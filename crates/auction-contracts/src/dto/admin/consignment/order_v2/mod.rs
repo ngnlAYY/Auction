@@ -16,6 +16,7 @@ use crate::OrderStateV2;
 use crate::PaymentStageV2;
 use crate::deserialize_required_option;
 use crate::dto::public::consignment::order_v2::stages_match;
+use crate::dto::public::consignment::wire::checked_text;
 use crate::dto::public::consignment::wire::json_object;
 use crate::dto::public::consignment::wire::text;
 use crate::dto::public::consignment::wire::timestamp;
@@ -36,6 +37,17 @@ fn optional_timestamp<'de, D: serde::Deserializer<'de>>(
     struct Utc(#[serde(deserialize_with = "timestamp")] Timestamp);
 
     Option::<Utc>::deserialize(deserializer).map(|value| value.map(|value| value.0))
+}
+
+/// 键必须出现；值可以为 null，非空值与卖家名共用同一单行上限。
+fn required_buyer_name<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(transparent)]
+    struct Bounded(#[serde(deserialize_with = "text::<128, _>")] String);
+
+    Option::<Bounded>::deserialize(deserializer).map(|value| value.map(|value| value.0))
 }
 
 json_object! {
@@ -71,7 +83,7 @@ json_object! {
         pub seller_amount: Option<i64>,
         #[serde(deserialize_with = "required_option_uuid")]
         pub buyer_user_id: Option<Uuid>,
-        #[serde(deserialize_with = "deserialize_required_option")]
+        #[serde(deserialize_with = "required_buyer_name")]
         pub buyer_name: Option<String>,
         #[serde(deserialize_with = "uuid")]
         pub seller_user_id: Uuid,
@@ -113,6 +125,11 @@ impl AdminOrderV2 {
 
     /// 不变量 6、10：P = F + S，手续费不吞没全部价款，买卖双方不同账号。
     fn validate_sale(&self) -> Result<(), &'static str> {
+        if let Some(name) = self.buyer_name.as_deref()
+            && checked_text::<128>(name).is_err()
+        {
+            return Err("成交订单买家名无效");
+        }
         let (Some(price), Some(_), Some(fee), Some(seller_amount), Some(buyer), Some(_)) = (
             self.price,
             self.deadline_at,

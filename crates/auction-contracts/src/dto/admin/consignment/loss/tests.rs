@@ -122,3 +122,59 @@ fn loss_proof_request_rejects_secret_shapes_and_derived_digests() {
         assert!(serde_json::from_value::<RecordLossProofRequest>(body).is_err(), "{extra}");
     }
 }
+
+/// 人工结果必须同时带依据与说明；开案记录两者都不得带。
+#[test]
+fn case_outcomes_require_both_manual_fields_and_neither_for_opening() {
+    let outcome = |version: i64, state: &str, basis: Value, note: Value| {
+        json!({
+            "outcome_id": "00000000-0000-4000-8000-000000000004",
+            "case_version": version,
+            "state": state,
+            "basis_id": basis,
+            "private_note": note,
+            "occurred_at": "2026-11-21T00:00:00Z",
+            "seller_receipt_id": "00000000-0000-4000-8000-000000000005",
+        })
+    };
+    let case = |manual: Value| {
+        json!({
+            "position_id": COMMAND, "case_id": CASE,
+            "loss_fact_id": "00000000-0000-4000-8000-000000000006",
+            "proof_id": "00000000-0000-4000-8000-000000000007",
+            "proof_source_kind": "fake-source", "proof_digest": "a".repeat(64),
+            "listing_id": "00000000-0000-4000-8000-000000000008",
+            "seller_user_id": "00000000-0000-4000-8000-000000000009",
+            "generation": 1, "case_version": 2, "state": "reviewing",
+            "outcomes": [
+                outcome(1, "opened", Value::Null, Value::Null),
+                manual,
+            ],
+        })
+    };
+    let note = json!("运营夹具：复核中");
+    assert!(
+        serde_json::from_value::<AdminLossCase>(case(outcome(
+            2,
+            "reviewing",
+            json!(BASIS),
+            note.clone()
+        )))
+        .is_ok()
+    );
+    for partial in [
+        outcome(2, "reviewing", json!(BASIS), Value::Null),
+        outcome(2, "reviewing", Value::Null, note),
+    ] {
+        assert!(serde_json::from_value::<AdminLossCase>(case(partial)).is_err());
+    }
+    assert!(
+        serde_json::from_value::<AdminLossCase>(case(outcome(
+            2,
+            "reviewing",
+            Value::Null,
+            Value::Null
+        )))
+        .is_err()
+    );
+}
