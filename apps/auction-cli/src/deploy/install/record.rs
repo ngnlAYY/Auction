@@ -371,7 +371,8 @@ pub(crate) fn latest(
             }
         }
     }
-    let record = latest.context("状态目录中没有可用的回滚记录；先执行 auction-cli deploy")?;
+    let (record, directory) =
+        latest.context("状态目录中没有可用的回滚记录；先执行 auction-cli deploy")?;
     if tied {
         anyhow::bail!("多条回滚记录的创建时间相同，无法确定最新一条；请用 --receipt-id 指定");
     }

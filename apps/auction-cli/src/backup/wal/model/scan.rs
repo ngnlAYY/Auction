@@ -187,10 +187,17 @@ pub(crate) fn staged(directory: &Path) -> anyhow::Result<StagedScan> {
     for backup_id in bases {
         let cipher = base_cipher_path(directory, &backup_id);
         let manifest = base_manifest_path(directory, &backup_id);
-        let Some(cipher_metadata) = regular_or_none(&cipher)? else {
-            // 基础备份创建器先发布密文、再发布 manifest；缺一半时不删除，只报告。
-            scan.incomplete.push(backup_id);
-            continue;
+        let cipher_metadata = match open_staged(&cipher)? {
+            StagedOpen::File(file) => file.metadata().context("读取基础备份密文元数据失败")?,
+            StagedOpen::Missing => {
+                // 基础备份创建器先发布密文、再发布 manifest；缺一半时不删除，只报告。
+                scan.incomplete.push(backup_id);
+                continue;
+            }
+            StagedOpen::Invalid(reason) => {
+                scan.invalid.push(InvalidEntry { name: backup_id, reason });
+                continue;
+            }
         };
         match open_staged(&manifest)? {
             StagedOpen::File(_) => {}

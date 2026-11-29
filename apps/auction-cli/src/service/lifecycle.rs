@@ -119,8 +119,17 @@ pub(super) async fn rollback(
     let mut failures = Vec::new();
     for role in started.iter().rev() {
         progress(format_args!("回滚：停止 {}", role.name()));
-        if let Err(stop_error) = systemctl.stop(*role).await {
-            failures.push(format!("{}: {stop_error:#}", role.name()));
+        match systemctl.stop(*role).await {
+            Ok(()) => match systemctl.show(*role).await {
+                Ok(state) if state.stopped() => {}
+                Ok(state) => {
+                    failures.push(format!("{}: 停止后仍处于 {}", role.name(), state.active_state));
+                }
+                Err(show_error) => {
+                    failures.push(format!("{}: 停止后状态查询失败：{show_error:#}", role.name()));
+                }
+            },
+            Err(stop_error) => failures.push(format!("{}: {stop_error:#}", role.name())),
         }
     }
     if failures.is_empty() {

@@ -56,8 +56,9 @@ pub(super) fn check(
             RoleBudget {
                 role: config.role.name(),
                 max_connections: maximum,
-                long_lived_reserved_connections: reserved,
-                ordinary_work_connections: maximum.saturating_sub(reserved),
+                long_lived_reserved_connections: long_lived,
+                // readiness 探针固定再占 1 个物理连接，与 storage 的 ordinary_capacity 同口径。
+                ordinary_work_connections: maximum.saturating_sub(long_lived).saturating_sub(1),
             }
         })
         .collect::<Vec<_>>();
