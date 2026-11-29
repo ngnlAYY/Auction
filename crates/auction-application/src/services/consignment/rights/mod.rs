@@ -11,7 +11,7 @@ mod verify;
 use std::sync::Arc;
 
 use auction_domain::CommandId;
-use uuid::Uuid;
+use uuid::{Uuid, Variant};
 
 pub use challenge::ChallengeRightInput;
 pub use claim::ClaimRightInput;
@@ -44,9 +44,9 @@ impl RightsService {
     }
 }
 
-/// 命令 ID 必须是 UUIDv4；其他版本失败关闭。
+/// 命令 ID 必须是规范 RFC 4122 UUIDv4；其他版本或非 RFC 变体失败关闭。
 pub(super) fn parse_command_id(command_id: Uuid) -> Result<CommandId, RightsStoreError> {
-    if command_id.get_version_num() != 4 {
+    if command_id.get_version_num() != 4 || command_id.get_variant() != Variant::RFC4122 {
         return Err(RightsStoreError::InvalidRequest);
     }
     Ok(CommandId::from_uuid(command_id))

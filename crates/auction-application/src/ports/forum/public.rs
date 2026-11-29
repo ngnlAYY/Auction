@@ -96,11 +96,7 @@ impl PublicForumThread {
             || !valid_optional_timestamp(self.content_synced_at)
             || !valid_optional_timestamp(self.content_last_success_at)
             || !valid_optional_timestamp(self.content_last_error_at)
-            || !auction_domain::valid_optional_text(
-                self.content_last_error_code.as_deref(),
-                64,
-                false,
-            )
+            || !valid_forum_error_code(self.content_last_error_code.as_deref())
             || !auction_domain::valid_optional_text(self.title.as_deref(), 512, false)
             || !valid_optional_multiline_text(self.body.as_deref(), 1_000_000)
         {
@@ -148,6 +144,17 @@ fn valid_forum_url(value: &str) -> bool {
                 && url.username().is_empty()
                 && url.password().is_none()
         })
+}
+
+/// 与浏览器解码器同一口径：非空、至多 64 字节、无首尾空白、仅小写 ASCII 字母与下划线。
+/// 公开 DTO 会原样转发该码，浏览器对其它字符整页拒绝。
+fn valid_forum_error_code(value: Option<&str>) -> bool {
+    value.is_none_or(|value| {
+        !value.is_empty()
+            && value.len() <= 64
+            && value == value.trim()
+            && value.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'_')
+    })
 }
 
 fn valid_optional_timestamp(value: Option<Timestamp>) -> bool {

@@ -129,32 +129,33 @@ fn next_slot(
 ) -> Result<NextSlot, ApplicationError> {
     let origin_early_bird =
         context.schedule_source.as_ref().is_some_and(|source| source.early_bird.is_some());
+    // 下一期预览不早于本场计划结束，避免计划内两场同时竞价；开拍迟到时以实际时刻为准。
+    let floor = context.policy_scheduled_end_at.max(now);
     let Some(calendar) = calendar else {
         // 周排期未启用时没有日历：早鸟场次按原本地钟点顺延一周并退回周身份，其余保持原规则。
         return if origin_early_bird {
-            early_bird_fallback(context)
+            early_bird_fallback(context, floor)
         } else {
-            frozen_weekly(context, 1)
+            frozen_weekly_not_before(context, floor)
         };
     };
     let early_bird = calendar.early_bird_for(&context.world_id);
     let suppressed = |times: &AuctionScheduleTimes| {
         early_bird.is_some_and(|calendar| calendar.suppresses(&context.world_id, times))
     };
-    // 下一期预览不早于本场计划结束，避免计划内两场同时竞价；开拍迟到时以实际时刻为准。
-    let floor = context.policy_scheduled_end_at.max(now);
     let weekly = if origin_early_bird {
         // 早鸟链没有冻结的周来源，按启动期有效周计划恢复，与 bootstrap 的创建规则一致。
         calendar.weekly().first_slot_from(floor, suppressed)?.into()
     } else {
-        let mut weeks = 1;
+        let base = weeks_not_before(context, floor).max(1);
+        let mut weeks = base;
         loop {
             let candidate = frozen_weekly(context, weeks)?;
-            if !suppressed(&candidate.times) {
+            if candidate.times.preview_due_at >= floor && !suppressed(&candidate.times) {
                 break candidate;
             }
             weeks += 1;
-            if weeks > MAX_SUPPRESSED_WEEKS {
+            if weeks > base.saturating_add(MAX_SUPPRESSED_WEEKS) {
                 return Err(lifecycle_state("早鸟期替代后找不到下一周时段"));
             }
         }
@@ -199,15 +200,48 @@ fn frozen_weekly(
     })
 }
 
-fn early_bird_fallback(context: &AuctionLifecycleContext) -> Result<NextSlot, ApplicationError> {
-    let local_week = checked_add_days(current_week(context), 7, "下一期周日期超出范围")?;
-    let source = context
-        .schedule_source
-        .as_ref()
-        .ok_or_else(|| lifecycle_state("早鸟场次缺少排期来源"))?
-        .shifted_local_days(7)?;
-    let times = source.resolve()?;
-    Ok(NextSlot { local_week, source: Some(source), times })
+/// 冻结周链不早于 `floor` 的起始周数：周槽固定相隔七天，先按迟到时长定位，再由真实时区结果校正。
+fn weeks_not_before(context: &AuctionLifecycleContext, floor: auction_time::Timestamp) -> i64 {
+    const WEEK_SECONDS: i64 = 7 * 86_400;
+    let late = floor.signed_duration_since(context.preview_scheduled_at).num_seconds().max(0);
+    late.saturating_add(WEEK_SECONDS - 1) / WEEK_SECONDS
+}
+
+/// 无日历时按冻结周链顺延到首个预览不早于 `floor` 的周；迟到开拍时以实际时刻为准，
+/// 不能生成结束时间已过去的草稿（该草稿永远无法开拍）。
+fn frozen_weekly_not_before(
+    context: &AuctionLifecycleContext,
+    floor: auction_time::Timestamp,
+) -> Result<NextSlot, ApplicationError> {
+    let base = weeks_not_before(context, floor).max(1);
+    for weeks in base..=base.saturating_add(4) {
+        let candidate = frozen_weekly(context, weeks)?;
+        if candidate.times.preview_due_at >= floor {
+            return Ok(candidate);
+        }
+    }
+    Err(lifecycle_state("开拍迟到后找不到下一周时段"))
+}
+
+fn early_bird_fallback(
+    context: &AuctionLifecycleContext,
+    floor: auction_time::Timestamp,
+) -> Result<NextSlot, ApplicationError> {
+    let base = weeks_not_before(context, floor).max(1);
+    for weeks in base..=base.saturating_add(4) {
+        let local_week =
+            checked_add_days(current_week(context), 7 * weeks, "下一期周日期超出范围")?;
+        let source = context
+            .schedule_source
+            .as_ref()
+            .ok_or_else(|| lifecycle_state("早鸟场次缺少排期来源"))?
+            .shifted_local_days(7 * weeks)?;
+        let times = source.resolve()?;
+        if times.preview_due_at >= floor {
+            return Ok(NextSlot { local_week, source: Some(source), times });
+        }
+    }
+    Err(lifecycle_state("开拍迟到后找不到下一周时段"))
 }
 
 fn current_week(context: &AuctionLifecycleContext) -> civil::Date {
@@ -292,5 +326,16 @@ mod tests {
         assert_eq!(plan.round_id.to_string(), "5239fe8f-6d40-50af-b5e9-1864ce96bab6");
         assert_eq!(plan.auction_id.to_string(), "bad94535-b67b-5c62-b3db-f61f086a51e1");
         assert_eq!(plan.create_command_id.to_string(), "d486735c-8bec-516a-a46f-d7af61d9150f");
+    }
+
+    /// 迟到开拍时后继的预览与结束时间都必须晚于当前时刻，否则草稿永远无法开拍并占住录入目标。
+    #[test]
+    fn late_open_successor_is_not_scheduled_in_the_past() {
+        let now = at("2026-11-20T12:00:00Z");
+        let plan = successor_plan(&weekly_context(), &AuctionPolicyTemplate::default(), None, now)
+            .expect("迟到开拍的后继必须可计算");
+        assert_eq!(plan.local_week, civil::date(2026, 11, 23));
+        assert!(plan.preview_due_at >= now);
+        assert!(plan.scheduled_end_at > now);
     }
 }

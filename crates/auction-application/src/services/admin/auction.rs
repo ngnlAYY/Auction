@@ -12,8 +12,8 @@ use crate::ports::admin::{
 use crate::ports::auction::AuctionPolicyTemplate;
 use crate::ports::core::ApplicationFuture;
 use crate::ports::core::{
-    CommandLedgerError, CompetitionTransaction, CompetitionTransactionError, StoredCommand,
-    TransactionPolicy, TransactionRunner,
+    CommandInsert, CommandLedgerError, CompetitionTransaction, CompetitionTransactionError,
+    StoredCommand, TransactionPolicy, TransactionRunner,
 };
 
 /// Admin 创建拍卖用例。
@@ -102,7 +102,9 @@ where
                         )
                         .into());
                     }
-                    transaction
+                    // 本事务已经写入拍卖事实；并发同 ID 已提交时必须回滚，让调用方按原 ID
+                    // 重试并从账本重放，不能把重复插入当成成功再追加审计与事件。
+                    match transaction
                         .insert_command(StoredCommand {
                             command_id: command.command_id,
                             command_kind: command_kind.to_owned(),
@@ -111,7 +113,13 @@ where
                             result_code: "accepted".to_owned(),
                             result_payload: serde_json::to_vec(&result)?,
                         })
-                        .await?;
+                        .await?
+                    {
+                        CommandInsert::Inserted => {}
+                        CommandInsert::Duplicate(_) => {
+                            return Err(CommandLedgerError::Conflict.into());
+                        }
+                    }
                     transaction
                         .append_admin_auction_created_record(command, result.clone())
                         .await?;

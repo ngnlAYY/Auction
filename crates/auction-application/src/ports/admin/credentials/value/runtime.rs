@@ -5,7 +5,10 @@ use std::fmt;
 use auction_time::Timestamp;
 use uuid::Uuid;
 
-use super::{model::AdminCredentialKind, secret::AdminCredentialEnvelope};
+use super::{
+    model::{AdminCredentialKind, AdminCredentialWorld},
+    secret::AdminCredentialEnvelope,
+};
 
 /// Worker 读取的单条 active 凭据记录；仍不包含明文。
 pub struct AdminCredentialRuntimeRecord {

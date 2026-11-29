@@ -132,7 +132,11 @@ impl CanonicalEquipment {
 
     pub(super) fn digest_view(&self) -> CanonicalEquipmentDigest<'_> {
         let mut hasher = Sha256::new();
-        hasher.update(self.key.as_bytes());
+        // 域类型把 key 规范化为小写；摘要按同一规范计算，大小写不同的同一装备才不会
+        // 在重放时被判为不同请求。逐字节写入，不为敏感原文另建可残留的字符串副本。
+        for byte in self.key.bytes() {
+            hasher.update([byte.to_ascii_lowercase()]);
+        }
         let mut key_digest = [0_u8; 32];
         key_digest.copy_from_slice(&hasher.finalize());
         CanonicalEquipmentDigest {

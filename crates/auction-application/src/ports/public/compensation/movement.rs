@@ -206,6 +206,10 @@ impl PublicCompensationMovementPage {
         if let Some(first) = self.entries.first() {
             let mut balance =
                 first.balance_after.checked_sub(first.amount).ok_or("公开补偿账本余额溢出")?;
+            // 非首页只校验页内链，但池余额任何时刻都不得为负；首页之外的起点同样必须非负。
+            if balance < 0 {
+                return Err("公开补偿账本余额链无效");
+            }
             for entry in &self.entries {
                 balance = balance.checked_add(entry.amount).ok_or("公开补偿账本余额溢出")?;
                 if balance != entry.balance_after {

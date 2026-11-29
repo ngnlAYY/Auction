@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use auction_domain::{ConsignmentContractId, SettlementAmount, SettlementId};
+use auction_domain::{ConsignmentContractId, SettlementAmount, SettlementId, valid_text};
 use auction_time::Timestamp;
 use thiserror::Error;
 use uuid::Uuid;
@@ -85,8 +85,7 @@ pub fn build_consignment_send_intent(
     if obligation_id.is_nil()
         || contract_id.is_nil()
         || dispatch_round_id.is_nil()
-        || item_name.trim().is_empty()
-        || *item_name != item_name.trim()
+        || !valid_text(item_name, 512)
     {
         return Err(ConsignmentTemplateError::InvalidIdentity);
     }

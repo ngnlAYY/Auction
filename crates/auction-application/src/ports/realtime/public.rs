@@ -26,10 +26,11 @@ pub struct PublicRealtimeRequest {
 }
 
 impl PublicRealtimeRequest {
-    /// 在应用端口边界拒绝负游标、空拍卖标识和无界页大小。
+    /// 在应用端口边界拒绝负游标、超出公开 JSON 安全整数的游标、空拍卖标识和无界页大小。
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.auction_id.is_nil()
             || self.after < 0
+            || self.after > MAX_PUBLIC_SAFE_INTEGER
             || self.page_size < 1
             || self.page_size > MAX_PUBLIC_EVENT_PAGE_SIZE
         {

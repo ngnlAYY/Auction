@@ -62,10 +62,8 @@ impl PublicBlacklistPage {
             || entry_count > self.limit
             || self.total < entry_count
             || self.entries.iter().any(|entry| {
-                entry.username.trim() != entry.username
-                    || entry.username.is_empty()
-                    || entry.public_reason.trim() != entry.public_reason
-                    || entry.public_reason.is_empty()
+                !auction_domain::valid_text(&entry.username, 256)
+                    || !auction_domain::valid_text(&entry.public_reason, 1024)
                     || entry.blacklisted_at.timestamp_micros() == 0
             })
         {

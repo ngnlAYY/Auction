@@ -7,7 +7,7 @@ use crate::errors::diagnostics::{
 use crate::ports::admin::runtime_config::AdminRuntimeMailTemplatesConfig;
 use crate::ports::core::RequestHash;
 use crate::ports::forum::ForumPmMessage;
-use crate::ports::lot_watch::pm::{forum_pm_digest, valid_forum_pm_id};
+use crate::ports::lot_watch::pm::{forum_pm_digest, forum_pm_title, valid_forum_pm_id};
 use crate::ports::public::LotWatchError;
 use crate::services::public::OutbidNotice;
 
@@ -22,11 +22,11 @@ pub struct LotWatchPmNotification {
 /// 每个领先周期在 PM 渠道最多一条来源。身份带渠道前缀，与同周期的 MM 提醒互不相同：
 /// 账号同时启用两个渠道时，两条来源各自拥有通知 ID、摘要与投递状态。
 ///
-/// 标题与正文同样写明 lot 代码、装备名、被超价格、有效截止与网站链接，
-/// 正文在创建时按 `lot_watch_pm` 模板渲染后冻结，摘要绑定该冻结正文。
+/// 标题是 `Outbid <通知 UUID>` 的规范身份（发送端按同一格式精确校验，Sent 副本也按它唯一定位）；
+/// 正文在创建时按 `lot_watch_pm` 模板渲染并压成单行后冻结，摘要绑定该冻结正文。
 ///
-/// 论坛私信的线格式比投递正文更严；模板或装备名不合规时回落到默认正文与不含装备名的
-/// 标题，仍不合规则抑制本次渠道，绝不让通知内容阻断竞价事务。
+/// 论坛私信的线格式比投递正文更严；模板或装备名不合规时回落到默认正文，仍不合规则抑制本次
+/// 渠道，绝不让通知内容阻断竞价事务。
 pub fn lot_watch_pm_notification(
     lot_id: Uuid,
     user_id: Uuid,
@@ -47,19 +47,15 @@ pub fn lot_watch_pm_notification(
         format!("auction/lot-watch-pm-v1/{lot_id}/{user_id}/{cycle}").as_bytes(),
     );
     let mut recipient = recipient.filter(|id| valid_forum_pm_id(id));
-    let mut title = format!("Outbid {} - {}", notice.lot_code, notice.item_name);
-    let mut body = notice
-        .frozen_body(lot_id, amount, templates, "lot_watch_pm", notification_id)
-        .ok_or(LotWatchError::Invalid)?;
-    // 私信正文只允许可打印 ASCII 且不含方括号等线格式字符；模板或装备名不合规时先回落到
-    // 不含装备名的标题与默认正文，仍不合规则抑制本次渠道，而不是让竞价事务失败。
+    let title = forum_pm_title(notification_id);
+    let mut body = pm_wire_body(
+        notice
+            .frozen_body(lot_id, amount, templates, "lot_watch_pm", notification_id)
+            .ok_or(LotWatchError::Invalid)?,
+    );
     let mut digest = None;
     if let Some(recipient_id) = recipient.as_deref() {
         digest = pm_digest(notification_id, recipient_id, &title, &body);
-        if digest.is_none() {
-            title = format!("Outbid {}", notice.lot_code);
-            digest = pm_digest(notification_id, recipient_id, &title, &body);
-        }
         if digest.is_none()
             && let Some(default_body) = notice.frozen_body(
                 lot_id,
@@ -69,7 +65,7 @@ pub fn lot_watch_pm_notification(
                 notification_id,
             )
         {
-            body = default_body;
+            body = pm_wire_body(default_body);
             digest = pm_digest(notification_id, recipient_id, &title, &body);
         }
     }
@@ -83,6 +79,11 @@ pub fn lot_watch_pm_notification(
         None => payload_digest(notification_id, &payload)?,
     };
     Ok(LotWatchPmNotification { notification_id, recipient, payload, digest })
+}
+
+/// 把模板正文压成私信线格式要求的单行：ASCII 空白（含换行）折叠为一个空格并去除首尾空白。
+fn pm_wire_body(body: String) -> String {
+    body.split_ascii_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// 尝试用给定标题与正文构造可发送的私信摘要；不合论坛私信线格式时返回 `None`。

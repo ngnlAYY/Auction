@@ -94,7 +94,15 @@ where
         let submission_id = Uuid::new_v4();
         let lot_id = Uuid::new_v4();
         let source_reference = format!("{}:{}", snapshot.adapter, snapshot.external_equipment_id);
-        let key_envelope = self.sealer.seal(equipment_id, &snapshot.key)?;
+        let key_envelope = match self.sealer.seal(equipment_id, &snapshot.key) {
+            Ok(envelope) => envelope,
+            Err(error) => {
+                snapshot.clear_secret();
+                return Err(error.into());
+            }
+        };
+        // 信封完成后立即清除明文密钥：后续锁探测、身份构造与写入校验都可能失败返回。
+        snapshot.clear_secret();
         // 不变量 2：Admin 建 lot 与寄售强占用共用同一实物锁；原文 EID 先按数据库别名规则
         // 规范化，无法构造身份的旧值不取锁并保持原有录入行为。
         let equipment_identities =
@@ -109,7 +117,6 @@ where
         } else {
             self.equipment_held(&equipment_identities).await?
         };
-        snapshot.clear_secret();
         let write = AdminIntakeWrite {
             command_id: command.command_id,
             aggregate_id,

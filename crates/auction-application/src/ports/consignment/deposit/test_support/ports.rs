@@ -7,13 +7,13 @@ use auction_domain::SettlementWorld;
 use auction_domain::consignment::deposit::{
     EnvelopeDecision, ReleaseKind, ReservationState, format_token,
 };
-use auction_domain::consignment::{ListingState, SeasonState, season_state};
+use auction_domain::consignment::{ListingState, SeasonState};
 use auction_domain::{CommandId, UserId};
 use auction_time::Duration;
 use uuid::Uuid;
 
 use super::{
-    FakeDepositStore, FakeObservation, FakeState, LedgerReceipt, ReservationRecord, SellerRecord,
+    FakeDepositStore, FakeObservation, LedgerReceipt, ReservationRecord, SellerRecord,
     TerminalSlot, control::safe_items, reservation_receipt,
 };
 use crate::ports::consignment::deposit::{
@@ -27,27 +27,6 @@ use crate::ports::consignment::{
 };
 use crate::ports::core::RequestHash;
 
-impl FakeDepositStore {
-    pub(super) fn season_for(state: &FakeState) -> SeasonState {
-        season_state(
-            SettlementWorld::Isekai,
-            state.frozen_season.as_ref(),
-            state.current_season.as_ref(),
-            state.clock,
-        )
-    }
-
-    pub(super) fn active_reservation(
-        state: &FakeState,
-        listing_id: Uuid,
-    ) -> Option<&ReservationRecord> {
-        state.reservations.values().find(|reservation| {
-            reservation.listing_id == listing_id
-                && reservation.state == ReservationState::Active
-                && state.clock < reservation.expires_at
-        })
-    }
-}
 
 impl ReservationStore for FakeDepositStore {
     fn issue_reservation(
@@ -136,6 +115,9 @@ impl ReservationStore for FakeDepositStore {
                         listing_id: command.listing_id,
                         seller_user_id: command.seller_user_id,
                         canonical_eid: listing.canonical_eid.clone(),
+                        world_id: auction_domain::consignment::settlement_world_code(
+                            state.authenticated_world,
+                        ),
                         token,
                         expires_at,
                         state: ReservationState::Active,
@@ -259,6 +241,7 @@ impl EnvelopeStore for FakeDepositStore {
                             quarantine_id,
                             super::FakeQuarantine {
                                 quarantine_id,
+                                initial_decision_id: decision_id,
                                 mail_key: command.mail_key.clone(),
                                 version: 1,
                                 reason: *reason,
@@ -266,6 +249,7 @@ impl EnvelopeStore for FakeDepositStore {
                                 observations: vec![FakeObservation {
                                     observation_id: command.facts.observation.observation_id,
                                     remote_observation_id: "first".to_owned(),
+                                    quarantine_version: 1,
                                     observed_at: state.clock,
                                     parser_version: command
                                         .facts
@@ -304,7 +288,9 @@ impl EnvelopeStore for FakeDepositStore {
                         let mut listing_ids = BTreeSet::new();
                         let mut reservation_ids = BTreeSet::new();
                         for item in items {
+                            // 与 `c4_item_ordinal_ck` 同一上界：超界必须先按证据不足拒绝。
                             if item.ordinal == 0
+                                || item.ordinal > 20
                                 || !ordinals.insert(item.ordinal)
                                 || !eids.insert(item.equipment.external_equipment_id().to_owned())
                                 || !listing_ids.insert(item.listing_id)
@@ -335,6 +321,7 @@ impl EnvelopeStore for FakeDepositStore {
                                 || reservation.generation != item.reservation_generation
                                 || reservation.listing_id != item.listing_id
                                 || reservation.seller_user_id != item.seller_user_id
+                                || reservation.world_id != item.equipment.world_id()
                                 || reservation.canonical_eid
                                     != item.equipment.external_equipment_id()
                             {
@@ -437,6 +424,7 @@ impl EnvelopeStore for FakeDepositStore {
                 quarantine.version = quarantine.version.saturating_add(1);
                 quarantine.observations.push(FakeObservation {
                     observation_id: command.observation.observation_id,
+                    quarantine_version: quarantine.version,
                     remote_observation_id: command.remote_observation_id.clone(),
                     observed_at: command.observed_at,
                     parser_version: command.observation.parser_version.clone(),
@@ -524,12 +512,17 @@ impl EnvelopeStore for FakeDepositStore {
                     return Err(DepositBusinessRejection::DispositionConflict.into());
                 }
                 // 与 `release_quarantine_port` 一致：解除必须绑定当前版本的那次追加观察
-                // （即最后一次 append），旧观察只属历史，不能充当本次解除证据。
+                // （即最后一次 append），且版本必须已由追加推进（初始观察不能充当证据）。
+                if quarantine.version <= 1 {
+                    return Err(DepositBusinessRejection::EvidenceUnproven.into());
+                }
                 let latest = quarantine
                     .observations
                     .last()
                     .ok_or(DepositBusinessRejection::EvidenceUnproven)?;
-                if latest.observation_id != command.observation_id {
+                if latest.observation_id != command.observation_id
+                    || latest.quarantine_version != quarantine.version
+                {
                     return Err(DepositBusinessRejection::EvidenceUnproven.into());
                 }
                 let release_id = Uuid::from_u128(state.next_id);

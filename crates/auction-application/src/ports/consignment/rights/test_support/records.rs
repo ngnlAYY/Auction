@@ -89,9 +89,3 @@ pub(super) fn uuid_from(bytes: [u8; 32]) -> Uuid {
     random.copy_from_slice(&bytes[..16]);
     uuid::Builder::from_random_bytes(random).into_uuid()
 }
-
-pub(super) fn pad_key(right: [u8; 16]) -> [u8; 32] {
-    let mut key = [0_u8; 32];
-    key[..16].copy_from_slice(&right);
-    key
-}

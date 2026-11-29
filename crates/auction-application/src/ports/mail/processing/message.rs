@@ -5,7 +5,7 @@ use std::{collections::HashSet, fmt};
 use auction_domain::{EquipmentKey, valid_text};
 use auction_time::Timestamp;
 
-use super::delivery_shape::valid_attachment_id;
+use super::delivery_shape::{canonical_attachment_id, valid_attachment_id};
 use super::errors::{MailProcessingError, clear_string};
 use crate::ports::admin::AdminIntakeSourceSnapshot;
 use crate::ports::core::ApplicationFuture;
@@ -112,12 +112,13 @@ impl MailMessage {
         {
             return Err(MailProcessingError::InvalidMessage);
         }
-        // 只索引借用的外部 ID，避免千件附件逐项扫描前缀；不复制装备 key 或改动附件顺序。
+        // 只索引借用的规范外部 ID（去前导零，与实物锁身份同口径）；不复制装备 key 或改动附件顺序。
         // 附件 ID 与统一投递判定同一谓词：入队必然拒绝的附件在入站边界即失败关闭。
         let mut attachment_ids = HashSet::with_capacity(self.attachments.len());
         for attachment in &self.attachments {
-            if !valid_attachment_id(&attachment.external_equipment_id)
-                || !attachment_ids.insert(attachment.external_equipment_id.as_str())
+            let external_equipment_id = attachment.external_equipment_id.as_str();
+            if !valid_attachment_id(external_equipment_id)
+                || !attachment_ids.insert(canonical_attachment_id(external_equipment_id))
             {
                 return Err(MailProcessingError::InvalidMessage);
             }
@@ -310,6 +311,11 @@ mod tests {
         assert_eq!(
             message(&["300753957", "300753957"]).validate(),
             Err(MailProcessingError::InvalidMessage)
+        );
+        assert_eq!(
+            message(&["12", "0012"]).validate(),
+            Err(MailProcessingError::InvalidMessage),
+            "前导零别名指向同一实物，必须按规范身份去重"
         );
         assert_eq!(message(&[]).validate(), Ok(()), "没有附件的普通邮件不受影响");
     }

@@ -103,6 +103,15 @@ fn prefix_page_after_anchor_stays_complete() {
 }
 
 #[test]
+fn newer_mid_after_anchor_is_not_a_complete_prefix() {
+    let mut scan = MailPrefixScan::new(MailScanAnchor::from_cursor("100").unwrap());
+    assert_eq!(scan.observe("100", at(8)).unwrap(), MailPrefixPage::Done);
+    // 同一分钟并列时远端不保证 MID 顺序：更大的 MID 出现在锚点之后，更新的邮件不再
+    // 全部位于锚点之前，必须回退完整扫描而不是给出完整前缀。
+    assert_eq!(scan.observe("101", at(8)), Err(MailScanReason::PageDiscontinuity));
+}
+
+#[test]
 fn prefix_without_new_rows_keeps_previous_watermark() {
     let anchor = watermark("100", 6).anchor();
     let mut scan = MailPrefixScan::new(anchor);

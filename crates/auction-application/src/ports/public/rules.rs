@@ -3,6 +3,7 @@
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::ports::admin::MAX_RULE_MARKDOWN_BYTES;
 use crate::ports::core::ApplicationFuture;
 
 /// 站点文档的种类闭集。规则与关于共用同一套多语言发布机制，按（种类，语言）各自独立：
@@ -73,12 +74,13 @@ pub struct PublicRulesDocument {
 }
 
 impl PublicRulesDocument {
-    /// 拒绝不完整快照，避免 HTTP 层返回不可用的规则内容。
+    /// 拒绝不完整快照，避免 HTTP 层返回不可用的规则内容；正文上限与 Admin 发布同一口径。
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.locale.trim() != self.locale
             || !PUBLIC_RULES_LOCALES.contains(&self.locale.as_str())
             || self.title.trim() != self.title
             || self.title.is_empty()
+            || self.markdown.len() > MAX_RULE_MARKDOWN_BYTES
             || self.revision <= 0
             || self.published_at.timestamp_micros() == 0
         {

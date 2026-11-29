@@ -54,9 +54,9 @@ fn only_system_rts_settlement_subjects_resolve_their_obligation() {
             None
         );
     }
-    let upper = format!("[rts] AUCTION SELLER PAYOUT [{}]", OBLIGATION_ID.to_ascii_uppercase());
+    let upper_base = format!("[rts] AUCTION SELLER PAYOUT [{OBLIGATION_ID}]");
     assert_eq!(
-        system_returned_settlement_obligation_id(SYSTEM_RETURN_SENDER, &upper),
+        system_returned_settlement_obligation_id(SYSTEM_RETURN_SENDER, &upper_base),
         Some(obligation_id())
     );
 }

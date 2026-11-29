@@ -12,8 +12,9 @@ use crate::ports::admin::{
     AdminCredential, AdminCredentialCommandKind, AdminCredentialCommandResult,
     AdminCredentialDeleteCommand, AdminCredentialDeleteResult, AdminCredentialDeleteWrite,
     AdminCredentialError, AdminCredentialImportCommand, AdminCredentialImportWrite,
-    AdminCredentialMutationWrite, AdminCredentialRenameCommand, AdminCredentialSealer,
-    AdminCredentialStatus, AdminCredentialStatusCommand, AdminCredentialStore, credential_scope,
+    AdminCredentialKind, AdminCredentialMutationWrite, AdminCredentialRenameCommand,
+    AdminCredentialSealer, AdminCredentialStatus, AdminCredentialStatusCommand,
+    AdminCredentialStore, AdminCredentialWorld, credential_scope,
 };
 
 impl<S, E> AdminCredentialService<S, E>
@@ -33,7 +34,13 @@ where
             .find_command(command.command_id, AdminCredentialCommandKind::Import, request_hash)
             .await?
         {
-            return replay_credential(result);
+            return verify_import(
+                replay_credential(result)?,
+                &command.label,
+                command.player_name.as_deref(),
+                command.kind,
+                command.world,
+            );
         }
 
         // 先按原输入重放，再执行远端登录；响应丢失后的重试不再次登录或更换 Cookie。
@@ -62,17 +69,13 @@ where
                 now: command.now,
             })
             .await?;
-        let credential = replay_credential(result)?;
-        // 事务内重放的凭据 ID 由已提交命令拥有；只核对请求固定字段和导入结果状态。
-        if credential.label != expected_label
-            || credential.player_name != expected_player_name
-            || credential.kind != command.kind
-            || credential.world != command.world
-            || credential.state_version != 1
-            || credential.status != AdminCredentialStatus::Active
-        {
-            return Err(AdminCredentialError::StoredResultCorrupt.into());
-        }
+        let credential = verify_import(
+            replay_credential(result)?,
+            &expected_label,
+            expected_player_name.as_deref(),
+            command.kind,
+            command.world,
+        )?;
         Ok(credential)
     }
 
@@ -83,14 +86,19 @@ where
     ) -> Result<AdminCredential, ApplicationError> {
         validate_rename(&command)?;
         let request_hash = rename_hash(&command)?;
+        let next_version = next_version(command.expected_state_version)?;
         if let Some(result) = self
             .store
             .find_command(command.command_id, AdminCredentialCommandKind::Rename, request_hash)
             .await?
         {
-            return replay_credential(result);
+            return verify_rename(
+                replay_credential(result)?,
+                command.credential_id,
+                next_version,
+                &command.label,
+            );
         }
-        let next_version = next_version(command.expected_state_version)?;
         let expected_label = command.label.clone();
         let result = self
             .store
@@ -107,13 +115,12 @@ where
                 now: command.now,
             })
             .await?;
-        let credential = replay_credential(result)?;
-        if credential.id != command.credential_id
-            || credential.state_version != next_version
-            || credential.label != expected_label
-        {
-            return Err(AdminCredentialError::StoredResultCorrupt.into());
-        }
+        let credential = verify_rename(
+            replay_credential(result)?,
+            command.credential_id,
+            next_version,
+            &expected_label,
+        )?;
         Ok(credential)
     }
 
@@ -124,15 +131,19 @@ where
     ) -> Result<AdminCredential, ApplicationError> {
         validate_status(&command)?;
         let request_hash = status_hash(&command)?;
+        let next_version = next_version(command.expected_state_version)?;
         if let Some(result) = self
             .store
             .find_command(command.command_id, AdminCredentialCommandKind::SetStatus, request_hash)
             .await?
         {
-            return replay_credential(result);
+            return verify_status(
+                replay_credential(result)?,
+                command.credential_id,
+                next_version,
+                command.status,
+            );
         }
-        let next_version = next_version(command.expected_state_version)?;
-        let expected_status = command.status;
         let result = self
             .store
             .mutate(AdminCredentialMutationWrite {
@@ -148,13 +159,12 @@ where
                 now: command.now,
             })
             .await?;
-        let credential = replay_credential(result)?;
-        if credential.id != command.credential_id
-            || credential.state_version != next_version
-            || credential.status != expected_status
-        {
-            return Err(AdminCredentialError::StoredResultCorrupt.into());
-        }
+        let credential = verify_status(
+            replay_credential(result)?,
+            command.credential_id,
+            next_version,
+            command.status,
+        )?;
         Ok(credential)
     }
 
@@ -165,14 +175,14 @@ where
     ) -> Result<AdminCredentialDeleteResult, ApplicationError> {
         validate_delete(&command)?;
         let request_hash = delete_hash(&command)?;
+        let next_version = next_version(command.expected_state_version)?;
         if let Some(result) = self
             .store
             .find_command(command.command_id, AdminCredentialCommandKind::Delete, request_hash)
             .await?
         {
-            return replay_delete(result);
+            return verify_delete(replay_delete(result)?, command.credential_id, next_version);
         }
-        let next_version = next_version(command.expected_state_version)?;
         let result = self
             .store
             .delete(AdminCredentialDeleteWrite {
@@ -185,11 +195,7 @@ where
                 now: command.now,
             })
             .await?;
-        let deleted = replay_delete(result)?;
-        if deleted.credential_id != command.credential_id || deleted.state_version != next_version {
-            return Err(AdminCredentialError::StoredResultCorrupt.into());
-        }
-        Ok(deleted)
+        verify_delete(replay_delete(result)?, command.credential_id, next_version)
     }
 }
 
@@ -209,4 +215,65 @@ fn replay_delete(
         return Err(AdminCredentialError::StoredResultCorrupt.into());
     }
     result.deleted.ok_or_else(|| AdminCredentialError::StoredResultCorrupt.into())
+}
+
+fn verify_import(
+    credential: AdminCredential,
+    label: &str,
+    player_name: Option<&str>,
+    kind: AdminCredentialKind,
+    world: AdminCredentialWorld,
+) -> Result<AdminCredential, ApplicationError> {
+    // 重放与首写共用同一份命令结果核验，损坏行不能借重放路径穿过。
+    if credential.label != label
+        || credential.player_name.as_deref() != player_name
+        || credential.kind != kind
+        || credential.world != world
+        || credential.state_version != 1
+        || credential.status != AdminCredentialStatus::Active
+    {
+        return Err(AdminCredentialError::StoredResultCorrupt.into());
+    }
+    Ok(credential)
+}
+
+fn verify_rename(
+    credential: AdminCredential,
+    credential_id: Uuid,
+    state_version: i64,
+    label: &str,
+) -> Result<AdminCredential, ApplicationError> {
+    if credential.id != credential_id
+        || credential.state_version != state_version
+        || credential.label != label
+    {
+        return Err(AdminCredentialError::StoredResultCorrupt.into());
+    }
+    Ok(credential)
+}
+
+fn verify_status(
+    credential: AdminCredential,
+    credential_id: Uuid,
+    state_version: i64,
+    status: AdminCredentialStatus,
+) -> Result<AdminCredential, ApplicationError> {
+    if credential.id != credential_id
+        || credential.state_version != state_version
+        || credential.status != status
+    {
+        return Err(AdminCredentialError::StoredResultCorrupt.into());
+    }
+    Ok(credential)
+}
+
+fn verify_delete(
+    deleted: AdminCredentialDeleteResult,
+    credential_id: Uuid,
+    state_version: i64,
+) -> Result<AdminCredentialDeleteResult, ApplicationError> {
+    if deleted.credential_id != credential_id || deleted.state_version != state_version {
+        return Err(AdminCredentialError::StoredResultCorrupt.into());
+    }
+    Ok(deleted)
 }

@@ -3,7 +3,9 @@
 use std::future;
 
 use auction_domain::SettlementWorld;
-use auction_domain::consignment::{FeeBps, ListingMode, ListingPrice, ListingState, SeasonState};
+use auction_domain::consignment::{
+    FeeBps, ListingMode, ListingPrice, ListingState, SeasonState, parse_settlement_world,
+};
 use uuid::Uuid;
 
 use super::FakeDepositStore;
@@ -76,8 +78,12 @@ impl DepositRead for FakeDepositStore {
         let Some(reservation) = Self::active_reservation(&state, listing_id) else {
             return Box::pin(future::ready(Ok(Some(OwnedDepositInstructions::None))));
         };
+        // 与生产一致：指引里的世界来自预约行，不是当前会话的认证世界。
+        let Some(world) = parse_settlement_world(reservation.world_id) else {
+            return Box::pin(future::ready(Err(ConsignmentError::Unavailable)));
+        };
         let instructions = OwnedDepositInstructions::Active(ActiveDepositInstructions {
-            world: state.authenticated_world,
+            world,
             bot: "test-bot".to_owned(),
             subject: "consign".to_owned(),
             body: reservation.token.clone(),
@@ -165,7 +171,7 @@ impl DepositRead for FakeDepositStore {
             },
             world: quarantine.mail_key.world(),
             external_mid: quarantine.mail_key.external_mid().to_owned(),
-            first_decision_id: quarantine.quarantine_id,
+            first_decision_id: quarantine.initial_decision_id,
             reason: quarantine.reason,
             observation_total,
             observations,

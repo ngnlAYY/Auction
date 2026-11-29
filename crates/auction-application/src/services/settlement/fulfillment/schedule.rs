@@ -163,7 +163,13 @@ pub(super) fn widen_for_collection_wait(
     let widened = delay.max(interval);
     match payment_deadline_at {
         Some(deadline) => {
-            let until_focus = deadline - EVIDENCE_BACKOFF_DEADLINE_FOCUS - observed_at;
+            // 期限是持久事实，可能在可表示范围内极早；起点不可表示时按已越过聚焦窗口处理，
+            // 不能因 `Timestamp - Duration` 溢出而让对账任务 panic。
+            let Some(focus_start) = deadline.checked_sub_signed(EVIDENCE_BACKOFF_DEADLINE_FOCUS)
+            else {
+                return widened;
+            };
+            let until_focus = focus_start - observed_at;
             if until_focus > Duration::zero() {
                 widened.min(until_focus).max(delay)
             } else {

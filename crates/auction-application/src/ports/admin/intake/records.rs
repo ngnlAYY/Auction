@@ -1,6 +1,6 @@
 //! 进入事务的脱敏录入载荷、结果和审计记录。
 
-use auction_domain::{CommandId, EquipmentId, EquipmentKeyEnvelope, valid_text};
+use auction_domain::{CommandId, EquipmentId, EquipmentKeyEnvelope, MAX_BID_AMOUNT, valid_text};
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -47,7 +47,7 @@ impl AdminIntakeWrite {
             || !valid_text(&self.actor_id, 128)
             || self.request_id.as_deref().is_some_and(|value| !valid_text(value, 128))
             || !valid_text(&self.player_id, 256)
-            || self.start_price <= 0
+            || !(1..=MAX_BID_AMOUNT).contains(&self.start_price)
             || self.candidate_equipment_id.is_nil()
             || self.candidate_submission_id.is_nil()
             || self.candidate_lot_id.is_nil()

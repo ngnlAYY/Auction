@@ -165,10 +165,11 @@ impl PublicCompensationPage {
         for entry in &self.entries {
             entry.validate()?;
         }
-        if let Some(PublicCompensationCursor::Boundary { sequence, id }) = self.next_cursor.as_ref()
-            && (*sequence <= 0 || id.is_nil())
-        {
-            return Err("公开补偿池下一页游标无效");
+        match self.next_cursor.as_ref() {
+            None => {}
+            Some(PublicCompensationCursor::Boundary { sequence, id })
+                if *sequence > 0 && !id.is_nil() => {}
+            Some(_) => return Err("公开补偿池下一页游标无效"),
         }
         Ok(())
     }

@@ -31,7 +31,6 @@ enum Reply {
 }
 
 struct RoundRow {
-    key: DispatchRoundKey,
     delivery_id: Uuid,
     identity_digest: [u8; 32],
 }
@@ -42,7 +41,8 @@ struct State {
     rounds: HashMap<Uuid, RoundRow>,
     latest_round: HashMap<(Uuid, Uuid), u32>,
     closed_intakes: HashSet<Uuid>,
-    attempts: HashMap<AttemptKey, Uuid>,
+    /// 每个尝试的 (attempt_id, round_id)；轮次随尝试登记，起写不再按投递扫描。
+    attempts: HashMap<AttemptKey, (Uuid, Uuid)>,
     /// 每个投递唯一的成功起写。
     started: HashMap<Uuid, StartReceipt>,
     /// 每个投递的当前领取（锁内重读的事实）。
@@ -108,11 +108,14 @@ impl DispatchStore for FakeDispatch {
     ) -> ConsignmentFuture<'_, RoundReceipt> {
         Box::pin(async move {
             let mut state = self.lock()?;
-            if let Some(Reply::Round(mut receipt)) =
-                replay(&state, command.command_id, command.request_hash)?
-            {
-                receipt.replayed = true;
-                return Ok(receipt);
+            match replay(&state, command.command_id, command.request_hash)? {
+                Some(Reply::Round(mut receipt)) => {
+                    receipt.replayed = true;
+                    return Ok(receipt);
+                }
+                // 与真实存储一致：跨操作复用命令 ID 不是回放，而是命令身份冲突。
+                Some(_) => return Err(ConsignmentError::CommandIdConflict),
+                None => {}
             }
             let prior = state
                 .latest_round
@@ -135,7 +138,6 @@ impl DispatchStore for FakeDispatch {
             state.rounds.insert(
                 round_id,
                 RoundRow {
-                    key: command.key,
                     delivery_id: command.delivery_id,
                     identity_digest: command.frozen.identity_digest(),
                 },
@@ -156,11 +158,13 @@ impl DispatchStore for FakeDispatch {
     fn start_attempt(&self, command: StartAttempt) -> ConsignmentFuture<'_, AttemptReceipt> {
         Box::pin(async move {
             let mut state = self.lock()?;
-            if let Some(Reply::Attempt(mut receipt)) =
-                replay(&state, command.command_id, command.request_hash)?
-            {
-                receipt.replayed = true;
-                return Ok(receipt);
+            match replay(&state, command.command_id, command.request_hash)? {
+                Some(Reply::Attempt(mut receipt)) => {
+                    receipt.replayed = true;
+                    return Ok(receipt);
+                }
+                Some(_) => return Err(ConsignmentError::CommandIdConflict),
+                None => {}
             }
             let row = state.rounds.get(&command.round_id).ok_or(ConsignmentError::Unavailable)?;
             // 冻结身份与轮不一致：失败关闭，不登记尝试。
@@ -170,7 +174,7 @@ impl DispatchStore for FakeDispatch {
                 return Err(DepositBusinessRejection::SourceMismatch.into());
             }
             let attempt_id = dispatch_attempt_id(&command.attempt);
-            state.attempts.insert(command.attempt, attempt_id);
+            state.attempts.insert(command.attempt, (attempt_id, command.round_id));
             let receipt =
                 AttemptReceipt { command_id: command.command_id, attempt_id, replayed: false };
             state
@@ -191,7 +195,8 @@ impl DispatchStore for FakeDispatch {
                     return Ok(WriteStartOutcome::AlreadyCommitted(receipt));
                 }
                 Some(Reply::Rejected(error)) => return Err(error),
-                _ => {}
+                Some(_) => return Err(ConsignmentError::CommandIdConflict),
+                None => {}
             }
             let Some(attempt_id) = state.attempts.get(&command.attempt).copied() else {
                 return Err(DepositBusinessRejection::ActionNotAllowed.into());
@@ -248,12 +253,6 @@ impl DispatchStore for FakeDispatch {
                     return Err(error);
                 }
             }
-            let round_id = state
-                .rounds
-                .iter()
-                .find(|(_, row)| row.delivery_id == delivery_id)
-                .map(|(_, row)| dispatch_round_id(&row.key))
-                .ok_or(ConsignmentError::Unavailable)?;
             let receipt = StartReceipt::started(
                 command.command_id,
                 round_id,
@@ -274,11 +273,13 @@ impl DispatchStore for FakeDispatch {
     fn record_evidence(&self, command: RecordEvidence) -> ConsignmentFuture<'_, EvidenceReceipt> {
         Box::pin(async move {
             let mut state = self.lock()?;
-            if let Some(Reply::Evidence(mut receipt)) =
-                replay(&state, command.command_id, command.request_hash)?
-            {
-                receipt.replayed = true;
-                return Ok(receipt);
+            match replay(&state, command.command_id, command.request_hash)? {
+                Some(Reply::Evidence(mut receipt)) => {
+                    receipt.replayed = true;
+                    return Ok(receipt);
+                }
+                Some(_) => return Err(ConsignmentError::CommandIdConflict),
+                None => {}
             }
             if !state.attempts.contains_key(&command.attempt) {
                 return Err(DepositBusinessRejection::ActionNotAllowed.into());

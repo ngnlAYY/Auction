@@ -84,6 +84,8 @@ pub(crate) struct ReservationRecord {
     pub listing_id: Uuid,
     pub seller_user_id: UserId,
     pub canonical_eid: String,
+    /// 预约绑定的世界代码；接受时必须与每件装备世界一致。
+    pub world_id: &'static str,
     pub token: TokenText,
     pub expires_at: Timestamp,
     pub state: ReservationState,
@@ -100,6 +102,8 @@ pub(crate) struct TerminalSlot {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FakeObservation {
     pub observation_id: Uuid,
+    /// 该观察追加时的隔离版本；解除只接受当前版本的观察。
+    pub quarantine_version: u64,
     pub remote_observation_id: String,
     pub observed_at: Timestamp,
     pub parser_version: String,
@@ -115,6 +119,8 @@ pub(crate) struct FakeObservation {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FakeQuarantine {
     pub quarantine_id: Uuid,
+    /// 首次隔离决定 ID；终态解除决定必须与它不同。
+    pub initial_decision_id: Uuid,
     pub mail_key: OriginalMailKey,
     pub version: u64,
     pub reason: QuarantineReason,
