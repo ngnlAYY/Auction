@@ -75,10 +75,7 @@ pub(super) fn load_receipt(path: &Path) -> anyhow::Result<DryRunReceipt> {
         path.display()
     );
     let mut bytes = Vec::new();
-    files::open_regular(path)?
-        .take(MAX_RECEIPT_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .context("读取只读演练回执内容失败")?;
+    file.take(MAX_RECEIPT_BYTES + 1).read_to_end(&mut bytes).context("读取只读演练回执内容失败")?;
     anyhow::ensure!(
         bytes.len() as u64 <= MAX_RECEIPT_BYTES,
         "只读演练回执超过 {} 字节：{}",
