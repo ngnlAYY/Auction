@@ -123,7 +123,7 @@ impl MailDeliveryShape<'_> {
         if !self
             .attachment_ids
             .iter()
-            .all(|value| valid_attachment_id(value) && seen.insert(value.as_str()))
+            .all(|value| valid_attachment_id(value) && seen.insert(canonical_attachment_id(value)))
         {
             return false;
         }

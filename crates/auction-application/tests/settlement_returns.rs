@@ -59,6 +59,10 @@ fn only_system_rts_settlement_subjects_resolve_their_obligation() {
         system_returned_settlement_obligation_id(SYSTEM_RETURN_SENDER, &upper_base),
         Some(obligation_id())
     );
+    // 基名忽略 ASCII 大小写，但主题里的 UUID 必须保持规范小写。
+    let upper_uuid =
+        format!("[rts] AUCTION SELLER PAYOUT [{}]", OBLIGATION_ID.to_ascii_uppercase());
+    assert_eq!(system_returned_settlement_obligation_id(SYSTEM_RETURN_SENDER, &upper_uuid), None);
 }
 
 #[test]

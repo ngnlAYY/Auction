@@ -25,9 +25,7 @@ use super::{
     RightNoticeRequest, RightReceipt, RightVerified, RightsStoreError, VerifyRightCommand,
 };
 use crate::ports::core::RequestHash;
-use records::{
-    ChallengeRecord, RightRecord, SessionRecord, Stage, State, Stored, pad_key, uuid_from,
-};
+use records::{ChallengeRecord, RightRecord, SessionRecord, Stage, State, Stored, uuid_from};
 
 mod crypto;
 mod records;
@@ -205,6 +203,8 @@ impl FakeRightsStore {
         // `locator_guide` 与 `challenge` 都携带可核验的挑战码，其余种类不写专用密文。
         let mut verifiable = false;
         if real.is_some() && notice_allowed(last, now) {
+            verifiable =
+                matches!(kind, RightNoticeKind::LocatorGuidance | RightNoticeKind::Challenge);
             let work_id = uuid_from(state.entropy(b"work"));
             state.notices.push(RightNoticeRequest {
                 work_id,
@@ -331,21 +331,21 @@ impl FakeRightsStore {
         record.state.ensure_open(now).map_err(|_: RightsError| invalid)?;
         let (aad, stored_mac, verifiable, browser, challenge_state) =
             (record.aad, record.mac, record.verifiable, record.browser, record.state);
-        let current_version = aad
-            .right_id
-            .and_then(|id| state.rights.iter().find(|right| right.right_id == id))
-            .map(|right| right.version);
-        let aad =
-            ChallengeAad { right_version: current_version.unwrap_or(aad.right_version), ..aad };
+        let right =
+            aad.right_id.and_then(|id| state.rights.iter().find(|right| right.right_id == id));
+        let right_exists = right.is_some();
+        let version_ok = right.is_some_and(|right| right.version == aad.right_version);
         let mac = crypto.mac(aad, &command.code)?;
-        let matched = bool::from(mac.ct_eq(&stored_mac))
-            && verifiable
+        let code_ok = bool::from(mac.ct_eq(&stored_mac));
+        // 只有属于本浏览器、仍开放的真实挑战上的错码才计失败；其余原因不计，避免第三方消耗次数。
+        if !code_ok
             && browser == command.browser
-            && current_version.is_some();
-        if !matched {
-            if let Some(record) = state.challenges.get_mut(&command.challenge_id) {
-                record.state = challenge_state.after_failure();
-            }
+            && right_exists
+            && let Some(record) = state.challenges.get_mut(&command.challenge_id)
+        {
+            record.state = challenge_state.after_failure();
+        }
+        if !(code_ok && verifiable && browser == command.browser && right_exists && version_ok) {
             return Err(invalid);
         }
         let right = aad

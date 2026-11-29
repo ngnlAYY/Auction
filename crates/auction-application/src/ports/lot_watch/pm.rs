@@ -27,14 +27,13 @@ pub fn forum_pm_digest(
 ) -> Result<RequestHash, crate::ports::public::LotWatchError> {
     if message.notification_id.is_nil()
         || !valid_forum_pm_id(&message.recipient_forum_account_id)
-        || !message.title.starts_with("Outbid ")
-        || message.title.len() > 160
-        || !message.title.is_ascii()
-        || message.title.contains(['[', ']', '<', '>'])
-        || message.body.len() < 2
-        || message.body.len() > 2048
-        || !message.body.is_ascii()
-        || message.body.contains(['[', ']', '<', '>'])
+        || message.title != forum_pm_title(message.notification_id)
+        || !(2..=2048).contains(&message.body.len())
+        || !message
+            .body
+            .bytes()
+            .all(|byte| (0x20..=0x7e).contains(&byte) && !b"[]<>".contains(&byte))
+        || message.body != message.body.trim()
         || !message.body.contains(&format!("Notification: {}.", message.notification_id))
     {
         return Err(crate::ports::public::LotWatchError::Invalid);

@@ -12,17 +12,17 @@ use auction_domain::consignment::{FrozenSeason, ListingVersion};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
+use super::inputs::{ApplyMailProofInput, ReleaseQuarantineAdminInput, StartDispositionWriteInput};
 use crate::ports::consignment::{
     AppendQuarantineObservationCommand, ApplyMailProofCommand, AutoReleaseBinding,
-    CustodyControlStore, DecideEnvelopeCommand, DepositActor, DepositOperation, DispositionAction,
-    DispositionStore, EnvelopeStore, ExpireReservationCommand, IssueReservationCommand,
-    MailProofKind, ObservationReceipt, PostPermit, RecheckQuarantineCommand,
-    ReleaseOperationsHoldCommand, ReleaseQuarantineCommand, ReleaseReceipt,
-    ReservationInvalidation, ReservationReceipt, ReservationRetired, ReservationStore,
-    SeasonCloseCommand, SeasonCloseReceipt, SeasonCloseTarget, SeasonNoticeCommand,
-    SeasonNoticeKind, SeasonNoticeReceipt, SeasonStore, SetOperationsHoldCommand,
-    StartDispositionWriteCommand, WithdrawDepositCommand, WithdrawDepositReceipt, WriteStart,
-    WriteStartOutcome,
+    CustodyControlStore, DecideEnvelopeCommand, DepositActor, DepositOperation, DispositionStore,
+    EnvelopeStore, ExpireReservationCommand, IssueReservationCommand, ObservationReceipt,
+    PostPermit, RecheckQuarantineCommand, ReleaseOperationsHoldCommand, ReleaseQuarantineCommand,
+    ReleaseReceipt, ReservationInvalidation, ReservationReceipt, ReservationRetired,
+    ReservationStore, SeasonCloseCommand, SeasonCloseReceipt, SeasonCloseTarget,
+    SeasonNoticeCommand, SeasonNoticeKind, SeasonNoticeReceipt, SeasonStore,
+    SetOperationsHoldCommand, StartDispositionWriteCommand, WithdrawDepositCommand,
+    WithdrawDepositReceipt, WriteStart, WriteStartOutcome,
 };
 use crate::ports::consignment::{
     ConsignmentError, ListingDelistReason, validate_listing_client_command_id,

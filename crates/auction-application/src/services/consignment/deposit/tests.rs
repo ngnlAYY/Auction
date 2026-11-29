@@ -221,7 +221,8 @@ fn unproven_take_capability_quarantines_without_consuming() {
         let listing_id = Uuid::from_u128(LISTING);
         seed_awaiting(&fake, listing_id);
         let expires_at = Timestamp::UNIX_EPOCH + auction_time::Duration::hours(1);
-        let (reservation_id, _) = fake.seed_reservation(listing_id, seller(), "42", expires_at);
+        let (reservation_id, _) =
+            fake.seed_reservation(SettlementWorld::Main, listing_id, seller(), "42", expires_at);
         let facts = LockedEnvelopeFacts {
             mail_key: Some(
                 OriginalMailKey::new("42", SettlementWorld::Main, &format!("{}", 700 + index))
@@ -438,7 +439,8 @@ fn quarantine_release_race_has_at_most_one_owner() {
     let (fake, service) = setup();
     let key = OriginalMailKey::new("42", SettlementWorld::Main, "100").expect("原信键");
     let observation = Uuid::from_u128(3);
-    let quarantine = fake.seed_quarantine(key, QuarantineReason::ReturnUnproven, observation);
+    let (quarantine, released_observation) =
+        fake.seed_releasable_quarantine(key, QuarantineReason::ReturnUnproven, observation);
     let first = run(service.release_quarantine_admin(ReleaseQuarantineAdminInput {
         admin_actor: "admin-1".to_owned(),
         command_id: client_id(10),
@@ -826,8 +828,8 @@ fn expiry_and_unmanaged_withdrawal_follow_phase_four_edges() {
 
     // 直接调用 EnvelopeStore 以覆盖写入端口的同 ID 重放分支。
     let key = OriginalMailKey::new("42", SettlementWorld::Main, "300").expect("原信键");
-    let quarantine =
-        fake.seed_quarantine(key, QuarantineReason::ReturnUnproven, Uuid::from_u128(80));
+    let (quarantine, released_observation) =
+        fake.seed_releasable_quarantine(key, QuarantineReason::ReturnUnproven, Uuid::from_u128(80));
     let command = ReleaseQuarantineCommand {
         command_id: client_id(73),
         actor: crate::ports::consignment::DepositActor::Admin("admin-1".to_owned()),

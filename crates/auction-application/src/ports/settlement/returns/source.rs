@@ -90,4 +90,21 @@ mod tests {
             );
         }
     }
+
+    /// 基名按 ASCII 忽略大小写比较，但主题里的 UUID 必须是规范小写；大写 hex 不能通过来源认证。
+    #[test]
+    fn returned_subject_requires_canonical_lowercase_uuid() {
+        let id = Uuid::from_u128(0x0f3c_2a1b_4d5e_6f70_8192_a3b4_c5d6_e7f8);
+        let canonical = format!("[RTS] Auction buyer refund [{id}]");
+        assert_eq!(
+            system_returned_settlement_obligation_id(SYSTEM_RETURN_SENDER, &canonical),
+            Some(id)
+        );
+        let uppercase =
+            format!("[RTS] Auction buyer refund [{}]", id.to_string().to_ascii_uppercase());
+        assert_eq!(
+            system_returned_settlement_obligation_id(SYSTEM_RETURN_SENDER, &uppercase),
+            None
+        );
+    }
 }
