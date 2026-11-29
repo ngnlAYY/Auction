@@ -86,29 +86,14 @@
   cursor: default;
 }
 
-@media screen and (max-width: 48rem) {
+@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
   .public-auction-bid-log-page,
   .public-fulfillment {
-    /* 无边框场次下拉框靠底色识别，底色须与页面和字段文字保持对比度。 */
-    --color-round-field-bg: var(--color-border-control);
-
+    /* 无边框场次下拉框沿用共享抬升底；控件边界色作底会低于正文对比度。 */
     border: 0;
     background: transparent;
     box-shadow: none;
   }
-
-  @media (prefers-contrast: more) {
-    /* 高对比边界色直接作底会削弱下拉框文字，混入页面底色给两侧留出余量。 */
-    .public-auction-bid-log-page,
-    .public-fulfillment {
-      --color-round-field-bg: color-mix(in srgb, var(--color-border-control) 75%, var(--color-bg));
-    }
-
-    :root[data-theme="dark"] :is(.public-auction-bid-log-page, .public-fulfillment) {
-      --color-round-field-bg: color-mix(in srgb, var(--color-border-control) 65%, var(--color-bg));
-    }
-  }
-
   .public-auction-bid-log-page .public-auction-bid-log-heading,
   .public-fulfillment .public-fulfillment__heading {
     display: grid;
@@ -148,7 +133,7 @@
   .public-fulfillment .public-fulfillment__round-select {
     flex: 1 1 9rem;
     border: 0;
-    background-color: var(--color-round-field-bg);
+    background-color: var(--color-surface-raised);
     padding-inline-end: 2rem;
   }
 

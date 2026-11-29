@@ -700,11 +700,12 @@
 }
 
 /* ===== 控制台外壳内的 Public 专属规则 ===== */
-@media screen and (max-width: 48rem) {
+@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
   /* 手机顶栏两行：第一行是菜单按钮、品牌、连接状态、刷新与会话入口，第二行是场次信息；
      世界、语言与主题切换随导航菜单一起展开。左右两组拆开后按 order 重排，
      所以切换器与会话入口之间的键盘顺序和视觉顺序不同。 */
   .public-console .console-ticker {
+    flex-wrap: wrap;
     column-gap: var(--space-2);
   }
 

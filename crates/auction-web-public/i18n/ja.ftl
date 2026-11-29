@@ -617,8 +617,8 @@ command-retrying = 同じ内容で再試行中……
 command-retry-session-pending = セッションと本人確認が完了するまで再試行は一時停止しています。
 command-view-lot = 出品を見る
 command-abandon = 放棄
-command-abandon-title = この操作の確認を放棄しますか？
-command-abandon-description = 放棄すると確認用の記録が消えます。送信済みの入札や代理入札は取り消されず、すでに反映されている可能性があります。出品の現在の状態を確認してください。
+command-abandon-title = この操作の回復を放棄しますか？
+command-abandon-description = 放棄すると回復記録が消えます。送信済みの入札や代理入札は取り消されず、すでに反映されている可能性があります。出品の現在の状態を確認してください。
 command-results-label = 操作結果
 command-dismiss-result = { $lot } の結果通知を閉じる
 

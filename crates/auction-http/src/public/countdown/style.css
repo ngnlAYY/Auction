@@ -56,3 +56,9 @@ text {
     animation: countdown-complete var(--remaining) step-end forwards;
   }
 }
+/* 减少动态效果时停掉转盘滚动，仍显示加载时的数字；到期切换只改可见性，不产生位移。 */
+@media (prefers-reduced-motion: reduce) {
+  .countdown-reel {
+    animation: none !important;
+  }
+}

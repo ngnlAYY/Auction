@@ -829,13 +829,16 @@ table {
   }
 }
 
-/* ===== 打印样式（@media print） ===== */
+}
+/* ===== 打印样式（@media print，未分层） ===== */
 /* 存证打印场景（规则 / 黑名单 / 补偿流水）：整体切换浅色纸面配色（覆盖 dark color-scheme，
    仅重写 token，组件无需改动）；隐藏弹窗与悬浮 tooltip；截断文本还原全文（存证需要完整
-   内容）；表格容器放开溢出以免打印裁切，保持既有表头与行列结构；表行避免跨页断裂。 */
+   内容）；表格容器放开溢出以免打印裁切，保持既有表头与行列结构；表行避免跨页断裂。
+   这些规则必须位于所有 @layer 之外：未分层声明优先于 foundation/surface/desktop/mobile，
+   否则 surface 层同属性会压过打印覆盖。 */
 
 @media print {
-  /* 同时匹配带主题属性的根元素：优先级与浅色主题相同，靠更靠后的位置胜出，任一主题打印都是白底纸面。 */
+  /* 未分层规则优先于全部层，任一主题打印都是白底纸面。 */
   :root,
   :root[data-theme] {
     color-scheme: light;
@@ -889,9 +892,11 @@ table {
     white-space: normal;
   }
 
-  /* 打印时保留完整数据。 */
-  .ui-table--fit {
-    overflow-x: visible;
+  /* 打印时保留完整数据：表格、Markdown 表格容器与直接包裹表格的版面容器都放开溢出。 */
+  .ui-table--fit,
+  .shared-markdown__table-wrap,
+  :is(.public-shell, .admin-shell) :is(div, section):has(> table) {
+    overflow: visible;
   }
 
   /* 表行与单元格避免跨页断裂。 */
@@ -901,7 +906,6 @@ table {
     break-inside: avoid;
   }
 
-}
 }
 
 /* 通用触控字段、分页和底部弹窗的手机默认值；业务布局由各 surface 的 mobile 样式拥有。

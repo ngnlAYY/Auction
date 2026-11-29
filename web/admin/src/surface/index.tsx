@@ -24,7 +24,7 @@ import {
 import type { FluentBundle } from "@fluent/bundle";
 import type { JSX } from "@solidjs/web";
 import { render } from "@solidjs/web";
-import { Show, untrack } from "solid-js";
+import { createEffect, Show, untrack } from "solid-js";
 import enUrl from "../../../../crates/auction-web-admin/i18n/en.ftl?url";
 import jaUrl from "../../../../crates/auction-web-admin/i18n/ja.ftl?url";
 import koUrl from "../../../../crates/auction-web-admin/i18n/ko.ftl?url";
@@ -93,6 +93,15 @@ function LocalizedApp(props: { readonly bundle: FluentBundle }): JSX.Element {
   );
   session.bootstrap(ADMIN_LOCALE_CATALOG);
   useLocaleEffects(session);
+  // 语言就绪时写入独立于应用树的启动错误横幅，首屏渲染失败后仍按所选语言提示。
+  createEffect(
+    () => (session.isReady() ? t("boot-error") : null),
+    (message) => {
+      if (message === null || typeof document === "undefined") return;
+      const banner = document.querySelector("#main > .app-boot > .app-boot__error");
+      if (banner !== null) banner.textContent = message;
+    },
+  );
   // 首次渲染前恢复 hv.theme；登录、首次设置与正式页面共享同一主题。
   const themeState = useThemeEffects();
   return (

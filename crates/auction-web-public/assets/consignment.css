@@ -122,9 +122,9 @@
   margin-block: var(--space-1) 0;
 }
 
-@media screen and (max-width: 48rem) {
-  /* 手机的类型栏是“标签 | 控件 | 按钮”三列网格：表单与控件行不生成盒子，名称标签、输入框与应用按钮
-     直接落进网格，与装备分类一行对齐；错误提示占满整行。 */
+@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
+  /* 与 mobile.css 同一触控断点：类型栏在这里也是“标签 | 控件 | 按钮”三列网格，表单与控件行
+     不生成盒子，名称标签、输入框与应用按钮直接落进网格，与装备分类对齐；错误提示占满整行。 */
   .public-consignment-search,
   .public-consignment-search .public-history-primary-filters {
     display: contents;
