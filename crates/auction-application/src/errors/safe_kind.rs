@@ -149,7 +149,21 @@ impl DiagnosticError for ApplicationError {
                 SettlementReturnError::StoredResultCorrupt | SettlementReturnError::Unavailable => {
                     SafeErrorKind::REPOSITORY_FAILED
                 }
-                _ => SafeErrorKind::SETTLEMENT_RETURN_REJECTED,
+                // 其余都是确定拒绝或参数无效；逐项列出，新增变体必须在这里选定类别。
+                SettlementReturnError::Invalid
+                | SettlementReturnError::NotFound
+                | SettlementReturnError::Stale
+                | SettlementReturnError::Untrusted
+                | SettlementReturnError::Unbound
+                | SettlementReturnError::AssetsMismatch
+                | SettlementReturnError::ActionConflict
+                | SettlementReturnError::ProofRequired
+                | SettlementReturnError::ResendLimit
+                | SettlementReturnError::ObligationIneligible
+                | SettlementReturnError::SendUnresolved
+                | SettlementReturnError::ObservationRequired => {
+                    SafeErrorKind::SETTLEMENT_RETURN_REJECTED
+                }
             },
         }
     }

@@ -65,6 +65,8 @@ impl MailboxMaintenanceService {
         {
             // 草稿丢弃已尝试或投递状态已变化：不授权 POST，保留人工核对。
             report.compose_failure = Some(ComposeCleanupFailure::FenceDenied);
+            // 围栏未取得，确定不会执行外写；按确定结果释放排空活动，不能留到 drop 才记为未收口。
+            activity.complete();
             return Ok(());
         }
         // 围栏在排队和 POST 前持久提交；其后任意超时或取消都不能自动重新授权 discard。
@@ -92,8 +94,9 @@ impl MailboxMaintenanceService {
                     }),
                 )
                 .await?;
-            activity.complete();
         }
+        // 丢弃已持久记录，或远端本来就没有草稿（`AlreadyClean`）：两者都是确定的无待执行外写结果。
+        activity.complete();
         report.compose_clean = outcome == MoogleMailboxDiscard::AlreadyClean || report.discarded;
         Ok(())
     }

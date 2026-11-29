@@ -130,7 +130,7 @@ pub enum MailScanReason {
     AnchorMissing,
     /// 锚点邮件的时间与水位不一致。
     AnchorChanged,
-    /// 分页出现重复 MID，位移不能被当作连续前缀。
+    /// 分页出现重复 MID，或锚点之后出现不早于锚点的 MID：位移不能被当作连续前缀。
     PageDiscontinuity,
     /// 列表时间非降序，无法证明前缀连续。
     OrderViolation,

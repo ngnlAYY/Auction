@@ -118,11 +118,14 @@ pub type DeliveryPreparation<'a> = std::pin::Pin<
 >;
 
 /// 授权准备保留同一独占会话；证据只借用，发送 future 在 fence 前不能 poll。
+///
+/// `cancellation` 必须先于 `send` 声明：未知提交时 drop 按声明顺序先撤销租约，再释放发送
+/// 上下文，避免撤销与其他任务取用同一 mail owner 交错。
 pub struct AuthorizedDeliverySend<'a> {
+    cancellation: DeliveryFenceCancellation,
     send: DeliveryPreparedSend<'a>,
     evidence: Option<crate::ports::settlement::PreparedSettlementInternalEvidence>,
     expectation: Option<crate::ports::delivery::DeliveryPreparedExpectation>,
-    cancellation: DeliveryFenceCancellation,
 }
 
 /// 即使legacy没有内部证据，可能提交的fence取消也须撤销同一mail owner。

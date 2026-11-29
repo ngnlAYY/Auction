@@ -8,7 +8,10 @@ use serde::Serialize;
 use super::severity::{OPERATIONS_ALERT_DIGEST_INTERVAL, OperationsAlertSeverity};
 
 /// 持久化告警类型闭集。
+///
+/// serde 名称与 [`Self::as_str`] 一致：signal 的 JSON 投影不得出现第二种写法。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum OperationsAlertKind {
     ServiceMissing,
     ServiceDegraded,
@@ -215,5 +218,20 @@ impl OperationsAlertKind {
 impl fmt::Display for OperationsAlertKind {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(self.as_str())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::OperationsAlertKind;
+
+    /// 序列化名称必须与 `as_str` 完全相同；`parse` 也必须能读回同一投影。
+    #[test]
+    fn serde_names_match_stable_names() {
+        for kind in OperationsAlertKind::ALL {
+            let encoded = serde_json::to_string(&kind).expect("告警类型必须可序列化");
+            assert_eq!(encoded, format!("\"{}\"", kind.as_str()));
+            assert_eq!(OperationsAlertKind::parse(kind.as_str()), Some(kind));
+        }
     }
 }

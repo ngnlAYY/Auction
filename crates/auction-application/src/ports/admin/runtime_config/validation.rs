@@ -275,6 +275,7 @@ pub(super) fn validate_tracing(
 pub(super) fn validate_unix_path(value: &str, field: &str) -> Result<(), AdminRuntimeConfigError> {
     if !auction_domain::valid_text(value, 512)
         || !value.starts_with('/')
+        || value.ends_with('/')
         || value == "/"
         || value.contains("//")
         || value.split('/').any(|segment| segment == "." || segment == "..")
@@ -444,4 +445,18 @@ pub(super) fn validate_bot_players(players: &[String]) -> Result<(), AdminRuntim
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_unix_path;
+
+    /// 监听器按配置原样绑定；尾随斜杠会让父目录检查通过而启动失败，必须在保存时拒绝。
+    #[test]
+    fn unix_paths_reject_trailing_slash_and_relative_segments() {
+        assert!(validate_unix_path("/run/auction/api.sock", "socket_path").is_ok());
+        for value in ["/run/auction/", "/run/auction//api.sock", "run/api.sock", "/run/../api"] {
+            assert!(validate_unix_path(value, "socket_path").is_err(), "{value}");
+        }
+    }
 }

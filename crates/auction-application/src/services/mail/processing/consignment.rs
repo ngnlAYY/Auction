@@ -397,7 +397,8 @@ mod tests {
         eid: &str,
     ) -> ReservationBinding {
         fake.seed_listing(listing_id, seller(), eid, ListingState::AwaitingDeposit, 1, 100);
-        let (reservation_id, _) = fake.seed_reservation(listing_id, seller(), eid, expires_at());
+        let (reservation_id, _) =
+            fake.seed_reservation(world, listing_id, seller(), eid, expires_at());
         binding(world, listing_id, eid, expires_at(), reservation_id)
     }
 

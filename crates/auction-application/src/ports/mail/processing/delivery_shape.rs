@@ -269,11 +269,20 @@ pub(super) fn valid_attachment_id(value: &str) -> bool {
         && value.bytes().any(|byte| byte != b'0')
 }
 
+/// 附件外部装备 ID 的规范身份：去掉前导零后与寄售实物锁同一口径。调用方必须先通过
+/// [`valid_attachment_id`]；该谓词保证结果非空。
+pub(super) fn canonical_attachment_id(value: &str) -> &str {
+    value.trim_start_matches('0')
+}
+
 #[cfg(test)]
 mod tests {
     use uuid::Uuid;
 
-    use super::{MailDeliveryShape, MailDeliveryShapeError, canonical_uuid, valid_attachment_id};
+    use super::{
+        MailDeliveryShape, MailDeliveryShapeError, canonical_attachment_id, canonical_uuid,
+        valid_attachment_id,
+    };
     use crate::ports::mail::{MailDeliveryOperation, MailDeliveryOrigin, MailNotificationTemplate};
 
     /// 来源 × 操作组合闭集逐项列出；新增来源或操作必须在这里显式决定可否组合。
@@ -346,6 +355,8 @@ mod tests {
         for invalid in ["", "0", "000", &"1".repeat(33), "12a", " 12", "-1"] {
             assert!(!valid_attachment_id(invalid), "{invalid}");
         }
+        assert_eq!(canonical_attachment_id("0012"), "12");
+        assert_eq!(canonical_attachment_id("900000001"), "900000001");
     }
 
     /// 合法的入站领取逐方面破坏，`check` 报告对应方面。

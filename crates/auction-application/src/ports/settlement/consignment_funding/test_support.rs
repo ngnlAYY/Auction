@@ -122,6 +122,7 @@ impl ConsignmentFundingStore for FakeFunding {
             // opening 最终写门：本 UID 有未核清退件即拒绝。
             check_opening_gate(&command.receipt.uid, &state.blocks).map_err(rule)?;
             let included = opening_included_total(&command.slices).map_err(rule)?;
+            let mut replay_attribution = None;
             for sealed in &state.sealed {
                 let overlaps = sealed.slices.iter().any(|old| {
                     command.slices.iter().any(|new| {
@@ -130,11 +131,8 @@ impl ConsignmentFundingStore for FakeFunding {
                 });
                 if sealed.receipt == command.receipt {
                     if sealed.slices == command.slices {
-                        return Ok(AttributionReceipt {
-                            attribution_id: sealed.attribution_id,
-                            included,
-                            replayed: true,
-                        });
+                        replay_attribution = Some(sealed.attribution_id);
+                        break;
                     }
                     return Err(FundingError::Conflict);
                 }
@@ -142,6 +140,15 @@ impl ConsignmentFundingStore for FakeFunding {
                 if overlaps {
                     return Err(FundingError::Conflict);
                 }
+            }
+            if let Some(attribution_id) = replay_attribution {
+                let receipt = AttributionReceipt { attribution_id, included, replayed: true };
+                // 值级重放同样登记该 command_id 的摘要，否则同 ID 异请求不会被识别为冲突。
+                state.attributions.insert(
+                    command.mutation.command_id,
+                    (command.mutation.request_digest, receipt),
+                );
+                return Ok(receipt);
             }
             let attribution_id =
                 Uuid::new_v5(&Uuid::NAMESPACE_OID, &command.mutation.command_id.into_bytes());
@@ -184,15 +191,31 @@ impl ConsignmentFundingStore for FakeFunding {
                     || old.original_delivery_id == command.original_delivery_id
             });
             if let Some((_, old)) = existing {
+                let old_receipt = old.receipt.clone();
                 let same = old.payment_obligation_id == command.payment_obligation_id
                     && old.original_delivery_id == command.original_delivery_id
                     && old.price == command.price
                     && old.quote == command.quote
-                    && old.receipt.contract_id == command.contract_id
-                    && old.receipt.split.gross() == command.gross
-                    && old.receipt.split.opening_included() == included;
+                    && old_receipt.contract_id == command.contract_id
+                    && old_receipt.split.gross() == command.gross
+                    && old_receipt.split.opening_included() == included
+                    // world 与 mode 也参与 plan 计算；只比较金额会把不同计划当成同一结果。
+                    && plan_cod_funding(
+                        command.world,
+                        command.mode,
+                        command.price,
+                        command.quote,
+                        old_receipt.split,
+                    )
+                    .is_ok_and(|plan| plan == old_receipt.plan);
                 return if same {
-                    Ok(CertifyReceipt { replayed: true, ..old.receipt.clone() })
+                    let receipt = CertifyReceipt { replayed: true, ..old_receipt };
+                    // 相容复见同样登记 command_id 摘要：同 ID 异请求之后必须冲突。
+                    state.certifies.insert(
+                        command.mutation.command_id,
+                        (command.mutation.request_digest, receipt.clone()),
+                    );
+                    Ok(receipt)
                 } else {
                     Err(FundingError::Conflict)
                 };
@@ -211,16 +234,21 @@ impl ConsignmentFundingStore for FakeFunding {
                 plan,
                 replayed: false,
             };
+            let earned = (command.quote.fee > 0).then_some(FeeEarned {
+                contract_id: command.contract_id,
+                receipt_source_id: receipt.receipt_source_id,
+                amount: command.quote.fee,
+            });
+            // 与存储同一 (contract_id, 'earned') 事实：同一合同出现不同收据来源或金额时必须冲突，
+            // 覆盖旧行会让后续退款冲回错误的 earned 事实。
+            if let Some(candidate) = earned
+                && state.earned.get(&command.contract_id).is_some_and(|old| *old != candidate)
+            {
+                return Err(FundingError::Conflict);
+            }
             state.total_issued += split.new_issue();
-            if command.quote.fee > 0 {
-                state.earned.insert(
-                    command.contract_id,
-                    FeeEarned {
-                        contract_id: command.contract_id,
-                        receipt_source_id: receipt.receipt_source_id,
-                        amount: command.quote.fee,
-                    },
-                );
+            if let Some(earned) = earned {
+                state.earned.insert(command.contract_id, earned);
             }
             state.certified.insert(
                 command.receipt,

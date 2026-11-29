@@ -67,14 +67,19 @@ pub fn system_returned_consignment_obligation_id(
     if sender != SYSTEM_RETURN_SENDER {
         return None;
     }
-    let subject = subject.to_ascii_lowercase();
-    let (base, encoded) = subject.strip_prefix(RETURNED_SUBJECT_PREFIX)?.rsplit_once(" [")?;
+    let lowered = subject.to_ascii_lowercase();
+    let (base, encoded) = lowered.strip_prefix(RETURNED_SUBJECT_PREFIX)?.rsplit_once(" [")?;
     let encoded = encoded.strip_suffix(']')?;
     let kind = ConsignmentSubjectKind::ALL
         .into_iter()
         .find(|kind| kind.base().eq_ignore_ascii_case(base))?;
     let obligation_id = Uuid::parse_str(encoded).ok()?;
-    (!obligation_id.is_nil() && obligation_id.to_string() == encoded)
+    // `to_ascii_lowercase` 只改 ASCII 字节且保持长度；原主题的 UUID 片段必须与规范小写逐字相同，
+    // 不能让 `[0F3C...]` 借整条主题的折叠混过“UUID 必须规范小写”的来源认证。
+    let encoded_start = subject.len().checked_sub(encoded.len() + 1)?;
+    let encoded_is_canonical =
+        subject.get(encoded_start..encoded_start + encoded.len()) == Some(encoded);
+    (encoded_is_canonical && !obligation_id.is_nil() && obligation_id.to_string() == encoded)
         .then_some((kind, obligation_id))
 }
 
@@ -123,9 +128,13 @@ mod tests {
         assert!(
             system_returned_consignment_obligation_id(SYSTEM_RETURN_SENDER, &subject).is_none()
         );
-        // 与拍卖识别一致：整条主题先转小写再比较，但 UUID 必须是带连字符的规范形式。
+        // 基名按 ASCII 忽略大小写比较，但 UUID 必须是带连字符的规范小写形式。
         let simple = format!("[RTS] Consignment buyer refund [{}]", ID.replace('-', ""));
         assert!(system_returned_consignment_obligation_id(SYSTEM_RETURN_SENDER, &simple).is_none());
+        let uppercase = format!("[RTS] Consignment buyer refund [{}]", ID.to_ascii_uppercase());
+        assert!(
+            system_returned_consignment_obligation_id(SYSTEM_RETURN_SENDER, &uppercase).is_none()
+        );
         let nil = format!("[RTS] Consignment buyer refund [{}]", Uuid::nil());
         assert!(system_returned_consignment_obligation_id(SYSTEM_RETURN_SENDER, &nil).is_none());
         let auction = format!("[RTS] Auction buyer refund [{ID}]");

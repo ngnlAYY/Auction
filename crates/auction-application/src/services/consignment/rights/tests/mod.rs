@@ -155,6 +155,9 @@ fn locate_and_challenge_answer_real_virtual_and_unmatched_with_same_shape() {
     }
     assert_eq!(h.store.notices().len(), 1, "只有真实目标写 outbox");
 
+    // 生产按冻结身份在 locator_guide 与 challenge 之间共用 10 分钟通知额度；
+    // 跨过窗口后再验证真实 challenge 会新增 outbox，虚拟目标仍不新增。
+    h.store.advance(600);
     let real = h.challenge(10, locator.as_str()).expect("真实");
     let unknown = h.challenge(11, &random_locator(9)).expect("虚拟");
     assert_eq!(real.expires_at, unknown.expires_at);

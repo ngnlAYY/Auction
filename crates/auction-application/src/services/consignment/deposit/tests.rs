@@ -443,8 +443,8 @@ fn quarantine_release_race_has_at_most_one_owner() {
         admin_actor: "admin-1".to_owned(),
         command_id: client_id(10),
         quarantine_id: quarantine,
-        expected_version: 1,
-        observation_id: observation,
+        expected_version: 2,
+        observation_id: released_observation,
         proposed_kind: ReleaseKind::AuctionReturnCase,
         request_id: None,
     }))
@@ -455,8 +455,8 @@ fn quarantine_release_race_has_at_most_one_owner() {
         admin_actor: "admin-1".to_owned(),
         command_id: client_id(11),
         quarantine_id: quarantine,
-        expected_version: 1,
-        observation_id: observation,
+        expected_version: 2,
+        observation_id: released_observation,
         proposed_kind: ReleaseKind::AuctionRecoveryReturn,
         request_id: None,
     }));
@@ -467,7 +467,7 @@ fn quarantine_release_race_has_at_most_one_owner() {
     assert_eq!(fake.counters().recovery_owners, 0);
 
     let (fake, service) = setup();
-    let quarantine = fake.seed_quarantine(
+    let (quarantine, released_observation) = fake.seed_releasable_quarantine(
         OriginalMailKey::new("43", SettlementWorld::Main, "101").expect("原信键"),
         QuarantineReason::IdentityUnproven,
         observation,
@@ -477,8 +477,8 @@ fn quarantine_release_race_has_at_most_one_owner() {
         admin_actor: "admin-1".to_owned(),
         command_id: client_id(12),
         quarantine_id: quarantine,
-        expected_version: 1,
-        observation_id: observation,
+        expected_version: 2,
+        observation_id: released_observation,
         proposed_kind: ReleaseKind::AuctionRecoveryReturn,
         request_id: None,
     }));
@@ -609,6 +609,7 @@ fn controls_reads_proofs_and_seasons_use_the_same_ledger() {
     // 非 AwaitingDeposit 挂单即使残留活动预约也不能给出寄件指引：生产与替身都返回
     // `Some(OwnedDepositInstructions::None)`（本人可见但当前无指引）。
     let (_reservation, _token) = fake.seed_reservation(
+        SettlementWorld::Main,
         held_listing,
         seller(),
         "43",
@@ -622,6 +623,7 @@ fn controls_reads_proofs_and_seasons_use_the_same_ledger() {
     let deposit_listing = Uuid::from_u128(3);
     seed_awaiting(&fake, deposit_listing);
     let (_reservation, token) = fake.seed_reservation(
+        SettlementWorld::Main,
         deposit_listing,
         seller(),
         "44",
@@ -705,6 +707,7 @@ fn admin_delist_closes_unmanaged_holds_managed_and_replays_the_first_receipt() {
     let unmanaged = Uuid::from_u128(10);
     seed_awaiting(&fake, unmanaged);
     let (_, _token) = fake.seed_reservation(
+        SettlementWorld::Main,
         unmanaged,
         seller(),
         "42",
@@ -829,8 +832,8 @@ fn expiry_and_unmanaged_withdrawal_follow_phase_four_edges() {
         command_id: client_id(73),
         actor: crate::ports::consignment::DepositActor::Admin("admin-1".to_owned()),
         quarantine_id: quarantine,
-        expected_version: 1,
-        observation_id: Uuid::from_u128(80),
+        expected_version: 2,
+        observation_id: released_observation,
         proposed_kind: ReleaseKind::Return,
         request_hash: crate::ports::core::RequestHash::new([2; 32]),
         request_id: None,

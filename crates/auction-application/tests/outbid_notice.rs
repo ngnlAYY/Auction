@@ -105,7 +105,7 @@ fn custom_template_changes_appear_in_newly_frozen_mail_and_pm_bodies() {
     )
     .expect("构造 PM 被超提醒");
     let pm_body = notification.payload["body"].as_str().unwrap();
-    assert!(pm_body.starts_with("PM outbid: Phase Robe of Niflheim / Clo16 / 120,000\n"));
+    assert!(pm_body.starts_with("PM outbid: Phase Robe of Niflheim / Clo16 / 120,000 "));
     assert!(
         pm_body.ends_with(&format!("Notification: {}.", notification.notification_id)),
         "{pm_body}"
@@ -163,7 +163,7 @@ fn pm_outbid_notice_uses_same_public_fields() {
     assert_eq!(notification.recipient.as_deref(), Some("9001"));
     let body = notification.payload["body"].as_str().unwrap();
     let title = notification.payload["title"].as_str().unwrap();
-    assert_eq!(title, "Outbid Clo16 - Phase Robe of Niflheim");
+    assert_eq!(title, format!("Outbid {}", notification.notification_id.simple()));
     assert!(body.contains("Lot: Clo16"));
     assert!(body.contains("Accepted bid: 120,000 Credits"));
     assert!(body.contains("Bidding closes: 2026-11-05T12:30:00Z"));
@@ -172,13 +172,9 @@ fn pm_outbid_notice_uses_same_public_fields() {
     assert_eq!(
         body,
         format!(
-            "Your leading bid has been outbid.\n\n\
-             Item: Phase Robe of Niflheim\n\
-             Lot: Clo16\n\
-             Accepted bid: 120,000 Credits\n\
-             Bidding closes: 2026-11-05T12:30:00Z\n\
-             {LOT_URL_LINE}\n\n\
-             Notification: {}.",
+            "Your leading bid has been outbid. Item: Phase Robe of Niflheim Lot: Clo16 \
+             Accepted bid: 120,000 Credits Bidding closes: 2026-11-05T12:30:00Z \
+             {LOT_URL_LINE} Notification: {}.",
             notification.notification_id
         )
     );

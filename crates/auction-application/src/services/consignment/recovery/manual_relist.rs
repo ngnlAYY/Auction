@@ -27,7 +27,8 @@ impl ManualRelistService {
         Self { store }
     }
 
-    /// 卖家重列；同命令 ID 同请求由写端返回原回执，异请求为 `command_id_conflict`。
+    /// 卖家重列；同命令 ID 同业务请求由写端返回原回执，异请求为 `command_id_conflict`。
+    /// `request_id` 只进审计，不参与摘要或冲突判定。
     pub async fn relist(
         &self,
         seller_user_id: UserId,

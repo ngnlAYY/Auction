@@ -134,8 +134,13 @@ impl DispositionMaintenanceService {
         if !claim.validate() || request.now >= claim.lease_until {
             return Ok(DispositionRound::LeaseLost);
         }
-        if self.work.check_current(&claim).await.is_err() {
-            return Ok(DispositionRound::LeaseLost);
+        match self.work.check_current(&claim).await {
+            Ok(()) => {}
+            Err(ConsignmentError::LeaseLost) => {
+                return Ok(DispositionRound::LeaseLost);
+            }
+            // 存储暂时不可用不是租约丢失；向上传播交给 Worker 按退避重试。
+            Err(error) => return Err(error),
         }
         let prepared =
             match self.transport.prepare(disposition_request(&claim), request.deadline).await? {
@@ -154,8 +159,13 @@ impl DispositionMaintenanceService {
                 .await?;
             return Ok(DispositionRound::Reconciled);
         }
-        if self.work.check_current(&claim).await.is_err() {
-            return Ok(DispositionRound::LeaseLost);
+        match self.work.check_current(&claim).await {
+            Ok(()) => {}
+            Err(ConsignmentError::LeaseLost) => {
+                return Ok(DispositionRound::LeaseLost);
+            }
+            // 写前再核对一次租约；只有明确的 LeaseLost 才结束本轮。
+            Err(error) => return Err(error),
         }
         let session_binding_digest = prepared.session_binding_digest();
         let start = self

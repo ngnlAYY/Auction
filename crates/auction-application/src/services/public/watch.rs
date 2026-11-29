@@ -192,6 +192,10 @@ pub fn lot_watch_notification(
     use crate::ports::mail::{
         MailDeliveryCommand, MailDeliveryOperation, MailDeliveryOrigin, MailNotificationTemplate,
     };
+    // 与 PM 变体同一边界：没有有效身份或正被超价时不建立可发送投递，避免坏事实进入 outbox。
+    if lot_id.is_nil() || user_id.is_nil() || amount <= 0 {
+        return Err(LotWatchError::Invalid);
+    }
     if notice.lot_code.is_empty() || notice.item_name.is_empty() {
         return Err(LotWatchError::Invalid);
     }

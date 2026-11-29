@@ -252,7 +252,7 @@ pub struct OperationsHoldReceipt {
 }
 
 impl OperationsHoldReceipt {
-    /// 构造固定版本与处置的回执；构造函数拒绝与处置不符的 hold/状态组合。
+    /// 构造固定版本与处置的回执；构造函数拒绝与处置不符的 hold/状态/留库原因组合。
     pub fn new(
         command_id: CommandId,
         disposition: OperationsHoldDisposition,
@@ -271,13 +271,19 @@ impl OperationsHoldReceipt {
                 (DepositOperation::AdminDelist, ReceiptDisposition::Closed)
             }
             OperationsHoldDisposition::HoldSet => {
-                if hold_id.is_none() || state != ListingState::HeldOffMarket {
+                if hold_id.is_none()
+                    || state != ListingState::HeldOffMarket
+                    || held_reason != Some(HeldOffMarketReason::OperationsHold)
+                {
                     return Err(DepositError::InvalidRequest);
                 }
                 (DepositOperation::AdminDelist, ReceiptDisposition::HoldSet)
             }
             OperationsHoldDisposition::HoldReleased => {
-                if hold_id.is_none() || state != ListingState::HeldOffMarket {
+                if hold_id.is_none()
+                    || state != ListingState::HeldOffMarket
+                    || held_reason != Some(HeldOffMarketReason::Review)
+                {
                     return Err(DepositError::InvalidRequest);
                 }
                 (DepositOperation::ReleaseOperationsHold, ReceiptDisposition::HoldReleased)

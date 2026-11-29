@@ -158,15 +158,17 @@ pub(super) async fn authorize_pending_or_prepared(
             }
         };
         let snapshot = prepared.snapshot();
+        // 本路径请求了 InternalEquipmentTarget；快照缺少装备证据不能视为匹配——核心模型只对
+        // 其他用途允许 `equipment: None`，这里必须要求装备绑定与请求一致。
         if snapshot.operation_id != operation_id
             || snapshot.purpose != purpose
             || snapshot.identity.world != claim.world
             || !policy.matches_identity(&snapshot.identity.authenticated_uid)
-            || snapshot.equipment.as_ref().is_none_or(|equipment| {
-                equipment.equipment_id != claim.equipment_id
-                    || equipment.external_equipment_id != claim.external_equipment_id
-                    || equipment.binding.world != claim.equipment_world
-                    || !snapshot.identity.same_account(&equipment.binding)
+            || !snapshot.equipment.as_ref().is_some_and(|equipment| {
+                equipment.equipment_id == claim.equipment_id
+                    && equipment.external_equipment_id == claim.external_equipment_id
+                    && equipment.binding.world == claim.equipment_world
+                    && snapshot.identity.same_account(&equipment.binding)
             })
         {
             return manual(store, claim, "evidence_mismatch").await;

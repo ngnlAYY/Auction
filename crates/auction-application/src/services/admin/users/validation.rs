@@ -18,8 +18,8 @@ pub(crate) fn validate_create(command: &AdminUserCreateCommand) -> Result<(), Ap
     ) || !valid_text(&command.username, 256)
         || command.forum_account_id.as_deref().is_some_and(|value| !valid_forum_account_id(value))
         || match command.key_mode {
-            AdminUserKeyMode::Manual => command.manual_key.is_none(),
-            AdminUserKeyMode::Generated => command.manual_key.is_some(),
+            AdminUserKeyMode::Manual => command.manual_key.is_some(),
+            AdminUserKeyMode::Generated => command.manual_key.is_none(),
         }
     {
         return Err(AdminUserError::InvalidRequest.into());

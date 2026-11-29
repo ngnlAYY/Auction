@@ -35,7 +35,8 @@ pub(super) fn record_unpersisted_error(
 
 pub(super) fn check_deadline(deadline: Instant) -> Result<(), ApplicationError> {
     if Instant::now() >= deadline {
-        return Err(repository_error("MoogleMail 维护总预算耗尽"));
+        // 总预算耗尽是有界超时，不是仓储故障；失败分类须落到 TIMEOUT 才能与真实读取失败区分。
+        return Err(RepositoryError::Timeout.into());
     }
     Ok(())
 }

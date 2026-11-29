@@ -17,7 +17,9 @@ use auction_domain::UserId;
 use auction_domain::consignment::deposit::{
     QuarantineReason, ReleaseKind, ReservationState, TokenText, format_token,
 };
-use auction_domain::consignment::{ListingState, ListingVersion, OriginalMailKey};
+use auction_domain::consignment::{
+    ListingState, ListingVersion, OriginalMailKey, SeasonState, season_state, settlement_world_code,
+};
 use auction_time::{Duration, Timestamp};
 use uuid::Uuid;
 
@@ -133,9 +135,10 @@ impl FakeDepositStore {
         );
     }
 
-    /// 种一条有效预约并返回令牌。
+    /// 种一条指定世界的有效预约并返回令牌；接受时必须与装备世界一致。
     pub(crate) fn seed_reservation(
         &self,
+        world: SettlementWorld,
         listing_id: Uuid,
         seller: UserId,
         eid: &str,
@@ -157,6 +160,7 @@ impl FakeDepositStore {
                 listing_id,
                 seller_user_id: seller,
                 canonical_eid: eid.to_owned(),
+                world_id: settlement_world_code(world),
                 token: token.clone(),
                 expires_at,
                 state: ReservationState::Active,
@@ -174,18 +178,21 @@ impl FakeDepositStore {
         observation_id: Uuid,
     ) -> Uuid {
         let mut state = self.lock();
+        let initial_decision_id = self.next_id(&mut state);
         let quarantine_id = self.next_id(&mut state);
         let observed_at = state.clock;
         state.quarantines.insert(
             quarantine_id,
             FakeQuarantine {
                 quarantine_id,
+                initial_decision_id,
                 mail_key,
                 version: 1,
                 reason,
                 active: true,
                 observations: vec![FakeObservation {
                     observation_id,
+                    quarantine_version: 1,
                     remote_observation_id: "seed".to_owned(),
                     observed_at,
                     parser_version: "seed".to_owned(),
@@ -202,6 +209,37 @@ impl FakeDepositStore {
             },
         );
         quarantine_id
+    }
+
+    /// 种一个已追加观察（版本 2）的隔离；解除必须绑定这次追加观察，与生产一致。
+    pub(crate) fn seed_releasable_quarantine(
+        &self,
+        mail_key: OriginalMailKey,
+        reason: QuarantineReason,
+        observation_id: Uuid,
+    ) -> (Uuid, Uuid) {
+        let quarantine_id = self.seed_quarantine(mail_key, reason, observation_id);
+        let mut state = self.lock();
+        let appended_id = self.next_id(&mut state);
+        let observed_at = state.clock;
+        let Some(quarantine) = state.quarantines.get_mut(&quarantine_id) else {
+            return (quarantine_id, appended_id);
+        };
+        quarantine.version = 2;
+        quarantine.observations.push(FakeObservation {
+            observation_id: appended_id,
+            quarantine_version: 2,
+            remote_observation_id: "seed-appended".to_owned(),
+            observed_at,
+            parser_version: "seed".to_owned(),
+            digest: [8; 32],
+            credits: None,
+            cod: None,
+            returnable: true,
+            takeable: None,
+            items: Vec::new(),
+        });
+        (quarantine_id, appended_id)
     }
 
     /// 模拟旧消费者已接管该隔离。
@@ -228,6 +266,7 @@ impl FakeDepositStore {
             .find(|reservation| {
                 reservation.listing_id == listing_id
                     && reservation.state == ReservationState::Active
+                    && state.clock < reservation.expires_at
             })
             .map(|reservation| reservation.token.clone())
     }
@@ -333,6 +372,31 @@ impl FakeDepositStore {
             return Err(ConsignmentError::OutcomeUnknown);
         }
         Ok(value)
+    }
+
+    pub(super) fn season_for(state: &FakeState) -> SeasonState {
+        season_state(
+            SettlementWorld::Isekai,
+            state.frozen_season.as_ref(),
+            state.current_season.as_ref(),
+            state.clock,
+        )
+    }
+
+    /// 与生产读取同序：只取有效期内最新的活动预约（`generation` 最大）。
+    pub(super) fn active_reservation(
+        state: &FakeState,
+        listing_id: Uuid,
+    ) -> Option<&ReservationRecord> {
+        state
+            .reservations
+            .values()
+            .filter(|reservation| {
+                reservation.listing_id == listing_id
+                    && reservation.state == ReservationState::Active
+                    && state.clock < reservation.expires_at
+            })
+            .max_by_key(|reservation| reservation.generation)
     }
 }
 

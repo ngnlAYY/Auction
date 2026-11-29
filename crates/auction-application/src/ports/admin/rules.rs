@@ -275,8 +275,6 @@ pub enum AdminRulesError {
     InvalidCommand,
     #[error("请求与既有规则发布命令冲突")]
     CommandConflict,
-    #[error("规则文档版本冲突")]
-    RevisionConflict { current_revision: i64 },
     #[error("规则发布结果损坏")]
     StoredResultCorrupt,
 }

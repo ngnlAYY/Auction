@@ -47,7 +47,7 @@ pub struct AdminCredentialHealthSnapshot {
 }
 
 impl AdminCredentialHealthSnapshot {
-    /// 校验稳定排序、范围唯一性和有界计数。
+    /// 校验范围唯一性和有界计数；聚合行的顺序属于展示，不参与本值对象的不变量。
     pub fn validate(&self) -> bool {
         self.observed_at.timestamp_nanos_opt().is_some()
             && self.last_admin_change_at.is_none_or(|value| value.timestamp_nanos_opt().is_some())

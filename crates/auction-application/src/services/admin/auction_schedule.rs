@@ -11,8 +11,8 @@ use crate::ports::admin::{
 };
 use crate::ports::core::ApplicationFuture;
 use crate::ports::core::{
-    CommandLedgerError, CompetitionTransaction, CompetitionTransactionError, StoredCommand,
-    TransactionPolicy, TransactionRunner,
+    CommandInsert, CommandLedgerError, CompetitionTransaction, CompetitionTransactionError,
+    StoredCommand, TransactionPolicy, TransactionRunner,
 };
 
 /// Admin 正式开拍前修改预览、开拍与计划结束时间的用例。
@@ -45,33 +45,7 @@ where
                 let command = command.clone();
                 Box::pin(async move {
                     if let Some(stored) = transaction.find_command(command.command_id).await? {
-                        if !stored.matches_request(
-                            ADMIN_AUCTION_SCHEDULE_COMMAND_KIND,
-                            command.auction_id.as_uuid(),
-                            command.request_hash,
-                        ) {
-                            return Err(CommandLedgerError::Conflict.into());
-                        }
-                        if stored.result_code != "accepted" {
-                            return Err(CompetitionTransactionError::Failed(
-                                "Admin 拍卖计划命令账本结果分类不支持重放".to_owned(),
-                            )
-                            .into());
-                        }
-                        let replayed: AdminAuctionSummary =
-                            serde_json::from_slice(&stored.result_payload)?;
-                        if !replayed.validate()
-                            || replayed.auction.id != command.auction_id
-                            || replayed.auction.preview_scheduled_at != command.preview_scheduled_at
-                            || replayed.auction.scheduled_open_at != command.scheduled_open_at
-                            || replayed.scheduled_ends_at != Some(command.scheduled_end_at)
-                        {
-                            return Err(CompetitionTransactionError::Failed(
-                                "Admin 拍卖计划命令账本结果无效".to_owned(),
-                            )
-                            .into());
-                        }
-                        return Ok(replayed);
+                        return replay(stored, &command);
                     }
 
                     let mut snapshot = transaction
@@ -167,7 +141,7 @@ where
                         )
                         .into());
                     }
-                    transaction
+                    let inserted = transaction
                         .insert_command(StoredCommand {
                             command_id: command.command_id,
                             command_kind: ADMIN_AUCTION_SCHEDULE_COMMAND_KIND.to_owned(),
@@ -177,6 +151,11 @@ where
                             result_payload: serde_json::to_vec(&result)?,
                         })
                         .await?;
+                    // 并发同 ID 已提交：本次事务已写入的计划行必须回滚，交给重试在事务开头
+                    // 按账本重放；不能提交一次未配审计的重复版本推进。
+                    if let CommandInsert::Duplicate(_) = inserted {
+                        return Err(CompetitionTransactionError::Conflict.into());
+                    }
                     transaction
                         .append_admin_auction_schedule_record(
                             command,
@@ -205,4 +184,37 @@ where
     ) -> ApplicationFuture<'_, AdminAuctionSummary> {
         Box::pin(async move { AdminAuctionScheduleService::update_schedule(self, command).await })
     }
+}
+
+/// 账本里已有同一命令时按存储结果重放：先核对种类、聚合与请求摘要，再解码校验结果形状。
+fn replay(
+    stored: StoredCommand,
+    command: &AdminUpdateAuctionScheduleCommand,
+) -> Result<AdminAuctionSummary, ApplicationError> {
+    if !stored.matches_request(
+        ADMIN_AUCTION_SCHEDULE_COMMAND_KIND,
+        command.auction_id.as_uuid(),
+        command.request_hash,
+    ) {
+        return Err(CommandLedgerError::Conflict.into());
+    }
+    if stored.result_code != "accepted" {
+        return Err(CompetitionTransactionError::Failed(
+            "Admin 拍卖计划命令账本结果分类不支持重放".to_owned(),
+        )
+        .into());
+    }
+    let replayed: AdminAuctionSummary = serde_json::from_slice(&stored.result_payload)?;
+    if !replayed.validate()
+        || replayed.auction.id != command.auction_id
+        || replayed.auction.preview_scheduled_at != command.preview_scheduled_at
+        || replayed.auction.scheduled_open_at != command.scheduled_open_at
+        || replayed.scheduled_ends_at != Some(command.scheduled_end_at)
+    {
+        return Err(CompetitionTransactionError::Failed(
+            "Admin 拍卖计划命令账本结果无效".to_owned(),
+        )
+        .into());
+    }
+    Ok(replayed)
 }

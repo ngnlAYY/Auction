@@ -16,7 +16,12 @@ pub fn valid_forum_pm_id(value: &str) -> bool {
     auction_domain::valid_positive_decimal(value, 32)
 }
 
-/// 冻结内容摘要，独立于当前账号偏好。
+/// 论坛私信的规范标题：与发送端的精确标题校验共用同一格式，也是 Sent 副本的唯一身份。
+pub fn forum_pm_title(notification_id: Uuid) -> String {
+    format!("Outbid {}", notification_id.simple())
+}
+
+/// 冻结内容摘要；标题、正文与发送端的线格式校验保持一致，避免冻结后才在发送阶段失败。
 pub fn forum_pm_digest(
     message: &ForumPmMessage,
 ) -> Result<RequestHash, crate::ports::public::LotWatchError> {

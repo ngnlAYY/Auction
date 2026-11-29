@@ -323,8 +323,9 @@ impl From<DepositError> for ConsignmentError {
                 Rejection::ActionNotAllowed.into()
             }
             DepositError::FenceMismatch => Rejection::FenceMismatch.into(),
+            // 已撤销或已消费的预约与存储适配器一致：按“挂单不再有效”拒绝，而不是证据缺失。
+            DepositError::ReservationNotActive => Rejection::ListingNotActive.into(),
             DepositError::ReservationExpired
-            | DepositError::ReservationNotActive
             | DepositError::ReservationMismatch
             | DepositError::ReservationCountMismatch => Rejection::EvidenceUnproven.into(),
             // 季窗与日历都来自服务端配置，不是客户端输入；配置或日历错误按能力不可用处理。

@@ -205,7 +205,8 @@ impl SafeErrorKind {
     pub const OPERATIONS_ALERT_ERROR: Self = Self("operations_alert_error");
     /// 当前没有生产来源：各错误类型直接投影为具体常量，不经字符串回退。
     /// 新增类别须登记新常量，不得以 other 兜底。
-    pub const OTHER: Self = Self("other");
+    #[cfg(test)]
+    pub(crate) const OTHER: Self = Self("other");
     pub const PLAYER_NOTIFICATION_ERROR: Self = Self("player_notification_error");
     pub const REALTIME_ADMIN_ERROR: Self = Self("realtime_admin_error");
     pub const RECOVERY_REJECTED: Self = Self("recovery_rejected");

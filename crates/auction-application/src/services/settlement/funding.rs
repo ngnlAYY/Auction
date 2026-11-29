@@ -111,7 +111,20 @@ impl FundingReconciliationService {
                 commit.confirm_rolled_back();
                 Err(error)
             }
-            Err(error) => Err(error), // guard Drop同步撤销owner；原命令是唯一恢复入口。
+            Err(error) => {
+                // guard Drop 同步撤销 owner；原命令是唯一恢复入口。未知提交结果必须留下诊断。
+                record_error(
+                    DiagnosticLevel::Error,
+                    error.diagnostic_kind(),
+                    "funding",
+                    "commit_funding",
+                    DiagnosticContext {
+                        command_id: diagnostic_id(&command.command_id),
+                        ..Default::default()
+                    },
+                );
+                Err(error)
+            }
         }
     }
 }

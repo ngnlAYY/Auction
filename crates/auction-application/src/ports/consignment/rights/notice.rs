@@ -12,7 +12,7 @@ use super::crypto::SealedChallengeSecret;
 /// 通知种类，对应 `deliver_right_notice` 的工作类型。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RightNoticeKind {
-    /// 定位符指引（`locate`）：只含有界的定位符指引，不含挑战码。
+    /// 定位符指引（`locate`）：专用密文里是可核验的挑战码，不含定位符本身。
     LocatorGuidance,
     /// 挑战码（`challenge`）：专用密文，传输边界解封。
     Challenge,
@@ -73,7 +73,7 @@ pub struct RightNoticeRequest {
     pub challenge_id: Option<Uuid>,
     /// 关联权利。
     pub right_id: Option<Uuid>,
-    /// 挑战码密文；定位符指引没有。
+    /// 挑战码密文；`locator_guide` 与 `challenge` 必填，其余种类为空。
     pub sealed: Option<SealedChallengeSecret>,
 }
 

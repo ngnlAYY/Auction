@@ -200,8 +200,10 @@ impl FakeRightsStore {
         let code = ChallengeCode::from_entropy(code_bytes);
         let mac = crypto.mac(aad, &code)?;
         let sealed = crypto.seal(&code, aad)?;
-        let verifiable = matches!(kind, RightNoticeKind::Challenge);
         let last = throttle_key.and_then(|key| state.last_notice.get(&key).copied());
+        // 只有真正写入通知的挑战才可核验；被限额的虚拟挑战没有送达的码与 MAC。
+        // `locator_guide` 与 `challenge` 都携带可核验的挑战码，其余种类不写专用密文。
+        let mut verifiable = false;
         if real.is_some() && notice_allowed(last, now) {
             let work_id = uuid_from(state.entropy(b"work"));
             state.notices.push(RightNoticeRequest {
@@ -273,11 +275,11 @@ impl FakeRightsStore {
             .map(|right| (right.right_id, right.version, right.identity_digest));
         let real = found.map(|(right_id, version, _)| (right_id, version));
         let identity = found.map_or([0; 32], |(_, _, identity)| identity);
-        let throttle = found.map(|(right_id, _, _)| *right_id.as_bytes()).map(pad_key);
+        let throttle = found.map_or(command.locator_digest.as_bytes(), |(_, _, identity)| identity);
         let issued = self.issue(
             &mut state,
             RightNoticeKind::Challenge,
-            throttle,
+            Some(throttle),
             real,
             identity,
             command.browser,
@@ -293,7 +295,17 @@ impl FakeRightsStore {
         if let Some(Stored::Verified { right_id, version, expires_at, session }) =
             Self::replay(&state, command.command_id, command.request_hash)?
         {
-            // 同命令恢复同次授予：只换令牌，沿用原截止。
+            // 重放仍按当前密钥复核原挑战码；密钥轮换或码被替换时失败关闭，不旋转会话。
+            let invalid = RightsStoreError::ChallengeInvalid;
+            let (aad, stored_mac) = {
+                let record = state.challenges.get(&command.challenge_id).ok_or(invalid)?;
+                (record.aad, record.mac)
+            };
+            // 与真实存储一致：按挑战行原 AAD 用当前密钥重算码的 MAC；密钥轮换后即不符。
+            let mac = crypto.mac(aad, &command.code)?;
+            if !bool::from(mac.ct_eq(&stored_mac)) {
+                return Err(invalid);
+            }
             let expires_at = rotated_session_expiry(expires_at, now)?;
             let record =
                 state.sessions.remove(&session.as_bytes()).ok_or(RightsStoreError::RightExpired)?;

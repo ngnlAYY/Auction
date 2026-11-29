@@ -29,14 +29,20 @@ pub fn system_returned_settlement_obligation_id(sender: &str, subject: &str) -> 
     if sender != SYSTEM_RETURN_SENDER {
         return None;
     }
-    let subject = subject.to_ascii_lowercase();
-    let (base, encoded) = subject.strip_prefix(RETURNED_SUBJECT_PREFIX)?.rsplit_once(" [")?;
+    let lowered = subject.to_ascii_lowercase();
+    let (base, encoded) = lowered.strip_prefix(RETURNED_SUBJECT_PREFIX)?.rsplit_once(" [")?;
     let encoded = encoded.strip_suffix(']')?;
     if !SETTLEMENT_SUBJECT_BASES.contains(&base) {
         return None;
     }
     let obligation_id = Uuid::parse_str(encoded).ok()?;
-    (!obligation_id.is_nil() && obligation_id.to_string() == encoded).then_some(obligation_id)
+    // `to_ascii_lowercase` 只改 ASCII 字节且保持长度；原主题的 UUID 片段必须与规范小写逐字相同，
+    // 不能让大写 hex 借整条主题折叠混过“UUID 必须规范小写”的来源认证。
+    let encoded_start = subject.len().checked_sub(encoded.len() + 1)?;
+    let encoded_is_canonical =
+        subject.get(encoded_start..encoded_start + encoded.len()) == Some(encoded);
+    (encoded_is_canonical && !obligation_id.is_nil() && obligation_id.to_string() == encoded)
+        .then_some(obligation_id)
 }
 
 /// 系统退件的主题是否恰为该义务种类的 canonical 主题加 `[RTS] ` 前缀（ASCII 不区分大小写）；

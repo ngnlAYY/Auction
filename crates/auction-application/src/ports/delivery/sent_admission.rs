@@ -326,7 +326,8 @@ impl SentAdmissionSnapshot {
         );
         check(
             &mut blockers,
-            self.player_name.as_ref().is_none_or(|name| *name == evidence.sender_name),
+            // 冻结凭据没有预期玩家名时无法核对发件人身份，按失败关闭处理（与退件领取同一口径）。
+            self.player_name.as_ref().is_some_and(|name| *name == evidence.sender_name),
             SentAdmissionBlocker::SenderPlayerNameMismatch,
         );
         check(
@@ -458,10 +459,12 @@ impl SentAdmissionSnapshot {
                         }
             }
             kind @ ("winner_equipment_cod" | "unsold_return" | "withdrawn_return") => {
-                let single_equipment = expected
-                    .equipment_ids
-                    .first()
-                    .is_some_and(|id| equipment.external_equipment_id == *id);
+                // 单件义务必须恰好期待一个 EID；多出的编号会随期待写入证据却不参与核对。
+                let single_equipment = expected.equipment_ids.len() == 1
+                    && expected
+                        .equipment_ids
+                        .first()
+                        .is_some_and(|id| equipment.external_equipment_id == *id);
                 let secret_ref = payload.equipment_secret_refs.as_slice()
                     == [SentSecretRef {
                         kind: "auction_equipment_key".to_owned(),

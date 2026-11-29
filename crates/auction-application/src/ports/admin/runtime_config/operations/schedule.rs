@@ -85,9 +85,7 @@ fn week_minute(day: &str, time: &str) -> Option<u32> {
     let day = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
         .iter()
         .position(|candidate| *candidate == day)?;
-    if time.len() != 5 {
-        return None;
-    }
+    // 与部署配置共用领域钟点语义（允许 `9:05` 这类写法），不另加补零限制。
     let minute = auction_domain::parse_clock_minute(time)?;
     Some(u32::try_from(day).ok()? * 24 * 60 + u32::from(minute))
 }

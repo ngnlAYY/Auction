@@ -143,6 +143,12 @@ impl OperationsAlertConsoleEntry {
             || self.acknowledged_by.as_ref().is_some_and(|actor| !valid_alert_actor(actor))
             || self.acknowledged_at.is_some() != self.acknowledged_by.is_some()
             || self.acknowledged_at.is_some_and(|value| value.timestamp_nanos_opt().is_none())
+            || self.first_seen_at.timestamp_nanos_opt().is_none()
+            || self.last_seen_at.timestamp_nanos_opt().is_none()
+            || self.resolved_at.is_some_and(|value| value.timestamp_nanos_opt().is_none())
+            || self.last_notified_at.is_some_and(|value| value.timestamp_nanos_opt().is_none())
+            || self.next_notify_at.is_some_and(|value| value.timestamp_nanos_opt().is_none())
+            || self.silenced_until.is_some_and(|value| value.timestamp_nanos_opt().is_none())
             || (self.active == self.resolved_at.is_some())
             || (self.active && self.next_notify_at.is_none())
             || (!self.active && self.next_notify_at.is_some())
@@ -374,6 +380,25 @@ pub struct OperationsAlertCommandResult {
     pub replayed: bool,
 }
 
+impl OperationsAlertCommandResult {
+    /// 校验结果动作闭集与静默截止形状；损坏行不得映射进 Admin 响应。
+    pub fn validate(&self) -> Result<(), OperationsAlertError> {
+        let silenced_shape = match self.action.as_str() {
+            "acknowledge" => self.silenced_until.is_none(),
+            "silence" => self.silenced_until.is_some(),
+            _ => false,
+        };
+        if self.command_id.is_nil()
+            || self.fingerprint == [0; 32]
+            || !silenced_shape
+            || self.silenced_until.is_some_and(|value| value.timestamp_nanos_opt().is_none())
+        {
+            return Err(OperationsAlertError::StoredResultCorrupt);
+        }
+        Ok(())
+    }
+}
+
 /// 告警台读写窄端口；写侧只有确认与静默两个只追加人员事实。
 pub trait OperationsAlertConsole: Send + Sync {
     fn list_alerts(
@@ -450,6 +475,7 @@ impl OperationsAlertWebhookEntry {
             _ => false,
         };
         if self.delivery_id.is_nil()
+            || !valid_text(&self.scope, 128)
             || !failure_matches_status
             || !timestamps_match_status
             || self.attempt_count > i32::MAX as u32
@@ -457,6 +483,13 @@ impl OperationsAlertWebhookEntry {
             || self.next_attempt_at.is_some_and(|value| value.timestamp_nanos_opt().is_none())
             || self.sending_at.is_some_and(|value| value.timestamp_nanos_opt().is_none())
             || self.completed_at.is_some_and(|value| value.timestamp_nanos_opt().is_none())
+            || self.next_attempt_at.is_some_and(|value| value < self.created_at)
+            || self.sending_at.is_some_and(|value| value < self.created_at)
+            || self.completed_at.is_some_and(|value| value < self.created_at)
+            || matches!(
+                (self.sending_at, self.completed_at),
+                (Some(sending), Some(completed)) if completed < sending
+            )
         {
             return Err(OperationsAlertError::StoredResultCorrupt);
         }

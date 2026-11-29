@@ -23,6 +23,7 @@ impl WorldSnapshot {
 }
 
 pub trait WorldReader: Send + Sync {
-    /// 返回当前可公开展示的世界，排序和可见性由持久化 owner 保证。
+    /// 返回全部业务世界的安全投影（含停用标记）；排序由持久化 owner 保证，公开目录展示与
+    /// 调度启用由消费者按 `enabled` 判定。
     fn list_worlds(&self) -> ApplicationFuture<'_, Vec<WorldSnapshot>>;
 }

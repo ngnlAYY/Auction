@@ -48,6 +48,7 @@ impl AdminCreateAuctionCommand {
             && self.scheduled_end_at > self.scheduled_open_at
             && valid_text(&self.actor_id, 128)
             && self.request_id.as_deref().is_none_or(|value| valid_text(value, 128))
+            && self.request_hash.as_bytes() != [0; 32]
     }
 
     /// 为当前 schema 仍要求的内部标题生成稳定值；旧 API 没有单独的 title 字段。
@@ -146,5 +147,12 @@ mod tests {
             command.sequence = sequence;
             assert_eq!(command.validate(), valid, "{sequence}");
         }
+    }
+
+    #[test]
+    fn create_auction_rejects_zero_request_hash() {
+        let mut command = command();
+        command.request_hash = RequestHash::new([0; 32]);
+        assert!(!command.validate());
     }
 }

@@ -2,11 +2,10 @@
 
 mod commands;
 pub mod encoding;
+mod inputs;
 
-pub use commands::{
-    ApplyMailProofInput, DepositCommandService, ReleaseQuarantineAdminInput,
-    StartDispositionWriteInput,
-};
+pub use commands::DepositCommandService;
+pub use inputs::{ApplyMailProofInput, ReleaseQuarantineAdminInput, StartDispositionWriteInput};
 
 #[cfg(test)]
 mod tests;

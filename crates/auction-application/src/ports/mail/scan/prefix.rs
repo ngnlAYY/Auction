@@ -88,6 +88,11 @@ impl MailPrefixScan {
         self.rows += 1;
 
         if self.found_anchor {
+            // 锚点之后只允许更旧的 MID：同分钟并列时远端不保证 MID 顺序，更大的 MID 出现在
+            // 锚点之后说明“更新的邮件都在锚点之前”不成立，不能给出完整前缀结论。
+            if value > self.anchor_value {
+                return Err(MailScanReason::PageDiscontinuity);
+            }
             return Ok(MailPrefixPage::Done);
         }
         if value > self.anchor_value {
