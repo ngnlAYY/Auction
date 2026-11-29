@@ -68,8 +68,8 @@ fn response(phase: &str, surface: &str, kind: &str, status: u16, csp: &str, page
         "body_sha256": (status == 200).then(|| html(page)),
         "csp_sha256": sha256_bytes(csp.as_bytes()),
         "etag": format!("\"{surface}-{page}-{}\"", &sha256_bytes(csp.as_bytes())[..8]),
-        "cache_control": (status == 200).then_some("no-cache"),
-        "vary": (status == 200).then_some("Accept-Encoding"),
+        "cache_control": "no-cache",
+        "vary": "Accept-Encoding",
     })
 }
 
@@ -231,6 +231,15 @@ fn entry_build_headers_and_api_error_cache_control_are_checked() {
     let mut cacheable = receipt();
     find_mut(&mut cacheable, "legacy", "api-error", 404)["cache_control"] = json!("no-cache");
     rejects_with(check(&cacheable, |_| {}), "API 错误响应");
+}
+
+/// 304 必须与 200 携带同一缓存契约；可缓存的再验证会让边缘跨阶段复用旧入口。
+#[test]
+fn revalidation_with_a_cacheable_policy_is_rejected() {
+    let mut cacheable = receipt();
+    find_mut(&mut cacheable, "legacy", "default-entry", 304)["cache_control"] =
+        json!("public, max-age=3600");
+    rejects_with(check(&cacheable, |_| {}), "304");
 }
 
 /// 部署回执 `RECEIPT.v1` 的 `installed_at` 是实物时间下界：演练早于它即拒，晚于它通过；`issued_at`

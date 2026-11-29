@@ -161,10 +161,14 @@ pub(super) async fn reencrypt_domain(
                 if replaced.was_replaced() {
                     outcome.rewritten(source);
                 } else if let Some(current) = replaced.current_envelope() {
-                    let opener = EquipmentKeyOpener::new(Arc::clone(keyring));
-                    equipment::verify(&opener, current)
-                        .with_context(|| format!("{source} 并发换钥后的开封复核失败"))
-                        .at(FailureStage::Reseal)?;
+                    // 并发写端已把该行换成当前钥：设备域再按 AAD 开封复核；凭据域（寄售预约码、
+                    // 受保护证据）没有装备 AAD，不能套用装备校验，当前钥 ID 已由 CAS 复核。
+                    if domain == DataKeyDomain::Equipment {
+                        let opener = EquipmentKeyOpener::new(Arc::clone(keyring));
+                        equipment::verify(&opener, current)
+                            .with_context(|| format!("{source} 并发换钥后的开封复核失败"))
+                            .at(FailureStage::Reseal)?;
+                    }
                 }
                 Ok(())
             })

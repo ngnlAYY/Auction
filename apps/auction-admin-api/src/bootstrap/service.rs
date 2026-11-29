@@ -162,16 +162,25 @@ async fn run_service(
         auction_observability::ShutdownReason::ServerStopped
     };
     let drain = async {
-        join_heartbeat_task(&mut heartbeat_task).await;
+        let heartbeat_result = join_heartbeat_task(&mut heartbeat_task).await;
         if let Some(publisher) = heartbeat.as_ref()
             && let Err(error) = publisher.publish_stopping().await
         {
             tracing::warn!(error = %error, "发布 Admin stopping 心跳失败");
         }
-        match immediate_server_result.take() {
+        let server_result = match immediate_server_result.take() {
             Some(result) => Some(result),
             None => server_task.join().await,
+        };
+        // 心跳 panic 与 HTTP 服务错误都进入同一次排空结论：两者都是必需任务，任一失败都不能记成 completed。
+        let mut errors = Vec::new();
+        if let Err(error) = heartbeat_result {
+            errors.push(format!("heartbeat task: {error:#}"));
         }
+        if let Err(error) = admin_server_result(server_result) {
+            errors.push(format!("HTTP server: {error:#}"));
+        }
+        if errors.is_empty() { Ok(()) } else { Err(anyhow::anyhow!(errors.join("; "))) }
     };
     let outcome =
         wait_for_drain(signals, Duration::from_secs(config.shutdown.drain_timeout_seconds), drain)
@@ -182,7 +191,7 @@ async fn run_service(
         drain_started.elapsed(),
     );
     let label = match &outcome {
-        Ok(DrainOutcome::Completed(Some(Ok(Ok(()))))) => {
+        Ok(DrainOutcome::Completed(result)) if result.is_ok() => {
             auction_observability::ShutdownOutcome::Completed
         }
         Ok(DrainOutcome::Completed(_result)) => auction_observability::ShutdownOutcome::Failed,
@@ -195,7 +204,7 @@ async fn run_service(
     };
     shutdown_metrics.finished(auction_observability::ShutdownRole::Admin, reason, label);
     let result = match outcome {
-        Ok(DrainOutcome::Completed(result)) => admin_server_result(result),
+        Ok(DrainOutcome::Completed(result)) => result,
         Ok(DrainOutcome::TimedOut) => {
             *forced = true;
             force_admin_tasks(&mut heartbeat_task, &mut server_task).await;
@@ -245,16 +254,18 @@ fn abort_heartbeat_task(task: &Option<TaskGuard<()>>) {
     }
 }
 
-async fn join_heartbeat_task(task: &mut Option<TaskGuard<()>>) {
+async fn join_heartbeat_task(task: &mut Option<TaskGuard<()>>) -> anyhow::Result<()> {
     let Some(task) = task else {
-        return;
+        return Ok(());
     };
     if let Some(Err(error)) = task.join().await
         && !error.is_cancelled()
     {
         let kind = join_error_kind(&error);
         tracing::warn!(kind, "回收 Admin 心跳任务失败");
+        return Err(anyhow::Error::new(error).context("回收 Admin 心跳任务失败"));
     }
+    Ok(())
 }
 
 async fn force_admin_tasks(
@@ -263,7 +274,7 @@ async fn force_admin_tasks(
 ) {
     abort_heartbeat_task(heartbeat_task);
     server_task.abort();
-    join_heartbeat_task(heartbeat_task).await;
+    let _ = join_heartbeat_task(heartbeat_task).await;
     let _ = server_task.join().await;
 }
 

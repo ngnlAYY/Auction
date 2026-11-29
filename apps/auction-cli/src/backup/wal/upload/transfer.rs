@@ -194,9 +194,10 @@ pub(super) fn remove_if_present(path: &Path) -> std::io::Result<()> {
 }
 
 pub(super) fn remove_local(item: &Staged) -> anyhow::Result<()> {
-    fs::remove_file(&item.cipher)
+    // 两个文件都按“缺失即已完成”删除：上一次清理在两次删除之间中断后，重试不再失败。
+    remove_if_present(&item.cipher)
         .with_context(|| format!("删除已上传的 WAL 密文失败：{}", item.cipher.display()))?;
-    fs::remove_file(&item.manifest)
+    remove_if_present(&item.manifest)
         .with_context(|| format!("删除已上传的 WAL manifest 失败：{}", item.manifest.display()))?;
     let directory = item.cipher.parent().context("WAL 密文缺少父目录")?;
     files::sync_directory(directory, "WAL 暂存目录")

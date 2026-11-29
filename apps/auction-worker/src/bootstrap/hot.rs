@@ -29,17 +29,32 @@ pub(super) fn spawn_hot_config_watch(
         let mut ticker = tokio::time::interval(HOT_CONFIG_POLL_INTERVAL);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
-            ticker.tick().await;
-            let Some(stamp) = RuntimeFileStamp::read(&path) else {
-                // 文件暂不可读时保留旧参数；下个周期继续观察，不把缺失当成清空配置。
-                continue;
-            };
-            if stamp.unchanged_from(last_stamp.as_ref()) {
-                continue;
+            // 文件读取、TOML 解析与候选合并都是阻塞工作；放进阻塞池，慢文件系统不能拖住
+            // 同一 runtime 上的其他任务。代次只在候选处理完成后才推进。
+            let read_path = path.clone();
+            let read_hot = hot.clone();
+            let read_store = Arc::clone(&store);
+            let previous = last_stamp;
+            let outcome = tokio::task::spawn_blocking(move || {
+                let Some(stamp) = RuntimeFileStamp::read(&read_path) else {
+                    // 文件暂不可读时保留旧参数；下个周期继续观察，不把缺失当成清空配置。
+                    return None;
+                };
+                if stamp.unchanged_from(previous.as_ref()) {
+                    return None;
+                }
+                // 候选处理完成后记录代次：无效候选只告警一次，修正文件后再次触发。
+                reload(&read_path, &read_hot, &baseline, read_store.as_ref());
+                Some(stamp)
+            })
+            .await;
+            match outcome {
+                Ok(Some(stamp)) => last_stamp = Some(stamp),
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::warn!(error = %error, "Worker runtime 热读取任务异常终止");
+                }
             }
-            // 先记录观察到的代次：无效候选只告警一次，修正文件后再次触发。
-            last_stamp = Some(stamp);
-            reload(&path, &hot, &baseline, store.as_ref());
         }
     }))
 }

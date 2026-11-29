@@ -37,8 +37,13 @@ pub(super) async fn run_worker_skeleton(
     let task_exit =
         WorkerRuntimeTaskExit::new(control.clone(), runtime_failure, "control_server_stopped");
     let mut control_task = Some(TaskGuard::new(tokio::spawn(async move {
-        let _task_exit = task_exit;
-        server.run(async move { control_stop.notified().await }).await
+        let mut task_exit = task_exit;
+        let result = server.run(async move { control_stop.notified().await }).await;
+        // shutdown 通知触发的正常返回不是 control 故障；服务错误仍交给 join 报错。
+        if result.is_ok() {
+            task_exit.disarm();
+        }
+        result
     })));
 
     let worker_result = auction_jobs::run_until_shutdown(config.worker_concurrency(), shutdown)

@@ -6,7 +6,9 @@
 //!
 //! 不变量 8：只追加新的状态版本，不改写已有版本；刷新与续办共用权利锁，重复执行不追加（幂等）。
 //! 订单页按 `created_at DESC, contract_id DESC` 排序，创建时间不可变：遍历期间新建的合同只会排到前面，
-//! 把已读过的行推后，造成重复而不会跳过；重复刷新返回 0。是否覆盖完整按不同 `contract_id` 计数。
+//! 把已读过的行推后，造成重复而不会跳过；重复刷新返回 0。是否覆盖完整按不同 `contract_id` 计数，
+//! 基线取首屏 `total`：扫描期间新建的合同会抬高后续页的 `total`，但它们在创建时已由写口刷新，
+//! 不能因此把本轮判成未完成。
 
 use std::collections::HashSet;
 
@@ -30,7 +32,7 @@ pub(crate) async fn run(config_dir: &ConfigDir, command: ConsignmentCommand) -> 
                     // 补刷不发码、不核验，不需要挑战码密码端口。
                     let rights = PgRightsStore::new(store.as_ref().clone(), None);
                     let mut page = 1;
-                    let mut total = 0;
+                    let mut total = None;
                     let mut refreshed = HashSet::new();
                     let mut appended: u64 = 0;
                     // 超出读口分页上限时窗口构造失败即停止；下方覆盖核对按未完成退出，不静默跳过。
@@ -39,7 +41,7 @@ pub(crate) async fn run(config_dir: &ConfigDir, command: ConsignmentCommand) -> 
                             .list_admin_orders(AdminOrderQuery { window, world: None, state: None })
                             .await
                             .context("读取寄售订单页失败")?;
-                        total = orders.total;
+                        total.get_or_insert(orders.total);
                         if orders.items.is_empty() {
                             break;
                         }
@@ -53,6 +55,7 @@ pub(crate) async fn run(config_dir: &ConfigDir, command: ConsignmentCommand) -> 
                         }
                         page += 1;
                     }
+                    let total = total.unwrap_or(0);
                     let distinct =
                         u64::try_from(refreshed.len()).context("已补刷合同数超出可表示范围")?;
                     let complete = distinct >= total;

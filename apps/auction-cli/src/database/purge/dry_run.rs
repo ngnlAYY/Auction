@@ -1,7 +1,7 @@
 //! 保留清理的只读演练回执：有界读取 owner-only 文件、核对格式/身份/政策/新鲜度，以及删除
 //! 文件前的剩余有效期门禁。
 
-use std::{fs, io::Read, os::unix::fs::MetadataExt, path::Path};
+use std::{io::Read, path::Path};
 
 use anyhow::Context;
 use auction_storage::{RETENTION_DRY_RUN_FORMAT, RETENTION_PURGE_RECEIPT_MAX_AGE_SECONDS};
@@ -63,18 +63,11 @@ pub(super) struct FilesystemRetention {
 }
 
 pub(super) fn load_receipt(path: &Path) -> anyhow::Result<DryRunReceipt> {
-    anyhow::ensure!(path.is_absolute(), "只读演练回执必须是绝对路径：{}", path.display());
-    let metadata = fs::symlink_metadata(path)
+    // 祖先逐级固定后再打开文件；属主、链接数、权限与大小都以同一描述符为准，避免先核对
+    // 路径元数据、再按路径读取的替换窗口。
+    let file = files::open_owner_only_regular(path)
         .with_context(|| format!("读取只读演练回执失败：{}", path.display()))?;
-    anyhow::ensure!(
-        metadata.is_file()
-            && !metadata.file_type().is_symlink()
-            && metadata.uid() == files::effective_uid()
-            && metadata.mode() & 0o077 == 0
-            && metadata.nlink() == 1,
-        "只读演练回执必须是当前账号拥有的单链接 owner-only 普通文件：{}",
-        path.display()
-    );
+    let metadata = file.metadata().context("读取只读演练回执元数据失败")?;
     anyhow::ensure!(
         metadata.len() <= MAX_RECEIPT_BYTES,
         "只读演练回执超过 {} 字节：{}",

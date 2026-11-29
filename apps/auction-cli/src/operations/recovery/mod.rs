@@ -187,7 +187,7 @@ async fn scan(
         .await
         .context("读取已发布论坛主题失败")?;
 
-    let worlds = configured_mail_worlds(config);
+    let worlds = configured_mail_worlds(config)?;
     let client = auction_integrations::WorkerRemoteReadClient::new(
         config.worker_control_socket_path(),
         Duration::from_secs(WORKER_RECOVERY_SCAN_TIMEOUT_SECONDS),
@@ -433,22 +433,25 @@ fn remote_scan_error(error: WorkerRemoteReadError) -> anyhow::Error {
     }
 }
 
-/// 配置中实际启用的 MoogleMail 世界；顺序稳定且去重。
-fn configured_mail_worlds(config: &AppConfig) -> Vec<String> {
+/// 配置中实际启用的 MoogleMail 世界；顺序稳定且去重。闭集外的世界必须拒绝，不能静默跳过：
+/// 未扫描的世界无法证明“未发送”，基于不完整视图的 `--apply` 会错误隔离或阻塞投递。
+fn configured_mail_worlds(config: &AppConfig) -> anyhow::Result<Vec<String>> {
     if !config.worker.mooglemail.enabled {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    let mut worlds = config
-        .worker
-        .mooglemail
-        .configured_worlds()
-        .into_iter()
-        .map(|world| world.world_id)
-        .filter(|world| matches!(world.as_str(), "main" | "isekai"))
-        .collect::<Vec<_>>();
+    let mut worlds = Vec::new();
+    for world in config.worker.mooglemail.configured_worlds() {
+        if !matches!(world.world_id.as_str(), "main" | "isekai") {
+            anyhow::bail!(
+                "MoogleMail 配置的世界 `{}` 不在 main/isekai 闭集内；恢复核对拒绝基于不完整的世界列表运行",
+                world.world_id
+            );
+        }
+        worlds.push(world.world_id);
+    }
     worlds.sort();
     worlds.dedup();
-    worlds
+    Ok(worlds)
 }
 
 #[cfg(test)]

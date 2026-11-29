@@ -6,4 +6,5 @@ mod private_directory;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use path_helpers::open_owner_only_regular;
 pub(crate) use private_directory::{FileIdentity, MAX_READ_BYTES, PrivateDirectory};

@@ -84,9 +84,12 @@ pub(super) fn validate_build_id(value: &str) -> anyhow::Result<()> {
 
 /// 清单相对路径：非空段、无 `.` 与 `..`、无反斜线与控制字符、不以 `/` 开头。
 pub(super) fn validate_relative_path(path: &str) -> anyhow::Result<()> {
+    // 清单以恰两个空格分列，路径含连续空格或首尾空白时渲染后无法再解析。
     let unsafe_path = path.is_empty()
         || path.len() > 4096
         || path.contains('\\')
+        || path.contains("  ")
+        || path.trim() != path
         || path.bytes().any(|byte| byte.is_ascii_control())
         || path.split('/').any(|segment| segment.is_empty() || matches!(segment, "." | ".."));
     if unsafe_path { anyhow::bail!("清单路径不安全：{path}") } else { Ok(()) }

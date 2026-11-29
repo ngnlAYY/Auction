@@ -148,6 +148,8 @@ pub(super) async fn run(
                         &destination,
                         &completion_sha256,
                     ) {
+                        // 报告为失败的基础备份同样不得被保留策略删除：本机证据尚未落盘。
+                        failed_base.push(item.backup_id.clone());
                         report.base.failed.push(Failed {
                             name: item.backup_id.clone(),
                             reason: format!("写入本机上传证据失败：{error:#}"),

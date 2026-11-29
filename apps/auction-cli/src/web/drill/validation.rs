@@ -193,6 +193,7 @@ impl SwitchDrillReceipt {
             }
             validate_text("legacy_build_id", &surface.legacy_build_id, 64)?;
             if surface.legacy_build_id == surface.solid_build_id
+                || surface.legacy_entry_sha256 == surface.solid_entry_sha256
                 || !is_lower_hex(&surface.legacy_entry_sha256, 64)
                 || !is_lower_hex(&surface.solid_entry_sha256, 64)
             {
@@ -224,7 +225,14 @@ impl SwitchDrillReceipt {
                 anyhow::bail!("页面切换演练回执中同一 ETag 对应了两种脚本策略（{surface}）");
             }
             if response.status == 200 {
-                full_etags.insert((phase, surface, kind), etag);
+                // 同一入口只允许一种 200 验证器；保留排序无关的 304 核对，重复观测不能互相覆盖。
+                if let Some(previous) = full_etags.insert((phase, surface, kind), etag)
+                    && previous != etag
+                {
+                    anyhow::bail!(
+                        "页面切换演练回执中同一入口的 200 验证器不一致：阶段 {phase}、{surface} 端、{kind}"
+                    );
+                }
             } else {
                 revalidations.push((phase, surface, kind, etag));
             }
@@ -320,8 +328,16 @@ impl SwitchDrillReceipt {
                 }
             }
             304 => {
-                if response.body_sha256.is_some() {
-                    anyhow::bail!("页面切换演练回执的 304 不应带正文摘要");
+                if response.body_sha256.is_some()
+                    || response.cache_control.as_deref() != Some("no-cache")
+                    || response.vary.as_deref() != Some("Accept-Encoding")
+                {
+                    anyhow::bail!(
+                        "页面切换演练回执的 304 正文摘要或缓存头与所属 build 不符：阶段 {}、{} 端、{}",
+                        response.phase,
+                        response.surface,
+                        response.kind
+                    );
                 }
             }
             other => anyhow::bail!("页面切换演练回执的入口响应状态无效：{other}"),

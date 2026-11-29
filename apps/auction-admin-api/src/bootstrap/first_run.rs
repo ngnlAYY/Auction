@@ -1,6 +1,7 @@
 //! 在加载任何角色配置前选择正常启动或本机首次初始化。
 
 use std::{
+    collections::HashSet,
     env,
     ffi::OsString,
     fs,
@@ -63,22 +64,42 @@ fn parse_setup(mut args: impl Iterator<Item = OsString>) -> anyhow::Result<Start
     let mut control_group = "auction-worker-control".to_owned();
     // SAFETY：只读取当前进程的有效 UID，不解引用外部指针。
     let mut control_uid = unsafe { libc::geteuid() };
+    let mut seen = HashSet::new();
     while let Some(option) = args.next() {
+        let Some(option) = option.to_str() else {
+            bail!("不支持的设置选项");
+        };
+        let key = match option {
+            "--output-dir" => "--output-dir",
+            "--control-group" => "--control-group",
+            "--control-uid" => "--control-uid",
+            _ => bail!("不支持的设置选项"),
+        };
+        if !seen.insert(key) {
+            bail!("设置选项重复：{key}");
+        }
         let value = args.next().context("设置选项缺少取值")?;
-        match option.to_str() {
-            Some("--output-dir") => output_dir = Some(PathBuf::from(value)),
-            Some("--control-group") => {
-                control_group =
+        // 选项名以 `--` 开头；缺少取值时下一个选项不能被当成路径、组名或 UID。
+        if value.to_string_lossy().starts_with("--") {
+            bail!("设置选项 {key} 缺少取值");
+        }
+        match key {
+            "--output-dir" => output_dir = Some(PathBuf::from(value)),
+            "--control-group" => {
+                let group =
                     value.into_string().map_err(|_| anyhow::anyhow!("control 用户组无效"))?;
+                if !auction_config::valid_control_group(&group) {
+                    bail!("control 用户组无效");
+                }
+                control_group = group;
             }
-            Some("--control-uid") => {
+            _ => {
                 control_uid = value
                     .to_str()
                     .context("control UID 无效")?
                     .parse()
                     .context("control UID 无效")?;
             }
-            _ => bail!("不支持的设置选项"),
         }
     }
     let output_dir = match output_dir {

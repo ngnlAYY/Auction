@@ -135,6 +135,8 @@ async fn inspect_sent(
         "status": report.status,
         "scan_complete": report.scan_complete,
         "pages_scanned": report.pages_scanned,
+        // Worker 返回的扫描时刻是离线证据的时间锚点；候选行内时间不能替代报告级观察时间。
+        "observed_at": report.observed_at,
         "time_unverified": true,
         "target": {
             "world": target.world.as_str(),

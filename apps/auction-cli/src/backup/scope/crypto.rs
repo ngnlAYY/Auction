@@ -59,6 +59,14 @@ fn publish(temporary: &Path, output: &Path) -> anyhow::Result<()> {
         let _ = fs::remove_file(temporary);
         anyhow::bail!("age 输出不是非空的 owner-only 普通文件");
     }
+    // age 退出只保证写入完成；先同步文件数据与元数据，再由硬链接发布，避免崩溃后留下
+    // 已链接但内容为零或半截的密文。
+    let synced = files::open_regular(temporary)
+        .and_then(|file| file.sync_all().context("同步临时密文数据失败"));
+    if synced.is_err() {
+        let _ = fs::remove_file(temporary);
+    }
+    synced.with_context(|| format!("同步临时密文失败：{}", temporary.display()))?;
     let result = fs::hard_link(temporary, output)
         .with_context(|| format!("发布加密文件失败：{}", output.display()));
     let _ = fs::remove_file(temporary);

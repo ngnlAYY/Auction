@@ -320,8 +320,10 @@ fn environment_config_file(value: &str) -> Option<PathBuf> {
     if token_started {
         entries.push(entry);
     }
+    // systemd 对同名变量按后写的生效；Environment 列表保持赋值顺序，因此倒序取最后一项。
     entries
         .into_iter()
+        .rev()
         .find_map(|entry| entry.strip_prefix("AUCTION_CONFIG_FILE=").map(PathBuf::from))
 }
 
@@ -350,6 +352,44 @@ pub(crate) fn require_config_binding(
     Ok(())
 }
 
+/// 把一个有限时长数值分量换算成微秒；`systemctl show --value` 会输出 `1.500000s` 这类
+/// 小数形式，因此小数部分必须支持，且换算结果要精确落在微秒上（不透支精度）。
+fn timespan_component_micros(number: &str, scale: u64) -> anyhow::Result<u64> {
+    let (whole, fraction) =
+        number.split_once('.').map_or((number, None), |parts| (parts.0, Some(parts.1)));
+    let whole: u64 = if whole.is_empty() {
+        0
+    } else {
+        whole.parse().context("解析 TimeoutStopUSec 数值失败")?
+    };
+    let Some(fraction) = fraction else {
+        return whole.checked_mul(scale).context("TimeoutStopUSec 超出可表示范围");
+    };
+    if fraction.is_empty()
+        || fraction.len() > 18
+        || !fraction.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        anyhow::bail!("TimeoutStopUSec 分量的小数部分无效");
+    }
+    let digits = u32::try_from(fraction.len()).context("TimeoutStopUSec 小数位数超出范围")?;
+    let denominator =
+        10_u64.checked_pow(digits).context("TimeoutStopUSec 小数位数超出可表示范围")?;
+    let fractional: u64 = fraction.parse().context("解析 TimeoutStopUSec 数值失败")?;
+    let whole = u128::from(whole)
+        .checked_mul(u128::from(scale))
+        .context("TimeoutStopUSec 超出可表示范围")?;
+    let scaled = u128::from(fractional)
+        .checked_mul(u128::from(scale))
+        .context("TimeoutStopUSec 超出可表示范围")?;
+    if scaled % u128::from(denominator) != 0 {
+        anyhow::bail!("TimeoutStopUSec 分量精度超出微秒");
+    }
+    let micros = whole
+        .checked_add(scaled / u128::from(denominator))
+        .context("TimeoutStopUSec 超出可表示范围")?;
+    u64::try_from(micros).context("TimeoutStopUSec 超出可表示范围")
+}
+
 /// systemctl 将 USEC 属性格式化为有限时间片（如 1min 30s）；拒绝 infinity 和未知单位。
 /// 只解析单个指定属性，绝不读取或打印其他 unit 配置。
 fn stop_timeout(value: &str) -> anyhow::Result<Duration> {
@@ -361,16 +401,10 @@ fn stop_timeout(value: &str) -> anyhow::Result<Duration> {
     let mut component_count = 0_usize;
     let mut previous_scale = u64::MAX;
     for part in value.split_whitespace() {
-        let split =
-            part.find(|c: char| !c.is_ascii_digit()).context("TimeoutStopUSec 分量缺少时间单位")?;
+        let split = part
+            .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+            .context("TimeoutStopUSec 分量缺少时间单位")?;
         let (number, unit) = part.split_at(split);
-        if number.is_empty() {
-            anyhow::bail!("TimeoutStopUSec 分量缺少数值");
-        }
-        let amount: u64 = number.parse().context("解析 TimeoutStopUSec 数值失败")?;
-        if amount == 0 {
-            anyhow::bail!("TimeoutStopUSec 不允许零时长分量");
-        }
         let scale = match unit {
             "us" | "µs" => 1,
             "ms" => 1_000,
@@ -385,10 +419,11 @@ fn stop_timeout(value: &str) -> anyhow::Result<Duration> {
         }
         previous_scale = scale;
         component_count += 1;
-        micros = amount
-            .checked_mul(scale)
-            .and_then(|part| micros.checked_add(part))
-            .context("TimeoutStopUSec 超出可表示范围")?;
+        let component = timespan_component_micros(number, scale)?;
+        if component == 0 {
+            anyhow::bail!("TimeoutStopUSec 不允许零时长分量");
+        }
+        micros = micros.checked_add(component).context("TimeoutStopUSec 超出可表示范围")?;
     }
     if component_count == 0 {
         anyhow::bail!("TimeoutStopUSec 缺少时间分量");

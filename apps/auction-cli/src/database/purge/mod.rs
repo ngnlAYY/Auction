@@ -365,7 +365,9 @@ fn build_filesystem_purge_artifact(
         write_unknown_over_hold_window_files: outcome.write_unknown_over_hold_window_files,
         unexpected_entries: outcome.unexpected_entries,
         limit_reached: outcome.limit_reached,
-        needs_follow_up: outcome.needs_follow_up,
+        // 存储侧要求目录缺失且无文件可核对时不得标记跟进；集成层对缺失目录返回的
+        // `needs_follow_up` 只表示“没有证据可看”，不能写进会被读取校验的回执。
+        needs_follow_up: outcome.directory_present && outcome.needs_follow_up,
         failure_code: outcome.failure_code.map(str::to_owned),
     };
     Ok(artifact)

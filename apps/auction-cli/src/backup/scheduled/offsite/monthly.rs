@@ -147,6 +147,17 @@ fn validate_record(
     let archive =
         record.archive.key.strip_prefix(&format!("{base}/")).context("月副本 archive 越界")?;
     let plain_name = archive.strip_suffix(".age").context("月副本 archive 名称无效")?;
+    // 范围证据必须与本次 archive 同名配对；远端记录不能借同目录其他对象冒充本备份的 scope。
+    if let Some(scope) = record.scope.as_ref() {
+        let (Some(bundle), Some(sidecar)) = (scope.bundle.as_ref(), scope.sidecar.as_ref()) else {
+            anyhow::bail!("月副本范围证据缺少密文或 sidecar");
+        };
+        if bundle.key != format!("{base}/{plain_name}.scope.bundle.age")
+            || sidecar.key != format!("{base}/{plain_name}.scope.json")
+        {
+            anyhow::bail!("月副本范围对象名称无效");
+        }
+    }
     let digest = |value: &str| is_lower_hex(value, 64);
     if record.format != UPLOAD_FORMAT
         || record.run_id.is_nil()

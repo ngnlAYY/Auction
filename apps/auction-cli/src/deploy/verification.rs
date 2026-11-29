@@ -59,7 +59,7 @@ pub(super) async fn verify_running_artifacts(
         if !state.running() {
             anyhow::bail!("{} 未运行，无法核对程序摘要", role.name());
         }
-        let record = receipt::artifact_from_process(role.name(), state.main_pid);
+        let record = receipt::artifact_from_process(role.name(), state.main_pid).await;
         let expected = artifact
             .binary(role_binary(role))
             .with_context(|| format!("制品缺少 {} 程序", role.name()))?;

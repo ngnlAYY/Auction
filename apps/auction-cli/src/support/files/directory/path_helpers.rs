@@ -117,6 +117,37 @@ pub(super) fn require_private_file(file: &File) -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+/// 从根开始逐级固定可信祖先，再以单分量 `openat` 打开文件本身（不跟随最终符号链接），并
+/// 在同一描述符上核对当前账号所有的单链接 owner-only 普通文件。祖先校验使用
+/// [`open_trusted_ancestors`] 的同一口径，后续读取不会因祖先被改名而指向另一棵树。
+pub(crate) fn open_owner_only_regular(path: &Path) -> anyhow::Result<File> {
+    if !path.is_absolute()
+        || path.components().any(|part| matches!(part, Component::ParentDir | Component::CurDir))
+    {
+        anyhow::bail!("文件必须为不含 . 或 .. 的绝对路径：{}", path.display());
+    }
+    let parent_path = path.parent().context("文件路径缺少父目录")?;
+    let parent = open_trusted_ancestors(parent_path)?;
+    let name = path.file_name().context("文件路径缺少文件名")?;
+    let name = CString::new(name.as_bytes()).context("文件名包含 NUL")?;
+    // SAFETY：parent 是已逐级固定的目录描述符，name 是单个无 NUL 路径分量。
+    let descriptor = unsafe {
+        libc::openat(
+            parent.as_raw_fd(),
+            name.as_ptr(),
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK,
+        )
+    };
+    if descriptor < 0 {
+        return Err(std::io::Error::last_os_error())
+            .with_context(|| format!("打开文件失败：{}", path.display()));
+    }
+    // SAFETY：openat 成功，descriptor 由本次调用独占拥有。
+    let file = unsafe { File::from_raw_fd(descriptor) };
+    require_private_file(&file)?;
+    Ok(file)
+}
 /// 路径须为不含 `.`/`..` 的绝对路径；从根开始已存在的每一级（含目录本身）都须是归 root 或
 /// 当前账号、禁止 group/other 写入的真实目录（root 的 sticky 目录除外，判定见
 /// [`first_untrusted`]），到第一个不存在的层级为止。

@@ -8,7 +8,7 @@
 use auction_time::Timestamp;
 use uuid::Uuid;
 
-use super::install::{RetainedBinary, RetainedIdentity};
+use super::install::{CLI_BINARY, RetainedBinary, RetainedIdentity};
 use super::{artifact, role_binary};
 use crate::app::progress;
 use crate::receipt;
@@ -104,10 +104,7 @@ pub(super) async fn settle(
     if recorded {
         return error;
     }
-    match service::record_failure(state, systemctl, action, started_at, context, &error).await {
-        Ok(()) => error,
-        Err(combined) => combined,
-    }
+    service::record_failure(state, systemctl, action, started_at, context, error).await
 }
 
 pub(super) fn artifact_projection(artifact: &artifact::Artifact) -> serde_json::Value {
@@ -131,13 +128,16 @@ pub(super) fn artifact_projection(artifact: &artifact::Artifact) -> serde_json::
 /// 的回执里查找（过滤先于限量，较新的 `service start/restart` 回执不会把它挤出窗口），按完成
 /// 时间倒序取第一条三角色程序摘要与 `binaries` 完全一致、且身份可信的回执；失败回执的 deploy 段
 /// 只是尝试安装的目标，从不作为来源，v1 rollback 回执的身份混有被回退版本的证据，同样跳过并
-/// 继续向前找。找不到时角色身份全部为 null，CLI 只记录实际摘要。回执目录读不出时同样记为未知
+/// 继续向前找。CLI 来源只在回执摘要与保留的 `auction-cli` 副本一致时采用，否则只记录实际摘要。
+/// 找不到时角色身份全部为 null。回执目录读不出时同样记为未知
 /// 并在 stderr 说明：身份只服务追溯与回退判定，未知时回退按观测版本假设、只允许同版本并标明来源。
 pub(super) fn installed_identity(
     state: &PrivateDirectory,
     binaries: &[RetainedBinary],
 ) -> RetainedIdentity {
     let unknown = RetainedIdentity { roles: RoleIdentity::default(), cli: None };
+    // rollback 只保留三个运行角色；没有保留 CLI 副本时不能把任何回执的 CLI 来源当作已安装身份。
+    let retained_cli = binaries.iter().find(|binary| binary.name == CLI_BINARY);
     let receipts = match receipt::list_matching(state, usize::MAX, |receipt| {
         receipt.outcome == Outcome::Succeeded && receipt.deploy.is_some()
     }) {
@@ -152,7 +152,10 @@ pub(super) fn installed_identity(
         .filter(|receipt| roles_match(receipt, binaries))
         .find_map(|receipt| {
             let (roles, cli) = receipt.proven_identity()?;
-            Some(RetainedIdentity { roles, cli: Some(cli) })
+            // `RetainedIdentity::cli` 只在来源摘要与保留副本一致时采用；角色程序相同但 CLI 构建不同
+            // 的回执不能把 package/source_commit 借给这份保留副本。
+            let cli = retained_cli.filter(|binary| binary.sha256 == cli.sha256).map(|_| cli);
+            Some(RetainedIdentity { roles, cli })
         })
         .unwrap_or(unknown)
 }
@@ -461,13 +464,18 @@ mod tests {
         assert!(receipts[0].artifacts.is_empty());
     }
 
-    /// 三角色程序摘要固定为 `<tag>-<程序名>` 的保留副本与对应的运行证据。
+    /// 三角色程序摘要固定为 `<tag>-<程序名>` 的保留副本与对应的运行证据；`auction-cli` 的摘要与
+    /// 回执 `CliIdentity` 相同，才能代表同一次构建的保留副本。
     fn binaries(tag: char) -> Vec<RetainedBinary> {
         ["auction-worker", "auction-admin-api", "auction-public-api", "auction-cli"]
             .into_iter()
             .map(|name| RetainedBinary {
                 name: name.to_owned(),
-                sha256: crate::support::digest::sha256_bytes(format!("{tag}-{name}").as_bytes()),
+                sha256: if name == "auction-cli" {
+                    tag.to_string().repeat(64)
+                } else {
+                    crate::support::digest::sha256_bytes(format!("{tag}-{name}").as_bytes())
+                },
                 bytes: 8,
             })
             .collect()

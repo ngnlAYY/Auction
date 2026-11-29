@@ -76,10 +76,12 @@ pub(crate) async fn run(options: Options<'_>) -> anyhow::Result<()> {
             anyhow::bail!("sidecar 与打包文件的条目摘要不一致：{}", entry.path);
         }
     }
-    // 第二遍写入：输出目录在开始时为空，每个文件都以 create_new/0600 新建。
+    // 第二遍写入：输出目录在开始时为空，每个文件都以 create_new/0600 新建；失败可能留下
+    // 部分证据，不自动删除，但错误会提示重试前清空。
     let mut writer = Extractor::new(options.output_dir.to_owned());
-    bundle::read(plaintext.open_read()?, |kind, path, chunk| writer.write(kind, path, chunk))?;
-    let written = writer.finish()?;
+    bundle::read(plaintext.open_read()?, |kind, path, chunk| writer.write(kind, path, chunk))
+        .with_context(|| cleanup_hint(options.output_dir))?;
+    let written = writer.finish().with_context(|| cleanup_hint(options.output_dir))?;
     plaintext.remove()?;
     let payload = serde_json::json!({
         "format": RECEIPT_FORMAT,
@@ -231,6 +233,12 @@ pub(super) async fn decrypt_to_file(
     if !identity.is_absolute() {
         anyhow::bail!("age 私钥必须使用绝对路径");
     }
+    // age 只接受路径并在子进程里重新打开；父目录必须同样可信，否则前面基于描述符核验的
+    // 属主与权限可能对应不到 age 实际读取的文件。
+    files::require_private_directory(
+        identity.parent().context("age 私钥缺少父目录")?,
+        "age 私钥父目录",
+    )?;
     let identity_file = files::open_regular(identity)?;
     let metadata = identity_file.metadata().context("读取 age 私钥元数据失败")?;
     if metadata.uid() != files::effective_uid()
@@ -257,6 +265,11 @@ pub(super) async fn decrypt_to_file(
     }
     output.sync_all().context("同步范围明文暂存失败")?;
     Ok(())
+}
+
+/// 第二遍写入失败时输出目录可能只写了一部分；已解出的证据不自动删除，只提示重试前清空。
+fn cleanup_hint(output_dir: &Path) -> String {
+    format!("范围输出失败；输出目录可能已有部分文件，重试前请清空：{}", output_dir.display())
 }
 
 /// 逐文件写入器：路径来自已校验的相对路径，父目录按需创建，文件拒绝覆盖。

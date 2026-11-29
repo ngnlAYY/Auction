@@ -42,10 +42,15 @@ pub(super) fn check(
     let roles = [public, admin, worker]
         .into_iter()
         .map(|config| {
-            let reserved = match config.role {
-                Role::Public => 1,
-                Role::Admin => 0,
-                Role::Worker => 3,
+            // legacy 档不区分角色：运行时按 Worker 的最坏长期 owner（3）预留。
+            let long_lived = if legacy {
+                3
+            } else {
+                match config.role {
+                    Role::Public => 1,
+                    Role::Admin => 0,
+                    Role::Worker => 3,
+                }
             };
             let maximum = if legacy { 16 } else { config.database_pool.max_connections };
             RoleBudget {

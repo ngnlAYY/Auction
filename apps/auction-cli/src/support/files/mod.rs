@@ -17,7 +17,9 @@ mod disk;
 mod evidence;
 mod trust;
 
-pub(crate) use directory::{FileIdentity, MAX_READ_BYTES, PrivateDirectory};
+pub(crate) use directory::{
+    FileIdentity, MAX_READ_BYTES, PrivateDirectory, open_owner_only_regular,
+};
 pub(crate) use disk::{BTRFS_FILESYSTEM_TYPE, DiskUsage, disk_usage};
 pub(crate) use evidence::{
     require_private_directory, require_private_target, sync_parent, write_private,
@@ -147,7 +149,7 @@ pub(crate) fn open_private_regular(path: &Path) -> anyhow::Result<File> {
 pub(crate) fn read_bounded(path: &Path, limit: u64) -> anyhow::Result<Vec<u8>> {
     let file = open_regular(path)?;
     let mut bytes = Vec::new();
-    file.take(limit + 1)
+    file.take(limit.saturating_add(1))
         .read_to_end(&mut bytes)
         .with_context(|| format!("读取文件失败：{}", path.display()))?;
     if bytes.len() as u64 > limit {

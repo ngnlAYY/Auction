@@ -90,9 +90,27 @@ pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     }
     // SAFETY：openat 已成功，描述符由本调用独占拥有。
     let mut file = unsafe { File::from_raw_fd(descriptor) };
-    file.write_all(bytes).context("写入私有文件失败")?;
-    file.sync_all().context("同步私有文件失败")?;
+    // 写坏或同步失败时删掉刚创建的文件：留下半截文件会让同一路径的重试以“已存在”被拒，
+    // 也可能被读取者当成完整证据。删除与创建、同步都作用在同一个父目录描述符上。
+    if let Err(error) = file.write_all(bytes).context("写入私有文件失败") {
+        drop(file);
+        discard_created(&parent, &name);
+        return Err(error);
+    }
+    if let Err(error) = file.sync_all().context("同步私有文件失败") {
+        drop(file);
+        discard_created(&parent, &name);
+        return Err(error);
+    }
     parent.sync_all().with_context(|| format!("同步输出父目录失败：{}", parent_path.display()))
+}
+
+/// 清理本次创建但未写完的文件；尽力同步父目录，失败以原始写入错误为准。
+fn discard_created(parent: &File, name: &CString) {
+    // SAFETY：父目录描述符与单分量名称均有效；只删除本函数刚以 O_EXCL 创建的文件。
+    if unsafe { libc::unlinkat(parent.as_raw_fd(), name.as_ptr(), 0) } == 0 {
+        let _ = parent.sync_all();
+    }
 }
 
 /// 同步父目录，使新建、改名或删除的目录项在崩溃后可见。

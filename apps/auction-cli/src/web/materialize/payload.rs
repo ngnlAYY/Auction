@@ -45,11 +45,12 @@ impl PayloadList {
         if !seen.contains(INDEX_HTML) {
             anyhow::bail!("页面摘要清单缺少 {INDEX_HTML}");
         }
-        // 预压缩副本只能附属于已登记的原文。
-        if let Some(orphan) = seen
-            .iter()
-            .find(|path| path.strip_suffix(".br").is_some_and(|base| !seen.contains(base)))
-        {
+        // 预压缩副本只能附属于已登记的原文；原文本身再带 `.br` 时，最外层没有可服务的
+        // identity 实体，服务端挂载会拒绝。
+        if let Some(orphan) = seen.iter().find(|path| {
+            path.strip_suffix(".br")
+                .is_some_and(|base| base.ends_with(".br") || !seen.contains(base))
+        }) {
             anyhow::bail!("预压缩副本缺少对应原文：{orphan}");
         }
         Ok(Self { payload_sha256: sha256_bytes(bytes), files })
