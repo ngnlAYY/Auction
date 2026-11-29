@@ -247,7 +247,19 @@ impl DispositionMaintenanceService {
                 return Ok(DispositionRound::Reconciled);
             }
         };
-        let execution = self.transport.execute(prepared, permit, request.deadline).await?;
+        // 许可已提交给适配器后，执行错误等同于“已起写但结果未知”：不得重发，
+        // 必须留下核对证据而不是把 work 停在无记录的租约态。
+        let execution = match self.transport.execute(prepared, permit, request.deadline).await {
+            Ok(execution) => execution,
+            Err(error) => {
+                tracing::debug!(
+                    code = error.api_error().map_or("consignment_unavailable", |(_, code)| code),
+                    "寄售处置执行结果未知，转为人工核对"
+                );
+                self.work.reconcile(&claim, DispositionReconcileReason::WriteUnknown, None).await?;
+                return Ok(DispositionRound::Reconciled);
+            }
+        };
         match execution {
             ConsignmentDispositionExecution::NotSent { reason, observed_manifest_digest } => {
                 // 起写已提交后许可已按值消费；即使确定未发出也不能再取得第二份许可。

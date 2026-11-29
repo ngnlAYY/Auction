@@ -5,9 +5,8 @@ use std::sync::{Mutex, MutexGuard};
 
 use auction_domain::CommandId;
 use auction_domain::consignment::dispatch::{
-    AttemptKey, DispatchClaimFacts, DispatchRoundKey, WriteStartDecision, WriteStartFacts,
-    WriteStartRejection, decide_write_start, dispatch_attempt_id, dispatch_round_id,
-    next_round_number,
+    AttemptKey, DispatchClaimFacts, WriteStartDecision, WriteStartFacts, WriteStartRejection,
+    decide_write_start, dispatch_attempt_id, dispatch_round_id, next_round_number,
 };
 use uuid::Uuid;
 
@@ -198,7 +197,7 @@ impl DispatchStore for FakeDispatch {
                 Some(_) => return Err(ConsignmentError::CommandIdConflict),
                 None => {}
             }
-            let Some(attempt_id) = state.attempts.get(&command.attempt).copied() else {
+            let Some((attempt_id, round_id)) = state.attempts.get(&command.attempt).copied() else {
                 return Err(DepositBusinessRejection::ActionNotAllowed.into());
             };
             // 与存储一致：形状无效的凭据绑定不发许可（active 与版本由存储事务锁验）。

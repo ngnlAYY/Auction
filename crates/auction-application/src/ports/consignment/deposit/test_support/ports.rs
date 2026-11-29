@@ -27,7 +27,6 @@ use crate::ports::consignment::{
 };
 use crate::ports::core::RequestHash;
 
-
 impl ReservationStore for FakeDepositStore {
     fn issue_reservation(
         &self,

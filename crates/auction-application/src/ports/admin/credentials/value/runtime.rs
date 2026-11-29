@@ -44,8 +44,9 @@ impl AdminCredentialRuntimeRecord {
                 self.player_name.as_deref(),
             )
             && self.scope == self.scope.trim()
-            && !self.scope.is_empty()
-            && self.scope.starts_with(self.kind.scope_prefix())
+            && self.scope.split_once(':').is_some_and(|(prefix, world)| {
+                prefix == self.kind.scope_prefix() && AdminCredentialWorld::parse(world).is_some()
+            })
             && self.created_at.timestamp_nanos_opt().is_some()
             && self.envelope.ciphertext().len() >= 16
             && self.envelope.nonce().len() == 12

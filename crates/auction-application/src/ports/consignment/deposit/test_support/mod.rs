@@ -13,6 +13,7 @@ mod replay;
 use std::sync::{Mutex, MutexGuard};
 
 use auction_domain::CommandId;
+use auction_domain::SettlementWorld;
 use auction_domain::UserId;
 use auction_domain::consignment::deposit::{
     QuarantineReason, ReleaseKind, ReservationState, TokenText, format_token,

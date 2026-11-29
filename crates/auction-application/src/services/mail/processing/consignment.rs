@@ -457,8 +457,13 @@ mod tests {
                 1,
                 100,
             );
-            let (return_reservation, _) =
-                fake.seed_reservation(return_listing, seller(), &unrelated_eid, expires_at());
+            let (return_reservation, _) = fake.seed_reservation(
+                world,
+                return_listing,
+                seller(),
+                &unrelated_eid,
+                expires_at(),
+            );
             let mut return_observation = observation(world);
             return_observation.asset_count = Some(1);
             return_observation.items = vec![equipment(world, &(base + 99).to_string(), 1)];
