@@ -8,6 +8,9 @@ use url::Url;
 use crate::settings::errors::ConfigError;
 use crate::settings::{HttpSecurityConfig, RealtimeConfig, RoleSessionConfig, SessionConfig};
 
+/// 匿名读闸门上限；显式配置与按 Public 服务池推导的值共用同一边界。
+pub(crate) const MAX_ANONYMOUS_READ_CONCURRENCY: u32 = 256;
+
 pub(crate) fn validate_http_security(config: &HttpSecurityConfig) -> Result<(), ConfigError> {
     if config.login_rate_limit == 0 || config.login_rate_limit > 10_000 {
         return Err(ConfigError::InvalidHttpSecurity("login_rate_limit 必须位于 1 至 10000"));
@@ -25,7 +28,10 @@ pub(crate) fn validate_http_security(config: &HttpSecurityConfig) -> Result<(), 
             "anonymous_listing_rate_limit 必须位于 1 至 1000",
         ));
     }
-    if config.anonymous_read_concurrency.is_some_and(|value| !(1..=256).contains(&value)) {
+    if config
+        .anonymous_read_concurrency
+        .is_some_and(|value| !(1..=MAX_ANONYMOUS_READ_CONCURRENCY).contains(&value))
+    {
         return Err(ConfigError::InvalidHttpSecurity(
             "anonymous_read_concurrency 必须位于 1 至 256",
         ));

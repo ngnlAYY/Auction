@@ -18,8 +18,8 @@ use crate::settings::validation::{
     listener::resolve_http_listener,
     metrics::validate_metrics_listener,
     security::{
-        resolve_http_security_origins, validate_http_security, validate_realtime,
-        validate_role_session,
+        MAX_ANONYMOUS_READ_CONCURRENCY, resolve_http_security_origins, validate_http_security,
+        validate_realtime, validate_role_session,
     },
     tracing::validate_tracing,
 };
@@ -270,12 +270,12 @@ impl AppConfig {
         database_pool.validate(database_profiles, role, http_security.request_timeout_seconds)?;
         // 匿名读并发是进程内闸门：每次读最多占用该数量的服务池连接，出价等写请求不经过
         // 该信号量，因此读突发不能把出价排到读队列之后。省略时取 Public 服务池扣除
-        // 1 个长期所有权预留后再折半，并至少留 1 个可用连接给写路径。
+        // 1 个长期所有权预留后再折半，并至少留 1 个可用连接给写路径；推导值同样受闸门上限约束。
         if role == Role::Public {
             let available = database_pool.max_connections.saturating_sub(1);
-            let limit = http_security
-                .anonymous_read_concurrency
-                .unwrap_or_else(|| (available.saturating_sub(1) / 2).max(1));
+            let limit = http_security.anonymous_read_concurrency.unwrap_or_else(|| {
+                (available.saturating_sub(1) / 2).clamp(1, MAX_ANONYMOUS_READ_CONCURRENCY)
+            });
             // 池只剩 1 个普通连接时没有可保留的写路径连接，读闸门只能取 1；显式配置更大的值
             // 会让读队列盖过写请求，因此同样拒绝，而不是跳过检查。
             if limit > 1 && limit >= available {

@@ -41,7 +41,8 @@ fn resolved_url(
 }
 
 /// 路径必须是规范化绝对路径，文件不得是 symlink，Unix 权限不得向 group/other 开放。解析错误
-/// 固定脱敏，确保连接串不会进入诊断。两类高权限文件共用同一门禁，避免 owner 文件弱于维护文件。
+/// 固定脱敏，确保连接串不会进入诊断。两类高权限文件共用同一门禁，避免 owner 文件弱于维护文件；
+/// 无法执行这些检查的平台直接拒绝读取（见 [`require_privileged_platform`]）。
 fn load_privileged_secret_file<T: DeserializeOwned>(
     path: impl AsRef<Path>,
 ) -> Result<T, ConfigError> {
@@ -69,6 +70,7 @@ fn load_privileged_secret_file<T: DeserializeOwned>(
         return Err(ConfigError::InsecureMaintenanceSecretParent { path: parent.to_owned() });
     }
 
+    require_privileged_platform(&path)?;
     let mut options = fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -106,4 +108,22 @@ fn load_privileged_secret_file<T: DeserializeOwned>(
         return Err(ConfigError::SecretParse { path });
     }
     toml::from_str(&contents).map_err(|_| ConfigError::SecretParse { path })
+}
+
+/// 高权限连接串只在能校验 owner、mode、hard-link 与符号链接的平台上读取；其余平台没有等价门禁，
+/// 必须显式拒绝，不能让同一份文件在缺少检查时被当作可信配置。
+#[cfg(unix)]
+fn require_privileged_platform(_path: &Path) -> Result<(), ConfigError> {
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn require_privileged_platform(path: &Path) -> Result<(), ConfigError> {
+    Err(ConfigError::SecretRead {
+        path: path.to_owned(),
+        source: std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "此平台无法校验高权限敏感文件的 owner、权限与符号链接",
+        ),
+    })
 }
