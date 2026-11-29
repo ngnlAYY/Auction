@@ -1,6 +1,6 @@
 //! 暂存目录扫描与既有文件分类。
 
-use std::fs::Metadata;
+use std::fs::{File, Metadata};
 use std::path::Path;
 use std::{fs, io::Read};
 
@@ -108,34 +108,28 @@ pub(crate) fn staged(directory: &Path) -> anyhow::Result<StagedScan> {
     for segment in segments {
         let cipher = cipher_path(directory, &segment);
         let manifest = manifest_path(directory, &segment);
-        let cipher_file = match files::open_regular(&cipher) {
-            Ok(file) => file,
-            Err(error)
-                if error.chain().any(|cause| {
-                    cause
-                        .downcast_ref::<std::io::Error>()
-                        .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound)
-                }) =>
-            {
+        let cipher_file = match open_staged(&cipher)? {
+            StagedOpen::File(file) => file,
+            StagedOpen::Missing => {
                 scan.incomplete.push(segment);
                 continue;
             }
-            Err(error) => return Err(error),
+            StagedOpen::Invalid(reason) => {
+                scan.invalid.push(InvalidEntry { name: segment, reason });
+                continue;
+            }
         };
         let cipher_metadata = cipher_file.metadata().context("读取 WAL 密文元数据失败")?;
-        let manifest_file = match files::open_regular(&manifest) {
-            Ok(file) => file,
-            Err(error)
-                if error.chain().any(|cause| {
-                    cause
-                        .downcast_ref::<std::io::Error>()
-                        .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound)
-                }) =>
-            {
+        let manifest_file = match open_staged(&manifest)? {
+            StagedOpen::File(file) => file,
+            StagedOpen::Missing => {
                 scan.incomplete.push(segment);
                 continue;
             }
-            Err(error) => return Err(error),
+            StagedOpen::Invalid(reason) => {
+                scan.invalid.push(InvalidEntry { name: segment, reason });
+                continue;
+            }
         };
         let manifest_bytes = manifest_file.metadata().context("读取 WAL manifest 元数据失败")?;
         if manifest_bytes.len() > MAX_MANIFEST_BYTES {
@@ -150,6 +144,14 @@ pub(crate) fn staged(directory: &Path) -> anyhow::Result<StagedScan> {
             .take(MAX_MANIFEST_BYTES + 1)
             .read_to_end(&mut record_bytes)
             .context("读取 WAL 归档 manifest 失败")?;
+        // 元数据可能在读取前被并发增长；按实际读到的字节再次拒绝超限输入。
+        if record_bytes.len() as u64 > MAX_MANIFEST_BYTES {
+            scan.invalid.push(InvalidEntry {
+                name: segment,
+                reason: "WAL manifest 超出大小上限".to_owned(),
+            });
+            continue;
+        }
         let record: ArchiveManifest = match serde_json::from_slice::<ArchiveManifest>(&record_bytes)
             .context("解析 WAL 归档 manifest 失败")
             .and_then(|record| {
@@ -190,9 +192,16 @@ pub(crate) fn staged(directory: &Path) -> anyhow::Result<StagedScan> {
             scan.incomplete.push(backup_id);
             continue;
         };
-        if regular_or_none(&manifest)?.is_none() {
-            scan.incomplete.push(backup_id);
-            continue;
+        match open_staged(&manifest)? {
+            StagedOpen::File(_) => {}
+            StagedOpen::Missing => {
+                scan.incomplete.push(backup_id);
+                continue;
+            }
+            StagedOpen::Invalid(reason) => {
+                scan.invalid.push(InvalidEntry { name: backup_id, reason });
+                continue;
+            }
         }
         let record = match read_base_manifest(&manifest).and_then(|record| {
             record.validate(&backup_id)?;
@@ -265,6 +274,27 @@ pub(in crate::backup::wal) fn regular_or_none(path: &Path) -> anyhow::Result<Opt
         }
         Ok(metadata) => Ok(Some(metadata)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error).with_context(|| format!("读取暂存项失败：{}", path.display())),
+    }
+}
+
+/// 暂存项的打开结果；类型错误只拒绝该项，I/O 错误仍中止整次扫描。
+enum StagedOpen {
+    File(File),
+    Missing,
+    Invalid(String),
+}
+
+fn open_staged(path: &Path) -> anyhow::Result<StagedOpen> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            Ok(StagedOpen::Invalid("暂存项不能是符号链接".to_owned()))
+        }
+        Ok(metadata) if !metadata.is_file() => {
+            Ok(StagedOpen::Invalid("暂存项必须是普通文件".to_owned()))
+        }
+        Ok(_) => files::open_regular(path).map(StagedOpen::File),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(StagedOpen::Missing),
         Err(error) => Err(error).with_context(|| format!("读取暂存项失败：{}", path.display())),
     }
 }

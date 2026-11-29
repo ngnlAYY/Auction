@@ -55,9 +55,15 @@ pub(super) async fn seal(
         .spawn()
         .context("age 加密无法启动")?;
     let stderr = child.stderr.take().context("age stderr 不可用")?;
-    let (status, _) = tokio::try_join!(child.wait(), process::capture(stderr, 16 * 1024))?;
+    let (status, captured) = tokio::try_join!(child.wait(), process::capture(stderr, 16 * 1024))?;
     if !status.success() {
-        anyhow::bail!("age 加密失败");
+        // 失败残留只由本次调用创建；按目录句柄核对身份后清理，避免占用封存前的磁盘预算。
+        if let Ok(file) = directory.open(&temporary)
+            && let Ok(metadata) = file.metadata()
+        {
+            let _ = directory.remove(&temporary, FileIdentity::of(&metadata));
+        }
+        anyhow::bail!("age 加密失败：{}", process::describe(Ok(captured)));
     }
     let identity = FileIdentity::of(&directory.open(&temporary)?.metadata()?);
     if identity.bytes == 0

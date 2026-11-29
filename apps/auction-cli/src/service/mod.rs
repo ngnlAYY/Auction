@@ -79,18 +79,19 @@ pub(crate) async fn run(config_dir: &ConfigDir, args: ServiceArgs) -> anyhow::Re
                 let roles = match observe(&systemctl, &deployment, timeout).await {
                     Ok(roles) => roles,
                     Err(error) => {
-                        record_failure(
+                        return Err(record_failure(
                             state.directory(),
                             &systemctl,
                             Action::Start,
                             started_at,
                             &context,
-                            &error,
+                            error,
                         )
-                        .await?;
-                        return Err(error);
+                        .await);
                     }
                 };
+                // 回执写到持锁时固定的目录，但 `service receipt` 按路径读取；路径被替换时失败关闭。
+                state.verify_unchanged()?;
                 let published = publish_receipt(
                     state.directory(),
                     &systemctl,
@@ -111,16 +112,18 @@ pub(crate) async fn run(config_dir: &ConfigDir, args: ServiceArgs) -> anyhow::Re
                 let error = anyhow::anyhow!(
                     "部分角色正在运行或处于转换状态；请先执行 auction-cli service stop"
                 );
-                record_failure(
+                if let Err(verify_error) = state.verify_unchanged() {
+                    return Err(verify_error.context(format!("{error:#}；未记录失败回执")));
+                }
+                return Err(record_failure(
                     state.directory(),
                     &systemctl,
                     Action::Start,
                     started_at,
                     &context,
-                    &error,
+                    error,
                 )
-                .await?;
-                return Err(error);
+                .await);
             }
             // 迁移不可撤销：执行前确认锁与回执仍属于同一个状态目录。
             state.verify_unchanged()?;
@@ -147,18 +150,15 @@ pub(crate) async fn run(config_dir: &ConfigDir, args: ServiceArgs) -> anyhow::Re
                     };
                     print_json(&report.report_json(&units, &published))
                 }
-                Err(error) => {
-                    record_failure(
-                        state.directory(),
-                        &systemctl,
-                        Action::Start,
-                        started_at,
-                        &context,
-                        &error,
-                    )
-                    .await?;
-                    Err(error)
-                }
+                Err(error) => Err(record_failure(
+                    state.directory(),
+                    &systemctl,
+                    Action::Start,
+                    started_at,
+                    &context,
+                    error,
+                )
+                .await),
             }
         }
         ServiceAction::Restart { startup_timeout_seconds, owner, shutdown, receipt } => {
@@ -175,29 +175,30 @@ pub(crate) async fn run(config_dir: &ConfigDir, args: ServiceArgs) -> anyhow::Re
                 {
                     Ok(gate) => gate,
                     Err(error) => {
-                        record_failure(
+                        return Err(record_failure(
                             state.directory(),
                             &systemctl,
                             Action::Restart,
                             started_at,
                             &context,
-                            &error,
+                            error,
                         )
-                        .await?;
-                        return Err(error);
+                        .await);
                     }
                 };
+            // 先序列化门禁再停机：停机成功后序列化失败会留下没有回执的停止状态。
+            let gate = serde_json::to_value(&gate)
+                .map_err(|error| anyhow::anyhow!("序列化停机门禁失败；服务尚未停止：{error}"))?;
             if let Err(error) = state.verify_unchanged() {
-                record_failure(
+                return Err(record_failure(
                     state.directory(),
                     &systemctl,
                     Action::Restart,
                     started_at,
                     &context,
-                    &error,
+                    error,
                 )
-                .await?;
-                return Err(error);
+                .await);
             }
             if let Err(error) = stop_all(&systemctl).await {
                 let observed = match unit_states(&systemctl).await {
@@ -211,23 +212,22 @@ pub(crate) async fn run(config_dir: &ConfigDir, args: ServiceArgs) -> anyhow::Re
                 let error = anyhow::anyhow!(
                     "restart 停止阶段失败；当前 unit 状态 {observed}；原因：{error:#}"
                 );
-                record_failure(
+                return Err(record_failure(
                     state.directory(),
                     &systemctl,
                     Action::Restart,
                     started_at,
                     &context,
-                    &error,
+                    error,
                 )
-                .await?;
-                return Err(error);
+                .await);
             }
             match launch(
                 &systemctl,
                 &deployment,
                 Some(&owner),
                 Duration::from_secs(startup_timeout_seconds),
-                Some(serde_json::to_value(&gate)?),
+                Some(gate),
             )
             .await
             {
@@ -257,16 +257,15 @@ pub(crate) async fn run(config_dir: &ConfigDir, args: ServiceArgs) -> anyhow::Re
                     let error = error.context(
                         "重启未完成，所有服务角色当前均已停止；修正原因后请执行 auction-cli service start 恢复服务",
                     );
-                    record_failure(
+                    return Err(record_failure(
                         state.directory(),
                         &systemctl,
                         Action::Restart,
                         started_at,
                         &context,
-                        &error,
+                        error,
                     )
-                    .await?;
-                    Err(error)
+                    .await);
                 }
             }
         }

@@ -18,10 +18,11 @@ use auction_process::join_error_kind;
 const WORKER_CONTROL_LOCK_FILE_NAME: &str = ".worker-control.lock";
 
 /// 常驻任务退出即撤销 readiness；panic、abort 和首轮 poll 前取消也必须触发同一收口。
+/// 按关闭信号正常结束的任务先 [`Self::disarm`]，避免把有序停机误报为运行时故障。
 pub(super) struct WorkerRuntimeTaskExit {
     control: WorkerControlHandle,
     runtime_failure: tokio::sync::mpsc::Sender<&'static str>,
-    reason: &'static str,
+    reason: Option<&'static str>,
 }
 
 impl WorkerRuntimeTaskExit {
@@ -30,14 +31,22 @@ impl WorkerRuntimeTaskExit {
         runtime_failure: tokio::sync::mpsc::Sender<&'static str>,
         reason: &'static str,
     ) -> Self {
-        Self { control, runtime_failure, reason }
+        Self { control, runtime_failure, reason: Some(reason) }
+    }
+
+    /// 任务已完成关闭；之后的 Drop 不再撤销 readiness 或上报故障。
+    pub(super) fn disarm(&mut self) {
+        self.reason = None;
     }
 }
 
 impl Drop for WorkerRuntimeTaskExit {
     fn drop(&mut self) {
+        let Some(reason) = self.reason.take() else {
+            return;
+        };
         self.control.mark_draining();
-        let _ = self.runtime_failure.try_send(self.reason);
+        let _ = self.runtime_failure.try_send(reason);
     }
 }
 

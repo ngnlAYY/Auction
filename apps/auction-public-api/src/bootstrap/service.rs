@@ -153,11 +153,12 @@ async fn run_service(
     }));
     let mut immediate_server_result = None;
     let signal = tokio::select! {
+        biased;
+        signal = signals.recv() => Some(signal.context("接收 public-api 终止信号失败")?),
         result = server_task.join() => {
             immediate_server_result = result;
             None
         }
-        signal = signals.recv() => Some(signal.context("接收 public-api 终止信号失败")?),
     };
 
     // HTTP server 自行退出时也须关闭已升级连接，不能只依靠 listener graceful shutdown。

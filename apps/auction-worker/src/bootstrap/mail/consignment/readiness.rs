@@ -45,12 +45,14 @@ pub async fn readiness_runtimes(
             "enforced".to_owned()
         };
         let allowed_senders = world_config.sender_allowlist.clone();
+        // 空白名单且未显式放行所有人时，邮箱读取器拒绝读取任何详情；就绪心跳必须同样失败关闭。
+        let detail_ready = world_config.sender_allowlist_disabled || !allowed_senders.is_empty();
         let policy = MailReadinessPolicy {
             policy_digest: readiness_policy_digest(&allowlist_mode, &allowed_senders),
             allowlist_mode,
             allowed_senders,
             validator_versions: Vec::new(),
-            detail_ready: true,
+            detail_ready,
             // 第 4 期未签收真实 Take/Return 样本：生产能力保持失败关闭。
             // 打开前还须先有 v2 本人与 Admin 读模型：v1 私有投影不认代管态，整封接受后
             // 本人与 Admin 的寄售列表会整页不可用。

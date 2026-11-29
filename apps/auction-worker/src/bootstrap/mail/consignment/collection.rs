@@ -163,15 +163,19 @@ impl CollectionObserver for MoogleMailCollectionObserver {
         item: &'a PendingCollection,
         uid: &'a str,
     ) -> ConsignmentFuture<'a, Option<FreshCashObservation>> {
-        Box::pin(async move { Ok(read_fresh_main_cash(self.evidence.as_ref(), item, uid).await) })
+        Box::pin(async move {
+            Ok(read_fresh_main_cash(self.evidence.as_ref(), item, uid, self.clock.as_ref()).await)
+        })
     }
 }
 
 /// 严格现金认证的现金观察读取：只读，任一环节失败都返回 `None` 等待（不变量 6）。
+/// 有效性在读取完成时用注入的 [`Clock`] 判定，不能与观察时刻分属不同时间源。
 async fn read_fresh_main_cash(
     evidence: &dyn SettlementInternalEvidenceReader,
     item: &PendingCollection,
     uid: &str,
+    clock: &dyn Clock,
 ) -> Option<FreshCashObservation> {
     let Some(identity) = CashRequestIdentity::for_item(item) else {
         tracing::warn!(code = "collection_cash_fence_invalid", "收款认证的尝试围栏越界，等待");
@@ -197,7 +201,7 @@ async fn read_fresh_main_cash(
         tracing::warn!(code = error.safe_kind(), "收款认证的现金证据已不当前，等待");
         return None;
     }
-    let observation = cash_observation(prepared.snapshot(), uid, &identity, Timestamp::now());
+    let observation = cash_observation(prepared.snapshot(), uid, &identity, clock.now());
     if observation.is_none() {
         tracing::warn!(code = "collection_cash_rejected", "收款认证的现金证据不符，等待");
     }
@@ -210,6 +214,7 @@ mod tests {
     use std::time::Instant;
 
     use auction_application::consignment::{CollectionLeg, PendingCollection};
+    use auction_application::core::Clock;
     use auction_application::delivery::DeliverySendExpectation;
     use auction_application::settlement::{
         INTERNAL_EVIDENCE_PROTOCOL, InternalEvidenceError, InternalEvidenceFuture,
@@ -228,6 +233,14 @@ mod tests {
     use super::{CashRequestIdentity, cash_observation, read_fresh_main_cash};
 
     const RECEIPT_UID: &str = "7001";
+
+    struct TestClock;
+
+    impl Clock for TestClock {
+        fn now(&self) -> Timestamp {
+            Timestamp::now()
+        }
+    }
 
     fn request() -> CashRequestIdentity {
         CashRequestIdentity {
@@ -421,7 +434,7 @@ mod tests {
     async fn fresh_cash_request_is_bound_to_the_attempt() {
         let evidence = FakeEvidence { mode: Mode::Good, requests: Mutex::new(Vec::new()) };
         let item = pending();
-        let observation = read_fresh_main_cash(&evidence, &item, RECEIPT_UID).await;
+        let observation = read_fresh_main_cash(&evidence, &item, RECEIPT_UID, &TestClock).await;
         let observation = observation.expect("同 UID 现金观察");
         assert_eq!(observation.uid, RECEIPT_UID);
         assert_eq!(observation.credits, 1_000);
@@ -446,7 +459,10 @@ mod tests {
     async fn fresh_cash_failures_wait() {
         for mode in [Mode::PrepareFails, Mode::CheckFails, Mode::NoCash] {
             let evidence = FakeEvidence { mode, requests: Mutex::new(Vec::new()) };
-            assert_eq!(read_fresh_main_cash(&evidence, &pending(), RECEIPT_UID).await, None);
+            assert_eq!(
+                read_fresh_main_cash(&evidence, &pending(), RECEIPT_UID, &TestClock).await,
+                None
+            );
         }
     }
 }

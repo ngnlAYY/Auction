@@ -32,6 +32,11 @@ impl Transfer<'_> {
     ) -> anyhow::Result<ReplicaRecord> {
         let Self { store, state, staging, output, current, journal } = self;
         if let Some(completed) = completed(progress(item, monthly)) {
+            // 已持久化的完成记录也可能来自不支持范围证据的旧任务；提前返回同样不能在
+            // 有范围密文时跳过完整性检查，否则会把缺对象的副本当成完成事实。
+            if item.scope_bundle.is_some() && completed.scope.is_none() {
+                anyhow::bail!("范围副本尚未完成上传");
+            }
             return Ok(completed);
         }
         let archive = item.archive_cipher.clone().context("缺少封存 archive 密文")?;

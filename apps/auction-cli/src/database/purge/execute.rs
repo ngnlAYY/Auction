@@ -153,6 +153,7 @@ pub(crate) async fn run(options: Options<'_>) -> anyhow::Result<()> {
                             &receipt,
                             receipt_path,
                             Some(evidence),
+                            false,
                             auction_storage::RetentionPurgeError::FilesystemInvalid,
                         );
                         return Err(error.context(format!(
@@ -168,6 +169,7 @@ pub(crate) async fn run(options: Options<'_>) -> anyhow::Result<()> {
                         &receipt,
                         receipt_path,
                         Some(published.evidence),
+                        false,
                         auction_storage::RetentionPurgeError::FilesystemInvalid,
                     );
                     return Err(error.context(format!(
@@ -186,6 +188,7 @@ pub(crate) async fn run(options: Options<'_>) -> anyhow::Result<()> {
                     &receipt,
                     receipt_path,
                     filesystem_artifact.as_ref().map(|artifact| artifact.evidence.clone()),
+                    true,
                     error,
                 )
             })?;
@@ -211,7 +214,17 @@ pub(crate) async fn run(options: Options<'_>) -> anyhow::Result<()> {
             "partial_limit_reached 表示批准上限内已删完但仍有候选；须重新只读演练并再次批准",
         ],
     });
-    files::write_private(receipt_path, &serde_json::to_vec_pretty(&receipt_document)?)?;
+    // 删除已提交：回执写不进去时仍须点明执行已完成与结果，不能只抛一条写入错误。
+    let bytes = serde_json::to_vec_pretty(&receipt_document).context("序列化保留清理回执失败")?;
+    if let Err(write_error) = files::write_private(receipt_path, &bytes) {
+        anyhow::bail!(
+            "数据库清理已执行（run_id={}，outcome={:?}，删除 {} 行），但执行回执写入 {} 失败：{write_error:#}；请人工记录本次执行结果",
+            report.run_id,
+            report.outcome,
+            report.deleted_rows,
+            receipt_path.display()
+        );
+    }
 
     print_json(&serde_json::json!({
         "output": receipt_path,

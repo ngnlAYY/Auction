@@ -2,6 +2,7 @@
 
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, path::PathBuf, time::Duration};
 
+use auction_integrations::mooglemail::MailDiagnosticPurgeOutcome;
 use auction_storage::{
     RETENTION_PURGE_RECEIPT_MAX_AGE_SECONDS, RetentionPurgeError, RetentionPurgeOutcome,
 };
@@ -10,7 +11,9 @@ use uuid::Uuid;
 
 use super::dry_run::{DryRunReceipt, require_receipt_headroom};
 use super::failure::execution_failed;
-use super::{FilesystemPurgeArtifact, FilesystemPurgeEvidence};
+use super::{
+    FamilyPlan, FilesystemPurgeArtifact, FilesystemPurgeEvidence, build_filesystem_purge_artifact,
+};
 use crate::database::{days_to_duration, mail_diagnostic_windows};
 
 struct TempDirectory(PathBuf);
@@ -132,6 +135,7 @@ fn failed_receipt_is_written_when_files_were_deleted() {
         &receipt,
         &receipt_path,
         Some(deleted(2)),
+        true,
         RetentionPurgeError::ReceiptStale,
     );
     let text = format!("{error:#}");
@@ -146,6 +150,8 @@ fn failed_receipt_is_written_when_files_were_deleted() {
     assert_eq!(document["filesystem"]["deleted_files"], 2);
     assert_eq!(document["mutation_executed"], true);
     assert!(document["execution"].is_null());
+    assert_eq!(document["database_execution_attempted"], true);
+    assert_eq!(document["database_mutation_state"], "unknown_or_partial");
     assert_eq!(document["dry_run_run_id"], receipt.run_id.to_string());
 }
 
@@ -161,6 +167,7 @@ fn no_receipt_without_deleted_files() {
             &receipt,
             &receipt_path,
             filesystem,
+            true,
             RetentionPurgeError::MigrationNotCurrent,
         );
         assert!(format!("{error:#}").starts_with("执行保留清理失败"));
@@ -179,9 +186,59 @@ fn receipt_write_failure_is_reported_with_the_original_error() {
         &dry_run_receipt(Timestamp::now()),
         &receipt_path,
         Some(deleted(1)),
+        true,
         RetentionPurgeError::ReceiptStale,
     );
     let text = format!("{error:#}");
     assert!(text.contains("失败回执也未写入") && text.contains("receipt is stale"), "{text}");
     assert_eq!(fs::read(&receipt_path).expect("原文件"), b"existing");
+}
+
+/// 文件族超限/证据发布失败时数据库从未执行：失败回执必须与数据库执行错误区分。
+#[test]
+fn failed_receipt_marks_database_execution_not_attempted() {
+    let directory = TempDirectory::new();
+    let receipt_path = directory.0.join("purge.json");
+    let receipt = dry_run_receipt(Timestamp::now());
+    let _error = execution_failed(
+        Path::new("/var/backups/auction/dry-run.json"),
+        &receipt,
+        &receipt_path,
+        Some(deleted(1)),
+        false,
+        RetentionPurgeError::FilesystemInvalid,
+    );
+    let document: serde_json::Value =
+        serde_json::from_slice(&fs::read(&receipt_path).expect("失败回执")).expect("JSON");
+    assert_eq!(document["database_execution_attempted"], false);
+    assert_eq!(document["database_mutation_state"], "not_started");
+    let note = document["notes"][0].as_str().expect("失败说明");
+    assert!(note.contains("数据库清理未执行"), "{note}");
+    assert!(!note.contains("返回错误"), "{note}");
+}
+
+/// 诊断目录缺失时集成层仍返回 `needs_follow_up`，但读取校验要求该回执不得标记跟进。
+#[test]
+fn absent_diagnostics_directory_clears_follow_up_flag() {
+    let plan = FamilyPlan {
+        dataset_family: "mail_diagnostic_files".to_owned(),
+        retention_kind: "filesystem".to_owned(),
+        candidate_rows: 0,
+        candidate_bytes: Some(0),
+        tables: Vec::new(),
+        filesystem_root_identity_sha256: Some("b".repeat(64)),
+        approval_token: "token".to_owned(),
+    };
+    let outcome = MailDiagnosticPurgeOutcome { needs_follow_up: true, ..Default::default() };
+    let artifact = build_filesystem_purge_artifact(
+        Uuid::new_v4(),
+        &dry_run_receipt(Timestamp::now()),
+        "auction",
+        2,
+        &"c".repeat(64),
+        &plan,
+        outcome,
+    )
+    .expect("构建文件清理回执");
+    assert!(!artifact.directory_present && !artifact.needs_follow_up);
 }

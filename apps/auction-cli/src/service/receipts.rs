@@ -32,7 +32,7 @@ pub(super) async fn publish_receipt(
         .context("写入部署回执失败")
 }
 
-/// 失败回执尽力追加；回执本身写不进去时把它附在原错误上，不掩盖部署失败原因。
+/// 失败回执尽力追加；返回原错误（含类型链），回执写不进去时把写入错误接在它上面。
 /// `deploy`/`rollback` 在保留旧程序之前的失败也经此追加，与 service 命令同一口径。
 pub(crate) async fn record_failure(
     state: &PrivateDirectory,
@@ -40,10 +40,10 @@ pub(crate) async fn record_failure(
     action: Action,
     started_at: Timestamp,
     context: &ReceiptContext,
-    error: &anyhow::Error,
-) -> anyhow::Result<()> {
-    let failure = receipt::failure_text(error);
-    if let Err(record_error) = publish_receipt(
+    error: anyhow::Error,
+) -> anyhow::Error {
+    let failure = receipt::failure_text(&error);
+    match publish_receipt(
         state,
         systemctl,
         action,
@@ -55,9 +55,9 @@ pub(crate) async fn record_failure(
     )
     .await
     {
-        return Err(anyhow::anyhow!("{error:#}；部署回执也未写入：{record_error:#}"));
+        Ok(_receipt) => error,
+        Err(record_error) => error.context(format!("部署回执也未写入：{record_error:#}")),
     }
-    Ok(())
 }
 
 /// 只把实际运行的三个角色进程作为程序证据；停止或不可读的角色不伪造摘要。
@@ -66,7 +66,7 @@ pub(super) async fn collect_artifacts(systemctl: &Systemctl) -> Vec<Artifact> {
     for role in ManagedRole::START_ORDER {
         let Ok(state) = systemctl.show(role).await else { continue };
         if state.running() {
-            artifacts.push(receipt::artifact_from_process(role.name(), state.main_pid));
+            artifacts.push(receipt::artifact_from_process(role.name(), state.main_pid).await);
         }
     }
     artifacts

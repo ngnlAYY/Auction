@@ -364,7 +364,7 @@ async fn verify_running(
         if !state.running() {
             anyhow::bail!("{} 未运行，无法核对回退后的程序摘要", role.name());
         }
-        let artifact = receipt::artifact_from_process(role.name(), state.main_pid);
+        let artifact = receipt::artifact_from_process(role.name(), state.main_pid).await;
         let expected = record
             .binary(role_binary(role))
             .with_context(|| format!("回滚记录缺少 {} 程序", role.name()))?;

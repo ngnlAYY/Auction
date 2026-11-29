@@ -95,6 +95,11 @@ impl MoogleMailConsignmentTransport {
         else {
             return TakeExecution::Unknown;
         };
+        // 许可只绑定工作、投递与 fence，不绑定动作；执行前确认句柄确实是 Take，
+        // 避免 Return 句柄消耗许可后才在投影阶段被判未知。
+        if prepared.prepared.request().action() != IntegrationAction::Take {
+            return TakeExecution::Unknown;
+        }
         match execute_prepared_consignment_disposition(prepared.prepared, permit).await {
             DispositionOutcome::Proven(proof) if proof.action() == IntegrationAction::Take => {
                 let signed = proof.clone().into_signed().is_some();
@@ -187,9 +192,9 @@ fn map_not_sent(reason: auction_integrations::mooglemail::NotSentReason) -> Cons
         NotSentReason::IdentityChanged => ConsignmentNotSentReason::IdentityChanged,
         NotSentReason::ActionUnavailable => ConsignmentNotSentReason::ActionUnavailable,
         NotSentReason::DeadlineExpired => ConsignmentNotSentReason::DeadlineExpired,
-        NotSentReason::PermitMismatch
-        | NotSentReason::WriteNotStarted
-        | NotSentReason::RequestInvalid => ConsignmentNotSentReason::RequestInvalid,
+        NotSentReason::PermitMismatch => ConsignmentNotSentReason::PermitMismatch,
+        NotSentReason::WriteNotStarted => ConsignmentNotSentReason::WriteNotStarted,
+        NotSentReason::RequestInvalid => ConsignmentNotSentReason::RequestInvalid,
         NotSentReason::TemporaryUnavailable => ConsignmentNotSentReason::TemporaryUnavailable,
     };
     not_sent(reason)
@@ -256,9 +261,9 @@ fn map_not_sent_reason(
         NotSentReason::IdentityChanged => ConsignmentNotSentReason::IdentityChanged,
         NotSentReason::ActionUnavailable => ConsignmentNotSentReason::ActionUnavailable,
         NotSentReason::DeadlineExpired => ConsignmentNotSentReason::DeadlineExpired,
-        NotSentReason::PermitMismatch
-        | NotSentReason::WriteNotStarted
-        | NotSentReason::RequestInvalid => ConsignmentNotSentReason::RequestInvalid,
+        NotSentReason::PermitMismatch => ConsignmentNotSentReason::PermitMismatch,
+        NotSentReason::WriteNotStarted => ConsignmentNotSentReason::WriteNotStarted,
+        NotSentReason::RequestInvalid => ConsignmentNotSentReason::RequestInvalid,
         NotSentReason::TemporaryUnavailable => ConsignmentNotSentReason::TemporaryUnavailable,
     }
 }

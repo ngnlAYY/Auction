@@ -213,6 +213,7 @@ impl BaseReceipt {
             || self.destination.is_empty()
             || self.destination.len() > 2_048
             || self.destination.chars().any(char::is_control)
+            || self.uploaded_unix_seconds == 0
             || !is_lower_hex(&self.completion_sha256, 64)
         {
             anyhow::bail!("基础备份上传证据的格式或身份无效：{backup_id}");

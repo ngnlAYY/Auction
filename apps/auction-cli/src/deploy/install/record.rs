@@ -37,7 +37,7 @@ pub(crate) const RECORD_FILE: &str = "record.json";
 /// rollback 只替换这三个运行角色，安装目录中的 auction-cli 保持不变。
 pub(crate) const ROLE_BINARIES: [&str; 3] =
     ["auction-worker", "auction-admin-api", "auction-public-api"];
-const CLI_BINARY: &str = "auction-cli";
+pub(crate) const CLI_BINARY: &str = "auction-cli";
 const MAX_RECORD_BYTES: u64 = 256 * 1024;
 const DIRECTORY: &str = "rollback";
 
@@ -339,7 +339,7 @@ pub(crate) fn latest(
         .open_child(DIRECTORY, false)
         .context("读取回滚记录目录失败")?
         .context("状态目录中没有回滚记录；先执行 auction-cli deploy")?;
-    let mut latest: Option<RollbackRecord> = None;
+    let mut latest: Option<(RollbackRecord, PrivateDirectory)> = None;
     let mut tied = false;
     for name in root.names()? {
         let Ok(record_id) = Uuid::parse_str(&name) else { continue };
@@ -363,10 +363,10 @@ pub(crate) fn latest(
         }
         let candidate = read_record(&directory, record_id).with_context(invalid)?;
         match &latest {
-            Some(current) if current.created_at > candidate.created_at => {}
-            Some(current) if current.created_at == candidate.created_at => tied = true,
+            Some((current, _)) if current.created_at > candidate.created_at => {}
+            Some((current, _)) if current.created_at == candidate.created_at => tied = true,
             _ => {
-                latest = Some(candidate);
+                latest = Some((candidate, directory));
                 tied = false;
             }
         }
@@ -375,9 +375,7 @@ pub(crate) fn latest(
     if tied {
         anyhow::bail!("多条回滚记录的创建时间相同，无法确定最新一条；请用 --receipt-id 指定");
     }
-    let directory = root
-        .open_child(&record.record_id.to_string(), false)?
-        .context("选中的回滚记录目录已不存在")?;
+    // 沿用选择时校验过的目录描述符，不按名称重开；选择与读取之间目录被改名或替换也不会换记录。
     load_from(directory, record.record_id)
 }
 
@@ -408,7 +406,15 @@ fn load_from(
 /// 只读取并校验 `record.json`（当前账号所有的 owner-only 单链接普通文件），不散列保留程序；按
 /// `format` 分派 v2 或 v1 兼容读取。
 fn read_record(directory: &PrivateDirectory, record_id: Uuid) -> anyhow::Result<RollbackRecord> {
-    let bytes = directory.read(RECORD_FILE).context("读取回滚记录失败")?;
+    // 先用描述符核对长度再读：目录读取上限（1 MiB）高于记录上限，只在读后检查会让
+    // 256 KiB 至 1 MiB 的记录绕过此边界。
+    let file = directory.open(RECORD_FILE).context("读取回滚记录失败")?;
+    let length = file.metadata().context("读取回滚记录元数据失败")?.len();
+    if length > MAX_RECORD_BYTES {
+        anyhow::bail!("回滚记录超过 {MAX_RECORD_BYTES} 字节上限");
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_RECORD_BYTES + 1).read_to_end(&mut bytes).context("读取回滚记录失败")?;
     if bytes.len() as u64 > MAX_RECORD_BYTES {
         anyhow::bail!("回滚记录超过 {MAX_RECORD_BYTES} 字节上限");
     }

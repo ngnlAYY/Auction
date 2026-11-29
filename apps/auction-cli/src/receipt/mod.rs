@@ -160,8 +160,9 @@ pub(crate) fn failure_text(error: &anyhow::Error) -> String {
 }
 
 /// 以运行中进程的 `/proc/<pid>/exe` 描述符计算程序摘要；路径不可读时仍记录角色，
-/// 但摘要与字节数为 null，不能把未核实的程序身份写成已验证。
-pub(crate) fn artifact_from_process(role: &str, pid: u32) -> Artifact {
+/// 但摘要与字节数为 null，不能把未核实的程序身份写成已验证。摘要计算在阻塞线程池执行，
+/// CLI 的单线程运行时不会被大程序的读取阻塞。
+pub(crate) async fn artifact_from_process(role: &str, pid: u32) -> Artifact {
     let mut artifact = Artifact::role(role).unwrap_or_else(|_| Artifact {
         role: role.to_owned(),
         path: None,
@@ -172,7 +173,7 @@ pub(crate) fn artifact_from_process(role: &str, pid: u32) -> Artifact {
         return artifact;
     }
     let executable = format!("/proc/{pid}/exe");
-    let Ok(mut file) = std::fs::File::open(&executable) else {
+    let Ok(file) = std::fs::File::open(&executable) else {
         return artifact;
     };
     let descriptor = format!("/proc/self/fd/{}", file.as_raw_fd());
@@ -183,7 +184,11 @@ pub(crate) fn artifact_from_process(role: &str, pid: u32) -> Artifact {
     else {
         return artifact;
     };
-    let Ok((sha256, bytes)) = digest::sha256_reader(&mut file) else {
+    let Ok(digested) = tokio::task::spawn_blocking(move || digest::sha256_reader(file)).await
+    else {
+        return artifact;
+    };
+    let Ok((sha256, bytes)) = digested else {
         return artifact;
     };
     artifact.path = Some(path);

@@ -128,6 +128,7 @@ async fn stop(children: &mut [RoleChild], signals: &mut TerminationSignals) -> a
     let budget: Duration = children.iter().map(|child| child.drain_budget).sum();
     let deadline = Instant::now() + budget;
     let mut failed_status = None;
+    let mut graceful_error = None;
     let graceful = async {
         for child in children.iter_mut().rev() {
             let status = if let Some(status) = child.process.try_wait()? {
@@ -136,7 +137,11 @@ async fn stop(children: &mut [RoleChild], signals: &mut TerminationSignals) -> a
                 if let Some(pid) = child.process.id() {
                     // SAFETY：只向仍由 Child 持有且未 wait 回收的 PID 发送终止信号。
                     if unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) } != 0 {
-                        return Err(std::io::Error::last_os_error());
+                        let error = std::io::Error::last_os_error();
+                        // 子进程可能在 try_wait 与 kill 之间自行退出；随后 wait 会回收真实状态。
+                        if error.raw_os_error() != Some(libc::ESRCH) {
+                            return Err(error);
+                        }
                     }
                 }
                 child.process.wait().await?
@@ -151,8 +156,13 @@ async fn stop(children: &mut [RoleChild], signals: &mut TerminationSignals) -> a
     let complete = tokio::select! {
         biased;
         _ = signals.recv() => false,
-        result = timeout_at(deadline, graceful) => {
-            matches!(result, Ok(Ok(()))) && Instant::now() < deadline
+        result = timeout_at(deadline, graceful) => match result {
+            Ok(Ok(())) => Instant::now() < deadline,
+            Ok(Err(error)) => {
+                graceful_error = Some(error);
+                false
+            }
+            _ => false,
         },
     };
     if !complete {
@@ -181,6 +191,9 @@ async fn stop(children: &mut [RoleChild], signals: &mut TerminationSignals) -> a
         }
         if let Some(error) = reap_error {
             return Err(error);
+        }
+        if let Some(error) = graceful_error {
+            return Err(anyhow::Error::from(error).context("server 排空失败；已强制回收角色"));
         }
         bail!("server 关闭被强制中止或超出排空预算");
     }

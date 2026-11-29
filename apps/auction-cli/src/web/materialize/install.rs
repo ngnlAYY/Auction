@@ -112,6 +112,16 @@ pub(super) fn install_build(web_root: &Path, build: &NewBuild) -> anyhow::Result
     if let Err(error) = fs::rename(&staging, &target)
         .with_context(|| format!("安装 build 目录失败：{}", target.display()))
     {
+        // 并发安装同名 build：目标已由另一进程完整装好时按已存在处理，不把 EEXIST 当失败。
+        let concurrent = verify_build_dir(&surface_root, build.surface, &build.build_id)
+            .is_ok_and(|existing| existing.manifest == manifest);
+        if concurrent {
+            files::sync_directory(&surface_root, "surface 目录")?;
+            return match unseal_and_remove(&staging) {
+                Ok(()) => Ok(Installed::AlreadyPresent),
+                Err(cleanup) => Err(error.context(format!("且清理暂存目录失败：{cleanup:#}"))),
+            };
+        }
         return Err(remove_staging(&staging, error));
     }
     files::sync_directory(&surface_root, "surface 目录")?;
@@ -167,7 +177,9 @@ fn write_readonly(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
         .with_context(|| format!("创建文件失败：{}", path.display()))?;
     file.write_all(bytes).with_context(|| format!("写入文件失败：{}", path.display()))?;
     file.sync_all().with_context(|| format!("同步文件失败：{}", path.display()))?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o444)).context("设置只读权限失败")?;
+    // 创建模式受进程 umask 影响，写出后显式封成 0444；模式变更也必须在 rename 前落盘。
+    file.set_permissions(fs::Permissions::from_mode(0o444)).context("设置只读权限失败")?;
+    file.sync_all().with_context(|| format!("同步只读权限失败：{}", path.display()))?;
     Ok(())
 }
 

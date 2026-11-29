@@ -74,6 +74,20 @@ pub(super) fn report_equipment_failure(
     context: &auction_application::mail::MailEquipmentDiagnosticContext,
     snapshot: &auction_application::mail::MailEquipmentDiagnosticSnapshot,
 ) {
+    // 上下文与快照各自声明了单行/闭集口径；未通过校验时只记录安全分类，避免任意文本进入日志。
+    if !context.validate() || !snapshot.validate() {
+        tracing::warn!(
+            attachment_position = snapshot.attachment_position,
+            stage = snapshot.stage.as_str(),
+            category = snapshot.category.as_str(),
+            http_status = ?snapshot.http_status,
+            elapsed_millis = ?snapshot.elapsed_millis,
+            evidence_status = snapshot.evidence_status.as_str(),
+            diagnostic_error = "invalid_diagnostic_snapshot",
+            "MoogleMail 装备处理失败（诊断上下文或快照未通过校验）"
+        );
+        return;
+    }
     tracing::warn!(
         mailbox_key = %context.mailbox_key,
         world_id = %context.world_id,

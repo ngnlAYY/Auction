@@ -9,14 +9,18 @@ use auction_time::Timestamp;
 use super::dry_run::DryRunReceipt;
 use crate::support::files;
 
-/// 数据库执行返回错误。文件族已删除文件时，先写一份 `outcome=failed` 的本地回执记录实际文件
+/// 保留清理失败。文件族已删除文件时，先写一份 `outcome=failed` 的本地回执记录实际文件
 /// 结果与错误分类再返回：文件删除不可撤销，不能只留一行错误输出。回执本身写不进去时把两段
 /// 原因一起返回。
+///
+/// `database_attempted` 区分数据库执行是否已经发起：文件族超限或证据发布失败时数据库从未执行，
+/// 不能沿用“随后数据库执行返回错误”的描述；已发起时可能已有批次提交，回执只标记状态未知。
 pub(super) fn execution_failed(
     dry_run_receipt: &Path,
     receipt: &DryRunReceipt,
     receipt_path: &Path,
     filesystem: Option<super::FilesystemPurgeEvidence>,
+    database_attempted: bool,
     error: RetentionPurgeError,
 ) -> anyhow::Error {
     let failure_code = failure_code(&error);
@@ -26,30 +30,46 @@ pub(super) fn execution_failed(
     };
     let deleted_files = filesystem.artifact.deleted_files;
     let artifact_reference = match (&filesystem.artifact_path, &filesystem.sha256) {
-        (Some(path), Some(sha256)) => serde_json::json!({ "path": path, "sha256": sha256 }),
+        (Some(path), Some(sha256)) => serde_json::json!({
+            "path": path.to_string_lossy(),
+            "sha256": sha256,
+        }),
         _ => serde_json::Value::Null,
     };
-    let failure_note = if filesystem.artifact_path.is_some() {
-        "文件清理证据已发布，随后数据库执行返回错误；没有数据库执行报告与 auction.retention.purge 审计"
-    } else {
-        "文件清理已经执行但独立证据文件未能发布；数据库清理未执行，也没有 auction.retention.purge 审计"
+    let failure_note = match (database_attempted, filesystem.artifact_path.is_some()) {
+        (false, true) => {
+            "文件清理已执行且证据已发布，但数据库清理未执行；没有数据库执行报告与 auction.retention.purge 审计"
+        }
+        (false, false) => {
+            "文件清理已经执行但独立证据文件未能发布；数据库清理未执行，也没有 auction.retention.purge 审计"
+        }
+        (true, true) => {
+            "文件清理证据已发布，随后数据库执行返回错误；没有数据库执行报告与 auction.retention.purge 审计"
+        }
+        (true, false) => {
+            "文件清理已经执行但独立证据文件未能发布；数据库执行随后返回错误，没有执行报告与 auction.retention.purge 审计"
+        }
     };
+    let database_mutation_state =
+        if database_attempted { "unknown_or_partial" } else { "not_started" };
     let document = serde_json::json!({
         "format": RETENTION_PURGE_RECEIPT_FORMAT,
         "created_at": Timestamp::now(),
         "outcome": "failed",
         "failure_code": failure_code,
-        "dry_run_receipt": dry_run_receipt,
+        "dry_run_receipt": dry_run_receipt.to_string_lossy(),
         "dry_run_run_id": receipt.run_id,
         "dry_run_created_at": receipt.created_at,
         "database": receipt.database_retention.database_name,
         "execution": null,
+        "database_execution_attempted": database_attempted,
+        "database_mutation_state": database_mutation_state,
         "filesystem": &filesystem.artifact,
         "filesystem_artifact": artifact_reference,
         "mutation_executed": true,
         "notes": [
             failure_note,
-            "预校验类错误（如回执过期）不删除任何数据库行；执行期错误可能已有批次提交，须人工核对",
+            "预校验类错误（如回执过期）不删除任何数据库行；执行期错误可能已有批次提交，须人工核对 auction.retention.purge 审计与数据库执行报告",
             "重新执行 db retention-dry-run 并逐族重新批准后再清理",
         ],
     });

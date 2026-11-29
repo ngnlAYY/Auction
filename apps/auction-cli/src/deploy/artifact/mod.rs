@@ -4,6 +4,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File, OpenOptions},
+    io::Read,
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Component, Path, PathBuf},
 };
@@ -126,11 +127,12 @@ fn inspect_at(root: &Path, first_web_stack_version: &str) -> anyhow::Result<Arti
     for path in manifest.files.keys().filter(|path| path.as_str() != CHECKSUMS) {
         let expected =
             checksums.get(path).with_context(|| format!("SHA256SUMS 缺少清单文件：{path}"))?;
-        let (file, _bytes) = read_member(root, path)?;
-        let (digest, _) =
-            sha256_reader(&file).with_context(|| format!("读取制品文件失败：{path}"))?;
-        if &digest != expected {
-            anyhow::bail!("制品摘要与 SHA256SUMS 不一致：{path}");
+        let (file, bytes) = read_member(root, path)?;
+        // 成员可能在打开后增长：按声明大小加一字节读取，并核对实际散列字节数。
+        let (digest, hashed_bytes) = sha256_reader((&file).take(MAX_MEMBER_BYTES + 1))
+            .with_context(|| format!("读取制品文件失败：{path}"))?;
+        if &digest != expected || hashed_bytes != bytes {
+            anyhow::bail!("制品摘要或大小与 SHA256SUMS 不一致：{path}");
         }
     }
     let extra: Vec<_> =
@@ -301,6 +303,7 @@ fn validate_package_name(package: &str) -> anyhow::Result<()> {
         || package.ends_with("-single")
         || package.contains("-single-")
         || package.ends_with("-candidate")
+        || package.contains("-candidate-")
     {
         anyhow::bail!("RELEASE-MANIFEST.v1 的 package 不是可分体部署的发布包名");
     }

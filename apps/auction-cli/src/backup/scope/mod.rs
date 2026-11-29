@@ -94,7 +94,6 @@ pub(crate) async fn create(
     let plaintext_for_task = plaintext.clone();
     let (collected, digest, mut guard) = tokio::task::spawn_blocking(move || {
         let collected = collect::collect(&plan)?;
-        let guard = PlaintextGuard::new(plaintext_for_task.clone());
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -102,6 +101,8 @@ pub(crate) async fn create(
             .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
             .open(&plaintext_for_task)
             .with_context(|| format!("创建范围暂存文件失败：{}", plaintext_for_task.display()))?;
+        // 只有本次成功创建后才武装清理，失败时不得删除他人预置的同名文件。
+        let guard = PlaintextGuard::new(plaintext_for_task);
         let digest = {
             let mut writer = std::io::BufWriter::new(&mut file);
             let digest = bundle::write(&mut writer, &collected.artifacts)?;
@@ -218,8 +219,9 @@ async fn recover_scope_pair(
     archive_name: &str,
     recipient_sha256: &str,
 ) -> anyhow::Result<Option<ScopeSummary>> {
-    if let Some(summary) = scope_summary(archive, archive_name, recipient_sha256).await? {
-        return Ok(Some(summary));
+    let existing = scope_summary(archive, archive_name, recipient_sha256).await;
+    if let Ok(Some(summary)) = &existing {
+        return Ok(Some(summary.clone()));
     }
     let output_dir = output_dir.to_path_buf();
     let blocking_archive_name = archive_name.to_owned();
@@ -230,7 +232,16 @@ async fn recover_scope_pair(
     .await
     .context("后台恢复备份范围暂存文件失败")??;
     if !recovered {
-        return Ok(None);
+        return match existing {
+            Ok(_) => Ok(None),
+            // 发布配对与清理暂存之间崩溃时已发布密文仍带第二个硬链接，普通核验会先失败；
+            // 恢复可能只清掉了多余硬链接，因此无候选恢复时再核验一次，仍失败才返回原错误。
+            Err(error) => match scope_summary(archive, archive_name, recipient_sha256).await {
+                Ok(Some(summary)) => Ok(Some(summary)),
+                Ok(None) => Err(error),
+                Err(recovered_error) => Err(recovered_error),
+            },
+        };
     }
     let summary = scope_summary(archive, archive_name, recipient_sha256)
         .await?
@@ -246,6 +257,17 @@ fn recover_scope_pair_blocking(
     let sidecar_path = output_dir.join(sidecar::sidecar_file_name(archive_name));
     let bundle_path = output_dir.join(sidecar::bundle_file_name(archive_name));
     let prefix = format!(".{archive_name}.scope.");
+    // 崩溃遗留的 `.scope.partial` 明文没有配对 sidecar，无法续用；按临时文件策略核验后删除，
+    // 否则之后每次 create 都会因同名文件失败关闭，明文也会一直留在磁盘上。
+    let stale_plaintext = output_dir.join(format!(".{archive_name}.scope.partial"));
+    if path_exists(&stale_plaintext)? {
+        let metadata = files::open_regular(&stale_plaintext)?
+            .metadata()
+            .context("读取备份范围明文暂存元数据失败")?;
+        validate_scope_file_metadata(&metadata, &stale_plaintext)?;
+        remove_if_present(&stale_plaintext)?;
+        files::sync_parent(&stale_plaintext)?;
+    }
     let mut candidates = Vec::new();
     let mut orphan_bundles = Vec::new();
     for entry in fs::read_dir(output_dir).context("枚举备份范围暂存文件失败")? {
@@ -297,11 +319,7 @@ fn recover_scope_pair_blocking(
                     Err(error) => return Err(error),
                 }
             }
-            Err(error) => {
-                if contains_io_error(&error) {
-                    return Err(error);
-                }
-            }
+            Err(error) => return Err(error),
         }
     }
     for (temporary_sidecar, temporary_bundle, record, expected_bundle) in valid_candidates {
@@ -350,17 +368,18 @@ fn recover_scope_pair_blocking(
         match validate_staged_bundle(&orphan, &bundle_path) {
             Ok(_) => remove_if_present(&orphan)?,
             Err(error) if is_not_found(&error) => {}
-            Err(error) => {
-                if contains_io_error(&error) {
-                    return Err(error);
-                }
-            }
+            Err(error) => return Err(error),
         }
     }
     if path_exists(&bundle_path)? {
         let metadata = files::open_private_regular(&bundle_path)?.metadata()?;
         if metadata.nlink() != 1 || metadata.mode() & 0o077 != 0 {
             anyhow::bail!("未配对的备份范围密文不符合临时文件策略：{}", bundle_path.display());
+        }
+        // sidecar 存在说明这不是孤立暂存，而是无法通过核验的已发布配对；删除密文会破坏
+        // 最后的证据，交给调用方保留原核验错误并停止，不在这里删除。
+        if path_exists(&sidecar_path)? {
+            return Ok(false);
         }
         remove_if_present(&bundle_path)?;
         files::sync_parent(&bundle_path)?;
@@ -423,10 +442,6 @@ pub(crate) fn is_not_found(error: &anyhow::Error) -> bool {
             .downcast_ref::<std::io::Error>()
             .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound)
     })
-}
-
-fn contains_io_error(error: &anyhow::Error) -> bool {
-    error.chain().any(<dyn std::error::Error + 'static>::is::<std::io::Error>)
 }
 
 #[cfg(test)]
