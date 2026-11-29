@@ -126,7 +126,8 @@ impl MoogleMailClient {
         Ok(Arc::clone(list))
     }
 
-    /// 从已知 MID 锚点向下读取，遇到锚点行即停；缺锚点、重复或超限由状态机回退。
+    /// 从已知 MID 锚点向下读取；读到锚点行后仍校验该页剩余行，页结束即停。缺锚点、重复、
+    /// 锚点之后出现更大的 MID 或超限由状态机回退。
     ///
     /// 与完整列表共用成员关系读锁、分段释放、字节预算与读取屏障；每页使用独立去重集，
     /// 跨页重复交给前缀状态机判定，避免 parser 静默跳行被误认为连续前缀。
@@ -200,22 +201,22 @@ impl MoogleMailClient {
                             + summary.subject.capacity()
                     })
                     .sum::<usize>();
-                let mut stop = false;
                 let mut retained_summaries = 0;
                 for (index, summary) in parsed.summaries.iter().enumerate() {
                     match scan.observe(&summary.external_mail_id, summary.received_at) {
                         Ok(auction_application::mail::MailPrefixPage::Continue) => {
                             retained_summaries = index + 1;
                         }
+                        // 锚点行之后仍要校验本页剩余行（重复、顺序与更大的 MID）；前缀只到锚点为止，
+                        // 因此保留数固定在锚点位置，页结束后再停止翻页。
                         Ok(auction_application::mail::MailPrefixPage::Done) => {
-                            anchor_found = true;
-                            retained_summaries = index + 1;
-                            stop = true;
-                            break;
+                            if !anchor_found {
+                                anchor_found = true;
+                                retained_summaries = index + 1;
+                            }
                         }
                         Err(reason) => {
                             issue = Some(reason);
-                            stop = true;
                             break;
                         }
                     }
@@ -232,9 +233,10 @@ impl MoogleMailClient {
                     world,
                 )?);
                 pages_scanned += 1;
-                if stop {
+                if anchor_found || issue.is_some() {
                     break 'segments;
                 }
+
                 if !parsed.has_next_page {
                     list_complete = true;
                     break 'segments;
