@@ -15,6 +15,7 @@ use crate::dto::public::consignment::states::ListingWorld;
 use crate::dto::public::consignment::states::PublicListingState;
 use crate::dto::public::consignment::wire::PRICE_MAX;
 use crate::dto::public::consignment::wire::SAFE_INTEGER_MAX;
+use crate::dto::public::consignment::wire::checked_text;
 use crate::dto::public::consignment::wire::equipment_id;
 use crate::dto::public::consignment::wire::integer;
 use crate::dto::public::consignment::wire::json_object;
@@ -124,6 +125,7 @@ json_object! {
         pub category: String,
         pub level: EquipmentLevel,
         pub price: ListingPrice,
+        #[serde(deserialize_with = "text::<128, _>")]
         pub seller_name: String,
         /// 卖家经站内账户登记；为否时卖家名是免登录登记的自填游戏名，未经验证。
         pub seller_verified: bool,
@@ -147,6 +149,10 @@ impl ListingSummary {
         }
         if matches!(self.level, EquipmentLevel::Soulbound {}) {
             return Err("公开挂单不得展示灵魂绑定装备");
+        }
+        // 编码方向不受 `deserialize_with` 约束，仍须按与卖家名领域类型相同的单行口径校验。
+        if checked_text::<128>(&self.seller_name).is_err() {
+            return Err("公开挂单卖家名无效");
         }
         Ok(())
     }
@@ -230,6 +236,17 @@ impl EquipmentView {
     fn validate(&self) -> Result<(), &'static str> {
         if matches!(self.level, EquipmentLevel::Soulbound {}) && self.tradeable {
             return Err("灵魂绑定装备不可交易");
+        }
+        // 与 `ListingEquipmentDetails::new` 的线上预算一致：分组、单组属性与总属性都有上限。
+        let total_stats = self
+            .stat_groups
+            .iter()
+            .try_fold(0_usize, |total, group| total.checked_add(group.stats.len()));
+        if self.stat_groups.len() > 128
+            || self.stat_groups.iter().any(|group| group.stats.len() > 128)
+            || total_stats.is_none_or(|total| total > 256)
+        {
+            return Err("装备属性分组超出展示上限");
         }
         Ok(())
     }
