@@ -60,9 +60,10 @@ pub(super) fn validate(scope: &BackupScopeConfig, age_recipient: &str) -> Result
         if !path.is_absolute()
             || path.components().any(|part| matches!(part, std::path::Component::ParentDir))
             || path.to_string_lossy().chars().any(char::is_control)
+            || path.file_name().is_none()
         {
             return Err(ConfigError::InvalidBackupScope(
-                "deployment_receipts_dir 必须是绝对路径且不含 `..` 或控制字符",
+                "deployment_receipts_dir 必须是带名称的绝对路径且不含 `..` 或控制字符",
             ));
         }
     }
@@ -136,6 +137,10 @@ mod tests {
                     deployment_receipts_dir: PathBuf::from("/var/lib/../etc/auction"),
                     ..enabled()
                 },
+            ),
+            (
+                "deployment_receipts_dir",
+                BackupScopeConfig { deployment_receipts_dir: PathBuf::from("/"), ..enabled() },
             ),
         ] {
             assert!(validate(&scope, "age1x").is_err(), "{field} 应被拒绝");

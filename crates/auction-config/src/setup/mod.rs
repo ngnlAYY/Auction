@@ -69,6 +69,15 @@ pub enum FirstRunError {
     OutcomeUnknown,
 }
 
+/// Worker control 组的稳定约束：非空、最长 64 字节、首字符 ASCII 字母，其余为 ASCII 字母数字、
+/// `_` 或 `-`。首次设置的 CLI 与配置校验共用同一规则。
+pub fn valid_control_group(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+        && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+}
+
 impl FirstRunConfig {
     /// 在触碰磁盘或数据库前校验表单闭集和部署边界。
     pub fn validate(&self) -> Result<(), FirstRunError> {
@@ -113,13 +122,7 @@ impl FirstRunConfig {
             || !(1..=8).contains(&self.worker_concurrency)
             || !(11..=300).contains(&self.worker_poll_interval_seconds)
             || !(100..=5_000).contains(&self.realtime_poll_interval_millis)
-            || self.control_group.is_empty()
-            || self.control_group.len() > 64
-            || !self.control_group.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
-            || !self
-                .control_group
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+            || !valid_control_group(&self.control_group)
         {
             return Err(FirstRunError::InvalidInput);
         }

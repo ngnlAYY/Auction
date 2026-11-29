@@ -280,6 +280,37 @@ impl AppSecrets {
             secret.mail_diagnostics_data_key_id.as_deref(),
             secret.mail_diagnostics_previous_data_keys,
         )?;
+        // 数据密钥按域隔离：当前与保留解密的标识、材料都不得跨域复用。
+        validate_cross_domain_data_keys(
+            [
+                (
+                    "equipment",
+                    secret.equipment_data_key_id.as_deref(),
+                    secret.equipment_data_key.as_deref(),
+                ),
+                (
+                    "user_login",
+                    secret.user_login_data_key_id.as_deref(),
+                    secret.user_login_data_key.as_deref(),
+                ),
+                (
+                    "credential",
+                    secret.credential_data_key_id.as_deref(),
+                    secret.credential_data_key.as_deref(),
+                ),
+                (
+                    "mail_diagnostics",
+                    secret.mail_diagnostics_data_key_id.as_deref(),
+                    secret.mail_diagnostics_data_key.as_deref(),
+                ),
+            ],
+            [
+                ("equipment", &equipment_previous_data_keys),
+                ("user_login", &user_login_previous_data_keys),
+                ("credential", &credential_previous_data_keys),
+                ("mail_diagnostics", &mail_diagnostics_previous_data_keys),
+            ],
+        )?;
         Ok(Self {
             database_url: resolve_database_url(secret.database, secret.database_url)?,
             backup_heartbeat_success_url: secret
@@ -378,9 +409,42 @@ impl AppSecrets {
     }
 }
 
+/// 同一数据密钥标识或材料不得跨域复用；同域内的重复由各域的旧密钥校验负责。
+fn validate_cross_domain_data_keys<'a>(
+    current: [(&'static str, Option<&'a str>, Option<&'a str>); 4],
+    retired: [(&'static str, &'a [RetiredDataKey]); 4],
+) -> Result<(), ConfigError> {
+    let mut seen: Vec<(&'a str, &'static str)> = Vec::new();
+    let mut record = |value: &'a str, domain: &'static str| -> Result<(), ConfigError> {
+        if seen.iter().any(|(existing, owner)| *existing == value && *owner != domain) {
+            return Err(ConfigError::InvalidDataKeyRing {
+                domain,
+                reason: "数据密钥标识与材料必须按用途唯一，不得跨域复用".to_owned(),
+            });
+        }
+        seen.push((value, domain));
+        Ok(())
+    };
+    for (domain, id, material) in current {
+        if let Some(id) = id {
+            record(id, domain)?;
+        }
+        if let Some(material) = material {
+            record(material, domain)?;
+        }
+    }
+    for (domain, keys) in retired {
+        for key in keys {
+            record(key.id(), domain)?;
+            record(key.material(), domain)?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{AppSecrets, SecretFileConfig};
+    use super::{AppSecrets, ConfigError, SecretFileConfig};
 
     #[test]
     fn operations_alert_webhook_url_is_restricted_https() {

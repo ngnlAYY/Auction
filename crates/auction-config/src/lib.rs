@@ -19,4 +19,4 @@ pub use scheduling::{
 };
 pub use settings::*;
 #[cfg(unix)]
-pub use setup::{FirstRunConfig, FirstRunError, managed_runtime_directory};
+pub use setup::{FirstRunConfig, FirstRunError, managed_runtime_directory, valid_control_group};

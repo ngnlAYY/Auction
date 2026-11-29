@@ -51,6 +51,7 @@ pub(crate) fn validate_tracing(
             .map(|(_, rest)| rest.split(['/', '?', '#']).next().unwrap_or_default());
         if !matches!(parsed.scheme(), "http" | "https")
             || parsed.host_str().is_none()
+            || parsed.port() == Some(0)
             || parsed.username() != ""
             || parsed.password().is_some()
             || parsed.query().is_some()
@@ -60,7 +61,7 @@ pub(crate) fn validate_tracing(
             || config.endpoint.chars().any(char::is_control)
         {
             return Err(ConfigError::InvalidTracingConfig(
-                "endpoint 不能包含 userinfo、query、fragment、首尾空白或控制字符",
+                "endpoint 不能包含 userinfo、query、fragment、首尾空白、控制字符或端口 0",
             ));
         }
     }
