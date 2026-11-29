@@ -544,6 +544,16 @@ mod tests {
             stored("release_hold", "hold_released", "held_off_market", None, Some("review")),
             stored("admin_delist", "hold_set", "closed", Some(id(73)), Some("operations_hold")),
             stored("release_hold", "hold_set", "held_off_market", Some(id(74)), Some("review")),
+            stored("admin_delist", "hold_set", "held_off_market", Some(id(75)), Some("review")),
+            stored("admin_delist", "hold_set", "held_off_market", Some(id(76)), None),
+            stored("release_hold", "hold_released", "held_off_market", Some(id(77)), None),
+            stored(
+                "release_hold",
+                "hold_released",
+                "held_off_market",
+                Some(id(78)),
+                Some("operations_hold"),
+            ),
         ];
         for (index, stored) in illegal.into_iter().enumerate() {
             assert!(

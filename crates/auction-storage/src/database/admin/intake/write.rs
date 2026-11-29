@@ -1,7 +1,7 @@
 //! Admin 装备录入事实和 pending lot 的原子写入。
 
 use auction_application::admin::{AdminIntakeResult, AdminIntakeWrite};
-use auction_application::core::{CommandLedgerError, CompetitionTransactionError};
+use auction_application::core::CompetitionTransactionError;
 use auction_time::Timestamp;
 use serde_json::json;
 use uuid::Uuid;
@@ -266,7 +266,9 @@ pub(super) async fn add_admin_intake_inner(
 
 fn map_command_insert_error(error: sqlx::Error) -> CompetitionTransactionError {
     if is_unique_error(&error) {
-        CompetitionTransactionError::CommandLedger(CommandLedgerError::Conflict)
+        // 同一 command_id 的并发请求：唯一键由先提交者持有。按可重试冲突处理，下一次尝试
+        // 会读到已提交的 accepted 结果并走正常重放；直接返回 Conflict 会把合法重试误报 409。
+        CompetitionTransactionError::SerializationConflict
     } else {
         map_sql_error(error)
     }

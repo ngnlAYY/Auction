@@ -153,13 +153,15 @@ pub(super) async fn write_operator_fact_postgres(
     transaction.commit().await.map_err(|error| {
         storage_error_from(error, action.context("提交告警确认事务失败", "提交告警静默事务失败"))
     })?;
-    Ok(OperationsAlertCommandResult {
+    let result = OperationsAlertCommandResult {
         command_id: command.command_id,
         fingerprint: command.fingerprint,
         action: action.name().to_owned(),
         silenced_until,
         replayed: false,
-    })
+    };
+    result.validate().map_err(ApplicationError::OperationsAlert)?;
+    Ok(result)
 }
 
 /// 同命令 ID 重放：摘要、目标与动作一致返回原结果，否则失败关闭。
@@ -194,13 +196,15 @@ async fn replay_postgres(
     {
         return Err(ApplicationError::OperationsAlert(OperationsAlertError::IdentityConflict));
     }
-    Ok(Some(OperationsAlertCommandResult {
+    let result = OperationsAlertCommandResult {
         command_id: command.command_id,
         fingerprint: command.fingerprint,
         action: stored_action,
         silenced_until,
         replayed: true,
-    }))
+    };
+    result.validate().map_err(ApplicationError::OperationsAlert)?;
+    Ok(Some(result))
 }
 
 /// 追加一行操作者事实；时长与静默截止只在静默时有值。
