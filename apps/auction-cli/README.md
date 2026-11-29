@@ -279,7 +279,7 @@ root 与 postgres 都会执行安装目录中的 `auction-cli`（`auction-stack`
 
 ### 部署回执扩展
 
-`action` 增加 `deploy` / `rollback`。停机前失败不写回执；停机后每次调用最多追加一条回执：保留旧程序之后的失败回执与回滚记录同一标识、带 `deploy` 段，`rollback --receipt-id` 能读回它；停机后、保留之前的失败回执随机标识、没有 `deploy` 段。回执本身写不进去时（含同一标识已经发布），错误以“部署回执也未写入”接在原因之后，不会改用其他标识补写第二条。`backup_id` 在 `deploy` 回执中是本次停机备份的 archive 文件名（停机备份经新旧 CLI 校验通过前失败为 `null`），在 `rollback` 回执中为 `null`。
+`action` 增加 `deploy` / `rollback`。停机前失败不写回执；停机后每次调用最多追加一条回执：保留旧程序之后的失败回执与回滚记录同一标识、带 `deploy` 段，`rollback --receipt-id` 能读回它；停机后、保留之前的失败回执随机标识、没有 `deploy` 段。回执本身写不进去时（含同一标识已经发布），错误以“部署回执也未写入”作为上下文标注并保留原错误链，不会改用其他标识补写第二条。`backup_id` 在 `deploy` 回执中是本次停机备份的 archive 文件名（停机备份经新旧 CLI 校验通过前失败为 `null`），在 `rollback` 回执中为 `null`。
 
 成功或 `already_running` 的这两个动作必须有 `deploy` 段。v2 把三个运行角色的身份、安装目录中 CLI 的身份与观测到的数据库版本分开记录（rollback 只换角色、保留 CLI，两者可以来自不同版本）：
 
