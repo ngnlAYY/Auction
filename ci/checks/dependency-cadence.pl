@@ -318,10 +318,7 @@ sub print_summary {
     print "| 窗口 | 状态 | 日期（UTC） | 说明 |\n";
     print "| --- | --- | --- | --- |\n";
     for my $window (@{ $doc->{windows} }) {
-        my $note = defined $window->{note} ? $window->{note} : '';
-        $note =~ s/[\r\n]+/ /g;
-        $note =~ s/\\/\\\\/g;
-        $note =~ s/\|/\\|/g;
+        my $note = summary_text($window->{note});
         print "| $window->{id} | $window->{status} | $window->{starts_on} 至 $window->{ends_on} | $note |\n";
     }
 
@@ -341,7 +338,20 @@ sub print_summary {
     if (ref $deferred eq 'ARRAY' && @$deferred) {
         print "\n延后项：\n";
         for my $entry (@$deferred) {
-            print "- $entry->{item}：$entry->{reason}\n";
+            # 自由文本同样进入 GitHub step summary：换行、反斜杠与竖线必须与表格列一致地转义，
+            # 否则日历内容可以伪造标题或状态段落。
+            my $item = summary_text($entry->{item});
+            my $reason = summary_text($entry->{reason});
+            print "- $item：$reason\n";
         }
     }
+}
+
+sub summary_text {
+    my ($value) = @_;
+    my $text = defined $value ? "$value" : '';
+    $text =~ s/[\r\n]+/ /g;
+    $text =~ s/\\/\\\\/g;
+    $text =~ s/\|/\\|/g;
+    return $text;
 }

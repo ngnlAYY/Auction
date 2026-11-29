@@ -8,11 +8,33 @@ use JSON::PP qw(decode_json);
 
 binmode STDERR, ':encoding(UTF-8)';
 
-my $metadata = decode_json(do { local $/; <STDIN> });
+my $raw = do { local $/; <STDIN> };
+my $metadata = eval { decode_json($raw) };
+die "无法解析 cargo metadata JSON：$@" if $@;
+die "cargo metadata 输出必须是 JSON 对象\n" unless ref($metadata) eq 'HASH';
 my $workspace_root = $metadata->{workspace_root};
-my %members = map { $_ => 1 } @{ $metadata->{workspace_members} };
+die "cargo metadata 缺少字符串 workspace_root\n"
+    unless defined $workspace_root && !ref($workspace_root);
+my $workspace_members = $metadata->{workspace_members};
+die "cargo metadata 缺少数组 workspace_members\n" unless ref($workspace_members) eq 'ARRAY';
+my $metadata_packages = $metadata->{packages};
+die "cargo metadata 缺少数组 packages\n" unless ref($metadata_packages) eq 'ARRAY';
+for my $member (@$workspace_members) {
+    die "cargo metadata 的 workspace_members 条目必须是字符串\n"
+        unless defined $member && !ref($member);
+}
+for my $package (@$metadata_packages) {
+    die "cargo metadata 的 packages 条目必须是对象\n" unless ref($package) eq 'HASH';
+    for my $field (qw(id name manifest_path)) {
+        die "cargo metadata 的包缺少字符串 $field\n"
+            unless defined $package->{$field} && !ref($package->{$field});
+    }
+    die "cargo metadata 的包 $package->{id} 缺少数组 dependencies\n"
+        unless ref($package->{dependencies}) eq 'ARRAY';
+}
+my %members = map { $_ => 1 } @$workspace_members;
 my %packages = map { dirname($_->{manifest_path}) => $_ }
-    grep { $members{$_->{id}} } @{ $metadata->{packages} };
+    grep { $members{$_->{id}} } @$metadata_packages;
 my %package_paths = map { $packages{$_}->{name} => $_ } keys %packages;
 
 my @pending = map {
@@ -26,12 +48,22 @@ while (@pending) {
     next if $visited{$directory}++;
 
     for my $dependency (@{ $packages{$directory}->{dependencies} }) {
+        die "cargo metadata 的依赖条目必须是对象\n" unless ref($dependency) eq 'HASH';
         my $path = $dependency->{path};
-        next unless defined $path && exists $packages{$path};
-        push @pending, $path;
-
-        $path =~ s{^\Q$workspace_root\E/}{} or die "工作区依赖超出仓库根目录：$path\n";
-        $dependencies{$path} = 1;
+        next unless defined $path;
+        die "cargo metadata 的路径依赖必须是字符串\n" if ref($path);
+        if (exists $packages{$path}) {
+            push @pending, $path;
+            my $relative = $path;
+            $relative =~ s{^\Q$workspace_root\E/}{}
+                or die "工作区依赖超出仓库根目录：$path\n";
+            $dependencies{$relative} = 1;
+            next;
+        }
+        # --no-deps 不提供非工作区成员的源码；仓库根内的路径依赖若被静默跳过，
+        # Web 指纹会漏掉实际编译输入，因此这里失败关闭而不是忽略。
+        die "工作区路径依赖不是工作区成员，Web 指纹会漏项：$path\n"
+            if index($path, "$workspace_root/") == 0;
     }
 }
 

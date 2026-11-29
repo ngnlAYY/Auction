@@ -14,10 +14,11 @@ use utf8;
 use open qw(:std :encoding(UTF-8));
 
 # 截止口径与 audit-writes.pl 一致：只有内联测试模块之后不是生产代码。截止位置在掩码文本上匹配，
-# 注释或字面量里的同形文本已换成空白，不会提前截止；cfg 与 mod 之间可隔属性、注释行或空行。
+# 注释或字面量里的同形文本已换成空白，不会提前截止；cfg 与 mod 之间可隔属性、注释行或空行，
+# 也允许 `#[cfg(test)] mod tests {` 写在同一行。读入时先把 CRLF 归一为 LF。
 my $inline_test = qr{
-    ^\#\[cfg\(test\)\][ \t]*\n
-    (?:[ \t]*\n|[ \t]*\#[^\n]*\][ \t]*\n)*
+    ^\#\[cfg\(test\)\][ \t]*
+    (?:\n(?:[ \t]*\n|[ \t]*\#[^\n]*\][ \t]*\n)*)?
     [ \t]*(?:pub(?:\([^)]*\))?\s+)?mod\s+(?:r\#)?\w+\s*\{
 }xm;
 # 注释、字符串与字符字面量换成等长空白（保留换行），文档示例与字面量里的 `use …::*` 不计入。
@@ -71,6 +72,8 @@ my (@oversized, @globs);
 for my $file (@files) {
     open my $handle, '<', $file or die "$file: $!\n";
     my $code = do { local $/; <$handle> };
+    # CRLF 不是生产代码语义的一部分；统一换行后截止位置与行数都按同一文本计算。
+    $code =~ s/\r\n/\n/g;
     # 掩码文本用于定位截止位置与检查 glob：注释、字面量换成等长空白并保留换行。
     (my $masked = $code) =~ s{$non_code}{ (my $blank = $&) =~ tr/\n/ /c; $blank }ge;
     if ($masked =~ $inline_test) {
