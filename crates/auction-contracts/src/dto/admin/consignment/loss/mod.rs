@@ -314,7 +314,10 @@ impl AdminLossOutcome {
         if opening != is_opened {
             return Err("只有版本 1 的案件记录可以是 opened");
         }
-        if opening == (self.basis_id.is_some() || self.private_note.is_some()) {
+        // 开案记录两者都不得出现；人工结果两者都必须出现，不能只带其一。
+        let both_absent = self.basis_id.is_none() && self.private_note.is_none();
+        let both_present = self.basis_id.is_some() && self.private_note.is_some();
+        if (opening && !both_absent) || (!opening && !both_present) {
             return Err("开案记录不得带依据或说明，人工结果必须带依据与说明");
         }
         Ok(())
