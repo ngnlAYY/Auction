@@ -308,16 +308,6 @@ fn map_error(error: ApplicationError) -> Response {
             api_error(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
                 .into_response()
         }
-        ApplicationError::AdminRules(AdminRulesError::RevisionConflict { current_revision }) => (
-            StatusCode::CONFLICT,
-            axum::Json(ApiErrorResponseWithData {
-                code: "state_conflict".to_owned(),
-                message: "文档版本已变化".to_owned(),
-                data: serde_json::json!({ "current_revision": current_revision }),
-                request_id: None,
-            }),
-        )
-            .into_response(),
         ApplicationError::AdminRulesTransaction(AdminRulesTransactionError::RevisionConflict {
             current_revision,
         }) => (
@@ -354,7 +344,7 @@ mod tests {
 
     use auction_application::admin::{
         AdminRulesCandidate, AdminRulesDocument, AdminRulesPort, AdminRulesPublishCommand,
-        AdminRulesRequest,
+        AdminRulesRequest, AdminRulesTransactionError,
     };
     use auction_application::core::ApplicationFuture;
     use auction_application::public::SiteDocumentKind;
@@ -431,12 +421,10 @@ mod tests {
 
     #[tokio::test]
     async fn rules_version_error_contract_fixture() {
-        use auction_application::admin::AdminRulesError;
-
         assert_http(
             "admin/error-document-state-conflict",
             StatusCode::CONFLICT,
-            map_error(AdminRulesError::RevisionConflict { current_revision: 6 }.into()),
+            map_error(AdminRulesTransactionError::RevisionConflict { current_revision: 6 }.into()),
         )
         .await;
     }
