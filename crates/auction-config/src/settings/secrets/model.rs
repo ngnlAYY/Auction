@@ -469,4 +469,15 @@ mod tests {
                 .expect("heartbeat field parses");
         assert!(AppSecrets::from_file(valid).is_ok());
     }
+
+    #[test]
+    fn data_keys_cannot_be_reused_across_domains() {
+        let shared = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+        let source = format!(
+            "equipment_data_key_id = \"shared\"\nequipment_data_key = \"{shared}\"\n\
+             user_login_data_key_id = \"shared\"\nuser_login_data_key = \"{shared}\"\n"
+        );
+        let file: SecretFileConfig = toml::from_str(&source).expect("sensitive fields parse");
+        assert!(matches!(AppSecrets::from_file(file), Err(ConfigError::InvalidDataKeyRing { .. })));
+    }
 }
