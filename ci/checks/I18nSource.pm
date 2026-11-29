@@ -154,8 +154,16 @@ sub mark_typescript_boundaries {
             ($block_after, $later_block_after) = ($index + 2, $block_after);
         } elsif ($symbol eq "\n" || $symbol eq "\r" || $symbol eq "\x{2028}" || $symbol eq "\x{2029}") {
             # 行注释在 JS/TS 的任一 LineTerminator 处结束，与 typescript_marks 的行计数一致。
+            # 反斜杠 + CRLF 是一个行续接整体：CR 已标记转义时，紧随的 LF 也不能清空同行引号。
+            my $escaped = $mark->[ESCAPED];
+            if ($symbol eq "\n" && $index > 0) {
+                my $previous = $marks->[$index - 1];
+                $escaped ||= $previous->[SYMBOL] eq "\r"
+                    && $previous->[ESCAPED]
+                    && $previous->[BYTE] + 1 == $mark->[BYTE];
+            }
             $line_break = $index;
-            %line_quote_end = () unless $mark->[ESCAPED];
+            %line_quote_end = () unless $escaped;
         }
 
         if ($has_templates) {
@@ -316,11 +324,42 @@ sub mark_typescript_calls {
     }
 }
 
+my %simple_escape = (
+    n => "\n",
+    r => "\r",
+    t => "\t",
+    b => "\b",
+    f => "\f",
+    v => "\x0b",
+);
+
+sub decoded_code_point {
+    my ($value) = @_;
+    return chr(0xFFFD) if $value > 0x10FFFF;
+    return chr($value);
+}
+
+# 按 JS/TS 字符串值解码转义：行续接整体删除，标准单字符与十六进制/Unicode 转义还原；
+# 其余 `\x` 形式保留被转义字符本身。
 sub decoded_string {
     my ($source, $from, $to) = @_;
     return '' if $from == $to;
     my $value = source_slice($source, $from, $to);
-    $value =~ s/\\(.)/$1/gs;
+    $value =~ s{\\(?:
+        (?<line>\r\n|[\n\r\x{2028}\x{2029}])
+        | x(?<hex>[0-9A-Fa-f]{2})
+        | u\{(?<brace>[0-9A-Fa-f]+)\}
+        | u(?<unit>[0-9A-Fa-f]{4})
+        | (?<octal>[0-7]{1,3})
+        | (?<char>.)
+    )}{
+        if (defined $+{line}) { '' }
+        elsif (defined $+{hex}) { chr(hex($+{hex})) }
+        elsif (defined $+{brace}) { decoded_code_point(hex($+{brace})) }
+        elsif (defined $+{unit}) { chr(hex($+{unit})) }
+        elsif (defined $+{octal}) { chr(oct($+{octal})) }
+        else { $simple_escape{$+{char}} // $+{char} }
+    }gexsg;
     return $value;
 }
 

@@ -69,6 +69,8 @@ sub document {
     return $documents{$file} if exists $documents{$file};
     open my $input, '<', $file or die "$file: $!\n";
     my $text = do { local $/; <$input> };
+    # CRLF/CR 行尾先归一：标题 slug、围栏和链接目标都按 `\n` 分行解析。
+    $text =~ s/\r\n?/\n/g;
     $text =~ s/<!--.*?(?:-->|\z)/blank($&)/gse;
     $text =~ s{<pre\b[^>]*>.*?</pre>}{blank($&)}gise;
     my @lines = split /\n/, $text, -1;

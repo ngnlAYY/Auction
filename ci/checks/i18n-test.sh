@@ -391,7 +391,10 @@ is_deeply(call_shape($continued), [
     ['k', 1, 0, '第二实参不是对象字面量', undef], ['recovered', 4, 34, undef, {}],
 ], '转义换行与孤立引号后的调用恢复');
 is_deeply($continued->{calls}[0]{arguments}[1][0],
-    { type => 'string', value => "escaped\nline", start => 7, end => 22 }, '转义换行的字符串值和位置');
+    { type => 'string', value => "escapedline", start => 7, end => 22 }, '转义换行的字符串值和位置');
+
+my $escapes = parse_typescript(q~t("k", "\u0068i\x21");~);
+is($escapes->{calls}[0]{arguments}[1][0]{value}, 'hi!', '十六进制与 Unicode 转义按运行时字符串解码');
 
 # 原解析器在这两种输入上各输出两条 Deep recursion 告警。解析结构沿用实测结果。
 for my $sample (

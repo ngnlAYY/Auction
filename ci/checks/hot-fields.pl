@@ -30,8 +30,12 @@ sub read_paths {
 
     my $array = $is_rust ? qr/\&\s*\[\s*\&\s*str\s*\]\s*=\s*\&\s*\[/
                         : qr/readonly\s+string\s*\[\s*\]\s*=\s*\[/;
-    $source =~ /^\h*(?:(?:pub(?:\([^)\n]*\))?|export)\s+)?const\s+\Q$name\E\s*:\s*$array/mg
-        or die "无法从 $path 读取热字段表 $name\n";
+    my $declaration =
+        qr/^\h*(?:(?:pub(?:\([^)\n]*\))?|export)\s+)?const\s+\Q$name\E\s*:\s*/m;
+    $source =~ /$declaration/g or die "无法从 $path 读取热字段表 $name\n";
+    # 从第一处同名声明继续核对数组字面量；类型被改坏时不能落到后面另一处声明。
+    $source =~ /\G$array/g
+        or die "热字段表 $name 的声明类型不是预期的数组字面量：$path\n";
 
     my $literal = $is_rust ? qr/"([a-z0-9_.]+)"/ : qr/(["'])([a-z0-9_.]+)\1/;
     my @paths;

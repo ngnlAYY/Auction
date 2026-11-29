@@ -28,10 +28,11 @@ const RAW: &str = r#"SELECT clock_timestamp(),
 const MULTILINE: &str = "SELECT statement_timestamp(), clock_timestamp(),
     CLOCK_TIMESTAMP (
     )";
+const RAW_TRAILING_HASH: &str = r##"SELECT clock_timestamp(), "x", clock_timestamp()"###;
 RUST
 status=0
 diagnostic=$(printf '%s\0' "$fixture/forbidden.rs" | perl ci/checks/sql-clock.pl 2>&1) || status=$?
-expected=$(printf '%s\n' "$fixture/forbidden.rs:"{1,2,4})
+expected=$(printf '%s\n' "$fixture/forbidden.rs:"{1,2,4,7})
 if [[ $status -ne 1 || ${diagnostic#*$'\n'} != "$expected" ]]; then
     printf '%s\n' 'SQL 时钟门禁回归失败，退出码或行号不匹配。' "$diagnostic" >&2
     exit 1
