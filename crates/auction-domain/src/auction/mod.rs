@@ -132,15 +132,20 @@ impl Auction {
         let reason = reason.into();
         let actor = actor.into();
         if reason.trim().is_empty()
-            || reason.len() > 1024
             || reason.chars().any(char::is_control)
             || actor.trim().is_empty()
-            || actor.len() > 128
             || actor.chars().any(char::is_control)
         {
             return Err(DomainError::InvalidCancellationMetadata);
         }
-        Ok((reason, actor))
+        // 数据库要求 cancelled_reason/cancelled_by 等于 btrim 后的值；在领域边界规范化，
+        // 避免带首尾空白的合法命令通过校验后在写入时变成不透明的存储错误。
+        let reason = reason.trim();
+        let actor = actor.trim();
+        if reason.len() > 1024 || actor.len() > 128 {
+            return Err(DomainError::InvalidCancellationMetadata);
+        }
+        Ok((reason.to_owned(), actor.to_owned()))
     }
 
     fn transition(&mut self, next: AuctionStatus, now: Timestamp) -> Result<(), DomainError> {

@@ -272,6 +272,19 @@ fn credits_or_cod_are_never_accepted() {
 }
 
 #[test]
+fn zero_asset_amounts_quarantine_instead_of_returning_an_empty_manifest() {
+    // 零附件但金额/COD 非零时下游退回投递要求非空附件清单，不能生成无法执行的空退回。
+    let mut observed = observation(Vec::new());
+    observed.credits = Some(1);
+    assert_eq!(
+        decide_envelope(&facts(observed, Vec::new())),
+        EnvelopeRoute::Consignment(EnvelopeDecision::Quarantine(
+            QuarantineReason::UnsafeReturnShape
+        ))
+    );
+}
+
+#[test]
 fn unsafe_return_shape_is_quarantined_instead_of_returned() {
     let mut observed = observation(vec![item(1, "42")]);
     observed.credits = Some(1);

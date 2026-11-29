@@ -16,7 +16,8 @@ pub enum Qualification {
 /// 确定不计入的原因。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NotCounted {
-    /// 退回发生在有效交割关闭界点或其后：只核销本金，不入窗。
+    /// 上游确认交割已关闭（含退件时刻早于界点、事后才证清的情形），或退回发生在有效交割
+    /// 关闭界点及以后：只核销本金，不入窗。
     AfterDeliveryClosed,
     /// 已付款或存在相反的实物交付证据。
     PaidOrOpposite,
