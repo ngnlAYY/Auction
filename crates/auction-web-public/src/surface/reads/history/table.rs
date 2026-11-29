@@ -89,6 +89,7 @@ fn PriceHistoryGroupPanel(
 ) -> Element {
     let mut expanded = use_signal(|| true);
     let count = rows.len();
+    let count_key = if count == 1 { "history-group-count-one" } else { "history-group-count" };
     rsx! {
         section { class: "public-history-group-panel", aria_label: label,
             h2 { class: "public-history-group-heading",
