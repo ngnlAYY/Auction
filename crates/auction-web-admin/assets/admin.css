@@ -3914,7 +3914,6 @@
 .admin-console .admin-dashboard-heading {
   margin: 0;
 }
-}
 
 .admin-runtime-switches__entry {
   display: grid;
@@ -4209,4 +4208,5 @@
   .admin-command-notices__status {
     display: none;
   }
+}
 }

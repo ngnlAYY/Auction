@@ -143,9 +143,17 @@
   }
 
   /* 倒计时标签（“剩余”“距开始”）在桌面单独占一格；两行栅格里没有它的位置，
-     不处理会自动占出整个第三行。只留倒计时本身，读屏信息由它的 aria-label 承担。 */
+     只做视觉隐藏，仍留在可访问树里，读屏才能区分“剩余”与“距开始”。 */
   .public-console .console-ticker .console-ticker__label {
-    display: none;
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   /* 倒计时排在世界名正下方；空间不够时截断，不另起一行。 */
@@ -187,7 +195,7 @@
     gap: 0;
   }
 
-  /* 连接状态只留一个带光环的圆点，颜色沿用各状态原有的文字颜色。 */
+  /* 连接状态只留一个带光环的圆点；共享状态类给 ::before 上色，外层 currentcolor 同步为同一状态色。 */
   .public-console .console-ticker .public-connection-badge {
     inline-size: 0.5rem;
     min-inline-size: 0.5rem;
@@ -198,6 +206,18 @@
     border-radius: var(--radius-full);
     background: currentcolor;
     box-shadow: 0 0 0 3px color-mix(in srgb, currentcolor 20%, transparent);
+  }
+
+  .public-console .console-ticker .public-connection-badge--live {
+    color: var(--color-live);
+  }
+
+  .public-console .console-ticker .public-connection-badge--degraded {
+    color: var(--color-warning);
+  }
+
+  .public-console .console-ticker .public-connection-badge--unavailable {
+    color: var(--color-danger);
   }
 
   .public-console .console-ticker .public-connection-refresh {
@@ -251,6 +271,15 @@
       overflow-y: auto;
       box-shadow: var(--shadow-2);
       overscroll-behavior: contain;
+    }
+  }
+
+  /* 不支持 :has() 时顶栏不会整体吸附滚动；让展开菜单自身在视口内滚动，下部链接仍可触达。 */
+  @supports not selector(.public-console:has(.public-shell__nav--open)) {
+    .public-console .console-ticker .public-shell__nav--open {
+      max-block-size: 60dvh;
+      overflow-y: auto;
+      overscroll-behavior-y: contain;
     }
   }
 

@@ -72,12 +72,12 @@
   margin-block: 0;
 }
 
-@media screen and (max-width: 48rem) {
+@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
   .public-history-page .public-history-filters {
     --filter-label-size: 4.25rem;
 
     display: grid;
-    grid-template-columns: var(--filter-label-size) minmax(0, 1fr) auto;
+    grid-template-columns: var(--filter-label-size) minmax(0, 1fr) minmax(0, max-content);
     align-items: center;
     padding: var(--space-2) var(--space-3);
     border: 0;
@@ -141,8 +141,11 @@
   }
 
   .public-history-page .public-history-filter-toolbar button {
+    min-inline-size: 0;
     justify-content: center;
     inline-size: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .public-history-page .public-history-filters > .public-history-field-error,

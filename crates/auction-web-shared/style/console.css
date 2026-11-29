@@ -581,4 +581,24 @@
       gap: 0.5rem;
     }
   }
+
+  /* 触控平板 48–64rem：侧栏已隐藏、导航按钮进入 ticker，但手机双行布局只到 48rem。
+     固定 2.25rem 高度容不下 44px 的导航按钮，按手机口径改为自适应高度并允许换行。 */
+  @media screen and (max-width: 64rem) and (pointer: coarse) and (min-width: 48.01rem) {
+    .console-ticker {
+      block-size: auto;
+      min-block-size: var(--console-ticker-h);
+      flex: 0 0 auto;
+      flex-wrap: wrap;
+      padding-block: 4px;
+      row-gap: 2px;
+    }
+
+    .console-ticker__right {
+      flex: 1 1 100%;
+      justify-content: flex-start;
+      gap: var(--space-1);
+      overflow-x: auto;
+    }
+  }
 }

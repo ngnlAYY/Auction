@@ -4292,6 +4292,39 @@ body:has(.public-catalog-detail) .public-toast-region {
     white-space: normal;
   }
 
+  /* 其余宽表同样放开容器与折行：历史、账户、出价记录、履约与目录打印时不静默裁切。 */
+  body .public-history-table-wrap,
+  body .public-account-table-wrap,
+  body .public-auction-bid-log-table-wrap,
+  body .public-fulfillment__table-wrap,
+  body .public-auction-catalog {
+    overflow: visible;
+  }
+
+  .public-history-table th,
+  .public-history-table td,
+  .public-account-table th,
+  .public-account-table td,
+  .public-auction-bid-log-table th,
+  .public-auction-bid-log-table td,
+  .public-fulfillment__table th,
+  .public-fulfillment__table td,
+  .public-auction-catalog__table th,
+  .public-auction-catalog__table td {
+    white-space: normal;
+  }
+
+  /* 目录表头与单元格原本定高并省略号截断；纸面按内容撑高并显示全文。 */
+  .public-auction-catalog__table th,
+  .public-auction-catalog__table tbody td {
+    block-size: auto;
+  }
+
+  .public-auction-catalog__table tbody td {
+    overflow: visible;
+    text-overflow: clip;
+  }
+
   /* 规则页外部链接附显 URL（内部锚链接不附显，避免噪音）。 */
   .public-rules-page__document a[href^="http"]::after {
     content: " (" attr(href) ")";

@@ -97,7 +97,7 @@ fn PriceHistoryGroupPanel(
                     onclick: move |_| expanded.set(!expanded()),
                     span { class: "public-chevron", aria_hidden: "true" }
                     TruncatedText { value: label.clone(), size: "wide", focusable: false, portal: true }
-                    span { class: "public-history-group-count", {t!("history-group-count", count: count)} }
+                    span { class: "public-history-group-count", {t!(count_key, count: count)} }
                 }
             }
             if expanded() {
