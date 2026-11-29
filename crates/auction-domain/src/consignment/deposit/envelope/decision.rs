@@ -246,24 +246,13 @@ fn return_items(facts: &LockedEnvelopeFacts, amounts_zero: bool) -> Vec<ReturnIt
 }
 
 fn return_or_quarantine(facts: &LockedEnvelopeFacts, items: Vec<ReturnItem>) -> EnvelopeRoute {
+    // 没有可识别的附件（例如零资产但金额/COD 非零）时退回清单为空：下游退回投递要求非空附件
+    // 清单来定位要退回的资产，空清单无法安全执行原样退回，只能保留隔离。
+    if items.is_empty() {
+        return quarantine(QuarantineReason::UnsafeReturnShape);
+    }
     if facts.observation.returnable && facts.capabilities.safe_original_return {
-        let manifest = if items.is_empty() {
-            ReturnManifest {
-                items: facts
-                    .observation
-                    .items
-                    .iter()
-                    .map(|item| ReturnItem {
-                        ordinal: item.ordinal,
-                        canonical_eid: item.canonical_eid.clone(),
-                        reason: ReturnItemReason::AmountsPresent,
-                    })
-                    .collect(),
-            }
-        } else {
-            ReturnManifest { items }
-        };
-        EnvelopeRoute::Consignment(EnvelopeDecision::Return(manifest))
+        EnvelopeRoute::Consignment(EnvelopeDecision::Return(ReturnManifest { items }))
     } else {
         quarantine(QuarantineReason::ReturnUnproven)
     }

@@ -100,9 +100,11 @@ pub fn seller_actions(facts: &ActionFacts) -> Vec<SellerAction> {
         _ => Vec::new(),
     };
     // 重列只针对在库下架件；资格本身由读侧按写端判据给出，这里不再重建条件。决定 24：运营止售原因的件
-    // 不宣告重列（DTO 校验同口径）；有效数据里该原因必有有效止售，写端同样拒绝，这里只防畸形行。
+    // 不宣告重列（DTO 校验同口径）；有效数据里该原因必有有效止售，写端同样拒绝。畸形行若同时带有效止售，
+    // 写端仍会拒绝，读侧也不宣告。
     if facts.relist_allowed
         && facts.effective_state == ListingState::HeldOffMarket
+        && !facts.active_hold
         && facts.held_reason != Some(HeldOffMarketReason::OperationsHold)
     {
         actions.push(SellerAction::Relist);
@@ -137,8 +139,8 @@ pub fn admin_actions(facts: &ActionFacts) -> Vec<AdminAction> {
 #[cfg(test)]
 mod tests {
     use super::{ActionFacts, AdminAction, SellerAction, admin_actions, seller_actions};
-    use crate::consignment::ListingState;
     use crate::consignment::deposit::PositionState;
+    use crate::consignment::{HeldOffMarketReason, ListingState};
 
     fn facts(state: ListingState, position: Option<PositionState>) -> ActionFacts {
         ActionFacts {
@@ -210,6 +212,16 @@ mod tests {
         let mut stray = facts(ListingState::Available, Some(PositionState::InCustody));
         stray.active_hold = true;
         assert!(admin_actions(&stray).is_empty());
+    }
+
+    #[test]
+    fn active_hold_suppresses_relist_even_with_another_held_reason() {
+        let mut held = facts(ListingState::HeldOffMarket, Some(PositionState::InCustody));
+        held.held_reason = Some(HeldOffMarketReason::QuotaBlocked);
+        held.relist_allowed = true;
+        assert!(seller_actions(&held).contains(&SellerAction::Relist));
+        held.active_hold = true;
+        assert!(!seller_actions(&held).contains(&SellerAction::Relist));
     }
 
     #[test]

@@ -260,6 +260,12 @@ pub fn season_state(
     if world == SettlementWorld::Main {
         return SeasonState::NotSeasonal;
     }
+    // 冻结窗是已授权季的边界；当前日历只允许在同一季内收窄。换季后若把两季区间相交，
+    // `start` 会等于或晚于 `end`，旧季永远判不了 `Closed`，关闭与处置工作被搁置。
+    let current = match (frozen, current) {
+        (Some(frozen), Some(current)) if frozen.season_id != current.season_id => None,
+        (_, current) => current,
+    };
     let windows = [frozen, current]
         .into_iter()
         .flatten()
@@ -402,6 +408,32 @@ mod tests {
         delayed.admission_cutoff_utc = frozen.admission_cutoff_utc + Duration::days(1);
         assert_eq!(
             season_state(SettlementWorld::Isekai, Some(&frozen), Some(&delayed), frozen.end_utc),
+            SeasonState::Closed
+        );
+    }
+
+    /// 换季后当前日历是下一季：旧季仍须按冻结界判为 Closed，不能合并成空区间后永久 Unknown。
+    #[test]
+    fn rolled_over_current_calendar_still_closes_frozen_season() {
+        let calendar = calendar(&["05-01", "11-01"]);
+        let frozen = calendar
+            .season_window(Timestamp::from_ymd_hms(2026, 6, 1, 0, 0, 0).expect("测试时刻"), 3)
+            .expect("冻结季窗");
+        let next = calendar
+            .season_window(Timestamp::from_ymd_hms(2026, 12, 1, 0, 0, 0).expect("测试时刻"), 3)
+            .expect("下一季窗");
+        assert_eq!(frozen.end_utc, next.start_utc);
+        assert_eq!(
+            season_state(
+                SettlementWorld::Isekai,
+                Some(&frozen),
+                Some(&next),
+                frozen.start_utc + Duration::days(1)
+            ),
+            SeasonState::Open
+        );
+        assert_eq!(
+            season_state(SettlementWorld::Isekai, Some(&frozen), Some(&next), frozen.end_utc),
             SeasonState::Closed
         );
     }
