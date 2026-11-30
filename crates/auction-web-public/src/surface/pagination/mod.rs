@@ -15,7 +15,8 @@ mod preferences;
 mod test_support;
 
 pub(crate) use bounds::{
-    PageKey, PublicPageClampError, public_page_within_offset, use_public_page_bounds,
+    PageKey, PublicPageClampError, public_page_within_offset, public_page_within_offset_bounded,
+    use_public_page_bounds, use_public_page_bounds_bounded,
 };
 pub(crate) use location::{
     commit_public_query_pairs, page_pathname, query_values, read_page_pairs, read_page_query,

@@ -541,8 +541,12 @@ fn valid_category_counts(value: Option<&Value>) -> bool {
     let keys = category_count_keys();
     json_keys_only(value, &keys, &[])
         && keys.iter().all(|key| nonnegative(value.get(*key)))
-        && keys[1..].iter().filter_map(|key| int(value.get(*key))).sum::<i64>()
-            <= int(value.get("all")).unwrap_or(-1)
+        && keys[1..]
+            .iter()
+            .try_fold(0_i64, |sum, key| {
+                int(value.get(*key)).and_then(|count| sum.checked_add(count))
+            })
+            .is_some_and(|sum| sum <= total)
 }
 
 fn optional_attributes(value: &Map<String, Value>, key: &str) -> bool {

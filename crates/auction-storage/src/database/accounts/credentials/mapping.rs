@@ -189,12 +189,11 @@ pub(super) fn map_write_error(error: sqlx::Error) -> ApplicationError {
 }
 
 pub(super) fn map_storage_error(error: sqlx::Error) -> ApplicationError {
-    crate::database::serialization_failure(
-        &error,
-        "Admin 凭据事务发生序列化冲突",
-        "Admin 凭据存储操作失败",
-    )
-    .into()
+    if crate::database::observed_serialization_conflict(&error) {
+        return auction_application::core::CompetitionTransactionError::SerializationConflict
+            .into();
+    }
+    crate::database::storage_error_from(error, "Admin 凭据存储操作失败")
 }
 
 pub(super) fn validate_import_write(

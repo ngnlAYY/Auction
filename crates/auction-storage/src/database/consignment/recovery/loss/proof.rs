@@ -76,12 +76,12 @@ pub(crate) async fn append_loss_proof(
             return Err(ConsignmentError::CommandIdConflict.into());
         }
         let proof_id: Uuid = row.try_get("proof_id")?;
-        return Ok(LossProofReceipt::new(
-            input.command_id,
-            input.position_id,
-            proof_id,
-            derived.proof,
-        ));
+        let digest: Vec<u8> = row.try_get("digest")?;
+        let digest: [u8; 32] = digest.try_into().map_err(|error| {
+            let _ = std::hint::black_box(error);
+            WriteError::invariant("consignment_loss_proof_digest")
+        })?;
+        return Ok(LossProofReceipt::new(input.command_id, input.position_id, proof_id, digest));
     }
 
     // 不变量 2：共享锁住 position 行，世界与 EID 取自 position 而不是调用方，证据不会挂到别的实物上。

@@ -84,6 +84,47 @@ pub(super) fn map_mooglemail_message(
     })
 }
 
+/// 转换失败前可安全持久化的最小身份摘要；不含正文、发件人或附件 key。
+struct EnvelopeSummary {
+    external_mail_id: String,
+    world: MoogleMailWorld,
+    received_at: Timestamp,
+    content_digest: [u8; 32],
+    attachment_count: u32,
+}
+
+impl EnvelopeSummary {
+    /// 仅当身份、世界、时间与非零摘要都能满足入站持久化边界时才转成隔离邮件；
+    /// 否则维持整页协议失败，绝不越过无法可靠持久化的游标。
+    fn quarantine(self) -> Result<MailPollFetchedMessage, MoogleMailError> {
+        let world_id = self.world.as_str();
+        if !auction_domain::valid_text(&self.external_mail_id, 256)
+            || !matches!(world_id, "main" | "isekai")
+            || self.received_at.timestamp_nanos_opt().is_none()
+            || self.content_digest == [0; 32]
+        {
+            return Err(MoogleMailError::protocol_drift(MoogleMailOperation::Detail, self.world));
+        }
+        Ok(MailPollFetchedMessage {
+            external_mail_id: self.external_mail_id,
+            world_id: world_id.to_owned(),
+            received_at: self.received_at,
+            sender: None,
+            subject: String::new(),
+            message_display: None,
+            content_digest: self.content_digest,
+            attachment_count: self.attachment_count.min(1000),
+            credits: 0,
+            cod: 0,
+            returnable: false,
+            claimable: false,
+            consignment_candidate: None,
+            quarantine: Some(MailPollQuarantine::EnvelopeProtocolDrift),
+            business: None,
+        })
+    }
+}
+
 /// 无通用解析结果的候选：摘要字段取自宽容观察；业务 envelope 缺席，下游只能走寄售事务。
 fn map_unparsed_candidate(
     candidate: auction_integrations::mooglemail::MoogleMailConsignmentCandidate,

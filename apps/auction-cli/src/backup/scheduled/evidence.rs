@@ -122,8 +122,9 @@ mod tests {
         }
 
         fn write_receipt(&self, name: &str, value: &serde_json::Value) {
-            fs::write(self.root.join("receipts").join(name), serde_json::to_vec(value).unwrap())
-                .expect("写入回执");
+            let path = self.root.join("receipts").join(name);
+            fs::write(&path, serde_json::to_vec(value).unwrap()).expect("写入回执");
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).expect("设置回执权限");
         }
     }
 

@@ -6,9 +6,9 @@ use auction_web_shared::{AsyncState, AsyncStateKind, QueryWriteMode, Time};
 use dioxus::prelude::*;
 
 use super::{
-    PageKey, PublicPageClampError, PublicPager, public_page_matches, public_page_within_offset,
-    update_public_page_size, update_public_query_state, use_content_loading,
-    use_public_page_bounds, use_public_query_state,
+    PageKey, PublicPageClampError, PublicPager, public_page_matches,
+    public_page_within_offset_bounded, update_public_page_size, update_public_query_state,
+    use_content_loading, use_public_page_bounds_bounded, use_public_query_state,
 };
 use crate::api::{BlacklistEntry, BlacklistPage, fetch_blacklist};
 

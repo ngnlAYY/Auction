@@ -415,3 +415,49 @@ pub(crate) fn write_digest_string(digest: &mut Sha256, value: &str) {
     digest.update((value.len() as u64).to_be_bytes());
     digest.update(value.as_bytes());
 }
+
+#[cfg(test)]
+mod tests {
+    use scraper::Html;
+
+    use super::{parse_detail_actions, strip_inert_script};
+    use crate::clients::mooglemail::MoogleMailWorld;
+
+    fn actions(handler: &str) -> (bool, bool) {
+        let escaped = handler.replace('&', "&amp;").replace('"', "&quot;");
+        let document = Html::parse_document(&format!("<div><img onclick=\"{escaped}\"></div>"));
+        let selector = scraper::Selector::parse("div").expect("静态 selector");
+        let envelope = document.select(&selector).next().expect("外层节点");
+        parse_detail_actions(envelope, MoogleMailWorld::Main).expect("合法页面")
+    }
+
+    #[test]
+    fn comments_and_strings_are_inert() {
+        for handler in [
+            "/* return_mail() */",
+            "// return_mail()",
+            "'return_mail()'",
+            "\"return_mail()\"",
+            "`return_mail()`",
+            "/* remove_attachment(0) */",
+            "document.location='/?x=return_mail()'",
+        ] {
+            assert_eq!(actions(handler), (false, false), "惰性文本不得授权动作：{handler}");
+        }
+    }
+
+    #[test]
+    fn executable_handlers_still_authorize() {
+        assert_eq!(actions("mooglemail.return_mail()"), (true, false));
+        assert_eq!(actions("mooglemail.remove_attachment(0)"), (false, true));
+        assert_eq!(actions("javascript:mooglemail.return_mail();returnfalse"), (true, false));
+    }
+
+    #[test]
+    fn sanitizer_keeps_code_and_blanks_inert_segments() {
+        assert_eq!(
+            strip_inert_script("mooglemail.return_mail()/*x*/;"),
+            "mooglemail.return_mail()     ;"
+        );
+    }
+}

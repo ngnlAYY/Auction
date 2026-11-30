@@ -103,8 +103,9 @@ mod tests {
         }
 
         fn write(&self, name: &str, value: &serde_json::Value) {
-            fs::write(self.root.join(name), serde_json::to_vec(value).expect("JSON"))
-                .expect("写入回执");
+            let path = self.root.join(name);
+            fs::write(&path, serde_json::to_vec(value).expect("JSON")).expect("写入回执");
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).expect("设置回执权限");
         }
     }
 

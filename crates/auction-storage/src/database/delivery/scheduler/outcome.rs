@@ -18,6 +18,12 @@ pub(super) async fn succeed_postgres(
     result: &DeliverySendResult,
     completed_at: Timestamp,
 ) -> Result<(), auction_application::core::RepositoryError> {
+    let payload_operation = claim.payload.get("operation").and_then(serde_json::Value::as_str);
+    let result_operation =
+        result.result_metadata.get("operation").and_then(serde_json::Value::as_str);
+    if !operation_matches(payload_operation, result_operation) {
+        return Err(repository_error("delivery成功结果的操作类型与claim不一致"));
+    }
     if claim.payload.get("operation").and_then(serde_json::Value::as_str) == Some("send")
         && !verified_sent_result(claim, result)
     {

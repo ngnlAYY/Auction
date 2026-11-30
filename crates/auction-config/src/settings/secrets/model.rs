@@ -432,6 +432,38 @@ impl AppSecrets {
     }
 }
 
+/// 装配 4D1 处置证明签名密钥环；成对缺失、未知 key ID 或非法材料一律拒绝启动。
+fn build_proof_signing_ring(
+    current_id: Option<&str>,
+    current_key: Option<&str>,
+    previous: Vec<PreviousProofSigningKeyConfig>,
+) -> Result<Option<Arc<DispositionProofKeyRing>>, ConfigError> {
+    let (Some(current_id), Some(current_key)) = (current_id, current_key) else {
+        if current_id.is_some() || current_key.is_some() {
+            return Err(proof_signing_error(
+                "consignment_proof_signing_key_id 与 consignment_proof_signing_key 必须成对配置",
+            ));
+        }
+        if !previous.is_empty() {
+            return Err(proof_signing_error("配置旧签名密钥时必须同时配置当前签名密钥"));
+        }
+        return Ok(None);
+    };
+    let ring = DispositionProofKeyRing::from_base64(
+        (current_id, current_key),
+        previous.iter().map(|entry| (entry.id.as_str(), entry.key.as_str())),
+    )
+    .map_err(|error| proof_signing_error(&error.to_string()))?;
+    Ok(Some(Arc::new(ring)))
+}
+
+fn proof_signing_error(reason: &str) -> ConfigError {
+    ConfigError::InvalidDataKeyRing {
+        domain: "consignment_proof_signing",
+        reason: reason.to_owned(),
+    }
+}
+
 /// 同一数据密钥标识或材料不得跨域复用；同域内的重复由各域的旧密钥校验负责。
 fn validate_cross_domain_data_keys<'a>(
     current: [(&'static str, Option<&'a str>, Option<&'a str>); 4],

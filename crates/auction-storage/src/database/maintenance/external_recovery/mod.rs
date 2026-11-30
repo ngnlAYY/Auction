@@ -390,6 +390,9 @@ fn expectation_from_row(
             let payload_cod: Option<i64> = row
                 .try_get("payload_cod")
                 .map_err(|error| storage_error_from(error, "读取投递恢复 COD 失败"))?;
+            let (Some(payload_credits), Some(payload_cod)) = (payload_credits, payload_cod) else {
+                return Err(storage_error("投递恢复金额缺失或非法"));
+            };
             let payload_equipment: serde_json::Value = row
                 .try_get("payload_equipment_ids")
                 .map_err(|error| storage_error_from(error, "读取投递恢复装备身份失败"))?;

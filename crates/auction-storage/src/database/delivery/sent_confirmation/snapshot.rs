@@ -129,8 +129,8 @@ pub(super) async fn load(
         Some(&evidence.external_mail_id),
         Some(evidence.sender_uid.as_str()),
     )
-        .fetch_optional(&mut **tx)
-        .await?;
+    .fetch_optional(&mut **tx)
+    .await?;
     let mut preview = SentConfirmationPreview {
         eligible: false,
         blockers: Vec::new(),

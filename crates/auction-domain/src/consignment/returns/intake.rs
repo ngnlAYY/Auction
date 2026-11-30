@@ -244,6 +244,15 @@ pub fn decide_acquire_return(facts: &LockedAcquireFacts) -> AcquirePlan {
     }))
 }
 
+/// RTS 自身不能就是被退回的原信；世界、Bot 与时间先后也必须自洽。
+fn origin_self_consistent(origin: &RtsOrigin, k: &OriginalMailKey, returned_at: Timestamp) -> bool {
+    origin.original_round != 0
+        && origin.sent_mid != k.external_mid()
+        && origin.world == k.world()
+        && origin.bot_uid == k.authenticated_bot_uid()
+        && returned_at >= origin.sent_at
+}
+
 #[cfg(test)]
 mod tests {
     use auction_time::Timestamp;

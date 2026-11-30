@@ -5,11 +5,11 @@ use sqlx::{AssertSqlSafe, PgPool};
 use super::lot_guard::{insert_equipment, seed_auction};
 use super::support::{
     ACCEPTED, DECIDE, DECISION, END, EXPIRE_COMMAND, ISSUE, ISSUED, LISTING, POSITION,
-    REISSUE_COMMAND, RESERVATION, SESSION, SNAPSHOT, START, USER_1, accept_listing_as_with_actor,
-    custody_event, decide_command, delivery_and_work, expire_reservation_command, fails,
-    initial_and_final, item_position_claim, listing_awaiting_deposit, mail_session,
-    observation_and_asset, reissue_reservation_command, reservation_issued, succeeds,
-    users_and_key,
+    REISSUE_COMMAND, REPLAY, RESERVATION, SESSION, SNAPSHOT, START, USER_1, USER_2,
+    accept_listing_as_with_actor, custody_event, decide_command, delivery_and_work,
+    expire_reservation_command, fails, initial_and_final, item_position_claim,
+    listing_awaiting_deposit, mail_session, observation_and_asset, reissue_reservation_command,
+    reservation_issued, succeeds, users_and_key,
 };
 use crate::support::TestDatabase;
 
@@ -1007,4 +1007,115 @@ async fn postgres_consignment_reservation_consumed_accepts_release_quarantine() 
     .await
     .expect("读取占用");
     assert_eq!(holder.as_deref(), Some(POSITION));
+}
+
+#[tokio::test]
+async fn postgres_consignment_reservation_retirement_accepts_forced_rejection_system_closure() {
+    let database = TestDatabase::create().await.expect("克隆模板库");
+    let runtime = database.store().await.expect("以运行账号连接");
+    let pool = runtime.postgres_pool();
+    succeeds(
+        pool,
+        &(users_and_key()
+            + &listing_awaiting_deposit()
+            + &mail_session()
+            + &reservation_issued()
+            + &claim_holding_reservation()),
+    )
+    .await;
+    succeeds(
+        pool,
+        &(v1_forced_rejection_command(FORCED_REJECT_COMMAND)
+            + &system_closure_event(
+                FORCED_REJECT_COMMAND,
+                "closed",
+                "closed",
+                "seller_ineligible",
+                ISSUED,
+            )
+            + &release_claim_only(FORCED_REJECT_COMMAND)),
+    )
+    .await;
+    let state: String = sqlx::query_scalar(
+        "SELECT state FROM public.consignment_deposit_reservations WHERE id=$1::uuid",
+    )
+    .bind(RESERVATION)
+    .fetch_one(pool)
+    .await
+    .expect("读取预约状态");
+    assert_eq!(state, "retired", "409 强制终止应允许系统关闭事件背书预约退休");
+}
+
+#[tokio::test]
+async fn postgres_consignment_reservation_retirement_accepts_deposit_expiry_system_closure() {
+    let database = TestDatabase::create().await.expect("克隆模板库");
+    let runtime = database.store().await.expect("以运行账号连接");
+    let pool = runtime.postgres_pool();
+    succeeds(
+        pool,
+        &(users_and_key()
+            + &listing_awaiting_deposit()
+            + &mail_session()
+            + &reservation_issued()
+            + &claim_holding_reservation()),
+    )
+    .await;
+    succeeds(
+        pool,
+        &(v1_forced_rejection_command(FORCED_EXPIRY_COMMAND)
+            + &system_closure_event(
+                FORCED_EXPIRY_COMMAND,
+                "expired",
+                "expired",
+                "deposit_expired",
+                END,
+            )
+            + &release_claim_only(FORCED_EXPIRY_COMMAND)),
+    )
+    .await;
+    let state: String = sqlx::query_scalar(
+        "SELECT state FROM public.consignment_deposit_reservations WHERE id=$1::uuid",
+    )
+    .bind(RESERVATION)
+    .fetch_one(pool)
+    .await
+    .expect("读取预约状态");
+    assert_eq!(state, "retired", "deposit_expired 系统到期应允许预约退休");
+}
+
+#[tokio::test]
+async fn postgres_consignment_reservation_retirement_accepts_successful_register_system_closure() {
+    let database = TestDatabase::create().await.expect("克隆模板库");
+    let runtime = database.store().await.expect("以运行账号连接");
+    let pool = runtime.postgres_pool();
+    succeeds(
+        pool,
+        &(users_and_key()
+            + &listing_awaiting_deposit()
+            + &mail_session()
+            + &reservation_issued()
+            + &claim_holding_reservation()),
+    )
+    .await;
+    succeeds(
+        pool,
+        &(new_registration()
+            + &system_closure_event(
+                NEW_REGISTER_COMMAND,
+                "closed",
+                "closed",
+                "seller_ineligible",
+                ISSUED,
+            )
+            + &release_claim_only(NEW_REGISTER_COMMAND)),
+    )
+    .await;
+    let state: String = sqlx::query_scalar(
+        "SELECT state FROM public.consignment_deposit_reservations WHERE id=$1::uuid",
+    )
+    .bind(RESERVATION)
+    .fetch_one(pool)
+    .await
+    .expect("读取预约状态");
+    assert_eq!(state, "retired", "成功登记应允许系统关闭事件背书旧挂单预约退休");
 }

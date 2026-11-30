@@ -14,6 +14,12 @@ mod season;
 mod season_task;
 mod secrets;
 
+pub use proof_signature::{
+    DISPOSITION_PROOF_SIGNATURE_BYTES, DISPOSITION_PROOF_SIGNATURE_DOMAIN, DispositionProofKey,
+    DispositionProofKeyRing, DispositionProofSignature, DispositionProofSignatureError,
+    DispositionProofTuple,
+};
+
 pub use commands::{
     DEPOSIT_SCHEMA_VERSION, DepositActor, DepositOperation, ListingStateChange, ReceiptDisposition,
 };

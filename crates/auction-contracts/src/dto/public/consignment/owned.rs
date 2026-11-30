@@ -173,7 +173,7 @@ impl OwnedListing {
         }
         if self.stored_state != state
             && !(self.stored_state.is_active()
-                && (reason.is_some_and(ListingReason::is_forced_closure)
+                && (reason.is_some_and(|reason| reason.is_forced_closure() && !state.is_active())
                     || (state == ListingState::Expired
                         && expiry_source == Some(self.stored_state))))
         {

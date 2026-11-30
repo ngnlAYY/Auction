@@ -251,7 +251,8 @@ impl OwnedListingV2 {
         // seller_ineligible/service_disabled 不能借它绕过持久状态检查。
         if self.stored_state != state
             && !(self.stored_state.is_live()
-                && (reason.is_some_and(ListingReasonV2::is_forced_closure)
+                && ((state == ListingStateV2::Closed
+                    && reason.is_some_and(ListingReasonV2::is_forced_closure))
                     || (state == ListingStateV2::Expired
                         && expiry_source == Some(self.stored_state))))
         {

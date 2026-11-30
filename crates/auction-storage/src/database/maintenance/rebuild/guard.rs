@@ -74,8 +74,14 @@ impl PostgresDatabaseRebuildGuard {
     /// DROP/CREATE DATABASE 都不能放入事务；调用方必须检查错误中的 database_dropped/
     /// database_recreated，并保持全部应用角色停止直到完成后置验证。
     pub async fn recreate_empty(&mut self) -> Result<PostgresRebuildResult, PostgresRebuildError> {
-        let current =
-            collect_state(&mut self.connection, &self.preflight.target_database_name, true).await?;
+        let Some(connection) = self.connection.as_mut() else {
+            return Err(PostgresRebuildError::Interrupted {
+                stage: "guard_connection",
+                database_dropped: None,
+                database_recreated: None,
+            });
+        };
+        let current = collect_state(connection, &self.preflight.target_database_name, true).await?;
         require_safe_preflight(&current.preflight)?;
         if current.definition != self.definition
             || current.preflight.target_database_oid != self.preflight.target_database_oid
@@ -93,10 +99,17 @@ impl PostgresDatabaseRebuildGuard {
         )?;
         let database_identifier = quote_identifier(&self.preflight.target_database_name);
         let drop_sql = format!("DROP DATABASE {database_identifier} WITH (FORCE)");
-        sqlx::query(AssertSqlSafe(drop_sql)).execute(&mut self.connection).await.map_err(
-            |source| PostgresRebuildError::Mutation {
-                stage: "drop_database",
-                // 响应丢失时 DROP 可能已经提交；此处没有独立 catalog 证明，必须保留未知结果。
+        let disallow_sql =
+            format!("ALTER DATABASE {database_identifier} WITH ALLOW_CONNECTIONS false");
+        // 失败路径会尽力恢复 ALLOW_CONNECTIONS；进程在禁用准入与 DROP 之间被杀时，目标库
+        // 保持数据完整但拒绝新连接，须由维护人员显式恢复后再重试重建。
+        let allow_sql = format!("ALTER DATABASE {database_identifier} WITH ALLOW_CONNECTIONS true");
+        let target_database_name = self.preflight.target_database_name.clone();
+        // DROP/CREATE 在独立任务内执行：调用方取消 recreate_empty 不会在 DROP 完成后、
+        // CREATE 完成前停下并释放连接；任务继续完成破坏性序列后才交付结果。
+        let Some(mut connection) = self.connection.take() else {
+            return Err(PostgresRebuildError::Interrupted {
+                stage: "guard_connection",
                 database_dropped: None,
                 database_recreated: None,
             });
@@ -198,14 +211,11 @@ impl PostgresDatabaseRebuildGuard {
                 stage: "verify_recreated_database",
                 database_dropped: Some(true),
                 database_recreated: None,
-                source,
-            },
-        )?;
-
-        let recreated =
-            collect_state(&mut self.connection, &self.preflight.target_database_name, true)
-                .await
-                .map_err(|error| match error {
+            });
+        };
+        let recreated = collect_state(connection, &self.preflight.target_database_name, true)
+            .await
+            .map_err(|error| match error {
                 PostgresRebuildError::Query { source, .. } => PostgresRebuildError::Mutation {
                     stage: "verify_recreated_database",
                     database_dropped: Some(true),

@@ -681,6 +681,8 @@ fn controls_reads_proofs_and_seasons_use_the_same_ledger() {
         observation_id: Uuid::from_u128(53),
         validator_version: "v1".to_owned(),
         proof_digest: [0x44; 32],
+        signature_key_id: String::new(),
+        signature: [0; 32],
     }))
     .expect("应用证明");
     assert_eq!(proof.disposition.as_str(), ProofDisposition::TakeProven.as_str());

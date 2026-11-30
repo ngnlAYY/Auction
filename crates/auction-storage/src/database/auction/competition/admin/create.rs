@@ -66,7 +66,10 @@ impl AdminAuctionCreateTransaction for PostgresCompetitionTransaction {
         created_at: Timestamp,
         local_week: Date,
     ) -> impl Future<Output = Result<AdminAuctionSummary, CompetitionTransactionError>> + Send {
-        async move { create_admin_auction_inner(self, &command, &title, &policy, created_at).await }
+        async move {
+            create_admin_auction_inner(self, &command, &title, &policy, created_at, local_week)
+                .await
+        }
     }
 
     fn append_admin_auction_created_record(

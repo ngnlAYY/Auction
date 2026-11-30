@@ -237,8 +237,11 @@ export function RightsPage(): JSX.Element {
       if (result.ok) finishClaim(record, result.value.disposition);
       else if (result.error.status === 401) backToVerify();
       else {
-        if (rightWriteRejected("claim", result.error) && setSessionItem(CLAIM_KEY, "null")) {
-          claim.set(null);
+        if (
+          rightWriteRejected("claim", result.error) &&
+          setSessionItem(claimKey(record.right_id), "null")
+        ) {
+          if (claim.peek()?.command_id === record.command_id) claim.set(null);
         }
         error.set(result.error);
       }

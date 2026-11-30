@@ -313,7 +313,14 @@ impl PgRightNoticeStore {
         };
         let claim_token = Uuid::new_v4();
         let claim_fence = previous_fence + 1;
-        let lease_seconds = i64::try_from(lease.as_secs()).unwrap_or(i64::MAX / 4);
+        // 租约至少 1 秒，且保留亚秒精度：截断会让 1.9s 变成 1.0s，持有者仍在派发时
+        // 另一 Worker 就能重新领取，破坏租约。零与亚秒租约上取整到 1 秒。
+        let lease = auction_time::Duration::from_std(lease.max(Duration::from_secs(1))).map_err(
+            |error| {
+                let _ = std::hint::black_box(error);
+                NoticeTxError::Store(RightNoticeStoreError::Unavailable)
+            },
+        )?;
         let lease_expires_at = now
             .checked_add_signed(lease)
             .ok_or(NoticeTxError::Store(RightNoticeStoreError::Unavailable))?;

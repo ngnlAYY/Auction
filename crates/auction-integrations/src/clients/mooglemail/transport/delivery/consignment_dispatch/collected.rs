@@ -185,6 +185,18 @@ fn receipt_matches_target(
     target: &ConsignmentCollectionTarget,
     receipt: &MoogleMailSentReceipt,
 ) -> bool {
+    receipt_matches_assets(target.credits, target.cod, &target.equipment_ids, receipt)
+}
+
+/// 回执逐项核对冻结资产：装备条数与 EID、Credits 恰一条且等额、`CoD Paid` 等于冻结 COD。
+///
+/// 派发复核与领取观察共用同一判据，避免两条读路径对“已领取”给出不同答案。
+pub(super) fn receipt_matches_assets(
+    credits_expected: i64,
+    cod_expected: i64,
+    equipment_ids: &[String],
+    receipt: &MoogleMailSentReceipt,
+) -> bool {
     let MoogleMailSentReceipt::Parsed { removed, cod_paid, .. } = receipt else {
         return false;
     };
@@ -202,17 +214,18 @@ fn receipt_matches_target(
         }
     }
     let credits_ok =
-        if target.credits > 0 { credits == [target.credits] } else { credits.is_empty() };
-    let cod_ok = if target.cod > 0 { *cod_paid == Some(target.cod) } else { cod_paid.is_none() };
-    let eids_ok = equipment.iter().all(|marker| {
-        marker.canonical_eid.as_ref().is_none_or(|eid| target.equipment_ids.contains(eid))
-    });
+        if credits_expected > 0 { credits == [credits_expected] } else { credits.is_empty() };
+    let cod_ok =
+        if cod_expected > 0 { *cod_paid == Some(cod_expected) } else { cod_paid.is_none() };
+    let eids_ok = equipment
+        .iter()
+        .all(|marker| marker.canonical_eid.as_ref().is_none_or(|eid| equipment_ids.contains(eid)));
     // 带 EID 的回执不得重复（无 EID 的同名回执在解析阶段已按整行去重）。
     let mut seen: Vec<&String> =
         equipment.iter().filter_map(|marker| marker.canonical_eid.as_ref()).collect();
     seen.sort_unstable();
     let unique = seen.windows(2).all(|pair| pair[0] != pair[1]);
-    credits_ok && cod_ok && eids_ok && unique && equipment.len() == target.equipment_ids.len()
+    credits_ok && cod_ok && eids_ok && unique && equipment.len() == equipment_ids.len()
 }
 
 /// 证据摘要：版本、世界、Sent MID 与冻结请求的安全投影。

@@ -6,6 +6,7 @@ use sqlx::Postgres;
 use uuid::Uuid;
 
 use crate::database::TrackedTransaction;
+use crate::database::consignment::commands::errors::WriteError;
 #[cfg(feature = "test-db")]
 use crate::database::consignment::deposit::repository::DepositRepository;
 use crate::database::recovery::scheduler::RecoveryHandoff;

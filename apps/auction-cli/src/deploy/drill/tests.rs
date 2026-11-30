@@ -123,6 +123,7 @@ fn receipt() -> Value {
 fn write(value: &Value) -> TempFile {
     let path = std::env::temp_dir().join(format!("auction-drill-{}.json", uuid::Uuid::new_v4()));
     std::fs::write(&path, serde_json::to_vec_pretty(value).expect("序列化")).expect("写入");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).expect("设置回执权限");
     TempFile(path)
 }
 

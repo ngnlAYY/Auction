@@ -404,6 +404,34 @@ async fn finish_recheck(
     Ok(())
 }
 
+/// 写事务内核对重检领取仍是围栏所指的当前租约。
+///
+/// work、隔离、令牌、围栏与租约截止必须同时命中；只有“存在某条在租工作”不够。
+pub(super) async fn recheck_lease_held(
+    connection: &mut PgConnection,
+    quarantine_id: Uuid,
+    fence: QuarantineRecheckFence,
+) -> Result<bool, WriteError> {
+    let fencing = i64::try_from(fence.fence).map_err(|error| {
+        let _ = std::hint::black_box(error);
+        invariant("consignment_recheck_fence")
+    })?;
+    sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM public.mail_quarantine_rechecks
+            WHERE id = $1 AND quarantine_id = $2 AND state = 'leased'
+              AND lease_token = $3 AND fence = $4 AND lease_until > clock_timestamp()
+         )",
+    )
+    .bind(fence.work_id)
+    .bind(quarantine_id)
+    .bind(fence.claim_token)
+    .bind(fencing)
+    .fetch_one(connection)
+    .await
+    .map_err(WriteError::from)
+}
+
 fn storage(error: sqlx::Error) -> ConsignmentError {
     WriteError::from(error).into_application()
 }

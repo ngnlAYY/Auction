@@ -204,6 +204,24 @@ fn matches_target(
         && (intact || collected)
 }
 
+/// 已领取邮件的回执必须覆盖冻结资产：原正文摘要一致、未被系统退回，且 Credits / COD / 附件
+/// 逐项等于冻结值；不能只看剩余资产为零。
+fn receipt_matches_target(
+    observation: &MoogleMailSentObservation,
+    target: &ConsignmentDispatchRecheckTarget,
+) -> bool {
+    let MoogleMailSentReceipt::Parsed { original_body_digest, .. } = &observation.receipt else {
+        return false;
+    };
+    *original_body_digest == target.body_digest
+        && super::collected::receipt_matches_assets(
+            target.credits,
+            target.cod,
+            &target.equipment_ids,
+            &observation.receipt,
+        )
+}
+
 fn minute_floor(at: Timestamp) -> Timestamp {
     at - auction_time::Duration::seconds(i64::from(at.to_utc_datetime().second()))
         - auction_time::Duration::nanoseconds(i64::from(at.timestamp_subsec_nanos()))

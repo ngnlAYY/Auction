@@ -24,7 +24,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::support::{
-    ACCEPTED, ENVELOPE, LISTING, OBSERVATION, RESERVATION, SESSION, USER_1,
+    ACCEPTED, ENVELOPE, LISTING, OBSERVATION, RESERVATION, SESSION, USER_1, claim_fence,
     listing_awaiting_deposit, mail_session, observation_and_asset, reservation_issued, succeeds,
     users_and_key,
 };
@@ -632,6 +632,7 @@ async fn postgres_quarantine_two_observations_first_receipt_replays() {
                 .expect("观察时刻"),
             observation: second.clone(),
             evidence_ref: None,
+            recheck: claim_fence(&claim),
         })
         .await
         .expect("追加观察");
@@ -647,6 +648,7 @@ async fn postgres_quarantine_two_observations_first_receipt_replays() {
                 .expect("观察时刻"),
             observation: second.clone(),
             evidence_ref: None,
+            recheck: claim_fence(&claim),
         })
         .await
         .expect("同命令重放");
@@ -661,6 +663,7 @@ async fn postgres_quarantine_two_observations_first_receipt_replays() {
                 .expect("观察时刻"),
             observation: second,
             evidence_ref: None,
+            recheck: claim_fence(&claim),
         })
         .await
         .expect("同观察重放");

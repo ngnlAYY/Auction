@@ -839,6 +839,7 @@ mod tests {
                             Uuid::from_u128(31),
                             "test-validator".to_owned(),
                             [9; 32],
+                            None,
                             signed,
                         )
                         .expect("证明形状"),

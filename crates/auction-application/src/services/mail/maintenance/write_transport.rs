@@ -143,6 +143,10 @@ impl fmt::Debug for ConsignmentDispositionProof {
             .field("observation_id", &self.observation_id)
             .field("validator_version", &self.validator_version)
             .field("proof_digest", &self.proof_digest)
+            .field(
+                "signature_key_id",
+                &self.signature.as_ref().map(DispositionProofSignature::key_id),
+            )
             .field("signed", &self.signed)
             .finish()
     }
