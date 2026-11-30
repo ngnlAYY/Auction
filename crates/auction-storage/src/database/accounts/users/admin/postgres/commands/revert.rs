@@ -3,7 +3,7 @@
 use auction_application::admin::{
     AdminRenameRevertWrite, AdminUserCommandKind, AdminUserCommandResult, AdminUserError,
 };
-use auction_application::core::ApplicationError;
+use auction_application::core::{ApplicationError, TransactionFailure, TransactionPolicy};
 use auction_time::Timestamp;
 use sqlx::Row;
 use uuid::Uuid;
@@ -19,9 +19,12 @@ pub(crate) async fn revert_postgres(
     store: &crate::database::DatabaseStore,
     write: AdminRenameRevertWrite,
 ) -> Result<AdminUserCommandResult, ApplicationError> {
-    store
-        .pool()
-        .observe_transaction(auction_observability::DatabaseTransactionOwner::Admin, async {
+    crate::database::retry_conflicts(
+        store.pool(),
+        auction_observability::DatabaseTransactionOwner::Admin,
+        usize::from(TransactionPolicy::serializable().max_attempts),
+        ApplicationError::is_serialization_conflict,
+        || async {
             validate_revert_write(&write)?;
             let mut transaction = store
                 .pool()
@@ -114,6 +117,7 @@ pub(crate) async fn revert_postgres(
             .await?;
             transaction.commit().await.map_err(map_storage_error)?;
             Ok(result)
-        })
-        .await
+        },
+    )
+    .await
 }

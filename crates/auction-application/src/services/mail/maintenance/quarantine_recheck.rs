@@ -15,7 +15,9 @@ use super::frozen_manifest::{
     DispositionReconcileReason, DispositionRetryReason, disposition_retry_at,
 };
 use crate::ports::consignment::deposit::ObservationReceipt;
-use crate::ports::consignment::{AutoReleaseBinding, ConsignmentError, ConsignmentFuture};
+use crate::ports::consignment::{
+    AutoReleaseBinding, ConsignmentError, ConsignmentFuture, QuarantineRecheckFence,
+};
 use crate::ports::settlement::MailAccountEvidenceBinding;
 use crate::services::consignment::DepositCommandService;
 
@@ -267,9 +269,8 @@ impl QuarantineRecheckService {
         }
         let legacy_owner = observation.observation.legacy_auction_owner;
         let observation_digest = observation.observation.manifest_digest;
-        // 不变量 5；裁定 12：append 端口没有 fence 参数，4C 必须在 append 事务内核对重检工作的
-        // fence，不一致就拒绝。当前检查与追加之间若恰好过租，旧持有者最多追加一条有效观察
-        // （隔离版本加一、零资产动作）；远端观察身份相同时由存储按
+        // 不变量 5；裁定 12：追加与自动解除都在存储事务内按本次领取 work/token/fence
+        // 核对租约，过期或外来领取直接 LeaseLost；远端观察身份相同时由存储按
         // `(quarantine_id, remote_observation_id)` 去重。
         let receipt = match self
             .commands
@@ -279,6 +280,7 @@ impl QuarantineRecheckService {
                 observation.observed_at,
                 observation.observation,
                 observation.evidence_ref,
+                recheck_fence(&claim),
             )
             .await
         {
@@ -330,6 +332,7 @@ impl QuarantineRecheckService {
                     receipt.observation_id,
                     kind,
                     binding,
+                    recheck_fence(&claim),
                 )
                 .await
             {
@@ -367,5 +370,13 @@ fn legacy_owner_release_kind(owner: LegacyAuctionOwner) -> ReleaseKind {
         ReleaseKind::AuctionReturnCase
     } else {
         ReleaseKind::AuctionRecoveryReturn
+    }
+}
+
+fn recheck_fence(claim: &QuarantineRecheckClaim) -> QuarantineRecheckFence {
+    QuarantineRecheckFence {
+        work_id: claim.work_id,
+        claim_token: claim.claim_token,
+        fence: claim.fence,
     }
 }

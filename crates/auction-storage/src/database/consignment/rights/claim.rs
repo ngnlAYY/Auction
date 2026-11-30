@@ -65,7 +65,7 @@ async fn contract_counts(
              count(*) FILTER (WHERE obligation.business_state = 'ready'
                  AND fulfillment.execution_state IN ('pending', 'prepared', 'enqueued')) AS executable,
              count(*) FILTER (WHERE obligation.business_state <> 'contingent'
-                 AND fulfillment.execution_state IN ('pending', 'prepared', 'enqueued')) AS unfinished,
+                AND fulfillment.execution_state <> 'satisfied') AS unfinished,
              count(*) FILTER (WHERE fulfillment.execution_state = 'satisfied') AS satisfied
          FROM public.settlement_obligations AS obligation
          JOIN public.settlement_obligation_fulfillments AS fulfillment

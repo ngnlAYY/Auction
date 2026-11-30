@@ -375,6 +375,15 @@ pub(crate) async fn append_observation_port(
             let key = key.clone();
             Box::pin(async move {
                 tx.ensure_lock_set(&sellers, &equipment, std::slice::from_ref(&key))?;
+                if !super::recheck::recheck_lease_held(
+                    tx.connection(),
+                    input.quarantine_id,
+                    input.recheck,
+                )
+                .await?
+                {
+                    return Err(ConsignmentError::LeaseLost.into());
+                }
                 let arbitration = tx
                     .arbitrate(
                         DepositActor::Worker,
@@ -414,19 +423,6 @@ pub(crate) async fn append_observation_port(
                         return Ok(Outcome::Accepted(receipt));
                     }
                     return Err(conflict(DepositBusinessRejection::DispositionConflict));
-                }
-                let leased: bool = sqlx::query_scalar(
-                    "SELECT EXISTS (
-                        SELECT 1 FROM public.mail_quarantine_rechecks
-                        WHERE quarantine_id = $1 AND state = 'leased'
-                          AND lease_until > clock_timestamp()
-                     )",
-                )
-                .bind(input.quarantine_id)
-                .fetch_one(writer.connection())
-                .await?;
-                if !leased {
-                    return Err(ConsignmentError::LeaseLost.into());
                 }
                 let linked_remote = super::quarantine::linked_remote_id(
                     input.quarantine_id,

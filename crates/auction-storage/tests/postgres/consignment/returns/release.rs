@@ -36,6 +36,7 @@ fn release(rts: Rts, byte: u8) -> ReleaseQuarantineCommand {
         request_hash: RequestHash::new([byte; 32]),
         request_id: None,
         auto_binding: None,
+        recheck: None,
     }
 }
 

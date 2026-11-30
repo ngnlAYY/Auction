@@ -90,6 +90,7 @@ impl DispatchService {
     ) -> Result<WriteStart, ConsignmentError> {
         let (command_id, request_hash) =
             encoding::mark_write_started(&attempt, claim_token, credential.as_ref());
+        let permit_credential = credential.clone();
         let command =
             MarkWriteStarted { command_id, request_hash, attempt, claim_token, credential };
         let outcome = match evidence {
@@ -102,7 +103,12 @@ impl DispatchService {
                 if receipt.work_id != attempt.delivery_id || receipt.fence != attempt.fence {
                     return Err(ConsignmentError::Unavailable);
                 }
-                let permit = PostPermit::new(receipt.work_id, attempt.delivery_id, receipt.fence);
+                let permit = PostPermit::new_with_credential(
+                    receipt.work_id,
+                    attempt.delivery_id,
+                    receipt.fence,
+                    permit_credential,
+                );
                 WriteStart::FirstCommitted { receipt, permit }
             }
             WriteStartOutcome::AlreadyCommitted(receipt) => WriteStart::AlreadyCommitted(receipt),

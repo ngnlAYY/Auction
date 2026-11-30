@@ -69,4 +69,8 @@ pub struct ApplyMailProofInput {
     pub validator_version: String,
     /// 证明摘要。
     pub proof_digest: [u8; 32],
+    /// 适配器签名 key ID；未签名时为空。
+    pub signature_key_id: String,
+    /// 适配器 HMAC-SHA256 标签；未签名时全零。
+    pub signature: [u8; 32],
 }

@@ -16,7 +16,16 @@ use super::mapping::{
     lock_command, map_postgres_credential, map_storage_error, map_write_error, parse_command,
     validate_delete_write, validate_import_write, validate_mutation_write,
 };
-use crate::database::storage_error_from;
+use crate::database::storage_error_from as raw_storage_error_from;
+
+/// 写事务的 begin/commit 同样保留可重试冲突分类；行操作由 mapping 的 map_storage_error 处理。
+fn storage_error_from(error: sqlx::Error, context: &'static str) -> ApplicationError {
+    if crate::database::observed_serialization_conflict(&error) {
+        return auction_application::core::CompetitionTransactionError::SerializationConflict
+            .into();
+    }
+    raw_storage_error_from(error, context)
+}
 
 pub(super) async fn import_postgres(
     store: &crate::database::DatabaseStore,

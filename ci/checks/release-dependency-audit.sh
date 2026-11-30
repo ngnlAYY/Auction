@@ -6,6 +6,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
+# 浅克隆没有历史 tag：不能把“无发布 tag”误判成可跳过审计。
+if [[ "$(git rev-parse --is-shallow-repository)" != "false" ]]; then
+	printf '%s\n' '需要完整 Git 历史与 tag；浅克隆下发布版本依赖审计不能跳过。' >&2
+	exit 1
+fi
+
 # 与 auction-release 的 tag 守卫同一口径；其他 tag（如临时标记）不代表已发布版本。
 # 与发布工作流采用相同的 tag 语法；有效的预发布版本也作为实际发布候选参与排序。
 release_pattern='^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$'

@@ -29,6 +29,12 @@ pub(super) async fn ensure_legacy_inbound(
     let key = &quarantine.mail_key;
     let external_mid = key.external_mid();
     let world_id = settlement_world_code(key.world());
+    // 物理邮件身份是 (world, external_mid)，与 mailbox_key 无关；先取 advisory 锁，
+    // 避免两个不同邮箱键在缺少既有行时同时插入。
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!("mail-original:{world_id}:{external_mid}"))
+        .execute(&mut *connection)
+        .await?;
     // 旧消费者的身份键只有 (world, external_mid) 与 mailbox 完成键。先按物理邮件找既有退件行；
     // 同世界同 MID 出现多条旧退件时无法确定原案，失败关闭而不是任选一条。
     let existing = sqlx::query(

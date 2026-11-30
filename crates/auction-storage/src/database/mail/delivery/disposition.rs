@@ -12,8 +12,9 @@ use auction_application::mail::{MailDeliveryCommand, MailDeliveryOperation, Mail
 use super::errors::MailDeliveryTransactionError;
 use crate::database::repository_error;
 
-/// 携带邮件资产处置的来源；入站邮件的退回/领取与结算退件的领取互相可见。
-const INTAKE_VISIBLE_ORIGINS: &[&str] = &["mail_intake", "settlement_return_action"];
+/// 携带邮件资产处置的来源；入站邮件的退回/领取与结算退件、恢复动作互相可见。
+const INTAKE_VISIBLE_ORIGINS: &[&str] =
+    &["mail_intake", "settlement_recovery_action", "settlement_return_action"];
 
 /// 结算退件 Take 与任何来源对同一邮件的领取或退回互斥。
 const RETURN_TAKE_EXCLUSIVE_ORIGINS: &[&str] =

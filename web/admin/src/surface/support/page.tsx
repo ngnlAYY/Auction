@@ -7,7 +7,7 @@ import type { AdminPlayerSupportBundleResponse } from "@auction/contracts/dto/ad
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
-import type { Result } from "@auction/web-shared/result";
+import { err, type Result } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -89,12 +89,13 @@ export function page(): JSX.Element {
       if (!supportQueryValid(current)) {
         return null;
       }
-      const result = await fetchPlayerSupport(
-        host,
-        current.user,
-        current.reference,
-        context.signal,
-      );
+      let result: Result<AdminPlayerSupportBundleResponse, string>;
+      try {
+        result = await fetchPlayerSupport(host, current.user, current.reference, context.signal);
+      } catch {
+        // 读取抛出时按稳定失败收尾；否则任务停在 stopped，页面会永久显示加载中。
+        result = err("network_error");
+      }
       if (!context.alive()) return null;
       return { query: current, result };
     },

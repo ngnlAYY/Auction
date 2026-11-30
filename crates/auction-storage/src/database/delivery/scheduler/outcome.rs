@@ -18,6 +18,12 @@ pub(super) async fn succeed_postgres(
     result: &DeliverySendResult,
     completed_at: Timestamp,
 ) -> Result<(), auction_application::core::RepositoryError> {
+    let payload_operation = claim.payload.get("operation").and_then(serde_json::Value::as_str);
+    let result_operation =
+        result.result_metadata.get("operation").and_then(serde_json::Value::as_str);
+    if !operation_matches(payload_operation, result_operation) {
+        return Err(repository_error("delivery成功结果的操作类型与claim不一致"));
+    }
     if claim.payload.get("operation").and_then(serde_json::Value::as_str) == Some("send")
         && !verified_sent_result(claim, result)
     {
@@ -378,4 +384,32 @@ fn verified_sent_result(claim: &DeliveryWorkClaim, result: &DeliverySendResult) 
             == Some(true)
         && result.result_metadata.get("proof").and_then(serde_json::Value::as_str)
             == Some("sent_exact_payload_v1")
+}
+
+/// 成功结果必须描述显式支持的冻结操作并与 claim 完全一致。缺失或未知的载荷操作一律失败
+/// 关闭：否则结果元数据自称 `send` 就能跳过 Send/旧 Return 证明，把资金推进到 `Sent`。
+fn operation_matches(payload_operation: Option<&str>, result_operation: Option<&str>) -> bool {
+    match payload_operation {
+        Some(operation @ ("send" | "take" | "return")) => result_operation == Some(operation),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::operation_matches;
+
+    #[test]
+    fn success_requires_an_explicit_matching_operation() {
+        for operation in ["send", "take", "return"] {
+            assert!(operation_matches(Some(operation), Some(operation)));
+            assert!(!operation_matches(Some(operation), None));
+            assert!(!operation_matches(Some(operation), Some("other")));
+        }
+        for unsupported in ["", "forward", "SEND"] {
+            assert!(!operation_matches(Some(unsupported), Some("send")), "{unsupported}");
+        }
+        assert!(!operation_matches(None, Some("send")), "缺失冻结操作不能借结果元数据冒充 Send");
+        assert!(!operation_matches(None, None), "缺失操作始终失败关闭");
+    }
 }

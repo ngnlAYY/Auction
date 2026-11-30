@@ -6,11 +6,14 @@ use auction_web_shared::{AsyncState, AsyncStateKind, QueryWriteMode, Time};
 use dioxus::prelude::*;
 
 use super::{
-    PageKey, PublicPageClampError, PublicPager, public_page_matches, public_page_within_offset,
-    update_public_page_size, update_public_query_state, use_content_loading,
-    use_public_page_bounds, use_public_query_state,
+    PageKey, PublicPageClampError, PublicPager, public_page_matches,
+    public_page_within_offset_bounded, update_public_page_size, update_public_query_state,
+    use_content_loading, use_public_page_bounds_bounded, use_public_query_state,
 };
 use crate::api::{BlacklistEntry, BlacklistPage, fetch_blacklist};
+
+/// 黑名单接口接受的最大偏移；分页器与请求门禁都必须使用同一上限。
+const BLACKLIST_MAX_PAGE_OFFSET: i64 = i32::MAX as i64;
 
 pub(super) fn page() -> Element {
     let mut refresh_generation = use_context::<Signal<u64>>();
@@ -20,14 +23,22 @@ pub(super) fn page() -> Element {
     let page_number = use_memo(move || query_state_signal.read().page.max(1));
     let page_size = use_memo(move || query_state_signal.read().page_size);
     // 越界页码先交给公共编号页纠偏，避免发出必然 400 且错误页无法自行纠正的请求。
-    let bounds = use_public_page_bounds(query_state_signal, "/blacklist", |query| {
-        [(PageKey::Page, query.page_size)]
-    });
+    // 黑名单接口允许比 10,000 更大的偏移，纠偏与请求门禁共用这一上限。
+    let bounds = use_public_page_bounds_bounded(
+        query_state_signal,
+        "/blacklist",
+        BLACKLIST_MAX_PAGE_OFFSET,
+        |query| [(PageKey::Page, query.page_size)],
+    );
     let blacklist = use_resource(move || {
         let _ = refresh_generation();
         let requested = (page_number(), page_size());
         async move {
-            if !public_page_within_offset(requested.0, requested.1) {
+            if !public_page_within_offset_bounded(
+                requested.0,
+                requested.1,
+                BLACKLIST_MAX_PAGE_OFFSET,
+            ) {
                 return None;
             }
             let result = fetch_blacklist(requested.0, requested.1).await;
@@ -127,7 +138,7 @@ fn BlacklistTable(
                     total: Some(page.total),
                     has_more: false,
                     label: t!("page-blacklist-title"),
-                    max_offset: Some(i64::from(i32::MAX)),
+                    max_offset: Some(BLACKLIST_MAX_PAGE_OFFSET),
                     on_page_change,
                     on_page_clamp,
                     report_clamp_failure: true,

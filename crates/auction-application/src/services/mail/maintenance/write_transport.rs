@@ -11,7 +11,7 @@ use super::frozen_manifest::{
     ConsignmentSentUnprovenReason,
 };
 use crate::ports::consignment::{
-    ConsignmentError, ConsignmentFuture, DispositionAction, PostPermit,
+    ConsignmentError, ConsignmentFuture, DispositionAction, DispositionProofSignature, PostPermit,
 };
 
 /// 4D1 证明未暴露独立观察 UUID 时，以证明摘要与签收状态派生稳定观察身份。
@@ -89,23 +89,28 @@ pub struct ConsignmentDispositionProof {
     observation_id: Uuid,
     validator_version: String,
     proof_digest: [u8; 32],
+    signature: Option<DispositionProofSignature>,
     signed: bool,
 }
 
 impl ConsignmentDispositionProof {
     /// 由 4D1 适配器构造。`signed` 必须严格等于 `DispositionProof::into_signed().is_some()`，
     /// 适配器不得依据状态码、页面文本或自身判断另行填写；该等价关系由集成测试钉住。
+    ///
+    /// `signature` 是适配器在计算 `proof_digest` 同一点用当前密钥产生的 HMAC；未配置签名密钥
+    /// 时为空，存储会按证据不足隔离，绝不放行为已证明。
     pub fn from_adapter(
         action: DispositionAction,
         observation_id: Uuid,
         validator_version: String,
         proof_digest: [u8; 32],
+        signature: Option<DispositionProofSignature>,
         signed: bool,
     ) -> Result<Self, ConsignmentError> {
         if observation_id.is_nil() || validator_version.is_empty() || proof_digest == [0; 32] {
             return Err(ConsignmentError::InvalidDepositRequest);
         }
-        Ok(Self { action, observation_id, validator_version, proof_digest, signed })
+        Ok(Self { action, observation_id, validator_version, proof_digest, signature, signed })
     }
 
     /// 动作。
@@ -118,13 +123,14 @@ impl ConsignmentDispositionProof {
         self.observation_id
     }
 
-    /// 只有已签收证明可转成授权包装。
+    /// 只有已签收证明可转成授权包装；签名缺失也交给存储隔离，不能在此静默降级。
     pub fn into_signed(self) -> Option<SignedConsignmentProof> {
         self.signed.then_some(SignedConsignmentProof {
             action: self.action,
             observation_id: self.observation_id,
             validator_version: self.validator_version,
             proof_digest: self.proof_digest,
+            signature: self.signature,
         })
     }
 }
@@ -137,6 +143,10 @@ impl fmt::Debug for ConsignmentDispositionProof {
             .field("observation_id", &self.observation_id)
             .field("validator_version", &self.validator_version)
             .field("proof_digest", &self.proof_digest)
+            .field(
+                "signature_key_id",
+                &self.signature.as_ref().map(DispositionProofSignature::key_id),
+            )
             .field("signed", &self.signed)
             .finish()
     }
@@ -149,6 +159,7 @@ pub struct SignedConsignmentProof {
     observation_id: Uuid,
     validator_version: String,
     proof_digest: [u8; 32],
+    signature: Option<DispositionProofSignature>,
 }
 
 impl SignedConsignmentProof {
@@ -170,6 +181,16 @@ impl SignedConsignmentProof {
     /// 证明摘要。
     pub const fn proof_digest(&self) -> [u8; 32] {
         self.proof_digest
+    }
+
+    /// 适配器签名 key ID；未签名时为空。
+    pub fn signature_key_id(&self) -> Option<&str> {
+        self.signature.as_ref().map(DispositionProofSignature::key_id)
+    }
+
+    /// 适配器 HMAC-SHA256 标签；未签名时为空。
+    pub fn signature(&self) -> Option<&[u8; 32]> {
+        self.signature.as_ref().map(DispositionProofSignature::mac)
     }
 }
 

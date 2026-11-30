@@ -81,8 +81,31 @@ pub(super) async fn return_to_seller(
     .fetch_optional(&mut **transaction)
     .await
     .map_err(map_sql_error)?;
-    // 义务已存在说明上一轮已完成收口；保持幂等。
-    let _ = inserted;
+    // 冲突目标可能被另一条同业务键的 withdrawn_return 占用；必须核对它就是本次确定性义务。
+    match inserted {
+        Some(id) if id == obligation_id => {}
+        Some(_) => return Err(RecoveryCommandError::StaleState),
+        None => {
+            let existing: Option<(Uuid, Option<Uuid>, i64, i64)> = sqlx::query_as(
+                "SELECT id, equipment_id, amount, carrier_credit
+                 FROM public.settlement_obligations
+                 WHERE auction_id = $1 AND lot_id = $2 AND obligation_kind = 'withdrawn_return'
+                 FOR UPDATE",
+            )
+            .bind(auction_id)
+            .bind(lot_id)
+            .fetch_optional(&mut **transaction)
+            .await
+            .map_err(map_sql_error)?;
+            let Some((id, equipment, amount, carrier)) = existing else {
+                return Err(RecoveryCommandError::StaleState);
+            };
+            if id != obligation_id || equipment != Some(equipment_id) || amount != 0 || carrier != 0
+            {
+                return Err(RecoveryCommandError::StaleState);
+            }
+        }
+    }
 
     // 原 COD 投递在退件到达前被重新排队、因恢复接管而停在待发（当前 fence 从未进入发送围栏）时，
     // 同事务终结为 `failed/recovery_superseded`；随后的 `cod_returned` 处置落在终结后的 fence 上。

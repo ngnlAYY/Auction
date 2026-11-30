@@ -1,8 +1,12 @@
 //! MoogleMail 远端消息到 Worker poll envelope 的安全字段映射。
 
 use auction_application::mail::MailDisplaySnapshot;
-use auction_integrations::mooglemail::{MoogleMailPageMessage, into_application_message};
-use auction_jobs::{MailPollConsignmentCandidate, MailPollFetchedMessage};
+use auction_integrations::mooglemail::{
+    MoogleMailError, MoogleMailErrorCategory, MoogleMailOperation, MoogleMailPageMessage,
+    MoogleMailWorld, into_application_message,
+};
+use auction_jobs::{MailPollConsignmentCandidate, MailPollFetchedMessage, MailPollQuarantine};
+use auction_time::Timestamp;
 use uuid::Uuid;
 
 pub(super) fn map_mooglemail_message(
@@ -37,7 +41,26 @@ pub(super) fn map_mooglemail_message(
     let cod = message.cod;
     let returnable = message.returnable;
     let claimable = message.claimable;
-    let business = into_application_message(message, mailbox_key)?;
+    // 转换失败前冻结身份摘要；正文、发件人与附件 key 不进入隔离记录。
+    let summary = EnvelopeSummary {
+        external_mail_id: external_mail_id.clone(),
+        world: message.world,
+        received_at,
+        content_digest,
+        attachment_count,
+    };
+    let business = match into_application_message(message, mailbox_key) {
+        Ok(business) => business,
+        Err(error)
+            if !error.temporary
+                && error.category == MoogleMailErrorCategory::ProtocolDrift
+                && consignment_candidate.is_none() =>
+        {
+            return summary.quarantine();
+        }
+        // 已有寄售观察时不能以隔离记录替换候选证据；继续整页失败，保留候选供下一轮核对。
+        Err(error) => return Err(error),
+    };
     let headers_present = !business.sender.is_empty() && !business.subject.is_empty();
     let sender = headers_present.then(|| business.sender.clone());
     let message_display =
@@ -56,8 +79,50 @@ pub(super) fn map_mooglemail_message(
         returnable,
         claimable,
         consignment_candidate,
+        quarantine: None,
         business: Some(business),
     })
+}
+
+/// 转换失败前可安全持久化的最小身份摘要；不含正文、发件人或附件 key。
+struct EnvelopeSummary {
+    external_mail_id: String,
+    world: MoogleMailWorld,
+    received_at: Timestamp,
+    content_digest: [u8; 32],
+    attachment_count: u32,
+}
+
+impl EnvelopeSummary {
+    /// 仅当身份、世界、时间与非零摘要都能满足入站持久化边界时才转成隔离邮件；
+    /// 否则维持整页协议失败，绝不越过无法可靠持久化的游标。
+    fn quarantine(self) -> Result<MailPollFetchedMessage, MoogleMailError> {
+        let world_id = self.world.as_str();
+        if !auction_domain::valid_text(&self.external_mail_id, 256)
+            || !matches!(world_id, "main" | "isekai")
+            || self.received_at.timestamp_nanos_opt().is_none()
+            || self.content_digest == [0; 32]
+        {
+            return Err(MoogleMailError::protocol_drift(MoogleMailOperation::Detail, self.world));
+        }
+        Ok(MailPollFetchedMessage {
+            external_mail_id: self.external_mail_id,
+            world_id: world_id.to_owned(),
+            received_at: self.received_at,
+            sender: None,
+            subject: String::new(),
+            message_display: None,
+            content_digest: self.content_digest,
+            attachment_count: self.attachment_count.min(1000),
+            credits: 0,
+            cod: 0,
+            returnable: false,
+            claimable: false,
+            consignment_candidate: None,
+            quarantine: Some(MailPollQuarantine::EnvelopeProtocolDrift),
+            business: None,
+        })
+    }
 }
 
 /// 无通用解析结果的候选：摘要字段取自宽容观察；业务 envelope 缺席，下游只能走寄售事务。
@@ -84,6 +149,7 @@ fn map_unparsed_candidate(
         returnable: false,
         claimable: false,
         consignment_candidate: Some(mapped),
+        quarantine: None,
         business: None,
     })
 }
@@ -123,4 +189,75 @@ fn map_consignment_candidate(
         raw_count: observation_details.reported_attachment_count,
         legacy_evidence: observation_details.legacy_return_evidence(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_integrations::mooglemail::{
+        MoogleMailMessage, MoogleMailPageMessage, MoogleMailWorld,
+    };
+    use auction_jobs::MailPollQuarantine;
+    use auction_time::Timestamp;
+
+    use super::map_mooglemail_message;
+
+    fn envelope(external_mail_id: &str) -> MoogleMailMessage {
+        MoogleMailMessage {
+            external_mail_id: external_mail_id.to_owned(),
+            world: MoogleMailWorld::Main,
+            received_at: Timestamp::from_timestamp(1_800_000_000, 0).unwrap(),
+            sender: "Player".to_owned(),
+            subject: "auction".to_owned(),
+            body: "body".to_owned(),
+            credits: 0,
+            cod: 0,
+            attachments: Vec::new(),
+            returnable: true,
+            claimable: true,
+        }
+    }
+
+    #[test]
+    fn unmappable_envelope_becomes_quarantine_instead_of_failing_page() {
+        // COD 邮件没有任何资产会在 envelope 校验中失败，但身份、时间与摘要仍然可用。
+        let message = MoogleMailMessage { cod: 5, ..envelope("1001") };
+        let expected_digest = message.content_digest();
+        let mapped = map_mooglemail_message(
+            MoogleMailPageMessage::Legacy(message),
+            "mailbox-main".to_owned(),
+        )
+        .expect("可用身份必须转为隔离消息，而不是丢弃整页");
+        assert_eq!(mapped.quarantine, Some(MailPollQuarantine::EnvelopeProtocolDrift));
+        assert!(mapped.business.is_none());
+        assert_eq!(mapped.external_mail_id, "1001");
+        assert_eq!(mapped.world_id, "main");
+        assert_eq!(mapped.content_digest, expected_digest);
+        assert!(mapped.sender.is_none() && mapped.subject.is_empty());
+        assert!(mapped.consignment_candidate.is_none());
+    }
+
+    #[test]
+    fn unmappable_envelope_with_invalid_identity_still_fails_page() {
+        let message = MoogleMailMessage { cod: 5, ..envelope("") };
+        assert!(
+            map_mooglemail_message(
+                MoogleMailPageMessage::Legacy(message),
+                "mailbox-main".to_owned()
+            )
+            .is_err(),
+            "不可持久化的身份不能被隔离越过"
+        );
+    }
+
+    #[test]
+    fn valid_envelope_keeps_normal_mapping() {
+        let mapped = map_mooglemail_message(
+            MoogleMailPageMessage::Legacy(envelope("1002")),
+            "mailbox-main".to_owned(),
+        )
+        .unwrap();
+        assert!(mapped.quarantine.is_none());
+        assert!(mapped.business.is_some());
+        assert_eq!(mapped.external_mail_id, "1002");
+    }
 }

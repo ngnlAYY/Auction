@@ -2,7 +2,7 @@
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 
 use toml::Value;
 use uuid::Uuid;
@@ -54,6 +54,11 @@ fn first_run_and_legacy_common_template_load_with_consignment_disabled() {
     fs::DirBuilder::new().mode(0o700).create(&directory).unwrap();
     let config_dir = directory.join("config");
     fixture().write_to(&config_dir).unwrap();
+    assert_eq!(
+        fs::metadata(&config_dir).unwrap().mode() & 0o777,
+        0o750,
+        "published config directory must be traversable by the service account"
+    );
     let common_path = config_dir.join("common.toml");
     let mut common: toml::Table =
         toml::from_str(&fs::read_to_string(&common_path).unwrap()).unwrap();

@@ -18,7 +18,8 @@ pub(crate) const DATABASE_ADVISORY_LOCK_PREFIX: &str = "auction-postgres-databas
 /// guard 存活期间同一数据库的其他 Auction 重建命令不能越过预检；外部管理员仍须遵守同一维护窗口，
 /// advisory lock 不能替代部署停机和权限隔离。
 pub struct PostgresDatabaseRebuildGuard {
-    connection: PgConnection,
+    /// 破坏性序列可能被移入独立任务；只有任务完成并交回连接后才恢复。
+    connection: Option<PgConnection>,
     preflight: PostgresRebuildPreflight,
     definition: TargetDatabaseDefinition,
 }
@@ -57,7 +58,11 @@ impl PostgresDatabaseRebuildGuard {
         let collected =
             collect_state(&mut connection, confirmed_database_name, advisory_lock_acquired).await?;
         require_safe_preflight(&collected.preflight)?;
-        Ok(Self { connection, preflight: collected.preflight, definition: collected.definition })
+        Ok(Self {
+            connection: Some(connection),
+            preflight: collected.preflight,
+            definition: collected.definition,
+        })
     }
 
     /// 返回已持锁的只读预检证据。
@@ -69,8 +74,14 @@ impl PostgresDatabaseRebuildGuard {
     /// DROP/CREATE DATABASE 都不能放入事务；调用方必须检查错误中的 database_dropped/
     /// database_recreated，并保持全部应用角色停止直到完成后置验证。
     pub async fn recreate_empty(&mut self) -> Result<PostgresRebuildResult, PostgresRebuildError> {
-        let current =
-            collect_state(&mut self.connection, &self.preflight.target_database_name, true).await?;
+        let Some(connection) = self.connection.as_mut() else {
+            return Err(PostgresRebuildError::Interrupted {
+                stage: "guard_connection",
+                database_dropped: None,
+                database_recreated: None,
+            });
+        };
+        let current = collect_state(connection, &self.preflight.target_database_name, true).await?;
         require_safe_preflight(&current.preflight)?;
         if current.definition != self.definition
             || current.preflight.target_database_oid != self.preflight.target_database_oid
@@ -88,29 +99,123 @@ impl PostgresDatabaseRebuildGuard {
         )?;
         let database_identifier = quote_identifier(&self.preflight.target_database_name);
         let drop_sql = format!("DROP DATABASE {database_identifier} WITH (FORCE)");
-        sqlx::query(AssertSqlSafe(drop_sql)).execute(&mut self.connection).await.map_err(
-            |source| PostgresRebuildError::Mutation {
-                stage: "drop_database",
-                // 响应丢失时 DROP 可能已经提交；此处没有独立 catalog 证明，必须保留未知结果。
+        let disallow_sql =
+            format!("ALTER DATABASE {database_identifier} WITH ALLOW_CONNECTIONS false");
+        // 失败路径会尽力恢复 ALLOW_CONNECTIONS；进程在禁用准入与 DROP 之间被杀时，目标库
+        // 保持数据完整但拒绝新连接，须由维护人员显式恢复后再重试重建。
+        let allow_sql = format!("ALTER DATABASE {database_identifier} WITH ALLOW_CONNECTIONS true");
+        let target_database_name = self.preflight.target_database_name.clone();
+        // DROP/CREATE 在独立任务内执行：调用方取消 recreate_empty 不会在 DROP 完成后、
+        // CREATE 完成前停下并释放连接；任务继续完成破坏性序列后才交付结果。
+        let Some(mut connection) = self.connection.take() else {
+            return Err(PostgresRebuildError::Interrupted {
+                stage: "guard_connection",
                 database_dropped: None,
-                database_recreated: Some(false),
-                source,
-            },
-        )?;
+                database_recreated: None,
+            });
+        };
+        let (connection, destructive) = tokio::task::spawn(async move {
+            // 先关闭新连接准入，再核对既有会话；预检的 active_sessions==0 不是原子保证。
+            if let Err(source) = sqlx::query(AssertSqlSafe(disallow_sql))
+                .execute(&mut connection)
+                .await
+            {
+                return (
+                    connection,
+                    Err(PostgresRebuildError::Mutation {
+                        stage: "disallow_target_connections",
+                        database_dropped: Some(false),
+                        database_recreated: Some(false),
+                        source,
+                    }),
+                );
+            }
+            let connected: Result<i64, sqlx::Error> = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_catalog.pg_stat_activity
+                 WHERE datname = $1 AND pid <> pg_backend_pid()",
+            )
+            .bind(&target_database_name)
+            .fetch_one(&mut connection)
+            .await;
+            match connected {
+                Ok(0) => {}
+                Ok(_) => {
+                    let _ = sqlx::query(AssertSqlSafe(allow_sql))
+                        .execute(&mut connection)
+                        .await;
+                    return (
+                        connection,
+                        Err(PostgresRebuildError::UnsafePreflight {
+                            reason: "target database accepted a session after the rebuild preflight",
+                        }),
+                    );
+                }
+                Err(source) => {
+                    let _ = sqlx::query(AssertSqlSafe(allow_sql))
+                        .execute(&mut connection)
+                        .await;
+                    return (
+                        connection,
+                        Err(PostgresRebuildError::Mutation {
+                            stage: "verify_target_connections_closed",
+                            database_dropped: Some(false),
+                            database_recreated: Some(false),
+                            source,
+                        }),
+                    );
+                }
+            }
+            if let Err(source) = sqlx::query(AssertSqlSafe(drop_sql))
+                .execute(&mut connection)
+                .await
+            {
+                let _ = sqlx::query(AssertSqlSafe(allow_sql))
+                    .execute(&mut connection)
+                    .await;
+                return (
+                    connection,
+                    Err(PostgresRebuildError::Mutation {
+                        stage: "drop_database",
+                        // 响应丢失时 DROP 可能已经提交；此处没有独立 catalog 证明，必须保留未知结果。
+                        database_dropped: None,
+                        database_recreated: Some(false),
+                        source,
+                    }),
+                );
+            }
+            let created = sqlx::query(AssertSqlSafe(create_sql))
+                .execute(&mut connection)
+                .await
+                .map_err(|source| PostgresRebuildError::Mutation {
+                    stage: "create_database",
+                    database_dropped: Some(true),
+                    database_recreated: None,
+                    source,
+                });
+            (connection, created.map(|_| ()))
+        })
+        .await
+        .map_err(|error| {
+            let _ = std::hint::black_box(error);
+            PostgresRebuildError::Interrupted {
+                stage: "drop_or_create_database",
+                database_dropped: None,
+                database_recreated: None,
+            }
+        })?;
+        self.connection = Some(connection);
+        destructive?;
 
-        sqlx::query(AssertSqlSafe(create_sql)).execute(&mut self.connection).await.map_err(
-            |source| PostgresRebuildError::Mutation {
-                stage: "create_database",
+        let Some(connection) = self.connection.as_mut() else {
+            return Err(PostgresRebuildError::Interrupted {
+                stage: "verify_recreated_database",
                 database_dropped: Some(true),
                 database_recreated: None,
-                source,
-            },
-        )?;
-
-        let recreated =
-            collect_state(&mut self.connection, &self.preflight.target_database_name, true)
-                .await
-                .map_err(|error| match error {
+            });
+        };
+        let recreated = collect_state(connection, &self.preflight.target_database_name, true)
+            .await
+            .map_err(|error| match error {
                 PostgresRebuildError::Query { source, .. } => PostgresRebuildError::Mutation {
                     stage: "verify_recreated_database",
                     database_dropped: Some(true),

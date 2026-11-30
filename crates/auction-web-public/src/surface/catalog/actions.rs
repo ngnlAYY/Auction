@@ -192,7 +192,9 @@ pub(crate) fn LiveCatalogActions(
             async move {
                 let (generation, snapshots) = request?;
                 let result = read_my_proxy(user_id, lot_id.clone()).await.and_then(|proxy| {
-                    if proxy.as_ref().is_some_and(|proxy| proxy.auction_id != auction_id) {
+                    if proxy.as_ref().is_some_and(|proxy| {
+                        proxy.auction_id != auction_id || proxy.lot_id != lot_id
+                    }) {
                         return Err("invalid_response".to_owned());
                     }
                     Ok(proxy)

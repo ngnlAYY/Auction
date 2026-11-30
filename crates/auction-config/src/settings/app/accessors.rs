@@ -1,5 +1,8 @@
 //! AppConfig 的非敏感 getter 和敏感值最小暴露边界。
 
+use std::sync::Arc;
+
+use auction_application::consignment::DispositionProofKeyRing;
 use auction_domain::DataKeyDomain;
 
 use super::model::AppConfig;
@@ -183,6 +186,11 @@ impl AppConfig {
             DataKeyDomain::Credential => &self.secrets.credential_previous_data_keys,
             DataKeyDomain::MailDiagnostics => &self.secrets.mail_diagnostics_previous_data_keys,
         }
+    }
+
+    /// 4D1 处置证明签名密钥环；未配置时返回 `None`，证明一律按证据不足隔离。
+    pub fn consignment_proof_signing_key_ring(&self) -> Option<Arc<DispositionProofKeyRing>> {
+        self.secrets.consignment_proof_signing.clone()
     }
 
     /// 判断 Admin 登录凭据是否成对配置，不暴露任何凭据内容。

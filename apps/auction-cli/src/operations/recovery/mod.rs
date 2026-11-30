@@ -188,6 +188,14 @@ async fn scan(
         .context("读取已发布论坛主题失败")?;
 
     let worlds = configured_mail_worlds(config)?;
+    if let Some(expectation) =
+        expectations.iter().find(|expectation| !worlds.contains(&expectation.world_id))
+    {
+        anyhow::bail!(
+            "待核对投递包含未启用世界 {}；请先恢复该世界的邮件配置后再执行人工对账",
+            expectation.world_id
+        );
+    }
     let client = auction_integrations::WorkerRemoteReadClient::new(
         config.worker_control_socket_path(),
         Duration::from_secs(WORKER_RECOVERY_SCAN_TIMEOUT_SECONDS),

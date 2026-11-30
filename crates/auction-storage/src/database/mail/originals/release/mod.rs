@@ -7,7 +7,6 @@ use auction_application::consignment::{
 use auction_domain::CommandId;
 use auction_domain::consignment::deposit::{ReleaseKind, ReleasePlan};
 use auction_time::Timestamp;
-use sqlx::Postgres;
 use uuid::Uuid;
 
 use super::disposition::{WorkSeed, create_work_in_tx, insert_final_decision};
@@ -15,15 +14,17 @@ use super::identity::{StoredQuarantine, load_quarantine, load_release};
 use super::observations::{self, StoredObservation};
 use super::reads::{release_facts, release_receipt_from_existing};
 use super::{Outcome, conflict, invariant, replay_receipt};
-use crate::database::TrackedTransaction;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::{DepositArbitration, DepositTarget};
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::deposit::repository::DepositRepository;
 use crate::database::consignment::returns::release_acquire;
-use crate::database::recovery::scheduler::RecoveryHandoff;
-use crate::database::settlement::fulfillment::consume_return_for_mail_in_tx;
+
+mod guard;
+mod handoff;
+use guard::{release_db_kind, same_equipment_set, same_user_set};
+pub(crate) use handoff::{handoff_recovery_return_in_tx, handoff_return_case_in_tx};
 
 pub(crate) async fn release_quarantine_port(
     repository: &DepositRepository,
@@ -70,6 +71,24 @@ pub(crate) async fn release_quarantine_port(
             let key = key.clone();
             Box::pin(async move {
                 tx.ensure_lock_set(&sellers, &equipment, std::slice::from_ref(&key))?;
+                // 系统自动解除只能由当前重检领取代行；Admin 解除没有领取围栏。
+                match input.recheck {
+                    Some(fence) => {
+                        if !super::recheck::recheck_lease_held(
+                            tx.connection(),
+                            input.quarantine_id,
+                            fence,
+                        )
+                        .await?
+                        {
+                            return Err(ConsignmentError::LeaseLost.into());
+                        }
+                    }
+                    None if input.auto_binding.is_some() => {
+                        return Err(ConsignmentError::LeaseLost.into());
+                    }
+                    None => {}
+                }
                 let arbitration = tx
                     .arbitrate(
                         input.actor.clone(),
@@ -112,6 +131,26 @@ pub(crate) async fn release_quarantine_port(
                     .await?;
                     let _ = writer.finish(receipt.clone(), now).await?;
                     return Ok(Outcome::Accepted(receipt));
+                }
+                // 预读锁集合只决定先取哪些锁；锁内按同一事务快照重读卖家映射与 RTS 原轮，
+                // 任一锁键变化都必须退出重新规划，不能沿用陈旧、不完整的锁集合继续解除。
+                let current_seller = super::quarantine::seller_by_name(
+                    writer.connection(),
+                    observation.sender.as_deref(),
+                )
+                .await?;
+                let (current_sellers, current_equipment) = super::rts_intake::release_lock_set(
+                    writer.connection(),
+                    input,
+                    &key,
+                    &observation,
+                    current_seller,
+                )
+                .await?;
+                if !same_user_set(&sellers, &current_sellers)
+                    || !same_equipment_set(&equipment, &current_equipment)
+                {
+                    return Err(ConsignmentError::Unavailable.into());
                 }
                 let linked: Option<i64> = sqlx::query_scalar(
                     "SELECT quarantine_version FROM public.mail_envelope_observations
@@ -298,17 +337,6 @@ async fn release_normal(
     Ok(Outcome::Accepted(receipt))
 }
 
-fn release_db_kind(kind: ReleaseKind) -> &'static str {
-    match kind {
-        ReleaseKind::Accept => "accepted",
-        ReleaseKind::Return => "return_decided",
-        ReleaseKind::ArchiveEmpty => "archived_empty",
-        ReleaseKind::AcquireReturn => "acquire_return",
-        ReleaseKind::AuctionReturnCase => "auction_return_case",
-        ReleaseKind::AuctionRecoveryReturn => "auction_recovery_return",
-    }
-}
-
 async fn release_to_return_case(
     mut writer: crate::database::consignment::commands::DepositWriter<'_, '_, '_>,
     command: &ReleaseQuarantineCommand,
@@ -469,117 +497,4 @@ async fn persist_owner_release(
         return Err(conflict(DepositBusinessRejection::DispositionConflict));
     }
     Ok(())
-}
-
-/// 交还原拍卖退件案件：复用旧消费者的事务内写入链，返回可空义务与原证据引用。
-pub(crate) async fn handoff_return_case_in_tx(
-    transaction: &mut TrackedTransaction<'_, Postgres>,
-    return_mail_id: Uuid,
-    observation_id: Uuid,
-    now: Timestamp,
-) -> Result<ReturnCaseHandoff, ConsignmentError> {
-    if !observation_matches_inbound(transaction, observation_id, return_mail_id)
-        .await
-        .map_err(WriteError::into_application)?
-    {
-        return Err(ConsignmentError::Unavailable);
-    }
-    let consumption = consume_return_for_mail_in_tx(transaction, return_mail_id, now)
-        .await
-        .map_err(ConsignmentError::from)?;
-    Ok(ReturnCaseHandoff {
-        obligation_id: consumption.obligation_id,
-        return_evidence_id: return_mail_id,
-    })
-}
-
-/// 交还原拍卖恢复流程：只写唯一接管引用，等待旧消费者在下一事务分类与消费。
-pub(crate) async fn handoff_recovery_return_in_tx(
-    transaction: &mut TrackedTransaction<'_, Postgres>,
-    return_mail_id: Uuid,
-    recovery_id: Uuid,
-    obligation_id: Uuid,
-    observation_id: Uuid,
-    now: Timestamp,
-) -> Result<RecoveryHandoff, ConsignmentError> {
-    crate::database::recovery::scheduler::handoff_recovery_return_in_tx(
-        transaction,
-        return_mail_id,
-        recovery_id,
-        obligation_id,
-        observation_id,
-        now,
-    )
-    .await
-    .map_err(ConsignmentError::from)
-}
-
-/// 隔离解除引用的观察必须与退件入站邮件同世界、同 MID；若旧链路已建立 K 映射，认证 Bot 也必须
-/// 一致。没有映射时沿用 E1 的旧直达兼容，不以 Bot UID 缺失拒绝。
-async fn observation_matches_inbound(
-    transaction: &mut TrackedTransaction<'_, Postgres>,
-    observation_id: Uuid,
-    return_mail_id: Uuid,
-) -> Result<bool, WriteError> {
-    sqlx::query_scalar(
-        "SELECT EXISTS (
-             SELECT 1
-             FROM public.mail_envelope_observations AS observation
-             JOIN public.inbound_mail AS inbound
-               ON inbound.id = $2
-              AND inbound.world_id = observation.world_id
-              AND inbound.external_mail_id = observation.external_mid
-             LEFT JOIN public.mail_original_links AS link ON link.inbound_id = inbound.id
-             WHERE observation.id = $1
-               AND (link.bot_uid IS NULL OR link.bot_uid = observation.bot_uid)
-         )",
-    )
-    .bind(observation_id)
-    .bind(return_mail_id)
-    .fetch_one(&mut **transaction)
-    .await
-    .map_err(WriteError::from)
-}
-
-/// 原案件交接返回的原 owner 引用。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ReturnCaseHandoff {
-    /// 可空义务 UUID。
-    pub(crate) obligation_id: Option<Uuid>,
-    /// 原退件证据 UUID。
-    pub(crate) return_evidence_id: Uuid,
-}
-
-#[cfg(feature = "test-db")]
-impl DepositRepository {
-    /// PG 测试入口：直接调用原案件交接原语；成功返回可空义务，失败返回诊断文本。
-    pub async fn test_handoff_return_case(
-        &self,
-        return_mail_id: Uuid,
-        observation_id: Uuid,
-    ) -> Result<Option<Uuid>, String> {
-        use sqlx::Connection as _;
-
-        let mut connection =
-            self.store().pool().acquire().await.map_err(|error| format!("{error:?}"))?;
-        let transaction = connection.begin().await.map_err(|error| format!("{error:?}"))?;
-        let mut tracked = TrackedTransaction::borrowed(transaction);
-        match handoff_return_case_in_tx(
-            &mut tracked,
-            return_mail_id,
-            observation_id,
-            Timestamp::now(),
-        )
-        .await
-        {
-            Ok(handoff) => {
-                tracked.commit().await.map_err(|error| format!("{error:?}"))?;
-                Ok(handoff.obligation_id)
-            }
-            Err(error) => {
-                tracked.rollback().await.map_err(|error| format!("{error:?}"))?;
-                Err(error.to_string())
-            }
-        }
-    }
 }

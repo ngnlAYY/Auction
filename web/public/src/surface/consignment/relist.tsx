@@ -150,13 +150,18 @@ function Relist(props: {
     });
   }
 
-  // 账本回执是首次决定：重列回执必须回答原记录，确定拒绝按原状态与码结案；答非所问保留记录。
+  // 账本回执是首次决定：重列回执必须回答原记录，确定拒绝也要核对命令 ID；答非所问保留记录。
   function settleReceipt(record: Pending, receipt: OwnedCommandReceiptV2) {
     if (receipt.operation !== "relist") {
       error.set(INVALID_RECEIPT);
       return;
     }
     if (receipt.disposition === "rejected") {
+      // 拒绝回执没有挂单 ID，但带命令 ID；别的命令的拒绝不能结案本记录。
+      if (receipt.command_id !== record.command_id) {
+        error.set(INVALID_RECEIPT);
+        return;
+      }
       if (clear()) error.set({ status: receipt.http_status, code: receipt.code });
     } else if (
       !relistReceiptMatches(receipt, record.listing_id, {

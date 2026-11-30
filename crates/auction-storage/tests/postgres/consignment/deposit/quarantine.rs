@@ -1,9 +1,10 @@
 //! 4C 前缀 CAS、第 4 期 acquire_return 与两个旧 owner 失败关闭的 PG 行为。
 
 use auction_application::consignment::{
-    AdminDepositAction, AdminDepositQuery, AppendQuarantineObservationCommand, ConsignmentError,
-    DepositActor, DepositBusinessRejection, DepositCommandService, DepositRead, EnvelopeStore,
-    ObservationReceipt, QuarantineState, RecheckQuarantineCommand, ReleaseQuarantineCommand,
+    AdminDepositAction, AdminDepositQuery, AppendQuarantineObservationCommand, AutoReleaseBinding,
+    ConsignmentError, DepositActor, DepositBusinessRejection, DepositCommandService, DepositRead,
+    EnvelopeStore, ObservationReceipt, QuarantineState, RecheckQuarantineCommand,
+    ReleaseQuarantineCommand,
 };
 use auction_application::core::RequestHash;
 use auction_application::mail::{
@@ -18,10 +19,31 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use super::envelopes::{observation, quarantine_command, repository, seed_base, worker_command};
+use super::support::claim_fence;
 use crate::support::TestDatabase;
 
 fn at(value: &str) -> auction_time::Timestamp {
     auction_time::Timestamp::parse_from_rfc3339(value).expect("固定时刻")
+}
+
+/// 读取当前在租重检工作的围栏；用于模拟同一领取者的后续命令。
+async fn current_fence(
+    pool: &sqlx::PgPool,
+    quarantine_id: Uuid,
+) -> auction_application::consignment::QuarantineRecheckFence {
+    let row = sqlx::query(
+        "SELECT id, lease_token, fence FROM public.mail_quarantine_rechecks
+         WHERE quarantine_id = $1 AND state = 'leased'",
+    )
+    .bind(quarantine_id)
+    .fetch_one(pool)
+    .await
+    .expect("读取在租重检");
+    auction_application::consignment::QuarantineRecheckFence {
+        work_id: row.get("id"),
+        claim_token: row.get("lease_token"),
+        fence: u64::try_from(row.get::<i64, _>("fence")).expect("围栏"),
+    }
 }
 
 fn release_request(
@@ -43,6 +65,7 @@ fn release_request(
         request_hash,
         request_id: None,
         auto_binding: None,
+        recheck: None,
     }
 }
 
@@ -163,6 +186,7 @@ async fn append_release_observation_with(
             observed_at: at("2026-01-01T05:00:00Z"),
             observation,
             evidence_ref: None,
+            recheck: claim_fence(&_claim),
         })
         .await
         .expect("追加补证观察");
@@ -357,6 +381,7 @@ async fn postgres_first_observation_replay_keeps_first_quarantine_version() {
             observed_at: at("2026-01-01T05:00:00Z"),
             observation: first_observation.clone(),
             evidence_ref: None,
+            recheck: claim_fence(&_claim),
         })
         .await
         .expect("追加 A");
@@ -375,6 +400,7 @@ async fn postgres_first_observation_replay_keeps_first_quarantine_version() {
             observed_at: at("2026-01-01T06:00:00Z"),
             observation: second_observation,
             evidence_ref: None,
+            recheck: claim_fence(&_claim),
         })
         .await
         .expect("追加 B");
@@ -388,6 +414,7 @@ async fn postgres_first_observation_replay_keeps_first_quarantine_version() {
             observed_at: at("2026-01-01T05:00:00Z"),
             observation: first_observation,
             evidence_ref: None,
+            recheck: claim_fence(&_claim),
         })
         .await
         .expect("以新命令重放 A");
@@ -589,6 +616,7 @@ async fn postgres_release_quarantine_return_commits_one_owner_and_replays() {
             request_hash,
             request_id: None,
             auto_binding: None,
+            recheck: None,
         })
         .await
         .expect("解除并整封退回");
@@ -604,6 +632,7 @@ async fn postgres_release_quarantine_return_commits_one_owner_and_replays() {
             request_hash,
             request_id: None,
             auto_binding: None,
+            recheck: None,
         })
         .await
         .expect("同命令重放");
@@ -619,6 +648,7 @@ async fn postgres_release_quarantine_return_commits_one_owner_and_replays() {
             request_hash: RequestHash::new([44; 32]),
             request_id: None,
             auto_binding: None,
+            recheck: None,
         })
         .await
         .expect("相容重放返回原 owner");
@@ -634,6 +664,7 @@ async fn postgres_release_quarantine_return_commits_one_owner_and_replays() {
             request_hash: RequestHash::new([45; 32]),
             request_id: None,
             auto_binding: None,
+            recheck: None,
         })
         .await;
     assert!(conflict.is_err());
@@ -940,6 +971,7 @@ async fn postgres_quarantine_read_reports_total_release_and_fails_closed() {
             request_hash: RequestHash::new([51; 32]),
             request_id: None,
             auto_binding: None,
+            recheck: None,
         })
         .await
         .expect("解除");
@@ -993,6 +1025,11 @@ async fn postgres_append_without_active_recheck_lease_is_rejected() {
             observed_at: at("2026-01-01T06:00:00Z"),
             observation: observation(true),
             evidence_ref: None,
+            recheck: auction_application::consignment::QuarantineRecheckFence {
+                work_id: Uuid::new_v4(),
+                claim_token: Uuid::new_v4(),
+                fence: 1,
+            },
         })
         .await
         .expect_err("没有在租重检工作时不能追加");
@@ -1011,6 +1048,117 @@ async fn postgres_append_without_active_recheck_lease_is_rejected() {
 }
 
 #[tokio::test]
+async fn postgres_append_rejects_foreign_recheck_claim() {
+    let database = TestDatabase::create().await.expect("克隆模板库");
+    let runtime = database.store().await.expect("运行账号");
+    let pool = runtime.postgres_pool();
+    seed_base(pool).await;
+    let repository = repository(&database).await;
+    let first = repository
+        .decide_envelope(quarantine_command(worker_command("quarantine-foreign-claim")))
+        .await
+        .expect("首次隔离");
+    let quarantine = first.quarantine.expect("隔离引用");
+    let claim = repository
+        .claim_due(
+            "quarantine-worker".to_owned(),
+            at("2099-01-01T00:00:00Z"),
+            at("2099-01-02T00:00:00Z"),
+        )
+        .await
+        .expect("领取重检")
+        .expect("应有重检工作");
+    let mut foreign = claim_fence(&claim);
+    foreign.claim_token = Uuid::new_v4();
+    let error = repository
+        .append_quarantine_observation(AppendQuarantineObservationCommand {
+            command_id: worker_command("append-foreign-claim"),
+            request_hash: RequestHash::new([53; 32]),
+            quarantine_id: quarantine.quarantine_id,
+            remote_observation_id: "foreign-claim".to_owned(),
+            observed_at: at("2026-01-01T06:00:00Z"),
+            observation: observation(true),
+            evidence_ref: None,
+            recheck: foreign,
+        })
+        .await
+        .expect_err("外来领取不能追加");
+    assert_eq!(error, auction_application::consignment::ConsignmentError::LeaseLost);
+    let facts: (i64, i64) = sqlx::query_as(
+        "SELECT q.version,
+                (SELECT count(*) FROM public.mail_envelope_observations
+                 WHERE quarantine_id=q.id)
+         FROM public.mail_quarantines AS q WHERE q.id=$1",
+    )
+    .bind(quarantine.quarantine_id)
+    .fetch_one(pool)
+    .await
+    .expect("读取零追加事实");
+    assert_eq!(facts, (1, 1));
+}
+
+#[tokio::test]
+async fn postgres_auto_release_requires_current_recheck_claim() {
+    let database = TestDatabase::create().await.expect("克隆模板库");
+    let runtime = database.store().await.expect("运行账号");
+    let pool = runtime.postgres_pool();
+    seed_base(pool).await;
+    let repository = repository(&database).await;
+    let first = repository
+        .decide_envelope(quarantine_command(worker_command("quarantine-auto-claim")))
+        .await
+        .expect("首次隔离");
+    let quarantine = first.quarantine.expect("隔离引用");
+    let observation_id =
+        append_release_observation(&repository, pool, quarantine.quarantine_id, 1).await;
+    let current = current_fence(pool, quarantine.quarantine_id).await;
+    let release = |recheck, byte: u8| ReleaseQuarantineCommand {
+        command_id: CommandId::from_uuid(Uuid::new_v4()),
+        actor: DepositActor::System,
+        quarantine_id: quarantine.quarantine_id,
+        expected_version: 2,
+        observation_id,
+        proposed_kind: ReleaseKind::Return,
+        request_hash: RequestHash::new([byte; 32]),
+        request_id: None,
+        auto_binding: Some(AutoReleaseBinding {
+            observation_digest: [0x6a; 32],
+            source_ref: "legacy-auction-owner:seller_payout".to_owned(),
+        }),
+        recheck,
+    };
+    let error = repository
+        .release_quarantine(release(None, 91))
+        .await
+        .expect_err("系统自动解除不能缺少领取围栏");
+    assert_eq!(error, auction_application::consignment::ConsignmentError::LeaseLost);
+    let mut foreign = current;
+    foreign.fence += 1;
+    let error = repository
+        .release_quarantine(release(Some(foreign), 92))
+        .await
+        .expect_err("过期围栏不能解除");
+    assert_eq!(error, auction_application::consignment::ConsignmentError::LeaseLost);
+    // 当前围栏必须通过围栏门；用 Admin 解除验证门后的既有解除路径仍可走通。
+    let released = repository
+        .release_quarantine(ReleaseQuarantineCommand {
+            command_id: CommandId::from_uuid(Uuid::new_v4()),
+            actor: DepositActor::Admin("fake-admin".to_owned()),
+            quarantine_id: quarantine.quarantine_id,
+            expected_version: 2,
+            observation_id,
+            proposed_kind: ReleaseKind::Return,
+            request_hash: RequestHash::new([93; 32]),
+            request_id: None,
+            auto_binding: None,
+            recheck: Some(current),
+        })
+        .await
+        .expect("当前领取可解除");
+    assert_eq!(released.decision_kind, ReleaseKind::Return);
+}
+
+#[tokio::test]
 async fn postgres_observation_conflict_keeps_quarantine_version() {
     let database = TestDatabase::create().await.expect("克隆模板库");
     let runtime = database.store().await.expect("运行账号");
@@ -1026,6 +1174,7 @@ async fn postgres_observation_conflict_keeps_quarantine_version() {
     let mut conflicting = observation(true);
     conflicting.manifest_digest = [0x6b; 32];
     conflicting.parser_version = "parser-conflict".to_owned();
+    let recheck = current_fence(pool, quarantine.quarantine_id).await;
     let error = repository
         .append_quarantine_observation(AppendQuarantineObservationCommand {
             command_id: worker_command("append-conflicting-observation"),
@@ -1035,6 +1184,7 @@ async fn postgres_observation_conflict_keeps_quarantine_version() {
             observed_at: at("2026-01-01T07:00:00Z"),
             observation: conflicting,
             evidence_ref: None,
+            recheck,
         })
         .await
         .expect_err("同观察身份不同摘要必须拒绝");
@@ -1507,6 +1657,7 @@ async fn postgres_phase4_quarantine_cannot_acquire_without_real_round() {
             request_hash: RequestHash::new([21; 32]),
             request_id: None,
             auto_binding: None,
+            recheck: None,
         })
         .await
         .expect_err("第 4 期不能成功接管");
@@ -1611,6 +1762,7 @@ async fn postgres_old_owner_handoffs_fail_closed_and_keep_quarantine() {
                 request_hash: RequestHash::new([22; 32]),
                 request_id: None,
                 auto_binding: None,
+                recheck: None,
             })
             .await
             .expect_err("旧 owner 写端未接入必须失败关闭");

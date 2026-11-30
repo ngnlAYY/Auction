@@ -6,7 +6,7 @@ import type { PublicBidLogListResponse } from "@auction/contracts/dto/public/cat
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
-import type { Result } from "@auction/web-shared/result";
+import { err, type Result } from "@auction/web-shared/result";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, For, Match, onCleanup, Show, Switch, useContext } from "solid-js";
@@ -237,7 +237,13 @@ export function BidLog(): JSX.Element {
         return bidLog.peek() ?? null;
       }
       const [auctionId, , world, lotId, page, size] = dependencies.requested;
-      const result = await fetchBidLogPage(auctionId, page, world, lotId, size, context.signal);
+      let result: Result<PublicBidLogListResponse, string>;
+      try {
+        result = await fetchBidLogPage(auctionId, page, world, lotId, size, context.signal);
+      } catch {
+        // 读取抛出时按稳定失败收尾；否则任务停在 stopped，页面会永久显示加载中。
+        result = err("network_error");
+      }
       return context.alive() ? { requested: dependencies.requested, result } : null;
     },
   );

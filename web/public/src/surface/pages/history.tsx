@@ -8,7 +8,7 @@ import type {
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
-import type { Result } from "@auction/web-shared/result";
+import { err, type Result } from "@auction/web-shared/result";
 import { Link } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
@@ -65,13 +65,19 @@ export function useAuctionHistory(requested: Accessor<HistoryRequest | null>) {
       if (page > publicOffsetLastPage(size)) {
         return null;
       }
-      const result = await fetchAuctionHistoryPage(
-        world === "all" ? null : world,
-        status,
-        page,
-        size,
-        context.signal,
-      );
+      let result: Result<AuctionListResponse<AuctionSummaryV2Response>, string>;
+      try {
+        result = await fetchAuctionHistoryPage(
+          world === "all" ? null : world,
+          status,
+          page,
+          size,
+          context.signal,
+        );
+      } catch {
+        // 读取抛出时按稳定失败收尾；否则任务停在 stopped，页面会永久显示加载中。
+        result = err("network_error");
+      }
       if (!context.alive()) {
         return null;
       }

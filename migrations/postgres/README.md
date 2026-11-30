@@ -49,7 +49,7 @@ VALUES (76, 'breaking');
 
 ## 索引
 
-当前 head 为 `000152`，与 [ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json) 的 `database_schema_version` 一致；新增迁移必须同时推进这两处。
+当前 head 为 `000153`，与 [ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json) 的 `database_schema_version` 一致；新增迁移必须同时推进这两处。
 
 | 版本 | 主题 |
 | --- | --- |
@@ -205,3 +205,4 @@ VALUES (76, 'breaking');
 | 000150 | 把 000024 中 `failed` 且无 thread/title/body 的论坛主题从 `legacy_global` 重分类为 `category_v1`；登记 breaking |
 | 000151 | `snapshot_invalid`/`filter_rejected` 诊断必须带字符串 `detail_code`，补齐 000056 的 JSON null 分支；`NOT VALID` 只约束新写入；登记 breaking |
 | 000152 | 账户挂单的 `withdraw` 命令事件要求 `actor_ref` 等于卖家账户 ID；匿名挂单同名门不变；登记 breaking |
+| 000153 | 审计收口：资金返还绑定同一份退件领回证明与原派发 `returned_delivery` 来源；运行账号入口补撤 schema 级 `PUBLIC` 默认 ACL；opening 份额只能被同 UID 实收消费；寄售合同发行必须来自同合同收据；处罚构成项绑定买家/周期/规则；付款履约转 recovery 失败码时重跑闭账归属；登记 breaking |

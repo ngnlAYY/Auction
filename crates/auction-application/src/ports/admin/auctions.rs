@@ -112,7 +112,7 @@ pub trait AdminAuctionReader: Send + Sync {
 }
 
 fn valid_time(value: Timestamp) -> bool {
-    value.timestamp_micros() != 0
+    value.timestamp_nanos_opt().is_some_and(|nanos| nanos != 0)
 }
 
 fn valid_optional_time(value: Option<Timestamp>) -> bool {
@@ -123,8 +123,8 @@ fn valid_cancellation(auction: &SettlementAuctionSnapshot) -> bool {
     match auction.status.as_str() {
         "cancelled" => {
             auction.cancelled_at.is_some()
-                && valid_optional_text(auction.cancelled_by.as_deref(), 128, false)
-                && valid_optional_text(auction.cancelled_reason.as_deref(), 2048, false)
+                && auction.cancelled_by.as_deref().is_some_and(|value| valid_text(value, 128))
+                && auction.cancelled_reason.as_deref().is_some_and(|value| valid_text(value, 2048))
         }
         _ => {
             auction.cancelled_at.is_none()

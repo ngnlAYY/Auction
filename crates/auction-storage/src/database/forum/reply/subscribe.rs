@@ -43,13 +43,31 @@ pub(super) async fn subscribe_notify_postgres(
         .begin()
         .await
         .map_err(|error| storage_error_from(error, "开启论坛订阅事务失败"))?;
-    // 本帖其它 notify 命令（pending 重试不计入）已占用的订阅名额。
+    // 每帖上限与每账号每场上限分别由稳定的 advisory xact 锁串行；仅锁当前 user/lot 行
+    // 无法覆盖同帖其它命令或同账号其它 lot 的并发计数。两把锁按固定顺序取得，避免互相等待。
+    let post_lock = format!("auction/forum-notify-post/v1/{post_id}");
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(&post_lock)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| storage_error_from(error, "锁定论坛帖订阅上限失败"))?;
+    let account_lock = format!(
+        "auction/forum-notify-account-auction/v1/{}:{}",
+        user_id.as_uuid(),
+        auction_id.as_uuid()
+    );
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(&account_lock)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| storage_error_from(error, "锁定账号订阅上限失败"))?;
+    // 当前命令行在 begin_command 已提交，计数包含自身；超过上限才拒绝。串行后同一帖的
+    // 第 9 条 notify 命令稳定看到 9 行，不会因为排除自身而让两个并发订阅都通过。
     let in_post: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.auction_forum_bid_commands
-         WHERE post_id = $1 AND command_kind = 'notify' AND command_id <> $2",
+         WHERE post_id = $1 AND command_kind = 'notify'",
     )
     .bind(post_id)
-    .bind(command_id)
     .fetch_one(&mut *transaction)
     .await
     .map_err(|error| storage_error_from(error, "读取论坛帖订阅数量失败"))?;

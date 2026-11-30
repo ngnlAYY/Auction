@@ -91,7 +91,7 @@ async fn insert_prepared_via_release(
     let claim_token = Uuid::new_v4();
     let created_at = at("2026-11-06T10:00:00Z");
     let claimed_at = at("2026-11-06T10:00:01Z");
-    let lease_until = at("2026-11-06T10:05:00Z");
+    let lease_until = Timestamp::now() + Duration::minutes(5);
     sqlx::query(
         "INSERT INTO public.deliveries
             (id, command_id, request_digest, origin_kind, origin_id, recipient, payload,

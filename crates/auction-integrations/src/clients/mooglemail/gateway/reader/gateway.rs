@@ -54,6 +54,7 @@ impl MoogleMailGateway {
             scan_checkpoints: StdMutex::new(HashMap::new()),
             scan_observer: auction_application::mail::noop_mail_scan_observer(),
             sent_page_hints: super::sent_hints::SentPageHints::default(),
+            proof_signer: None,
         })
     }
 
@@ -66,6 +67,15 @@ impl MoogleMailGateway {
     /// 注入进程内观测；仅持有 claim 的轮询路径报告真实读取目标，不参与协议或授权决定。
     pub fn with_progress_observer(mut self, observer: Arc<dyn MailPollProgressObserver>) -> Self {
         self.progress_observer = Some(observer);
+        self
+    }
+
+    /// 注入处置证明签名密钥环；适配器在计算证明摘要的同一点用当前密钥签名。
+    pub fn with_disposition_proof_signer(
+        mut self,
+        ring: Arc<auction_application::consignment::DispositionProofKeyRing>,
+    ) -> Self {
+        self.proof_signer = Some(ring);
         self
     }
 }

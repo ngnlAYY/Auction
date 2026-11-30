@@ -226,15 +226,15 @@ pub struct SettlementReturnDetail {
 /// Admin 处理命令。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettlementReturnCommand {
-    pub command_id: CommandId,
-    pub request_hash: RequestHash,
-    pub return_mail_id: Uuid,
+    command_id: CommandId,
+    request_hash: RequestHash,
+    return_mail_id: Uuid,
     /// 页面读取时的案件版本。
-    pub expected_version: i64,
-    pub action: SettlementReturnAction,
+    expected_version: i64,
+    action: SettlementReturnAction,
     /// 服务端会话身份，不来自请求体。
-    pub actor_id: String,
-    pub requested_at: Timestamp,
+    actor_id: String,
+    requested_at: Timestamp,
 }
 
 /// 进入请求摘要的稳定字段；字段顺序决定摘要字节，不可调整。
@@ -247,6 +247,41 @@ struct SettlementReturnCommandDigest<'a> {
 }
 
 impl SettlementReturnCommand {
+    /// 幂等命令标识。
+    pub const fn command_id(&self) -> CommandId {
+        self.command_id
+    }
+
+    /// 绑定请求内容的固定摘要；只由构造时计算，之后不可改变。
+    pub const fn request_hash(&self) -> RequestHash {
+        self.request_hash
+    }
+
+    /// 案件即退件邮件 ID。
+    pub const fn return_mail_id(&self) -> Uuid {
+        self.return_mail_id
+    }
+
+    /// 页面读取时的案件版本。
+    pub const fn expected_version(&self) -> i64 {
+        self.expected_version
+    }
+
+    /// Admin 处理动作。
+    pub const fn action(&self) -> SettlementReturnAction {
+        self.action
+    }
+
+    /// 服务端会话身份，不来自请求体。
+    pub const fn actor_id(&self) -> &str {
+        self.actor_id.as_str()
+    }
+
+    /// 命令受理时刻。
+    pub const fn requested_at(&self) -> Timestamp {
+        self.requested_at
+    }
+
     /// 构造并摘要命令；身份、版本或 actor 不合法时返回 [`SettlementReturnError::Invalid`]，
     /// 摘要编码失败原样返回序列化错误。
     pub fn new(
@@ -393,7 +428,7 @@ mod tests {
         let now = Timestamp::now();
         let build = |version, action, actor: &str| {
             SettlementReturnCommand::new(command_id, case, version, action, actor, now)
-                .map(|command| command.request_hash)
+                .map(|command| command.request_hash())
                 .ok()
         };
         let base = build(3, SettlementReturnAction::ReclaimAndHold, "admin");

@@ -5,11 +5,11 @@ use sqlx::{AssertSqlSafe, PgPool};
 use super::lot_guard::{insert_equipment, seed_auction};
 use super::support::{
     ACCEPTED, DECIDE, DECISION, END, EXPIRE_COMMAND, ISSUE, ISSUED, LISTING, POSITION,
-    REISSUE_COMMAND, RESERVATION, SESSION, SNAPSHOT, START, USER_1, accept_listing_as_with_actor,
-    custody_event, decide_command, delivery_and_work, expire_reservation_command, fails,
-    initial_and_final, item_position_claim, listing_awaiting_deposit, mail_session,
-    observation_and_asset, reissue_reservation_command, reservation_issued, succeeds,
-    users_and_key,
+    REISSUE_COMMAND, REPLAY, RESERVATION, SESSION, SNAPSHOT, START, USER_1, USER_2,
+    accept_listing_as_with_actor, custody_event, decide_command, delivery_and_work,
+    expire_reservation_command, fails, initial_and_final, item_position_claim,
+    listing_awaiting_deposit, mail_session, observation_and_asset, reissue_reservation_command,
+    reservation_issued, succeeds, users_and_key,
 };
 use crate::support::TestDatabase;
 
@@ -31,6 +31,10 @@ const QUARANTINE: &str = "91000000-0000-0000-0000-000000000002";
 const QUARANTINE_OBSERVATION: &str = "8f000000-0000-0000-0000-000000000002";
 const LOT: &str = "62000000-0000-0000-0000-000000000020";
 const EQUIPMENT: &str = "61000000-0000-0000-0000-000000000020";
+const FORCED_REJECT_COMMAND: &str = "41000000-0000-4000-8000-00000000000c";
+const FORCED_EXPIRY_COMMAND: &str = "41000000-0000-4000-8000-00000000000d";
+const NEW_LISTING: &str = "20000000-0000-0000-0000-000000000003";
+const NEW_REGISTER_COMMAND: &str = "41000000-0000-4000-8000-00000000000e";
 
 async fn count(pool: &PgPool, table: &str) -> i64 {
     sqlx::query_scalar::<_, i64>(AssertSqlSafe(format!("SELECT count(*) FROM public.{table}")))
@@ -77,6 +81,84 @@ fn release_claim(command_id: &str, reason: &str, auction: &str) -> String {
          WHERE world_id='main' AND canonical_eid='42';
          {}",
         lot_sql(auction)
+    )
+}
+
+/// v1 强制终止命令：真实程序在强制关闭时写 409 `listing_not_active`。
+fn v1_forced_rejection_command(command_id: &str) -> String {
+    format!(
+        "INSERT INTO public.consignment_commands
+            (command_id, actor_kind, actor_ref, operation, request_target, request_digest,
+             listing_id, result_status, result_code, result_body, created_at)
+         VALUES ('{command_id}', 'public_user', '{USER_1}', 'withdraw',
+                 '{LISTING}', decode(repeat('7e', 32), 'hex'), '{LISTING}', 409,
+                 'listing_not_active',
+                 '{{\"command_id\":\"{command_id}\",\"operation\":\"withdraw\",
+                    \"listing_id\":\"{LISTING}\",\"listing_version\":null,
+                    \"state\":null,\"disposition\":\"rejected\",\"price\":null}}',
+                 '{ISSUED}');"
+    )
+}
+
+/// 同事务系统关闭/到期事件；系统事件证明关闭是强制的，而不是卖家取消。
+fn system_closure_event(
+    command_id: &str,
+    event_kind: &str,
+    to_state: &str,
+    reason_code: &str,
+    at: &str,
+) -> String {
+    format!(
+        "INSERT INTO public.consignment_events
+            (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
+             to_state, reason_code, price, occurred_at)
+         VALUES ('{LISTING}', 4, '{command_id}', 'system', '{event_kind}',
+                 'awaiting_deposit', '{to_state}', '{reason_code}', 101, '{at}');
+         UPDATE public.consignment_listings
+         SET state='{to_state}', reason_code='{reason_code}', state_version=4,
+             updated_at='{at}'
+         WHERE id='{LISTING}';"
+    )
+}
+
+fn release_claim_only(command_id: &str) -> String {
+    format!(
+        "UPDATE public.consignment_deposit_reservations
+         SET state='retired', retired_at='2026-01-01T04:00:00Z', reason='cancelled',
+             last_command_id='{command_id}'
+         WHERE id='{RESERVATION}';
+         UPDATE public.consignment_equipment_claims
+         SET reservation_id=NULL, position_id=NULL, revision=revision+1,
+             changed_at='2026-01-01T04:00:00Z', last_fact_id='{RESERVATION}'
+         WHERE world_id='main' AND canonical_eid='42';"
+    )
+}
+
+/// 成功 register 命令与另一挂单的系统关闭事件同事务：证明成功登记也能清退同件旧挂单。
+fn new_registration() -> String {
+    format!(
+        "INSERT INTO public.consignment_listings
+            (id, seller_user_id, world_id, external_equipment_id, mode, state, price,
+             pricing_version, fee_bps, state_version, service_epoch,
+             blacklist_count_at_register, blacklist_baseline_ids, created_at, updated_at,
+             expires_at)
+         VALUES ('{NEW_LISTING}', '{USER_2}', 'main', '42', 'consigned', 'resolving', 101,
+                 1, 500, 1, 1, 0, ARRAY[]::uuid[], '{START}', '{START}', '{END}');
+         INSERT INTO public.consignment_commands
+            (command_id, actor_kind, actor_ref, operation, request_target, request_digest,
+             replay_key_id, listing_id, result_status, result_code, result_body, created_at)
+         VALUES ('{NEW_REGISTER_COMMAND}', 'public_user', '{USER_2}', 'register', 'new',
+                 decode(repeat('1d', 32), 'hex'), '{REPLAY}', '{NEW_LISTING}', 202,
+                 'accepted',
+                 '{{\"command_id\":\"{NEW_REGISTER_COMMAND}\",\"operation\":\"register\",
+                    \"listing_id\":\"{NEW_LISTING}\",\"listing_version\":1,
+                    \"state\":\"resolving\",\"disposition\":\"registered\",
+                    \"price\":101}}', '{START}');
+         INSERT INTO public.consignment_events
+            (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
+             to_state, reason_code, price, occurred_at)
+         VALUES ('{NEW_LISTING}', 1, '{NEW_REGISTER_COMMAND}', 'public_user', 'registered',
+                 NULL, 'resolving', NULL, 101, '{START}');"
     )
 }
 
@@ -925,4 +1007,115 @@ async fn postgres_consignment_reservation_consumed_accepts_release_quarantine() 
     .await
     .expect("读取占用");
     assert_eq!(holder.as_deref(), Some(POSITION));
+}
+
+#[tokio::test]
+async fn postgres_consignment_reservation_retirement_accepts_forced_rejection_system_closure() {
+    let database = TestDatabase::create().await.expect("克隆模板库");
+    let runtime = database.store().await.expect("以运行账号连接");
+    let pool = runtime.postgres_pool();
+    succeeds(
+        pool,
+        &(users_and_key()
+            + &listing_awaiting_deposit()
+            + &mail_session()
+            + &reservation_issued()
+            + &claim_holding_reservation()),
+    )
+    .await;
+    succeeds(
+        pool,
+        &(v1_forced_rejection_command(FORCED_REJECT_COMMAND)
+            + &system_closure_event(
+                FORCED_REJECT_COMMAND,
+                "closed",
+                "closed",
+                "seller_ineligible",
+                ISSUED,
+            )
+            + &release_claim_only(FORCED_REJECT_COMMAND)),
+    )
+    .await;
+    let state: String = sqlx::query_scalar(
+        "SELECT state FROM public.consignment_deposit_reservations WHERE id=$1::uuid",
+    )
+    .bind(RESERVATION)
+    .fetch_one(pool)
+    .await
+    .expect("读取预约状态");
+    assert_eq!(state, "retired", "409 强制终止应允许系统关闭事件背书预约退休");
+}
+
+#[tokio::test]
+async fn postgres_consignment_reservation_retirement_accepts_deposit_expiry_system_closure() {
+    let database = TestDatabase::create().await.expect("克隆模板库");
+    let runtime = database.store().await.expect("以运行账号连接");
+    let pool = runtime.postgres_pool();
+    succeeds(
+        pool,
+        &(users_and_key()
+            + &listing_awaiting_deposit()
+            + &mail_session()
+            + &reservation_issued()
+            + &claim_holding_reservation()),
+    )
+    .await;
+    succeeds(
+        pool,
+        &(v1_forced_rejection_command(FORCED_EXPIRY_COMMAND)
+            + &system_closure_event(
+                FORCED_EXPIRY_COMMAND,
+                "expired",
+                "expired",
+                "deposit_expired",
+                END,
+            )
+            + &release_claim_only(FORCED_EXPIRY_COMMAND)),
+    )
+    .await;
+    let state: String = sqlx::query_scalar(
+        "SELECT state FROM public.consignment_deposit_reservations WHERE id=$1::uuid",
+    )
+    .bind(RESERVATION)
+    .fetch_one(pool)
+    .await
+    .expect("读取预约状态");
+    assert_eq!(state, "retired", "deposit_expired 系统到期应允许预约退休");
+}
+
+#[tokio::test]
+async fn postgres_consignment_reservation_retirement_accepts_successful_register_system_closure() {
+    let database = TestDatabase::create().await.expect("克隆模板库");
+    let runtime = database.store().await.expect("以运行账号连接");
+    let pool = runtime.postgres_pool();
+    succeeds(
+        pool,
+        &(users_and_key()
+            + &listing_awaiting_deposit()
+            + &mail_session()
+            + &reservation_issued()
+            + &claim_holding_reservation()),
+    )
+    .await;
+    succeeds(
+        pool,
+        &(new_registration()
+            + &system_closure_event(
+                NEW_REGISTER_COMMAND,
+                "closed",
+                "closed",
+                "seller_ineligible",
+                ISSUED,
+            )
+            + &release_claim_only(NEW_REGISTER_COMMAND)),
+    )
+    .await;
+    let state: String = sqlx::query_scalar(
+        "SELECT state FROM public.consignment_deposit_reservations WHERE id=$1::uuid",
+    )
+    .bind(RESERVATION)
+    .fetch_one(pool)
+    .await
+    .expect("读取预约状态");
+    assert_eq!(state, "retired", "成功登记应允许系统关闭事件背书旧挂单预约退休");
 }

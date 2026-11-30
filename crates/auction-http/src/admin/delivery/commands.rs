@@ -12,7 +12,7 @@ use auction_contracts::{
     AdminDeliveryAcknowledgeResponse, AdminDeliveryCommandRequest, AdminDeliveryCommandResponse,
     ApiResponse,
 };
-use auction_domain::DeliveryDispositionActorSource;
+use auction_domain::{DeliveryDispositionActorSource, valid_text};
 use axum::{
     Json,
     body::Bytes,
@@ -77,8 +77,7 @@ pub(crate) async fn acknowledge(
     if delivery_id.is_nil()
         || input.command_id.is_nil()
         || input.expected_fencing_version <= 0
-        || input.reason.is_empty()
-        || input.reason.len() > 2048
+        || !valid_text(&input.reason, 2048)
     {
         return api_error(StatusCode::BAD_REQUEST, "invalid_delivery_command", "处置命令参数无效")
             .into_response();

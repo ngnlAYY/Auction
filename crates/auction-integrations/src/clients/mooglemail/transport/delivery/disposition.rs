@@ -3,7 +3,7 @@
 //! 写前使用同一认证会话重读整封冻结清单；身份、世界、正文、Credits/COD 或逐项附件任一变化
 //! 都零 POST。POST 后只有完整且逐项可配对的证明才返回已证明；HTTP 结果不清时保留未知待证。
 
-use auction_application::consignment::PostPermit;
+use auction_application::consignment::{DispositionProofSignature, PostPermit};
 use auction_domain::consignment::{
     ExpectedAttachment, OriginalMailKey, ProofValidatorStatus, RemovedMarker, ValidatedMailProof,
 };
@@ -220,6 +220,7 @@ pub struct DispositionProof {
     validator_status: ProofValidatorStatus,
     validator_version: &'static str,
     proof_digest: [u8; 32],
+    signature: Option<DispositionProofSignature>,
     after_page_digest: Option<[u8; 32]>,
     take: Option<ValidatedMailProof>,
 }
@@ -243,6 +244,11 @@ impl DispositionProof {
     /// 不含秘密的证明摘要。
     pub const fn proof_digest(&self) -> [u8; 32] {
         self.proof_digest
+    }
+
+    /// 适配器在计算摘要同一点用当前签名密钥产生的 HMAC；未配置密钥时为空。
+    pub fn signature(&self) -> Option<&DispositionProofSignature> {
+        self.signature.as_ref()
     }
 
     /// 写后页面独立重算的清单摘要；Return 没有单独的清单摘要。
@@ -421,16 +427,20 @@ pub async fn execute_prepared_consignment_disposition(
                 expected_attachments: expected_attachments(&target.frozen.attachments),
                 removed_markers: receipt.markers.clone(),
             };
+            let proof_digest = proof_digest(
+                DispositionAction::Take,
+                &target.frozen,
+                &receipt.markers,
+                Some(receipt.after_page_digest),
+            );
+            let signature = prepared
+                .sign_disposition_proof(CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION, proof_digest);
             DispositionOutcome::Proven(Box::new(DispositionProof {
                 action: DispositionAction::Take,
                 validator_status: ProofValidatorStatus::Unsigned,
                 validator_version: CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION,
-                proof_digest: proof_digest(
-                    DispositionAction::Take,
-                    &target.frozen,
-                    &receipt.markers,
-                    Some(receipt.after_page_digest),
-                ),
+                proof_digest,
+                signature,
                 after_page_digest: Some(receipt.after_page_digest),
                 take: Some(proof),
             }))
@@ -456,11 +466,15 @@ pub async fn execute_prepared_consignment_disposition(
             digest.update(CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION.as_bytes());
             digest.update(target.frozen.manifest_digest);
             digest.update(Sha256::digest(&response));
+            let proof_digest = digest.finalize().into();
+            let signature = prepared
+                .sign_disposition_proof(CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION, proof_digest);
             DispositionOutcome::Proven(Box::new(DispositionProof {
                 action: DispositionAction::Return,
                 validator_status: ProofValidatorStatus::Unsigned,
                 validator_version: CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION,
-                proof_digest: digest.finalize().into(),
+                proof_digest,
+                signature,
                 after_page_digest: None,
                 take: None,
             }))

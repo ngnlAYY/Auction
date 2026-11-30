@@ -425,7 +425,7 @@
 .admin-mail-state {
   padding: var(--space-4);
   overflow-wrap: anywhere;
-  border: var(--space-1) solid var(--color-border-subtle);
+  border: var(--border-width) solid var(--color-border-subtle);
   border-radius: var(--radius-md);
   background: var(--color-bg-muted);
 }

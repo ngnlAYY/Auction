@@ -75,7 +75,7 @@ pub(super) async fn requeue_retried_take(
     )
     .bind(take_delivery)
     .bind(fencing_version)
-    .bind(command.command_id.as_uuid())
+    .bind(command.command_id().as_uuid())
     .fetch_optional(&mut **tx)
     .await?;
     let Some(requeued_at) = requeued else {
@@ -86,7 +86,7 @@ pub(super) async fn requeue_retried_take(
         DeliveryAudit {
             occurred_at: requeued_at,
             actor_type: "admin",
-            actor_id: &command.actor_id,
+            actor_id: command.actor_id(),
             action: SETTLEMENT_RETURN_RETAKE,
             delivery_id: take_delivery,
             request_id: None,
@@ -94,7 +94,7 @@ pub(super) async fn requeue_retried_take(
             metadata: json!({
                 "status": "pending",
                 "settlement_return": case.return_mail_id,
-                "command_id": command.command_id.as_uuid(),
+                "command_id": command.command_id().as_uuid(),
                 "fencing_version": fencing_version,
                 "observed_case_version": observed_version,
             }),
@@ -114,7 +114,7 @@ pub(super) async fn requeue_retried_take(
     .bind(case.return_mail_id)
     .bind(action.state_version)
     .bind(take_delivery)
-    .bind(command.requested_at)
+    .bind(command.requested_at())
     .execute(&mut **tx)
     .await?;
     if updated.rows_affected() != 1 {

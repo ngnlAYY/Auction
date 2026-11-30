@@ -29,6 +29,10 @@ use crate::clients::mooglemail::transport::{
 };
 use crate::safe_diagnostics;
 
+mod prepared;
+
+pub use prepared::PreparedConsignmentDisposition;
+
 /// 寄售读取保持 pending 的闭集原因。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ConsignmentReadPending {
@@ -331,108 +335,6 @@ impl MoogleMailGateway {
             observed_manifest_digest: observation.manifest_digest(),
             deadline,
         })
-    }
-}
-
-/// 已准备但尚未起写的寄售处置；只在内存中持有认证会话。
-pub struct PreparedConsignmentDisposition {
-    gateway: Arc<MoogleMailGateway>,
-    session: MoogleMailCredentialSession,
-    request: DispositionRequest,
-    binding: MailAccountEvidenceBinding,
-    observed_manifest_digest: [u8; 32],
-    deadline: Instant,
-}
-
-impl fmt::Debug for PreparedConsignmentDisposition {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("PreparedConsignmentDisposition")
-            .field("action", &self.request.action())
-            .field("binding", &self.binding)
-            .field("deadline", &self.deadline)
-            .finish_non_exhaustive()
-    }
-}
-
-impl PreparedConsignmentDisposition {
-    /// 会话绑定摘要；交给 `start_disposition_write`。
-    pub fn session_binding_digest(&self) -> [u8; 32] {
-        self.binding.digest
-    }
-
-    /// 本次写前实际读到的清单摘要；交给应用层与冻结清单比对。
-    pub fn observed_manifest_digest(&self) -> [u8; 32] {
-        self.observed_manifest_digest
-    }
-
-    /// 原始请求。
-    pub fn request(&self) -> &DispositionRequest {
-        &self.request
-    }
-
-    pub(crate) fn client(&self) -> &crate::clients::mooglemail::MoogleMailClient {
-        &self.gateway.client
-    }
-
-    pub(crate) fn parser(&self) -> &crate::clients::mooglemail::MoogleMailParser {
-        &self.gateway.parser
-    }
-
-    pub(crate) fn session(&self) -> &MoogleMailCredentialSession {
-        &self.session
-    }
-
-    /// 在 POST 之前用同一会话重新读取并逐项比较；任何变化返回确定未发出。
-    pub(crate) async fn revalidate(
-        &self,
-    ) -> Result<RevalidatedConsignmentDisposition, NotSentReason> {
-        if self.deadline <= Instant::now() {
-            return Err(NotSentReason::DeadlineExpired);
-        }
-        let world = self.request.target().frozen.world;
-        let binding = self
-            .gateway
-            .read_identity_in_session(&self.session, world, self.deadline)
-            .await
-            .map_err(map_identity_error)?;
-        if !same_binding(&self.binding, &binding) {
-            return Err(NotSentReason::IdentityChanged);
-        }
-        let (observation, action_state, target) =
-            read_disposition_page(&self.gateway, &self.session, &self.request).await?;
-        if !manifest_matches(&self.request.target().frozen, &observation) {
-            return Err(NotSentReason::ManifestChanged);
-        }
-        preflight_action(&self.request, &observation, &binding)?;
-        self.session.check_internal_current(self.deadline).await.map_err(map_identity_error)?;
-        Ok(RevalidatedConsignmentDisposition { observation, action_state, target, binding })
-    }
-}
-
-/// 写前重读结果；只交给同一处置执行器消费。
-pub(crate) struct RevalidatedConsignmentDisposition {
-    observation: ConsignmentDetailObservation,
-    action_state: MoogleMailActionState,
-    target: MoogleMailTarget,
-    binding: MailAccountEvidenceBinding,
-}
-
-impl RevalidatedConsignmentDisposition {
-    pub(crate) fn observation(&self) -> &ConsignmentDetailObservation {
-        &self.observation
-    }
-
-    pub(crate) fn action_state(&self) -> &MoogleMailActionState {
-        &self.action_state
-    }
-
-    pub(crate) fn target(&self) -> &MoogleMailTarget {
-        &self.target
-    }
-
-    pub(crate) fn binding(&self) -> &MailAccountEvidenceBinding {
-        &self.binding
     }
 }
 

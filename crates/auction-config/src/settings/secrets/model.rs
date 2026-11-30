@@ -1,7 +1,9 @@
 //! 敏感 TOML 模型、脱敏字符串和进程内部密钥容器。
 
 use std::fmt;
+use std::sync::Arc;
 
+use auction_application::consignment::DispositionProofKeyRing;
 use auction_domain::DataKeyDomain;
 use serde::Deserialize;
 
@@ -68,6 +70,20 @@ pub(crate) struct SecretFileConfig {
     pub(crate) credential_previous_data_keys: Vec<PreviousDataKeyConfig>,
     /// MoogleMail 诊断域保留解密的旧密钥。
     pub(crate) mail_diagnostics_previous_data_keys: Vec<PreviousDataKeyConfig>,
+    /// 4D1 处置证明签名密钥的非秘密 key ID；与材料成对提供。
+    pub(crate) consignment_proof_signing_key_id: Option<String>,
+    /// 4D1 处置证明签名密钥材料，32 字节标准 Base64；不得与数据密钥共用。
+    pub(crate) consignment_proof_signing_key: Option<String>,
+    /// 轮换期保留的旧签名密钥；只在旧在途证明需要验证时使用。
+    pub(crate) consignment_proof_signing_previous_keys: Vec<PreviousProofSigningKeyConfig>,
+}
+
+/// 旧处置证明签名密钥的敏感 TOML 形状；未知字段失败关闭。
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PreviousProofSigningKeyConfig {
+    pub(crate) id: String,
+    pub(crate) key: String,
 }
 
 /// 不会在 `Debug` 输出中暴露内容的敏感字符串。
@@ -213,6 +229,7 @@ pub(crate) struct AppSecrets {
     pub(crate) user_login_previous_data_keys: Vec<RetiredDataKey>,
     pub(crate) credential_previous_data_keys: Vec<RetiredDataKey>,
     pub(crate) mail_diagnostics_previous_data_keys: Vec<RetiredDataKey>,
+    pub(crate) consignment_proof_signing: Option<Arc<DispositionProofKeyRing>>,
 }
 
 impl AppSecrets {
@@ -311,6 +328,11 @@ impl AppSecrets {
                 ("mail_diagnostics", &mail_diagnostics_previous_data_keys),
             ],
         )?;
+        let consignment_proof_signing = build_proof_signing_ring(
+            secret.consignment_proof_signing_key_id.as_deref(),
+            secret.consignment_proof_signing_key.as_deref(),
+            secret.consignment_proof_signing_previous_keys,
+        )?;
         Ok(Self {
             database_url: resolve_database_url(secret.database, secret.database_url)?,
             backup_heartbeat_success_url: secret
@@ -381,6 +403,7 @@ impl AppSecrets {
                 .user_login_data_key_id
                 .map(|value| SecretString::new("user_login_data_key_id", value))
                 .transpose()?,
+            consignment_proof_signing,
             user_login_data_key: secret
                 .user_login_data_key
                 .map(|value| SecretString::new("user_login_data_key", value))
@@ -406,6 +429,38 @@ impl AppSecrets {
             credential_previous_data_keys,
             mail_diagnostics_previous_data_keys,
         })
+    }
+}
+
+/// 装配 4D1 处置证明签名密钥环；成对缺失、未知 key ID 或非法材料一律拒绝启动。
+fn build_proof_signing_ring(
+    current_id: Option<&str>,
+    current_key: Option<&str>,
+    previous: Vec<PreviousProofSigningKeyConfig>,
+) -> Result<Option<Arc<DispositionProofKeyRing>>, ConfigError> {
+    let (Some(current_id), Some(current_key)) = (current_id, current_key) else {
+        if current_id.is_some() || current_key.is_some() {
+            return Err(proof_signing_error(
+                "consignment_proof_signing_key_id 与 consignment_proof_signing_key 必须成对配置",
+            ));
+        }
+        if !previous.is_empty() {
+            return Err(proof_signing_error("配置旧签名密钥时必须同时配置当前签名密钥"));
+        }
+        return Ok(None);
+    };
+    let ring = DispositionProofKeyRing::from_base64(
+        (current_id, current_key),
+        previous.iter().map(|entry| (entry.id.as_str(), entry.key.as_str())),
+    )
+    .map_err(|error| proof_signing_error(&error.to_string()))?;
+    Ok(Some(Arc::new(ring)))
+}
+
+fn proof_signing_error(reason: &str) -> ConfigError {
+    ConfigError::InvalidDataKeyRing {
+        domain: "consignment_proof_signing",
+        reason: reason.to_owned(),
     }
 }
 

@@ -8,7 +8,7 @@ use auction_domain::CommandId;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::envelopes::repository;
+use super::envelopes::{proof_key_ring, repository};
 use super::support::{
     ACCEPTED, ATTEMPT, CREDENTIAL, DECISION, DELIVERY, OBSERVATION, SESSION, WORK,
     accepted_envelope, succeeds,
@@ -56,6 +56,7 @@ async fn postgres_consignment_take_proof_registers_one_withdraw_held_right_per_p
     let pool = runtime.postgres_pool();
     succeeds(pool, &accepted_envelope()).await;
     control(pool).await;
+    succeeds(pool, &super::envelopes::readiness()).await;
     let owner = database.maintenance_store().await.expect("维护账号");
     // 取得证明之前（position 仍 awaiting_take）没有权利行。
     let count = || async {
@@ -67,21 +68,40 @@ async fn postgres_consignment_take_proof_registers_one_withdraw_held_right_per_p
     assert_eq!(count().await, 0);
     seed_attempt_and_start(owner.postgres_pool()).await;
     let repository = repository(&database).await;
-    let apply = || ApplyMailProofCommand {
-        command_id: CommandId::from_uuid(Uuid::new_v5(
-            &Uuid::NAMESPACE_URL,
-            b"position-right-take",
-        )),
-        request_hash: RequestHash::new([33; 32]),
-        original_attempt_id: Uuid::parse_str(ATTEMPT).expect("attempt"),
-        proof_kind: MailProofKind::ExactTake,
-        final_decision_id: Uuid::parse_str(DECISION).expect("决定"),
-        action: DispositionAction::Take,
-        delivery_id: Uuid::parse_str(DELIVERY).expect("投递"),
-        fence: 1,
-        observation_id: Uuid::parse_str(OBSERVATION).expect("观察"),
-        validator_version: "validator-test".to_owned(),
-        proof_digest: [0xa7; 32],
+    let apply = || {
+        let mut command = ApplyMailProofCommand {
+            command_id: CommandId::from_uuid(Uuid::new_v5(
+                &Uuid::NAMESPACE_URL,
+                b"position-right-take",
+            )),
+            request_hash: RequestHash::new([33; 32]),
+            original_attempt_id: Uuid::parse_str(ATTEMPT).expect("attempt"),
+            proof_kind: MailProofKind::ExactTake,
+            final_decision_id: Uuid::parse_str(DECISION).expect("决定"),
+            action: DispositionAction::Take,
+            delivery_id: Uuid::parse_str(DELIVERY).expect("投递"),
+            fence: 1,
+            observation_id: Uuid::parse_str(OBSERVATION).expect("观察"),
+            validator_version: "validator-test".to_owned(),
+            proof_digest: [0xa7; 32],
+            signature_key_id: String::new(),
+            signature: [0; 32],
+        };
+        let signature = proof_key_ring()
+            .sign(&auction_application::consignment::DispositionProofTuple {
+                work_id: Uuid::parse_str(WORK).expect("工作"),
+                decision_id: command.final_decision_id,
+                delivery_id: command.delivery_id,
+                fence: command.fence,
+                attempt_id: command.original_attempt_id,
+                action: command.action,
+                validator_version: &command.validator_version,
+                proof_digest: command.proof_digest,
+            })
+            .expect("测试签名");
+        command.signature_key_id = signature.key_id().to_owned();
+        command.signature = *signature.mac();
+        command
     };
     repository.apply_mail_proof(apply()).await.expect("应用取得证明");
     // 正例：卖家得到唯一一行 withdraw_held，目标是 position，状态版本 1 带 withdraw_held 动作。

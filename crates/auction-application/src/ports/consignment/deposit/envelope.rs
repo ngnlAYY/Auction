@@ -176,6 +176,21 @@ impl EnvelopeReceipt {
     }
 }
 
+/// 隔离重检工作的租约围栏。
+///
+/// 追加观察与系统自动解除都必须带本围栏，由存储在写事务内核对当前领取行。围栏只描述
+/// “谁在代行”，不是命令身份：同一远端观察在新一次领取下重放仍须复用原命令与摘要，
+/// 因此规范摘要与命令 ID 都不含围栏。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QuarantineRecheckFence {
+    /// `mail_quarantine_rechecks.id`。
+    pub work_id: Uuid,
+    /// 当前领取令牌。
+    pub claim_token: Uuid,
+    /// 当前领取围栏。
+    pub fence: u64,
+}
+
 /// 追加一次只读观察；同一远端观察重放不增版本。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppendQuarantineObservationCommand {
@@ -193,6 +208,8 @@ pub struct AppendQuarantineObservationCommand {
     pub observation: EnvelopeObservation,
     /// 受控证据引用。
     pub evidence_ref: Option<String>,
+    /// 本次追加所依据的重检领取。
+    pub recheck: QuarantineRecheckFence,
 }
 
 /// 观察追加回执。
@@ -316,6 +333,8 @@ pub struct ReleaseQuarantineCommand {
     pub request_id: Option<String>,
     /// 自动变体的额外绑定；Admin 命令为空。
     pub auto_binding: Option<AutoReleaseBinding>,
+    /// 自动解除所依据的重检领取；Admin 命令为空。
+    pub recheck: Option<QuarantineRecheckFence>,
 }
 
 /// 解除回执；只填所选分支的字段。

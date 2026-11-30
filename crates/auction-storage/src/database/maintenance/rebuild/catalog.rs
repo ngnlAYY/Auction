@@ -73,6 +73,9 @@ pub(super) async fn collect_state(
                  WHERE prepared.database = database.datname) AS prepared_transactions,
                 (SELECT COUNT(*)::bigint FROM pg_catalog.pg_replication_slots AS slot
                  WHERE slot.database = database.datname AND slot.active) AS active_logical_slots,
+                -- 非活动逻辑槽也随 DROP DATABASE 丢失且保留消费位点；必须与活动槽一起阻断。
+                (SELECT COUNT(*)::bigint FROM pg_catalog.pg_replication_slots AS slot
+                 WHERE slot.database = database.datname) AS logical_slots,
                 (SELECT COUNT(*)::bigint FROM pg_catalog.pg_subscription AS subscription
                  WHERE subscription.subdbid = database.oid) AS subscriptions
          FROM pg_catalog.pg_database AS database
@@ -115,6 +118,7 @@ pub(super) async fn collect_state(
     let active_target_sessions: i64 = row_value(&target, "active_sessions")?;
     let prepared_transactions: i64 = row_value(&target, "prepared_transactions")?;
     let active_logical_replication_slots: i64 = row_value(&target, "active_logical_slots")?;
+    let logical_replication_slots: i64 = row_value(&target, "logical_slots")?;
     let subscriptions: i64 = row_value(&target, "subscriptions")?;
     let current_user_owns_target = current_user == target_owner;
     let rebuild_permitted = maintenance_database_name == MAINTENANCE_DATABASE_NAME
@@ -131,7 +135,7 @@ pub(super) async fn collect_state(
         && (current_user_superuser || current_user_can_create_in_tablespace)
         && active_target_sessions == 0
         && prepared_transactions == 0
-        && active_logical_replication_slots == 0
+        && logical_replication_slots == 0
         && subscriptions == 0
         && advisory_lock_acquired;
 
@@ -162,6 +166,7 @@ pub(super) async fn collect_state(
             active_target_sessions,
             prepared_transactions,
             active_logical_replication_slots,
+            logical_replication_slots,
             subscriptions,
             advisory_lock_acquired,
             rebuild_permitted,
@@ -211,8 +216,8 @@ pub(super) fn require_safe_preflight(
         Some("target database still has active sessions; stop every role and client first")
     } else if preflight.prepared_transactions != 0 {
         Some("target database has prepared transactions")
-    } else if preflight.active_logical_replication_slots != 0 {
-        Some("target database has active logical replication slots")
+    } else if preflight.logical_replication_slots != 0 {
+        Some("target database has logical replication slots (active or inactive)")
     } else if preflight.subscriptions != 0 {
         Some("target database has subscriptions")
     } else if !preflight.advisory_lock_acquired {

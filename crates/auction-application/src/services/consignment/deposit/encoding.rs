@@ -436,6 +436,8 @@ pub(super) fn canonical_apply_mail_proof(command: &ApplyMailProofCommand) -> Com
     encoding.uuid(command.observation_id);
     encoding.text(&command.validator_version);
     encoding.bytes(&command.proof_digest);
+    encoding.text(&command.signature_key_id);
+    encoding.bytes(&command.signature);
     encoding
 }
 
@@ -612,10 +614,11 @@ mod tests {
     use crate::ports::consignment::{
         AppendQuarantineObservationCommand, ApplyMailProofCommand, AutoReleaseBinding,
         DecideEnvelopeCommand, DepositActor, DispositionAction, ExpireReservationCommand,
-        IssueReservationCommand, ListingDelistReason, MailProofKind, RecheckQuarantineCommand,
-        ReleaseOperationsHoldCommand, ReleaseQuarantineCommand, ReservationInvalidation,
-        SeasonCloseCommand, SeasonCloseTarget, SeasonNoticeCommand, SeasonNoticeKind,
-        SetOperationsHoldCommand, StartDispositionWriteCommand, WithdrawDepositCommand,
+        IssueReservationCommand, ListingDelistReason, MailProofKind, QuarantineRecheckFence,
+        RecheckQuarantineCommand, ReleaseOperationsHoldCommand, ReleaseQuarantineCommand,
+        ReservationInvalidation, SeasonCloseCommand, SeasonCloseTarget, SeasonNoticeCommand,
+        SeasonNoticeKind, SetOperationsHoldCommand, StartDispositionWriteCommand,
+        WithdrawDepositCommand,
     };
     use crate::ports::core::RequestHash;
 
@@ -638,8 +641,8 @@ mod tests {
         "0239ca0b3167ac050452ae3c9543b8769bbae49872d335b6140adac900f49453";
     const START_HEX: &str = "61756374696f6e2e636f6e7369676e6d656e742e636f6d6d616e642e763200000000000000001773746172745f646973706f736974696f6e5f77726974650000000000000006776f726b6572000000000000000b636f6e7369676e6d656e7400000000000000000000000000000008000000000000000474616b650000000000000000000000000000000900000000000000070000000000000000000000000000000a0000000000000000000000000000000b0000000000000000000000000000000c66666666666666666666666666666666666666666666666666666666666666667777777777777777777777777777777777777777777777777777777777777777";
     const START_SHA: &str = "fc5741fb44bb6343c8cb8cc058aa0c90e3353b9b1f11d4389a5d8a03bb09845b";
-    const APPLY_HEX: &str = "61756374696f6e2e636f6e7369676e6d656e742e636f6d6d616e642e76320000000000000000106170706c795f6d61696c5f70726f6f660000000000000006776f726b6572000000000000000b636f6e7369676e6d656e740000000000000000000000000000000b000000000000000a65786163745f74616b6500000000000000000000000000000008000000000000000474616b6500000000000000000000000000000009000000000000000700000000000000000000000000000006000000000000000276318888888888888888888888888888888888888888888888888888888888888888";
-    const APPLY_SHA: &str = "1341a8286f9bae817ff80cb80777d146efce4755767ad00d8d92295c9133b3f4";
+    const APPLY_HEX: &str = "61756374696f6e2e636f6e7369676e6d656e742e636f6d6d616e642e76320000000000000000106170706c795f6d61696c5f70726f6f660000000000000006776f726b6572000000000000000b636f6e7369676e6d656e740000000000000000000000000000000b000000000000000a65786163745f74616b6500000000000000000000000000000008000000000000000474616b6500000000000000000000000000000009000000000000000700000000000000000000000000000006000000000000000276318888888888888888888888888888888888888888888888888888888888888888000000000000000a7369672d6b65792d76319999999999999999999999999999999999999999999999999999999999999999";
+    const APPLY_SHA: &str = "53ad37aaa2a1a39db4dbd342c0fff4e03923c4268abd75b63442abc07da08a0c";
     const WITHDRAW_HEX: &str = "61756374696f6e2e636f6e7369676e6d656e742e636f6d6d616e642e76320000000000000000087769746864726177000000000000000b7075626c69635f7573657200000000000000000000000000000007000000000000000000000000000000010000000000000003";
     const WITHDRAW_SHA: &str = "3a03cfcad73843b678c2ae00be66d69618a1ba6b734c26b6cce9fe0d5d42f523";
     const HOLD_HEX: &str = "61756374696f6e2e636f6e7369676e6d656e742e636f6d6d616e642e763200000000000000000c61646d696e5f64656c697374000000000000000561646d696e000000000000000761646d696e2d310000000000000000000000000000000100000000000000030000000000000004686f6c64";
@@ -725,6 +728,14 @@ mod tests {
             system_rts: false,
             legacy_auction_owner: None,
             items: vec![item(1, "42", Some(uuid(5))), item(2, "43", None)],
+        }
+    }
+
+    fn fence(byte: u8) -> QuarantineRecheckFence {
+        QuarantineRecheckFence {
+            work_id: uuid(0x70 + u128::from(byte)),
+            claim_token: uuid(0x80 + u128::from(byte)),
+            fence: u64::from(byte),
         }
     }
 
@@ -844,6 +855,7 @@ mod tests {
                     observation
                 },
                 evidence_ref: Some("ev-1".to_owned()),
+                recheck: fence(1),
             }),
             APPEND_HEX,
             APPEND_SHA,
@@ -871,6 +883,7 @@ mod tests {
                 request_hash: RequestHash::new([0; 32]),
                 request_id: None,
                 auto_binding: None,
+                recheck: None,
             }),
             RELEASE_ADMIN_HEX,
             RELEASE_ADMIN_SHA,
@@ -889,6 +902,7 @@ mod tests {
                     observation_digest: [0x55; 32],
                     source_ref: "source-1".to_owned(),
                 }),
+                recheck: Some(fence(2)),
             }),
             RELEASE_AUTO_HEX,
             RELEASE_AUTO_SHA,
@@ -923,6 +937,8 @@ mod tests {
                 observation_id: uuid(6),
                 validator_version: "v1".to_owned(),
                 proof_digest: [0x88; 32],
+                signature_key_id: "sig-key-v1".to_owned(),
+                signature: [0x99; 32],
             }),
             APPLY_HEX,
             APPLY_SHA,
@@ -1181,6 +1197,7 @@ mod tests {
             observed_at: at(),
             observation: observation(),
             evidence_ref: None,
+            recheck: fence(1),
         };
         let mut present = base.clone();
         present.evidence_ref = Some("ev-1".to_owned());
@@ -1189,6 +1206,47 @@ mod tests {
         assert_eq!(absent.as_bytes().last(), Some(&0));
         assert!(present.as_bytes().len() > absent.as_bytes().len());
         assert_eq!(present.as_bytes()[absent.as_bytes().len() - 1], 1);
+    }
+
+    #[test]
+    fn recheck_fence_is_execution_context_not_command_identity() {
+        let base = AppendQuarantineObservationCommand {
+            command_id: CommandId::from_uuid(uuid(92)),
+            request_hash: RequestHash::new([0; 32]),
+            quarantine_id: uuid(4),
+            remote_observation_id: "obs-1".to_owned(),
+            observed_at: at(),
+            observation: observation(),
+            evidence_ref: None,
+            recheck: fence(1),
+        };
+        let mut new_lease = base.clone();
+        new_lease.recheck = fence(9);
+        assert_eq!(
+            canonical_append_observation(&base).as_bytes(),
+            canonical_append_observation(&new_lease).as_bytes()
+        );
+        let release = ReleaseQuarantineCommand {
+            command_id: CommandId::from_uuid(uuid(95)),
+            actor: DepositActor::System,
+            quarantine_id: uuid(4),
+            expected_version: 5,
+            observation_id: uuid(6),
+            proposed_kind: auction_domain::consignment::deposit::ReleaseKind::Return,
+            request_hash: RequestHash::new([0; 32]),
+            request_id: None,
+            auto_binding: Some(AutoReleaseBinding {
+                observation_digest: [0x55; 32],
+                source_ref: "source-1".to_owned(),
+            }),
+            recheck: Some(fence(2)),
+        };
+        let mut replayed = release.clone();
+        replayed.recheck = Some(fence(7));
+        assert_eq!(
+            canonical_release_quarantine(&release).as_bytes(),
+            canonical_release_quarantine(&replayed).as_bytes()
+        );
     }
 
     #[test]

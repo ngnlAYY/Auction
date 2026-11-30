@@ -9,7 +9,10 @@ use auction_time::Timestamp;
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{MailPollFetchedMessage, MailPollPage};
+use super::{MailPollFetchedMessage, MailPollPage, MailPollQuarantine};
+
+/// 无法转换消息的持久决定码；只有随批次写入这条 rejected 入站事实后才允许推进游标。
+pub(super) const QUARANTINE_DECISION_CODE: &str = "mail_envelope_unmappable";
 
 pub(super) fn valid_page(
     page: &MailPollPage,
@@ -40,6 +43,12 @@ pub(super) fn valid_page(
                 && message.credits >= 0
                 && message.cod >= 0
                 && message.attachment_count <= 1000
+                // 隔离只描述无法转换的邮件；已映射业务或寄售候选不得同时声明隔离。
+                && message.quarantine.is_none_or(|_| {
+                    message.business.is_none()
+                        && message.consignment_candidate.is_none()
+                        && message.message_display.is_none()
+                })
                 && message.consignment_candidate.as_ref().is_none_or(|candidate| {
                     candidate.validate()
                         && candidate.external_mail_id == message.external_mail_id
@@ -126,6 +135,24 @@ pub(super) fn intake_from_message(
         decision_code: decision.decision_code,
         decision_metadata: decision.metadata,
         processed_at,
+    }
+}
+
+/// 无法转换邮件的终局决定：只保留身份摘要并标为 rejected，正文与附件 key 从未进入本页。
+pub(super) fn quarantine_decision(
+    message: &MailPollFetchedMessage,
+    reason: MailPollQuarantine,
+) -> MailProcessingDecision {
+    MailProcessingDecision {
+        mail_kind: "unknown".to_owned(),
+        status: "rejected".to_owned(),
+        decision_code: QUARANTINE_DECISION_CODE.to_owned(),
+        equipment_diagnostic: None,
+        metadata: json!({
+            "quarantine": reason.as_str(),
+            "attachment_count": message.attachment_count,
+            "protocol": "mooglemail-envelope-v1",
+        }),
     }
 }
 
@@ -216,6 +243,7 @@ mod tests {
                 returnable: false,
                 claimable: false,
                 consignment_candidate: None,
+                quarantine: None,
                 business: None,
             };
             let decision = pending_decision(&message);

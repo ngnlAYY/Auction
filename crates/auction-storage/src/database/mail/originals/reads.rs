@@ -153,7 +153,8 @@ async fn release_source(
             // 恢复消费时写入，解除不能依赖它；零匹配或多匹配都失败关闭。
             let recoveries = sqlx::query(
                 "SELECT recovery.id, recovery.payment_obligation_id,
-                        recovery.equipment_obligation_id
+                        recovery.equipment_obligation_id,
+                        inbound.decision_metadata ->> 'obligation_id' AS evidence_obligation
                  FROM public.inbound_mail AS inbound
                  JOIN public.settlement_recoveries AS recovery
                    ON inbound.decision_metadata ->> 'obligation_id' IN (
@@ -177,6 +178,14 @@ async fn release_source(
                 }
                 _ => row.try_get("payment_obligation_id")?,
             };
+            let evidence_obligation: String = row.try_get("evidence_obligation")?;
+            let evidence_obligation = Uuid::parse_str(&evidence_obligation).map_err(|error| {
+                let _ = std::hint::black_box(error);
+                invariant("consignment_release_recovery_obligation")
+            })?;
+            if evidence_obligation != obligation_id {
+                return Err(invariant("consignment_release_recovery_obligation"));
+            }
             let kind = match owner {
                 LegacyAuctionOwner::WinnerEquipmentCod => AuctionRecoveryKind::WinnerEquipmentCod,
                 LegacyAuctionOwner::WinnerPaymentCarrierCod => {

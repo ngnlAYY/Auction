@@ -1736,3 +1736,79 @@ async fn isekai_and_main_raw_html_decide_accept_return_quarantine() {
         );
     }
 }
+
+#[tokio::test]
+async fn take_proof_is_signed_at_digest_computation() {
+    let server = MailDouble::start().await.expect("loopback");
+    server.script_take_mail("900001", DETAIL_SINGLE.to_owned(), DETAIL_TAKE_AFTER.to_owned());
+    let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
+    let client = client(&server);
+    let credentials = credentials(MoogleMailWorld::Main);
+    let ring = Arc::new(
+        auction_application::consignment::DispositionProofKeyRing::new(
+            auction_application::consignment::DispositionProofKey::from_material(
+                "test-proof-2026",
+                [0x11; 32],
+            ),
+            Vec::new(),
+        )
+        .expect("签名密钥环"),
+    );
+    let gateway = Arc::new(
+        MoogleMailGateway::new(
+            Arc::new(client.clone()),
+            credentials.clone(),
+            MoogleMailGatewayConfig {
+                maximum_pages: 10,
+                sender_allowlist: vec!["FixtureSeller".to_owned()],
+                sender_allowlist_disabled: false,
+                fetch_budget: Duration::from_secs(3),
+            },
+        )
+        .expect("gateway")
+        .with_forum_profile_reader(profile)
+        .with_disposition_proof_signer(Arc::clone(&ring)),
+    );
+    let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
+    let observation = observe(&gateway, &row).await;
+    let target = target_for(&observation, 7);
+    let (work_id, decision_id, delivery_id, attempt_id, fence) = (
+        target.work_id,
+        target.final_decision_id,
+        target.delivery_id,
+        target.attempt_id,
+        target.fence,
+    );
+    let prepared = gateway
+        .prepare_consignment_disposition(
+            DispositionRequest::Take(target),
+            Instant::now() + Duration::from_secs(3),
+        )
+        .await
+        .expect("处置准备");
+    let permit = permit_for(&prepared).await;
+    let transport = MoogleMailDeliveryTransport::new(client, credentials, Arc::new(NoLoginKeys));
+    let outcome = transport.execute_consignment_disposition(prepared, permit).await;
+    let DispositionOutcome::Proven(proof) = outcome else {
+        panic!("expected proven take, got {outcome:?}");
+    };
+    let signature = proof.signature().expect("适配器必须签名");
+    assert_eq!(signature.key_id(), "test-proof-2026");
+    ring.verify(
+        &auction_application::consignment::DispositionProofTuple {
+            work_id,
+            decision_id,
+            delivery_id,
+            fence,
+            attempt_id,
+            action: auction_application::consignment::DispositionAction::Take,
+            validator_version: CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION,
+            proof_digest: proof.proof_digest(),
+        },
+        signature.key_id(),
+        signature.mac(),
+    )
+    .expect("签名覆盖实际证明元组");
+    assert_eq!(server.take_counts(), (1, 1));
+    assert_eq!(server.write_requests(), 1);
+}

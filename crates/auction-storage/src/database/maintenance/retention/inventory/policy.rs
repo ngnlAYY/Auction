@@ -123,7 +123,13 @@ pub(crate) fn parse_retention_policy(
         if family.dataset_family.is_empty()
             || seen_families.insert(family.dataset_family.clone(), ()).is_some()
             || family.feature_owner.is_empty()
-            || family.policy_state.is_empty()
+            || !matches!(
+                family.policy_state.as_str(),
+                "retain_forever"
+                    | "delete_after_age"
+                    | "delete_resolved_after_age"
+                    | "delete_revoked_or_expired"
+            )
             || family.candidate_class.is_empty()
             || family.mutation_authorized
         {

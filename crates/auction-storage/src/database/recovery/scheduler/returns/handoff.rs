@@ -243,6 +243,22 @@ pub(crate) async fn handoff_recovery_return_in_tx(
             recovery_id,
         });
     }
+    // 一封恢复记录只能接管一封退件：`settlement_recoveries.return_mail_id` 在消费前仍为空，仅按
+    // `return_mail_id` 重放不能阻止另一封退件顺序接管同一恢复。恢复行已在此事务中锁定，按
+    // `recovery_id` 复核后失败关闭（表上唯一约束待后续迁移补齐）。
+    let competing: Option<Uuid> = sqlx::query_scalar(
+        "SELECT return_mail_id FROM public.settlement_recovery_return_handoffs
+         WHERE recovery_id = $1 AND return_mail_id <> $2
+         LIMIT 1",
+    )
+    .bind(recovery_id)
+    .bind(return_mail_id)
+    .fetch_optional(&mut **transaction)
+    .await
+    .map_err(map_storage_error)?;
+    if competing.is_some() {
+        return Err(repository_error("恢复记录已接管另一封退件"));
+    }
     let key_taken: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM public.settlement_recovery_return_handoffs
          WHERE bot_uid = $1 AND world_id = $2 AND external_mid = $3",

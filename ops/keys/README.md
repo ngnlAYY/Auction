@@ -20,6 +20,18 @@
 3. 解密只在该域的密钥环内按信封 key ID 解析；未知 key ID 直接失败，不回退到当前密钥，也不跨域尝试。
 4. `mail_diagnostics` 未配置时，诊断归档沿用 `credential`、缺失再沿用 `equipment`（历史部署兼容）；配置后新归档写入独立域，历史归档仍按文件头 `key_source` 选择对应域密钥解密。
 
+## 处置证明签名密钥
+
+4D1 寄售 Take / Return 证明另用一组独立的 HMAC-SHA256 密钥签名，配置为
+`consignment_proof_signing_key_id` / `consignment_proof_signing_key`，旧密钥放在
+`[[consignment_proof_signing_previous_keys]]` 的 `id` / `key` 中。它与四组数据密钥用途不同、材料不得复用；
+未配置时适配器不签名，Worker 会把证明按证据不足隔离，不会放行为 `take_proven` / `return_proven`。
+
+签名覆盖 `(work_id, decision_id, delivery_id, fence, attempt_id, action, validator_version, proof_digest)`
+并用域分隔符 `auction/consignment/disposition-proof-signature/v1`；存储只按 key ID 在同一密钥环内验证，
+未知或已移除的 key ID 失败关闭。轮换时先把原当前密钥移入旧密钥数组，三角色同时更新后旧在途证明仍可验证；
+确认不再有旧 key ID 的证明后再移除。
+
 ## 轮换步骤
 
 1. **生成新密钥**：`openssl rand -base64 32`，并选定新的 key ID（1–64 字节，字母数字开头，可含 `.`、`_`、`-`）。

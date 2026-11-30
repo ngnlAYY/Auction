@@ -237,6 +237,7 @@ fn execution_result(outcome: DispositionOutcome) -> ConsignmentDispositionExecut
                 disposition_proof_observation_id(proof.proof_digest(), signed),
                 proof.validator_version().to_owned(),
                 proof.proof_digest(),
+                proof.signature().cloned(),
                 signed,
             ) {
                 Ok(proof) => ConsignmentDispositionExecution::Proven(proof),

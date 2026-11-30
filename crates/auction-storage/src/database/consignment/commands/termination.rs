@@ -124,6 +124,7 @@ pub(super) async fn retire_occupants(
     let rows = lock_listings(writer.connection(), &ids).await?;
     let mut collisions = Vec::new();
     let mut retired = Vec::new();
+    let command_id = writer.tx.command_id;
     for current in &rows {
         let reason = expired
             .get(&current.listing_id)
@@ -149,6 +150,13 @@ pub(super) async fn retire_occupants(
         }
         writer.stage_system_closure(current, listing, change, now).await?;
         cancel_lookup(writer.connection(), current.listing_id).await?;
+        crate::database::consignment::eligibility::claims::cancel_active_reservations(
+            writer.connection(),
+            current.listing_id,
+            command_id,
+            now,
+        )
+        .await?;
         if reason == ListingReason::AuctionLotCreated {
             collisions.push(current.listing_id);
         }

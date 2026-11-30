@@ -100,6 +100,12 @@ fn fixed_time_on_a_skipped_calendar_day_moves_to_the_next_scheduled_day() {
 }
 
 #[test]
+fn fixed_time_after_a_cross_midnight_gap_still_fires_once() {
+    // 平壤 2018-05-04 23:30 起前跳 30 分钟；原定 23:30 落在缺口内，顺延到次日 00:00 (+09:00)。
+    assert_next("TZ=Asia/Pyongyang 30 23 4 MAY *", "2018-05-04T14:00:00Z", "2018-05-04T15:00:00Z");
+}
+
+#[test]
 fn every_descriptor_keeps_whole_second_utc_delays() {
     assert_next("@every 90s", "2026-11-13T12:00:00.4Z", "2026-11-13T12:01:30Z");
     assert_next("@every 1h30m", "2026-11-13T12:00:00Z", "2026-11-13T13:30:00Z");

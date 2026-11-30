@@ -186,6 +186,10 @@ impl FirstRunConfig {
                         .map_err(|_| FirstRunError::InvalidConfig)?;
                 }
             }
+            // 临时根目录在写入期间保持 0700；发布前改为运行账号可进入的最终 0750，
+            // 否则以 root 执行首次设置后服务账号无法读取 0640 角色文件。敏感文件仍是 0600。
+            fs::set_permissions(&temporary, fs::Permissions::from_mode(0o750))
+                .map_err(|_| FirstRunError::Io)?;
             ensure_destination_absent(&stable_destination)?;
             // 文件 fsync 不持久化目录项；先同步 runtime 子目录，再同步锚定的父目录。
             for directory in [temporary.join("runtime"), temporary.clone()] {

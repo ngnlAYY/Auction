@@ -161,11 +161,14 @@ impl HeartbeatPublisher {
             self.live_details.as_ref().map_or_else(|| self.details.clone(), |read| read());
         let tracing_ready = tracing.status != TracingStatus::Degraded;
         let _publish = self.publish_gate.lock().await;
+        // 序号在 await 存储前先占用：提交结果未知时重试必须使用新序号，不能让同一序列
+        // 被存储端当作幂等成功而把未落库的心跳标记为已发布。失败只留下空号。
         let observation_sequence = self
             .observation_sequence
             .load(Ordering::Relaxed)
             .checked_add(1)
             .ok_or(HealthError::InvalidCommand)?;
+        self.observation_sequence.store(observation_sequence, Ordering::Relaxed);
         let command = HeartbeatCommand {
             service_name: self.service_name,
             process_role: self.process_role,
@@ -186,9 +189,6 @@ impl HeartbeatPublisher {
         } else {
             Err(HealthError::InvalidCommand)
         };
-        if result.is_ok() {
-            self.observation_sequence.store(observation_sequence, Ordering::Relaxed);
-        }
 
         let mut last_ready =
             self.last_ready_at.write().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -430,6 +430,27 @@ mod tests {
             make_publisher(Arc::new(Store::new()), true, 1, TimeDelta::seconds(30));
         audit_publisher.publish_current().await.expect("degraded heartbeat publish succeeds");
         assert!(!audit_publisher.external_heartbeat_ready(), "audit failures must not report");
+    }
+
+    /// 存储结果未知时不能重放同一 observation sequence：提交可能已落库，重试必须换新序列。
+    #[tokio::test]
+    async fn failed_publish_consumes_observation_sequence() {
+        let store = Arc::new(Store::new());
+        let publisher = make_publisher(Arc::clone(&store), true, 0, TimeDelta::seconds(30));
+        store.fail.store(true, Ordering::SeqCst);
+        assert!(publisher.publish_current().await.is_err());
+        let reserved = publisher.observation_sequence.load(Ordering::Relaxed);
+        assert_eq!(reserved, 1, "the failed attempt owns a sequence");
+
+        store.fail.store(false, Ordering::SeqCst);
+        publisher.publish_current().await.expect("retry publishes");
+        let commands = store.commands.lock().unwrap();
+        assert_eq!(commands.len(), 1);
+        assert_eq!(
+            commands[0].observation_sequence,
+            reserved + 1,
+            "a retry after an unknown commit must use a fresh sequence"
+        );
     }
 
     /// 能力声明随运行状态变化：每次发布都重新求值，后一次心跳不再带着已经失去的能力。

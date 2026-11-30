@@ -56,7 +56,9 @@ pub(crate) fn latest_terminal_run(state_dir: &Path) -> anyhow::Result<Option<Ter
             continue;
         }
         // 上限必须作用在实际读取的字节上：metadata 快照之后文件仍可能增长。
-        let file = fs::File::open(&path).context("读取备份回执失败")?;
+        let Some(file) = crate::support::files::open_owner_only_regular(&path).ok() else {
+            continue;
+        };
         let mut bytes = Vec::new();
         file.take(MAX_READ_BYTES + 1).read_to_end(&mut bytes).context("读取备份回执失败")?;
         if bytes.len() as u64 > MAX_READ_BYTES {
@@ -114,12 +116,15 @@ mod tests {
             fs::set_permissions(&root, fs::Permissions::from_mode(0o700))
                 .expect("设置测试根目录权限");
             fs::create_dir(root.join("receipts")).expect("创建回执目录");
+            fs::set_permissions(root.join("receipts"), fs::Permissions::from_mode(0o700))
+                .expect("设置回执目录权限");
             Self { root }
         }
 
         fn write_receipt(&self, name: &str, value: &serde_json::Value) {
-            fs::write(self.root.join("receipts").join(name), serde_json::to_vec(value).unwrap())
-                .expect("写入回执");
+            let path = self.root.join("receipts").join(name);
+            fs::write(&path, serde_json::to_vec(value).unwrap()).expect("写入回执");
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).expect("设置回执权限");
         }
     }
 

@@ -62,8 +62,10 @@ pub(crate) fn parse_detail_actions(
     for action in envelope.select(selector) {
         let value = action.value().attr("onclick").unwrap_or_default();
         // 页面可能带 `javascript:`、`; return false` 或不同空白；只按函数调用 token 识别。
+        // 注释与字符串字面量是惰性文本，不能当作可执行 handler。
+        let sanitized = strip_inert_script(value);
         let normalized =
-            value.chars().filter(|character| !character.is_whitespace()).collect::<String>();
+            sanitized.chars().filter(|character| !character.is_whitespace()).collect::<String>();
         if let Some(index) = function_call_index(&normalized, "return_mail") {
             let tail = &normalized[index + "return_mail(".len()..];
             let Some(close) = tail.find(')') else {
@@ -116,10 +118,91 @@ fn action_call_boundary(previous: Option<char>) -> bool {
     })
 }
 
+/// 把 `onclick` 处理器里不会执行的注释与字符串字面量替换为空格，只保留代码 token。
+///
+/// 解析器不执行 JS，也不会匹配正则字面量；这里只需保证注释、单双引号与模板字符串中的
+/// 文本（例如 `/* return_mail() */`）不会让预检误以为页面提供了动作按钮。
+fn strip_inert_script(source: &str) -> String {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum State {
+        Code,
+        LineComment,
+        BlockComment,
+        SingleQuoted,
+        DoubleQuoted,
+        Template,
+    }
+
+    let mut state = State::Code;
+    let mut output = String::with_capacity(source.len());
+    let mut chars = source.chars().peekable();
+    while let Some(character) = chars.next() {
+        match state {
+            State::Code => match character {
+                '/' if chars.peek() == Some(&'/') => {
+                    chars.next();
+                    state = State::LineComment;
+                    output.push_str("  ");
+                }
+                '/' if chars.peek() == Some(&'*') => {
+                    chars.next();
+                    state = State::BlockComment;
+                    output.push_str("  ");
+                }
+                '\'' => {
+                    state = State::SingleQuoted;
+                    output.push(' ');
+                }
+                '"' => {
+                    state = State::DoubleQuoted;
+                    output.push(' ');
+                }
+                '`' => {
+                    state = State::Template;
+                    output.push(' ');
+                }
+                _ => output.push(character),
+            },
+            State::LineComment => {
+                output.push(if character == '\n' { '\n' } else { ' ' });
+                if character == '\n' {
+                    state = State::Code;
+                }
+            }
+            State::BlockComment => {
+                output.push(' ');
+                if character == '*' && chars.peek() == Some(&'/') {
+                    chars.next();
+                    output.push(' ');
+                    state = State::Code;
+                }
+            }
+            State::SingleQuoted | State::DoubleQuoted | State::Template => {
+                output.push(' ');
+                let quote = match state {
+                    State::SingleQuoted => '\'',
+                    State::DoubleQuoted => '"',
+                    State::Template => '`',
+                    _ => unreachable!(),
+                };
+                if character == '\\' {
+                    if let Some(escaped) = chars.next() {
+                        output.push(if escaped == '\n' { '\n' } else { ' ' });
+                    }
+                } else if character == quote {
+                    state = State::Code;
+                }
+            }
+        }
+    }
+    output
+}
+
 pub(crate) fn extract_mid(value: &str) -> Option<String> {
     let mut found = None;
     let bytes = value.as_bytes();
-    for (index, _) in value.match_indices("mid=") {
+    let query = &value[..value.find('#').unwrap_or(value.len())];
+    for (index, _) in query.match_indices("mid=") {
         if index != 0 && !matches!(bytes[index - 1], b'?' | b'&') {
             continue;
         }
@@ -331,4 +414,50 @@ pub(crate) fn action_proof_error(
 pub(crate) fn write_digest_string(digest: &mut Sha256, value: &str) {
     digest.update((value.len() as u64).to_be_bytes());
     digest.update(value.as_bytes());
+}
+
+#[cfg(test)]
+mod tests {
+    use scraper::Html;
+
+    use super::{parse_detail_actions, strip_inert_script};
+    use crate::clients::mooglemail::MoogleMailWorld;
+
+    fn actions(handler: &str) -> (bool, bool) {
+        let escaped = handler.replace('&', "&amp;").replace('"', "&quot;");
+        let document = Html::parse_document(&format!("<div><img onclick=\"{escaped}\"></div>"));
+        let selector = scraper::Selector::parse("div").expect("静态 selector");
+        let envelope = document.select(&selector).next().expect("外层节点");
+        parse_detail_actions(envelope, MoogleMailWorld::Main).expect("合法页面")
+    }
+
+    #[test]
+    fn comments_and_strings_are_inert() {
+        for handler in [
+            "/* return_mail() */",
+            "// return_mail()",
+            "'return_mail()'",
+            "\"return_mail()\"",
+            "`return_mail()`",
+            "/* remove_attachment(0) */",
+            "document.location='/?x=return_mail()'",
+        ] {
+            assert_eq!(actions(handler), (false, false), "惰性文本不得授权动作：{handler}");
+        }
+    }
+
+    #[test]
+    fn executable_handlers_still_authorize() {
+        assert_eq!(actions("mooglemail.return_mail()"), (true, false));
+        assert_eq!(actions("mooglemail.remove_attachment(0)"), (false, true));
+        assert_eq!(actions("javascript:mooglemail.return_mail();returnfalse"), (true, false));
+    }
+
+    #[test]
+    fn sanitizer_keeps_code_and_blanks_inert_segments() {
+        assert_eq!(
+            strip_inert_script("mooglemail.return_mail()/*x*/;"),
+            "mooglemail.return_mail()     ;"
+        );
+    }
 }

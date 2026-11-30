@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use auction_application::consignment::{
-    ConsignmentError, ReservationSecretAad, ReservationSecretCrypto, ReservationSecretCryptoError,
-    SealedReservationSecret,
+    ConsignmentError, DispositionProofKeyRing, ReservationSecretAad, ReservationSecretCrypto,
+    ReservationSecretCryptoError, SealedReservationSecret,
 };
 use auction_domain::consignment::{FeeBps, ListingPrice, TokenText};
 
@@ -112,6 +112,7 @@ pub struct DepositRepository {
     crypto: Arc<dyn ReservationSecretCrypto>,
     settings: DepositSettings,
     dispatch_content: Arc<dyn FirstDispatchContentSource>,
+    proof_verifier: Option<Arc<DispositionProofKeyRing>>,
 }
 
 impl DepositRepository {
@@ -121,7 +122,13 @@ impl DepositRepository {
         crypto: Arc<dyn ReservationSecretCrypto>,
         settings: DepositSettings,
     ) -> Self {
-        Self { store, crypto, settings, dispatch_content: Arc::new(UnavailableDispatchContent) }
+        Self {
+            store,
+            crypto,
+            settings,
+            dispatch_content: Arc::new(UnavailableDispatchContent),
+            proof_verifier: None,
+        }
     }
 
     /// 无预约码密码实现的装配：预约签发与本人指引失败关闭。
@@ -134,6 +141,7 @@ impl DepositRepository {
             crypto: Arc::new(UnavailableReservationCrypto),
             settings,
             dispatch_content: Arc::new(UnavailableDispatchContent),
+            proof_verifier: None,
         }
     }
 
@@ -142,6 +150,21 @@ impl DepositRepository {
     pub fn with_dispatch_content(mut self, content: Arc<dyn FirstDispatchContentSource>) -> Self {
         self.dispatch_content = content;
         self
+    }
+
+    /// 注入处置证明验证密钥环；未注入时所有证明按证据不足隔离。
+    #[must_use]
+    pub fn with_disposition_proof_verifier(
+        mut self,
+        verifier: Arc<DispositionProofKeyRing>,
+    ) -> Self {
+        self.proof_verifier = Some(verifier);
+        self
+    }
+
+    /// 处置证明验证器；存储只读密钥环，不读取环境或配置。
+    pub(crate) fn disposition_proof_verifier(&self) -> Option<Arc<DispositionProofKeyRing>> {
+        self.proof_verifier.clone()
     }
 
     /// 借用底层共享存储；4C 的寄售端口仍在同一 store 上实现。

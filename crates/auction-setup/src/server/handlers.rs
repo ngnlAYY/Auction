@@ -81,9 +81,12 @@ pub(super) async fn complete(
     check_database(&database_url).await?;
     let output_dir = state.options.output_dir.clone();
     let initialize_and_start = state.policy.initialize_and_start;
-    // `spawn_blocking` continues after the request future is cancelled; mark the operation unknown
-    // before handoff so another request cannot race a still-running publication.
+    // `spawn_blocking` continues after the request future is cancelled. Mark the operation
+    // unknown before handoff so another request cannot race a still-running publication, then
+    // release the gate: the blocking task owns the terminal status and shutdown signal.
     operation.status = SetupStatus::OutcomeUnknown;
+    drop(operation);
+    let task_state = Arc::clone(&state);
     let token_file = state.token_file.clone();
     let joined = tokio::task::spawn_blocking(move || {
         let written = if initialize_and_start {
@@ -93,48 +96,77 @@ pub(super) async fn complete(
         };
         // 发布与一次性令牌删除在同一不可取消的阻塞任务内完成：请求被取消也不能留下可用令牌。
         let removed = written.is_ok() && remove_setup_token(&token_file).is_ok();
-        (written, removed)
+        // 终态、完成通知与发布结果在同一阻塞任务内落定；请求 future 被取消也不会漏发停止信号。
+        let mut operation = task_state.operation.blocking_lock();
+        let outcome = match written {
+            // 发布和保存授权目标使用同一门禁，让监管进程按这次确认复核重读的配置。
+            Ok(()) if removed => {
+                operation.status = SetupStatus::Completed(confirmed_database);
+                PublicationOutcome::Completed
+            }
+            Ok(()) => {
+                operation.status = SetupStatus::OutcomeUnknown;
+                PublicationOutcome::UnknownAfterShutdown
+            }
+            Err(FirstRunError::OutcomeUnknown) => {
+                // 目录可能已经发布，保留终态直到人工检查并停止此进程，不能恢复为可重试状态。
+                operation.status = SetupStatus::OutcomeUnknown;
+                PublicationOutcome::OutcomeUnknown
+            }
+            Err(error) => {
+                operation.status = SetupStatus::Pending;
+                PublicationOutcome::Failed(error)
+            }
+        };
+        let shutdown = matches!(
+            outcome,
+            PublicationOutcome::Completed | PublicationOutcome::UnknownAfterShutdown
+        )
+        .then(|| operation.shutdown.take())
+        .flatten();
+        drop(operation);
+        if let Some(sender) = shutdown {
+            let _ = sender.send(());
+        }
+        outcome
     })
     .await;
-    let (written, removed) = match joined {
-        Ok(result) => result,
+    let outcome = match joined {
+        Ok(outcome) => outcome,
         Err(_) => {
-            operation.status = SetupStatus::OutcomeUnknown;
-            if let Some(sender) = operation.shutdown.take() {
+            let mut operation = state.operation.lock().await;
+            // A blocking task that panicked after publishing must not downgrade a completed
+            // operation; otherwise its shutdown signal only needs to be sent once.
+            if !matches!(operation.status, SetupStatus::Completed(_)) {
+                operation.status = SetupStatus::OutcomeUnknown;
+            }
+            let sender = operation.shutdown.take();
+            drop(operation);
+            if let Some(sender) = sender {
                 let _ = sender.send(());
             }
             return Err(error(StatusCode::INTERNAL_SERVER_ERROR, "setup_outcome_unknown"));
         }
     };
-    match written {
-        // 发布和保存授权目标使用同一门禁，让监管进程按这次确认复核重读的配置。
-        Ok(()) if removed => {
-            operation.status = SetupStatus::Completed(confirmed_database);
+    match outcome {
+        PublicationOutcome::Completed => Ok(Json(SetupResponse {
+            status: "completed".to_owned(),
+            initialize_and_start: state.policy.initialize_and_start,
+        })),
+        PublicationOutcome::OutcomeUnknown | PublicationOutcome::UnknownAfterShutdown => {
+            Err(config_error(FirstRunError::OutcomeUnknown))
         }
-        Ok(()) => {
-            operation.status = SetupStatus::OutcomeUnknown;
-            if let Some(sender) = operation.shutdown.take() {
-                let _ = sender.send(());
-            }
-            return Err(error(StatusCode::INTERNAL_SERVER_ERROR, "setup_outcome_unknown"));
-        }
-        Err(FirstRunError::OutcomeUnknown) => {
-            // 目录可能已经发布，保留终态直到人工检查并停止此进程，不能恢复为可重试状态。
-            operation.status = SetupStatus::OutcomeUnknown;
-            return Err(config_error(FirstRunError::OutcomeUnknown));
-        }
-        Err(error) => {
-            operation.status = SetupStatus::Pending;
-            return Err(config_error(error));
-        }
+        PublicationOutcome::Failed(error) => Err(config_error(error)),
     }
-    if let Some(sender) = operation.shutdown.take() {
-        let _ = sender.send(());
-    }
-    Ok(Json(SetupResponse {
-        status: "completed".to_owned(),
-        initialize_and_start: state.policy.initialize_and_start,
-    }))
+}
+
+enum PublicationOutcome {
+    Completed,
+    /// 写入结果未知；保留 OutcomeUnknown 等人工处理，不让服务自行退出。
+    OutcomeUnknown,
+    /// 目录已发布但令牌删除失败；必须退出并阻止后续初始化。
+    UnknownAfterShutdown,
+    Failed(FirstRunError),
 }
 
 fn require_confirmed_target(

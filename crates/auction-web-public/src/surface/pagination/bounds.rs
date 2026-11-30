@@ -15,7 +15,17 @@ pub(super) fn offset_last_page(page_size: i64, max_offset: i64) -> i64 {
 
 /// 请求即将使用的页码是否仍在接口的编号分页范围内。
 pub(crate) fn public_page_within_offset(page: i64, page_size: i64) -> bool {
-    (1..=offset_last_page(page_size, MAX_PUBLIC_PAGE_OFFSET)).contains(&page)
+    public_page_within_offset_bounded(page, page_size, MAX_PUBLIC_PAGE_OFFSET)
+}
+
+/// 与 [`public_page_within_offset`] 相同，但使用调用方接口实际的偏移上限；黑名单等接口的
+/// 上限大于公共编号页，不能共用 10,000 的门禁，否则合法页码会被本地提前拒绝或改写成更早页。
+pub(crate) fn public_page_within_offset_bounded(
+    page: i64,
+    page_size: i64,
+    max_offset: i64,
+) -> bool {
+    (1..=offset_last_page(page_size, max_offset)).contains(&page)
 }
 
 /// 同一页面有多张表时，各表只校正自身拥有的页码。
@@ -74,6 +84,7 @@ type Corrections = Vec<(PageKey, i64)>;
 fn corrections(
     query: &PublicBoardQuery,
     limits: impl IntoIterator<Item = (PageKey, i64)>,
+    max_offset: i64,
 ) -> Corrections {
     limits
         .into_iter()
@@ -81,7 +92,7 @@ fn corrections(
             if key == PageKey::Movement && query.auction_id().is_none() {
                 return None;
             }
-            let maximum = offset_last_page(size, MAX_PUBLIC_PAGE_OFFSET);
+            let maximum = offset_last_page(size, max_offset);
             (key.value(query) > maximum).then_some((key, maximum))
         })
         .collect()
@@ -133,9 +144,19 @@ pub(crate) fn use_public_page_bounds<L: IntoIterator<Item = (PageKey, i64)>>(
     pathname: &'static str,
     limits: impl Fn(&PublicBoardQuery) -> L + Copy + 'static,
 ) -> PublicPageBounds {
+    use_public_page_bounds_bounded(state, pathname, MAX_PUBLIC_PAGE_OFFSET, limits)
+}
+
+/// 与 [`use_public_page_bounds`] 相同，但按接口实际偏移上限纠偏；上限必须与请求门禁一致。
+pub(crate) fn use_public_page_bounds_bounded<L: IntoIterator<Item = (PageKey, i64)>>(
+    state: Signal<PublicBoardQuery>,
+    pathname: &'static str,
+    max_offset: i64,
+    limits: impl Fn(&PublicBoardQuery) -> L + Copy + 'static,
+) -> PublicPageBounds {
     let pending = use_memo(move || {
         let query = state.read();
-        corrections(&query, limits(&query))
+        corrections(&query, limits(&query), max_offset)
     });
     let mut failed = use_signal(Vec::new);
     let retry_generation = use_signal(|| 0_u64);
@@ -150,7 +171,7 @@ pub(crate) fn use_public_page_bounds<L: IntoIterator<Item = (PageKey, i64)>>(
             return;
         }
         let current = read_page_query();
-        if changes != corrections(&current, limits(&current)) {
+        if changes != corrections(&current, limits(&current), max_offset) {
             return;
         }
         // 替换只提交越界的键。另一张表的页码与尚待修正的筛选必须保留。
@@ -177,7 +198,10 @@ pub(crate) fn PublicPageClampError(bounds: PublicPageBounds) -> Element {
 mod tests {
     use auction_web_shared::QueryWriteMode;
 
-    use super::{PageKey, corrections, public_page_within_offset, replace_pages};
+    use super::{
+        MAX_PUBLIC_PAGE_OFFSET, PageKey, corrections, public_page_within_offset,
+        public_page_within_offset_bounded, replace_pages,
+    };
     use crate::surface::PublicBoardQuery;
 
     #[test]
@@ -187,7 +211,7 @@ mod tests {
         assert!(!public_page_within_offset(i64::MAX, 10));
         let mut query = PublicBoardQuery { bid_page: 1002, proxy_page: 1001, ..Default::default() };
         let limits = [(PageKey::Bid, 10), (PageKey::Proxy, 10)];
-        let changes = corrections(&query, limits);
+        let changes = corrections(&query, limits, MAX_PUBLIC_PAGE_OFFSET);
         assert_eq!(changes, [(PageKey::Bid, 1001)]);
         let replace = |keys: &[&str], pairs: &[(String, String)], mode| {
             assert_eq!(keys, ["bid_page"]);
@@ -203,7 +227,7 @@ mod tests {
             None
         );
         assert_eq!(replace_pages(&changes, "/me", "/me", replace), Some(true));
-        assert!(corrections(&query, limits).is_empty());
+        assert!(corrections(&query, limits, MAX_PUBLIC_PAGE_OFFSET).is_empty());
         assert_eq!(query.proxy_page, 1001);
     }
 
@@ -212,14 +236,38 @@ mod tests {
         let query = PublicBoardQuery { page: 51, movement_page: 502, ..Default::default() }
             .with_auction_values(["0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f1a2b".to_owned()]);
         assert_eq!(
-            corrections(&query, [(PageKey::Page, 200), (PageKey::Movement, 20)]),
+            corrections(
+                &query,
+                [(PageKey::Page, 200), (PageKey::Movement, 20)],
+                MAX_PUBLIC_PAGE_OFFSET,
+            ),
             [(PageKey::Movement, 501)]
         );
         assert!(public_page_within_offset(51, 200));
         assert!(!public_page_within_offset(502, 20));
         let collapsed = query.with_auction_values(None);
         assert!(
-            corrections(&collapsed, [(PageKey::Page, 200), (PageKey::Movement, 20)]).is_empty()
+            corrections(
+                &collapsed,
+                [(PageKey::Page, 200), (PageKey::Movement, 20)],
+                MAX_PUBLIC_PAGE_OFFSET,
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn blacklist_bound_accepts_pages_beyond_the_shared_public_offset() {
+        let max = i64::from(i32::MAX);
+        // 5000 × 20 = 99,980：超出公共 10,000 上限，但仍在黑名单接口的偏移范围内。
+        assert!(!public_page_within_offset(5000, 20));
+        assert!(public_page_within_offset_bounded(5000, 20, max));
+        let query = PublicBoardQuery { page: 5000, ..Default::default() };
+        assert!(corrections(&query, [(PageKey::Page, 20)], max).is_empty());
+        let beyond = PublicBoardQuery { page: i64::from(i32::MAX) / 20 + 2, ..Default::default() };
+        assert_eq!(
+            corrections(&beyond, [(PageKey::Page, 20)], max),
+            [(PageKey::Page, i64::from(i32::MAX) / 20 + 1)]
         );
     }
 }

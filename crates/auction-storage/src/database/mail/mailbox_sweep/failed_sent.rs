@@ -61,7 +61,7 @@ pub(super) async fn read_slots(
     }
     let delivery_ids: Vec<_> = positions.iter().map(|(id, _)| *id).collect();
     let mut snapshots = HashMap::with_capacity(positions.len());
-    for row in admission_rows(&delivery_ids, "main", None)
+    for row in admission_rows(&delivery_ids, "main", None, None)
         .fetch_all(pool)
         .await
         .map_err(|error| storage_error_from(error, "MoogleMail 失败投递取证准入查询失败"))?
@@ -194,7 +194,7 @@ async fn reserve_detail(
     entry: &MoogleMailboxSentEntry,
     attempt_id: Uuid,
 ) -> Result<bool, ApplicationError> {
-    let Some(row) = admission_rows(&[delivery_id], "main", Some(&entry.external_mail_id))
+    let Some(row) = admission_rows(&[delivery_id], "main", Some(&entry.external_mail_id), None)
         .fetch_optional(&mut **tx)
         .await
         .map_err(detail_storage_error)?

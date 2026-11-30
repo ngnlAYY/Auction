@@ -366,7 +366,7 @@ async fn postgres_return_cash_take_returns_funding_once_and_resends() {
     };
     assert!(DeliveryAdminPort::execute(&store, command).await.is_err(), "旧派发受保护");
 
-    // 新派发寄出并有 Sent 证明后结束本案；原义务仍等待收件人领取。
+    // 只有证明标签、没有冻结发送尝试/绑定的成功投递不能结案：标签本身不是 Sent 证明。
     sqlx::query(
         "UPDATE public.deliveries
          SET status = 'succeeded', activation_command_id = $2,
@@ -384,6 +384,53 @@ async fn postgres_return_cash_take_returns_funding_once_and_resends() {
     .execute(pool)
     .await
     .expect("模拟补寄寄出");
+    assert!(
+        store.complete_due_return_resend(Timestamp::now()).await.expect("核对仅标签证明").is_none(),
+        "没有冻结发送尝试与 Sent 绑定的标签证明不能收口"
+    );
+    // 补写本次发送的冻结身份与 Sent 绑定，补寄才有真实的可信寄出证明。
+    sqlx::query(
+        r#"WITH current AS (
+               SELECT id, fencing_version, command_id, request_digest, sending_at, recipient,
+                      COALESCE(payload->>'world', 'main') AS world_id
+               FROM public.deliveries WHERE id = $1
+           ), attempt AS (
+               INSERT INTO public.delivery_send_attempts
+                   (delivery_id, fencing_version, command_id, request_digest, world_id,
+                    sending_at, expectation)
+               SELECT id, fencing_version, command_id, request_digest, world_id, sending_at,
+                      jsonb_build_object(
+                          'world_id', world_id, 'recipient', recipient,
+                          'subject', 'Auction seller payout',
+                          'body_digest', (SELECT jsonb_agg(0) FROM generate_series(1, 32)),
+                          'credits', $2::bigint, 'cod', 0,
+                          'equipment_ids', '[]'::jsonb, 'credential', 'null'::jsonb)
+               FROM current
+               RETURNING delivery_id, expectation
+           )
+           UPDATE public.deliveries AS delivery
+           SET result_metadata = jsonb_build_object(
+                   'operation', 'send', 'external_reference_proven', true,
+                   'sent_verified', true, 'proof', 'sent_exact_payload_v1',
+                   'send_expectation', attempt.expectation,
+                   'sending_fencing_version', 1)
+           FROM attempt
+           WHERE delivery.id = attempt.delivery_id"#,
+    )
+    .bind(new_delivery)
+    .bind(PAYOUT)
+    .execute(pool)
+    .await
+    .expect("写入补寄的冻结发送身份");
+    sqlx::query(
+        "INSERT INTO public.delivery_sent_bindings
+            (world_id, external_mail_id, delivery_id, fencing_version, expectation_fencing_version)
+         VALUES ('main', '771001', $1, 1, 1)",
+    )
+    .bind(new_delivery)
+    .execute(pool)
+    .await
+    .expect("写入补寄 Sent 绑定");
     let done = store
         .complete_due_return_resend(Timestamp::now())
         .await

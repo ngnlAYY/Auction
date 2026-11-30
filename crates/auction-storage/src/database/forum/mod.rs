@@ -40,8 +40,10 @@ async fn forum_sync_enabled_postgres(
     sqlx::query_scalar(
         "SELECT CASE
              WHEN bool_or(details -> 'forum_sync_enabled' = 'true'::jsonb) THEN true
-             WHEN bool_and(COALESCE(details -> 'forum_sync_enabled' = 'false'::jsonb, false))
-                 THEN false
+            WHEN count(*) > 0
+                 AND count(*) = count(*) FILTER (
+                     WHERE details -> 'forum_sync_enabled' = 'false'::jsonb)
+                THEN false
              ELSE NULL
          END
          FROM public.service_heartbeats

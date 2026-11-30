@@ -137,6 +137,7 @@ pub struct PostPermit {
     work_id: Uuid,
     delivery_id: Uuid,
     fence: u64,
+    credential: Option<crate::ports::delivery::DeliverySendCredentialBinding>,
 }
 
 impl PostPermit {
@@ -145,7 +146,17 @@ impl PostPermit {
     /// `pub(crate)` 保证存储适配器无法构造许可：端口实现只能返回纯数据
     /// [`WriteStartOutcome`]，由应用服务转换成携带许可的 [`WriteStart`]。
     pub(crate) const fn new(work_id: Uuid, delivery_id: Uuid, fence: u64) -> Self {
-        Self { work_id, delivery_id, fence }
+        Self { work_id, delivery_id, fence, credential: None }
+    }
+
+    /// 派发起写许可同时绑定本次使用的持久凭据；执行端据此拒绝与准备会话不符的许可。
+    pub(crate) const fn new_with_credential(
+        work_id: Uuid,
+        delivery_id: Uuid,
+        fence: u64,
+        credential: Option<crate::ports::delivery::DeliverySendCredentialBinding>,
+    ) -> Self {
+        Self { work_id, delivery_id, fence, credential }
     }
 
     /// 许可绑定的工作。
@@ -161,6 +172,11 @@ impl PostPermit {
     /// 许可绑定的 fence。
     pub const fn fence(&self) -> u64 {
         self.fence
+    }
+
+    /// 起写时登记的持久凭据绑定；非派发路径没有该项。
+    pub fn credential(&self) -> Option<&crate::ports::delivery::DeliverySendCredentialBinding> {
+        self.credential.as_ref()
     }
 }
 
@@ -225,6 +241,10 @@ pub struct ApplyMailProofCommand {
     pub validator_version: String,
     /// 证明摘要。
     pub proof_digest: [u8; 32],
+    /// 适配器签名 key ID；未签名时为空。
+    pub signature_key_id: String,
+    /// 适配器 HMAC-SHA256 标签；未签名时全零。
+    pub signature: [u8; 32],
 }
 
 /// 证明应用的三种处置；wire 码统一由 [`ReceiptDisposition`] 表达。

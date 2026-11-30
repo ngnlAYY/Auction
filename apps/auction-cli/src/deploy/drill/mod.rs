@@ -43,7 +43,7 @@ pub(crate) async fn inspect(
     if !path.is_absolute() {
         anyhow::bail!("--migration-drill-receipt 必须是绝对路径");
     }
-    let bytes = files::read_bounded(path, MAX_RECEIPT_BYTES)
+    let bytes = files::read_bounded_private(path, MAX_RECEIPT_BYTES)
         .map_err(|error| anyhow::anyhow!("读取迁移演练回执失败：{error}"))?;
     let receipt: DrillReceipt = serde_json::from_slice(&bytes)
         .map_err(|error| anyhow::anyhow!("解析迁移演练回执失败：{error}"))?;

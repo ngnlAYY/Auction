@@ -24,6 +24,7 @@ pub(super) fn purge_failure_code(error: &RetentionPurgeError) -> &'static str {
         RetentionPurgeError::Query { stage, .. } => match *stage {
             "begin_batch" => "batch_begin_failed",
             "delete_batch" => "delete_batch_failed",
+            "batch_audit_insert" => "batch_audit_failed",
             "count_remaining" => "remaining_count_failed",
             _ => "query_failed",
         },
@@ -77,6 +78,9 @@ pub(super) async fn delete_batch(
     statement: &'static str,
     cutoff: Timestamp,
     limit: i64,
+    run_id: Uuid,
+    dataset_family: &str,
+    table: &'static str,
 ) -> Result<(i64, i64), RetentionPurgeError> {
     let mut transaction = store
         .pool()
@@ -105,11 +109,51 @@ pub(super) async fn delete_batch(
     let bytes: i64 = row
         .try_get("deleted_bytes")
         .map_err(|source| RetentionPurgeError::Query { stage: "delete_batch", source })?;
-    transaction
-        .commit()
-        .await
-        .map_err(|source| RetentionPurgeError::Commit { stage: "commit_batch", source })?;
-    Ok((rows, bytes))
+    // 批次删除与它的审计事实同一事务提交：进程在最终汇总审计前停止，已提交的删除仍有
+    // 独立、可对账的批次回执。批次 id 也用于识别“提交成功但响应丢失”的提交错误。
+    let batch_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO public.audit_records
+             (id, actor_type, actor_id, action, entity_type, entity_id, result, source, metadata)
+         VALUES ($1, 'system', 'auction-cli', 'auction.retention.purge_batch',
+                 'retention_purge', $2, 'success', 'system', $3)",
+    )
+    .bind(batch_id)
+    .bind(run_id.to_string())
+    .bind(serde_json::json!({
+        "run_id": run_id,
+        "batch_id": batch_id,
+        "dataset_family": dataset_family,
+        "table": table,
+        "cutoff": cutoff.to_string(),
+        "deleted_rows": rows,
+        "deleted_row_bytes": bytes,
+    }))
+    .execute(&mut *transaction)
+    .await
+    .record_audit_failure()
+    .map_err(|source| RetentionPurgeError::Query { stage: "batch_audit_insert", source })?;
+    match transaction.commit().await {
+        Ok(()) => Ok((rows, bytes)),
+        Err(source) => {
+            // 提交错误不证明回滚：若服务器已提交，同事务的批次审计已可见。以该持久事实
+            // 对账，避免把已删除的批次在回执中记成 0，也避免把未提交批次算作已删除。
+            let committed = sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM public.audit_records WHERE id = $1)",
+            )
+            .bind(batch_id)
+            .fetch_one(store.pool())
+            .await;
+            match committed {
+                Ok(true) => Ok((rows, bytes)),
+                Ok(false) => Err(RetentionPurgeError::Commit { stage: "commit_batch", source }),
+                Err(error) => {
+                    let _ = std::hint::black_box(error);
+                    Err(RetentionPurgeError::Commit { stage: "commit_batch", source })
+                }
+            }
+        }
+    }
 }
 
 /// 追加清理审计。维护类审计保持 `actor_type='system'`、`source='system'`；CLI 发起时只把主机

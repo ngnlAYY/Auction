@@ -489,6 +489,7 @@ async fn postgres_recheck_reuses_same_system_release_after_lost_completion() {
                 .expect("固定观察时刻"),
             observation: reobserved,
             evidence_ref: None,
+            recheck: super::support::claim_fence(&first_claim),
         })
         .await
         .expect("追加首次重检观察");
@@ -503,6 +504,7 @@ async fn postgres_recheck_reuses_same_system_release_after_lost_completion() {
                 observation_digest: appended.digest,
                 source_ref: "legacy-auction-owner:seller_payout".to_owned(),
             },
+            super::support::claim_fence(&first_claim),
         )
         .await
         .expect("首次系统交接");

@@ -160,14 +160,14 @@ pub(in crate::database::consignment::recovery) async fn unknown_dispatch_open(
              JOIN public.consignment_dispatch_rounds AS round_row
                ON round_row.contract_id = contract.contract_id
              JOIN public.deliveries AS delivery ON delivery.id = round_row.delivery_id
-             JOIN public.delivery_send_attempts AS send_attempt
+             LEFT JOIN public.delivery_send_attempts AS send_attempt
                ON send_attempt.delivery_id = delivery.id
              WHERE contract.position_id = $1
                AND (delivery.status = 'manual_reconcile'
-                    OR NOT EXISTS (
+                    OR (send_attempt.delivery_id IS NOT NULL AND NOT EXISTS (
                         SELECT 1 FROM public.delivery_sent_bindings AS sent
                         WHERE sent.delivery_id = send_attempt.delivery_id
-                          AND sent.fencing_version = send_attempt.fencing_version)))",
+                          AND sent.fencing_version = send_attempt.fencing_version))))",
     )
     .bind(position_id)
     .fetch_one(connection)

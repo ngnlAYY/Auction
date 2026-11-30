@@ -56,4 +56,6 @@ pub struct MoogleMailGateway {
     scan_observer: Arc<dyn MailScanObserver>,
     /// 已知 MID 的 Sent 页码提示；只决定翻页起点，不参与证明。
     sent_page_hints: sent_hints::SentPageHints,
+    /// 处置证明签名密钥环；未配置时适配器不签名，存储按证据不足隔离。
+    pub(super) proof_signer: Option<Arc<auction_application::consignment::DispositionProofKeyRing>>,
 }

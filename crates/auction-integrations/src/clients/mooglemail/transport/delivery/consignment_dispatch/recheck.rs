@@ -183,28 +183,43 @@ fn conclude(
     }
 }
 
-/// 详情逐字相符：收件人、主题、正文摘要；资产（剩余 Credits、待付 COD 与附件）仍是冻结形状，或已全部领取
-/// （收件人领取后为全零）。
+/// 详情逐字相符：收件人、主题、正文摘要；资产（剩余 Credits、待付 COD 与附件）仍是冻结形状，或已全部
+/// 领取且回执逐项证明被领取的正是冻结金额与 EID。
 fn matches_target(
     observation: &MoogleMailSentObservation,
     target: &ConsignmentDispatchRecheckTarget,
 ) -> bool {
+    if observation.returned_notice {
+        return false;
+    }
     let intact = observation.remaining_credits == target.credits
         && observation.cod_pending == target.cod
         && observation.remaining_equipment_ids == target.equipment_ids;
-    // 冻结正文本身可能以“Removed attachment: …”这类模板行结尾，未领取时它也会被解析成回执块，
-    // 因此整页摘要与回执前摘要都可能等于冻结摘要：未领取只认整页摘要，已领取两者其一即可。
-    let digest_matches = observation.body_digest == target.body_digest
-        || (observation.collected
-            && matches!(
-                &observation.receipt,
-                MoogleMailSentReceipt::Parsed { original_body_digest, .. }
-                    if *original_body_digest == target.body_digest
-            ));
+    // 已领取时只凭回执行证明：原正文摘要、被移除的 Credits / 装备与 COD 必须逐项等于冻结值。
+    let collected = observation.collected && receipt_matches_target(observation, target);
+    let digest_matches = observation.body_digest == target.body_digest || collected;
     observation.recipient == target.recipient
         && observation.subject == target.subject
         && digest_matches
-        && (intact || observation.collected)
+        && (intact || collected)
+}
+
+/// 已领取邮件的回执必须覆盖冻结资产：原正文摘要一致、未被系统退回，且 Credits / COD / 附件
+/// 逐项等于冻结值；不能只看剩余资产为零。
+fn receipt_matches_target(
+    observation: &MoogleMailSentObservation,
+    target: &ConsignmentDispatchRecheckTarget,
+) -> bool {
+    let MoogleMailSentReceipt::Parsed { original_body_digest, .. } = &observation.receipt else {
+        return false;
+    };
+    *original_body_digest == target.body_digest
+        && super::collected::receipt_matches_assets(
+            target.credits,
+            target.cod,
+            &target.equipment_ids,
+            &observation.receipt,
+        )
 }
 
 fn minute_floor(at: Timestamp) -> Timestamp {

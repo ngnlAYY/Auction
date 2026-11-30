@@ -128,10 +128,12 @@ pub(crate) async fn claim_selected_in_tx(
         "SELECT r.session_id, s.credential_id, s.credential_version, s.runtime_generation
          FROM public.consignment_mail_readiness AS r
          JOIN public.mail_evidence_sessions AS s ON s.id = r.session_id
-         WHERE r.world_id = $1 AND r.valid_until > $2",
+         WHERE r.world_id = $1 AND r.valid_until > $2
+           AND CASE WHEN $3 = 'take' THEN r.take_ready ELSE r.return_ready END",
     )
     .bind(auction_domain::consignment::settlement_world_code(world))
     .bind(claimed_at)
+    .bind(action.as_str())
     .fetch_optional(&mut *connection)
     .await?;
     let Some(session) = session else {

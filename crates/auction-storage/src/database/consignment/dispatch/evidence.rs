@@ -137,11 +137,12 @@ pub(super) async fn record_evidence_in_tx(
         }
     }
     let evidence_id = Uuid::new_v4();
-    sqlx::query(
+    let inserted = sqlx::query(
         "INSERT INTO public.consignment_dispatch_evidence
             (id, attempt_id, category, remote_observation_id, validator_version, digest,
              observed_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT ON CONSTRAINT c6_evidence_observation_uq DO NOTHING",
     )
     .bind(evidence_id)
     .bind(attempt_id)
@@ -152,6 +153,30 @@ pub(super) async fn record_evidence_in_tx(
     .bind(command.observed_at)
     .execute(tx.connection())
     .await?;
+    if inserted.rows_affected() == 0 {
+        let row = sqlx::query(
+            "SELECT id, digest FROM public.consignment_dispatch_evidence
+             WHERE attempt_id = $1 AND category = $2 AND remote_observation_id = $3",
+        )
+        .bind(attempt_id)
+        .bind(command.category.as_str())
+        .bind(&command.remote_observation_id)
+        .fetch_one(tx.connection())
+        .await?;
+        let stored_id: Uuid = row.try_get("id")?;
+        let stored: Vec<u8> = row.try_get("digest")?;
+        if stored.as_slice() != command.evidence_digest.as_slice() {
+            return insert_rejection(tx.connection(), &ledger, Rejection::EvidenceConflict).await;
+        }
+        insert_success(
+            tx.connection(),
+            &ledger,
+            "evidence_recorded",
+            json!({ "attempt_id": attempt_id, "evidence_id": stored_id }),
+        )
+        .await?;
+        return Ok(Step::Done(EvidenceReceipt { command_id: command.command_id, replayed: true }));
+    }
     if command.category == EvidenceCategory::SentBinding {
         // 先推进投递终态，再写订单阶段事件：事件读到的是“已寄出”，而不是“有 Sent 却未成功”的矛盾态。
         let sent = SentClose { fence, world: &world, attempt_id, evidence_id };

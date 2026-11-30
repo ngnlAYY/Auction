@@ -20,7 +20,7 @@ pub(super) async fn list_postgres(
         .observe_transaction(auction_observability::DatabaseTransactionOwner::Admin, async {
             let mut transaction = store
                 .pool()
-                .begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
+                .begin_read_snapshot()
                 .await
                 .map_err(|error| storage_error_from(error, "开启凭据列表事务失败"))?;
 

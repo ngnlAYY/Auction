@@ -3,8 +3,9 @@
 use std::sync::Arc;
 
 use auction_application::consignment::{
-    AppendQuarantineObservationCommand, ConsignmentError, DecideEnvelopeCommand, EnvelopeStore,
-    ObservationReceipt, RecheckQuarantineCommand,
+    AppendQuarantineObservationCommand, ConsignmentError, DecideEnvelopeCommand,
+    DispositionProofKey, DispositionProofKeyRing, EnvelopeStore, ObservationReceipt,
+    RecheckQuarantineCommand,
 };
 use auction_application::core::RequestHash;
 use auction_application::mail::QuarantineRecheckStore;
@@ -23,7 +24,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::support::{
-    ACCEPTED, ENVELOPE, LISTING, OBSERVATION, RESERVATION, SESSION, USER_1,
+    ACCEPTED, ENVELOPE, LISTING, OBSERVATION, RESERVATION, SESSION, USER_1, claim_fence,
     listing_awaiting_deposit, mail_session, observation_and_asset, reservation_issued, succeeds,
     users_and_key,
 };
@@ -60,6 +61,18 @@ pub(in crate::consignment) async fn repository(database: &TestDatabase) -> Depos
             24,
             100,
         ),
+    )
+    .with_disposition_proof_verifier(proof_key_ring())
+}
+
+/// 测试用处置证明验证密钥环；与生产独立，材料固定以便复算签名。
+pub(in crate::consignment) fn proof_key_ring() -> Arc<DispositionProofKeyRing> {
+    Arc::new(
+        DispositionProofKeyRing::new(
+            DispositionProofKey::from_material("test-disposition-proof-v1", [0x5a; 32]),
+            Vec::new(),
+        )
+        .expect("测试签名密钥环有效"),
     )
 }
 
@@ -135,17 +148,21 @@ fn observation_variants() -> String {
     )
 }
 
-pub(super) fn readiness() -> String {
+/// 就绪投影，验证器版本列表按调用方给出的 SQL 字面量写入。
+///
+/// 生产心跳当前登记空列表（能力失败关闭）；走通正例的夹具必须显式登记测试验证器版本。
+pub(super) fn readiness_for(validator_versions: &str) -> String {
     format!(
         "INSERT INTO public.consignment_mail_readiness
             (world_id, session_id, service_epoch, policy_digest, allowlist_mode,
              allowed_senders, validator_versions, detail_ready, take_ready, return_ready,
              checked_at, valid_until, version)
          VALUES ('main', '{SESSION}', 1, decode(repeat('35', 32), 'hex'), 'enforced',
-                 ARRAY['FakeSellerOne'], ARRAY[]::text[], true, true, true,
+                 ARRAY['FakeSellerOne'], ARRAY[{validator_versions}]::text[], true, true, true,
                  clock_timestamp(), timestamptz '2100-01-01T00:00:00Z', 1)
          ON CONFLICT (world_id) DO UPDATE
          SET session_id = excluded.session_id, allowed_senders = excluded.allowed_senders,
+             validator_versions = excluded.validator_versions,
              take_ready = excluded.take_ready, return_ready = excluded.return_ready,
              valid_until = excluded.valid_until, version =
                  public.consignment_mail_readiness.version + 1;
@@ -154,6 +171,11 @@ pub(super) fn readiness() -> String {
              worker_ready_until = clock_timestamp() + interval '1 hour'
          WHERE id = 1;"
     )
+}
+
+/// 世界就绪并登记测试验证器版本，供取得/退回正例使用。
+pub(super) fn readiness() -> String {
+    readiness_for("'validator-test'")
 }
 
 pub(in crate::consignment) async fn seed_base(pool: &PgPool) {
@@ -610,6 +632,7 @@ async fn postgres_quarantine_two_observations_first_receipt_replays() {
                 .expect("观察时刻"),
             observation: second.clone(),
             evidence_ref: None,
+            recheck: claim_fence(&claim),
         })
         .await
         .expect("追加观察");
@@ -625,6 +648,7 @@ async fn postgres_quarantine_two_observations_first_receipt_replays() {
                 .expect("观察时刻"),
             observation: second.clone(),
             evidence_ref: None,
+            recheck: claim_fence(&claim),
         })
         .await
         .expect("同命令重放");
@@ -639,6 +663,7 @@ async fn postgres_quarantine_two_observations_first_receipt_replays() {
                 .expect("观察时刻"),
             observation: second,
             evidence_ref: None,
+            recheck: claim_fence(&claim),
         })
         .await
         .expect("同观察重放");

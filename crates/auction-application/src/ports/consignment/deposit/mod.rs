@@ -6,12 +6,19 @@ mod disposition;
 mod envelope;
 mod owner;
 mod poll;
+mod proof_signature;
 mod readiness;
 mod reads;
 mod reservation;
 mod season;
 mod season_task;
 mod secrets;
+
+pub use proof_signature::{
+    DISPOSITION_PROOF_SIGNATURE_BYTES, DISPOSITION_PROOF_SIGNATURE_DOMAIN, DispositionProofKey,
+    DispositionProofKeyRing, DispositionProofSignature, DispositionProofSignatureError,
+    DispositionProofTuple,
+};
 
 pub use commands::{
     DEPOSIT_SCHEMA_VERSION, DepositActor, DepositOperation, ListingStateChange, ReceiptDisposition,
@@ -28,9 +35,9 @@ pub use disposition::{
 };
 pub use envelope::{
     AppendQuarantineObservationCommand, AutoReleaseBinding, DecideEnvelopeCommand,
-    EnvelopeDisposition, EnvelopeReceipt, EnvelopeStore, ObservationReceipt, QuarantineReference,
-    RecheckQuarantineCommand, RecheckReceipt, ReleaseQuarantineCommand, ReleaseReceipt,
-    ReturnIntakeReference,
+    EnvelopeDisposition, EnvelopeReceipt, EnvelopeStore, ObservationReceipt,
+    QuarantineRecheckFence, QuarantineReference, RecheckQuarantineCommand, RecheckReceipt,
+    ReleaseQuarantineCommand, ReleaseReceipt, ReturnIntakeReference,
 };
 pub use owner::LegacyAuctionOwnerResolver;
 pub use poll::{

@@ -55,6 +55,35 @@ pub(crate) async fn append_loss_proof(
     if !evidence_is_sufficient(input) {
         return Err(ConsignmentError::Deposit(DepositBusinessRejection::EvidenceUnproven).into());
     }
+    // 不变量 1：同命令 ID 只能对应同一请求；账本尚未接入时，原语自己兜底。
+    //
+    // 重放必须先于任何可变事实的推导：移动链、在途排除与派发状态都会在证据写入后追加或变化，
+    // 重新推导会让同一请求变成 `EvidenceUnproven` 或 `CommandIdConflict`。请求身份只由调用方
+    // 输入列决定，命中时原样返回已记录的证据摘要，不再触碰 position 或重算摘要。
+    let by_command = sqlx::query(
+        "SELECT proof_id, position_id, source_kind, observation_ref, last_known_ref, digest
+         FROM public.consignment_loss_proofs WHERE origin_command_id = $1",
+    )
+    .bind(input.command_id.as_uuid())
+    .fetch_optional(&mut *connection)
+    .await?;
+    if let Some(row) = by_command {
+        let same = row.try_get::<Uuid, _>("position_id")? == input.position_id
+            && row.try_get::<String, _>("source_kind")? == input.source_kind
+            && row.try_get::<String, _>("observation_ref")? == input.observation_ref
+            && row.try_get::<String, _>("last_known_ref")? == input.last_known_ref;
+        if !same {
+            return Err(ConsignmentError::CommandIdConflict.into());
+        }
+        let proof_id: Uuid = row.try_get("proof_id")?;
+        let digest: Vec<u8> = row.try_get("digest")?;
+        let digest: [u8; 32] = digest.try_into().map_err(|error| {
+            let _ = std::hint::black_box(error);
+            WriteError::invariant("consignment_loss_proof_digest")
+        })?;
+        return Ok(LossProofReceipt::new(input.command_id, input.position_id, proof_id, digest));
+    }
+
     // 不变量 2：共享锁住 position 行，世界与 EID 取自 position 而不是调用方，证据不会挂到别的实物上。
     let position = sqlx::query(
         "SELECT p.world_id, p.canonical_eid, w.season_id
@@ -81,35 +110,6 @@ pub(crate) async fn append_loss_proof(
     let Some(derived) = derive_proof_digests(connection, &text).await? else {
         return Err(ConsignmentError::Deposit(DepositBusinessRejection::EvidenceUnproven).into());
     };
-
-    // 不变量 1：同命令 ID 只能对应同一请求；账本尚未接入时，原语自己兜底。
-    let by_command = sqlx::query(
-        "SELECT proof_id, position_id, source_kind, observation_ref, last_known_ref, digest,
-                movement_digest, exclusion_digest
-         FROM public.consignment_loss_proofs WHERE origin_command_id = $1",
-    )
-    .bind(input.command_id.as_uuid())
-    .fetch_optional(&mut *connection)
-    .await?;
-    if let Some(row) = by_command {
-        let same = row.try_get::<Uuid, _>("position_id")? == input.position_id
-            && row.try_get::<String, _>("source_kind")? == input.source_kind
-            && row.try_get::<String, _>("observation_ref")? == input.observation_ref
-            && row.try_get::<String, _>("last_known_ref")? == input.last_known_ref
-            && row.try_get::<Vec<u8>, _>("digest")? == derived.proof
-            && row.try_get::<Vec<u8>, _>("movement_digest")? == derived.movement
-            && row.try_get::<Vec<u8>, _>("exclusion_digest")? == derived.exclusion;
-        if !same {
-            return Err(ConsignmentError::CommandIdConflict.into());
-        }
-        let proof_id: Uuid = row.try_get("proof_id")?;
-        return Ok(LossProofReceipt::new(
-            input.command_id,
-            input.position_id,
-            proof_id,
-            derived.proof,
-        ));
-    }
 
     let existing = sqlx::query(
         "SELECT proof_id, digest, movement_digest, exclusion_digest
