@@ -366,7 +366,7 @@ async fn postgres_return_cash_take_returns_funding_once_and_resends() {
     };
     assert!(DeliveryAdminPort::execute(&store, command).await.is_err(), "旧派发受保护");
 
-    // 新派发寄出并有 Sent 证明后结束本案；原义务仍等待收件人领取。
+    // 只有证明标签、没有冻结发送尝试/绑定的成功投递不能结案：标签本身不是 Sent 证明。
     sqlx::query(
         "UPDATE public.deliveries
          SET status = 'succeeded', activation_command_id = $2,

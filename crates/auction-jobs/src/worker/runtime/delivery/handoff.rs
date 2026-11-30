@@ -10,6 +10,7 @@ use auction_application::delivery::{
     DeliveryTransportError, DeliveryWorkClaim, DeliveryWorkStore,
 };
 use auction_application::operations::ExternalWriteActivity;
+use auction_application::runtime_switches::RuntimeSwitches;
 use auction_observability::WorkerResult;
 use auction_time::TimeDelta;
 
@@ -182,6 +183,7 @@ enum FenceEnd {
 }
 
 /// fence 前后均续租，避免 prepare 尾部或 fence 提交等待吃掉首次发送的 TTL。
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn confirm_delivery_handoff<C: Clock>(
     store: &dyn DeliveryWorkStore,
     clock: &C,
@@ -189,6 +191,7 @@ pub(super) async fn confirm_delivery_handoff<C: Clock>(
     claim: &DeliveryWorkClaim,
     lease: &mut DeliveryLease,
     prepared: &mut PreparedDelivery<'_>,
+    switches: &RuntimeSwitches,
     activity: &ExternalWriteActivity,
 ) -> DeliveryHandoff {
     let Some(transport) = prepared.0.as_mut() else {
@@ -236,6 +239,11 @@ pub(super) async fn confirm_delivery_handoff<C: Clock>(
         ) || tokio::time::Instant::now() >= deadline)
     {
         return DeliveryHandoff::Unconfirmed;
+    }
+    // 暂停可在准备、续租或现金证据复核期间生效：尚未进入 sending 围栏就不发起新的外部写入。
+    // 围栏已提交的写入不受影响（调用方按已提交事实继续）。
+    if switches.external_access_paused() {
+        return DeliveryHandoff::Deferred;
     }
     // Send 摘要或 Take 原账号期待与 Sending 同事务落库；只复制枚举内的 Arc，不复制内容。
     let expectation = transport.expectation().cloned();

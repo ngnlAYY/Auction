@@ -19,8 +19,8 @@ pub use forum_reply::{ForumReplyPorts, ForumReplyRuntime};
 pub use forum_sync::{ForumSyncPorts, ForumSyncRuntime};
 pub use mail_poll::{
     MailPollConsignmentCandidate, MailPollFetchRequest, MailPollFetchedMessage, MailPollGateway,
-    MailPollGatewayError, MailPollPage, MailPollRuntime, MailPollRuntimeBindings,
-    MailPollRuntimeConfig, MailPollSchedules,
+    MailPollGatewayError, MailPollPage, MailPollQuarantine, MailPollRuntime,
+    MailPollRuntimeBindings, MailPollRuntimeConfig, MailPollSchedules,
 };
 pub use operations_alert::{OperationsAlertRuntime, OperationsAlertRuntimeConfig};
 pub use player_notifications::{PlayerNotificationRuntime, PlayerNotificationRuntimeConfig};

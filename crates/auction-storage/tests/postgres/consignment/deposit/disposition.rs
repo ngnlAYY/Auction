@@ -98,6 +98,7 @@ async fn postgres_take_proof_uses_original_start_fence() {
     let pool = runtime.postgres_pool();
     succeeds(pool, &accepted_envelope()).await;
     control(pool).await;
+    succeeds(pool, &super::envelopes::readiness()).await;
     let owner = database.maintenance_store().await.expect("维护账号");
     seed_attempt_and_start(owner.postgres_pool(), true, "68").await;
     // 当前投递 fence 已前进，证明仍必须引用原成功起写的 attempt/fence。
@@ -459,6 +460,7 @@ async fn postgres_take_proof_applies_all_positions_once() {
     let pool = runtime.postgres_pool();
     succeeds(pool, &accepted_envelope()).await;
     control(pool).await;
+    succeeds(pool, &super::envelopes::readiness()).await;
     let owner = database.maintenance_store().await.expect("维护账号");
     seed_attempt_and_start(owner.postgres_pool(), true, "68").await;
     let repository = repository(&database).await;
@@ -738,6 +740,7 @@ async fn postgres_evidence_quarantine_does_not_burn_late_take_proof() {
     let pool = runtime.postgres_pool();
     succeeds(pool, &accepted_envelope()).await;
     control(pool).await;
+    succeeds(pool, &super::envelopes::readiness()).await;
     let owner = database.maintenance_store().await.expect("维护账号");
     seed_attempt_and_start(owner.postgres_pool(), true, "68").await;
     let repository = repository(&database).await;

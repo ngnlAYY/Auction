@@ -157,3 +157,16 @@ pub(crate) fn read_bounded(path: &Path, limit: u64) -> anyhow::Result<Vec<u8>> {
     }
     Ok(bytes)
 }
+
+/// 限量读取 owner-only 私有文件；打开与读取使用同一描述符。
+pub(crate) fn read_bounded_private(path: &Path, limit: u64) -> anyhow::Result<Vec<u8>> {
+    let file = open_private_regular(path)?;
+    let mut bytes = Vec::new();
+    file.take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .with_context(|| format!("读取私有文件失败：{}", path.display()))?;
+    if bytes.len() as u64 > limit {
+        anyhow::bail!("私有文件超过 {limit} 字节上限：{}", path.display());
+    }
+    Ok(bytes)
+}

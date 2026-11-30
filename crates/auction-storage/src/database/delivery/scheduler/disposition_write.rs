@@ -220,6 +220,7 @@ async fn apply_port(
     };
     let max_open_per_user = repository.settings().max_open_per_user;
     let content = Arc::clone(repository.dispatch_content());
+    let proof_verifier = repository.disposition_proof_verifier();
     let mail_keys = [key.clone()];
     let input = command;
     let transaction =
@@ -227,6 +228,7 @@ async fn apply_port(
             let sellers = sellers.clone();
             let equipment = equipment.clone();
             let key = key.clone();
+            let proof_verifier = proof_verifier.clone();
             let content = Arc::clone(&content);
             Box::pin(async move {
                 tx.ensure_lock_set(&sellers, &equipment, std::slice::from_ref(&key))?;
@@ -312,14 +314,36 @@ async fn apply_port(
                     let _ = writer.finish(existing.clone(), now).await?;
                     return Ok(Outcome::Accepted(existing));
                 }
-                let sufficient = evidence_sufficient(
+                // 证明摘要由适配器在写后页面上计算，数据库没有同一份原文可重算；这里先按
+                // 适配器密钥环验证覆盖工作/决定/投递/fence/attempt/动作/验证器版本/摘要的
+                // HMAC，再核对能持久复核的前像成分。任一缺失或不符都只隔离，不授予处分权。
+                let signature_valid = proof_verifier.as_ref().is_some_and(|ring| {
+                    ring.verify(
+                        &auction_application::consignment::DispositionProofTuple {
+                            work_id: work.work_id,
+                            decision_id: work.decision_id,
+                            delivery_id: work.delivery_id,
+                            fence: start.fence,
+                            attempt_id: start.attempt_id,
+                            action: input.action,
+                            validator_version: &input.validator_version,
+                            proof_digest: input.proof_digest,
+                        },
+                        &input.signature_key_id,
+                        &input.signature,
+                    )
+                    .is_ok()
+                });
+                let evidence_ready = evidence_sufficient(
                     writer.connection(),
                     &key,
                     input.observation_id,
                     &input.validator_version,
                     input.proof_digest,
+                    work.manifest_digest,
                 )
                 .await?;
+                let sufficient = signature_valid && evidence_ready;
                 let conclusion = if sufficient {
                     if input.action == DispositionAction::Take {
                         ProofDisposition::TakeProven
@@ -406,27 +430,45 @@ fn proof_kind_action(kind: MailProofKind) -> DispositionAction {
     }
 }
 
+/// 判断证明是否足以授予处分权。
+///
+/// 适配器摘要的完整前像在写后页面里，只有适配器能重算；数据库能核对的是其中的冻结
+/// 清单成分：被引用的观察必须与 `mail_disposition_work.manifest_digest` 同摘要（该值
+/// 在起写时已与 attempt 的 `expected_digest` 对齐），并且验证器版本仍在该世界的就绪
+/// 列表中。其余前像（写后清单摘要、逐项 marker、Return 响应摘要）没有持久副本，因此
+/// 摘要只作为适配器的内容承诺保存，不单独构成处分权。
 async fn evidence_sufficient(
     connection: &mut PgConnection,
     key: &OriginalMailKey,
     observation_id: Uuid,
     validator_version: &str,
     digest: [u8; 32],
+    manifest_digest: [u8; 32],
 ) -> Result<bool, WriteError> {
-    if validator_version.is_empty() || digest == [0; 32] {
+    if validator_version.is_empty() || digest == [0; 32] || manifest_digest == [0; 32] {
         return Ok(false);
     }
     let columns = MailKeyColumns::from_key(key);
     let exists: bool = sqlx::query_scalar(
         "SELECT EXISTS (
-            SELECT 1 FROM public.mail_envelope_observations
-            WHERE bot_uid = $1 AND world_id = $2 AND external_mid = $3 AND id = $4
+            SELECT 1 FROM public.mail_envelope_observations AS observation
+            WHERE observation.bot_uid = $1 AND observation.world_id = $2
+              AND observation.external_mid = $3 AND observation.id = $4
+              AND observation.manifest_digest = $6
+              AND EXISTS (
+                  SELECT 1 FROM public.consignment_mail_readiness AS readiness
+                  WHERE readiness.world_id = $2
+                    AND $5 = ANY(readiness.validator_versions)
+                    AND readiness.valid_until > clock_timestamp()
+              )
          )",
     )
     .bind(columns.bot_uid)
     .bind(columns.world_id)
     .bind(columns.external_mid)
     .bind(observation_id)
+    .bind(validator_version)
+    .bind(manifest_digest.as_slice())
     .fetch_one(connection)
     .await?;
     Ok(exists)

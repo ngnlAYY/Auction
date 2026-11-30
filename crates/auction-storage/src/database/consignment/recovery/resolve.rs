@@ -400,8 +400,7 @@ async fn verdict_facts(
              SELECT candidate.verdict, candidate.reason
              FROM public.consignment_return_fact_verdicts AS candidate
              WHERE candidate.return_fact_id = fact.return_fact_id
-             ORDER BY (candidate.verdict = 'qualified') DESC, candidate.evaluated_at DESC,
-                      candidate.id DESC
+             ORDER BY candidate.evaluated_at DESC, candidate.id DESC
              LIMIT 1
          ) AS verdict ON true
          WHERE fact.intake_id = $1",

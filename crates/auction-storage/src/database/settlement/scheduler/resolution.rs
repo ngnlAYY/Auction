@@ -121,6 +121,7 @@ async fn fail_transaction(
              AND auction.settlement_complete_command_id IS NULL
              AND auction.settlement_due_at = $4
              AND auction.settlement_next_attempt_at = $5
+             AND auction.settlement_next_attempt_at > retry_clock.observed_at
            RETURNING auction.settlement_attempt_count,
                      auction.settlement_next_attempt_at,
                      auction.state_version,

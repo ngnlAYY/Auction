@@ -193,8 +193,8 @@ where
             let Some(claim) = claims.pop() else {
                 break;
             };
-            // 领取等待可能跨过 drain；尚未准备或进入 sending 的 claim 可以按原 fence 安全释放。
-            if worker.control.is_draining() {
+            // 领取等待可能跨过 drain 或外部暂停；尚未准备或进入 sending 的 claim 可以按原 fence 安全释放。
+            if worker.control.is_draining() || worker.external_access_paused() {
                 if worker.write_lifecycle.enabled() {
                     break;
                 }
@@ -274,6 +274,7 @@ where
             let clock = Arc::clone(&worker.clock);
             let config = delivery;
             let control = worker.control.clone();
+            let switches = worker.switches.clone();
             let notifications = Arc::clone(&worker.notifications);
             let panic_store = Arc::clone(&store);
             let panic_clock = Arc::clone(&clock);
@@ -287,6 +288,7 @@ where
                         clock,
                         config,
                         control,
+                        switches,
                         notifications,
                         claim,
                         &activity,

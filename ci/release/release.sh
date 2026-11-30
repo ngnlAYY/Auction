@@ -1022,11 +1022,6 @@ package_release() (
 	else
 		verify_artifacts
 	fi
-	local package_lock_fd package_lock_name=release
-	if [[ "$single_binary" == true ]]; then package_lock_name=single; fi
-	mkdir -p "$repository_root/target/dist/.locks"
-	exec {package_lock_fd}>"$repository_root/target/dist/.locks/$package_lock_name.lock"
-	flock -x "$package_lock_fd"
 	local commit state fingerprint epoch version suffix candidate_suffix package_name temporary_root package_root
 	commit=$(git rev-parse --verify 'HEAD^{commit}')
 	state=$(worktree_state)

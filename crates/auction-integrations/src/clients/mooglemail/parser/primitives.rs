@@ -62,8 +62,10 @@ pub(crate) fn parse_detail_actions(
     for action in envelope.select(selector) {
         let value = action.value().attr("onclick").unwrap_or_default();
         // 页面可能带 `javascript:`、`; return false` 或不同空白；只按函数调用 token 识别。
+        // 注释与字符串字面量是惰性文本，不能当作可执行 handler。
+        let sanitized = strip_inert_script(value);
         let normalized =
-            value.chars().filter(|character| !character.is_whitespace()).collect::<String>();
+            sanitized.chars().filter(|character| !character.is_whitespace()).collect::<String>();
         if let Some(index) = function_call_index(&normalized, "return_mail") {
             let tail = &normalized[index + "return_mail(".len()..];
             let Some(close) = tail.find(')') else {
@@ -116,10 +118,91 @@ fn action_call_boundary(previous: Option<char>) -> bool {
     })
 }
 
+/// 把 `onclick` 处理器里不会执行的注释与字符串字面量替换为空格，只保留代码 token。
+///
+/// 解析器不执行 JS，也不会匹配正则字面量；这里只需保证注释、单双引号与模板字符串中的
+/// 文本（例如 `/* return_mail() */`）不会让预检误以为页面提供了动作按钮。
+fn strip_inert_script(source: &str) -> String {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum State {
+        Code,
+        LineComment,
+        BlockComment,
+        SingleQuoted,
+        DoubleQuoted,
+        Template,
+    }
+
+    let mut state = State::Code;
+    let mut output = String::with_capacity(source.len());
+    let mut chars = source.chars().peekable();
+    while let Some(character) = chars.next() {
+        match state {
+            State::Code => match character {
+                '/' if chars.peek() == Some(&'/') => {
+                    chars.next();
+                    state = State::LineComment;
+                    output.push_str("  ");
+                }
+                '/' if chars.peek() == Some(&'*') => {
+                    chars.next();
+                    state = State::BlockComment;
+                    output.push_str("  ");
+                }
+                '\'' => {
+                    state = State::SingleQuoted;
+                    output.push(' ');
+                }
+                '"' => {
+                    state = State::DoubleQuoted;
+                    output.push(' ');
+                }
+                '`' => {
+                    state = State::Template;
+                    output.push(' ');
+                }
+                _ => output.push(character),
+            },
+            State::LineComment => {
+                output.push(if character == '\n' { '\n' } else { ' ' });
+                if character == '\n' {
+                    state = State::Code;
+                }
+            }
+            State::BlockComment => {
+                output.push(' ');
+                if character == '*' && chars.peek() == Some(&'/') {
+                    chars.next();
+                    output.push(' ');
+                    state = State::Code;
+                }
+            }
+            State::SingleQuoted | State::DoubleQuoted | State::Template => {
+                output.push(' ');
+                let quote = match state {
+                    State::SingleQuoted => '\'',
+                    State::DoubleQuoted => '"',
+                    State::Template => '`',
+                    _ => unreachable!(),
+                };
+                if character == '\\' {
+                    if let Some(escaped) = chars.next() {
+                        output.push(if escaped == '\n' { '\n' } else { ' ' });
+                    }
+                } else if character == quote {
+                    state = State::Code;
+                }
+            }
+        }
+    }
+    output
+}
+
 pub(crate) fn extract_mid(value: &str) -> Option<String> {
     let mut found = None;
     let bytes = value.as_bytes();
-    for (index, _) in value.match_indices("mid=") {
+    let query = &value[..value.find('#').unwrap_or(value.len())];
+    for (index, _) in query.match_indices("mid=") {
         if index != 0 && !matches!(bytes[index - 1], b'?' | b'&') {
             continue;
         }

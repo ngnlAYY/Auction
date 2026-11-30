@@ -309,14 +309,14 @@ fn expectation_sql(tail: &str) -> String {
                       WHEN (delivery.payload ->> 'credits') ~ '^-?[0-9]{{1,19}}$'
                       THEN CASE
                           WHEN (delivery.payload ->> 'credits')::numeric BETWEEN -9223372036854775808 AND 9223372036854775807
-                          THEN (delivery.payload ->> 'credits')::bigint ELSE 0 END
-                      ELSE 0 END AS payload_credits,
+                          THEN (delivery.payload ->> 'credits')::bigint ELSE NULL END
+                      ELSE NULL END AS payload_credits,
                   CASE
                       WHEN (delivery.payload ->> 'cod') ~ '^-?[0-9]{{1,19}}$'
                       THEN CASE
                           WHEN (delivery.payload ->> 'cod')::numeric BETWEEN -9223372036854775808 AND 9223372036854775807
-                          THEN (delivery.payload ->> 'cod')::bigint ELSE 0 END
-                      ELSE 0 END AS payload_cod,
+                          THEN (delivery.payload ->> 'cod')::bigint ELSE NULL END
+                      ELSE NULL END AS payload_cod,
                   CASE
                       WHEN delivery.origin_kind = 'settlement' THEN (
                           SELECT CASE
@@ -384,10 +384,10 @@ fn expectation_from_row(
             )
         }
         None => {
-            let payload_credits: i64 = row
+            let payload_credits: Option<i64> = row
                 .try_get("payload_credits")
                 .map_err(|error| storage_error_from(error, "读取投递恢复金额失败"))?;
-            let payload_cod: i64 = row
+            let payload_cod: Option<i64> = row
                 .try_get("payload_cod")
                 .map_err(|error| storage_error_from(error, "读取投递恢复 COD 失败"))?;
             let payload_equipment: serde_json::Value = row

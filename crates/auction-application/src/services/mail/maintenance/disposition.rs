@@ -309,6 +309,8 @@ impl DispositionMaintenanceService {
                         observation_id: signed.observation_id(),
                         validator_version: signed.validator_version().to_owned(),
                         proof_digest: signed.proof_digest(),
+                        signature_key_id: signed.signature_key_id().unwrap_or_default().to_owned(),
+                        signature: signed.signature().copied().unwrap_or([0; 32]),
                     })
                     .await;
                 match receipt {

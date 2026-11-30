@@ -33,11 +33,15 @@ use auction_application::notification_metrics::{
 use auction_application::operations::{
     CriticalWriteKind, ExternalWriteActivity, ExternalWriteLifecycle,
 };
+use auction_application::runtime_switches::{
+    RuntimeSwitchEvent, RuntimeSwitchName, RuntimeSwitchOperation, RuntimeSwitchRead,
+    RuntimeSwitches,
+};
 use auction_application::settlement::{
     InternalEvidenceFuture, InternalEvidenceLease, SettlementInternalEvidenceSnapshot,
 };
 use auction_observability::{WorkerLoop, WorkerResult};
-use auction_time::Timestamp;
+use auction_time::{TimeDelta, Timestamp};
 use tokio::time::Instant;
 use uuid::Uuid;
 
@@ -528,6 +532,34 @@ fn handoff_calls() -> Vec<(u64, Call)> {
     vec![(0, Call::Renew), (0, Call::Renew), (0, Call::Fence), (0, Call::Renew)]
 }
 
+/// 当前进程观测到的 `external_access_paused=true`（带遥遥无期的期限），与生产读取同一事实。
+fn paused_switches() -> RuntimeSwitches {
+    let switches = RuntimeSwitches::default();
+    let now = Timestamp::now();
+    switches
+        .install(
+            RuntimeSwitchRead {
+                database_time: now,
+                events: vec![RuntimeSwitchEvent {
+                    command_id: Uuid::new_v4(),
+                    name: RuntimeSwitchName::ExternalAccessPaused,
+                    revision: 1,
+                    operation: RuntimeSwitchOperation::Set,
+                    value: Some(serde_json::json!(true)),
+                    expires_at: Some(now + TimeDelta::seconds(3600)),
+                    expired_command_id: None,
+                    actor_id: "operator".to_owned(),
+                    entrypoint: "cli".to_owned(),
+                    reason: "maintenance".to_owned(),
+                    recorded_at: now,
+                }],
+            },
+            std::time::Instant::now(),
+        )
+        .expect("暂停快照通过校验");
+    switches
+}
+
 #[derive(Default)]
 struct ReplyFailures(Mutex<Vec<(NotificationKind, NotificationFailure)>>);
 
@@ -731,6 +763,7 @@ async fn preparation_outliving_lease_ttl_completes_within_request_budget() {
         clock,
         config,
         WorkerControlHandle::new("test", 0),
+        RuntimeSwitches::default(),
         noop_notification_recorder(),
         claimed,
         &ExternalWriteActivity::default(),
@@ -744,6 +777,37 @@ async fn preparation_outliving_lease_ttl_completes_within_request_budget() {
     expected.extend([(45, Call::Renew), (45, Call::Fence), (45, Call::Renew), (45, Call::Succeed)]);
     assert_eq!(store.calls(), expected);
     assert_eq!(transport.send_polls(), 1);
+}
+
+/// 外部访问暂停在准备完成后、进入 sending 围栏前生效：释放尚未开始的 claim，不发起外部发送。
+/// 已越过围栏的写入不受暂停影响，由其他用例覆盖；本用例锁定“暂停后不再开始新的外部请求”。
+#[tokio::test(start_paused = true)]
+async fn pause_before_the_sending_fence_releases_without_sending() {
+    let store = OutboxStore::new(&[], Renewal::Healthy, Fence::Sending);
+    let transport = ScriptedTransport::new(Preparation::Ready, Some(Duration::ZERO));
+    let clock = Arc::new(PausedClock::new(base_time()));
+    let now = clock.now();
+    let claimed =
+        claim("main", "worker-test".to_owned(), now, now + auction_time::Duration::seconds(20));
+
+    let result = process_delivery_claim(
+        store.clone(),
+        transport.clone(),
+        clock,
+        DeliveryWorkerRuntimeConfig::default(),
+        WorkerControlHandle::new("test", 0),
+        paused_switches(),
+        noop_notification_recorder(),
+        claimed,
+        &ExternalWriteActivity::default(),
+    )
+    .await;
+
+    assert_eq!(result.worker_result, WorkerResult::Success);
+    // 准备与交接前各续租一次；暂停在围栏前生效，因此没有 fence，也没有发送。
+    assert_eq!(store.calls(), vec![(0, Call::Renew), (0, Call::Renew), (0, Call::Release)]);
+    assert_eq!(transport.prepares(), 1);
+    assert_eq!(transport.send_polls(), 0, "暂停后不开始新的外部发送");
 }
 
 /// 不能以持久凭据身份执行 Take 的世界随每次领取请求排除（只影响结算退件 Take，由存储按来源
@@ -876,6 +940,7 @@ async fn claim_without_usable_lease_is_released_before_preparation() {
             clock,
             DeliveryWorkerRuntimeConfig::default(),
             WorkerControlHandle::new("test", 0),
+            RuntimeSwitches::default(),
             noop_notification_recorder(),
             expired,
             &ExternalWriteActivity::default(),
@@ -951,6 +1016,7 @@ async fn task_seeing_drain_before_first_poll_releases_only_on_legacy_path() {
             clock.clone(),
             DeliveryWorkerRuntimeConfig::default(),
             control.clone(),
+            RuntimeSwitches::default(),
             noop_notification_recorder(),
             claimed,
             &activity,

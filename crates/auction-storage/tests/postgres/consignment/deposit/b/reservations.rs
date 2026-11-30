@@ -287,6 +287,45 @@ async fn postgres_deposit_expire_cannot_declare_cancelled() {
 }
 
 #[tokio::test]
+async fn postgres_deposit_expire_cannot_declare_identity_lost_without_a_fact() {
+    let database = TestDatabase::create().await.expect("克隆模板库");
+    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let pool = maintenance.postgres_pool();
+    seed_listing(pool, listing_id(), auction_domain::SettlementWorld::Main).await;
+    seed_mail_ready(pool).await;
+    let now: auction_time::Timestamp =
+        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
+    let reservation_id = Uuid::new_v4();
+    seed_active_reservation(
+        pool,
+        listing_id(),
+        reservation_id,
+        1,
+        now,
+        now.checked_add_signed(auction_time::Duration::hours(1)).expect("一小时后"),
+    )
+    .await;
+    let repository = repository(&database).await;
+    let mut command = expire_command(
+        worker_command(3),
+        reservation_id,
+        1,
+        now.checked_add_signed(auction_time::Duration::hours(1)).expect("一小时后"),
+    );
+    // 000134 没有身份失效事实表；任意 UUID 不能证明身份失效，必须失败关闭。
+    command.invalidation = ReservationInvalidation::IdentityLost { fact_id: Uuid::new_v4() };
+    let error = repository.expire_reservation(command).await.expect_err("身份失效缺少事实");
+    assert!(matches!(error, ConsignmentError::Deposit(DepositBusinessRejection::ActionNotAllowed)));
+    let state: String =
+        sqlx::query_scalar("SELECT state FROM public.consignment_deposit_reservations WHERE id=$1")
+            .bind(reservation_id)
+            .fetch_one(pool)
+            .await
+            .expect("读取预约");
+    assert_eq!(state, "active");
+}
+
+#[tokio::test]
 async fn postgres_deposit_issue_rejects_expired_listing_and_unready_mail() {
     let database = TestDatabase::create().await.expect("克隆模板库");
     let maintenance = database.maintenance_store().await.expect("维护连接");

@@ -112,7 +112,7 @@ pub trait AdminAuctionReader: Send + Sync {
 }
 
 fn valid_time(value: Timestamp) -> bool {
-    value.timestamp_micros() != 0
+    value.timestamp_nanos_opt().is_some_and(|nanos| nanos != 0)
 }
 
 fn valid_optional_time(value: Option<Timestamp>) -> bool {

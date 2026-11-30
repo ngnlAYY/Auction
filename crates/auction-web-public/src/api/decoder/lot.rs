@@ -537,6 +537,7 @@ fn category_count_keys() -> [&'static str; 8] {
 
 fn valid_category_counts(value: Option<&Value>) -> bool {
     let Some(value) = value.and_then(object) else { return false };
+    let Some(total) = int(value.get("all")) else { return false };
     let keys = category_count_keys();
     json_keys_only(value, &keys, &[])
         && keys.iter().all(|key| nonnegative(value.get(*key)))
@@ -700,5 +701,18 @@ mod tests {
             let body = payload.to_string();
             assert!(super::decode_lot_detail(Some(&body), Some(auction), lot).is_err(), "{name}");
         }
+    }
+    #[test]
+    fn category_counts_reject_overflowing_sum() {
+        let overflowing = json!({
+            "all": i64::MAX, "one": i64::MAX, "two": 1, "sta": 0,
+            "shd": 0, "clo": 0, "lig": 0, "hea": 0,
+        });
+        assert!(!super::valid_category_counts(Some(&overflowing)));
+        let valid = json!({
+            "all": 2, "one": 1, "two": 1, "sta": 0,
+            "shd": 0, "clo": 0, "lig": 0, "hea": 0,
+        });
+        assert!(super::valid_category_counts(Some(&valid)));
     }
 }

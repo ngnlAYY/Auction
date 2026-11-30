@@ -29,6 +29,7 @@ pub(super) fn spawn_hot_config_watch(
         let mut ticker = tokio::time::interval(HOT_CONFIG_POLL_INTERVAL);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
+            ticker.tick().await;
             // 文件读取、TOML 解析与候选合并都是阻塞工作；放进阻塞池，慢文件系统不能拖住
             // 同一 runtime 上的其他任务。代次只在候选处理完成后才推进。
             let read_path = path.clone();

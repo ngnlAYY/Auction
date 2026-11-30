@@ -236,15 +236,39 @@ impl MoogleMailDeliveryTransport {
         prepared: PreparedConsignmentDispatch,
         permit: PostPermit,
     ) -> ConsignmentDispatchOutcome {
-        let PreparedConsignmentDispatch { delivery_id, fence, request, mut credentials, .. } =
-            prepared;
+        let PreparedConsignmentDispatch {
+            delivery_id,
+            fence,
+            request,
+            mut credentials,
+            credential: prepared_credential,
+            cash_evidence,
+        } = prepared;
         let world = request.world;
+        // 现金轮的证据必须已交给起写事务核对；执行阶段仍持有它说明调用方绕过了
+        // `take_cash_evidence`，不写、按未知交人工核对。
+        if request.credits > 0 && cash_evidence.is_some() {
+            tracing::warn!(
+                world = world.as_str(),
+                code = "cash_evidence_not_consumed",
+                "寄售派发现金证据未交起写核对，不写入"
+            );
+            return ConsignmentDispatchOutcome::Unknown;
+        }
         // 许可只对准备时的同一投递与 fence 有效；不符时不写，但持久起写已提交，只能交人工核对。
         if permit.delivery_id() != delivery_id || permit.fence() != fence {
             tracing::warn!(
                 world = world.as_str(),
                 code = "permit_mismatch",
                 "寄售派发许可与准备不符，不写入"
+            );
+            return ConsignmentDispatchOutcome::Unknown;
+        }
+        if prepared_credential.as_ref() != permit.credential() {
+            tracing::warn!(
+                world = world.as_str(),
+                code = "permit_credential_mismatch",
+                "寄售派发许可凭据与准备会话不符，不写入"
             );
             return ConsignmentDispatchOutcome::Unknown;
         }

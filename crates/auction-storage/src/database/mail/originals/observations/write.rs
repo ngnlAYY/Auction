@@ -172,6 +172,15 @@ pub(crate) async fn record_observation_in_tx(
     if stored.manifest_digest != raw.observation.manifest_digest
         || stored.session_binding_digest != raw.observation.session_binding_digest
         || stored.parser_version != raw.parser_version
+        || stored.subject_digest != raw.subject_digest
+        || stored.body_digest != raw.body_digest
+        || stored.sender.as_deref() != raw.sender
+        || stored.recipient.as_deref() != raw.recipient
+        || stored.returnable != Some(raw.observation.returnable)
+        || stored.takeable != raw.observation.takeable
+        || stored.credits != raw.observation.credits
+        || stored.cod != raw.observation.cod
+        || stored.season_window_id != raw.season_window_id
     {
         return Err(conflict(DepositBusinessRejection::EvidenceConflict));
     }

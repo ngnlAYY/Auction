@@ -18,7 +18,8 @@ pub(crate) const DATABASE_ADVISORY_LOCK_PREFIX: &str = "auction-postgres-databas
 /// guard 存活期间同一数据库的其他 Auction 重建命令不能越过预检；外部管理员仍须遵守同一维护窗口，
 /// advisory lock 不能替代部署停机和权限隔离。
 pub struct PostgresDatabaseRebuildGuard {
-    connection: PgConnection,
+    /// 破坏性序列可能被移入独立任务；只有任务完成并交回连接后才恢复。
+    connection: Option<PgConnection>,
     preflight: PostgresRebuildPreflight,
     definition: TargetDatabaseDefinition,
 }
@@ -57,7 +58,11 @@ impl PostgresDatabaseRebuildGuard {
         let collected =
             collect_state(&mut connection, confirmed_database_name, advisory_lock_acquired).await?;
         require_safe_preflight(&collected.preflight)?;
-        Ok(Self { connection, preflight: collected.preflight, definition: collected.definition })
+        Ok(Self {
+            connection: Some(connection),
+            preflight: collected.preflight,
+            definition: collected.definition,
+        })
     }
 
     /// 返回已持锁的只读预检证据。
@@ -93,14 +98,104 @@ impl PostgresDatabaseRebuildGuard {
                 stage: "drop_database",
                 // 响应丢失时 DROP 可能已经提交；此处没有独立 catalog 证明，必须保留未知结果。
                 database_dropped: None,
-                database_recreated: Some(false),
-                source,
-            },
-        )?;
+                database_recreated: None,
+            });
+        };
+        let (connection, destructive) = tokio::task::spawn(async move {
+            // 先关闭新连接准入，再核对既有会话；预检的 active_sessions==0 不是原子保证。
+            if let Err(source) = sqlx::query(AssertSqlSafe(disallow_sql))
+                .execute(&mut connection)
+                .await
+            {
+                return (
+                    connection,
+                    Err(PostgresRebuildError::Mutation {
+                        stage: "disallow_target_connections",
+                        database_dropped: Some(false),
+                        database_recreated: Some(false),
+                        source,
+                    }),
+                );
+            }
+            let connected: Result<i64, sqlx::Error> = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_catalog.pg_stat_activity
+                 WHERE datname = $1 AND pid <> pg_backend_pid()",
+            )
+            .bind(&target_database_name)
+            .fetch_one(&mut connection)
+            .await;
+            match connected {
+                Ok(0) => {}
+                Ok(_) => {
+                    let _ = sqlx::query(AssertSqlSafe(allow_sql))
+                        .execute(&mut connection)
+                        .await;
+                    return (
+                        connection,
+                        Err(PostgresRebuildError::UnsafePreflight {
+                            reason: "target database accepted a session after the rebuild preflight",
+                        }),
+                    );
+                }
+                Err(source) => {
+                    let _ = sqlx::query(AssertSqlSafe(allow_sql))
+                        .execute(&mut connection)
+                        .await;
+                    return (
+                        connection,
+                        Err(PostgresRebuildError::Mutation {
+                            stage: "verify_target_connections_closed",
+                            database_dropped: Some(false),
+                            database_recreated: Some(false),
+                            source,
+                        }),
+                    );
+                }
+            }
+            if let Err(source) = sqlx::query(AssertSqlSafe(drop_sql))
+                .execute(&mut connection)
+                .await
+            {
+                let _ = sqlx::query(AssertSqlSafe(allow_sql))
+                    .execute(&mut connection)
+                    .await;
+                return (
+                    connection,
+                    Err(PostgresRebuildError::Mutation {
+                        stage: "drop_database",
+                        // 响应丢失时 DROP 可能已经提交；此处没有独立 catalog 证明，必须保留未知结果。
+                        database_dropped: None,
+                        database_recreated: Some(false),
+                        source,
+                    }),
+                );
+            }
+            let created = sqlx::query(AssertSqlSafe(create_sql))
+                .execute(&mut connection)
+                .await
+                .map_err(|source| PostgresRebuildError::Mutation {
+                    stage: "create_database",
+                    database_dropped: Some(true),
+                    database_recreated: None,
+                    source,
+                });
+            (connection, created.map(|_| ()))
+        })
+        .await
+        .map_err(|error| {
+            let _ = std::hint::black_box(error);
+            PostgresRebuildError::Interrupted {
+                stage: "drop_or_create_database",
+                database_dropped: None,
+                database_recreated: None,
+            }
+        })?;
+        self.connection = Some(connection);
+        destructive?;
 
-        sqlx::query(AssertSqlSafe(create_sql)).execute(&mut self.connection).await.map_err(
-            |source| PostgresRebuildError::Mutation {
-                stage: "create_database",
+        let Some(connection) = self.connection.as_mut() else {
+            return Err(PostgresRebuildError::Interrupted {
+                stage: "verify_recreated_database",
                 database_dropped: Some(true),
                 database_recreated: None,
                 source,

@@ -501,6 +501,10 @@ Worker 心跳的 `details.worker_cold_config` 为 `{"version":1,"sha256":"<64 �
 - `000151` 要求 `snapshot_invalid` 与 `filter_rejected` 诊断必须带字符串 `detail_code`，补齐 000056 在 JSON null 上求值为 NULL 的分支；Admin 读侧同步拒绝这两类的空原因码。
 - `000152` 对账户挂单的 `withdraw` 命令事件要求 `actor_ref` 等于卖家账户 ID；匿名挂单的同名账户门保持不变。
 
+### 审计收口数据库不变量（schema 153）
+
+- `000153` 把此前只在部分写入路径成立的跨行关系补成数据库层守卫：`settlement_funding_returns` 的新行必须与同一份 `settlement_return_takes` 证明及原派发的 `returned_delivery` 来源一致；运行账号入口在每次重放时补撤 `public` schema 级 `PUBLIC` 默认 ACL；`consignment_opening_slice_uses` 只能消费与实收同 UID 的 opening 份额；寄售合同分配的 `collected_payment` 发行必须来自同合同 COD 收据；处罚构成项与触发事实必须属于处罚的买家、周期与规则种类；付款履约在闭账恢复之后转为 `recovery_reclaimed`/`recovery_cancelled` 时提交前重跑 `000123` 的唯一归属。
+
 ## 共有约束
 
 - **幂等账本**：每个写命令 owner 都有命令表，以 `command_id` 为键保存 32 字节请求摘要与结果。同 ID 同摘要重放、异摘要冲突。

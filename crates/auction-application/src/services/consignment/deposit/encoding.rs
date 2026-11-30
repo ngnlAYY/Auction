@@ -436,6 +436,8 @@ pub(super) fn canonical_apply_mail_proof(command: &ApplyMailProofCommand) -> Com
     encoding.uuid(command.observation_id);
     encoding.text(&command.validator_version);
     encoding.bytes(&command.proof_digest);
+    encoding.text(&command.signature_key_id);
+    encoding.bytes(&command.signature);
     encoding
 }
 
@@ -728,6 +730,14 @@ mod tests {
         }
     }
 
+    fn fence(byte: u8) -> QuarantineRecheckFence {
+        QuarantineRecheckFence {
+            work_id: uuid(0x70 + u128::from(byte)),
+            claim_token: uuid(0x80 + u128::from(byte)),
+            fence: u64::from(byte),
+        }
+    }
+
     fn facts() -> LockedEnvelopeFacts {
         LockedEnvelopeFacts {
             mail_key: Some(mail_key()),
@@ -844,6 +854,7 @@ mod tests {
                     observation
                 },
                 evidence_ref: Some("ev-1".to_owned()),
+                recheck: fence(1),
             }),
             APPEND_HEX,
             APPEND_SHA,
@@ -871,6 +882,7 @@ mod tests {
                 request_hash: RequestHash::new([0; 32]),
                 request_id: None,
                 auto_binding: None,
+                recheck: None,
             }),
             RELEASE_ADMIN_HEX,
             RELEASE_ADMIN_SHA,
@@ -889,6 +901,7 @@ mod tests {
                     observation_digest: [0x55; 32],
                     source_ref: "source-1".to_owned(),
                 }),
+                recheck: Some(fence(2)),
             }),
             RELEASE_AUTO_HEX,
             RELEASE_AUTO_SHA,
@@ -1181,6 +1194,7 @@ mod tests {
             observed_at: at(),
             observation: observation(),
             evidence_ref: None,
+            recheck: fence(1),
         };
         let mut present = base.clone();
         present.evidence_ref = Some("ev-1".to_owned());
@@ -1189,6 +1203,47 @@ mod tests {
         assert_eq!(absent.as_bytes().last(), Some(&0));
         assert!(present.as_bytes().len() > absent.as_bytes().len());
         assert_eq!(present.as_bytes()[absent.as_bytes().len() - 1], 1);
+    }
+
+    #[test]
+    fn recheck_fence_is_execution_context_not_command_identity() {
+        let base = AppendQuarantineObservationCommand {
+            command_id: CommandId::from_uuid(uuid(92)),
+            request_hash: RequestHash::new([0; 32]),
+            quarantine_id: uuid(4),
+            remote_observation_id: "obs-1".to_owned(),
+            observed_at: at(),
+            observation: observation(),
+            evidence_ref: None,
+            recheck: fence(1),
+        };
+        let mut new_lease = base.clone();
+        new_lease.recheck = fence(9);
+        assert_eq!(
+            canonical_append_observation(&base).as_bytes(),
+            canonical_append_observation(&new_lease).as_bytes()
+        );
+        let release = ReleaseQuarantineCommand {
+            command_id: CommandId::from_uuid(uuid(95)),
+            actor: DepositActor::System,
+            quarantine_id: uuid(4),
+            expected_version: 5,
+            observation_id: uuid(6),
+            proposed_kind: auction_domain::consignment::deposit::ReleaseKind::Return,
+            request_hash: RequestHash::new([0; 32]),
+            request_id: None,
+            auto_binding: Some(AutoReleaseBinding {
+                observation_digest: [0x55; 32],
+                source_ref: "source-1".to_owned(),
+            }),
+            recheck: Some(fence(2)),
+        };
+        let mut replayed = release.clone();
+        replayed.recheck = Some(fence(7));
+        assert_eq!(
+            canonical_release_quarantine(&release).as_bytes(),
+            canonical_release_quarantine(&replayed).as_bytes()
+        );
     }
 
     #[test]

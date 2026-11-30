@@ -90,6 +90,7 @@ pub(super) fn receipt_dto(
     if receipt.command_id.as_uuid() != request.command_id
         || receipt.case_id != request.case_id
         || i64::try_from(receipt.case_version).ok() != expected_version
+        || receipt.schema_version != 2
     {
         return Err(ConsignmentError::OutcomeUnknown);
     }

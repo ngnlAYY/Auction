@@ -205,6 +205,9 @@ impl ApplicationError {
                 | CompetitionTransactionError::CommandLedger(_) => Permanent,
             },
             Self::Repository(_) => Retryable,
+            Self::ForumIdentityRejected(_)
+            | Self::FulfillmentDependencyMismatch
+            | Self::FulfillmentEquipmentSecretNotFound => Permanent,
             // 其余错误（含新增依赖错误）保守重试。
             _ => Retryable,
         }
@@ -244,5 +247,22 @@ impl crate::ports::admin::AdminRulesTransactionFailure for ApplicationError {
 impl crate::ports::admin::AdminMailTransactionFailure for ApplicationError {
     fn is_serialization_conflict(&self) -> bool {
         matches!(self, Self::AdminMailTransaction(AdminMailTransactionError::SerializationConflict))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ApplicationError;
+    use super::MailProcessingRetryability;
+
+    #[test]
+    fn definitive_failures_are_permanent() {
+        for error in [
+            ApplicationError::ForumIdentityRejected("论坛身份被拒绝"),
+            ApplicationError::FulfillmentDependencyMismatch,
+            ApplicationError::FulfillmentEquipmentSecretNotFound,
+        ] {
+            assert_eq!(error.mail_processing_retryability(), MailProcessingRetryability::Permanent);
+        }
     }
 }

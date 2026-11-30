@@ -145,12 +145,14 @@ sub check_file {
 
 for my $file (@ARGV) {
     my $name = basename($file);
-    if ($name !~ /^([0-9]{6})_[a-z][a-z0-9_]*\.up\.sql$/) {
+    my $version;
+    if ($name =~ /^([0-9]{6})_[a-z][a-z0-9_]*\.up\.sql$/) {
+        $version = 0 + $1;
+    } else {
         print STDERR "$file: 迁移文件名不符合 NNNNNN_<snake_case>.up.sql\n";
         $failures++;
         next;
     }
-    my $version = 0 + $1;
     if ($versions{$version}++) {
         print STDERR "$file: 迁移版本重复\n";
         $failures++;

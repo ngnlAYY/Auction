@@ -38,6 +38,8 @@ pub struct PostgresRebuildPreflight {
     pub active_target_sessions: i64,
     pub prepared_transactions: i64,
     pub active_logical_replication_slots: i64,
+    /// 数据库关联的全部逻辑复制槽（含非活动槽）；非活动槽同样保留消费位点，不能随重建丢失。
+    pub logical_replication_slots: i64,
     pub subscriptions: i64,
     pub advisory_lock_acquired: bool,
     pub rebuild_permitted: bool,
@@ -96,6 +98,15 @@ pub enum PostgresRebuildError {
         "PostgreSQL rebuild postcondition failed at {stage}; database_dropped=true database_recreated=true"
     )]
     Postcondition { stage: &'static str },
+
+    #[error(
+        "PostgreSQL rebuild task was interrupted at {stage}; database_dropped={database_dropped:?} database_recreated={database_recreated:?}; None means outcome unknown"
+    )]
+    Interrupted {
+        stage: &'static str,
+        database_dropped: Option<bool>,
+        database_recreated: Option<bool>,
+    },
 }
 
 impl PostgresRebuildError {
@@ -104,6 +115,9 @@ impl PostgresRebuildError {
         match self {
             Self::Mutation { stage, database_dropped, database_recreated, .. } => {
                 Some((stage, *database_dropped, *database_recreated))
+            }
+            Self::Interrupted { stage, database_dropped, database_recreated } => {
+                Some((*stage, *database_dropped, *database_recreated))
             }
             Self::Postcondition { stage } => Some((stage, Some(true), Some(true))),
             _ => None,

@@ -51,17 +51,17 @@ async fn handle_once(
     command: &SettlementReturnCommand,
 ) -> Result<SettlementReturnCommandResult, ReturnTransactionError> {
     let mut tx = pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
-    crate::database::lock_command_id(&mut tx, command.command_id.as_uuid()).await?;
+    crate::database::lock_command_id(&mut tx, command.command_id().as_uuid()).await?;
     // 同命令先重放，再检查当前版本：同 ID 同请求返回原结果，同 ID 不同请求冲突。
     if let Some(result) = replay(&mut tx, command).await? {
         tx.commit().await?;
         return Ok(result);
     }
-    let snapshot = load_case(&mut tx, command.return_mail_id, false)
+    let snapshot = load_case(&mut tx, command.return_mail_id(), false)
         .await?
         .ok_or(SettlementReturnError::NotFound)?;
     let takes_mail = matches!(
-        command.action,
+        command.action(),
         SettlementReturnAction::ReclaimAndResend
             | SettlementReturnAction::ReclaimAndHold
             | SettlementReturnAction::RetryTake
@@ -85,10 +85,10 @@ async fn handle_once(
         }
         _ => None,
     };
-    let case = load_case(&mut tx, command.return_mail_id, true)
+    let case = load_case(&mut tx, command.return_mail_id(), true)
         .await?
         .ok_or(SettlementReturnError::NotFound)?;
-    if case.case_version != command.expected_version {
+    if case.case_version != command.expected_version() {
         return Err(SettlementReturnError::Stale.into());
     }
     let existing_action: Option<(String, Option<Uuid>)> = sqlx::query_as(
@@ -98,7 +98,7 @@ async fn handle_once(
     .bind(case.return_mail_id)
     .fetch_optional(&mut *tx)
     .await?;
-    if command.action == SettlementReturnAction::RetryTake
+    if command.action() == SettlementReturnAction::RetryTake
         && let Some((_, Some(take_delivery))) = existing_action.as_ref()
     {
         sqlx::query("SELECT id FROM public.deliveries WHERE id = $1 FOR UPDATE")
@@ -107,10 +107,10 @@ async fn handle_once(
             .await?;
     }
     let context = admission_facts(&mut tx, &case, executable, true).await?;
-    context.admission.check(command.action).map_err(SettlementReturnError::from)?;
-    let now = command.requested_at;
-    let actor = Some((command.command_id, command.actor_id.as_str()));
-    let (next, kind_name, details) = match command.action {
+    context.admission.check(command.action()).map_err(SettlementReturnError::from)?;
+    let now = command.requested_at();
+    let actor = Some((command.command_id(), command.actor_id()));
+    let (next, kind_name, details) = match command.action() {
         SettlementReturnAction::Acknowledge => (
             CaseTransition::from_case(&case, SettlementReturnCaseStatus::Reviewed),
             "acknowledged",
@@ -153,7 +153,7 @@ async fn handle_once(
             let assets = settlement_return_assets(&case.metadata)
                 .ok_or(SettlementReturnError::AssetsMismatch)?;
             insert_action(&mut tx, &case, &assets, now).await?;
-            let plan = if command.action == SettlementReturnAction::ReclaimAndResend {
+            let plan = if command.action() == SettlementReturnAction::ReclaimAndResend {
                 SettlementReturnPlan::Resend
             } else {
                 SettlementReturnPlan::Hold
@@ -197,9 +197,9 @@ async fn handle_once(
     .await?;
     tx.commit().await?;
     Ok(SettlementReturnCommandResult {
-        command_id: command.command_id,
+        command_id: command.command_id(),
         return_mail_id: case.return_mail_id,
-        action: command.action,
+        action: command.action(),
         case_version: version,
         status,
     })
@@ -215,14 +215,14 @@ async fn replay(
            FROM public.settlement_return_commands
            WHERE command_id = $1"#,
     )
-    .bind(command.command_id.as_uuid())
+    .bind(command.command_id().as_uuid())
     .fetch_optional(&mut **tx)
     .await?
     else {
         return Ok(None);
     };
     let digest: Vec<u8> = row.try_get("request_digest")?;
-    if digest.as_slice() != command.request_hash.as_bytes().as_slice() {
+    if digest.as_slice() != command.request_hash().as_bytes().as_slice() {
         return Err(SettlementReturnError::CommandConflict.into());
     }
     let action: String = row.try_get("action")?;
@@ -234,7 +234,7 @@ async fn replay(
         return Err(SettlementReturnError::StoredResultCorrupt.into());
     };
     Ok(Some(SettlementReturnCommandResult {
-        command_id: CommandId::from_uuid(command.command_id.as_uuid()),
+        command_id: CommandId::from_uuid(command.command_id().as_uuid()),
         return_mail_id: row.try_get("return_mail_id")?,
         action,
         case_version: row.try_get("result_version")?,
@@ -255,12 +255,12 @@ async fn record_command(
                 result_version, result_status, created_at)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)"#,
     )
-    .bind(command.command_id.as_uuid())
-    .bind(command.return_mail_id)
-    .bind(command.action.as_str())
-    .bind(command.request_hash.as_bytes().as_slice())
-    .bind(&command.actor_id)
-    .bind(command.expected_version)
+    .bind(command.command_id().as_uuid())
+    .bind(command.return_mail_id())
+    .bind(command.action().as_str())
+    .bind(command.request_hash().as_bytes().as_slice())
+    .bind(command.actor_id())
+    .bind(command.expected_version())
     .bind(result_version)
     .bind(result_status.as_str())
     .bind(now)

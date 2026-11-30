@@ -53,14 +53,8 @@ impl PreferenceState {
         self.pending_uncertain = !(error.status == 409
             && error.code == "session_preference_conflict")
             && (self.pending_uncertain || error.outcome_uncertain());
-        if !self.pending_uncertain
-            && (error.not_sent()
-                || matches!(
-                    error.code.as_str(),
-                    "session_lock_unavailable" | "session_lock_timeout"
-                ))
-        {
-            // 首次尝试尚未发送，保留草稿并允许会话恢复后手动提交。
+        if !self.pending_uncertain {
+            // 明确失败或冲突不保留待提交命令；草稿仍在，允许用户以新命令重试。
             self.pending = None;
         }
         self.error = Some(error);

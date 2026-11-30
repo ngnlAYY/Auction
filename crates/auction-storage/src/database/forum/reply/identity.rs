@@ -107,6 +107,24 @@ pub(super) async fn resolve_bidder_postgres(
                             "论坛身份已被阻止或稳定账号归属不一致",
                         ));
                     }
+                    let conflicting_world_owner: bool = sqlx::query_scalar(
+                        "SELECT EXISTS (
+                             SELECT 1 FROM public.forum_bidder_identities
+                             WHERE provider = 'ehentai'
+                               AND external_account_id = $1
+                               AND user_id <> $2
+                         )",
+                    )
+                    .bind(external_account_id)
+                    .bind(user_id)
+                    .fetch_one(&mut *transaction)
+                    .await
+                    .map_err(|error| storage_error_from(error, "读取论坛账号跨世界归属失败"))?;
+                    if conflicting_world_owner {
+                        return Err(ApplicationError::ForumIdentityRejected(
+                            "论坛账号跨世界稳定归属不一致",
+                        ));
+                    }
                     update_user_identity(
                         &mut transaction,
                         user_id,

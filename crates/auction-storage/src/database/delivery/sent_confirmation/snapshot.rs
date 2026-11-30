@@ -39,6 +39,7 @@ pub(in crate::database) fn admission_rows<'a>(
     delivery_ids: &'a [Uuid],
     world_id: &'a str,
     mid: Option<&'a str>,
+    sender_uid: Option<&'a str>,
 ) -> QueryScalar<'a, Postgres, Value, PgArguments> {
     sqlx::query_scalar(
         "SELECT jsonb_build_object('delivery',to_jsonb(d),'obligation',to_jsonb(o),
@@ -68,7 +69,8 @@ pub(in crate::database) fn admission_rows<'a>(
           'player_name',c.player_name,
           'credential',jsonb_build_object('id',c.id,'kind',c.credential_kind,'status',c.status,'scope',c.scope,'version',c.state_version),
           'accounts',(SELECT COALESCE(jsonb_agg(jsonb_build_object('uid',uid,'status',status)),'[]'::jsonb)
-             FROM public.settlement_funding_accounts),
+             FROM public.settlement_funding_accounts
+             WHERE $5::text IS NULL OR uid = $5),
           'prior_unbound',EXISTS(SELECT 1 FROM public.delivery_send_attempts h
              WHERE h.delivery_id=d.id AND h.fencing_version<>a.sending_fencing_version
                AND NOT EXISTS(SELECT 1 FROM public.delivery_sent_bindings b
@@ -112,6 +114,7 @@ pub(in crate::database) fn admission_rows<'a>(
     .bind(world_id)
     .bind(mid)
     .bind(mid.map(|mid| format!("mooglemail:{world_id}:send:{mid}")))
+    .bind(sender_uid)
 }
 
 pub(super) async fn load(
@@ -120,7 +123,12 @@ pub(super) async fn load(
     evidence: &ManualSentEvidence,
     evidence_reference: Option<&str>,
 ) -> Result<Snapshot, Error> {
-    let data = admission_rows(&[delivery_id], &evidence.world_id, Some(&evidence.external_mail_id))
+    let data = admission_rows(
+        &[delivery_id],
+        &evidence.world_id,
+        Some(&evidence.external_mail_id),
+        Some(evidence.sender_uid.as_str()),
+    )
         .fetch_optional(&mut **tx)
         .await?;
     let mut preview = SentConfirmationPreview {

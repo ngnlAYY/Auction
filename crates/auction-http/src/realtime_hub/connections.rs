@@ -67,8 +67,11 @@ impl ConnectionLimits {
     /// 许可在升级闭包创建前取得，已建立连接与尚未完成升级的任务都在同一计数中。
     pub(super) async fn wait_drained(&self) -> Result<(), RealtimeSubscriptionError> {
         loop {
-            // notify_waiters 从 Notified 创建时起生效；先登记再读计数，避免最后一次 Drop 丢失唤醒。
+            // `notified()` 只有在轮询或 `enable()` 时才登记到 waiter 列表；先登记再读计数，
+            // 最后一次 Drop 的 `notify_waiters` 才不会在登记前丢失唤醒。
             let drained = self.drained.notified();
+            tokio::pin!(drained);
+            drained.as_mut().enable();
             {
                 let counts = self.counts.lock().map_err(|diagnostic_cause| {
                     diagnostics::error(

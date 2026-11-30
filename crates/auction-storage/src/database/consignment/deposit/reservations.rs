@@ -494,7 +494,6 @@ pub(super) async fn expire_stage(
                 return reject(writer, DepositBusinessRejection::ActionNotAllowed, now).await;
             }
         }
-        ReservationInvalidation::IdentityLost { .. } => {}
     }
     let Some(current) = super::primitives::lock_listing(writer.connection(), listing_id).await?
     else {

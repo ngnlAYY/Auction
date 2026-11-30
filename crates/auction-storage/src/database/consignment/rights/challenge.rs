@@ -383,6 +383,12 @@ async fn verify_in_tx(
             .ensure_open(now)
             .is_ok()
     });
+    if let Some(right_id) = challenge.as_ref().and_then(|row| row.right_id) {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(lock_key("right", right_id.as_bytes()))
+            .execute(&mut *connection)
+            .await?;
+    }
     let right = match challenge.as_ref().and_then(|row| row.right_id) {
         Some(right_id) => rights::by_id(connection, right_id).await?,
         None => None,

@@ -52,6 +52,32 @@ pub(super) async fn load_snapshot_postgres(
     if authorized.is_none() {
         return Err(storage_error("论坛同步快照租约已失效"));
     }
+    // REPEATABLE READ 的 CURRENT_TIMESTAMP 固定在事务开始。快照读取可能跨过租约截止，
+    // 必须在提交前用真实墙钟再核对一次，避免把过期 claim 的快照交给后续不可逆论坛写入。
+    let lease_live: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1
+             FROM public.auction_forum_sync AS sync
+             WHERE sync.auction_id = $1
+               AND sync.claim_token = $2
+               AND sync.claim_owner = $3
+               AND sync.claim_fencing = $4
+               AND sync.source_revision = $5
+               AND sync.status = 'publishing'
+               AND sync.lease_expires_at > clock_timestamp()
+         )",
+    )
+    .bind(claim.auction_id.as_uuid())
+    .bind(claim.claim_token)
+    .bind(&claim.worker_id)
+    .bind(claim.claim_fencing)
+    .bind(claim.source_revision)
+    .fetch_one(&mut *transaction)
+    .await
+    .map_err(|error| storage_error_from(error, "复核论坛同步快照租约失败"))?;
+    if !lease_live {
+        return Err(storage_error("论坛同步快照租约在读取期间已失效"));
+    }
     let snapshot = read_snapshot(&mut transaction, claim.auction_id).await?;
     transaction
         .commit()

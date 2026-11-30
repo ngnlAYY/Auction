@@ -247,6 +247,8 @@ impl OwnedListingV2 {
             return Err("寄售视图、状态、原因或模式不一致");
         }
         // 不变量 6：有效态可以先看到强制终结或本态到期，但不能复活或跳过已提交的发布。
+        // 强制终结例外只适用于 effective `closed`；同样属于 held 闭集的
+        // seller_ineligible/service_disabled 不能借它绕过持久状态检查。
         if self.stored_state != state
             && !(self.stored_state.is_live()
                 && (reason.is_some_and(ListingReasonV2::is_forced_closure)

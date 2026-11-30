@@ -86,6 +86,7 @@ async fn settle_cash_in_tx(
     lock_funding_worlds(tx).await?;
     let account =
         lock_funding_account(tx, &sale.funding_uid).await?.ok_or(FundingError::Unavailable)?;
+    check_mode(&account, sale.funding_mode)?;
     let action = phase_action(command.phase);
     if replay_command(tx, account.uid(), &command.mutation, action, command.delivery_id).await? {
         return Ok(CashReceipt { replayed: true });

@@ -95,8 +95,8 @@ fn program_problem(facts: Facts, euid: u32) -> Option<&'static str> {
             "属主不是 root 或当前账号"
         });
     }
-    if facts.mode & 0o022 != 0 {
-        return Some("允许 group/other 写入");
+    if facts.mode & 0o6022 != 0 {
+        return Some("允许 group/other 写入或 setuid/setgid");
     }
     None
 }

@@ -198,10 +198,9 @@ async fn complete_once(
              AND c.closed_at IS NULL
              AND delivery.status = 'succeeded'
              AND delivery.result_metadata ->> 'external_reference_proven' = 'true'
-             AND (delivery.result_metadata ->> 'proof' = 'sent_exact_payload_v1'
-                  OR COALESCE(public.delivery_has_frozen_sent_proof(
-                      delivery.id, delivery.result_metadata, delivery.external_reference
-                  ), false))
+             AND COALESCE(public.delivery_has_frozen_sent_proof(
+                 delivery.id, delivery.result_metadata, delivery.external_reference
+             ), false)
            ORDER BY c.updated_at, c.return_mail_id
            LIMIT 1"#,
     )

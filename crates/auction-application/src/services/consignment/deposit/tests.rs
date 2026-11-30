@@ -26,8 +26,8 @@ use super::{
 use crate::ports::consignment::deposit::test_support::FakeDepositStore;
 use crate::ports::consignment::{
     AdminDepositAction, AdminDepositQuery, DispositionAction, EnvelopeDisposition, MailProofKind,
-    OwnedDepositInstructions, ProofDisposition, ReleaseQuarantineCommand, SeasonNoticeKind,
-    StartReceipt, WriteStart,
+    OwnedDepositInstructions, ProofDisposition, QuarantineRecheckFence, ReleaseQuarantineCommand,
+    SeasonNoticeKind, StartReceipt, WriteStart,
 };
 use crate::ports::consignment::{
     ConsignmentError, DepositBusinessRejection, DepositRead, EnvelopeStore, ReservationStore,
@@ -35,6 +35,14 @@ use crate::ports::consignment::{
 
 const SELLER: u128 = 7;
 const LISTING: u128 = 1;
+
+fn recheck_fence() -> QuarantineRecheckFence {
+    QuarantineRecheckFence {
+        work_id: Uuid::from_u128(0x51),
+        claim_token: Uuid::from_u128(0x52),
+        fence: 1,
+    }
+}
 
 fn run<T>(future: impl Future<Output = T>) -> T {
     let mut future = std::pin::pin!(future);
@@ -193,6 +201,7 @@ fn quarantine_first_receipt_is_permanent_and_observations_are_append_only() {
         Timestamp::UNIX_EPOCH,
         updated.clone(),
         None,
+        recheck_fence(),
     ))
     .expect("追加观察");
     assert_eq!(appended.quarantine_version, 2);
@@ -202,6 +211,7 @@ fn quarantine_first_receipt_is_permanent_and_observations_are_append_only() {
         Timestamp::UNIX_EPOCH,
         updated,
         None,
+        recheck_fence(),
     ))
     .expect("同观察重放");
     assert_eq!(appended, replay);
@@ -840,6 +850,7 @@ fn expiry_and_unmanaged_withdrawal_follow_phase_four_edges() {
         request_hash: crate::ports::core::RequestHash::new([2; 32]),
         request_id: None,
         auto_binding: None,
+        recheck: None,
     };
     let first =
         run(<FakeDepositStore as EnvelopeStore>::release_quarantine(&fake, command.clone()))

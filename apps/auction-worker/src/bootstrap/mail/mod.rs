@@ -147,6 +147,7 @@ pub(super) async fn configure_mail_poll(
             // 启动时已按页面栈回执判定一次（不变量 6），这里只消费同一结果。
             consignment_activated: consignment == ConsignmentActivation::Enabled,
         },
+        config.consignment_proof_signing_key_ring(),
     )
     .await?;
     // 各世界独立维护；共享同一读取协调器，不让主世界维护覆盖异世界邮件。

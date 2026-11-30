@@ -156,13 +156,14 @@ async fn release_source(
                         recovery.equipment_obligation_id
                  FROM public.inbound_mail AS inbound
                  JOIN public.settlement_recoveries AS recovery
-                   ON inbound.decision_metadata ->> 'obligation_id' IN (
-                       recovery.payment_obligation_id::text,
-                       recovery.equipment_obligation_id::text
-                   )
+                   ON inbound.decision_metadata ->> 'obligation_id' =
+                      CASE WHEN $2 = 'winner_equipment_handoff'
+                           THEN recovery.equipment_obligation_id::text
+                           ELSE recovery.payment_obligation_id::text END
                  WHERE inbound.id = $1",
             )
             .bind(return_mail_id)
+            .bind(owner.as_str())
             .fetch_all(connection)
             .await?;
             let [row] = recoveries.as_slice() else {

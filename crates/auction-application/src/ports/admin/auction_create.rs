@@ -4,6 +4,7 @@ use std::future::Future;
 
 use auction_domain::{AuctionId, CommandId, valid_text};
 use auction_time::Timestamp;
+use jiff::civil::Date;
 use uuid::Variant;
 
 use crate::ports::admin::AdminAuctionSummary;
@@ -80,6 +81,7 @@ pub trait AdminAuctionCreateTransaction: Send {
         title: String,
         policy: AuctionPolicyTemplate,
         created_at: Timestamp,
+        local_week: Date,
     ) -> impl Future<Output = Result<AdminAuctionSummary, CompetitionTransactionError>> + Send;
 
     fn append_admin_auction_created_record(
@@ -90,7 +92,7 @@ pub trait AdminAuctionCreateTransaction: Send {
 }
 
 fn valid_time(value: Timestamp) -> bool {
-    value.timestamp_micros() != 0
+    value.timestamp_nanos_opt().is_some_and(|nanos| nanos != 0)
 }
 
 #[cfg(test)]
@@ -153,6 +155,16 @@ mod tests {
     fn create_auction_rejects_zero_request_hash() {
         let mut command = command();
         command.request_hash = RequestHash::new([0; 32]);
+        assert!(!command.validate());
+    }
+
+    #[test]
+    fn create_auction_rejects_times_outside_i64_nanoseconds() {
+        let mut command = command();
+        let far = Timestamp::MAX_UTC - Duration::hours(3);
+        command.preview_scheduled_at = far;
+        command.scheduled_open_at = far + Duration::hours(1);
+        command.scheduled_end_at = far + Duration::hours(2);
         assert!(!command.validate());
     }
 }

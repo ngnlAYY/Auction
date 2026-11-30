@@ -42,6 +42,10 @@ import {
 } from "../../api/consignment-rights";
 
 const CLAIM_KEY = "hv.consignment.right.claim";
+/** 未决记录按权利分槽：办理另一份权利不得覆盖仍需核对的命令 ID。 */
+function claimKey(rightId: string): string {
+  return `${CLAIM_KEY}.${rightId}`;
+}
 // 续办记录只含命令 ID、权利与版本、动作；不含定位符、挑战码或会话令牌。
 const CLAIM_RECORD = strictStruct({
   command_id: CommandUuidV4Schema,
@@ -86,12 +90,12 @@ const ERROR_KEYS: Readonly<Record<string, string>> = {
   command_not_sent: "command-not-sent",
 };
 
-function loadClaim(): ClaimRecord | null {
-  const raw = getSessionItem(CLAIM_KEY);
+function loadClaim(rightId: string): ClaimRecord | null {
+  const raw = getSessionItem(claimKey(rightId));
   if (raw === null || raw === "null" || raw.length > 512) return null;
   const json = parseJson(raw, { uniqueKeys: "all" });
   const record = json.ok ? decode(CLAIM_RECORD, json.value) : null;
-  return record?.ok === true ? record.value : null;
+  return record?.ok === true && record.value.right_id === rightId ? record.value : null;
 }
 
 /** 内存中冻结的一次写尝试：结果未知时只重放同一份闭包，不重新读取输入。 */
@@ -107,7 +111,7 @@ export function RightsPage(): JSX.Element {
   const challengeId = createCell<string | null>(null);
   const view = createCell<RightView | null>(null);
   const attempt = createCell<Attempt | null>(null);
-  const claim = createCell<ClaimRecord | null>(loadClaim());
+  const claim = createCell<ClaimRecord | null>(null);
   const busy = createCell(false);
   const error = createCell<RightsError | null>(null);
   const notice = createCell<string | null>(null);
@@ -157,14 +161,14 @@ export function RightsPage(): JSX.Element {
     });
   }
 
-  function finishClaim(disposition: keyof typeof DISPOSITION_KEYS) {
+  function finishClaim(record: ClaimRecord, disposition: keyof typeof DISPOSITION_KEYS) {
     // 不变量 1：清除失败时保留记录，避免刷新后把旧命令误作可继续的新命令；仍须给出可见反馈，
     // 否则已成功的续办停在未决面板上、按键继续被占用却没有任何说明。
-    if (!setSessionItem(CLAIM_KEY, "null")) {
+    if (!setSessionItem(claimKey(record.right_id), "null")) {
       error.set(STORAGE_FAILURE);
       return;
     }
-    claim.set(null);
+    if (claim.peek()?.command_id === record.command_id) claim.set(null);
     error.set(null);
     notice.set(DISPOSITION_KEYS[disposition]);
   }
@@ -191,7 +195,7 @@ export function RightsPage(): JSX.Element {
         result.value.command_id === record.command_id &&
         result.value.right_id === record.right_id
       ) {
-        finishClaim(result.value.disposition);
+        finishClaim(record, result.value.disposition);
       } else if (!result.ok && result.error.status === 401) backToVerify();
       // 404 只表示回执尚不存在，授权原样重送；其余错误只展示。
       else if (!result.ok && result.error.status !== 404) error.set(result.error);
@@ -206,6 +210,7 @@ export function RightsPage(): JSX.Element {
       busy.set(false);
       if (result.ok) {
         view.set(result.value);
+        claim.set(loadClaim(result.value.right_id));
         challengeId.set(null);
         error.set(null);
         notice.set(null);
@@ -229,7 +234,7 @@ export function RightsPage(): JSX.Element {
       );
       if (!context.alive()) return;
       busy.set(false);
-      if (result.ok) finishClaim(result.value.disposition);
+      if (result.ok) finishClaim(record, result.value.disposition);
       else if (result.error.status === 401) backToVerify();
       else {
         if (rightWriteRejected("claim", result.error) && setSessionItem(CLAIM_KEY, "null")) {
@@ -296,7 +301,7 @@ export function RightsPage(): JSX.Element {
     });
     // 不变量 1：发送前写入严格白名单；无法记录时不发送不可恢复的写操作，并给出可见反馈。
     if (!record.ok) return;
-    if (!setSessionItem(CLAIM_KEY, JSON.stringify(record.value))) {
+    if (!setSessionItem(claimKey(current.right_id), JSON.stringify(record.value))) {
       error.set(STORAGE_FAILURE);
       return;
     }

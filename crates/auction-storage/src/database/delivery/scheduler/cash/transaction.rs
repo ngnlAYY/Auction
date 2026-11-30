@@ -169,8 +169,10 @@ async fn run_transaction(
                 }
                 None => {
                     super::super::attempts::matches_claim(claim, None)
-                        && claim.payload.get("operation").and_then(serde_json::Value::as_str)
-                            != Some("take")
+                        && matches!(
+                            claim.payload.get("operation").and_then(serde_json::Value::as_str),
+                            None | Some("send")
+                        )
                 }
             };
             if !matches_claim {

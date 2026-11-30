@@ -46,6 +46,8 @@ pub(super) struct UnprovenSendRow {
     return_evidence: Option<Value>,
     /// 结算退件 Take 冻结凭据的预期完整玩家名；凭据没有预期名称或不是结算退件时为空。
     take_player_name: Option<String>,
+    /// 单行载荷的类型安全投影；有任何不可解析的值就整行跳过，不阻断游标前进。
+    payload_valid: bool,
 }
 
 pub(super) async fn unproven_sends(
@@ -89,12 +91,16 @@ pub(super) async fn unproven_sends(
                 candidates.created_at,
                 d.origin_kind,
                 d.recipient,
-                COALESCE((d.payload->>'cod')::bigint, 0) AS cod,
-                COALESCE((d.payload->>'credits')::bigint, 0) AS credits,
+               CASE WHEN pg_input_is_valid(COALESCE(d.payload->>'cod','0'),'bigint')
+                    THEN COALESCE((d.payload->>'cod')::bigint, 0) ELSE 0 END AS cod,
+               CASE WHEN pg_input_is_valid(COALESCE(d.payload->>'credits','0'),'bigint')
+                    THEN COALESCE((d.payload->>'credits')::bigint, 0) ELSE 0 END AS credits,
                 COALESCE(d.payload->'variables'->>'reference', '') AS reference,
                 COALESCE(d.payload_template, '') AS template,
                 d.payload->>'result_code' AS result_code,
-                NULLIF(d.payload->>'user_key_user_id', '')::uuid AS user_key_user_id,
+               CASE WHEN COALESCE(d.payload->>'user_key_user_id','') = '' THEN NULL
+                    WHEN pg_input_is_valid(d.payload->>'user_key_user_id','uuid')
+                    THEN (d.payload->>'user_key_user_id')::uuid END AS user_key_user_id,
                 COALESCE(d.payload->>'external_mail_id', '') AS inbound_mail_id,
                 d.sending_at,
                 d.completed_at AS outcome_recorded_at,
@@ -104,18 +110,23 @@ pub(super) async fn unproven_sends(
                 WHEN d.origin_kind='settlement' THEN (
                     SELECT CASE
                         WHEN count(e.id)=jsonb_array_length(
-                            COALESCE(d.payload->'equipment_secret_refs','[]'::jsonb))
+                            CASE WHEN jsonb_typeof(COALESCE(d.payload->'equipment_secret_refs','[]'::jsonb))='array'
+                                 THEN COALESCE(d.payload->'equipment_secret_refs','[]'::jsonb)
+                                 ELSE '[]'::jsonb END)
                          AND count(DISTINCT e.external_equipment_id) = count(e.id)
                         THEN COALESCE(jsonb_agg(e.external_equipment_id ORDER BY e.external_equipment_id)
                             FILTER (WHERE e.id IS NOT NULL),'[]'::jsonb)
                         ELSE 'null'::jsonb END
                     FROM jsonb_array_elements(
-                        COALESCE(d.payload->'equipment_secret_refs','[]'::jsonb)) AS ref
+                        CASE WHEN jsonb_typeof(COALESCE(d.payload->'equipment_secret_refs','[]'::jsonb))='array'
+                             THEN COALESCE(d.payload->'equipment_secret_refs','[]'::jsonb)
+                             ELSE '[]'::jsonb END) AS ref
                     LEFT JOIN public.equipment e ON e.id::text=ref->>'id'
                         AND ref->>'kind'='auction_equipment_key'
                         AND e.world_id=COALESCE(d.payload_world,'main')
                 ) ELSE COALESCE(d.payload->'attachment_ids','[]'::jsonb) END AS attachment_value,
-                COALESCE((d.result_metadata->>'sweep_retries')::bigint, 0) AS sweep_retries,
+               CASE WHEN pg_input_is_valid(COALESCE(d.result_metadata->>'sweep_retries','0'),'bigint')
+                    THEN COALESCE((d.result_metadata->>'sweep_retries')::bigint, 0) ELSE 0 END AS sweep_retries,
                 d.fencing_version,
                 COALESCE(attempt.sending_fencing_version,take_attempt.taking_fencing_version,
                          d.fencing_version) AS sending_fencing_version,
@@ -136,7 +147,16 @@ pub(super) async fn unproven_sends(
                     WHERE take_credential.id::text
                               = take_attempt.expectation->'credential'->>'credential_id'
                       AND take_credential.credential_kind = 'mail_cookie'
-                ) END AS take_player_name
+                ) END AS take_player_name,
+               (
+                   pg_input_is_valid(COALESCE(d.payload->>'cod','0'),'bigint')
+                   AND pg_input_is_valid(COALESCE(d.payload->>'credits','0'),'bigint')
+                   AND (COALESCE(d.payload->>'user_key_user_id','') = ''
+                        OR pg_input_is_valid(d.payload->>'user_key_user_id','uuid'))
+                   AND pg_input_is_valid(COALESCE(d.result_metadata->>'sweep_retries','0'),'bigint')
+                   AND jsonb_typeof(COALESCE(d.payload->'equipment_secret_refs','[]'::jsonb))='array'
+                   AND jsonb_typeof(COALESCE(d.payload->'attachment_ids','[]'::jsonb))='array'
+               ) AS payload_valid
          FROM candidates
          JOIN public.deliveries d ON d.id = candidates.id
          LEFT JOIN LATERAL public.delivery_current_send_attempt(d.id) attempt ON true
@@ -215,7 +235,12 @@ fn recoverable_send(world_id: &str, row: UnprovenSendRow) -> Option<MoogleMailbo
         return_subject,
         return_evidence,
         take_player_name,
+        payload_valid,
     } = row;
+    if !payload_valid {
+        // 损坏的持久载荷只让本行不可重建；该行仍参与轮转，避免固定坏前缀隐藏后缀。
+        return None;
+    }
     if recipient.is_empty() || cod < 0 || credits < 0 || outcome_recorded_at < sending_at {
         return None;
     }

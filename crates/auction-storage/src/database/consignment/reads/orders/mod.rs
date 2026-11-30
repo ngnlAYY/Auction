@@ -142,6 +142,18 @@ async fn load_legs(
     conn: &mut PgConnection,
     contract_ids: &[Uuid],
 ) -> Result<HashMap<Uuid, Legs>, sqlx::Error> {
+    let signed_original = crate::database::consignment::dispatch::claim_proof::signed_versions(
+        auction_domain::consignment::dispatch::EvidenceCategory::OriginalClaim,
+    )
+    .into_iter()
+    .map(str::to_owned)
+    .collect::<Vec<_>>();
+    let signed_cash = crate::database::consignment::dispatch::claim_proof::signed_versions(
+        auction_domain::consignment::dispatch::EvidenceCategory::CashClaim,
+    )
+    .into_iter()
+    .map(str::to_owned)
+    .collect::<Vec<_>>();
     let rows = sqlx::query(
         "SELECT o.contract_id, o.obligation_kind, o.business_state,
                 f.execution_state, d.status AS delivery_status,
@@ -152,11 +164,13 @@ async fn load_legs(
                         WHERE b.delivery_id = lr.delivery_id) AS has_sent,
                 EXISTS (SELECT 1 FROM public.consignment_handoff_proofs h
                         WHERE h.obligation_id = o.id
-                          AND h.delivery_id = lr.delivery_id) AS has_claim_proof,
+                          AND h.delivery_id = lr.delivery_id
+                          AND h.validator_version = ANY($2)) AS has_claim_proof,
                 EXISTS (SELECT 1 FROM public.consignment_dispatch_attempts attempt
                         JOIN public.consignment_dispatch_evidence e ON e.attempt_id = attempt.attempt_id
                         WHERE attempt.delivery_id = lr.delivery_id
-                          AND e.category = 'cash_claim') AS has_cash_claim,
+                          AND e.category = 'cash_claim'
+                          AND e.validator_version = ANY($3)) AS has_cash_claim,
                 EXISTS (SELECT 1 FROM public.consignment_return_consumptions rc
                         WHERE rc.obligation_id = o.id AND rc.original_round = lr.round) AS has_return
          FROM public.settlement_obligations o
@@ -169,6 +183,8 @@ async fn load_legs(
          WHERE o.contract_id = ANY($1)",
     )
     .bind(contract_ids.to_vec())
+    .bind(signed_original)
+    .bind(signed_cash)
     .fetch_all(conn)
     .await?;
     let mut by_contract: HashMap<Uuid, Legs> = HashMap::new();

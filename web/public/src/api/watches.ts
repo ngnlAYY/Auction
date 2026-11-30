@@ -16,7 +16,11 @@ import { validUuid } from "@auction/web-shared/ui/validation";
 import { sendGet, sendRequest } from "./clock";
 import type { CommandError } from "./commands";
 import { boolValue, decodeErrorCode, int, object } from "./decoder";
-import { decodeIdentitySuccess, observePublicSessionFailure } from "./session";
+import {
+  decodeIdentitySuccess,
+  observePublicSessionFailure,
+  requestPublicSessionCheck,
+} from "./session";
 import {
   publishPublicSessionIdentity,
   startPublicSessionIdentityObservation,
@@ -143,7 +147,11 @@ export async function setLotWatch(
   ) {
     return err(failure("invalid_response", status));
   }
-  publish({ kind: "user", userId: result.value.user_id });
+  // 身份/会话已变化的迟到成功不能交付给当前页面；与 Rust `set_lot_watch` 一样复核并发起重读。
+  if (publish({ kind: "user", userId: result.value.user_id }) === null) {
+    requestPublicSessionCheck("cookie_changed");
+    return err({ code: "session_changed", status });
+  }
   return result;
 }
 

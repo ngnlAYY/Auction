@@ -680,3 +680,14 @@ pub fn accepted_envelope() -> String {
 pub async fn seed_accepted(pool: &PgPool) {
     succeeds(pool, &accepted_envelope()).await;
 }
+
+/// 把已领取的重检工作转成命令携带的围栏。
+pub fn claim_fence(
+    claim: &auction_application::mail::QuarantineRecheckClaim,
+) -> auction_application::consignment::QuarantineRecheckFence {
+    auction_application::consignment::QuarantineRecheckFence {
+        work_id: claim.work_id,
+        claim_token: claim.claim_token,
+        fence: claim.fence,
+    }
+}

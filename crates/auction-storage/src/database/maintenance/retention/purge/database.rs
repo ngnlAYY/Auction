@@ -24,6 +24,7 @@ pub(super) fn purge_failure_code(error: &RetentionPurgeError) -> &'static str {
         RetentionPurgeError::Query { stage, .. } => match *stage {
             "begin_batch" => "batch_begin_failed",
             "delete_batch" => "delete_batch_failed",
+            "batch_audit_insert" => "batch_audit_failed",
             "count_remaining" => "remaining_count_failed",
             _ => "query_failed",
         },
@@ -77,6 +78,9 @@ pub(super) async fn delete_batch(
     statement: &'static str,
     cutoff: Timestamp,
     limit: i64,
+    run_id: Uuid,
+    dataset_family: &str,
+    table: &'static str,
 ) -> Result<(i64, i64), RetentionPurgeError> {
     let mut transaction = store
         .pool()

@@ -189,7 +189,8 @@ async fn original_returned(
 ) -> Result<bool, WriteError> {
     let returned: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM public.consignment_return_intakes
-                        WHERE contract_id = $1 AND obligation_id = $2 AND original_round = $3)",
+                        WHERE contract_id = $1 AND obligation_id = $2 AND original_round = $3
+                          AND leg = 'original')",
     )
     .bind(command.key.contract_id)
     .bind(command.key.obligation_id)

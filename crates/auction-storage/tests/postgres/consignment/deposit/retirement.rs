@@ -31,6 +31,10 @@ const QUARANTINE: &str = "91000000-0000-0000-0000-000000000002";
 const QUARANTINE_OBSERVATION: &str = "8f000000-0000-0000-0000-000000000002";
 const LOT: &str = "62000000-0000-0000-0000-000000000020";
 const EQUIPMENT: &str = "61000000-0000-0000-0000-000000000020";
+const FORCED_REJECT_COMMAND: &str = "41000000-0000-4000-8000-00000000000c";
+const FORCED_EXPIRY_COMMAND: &str = "41000000-0000-4000-8000-00000000000d";
+const NEW_LISTING: &str = "20000000-0000-0000-0000-000000000003";
+const NEW_REGISTER_COMMAND: &str = "41000000-0000-4000-8000-00000000000e";
 
 async fn count(pool: &PgPool, table: &str) -> i64 {
     sqlx::query_scalar::<_, i64>(AssertSqlSafe(format!("SELECT count(*) FROM public.{table}")))
@@ -77,6 +81,84 @@ fn release_claim(command_id: &str, reason: &str, auction: &str) -> String {
          WHERE world_id='main' AND canonical_eid='42';
          {}",
         lot_sql(auction)
+    )
+}
+
+/// v1 强制终止命令：真实程序在强制关闭时写 409 `listing_not_active`。
+fn v1_forced_rejection_command(command_id: &str) -> String {
+    format!(
+        "INSERT INTO public.consignment_commands
+            (command_id, actor_kind, actor_ref, operation, request_target, request_digest,
+             listing_id, result_status, result_code, result_body, created_at)
+         VALUES ('{command_id}', 'public_user', '{USER_1}', 'withdraw',
+                 '{LISTING}', decode(repeat('7e', 32), 'hex'), '{LISTING}', 409,
+                 'listing_not_active',
+                 '{{\"command_id\":\"{command_id}\",\"operation\":\"withdraw\",
+                    \"listing_id\":\"{LISTING}\",\"listing_version\":null,
+                    \"state\":null,\"disposition\":\"rejected\",\"price\":null}}',
+                 '{ISSUED}');"
+    )
+}
+
+/// 同事务系统关闭/到期事件；系统事件证明关闭是强制的，而不是卖家取消。
+fn system_closure_event(
+    command_id: &str,
+    event_kind: &str,
+    to_state: &str,
+    reason_code: &str,
+    at: &str,
+) -> String {
+    format!(
+        "INSERT INTO public.consignment_events
+            (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
+             to_state, reason_code, price, occurred_at)
+         VALUES ('{LISTING}', 4, '{command_id}', 'system', '{event_kind}',
+                 'awaiting_deposit', '{to_state}', '{reason_code}', 101, '{at}');
+         UPDATE public.consignment_listings
+         SET state='{to_state}', reason_code='{reason_code}', state_version=4,
+             updated_at='{at}'
+         WHERE id='{LISTING}';"
+    )
+}
+
+fn release_claim_only(command_id: &str) -> String {
+    format!(
+        "UPDATE public.consignment_deposit_reservations
+         SET state='retired', retired_at='2026-01-01T04:00:00Z', reason='cancelled',
+             last_command_id='{command_id}'
+         WHERE id='{RESERVATION}';
+         UPDATE public.consignment_equipment_claims
+         SET reservation_id=NULL, position_id=NULL, revision=revision+1,
+             changed_at='2026-01-01T04:00:00Z', last_fact_id='{RESERVATION}'
+         WHERE world_id='main' AND canonical_eid='42';"
+    )
+}
+
+/// 成功 register 命令与另一挂单的系统关闭事件同事务：证明成功登记也能清退同件旧挂单。
+fn new_registration() -> String {
+    format!(
+        "INSERT INTO public.consignment_listings
+            (id, seller_user_id, world_id, external_equipment_id, mode, state, price,
+             pricing_version, fee_bps, state_version, service_epoch,
+             blacklist_count_at_register, blacklist_baseline_ids, created_at, updated_at,
+             expires_at)
+         VALUES ('{NEW_LISTING}', '{USER_2}', 'main', '42', 'consigned', 'resolving', 101,
+                 1, 500, 1, 1, 0, ARRAY[]::uuid[], '{START}', '{START}', '{END}');
+         INSERT INTO public.consignment_commands
+            (command_id, actor_kind, actor_ref, operation, request_target, request_digest,
+             replay_key_id, listing_id, result_status, result_code, result_body, created_at)
+         VALUES ('{NEW_REGISTER_COMMAND}', 'public_user', '{USER_2}', 'register', 'new',
+                 decode(repeat('1d', 32), 'hex'), '{REPLAY}', '{NEW_LISTING}', 202,
+                 'accepted',
+                 '{{\"command_id\":\"{NEW_REGISTER_COMMAND}\",\"operation\":\"register\",
+                    \"listing_id\":\"{NEW_LISTING}\",\"listing_version\":1,
+                    \"state\":\"resolving\",\"disposition\":\"registered\",
+                    \"price\":101}}', '{START}');
+         INSERT INTO public.consignment_events
+            (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
+             to_state, reason_code, price, occurred_at)
+         VALUES ('{NEW_LISTING}', 1, '{NEW_REGISTER_COMMAND}', 'public_user', 'registered',
+                 NULL, 'resolving', NULL, 101, '{START}');"
     )
 }
 

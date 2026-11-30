@@ -56,6 +56,7 @@ async fn postgres_consignment_take_proof_registers_one_withdraw_held_right_per_p
     let pool = runtime.postgres_pool();
     succeeds(pool, &accepted_envelope()).await;
     control(pool).await;
+    succeeds(pool, &super::envelopes::readiness()).await;
     let owner = database.maintenance_store().await.expect("维护账号");
     // 取得证明之前（position 仍 awaiting_take）没有权利行。
     let count = || async {

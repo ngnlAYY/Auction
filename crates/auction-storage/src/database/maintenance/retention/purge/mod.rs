@@ -188,7 +188,17 @@ impl DatabaseStore {
                 let mut remaining_limit = table.candidate_rows;
                 while remaining_limit > 0 {
                     let limit = remaining_limit.min(i64::from(request.batch_size));
-                    match delete_batch(self, statement, table.cutoff, limit).await {
+                    match delete_batch(
+                        self,
+                        statement,
+                        table.cutoff,
+                        limit,
+                        run_id,
+                        &family.dataset_family,
+                        table.table,
+                    )
+                    .await
+                    {
                         Ok((rows, bytes)) => {
                             if rows == 0 {
                                 break;

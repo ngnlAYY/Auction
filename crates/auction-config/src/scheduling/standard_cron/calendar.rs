@@ -76,9 +76,8 @@ impl CalendarSchedule {
                 }
                 LocalTime::Skipped { .. } => {
                     if fixed_time
-                        && let Some((after_gap, instant)) = first_instant_after_gap(timezone, civil)
-                        // 原定时刻不存在，只要求缺口后那一刻所在日期仍在日程内。
-                        && self.date_matches(after_gap.date())
+                        && let Some((_, instant)) = first_instant_after_gap(timezone, civil)
+                        // 原定时刻不存在，缺口后首个真实时刻即本次触发；跨过午夜也不改变原日程。
                         && instant > now
                     {
                         return Some(instant);

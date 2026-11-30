@@ -179,6 +179,7 @@ pub(super) fn AdminRulesWorkspace(
                                         notice.set(Some(RuleNotice::Validated));
                                     }
                                     Err(error) => {
+                                        checked_candidate.set(None);
                                         notice.set(Some(if error.is_conflict() {
                                             RuleNotice::Conflict
                                         } else {

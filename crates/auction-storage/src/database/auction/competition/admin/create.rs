@@ -8,7 +8,7 @@ use auction_application::core::CompetitionTransactionError;
 use auction_application::settlement::SettlementAuctionSnapshot;
 use auction_domain::deterministic_uuid;
 use auction_time::Timestamp;
-use jiff::ToSpan;
+use jiff::civil::Date;
 use jiff_sqlx::ToSqlx;
 use serde_json::json;
 use sqlx::Row;
@@ -64,6 +64,7 @@ impl AdminAuctionCreateTransaction for PostgresCompetitionTransaction {
         title: String,
         policy: AuctionPolicyTemplate,
         created_at: Timestamp,
+        local_week: Date,
     ) -> impl Future<Output = Result<AdminAuctionSummary, CompetitionTransactionError>> + Send {
         async move { create_admin_auction_inner(self, &command, &title, &policy, created_at).await }
     }
@@ -83,6 +84,7 @@ async fn create_admin_auction_inner(
     title: &str,
     policy: &AuctionPolicyTemplate,
     created_at: Timestamp,
+    local_week: Date,
 ) -> Result<AdminAuctionSummary, CompetitionTransactionError> {
     let rules = policy
         .auction_rules()
@@ -137,9 +139,6 @@ async fn create_admin_auction_inner(
         .execute(&mut **transaction)
         .await
         .map_err(map_sql_error)?;
-        let preview_date = command.preview_scheduled_at.to_utc_datetime().date();
-        let local_week =
-            preview_date - i64::from(preview_date.weekday().to_monday_zero_offset()).days();
         let round_id = deterministic_uuid(command.command_id, "scheduled-round", 1);
         sqlx::query(
             "INSERT INTO public.scheduled_rounds

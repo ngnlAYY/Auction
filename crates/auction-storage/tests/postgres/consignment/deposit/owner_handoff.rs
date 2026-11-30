@@ -563,6 +563,7 @@ pub(in crate::consignment) async fn release(
         request_hash: RequestHash::new([22; 32]),
         request_id: None,
         auto_binding: None,
+        recheck: None,
     })
     .await
 }

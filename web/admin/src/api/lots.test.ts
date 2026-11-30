@@ -16,6 +16,7 @@ import {
   success,
 } from "./auction-contract-fixture.test";
 import { fetchAdminLots, prepareAdminLotUpdateOnce, updateAdminLot } from "./lots";
+import type { AdminSessionHost } from "./session";
 
 test("lot_update_receipt_delivers_only_the_matching_lot", async () => {
   const body = fixtureText("lot-update-command");
@@ -98,4 +99,15 @@ test("lot_contract_fixtures", async () => {
     ),
   );
   expect([result.start_price, result.current_price, result.state_version]).toEqual([2000, 2000, 2]);
+});
+
+test("lot_list_rejects_non_uuid_auction_id_before_sending", async () => {
+  const result = await fetchAdminLots(
+    {} as AdminSessionHost,
+    "x/lots?page=1#",
+    1,
+    50,
+    new AbortController().signal,
+  );
+  expect(result).toEqual({ ok: false, error: "invalid_auction_id" });
 });

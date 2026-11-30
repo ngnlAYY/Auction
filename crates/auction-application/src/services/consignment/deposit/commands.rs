@@ -194,6 +194,9 @@ impl DepositCommandService {
     }
 
     /// 追加一次隔离观察；同一远端观察重放不增版本。
+    ///
+    /// 必须携带当前重检领取；存储在写事务内核对 work/token/fence 与租约，不一致即
+    /// `LeaseLost`，过期或外来领取不能追加观察。
     pub async fn append_quarantine_observation(
         &self,
         quarantine_id: Uuid,
@@ -201,6 +204,7 @@ impl DepositCommandService {
         observed_at: Timestamp,
         observation: EnvelopeObservation,
         evidence_ref: Option<String>,
+        recheck: QuarantineRecheckFence,
     ) -> Result<ObservationReceipt, ConsignmentError> {
         let command_id = system_command_id(
             DepositOperation::AppendQuarantineObservation,
@@ -214,6 +218,7 @@ impl DepositCommandService {
             observed_at,
             observation,
             evidence_ref,
+            recheck,
         };
         command.request_hash = canonical_append_observation(&command).request_hash();
         self.envelopes.append_quarantine_observation(command).await
@@ -259,6 +264,7 @@ impl DepositCommandService {
             request_hash: RequestHash::new([0; 32]),
             request_id: input.request_id,
             auto_binding: None,
+            recheck: None,
         };
         command.request_hash = canonical_release_quarantine(&command).request_hash();
         let receipt = self.envelopes.release_quarantine(command).await?;
@@ -269,6 +275,9 @@ impl DepositCommandService {
     }
 
     /// 自动复判系统变体；命令 ID 由隔离与新观察派生。
+    ///
+    /// 必须携带当前重检领取；存储在同一解除事务内核对该领取的 work/token/fence 与租约，
+    /// 过期或外来领取直接 `LeaseLost`，不能解除隔离。
     pub async fn release_quarantine_auto(
         &self,
         quarantine_id: Uuid,
@@ -276,6 +285,7 @@ impl DepositCommandService {
         observation_id: Uuid,
         proposed_kind: ReleaseKind,
         binding: AutoReleaseBinding,
+        recheck: QuarantineRecheckFence,
     ) -> Result<ReleaseReceipt, ConsignmentError> {
         let command_id = system_command_id(DepositOperation::ReleaseQuarantine, &{
             let mut key = quarantine_id.as_bytes().to_vec();
@@ -292,6 +302,7 @@ impl DepositCommandService {
             request_hash: RequestHash::new([0; 32]),
             request_id: None,
             auto_binding: Some(binding),
+            recheck: Some(recheck),
         };
         command.request_hash = canonical_release_quarantine(&command).request_hash();
         let receipt = self.envelopes.release_quarantine(command).await?;
@@ -379,6 +390,8 @@ impl DepositCommandService {
             observation_id: input.observation_id,
             validator_version: input.validator_version,
             proof_digest: input.proof_digest,
+            signature_key_id: input.signature_key_id,
+            signature: input.signature,
         };
         command.request_hash = canonical_apply_mail_proof(&command).request_hash();
         self.dispositions.apply_mail_proof(command).await

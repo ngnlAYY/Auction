@@ -290,6 +290,25 @@ fn acquire_return_replays_same_k_and_conflicts_when_facts_differ() {
     redelivered.k_final = KFinalDisposition::AcquireReturn;
     redelivered.rts_observation_id = Uuid::from_u128(44);
     assert_eq!(decide_acquire_return(&redelivered), AcquirePlan::Replay);
+    // 重放仍须本次观察可信、来源自洽且清单匹配；矛盾观察不能静默成功。
+    let mut untrusted = redelivered.clone();
+    untrusted.trusted_rts = false;
+    assert_eq!(
+        decide_acquire_return(&untrusted),
+        AcquirePlan::Quarantine(AcquireQuarantine::UntrustedRts)
+    );
+    let mut manifest = redelivered.clone();
+    manifest.observed_manifest_digest = Some([1; 32]);
+    assert_eq!(
+        decide_acquire_return(&manifest),
+        AcquirePlan::Quarantine(AcquireQuarantine::ManifestMismatch)
+    );
+    let mut early = redelivered;
+    early.rts_returned_at = at(1) - auction_time::Duration::seconds(1);
+    assert_eq!(
+        decide_acquire_return(&early),
+        AcquirePlan::Quarantine(AcquireQuarantine::OriginContradiction)
+    );
 }
 
 #[test]

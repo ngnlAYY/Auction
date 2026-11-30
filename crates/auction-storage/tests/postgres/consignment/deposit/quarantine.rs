@@ -43,6 +43,7 @@ fn release_request(
         request_hash,
         request_id: None,
         auto_binding: None,
+        recheck: None,
     }
 }
 
@@ -589,6 +590,7 @@ async fn postgres_release_quarantine_return_commits_one_owner_and_replays() {
             request_hash,
             request_id: None,
             auto_binding: None,
+            recheck: None,
         })
         .await
         .expect("解除并整封退回");
@@ -604,6 +606,7 @@ async fn postgres_release_quarantine_return_commits_one_owner_and_replays() {
             request_hash,
             request_id: None,
             auto_binding: None,
+            recheck: None,
         })
         .await
         .expect("同命令重放");
@@ -619,6 +622,7 @@ async fn postgres_release_quarantine_return_commits_one_owner_and_replays() {
             request_hash: RequestHash::new([44; 32]),
             request_id: None,
             auto_binding: None,
+            recheck: None,
         })
         .await
         .expect("相容重放返回原 owner");
@@ -634,6 +638,7 @@ async fn postgres_release_quarantine_return_commits_one_owner_and_replays() {
             request_hash: RequestHash::new([45; 32]),
             request_id: None,
             auto_binding: None,
+            recheck: None,
         })
         .await;
     assert!(conflict.is_err());
@@ -940,6 +945,7 @@ async fn postgres_quarantine_read_reports_total_release_and_fails_closed() {
             request_hash: RequestHash::new([51; 32]),
             request_id: None,
             auto_binding: None,
+            recheck: None,
         })
         .await
         .expect("解除");
@@ -1507,6 +1513,7 @@ async fn postgres_phase4_quarantine_cannot_acquire_without_real_round() {
             request_hash: RequestHash::new([21; 32]),
             request_id: None,
             auto_binding: None,
+            recheck: None,
         })
         .await
         .expect_err("第 4 期不能成功接管");
@@ -1611,6 +1618,7 @@ async fn postgres_old_owner_handoffs_fail_closed_and_keep_quarantine() {
                 request_hash: RequestHash::new([22; 32]),
                 request_id: None,
                 auto_binding: None,
+                recheck: None,
             })
             .await
             .expect_err("旧 owner 写端未接入必须失败关闭");

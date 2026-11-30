@@ -195,11 +195,24 @@ pub fn decide_acquire_return(facts: &LockedAcquireFacts) -> AcquirePlan {
                 && origin.leg == existing.leg
                 && origin.frozen_manifest_digest == existing.frozen_manifest_digest
         });
-        return if same {
-            AcquirePlan::Replay
-        } else {
-            AcquirePlan::Conflict(AcquireConflict::IntakeFactsDiffer)
+        if !same {
+            return AcquirePlan::Conflict(AcquireConflict::IntakeFactsDiffer);
+        }
+        // 重放不新建任何事实，但本次到达的 RTS 仍是新的观察：必须与接管时同样可信、
+        // 来源自洽且清单匹配，不能把矛盾观察静默当成成功重放。
+        if !facts.trusted_rts {
+            return AcquirePlan::Quarantine(AcquireQuarantine::UntrustedRts);
+        }
+        let Some(origin) = &facts.origin else {
+            return AcquirePlan::Quarantine(AcquireQuarantine::OriginUnknown);
         };
+        if !origin_self_consistent(origin, &facts.k, facts.rts_returned_at) {
+            return AcquirePlan::Quarantine(AcquireQuarantine::OriginContradiction);
+        }
+        if facts.observed_manifest_digest != Some(origin.frozen_manifest_digest) {
+            return AcquirePlan::Quarantine(AcquireQuarantine::ManifestMismatch);
+        }
+        return AcquirePlan::Replay;
     }
     if !facts.trusted_rts {
         return AcquirePlan::Quarantine(AcquireQuarantine::UntrustedRts);
@@ -207,13 +220,7 @@ pub fn decide_acquire_return(facts: &LockedAcquireFacts) -> AcquirePlan {
     let Some(origin) = &facts.origin else {
         return AcquirePlan::Quarantine(AcquireQuarantine::OriginUnknown);
     };
-    // RTS 自身不可能就是被退回的原信；世界、Bot 与时间先后也必须自洽。
-    if origin.original_round == 0
-        || origin.sent_mid == facts.k.external_mid()
-        || origin.world != facts.k.world()
-        || origin.bot_uid != facts.k.authenticated_bot_uid()
-        || facts.rts_returned_at < origin.sent_at
-    {
+    if !origin_self_consistent(origin, &facts.k, facts.rts_returned_at) {
         return AcquirePlan::Quarantine(AcquireQuarantine::OriginContradiction);
     }
     if facts.observed_manifest_digest != Some(origin.frozen_manifest_digest) {

@@ -468,7 +468,8 @@ sub tokenize_typescript_call {
                 if ($wide) {
                     utf8::upgrade($token{value});
                 } else {
-                    utf8::downgrade($token{value});
+                    # ASCII 源码里的 \uXXXX 也可能解码出 >0xFF 字符；downgrade 失败时保持 UTF-8。
+                    utf8::downgrade($token{value}, 1) or utf8::upgrade($token{value});
                 }
             } elsif ($token{type} eq 'punct') {
                 $token{value} = '...';

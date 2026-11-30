@@ -21,7 +21,7 @@ use crate::worker::mail::poll::failure::{
     safe_failure_code, safe_failure_detail,
 };
 use crate::worker::mail::poll::mapping::{
-    intake_from_message, intake_subject, pending_decision, valid_page,
+    intake_from_message, intake_subject, pending_decision, quarantine_decision, valid_page,
 };
 
 pub(super) async fn process_claim_inner<C>(
@@ -229,6 +229,27 @@ where
         }
         // 在业务 envelope 释放附件 key 前生成安全主题。分类与协议匹配继续使用原主题。
         let subject = intake_subject(&message);
+        // 身份仍可用但 envelope 无法转换：先随本批次写入 rejected 入站事实，再推进游标。
+        // 正文与附件 key 从未进入 poll envelope；这里不调用处理器，也不静默丢弃。
+        if let Some(reason) = message.quarantine.take() {
+            let external_mail_id = message.external_mail_id.clone();
+            tracing::warn!(
+                world_id = %message.world_id,
+                external_mail_id = %external_mail_id,
+                quarantine = reason.as_str(),
+                "MoogleMail 邮件无法安全转换，随批次写入隔离入站事实"
+            );
+            let decision = quarantine_decision(&message, reason);
+            items.push(intake_from_message(
+                &claim.mailbox_key,
+                message,
+                decision,
+                polled_at,
+                subject,
+            ));
+            last_completed_external_mail_id = Some(external_mail_id);
+            continue;
+        }
         if let Some(candidate) = message.consignment_candidate.take() {
             // 本批在候选之前完成、但尚未随批次提交的旧信照原路径先提交；claim::commit
             // 会释放租约，所以本轮到此结束，候选留到下一轮由自己的 deposit 事务推进到它。

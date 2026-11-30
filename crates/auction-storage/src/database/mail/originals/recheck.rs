@@ -2,7 +2,7 @@
 
 use auction_application::consignment::{
     ConsignmentError, ConsignmentFuture, DepositActor, DepositBusinessRejection, DepositOperation,
-    ObservationReceipt, RecheckQuarantineCommand, RecheckReceipt,
+    ObservationReceipt, QuarantineRecheckFence, RecheckQuarantineCommand, RecheckReceipt,
 };
 use auction_application::mail::{
     DispositionReconcileReason, DispositionRetryReason, QuarantineMailLocator,
@@ -13,7 +13,7 @@ use auction_application::settlement::{
 };
 use auction_domain::consignment::OriginalMailKey;
 use auction_time::Timestamp;
-use sqlx::Row;
+use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use super::identity::{load_quarantine, parse_world};

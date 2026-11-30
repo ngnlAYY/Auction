@@ -130,6 +130,16 @@ function isFocusable(element: HTMLElement): boolean {
   }
 }
 
+/** 显式 tabindex（含 -1）且可见的程序化焦点目标；用于对话框内的错误摘要等。 */
+function isExplicitFocusTarget(element: HTMLElement): boolean {
+  return (
+    element.hasAttribute("tabindex") &&
+    element.isConnected &&
+    !hasHiddenAncestor(element) &&
+    element.getClientRects().length > 0
+  );
+}
+
 /** 对话框内优先 autofocus，再取首个可聚焦项；没有子控件时允许面板自身接收焦点。 */
 function preferredDialogFocus(dialog: Element): HTMLElement | null {
   try {
@@ -180,7 +190,9 @@ function synchronizeDialogState(
       const focusStillValid =
         active !== null &&
         nextDialog.contains(active) &&
-        (active.isSameNode(nextDialog) || (active instanceof HTMLElement && isFocusable(active)));
+        (active.isSameNode(nextDialog) ||
+          (active instanceof HTMLElement &&
+            (isFocusable(active) || isExplicitFocusTarget(active))));
       if (!focusStillValid) {
         const target = preferredDialogFocus(nextDialog);
         if (target !== null) {

@@ -253,11 +253,24 @@ pub(super) async fn complete_action_in_transaction(
                            THEN recovery.custody_proof_observed_at
                        ELSE $4
                    END,
-                   blocking_code = NULL,
-                   manual_reconcile_delivery_id = NULL,
+                   blocking_code = remaining.blocking_code,
+                   manual_reconcile_delivery_id = remaining.manual_reconcile_delivery_id,
                    state_version = recovery.state_version + 1,
                    updated_at = statement_timestamp()
                FROM public.settlement_recovery_actions AS action
+               LEFT JOIN LATERAL (
+                   SELECT COALESCE(other.last_error_code, 'recovery_delivery_conflict')
+                              AS blocking_code,
+                          CASE WHEN other.execution_state = 'manual_reconcile'
+                               THEN other.delivery_id ELSE NULL END
+                              AS manual_reconcile_delivery_id
+                   FROM public.settlement_recovery_actions AS other
+                   WHERE other.recovery_id = action.recovery_id
+                     AND other.id <> action.id
+                     AND other.execution_state IN ('failed', 'manual_reconcile')
+                   ORDER BY other.id
+                   LIMIT 1
+               ) AS remaining ON TRUE
                WHERE action.id = $5
                  AND action.recovery_id = recovery.id
                  AND action.execution_state = 'satisfied'

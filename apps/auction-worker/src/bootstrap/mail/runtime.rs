@@ -51,6 +51,7 @@ pub(super) async fn build_poll_runtimes(
     profile_reader: Option<Arc<dyn auction_application::forum::ForumTargetProfileReader>>,
     processor: Arc<dyn MailProcessor>,
     ports: MailPollRuntimePorts,
+    proof_signer: Option<Arc<auction_application::consignment::DispositionProofKeyRing>>,
 ) -> anyhow::Result<(Vec<MailPollRuntime>, HashMap<MoogleMailWorld, Arc<MoogleMailGateway>>)> {
     let store = ports.store;
     let schedule = ports.schedule;
@@ -111,6 +112,9 @@ pub(super) async fn build_poll_runtimes(
             .with_scan_observer(Arc::clone(&mail_scan));
         if let Some(reader) = &profile_reader {
             gateway = gateway.with_forum_profile_reader(reader.clone());
+        }
+        if let Some(ring) = &proof_signer {
+            gateway = gateway.with_disposition_proof_signer(Arc::clone(ring));
         }
         let gateway = Arc::new(gateway);
         let now = Timestamp::now();

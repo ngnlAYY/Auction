@@ -12,6 +12,7 @@ use auction_application::delivery::{
     DeliveryWorkClaim, DeliveryWorkStore,
 };
 use auction_application::operations::ExternalWriteActivity;
+use auction_application::runtime_switches::RuntimeSwitches;
 use auction_observability::WorkerResult;
 
 use super::handoff::{
@@ -37,6 +38,7 @@ pub(super) async fn process_delivery_claim<C>(
     clock: Arc<C>,
     config: DeliveryWorkerRuntimeConfig,
     control: WorkerControlHandle,
+    switches: RuntimeSwitches,
     notifications: Arc<dyn auction_application::notification_metrics::NotificationRecorder>,
     claim: DeliveryWorkClaim,
     activity: &ExternalWriteActivity,
@@ -156,6 +158,7 @@ where
         &claim,
         &mut lease,
         &mut prepared,
+        &switches,
         activity,
     )
     .await;

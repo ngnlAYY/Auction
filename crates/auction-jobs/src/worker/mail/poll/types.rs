@@ -48,7 +48,28 @@ pub struct MailPollFetchedMessage {
     pub claimable: bool,
     /// 寄售候选的 4D1 观察；本段只透传，不改变旧信处理。
     pub consignment_candidate: Option<MailPollConsignmentCandidate>,
+    /// 无法安全转换时的隔离原因；此时 `business` 与 `consignment_candidate` 必须缺席。
+    pub quarantine: Option<MailPollQuarantine>,
     pub business: Option<MailMessage>,
+}
+
+/// 因远端消息无法安全转换为业务 envelope 而保留的隔离原因。
+///
+/// 隔离消息仍携带可用身份与内容摘要；处理方必须先随同一批次写入 rejected 入站事实，
+/// 才能推进游标。正文和附件 key 不进入该记录。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MailPollQuarantine {
+    /// 消息身份可用，但业务 envelope 无法安全转换（协议漂移）。
+    EnvelopeProtocolDrift,
+}
+
+impl MailPollQuarantine {
+    /// 持久化与日志使用的稳定原因码。
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::EnvelopeProtocolDrift => "mooglemail_envelope_protocol_drift",
+        }
+    }
 }
 
 /// 寄售候选在同一详情文档上的观察与列表原始投影。
@@ -106,6 +127,7 @@ impl std::fmt::Debug for MailPollFetchedMessage {
                 &self.consignment_candidate.as_ref().map(|_| "[PRESENT]"),
             )
             .field("business", &self.business.as_ref().map(|_| "[PRESENT]"))
+            .field("quarantine", &self.quarantine)
             .finish()
     }
 }

@@ -191,10 +191,13 @@ pub(super) async fn attach_loops(
     )
     .map_err(|error| anyhow::anyhow!("寄售价格边界常量无效：{error:?}"))?;
     // 取得事务兑现撤回意愿时同提撤回件首轮，内容与派发同一冻结渲染（PIWX）。
-    let repository = Arc::new(
-        DepositRepository::new(store.as_ref().clone(), crypto, settings)
-            .with_dispatch_content(Arc::new(FrozenFirstDispatchContent)),
-    );
+    // 处置证明验证密钥环只从启动配置投影，存储不读取环境；未配置时证明一律隔离。
+    let mut repository = DepositRepository::new(store.as_ref().clone(), crypto, settings)
+        .with_dispatch_content(Arc::new(FrozenFirstDispatchContent));
+    if let Some(verifier) = config.consignment_proof_signing_key_ring() {
+        repository = repository.with_disposition_proof_verifier(verifier);
+    }
+    let repository = Arc::new(repository);
     let commands = Arc::new(DepositCommandService::new(
         repository.clone(),
         repository.clone(),

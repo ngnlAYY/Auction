@@ -121,6 +121,10 @@ pub(super) async fn satisfy_postgres(
                 auction_application::settlement::FundingError::Unproven,
             ));
         }
+        // 先取 execution 行锁，再让 UPDATE 用数据库时钟复核 TTL：锁等待期间过期的 claim 不能提交成功。
+        lock_fulfillment(&mut transaction, claim.obligation_id.as_uuid())
+            .await
+            .map_err(ReconcileTransactionError::Storage)?;
         let updated = sqlx::query(
             r#"UPDATE public.settlement_obligation_fulfillments
                    SET execution_state = 'satisfied',

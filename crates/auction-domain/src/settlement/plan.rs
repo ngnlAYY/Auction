@@ -182,7 +182,14 @@ impl SettlementPlan {
         {
             return Err(DomainError::InvalidSettlementFacts("结算计划策略或资金池不一致"));
         }
+        let mut tax_total = SettlementAmount::zero();
+        let mut discount_demand = SettlementAmount::zero();
+        let mut compensation_total = SettlementAmount::zero();
         for line in &self.lines {
+            tax_total = tax_total.checked_add(line.tax_amount)?;
+            discount_demand =
+                discount_demand.checked_add(line.end_price.checked_sub(line.listed_price)?)?;
+            compensation_total = compensation_total.checked_add(line.compensation_amount)?;
             line.validate_for_mode(policy.mode)?;
             if policy.mode == SettlementMode::HoldCurveV2 {
                 let discount = line.end_price.checked_sub(line.listed_price)?;
@@ -198,6 +205,12 @@ impl SettlementPlan {
                     ));
                 }
             }
+        }
+        if tax_total != self.tax_total
+            || discount_demand != self.discount_demand
+            || compensation_total != self.compensation_total
+        {
+            return Err(DomainError::InvalidSettlementFacts("结算计划汇总与明细不一致"));
         }
         for obligation in &self.obligations {
             obligation.validate()?;

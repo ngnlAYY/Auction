@@ -250,7 +250,10 @@ async fn publish(
             process::describe(compress_text)
         );
     }
-    forwarded.context("转发压缩输出到 age 失败")?;
+    let forwarded = forwarded.context("转发压缩输出到 age 失败")?;
+    if forwarded == 0 {
+        anyhow::bail!("压缩输出为空，拒绝发布空 WAL 密文");
+    }
     // 用文件描述符 fchmod，避免路径被替换成符号链接后修改其他文件权限。
     file.set_permissions(fs::Permissions::from_mode(STAGED_MODE))
         .context("设置 WAL 密文权限失败")?;

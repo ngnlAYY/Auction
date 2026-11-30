@@ -197,13 +197,13 @@ mod tests {
             command: SettlementReturnCommand,
         ) -> ApplicationFuture<'_, SettlementReturnCommandResult> {
             Box::pin(async move {
-                assert_eq!(command.return_mail_id, RETURN_ID);
-                assert_eq!(command.action, SettlementReturnAction::Acknowledge);
-                assert_eq!(command.expected_version, 1);
+                assert_eq!(command.return_mail_id(), RETURN_ID);
+                assert_eq!(command.action(), SettlementReturnAction::Acknowledge);
+                assert_eq!(command.expected_version(), 1);
                 Ok(SettlementReturnCommandResult {
-                    command_id: command.command_id,
-                    return_mail_id: command.return_mail_id,
-                    action: command.action,
+                    command_id: command.command_id(),
+                    return_mail_id: command.return_mail_id(),
+                    action: command.action(),
                     case_version: 2,
                     status: SettlementReturnCaseStatus::Reviewed,
                 })

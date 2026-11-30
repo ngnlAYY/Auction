@@ -287,6 +287,9 @@ export async function fetchAdminLots(
   if (!bounds.ok) {
     return err(bounds.error);
   }
+  if (!validUuid(auctionId)) {
+    return err("invalid_auction_id");
+  }
   const url = `/api/v1/admin/auctions/${auctionId}/lots?page=${page}&page_size=${pageSize}`;
   const response = await sendGet(host, url, signal);
   if (!response.ok) {

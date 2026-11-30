@@ -315,7 +315,7 @@ impl PgRightNoticeStore {
         let claim_fence = previous_fence + 1;
         let lease_seconds = i64::try_from(lease.as_secs()).unwrap_or(i64::MAX / 4);
         let lease_expires_at = now
-            .checked_add_signed(auction_time::Duration::seconds(lease_seconds))
+            .checked_add_signed(lease)
             .ok_or(NoticeTxError::Store(RightNoticeStoreError::Unavailable))?;
         sqlx::query(
             "UPDATE public.consignment_right_notice_outbox

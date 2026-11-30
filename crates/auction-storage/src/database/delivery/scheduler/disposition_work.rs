@@ -156,13 +156,15 @@ async fn release_for_retry(
     // 与通用释放一致，退回 prepared 时清掉领取事实；下一次领取会重新写入，
     // 否则该来源的 prepared 行会因残留 claimed_at 被 Admin 读模型判为损坏（不变量 4、6）。
     let updated = sqlx::query(
-        "UPDATE public.deliveries
+        "WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at)
+         UPDATE public.deliveries
          SET status = 'prepared', lease_token = NULL, lease_expires_at = NULL,
              claimed_at = NULL,
-             updated_at = clock_timestamp(),
+             updated_at = (SELECT at FROM sql_clock),
              payload = payload || jsonb_build_object('retry_at', to_char($4 AT TIME ZONE 'UTC',
                  'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'))
-         WHERE id = $1 AND status = 'claimed' AND lease_token = $2 AND fencing_version = $3",
+         WHERE id = $1 AND status = 'claimed' AND lease_token = $2 AND fencing_version = $3
+           AND lease_expires_at > (SELECT at FROM sql_clock)",
     )
     .bind(claim.delivery_id)
     .bind(claim.claim_token)
@@ -211,7 +213,8 @@ async fn reconcile(
          SET status = 'manual_reconcile', lease_token = NULL, lease_expires_at = NULL,
              failure_code = $4, completed_at = (SELECT at FROM sql_clock),
              updated_at = (SELECT at FROM sql_clock)
-         WHERE id = $1 AND status = 'claimed' AND lease_token = $2 AND fencing_version = $3",
+         WHERE id = $1 AND status = 'claimed' AND lease_token = $2 AND fencing_version = $3
+           AND lease_expires_at > (SELECT at FROM sql_clock)",
     )
     .bind(claim.delivery_id)
     .bind(claim.claim_token)
@@ -259,7 +262,8 @@ async fn complete(
          SET status = 'succeeded', lease_token = NULL, lease_expires_at = NULL,
              external_reference = $4, completed_at = (SELECT at FROM sql_clock),
              updated_at = (SELECT at FROM sql_clock)
-         WHERE id = $1 AND status = 'claimed' AND lease_token = $2 AND fencing_version = $3",
+         WHERE id = $1 AND status = 'claimed' AND lease_token = $2 AND fencing_version = $3
+           AND lease_expires_at > (SELECT at FROM sql_clock)",
     )
     .bind(claim.delivery_id)
     .bind(claim.claim_token)

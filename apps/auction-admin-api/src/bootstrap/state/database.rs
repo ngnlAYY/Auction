@@ -330,8 +330,10 @@ pub(super) async fn configure_state(
         )
         .with_schedule_calendar(config.auction.schedule_calendar()?),
     );
-    let auction_create: Arc<dyn AdminAuctionCreatePort> =
-        Arc::new(AdminAuctionCreateService::new(Arc::clone(&store), config.auction.policy()?));
+    let auction_create: Arc<dyn AdminAuctionCreatePort> = Arc::new(
+        AdminAuctionCreateService::new(Arc::clone(&store), config.auction.policy()?)
+            .with_schedule_calendar(config.auction.schedule_calendar()?),
+    );
     let auction_schedule: Arc<dyn AdminAuctionSchedulePort> =
         Arc::new(AdminAuctionScheduleService::new(Arc::clone(&store)));
     let admin_rules: Arc<dyn AdminRulesPort> =

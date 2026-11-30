@@ -25,8 +25,8 @@ use super::maintenance::run_loop as run_maintenance_loop;
 use super::poll::cycle::run_cycle;
 use super::poll::{
     MailPollFetchRequest, MailPollFetchedMessage, MailPollGateway, MailPollGatewayError,
-    MailPollPage, MailPollRuntime, MailPollRuntimeBindings, MailPollRuntimeConfig,
-    MailPollSchedules,
+    MailPollPage, MailPollQuarantine, MailPollRuntime, MailPollRuntimeBindings,
+    MailPollRuntimeConfig, MailPollSchedules,
 };
 use crate::worker::PersistentWorker;
 use crate::worker::runtime::WorkerConnectionQuota;
@@ -51,6 +51,8 @@ impl RecurringSchedule for EveryMinute {
 struct ScriptedMailbox {
     /// 可领取一次的邮件页；为空表示邮箱始终没有到期状态。
     page: Vec<&'static str>,
+    /// 身份可用但 envelope 无法转换的邮件；只为这些 ID 生成隔离消息。
+    quarantined: Vec<&'static str>,
     /// 是否已发出唯一一次领取；之前领取之外的端口全部失败关闭。
     claimed: AtomicBool,
     /// 远程读取返回前保持的时长。
@@ -251,6 +253,28 @@ fn message(external_mail_id: &str) -> MailPollFetchedMessage {
         returnable: false,
         claimable: false,
         consignment_candidate: None,
+        quarantine: None,
+        business: None,
+    }
+}
+
+/// envelope 无法转换的隔离邮件：只有身份、时间与摘要，没有发件人、主题或业务载荷。
+fn quarantined_message(external_mail_id: &str) -> MailPollFetchedMessage {
+    MailPollFetchedMessage {
+        external_mail_id: external_mail_id.to_owned(),
+        world_id: "main".to_owned(),
+        received_at: base_time(),
+        sender: None,
+        subject: String::new(),
+        message_display: None,
+        content_digest: [9; 32],
+        attachment_count: 0,
+        credits: 0,
+        cod: 0,
+        returnable: false,
+        claimable: false,
+        consignment_candidate: None,
+        quarantine: Some(MailPollQuarantine::EnvelopeProtocolDrift),
         business: None,
     }
 }
@@ -283,7 +307,13 @@ impl MailPollGateway for ScriptedMailbox {
                 messages: self
                     .page
                     .iter()
-                    .map(|external_mail_id| message(external_mail_id))
+                    .map(|external_mail_id| {
+                        if self.quarantined.contains(external_mail_id) {
+                            quarantined_message(external_mail_id)
+                        } else {
+                            message(external_mail_id)
+                        }
+                    })
                     .collect(),
             })
         })
@@ -453,4 +483,58 @@ async fn failed_suffix_persists_completed_prefix_with_backoff_in_one_call() {
     assert!(mailbox.commits().is_empty());
     assert!(mailbox.failures().is_empty());
     assert_eq!(metrics.iterations(), vec![(WorkerLoop::MailMain, WorkerResult::Error)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn quarantined_middle_message_persists_rejection_and_advances_cursor() {
+    let mailbox = Arc::new(ScriptedMailbox {
+        page: vec!["1001", "1002", "1003"],
+        quarantined: vec!["1002"],
+        ..ScriptedMailbox::default()
+    });
+
+    let (metrics, _elapsed) = poll_once(&mailbox).await;
+
+    // 中间一封无法转换：仍需在本批次写入 rejected 入站事实，并让游标越过它到页尾。
+    let commits = mailbox.commits();
+    assert_eq!(commits.len(), 1);
+    assert_eq!(commits[0].next_cursor.as_deref(), Some("1003"));
+    assert_eq!(intake_ids(&commits[0]), vec!["1001", "1002", "1003"]);
+    let quarantined = &commits[0].items[1];
+    assert_eq!(quarantined.mail_kind, "unknown");
+    assert_eq!(quarantined.status, "rejected");
+    assert_eq!(quarantined.decision_code, "mail_envelope_unmappable");
+    assert_eq!(quarantined.decision_metadata["quarantine"], "mooglemail_envelope_protocol_drift");
+    assert!(quarantined.sender.is_none() && quarantined.subject.is_none());
+    assert_eq!(mailbox.lookups(), vec!["1001", "1002", "1003"]);
+    assert!(mailbox.prefix_failures().is_empty());
+    assert!(mailbox.failures().is_empty());
+    assert_eq!(metrics.iterations(), vec![(WorkerLoop::MailMain, WorkerResult::Success)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn quarantined_last_message_does_not_leave_cursor_stuck() {
+    let mailbox = Arc::new(ScriptedMailbox {
+        page: vec!["1001", "1002"],
+        quarantined: vec!["1002"],
+        ..ScriptedMailbox::default()
+    });
+
+    let (metrics, _elapsed) = poll_once(&mailbox).await;
+
+    // 页尾无法转换时旧实现会让整页失败并永久停在同一游标；现在必须先落隔离事实再前进。
+    let commits = mailbox.commits();
+    assert_eq!(commits.len(), 1);
+    assert_eq!(commits[0].next_cursor.as_deref(), Some("1002"));
+    assert_eq!(intake_ids(&commits[0]), vec!["1001", "1002"]);
+    let quarantined = &commits[0].items[1];
+    assert_eq!(quarantined.status, "rejected");
+    assert_eq!(quarantined.decision_code, "mail_envelope_unmappable");
+    assert_eq!(
+        quarantined.decision_metadata["quarantine"],
+        MailPollQuarantine::EnvelopeProtocolDrift.as_str()
+    );
+    assert!(mailbox.prefix_failures().is_empty());
+    assert!(mailbox.failures().is_empty());
+    assert_eq!(metrics.iterations(), vec![(WorkerLoop::MailMain, WorkerResult::Success)]);
 }

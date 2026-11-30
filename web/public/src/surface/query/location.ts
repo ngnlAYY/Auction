@@ -103,10 +103,10 @@ export class InitialPublicLocation {
 
   searchFor(pathname: string): string | null {
     const available = this.available.peek();
-    this.available.set(false);
     if (!available || this.pathname !== pathname || this.search === "") {
       return null;
     }
+    this.available.set(false);
     return this.search;
   }
 

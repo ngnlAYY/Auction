@@ -31,15 +31,20 @@ impl AdminUpdateAuctionScheduleCommand {
     pub fn validate(&self) -> bool {
         !self.command_id.is_nil()
             && !self.auction_id.is_nil()
-            && self.preview_scheduled_at.timestamp_micros() != 0
-            && self.scheduled_open_at.timestamp_micros() != 0
-            && self.scheduled_end_at.timestamp_micros() != 0
+            && valid_time(self.preview_scheduled_at)
+            && valid_time(self.scheduled_open_at)
+            && valid_time(self.scheduled_end_at)
             && self.preview_scheduled_at < self.scheduled_open_at
             && self.scheduled_open_at < self.scheduled_end_at
             && self.expected_state_version > 0
             && valid_text(&self.actor_id, 128)
             && self.request_id.as_deref().is_none_or(|value| valid_text(value, 128))
+            && self.request_hash.as_bytes() != [0; 32]
     }
+}
+
+fn valid_time(value: Timestamp) -> bool {
+    value.timestamp_nanos_opt().is_some_and(|nanos| nanos != 0)
 }
 
 /// 锁内读取的计划时间与持久调度租约快照。
@@ -124,5 +129,37 @@ pub trait AdminAuctionScheduleTransaction: Send {
 }
 
 fn valid_optional_time(value: Option<Timestamp>) -> bool {
-    value.is_none_or(|value| value.timestamp_micros() != 0)
+    value.is_none_or(valid_time)
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_domain::AuctionId;
+    use uuid::Uuid;
+
+    use super::AdminUpdateAuctionScheduleCommand;
+    use crate::ports::core::RequestHash;
+
+    fn command() -> AdminUpdateAuctionScheduleCommand {
+        let preview = auction_time::Timestamp::from_timestamp(1_800_000_000, 0).unwrap();
+        AdminUpdateAuctionScheduleCommand {
+            command_id: Uuid::parse_str("01976b9c-af94-7b04-89fa-5b49708c9faa").unwrap().into(),
+            auction_id: AuctionId::from_uuid(Uuid::new_v4()),
+            preview_scheduled_at: preview,
+            scheduled_open_at: preview + auction_time::Duration::hours(1),
+            scheduled_end_at: preview + auction_time::Duration::hours(2),
+            expected_state_version: 1,
+            actor_id: "operator".to_owned(),
+            request_id: None,
+            request_hash: RequestHash::new([1; 32]),
+        }
+    }
+
+    #[test]
+    fn schedule_command_rejects_zero_request_hash() {
+        let mut command = command();
+        assert!(command.validate());
+        command.request_hash = RequestHash::new([0; 32]);
+        assert!(!command.validate());
+    }
 }
