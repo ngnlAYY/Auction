@@ -22,11 +22,6 @@ const RIGHTS = "/api/v2/consignment/rights";
 const LOCATOR = "R1-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 const CODE = "FIXTV-RE000-00000-00000-00000";
 const CLAIM_KEY = "hv.consignment.right.claim";
-/** 未决续办按权利分槽；测试权利 ID 来自服务端视图/回执夹具。 */
-function claimKey(): string {
-  const rightId = (fixture("claim-receipt").data as { right_id: string }).right_id;
-  return `${CLAIM_KEY}.${rightId}`;
-}
 
 function fixture(name: string): { data: unknown } {
   return JSON.parse(readFileSync(new URL(`consignment-rights-${name}.json`, FIXTURES), "utf8"));
@@ -134,7 +129,7 @@ test.each([
     await settle();
     const first = body(posts(transport.requests, "/current/claim")[0]);
     // 记录只含命令、权利、版本与动作，不含任何秘密。
-    expect(Object.keys(JSON.parse(page.storage.get(claimKey()) ?? "{}")).sort()).toEqual([
+    expect(Object.keys(JSON.parse(page.storage.get(CLAIM_KEY) ?? "{}")).sort()).toEqual([
       "action",
       "command_id",
       "expected_version",
@@ -148,7 +143,7 @@ test.each([
     expect(claims).toHaveLength(2);
     expect(body(claims[1])).toEqual(first);
     expect(page.text()).toContain("Your request was accepted.");
-    expect(page.storage.get(claimKey())).toBe("null");
+    expect(page.storage.get(CLAIM_KEY)).toBe("null");
   } finally {
     page.dispose();
     transport.restore();
@@ -166,7 +161,7 @@ test("会话失效（401）回到验权：视图消失、输入验证码的表�
     expect(page.button("Claim payment")).toBeNull();
     expect(page.form("Send verification code")).not.toBeNull();
     expect(page.form("Verify")).toBeNull();
-    const stored = page.storage.get(claimKey()) ?? "";
+    const stored = page.storage.get(CLAIM_KEY) ?? "";
     expect(stored).not.toMatch(/token|hv_right|cookie/iu);
     expect(page.text()).not.toMatch(/token|hv_right/iu);
   } finally {
