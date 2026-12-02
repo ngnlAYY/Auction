@@ -201,7 +201,7 @@ mise run web-size                                # 同上
 - `<surface>_wasm_baseline_bytes` / `<surface>_payload_baseline_bytes`：基线实测值。
 - `<surface>_wasm_max_bytes` / `<surface>_payload_max_bytes`：硬上限。
 
-当前数值只记录在该数据文件中。体积按原始表示统计：构建期 brotli 副本（`*.br`）不计入 `wasm`/`payload`/`initial_js`，只影响实际传输量。Dioxus 的 `payload` 取 `target/dx/build/<包名>/web/public` 下全部普通文件（含内嵌标记 `auction-web-manifest.v1`）的字节合计，`wasm` 取其中唯一一组 `auction-web-<surface>_bg*.wasm`；Solid 的 `payload` 取 `target/web/<surface>/public` 下全部普通文件，`initial_js` 取入口模块脚本与入口文档声明的 `modulepreload` JS 原始字节合计（重复路径只算一次）。测量前的 payload 必须先通过完整门禁，测量失败（目录缺失、摘要或体积无法计算）同样失败关闭。Solid 使用 `solid_<surface>_payload_*` 与 `solid_<surface>_initial_js_*` 键；Solid Public 的键已实测加入，Solid Admin 的四个键由统筹方在独占构建窗口实测后加入。
+当前数值只记录在该数据文件中。体积按原始表示统计：构建期 brotli 副本（`*.br`）不计入 `wasm`/`payload`/`initial_js`，只影响实际传输量。Dioxus 的 `payload` 取 `target/dx/build/<包名>/web/public` 下全部普通文件（含内嵌标记 `auction-web-manifest.v1`）的字节合计，`wasm` 取其中唯一一组 `auction-web-<surface>_bg*.wasm`；Solid 的 `payload` 取 `target/web/<surface>/public` 下全部普通文件，`initial_js` 取入口模块脚本与入口文档声明的 `modulepreload` JS 原始字节合计（重复路径只算一次）。测量前的 payload 必须先通过完整门禁，测量失败（目录缺失、摘要或体积无法计算）同样失败关闭。Solid 使用 `solid_<surface>_payload_*` 与 `solid_<surface>_initial_js_*` 键。
 
 判定：超过 `baseline × (1 + warn_growth_basis_points/10000)`（当前 `warn_growth_basis_points=500`，即 5%）只打印 `WARN`，发布继续；超过 `_max_bytes` 打印实测值、基线与上限并使命令失败。检查点在 `build-embedded`/`release-check`（Web payload 生成后、链接原生程序前）、`verify-artifacts`/`verify-single`（复用制品同样受限）与独立的 `verify-web-size`。该检查只读既有文件，不改变运行时行为，也不写入基线。
 

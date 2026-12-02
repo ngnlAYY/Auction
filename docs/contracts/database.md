@@ -912,7 +912,7 @@ cargo test -p auction-storage --features test-db --test postgres \
   -- --ignored --nocapture postgres_auction_queue_drill
 ```
 
-仍未覆盖（后续单独评估）：Admin 装备录入（`admin_auction_intake_item`）按 **世界** 的 intake
+仍未覆盖：Admin 装备录入（`admin_auction_intake_item`）按 **世界** 的 intake
 target 解析场次，应用层拿到的是 world-scoped 聚合 ID，需要新增 world → auction 的排队入口后才能
 纳入；结算 owner（`SettlementTransactionRunner`）、恢复 relist 与调度 claim 仍按各自的租约/
 fencing 与行锁保护，不进本队列；提交侧 `pg_notify` 串行；队列预算与退避没有做成配置项。
