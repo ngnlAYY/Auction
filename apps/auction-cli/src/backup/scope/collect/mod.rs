@@ -25,8 +25,10 @@ pub(crate) use self::directory::open_directory;
 
 mod directory;
 mod path_validation;
+mod spec;
 
 pub(crate) use self::path_validation::validate_relative;
+pub(crate) use self::spec::{Plan, SourceKind, SourceSpec};
 
 /// 单个证据文件的硬上限；邮件诊断证据与配置/回执都远小于此值。
 pub(crate) const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
@@ -36,45 +38,6 @@ const MAX_DEPTH: usize = 8;
 pub(crate) const MAX_FILES_LIMIT: u32 = 8192;
 pub(crate) const MIN_TOTAL_BYTES: u64 = 1024 * 1024;
 pub(crate) const MAX_TOTAL_BYTES: u64 = 1024 * 1024 * 1024;
-
-/// 三类来源的固定顺序；决定打包与解包的稳定顺序。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum SourceKind {
-    RuntimeConfig,
-    MailDiagnostics,
-    DeploymentReceipts,
-}
-
-impl SourceKind {
-    pub(crate) fn slug(self) -> &'static str {
-        match self {
-            Self::RuntimeConfig => "runtime_config",
-            Self::MailDiagnostics => "mail_diagnostics",
-            Self::DeploymentReceipts => "deployment_receipts",
-        }
-    }
-}
-
-/// 一个来源的规划：配置文件逐个列出，其余来源按目录递归收集。
-pub(crate) enum SourceSpec {
-    Files { kind: SourceKind, paths: Vec<PathBuf> },
-    Directory { kind: SourceKind, root: PathBuf, missing_ok: bool },
-}
-
-impl SourceSpec {
-    fn kind(&self) -> SourceKind {
-        match self {
-            Self::Files { kind, .. } | Self::Directory { kind, .. } => *kind,
-        }
-    }
-}
-
-pub(crate) struct Plan {
-    pub(crate) sources: Vec<SourceSpec>,
-    pub(crate) max_files: u32,
-    pub(crate) maximum_total_bytes: u64,
-}
 
 /// 待打包的单个文件；`path` 已是 `<kind>/<相对路径>`，不包含绝对目录。
 #[derive(Debug, Clone)]
@@ -328,6 +291,9 @@ fn walk(
             .with_context(|| format!("打开备份范围文件失败：{}", path.display()))?;
         let metadata = file.metadata().context("读取备份范围文件元数据失败")?;
         if metadata.is_dir() {
+            // SAFETY: directory_handle 是固定有效的父目录描述符；component 来自以 NUL 结尾的
+            // CString（满足 openat 的 C 字符串要求），且是单个已校验路径分量。返回值 <0 已在
+            // 下方处理。
             let descriptor = unsafe {
                 libc::openat(
                     directory_handle.as_raw_fd(),
@@ -339,6 +305,7 @@ fn walk(
                 return Err(std::io::Error::last_os_error())
                     .with_context(|| format!("打开备份范围子目录失败：{}", path.display()));
             }
+            // SAFETY: openat 成功后 descriptor 是本次调用独占的新描述符（仅在 >=0 时接管）。
             let child = unsafe { File::from_raw_fd(descriptor) };
             let child_metadata = child.metadata().context("读取备份范围子目录元数据失败")?;
             if !child_metadata.is_dir()
@@ -400,6 +367,15 @@ struct ArtifactInput<'a> {
     file: File,
 }
 
+/// 运行配置文件沿用仓库既有口径（auction-setup 与 runtime 文件统一 0640）：只禁止 group/other
+/// 写入；证据目录内的文件由写入方保证 0600，仍要求 owner-only。
+const fn mode_allowed(kind: SourceKind, mode: u32) -> bool {
+    match kind {
+        SourceKind::RuntimeConfig => mode & 0o022 == 0,
+        SourceKind::MailDiagnostics | SourceKind::DeploymentReceipts => mode & 0o077 == 0,
+    }
+}
+
 fn artifact(input: ArtifactInput<'_>, plan: &Plan, total: &mut u64) -> anyhow::Result<Artifact> {
     let ArtifactInput { kind, relative, path, parent, name, file } = input;
     let metadata = file.metadata().context("读取备份范围文件元数据失败")?;
@@ -407,10 +383,10 @@ fn artifact(input: ArtifactInput<'_>, plan: &Plan, total: &mut u64) -> anyhow::R
     if !metadata.is_file()
         || metadata.uid() != parent_metadata.uid()
         || metadata.nlink() != 1
-        || metadata.mode() & 0o077 != 0
+        || !mode_allowed(kind, metadata.mode())
     {
         anyhow::bail!(
-            "备份范围文件必须与来源目录同属主且为 owner-only 单链接普通文件：{}",
+            "备份范围文件必须与来源目录同属主、单链接且符合来源权限策略的普通文件：{}",
             path.display()
         );
     }
@@ -440,7 +416,7 @@ pub(crate) fn open_verified(artifact: &Artifact) -> anyhow::Result<File> {
     let metadata = file.metadata().context("读取备份范围文件元数据失败")?;
     if !metadata.is_file()
         || metadata.nlink() != 1
-        || metadata.mode() & 0o077 != 0
+        || !mode_allowed(artifact.kind, metadata.mode())
         || metadata.len() != artifact.bytes
         || FileIdentity::of(&metadata) != artifact.identity
         || metadata.mtime() != artifact.modified_seconds

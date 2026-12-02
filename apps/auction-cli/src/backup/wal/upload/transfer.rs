@@ -11,12 +11,13 @@ use auction_config::AppConfig;
 use auction_integrations::{BackupObject, R2BackupStore};
 
 use super::BASE_UPLOAD_FORMAT;
-use super::report::{BaseObject, BaseReport, BaseUploadRecord, BaseUploaded, Failed};
+use super::report::{BaseObject, BaseReport, BaseUploadRecord, BaseUploaded, Failed, Report};
 use crate::backup::wal::model::manifest::{
     BaseReceipt, BaseStaged, Retention, Staged, WalUploadReceipt,
 };
 use crate::backup::wal::model::{
     BASE_RECEIPT_FORMAT, BASE_RECEIPT_SUFFIX, base_receipt_path, wal_upload_path,
+    wal_upload_retention_plan,
 };
 use crate::backup::wal::staging::{replace_staged_file, temp_path};
 use crate::support::digest::sha256_reader;
@@ -182,6 +183,46 @@ pub(super) fn prune(directory: &Path, plan: Retention, report: &mut BaseReport) 
                 reason: format!("删除超出保留份数的基础备份失败：{error:#}"),
             }),
         }
+    }
+}
+
+/// 清理超过保留时长的 WAL 上传证据；失败记入报告（非零退出），与基础备份保留一致。
+pub(super) fn prune_wal_upload_receipts(
+    directory: &Path,
+    retention_seconds: u64,
+    report: &mut Report,
+) {
+    let stale = match wal_upload_retention_plan(directory, retention_seconds) {
+        Ok(stale) => stale,
+        Err(error) => {
+            report.failed.push(Failed {
+                name: "-".to_owned(),
+                reason: format!("枚举 WAL 上传证据失败：{error:#}"),
+            });
+            return;
+        }
+    };
+    let mut removed = false;
+    for path in stale {
+        let name = path
+            .file_name()
+            .and_then(std::ffi::OsStr::to_str)
+            .map_or_else(|| "<non_utf8>".to_owned(), str::to_owned);
+        match remove_if_present(&path) {
+            Ok(()) => removed = true,
+            Err(error) => report
+                .failed
+                .push(Failed {
+                    name, reason: format!("删除过期的 WAL 上传证据失败：{error}")
+                }),
+        }
+    }
+    if removed && let Err(error) = files::sync_directory(directory, "暂存目录") {
+        report
+            .failed
+            .push(Failed {
+                name: "-".to_owned(), reason: format!("同步暂存目录失败：{error:#}")
+            });
     }
 }
 

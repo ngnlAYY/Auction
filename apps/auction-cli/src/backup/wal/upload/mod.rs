@@ -8,8 +8,9 @@ use std::{path::Path, time::Duration};
 use tokio::time::timeout;
 
 use super::model::{
-    BASE_RETENTION_KEEP, LEGACY_WAL_UPLOAD_FORMAT, WAL_UPLOAD_FORMAT, WalUploadReceipt,
-    require_staging_dir, retention_plan, staged,
+    BASE_RETENTION_KEEP, LEGACY_WAL_UPLOAD_FORMAT, WAL_UPLOAD_FORMAT,
+    WAL_UPLOAD_RECEIPT_RETENTION_SECONDS, WalUploadReceipt, require_staging_dir, retention_plan,
+    staged,
 };
 use crate::{
     app::{print_json, progress},
@@ -22,8 +23,8 @@ mod report;
 mod transfer;
 use report::{BaseReport, Failed, Report, UploadOutcome};
 use transfer::{
-    base_destination, prune, remove_local, store, upload_base, upload_one, write_receipt,
-    write_wal_upload_receipt,
+    base_destination, prune, prune_wal_upload_receipts, remove_local, store, upload_base,
+    upload_one, write_receipt, write_wal_upload_receipt,
 };
 
 /// 上传器互斥锁；与归档进程共用的暂存目录内固定文件名。
@@ -67,14 +68,18 @@ pub(super) async fn run(
         // 异机副本关闭时暂存目录仍是唯一副本；本地保留策略照常生效，避免无界增长。
         let plan = retention_plan(scan.base, BASE_RETENTION_KEEP, &[]);
         prune(staging_dir, plan, &mut report.base);
-        report.outcome = if report.base.failed.is_empty() {
+        prune_wal_upload_receipts(staging_dir, WAL_UPLOAD_RECEIPT_RETENTION_SECONDS, &mut report);
+        // 关闭异机副本时 ready 段不会被上传；报告必须如实反映待上传积压。坏暂存项与其他
+        // 失败一样以非零退出，不能只写一条 JSON 就报成功。
+        report.remaining = scan.ready.len();
+        report.outcome = if report.base.failed.is_empty() && report.invalid.is_empty() {
             UploadOutcome::Skipped
         } else {
             UploadOutcome::Failed
         };
         print_json(&report)?;
         if report.outcome == UploadOutcome::Failed {
-            anyhow::bail!("基础备份本地保留清理失败；按报告逐项核对");
+            anyhow::bail!("暂存项校验或本地保留清理失败；按报告逐项核对");
         }
         return Ok(());
     }
@@ -171,6 +176,8 @@ pub(super) async fn run(
     })
     .await;
     report.remaining = total.saturating_sub(processed);
+    // 上传证据只增不减会拖慢后续每次扫描；按保留时长清理旧证据，失败计入报告。
+    prune_wal_upload_receipts(staging_dir, WAL_UPLOAD_RECEIPT_RETENTION_SECONDS, &mut report);
     if outcome.is_err() {
         let failure = Failed { name: "-".to_owned(), reason: "上传总预算耗尽".to_owned() };
         report.failed.push(failure.clone());

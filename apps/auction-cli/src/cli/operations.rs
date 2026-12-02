@@ -65,6 +65,31 @@ pub(crate) enum CredentialStatusArg {
     Invalid,
 }
 
+/// 装备 PM 投递状态过滤；闭集与 `auction-storage` 的 `LotWatchPmOperations::list` 一致。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[value(rename_all = "snake_case")]
+pub(crate) enum PmStatusArg {
+    Pending,
+    Claimed,
+    Sending,
+    Succeeded,
+    Suppressed,
+    ManualReconcile,
+}
+
+impl PmStatusArg {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Claimed => "claimed",
+            Self::Sending => "sending",
+            Self::Succeeded => "succeeded",
+            Self::Suppressed => "suppressed",
+            Self::ManualReconcile => "manual_reconcile",
+        }
+    }
+}
+
 #[derive(Debug, Subcommand)]
 pub(crate) enum ForumCommand {
     /// 只读列出写入未知、对账中或等待人工授权的论坛主题任务。
@@ -94,9 +119,9 @@ pub(crate) enum ForumCommand {
 pub(crate) enum PmCommand {
     /// 列出装备 PM 投递的安全状态投影；不输出正文、收件人或租约 token。
     List {
-        /// 可选状态过滤，例如 manual_reconcile。
-        #[arg(long)]
-        status: Option<String>,
+        /// 可选状态过滤；未知值在参数层拒绝并列出闭集。
+        #[arg(long, value_enum)]
+        status: Option<PmStatusArg>,
         #[arg(long, default_value_t = 50, value_parser = clap::value_parser!(i64).range(1..=100))]
         limit: i64,
         #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(i64).range(0..=10_000))]

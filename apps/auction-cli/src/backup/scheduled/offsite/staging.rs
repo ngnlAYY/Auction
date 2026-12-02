@@ -111,7 +111,32 @@ pub(super) fn remove(
             Err(error) => return Err(error),
         }
     }
+    // PrivateDirectory::remove 先把条目改名为 `.remove-<uuid>.partial` 再 unlink；若进程在两步
+    // 之间被强杀，staging 里会留下未登记的隔离文件，remove_child 会因“隔离后的子目录不为空”
+    // 永久失败。先按身份校验删除这类残留，使清理可幂等重试。
+    sweep_quarantine(staging)?;
     output.child(DIRECTORY)?.remove_child(staging)
+}
+
+/// 清理 `PrivateDirectory::remove` 崩溃后残留的隔离条目；只处理本模块自己的命名形状。
+fn sweep_quarantine(directory: &PrivateDirectory) -> anyhow::Result<()> {
+    for name in directory.names().context("枚举暂存目录失败")? {
+        if !(name.starts_with(".remove-") && name.ends_with(".partial")) {
+            continue;
+        }
+        let file = match directory.open(&name) {
+            Ok(file) => file,
+            Err(error) if missing(&error) => continue,
+            Err(error) => return Err(error),
+        };
+        let identity = FileIdentity::of(&file.metadata()?);
+        match directory.remove(&name, identity) {
+            Ok(()) => {}
+            Err(error) if missing(&error) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 fn remove_cipher(staging: &PrivateDirectory, cipher: &Cipher) -> anyhow::Result<()> {

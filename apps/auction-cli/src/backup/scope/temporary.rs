@@ -75,15 +75,23 @@ impl PlaintextGuard {
                     .with_context(|| format!("删除范围明文暂存失败：{}", self.path.display()));
             }
         }
-        self.armed = false;
-        files::sync_parent(&self.path)
+        // 目录同步成功前保持 armed：同步失败时 Drop 会再次 unlink（已缺失视为成功）并重试同步，
+        // 否则未落盘的删除在掉电后可能让明文复活。
+        files::sync_parent(&self.path).inspect(|()| self.armed = false)
     }
 }
 
 impl Drop for PlaintextGuard {
     fn drop(&mut self) {
         if self.armed {
-            let _ = fs::remove_file(&self.path);
+            // 已删除也同步一次：显式 remove 的同步失败会在这里重试落盘。
+            let gone = match fs::remove_file(&self.path) {
+                Ok(()) => true,
+                Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+            };
+            if gone {
+                let _ = files::sync_parent(&self.path);
+            }
         }
     }
 }

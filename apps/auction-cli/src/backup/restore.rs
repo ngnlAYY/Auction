@@ -78,42 +78,77 @@ pub(super) async fn run(options: Options<'_>) -> anyhow::Result<()> {
         .await
         .context("恢复失败；单事务恢复应已整体回滚，请用 db preflight 复核目标仍为空库")?;
 
-    let store = crate::database::connect_url(
-        &config,
-        owner.database_url(),
-        auction_storage::DatabaseConnectionPurpose::CliRestore,
-    )
-    .await
-    .context("恢复已提交，但重新连接校验失败")?;
-    let restored = crate::database::preflight(&store, options.database).await;
-    let restored = restored.context("恢复已提交，但读取恢复后的 schema 失败；保持停机")?;
-    let migration = restored
-        .migration
-        .as_ref()
-        .filter(|migration| {
-            restored.schema_identity_present
-                && migration.latest_version == current.manifest.schema_version
-        })
-        .context("恢复已提交，但 schema 身份或迁移历史与备份不一致；保持停机并人工核对")?;
-    // 恢复使用 --no-owner --no-privileges，对象 ACL 与默认权限都不在 dump 中。
-    // 81 起服务账号没有隐式权限，必须由迁移 owner 重放运行账号授权，否则三角色全部无权限。
-    const RUNTIME_PRIVILEGES_VERSION: i64 = 81;
-    let runtime_privileges_applied = if migration.latest_version >= RUNTIME_PRIVILEGES_VERSION {
+    // pg_restore 一经提交，目标库即被不可逆覆盖；此后任何校验失败都必须留下失败回执，
+    // 让运维持有持久记录知道目标库被留在什么状态（破坏性操作必须有回执）。
+    let mut stage = "reconnect";
+    let verification = async {
+        let store = crate::database::connect_url(
+            &config,
+            owner.database_url(),
+            auction_storage::DatabaseConnectionPurpose::CliRestore,
+        )
+        .await
+        .context("恢复已提交，但重新连接校验失败")?;
+        stage = "preflight";
+        let restored = crate::database::preflight(&store, options.database).await;
+        let restored = restored.context("恢复已提交，但读取恢复后的 schema 失败；保持停机")?;
+        stage = "schema_identity";
+        let migration = restored
+            .migration
+            .as_ref()
+            .filter(|migration| {
+                restored.schema_identity_present
+                    && migration.latest_version == current.manifest.schema_version
+            })
+            .context("恢复已提交，但 schema 身份或迁移历史与备份不一致；保持停机并人工核对")?;
+        let (latest_version, migration_current) = (migration.latest_version, migration.current);
+        // 恢复使用 --no-owner --no-privileges，对象 ACL 与默认权限都不在 dump 中。运行账号
+        // 授权函数本身是备份对象：备份若包含最小权限迁移，它就在 dump 里。以函数是否存在
+        // 为准重放，而不是硬编码迁移号（迁移号归 auction-storage 所有，重编号或拆分后不能
+        // 静默跳过重放，否则恢复“成功”但三角色全部无权限）。
+        stage = "runtime_privileges";
         let present = auction_storage::runtime_privileges_present(store.postgres_pool())
             .await
             .context("恢复已提交，但无法确认运行账号授权函数；保持停机并人工核对")?;
-        anyhow::ensure!(
-            present,
-            "恢复已提交，但备份版本已包含最小权限迁移而缺少授权函数；保持停机并人工核对"
-        );
-        auction_storage::apply_runtime_privileges(store.postgres_pool())
-            .await
-            .context("恢复已提交，但重放运行账号最小权限失败；保持停机并人工核对")?;
-        true
-    } else {
-        false
+        let runtime_privileges_applied = if present {
+            auction_storage::apply_runtime_privileges(store.postgres_pool())
+                .await
+                .context("恢复已提交，但重放运行账号最小权限失败；保持停机并人工核对")?;
+            true
+        } else {
+            false
+        };
+        store.postgres_pool().close().await;
+        Ok::<_, anyhow::Error>((latest_version, migration_current, runtime_privileges_applied))
+    }
+    .await;
+    let (latest_version, migration_current, runtime_privileges_applied) = match verification {
+        Ok(verified) => verified,
+        Err(error) => {
+            let payload = serde_json::json!({
+                "format": RECEIPT_FORMAT,
+                "outcome": "failed",
+                "failed_at": Timestamp::now(),
+                "database": options.database,
+                "archive_file_name": current.manifest.archive_file_name,
+                "archive_sha256": current.manifest.archive_sha256,
+                "manifest_sha256": current.manifest_sha256,
+                "stage": stage,
+                "error": format!("{error:#}"),
+            });
+            match serde_json::to_vec_pretty(&payload) {
+                Ok(bytes) => {
+                    if let Err(write_error) = files::write_private(receipt, &bytes) {
+                        progress(format_args!("恢复失败后写失败回执也失败：{write_error:#}"));
+                    }
+                }
+                Err(write_error) => {
+                    progress(format_args!("恢复失败后序列化失败回执也失败：{write_error:#}"));
+                }
+            }
+            return Err(error);
+        }
     };
-    store.postgres_pool().close().await;
     let payload = serde_json::json!({
         "format": RECEIPT_FORMAT,
         "restored_at": Timestamp::now(),
@@ -121,7 +156,7 @@ pub(super) async fn run(options: Options<'_>) -> anyhow::Result<()> {
         "archive_file_name": current.manifest.archive_file_name,
         "archive_sha256": current.manifest.archive_sha256,
         "manifest_sha256": current.manifest_sha256,
-        "schema_version": migration.latest_version,
+        "schema_version": latest_version,
         "single_transaction": true,
         "ownership_restored": false,
         "privileges_restored": runtime_privileges_applied,
@@ -133,9 +168,9 @@ pub(super) async fn run(options: Options<'_>) -> anyhow::Result<()> {
         .context("恢复已完成，但回执写入失败")?;
     print_json(&serde_json::json!({
         "outcome": "restored", "guard": guard.mode, "database": options.database,
-        "schema_version": migration.latest_version, "receipt": receipt,
+        "schema_version": latest_version, "receipt": receipt,
         "runtime_privileges_applied": runtime_privileges_applied,
-        "next_step": if migration.current {
+        "next_step": if migration_current {
             "auction-cli service start --owner-secrets <file>"
         } else {
             "auction-cli db migrate --owner-secrets <file>"

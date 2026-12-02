@@ -18,6 +18,10 @@ pub(super) struct DatabaseBudgetReport {
     reserved_connections: u32,
     ordinary_connection_limit: u64,
     remaining_connections: u64,
+    /// 计划连接数是否超出普通连接上限；legacy 档超限时仍为 true，只是不令命令失败。
+    over_budget: bool,
+    /// 预算模式：`legacy` 不拦截超限，`enforced` 超限即失败。
+    mode: &'static str,
     reserve_values_verified: bool,
 }
 
@@ -57,8 +61,12 @@ pub(super) fn check(
                 role: config.role.name(),
                 max_connections: maximum,
                 long_lived_reserved_connections: long_lived,
-                // readiness 探针固定再占 1 个物理连接，与 storage 的 ordinary_capacity 同口径。
-                ordinary_work_connections: maximum.saturating_sub(long_lived).saturating_sub(1),
+                // readiness 探针固定再占 1 个物理连接，与 storage 的 ordinary_capacity 同口径：
+                // 减去长期 owner 与探针后仍然至少保留 1 个普通连接。
+                ordinary_work_connections: maximum
+                    .saturating_sub(long_lived)
+                    .saturating_sub(1)
+                    .max(1),
             }
         })
         .collect::<Vec<_>>();
@@ -77,7 +85,9 @@ pub(super) fn check(
     let limit = u64::from(budget.max_connections)
         .saturating_sub(u64::from(budget.superuser_reserved_connections))
         .saturating_sub(u64::from(budget.reserved_connections));
-    if !legacy && planned > limit {
+    // legacy 档不执行上限拦截；超限必须显式暴露，不能把钳制后的 0 当成真的没有剩余。
+    let over_budget = planned > limit;
+    if !legacy && over_budget {
         anyhow::bail!(
             "数据库预算超限：计划 {planned} 个普通连接，上限 {limit}；请调整池、并行 CLI 或预留"
         );
@@ -94,6 +104,8 @@ pub(super) fn check(
         reserved_connections: budget.reserved_connections,
         ordinary_connection_limit: limit,
         remaining_connections: limit.saturating_sub(planned),
+        over_budget,
+        mode: if legacy { "legacy" } else { "enforced" },
         reserve_values_verified: false,
     })
 }

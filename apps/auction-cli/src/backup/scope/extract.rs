@@ -341,6 +341,10 @@ impl Extractor {
                 }
             }
         }
+        // 零文件或所有文件都在顶层时上面的循环不会执行；输出根目录自身的内容仍须落盘。
+        if !synced.contains(&self.root) {
+            files::sync_directory(&self.root, "范围输出目录")?;
+        }
         Ok(self.files)
     }
 }

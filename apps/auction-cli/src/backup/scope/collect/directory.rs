@@ -33,6 +33,7 @@ pub(crate) fn open_directory(path: &Path) -> anyhow::Result<File> {
     ) {
         anyhow::bail!("文件系统根目录不可信（{problem}）：{}", path.display());
     }
+    let mut sticky_ancestor = false;
     let mut components = path.components().peekable();
     while let Some(component) = components.next() {
         let Component::Normal(name) = component else {
@@ -80,11 +81,26 @@ pub(crate) fn open_directory(path: &Path) -> anyhow::Result<File> {
             anyhow::bail!("备份范围目录项在固定时被替换：{}", path.display());
         }
         if components.peek().is_some() {
-            if let Some(problem) = ancestor_problem(Facts::of(&metadata), euid) {
+            let facts = Facts::of(&metadata);
+            if let Some(problem) = ancestor_problem(facts, euid) {
                 anyhow::bail!("备份范围目录不可信（{problem}）：{}", path.display());
             }
-        } else if metadata.mode() & 0o022 != 0 {
-            anyhow::bail!("备份范围来源目录允许 group/other 写入：{}", path.display());
+            // root 拥有的 sticky 目录（如 /tmp）可以作为祖先，但它也允许其他账号在其中创建
+            // 下一级目录；叶子目录的属主是整棵来源的信任锚，需在叶子处额外把关。
+            sticky_ancestor |= facts.uid == 0 && facts.mode & libc::S_ISVTX != 0;
+        } else {
+            if metadata.mode() & 0o022 != 0 {
+                anyhow::bail!("备份范围来源目录允许 group/other 写入：{}", path.display());
+            }
+            // source_uid 取自叶子属主；若叶子可由第三方在 sticky 祖先下创建，攻击者就能让
+            // 任意账号拥有的条目通过 source_entry_problem。sticky 祖先下的叶子必须归 root
+            // 或当前账号，而不能是任意服务账号。
+            if sticky_ancestor && metadata.uid() != 0 && metadata.uid() != euid {
+                anyhow::bail!(
+                    "备份范围来源目录位于可被他人创建的 sticky 祖先下，且不归 root 或当前账号所有：{}",
+                    path.display()
+                );
+            }
         }
         directory = next;
     }
@@ -92,17 +108,24 @@ pub(crate) fn open_directory(path: &Path) -> anyhow::Result<File> {
 }
 
 pub(super) fn read_directory_names(directory: &File) -> std::io::Result<Vec<OsString>> {
-    // SAFETY: directory 是有效描述符；F_DUPFD_CLOEXEC 返回独立拥有的描述符，且复制出的描述符
-    // 保持 close-on-exec，不会在枚举期间泄漏给并发启动的子进程。
-    let descriptor = unsafe { libc::fcntl(directory.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 0) };
+    // 复制描述符（F_DUPFD_CLOEXEC）与目录共享同一个打开文件描述，readdir 会推进调用方的目录
+    // 偏移，第二次枚举就会得到空列表。这里改用独立打开的 "." 描述符（偏移从 0 开始）。
+    // SAFETY: directory 是有效目录描述符；"." 是固定的单分量名称。
+    let descriptor = unsafe {
+        libc::openat(
+            directory.as_raw_fd(),
+            c".".as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    };
     if descriptor < 0 {
         return Err(std::io::Error::last_os_error());
     }
-    // SAFETY: fdopendir takes ownership of the duplicate descriptor.
+    // SAFETY: fdopendir 接管这个新建的独立描述符；成功时由 closedir 释放。
     let stream = unsafe { libc::fdopendir(descriptor) };
     if stream.is_null() {
         let error = std::io::Error::last_os_error();
-        // SAFETY: fdopendir failed and did not consume the descriptor.
+        // SAFETY: fdopendir 失败且没有接管描述符。
         unsafe { libc::close(descriptor) };
         return Err(error);
     }

@@ -139,12 +139,15 @@ async fn run_service(
         let _ = shutdown_receiver.await;
     })));
     let mut immediate_server_result = None;
+    // 与 public-api 同口径：信号优先，避免 HTTP 任务恰在 SIGTERM/SIGINT 到达时先完成，
+    // 让排空被误记为 ServerStopped 并把已排队的信号留到 wait_for_drain 触发“被信号中断”。
     let signal = tokio::select! {
+        biased;
+        signal = signals.recv() => Some(signal.context("接收 admin-api 终止信号失败")?),
         result = server_task.join() => {
             immediate_server_result = result;
             None
         }
-        signal = signals.recv() => Some(signal.context("接收 admin-api 终止信号失败")?),
     };
 
     if let Some(signal) = signal {

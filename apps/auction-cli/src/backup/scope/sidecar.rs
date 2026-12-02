@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::Context;
@@ -125,8 +126,35 @@ pub(crate) fn read(path: &Path) -> anyhow::Result<(ScopeSidecar, String)> {
     read_file(path, files::open_regular(path)?)
 }
 
-pub(crate) fn read_staged(path: &Path) -> anyhow::Result<(ScopeSidecar, String)> {
-    read_file(path, files::open_private_regular(path)?)
+pub(crate) fn read_staged(path: &Path, published: &Path) -> anyhow::Result<(ScopeSidecar, String)> {
+    read_file(path, open_staged(path, published)?)
+}
+
+/// 暂存 sidecar 与暂存密文同口径：单链接，或与已发布 sidecar 相同 inode 的第二个硬链接。
+/// 后者是“发布 sidecar 之后、清理暂存之前”崩溃的续接路径，此时已发布配对本身仍然完整。
+pub(crate) fn open_staged(path: &Path, published: &Path) -> anyhow::Result<std::fs::File> {
+    let file = files::open_regular(path)?;
+    let metadata = file.metadata().context("读取备份范围暂存 sidecar 元数据失败")?;
+    super::validate_scope_file_metadata(&metadata, path)?;
+    match metadata.nlink() {
+        1 => {}
+        2 => {
+            let published_file = files::open_regular(published)?;
+            let published_metadata =
+                published_file.metadata().context("读取已发布备份范围 sidecar 元数据失败")?;
+            super::validate_scope_file_metadata(&published_metadata, published)?;
+            if published_metadata.nlink() != 2
+                || metadata.dev() != published_metadata.dev()
+                || metadata.ino() != published_metadata.ino()
+            {
+                anyhow::bail!("备份范围暂存 sidecar 的第二个硬链接不匹配：{}", path.display());
+            }
+        }
+        _ => {
+            anyhow::bail!("备份范围暂存 sidecar 必须是单链接或配对发布的硬链接：{}", path.display())
+        }
+    }
+    Ok(file)
 }
 
 fn read_file(path: &Path, file: std::fs::File) -> anyhow::Result<(ScopeSidecar, String)> {

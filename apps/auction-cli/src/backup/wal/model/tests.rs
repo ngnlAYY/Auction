@@ -24,12 +24,16 @@ fn segment_names_match_postgresql_forms() {
 }
 
 #[test]
-fn recipients_require_age1_shape() {
-    let valid = "age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq";
+fn recipients_require_age1_shape_and_checksum() {
+    // age 文档中的标准 X25519 收件人：形状与 bech32 校验和都有效。
+    let valid = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p";
     assert_eq!(valid.len(), 62);
     assert!(valid_recipient(valid));
-    assert!(!valid_recipient("AGE1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"));
-    assert!(!valid_recipient("age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqb"));
+    // 单个字符的笔误必须在这里拒绝，否则每次 wal archive 都会失败、pg_wal 持续增长。
+    assert!(!valid_recipient("age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8q"));
+    assert!(!valid_recipient(&valid.to_uppercase()));
+    // 形状正确但校验和无效（全 q 数据 + 全 q 校验字符）。
+    assert!(!valid_recipient("age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"));
     assert!(!valid_recipient("--recipient"));
     assert!(!valid_recipient(""));
 }

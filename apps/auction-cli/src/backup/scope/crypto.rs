@@ -29,10 +29,15 @@ pub(crate) async fn seal_file(input: &Path, output: &Path, recipient: &str) -> a
         .spawn()
         .context("age 加密无法启动")?;
     let stderr = child.stderr.take().context("age stderr 不可用")?;
-    let (status, _) = tokio::try_join!(child.wait(), process::capture(stderr, 16 * 1024))?;
+    let (status, captured) = tokio::try_join!(child.wait(), process::capture(stderr, 16 * 1024))?;
     if !status.success() {
         let _ = fs::remove_file(&temporary);
-        anyhow::bail!("age 加密失败");
+        // 保留 age 的退出状态与 stderr：收件人错误、磁盘满与 I/O 失败必须可区分。
+        anyhow::bail!(
+            "age 加密失败（{}）：{}",
+            process::describe_status(status),
+            process::describe(Ok(captured))
+        );
     }
     publish(&temporary, output)
 }
@@ -78,7 +83,11 @@ fn publish(temporary: &Path, output: &Path) -> anyhow::Result<()> {
 pub(crate) fn open_plain(path: &Path) -> anyhow::Result<File> {
     let file = files::open_regular(path)?;
     let metadata = file.metadata().context("读取范围文件元数据失败")?;
-    if metadata.mode() & 0o077 != 0 || metadata.nlink() != 1 {
+    // 其他账号预置的 0600 单链接文件同样满足 mode/链接数，必须核对属主才是“当前账号”的文件。
+    if metadata.uid() != files::effective_uid()
+        || metadata.mode() & 0o077 != 0
+        || metadata.nlink() != 1
+    {
         anyhow::bail!("范围文件必须是 owner-only 单链接普通文件：{}", path.display());
     }
     Ok(file)

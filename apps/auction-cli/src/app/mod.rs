@@ -21,12 +21,9 @@ const EXIT_SERVICE: u8 = 4;
 /// 业务运维命令失败、被拒绝，或已提交但需要人工处理（如资金冻结）。
 const EXIT_OPERATION: u8 = 5;
 
-// 保留资金证据的两个闭集 target；普通 HTTP/SQL 日志继续关闭。
-const LOG_FILTER: &str = concat!(
-    "off,auction::panic=error,",
-    "auction_integrations::clients::mooglemail::gateway::internal::diagnostics=warn,",
-    "auction_integrations::clients::ehentai::client::profile=warn"
-);
+// 保留资金证据的单一闭集 target：safe_diagnostics 以显式 target "auction::diagnostics" 发出事件，
+// 模块路径从不会成为 tracing target；普通 HTTP/SQL 日志继续关闭。
+const LOG_FILTER: &str = "off,auction::panic=error,auction::diagnostics=warn";
 
 /// 解析参数并执行命令；显式 `--help`/`--version` 由 clap 以 0 退出，非法参数以 2 退出。
 pub(crate) async fn run() -> u8 {

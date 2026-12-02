@@ -76,7 +76,7 @@ pub(super) async fn configure_forum(
                 .map_err(|error| anyhow::Error::msg(error.to_string()))?;
             let cookie = EhentaiCookie::from_bytes(&secret);
             // 解密明文只在建立 Cookie 时使用；解析成功与失败路径都要清零后再丢弃缓冲。
-            secret.fill(0);
+            super::wipe_sensitive(&mut secret);
             cookies.push((
                 record.id,
                 record.scope,

@@ -82,7 +82,7 @@ pub(super) async fn load_credentials(
                 Ok(value) => value,
                 Err(error) => {
                     let mut bytes = error.into_bytes();
-                    bytes.fill(0);
+                    super::super::wipe_sensitive(&mut bytes);
                     anyhow::bail!("MoogleMail 凭据不是有效 UTF-8");
                 }
             };

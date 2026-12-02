@@ -70,7 +70,7 @@ impl Transfer<'_> {
         if item.scope_bundle.is_some()
             && progress(item, monthly).scope.as_ref().and_then(ScopeReplica::complete).is_none()
         {
-            upload_scope(store, output, item, monthly, base).await?;
+            upload_scope(store, output, item, monthly, base, state, current, journal).await?;
             checkpoint(state, item, current, journal)?;
         }
         if progress(item, monthly).record.is_none() {
@@ -117,13 +117,21 @@ pub(super) fn completed(progress: &ReplicaProgress) -> Option<ReplicaRecord> {
     })
 }
 
-/// 先上传范围密文，再上传只含摘要的 sidecar；两者都只从输出目录读取原文件。
+/// 先上传范围密文，再上传只含摘要的 sidecar；两者都只从输出目录读取原文件。每个远端副作用
+/// 之后立即检查点，避免 sidecar 失败时把已上传的 bundle 当成未上传、每次重试都重算摘要。
+#[expect(
+    clippy::too_many_arguments,
+    reason = "上传范围需要与 Transfer 相同的存储、状态、回执与日志引用；拆结构体只会换个名字"
+)]
 async fn upload_scope(
     store: &R2BackupStore,
     output: &PrivateDirectory,
     item: &mut Pending,
     monthly: bool,
     base: &str,
+    state: &State,
+    current: &mut RunReceipt,
+    journal: &Journal,
 ) -> anyhow::Result<()> {
     let bundle = item.scope_bundle.clone().context("缺少范围密文")?;
     let sidecar = item.scope_sidecar.clone().context("缺少范围 sidecar")?;
@@ -139,6 +147,7 @@ async fn upload_scope(
             .await?;
         progress_mut(item, monthly).scope.get_or_insert_with(ScopeReplica::default).bundle =
             Some(object);
+        checkpoint(state, item, current, journal)?;
     }
     if progress(item, monthly).scope.as_ref().and_then(|scope| scope.sidecar.as_ref()).is_none() {
         encryption::validate(output, &sidecar).await?;
@@ -152,6 +161,7 @@ async fn upload_scope(
             .await?;
         progress_mut(item, monthly).scope.get_or_insert_with(ScopeReplica::default).sidecar =
             Some(object);
+        checkpoint(state, item, current, journal)?;
     }
     Ok(())
 }

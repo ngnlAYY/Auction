@@ -303,9 +303,14 @@ async fn write_cipher(
         anyhow::bail!("基础备份未完成：{}", failures.join("；"));
     }
     let plaintext = plaintext.context("转发 pg_basebackup 输出到 zstd 失败")?;
-    compressed.context("转发压缩输出到 age 失败")?;
+    let compressed = compressed.context("转发压缩输出到 age 失败")?;
     if plaintext == 0 {
         anyhow::bail!("pg_basebackup 没有输出任何 tar 字节");
+    }
+    // 压缩段为 0 而退出码为 0 说明管道里有工具没有真正转发数据；此时密文只是一份空归档，
+    // 发布后仍会通过长度与摘要核对，直到恢复时才发现不可用。
+    if compressed == 0 {
+        anyhow::bail!("zstd 没有输出任何压缩字节");
     }
     // 用文件描述符 fchmod，避免路径被替换成符号链接后修改其他文件权限。
     file.set_permissions(fs::Permissions::from_mode(STAGED_MODE))
@@ -420,7 +425,7 @@ mod tests {
         }
     }
 
-    const RECIPIENT: &str = "age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq";
+    const RECIPIENT: &str = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p";
     const BACKUP_ID: &str = "base-20261104T031500Z";
 
     fn tool(program: &str, args: Vec<OsString>) -> Tool {

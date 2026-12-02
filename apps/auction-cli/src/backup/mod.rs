@@ -142,19 +142,18 @@ fn verified_archive_snapshot(path: &Path, expected_sha256: &str) -> anyhow::Resu
             }
         })
         .context("无法分配唯一的恢复 archive 快照")??;
-    let result = (|| -> anyhow::Result<File> {
-        std::io::copy(&mut source, &mut snapshot).context("复制已打开的恢复 archive 失败")?;
-        snapshot.sync_all().context("同步恢复 archive 快照失败")?;
-        snapshot.seek(SeekFrom::Start(0)).context("定位恢复 archive 快照失败")?;
-        let (actual_sha256, _) = crate::support::digest::sha256_reader(&mut snapshot)?;
-        if actual_sha256 != expected_sha256 {
-            anyhow::bail!("archive 的 SHA-256 与 manifest 不一致：{}", path.display());
-        }
-        snapshot.seek(SeekFrom::Start(0)).context("重置恢复 archive 快照位置失败")?;
-        Ok(snapshot)
-    })();
-    let _ = fs::remove_file(snapshot_path);
-    result
+    // 立即解除目录项，只保留 owner-only 的匿名 inode：复制多 GB dump 期间若进程被强杀，
+    // 内核会回收 inode，不会在共享临时目录遗留明文备份；unlink 失败必须失败关闭，不能吞掉。
+    fs::remove_file(&snapshot_path).context("立即解除恢复 archive 快照目录项失败")?;
+    std::io::copy(&mut source, &mut snapshot).context("复制已打开的恢复 archive 失败")?;
+    snapshot.sync_all().context("同步恢复 archive 快照失败")?;
+    snapshot.seek(SeekFrom::Start(0)).context("定位恢复 archive 快照失败")?;
+    let (actual_sha256, _) = crate::support::digest::sha256_reader(&mut snapshot)?;
+    if actual_sha256 != expected_sha256 {
+        anyhow::bail!("archive 的 SHA-256 与 manifest 不一致：{}", path.display());
+    }
+    snapshot.seek(SeekFrom::Start(0)).context("重置恢复 archive 快照位置失败")?;
+    Ok(snapshot)
 }
 
 /// 备份源必须带有完整成功的迁移历史；返回其最高版本。

@@ -40,8 +40,12 @@ pub(crate) struct KeysReencryptArgs {
     /// 审计操作者标识：1-128 字节、首尾无空白且不含控制字符；写入时必填。
     #[arg(long)]
     pub(crate) actor: Option<String>,
-    /// 每页扫描行数；存储层会截断到固定上限。
-    #[arg(long, default_value_t = 200)]
+    /// 每页扫描行数；1–200，与存储层每页上限一致（超出范围的输入在参数层拒绝）。
+    #[arg(
+        long,
+        default_value_t = auction_storage::KEY_ROTATION_PAGE_SIZE,
+        value_parser = clap::value_parser!(i64).range(1..=auction_storage::KEY_ROTATION_PAGE_SIZE)
+    )]
     pub(crate) page_size: i64,
 }
 

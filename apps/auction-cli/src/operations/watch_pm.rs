@@ -15,6 +15,7 @@ pub(crate) async fn run(config_dir: &ConfigDir, command: PmCommand) -> anyhow::R
         async |_, store| {
             match command {
                 PmCommand::List { status, limit, offset } => {
+                    let status = status.map(|status| status.as_str().to_owned());
                     let rows = LotWatchPmOperations::list(store.as_ref(), status, limit, offset)
                         .await
                         .context("读取装备 PM 列表失败")?;

@@ -199,8 +199,10 @@ fn inspect_at(root: &Path, first_web_stack_version: &str) -> anyhow::Result<Arti
         if metadata.len() == 0 || bytes != metadata.len() {
             anyhow::bail!("制品程序不得为空或读取期间变化：{path}");
         }
-        let (actual_digest, hashed_bytes) =
-            sha256_reader(&mut file).with_context(|| format!("读取制品程序失败：{path}"))?;
+        // 与上面的通用成员循环同一口径：文件在校验期间增长时只读到声明上限，靠字节数不符拒绝，
+        // 不把被追加的内容整段读进 CPU/IO。
+        let (actual_digest, hashed_bytes) = sha256_reader((&mut file).take(MAX_MEMBER_BYTES + 1))
+            .with_context(|| format!("读取制品程序失败：{path}"))?;
         if actual_digest != *digest || hashed_bytes != bytes {
             anyhow::bail!("制品程序摘要或大小与已校验清单不一致：{path}");
         }

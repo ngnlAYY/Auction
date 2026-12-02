@@ -6,7 +6,6 @@ use anyhow::Context;
 use tokio::process::Command;
 
 use super::{model::Cipher, state::missing};
-use crate::support::digest::sha256_file;
 use crate::support::files::{FileIdentity, PrivateDirectory};
 use crate::support::process;
 
@@ -85,9 +84,13 @@ pub(super) async fn validate(directory: &PrivateDirectory, cipher: &Cipher) -> a
 }
 
 async fn inspect(directory: &PrivateDirectory, name: &str) -> anyhow::Result<Cipher> {
-    let identity = FileIdentity::of(&directory.open(name)?.metadata()?);
-    let sha256 = sha256_file(&directory.path.join(name)).await?;
-    if identity.bytes == 0 || FileIdentity::of(&directory.open(name)?.metadata()?) != identity {
+    // 身份与摘要必须来自同一个已固定的描述符：按路径重开会重新解析祖先，目录项被替换时
+    // identity 与 sha256 会描述两份不同的字节。
+    let file = directory.open(name)?;
+    let identity = FileIdentity::of(&file.metadata()?);
+    let (sha256, hashed_bytes) =
+        crate::support::digest::sha256_open_file(file).await.context("读取暂存密文摘要失败")?;
+    if identity.bytes == 0 || hashed_bytes != identity.bytes {
         anyhow::bail!("密文读取期间变化");
     }
     Ok(Cipher { file_name: name.to_owned(), identity, sha256 })

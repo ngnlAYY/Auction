@@ -36,8 +36,24 @@ pub(crate) fn latest_restore_drill(directory: &Path) -> anyhow::Result<Option<Ti
             continue;
         }
         // 上限必须作用在实际读取的字节上：metadata 快照之后文件仍可能增长。
-        let Some(file) = crate::support::files::open_owner_only_regular(&path).ok() else {
-            continue;
+        let file = match crate::support::files::open_owner_only_regular(&path) {
+            Ok(file) => file,
+            // 并发下条目已消失：不是可读证据，跳过。
+            Err(error)
+                if error.chain().any(|cause| {
+                    cause
+                        .downcast_ref::<std::io::Error>()
+                        .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound)
+                }) =>
+            {
+                continue;
+            }
+            // 其余（0600/属主/单链接/祖先不可信）都是运维配置问题；静默跳过会让真实成功
+            // 回执被丢弃，产生假的 restore_drill_overdue 告警，因此上报为来源不可读。
+            Err(error) => {
+                return Err(error)
+                    .with_context(|| format!("检查恢复演练回执失败：{}", path.display()));
+            }
         };
         let mut bytes = Vec::new();
         file.take(MAX_RECEIPT_BYTES + 1).read_to_end(&mut bytes).context("读取恢复演练回执失败")?;
@@ -150,7 +166,10 @@ mod tests {
             &json!({"format": "auction-backup-run.v1", "finished_at": "2026-11-02T00:00:00Z"}),
         );
         fs::write(fixture.root.join("notes.txt"), b"not a receipt").expect("写入杂项");
-        fs::write(fixture.root.join("broken.json"), b"{").expect("写入损坏文件");
+        // 权限必须是 0600，否则会在解析前就被私有文件校验拒绝，覆盖不到“JSON 无法解析”分支。
+        let broken = fixture.root.join("broken.json");
+        fs::write(&broken, b"{").expect("写入损坏文件");
+        fs::set_permissions(&broken, fs::Permissions::from_mode(0o600)).expect("设置损坏文件权限");
         assert_eq!(
             latest_restore_drill(&fixture.root).expect("目录可读"),
             Some(at("2026-10-15T12:00:00Z"))

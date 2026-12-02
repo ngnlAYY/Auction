@@ -111,10 +111,15 @@ impl Report {
 
 impl BaseReport {
     pub(super) fn record(&mut self, object: BaseUploaded) {
-        // 以 archive 的上传状态代表整组结果：三份对象都在同一次运行中确认。
-        match object.archive.status {
-            BackupObjectStatus::Uploaded => self.uploaded.push(object),
-            BackupObjectStatus::AlreadyPresent => self.already_present.push(object),
+        // 三份对象分三次独立请求上传：上一次可能已传过密文而 manifest/completion 失败，
+        // 因此只要任一对象本次真正上传就归入 uploaded，否则整组都算本就存在。
+        let uploaded = [&object.archive, &object.manifest, &object.completion]
+            .iter()
+            .any(|object| object.status == BackupObjectStatus::Uploaded);
+        if uploaded {
+            self.uploaded.push(object);
+        } else {
+            self.already_present.push(object);
         }
     }
 }

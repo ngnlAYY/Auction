@@ -18,6 +18,10 @@ const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 pub(super) const WAL_UPLOAD_SUFFIX: &str = ".wal-upload.json";
 /// 新上传证据绑定 WAL 源内容摘要；旧格式仅为兼容读取，不能作为重试成功证明。
 pub(super) const WAL_UPLOAD_FORMAT: &str = "auction-wal-upload.v2";
+/// v1 证据失败关闭：`classify` 仍校验其字段，但 v1 缺少 `source_sha256`，与当前源摘要比较
+/// 必然失败，因此升级前遗留的 v1 证据会让该段永久归档失败（PostgreSQL 持续重试并堆积
+/// WAL）。部署升级前应清空暂存目录，或由运维删除对应 `<段名>.wal-upload.json` 后按 `Absent`
+/// 重新归档；这里不自动删除，避免把“未知是否已上传”改写成“未上传”。
 pub(super) const LEGACY_WAL_UPLOAD_FORMAT: &str = "auction-wal-upload.v1";
 /// age X25519 收件人公钥的 bech32 数据字符集。
 const BECH32: &[u8] = b"qpzry9x8gf2tvdw0s3jn54khce6mua7l";
@@ -36,6 +40,9 @@ pub(super) const BASE_RECEIPT_SUFFIX: &str = ".upload.json";
 pub(super) const BASE_RECEIPT_FORMAT: &str = "auction-base-receipt.v1";
 /// 本地保留的基础备份份数：与 21 天生命周期规则对齐。
 pub(super) const BASE_RETENTION_KEEP: usize = 3;
+/// WAL 上传证据的保留时长（30 天）：证据文件只增不减会让暂存目录随时间线性增长，拖慢
+/// 上传器与告警扫描；30 天远超 PostgreSQL 重试同一段的窗口。
+pub(super) const WAL_UPLOAD_RECEIPT_RETENTION_SECONDS: u64 = 30 * 24 * 60 * 60;
 
 pub(super) mod manifest;
 pub(super) mod paths;
@@ -44,8 +51,9 @@ pub(super) use manifest::{SourceIdentity, WalUploadReceipt};
 pub(super) use paths::{
     base_receipt_path, cipher_path, manifest_path, require_staging_dir, retention_plan,
     source_identity, valid_recipient, valid_segment_name, wal_upload_path,
+    wal_upload_retention_plan,
 };
-pub(super) use scan::{classify, staged};
+pub(super) use scan::{classify, staged, staged_summary};
 
 #[cfg(test)]
 mod tests;

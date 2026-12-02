@@ -113,10 +113,10 @@ pub(crate) fn check(config_dir: &ConfigDir, strict: bool) -> anyhow::Result<Depl
             .with_context(|| format!("校验 {} 一口价挂单配置失败", role.name()))?;
         let common = config.common_config_path.as_deref().context("角色配置缺少 common_file")?;
         let metadata = regular_file(common, "公共配置")?;
-        permissions.not_writable_by_others(common, "公共配置", &metadata)?;
+        permissions.referenced(common, "公共配置", &metadata)?;
         let secrets = config.secrets_path.as_deref().context("角色配置缺少 secrets_file")?;
         let metadata = regular_file(secrets, "敏感配置")?;
-        permissions.owner_only(secrets, &metadata)?;
+        permissions.secret(secrets, &metadata)?;
         if let Some(runtime) = config.runtime_config_path.as_deref() {
             let metadata = regular_file(runtime, "runtime 配置")?;
             permissions.runtime(runtime, &metadata)?;
@@ -358,7 +358,27 @@ impl Permissions {
         Ok(())
     }
 
-    fn owner_only(&mut self, path: &Path, metadata: &fs::Metadata) -> anyhow::Result<()> {
+    /// 角色配置引用的文件（公共配置、secrets 等）也必须位于非符号链接、禁止他人写入的目录：
+    /// 只核对文件自身 mode 时，可写目录中的同名文件能在核对与加载之间被他人替换。
+    fn referenced(
+        &mut self,
+        path: &Path,
+        kind: &str,
+        metadata: &fs::Metadata,
+    ) -> anyhow::Result<()> {
+        let parent = path.parent().context("引用的配置文件缺少父目录")?;
+        let parent_metadata = fs::symlink_metadata(parent)
+            .with_context(|| format!("读取{kind}父目录失败：{}", parent.display()))?;
+        if !parent_metadata.is_dir() || parent_metadata.file_type().is_symlink() {
+            anyhow::bail!("{kind}父目录必须是非符号链接目录：{}", parent.display());
+        }
+        self.not_writable_by_others(path, kind, metadata)?;
+        self.not_writable_by_others(parent, &format!("{kind}父目录"), &parent_metadata)
+    }
+
+    /// 敏感配置在 [`Self::referenced`] 之外还要求仅 owner 可访问：组/其他可读即泄露秘密。
+    fn secret(&mut self, path: &Path, metadata: &fs::Metadata) -> anyhow::Result<()> {
+        self.referenced(path, "敏感配置", metadata)?;
         let mode = metadata.permissions().mode() & 0o777;
         if mode & 0o077 != 0 {
             self.report(format!("敏感配置必须仅 owner 可访问（{mode:o}）：{}", path.display()))?;

@@ -161,16 +161,23 @@ pub(super) async fn configure_state(
         Some(keyring) => {
             // URL 来源经 Worker control 执行；Admin 不持有 Cookie、HTTP 客户端或第二套
             // 请求限速器。socket 路径无效时装配明确不可用的端口，不回退到本地直连。
+            // 构造失败（socket 路径非法或 client 构建失败）时本进程永久不可用，必须留下
+            // 日志线索，否则运维会把 URL 来源误判为“暂时不可用”而不是配置错误。
             let remote: Arc<dyn auction_application::operations::WorkerRemoteReadPort> =
-                if let Ok(client) = auction_integrations::WorkerRemoteReadClient::new(
+                match auction_integrations::WorkerRemoteReadClient::new(
                     config.worker_control_socket_path(),
                     std::time::Duration::from_secs(
                         auction_application::operations::WORKER_REMOTE_READ_TIMEOUT_SECONDS,
                     ),
                 ) {
-                    Arc::new(client)
-                } else {
-                    Arc::new(auction_application::operations::UnavailableWorkerRemoteRead)
+                    Ok(client) => Arc::new(client),
+                    Err(error) => {
+                        tracing::warn!(
+                            error = %error,
+                            "装配 Worker URL 来源读取端口失败，按永久不可用处理"
+                        );
+                        Arc::new(auction_application::operations::UnavailableWorkerRemoteRead)
+                    }
                 };
             let source = auction_integrations::WorkerEquipmentSourceReader::new(remote);
             let sealer = EquipmentKeySealer::new(Arc::clone(keyring.current()));
@@ -227,17 +234,23 @@ pub(super) async fn configure_state(
             let opener: Arc<dyn AdminCredentialOpener> = sealer.clone();
             // 邮件 Cookie 的在线检查经 Worker control 交给 Worker 执行，与邮件循环共用同账号在途锁和
             // 账号忙熔断；socket 路径无效时装配明确不可用的端口，不回退为 Admin 直连。
+            // 构造失败时同样按永久不可用处理并要求人工修正配置；不要静默吞掉原因。
             let mail_check: Arc<
                 dyn auction_application::operations::WorkerMailCredentialCheckPort,
-            > = if let Ok(client) = auction_integrations::WorkerRemoteReadClient::new(
+            > = match auction_integrations::WorkerRemoteReadClient::new(
                 config.worker_control_socket_path(),
                 std::time::Duration::from_secs(
                     auction_application::operations::WORKER_MAIL_CREDENTIAL_CHECK_TIMEOUT_SECONDS,
                 ),
             ) {
-                Arc::new(client)
-            } else {
-                Arc::new(auction_application::operations::UnavailableWorkerMailCredentialCheck)
+                Ok(client) => Arc::new(client),
+                Err(error) => {
+                    tracing::warn!(
+                        error = %error,
+                        "装配 Worker 邮件凭据在线检查端口失败，按永久不可用处理"
+                    );
+                    Arc::new(auction_application::operations::UnavailableWorkerMailCredentialCheck)
+                }
             };
             let verifier = Arc::new(
                 CredentialVerifier::production(opener, mail_check)
@@ -269,9 +282,6 @@ pub(super) async fn configure_state(
         heartbeat_health,
         tracing_health,
     ));
-    if let Err(error) = heartbeat.publish_starting().await {
-        tracing::warn!(error = %error, "发布 Admin starting 心跳失败");
-    }
     let session_store: Arc<dyn AdminSessionStore> = store.clone();
     let settlement_report: Arc<dyn SettlementReportReader> = store.clone();
     let settlement_catalog: Arc<dyn SettlementCatalogReader> = store.clone();
@@ -394,6 +404,11 @@ pub(super) async fn configure_state(
     let state = configure_consignment(state, config, Arc::clone(&store));
     let state = configure_orders_and_loss(state, &store);
     let state = configure_deposit(state, config, activation, store, deposit_crypto)?;
+    // starting 只在全部可能失败的装配步骤之后发布：此前失败时进程直接退出，若已发布
+    // starting，30 秒 TTL 内其他观察者会把启动失败误读为“仍在启动”。
+    if let Err(error) = heartbeat.publish_starting().await {
+        tracing::warn!(error = %error, "发布 Admin starting 心跳失败");
+    }
     if let Err(error) = heartbeat.publish_current().await {
         tracing::warn!(error = %error, "发布 Admin ready 心跳失败");
     }

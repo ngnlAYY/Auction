@@ -42,20 +42,28 @@ pub(crate) fn sha256_path(path: &Path) -> anyhow::Result<(String, u64)> {
 
 /// 异步流式计算普通文件摘要；拒绝符号链接与特殊文件。
 pub(crate) async fn sha256_file(path: &Path) -> anyhow::Result<String> {
-    let mut file = tokio::fs::File::from_std(files::open_regular(path)?);
+    sha256_open_file(files::open_regular(path)?)
+        .await
+        .map(|(digest, _)| digest)
+        .with_context(|| format!("读取文件失败：{}", path.display()))
+}
+
+/// 异步流式计算已打开普通文件的摘要与字节数；不重解析路径，摘要与调用方核对的身份来自
+/// 同一个描述符，避免目录项在两次打开之间被替换。
+pub(crate) async fn sha256_open_file(file: File) -> anyhow::Result<(String, u64)> {
+    let mut file = tokio::fs::File::from_std(file);
     let mut digest = Sha256::new();
     let mut buffer = vec![0_u8; BUFFER_BYTES];
+    let mut total = 0_u64;
     loop {
-        let count = file
-            .read(&mut buffer)
-            .await
-            .with_context(|| format!("读取文件失败：{}", path.display()))?;
+        let count = file.read(&mut buffer).await?;
         if count == 0 {
             break;
         }
         digest.update(&buffer[..count]);
+        total += count as u64;
     }
-    Ok(lower_hex(&digest.finalize()))
+    Ok((lower_hex(&digest.finalize()), total))
 }
 
 /// 恰好 `length` 位的小写十六进制（`0-9a-f`）；大写与其他字符一律拒绝。

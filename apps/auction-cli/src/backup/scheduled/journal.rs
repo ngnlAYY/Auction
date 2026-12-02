@@ -138,7 +138,9 @@ fn is_missing(error: &anyhow::Error) -> bool {
     })
 }
 
-fn is_invalid_data(error: &anyhow::Error) -> bool {
+/// 只有 `PrivateDirectory::read` 判定的内容无效才属于“回执损坏”；与 IO 故障分开处理，
+/// 保留清理据同一口径区分永久无效与可恢复失败。
+pub(super) fn is_invalid_data(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| {
         cause
             .downcast_ref::<std::io::Error>()

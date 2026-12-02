@@ -51,6 +51,15 @@ pub(crate) struct SwitchWriteArgs {
     #[arg(long)]
     pub(crate) actor: String,
     /// 变更原因：1–1024 字节、首尾无空白且不含控制字符，写入审计；不要填写秘密或玩家信息。
-    #[arg(long)]
+    #[arg(long, value_parser = change_reason)]
     pub(crate) reason: String,
+}
+
+/// 参数层校验变更原因：普通输入错误不能落到 `RuntimeSwitchError::Corrupt`，否则会被报成
+/// 数据损坏并误导运维。
+fn change_reason(value: &str) -> Result<String, String> {
+    if !crate::support::text::single_line(value, 1024) {
+        return Err("--reason 必须是 1–1024 字节、首尾无空白且不含控制字符的文本".to_owned());
+    }
+    Ok(value.to_owned())
 }

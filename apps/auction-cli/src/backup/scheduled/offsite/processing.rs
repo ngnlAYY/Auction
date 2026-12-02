@@ -38,13 +38,18 @@ impl Processor<'_> {
         let result = self.process(item, receipt).await;
         receipt.offsite.active_run_id = None;
         if let Err(error) = result {
-            let failure = if let Some(failure) = error.downcast_ref::<Failure>() {
+            // 调用方（磁盘门禁、远端上传、状态写入）用 `.context` 包装首错；只查顶层会把
+            // 已知固定错误码降级成当前阶段码，回执因此丢掉真正的首错来源。
+            let failure = if let Some(failure) =
+                error.chain().find_map(|cause| cause.downcast_ref::<Failure>())
+            {
                 failure.clone()
+            } else if let Some(code) =
+                error.chain().find_map(|cause| cause.downcast_ref::<BackupStoreError>())
+            {
+                Failure { stage: receipt.stage, error_code: code.to_string() }
             } else {
-                let code = error
-                    .downcast_ref::<BackupStoreError>()
-                    .map_or_else(|| receipt.stage.error_code().to_owned(), ToString::to_string);
-                Failure { stage: receipt.stage, error_code: code }
+                Failure { stage: receipt.stage, error_code: receipt.stage.error_code().to_owned() }
             };
             record_failure(receipt, item.run_id, failure);
         } else if retry {

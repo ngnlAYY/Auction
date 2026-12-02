@@ -252,10 +252,14 @@ impl RunReceipt {
             return;
         };
         let elapsed = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        self.stage_timings.push(StageTiming {
-            stage: self.stage,
-            elapsed_millis: elapsed.saturating_sub(self.elapsed_millis),
-        });
+        // 旧待上传积压会让同一阶段被重复进入（每个 pending 项都走一遍 offsite 阶段），
+        // 逐阶段耗时列表必须与其他集合一样有界；超出上限后只累计 elapsed_millis。
+        if self.stage_timings.len() < MAX_RECORDED_ENTRIES {
+            self.stage_timings.push(StageTiming {
+                stage: self.stage,
+                elapsed_millis: elapsed.saturating_sub(self.elapsed_millis),
+            });
+        }
         self.elapsed_millis = elapsed;
     }
 }

@@ -28,8 +28,8 @@ pub(crate) struct EquipmentLossArgs {
     /// 写入审计的操作者标识。
     #[arg(long, requires = "execute")]
     pub(crate) actor: Option<String>,
-    /// 装备损失原因及人工处置说明；不应含凭据或秘密。
-    #[arg(long, requires = "execute")]
+    /// 装备损失原因及人工处置说明；1–2048 字节单行文本，不含凭据或秘密。
+    #[arg(long, requires = "execute", value_parser = settlement_reason)]
     pub(crate) reason: Option<String>,
     /// preview 给出的已就绪 record_only 资金账户 UID。
     #[arg(long, requires = "execute")]
@@ -75,8 +75,8 @@ pub(crate) struct ConfirmSentArgs {
     /// 写入审计的操作者标识。
     #[arg(long, requires = "execute")]
     pub(crate) actor: Option<String>,
-    /// 原生证据来源及人工关联责任说明，不得含凭据。
-    #[arg(long, requires = "execute")]
+    /// 原生证据来源及人工关联责任说明；1–2048 字节单行文本，不得含凭据。
+    #[arg(long, requires = "execute", value_parser = settlement_reason)]
     pub(crate) reason: Option<String>,
     /// 明确接受已收取附件后无法自动核对原 EID 的人工责任。
     #[arg(long, requires = "execute")]
@@ -87,4 +87,18 @@ pub(crate) struct ConfirmSentArgs {
     /// 逐字使用本证据 preview 返回的确认短语。
     #[arg(long, value_name = "TEXT", requires = "execute")]
     pub(crate) confirm: Option<String>,
+}
+
+/// 结算人工说明的最大字节数；与 `auction-application` 的 `valid_text(&reason, 2048)` 一致。
+const MAX_SETTLEMENT_REASON_BYTES: usize = 2048;
+
+/// 参数层校验人工说明：换行或超长原因若落到应用层 `validate`，会被包装成“结果未知”，
+/// 让普通输入错误看起来像可能已提交的写入并诱发无效重放。
+fn settlement_reason(value: &str) -> Result<String, String> {
+    if !crate::support::text::single_line(value, MAX_SETTLEMENT_REASON_BYTES) {
+        return Err(format!(
+            "--reason 必须是 1–{MAX_SETTLEMENT_REASON_BYTES} 字节、首尾无空白且不含控制字符的文本"
+        ));
+    }
+    Ok(value.to_owned())
 }

@@ -26,8 +26,14 @@ pub(crate) enum WalCommand {
         /// 归档命令写入的同一暂存目录。
         #[arg(long, value_name = "DIR")]
         staging_dir: PathBuf,
-        /// 单次运行的总预算（秒）；到期保留未处理文件并退出非零。
-        #[arg(long, value_name = "SECONDS", default_value_t = 300)]
+        /// 单次运行的总预算（秒，1–3600）；到期保留未处理文件并退出非零。大密文可按
+        /// ops 文档调高，超出范围在参数层拒绝而不是静默截断。
+        #[arg(
+            long,
+            value_name = "SECONDS",
+            default_value_t = 300,
+            value_parser = clap::value_parser!(u64).range(1..=3600)
+        )]
         budget_seconds: u64,
     },
     /// 每周物理基础备份：pg_basebackup 流式 zstd 压缩 + age 公钥加密后写入暂存目录。

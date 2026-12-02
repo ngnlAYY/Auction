@@ -28,9 +28,15 @@ pub(super) async fn clean(
         let Some(run_id) = receipt_id(&name) else {
             continue;
         };
-        let receipt = journal.receipts.read(&name).and_then(|bytes| {
-            serde_json::from_slice::<RunReceipt>(&bytes).context("解析已完成回执失败")
-        });
+        let receipt = match journal.receipts.read(&name) {
+            Ok(bytes) => serde_json::from_slice::<RunReceipt>(&bytes).context("解析已完成回执失败"),
+            // 只有内容无效（超限、非 UTF-8 等）才是回执损坏；权限或 IO 故障必须上报，
+            // 否则一次可恢复的读取失败会被记成永久无效回执并永久跳过清理。
+            Err(error) if super::journal::is_invalid_data(&error) => Err(error),
+            Err(error) => {
+                return Err(error).with_context(|| format!("读取已完成回执失败：{name}"));
+            }
+        };
         let receipt = match receipt {
             Ok(receipt) if receipt.format == FORMAT && receipt.run_id == run_id => receipt,
             _ => {
@@ -67,6 +73,15 @@ pub(super) async fn clean(
             current.cleanup.skip(&name, "archive_name_or_verification_invalid");
             continue;
         }
+        // 范围 sidecar/bundle 名称来自回执，随后会用于按身份删除；必须与 archive 名派生值
+        // 一致，否则被篡改的回执能把别次运行的保留文件指成删除目标、绕过保留份数。
+        if let Some(scope) = archive.scope.as_ref()
+            && (scope.sidecar_file_name != super::super::scope::sidecar_file_name(&expected)
+                || scope.bundle_file_name != super::super::scope::bundle_file_name(&expected))
+        {
+            current.cleanup.skip(&name, "scope_name_invalid");
+            continue;
+        }
         candidates.insert(expected, receipt);
     }
 
@@ -88,6 +103,9 @@ pub(super) async fn clean(
             || name == STAGING_DIRECTORY
             || name == current_name
             || name == current_manifest
+            // 范围证据（sidecar、bundle、常驻锁）不属于调度备份目录项，必须与保留清理
+            // 的枚举口径一致，否则每次成功运行都会把自己的证据记成异常跳过项。
+            || super::super::scope::is_scope_artifact_name(name)
         {
             continue;
         }

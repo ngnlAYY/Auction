@@ -139,7 +139,7 @@ pub(super) async fn run(options: SetupOptions) -> anyhow::Result<()> {
 #[cfg(test)]
 #[cfg(feature = "web-embed")]
 mod tests {
-    use std::{fs, io::ErrorKind, path::Path, time::Duration};
+    use std::{fs, io::ErrorKind, os::unix::fs::PermissionsExt, path::Path, time::Duration};
 
     use auction_setup::FirstRunPolicy;
     use tokio::{
@@ -164,8 +164,16 @@ mod tests {
         let index =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(directory).join("index.html");
         let expected = fs::read(index).expect("请先构建所选技术栈的 Admin 入口");
+        // 首次设置要求 output_dir 的父目录归当前账号（或 root）且禁止 group/other 写入；
+        // temp_dir() 通常是 0o1777 的 /tmp，会被 `run_first_run` 直接拒绝，因此在临时目录
+        // 下另建一个私有 0700 父目录，并把 output_dir 放在它下面。
+        let private_parent = std::env::temp_dir()
+            .join(format!("auction-setup-test-{}", uuid::Uuid::new_v4().simple()));
+        fs::create_dir(&private_parent).expect("创建首次设置测试父目录");
+        fs::set_permissions(&private_parent, fs::Permissions::from_mode(0o700))
+            .expect("收紧首次设置测试父目录权限");
         let options = SetupOptions {
-            output_dir: std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()),
+            output_dir: private_parent.join("config"),
             control_group: "auction".to_owned(),
             control_uid: 1000,
         };
@@ -204,6 +212,7 @@ mod tests {
             )),
             "{headers}"
         );
+        let _ = fs::remove_dir_all(&private_parent);
         Ok(())
     }
 }

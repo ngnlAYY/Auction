@@ -26,7 +26,7 @@ pub(crate) mod extract;
 mod sidecar;
 mod temporary;
 
-pub(crate) use sidecar::ScopeSidecar;
+pub(crate) use sidecar::{ScopeSidecar, bundle_file_name, sidecar_file_name};
 
 /// 写入备份回执的范围投影；只含摘要与规模，可在后续异机阶段核对原文件。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -298,7 +298,7 @@ fn recover_scope_pair_blocking(
         let temporary_bundle =
             output_dir.join(format!(".{archive_name}.scope.bundle.{id}.partial"));
         let candidate = (|| -> anyhow::Result<_> {
-            let (record, _) = sidecar::read_staged(&temporary_sidecar)?;
+            let (record, _) = sidecar::read_staged(&temporary_sidecar, &sidecar_path)?;
             let expected_bundle = record.validate(&sidecar_path, archive_name)?;
             if record.age_recipient_sha256 != recipient_sha256 {
                 anyhow::bail!("待恢复的备份范围 sidecar 与当前 age 收件人不一致");
@@ -351,7 +351,7 @@ fn recover_scope_pair_blocking(
         {
             anyhow::bail!("待恢复的备份范围密文与 sidecar 不一致：{}", expected_bundle.display());
         }
-        let _staged_sidecar = files::open_private_regular(&temporary_sidecar)?;
+        let _staged_sidecar = sidecar::open_staged(&temporary_sidecar, &sidecar_path)?;
         if let Err(error) = fs::hard_link(&temporary_sidecar, &sidecar_path)
             && error.kind() != std::io::ErrorKind::AlreadyExists
         {
@@ -372,9 +372,12 @@ fn recover_scope_pair_blocking(
         }
     }
     if path_exists(&bundle_path)? {
-        let metadata = files::open_private_regular(&bundle_path)?.metadata()?;
-        if metadata.nlink() != 1 || metadata.mode() & 0o077 != 0 {
-            anyhow::bail!("未配对的备份范围密文不符合临时文件策略：{}", bundle_path.display());
+        // 不能先用 open_private_regular：它把 nlink != 1 直接报成“私有文件…”并提前失败，
+        // 掩盖这里要区分的“孤立暂存密文仍是配对发布的硬链接”。显式核对属主/权限后再判断链接数。
+        let metadata = files::open_regular(&bundle_path)?.metadata()?;
+        validate_scope_file_metadata(&metadata, &bundle_path)?;
+        if metadata.nlink() != 1 {
+            anyhow::bail!("未配对的备份范围密文不是单链接临时文件：{}", bundle_path.display());
         }
         // sidecar 存在说明这不是孤立暂存，而是无法通过核验的已发布配对；删除密文会破坏
         // 最后的证据，交给调用方保留原核验错误并停止，不在这里删除。
@@ -425,14 +428,28 @@ pub(crate) async fn verify(
         Err(error) => return Err(error),
     };
     let bundle_path = sidecar.validate(&sidecar_path, archive_file_name)?;
-    let metadata = crypto::open_plain(&bundle_path)?.metadata()?;
+    // 大小与摘要在同一个已校验的描述符上取得：按路径重新打开会重新解析祖先，目录项在两次
+    // 打开之间被替换时会用另一份字节的摘要通过校验。
+    let bundle_file = crypto::open_plain(&bundle_path)?;
+    let metadata = bundle_file.metadata().context("读取范围文件元数据失败")?;
     if metadata.len() != sidecar.bundle_bytes {
         anyhow::bail!("备份范围密文大小与 sidecar 不一致：{}", bundle_path.display());
     }
-    if sha256_file(&bundle_path).await? != sidecar.bundle_sha256 {
+    let (actual_sha256, read_bytes) = sha256_reader(&bundle_file)
+        .with_context(|| format!("读取备份范围密文失败：{}", bundle_path.display()))?;
+    if read_bytes != sidecar.bundle_bytes || actual_sha256 != sidecar.bundle_sha256 {
         anyhow::bail!("备份范围密文 SHA-256 与 sidecar 不一致：{}", bundle_path.display());
     }
     Ok(Some(VerifiedScope { sidecar, sidecar_path, sidecar_sha256, bundle_path }))
+}
+
+/// 输出目录中的范围证据文件（sidecar、密文字节与常驻锁）不属于调度备份的目录项。
+/// 保留清理必须按同一口径跳过它们，否则每次运行都会把自己的 sidecar/bundle/锁记成
+/// `not_a_completed_scheduled_backup`，且 `skipped_count` 随历史运行无界增长。
+pub(crate) fn is_scope_artifact_name(name: &str) -> bool {
+    name.ends_with(sidecar::SIDECAR_SUFFIX)
+        || name.ends_with(sidecar::BUNDLE_SUFFIX)
+        || (name.starts_with('.') && name.ends_with(".scope.lock"))
 }
 
 /// sidecar 是否存在只由文件缺失区分；其他读取错误必须失败关闭。
@@ -448,7 +465,7 @@ pub(crate) fn is_not_found(error: &anyhow::Error) -> bool {
 mod tests {
     use std::{
         fs,
-        os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+        os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
         path::{Path, PathBuf},
     };
 
@@ -673,5 +690,58 @@ mod tests {
         // 没有 sidecar 的旧恢复点按无范围处理。
         fs::remove_file(&sidecar_path).expect("删除");
         assert!(verify(&archive, "scheduled.dump").await.expect("校验").is_none());
+    }
+
+    #[test]
+    fn runtime_config_sources_accept_managed_0640_files() {
+        let tree = TempDir::new("modes");
+        let role = tree.file("config/worker.toml", b"db = 1");
+        fs::set_permissions(&role, fs::Permissions::from_mode(0o640)).expect("权限");
+        let plan = Plan {
+            sources: vec![SourceSpec::Files {
+                kind: SourceKind::RuntimeConfig,
+                paths: vec![role.clone()],
+            }],
+            max_files: 4,
+            maximum_total_bytes: 1024 * 1024,
+        };
+        let collected = collect::collect(&plan).expect("0640 是受管运行配置的标准权限");
+        assert_eq!(collected.artifacts.len(), 1);
+        // group 可写仍属不安全来源，不能因为放宽到 0640 而放过。
+        fs::set_permissions(&role, fs::Permissions::from_mode(0o660)).expect("权限");
+        assert!(collect::collect(&plan).is_err());
+    }
+
+    #[tokio::test]
+    async fn recovery_finishes_pair_published_before_cleanup() {
+        let tree = TempDir::new("publish-crash");
+        let archive = tree.file("scheduled.dump", b"dump");
+        let bundle_bytes = b"age-ciphertext-bytes";
+        let id = "11111111-1111-4111-8111-111111111111";
+        let bundle_temporary =
+            tree.write_private(&format!(".scheduled.dump.scope.bundle.{id}.partial"), bundle_bytes);
+        let bundle_path = tree.0.join(sidecar::bundle_file_name("scheduled.dump"));
+        fs::hard_link(&bundle_temporary, &bundle_path).expect("发布密文");
+        let record = sidecar(&bundle_path, bundle_bytes.len() as u64);
+        let sidecar_temporary = tree.write_private(
+            &format!(".scheduled.dump.scope.{id}.partial"),
+            &record.to_bytes().expect("序列化"),
+        );
+        let sidecar_path = tree.0.join(sidecar::sidecar_file_name("scheduled.dump"));
+        fs::hard_link(&sidecar_temporary, &sidecar_path).expect("发布 sidecar");
+
+        // 崩溃现场：两个已发布文件都仍带着未清理的第二个硬链接。
+        let summary = super::recover_scope_pair(
+            &tree.0,
+            &archive,
+            "scheduled.dump",
+            &record.age_recipient_sha256,
+        )
+        .await
+        .expect("恢复")
+        .expect("已发布配对");
+        assert_eq!(summary.bundle_sha256, record.bundle_sha256);
+        assert!(!bundle_temporary.exists(), "恢复后不得留下暂存密文");
+        assert!(!sidecar_temporary.exists(), "恢复后不得留下暂存 sidecar");
     }
 }

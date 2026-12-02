@@ -232,6 +232,7 @@ impl DrillReceipt {
         let migration_finished =
             self.migration.finished_at.context("迁移演练回执缺少迁移完成时间")?;
         let drill_finished = self.finished_at.context("迁移演练回执缺少演练完成时间")?;
+        let mut latest_probe: Option<Timestamp> = None;
         for (role, probe) in [
             ("worker", &self.readiness.worker),
             ("admin", &self.readiness.admin),
@@ -240,6 +241,7 @@ impl DrillReceipt {
             let Some(checked_at) = probe.checked_at else {
                 anyhow::bail!("迁移演练回执的 {role} readiness 缺少检查时间");
             };
+            latest_probe = Some(latest_probe.map_or(checked_at, |latest| latest.max(checked_at)));
             if probe.result != "passed"
                 || checked_at < migration_finished
                 || checked_at > drill_finished
@@ -252,6 +254,12 @@ impl DrillReceipt {
             if probe.http_status != Some(200) {
                 anyhow::bail!("迁移演练回执的 {role} readiness 未记录 HTTP 200");
             }
+        }
+        // 就绪时刻是最后一个角色通过探针的时间；让它早于全部探针，就能在不改变任何探针
+        // 时间的情况下缩短由 `ready_at` 派生的停机窗口下限。
+        let ready_at = self.downtime.ready_at.context("迁移演练回执缺少停机就绪时间")?;
+        if latest_probe.is_some_and(|latest| latest > ready_at) {
+            anyhow::bail!("迁移演练回执的停机就绪时刻早于 readiness 探针时间");
         }
         if self.readiness.budget_seconds_per_role <= 0 {
             anyhow::bail!("迁移演练回执的 readiness 预算无效");
@@ -289,6 +297,13 @@ impl DrillReceipt {
                 }
                 _ => anyhow::bail!("迁移演练回执缺少完整的停机时间线"),
             };
+        // 停机窗口驱动保护窗口下限，必须落在演练自身的执行区间内；否则回执可以声明一段
+        // 早于演练开始或晚于演练结束的“停机”，在不触动其他字段的情况下缩短窗口。
+        let drill_started = self.started_at.context("迁移演练回执缺少开始时间")?;
+        let drill_finished = self.finished_at.context("迁移演练回执缺少完成时间")?;
+        if started < drill_started || ready > drill_finished {
+            anyhow::bail!("迁移演练回执的停机时间线超出演练起止时间");
+        }
         let measured = self.downtime.measured_seconds;
         let estimated = self.downtime.estimated_seconds;
         if measured.is_none() && estimated.is_none() {

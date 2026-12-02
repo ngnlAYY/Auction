@@ -11,7 +11,7 @@ use super::manifest::{FORMAT, manifest_file_name};
 use super::{BackupManifest, libpq, schema_version, scope};
 use crate::app::{print_json, progress};
 use crate::config_dir::ConfigDir;
-use crate::support::digest::{sha256_bytes, sha256_file};
+use crate::support::digest::{sha256_bytes, sha256_open_file};
 use crate::support::files;
 
 pub(super) async fn run(
@@ -69,11 +69,19 @@ pub(crate) async fn create_backup(
                 anyhow::bail!("备份期间 schema 版本从 {before} 变为 {after}，archive 已丢弃");
             }
             archive.sync_all().context("同步 archive 失败")?;
+            // 摘要与已通过 `list_archive` 的描述符绑定：按路径重开会在两次解析之间把目录项
+            // 换成另一份字节，使发布的摘要不再描述已核验的归档。
+            let archive_size = archive.metadata().context("读取 archive 元数据失败")?.len();
+            let (archive_sha256, hashed_bytes) =
+                sha256_open_file(archive.try_clone().context("复制 archive 句柄失败")?).await?;
+            if hashed_bytes != archive_size {
+                anyhow::bail!("archive 在摘要读取期间大小变化，已丢弃");
+            }
             let manifest = BackupManifest {
                 format: FORMAT.to_owned(),
                 archive_file_name: archive_name.to_owned(),
                 database_name_sha256: sha256_bytes(database.as_bytes()),
-                archive_sha256: sha256_file(&temporary).await?,
+                archive_sha256,
                 schema_version: before,
                 created_at: Timestamp::now(),
             };

@@ -65,6 +65,7 @@ impl ArchiveManifest {
         ) || !cipher_digest_valid(&self.format, self.cipher_sha256.as_deref())
             || self.segment_name != segment
             || !valid_segment_name(&self.segment_name)
+            || self.source_bytes == 0
             || self.cipher_bytes == 0
         {
             anyhow::bail!("WAL 归档 manifest 的格式、段名或长度字段无效：{segment}");

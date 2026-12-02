@@ -361,7 +361,7 @@ mod tests {
         }
     }
 
-    const RECIPIENT: &str = "age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq";
+    const RECIPIENT: &str = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p";
     const SEGMENT: &str = "000000010000000000000001";
 
     fn copy_tool() -> Tool {

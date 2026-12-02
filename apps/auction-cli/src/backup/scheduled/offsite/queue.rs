@@ -38,7 +38,9 @@ impl State {
                 }
             }
         }
-        queue.sort_by_key(|item| (item.started_at, item.run_id));
+        // 总预算有限时先取得最新恢复点；只试一次 `current` 之后的重试顺序也必须与之一致，
+        // 否则预算耗尽时留下未上传的正是最新的恢复点。
+        queue.sort_by_key(|item| std::cmp::Reverse((item.started_at, item.run_id)));
         Ok(queue)
     }
 

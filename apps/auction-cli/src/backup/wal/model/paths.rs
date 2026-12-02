@@ -18,24 +18,64 @@ use crate::support::files;
 pub(crate) fn valid_segment_name(name: &str) -> bool {
     let bytes = name.as_bytes();
     match bytes.len() {
-        24 => bytes.iter().all(u8::is_ascii_hexdigit),
-        16 => name.ends_with(".history") && bytes[..8].iter().all(u8::is_ascii_hexdigit),
+        24 => bytes.iter().all(|byte| is_uppercase_hex(*byte)),
+        16 => name.ends_with(".history") && bytes[..8].iter().all(|byte| is_uppercase_hex(*byte)),
         40 => {
             name.ends_with(".backup")
                 && bytes[24] == b'.'
-                && bytes[25..33].iter().all(u8::is_ascii_hexdigit)
-                && bytes[..24].iter().all(u8::is_ascii_hexdigit)
+                && bytes[25..33].iter().all(|byte| is_uppercase_hex(*byte))
+                && bytes[..24].iter().all(|byte| is_uppercase_hex(*byte))
         }
         _ => false,
     }
 }
 
-/// 与配置校验同一形状：62 字节、`age1` 前缀、bech32 字符集；私钥不进入服务器。
+/// PostgreSQL 的段名、偏移与时间线只用大写十六进制（`%X`）；小写名称不是本机归档产生的，
+/// 放进暂存目录只会成为无法被 PostgreSQL 重放的伪造项。
+fn is_uppercase_hex(byte: u8) -> bool {
+    matches!(byte, b'0'..=b'9' | b'A'..=b'F')
+}
+
+/// age 收件人：62 字节、`age1` 前缀、bech32 字符集，并且校验和有效。配置校验只查形状；
+/// 这里是进入 `age` 前的最后一道门：放行一个字符的笔误会让每次 `wal archive` 都失败，
+/// pg_wal 持续增长直到磁盘耗尽。
 pub(crate) fn valid_recipient(recipient: &str) -> bool {
     let bytes = recipient.as_bytes();
     bytes.len() == 62
         && recipient.starts_with("age1")
         && bytes[4..].iter().all(|byte| BECH32.contains(byte))
+        && bech32_checksum_valid("age", &recipient[4..])
+}
+
+/// bech32 多项式校验（BIP-173）：`data` 含末尾 6 个校验字符；age 收件人使用标准 bech32。
+fn bech32_checksum_valid(hrp: &str, data: &str) -> bool {
+    let mut chk: u32 = 1;
+    for byte in hrp.bytes() {
+        chk = bech32_step(chk, byte >> 5);
+    }
+    chk = bech32_step(chk, 0);
+    for byte in hrp.bytes() {
+        chk = bech32_step(chk, byte & 0x1f);
+    }
+    for character in data.bytes() {
+        let Some(index) = BECH32.iter().position(|candidate| *candidate == character) else {
+            return false;
+        };
+        chk = bech32_step(chk, index as u8);
+    }
+    chk == 1
+}
+
+fn bech32_step(chk: u32, value: u8) -> u32 {
+    const GENERATOR: [u32; 5] = [0x3b6a_57b2, 0x2650_8e6d, 0x1ea1_19fa, 0x3d42_33dd, 0x2a14_62b3];
+    let top = chk >> 25;
+    let mut chk = ((chk & 0x01ff_ffff) << 5) ^ u32::from(value);
+    for (index, generator) in GENERATOR.iter().enumerate() {
+        if (top >> index) & 1 == 1 {
+            chk ^= generator;
+        }
+    }
+    chk
 }
 
 pub(crate) fn cipher_path(directory: &Path, segment: &str) -> PathBuf {
@@ -48,6 +88,49 @@ pub(crate) fn manifest_path(directory: &Path, segment: &str) -> PathBuf {
 
 pub(crate) fn wal_upload_path(directory: &Path, segment: &str) -> PathBuf {
     directory.join(format!("{segment}{WAL_UPLOAD_SUFFIX}"))
+}
+
+/// 超过保留时长的旧 WAL 上传证据路径。上传成功后回执永久保留会让暂存目录随历史线性增长，
+/// 而 `staged`/告警扫描每次都要枚举整目录；这里按 mtime 判定，不读取内容。PostgreSQL 不会
+/// 重试这么久以前的段，删除其回执不会让已归档段重新加密。
+pub(crate) fn wal_upload_retention_plan(
+    directory: &Path,
+    retention_seconds: u64,
+) -> anyhow::Result<Vec<PathBuf>> {
+    let now = SystemTime::now();
+    let retention = std::time::Duration::from_secs(retention_seconds);
+    let mut stale = Vec::new();
+    for entry in fs::read_dir(directory)
+        .with_context(|| format!("枚举暂存目录失败：{}", directory.display()))?
+    {
+        let entry =
+            entry.with_context(|| format!("读取暂存目录项失败：{}", directory.display()))?;
+        let file_name = entry.file_name();
+        let Some(file_name) = file_name.to_str() else { continue };
+        if !file_name.ends_with(WAL_UPLOAD_SUFFIX) {
+            continue;
+        }
+        let path = entry.path();
+        let metadata = match fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                return Err(error)
+                    .with_context(|| format!("读取 WAL 上传证据属性失败：{}", path.display()));
+            }
+        };
+        // 符号链接与特殊文件不进入清理计划，交给分类扫描报告。
+        if !metadata.is_file() {
+            continue;
+        }
+        let modified = metadata
+            .modified()
+            .with_context(|| format!("读取 WAL 上传证据时间失败：{}", path.display()))?;
+        if now.duration_since(modified).unwrap_or_default() >= retention {
+            stale.push(path);
+        }
+    }
+    Ok(stale)
 }
 
 /// 基础备份 ID 固定为 `base-YYYYMMDDTHHMMSSZ`；只从 UTC 时刻派生，不含路径分隔符。

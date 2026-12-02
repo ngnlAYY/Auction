@@ -241,6 +241,89 @@ pub(crate) fn staged(directory: &Path) -> anyhow::Result<StagedScan> {
     Ok(scan)
 }
 
+/// 元数据级扫描结果：告警证据只需要数量与最老归档时刻，不重算密文摘要。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct StagedSummary {
+    /// 已发布 manifest、等待上传且没有上传证据的段数量。
+    pub(crate) ready: usize,
+    /// 这些段中最老的归档时刻（UNIX 秒）；没有待上传段时为 None。
+    pub(crate) oldest_archived_unix_seconds: Option<u64>,
+    /// 无法解析或长度不一致的暂存项数量。
+    pub(crate) invalid: usize,
+}
+
+/// 与 `staged` 共用命名、配对与 manifest 校验规则，但只读 manifest 与文件元数据，不读取
+/// 密文内容。上传器每 5 分钟一次、告警反复运行，积压最大时完整摘要最昂贵，因此证据路径
+/// 使用这一轻量扫描；已有 `<段名>.wal-upload.json` 的段视为已上传，不计入积压。
+pub(crate) fn staged_summary(directory: &Path) -> anyhow::Result<StagedSummary> {
+    let mut segments = Vec::new();
+    for entry in fs::read_dir(directory)
+        .with_context(|| format!("枚举暂存目录失败：{}", directory.display()))?
+    {
+        let entry =
+            entry.with_context(|| format!("读取暂存目录项失败：{}", directory.display()))?;
+        let file_name = entry.file_name();
+        let Some(file_name) = file_name.to_str() else { continue };
+        if base_id_from_file_name(file_name).is_some() {
+            continue;
+        }
+        let segment = file_name
+            .strip_suffix(CIPHER_SUFFIX)
+            .or_else(|| file_name.strip_suffix(MANIFEST_SUFFIX));
+        let Some(segment) = segment else { continue };
+        if valid_segment_name(segment) {
+            segments.push(segment.to_owned());
+        }
+    }
+    segments.sort();
+    segments.dedup();
+
+    let mut summary = StagedSummary::default();
+    for segment in segments {
+        // 上传器先写回执再删本地文件；只删了一半时回执仍是权威的“已上传”证明。
+        if regular_or_none(&wal_upload_path(directory, &segment))?.is_some() {
+            continue;
+        }
+        let cipher = cipher_path(directory, &segment);
+        let manifest = manifest_path(directory, &segment);
+        let cipher_metadata = match open_staged(&cipher)? {
+            StagedOpen::File(file) => file.metadata().context("读取 WAL 密文元数据失败")?,
+            StagedOpen::Missing => continue,
+            StagedOpen::Invalid(_) => {
+                summary.invalid += 1;
+                continue;
+            }
+        };
+        match &open_staged(&manifest)? {
+            StagedOpen::File(_) => {}
+            StagedOpen::Missing => continue,
+            StagedOpen::Invalid(_) => {
+                summary.invalid += 1;
+                continue;
+            }
+        }
+        let Ok(record) = read_manifest(&manifest).and_then(|record| {
+            record.validate(&segment)?;
+            Ok(record)
+        }) else {
+            summary.invalid += 1;
+            continue;
+        };
+        if cipher_metadata.len() != record.cipher_bytes {
+            summary.invalid += 1;
+            continue;
+        }
+        summary.ready += 1;
+        // 水位取全体暂存段里最早的归档时刻：它是“最老积压”的年龄起点。
+        summary.oldest_archived_unix_seconds = Some(
+            summary.oldest_archived_unix_seconds.map_or(record.archived_unix_seconds, |oldest| {
+                oldest.min(record.archived_unix_seconds)
+            }),
+        );
+    }
+    Ok(summary)
+}
+
 /// 有界读取基础备份 manifest；拒绝符号链接、特殊文件与超出上限的输入。
 pub(in crate::backup::wal) fn read_base_manifest(path: &Path) -> anyhow::Result<BaseManifest> {
     let bytes = files::read_bounded(path, MAX_MANIFEST_BYTES)?;

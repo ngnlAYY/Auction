@@ -6,8 +6,7 @@
 
 use std::path::Path;
 
-use super::model::paths::require_staging_dir;
-use super::model::scan::staged;
+use super::model::{require_staging_dir, staged_summary};
 
 /// 尚未上传的 WAL 段水位。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,17 +28,15 @@ pub(crate) fn staged_wal_facts(
     now_unix_seconds: u64,
 ) -> anyhow::Result<StagedWalFacts> {
     require_staging_dir(directory)?;
-    let scan = staged(directory)?;
-    let mut oldest = 0_u64;
-    for item in &scan.ready {
-        let archived = item.record.archived_unix_seconds;
-        let age = now_unix_seconds.saturating_sub(archived);
-        oldest = oldest.max(age);
-    }
+    // 元数据级扫描：不重算密文摘要；已有上传证据的段不算积压。
+    let summary = staged_summary(directory)?;
+    let oldest = summary
+        .oldest_archived_unix_seconds
+        .map_or(0, |archived| now_unix_seconds.saturating_sub(archived));
     Ok(StagedWalFacts {
-        staged_segments: i64::try_from(scan.ready.len()).unwrap_or(i64::MAX),
+        staged_segments: i64::try_from(summary.ready).unwrap_or(i64::MAX),
         oldest_staged_age_seconds: i64::try_from(oldest).unwrap_or(i64::MAX),
-        invalid_entries: i64::try_from(scan.invalid.len()).unwrap_or(i64::MAX),
+        invalid_entries: i64::try_from(summary.invalid).unwrap_or(i64::MAX),
     })
 }
 
