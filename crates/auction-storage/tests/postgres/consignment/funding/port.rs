@@ -1,4 +1,4 @@
-//! 经 `ConsignmentFundingStore` 端口驱动资金写口：委托后金额规则（P = S + F）、世界与收款腿互校与命令
+//! 经 `ConsignmentFundingStore` 端口驱动资金写端：委托后金额规则（P = S + F）、世界与收款腿互校与命令
 //! 幂等仍生效；现金腿与退款转换的订单阶段事件与资金事实同事务、重放不重复追加；本金争槽一成一冲突。
 
 use std::time::Duration;

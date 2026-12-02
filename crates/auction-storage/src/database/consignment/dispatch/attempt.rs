@@ -3,9 +3,9 @@
 //! 保护不变量 2、4、5：每个投递至多一条成功起写（`delivery_send_attempts` 的存在即起写事实），
 //! 起写事务在投递行锁下复验当前 claim、fence 与锁后时钟，旧 fence 与过租只得到确定拒绝，
 //! 已起写的投递无论新 fence、新命令 ID 还是重放都只得到“已提交”，永远不再产生 POST 许可。
-//! 锁序照全局顺序：命令锁与规范实物会话锁之后，先锁挂单与 position，再锁
-//! active 凭据、受益用户、投递，最后锁履约行；写序与既有拍卖的 `persist_sending` 同构：`claimed→sending` → 追加冻结尝试 →
-//! 审计。寄售另在同事务登记 `consignment_dispatch_attempts`，原件腿并把 position 推进到 `in_transit`。
+//! 锁序见 `docs/contracts/database.md` 的“派发锁序”；写序与既有拍卖的 `persist_sending` 同构：
+//! `claimed→sending` → 追加冻结尝试 → 审计。寄售另在同事务登记 `consignment_dispatch_attempts`，
+//! 原件腿并把 position 推进到 `in_transit`。
 
 use auction_application::consignment::{
     AttemptReceipt, MarkWriteStarted, StartAttempt, StartReceipt, WriteStartOutcome,
