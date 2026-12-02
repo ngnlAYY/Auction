@@ -29,6 +29,7 @@ import {
   purchaseRejectionStatus,
 } from "@auction/contracts/dto/public/consignment/purchase-v2";
 import { ConsignmentUuidSchema } from "@auction/contracts/dto/public/consignment/scalar";
+import { ListingWorldSchema } from "@auction/contracts/dto/public/consignment/states";
 import { MAX_PUBLIC_PAGE_SIZE } from "@auction/contracts/dto/public/pagination";
 import { ApiErrorResponseSchema, apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
@@ -347,7 +348,7 @@ export interface OwnedOrderQuery {
 export function validOwnedOrderQuery(query: OwnedOrderQuery): boolean {
   return (
     (query.role === null || OrderRoleV2Schema.options.includes(query.role)) &&
-    (query.world === null || query.world === "main" || query.world === "isekai") &&
+    (query.world === null || ListingWorldSchema.options.includes(query.world)) &&
     (query.state === null || OrderStateV2Schema.options.includes(query.state)) &&
     Number.isSafeInteger(query.page) &&
     query.page >= 1 &&

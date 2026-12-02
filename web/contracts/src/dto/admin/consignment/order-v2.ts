@@ -17,13 +17,14 @@ import {
   ConsignmentTimestampSchema,
   ConsignmentUuidSchema,
   consignmentTextSchema,
+  LISTING_PRICE_MAX,
   ListingPriceSchema,
 } from "../../public/consignment/scalar";
 import { ListingWorldSchema } from "../../public/consignment/states";
 import { OrderResolveActionSchema } from "./order-resolve";
 
-/** 现金腿金额上限：标价上限十亿再加载体本金 1。 */
-const CASH_AMOUNT_MAX = 1_000_000_001;
+/** 现金腿金额上限：标价上限十亿再加载体本金 1（与 Rust `CASH_AMOUNT_MAX` 同一算式）。 */
+const CASH_AMOUNT_MAX = LISTING_PRICE_MAX + 1;
 
 /** Admin 订单。买家字段与金额只在成交订单出现；不含预约码、装备 key 与原信正文。 */
 export const AdminOrderV2Schema = v.pipe(

@@ -26,6 +26,7 @@ import {
 import type { AdminSessionHost } from "./session";
 import {
   type PreparedJsonCommand,
+  preparedCommandFields,
   prepareJsonCommandOnce,
   sendPreparedJsonWrite,
 } from "./transport";
@@ -142,9 +143,21 @@ export async function addAdminIntake(
   if (!result.ok) {
     return err(writeOutcomeUnknown(invalidResponseError(result.error)));
   }
+  // 回执比对以实际发送的冻结正文为准；入参与正文不符时按未发送失败关闭。
+  const frozen = preparedCommandFields(prepared.value);
+  const frozenStartPrice = frozen?.["start_price"];
+  const frozenPlayerId = frozen?.["player_id"];
   if (
-    result.value.start_price !== startPrice ||
-    result.value.seller_player_id !== rustTrim(playerId)
+    typeof frozenStartPrice !== "number" ||
+    typeof frozenPlayerId !== "string" ||
+    frozenStartPrice !== startPrice ||
+    frozenPlayerId !== playerId
+  ) {
+    return err(writeNotSent("invalid_request"));
+  }
+  if (
+    result.value.start_price !== frozenStartPrice ||
+    result.value.seller_player_id !== rustTrim(frozenPlayerId)
   ) {
     return err(writeOutcomeUnknown("invalid_response"));
   }
@@ -293,6 +306,7 @@ function validEquipmentJsonFields(text: string): boolean {
         return false;
       }
       if (stack.length === 1) {
+        // 表单路径不传 `uniqueRootKeys`：根字段允许重复，按最后一次出现的值判定。
         atRootLevel = decoded.value === "level";
         if (atRootLevel) {
           finalLevelNumber = null;

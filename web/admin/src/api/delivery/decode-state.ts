@@ -46,12 +46,12 @@ export function validSuppressionProjection(value: AdminDeliveryResponse): boolea
     return true;
   }
   // 存储投影只在围栏前失败时派生抑制原因，闭集内的失败码优先于原因码。
-  const projected =
-    value.failure_code !== null && SUPPRESSION_REASONS.includes(value.failure_code)
-      ? value.failure_code
-      : value.reason_code !== null && SUPPRESSION_REASONS.includes(value.reason_code)
-        ? value.reason_code
-        : null;
+  let projected: string | null = null;
+  if (value.failure_code !== null && SUPPRESSION_REASONS.includes(value.failure_code)) {
+    projected = value.failure_code;
+  } else if (value.reason_code !== null && SUPPRESSION_REASONS.includes(value.reason_code)) {
+    projected = value.reason_code;
+  }
   return (
     value.status === "failed" &&
     value.sending_at === null &&
@@ -236,7 +236,8 @@ export function validStateFields(
     value.external_reference === null &&
     !value.take_required &&
     value.returned_mail_id === null &&
-    (claimedAt === null || (!isZeroDeliveryTime(claimedAt) && claimedAt >= createdAt)) &&
+    (claimedAt === null ||
+      (!isZeroDeliveryTime(claimedAt) && claimedAt >= createdAt && claimedAt <= updatedAt)) &&
     completedAt !== null &&
     !isZeroDeliveryTime(completedAt) &&
     completedAt >= createdAt &&

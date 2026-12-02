@@ -14,6 +14,7 @@ import {
 
 const COMMANDS = "/api/v2/me/consignment/commands";
 const RECEIPT_INTEGERS = [
+  ["data", "schema_version"],
   ["data", "listing_version"],
   ["data", "contract_version"],
   ["data", "price"],

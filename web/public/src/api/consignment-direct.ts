@@ -22,7 +22,11 @@ import {
   decodePrivateResponse,
   validConsignmentUuid,
 } from "./consignment-private";
-import { consignmentReceiptMatches, consignmentWriteRejected } from "./consignment-write";
+import {
+  consignmentReceiptMatches,
+  consignmentWriteRejected,
+  EQUIPMENT_URL_MAX_BYTES,
+} from "./consignment-write";
 
 const DIRECT_LISTINGS = "/api/v1/consignment/direct-listings";
 const DIRECT_COMMANDS = "/api/v1/consignment/direct-commands";
@@ -50,6 +54,9 @@ async function requestDirect<T>(
   let dispatched = false;
   const sent = await sendRequest((requestSignal) => {
     if (requestSignal.aborted) return err({ kind: "network", status: null });
+    // 先序列化再置位：序列化失败时请求根本没机会到达 fetch，命令仍是未发送。
+    const body = request.method === "GET" ? null : JSON.stringify(request.body);
+    // 共享传输在构建成功后同步调用 fetch；此后任何异常都不能证明命令未到达。
     dispatched = true;
     const headers = { Accept: "application/json" };
     return ok({
@@ -59,19 +66,23 @@ async function requestDirect<T>(
         credentials: "same-origin",
         cache: "no-store",
         redirect: "error",
-        ...(request.method === "GET"
+        ...(body === null
           ? { headers }
           : {
               headers: { ...headers, "content-type": "application/json" },
-              body: JSON.stringify(request.body),
+              body,
             }),
       },
     });
-  }, signal);
+  }, signal).catch(() => null);
+  if (sent === null) {
+    // 构建或观测回调抛出异常时没有可信外壳：已派发的写入保持结果不确定，未派发的仍是未发送。
+    return dispatched ? err({ status: 0, code: "invalid_response" }) : err(COMMAND_NOT_SENT);
+  }
   if (!dispatched) return err(COMMAND_NOT_SENT);
   if (signal.aborted) return err({ status: 0, code: "network_error" });
   return sent.ok
-    ? decodePrivateResponse(sent.value, status, request.method, schema, integerPaths)
+    ? decodePrivateResponse(sent.value, status, schema, integerPaths)
     : err({
         status: sent.error.kind === "network" ? (sent.error.status ?? 0) : 0,
         code: transportErrorCode(sent.error),
@@ -99,7 +110,7 @@ export async function registerDirectListing(
         : { status: 400, code: "invalid_command_id" },
     );
   }
-  if (utf8ByteLength(decoded.value.equipment_url) > 2048) {
+  if (utf8ByteLength(decoded.value.equipment_url) > EQUIPMENT_URL_MAX_BYTES) {
     return err({ status: 400, code: "invalid_equipment_url" });
   }
   const result = await requestDirect(

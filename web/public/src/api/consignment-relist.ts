@@ -141,11 +141,16 @@ export async function relistConsignmentListing(
     },
   );
   if (!dispatched) return err(COMMAND_NOT_SENT);
-  if (signal.aborted) return err({ status: 0, code: "network_error" });
+  if (signal.aborted) {
+    // 已收到的 401 是权威证据，即使调用方随后取消也必须补发这次观察。
+    if (unauthorized) observePublicSessionFailure(401, "unauthenticated", userId);
+    return err({ status: 0, code: "network_error" });
+  }
   const result = sent.ok
     ? decodeRelist(sent.value)
     : err({
-        status: sent.error.kind === "network" ? (sent.error.status ?? 0) : 0,
+        // 响应头已到但正文断流时没有可信错误外壳：状态归一为未知，命令结果保持不确定。
+        status: 0,
         code: transportErrorCode(sent.error),
       });
   if (!result.ok) {

@@ -46,19 +46,20 @@ export const ClosedReasonSchema = v.picklist([
   "admin_delisted",
 ]);
 
-/** 到期原因保留发生到期的活动状态。 */
-export const EXPIRY_SOURCE_STATE = {
-  lookup_deadline: "resolving",
-  display_expired: "displayed",
-  deposit_expired: "awaiting_deposit",
-} satisfies Record<string, ListingState>;
-
 /** 安全到期原因。 */
 export const ExpiredReasonSchema = v.picklist([
   "lookup_deadline",
   "display_expired",
   "deposit_expired",
 ]);
+
+/** 到期原因保留发生到期的活动状态。键集绑定 `ExpiredReasonSchema`：新增到期原因而漏配
+ * 来源状态时，`satisfies` 会编译失败，下游的模式一致性检查不会静默跳过。 */
+export const EXPIRY_SOURCE_STATE = {
+  lookup_deadline: "resolving",
+  display_expired: "displayed",
+  deposit_expired: "awaiting_deposit",
+} satisfies Record<v.InferOutput<typeof ExpiredReasonSchema>, ListingState>;
 
 /** 已取得安全快照后产生的拒挂原因。 */
 export const IneligibleReasonSchema = v.picklist([

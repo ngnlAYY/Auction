@@ -9,7 +9,8 @@ export const PublicLotWatchResponseSchema = struct({
   watched: v.boolean(),
   /** 历史兼容占位，恒为 mm；实际渠道由账号警告偏好决定。 */
   channel: v.string(),
-  version: integer,
+  // CAS 版本正数递增；0 或负数不是权威版本（缺项表示 version 0 由调用方另行判定）。
+  version: v.pipe(integer, v.minValue(1)),
 });
 
 export type PublicLotWatchResponse = v.InferOutput<typeof PublicLotWatchResponseSchema>;

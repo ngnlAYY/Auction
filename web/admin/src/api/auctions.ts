@@ -36,6 +36,7 @@ import { validate as validatePagination, validPageEcho } from "./pagination";
 import type { AdminSessionHost } from "./session";
 import {
   type PreparedJsonCommand,
+  preparedCommandFields,
   prepareJsonCommandOnce,
   sendGet,
   sendPreparedJsonWrite,
@@ -178,6 +179,10 @@ export async function createAdminAuction(
   if (!prepared.ok) {
     return err(prepared.error);
   }
+  // 回执核对的唯一来源是实际发送的冻结正文；入参与之不符时不能发送，也不能误判成功写入。
+  if (preparedCommandFields(prepared.value)?.["auction_id"] !== auctionId) {
+    return err(writeNotSent("invalid_request"));
+  }
   const response = await sendPreparedJsonWrite(
     host,
     { url: "/api/v1/admin/auctions", method: "POST", endpoint: "general" },
@@ -261,6 +266,16 @@ export async function updateAdminAuctionSchedule(
   if (!prepared.ok) {
     return err(prepared.error);
   }
+  // 入参与冻结正文必须一致；此后回执比对用的值就是实际发送的值。
+  const frozen = preparedCommandFields(prepared.value);
+  if (
+    frozen?.["preview_scheduled_at"] !== previewScheduledAt ||
+    frozen["scheduled_open_at"] !== scheduledOpenAt ||
+    frozen["scheduled_end_at"] !== scheduledEndAt ||
+    frozen["expected_state_version"] !== expectedStateVersion
+  ) {
+    return err(writeNotSent("invalid_request"));
+  }
   const url = `/api/v1/admin/auctions/${auctionId}/schedule`;
   const payload = await sendAuctionEdit(
     host,
@@ -282,7 +297,8 @@ export async function updateAdminAuctionSchedule(
   if (
     auction.id !== auctionId ||
     (auction.status !== "draft" && auction.status !== "preview") ||
-    auction.state_version !== expectedStateVersion + 1 ||
+    // 服务端对同一 command_id 的重放与三项时间未变的更新都返回原快照，版本可以不递增。
+    auction.state_version < expectedStateVersion ||
     parseAdminTime(auction.preview_scheduled_at) !== expectedPreview ||
     parseAdminTime(auction.scheduled_open_at) !== expectedOpen ||
     (auction.scheduled_ends_at === null ? null : parseAdminTime(auction.scheduled_ends_at)) !==
@@ -443,7 +459,8 @@ function validAuctionLifecycle(value: AdminAuction): boolean {
     case "settled":
       return opened !== null && finalPhase !== null && settled !== null;
     case "cancelled":
-      return true;
+      // 取消只发生在 Draft/Preview，开拍后的时刻必须为空。
+      return opened === null && finalPhase === null && settled === null;
     default:
       return false;
   }

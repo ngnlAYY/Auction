@@ -14,25 +14,31 @@ import {
 import type { AdminStrictPaginationResponse } from "./pagination";
 import { AdminStrictPaginationResponseSchema } from "./pagination";
 
-export const AdminSettlementAuctionResponseSchema = struct({
+/** 结算投影与列表投影共用的拍卖身份字段；生命周期可空字段与列表扩展字段各自追加，
+ * 两份投影因此只剩可空性口径与 `scheduled_ends_at`/`lot_count` 的差别。 */
+const AUCTION_IDENTITY_ENTRIES = {
   id: v.string(),
   world_id: v.string(),
   sequence: integer,
   status: v.string(),
   preview_scheduled_at: v.string(),
   scheduled_open_at: v.string(),
-  preview_opened_at: optionalNullable(v.string()),
   preview_manual_open: v.boolean(),
   preview_revision: integer,
+  state_version: integer,
+  created_at: v.string(),
+  updated_at: v.string(),
+} as const;
+
+export const AdminSettlementAuctionResponseSchema = struct({
+  ...AUCTION_IDENTITY_ENTRIES,
+  preview_opened_at: optionalNullable(v.string()),
   opened_at: optionalNullable(v.string()),
   final_phase_at: optionalNullable(v.string()),
   settled_at: optionalNullable(v.string()),
   cancelled_at: optionalNullable(v.string()),
   cancelled_reason: optionalNullable(v.string()),
   cancelled_by: optionalNullable(v.string()),
-  state_version: integer,
-  created_at: v.string(),
-  updated_at: v.string(),
 });
 
 export type AdminSettlementAuctionResponse = v.InferOutput<
@@ -57,28 +63,18 @@ export type AdminAuctionCapabilitiesResponse = v.InferOutput<
  * 反序列化按旧浏览器 decoder 的闭集语义收紧：nullable 生命周期字段必须显式出现（可为 null），
  * `lot_count` 允许省略但出现时不得为 null；未知字段一律拒绝。 */
 export const AdminAuctionResponseSchema = strictStruct({
-  id: v.string(),
-  world_id: v.string(),
-  sequence: integer,
-  status: v.string(),
-  preview_scheduled_at: v.string(),
-  scheduled_open_at: v.string(),
+  ...AUCTION_IDENTITY_ENTRIES,
   preview_opened_at: requiredNullable(v.string()),
-  preview_manual_open: v.boolean(),
-  preview_revision: integer,
   opened_at: requiredNullable(v.string()),
   final_phase_at: requiredNullable(v.string()),
   settled_at: requiredNullable(v.string()),
   cancelled_at: requiredNullable(v.string()),
   cancelled_reason: requiredNullable(v.string()),
   cancelled_by: requiredNullable(v.string()),
-  state_version: integer,
   /** 键缺失与 null 都读作 null。 */
   scheduled_ends_at: optionalNullable(v.string()),
   /** 旧 wire 的兼容扩展字段：允许缺失，但一旦出现就不接受 JSON null。 */
   lot_count: optionalField(integer),
-  created_at: v.string(),
-  updated_at: v.string(),
 });
 
 export type AdminAuctionResponse = v.InferOutput<typeof AdminAuctionResponseSchema>;
@@ -118,8 +114,9 @@ export type AdminSettlementAdjustmentResponse = v.InferOutput<
   typeof AdminSettlementAdjustmentResponseSchema
 >;
 
-/** Admin 结算报告中的单个 lot。 */
-export const AdminSettlementLotResponseSchema = struct({
+/** 结算 lot 的共享字段：宽松与严格投影只在 `seller`/`winner` 的可空性与
+ * `adjustment` 的 `policy` 缺省口径上不同，其余字段必须同源。 */
+const SETTLEMENT_LOT_ENTRIES = {
   id: v.string(),
   lot_number: int32,
   status: v.string(),
@@ -127,8 +124,6 @@ export const AdminSettlementLotResponseSchema = struct({
   equipment_category: v.string(),
   /** 游戏装备详情链接；由 Admin 后端按世界和外部装备标识生成。 */
   game_equipment_url: v.string(),
-  seller: optionalNullable(v.string()),
-  winner: optionalNullable(v.string()),
   final_price: integer,
   listed_price: integer,
   buyer_amount: integer,
@@ -140,6 +135,13 @@ export const AdminSettlementLotResponseSchema = struct({
   adjustment_ppm: int32,
   /** 赢家累计领先纳秒数；流拍为 0。 */
   leader_held_nanos: displayDurationNanos,
+} as const;
+
+/** Admin 结算报告中的单个 lot。 */
+export const AdminSettlementLotResponseSchema = struct({
+  ...SETTLEMENT_LOT_ENTRIES,
+  seller: optionalNullable(v.string()),
+  winner: optionalNullable(v.string()),
   adjustment: AdminSettlementAdjustmentResponseSchema,
 });
 
@@ -165,23 +167,9 @@ const AdminSettlementAdjustmentStrictSchema = struct({
 });
 
 const AdminSettlementLotStrictSchema = struct({
-  id: v.string(),
-  lot_number: int32,
-  status: v.string(),
-  equipment_name: v.string(),
-  equipment_category: v.string(),
-  game_equipment_url: v.string(),
+  ...SETTLEMENT_LOT_ENTRIES,
   seller: requiredNullable(v.string()),
   winner: requiredNullable(v.string()),
-  final_price: integer,
-  listed_price: integer,
-  buyer_amount: integer,
-  seller_amount: integer,
-  tax_amount: integer,
-  compensation_amount: integer,
-  hold_ppm: int32,
-  adjustment_ppm: int32,
-  leader_held_nanos: displayDurationNanos,
   adjustment: AdminSettlementAdjustmentStrictSchema,
 });
 

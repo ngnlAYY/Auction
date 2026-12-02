@@ -10,7 +10,7 @@ import {
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
-import { parseRustUuid } from "./credentials/decode";
+import { parseRustUuid, rustUuidIsNil } from "./credentials/decode";
 import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
@@ -28,6 +28,9 @@ import {
   sendPreparedJsonWrite,
 } from "./transport";
 import { MAX_JSON_SAFE_INTEGER } from "./validation";
+
+/** 业务世界闭集与展示顺序；数量、校验与排序都由这一处派生。 */
+const BUSINESS_WORLD_IDS = ["main", "isekai"] as const;
 
 /** 数据库权威的业务世界状态。 */
 export interface AdminBusinessWorld {
@@ -103,9 +106,11 @@ export function prepareAdminBusinessWorldSetEnabledOnce(
   });
   return (commandId) => {
     // Rust 的 request 字段是 `Uuid`；解析后再写入正文，保证非规范拼写不会进入请求。
+    // 处理器还显式拒绝 nil command ID，这里同样在发送前失败。
     const canonicalCommandId = parseRustUuid(commandId);
     if (
       canonicalCommandId === null ||
+      rustUuidIsNil(canonicalCommandId) ||
       !validWorldId(worldId) ||
       !Number.isSafeInteger(expectedPolicyRevision) ||
       expectedPolicyRevision <= 0 ||
@@ -134,6 +139,10 @@ export async function setAdminBusinessWorldEnabled(
   prepared: PreparedAdminBusinessWorldSetEnabled,
   signal: AbortSignal,
 ): Promise<Result<AdminBusinessWorld, AdminWriteFailure>> {
+  // 与 Rust 入口一致：URL 段只接受闭集世界，伪造的 prepared 不能把请求打到别的端点。
+  if (!validWorldId(prepared.worldId)) {
+    return err(writeNotSent("invalid_request"));
+  }
   const expected = prepared.expectedPolicyRevision;
   const response = await sendPreparedJsonWrite(
     host,
@@ -174,7 +183,7 @@ export async function setAdminBusinessWorldEnabled(
 function decodeWorlds(
   values: readonly AdminWorldResponse[],
 ): Result<readonly AdminBusinessWorld[], string> {
-  if (values.length !== 2) {
+  if (values.length !== BUSINESS_WORLD_IDS.length) {
     return err("business_world_count");
   }
   const ids = new Set<string>();
@@ -216,11 +225,11 @@ function decodeWorld(value: AdminWorldResponse): Result<AdminBusinessWorld, stri
 }
 
 function validWorldId(value: string): boolean {
-  return value === "main" || value === "isekai";
+  return (BUSINESS_WORLD_IDS as readonly string[]).includes(value);
 }
 
 function worldOrder(id: string): number {
-  return id === "main" ? 0 : 1;
+  return BUSINESS_WORLD_IDS.indexOf(id as (typeof BUSINESS_WORLD_IDS)[number]);
 }
 
 function responseOk(response: { readonly status: number }): boolean {

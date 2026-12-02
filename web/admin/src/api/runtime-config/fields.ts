@@ -59,6 +59,14 @@ export function safeI64(value: unknown): number | null {
     : null;
 }
 
+/** 业务世界闭集；运行配置文档、世界对象键与邮件世界列表共用同一来源。 */
+export const RUNTIME_WORLD_IDS = ["isekai", "main"] as const;
+
+/** 业务世界 ID 的闭集判定；非字符串一律不算世界。 */
+export function isRuntimeWorldId(value: unknown): value is (typeof RUNTIME_WORLD_IDS)[number] {
+  return typeof value === "string" && (RUNTIME_WORLD_IDS as readonly string[]).includes(value);
+}
+
 /** 值必须是由字符串组成的数组。 */
 export function validStringArray(value: unknown): boolean {
   return Array.isArray(value) && value.every((item) => typeof item === "string");
@@ -88,9 +96,12 @@ export function validScalarsWithSigned(
   if (object === null) {
     return false;
   }
+  // 按去重后的键集合比较：名单里重复同一键不会让多余键混进闭集。
+  const declared = new Set([...booleans, ...strings, ...unsigned, ...signed, ...nested]);
+  const keys = Object.keys(object);
   return (
-    Object.keys(object).length ===
-      booleans.length + strings.length + unsigned.length + signed.length + nested.length &&
+    keys.length === declared.size &&
+    keys.every((name) => declared.has(name)) &&
     nested.every((name) => Object.hasOwn(object, name)) &&
     booleans.every((name) => boolField(object, name) !== null) &&
     strings.every((name) => stringField(object, name) !== null) &&

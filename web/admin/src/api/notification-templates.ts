@@ -85,7 +85,8 @@ function validTemplateEntry(template: AdminMailTemplateDto): boolean {
     utf8ByteLength(template.body) <= MAX_TEMPLATE_BODY_BYTES &&
     utf8ByteLength(template.default_body) <= MAX_TEMPLATE_BODY_BYTES &&
     (template.revision > 0 || !template.customized) &&
-    template.usable === (mailTemplateBodyProblem(template, template.body) === null) &&
+    // 与 Rust `valid_template_entry` 一致：`usable` 是服务端判定，浏览器不重算同一规则，
+    // 否则草稿检查与服务端实现一旦漂移就会把合法载荷判成 `invalid_response`。
     (template.customized || (template.usable && template.body === template.default_body)) &&
     template.revision > 0 === (template.updated_by !== null) &&
     template.revision > 0 === (template.updated_at !== null) &&
@@ -149,7 +150,6 @@ export function prepareMailTemplateAttemptOnce(
     body: attempt.body,
   });
   // 预检与首次发送共用同一个编码器；结果（包括超限失败）随命令 ID 缓存，重试不再重新编码。
-  let cachedId: string | null = null;
   let cached: Result<PreparedJsonCommand, AdminWriteNotSent> | null = null;
   const wrap = (
     prepared: Result<PreparedJsonCommand, AdminWriteNotSent>,
@@ -168,13 +168,10 @@ export function prepareMailTemplateAttemptOnce(
     ) {
       return err(writeNotSent("invalid_request"));
     }
+    // 上一阶段已拒绝 `parseRustUuid(frozen.commandId) !== commandId`，缓存只能绑定同一个 ID。
     if (cached !== null) {
-      if (commandId !== cachedId) {
-        return err(writeNotSent(invalidRequestError(commandId)));
-      }
       return wrap(cached);
     }
-    cachedId = commandId;
     cached = encodeTemplateRequest(commandId, frozen.expectedRevision, frozen.body);
     return wrap(cached);
   };

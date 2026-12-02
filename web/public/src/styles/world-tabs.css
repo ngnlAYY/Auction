@@ -26,7 +26,8 @@
   opacity: 1;
 }
 
-@media screen and (max-width: 48rem) {
+/* 与相邻的看板、历史筛选行同一断点：粗指针平板也已是平铺行，本行必须同步。 */
+@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
   /* 手机上是带标签的一行：标签列与看板筛选区对齐，按钮连成一组，当前项填强调色。 */
   /* 与手机上的看板筛选区一致：不画卡片，控件直接落在页面背景上。 */
   .public-world-toolbar {
@@ -49,6 +50,11 @@
     padding: 0;
     border: 0;
     background: transparent;
+  }
+
+  /* 日文的“世界”标签更长；与同一页面下方的筛选行共用同一列宽。 */
+  .public-world-toolbar:lang(ja) > .public-world-filter {
+    --filter-label-size: 5.25rem;
   }
 
   .public-world-toolbar .public-auction-filter__label {
@@ -89,5 +95,11 @@
     background: var(--color-accent);
     color: var(--color-accent-contrast);
     font-weight: 600;
+  }
+
+  /* 本文件的 border 简写写在层外、优先级最高，会盖掉共用样式里 @layer 内的焦点边框；
+   * 这里补回同一条焦点提示。当前项的边框/底色已是强调色，由共用全局 outline 继续标识焦点。 */
+  .public-world-toolbar .public-auction-filter__tab:focus-visible {
+    border-color: var(--color-accent);
   }
 }

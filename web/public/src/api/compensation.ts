@@ -6,6 +6,7 @@ import type {
   PublicCompensationResponse,
   PublicCompensationRoundResponse,
 } from "@auction/contracts/dto/public/catalog/compensation";
+import { MAX_PUBLIC_PAGE_SIZE } from "@auction/contracts/dto/public/pagination";
 import { transportErrorCode } from "@auction/web-shared/net/transport";
 import { err, type Result } from "@auction/web-shared/result";
 import { sendGet } from "./clock";
@@ -27,7 +28,11 @@ export async function fetchCompensationPool(
   pageSize: number,
   signal: AbortSignal,
 ): Promise<Result<PublicCompensationResponse, string>> {
-  const normalizedPage = Math.max(1, page);
+  const normalizedPage = Number.isSafeInteger(page) && page >= 1 ? page : 1;
+  // 页长必须是契约接受的安全正整数；NaN、小数与越界值不进入请求地址。
+  if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > MAX_PUBLIC_PAGE_SIZE) {
+    return err("invalid_response");
+  }
   const url = `/api/v1/compensation-pool?page=${normalizedPage}&page_size=${pageSize}`;
   const sent = await sendGet(url, signal);
   if (!sent.ok) {
@@ -50,7 +55,10 @@ export async function fetchCompensationLots(
   pageSize: number,
   signal: AbortSignal,
 ): Promise<Result<PublicCompensationLotPageResponse, string>> {
-  const normalizedPage = Math.max(1, page);
+  const normalizedPage = Number.isSafeInteger(page) && page >= 1 ? page : 1;
+  if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > MAX_PUBLIC_PAGE_SIZE) {
+    return err("invalid_response");
+  }
   const url = `/api/v1/compensation-pool/${encodeURIComponent(auctionId)}/lots?page=${normalizedPage}&page_size=${pageSize}`;
   const sent = await sendGet(url, signal);
   if (!sent.ok) {

@@ -159,11 +159,24 @@ const REJECTION_GROUPS: ReadonlyArray<readonly [number, Rejection, readonly stri
   ],
 ];
 
-const REJECTION_RULES = new Map(
-  REJECTION_GROUPS.flatMap(([status, scope, codes]) =>
-    codes.map((code) => [code, { status, scope }] as const),
-  ),
-);
+/**
+ * 协议码到状态/范围的唯一表。同一码出现在两组时后组会静默覆盖前组（例如把“仅本次尝试”
+ * 放宽成“可了结较早未知尝试”），因此重复是构建期错误，必须在加载时失败关闭。
+ */
+function buildRejectionRules(): ReadonlyMap<string, { status: number; scope: Rejection }> {
+  const rules = new Map<string, { status: number; scope: Rejection }>();
+  for (const [status, scope, codes] of REJECTION_GROUPS) {
+    for (const code of codes) {
+      if (rules.has(code)) {
+        throw new Error(`rejection code 重复登记：${code}`);
+      }
+      rules.set(code, { status, scope });
+    }
+  }
+  return rules;
+}
+
+const REJECTION_RULES = buildRejectionRules();
 
 // 寄售仅由 Solid 提供，裁定单独维护，不进入跨栈样本。
 const CONSIGNMENT_DELIST_REJECTIONS = new Map<string, { status: number; scope: Rejection }>([
@@ -221,20 +234,26 @@ function isVersionConflict(endpoint: AdminWriteEndpoint | null, code: string): b
   );
 }
 
-/** 状态与协议码吻合后，判断拒绝覆盖的尝试范围。 */
-export function rejectionScope(endpoint: AdminWriteEndpoint | null, code: string): Rejection {
+/** 端点与协议码的唯一裁定来源：状态与覆盖范围必须来自同一条规则。 */
+function rejectionRule(
+  endpoint: AdminWriteEndpoint | null,
+  code: string,
+): { status: number; scope: Rejection } | null {
   if (endpoint === "consignment-delist") {
-    return consignmentDelistRejection(code)?.scope ?? "this_attempt";
+    return consignmentDelistRejection(code) ?? null;
   }
-  return isVersionConflict(endpoint, code)
-    ? "replay_checked"
-    : (REJECTION_RULES.get(code)?.scope ?? "this_attempt");
+  if (isVersionConflict(endpoint, code)) {
+    return { status: 409, scope: "replay_checked" };
+  }
+  return REJECTION_RULES.get(code) ?? null;
+}
+
+/** 状态与协议码吻合后，判断拒绝覆盖的尝试范围；未登记的码不覆盖较早尝试。 */
+export function rejectionScope(endpoint: AdminWriteEndpoint | null, code: string): Rejection {
+  return rejectionRule(endpoint, code)?.scope ?? "this_attempt";
 }
 
 /** 返回该端点和协议码能够证明拒绝时的 HTTP 状态。 */
 export function rejectionStatus(endpoint: AdminWriteEndpoint | null, code: string): number | null {
-  if (endpoint === "consignment-delist") {
-    return consignmentDelistRejection(code)?.status ?? null;
-  }
-  return isVersionConflict(endpoint, code) ? 409 : (REJECTION_RULES.get(code)?.status ?? null);
+  return rejectionRule(endpoint, code)?.status ?? null;
 }

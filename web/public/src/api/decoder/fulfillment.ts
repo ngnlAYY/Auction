@@ -8,6 +8,7 @@
 import {
   type PublicFulfillmentPageResponse,
   PublicFulfillmentPageResponseSchema,
+  PublicFulfillmentStatusSchema,
 } from "@auction/contracts/dto/public/catalog/fulfillment";
 import type { TransportResponse } from "@auction/web-shared/net/transport";
 import { type JsonObject, jsonKeysOnly } from "@auction/web-shared/net/wire";
@@ -17,40 +18,11 @@ import { validUuid } from "@auction/web-shared/ui/validation";
 
 import { accountNonempty, decodeSuccess, int, object, positive, string } from ".";
 
-/** 履约进度状态闭集；顺序与 docs/contracts/routes.md 的状态表一致。 */
-export const FULFILLMENT_STATUSES: readonly string[] = [
-  "unsold_return_pending",
-  "unsold_return_sent",
-  "unsold_returned",
-  "unsold_return_on_hold",
-  "payment_mail_pending",
-  "awaiting_payment",
-  "payment_overdue",
-  "payment_on_hold",
-  "returned_by_buyer",
-  "returned_on_hold",
-  "cod_resend_pending",
-  "cod_resent_awaiting_payment",
-  "cod_return_limit_reached",
-  "handoff_pending",
-  "handoff_sent",
-  "handoff_on_hold",
-  "handoff_returned_by_buyer",
-  "payout_pending",
-  "payout_sent",
-  "payout_on_hold",
-  "completed",
-  "equipment_lost",
-  "voided_return_pending",
-  "voided_return_sent",
-  "voided_returned",
-  "voided_on_hold",
-  "voided_refund_pending",
-  "voided_relisted",
-  "voided_relist_pending",
-  "voided_relist_unavailable",
-  "unknown",
-];
+/** 履约进度状态闭集：直接取契约 picklist，与后端状态表同源，不在这里另抄一份。 */
+export const FULFILLMENT_STATUSES: readonly string[] = PublicFulfillmentStatusSchema.options;
+
+/** 冻结的退回上限上限；与 Rust 解码器 `valid_cod_returns` 的 `(1..=10)` 同一数值。 */
+const COD_RETURN_LIMIT_MAX = 10;
 
 /** 解码履约进度编号页，并把响应绑定到请求的场次、世界与分页。 */
 export function decodeFulfillmentPage(
@@ -288,8 +260,8 @@ function validCodReturns(lot: JsonObject, status: string): boolean {
       status !== "awaiting_payment" &&
       count >= 1 &&
       count <= limit &&
-      limit >= 1 &&
-      limit <= 10 &&
+      // count >= 1 且 count <= limit 已蕴含 limit >= 1。
+      limit <= COD_RETURN_LIMIT_MAX &&
       (status !== "cod_return_limit_reached" || count === limit)
     );
   }

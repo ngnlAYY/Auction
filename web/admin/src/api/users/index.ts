@@ -30,6 +30,8 @@ import {
 import { decodeUserList, decodeUserMutation, matchesUserMutationTarget } from "./decode";
 import type {
   AdminUser,
+  AdminUserKeyMode,
+  AdminUserMutationAction,
   AdminUserMutationResult,
   AdminUserPage,
   AdminUserStatusFilter,
@@ -37,6 +39,10 @@ import type {
 
 export type {
   AdminUser,
+  AdminUserAccountStatus,
+  AdminUserKeyMode,
+  AdminUserKeyStatus,
+  AdminUserMutationAction,
   AdminUserMutationResult,
   AdminUserPage,
   AdminUserStatusFilter,
@@ -114,7 +120,7 @@ export function prepareAdminUserCreate(
   commandId: string,
   username: string,
   forumAccountId: string | null,
-  keyMode: string,
+  keyMode: AdminUserKeyMode,
   key: string | null,
 ): AdminUserCreateRequest {
   return {
@@ -138,7 +144,7 @@ export interface PreparedAdminUserCreate {
 export function prepareAdminUserCreateOnce(
   username: string,
   forumAccountId: string | null,
-  keyMode: string,
+  keyMode: AdminUserKeyMode,
   key: string | null,
 ): (commandId: string) => Result<PreparedAdminUserCreate, AdminWriteNotSent> {
   const prepareCommand = prepareJsonCommandOnce((commandId) =>
@@ -196,7 +202,7 @@ export function prepareAdminUserMutation(
   commandId: string,
   userId: string,
   expectedStateVersion: number,
-  action: string,
+  action: AdminUserMutationAction,
   username: string | null,
   forumAccountId: string | null,
 ): AdminUserMutationRequest {
@@ -215,7 +221,7 @@ export interface PreparedAdminUserMutation {
   readonly prepared: PreparedJsonCommand;
   readonly userId: string;
   readonly expectedStateVersion: number;
-  readonly action: string;
+  readonly action: AdminUserMutationAction;
   readonly username: string | null;
   readonly forumAccountId: string | null;
 }
@@ -223,7 +229,7 @@ export interface PreparedAdminUserMutation {
 /** 冻结用户、版本、动作与可选字段；无效用户 ID 在首次准备时失败。 */
 export function prepareAdminUserMutationOnce(
   user: AdminUser,
-  action: string,
+  action: AdminUserMutationAction,
   username: string | null,
   forumAccountId: string | null,
 ): (commandId: string) => Result<PreparedAdminUserMutation, AdminWriteNotSent> {
@@ -303,7 +309,7 @@ function matchesUserMutationAction(user: AdminUser, command: PreparedAdminUserMu
     case "reissue_key":
       return user.key_status === "active";
     default:
-      return false;
+      return unreachable(command.action);
   }
 }
 

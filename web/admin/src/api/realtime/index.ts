@@ -9,6 +9,7 @@ import type {
   AdminRealtimeFailureResponse,
   AdminRealtimeLagListResponse,
 } from "@auction/contracts/dto/admin/realtime";
+import type { TransportResponse } from "@auction/web-shared/net/transport";
 import { err, ok, type Result } from "@auction/web-shared/result";
 
 import { invalidResponseError, responseError } from "../failure";
@@ -21,6 +22,10 @@ import {
   decodeRealtimeFailurePage,
   decodeRealtimeLagPage,
 } from "./decode";
+
+/** 实时列表的页大小上限与最大偏移；与表面层的分页配置保持一致。 */
+const REALTIME_PAGE_SIZE_MAX = 200;
+const REALTIME_MAX_OFFSET = 1_000_000;
 
 /** 实时事件页；对应 Rust 的 `RealtimeEventPage` 别名。 */
 export type RealtimeEventPage = AdminRealtimeEventListResponse;
@@ -66,7 +71,12 @@ async function fetchRealtimeEventPageWithSize(
   kind: string,
   signal: AbortSignal,
 ): Promise<Result<RealtimeEventPage, string>> {
-  const pagination = validatePagination(page, pageSize, 200, 1_000_000);
+  const pagination = validatePagination(
+    page,
+    pageSize,
+    REALTIME_PAGE_SIZE_MAX,
+    REALTIME_MAX_OFFSET,
+  );
   if (!pagination.ok) {
     return err(pagination.error);
   }
@@ -77,21 +87,21 @@ async function fetchRealtimeEventPageWithSize(
   query.set("page_size", String(requestedPageSize));
   appendFilter(query, "stream_key", streamKey);
   appendFilter(query, "kind", kind);
-  const response = await sendGet(host, `/api/v1/admin/realtime/events?${query.toString()}`, signal);
-  if (!response.ok) {
-    return err(response.error);
-  }
-  if (response.value.status < 200 || response.value.status >= 300) {
-    return err(await responseError(response.value, signal, host));
-  }
-  const decoded = decodeRealtimeEventPage(
-    response.value,
-    requestedPage,
-    requestedPageSize,
-    trimRustWhitespace(streamKey),
-    trimRustWhitespace(kind),
+  return requestPage(
+    host,
+    `/api/v1/admin/realtime/events?${query.toString()}`,
+    signal,
+    (received) => {
+      const decoded = decodeRealtimeEventPage(
+        received,
+        requestedPage,
+        requestedPageSize,
+        trimRustWhitespace(streamKey),
+        trimRustWhitespace(kind),
+      );
+      return decoded.ok ? ok(decoded.value) : err(decodeFailureCode(decoded.error));
+    },
   );
-  return decoded.ok ? ok(decoded.value) : err(decodeFailureCode(decoded.error));
 }
 
 /** 读取实时积压页，可按消费者前缀过滤。 */
@@ -103,7 +113,12 @@ export async function fetchRealtimeLagPage(
   pageSize: number,
   signal: AbortSignal,
 ): Promise<Result<RealtimeLagPage, string>> {
-  const pagination = validatePagination(page, pageSize, 200, 1_000_000);
+  const pagination = validatePagination(
+    page,
+    pageSize,
+    REALTIME_PAGE_SIZE_MAX,
+    REALTIME_MAX_OFFSET,
+  );
   if (!pagination.ok) {
     return err(pagination.error);
   }
@@ -112,21 +127,16 @@ export async function fetchRealtimeLagPage(
   query.set("page_size", String(Math.max(pageSize, 1)));
   appendFilter(query, "stream_prefix", streamPrefix);
   appendFilter(query, "consumer_key", consumerKey);
-  const response = await sendGet(host, `/api/v1/admin/realtime/lag?${query.toString()}`, signal);
-  if (!response.ok) {
-    return err(response.error);
-  }
-  if (response.value.status < 200 || response.value.status >= 300) {
-    return err(await responseError(response.value, signal, host));
-  }
-  const decoded = decodeRealtimeLagPage(
-    response.value,
-    Math.max(page, 1),
-    Math.max(pageSize, 1),
-    trimRustWhitespace(streamPrefix),
-    trimRustWhitespace(consumerKey),
-  );
-  return decoded.ok ? ok(decoded.value) : err(decodeFailureCode(decoded.error));
+  return requestPage(host, `/api/v1/admin/realtime/lag?${query.toString()}`, signal, (received) => {
+    const decoded = decodeRealtimeLagPage(
+      received,
+      Math.max(page, 1),
+      Math.max(pageSize, 1),
+      trimRustWhitespace(streamPrefix),
+      trimRustWhitespace(consumerKey),
+    );
+    return decoded.ok ? ok(decoded.value) : err(decodeFailureCode(decoded.error));
+  });
 }
 
 /** 读取实时失败页。 */
@@ -140,7 +150,12 @@ export async function fetchRealtimeFailurePage(
   pageSize: number,
   signal: AbortSignal,
 ): Promise<Result<RealtimeFailurePage, string>> {
-  const pagination = validatePagination(page, pageSize, 200, 1_000_000);
+  const pagination = validatePagination(
+    page,
+    pageSize,
+    REALTIME_PAGE_SIZE_MAX,
+    REALTIME_MAX_OFFSET,
+  );
   if (!pagination.ok) {
     return err(pagination.error);
   }
@@ -156,27 +171,40 @@ export async function fetchRealtimeFailurePage(
   if (resolved !== null) {
     query.set("resolved", resolved ? "true" : "false");
   }
-  const response = await sendGet(
+  return requestPage(
     host,
     `/api/v1/admin/realtime/failures?${query.toString()}`,
     signal,
+    (received) => {
+      const decoded = decodeRealtimeFailurePage(
+        received,
+        requestedPage,
+        requestedPageSize,
+        trimRustWhitespace(streamKey),
+        trimRustWhitespace(consumerKey),
+        trimRustWhitespace(code),
+        resolved,
+      );
+      return decoded.ok ? ok(decoded.value) : err(decodeFailureCode(decoded.error));
+    },
   );
+}
+
+/** 三个实时列表共用的发送与错误归一化；调用方只负责查询串与具体解码。 */
+async function requestPage<TPage>(
+  host: AdminSessionHost,
+  url: string,
+  signal: AbortSignal,
+  decodePage: (received: TransportResponse) => Result<TPage, string>,
+): Promise<Result<TPage, string>> {
+  const response = await sendGet(host, url, signal);
   if (!response.ok) {
     return err(response.error);
   }
   if (response.value.status < 200 || response.value.status >= 300) {
     return err(await responseError(response.value, signal, host));
   }
-  const decoded = decodeRealtimeFailurePage(
-    response.value,
-    requestedPage,
-    requestedPageSize,
-    trimRustWhitespace(streamKey),
-    trimRustWhitespace(consumerKey),
-    trimRustWhitespace(code),
-    resolved,
-  );
-  return decoded.ok ? ok(decoded.value) : err(decodeFailureCode(decoded.error));
+  return decodePage(response.value);
 }
 
 /** 将旧版 Select 的状态 token 转换为后端的布尔筛选；未知值安全地视为未筛选。 */

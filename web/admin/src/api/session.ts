@@ -6,7 +6,7 @@ import { AdminSessionResponseSchema } from "@auction/contracts/dto/admin/session
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode, jsonValue } from "@auction/contracts/wire";
 import type { TransportResponse } from "@auction/web-shared/net/transport";
-import { parseJson } from "@auction/web-shared/net/wire";
+import { type JsonFieldPolicy, parseJson } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 
 import {
@@ -18,6 +18,9 @@ import {
 } from "./failure";
 import { parseStrictRfc3339, retryAfterMillis } from "./session-time";
 import { sendGet, sendRequest } from "./transport";
+
+/** 决定会话授权或登出的回执必须拒绝任意层的重复键与非整数词法。 */
+const SESSION_JSON_POLICY: JsonFieldPolicy = { uniqueKeys: "all", numbers: "integers" };
 
 const SESSION_WITH_SERVER_TIME = "/api/v1/admin/session?include=server_time";
 const SESSION_ACTIVITY = "/api/v1/admin/session/activity";
@@ -344,8 +347,7 @@ export async function logoutAdmin(
   if (!responseOk(received)) {
     return err(await sessionFailure(received, signal, host));
   }
-  // 决定登出的回执必须拒绝任意层的重复键与非整数词法。
-  const parsed = parseJson(received.text(), { uniqueKeys: "all", numbers: "integers" });
+  const parsed = parseJson(received.text(), SESSION_JSON_POLICY);
   if (!parsed.ok) {
     return err(adminApiFailureClient(invalidResponseError(parsed.error)));
   }
@@ -425,6 +427,13 @@ export async function renewAdminSession(
       retryAfterMillis: null,
     });
   }
+  // 续期可以轮换 CSRF，但身份不能改变；否则视为无效回执而不是接受别的账号的会话。
+  if (renewed.value.actor !== session.actor) {
+    return err({
+      failure: adminApiFailureClient("invalid_response"),
+      retryAfterMillis: null,
+    });
+  }
   return ok(renewed.value);
 }
 
@@ -443,8 +452,8 @@ async function sessionFailure(
 
 /** 解码成功会话；身份、CSRF 与三个时间都必须是可用值。 */
 function decodeAdminSessionResponse(body: string): Result<AdminSession, string> {
-  // 决定会话授权的投影必须拒绝任意层的重复键与非整数词法；策略同时执行 serde 的容器深度预算。
-  const parsed = parseJson(body, { uniqueKeys: "all", numbers: "integers" });
+  // 决定会话授权的投影同样走严格策略；策略同时执行 serde 的容器深度预算。
+  const parsed = parseJson(body, SESSION_JSON_POLICY);
   if (!parsed.ok) {
     return err(invalidResponseError(parsed.error));
   }

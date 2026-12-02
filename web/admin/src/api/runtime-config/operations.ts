@@ -5,6 +5,7 @@ import { jsonExactObject } from "@auction/web-shared/net/wire";
 import {
   fieldValue,
   hasField,
+  isRuntimeWorldId,
   safeU64,
   validScalars,
   validScalarsWithSigned,
@@ -162,7 +163,7 @@ function validSchedule(value: unknown): boolean {
 }
 
 function validWorldList(value: unknown): boolean {
-  return Array.isArray(value) && value.every((world) => world === "main" || world === "isekai");
+  return Array.isArray(value) && value.every(isRuntimeWorldId);
 }
 
 function validEarlyBird(value: unknown): boolean {

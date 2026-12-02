@@ -3,18 +3,22 @@
 import * as v from "valibot";
 import { int32, integer, jsonValue, optionalNullable, struct } from "../wire";
 
+/** 统一外壳的公共字段；成功与带数据的错误外壳共用同一份 entries。 */
+const ENVELOPE_ENTRIES = {
+  code: v.string(),
+  message: v.string(),
+} as const;
+
 /** 已发布的统一响应外壳的成功形式；HTTP 状态与 `code` 的组合见路由契约。 */
 export function apiResponseSchema<const TSchema extends v.GenericSchema>(dataSchema: TSchema) {
   return struct({
-    code: v.string(),
-    message: v.string(),
+    ...ENVELOPE_ENTRIES,
     data: dataSchema,
   });
 }
 
-export type ApiResponse<T> = {
-  code: string;
-  message: string;
+/** 成功外壳；公共字段与 `apiResponseSchema` 同源，`data` 由泛型给定。 */
+export type ApiResponse<T> = v.InferOutput<v.ObjectSchema<typeof ENVELOPE_ENTRIES, undefined>> & {
   data: T;
 };
 
@@ -77,21 +81,25 @@ export const ApiErrorResponseSchema = struct({
 
 export type ApiErrorResponse = v.InferOutput<typeof ApiErrorResponseSchema>;
 
+/** 带数据的错误外壳的公共字段；与 `apiErrorResponseWithDataSchema` 同源。 */
+const ERROR_ENVELOPE_ENTRIES = {
+  ...ENVELOPE_ENTRIES,
+  request_id: optionalNullable(v.string()),
+} as const;
+
 /** 带稳定业务数据的错误响应，用于封禁原因等旧契约投影。 */
 export function apiErrorResponseWithDataSchema<const TSchema extends v.GenericSchema>(
   dataSchema: TSchema,
 ) {
   return struct({
-    code: v.string(),
-    message: v.string(),
+    ...ERROR_ENVELOPE_ENTRIES,
     data: dataSchema,
-    request_id: optionalNullable(v.string()),
   });
 }
 
-export type ApiErrorResponseWithData<T> = {
-  code: string;
-  message: string;
+/** 带数据的错误外壳；公共字段由 entries 推导，`data` 由泛型给定。 */
+export type ApiErrorResponseWithData<T> = v.InferOutput<
+  v.ObjectSchema<typeof ERROR_ENVELOPE_ENTRIES, undefined>
+> & {
   data: T;
-  request_id: string | null;
 };

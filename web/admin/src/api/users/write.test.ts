@@ -18,6 +18,9 @@ import { adminWriteFailureDisplayCode, classifyAdminWriteFailure } from "../fail
 import type { AdminSessionHost } from "../session";
 import {
   type AdminUser,
+  type AdminUserAccountStatus,
+  type AdminUserKeyStatus,
+  type AdminUserMutationAction,
   type AdminUserMutationResult,
   blacklistAdminUser,
   createAdminUser,
@@ -35,7 +38,11 @@ const COMMAND_ID = "00000000-0000-4000-8000-000000000003";
 const USERS = "/api/v1/admin/users";
 const BLACKLIST = `${USERS}/${USER_ID}/blacklist`;
 const KEY = "A".repeat(43);
-const USER: AdminUserResponse = {
+// 状态闭集用窄类型标注，让回执核对与 `AdminUser` 投影共用同一类。
+const USER: AdminUserResponse & {
+  readonly status: AdminUserAccountStatus;
+  readonly key_status: AdminUserKeyStatus;
+} = {
   id: USER_ID,
   username: "before",
   forum_account_id: null,
@@ -57,7 +64,11 @@ function create(mode: "manual" | "generated"): Attempt {
   return (host, id, signal) => createAdminUser(host, id, prepare, signal);
 }
 
-function patch(action: string, username: string | null, forumAccountId: string | null): Attempt {
+function patch(
+  action: AdminUserMutationAction,
+  username: string | null,
+  forumAccountId: string | null,
+): Attempt {
   const prepare = prepareAdminUserMutationOnce(target, action, username, forumAccountId);
   return (host, id, signal) => mutateAdminUser(host, id, prepare, signal);
 }
@@ -71,7 +82,22 @@ function unblacklist(): Attempt {
   const prepare = prepareAdminUserUnblacklistOnce({ ...target, status: "blacklisted" });
   return (host, id, signal) => unblacklistAdminUser(host, id, prepare, signal);
 }
-const cases = [
+/** 行样本：`user` 用窄状态闭集标注，回执核对与期望投影才共用同一类型。 */
+interface WriteCase {
+  readonly name: string;
+  readonly method: string;
+  readonly path: string;
+  readonly attempt: () => Attempt;
+  readonly request: Readonly<Record<string, unknown>>;
+  readonly user: AdminUserResponse & {
+    readonly status: AdminUserAccountStatus;
+    readonly key_status: AdminUserKeyStatus;
+  };
+  readonly key: string | null;
+  readonly mismatches: readonly Readonly<Record<string, unknown>>[];
+}
+
+const cases: readonly WriteCase[] = [
   {
     name: "创建生成 Key",
     method: "POST",
@@ -184,7 +210,7 @@ const cases = [
   },
 ];
 
-function receipt(method: string, user: typeof USER, key: string | null) {
+function receipt(method: string, user: AdminUserResponse, key: string | null) {
   return JSON.stringify({
     code: method === "POST" ? "created" : "ok",
     message: "",

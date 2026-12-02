@@ -35,13 +35,22 @@ const DETAIL_POLICY: JsonFieldPolicy = {
   ],
 };
 
+/** 止售与解除止售回执的整数路径：固定 schema 版本与 `listing_version`，版本必须恰好递增。 */
 const HOLD_POLICY: JsonFieldPolicy = {
   uniqueKeys: "all",
   integerPaths: [
+    ["data", "schema_version"],
     ["data", "listing_version"],
-    ["data", "price"],
+  ],
+};
+
+/** 解除隔离回执的整数路径：`accept` 分支的逐件版本与 `acquire_return` 的轮次。 */
+const RELEASE_POLICY: JsonFieldPolicy = {
+  uniqueKeys: "all",
+  integerPaths: [
+    ["data", "schema_version"],
     ["data", "original_round"],
-    ["data", "listings", null, "listing_version"],
+    ["data", "listing_changes", null, "listing_version"],
   ],
 };
 
@@ -176,7 +185,7 @@ export async function prepareAdminQuarantineRecheck(
         message: string(),
         data: QuarantineRecheckReceiptSchema,
       }),
-      { uniqueKeys: "all", integerPaths: [] },
+      { uniqueKeys: "all", integerPaths: [["data", "schema_version"]] },
     );
     if (!decoded.ok) return err(writeOutcomeUnknown(decoded.error, response.status));
     const receipt = decoded.value.data;
@@ -241,7 +250,7 @@ export async function prepareAdminQuarantineRelease(
         message: string(),
         data: QuarantineReleaseReceiptSchema,
       }),
-      HOLD_POLICY,
+      RELEASE_POLICY,
     );
     if (!decoded.ok) return err(writeOutcomeUnknown(decoded.error, response.status));
     const receipt = decoded.value.data;

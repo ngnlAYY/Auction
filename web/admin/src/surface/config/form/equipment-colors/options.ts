@@ -3,6 +3,7 @@
 import type { EquipmentTaxonomyDto } from "@auction/contracts/dto/admin/equipment";
 
 import { trimRustWhitespace } from "../../../../api/session-time";
+import { eqIgnoreAsciiCase } from "../../model/nested";
 
 /** 列出当前分类可选的装备种类与材质族。 */
 export function equipmentKindsFor(
@@ -104,21 +105,4 @@ function selections(value: string): string[] {
   return rustLines(value)
     .map(trimRustWhitespace)
     .filter((line) => line !== "");
-}
-
-/** `eq_ignore_ascii_case` 只折叠 ASCII 大小写；非 ASCII 字符必须完全相同。 */
-function eqIgnoreAsciiCase(left: string, right: string): boolean {
-  if (left.length !== right.length) {
-    return false;
-  }
-  for (let i = 0; i < left.length; i += 1) {
-    if (asciiLower(left.charCodeAt(i)) !== asciiLower(right.charCodeAt(i))) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function asciiLower(code: number): number {
-  return code >= 0x41 && code <= 0x5a ? code + 0x20 : code;
 }

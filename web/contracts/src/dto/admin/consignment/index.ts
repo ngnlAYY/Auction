@@ -14,14 +14,31 @@ import {
 import { ActiveListingStateSchema } from "../../public/consignment/states";
 
 const MAX_AUCTION_CONFLICTS = 50;
-const EQUIPMENT_KEY = /^[0-9a-f]{10}$/i;
+// 与 Rust `eq_ignore_ascii_case`、`is_ascii_alphanumeric` 同一口径：只折叠 ASCII 大小写。
+// `i` 标志的非 ASCII 折叠随 `u` 标志变化（`/s/iu` 认 ſ，`/s/i` 不认），显式 ASCII 类
+// 让筛查规则不依赖引擎的折叠细节。带 3 字节前缀的 46 字节凭据形态也在这里补齐。
+const EQUIPMENT_KEY = /^[0-9a-fA-F]{10}$/;
+const EQUIPMENT_LINK = /\/(?:[eE][qQ][uU][iI][pP])[/?]|[kK][eE][yY]=/;
+const NON_ALPHANUMERIC = /[^0-9a-zA-Z]/;
+const NON_TOKEN_CHARACTER = /[^0-9a-zA-Z_-]/;
+/** 本项目自身 `C1-`/`R1-`/`S1-` + 43 字节的 46 字节凭据形态，前缀可能与主体连成一段。 */
+const TOKEN_PREFIXES: readonly string[] = ["C1-", "R1-", "S1-"];
 
-/** 运营下架说明的凭据筛查；v1 与 v2 Admin 记录共用。 */
+/** 运营下架说明的凭据筛查；v1 与 v2 Admin 记录共用，规则与 `ListingDelistReason::new` 逐项相同。 */
 export const DELIST_REASON = v.pipe(
   consignmentTextSchema(256),
-  v.check((reason) => !/\/equip[/?]|key=/i.test(reason)),
-  v.check((reason) => !reason.split(/[^0-9a-z]/i).some((token) => EQUIPMENT_KEY.test(token))),
-  v.check((reason) => !reason.split(/[^0-9a-z_-]/i).some((token) => token.length === 43)),
+  v.check((reason) => !EQUIPMENT_LINK.test(reason)),
+  v.check((reason) => !reason.split(NON_ALPHANUMERIC).some((token) => EQUIPMENT_KEY.test(token))),
+  v.check(
+    (reason) =>
+      !reason
+        .split(NON_TOKEN_CHARACTER)
+        .some(
+          (token) =>
+            token.length === 43 ||
+            (token.length === 46 && TOKEN_PREFIXES.some((prefix) => token.startsWith(prefix))),
+        ),
+  ),
 );
 
 /** 运营可见的挂单投影，不可借运营会话执行卖家操作。 */

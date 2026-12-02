@@ -87,6 +87,8 @@ function validCompensationRound(value: unknown): boolean {
   );
 }
 
+/** 单个已售 lot 的公开结算明细；`leader_held_nanos` 与契约一样是必填的非负整数纳秒，
+ * 不能用 `int()`/`nonnegative()` 校验：它们只接受安全整数，会误拒长持有样本。 */
 function validCompensationLot(value: unknown): boolean {
   const lot = object(value);
   if (lot === null) return false;
@@ -102,6 +104,7 @@ function validCompensationLot(value: unknown): boolean {
         "end_price",
         "hold_ppm",
         "adjustment_ppm",
+        "leader_held_nanos",
         "tax_amount",
         "discount_amount",
         "compensation_amount",
@@ -111,7 +114,7 @@ function validCompensationLot(value: unknown): boolean {
         "seller_name",
         "voided",
       ],
-      ["leader_held_nanos", "reversal"],
+      ["reversal"],
     )
   ) {
     return false;
@@ -136,6 +139,13 @@ function validCompensationLot(value: unknown): boolean {
     adjustmentPpm === null ||
     adjustmentPpm < -1_000_000 ||
     adjustmentPpm > 1_000_000 ||
+    // 契约 `displayDurationNanos`：非负整数纳秒，上限 i64。
+    !(
+      typeof lot.leader_held_nanos === "number" &&
+      Number.isInteger(lot.leader_held_nanos) &&
+      lot.leader_held_nanos >= 0 &&
+      lot.leader_held_nanos <= 2 ** 63
+    ) ||
     !nonnegative(lot.tax_amount) ||
     !nonnegative(lot.discount_amount) ||
     !nonnegative(lot.compensation_amount) ||

@@ -3,6 +3,8 @@
 import { PUBLIC_EXPECTED_USER_ID_HEADER } from "@auction/contracts/dto/public/commands";
 import type { PublicSetLotWatchPreferenceRequest } from "@auction/contracts/dto/public/watch-preference";
 import {
+  type PublicLotWatchChannel,
+  PublicLotWatchChannelSchema,
   type PublicLotWatchPreferenceResponse,
   PublicLotWatchPreferenceResponseSchema,
 } from "@auction/contracts/dto/public/watch-preference";
@@ -24,10 +26,12 @@ export const RESPONSE_KEYS = ["user_id", "channel", "version", "pm_available"];
 
 /**
  * 渠道偏好的 wire 闭集（`none`/`mm`/`pm`/`both`）与两个独立开关的互换；闭集之外返回 `None`。
- * 与后端 `LotWatchChannels` 同一张表：浏览器只做展示映射，不自行扩展取值。
+ * 闭集本身由契约 picklist 拥有（`PublicLotWatchChannelSchema`），浏览器只做展示映射，
+ * 不自行扩展取值；请求字段仍按契约保持宽松校验。
  */
 export function channelFlags(value: string): readonly [boolean, boolean] | null {
-  switch (value) {
+  const channel = PublicLotWatchChannelSchema.options.find((option) => option === value);
+  switch (channel) {
     case "none":
       return [false, false];
     case "mm":
@@ -42,7 +46,7 @@ export function channelFlags(value: string): readonly [boolean, boolean] | null 
 }
 
 /** 两个独立开关对应的 wire 值；与 `channelFlags` 互逆。 */
-export function channelValue(mm: boolean, pm: boolean): "none" | "mm" | "pm" | "both" {
+export function channelValue(mm: boolean, pm: boolean): PublicLotWatchChannel {
   if (mm && pm) {
     return "both";
   }

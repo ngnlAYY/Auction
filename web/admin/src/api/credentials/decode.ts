@@ -11,6 +11,7 @@ import { err, ok, type Result } from "@auction/web-shared/result";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
 import { validPageEcho } from "../pagination";
+import { parseStrictRfc3339 } from "../session-time";
 import { MAX_JSON_SAFE_INTEGER, validAdminTime, validSafeText } from "../validation";
 
 /** 凭据安全投影的 wire 类型别名，与 Rust 的 `AdminCredential` 对应。 */
@@ -138,6 +139,25 @@ export function decodeCredentialList(
   ) {
     return err("credential_filter");
   }
+  // Rust `AdminCredentialPage::validate`：`created_at` 降序，同一时刻按 `id` 降序；
+  // 乱序或翻页拼接错位的响应会让表格出现重复/缺失行，必须失败关闭。
+  for (let index = 0; index + 1 < credentials.length; index += 1) {
+    const current = credentials[index];
+    const next = credentials[index + 1];
+    if (current === undefined || next === undefined) {
+      return err("credential_order");
+    }
+    const currentCreated = parseStrictRfc3339(current.created_at);
+    const nextCreated = parseStrictRfc3339(next.created_at);
+    if (
+      currentCreated === null ||
+      nextCreated === null ||
+      currentCreated < nextCreated ||
+      (currentCreated === nextCreated && current.id <= next.id)
+    ) {
+      return err("credential_order");
+    }
+  }
   return ok({ credentials, pagination, restart_required: true });
 }
 
@@ -188,6 +208,20 @@ export function decodeCredential(value: AdminCredential): Result<AdminCredential
     !validAdminTime(value.created_at) ||
     (value.rotated_at !== null && !validAdminTime(value.rotated_at)) ||
     !validAdminTime(value.updated_at)
+  ) {
+    return err("credential");
+  }
+  // Rust `AdminCredential::validate`：`updated_at` 不早于创建，`rotated_at` 是不早于创建、
+  // 不晚于同一次变更 `updated_at` 的最近失效时间；三者都按完整纳秒比较。
+  const created = parseStrictRfc3339(value.created_at);
+  const updated = parseStrictRfc3339(value.updated_at);
+  const rotated = value.rotated_at === null ? null : parseStrictRfc3339(value.rotated_at);
+  if (
+    created === null ||
+    updated === null ||
+    (value.rotated_at !== null && rotated === null) ||
+    updated < created ||
+    (rotated !== null && (rotated < created || rotated > updated))
   ) {
     return err("credential");
   }

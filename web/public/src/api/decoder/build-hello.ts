@@ -14,6 +14,11 @@ import { object, string } from "./index";
  * 否则取 `build`（与原行为一致）。返回非 null 时调用方只更新过期提示，不进入事件序列。
  */
 export function decodeBuildHello(message: string): string | null {
+  // 本函数对每个文本帧都会被调用，但 hello 只在建连首帧出现：先用最便宜的子串检查排除业务帧，
+  // 避免为整条实时事件再付一次严格 JSON 解析。服务端由 serde 序列化，类型值原样是 `"hello"`。
+  if (!message.includes('"hello"')) {
+    return null;
+  }
   const parsed = parseJson(message);
   if (!parsed.ok) {
     return null;

@@ -242,7 +242,13 @@ test("event_details_reject_unknown_keys_and_keep_legacy_held_empty", () => {
   expect(
     decode(AdminSettlementReturnDetailResponseSchema, {
       ...data,
-      events: [{ ...firstEvent, details: { ...firstEvent.details, body: "leak" } }, secondEvent],
+      events: [
+        {
+          ...firstEvent,
+          details: { ...(firstEvent.details as Record<string, unknown>), body: "leak" },
+        },
+        secondEvent,
+      ],
     }).ok,
   ).toBe(false);
   expect(
@@ -261,7 +267,13 @@ test("event_details_reject_unknown_keys_and_keep_legacy_held_empty", () => {
     decode(AdminSettlementReturnDetailResponseSchema, {
       ...data,
       events: [
-        { ...firstEvent, details: { ...firstEvent.details, match_state: "future_state" } },
+        {
+          ...firstEvent,
+          details: {
+            ...(firstEvent.details as Record<string, unknown>),
+            match_state: "future_state",
+          },
+        },
         secondEvent,
       ],
     }).ok,

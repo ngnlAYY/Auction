@@ -61,11 +61,18 @@
         margin-inline: auto;
         align-content: start;
         padding: max(1rem, env(safe-area-inset-top, 0px)) max(1.25rem, env(safe-area-inset-right, 0px)) max(1rem, env(safe-area-inset-bottom, 0px)) max(1.25rem, env(safe-area-inset-left, 0px));
-        overflow: hidden;
+        /* 只裁掉横向溢出；纵向保留滚动，短视口/高缩放下仍能读到慢加载与错误提示。 */
+        overflow-x: hidden;
+        overflow-y: auto;
         background: #0e1116;
         pointer-events: none;
         visibility: visible;
         opacity: 1;
+      }
+
+      /* 失败时启动层是唯一可见内容，必须允许选中、复制与点击刷新入口。 */
+      #main[data-app-failed] .app-boot {
+        pointer-events: auto;
       }
 
       .app-boot__header,
@@ -128,6 +135,11 @@
         animation: app-boot-error-reveal 0.01s linear 15s forwards;
       }
 
+      .app-boot__error a {
+        color: #d7dee8;
+        text-decoration: underline;
+      }
+
       /* 就绪后彻底移除慢加载提示：揭示动画把它设为 visible 会覆盖父层的 hidden，透明的启动层里
          它仍留在无障碍树中，读屏会在页面早已可用时播报“加载较慢”。 */
       .app-boot__error,
@@ -170,7 +182,9 @@
         <div class="app-boot__line"></div>
         <div class="app-boot__line"></div>
         <p class="app-boot__slow" role="status">页面加载较慢，请稍候，或刷新页面重试。</p>
-        <p class="app-boot__error" role="alert">页面运行出现异常，请刷新页面重试。</p>
+        <p class="app-boot__error" role="alert">
+          页面运行出现异常，请刷新页面重试。<a href="/">刷新页面</a>
+        </p>
       </div>
       <noscript>
         <div class="boot-noscript">此应用需要启用 JavaScript。请在浏览器中启用 JavaScript 后刷新页面。</div>

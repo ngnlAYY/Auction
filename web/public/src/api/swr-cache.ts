@@ -93,7 +93,7 @@ export function deliverCacheRead<T, E>(read: Result<CacheRead<T, E>, E>): Result
 }
 
 /** 同一 URL 的实际请求共用服务端给出的最早恢复时刻，采用单调时钟。 */
-interface RetryAfterWindow {
+export interface RetryAfterWindow {
   readonly notBefore: number;
   readonly status: number;
   error: string;
@@ -148,12 +148,14 @@ export function publicReadRetryAfter(url: string): RetryAfterWindow | null {
   return null;
 }
 
-/** 在正文读取前即发布时限；读完正文后可补充该次拒绝的实际错误。 */
+/** 在正文读取前即发布时限；返回当前生效的窗口与它是否由本次响应写入。
+ * `stored` 为 false 表示沿用了更早的、更长的旧窗口：那次的 status 与 error 配对必须保持，
+ * 调用方不得把本次响应的错误码写进旧窗口。 */
 export function rememberPublicReadRetryAfter(
   url: string,
   status: number,
   delay: number,
-): RetryAfterWindow {
+): { readonly window: RetryAfterWindow; readonly stored: boolean } {
   const now = performance.now();
   const window = {
     notBefore: Math.min(now + delay, Number.MAX_SAFE_INTEGER),
@@ -183,7 +185,9 @@ export function rememberPublicReadRetryAfter(
       STORE.retryAfter.delete(oldestKey);
     }
   }
-  return STORE.retryAfter.get(url) ?? window;
+  const effective = STORE.retryAfter.get(url);
+  // 只有本对象本身仍在表中，才说明本次写入（未被旧窗口取代、也未被驱逐）生效。
+  return { window: effective ?? window, stored: effective === window };
 }
 
 /** 仅供测试使用：当前缓存条目数。 */

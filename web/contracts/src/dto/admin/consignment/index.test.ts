@@ -198,3 +198,20 @@ test("运营下架请求拒绝错误版本、非规范说明、装备链接和�
     false,
   );
 });
+
+test("下架说明只按 ASCII 大小写折叠，并拒绝本项目自身的前缀凭据形态", async () => {
+  const request = await readFixture(DELIST, AdminDelistListingSchema);
+  // 非 ASCII 的 dotless i 不属于 ASCII 片段，Rust 的 ASCII 大小写折叠不认它。
+  expect(decode(AdminDelistListingSchema, { ...request, reason: "请复核 /equıp/ 片段" }).ok).toBe(
+    true,
+  );
+  // 46 字节且带本项目前缀的形态与 43 字节裸主体同样拒绝；其他前缀不误伤。
+  for (const prefix of ["C1-", "R1-", "S1-"]) {
+    expect(
+      decode(AdminDelistListingSchema, { ...request, reason: `${prefix}${"A".repeat(43)}` }).ok,
+    ).toBe(false);
+  }
+  expect(decode(AdminDelistListingSchema, { ...request, reason: `XY-${"A".repeat(43)}` }).ok).toBe(
+    true,
+  );
+});

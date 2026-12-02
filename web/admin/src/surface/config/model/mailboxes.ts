@@ -25,10 +25,13 @@ export function runtimeConfigFormAddMailbox(form: RuntimeConfigForm): RuntimeCon
       break;
     }
   }
-  const world = worldId ?? "main";
+  // 没有空闲 world 时不能退回 "main"，否则追加行与既有行重复、服务端必然拒绝。
+  if (worldId === null) {
+    return form;
+  }
   return {
     ...form,
-    mailboxes: [...form.mailboxes, { worldId: world, mailboxKey: `mooglemail:${world}` }],
+    mailboxes: [...form.mailboxes, { worldId, mailboxKey: `mooglemail:${worldId}` }],
   };
 }
 
@@ -52,9 +55,17 @@ export function runtimeConfigFormSetMailboxWorld(
   }
   return {
     ...form,
-    mailboxes: form.mailboxes.map((mailbox, position) =>
-      position === index ? { ...mailbox, worldId: value } : mailbox,
-    ),
+    mailboxes: form.mailboxes.map((mailbox, position) => {
+      if (position !== index) {
+        return mailbox;
+      }
+      // 只有仍沿用世界派生默认键时才随 world 改写；用户自填的键保持原样。
+      const mailboxKey =
+        mailbox.mailboxKey === `mooglemail:${mailbox.worldId}`
+          ? `mooglemail:${value}`
+          : mailbox.mailboxKey;
+      return { ...mailbox, worldId: value, mailboxKey };
+    }),
   };
 }
 

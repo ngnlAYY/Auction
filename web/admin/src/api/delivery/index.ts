@@ -52,8 +52,7 @@ import { strictDeliveryEnvelopeSchema } from "./decode";
 import { decodePlayerSupport, playerSupportUrl } from "./player-support";
 import { decodeConfirmation, decodeDetailWithActions, decodePreview } from "./responses";
 
-/** 与服务端 `MAX_PLAYER_SUPPORT_ROWS` 对齐；超过即视为损坏响应。 */
-export const MAX_PLAYER_SUPPORT_ROWS = 50;
+export { DELIVERY_PROJECTION_INCLUDE, MAX_PLAYER_SUPPORT_ROWS } from "./constants";
 
 const PREPARED_ACKNOWLEDGEMENTS = new WeakSet<PreparedAcknowledgeDeliveryCommand>();
 const PREPARED_SENT_PROOFS = new WeakSet<PreparedSentProofCommand>();
@@ -68,11 +67,6 @@ export const MAX_DELIVERY_REASON_BYTES = 2_048;
 export function validDeliveryReason(reason: string): boolean {
   return validSafeText(reason, MAX_DELIVERY_REASON_BYTES);
 }
-
-/** 列表与玩家支持请求的扩展投影（`include` 取值）。本页面的闭集认识结算退件 Take 来源
- * （`settlement_return_action`）与装备收回处置（`recovery_equipment_recovered`），必须显式请求；
- * 服务端缺省投影只输出升级前页面认识的值。 */
-export const DELIVERY_PROJECTION_INCLUDE = "settlement_returns";
 
 /** Rust 的 `Uuid::nil`；未决命令宿主只会生成规范 v4 UUID，nil 是唯一需显式拒绝的值。 */
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
@@ -359,9 +353,9 @@ export async function confirmDeliverySentProof(
   return ok(confirmation.value);
 }
 
-/** 判断去除首尾空白后的用户检索词是否超过字节上限。 */
+/** 判断去除首尾空白后的用户检索词是否超过字节上限；发送路径同样先修剪再比较。 */
 export function playerSupportUserTooLong(user: string): boolean {
-  return utf8ByteLength(user) > MAX_PLAYER_SUPPORT_USER_BYTES;
+  return utf8ByteLength(trimRustWhitespace(user)) > MAX_PLAYER_SUPPORT_USER_BYTES;
 }
 
 /** 玩家支持只读汇总；`user` 与 `reference` 必须恰好提供一个。 */
@@ -414,7 +408,7 @@ function responseOk(status: number): boolean {
   return status >= 200 && status <= 299;
 }
 
-/** 解除告警的字段校验与 Rust 的入口检查一致；命令 ID 由宿主生成，只需拒绝全零值。 */
+/** 解除告警的字段校验与 Rust 的入口检查一致；命令 ID 是线上 `Uuid`，Rust 只额外拒绝全零值。 */
 function validAcknowledgeCommand(commandId: string, command: AcknowledgeDeliveryCommand): boolean {
   return (
     commandId !== NIL_UUID &&
@@ -426,7 +420,7 @@ function validAcknowledgeCommand(commandId: string, command: AcknowledgeDelivery
   );
 }
 
-/** 人工 Sent 证明的字段校验与 Rust 的入口检查一致；命令 ID 由宿主生成，只需拒绝全零值。 */
+/** 人工 Sent 证明的字段校验与 Rust 的入口检查一致；命令 ID 是线上 `Uuid`，Rust 只额外拒绝全零值。 */
 function validSentProofCommand(commandId: string, command: SentProofCommand): boolean {
   return (
     commandId !== NIL_UUID &&
@@ -479,6 +473,9 @@ function snapshotSentEvidence(
   if (
     originalBodyDigest === null ||
     observedBodyDigest === null ||
+    // 全零摘要不可能来自真实正文；服务端 `ManualSentEvidence::validate` 同样拒绝。
+    isZeroDigest(originalBodyDigest) ||
+    isZeroDigest(observedBodyDigest) ||
     !Number.isSafeInteger(evidence.schema_version) ||
     evidence.schema_version < 0 ||
     evidence.schema_version > 0xffff ||
@@ -507,6 +504,11 @@ function snapshotSentEvidence(
       receipt: evidence.receipt,
     }),
   );
+}
+
+/** 32 字节摘要全零表示没有真实正文；服务端入口同样按非法请求拒绝。 */
+function isZeroDigest(digest: readonly number[]): boolean {
+  return digest.every((byte) => byte === 0);
 }
 
 /** 证据快照的异常边界：畸形运行时输入统一降级为稳定的 `invalid_request`。 */

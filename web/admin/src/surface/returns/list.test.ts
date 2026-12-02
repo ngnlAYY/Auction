@@ -80,7 +80,7 @@ test("status_badges_separate_review_pending_and_closed", async () => {
     { status: "resent", closed_at: CLOSED_AT, suffix: "--neutral" },
     { status: "inbox_closed", closed_at: CLOSED_AT, suffix: "--neutral" },
     { status: "reviewed", closed_at: CLOSED_AT, suffix: "--neutral" },
-  ];
+  ] as const;
   const items = examples.map(({ status, closed_at }, index) => ({
     ...returnSummary(),
     return_id: `00000000-0000-4000-8000-00000000001${index}`,

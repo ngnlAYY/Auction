@@ -204,6 +204,39 @@ test("seller_ineligible 与 service_disabled 的 held 和 closed 视图都合法
   }
 });
 
+test("强制终结例外只允许持久态推进到 closed，不能借 held 原因跳过持久状态", async () => {
+  const { data: held } = await readResponse(HELD, OwnedListingV2Schema);
+  if (held.view.kind !== "held_off_market") throw new Error("夹具须为 held_off_market");
+  const heldWire = record(structuredClone(held));
+  for (const reason of ["seller_ineligible", "service_disabled"] as const) {
+    // 同属 held 闭集的强制终结原因不能把活动持久态直接改写成 held_off_market。
+    expect(
+      decode(OwnedListingV2Schema, {
+        ...heldWire,
+        stored_state: "available",
+        effective_reason: reason,
+        view: {
+          kind: "held_off_market",
+          equipment: held.view.equipment,
+          reason,
+          hold_id: null,
+        },
+      }).ok,
+    ).toBe(false);
+    // 同一原因推进到 effective closed 仍是合法的强制终结。
+    expect(
+      decode(OwnedListingV2Schema, {
+        ...heldWire,
+        stored_state: "available",
+        effective_state: "closed",
+        effective_reason: reason,
+        allowed_actions: [],
+        view: { kind: "closed", reason, equipment: held.view.equipment },
+      }).ok,
+    ).toBe(true);
+  }
+});
+
 test("本人动作与状态、处分代和有效投影严格一致", async () => {
   const { data: available } = await readResponse(OWNED, OwnedListingV2Schema);
   const wire = record(structuredClone(available));

@@ -91,7 +91,9 @@ async function requestRights<T>(
   let dispatched = false;
   const sent = await sendRequest((requestSignal) => {
     if (requestSignal.aborted) return err({ kind: "network", status: null });
-    // 共享传输在构造成功后同步调用 fetch，之后断流、取消或超时无法确认命令未到达。
+    // 先序列化再置位：序列化失败时请求根本没机会到达 fetch，命令仍是未发送。
+    const encoded = body === null ? null : JSON.stringify(body);
+    // 共享传输在构建成功后同步调用 fetch，之后断流、取消或超时无法确认命令未到达。
     dispatched = true;
     const headers = { Accept: "application/json" };
     return ok({
@@ -101,20 +103,27 @@ async function requestRights<T>(
         credentials: "same-origin",
         cache: "no-store",
         redirect: "error",
-        ...(body === null
+        ...(encoded === null
           ? { headers }
           : {
               headers: { ...headers, "content-type": "application/json" },
-              body: JSON.stringify(body),
+              body: encoded,
             }),
       },
     });
-  }, signal);
+  }, signal).catch(() => null);
+  if (sent === null) {
+    // 构建或观测回调抛出异常时没有可信外壳：已派发的写入保持结果不确定，未派发的仍是未发送。
+    return dispatched ? err({ status: 0, code: "invalid_response" }) : err(COMMAND_NOT_SENT);
+  }
   if (!dispatched) return err(COMMAND_NOT_SENT);
   if (signal.aborted) return err({ status: 0, code: "network_error" });
   if (!sent.ok) {
     return err({
-      status: sent.error.kind === "network" ? (sent.error.status ?? 0) : 0,
+      // 响应头已到但正文断流或读取超时：没有可信错误外壳，状态码不具备判定意义，
+      // 调用方按状态分支（401 → 回到核验、404 → 无反馈）不能据此认为服务器已拒绝；
+      // 结果保持未知，与 `consignment-private.ts` 同一口径。
+      status: 0,
       code: transportErrorCode(sent.error),
     });
   }

@@ -82,7 +82,7 @@ export function deliveryReasonError(reason: string): string | null {
   return t("admin-field-no-control-characters");
 }
 
-export const DELIVERY_STATUS_VALUES: readonly string[] = [
+export const DELIVERY_STATUS_VALUES = [
   "prepared",
   "pending",
   "claimed",
@@ -90,28 +90,27 @@ export const DELIVERY_STATUS_VALUES: readonly string[] = [
   "succeeded",
   "failed",
   "manual_reconcile",
-];
+] as const;
+
+/** 状态闭集；筛选选项与标签映射共用同一来源。 */
+export type DeliveryStatus = (typeof DELIVERY_STATUS_VALUES)[number];
+
+const DELIVERY_STATUS_KEYS = {
+  prepared: "delivery-status-prepared",
+  pending: "delivery-status-pending",
+  claimed: "delivery-status-claimed",
+  sending: "delivery-status-sending",
+  succeeded: "delivery-status-succeeded",
+  failed: "delivery-status-failed",
+  manual_reconcile: "delivery-status-manual",
+} satisfies Record<DeliveryStatus, string>;
 
 /** 投递状态标签；未知状态返回原文。 */
 export function deliveryStatusLabel(status: string): string {
-  switch (status) {
-    case "prepared":
-      return t("delivery-status-prepared");
-    case "pending":
-      return t("delivery-status-pending");
-    case "claimed":
-      return t("delivery-status-claimed");
-    case "sending":
-      return t("delivery-status-sending");
-    case "succeeded":
-      return t("delivery-status-succeeded");
-    case "failed":
-      return t("delivery-status-failed");
-    case "manual_reconcile":
-      return t("delivery-status-manual");
-    default:
-      return status;
-  }
+  // 记录键恰为闭集成员，`Object.hasOwn` 通过后即可收窄为 `DeliveryStatus`。
+  return Object.hasOwn(DELIVERY_STATUS_KEYS, status)
+    ? DELIVERY_STATUS_KEYS[status as DeliveryStatus]
+    : status;
 }
 
 /** 恢复旧 Admin 表格的短 ID：优先展示来源末尾的数字，否则回退 delivery UUID 前八位。 */

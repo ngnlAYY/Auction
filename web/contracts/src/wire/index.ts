@@ -92,9 +92,20 @@ export function nullAsDefault<TSchema extends v.GenericSchema>(
   );
 }
 
-/** 输入是普通 JSON 对象：不是 null，也不是数组。 */
+/** 输入是普通 JSON 对象：不是 null、不是数组，原型只能是 `Object.prototype` 或 null。
+ * serde 只从 JSON 文本构造对象，`Date`、`Map`、类实例与包装对象都不该被当成结构体输入；
+ * 与 `web/shared/src/net/wire` 的 `jsonObject` 同口径（含原型读取的 try/catch）。 */
 function isJsonObject(input: unknown): input is Record<string, unknown> {
-  return typeof input === "object" && input !== null && !Array.isArray(input);
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    return false;
+  }
+  let prototype: unknown;
+  try {
+    prototype = Object.getPrototypeOf(input);
+  } catch {
+    return false;
+  }
+  return prototype === Object.prototype || prototype === null;
 }
 
 /**

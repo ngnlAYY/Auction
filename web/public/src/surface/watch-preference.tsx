@@ -2,6 +2,7 @@
 //! MM 与 PM 是两个独立开关：可以都开，也可以都关（标记只作收藏，不产生提醒）。
 
 import type {
+  PublicLotWatchChannel,
   PublicLotWatchPreferenceResponse,
   PublicSetLotWatchPreferenceRequest,
 } from "@auction/contracts/dto/public/watch-preference";
@@ -252,7 +253,10 @@ export function OutbidNotifications(props: { readonly userId: string }): JSX.Ele
     }
     const current = state.peek();
     const [mmCurrent, pmCurrent] = channelFlags(current.selected ?? "") ?? DISABLED_FLAGS;
-    const next = isPm ? channelValue(mmCurrent, checked) : channelValue(checked, pmCurrent);
+    // 本地产生的渠道值一定落在契约闭集内；用契约类型避免手写字面量联合再次分叉。
+    const next: PublicLotWatchChannel = isPm
+      ? channelValue(mmCurrent, checked)
+      : channelValue(checked, pmCurrent);
     state.set({ ...current, selected: next, confirmed: false });
   };
 

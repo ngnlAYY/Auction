@@ -87,15 +87,21 @@ export function prepareAdminCredentialCreate(
   if (canonicalCommandId === null) {
     return err(writeNotSent("invalid_request"));
   }
-  const request = buildAdminCredentialCreateRequest({
-    command_id: canonicalCommandId,
-    kind,
-    world,
-    label,
-    ...(playerName === undefined ? {} : { player_name: playerName }),
-    ...(secret === undefined ? {} : { secret }),
-    ...(login === undefined ? {} : { login }),
-  });
+  let request: AdminCredentialCreateRequest;
+  try {
+    request = buildAdminCredentialCreateRequest({
+      command_id: canonicalCommandId,
+      kind,
+      world,
+      label,
+      ...(playerName === undefined ? {} : { player_name: playerName }),
+      ...(secret === undefined ? {} : { secret }),
+      ...(login === undefined ? {} : { login }),
+    });
+  } catch (error) {
+    // 构造器对非法组合抛 `TypeError`；返回类型只允许稳定失败码，不能漏出异常。
+    return err(writeNotSent(invalidRequestError(error)));
+  }
   const prepared = prepareJsonCommand(request);
   if (!prepared.ok) {
     return err(prepared.error);
@@ -140,14 +146,19 @@ export function prepareAdminCredentialCreateOnce(
   };
 }
 
-/** 在首次提交时冻结被修改凭据与操作参数；正文只生成一次。 */
-export function prepareAdminCredentialMutation(
+/** 两条凭据写命令共用的冻结：命令 ID、被操作凭据快照及其 ID/版本校验只在这里实现一次。 */
+function freezeCredentialWrite(
   commandId: string,
   credential: AdminCredential,
-  action: string,
-  label: string | null,
-  status: string | null,
-): Result<PreparedAdminCredentialMutation, AdminWriteNotSent> {
+): Result<
+  {
+    readonly commandId: string;
+    readonly previous: AdminCredential;
+    readonly credentialId: string;
+    readonly stateVersion: number;
+  },
+  AdminWriteNotSent
+> {
   const canonicalCommandId = parseRustUuid(commandId);
   if (canonicalCommandId === null) {
     return err(writeNotSent("invalid_request"));
@@ -162,10 +173,31 @@ export function prepareAdminCredentialMutation(
   if (credentialId === null || !Number.isSafeInteger(previous.state_version)) {
     return err(writeNotSent("invalid_request"));
   }
+  return ok({
+    commandId: canonicalCommandId,
+    previous,
+    credentialId,
+    stateVersion: previous.state_version,
+  });
+}
+
+/** 在首次提交时冻结被修改凭据与操作参数；正文只生成一次。 */
+export function prepareAdminCredentialMutation(
+  commandId: string,
+  credential: AdminCredential,
+  action: string,
+  label: string | null,
+  status: string | null,
+): Result<PreparedAdminCredentialMutation, AdminWriteNotSent> {
+  const frozen = freezeCredentialWrite(commandId, credential);
+  if (!frozen.ok) {
+    return err(frozen.error);
+  }
+  const { commandId: canonicalCommandId, previous, credentialId, stateVersion } = frozen.value;
   const request: AdminCredentialMutationRequest = {
     command_id: canonicalCommandId,
     credential_id: credentialId,
-    expected_state_version: previous.state_version,
+    expected_state_version: stateVersion,
     action,
     label,
     status,
@@ -192,24 +224,15 @@ export function prepareAdminCredentialDelete(
   commandId: string,
   credential: AdminCredential,
 ): Result<PreparedAdminCredentialDelete, AdminWriteNotSent> {
-  const canonicalCommandId = parseRustUuid(commandId);
-  if (canonicalCommandId === null) {
-    return err(writeNotSent("invalid_request"));
+  const frozen = freezeCredentialWrite(commandId, credential);
+  if (!frozen.ok) {
+    return err(frozen.error);
   }
-  let previous: AdminCredential;
-  try {
-    previous = copyCredential(credential);
-  } catch (error) {
-    return err(writeNotSent(invalidRequestError(error)));
-  }
-  const credentialId = parseRustUuid(previous.id);
-  if (credentialId === null || !Number.isSafeInteger(previous.state_version)) {
-    return err(writeNotSent("invalid_request"));
-  }
+  const { commandId: canonicalCommandId, previous, credentialId, stateVersion } = frozen.value;
   const request: AdminCredentialDeleteRequest = {
     command_id: canonicalCommandId,
     credential_id: credentialId,
-    expected_state_version: previous.state_version,
+    expected_state_version: stateVersion,
   };
   const prepared = prepareJsonCommand(request);
   if (!prepared.ok) {

@@ -26,8 +26,7 @@ const STATE_KEYS = {
   sale_pending: "consignment-sale-pending",
   held_off_market: "consignment-held-off-market",
   withdrawal_pending: "consignment-withdrawal-pending",
-  // 持久或有效状态的总称复用通用「已拒绝」，具体分类由 view.kind 给出。
-  rejected: "admin-audit-result-rejected",
+  rejected: "consignment-rejected",
   expired: "consignment-expired",
   closed: "consignment-closed",
 } satisfies Record<ListingStateV2, string>;
@@ -100,6 +99,8 @@ const DISPOSITION_KEYS = {
 
 // 契约闭集只含已落账结果。下架的即时冲突来自合同 §7.2；其余拒绝走 Admin 通用提示。
 // 新增 HTTP 错误码时要同步这张表。
+type WriteErrorKey = StoredCommandCode | "command_id_conflict";
+
 const WRITE_ERROR_KEYS = {
   ok: null,
   accepted: null,
@@ -117,7 +118,7 @@ const WRITE_ERROR_KEYS = {
   registration_rate_limited: null,
   listing_limit_reached: null,
   command_id_conflict: "consignment-command-conflict",
-} satisfies Record<StoredCommandCode, string | null> & Record<string, string | null>;
+} satisfies Record<WriteErrorKey, string | null>;
 
 function isMappedWriteCode(code: string): code is keyof typeof WRITE_ERROR_KEYS {
   return Object.hasOwn(WRITE_ERROR_KEYS, code);

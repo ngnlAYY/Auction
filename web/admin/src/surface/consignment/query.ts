@@ -15,6 +15,11 @@ const FILTER_KEYS = ["world", "mode", "state", "seller_user_id", "page"] as cons
 /** 挂单列表请求所用的筛选与独立分页。 */
 export interface ListingQuery extends ListingFilters {
   readonly page: bigint;
+  /**
+   * 地址栏重复键的派生守卫，不是可序列化筛选：写回 URL 的函数不会输出它。
+   * 修改筛选时必须显式重算（`useQueryState` 每次解析都会给出新值），
+   * 不要从旧状态展开保留陈旧的 `true`。
+   */
   readonly duplicate: boolean;
 }
 

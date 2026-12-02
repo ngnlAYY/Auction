@@ -38,8 +38,9 @@ export const AdminMailStateResponseSchema = struct({
 export type AdminMailStateResponse = v.InferOutput<typeof AdminMailStateResponseSchema>;
 
 /** 邮件状态读取中的 `paused` 与 `state_version` 决定暂停或恢复及其预期版本；
- * 解析完整响应原文时必须传入。轮询响应允许扩展字段，因此只按路径拒绝已知整数字段的
- * 小数、指数与 `-0`，不整份限制未知值的词法。 */
+ * 解析完整响应原文时必须传入。`polling` 对象本身是闭集（Rust `deny_unknown_fields`，
+ * 新增字段需两端同版部署），只有外层状态信封是开放结构；因此字段策略只按路径拒绝已知
+ * 整数字段的小数、指数与 `-0`，不整份限制未知值的词法。 */
 export const ADMIN_MAIL_STATE_FIELD_POLICY = {
   uniqueKeys: "all",
   integerPaths: [

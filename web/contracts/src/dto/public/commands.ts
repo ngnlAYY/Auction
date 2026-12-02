@@ -13,11 +13,15 @@ export interface PlaceBidRequest {
   amount: number;
 }
 
+/** 代理模式闭集；服务端只接受 `fast`/`slow`，其余返回 `invalid_proxy_mode`。 */
+export type ProxyMode = "fast" | "slow";
+
 /** Public 代理授权请求。 */
 export interface CreateProxyAuthorizationRequest {
   command_id: string;
   maximum_amount: number;
-  /** 旧 v1 解码会把缺失或 null 投影为空字符串，再返回 `invalid_proxy_mode`。 */
+  /** 旧 v1 解码会把缺失或 null 投影为空字符串，再返回 `invalid_proxy_mode`；因此这里是
+   * `string`（调用方可能原样重放旧输入），闭集见 {@link ProxyMode}。 */
   mode: string;
 }
 

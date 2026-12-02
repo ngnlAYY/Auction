@@ -16,7 +16,12 @@ import { err, ok, type Result } from "@auction/web-shared/result";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
 import { type AdminAuction, decodeAuction } from "./auctions";
-import { decodeAdminReceipt, invalidResponseError, responseError } from "./failure";
+import {
+  decodeAdminReceipt,
+  invalidRequestError,
+  invalidResponseError,
+  responseError,
+} from "./failure";
 import { type AdminSessionHost, adminSessionHostLive } from "./session";
 import { sendGet } from "./transport";
 import { validAdminTime, validCount, validOptionalText, validTrimmedText } from "./validation";
@@ -76,7 +81,7 @@ export async function fetchAdminSettlement(
   signal: AbortSignal,
 ): Promise<Result<AdminSettlementReport, string>> {
   if (!validUuid(auctionId)) {
-    return err(invalidResponseError("settlement_auction_id"));
+    return err(invalidRequestError(auctionId));
   }
   const url = `/api/v1/admin/auctions/${auctionId}/settlement-report`;
   const response = await sendGet(host, url, signal);

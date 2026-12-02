@@ -13,7 +13,7 @@ import { validUuid } from "@auction/web-shared/ui/validation";
 import { decodeAdminReceipt, invalidResponseError, responseError } from "./failure";
 import { validate, validPageEcho } from "./pagination";
 import { type AdminSessionHost, adminSessionHostLive } from "./session";
-import { parseStrictRfc3339 } from "./session-time";
+import { parseStrictRfc3339, trimRustWhitespace } from "./session-time";
 import { sendGet } from "./transport";
 import { MAX_JSON_SAFE_INTEGER } from "./validation";
 
@@ -89,7 +89,7 @@ export async function fetchAdminSettlementCatalog(
   if (!payload.ok) {
     return err(payload.error);
   }
-  if (payload.value.code !== "ok" || trimmedEmptyRust(payload.value.message)) {
+  if (payload.value.code !== "ok" || trimRustWhitespace(payload.value.message) === "") {
     return err(invalidResponseError("settlement_catalog_envelope"));
   }
   const decoded = decodeCatalog(payload.value.data, worldId, sequence, page, pageSize);
@@ -198,36 +198,6 @@ function catalogOrderValid(
     return previous.sequence > current.sequence;
   }
   return compareText(previous.auctionId, current.auctionId) >= 0;
-}
-
-/** Rust `str::trim` 是否会把整段文本去除；JS `trim` 会额外去掉 U+FEFF，不能替代。 */
-function trimmedEmptyRust(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    if (!isRustWhitespace(value.charCodeAt(index))) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function isRustWhitespace(code: number): boolean {
-  return (
-    code === 0x09 ||
-    code === 0x0a ||
-    code === 0x0b ||
-    code === 0x0c ||
-    code === 0x0d ||
-    code === 0x20 ||
-    code === 0x85 ||
-    code === 0xa0 ||
-    code === 0x1680 ||
-    (code >= 0x2000 && code <= 0x200a) ||
-    code === 0x2028 ||
-    code === 0x2029 ||
-    code === 0x202f ||
-    code === 0x205f ||
-    code === 0x3000
-  );
 }
 
 function responseOk(response: { readonly status: number }): boolean {

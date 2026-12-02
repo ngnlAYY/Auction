@@ -23,6 +23,9 @@ import {
 } from "./consignment-private";
 
 const LISTINGS = "/api/v1/consignment/listings";
+/** 装备链接的 UTF-8 字节上限，与 Rust 登记校验的 `valid_text(.., 2048)` 同一数值；
+ * 表单预检、本人登记与免登录登记共用，避免三处各写一份而漂移。 */
+export const EQUIPMENT_URL_MAX_BYTES = 2048;
 const RECEIPT_INTEGERS = [
   ["data", "listing_version"],
   ["data", "price"],
@@ -140,7 +143,7 @@ export async function registerConsignmentListing(
 ): Promise<WriteResult> {
   const decoded = decode(RegisterListingSchema, command);
   if (!decoded.ok) return err(invalidCommand(command));
-  if (utf8ByteLength(decoded.value.equipment_url) > 2048) {
+  if (utf8ByteLength(decoded.value.equipment_url) > EQUIPMENT_URL_MAX_BYTES) {
     return err({ status: 400, code: "invalid_equipment_url" });
   }
   const result = await requestPrivateConsignment(

@@ -1,10 +1,13 @@
 // 论坛装备标色规则的编辑状态与不可变更新。
 
+import { unreachable } from "@auction/web-shared/result";
+
 import type { RuntimeConfigForm } from "./index";
 import {
   type ColorSelection,
   colorSelectionResolve,
   colorSelectionUsesLegacySyntax,
+  eqIgnoreAsciiCase,
 } from "./nested";
 
 /** 论坛装备标色规则的前端编辑状态；多选列表按行保存，兼容旧单值规则回填。 */
@@ -24,6 +27,19 @@ export interface RuntimeEquipmentColorForm {
   readonly suffixColor: string;
   readonly combinedColor: string;
 }
+
+/** 可编辑的标色规则字段闭集；拼错字段名在编译期失败。 */
+export type EquipmentColorField =
+  | "category"
+  | "equipment_type"
+  | "quality"
+  | "level_min"
+  | "level_max"
+  | "prefixes"
+  | "suffixes"
+  | "prefix_color"
+  | "suffix_color"
+  | "combined_color";
 
 /** 展示与单项编辑只借用集合，避免每次勾选复制全部规则及其文本。 */
 export function runtimeConfigFormEquipmentColors(
@@ -59,7 +75,7 @@ export function runtimeConfigFormRemoveEquipmentColor(
   form: RuntimeConfigForm,
   index: number,
 ): RuntimeConfigForm {
-  if (index < 0 || index >= form.equipmentColors.length) {
+  if (!Number.isSafeInteger(index) || index < 0 || index >= form.equipmentColors.length) {
     return form;
   }
   return {
@@ -73,6 +89,9 @@ export function runtimeConfigFormMoveEquipmentColor(
   index: number,
   delta: number,
 ): RuntimeConfigForm {
+  if (!Number.isSafeInteger(index) || !Number.isSafeInteger(delta)) {
+    return form;
+  }
   const target = index + delta;
   if (!Number.isSafeInteger(target) || target < 0) {
     return form;
@@ -92,9 +111,12 @@ export function runtimeConfigFormMoveEquipmentColor(
 export function runtimeConfigFormSetEquipmentColorField(
   form: RuntimeConfigForm,
   index: number,
-  field: string,
+  field: EquipmentColorField,
   value: string,
 ): RuntimeConfigForm {
+  if (!Number.isSafeInteger(index)) {
+    return form;
+  }
   const rule = form.equipmentColors[index];
   if (rule === undefined) {
     return form;
@@ -148,7 +170,7 @@ export function runtimeConfigFormSetEquipmentColorField(
       updated = { ...rule, combinedColor: nextValue };
       break;
     default:
-      return form;
+      return unreachable(field);
   }
   if (updated === null) {
     return form;
@@ -164,9 +186,12 @@ export function runtimeConfigFormSetEquipmentColorField(
 export function runtimeConfigFormResolveEquipmentColorSelection(
   form: RuntimeConfigForm,
   index: number,
-  field: string,
+  field: EquipmentColorField,
   keepSingle: boolean,
 ): RuntimeConfigForm {
+  if (!Number.isSafeInteger(index)) {
+    return form;
+  }
   const rule = form.equipmentColors[index];
   if (rule === undefined) {
     return form;
@@ -202,21 +227,4 @@ export function runtimeEquipmentColorFormLegacyEquipmentType(
     rule.legacyEquipmentType === rule.equipmentType.text
     ? rule.legacyEquipmentType
     : null;
-}
-
-/** `eq_ignore_ascii_case` 只折叠 ASCII 大小写；非 ASCII 字符必须完全相同。 */
-function eqIgnoreAsciiCase(left: string, right: string): boolean {
-  if (left.length !== right.length) {
-    return false;
-  }
-  for (let index = 0; index < left.length; index += 1) {
-    if (asciiLower(left.charCodeAt(index)) !== asciiLower(right.charCodeAt(index))) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function asciiLower(code: number): number {
-  return code >= 0x41 && code <= 0x5a ? code + 0x20 : code;
 }

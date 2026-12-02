@@ -381,9 +381,15 @@ test.each([
   const page = await mountCompetition();
   const drawerReads = () => {
     const detail = page.reads.filter((path) => path === `/api/v1/lots/${LOT_ID}`).length;
+    // 按路径与查询参数归属计数，不依赖 `lot` 在查询串中的位置。
     const history = page.reads
-      .filter((path) => path.startsWith(`/api/v1/auctions/${auctionId}/bid-log?lot=${LOT_ID}&`))
-      .map((path) => new URL(path, "https://auction.test").searchParams.get("page_size"));
+      .map((path) => new URL(path, "https://auction.test"))
+      .filter(
+        (url) =>
+          url.pathname === `/api/v1/auctions/${auctionId}/bid-log` &&
+          url.searchParams.get("lot") === LOT_ID,
+      )
+      .map((url) => url.searchParams.get("page_size"));
     return [
       detail,
       history.filter((size) => size === "4").length,

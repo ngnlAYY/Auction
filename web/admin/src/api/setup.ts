@@ -14,6 +14,9 @@ import { sendRequest } from "./transport";
 // 位置数组、未知字段中的超大数等生产环境不会返回的输入按裁定 G3 不处理，不为它们加兼容。
 const SETUP_JSON_POLICY: JsonFieldPolicy = { uniqueKeys: "all", numbers: "integers" };
 
+/** 首次运行阶段闭集；与设置接口 `status` 的成功取值一致。 */
+type SetupStage = "verified" | "validated" | "completed";
+
 /** 合并部署确认目标；与 `DatabaseTarget` 同形，但接口层不依赖页面草稿模块。 */
 interface ConfirmedTarget {
   readonly host: string;
@@ -108,7 +111,7 @@ function mapSubmissionFailure(complete: boolean, code: string): string {
 
 function setupResponse(
   response: TransportResponse,
-  expected: string,
+  expected: SetupStage,
 ): Result<SetupResponse, string> {
   const parsed = response.json(SETUP_JSON_POLICY);
   if (!responseOk(response)) {

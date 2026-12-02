@@ -8,6 +8,7 @@ import type {
 import type { AdminJsonValue } from "@auction/contracts/dto/admin/rules";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
+import { validUuid } from "@auction/web-shared/ui/validation";
 import { parseRustUuid, rustUuidIsNil } from "../credentials/decode";
 import {
   type AdminWriteFailure,
@@ -69,11 +70,11 @@ export function prepareRealtimeReplay(
   });
   return (commandId) => {
     // Rust 的请求字段是 `Uuid`：解析后写回规范形式，保证 v7 等版本与大小写拼写都能发送。
-    const canonicalCommandId = parseRustUuid(commandId);
-    if (canonicalCommandId === null || rustUuidIsNil(canonicalCommandId)) {
+    const canonical = canonicalCommandId(commandId);
+    if (canonical === null) {
       return err(writeNotSent("invalid_request"));
     }
-    const prepared = prepare(canonicalCommandId);
+    const prepared = prepare(canonical);
     return prepared.ok ? ok({ command: prepared.value, schemaVersion }) : prepared;
   };
 }
@@ -86,11 +87,15 @@ export async function replayRealtimeFailure(
   prepare: (commandId: string) => Result<PreparedRealtimeReplay, AdminWriteNotSent>,
   signal: AbortSignal,
 ): Promise<Result<void, AdminWriteFailure>> {
-  const canonicalCommandId = parseRustUuid(commandId);
-  if (canonicalCommandId === null || rustUuidIsNil(canonicalCommandId)) {
+  // 路径段只能来自已校验的事件 ID；`../` 之类的字符串会改写目标端点。
+  if (!validUuid(failure.id) || !validUuid(failure.event_id)) {
     return err(writeNotSent("invalid_request"));
   }
-  const prepared = prepare(canonicalCommandId);
+  const canonical = canonicalCommandId(commandId);
+  if (canonical === null) {
+    return err(writeNotSent("invalid_request"));
+  }
+  const prepared = prepare(canonical);
   if (!prepared.ok) {
     return err(prepared.error);
   }
@@ -113,6 +118,12 @@ export async function replayRealtimeFailure(
     prepared.value.schemaVersion,
   );
   return decoded.ok ? ok(undefined) : err(writeOutcomeUnknown(decoded.error));
+}
+
+/** Rust `Uuid` 字段的规范形式；nil 与无法解析都按未发送拒绝（两处命令入口共用）。 */
+function canonicalCommandId(commandId: string): string | null {
+  const canonical = parseRustUuid(commandId);
+  return canonical === null || rustUuidIsNil(canonical) ? null : canonical;
 }
 
 function isJsonObject(value: unknown): value is Readonly<Record<string, unknown>> {
@@ -161,7 +172,9 @@ function replayNumbersLossless(text: string): boolean {
       if (!/[.eE]/u.test(lexeme) && !Number.isSafeInteger(value)) {
         return false;
       }
-      if (JSON.stringify(value) !== lexeme) {
+      // `JSON.stringify` 的大指数写法带 `+`（如 `1e+21`）；`e/E` 大小写与指数正号
+      // 不改变 JSON 数值，比较前统一，避免合法数值被误判为被改写。
+      if (canonicalNumberText(JSON.stringify(value)) !== canonicalNumberText(lexeme)) {
         return false;
       }
       index += lexeme.length;
@@ -173,6 +186,11 @@ function replayNumbersLossless(text: string): boolean {
 }
 
 const NUMBER_AT = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
+
+/** 数字文本的指数写法归一：只统一 `e/E` 与可省略的指数正号，不改变尾数与数值。 */
+function canonicalNumberText(text: string): string {
+  return text.replace(/[eE]\+?/gu, "e");
+}
 
 /** 跳过 JSON 字符串（含转义）；输入已由 `parseJson` 证明是合法 JSON。 */
 function skipJsonString(text: string, start: number): number {

@@ -6,6 +6,9 @@ import { validUuid } from "@auction/web-shared/ui/validation";
 import { accountNonempty, int, object, optionalNonnegative, positive, string, time } from "..";
 import { validNumberedPage } from "./auction";
 
+/** 精确中位数的整数部分最多这么多位十进制：合法值不超过安全整数。 */
+const EXACT_MEDIAN_MAX_DIGITS = JSON_MAX_SAFE_INTEGER.toString().length;
+
 /** 校验价格历史编号页、逐行字段与统计形状。 */
 export function validPriceHistoryPage(value: unknown): boolean {
   const page = object(value);
@@ -44,7 +47,8 @@ function validPriceHistoryEntry(value: unknown): boolean {
     positive(entry.lot_number) &&
     accountNonempty(entry.equipment_name) &&
     accountNonempty(entry.equipment_category) &&
-    optionalNonnegative(entry, "equipment_level") &&
+    // 契约里 `equipment_level` 是 optionalNullable(integer)：显式 null 是合法的无等级成交。
+    (entry.equipment_level === null || optionalNonnegative(entry, "equipment_level")) &&
     positive(entry.price) &&
     accountNonempty(entry.buyer_name) &&
     accountNonempty(entry.seller_name) &&
@@ -60,7 +64,10 @@ function validPriceHistoryStats(value: unknown): boolean {
   const minimum = int(stats.min);
   const maximum = int(stats.max);
   const median = int(stats.median);
-  if (count === null || minimum === null || maximum === null || median === null) return false;
+  // 负数是非法服务端数据：count 直接用于展示，必须在解码阶段失败关闭。
+  if (count === null || count < 0 || minimum === null || maximum === null || median === null) {
+    return false;
+  }
   // 与服务端统计校验一致：空集合三项全零且无精确中位数，非空集合满足 min ≤ median ≤ max。
   const shape =
     count === 0
@@ -81,9 +88,11 @@ function validExactHistoryMedian(value: JsonObject): boolean {
   const wholeText = dot < 0 ? exact : exact.slice(0, dot);
   const half = dot >= 0;
   if (half && exact.slice(dot + 1) !== "5") return false;
-  // 单次线性扫描，不为攻击者控制的长度分配逐字符数组。
+  // 单次线性扫描，不为攻击者控制的长度分配逐字符数组。合法值不超过安全整数的位数，
+  // 超长输入直接拒绝，避免对攻击者控制长度的十进制串做 BigInt 解析。
   if (
     wholeText.length === 0 ||
+    wholeText.length > EXACT_MEDIAN_MAX_DIGITS ||
     (wholeText.length > 1 && wholeText.startsWith("0")) ||
     !/^[0-9]+$/u.test(wholeText)
   ) {

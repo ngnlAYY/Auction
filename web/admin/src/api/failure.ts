@@ -32,6 +32,7 @@ export type { AdminWriteEndpoint } from "./rejection";
 
 function adminWriteEndpointParse(label: string): AdminWriteEndpoint | null {
   switch (label) {
+    case "general":
     case "user-mutation":
     case "rename-revert":
     case "rules-publish":
@@ -168,12 +169,9 @@ function decodeHttpFailure(status: number, body: string): DecodedAdminHttpFailur
     return invalidHttpBody(status);
   }
   // 任意层的重复键、缺失字段、未知字段与无法放回 JSON 的值都由这一步拒绝。
-  // 错误 `data` 里的具型版本字段都按 serde 的整数 visitor 读取：`2.0`、`2e0` 与 `-0`
-  // 不能解除既有未决命令。该信封没有浮点字段，因此整份文档都可按整数词法收口。
-  const parsed = parseJson(body, {
-    uniqueKeys: "all",
-    numbers: "integers",
-  });
+  // `data` 在参考实现里是 `serde_json::Map<String, Value>`（任意 JSON），浏览器只用它判断
+  // 是否为空，因此不能按整数词法收紧，否则会拒绝服务端合法回执并降级为 `http_<status>`。
+  const parsed = parseJson(body, { uniqueKeys: "all" });
   if (!parsed.ok) {
     return invalidHttpBody(status);
   }

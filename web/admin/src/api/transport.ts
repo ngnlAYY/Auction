@@ -31,6 +31,7 @@ import {
 import {
   type AdminSession,
   type AdminSessionHost,
+  type AdminSessionWriteReview,
   adminSessionHostLive,
   adminSessionSameIdentity,
   adminSessionWriteReview,
@@ -137,6 +138,20 @@ export function prepareJsonCommand(
     return ok(prepared);
   } catch (error) {
     return err(writeNotSent(invalidRequestError(error)));
+  }
+}
+
+/** 读取已冻结正文的字段，供写函数核对“实际发送的值”而不是调用方入参；解析失败返回 null。 */
+export function preparedCommandFields(
+  prepared: PreparedJsonCommand,
+): Readonly<Record<string, unknown>> | null {
+  try {
+    const value: unknown = JSON.parse(prepared.body);
+    return typeof value === "object" && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
   }
 }
 
@@ -354,7 +369,14 @@ async function sendWithFailurePhase<E>(
         buildFailure = "network_error";
         return err({ kind: "network", status: null });
       }
-      const builtRequest = build(abortSignal);
+      // 构建闭包可能抛错（例如读取尚未加载的草稿）；异常同样属于“未发送”。
+      let builtRequest: Result<TransportRequest, string>;
+      try {
+        builtRequest = build(abortSignal);
+      } catch (error) {
+        buildFailure = invalidRequestError(error);
+        return err({ kind: "network", status: null });
+      }
       if (builtRequest.ok) {
         try {
           const url = builtRequest.value.url;
@@ -401,6 +423,18 @@ function adminTransportErrorCode(error: TransportError): string {
   return transportErrorCode(error);
 }
 
+/** 宿主能力回调可能抛错；任何异常都按“不是当前会话”失败关闭，不带出发送路径。 */
+function sessionReviewCurrent(review: AdminSessionWriteReview | null): boolean {
+  if (review === null) {
+    return true;
+  }
+  try {
+    return review.isCurrent();
+  } catch {
+    return false;
+  }
+}
+
 /** 写请求的最终门禁：原宿主仍存活、同一会话代际、本次 CSRF 与当前写许可都成立。 */
 function writeSessionAuthorized(
   host: AdminSessionHost,
@@ -410,7 +444,7 @@ function writeSessionAuthorized(
   if (
     !adminSessionHostLive(host) ||
     !adminSessionWritesAllowed(host) ||
-    adminSessionWriteReview(host)?.isCurrent() === false
+    !sessionReviewCurrent(adminSessionWriteReview(host))
   ) {
     return false;
   }
@@ -438,7 +472,7 @@ async function fetchCsrfToken(
   }
   const expected = confirmedAdminSession(host);
   const review = adminSessionWriteReview(host);
-  if (expected === null || review?.isCurrent() === false) {
+  if (expected === null || !sessionReviewCurrent(review)) {
     return err("unauthenticated");
   }
   const current = await fetchAdminSession(host, signal);
@@ -446,7 +480,7 @@ async function fetchCsrfToken(
   if (signal.aborted || !adminSessionHostLive(host)) {
     return err("network_error");
   }
-  if (review?.isCurrent() === false) {
+  if (!sessionReviewCurrent(review)) {
     return err("unauthenticated");
   }
   if (!current.ok || current.value === null) {

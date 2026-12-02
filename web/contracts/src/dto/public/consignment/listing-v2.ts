@@ -15,7 +15,17 @@ import {
   ListingPriceSchema,
   ListingVersionSchema,
 } from "./scalar";
-import { ListingModeSchema, ListingWorldSchema, LookupReasonSchema } from "./states";
+import {
+  ClosedReasonSchema,
+  EXPIRY_SOURCE_STATE,
+  ExpiredReasonSchema,
+  ForcedClosureReasonSchema,
+  IneligibleReasonSchema,
+  ListingModeSchema,
+  ListingWorldSchema,
+  LookupFailedReasonSchema,
+  LookupReasonSchema,
+} from "./states";
 
 /** 挂单持久态与有效态使用的完整 v2 闭集。 */
 export const ListingStateV2Schema = v.picklist([
@@ -84,7 +94,10 @@ export const ListingReasonV2Schema = v.picklist(LISTING_REASON_VALUES);
 /** v2 挂单原因。 */
 export type ListingReasonV2 = v.InferOutput<typeof ListingReasonV2Schema>;
 
-const HOLD_REASONS = new Set<string>([
+/** 在库下架态的原因闭集。`seller_ineligible`/`service_disabled` 也在此列（视图本身合法），
+ * 但它们同时是关闭原因，`terminalStateOf` 会把它们判为 closed，因此完整挂单投影不可能把它们
+ * 与 held_off_market 组合。 */
+const HOLD_REASONS: ReadonlySet<ListingReasonV2> = new Set<ListingReasonV2>([
   "unpaid_recovered",
   "paid_returned",
   "seller_ineligible",
@@ -93,38 +106,33 @@ const HOLD_REASONS = new Set<string>([
   "operations_hold",
   "review",
 ]);
-const CLOSED_REASONS = new Set<string>([
-  "auction_lot_created",
-  "seller_ineligible",
-  "service_disabled",
-  "seller_cancelled",
-  "admin_delisted",
+/** 关闭原因由 `states.ts` 的闭集派生，只补 v2 新增的成交、交付、换季与灭失原因。 */
+const CLOSED_REASONS: ReadonlySet<ListingReasonV2> = new Set<ListingReasonV2>([
+  ...ClosedReasonSchema.options,
   "sold",
   "withdrawn_delivered",
   "season_closed",
   "loss_confirmed",
 ]);
-const EXPIRY_REASONS = new Set<string>(["lookup_deadline", "display_expired", "deposit_expired"]);
-const LOOKUP_FAILURE_REASONS = new Set<string>([
-  "owner_missing",
-  "equipment_not_found",
-  "source_request_rejected",
-  "source_http_invalid",
-  "source_schema_invalid",
-  "source_shape_unconfirmed",
-  "source_identity_mismatch",
-  "source_too_large",
-  "lookup_exhausted",
-  "credential_unavailable",
-]);
-const INELIGIBLE_REASONS = new Set<string>([
-  "not_tradeable",
-  "owner_mismatch",
-  "history_owner_mismatch",
-  "history_alias_conflict",
-  "history_unproven",
-  "equipment_busy",
-]);
+const EXPIRY_REASONS: ReadonlySet<ListingReasonV2> = new Set<ListingReasonV2>(
+  ExpiredReasonSchema.options,
+);
+const LOOKUP_FAILURE_REASONS: ReadonlySet<ListingReasonV2> = new Set<ListingReasonV2>(
+  LookupFailedReasonSchema.options,
+);
+const INELIGIBLE_REASONS: ReadonlySet<ListingReasonV2> = new Set<ListingReasonV2>(
+  IneligibleReasonSchema.options,
+);
+
+/** 终态原因 → 终态；与 `states.ts` 的闭集分区同一口径。 */
+function terminalStateOf(
+  reason: ListingReasonV2,
+): "closed" | "expired" | "rejected" | "held_off_market" {
+  if (CLOSED_REASONS.has(reason)) return "closed";
+  if (EXPIRY_REASONS.has(reason)) return "expired";
+  if (INELIGIBLE_REASONS.has(reason) || LOOKUP_FAILURE_REASONS.has(reason)) return "rejected";
+  return "held_off_market";
+}
 
 /** 服务器允许本人对挂单执行的 v2 动作。 */
 export const ListingActionV2Schema = v.picklist([
@@ -245,13 +253,16 @@ function viewReason(view: ListingViewV2): ListingReasonV2 | null {
 }
 
 function expirySourceState(reason: ListingReasonV2 | null): ListingStateV2 | null {
-  if (reason === "lookup_deadline") return "resolving";
-  if (reason === "display_expired") return "displayed";
-  if (reason === "deposit_expired") return "awaiting_deposit";
-  return null;
+  if (reason === null || !v.is(ExpiredReasonSchema, reason)) return null;
+  return EXPIRY_SOURCE_STATE[reason];
 }
 
-function stateMatchesMode(state: ListingStateV2, mode: v.InferOutput<typeof ListingModeSchema>) {
+/** v2 状态与不变模式的一致性；v1 的 `listingStateMatchesMode` 只覆盖 displayed/awaiting_deposit，
+ * 这里补上 v2 新增的在库与处置状态。 */
+function listingStateV2MatchesMode(
+  state: ListingStateV2,
+  mode: v.InferOutput<typeof ListingModeSchema>,
+) {
   if (state === "displayed") return mode === "direct";
   if (
     state === "awaiting_deposit" ||
@@ -268,14 +279,6 @@ function stateMatchesMode(state: ListingStateV2, mode: v.InferOutput<typeof List
 
 function isLiveState(state: ListingStateV2): boolean {
   return state !== "rejected" && state !== "expired" && state !== "closed";
-}
-
-function isForcedClosure(reason: ListingReasonV2): boolean {
-  return (
-    reason === "auction_lot_created" ||
-    reason === "seller_ineligible" ||
-    reason === "service_disabled"
-  );
 }
 
 function actionAllowedIn(
@@ -355,7 +358,7 @@ const LISTING_SUMMARY_V2_FIELDS = strictStruct({
 export const ListingSummaryV2Schema = v.pipe(
   LISTING_SUMMARY_V2_FIELDS,
   v.check((summary) => {
-    if (!stateMatchesMode(summary.state, summary.mode)) return false;
+    if (!listingStateV2MatchesMode(summary.state, summary.mode)) return false;
     if (summary.effective_reason !== null) return false;
     if (summary.level.kind === "soulbound") return false;
     if (
@@ -443,14 +446,7 @@ function snapshotMatches(
     return false;
   }
   if (previous === "resolving" && view.equipment !== null) return false;
-  const terminal = CLOSED_REASONS.has(view.reason)
-    ? "closed"
-    : EXPIRY_REASONS.has(view.reason)
-      ? "expired"
-      : INELIGIBLE_REASONS.has(view.reason) || LOOKUP_FAILURE_REASONS.has(view.reason)
-        ? "rejected"
-        : "held_off_market";
-  return terminal === state;
+  return terminalStateOf(view.reason) === state;
 }
 
 function isConsistentOwnedListing(listing: v.InferOutput<typeof OWNED_LISTING_V2_FIELDS>): boolean {
@@ -459,17 +455,19 @@ function isConsistentOwnedListing(listing: v.InferOutput<typeof OWNED_LISTING_V2
   const expirySource = expirySourceState(reason);
   if (listing.effective_state !== state || listing.effective_reason !== reason) return false;
   if (
-    !stateMatchesMode(listing.stored_state, listing.mode) ||
-    !stateMatchesMode(state, listing.mode) ||
-    (expirySource !== null && !stateMatchesMode(expirySource, listing.mode))
+    !listingStateV2MatchesMode(listing.stored_state, listing.mode) ||
+    !listingStateV2MatchesMode(state, listing.mode) ||
+    (expirySource !== null && !listingStateV2MatchesMode(expirySource, listing.mode))
   ) {
     return false;
   }
   // 不变量 6：有效态可以先看到强制终结或本态到期，但不能复活或跳过已提交的发布。
+  // 强制终结例外只适用于 effective `closed`；同属 held 闭集的 seller_ineligible/service_disabled
+  // 不能借它绕过持久状态检查。
   if (listing.stored_state !== state) {
     const allowed =
       isLiveState(listing.stored_state) &&
-      ((reason !== null && isForcedClosure(reason)) ||
+      ((state === "closed" && reason !== null && v.is(ForcedClosureReasonSchema, reason)) ||
         (state === "expired" && expirySource === listing.stored_state));
     if (!allowed) return false;
   }

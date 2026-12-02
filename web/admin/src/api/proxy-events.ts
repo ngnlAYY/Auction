@@ -14,7 +14,7 @@ import { decodeAdminReceipt, invalidResponseError, responseError } from "./failu
 import { validate, validPageEcho } from "./pagination";
 import type { AdminSessionHost } from "./session";
 import { sendGet } from "./transport";
-import { MAX_JSON_SAFE_INTEGER, validAdminTime, validTrimmedText } from "./validation";
+import { MAX_JSON_SAFE_INTEGER, validAdminTime, validSafeText } from "./validation";
 
 /** 一条代理事件安全投影；不含代理密钥或原始请求正文。 */
 export type AdminProxyEvent = AdminProxyEventResponse;
@@ -127,7 +127,7 @@ function decodeProxyEvent(
     !validUuid(event.lot_id) ||
     event.lot_id !== requestedLotId ||
     !validUuid(event.user_id) ||
-    !validTrimmedText(event.username) ||
+    !validSafeText(event.username, 256) ||
     (event.mode !== "fast" && event.mode !== "slow") ||
     event.maximum_amount < 1 ||
     event.maximum_amount > MAX_JSON_SAFE_INTEGER ||

@@ -5,7 +5,9 @@ import { type JsonObject, jsonExactObject } from "@auction/web-shared/net/wire";
 import {
   boolField,
   fieldValue,
+  isRuntimeWorldId,
   optionalKeysObject,
+  RUNTIME_WORLD_IDS,
   safeI64,
   stringField,
   validScalars,
@@ -65,7 +67,7 @@ export function validRuntimeDocument(value: unknown): boolean {
 }
 
 function validWorlds(value: unknown): boolean {
-  const worlds = jsonExactObject(value, ["isekai", "main"]);
+  const worlds = jsonExactObject(value, RUNTIME_WORLD_IDS);
   return worlds !== null && Object.values(worlds).every(validRuntimeWorld);
 }
 
@@ -172,13 +174,9 @@ function validDashboardMailboxes(value: unknown): boolean {
     value.every(
       (mailbox) =>
         validScalars(mailbox, [], ["mailbox_key", "world_id"], [], []) &&
-        isWorldId(fieldValue(mailbox, "world_id")),
+        isRuntimeWorldId(fieldValue(mailbox, "world_id")),
     )
   );
-}
-
-function isWorldId(value: unknown): boolean {
-  return value === "main" || value === "isekai";
 }
 
 /** Rust `Option::is_none_or`：缺键合法，出现时由谓词决定。 */

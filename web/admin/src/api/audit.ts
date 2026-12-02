@@ -311,6 +311,21 @@ function isJsonObject(value: unknown): value is Readonly<Record<string, unknown>
 
 const NANOS_PER_SECOND = 1_000_000_000n;
 
+/** 与 chrono `to_rfc3339` 一致：0..=9999 补足四位，其它年份带符号且不设上限。 */
+function formatYear(year: number): string {
+  if (year < 0) {
+    return `-${String(-year).padStart(4, "0")}`;
+  }
+  if (year > 9999) {
+    return `+${String(year)}`;
+  }
+  return String(year).padStart(4, "0");
+}
+
+function padTwo(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
 /** 与 Rust `SecondsFormat::AutoSi` 一致：小数秒只保留 0、3、6 或 9 位。 */
 function formatRfc3339Nanos(nanos: bigint): string {
   let seconds = nanos / NANOS_PER_SECOND;
@@ -320,7 +335,12 @@ function formatRfc3339Nanos(nanos: bigint): string {
     fraction += NANOS_PER_SECOND;
   }
   const date = new Date(Number(seconds) * 1000);
-  const base = date.toISOString().replace(/\.\d{3}Z$/u, "");
+  // `Date#toISOString` 会把 0..9999 之外的年份写成扩展形式（`-000001`/`+010000`），
+  // 与后端的四位补零/显式正号不一致，这里按墙上字段自行拼装。
+  const base =
+    `${formatYear(date.getUTCFullYear())}-${padTwo(date.getUTCMonth() + 1)}-` +
+    `${padTwo(date.getUTCDate())}T${padTwo(date.getUTCHours())}:` +
+    `${padTwo(date.getUTCMinutes())}:${padTwo(date.getUTCSeconds())}`;
   if (fraction === 0n) {
     return `${base}Z`;
   }

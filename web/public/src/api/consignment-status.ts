@@ -5,18 +5,20 @@ import {
   ConsignmentStatusSchema,
 } from "@auction/contracts/dto/public/consignment/status";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
-import { decode, requiredNullable, struct } from "@auction/contracts/wire";
+import { decode, jsonValue, requiredNullable, struct } from "@auction/contracts/wire";
 import { sendRequestObserved, type TransportError } from "@auction/web-shared/net/transport";
 import { type JsonFieldPolicy, parseJson } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { reportBrowserError } from "@auction/web-shared/ui/bootstrap";
-import { type GenericSchema, null_, string } from "valibot";
+import { type GenericSchema, string } from "valibot";
 
 const UTF8 = new TextDecoder("utf-8", { fatal: true });
+// 不变量 1：只有键完整（code/message/data/request_id）的错误外壳才能判定拒绝；
+// `data` 接受业务数据（ApiErrorResponseWithData），但键必须显式出现。
 const ERROR_ENVELOPE = struct({
   code: string(),
   message: string(),
-  data: null_(),
+  data: jsonValue,
   request_id: requiredNullable(string()),
 });
 

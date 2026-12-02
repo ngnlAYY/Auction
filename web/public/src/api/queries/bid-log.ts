@@ -62,7 +62,7 @@ export async function fetchBidLogPage(
     url,
     LIVE_TTL_MILLIS,
     BID_LOG_CACHE_TYPE,
-    (response) => bindBidLogPage(decodeBidLogPage(response), auctionId, page, pageSize),
+    (response) => bindBidLogPage(decodeBidLogPage(response), auctionId, page, pageSize, lotId),
     signal,
   );
   return signal.aborted ? err("network_error") : read;
@@ -213,49 +213,33 @@ function bidLogWorldRank(worldId: string): number {
 }
 
 /** 读取单个 lot 的编号竞价历史；分页参数沿用公开竞价日志契约。 */
-export async function fetchLotBidLog(
+export function fetchLotBidLog(
   auctionId: string,
   lotId: string,
   page: number,
   pageSize: number,
   signal: AbortSignal,
 ): Promise<Result<PublicBidLogListResponse, string>> {
-  if (
-    !Number.isSafeInteger(page) ||
-    page < 1 ||
-    !Number.isSafeInteger(pageSize) ||
-    pageSize < 1 ||
-    pageSize > MAX_PUBLIC_PAGE_SIZE
-  ) {
-    return err("invalid_response");
-  }
-  const query = new URLSearchParams();
-  query.append("lot", lotId);
-  query.append("page", String(page));
-  query.append("page_size", String(pageSize));
-  query.append("include", BID_LOG_INCLUDE);
-  const url = `/api/v1/auctions/${encodeURIComponent(auctionId)}/bid-log?${query.toString()}`;
-  const read = await cachedPublicGet(
-    url,
-    LIVE_TTL_MILLIS,
-    BID_LOG_CACHE_TYPE,
-    (response) => bindBidLogPage(decodeBidLogPage(response), auctionId, page, pageSize),
-    signal,
-  );
-  return signal.aborted ? err("network_error") : read;
+  // 与 `fetchBidLogPage` 共用同一份参数校验、地址构造与缓存绑定，避免两处漂移；
+  // 只按 lot 读取时不带 world 参数。
+  return fetchBidLogPage(auctionId, page, "", lotId, pageSize, signal);
 }
 
-/** 竞价日志页必须回答本次请求：同一场次与页码/页长，逐行绑定路径中的场次。 */
+/** 竞价日志页必须回答本次请求：同一场次与页码/页长，逐行绑定路径中的场次；
+ * 按 lot 读取时每一行还必须属于该 lot，否则同场次其他 lot 的历史会被当成这一条。 */
 function bindBidLogPage(
   result: Result<PublicBidLogListResponse, string>,
   auctionId: string,
   page: number,
   pageSize: number,
+  lotId: string | null,
 ): Result<PublicBidLogListResponse, string> {
   return result.ok &&
     (result.value.page !== page ||
       result.value.page_size !== pageSize ||
-      result.value.bids.some((bid) => bid.auction_id !== auctionId))
+      result.value.bids.some(
+        (bid) => bid.auction_id !== auctionId || (lotId !== null && bid.lot_id !== lotId),
+      ))
     ? err("invalid_response")
     : result;
 }

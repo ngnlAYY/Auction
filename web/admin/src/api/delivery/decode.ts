@@ -312,6 +312,7 @@ function validCategory(value: string): boolean {
   }
 }
 
-function validWorld(value: string): boolean {
+/** 业务世界闭集；投递、玩家支持与队列筛选共用同一判定。 */
+export function validWorld(value: string): boolean {
   return value === "main" || value === "isekai";
 }

@@ -169,6 +169,9 @@ export const ADMIN_SETTLEMENT_RETURN_EVENT_KINDS = [
   "inbox_closed",
 ] as const;
 
+/** 案件事件种类。 */
+export type AdminSettlementReturnEventKind = (typeof ADMIN_SETTLEMENT_RETURN_EVENT_KINDS)[number];
+
 /** 持久 Take 的执行状态闭集（`settlement_return_actions.execution_state`）。 */
 export const ADMIN_SETTLEMENT_RETURN_TAKE_STATES = [
   "pending",
@@ -376,8 +379,12 @@ export type AdminSettlementReturnCommandResponse = v.InferOutput<
 export function validSettlementReturnEventDetails(kind: string, details: unknown): boolean {
   if (typeof details !== "object" || details === null || Array.isArray(details)) return false;
   const value = details as Record<string, unknown>;
-  const keys = Object.keys(value).sort().join(",");
-  const matches = (expected: string): boolean => keys === expected;
+  const keys = Object.keys(value).sort();
+  // 预期键集按逗号分隔声明；这里再排序后比较，写错顺序不会再让整份详情解码失败。
+  const matches = (expected: string): boolean => {
+    const expectedKeys = expected === "" ? [] : expected.split(",").sort();
+    return expectedKeys.length === keys.length && expectedKeys.every((key, i) => key === keys[i]);
+  };
   const positiveInteger = (input: unknown): boolean =>
     typeof input === "number" && Number.isSafeInteger(input) && input > 0;
   const uuidValue = (input: unknown): boolean => v.safeParse(uuid, input).success;
@@ -385,7 +392,9 @@ export function validSettlementReturnEventDetails(kind: string, details: unknown
     v.safeParse(v.picklist(ADMIN_SETTLEMENT_RETURN_MATCH_STATES), input).success;
   const reasonValue = (input: unknown): boolean =>
     v.safeParse(v.picklist(ADMIN_SETTLEMENT_RETURN_REASONS), input).success;
-  switch (kind) {
+  // 事件种类是闭集联合：新增种类而未补分支时，default 的 never 断言会变成编译错误。
+  const eventKind: AdminSettlementReturnEventKind = kind as AdminSettlementReturnEventKind;
+  switch (eventKind) {
     case "opened":
       return (
         (matches("dispatch_no,match_state,reason_code") &&
@@ -479,7 +488,11 @@ export function validSettlementReturnEventDetails(kind: string, details: unknown
       );
     case "inbox_closed":
       return matches("asset_location") && value.asset_location === "returned_in_inbox";
-    default:
+    default: {
+      // 闭集已被上面的分支穷尽，这里才是 never；新增事件种类时会在此编译失败。
+      const unhandled: never = eventKind;
+      void unhandled;
       return false;
+    }
   }
 }

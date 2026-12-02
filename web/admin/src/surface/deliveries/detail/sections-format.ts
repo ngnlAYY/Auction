@@ -5,6 +5,7 @@ import type {
   AdminDeliveryDispositionResponse as DeliveryDisposition,
   AdminDeliveryEvidenceResponse as DeliveryEvidence,
 } from "@auction/contracts/dto/admin/delivery";
+import { unreachable } from "@auction/web-shared/result";
 import { t } from "@auction/web-shared/ui/i18n";
 
 import { deliveryStatusLabel } from "../labels";
@@ -57,8 +58,8 @@ export function evidenceCustody(item: DeliveryEvidence): string {
   return `${collected} · ${credits} / ${cod}`;
 }
 
-/** 处置种类文案；未知种类原样显示，不猜测语义。 */
-export function dispositionKindLabel(kind: string): string {
+/** 处置种类文案；种类由契约闭集保证，新增成员会在这里编译失败。 */
+export function dispositionKindLabel(kind: DeliveryDisposition["kind"]): string {
   switch (kind) {
     case "release":
       return t("delivery-detail-disposition-kind-release");
@@ -89,7 +90,7 @@ export function dispositionKindLabel(kind: string): string {
     case "season_closed":
       return t("delivery-detail-disposition-kind-season-closed");
     default:
-      return kind;
+      return unreachable(kind);
   }
 }
 

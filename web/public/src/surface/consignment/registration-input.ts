@@ -8,6 +8,8 @@ import type {
 import { LISTING_PRICE_MAX } from "@auction/contracts/dto/public/consignment/scalar";
 import { utf8ByteLength } from "@auction/web-shared/text";
 
+import { EQUIPMENT_URL_MAX_BYTES } from "../../api/consignment-write";
+
 /** 仅供展示与重送核对的安全装备标识。 */
 export interface RegistrationEquipment {
   readonly world_id: ListingWorld;
@@ -16,7 +18,7 @@ export interface RegistrationEquipment {
 
 /** 识别合同中的装备链接形态，只返回世界和编号。合法性由服务端裁定。 */
 export function registrationEquipment(raw: string): RegistrationEquipment | null {
-  if (utf8ByteLength(raw) > 2048) return null;
+  if (utf8ByteLength(raw) > EQUIPMENT_URL_MAX_BYTES) return null;
   const text = raw.replace(/[.,;!?。，；！？]+$/u, "");
   const url = text.startsWith("<") && text.endsWith(">") ? text.slice(1, -1) : text;
   // 按既有游戏链接的规范主机与路径提取，不保留 key，也不尝试访问链接。

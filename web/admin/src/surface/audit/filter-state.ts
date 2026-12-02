@@ -14,7 +14,11 @@ import { datetimeLocalValue } from "../../api/validation";
 import {
   type FilterValue,
   filterValueAppendPairs,
+  filterValueErrorValues,
+  filterValueFromText,
+  filterValueInputValue,
   filterValueRestore,
+  filterValueText,
   normalizeFilterInput,
   normalizeFilterText,
 } from "../realtime/filter-field";
@@ -120,30 +124,9 @@ export function auditFieldNames(field: AuditField): readonly [string, string] {
   }
 }
 
-/** 字段在冻结顺序中的下标。 */
+/** 字段在冻结顺序中的下标；顺序唯一来源是 `AUDIT_FIELDS`。 */
 export function auditFieldIndex(field: AuditField): number {
-  switch (field) {
-    case "actor":
-      return 0;
-    case "entity":
-      return 1;
-    case "action":
-      return 2;
-    case "request_id":
-      return 3;
-    case "actor_type":
-      return 4;
-    case "source":
-      return 5;
-    case "result":
-      return 6;
-    case "from":
-      return 7;
-    case "to":
-      return 8;
-    default:
-      return unreachable(field);
-  }
+  return AUDIT_FIELDS.indexOf(field);
 }
 
 /** 按字段规则裁剪并校验；返回 `null` 表示该值不能用于请求。 */
@@ -178,9 +161,7 @@ export function auditFieldNormalize(field: AuditField, value: string): string | 
 }
 
 /** 空文本筛选。 */
-export function auditTextFilter(value: string): FilterValue {
-  return { kind: "text", value };
-}
+export const auditTextFilter = filterValueFromText;
 
 /** 默认的九项空筛选。 */
 export function auditFilterStateDefault(): AuditFilterState {
@@ -307,23 +288,24 @@ export function auditFilterStateRequest(state: AuditFilterState): AdminAuditFilt
   return prepared.ok ? prepared.value : null;
 }
 
-/** 替换单个字段，其余字段保持原引用。 */
+/** 替换单个字段，其余字段保持原引用；槽位由 `auditFieldIndex` 决定，避免与 `AUDIT_FIELDS` 漂移。 */
 export function auditFilterStateWithValue(
   state: AuditFilterState,
   field: AuditField,
   value: FilterValue,
 ): AuditFilterState {
+  const index = auditFieldIndex(field);
   return {
     values: [
-      field === "actor" ? value : state.values[0],
-      field === "entity" ? value : state.values[1],
-      field === "action" ? value : state.values[2],
-      field === "request_id" ? value : state.values[3],
-      field === "actor_type" ? value : state.values[4],
-      field === "source" ? value : state.values[5],
-      field === "result" ? value : state.values[6],
-      field === "from" ? value : state.values[7],
-      field === "to" ? value : state.values[8],
+      index === 0 ? value : state.values[0],
+      index === 1 ? value : state.values[1],
+      index === 2 ? value : state.values[2],
+      index === 3 ? value : state.values[3],
+      index === 4 ? value : state.values[4],
+      index === 5 ? value : state.values[5],
+      index === 6 ? value : state.values[6],
+      index === 7 ? value : state.values[7],
+      index === 8 ? value : state.values[8],
     ],
   };
 }
@@ -334,22 +316,13 @@ export function auditFilterStateEquals(left: AuditFilterState, right: AuditFilte
 }
 
 /** `Text` 字段的文本；`Invalid` 不能派生出任何请求或已应用条件。 */
-export function auditFilterValueText(value: FilterValue): string | null {
-  return value.kind === "text" ? value.value : null;
-}
+export const auditFilterValueText = filterValueText;
 
 /** 保留单个原值供编辑。 */
-export function auditFilterValueInput(value: FilterValue): string {
-  return value.kind === "text" ? value.value : (value.values[0] ?? "");
-}
+export const auditFilterValueInput = filterValueInputValue;
 
 /** 获得错误区域要显示的原值；提交校验失败的草稿也走同一路径。 */
-export function auditFilterValueErrorValues(value: FilterValue, invalidDraft: boolean): string[] {
-  if (value.kind === "invalid") {
-    return [...value.values];
-  }
-  return invalidDraft ? [value.value] : [];
-}
+export const auditFilterValueErrorValues = filterValueErrorValues;
 
 /** 本地文本只作为输入框显示值；未编辑的时间边界仍按链接里的精确时刻提交。 */
 export function auditTimeInput(value: string): string {

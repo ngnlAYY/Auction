@@ -2,18 +2,6 @@
 
 import * as v from "valibot";
 
-/** v2 写操作中可由 HTTP 回执确认的 operation。 */
-export const ConsignmentOperationV2Schema = v.picklist([
-  "issue_reservation",
-  "withdraw",
-  "admin_delist",
-  "release_hold",
-  "recheck_quarantine",
-  "release_quarantine",
-]);
-/** v2 写操作名。 */
-export type ConsignmentOperationV2 = v.InferOutput<typeof ConsignmentOperationV2Schema>;
-
 /**
  * 第 4 期写操作初次提交时记录的公开处置。
  *

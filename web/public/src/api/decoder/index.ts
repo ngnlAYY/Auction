@@ -223,14 +223,15 @@ export function time(value: unknown): boolean {
   return text !== null && parseStrictRfc3339(text) !== null;
 }
 
-/** 时刻对应的毫秒数；无法解析时返回 null。 */
+/** 时刻对应的毫秒数；无法解析时返回 null。与 `time` 用同一严格解析器：
+ * `Date.parse` 不接受 `parseStrictRfc3339` 认可的 Unicode 减号等写法，会造成两份判定。 */
 export function timeValue(value: unknown): number | null {
   const text = string(value);
-  if (text === null || parseStrictRfc3339(text) === null) {
+  if (text === null) {
     return null;
   }
-  const timestamp = Date.parse(text);
-  return Number.isNaN(timestamp) ? null : timestamp;
+  const nanos = parseStrictRfc3339(text);
+  return nanos === null ? null : Number(nanos / 1_000_000n);
 }
 
 /** 世界 ID：1–64 字节，已 trim，只含小写字母、数字、下划线与连字符。 */

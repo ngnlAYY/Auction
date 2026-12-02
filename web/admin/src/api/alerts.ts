@@ -43,7 +43,7 @@ import {
   sendGet,
   sendPreparedJsonWrite,
 } from "./transport";
-import { validCount } from "./validation";
+import { validAdminTime, validCount } from "./validation";
 
 /** 告警条目的 wire 投影别名，与 Rust 的 `AdminAlert` 对应。 */
 export type AdminAlert = AdminAlertEntryResponse;
@@ -422,7 +422,8 @@ function decodeAlertReceipt(
   if (
     result.id !== alertId ||
     result.action !== action ||
-    (action === "silence" && result.silenced_until === null) ||
+    (action === "silence" &&
+      (result.silenced_until === null || !validAdminTime(result.silenced_until))) ||
     (action === "acknowledge" && result.silenced_until !== null) ||
     result.id === "" ||
     commandId === NIL_UUID

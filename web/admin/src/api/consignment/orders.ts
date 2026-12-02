@@ -76,9 +76,13 @@ export async function fetchAdminOrders(
     return err("invalid_query");
   }
   const pageNumber = Number(page);
+  // 请求页码与回显校验必须同一个数值；超出安全整数的 bigint 会被 Number 舍入。
+  if (!Number.isSafeInteger(pageNumber) || BigInt(pageNumber) !== page) {
+    return err("admin_pagination_bounds");
+  }
   const bounds = validate(pageNumber, pageSize, MAX_PUBLIC_PAGE_SIZE, LISTING_MAX_OFFSET);
   if (!bounds.ok) return bounds;
-  const query = new URLSearchParams({ page: page.toString(), page_size: String(pageSize) });
+  const query = new URLSearchParams({ page: String(pageNumber), page_size: String(pageSize) });
   if (filters.world !== "") query.set("world", filters.world);
   if (filters.state !== "") query.set("state", filters.state);
 

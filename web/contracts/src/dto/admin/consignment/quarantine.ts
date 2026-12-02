@@ -138,37 +138,47 @@ function isAcceptListings(listings: readonly v.InferOutput<typeof ListingStampV2
   );
 }
 
-/** 隔离解除后的最终决定与 owner 引用。 */
-export const QuarantineReleaseOutcomeSchema = v.union([
-  v.pipe(
-    strictStruct({
-      decision_kind: v.literal("accept"),
-      listing_changes: v.array(ListingStampV2Schema),
-    }),
-    v.check(({ listing_changes }) => isAcceptListings(listing_changes)),
-  ),
-  strictStruct({ decision_kind: v.literal("return") }),
-  strictStruct({ decision_kind: v.literal("archive_empty") }),
-  strictStruct({
+/** 六种最终决定的共享字段集：outcome 与 200 回执各自 spread，避免两份手写闭集漂移。 */
+const RELEASE_BRANCH_ENTRIES = {
+  accept: {
+    decision_kind: v.literal("accept"),
+    listing_changes: v.array(ListingStampV2Schema),
+  },
+  return: { decision_kind: v.literal("return") },
+  archive_empty: { decision_kind: v.literal("archive_empty") },
+  acquire_return: {
     decision_kind: v.literal("acquire_return"),
     return_intake_id: ConsignmentUuidSchema,
     original_round: v.pipe(integer, v.minValue(1), v.maxValue(JSON_MAX_SAFE_INTEGER)),
     take_work_id: ConsignmentUuidSchema,
     take_delivery_id: ConsignmentUuidSchema,
-  }),
-  strictStruct({
+  },
+  auction_return_case: {
     decision_kind: v.literal("auction_return_case"),
     return_mail_id: ConsignmentUuidSchema,
     return_evidence_id: ConsignmentUuidSchema,
     obligation_id: requiredNullable(ConsignmentUuidSchema),
-  }),
-  strictStruct({
+  },
+  auction_recovery_return: {
     decision_kind: v.literal("auction_recovery_return"),
     obligation_id: ConsignmentUuidSchema,
     return_mail_id: ConsignmentUuidSchema,
     recovery_id: ConsignmentUuidSchema,
     recovery_handoff_id: ConsignmentUuidSchema,
-  }),
+  },
+} as const;
+
+/** 隔离解除后的最终决定与 owner 引用。 */
+export const QuarantineReleaseOutcomeSchema = v.union([
+  v.pipe(
+    strictStruct(RELEASE_BRANCH_ENTRIES.accept),
+    v.check(({ listing_changes }) => isAcceptListings(listing_changes)),
+  ),
+  strictStruct(RELEASE_BRANCH_ENTRIES.return),
+  strictStruct(RELEASE_BRANCH_ENTRIES.archive_empty),
+  strictStruct(RELEASE_BRANCH_ENTRIES.acquire_return),
+  strictStruct(RELEASE_BRANCH_ENTRIES.auction_return_case),
+  strictStruct(RELEASE_BRANCH_ENTRIES.auction_recovery_return),
 ]);
 /** 解除结果与 owner 引用。 */
 export type QuarantineReleaseOutcome = v.InferOutput<typeof QuarantineReleaseOutcomeSchema>;
@@ -239,38 +249,14 @@ const RELEASE_COMMON = {
 /** 解除隔离的 200 回执；分支字段与最终决定平铺，未列字段一律拒绝。 */
 export const QuarantineReleaseReceiptSchema = v.union([
   v.pipe(
-    strictStruct({
-      ...RELEASE_COMMON,
-      decision_kind: v.literal("accept"),
-      listing_changes: v.array(ListingStampV2Schema),
-    }),
+    strictStruct({ ...RELEASE_COMMON, ...RELEASE_BRANCH_ENTRIES.accept }),
     v.check(({ listing_changes }) => isAcceptListings(listing_changes)),
   ),
-  strictStruct({ ...RELEASE_COMMON, decision_kind: v.literal("return") }),
-  strictStruct({ ...RELEASE_COMMON, decision_kind: v.literal("archive_empty") }),
-  strictStruct({
-    ...RELEASE_COMMON,
-    decision_kind: v.literal("acquire_return"),
-    return_intake_id: ConsignmentUuidSchema,
-    original_round: v.pipe(integer, v.minValue(1), v.maxValue(JSON_MAX_SAFE_INTEGER)),
-    take_work_id: ConsignmentUuidSchema,
-    take_delivery_id: ConsignmentUuidSchema,
-  }),
-  strictStruct({
-    ...RELEASE_COMMON,
-    decision_kind: v.literal("auction_return_case"),
-    return_mail_id: ConsignmentUuidSchema,
-    return_evidence_id: ConsignmentUuidSchema,
-    obligation_id: requiredNullable(ConsignmentUuidSchema),
-  }),
-  strictStruct({
-    ...RELEASE_COMMON,
-    decision_kind: v.literal("auction_recovery_return"),
-    obligation_id: ConsignmentUuidSchema,
-    return_mail_id: ConsignmentUuidSchema,
-    recovery_id: ConsignmentUuidSchema,
-    recovery_handoff_id: ConsignmentUuidSchema,
-  }),
+  strictStruct({ ...RELEASE_COMMON, ...RELEASE_BRANCH_ENTRIES.return }),
+  strictStruct({ ...RELEASE_COMMON, ...RELEASE_BRANCH_ENTRIES.archive_empty }),
+  strictStruct({ ...RELEASE_COMMON, ...RELEASE_BRANCH_ENTRIES.acquire_return }),
+  strictStruct({ ...RELEASE_COMMON, ...RELEASE_BRANCH_ENTRIES.auction_return_case }),
+  strictStruct({ ...RELEASE_COMMON, ...RELEASE_BRANCH_ENTRIES.auction_recovery_return }),
 ]);
 /** 解除隔离回执。 */
 export type QuarantineReleaseReceipt = v.InferOutput<typeof QuarantineReleaseReceiptSchema>;

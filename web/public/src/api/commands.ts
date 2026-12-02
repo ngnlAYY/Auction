@@ -69,7 +69,7 @@ export function placeBid(
 ): Promise<Result<BidResult, CommandError>> {
   const command: PlaceBidRequest = { command_id: commandId, amount };
   return sendCompetitionCommand(
-    `/api/v1/lots/${lotId}/bids`,
+    `/api/v1/lots/${encodeURIComponent(lotId)}/bids`,
     userId,
     command,
     (response) => decodeBidCommand(response, lotId),
@@ -92,7 +92,7 @@ export function createProxyAuthorization(
     mode,
   };
   return sendCompetitionCommand(
-    `/api/v1/lots/${lotId}/proxy-authorizations`,
+    `/api/v1/lots/${encodeURIComponent(lotId)}/proxy-authorizations`,
     userId,
     command,
     (response) => decodeCreateProxyCommand(response, lotId, maximumAmount, mode),
@@ -114,7 +114,7 @@ export function lowerProxyAuthorization(
     maximum_amount: maximumAmount,
   };
   return sendCompetitionCommand(
-    `/api/v1/lots/${lotId}/proxy-authorizations/${authorizationId}/lower`,
+    `/api/v1/lots/${encodeURIComponent(lotId)}/proxy-authorizations/${encodeURIComponent(authorizationId)}/lower`,
     userId,
     command,
     (response) => decodeLowerProxyCommand(response, lotId, authorizationId, maximumAmount),

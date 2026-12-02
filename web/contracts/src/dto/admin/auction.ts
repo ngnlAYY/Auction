@@ -90,21 +90,6 @@ export interface AdminCreateAuctionRequest {
   expected_state_version: number;
 }
 
-/** Admin 建场成功响应。该结构沿用 Rust 的开放反序列化（允许未知键）；建场接口判定成功时
- * 应按旧浏览器的闭集解码使用 `AdminAuctionLifecycleResponseSchema`。 */
-export const AdminAuctionCreateResponseSchema = struct({
-  auction: AdminAuctionCommandResponseSchema,
-});
-
-/** 解析 `AdminAuctionCreateResponseSchema` 的建场命令回执必须传入的字段策略。 */
-export const ADMIN_AUCTION_CREATE_RESPONSE_FIELD_POLICY = {
-  uniqueKeys: "all",
-  numbers: "integers",
-} as const;
-
-/** Admin 建场成功响应；携带旧版生命周期投影。 */
-export type AdminAuctionCreateResponse = v.InferOutput<typeof AdminAuctionCreateResponseSchema>;
-
 /** 计划修改命令；`command_id`、`expected_state_version` 缺失或为 `null` 时按零值处理，
  * 三项计划时间缺省为 `null`。 */
 export interface AdminUpdateAuctionScheduleRequest {

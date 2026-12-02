@@ -80,17 +80,8 @@ export const AdminLossCaseSchema = v.pipe(
 /** 损失案件。 */
 export type AdminLossCase = v.InferOutput<typeof AdminLossCaseSchema>;
 
-/** Admin 追加人工结果。不变量 1、6、7：稳定 UUIDv4、案件、预期案件版本、结果、依据与私有说明。 */
-export interface RecordLossCaseOutcomeRequest {
-  command_id: string;
-  case_id: string;
-  expected_case_version: number;
-  outcome: LossCaseOutcomeKind;
-  basis_id: string;
-  private_note: string;
-}
-
-/** 人工结果请求的闭集线协议；没有金额、付款或发行字段，多余字段整体拒绝。 */
+/** 人工结果请求的闭集线协议；不变量 1、6、7：稳定 UUIDv4、案件、预期案件版本、结果、依据与
+ * 私有说明；没有金额、付款或发行字段，多余字段整体拒绝。 */
 export const RecordLossCaseOutcomeRequestSchema = strictStruct({
   command_id: CommandUuidV4Schema,
   case_id: ConsignmentUuidSchema,
@@ -117,16 +108,6 @@ export const LossCaseOutcomeReceiptSchema = v.pipe(
 /** 人工结果回执。 */
 export type LossCaseOutcomeReceipt = v.InferOutput<typeof LossCaseOutcomeReceiptSchema>;
 
-/** Admin 录入一条灭失证据（rulings Q4）。不变量 1、6、7：稳定 UUIDv4、来源、观察身份、最后确定位置与
- * 私有说明；三个摘要由服务端在锁内推导，不收自请求；观察身份与最后确定位置拒装备链接与 key 形状。 */
-export interface RecordLossProofRequest {
-  command_id: string;
-  source_kind: string;
-  observation_ref: string;
-  last_known_ref: string;
-  private_note: string;
-}
-
 const LOSS_PROOF_FIELDS = {
   source_kind: consignmentTextSchema(64),
   observation_ref: v.pipe(DELIST_REASON, v.maxBytes(128)),
@@ -137,7 +118,9 @@ const LOSS_PROOF_FIELDS = {
 /** 灭失证据表单字段（不含命令 ID）；页面在分配命令前用它做写前校验。 */
 export const LossProofFieldsSchema = strictStruct(LOSS_PROOF_FIELDS);
 
-/** 灭失证据请求的闭集线协议；多余字段整体拒绝。 */
+/** 灭失证据请求的闭集线协议。不变量 1、6、7：稳定 UUIDv4、来源、观察身份、最后确定位置与私有
+ * 说明；三个摘要由服务端在锁内推导，不收自请求；观察身份与最后确定位置拒装备链接与 key 形状，
+ * 多余字段整体拒绝。 */
 export const RecordLossProofRequestSchema = strictStruct({
   command_id: CommandUuidV4Schema,
   ...LOSS_PROOF_FIELDS,
@@ -156,16 +139,8 @@ export const LossProofReceiptSchema = strictStruct({
 /** 灭失证据回执。 */
 export type LossProofReceipt = v.InferOutput<typeof LossProofReceiptSchema>;
 
-/** Admin 确认代管件灭失。不变量 1、6、7：稳定 UUIDv4、预期 position 版本、独立证据 ID 与私有说明；
- * 没有金额、退款或赔款字段。 */
-export interface ConfirmPositionLossRequest {
-  command_id: string;
-  expected_version: number;
-  proof_id: string;
-  reason: string;
-}
-
-/** 灭失确认请求的闭集线协议；多余字段整体拒绝。 */
+/** 灭失确认请求的闭集线协议。不变量 1、6、7：稳定 UUIDv4、预期 position 版本、独立证据 ID 与
+ * 私有说明；没有金额、退款或赔款字段，多余字段整体拒绝。 */
 export const ConfirmPositionLossRequestSchema = strictStruct({
   command_id: CommandUuidV4Schema,
   expected_version: LossCaseVersionSchema,

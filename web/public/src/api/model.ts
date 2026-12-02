@@ -199,8 +199,10 @@ export function lotCodeFor(category: string, lotNumber: number): string {
   return `${prefix}${String(lotNumber).padStart(2, "0")}`;
 }
 
+/** live 与预览两个 wire 变体共有的 `equipment` 键不能作判据（预览详情也带 `equipment`）；
+ * `lot_number` 只在 live 变体里出现，用它区分不会把预览详情误当成挂牌拍品。 */
 function isLiveLot(
   lot: PublicPreviewLotResponse | PublicLiveLotResponse,
 ): lot is PublicLiveLotResponse {
-  return "equipment" in lot;
+  return "lot_number" in lot;
 }

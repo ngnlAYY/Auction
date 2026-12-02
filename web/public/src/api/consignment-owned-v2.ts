@@ -9,6 +9,10 @@ import {
   type OwnedListingV2,
   OwnedListingV2Schema,
 } from "@auction/contracts/dto/public/consignment/listing-v2";
+import {
+  ListingModeSchema,
+  ListingWorldSchema,
+} from "@auction/contracts/dto/public/consignment/states";
 import { MAX_PUBLIC_PAGE_SIZE } from "@auction/contracts/dto/public/pagination";
 import { err, type Result } from "@auction/web-shared/result";
 
@@ -51,8 +55,8 @@ export interface OwnedConsignmentQueryV2 {
 /** 同一份闭集和分页边界供书签及请求编码使用。 */
 export function validOwnedConsignmentQueryV2(query: OwnedConsignmentQueryV2): boolean {
   return (
-    (query.world === null || query.world === "main" || query.world === "isekai") &&
-    (query.mode === null || query.mode === "direct" || query.mode === "consigned") &&
+    (query.world === null || ListingWorldSchema.options.includes(query.world)) &&
+    (query.mode === null || ListingModeSchema.options.includes(query.mode)) &&
     (query.state === null || ListingStateV2Schema.options.includes(query.state)) &&
     Number.isSafeInteger(query.page) &&
     query.page >= 1 &&

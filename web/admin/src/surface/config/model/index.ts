@@ -21,7 +21,11 @@ import { runtimeConfigFormToDocument } from "./document";
 import type { RuntimeEquipmentColorForm } from "./equipment-colors";
 import type { RuntimeMailboxForm } from "./mailboxes";
 import {
+  cloneJsonValue,
   colorSelectionFromSource,
+  eqIgnoreAsciiCase,
+  isJsonObject,
+  isJsonValue,
   legacyMaterialSelection,
   listText,
   nestedValueFound,
@@ -33,6 +37,7 @@ export {
 } from "./document";
 
 export {
+  type EquipmentColorField,
   type RuntimeEquipmentColorForm,
   runtimeConfigFormAddEquipmentColor,
   runtimeConfigFormEquipmentColors,
@@ -169,7 +174,7 @@ export function runtimeConfigFormFromResponse(
   if (!isJsonValue(responseDocument)) {
     return err(null);
   }
-  const clonedDocument = cloneJsonDocument(responseDocument);
+  const clonedDocument = cloneJsonValue(responseDocument);
   if (!clonedDocument.ok) {
     return err(null);
   }
@@ -457,16 +462,6 @@ function copyResolvedKind(
   };
 }
 
-/** 表单独占候选文档副本；克隆失败按响应损坏拒绝，不交给整页失败路径。 */
-function cloneJsonDocument(document: AdminJsonValue): Result<AdminJsonValue, null> {
-  try {
-    const cloned: unknown = structuredClone(document);
-    return isJsonValue(cloned) ? ok(cloned) : err(null);
-  } catch {
-    return err(null);
-  }
-}
-
 /** 表单独占词典副本；刷新入参之后被修改不得影响已载入的草稿。 */
 function cloneEquipmentTaxonomy(taxonomy: EquipmentTaxonomyDto): EquipmentTaxonomyDto | null {
   try {
@@ -485,26 +480,6 @@ function objectString(
   }
   const value = object[key];
   return typeof value === "string" ? value : null;
-}
-
-function isJsonObject(value: unknown): value is Readonly<Record<string, AdminJsonValue>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** 传输层已按 JSON 解析；这里只把 `unknown` 收窄成可递归编辑的文档类型。 */
-function isJsonValue(value: unknown): value is AdminJsonValue {
-  if (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "boolean" ||
-    typeof value === "number"
-  ) {
-    return true;
-  }
-  if (Array.isArray(value)) {
-    return value.every(isJsonValue);
-  }
-  return isJsonObject(value) && Object.values(value).every(isJsonValue);
 }
 
 /** Rust `str::lines`，不做空白修剪；用于旧材质名称的逐行比较。 */
@@ -526,21 +501,4 @@ function rawLines(value: string): string[] {
     result.push(value.slice(start));
   }
   return result;
-}
-
-/** `eq_ignore_ascii_case` 只折叠 ASCII 大小写；非 ASCII 字符必须完全相同。 */
-function eqIgnoreAsciiCase(left: string, right: string): boolean {
-  if (left.length !== right.length) {
-    return false;
-  }
-  for (let index = 0; index < left.length; index += 1) {
-    if (asciiLower(left.charCodeAt(index)) !== asciiLower(right.charCodeAt(index))) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function asciiLower(code: number): number {
-  return code >= 0x41 && code <= 0x5a ? code + 0x20 : code;
 }

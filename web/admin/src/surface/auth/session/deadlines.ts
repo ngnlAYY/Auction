@@ -4,6 +4,8 @@ import type { AdminSession } from "../../../api/session";
 
 const SESSION_CHECK_MARGIN_MS = 1_000;
 const MIN_SESSION_CHECK_DELAY_MS = 2_000;
+/** `setTimeout` 的 32 位延时上限；超出的延时会被浏览器截断为立即执行。 */
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
 /** 最早截止时间与本次接收服务端时刻之间的毫秒数。 */
 export function sessionLifetimeMillis(session: AdminSession): number {
@@ -42,8 +44,9 @@ export function sessionCheckDelay(
     beforeDeadline >= MIN_SESSION_CHECK_DELAY_MS
       ? beforeDeadline
       : f64Max(remaining + SESSION_CHECK_MARGIN_MS, MIN_SESSION_CHECK_DELAY_MS);
-  const bounded = f64Min(Math.ceil(delay), 2_147_483_647);
-  return bounded <= 0 ? 0 : Math.trunc(bounded);
+  const bounded = f64Min(Math.ceil(delay), MAX_TIMER_DELAY_MS);
+  // 两条分支都保证 delay ≥ MIN_SESSION_CHECK_DELAY_MS，bounded 恒为正整数。
+  return bounded;
 }
 
 /** Rust `f64::max`：任一参数为 NaN 时取另一个。 */

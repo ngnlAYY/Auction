@@ -35,7 +35,13 @@ import {
   validAdminTime,
   validSafeText,
 } from "../validation";
-import type { AdminUser, AdminUserMutationResult, AdminUserPage } from "./types";
+import type {
+  AdminUser,
+  AdminUserAccountStatus,
+  AdminUserKeyStatus,
+  AdminUserMutationResult,
+  AdminUserPage,
+} from "./types";
 
 // 保留镜像的理由：contracts 的 `AdminUserResponse` 被 `AdminUserListItemResponse` 以
 // `#[serde(flatten)]` 内嵌，serde 不支持 flatten 与 `deny_unknown_fields` 组合，因此用户
@@ -44,6 +50,9 @@ import type { AdminUser, AdminUserMutationResult, AdminUserPage } from "./types"
 // `AdminUserPaginationResponse`/`AdminUserMutationResponse` 字段集变化时必须同步本文件；
 // decode 函数中构造 DTO 的穷举字段列表会在编译期捕捉漂移。
 // 严格 wire 镜像同样遮蔽一次性 Key；TS 没有 Debug 格式，禁止把 generated_key 写入日志或控制台。
+/** 存储层黑名单摘要的截断上限（`LIMIT 10`）；服务端上限变动时须同步此处。 */
+const BLACKLIST_HISTORY_LIMIT = 10;
+
 const StrictBlacklistHistorySchema = strictStruct({
   public_reason: v.string(),
   blacklisted_at: v.string(),
@@ -97,8 +106,14 @@ export function decodeUserList(response: TransportResponse): Result<AdminUserPag
   return ok({ users, pagination: pagination.value });
 }
 
+/** 已通过闭集校验的基础用户：状态字段收窄为线上联合，写入投影不再回退成 `string`。 */
+type ValidatedAdminUser = AdminUserResponse & {
+  readonly status: AdminUserAccountStatus;
+  readonly key_status: AdminUserKeyStatus;
+};
+
 /** 基础用户回执转换为列表行投影：写命令响应没有黑名单摘要，摘要置空。 */
-function adminUserFromResponse(user: AdminUserResponse): AdminUser {
+function adminUserFromResponse(user: ValidatedAdminUser): AdminUser {
   return {
     id: user.id,
     username: user.username,
@@ -124,7 +139,7 @@ function decodeListedUser(
   ) {
     return err("user");
   }
-  const historyLength = Math.min(value.blacklist_count, 10);
+  const historyLength = Math.min(value.blacklist_count, BLACKLIST_HISTORY_LIMIT);
   if (value.blacklist_history.length !== historyLength) {
     return err("user");
   }
@@ -169,7 +184,7 @@ function decodeListedUser(
 }
 
 /** 基础用户字段的闭集与文本边界；列表与写回执共用。 */
-function validUser(value: AdminUserResponse): boolean {
+function validUser(value: AdminUserResponse): value is ValidatedAdminUser {
   return (
     validUuid(value.id) &&
     validSafeText(value.username, 256) &&
@@ -218,7 +233,7 @@ function decodePagination(
 }
 
 /** 基础用户回执的闭集校验；失败只在内部标记，最终统一上报 DTO 解码类别。 */
-function decodeUser(value: AdminUserResponse): Result<AdminUserResponse, "user"> {
+function decodeUser(value: AdminUserResponse): Result<ValidatedAdminUser, "user"> {
   if (!validUser(value)) {
     return err("user");
   }

@@ -4,7 +4,11 @@ import * as v from "valibot";
 
 import { requiredNullable, strictStruct } from "../../../wire";
 import { listingPageSchema } from "../../public/consignment/catalog";
-import { ListingGenerationSchema, OwnedListingV2Schema } from "../../public/consignment/listing-v2";
+import {
+  ListingGenerationSchema,
+  type ListingStateV2,
+  OwnedListingV2Schema,
+} from "../../public/consignment/listing-v2";
 import {
   ConsignmentTimestampSchema,
   ConsignmentUuidSchema,
@@ -51,7 +55,9 @@ export const AdminPositionV2Schema = strictStruct({
 /** position 摘要。 */
 export type AdminPositionV2 = v.InferOutput<typeof AdminPositionV2Schema>;
 
-const DELISTABLE_STATES = new Set([
+/** 可运营下架的有效状态：未代管与在库件，已终结或处置中的件不可下架。
+ * 与 Rust `AdminListingV2::validate_actions` 的 `matches!` 闭集逐项一致。 */
+const DELISTABLE_STATES: ReadonlySet<ListingStateV2> = new Set<ListingStateV2>([
   "resolving",
   "displayed",
   "awaiting_deposit",

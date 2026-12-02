@@ -17,8 +17,9 @@ type EquipmentCategoryCode = readonly [string, string, string];
 /** 公开分类键、规范装备大类名与 lot 代码前缀的对照表，供两端浏览器共用。
  *
  * 分类键是 lot 列表筛选与 `category_counts` 的 JSON 键，大类名是装备 `category` 字段值，
- * 前缀组成玩家可见的 lot 代码；顺序与分类统计一致。与领域映射的逐项一致性由 `auction-http`
- * 测试核对，修改任何一项都会改变论坛可竞价代码。 */
+ * 前缀组成玩家可见的 lot 代码；顺序与分类统计一致。Rust 侧的同名表由
+ * `crates/auction-http/tests/category_codes.rs` 与领域分类逐项核对；本文件是它的镜像，
+ * 修改任何一项都会改变论坛可竞价代码，必须两边同时改。 */
 export const EQUIPMENT_CATEGORY_CODES: readonly [
   EquipmentCategoryCode,
   EquipmentCategoryCode,
@@ -58,11 +59,9 @@ export type PublicEquipmentStatResponse = v.InferOutput<typeof PublicEquipmentSt
 
 const NONEMPTY_STRING = v.pipe(v.string(), v.nonEmpty());
 
-/** 公开装备详情；attributes 仅由 lot 详情显式传入。
- * 完整游戏装备 URL 含 key，允许 wire 展示但不能进入调试输出。 */
-export const PublicEquipmentResponseSchema = struct({
+/** 正式与预览详情装备的共享字段；分类与 `attributes` 按投影各自追加，避免两个投影漂移。 */
+const PUBLIC_EQUIPMENT_ENTRIES = {
   name: v.string(),
-  category: v.string(),
   /** 与论坛标色规则同源的装备分组：`rare` 或 `fusion`。 */
   equipment_group: v.string(),
   level: optionalNullable(integer),
@@ -72,6 +71,13 @@ export const PublicEquipmentResponseSchema = struct({
   avg_roll: optionalNullable(float),
   /** lot 列表与详情返回含 10 位 key 的真实 URL；历史空值只作兼容，不证明链接可用。 */
   game_equipment_url: v.string(),
+} as const;
+
+/** 公开装备详情；attributes 仅由 lot 详情显式传入。
+ * 完整游戏装备 URL 含 key，允许 wire 展示但不能进入调试输出。 */
+export const PublicEquipmentResponseSchema = struct({
+  ...PUBLIC_EQUIPMENT_ENTRIES,
+  category: v.string(),
   attributes: optionalNullable(jsonValue),
 });
 
@@ -122,17 +128,9 @@ export type PublicPreviewLotResponse = v.InferOutput<typeof PublicPreviewLotResp
 /** 预览详情装备的公开契约；分类在旧版 wire 中允许缺失。
  * 与正式详情相同，完整游戏装备 URL 只进入 wire，不进入调试输出。 */
 export const PublicPreviewEquipmentResponseSchema = struct({
-  name: v.string(),
+  ...PUBLIC_EQUIPMENT_ENTRIES,
   /** 必须与预览摘要的装备分组相同。 */
-  equipment_group: v.string(),
   category: optionalField(NONEMPTY_STRING),
-  level: optionalNullable(integer),
-  primary_attribute_initials: optionalField(NONEMPTY_STRING),
-  info_summary: withDefault(v.string(), ""),
-  stats: withDefault(stringMap(PublicEquipmentStatResponseSchema), {}),
-  avg_roll: optionalNullable(float),
-  /** lot 详情返回含 10 位 key 的真实 URL；历史空值只作兼容，不证明链接可用。 */
-  game_equipment_url: v.string(),
 });
 
 export type PublicPreviewEquipmentResponse = v.InferOutput<

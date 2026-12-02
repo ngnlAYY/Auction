@@ -41,12 +41,6 @@ export const DEFAULT_SETUP_SCHEDULE: Readonly<SetupScheduleRequest> = {
   nominal_end_time: "12:00",
 };
 
-/** Public 回环监听端口的缺省值。 */
-export const DEFAULT_PUBLIC_LISTENER_PORT = 8090;
-
-/** Admin 回环监听端口的缺省值。 */
-export const DEFAULT_ADMIN_LISTENER_PORT = 8091;
-
 /** 一次性初始化的表单内容；数据库凭据和管理员密码只能出现在请求及目标敏感 TOML 中。 */
 export interface SetupRequest {
   database: SetupDatabaseRequest;
@@ -60,8 +54,9 @@ export interface SetupRequest {
   admin_listener_port?: number;
   metrics_enabled: boolean;
   schedule_enabled: boolean;
-  /** 排期关闭时仍保存并校验候选；启用开关继续使用既有顶层字段。容器缺省时沿用默认排期。 */
-  schedule?: SetupScheduleRequest;
+  /** 排期关闭时仍保存并校验候选；启用开关继续使用既有顶层字段。Rust 容器级 `serde(default)`
+   * 让对象内缺项各自回落到 `DEFAULT_SETUP_SCHEDULE`，因此这里只要求调用方给出要覆盖的字段。 */
+  schedule?: Partial<SetupScheduleRequest>;
   start_price: number;
   log_filter: string;
   worker_concurrency: number;

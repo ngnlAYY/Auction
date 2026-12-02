@@ -211,9 +211,14 @@ export function validCount(value: number): boolean {
   return Number.isSafeInteger(value) && value >= 0 && value <= MAX_JSON_SAFE_INTEGER;
 }
 
-/** 非空、首尾无空白、UTF-8 长度不超过上限且不含控制字符的文本。 */
+/** 非空、首尾无空白、UTF-8 长度不超过上限且不含控制字符的文本。
+ * Rust 的 `is_control` 之外的 U+2028/U+2029 也被镜像规则拒绝，必须同样失败关闭。 */
 export function validSafeText(value: string, maximumBytes: number): boolean {
-  return validTrimmedText(value) && utf8ByteLength(value) <= maximumBytes && !/\p{Cc}/u.test(value);
+  return (
+    validTrimmedText(value) &&
+    utf8ByteLength(value) <= maximumBytes &&
+    !/[\p{Cc}\u2028\u2029]/u.test(value)
+  );
 }
 
 /** 本地钟点在当前时区中无法唯一对应 UTC 的原因。 */

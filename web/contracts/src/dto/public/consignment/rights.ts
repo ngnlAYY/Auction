@@ -20,14 +20,8 @@ export const RightActionSchema = v.picklist([
 /** 受限会话可请求的动作。 */
 export type RightAction = v.InferOutput<typeof RightActionSchema>;
 
-/** 权利种类；损失案件只读。 */
-export const RightKindSchema = v.picklist([
-  "continue_order",
-  "claim_equipment",
-  "claim_payment",
-  "withdraw_held",
-  "loss_case",
-]);
+/** 权利种类；动作种类之外只有只读的损失案件。 */
+export const RightKindSchema = v.picklist([...RightActionSchema.options, "loss_case"]);
 /** 权利种类。 */
 export type RightKind = v.InferOutput<typeof RightKindSchema>;
 

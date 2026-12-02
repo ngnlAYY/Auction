@@ -8,17 +8,19 @@ import { For, Show } from "solid-js";
 
 import { trimRustWhitespace } from "../../../../api/session-time";
 import {
+  type EquipmentColorField,
   type RuntimeConfigForm,
   runtimeConfigFormEquipmentColors,
   runtimeConfigFormResolveEquipmentColorSelection,
   runtimeConfigFormSetEquipmentColorField,
 } from "../../model";
+import { eqIgnoreAsciiCase } from "../../model/nested";
 
 /** 复选框均有原生名称和可见标签；空过滤集合表示任意，词缀集合仍保留原有空值语义。 */
 export function ColorMultiSelect(props: {
   readonly form: Cell<RuntimeConfigForm>;
   readonly index: number;
-  readonly field: string;
+  readonly field: EquipmentColorField;
   readonly label: string;
   readonly options: readonly string[];
   readonly value: string;
@@ -158,7 +160,7 @@ export function ColorMultiSelect(props: {
 function updateSelection(
   form: Cell<RuntimeConfigForm>,
   index: number,
-  field: string,
+  field: EquipmentColorField,
   option: string | null,
   checked: boolean,
 ): void {
@@ -222,21 +224,4 @@ function selectedValues(value: string): string[] {
     start = end + 1;
   }
   return result;
-}
-
-/** `eq_ignore_ascii_case` 只折叠 ASCII 大小写；非 ASCII 字符必须完全相同。 */
-function eqIgnoreAsciiCase(left: string, right: string): boolean {
-  if (left.length !== right.length) {
-    return false;
-  }
-  for (let i = 0; i < left.length; i += 1) {
-    if (asciiLower(left.charCodeAt(i)) !== asciiLower(right.charCodeAt(i))) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function asciiLower(code: number): number {
-  return code >= 0x41 && code <= 0x5a ? code + 0x20 : code;
 }

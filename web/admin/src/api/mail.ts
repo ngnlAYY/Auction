@@ -23,6 +23,7 @@ import {
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
+import { validUuid } from "@auction/web-shared/ui/validation";
 
 import {
   type AdminWriteFailure,
@@ -120,6 +121,9 @@ export async function fetchMailState(
   return ok(polling.value);
 }
 
+/** 入站列表的页码/偏移上限（i32 上界）；与 `validatePagination` 共用同一常量。 */
+const MAX_MAIL_PAGE_OFFSET = 2_147_483_647;
+
 /** 读取一页入站邮件摘要；筛选条件必须在响应中原样回显。 */
 export async function fetchMailIntakes(
   host: AdminSessionHost,
@@ -128,11 +132,11 @@ export async function fetchMailIntakes(
   pageSize: number,
   signal: AbortSignal,
 ): Promise<Result<AdminMailIntakePage, string>> {
-  if (page < 1n || page > 2_147_483_647n) {
-    return err("invalid_pagination");
+  if (page < 1n || page > BigInt(MAX_MAIL_PAGE_OFFSET)) {
+    return err("admin_pagination_bounds");
   }
   const requestedPage = Number(page);
-  const bounds = validatePagination(requestedPage, pageSize, 100, 2_147_483_647);
+  const bounds = validatePagination(requestedPage, pageSize, 100, MAX_MAIL_PAGE_OFFSET);
   if (!bounds.ok) {
     return bounds;
   }
@@ -181,6 +185,10 @@ export async function fetchMailIntakeDetail(
   intakeId: string,
   signal: AbortSignal,
 ): Promise<Result<AdminMailIntakeDetail, string>> {
+  // 与 Rust `fetch_mail_intake_detail` 一致：非 UUID 在发请求前按 `invalid_request` 拒绝。
+  if (!validUuid(intakeId)) {
+    return err("invalid_request");
+  }
   const response = await sendGet(
     host,
     `/api/v1/admin/mail/intake/${encodeURIComponent(intakeId)}`,

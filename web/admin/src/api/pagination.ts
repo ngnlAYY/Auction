@@ -27,13 +27,15 @@ export function validate(
     return err("admin_pagination_bounds");
   }
   const offset = (BigInt(page) - 1n) * BigInt(size);
-  const maximumOffset =
-    typeof maxOffset === "bigint"
-      ? maxOffset
-      : Number.isInteger(maxOffset)
-        ? BigInt(maxOffset)
-        : null;
-  if (maximumOffset === null || offset > maximumOffset || offset > I64_MAX) {
+  let maximumOffset: bigint;
+  if (typeof maxOffset === "bigint") {
+    maximumOffset = maxOffset;
+  } else if (Number.isSafeInteger(maxOffset)) {
+    maximumOffset = BigInt(maxOffset);
+  } else {
+    return err("admin_pagination_bounds");
+  }
+  if (offset > maximumOffset || offset > I64_MAX) {
     return err("admin_pagination_bounds");
   }
   return ok(null);

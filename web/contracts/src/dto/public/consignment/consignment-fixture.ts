@@ -18,9 +18,11 @@ export async function readFixture<TSchema extends GenericSchema>(
   let input: unknown;
   try {
     input = await Bun.file(new URL(file, FIXTURES)).json();
-  } catch {
-    // 读取或解析失败也不得把文件系统路径、JSON 片段带进测试输出。
-    throw new Error(`夹具读取失败：${file}`);
+  } catch (error) {
+    // 读取或解析失败也不得把文件系统路径、JSON 片段带进测试输出；只保留错误类型名，
+    // 让夹具漂移时仍能区分“文件缺失/运行时不可用”与“JSON 语法错误”。
+    const kind = error instanceof Error ? error.name : typeof error;
+    throw new Error(`夹具读取失败：${file}（${kind}）`);
   }
   const decoded = decode(schema, input);
   if (!decoded.ok) throw new Error(`夹具解码失败：${file}`);

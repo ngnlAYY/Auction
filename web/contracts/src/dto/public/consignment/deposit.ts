@@ -17,6 +17,8 @@ const CANONICAL_TAIL = new Set("AEIMQUYcgkosw048");
 /** `C1-` 加 43 个无填充 base64url 字符；末位只允许无尾随填充位的 16 个字符。 */
 export const DepositReservationCodeSchema = v.pipe(
   v.string(),
+  // `$` 也会匹配结尾换行之前的位置，必须再断言全长 46；后端按载荷长度 43 逐字节判定。
+  v.length(46),
   v.regex(/^C1-[A-Za-z0-9_-]{43}$/u),
   v.check((value) => CANONICAL_TAIL.has(value.charAt(45))),
 );

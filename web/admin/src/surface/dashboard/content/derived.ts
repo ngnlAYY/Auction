@@ -95,20 +95,17 @@ export function deriveDashboard(snapshot: AdminDashboardSnapshot): DashboardDeri
 
   const auditFailures = snapshot.health.audit_failure_count;
   const auditMetricsUnavailable = snapshot.health.missing_services.length > 0;
+  // 语气与文案来自同一分支，避免两处阈值各自漂移。
   let auditState: DashboardTone;
-  if (auditFailures > 0) {
-    auditState = "error";
-  } else if (auditMetricsUnavailable) {
-    auditState = "neutral";
-  } else {
-    auditState = "ok";
-  }
   let auditStatus: string;
   if (auditFailures > 0) {
+    auditState = "error";
     auditStatus = t("dashboard-legacy-audit-status-failures");
   } else if (auditMetricsUnavailable) {
+    auditState = "neutral";
     auditStatus = t("dashboard-legacy-audit-status-unknown");
   } else {
+    auditState = "ok";
     auditStatus = t("dashboard-legacy-audit-status-ok");
   }
 

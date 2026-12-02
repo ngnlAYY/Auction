@@ -48,8 +48,9 @@ const REJECTION_STATUS: Record<PurchaseRejectionCodeV2, number> = {
   outcome_unknown: 503,
 };
 
-/** 与拒绝码配对的 HTTP 状态。 */
-export function purchaseRejectionStatus(code: PurchaseRejectionCodeV2): number {
+/** 与拒绝码配对的 HTTP 状态；只有经 `PurchaseRejectionCodeV2Schema` 校验的码才保证返回数字，
+ * 未校验的码查表落空时返回 `undefined`，不编造状态。 */
+export function purchaseRejectionStatus(code: PurchaseRejectionCodeV2): number | undefined {
   return REJECTION_STATUS[code];
 }
 

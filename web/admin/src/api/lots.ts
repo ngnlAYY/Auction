@@ -17,6 +17,7 @@ import { err, ok, type Result } from "@auction/web-shared/result";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
 import { decodeAuction, sendAuctionEdit } from "./auctions";
+import { parseRustUuid, rustUuidIsNil } from "./credentials/decode";
 import {
   type AdminWriteFailure,
   type AdminWriteNotSent,
@@ -495,13 +496,39 @@ export function prepareAdminLotUpdate(
   return command;
 }
 
-/** 冻结字段后得到的正文工厂；同一 `command_id` 的重试不会重新拼装命令。 */
+/** 与后端 `MAX_BID_AMOUNT` 对齐的起拍价上限。 */
+const MAX_BID_AMOUNT = 1_000_000_000;
+
+/**
+ * 冻结字段后得到的正文工厂；同一 `command_id` 的重试不会重新拼装命令。
+ * 与服务端 `AdminLotUpdateCommand::validate` 同一组前置条件：非法版本、nil 命令 ID 或
+ * 与动作不符的起拍价在发送前失败，不能把坏正文缓存成永久重试体。
+ */
 export function prepareAdminLotUpdateOnce(
   expectedStateVersion: number,
   action: AdminLotUpdateAction,
   startPrice: number | null,
 ): (commandId: string) => Result<PreparedJsonCommand, AdminWriteNotSent> {
-  return prepareJsonCommandOnce((commandId) =>
+  const actionFieldsValid =
+    action === "withdraw"
+      ? startPrice === null
+      : startPrice !== null &&
+        Number.isSafeInteger(startPrice) &&
+        startPrice >= 1 &&
+        startPrice <= MAX_BID_AMOUNT;
+  const validInput =
+    actionFieldsValid &&
+    Number.isSafeInteger(expectedStateVersion) &&
+    expectedStateVersion >= 1 &&
+    expectedStateVersion <= MAX_JSON_SAFE_INTEGER;
+  const prepare = prepareJsonCommandOnce((commandId) =>
     prepareAdminLotUpdate(commandId, expectedStateVersion, action, startPrice),
   );
+  return (commandId) => {
+    const canonical = parseRustUuid(commandId);
+    if (!validInput || canonical === null || rustUuidIsNil(canonical)) {
+      return err(writeNotSent("invalid_lot_command"));
+    }
+    return prepare(canonical);
+  };
 }

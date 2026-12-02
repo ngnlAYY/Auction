@@ -408,6 +408,12 @@ export async function updateAdminRuntimeConfig(
     : err(writeOutcomeUnknown(invalidRuntimeResponse().code));
 }
 
+/** 服务端 `materialize_business_defaults` 补齐的品质门槛；服务端默认变化时只改这一处。 */
+const DEFAULT_EQUIPMENT_QUALITIES: readonly string[] = ["Legendary", "Peerless"];
+
+/** 赛季前场次默认提前天数；与 `materialize_business_defaults` 同步。 */
+const DEFAULT_PRE_SEASON_DAYS_BEFORE = 3;
+
 /** 将完整的页面候选转成 HTTP 保存回执的文档投影，供结构相等比较。 */
 function projectUpdateDocument(document: unknown): void {
   if (!isJsonObject(document)) {
@@ -433,7 +439,7 @@ function projectUpdateDocument(document: unknown): void {
     equipmentFilter.qualities.length === 0
   ) {
     // HTTP 以实际生效的品质门槛投影空配置（materialize_business_defaults）。
-    equipmentFilter.qualities = ["Legendary", "Peerless"];
+    equipmentFilter.qualities = [...DEFAULT_EQUIPMENT_QUALITIES];
   }
   const operations = document.operations;
   const schedule = isJsonObject(operations) ? operations.schedule : null;
@@ -442,7 +448,7 @@ function projectUpdateDocument(document: unknown): void {
     if (earlyBird.pre_season_session === true) {
       delete earlyBird.pre_season_session;
     }
-    if (earlyBird.pre_season_days_before === 3) {
+    if (earlyBird.pre_season_days_before === DEFAULT_PRE_SEASON_DAYS_BEFORE) {
       delete earlyBird.pre_season_days_before;
     }
   }

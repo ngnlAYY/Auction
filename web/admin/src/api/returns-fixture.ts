@@ -1,5 +1,12 @@
 // Rust 退件校验测试使用的摘要与详情数据。
 
+import type {
+  AdminSettlementReturnDetailResponse,
+  AdminSettlementReturnEventResponse,
+  AdminSettlementReturnListResponse,
+  AdminSettlementReturnSummaryResponse,
+} from "@auction/contracts/dto/admin/returns";
+
 /** Rust 退件夹具的案件 ID。 */
 export const CASE = "0f8fad5b-d9cb-469f-a165-70867728950e";
 
@@ -7,7 +14,7 @@ export const CASE = "0f8fad5b-d9cb-469f-a165-70867728950e";
 export const DELIVERY = "1f8fad5b-d9cb-469f-a165-70867728950e";
 
 /** 创建可独立变更的退件摘要。 */
-export function returnSummary() {
+export function returnSummary(): AdminSettlementReturnSummaryResponse {
   return {
     return_id: CASE,
     case_version: 2,
@@ -38,7 +45,10 @@ export function returnSummary() {
 }
 
 /** 创建 Rust 的分页载荷，供业务校验和内存列表组件共用。 */
-export function returnPage<T>(items: readonly T[], total: number) {
+export function returnPage(
+  items: readonly AdminSettlementReturnSummaryResponse[],
+  total: number,
+): AdminSettlementReturnListResponse {
   return {
     returns: [...items],
     pagination: { page: 1, page_size: 20, total },
@@ -46,8 +56,12 @@ export function returnPage<T>(items: readonly T[], total: number) {
 }
 
 /** 创建 Rust 的详情载荷；调用方从中单独变更待验证的字段。 */
-export function returnDetail() {
-  const firstEvent = {
+export function returnDetail(): {
+  readonly firstEvent: AdminSettlementReturnEventResponse;
+  readonly secondEvent: AdminSettlementReturnEventResponse;
+  readonly data: AdminSettlementReturnDetailResponse;
+} {
+  const firstEvent: AdminSettlementReturnEventResponse = {
     case_version: 1,
     event_kind: "opened",
     occurred_at: "2026-11-16T01:02:03Z",
@@ -59,7 +73,7 @@ export function returnDetail() {
       reason_code: "returned_assets_match",
     },
   };
-  const secondEvent = {
+  const secondEvent: AdminSettlementReturnEventResponse = {
     case_version: 2,
     event_kind: "recheck_rebound",
     occurred_at: "2026-11-16T01:03:03Z",

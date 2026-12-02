@@ -148,7 +148,10 @@ function OwnedOrders(props: {
                       when={page().items.length > 0}
                       fallback={<p>{t("consignment-order-empty")}</p>}
                     >
-                      <ul class="public-consignment-account__rows">
+                      {/* 共享样式对行列表用 list-style: none 去掉标记，Safari 会因此丢掉列表语义，
+                          必须显式补 role="list"（Biome 的 redundant-role 规则不覆盖该场景）。 */}
+                      {/* biome-ignore lint/a11y/noRedundantRoles: list-style:none 使 Safari 丢失列表语义，显式 role 是必要的 */}
+                      <ul class="public-consignment-account__rows" role="list">
                         <For each={page().items} keyed={(item) => item.contract_id}>
                           {(order) => <OrderRow order={order()} />}
                         </For>

@@ -53,7 +53,13 @@ export type EquipmentLevel = v.InferOutput<typeof EquipmentLevelSchema>;
 
 const EQUIPMENT_NAME = consignmentTextSchema(512);
 const CATEGORY_OR_STAT_NAME = consignmentTextSchema(128);
+/** 卖家显示名与领域 `ListingSellerName` 同一单行口径（字节上限 128）。 */
+const SELLER_NAME = consignmentTextSchema(128);
 const STAT_NUMBER = v.pipe(float, v.minValue(-1e9), v.maxValue(1e9));
+/** 与 Rust `EquipmentView::validate`、线上 `ListingEquipmentDetails::new` 一致的展示预算。 */
+const MAX_STAT_GROUPS = 128;
+const MAX_STATS_PER_GROUP = 128;
+const MAX_STATS_TOTAL = 256;
 
 /** 允许展示的单条装备属性，base 键必须出现。 */
 export const EquipmentStatSchema = strictStruct({
@@ -67,7 +73,7 @@ export type EquipmentStat = v.InferOutput<typeof EquipmentStatSchema>;
 /** 稳定命名的装备属性分组。 */
 export const EquipmentStatGroupSchema = strictStruct({
   name: CATEGORY_OR_STAT_NAME,
-  stats: v.array(EquipmentStatSchema),
+  stats: v.pipe(v.array(EquipmentStatSchema), v.maxLength(MAX_STATS_PER_GROUP)),
 });
 /** 展示用属性分组。 */
 export type EquipmentStatGroup = v.InferOutput<typeof EquipmentStatGroupSchema>;
@@ -80,11 +86,16 @@ export const EquipmentViewSchema = v.pipe(
     category: CATEGORY_OR_STAT_NAME,
     level: EquipmentLevelSchema,
     tradeable: v.boolean(),
-    stat_groups: v.array(EquipmentStatGroupSchema),
+    stat_groups: v.pipe(v.array(EquipmentStatGroupSchema), v.maxLength(MAX_STAT_GROUPS)),
     source: v.literal("hvdata-equip-v1"),
     observed_at: ConsignmentTimestampSchema,
   }),
   v.check((equipment) => equipment.level.kind !== "soulbound" || !equipment.tradeable),
+  // 与后端同一展示预算：分组、单组属性与总属性都有上限，超出即失败关闭。
+  v.check(
+    ({ stat_groups }) =>
+      stat_groups.reduce((total, group) => total + group.stats.length, 0) <= MAX_STATS_TOTAL,
+  ),
 );
 /** 供浏览器展示的装备白名单。 */
 export type EquipmentView = v.InferOutput<typeof EquipmentViewSchema>;
@@ -102,7 +113,7 @@ export const ListingSummarySchema = v.pipe(
     category: CATEGORY_OR_STAT_NAME,
     level: EquipmentLevelSchema,
     price: ListingPriceSchema,
-    seller_name: v.string(),
+    seller_name: SELLER_NAME,
     seller_verified: v.boolean(),
     updated_at: ConsignmentTimestampSchema,
     expires_at: ConsignmentTimestampSchema,

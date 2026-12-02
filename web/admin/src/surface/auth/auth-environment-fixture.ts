@@ -3,6 +3,7 @@
 import { flush } from "solid-js";
 import { preserveProperty } from "../../test-scope-fixture";
 import { installTestDocument, TestDocument } from "../test-dom-fixture";
+import { ADMIN_SESSION_CHANNEL } from "./effects";
 
 /** 带会话 Cookie 与页面级事件监听的内存文档。 */
 export class AuthTestDocument extends TestDocument {
@@ -113,6 +114,10 @@ export function installManualTimers() {
           throw new Error(`没有延时 ${delay} 的定时器`);
         }
         for (const [id, timer] of due) {
+          // 同一延时的回调可能取消快照里的其他定时器；已清除的不再触发。
+          if (!timers.has(id)) {
+            continue;
+          }
           timers.delete(id);
           timer.callback();
         }
@@ -133,7 +138,7 @@ export function installAuthBroadcast() {
   class MemoryChannel {
     onmessage: ((event: MessageEvent) => void) | null = null;
     constructor(name: string) {
-      if (name !== "hv-auction-admin-session") throw new Error(`意外的测试通道 ${name}`);
+      if (name !== ADMIN_SESSION_CHANNEL) throw new Error(`意外的测试通道 ${name}`);
       receivers.add(this);
     }
     postMessage(value: string): void {
@@ -150,6 +155,10 @@ export function installAuthBroadcast() {
   return {
     sent,
     deliver(value = "session-ended"): void {
+      if (receivers.size === 0) {
+        // 没有接收方通常意味着通道名漂移或会话尚未挂载；直接报错避免用例假通过。
+        throw new Error("没有可投递的会话广播通道");
+      }
       for (const channel of receivers)
         channel.onmessage?.(new MessageEvent("message", { data: value }));
     },

@@ -237,6 +237,11 @@ export function validTransitions(value: unknown, authorization: JsonObject): boo
     if (transition === null || !validTransition(transition, index + 1)) {
       return false;
     }
+    // 生命周期只能从 created 开始：state_version == 1 时没有前驱可供对照，
+    // 与服务端解码器同一信任边界，防止伪造的历史链通过。
+    if (index === 0 && string(transition.kind) !== "created") {
+      return false;
+    }
     if (previous !== null) {
       const currentTime = timeValue(transition.created_at);
       const previousTime = timeValue(previous.created_at);

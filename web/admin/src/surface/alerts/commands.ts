@@ -92,21 +92,9 @@ export function submitAlertCommand(
   pageAlive: () => boolean,
   command: AlertCommand,
 ): void {
-  const frozenCommand: AlertCommand =
-    command.kind === "acknowledge"
-      ? Object.freeze({
-          kind: "acknowledge" as const,
-          alertId: command.alertId,
-          incidentGeneration: command.incidentGeneration,
-          reason: command.reason,
-        })
-      : Object.freeze({
-          kind: "silence" as const,
-          alertId: command.alertId,
-          incidentGeneration: command.incidentGeneration,
-          reason: command.reason,
-          silenceSeconds: command.silenceSeconds,
-        });
+  // 浅拷贝保留判别式与全部字段；新增字段不会在这里被静默丢弃，首次提交与原样重试
+  // 始终共用同一份负载。
+  const frozenCommand: AlertCommand = Object.freeze({ ...command });
   const action =
     frozenCommand.kind === "acknowledge"
       ? t("alert-console-acknowledge")

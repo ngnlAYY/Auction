@@ -49,6 +49,11 @@ export function buildAdminCredentialCreateRequest(
   if (input.login !== undefined) {
     request.login = input.login;
   }
+  if (request.secret === undefined && request.login === undefined) {
+    // 契约的另一半：既无 Cookie 也无论坛登录时服务端只会返回 invalid_credential_request。
+    // 在构造正文时就失败关闭，避免把空凭据请求当成可提交命令。
+    throw new TypeError("凭据导入请求必须提供 Cookie 或论坛登录之一");
+  }
   return request;
 }
 

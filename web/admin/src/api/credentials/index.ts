@@ -308,21 +308,28 @@ export async function mutateAdminCredential(
     command.previous.state_version < MAX_JSON_SAFE_INTEGER
       ? command.previous.state_version + 1
       : null;
+  let actionMatches: boolean;
+  if (command.action === "rename") {
+    actionMatches =
+      command.label === updated.label &&
+      command.status === null &&
+      updated.status === command.previous.status;
+  } else if (command.action === "set_status") {
+    actionMatches =
+      command.status === updated.status &&
+      command.label === null &&
+      updated.label === command.previous.label;
+  } else {
+    // 未知动作无法证明回执语义，按结果未知处理而不是默认成功。
+    return err(writeOutcomeUnknown("invalid_response"));
+  }
   if (
     updated.id !== command.credential_id ||
     updated.state_version !== expectedNext ||
     updated.kind !== command.previous.kind ||
     updated.world !== command.previous.world ||
     updated.player_name !== command.previous.player_name ||
-    (command.action === "rename"
-      ? command.label !== updated.label ||
-        command.status !== null ||
-        updated.status !== command.previous.status
-      : command.action === "set_status"
-        ? command.status !== updated.status ||
-          command.label !== null ||
-          updated.label !== command.previous.label
-        : true)
+    !actionMatches
   ) {
     return err(writeOutcomeUnknown("invalid_response"));
   }

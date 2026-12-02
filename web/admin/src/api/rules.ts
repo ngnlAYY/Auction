@@ -150,7 +150,8 @@ export async function validateAdminRules(
   markdown: string,
   signal: AbortSignal,
 ): Promise<Result<AdminRulesCandidate, AdminRulesApiError>> {
-  const request: AdminRulesCandidateRequest = { locale, title, markdown };
+  // 服务端 `valid_locale` 要求首尾无空白；候选与读取路径共用同一规范化。
+  const request: AdminRulesCandidateRequest = { locale: rustTrim(locale), title, markdown };
   const response = await sendJsonPreview(host, adminDocumentKindApiPath(kind), request, signal);
   if (!response.ok) {
     return err(response.error);
@@ -186,11 +187,17 @@ export function prepareAdminRulesPublish(
 ): AdminRulesPublishPreparation {
   // 冻结一份输入：正文与回执校验字段都由它生成，调用方不再各自传一套。
   // 服务端在发布时裁剪标题；正文与回执期望都用同一份裁剪值，避免成功写入被误判为未知。
-  const frozen = Object.freeze({ expectedRevision, locale, title: rustTrim(title), markdown });
+  const frozen = Object.freeze({
+    expectedRevision,
+    locale: rustTrim(locale),
+    title: rustTrim(title),
+    markdown,
+  });
   // 只允许能由回执精确 +1 的版本；越界或非整数在发送前失败，避免永远无法核对的写命令。
+  // 0 是服务端认可的创建版本（GET 404 后新语言从 0 开始），发布后回执为 1。
   const revisionValid =
     Number.isSafeInteger(expectedRevision) &&
-    expectedRevision >= 1 &&
+    expectedRevision >= 0 &&
     expectedRevision < MAX_JSON_SAFE_INTEGER;
   const prepare = prepareJsonCommandOnce(
     (commandId): AdminRulesPublishRequest => ({

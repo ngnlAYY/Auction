@@ -217,11 +217,11 @@ function isRelaxedRfc3339Timestamp(text: string): boolean {
     return false;
   }
   const secondToken = readNumber(trimStartRustWhitespace(rest), 1, 2);
-  if (secondToken === null || secondToken.value > 60) {
+  // 闰秒（第 60 秒）无法用 UTC 时刻表示，后端也在语法检查后拒绝；这里直接失败关闭。
+  if (secondToken === null || secondToken.value >= 60) {
     return false;
   }
-  const leapSecond = secondToken.value === 60;
-  const second = leapSecond ? 59 : secondToken.value;
+  const second = secondToken.value;
   rest = secondToken.rest;
 
   if (rest.startsWith(".")) {
@@ -237,9 +237,6 @@ function isRelaxedRfc3339Timestamp(text: string): boolean {
 
   const offset = parseTimezoneOffset(trimStartRustWhitespace(rest));
   if (offset === null || trimStartRustWhitespace(offset.rest) !== "") {
-    return false;
-  }
-  if (leapSecond) {
     return false;
   }
 

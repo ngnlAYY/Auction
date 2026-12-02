@@ -43,6 +43,10 @@ import {
 } from "./session";
 import { startLogin, step } from "./session/transition";
 
+/** 同源标签页会话结束通知的通道名与固定消息；测试替身与生产共用同一来源。 */
+export const ADMIN_SESSION_CHANNEL = "hv-auction-admin-session";
+export const ADMIN_SESSION_CHANNEL_MESSAGE = "session-ended";
+
 /** 认证外壳持有的会话快照与事件入口；`view` 是响应式读取，供渲染订阅。 */
 export interface AdminSessionHandle {
   readonly view: Cell<View>;
@@ -159,7 +163,9 @@ export function useSession(): AdminSessionHandle {
       return;
     }
     if (pending.reason === "discover" && (!documentIsVisible() || state.login !== null)) {
+      // 就地撤回未发出的发现读取后必须重新发布快照，渲染层不能继续看到旧的 check 投影。
       state = { ...state, check: null };
+      publish();
       return;
     }
     read = tasks.spawn(async (context) => {
@@ -287,7 +293,7 @@ export function useSession(): AdminSessionHandle {
     startLoginRequest(started.ticket, submission);
   };
 
-  broadcast = openBroadcastNotice("hv-auction-admin-session", "session-ended", () => {
+  broadcast = openBroadcastNotice(ADMIN_SESSION_CHANNEL, ADMIN_SESSION_CHANNEL_MESSAGE, () => {
     dispatch({ kind: "broadcast" });
   });
   if (broadcast !== null) {

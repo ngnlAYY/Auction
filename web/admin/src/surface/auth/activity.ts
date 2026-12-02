@@ -50,11 +50,14 @@ export function activityDelay(
     return null;
   }
   const deferredByRateLimit = latestInput < retryNotBefore;
-  const scheduled = deferredByRateLimit
-    ? retryNotBefore
-    : timing === null
-      ? now
-      : timing.sinceMillis + timing.intervalMillis;
+  let scheduled: number;
+  if (deferredByRateLimit) {
+    scheduled = retryNotBefore;
+  } else if (timing === null) {
+    scheduled = now;
+  } else {
+    scheduled = timing.sinceMillis + timing.intervalMillis;
+  }
   // Rust `f64::max` 在任一参数为 NaN 时取另一个；`Math.max` 会把 NaN 传播到截止比较。
   const delay = Math.ceil(f64Max(scheduled - now, 0));
   const dueAt = now + delay;

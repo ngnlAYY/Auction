@@ -232,12 +232,37 @@ function withoutKey(object: JsonObject, key: string): Record<string, AdminJsonVa
   return next;
 }
 
-function isJsonObject(value: unknown): value is JsonObject {
+export function isJsonObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** 传输层已按 JSON 解析；这里只把 `unknown` 收窄成可递归编辑的文档类型。 */
+export function isJsonValue(value: unknown): value is AdminJsonValue {
+  if (value === null || typeof value === "string" || typeof value === "boolean") {
+    return true;
+  }
+  if (typeof value === "number") {
+    return Number.isFinite(value);
+  }
+  if (Array.isArray(value)) {
+    return value.every(isJsonValue);
+  }
+  return isJsonObject(value) && Object.values(value).every(isJsonValue);
+}
+
+/** 表单与响应共享同一份“文档必须是 JSON 值”规则；克隆失败按非法中间态返回 `err`，
+ * 以区分失败与合法的 JSON `null`。 */
+export function cloneJsonValue(document: AdminJsonValue): Result<AdminJsonValue, null> {
+  try {
+    const cloned: unknown = structuredClone(document);
+    return isJsonValue(cloned) ? ok(cloned) : err(null);
+  } catch {
+    return err(null);
+  }
+}
+
 /** `eq_ignore_ascii_case` 只折叠 ASCII 大小写；非 ASCII 字符必须完全相同。 */
-function eqIgnoreAsciiCase(left: string, right: string): boolean {
+export function eqIgnoreAsciiCase(left: string, right: string): boolean {
   if (left.length !== right.length) {
     return false;
   }

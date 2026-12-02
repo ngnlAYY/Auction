@@ -42,7 +42,10 @@ const CASE_POLICY: JsonFieldPolicy = {
 };
 const RECEIPT_POLICY: JsonFieldPolicy = {
   uniqueKeys: "all",
-  integerPaths: [["data", "case_version"]],
+  integerPaths: [
+    ["data", "schema_version"],
+    ["data", "case_version"],
+  ],
 };
 
 /** 读取一个 position 的损失案件；没有案件时服务端返回 404，保持稳定协议码。 */
@@ -138,10 +141,14 @@ export function prepareAdminLossOutcome(
   };
 }
 
-const PROOF_POLICY: JsonFieldPolicy = { uniqueKeys: "all" };
+const PROOF_POLICY: JsonFieldPolicy = {
+  uniqueKeys: "all",
+  integerPaths: [["data", "schema_version"]],
+};
 const CONFIRM_POLICY: JsonFieldPolicy = {
   uniqueKeys: "all",
   integerPaths: [
+    ["data", "schema_version"],
     ["data", "listing_version"],
     ["data", "position_version"],
   ],
@@ -252,7 +259,7 @@ export function prepareAdminConfirmLoss(
     return response.status === 200 &&
       receipt.command_id === commandId &&
       receipt.position_id === positionId &&
-      receipt.position_version > input.expectedVersion
+      receipt.position_version === input.expectedVersion + 1
       ? ok(receipt)
       : err(writeOutcomeUnknown(invalidResponseError("admin confirm loss"), response.status));
   };

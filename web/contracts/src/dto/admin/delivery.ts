@@ -143,11 +143,15 @@ export const ADMIN_DELIVERY_RECONCILE_FAILURE_CODES: readonly [
   "no_longer_needed",
 ] = ["verified_not_sent", "recipient_invalid", "no_longer_needed"];
 
+/** reconcile 请求正文里的子动作闭集；`release` 与普通重试省略该键。 */
+export type AdminDeliveryCommandAction = "retry" | "succeeded" | "failed";
+
 export interface AdminDeliveryCommandRequest {
   command_id: string;
   expected_fencing_version: number;
-  action?: string;
+  action?: AdminDeliveryCommandAction;
   external_reference?: string;
+  /** 只在对账判失败时出现；Rust 侧是 `Option<String>`，闭集由应用层校验，故此处保留字符串。 */
   failure_code?: string;
 }
 
@@ -167,7 +171,8 @@ export interface AdminDeliveryAcknowledgeRequest {
 export const AdminDeliveryAcknowledgeResponseSchema = strictStruct({
   delivery_id: v.string(),
   fencing_version: integer,
-  kind: v.string(),
+  // 确认无资金影响后写入的处置种类；闭集与详情投影同源，服务端固定返回 operator_acknowledged。
+  kind: v.picklist(ADMIN_DELIVERY_DISPOSITION_KINDS),
 });
 
 export type AdminDeliveryAcknowledgeResponse = v.InferOutput<

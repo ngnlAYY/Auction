@@ -267,6 +267,10 @@ export async function submitSettlementReturnAction(
   submission: SettlementReturnActionSubmission,
   signal: AbortSignal,
 ): Promise<Result<AdminSettlementReturnCommandResponse, AdminWriteFailure>> {
+  // 品牌只在运行期校验：类型断言或 JS 调用方不能把另一份意图的正文混进本次路由。
+  if (submission[settlementReturnActionSubmissionBrand] !== true) {
+    return err(writeNotSent("invalid_settlement_return_command"));
+  }
   const intent = submission.intent;
   if (
     commandId === NIL_UUID ||

@@ -3,10 +3,10 @@
 // 不会进入浏览器。分区 DTO 与后端 dashboard 响应保持字段闭集，可空字段也必须显式出现
 // （值可为 `null`）；类型表达不了的跨字段语义由 `valid` 子模块在解码后校验。
 
-import { AdminDashboardResponseSchema } from "@auction/contracts/dto/admin/audit";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, type Result } from "@auction/web-shared/result";
+import * as v from "valibot";
 
 import { decodeAdminReceipt, responseError } from "../failure";
 import type { AdminSessionHost } from "../session";
@@ -80,9 +80,11 @@ export async function fetchDashboard(
   if (!responseOk(received)) {
     return err(await responseError(received, signal, host));
   }
+  // 与 Rust 的 `ApiResponse<Value>` 一致：信封只校验 code/message/data 外壳，
+  // 分区闭集与跨字段语义由 `decodeDashboardResponse` 统一解码一次，避免重复校验同一载荷。
   const payload = decodeAdminReceipt(
     received,
-    apiResponseSchema(AdminDashboardResponseSchema),
+    apiResponseSchema(v.unknown()),
     ADMIN_DASHBOARD_RESPONSE_FIELD_POLICY,
   );
   if (!payload.ok) {

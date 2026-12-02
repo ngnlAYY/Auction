@@ -17,6 +17,7 @@ import {
   deliverCacheRead,
   type FetchOutcome,
   publicReadRetryAfter,
+  type RetryAfterWindow,
   readOrFetch,
   rememberPublicReadRetryAfter,
 } from "../swr-cache";
@@ -150,12 +151,17 @@ export async function cachedPublicRead<T>(
         const failure = failureOutcome<T, string>(blocked.status, blocked.error);
         return failure.kind === "busy" ? failure : { kind: "rejected", error: blocked.error };
       }
-      const observed: { window?: ReturnType<typeof rememberPublicReadRetryAfter> } = {};
+      const observed: {
+        window?: RetryAfterWindow;
+        stored?: boolean;
+      } = {};
       const observeResponse = (response: TransportResponseMetadata) => {
         const delay = requestedRetryDelay(response);
         if (delay === null) return;
-        observed.window = rememberPublicReadRetryAfter(requestUrl, response.status, delay);
-        observeRetryAfter?.(observed.window.notBefore);
+        const remembered = rememberPublicReadRetryAfter(requestUrl, response.status, delay);
+        observed.window = remembered.window;
+        observed.stored = remembered.stored;
+        observeRetryAfter?.(remembered.window.notBefore);
       };
       const conditional = await conditionalGet(
         requestUrl,
@@ -178,7 +184,10 @@ export async function cachedPublicRead<T>(
           const error = outcome.result.ok
             ? decodeErrorCode(outcome.result.value)
             : transportErrorCode(outcome.result.error);
-          if (observed.window !== undefined) observed.window.error = error;
+          // 只补记本次响应自己写入的窗口；沿用更早的旧窗口时保持它原有的状态/错误配对。
+          if (observed.window !== undefined && observed.stored === true) {
+            observed.window.error = error;
+          }
           return failureOutcome<T, string>(outcome.status, error);
         }
         case "success": {

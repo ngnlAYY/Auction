@@ -5,6 +5,7 @@
 import {
   ADMIN_DELIVERY_DECISION_FIELD_POLICY,
   ADMIN_DELIVERY_LIST_FIELD_POLICY,
+  ADMIN_DELIVERY_RECONCILE_FAILURE_CODES,
   type AdminDeliveryCommandRequest,
   AdminDeliveryCommandResponseSchema,
   AdminDeliveryListResponseSchema,
@@ -31,6 +32,8 @@ import {
   sendGet,
   sendPreparedJsonWrite,
 } from "../transport";
+import { MAX_JSON_SAFE_INTEGER, validTrimmedText } from "../validation";
+import { DELIVERY_PROJECTION_INCLUDE } from "./constants";
 import {
   type Delivery,
   type DeliveryPage,
@@ -38,8 +41,9 @@ import {
   decodeDeliveryList,
   parseDeliveryTime,
   strictDeliveryEnvelopeSchema,
+  validStatus,
+  validWorld,
 } from "./decode";
-import { DELIVERY_PROJECTION_INCLUDE } from "./index";
 
 /** 五个投递动作；线上路径与 reconcile 的子动作由 `deliveryActionPath` 与
  * `deliveryActionRequestAction` 决定。 */
@@ -101,6 +105,9 @@ export type DeliveryCommandPreparation = ((
   readonly snapshot: DeliveryCommandSnapshot;
 };
 
+// 私有品牌表：与解除告警、Sent 证明的命令一样，执行前核对准备函数确实来自下面的工厂。
+const PREPARED_DELIVERY_COMMANDS = new WeakSet<DeliveryCommandPreparation>();
+
 /** 在提交时复制并冻结输入；执行体第一次调用返回的函数时才构造正文，后续重试复用同一文本。 */
 export function prepareDeliveryCommandOnce(
   snapshot: DeliveryCommandSnapshot,
@@ -125,9 +132,12 @@ export function prepareDeliveryCommandOnce(
     };
     return request;
   });
-  return Object.freeze(
+  const preparation = Object.freeze(
     Object.assign((commandId: string) => prepare(commandId), { snapshot: frozen }),
   );
+  // 执行边界只接受本工厂产生的准备函数；同形的外部对象不能借用已冻结的输入。
+  PREPARED_DELIVERY_COMMANDS.add(preparation);
+  return preparation;
 }
 
 /** 投递检索条件；空串表示该维度未设置，由页面从地址栏恢复。 */
@@ -164,17 +174,6 @@ const DELIVERY_CATEGORIES: readonly string[] = [
   "manual",
 ];
 
-const DELIVERY_WORLDS: readonly string[] = ["main", "isekai"];
-const DELIVERY_STATUSES: readonly string[] = [
-  "prepared",
-  "pending",
-  "claimed",
-  "sending",
-  "succeeded",
-  "failed",
-  "manual_reconcile",
-];
-
 /** 客户端只做格式与上限检查；服务端仍按闭集和精确匹配失败关闭。 */
 function deliverySearchFiltersValid(filters: DeliverySearchFilters): boolean {
   return (
@@ -182,7 +181,7 @@ function deliverySearchFiltersValid(filters: DeliverySearchFilters): boolean {
     (filters.reference === "" || validUuid(filters.reference)) &&
     validFilterText(filters.template, 64) &&
     (filters.category === "" || DELIVERY_CATEGORIES.includes(filters.category)) &&
-    (filters.world === "" || DELIVERY_WORLDS.includes(filters.world)) &&
+    (filters.world === "" || validWorld(filters.world)) &&
     validFilterTime(filters.createdFrom) &&
     validFilterTime(filters.createdTo)
   );
@@ -258,7 +257,7 @@ export async function fetchDeliveries(
   }
   const normalizedStatus = trimRustWhitespace(status);
   if (
-    (normalizedStatus !== "" && !DELIVERY_STATUSES.includes(normalizedStatus)) ||
+    (normalizedStatus !== "" && !validStatus(normalizedStatus)) ||
     !deliverySearchFiltersValid(filters)
   ) {
     return err("invalid_delivery_filter");
@@ -286,6 +285,43 @@ export async function fetchDeliveries(
   return ok(decoded.value);
 }
 
+/** 与服务端 `normalize_action_fields` 对齐：释放/重试不带附加字段，三种 reconcile 只接受
+ * 与动作配对的字段；命令 ID 与版本围栏同样在发出前失败关闭。 */
+function validDeliveryCommandInput(
+  commandId: string,
+  expectedFencingVersion: number,
+  action: DeliveryAction,
+  externalReference: string | null,
+  failureCode: string | null,
+): boolean {
+  if (
+    !validUuid(commandId) ||
+    !Number.isSafeInteger(expectedFencingVersion) ||
+    expectedFencingVersion < 1 ||
+    expectedFencingVersion > MAX_JSON_SAFE_INTEGER
+  ) {
+    return false;
+  }
+  switch (action) {
+    case "release":
+    case "retry":
+    case "reconcile_retry":
+      return externalReference === null && failureCode === null;
+    case "reconcile_succeeded":
+      return (
+        externalReference !== null && validTrimmedText(externalReference) && failureCode === null
+      );
+    case "reconcile_failed":
+      return (
+        externalReference === null &&
+        failureCode !== null &&
+        ADMIN_DELIVERY_RECONCILE_FAILURE_CODES.some((code) => code === failureCode)
+      );
+    default:
+      return false;
+  }
+}
+
 /** 提交一次投递处置；目标 URL、动作与回执核对都取自准备函数持有的冻结输入。 */
 export async function executeDelivery(
   host: AdminSessionHost,
@@ -293,9 +329,25 @@ export async function executeDelivery(
   commandId: string,
   signal: AbortSignal,
 ): Promise<Result<Delivery, AdminWriteFailure>> {
-  const { deliveryId, action, expectedFencingVersion } = preparation.snapshot;
+  if (!PREPARED_DELIVERY_COMMANDS.has(preparation)) {
+    return err(writeNotSent("invalid_delivery_command"));
+  }
+  const { deliveryId, action, expectedFencingVersion, externalReference, failureCode } =
+    preparation.snapshot;
   if (!validUuid(deliveryId)) {
     return err(writeNotSent("invalid_delivery_id"));
+  }
+  // 与 Rust `execute_delivery` 的发出前检查一致：畸形 ID、越界围栏或动作附加字段不占用 command_id。
+  if (
+    !validDeliveryCommandInput(
+      commandId,
+      expectedFencingVersion,
+      action,
+      externalReference,
+      failureCode,
+    )
+  ) {
+    return err(writeNotSent("invalid_delivery_command"));
   }
   const prepared = preparation(commandId);
   if (!prepared.ok) {

@@ -6,8 +6,10 @@
  * - 场次下拉框就是场次标题：加粗、与其他字段同高，后面跟着世界、结算时间等说明。
  * - 历史成交价的世界是“筛选条件”面板里的第一项，画成一组相连的按钮，选中项用强调色
  *   （面板里的选择点「应用」才生效）；主筛选行的排版见 styles/history-toolbar.css。
- * - 手机上两页去掉卡片与边框，控件直接落在页面背景上：第一行是浅底的场次下拉框和说明，
- *   第二行是带放大镜和边框的搜索框；搜索框的标签只对读屏保留。
+ * - 手机上两页去掉卡片与外壳边框，控件直接落在页面背景上：第一行是带控件边界与浅底的场次
+ *   下拉框和说明，第二行是带放大镜和边框的搜索框；搜索框的标签只对读屏保留。
+ * 场次下拉框的浅底（`--color-surface-raised`）与页面底色相差不到 3:1，所以它必须保留
+ * `--color-border-control` 的 1px 边界，否则手机上看不出这是一个可点的选择框（WCAG 1.4.11）。
  * 手机上字段字号保持 16px：小于它时 iOS 在聚焦时会放大整个页面。
  * Rust 版不加载本文件。规则写在层外，优先于共用样式的各个 @layer。
  */
@@ -120,7 +122,8 @@
   .public-auction-bid-log-page .public-auction-bid-log-toolbar input,
   .public-fulfillment .public-fulfillment__toolbar input {
     min-inline-size: 0;
-    min-block-size: 2.5rem;
+    /* 触控目标与共享样式一致：场次下拉框与搜索框同高，且不被层外规则压到 40px。 */
+    min-block-size: var(--size-target);
     margin: 0;
     padding-inline: 0.875rem;
     border-radius: var(--radius-sm);
@@ -132,15 +135,17 @@
   .public-auction-bid-log-page .public-auction-bid-log-round-select,
   .public-fulfillment .public-fulfillment__round-select {
     flex: 1 1 9rem;
-    border: 0;
     background-color: var(--color-surface-raised);
     padding-inline-end: 2rem;
   }
 
-  /* 第二行：搜索框占满整行，标签只对读屏保留。 */
+  /* 第二行：搜索框占满剩余宽度，标签只对读屏保留。工具条里还可能渲染「清除」按钮
+   * （首次进入时就成立），因此保留 flex 布局：输入框吃掉剩余宽度，按钮留在同一行，
+   * 错误提示由共享规则的 `flex-basis: 100%` 独占下一行。 */
   .public-auction-bid-log-page .public-auction-bid-log-toolbar,
   .public-fulfillment .public-fulfillment__toolbar {
-    display: block;
+    display: flex;
+    flex-wrap: wrap;
     grid-column: auto;
     inline-size: 100%;
     margin: 0;
@@ -164,7 +169,9 @@
   .public-auction-bid-log-page .public-auction-bid-log-toolbar input,
   .public-fulfillment .public-fulfillment__toolbar input {
     /* 灰蓝底上的次要文字对比度不足；搜索框沿用共享的抬升底与控件边框。 */
-    inline-size: 100%;
+    flex: 1 1 0;
+    inline-size: auto;
+    min-inline-size: 0;
     padding-block: calc(var(--space-2) - var(--border-width));
     padding-inline: calc(2.375rem - var(--border-width)) calc(0.875rem - var(--border-width));
     background-image:

@@ -12,6 +12,7 @@ import { err, ok, type Result } from "@auction/web-shared/result";
 import { utf8ByteLength } from "@auction/web-shared/text";
 import { reportBrowserError } from "@auction/web-shared/ui/bootstrap";
 import { validUuid } from "@auction/web-shared/ui/validation";
+import type { GenericSchema } from "valibot";
 import { sendGet } from "./clock";
 import { decodeErrorCode } from "./decoder";
 import { parseStrictRfc3339 } from "./session";
@@ -19,40 +20,15 @@ import { parseStrictRfc3339 } from "./session";
 /** Public 论坛镜像线程投影。 */
 export type ForumThread = PublicForumResponse;
 
-/** 读取开关；开关只来自 Public 的安全投影，请求或解码失败不能当作关闭。 */
-export async function fetchForumSyncEnabled(signal: AbortSignal): Promise<Result<boolean, string>> {
-  const sent = await sendGet("/api/v1/forum/sync-status", signal);
-  if (!sent.ok) {
-    return err(transportErrorCode(sent.error));
-  }
-  if (signal.aborted) {
-    return err("network_error");
-  }
-  const response = sent.value;
-  if (!responseOk(response)) {
-    return err(decodeErrorCode(response));
-  }
-  // `JSON.parse` 无法识别重复键，重复键按最后一个值处理；后端不输出重复键。源实现直接反序列化，
-  // 失败时返回解析器错误文本；页面只判断 `Err(_)`，这里统一为 invalid_response。
-  const payload = response.json();
-  if (!payload.ok) {
-    reportBrowserError("dto_decode");
-    return err("invalid_response");
-  }
-  const decoded = decode(apiResponseSchema(PublicForumSyncStatusResponseSchema), payload.value);
-  if (!decoded.ok) {
-    reportBrowserError("dto_decode");
-    return err("invalid_response");
-  }
-  return ok(decoded.value.data.enabled);
-}
-
-/** 读取单场拍卖的论坛镜像线程，并校验会直接进入页面的内容边界。 */
-export async function fetchForumThread(
-  auctionId: string,
+/** 公开论坛 GET 的共用流程：传输 → 状态 → 严格 JSON → 契约外壳 → 路由校验。
+ * `JSON.parse` 无法识别重复键，重复键按最后一个值处理；后端不输出重复键。源实现直接反序列化，
+ * 失败时返回解析器错误文本；页面只判断 `Err(_)`，这里统一为 `invalid_response`。 */
+async function fetchDecoded<T>(
+  url: string,
+  schema: GenericSchema<unknown, T>,
   signal: AbortSignal,
-): Promise<Result<ForumThread, string>> {
-  const url = `/api/v1/auctions/${auctionId}/forum`;
+  validate?: (value: T) => boolean,
+): Promise<Result<T, string>> {
   const sent = await sendGet(url, signal);
   if (!sent.ok) {
     return err(transportErrorCode(sent.error));
@@ -64,27 +40,56 @@ export async function fetchForumThread(
   if (!responseOk(response)) {
     return err(decodeErrorCode(response));
   }
-  // `JSON.parse` 无法识别重复键，重复键按最后一个值处理；后端不输出重复键。源实现直接反序列化，
-  // 失败时返回解析器错误文本；页面只判断 `Err(_)`，这里统一为 invalid_response。
   const payload = response.json();
   if (!payload.ok) {
     reportBrowserError("dto_decode");
     return err("invalid_response");
   }
-  const decoded = decode(apiResponseSchema(PublicForumResponseSchema), payload.value);
+  const decoded = decode(apiResponseSchema(schema), payload.value);
   if (!decoded.ok) {
     reportBrowserError("dto_decode");
     return err("invalid_response");
   }
-  if (!validForumThread(decoded.value.data, auctionId)) {
+  if (validate !== undefined && !validate(decoded.value.data)) {
     reportBrowserError("dto_decode");
     return err("invalid_response");
   }
   return ok(decoded.value.data);
 }
 
+/** 读取开关；开关只来自 Public 的安全投影，请求或解码失败不能当作关闭。 */
+export async function fetchForumSyncEnabled(signal: AbortSignal): Promise<Result<boolean, string>> {
+  const result = await fetchDecoded(
+    "/api/v1/forum/sync-status",
+    PublicForumSyncStatusResponseSchema,
+    signal,
+  );
+  return result.ok ? ok(result.value.enabled) : result;
+}
+
+/** 读取单场拍卖的论坛镜像线程，并校验会直接进入页面的内容边界。 */
+export function fetchForumThread(
+  auctionId: string,
+  signal: AbortSignal,
+): Promise<Result<ForumThread, string>> {
+  // 路径段必须编码：id 里的 `/`、`?`、`#` 会改写路由。
+  return fetchDecoded(
+    `/api/v1/auctions/${encodeURIComponent(auctionId)}/forum`,
+    PublicForumResponseSchema,
+    signal,
+    (thread) => validForumThread(thread, auctionId),
+  );
+}
+
 /** 恢复旧浏览器的严格语义边界，避免形状正确但内容损坏的论坛投影进入页面。 */
 function validForumThread(thread: ForumThread, auctionId: string): boolean {
+  // 可选字段先归一为 null，再统一用严格相等比较（项目禁止 `==`/`!=`）。
+  const contentSyncedAt = thread.content_synced_at ?? null;
+  const errorAt = thread.content_last_error_at ?? null;
+  const errorCode = thread.content_last_error_code ?? null;
+  const threadUrl = thread.thread_url ?? null;
+  const title = thread.title ?? null;
+  const body = thread.body ?? null;
   return (
     thread.auction_id === auctionId &&
     validUuid(thread.auction_id) &&
@@ -92,29 +97,29 @@ function validForumThread(thread: ForumThread, auctionId: string): boolean {
     thread.content_revision >= 0 &&
     thread.processed_through_post_number >= 2 &&
     validStrictRfc3339(thread.updated_at) &&
-    validOptionalTimestamp(thread.content_synced_at) &&
+    validOptionalTimestamp(contentSyncedAt) &&
     validOptionalTimestamp(thread.content_last_success_at) &&
-    validOptionalTimestamp(thread.content_last_error_at) &&
-    (thread.content_last_error_at != null) === (thread.content_last_error_code != null) &&
-    (thread.content_last_error_code == null || validErrorCode(thread.content_last_error_code)) &&
+    validOptionalTimestamp(errorAt) &&
+    (errorAt === null) === (errorCode === null) &&
+    (errorCode === null || validErrorCode(errorCode)) &&
     (thread.status === "failed" ||
       thread.status === "pending" ||
       thread.status === "published" ||
       thread.status === "publishing") &&
     (thread.status !== "published" ||
       (thread.content_revision > 0 &&
-        thread.content_synced_at != null &&
-        thread.thread_url != null &&
-        validForumUrl(thread.thread_url) &&
-        thread.title != null &&
-        thread.title !== "" &&
-        thread.body != null &&
-        thread.body !== ""))
+        contentSyncedAt !== null &&
+        threadUrl !== null &&
+        validForumUrl(threadUrl) &&
+        title !== null &&
+        title !== "" &&
+        body !== null &&
+        body !== ""))
   );
 }
 
 function validOptionalTimestamp(value: string | null | undefined): boolean {
-  return value == null || validStrictRfc3339(value);
+  return value === null || value === undefined || validStrictRfc3339(value);
 }
 
 function validErrorCode(value: string): boolean {

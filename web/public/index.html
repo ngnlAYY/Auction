@@ -62,8 +62,9 @@
         padding: 1rem 0.75rem;
         padding-block: max(1rem, env(safe-area-inset-top, 0px)) max(1rem, env(safe-area-inset-bottom, 0px));
         padding-inline: max(0.75rem, env(safe-area-inset-left, 0px)) max(0.75rem, env(safe-area-inset-right, 0px));
-        overflow: hidden;
-        background: #0e1116;
+        /* 视口较矮（横屏、软键盘、200% 缩放）时慢加载/错误提示仍要能滚动到，不能裁掉。 */
+        overflow: auto;
+        background: var(--color-bg, #0e1116);
         pointer-events: none;
         visibility: visible;
         opacity: 1;
@@ -114,6 +115,9 @@
         color: #e3b8b8;
         font: 0.95rem/1.6 system-ui, sans-serif;
         text-align: center;
+        /* 启动层其余部分保持可穿透；提示文字本身接收指针事件，才能在视口过矮时
+           用滚轮或触摸滚动启动层，把被裁掉的提示滚进视野。 */
+        pointer-events: auto;
       }
 
       .app-boot__slow {

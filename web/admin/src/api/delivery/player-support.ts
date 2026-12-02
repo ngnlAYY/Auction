@@ -6,9 +6,9 @@ import { utf8ByteLength } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
 import { MAX_JSON_SAFE_INTEGER, validSafeText } from "../validation";
+import { DELIVERY_PROJECTION_INCLUDE, MAX_PLAYER_SUPPORT_ROWS } from "./constants";
 import type { StrictDeliveryEnvelope } from "./decode";
-import { decodeDelivery, parseDeliveryTime } from "./decode";
-import { DELIVERY_PROJECTION_INCLUDE, MAX_PLAYER_SUPPORT_ROWS } from "./index";
+import { decodeDelivery, parseDeliveryTime, validWorld } from "./decode";
 
 /** 只放行页面实际展示的闭集与有界数值；任何未知种类或越界 ID 都让整页失败关闭。 */
 export function decodePlayerSupport(
@@ -67,6 +67,9 @@ export function decodePlayerSupport(
       deal.lot_number < 0 ||
       !validWorld(deal.world_id) ||
       !validEquipmentName(deal.equipment_name) ||
+      (deal.effective_end_at !== null &&
+        deal.effective_end_at !== undefined &&
+        parseDeliveryTime(deal.effective_end_at) === null) ||
       deal.final_price < 0 ||
       deal.final_price > MAX_JSON_SAFE_INTEGER
     ) {
@@ -153,10 +156,6 @@ function validEquipmentName(value: string): boolean {
 /** 稳定原因码：非空、至多 96 字节，且仅含小写字母、数字与下划线。 */
 function validReasonCode(value: string): boolean {
   return value.length > 0 && utf8ByteLength(value) <= 96 && /^[a-z0-9_]+$/u.test(value);
-}
-
-export function validWorld(world: string): boolean {
-  return world === "main" || world === "isekai";
 }
 
 function urlEncode(value: string): string {

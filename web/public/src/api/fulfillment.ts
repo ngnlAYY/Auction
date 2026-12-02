@@ -81,7 +81,8 @@ export async function fetchFulfillmentPage(
   if (lot !== null) {
     query.append("lot", lot);
   }
-  const url = `/api/v1/auctions/${auctionId}/fulfillment?${query.toString()}`;
+  // 路径段必须编码：id 里的 `/`、`?`、`#` 会改写路由，也会与缓存键一起被重定向。
+  const url = `/api/v1/auctions/${encodeURIComponent(auctionId)}/fulfillment?${query.toString()}`;
   const read = await cachedPublicRead(
     url,
     CATALOG_TTL_MILLIS,

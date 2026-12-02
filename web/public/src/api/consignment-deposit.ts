@@ -110,6 +110,12 @@ export function validDepositUuid(value: string): boolean {
   return decode(ConsignmentUuidSchema, value).ok;
 }
 
+/** 成功响应保留实际状态码：同一路由可接受多个成功状态，回执错误必须报告观察到的那个。 */
+interface DepositReply<T> {
+  readonly status: SuccessStatus;
+  readonly value: T;
+}
+
 async function requestDeposit<T>(
   userId: string,
   url: string,
@@ -118,16 +124,20 @@ async function requestDeposit<T>(
   schema: GenericSchema<unknown, T>,
   signal: AbortSignal,
   integerPaths: NonNullable<JsonFieldPolicy["integerPaths"]>,
-): Promise<Result<T, ConsignmentDepositError>> {
+): Promise<Result<DepositReply<T>, ConsignmentDepositError>> {
   if (!validDepositUuid(userId)) return err({ status: 400, code: "invalid_expected_user_id" });
   const identityAtStart = publicSessionIdentityRevision();
   let dispatched = false;
   let unauthorized = false;
   const deferUnauthorized =
     request.method !== "GET" && request.onSessionGuardRejected !== undefined;
+  // 传输层在构建请求或观测响应头时可能抛异常；是否已派发决定命令能否结案。
   const sent = await sendRequest(
     (requestSignal) => {
       if (requestSignal.aborted) return err({ kind: "network", status: null });
+      // 先序列化再置位：序列化失败时请求没机会到达 fetch，命令仍是未发送。
+      const body = request.method === "GET" ? null : JSON.stringify(request.body);
+      // 共享传输在构建成功后同步调用 fetch；此后任何异常都不能证明命令未到达。
       dispatched = true;
       const headers = {
         [PUBLIC_EXPECTED_USER_ID_HEADER]: userId,
@@ -140,11 +150,11 @@ async function requestDeposit<T>(
           credentials: "same-origin",
           cache: "no-store",
           redirect: "error",
-          ...(request.method === "GET"
+          ...(body === null
             ? { headers }
             : {
                 headers: { ...headers, "content-type": "application/json" },
-                body: JSON.stringify(request.body),
+                body,
               }),
         },
       });
@@ -156,14 +166,24 @@ async function requestDeposit<T>(
         if (!deferUnauthorized) observePublicSessionFailure(received, "unauthenticated", userId);
       }
     },
-  );
+  ).catch(() => null);
+  if (sent === null) {
+    // 构建或观测回调抛出异常时没有可信外壳：已派发的写入保持结果不确定，未派发的仍是未发送。
+    return dispatched ? err({ status: 0, code: "invalid_response" }) : err(COMMAND_NOT_SENT);
+  }
   if (!dispatched) return err(COMMAND_NOT_SENT);
-  if (signal.aborted) return err({ status: 0, code: "network_error" });
+  if (signal.aborted) {
+    // 已收到的 401 是权威证据，即使调用方随后取消也必须补发这次观察。
+    if (deferUnauthorized && unauthorized) {
+      observePublicSessionFailure(401, "unauthenticated", userId);
+    }
+    return err({ status: 0, code: "network_error" });
+  }
   if (unauthorized && request.method === "GET") {
     return err({ status: 401, code: "unauthenticated" });
   }
   const result = sent.ok
-    ? decodeResponse(sent.value, statuses, request.method, schema, integerPaths)
+    ? decodeResponse(sent.value, statuses, schema, integerPaths)
     : err({
         status: sent.error.kind === "network" ? (sent.error.status ?? 0) : 0,
         code: sent.error.kind === "network" ? "network_error" : "request_timeout",
@@ -189,24 +209,24 @@ async function requestDeposit<T>(
 function decodeResponse<T>(
   response: TransportResponse,
   statuses: readonly SuccessStatus[],
-  method: Request["method"],
   schema: GenericSchema<unknown, T>,
   integerPaths: NonNullable<JsonFieldPolicy["integerPaths"]>,
-): Result<T, ConsignmentDepositError> {
+): Result<DepositReply<T>, ConsignmentDepositError> {
   const invalid = { status: response.status, code: "invalid_response" };
   const json = response.json({ uniqueKeys: "all", integerPaths });
   if (!json.ok) return err(invalid);
   if (statuses.includes(response.status as SuccessStatus)) {
-    if (method !== "GET" && !jsonHasExactKeys(json.value, SUCCESS_KEYS)) return err(invalid);
+    const accepted = response.status as SuccessStatus;
+    // 严格边界不随 HTTP 方法放宽：GET 与 POST 一样要求顶层键与外壳完全一致。
+    if (!jsonHasExactKeys(json.value, SUCCESS_KEYS)) return err(invalid);
     const decoded = decode(apiResponseSchema(schema), json.value);
-    const expectedCode =
-      response.status === 200 ? "ok" : response.status === 201 ? "created" : "accepted";
+    const expectedCode = accepted === 200 ? "ok" : accepted === 201 ? "created" : "accepted";
     return decoded.ok && decoded.value.code === expectedCode
-      ? ok(decoded.value.data)
+      ? ok({ status: accepted, value: decoded.value.data })
       : err(invalid);
   }
   if (response.status < 400) return err(invalid);
-  if (method !== "GET" && !jsonHasExactKeys(json.value, ERROR_KEYS)) return err(invalid);
+  if (!jsonHasExactKeys(json.value, ERROR_KEYS)) return err(invalid);
   const decoded = decode(ApiErrorResponseSchema, json.value);
   if (!decoded.ok || decoded.value.data !== null) return err(invalid);
   const code = ERROR_CODES.has(decoded.value.code) ? decoded.value.code : "unknown_error";
@@ -223,7 +243,7 @@ export async function fetchDepositInstructions(
   const loaded = await schemas();
   if (!loaded.ok) return loaded;
   const [{ DepositInstructionsSchema }] = loaded.value;
-  return requestDeposit(
+  const result = await requestDeposit(
     userId,
     `${INSTRUCTIONS}/${listingId}/deposit-instructions`,
     { method: "GET" },
@@ -232,6 +252,7 @@ export async function fetchDepositInstructions(
     signal,
     [],
   );
+  return result.ok ? ok(result.value.value) : result;
 }
 
 /** 签发或换发预约；重放必须复用同一命令 ID 与预期版本。 */
@@ -257,12 +278,13 @@ export async function issueDepositReservation(
     signal,
     [["data", "listing_version"]],
   );
-  return result.ok &&
-    (result.value.command_id !== decoded.value.command_id ||
-      result.value.listing_id !== listingId ||
-      result.value.listing_version !== command.expected_version + 1)
-    ? err({ status: 201, code: "invalid_response" })
-    : result;
+  if (!result.ok) return result;
+  const receipt = result.value.value;
+  return receipt.command_id !== decoded.value.command_id ||
+    receipt.listing_id !== listingId ||
+    receipt.listing_version !== command.expected_version + 1
+    ? err({ status: result.value.status, code: "invalid_response" })
+    : ok(receipt);
 }
 
 /** 代管件登记撤回意愿；未代管件由同一 v2 命令返回 200 closed。 */
@@ -288,17 +310,18 @@ export async function withdrawDepositListing(
     signal,
     [["data", "listing_version"]],
   );
-  return result.ok &&
-    (result.value.command_id !== decoded.value.command_id ||
-      result.value.listing_id !== listingId ||
-      // 已有撤回意愿时服务端复用当前版本并返回新命令的意愿回执，不再推进版本。
-      !(
-        result.value.listing_version === command.expected_version + 1 ||
-        (result.value.disposition === "withdrawal_requested" &&
-          result.value.listing_version === command.expected_version)
-      ))
-    ? err({ status: 200, code: "invalid_response" })
-    : result;
+  if (!result.ok) return result;
+  const receipt = result.value.value;
+  return receipt.command_id !== decoded.value.command_id ||
+    receipt.listing_id !== listingId ||
+    // 已有撤回意愿时服务端复用当前版本并返回新命令的意愿回执，不再推进版本。
+    !(
+      receipt.listing_version === command.expected_version + 1 ||
+      (receipt.disposition === "withdrawal_requested" &&
+        receipt.listing_version === command.expected_version)
+    )
+    ? err({ status: result.value.status, code: "invalid_response" })
+    : ok(receipt);
 }
 
 /** 只有完整外壳中的可信拒绝才能结束首次提交；其余保留原命令。 */

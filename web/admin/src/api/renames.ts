@@ -175,6 +175,8 @@ export async function prepareAdminRenameRevert(
   ) {
     return err(writeNotSent("invalid_request"));
   }
+  // 同一命令 ID 的重试沿用首次冻结的正文：调用方在首次准备成功后自行保留该命令对象，
+  // 重复准备会重新读取用户版本，可能把已推进的 fence 当作新的期望值。
   const history = await fetchAdminRenames(host, userId, "", 1, TABLE_PAGE_SIZE, signal);
   const expectedStateVersion = prepareRevertVersion(history);
   if (!expectedStateVersion.ok) {
@@ -188,15 +190,14 @@ export async function prepareAdminRenameRevert(
   if (!prepared.ok) {
     return err(prepared.error);
   }
-  return ok(
-    Object.freeze({
-      rename_id: renameId,
-      user_id: userId,
-      previous_username: previousUsername,
-      request,
-      prepared: prepared.value,
-    }),
-  );
+  const command = Object.freeze({
+    rename_id: renameId,
+    user_id: userId,
+    previous_username: previousUsername,
+    request,
+    prepared: prepared.value,
+  });
+  return ok(command);
 }
 
 function prepareRevertVersion(

@@ -43,7 +43,7 @@ const STATE_KEYS = {
   resolving: "consignment-resolving",
   displayed: "consignment-displayed",
   awaiting_deposit: "consignment-awaiting-deposit",
-  rejected: "admin-audit-result-rejected",
+  rejected: "consignment-rejected",
   expired: "consignment-expired",
   closed: "consignment-closed",
 } satisfies Record<ListingState, string>;

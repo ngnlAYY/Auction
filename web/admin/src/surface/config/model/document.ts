@@ -31,7 +31,9 @@ import {
 import type { RuntimeMailboxForm } from "./mailboxes";
 import {
   type ColorSelection,
+  cloneJsonValue,
   colorSelectionWrite,
+  isJsonObject,
   lines,
   listText,
   nestedValue,
@@ -43,44 +45,53 @@ type JsonObject = Readonly<Record<string, AdminJsonValue>>;
 /** 生成服务端要求的完整闭集文档；任一数字处于空白或非法中间态时拒绝提交。 */
 export function runtimeConfigFormToDocument(form: RuntimeConfigForm): Result<AdminJsonValue, null> {
   // 校验与写入都以读取时的投影为底。未编辑的值不经输入框往返，避免保存时改写兼容配置。
-  const cloned = cloneDocument(form.document);
-  if (cloned === null) {
-    return err(null);
+  const cloned = cloneJsonValue(form.document);
+  if (!cloned.ok) {
+    return cloned;
   }
-  let document: AdminJsonValue = cloned;
+  let document: AdminJsonValue = cloned.value;
+  // 复用同一条写入与 `.ok` 守卫，新增字段循环不会漏掉失败分支。
+  const write = (path: string, value: AdminJsonValue): Result<AdminJsonValue, null> => {
+    const updated = setNestedValue(document, path, value);
+    if (updated.ok) {
+      document = updated.value;
+    }
+    return updated;
+  };
   for (const path of [...TEXT_FIELDS, ...OPERATIONAL_TEXT_FIELDS]) {
     const input = runtimeConfigFormEditedInput(form, path);
     if (input !== null) {
-      const updated = setNestedValue(document, path, input);
+      const updated = write(path, input);
       if (!updated.ok) {
         return updated;
       }
-      document = updated.value;
     }
   }
   // 模式变化派生的清理仅作用于候选，撤销模式编辑时保留原值和用户显式的输入。
   const mode = runtimeConfigFormEditedInput(form, "listener.mode");
-  const inactiveListenerFields: readonly string[] =
-    mode === "tcp"
-      ? ["listener.group", "listener.runtime_directory", "listener.socket_path"]
-      : mode === "unix"
-        ? ["listener.address"]
-        : [];
+  let inactiveListenerFields: readonly string[] = [];
+  if (mode === "tcp") {
+    inactiveListenerFields = [
+      "listener.group",
+      "listener.runtime_directory",
+      "listener.socket_path",
+    ];
+  } else if (mode === "unix") {
+    inactiveListenerFields = ["listener.address"];
+  }
   for (const path of inactiveListenerFields) {
-    const updated = setNestedValue(document, path, "");
+    const updated = write(path, "");
     if (!updated.ok) {
       return updated;
     }
-    document = updated.value;
   }
   for (const path of [...LIST_FIELDS, ...OPERATIONAL_LIST_FIELDS]) {
     const input = runtimeConfigFormEditedInput(form, path);
     if (input !== null) {
-      const updated = setNestedValue(document, path, lines(input));
+      const updated = write(path, lines(input));
       if (!updated.ok) {
         return updated;
       }
-      document = updated.value;
     }
   }
   for (const path of [...UNSIGNED_NUMBER_FIELDS, ...OPERATIONAL_UNSIGNED_NUMBER_FIELDS]) {
@@ -90,11 +101,10 @@ export function runtimeConfigFormToDocument(form: RuntimeConfigForm): Result<Adm
       if (value === null) {
         return err(null);
       }
-      const updated = setNestedValue(document, path, value);
+      const updated = write(path, value);
       if (!updated.ok) {
         return updated;
       }
-      document = updated.value;
     }
   }
   for (const path of [...SIGNED_NUMBER_FIELDS, ...OPERATIONAL_SIGNED_NUMBER_FIELDS]) {
@@ -104,11 +114,10 @@ export function runtimeConfigFormToDocument(form: RuntimeConfigForm): Result<Adm
       if (value === null) {
         return err(null);
       }
-      const updated = setNestedValue(document, path, value);
+      const updated = write(path, value);
       if (!updated.ok) {
         return updated;
       }
-      document = updated.value;
     }
   }
   for (const path of earlyBirdInputPaths()) {
@@ -126,15 +135,10 @@ export function runtimeConfigFormToDocument(form: RuntimeConfigForm): Result<Adm
       if (!value.ok) {
         return value;
       }
-      const updated = setNestedValue(
-        document,
-        `operations.schedule.early_bird.${name}`,
-        value.value,
-      );
+      const updated = write(`operations.schedule.early_bird.${name}`, value.value);
       if (!updated.ok) {
         return updated;
       }
-      document = updated.value;
     }
   }
   for (const [path, value] of Object.entries(form.booleanEdits)) {
@@ -147,26 +151,23 @@ export function runtimeConfigFormToDocument(form: RuntimeConfigForm): Result<Adm
       if (!block.ok) {
         return block;
       }
-      const updated = setNestedValue(document, `operations.schedule.early_bird.${name}`, value);
+      const updated = write(`operations.schedule.early_bird.${name}`, value);
       if (!updated.ok) {
         return updated;
       }
-      document = updated.value;
     } else {
-      const updated = setNestedValue(document, path, value);
+      const updated = write(path, value);
       if (!updated.ok) {
         return updated;
       }
-      document = updated.value;
     }
   }
   const mailboxes = mailboxesDocument(form.mailboxes);
   if (!structuralEquals(nestedValue(document, "dashboard_mailboxes"), mailboxes)) {
-    const updated = setNestedValue(document, "dashboard_mailboxes", mailboxes);
+    const updated = write("dashboard_mailboxes", mailboxes);
     if (!updated.ok) {
       return updated;
     }
-    document = updated.value;
   }
   if (form.hadEquipmentColors || form.equipmentColors.length > 0) {
     const sourceRulesValue = nestedValue(form.document, "equipment_colors.rules");
@@ -188,11 +189,10 @@ export function runtimeConfigFormToDocument(form: RuntimeConfigForm): Result<Adm
       rules.push(converted.value);
     }
     if (!structuralEquals(sourceRules, rules)) {
-      const updated = setNestedValue(document, "equipment_colors", { rules });
+      const updated = write("equipment_colors", { rules });
       if (!updated.ok) {
         return updated;
       }
-      document = updated.value;
     }
   }
   return ok(document);
@@ -307,40 +307,8 @@ function parseRustI64(value: string): number | null {
     return null;
   }
   const number = Number(value);
-  return Number.isSafeInteger(number) && Math.abs(number) <= MAX_JSON_SAFE_INTEGER
-    ? Object.is(number, -0)
-      ? 0
-      : number
-    : null;
-}
-
-/** 文档来自解码器，只包含 JSON 值；克隆失败时按非法中间态拒绝，不进入异常路径。 */
-function cloneDocument(document: AdminJsonValue): AdminJsonValue | null {
-  try {
-    const cloned: unknown = structuredClone(document);
-    return isJsonValue(cloned) ? cloned : null;
-  } catch {
+  if (!Number.isSafeInteger(number) || Math.abs(number) > MAX_JSON_SAFE_INTEGER) {
     return null;
   }
-}
-
-function isJsonValue(value: unknown): value is AdminJsonValue {
-  if (value === null || typeof value === "boolean" || typeof value === "string") {
-    return true;
-  }
-  if (typeof value === "number") {
-    return Number.isFinite(value);
-  }
-  if (Array.isArray(value)) {
-    return value.every(isJsonValue);
-  }
-  return isJsonObject(value) && Object.values(value).every(isJsonValue);
-}
-
-function isJsonObject(value: unknown): value is JsonObject {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return false;
-  }
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
+  return Object.is(number, -0) ? 0 : number;
 }

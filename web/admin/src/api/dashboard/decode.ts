@@ -145,7 +145,7 @@ function decodeSection<TSchema extends v.GenericSchema>(
       break;
   }
   if (!valid) {
-    return err("invalid_response");
+    return err(invalidResponseError("dashboard_section"));
   }
   return ok({
     status: section.status,
