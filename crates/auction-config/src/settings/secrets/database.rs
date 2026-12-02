@@ -111,10 +111,15 @@ fn explicit_database_url(value: String) -> Result<String, ConfigError> {
         return Err(invalid());
     }
     let authority_host = url.host_str().filter(|host| !host.is_empty());
+    // 路径里的库名按原文解码后再与 `dbname` 比较：两者都出现时必须一致，否则目标有歧义。
+    let path_database = auction_application::core::strict_percent_decode(url.path())
+        .map(|path| path.trim_start_matches('/').to_owned())
+        .filter(|name| !name.is_empty());
     let mut query_host: Option<String> = None;
     let mut hostaddr: Option<String> = None;
-    let mut database = !url.path().trim_start_matches('/').is_empty();
-    let mut port = url.port();
+    let mut database = path_database.is_some();
+    let authority_port = url.port();
+    let mut port = authority_port;
     // 查询参数里的目标键按出现顺序覆盖；重复键只允许取值一致，避免驱动与本校验分叉。
     let mut query_database: Option<String> = None;
     let mut query_port: Option<u16> = None;
@@ -131,7 +136,9 @@ fn explicit_database_url(value: String) -> Result<String, ConfigError> {
                 *selected = Some(value.into_owned());
             }
             "dbname" => {
-                if query_database.as_deref().is_some_and(|existing| existing != value.as_ref()) {
+                if query_database.as_deref().is_some_and(|existing| existing != value.as_ref())
+                    || path_database.as_deref().is_some_and(|path| path != value.as_ref())
+                {
                     return Err(invalid());
                 }
                 database = !value.is_empty();
@@ -139,7 +146,9 @@ fn explicit_database_url(value: String) -> Result<String, ConfigError> {
             }
             "port" => {
                 let parsed = value.parse::<u16>().map_err(|_| invalid())?;
-                if query_port.is_some_and(|existing| existing != parsed) {
+                if query_port.is_some_and(|existing| existing != parsed)
+                    || authority_port.is_some_and(|existing| existing != parsed)
+                {
                     return Err(invalid());
                 }
                 query_port = Some(parsed);
@@ -182,15 +191,22 @@ fn validate_text(field: &'static str, value: &str, maximum: usize) -> Result<(),
 /// 不读取 PGUSER 或当前系统账号，避免把本机身份误判为部署账号。
 pub fn database_url_username(database_url: &str) -> Option<String> {
     let url = Url::parse(database_url).ok()?;
+    // SQLx 的 PostgreSQL URL 解析让 `user` 查询参数覆盖 URL userinfo；预检必须与驱动
+    // 选择同一个登录名，否则会把实际以 userinfo 登录的连接误判为服务账号。
+    let query_user = url
+        .query_pairs()
+        .find(|(key, value)| key.as_ref() == "user" && !value.is_empty())
+        .map(|(_, value)| value.into_owned());
+    if query_user.is_some() {
+        return query_user;
+    }
     // URL userinfo 是序列化的百分号编码文本；与 `user` 查询参数一样先解码，
     // 才能按真实登录名与配置中的账号分工比较。
     let userinfo = url.username();
     if !userinfo.is_empty() {
         return auction_application::core::strict_percent_decode(userinfo).map(Cow::into_owned);
     }
-    url.query_pairs()
-        .find(|(key, value)| key.as_ref() == "user" && !value.is_empty())
-        .map(|(_, value)| value.into_owned())
+    None
 }
 
 #[cfg(test)]
@@ -217,10 +233,22 @@ mod tests {
             "postgresql:///auction?host=db.example&host=db.other&port=5432",
             "postgresql:///auction?dbname=auction&dbname=other",
             "postgresql:///auction?host=db.example&port=5432&port=5433",
+            "postgresql://db.example/auction?dbname=other&port=5432",
+            "postgresql://db.example:5432/auction?port=5433",
         ] {
             assert!(explicit_database_url(url.to_owned()).is_err(), "{url}");
         }
     }
+    #[test]
+    fn accepts_repeated_target_keys_with_the_same_value() {
+        for url in [
+            "postgresql://db.example/auction?dbname=auction&port=5432",
+            "postgresql://db.example:5432/auction?port=5432",
+        ] {
+            assert!(explicit_database_url(url.to_owned()).is_ok(), "{url}");
+        }
+    }
+
     #[test]
     fn accepts_host_and_hostaddr_as_distinct_endpoint_hints() {
         assert!(

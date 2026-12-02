@@ -51,6 +51,9 @@ pub enum StandardCronScheduleError {
 impl StandardCronSchedule {
     /// 解析兼容的标准五字段 cron、描述符和时区前缀，不承诺外部实现的日历触发语义。
     pub fn parse(value: &str) -> Result<Self, StandardCronScheduleError> {
+        // 先统一去除首尾空白，再区分有无 `TZ=` 前缀；否则 `@daily ` 与 `TZ=UTC @daily `
+        // 会因分支不同而一拒一收。
+        let value = value.trim();
         let (timezone, expression) = split_timezone(value)?;
         let kind = match expression {
             "@yearly" | "@annually" => calendar_kind("0 0 1 1 *", timezone)?,
@@ -69,6 +72,11 @@ impl StandardCronSchedule {
         Ok(Self { kind })
     }
 }
+
+/// day-of-month 全取值位图：取值 1..=31 各占一位，第 0 位不存在。
+const ALL_DAYS_OF_MONTH: u64 = 0xFFFF_FFFE;
+/// 星期全取值位图：当天为周日零偏移的 0..=6。
+const ALL_DAYS_OF_WEEK: u64 = 0b111_1111;
 
 #[derive(Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -99,7 +107,9 @@ impl StandardCronSchedule {
                     ScheduleTimezone::Utc => "UTC",
                     ScheduleTimezone::Named(zone) => zone.iana_name().unwrap_or("UTC"),
                 };
-                // 日字段取并集；通配时按原匹配器忽略该字段，空的规范键表示每日都匹配。
+                // 日字段取并集；通配时按原匹配器忽略该字段，0 是“忽略字段”的投影哨兵值。
+                // 掩码必须与 `calendar_kind` 的 `FieldBounds` 一致：day-of-month 为 1..=31，
+                // 星期为 0..=6；显式写满 + 另一字段受限时并集覆盖每一天，同样投影为忽略。
                 let day_of_month = calendar.days_of_month;
                 let day_of_week = calendar.days_of_week;
                 let (days_of_month, days_of_week) =
@@ -110,7 +120,7 @@ impl StandardCronSchedule {
                         (false, false) => (day_of_month.bits(), day_of_week.bits()),
                     };
                 let (days_of_month, days_of_week) =
-                    if days_of_month == u64::from(u32::MAX - 1) || days_of_week == 0b111_1111 {
+                    if days_of_month == ALL_DAYS_OF_MONTH || days_of_week == ALL_DAYS_OF_WEEK {
                         (0, 0)
                     } else {
                         (days_of_month, days_of_week)

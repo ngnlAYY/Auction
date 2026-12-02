@@ -90,15 +90,22 @@ fn valid_endpoint(value: &str) -> bool {
     if value.len() > 4096 || value.trim() != value || value.chars().any(char::is_control) {
         return false;
     }
+    // 与 `validation::url::validate_restricted_https_url` 共用同一条边界：WHATWG 会把
+    // `https:@host`、`https:/host` 这类没有 `//` 的原文规范化成无 userinfo 的地址，必须按原文拒绝。
+    let Some(rest) = value
+        .get(..8)
+        .filter(|prefix| prefix.eq_ignore_ascii_case("https://"))
+        .map(|_| &value[8..])
+    else {
+        return false;
+    };
     let Ok(url) = url::Url::parse(value) else { return false };
-    let authority = value
-        .split_once("://")
-        .map(|(_, rest)| rest.split(['/', '?', '#']).next().unwrap_or_default());
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
     url.scheme() == "https"
         && url.host_str().is_some()
         && url.username().is_empty()
         && url.password().is_none()
-        && !authority.is_some_and(|authority| authority.contains('@'))
+        && !authority.contains('@')
         && url.query().is_none()
         && url.fragment().is_none()
         && matches!(url.path(), "" | "/")

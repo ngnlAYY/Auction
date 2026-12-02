@@ -280,26 +280,32 @@ impl AppSecrets {
         let equipment_previous_data_keys = retired_keys(
             DataKeyDomain::Equipment,
             secret.equipment_data_key_id.as_deref(),
+            secret.equipment_data_key.as_deref(),
             secret.equipment_previous_data_keys,
         )?;
         let user_login_previous_data_keys = retired_keys(
             DataKeyDomain::UserLogin,
             secret.user_login_data_key_id.as_deref(),
+            secret.user_login_data_key.as_deref(),
             secret.user_login_previous_data_keys,
         )?;
         let credential_previous_data_keys = retired_keys(
             DataKeyDomain::Credential,
             secret.credential_data_key_id.as_deref(),
+            secret.credential_data_key.as_deref(),
             secret.credential_previous_data_keys,
         )?;
         let mail_diagnostics_previous_data_keys = retired_keys(
             DataKeyDomain::MailDiagnostics,
             secret.mail_diagnostics_data_key_id.as_deref(),
+            secret.mail_diagnostics_data_key.as_deref(),
             secret.mail_diagnostics_previous_data_keys,
         )?;
-        // 数据密钥按域隔离：当前与保留解密的标识、材料都不得跨域复用。
+        // 数据密钥按域隔离：当前与保留解密的标识、材料都不得跨域复用；
+        // 处置证明签名密钥也参与同一唯一性检查（文档要求它不得与数据密钥共用材料）。
+        let proof_signing_previous = &secret.consignment_proof_signing_previous_keys;
         validate_cross_domain_data_keys(
-            [
+            &[
                 (
                     "equipment",
                     secret.equipment_data_key_id.as_deref(),
@@ -321,12 +327,17 @@ impl AppSecrets {
                     secret.mail_diagnostics_data_key.as_deref(),
                 ),
             ],
-            [
+            &[
                 ("equipment", &equipment_previous_data_keys),
                 ("user_login", &user_login_previous_data_keys),
                 ("credential", &credential_previous_data_keys),
                 ("mail_diagnostics", &mail_diagnostics_previous_data_keys),
             ],
+            secret
+                .consignment_proof_signing_key_id
+                .as_deref()
+                .zip(secret.consignment_proof_signing_key.as_deref()),
+            proof_signing_previous,
         )?;
         let consignment_proof_signing = build_proof_signing_ring(
             secret.consignment_proof_signing_key_id.as_deref(),
@@ -464,35 +475,52 @@ fn proof_signing_error(reason: &str) -> ConfigError {
     }
 }
 
-/// 同一数据密钥标识或材料不得跨域复用；同域内的重复由各域的旧密钥校验负责。
+/// 同一密钥标识或材料不得跨域复用；同域内的重复由各域的旧密钥校验负责。
+/// 处置证明签名密钥与数据密钥属于不同用途，同样必须按用途唯一。
 fn validate_cross_domain_data_keys<'a>(
-    current: [(&'static str, Option<&'a str>, Option<&'a str>); 4],
-    retired: [(&'static str, &'a [RetiredDataKey]); 4],
+    current: &[(&'static str, Option<&'a str>, Option<&'a str>)],
+    retired: &[(&'static str, &'a [RetiredDataKey])],
+    proof_signing: Option<(&'a str, &'a str)>,
+    proof_signing_previous: &'a [PreviousProofSigningKeyConfig],
 ) -> Result<(), ConfigError> {
-    let mut seen: Vec<(&'a str, &'static str)> = Vec::new();
-    let mut record = |value: &'a str, domain: &'static str| -> Result<(), ConfigError> {
+    // 标识与材料是两个独立命名空间：只有同类值的跨域复用才是被禁止的，不能把
+    // 某域的 ID 与另一域的材料字符串相等也当成复用（二者语义与保密级别不同）。
+    let mut seen_ids: Vec<(&'a str, &'static str)> = Vec::new();
+    let mut seen_materials: Vec<(&'a str, &'static str)> = Vec::new();
+    let record = |seen: &mut Vec<(&'a str, &'static str)>,
+                  value: &'a str,
+                  domain: &'static str|
+     -> Result<(), ConfigError> {
         if seen.iter().any(|(existing, owner)| *existing == value && *owner != domain) {
             return Err(ConfigError::InvalidDataKeyRing {
                 domain,
-                reason: "数据密钥标识与材料必须按用途唯一，不得跨域复用".to_owned(),
+                reason: "密钥标识与材料必须按用途唯一，不得跨域复用".to_owned(),
             });
         }
         seen.push((value, domain));
         Ok(())
     };
-    for (domain, id, material) in current {
+    for &(domain, id, material) in current {
         if let Some(id) = id {
-            record(id, domain)?;
+            record(&mut seen_ids, id, domain)?;
         }
         if let Some(material) = material {
-            record(material, domain)?;
+            record(&mut seen_materials, material, domain)?;
         }
     }
-    for (domain, keys) in retired {
+    for &(domain, keys) in retired {
         for key in keys {
-            record(key.id(), domain)?;
-            record(key.material(), domain)?;
+            record(&mut seen_ids, key.id(), domain)?;
+            record(&mut seen_materials, key.material(), domain)?;
         }
+    }
+    if let Some((id, material)) = proof_signing {
+        record(&mut seen_ids, id, "consignment_proof_signing")?;
+        record(&mut seen_materials, material, "consignment_proof_signing")?;
+    }
+    for entry in proof_signing_previous {
+        record(&mut seen_ids, &entry.id, "consignment_proof_signing")?;
+        record(&mut seen_materials, &entry.key, "consignment_proof_signing")?;
     }
     Ok(())
 }

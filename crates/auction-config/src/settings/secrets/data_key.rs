@@ -49,7 +49,10 @@ impl RetiredDataKey {
         self.retired_at
     }
 
-    /// 最早允许从配置移除的时间；保留期不短于 12 个月。
+    /// 最早允许从配置移除的时间（下限）；保留期不短于退役后的 12 个月。
+    ///
+    /// 备份保留期从每份备份的创建时刻起算，因此“已到 retain_until”只是删除旧密钥的
+    /// 必要条件：运维还必须确认不存在仍需该密钥解密的未到期备份。
     pub fn retain_until(&self) -> Timestamp {
         self.retain_until
     }
@@ -70,6 +73,7 @@ impl std::fmt::Debug for RetiredDataKey {
 pub(crate) fn retired_keys(
     domain: DataKeyDomain,
     current_id: Option<&str>,
+    current_material: Option<&str>,
     entries: Vec<PreviousDataKeyConfig>,
 ) -> Result<Vec<RetiredDataKey>, ConfigError> {
     let mut keys = Vec::with_capacity(entries.len());
@@ -84,6 +88,13 @@ pub(crate) fn retired_keys(
         if keys.iter().any(|key: &RetiredDataKey| key.id == entry.id) {
             return Err(invalid_retired_key(domain, "旧密钥标识重复"));
         }
+        // 密钥材料也必须在域内唯一：复制当前密钥或上一条旧条目而只改 id，会让轮换后
+        // 旧密文仍可被“新”密钥解密，并在清理时被误判为仍被引用。
+        if current_material == Some(entry.key.as_str())
+            || keys.iter().any(|key: &RetiredDataKey| key.material() == entry.key)
+        {
+            return Err(invalid_retired_key(domain, "旧密钥材料与当前或其它旧密钥重复"));
+        }
         let retired_at = Timestamp::parse_from_rfc3339(&entry.retired_at)
             .map_err(|_| invalid_retired_key(domain, "retired_at 必须是 RFC 3339 时间"))?;
         if retired_at > now {
@@ -92,7 +103,8 @@ pub(crate) fn retired_keys(
         let retain_until = retired_at
             .checked_add_months(DATA_KEY_RETENTION_MONTHS)
             .ok_or_else(|| invalid_retired_key(domain, "retired_at + 12 个月溢出"))?;
-        let material = SecretString::new(retired_material_field(domain), entry.key)?;
+        let material = SecretString::new(retired_material_field(domain), entry.key)
+            .map_err(|_| invalid_retired_key(domain, "旧密钥材料不能为空"))?;
         keys.push(RetiredDataKey { id: entry.id, material, retired_at, retain_until });
     }
     Ok(keys)
@@ -133,6 +145,7 @@ mod tests {
         let keys = retired_keys(
             DataKeyDomain::Equipment,
             Some("equipment-2026-11"),
+            None,
             vec![entry("equipment-2025-11", retired_at)],
         )
         .expect("旧密钥条目有效");
@@ -154,6 +167,7 @@ mod tests {
             retired_keys(
                 DataKeyDomain::Credential,
                 Some("credential-2026-11"),
+                None,
                 vec![entry("credential-2025-11", future)],
             ),
             Err(ConfigError::InvalidDataKeyRing { .. })
@@ -164,7 +178,12 @@ mod tests {
             retired_at: "2025-11-02".to_owned(),
         };
         assert_matches!(
-            retired_keys(DataKeyDomain::Credential, Some("credential-2026-11"), vec![malformed]),
+            retired_keys(
+                DataKeyDomain::Credential,
+                Some("credential-2026-11"),
+                None,
+                vec![malformed]
+            ),
             Err(ConfigError::InvalidDataKeyRing { .. })
         );
     }
@@ -176,6 +195,7 @@ mod tests {
             retired_keys(
                 DataKeyDomain::UserLogin,
                 Some("user_login-2026-11"),
+                None,
                 vec![entry("user_login-2026-11", retired_at)],
             ),
             Err(ConfigError::InvalidDataKeyRing { .. })
@@ -184,6 +204,7 @@ mod tests {
             retired_keys(
                 DataKeyDomain::UserLogin,
                 Some("user_login-2026-11"),
+                None,
                 vec![
                     entry("user_login-2025-11", retired_at),
                     entry("user_login-2025-11", retired_at),
@@ -195,7 +216,37 @@ mod tests {
             retired_keys(
                 DataKeyDomain::UserLogin,
                 Some("user_login-2026-11"),
+                None,
                 vec![entry("bad key id", retired_at)],
+            ),
+            Err(ConfigError::InvalidDataKeyRing { .. })
+        );
+    }
+
+    #[test]
+    fn duplicated_key_material_is_rejected_inside_the_domain() {
+        let retired_at = Timestamp::now() - Duration::days(1);
+        let mut previous = entry("user_login-2025-10", retired_at);
+        previous.key = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=".to_owned();
+        // 只改 id、材料复制当前密钥。
+        assert_matches!(
+            retired_keys(
+                DataKeyDomain::UserLogin,
+                Some("user_login-2026-11"),
+                Some(previous.key.as_str()),
+                vec![previous.clone()],
+            ),
+            Err(ConfigError::InvalidDataKeyRing { .. })
+        );
+        // 两条旧密钥材料相同、id 不同。
+        let mut copy = previous.clone();
+        copy.id = "user_login-2025-09".to_owned();
+        assert_matches!(
+            retired_keys(
+                DataKeyDomain::UserLogin,
+                Some("user_login-2026-11"),
+                None,
+                vec![previous, copy],
             ),
             Err(ConfigError::InvalidDataKeyRing { .. })
         );

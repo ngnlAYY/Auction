@@ -31,8 +31,13 @@ pub(crate) fn validate_recovery_worker(config: &RecoveryWorkerConfig) -> Result<
             "item_timeout_seconds 必须大于 0 且小于 lease_duration_seconds",
         ));
     }
-    if config.low_balance_threshold < 0 {
-        return Err(ConfigError::InvalidRecoveryWorkerConfig("low_balance_threshold 不能为负值"));
+    // 与 Admin runtime 表单/校验同一上限（JS Number.MAX_SAFE_INTEGER）：部署 TOML 不能
+    // 接受一个 Admin 端会拒绝或重新取整的阈值。
+    const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
+    if !(0..=MAX_SAFE_INTEGER).contains(&config.low_balance_threshold) {
+        return Err(ConfigError::InvalidRecoveryWorkerConfig(
+            "low_balance_threshold 必须位于 0 至 9007199254740991",
+        ));
     }
     if config.health_refresh_interval_seconds == 0
         || config.health_refresh_interval_seconds > 86_400

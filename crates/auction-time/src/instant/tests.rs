@@ -284,7 +284,13 @@ fn arithmetic_and_range_checks() {
 
     assert!(Timestamp::from_ymd_hms(2026, 2, 30, 0, 0, 0).is_none());
     assert!(Timestamp::from_ymd_hms(2026, 1, 1, 24, 0, 0).is_none());
+    // 纳秒入参必须预先归一化：恰好一秒以下接受，满一秒拒绝而不进位。
+    assert_eq!(
+        Timestamp::from_timestamp(0, 999_999_999).unwrap().timestamp_subsec_nanos(),
+        999_999_999
+    );
     assert!(Timestamp::from_timestamp(0, 1_000_000_000).is_none());
+    assert!(Timestamp::from_timestamp(0, u32::MAX).is_none());
     assert_eq!(Timestamp::from_timestamp_millis(-1).unwrap().timestamp_subsec_millis(), 999);
     assert_eq!(
         Timestamp::from_timestamp_micros(1_794_909_600_123_456).unwrap().timestamp_subsec_micros(),

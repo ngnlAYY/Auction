@@ -47,7 +47,10 @@ fn activation_for(
 ) -> Result<ConsignmentActivation, ConfigError> {
     let activation =
         consignment_activation(config.consignment.enabled(), complete, preview, debug)?;
-    if activation == ConsignmentActivation::Disabled || (preview && debug) {
+    // 预览放行只属于本地调试构型；额外要求 `debug_assertions`，避免 release 构建中
+    // 任何调用方传入 true/true 时绕开回执与页面栈校验。
+    if activation == ConsignmentActivation::Disabled || (preview && debug && cfg!(debug_assertions))
+    {
         return Ok(activation);
     }
     let receipt = config.web.receipt_path().map(|path| read_receipt(&path)).transpose()?.flatten();

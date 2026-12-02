@@ -57,7 +57,7 @@ pub(crate) fn validate_http_listener(config: &HttpListenerConfig) -> Result<(), 
             if !config.address.is_empty()
                 || !auction_application::admin::valid_listener_group(&config.group)
                 || !valid_listener_path(&config.runtime_directory)
-                || !valid_listener_path(&config.socket_path)
+                || !valid_listener_socket_path(&config.socket_path)
                 || Path::new(&config.socket_path).parent()
                     != Some(Path::new(&config.runtime_directory))
             {
@@ -74,6 +74,15 @@ pub(crate) fn valid_listener_path(value: &str) -> bool {
     auction_domain::valid_text(value, 512)
         && value.starts_with('/')
         && value != "/"
+        // 结尾分隔符不会被 `Path::parent()` 看见，但 write/bind 时会变成另一个路径。
+        && !value.ends_with('/')
         && !value.contains("//")
         && !value.split('/').any(|segment| segment == "." || segment == "..")
+}
+
+/// Unix socket 路径还受 `sockaddr_un.sun_path` 约束；与 Worker control 共用同一规范化与
+/// 100 字节上限，避免校验通过后 bind 才因路径过长失败。
+pub(crate) fn valid_listener_socket_path(value: &str) -> bool {
+    valid_listener_path(value)
+        && auction_application::operations::valid_control_socket_path(Path::new(value))
 }

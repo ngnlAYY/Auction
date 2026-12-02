@@ -132,7 +132,7 @@ impl AuctionConfig {
                 ));
             }
         };
-        Ok(AuctionPolicyTemplate {
+        let template = AuctionPolicyTemplate {
             start_price: self.economics.start_price,
             bid_increment_ppm: self.economics.bid_increment_ppm,
             soft_close_window: duration(self.economics.soft_close_window_seconds)?,
@@ -165,7 +165,13 @@ impl AuctionConfig {
                 reminder_limit: self.settlement.recovery.reminder_limit,
                 cod_return_limit: self.settlement.recovery.cod_return_limit,
             },
-        })
+        };
+        // 该转换也可能在主配置校验之前被装配根调用；在返回前完成完整模板校验，
+        // 保证调用方拿到的模板绝不会把越界字段带进不可变策略快照。
+        template
+            .validate()
+            .map_err(|_| ConfigError::InvalidAuctionConfig("经济、结算或恢复字段边界无效"))?;
+        Ok(template)
     }
 }
 

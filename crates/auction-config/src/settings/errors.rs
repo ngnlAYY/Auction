@@ -44,7 +44,9 @@ pub enum ConfigError {
     #[error("PostgreSQL maintenance sensitive TOML must be a regular non-symlink file: {path}")]
     InvalidMaintenanceSecretFile { path: PathBuf },
 
-    #[error("PostgreSQL maintenance sensitive TOML must be owner-only readable: {path}")]
+    #[error(
+        "PostgreSQL maintenance sensitive TOML must be a single-link regular file owned by the current effective user with no group/other permissions: {path}"
+    )]
     InsecureMaintenanceSecretPermissions { path: PathBuf },
 
     #[error(

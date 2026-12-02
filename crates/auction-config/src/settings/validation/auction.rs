@@ -38,37 +38,21 @@ fn validate_early_bird(schedule: &AuctionScheduleConfig) -> Result<(), ConfigErr
 }
 
 fn validate_schedule(schedule: &AuctionScheduleConfig) -> Result<(), ConfigError> {
-    if auction_domain::parse_timezone(&schedule.timezone).is_none()
-        || schedule.worlds.is_empty()
+    if schedule.worlds.is_empty()
         || schedule.worlds.len() > 2
         || schedule.worlds.iter().any(|world| !matches!(world.as_str(), "main" | "isekai"))
         || schedule.worlds.windows(2).any(|pair| pair[0] == pair[1])
     {
         return Err(ConfigError::InvalidAuctionConfig("auction.schedule 字段无效"));
     }
-    let clock = |day: &str, time: &str| {
-        let day = u32::try_from(
-            ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-                .iter()
-                .position(|value| *value == day)?,
-        )
-        .ok()?;
-        Some((day, u32::from(auction_domain::parse_clock_minute(time)?)))
-    };
-    let Some(preview) = clock(&schedule.preview_day, &schedule.preview_time) else {
-        return Err(ConfigError::InvalidAuctionConfig("auction.schedule preview 时间无效"));
-    };
-    let Some(open) = clock(&schedule.open_day, &schedule.open_time) else {
-        return Err(ConfigError::InvalidAuctionConfig("auction.schedule open 时间无效"));
-    };
-    let Some(end) = clock(&schedule.nominal_end_day, &schedule.nominal_end_time) else {
-        return Err(ConfigError::InvalidAuctionConfig("auction.schedule nominal_end 时间无效"));
-    };
-    if preview.0 * 24 * 60 + preview.1 >= open.0 * 24 * 60 + open.1
-        || open.0 * 24 * 60 + open.1 >= end.0 * 24 * 60 + end.1
-        || open.0 * 24 * 60 + open.1 - (preview.0 * 24 * 60 + preview.1) < 120
-    {
-        return Err(ConfigError::InvalidAuctionConfig("auction.schedule 时间顺序或暂停窗口无效"));
-    }
+    // 时区、星期表、钟点与“预览 + 120 分钟 <= 开拍 < 结束”只由领域周排期定义一次；
+    // 配置层不再复制星期表或 120 分钟下限（与 `AuctionConfig::schedule_calendar` 同源）。
+    auction_domain::AuctionWeeklySchedule::from_names(
+        &schedule.timezone,
+        (&schedule.preview_day, &schedule.preview_time),
+        (&schedule.open_day, &schedule.open_time),
+        (&schedule.nominal_end_day, &schedule.nominal_end_time),
+    )
+    .map_err(|_| ConfigError::InvalidAuctionConfig("auction.schedule 时间配置无效"))?;
     Ok(())
 }

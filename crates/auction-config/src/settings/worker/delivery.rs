@@ -42,7 +42,9 @@ impl From<&AdminRuntimeDeliveryConfig> for DeliveryWorkerConfig {
     fn from(delivery: &AdminRuntimeDeliveryConfig) -> Self {
         Self {
             batch_limit: delivery.batch_limit,
-            obsolete_concurrency: None,
+            // runtime 文档里若出现已移除的 `concurrency`，必须保留出现标记，让后续
+            // `validate_delivery_worker` 明确拒绝，而不是在投影时静默丢弃。
+            obsolete_concurrency: delivery.obsolete_concurrency,
             poll_interval_seconds: delivery.poll_interval_seconds,
             jitter_seconds: delivery.jitter_seconds,
             lease_duration_seconds: delivery.lease_duration_seconds,

@@ -113,6 +113,12 @@ pub(crate) fn resolve_http_security_origins(
             "未指定 TCP listener 无法推导浏览器 origin，必须显式配置 allowed_origins",
         ));
     }
+    // 端口 0 由内核分配，实际监听端口未知；推导出的 `:0` 永远匹配不到浏览器 Origin。
+    if address.port() == 0 {
+        return Err(ConfigError::InvalidHttpSecurity(
+            "端口 0 的 TCP listener 无法推导浏览器 origin，必须显式配置 allowed_origins",
+        ));
+    }
     let scheme = if config.cookie_secure { "https" } else { "http" };
     // 与显式来源校验使用同一 URL 规范化规则：默认 80/443 不保留端口，IPv6 与
     // 非默认端口由 URL origin 序列化处理，避免自动推导出随后会被自身拒绝的来源。

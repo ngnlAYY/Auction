@@ -37,6 +37,33 @@ fn restricted_day_fields_form_a_union_and_wildcards_defer_to_the_other_field() {
 }
 
 #[test]
+fn starred_steps_in_day_fields_still_defer_to_the_other_day_field() {
+    // `*/2` 的开头是 `*`：按旧版匹配器它仍是 star 字段，日期只看星期（周一），
+    // 而不是“奇数日 ∪ 周一”。
+    assert_next("TZ=UTC 0 0 */2 * 1", "2026-11-13T00:00:00Z", "2026-11-16T00:00:00Z");
+}
+
+#[test]
+fn cold_projection_keeps_day_union_and_marks_ignored_fields_with_zero() {
+    let project = |value: &str| {
+        serde_json::to_value(
+            StandardCronSchedule::parse(value).expect("valid expression").cold_projection(),
+        )
+        .expect("projection serializes")
+    };
+    // 通配日字段投影为“忽略”哨兵 0；分钟/小时/月仍是原始位图（月份 1..=12）。
+    let all_days = project("TZ=UTC 0 0 * * *");
+    assert_eq!(all_days["calendar"]["days_of_month"], serde_json::json!(0));
+    assert_eq!(all_days["calendar"]["days_of_week"], serde_json::json!(0));
+    assert_eq!(all_days["calendar"]["months"], serde_json::json!(8190));
+    // 显式写满的日字段与星期取并集后覆盖每一天，投影是忽略两字段，而不是退化成只看星期。
+    let union = project("TZ=UTC 0 0 1-31 * 5");
+    assert_eq!(union["calendar"]["days_of_month"], serde_json::json!(0));
+    assert_eq!(union["calendar"]["days_of_week"], serde_json::json!(0));
+    assert_eq!(project("TZ=UTC 0 0 * * 5")["calendar"]["days_of_week"], serde_json::json!(32));
+}
+
+#[test]
 fn names_descriptors_and_sparse_dates_resolve_on_the_calendar() {
     assert_next("TZ=UTC 30 9 * JAN mon", "2026-11-13T00:00:00Z", "2027-01-04T09:30:00Z");
     assert_next("TZ=UTC @daily", "2026-11-13T12:00:00Z", "2026-11-14T00:00:00Z");
@@ -109,6 +136,13 @@ fn fixed_time_after_a_cross_midnight_gap_still_fires_once() {
 fn every_descriptor_keeps_whole_second_utc_delays() {
     assert_next("@every 90s", "2026-11-13T12:00:00.4Z", "2026-11-13T12:01:30Z");
     assert_next("@every 1h30m", "2026-11-13T12:00:00Z", "2026-11-13T13:30:00Z");
+}
+
+#[test]
+fn surrounding_whitespace_is_normalized_before_descriptor_parsing() {
+    for expression in ["@daily", "@daily ", "TZ=UTC @daily ", " 0 0 * * *"] {
+        assert!(StandardCronSchedule::parse(expression).is_ok(), "{expression:?}");
+    }
 }
 
 #[test]

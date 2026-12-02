@@ -120,6 +120,25 @@ fn disabled_consignment_never_reads_the_receipt() {
 }
 
 #[test]
+fn debug_preview_skips_the_receipt_like_the_activation_gate() {
+    let facts = WebStackFacts {
+        receipt_bytes: None,
+        binary: WebStackBinary::Public,
+        own_binary_sha256: None,
+        own_build_id: BUILD,
+    };
+    assert_eq!(
+        consignment_activation_with_web_stack(true, false, true, true, &facts).unwrap(),
+        ConsignmentActivation::Enabled
+    );
+    // 只有 preview 或只有 debug 不是例外，仍按四事实失败关闭。
+    assert!(matches!(
+        consignment_activation_with_web_stack(true, false, true, false, &facts),
+        Err(ConfigError::ConsignmentPreviewRequired)
+    ));
+}
+
+#[test]
 fn enabled_consignment_requires_a_valid_receipt() {
     let bytes = receipt().to_string();
     let good = WebStackFacts {

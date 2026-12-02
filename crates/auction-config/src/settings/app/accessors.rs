@@ -100,6 +100,11 @@ impl AppConfig {
             warnings.push("admin_secret 短于 32 字节；请轮换为密码管理器生成的至少 32 字节随机值");
         }
         let behind_local_proxy = self.listen_addr.is_none_or(|address| address.ip().is_loopback());
+        if !self.http_security.cookie_secure && !behind_local_proxy {
+            warnings.push(
+                "Admin 通过非回环 TCP 暴露且 cookie_secure=false；会话 Cookie 会以明文发送，请启用 HTTPS 或改回回环监听",
+            );
+        }
         if self.http_security.cookie_secure
             && behind_local_proxy
             && self.http_security.trusted_proxy_cidrs.is_empty()
@@ -199,9 +204,9 @@ impl AppConfig {
     }
 
     /// 返回 Admin dashboard 连接 Worker control 使用的 socket 路径。
-    /// runtime 文档省略时使用应用模型的默认路径。
+    /// runtime 文档省略时使用本角色已校验的 `worker.control.socket_path`，不再重复默认字面量。
     pub fn worker_control_socket_path(&self) -> &str {
-        self.admin_runtime.as_ref().map_or("/run/hv-auction/worker/control.sock", |document| {
+        self.admin_runtime.as_ref().map_or(self.worker.control.socket_path.as_str(), |document| {
             document.worker_control.socket_path.as_str()
         })
     }

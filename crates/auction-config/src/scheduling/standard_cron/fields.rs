@@ -114,6 +114,7 @@ fn parse_range(
     let too_many_hyphens = low_and_high.next().is_some();
     let single_value = high.is_none();
 
+    // 旧版匹配器只看字面开头是否为 `*`/`?`，`*/step` 同样置上 star 位（与 robfig 一致）。
     let expression_wildcard = matches!(low, "*" | "?");
     let (start, mut end) = if expression_wildcard {
         // 旧版 wildcard 分支忽略后续 high；这也覆盖 `?` 与 `*/step`。
@@ -145,7 +146,7 @@ fn parse_range(
     for value in (start..=end).step_by(step as usize) {
         bits |= 1_u64 << value;
     }
-    Ok(ParsedField { bits, wildcard: expression_wildcard && step == 1 })
+    Ok(ParsedField { bits, wildcard: expression_wildcard })
 }
 
 fn parse_field_value(value: &str, bounds: FieldBounds) -> Result<u32, StandardCronScheduleError> {

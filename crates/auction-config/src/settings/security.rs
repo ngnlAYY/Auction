@@ -87,19 +87,21 @@ impl HttpSecurityConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SessionConfig {
-    /// 会话空闲过期秒数；省略时为 1800 秒。
+    /// 会话空闲过期秒数；省略时为 Admin 默认 900 秒。
     pub idle_ttl_seconds: u64,
-    /// 会话绝对过期秒数；省略时为 604800 秒。
+    /// 会话绝对过期秒数；省略时为 Admin 默认 28800 秒。
     pub absolute_ttl_seconds: u64,
     /// 单个公开用户允许的最大并发会话数；省略时为 10 个。
     pub max_public_sessions: u32,
 }
 
 impl Default for SessionConfig {
+    /// 与 `RoleSessionConfig::for_role` 的 Admin 默认值一致：`[session]` 区块存在但省略字段时，
+    /// serde 从这里补齐，不能把文档承诺的 900/28800 放宽成一周。
     fn default() -> Self {
         Self {
-            idle_ttl_seconds: 30 * 60,
-            absolute_ttl_seconds: 7 * 24 * 60 * 60,
+            idle_ttl_seconds: 15 * 60,
+            absolute_ttl_seconds: 8 * 60 * 60,
             max_public_sessions: 10,
         }
     }
@@ -131,12 +133,7 @@ impl RoleSessionConfig {
     pub(crate) fn for_role(role: Role) -> Self {
         match role {
             Role::Public => Self::Public(PublicSessionSettings::default()),
-            Role::Admin => Self::Timed(SessionConfig {
-                idle_ttl_seconds: 15 * 60,
-                absolute_ttl_seconds: 8 * 60 * 60,
-                max_public_sessions: 10,
-            }),
-            Role::Worker => Self::Timed(SessionConfig::default()),
+            Role::Admin | Role::Worker => Self::Timed(SessionConfig::default()),
         }
     }
 }

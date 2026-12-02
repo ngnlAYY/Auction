@@ -20,12 +20,16 @@ const WORKER_LONG_LIVED_CONNECTION_RESERVE: u32 = 3;
 /// readiness/heartbeat 依赖探针的保留连接；普通批量轮次不得占用。
 const READINESS_CONNECTION_RESERVE: u32 = 1;
 
+/// legacy 连接档位固定的服务池上限；必须与 `DatabaseConnectionProfile::legacy` 一致，
+/// 该档位不读取 `database_pool.max_connections`。
+const LEGACY_SERVICE_POOL_CONNECTIONS: u32 = 16;
+
 impl DatabasePoolConfig {
     /// Worker 批量与维护循环的并发连接配额。
     ///
-    /// 服务池上限扣除长期预留（与校验中的 Worker 3 个一致）、关键循环保留与 readiness 探针
-    /// 保留后，其余连接作为批量轮次的并发上限，至少 1 个；配额只限制批量轮次同时开始的数量，
-    /// 不改变租约、重试或任何持久化事实（不变量 5）。
+    /// 服务池上限扣除长期预留（3）、关键循环保留（4）与 readiness 探针保留（1）后，其余连接
+    /// 作为批量轮次的并发上限，至少 1 个；校验要求服务池大于这 8 个保留连接，配额因此不会
+    /// 侵占它们。配额只限制批量轮次同时开始的数量，不改变租约、重试或任何持久化事实（不变量 5）。
     pub fn worker_bulk_connection_budget(&self) -> u32 {
         self.max_connections
             .saturating_sub(
@@ -65,11 +69,24 @@ impl DatabasePoolConfig {
         let reserved = match role {
             Role::Public => 1,
             Role::Admin => 0,
-            Role::Worker => WORKER_LONG_LIVED_CONNECTION_RESERVE,
+            // 与 `worker_bulk_connection_budget` 同口径：长期预留、关键循环保留与 readiness
+            // 探针保留都必须在批量配额之外，否则配额会侵占这些连接。
+            Role::Worker => {
+                WORKER_CRITICAL_CONNECTION_RESERVE
+                    + WORKER_LONG_LIVED_CONNECTION_RESERVE
+                    + READINESS_CONNECTION_RESERVE
+            }
         };
         if self.max_connections <= reserved {
             return Err(invalid(
-                "服务池扣除 Public 1、Admin 0、Worker 3 个长期连接后须至少剩 1 个",
+                "服务池扣除 Public 1、Admin 0、Worker 8 个长期/关键/探针连接后须至少剩 1 个",
+            ));
+        }
+        if profiles.mode == DatabaseProfileMode::Legacy
+            && self.max_connections != LEGACY_SERVICE_POOL_CONNECTIONS
+        {
+            return Err(invalid(
+                "legacy 模式的服务池固定为 16 个连接，database_pool.max_connections 必须为 16",
             ));
         }
         if self.timeouts_enabled && profiles.mode == DatabaseProfileMode::Legacy {

@@ -204,6 +204,14 @@ mod tests {
             database_url_username("postgresql://db:5432/auction?user=auction_owner").as_deref(),
             Some("auction_owner")
         );
+        // SQLx 让查询参数覆盖 userinfo；预检必须选择驱动真正使用的登录名。
+        assert_eq!(
+            database_url_username(
+                "postgresql://auction_owner:secret@db:5432/auction?user=auction_runtime"
+            )
+            .as_deref(),
+            Some("auction_runtime")
+        );
         assert_eq!(database_url_username("postgresql://db:5432/auction"), None);
         assert_eq!(database_url_username("not a url"), None);
     }

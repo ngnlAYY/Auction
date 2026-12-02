@@ -128,6 +128,11 @@ pub(super) fn apply_alerts(
     }
     // Admin runtime 的 `enabled` 只控制扫描/告警台；主动 MoogleMail 通知仍由
     // worker.toml 的 notify_enabled 独立控制，避免打开告警台就发送邮件。
+    // 旧版兼容别名 `enabled` 同时表达“扫描 + 通知”；清除前把它的通知意图落到显式字段，
+    // 避免启用告警台时静默关闭原本生效的通知。
+    if alerts.notify_enabled.is_none() {
+        alerts.notify_enabled = alerts.enabled;
+    }
     // 清除旧版兼容别名，避免“enabled 与 scan_enabled 同时出现”的配置冲突。
     alerts.enabled = None;
     alerts.scan_enabled = Some(candidate.enabled);

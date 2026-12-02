@@ -159,20 +159,6 @@ impl TomlRuntimeFileStore {
         Ok(lock)
     }
 
-    fn with_lock<T>(
-        &self,
-        operation: impl FnOnce() -> Result<T, RuntimeFileStoreError>,
-    ) -> Result<T, RuntimeFileStoreError> {
-        let lock = self.open_lock()?;
-        let result = operation();
-        let unlock_result = lock.unlock();
-        match (result, unlock_result) {
-            (Ok(value), Ok(())) => Ok(value),
-            (Err(error), _) => Err(error),
-            (Ok(_), Err(error)) => Err(io_message(error)),
-        }
-    }
-
     fn read_snapshot(&self) -> Result<AdminRuntimeSnapshot, RuntimeFileStoreError> {
         // SAFETY：geteuid 不接收指针，仅返回当前进程有效 UID。
         let owner_uid = unsafe { libc::geteuid() };
@@ -408,7 +394,9 @@ impl AdminRuntimeFileStore for TomlRuntimeFileStore {
     }
 
     fn current(&self) -> ApplicationFuture<'_, AdminRuntimeSnapshot> {
-        Box::pin(async move { self.with_lock(|| self.read_snapshot()).map_err(map_file_error) })
+        // 读取不需要排他锁：写入走临时文件 + rename，读到的必然是旧或新的完整文件。
+        // 抢锁会让并发 GET 在 update 持有 workflow guard 期间全部失败。
+        Box::pin(async move { self.read_snapshot().map_err(map_file_error) })
     }
 
     fn current_locked<'a>(

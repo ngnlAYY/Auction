@@ -78,6 +78,19 @@ pub fn valid_control_group(value: &str) -> bool {
         && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
 }
 
+/// 合并部署的 Worker control socket：Worker 侧与 Admin runtime 必须指向同一文件。
+pub(super) fn managed_control_socket(runtime: &Path) -> Result<String, FirstRunError> {
+    let socket = runtime.join("control.sock");
+    // 首次生成的 socket_path 必须与正式 loader / Worker control 同一门禁（绝对、规范、
+    // 不含分隔符异常且不超过 100 字节），否则会写出一个启动时必然被拒绝的配置。
+    if !socket.to_str().is_some_and(|value| {
+        auction_application::operations::valid_control_socket_path(Path::new(value))
+    }) {
+        return Err(FirstRunError::InvalidInput);
+    }
+    socket.to_str().map(str::to_owned).ok_or(FirstRunError::InvalidInput)
+}
+
 impl FirstRunConfig {
     /// 在触碰磁盘或数据库前校验表单闭集和部署边界。
     pub fn validate(&self) -> Result<(), FirstRunError> {
@@ -213,57 +226,113 @@ impl FirstRunConfig {
         managed_runtime: Option<&Path>,
     ) -> Result<(), FirstRunError> {
         let mut common = template(include_str!("../../../../ops/config/examples/common.toml"))?;
-        common["log_filter"] = Value::String(self.log_filter.clone());
-        common["metrics"]["enabled"] = Value::Boolean(self.metrics_enabled);
+        set(&mut common, &["log_filter"], Value::String(self.log_filter.clone()))?;
+        set(&mut common, &["metrics", "enabled"], Value::Boolean(self.metrics_enabled))?;
         // 整组序列化，避免新增排期字段（包括早鸟期）被示例默认值静默替换。
-        common["auction"]["schedule"] =
-            Value::try_from(&self.schedule).map_err(|_| FirstRunError::InvalidConfig)?;
-        common["auction"]["economics"]["start_price"] = Value::Integer(self.start_price);
+        set(
+            &mut common,
+            &["auction", "schedule"],
+            Value::try_from(&self.schedule).map_err(|_| FirstRunError::InvalidConfig)?,
+        )?;
+        set(
+            &mut common,
+            &["auction", "economics", "start_price"],
+            Value::Integer(self.start_price),
+        )?;
         write_toml(directory.join("common.toml"), &common, 0o640)?;
 
         let mut public = template(include_str!("../../../../ops/config/examples/public.toml"))?;
         // 首次部署只调整回环端口；不从浏览器 Origin 推导监听地址或扩大访问范围。
-        public["listener"]["address"] =
-            Value::String(format!("127.0.0.1:{}", self.public_listener_port));
-        public["http_security"]["allowed_origins"] =
-            Value::Array(vec![Value::String(self.public_origin.clone())]);
-        public["http_security"]["cookie_secure"] =
-            Value::Boolean(self.public_origin.starts_with("https://"));
-        public["http_security"]["trusted_proxy_cidrs"] =
-            Value::Array(vec![Value::String("127.0.0.1/32".to_owned())]);
-        public["realtime"]["poll_interval_millis"] =
-            Value::Integer(self.realtime_poll_interval_millis as i64);
-        public["runtime_config_file"] = Value::String("runtime/admin.toml".to_owned());
+        set(
+            &mut public,
+            &["listener", "address"],
+            Value::String(format!("127.0.0.1:{}", self.public_listener_port)),
+        )?;
+        set(
+            &mut public,
+            &["http_security", "allowed_origins"],
+            Value::Array(vec![Value::String(self.public_origin.clone())]),
+        )?;
+        set(
+            &mut public,
+            &["http_security", "cookie_secure"],
+            Value::Boolean(self.public_origin.starts_with("https://")),
+        )?;
+        set(
+            &mut public,
+            &["http_security", "trusted_proxy_cidrs"],
+            Value::Array(vec![Value::String("127.0.0.1/32".to_owned())]),
+        )?;
+        set(
+            &mut public,
+            &["realtime", "poll_interval_millis"],
+            Value::Integer(self.realtime_poll_interval_millis as i64),
+        )?;
+        set(&mut public, &["runtime_config_file"], Value::String("runtime/admin.toml".to_owned()))?;
         write_toml(directory.join("public.toml"), &public, 0o640)?;
 
         let mut admin = template(include_str!("../../../../ops/config/examples/admin.toml"))?;
-        admin["listener"]["address"] =
-            Value::String(format!("127.0.0.1:{}", self.admin_listener_port));
-        admin["http_security"]["allowed_origins"] =
-            Value::Array(vec![Value::String(self.admin_origin.clone())]);
-        admin["http_security"]["cookie_secure"] =
-            Value::Boolean(self.admin_origin.starts_with("https://"));
-        admin["http_security"]["trusted_proxy_cidrs"] =
-            Value::Array(vec![Value::String("127.0.0.1/32".to_owned())]);
-        admin["runtime_config_file"] = Value::String("runtime/admin.toml".to_owned());
-        admin["worker_config_file"] = Value::String("worker.toml".to_owned());
+        set(
+            &mut admin,
+            &["listener", "address"],
+            Value::String(format!("127.0.0.1:{}", self.admin_listener_port)),
+        )?;
+        set(
+            &mut admin,
+            &["http_security", "allowed_origins"],
+            Value::Array(vec![Value::String(self.admin_origin.clone())]),
+        )?;
+        set(
+            &mut admin,
+            &["http_security", "cookie_secure"],
+            Value::Boolean(self.admin_origin.starts_with("https://")),
+        )?;
+        set(
+            &mut admin,
+            &["http_security", "trusted_proxy_cidrs"],
+            Value::Array(vec![Value::String("127.0.0.1/32".to_owned())]),
+        )?;
+        set(&mut admin, &["runtime_config_file"], Value::String("runtime/admin.toml".to_owned()))?;
+        set(&mut admin, &["worker_config_file"], Value::String("worker.toml".to_owned()))?;
         write_toml(directory.join("admin.toml"), &admin, 0o640)?;
 
         let mut worker = template(include_str!("../../../../ops/config/examples/worker.toml"))?;
-        worker["worker"]["forum"]["public_base_url"] = Value::String(self.public_origin.clone());
-        worker["worker"]["concurrency"] = Value::Integer(i64::from(self.worker_concurrency));
-        worker["worker"]["poll_interval_seconds"] =
-            Value::Integer(self.worker_poll_interval_seconds as i64);
-        worker["worker"]["control"]["enabled"] = Value::Boolean(true);
-        worker["worker"]["control"]["group"] = Value::String(self.control_group.clone());
-        worker["worker"]["control"]["allowed_peer_uids"] =
-            Value::Array(vec![Value::Integer(i64::from(self.control_uid))]);
+        set(
+            &mut worker,
+            &["worker", "forum", "public_base_url"],
+            Value::String(self.public_origin.clone()),
+        )?;
+        set(
+            &mut worker,
+            &["worker", "concurrency"],
+            Value::Integer(i64::from(self.worker_concurrency)),
+        )?;
+        set(
+            &mut worker,
+            &["worker", "poll_interval_seconds"],
+            Value::Integer(self.worker_poll_interval_seconds as i64),
+        )?;
+        set(&mut worker, &["worker", "control", "enabled"], Value::Boolean(true))?;
+        set(
+            &mut worker,
+            &["worker", "control", "group"],
+            Value::String(self.control_group.clone()),
+        )?;
+        set(
+            &mut worker,
+            &["worker", "control", "allowed_peer_uids"],
+            Value::Array(vec![Value::Integer(i64::from(self.control_uid))]),
+        )?;
         // 通用示例的本地联调路径不属于部署配置，防止后续启用邮件时误读主机文件。
-        worker["worker"]["mooglemail"]
+        worker
             .as_table_mut()
+            .and_then(|document| document.get_mut("worker"))
+            .and_then(Value::as_table_mut)
+            .and_then(|worker| worker.get_mut("mooglemail"))
+            .and_then(Value::as_table_mut)
             .ok_or(FirstRunError::InvalidConfig)?
             .remove("keyenv_file");
-        worker["runtime_config_file"] = Value::String("runtime/admin.toml".to_owned());
+        set(&mut worker, &["runtime_config_file"], Value::String("runtime/admin.toml".to_owned()))?;
         if let Some(runtime) = managed_runtime {
             managed::configure_worker(&mut worker, runtime)?;
         }
@@ -276,17 +345,29 @@ impl FirstRunConfig {
         let mut runtime =
             template(include_str!("../../../../ops/config/examples/runtime/admin.toml"))?;
         // 首次排期由公共文件拥有，不能被 runtime 模板中的候选意外接管。
-        runtime["operations"]["schedule"]["managed"] = Value::Boolean(false);
+        set(&mut runtime, &["operations", "schedule", "managed"], Value::Boolean(false))?;
         // 正式 Admin 优先读取 runtime listener，必须与角色文件的 fallback 同步。
-        runtime["listener"]["address"] =
-            Value::String(format!("127.0.0.1:{}", self.admin_listener_port));
-        runtime["metrics"]["enabled"] = Value::Boolean(self.metrics_enabled);
-        runtime["security"]["allowed_origins"] =
-            Value::Array(vec![Value::String(self.admin_origin.clone())]);
-        runtime["security"]["cookie_secure"] =
-            Value::Boolean(self.admin_origin.starts_with("https://"));
-        runtime["security"]["trusted_proxy_cidrs"] =
-            Value::Array(vec![Value::String("127.0.0.1/32".to_owned())]);
+        set(
+            &mut runtime,
+            &["listener", "address"],
+            Value::String(format!("127.0.0.1:{}", self.admin_listener_port)),
+        )?;
+        set(&mut runtime, &["metrics", "enabled"], Value::Boolean(self.metrics_enabled))?;
+        set(
+            &mut runtime,
+            &["security", "allowed_origins"],
+            Value::Array(vec![Value::String(self.admin_origin.clone())]),
+        )?;
+        set(
+            &mut runtime,
+            &["security", "cookie_secure"],
+            Value::Boolean(self.admin_origin.starts_with("https://")),
+        )?;
+        set(
+            &mut runtime,
+            &["security", "trusted_proxy_cidrs"],
+            Value::Array(vec![Value::String("127.0.0.1/32".to_owned())]),
+        )?;
         if let Some(directory) = managed_runtime {
             managed::configure_admin(&mut runtime, directory)?;
         }
@@ -357,6 +438,21 @@ fn valid_origin(value: &str) -> bool {
         && parsed.query().is_none()
         && parsed.fragment().is_none()
         && parsed.origin().ascii_serialization() == value
+}
+
+/// 逐级定位表后写入。`Value` 的下标赋值在缺节/缺键时会 panic，首启向导必须返回稳定的
+/// `InvalidConfig`，而不是把进程（或 HTTP handler）带崩。
+pub(super) fn set(document: &mut Value, path: &[&str], value: Value) -> Result<(), FirstRunError> {
+    let (last, parents) = path.split_last().ok_or(FirstRunError::InvalidConfig)?;
+    let mut current = document;
+    for key in parents {
+        current = current
+            .as_table_mut()
+            .and_then(|table| table.get_mut(*key))
+            .ok_or(FirstRunError::InvalidConfig)?;
+    }
+    current.as_table_mut().ok_or(FirstRunError::InvalidConfig)?.insert((*last).to_owned(), value);
+    Ok(())
 }
 
 fn template(source: &str) -> Result<Value, FirstRunError> {
