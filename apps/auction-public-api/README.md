@@ -12,8 +12,7 @@
 | `web-embed` | 内嵌 Dioxus 版 `target/dx/build/auction-web-public/web/public` 的页面产物；未构建时页面路由返回 503 |
 | `web-solid` | 内嵌 Solid 版 `target/web/public/public` 的页面产物（蕴含 `web-embed`）；未构建时页面路由返回 503 |
 
-本地生成 Solid 产物：先运行 `mise run web-prepare` 安装依赖，再运行 `AUCTION_WEB_STACK=solid mise run web-build`；Public 产物写入 `target/web/public/public`，由 `web-solid` 内嵌。两种内嵌 feature 在产物缺失时页面路由都返回 503。
-
+本地生成 Solid 产物：先运行 `mise run web-prepare` 安装依赖，再运行 `AUCTION_WEB_STACK=solid mise run web-build`；Public 产物写入 `target/web/public/public`，由 `web-solid` 内嵌。
 ## 启动
 
 ```bash
@@ -28,7 +27,7 @@ mise run run-public                                             # 等价的 mise
 4. 有数据库时：连接池、心跳发布（10 秒一次，TTL 30 秒）、按 `realtime.consumer_key` 取得 realtime consumer 所有权（PostgreSQL session advisory lock，重复 key 的第二个实例启动失败），装配读端口、竞价命令、会话、标记与 realtime Hub；装备真实链接解析仅在配置 `equipment_data_key` 时装配，缺少该能力时涉及装备链接的非空目录/详情返回 503。没有数据库时数据库业务端口为空；健康、内嵌页面及配置注入的注册 Bot 名单仍可提供，readiness 为未就绪。
 5. 有数据库时启动 realtime relay：每 `poll_interval_millis`（默认 250ms）扫描 `auction:` 前缀的事件流，转发给本进程的 WebSocket 连接并持久化消费游标。
 
-有数据库时，Public 用共享存储装配寄售目录、本人历史、登记与管理命令，停用后仍可读历史和重放原命令。登记使用本地 URL 校验和装备数据密钥环，后台解析由 Worker 执行。第 4 期另装配 v2 收件端口：`DepositRepository` 与 `DepositCommandService` 提供状态、本人寄件指引、预约签发与代管件撤回，并按 `[consignment]` 的费率、`reservation_ttl_hours` 与每人开放额度构造 `DepositSettings`；寄售激活时用 Credential 域密钥环加解密预约码，缺少当前密钥即拒绝启动。端口与状态见[docs/architecture.md#寄售市场](../../docs/architecture.md#寄售市场)与[docs/contracts/database.md#寄售市场](../../docs/contracts/database.md#寄售市场)。无数据库的状态接口仍报告配置的有效开关和费率，登记未就绪。预览仅供同时启用 `consignment-dev-preview` 与调试断言的构建使用。 [本地寄售市场预览](../../docs/development.md#本地寄售市场预览)
+有数据库时，Public 用共享存储装配寄售目录、本人历史、登记与管理命令，停用后仍可读历史和重放原命令。登记使用本地 URL 校验和装备数据密钥环，后台解析由 Worker 执行。另装配 v2 收件端口：`DepositRepository` 与 `DepositCommandService` 提供状态、本人寄件指引、预约签发与代管件撤回，并按 `[consignment]` 的费率、`reservation_ttl_hours` 与每人开放额度构造 `DepositSettings`；寄售激活时用 Credential 域密钥环加解密预约码，缺少当前密钥即拒绝启动。端口与状态见[docs/architecture.md#寄售市场](../../docs/architecture.md#寄售市场)与[docs/contracts/database.md#寄售市场](../../docs/contracts/database.md#寄售市场)。无数据库的状态接口仍报告配置的有效开关和费率，登记未就绪。预览仅供同时启用 `consignment-dev-preview` 与调试断言的构建使用。 [本地寄售市场预览](../../docs/development.md#本地寄售市场预览)
 
 ## 就绪与退出
 
@@ -47,7 +46,7 @@ mise run run-public                                             # 等价的 mise
 
 分体部署的 unit 示例见 [ops/deploy/systemd/auction-public-api.service.example](../../ops/deploy/systemd/auction-public-api.service.example)，启动顺序与运维流程见[ops/README.md](../../ops/README.md)。
 
-本角色关键段预算只接受 0。二次信号强制非零退出并跳过可选 tracing 刷新；示例 unit 保持 45 秒，配置与外层公式见[ops/config/README.md#排空与停止预算](../../ops/config/README.md#排空与停止预算)。
+本角色关键段预算只接受 0；示例 unit 保持 45 秒，配置与外层公式见[ops/config/README.md#排空与停止预算](../../ops/config/README.md#排空与停止预算)。
 
 
 ## 数据库运行时开关

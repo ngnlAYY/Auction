@@ -44,8 +44,6 @@
 | 新增或改写迁移 | 按[ops/deploy/MIGRATION-DRILL.md](deploy/MIGRATION-DRILL.md)完成迁移演练并留存回执 |
 | 合并到 `main` 前 | 上述项目全部通过；不把未过门禁的依赖族留在窗口内 |
 
-本地 PG18 负载演练尚未建立，见[延后](#延后)；在它落地前，涉及数据库或 HTTP 栈的升级只做评估与准备，不合入。
-
 ## 窗口流程
 
 1. 窗口前 14 天按 [.github/ISSUE_TEMPLATE/dependency-upgrade-window.md](../.github/ISSUE_TEMPLATE/dependency-upgrade-window.md) 建立窗口 issue，填写窗口 ID、拟升级族与冻结核对结果。

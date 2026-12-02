@@ -14,7 +14,7 @@
 
 ### 上下文公开面
 
-`ports/` 与 `services/` 都按限界上下文分目录，`lib.rs` 把两者合并成与上下文同名的公开模块（如 `admin`、`auction`、`core`、`mail`、`settlement`）：只有端口或只有用例的上下文直接导出原模块，两侧都有的由 `merged_contexts!` 合并。公开项只在各上下文 `mod.rs` 的 `pub use` 清单登记一次。装配根和适配器必须以 `<上下文>::<类型>` 路径引用，不得走 `ports::`/`services::` 扁平路径。只有端口的上下文（`lot_watch`、`observability` 等）在 `ports/` 内按需再归组子模块，`lib.rs` 仍以原名字导出（`lot_watch_pm`、`sli` 等），对外路径不变；`src` 下的 `#[path]` 由计数棘轮 `all:#[path]` 阻断。
+`ports/` 与 `services/` 都按限界上下文分目录，`lib.rs` 把两者合并成与上下文同名的公开模块（如 `admin`、`auction`、`core`、`mail`、`settlement`）：只有端口或只有用例的上下文直接导出原模块，两侧都有的由 `merged_contexts!` 合并。公开项只在各上下文 `mod.rs` 的 `pub use` 清单登记一次。装配根和适配器必须以 `<上下文>::<类型>` 路径引用，不得走 `ports::`/`services::` 扁平路径。只有端口的上下文（`lot_watch`、`observability` 等）在 `ports/` 内按需再归组子模块，`lib.rs` 仍以原名字导出（`lot_watch_pm`、`sli` 等），对外路径不变。
 
 ### 端口分组
 
@@ -64,7 +64,7 @@ COD 实收的 reconcile 位置分类以 `services/settlement/fulfillment/collect
 - **Admin**：actor/secret 登录，会话与 CSRF token 以 HMAC 摘要保存，空闲与绝对过期滑动计算；启动时撤销既有 Admin 会话。
 - **运行时开关**：`RuntimeSwitchName`/`RuntimeSwitchCommand` 绑定类型与角色，共用稳定摘要与 CAS/到期规则；`RuntimeSwitches` 保存不可变快照与 TOML 基线。清单与刷新语义见[ops/config/README.md#数据库运行时开关](../../ops/config/README.md#数据库运行时开关)，存储、锁序与到期见[docs/contracts/database.md#运行时行为开关](../../docs/contracts/database.md#运行时行为开关)，操作与回退见[ops/README.md#运行时开关](../../ops/README.md#运行时开关)。
 - **出站通知模板**：模板键闭集、内置默认正文与占位符规则在 `ports/admin/runtime_config/mail_templates`；`ports/mail_templates` 拥有数据库里的修订——`MailTemplateCommand` 定义摘要、原样重放与版本 CAS，`effective_mail_templates` 把每个模板键的最新修订叠加到内置默认正文上，`LiveMailTemplates` 是三个角色共用的进程内快照，`MailTemplateRefreshService` 做单次刷新。模型见[docs/contracts/database.md#出站通知模板](../../docs/contracts/database.md#出站通知模板)。
-- **通知投递约束**：`ports/mail/processing/delivery.rs` 的 `MailNotificationTemplate::binding` 是每个 MoogleMail 通知模板的来源、结果码闭集、登录 key 引用、冻结正文与固定世界的唯一表；存储入队校验、内部履约的资产冲突排除与 MoogleMail 发送前解码都只查这张表。普通（非结算）投递载荷的其余口径由 `ports/mail/processing/delivery_shape.rs` 的 `MailDeliveryShape` 统一判定，三处都调用它而不各写一份：来源 × 操作组合闭集、规范 UUID、附件装备 ID、`external_mail_id` 与 `origin_id` 等来源身份，口径见[docs/guide/mail-flows.md#普通投递载荷口径](../../docs/guide/mail-flows.md#普通投递载荷口径)。表外模板名（含已删除的论坛回执 `forum_auction_notice`）一律失败关闭。装备拒收说明的结果码闭集由 `ports/mail/processing/rejection.rs` 的 `EquipmentRejectionReason::ALL` 派生：过滤器、起拍价解析与入站处理器只产出该枚举，发送端按枚举穷举说明文案；持久化结果码逐字不变，只追加不删除。
+- **通知投递约束**：`ports/mail/processing/delivery.rs` 的 `MailNotificationTemplate::binding` 是每个 MoogleMail 通知模板的来源、结果码闭集、登录 key 引用、冻结正文与固定世界的唯一表；存储入队校验、内部履约的资产冲突排除与 MoogleMail 发送前解码都只查这张表。普通（非结算）投递载荷的其余口径由 `ports/mail/processing/delivery_shape.rs` 的 `MailDeliveryShape` 统一判定，三处都调用它而不各写一份：来源 × 操作组合闭集、规范 UUID、附件装备 ID、`external_mail_id` 与 `origin_id` 等来源身份，口径见[docs/guide/mail-flows.md#普通投递载荷口径](../../docs/guide/mail-flows.md#普通投递载荷口径)。表外模板名一律失败关闭。装备拒收说明的结果码闭集由 `ports/mail/processing/rejection.rs` 的 `EquipmentRejectionReason::ALL` 派生：过滤器、起拍价解析与入站处理器只产出该枚举，发送端按枚举穷举说明文案；持久化结果码逐字不变，只追加不删除。
 
 ## 维护约定
 

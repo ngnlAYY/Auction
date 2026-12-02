@@ -29,15 +29,16 @@
 - 角色文件发现：Public/Worker 先读 `AUCTION_CONFIG_FILE`，未设置时尝试 `ops/config/<角色>.toml`，不存在则用内置默认配置；Admin 另尝试 `auction-config/admin.toml`，仍不存在则进入首次设置。`auction-server` 与 `auction-cli` 用 `--config-dir`，`auction-server` 检测到 `AUCTION_CONFIG_FILE` 会拒绝启动。
 - 除 `AUCTION_CONFIG_FILE` 外不存在环境变量覆盖；数据库运行时开关可覆盖 TOML 基线（见下文）。
 - 已移除的字段不会静默忽略：加载器解析旧键后在校验阶段以可行动说明拒绝（例如 `[worker.delivery] concurrency`）。角色文件只接受该角色实际读取的区块：Public 拒绝 `[worker]`；Admin 拒绝 `[realtime]`；Worker 拒绝 `[listener]`、`[http_security]`、`[realtime]`、`[session]`。错误给出角色、区块与 owner 文档位置，不回显配置值。
+- `common.toml` 的 `[metrics]`、`[readiness]`、`[database_profiles]`、`[database_roles]`、`[backup]`、`[auction]`、`[consignment]`、`[web]` 写成非表（如 `metrics = []`）时解析失败，不会展开为默认值。
 - 解析与校验错误在启动前失败，不回显秘密；文件大小上限 4 MiB（维护凭据 64 KiB）。三个角色必须引用同一 `common_file`、同一 `runtime_config_file`（或全部省略），且数据库目标相同；`auction-cli config check` 联合检查。
 
 ## 敏感文件（`secrets.toml`）
 
 | 组 | 字段与要求 |
 | --- | --- |
-| 数据库 | `[database] host/port/username/password/name`（或兼容的 `database_url`，二者互斥）；`username` 必须是迁移 081 授权的 `auction_runtime`，不得使用 owner 或维护账号 |
+| 数据库 | `[database] host/port/username/password/name`（或兼容的 `database_url`，二者互斥；URL 的路径库名与 `dbname`、授权段端口与 `port` 查询参数同时出现且取值不同则拒绝，`user` 查询参数优先于 userinfo）；`username` 必须是迁移 081 授权的 `auction_runtime`，不得使用 owner 或维护账号 |
 | Admin 登录 | `admin_actor`、`admin_secret` 成对；既有 secret 16–4096 字节可加载，首次设置要求 ≥32 字节 |
-| 数据密钥 | `equipment/user_login/credential/mail_diagnostics` 四组 `*_data_key_id` 与 `*_data_key`（32 字节标准 Base64，`openssl rand -base64 32`），标识与材料成对、各组不复用；`*_previous_data_keys` 为 `id`/`key`/`retired_at` 数组，保留期 `retired_at + 12 个月`；三角色必须一致 |
+| 数据密钥 | `equipment/user_login/credential/mail_diagnostics` 四组 `*_data_key_id` 与 `*_data_key`（32 字节标准 Base64，`openssl rand -base64 32`），标识与材料成对、各组不复用（寄售处置证明签名密钥同样参与跨用途唯一检查）；`*_previous_data_keys` 为 `id`/`key`/`retired_at` 数组，旧密钥的 ID 与材料在域内不得与当前密钥或其他旧密钥重复，保留期 `retired_at + 12 个月`；三角色必须一致 |
 | 外部 Cookie | `mooglemail_cookie`、`ehentai_cookie`（不使用数据库凭据时） |
 | OTLP | `public/admin/worker_otlp_headers` |
 | 打卡与告警 | `backup_heartbeat_success_url`/`failure_url`（各自可选）、`worker_heartbeat_url`（默认空即关闭）、`operations_alert_webhook_url`（webhook 启用时必填）；只接受无 userinfo/fragment 的 HTTPS URL，`config check` 校验且不回显 |
@@ -144,7 +145,7 @@
 | --- | --- | --- |
 | `enabled` | `false` | true 时 `age_recipient`、`endpoint`、`bucket` 与成对 R2 凭据必填 |
 | `age_recipient` | `""` | age 原生 X25519 公钥（62 字节，`age1` 前缀）；不提供私钥或口令字段 |
-| `endpoint` / `bucket` / `prefix` | `""` | HTTPS 根地址无 userinfo/query/fragment；bucket 3–63 字节小写字母数字连字符；prefix ≤512 字节、无首尾斜杠、空段或 `..` |
+| `endpoint` / `bucket` / `prefix` | `""` | HTTPS 根地址（原文须以 `https://` 开头）无 userinfo/query/fragment；bucket 3–63 字节小写字母数字连字符；prefix ≤512 字节、无首尾斜杠、空段或 `..` |
 
 `auction-cli wal upload` 复用同一目的地、`prefix` 与凭据：WAL 段为 `<prefix>/wal/<段名>.zst.age`，基础备份为 `<prefix>/base/<备份 ID>/`；WAL 归档与基础备份命令不读配置，用 `--recipient` 传入同一公钥，改公钥须同步两处。凭据由 `SecretString` 保存、只经显式 getter 交给适配器；`config check`/`config show` 只输出 enabled 与是否配置，绝不输出值。轮换令牌不改变待上传身份；换公钥或目的地后哈希不匹配的旧项保留并记 `pending_destination_changed`。见[ops/deploy/RECOVERY.md#wal-归档与时间点恢复](../deploy/RECOVERY.md#wal-归档与时间点恢复)。
 
@@ -158,7 +159,7 @@
 
 | 区块 | 用途 |
 | --- | --- |
-| `[listener]` | `mode = "tcp"`（`address`，默认 Public 8090、Admin 8091）或 `"unix"`（运行目录、socket 路径、组）；Unix 运行目录须归 root 或运行账号、禁止 group/other 写入、无符号链接 |
+| `[listener]` | `mode = "tcp"`（`address`，默认 Public 8090、Admin 8091）或 `"unix"`（运行目录、socket 路径、组）；路径为规范绝对路径且不以 `/` 结尾，socket 路径直接位于运行目录下、不超过 100 字节；Unix 运行目录须归 root 或运行账号、禁止 group/other 写入、无符号链接 |
 | `[http_security]` | origin allowlist（≤16 个精确 origin）、登录/写请求限流、匿名读限流与并发（仅 Public，IPv6 按 /64）、免登录非寄售登记每来源每小时的新命令上限 `anonymous_listing_rate_limit`（已入账命令的原样重试不计入；只有 Public 生效，Admin 读取并校验范围但不使用；默认 3，范围 1–1000，IPv6 按 /64，按可信代理解析的来源计数，与写请求限流独立）、`cookie_secure`（生产必须 true）、请求超时、`trusted_proxy_cidrs`（≤64）、`trusted_unix_proxy` |
 | `[session]` | Public `max_public_sessions`（默认 10，满额注销最久未活动会话）；Admin `idle_ttl_seconds`（默认 900，人工活动或通过守卫的写入推进空闲截止）与 `absolute_ttl_seconds`（默认 28800，自登录起算）。GET 只校验会话。Admin 角色文件写 `max_public_sessions` 会被拒绝 |
 | `[tracing]` | OTLP/HTTP 导出（开关、endpoint、批量与超时、队列容量、采样百万分率） |
@@ -306,7 +307,7 @@ Worker 新路径在首次停止时关闭入口，立即取消未登记交接的�
 
 公共文件 `[database_profiles] mode` 为 `profiled`（默认）或 `legacy`；未知模式解析拒绝，连接参数只在建连时应用、修改须重启（受停机门禁，不接入在线开关）。`profiled` 按用途枚举设置 `application_name`（`auction-public/admin/worker`，CLI 见[apps/auction-cli/README.md#数据库连接用途](../../apps/auction-cli/README.md#数据库连接用途)）；关闭服务超时时只设名称并沿用 30 秒 acquire。`legacy` 固定池上限 16、acquire 30 秒，不设名称或会话参数。两种模式都保留池指标与事务观测，指标关闭不改变业务结果。
 
-每个角色文件有 `[database_pool]`：`max_connections` 默认 16（物理池总上限，含长期 owner；Public 预留 1、Admin 0、Worker 按最坏情况 3——邮件、论坛与 LISTEN，扣除后至少剩 1 个普通连接）；`timeouts_enabled` 默认 false（与 legacy 同开会失败）；`acquire/statement/lock_timeout_millis` 无隐式默认，启用时须全部显式填写（候选 2000/5000/1000 不是默认开启值；范围 1–120000ms，lock 须短于 statement）；acquire 时限覆盖一次取连接的全程，含进程内普通业务配额（及出价队列配额）的等待与物理池取连接，配额饱和时到期按池超时失败，readiness 与长期 owner 的保留位不等配额；Public/Admin 的 acquire 必须严格短于有效 HTTP `request_timeout`（不保证多语句总耗时小于该期限）；`idle_in_transaction_session_timeout_millis` 默认 0（0–3600000），非零可能产生 `25P03`，审计失败分类有意把它归为 unknown，可能粘滞阻断 readiness，启用须用户另行决定。
+每个角色文件有 `[database_pool]`：`max_connections` 默认 16（物理池总上限，含长期 owner；Public 预留 1、Admin 0、Worker 预留 8——长期 owner 3（邮件、论坛与 LISTEN）、关键循环 4、readiness 探针 1，须严格大于预留数以至少剩 1 个普通连接；`legacy` 模式要求该值恰为 16）；`timeouts_enabled` 默认 false（与 legacy 同开会失败）；`acquire/statement/lock_timeout_millis` 无隐式默认，启用时须全部显式填写（候选 2000/5000/1000 不是默认开启值；范围 1–120000ms，lock 须短于 statement）；acquire 时限覆盖一次取连接的全程，含进程内普通业务配额（及出价队列配额）的等待与物理池取连接，配额饱和时到期按池超时失败，readiness 与长期 owner 的保留位不等配额；Public/Admin 的 acquire 必须严格短于有效 HTTP `request_timeout`（不保证多语句总耗时小于该期限）；`idle_in_transaction_session_timeout_millis` 默认 0（0–3600000），非零可能产生 `25P03`，审计失败分类有意把它归为 unknown，可能粘滞阻断 readiness，启用须用户另行决定。
 
 服务超时仅在以下条件全部满足后由用户启用：审计分类就绪已部署；观察完整 Final 与结算周期且差异仅在预期瞬时类别；三角色有效 readiness 为 `classified`；指标可采集。回退顺序为先关闭服务超时并重启，再考虑切回旧模式。
 
@@ -314,7 +315,7 @@ Worker 新路径在首次停止时关闭入口，立即取消未登记交接的�
 
 部署预算在 `[database_profiles.budget]`（规划声明）：`max_connections = 100`、`superuser_reserved_connections = 3`、`reserved_connections = 0`（reserve 待用户核实线上）、`max_concurrent_cli = 2`（只声明并行预算）、`external_reserved_connections = 8`（独立 guard、外部备份、exporter 与人工会话）。`config check` 汇总三角色池上限加 CLI 池与外部预留，与扣除 reserve 后的普通连接上限比较；profiled 超预算失败，legacy 只展示。每增加实例都要另计服务池。
 
-按默认值：三角色服务池 3 × 16 = 48（扣除长期预留后的普通连接 Public 15、Admin 16、Worker 最坏 13），维护池 2 × 4 = 8，外部预留 8，计划合计 64；普通连接上限 100 − 3 − 0 = 97，未分配余量 33。输出的 `database_budget` 只是声明值，不执行 `SHOW`、不证明线上实际 reserve；并行 CLI 是操作约束而非跨进程信号量，备份池与 `pg_dump`、重建 guard 与迁移池可能重叠，SQLx 借出并发也不等于物理池容量。增加实例、并行维护或 exporter 前重新核对。
+按默认值：三角色服务池 3 × 16 = 48（`config check` 报告的普通连接，扣除长期 owner 与 readiness 探针后：Public 14、Admin 15、Worker 最坏 12），维护池 2 × 4 = 8，外部预留 8，计划合计 64；普通连接上限 100 − 3 − 0 = 97，未分配余量 33。输出的 `database_budget` 只是声明值，不执行 `SHOW`、不证明线上实际 reserve；并行 CLI 是操作约束而非跨进程信号量，备份池与 `pg_dump`、重建 guard 与迁移池可能重叠，SQLx 借出并发也不等于物理池容量。增加实例、并行维护或 exporter 前重新核对。
 
 ### 数据库账号分工
 

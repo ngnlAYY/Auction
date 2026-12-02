@@ -247,7 +247,7 @@ Public/Admin 的 `/metrics` 默认拒绝任意来源携带 `Forwarded`、任何 
 | --- | --- | --- |
 | GET / POST / DELETE | `/api/v1/admin/session` | 读取会话 / Basic 认证登录（actor:secret）/ 退出。GET 和 POST 接受可选的 `include=server_time`，其他取值、重复参数或未知查询键返回 400 `invalid_query` |
 | POST | `/api/v1/admin/session/activity` | 上报人工活动并续期。空请求体，无需 `Content-Type`，使用 Admin 写入限流，成功时返回带 `server_time` 的会话 DTO。无需 `command_id`，不追加审计 |
-| GET | `/api/v1/admin/dashboard` | 仪表盘聚合快照（健康、Worker、进程、邮件、外部账号、realtime、凭据、投递、履约、恢复、告警、资产对账）。查询参数只有可选的 `include`，且只接受 `collection_wait`：其他取值（含空值、大小写不同与逗号列表）为 400 `invalid_query`（附加字段无效），重复出现或其他查询键为 400 `invalid_query`（查询参数无效）。不带 `include` 时保持已发布的字段集合与口径，已打开的旧页面照常解码（兼容规则见[crates/auction-contracts/README.md#变更规则](../../crates/auction-contracts/README.md#变更规则)）：履约分区含可推进积压（`pending`）、受阻、失败、人工核对、等待买家付款与等待前置分类，已寄出、只等收件人领取的 Send 义务仍计入 `pending` 与 `oldest_backlog_age_seconds` 并参与分区降级，不评估长期未领取；`reconciliation` 分区各 world 只含缺失件数 `custody_missing_count` 与待付缺口 `solvency_shortfall_credits`。带 `include=collection_wait`（Admin 页面始终携带）时：履约分区按等待领取口径，已寄出的 Send 义务不计入 `pending`、积压年龄与 `fulfillment_backlog`，单列“等待领取”分组——总等待数 `awaiting_collection`、其中最近一次 Sent 读取失败的 `awaiting_collection_unreadable`、按投递完成时刻计的 `oldest_awaiting_collection_age_seconds`、按 Admin 生效的告警策略阈值计的超期件数 `collection_overdue_count`（大于 0 时分区降级，与 `fulfillment_collection_overdue` 告警同一计数），以及与之同一只读快照的长期未领取清单 `collection_overdue_items`：只列寄出时长达到阈值的等待领取，寄出最早优先，最多 20 条，每项含 `obligation_id`、`obligation_kind`（`seller_payout`/`buyer_refund`/`unsold_return`/`withdrawn_return`/`winner_equipment_handoff`）、场次 `world` 与 `auction_sequence`、`lot_number`（分类内编号，与 `equipment_category` 组成拍品代码）、`equipment_category`、`equipment_name`、收件人 `recipient`、寄出时刻 `sent_at`、已等待秒数 `age_seconds` 与 `last_read_failed`（最近一次 Sent 读取失败；`false` 只表示没有记录读取失败）；没有告警策略时不评估超期，计数为 0、清单为空；COD/载体付款仍按等待买家付款口径；原投递本轮的系统退件已被恢复流程消费（交付被退回、恢复记录当前退件指向已消费的本义务退件，常见于 Take 已完成、Admin 尚未确认 `equipment_recovered`）的义务不计入等待领取、超期件数与清单，也不回落 `pending`，由恢复流程承担；`reconciliation` 分区各 world 追加只展示、不参与降级的在途装备件数 `custody_in_transit_count` 与在途货款/退款笔数和金额 `solvency_in_transit_count`/`solvency_in_transit_credits`。回滚到不认识该参数的服务端后，新页面这次读取为 400 `invalid_query`，按构建号提示刷新后恢复。两种投影共有：审计失败计数汇总 Public、Admin 与 Worker 的有效心跳，`missing_services` 标记缺测角色；凭据分区的活跃数是数据库记录，`restart_required` 为 `true` 表示 Worker 待重启，为 `null` 表示无法确认。`realtime.failure.oldest_at` 是未解决失败的最早发生时刻，无未解决失败时为 `null`。告警分区含 Webhook 待重试/发送中/失败/人工核对计数；对账报告缺失时 `reconciliation` 为 `unknown`；`external_accounts` 分区只在 Worker control 快照不可用时为 `unknown`，否则含忙碌时长、请求门等待、维护轮次与论坛状态，并嵌套 `pollers`/`credentials` 投影（各自带 `available|unavailable`），缺失的投影不冒充空列表；Admin 页面默认每 30 秒自动轮询（`poll=0` 关闭，10/30/60 秒可选） |
+| GET | `/api/v1/admin/dashboard` | 仪表盘聚合快照（健康、Worker、进程、邮件、外部账号、realtime、凭据、投递、履约、恢复、告警、资产对账）。查询参数只有可选的 `include`，且只接受 `collection_wait`：其他取值（含空值、大小写不同与逗号列表）为 400 `invalid_query`（附加字段无效），重复出现或其他查询键为 400 `invalid_query`（查询参数无效）。不带 `include` 时保持已发布的字段集合与口径，已打开的旧页面照常解码（兼容规则见[crates/auction-contracts/README.md#变更规则](../../crates/auction-contracts/README.md#变更规则)）：履约分区含可推进积压（`pending`）、受阻、失败、人工核对、等待买家付款与等待前置分类，已寄出、只等收件人领取的 Send 义务仍计入 `pending` 与 `oldest_backlog_age_seconds` 并参与分区降级，不评估长期未领取；`reconciliation` 分区各 world 只含缺失件数 `custody_missing_count` 与待付缺口 `solvency_shortfall_credits`。带 `include=collection_wait`（Admin 页面始终携带）时：履约分区按等待领取口径，已寄出的 Send 义务不计入 `pending`、积压年龄与 `fulfillment_backlog`，单列“等待领取”分组——总等待数 `awaiting_collection`、其中最近一次 Sent 读取失败的 `awaiting_collection_unreadable`、按投递完成时刻计的 `oldest_awaiting_collection_age_seconds`、按 Admin 生效的告警策略阈值计的超期件数 `collection_overdue_count`（大于 0 时分区降级，与 `fulfillment_collection_overdue` 告警同一计数），以及与之同一只读快照的长期未领取清单 `collection_overdue_items`：只列寄出时长达到阈值的等待领取，寄出最早优先，最多 20 条，每项含 `obligation_id`、`obligation_kind`（`seller_payout`/`buyer_refund`/`unsold_return`/`withdrawn_return`/`winner_equipment_handoff`）、场次 `world` 与 `auction_sequence`、`lot_number`（分类内编号，与 `equipment_category` 组成拍品代码）、`equipment_category`、`equipment_name`、收件人 `recipient`、寄出时刻 `sent_at`、已等待秒数 `age_seconds` 与 `last_read_failed`（最近一次 Sent 读取失败；`false` 只表示没有记录读取失败）；没有告警策略时不评估超期，计数为 0、清单为空；COD/载体付款仍按等待买家付款口径；原投递本轮的系统退件已被恢复流程消费（交付被退回、恢复记录当前退件指向已消费的本义务退件，常见于 Take 已完成、Admin 尚未确认 `equipment_recovered`）的义务不计入等待领取、超期件数与清单，也不回落 `pending`，由恢复流程承担；`reconciliation` 分区各 world 追加只展示、不参与降级的在途装备件数 `custody_in_transit_count` 与在途货款/退款笔数和金额 `solvency_in_transit_count`/`solvency_in_transit_credits`。回滚到不认识该参数的服务端后，新页面这次读取为 400 `invalid_query`，按构建号提示刷新后恢复。两种投影共有：审计失败计数汇总 Public、Admin 与 Worker 的有效心跳，`missing_services` 标记缺测角色；凭据分区的活跃数是数据库记录，`restart_required` 为 `true` 表示 Worker 待重启，为 `null` 表示无法确认。`realtime.failure.oldest_at` 是未解决失败的最早发生时刻，无未解决失败时为 `null`。告警分区含 Webhook 待重试/发送中/失败/人工核对计数；对账报告缺失，或无差异但任一报告年龄达到 24 小时（与 `ReconciliationStale` 告警同一阈值）时，`reconciliation` 为 `unknown`（后者 `error_code` 为 `reconciliation_report_stale`）；`external_accounts` 分区只在 Worker control 快照不可用时为 `unknown`，否则含忙碌时长、请求门等待、维护轮次与论坛状态，并嵌套 `pollers`/`credentials` 投影（各自带 `available|unavailable`），缺失的投影不冒充空列表；Admin 页面默认每 30 秒自动轮询（`poll=0` 关闭，10/30/60 秒可选） |
 | GET | `/api/v1/admin/alerts` | 告警台列表（`status` 为 `active`、`resolved` 或 `all`，默认 `active`；`source`；`page`、`page_size` ≤100）。`total` 只计所选状态，`active_total`/`resolved_total` 是不随状态筛选变化的两类计数。缺省投影返回来源、范围、首次/最近时间、计数、确认/静默投影与处置手册锚点 `runbook_anchor`。`include=incident_generation` 追加事件代数，详见[告警处置](#告警处置) |
 | GET | `/api/v1/admin/alerts/webhooks` | 最近 webhook 投递安全投影（`limit` 1–100，默认 50）。返回状态、kind/source/scope、尝试次数、下次尝试/发送/完成时间与失败码。`manual_reconcile` 条目在发送租约到期后保留 `sending_at`，显式记录未知结果时该字段为 `null`。两种情况均返回 `completed_at` 与 `failure_code: "outcome_unknown"`，且 `next_attempt_at` 为 `null`。响应不含冻结 JSON、收件人或凭据 |
 | POST | `/api/v1/admin/alerts/{alert_id}/acknowledge` | 确认告警并追加操作者事实，详见[告警处置](#告警处置) |
@@ -265,7 +265,7 @@ Public/Admin 的 `/metrics` 默认拒绝任意来源携带 `Forwarded`、任何 
 | GET | `/api/v1/admin/auctions/{auction_id}/lots` | lot 列表（`page`、`page_size`）；响应头 `x-auction-capability-manual-intake` 声明手工录入是否可用 |
 | PATCH | `/api/v1/admin/lots/{lot_id}` | 草稿 lot：`withdraw` 撤下或 `set_start_price` 修改起拍价。新起拍价须为 1–1,000,000,000 Credits；超界为 `400 invalid_lot_command` |
 | GET | `/api/v1/admin/lots/{lot_id}/proxy-events` | 代理事件历史（`page`、`page_size`、`cursor`） |
-| POST | `/api/v1/admin/worlds/{world_id}/auction-intake/items` | 手工录入装备到该世界当前接收投稿的 Draft 或 Preview 场次。起拍价须为 1–1,000,000,000 Credits；超界为 `400 invalid_auction_intake`。无接收目标或尚未到冻结的最早收件时刻时返回 `409 auction_intake_unavailable`；`source_kind=url` 的装备页面由 Worker control 代为读取，Worker 不可用或装备页暂时读不到（Bot 战斗中、远端限流、同账号忙碌窗口）时返回 `503 equipment_source_unavailable`，外部访问暂停时返回 `409 external_access_paused` |
+| POST | `/api/v1/admin/worlds/{world_id}/auction-intake/items` | 手工录入装备到该世界当前接收投稿的 Draft 或 Preview 场次。起拍价须为 1–1,000,000,000 Credits；超界为 `400 invalid_auction_intake`。无接收目标或尚未到冻结的最早收件时刻时返回 `409 auction_intake_unavailable`；`source_kind=url` 的装备页面由 Worker control 代为读取，Worker 不可用或装备页暂时读不到（Bot 战斗中、远端限流、同账号忙碌窗口）时返回 `503 equipment_source_unavailable`，外部访问暂停时返回 `409 external_access_paused`；目标场次状态不允许当前写入（含唯一键冲突）时返回 `409 invalid_auction_state` |
 | GET | `/api/v1/admin/forum/sync-status` | 论坛同步状态 |
 | GET | `/api/v1/admin/auctions/{auction_id}/forum` | 该场论坛主题与诊断的本地安全投影；刷新不请求论坛，也不触发或授权重写 |
 | GET | `/api/v1/admin/auctions/{auction_id}/settlement-report` | 结算报告。逐件明细中只用于展示的累计领先时长 `leader_held_nanos` 为非负 `i64` 纳秒数，可能超过 JavaScript 安全整数上限。Rust 按整数精确截断 |
@@ -307,7 +307,7 @@ Public/Admin 的 `/metrics` 默认拒绝任意来源携带 `Forwarded`、任何 
 | GET | `/api/v1/admin/renames` | 改名历史（`user_id`、`name`、`page`、`page_size`） |
 | POST | `/api/v1/admin/renames/{rename_id}/revert` | 回滚改名 |
 | GET / POST / PATCH / DELETE | `/api/v1/admin/credentials` | 凭据列表（`kind`、`world`、`status`、`page`、`page_size`）/ 录入 Cookie 或以论坛账号密码获取并提取游戏 CK / 改名或启停 / 删除 |
-| POST | `/api/v1/admin/credentials/{credential_id}/check` | 在线校验凭据；邮件 Cookie 经 Worker control 由 Worker 执行，Worker 不可用时返回 `503 credential_check_unavailable` |
+| POST | `/api/v1/admin/credentials/{credential_id}/check` | 在线校验凭据；邮件 Cookie 经 Worker control 由 Worker 执行，Worker 不可用时返回 `503 credential_check_unavailable`；路径 ID 不是规范小写非零 UUID 或含百分号编码时为 `400 invalid_credential_id`（在认证、限流、Origin 与 CSRF 之后判定） |
 | GET | `/api/v1/admin/audit` | 审计记录（`actor`、`actor_type`、`action`、`entity`、`source`、`result`、`request_id`、`occurred_from`、`occurred_to`、`page`、`page_size`、`cursor`、`before_time`、`before_id`） |
 
 结算退件详情保留历史事件的迁移来源。迁移 `000114` 补建案件的 `opened.details` 为 `{"backfilled":true}`，迁移 `000123` 修复案件绑定的 `recheck_rebound.details` 为 `{"migration":123,"backfill_orphan_ordering_repaired":true}`。两种细节对象各自只接受列出的键和值。
@@ -395,7 +395,7 @@ Worker 实际值应核对其指标，不能把 Admin 显示的数据库意图当
 
 ## 寄售市场
 
-表内路径相对于 `/api/v1`。前三期提供登记、解析、展示、本人管理与运营下架，正式制品的服务开关保持关闭。状态接口中的 `accepts_mail` 和 `purchasable` 均为 `false`。购买、寄入激活、成交查询、重列、重新核验与恢复接口在本期均走未知 API 的 404。
+表内路径相对于 `/api/v1`。本表为登记、解析、展示、本人管理与运营下架；购买、寄入激活、成交查询、重列、重新核验与恢复接口在下文 v2 API 与其后各节，路由已挂载，同样受服务开关约束，正式制品的服务开关保持关闭。状态接口中的 `accepts_mail` 取两个世界邮件就绪的并集，`purchasable` 在购买验证器签收清单仍全为 `false` 时恒为 `false`。
 
 ### API
 
@@ -418,7 +418,7 @@ Worker 实际值应核对其指标，不能把 Admin 显示的数据库意图当
 
 `ListingSummary` 与 v2 `ListingSummaryV2` 带 `seller_verified`：免登录挂单为 `false`，`seller_name` 是登记人自填的游戏角色名，目录、详情与购买确认页标注“卖家自填、未验证”。Admin `AdminListing` 与 `AdminListingV2` 的 `seller_user_id` 是必有键的可空 UUID，免登录挂单为 `null`，此时 `seller_name` 就是自填游戏角色名（公开与 Admin 读取都取 `COALESCE(seller_game_name, 账户用户名)`，不另设字段），Admin 页面标注“卖家自填、未验证”。免登录挂单不能改价，只能由同名（不区分大小写）的已登录账户经 v2 撤回；v1 本人列表、详情与撤回只认账户挂单。
 
-旧接口（本表 `GET /me/consignment/listings*` 与 `GET /admin/consignment/listings*`）不返回旧解码器无法表达的挂单（代管态与第 4 期起的新原因），总数同一过滤，对应详情为 `404 listing_not_found`。
+旧接口（本表 `GET /me/consignment/listings*` 与 `GET /admin/consignment/listings*`）不返回旧解码器无法表达的挂单（代管态与已售出、已交付撤回、赛季关闭、确认丢失等新原因），总数同一过滤，对应详情为 `404 listing_not_found`。
 
 能力接口始终公告有效开关与配置费率 `fee_bps`。开启时，登记就绪读取失败或耗尽 1 秒预算仍返回 200，标记未就绪。外层请求预算先耗尽时返回 `504 timeout`。登记世界必须在准入列表内并处于启用、可用状态。第三方解析结果由本人视图给出安全原因，目录接口只报告本站读取结果。
 
@@ -432,7 +432,7 @@ v1 的改价、撤回与 Admin 下架对已进入代管的挂单（`deposit_acce
 | --- | --- | --- |
 | `GET /consignment/status` | 匿名，无参数 | `200 ConsignmentStatus`，含 `enabled,registration_ready,registration_modes,registration_worlds,fee_bps,min_price,max_price,accepts_mail,purchasable,worlds`。未装配读端口为 `503 consignment_unavailable` |
 | `GET /me/consignment/listings` | 本人。可选 `world,mode,state,page,page_size`；`state` 取有效态闭集，在 v1 的六种之外增加 `deposit_accepted,available,sale_pending,held_off_market,withdrawal_pending` | `200 ListingPage<OwnedListingV2>`，含代管态、`generation`（取得后才有）与服务端允许动作 `allowed_actions`。本人视图的 `held_off_market` 的 `hold_id` 恒为 `null`；只有 position 处于 `awaiting_take`（已接受未取得）的在库下架件可没有 `generation`，本人视图不带 position 状态，以运营止售近似，其余原因必须有。另带必有可空的 `position_id`（从未代管为 `null`）与 `loss_case_id`（该 position 没有损失案件为 `null`；有案件时 `position_id` 必有，本人详情据此链接损失回执页）。行与 `total` 同一快照，不做 v1 的可表达性过滤。寄售停用后仍可读本人历史。未装配读端口为 `503 consignment_unavailable` |
-| `GET /me/consignment/listings/{listing_id}` | 本人。路径挂单 UUID | `200 OwnedListingV2`。非本人或不存在同样为 `404 listing_not_found`。`allowed_actions` 是服务端此刻可执行动作的子集：未代管态按 v1 命令给出 `reprice,withdraw`（待寄另有 `issue_reservation`）；代管态（`deposit_accepted,available,held_off_market`）只给 `withdraw`，已登记撤回意愿后为空；第 5 期不对代管态给 `reprice`，也不给 `relist`；`sale_pending,withdrawal_pending` 与终态为空。响应不含预约码、装备 key 或原信正文 |
+| `GET /me/consignment/listings/{listing_id}` | 本人。路径挂单 UUID | `200 OwnedListingV2`。非本人或不存在同样为 `404 listing_not_found`。`allowed_actions` 是服务端此刻可执行动作的子集：未代管态按 v1 命令给出 `reprice,withdraw`（待寄另有 `issue_reservation`）；代管态（`deposit_accepted,available,held_off_market`）在 position 仍处于待取、代管或对账阶段时给 `withdraw`，已登记撤回意愿后为空；不对代管态给 `reprice`；`held_off_market` 在重列前置条件满足、无有效止售且原因不是 `operations_hold` 时另给 `relist`；`sale_pending,withdrawal_pending` 与终态为空；卖家未经站内账户登记（免登录挂单）时只保留 `withdraw`。响应不含预约码、装备 key 或原信正文 |
 | `GET /admin/consignment/listings` | Admin 会话。可选 `world,mode,state,seller_user_id,page,page_size`，`state` 同上 | `200 ListingPage<AdminListingV2>`。`listing.allowed_actions` 恒空；`admin_actions` 取 `delist`（无有效止售时）或 `release_hold`（在库下架态且有有效止售时），`hold` 带 `hold_id,set_at`（`hold_id` 只在 Admin 视图展示，且只出现在在库下架态；无 `generation` 的在库下架件要求 position 为 `awaiting_take`），`position` 带 position 状态、版本与 `generation`。读取不受寄售开关影响 |
 | `GET /admin/consignment/listings/{listing_id}` | Admin 会话。路径挂单 UUID | `200 AdminListingDetailV2`，`record` 同上，碰撞规则同 v1 详情。不存在为 `404 listing_not_found` |
 | `GET /me/consignment/listings/{listing_id}/deposit-instructions` | 本人。路径挂单 UUID | 有效预约为 `200 active`，带世界、Bot、主题、正文、预约 ID 与截止；无预约为 `200 none`，不含秘密。软关闭时停止首次接受并返回 `404 consignment_disabled`（指引无意义）；非本人或不存在为 `404 listing_not_found` |
@@ -520,7 +520,7 @@ v1 的改价、撤回与 Admin 下架对已进入代管的挂单（`deposit_acce
 
 `listing_id` 必须是单个带连字符的小写非零 UUID 段。批准路径有内嵌资源时返回对应站点的 SPA 入口，缺资源返回 503，未知路径返回 404。`/api/…` 只提供 API 响应。首次设置不提供表内的页面或寄售 API。尾斜杠按既有约定规范化，见[浏览器页面](#浏览器页面)。
 
-服务开关不改变浏览器入口响应。挂单页面只有 Solid 版提供。两个 v2 直达页（Public 的寄件指引与 Admin 的隔离详情）同样只有 Solid 提供：Rust 版没有对应页面，Public 进入后按未匹配路径回到拍卖看板，Admin 显示本站未匹配面板。Dioxus Public 按未匹配路径回到拍卖看板，Dioxus Admin 显示本站未匹配面板。Solid Public 按状态接口结果显示导航和登记能力，关闭时目录、登记和公开详情显示关闭状态，本人页面仍可在认证后直达。认证后的 Solid Admin 可直达列表、详情与隔离查询历史。前三期 Solid Admin 暂无可用的服务开关投影，寄售菜单常显，页面按 API 结果显示，第 8 期正式启用时将接入能力投影并在服务关闭时隐藏菜单。
+服务开关不改变浏览器入口响应。挂单页面只有 Solid 版提供。两个 v2 直达页（Public 的寄件指引与 Admin 的隔离详情）同样只有 Solid 提供：Rust 版没有对应页面，Public 进入后按未匹配路径回到拍卖看板，Admin 显示本站未匹配面板。Solid Public 按状态接口结果显示导航和登记能力，关闭时目录、登记和公开详情显示关闭状态，本人页面仍可在认证后直达。认证后的 Solid Admin 可直达列表、详情与隔离查询历史。Solid Admin 目前没有服务开关投影，寄售菜单常显，页面按 API 结果显示，服务关闭时菜单不隐藏。
 
 ## 首次设置（auction-setup）
 
@@ -552,7 +552,7 @@ Public/Admin/Worker 可在业务 listener、control socket 之外启用独立出
 | --- | --- | --- |
 | GET | `/v1/health/live` | 存活 |
 | GET | `/v1/health/ready` | 调度运行时已开始服务且未排空，并且数据库就绪探针（与 Public/Admin `/health/ready` 同一判定）通过；无数据库骨架只看进程状态 |
-| GET | `/v1/status` | 版本与轮询器数量等安全状态 |
+| GET | `/v1/status` | 版本与轮询器数量等安全状态；`ready` 与 `/v1/health/ready` 同一判定（进程服务中且数据库就绪探针通过） |
 | GET | `/v1/mail/progress` | 各邮箱轮询进度 |
 | GET | `/v1/external-accounts` | Worker 进程内外部账号快照（邮件忙碌与时长、请求门等待次数/累计秒、请求/成功/失败时间、论坛请求与写入未知、维护轮次状态）；未装配时返回 `503 capability_unavailable`，不含凭据、Cookie、URL 或页面正文 |
 | POST | `/v1/mail/polls:trigger` | 触发一次邮件轮询 |

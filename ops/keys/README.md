@@ -49,7 +49,7 @@
 
    同样形状的数组：`user_login_previous_data_keys`、`credential_previous_data_keys`、`mail_diagnostics_previous_data_keys`。
 
-3. **三角色同时更新**并 `auction-cli config check --strict`。该检查会拒绝成对缺失、未知字段、非法 key ID、重复 key ID、与当前密钥冲突以及未来的 `retired_at`。
+3. **三角色同时更新**并 `auction-cli config check --strict`。该检查会拒绝成对缺失、未知字段、非法 key ID、重复 key ID、与当前密钥冲突、旧密钥材料与当前或其他旧密钥重复、跨域或与处置证明签名密钥复用标识或材料，以及未来的 `retired_at`。
 4. **核对状态**：`auction-cli keys status --strict`。任一信封仍引用未配置的 key ID 时该命令以非零退出。
 5. **离线重加密**：先演练，再写入。
 
@@ -80,7 +80,7 @@
 
 - `retain_until` 恒等于 `retired_at + 12 个月`（`DATA_KEY_RETENTION_MONTHS`），与最长备份保留期一致；配置不提供更短的覆盖值。
 - 旧密钥在 12 个月内**必须**保留在密钥环中，即使数据库已无引用：备份与恢复可能带回旧信封，PITR 后仍需要它解密。
-- `auction-cli keys status` 会列出每个旧 key 的 `retired_at`、`retain_until`、`still_referenced` 与 `removable`。只有 `removable = true`（超过保留期且无引用）才允许从配置删除。
+- `auction-cli keys status` 会列出每个旧 key 的 `retired_at`、`retain_until`、`still_referenced` 与 `removable`。只有 `removable = true`（超过保留期且无引用）才允许从配置删除；`retain_until` 只是下限，备份保留期从各份备份的创建时刻起算，删除前还须确认没有仍需该旧密钥解密的未到期备份。
 - `--strict` 在两种情况下失败：存在引用未配置 key ID 的信封；或已过保留期却仍有引用的旧 key。第二种情况必须先完成重加密。
 - 诊断归档是一次写入的加密证据文件，命令不会重写它们。旧 `credential`/`equipment` 密钥至少要保留到对应归档超过 `diagnostics.retention_days`（上限 365 天）；12 个月下限覆盖该窗口。
 

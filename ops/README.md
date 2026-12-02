@@ -40,7 +40,7 @@ usermod -aG auction-worker-control auction
 
 以上是分体部署的布局。合并部署的 `auction-server` 以运行账号在 `/var/lib/auction` 下自行建立配置目录与同级运行目录（见[合并部署](#合并部署)），该形态下 `/var/lib/auction` 归运行账号；它不使用 `auction-cli` 的部署状态目录，同一主机不要混用两种形态。
 
-`auction-cli config check --strict` 检查配置目录与普通配置文件不能被 group/other 写入、敏感文件只能 owner 访问；runtime 文件在 loader 阶段就必须恰好 0640 且父目录禁止他人写入。`service start/restart` 还会核对 runtime 文件与父目录归 Admin unit 的固定 `User` 所有。
+`auction-cli config check --strict` 检查配置目录与普通配置文件不能被 group/other 写入、敏感文件只能 owner 访问，common 与敏感文件所在目录必须是非符号链接目录且不被 group/other 写入；runtime 文件在 loader 阶段就必须恰好 0640 且父目录禁止他人写入。`service start/restart` 还会核对 runtime 文件与父目录归 Admin unit 的固定 `User` 所有。
 
 > 生产 `/etc` 对服务只读（`ProtectSystem=strict`），邮件诊断归档默认目录不可写。请在 `worker.toml` 把 `[worker.mooglemail.diagnostics] directory` 设为 `/var/lib/auction/mail-diagnostics` 这类可写的私有目录，并预建为 auction:auction 0700（`/var/lib/auction` 归 root，Worker 不能在其下新建目录）；runtime 配置不接管此路径。
 
@@ -144,7 +144,7 @@ auction-cli --config-dir /etc/auction service stop       # 时段门禁 → 按 
 
 ## 升级
 
-**只部署 GitHub Release 资产。** 从 `main` 上 `v<版本>` tag 产生的 Release 下载 `*.tar.gz`、`SHA256SUMS` 与 `DEPENDENCIES.md`，部署前运行 `bash ci/release/verify-deployment-package.sh <归档> --tag <v版本>`（或 `mise run verify-package …`）核对摘要、包内清单、构建提交可从 tag 到达与来源证明。普通 CI 候选 artifact、本地 `mise run release-check` 产物、`-candidate`/`-dirty` 包都不可部署；未通过校验的包不得安装、停止服务或迁移。正式发行两端都是 Solid 页面；Rust 版（Dioxus）页面只出现在本地与手动候选构建中，正式 tag push 上任一端不是 Solid 会直接拒绝。
+**只部署 GitHub Release 资产。** 从 `main` 上 `v<版本>` tag 产生的 Release 下载 `*.tar.gz`、`SHA256SUMS` 与 `DEPENDENCIES.md`，部署前运行 `bash ci/release/verify-deployment-package.sh <归档> --tag <v版本>`（或 `mise run verify-package …`）核对摘要、包内清单、构建提交可从 tag 到达与来源证明。普通 CI 候选 artifact、本地 `mise run release-check` 产物、`-candidate`/`-dirty`/`-single` 包都不可部署；未通过校验的包不得安装、停止服务或迁移。正式发行两端都是 Solid 页面；Rust 版（Dioxus）页面只出现在本地与手动候选构建中，正式 tag push 上任一端不是 Solid 会直接拒绝。
 
 分体部署用发布包内的 `auction-cli deploy` 完成严格预检、时段门禁、演练回执核对、磁盘空间与在途发送门禁、停机备份与新旧 CLI 校验、保留旧程序、逐个原子替换程序（中途失败时换回已替换的程序）、迁移与顺序启动、运行摘要复核并追加回执。含迁移的版本必须先用候选制品完成[迁移演练](deploy/MIGRATION-DRILL.md)并传入回执与外层 tarball 摘要。
 
@@ -425,7 +425,7 @@ COD 实收资金化诊断使用独立 target `auction::settlement::funding_diagn
 | --- | --- | --- |
 | process | `service_missing`/`service_degraded`、`audit_failure` 增长：`systemctl status auction-{public-api,admin-api,worker}`，核对 `/health/ready` 与 `auction::*` 日志；Worker 反复退出先停 unit，按 [Panic](#panic-排障) 与[告警处置手册](#告警处置手册)的 recovery 行定位。三角色同时降级多为数据库问题：查 PostgreSQL、`statement_timeout` 与[连接预算](#数据库连接预算与启用顺序)。 | 连续两轮均 `ready`，`audit_failure` 不再增长 |
 | delivery | `delivery_pending`、`delivery_manual_reconcile`、`delivery_returned_mail`、`queue_latency`：在 Admin“投递队列”按状态过滤，人工对账/退信按[日常运维](#日常运维)处理，绝不自动重发；结算退件 Take 投递（来源 `settlement_return_action`）不计入投递积压、失败与人工对账，由结算退件告警承担，见[结算退件处理](#结算退件处理)；`queue_latency` 检查 Worker、账号忙与 `request_timeout_seconds` 是否超过停机预算。 | 积压与最老年龄低于阈值，已领取行终态 |
-| fulfillment | `fulfillment_backlog`、`fulfillment_failed`、`fulfillment_manual_reconcile`、`fulfillment_collection_overdue`：在结算报表看义务状态，失败项核对 `last_error_code`，人工对账与投递同源。积压只统计尚未寄出的工作；已寄出、只等收件人领取的义务在仪表盘“等待领取”分组（原投递的系统退件已被恢复流程消费的交付不在其中，也不算积压，按恢复记录处理），其中“最近一次读取 Sent 失败”（`last_error_code = evidence_unavailable`）只说明读不到、不代表未领取，日志按[安全错误与未持久化指标](#安全错误与未持久化指标)区分 `read_sent_receipt`（读取失败）与 `wait_asset_collection`（已读到、未领取）；已寄出的投递不得重试或重发。`fulfillment_collection_overdue`（每日摘要级）表示有等待领取的寄出时长达到 `fulfillment_collection_overdue_age_seconds`（默认 72 小时），计数是达到阈值的件数（超期件数），年龄是最久一笔的寄出时长，仪表盘“长期未领取清单”逐项列出（最多 20 条）：资产仍在已寄出的邮件里，只需在游戏内核对 Sent 的 Read 列与附件并联系收件人；系统不会自动重发、撤回或改写义务，手工重发等于重复付款。；`settlement_return_pending`、`settlement_return_quarantined`、`settlement_return_take_unknown`：在 Admin 结算退件页按案件处理——已绑定的选择领回补寄、领回代管或留箱结案，`untrusted` 只能标记已核对，`unbound` 可标记已核对或提交只读重新核验；`take_unknown` 按详情 `take_unknown_reason` 与指引处理，只有 `assets_claimable` 且自动重排用满时才出现“再次领回”，其余等原会话观察或系统可验证的领取证明（投递台不能对该 Take 人工重试或声明结果） | 义务 `satisfied` 或进入人工决定，年龄回落；长期未领取在超期件全部领取或离开等待领取（超期件数回落到 0）后解除；退件告警在案件全部结案后由扫描关闭，`settlement_return_take_unknown` 按原因作用域随原因改变或结案关闭，确认或静音不改变案件 |
+| fulfillment | `fulfillment_backlog`、`fulfillment_failed`、`fulfillment_manual_reconcile`、`fulfillment_collection_overdue`：在结算报表看义务状态，失败项核对 `last_error_code`，人工对账与投递同源。积压只统计尚未寄出的工作；已寄出、只等收件人领取的义务在仪表盘“等待领取”分组（原投递的系统退件已被恢复流程消费的交付不在其中，也不算积压，按恢复记录处理），其中“最近一次读取 Sent 失败”（`last_error_code = evidence_unavailable`）只说明读不到、不代表未领取，日志按[安全错误与未持久化指标](#安全错误与未持久化指标)区分 `read_sent_receipt`（读取失败）与 `wait_asset_collection`（已读到、未领取）；已寄出的投递不得重试或重发。`fulfillment_collection_overdue`（每日摘要级）表示有等待领取的寄出时长达到 `fulfillment_collection_overdue_age_seconds`（默认 72 小时），计数是达到阈值的件数（超期件数），年龄是最久一笔的寄出时长，仪表盘“长期未领取清单”逐项列出（最多 20 条）：资产仍在已寄出的邮件里，只需在游戏内核对 Sent 的 Read 列与附件并联系收件人；系统不会自动重发、撤回或改写义务，手工重发等于重复付款；`settlement_return_pending`、`settlement_return_quarantined`、`settlement_return_take_unknown`：在 Admin 结算退件页按案件处理——已绑定的选择领回补寄、领回代管或留箱结案，`untrusted` 只能标记已核对，`unbound` 可标记已核对或提交只读重新核验；`take_unknown` 按详情 `take_unknown_reason` 与指引处理，只有 `assets_claimable` 且自动重排用满时才出现“再次领回”，其余等原会话观察或系统可验证的领取证明（投递台不能对该 Take 人工重试或声明结果） | 义务 `satisfied` 或进入人工决定，年龄回落；长期未领取在超期件全部领取或离开等待领取（超期件数回落到 0）后解除；退件告警在案件全部结案后由扫描关闭，`settlement_return_take_unknown` 按原因作用域随原因改变或结案关闭，确认或静音不改变案件 |
 | recovery | `recovery_payment_overdue`、`recovery_payment_mail_unsent`、`recovery_relist_pending`、`recovery_failed`、`recovery_manual_reconcile`、`balance_low`、`evidence_stale`、`account_busy`：付款邮件未证明时先核对投递与 Sent，不能重发或改期限；账号忙停止人为触发并等待退避，超过 15 分钟查第二个 Worker/CLI；余额与 evidence 分别补 Credits 或恢复页面读取。 | 两世界余额与 evidence 为 `ok`，逾期/重挂归零 |
 | mail | `mail_poll_stalled`、`mail_sent_page_limit_approaching`：核对 `mail_poll_state` 的 `last_poll_at`、`consecutive_failures`、`paused`；页数告警在硬上限 100 内提高 `maximum_pages` 或清理旧 Sent，不能把前缀扫描当完整枚举；Cookie 失效按 credential 处理。 | 成功轮询后 `last_poll_at` 前进、失败数归零 |
 | credential | `credential_invalid`（`mail_cookie`/`external_api`）：Admin“Cookie 池”录入新值并停用旧值（每种 kind 只能一个 active）或 `credential import`，再 `service restart`；疑似账号被盗按[游戏页面变化与账号风险](#游戏页面结构变化与账号风险)处理。 | 当前行不再是 `invalid`，收件与论坛写入恢复 |
@@ -469,7 +469,7 @@ COD 实收资金化诊断使用独立 target `auction::settlement::funding_diagn
 
 Admin 的邮件隔离详情页为 `/consignment/deposits/{quarantine_id}`，提供隔离观察、重检、解除隔离与交给原 owner 的入口；运营止售与解除在挂单详情。两页目前只有 Solid 版提供，Rust 版没有对应页面。
 
-跨过迁移 `000134` 回退前，先按[寄售第 4 期回退前的只读核对](deploy/RECOVERY.md#寄售第-4-期回退前的只读核对)核对预约、隔离、起写未证明、季通知、季窗与 position 存量。
+跨过迁移 `000134` 回退前，先按[寄售 000134 回退前的只读核对](deploy/RECOVERY.md#寄售-000134-回退前的只读核对)核对预约、隔离、起写未证明、季通知、季窗与 position 存量。
 
 异常旧数据中，若卖家已拉黑但缺少登记后的拉黑流水，挂单在读取时仍有效关闭，补扫缺少可验证的证据，运营可在 Admin 下架收口。
 
@@ -570,7 +570,7 @@ WAL：`archive_command` 调用 `wal archive` 压缩、age 加密并 fsync 到本
 | 投递长时间停在 `manual_reconcile` | 结果未知，需在“投递队列”人工对账；不要直接改数据库。对账返回 `delivery_sent_sighted` 时说明 Sent 已有该结算义务的邮件，改用 `auction-cli settlement confirm-sent`；重试或释放返回 `settlement_obligation_ineligible` 时说明成交已撤销、该投递已不是义务的当前派发，或恢复流程已接管它被退回的邮件（重寄只归恢复流程），不要再尝试重新激活，按“结算恢复”页的结论核对 |
 | `deploy` 报“仍有 N 笔已越过 sending 围栏的投递在途” | 门禁只拒绝部署，不改队列或租约。等待这些 delivery/PM 完成（或在 Admin 核对后处置），必要时调大 `--send-gate-timeout-seconds`；不得用停机打断外部写入 |
 | `deploy` 报“制品内嵌 schema 版本低于数据库” | 这是回退方向：不要用 `deploy` 覆盖新版库；按[程序回退](deploy/RECOVERY.md#程序回退)核对 `(E,D]` 区间，含 `breaking` 时恢复升级前备份 |
-| `deploy` 报“迁移演练回执核对失败” | 逐项核对回执：7 天内、提交/包名/CLI 摘要与本次制品一致、备份 schema 等于当前库、迁移区间恰好为当前→候选、readiness 全 200 且 `consistency_check.work_item=W11.4`、`conclusion=passed`、无 `anomalies`、窗口不低于三倍实测；不符就重做演练，不改回执 |
+| `deploy` 报“迁移演练回执核对失败” | 逐项核对回执：7 天内、提交/包名/CLI 摘要与本次制品一致、备份 schema 等于当前库、迁移区间恰好为当前→候选、readiness 全 200 且 `consistency_check.work_item=W11.4`、`conclusion=passed`、无 `anomalies`、停机时间线落在演练起止之内且停机恢复就绪时刻不早于最近一次 readiness 探测、窗口不低于三倍实测；不符就重做演练，不改回执 |
 | `service restart` 报“数据库连接预算”相关错误 | 按[数据库连接预算与启用顺序](#数据库连接预算与启用顺序)核对三角色 `[database_pool]`、并行 CLI 与外部预留，不要只调大单角色池 |
 
 

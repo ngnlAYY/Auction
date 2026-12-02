@@ -102,7 +102,7 @@ jitter_seconds = 5
 lease_duration_seconds = 60
 # 可选：单个 case、return、action、relist 或 refund 的总超时秒数，必须小于 lease，默认 30。
 item_timeout_seconds = 30
-# 可选：MoogleMail Balance 低水位阈值，低于该值标记为 low，默认 100 credits。
+# 可选：MoogleMail Balance 低水位阈值，低于该值标记为 low，范围 0-9007199254740991，默认 100 credits。
 low_balance_threshold = 100
 # 可选：recovery health 远端余额刷新间隔，范围 1-86400 秒，默认 60。
 health_refresh_interval_seconds = 60

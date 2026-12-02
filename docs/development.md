@@ -42,7 +42,7 @@ mise run run-admin
 mise run run-worker
 ```
 
-`mise run verify` 等价于 `bash ci/checks/check.sh all fmt check dependency-versions lint wasm rustdoc web`，各项含义见 [ci/README.md](../ci/README.md)。它是纯静态入口：只读源码、配置示例与文档，不安装依赖、不运行 `mise run test`/`mise run test-db`/`mise run web-test`、不连接数据库、不启动服务、不访问网络（`ratchet`、`markdown-links` 等检查均离线）；运行前先 `mise run web-prepare` 准备 `web/node_modules`。`web-dependency-audit`（`bun audit`）不安装依赖，但需要联网读取公告源，不并入 `verify`。因此编译与门禁通过不等于行为已验证，提交前至少通过它。Justfile 中的 `db-migrate`、`db-grants`、`config-check` 等本地命令会实际连接数据库或读取真实配置，不属于静态门禁。
+`mise run verify` 等价于 `bash ci/checks/check.sh all fmt check dependency-versions lint wasm rustdoc web`，各项含义见 [ci/README.md](../ci/README.md)。它是纯静态入口：只读源码、配置示例与文档，不安装依赖、不运行 `mise run test`/`mise run test-db`/`mise run web-test`、不连接数据库、不启动服务、不访问网络（`ratchet`、`markdown-links` 等检查均离线）；运行前先 `mise run web-prepare` 准备 `web/node_modules`。`web-dependency-audit`（`bun audit`）不安装依赖，但需要联网读取公告源，不并入 `verify`。因此编译与门禁通过不等于行为已验证，提交前至少通过它。mise 任务中的 `db-migrate`、`db-grants`、`config-check` 等本地命令会实际连接数据库或读取真实配置，不属于静态门禁。
 
 ## 本地运行
 
@@ -129,7 +129,7 @@ target/debug/auction-cli --config-dir "$dir" db migrate --owner-secrets "$owner_
 
 这类调试构建（`debug_assertions` 且启用 `consignment-dev-preview`）开启寄售时不读页面栈回执，也就不需要 `[web].mount_root` 与 `RECEIPT.v1`；发布构型，或未启用该 feature 的构建，开启寄售缺回执即拒绝启动，见[寄售服务配置](../ops/config/README.md#寄售服务)。
 
-`reservation_ttl_hours`、`isekai_preclose_days` 等第 4 期字段的默认值、范围、关闭时仍校验的规则与 Credential 数据密钥要求见[寄售服务](../ops/config/README.md#寄售服务)；这里只按该文档填写临时配置。
+`reservation_ttl_hours`、`isekai_preclose_days` 等寄售服务字段的默认值、范围、关闭时仍校验的规则与 Credential 数据密钥要求见[寄售服务](../ops/config/README.md#寄售服务)；这里只按该文档填写临时配置。
 
 3. 使用各自的临时配置启动 Worker、Admin、Public，等 Worker 同步寄售准入并发布心跳后检查 Public 的 `/api/v1/consignment/status`。只验证空库和只读 HTTP 时保持队列为空。需要提交登记并观察解析结果时，先在测试装配注入 `ListingEquipmentLookup` 脱敏替身并限制进程出站。若通过 Admin 建立本地测试卖家并签发登录 key，另配独立的测试 `user_login_data_key` 及其标识。
 
@@ -183,7 +183,7 @@ mise run test-db     # 真实 PostgreSQL 18 集成测试
 
 会写入进程级审计健康计数的测试放在 `postgres_audit` 目标里。`mise run test-db` 在 `postgres` 之后运行该目标，两者各用一个测试进程。寄售源码内的场景分派必须先验证当前目标，再执行会记录审计失败的场景，避免影响 `postgres` 中的就绪检查。
 
-寄售第 4 期的 PG 用例在 `crates/auction-storage/tests/postgres/consignment/deposit/`，可按过滤词单独运行：`cargo test --locked -p auction-storage --features test-db --test postgres consignment::deposit`。会改动进程级审计健康计数的寄售场景在 `postgres_audit` 目标（`crates/auction-storage/tests/postgres_audit/consignment/`），例如 `cargo test --locked -p auction-storage --features test-db --test postgres_audit postgres_deposit_audit_failure_rolls_back_multi_listing_command`；这些用例只由 `mise run test-db` 或显式入口运行，不并入默认门禁。
+寄售的 PG 用例在 `crates/auction-storage/tests/postgres/consignment/deposit/`，可按过滤词单独运行：`cargo test --locked -p auction-storage --features test-db --test postgres consignment::deposit`。会改动进程级审计健康计数的寄售场景在 `postgres_audit` 目标（`crates/auction-storage/tests/postgres_audit/consignment/`），例如 `cargo test --locked -p auction-storage --features test-db --test postgres_audit postgres_deposit_audit_failure_rolls_back_multi_listing_command`；这些用例只由 `mise run test-db` 或显式入口运行，不并入默认门禁。
 
 同一入口接着用 `cargo build --locked -p auction-cli` 构建默认调试二进制，再通过 `--ignored consignment::key_rotation::postgres_cli_` 运行 `postgres` 目标中的装备数据密钥轮换 CLI 用例。这一组用真实子进程和夹具创建的独立数据库，覆盖演练、实际重封和旧钥退休检查。CI 的 `test` 作业调用这一入口。
 

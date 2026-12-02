@@ -2,7 +2,7 @@
 
 [docs/README.md](../../docs/README.md) · [docs/contracts/routes.md](../../docs/contracts/routes.md) · [docs/contracts/realtime.md](../../docs/contracts/realtime.md)
 
-Public/Admin HTTP、WebSocket 与首次设置接口的稳定 DTO。后端（`auction-http`、`auction-setup`）与浏览器（`auction-web-public`、`auction-web-admin`）共用同一份类型，任何字段变化都会同时影响两端编译，因此本 crate 只依赖 `serde`、`serde_json`、`chrono`、`uuid`，可编译到 `wasm32-unknown-unknown`。
+Public/Admin HTTP、WebSocket 与首次设置接口的稳定 DTO。后端（`auction-http`、`auction-setup`）与浏览器（`auction-web-public`、`auction-web-admin`）共用同一份类型，任何字段变化都会同时影响两端编译，因此本 crate 只依赖 `auction-time`、`serde`、`serde_json`、`uuid`，可编译到 `wasm32-unknown-unknown`。
 
 DTO 只描述线上形状，不含业务规则；从应用投影到 DTO 的映射由 `auction-http` 负责。
 
@@ -35,7 +35,6 @@ DTO 只描述线上形状，不含业务规则；从应用投影到 DTO 的映�
 - 前后端构建号在同一部署窗口内由 `x-auction-build` 响应头与实时 WebSocket 首帧报告；构建号只用于提示刷新，不参与版本协商，也不放宽任何字段校验。
 - 新增或删除路由时同步更新 [docs/contracts/routes.md](../../docs/contracts/routes.md)；实时事件的种类与负载变化同步更新 [docs/contracts/realtime.md](../../docs/contracts/realtime.md)。
 - 本 crate 的任何改动都会触发两端浏览器 payload 重建（发布脚本的 Web 输入指纹包含本 crate）。
-
 
 ## 出站通知模板
 

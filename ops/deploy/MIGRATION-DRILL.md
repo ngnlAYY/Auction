@@ -167,7 +167,7 @@ auction-cli --config-dir /etc/auction service restart \
 | `migration` | `result = "passed"`、`exit_code = 0`、`before_version` 等于当前库、`after_version`/`expected_version` 等于候选制品，`applied` 等于两者之差；含起止时间、耗时与两份证据 |
 | `readiness` | worker/admin/public 三项均 `result = "passed"`、`http_status = 200`、`exit_code = 0`、`pid > 0`、有 `checked_at` 与证据；每角色预算为正 |
 | `consistency_check` | `work_item = "W11.4"`、`result = "passed"`，有 `evidence` 与 `note`；`not_run` 一律拒绝 |
-| `downtime` | 起止/ready 时间齐全且单调；`measured_seconds` 或 `estimated_seconds` 至少一项有效；`minimum_window_minutes ≥ ceil(3 × 秒数 / 60)`，`selected_window_minutes ≥ minimum_window_minutes`，且部署的 `--protection-window-minutes` ≥ 该下限 |
+| `downtime` | 起止/ready 时间齐全且单调，落在回执 `started_at`/`finished_at` 之内，`ready_at` 不早于任何 readiness 的 `checked_at`；`measured_seconds` 或 `estimated_seconds` 至少一项有效；`minimum_window_minutes ≥ ceil(3 × 秒数 / 60)`，`selected_window_minutes ≥ minimum_window_minutes`，且部署的 `--protection-window-minutes` ≥ 该下限 |
 | `evidence_files` / `anomalies` / `conclusion` | 每个证据名为 1–256 字节且 SHA-256 为小写；`anomalies` 必须为空；`conclusion.result = "passed"` |
 
 不同制品或未覆盖的迁移区间不得复用旧回执。手工部署时由执行人和审核人完成同样核对；回执不能通过删改字段或伪造证据“修好”，只能重做演练。

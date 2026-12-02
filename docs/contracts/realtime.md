@@ -150,7 +150,5 @@ Hub 缓冲、淘汰、连接配额、游标及 at-least-once 重投规则保持�
 只观察事件文本帧，不把 Ping、失败写出或 HTTP 补读混入；
 重投或不同连接各自形成成功写出样本。
 
-scope 固定为 auction（公开实时只有单拍卖流），不导出事件或 stream 标识。
-这两个终点均为服务端代理，不证明浏览器收到或处理完成；
-created_at 也不是精确 COMMIT 时间。负时差跳过并计闭集 skipped 指标。
-详细口径和局限见[crates/auction-observability/README.md#sli-与容量基线](../../crates/auction-observability/README.md#sli-与容量基线)。
+scope 固定为 auction，不导出事件或 stream 标识。
+两个终点均为服务端代理，不证明浏览器收到；跳过口径与局限见[crates/auction-observability/README.md#sli-与容量基线](../../crates/auction-observability/README.md#sli-与容量基线)。

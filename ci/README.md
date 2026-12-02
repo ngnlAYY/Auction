@@ -51,7 +51,7 @@ bash ci/checks/check.sh <检查项>...
 | `rust` | `fmt check dependency-versions lint wasm rustdoc` |
 | `dependency-audit` | [ci/checks/dependency-audit.sh](checks/dependency-audit.sh) 以 `cargo audit --deny warnings` 审计 `Cargo.lock`（需要 mise 安装的 cargo-audit，联网读取 RustSec）；例外登记在 [ci/checks/dependency-audit.ignore](checks/dependency-audit.ignore)，只收两类：已核实不进入编译图的公告，以及没有已知漏洞、本仓库不直接依赖、只经某个上游最新版本传递引入的“无人维护”类公告；每条写明原因、影响范围与解除条件，逐条以 `--ignore` 传入，定时审计复查 |
 | `web-dependency-audit` | 在 `web/` 下运行 `bun audit`，以 `web/bun.lock` 为准查询 JS 依赖的已知漏洞；需要 `web/package.json`，不要求预装 `node_modules`。`bun` 由 mise 提供，联网读取 npm 公告源，离线或镜像不可达时失败关闭；不并入 `all` 与 `mise run verify`，由 CI 的 `security-audit` 作业执行，见[ci/checks/README.md#web-依赖审计不并入-mise-run-verify](checks/README.md#web-依赖审计不并入-mise-run-verify) |
-| `release-dependency-audit` | 取最高版本的发布 tag（`v<semver>`，口径同发布守卫），把其中的 `Cargo.lock` 读到临时目录后以同样参数审计；没有发布 tag 时提示并通过。需要该 tag 的提交对象，见[ci/checks/README.md#每周依赖审计](checks/README.md#每周依赖审计) |
+| `release-dependency-audit` | 取最高版本的发布 tag（`v<semver>`，口径同发布守卫），把其中的 `Cargo.lock` 读到临时目录后以同样参数审计；本地没有发布 tag 时，仅在远端确认也没有时提示并通过，远端有 tag 或无法确认则失败。需要该 tag 的提交对象，见[ci/checks/README.md#每周依赖审计](checks/README.md#每周依赖审计) |
 | `dependency-unused` | `cargo machete`（0.10.1）；编译期另有 Cargo 内置的 `unused_dependencies`（`[workspace.lints.cargo]`，`deny`），见[ci/tools/README.md](tools/README.md) |
 
 `mise run verify` = `all fmt check dependency-versions lint wasm rustdoc web`。默认门禁不运行测试；Web 行为测试用 `mise run web-test` 单独运行。
@@ -118,7 +118,7 @@ feature、产物目录、工具、体积预算、构建回执与复用身份全�
 
 ### 门禁
 
-- **页面 payload**：`ci/release/web-bundle.sh` 按 `AUCTION_WEB_STACK` 与每个 surface 的实际技术栈构建 Dioxus 或 Solid payload；默认与显式 `dioxus` 走原来的 `dx bundle` 路径。`verify_web_payload` 对 Dioxus 保持入口页标题（“Auction 公开站点” / “Auction 管理站点”）、跨端隔离、只含普通文件与唯一一组 JS/WASM、payload 清单与哈希的现有规则；Solid 分支要求 `profile=solid-release`，入口文档不得含注释与外部资源引用（内联样式的 `@import` 或带协议的 `url(...)`），非资源标签必须落在构建产出的结构闭集内（`html`/`head`/`body`/`title`/`meta`/`style`/`div`/`p`/`noscript`，`meta` 不得带 `http-equiv`），且所有 `<script>`/`<link>` 必须整体匹配真实 Vite 产物固定的四种写法（属性顺序固定、大小写敏感、双引号、同行闭合），恰好一个模块入口，图标在 Dioxus 产物中至多一个、在 Solid 产物中恰好一个；引用资源必须存在于 payload，`assets/` 文件名带 Vite 风格的 8 位内容指纹，并沿用标题判定排除另一端入口。目录遍历或摘要生成失败即拒绝复用，不把失败留下的部分输出当作有效清单。
+- **页面 payload**：`ci/release/web-bundle.sh` 按 `AUCTION_WEB_STACK` 与每个 surface 的实际技术栈构建 Dioxus 或 Solid payload；默认与显式 `dioxus` 走原来的 `dx bundle` 路径。`verify_web_payload` 对 Dioxus 保持入口页标题（“Auction 公开站点” / “Auction 管理站点”）、跨端隔离、只含普通文件与唯一一组 JS/WASM、payload 清单与哈希的现有规则；Solid 分支要求 `profile=solid-release`，入口文档不得含注释与外部资源引用（内联样式的 `@import` 或带协议的 `url(...)`），非资源标签必须落在构建产出的结构闭集内（`!doctype`/`html`/`head`/`body`/`title`/`meta`/`style`/`div`/`p`/`noscript`/`a`，`meta` 不得带 `http-equiv`，`a` 的 `href` 不得是 `http(s):`、`//`、`javascript:`、`mailto:`、`data:`），且所有 `<script>`/`<link>` 必须整体匹配真实 Vite 产物固定的四种写法（属性顺序固定、大小写敏感、双引号、同行闭合），恰好一个模块入口，图标在 Dioxus 产物中至多一个、在 Solid 产物中恰好一个；引用资源必须存在于 payload，`assets/` 文件名带 Vite 风格的 8 位内容指纹，并沿用标题判定排除另一端入口。目录遍历或摘要生成失败即拒绝复用，不把失败留下的部分输出当作有效清单。
 - **体积预算**：两端 payload 的体积按 [ci/release/web-size-budget.v1](release/web-size-budget.v1) 的基线比较；Dioxus 统计 WASM 与总量，Solid 统计总量与入口首屏 JS；明显增长只告警，超过硬上限使发布失败。见 [Web payload 体积预算](#web-payload-体积预算)。
 - **二进制标记**：Public 只含 Public payload 的标记与哈希，Admin 只含 Admin 的，Worker 与 auction-cli 不含任何页面标记；API-only 二进制含“资源缺失”提示而不含 payload。
 - **依赖边界**（`cargo tree`）：Worker 不依赖任何前端 crate；Public 不依赖 Admin 前端；Admin 不依赖 Public 前端；`auction-server` 不依赖 `auction-cli`。分体 API 的图按各自实际 feature 检查，合并服务按 `web_cargo_features server` 的结果检查。
@@ -149,7 +149,7 @@ bash ci/release/verify-deployment-package.sh auction-rust-<版本>-<12位>.tar.g
 mise run verify-package auction-rust-<版本>-<12位>.tar.gz --tag v<版本>
 ```
 
-脚本失败关闭地核对：外层与包内 `SHA256SUMS`、归档成员无路径穿越/链接、`RELEASE-MANIFEST.v1` 与 `DEPENDENCIES.md` 的源码提交一致、工作树为 `clean`、构建提交可从指定发布 tag 到达，并通过 `gh attestation verify` 绑定 `release.yml` 工作流、tag 与提交的来源证明。`--offline` 只跳过来源证明，输出明确警告，不能作为部署依据。
+脚本失败关闭地核对：外层与包内 `SHA256SUMS`、归档成员无路径穿越/链接、`RELEASE-MANIFEST.v1` 与 `DEPENDENCIES.md` 的源码提交一致、工作树为 `clean`、包名不带 `-dirty`/`-candidate`/`-single` 后缀（本地、候选与合并制品不可部署）、清单声明的文件权限与包内实际权限一致、构建提交可从指定发布 tag 到达，并通过 `gh attestation verify` 绑定 `release.yml` 工作流、tag 与提交的来源证明。回执中的归档摘要取自已校验的外层 `SHA256SUMS`，归档在核对后被替换则失败。`--offline` 只跳过来源证明，输出明确警告，不能作为部署依据。
 
 普通 CI 的 1 天候选 Actions artifact 只用于构建核对；部署必须先下载 GitHub Release 资产并运行上方的来源校验脚本。`auction-cli deploy` 离线复核制品文件、清单、payload、profile 与 CLI 身份，但不查询 Release 所属关系或 GitHub attestation，不能替代来源校验；不含该命令的版本由部署人员手工执行脚本。
 
@@ -179,7 +179,7 @@ Dioxus 路径以 `wasm-release` profile 运行 `dx bundle`（工具由 mise 按�
 
 Solid 路径不联网。`mise run web-prepare` 在 `bun install --frozen-lockfile` 成功后把 `web/bun.lock` 的 SHA-256、bun 版本和已安装依赖树摘要写进 `web/node_modules/.auction-prepared`。构建阶段核对这份凭据、安装树内容与链接、可执行的 `web/node_modules/.bin/vite` 和当前工具版本。凭据缺失或校验不符时先运行 `mise run web-prepare`。随后用本地 Vite 按统一 `AUCTION_BUILD_ID` 构建到 `target/web/<surface>.next.*`，固定 `NODE_ENV=production`，并校验入口唯一模块脚本带 `data-cfasync="false"`。封存包括 brotli 副本、`profile=solid-release` 的 `auction-web-manifest.v1`、统一权限与 mtime，以及记录 `stack=solid`、bun 版本与构建号的 `WEB-BUILD-INFO`。新 payload 通过 `verify_web_payload` 后才换入稳定目录 `target/web/<surface>`。输入、技术栈与构建号一致时直接复用。
 
-两套技术栈都在持有同一 surface 锁时判定复用和替换稳定目录。旧目录先保存到以稳定目录路径加 `.previous.*` 命名的容器下。替换中断且稳定目录缺失时，下次同一 surface 构建先恢复已保存的旧目录，再清理暂存容器。
+两套技术栈都在持有同一 surface 锁时判定复用和替换稳定目录。旧目录先保存到以稳定目录路径加 `.previous.*` 命名的容器下。替换中断且稳定目录缺失时，下次同一 surface 构建先恢复已保存的旧目录，再清理暂存容器；进程被杀后遗留的 `.next.*` 候选目录也在同一把锁内、本轮候选目录创建之前回收。
 
 生成和复核文件摘要前均检查可发布路径，发现 `*.map` 或路径中有以点开头的段即报告文件并失败。自测见 [Web 发布清单](checks/README.md#web-发布清单)。
 
@@ -187,7 +187,7 @@ Solid 路径不联网。`mise run web-prepare` 在 `bun install --frozen-lockfil
 
 发布入口 `ci/release/release.sh` 的 `build-api`、`build-embedded`、`build-single`、`verify-artifacts`、`verify-single`、`verify-web-size` 与 `release-check`/`package` 都接受三种组合：API-only、缺省 Dioxus、Solid（Public 与 Admin 都用 Solid）。正式发行路径见[制品变体](#制品变体)：只有 `GITHUB_ACTIONS=true`、`GITHUB_EVENT_NAME=push`、`GITHUB_REF_TYPE=tag` 同时成立时才按正式发行守卫；任一端不是 Solid 会在任何有副作用的步骤之前以“正式发行必须 Public 与 Admin 两端都使用 Solid 页面”拒绝。手动候选构建（包括选择 tag 的 `workflow_dispatch`）会在包名附加 `-candidate`。
 
-`verify_web_payload` 的 Solid 分支要求入口文档只允许带 `src` 的模块脚本恰好一个、入口引用的资源都存在于 payload、入口恰好有一个 `<link rel="icon" href="/favicon.ico">` 且 `assets/` 下恰好有一个 `favicon-*.svg`、`assets/` 下每个文件名都带 Vite 风格的内容指纹（`<name>-<8 位 base64url 字符>.<扩展名>`，压缩副本的 `.br` 不改变此判定），profile 固定为 `solid-release`。入口 HTML 不做通用解析：出现 HTML 注释起始符（`<!` 后接 `--`）直接失败；非资源标签必须落在构建产出的结构闭集内（`html`/`head`/`body`/`title`/`meta`/`style`/`div`/`p`/`noscript`，`meta` 不得带 `http-equiv`），内联样式不得使用 `@import` 或带协议的 `url(...)`；每个 `<script>`/`<link>` 必须整体匹配 Vite 产物固定的四种写法（属性顺序固定、大小写敏感、双引号、同行闭合），入口、样式表、预加载和图标共用这一份引用清单。单引号、无引号、未知 link 类型或无法执行的枚举命令都会失败关闭。入口模块与 `modulepreload` 声明的 JS 计入首屏 JS。
+`verify_web_payload` 的 Solid 分支要求入口文档只允许带 `src` 的模块脚本恰好一个、入口引用的资源都存在于 payload、入口恰好有一个 `<link rel="icon" href="/favicon.ico">` 且 `assets/` 下恰好有一个 `favicon-*.svg`、`assets/` 下每个文件名都带 Vite 风格的内容指纹（`<name>-<8 位 base64url 字符>.<扩展名>`，压缩副本的 `.br` 不改变此判定），profile 固定为 `solid-release`。入口 HTML 不做通用解析：出现 HTML 注释起始符（`<!` 后接 `--`）直接失败；非资源标签必须落在构建产出的结构闭集内（`!doctype`/`html`/`head`/`body`/`title`/`meta`/`style`/`div`/`p`/`noscript`/`a`，`meta` 不得带 `http-equiv`，`a` 的 `href` 不得是 `http(s):`、`//`、`javascript:`、`mailto:`、`data:`），内联样式不得使用 `@import` 或带协议的 `url(...)`；每个 `<script>`/`<link>` 必须整体匹配 Vite 产物固定的四种写法（属性顺序固定、大小写敏感、双引号、同行闭合），入口、样式表、预加载和图标共用这一份引用清单。单引号、无引号、未知 link 类型或无法执行的枚举命令都会失败关闭。入口模块与 `modulepreload` 声明的 JS 计入首屏 JS。
 
 ### Web payload 体积预算
 

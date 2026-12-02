@@ -20,7 +20,7 @@ MoogleMail 默认 `poll_isolation_enabled = true`：每个世界独立运行收�
 | 论坛同步、回帖与装备 PM | `[worker.forum] enabled = true`（默认关闭） | `equipment_data_key` 与论坛凭据；装备 PM 不依赖 MoogleMail 开关 |
 | 运维告警 | `[worker.operations_alert]`：`scan_enabled`（默认 true，只写告警台）、`notify_enabled`（默认 false，MoogleMail 告警邮件）、`webhook_enabled`（默认 false，独立 Webhook）；见[ops/config/README.md#worker](../../ops/config/README.md#worker) | 扫描只需数据库；邮件通知需收件人，告警世界必须在已启用的 MoogleMail 世界内；Webhook 需 `operations_alert_webhook_url` |
 | 邮件诊断归档 | `[worker.mooglemail.diagnostics]`（默认启用） | `credential_data_key`，否则用 `equipment_data_key` 作加密父密钥 |
-| 寄售市场解析 | 共用 `[consignment] enabled = true`（默认关闭） | PostgreSQL、装备域当前数据密钥及按需保留的旧钥、固定装备来源。本阶段仅带 `consignment-dev-preview` 的调试制品可开启 |
+| 寄售市场解析 | 共用 `[consignment] enabled = true`（默认关闭） | PostgreSQL、装备域当前数据密钥及按需保留的旧钥、固定装备来源。仅带 `consignment-dev-preview` 的调试制品可开启 |
 
 诊断归档目录默认在 Worker 配置文件旁的 `mail-diagnostics/`，按保留天数（默认 7）与总字节上限（默认 256 MiB）清理；用 `auction-cli mail export-evidence` 离线导出。周排期与早鸟期分别由 `[auction.schedule] enabled`、`[auction.schedule.early_bird] enabled` 控制，默认关闭。关闭邮件或论坛不会停用生命周期、慢速代理与结算；外部履约缺证据时保持等待，不能当作已完成。凭据不是逐项回退：配置完整的 `credential_data_key` 时只读数据库 active 凭据，未配置时邮件用 `keyenv_file` 或敏感配置 `mooglemail_cookie`、论坛用 `ehentai_cookie`。需要联合账号身份证据的流程还依赖论坛目标资料读取端口（仅论坛启用时装配）。
 
@@ -34,11 +34,11 @@ MoogleMail 默认 `poll_isolation_enabled = true`：每个世界独立运行收�
 
 启用时，解析循环按数据库全局许可领单，空闲时至多等 5 秒，复用 Worker 的外部访问暂停与共享排空。固定来源读取的字节上限和本次领取的硬截止由 `[consignment]` 提供。维护循环每 30 秒补扫活动挂单，逐单核实碰撞、资格、停用或到期事实，并在开启时回收过期的解析租约。准入同步失败即启动失败。
 
-第 4 期在准入同步后读取 `has_consignment_work`：单一只读快照检查非终态挂单、active 预约、未终态处置投递、queued/leased 重检、无证明的起写、非终态 position 与未完成的季通知。寄售关闭但仍有存量时，处置维护（Take/Return）、隔离重检与季任务三条循环照常启动；有存量却缺少 MoogleMail 读取器/传输或当前 Credential 数据密钥时启动失败，不能静默跳过。装配使用与 Public/Admin 相同的 `DepositSettings` 构造，并从 Credential 域密钥环构造预约码加解密。
+在准入同步后读取 `has_consignment_work`：单一只读快照检查非终态挂单、active 预约、未终态处置投递、queued/leased 重检、无证明的起写、非终态 position 与未完成的季通知。寄售关闭但仍有存量时，处置维护（Take/Return）、隔离重检与季任务三条循环照常启动；有存量却缺少 MoogleMail 读取器/传输或当前 Credential 数据密钥时启动失败，不能静默跳过。装配使用与 Public/Admin 相同的 `DepositSettings` 构造，并从 Credential 域密钥环构造预约码加解密。
 
-登记准入心跳每 10 秒重新核对数据库及 schema，并依赖已装配的开封器、装备密钥环与来源端口；核对通过后续期至数据库时刻后 30 秒。收件就绪心跳另按 10 秒节拍核对数据库与 schema，读取器签收详情能力时为每个已配置世界续期 `mail_evidence_sessions` 与 `consignment_mail_readiness`（当前有效期 120 秒）。第 4 期生产就绪策略把 `take_ready` 与 `return_ready` 固定为 false：需要取得或退回的整封在首决时分别记 `take_unproven` / `return_unproven` 并隔离，零资产外写，由运营处理；只有维护者提供两世界多件寄件详情、Take 前后与系统 Return 回执的真实脱敏样本并签收后才会改变，业务判定见[寄售市场](../../docs/business-rules.md#寄售市场)。指标固定循环名为 `consignment-resolve`、`consignment-maintenance`、`consignment-readiness`，处置、重检与季任务计入 `consignment-maintenance`。各循环共用持久任务的监督与停止预算。
+登记准入心跳每 10 秒重新核对数据库及 schema，并依赖已装配的开封器、装备密钥环与来源端口；核对通过后续期至数据库时刻后 30 秒。收件就绪心跳另按 10 秒节拍核对数据库与 schema，读取器签收详情能力时为每个已配置世界续期 `mail_evidence_sessions` 与 `consignment_mail_readiness`（当前有效期 120 秒）。生产就绪策略把 `take_ready` 与 `return_ready` 固定为 false：需要取得或退回的整封在首决时分别记 `take_unproven` / `return_unproven` 并隔离，零资产外写，由运营处理；只有维护者提供两世界多件寄件详情、Take 前后与系统 Return 回执的真实脱敏样本并签收后才会改变，业务判定见[寄售市场](../../docs/business-rules.md#寄售市场)。指标固定循环名为 `consignment-resolve`、`consignment-maintenance`、`consignment-readiness`，处置、重检与季任务计入 `consignment-maintenance`。各循环共用持久任务的监督与停止预算。
 
-**打开 `take_ready` 的前置清单**（第 5 期结束时的状态，生产仍为 false）：v2 本人与 Admin 读模型、解除止售页与 Public 撤回入口、position 季末终态、库存对账认识代管件、v1 兼容过滤均已交付；仍缺三项：（1）维护者提供两世界寄件列表与详情、Take 前后、系统 Return 回执的脱敏真实样本；（2）验证器按样本改写并签收（`CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION` 去 `-unsigned`）；（3）以单独一个提交把 `readiness.rs` 的写死 false 改为按签收清单读取。运营前置：allowlist 含系统发件人 `MoogleMail` 与实际 Bot、就绪心跳 120 秒续期、Admin 隔离页与解除止售页可用。见[架构](../../docs/architecture.md#寄售市场)与[寄售市场的停用与恢复](../../ops/README.md#寄售市场的停用与恢复)。
+**打开 `take_ready` 的前置清单**（生产仍为 false），仍缺三项：（1）维护者提供两世界寄件列表与详情、Take 前后、系统 Return 回执的脱敏真实样本；（2）验证器按样本改写并签收（`CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION` 去 `-unsigned`）；（3）以单独一个提交把 `readiness.rs` 的写死 false 改为按签收清单读取。运营前置：allowlist 含系统发件人 `MoogleMail` 与实际 Bot、就绪心跳 120 秒续期、Admin 隔离页与解除止售页可用。见[架构](../../docs/architecture.md#寄售市场)与[寄售市场的停用与恢复](../../ops/README.md#寄售市场的停用与恢复)。
 
 **季任务循环。** 仅在寄售装配完成（启用，或关闭但有存量）后运行；它与处置维护、隔离重检并排，空闲 60 秒一轮，失败按 1–30 秒退避，内存定时器只负责唤醒。每轮按顺序：① 寄售启用且日历可用时，用与换季提醒同源的 `schedule_calendar().early_bird()` 经 `ConsignmentCalendar::from_early_bird_config` 加 `isekai_preclose_days` 计算当前季窗并首次冻结，已有 `(world, season_id)` 行原样保留；日历未启用或构造失败只记结构化警告，不冻结也不退出。② 对预停已到、季末未到的冻结季窗，列出该季窗内仍非终态且尚无 `preclose_withdrawal` 通知的 `(position, seller)`，逐条排队通知；预停后新取得的代管件在下一轮补上。③ 对已有通知但无工作的行，在同一事务写入通用 Send 投递与 `mail_disposition_work(action='send')`，投递、工作与 `external_mail_id`/`origin_id` 都由通知 ID 派生，重复调用幂等。④ 季末已到且仍有登记早于季末的非终态旧季挂单时调用 `close_season`；冻结界不因迟跑延长。所有到期判定读数据库墙钟，季窗、通知、工作与投递均以数据库为唯一事实来源。
 

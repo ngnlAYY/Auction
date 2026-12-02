@@ -14,7 +14,7 @@ CLI 写入审计的 `source=cli`，并按主机追加 `entrypoint=cli`、`os_uid
 cargo build --locked --release -p auction-cli
 ```
 
-没有可选 feature；发布包中的 `bin/auction-cli` 由同一命令构建（见[ci/README.md](../../ci/README.md)）。仅支持 Linux x86_64。
+仅有调试用可选 feature `consignment-dev-preview`（发布构建拒开，见[配置检查](#配置检查)）；发布包中的 `bin/auction-cli` 由同一命令构建（见[ci/README.md](../../ci/README.md)）。仅支持 Linux x86_64。
 
 ## 通用约定
 
@@ -75,7 +75,7 @@ auction-cli keys status --require-current-equipment                   # 零旧�
 
 旧装备数据钥的在线退休依次要求全域扫描完成、旧引用为零、仅用新钥开封成功和隔离恢复副本验证通过，并遵守历史备份的密钥保管及保留期。执行步骤见[装备数据密钥轮换](../../ops/README.md#装备数据密钥轮换)。
 
-`--apply` 必须同时给出 `--receipt` 与 `--actor`，缺任一项是参数错误（退出码 2）。回执路径（绝对路径、父目录禁止 group/other 写入、文件尚不存在）、操作者（1–128 字节、首尾无空白且不含控制字符，与其他写入命令同一规则，带首尾空白或换行的输入会被拒绝）、`SUDO_USER` 与全部目标域的密钥环都在连接数据库之前核对，任一项无效时不改写任何信封。改写中途失败（扫描、解密、写回或 CAS 冲突）时，已提交的改写仍写入 `outcome=partial` 回执，并为完成的域、已有改写的失败域与写回结果未知（`write` 阶段，即使确认的改写数为 0）的失败域追加审计，再以原错误退出。回执或审计本身写不进去时两段原因一起返回。通用密钥环配置与保留期约束见[ops/keys/README.md](../../ops/keys/README.md)。
+`--page-size` 每页扫描行数 1–200（默认 200），超出范围是参数错误。`--apply` 必须同时给出 `--receipt` 与 `--actor`，缺任一项是参数错误（退出码 2）。回执路径（绝对路径、父目录禁止 group/other 写入、文件尚不存在）、操作者（1–128 字节、首尾无空白且不含控制字符，与其他写入命令同一规则，带首尾空白或换行的输入会被拒绝）、`SUDO_USER` 与全部目标域的密钥环都在连接数据库之前核对，任一项无效时不改写任何信封。改写中途失败（扫描、解密、写回或 CAS 冲突）时，已提交的改写仍写入 `outcome=partial` 回执，并为完成的域、已有改写的失败域与写回结果未知（`write` 阶段，即使确认的改写数为 0）的失败域追加审计，再以原错误退出。回执或审计本身写不进去时两段原因一起返回。通用密钥环配置与保留期约束见[ops/keys/README.md](../../ops/keys/README.md)。
 
 ## 配置检查
 
@@ -86,7 +86,7 @@ auction-cli --config-dir /etc/auction config check --strict
 
 `config show` 加载单个角色并输出有效配置的安全投影：文件路径、监听、数据库后端、可观测性开关、HTTP 安全、会话、拍卖模板摘要、Worker 子系统开关与密钥“是否配置”，不输出任何秘密值。
 
-`config check` 联合加载三角色，核对：三个角色文件、`common_file`、`secrets_file`、`runtime_config_file` 均为非符号链接普通文件，且三角色引用同一 `common_file` 与同一（或全部省略的）`runtime_config_file`；三角色数据库为同一 PostgreSQL 目标且 `equipment_data_key` 标识与材料一致；Admin/Worker 的拍卖模板与排期、control socket、四个域的密钥与旧密钥数组一致，Admin 若配置 `worker_config_file` 必须指向本目录的 `worker.toml`；装备规则与 `bot_players` 名单一致；Worker 备份策略范围与可选打卡地址合法，报告只给“是否配置”；Public/Admin 监听合法且不与 Worker control socket 冲突；配置目录与普通文件禁止 group/other 写入、敏感文件仅 owner 可访问，runtime 文件必须是 `0640` 且父目录禁止他人写入。非严格模式把权限类问题放进 JSON `warnings`，`--strict` 直接失败；生产部署门禁必须使用 `--strict`。字段语义与各区块约束由[ops/config/README.md](../../ops/config/README.md)拥有。
+`config check` 联合加载三角色，核对：三个角色文件、`common_file`、`secrets_file`、`runtime_config_file` 均为非符号链接普通文件，且三角色引用同一 `common_file` 与同一（或全部省略的）`runtime_config_file`；三角色数据库为同一 PostgreSQL 目标且 `equipment_data_key` 标识与材料一致；Admin/Worker 的拍卖模板与排期、control socket、四个域的密钥与旧密钥数组一致，Admin 若配置 `worker_config_file` 必须指向本目录的 `worker.toml`；装备规则与 `bot_players` 名单一致；Worker 备份策略范围与可选打卡地址合法，报告只给“是否配置”；Public/Admin 监听合法且不与 Worker control socket 冲突；配置目录与普通文件禁止 group/other 写入、敏感文件仅 owner 可访问，runtime 文件必须是 `0640` 且父目录禁止他人写入；`common_file` 与 `secrets_file` 的父目录也须为非符号链接目录且禁止他人写入。非严格模式把权限类问题放进 JSON `warnings`，`--strict` 直接失败；生产部署门禁必须使用 `--strict`。字段语义与各区块约束由[ops/config/README.md](../../ops/config/README.md)拥有。
 
 三角色从共同的配置文件加载 `[consignment]`。寄售功能完成之前，`config check` 仅在 CLI 同时启用 `consignment-dev-preview` 与调试断言时允许 `enabled = true`，其余构建返回中文配置错误。各服务进程启动时仍校验自己的制品能力。 [本地寄售市场预览](../../docs/development.md#本地寄售市场预览)
 
@@ -417,12 +417,12 @@ auction-cli backup scope-extract --manifest /var/backups/auction/auction-2026103
 
 - 依赖部署环境 `PATH` 中的 `pg_dump`/`pg_restore`，主版本不得低于服务器（PostgreSQL 18）。连接参数投影复用实际 SQLx 连接选项的有效 host/socket、port、database 与 user；仅传最终 `PGHOST`，不独立保留 `PGHOSTADDR`，避免预检与外部工具因查询覆盖规则不同而连接不同实例。继承的连接相关 `PG*` 环境全部清除，显式口令只写入 0600 临时 passfile 并在命令结束后删除，从不进入进程参数；TLS 与显式口令仍从敏感配置提取，不承诺与 SQLx 的全部环境默认值或隐式凭据来源一致。连接串只能含 `host`、`hostaddr`、`port`、`dbname`、`user`、`password`、`sslmode`、`sslrootcert`、`sslcert`、`sslkey`、`application_name`（另兼容 SQLx 的 TLS 别名与 `statement-cache-capacity`），`options` 与未知参数被拒绝。
 - `create`：`--output` 必须以 `.dump` 结尾，文件名不得含反斜杠、控制字符或首尾空白，archive 与同目录 `<archive>.manifest` 均不得已存在。备份源须有 Auction schema 身份与完整迁移历史；`pg_dump --format=custom --no-owner --no-privileges` 写入临时文件，经 `pg_restore --list` 解析并同步 archive 文件后以硬链接无覆盖发布，随后同步父目录并写入 manifest；备份前后 schema 版本不一致则丢弃 archive。
-- manifest 格式为 `auction-postgres-backup.v1`，记录 archive 文件名、archive SHA-256、库名 SHA-256、schema 版本与创建时间；此前运维工具生成的同格式备份可直接校验与恢复。
+- manifest 格式为 `auction-postgres-backup.v1`，记录 archive 文件名、archive SHA-256、库名 SHA-256、schema 版本与创建时间。
 - `create` 在 `[backup.scope]` 启用时还会收集运行配置、邮件诊断证据与部署回执，打包为 `<archive>.scope.bundle.age` 并写下 `<archive>.scope.json`；这一步失败时 archive/manifest 保留但不带范围 sidecar。
 - `verify`：不连接数据库，校验 manifest 字段闭集、库名摘要、archive SHA-256 与 archive 目录；存在备份范围 sidecar 时同时校验配对名称、密文字节数与 SHA-256，并在 `scope` 字段输出不含路径的投影。
 - `scope-extract`：`[backup.scope]` 启用时生成的数据库之外材料（运行配置、加密邮件诊断证据、部署回执）。先用 `--identity` 指定的离线 age 私钥解密 `<archive>.scope.bundle.age` 到输出目录内的私有临时文件，核对 sidecar 的整体摘要、文件数与逐条摘要，确认无误后才把每个文件以 0600 写入全新目录；目标目录必须不存在或为空，拒绝覆盖与符号链接，临时明文在校验后删除；中途失败可能留下已写文件，不要把它们混入生产目录。与 `verify` 一样需要 PATH 中有 `pg_restore`。回执格式 `auction-backup-scope-extract.v1` 只含摘要、来源类型、文件数与目录。
-- `restore`：通过停机门禁；备份 schema 版本不得高于当前二进制；目标必须是同名空库（零其他会话、可写主节点、无用户对象、无 schema 身份与迁移历史，可先用 `db rebuild --mode empty-for-restore` 准备）。零连接检查只是时点预检，操作者须从最后一次预检开始阻止普通目标客户端重连，直至 `pg_restore` 完成；完整操作要求见[灾备流程](../../ops/deploy/RECOVERY.md#3-预检与演练)。恢复前再次校验恢复点，以 `pg_restore --single-transaction --exit-on-error --no-owner --no-privileges` 执行，完成后核对 schema 身份与迁移版本等于备份版本，再写入 `auction-postgres-restore.v1` 回执。恢复较旧备份后按提示执行 `db migrate --owner-secrets`。
-- 恢复以 `--no-owner --no-privileges` 执行，对象 owner 与 ACL 都不在 dump 中：恢复后对象归迁移 owner，回执的 `ownership_restored=false`。备份版本已含`000081` 时命令会在核对 schema 后重放运行账号授权并记录 `runtime_privileges_applied=true`；缺失授权函数或以旧版本恢复时保持停机并提示先 `db migrate`。
+- `restore`：通过停机门禁；备份 schema 版本不得高于当前二进制；目标必须是同名空库（零其他会话、可写主节点、无用户对象、无 schema 身份与迁移历史，可先用 `db rebuild --mode empty-for-restore` 准备）。零连接检查只是时点预检，操作者须从最后一次预检开始阻止普通目标客户端重连，直至 `pg_restore` 完成；完整操作要求见[灾备流程](../../ops/deploy/RECOVERY.md#3-预检与演练)。恢复前再次校验恢复点，以 `pg_restore --single-transaction --exit-on-error --no-owner --no-privileges` 执行，完成后核对 schema 身份与迁移版本等于备份版本，再写入 `auction-postgres-restore.v1` 回执。恢复前的 archive 快照在复制前即解除目录项、只保留匿名 inode，进程被强杀也不遗留明文副本。`pg_restore` 提交后的任一校验失败（重连、预检、schema 身份、授权重放）都会写 `outcome=failed` 的失败回执（含 `stage` 与 `error`）再以错误退出，目标库保持停机状态待人工核对。恢复较旧备份后按提示执行 `db migrate --owner-secrets`。
+- 恢复以 `--no-owner --no-privileges` 执行，对象 owner 与 ACL 都不在 dump 中：恢复后对象归迁移 owner，回执的 `ownership_restored=false`。恢复后命令按运行账号授权函数是否存在决定是否重放：函数存在（备份已含最小权限迁移）即重放授权并记录 `runtime_privileges_applied=true`；不存在时不重放、记为 `false`，以旧版本恢复后按提示先 `db migrate`。
 
 完整的灾备流程见[ops/deploy/RECOVERY.md](../../ops/deploy/RECOVERY.md)。
 含迁移版本上线前另须完成[ops/deploy/MIGRATION-DRILL.md](../../ops/deploy/MIGRATION-DRILL.md)，保存[ops/deploy/migration-drill-receipt.template.json](../../ops/deploy/migration-drill-receipt.template.json)；`deploy` 在[制品部署与回退](#制品部署与回退)第 4 步自动核对回执，`service start/restart` 不读取回执。
@@ -442,7 +442,7 @@ archive 命名为 `scheduled-<UTC秒时间>-<run_id>.dump`。本次新备份通�
 
 异机副本启用前必须完成[ops/deploy/RECOVERY.md#异机副本前置准备](../../ops/deploy/RECOVERY.md#异机副本前置准备)。`age --version` 预检失败发生在 pg_dump 之前。verify 后先在 `<state-dir>/offsite/pending/<run_id>.json` 保存任务身份，再分别用 `age --encrypt --recipient … --output <私有临时文件> <输入>` 加密 archive 和 manifest，stdin 关闭，stderr 有界捕获且不进入日志或回执，子进程取消时终止。密文位于同文件系统的 `<output-dir>/offsite-staging/<run_id>/<archive>.age`、`<archive>.manifest.age`；0600 临时文件 fsync 后无覆盖封存。同一任务永远复用原密文；封存后、checkpoint 前中断也会认领原字节，不重新加密。加密前预留明文大小、每 64 KiB 的 16 字节标签及每文件 16 KiB 头部余量，已暂存数据直接计入文件系统占用。
 
-本次新副本优先处理，然后按开始时间重试旧待上传项；有限预算优先取得最新恢复点，不被积压饿死。重试共用总预算，检查目的地、公钥绑定、文件身份和摘要。无效、不可读、原回执不匹配或目的地已变更的旧任务跳过并保留原文件和密文，在 `offsite.skipped_pending` 记录固定原因码告警；这些跳过告警本身不使本次失败。单个项目上传、冲突或收口失败记录到 `offsite.failed_items`，继续其他项目；全部处理完或总预算耗尽时，只要有失败，本次 outcome 为 failed、退出 3，failure 保留首个失败的阶段与固定错误码。正在执行时 outcome 保持 running，预算耗尽将活动项目记为 timeout，且不覆盖更早的失败；状态目录整体无法枚举或运行记录无法写入时仍停止推进。任务持久保存原密文身份、摘要、已校验对象及固定字节的完成记录；上传失败退出 3，保留本地备份、密文和任务。daily 和所需 monthly 完成后追加本地完成事实，删除暂存密文与待上传项。长期失败会使本地积累直到 `disk_low`，不通过删除尚未取得副本资格的备份腾空间。
+本次新副本优先处理，然后按开始时间由新到旧重试旧待上传项；有限预算优先取得最新恢复点，不被积压饿死。重试共用总预算，检查目的地、公钥绑定、文件身份和摘要。无效、不可读、原回执不匹配或目的地已变更的旧任务跳过并保留原文件和密文，在 `offsite.skipped_pending` 记录固定原因码告警；这些跳过告警本身不使本次失败。单个项目上传、冲突或收口失败记录到 `offsite.failed_items`，继续其他项目；全部处理完或总预算耗尽时，只要有失败，本次 outcome 为 failed、退出 3，failure 保留首个失败的阶段与固定错误码。正在执行时 outcome 保持 running，预算耗尽将活动项目记为 timeout，且不覆盖更早的失败；状态目录整体无法枚举或运行记录无法写入时仍停止推进。任务持久保存原密文身份、摘要、已校验对象及固定字节的完成记录；上传失败退出 3，保留本地备份、密文和任务。daily 和所需 monthly 完成后追加本地完成事实，删除暂存密文与待上传项。长期失败会使本地积累直到 `disk_low`，不通过删除尚未取得副本资格的备份腾空间。
 
 启用备份范围时，同一 daily/monthly 前缀下还会上传 `<archive>.scope.bundle.age` 与 `<archive>.scope.json`（`offsite.daily/monthly.scope`）：范围密文已在本地封存，不再重新加密；sidecar 只含摘要与相对路径，最后上传。旧待上传项没有范围对象时照常完成。对象路径为 `<prefix>/daily/YYYY/MM/DD/<run_id>/<文件名>`，日期取 manifest `created_at` 的 UTC 日期。每个目的地、每个备份 UTC 月的第一份完成副本还把相同密文写入 `monthly/YYYY/MM/<run_id>/`。月标记保存在 `<state-dir>/offsite/months/`；缺失时遍历 LIST 的全部月完成记录，格式、字段、缺件或长度/摘要无效的逐条跳过，只输出固定原因码 `monthly_record_invalid`。遇到首份完整有效记录即恢复标记；全部无效则正常创建本次月副本，LIST/GET 传输或权限错误仍使该项目失败。旧任务先前的未完成月选择会复核，避免新副本已完成后再次发布另一份月完成记录。先上传 archive、再 manifest，最后发布 `completed.json`（`auction-backup-upload.v1`：run_id、created_at、两份对象名/长度/密文 SHA-256/状态、明文 manifest SHA-256、age 版本、校验时间）；没有完成记录的副本不是成功恢复点。单次 PUT 原生 create-only；超过 128 MiB 用 64 MiB 起的分片、最多 10000 parts、并发最多 2。分片先 HEAD，其完成请求没有条件写入，依靠 bucket lock、唯一命名、原密文重用与完整校验保护不可变性。409/412 或响应丢失后，已有对象长度和完整 SHA-256 一致记 `already_present`，不一致为冲突；不覆盖、删除或换名。所有对象均 HEAD + 顺序区间回读校验；每个 get_range 不超过 64 MiB，累计实际长度和全部字节的 SHA-256，两个结果均匹配才承认成功。每段受 300 秒请求超时约束，整体仍受本次运行预算约束，不把 ETag 当摘要；工具不删除远端对象，淘汰由 bucket 生命周期完成。
 
@@ -498,7 +498,7 @@ auction-cli --config-dir /etc/auction wal upload \
 
 `wal base-backup` 生成每周物理基础备份，按 postgres 账号运行且不读敏感 TOML。它执行 `pg_basebackup --pgdata=- --format=tar --wal-method=fetch --checkpoint=fast --label <备份 ID> --no-password`，连接使用 libpq 默认值（本机 socket、peer 认证），因此执行账号必须有 `REPLICATION` 权限或为超级用户；`-D -` 要求集群没有额外表空间，`-X fetch` 把所需 WAL 并入同一个 `base.tar` 流。tar 流经 `zstd -q -T1 -c` 与 `age --encrypt --recipient` 写入 `<备份 ID>.tar.zst.age`（0640），`fsync` 文件与目录后发布 `<备份 ID>.tar.zst.age.manifest.json`（`auction-base-backup.v1`：备份 ID、开始/结束时刻、压缩前后字节数、密文 SHA-256）。备份 ID 固定为 `base-YYYYMMDDTHHMMSSZ`（UTC）；任一外部程序非零退出都以退出码 3 结束并清理临时文件，不发布任何一方；同一秒内重跑返回 `already_created`，只有密文而没有 manifest 时清理后重新生成。
 
-`wal upload` 读取 Worker 配置，`[backup.offsite] enabled = false` 时执行本地基础备份保留清理，输出 `outcome = skipped` 并退出 0（清理失败时为 `failed`）；否则在暂存目录内取 `wal-upload.lock` 互斥锁，按段名顺序把 `<段名>.zst.age` 上传到 `<prefix>/wal/<段名>.zst.age`，再按备份 ID 顺序把每组基础备份上传到 `<prefix>/base/<备份 ID>/`：先密文、再 manifest，最后发布字节固定的 `completed.json`（`auction-base-upload.v1`）。远端已有相同长度与完整 SHA-256 的对象记 `already_present`（bucket lock 下重传返回 409）；WAL 上传前重算本地密文 SHA-256 并与 manifest 比对，校验通过后先写 `<段名>.wal-upload.json` 持久证据（`auction-wal-upload.v2`，源字节/mtime/SHA-256、密文长度/SHA-256、远端键），再删除本地密文与 manifest 并 `fsync` 目录；PostgreSQL 重试同一段时必须匹配源摘要才能据此判定已归档。旧 v1 上传证据缺少源摘要，不能证明重复身份；v1 暂存 manifest 缺少密文 SHA-256，虽可解析并列为待上传项，上传器仍会在网络发送前失败关闭。两类旧证据均须由操作者核对后处理。基础备份成功上传后写入本机证据 `<备份 ID>.upload.json`（`auction-base-receipt.v1`，含目标身份），只有 endpoint、bucket 与前缀仍一致时后续运行才据此跳过重复回读（`base.already_verified`），证据缺失、无效或目标变化按未上传处理；本地保留最新 3 组完整暂存项，更旧的组依次删除本机证据、manifest 与密文，本次上传失败的组不参与删除。失败、冲突或预算耗尽保留本地文件并以退出码 3 结束。stdout 报告含 WAL 的 `uploaded/already_present/failed/invalid/incomplete/remaining` 与 `base.uploaded/base.already_present/base.already_verified/base.failed/base.retained/base.removed`：`invalid` 是 manifest 无效或长度不符的项，`incomplete` 是创建进程尚未发布完成的项（WAL 段名或基础备份 ID），两者都不删除本地文件。
+`wal upload` 的 `--budget-seconds` 范围 1–3600（默认 300），超出在参数层拒绝；超过 30 天的 `<段名>.wal-upload.json` 上传证据在每次运行末尾清理，失败计入报告。它读取 Worker 配置，`[backup.offsite] enabled = false` 时执行本地基础备份保留清理，输出 `outcome = skipped`（`remaining` 如实报告未上传的 WAL 段）并退出 0；清理失败或存在无效暂存项时为 `failed` 并退出 3；否则在暂存目录内取 `wal-upload.lock` 互斥锁，按段名顺序把 `<段名>.zst.age` 上传到 `<prefix>/wal/<段名>.zst.age`，再按备份 ID 顺序把每组基础备份上传到 `<prefix>/base/<备份 ID>/`：先密文、再 manifest，最后发布字节固定的 `completed.json`（`auction-base-upload.v1`）。远端已有相同长度与完整 SHA-256 的对象记 `already_present`（bucket lock 下重传返回 409）；WAL 上传前重算本地密文 SHA-256 并与 manifest 比对，校验通过后先写 `<段名>.wal-upload.json` 持久证据（`auction-wal-upload.v2`，源字节/mtime/SHA-256、密文长度/SHA-256、远端键），再删除本地密文与 manifest 并 `fsync` 目录；PostgreSQL 重试同一段时必须匹配源摘要才能据此判定已归档。旧 v1 上传证据缺少源摘要，不能证明重复身份；v1 暂存 manifest 缺少密文 SHA-256，虽可解析并列为待上传项，上传器仍会在网络发送前失败关闭。两类旧证据均须由操作者核对后处理。基础备份成功上传后写入本机证据 `<备份 ID>.upload.json`（`auction-base-receipt.v1`，含目标身份），只有 endpoint、bucket 与前缀仍一致时后续运行才据此跳过重复回读（`base.already_verified`），证据缺失、无效或目标变化按未上传处理；本地保留最新 3 组完整暂存项，更旧的组依次删除本机证据、manifest 与密文，本次上传失败的组不参与删除。失败、冲突或预算耗尽保留本地文件并以退出码 3 结束。stdout 报告含 WAL 的 `uploaded/already_present/failed/invalid/incomplete/remaining` 与 `base.uploaded/base.already_present/base.already_verified/base.failed/base.retained/base.removed`：`invalid` 是 manifest 无效或长度不符的项，`incomplete` 是创建进程尚未发布完成的项（WAL 段名或基础备份 ID），两者都不删除本地文件。
 
 归档密文是 age 公钥加密结果、manifest 无秘密，因此发布为 0640 并依赖暂存目录的 setgid 组共享（`postgres:auction`、`2770`）；上传器与归档命令使用不同账号时不要改成 0700。启用顺序、停机时段门禁、验证查询与时间点恢复见[ops/deploy/RECOVERY.md#wal-归档与时间点恢复](../../ops/deploy/RECOVERY.md#wal-归档与时间点恢复)。`archive_mode` 默认仍为 `off`；本仓库尚未在隔离实例演练时间点恢复。
 
@@ -548,7 +548,7 @@ auction-cli pm list --status manual_reconcile
 auction-cli pm reconcile --notification-id <UUID> --command-id <UUID> --expected-fencing-version <N> --actor ops
 ```
 
-`list` 输出超价提醒私信的安全状态、fencing 版本、时间与原发送者，不含正文、收件人或租约 token。`reconcile` 以版本 CAS、稳定命令与追加审计请求 Worker 用原发送者只读核对 Sent；返回的是请求被接受的快照，不表示私信已送达。没有重发、放弃或强制成功入口。
+`--status` 取值限 `pending`、`claimed`、`sending`、`succeeded`、`suppressed`、`manual_reconcile`，其余在参数层拒绝；`list` 输出超价提醒私信的安全状态、fencing 版本、时间与原发送者，不含正文、收件人或租约 token。`reconcile` 以版本 CAS、稳定命令与追加审计请求 Worker 用原发送者只读核对 Sent；返回的是请求被接受的快照，不表示私信已送达。没有重发、放弃或强制成功入口。
 
 ### 邮件证据
 
@@ -575,6 +575,7 @@ auction-cli --config-dir /etc/auction settlement equipment-loss <LOT_UUID> --exe
   --confirm 'RESOLVE EQUIPMENT LOSS <LOT_UUID> <UID> <RECOVERY_V> <PAYMENT_V> <DELIVERY_V> <SELLER_AMOUNT> EXTERNAL BUYER COMPENSATION'
 ```
 
+- `--reason` 须为 1–2048 字节、首尾无空白且不含换行的单行文本（`confirm-sent` 同），否则在参数层以退出码 2 拒绝。
 - 默认输出 `outcome=preview`，`preview` 原样序列化应用端口的安全投影，包含 `eligible`、`blockers`、资金 UID、恢复/付款履约/投递版本与冻结买卖方金额。`execution.confirm` 给出逐字确认短语，`execution.argv_template` 给出独立参数数组模板；替换配置目录、稳定命令 UUID、操作者与原因占位值后按参数执行，不要把 JSON 直接交给 shell `eval`。没有可投影的资金 UID 时 `execution=null`；有模板不代表资格通过。
 - 执行必须同时提供示例中的全部参数。缺少 `--execute` 时不得携带执行参数；缺参数、零 UUID、操作者格式错误或确认短语不匹配时在写入前拒绝。全部业务资格、资金模式与状态版本由结算 owner 在事务中校验；CLI 不另查 SQL 或推断 Sent。
 - 本命令仅用于 main 已结算成交、原装备 COD 因库存读取失败而停在人工核对、全部发送尝试明确未开始外写的装备损失。只支持已就绪的 `record_only` 资金账户，`strict_cash` 拒绝执行；账户模式与既有结算金额均不改变。任何外写未知、既有收款或冲突恢复/资产处置都不能靠该命令绕过。
@@ -694,7 +695,7 @@ auction-cli --config-dir /etc/auction switch clear readiness_audit_failure_mode 
   --actor <操作者说明> --reason <非敏感原因>
 ```
 
-set 的绝对 RFC3339 到期与 `--no-expiry` 必须二选一；期限最多六位小数、不接受闰秒，与 PostgreSQL 微秒精度一致。clear 不删除历史，只追加事实并回落各进程启动时的 TOML 基线；修改文件基线仍按原部署流程执行。只允许在线收紧的开关（`metrics_reject_forwarded_requests`）在命令校验层拒绝放宽。名称不在闭集时错误列出全部可用名称；各参数的取值与约束见 `auction-cli switch set --help`。
+`--reason` 在参数层校验为 1–1024 字节单行文本。set 的绝对 RFC3339 到期与 `--no-expiry` 必须二选一；期限最多六位小数、不接受闰秒，与 PostgreSQL 微秒精度一致。clear 不删除历史，只追加事实并回落各进程启动时的 TOML 基线；修改文件基线仍按原部署流程执行。只允许在线收紧的开关（`metrics_reject_forwarded_requests`）在命令校验层拒绝放宽。名称不在闭集时错误列出全部可用名称；各参数的取值与约束见 `auction-cli switch set --help`。
 
 命令返回 `status=database_accepted` 和固定 `accepted`，含义是“数据库已接受”。同 ID 同参重放原结果，即使已经过期或已有新命令也不续期、不覆盖。异参、旧 revision 被拒绝；重新读取后，新的意图使用新 ID。提交结果未知时必须使用原 ID 和全部原参数原样重试，不能换 ID 重发。`--actor` 当前仍是操作者声明，CLI 审计来源在 metadata 中标明 executor/entrypoint。
 
@@ -719,12 +720,11 @@ CLI 始终显式选择维护用途，读取 Worker 敏感目标不代表使用 W
 - 凭据、论坛、邮件、资金、结算、规则、PM 和开关运维：`auction-cli-operations`。
 - 停机窗口 inspect：`auction-cli-service-check`。
 - backup verify / pg_restore --list 只读 archive，不连接数据库。
-- 当前没有独立通用 backfill 命令；迁移内回填随 migrate 档执行。
 
 源码同时借出峰值通常为一个池连接；建库为维护库与目标验证直连共 2，重建 fresh-schema 为 guard 与迁移连接共 2，备份为 SQL 核对池与 pg_dump 会话重叠。funds open-record-only/reconcile 另长期持有邮件与论坛 owner 共 2 个再加一个普通事务，代码借出峰值为 3，默认 4 尚有 1 个余量，未发现超过默认 4 的路径。物理会话保守上限另看空闲池：备份/重建可能达到池上限 4 再加独立会话 1，该额外会话由 external_reserved_connections 预算覆盖，不能声称总数硬限 4。
 
 `deployment::check`（命令 `config check`）输出 database_budget 表，
-汇总三角色实际上限、长期预留、CLI 并行和外部预留，profiled 超预算失败。
+汇总三角色实际上限、长期预留、CLI 并行和外部预留，并输出 `mode`（`legacy`/`enforced`）与 `over_budget`；`enforced` 超预算失败，`legacy` 不拦截但 `over_budget` 仍如实为 true。
 `config show` 仅增加非敏感配置投影；预算不连接数据库或核实 reserve。
 字段和启用/回退顺序见[ops/config/README.md#数据库连接分档](../../ops/config/README.md#数据库连接分档)。
 

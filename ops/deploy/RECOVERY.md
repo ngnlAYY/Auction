@@ -101,7 +101,7 @@ auction-cli backup scope-extract \
 
 人工核对：把解出的配置与当前部署逐项比对（连接目标、监听、密钥“是否配置”、运行时开关），确认部署回执中的程序摘要、迁移版本、恢复点标识与时间同实际部署一致（用 `auction-cli service receipt list/show` 对照）；邮件诊断证据只在需要排查投递时按原加密格式读取。解出的运行配置含数据库口令、R2 令牌与邮件凭据，只能留在离线或隔离主机，不得进入日志、ticket、聊天或 Git。恢复数据库仍按[恢复流程](#恢复流程)执行，不能用范围材料替代 archive 恢复或外部历史核对。
 
-已闭环：月度恢复演练可把 `backup restore` 的 `auction-postgres-restore.v1` 回执（或通过的迁移演练回执）复制到 `alert report --restore-drill-dir` 目录，由 `restore_drill_overdue` 检查是否超过 35 天。仍未闭环：恢复后外部核验的端到端演练（`recovery external-reconcile` 工具已存在，尚未用真实备份完成演练）与部署自动引用回执的发布门禁。当前只有手工 `scope-extract` 与 `backup verify` 的摘要校验，不能据此声明端到端演练完成。
+月度恢复演练回执的归集与 `restore_drill_overdue` 检查见[演练](#演练)。仍未闭环：恢复后外部核验的端到端演练（`recovery external-reconcile` 工具已存在，尚未用真实备份完成演练）与部署自动引用回执的发布门禁。当前只有手工 `scope-extract` 与 `backup verify` 的摘要校验，不能据此声明端到端演练完成。
 
 ## WAL 归档与时间点恢复
 
@@ -345,9 +345,9 @@ ROLLBACK;
 3. 按[停机时段门禁](../../apps/auction-cli/README.md#停机时段门禁)停止三角色，四个程序逐个用 `install -o root -g root -m 0755` 从已验证的包复制到安装目录内的临时名，核对 `sha256sum` 等于包内 `SHA256SUMS` 后 `mv -f` 覆盖原名；用该包的 CLI 执行 `service start --owner-secrets …`（与数据库同版本时迁移为空操作）。
 4. 核对 `/proc/<MainPID>/exe` 摘要等于包内摘要后，才能继续 `deploy`。重建之前创建的回滚记录保留的是当时可能已被改写的程序：逐条核对 `record.json` 中的摘要是否等于对应 Release 包的摘要，对不上的整目录删除，不再作为回退目标。
 
-## 寄售第 4 期回退前的只读核对
+## 寄售 000134 回退前的只读核对
 
-跨过迁移 `000134`（breaking）回退，只能恢复升级前备份（见[程序回退](#程序回退)），并按[外部历史核对与启动](#6-外部历史核对与启动)核对外部世界。恢复前先在停机的一致快照上核对第 4 期可能留下的存量：旧程序表达不了这些事实，没有承接者的存量不得丢弃或改写。第 4 期 `[consignment] enabled` 默认 `false`，生产收件就绪的 `take_ready`、`return_ready` 固定为 false（见[Worker README](../../apps/auction-worker/README.md)），正常情况下不会产生已接受的整封、起写工作、季通知或 position；预期只有“预约”与“隔离中的原信”两类存量，其余各项应为零行。
+跨过迁移 `000134`（breaking）回退，只能恢复升级前备份（见[程序回退](#程序回退)），并按[外部历史核对与启动](#6-外部历史核对与启动)核对外部世界。恢复前先在停机的一致快照上核对000134可能留下的存量：旧程序表达不了这些事实，没有承接者的存量不得丢弃或改写。000134 `[consignment] enabled` 默认 `false`，生产收件就绪的 `take_ready`、`return_ready` 固定为 false（见[Worker README](../../apps/auction-worker/README.md)），正常情况下不会产生已接受的整封、起写工作、季通知或 position；预期只有“预约”与“隔离中的原信”两类存量，其余各项应为零行。
 
 以下只含 SELECT，列名取自迁移 `000134`（[docs/contracts/database.md](../../docs/contracts/database.md#寄售市场)为表族说明）。一律放在只读事务中，用 owner 之外的运行账号或迁移账号均可：
 
@@ -401,18 +401,18 @@ ROLLBACK;
 
 | 存量 | 查询 | 唯一承接者 | 处置 |
 | --- | --- | --- | --- |
-| active 预约 | 1 | 第 4 期 Worker 的预约到期收口（`consignment-maintenance`） | 随恢复前版本或同版本程序到期退休；预约不含已寄出的实物，卖家重新登记即可。不得手工改 `state` |
+| active 预约 | 1 | 000134 Worker 的预约到期收口（`consignment-maintenance`） | 随恢复前版本或同版本程序到期退休；预约不含已寄出的实物，卖家重新登记即可。不得手工改 `state` |
 | 隔离中的原信与 queued/leased 重检 | 2 | Worker 隔离重检循环；解除与交还原 owner 只经 Admin 隔离详情页 | 原信仍在 Bot 收件箱，未被领取或退回。回退前不要解除，恢复后由同版本程序继续重检；不要在游戏内手工领取或退回 |
-| 已起写未证明的处置工作 | 3 | 第 4 期 Worker 的处置维护，只经 `apply_mail_proof` 取得证明 | 起写之后外部结果未知：保持 `manual_reconcile`，按[外部历史核对与启动](#6-外部历史核对与启动)用原 Sent/Read Mail 详情核对，绝不自动重发、重领或重退 |
+| 已起写未证明的处置工作 | 3 | 000134 Worker 的处置维护，只经 `apply_mail_proof` 取得证明 | 起写之后外部结果未知：保持 `manual_reconcile`，按[外部历史核对与启动](#6-外部历史核对与启动)用原 Sent/Read Mail 详情核对，绝不自动重发、重领或重退 |
 | 未收口的季通知 | 4 | 通用投递 Worker（季任务在同一事务建 `mail_disposition_work.action='send'` 与 `deliveries`） | `pending`/`claimed` 由同版本程序按原投递发出；`sending`/`manual_reconcile` 是结果未知，按[外部历史核对与启动](#6-外部历史核对与启动)核对，绝不重发；不要在旧程序重建通知 |
 | 冻结季窗 | 5 | 无写入者：不变量 10 禁止改写 | 只读保留；恢复备份后季窗随备份一并回到当时状态，日历变化只从下一季生效 |
-| 非终态 position | 6 | 第 4 期 Worker 与 Admin 的代管流程 | 非空意味着已有已接受的实物，旧程序不认识：必须恢复到同版本程序，不能回退。预期为零行，非零按事故处理并先停止外部访问 |
+| 非终态 position | 6 | 000134 Worker 与 Admin 的代管流程 | 非空意味着已有已接受的实物，旧程序不认识：必须恢复到同版本程序，不能回退。预期为零行，非零按事故处理并先停止外部访问 |
 
 任一表出现与上表预期不符的行（例如 `enabled=false` 的部署出现起写工作或 position），先暂停外部访问并保存查询输出，再回到[恢复流程](#恢复流程)；本节不提供自动差额或迁移工具，业务核销由维护者逐项决定。
 
-## 寄售第 5 期（000135）回退前的只读核对
+## 寄售 000135 回退前的只读核对
 
-跨过迁移 `000135`（breaking）回退，只能恢复升级前备份（见[程序回退](#程序回退)），并按[外部历史核对与启动](#6-外部历史核对与启动)核对外部世界。该迁移把拍卖义务表的来源四列放宽为可空并新增合同来源列，旧程序读到寄售义务行会解码失败，所以升级后一旦出现寄售合同或义务，就不能只换回旧程序。恢复前在停机的一致快照上核对下列存量；沿用[上一节](#寄售第-4-期回退前的只读核对)的前提：第 4 期的 `take_ready`、`return_ready` 固定为 false 的部署不会有已成交的寄售，三张合同表与寄售义务预期为零行。
+跨过迁移 `000135`（breaking）回退，只能恢复升级前备份（见[程序回退](#程序回退)），并按[外部历史核对与启动](#6-外部历史核对与启动)核对外部世界。该迁移把拍卖义务表的来源四列放宽为可空并新增合同来源列，旧程序读到寄售义务行会解码失败，所以升级后一旦出现寄售合同或义务，就不能只换回旧程序。恢复前在停机的一致快照上核对下列存量；沿用[上一节](#寄售-000134-回退前的只读核对)的前提：000134的 `take_ready`、`return_ready` 固定为 false 的部署不会有已成交的寄售，三张合同表与寄售义务预期为零行。
 
 以下只含 SELECT，列名取自迁移 `000135`；一律放在只读事务中：
 
@@ -454,7 +454,7 @@ SELECT claim.world_id, claim.canonical_eid, position.state
 FROM public.consignment_equipment_claims AS claim
 JOIN public.consignment_custody_positions AS position ON position.id = claim.position_id
 WHERE position.state IN ('handed_over', 'season_ended', 'lost');
--- 5. 季末后仍未终结的 position（awaiting_take 的未起写 Take 工作由第 6 期处理）
+-- 5. 季末后仍未终结的 position（awaiting_take 的未起写 Take 工作由 000136 处理）
 SELECT position.world_id, position.state, count(*) AS positions
 FROM public.consignment_custody_positions AS position
 JOIN public.consignment_season_windows AS window_row ON window_row.id = position.season_window_id
@@ -468,16 +468,16 @@ ROLLBACK;
 | 存量 | 查询 | 唯一承接者 | 处置 |
 | --- | --- | --- | --- |
 | 合同与 Sale / Withdrawal 子项 | 1 | 无写入者：三张表由触发器禁止 UPDATE、DELETE 与 TRUNCATE，运行账号只有 `SELECT, INSERT` | 只读保留；非零意味着已有寄售成交或撤回，旧程序不认识：必须恢复到同版本程序，不能回退。预期为零行，非零按事故处理并先停止外部访问 |
-| 寄售来源的义务与履约 | 2 | 第 5 期的寄售专用领取与寄售发送（通用领取不会领取寄售行） | `contract_id` 非空的行不得交给旧程序；`enqueued`/`manual_reconcile` 是外部结果未知，按[外部历史核对与启动](#6-外部历史核对与启动)用原 Sent/Read Mail 详情核对，绝不自动重发。不得手工改来源列（触发器 `c5_obligation_origin_immutable` 会拒绝） |
-| 季末终态 position | 3 | 季任务的关季命令（`close_season`，与 position 终态同事务） | 终态是事实：`season_ended` 之后不再回到非终态，恢复备份时随备份一并回到当时状态；备份之后才终结的 position 在恢复后由第 5 期程序的关季任务重新终结 |
+| 寄售来源的义务与履约 | 2 | 000135 的寄售专用领取与寄售发送（通用领取不会领取寄售行） | `contract_id` 非空的行不得交给旧程序；`enqueued`/`manual_reconcile` 是外部结果未知，按[外部历史核对与启动](#6-外部历史核对与启动)用原 Sent/Read Mail 详情核对，绝不自动重发。不得手工改来源列（触发器 `c5_obligation_origin_immutable` 会拒绝） |
+| 季末终态 position | 3 | 季任务的关季命令（`close_season`，与 position 终态同事务） | 终态是事实：`season_ended` 之后不再回到非终态，恢复备份时随备份一并回到当时状态；备份之后才终结的 position 在恢复后由000135程序的关季任务重新终结 |
 | 终态 position 的占用释放 | 4 | 同一关季事务（占用释放守卫只认本事务的季末事件与已结束季窗） | 预期为零行；非零说明占用与终态不一致，先暂停外部访问并保存输出，不要手工改 `consignment_equipment_claims` |
-| 季末后未终结的 position | 5 | `in_custody`/`reconcile` 由关季任务终结；`awaiting_take` 留给第 6 期的 Take 收口 | 关季任务落后时会有行，补跑关季命令即可，不要手工改 `state`；`awaiting_take` 的实物仍在 Bot 收件箱，回退前不要领取或退回 |
+| 季末后未终结的 position | 5 | `in_custody`/`reconcile` 由关季任务终结；`awaiting_take` 留给 000136 的 Take 收口 | 关季任务落后时会有行，补跑关季命令即可，不要手工改 `state`；`awaiting_take` 的实物仍在 Bot 收件箱，回退前不要领取或退回 |
 
 任一表出现与上表预期不符的行，先暂停外部访问并保存查询输出，再回到[恢复流程](#恢复流程)；本节不提供自动差额或迁移工具，业务核销由维护者逐项决定。
 
-## 寄售第 6 期（000136）回退前的只读核对
+## 寄售 000136 回退前的只读核对
 
-跨过迁移 `000136`（breaking）回退，只能恢复升级前备份（见[程序回退](#程序回退)），并按[外部历史核对与启动](#6-外部历史核对与启动)核对外部世界。该迁移放开购买、在途、确领与季末关闭的状态迁移，改写资金分配唯一键并新增 23 张表，旧程序不认识 `sale_pending`、`committed`、`in_transit`、`handed_over`、含合同键的资金分配与现金退件阻断，所以升级后一旦出现购买就不能只换回旧程序。沿用[上一节](#寄售第-5-期000135回退前的只读核对)的前提：`take_ready`、`return_ready` 固定为 false 且 `purchasable` 为 false 的部署不会有购买，下列存量预期为零行。
+跨过迁移 `000136`（breaking）回退，只能恢复升级前备份（见[程序回退](#程序回退)），并按[外部历史核对与启动](#6-外部历史核对与启动)核对外部世界。该迁移放开购买、在途、确领与季末关闭的状态迁移，改写资金分配唯一键并新增 23 张表，旧程序不认识 `sale_pending`、`committed`、`in_transit`、`handed_over`、含合同键的资金分配与现金退件阻断，所以升级后一旦出现购买就不能只换回旧程序。沿用[上一节](#寄售-000135-回退前的只读核对)的前提：`take_ready`、`return_ready` 固定为 false 且 `purchasable` 为 false 的部署不会有购买，下列存量预期为零行。
 
 以下只含 SELECT，列名取自迁移 `000136`；一律放在只读事务中：
 
@@ -542,16 +542,16 @@ ROLLBACK;
 
 | 存量 | 查询 | 唯一承接者 | 处置 |
 | --- | --- | --- | --- |
-| 已购未交付的 position / 挂单 | 1 | 第 6 期 Worker 的首派与退件接管、买家确领证明（`consignment_handoff_proofs`） | 非零意味着 `201 purchased` 已授排他交割权，旧程序不认识：必须恢复到同版本程序；尚未 Send 的单仍保全排他权、价格、首寄与原回执 |
+| 已购未交付的 position / 挂单 | 1 | 000136 Worker 的首派与退件接管、买家确领证明（`consignment_handoff_proofs`） | 非零意味着 `201 purchased` 已授排他交割权，旧程序不认识：必须恢复到同版本程序；尚未 Send 的单仍保全排他权、价格、首寄与原回执 |
 | 已起写未证明的派发与退件 | 2、3 | 同上；Take 起写由 `mail_disposition_write_starts` 唯一，结果未知只读核对 | 已 POST 的项不得重发；已起写的 Take 未消费时保持 `reconcile`，按[外部历史核对与启动](#6-外部历史核对与启动)用原 Sent/Read Mail 详情核对，绝不自动重发、重领或重退 |
-| 现金退件阻断与 COD 实收 | 4、5 | 第 6 期资金写端；阻断只随原资金消费同事务解除 | 非零阻断继续禁止该 UID 的现金 opening，不得凭无消费行放行，也不得在旧程序建立 opening；未用份额与收据保持只读 |
-| 待执行处罚与账号工作 | 6 | 第 7 期账号执行器按原处罚键执行 | `pending` 处罚同时是新购阻断，交接期间保持；不按接管日重算窗口 |
+| 现金退件阻断与 COD 实收 | 4、5 | 000136 资金写端；阻断只随原资金消费同事务解除 | 非零阻断继续禁止该 UID 的现金 opening，不得凭无消费行放行，也不得在旧程序建立 opening；未用份额与收据保持只读 |
+| 待执行处罚与账号工作 | 6 | 000137 账号执行器按原处罚键执行 | `pending` 处罚同时是新购阻断，交接期间保持；不按接管日重算窗口 |
 
 任一表出现与上表预期不符的行（例如 `purchasable=false` 的部署出现 Sale 或派发轮次），先暂停外部访问并保存查询输出，再回到[恢复流程](#恢复流程)；本节不提供自动差额或迁移工具，业务核销由维护者逐项决定。
 
-## 寄售第 7 期（000137）回退前的只读核对
+## 寄售 000137 回退前的只读核对
 
-跨过迁移 `000137`（breaking）回退，只能恢复升级前备份（见[程序回退](#程序回退)），并按[外部历史核对与启动](#6-外部历史核对与启动)核对外部世界。该迁移新增损失证据与案件、受限权利与会话、权利通知 outbox、付款提醒与重列决定、权利请求预算、处罚效果与账号工作结果共 18 张表，并为既有合同回填权利；旧程序不认识这些表与新的命令操作，升级后一旦出现损失案件、权利会话或通知结果就不能只换回旧程序。表的契约见[寄售损失、受限权利与通知](../../docs/contracts/database.md#寄售损失受限权利与通知迁移-000137)。回填的权利动作范围为空，不授予任何操作；沿用[上一节](#寄售第-6-期000136回退前的只读核对)的前提：未开放购买的部署除回填权利外，下列存量预期为零行。
+跨过迁移 `000137`（breaking）回退，只能恢复升级前备份（见[程序回退](#程序回退)），并按[外部历史核对与启动](#6-外部历史核对与启动)核对外部世界。该迁移新增损失证据与案件、受限权利与会话、权利通知 outbox、付款提醒与重列决定、权利请求预算、处罚效果与账号工作结果共 18 张表，并为既有合同回填权利；旧程序不认识这些表与新的命令操作，升级后一旦出现损失案件、权利会话或通知结果就不能只换回旧程序。表的契约见[寄售损失、受限权利与通知](../../docs/contracts/database.md#寄售损失受限权利与通知迁移-000137)。回填的权利动作范围为空，不授予任何操作；沿用[上一节](#寄售-000136-回退前的只读核对)的前提：未开放购买的部署除回填权利外，下列存量预期为零行。
 
 以下只含 SELECT，列名取自迁移 `000137`；一律放在只读事务中，不输出密文、定位符摘要或令牌摘要列：
 
@@ -602,17 +602,17 @@ ROLLBACK;
 
 | 存量 | 查询 | 唯一承接者 | 处置 |
 | --- | --- | --- | --- |
-| 损失事实与人工案件 | 1 | 第 7 期损失案件用例与 Admin 案件流 | 非零意味着已有 position 终局为损失：必须恢复到同版本程序；案件没有金额或付款列，不得在库外补记 |
-| 权利 | 2 | 第 7 期权利用例 | 回填行全部为 `active` 且无动作，可只读保留；出现有动作的权利或非 `active` 状态，说明已有领取或续办发生，必须恢复到同版本程序 |
+| 损失事实与人工案件 | 1 | 000137 损失案件用例与 Admin 案件流 | 非零意味着已有 position 终局为损失：必须恢复到同版本程序；案件没有金额或付款列，不得在库外补记 |
+| 权利 | 2 | 000137 权利用例 | 回填行全部为 `active` 且无动作，可只读保留；出现有动作的权利或非 `active` 状态，说明已有领取或续办发生，必须恢复到同版本程序 |
 | 挑战与会话 | 3 | 权利会话用例 | 非零时先停服务，会话与令牌只存摘要且随截止失效，不要凭回退重签 |
-| 通知 outbox | 4 | 第 7 期 Worker 的权利通知发送 | 无结果的工作尚未发送，结果为 `unknown` 的绝不自动重发，按[外部历史核对与启动](#6-外部历史核对与启动)用原邮件记录核对；持有租约的工作按围栏自然过期 |
-| 提醒与重列决定 | 5 | 第 7 期 Worker | 每合同提醒与每处置重列只作一次，非零时保持原决定，不重算 |
+| 通知 outbox | 4 | 000137 Worker 的权利通知发送 | 无结果的工作尚未发送，结果为 `unknown` 的绝不自动重发，按[外部历史核对与启动](#6-外部历史核对与启动)用原邮件记录核对；持有租约的工作按围栏自然过期 |
+| 提醒与重列决定 | 5 | 000137 Worker | 每合同提醒与每处置重列只作一次，非零时保持原决定，不重算 |
 
 任一表出现与上表预期不符的行，先暂停外部访问并保存查询输出，再回到[恢复流程](#恢复流程)；本节不提供自动差额或迁移工具，业务核销由维护者逐项决定。
 
 ## 寄售跨 breaking 迁移回退汇总核对
 
-迁移 `000134`–`000137` 都是 breaking：任一迁移之后写入的寄售事实，旧程序都不认识，回退只能恢复升级前备份（见[程序回退](#程序回退)），并按[外部历史核对与启动](#6-外部历史核对与启动)核对外部世界。第 4–7 期各节只给出该期要核对的存量查询与承接者；[第 4 期](#寄售第-4-期回退前的只读核对)、[第 5 期](#寄售第-5-期000135回退前的只读核对)、[第 6 期](#寄售第-6-期000136回退前的只读核对)、[第 7 期](#寄售第-7-期000137回退前的只读核对)未单列查询的表，由本节的逐表行数汇总覆盖，保证四个迁移新增的每个 `consignment_*` 表都被核对到。
+迁移 `000134`–`000137` 都是 breaking：任一迁移之后写入的寄售事实，旧程序都不认识，回退只能恢复升级前备份（见[程序回退](#程序回退)），并按[外部历史核对与启动](#6-外部历史核对与启动)核对外部世界。以上四节只给出各迁移要核对的存量查询与承接者；[000134](#寄售-000134-回退前的只读核对)、[000135](#寄售-000135-回退前的只读核对)、[000136](#寄售-000136-回退前的只读核对)、[000137](#寄售-000137-回退前的只读核对)未单列查询的表，由本节的逐表行数汇总覆盖，保证四个迁移新增的每个 `consignment_*` 表都被核对到。
 
 以下只含 SELECT，只数行、不取列，因此不会输出预约码、密文、定位符摘要或令牌摘要；表清单取自迁移文件，由门禁自测 `ci/checks/recovery-tables-test.sh` 核对完整。一律放在只读事务中：
 
@@ -756,8 +756,8 @@ ROLLBACK;
 读法：
 
 - 全部为零行（迁移 `000137` 为既有合同回填的 `consignment_rights` 与 `consignment_right_states` 除外，其动作范围为空）时，未发生过任何寄售写入，可按[程序回退](#程序回退)只恢复备份。
-- 任一表非零，先对照所属期的回退前核对节取得该表的承接者与处置；本节不提供自动差额或迁移工具，业务核销由维护者逐项决定。
-- 出现非零行而对应期的核对节没有列出该表时，按事故处理：先暂停外部访问并保存查询输出，必须恢复到不早于该迁移的同版本程序，不得在库外补记或改写。
+- 任一表非零，先对照所属迁移的回退前核对节取得该表的承接者与处置；本节不提供自动差额或迁移工具，业务核销由维护者逐项决定。
+- 出现非零行而对应迁移的核对节没有列出该表时，按事故处理：先暂停外部访问并保存查询输出，必须恢复到不早于该迁移的同版本程序，不得在库外补记或改写。
 
 ## 恢复流程
 
@@ -810,7 +810,7 @@ auction-cli --config-dir /etc/auction backup restore --database auction \
 
 恢复前再次校验 archive，用 `pg_restore --single-transaction --exit-on-error --no-owner --no-privileges` 执行，完成后核对 schema 身份与迁移版本等于备份版本，写 `auction-postgres-restore.v1` 回执。单事务只保证提交前失败可回滚；客户端报错、连接中断或回执缺失都不能证明目标仍为空——保持停机用 `db preflight` 核对，若已提交则不能直接重跑恢复。
 
-备份 schema 不得高于当前 CLI；恢复后对象归迁移 owner（`ownership_restored=false`）。备份含 `000081` 时命令自动重放 `apply_auction_runtime_privileges()`（`runtime_privileges_applied=true`），否则服务账号没有对象权限；函数缺失或备份更旧时保持停机并以非零退出，先 `db migrate` 再启动，或手工 `db grants`。
+备份 schema 不得高于当前 CLI；恢复后对象归迁移 owner（`ownership_restored=false`）。恢复后命令以授权函数 `apply_auction_runtime_privileges()` 是否存在为准（不依赖迁移号）：存在即由迁移 owner 重放（`runtime_privileges_applied=true`），否则服务账号没有对象权限；函数不存在（备份早于最小权限迁移）时回执记 `runtime_privileges_applied=false`、命令仍成功，须先 `db migrate`（或手工 `db grants`）再启动。`pg_restore` 提交后的重连、preflight、schema 身份与授权重放任一步失败，命令以非零退出，并在 `--receipt` 路径写入失败回执（`outcome=failed`、`stage` 为 `reconnect`/`preflight`/`schema_identity`/`runtime_privileges`、`error`，无 `restored_at`）；此时目标库已被覆盖，保持停机并人工核对。
 
 ### 5. 迁移与权限
 
@@ -860,7 +860,7 @@ auction-cli --config-dir /etc/auction db migrate --owner-secrets /etc/auction/ow
 
 ## 演练
 
-恢复演练每月一次。每次演练成功后，把 `backup restore` 写出的 `auction-postgres-restore.v1` 回执（或 `conclusion.result` 为 `passed` 的迁移演练回执）复制到主机的演练回执目录（模板为 `/var/lib/auction/restore-drills`，0700，归运行账号）；`auction-cli alert report --restore-drill-dir` 据此判断，超过 35 天没有成功演练时产生摘要级 `restore_drill_overdue`。回执只能复制原件，不要手写或修改。
+恢复演练每月一次。每次演练成功后，把 `backup restore` 写出的 `auction-postgres-restore.v1` 回执（或 `conclusion.result` 为 `passed` 的迁移演练回执）复制到主机的演练回执目录（模板为 `/var/lib/auction/restore-drills`，0700，归运行账号）；`auction-cli alert report --restore-drill-dir` 据此判断，超过 35 天没有成功演练时产生摘要级 `restore_drill_overdue`。回执只能复制原件，不要手写或修改。目录内的 `.json` 须是 owner-only 单链接普通文件（`install -m 0600` 即可），否则 `alert report` 报来源不可读，而不是静默跳过。
 
 定期在**隔离的 PostgreSQL 实例**上演练完整恢复。使用同名数据库（manifest 绑定库名摘要，不能恢复到其他库名）。一次性演练库可用 `db rebuild --ephemeral` 替代备份前提做 `fresh-schema` 重建，实际执行仍须提供 `--execute --confirm 'EPHEMERAL <库名>' --receipt <新回执>`；它不会生成恢复所需的空库，`empty-for-restore` 模式必须提供 `--backup-manifest` 且不接受 `--ephemeral`。
 
@@ -884,7 +884,7 @@ auction-cli --config-dir /etc/auction alert report --backup-output-dir /var/back
   --backup-state-dir /var/lib/auction/backup --restore-drill-dir /var/lib/auction/restore-drills
 ```
 
-演练不通过（恢复回执 `schema_version` 不符、`runtime_privileges_applied=false`、只读核对发现差异）时不要复制回执；保留失败证据并按[回执状态判读](#回执状态判读)处理。
+演练不通过（恢复回执为 `outcome=failed`、`schema_version` 不符、`runtime_privileges_applied=false`、只读核对发现差异）时不要复制回执；保留失败证据并按[回执状态判读](#回执状态判读)处理。
 
 含迁移版本部署前，还须按[ops/deploy/MIGRATION-DRILL.md](MIGRATION-DRILL.md)用最新备份和候选程序完成升级、readiness 并留存[ops/deploy/migration-drill-receipt.template.json](migration-drill-receipt.template.json)。恢复演练与新空库安装不能替代旧备份到候选 schema 的升级演练；该回执中的完整停机耗时用于设置 CLI 时段保护窗口。
 
@@ -904,11 +904,11 @@ auction-cli db rebuild --database auction --maintenance-secrets … --owner-secr
 
 本页拥有恢复/重建/演练的操作步骤与回执判读；子命令参数与退出码由[CLI README](../../apps/auction-cli/README.md)拥有。
 
-`auction-postgres-restore.v1`：`restored_at`（UTC，演练目录只认此格式）、`database`（须等于 manifest 原库名）、`archive_file_name`/`archive_sha256`/`manifest_sha256`、`schema_version`（须等于 manifest 版本）、`single_transaction`（恒 true）、`ownership_restored`/`privileges_restored`/`runtime_privileges_applied`（恒 `false`/`true`/`true`；后两者 false 说明服务账号可能缺少对象权限）、`scope_evidence_present`（只表示带 sidecar，不表示已核对）。
+`auction-postgres-restore.v1`（`pg_restore` 提交后校验失败时同格式写 `outcome=failed`、`failed_at`、`stage`、`error`，不含 `restored_at`，不是演练证据）：`restored_at`（UTC，演练目录只认此格式）、`database`（须等于 manifest 原库名）、`archive_file_name`/`archive_sha256`/`manifest_sha256`、`schema_version`（须等于 manifest 版本）、`single_transaction`（恒 true）、`ownership_restored`/`privileges_restored`/`runtime_privileges_applied`（`ownership_restored` 恒 `false`；后两者取值相同，`true` 表示已重放授权，`false` 表示备份中没有授权函数，服务账号缺少对象权限，须先 `db migrate`/`db grants`）、`scope_evidence_present`（只表示带 sidecar，不表示已核对）。
 
 `auction-postgres-rebuild.v1`：`outcome`（`completed`/`failed`）；`rebuild`（DROP/CREATE 成功时的原/新 OID、owner 与建库参数）；`failure.stage`（`drop_database`、`create_database`、`verify_recreated_database` 或 `migrate`）；`failure.database_dropped`/`database_recreated`（`null` 表示无法确认）。
 
-失败关闭：回执缺失、`outcome != completed`、`schema_version` 与 manifest 不符、`runtime_privileges_applied=false` 且版本 ≥ 000081、或响应丢失为 `null` 时，保持三角色停止并人工核对 catalog 与备份；不得启动 Worker、重跑破坏性命令或把“未观察到”当未执行。用 `db preflight` 与 `psql` 核对库是否存在、是否为空、OID 是否变化；进程在 DROP 后被强杀可能来不及写回执，此时以 catalog 与备份为准。
+失败关闭：回执缺失、`outcome != completed`、`schema_version` 与 manifest 不符、`runtime_privileges_applied=false`、恢复回执为 `outcome=failed`、或响应丢失为 `null` 时，保持三角色停止并人工核对 catalog 与备份；不得启动 Worker、重跑破坏性命令或把“未观察到”当未执行。用 `db preflight` 与 `psql` 核对库是否存在、是否为空、OID 是否变化；进程在 DROP 后被强杀可能来不及写回执，此时以 catalog 与备份为准。
 
 ## 数据保留
 
