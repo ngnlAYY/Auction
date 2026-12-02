@@ -76,19 +76,7 @@ function readJson(path: string, repositoryRoot: string): Record<string, unknown>
   }
 }
 
-function isMissingDirectory(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    "code" in error &&
-    (error as { readonly code?: unknown }).code === "ENOENT"
-  );
-}
-
-function listSourceFiles(
-  directory: string,
-  repositoryRoot: string,
-  allowMissing: boolean,
-): string[] {
+function listSourceFiles(directory: string, repositoryRoot: string): string[] {
   try {
     if (lstatSync(directory).isSymbolicLink()) {
       throw new Error(
@@ -96,9 +84,6 @@ function listSourceFiles(
       );
     }
   } catch (error) {
-    if (allowMissing && isMissingDirectory(error)) {
-      return [];
-    }
     if (error instanceof Error && error.message.startsWith("受检源码目录里不允许符号链接")) {
       throw error;
     }
@@ -110,9 +95,6 @@ function listSourceFiles(
   try {
     entries = readdirSync(directory, { withFileTypes: true });
   } catch (error) {
-    if (allowMissing && isMissingDirectory(error)) {
-      return [];
-    }
     throw new Error(
       `无法读取源码目录 ${relative(repositoryRoot, directory)}：${errorMessage(error)}`,
     );
@@ -126,7 +108,7 @@ function listSourceFiles(
       );
     }
     if (entry.isDirectory()) {
-      files.push(...listSourceFiles(path, repositoryRoot, false));
+      files.push(...listSourceFiles(path, repositoryRoot));
     } else if (entry.isFile() && (entry.name.endsWith(".ts") || entry.name.endsWith(".tsx"))) {
       files.push(path);
     }
@@ -501,11 +483,7 @@ export async function runBoundaryCheck(repositoryRoot: string): Promise<0 | 1 | 
     const webRoot = resolve(repositoryRoot, "web");
     const configuration = loadConfiguration(webRoot, repositoryRoot);
     const files = PACKAGES.flatMap((packageName) =>
-      listSourceFiles(
-        resolve(webRoot, packageName, "src"),
-        repositoryRoot,
-        packageName === "admin",
-      ),
+      listSourceFiles(resolve(webRoot, packageName, "src"), repositoryRoot),
     );
     if (files.length === 0) {
       throw new Error(

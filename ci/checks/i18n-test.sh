@@ -83,12 +83,13 @@ reset_fixture() {
 	mkdir -p "$fixture/crates/auction-web-public/src" "$fixture/crates/auction-web-public/i18n"
 	mkdir -p "$fixture/crates/auction-web-admin/src" "$fixture/crates/auction-web-admin/i18n"
 	mkdir -p "$fixture/crates/auction-web-shared/src"
-	mkdir -p "$fixture/web/public/src" "$fixture/web/shared/src"
+	mkdir -p "$fixture/web/public/src" "$fixture/web/admin/src" "$fixture/web/shared/src"
 	write_public_locales
 	write_admin_locales
 	printf '%s\n' 'pub fn marker() -> &'"'"'static str { "greet" }' >"$fixture/crates/auction-web-public/src/lib.rs"
 	printf '%s\n' 'pub fn label() -> &'"'"'static str { crate::t!("admin-label") }' >"$fixture/crates/auction-web-admin/src/lib.rs"
 	printf '%s\n' 'pub fn marker() -> &'"'"'static str { "shared-only" }' >"$fixture/crates/auction-web-shared/src/lib.rs"
+	printf '%s\n' 'export const marker = "admin";' >"$fixture/web/admin/src/app.ts"
 	cat >"$fixture/web/public/src/app.ts" <<'TS'
 const greeting = t("greet", { name: "Ada" });
 const flat = t("flat");
@@ -106,7 +107,7 @@ TS
 }
 
 reset_fixture
-run_gate '基线：web/admin/src 不存在并共用译文' 0 'Fluent 平铺子集检查通过'
+run_gate '基线：两套实现与共享层共用译文' 0 'Fluent 平铺子集检查通过'
 
 reset_fixture
 cat >"$fixture/web/shared/src/shared.ts" <<'TS'
@@ -272,9 +273,8 @@ rm -rf -- "$fixture/web/public/src"
 run_gate '必需源码目录缺失' 1 'web/public/src 不存在'
 
 reset_fixture
-mkdir -p "$fixture/web/admin"
-printf '%s\n' 'not a directory' >"$fixture/web/admin/src"
-run_gate 'web/admin/src 存在但不是目录' 1 'web/admin/src 存在但不是目录'
+rm -rf -- "$fixture/web/admin/src"
+run_gate 'Admin 源码目录缺失' 1 'web/admin/src 不存在'
 
 reset_fixture
 gate_env=(PATH="$fakebin:$PATH" I18N_FAIL_RG=1 I18N_FAIL_RG_DIR="$fixture/web/shared/src")

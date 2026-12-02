@@ -542,18 +542,9 @@ check_i18n() {
 	root=${AUCTION_I18N_ROOT:-$PWD}
 	expected_locales=$(printf '%s\n' en.ftl ja.ftl ko.ftl zh-CN.ftl zh-TW.ftl)
 
-	# 源码清单只枚举一次；三项检查与两套实现都复用它。`web/admin/src` 已并入检查，当前仓库必须存在；
-	# 检查器仍对旧检出保留缺失时的兼容分支，其余目录缺失、读取失败或意外为空都终止。
+	# 源码清单只枚举一次；三项检查与两套实现都复用它。任一源码目录缺失、读取失败或意外为空都终止。
 	i18n_enumerate_files public_surface "Public " "$root/crates/auction-web-public/src" "$root/web/public/src" || return 1
-	if [[ -e "$root/web/admin/src" ]]; then
-		if [[ ! -d "$root/web/admin/src" ]]; then
-			printf 'i18n Admin 源码枚举失败：%s 存在但不是目录\n' "$root/web/admin/src" >&2
-			return 1
-		fi
-		i18n_enumerate_files admin_surface "Admin " "$root/crates/auction-web-admin/src" "$root/web/admin/src" || return 1
-	else
-		i18n_enumerate_files admin_surface "Admin " "$root/crates/auction-web-admin/src" || return 1
-	fi
+	i18n_enumerate_files admin_surface "Admin " "$root/crates/auction-web-admin/src" "$root/web/admin/src" || return 1
 	i18n_enumerate_files shared_sources "共享层" "$root/crates/auction-web-shared/src" "$root/web/shared/src" || return 1
 	public_all=("${public_surface[@]}" "${shared_sources[@]}")
 	admin_all=("${admin_surface[@]}" "${shared_sources[@]}")
