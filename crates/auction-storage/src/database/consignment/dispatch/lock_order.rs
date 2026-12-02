@@ -1,6 +1,6 @@
 //! 派发事务的锁序：规范实物会话锁的预读，以及事务内“挂单 → position”行锁。
 //!
-//! 保护不变量 2：最终事务在命令锁之后取得与购买相同的卖家与规范实物会话锁，再按合同顺序
+//! 保护不变量 2：最终事务在命令锁之后取得与购买相同的卖家与规范实物会话锁，再按固定锁序
 //! （挂单 → position → 履约行 → 凭据 → 投递）取行锁，使起写与按该顺序加锁的购买、收款、退件
 //! 与 position 迁移互斥且不成环。合同行对运行账号只读不可锁（无 UPDATE 权限，
 //! 且只追加），所以链从挂单开始。
@@ -85,7 +85,7 @@ pub(super) async fn read_by_delivery(
     read_identity(connection, BY_DELIVERY, delivery_id).await
 }
 
-/// 按合同顺序先锁挂单再锁 position；合同不存在返回 `false`，不取任何行锁。
+/// 按固定锁序先锁挂单再锁 position；合同不存在返回 `false`，不取任何行锁。
 pub(in crate::database::consignment) async fn lock_listing_and_position(
     connection: &mut PgConnection,
     contract_id: Uuid,

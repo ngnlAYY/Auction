@@ -98,7 +98,7 @@ const DISPOSITION_KEYS = {
   rejected: null,
 } satisfies Record<ListingDisposition, string | null>;
 
-// 契约闭集只含已落账结果。即时 HTTP 拒绝按合同逐项列出。
+// 契约闭集只含已落账结果。即时 HTTP 拒绝按 `docs/contracts/routes.md` 逐项列出。
 // 新增 HTTP 错误码时要同步这张表。
 const WRITE_ERROR_KEYS = {
   ok: null,

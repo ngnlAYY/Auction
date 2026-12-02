@@ -61,7 +61,7 @@ pub enum ConsignmentMailPlan {
 
 /// 分类入口的全部输入。
 ///
-/// `observation` 是 适配器绑定观察经应用层补齐卖家、可交易性、历史与受保护凭证引用后的领域
+/// `observation` 是适配器绑定观察经应用层补齐卖家、可交易性、历史与受保护凭证引用后的领域
 /// 观察；`reservations` 是调用方在锁内预读的预约集合。存储仍须在 `decide_envelope` 的
 /// Serializable 事务内重新锁定并核对同一集合。
 pub struct ConsignmentMailInput<'a> {

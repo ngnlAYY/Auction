@@ -1,6 +1,6 @@
 //! Admin 订单 recheck 与 resolve 的命令、回执与写端口。
 //!
-//! resolve 的动作是闭集；其中退款类三个动作共用同一个退款写端，补寄只能开新轮。回执不含
+//! resolve 的动作是闭集；其中退款类三个动作共用同一个资金写端，补寄只能开新轮。回执不含
 //! 买家、收件人、金额明细或装备 key。账本操作名 recheck / resolve 不在拍卖 `DepositOperation` 闭集内
 //! （该闭集是集成人的串行点），这里沿派发四个操作的先例自带一个只含这两项的闭集。
 
@@ -43,7 +43,7 @@ pub enum OrderResolveAction {
     RefundLost,
     /// 换季清空后全额退款。
     RefundSeason,
-    /// 保留原受益用途：证据是现金腿退回处置，与退款转换同属 退款写端。
+    /// 保留原受益用途：证据是现金腿退回处置，与退款转换同属资金写端。
     RetainEntitlement,
     /// 补寄原件：只开新轮，上一轮必须已明确封闭。
     RedispatchOriginal,
@@ -166,7 +166,7 @@ pub trait OrderAdminStore: Send + Sync {
         command: RecheckOrderCommand,
     ) -> ConsignmentFuture<'_, RecheckOrderReceipt>;
 
-    /// 记录处置；退款类动作调用同一个退款写端，存在相反付款时拒绝并不留资金痕迹。
+    /// 记录处置；退款类动作调用同一个资金写端，存在相反付款时拒绝并不留资金痕迹。
     fn resolve_order(
         &self,
         command: ResolveOrderCommand,

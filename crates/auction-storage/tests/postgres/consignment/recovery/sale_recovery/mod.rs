@@ -1,5 +1,5 @@
 //! PG18 测试：Sale 已占代 g 后的撤回（追加 g+1 撤回代）、重列（g+1 重列代）与第二位买家购买、
-//! 退款调用（退款单写者）与 committed -> in_custody 回库边。
+//! 退款调用（资金写端）与 committed -> in_custody 回库边。
 //!
 //! 夹具：先走真实写端把 main 件取得并上架（挂单 available 版本 5，position 在库、处分代 1），再用一条事务
 //! 写入“Sale 已占代 1、position committed、挂单止售为 held_off_market”的存量。这是撤回与重列落地之后

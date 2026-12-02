@@ -58,7 +58,7 @@ pub(crate) async fn position_in_custody(
 
 /// 直接撤回领域拒绝到确定业务码的映射。
 ///
-/// `NotRightsHolder` 没有合同业务码：与同一入口对“非本人挂单”的既有处理一致，映射为
+/// `NotRightsHolder` 没有专用业务码：与同一入口对“非本人挂单”的既有处理一致，映射为
 /// `listing_not_active`，不向非权利人泄露挂单是否存在（保守取值）。
 const fn business_rejection(rejection: DirectWithdrawalRejection) -> DepositBusinessRejection {
     match rejection {

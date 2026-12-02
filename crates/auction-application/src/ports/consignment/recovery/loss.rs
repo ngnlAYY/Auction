@@ -218,7 +218,7 @@ pub struct PositionLossReceipt {
 
 impl PositionLossReceipt {
     /// 构造固定版本、操作、处置与终态的回执。
-    #[allow(clippy::too_many_arguments, reason = "回执字段由合同逐项冻结，拆分只会增加中间类型")]
+    #[allow(clippy::too_many_arguments, reason = "回执字段逐项冻结，拆分只会增加中间类型")]
     pub const fn new(
         command_id: CommandId,
         listing_id: Uuid,

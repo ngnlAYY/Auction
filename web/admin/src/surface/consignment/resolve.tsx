@@ -1,4 +1,4 @@
-// Admin 订单处置面板：排入复核，或按闭集动作处置（退款类与权利保留经退款写端，未付取消经封闭写端，补寄只排队新轮）。
+// Admin 订单处置面板：排入复核，或按闭集动作处置（退款类与权利保留经资金写端，未付取消经封闭写端，补寄只排队新轮）。
 // 本面板没有金额、收件人或装备输入；退款金额只由后台按冻结成交额一次转换。未知写只能原样重试。
 
 import type { OrderResolveAction } from "@auction/contracts/dto/admin/consignment/order-resolve";

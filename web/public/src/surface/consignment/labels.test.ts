@@ -33,7 +33,7 @@ import {
 
 const I18N_ROOT = new URL("../../../../../crates/auction-web-public/i18n/", import.meta.url);
 
-// 键名逐项取自合同，写拒绝与回执另外核对。
+// 下列键名逐项固定；写拒绝与回执的键另外核对。
 const MODE_KEYS = {
   direct: "consignment-direct",
   consigned: "consignment-consigned",
@@ -209,7 +209,7 @@ test("映射输出在本站五种 FTL 中各自存在", () => {
   }
 });
 
-// 简中固定为合同原文，其余语言固定明确描述 key 去向及禁止寄件的短语。
+// 简中逐字固定，其余语言固定明确描述 key 去向及禁止寄件的短语。
 const NOTICE_TEXT = {
   "source-disclosure": {
     "zh-CN": "后台将把世界、装备编号和读取 key 发给 hvdata.gisadan.dev，以核对装备与持有人。",

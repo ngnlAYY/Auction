@@ -157,7 +157,7 @@ command_receipt!(
 string_enum! {
     /// 已经仲裁并落账的结果码。解码、依赖故障、停用准入及命令 ID 冲突不占账本。
     ///
-    /// 合同未给出独立的 result_code 表，这里只接受合同给出且可落账的码。
+    /// 只接受契约（`docs/contracts/routes.md`）列出且可落账的码。
     pub enum StoredCommandCode {
         /// 同步业务成功。
         Ok => "ok",

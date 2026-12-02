@@ -117,7 +117,7 @@ string_enum! {
     pub enum SaleClosureKindV2 {
         /// 买家从未付款、从未确领，购买被取消。
         CancelledUnpaid => "cancelled_unpaid",
-        /// 已付款但退款已由 退款单写者转换。
+        /// 已付款但退款已由资金写端转换。
         RefundClosed => "refund_closed",
     }
 }

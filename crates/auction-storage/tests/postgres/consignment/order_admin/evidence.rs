@@ -209,7 +209,7 @@ async fn postgres_consignment_order_resolve_refuses_loss_evidence_of_another_con
     assert_eq!(funds(&pool).await, (101, 0, 0));
 }
 
-/// 正例：退件消费证据（原件已精确收回并经真实写端消费）经退款写端全额退款；证据查询在通过路径上执行到。
+/// 正例：退件消费证据（原件已精确收回并经真实写端消费）经资金写端全额退款；证据查询在通过路径上执行到。
 #[tokio::test]
 async fn postgres_consignment_order_resolve_refund_returned_accepts_its_own_consumption() {
     let database = TestDatabase::create().await.expect("克隆模板库");
@@ -348,7 +348,7 @@ async fn seed_other_season_ended(pool: &PgPool) {
     succeeds(pool, &other(&season_end_sql())).await;
 }
 
-/// 正例：isekai 已付成交在季末终态后，`refund_season`（证据 ID 是该合同的 position）经退款写端全额退款；
+/// 正例：isekai 已付成交在季末终态后，`refund_season`（证据 ID 是该合同的 position）经资金写端全额退款；
 /// 证据查询在通过路径上执行到，退款、封闭事实、处置记录与订单阶段事件同事务。
 /// 注入（查询恒假）本用例失败。
 #[tokio::test]

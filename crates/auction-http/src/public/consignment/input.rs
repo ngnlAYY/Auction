@@ -99,7 +99,7 @@ pub(super) fn listing_query<'a>(
     uri: &Uri,
     allowed: &[&'a str],
 ) -> Result<BTreeMap<&'a str, String>, ConsignmentError> {
-    // 共用查询解析器按表单协议做有损 UTF-8 解码；严格寄售合同要求非法编码失败关闭。
+    // 共用查询解析器按表单协议做有损 UTF-8 解码；寄售读接口要求非法编码失败关闭。
     if uri.query().is_some_and(|query| !valid_query_encoding(query)) {
         return Err(ConsignmentError::InvalidQuery);
     }

@@ -102,7 +102,7 @@ export const StoredCommandReceiptSchema = v.union([
 /** 查命令账本所记录的首次回执。 */
 export type StoredCommandReceipt = v.InferOutput<typeof StoredCommandReceiptSchema>;
 
-// 合同未单列结果码，沿用 Rust 已明确可落账的闭集。
+// 结果码沿用 Rust 已明确可落账的闭集。
 const STORED_COMMAND_HTTP_STATUS = {
   ok: 200,
   accepted: 202,

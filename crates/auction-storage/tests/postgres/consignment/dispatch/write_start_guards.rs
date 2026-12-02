@@ -1,6 +1,6 @@
-//! 起写的锁序与凭据绑定：按合同顺序加锁、锁验 active 凭据并冻结进 Send 身份。
+//! 起写的锁序与凭据绑定：按固定锁序加锁、锁验 active 凭据并冻结进 Send 身份。
 //!
-//! 保护不变量 2、4：起写与按合同顺序（挂单 → position → 履约行 → 凭据 → 投递）加锁的事务不成环；
+//! 保护不变量 2、4：起写与按固定锁序（挂单 → position → 履约行 → 凭据 → 投递）加锁的事务不成环；
 //! 凭据已非 active 或版本不符时拒绝，不发许可、不留任何起写事实。
 
 use std::time::Duration;
@@ -165,7 +165,7 @@ async fn postgres_consignment_dispatch_write_start_waits_on_position_without_hol
     let token = Uuid::new_v4();
     seeded.claim(token, 1).await;
     let attempt = AttemptKey { delivery_id: seeded.delivery_id, fence: 1 };
-    // 持有者按合同顺序先取 position，再取投递（购买、收款与 position 迁移的次序）。
+    // 持有者按固定锁序先取 position，再取投递（购买、收款与 position 迁移的次序）。
     let mut holder = seeded.pool().begin().await.expect("开启持有事务");
     sqlx::query(
         "SELECT 1 FROM public.consignment_custody_positions WHERE id = $1::uuid FOR UPDATE",

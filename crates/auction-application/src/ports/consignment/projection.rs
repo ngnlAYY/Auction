@@ -108,7 +108,7 @@ pub struct PrivateListingView {
 }
 
 impl PrivateListingView {
-    /// 构造同一读快照的投影。违反合同的持久形状视为依赖不可用。
+    /// 构造同一读快照的投影。违反数据库契约的持久形状视为依赖不可用。
     pub fn new(
         mode: ListingMode,
         stored_state: ListingState,

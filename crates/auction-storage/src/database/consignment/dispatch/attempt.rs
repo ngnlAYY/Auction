@@ -233,7 +233,7 @@ pub(super) async fn mark_write_started_in_tx(
             return insert_rejection(tx.connection(), &ledger, Rejection::ActionNotAllowed).await;
         }
     }
-    // 轮行只追加，无锁读取以确定合同与义务；之后严格按合同顺序取行锁。
+    // 轮行只追加，无锁读取以确定合同与义务；之后严格按固定锁序取行锁。
     let Some(round) = load_by_delivery(tx.connection(), delivery_id).await? else {
         return insert_rejection(tx.connection(), &ledger, Rejection::SourceMismatch).await;
     };

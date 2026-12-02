@@ -1,6 +1,6 @@
 // Admin 订单 recheck 与 resolve 的请求与回执线协议。
 // 请求只有稳定 UUIDv4 命令 ID、预期合同版本，resolve 另加动作与证据 ID；没有金额、收件人或装备字段，
-// 退款金额只由单一退款写端按冻结成交额决定（不变量 4、6）。回执只含 ID、版本与动作（不变量 7）。
+// 退款金额只由资金写端按冻结成交额决定（不变量 4、6）。回执只含 ID、版本与动作（不变量 7）。
 
 import * as v from "valibot";
 
@@ -9,7 +9,7 @@ import { CommandUuidV4Schema } from "../../public/consignment/command";
 import { OrderVersionV2Schema } from "../../public/consignment/order-v2";
 import { ConsignmentUuidSchema } from "../../public/consignment/scalar";
 
-/** resolve 的动作闭集；退款类三个动作共用同一个退款写端。 */
+/** resolve 的动作闭集；退款类三个动作共用同一个资金写端。 */
 export const OrderResolveActionSchema = v.picklist([
   "cancel_unpaid",
   "refund_returned",

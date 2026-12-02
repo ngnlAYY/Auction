@@ -82,7 +82,7 @@ pub(super) async fn confirm_stage(
         return reject(writer, DepositBusinessRejection::StaleVersion, now).await;
     }
     // 不变量 6：挂单只有可售或已下架两态才有 `loss_confirmed` 的关闭边；其余态（待寄、已售待履约、
-    // 撤回中）没有合同给出灭失的去向，失败关闭。
+    // 撤回中）没有定义灭失的去向，失败关闭。
     if !loss_allowed(position.state)
         || !matches!(current.snapshot.state, ListingState::Available | ListingState::HeldOffMarket)
     {

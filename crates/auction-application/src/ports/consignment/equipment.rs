@@ -316,7 +316,7 @@ impl LookupTransientReason {
 pub struct LookupRetryAfter(Duration);
 
 impl LookupRetryAfter {
-    /// 接受已解析的非负时长，按合同取六小时上限。
+    /// 接受已解析的非负时长，取六小时上限。
     pub fn new(delay: Duration) -> Self {
         Self(delay.min(Duration::from_secs(6 * 3600)))
     }

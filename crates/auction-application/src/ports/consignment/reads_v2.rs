@@ -189,7 +189,7 @@ impl PrivateListingV2 {
         .validated()
     }
 
-    /// 不变量 6：违反合同形状的持久行视为依赖不可用，不静默修正。
+    /// 不变量 6：违反数据库契约形状的持久行视为依赖不可用，不静默修正。
     pub fn validated(self) -> Result<Self, ConsignmentError> {
         let custody = &self.custody;
         // 损失案件按 position 建立：有案件却没有 position 的行违反持久形状。

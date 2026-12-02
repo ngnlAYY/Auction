@@ -1,4 +1,4 @@
-//! resolve 的退款类处置：只经退款单写者转换一次；相反付款未了结时零资金痕迹；证据不足与未实现动作失败关闭。
+//! resolve 的退款类处置：只经资金写端转换一次；相反付款未了结时零资金痕迹；证据不足与未实现动作失败关闭。
 
 use auction_application::consignment::{
     ConsignmentError, DepositBusinessRejection, OrderResolveAction, OrderResolveReceipt,
@@ -57,7 +57,7 @@ pub(super) async fn resolutions(pool: &PgPool) -> i64 {
     count(pool, "SELECT count(*) FROM public.consignment_order_resolutions").await
 }
 
-/// 正例：退款类处置经退款单写者全额转换（S+F=P），同事务落处置记录、订单阶段事件与回执；同命令重放
+/// 正例：退款类处置经资金写端全额转换（S+F=P），同事务落处置记录、订单阶段事件与回执；同命令重放
 /// 返回原回执且不增分录、封闭事实与处置。反例：同命令 ID 换证据是异请求，冲突。
 #[tokio::test]
 async fn postgres_consignment_order_resolve_refund_converts_once_through_the_funding_writer() {
@@ -110,7 +110,7 @@ async fn postgres_consignment_order_resolve_refund_converts_once_through_the_fun
     assert_eq!(order_events(&pool).await, 1, "重放与拒绝不再追加事件");
 }
 
-/// 反例：卖款腿已有 Send 尝试（卖款可能已发）→ `opposite_payment_open`：退款写者不被调用，分配、分录、
+/// 反例：卖款腿已有 Send 尝试（卖款可能已发）→ `opposite_payment_open`：资金写端不被调用，分配、分录、
 /// 封闭事实与处置记录全部不变；确定拒绝入账，重放得到同一拒绝。
 #[tokio::test]
 async fn postgres_consignment_order_resolve_refuses_while_the_opposite_payment_is_open() {

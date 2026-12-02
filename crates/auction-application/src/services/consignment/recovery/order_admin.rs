@@ -102,7 +102,7 @@ impl OrderAdminService {
         self.store.recheck_order(command).await
     }
 
-    /// 记录处置；退款类动作的资金只经 退款单写者，这里没有任何金额输入。
+    /// 记录处置；退款类动作的资金只经资金写端，这里没有任何金额输入。
     pub async fn resolve(
         &self,
         input: ResolveOrderInput,
