@@ -104,7 +104,7 @@ impl AdminIntakeResult {
             || !valid_text(&self.equipment_name, 512)
             || !valid_text(&self.equipment_category, 128)
             || self.equipment_level.is_some_and(|level| !(0..=100_000).contains(&level))
-            || self.start_price <= 0
+            || !(1..=MAX_BID_AMOUNT).contains(&self.start_price)
             || !valid_text(&self.seller_player_id, 256)
         {
             return Err(AdminIntakeError::StoredResultCorrupt);

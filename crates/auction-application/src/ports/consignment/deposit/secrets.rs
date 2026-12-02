@@ -37,11 +37,9 @@ impl SealedReservationSecret {
         fingerprint: String,
     ) -> Result<Self, ReservationSecretCryptoError> {
         if ciphertext.is_empty()
-            || encryption_key_id.is_empty()
-            || encryption_key_id.len() > 64
-            || !encryption_key_id
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+            // 与共享信封同一 key ID 规则；本地副本曾接受前导 `._-`，导致此处通过后
+            // 在 `ConsignmentSecretEnvelope` 才以不可辩解的加密错误失败。
+            || !auction_domain::valid_key_id(&encryption_key_id)
             || fingerprint.len() != 64
             || !fingerprint
                 .bytes()

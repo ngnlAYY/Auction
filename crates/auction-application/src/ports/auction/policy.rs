@@ -72,11 +72,7 @@ impl AuctionPolicyTemplate {
             bidding_version: 2,
             default_start_price: BidAmount::new(self.start_price)?,
             bid_increment_ppm: self.bid_increment_ppm,
-            minimum_increment: if self.bid_increment_ppm == 0 {
-                POLICY_MINIMUM_INCREMENT
-            } else {
-                0
-            },
+            minimum_increment: self.minimum_increment(),
             soft_close_window: self.soft_close_window,
             soft_close_extension: self.soft_close_extension,
             cancel_cutoff: self.cancel_cutoff,
@@ -88,6 +84,12 @@ impl AuctionPolicyTemplate {
         };
         rules.validate()?;
         Ok(rules)
+    }
+
+    /// 旧契约的最低增量：ppm 为零时使用固定 30K，否则为 0（按 ppm 计算）。
+    /// 创建事务与冻结快照共用这一处推导，避免两处规则分叉。
+    fn minimum_increment(&self) -> i64 {
+        if self.bid_increment_ppm == 0 { POLICY_MINIMUM_INCREMENT } else { 0 }
     }
 
     /// 赛季前场次冻结的模板：恢复策略换成 24 小时付款期限的 v2，其余字段与当前模板一致。
@@ -120,11 +122,7 @@ impl AuctionPolicyTemplate {
             "bidding_version": 2,
             "start_price": self.start_price,
             "bid_increment_ppm": self.bid_increment_ppm,
-            "minimum_increment": if self.bid_increment_ppm == 0 {
-                POLICY_MINIMUM_INCREMENT
-            } else {
-                0
-            },
+            "minimum_increment": self.minimum_increment(),
             "soft_close_window_seconds": self.soft_close_window.num_seconds(),
             "soft_close_extension_seconds": self.soft_close_extension.num_seconds(),
             "proxy_enabled": self.proxy_enabled,

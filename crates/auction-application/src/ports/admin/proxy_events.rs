@@ -128,6 +128,11 @@ impl AdminProxyEventPage {
             && if cursor_mode {
                 self.total == UNKNOWN_ADMIN_PROXY_EVENT_TOTAL
                     && self.has_more == self.next_cursor.is_some()
+                    // 下一页游标必须是可继续读取的边界；Start 只能作为请求种子，
+                    // 否则客户端会被永远固定在最新一页。
+                    && self.next_cursor.is_none_or(|next| {
+                        matches!(next, AdminProxyEventCursor::Boundary { .. }) && next.validate()
+                    })
             } else {
                 self.total >= 0 && !self.has_more && self.next_cursor.is_none()
             }

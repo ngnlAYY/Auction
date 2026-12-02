@@ -8,12 +8,24 @@ use serde::{Deserialize, Serialize};
 pub type ForumPmFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, ForumPmError>> + Send + 'a>>;
 
 /// 竞价事务冻结的完整 PM 内容。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForumPmMessage {
     pub notification_id: uuid::Uuid,
     pub recipient_forum_account_id: String,
     pub title: String,
     pub body: String,
+}
+
+impl std::fmt::Debug for ForumPmMessage {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ForumPmMessage")
+            .field("notification_id", &self.notification_id)
+            .field("recipient_forum_account_id", &self.recipient_forum_account_id)
+            .field("title", &"[REDACTED]")
+            .field("body", &"[REDACTED]")
+            .finish()
+    }
 }
 
 /// 同一 sender 的 Sent 副本精确核验结果，而非 HTTP 成功状态。

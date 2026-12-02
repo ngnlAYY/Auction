@@ -417,6 +417,9 @@ impl ReleaseReceipt {
         use auction_domain::consignment::deposit::DepositError;
         if self.schema_version != DEPOSIT_SCHEMA_VERSION
             || self.operation != DepositOperation::ReleaseQuarantine
+            // DB `c4_valid_v2_receipt` 要求该操作处置固定为 quarantine_released；
+            // 这里提前拒绝，避免非法形状落到存储 CHECK 才失败。
+            || self.disposition != ReceiptDisposition::QuarantineReleased
             || self.command_id.is_nil()
             || self.quarantine_id.is_nil()
             || self.release_id.is_nil()

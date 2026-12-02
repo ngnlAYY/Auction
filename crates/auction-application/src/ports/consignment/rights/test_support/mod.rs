@@ -212,6 +212,7 @@ impl FakeRightsStore {
                 identity_digest,
                 challenge_id: Some(challenge_id),
                 right_id: aad.right_id,
+                loss_case_id: None,
                 sealed: verifiable.then_some(sealed),
             });
             if let Some(key) = throttle_key {

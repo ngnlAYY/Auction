@@ -4,7 +4,7 @@
 
 use std::future::Future;
 
-use auction_domain::{AuctionId, CommandId, LotId, MAX_BID_AMOUNT, valid_text};
+use auction_domain::{AuctionId, AuctionStatus, CommandId, LotId, MAX_BID_AMOUNT, valid_text};
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -91,10 +91,8 @@ impl AdminLotUpdateSnapshot {
     /// 校验锁内跨表投影，避免把错误归属或无效策略版本带入履约义务。
     pub fn validate(&self) -> bool {
         self.lot.validate()
-            && matches!(
-                self.auction_status.as_str(),
-                "draft" | "preview" | "live" | "final" | "settling" | "settled" | "cancelled"
-            )
+            // 状态闭集复用领域稳定名称表；新增/改名状态时这里不会静默漂移。
+            && AuctionStatus::from_name(&self.auction_status).is_some()
             && valid_text(&self.world_id, 64)
             && self.auction_state_version > 0
             && self.preview_revision >= 0

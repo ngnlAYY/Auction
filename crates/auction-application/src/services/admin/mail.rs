@@ -6,13 +6,11 @@ use std::sync::Arc;
 
 use crate::errors::ApplicationError;
 use crate::ports::admin::{
-    AdminMailError, AdminMailPollState, AdminMailPollTriggerCommand, AdminMailPollingCommand,
+    ADMIN_MAIL_POLLING_COMMAND_KIND, ADMIN_MAIL_TRIGGER_COMMAND_KIND, AdminMailError,
+    AdminMailPollState, AdminMailPollTriggerCommand, AdminMailPollingCommand,
     AdminMailStoredCommand, AdminMailTransaction, AdminMailTransactionRunner,
 };
 use crate::ports::core::{Clock, TransactionPolicy};
-
-const COMMAND_KIND: &str = "set_polling_paused";
-const TRIGGER_COMMAND_KIND: &str = "trigger_poll";
 
 pub struct AdminMailService<R, C> {
     repository: Arc<R>,
@@ -77,7 +75,7 @@ where
                     transaction
                         .insert_command(AdminMailStoredCommand {
                             command_id: command.command_id,
-                            command_kind: COMMAND_KIND.to_owned(),
+                            command_kind: ADMIN_MAIL_POLLING_COMMAND_KIND.to_owned(),
                             mailbox_key: command.mailbox_key.clone(),
                             request_hash: command.request_hash,
                             result_payload: serde_json::to_vec(&result)?,
@@ -135,7 +133,7 @@ where
                     transaction
                         .insert_command(AdminMailStoredCommand {
                             command_id: command.command_id,
-                            command_kind: TRIGGER_COMMAND_KIND.to_owned(),
+                            command_kind: ADMIN_MAIL_TRIGGER_COMMAND_KIND.to_owned(),
                             mailbox_key: command.mailbox_key.clone(),
                             request_hash: command.request_hash,
                             result_payload: serde_json::to_vec(&result)?,

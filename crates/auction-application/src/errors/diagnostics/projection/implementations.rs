@@ -27,7 +27,8 @@ impl DiagnosticError for std::num::TryFromIntError {
 
 impl DiagnosticError for std::io::Error {
     fn diagnostic_kind(&self) -> SafeErrorKind {
-        SafeErrorKind::REPOSITORY_FAILED
+        // 本地 I/O 失败不是仓储失败；与 HTTP 诊断层的 io_kind 保持同一类别。
+        SafeErrorKind::IO_ERROR
     }
 }
 
@@ -55,9 +56,9 @@ impl DiagnosticError for crate::ports::public::LotWatchError {
             Self::Transaction(error) => error.diagnostic_kind(),
             Self::Unavailable => SafeErrorKind::DEPENDENCY_UNAVAILABLE,
             Self::Conflict => SafeErrorKind::REPOSITORY_CONFLICT,
-            Self::Invalid | Self::NotFound | Self::TooMany | Self::PmUnavailable => {
-                SafeErrorKind::DOMAIN_REJECTED
-            }
+            // PM 通道缺少论坛同步/账号绑定依赖，属于依赖前置条件失败而非输入被拒。
+            Self::PmUnavailable => SafeErrorKind::DEPENDENCY_UNAVAILABLE,
+            Self::Invalid | Self::NotFound | Self::TooMany => SafeErrorKind::DOMAIN_REJECTED,
         }
     }
 }
@@ -77,13 +78,34 @@ impl DiagnosticError for crate::ports::forum::ForumPmError {
 
 impl DiagnosticError for crate::ports::mail::MailDiagnosticError {
     fn diagnostic_kind(&self) -> SafeErrorKind {
-        SafeErrorKind::REPOSITORY_FAILED
+        use crate::ports::mail::MailDiagnosticError as Error;
+        // 邮件诊断不经过仓储，逐变体投影；新增变体必须在此选定类别。
+        match self {
+            Error::InvalidContext | Error::InvalidOutcome | Error::InvalidMessage => {
+                SafeErrorKind::EVIDENCE_REQUEST_INVALID
+            }
+            Error::PayloadTooLarge => SafeErrorKind::REMOTE_RESPONSE_TOO_LARGE,
+            Error::BodyUnavailable => SafeErrorKind::REMOTE_BODY_ERROR,
+            Error::Encryption => SafeErrorKind::CRYPTOGRAPHIC_ERROR,
+            Error::Serialization => SafeErrorKind::SERIALIZATION_FAILED,
+            Error::Io => SafeErrorKind::IO_ERROR,
+            Error::Capacity => SafeErrorKind::PERSISTENCE_UNAVAILABLE,
+            Error::NotFound => SafeErrorKind::EVIDENCE_NOT_OBSERVED,
+            Error::Authentication => SafeErrorKind::REMOTE_AUTHENTICATION_ERROR,
+            Error::UnsupportedPlatform => SafeErrorKind::DEPENDENCY_MISMATCH,
+        }
     }
 }
 
 impl DiagnosticError for crate::ports::core::RepositoryError {
     fn diagnostic_kind(&self) -> SafeErrorKind {
-        SafeErrorKind::REPOSITORY_FAILED
+        use crate::ports::core::RepositoryError as Error;
+        // Timeout/Unavailable 是短暂依赖状态，不等于仓储证明失败，不能与 Failed 合并告警。
+        match self {
+            Error::Failed(_) => SafeErrorKind::REPOSITORY_FAILED,
+            Error::Timeout => SafeErrorKind::TIMEOUT,
+            Error::Unavailable => SafeErrorKind::DEPENDENCY_UNAVAILABLE,
+        }
     }
 }
 
@@ -153,7 +175,8 @@ impl DiagnosticError for crate::ports::core::CompetitionTransactionError {
             | Error::StaleState
             | Error::InvalidState
             | Error::BidderIneligible
-            | Error::StaleSlowProxy => SafeErrorKind::COMPETITION_REJECTED,
+            | Error::StaleSlowProxy
+            | Error::CorruptProxyHistory => SafeErrorKind::COMPETITION_REJECTED,
         }
     }
 }

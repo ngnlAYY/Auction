@@ -323,8 +323,6 @@ fn push_go_json_string(output: &mut Vec<u8>, value: &str) {
         match character {
             '"' => output.extend_from_slice(br#"\""#),
             '\\' => output.extend_from_slice(br#"\\"#),
-            '\u{0008}' => output.extend_from_slice(br"\b"),
-            '\u{000c}' => output.extend_from_slice(br"\f"),
             '\n' => output.extend_from_slice(br"\n"),
             '\r' => output.extend_from_slice(br"\r"),
             '\t' => output.extend_from_slice(br"\t"),

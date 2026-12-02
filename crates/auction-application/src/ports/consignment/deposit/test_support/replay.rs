@@ -19,16 +19,21 @@ impl FakeDepositStore {
         request_hash: RequestHash,
         decode: impl FnOnce(LedgerReceipt) -> Result<Receipt, ConsignmentError>,
     ) -> Result<Option<Receipt>, ConsignmentError> {
-        let state = self.lock();
-        match state.ledger.get(&command_id) {
-            None => Ok(None),
-            Some(record)
-                if record.operation == operation && record.request_hash == request_hash =>
-            {
-                decode(record.receipt.clone()).map(Some)
+        // 先取回执并释放状态锁，再调用调用方闭包：闭包可能回调本假实现的读取方法，
+        // 持有非重入 Mutex 会让测试死锁而不是失败。
+        let receipt = {
+            let state = self.lock();
+            match state.ledger.get(&command_id) {
+                None => return Ok(None),
+                Some(record)
+                    if record.operation == operation && record.request_hash == request_hash =>
+                {
+                    record.receipt.clone()
+                }
+                Some(_) => return Err(ConsignmentError::CommandIdConflict),
             }
-            Some(_) => Err(ConsignmentError::CommandIdConflict),
-        }
+        };
+        decode(receipt).map(Some)
     }
 
     pub(super) fn replay_reservation(

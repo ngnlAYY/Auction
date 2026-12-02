@@ -107,11 +107,16 @@ pub fn equipment_color_decision<'a>(
     });
     let colored = peerless
         || matched.is_some_and(|(_, matched)| {
-            matched.prefix && matched.suffix
-                || matched.prefix
-                    && facts.name.to_ascii_lowercase().contains(&facts.prefix.to_ascii_lowercase())
-                || matched.suffix
-                    && facts.name.to_ascii_lowercase().contains(&facts.suffix.to_ascii_lowercase())
+            if matched.prefix && matched.suffix {
+                return true;
+            }
+            if !matched.prefix && !matched.suffix {
+                return false;
+            }
+            // 每个装备只小写名称一次；原实现最多分配三次（热循环在公开目录渲染路径）。
+            let name = facts.name.to_ascii_lowercase();
+            matched.prefix && name.contains(&facts.prefix.to_ascii_lowercase())
+                || matched.suffix && name.contains(&facts.suffix.to_ascii_lowercase())
         });
     EquipmentColorDecision {
         peerless,

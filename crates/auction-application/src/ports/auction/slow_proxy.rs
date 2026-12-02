@@ -144,7 +144,10 @@ fn legacy_request_hash(
         due_at: String,
     }
 
-    let payload = serde_json::to_vec(&LegacySlowProxyRequest {
+    // 旧版摘要按 Go `encoding/json` 的 HTML 安全规则计算；这里的字段全是数字与 ASCII
+    // 时刻，编码等价，但必须走 `from_legacy_go_json` 的统一入口，避免以后增加文本字段时
+    // 出现第二套摘要规则。
+    RequestHash::from_legacy_go_json(&LegacySlowProxyRequest {
         lot_id: *due.lot_id.as_uuid().as_bytes(),
         authorization_id: *due.authorization_id.as_uuid().as_bytes(),
         generation,
@@ -159,6 +162,5 @@ fn legacy_request_hash(
             DiagnosticContext::default(),
         );
         CompetitionTransactionError::Failed("慢速代理旧版请求摘要编码失败".to_owned())
-    })?;
-    Ok(RequestHash::from_canonical_bytes(&payload))
+    })
 }

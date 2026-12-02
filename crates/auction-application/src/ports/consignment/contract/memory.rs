@@ -5,6 +5,7 @@ use std::sync::Mutex;
 
 use auction_domain::ConsignmentContractId;
 use auction_domain::consignment::{ConsignmentObligationGraph, validate_consignment_graph};
+use uuid::Uuid;
 
 use super::{ConsignmentGraphStore, StoredConsignmentGraph};
 use crate::ports::consignment::errors::{ConsignmentError, ConsignmentFuture};
@@ -12,12 +13,19 @@ use crate::ports::consignment::errors::{ConsignmentError, ConsignmentFuture};
 /// 以合同 ID 为键保存整图；写入前先校验，校验失败不落地。
 #[derive(Default)]
 pub(crate) struct MemoryGraphStore {
-    graphs: Mutex<HashMap<ConsignmentContractId, ConsignmentObligationGraph>>,
+    state: Mutex<GraphState>,
+}
+
+/// 合同与来源命令一一对应（`c5_contract_origin_uq`）：同一来源命令不能登记第二份合同。
+#[derive(Default)]
+struct GraphState {
+    graphs: HashMap<ConsignmentContractId, ConsignmentObligationGraph>,
+    origins: HashMap<Uuid, ConsignmentContractId>,
 }
 
 impl MemoryGraphStore {
     pub(crate) fn len(&self) -> usize {
-        self.graphs.lock().map_or(0, |graphs| graphs.len())
+        self.state.lock().map_or(0, |state| state.graphs.len())
     }
 }
 
@@ -29,20 +37,27 @@ impl ConsignmentGraphStore for MemoryGraphStore {
         Box::pin(async move {
             // 无效图是内部构造错误：失败关闭，不写任何行。
             if validate_consignment_graph(&graph).is_err() {
-                return Err(ConsignmentError::Unavailable);
+                return Err(ConsignmentError::InvalidDepositRequest);
             }
-            let contract_id = graph.contract.core().contract_id;
+            let core = graph.contract.core();
+            let contract_id = core.contract_id;
+            let origin_command_id = core.origin_command_id.as_uuid();
             let obligation_ids = graph.obligations.iter().map(|item| item.id).collect();
-            let Ok(mut graphs) = self.graphs.lock() else {
+            let Ok(mut state) = self.state.lock() else {
                 return Err(ConsignmentError::Unavailable);
             };
-            match graphs.get(&contract_id) {
+            // 与真实唯一约束同序：来源命令已绑到另一份合同时按命令身份冲突失败关闭。
+            if state.origins.get(&origin_command_id).is_some_and(|bound| *bound != contract_id) {
+                return Err(ConsignmentError::CommandIdConflict);
+            }
+            match state.graphs.get(&contract_id) {
                 Some(existing) if *existing == graph => {
                     Ok(StoredConsignmentGraph { contract_id, obligation_ids, replayed: true })
                 }
                 Some(_) => Err(ConsignmentError::CommandIdConflict),
                 None => {
-                    graphs.insert(contract_id, graph);
+                    state.graphs.insert(contract_id, graph);
+                    state.origins.insert(origin_command_id, contract_id);
                     Ok(StoredConsignmentGraph { contract_id, obligation_ids, replayed: false })
                 }
             }
@@ -125,7 +140,10 @@ mod tests {
         let mut graph =
             build_consignment_obligations(&withdrawal(ConsignmentContractId::new(), "1")).unwrap();
         graph.obligations[0].amount = SettlementAmount::new(1).unwrap();
-        assert_eq!(block_on(store.write_graph(graph)), Err(ConsignmentError::Unavailable));
+        assert_eq!(
+            block_on(store.write_graph(graph)),
+            Err(ConsignmentError::InvalidDepositRequest)
+        );
         assert_eq!(store.len(), 0);
     }
 }

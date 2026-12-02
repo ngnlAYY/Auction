@@ -490,6 +490,11 @@ impl EnvelopeStore for FakeDepositStore {
                 if command.proposed_kind == ReleaseKind::AcquireReturn {
                     return Err(DepositBusinessRejection::EvidenceUnproven.into());
                 }
+                // 逐件接受未建模（假实现不会填 listing_changes），显式失败关闭，
+                // 避免返回 validate_shape 必失败、被服务层误报 Unavailable 的回执。
+                if command.proposed_kind == ReleaseKind::Accept {
+                    return Err(DepositBusinessRejection::ActionNotAllowed.into());
+                }
                 // 解除时刻在本事务锁定；回放与后续读取都用它，不随测试时钟漂移。
                 let released_at = state.clock;
                 let quarantine = state
@@ -559,6 +564,7 @@ impl EnvelopeStore for FakeDepositStore {
                         receipt.recovery_handoff_id = Some(handoff_id);
                         state.recovery_owners = state.recovery_owners.saturating_add(1);
                     }
+                    // Accept 已在入口失败关闭；此处保留分支只为穷尽枚举。
                     ReleaseKind::Accept
                     | ReleaseKind::Return
                     | ReleaseKind::ArchiveEmpty

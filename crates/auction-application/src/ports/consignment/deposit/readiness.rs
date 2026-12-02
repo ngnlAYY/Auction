@@ -60,7 +60,7 @@ pub struct MailEvidenceReadinessRecord {
     pub policy: MailReadinessPolicy,
     /// 当前寄售服务代次。
     pub service_epoch: u64,
-    /// 就绪有效秒数。
+    /// 就绪有效秒数；适配器接受 1..=86_400，越界在写入时失败关闭。
     pub valid_for_seconds: u32,
 }
 

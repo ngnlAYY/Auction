@@ -33,6 +33,10 @@ pub struct ConsignmentSanctionAccountWork {
 }
 
 /// 构造账号拉黑命令；同一处罚永远得到同一 `command_id` 与 `request_hash`。
+///
+/// 不可变输入：`command_id` 只由 `sanction_id` 派生；`request_hash` 还绑定 `rule`、
+/// `buyer_user_id` 与 `occurred_at`。这些字段一旦进入账本就不得再修正（数据修复、重新冻结
+/// 或改契约字符串都会产生同 ID + 不同摘要，被 Users 账本判为冲突并卡住处罚）。
 pub fn consignment_sanction_blacklist_command(
     work: &ConsignmentSanctionAccountWork,
 ) -> Result<RecoveryBuyerBlacklistCommand, serde_json::Error> {
@@ -56,6 +60,8 @@ pub fn consignment_sanction_blacklist_command(
     Ok(RecoveryBuyerBlacklistCommand {
         command_id: deterministic_uuid(CommandId::from_uuid(work.sanction_id), COMMAND_LABEL, 1),
         request_hash: RequestHash::from_request(HASH_KIND, work.sanction_id, &request)?,
+        // 跨域复用：寄售工作 ID（`consignment_account_work.id`）被放进 `action_id` 槽位，
+        // 仅因为共享命令类型复用结算标识；它不是结算 recovery action，不得与结算表互传。
         recovery_id: SettlementId::from_uuid(work.sanction_id),
         action_id: SettlementId::from_uuid(work.work_id),
         buyer_user_id: work.buyer_user_id,
@@ -85,6 +91,19 @@ mod tests {
             rule,
             occurred_at: Timestamp::from_timestamp(1_800_000_000, 0).unwrap(),
         }
+    }
+
+    /// 冻结向量：命令 ID 与请求摘要决定 Users 账本中的命令身份，任何改名/改序都必须
+    /// 显式更新此用例，避免存量处罚被写成第二条命令。
+    #[test]
+    fn command_identity_is_frozen() {
+        let command =
+            consignment_sanction_blacklist_command(&work(SanctionRule::MainCodReturns)).unwrap();
+        assert_eq!(command.command_id.to_string(), "6ac3f8c0-3f9d-5298-9446-da628b246bb7");
+        assert_eq!(
+            crate::ports::core::lower_hex(&command.request_hash.as_bytes()),
+            "9bf3a69414d2198ea6e40dffd85ec216d1ca85770eabd91f7bcf6201c9bf34f9"
+        );
     }
 
     #[test]

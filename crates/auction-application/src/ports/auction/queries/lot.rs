@@ -14,6 +14,8 @@ use crate::ports::forum::EquipmentGroup;
 
 /// 公开 lot 读取允许的最大 legacy offset，防止深分页拖垮数据库。
 pub const MAX_PUBLIC_LOT_OFFSET: i64 = 10_000;
+/// Public 目录单页的最大条数；与其他公开列表端口保持一致，避免无界 LIMIT 与内存物化。
+pub const MAX_PUBLIC_LOT_PAGE_SIZE: i64 = 200;
 /// 公开 lot 分类统计的稳定 JSON key：`all` 后按领域大类顺序排列各大类的公开键。
 pub const PUBLIC_LOT_CATEGORIES: [&str; 8] = {
     let mut keys = ["all"; 8];
@@ -84,7 +86,7 @@ pub struct PublicLotListRequest {
 impl PublicLotListRequest {
     /// 在应用端口边界拒绝非正页大小和深 offset；分类集合已由构造类型保证合法。
     pub fn validate(&self) -> Result<(), &'static str> {
-        if self.limit < 1 || self.offset < 0 {
+        if self.limit < 1 || self.limit > MAX_PUBLIC_LOT_PAGE_SIZE || self.offset < 0 {
             return Err("公开 lot 分页参数无效");
         }
         if self.offset > MAX_PUBLIC_LOT_OFFSET {

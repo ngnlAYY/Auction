@@ -11,7 +11,7 @@ use auction_time::Timestamp;
 use thiserror::Error;
 
 use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, record_error,
+    DiagnosticContext, DiagnosticError, DiagnosticLevel, SafeErrorKind, record_error,
 };
 use crate::ports::core::ledger::{CommandLedgerError, StoredCommand};
 use crate::ports::core::policy::{TransactionPolicy, TransactionPolicyError};
@@ -78,12 +78,26 @@ impl ProxyUsageContext {
                 || authorization.user_id != user_id
                 || authorization.usage_number != expected_usage
             {
-                return Err(CompetitionTransactionError::Failed(
-                    "代理授权历史身份或使用次数不连续".to_owned(),
-                ));
+                // 损坏历史是确定性失败：记录诊断并返回非重试变体，不能让配额分叉
+                // 在保守重试里永久打转。
+                record_error(
+                    DiagnosticLevel::Error,
+                    SafeErrorKind::COMPETITION_REJECTED,
+                    "competition_history",
+                    "discontinuous_usage",
+                    DiagnosticContext::default(),
+                );
+                return Err(CompetitionTransactionError::CorruptProxyHistory);
             }
             expected_usage = expected_usage.checked_add(1).ok_or_else(|| {
-                CompetitionTransactionError::Failed("代理授权使用次数溢出".to_owned())
+                record_error(
+                    DiagnosticLevel::Error,
+                    SafeErrorKind::COMPETITION_REJECTED,
+                    "competition_history",
+                    "usage_overflow",
+                    DiagnosticContext::default(),
+                );
+                CompetitionTransactionError::CorruptProxyHistory
             })?;
         }
 
@@ -171,6 +185,9 @@ pub enum CompetitionTransactionError {
     BidderIneligible,
     #[error("慢速代理到期 generation 已经过期")]
     StaleSlowProxy,
+    /// 锁内读到的代理授权历史身份或使用次数不连续：持久事实损坏，重试不会修复。
+    #[error("代理授权历史损坏")]
+    CorruptProxyHistory,
     #[error("竞价投影读取或写入失败: {0}")]
     Failed(String),
     #[error("竞价事务发生可重试的序列化冲突")]

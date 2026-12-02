@@ -127,7 +127,8 @@ impl GameIdentity {
 }
 
 /// 找回命令：按游戏身份与世界，向冻结身份投递定位符指引。
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// `Debug` 不输出游戏身份与客户端 IP。
+#[derive(Clone, PartialEq, Eq)]
 pub struct LocateRightCommand {
     /// 浏览器 UUIDv4。
     pub command_id: CommandId,
@@ -143,8 +144,8 @@ pub struct LocateRightCommand {
     pub request_hash: RequestHash,
 }
 
-/// 挑战命令：按定位符摘要发码。
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// 挑战命令：按定位符摘要发码。`Debug` 不输出客户端 IP。
+#[derive(Clone, PartialEq, Eq)]
 pub struct ChallengeRightCommand {
     /// 浏览器 UUIDv4。
     pub command_id: CommandId,
@@ -156,6 +157,33 @@ pub struct ChallengeRightCommand {
     pub locator_digest: LocatorDigest,
     /// 规范摘要。
     pub request_hash: RequestHash,
+}
+
+impl fmt::Debug for LocateRightCommand {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("LocateRightCommand")
+            .field("command_id", &self.command_id)
+            .field("browser", &self.browser)
+            .field("world", &self.world)
+            .field("request_hash", &self.request_hash)
+            .field("client_ip", &"[REDACTED]")
+            .field("game_identity", &"[REDACTED]")
+            .finish()
+    }
+}
+
+impl fmt::Debug for ChallengeRightCommand {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ChallengeRightCommand")
+            .field("command_id", &self.command_id)
+            .field("browser", &self.browser)
+            .field("locator_digest", &self.locator_digest)
+            .field("request_hash", &self.request_hash)
+            .field("client_ip", &"[REDACTED]")
+            .finish()
+    }
 }
 
 /// 核验命令。

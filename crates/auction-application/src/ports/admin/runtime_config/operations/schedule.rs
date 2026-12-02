@@ -1,6 +1,6 @@
 //! 使用部署同一周时间语义校验候选排期；不访问数据库或建立轮次。
 
-use auction_domain::AuctionEarlyBirdConfig;
+use auction_domain::{AuctionEarlyBirdConfig, AuctionWeeklySchedule};
 use serde::{Deserialize, Serialize};
 
 use super::{invalid, require};
@@ -58,13 +58,17 @@ impl AdminRuntimeScheduleConfig {
                 && (self.worlds.len() == 1 || self.worlds[0] != self.worlds[1]),
             "schedule.worlds",
         )?;
-        let preview = week_minute(&self.preview_day, &self.preview_time)
-            .ok_or_else(|| invalid("schedule.preview_time"))?;
-        let open = week_minute(&self.open_day, &self.open_time)
-            .ok_or_else(|| invalid("schedule.open_time"))?;
-        let end = week_minute(&self.nominal_end_day, &self.nominal_end_time)
-            .ok_or_else(|| invalid("schedule.nominal_end_time"))?;
-        require(preview + 120 <= open && open < end, "schedule")?;
+        // 星期表、钟点解析和「预览 + 120 <= 开拍 < 结束」只保留领域唯一实现，
+        // 避免 Admin 保存的排期在 bootstrap 时被领域以不同规则拒绝。
+        AuctionWeeklySchedule::from_names(
+            &self.timezone,
+            (&self.preview_day, &self.preview_time),
+            (&self.open_day, &self.open_time),
+            (&self.nominal_end_day, &self.nominal_end_time),
+        )
+        .map_err(|error| {
+            AdminRuntimeConfigError::InvalidDocument(format!("operations.schedule: {error}"))
+        })?;
         if let Some(early_bird) = &self.early_bird {
             early_bird
                 .validate()
@@ -79,13 +83,4 @@ impl AdminRuntimeScheduleConfig {
         }
         Ok(())
     }
-}
-
-fn week_minute(day: &str, time: &str) -> Option<u32> {
-    let day = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-        .iter()
-        .position(|candidate| *candidate == day)?;
-    // 与部署配置共用领域钟点语义（允许 `9:05` 这类写法），不另加补零限制。
-    let minute = auction_domain::parse_clock_minute(time)?;
-    Some(u32::try_from(day).ok()? * 24 * 60 + u32::from(minute))
 }

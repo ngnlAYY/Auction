@@ -4,7 +4,7 @@ use auction_domain::MAX_BID_AMOUNT;
 use auction_time::Duration;
 use serde::{Deserialize, Serialize};
 
-use super::{invalid, require};
+use super::require;
 use crate::ports::admin::AdminRuntimeConfigError;
 use crate::ports::auction::AuctionPolicyTemplate;
 
@@ -76,6 +76,9 @@ impl AdminRuntimeEconomicsConfig {
             ..AuctionPolicyTemplate::default()
         }
         .validate()
-        .map_err(|_| invalid("economics"))
+        // 保留领域模板的字段级原因，避免所有模板内失败都退化成同一句泛化文案。
+        .map_err(|error| {
+            AdminRuntimeConfigError::InvalidDocument(format!("operations.economics: {error}"))
+        })
     }
 }

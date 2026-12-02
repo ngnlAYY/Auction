@@ -35,9 +35,23 @@ impl FakeChallengeCrypto {
         bytes
     }
 
-    fn stream(&self, aad: &ChallengeAad) -> [u8; 32] {
+    /// 每份密文派生的 nonce；让假实现也暴露「nonce 未参与派生」这类回归。
+    fn seal_nonce(&self, code: &[u8], aad: &ChallengeAad) -> [u8; 12] {
         let mut hash = Sha256::new();
         hash.update(self.key);
+        hash.update(Self::aad_bytes(aad));
+        hash.update(code);
+        hash.update(b"nonce");
+        let digest = hash.finalize();
+        let mut nonce = [0_u8; 12];
+        nonce.copy_from_slice(&digest[..12]);
+        nonce
+    }
+
+    fn stream(&self, nonce: &[u8; 12], aad: &ChallengeAad) -> [u8; 32] {
+        let mut hash = Sha256::new();
+        hash.update(self.key);
+        hash.update(nonce);
         hash.update(Self::aad_bytes(aad));
         hash.update(b"seal");
         hash.finalize().into()
@@ -57,11 +71,12 @@ impl RightChallengeCrypto for FakeChallengeCrypto {
         code: &ChallengeCode,
         aad: ChallengeAad,
     ) -> Result<SealedChallengeSecret, RightCryptoError> {
-        let stream = self.stream(&aad);
+        let nonce = self.seal_nonce(code.as_bytes(), &aad);
+        let stream = self.stream(&nonce, &aad);
         let ciphertext = code.as_bytes().iter().zip(stream).map(|(byte, key)| byte ^ key).collect();
         SealedChallengeSecret::new(
             ciphertext,
-            [0; 12],
+            nonce,
             "fake-1".to_owned(),
             Self::fingerprint(code.as_bytes(), &aad),
         )
@@ -72,7 +87,11 @@ impl RightChallengeCrypto for FakeChallengeCrypto {
         sealed: &SealedChallengeSecret,
         aad: ChallengeAad,
     ) -> Result<ChallengeCode, RightCryptoError> {
-        let stream = self.stream(&aad);
+        // 只接受本假实现签发的 key id，避免密钥轮换/外来信封在测试里静默通过。
+        if sealed.encryption_key_id() != "fake-1" {
+            return Err(RightCryptoError);
+        }
+        let stream = self.stream(sealed.nonce(), &aad);
         let mut plain = [0_u8; CHALLENGE_CODE_ENTROPY_BYTES];
         if sealed.ciphertext().len() != plain.len() {
             return Err(RightCryptoError);

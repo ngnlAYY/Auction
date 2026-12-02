@@ -127,6 +127,9 @@ pub(super) fn validate_listener(
         }
         AdminRuntimeListenMode::Unix => {
             if !config.address.is_empty()
+                // Linux `sockaddr_un.sun_path` 为 108 字节（含 NUL），绑定路径最长 107 字节；
+                // 超出时保存期就拒绝，避免 Admin API 启动时才失败。
+                || config.socket_path.len() > MAX_UNIX_SOCKET_PATH_BYTES
                 || !valid_listener_group(&config.group)
                 || validate_unix_path(&config.runtime_directory, "listener.runtime_directory")
                     .is_err()
@@ -271,6 +274,9 @@ pub(super) fn validate_tracing(
     }
     Ok(())
 }
+
+/// Linux Unix socket 绑定路径的最大字节数（`sun_path` 108 含结尾 NUL）。
+const MAX_UNIX_SOCKET_PATH_BYTES: usize = 107;
 
 pub(super) fn validate_unix_path(value: &str, field: &str) -> Result<(), AdminRuntimeConfigError> {
     if !auction_domain::valid_text(value, 512)

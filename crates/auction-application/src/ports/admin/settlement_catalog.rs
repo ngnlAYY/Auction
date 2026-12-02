@@ -64,7 +64,11 @@ impl SettlementCatalogPage {
             && self.total >= 0
             && self.limit == request.limit
             && self.offset == request.offset
-            && i64::try_from(self.entries.len()).is_ok_and(|count| count <= self.limit)
+            // total 与条目在同一读快照内计算：本页条目数必须恰好是
+            // min(limit, max(total - offset, 0))，否则分页总数与内容已经分叉。
+            && i64::try_from(self.entries.len()).is_ok_and(|count| {
+                count == self.total.saturating_sub(self.offset).clamp(0, self.limit)
+            })
             && self.entries.iter().all(|entry| {
                 entry.validate()
                     && request.world_id.as_deref().is_none_or(|world| entry.world_id == world)

@@ -70,7 +70,8 @@ impl DiagnosticError for ApplicationError {
                 | CompetitionTransactionError::StaleState
                 | CompetitionTransactionError::InvalidState
                 | CompetitionTransactionError::BidderIneligible
-                | CompetitionTransactionError::StaleSlowProxy,
+                | CompetitionTransactionError::StaleSlowProxy
+                | CompetitionTransactionError::CorruptProxyHistory,
             ) => SafeErrorKind::COMPETITION_REJECTED,
             Self::SettlementTransaction(SettlementTransactionError::NotFound) => {
                 SafeErrorKind::SETTLEMENT_NOT_FOUND

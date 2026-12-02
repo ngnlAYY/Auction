@@ -8,8 +8,8 @@ use uuid::Uuid;
 use super::errors::AdminMailError;
 use super::limits::{
     MAX_ADMIN_MAIL_DECISION_BYTES, MAX_ADMIN_MAIL_OFFSET, MAX_ADMIN_MAIL_PAGE_SIZE,
-    MAX_ADMIN_MAIL_POLLER_COUNT, MAX_ADMIN_MAILBOX_KEY_BYTES, valid_kind, valid_status,
-    valid_string_list,
+    MAX_ADMIN_MAIL_POLLER_COUNT, MAX_ADMIN_MAILBOX_KEY_BYTES, valid_delivery_ids, valid_kind,
+    valid_status, valid_string_list,
 };
 use crate::ports::mail::MailDisplaySnapshot;
 
@@ -225,7 +225,7 @@ impl AdminMailIntakeMetadata {
             && valid_optional_text(Some(&self.owner_result_code), 512, true)
             && valid_optional_text(Some(&self.reason_code), 512, true)
             && valid_string_list(&self.warning_codes)
-            && valid_string_list(&self.delivery_ids)
+            && valid_delivery_ids(&self.delivery_ids)
     }
 }
 

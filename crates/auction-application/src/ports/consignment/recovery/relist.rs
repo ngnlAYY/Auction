@@ -22,6 +22,7 @@ pub struct AutoRelist {
     /// 目标挂单；账本目标。
     pub listing_id: Uuid,
     /// 额度上限；由应用配置冻结值传入，存储只按锁内有效活动数判断，不进摘要。
+    /// 不变量：必须 `>= 1`；`0`/负数属于配置错误，适配器失败关闭而不是视为无限制。
     pub max_open_per_user: i64,
 }
 
@@ -71,6 +72,10 @@ pub struct PendingAutoRelist {
 /// 自动重列写端。
 pub trait AutoRelistStore: Send + Sync {
     /// 锁内重读事实，与手动重列同一判定；通过则建新代并回到 `available`。
+    ///
+    /// 幂等/重放：命令 ID 由处置 ID 稳定派生；同一 `command_id` + 同一摘要重放时，
+    /// 必须返回首次回执并置 `replayed: true`，不得重新判定或写行；同一命令 ID 不同摘要
+    /// 必须返回冲突错误。
     fn auto_relist(&self, command: AutoRelist) -> ConsignmentFuture<'_, AutoRelistReceipt>;
 
     /// 列出游标之后至多 `limit` 项冻结开关为开、尚无决定、挂单已处于未付收回下架态的处置，按

@@ -102,8 +102,15 @@ impl ForumTopicScan {
             && self.post_numbers.first().is_none_or(|first| {
                 self.fixed_post_numbers.last().is_none_or(|fixed| first > fixed)
             });
+        // 页数/页上限必须成对出现，且总页数落在上限内；单个 Some 或 0 上限都失败关闭。
+        let pages_valid = match (self.page_count, self.page_limit) {
+            (None, None) => true,
+            (Some(count), Some(limit)) => count >= 1 && limit >= 1 && count <= limit,
+            _ => false,
+        };
         if self.fixed_post_numbers.len() + self.post_numbers.len() != self.preview.posts.len()
             || !fixed_numbers_valid
+            || !pages_valid
             || !replies_follow_fixed
             || self.post_numbers.windows(2).any(|pair| pair[0] >= pair[1])
         {

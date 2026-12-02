@@ -13,6 +13,14 @@ pub const MAX_ADMIN_MAIL_OFFSET: i64 = 2_147_483_647;
 pub const MAX_ADMIN_MAIL_DECISION_BYTES: usize = 256;
 /// Admin 邮件 dashboard 允许展示的最大轮询器数量。
 pub const MAX_ADMIN_MAIL_POLLER_COUNT: usize = 64;
+/// Admin 邮件元数据中告警码列表的最大条目数。
+pub const MAX_ADMIN_MAIL_WARNING_CODES: usize = 1_000;
+/// 单个告警码允许的最大字节数。
+pub const MAX_ADMIN_MAIL_WARNING_CODE_BYTES: usize = 512;
+/// Admin 邮件元数据中关联 delivery 列表的最大条目数。
+pub const MAX_ADMIN_MAIL_DELIVERY_IDS: usize = 1_000;
+/// 规范 UUID 文本长度（连字符形式）。
+const CANONICAL_UUID_BYTES: usize = 36;
 
 /// 生成邮箱范围内稳定的命令聚合标识。
 pub fn admin_mail_aggregate_id(mailbox_key: &str) -> Uuid {
@@ -35,7 +43,23 @@ pub(super) fn valid_status(value: Option<&str>) -> bool {
 }
 
 pub(super) fn valid_string_list(values: &[String]) -> bool {
-    values.len() <= 1000 && values.iter().all(|value| valid_text(value, 512))
+    values.len() <= MAX_ADMIN_MAIL_WARNING_CODES
+        && values.iter().all(|value| valid_text(value, MAX_ADMIN_MAIL_WARNING_CODE_BYTES))
+}
+
+/// 关联 delivery 列表必须是规范 UUID 文本且不重复；Admin 详情页解码器按同一规则失败关闭，
+/// 这里提前拒绝，避免校验通过的行在 UI 侧整页无法解码。
+pub(super) fn valid_delivery_ids(values: &[String]) -> bool {
+    if values.len() > MAX_ADMIN_MAIL_DELIVERY_IDS {
+        return false;
+    }
+    let mut seen = std::collections::HashSet::with_capacity(values.len());
+    values.iter().all(|value| {
+        value.len() == CANONICAL_UUID_BYTES
+            && Uuid::parse_str(value)
+                .is_ok_and(|parsed| !parsed.is_nil() && parsed.to_string() == value.as_str())
+            && seen.insert(value.as_str())
+    })
 }
 
 #[cfg(test)]

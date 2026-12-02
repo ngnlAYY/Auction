@@ -7,6 +7,13 @@ use auction_domain::valid_text;
 
 use super::{error::AdminCredentialError, limits::MAX_ADMIN_CREDENTIAL_SECRET_BYTES};
 
+/// AES-GCM 认证标签长度；密文 = 标签 + 明文。
+const AES_GCM_TAG_BYTES: usize = 16;
+/// 明文永远非空，因此合法密文至少是「标签 + 1 字节」；不接受只有标签的解密为空密文。
+const MIN_CIPHERTEXT_BYTES: usize = AES_GCM_TAG_BYTES + 1;
+/// 明文上限对应的密文上限；超限行视为损坏，避免把超大行读进内存。
+const MAX_CIPHERTEXT_BYTES: usize = MAX_ADMIN_CREDENTIAL_SECRET_BYTES + AES_GCM_TAG_BYTES;
+
 /// 由加密适配器产生的数据库密文信封。
 pub struct AdminCredentialEnvelope {
     ciphertext: Vec<u8>,
@@ -23,7 +30,7 @@ impl AdminCredentialEnvelope {
         encryption_key_id: String,
         fingerprint: String,
     ) -> Result<Self, AdminCredentialError> {
-        if ciphertext.len() < 16
+        if !(MIN_CIPHERTEXT_BYTES..=MAX_CIPHERTEXT_BYTES).contains(&ciphertext.len())
             || nonce.len() != 12
             || !valid_text(&encryption_key_id, 256)
             || !valid_text(&fingerprint, 256)

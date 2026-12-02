@@ -33,12 +33,17 @@ pub fn recovery_buyer_blacklist_reason(return_count: u32) -> String {
     format!("连续{numeral}次退回COD邮件")
 }
 
-/// 只接受 recovery 生成的中文次数理由或旧版固定原因。
+/// 只接受 recovery 生成的次数理由或旧版固定原因。
+/// 与 [`recovery_buyer_blacklist_reason`] 互为逆：1..=10 用中文数字，其余次数用阿拉伯
+/// 数字（生成器的既有回退），两者都必须被接受。
 pub fn is_recovery_buyer_blacklist_reason(value: &str) -> bool {
     value == RECOVERY_BUYER_BLACKLIST_LEGACY_PUBLIC_REASON
-        || value
-            .strip_circumfix("连续", "次退回COD邮件")
-            .is_some_and(|numeral| RECOVERY_RETURN_COUNT_NUMERALS.contains(&numeral))
+        || value.strip_circumfix("连续", "次退回COD邮件").is_some_and(|numeral| {
+            RECOVERY_RETURN_COUNT_NUMERALS.contains(&numeral)
+                || numeral
+                    .parse::<u32>()
+                    .is_ok_and(|count| recovery_buyer_blacklist_reason(count) == value)
+        })
 }
 /// recovery 代 Users owner 写入黑名单时使用的固定 actor。
 pub const RECOVERY_BUYER_BLACKLIST_ACTOR: &str = "auction-recovery";

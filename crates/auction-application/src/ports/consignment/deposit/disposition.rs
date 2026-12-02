@@ -27,6 +27,15 @@ impl DispositionAction {
             Self::Return => "return",
         }
     }
+
+    /// 解析稳定 wire 码；未知值失败关闭，供账本/证明解码共用。
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "take" => Some(Self::Take),
+            "return" => Some(Self::Return),
+            _ => None,
+        }
+    }
 }
 
 /// 证明种类。
@@ -44,6 +53,15 @@ impl MailProofKind {
         match self {
             Self::ExactTake => "exact_take",
             Self::ExactReturn => "exact_return",
+        }
+    }
+
+    /// 解析稳定 wire 码；未知值失败关闭。
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "exact_take" => Some(Self::ExactTake),
+            "exact_return" => Some(Self::ExactReturn),
+            _ => None,
         }
     }
 }

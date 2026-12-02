@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use auction_domain::consignment::deposit::TOKEN_PREFIX;
+use auction_domain::consignment::rights::{LOCATOR_PREFIX, SESSION_TOKEN_PREFIX};
 use auction_domain::consignment::{
     FeeBps, ListingEquipmentIdentity, ListingMode, ListingPrice, ListingPublicationTtls,
     ListingSellerName,
@@ -211,7 +213,15 @@ impl ListingDelistReason {
             || contains_equipment_link(&reason)
             || reason
                 .split(|ch: char| !ch.is_ascii_alphanumeric() && !matches!(ch, '-' | '_'))
-                .any(|part| part.len() == 43)
+                // 裸 43 字节 base64url 主体，以及本项目自身 `C1-`/`R1-`/`S1-` + 43 字节的
+                // 46 字节形态；前缀可能被粘贴成与主体相连的同一段。
+                .any(|part| {
+                    part.len() == 43
+                        || (part.len() == 46
+                            && [TOKEN_PREFIX, LOCATOR_PREFIX, SESSION_TOKEN_PREFIX]
+                                .iter()
+                                .any(|prefix| part.starts_with(prefix)))
+                })
             || reason
                 .split(|ch: char| !ch.is_ascii_alphanumeric())
                 .any(|part| part.len() == 10 && part.bytes().all(|byte| byte.is_ascii_hexdigit()))

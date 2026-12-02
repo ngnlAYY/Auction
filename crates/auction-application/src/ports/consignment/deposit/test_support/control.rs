@@ -159,6 +159,11 @@ impl CustodyControlStore for FakeDepositStore {
                     return Ok((LedgerReceipt::Withdraw(receipt.clone()), receipt));
                 }
                 match decide_withdrawal_intent(listing.state) {
+                    // 已在 withdrawal_pending 但没有意图行（直接撤回被接受的形状）时，生产
+                    // 明确拒绝；这里不能凭空补一条新意图。
+                    Ok(auction_domain::consignment::deposit::WithdrawalIntentOutcome::AlreadyPending) => {
+                        Err(DepositBusinessRejection::ActionNotAllowed.into())
+                    }
                     Ok(outcome) => {
                         let intent_id = Uuid::from_u128(state.next_id);
                         state.next_id = state.next_id.saturating_add(1);
@@ -296,6 +301,11 @@ impl CustodyControlStore for FakeDepositStore {
                     ListingState::DepositAccepted
                     | ListingState::Available
                     | ListingState::HeldOffMarket => {
+                        // 生产 `hold_stage` 在已有未解除止售时拒绝；假实现必须同样失败关闭，
+                        // 否则会覆盖旧 hold id 并让它无法再被解除。
+                        if listing.hold_id.is_some() {
+                            return Err(DepositBusinessRejection::ActionNotAllowed.into());
+                        }
                         let reason = operations_hold_reason(listing.state)?;
                         let hold_id = Uuid::from_u128(state.next_id);
                         state.next_id = state.next_id.saturating_add(1);
@@ -349,6 +359,9 @@ impl CustodyControlStore for FakeDepositStore {
                 let next_version = listing.version.saturating_add(1);
                 if let Some(record) = state.listings.get_mut(&command.listing_id) {
                     record.version = next_version;
+                    // 生产把 hold 行标记为已解除；清空 id 后同一 hold id 的再次解除会命中
+                    // HoldMismatch，而不是重复成功。
+                    record.hold_id = None;
                     record.hold_reason = Some(reason);
                 }
                 let receipt = OperationsHoldReceipt::new(

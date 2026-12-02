@@ -21,6 +21,9 @@ impl PublicAuctionCountdown {
             || self.intake_closes_at.timestamp_nanos_opt().is_none()
             || self.observed_at.timestamp_nanos_opt().is_none()
             || self.scheduled_end_at.is_some_and(|time| time.timestamp_nanos_opt().is_none())
+            // 计划截止必须晚于开拍（intake_closes_at 取自 opened_at/scheduled_open_at），
+            // 否则计时器会同时展示「已结束」与仍在倒计时的列表。
+            || self.scheduled_end_at.is_some_and(|time| time <= self.intake_closes_at)
         {
             return Err("公开倒计时快照无效");
         }

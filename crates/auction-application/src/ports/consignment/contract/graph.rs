@@ -18,8 +18,9 @@ pub struct StoredConsignmentGraph {
 pub trait ConsignmentGraphStore: Send + Sync {
     /// 单个 Serializable 事务内依次写合同、Sale/Withdrawal 子项、义务与履约行；
     /// 保护不变量 1、2、3、6：同合同同条款重放返回既有图，同合同异条款返回
-    /// `CommandIdConflict`，任一行失败整笔回滚，输入图未通过 `validate_consignment_graph`
-    /// 时不写任何行。
+    /// `CommandIdConflict`，任一行失败整笔回滚；输入图未通过
+    /// `validate_consignment_graph` 时不写任何行，并返回 `InvalidDepositRequest`
+    /// （调用方输入错误，不可重试），与生产适配器一致。
     fn write_graph(
         &self,
         graph: ConsignmentObligationGraph,

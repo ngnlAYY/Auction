@@ -71,20 +71,27 @@ where
         let source_kind = command.normalized_source_kind();
         let mut snapshot = match source_kind {
             AdminIntakeSourceKind::Url => {
-                self.source
+                // 直接把 URL 交给来源读取，不保留第二份明文副本。
+                let result = self
+                    .source
                     .read_url(
                         command.world_id.clone(),
-                        command.equipment_url.clone().ok_or(AdminIntakeError::InvalidCommand)?,
+                        command.equipment_url.take().ok_or(AdminIntakeError::InvalidCommand)?,
                     )
-                    .await?
+                    .await;
+                command.clear_source_secret();
+                result?
             }
             AdminIntakeSourceKind::Json => {
-                self.source
+                let result = self
+                    .source
                     .read_json(
                         command.world_id.clone(),
                         command.equipment.take().ok_or(AdminIntakeError::InvalidCommand)?,
                     )
-                    .await?
+                    .await;
+                command.clear_source_secret();
+                result?
             }
         };
         // 来源采集时间保持原文；读取完成后再校验，聚合写入时间由持锁事务单独取得。

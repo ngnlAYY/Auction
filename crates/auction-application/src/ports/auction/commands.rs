@@ -22,8 +22,15 @@ use crate::services::auction::{CreateProxyCommand, LowerProxyCommand, PlaceBidCo
 pub fn format_public_time_wire(value: Timestamp) -> String {
     let mut encoded = value.to_rfc3339_opts(SecondsFormat::Nanos, true);
     let Some(body) = encoded.strip_suffix('Z') else { return encoded };
-    let length = body.trim_end_matches('0').trim_end_matches('.').len();
-    encoded.truncate(length);
+    // 只在存在小数分隔符时裁剪小数尾零；没有 '.' 时绝不裁剪，避免把秒字段的
+    // 尾零吃掉后生成非法时间（例如 `05:11:1Z`）。
+    let Some(dot) = body.find('.') else { return encoded };
+    let fraction = body[dot + 1..].trim_end_matches('0');
+    if fraction.is_empty() {
+        encoded.truncate(dot);
+    } else {
+        encoded.truncate(dot + 1 + fraction.len());
+    }
     encoded.push('Z');
     encoded
 }

@@ -77,6 +77,10 @@ impl ReservationReceipt {
 }
 
 /// 预约失效事实；扫描时刻本身不能作为失效事实。
+///
+/// [`ReservationStore::expire_reservation`] 只接受 `Expired` 与 `ServiceDisabled`；
+/// `Cancelled`/`IdentityLost` 尚无对应事实表，调用该端口会失败关闭（ActionNotAllowed），
+/// 取消只能附着在 `withdraw`/`admin_delist` 命令上。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReservationInvalidation {
     /// 到达签发时冻结的截止。

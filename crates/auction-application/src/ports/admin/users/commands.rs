@@ -3,12 +3,13 @@
 use std::fmt;
 
 use auction_domain::SettlementId;
-use auction_time::{SecondsFormat, Timestamp};
+use auction_time::Timestamp;
 use serde::Serialize;
 use thiserror::Error;
 use uuid::Uuid;
 
 use super::model::{AdminUser, AdminUserStatus, is_recovery_blacklist_identity};
+use crate::ports::auction::format_public_time_wire;
 use crate::ports::core::RequestHash;
 use crate::ports::mail::user::{MailLoginKey, MailLoginKeyEnvelope};
 
@@ -91,20 +92,10 @@ impl RecoveryBuyerBlacklistResult {
             buyer_user_id: self.buyer_user_id.to_string(),
             public_reason: &self.public_reason,
             actor_id: &self.actor_id,
-            occurred_at: legacy_go_time(self.occurred_at),
+            occurred_at: format_public_time_wire(self.occurred_at),
         };
         Ok(RequestHash::from_legacy_go_json(&payload)?.as_bytes())
     }
-}
-
-/// 复现 Go `time.Time.MarshalJSON` 使用的 RFC3339Nano：纳秒位尾零全部移除。
-fn legacy_go_time(value: Timestamp) -> String {
-    let encoded = value.to_rfc3339_opts(SecondsFormat::Nanos, true);
-    let Some(without_zone) = encoded.strip_suffix('Z') else {
-        return encoded;
-    };
-    let without_fraction_padding = without_zone.trim_end_matches('0').trim_end_matches('.');
-    format!("{without_fraction_padding}Z")
 }
 
 /// Admin 用户命令闭集，对应旧版 user_admin_commands.command_kind。

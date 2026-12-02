@@ -39,8 +39,10 @@ pub enum SanctionWorkOutcome {
 
 /// 处罚账号工作的持久仓库。
 pub trait SanctionWorkStore: Send + Sync {
-    /// 游标之后尚未收口的账号工作（待执行、执行中，或已取消但没有结果行），按 `(创建时间, 工作 ID)` 升序，
-    /// 至多 `limit` 项；读满一页才给出下一页游标。
+    /// 游标之后尚未收口的账号工作（待执行、执行中，或已取消但没有结果行），以及
+    /// **`completed` 但没有效果回执**的矛盾行（供 `execute_sanction_work` 失败关闭为
+    /// `Inconsistent`），按 `(创建时间, 工作 ID)` 升序，至多 `limit` 项；读满一页才给出
+    /// 下一页游标。仅返回 completed+有回执的成功行会掩盖矛盾并让对账永不触发。
     fn open_sanction_work(
         &self,
         after: Option<ScanCursor>,

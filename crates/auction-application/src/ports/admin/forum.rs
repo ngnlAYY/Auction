@@ -13,6 +13,8 @@ const MAX_FORUM_PREVIEW_COMMANDS: usize = 20_000;
 const MAX_FORUM_PREVIEW_WARNINGS: usize = 20_000;
 const MAX_FORUM_NESTED_ITEMS: usize = 1_000;
 const MAX_FORUM_COMMAND_LOT_CODES: usize = 64;
+const MAX_FORUM_LOTS: usize = 10_000;
+const MAX_FORUM_POSTS: usize = 10_000;
 
 /// 解析后的论坛拍品行。
 #[derive(Clone)]
@@ -177,8 +179,8 @@ impl AdminForumPreviewResult {
     /// 校验解析器返回的边界，防止异常输入生成无法安全输出的投影。
     pub fn validate(&self) -> Result<(), AdminForumPreviewError> {
         if self.catalog.categories.len() > MAX_FORUM_CATEGORY_COUNT
-            || self.catalog.lots.len() > 10_000
-            || self.posts.len() > 10_000
+            || self.catalog.lots.len() > MAX_FORUM_LOTS
+            || self.posts.len() > MAX_FORUM_POSTS
             || self.warnings.len() > MAX_FORUM_PREVIEW_WARNINGS
             || self.catalog.warnings.len() > MAX_FORUM_PREVIEW_WARNINGS
             || self.posts.iter().any(|post| {
@@ -241,11 +243,6 @@ impl AdminForumPreviewResult {
             || !valid_text(&self.catalog_post_id, 256)
             || self.catalog_post_text.is_empty()
             || self.catalog_post_text.len() > 1_000_000
-            || self.catalog.categories.len() > MAX_FORUM_CATEGORY_COUNT
-            || self.catalog.lots.len() > 10_000
-            || self.posts.len() > 10_000
-            || command_count > MAX_FORUM_PREVIEW_COMMANDS
-            || warning_count > MAX_FORUM_PREVIEW_WARNINGS
             || text_bytes > MAX_FORUM_PREVIEW_TEXT_BYTES
             || self.catalog.categories.iter().any(|value| !valid_text(value, 128))
             || self.catalog.lots.iter().any(|lot| {
@@ -276,9 +273,19 @@ impl AdminForumPreviewResult {
     }
 }
 
+/// 原始帖子行只要求非空、有界且不含换行；解析器按空白切分，行内允许制表符等
+/// 控制空白，不能套用规范单行文本规则，否则合法命令会被整帖判为 ParseFailed。
+fn valid_raw_line(value: &str, maximum: usize) -> bool {
+    !value.is_empty()
+        && value.len() <= maximum
+        && !value
+            .chars()
+            .any(|character| matches!(character, '\r' | '\n' | '\u{2028}' | '\u{2029}'))
+}
+
 fn valid_forum_command(command: &AdminForumCommand) -> bool {
     command.line > 0
-        && valid_text(&command.text, 16_384)
+        && valid_raw_line(&command.text, 16_384)
         && command.actor.as_deref().is_none_or(|value| valid_text(value, 256))
         && command.lot_codes.len() <= MAX_FORUM_COMMAND_LOT_CODES
         && command.lot_codes.iter().all(|code| valid_text(code, 16))
@@ -291,7 +298,7 @@ fn valid_forum_warning(warning: &AdminForumWarning) -> bool {
     (warning.line > 0 || warning.code == "edited_post_ignored" && warning.post_id.is_some())
         && valid_text(&warning.code, 128)
         && valid_text(&warning.message, 1_024)
-        && warning.text.as_deref().is_none_or(|value| valid_text(value, 16_384))
+        && warning.text.as_deref().is_none_or(|value| valid_raw_line(value, 16_384))
         && warning.post_id.as_deref().is_none_or(|value| valid_text(value, 256))
 }
 

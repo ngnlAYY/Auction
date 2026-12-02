@@ -13,6 +13,10 @@ pub struct ForumTargetProfileEvidence {
     pub player_name: String,
     pub observed_at: Timestamp,
     pub protocol_version: &'static str,
+    /// 资料证据摘要。冻结前像（生产适配器 `forum_target_profile_mid_v1`）：
+    /// SHA-256，按顺序对每个字段写入 `u64` 大端长度前缀 + UTF-8 字节：
+    /// `protocol_version`、`target_uid`、`player_name`、`observed_at.to_rfc3339()`。
+    /// 消费方只把它当完整性锚点，不重算；
     pub digest: [u8; 32],
 }
 

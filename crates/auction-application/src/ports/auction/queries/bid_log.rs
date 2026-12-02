@@ -9,6 +9,10 @@ use crate::ports::core::ApplicationFuture;
 pub const MAX_PUBLIC_BID_LOG_OFFSET: i64 = 10_000;
 /// Public 竞价日志单页的最大条数，与公开分页契约一致。
 pub const MAX_PUBLIC_BID_LOG_LIMIT: i64 = 200;
+/// 世界筛选文本允许的最大字节数；HTTP 边界共用同一常量。
+pub const MAX_PUBLIC_BID_LOG_WORLD_FILTER_BYTES: usize = 64;
+/// lot code 筛选文本允许的最大字节数；HTTP 边界共用同一常量。
+pub const MAX_PUBLIC_BID_LOG_LOT_FILTER_BYTES: usize = 32;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublicBidLogListRequest {
@@ -26,15 +30,16 @@ impl PublicBidLogListRequest {
     /// 在应用端口边界校验资源标识、筛选文本和两种分页模式的互斥关系。
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.auction_id.is_nil()
-            || self
-                .world_id
-                .as_deref()
-                .is_some_and(|world| world.is_empty() || world.len() > 64 || world != world.trim())
+            || self.world_id.as_deref().is_some_and(|world| {
+                world.is_empty()
+                    || world.len() > MAX_PUBLIC_BID_LOG_WORLD_FILTER_BYTES
+                    || world != world.trim()
+            })
             || self.lot_id.is_some_and(|lot_id| lot_id.is_nil())
             || self.lot_id.is_some() && self.lot_code.is_some()
             || self.lot_code.as_deref().is_some_and(|lot_code| {
                 lot_code.is_empty()
-                    || lot_code.len() > 32
+                    || lot_code.len() > MAX_PUBLIC_BID_LOG_LOT_FILTER_BYTES
                     || lot_code != lot_code.trim()
                     || !lot_code.bytes().all(|byte| byte.is_ascii_alphanumeric())
             })

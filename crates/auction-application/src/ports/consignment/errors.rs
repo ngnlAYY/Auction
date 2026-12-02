@@ -308,9 +308,12 @@ impl From<DepositError> for ConsignmentError {
             DepositError::EquipmentBusy => Rejection::EquipmentBusy.into(),
             DepositError::SellerIneligible => Rejection::ParticipantIneligible.into(),
             DepositError::BotParty => Rejection::BotParty.into(),
-            DepositError::SeasonClosed
-            | DepositError::SeasonUnknown
-            | DepositError::NotSeasonal => Rejection::SeasonClosed.into(),
+            DepositError::SeasonClosed | DepositError::SeasonUnknown => {
+                Rejection::SeasonClosed.into()
+            }
+            // “该世界从未有寄售季”是部署/配置属性，不是客户端可修复的季关闭；
+            // 归入不可用，避免把配置错误冻结成持久拒绝结果。
+            DepositError::NotSeasonal => Self::Unavailable,
             DepositError::MailUnavailable => Rejection::MailUnavailable.into(),
             DepositError::SourceMismatch => Rejection::SourceMismatch.into(),
             DepositError::EvidenceUnproven

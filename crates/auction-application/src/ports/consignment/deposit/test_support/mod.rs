@@ -147,7 +147,29 @@ impl FakeDepositStore {
     ) -> (Uuid, TokenText) {
         let mut state = self.lock();
         let reservation_id = self.next_id(&mut state);
-        let generation: u64 = 7;
+        // 与真实签发同序：代次取该挂单现有最大值 +1，并立即退役仍在活动的旧预约。
+        // 固定代次会让同一挂单的两次种入产生 `generation` 并列，`max_by_key` 的取值随
+        // HashMap 迭代顺序变化，测试会读到不确定的令牌；未退役的旧预约还会让
+        // `active_reservation` 返回已被取代的令牌。
+        let generation = state
+            .reservations
+            .values()
+            .filter(|reservation| reservation.listing_id == listing_id)
+            .map(|reservation| reservation.generation)
+            .max()
+            // 首次种入沿用夹具固定的代次 7：邮件归一等测试的预约绑定按 7 构造；同一挂单
+            // 再次种入才取现有最大值 +1。
+            .unwrap_or(6)
+            .saturating_add(1);
+        let mut superseded = Vec::new();
+        for reservation in state.reservations.values_mut() {
+            if reservation.listing_id == listing_id && reservation.state == ReservationState::Active
+            {
+                reservation.state = ReservationState::Retired;
+                superseded.push(reservation.reservation_id);
+            }
+        }
+        state.claims.retain(|_, reservation_id| !superseded.contains(reservation_id));
         // 令牌按预约身份派生：不同预约（含跨挂单）不共享同一码，避免替身掩盖串号。
         let mut entropy = [0u8; 32];
         entropy[..16].copy_from_slice(reservation_id.as_bytes());
@@ -261,15 +283,8 @@ impl FakeDepositStore {
     /// 读取当前有效预约码。
     pub(crate) fn active_token(&self, listing_id: Uuid) -> Option<TokenText> {
         let state = self.lock();
-        state
-            .reservations
-            .values()
-            .find(|reservation| {
-                reservation.listing_id == listing_id
-                    && reservation.state == ReservationState::Active
-                    && state.clock < reservation.expires_at
-            })
-            .map(|reservation| reservation.token.clone())
+        // 与 `FakeState::active_reservation` 共用同一「当前预约」排序规则（最大代次）。
+        Self::active_reservation(&state, listing_id).map(|reservation| reservation.token.clone())
     }
 
     /// 读取状态。

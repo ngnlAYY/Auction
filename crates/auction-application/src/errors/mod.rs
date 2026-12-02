@@ -179,7 +179,11 @@ impl ApplicationError {
             | Self::Serialization(_)
             | Self::TransactionPolicy(_)
             | Self::MailProcessing(_) => Permanent,
-            Self::AdminIntake(AdminIntakeError::SourceUnavailable) => Retryable,
+            // 外部依赖暂时不可用（来源不可用、运维暂停外部访问、密钥能力未就绪）不是确定性失败，
+            // 与 SourceUnavailable 一样保守重试；只有输入/账本类错误才判永久失败。
+            Self::AdminIntake(AdminIntakeError::SourceUnavailable)
+            | Self::AdminIntake(AdminIntakeError::ExternalAccessPaused)
+            | Self::AdminIntake(AdminIntakeError::KeyUnavailable) => Retryable,
             Self::AdminIntake(_) => Permanent,
             Self::CommandLedger(CommandLedgerError::Storage) => Retryable,
             Self::CommandLedger(_) => Permanent,
@@ -202,6 +206,7 @@ impl ApplicationError {
                 | CompetitionTransactionError::InvalidState
                 | CompetitionTransactionError::BidderIneligible
                 | CompetitionTransactionError::StaleSlowProxy
+                | CompetitionTransactionError::CorruptProxyHistory
                 | CompetitionTransactionError::CommandLedger(_) => Permanent,
             },
             Self::Repository(_) => Retryable,

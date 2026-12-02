@@ -62,7 +62,8 @@ pub struct SeasonNoticeReceipt {
     pub position_id: Uuid,
     /// 卖家。
     pub seller_user_id: UserId,
-    /// 通知工作 UUID。
+    /// 季通知行 UUID（`consignment_season_notices.id`），不是邮件 work id；
+    /// 邮件 work id 由 `season_notice_work_id(notice_id)` 另行派生。
     pub work_id: Uuid,
 }
 

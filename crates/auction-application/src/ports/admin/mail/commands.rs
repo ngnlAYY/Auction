@@ -6,6 +6,11 @@ use super::errors::AdminMailError;
 use super::limits::MAX_ADMIN_MAILBOX_KEY_BYTES;
 use crate::ports::core::RequestHash;
 
+/// 暂停/恢复命令的稳定账本种类。
+pub const ADMIN_MAIL_POLLING_COMMAND_KIND: &str = "set_polling_paused";
+/// 立即触发命令的稳定账本种类。
+pub const ADMIN_MAIL_TRIGGER_COMMAND_KIND: &str = "trigger_poll";
+
 #[derive(Debug, Clone)]
 pub struct AdminMailPollingCommand {
     pub command_id: CommandId,
@@ -76,7 +81,10 @@ impl AdminMailStoredCommand {
     /// 校验账本记录，防止把损坏结果交给 HTTP 重放。
     pub fn validate(&self) -> Result<(), AdminMailError> {
         if self.command_id.is_nil()
-            || !matches!(self.command_kind.as_str(), "set_polling_paused" | "trigger_poll")
+            || !matches!(
+                self.command_kind.as_str(),
+                ADMIN_MAIL_POLLING_COMMAND_KIND | ADMIN_MAIL_TRIGGER_COMMAND_KIND
+            )
             || !valid_text(&self.mailbox_key, MAX_ADMIN_MAILBOX_KEY_BYTES)
             || self.request_hash.as_bytes() == [0; 32]
             || self.result_payload.is_empty()
@@ -91,14 +99,14 @@ impl AdminMailStoredCommand {
 
     /// 判断账本记录是否对应同一暂停命令。
     pub fn matches_request(&self, command: &AdminMailPollingCommand) -> bool {
-        self.command_kind == "set_polling_paused"
+        self.command_kind == ADMIN_MAIL_POLLING_COMMAND_KIND
             && self.mailbox_key == command.mailbox_key
             && self.request_hash == command.request_hash
     }
 
     /// 判断账本记录是否对应同一立即触发命令。
     pub fn matches_trigger_request(&self, command: &AdminMailPollTriggerCommand) -> bool {
-        self.command_kind == "trigger_poll"
+        self.command_kind == ADMIN_MAIL_TRIGGER_COMMAND_KIND
             && self.mailbox_key == command.mailbox_key
             && self.request_hash == command.request_hash
     }

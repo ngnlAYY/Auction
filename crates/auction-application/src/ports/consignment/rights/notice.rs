@@ -8,6 +8,7 @@ use std::fmt;
 use uuid::Uuid;
 
 use super::crypto::SealedChallengeSecret;
+use crate::ports::consignment::ConsignmentError;
 
 /// 通知种类，对应 `deliver_right_notice` 的工作类型。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -73,8 +74,35 @@ pub struct RightNoticeRequest {
     pub challenge_id: Option<Uuid>,
     /// 关联权利。
     pub right_id: Option<Uuid>,
+    /// 损失案件；`loss_receipt` 的目标列（outbox 要求三目标列至少一个非空）。
+    pub loss_case_id: Option<Uuid>,
     /// 挑战码密文；`locator_guide` 与 `challenge` 必填，其余种类为空。
     pub sealed: Option<SealedChallengeSecret>,
+}
+
+impl RightNoticeRequest {
+    /// 受检构造：携带密文的种类必须给出密文，其余种类必须为空；且 outbox 目标列
+    /// （challenge/right/loss_case）至少一个非空。违者失败关闭为输入错误，
+    /// 而不是等到存储 CHECK 才以通用存储错误拒绝。
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        work_id: Uuid,
+        kind: RightNoticeKind,
+        identity_digest: [u8; 32],
+        challenge_id: Option<Uuid>,
+        right_id: Option<Uuid>,
+        loss_case_id: Option<Uuid>,
+        sealed: Option<SealedChallengeSecret>,
+    ) -> Result<Self, ConsignmentError> {
+        let carries_secret =
+            matches!(kind, RightNoticeKind::LocatorGuidance | RightNoticeKind::Challenge);
+        if carries_secret != sealed.is_some()
+            || challenge_id.is_none() && right_id.is_none() && loss_case_id.is_none()
+        {
+            return Err(ConsignmentError::InvalidDepositRequest);
+        }
+        Ok(Self { work_id, kind, identity_digest, challenge_id, right_id, loss_case_id, sealed })
+    }
 }
 
 impl fmt::Debug for RightNoticeRequest {
@@ -85,6 +113,7 @@ impl fmt::Debug for RightNoticeRequest {
             .field("kind", &self.kind)
             .field("challenge_id", &self.challenge_id)
             .field("right_id", &self.right_id)
+            .field("loss_case_id", &self.loss_case_id)
             .field("sealed", &self.sealed.as_ref().map(|_| "[REDACTED]"))
             .finish_non_exhaustive()
     }

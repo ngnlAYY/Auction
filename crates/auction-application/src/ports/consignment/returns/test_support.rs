@@ -170,15 +170,10 @@ impl ReturnIntakeStore for FakeReturns {
                 leg: row.facts.leg,
                 frozen_manifest_digest: row.facts.frozen_manifest_digest,
             });
-            let Some(sent_at) = state.sent_at.get(&facts.obligation_id).copied() else {
-                return Err(DepositBusinessRejection::SourceMismatch.into());
-            };
-            let locked = LockedAcquireFacts {
-                k: facts.k.clone(),
-                rts_observation_id: facts.rts_observation_id,
-                rts_returned_at: facts.rts_returned_at,
-                trusted_rts: true,
-                origin: Some(RtsOrigin {
+            // 生产把不可读原发送时间作为 `origin: None` 交给领域判定（→ Quarantine），
+            // 不能在这里提前短路成另一种错误码。
+            let origin =
+                state.sent_at.get(&facts.obligation_id).copied().map(|sent_at| RtsOrigin {
                     contract_id: facts.contract_id,
                     obligation_id: facts.obligation_id,
                     original_round: facts.original_round,
@@ -190,7 +185,13 @@ impl ReturnIntakeStore for FakeReturns {
                     leg: facts.leg,
                     frozen_manifest_digest: facts.frozen_manifest_digest,
                     session_id: facts.session_id,
-                }),
+                });
+            let locked = LockedAcquireFacts {
+                k: facts.k.clone(),
+                rts_observation_id: facts.rts_observation_id,
+                rts_returned_at: facts.rts_returned_at,
+                trusted_rts: true,
+                origin,
                 observed_manifest_digest: Some(facts.frozen_manifest_digest),
                 existing_for_k,
                 k_final: state.k_final.get(&facts.k).copied().unwrap_or(KFinalDisposition::None),
@@ -227,7 +228,8 @@ impl ReturnIntakeStore for FakeReturns {
                     }
                 }
                 AcquirePlan::Quarantine(_) => {
-                    return Err(DepositBusinessRejection::SourceMismatch.into());
+                    // 生产 `direct_acquire` 把 Quarantine 映射为 EvidenceUnproven。
+                    return Err(DepositBusinessRejection::EvidenceUnproven.into());
                 }
                 AcquirePlan::Conflict(_) => {
                     return Err(DepositBusinessRejection::DispositionConflict.into());
@@ -341,12 +343,18 @@ impl ReturnIntakeStore for FakeReturns {
             let error = match outcome {
                 TakeStartRejection::FenceMismatch => DepositBusinessRejection::FenceMismatch.into(),
                 TakeStartRejection::LeaseLost => ConsignmentError::LeaseLost,
-                TakeStartRejection::OppositeAction
-                | TakeStartRejection::StartedInconsistent
-                | TakeStartRejection::IntakeNotOpen => {
-                    DepositBusinessRejection::DispositionConflict.into()
+                // 与生产 `rejection_of` 逐项一致：不一致证据是冲突，未开/相反动作是动作不允许，
+                // 会话不匹配是证据未证明，只有清单不匹配是来源不匹配。
+                TakeStartRejection::StartedInconsistent => {
+                    DepositBusinessRejection::EvidenceConflict.into()
                 }
-                TakeStartRejection::SessionMismatch | TakeStartRejection::ManifestMismatch => {
+                TakeStartRejection::OppositeAction | TakeStartRejection::IntakeNotOpen => {
+                    DepositBusinessRejection::ActionNotAllowed.into()
+                }
+                TakeStartRejection::SessionMismatch => {
+                    DepositBusinessRejection::EvidenceUnproven.into()
+                }
+                TakeStartRejection::ManifestMismatch => {
                     DepositBusinessRejection::SourceMismatch.into()
                 }
             };

@@ -258,7 +258,9 @@ pub trait DepositRead: OwnedListingReadV2 + AdminListingReadV2 + Send + Sync {
     /// 汇总各世界真实收件能力；第 4 期 `purchase_ready` 固定 false。
     fn status(&self) -> ConsignmentFuture<'_, DepositStatus>;
 
-    /// 仅返回本人当前有效预约；非本人统一没有结果。
+    /// 本人指引是三值结果：外层 `None` 表示挂单不存在或不属于该卖家；
+    /// `Some(None)` 表示本人挂单但没有有效预约；`Some(Active(..))` 才返回秘密。
+    /// 适配器不得把后两者折叠成同一个 `None`。
     fn instructions(
         &self,
         seller: UserId,

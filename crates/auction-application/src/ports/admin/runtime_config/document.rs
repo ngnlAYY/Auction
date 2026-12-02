@@ -398,9 +398,15 @@ impl AdminRuntimeDocument {
 
     /// 计算不依赖 TOML 排版的稳定文档指纹。
     pub fn fingerprint(&self) -> String {
-        let encoded = serde_json::to_vec(self).unwrap_or_default();
-        let digest = Sha256::digest(encoded);
-        format!("sha256:{}", crate::ports::core::lower_hex(&digest))
+        serde_json::to_vec(self).ok().map_or_else(
+            || {
+                // 编码失败不是正常路径。返回不合法的哨兵（不是 sha256:hex），让所有
+                // fingerprint fence（valid_fingerprint、命令/快照比对）失败关闭，
+                // 绝不让不同文档共享一个看起来合法的常量摘要。
+                "invalid_fingerprint".to_owned()
+            },
+            |encoded| format!("sha256:{}", crate::ports::core::lower_hex(&Sha256::digest(encoded))),
+        )
     }
 
     /// 计算当前版本的 durable 命令请求摘要，作为命令身份；只对解码得到的原始请求调用，不对

@@ -12,8 +12,9 @@ mod restart;
 mod validation;
 
 pub use business::{
-    AdminRuntimeEquipmentColorsConfig, AdminRuntimeEquipmentFilterConfig,
-    AdminRuntimeEquipmentLevelConfig, AdminRuntimeWorldConfig, AdminRuntimeWorldsConfig,
+    AdminRuntimeEquipmentColorRule, AdminRuntimeEquipmentColorsConfig,
+    AdminRuntimeEquipmentFilterConfig, AdminRuntimeEquipmentLevelConfig, AdminRuntimeWorldConfig,
+    AdminRuntimeWorldsConfig,
 };
 pub use commands::{
     AdminRuntimeAuditRecord, AdminRuntimeCommandState, AdminRuntimeReplacement,

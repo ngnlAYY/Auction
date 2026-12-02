@@ -43,7 +43,8 @@ impl fmt::Debug for LossLastKnownRef {
 ///
 /// 请求只含来源、观察身份、最后确定位置与私有说明；后续移动链、排除在途与证据摘要由存储在锁内从
 /// 代管事件与派发事实推导，不信任请求输入。私有说明只进审计，不进回执与 DTO。
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// `Debug` 不输出观察身份与私有说明（与 DTO 层同样的脱敏约定）。
+#[derive(Clone, PartialEq, Eq)]
 pub struct RecordLossProofCommand {
     /// 已认证 Admin 稳定引用。
     pub admin_actor: String,
@@ -63,6 +64,23 @@ pub struct RecordLossProofCommand {
     pub request_hash: RequestHash,
     /// 仅审计关联。
     pub request_id: Option<String>,
+}
+
+impl std::fmt::Debug for RecordLossProofCommand {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RecordLossProofCommand")
+            .field("admin_actor", &self.admin_actor)
+            .field("command_id", &self.command_id)
+            .field("position_id", &self.position_id)
+            .field("source_kind", &self.source_kind)
+            .field("observation_ref", &"[REDACTED]")
+            .field("last_known_ref", &self.last_known_ref)
+            .field("private_note", &self.private_note)
+            .field("request_hash", &self.request_hash)
+            .field("request_id", &self.request_id)
+            .finish()
+    }
 }
 
 /// Admin 确认代管件灭失，按 position 办结。

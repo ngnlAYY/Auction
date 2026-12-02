@@ -29,7 +29,8 @@ pub struct DispatchWorkClaim {
 }
 
 /// 发送一封已衔接轮投递所需的冻结事实（只读）。
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// `Debug` 不输出收件人与资金 UID（PII / 现金会话认证身份）。
+#[derive(Clone, PartialEq, Eq)]
 pub struct DispatchSendRequest {
     /// 轮的投递。
     pub delivery_id: Uuid,
@@ -46,6 +47,21 @@ pub struct DispatchSendRequest {
     pub funding_uid: Option<String>,
     /// 成交冻结的资金记账方式（Sale 合同才有）：严格现金须在同一会话取新鲜现金观察，记账模式不读余额。
     pub funding_mode: Option<FundingAccountingMode>,
+}
+
+impl std::fmt::Debug for DispatchSendRequest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("DispatchSendRequest")
+            .field("delivery_id", &self.delivery_id)
+            .field("key", &self.key)
+            .field("frozen", &self.frozen)
+            .field("item_name", &self.item_name)
+            .field("funding_mode", &self.funding_mode)
+            .field("recipient", &"[REDACTED]")
+            .field("funding_uid", &self.funding_uid.as_ref().map(|_| "[REDACTED]"))
+            .finish()
+    }
 }
 
 /// 已备好的补寄新轮投递及其冻结身份（授权时原样交给 `authorize`）。

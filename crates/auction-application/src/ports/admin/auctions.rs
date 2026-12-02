@@ -78,6 +78,7 @@ impl AdminAuctionSummary {
             && valid_time(auction.created_at)
             && valid_time(auction.updated_at)
             && auction.created_at <= auction.updated_at
+            && valid_lifecycle(auction)
             && valid_cancellation(auction)
             && valid_optional_time(self.scheduled_ends_at)
             && self.lot_count >= 0
@@ -101,6 +102,14 @@ impl AdminAuctionPage {
             && self.offset == request.offset
             && i64::try_from(self.entries.len()).is_ok_and(|entry_count| entry_count <= self.limit)
             && self.entries.iter().all(AdminAuctionSummary::validate)
+            // 列表行必须满足请求筛选；否则端口会把未过滤行泄漏给 Admin UI。
+            && request
+                .world_id
+                .as_deref()
+                .is_none_or(|world| self.entries.iter().all(|entry| entry.auction.world_id == world))
+            && request.status.as_deref().is_none_or(|status| {
+                self.entries.iter().all(|entry| entry.auction.status.as_str() == status)
+            })
     }
 }
 
@@ -117,6 +126,34 @@ fn valid_time(value: Timestamp) -> bool {
 
 fn valid_optional_time(value: Option<Timestamp>) -> bool {
     value.is_none_or(valid_time)
+}
+
+/// 状态决定各阶段时刻是否必须存在。
+///
+/// 只靠状态闭集和单调比较不足以防篡改：`live` 带上 `settled_at`（或 `final` 带上
+/// `settled_at`）能通过有序性检查，却描述了不存在的生命周期。Admin 列表与
+/// `auction_schedule` 的重放都依赖本方法拒绝这类持久快照，所以这里固定与领域状态机
+/// 一致的阶段存在性：取消只能发生在开拍前，`settling`/`settled` 只由结算事务从
+/// `final` 推进，因此每条分支都唯一确定哪些时刻必须为 `Some`。
+fn valid_lifecycle(auction: &SettlementAuctionSnapshot) -> bool {
+    let preview_opened = auction.preview_opened_at;
+    let opened = auction.opened_at;
+    let final_phase = auction.final_phase_at;
+    let settled = auction.settled_at;
+    match auction.status.as_str() {
+        "draft" => {
+            preview_opened.is_none()
+                && opened.is_none()
+                && final_phase.is_none()
+                && settled.is_none()
+        }
+        "preview" => opened.is_none() && final_phase.is_none() && settled.is_none(),
+        "live" => opened.is_some() && final_phase.is_none() && settled.is_none(),
+        "final" | "settling" => opened.is_some() && final_phase.is_some() && settled.is_none(),
+        "settled" => opened.is_some() && final_phase.is_some() && settled.is_some(),
+        "cancelled" => opened.is_none() && final_phase.is_none() && settled.is_none(),
+        _ => false,
+    }
 }
 
 fn valid_cancellation(auction: &SettlementAuctionSnapshot) -> bool {

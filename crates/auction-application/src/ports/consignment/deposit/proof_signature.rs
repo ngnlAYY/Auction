@@ -149,6 +149,9 @@ impl DispositionProofKeyRing {
         current: DispositionProofKey,
         previous: Vec<DispositionProofKey>,
     ) -> Result<Self, DispositionProofSignatureError> {
+        if !valid_key_id(&current.id) {
+            return Err(DispositionProofSignatureError::InvalidKeyId);
+        }
         if previous.iter().any(|key| key.id == current.id) {
             return Err(DispositionProofSignatureError::CurrentKeyDuplicated);
         }

@@ -44,8 +44,11 @@ pub enum AdminIntakeError {
 }
 
 impl From<EquipmentKeyEnvelopeError> for AdminIntakeError {
+    /// 信封唯一失败是形状不合法（长度/密钥标识），属来源被拒而不是加密能力缺失；
+    /// 与 `AdminIntakeWrite::validate` 对同一校验的 `InvalidSource` 保持一致，
+    /// 不能报成可重试的 `KeyUnavailable`。
     fn from(_: EquipmentKeyEnvelopeError) -> Self {
-        Self::KeyUnavailable
+        Self::InvalidSource
     }
 }
 
