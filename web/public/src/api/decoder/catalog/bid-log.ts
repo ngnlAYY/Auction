@@ -50,11 +50,6 @@ function orderedBidLogTie(previous: JsonObject, current: JsonObject): boolean {
   return compareText(string(previous.id) ?? "", string(current.id) ?? "") > 0;
 }
 
-/** 仅供测试使用：直接校验单条竞价事实及其落败代理附加字段。 */
-export function validBidLogEntry(value: unknown): boolean {
-  return validatedBidLogEntry(value) !== null;
-}
-
 function validatedBidLogEntry(value: unknown): ValidatedBidLogEntry | null {
   const bid = object(value);
   if (bid === null) return null;

@@ -270,20 +270,6 @@ impl MoogleMailParser {
             }
         }
     }
-
-    /// 结算退件 Take 原 MID 详情页的只读结论：远端明确答复不存在为 `Missing`；仍挂资产为
-    /// `Present`；附件已空时只有原身份、原正文前缀与领取回执都成立才是 `Taken`，否则 `Unproven`。
-    pub fn returned_take_observation(
-        &self,
-        document: &[u8],
-        world: MoogleMailWorld,
-        identity: &MoogleMailboxReturnTakeIdentity,
-    ) -> Result<MoogleMailboxReturnTake, MoogleMailError> {
-        Ok(match self.parse_action_state_or_missing(document, world)? {
-            None => MoogleMailboxReturnTake::Missing,
-            Some(state) => returned_take_state(&state, identity),
-        })
-    }
 }
 
 /// 寄售观察使用的动作按钮读取：解析失败保留 `false/false` 与 `proven=false`，不把未知当作可领取。
@@ -447,9 +433,14 @@ mod tests {
     }
 
     fn observe(html: &str, identity: &MoogleMailboxReturnTakeIdentity) -> MoogleMailboxReturnTake {
-        MoogleMailParser
-            .returned_take_observation(html.as_bytes(), MoogleMailWorld::Main, identity)
+        // 与生产读取相同的组合：明确不存在为 Missing，其余按动作状态判定。
+        match MoogleMailParser
+            .parse_action_state_or_missing(html.as_bytes(), MoogleMailWorld::Main)
             .expect("真实页面结构可解析")
+        {
+            None => MoogleMailboxReturnTake::Missing,
+            Some(state) => returned_take_state(&state, identity),
+        }
     }
 
     fn taken_body() -> String {

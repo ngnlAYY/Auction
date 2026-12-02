@@ -5,12 +5,12 @@ import { err, ok, type Result } from "@auction/web-shared/result";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
 import { LocaleSessionContext } from "@auction/web-shared/ui/i18n/session";
 import {
+  adminFailureFromBody,
   createAdminRequestHarness,
   parseJsonObject,
   TEST_SESSION_BODY,
 } from "../../api/api-request-fixture";
 import type { AdminCredential, AdminCredentialPage } from "../../api/credentials";
-import { adminApiFailureFromHttpBody } from "../../api/failure";
 import { mustSucceed } from "../../api/t10-contract-fixture.test";
 import { adminLocaleSession } from "../admin-locale-fixture.test";
 import type { TestDocument } from "../solid-dom-fixture";
@@ -135,7 +135,7 @@ test("credential_restart_receipt_survives_the_failed_list_read", async () => {
       expect(hasText(document, RESTART)).toBe(true);
       expect(read).toHaveBeenCalledTimes(2);
 
-      failed.resolve(err(adminApiFailureFromHttpBody(503, FAILURE).code));
+      failed.resolve(err(adminFailureFromBody(503, FAILURE).code));
       await settle();
       expect(findButton(document, "停用")).toBeNull();
       expect(hasText(document, "所需服务暂时不可用。请稍后再试。")).toBe(true);

@@ -256,11 +256,6 @@ impl DispositionProof {
         self.after_page_digest
     }
 
-    /// 只读的 Take 观察，仅供核对、隔离和追加证据；不得据此授予处分权。
-    pub fn take_observation(&self) -> Option<&ValidatedMailProof> {
-        self.take.as_ref()
-    }
-
     /// 只有已签收的证明才能转成可授权形式；4D1 的未签收证明固定返回 `None`。
     pub fn into_signed(self) -> Option<SignedProof> {
         let take_signed = self

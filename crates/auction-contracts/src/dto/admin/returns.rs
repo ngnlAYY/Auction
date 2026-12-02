@@ -69,16 +69,6 @@ pub const ADMIN_SETTLEMENT_RETURN_ACTIONS: [&str; 7] = [
     "retry_take",
 ];
 
-/// `POST …/handle` 接受的动作：除重新核验外的全部动作；重新核验只走 `POST …/recheck`。
-pub const ADMIN_SETTLEMENT_RETURN_HANDLE_ACTIONS: [&str; 6] = [
-    "reclaim_and_resend",
-    "reclaim_and_hold",
-    "resend_from_custody",
-    "close_inbox",
-    "acknowledge",
-    "retry_take",
-];
-
 /// 动作被拒绝的类型化原因闭集。
 pub const ADMIN_SETTLEMENT_RETURN_BLOCKERS: [&str; 9] = [
     "untrusted",
@@ -131,24 +121,6 @@ where
 /// 领回后的处理计划闭集。
 pub const ADMIN_SETTLEMENT_RETURN_PLANS: [&str; 2] = ["resend", "hold"];
 
-/// 案件事件闭集（`settlement_return_events.event_kind`）。
-pub const ADMIN_SETTLEMENT_RETURN_EVENT_KINDS: [&str; 15] = [
-    "opened",
-    "acknowledged",
-    "recheck_requested",
-    "recheck_rebound",
-    "recheck_unchanged",
-    "take_requested",
-    "take_activated",
-    "take_proven",
-    "take_unknown",
-    "take_observed",
-    "take_retry_requested",
-    "held",
-    "resend_authorized",
-    "resent",
-    "inbox_closed",
-];
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AdminSettlementReturnEventKind {
@@ -427,8 +399,7 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        ADMIN_SETTLEMENT_RETURN_ACTIONS, ADMIN_SETTLEMENT_RETURN_CLOSED_STATUSES,
-        ADMIN_SETTLEMENT_RETURN_HANDLE_ACTIONS, ADMIN_SETTLEMENT_RETURN_STATUSES,
+        ADMIN_SETTLEMENT_RETURN_CLOSED_STATUSES, ADMIN_SETTLEMENT_RETURN_STATUSES,
         AdminSettlementReturnHandleRequest, AdminSettlementReturnSummaryResponse,
     };
 
@@ -478,7 +449,7 @@ mod tests {
         assert!(serde_json::from_value::<AdminSettlementReturnSummaryResponse>(extra).is_err());
     }
 
-    /// handle 请求只接受三个字段；动作闭集排除重新核验，已结案状态是状态闭集的子集。
+    /// handle 请求只接受三个字段；已结案状态是状态闭集的子集。
     #[test]
     fn handle_request_and_closed_sets_are_consistent() {
         let request = json!({
@@ -494,12 +465,6 @@ mod tests {
             "recipient": "Other"
         });
         assert!(serde_json::from_value::<AdminSettlementReturnHandleRequest>(extra).is_err());
-        assert!(!ADMIN_SETTLEMENT_RETURN_HANDLE_ACTIONS.contains(&"recheck"));
-        assert!(
-            ADMIN_SETTLEMENT_RETURN_HANDLE_ACTIONS
-                .iter()
-                .all(|action| ADMIN_SETTLEMENT_RETURN_ACTIONS.contains(action))
-        );
         assert!(
             ADMIN_SETTLEMENT_RETURN_CLOSED_STATUSES
                 .iter()

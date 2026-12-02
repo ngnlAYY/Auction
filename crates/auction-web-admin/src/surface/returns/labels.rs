@@ -401,16 +401,15 @@ mod tests {
 
     use auction_contracts::{
         ADMIN_SETTLEMENT_RETURN_ACTIONS, ADMIN_SETTLEMENT_RETURN_ASSET_LOCATIONS,
-        ADMIN_SETTLEMENT_RETURN_BLOCKERS, ADMIN_SETTLEMENT_RETURN_EVENT_KINDS,
-        ADMIN_SETTLEMENT_RETURN_MATCH_STATES, ADMIN_SETTLEMENT_RETURN_OBLIGATION_KINDS,
-        ADMIN_SETTLEMENT_RETURN_PLANS, ADMIN_SETTLEMENT_RETURN_REASONS,
-        ADMIN_SETTLEMENT_RETURN_STATUSES, ADMIN_SETTLEMENT_RETURN_TAKE_STATES,
-        ADMIN_SETTLEMENT_RETURN_TAKE_UNKNOWN_REASONS,
+        ADMIN_SETTLEMENT_RETURN_BLOCKERS, ADMIN_SETTLEMENT_RETURN_MATCH_STATES,
+        ADMIN_SETTLEMENT_RETURN_OBLIGATION_KINDS, ADMIN_SETTLEMENT_RETURN_PLANS,
+        ADMIN_SETTLEMENT_RETURN_REASONS, ADMIN_SETTLEMENT_RETURN_STATUSES,
+        ADMIN_SETTLEMENT_RETURN_TAKE_STATES, ADMIN_SETTLEMENT_RETURN_TAKE_UNKNOWN_REASONS,
     };
     use serde_json::json;
 
     use super::{
-        action_effect_key, action_key, blocker_key, event_details_text, event_key, kind_key,
+        action_effect_key, action_key, blocker_key, event_details_text, kind_key,
         location_key, match_key, plan_key, reason_key, settlement_return_case,
         shows_asset_location, status_key, take_state_key, take_unknown_guidance_key,
         take_unknown_reason_key,
@@ -449,7 +448,7 @@ mod tests {
     /// 不会让页面显示内部名称。
     #[test]
     fn every_closed_value_has_a_translated_label_in_all_locales() {
-        let sets: [(&[&str], KeyFn); 13] = [
+        let sets: [(&[&str], KeyFn); 12] = [
             (&ADMIN_SETTLEMENT_RETURN_STATUSES, status_key),
             (&ADMIN_SETTLEMENT_RETURN_MATCH_STATES, match_key),
             (&ADMIN_SETTLEMENT_RETURN_REASONS, reason_key),
@@ -458,7 +457,6 @@ mod tests {
             (&ADMIN_SETTLEMENT_RETURN_BLOCKERS, blocker_key),
             (&ADMIN_SETTLEMENT_RETURN_ASSET_LOCATIONS, location_key),
             (&ADMIN_SETTLEMENT_RETURN_PLANS, plan_key),
-            (&ADMIN_SETTLEMENT_RETURN_EVENT_KINDS, event_key),
             (&ADMIN_SETTLEMENT_RETURN_OBLIGATION_KINDS, kind_key),
             (&ADMIN_SETTLEMENT_RETURN_TAKE_STATES, take_state_key),
             (&ADMIN_SETTLEMENT_RETURN_TAKE_UNKNOWN_REASONS, take_unknown_reason_key),

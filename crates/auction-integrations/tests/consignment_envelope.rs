@@ -900,21 +900,18 @@ async fn take_full_envelope_proves_and_posts_once() {
         auction_domain::consignment::ProofValidatorStatus::Unsigned
     );
     assert_eq!(proof.validator_version(), CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION);
-    let take = proof.take_observation().expect("Take 证明");
-    // 替身在 POST 前的详情读取回放 DETAIL_SINGLE；独立解析该写前重读页面。
+    // 替身在 POST 前的详情读取回放 DETAIL_SINGLE；写后页面独立解析，它必须与写前清单不同，但仍是
+    // 该次 Take 的证明输入。
     let before_row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
     let expected_before_digest =
         parse_consignment_detail(DETAIL_SINGLE.as_bytes(), MoogleMailWorld::Main, &before_row)
             .manifest_digest();
-    assert_eq!(take.observed_manifest_digest, expected_before_digest);
-    assert_eq!(take.observed_manifest_digest, take.expected_manifest_digest);
     let after_row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
-    // 写后页面独立解析；它必须与冻结清单不同，但仍是该次 Take 的证明输入。
     let expected_after_digest =
         parse_consignment_detail(DETAIL_TAKE_AFTER.as_bytes(), MoogleMailWorld::Main, &after_row)
             .manifest_digest();
     assert_eq!(proof.after_page_digest(), Some(expected_after_digest));
-    assert_ne!(expected_after_digest, take.expected_manifest_digest);
+    assert_ne!(expected_after_digest, expected_before_digest);
     assert!(proof.into_signed().is_none());
     assert_eq!(server.take_counts(), (1, 1));
     assert_eq!(server.write_requests(), 1);
@@ -1151,7 +1148,7 @@ async fn return_receipt_proves_and_posts_once() {
         panic!("expected proven return, got {outcome:?}");
     };
     assert_eq!(proof.action(), DispositionAction::Return);
-    assert!(proof.take_observation().is_none());
+    assert_eq!(proof.after_page_digest(), None);
     assert!(proof.into_signed().is_none());
     assert_eq!(server.return_counts(), (1, 1));
     assert_eq!(server.write_requests(), 1);

@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { parseJson } from "@auction/web-shared/net/wire";
 
-import { writeFailureFromReply as failureAt } from "./api-request-fixture";
+import { adminFailureFromBody, writeFailureFromReply as failureAt } from "./api-request-fixture";
 import {
   type AdminApiFailure,
   type AdminWriteEndpoint,
@@ -12,7 +12,6 @@ import {
   adminApiFailureClient,
   adminApiFailureDefiniteRejection,
   adminApiFailureDisplayCode,
-  adminApiFailureFromHttpBody,
   adminApiFailureNotSentCode,
   adminApiFailureOutcomeUnknown,
   adminWriteFailureDisplayCode,
@@ -62,9 +61,9 @@ function completeBody(code: string, message: string): string {
 }
 
 function fromHttp(status: number, code: string): AdminApiFailure {
-  // TS 没有导出 Rust 的 `from_http` 构造器；这里经同一公开解码入口得到状态与规范化码。
+  // TS 没有导出 Rust 的 `from_http` 构造器；这里经生产错误回执解码入口得到状态与规范化码。
   const body = completeBody(code, "请求已拒绝");
-  return adminApiFailureFromHttpBody(status, body);
+  return adminFailureFromBody(status, body);
 }
 
 function isReplayChecked(failure: AdminWriteFailure): boolean {
@@ -86,10 +85,10 @@ describe("Admin API 失败分类（对应 Rust api/failure.rs）", () => {
   test("delivery_guards_reject_this_attempt_without_clearing_an_earlier_unknown", async () => {
     for (const code of ["delivery_recipient_renamed", "delivery_command_snapshot_unreadable"]) {
       const body = completeBody(code, "投递动作已拒绝");
-      const failure = adminApiFailureFromHttpBody(409, body);
+      const failure = adminFailureFromBody(409, body);
       expect(adminApiFailureOutcomeUnknown(failure)).toBe(false);
       expect(isReplayChecked(await failureAt(409, body))).toBe(false);
-      expect(adminApiFailureOutcomeUnknown(adminApiFailureFromHttpBody(503, body))).toBe(true);
+      expect(adminApiFailureOutcomeUnknown(adminFailureFromBody(503, body))).toBe(true);
     }
   });
 
@@ -109,12 +108,12 @@ describe("Admin API 失败分类（对应 Rust api/failure.rs）", () => {
     ];
     for (const [status, code] of cases) {
       const body = completeBody(code, "凭据导入已拒绝");
-      const failure = adminApiFailureFromHttpBody(status, body);
+      const failure = adminFailureFromBody(status, body);
       expect(adminApiFailureOutcomeUnknown(failure), code).toBe(false);
       expect(isReplayChecked(await failureAt(status, body)), code).toBe(false);
-      expect(adminApiFailureOutcomeUnknown(adminApiFailureFromHttpBody(502, body))).toBe(true);
+      expect(adminApiFailureOutcomeUnknown(adminFailureFromBody(502, body))).toBe(true);
     }
-    const unavailable = adminApiFailureFromHttpBody(
+    const unavailable = adminFailureFromBody(
       503,
       '{"code":"storage_unavailable","message":"凭据存储不可用","data":null,"request_id":null}',
     );
@@ -132,7 +131,7 @@ describe("Admin API 失败分类（对应 Rust api/failure.rs）", () => {
         data: null,
         request_id: null,
       };
-      const verified = adminApiFailureFromHttpBody(status, JSON.stringify(complete));
+      const verified = adminFailureFromBody(status, JSON.stringify(complete));
       expect(adminApiFailureOutcomeUnknown(verified)).toBe(false);
       const scope = status === 409 ? "replay_checked" : "this_attempt";
       const completeFailure = await failureAt(status, JSON.stringify(complete), "mail-template");
@@ -143,7 +142,7 @@ describe("Admin API 失败分类（对应 Rust api/failure.rs）", () => {
         const missing = { ...complete };
         expect(Object.hasOwn(missing, key), `缺少前字段存在 ${key}`).toBe(true);
         delete missing[key];
-        const rejected = adminApiFailureFromHttpBody(status, JSON.stringify(missing));
+        const rejected = adminFailureFromBody(status, JSON.stringify(missing));
         expect(adminApiFailureOutcomeUnknown(rejected), `缺少 ${key}`).toBe(true);
         expect(adminApiFailureDefiniteRejection(rejected.code), `缺少 ${key}`).toBe(false);
         const failure = await failureAt(status, JSON.stringify(missing), "mail-template");
@@ -160,7 +159,7 @@ describe("Admin API 失败分类（对应 Rust api/failure.rs）", () => {
         ["extra", null],
       ] as const) {
         const malformed = { ...complete, [key]: invalid };
-        const rejected = adminApiFailureFromHttpBody(status, JSON.stringify(malformed));
+        const rejected = adminFailureFromBody(status, JSON.stringify(malformed));
         expect(adminApiFailureOutcomeUnknown(rejected), `字段不符 ${key}`).toBe(true);
         expect(adminApiFailureDefiniteRejection(rejected.code), `字段不符 ${key}`).toBe(false);
         const failure = await failureAt(status, JSON.stringify(malformed), "mail-template");
@@ -174,9 +173,7 @@ describe("Admin API 失败分类（对应 Rust api/failure.rs）", () => {
         data: { revision: 6 },
       };
       expect(
-        adminApiFailureOutcomeUnknown(
-          adminApiFailureFromHttpBody(status, JSON.stringify(populated)),
-        ),
+        adminApiFailureOutcomeUnknown(adminFailureFromBody(status, JSON.stringify(populated))),
       ).toBe(false);
       await runHistoryCase(await failureAt(status, JSON.stringify(populated), "mail-template"), {
         display: code,
@@ -184,9 +181,7 @@ describe("Admin API 失败分类（对应 Rust api/failure.rs）", () => {
       });
 
       const positional = JSON.stringify([code, "请求已拒绝", null, null]);
-      expect(adminApiFailureOutcomeUnknown(adminApiFailureFromHttpBody(status, positional))).toBe(
-        true,
-      );
+      expect(adminApiFailureOutcomeUnknown(adminFailureFromBody(status, positional))).toBe(true);
       for (const body of ["<html>错误</html>", "{", positional]) {
         await runHistoryCase(await failureAt(status, body, "mail-template"), {
           display: `http_${status}`,
@@ -226,7 +221,7 @@ describe("Admin API 失败分类（对应 Rust api/failure.rs）", () => {
     expect(adminApiFailureOutcomeUnknown(fromHttp(413, "http_413"))).toBe(true);
     // 非契约或空正文不能提供拒绝证据，413 只保留 HTTP 兜底并维持未知结果。
     for (const body of ["", "not json", "[]", '{"code":413}']) {
-      const fallback = adminApiFailureFromHttpBody(413, body);
+      const fallback = adminFailureFromBody(413, body);
       expect(fallback).toEqual({ status: 413, code: "http_413" });
       expect(adminApiFailureOutcomeUnknown(fallback)).toBe(true);
       expect(adminApiFailureDefiniteRejection(fallback.code)).toBe(false);
@@ -260,7 +255,7 @@ describe("Admin API 失败分类（对应 Rust api/failure.rs）", () => {
 
   test("a_first_user_mutation_version_conflict_is_definite", async () => {
     const body = fixture("error-user-state-conflict.json");
-    const receipt = adminApiFailureFromHttpBody(409, body);
+    const receipt = adminFailureFromBody(409, body);
     const rejection = await failureAt(409, body, "user-mutation");
     expect(observedResponseStatus(rejection)).toBe(409);
     expect(classifyAdminWriteFailure(rejection) === "unknown").toBe(false);
@@ -319,7 +314,7 @@ describe("Admin API 失败分类（对应 Rust api/failure.rs）", () => {
       "error-stale-delivery-disposition.json",
     ]) {
       const body = fixture(name);
-      const failure = adminApiFailureFromHttpBody(409, body);
+      const failure = adminFailureFromBody(409, body);
       expect(failure.code).toBe("stale_delivery_state");
       expect(failure.status).toBe(409);
       expect(adminApiFailureOutcomeUnknown(failure)).toBe(false);
@@ -383,7 +378,7 @@ describe("Admin API 失败分类（对应 Rust api/failure.rs）", () => {
     ];
     for (const [code, name] of replayChecked) {
       const body = fixture(name);
-      const rejection = adminApiFailureFromHttpBody(409, body);
+      const rejection = adminFailureFromBody(409, body);
       expect(rejection.code).toBe(code);
       expect(rejection.status).toBe(409);
       expect(adminApiFailureOutcomeUnknown(rejection), code).toBe(false);
@@ -397,7 +392,7 @@ describe("Admin API 失败分类（对应 Rust api/failure.rs）", () => {
       await runHistoryCase(writeNotSent(code), { display: code, scope: "this_attempt" });
       await runHistoryCase(await failureAt(409, body), { display: code, scope: "replay_checked" });
       for (const status of NON_CONFLICT_ERROR_STATUSES) {
-        const mismatch = adminApiFailureFromHttpBody(status, body);
+        const mismatch = adminFailureFromBody(status, body);
         expect(mismatch.status, `${code} ${status}`).toBe(status);
         expect(adminApiFailureOutcomeUnknown(mismatch), `${code} ${status}`).toBe(true);
         const failure = await failureAt(status, body);
@@ -413,7 +408,7 @@ describe("Admin API 失败分类（对应 Rust api/failure.rs）", () => {
       ]);
     }
 
-    const rejection = adminApiFailureFromHttpBody(409, fixture("error-alert-stale.json"));
+    const rejection = adminFailureFromBody(409, fixture("error-alert-stale.json"));
     const notSent = adminApiFailureNotSentCode(rejection.code);
     expect(adminApiFailureDefiniteRejection(notSent)).toBe(true);
     expect(adminApiFailureDisplayCode(notSent)).toBe("alert_stale");
@@ -476,7 +471,7 @@ describe("Admin API 失败分类（对应 Rust api/failure.rs）", () => {
 
   test("a_rejection_with_non_object_data_cannot_clear_unknown_history", async () => {
     const body = fixture("error-mail-template-conflict.json");
-    const valid = adminApiFailureFromHttpBody(409, body);
+    const valid = adminFailureFromBody(409, body);
     expect(valid.status).toBe(409);
     expect(adminApiFailureOutcomeUnknown(valid)).toBe(false);
     expect(isReplayChecked(await failureAt(409, body, "mail-template"))).toBe(true);
@@ -486,7 +481,7 @@ describe("Admin API 失败分类（对应 Rust api/failure.rs）", () => {
     const envelope = jsonObject(parsed.value, "错误信封");
     for (const data of [true, ["fixture"]]) {
       envelope.data = data;
-      const failure = adminApiFailureFromHttpBody(409, JSON.stringify(envelope));
+      const failure = adminFailureFromBody(409, JSON.stringify(envelope));
       expect(adminApiFailureOutcomeUnknown(failure)).toBe(true);
       expect(isReplayChecked(await failureAt(409, JSON.stringify(envelope), "mail-template"))).toBe(
         false,

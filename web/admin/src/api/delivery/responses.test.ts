@@ -7,7 +7,7 @@ import {
 } from "@auction/contracts/dto/admin/delivery";
 import { decode } from "@auction/contracts/wire";
 
-import { adminApiFailureFromHttpBody } from "../failure";
+import { adminFailureFromBody } from "../api-request-fixture";
 import { strictDeliveryEnvelopeSchema } from "./decode";
 import {
   attempt,
@@ -407,7 +407,7 @@ test("delivery_details_decode_backend_contract_fixtures", () => {
   expect(decode(PLAIN_DETAIL_ENVELOPE, withoutField(ordinary, "message")).ok).toBe(false);
 
   const excludedText = readAdminFixture("error-delivery-projection-excluded");
-  expect(adminApiFailureFromHttpBody(404, excludedText).code).toBe("delivery_projection_excluded");
+  expect(adminFailureFromBody(404, excludedText).code).toBe("delivery_projection_excluded");
 
   const body = parseFixture(readAdminFixture("delivery-disposition-actions"));
   expect(decode(PLAIN_DETAIL_ENVELOPE, body).ok).toBe(false);

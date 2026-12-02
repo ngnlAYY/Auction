@@ -344,7 +344,10 @@ impl FakeRightsStore {
             && right_exists
             && let Some(record) = state.challenges.get_mut(&command.challenge_id)
         {
-            record.state = challenge_state.after_failure();
+            record.state = ChallengeState {
+                failed_attempts: challenge_state.failed_attempts.saturating_add(1),
+                ..challenge_state
+            };
         }
         if !(code_ok && verifiable && browser == command.browser && right_exists && version_ok) {
             return Err(invalid);

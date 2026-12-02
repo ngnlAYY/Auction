@@ -91,8 +91,7 @@ pub struct HeartbeatPublisher {
     process_health: Arc<dyn HeartbeatHealthReader>,
     tracing_health: Arc<dyn TracingHealthReader>,
     observation_sequence: AtomicI64,
-    details: Value,
-    /// 每次发布时重新求值的详情；存在时取代冻结的 `details`。
+    /// 每次发布时重新求值的详情；未设置时发布空对象。
     live_details: Option<Box<LiveDetails>>,
     /// 本实例最近一次成功发布 Ready 心跳的本地时刻；失败、Degraded 或 Stopping 立即清空。
     last_ready_at: std::sync::RwLock<Option<Timestamp>>,
@@ -119,23 +118,13 @@ impl HeartbeatPublisher {
             process_health,
             tracing_health,
             observation_sequence: AtomicI64::new(0),
-            details: serde_json::json!({}),
             live_details: None,
             publish_gate: tokio::sync::Mutex::new(()),
             last_ready_at: std::sync::RwLock::new(None),
         }
     }
 
-    /// 冻结装配根提供的非敏感元数据，随每次心跳发布；不得传入凭据或完整配置。
-    pub fn with_details(mut self, details: Value) -> Result<Self, HealthError> {
-        if !valid_details(&details) {
-            return Err(HealthError::InvalidCommand);
-        }
-        self.details = details;
-        Ok(self)
-    }
-
-    /// 每次发布心跳时重新求值的非敏感元数据，取代冻结的详情；用于会随运行状态变化的能力声明
+    /// 每次发布心跳时重新求值的非敏感元数据；用于会随运行状态变化的能力声明
     /// （例如凭据在运行中失效后不再声明对应能力）。不得返回凭据或完整配置。
     ///
     /// 结果不是对象或超过大小上限时该次发布失败，不回退到上一次的值：读取方按最近一次心跳判断
@@ -158,7 +147,7 @@ impl HeartbeatPublisher {
         tracing: TracingHealth,
     ) -> Result<(), HealthError> {
         let details =
-            self.live_details.as_ref().map_or_else(|| self.details.clone(), |read| read());
+            self.live_details.as_ref().map_or_else(|| serde_json::json!({}), |read| read());
         let tracing_ready = tracing.status != TracingStatus::Degraded;
         let _publish = self.publish_gate.lock().await;
         // 序号在 await 存储前先占用：提交结果未知时重试必须使用新序号，不能让同一序列
@@ -460,8 +449,6 @@ mod tests {
         let capable = Arc::new(AtomicBool::new(true));
         let source = Arc::clone(&capable);
         let publisher = make_publisher(Arc::clone(&store), true, 0, TimeDelta::seconds(30))
-            .with_details(serde_json::json!({"frozen": true}))
-            .expect("frozen details are valid")
             .with_live_details(move || {
                 let worlds: &[&str] = if source.load(Ordering::SeqCst) { &["main"] } else { &[] };
                 serde_json::json!({"worlds": worlds})
@@ -481,7 +468,7 @@ mod tests {
         assert_eq!(
             details,
             [serde_json::json!({"worlds": ["main"]}), serde_json::json!({"worlds": []})],
-            "live details replace the frozen ones and follow the current state"
+            "live details follow the current state"
         );
     }
 

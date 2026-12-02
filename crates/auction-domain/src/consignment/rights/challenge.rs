@@ -140,11 +140,6 @@ impl ChallengeState {
         }
         Ok(())
     }
-
-    /// 记一次失败。
-    pub const fn after_failure(self) -> Self {
-        Self { failed_attempts: self.failed_attempts.saturating_add(1), ..self }
-    }
 }
 
 /// 距上一封同权利或同身份通知是否已满 10 分钟；没有上一封时允许。
@@ -227,14 +222,18 @@ mod tests {
 
     #[test]
     fn fifth_failure_closes_challenge_even_for_correct_code() {
-        let mut state =
-            ChallengeState { expires_at: at(1_000), failed_attempts: 0, consumed: false };
-        for _ in 0..MAX_FAILED_ATTEMPTS - 1 {
-            state = state.after_failure();
-            assert_eq!(state.ensure_open(at(10)), Ok(()));
+        let state = |failed_attempts| ChallengeState {
+            expires_at: at(1_000),
+            failed_attempts,
+            consumed: false,
+        };
+        for failed_attempts in 0..MAX_FAILED_ATTEMPTS {
+            assert_eq!(state(failed_attempts).ensure_open(at(10)), Ok(()));
         }
-        state = state.after_failure();
-        assert_eq!(state.ensure_open(at(10)), Err(RightsError::ChallengeInvalid));
+        assert_eq!(
+            state(MAX_FAILED_ATTEMPTS).ensure_open(at(10)),
+            Err(RightsError::ChallengeInvalid)
+        );
     }
 
     #[test]

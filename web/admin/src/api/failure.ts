@@ -153,11 +153,6 @@ export function adminApiFailureClient(code: string): AdminApiFailure {
   return { status: null, code };
 }
 
-/** 解码失败回执。无法读出契约错误码时，只有 HTTP 状态可用于展示。 */
-export function adminApiFailureFromHttpBody(status: number, body: string): AdminApiFailure {
-  return projectHttpFailure(decodeHttpFailure(status, body));
-}
-
 function decodeHttpFailure(status: number, body: string): DecodedAdminHttpFailure {
   // Serde 也能按字段顺序解码结构体，错误回执只接受具名的 JSON 对象。
   if (!trimAsciiStart(body).startsWith("{")) {

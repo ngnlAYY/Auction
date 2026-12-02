@@ -2,9 +2,16 @@
 
 import type { AdminJsonValue } from "@auction/contracts/dto/admin/rules";
 import { parseJson } from "@auction/web-shared/net/wire";
+import { err } from "@auction/web-shared/result";
 import { cleanupScope, preserveProperty } from "../test-scope-fixture";
 
-import { type AdminWriteEndpoint, type AdminWriteFailure, observedResponseStatus } from "./failure";
+import {
+  type AdminApiFailure,
+  type AdminWriteEndpoint,
+  type AdminWriteFailure,
+  observedResponseStatus,
+  readResponseFailure,
+} from "./failure";
 import {
   type AdminSession,
   type AdminSessionHostRegistration,
@@ -339,6 +346,21 @@ function convertAdminJsonValue(value: unknown, ancestors: Set<object>): AdminJso
   } finally {
     ancestors.delete(value);
   }
+}
+
+/** 把状态与正文缓冲成传输层响应，经生产错误回执入口 `readResponseFailure` 解码成失败投影。 */
+export function adminFailureFromBody(status: number, body: string): AdminApiFailure {
+  return readResponseFailure({
+    status,
+    statusText: "",
+    headers: new Headers(),
+    body: new TextEncoder().encode(body),
+    text: () => body,
+    json(policy) {
+      const parsed = parseJson(body, policy);
+      return parsed.ok ? parsed : err({ kind: "decode" });
+    },
+  });
 }
 
 /** 让真实写入发送器处理内存回执，保留原始状态、正文及端点证据。 */

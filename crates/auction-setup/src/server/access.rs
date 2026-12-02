@@ -43,9 +43,6 @@ pub struct RemoteSetupAccess {
 }
 
 impl FirstRunPolicy {
-    /// 供不直接依赖 `auction-http` 的合并装配根显式选择 Rust 版首次设置页的 CSP。
-    pub const DIOXUS_WEB_SCRIPT_POLICY: WebScriptPolicy = WebScriptPolicy::Dioxus;
-
     pub(super) fn validate(&self) -> Result<(), &'static str> {
         if self.listen.port() == 0 {
             return Err("setup listener must use a fixed port");

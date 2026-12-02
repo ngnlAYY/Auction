@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 
 import type { JsonObject } from "@auction/web-shared/net/wire";
 
-const { validBidLogEntry, validBidLogPage } = await import("./bid-log");
+const { validBidLogPage } = await import("./bid-log");
 
 function proxyBid(defeatedProxy: unknown | undefined): JsonObject {
   const bid: JsonObject = {
@@ -70,8 +70,8 @@ test("bid_log_rejects_an_unparseable_instant_even_for_one_entry：单条记录�
 
 test("bid_log_entry_accepts_a_defeated_proxy_only_on_the_winning_proxy_fact：落败代理只随胜者代理第 1 条事实返回", () => {
   const defeated = { bidder_name: "challenger", maximum_amount: 15_000_000 };
-  expect(validBidLogEntry(proxyBid(undefined))).toBe(true);
-  expect(validBidLogEntry(proxyBid(defeated))).toBe(true);
+  expect(validBidLogPage(bidPage(proxyBid(undefined)))).toBe(true);
+  expect(validBidLogPage(bidPage(proxyBid(defeated)))).toBe(true);
   for (const invalid of [
     null,
     { bidder_name: "challenger" },
@@ -80,13 +80,13 @@ test("bid_log_entry_accepts_a_defeated_proxy_only_on_the_winning_proxy_fact：�
     { bidder_name: "challenger", maximum_amount: 15_000_000, mode: "slow" },
     { bidder_name: "winner", maximum_amount: 15_000_000 },
   ]) {
-    expect(validBidLogEntry(proxyBid(invalid)), JSON.stringify(invalid)).toBe(false);
+    expect(validBidLogPage(bidPage(proxyBid(invalid))), JSON.stringify(invalid)).toBe(false);
   }
   const secondFact = proxyBid(defeated);
   secondFact.fact_index = 2;
-  expect(validBidLogEntry(secondFact), "只随第 1 条事实返回").toBe(false);
+  expect(validBidLogPage(bidPage(secondFact)), "只随第 1 条事实返回").toBe(false);
   const ordinary = proxyBid(defeated);
   ordinary.mechanism = "ordinary";
   delete ordinary.source;
-  expect(validBidLogEntry(ordinary), "普通出价不带落败代理").toBe(false);
+  expect(validBidLogPage(bidPage(ordinary)), "普通出价不带落败代理").toBe(false);
 });

@@ -37,9 +37,8 @@ pub use cryptobox::{
 };
 pub use equipment::hvdata::{HvDataConfigurationError, HvDataEquipmentReader};
 pub use equipment::{
-    CustodyEquipmentError, CustodyEquipmentObservation, EquipmentGameLinkResolver,
-    EquipmentSourceAdapter, EquipmentSourcePolicy, HentaiVerseListingUrlValidator,
-    WorkerEquipmentSourceReader, build_equipment_http_client,
+    EquipmentGameLinkResolver, EquipmentSourceAdapter, EquipmentSourcePolicy,
+    HentaiVerseListingUrlValidator, WorkerEquipmentSourceReader, build_equipment_http_client,
 };
 pub use forum::{ForumRenderError, ForumThreadRenderer};
 pub use heartbeat::{

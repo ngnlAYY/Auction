@@ -11,6 +11,7 @@ import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
 
 import {
+  adminFailureFromBody,
   asAdminJsonValue,
   createAdminRequestHarness,
   parseJsonObject,
@@ -18,7 +19,6 @@ import {
   type Reply,
   TEST_SESSION_BODY,
 } from "../api-request-fixture";
-import { adminApiFailureFromHttpBody } from "../failure";
 import { fetchAdminRuntimeConfig, validateAdminRuntimeConfig } from "./index";
 import {
   createRuntimeConfigFixtures,
@@ -162,11 +162,11 @@ test("运行配置预校验契约样本", async () => {
   }
 
   const body = fixtureText("config-validate-invalid");
-  expect(adminApiFailureFromHttpBody(400, body).code).toBe("invalid_runtime_config");
+  expect(adminFailureFromBody(400, body).code).toBe("invalid_runtime_config");
   const invalid = parseJsonObject(
     fixtureText("config-validate-invalid"),
     "config-validate-invalid.json",
   );
   expect(removeAt(invalid, "/code")).toBe("invalid_runtime_config");
-  expect(adminApiFailureFromHttpBody(400, JSON.stringify(invalid)).code).toBe("http_400");
+  expect(adminFailureFromBody(400, JSON.stringify(invalid)).code).toBe("http_400");
 });

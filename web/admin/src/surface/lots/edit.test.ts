@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test";
 import { err, ok } from "@auction/web-shared/result";
-import { adminApiFailureFromHttpBody } from "../../api/failure";
+import { adminFailureFromBody } from "../../api/api-request-fixture";
 import {
   assertEditorSubmitRemoved,
   commandId,
@@ -119,7 +119,7 @@ test("closing_after_a_failed_conflict_read_requests_a_fresh_version", () =>
     page.conflict("stale_lot_state");
     await submitForm(form);
     assertLotRequest(takeWrite(page), 7, "set_start_price", 777);
-    const failure = adminApiFailureFromHttpBody(
+    const failure = adminFailureFromBody(
       503,
       '{"code":"storage_unavailable","message":"暂不可用","data":null,"request_id":null}',
     );

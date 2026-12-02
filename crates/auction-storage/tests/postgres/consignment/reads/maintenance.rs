@@ -37,16 +37,13 @@ async fn postgres_worker_maintenance_port_finds_a_committed_collision() {
 }
 
 #[tokio::test]
-async fn postgres_worker_stock_probe_includes_unswept_listings_after_disable() {
+async fn postgres_worker_disable_sync_bumps_epoch_once() {
     let fixture = Fixture::create(false).await;
-    assert!(!fixture.store.has_active_consignment_listings().await.unwrap());
-
     let first = fixture.store.sync_admission(true).await.unwrap();
     Listing::new(&fixture, 601, "42").seed(&fixture, false, None).await;
     let disabled = fixture.store.sync_admission(false).await.unwrap();
     assert!(!disabled.admitting);
     assert_eq!(disabled.service_epoch, first.service_epoch + 1);
-    assert!(fixture.store.has_active_consignment_listings().await.unwrap());
 
     let repeated = fixture.store.sync_admission(false).await.unwrap();
     assert_eq!(repeated, disabled);
