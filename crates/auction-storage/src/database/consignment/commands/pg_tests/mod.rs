@@ -63,7 +63,8 @@ impl DatabaseStore {
                 replays::registration_replays_with_old_key(self, maintenance).await
             }
             "admin_delist_requires_private_reason" => {
-                replays::admin_delist_requires_private_reason(self, maintenance).await
+                replays::admin_delist_without_reason_fails_operation_consistency(self, maintenance)
+                    .await
             }
             "withdraw_replay" => replays::withdraw_replay(self, maintenance).await,
             "admin_delist_replay" => replays::admin_delist_replay(self, maintenance).await,

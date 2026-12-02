@@ -7,6 +7,7 @@ use auction_application::admin::{
 use auction_application::core::{ApplicationError, RequestHash};
 use auction_domain::CommandId;
 use auction_time::Timestamp;
+use uuid::Uuid;
 
 use super::{
     errors::{command_corrupt, command_failed, command_sql_failed, map_command_sql_error},
@@ -124,15 +125,17 @@ pub(super) async fn apply_postgres(
             (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result,
              request_id, source, metadata)
          VALUES ($1, $2, 'admin', $3, 'config.runtime_update', 'runtime_config', 'current',
-                 'success', $4, 'admin', $5)
-         ON CONFLICT (id) DO NOTHING",
+                 'success', $4, 'admin', $5)",
     )
-    .bind(audit.id)
+    // 审计只追加：意图行（insert_pending_postgres 的 audit.id）已存在且被命令行引用，
+    // 用同一 id 的 INSERT 只会命中 ON CONFLICT 而永不落盘，应用态必须作为新事实追加。
+    .bind(Uuid::new_v4())
     .bind(audit.occurred_at)
     .bind(&audit.actor_id)
     .bind(&audit.request_id)
     .bind(sqlx::types::Json(serde_json::json!({
         "command_id": audit.command_id.as_uuid(),
+        "intent_audit_id": audit.id,
         "old_fingerprint": audit.old_fingerprint,
         "new_fingerprint": audit.new_fingerprint,
         "state": "applied",

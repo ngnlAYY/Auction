@@ -117,7 +117,8 @@ async fn list_postgres(
     )
     .bind(request.lot_id.as_uuid())
     .bind(query_limit)
-    .bind(request.offset)
+    // 游标页从 keyset 边界继续，再叠加 OFFSET 会永久吞掉边界之后的条目；只按 limit 分页。
+    .bind(if use_cursor { 0 } else { request.offset })
     .bind(cursor_boundary.map(|(created_at, _)| created_at))
     .bind(cursor_boundary.map(|(_, command_id)| command_id))
     .fetch_all(&mut *transaction)

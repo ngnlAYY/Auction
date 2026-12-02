@@ -114,6 +114,11 @@ impl std::fmt::Display for MailEvidenceTransactionError {
 
 impl std::error::Error for MailEvidenceTransactionError {}
 
+/// generation 行创建与人工资金命令共享的事务级 advisory lock 键：行缺失时 `FOR UPDATE` 不锁
+/// 任何元组，owner 的惰性 UPSERT 与人工命令只有在这个键上串行后才不会并发提交。
+pub(crate) const MAIL_RUNTIME_GENERATION_FENCE: &str =
+    "auction/mail-runtime-generation/v1/mail_cookie";
+
 /// 必须在业务事务的第一把行锁位置调用并持锁到确定提交/回滚；
 /// 旧 generation 永远失败，不因当前凭据或 UID 相同而复活。
 pub async fn lock_mail_runtime_generation(
@@ -144,9 +149,18 @@ pub async fn lock_mail_runtime_generation(
 
 /// 人工资金命令（人工 Sent 证明、装备损失）没有邮件运行时绑定：只在同一锁序首位取 generation
 /// 行锁、不校验其值，与持绑定的现金和内部履约事务互斥，不能反向取得 generation/world/account。
+///
+/// `FOR UPDATE` 匹配不到行时不建立任何锁，惰性创建 generation 行的 owner（
+/// [`super::ownership`]）仍可与本事务并发提交；因此先取共享的事务级 advisory lock，
+/// owner 的 UPSERT 在本锁之后才把新行提交。表约定禁止预填 generation，所以行缺失时
+/// 不插入占位行，只靠 advisory lock 与新 owner 串行。
 pub(crate) async fn lock_mail_runtime_generation_row(
     connection: &mut PgConnection,
 ) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(MAIL_RUNTIME_GENERATION_FENCE)
+        .execute(&mut *connection)
+        .await?;
     sqlx::query(
         "SELECT generation FROM public.mail_runtime_generation WHERE scope='mail_cookie' FOR UPDATE",
     )

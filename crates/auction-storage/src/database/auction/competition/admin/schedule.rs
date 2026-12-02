@@ -177,7 +177,7 @@ async fn update_admin_auction_schedule_inner(
                    policy_snapshot = jsonb_set(
                        policy_snapshot,
                        '{scheduled_end_at}',
-                       to_jsonb($4::timestamptz),
+                       to_jsonb($10::text),
                        false
                    ),
                    state_version = state_version + 1,
@@ -201,6 +201,9 @@ async fn update_admin_auction_schedule_inner(
         .bind(previous_preview_scheduled_at)
         .bind(previous_scheduled_open_at)
         .bind(previous_scheduled_end_at)
+        // 冻结策略快照的 `scheduled_end_at` 统一是 serde/Timestamp 的 `Z` 结尾 RFC 3339；
+        // 用 PostgreSQL timestamptz 文本会让同一键出现两种表示，按 JSON 值判等的路径误报冲突。
+        .bind(command.scheduled_end_at.to_rfc3339())
         .fetch_optional(&mut **transaction)
         .await
         .map_err(map_sql_error)?

@@ -11,6 +11,7 @@ use auction_application::admin::{
 use auction_application::core::ApplicationFuture;
 use auction_application::core::{ApplicationError, RequestHash};
 use auction_application::mail::MailLoginKeyEnvelope;
+use auction_application::mail::MailProcessingError;
 use auction_domain::valid_text;
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -211,9 +212,14 @@ fn load_response_envelope(
     match (ciphertext, nonce, key_id, fingerprint) {
         (None, None, None, None) => Ok(None),
         (Some(ciphertext), Some(nonce), Some(key_id), Some(fingerprint)) => {
-            MailLoginKeyEnvelope::new(ciphertext, nonce, key_id, fingerprint)
-                .map(Some)
-                .map_err(ApplicationError::from)
+            match MailLoginKeyEnvelope::new(ciphertext, nonce, key_id, fingerprint) {
+                Ok(envelope) => Ok(Some(envelope)),
+                // 已存行解不出信封属于存储结果损坏，与列组合缺失同一分类；不能投影成入站邮件错误。
+                Err(MailProcessingError::InvalidLoginKeyEnvelope) => {
+                    Err(admin_error(AdminUserError::StoredResultCorrupt))
+                }
+                Err(other) => Err(other.into()),
+            }
         }
         _ => Err(admin_error(AdminUserError::StoredResultCorrupt)),
     }

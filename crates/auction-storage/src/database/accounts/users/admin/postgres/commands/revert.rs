@@ -10,8 +10,8 @@ use uuid::Uuid;
 
 use super::super::reads::{load_command_postgres_tx, load_user_postgres_tx};
 use crate::database::accounts::users::admin::postgres::mapping::{
-    insert_audit_postgres, insert_command_postgres, lock_command, map_admin_write_error,
-    map_storage_error,
+    AuditActorKind, insert_audit_postgres, insert_command_postgres, lock_command,
+    map_admin_write_error, map_storage_error,
 };
 use crate::database::accounts::users::admin::{admin_error, validate_revert_write};
 
@@ -85,12 +85,18 @@ pub(crate) async fn revert_postgres(
             .execute(&mut *transaction)
             .await
             .map_err(map_admin_write_error)?;
-            sqlx::query("UPDATE public.user_renames SET reverted_at = $1 WHERE id = $2")
-                .bind(write.now)
-                .bind(write.rename_id)
-                .execute(&mut *transaction)
-                .await
-                .map_err(map_storage_error)?;
+            // `user_renames` 有 `CHECK (reverted_at IS NULL OR reverted_at >= created_at)`；
+            // 创建该改名记录的节点时钟可能领先本节点，回退时间不得早于创建时间。
+            sqlx::query(
+                "UPDATE public.user_renames
+                 SET reverted_at = GREATEST(created_at, $1)
+                 WHERE id = $2",
+            )
+            .bind(write.now)
+            .bind(write.rename_id)
+            .execute(&mut *transaction)
+            .await
+            .map_err(map_storage_error)?;
             let result = AdminUserCommandResult {
                 user: load_user_postgres_tx(&mut transaction, user_id).await?,
                 response_envelope: None,
@@ -110,6 +116,7 @@ pub(crate) async fn revert_postgres(
                 write.command_id,
                 AdminUserCommandKind::RenameRevert,
                 user_id,
+                AuditActorKind::Admin,
                 &write.actor_id,
                 write.request_id.as_deref(),
                 write.now,

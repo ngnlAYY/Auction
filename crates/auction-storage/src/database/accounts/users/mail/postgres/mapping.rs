@@ -151,7 +151,11 @@ fn parse_result_code(
         (MailUserCommandKind::Rekey, "blacklisted") => MailUserResultCode::Blacklisted,
         (MailUserCommandKind::Rekey, "identity_conflict") => MailUserResultCode::IdentityConflict,
         (MailUserCommandKind::Rekey, "not_registered") => MailUserResultCode::NotRegistered,
-        _ => return Err(storage_error("Users MoogleMail 结果码损坏")),
+        // 账本里的 (kind, result_code) 组合超出闭集是永久行损坏：以不可重试的
+        // MailProcessing 错误失败关闭，不能伪装成可重试的仓库故障。
+        _ => {
+            return Err(auction_application::mail::MailProcessingError::StoredResultCorrupt.into());
+        }
     };
     Ok(result)
 }

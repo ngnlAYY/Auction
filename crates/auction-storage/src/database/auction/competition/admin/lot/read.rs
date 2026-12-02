@@ -36,8 +36,11 @@ pub(super) async fn load_admin_lot_update_inner(
 
     {
         let transaction = transaction.transaction_mut()?;
+        // 这里只验证 world 存在并保持 world → auction → lot 的锁序；用 FOR KEY SHARE 即可，
+        // FOR UPDATE 会与竞价快照的 FOR SHARE OF world 冲突，把草稿场次的改价/撤拍阻塞到
+        // 同 world 进行中场次的所有出价结束。
         let world_exists: Option<String> =
-            sqlx::query_scalar("SELECT id FROM public.worlds WHERE id = $1 FOR UPDATE")
+            sqlx::query_scalar("SELECT id FROM public.worlds WHERE id = $1 FOR KEY SHARE")
                 .bind(&world_id)
                 .fetch_optional(&mut **transaction)
                 .await

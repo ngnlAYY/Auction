@@ -90,30 +90,16 @@ pub(super) async fn find_command_postgres(
     kind: AdminCredentialCommandKind,
     request_hash: RequestHash,
 ) -> Result<Option<AdminCredentialCommandResult>, ApplicationError> {
-    store
-        .pool()
-        .observe_transaction(auction_observability::DatabaseTransactionOwner::Admin, async {
-            let mut transaction = store
-                .pool()
-                .begin()
-                .await
-                .map_err(|error| storage_error_from(error, "开启凭据命令读取事务失败"))?;
-            let row = sqlx::query(
-                "SELECT command_kind, request_digest, credential_id, result_payload
+    // 幂等预检查只读账本行，不取行锁：重放与并发写入的裁决由写事务里的
+    // `lock_command` 加摘要比对负责，这里加锁只会在写事务进行中阻塞提交方。
+    let row = sqlx::query(
+        "SELECT command_kind, request_digest, credential_id, result_payload
          FROM public.credential_admin_commands
-         WHERE command_id = $1
-         FOR UPDATE",
-            )
-            .bind(command_id)
-            .fetch_optional(&mut *transaction)
-            .await
-            .map_err(map_storage_error)?;
-            let result = row.map(|row| parse_command(&row, kind, request_hash)).transpose()?;
-            transaction
-                .commit()
-                .await
-                .map_err(|error| storage_error_from(error, "提交凭据命令读取事务失败"))?;
-            Ok(result)
-        })
-        .await
+         WHERE command_id = $1",
+    )
+    .bind(command_id)
+    .fetch_optional(store.pool())
+    .await
+    .map_err(map_storage_error)?;
+    row.map(|row| parse_command(&row, kind, request_hash)).transpose()
 }

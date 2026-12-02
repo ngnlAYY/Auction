@@ -25,7 +25,10 @@ pub(super) async fn append_admin_intake_record_inner(
         "lot_id": record.result.lot_id,
         "lot_number": record.result.lot_number,
         "preview_revision": record.result.preview_revision,
-        "state_version": record.result.auction_state_version,
+        // 该审计行实体是 lot；`state_version` 与其他 lot 作用域审计一致表示 lot 版本，
+        // 拍卖版本单独命名，避免同键两义。
+        "state_version": record.result.lot_state_version,
+        "auction_state_version": record.result.auction_state_version,
     });
     sqlx::query(
         r#"INSERT INTO public.audit_records

@@ -135,6 +135,10 @@ pub(super) fn map_competition_error(
         auction_application::core::CompetitionTransactionError::EquipmentHeld => {
             SettlementTransactionError::Failed("竞价事务实物被寄售持有".to_owned())
         }
+        // 持久事实损坏不可重试；结算路径同样失败关闭。
+        auction_application::core::CompetitionTransactionError::CorruptProxyHistory => {
+            SettlementTransactionError::Failed("竞价事务中的代理授权历史损坏".to_owned())
+        }
         auction_application::core::CompetitionTransactionError::CommandLedger(error) => {
             SettlementTransactionError::CommandLedger(error)
         }

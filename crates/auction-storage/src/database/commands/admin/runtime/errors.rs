@@ -23,6 +23,13 @@ pub(super) fn map_command_sql_error(error: sqlx::Error) -> ApplicationError {
         sqlx::Error::Database(database_error)
             if database_error.code().as_deref() == Some("23505") =>
         {
+            // 固定分类也要保留安全投影：否则无法区分是哪条唯一约束（未决命令部分索引
+            // 与 audit_records 主键）触发，运行时恢复问题会被误判。
+            crate::database::log_discarded_sql_error(
+                &error,
+                "admin_runtime_command_conflict",
+                "PostgreSQL runtime 配置命令唯一冲突",
+            );
             AdminRuntimeCommandError::Conflict.into()
         }
         _ => command_sql_failed(&error, "PostgreSQL runtime 配置命令操作失败"),

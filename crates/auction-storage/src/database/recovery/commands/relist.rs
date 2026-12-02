@@ -172,11 +172,13 @@ pub(super) async fn relist_recovery(
         &[recovery.id.as_bytes(), nil_uuid.as_bytes()],
     );
     sqlx::query(
+        // 新挂出的 pending lot 没有领先者，current_price 必须是 NULL；沿用“起拍价哨兵”会让
+        // 一致性巡检把这行报成最新出价投影不匹配。
         r#"INSERT INTO public.lots
                (id, auction_id, equipment_id, submission_id, lot_number,
                 category_key, category_number, status, start_price, current_price,
                 created_at, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8, $8, $9, $9)"#,
+           VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8, NULL, $9, $9)"#,
     )
     .bind(relisted_lot_id)
     .bind(target_id)

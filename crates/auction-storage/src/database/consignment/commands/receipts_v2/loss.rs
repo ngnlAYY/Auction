@@ -124,9 +124,18 @@ impl DepositReceipt for PositionLossReceipt {
         }
         let common = common_body(stored, DepositOperation::ConfirmPositionLoss)?;
         let body: Body = serde_json::from_value(stored.body.clone()).map_err(corrupt_from)?;
-        if body.state != ListingState::Closed.as_str() || body.position_version == 0 {
+        if body.state != ListingState::Closed.as_str()
+            || body.listing_id.is_nil()
+            || body.position_id.is_nil()
+            || body.loss_fact_id.is_nil()
+            || body.loss_case_id.is_nil()
+            || body.seller_receipt_id.is_nil()
+        {
             return Err(corrupt());
         }
+        // position_version 与 listing_version 同受 c4_valid_json_version（1..=2^53-1）约束，
+        // 损坏 body 越过上界同样不能解回合法回执。
+        ListingVersion::new(body.position_version).map_err(corrupt_from)?;
         require_status(
             stored,
             &common,
@@ -180,9 +189,11 @@ impl DepositReceipt for LossCaseOutcomeReceipt {
         }
         let common = common_body(stored, DepositOperation::RecordLossCaseOutcome)?;
         let body: Body = serde_json::from_value(stored.body.clone()).map_err(corrupt_from)?;
-        if body.case_version == 0 {
+        if body.case_id.is_nil() || body.outcome_id.is_nil() || body.seller_receipt_id.is_nil() {
             return Err(corrupt());
         }
+        // case_version 同样受 1..=2^53-1 的账本 CHECK 约束。
+        ListingVersion::new(body.case_version).map_err(corrupt_from)?;
         require_status(
             stored,
             &common,

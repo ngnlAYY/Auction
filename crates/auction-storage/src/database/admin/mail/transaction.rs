@@ -196,7 +196,8 @@ impl AdminMailTransaction for PostgresMailTransaction {
                 "UPDATE public.mail_poll_state
                  SET paused = $1, state_version = state_version + 1, updated_at = $2
                  WHERE mailbox_key = $3 AND state_version = $4
-                       AND (claim_expires_at IS NULL OR claim_expires_at <= $2)
+                       AND (claim_expires_at IS NULL
+                            OR (claim_expires_at <= $2 AND claim_expires_at <= clock_timestamp()))
                  RETURNING mailbox_key, cursor_value, last_poll_at, next_poll_at,
                            consecutive_failures, paused, state_version, updated_at",
             )
@@ -252,11 +253,14 @@ impl AdminMailTransaction for PostgresMailTransaction {
                 .map_err(map_sql_error)?
             } else {
                 sqlx::query(
+                    // 只在 last_poll_at 高水位之上提前到触发时刻；把既有 next_poll_at 纳入
+                    // GREATEST 会让稳态下的未来计划永远无法提前，触发就退化为只推进版本。
                     "UPDATE public.mail_poll_state
-                     SET next_poll_at = GREATEST(next_poll_at, last_poll_at, $1),
+                     SET next_poll_at = GREATEST(last_poll_at, $1),
                          state_version = state_version + 1, updated_at = $1
                      WHERE mailbox_key = $2 AND state_version = $3
-                       AND (claim_expires_at IS NULL OR claim_expires_at <= $1)
+                       AND (claim_expires_at IS NULL
+                            OR (claim_expires_at <= $1 AND claim_expires_at <= clock_timestamp()))
                      RETURNING mailbox_key, cursor_value, last_poll_at, next_poll_at,
                                consecutive_failures, paused, state_version, updated_at",
                 )

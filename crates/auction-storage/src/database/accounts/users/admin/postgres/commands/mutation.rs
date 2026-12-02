@@ -16,8 +16,8 @@ use super::unblacklist::{
     buyer_has_refusal_cycle, ensure_no_refusal_cycle, reset_buyer_cycle, unblacklist_postgres_once,
 };
 use crate::database::accounts::users::admin::postgres::mapping::{
-    insert_audit_postgres, insert_command_postgres, lock_command, map_admin_write_error,
-    map_storage_error,
+    AuditActorKind, insert_audit_postgres, insert_command_postgres, lock_command,
+    map_admin_write_error, map_storage_error,
 };
 use crate::database::accounts::users::admin::{admin_error, validate_mutation_write};
 use crate::database::accounts::users::envelope::upsert_login_key_envelope;
@@ -120,6 +120,7 @@ pub(super) async fn mutate_in_transaction(
         write.command_id,
         write.action.kind(),
         write.user_id,
+        AuditActorKind::Admin,
         &write.actor_id,
         write.request_id.as_deref(),
         write.now,
@@ -289,9 +290,12 @@ async fn apply_mutation_postgres(
             .execute(&mut **transaction)
             .await
             .map_err(map_storage_error)?;
+            // `user_blacklist` 有 `CHECK (revoked_at IS NULL OR revoked_at >= created_at)`；
+            // 行的 created_at 可能是 recovery/邮件高水位而非本节点时钟，解禁时间不得倒退。
             sqlx::query(
                 "UPDATE public.user_blacklist
-                 SET revoked_at = $1 WHERE user_id = $2 AND revoked_at IS NULL",
+                 SET revoked_at = GREATEST(created_at, $1)
+                 WHERE user_id = $2 AND revoked_at IS NULL",
             )
             .bind(now)
             .bind(id)
@@ -320,7 +324,7 @@ async fn apply_mutation_postgres(
     Ok(())
 }
 
-async fn lock_forum_identity_ownership_postgres(
+pub(super) async fn lock_forum_identity_ownership_postgres(
     transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
     user_id: Uuid,
     forum_account_id: &str,

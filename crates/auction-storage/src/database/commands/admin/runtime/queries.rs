@@ -26,13 +26,16 @@ FROM public.runtime_config_admin_commands
 WHERE command_id = $1"
 );
 
+// 恢复逻辑只接受 0 或 1 条未完成命令；多行即判定账本损坏。上限 2 足以给出该判定，
+// 同时避免积压时一次物化全部候选文档（无界读 + 长事务）。
 pub(super) const SELECT_UNRESOLVED: &str = concat!(
     "SELECT ",
     runtime_command_columns!(),
     "
 FROM public.runtime_config_admin_commands
 WHERE state IN ('pending', 'unknown')
-ORDER BY updated_at, command_id"
+ORDER BY updated_at, command_id
+LIMIT 2"
 );
 
 pub(super) const SELECT_COMMAND_FOR_UPDATE: &str = concat!(

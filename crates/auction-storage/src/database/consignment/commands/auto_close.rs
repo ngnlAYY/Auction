@@ -105,8 +105,21 @@ async fn execute(
                     .bind(lot_id.as_uuid())
                     .execute(tx.connection())
                     .await?;
-                if inserted.rows_affected() != 1 {
-                    return Err(WriteError::invariant("consignment_observed_lot_missing"));
+                if inserted.rows_affected() == 0 {
+                    // 语句对 (listing_id, lot_id) 显式冲突容忍：该关系已存在属幂等命中；
+                    // 若关系不存在，则是观察到的 lot 已不再满足条件，属于不变量失败。
+                    let exists: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(
+                             SELECT 1 FROM public.consignment_listing_auction_conflicts
+                             WHERE listing_id = $1 AND lot_id = $2)",
+                    )
+                    .bind(listing_id)
+                    .bind(lot_id.as_uuid())
+                    .fetch_one(tx.connection())
+                    .await?;
+                    if !exists {
+                        return Err(WriteError::invariant("consignment_observed_lot_missing"));
+                    }
                 }
             }
             Ok(ListingCommandOutcome::Accepted(if conflicts_recorded {

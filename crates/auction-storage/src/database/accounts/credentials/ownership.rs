@@ -192,6 +192,21 @@ impl DatabaseStore {
                 );
                 CredentialRuntimeOwnershipError::Unavailable
             })?;
+            // 与 `lock_mail_runtime_generation_row` 共用事务级 fence：行缺失时人工命令的
+            // `FOR UPDATE` 锁不到元组，只有同一 advisory lock 才能把“首次创建 generation”
+            // 与人工资金命令串行，杜绝两侧并发提交。
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+                .bind(super::evidence::MAIL_RUNTIME_GENERATION_FENCE)
+                .execute(&mut *transaction)
+                .await
+                .map_err(|error| {
+                    crate::database::log_discarded_sql_error(
+                        &error,
+                        "credential_runtime_ownership_failed",
+                        "获取凭据运行时绑定 fence 失败",
+                    );
+                    CredentialRuntimeOwnershipError::Unavailable
+                })?;
             let generation = sqlx::query_scalar::<_, i64>(
                 "WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at)
                      INSERT INTO public.mail_runtime_generation (scope, generation, activated_at)

@@ -50,9 +50,16 @@ pub(super) async fn append_admin_lot_record_inner(
     }
 
     let event_data = sqlx::query(
+        // 数量必须与公开预览投影同一口径（由 lots 状态派生），否则撤拍后物化目录仍保留该行，
+        // `auction.preview_updated` 发布的 item_count 会多算已撤回的 lot。
         "SELECT a.world_id, a.preview_manual_open,
-                (SELECT COUNT(*)::bigint FROM public.auction_preview_items AS item
-                 WHERE item.auction_id = a.id) AS item_count
+                (SELECT COUNT(*)::bigint
+                 FROM public.lots AS lot
+                 WHERE lot.auction_id = a.id
+                   AND ((a.status = 'preview' AND lot.status = 'pending')
+                     OR (a.status IN ('live', 'final', 'settling')
+                         AND lot.status IN ('live', 'sold', 'unsold'))
+                     OR (a.status = 'settled' AND lot.status IN ('sold', 'unsold')))) AS item_count
          FROM public.auctions AS a WHERE a.id = $1",
     )
     .bind(result.auction_id.as_uuid())

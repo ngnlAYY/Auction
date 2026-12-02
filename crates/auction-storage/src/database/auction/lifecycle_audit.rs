@@ -2,9 +2,9 @@
 //! 改写。事实与状态迁移在同一 PostgreSQL 事务提交。
 
 use auction_application::auction::{
-    AuctionFinalProxyPlan, AuctionLifecycleAction, AuctionLifecycleActorType,
-    AuctionLifecycleCommand, AuctionLifecycleContext, AuctionLifecycleEffect, AuctionLifecyclePlan,
-    AuctionLifecycleResult, AuctionLifecycleWriteSummary,
+    AuctionFinalProxyPlan, AuctionLifecycleAction, AuctionLifecycleCommand,
+    AuctionLifecycleContext, AuctionLifecycleEffect, AuctionLifecyclePlan, AuctionLifecycleResult,
+    AuctionLifecycleWriteSummary,
 };
 use auction_application::core::CompetitionTransactionError;
 use auction_domain::{
@@ -76,11 +76,9 @@ pub(crate) fn lifecycle_parent_audit_record(
                     "original_opens_at": context.scheduled_open_at,
                     "actual_opens_at": plan.auction.updated_at,
                     "manual_override": manual_override,
-                    "trigger": if command.actor.actor_type == AuctionLifecycleActorType::Admin {
-                        "manual_early"
-                    } else {
-                        "scheduled"
-                    },
+                    // 触发方式必须与 manual_override 同一事实：管理员在计划时刻或之后开拍
+                    // 不是“提前”，不能仅凭 actor 类型写成 manual_early。
+                    "trigger": if *manual_override { "manual_early" } else { "scheduled" },
                 }),
             )
         }
@@ -286,7 +284,8 @@ pub(crate) fn final_proxy_audit_record(
         actor_type: "admin",
         actor_id: parent.actor.actor_id.clone(),
         action: "lot.proxy_final_transition",
-        entity_type: "auction",
+        // 动作作用于 lot，entity_id 也是 lot；写 auction 会让 lot:<uuid> 查询漏掉该行。
+        entity_type: "lot",
         entity_id: plan.final_lot.lot_id.as_uuid().to_string(),
         source: "admin",
         metadata,

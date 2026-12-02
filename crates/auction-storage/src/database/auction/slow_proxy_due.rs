@@ -88,6 +88,8 @@ fn map_postgres_row(row: sqlx::postgres::PgRow) -> Result<SlowProxyDue, Applicat
     let lot_id: Uuid = row
         .try_get("lot_id")
         .map_err(|error| storage_error_from(error, "慢速代理 lot 标识损坏"))?;
+    // 单行损坏会中止整批扫描并被 Worker 原样重试；错误必须带上 lot 标识，
+    // 否则运维无法定位持续挡住后续候选的坏行。
     let authorization_id: Uuid = row
         .try_get("authorization_id")
         .map_err(|error| storage_error_from(error, "慢速代理授权标识损坏"))?;
@@ -99,16 +101,18 @@ fn map_postgres_row(row: sqlx::postgres::PgRow) -> Result<SlowProxyDue, Applicat
     let due = SlowProxyDue {
         lot_id: LotId::from_uuid(lot_id),
         authorization_id: ProxyAuthorizationId::from_uuid(authorization_id),
-        generation: positive_generation(generation)?,
+        generation: positive_generation(generation, lot_id)?,
         due_at,
     };
-    due.validate().map_err(|_| storage_error("PostgreSQL 慢速代理扫描结果损坏"))?;
+    due.validate()
+        .map_err(|_| storage_error(&format!("PostgreSQL 慢速代理扫描结果损坏 lot={lot_id}")))?;
     Ok(due)
 }
 
-fn positive_generation(value: i64) -> Result<u64, ApplicationError> {
+fn positive_generation(value: i64, lot_id: Uuid) -> Result<u64, ApplicationError> {
     if value <= 0 {
-        return Err(storage_error("慢速代理世代必须为正数"));
+        return Err(storage_error(&format!("慢速代理世代必须为正数 lot={lot_id}")));
     }
-    u64::try_from(value).map_err(|_| storage_error("慢速代理世代超出领域范围"))
+    u64::try_from(value)
+        .map_err(|_| storage_error(&format!("慢速代理世代超出领域范围 lot={lot_id}")))
 }

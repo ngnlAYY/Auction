@@ -146,8 +146,16 @@ impl CommandWriter<'_, '_> {
         {
             return Err(WriteError::invariant("consignment_system_closure"));
         }
-        self.stage_update(current, projection, current.current_snapshot_id, change, "system", now)
-            .await
+        // actor_kind 一律取自 Actor::kind() 闭集，避免字符串字面量与定义漂移后写入不再匹配的值。
+        self.stage_update(
+            current,
+            projection,
+            current.current_snapshot_id,
+            change,
+            Actor::System.kind(),
+            now,
+        )
+        .await
     }
 
     fn require_locks(
@@ -247,7 +255,7 @@ impl CommandWriter<'_, '_> {
         self.insert_receipt(registration, listing_id, &result, now).await?;
         for event in &self.events {
             append_event(self.tx.connection, command_id, event).await?;
-            if event.actor == "system" && self.actor.kind() != "system" {
+            if event.actor == Actor::System.kind() && self.actor.kind() != Actor::System.kind() {
                 audit(
                     self.tx.connection,
                     Audit {

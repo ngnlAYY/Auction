@@ -133,19 +133,29 @@ async fn complete_schedule_phase_postgres(
         return Ok(());
     }
     let sql = match phase {
-        ScheduledRoundPhase::Preview if preview.is_none() && open.is_none() && final_at.is_none() => {
+        ScheduledRoundPhase::Preview
+            if preview.is_none() && open.is_none() && final_at.is_none() =>
+        {
+            // 阶段完成与 claim 一致清空失败残留：人工救回的轮次不能因残留的
+            // task_panic_terminal 永久退出调度（claim/wakeup 都按该列过滤）。
             "UPDATE public.scheduled_rounds SET preview_command_id = $1, preview_completed_at = $2,
-             lease_owner = NULL, lease_until = NULL, state_version = state_version + 1, updated_at = $2
+             lease_owner = NULL, lease_until = NULL,
+             last_failure_code = NULL, last_failure_detail = NULL,
+             state_version = state_version + 1, updated_at = $2
              WHERE id = $3 AND status = 'active' AND preview_completed_at IS NULL"
         }
         ScheduledRoundPhase::Open if preview.is_some() && open.is_none() && final_at.is_none() => {
             "UPDATE public.scheduled_rounds SET open_command_id = $1, open_completed_at = $2,
-             lease_owner = NULL, lease_until = NULL, state_version = state_version + 1, updated_at = $2
+             lease_owner = NULL, lease_until = NULL,
+             last_failure_code = NULL, last_failure_detail = NULL,
+             state_version = state_version + 1, updated_at = $2
              WHERE id = $3 AND status = 'active' AND open_completed_at IS NULL"
         }
         ScheduledRoundPhase::Final if preview.is_some() && open.is_some() && final_at.is_none() => {
             "UPDATE public.scheduled_rounds SET final_command_id = $1, final_completed_at = $2,
-             lease_owner = NULL, lease_until = NULL, state_version = state_version + 1, updated_at = $2
+             lease_owner = NULL, lease_until = NULL,
+             last_failure_code = NULL, last_failure_detail = NULL,
+             state_version = state_version + 1, updated_at = $2
              WHERE id = $3 AND status = 'active' AND final_completed_at IS NULL"
         }
         _ => return Err(CompetitionTransactionError::InvalidState),

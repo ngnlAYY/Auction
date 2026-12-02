@@ -69,7 +69,7 @@ impl PostgresCompetitionTransaction {
         let mut auction_id = None;
         for bid in &plan.public_bids {
             insert_bid(self, bid, occurred_at).await?;
-            insert_audit_for_bid(self, bid, request_id.as_deref()).await?;
+            insert_audit_for_bid(self, bid, occurred_at, request_id.as_deref()).await?;
             insert_realtime_event(self, &mut auction_id, bid).await?;
         }
         insert_audit_for_proxy_changes(self, plan, command_id, request_id.as_deref()).await?;

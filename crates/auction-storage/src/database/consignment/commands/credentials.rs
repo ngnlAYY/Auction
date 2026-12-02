@@ -78,7 +78,9 @@ async fn current_replay_key(
     .await?;
     let current = if let Some((replay_key_id, ciphertext, nonce, key_id)) = current {
         let Ok(nonce) = nonce.try_into() else {
-            return Err(ConsignmentError::Unavailable.into());
+            // 已存非 12 字节 nonce 是内部信封损坏，按不变量失败记录并告警，
+            // 外部仍是不可用，但不再伪装成无日志的普通应用错误。
+            return Err(WriteError::invariant("consignment_replay_key_nonce"));
         };
         (
             replay_key_id,

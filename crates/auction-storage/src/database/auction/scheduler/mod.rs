@@ -72,7 +72,15 @@ impl ScheduledRoundStore for DatabaseStore {
         limit: u16,
     ) -> auction_application::core::ApplicationFuture<'_, Vec<ScheduledRoundClaim>> {
         Box::pin(async move {
-            if worker_id.is_empty() || worker_id != worker_id.trim() || limit == 0 {
+            // 与投递/论坛/邮件轮询适配器同口径：过去或无效的租约会让同一轮次被第二个
+            // Worker 立即再次领取，领取就不再提供互斥。
+            if worker_id.is_empty()
+                || worker_id != worker_id.trim()
+                || limit == 0
+                || now.timestamp_nanos_opt().is_none()
+                || lease_until.timestamp_nanos_opt().is_none()
+                || lease_until <= now
+            {
                 return Err(storage_error("Worker 调度领取参数无效"));
             }
             claim::postgres(self.pool(), &worker_id, now, lease_until, limit)
@@ -110,8 +118,10 @@ impl ScheduledRoundStore for DatabaseStore {
         safe_detail: String,
     ) -> auction_application::core::ApplicationFuture<'_, ()> {
         Box::pin(async move {
-            let failure_code = mapping::bounded_text(failure_code, 128);
-            let safe_detail = mapping::bounded_text(safe_detail, 512);
+            // `last_failure_code` 被 claim/wakeup 用 `task_panic_terminal` 精确匹配作终止闸门，
+            // 夹杂空白/换行的码会静默失效并让坏轮次被无限重试；入库前先规范化。
+            let failure_code = mapping::bounded_text(failure_code.trim().to_owned(), 128);
+            let safe_detail = mapping::bounded_text(safe_detail.trim().to_owned(), 512);
             if failure_code.is_empty() || safe_detail.is_empty() {
                 return Err(storage_error("Worker 失败记录不能为空"));
             }

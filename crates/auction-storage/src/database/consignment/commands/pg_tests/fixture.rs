@@ -127,8 +127,11 @@ pub(super) async fn register_as(
         identity,
         move |operation_identity, tx| {
             Box::pin(async move {
+                // 不变量 7：重放必须用账本绑定的比较钥。这里断言传入的键，
+                // 否则“误用当前钥”的回归会静默通过所有使用本 fixture 的用例。
                 let compute_mac =
-                    |_, _: &auction_application::consignment::WrappedRegistrationReplayKey| {
+                    |key_id, _: &auction_application::consignment::WrappedRegistrationReplayKey| {
+                        assert_eq!(key_id, KEY, "登记重放必须使用账本绑定的比较钥");
                         Ok(registration_proof(KEY, 1).mac)
                     };
                 let actor = match operation_identity.seller_game_name.as_deref() {

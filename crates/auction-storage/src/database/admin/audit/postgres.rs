@@ -35,7 +35,10 @@ pub(super) async fn list_postgres(
              WHERE ($1::text IS NULL OR actor_id = $1)
                AND ($2::text IS NULL OR actor_type = $2)
                AND ($3::text IS NULL OR action = $3)
-               AND ($4::text IS NULL OR entity_type || ':' || entity_id = $4)
+               AND ($4::text IS NULL
+                    OR (strpos($4, ':') > 0
+                        AND entity_type = split_part($4, ':', 1)
+                        AND entity_id = substr($4, strpos($4, ':') + 1)))
                AND ($5::text IS NULL OR source = $5)
                AND ($6::text IS NULL OR result = $6)
                AND ($7::text IS NULL OR request_id = $7)
@@ -61,7 +64,10 @@ pub(super) async fn list_postgres(
              WHERE ($1::text IS NULL OR actor_id = $1)
                AND ($2::text IS NULL OR actor_type = $2)
                AND ($3::text IS NULL OR action = $3)
-               AND ($4::text IS NULL OR entity_type || ':' || entity_id = $4)
+               AND ($4::text IS NULL
+                    OR (strpos($4, ':') > 0
+                        AND entity_type = split_part($4, ':', 1)
+                        AND entity_id = substr($4, strpos($4, ':') + 1)))
                AND ($5::text IS NULL OR source = $5)
                AND ($6::text IS NULL OR result = $6)
                AND ($7::text IS NULL OR request_id = $7)
@@ -99,7 +105,10 @@ pub(super) async fn list_postgres(
              WHERE ($1::text IS NULL OR actor_id = $1)
                AND ($2::text IS NULL OR actor_type = $2)
                AND ($3::text IS NULL OR action = $3)
-               AND ($4::text IS NULL OR entity_type || ':' || entity_id = $4)
+               AND ($4::text IS NULL
+                    OR (strpos($4, ':') > 0
+                        AND entity_type = split_part($4, ':', 1)
+                        AND entity_id = substr($4, strpos($4, ':') + 1)))
                AND ($5::text IS NULL OR source = $5)
                AND ($6::text IS NULL OR result = $6)
                AND ($7::text IS NULL OR request_id = $7)

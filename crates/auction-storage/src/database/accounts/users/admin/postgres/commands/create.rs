@@ -3,12 +3,13 @@
 use auction_application::admin::{
     AdminUserCommandKind, AdminUserCommandResult, AdminUserCreateWrite,
 };
-use auction_application::core::ApplicationError;
+use auction_application::core::{ApplicationError, TransactionFailure, TransactionPolicy};
 
 use super::super::reads::{load_command_postgres_tx, load_user_postgres_tx};
+use super::mutation::lock_forum_identity_ownership_postgres;
 use crate::database::accounts::users::admin::postgres::mapping::{
-    insert_audit_postgres, insert_command_postgres, lock_command, map_admin_write_error,
-    map_storage_error,
+    AuditActorKind, insert_audit_postgres, insert_command_postgres, lock_command,
+    map_admin_write_error, map_storage_error,
 };
 use crate::database::accounts::users::admin::validate_create_write;
 use crate::database::accounts::users::envelope::upsert_login_key_envelope;
@@ -17,9 +18,14 @@ pub(crate) async fn create_postgres(
     store: &crate::database::DatabaseStore,
     write: AdminUserCreateWrite,
 ) -> Result<AdminUserCommandResult, ApplicationError> {
-    store
-        .pool()
-        .observe_transaction(auction_observability::DatabaseTransactionOwner::Admin, async {
+    // 创建是大型 SERIALIZABLE 写事务（用户行 + 登录密钥 + 命令账本 + 审计）；
+    // 40001/40P01 只是一次可重试中止，每次尝试必须从新事务开始。
+    crate::database::retry_conflicts(
+        store.pool(),
+        auction_observability::DatabaseTransactionOwner::Admin,
+        usize::from(TransactionPolicy::serializable().max_attempts),
+        ApplicationError::is_serialization_conflict,
+        || async {
             validate_create_write(&write)?;
             let mut transaction = store
                 .pool()
@@ -37,6 +43,18 @@ pub(crate) async fn create_postgres(
             {
                 transaction.commit().await.map_err(map_storage_error)?;
                 return Ok(result);
+            }
+
+            // 设置 showuser 账号与论坛 resolver、`SetForumAccountId` 共用同一 advisory lock：
+            // resolver 先锁映射再查 users，创建必须取同一把锁，否则并发 resolver 看不到未提交
+            // 行会为同一账号另建身份，最终以唯一索引冲突失败且无法自愈。
+            if let Some(forum_account_id) = write.forum_account_id.as_deref() {
+                lock_forum_identity_ownership_postgres(
+                    &mut transaction,
+                    write.user_id,
+                    forum_account_id,
+                )
+                .await?;
             }
 
             sqlx::query(
@@ -62,8 +80,11 @@ pub(crate) async fn create_postgres(
             .await
             .map_err(map_storage_error)?;
             let user = load_user_postgres_tx(&mut transaction, write.user_id).await?;
-            let result =
-                AdminUserCommandResult { user, response_envelope: write.key.response_envelope };
+            // 重试时每次尝试都要新建结果：回执信封不能从被捕获的写入参数里移出。
+            let result = AdminUserCommandResult {
+                user,
+                response_envelope: write.key.response_envelope.clone(),
+            };
             insert_command_postgres(
                 &mut transaction,
                 write.command_id,
@@ -79,6 +100,7 @@ pub(crate) async fn create_postgres(
                 write.command_id,
                 AdminUserCommandKind::Create,
                 write.user_id,
+                AuditActorKind::Admin,
                 &write.actor_id,
                 write.request_id.as_deref(),
                 write.now,
@@ -86,6 +108,7 @@ pub(crate) async fn create_postgres(
             .await?;
             transaction.commit().await.map_err(map_storage_error)?;
             Ok(result)
-        })
-        .await
+        },
+    )
+    .await
 }

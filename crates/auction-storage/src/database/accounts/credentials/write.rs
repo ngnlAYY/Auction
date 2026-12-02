@@ -13,8 +13,8 @@ use uuid::Uuid;
 use super::errors::admin_error;
 use super::mapping::{
     CredentialAuditContext, credential_result, deleted_result, insert_audit, insert_command,
-    lock_command, map_postgres_credential, map_storage_error, map_write_error, parse_command,
-    validate_delete_write, validate_import_write, validate_mutation_write,
+    lock_command, map_delete_error, map_postgres_credential, map_storage_error, map_write_error,
+    parse_command, validate_delete_write, validate_import_write, validate_mutation_write,
 };
 use crate::database::storage_error_from as raw_storage_error_from;
 
@@ -174,12 +174,16 @@ pub(super) async fn mutate_postgres(
                 return Err(admin_error(AdminCredentialError::InvalidRequest));
             }
             // 与用户快照一致，凭据修改不能倒退时间；首次停用也必须满足 rotated_at 的创建时间下界。
+            // 只有显式停用才写失效时间：重命名一个已失效凭据不能把失效标记改写成编辑时间。
+            let invalidated = write.action == AdminCredentialCommandKind::SetStatus
+                && next_status != AdminCredentialStatus::Active;
             let row = sqlx::query(
                 "UPDATE public.credential_keys
          SET label = $2, status = $3, state_version = $4,
              updated_at = GREATEST(created_at, updated_at, $5),
-             rotated_at = CASE WHEN $3 = 'active' THEN rotated_at
-                 ELSE COALESCE(rotated_at, GREATEST(created_at, updated_at, $5)) END
+             rotated_at = CASE WHEN $7::boolean
+                 THEN COALESCE(rotated_at, GREATEST(created_at, updated_at, $5))
+                 ELSE rotated_at END
          WHERE id = $1 AND state_version = $6
          RETURNING id, credential_kind, scope, label, player_name, status, state_version,
                    created_at, rotated_at, updated_at",
@@ -190,6 +194,7 @@ pub(super) async fn mutate_postgres(
             .bind(next_version)
             .bind(write.now)
             .bind(write.expected_state_version)
+            .bind(invalidated)
             .fetch_one(&mut *transaction)
             .await
             .map_err(map_write_error)?;
@@ -303,7 +308,7 @@ pub(super) async fn delete_postgres(
             .bind(write.expected_state_version)
             .execute(&mut *transaction)
             .await
-            .map_err(map_storage_error)?
+            .map_err(map_delete_error)?
             .rows_affected();
             if deleted_rows != 1 {
                 return Err(admin_error(AdminCredentialError::StoredResultCorrupt));

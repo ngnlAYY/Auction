@@ -12,7 +12,7 @@ use auction_application::core::CompetitionTransactionError;
 use auction_domain::consignment::ListingEquipmentIdentity;
 use sqlx::Postgres;
 use tokio::time::error::Elapsed;
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{Instant, sleep, timeout, timeout_at};
 
 use super::session::equipment_lock_key;
 use crate::database::TrackedConnection;
@@ -107,9 +107,21 @@ impl EquipmentLease {
         }
         // 与出价队列相同：持锁连接使用独立锁连接配额，不占随后业务事务需要的普通配额，
         // 避免极小连接池里“持锁连接等事务连接、事务连接等配额”的自锁。
-        let connection = pool.acquire_bid_queue().await.map_err(map_sql_error)?;
-        let mut session = EquipmentLockSession::new(connection);
+        // 取得连接本身也必须在取锁预算内：池等待可能长达 acquire_timeout，超时/取不到配额
+        // 属于暂时不可用（503），不能落到通用存储失败（500）。
         let deadline = Instant::now() + LOCK_BUDGET;
+        let connection = match timeout_at(deadline, pool.acquire_bid_queue()).await {
+            Ok(Ok(connection)) => connection,
+            Ok(Err(error)) => {
+                tracing::warn!(
+                    error = %crate::database::sql_error_context(&error, "实物会话锁取得连接失败"),
+                    "实物会话锁取得连接失败"
+                );
+                return Err(CompetitionTransactionError::QueueWaitTimeout);
+            }
+            Err(Elapsed { .. }) => return Err(CompetitionTransactionError::QueueWaitTimeout),
+        };
+        let mut session = EquipmentLockSession::new(connection);
         for (namespace, key) in ordered {
             // 用非阻塞 try-lock 轮询而不是服务器端等待：超时时连接处于空闲状态，关闭会话
             // 不会被仍在等待的 `pg_advisory_lock` 拖住，已取得的其他实物锁能立即释放。
@@ -117,18 +129,36 @@ impl EquipmentLease {
                 let Some(connection) = session.connection_mut() else {
                     return Err(CompetitionTransactionError::EquipmentLockUnavailable);
                 };
-                let acquired = sqlx::query_scalar::<_, bool>("SELECT pg_try_advisory_lock($1, $2)")
-                    .bind(namespace)
-                    .bind(key)
-                    .fetch_one(&mut **connection)
-                    .await;
+                // 单次查询也受预算约束：连接死掉/TCP 黑洞时不能让 acquire 无限挂起并占住
+                // 出价队列配额；超时后结果不明，只能关闭会话释放已取得的锁。
+                let acquired = match timeout_at(
+                    deadline,
+                    sqlx::query_scalar::<_, bool>("SELECT pg_try_advisory_lock($1, $2)")
+                        .bind(namespace)
+                        .bind(key)
+                        .fetch_one(&mut **connection),
+                )
+                .await
+                {
+                    Ok(result) => result,
+                    Err(Elapsed { .. }) => {
+                        session.close();
+                        return Err(CompetitionTransactionError::EquipmentLockUnavailable);
+                    }
+                };
                 match acquired {
                     Ok(true) => {
                         session.keys.push((namespace, key));
                         break;
                     }
                     Ok(false) if Instant::now() < deadline => {
-                        sleep(Duration::from_millis(10)).await;
+                        // 睡眠也必须收敛到剩余预算，避免每把锁多等一个 RTT 加 10ms。
+                        let remaining = deadline.saturating_duration_since(Instant::now());
+                        if remaining.is_zero() {
+                            session.close();
+                            return Err(CompetitionTransactionError::EquipmentLockUnavailable);
+                        }
+                        sleep(remaining.min(Duration::from_millis(10))).await;
                     }
                     Ok(false) => {
                         session.close();

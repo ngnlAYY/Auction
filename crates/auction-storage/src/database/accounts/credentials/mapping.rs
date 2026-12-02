@@ -188,6 +188,19 @@ pub(super) fn map_write_error(error: sqlx::Error) -> ApplicationError {
     }
 }
 
+/// 删除被外键引用（如 `mail_evidence_sessions` 的 `ON DELETE RESTRICT`）是确定拒绝而非内部
+/// 故障：映射为 `Conflict`，不把合法的 Admin 操作报成 5xx。
+pub(super) fn map_delete_error(error: sqlx::Error) -> ApplicationError {
+    match &error {
+        sqlx::Error::Database(database_error)
+            if database_error.code().as_deref() == Some("23503") =>
+        {
+            admin_error(AdminCredentialError::Conflict)
+        }
+        _ => map_storage_error(error),
+    }
+}
+
 pub(super) fn map_storage_error(error: sqlx::Error) -> ApplicationError {
     if crate::database::observed_serialization_conflict(&error) {
         return auction_application::core::CompetitionTransactionError::SerializationConflict

@@ -65,10 +65,16 @@ pub(super) async fn unblacklist_postgres_once(
     .execute(&mut *connection)
     .await
     .map_err(map_storage_error)?;
+    // 1s 只用于买家锁的获取；事务内的命令 ID advisory lock 是幂等重放的串行点，
+    // 不能让同一会话级超时把合法的并发重放变成不可重试的锁超时失败。
     let (namespace, key) = user_lock_key(write.user_id);
     sqlx::query("SELECT pg_advisory_lock($1, $2)")
         .bind(namespace)
         .bind(key)
+        .execute(&mut *connection)
+        .await
+        .map_err(map_storage_error)?;
+    sqlx::query("SELECT set_config('lock_timeout', '0', false)")
         .execute(&mut *connection)
         .await
         .map_err(map_storage_error)?;

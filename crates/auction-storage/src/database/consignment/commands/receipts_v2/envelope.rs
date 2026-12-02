@@ -121,20 +121,19 @@ impl DepositReceipt for EnvelopeReceipt {
             }),
             _ => return Err(corrupt()),
         };
-        require_status(
-            stored,
-            &common,
-            Self {
-                schema_version: DEPOSIT_SCHEMA_VERSION,
-                operation: DepositOperation::DecideEnvelope,
-                disposition,
-                command_id: CommandId::from_uuid(common.command_id),
-                decision_id: body.decision_id,
-                listing_changes: decode_listing_changes(body.listing_changes)?,
-                quarantine,
-                return_intake,
-            },
-        )
+        let receipt = Self {
+            schema_version: DEPOSIT_SCHEMA_VERSION,
+            operation: DepositOperation::DecideEnvelope,
+            disposition,
+            command_id: CommandId::from_uuid(common.command_id),
+            decision_id: body.decision_id,
+            listing_changes: decode_listing_changes(body.listing_changes)?,
+            quarantine,
+            return_intake,
+        };
+        // 与 WithdrawDepositReceipt::decode 同口径：损坏的已存回执不被还原成合法端口结果。
+        receipt.validate_shape().map_err(corrupt_from)?;
+        require_status(stored, &common, receipt)
     }
 }
 
@@ -321,29 +320,29 @@ impl DepositReceipt for ReleaseReceipt {
         let common = common_body(stored, DepositOperation::ReleaseQuarantine)?;
         let body: Body = serde_json::from_value(stored.body.clone()).map_err(corrupt_from)?;
         let decision_kind = ReleaseKind::parse(&body.decision_kind).ok_or_else(corrupt)?;
-        require_status(
-            stored,
-            &common,
-            Self {
-                schema_version: DEPOSIT_SCHEMA_VERSION,
-                operation: DepositOperation::ReleaseQuarantine,
-                disposition: ReceiptDisposition::QuarantineReleased,
-                command_id: CommandId::from_uuid(common.command_id),
-                quarantine_id: body.quarantine_id,
-                release_id: body.release_id,
-                decision_id: body.decision_id,
-                decision_kind,
-                listing_changes: decode_listing_changes(body.listing_changes)?,
-                obligation_id: body.obligation_id,
-                return_mail_id: body.return_mail_id,
-                return_evidence_id: body.return_evidence_id,
-                recovery_id: body.recovery_id,
-                recovery_handoff_id: body.recovery_handoff_id,
-                return_intake_id: body.return_intake_id,
-                original_round: body.original_round,
-                take_work_id: body.take_work_id,
-                take_delivery_id: body.take_delivery_id,
-            },
-        )
+        let receipt = Self {
+            schema_version: DEPOSIT_SCHEMA_VERSION,
+            operation: DepositOperation::ReleaseQuarantine,
+            disposition: ReceiptDisposition::QuarantineReleased,
+            command_id: CommandId::from_uuid(common.command_id),
+            quarantine_id: body.quarantine_id,
+            release_id: body.release_id,
+            decision_id: body.decision_id,
+            decision_kind,
+            listing_changes: decode_listing_changes(body.listing_changes)?,
+            obligation_id: body.obligation_id,
+            return_mail_id: body.return_mail_id,
+            return_evidence_id: body.return_evidence_id,
+            recovery_id: body.recovery_id,
+            recovery_handoff_id: body.recovery_handoff_id,
+            return_intake_id: body.return_intake_id,
+            original_round: body.original_round,
+            take_work_id: body.take_work_id,
+            take_delivery_id: body.take_delivery_id,
+        };
+        // 形状（分支字段互斥、零 UUID、证据引用等于原退件）与 DB `c4_release_branch_ck`
+        // 同口径；手写/篡改行不能解回 Admin 读路径无法承载的回执。
+        receipt.validate_shape().map_err(corrupt_from)?;
+        require_status(stored, &common, receipt)
     }
 }

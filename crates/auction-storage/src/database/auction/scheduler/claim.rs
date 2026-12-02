@@ -49,16 +49,20 @@ pub(super) async fn postgres(
                    AND auction.status = 'live'
                    AND deadline.earliest_end_at IS NOT NULL
                    AND deadline.earliest_end_at
-                       - ((auction.policy_snapshot ->> 'final_phase_lead_seconds')::double precision
-                          * interval '1 second') <= $1
+                       - (CASE WHEN auction.policy_snapshot ->> 'final_phase_lead_seconds' ~ '^[0-9]{1,9}$'
+                               THEN (auction.policy_snapshot ->> 'final_phase_lead_seconds')::double precision
+                                    * interval '1 second'
+                               ELSE interval '0 seconds' END) <= $1
                )
            )
          ORDER BY CASE
              WHEN round.preview_completed_at IS NULL THEN round.preview_due_at
              WHEN round.open_completed_at IS NULL THEN round.open_due_at
              ELSE deadline.earliest_end_at
-                 - ((auction.policy_snapshot ->> 'final_phase_lead_seconds')::double precision
-                    * interval '1 second')
+                 - (CASE WHEN auction.policy_snapshot ->> 'final_phase_lead_seconds' ~ '^[0-9]{1,9}$'
+                         THEN (auction.policy_snapshot ->> 'final_phase_lead_seconds')::double precision
+                              * interval '1 second'
+                         ELSE interval '0 seconds' END)
          END, round.id
          LIMIT $2
          FOR UPDATE OF round SKIP LOCKED",

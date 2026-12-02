@@ -615,7 +615,8 @@ mod tests {
         );
         case.obligation_id = None;
         case.return_mail_id = Some(id(49));
-        case.return_evidence_id = Some(id(50));
+        // 释放回执的形状校验要求证据 ID 与回执邮件 ID 一致（同一封回执邮件即证据）。
+        case.return_evidence_id = Some(id(49));
         assert_roundtrip(case);
         assert_roundtrip(StartReceipt::started(command(51), id(52), id(53), id(54), 7));
         assert_roundtrip(SeasonNoticeReceipt::queued(

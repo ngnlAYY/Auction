@@ -71,7 +71,8 @@ pub(super) async fn mark_invalid_postgres(
     let affected = sqlx::query(
         "UPDATE public.credential_keys
          SET status = 'invalid', state_version = state_version + 1,
-             updated_at = GREATEST(created_at, updated_at, $2)
+             updated_at = GREATEST(created_at, updated_at, $2),
+             rotated_at = COALESCE(rotated_at, GREATEST(created_at, updated_at, $2))
          WHERE id = $1 AND status <> 'invalid'",
     )
     .bind(credential_id)

@@ -17,16 +17,16 @@ pub(super) async fn update_admin_lot_inner(
     // 投影会因 updated_at < created_at 被拒绝并回滚整笔事务。
     let updated = {
         let transaction = transaction.transaction_mut()?;
+        // 这里的 lot 只可能是 draft 场次的 pending 行，不会有成交领先者；current_price 保持
+        // NULL 才是“无领先者”，写成起拍价会让定时一致性巡检报最新出价投影不匹配。
         sqlx::query(
             "UPDATE public.lots
              SET status = CASE WHEN $1 = 'withdraw' THEN 'withdrawn' ELSE 'pending' END,
                  start_price = CASE WHEN $1 = 'set_start_price' THEN $2 ELSE start_price END,
-                 current_price = CASE WHEN $1 = 'set_start_price' THEN $2 ELSE current_price END,
+                 current_price = NULL,
                  state_version = state_version + 1,
                  updated_at = GREATEST(updated_at, $3)
-             WHERE id = $4 AND auction_id = (
-                 SELECT auction_id FROM public.lots WHERE id = $4
-             ) AND status = 'pending' AND state_version = $5
+             WHERE id = $4 AND status = 'pending' AND state_version = $5
              RETURNING id",
         )
         .bind(command.action.as_str())

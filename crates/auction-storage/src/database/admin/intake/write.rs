@@ -58,8 +58,12 @@ pub(super) async fn add_admin_intake_inner(
         .fetch_one(&mut **transaction)
         .await
         .map_err(map_sql_error)?;
-    // 与邮件收件同一规则：新赛季早鸟草稿在赛季开始前不接收任何装备。
-    if target.intake_opens_at.is_some_and(|opens_at| now < opens_at) {
+    // 与邮件收件同一规则：新赛季早鸟草稿在赛季开始前不接收任何装备。邮件按收件时刻拒绝，
+    // 手工录入没有收件时刻，改按来源采集时刻：赛季开始前采集的装备同样属于赛前存量。
+    if target
+        .intake_opens_at
+        .is_some_and(|opens_at| now < opens_at || write.collected_at < opens_at)
+    {
         return Err(CompetitionTransactionError::IntakeClosed);
     }
 
@@ -100,10 +104,15 @@ pub(super) async fn add_admin_intake_inner(
         return Err(CompetitionTransactionError::EquipmentHeld);
     }
 
+    // 物理身份是 `(world, 规范 EID)`：强占用与 lot 守卫都按数据库别名去零后比较，
+    // 这里若只按原文相等判断，`000123` 与 `123` 会各自建出装备与 pending lot，形成同一实物双挂。
     let existing_equipment = sqlx::query_scalar::<_, Uuid>(
         r#"SELECT id
            FROM public.equipment
-           WHERE world_id = $1 AND external_equipment_id = $2
+           WHERE world_id = $1
+             AND (external_equipment_id = $2
+                  OR public.consignment_eid_alias(external_equipment_id)
+                      = public.consignment_eid_alias($2))
            FOR UPDATE"#,
     )
     .bind(&write.world_id)
@@ -251,7 +260,7 @@ pub(super) async fn add_admin_intake_inner(
         seller_player_id: write.player_id,
     };
     result.validate().map_err(|_| failed("Admin 装备录入返回结果无效"))?;
-    sqlx::query(
+    let updated = sqlx::query(
         r#"UPDATE public.auction_commands
            SET result_code = 'accepted', result_payload = $1
            WHERE command_id = $2 AND result_code = 'pending'"#,
@@ -261,6 +270,11 @@ pub(super) async fn add_admin_intake_inner(
     .execute(&mut **transaction)
     .await
     .map_err(map_sql_error)?;
+    // 占位行由本事务插入；匹配不到只能是 result_code 已被改写，此时返回成功会把
+    // 未写回结果的命令留在账本里，下一次重放读到 pending。
+    if updated.rows_affected() != 1 {
+        return Err(failed("Admin 装备录入命令结果回写失败"));
+    }
     Ok(result)
 }
 

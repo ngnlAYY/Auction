@@ -12,10 +12,19 @@ use sqlx::{Row, postgres::PgRow};
 
 use crate::database::DatabaseStore;
 use crate::database::storage_error;
-use crate::database::storage_error_from;
-use crate::database::{PostgresCompetitionTransaction, auction::competition::map_sql_error};
+use crate::database::{PostgresCompetitionTransaction, storage_error_from};
 
 mod preference;
+
+/// Public 会话自己的 SQL 失败映射：保留 40001/40P01 的独立可重试分类（事务 runner 依赖它），
+/// 其余错误按会话语境记录，不再借用竞价事务的错误文本与 `Conflict` 分类。
+fn map_session_sql_error(error: sqlx::Error) -> ApplicationError {
+    if crate::database::observed_serialization_conflict(&error) {
+        return auction_application::core::CompetitionTransactionError::SerializationConflict
+            .into();
+    }
+    storage_error_from(error, "Public 会话存储操作失败")
+}
 
 pub(super) use preference::{
     get_postgres as get_preference_postgres, set_postgres as set_preference_postgres,
@@ -52,7 +61,7 @@ async fn create_locked(
     .bind(record.user_id)
     .fetch_optional(&mut **transaction)
     .await
-    .map_err(map_sql_error)?;
+    .map_err(map_session_sql_error)?;
     let Some(user) = user else {
         return Err(SessionError::AccountInactive { public_reason: None }.into());
     };
@@ -79,7 +88,7 @@ async fn create_locked(
         .bind(record.created_at)
         .fetch_one(&mut **transaction)
         .await
-        .map_err(map_sql_error)?;
+        .map_err(map_session_sql_error)?;
     let active_count: i64 = sqlx::query_scalar(
         "SELECT count(*)
          FROM public.public_sessions
@@ -91,7 +100,7 @@ async fn create_locked(
     .bind(active_at)
     .fetch_one(&mut **transaction)
     .await
-    .map_err(map_sql_error)?;
+    .map_err(map_session_sql_error)?;
     let evictions = evictions_required(active_count, max_public_sessions);
     if evictions > 0 {
         // 最久未活动优先；并列时按创建时间与摘要排序，保证同一输入总有同一结果。
@@ -119,7 +128,7 @@ async fn create_locked(
         .bind(evictions)
         .fetch_all(&mut **transaction)
         .await
-        .map_err(map_sql_error)?;
+        .map_err(map_session_sql_error)?;
         // 行锁内的计数与排序是权威结果；腾不出足够名额时失败关闭，绝不超出上限写入。
         if i64::try_from(revoked.len()).unwrap_or(i64::MAX) != evictions {
             return Err(SessionError::SessionLimit.into());
@@ -137,15 +146,17 @@ async fn create_locked(
     .bind(expires_at)
     .fetch_one(&mut **transaction)
     .await
-    .map_err(map_sql_error)?;
+    .map_err(map_session_sql_error)?;
 
     Ok(PublicSessionIdentity {
         user_id: record.user_id,
         username: user
             .try_get("username")
             .map_err(|error| storage_error_from(error, "读取 Public 会话用户名失败"))?,
-        expires_at: session.try_get("expires_at").map_err(map_sql_error)?,
-        absolute_expires_at: session.try_get("absolute_expires_at").map_err(map_sql_error)?,
+        expires_at: session.try_get("expires_at").map_err(map_session_sql_error)?,
+        absolute_expires_at: session
+            .try_get("absolute_expires_at")
+            .map_err(map_session_sql_error)?,
     })
 }
 
@@ -220,7 +231,7 @@ pub(super) async fn touch_postgres(
     };
     // 活动 UPDATE 可能等待行锁；仅持锁未改行时 PostgreSQL 不保证重新评估 WHERE。
     // 用新语句的快照和实时钟复核期限/撤销，不能把等待前物化的身份作为认证结果。
-    if row.try_get::<bool, _>("activity_due").map_err(map_sql_error)? {
+    if row.try_get::<bool, _>("activity_due").map_err(map_session_sql_error)? {
         return inspect_postgres(store, token_hash, now).await;
     }
     map_identity(&row)
@@ -256,18 +267,20 @@ fn evictions_required(active_sessions: i64, max_public_sessions: u32) -> i64 {
 
 fn map_identity(row: &PgRow) -> Result<PublicSessionIdentity, ApplicationError> {
     Ok(PublicSessionIdentity {
-        user_id: row.try_get("user_id").map_err(map_sql_error)?,
-        username: row.try_get("username").map_err(map_sql_error)?,
-        expires_at: row.try_get("expires_at").map_err(map_sql_error)?,
-        absolute_expires_at: row.try_get("absolute_expires_at").map_err(map_sql_error)?,
+        user_id: row.try_get("user_id").map_err(map_session_sql_error)?,
+        username: row.try_get("username").map_err(map_session_sql_error)?,
+        expires_at: row.try_get("expires_at").map_err(map_session_sql_error)?,
+        absolute_expires_at: row.try_get("absolute_expires_at").map_err(map_session_sql_error)?,
     })
 }
 
 fn map_preference(row: &PgRow) -> Result<PublicSessionPreference, ApplicationError> {
     let preference = PublicSessionPreference {
-        user_id: row.try_get("user_id").map_err(map_sql_error)?,
-        duration_seconds: row.try_get("public_session_duration_seconds").map_err(map_sql_error)?,
-        version: row.try_get("public_session_preference_version").map_err(map_sql_error)?,
+        user_id: row.try_get("user_id").map_err(map_session_sql_error)?,
+        duration_seconds: row
+            .try_get("public_session_duration_seconds")
+            .map_err(map_session_sql_error)?,
+        version: row.try_get("public_session_preference_version").map_err(map_session_sql_error)?,
     };
     preference.validate().map_err(|_| storage_error("Public 登录时长偏好记录无效"))?;
     Ok(preference)

@@ -88,27 +88,53 @@ pub(super) async fn insert_command_postgres(
     Ok(())
 }
 
+/// 审计事实的归属类别；`audit_records` 的闭集只允许这四个值。
+#[derive(Debug, Clone, Copy)]
+pub(super) enum AuditActorKind {
+    Admin,
+    Worker,
+}
+
+impl AuditActorKind {
+    const fn columns(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Admin => ("admin", "admin"),
+            Self::Worker => ("worker", "worker"),
+        }
+    }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "审计写入天然需要事务、命令、实体、actor、请求与时间六个上下文参数，拆结构体只会换个名字"
+)]
 pub(super) async fn insert_audit_postgres(
     transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
     command_id: Uuid,
     kind: AdminUserCommandKind,
     user_id: Uuid,
+    actor_kind: AuditActorKind,
     actor_id: &str,
     request_id: Option<&str>,
     now: Timestamp,
 ) -> Result<(), ApplicationError> {
+    // actor_type/source 由命令自带归属决定，存储层不得把 worker/system 动作改写成 admin 动作
+    // （不变量 8：审计归属只随命令追加）。
+    let (actor_type, source) = actor_kind.columns();
     sqlx::query(
         "INSERT INTO public.audit_records
             (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id,
              result, request_id, source, metadata)
-         VALUES ($1, $2, 'admin', $3, $4, 'user', $5, 'success', $6, 'admin', $7)",
+         VALUES ($1, $2, $3, $4, $5, 'user', $6, 'success', $7, $8, $9)",
     )
     .bind(Uuid::new_v4())
     .bind(now)
+    .bind(actor_type)
     .bind(actor_id)
     .bind(format!("user.{}", kind.audit_str()))
     .bind(user_id.to_string())
     .bind(request_id)
+    .bind(source)
     .bind(Json(json!({ "command_id": command_id, "command_kind": kind.audit_str() })))
     .execute(&mut **transaction)
     .await

@@ -1,7 +1,7 @@
 //! PostgreSQL 下一期草稿和持久化周轮次（含赛季早鸟场次）写入。
 
 use auction_application::auction::AuctionPreviewSuccessorPlan;
-use auction_application::core::{CompetitionTransactionError, StoredCommand};
+use auction_application::core::{CommandInsert, CompetitionTransactionError, StoredCommand};
 use auction_domain::Auction;
 use jiff_sqlx::ToSqlx;
 use serde_json::json;
@@ -70,8 +70,10 @@ pub(super) async fn insert_successor_postgres(
         return Err(invalid_state("下一期草稿不满足初始状态不变量"));
     }
 
-    // 下一期创建命令由本事务首次写入；同 ID 已存在时沿用旧语义视为已完成。
-    let _ = transaction
+    // 下一期创建命令由本事务首次写入。账本命中完全相同的已提交记录时，命令效果
+    // （draft 场次与轮次）已由那次事务写完，按端口契约重放而不再次应用计划；
+    // 行身份不一致的冲突继续失败关闭，不能把两条不同事实写在同一个 command_id 上。
+    let insert = transaction
         .insert_command_inner(&StoredCommand {
             command_id: successor.create_command_id,
             command_kind: "scheduled_auction_create".to_owned(),
@@ -87,6 +89,9 @@ pub(super) async fn insert_successor_postgres(
             .map_err(|_| invalid_record())?,
         })
         .await?;
+    if matches!(insert, CommandInsert::Duplicate(_)) {
+        return Ok(());
+    }
 
     let transaction = transaction.transaction_mut()?;
     sqlx::query(

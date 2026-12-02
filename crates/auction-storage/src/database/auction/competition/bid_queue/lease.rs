@@ -136,8 +136,8 @@ impl AuctionBidQueueLease {
 
 impl Drop for AuctionBidQueueLease {
     fn drop(&mut self) {
-        self.reclaim();
         let Some(mut session) = self.session.take() else {
+            self.reclaim();
             return;
         };
         if !self.released {
@@ -146,13 +146,27 @@ impl Drop for AuctionBidQueueLease {
         // 解锁已被取消：连接上可能有执行到一半的查询，不能再次发语句，只能关闭会话。
         if self.unlocking {
             drop(session);
+            self.reclaim();
             return;
         }
         // 取消/panic 时不能 await：把解锁交给当前运行时，没有运行时则直接关闭会话。
+        // 进程内凭证必须等会话锁真正解除后才释放，否则同场次的本地调用会立刻拿回 gate，
+        // 却在跨实例 lock 上忙等这把尚未释放的会话锁。
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            handle.spawn(async move { session.unlock().await });
+            let gate = self.gate.take();
+            let queue = self.queue.take();
+            let auction_id = self.auction_id.take();
+            handle.spawn(async move {
+                session.unlock().await;
+                drop(session);
+                drop(gate);
+                if let (Some(queue), Some(auction_id)) = (queue, auction_id) {
+                    queue.forget_idle_gate(auction_id);
+                }
+            });
         } else {
             drop(session);
+            self.reclaim();
         }
     }
 }

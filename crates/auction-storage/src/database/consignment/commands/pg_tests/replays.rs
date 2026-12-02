@@ -236,7 +236,9 @@ pub(super) async fn withdraw_replay(
     Ok(())
 }
 
-pub(super) async fn admin_delist_requires_private_reason(
+/// 无说明的 Admin delist 不可能构造出 `ChangedOperation::AdminDelist`；本用例证明的是
+/// 运行期把操作降级成 `withdraw` 会被操作一致性校验拒绝，而非“缺少说明”本身。
+pub(super) async fn admin_delist_without_reason_fails_operation_consistency(
     store: &DatabaseStore,
     maintenance: &DatabaseStore,
 ) -> Result<(), WriteError> {
@@ -247,7 +249,7 @@ pub(super) async fn admin_delist_requires_private_reason(
     assert!(
         matches!(missing, Err(WriteError::Invariant { constraint, .. })
         if constraint == "consignment_command_decision_operation"),
-        "缺说明的成功处置必须失败"
+        "Admin delist 混入 withdraw 决策必须被操作一致性校验拒绝"
     );
     assert_eq!(counts(pool).await?, (1, 1, 1, 1));
     let (state, version, reason): (String, i64, Option<String>) = sqlx::query_as(

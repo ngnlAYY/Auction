@@ -20,8 +20,11 @@ pub(super) async fn next_claimable_postgres(
                         WHEN round.preview_completed_at IS NULL THEN round.preview_due_at
                         WHEN round.open_completed_at IS NULL THEN round.open_due_at
                         ELSE deadline.earliest_end_at
-                            - ((auction.policy_snapshot ->> 'final_phase_lead_seconds')
-                                ::double precision * interval '1 second')
+                            - (CASE
+                                  WHEN auction.policy_snapshot ->> 'final_phase_lead_seconds' ~ '^[0-9]{1,9}$'
+                                      THEN (auction.policy_snapshot ->> 'final_phase_lead_seconds')
+                                          ::double precision * interval '1 second'
+                                  ELSE interval '0 seconds' END)
                     END AS due_at
              FROM public.scheduled_rounds AS round
              INNER JOIN public.auctions AS auction ON auction.id = round.auction_id

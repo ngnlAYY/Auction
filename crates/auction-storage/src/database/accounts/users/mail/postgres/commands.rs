@@ -48,15 +48,18 @@ pub(crate) async fn register_postgres(
                     return Ok(result);
                 }
 
+                // 预读 UUID 命中的行即使已被改名也必须返回，否则 `[]` 分支会用陈旧 UUID 插入
+                // 而撞主键，把可重试的身份变化掩盖成普通存储失败。
                 let rows = sqlx::query(
                     "SELECT id, username, game_player_id, status, key_status,
                 (lower(username) = lower($1)) AS username_matches
          FROM public.users
-         WHERE lower(username) = lower($1)
+         WHERE lower(username) = lower($1) OR id = $2
          ORDER BY id
          FOR UPDATE",
                 )
                 .bind(&write.command.username)
+                .bind(write.user_id)
                 .fetch_all(&mut *transaction)
                 .await
                 .map_err(map_storage_error)?;
@@ -196,10 +199,10 @@ pub(crate) async fn register_postgres(
                                 }
                             }
                         } else {
-                            MailUserResult {
-                                user_id: None,
-                                code: MailUserResultCode::IdentityConflict,
-                            }
+                            // 预读 UUID 命中的行在此间被改名：重新读取后重试，不能当作用户名被占用。
+                            return Err(storage_error(
+                                "Users MoogleMail 注册身份已变化，必须重新读取后重试",
+                            ));
                         }
                     }
                     _ => {
@@ -252,7 +255,8 @@ pub(crate) async fn rebind_postgres(
                 }
 
                 let rows = sqlx::query(
-                    "SELECT id, username, game_player_id, status, key_status, public_key_hash
+                    "SELECT id, username, game_player_id, status, key_status, public_key_hash,
+                            (lower(username) = lower($2)) AS next_name_matches
          FROM public.users
          WHERE public_key_hash = $1
             OR lower(username) = lower($2)
@@ -286,6 +290,8 @@ pub(crate) async fn rebind_postgres(
                             // 撤销的 key 不再授权新换绑；冲突目标仍保留在完整查询中，不能复用其名称。
                             MailUserResult { user_id: None, code: MailUserResultCode::InvalidKey }
                         } else {
+                            // 冲突判定必须与唯一索引 `lower(username)` 同一口径：ASCII-only 比较
+                            // 会漏掉非 ASCII 大小写折叠，让 UPDATE 撞唯一索引后变成不可重试的存储失败。
                             let conflict = rows.iter().any(|row| {
                                 let Ok(other_id) = row.try_get::<Uuid, _>("id") else {
                                     return true;
@@ -293,9 +299,7 @@ pub(crate) async fn rebind_postgres(
                                 if other_id == user_id {
                                     return false;
                                 }
-                                row.try_get::<String, _>("username").is_ok_and(|value| {
-                                    value.eq_ignore_ascii_case(&command.next_username)
-                                })
+                                row.try_get::<bool, _>("next_name_matches").unwrap_or(true)
                             });
                             if conflict {
                                 MailUserResult {
@@ -409,16 +413,28 @@ pub(crate) async fn rekey_postgres(
                 }
 
                 let rows = sqlx::query(
-                    "SELECT id, username, status
+                    "SELECT id, username, status,
+                            (lower(username) = lower($1)) AS username_matches
          FROM public.users
-         WHERE lower(username) = lower($1)
+         WHERE lower(username) = lower($1) OR id = $2
          ORDER BY id
          FOR UPDATE",
                 )
                 .bind(&write.command.username)
+                .bind(write.user_id)
                 .fetch_all(&mut *transaction)
                 .await
                 .map_err(map_storage_error)?;
+                // 预读与写锁之间被改名时行只能按 UUID 命中：这不是“账号不存在”，
+                // 不能把终态 NotRegistered 写入命令账本，必须让调用方重读身份后重试。
+                if rows.iter().any(|row| {
+                    row.try_get::<Uuid, _>("id").is_ok_and(|id| id == write.user_id)
+                        && !row.try_get::<bool, _>("username_matches").unwrap_or(false)
+                }) {
+                    return Err(storage_error(
+                        "Users MoogleMail 轮换身份已变化，必须重新读取后重试",
+                    ));
+                }
 
                 let result = match rows.as_slice() {
                     [] => MailUserResult { user_id: None, code: MailUserResultCode::NotRegistered },

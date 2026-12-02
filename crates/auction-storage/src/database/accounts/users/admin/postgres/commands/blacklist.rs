@@ -16,8 +16,8 @@ use uuid::Uuid;
 use super::super::reads::{load_command_postgres_tx, load_user_postgres_tx};
 use crate::database::accounts::users::admin::admin_error;
 use crate::database::accounts::users::admin::postgres::mapping::{
-    insert_audit_postgres, insert_command_postgres, lock_command, map_admin_write_error,
-    map_storage_error,
+    AuditActorKind, insert_audit_postgres, insert_command_postgres, lock_command,
+    map_admin_write_error, map_storage_error,
 };
 
 pub(crate) async fn ensure_recovery_blacklist_postgres(
@@ -176,6 +176,7 @@ async fn ensure_recovery_blacklist_postgres_once(
         command.command_id,
         AdminUserCommandKind::Blacklist,
         command.buyer_user_id,
+        AuditActorKind::Worker,
         &command.actor_id,
         None,
         command.occurred_at,

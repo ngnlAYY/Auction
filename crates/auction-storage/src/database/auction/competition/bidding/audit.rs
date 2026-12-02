@@ -4,6 +4,7 @@ use auction_application::core::{
     CompetitionCommandAuditContext, CompetitionTransactionError, SlowProxyExecutionContext,
 };
 use auction_domain::{AcceptedBid, CompetitionPlan};
+use auction_time::Timestamp;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -46,8 +47,16 @@ pub(in crate::database::auction::competition) async fn insert_audit_for_public_c
 pub(in crate::database::auction::competition) async fn insert_audit_for_bid(
     transaction: &mut PostgresCompetitionTransaction,
     bid: &AcceptedBid,
+    occurred_at: Timestamp,
     request_id: Option<&str>,
 ) -> Result<(), CompetitionTransactionError> {
+    // 只有普通出价才属于 public_user 的 place_bid；代理/生命周期驱动的成交不能记成
+    // 公开用户动作（append-only 审计的归属只随事实追加），否则失败关闭。
+    if bid.mechanism != auction_domain::BidMechanism::Ordinary {
+        return Err(crate::database::auction::competition::mapping::invalid_state(
+            "place_bid 审计只接受普通出价",
+        ));
+    }
     let metadata = json!({
         "bid_id": bid.id.as_uuid(),
         "command_id": bid.command_id.as_uuid(),
@@ -58,10 +67,13 @@ pub(in crate::database::auction::competition) async fn insert_audit_for_bid(
     let transaction = transaction.transaction_mut()?;
     sqlx::query(
         r#"INSERT INTO public.audit_records
-            (id, actor_type, actor_id, action, entity_type, entity_id, result, request_id, source, metadata)
-         VALUES ($1, 'public_user', $2, 'place_bid', 'lot', $3, 'success', $4, 'public', $5)"#,
+            (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result, request_id, source, metadata)
+         VALUES ($1, $2, 'public_user', $3, 'place_bid', 'lot', $4, 'success', $5, 'public', $6)"#,
     )
     .bind(Uuid::new_v4())
+    // 审计发生时刻取锁后取得的命令时间，而不是事务开始时刻：长事务里的迟到出价不能
+    // 排在自己先写入的竞价事实之前。
+    .bind(occurred_at)
     .bind(bid.bidder_id.as_uuid().to_string())
     .bind(bid.lot_id.as_uuid().to_string())
     .bind(request_id)

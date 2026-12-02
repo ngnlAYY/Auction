@@ -137,16 +137,27 @@ impl DepositReceipt for ProofReceipt {
         }
         let common = common_body(stored, DepositOperation::ApplyMailProof)?;
         let body: Body = serde_json::from_value(stored.body.clone()).map_err(corrupt_from)?;
-        let disposition = ReceiptDisposition::ALL
-            .into_iter()
-            .find(|disposition| disposition.as_str() == common.disposition)
-            .ok_or_else(corrupt)?;
+        // 证明回执只能承载 ProofReceipt::new 生产的三种处置；全局 25 种处置全表包含
+        // closed/hold_set 等只属于其他回执的值，接受它们会让损坏行解回非法端口结果。
+        let disposition = match common.disposition.as_str() {
+            "take_proven" => ReceiptDisposition::TakeProven,
+            "return_proven" => ReceiptDisposition::ReturnProven,
+            "evidence_quarantined" => ReceiptDisposition::EvidenceQuarantined,
+            _ => return Err(corrupt()),
+        };
         let custody_changes = match body.custody_changes {
             None | Some(Value::Null) => Vec::new(),
             Some(Value::Array(items)) => items
                 .into_iter()
                 .map(|item| {
                     let custody: Custody = serde_json::from_value(item).map_err(corrupt_from)?;
+                    // 与 listing_body 同口径：nil UUID 与越界版本都是行损坏，
+                    // custody 分支没有数据库 CHECK 兜底，必须在这里失败关闭。
+                    if custody.listing_id.is_nil() || custody.position_id.is_nil() {
+                        return Err(corrupt());
+                    }
+                    auction_domain::consignment::ListingVersion::new(custody.listing_version)
+                        .map_err(corrupt_from)?;
                     Ok(CustodyListingChange {
                         listing_id: custody.listing_id,
                         listing_version: custody.listing_version,
@@ -165,6 +176,13 @@ impl DepositReceipt for ProofReceipt {
                 .collect::<Result<Vec<_>, WriteError>>()?,
             Some(_) => return Err(corrupt()),
         };
+        let listing_changes = decode_listing_changes(body.listing_changes)?;
+        // 只有 take_proven 会产生逐件变化与 custody；其余处置带变化即是损坏行。
+        if disposition != ReceiptDisposition::TakeProven
+            && (!listing_changes.is_empty() || !custody_changes.is_empty())
+        {
+            return Err(corrupt());
+        }
         require_status(
             stored,
             &common,
@@ -175,7 +193,7 @@ impl DepositReceipt for ProofReceipt {
                 command_id: CommandId::from_uuid(common.command_id),
                 decision_id: body.decision_id,
                 proof_id: body.proof_id,
-                listing_changes: decode_listing_changes(body.listing_changes)?,
+                listing_changes,
                 custody_changes,
             },
         )

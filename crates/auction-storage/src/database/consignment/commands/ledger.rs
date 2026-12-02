@@ -265,7 +265,8 @@ impl<'conn> CommandTransaction<'conn> {
         proof: RequestProof<'_>,
     ) -> Result<Arbitration<'tx, 'conn>, WriteError> {
         let row = sqlx::query(
-            "SELECT actor_kind, actor_ref, operation, request_target, request_digest, replay_key_id,
+            "SELECT schema_version, actor_kind, actor_ref, operation, request_target,
+                    request_digest, replay_key_id,
                     result_status, result_code, result_body
              FROM public.consignment_commands WHERE command_id = $1",
         )
@@ -296,6 +297,12 @@ impl<'conn> CommandTransaction<'conn> {
             || row.try_get::<&str, _>("operation")? != operation.as_str()
             || row.try_get::<&str, _>("request_target")? != target.as_text()
         {
+            return Err(ConsignmentError::CommandIdConflict.into());
+        }
+        // v1 只看 v1 行：v2 存款写入器与 listing 的 withdraw/admin_delist 共享
+        // actor/operation/request_target 且 replay_key_id 为 NULL，若不核对版本，
+        // 同一 command_id 的 v2 形状 result_body 会被 v1 调用方当作自己的结果重放。
+        if row.try_get::<i16, _>("schema_version")? != 1 {
             return Err(ConsignmentError::CommandIdConflict.into());
         }
         let Ok(digest) = <[u8; 32]>::try_from(row.try_get::<&[u8], _>("request_digest")?) else {
@@ -492,8 +499,9 @@ impl CommandWriter<'_, '_> {
         sqlx::query(
             "INSERT INTO public.consignment_commands
                 (command_id, actor_kind, actor_ref, operation, request_target, request_digest,
-                 replay_key_id, listing_id, result_status, result_code, result_body, created_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+                 replay_key_id, listing_id, result_status, result_code, result_body, created_at,
+                 schema_version)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 1)",
         )
         .bind(self.tx.command_id)
         .bind(self.actor.kind())
