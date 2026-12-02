@@ -30,9 +30,14 @@
     font-size: var(--text-sm);
   }
 
-  .public-auction-catalog th,
   .public-auction-catalog td {
     padding: var(--space-1) var(--space-2);
+  }
+
+  /* 表头保留 public.css 的 6px 横向内边距：桌面表格是 table-layout: fixed，
+     这 2px 余量正是 “Average roll”“Current bid” 等长列名不被截断的依据，这里只补纵向。 */
+  .public-auction-catalog th {
+    padding-block: var(--space-1);
   }
 
   .public-auction-participant-identity__name {
@@ -72,10 +77,12 @@
     margin-block-start: var(--space-3);
   }
 
+  /* 出价表单桌面 36px：以紧凑控件 token 为下限，不用裸值锁死；
+     触控断点把 token 恢复为 --size-target（44px）时这里随之抬高，不会被桌面值压回。 */
   .public-auction-bid-form input[type="text"],
   .public-auction-bid-form select,
   .public-auction-bid-form button {
-    min-block-size: 2.25rem;
+    min-block-size: max(var(--size-control-compact), 2.25rem);
   }
 
   .public-auction-bid-form input[type="text"],
@@ -147,6 +154,8 @@
     font-size: var(--text-xs);
   }
 
+  /* 补偿池的展开行自带整行面板布局（public.css：td 零内边距、面板贴住表格网格），
+     不参与统一密度，否则 4px/8px 的内边距会把嵌套面板挤进网格并拆掉左侧强调条。 */
   :is(
     .public-history-table,
     .public-auction-bid-log-table,
@@ -157,10 +166,26 @@
     .public-compensation-table,
     .public-compensation-movement-table,
     .public-auction-lot__table table
-  ) tbody :is(th, td) {
+  ) tbody > tr:not(.public-compensation-details-row) > :is(th, td) {
     block-size: 2.25rem;
     padding: var(--space-1) var(--space-2);
     vertical-align: middle;
+  }
+
+  /* 补偿池的折叠列仍是 public.css 的窄图标列：统一密度把横向内边距改成 8px，
+     这里还原 4px，避免图标按钮与百分比列宽在桌面被挤动。 */
+  :is(
+    .public-history-table,
+    .public-auction-bid-log-table,
+    .public-fulfillment__table,
+    .public-auction-rounds__table table,
+    .public-blacklist-table,
+    .public-account-table,
+    .public-compensation-table,
+    .public-compensation-movement-table,
+    .public-auction-lot__table table
+  ) > :is(thead, tbody) > tr > :is(th, td).public-compensation-toggle-cell {
+    padding-inline: calc(var(--space-1) / 2);
   }
 }
 

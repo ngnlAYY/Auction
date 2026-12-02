@@ -237,6 +237,10 @@ pub(crate) async fn fetch_admin_session() -> Result<Option<AdminSession>, String
 
 /// 使用一次 Basic Auth 登录 Admin；服务端负责设置 HttpOnly session Cookie。
 pub(crate) async fn login_admin(actor: String, secret: String) -> Result<AdminSession, String> {
+    // Basic Auth 以第一个 `:` 分隔身份与口令：actor 含 `:` 会把用户名/口令错位解析成另一个账号。
+    if actor.contains(':') {
+        return Err("invalid_request".to_owned());
+    }
     let credentials = format!("{actor}:{secret}");
     let authorization = format!("Basic {}", STANDARD.encode(credentials.as_bytes()));
     let response = send_request(|abort_signal| {

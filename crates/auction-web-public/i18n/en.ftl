@@ -97,7 +97,9 @@ catalog-code = Code
 catalog-item = Item
 catalog-group = Group
 catalog-level = Level
-catalog-primary-attributes = Pa
+# 目录列名窄（桌面临界 4% 列宽）：用通行缩写而不是被截断的 "Pa"，
+# 同一键也作为详情抽屉的 dt 与手机卡片字段名，五种语言保持一致含义。
+catalog-primary-attributes = Attrs
 catalog-seller = Seller
 catalog-status = Status
 catalog-current = Current bid
@@ -273,7 +275,7 @@ bidlog-round-short = #{ $number }
 bidlog-round-number = Round { $number }
 bidlog-world = World: { $world }
 bidlog-status-unknown = Unknown status
-bidlog-source-forum = （#{ $post_number }）
+bidlog-source-forum = (#{ $post_number })
 bidlog-source-forum-link-label = Open forum post #{ $post_number }
 bidlog-source-forum-unknown = (Forum)
 bidlog-source-proxy = (Proxy)

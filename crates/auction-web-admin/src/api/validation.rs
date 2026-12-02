@@ -77,10 +77,14 @@ pub(crate) fn valid_count(value: i64) -> bool {
     (0..=MAX_JSON_SAFE_INTEGER).contains(&value)
 }
 
+/// 单行安全文本：已裁剪、不超过字节上限，且不含控制字符或 U+2028/U+2029。
+/// 字符边界与 `auction_domain::valid_text` 保持一致。
 pub(crate) fn valid_safe_text(value: &str, maximum_bytes: usize) -> bool {
     valid_trimmed_text(value)
         && value.len() <= maximum_bytes
-        && !value.chars().any(char::is_control)
+        && !value
+            .chars()
+            .any(|character| character.is_control() || matches!(character, '\u{2028}' | '\u{2029}'))
 }
 
 /// 本地钟点在当前时区中无法唯一对应 UTC 的原因。

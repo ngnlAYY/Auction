@@ -2193,6 +2193,7 @@ consignment-displayed = 已展示
 consignment-awaiting-deposit = 等待寄来装备
 consignment-expired = 已过期
 consignment-closed = 已关闭
+consignment-rejected = 已拒绝
 
 # 一口价挂单 · 资格原因
 consignment-not-tradeable = 装备不可交易

@@ -18,8 +18,8 @@ use uuid::Uuid;
 use super::AdminWriteFailure;
 use super::transport::WriteRequest;
 use super::{
-    invalid_response_error, response_error, send_get, valid_admin_time, valid_trimmed_text,
-    valid_uuid,
+    MAX_JSON_SAFE_INTEGER, invalid_response_error, response_error, send_get, valid_admin_time,
+    valid_trimmed_text, valid_uuid,
 };
 
 /// 读取指定原拍卖的 recovery 报告；始终请求发送归属原因的扩展投影。
@@ -51,6 +51,22 @@ pub(crate) async fn confirm_admin_recovery(
     action: String,
     reason: String,
 ) -> Result<AdminRecoveryConfirmationResult, AdminWriteFailure> {
+    // 与服务端 `RecoveryConfirmationCommand::validate` 对齐：路径段、版本 fence、动作闭集与
+    // 理由形状都在发出前失败关闭，避免畸形 URL 或必然 400 的命令。
+    let action_valid = match action.as_str() {
+        "reclaimed" => reason.trim().is_empty(),
+        "cancelled" | "equipment_recovered" => {
+            !reason.is_empty() && reason == reason.trim() && reason.len() <= 512
+        }
+        _ => false,
+    };
+    if !valid_uuid(&recovery_id)
+        || command_id.is_nil()
+        || !(1..=MAX_JSON_SAFE_INTEGER).contains(&expected_state_version)
+        || !action_valid
+    {
+        return Err(AdminWriteFailure::not_sent("invalid_recovery_command"));
+    }
     let url = format!("/api/v1/admin/recoveries/{recovery_id}/confirm");
     let command = AdminRecoveryConfirmationRequest {
         command_id: command_id.to_string(),
@@ -105,7 +121,7 @@ fn validate_recovery(recovery: &AdminRecovery) -> bool {
         && valid_trimmed_text(&recovery.equipment_name)
         && valid_trimmed_text(&recovery.equipment_category)
         && valid_recovery_stage(&recovery.stage)
-        && recovery.state_version > 0
+        && (1..=MAX_JSON_SAFE_INTEGER).contains(&recovery.state_version)
         && valid_admin_time(&recovery.payment_deadline_at)
         && recovery.reminder_count >= 0
         && recovery.reminder_limit > 0
@@ -123,7 +139,10 @@ fn validate_recovery(recovery: &AdminRecovery) -> bool {
             .iter()
             .all(|action| action_ids.insert(action.id.as_str()) && validate_recovery_action(action))
         && recovery.allowed_commands.len() <= 1
-        && recovery.allowed_commands.iter().all(|command| valid_recovery_command(command))
+        && recovery
+            .allowed_commands
+            .iter()
+            .all(|command| valid_recovery_confirmation_action(command))
         && valid_admin_time(&recovery.updated_at)
 }
 
@@ -154,10 +173,11 @@ fn validate_recovery_confirmation(
     let relisted = recovery.relisted_auction_id.is_some();
     valid_uuid(&recovery.recovery_id)
         && recovery.recovery_id == requested_recovery_id
-        && valid_recovery_command(&recovery.action)
+        && valid_recovery_confirmation_action(&recovery.action)
         && recovery.action == requested_action
         && recovery.resolution == recovery.action
         && valid_recovery_stage(&recovery.stage)
+        && (1..=MAX_JSON_SAFE_INTEGER).contains(&recovery.state_version)
         && recovery.state_version > expected_state_version
         && valid_optional_uuid_pair(
             recovery.relisted_auction_id.as_deref(),
@@ -192,11 +212,17 @@ fn valid_recovery_stage(value: &str) -> bool {
     )
 }
 
+/// 报告解析结论的闭集：确认动作之外还包含只由 Worker 记录的第三次退回结论。
 fn valid_recovery_command(value: &str) -> bool {
     matches!(
         value,
         "reclaimed" | "cancelled" | "equipment_recovered" | "returned_after_three_cod_returns"
     )
+}
+
+/// 可确认动作的三值闭集；`returned_after_three_cod_returns` 永远不是可确认命令。
+fn valid_recovery_confirmation_action(value: &str) -> bool {
+    matches!(value, "reclaimed" | "cancelled" | "equipment_recovered")
 }
 
 fn valid_recovery_action_kind(value: &str) -> bool {

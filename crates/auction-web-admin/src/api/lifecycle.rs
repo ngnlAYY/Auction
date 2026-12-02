@@ -7,8 +7,8 @@ use auction_contracts::{AdminAuctionLifecycleRequest, ApiResponse};
 use gloo_net::http::Method;
 use uuid::Uuid;
 
-use super::AdminWriteFailure;
 use super::auctions::{decode_auction_command_response, send_auction_edit};
+use super::{AdminWriteFailure, valid_uuid};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AdminAuctionLifecycleAction {
@@ -38,6 +38,10 @@ pub(crate) async fn execute_admin_auction_lifecycle(
     expected_state_version: i64,
     reason: Option<String>,
 ) -> Result<AdminAuctionLifecycleResult, AdminWriteFailure> {
+    // 与本模块其它写入一致：身份不合法时不构造请求路径，避免 id 中的 `/`、`?` 改写目标端点。
+    if !valid_uuid(&auction_id) || expected_state_version <= 0 {
+        return Err(AdminWriteFailure::not_sent("invalid_request"));
+    }
     let url = format!("/api/v1/admin/auctions/{auction_id}/{}", action.path());
     let command = AdminAuctionLifecycleRequest {
         command_id: command_id.to_string(),
@@ -47,7 +51,9 @@ pub(crate) async fn execute_admin_auction_lifecycle(
     let payload: ApiResponse<AdminAuctionLifecycleResult> =
         send_auction_edit(Method::POST, &url, &command).await?;
     let auction = decode_auction_command_response(payload)?;
-    if auction.id != auction_id {
+    // 成功回执必须描述一次真实推进：同一拍卖且版本越过请求的 fence；否则 200 只可能是
+    // 陈旧/幂等重放的快照，不能向操作者报告动作已完成。
+    if auction.id != auction_id || auction.state_version <= expected_state_version {
         return Err(AdminWriteFailure::outcome_unknown("invalid_response"));
     }
     Ok(AdminAuctionLifecycleResult { auction })

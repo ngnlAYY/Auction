@@ -7,6 +7,8 @@ pub(crate) use state::{CatalogColumn, CatalogLayout, CatalogVisibility};
 
 use auction_web_shared::t;
 use dioxus::prelude::*;
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen::JsCast;
 
 use crate::surface::panel_escape::{focus_panel_trigger, use_panel_escape};
 
@@ -27,6 +29,29 @@ pub(crate) fn CatalogColumnsMenu(
     let shown = visible.visible_count(layout);
     let all = usize::try_from(shown).is_ok_and(|shown| shown == layout.columns().len());
     let last_column = shown == 1;
+    // “全选”的部分选中是原生 indeterminate 属性：aria-checked 在原生复选框上不生效，
+    // 辅助技术与自绘样式都只认 checked/indeterminate；面板随展开状态挂载，挂载后按状态同步。
+    #[cfg(target_arch = "wasm32")]
+    let mut mixed_input = use_signal(|| None::<web_sys::HtmlInputElement>);
+    #[cfg(target_arch = "wasm32")]
+    use_effect(use_reactive((&all,), move |(all,)| {
+        if let Some(input) = mixed_input() {
+            input.set_indeterminate(!all);
+        }
+    }));
+    #[cfg(target_arch = "wasm32")]
+    let record_mixed_input = use_callback(move |event: MountedEvent| {
+        if let Some(input) = event
+            .data()
+            .downcast::<web_sys::Element>()
+            .and_then(|element| element.dyn_ref::<web_sys::HtmlInputElement>().cloned())
+        {
+            // 只登记元素；混合态统一由下面的 effect 按当前状态写入，避免读到旧值。
+            mixed_input.set(Some(input));
+        }
+    });
+    #[cfg(not(target_arch = "wasm32"))]
+    let record_mixed_input = use_callback(move |_event: MountedEvent| {});
     let mut toggle = open;
     let dismiss = use_callback(move |()| {
         if !*open.peek() {
@@ -66,8 +91,9 @@ pub(crate) fn CatalogColumnsMenu(
                             r#type: "checkbox",
                             checked: all,
                             // 目录至少保留一列，所以“全选”只有全部与部分两种状态；部分可见是混合态。
-                            // 原生 indeterminate 只能由脚本设置，这里用 aria-checked 表达并由样式绘制。
-                            aria_checked: if all { "true" } else { "mixed" },
+                            // 混合态由原生 indeterminate 属性表达（脚本在挂载与状态变化时写入），
+                            // 不再用原生复选框上无效的 aria-checked。
+                            onmounted: record_mixed_input,
                             onchange: move |event| {
                                 let current = visibility();
                                 // 勾选显示当前布局的全部列；取消时只保留装备列。

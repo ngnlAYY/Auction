@@ -53,6 +53,7 @@ pub(super) fn decode_player_support(
             || !valid_world(&deal.world_id)
             || !valid_equipment_name(&deal.equipment_name)
             || !(0..=MAX_JSON_SAFE_INTEGER).contains(&deal.final_price)
+            || deal.effective_end_at.as_deref().is_some_and(|at| parse_delivery_time(at).is_none())
         {
             return Err(());
         }

@@ -17,8 +17,37 @@ use super::realtime::send_get;
 #[cfg(not(test))]
 use super::send_get;
 use super::{
-    invalid_response_error, parse_local_datetime, response_error, valid_admin_time, valid_uuid,
+    invalid_response_error, parse_local_datetime, response_error, valid_admin_time,
+    valid_safe_text, valid_success_code, valid_uuid,
 };
+
+/// 与 `AdminAuditRecord::validate` 一致：序列化后的 metadata 不得超过 1 MiB。
+const MAX_AUDIT_METADATA_BYTES: usize = 1 << 20;
+
+/// 只计数不保存的写入端：超过上限立即失败，避免为超限对象再分配整份序列化副本。
+struct BoundedJsonCounter {
+    written: usize,
+    limit: usize,
+}
+
+impl std::io::Write for BoundedJsonCounter {
+    fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+        self.written = self.written.saturating_add(buffer.len());
+        if self.written > self.limit {
+            return Err(std::io::Error::other("metadata_too_large"));
+        }
+        Ok(buffer.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn metadata_within_bound(value: &serde_json::Value) -> bool {
+    let mut counter = BoundedJsonCounter { written: 0, limit: MAX_AUDIT_METADATA_BYTES };
+    serde_json::to_writer(&mut counter, value).is_ok()
+}
 
 /// 旧 audit decoder 允许响应增加字段，但所有旧必需字段仍必须显式存在并满足业务语义。
 /// 保留镜像的理由：wire 允许兼容扩展，contracts 的 `AdminAuditResponse`/
@@ -135,6 +164,9 @@ pub(crate) async fn fetch_admin_audit(
         }
         let payload: ApiResponse<StrictAuditPage> =
             serde_json::from_str(&body).map_err(invalid_response_error)?;
+        if !valid_success_code(&payload.code) {
+            return Err(invalid_response_error("audit_page_code"));
+        }
         return decode_audit_page(payload.data, page, page_size).map_err(invalid_response_error);
     }
     let response = send_get(&url).await?;
@@ -143,6 +175,9 @@ pub(crate) async fn fetch_admin_audit(
     }
     let payload: ApiResponse<StrictAuditPage> =
         response.json().await.map_err(invalid_response_error)?;
+    if !valid_success_code(&payload.code) {
+        return Err(invalid_response_error("audit_page_code"));
+    }
     decode_audit_page(payload.data, page, page_size).map_err(invalid_response_error)
 }
 
@@ -206,13 +241,15 @@ fn decode_audit_record(record: StrictAuditRecord) -> Result<AdminAuditRecord, &'
     if !valid_uuid(&record.id)
         || !valid_admin_time(&record.occurred_at)
         || !matches!(record.actor_type.as_str(), "public_user" | "admin" | "worker" | "system")
-        || record.actor_id.is_empty()
-        || record.action.is_empty()
-        || record.entity_type.is_empty()
-        || record.entity_id.is_empty()
+        || !valid_safe_text(&record.actor_id, 512)
+        || !valid_safe_text(&record.action, 512)
+        || !valid_safe_text(&record.entity_type, 512)
+        || !valid_safe_text(&record.entity_id, 512)
+        || !record.request_id.as_deref().is_none_or(|id| valid_safe_text(id, 512))
         || !matches!(record.result.as_str(), "success" | "rejected" | "failure")
         || !matches!(record.source.as_str(), "public" | "admin" | "worker" | "system" | "cli")
         || !record.metadata.is_object()
+        || !metadata_within_bound(&record.metadata)
     {
         return Err("audit_record");
     }

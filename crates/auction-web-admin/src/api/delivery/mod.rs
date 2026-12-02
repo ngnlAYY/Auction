@@ -39,6 +39,10 @@ const MAX_PLAYER_SUPPORT_ROWS: usize = 50;
 /// 玩家支持用户检索词的 UTF-8 字节上限，与服务端 `MAX_PLAYER_SUPPORT_USER_LEN` 对齐。
 pub(crate) const MAX_PLAYER_SUPPORT_USER_BYTES: usize = 256;
 
+/// 投递详情/预览/确认/玩家支持响应的正文上限：先按 content-length 拒绝，再流式读取，
+/// 避免同源异常端点在严格解码前把任意大体积正文读入浏览器内存。
+const MAX_DELIVERY_RESPONSE_BYTES: usize = 4 << 20;
+
 /// 列表与玩家支持请求的扩展投影（`include` 取值）。本页面的闭集认识结算退件 Take 来源
 /// （`settlement_return_action`）与装备收回处置（`recovery_equipment_recovered`），必须显式请求；
 /// 服务端缺省投影只输出升级前页面认识的值。
@@ -70,7 +74,7 @@ pub(crate) async fn fetch_delivery_detail(
         return Err(response_error(response).await);
     }
     let payload: StrictDeliveryEnvelope<AdminDeliveryDetailWithActionsResponse> =
-        response.json().await.map_err(invalid_response_error)?;
+        response.json_bounded(MAX_DELIVERY_RESPONSE_BYTES).await.map_err(invalid_response_error)?;
     decode_detail_with_actions(payload, &delivery_id, true)
         .map_err(|_| invalid_response_error("delivery_detail"))
 }
@@ -102,7 +106,7 @@ pub(crate) async fn preview_delivery_sent_proof(
         return Err(response_failure(response).await);
     }
     let payload: StrictDeliveryEnvelope<AdminDeliverySentProofPreviewResponse> = response
-        .json()
+        .json_bounded(MAX_DELIVERY_RESPONSE_BYTES)
         .await
         .map_err(|error| AdminApiFailure::client(invalid_response_error(error)))?;
     decode_preview(payload, &delivery_id)
@@ -126,10 +130,14 @@ pub(crate) async fn acknowledge_delivery(
     let request = AdminDeliveryAcknowledgeRequest { command_id, expected_fencing_version, reason };
     let url = format!("/api/v1/admin/deliveries/{delivery_id}/acknowledge");
     let response = WriteRequest::general(&url, Method::POST).send_json(&request).await?;
-    let body = response.text().await.map_err(AdminWriteFailure::invalid_response)?;
-    decode_acknowledgement(&body, &delivery_id, expected_fencing_version)
+    let payload: StrictDeliveryEnvelope<AdminDeliveryAcknowledgeResponse> = response
+        .json_bounded(MAX_DELIVERY_RESPONSE_BYTES)
+        .await
+        .map_err(AdminWriteFailure::invalid_response)?;
+    validate_acknowledgement(payload, &delivery_id, expected_fencing_version)
 }
 
+#[cfg(test)]
 fn decode_acknowledgement(
     body: &str,
     delivery_id: &str,
@@ -137,6 +145,14 @@ fn decode_acknowledgement(
 ) -> Result<AdminDeliveryAcknowledgeResponse, AdminWriteFailure> {
     let payload: StrictDeliveryEnvelope<AdminDeliveryAcknowledgeResponse> =
         serde_json::from_str(body).map_err(AdminWriteFailure::invalid_response)?;
+    validate_acknowledgement(payload, delivery_id, expected_fencing_version)
+}
+
+fn validate_acknowledgement(
+    payload: StrictDeliveryEnvelope<AdminDeliveryAcknowledgeResponse>,
+    delivery_id: &str,
+    expected_fencing_version: i64,
+) -> Result<AdminDeliveryAcknowledgeResponse, AdminWriteFailure> {
     if !valid_success_code(&payload.code)
         || payload.message.is_empty()
         || payload.data.delivery_id != delivery_id
@@ -203,8 +219,10 @@ pub(crate) async fn confirm_delivery_sent_proof(
         accept_attempt_history,
     };
     let response = WriteRequest::general(&url, Method::POST).send_json(&request).await?;
-    let payload: StrictDeliveryEnvelope<AdminDeliverySentProofResponse> =
-        response.json().await.map_err(AdminWriteFailure::invalid_response)?;
+    let payload: StrictDeliveryEnvelope<AdminDeliverySentProofResponse> = response
+        .json_bounded(MAX_DELIVERY_RESPONSE_BYTES)
+        .await
+        .map_err(AdminWriteFailure::invalid_response)?;
     decode_confirmation(payload, command_id, &delivery_id)
         .map_err(|()| AdminWriteFailure::invalid_response("delivery_sent_confirmation"))
 }
@@ -232,7 +250,7 @@ pub(crate) async fn fetch_player_support(
         return Err(response_error(response).await);
     }
     let payload: StrictDeliveryEnvelope<PlayerSupportBundle> =
-        response.json().await.map_err(invalid_response_error)?;
+        response.json_bounded(MAX_DELIVERY_RESPONSE_BYTES).await.map_err(invalid_response_error)?;
     decode_player_support(payload).map_err(|_| invalid_response_error("player_support"))
 }
 

@@ -30,10 +30,13 @@ pub(super) fn lifecycle_actions(
             }
         }
         "preview" => {
-            if capabilities.manual_early_open
-                || scheduled_time_millis(scheduled_open_at)
-                    .is_some_and(|scheduled| scheduled <= current_time_millis)
-            {
+            let open = open_readiness(
+                status,
+                capabilities.manual_early_open,
+                scheduled_open_at,
+                current_time_millis,
+            );
+            if open.ready {
                 actions.push(AdminAuctionLifecycleAction::Open);
             }
             if capabilities.cancel_auction {
@@ -56,16 +59,41 @@ pub(super) fn lifecycle_actions(
 
 /// 预览场次未开启提前开拍、且开拍时间尚未到达时返回开拍时刻。只有这类行的就绪标记与
 /// “开拍”入口会随时间变化，因而只有它们挂载秒级时钟；其余状态的输出与时间无关。
+/// 预览场次的开拍就绪判定：`waiting_until` 是仍需等待的开拍时刻，`ready` 表示当前即可开拍。
+/// 只解析一次 `scheduled_open_at`，就绪列与「开拍」按钮共用同一规则。
+pub(super) struct OpenReadiness {
+    pub waiting_until: Option<i64>,
+    pub ready: bool,
+}
+
+pub(super) fn open_readiness(
+    status: &str,
+    manual_early_open: bool,
+    scheduled_open_at: &str,
+    current_time_millis: i64,
+) -> OpenReadiness {
+    if status != "preview" {
+        return OpenReadiness { waiting_until: None, ready: false };
+    }
+    if manual_early_open {
+        return OpenReadiness { waiting_until: None, ready: true };
+    }
+    let Some(scheduled) = scheduled_time_millis(scheduled_open_at) else {
+        return OpenReadiness { waiting_until: None, ready: false };
+    };
+    OpenReadiness {
+        waiting_until: (scheduled > current_time_millis).then_some(scheduled),
+        ready: scheduled <= current_time_millis,
+    }
+}
+
 pub(super) fn pending_open_millis(
     status: &str,
     manual_early_open: bool,
     scheduled_open_at: &str,
     current_time_millis: i64,
 ) -> Option<i64> {
-    if status != "preview" || manual_early_open {
-        return None;
-    }
-    scheduled_time_millis(scheduled_open_at).filter(|scheduled| *scheduled > current_time_millis)
+    open_readiness(status, manual_early_open, scheduled_open_at, current_time_millis).waiting_until
 }
 
 pub(super) fn lifecycle_action_label(action: AdminAuctionLifecycleAction) -> String {

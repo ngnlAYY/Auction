@@ -11,9 +11,14 @@ const REASON_INPUT_ID: &str = "alert-console-reason";
 /// 与服务端确认/静默命令的备注长度上限一致。
 const MAX_ALERT_REASON_BYTES: usize = 2_048;
 
-/// 按去除首尾空白后实际提交的备注校验 UTF-8 字节数。
-pub(super) fn valid_alert_reason_length(value: &str) -> bool {
-    value.trim().len() <= MAX_ALERT_REASON_BYTES
+/// 与服务端 `valid_text_allow_empty(提交值, 2048)` 同界：按实际提交的裁剪值计字节，并拒绝
+/// 控制字符与 U+2028/U+2029；空串合法。
+pub(super) fn valid_alert_reason(value: &str) -> bool {
+    let trimmed = value.trim();
+    trimmed.len() <= MAX_ALERT_REASON_BYTES
+        && !trimmed
+            .chars()
+            .any(|character| character.is_control() || matches!(character, '\u{2028}' | '\u{2029}'))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -29,7 +34,7 @@ impl ReasonError {
     }
 
     fn corrected_by(self, value: &str) -> bool {
-        self.visible() && valid_alert_reason_length(value)
+        self.visible() && valid_alert_reason(value)
     }
 }
 
@@ -129,7 +134,7 @@ pub(super) fn AlertReasonInput(
                     reason.set(value);
                 },
                 onblur: move |_| {
-                    if !valid_alert_reason_length(&reason.peek()) {
+                    if !valid_alert_reason(&reason.peek()) {
                         draft.mark_invalid();
                         // 等待期间也只排一次，连续失焦不会推迟第一次播报。
                         if *error.peek() == ReasonError::Unannounced && announcement_task.peek().is_none() {
@@ -192,18 +197,27 @@ mod tests {
 
     use dioxus::html::{MountedData, MountedError, MountedResult, RenderedElementBacking};
 
-    use super::{ReasonError, move_reason_focus, valid_alert_reason_length};
+    use super::{ReasonError, move_reason_focus, valid_alert_reason};
 
     #[test]
     fn alert_reason_limit_counts_utf8_bytes_of_the_trimmed_payload() {
         let exactly = format!("{}ab", "告".repeat(682));
         assert_eq!(exactly.len(), 2_048);
-        assert!(valid_alert_reason_length(&exactly));
-        assert!(!valid_alert_reason_length(&format!("{exactly}c")));
-        assert!(valid_alert_reason_length(&format!("  {exactly}  ")));
-        assert!(valid_alert_reason_length(&"😀".repeat(512)));
-        assert!(!valid_alert_reason_length(&"😀".repeat(513)));
-        assert!(valid_alert_reason_length(""));
+        assert!(valid_alert_reason(&exactly));
+        assert!(!valid_alert_reason(&format!("{exactly}c")));
+        assert!(valid_alert_reason(&format!("  {exactly}  ")));
+        assert!(valid_alert_reason(&"😀".repeat(512)));
+        assert!(!valid_alert_reason(&"😀".repeat(513)));
+        assert!(valid_alert_reason(""));
+    }
+
+    #[test]
+    fn alert_reason_rejects_control_characters_and_line_separators() {
+        // 服务端 valid_text 同时拒绝控制字符与 U+2028/U+2029；粘贴内容必须在字段内就被拦下。
+        assert!(valid_alert_reason(""));
+        for value in ["a\tb", "a\u{2028}b", "两\n行", "\u{7}"] {
+            assert!(!valid_alert_reason(value), "{value:?}");
+        }
     }
 
     #[test]

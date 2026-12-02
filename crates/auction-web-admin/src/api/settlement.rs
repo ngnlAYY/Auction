@@ -15,7 +15,7 @@ use serde::Deserialize;
 use super::auctions::decode_auction;
 use super::{
     OptionalField, invalid_response_error, response_error, send_get, valid_admin_time, valid_count,
-    valid_optional_text, valid_trimmed_text,
+    valid_optional_text, valid_success_code, valid_trimmed_text, valid_uuid,
 };
 
 /// 旧结算 decoder 只对内嵌 auction（由 contracts 闭集 `AdminAuctionResponse` 承担）使用字段闭集；
@@ -78,6 +78,9 @@ struct StrictSettlementAdjustment {
 pub(crate) async fn fetch_admin_settlement(
     auction_id: String,
 ) -> Result<AdminSettlementReport, String> {
+    if !valid_uuid(&auction_id) {
+        return Err("invalid_auction_id".to_owned());
+    }
     let url = format!("/api/v1/admin/auctions/{auction_id}/settlement-report");
     let response = send_get(&url).await?;
     if !response.ok() {
@@ -85,6 +88,10 @@ pub(crate) async fn fetch_admin_settlement(
     }
     let payload: ApiResponse<StrictSettlementReport> =
         response.json().await.map_err(invalid_response_error)?;
+    // 与其它读取解码器一致：非成功 envelope 不能因 data 形状吻合而被当成报告。
+    if !valid_success_code(&payload.code) || payload.message.trim().is_empty() {
+        return Err(invalid_response_error("settlement_report_envelope"));
+    }
     let report = decode_settlement_report(payload.data).map_err(invalid_response_error)?;
     if report.auction.id != auction_id || report.auction.status != "settled" {
         return Err(invalid_response_error("settlement_report_owner"));

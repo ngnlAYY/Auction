@@ -6,6 +6,9 @@ use serde::Deserialize;
 
 use super::{invalid_response_error, send_get};
 
+/// 固定探针契约的正文上限；超限与畸形正文一样不能读入浏览器。
+const MAX_READINESS_BODY_BYTES: usize = 64 * 1024;
+
 /// 单个健康探针在管理端的有限状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AdminHealthProbeState {
@@ -32,8 +35,14 @@ pub(crate) async fn fetch_admin_readiness() -> Result<bool, String> {
 
 async fn fetch_ready() -> Result<AdminHealthProbeState, String> {
     let response = send_get("/health/ready").await?;
-    let body = response.text().await.map_err(invalid_response_error)?;
-    decode_readiness(&body, response.ok())
+    let http_ok = response.ok();
+    let body = match response.text_bounded(MAX_READINESS_BODY_BYTES).await {
+        Ok(body) => body,
+        // 非 2xx 已由状态码证明未就绪；超限正文同样不能当成解析故障。
+        Err(_error) if !http_ok => return Ok(AdminHealthProbeState::NotReady),
+        Err(error) => return Err(invalid_response_error(error)),
+    };
+    decode_readiness(&body, http_ok)
 }
 
 // readiness 是固定探针契约，两级对象都使用闭集字段。
@@ -54,7 +63,12 @@ struct ReadinessData {
 }
 
 fn decode_readiness(body: &str, http_ok: bool) -> Result<AdminHealthProbeState, String> {
-    let payload: ReadinessResponse = serde_json::from_str(body).map_err(invalid_response_error)?;
+    let payload: ReadinessResponse = match serde_json::from_str(body) {
+        Ok(payload) => payload,
+        // 非 2xx 已由 HTTP 状态证明未就绪；代理/网关的 HTML 错误页不能当成解析故障。
+        Err(_error) if !http_ok => return Ok(AdminHealthProbeState::NotReady),
+        Err(error) => return Err(invalid_response_error(error)),
+    };
     Ok(match (http_ok, payload.data.ready) {
         (true, true) => AdminHealthProbeState::Healthy,
         (false, false) => AdminHealthProbeState::NotReady,
@@ -79,7 +93,15 @@ mod tests {
 
             let mut invalid: Value = serde_json::from_str(body).expect("就绪样本");
             invalid["data"].as_object_mut().unwrap().remove("ready").expect("就绪布尔值");
-            assert!(decode_readiness(&invalid.to_string(), http_ok).is_err());
+            // 非 2xx 时 HTTP 状态已足以判定未就绪，畸形正文（如网关 HTML）不再是解析错误。
+            if http_ok {
+                assert!(decode_readiness(&invalid.to_string(), http_ok).is_err());
+            } else {
+                assert_eq!(
+                    decode_readiness(&invalid.to_string(), http_ok),
+                    Ok(AdminHealthProbeState::NotReady)
+                );
+            }
         }
     }
 
@@ -96,7 +118,15 @@ mod tests {
                     .as_object_mut()
                     .unwrap()
                     .insert("extra".to_owned(), json!(true));
-                assert!(decode_readiness(&invalid.to_string(), http_ok).is_err());
+                // 只有 2xx 才要求探针正文符合闭集；503 由状态码直接判定未就绪。
+                if http_ok {
+                    assert!(decode_readiness(&invalid.to_string(), http_ok).is_err());
+                } else {
+                    assert_eq!(
+                        decode_readiness(&invalid.to_string(), http_ok),
+                        Ok(AdminHealthProbeState::NotReady)
+                    );
+                }
             }
         }
     }

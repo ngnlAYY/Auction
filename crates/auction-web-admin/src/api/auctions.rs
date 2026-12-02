@@ -22,7 +22,7 @@ use super::transport::WriteRequest;
 use super::{
     MAX_JSON_SAFE_INTEGER, invalid_request_error, invalid_response_error, parse_admin_time,
     response_error, send_get, valid_admin_time, valid_count, valid_optional_text,
-    valid_optional_time, valid_trimmed_text, valid_uuid,
+    valid_optional_time, valid_success_code, valid_trimmed_text, valid_uuid,
 };
 
 // 旧 Admin 列表和生命周期命令共用同一拍卖 decoder；结构闭集由 contracts 的
@@ -49,6 +49,9 @@ pub(crate) async fn fetch_admin_auctions(
     }
     let payload: ApiResponse<AdminAuctionPage> =
         response.json().await.map_err(invalid_response_error)?;
+    if !valid_success_code(&payload.code) {
+        return Err(invalid_response_error("auction_page_envelope"));
+    }
     let result = decode_auction_list(payload.data).map_err(invalid_response_error)?;
     let pagination = &result.pagination;
     if !super::pagination::valid_page_echo(
@@ -96,6 +99,10 @@ fn decode_create_auction_receipt(
     payload: ApiResponse<AdminAuctionLifecycleResponse>,
     auction_id: Uuid,
 ) -> Result<AdminAuctionCommandResponse, AdminWriteFailure> {
+    // 创建是同步新建：只有 `created` 信封才表示本次写入已提交。
+    if payload.code != "created" {
+        return Err(AdminWriteFailure::invalid_response("auction_create_envelope"));
+    }
     let auction = decode_auction_command_response(payload)?;
     if auction.id != auction_id.to_string() || auction.status != "draft" {
         return Err(AdminWriteFailure::outcome_unknown("invalid_response"));
@@ -115,6 +122,10 @@ pub(crate) async fn update_admin_auction_schedule(
     if !valid_uuid(&auction_id) || expected_state_version <= 0 {
         return Err(AdminWriteFailure::not_sent("invalid_request"));
     }
+    // 服务端每次成功编辑只推进一版；用可溢出检查的精确值核对回执。
+    let Some(expected_version) = expected_state_version.checked_add(1) else {
+        return Err(AdminWriteFailure::not_sent("invalid_request"));
+    };
     let expected_preview = preview_scheduled_at.timestamp_millis();
     let expected_open = scheduled_open_at.timestamp_millis();
     let expected_end = scheduled_end_at.timestamp_millis();
@@ -128,11 +139,14 @@ pub(crate) async fn update_admin_auction_schedule(
     let url = format!("/api/v1/admin/auctions/{auction_id}/schedule");
     let payload: ApiResponse<AdminUpdateAuctionScheduleResponse> =
         send_auction_edit(Method::PATCH, &url, &command).await?;
+    if !valid_success_code(&payload.code) {
+        return Err(AdminWriteFailure::invalid_response("auction_schedule_envelope"));
+    }
     let auction =
         decode_auction(payload.data.auction).map_err(AdminWriteFailure::invalid_response)?;
     if auction.id != auction_id
         || !matches!(auction.status.as_str(), "draft" | "preview")
-        || auction.state_version < expected_state_version
+        || auction.state_version != expected_version
         || parse_admin_time(&auction.preview_scheduled_at).map(|value| value as i64)
             != Some(expected_preview)
         || parse_admin_time(&auction.scheduled_open_at).map(|value| value as i64)
@@ -149,6 +163,9 @@ pub(crate) async fn update_admin_auction_schedule(
 pub(super) fn decode_auction_command_response(
     payload: ApiResponse<AdminAuctionLifecycleResponse>,
 ) -> Result<AdminAuctionCommandResponse, AdminWriteFailure> {
+    if !valid_success_code(&payload.code) {
+        return Err(AdminWriteFailure::invalid_response("auction_command_envelope"));
+    }
     decode_auction(command_into_auction(payload.data.auction))
         .map(auction_into_command)
         .map_err(AdminWriteFailure::invalid_response)
@@ -270,6 +287,8 @@ pub(super) fn decode_auction(value: AdminAuction) -> Result<AdminAuction, &'stat
         parse_admin_time(&value.preview_scheduled_at).ok_or("auction_preview_time")?;
     let scheduled_open_at =
         parse_admin_time(&value.scheduled_open_at).ok_or("auction_open_time")?;
+    let created_at = parse_admin_time(&value.created_at);
+    let updated_at = parse_admin_time(&value.updated_at);
     let cancellation_fields_present = value.cancelled_at.is_some()
         && value.cancelled_by.is_some()
         && value.cancelled_reason.is_some();
@@ -289,6 +308,8 @@ pub(super) fn decode_auction(value: AdminAuction) -> Result<AdminAuction, &'stat
         || !(1..=MAX_JSON_SAFE_INTEGER).contains(&value.state_version)
         || !valid_admin_time(&value.created_at)
         || !valid_admin_time(&value.updated_at)
+        || value.preview_manual_open && value.preview_opened_at.is_none()
+        || created_at.zip(updated_at).is_some_and(|(created, updated)| created > updated)
         || !valid_optional_time(value.cancelled_at.as_deref())
         || !valid_optional_text(value.cancelled_by.as_deref())
         || !valid_optional_text(value.cancelled_reason.as_deref())

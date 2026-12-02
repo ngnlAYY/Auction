@@ -6,7 +6,7 @@ use auction_web_shared::{AsyncState, AsyncStateKind, Time, t};
 use dioxus::prelude::*;
 
 use self::reason::{
-    AlertReasonDraft, AlertReasonInput, use_alert_reason_draft, valid_alert_reason_length,
+    AlertReasonDraft, AlertReasonInput, use_alert_reason_draft, valid_alert_reason,
 };
 use super::pagination::{AdminPager, use_admin_page, use_admin_pagination};
 use super::pending::{PendingCommandPanel, PendingCommands, set_if_alive, use_pending_commands};
@@ -130,7 +130,7 @@ fn AlertTable(
     let pending = use_context::<PendingCommands>();
     let mut focus_reason = use_signal(|| false);
     let on_action = use_callback(move |command: AlertCommand| {
-        if !valid_alert_reason_length(command.reason()) {
+        if !valid_alert_reason(command.reason()) {
             reason.mark_invalid();
             focus_reason.set(true);
             return;

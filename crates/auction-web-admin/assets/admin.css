@@ -2245,6 +2245,8 @@
 .admin-quick-link__icon--settlement::after {
   inset: 0.375rem;
   border-radius: 1px;
+  /* 抵消外框的 45° 旋转，让中心图形保持轴对齐方块。 */
+  transform: rotate(-45deg);
 }
 
 /* 状态：圆角方框加竖条。 */
@@ -3612,8 +3614,11 @@
   color: var(--color-status-error);
 }
 
-/* 字段校验未通过时的控件描边，与错误文本同色系。 */
-[aria-invalid="true"] {
+/* 字段校验未通过时的控件描边，与错误文本同色系；只作用于 Admin 页面外壳内的控件，
+   避免为无关元素或共享组件的既有边框改色。 */
+.admin-login-page [aria-invalid="true"],
+.admin-shell [aria-invalid="true"],
+.admin-setup [aria-invalid="true"] {
   border-color: var(--color-status-error);
 }
 

@@ -2,7 +2,9 @@
 
 use auction_contracts::{ApiResponse, PublicForumResponse, PublicForumSyncStatusResponse};
 
-use super::{invalid_response_error, response_error, send_get, valid_admin_time, valid_uuid};
+use super::{
+    invalid_response_error, response_error, send_get, valid_admin_time, valid_count, valid_uuid,
+};
 
 /// 同步启用状态与当前拍卖的安全投影；没有镜像不等于同步失败。
 #[derive(Clone, PartialEq)]
@@ -55,8 +57,8 @@ fn decode_thread(body: &str, auction_id: &str) -> Result<PublicForumResponse, St
     if !super::valid_success_code(&payload.code)
         || thread.auction_id != auction_id
         || !matches!(thread.status.as_str(), "pending" | "publishing" | "published" | "failed")
-        || thread.source_revision < 0
-        || thread.content_revision < 0
+        || !valid_count(thread.source_revision)
+        || !valid_count(thread.content_revision)
         || thread.processed_through_post_number < 2
         || !valid_admin_time(&thread.updated_at)
         || ![

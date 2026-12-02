@@ -221,7 +221,10 @@
     inset-block-start: var(--console-ticker-h);
     display: flex;
     inline-size: var(--console-sidebar-w);
+    /* 与外壳相同的 vh → dvh 渐进增强：移动端浏览器地址栏收起前 vh 大于可视高度，
+       侧栏会高过视口，底部折叠按钮落进无法滚到的区域。 */
     block-size: calc(100vh - var(--console-ticker-h));
+    block-size: calc(100dvh - var(--console-ticker-h));
     flex: 0 0 var(--console-sidebar-w);
     flex-direction: column;
     overflow-y: auto;

@@ -33,6 +33,12 @@ pub(crate) async fn fetch_admin_settlement_catalog(
     page_size: i64,
 ) -> Result<AdminSettlementCatalogPage, String> {
     super::pagination::validate(page, page_size, 100, 100_000)?;
+    // 与 TS 客户端一致：发出前校验世界闭集（all 只表示不筛选）与正的序列号。
+    if !matches!(world_id.as_str(), "all" | "main" | "isekai")
+        || sequence.is_some_and(|sequence| !(1..=MAX_JSON_SAFE_INTEGER).contains(&sequence))
+    {
+        return Err("invalid_settlement_catalog_query".to_owned());
+    }
     let mut query = url::form_urlencoded::Serializer::new(String::new());
     query.append_pair("page", &page.to_string()).append_pair("page_size", &page_size.to_string());
     if world_id != "all" {

@@ -596,6 +596,7 @@ mod origin_kind_tests {
             "seller_summary",
             "season_reminder",
             "consignment_notice",
+            "consignment_disposition",
         ] {
             assert!(valid_origin_kind(kind), "{kind} 必须被接受");
         }

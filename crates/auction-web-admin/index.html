@@ -43,6 +43,8 @@
       #main[data-app-ready] > .app-boot {
         visibility: hidden;
         opacity: 0;
+        /* 淡出期间也不再拦截指针，避免遮住刚就绪的应用。 */
+        pointer-events: none;
         transition:
           opacity 140ms ease-out,
           visibility 0s linear 140ms;
@@ -61,9 +63,12 @@
         margin-inline: auto;
         align-content: start;
         padding: max(1rem, env(safe-area-inset-top, 0px)) max(1.25rem, env(safe-area-inset-right, 0px)) max(1rem, env(safe-area-inset-bottom, 0px)) max(1.25rem, env(safe-area-inset-left, 0px));
-        overflow: hidden;
+        /* 短视口（横屏手机、分屏、大浏览器边框）里骨架会超过一屏：必须能滚动到慢加载/失败
+           提示，因此纵向可滚动且接收指针事件；就绪后本层 visibility: hidden 不再拦截交互。 */
+        overflow-x: hidden;
+        overflow-y: auto;
         background: #0e1116;
-        pointer-events: none;
+        pointer-events: auto;
         visibility: visible;
         opacity: 1;
       }
@@ -123,9 +128,10 @@
 
       .app-boot__slow {
         color: #d7dee8;
-        /* 只用透明度做视觉延迟揭示：visibility/display 隐藏会让 role=status 完全不进入
-           无障碍树，读屏在加载变慢时读不到提示。 */
+        /* 15 秒内同时隐藏视觉与无障碍树：实时区域在内容变化时才播报，仅用透明度延迟会让读屏
+           在快速加载时就浏览到“加载较慢”的误导文案。到点后与视觉一起进入无障碍树。 */
         opacity: 0;
+        visibility: hidden;
         animation: app-boot-error-reveal 0.01s linear 15s forwards;
       }
 

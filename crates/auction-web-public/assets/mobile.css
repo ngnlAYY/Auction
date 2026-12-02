@@ -223,13 +223,21 @@
     inline-size: 100%;
   }
 
-  .public-auction-bid-log-toolbar input:last-child,
   .public-auction-bid-log-toolbar label,
   .public-auction-bid-log-toolbar__error,
-  .public-fulfillment__toolbar input:last-child,
   .public-fulfillment__toolbar label,
   .public-fulfillment__toolbar-error {
     grid-column: 1 / -1;
+  }
+
+  /* 工具栏末尾固定是 .ui-pager__sr-only 播报区，输入框永远不是 :last-child；
+     只有没有“清除”按钮时（按钮紧跟输入框）搜索框才独占整行。包在 @supports 里，
+     不支持 :has() 的浏览器保留上面不受影响的标签与错误跨列规则。 */
+  @supports selector(:has(*)) {
+    .public-auction-bid-log-toolbar input[type="search"]:not(:has(+ button)),
+    .public-fulfillment__toolbar input[type="search"]:not(:has(+ button)) {
+      grid-column: 1 / -1;
+    }
   }
 
   /* 手机导航开关显示为 44px 方形图标；按钮文字保留为可访问名称，仅以字号 0 视觉隐藏。 */
@@ -800,8 +808,10 @@
     box-shadow: none;
   }
 
-  .public-auction-catalog__table thead th,
-  .public-auction-catalog__table tbody td {
+  /* 卡片的内距由行（卡片）统一提供；这组重置必须压过上面通用卡片规则的 (0,2,4)，
+     否则 catalog 单元格会再缩进一层并保留固定行高。 */
+  .public-shell table.public-auction-catalog__table > thead > tr > :is(th, td),
+  .public-shell table.public-auction-catalog__table > tbody > tr > :is(td, th) {
     block-size: auto;
     padding: 0;
     border: 0;

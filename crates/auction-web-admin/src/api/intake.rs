@@ -25,18 +25,26 @@ pub(crate) async fn add_admin_intake(
     start_price: i64,
     player_id: String,
 ) -> Result<AdminIntakeResult, AdminWriteFailure> {
-    let equipment: Option<AdminCanonicalEquipmentRequest> = if source_kind == "json" {
-        Some(
+    // 世界、来源二选一与价格区间都在发出前失败关闭：畸形路径或必然被拒的录入不应占用
+    // command_id，也不该在服务端往返后才表现为“结果未知”。
+    if !matches!(world_id.as_str(), "main" | "isekai") {
+        return Err(AdminWriteFailure::not_sent("invalid_world"));
+    }
+    let equipment: Option<AdminCanonicalEquipmentRequest> = match source_kind.as_str() {
+        "url" if !equipment_url.is_empty() => None,
+        "json" if equipment_url.is_empty() => Some(
             serde_json::from_str(&equipment_json)
                 .map_err(|error| AdminWriteFailure::not_sent(invalid_request_error(error)))?,
-        )
-    } else {
-        None
+        ),
+        _ => return Err(AdminWriteFailure::not_sent("invalid_auction_intake")),
     };
+    if !(1..=MAX_JSON_SAFE_INTEGER).contains(&start_price) {
+        return Err(AdminWriteFailure::not_sent("invalid_auction_intake"));
+    }
     let url = format!("/api/v1/admin/worlds/{world_id}/auction-intake/items");
     let command = AdminIntakeRequest {
         command_id: command_id.to_string(),
-        equipment_url: (source_kind == "url" && !equipment_url.is_empty()).then_some(equipment_url),
+        equipment_url: (source_kind == "url").then_some(equipment_url),
         source_kind: Some(source_kind),
         equipment,
         start_price,
@@ -52,6 +60,10 @@ fn decode_intake_receipt(
     payload: ApiResponse<AdminIntakeResult>,
     command: &AdminIntakeRequest,
 ) -> Result<AdminIntakeResult, AdminWriteFailure> {
+    // 录入命令是同步创建：只有 `created` 信封才表示本次新建已提交，其余码即便带数据也不得交付。
+    if payload.code != "created" {
+        return Err(AdminWriteFailure::invalid_response("intake_receipt_code"));
+    }
     let result = decode_intake_result(payload.data).map_err(AdminWriteFailure::invalid_response)?;
     if result.start_price != command.start_price
         || result.seller_player_id != command.player_id.trim()

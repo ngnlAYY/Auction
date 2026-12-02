@@ -45,6 +45,18 @@
   font: inherit;
 }
 
+/* 控件包在标签内，`font: inherit` 也会继承标签的 --text-sm；本文件未分层，其声明优先于
+   base.css mobile 层的 16px 下限，触控设备聚焦字段会重新放大。这里按同一触控断点恢复 16px。 */
+@media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
+  :is(
+      .public-consignment-account__filters,
+      .public-consignment-account__form
+    )
+    :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]) {
+    font-size: 1rem;
+  }
+}
+
 :is(
     .public-consignment-account__filters,
     .public-consignment-account__form

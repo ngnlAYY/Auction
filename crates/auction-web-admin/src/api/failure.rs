@@ -51,6 +51,7 @@ write_endpoints! {
 impl AdminWriteEndpoint {
     fn parse(label: &str) -> Option<Self> {
         match label {
+            "general" => Some(Self::General),
             "user-mutation" => Some(Self::UserMutation),
             "rename-revert" => Some(Self::RenameRevert),
             "rules-publish" => Some(Self::RulesPublish),

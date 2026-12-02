@@ -10,7 +10,12 @@ use uuid::Uuid;
 
 use super::AdminWriteFailure;
 use super::transport::WriteRequest;
-use super::{invalid_response_error, response_error, send_get, valid_safe_text};
+use super::{
+    invalid_response_error, response_error, send_get, valid_safe_text, valid_success_code,
+};
+
+/// 开关快照正文上限；异常端点不能在严格解码前把任意大体积正文读入内存。
+const MAX_RUNTIME_SWITCHES_BODY_BYTES: usize = 1 << 20;
 
 const KNOWN_SWITCHES: [&str; 7] = [
     "readiness_audit_failure_mode",
@@ -27,19 +32,28 @@ pub(crate) async fn fetch_runtime_switches() -> Result<RuntimeSwitchListResponse
     if !response.ok() {
         return Err(response_error(response).await);
     }
-    let body = response.text().await.map_err(invalid_response_error)?;
+    let body = response
+        .text_bounded(MAX_RUNTIME_SWITCHES_BODY_BYTES)
+        .await
+        .map_err(invalid_response_error)?;
     decode_runtime_switches(&body)
 }
 
 fn decode_runtime_switches(body: &str) -> Result<RuntimeSwitchListResponse, String> {
-    let payload: ApiResponse<RuntimeSwitchListResponse> =
+    let mut payload: ApiResponse<RuntimeSwitchListResponse> =
         serde_json::from_str(body).map_err(invalid_response_error)?;
+    if !valid_success_code(&payload.code) {
+        return Err(invalid_response_error("runtime_switches_envelope"));
+    }
+    // 服务端新增开关时安静降级：只丢弃本端不认识的条目。重复项仍是 wire 漂移，继续失败关闭。
+    payload.data.database_intent.retain(|item| KNOWN_SWITCHES.contains(&item.name.as_str()));
+    payload.data.admin_applied.retain(|item| KNOWN_SWITCHES.contains(&item.name.as_str()));
     let database_names =
         payload.data.database_intent.iter().map(|item| item.name.as_str()).collect::<Vec<_>>();
     let applied_names =
         payload.data.admin_applied.iter().map(|item| item.name.as_str()).collect::<Vec<_>>();
-    if !closed_subset(&database_names)
-        || !closed_subset(&applied_names)
+    if has_duplicate(&database_names)
+        || has_duplicate(&applied_names)
         || !applied_names.iter().all(|name| database_names.contains(name))
         || !database_names.contains(&"external_access_paused")
     {
@@ -48,9 +62,8 @@ fn decode_runtime_switches(body: &str) -> Result<RuntimeSwitchListResponse, Stri
     Ok(payload.data)
 }
 
-fn closed_subset(names: &[&str]) -> bool {
-    names.iter().all(|name| KNOWN_SWITCHES.contains(name))
-        && names.iter().enumerate().all(|(index, name)| !names[..index].contains(name))
+fn has_duplicate(names: &[&str]) -> bool {
+    names.iter().enumerate().any(|(index, name)| names[..index].contains(name))
 }
 
 /// 一次暂停或恢复尝试。结果未知时必须整份原样重试：命令 ID、期望版本、绝对期限与原因
@@ -135,6 +148,9 @@ fn decode_pause_receipt(
 ) -> Result<RuntimeSwitchIntentDto, AdminWriteFailure> {
     let payload: ApiResponse<AdminExternalAccessPauseResponse> =
         serde_json::from_str(body).map_err(AdminWriteFailure::invalid_response)?;
+    if !valid_success_code(&payload.code) {
+        return Err(AdminWriteFailure::invalid_response("runtime_switch_envelope"));
+    }
     validate_pause_operation(payload.data.accepted, paused)
 }
 
@@ -294,6 +310,13 @@ mod tests {
         let entries = invalid["data"]["database_intent"].as_array_mut().unwrap();
         entries.push(entries[0].clone());
         assert!(decode_runtime_switches(&invalid.to_string()).is_err());
+        // 服务端新增开关只安静跳过，不让整张卡片失败关闭。
+        let mut future: Value = serde_json::from_str(body).unwrap();
+        let entries = future["data"]["database_intent"].as_array_mut().unwrap();
+        let mut added = entries[0].clone();
+        added["name"] = json!("future_switch_enabled");
+        entries.push(added);
+        assert!(decode_runtime_switches(&future.to_string()).is_ok());
         let mut invalid: Value = serde_json::from_str(body).unwrap();
         invalid["data"]["database_intent"]
             .as_array_mut()

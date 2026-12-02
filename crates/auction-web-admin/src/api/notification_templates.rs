@@ -17,6 +17,8 @@ const MAX_TEMPLATE_BODY_BYTES: usize = 64 * 1024;
 const MAX_WATCH_BODY_BYTES: usize = 16 * 1024;
 // 镜像 auction-http 的 server/surfaces.rs 中 PUT /api/v1/admin/mail-templates/{template_key}。
 const MAX_TEMPLATE_REQUEST_BYTES: usize = 96 * 1024;
+/// 模板列表/更新响应的正文上限：所有模板正文与默认正文都计入，异常端点不能无限写入内存。
+const MAX_TEMPLATE_RESPONSE_BYTES: usize = 8 << 20;
 
 pub(crate) async fn fetch_mail_templates() -> Result<Vec<AdminMailTemplateDto>, String> {
     let response = send_get("/api/v1/admin/mail-templates").await?;
@@ -24,7 +26,7 @@ pub(crate) async fn fetch_mail_templates() -> Result<Vec<AdminMailTemplateDto>, 
         return Err(response_error(response).await);
     }
     let payload: ApiResponse<AdminMailTemplateListResponse> =
-        response.json().await.map_err(invalid_response_error)?;
+        response.json_bounded(MAX_TEMPLATE_RESPONSE_BYTES).await.map_err(invalid_response_error)?;
     let templates = payload.data.templates;
     if templates.is_empty()
         || !templates.iter().enumerate().all(|(index, template)| {
@@ -130,8 +132,10 @@ pub(crate) async fn submit_mail_template(
     let response = WriteRequest::new(&url, Method::PUT, AdminWriteEndpoint::MailTemplate)
         .send_body(&body)
         .await?;
-    let payload: ApiResponse<AdminMailTemplateUpdateResponse> =
-        response.json().await.map_err(AdminWriteFailure::invalid_response)?;
+    let payload: ApiResponse<AdminMailTemplateUpdateResponse> = response
+        .json_bounded(MAX_TEMPLATE_RESPONSE_BYTES)
+        .await
+        .map_err(AdminWriteFailure::invalid_response)?;
     let accepted = payload.data.template;
     // 重放返回的是原结果，版本恰好是期望版本加一；正文与“是否自定义”必须与命令一致。
     if !valid_template_entry(&accepted)

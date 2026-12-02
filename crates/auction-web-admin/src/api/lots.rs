@@ -39,6 +39,9 @@ pub(crate) async fn fetch_admin_lots(
     page: i64,
     page_size: i64,
 ) -> Result<AdminLotPage, String> {
+    if !valid_uuid(&auction_id) {
+        return Err("invalid_auction_id".to_owned());
+    }
     super::pagination::validate(page, page_size, 100, 100_000)?;
     let url = format!("/api/v1/admin/auctions/{auction_id}/lots?page={page}&page_size={page_size}");
     let response = send_get(&url).await?;
@@ -102,6 +105,13 @@ pub(crate) async fn update_admin_lot(
     action: AdminLotUpdateAction,
     start_price: Option<i64>,
 ) -> Result<AdminLot, AdminWriteFailure> {
+    // 路径段与版本 fence 在发出前失败关闭：畸形 lot_id 会改写请求路径，越界版本必然被拒。
+    if !valid_uuid(&lot_id) {
+        return Err(AdminWriteFailure::not_sent("invalid_lot_id"));
+    }
+    if command_id.is_nil() || !(1..=MAX_JSON_SAFE_INTEGER).contains(&expected_state_version) {
+        return Err(AdminWriteFailure::not_sent("invalid_lot_command"));
+    }
     let url = format!("/api/v1/admin/lots/{lot_id}");
     let command = AdminLotUpdateRequest {
         command_id,

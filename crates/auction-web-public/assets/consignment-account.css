@@ -20,7 +20,11 @@
   background: var(--color-surface);
 }
 
+/* 列表自绘：清掉浏览器默认的 margin-block 与项目符号，行距只由 flex 的 gap 决定
+   （与同页 dt/dd 的清零一致）。list-style 去符号后 Safari 会丢掉列表语义，
+   标记与列表项需在页面侧保留 role="list"（见 Solid 版 orders 页）。 */
 .public-consignment-account__rows {
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -64,10 +68,32 @@
   max-width: 100%;
 }
 
+/* 事实区的每项包在 div 里参与 flex 换行；默认 min-width: auto 时，
+   存放长凭据或命令串的项会把卡片撑出窄屏，因此允许收缩。 */
+.public-consignment-account__facts > div {
+  min-width: 0;
+}
+
 .public-consignment-account__facts dt {
   color: var(--color-text-muted);
 }
 
+/* 值可能是不可断的金额、阶段名或 Deposit 正文：任意位置断行，不撑破卡片。 */
 .public-consignment-account__facts dd {
   margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Deposit 正文等长文本块：保留换行、允许断词，外框与细节抽屉里的 code 片段一致。 */
+.public-consignment-account__code {
+  display: block;
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

@@ -2192,6 +2192,7 @@ consignment-displayed = 게시됨
 consignment-awaiting-deposit = 장비 도착 대기 중
 consignment-expired = 만료됨
 consignment-closed = 종료됨
+consignment-rejected = 거부됨
 
 # 一口价挂单 · 资格原因
 consignment-not-tradeable = 이 장비는 거래할 수 없습니다.

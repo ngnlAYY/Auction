@@ -3,7 +3,8 @@
 //! fence，浏览器不推导状态机，幂等与审计归服务端所有。
 
 use auction_contracts::{
-    AdminDeliveryCommandRequest, AdminDeliveryCommandResponse, AdminDeliveryListResponse,
+    ADMIN_DELIVERY_RECONCILE_FAILURE_CODES, AdminDeliveryCommandRequest,
+    AdminDeliveryCommandResponse, AdminDeliveryListResponse,
 };
 use gloo_net::http::Method;
 use uuid::Uuid;
@@ -15,8 +16,8 @@ use super::decode::{
     StrictDeliveryEnvelope, decode_delivery_command, decode_delivery_list, parse_delivery_time,
 };
 use crate::api::{
-    Delivery, DeliveryPage, invalid_response_error, pagination, response_error, send_get,
-    valid_uuid,
+    Delivery, DeliveryPage, MAX_JSON_SAFE_INTEGER, invalid_response_error, pagination,
+    response_error, send_get, valid_status, valid_trimmed_text, valid_uuid,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -131,16 +132,20 @@ pub(crate) async fn fetch_deliveries(
     page_size: i64,
 ) -> Result<DeliveryPage, String> {
     pagination::validate(page, page_size, 100, 100_000)?;
-    if !filters.validate() {
+    // status 与其他筛选一样在浏览器边界失败关闭：先裁剪，再走服务端闭集。
+    let status = status.trim();
+    if !filters.validate() || (!status.is_empty() && !valid_status(status)) {
         return Err("invalid_delivery_filter".to_owned());
     }
-    let url = delivery_list_url(&status, &filters, page, page_size);
+    let url = delivery_list_url(status, &filters, page, page_size);
     let response = send_get(&url).await?;
     if !response.ok() {
         return Err(response_error(response).await);
     }
-    let payload: StrictDeliveryEnvelope<AdminDeliveryListResponse> =
-        response.json().await.map_err(invalid_response_error)?;
+    let payload: StrictDeliveryEnvelope<AdminDeliveryListResponse> = response
+        .json_bounded(super::MAX_DELIVERY_RESPONSE_BYTES)
+        .await
+        .map_err(invalid_response_error)?;
     decode_delivery_list(payload, page, page_size)
         .map_err(|_| invalid_response_error("delivery_list"))
 }
@@ -153,6 +158,17 @@ pub(crate) async fn execute_delivery(
     external_reference: Option<String>,
     failure_code: Option<String>,
 ) -> Result<Delivery, AdminWriteFailure> {
+    // 与 delivery/mod.rs 的其它写命令一致：路径段、命令 ID、版本 fence 与动作附加字段都在
+    // 发出前失败关闭，畸形 id 不能改写目标端点，越界 fence 也不占用 command_id。
+    if !valid_uuid(&delivery_id) {
+        return Err(AdminWriteFailure::not_sent("invalid_delivery_id"));
+    }
+    if command_id.is_nil()
+        || !(1..=MAX_JSON_SAFE_INTEGER).contains(&expected_fencing_version)
+        || !valid_action_fields(action, external_reference.as_deref(), failure_code.as_deref())
+    {
+        return Err(AdminWriteFailure::not_sent("invalid_delivery_command"));
+    }
     let command = AdminDeliveryCommandRequest {
         command_id,
         expected_fencing_version,
@@ -162,8 +178,32 @@ pub(crate) async fn execute_delivery(
     };
     let url = format!("/api/v1/admin/deliveries/{delivery_id}/{}", action.path());
     let response = WriteRequest::general(&url, Method::POST).send_json(&command).await?;
-    let payload: StrictDeliveryEnvelope<AdminDeliveryCommandResponse> =
-        response.json().await.map_err(AdminWriteFailure::invalid_response)?;
+    let payload: StrictDeliveryEnvelope<AdminDeliveryCommandResponse> = response
+        .json_bounded(super::MAX_DELIVERY_RESPONSE_BYTES)
+        .await
+        .map_err(AdminWriteFailure::invalid_response)?;
     decode_delivery_command(payload, &delivery_id, action, expected_fencing_version)
         .map_err(|()| AdminWriteFailure::invalid_response("delivery_result"))
+}
+
+/// 与服务端 `normalize_action_fields` 对齐：释放/重试不带附加字段；三种 reconcile 只接受
+/// 与动作配对的结果字段，其余组合在浏览器边界失败关闭。
+fn valid_action_fields(
+    action: DeliveryAction,
+    external_reference: Option<&str>,
+    failure_code: Option<&str>,
+) -> bool {
+    match action {
+        DeliveryAction::Release | DeliveryAction::Retry | DeliveryAction::ReconcileRetry => {
+            external_reference.is_none() && failure_code.is_none()
+        }
+        DeliveryAction::ReconcileSucceeded => {
+            external_reference.is_some_and(valid_trimmed_text) && failure_code.is_none()
+        }
+        DeliveryAction::ReconcileFailed => {
+            external_reference.is_none()
+                && failure_code
+                    .is_some_and(|code| ADMIN_DELIVERY_RECONCILE_FAILURE_CODES.contains(&code))
+        }
+    }
 }

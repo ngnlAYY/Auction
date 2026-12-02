@@ -34,17 +34,16 @@ impl AdminResponse {
         Self { response, invalidation }
     }
 
-    /// 解码需要限制正文大小的投影；测试替身也使用相同的字节上限。
-    pub(super) async fn json_bounded<T: serde::de::DeserializeOwned>(
-        &self,
-        max_bytes: usize,
-    ) -> Result<T, gloo_net::Error> {
+    /// 读取有上限的正文：先按 content-length 拒绝，读取后再复核实际长度。
+    /// 只用于探针等必须防止异常端点撑爆浏览器内存的边界。
+    pub(super) async fn text_bounded(&self, max_bytes: usize) -> Result<String, gloo_net::Error> {
         #[cfg(test)]
         if let TestResponse::Json(bytes) = &self.response {
             if bytes.len() > max_bytes {
                 return Err(gloo_net::Error::GlooError("响应正文超过大小上限".to_owned()));
             }
-            return Ok(serde_json::from_slice(bytes)?);
+            return String::from_utf8(bytes.to_vec())
+                .map_err(|_| gloo_net::Error::GlooError("响应正文不是 UTF-8".to_owned()));
         }
         if self
             .headers()
@@ -58,6 +57,15 @@ impl AdminResponse {
         if body.len() > max_bytes {
             return Err(gloo_net::Error::GlooError("响应正文超过大小上限".to_owned()));
         }
+        Ok(body)
+    }
+
+    /// 解码需要限制正文大小的投影；测试替身也使用相同的字节上限。
+    pub(super) async fn json_bounded<T: serde::de::DeserializeOwned>(
+        &self,
+        max_bytes: usize,
+    ) -> Result<T, gloo_net::Error> {
+        let body = self.text_bounded(max_bytes).await?;
         Ok(serde_json::from_str(&body)?)
     }
 

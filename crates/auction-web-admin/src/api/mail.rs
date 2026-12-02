@@ -339,8 +339,6 @@ fn decode_mail_deliveries(value: &AdminMailIntakeDetail) -> Result<(), &'static 
             || !(0..=MAX_JSON_SAFE_INTEGER).contains(&delivery.fencing_version)
             || delivery.attempt_count > i32::MAX as u32
             || !delivery.reason_code.as_deref().is_none_or(|value| valid_safe_text(value, 512))
-            || (matches!(delivery.status.as_str(), "failed" | "manual_reconcile")
-                && delivery.fencing_version == 0)
             || !delivery.failure_code.as_deref().is_none_or(|value| valid_safe_text(value, 512))
             || !delivery
                 .external_reference

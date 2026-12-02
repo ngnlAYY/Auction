@@ -157,7 +157,11 @@
         <div class="app-boot__bar"></div>
         <div class="app-boot__line"></div>
         <div class="app-boot__line"></div>
-        <p class="app-boot__slow" role="status">Loading is taking longer than usual. Please wait, or refresh the page.</p>
+        <!-- 15 秒慢加载提示只由 CSS 动画揭示：纯 CSS 的显隐切换不会产生 live region 的内容变更，
+             读屏不会播报，因此这里不加 role="status"（启动期“仍在加载”由 #main 的 aria-busy 表达）。
+             运行异常横幅由 panic 钩子写入真实文本变更，保留 role="alert"。 -->
+        <p class="app-boot__slow">Loading is taking longer than usual. Please wait, or refresh the page.</p>
+
         <p class="app-boot__error" role="alert">The application encountered an error. Refresh the page to try again.</p>
       </div>
       <noscript>

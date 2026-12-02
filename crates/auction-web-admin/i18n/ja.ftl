@@ -2192,6 +2192,7 @@ consignment-displayed = 掲載中
 consignment-awaiting-deposit = 装備の送付待ち
 consignment-expired = 期限切れ
 consignment-closed = 終了
+consignment-rejected = 拒否
 
 # 一口价挂单 · 资格原因
 consignment-not-tradeable = この装備は取引できません。

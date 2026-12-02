@@ -18,24 +18,15 @@ pub(super) fn admin_auction_status_label(status: &str) -> String {
     }
 }
 
+/// 浏览器与宿主的时钟只取 `auction-time` 一处：WASM 下同样读 `Date.now()`，并自带
+/// 有限性与可表示范围检查，避免本页出现第二个时钟源。
 pub(super) fn current_time_millis() -> i64 {
-    cfg_select! {
-        target_arch = "wasm32" => js_sys::Date::new_0().get_time() as i64,
-        _ => auction_time::Timestamp::now().timestamp_millis(),
-    }
+    Timestamp::now().timestamp_millis()
 }
 
+/// wire 时间的毫秒边界与解码器共用 `parse_admin_time`，不再维护第二份解析规则。
 pub(super) fn scheduled_time_millis(value: &str) -> Option<i64> {
-    cfg_select! {
-        target_arch = "wasm32" => {
-            let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_str(value));
-            let milliseconds = date.get_time();
-            milliseconds.is_finite().then_some(milliseconds as i64)
-        }
-        _ => auction_time::Timestamp::parse_from_rfc3339(value)
-            .ok()
-            .map(auction_time::Timestamp::timestamp_millis),
-    }
+    crate::api::parse_admin_time(value).map(|milliseconds| milliseconds as i64)
 }
 
 /// 候选排期使用已经解析的 UTC，供表单校验及首次提交后原样重试。

@@ -2193,6 +2193,7 @@ consignment-displayed = Listed
 consignment-awaiting-deposit = Awaiting equipment delivery
 consignment-expired = Expired
 consignment-closed = Closed
+consignment-rejected = Rejected
 
 # 一口价挂单 · 资格原因
 consignment-not-tradeable = This equipment cannot be traded.

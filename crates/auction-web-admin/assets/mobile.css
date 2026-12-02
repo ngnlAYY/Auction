@@ -152,7 +152,8 @@
     text-align: center;
   }
 }
-/* 窄屏保留拍品表头与列结构，动作在各自百分比列内纵向排列。 */
+/* 窄屏拍品表与其他业务表一样改为逐条卡片：表头隐藏，排序改由 AdminLotMobileSort 提供，
+   卡片内的动作按钮纵向排列。 */
 @media screen and (max-width: 48rem) {
   .admin-auction-lot-table .admin-lots__actions-cell .admin-auction-actions {
     align-items: stretch;
@@ -193,7 +194,7 @@
     inline-size: 100%;
   }
 }
-/* 手机工作区：重排表外表单和动作；业务表仍沿用完整的百分比列与原始行顺序。 */
+/* 手机工作区：重排表外表单和动作；业务表由各自的窄屏卡片规则重排，行顺序保持原样。 */
 @media screen and (max-width: 48rem) {
   .admin-login-card {
     margin-block: var(--space-5);
@@ -312,7 +313,8 @@
     text-align: center;
   }
 
-  .admin-shell table :is(th, td):not([colspan]) {
+  /* 通用单元格压缩只作默认值：:where 不增加权重，下方卡片布局的 padding: 0 才能生效。 */
+  .admin-shell table :where(:is(th, td):not([colspan])) {
     padding-inline: clamp(1px, 0.6vw, var(--space-1));
     padding-block: var(--space-2);
   }

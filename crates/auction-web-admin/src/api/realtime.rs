@@ -33,7 +33,8 @@ use super::transport::AdminResponse;
 use super::transport::WriteRequest;
 use super::{
     MAX_JSON_SAFE_INTEGER, invalid_request_error, invalid_response_error, response_error,
-    valid_admin_time, valid_count, valid_safe_text, valid_trimmed_text, valid_uuid,
+    valid_admin_time, valid_count, valid_safe_text, valid_success_code, valid_trimmed_text,
+    valid_uuid,
 };
 
 /// 宿主页测试记录实际序列化后的 GET，把响应留在等待态，只观测发送时机。
@@ -302,6 +303,10 @@ fn replay_write_result(
 ) -> Result<(), AdminWriteFailure> {
     let payload: ApiResponse<StrictReplayData> =
         serde_json::from_str(body).map_err(AdminWriteFailure::invalid_response)?;
+    // 只有成功 envelope 能证明重放完成；非成功 code 按无效响应处理（结果未知、命令仍可重放）。
+    if !valid_success_code(&payload.code) || payload.message.is_empty() {
+        return Err(AdminWriteFailure::invalid_response("replay_receipt"));
+    }
     decode_replay(payload.data, failure, schema_version)
         .map_err(AdminWriteFailure::invalid_response)
 }

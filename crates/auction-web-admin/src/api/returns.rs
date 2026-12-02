@@ -8,13 +8,14 @@ use std::collections::HashSet;
 
 use auction_contracts::{
     ADMIN_SETTLEMENT_RETURN_ACTIONS, ADMIN_SETTLEMENT_RETURN_ASSET_LOCATIONS,
-    ADMIN_SETTLEMENT_RETURN_MATCH_STATES, ADMIN_SETTLEMENT_RETURN_MAX_OFFSET,
-    ADMIN_SETTLEMENT_RETURN_MAX_PAGE_SIZE, ADMIN_SETTLEMENT_RETURN_OBLIGATION_KINDS,
+    ADMIN_SETTLEMENT_RETURN_BLOCKERS, ADMIN_SETTLEMENT_RETURN_MATCH_STATES,
+    ADMIN_SETTLEMENT_RETURN_MAX_OFFSET, ADMIN_SETTLEMENT_RETURN_MAX_PAGE_SIZE,
+    ADMIN_SETTLEMENT_RETURN_OBLIGATION_KINDS, ADMIN_SETTLEMENT_RETURN_REASONS,
     ADMIN_SETTLEMENT_RETURN_STATUSES, ADMIN_SETTLEMENT_RETURN_TAKE_STATES,
     ADMIN_SETTLEMENT_RETURN_TAKE_UNKNOWN_REASONS, AdminSettlementReturnAction,
-    AdminSettlementReturnHandleAction, AdminSettlementReturnHandleRequest,
-    AdminSettlementReturnMatchState, AdminSettlementReturnRecheckRequest,
-    AdminSettlementReturnStatus, ApiResponse,
+    AdminSettlementReturnEventKind, AdminSettlementReturnHandleAction,
+    AdminSettlementReturnHandleRequest, AdminSettlementReturnMatchState,
+    AdminSettlementReturnRecheckRequest, AdminSettlementReturnStatus, ApiResponse,
 };
 pub(crate) use auction_contracts::{
     AdminSettlementReturnCommandResponse as SettlementReturnCommandResult,
@@ -333,7 +334,163 @@ fn valid_event(event: &SettlementReturnEvent) -> bool {
     valid_admin_time(&event.occurred_at)
         && event.actor_id.as_deref().is_none_or(|actor| valid_safe_text(actor, 128))
         && event.command_id.as_deref().is_none_or(valid_uuid)
-        && event.details.is_object()
+        && valid_event_details(event.event_kind, &event.details)
+}
+
+/// 事件种类专属的安全细节闭集，镜像契约 `validSettlementReturnEventDetails`：
+/// 未知键、非法类型或与种类不符的形状都让整份详情解码失败。
+fn valid_event_details(kind: AdminSettlementReturnEventKind, details: &serde_json::Value) -> bool {
+    const TAKE_OBSERVATIONS: [&str; 5] = [
+        "assets_claimable",
+        "assets_unclaimable",
+        "assets_changed",
+        "mail_missing",
+        "receipt_unproven",
+    ];
+    const TAKE_FAILURE_CODES: [&str; 5] = [
+        "settlement_return_take_conflict",
+        "settlement_return_take_unknown",
+        "settlement_return_take_not_started",
+        "settlement_return_take_failed",
+        "mail_disposition_conflict",
+    ];
+    let Some(object) = details.as_object() else { return false };
+    let matches = |expected: &[&str]| {
+        object.len() == expected.len() && expected.iter().all(|key| object.contains_key(*key))
+    };
+    let positive_integer = |key: &str| {
+        object.get(key).and_then(serde_json::Value::as_i64).is_some_and(|value| value > 0)
+    };
+    let uuid_value =
+        |key: &str| object.get(key).and_then(serde_json::Value::as_str).is_some_and(valid_uuid);
+    let in_set = |key: &str, allowed: &[&str]| {
+        object
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|value| allowed.contains(&value))
+    };
+    let is_true = |key: &str| object.get(key).and_then(serde_json::Value::as_bool) == Some(true);
+    use AdminSettlementReturnEventKind as Kind;
+    match kind {
+        Kind::Opened => {
+            (matches(&["dispatch_no", "match_state", "reason_code"])
+                && object.get("dispatch_no").is_some_and(|value| {
+                    value.is_null() || value.as_i64().is_some_and(|value| value > 0)
+                })
+                && in_set("match_state", &ADMIN_SETTLEMENT_RETURN_MATCH_STATES)
+                && in_set("reason_code", &ADMIN_SETTLEMENT_RETURN_REASONS))
+                || (matches(&["backfilled"]) && is_true("backfilled"))
+        }
+        Kind::Acknowledged | Kind::RecheckRequested | Kind::Held => matches(&[]),
+        Kind::RecheckRebound => {
+            (matches(&[
+                "delivery_id",
+                "dispatch_no",
+                "match_state",
+                "reason_code",
+                "verified_version",
+            ]) && uuid_value("delivery_id")
+                && positive_integer("dispatch_no")
+                && in_set("match_state", &ADMIN_SETTLEMENT_RETURN_MATCH_STATES)
+                && in_set("reason_code", &ADMIN_SETTLEMENT_RETURN_REASONS)
+                && positive_integer("verified_version"))
+                || (matches(&["backfill_orphan_ordering_repaired", "migration"])
+                    && object.get("migration").and_then(serde_json::Value::as_i64) == Some(123)
+                    && is_true("backfill_orphan_ordering_repaired"))
+        }
+        Kind::RecheckUnchanged => {
+            (matches(&["match_state", "reason_code"])
+                && in_set("match_state", &ADMIN_SETTLEMENT_RETURN_MATCH_STATES)
+                && in_set("reason_code", &ADMIN_SETTLEMENT_RETURN_REASONS))
+                || (matches(&["reason_code"])
+                    && object.get("reason_code").and_then(serde_json::Value::as_str)
+                        == Some("mail_not_found"))
+        }
+        Kind::TakeRequested => {
+            (matches(&["plan"]) && in_set("plan", &["resend", "hold"]))
+                || (matches(&["handover"]) && is_true("handover"))
+        }
+        Kind::TakeRetryRequested => {
+            matches(&["delivery_id", "fencing_version", "observed_case_version"])
+                && uuid_value("delivery_id")
+                && positive_integer("fencing_version")
+                && positive_integer("observed_case_version")
+        }
+        Kind::TakeActivated => {
+            (matches(&["delivery_id"]) && uuid_value("delivery_id"))
+                || (uuid_value("delivery_id")
+                    && is_true("requeued")
+                    && object.get("reason").and_then(serde_json::Value::as_str).is_some_and(
+                        |reason| {
+                            (1..=128).contains(&reason.len())
+                                && reason.bytes().all(|byte| {
+                                    byte.is_ascii_lowercase()
+                                        || byte.is_ascii_digit()
+                                        || byte == b'_'
+                                })
+                        },
+                    )
+                    && ((matches(&["delivery_id", "reason", "requeued", "restarts"])
+                        && positive_integer("restarts"))
+                        || (matches(&["delivery_id", "reason", "requeued", "sweep_retries"])
+                            && object
+                                .get("sweep_retries")
+                                .and_then(serde_json::Value::as_u64)
+                                .is_some_and(|value| value <= 8))))
+        }
+        Kind::TakeProven => {
+            let proof = |value: &serde_json::Value| {
+                matches!(
+                    value.as_str(),
+                    Some("action_removed_or_success_page" | "action_recovered_inbox_v1")
+                )
+            };
+            if matches(&["dispatch_no", "next", "proof"]) {
+                positive_integer("dispatch_no")
+                    && object.get("next").and_then(serde_json::Value::as_str) == Some("resend")
+                    && object.get("proof").is_some_and(proof)
+            } else if matches(&["next", "proof", "resend_blocked"]) {
+                object.get("next").and_then(serde_json::Value::as_str) == Some("hold")
+                    && object.get("proof").is_some_and(proof)
+                    && object.get("resend_blocked").is_some_and(|value| {
+                        value.is_null()
+                            || value.as_str().is_some_and(|blocker| {
+                                ADMIN_SETTLEMENT_RETURN_BLOCKERS.contains(&blocker)
+                            })
+                    })
+            } else {
+                false
+            }
+        }
+        Kind::TakeUnknown => {
+            matches(&["delivery_id", "failure_code"])
+                && object
+                    .get("delivery_id")
+                    .is_some_and(|value| value.is_null() || value.as_str().is_some_and(valid_uuid))
+                && in_set("failure_code", &TAKE_FAILURE_CODES)
+        }
+        Kind::TakeObserved => {
+            matches(&["delivery_id", "fencing_version", "observation", "sweep_retries"])
+                && uuid_value("delivery_id")
+                && positive_integer("fencing_version")
+                && object
+                    .get("sweep_retries")
+                    .and_then(serde_json::Value::as_u64)
+                    .is_some_and(|value| value <= 8)
+                && in_set("observation", &TAKE_OBSERVATIONS)
+        }
+        Kind::ResendAuthorized => matches(&["dispatch_no"]) && positive_integer("dispatch_no"),
+        Kind::Resent => {
+            matches(&["delivery_id", "dispatch_no"])
+                && uuid_value("delivery_id")
+                && positive_integer("dispatch_no")
+        }
+        Kind::InboxClosed => {
+            matches(&["asset_location"])
+                && object.get("asset_location").and_then(serde_json::Value::as_str)
+                    == Some("returned_in_inbox")
+        }
+    }
 }
 
 fn valid_dispatch(dispatch: &SettlementReturnDispatch) -> bool {
@@ -416,10 +573,14 @@ mod tests {
             "summary": summary_json(),
             "events": [
                 {"case_version": 1, "event_kind": "opened", "occurred_at": "2026-11-16T01:02:03Z",
-                 "actor_id": null, "command_id": null, "details": {"dispatch_no": 1}},
+                 "actor_id": null, "command_id": null,
+                 "details": {"match_state": "unbound", "reason_code": "dispatch_unknown",
+                             "dispatch_no": 1}},
                 {"case_version": 2, "event_kind": "recheck_rebound",
                  "occurred_at": "2026-11-16T01:03:03Z", "actor_id": null, "command_id": null,
-                 "details": {}}
+                 "details": {"match_state": "fulfillment_terminal",
+                             "reason_code": "returned_assets_match", "delivery_id": DELIVERY,
+                             "dispatch_no": 1, "verified_version": 1}}
             ],
             "dispatches": [
                 {"dispatch_no": 1, "delivery_id": DELIVERY, "delivery_status": "succeeded",

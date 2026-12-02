@@ -212,9 +212,13 @@ button:disabled {
   color: var(--color-danger);
 }
 
+/* 提示型反馈（被拦截的出价原因等）用强调色边框与页面其它段落区分；
+   只写 border-color 不会有任何绘制，这里给出完整边框与最小内边距。 */
 .action-feedback--notice {
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-width) solid var(--color-accent);
+  border-radius: var(--radius-sm);
   color: var(--color-text-muted);
-  border-color: var(--color-accent);
 }
 
 :focus-visible {
@@ -353,9 +357,11 @@ button:disabled {
   background: transparent;
 }
 
+/* Markdown 表格是可读文档而不是业务数据表：宽表仍按容器宽度排布，超宽内容走横向滚动入口
+   （滚动检测见 ui/components/markdown/scroll.rs，只认 auto/scroll），不静默裁剪。 */
 .shared-markdown__table-wrap {
   max-inline-size: 100%;
-  overflow-x: clip;
+  overflow-x: auto;
 }
 
 .shared-markdown table {
@@ -748,6 +754,27 @@ table {
   /* 单元格需要截断内容，焦点轮廓向内偏移以免同时被裁掉。 */
   :is(.public-shell, .admin-shell, .shared-markdown) table :is(th, td) :focus-visible {
     outline-offset: calc(-2 * var(--border-width));
+  }
+
+  /* Markdown 正文表格退出单行截断契约：契约给单元格加 nowrap 与省略号，而正文表格没有
+     悬停提示，长段落会被永久裁掉。多一层 .shared-markdown 让这两条规则的 specificity 高于
+     上面的契约（契约按 shell 匹配，正文表格总在 shell 内），只作用于正文表格；
+     业务数据表与截断文本组件不受影响。 */
+  :is(.public-shell, .admin-shell, .shared-markdown) .shared-markdown table > :is(thead, tbody, tfoot) > tr > :is(th, td):not([colspan]) {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    /* 用 break-word 而不是 anywhere：auto 布局的正文表格（规则页）不应因为
+       min-content 缩到 1 个字符而让列宽塌陷。 */
+    overflow-wrap: break-word;
+  }
+
+  :is(.public-shell, .admin-shell, .shared-markdown) .shared-markdown table :is(th, td):not([colspan]) > :is(a, span, time, code, strong, small):not([role="tooltip"]) {
+    display: inline;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    vertical-align: baseline;
   }
 }
 

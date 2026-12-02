@@ -17,7 +17,7 @@ use super::transport::AdminResponse;
 use super::transport::WriteRequest;
 use super::{
     MAX_JSON_SAFE_INTEGER, invalid_request_error, invalid_response_error, parse_admin_time,
-    response_error, send_get, valid_admin_time, valid_safe_text, valid_uuid,
+    response_error, send_get, valid_admin_time, valid_safe_text, valid_success_code, valid_uuid,
 };
 
 // 保留镜像的理由：contracts 的 `AdminUserResponse` 被 `AdminUserListItemResponse` 以
@@ -194,6 +194,9 @@ pub(crate) async fn fetch_admin_users(
     }
     let payload: ApiResponse<StrictUserList> =
         response.json().await.map_err(invalid_response_error)?;
+    if !valid_success_code(&payload.code) {
+        return Err(invalid_response_error("user_list_envelope"));
+    }
     let result = decode_user_list(payload.data).map_err(invalid_response_error)?;
     let pagination = &result.pagination;
     if !super::pagination::valid_page_echo(
@@ -378,6 +381,10 @@ fn decode_user_mutation_body(
     let (user, generated_key) = if want_key {
         let payload: ApiResponse<StrictUserDataWithKey> =
             serde_json::from_str(body).map_err(AdminWriteFailure::invalid_response)?;
+        // 非成功信封即便带完整 data 也不能交付一次性 Key 或记为已完成写入。
+        if !valid_success_code(&payload.code) {
+            return Err(AdminWriteFailure::invalid_response("user_mutation_envelope"));
+        }
         let data = payload.data;
         if !valid_generated_key(&data.generated_key) {
             return Err(AdminWriteFailure::outcome_unknown("invalid_response"));
@@ -386,6 +393,9 @@ fn decode_user_mutation_body(
     } else {
         let payload: ApiResponse<StrictUserData> =
             serde_json::from_str(body).map_err(AdminWriteFailure::invalid_response)?;
+        if !valid_success_code(&payload.code) {
+            return Err(AdminWriteFailure::invalid_response("user_mutation_envelope"));
+        }
         (payload.data.user, None)
     };
     Ok(AdminUserMutationResult {

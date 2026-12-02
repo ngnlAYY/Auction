@@ -1,5 +1,8 @@
 /* Solid Admin 挂单管理页的筛选、快照、关联 lot 与说明表单。 */
 
+/* 与其他样式表一致地先声明层顺序：本文件若先加载，surface 也不会排到 desktop/mobile 之后。 */
+@layer foundation, surface, desktop, mobile;
+
 @layer surface {
   .admin-consignment-filters,
   .admin-consignment-detail__header,
@@ -60,5 +63,57 @@
     gap: var(--space-2);
     padding-inline-start: 0;
     list-style: none;
+  }
+
+  /* 事实与证据清单没有通用 dl/ul 重置，这里补上与其它页面一致的行距、标记与缩进边界。 */
+  .admin-consignment-facts,
+  .admin-consignment-detail__facts {
+    display: grid;
+    gap: var(--space-2);
+    margin: 0;
+  }
+
+  .admin-consignment-facts > div,
+  .admin-consignment-detail__facts > div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-3);
+  }
+
+  .admin-consignment-facts dt,
+  .admin-consignment-detail__facts dt {
+    color: var(--color-text-muted);
+    font-size: var(--admin-text-label);
+  }
+
+  .admin-consignment-facts dd,
+  .admin-consignment-detail__facts dd {
+    margin: 0;
+    min-inline-size: 0;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .admin-consignment-detail__evidence-list {
+    display: grid;
+    gap: var(--space-2);
+    margin: 0;
+    padding-inline-start: 0;
+    list-style: none;
+  }
+
+  .admin-consignment-detail__evidence-item {
+    display: grid;
+    gap: var(--space-1);
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .admin-consignment-detail__evidence-pager {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2);
   }
 }

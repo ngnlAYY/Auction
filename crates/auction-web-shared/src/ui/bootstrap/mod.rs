@@ -133,6 +133,15 @@ fn show_panic_banner() {
         let _ = root.remove_attribute("data-app-ready");
         let _ = root.set_attribute("aria-busy", "false");
     }
+
+    // 横幅的显隐由 CSS 依据失败标记切换，而单纯把 display 从 none 改回 block 并不保证被
+    // 读屏当作内容变更。写入标记后重新插入同一段文案，让 role="alert" 收到一次真实的内容
+    // 变更再播报；文案本身（语言就绪时已同步的译文或入口英文提示）保持不变。
+    if let Ok(Some(banner)) = document.query_selector("#main > .app-boot > .app-boot__error")
+        && let Some(text) = banner.text_content()
+    {
+        banner.set_text_content(Some(&text));
+    }
 }
 
 #[cfg(test)]
