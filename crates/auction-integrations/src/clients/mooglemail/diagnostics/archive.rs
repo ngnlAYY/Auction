@@ -194,17 +194,27 @@ impl MailDiagnosticRecorder for MoogleMailDiagnosticArchive {
         body: Option<&[u8]>,
         outcome: MailDiagnosticOutcome,
     ) -> MailDiagnosticFuture<'_, MailDiagnosticReceipt> {
-        let prepared = self.prepare_response(context, status, body);
+        // 超大正文先在调用线程按长度拒绝，避免为注定失败的输入复制整份正文。
+        if body.is_some_and(|bytes| bytes.len() > payload::MAX_PAYLOAD) {
+            return Box::pin(async {
+                Err::<MailDiagnosticReceipt, _>(MailDiagnosticError::PayloadTooLarge)
+            });
+        }
+        let body = body.map(<[u8]>::to_vec);
         let archive = self.clone();
         Box::pin(async move {
-            let prepared = prepared?;
-            tokio::task::spawn_blocking(move || archive.retain_blocking(prepared, outcome))
-                .await
-                .map_err(safe_diagnostics::error_map(
-                    "mooglemail_diagnostics",
-                    "retain_response_join",
-                    || MailDiagnosticError::Io,
-                ))?
+            // 序列化、摘要与 AES 封装都是 CPU/分配工作：放进阻塞线程，调用方的证据预算
+            // 才能同时约束准备与落盘，而不是只约束磁盘写入。
+            tokio::task::spawn_blocking(move || {
+                let prepared = archive.prepare_response(context, status, body.as_deref())?;
+                archive.retain_blocking(prepared, outcome)
+            })
+            .await
+            .map_err(safe_diagnostics::error_map(
+                "mooglemail_diagnostics",
+                "retain_response_join",
+                || MailDiagnosticError::Io,
+            ))?
         })
     }
 

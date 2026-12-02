@@ -36,13 +36,14 @@ pub(super) struct SensitiveBytes(pub(super) Vec<u8>);
 
 impl Drop for SensitiveBytes {
     fn drop(&mut self) {
-        self.0.fill(0);
+        // 普通 fill(0) 在释放前可能被优化成死存储；复用 volatile 清零。
+        crate::clients::mooglemail::wipe_bytes(&mut self.0);
     }
 }
 
 pub(super) fn clear_string(value: &mut String) {
     let mut bytes = std::mem::take(value).into_bytes();
-    bytes.fill(0);
+    crate::clients::mooglemail::wipe_bytes(&mut bytes);
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -191,7 +192,22 @@ pub fn parsed_message(message: &MailMessage) -> Result<SensitiveBytes, MailDiagn
             ))?;
         value.attachments.push((attachment.external_equipment_id.clone(), key));
     }
-    let mut encoded = SensitiveBytes(Vec::with_capacity(message.body.len().min(MAX_PAYLOAD)));
+    // JSON 包装（键名、转义与附件键）一定大于原始正文字节；预留头部与转义余量，
+    // 避免常规写入扩容时把已含明文的旧缓冲释放而不清零。
+    let overhead = 512_usize
+        .saturating_add(value.sender.len())
+        .saturating_add(value.subject.len())
+        .saturating_add(
+            value
+                .attachments
+                .iter()
+                .map(|(external_id, key)| {
+                    external_id.len().saturating_add(key.len()).saturating_add(8)
+                })
+                .sum::<usize>(),
+        );
+    let capacity = message.body.len().saturating_add(overhead).min(MAX_PAYLOAD);
+    let mut encoded = SensitiveBytes(Vec::with_capacity(capacity));
     if let Err(error) = serde_json::to_writer(&mut LimitedPayloadWriter(&mut encoded.0), &value) {
         return Err(if error.is_io() {
             MailDiagnosticError::PayloadTooLarge

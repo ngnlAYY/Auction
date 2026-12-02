@@ -161,8 +161,15 @@ impl ConsignmentDetailObservation {
             .and_then(|count| u32::try_from(count).ok());
         let has_assets =
             !self.items.is_empty() || self.credits.unwrap_or(0) > 0 || self.cod.unwrap_or(0) > 0;
+        // 与 `frozen_manifest` 同一组未判门：资产数读不出、重复 EID、名单不一致时，
+        // `claimable == has_assets` 可能碰巧成立；此时必须留空，不能把未证明的结论
+        // 持久化并展示给管理员。
         let takeable = (self.actions_proven
             && !self.unknown_attachment
+            && !self.asset_count_unknown
+            && !self.duplicate_raw_eid
+            && !self.canonical_alias_ambiguous
+            && self.list_detail_consistent
             && self.claimable == has_assets
             && self.mail_state == Some(1))
         .then_some(self.claimable);

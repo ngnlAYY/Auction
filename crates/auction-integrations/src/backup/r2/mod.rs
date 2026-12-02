@@ -13,6 +13,11 @@ mod verify;
 
 pub use model::{BackupObject, BackupObjectStatus, BackupStoreError};
 
+/// 单次请求超时。
+const ATTEMPT_TIMEOUT_SECONDS: u64 = 300;
+/// 重试次数；与 `ATTEMPT_TIMEOUT_SECONDS` 一起决定重试预算。
+const MAX_RETRIES: usize = 2;
+
 /// 备份专用 S3 客户端；单次请求和重试均有界，调用方另施加整次运行预算。
 pub struct R2BackupStore {
     store: AmazonS3,
@@ -26,14 +31,16 @@ impl R2BackupStore {
         access_key: &str,
         secret: &str,
     ) -> Result<Self, BackupStoreError> {
-        if access_key.is_empty() || secret.is_empty() {
+        if endpoint.is_empty() || bucket.is_empty() || access_key.is_empty() || secret.is_empty() {
             return Err(BackupStoreError::Configuration);
         }
         let _ = rustls::crypto::ring::default_provider().install_default();
         let options = ClientOptions::new()
             .with_allow_http(false)
             .with_connect_timeout(Duration::from_secs(10))
-            .with_timeout(Duration::from_secs(300));
+            .with_timeout(Duration::from_secs(ATTEMPT_TIMEOUT_SECONDS));
+        // 重试预算从操作开始计时：必须至少覆盖一次超时尝试加两次重试，
+        // 否则慢/挂起的请求耗尽单次超时后根本没机会重试。
         let store = AmazonS3Builder::new()
             .with_endpoint(endpoint)
             .with_bucket_name(bucket)
@@ -44,8 +51,10 @@ impl R2BackupStore {
             .with_conditional_put(S3ConditionalPut::ETagMatch)
             .with_client_options(options)
             .with_retry(RetryConfig {
-                max_retries: 2,
-                retry_timeout: Duration::from_secs(30),
+                max_retries: MAX_RETRIES,
+                retry_timeout: Duration::from_secs(
+                    ATTEMPT_TIMEOUT_SECONDS * (MAX_RETRIES as u64 + 1),
+                ),
                 ..Default::default()
             })
             .build()

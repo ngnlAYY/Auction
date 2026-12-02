@@ -37,21 +37,20 @@ impl EhentaiClient {
             {
                 continue;
             }
-            let Some(reference) = element.value().attr("href") else {
-                continue;
-            };
-            if let Some(published) =
-                self.topic_from_reference(board_url, reference, board_id, operation)
-            {
-                // 不能取第一个结果后新建或更新。
-                if matched
-                    .as_ref()
-                    .is_some_and(|previous| previous.thread_id != published.thread_id)
-                {
-                    return Err(EhentaiError::protocol(operation, false));
-                }
-                matched = Some(published);
+            // 精确标题命中却解析不出引用（缺 href、跨源、错版面、损坏标识）意味着
+            // 无法证明同名主题唯一；必须失败关闭，不能当作“不存在”去新建重复主题。
+            let reference = element
+                .value()
+                .attr("href")
+                .ok_or_else(|| EhentaiError::protocol(operation, false))?;
+            let published = self
+                .topic_from_reference(board_url, reference, board_id, operation)
+                .ok_or_else(|| EhentaiError::protocol(operation, false))?;
+            // 不能取第一个结果后新建或更新。
+            if matched.as_ref().is_some_and(|previous| previous.thread_id != published.thread_id) {
+                return Err(EhentaiError::protocol(operation, false));
             }
+            matched = Some(published);
         }
         Ok(matched)
     }

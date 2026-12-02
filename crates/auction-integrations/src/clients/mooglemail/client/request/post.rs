@@ -8,7 +8,8 @@ use reqwest::{StatusCode, header};
 
 use super::super::reads::WriteBarrier;
 use super::super::security::{
-    is_html_content_type, is_session_expired, is_state_lock_limited, post_allowed,
+    is_hentaiverse_battle_response, is_html_content_type, is_session_expired,
+    is_state_lock_limited, post_allowed,
 };
 use super::super::{MoogleMailClient, USER_AGENT};
 use super::body::{DiagnosticResponse, SensitiveBytes};
@@ -281,6 +282,18 @@ impl MoogleMailClient {
                 .body
                 .as_deref()
                 .ok_or_else(|| self.write_unknown(operation, target.world))?;
+            // 写入路径同样要识别战斗页：POST 已发出，战斗页不能证明写入是否执行，结果保持未知；
+            // 但必须打开账号忙窗口，让后续请求退避，而不是在战斗中继续发，也绝不自动重发。
+            if is_hentaiverse_battle_response(body) {
+                mail_signal(
+                    self.external_metrics.as_ref(),
+                    target.world,
+                    operation,
+                    auction_application::external_metrics::MailSignal::AccountBusy,
+                );
+                self.account_busy.record_busy(target.world, std::time::Instant::now());
+                return Err(self.write_unknown(operation, target.world));
+            }
             // 状态锁限流正文不能证明远端未执行写入：只单独计数留痕，结果分类仍交给调用方的
             // 页面证明，无法证明时保持写入未知，绝不自动重发。
             let state_lock_limited = is_state_lock_limited(body);

@@ -81,20 +81,21 @@ impl PreparedForumPm for PreparedPm {
             }
             let write_started = operation.write_started();
             let failure_category = result.as_ref().err().map(|error| forum_pm_category(*error));
-            let result = result
-                .map_err(|diagnostic_cause| {
+            // 未越过 POST 的失败仍是确定未发送：保留 RateLimited/Unavailable 等已知分类，
+            // 调用方才敢延期重试；只有 POST 之后的失败才只能按结果未知处理。
+            let result = match result {
+                Ok(receipt) => receipt.ok_or(ForumPmError::OutcomeUnknown),
+                Err(error) if write_started => {
                     safe_diagnostics::warn(
                         "forum_pm",
                         "send_unknown",
-                        safe_diagnostics::project(&diagnostic_cause),
-                        DiagnosticContext {
-                            write_started: Some(write_started),
-                            ..Default::default()
-                        },
+                        safe_diagnostics::project(&error),
+                        DiagnosticContext { write_started: Some(true), ..Default::default() },
                     );
-                    ForumPmError::OutcomeUnknown
-                })
-                .and_then(|receipt| receipt.ok_or(ForumPmError::OutcomeUnknown));
+                    Err(ForumPmError::OutcomeUnknown)
+                }
+                Err(error) => Err(error),
+            };
             if result.is_ok() {
                 operation.finish(
                     auction_application::external_metrics::ForumPmOutcome::Proved,

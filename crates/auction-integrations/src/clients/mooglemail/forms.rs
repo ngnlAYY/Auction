@@ -266,8 +266,6 @@ fn clear_string(value: &mut String) {
 }
 
 pub(super) fn valid_body(value: &str) -> bool {
-    value.len() <= MAX_BODY_BYTES
-        && !value
-            .chars()
-            .any(|character| character.is_control() && !matches!(character, '\n' | '\r' | '\t'))
+    // 字符规则复用解析侧实现，出站只额外施加更严格的 64 KiB 尺寸上限。
+    value.len() <= MAX_BODY_BYTES && super::parser::message_body_characters_allowed(value)
 }

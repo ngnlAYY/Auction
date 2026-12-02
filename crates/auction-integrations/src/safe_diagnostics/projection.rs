@@ -32,7 +32,10 @@ macro_rules! fixed_projection {
 fixed_projection!(TIMEOUT; tokio::time::error::Elapsed);
 fixed_projection!(TASK_JOIN; tokio::task::JoinError);
 fixed_projection!(IO_ERROR; std::io::Error, std::fs::TryLockError);
-fixed_projection!(CRYPTOGRAPHIC_ERROR; ring::error::Unspecified, ring::error::KeyRejected);
+fixed_projection!(CRYPTOGRAPHIC_ERROR;
+    ring::error::Unspecified, ring::error::KeyRejected,
+    auction_application::consignment::DispositionProofSignatureError,
+);
 fixed_projection!(SERIALIZATION_FAILED; serde_json::Error);
 fixed_projection!(RESPONSE_PARSE_ERROR;
     std::str::Utf8Error, std::string::FromUtf8Error, std::num::ParseIntError,

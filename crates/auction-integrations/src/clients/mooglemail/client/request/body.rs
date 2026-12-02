@@ -31,11 +31,14 @@ impl MoogleMailClient {
                 )
             }
         };
+        // Content-Length 可能缺失、少报或撒谎；只用受约束的提示预留，避免敌意长度放大单次分配。
+        const CAPACITY_HINT_BYTES: usize = 64 * 1024;
         let capacity = response
             .content_length()
             .and_then(|length| usize::try_from(length).ok())
             .unwrap_or_default()
-            .min(self.maximum_response_bytes);
+            .min(self.maximum_response_bytes)
+            .min(CAPACITY_HINT_BYTES);
         time::timeout(self.request_timeout, async {
             // 有界预留减少敏感正文扩容复制；失败或取消清理半截正文，诊断仅保留完整响应。
             let mut body = SensitiveBytes(Vec::with_capacity(capacity));

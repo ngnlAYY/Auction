@@ -38,6 +38,8 @@ struct QueuedRead {
     request: reqwest::Request,
     in_flight: OperationLockGuard,
     probes_account: bool,
+    /// 发出前捕获的忙碌代次；成功只能结束同一代次的忙碌期。
+    busy_generation: u64,
 }
 
 impl MoogleMailClient {
@@ -90,6 +92,31 @@ impl MoogleMailClient {
             safe_diagnostics::info("mooglemail_read", "read_transaction", projection, context);
         } else {
             safe_diagnostics::warn("mooglemail_read", "read_transaction", projection, context);
+        }
+        error
+    }
+
+    /// 排队阶段失败的收尾：尚未发出网络请求，没有任何远端响应可留证。用空正文调用
+    /// `diagnose_http` 会占掉同一忙碌期唯一的战斗页证据名额，并被计为可重复的传输失败；
+    /// 这里只记脱敏诊断。
+    fn report_queued_failure(
+        &self,
+        target: &MoogleMailTarget,
+        mut error: MoogleMailError,
+    ) -> MoogleMailError {
+        let projection = safe_diagnostics::project(&error);
+        let context = DiagnosticContext {
+            world: diagnostic_world(target.world.as_str()),
+            ..Default::default()
+        };
+        // 账号忙是正常退避信号，不应在运维告警里表现为 WARN。
+        if error.category.as_str() == "account_busy" {
+            // 熔断拒绝没有正文可留证：与同一忙碌期重复战斗页一样标为证据已抑制，
+            // 不能落成“未采集”而让人误以为留证链路失效。
+            error.evidence_status = "suppressed";
+            safe_diagnostics::info("mooglemail_read", "queue_transaction", projection, context);
+        } else {
+            safe_diagnostics::warn("mooglemail_read", "queue_transaction", projection, context);
         }
         error
     }
@@ -155,15 +182,6 @@ impl MoogleMailClient {
         // 门不等待前一请求完成：慢响应期间已取得令牌的请求在在途锁上排队。按同一档位排队，
         // 前台读取插到已排队的后台读取之前；owner 复核在取得锁之后，贴近真实发出时刻。
         let in_flight = self.in_flight.lock(class).await;
-        // 排队期间前一请求可能已打开账号忙窗口：发出网络前复核，并在此才占用唯一的探测额度。
-        let permitted = if probes_account {
-            self.account_busy.permits_read(target.world, std::time::Instant::now())
-        } else {
-            self.account_busy.permits_unprobed_read(target.world, std::time::Instant::now())
-        };
-        if !permitted {
-            return Err(self.account_busy_error(target.operation, target.world));
-        }
 
         let mut cookie_header =
             header::HeaderValue::from_str(cookie.expose()).map_err(|diagnostic_cause| {
@@ -225,7 +243,19 @@ impl MoogleMailClient {
                 false,
             ));
         }
-        Ok(QueuedRead { request, in_flight, probes_account })
+        // 直到所有发出前的本地检查都通过才占用唯一的探测额度：这些检查失败时没有
+        // 发出任何网络请求，不能白白耗掉整个退避窗口的探测机会。
+        let permitted = if probes_account {
+            self.account_busy.permits_read(target.world, std::time::Instant::now())
+        } else {
+            self.account_busy.permits_unprobed_read(target.world, std::time::Instant::now())
+        };
+        if !permitted {
+            return Err(self.account_busy_error(target.operation, target.world));
+        }
+        // 在发出前捕获代次：排队期间出现的新战斗页属于更新的忙碌期，本次成功不得清除它。
+        let busy_generation = self.account_busy.generation(target.world);
+        Ok(QueuedRead { request, in_flight, probes_account, busy_generation })
     }
 
     /// 发出请求、读完正文并分类结果；在途锁持有到正文读完（或客户端超时）且账号忙分类完成。调用方
@@ -237,7 +267,7 @@ impl MoogleMailClient {
         cookie: &MoogleMailCookie,
         diagnostic: &mut DiagnosticResponse,
     ) -> Result<Vec<u8>, MoogleMailError> {
-        let QueuedRead { request, in_flight, probes_account } = queued;
+        let QueuedRead { request, in_flight, probes_account, busy_generation } = queued;
         let request_metrics = MailRequestGuard::start(
             std::sync::Arc::clone(&self.external_metrics),
             target.world,
@@ -316,8 +346,11 @@ impl MoogleMailClient {
                     auction_application::external_metrics::MailSignal::AccountBusy,
                 );
                 // 熔断只升级请求退避；凭据仍有效，业务结果仍由调用方按临时错误处理。
+                // 候选凭据检查不代表当前账号，其战斗页不能打开/延长当前账号的忙碌窗口。
                 // 在途锁随本异步块结束才释放，排队请求取得锁后的复核一定能看到这个窗口。
-                self.account_busy.record_busy(target.world, std::time::Instant::now());
+                if probes_account {
+                    self.account_busy.record_busy(target.world, std::time::Instant::now());
+                }
                 return Err(self.account_busy_error(target.operation, target.world));
             }
             // 物理请求已结束且熔断状态已按本次响应更新；后续分类与 owner 复核不占用在途锁。
@@ -389,7 +422,7 @@ impl MoogleMailClient {
             // 只有能代表当前账号的读取才结束忙碌期；候选凭据可能属于另一账号，成功不能证明
             // 当前账号已退出战斗。
             if probes_account {
-                self.account_busy.record_success(target.world);
+                self.account_busy.record_success(target.world, busy_generation);
             }
             diagnostic.body.take().ok_or_else(|| self.protocol(target))
         }

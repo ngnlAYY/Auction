@@ -78,6 +78,28 @@ impl MoogleMailEvidenceBudget {
     }
 }
 
+impl MoogleMailEvidenceBudget {
+    /// 留证失败或超时后释放已占用的名额：配额只统计真正保存成功的样本，失败的尝试
+    /// 不能把整个窗口耗光。窗口已过期时无需处理。
+    pub(crate) fn release(
+        &self,
+        stage: MailDiagnosticStage,
+        error: &MoogleMailError,
+        now: Instant,
+    ) {
+        if !repeatable_read_failure(error) {
+            return;
+        }
+        let mut classes = self.classes();
+        let key = (error.world, error.operation, stage_label(stage), error.category.as_str());
+        if let Some(window) = classes.get_mut(&key)
+            && now.saturating_duration_since(window.started_at) < WINDOW
+        {
+            window.retained = window.retained.saturating_sub(1);
+        }
+    }
+}
+
 fn stage_label(stage: MailDiagnosticStage) -> &'static str {
     match stage {
         MailDiagnosticStage::Transport => "transport",
@@ -88,7 +110,9 @@ fn stage_label(stage: MailDiagnosticStage) -> &'static str {
 
 /// 只有尚未外写、会在故障期间反复出现的读取失败进入配额。
 fn repeatable_read_failure(error: &MoogleMailError) -> bool {
-    !error.write_started()
+    // 身份读取是人工对账的直接依据：即使是协议漂移等可重复分类也不能被配额压掉。
+    error.operation != MoogleMailOperation::Identity
+        && !error.write_started()
         && matches!(
             error.category,
             MoogleMailErrorCategory::ProtocolDrift

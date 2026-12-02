@@ -55,7 +55,19 @@ impl MoogleMailClient {
             return Ok((key, Arc::clone(scope)));
         }
         if scopes.len() >= MAX_SCOPES {
-            return Err(read_unavailable(world));
+            // 表满时先回收已过复用窗口且无人持有的条目：只靠后台清理会让合法的
+            // 凭据/世界/代次轮换在最长两分钟内持续以可重试错误失败。
+            let idle = scopes.iter().find_map(|(key, scope)| {
+                let state = scope.state.lock().ok()?;
+                (Arc::strong_count(scope) == 1 && state.touched.elapsed() >= REUSE_WINDOW)
+                    .then_some(*key)
+            });
+            match idle {
+                Some(key) => {
+                    scopes.remove(&key);
+                }
+                None => return Err(read_unavailable(world)),
+            }
         }
         let scope = Arc::new(ReadScope {
             state: StdMutex::new(ScopeState { current: None, touched: Instant::now() }),
@@ -227,23 +239,31 @@ impl MoogleMailClient {
                         round.check(&cookie, target.world)?;
                         let mut body = request::SensitiveBytes(client.get(&target, &cookie).await?);
                         client.check_read_round(&cookie, &round).await?;
-                        let bytes = match Arc::clone(&client.reads.bytes)
-                            .try_acquire_many_owned(body.0.capacity() as u32)
-                        {
-                            Ok(bytes) => bytes,
-                            Err(diagnostic_cause) => {
-                                safe_diagnostics::warn(
-                                    "mooglemail_read",
-                                    "reserve_response_bytes",
-                                    safe_diagnostics::project(&diagnostic_cause),
-                                    DiagnosticContext {
-                                        world: diagnostic_world(target.world.as_str()),
-                                        ..Default::default()
-                                    },
-                                );
+                        // 按实际持有容量计费：容量可能高于长度，但上限受 8 MiB 配置约束，
+                        // 收缩或复制会多一次分配且把未清零旧缓冲留给分配器。
+                        let capacity = body.0.capacity();
+                        // 空响应体没有任何字节可计费；0 字节申请会被信号量判为非法。
+                        let bytes = if capacity == 0 {
+                            None
+                        } else {
+                            match Arc::clone(&client.reads.bytes)
+                                .try_acquire_many_owned(capacity as u32)
+                            {
+                                Ok(bytes) => Some(bytes),
+                                Err(diagnostic_cause) => {
+                                    safe_diagnostics::warn(
+                                        "mooglemail_read",
+                                        "reserve_response_bytes",
+                                        safe_diagnostics::project(&diagnostic_cause),
+                                        DiagnosticContext {
+                                            world: diagnostic_world(target.world.as_str()),
+                                            ..Default::default()
+                                        },
+                                    );
 
-                                body.0.fill(0);
-                                return Err(read_unavailable(target.world));
+                                    body.0.fill(0);
+                                    return Err(read_unavailable(target.world));
+                                }
                             }
                         };
                         Ok(Arc::new(MoogleMailReadDocument {

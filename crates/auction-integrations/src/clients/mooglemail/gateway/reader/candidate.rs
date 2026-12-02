@@ -36,7 +36,10 @@ impl CandidateProbe {
     /// 发出探测并确认余额页结构；成功不结束当前账号的忙碌期，余额不是身份证据，结果不保留。
     /// 调用方应在独立任务中执行：放弃等待不影响已发出的请求走完并持有在途锁到远端回应或客户端超时。
     pub(crate) async fn send(self) -> Result<(), MoogleMailError> {
-        let body = self.read.send().await?;
-        self.parser.parse_balance(&body, self.world, Timestamp::now()).map(|_| ())
+        let mut body = self.read.send().await?;
+        // 余额页可能含账号内容；解析后（包括失败）都必须清零，不能把明文留给分配器复用。
+        let parsed = self.parser.parse_balance(&body, self.world, Timestamp::now());
+        crate::clients::mooglemail::wipe_bytes(&mut body);
+        parsed.map(|_| ())
     }
 }

@@ -39,7 +39,19 @@ impl MoogleMailGateway {
             let document = match self.client.get(&target, session.cookie()).await {
                 Ok(document) => document,
                 Err(error) if error.category == MoogleMailErrorCategory::SessionExpired => {
-                    session.invalidate_current().await?;
+                    // 已确认的远程失效仍要回写；回写失败只记录，不能把原始登录失效错误
+                    // 替换成凭据不可用，否则调用方会按配置问题处理。
+                    if let Err(diagnostic_cause) = session.invalidate_current().await {
+                        safe_diagnostics::warn(
+                            "mooglemail_read",
+                            "returned_invalidate_session",
+                            safe_diagnostics::project(&diagnostic_cause),
+                            DiagnosticContext {
+                                world: diagnostic_world(world.as_str()),
+                                ..Default::default()
+                            },
+                        );
+                    }
                     return Err(error);
                 }
                 Err(error) => return Err(error),

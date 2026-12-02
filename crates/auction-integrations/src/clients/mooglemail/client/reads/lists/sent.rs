@@ -9,7 +9,7 @@ use auction_time::Timestamp;
 
 use super::super::MoogleMailReadRound;
 use super::super::scope::read_unavailable;
-use super::{MoogleMailSentList, MoogleMailSentPrefix, validate_pages};
+use super::{ListBytes, MoogleMailSentList, MoogleMailSentPrefix, validate_pages};
 use crate::clients::mooglemail::client::MoogleMailClient;
 use crate::clients::mooglemail::parser::{MoogleMailParser, MoogleMailSentSummary};
 use crate::clients::mooglemail::{
@@ -133,7 +133,7 @@ impl MoogleMailClient {
     ) -> Result<Arc<MoogleMailSentList>, MoogleMailError> {
         let world = round.key.world;
         self.check_read_round(cookie, round).await?;
-        validate_pages(maximum_pages, world)?;
+        validate_pages(maximum_pages, world, MoogleMailOperation::Sent)?;
         let cell = {
             let mut cells = round.epoch.lists.sent.lock().map_err(|diagnostic_cause| {
                 safe_diagnostics::warn(
@@ -158,7 +158,7 @@ impl MoogleMailClient {
                 let mut seen = HashSet::new();
                 let mut pages_scanned = 0;
                 let mut complete = false;
-                let mut bytes = self.retain_list_bytes(0, world)?;
+                let mut bytes = ListBytes::default();
                 for page in 0..maximum_pages {
                     let target = self.sent_page(world, page)?;
                     let document = self.get_in_round(&target, cookie, round).await?;
@@ -181,12 +181,13 @@ impl MoogleMailClient {
                         .sum::<usize>();
                     summaries.extend(parsed.summaries);
                     // 逐页计费，不能先积累整箱摘要后才检查内存上限。
-                    bytes.merge(self.retain_list_bytes(
+                    bytes.reserve(
+                        self,
                         payload_bytes
                             + (summaries.capacity() - previous_capacity)
                                 * size_of::<MoogleMailSentSummary>(),
                         world,
-                    )?);
+                    )?;
                     pages_scanned += 1;
                     if !parsed.has_next_page {
                         complete = true;
@@ -221,10 +222,10 @@ impl MoogleMailClient {
     ) -> Result<Arc<MoogleMailSentPrefix>, MoogleMailError> {
         let world = round.key.world;
         self.check_read_round(cookie, round).await?;
-        validate_pages(maximum_pages, world)?;
+        validate_pages(maximum_pages, world, MoogleMailOperation::Sent)?;
         let mut summaries = Vec::new();
         let mut seen = HashSet::new();
-        let mut bytes = self.retain_list_bytes(0, world)?;
+        let mut bytes = ListBytes::default();
         let mut boundary = None;
         let mut anchor_sent_at = None;
         let mut bounded = false;
@@ -260,12 +261,13 @@ impl MoogleMailClient {
                 }
                 summaries.push(summary);
             }
-            bytes.merge(self.retain_list_bytes(
+            bytes.reserve(
+                self,
                 payload_bytes
                     + (summaries.capacity() - previous_capacity)
                         * size_of::<MoogleMailSentSummary>(),
                 world,
-            )?);
+            )?;
             if stopped {
                 bounded = true;
                 break;
@@ -293,14 +295,14 @@ impl MoogleMailClient {
     ) -> Result<Arc<MoogleMailSentPrefix>, SentPrefixFailure> {
         let world = round.key.world;
         self.check_read_round(cookie, round).await?;
-        validate_pages(maximum_pages, world)?;
+        validate_pages(maximum_pages, world, MoogleMailOperation::Sent)?;
         if !anchor.validate() || anchor.observed_at.is_none() {
             return Err(SentPrefixFailure::premise(world, MailScanReason::InvalidCheckpoint));
         }
         let mut scan = SentPrefixState::new(anchor)
             .map_err(|reason| SentPrefixFailure::premise(world, reason))?;
         let mut summaries = Vec::new();
-        let mut bytes = self.retain_list_bytes(0, world)?;
+        let mut bytes = ListBytes::default();
         let mut page_limit_reached = false;
         for page in 0..maximum_pages {
             let target = self.sent_page(world, page)?;
@@ -323,20 +325,21 @@ impl MoogleMailClient {
                         + summary.subject.capacity()
                 })
                 .sum::<usize>();
-            for summary in &parsed.summaries {
+            for summary in parsed.summaries {
                 scan.observe(&summary.external_mail_id, summary.sent_at)
                     .map_err(|reason| SentPrefixFailure::premise(world, reason))?;
                 // 锚点后只保留同分钟行；更旧行仍用于顺序校验但不进入覆盖结果。
                 if !scan.anchor_found || summary.sent_at >= scan.anchor_at {
-                    summaries.push(summary.clone());
+                    summaries.push(summary);
                 }
             }
-            bytes.merge(self.retain_list_bytes(
+            bytes.reserve(
+                self,
                 payload_bytes
                     + (summaries.capacity() - previous_capacity)
                         * size_of::<MoogleMailSentSummary>(),
                 world,
-            )?);
+            )?;
             if scan.anchor_found {
                 // 锚点后同分钟的行可能跨页；必须继续到看到严格更早分钟或真实末页。
                 if scan.older_seen || !parsed.has_next_page {

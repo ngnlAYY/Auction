@@ -8,10 +8,11 @@ use scraper::Html;
 
 use super::{
     MoogleMailActionState, MoogleMailMessage, MoogleMailParser, MoogleMailSummary,
-    action_proof_error, detail_error, has_result_message, parse_detail_actions,
-    parse_detail_asset_manifest, parse_detail_assets, parse_detail_fields,
-    parse_terminal_empty_detail, parse_token, prove_returned_take_receipts,
-    prove_take_identity_and_receipts, read_selector, unique_element, valid_message_body,
+    RETURNED_SUFFIX_END, RETURNED_SUFFIX_PREFIX, action_proof_error, canonical_mail_body,
+    detail_error, has_result_message, parse_detail_actions, parse_detail_asset_manifest,
+    parse_detail_assets, parse_detail_fields, parse_terminal_empty_detail, parse_token,
+    prove_returned_take_receipts, prove_take_identity_and_receipts, read_selector, unique_element,
+    valid_message_body,
 };
 use crate::clients::mooglemail::protocol::valid_opaque_id;
 use crate::clients::mooglemail::{
@@ -380,11 +381,14 @@ fn returned_receipt_matches(
     let mut expected_equipment_ids = before.equipment_ids.iter().collect::<Vec<_>>();
     actual_equipment_ids.sort_unstable();
     expected_equipment_ids.sort_unstable();
-    let body_matches = body
-        .strip_prefix(before.body.as_str())
-        .and_then(|suffix| suffix.strip_prefix("\n\nThis message was returned from "))
-        .and_then(|suffix| suffix.strip_prefix(before.recipient.as_str()))
-        == Some(", kupo!");
+    // 与 `prove_returned_take_receipts` 同口径：退件正文是原正文（含其自身尾部换行）后接系统
+    // 后缀，所以先剥掉末尾后缀，再把原正文部分去尾部空白后与规范化的原正文比较；CRLF 与
+    // textarea 尾部空白都不改变结论。
+    let observed = canonical_mail_body(&body);
+    let suffix = format!("{RETURNED_SUFFIX_PREFIX}{}{RETURNED_SUFFIX_END}", before.recipient);
+    let body_matches = observed.strip_suffix(suffix.as_str()).is_some_and(|original| {
+        original.trim_end_matches([' ', '\t', '\n']) == canonical_mail_body(&before.body)
+    });
     Ok(!returnable
         && !claimable
         && fields.recipient.eq_ignore_ascii_case(&before.sender)

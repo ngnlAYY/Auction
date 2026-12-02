@@ -211,12 +211,14 @@ impl MoogleMailGateway {
             Err(error) => {
                 if let Some(prefix) = prefix {
                     // 每日校验读取失败只告警；前缀已经证明比游标更新的窗口完整。
+                    // 完整校验失败也计为一次校验尝试：否则每个轮询轮都会立刻重试同一
+                    // 失败的全量扫描。水位保持为空，不推进游标。
                     self.record_scan_checkpoint(
                         world,
                         MailScanStream::Inbox,
                         None,
                         round.observed_at(),
-                        false,
+                        true,
                     );
                     self.observe_scan(
                         world,
@@ -249,10 +251,14 @@ impl MoogleMailGateway {
             },
         );
         let watermark = if full.complete {
-            full.summaries.first().map(|summary| MailScanWatermark {
-                mail_id: summary.external_mail_id.clone(),
-                observed_at: summary.received_at,
-            })
+            // 只有能通过自身校验的首行才能当水位；未校验的 MID/时间会把检查点写成无效状态。
+            full.summaries
+                .first()
+                .map(|summary| MailScanWatermark {
+                    mail_id: summary.external_mail_id.clone(),
+                    observed_at: summary.received_at,
+                })
+                .filter(MailScanWatermark::validate)
         } else {
             // 未到末页的枚举不能推进“已完整扫描”的水位；只更新校验时间。
             None

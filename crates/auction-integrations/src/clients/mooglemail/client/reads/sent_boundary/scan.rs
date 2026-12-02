@@ -26,7 +26,7 @@ impl MoogleMailClient {
     ) -> Result<SentBoundaryScan, MoogleMailError> {
         let world = round.key.world;
         self.check_read_round(cookie, round).await?;
-        validate_pages(maximum_pages, world)?;
+        validate_pages(maximum_pages, world, MoogleMailOperation::Sent)?;
         let mut result = SentBoundaryScan {
             summaries: Vec::new(),
             pages_scanned: 0,

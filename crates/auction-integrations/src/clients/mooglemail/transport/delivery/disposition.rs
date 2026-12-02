@@ -413,7 +413,9 @@ pub async fn execute_prepared_consignment_disposition(
                 delivery_id: target.delivery_id,
                 attempt_id: target.attempt_id,
                 fence: target.fence,
-                session_binding_digest: revalidated.binding().digest,
+                // 证明必须复用 prepare 时写入 mail_evidence_sessions 的摘要；重读绑定仅用于
+                // 逐项相等校验，其 observed_at 会改变 digest，交给领域比对必然 SourceMismatch。
+                session_binding_digest: prepared.session_binding_digest(),
                 expected_manifest_digest: target.frozen.manifest_digest,
                 // 写前重读已与冻结清单逐项比较；这里从重读解析结果独立重算，
                 // 不复制冻结值，领域校验仍核 observed == expected。

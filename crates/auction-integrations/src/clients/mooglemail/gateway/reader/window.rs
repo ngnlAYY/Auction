@@ -17,15 +17,29 @@ pub(super) fn incoming_window_rows(
     cursor: Option<&str>,
     limit: usize,
 ) -> VecDeque<MoogleMailSummary> {
+    if limit == 0 {
+        return VecDeque::new();
+    }
+    // 先确定窗口下标，最后只克隆保留的行：逐行 push/pop 会为随后被挤出的行复制
+    // 发件人/标题字符串（含大正文摘要），在长列表上放大临时内存。
+    let anchor = cursor.and_then(auction_application::mail::numeric_mail_scan_id);
+    // 同分钟内远端不保证 MID 顺序，MID 更小的行后面仍可能跟着更新的邮件：
+    // 因此只在精确命中游标行时停止，其余更小 MID 只跳过，不能把后续行一并丢弃。
     let mut window = VecDeque::with_capacity(limit.min(rows.len()));
     for summary in rows {
         if cursor.is_some_and(|value| value == summary.external_mail_id) {
             break;
         }
-        if window.len() == limit {
-            window.pop_front();
+        if anchor.is_some_and(|anchor| {
+            auction_application::mail::numeric_mail_scan_id(&summary.external_mail_id)
+                .is_some_and(|value| value <= anchor)
+        }) {
+            continue;
         }
         window.push_back(summary.clone());
+        if window.len() > limit {
+            window.pop_front();
+        }
     }
     window
 }
@@ -111,12 +125,38 @@ mod tests {
     }
 
     #[test]
+    fn window_stops_at_numeric_cursor_when_cursor_row_is_absent() {
+        let window = incoming_window_rows(&rows(), Some("102"), 10);
+        assert_eq!(
+            window.iter().map(|summary| summary.external_mail_id.as_str()).collect::<Vec<_>>(),
+            vec!["105", "104", "103"],
+            "游标行移出列表后，游标之前的行仍不进入窗口"
+        );
+        let window = incoming_window_rows(&rows(), Some("104"), 10);
+        assert_eq!(
+            window.iter().map(|summary| summary.external_mail_id.as_str()).collect::<Vec<_>>(),
+            vec!["105"]
+        );
+    }
+
+    #[test]
     fn window_limits_keep_oldest_backlog_for_next_round() {
         let window = incoming_window_rows(&rows(), Some("99"), 2);
         assert_eq!(
             window.iter().map(|summary| summary.external_mail_id.as_str()).collect::<Vec<_>>(),
             vec!["103", "100"],
             "超过上限时保留最旧窗口；未进入窗口的新邮件仍大于游标，下一轮重新可见"
+        );
+    }
+
+    #[test]
+    fn window_keeps_newer_row_after_same_minute_lower_mid() {
+        // 同分钟可能乱序：MID 102 之后仍出现更新的 104，不能在第 102 行提前截断。
+        let rows = vec![summary("106", 9), summary("102", 9), summary("104", 9), summary("103", 9)];
+        let window = incoming_window_rows(&rows, Some("103"), 10);
+        assert_eq!(
+            window.iter().map(|summary| summary.external_mail_id.as_str()).collect::<Vec<_>>(),
+            vec!["106", "104"]
         );
     }
 

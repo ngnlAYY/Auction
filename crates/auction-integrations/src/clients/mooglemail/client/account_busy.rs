@@ -39,12 +39,23 @@ struct BusyWindow {
 #[derive(Default)]
 pub(crate) struct MoogleMailAccountBusy {
     states: Mutex<HashMap<MoogleMailWorld, BusyState>>,
+    /// 每个世界已观察到的战斗页次数；成功读取代次未变才允许结束其忙碌期。
+    generations: Mutex<HashMap<MoogleMailWorld, u64>>,
 }
 
 impl MoogleMailAccountBusy {
     fn states(&self) -> MutexGuard<'_, HashMap<MoogleMailWorld, BusyState>> {
         // 状态只影响限流节奏；锁中毒时直接沿用残留状态，不能把账号忙升级成进程故障。
         self.states.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn generations(&self) -> MutexGuard<'_, HashMap<MoogleMailWorld, u64>> {
+        self.generations.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// 发出读取前捕获的忙碌代次；成功只清理同一代次，迟到的成功不能清掉更新的窗口。
+    pub(crate) fn generation(&self, world: MoogleMailWorld) -> u64 {
+        self.generations().get(&world).copied().unwrap_or(0)
     }
 
     /// 只读请求在占用限速令牌前的预检：窗口外，或当前窗口的探测额度尚未占用时可继续排队。
@@ -91,6 +102,7 @@ impl MoogleMailAccountBusy {
     /// 观察到战斗页：升级退避档位并延长窗口。
     /// 不重置探测额度：若本次失败来自探测，即使窗口自然到期后再次命中，也不能立即再次探测。
     pub(crate) fn record_busy(&self, world: MoogleMailWorld, now: Instant) {
+        *self.generations().entry(world).or_insert(0) += 1;
         let mut states = self.states();
         let state = states.entry(world).or_default();
         let probe_used = match &state.window {
@@ -105,15 +117,24 @@ impl MoogleMailAccountBusy {
         state.window = Some(BusyWindow { until: now + BACKOFF[state.level - 1], probe_used });
     }
 
-    /// 只读请求成功证明账号已退出战斗：结束当前忙碌期并重置退避档位。
-    pub(crate) fn record_success(&self, world: MoogleMailWorld) {
+    /// 只读请求成功证明账号已退出战斗：仅当期间没有再出现新的战斗页时才结束忙碌期。
+    pub(crate) fn record_success(&self, world: MoogleMailWorld, observed_generation: u64) {
+        if self.generation(world) != observed_generation {
+            return;
+        }
         self.states().remove(&world);
     }
 
     /// 同一忙碌期只允许保存首份战斗页证据；写入未知等其他证据不受影响。
-    pub(crate) fn retain_busy_evidence(&self, world: MoogleMailWorld) -> bool {
+    /// 没有活动窗口（例如候选凭据探测命中的战斗页）不占用名额，避免把之后真正的
+    /// 忙碌期样本当成重复证据压掉。
+    pub(crate) fn retain_busy_evidence(&self, world: MoogleMailWorld, now: Instant) -> bool {
         let mut states = self.states();
-        let state = states.entry(world).or_default();
+        let Some(state) = states.get_mut(&world) else { return true };
+        let Some(window) = state.window.as_ref() else { return true };
+        if now >= window.until {
+            return true;
+        }
         if state.evidence_saved {
             false
         } else {
@@ -237,7 +258,7 @@ mod tests {
         busy(&breaker, MAIN, now + Duration::from_secs(1));
         assert!(!breaker.permits_write(MAIN, now + Duration::from_secs(2)));
 
-        breaker.record_success(MAIN);
+        breaker.record_success(MAIN, breaker.generation(MAIN));
         assert!(breaker.permits_write(MAIN, now + Duration::from_secs(2)));
         assert!(breaker.permits_read(MAIN, now + Duration::from_secs(2)));
 
@@ -275,19 +296,30 @@ mod tests {
     }
 
     #[test]
+    fn stale_success_does_not_clear_a_newer_busy_window() {
+        let breaker = MoogleMailAccountBusy::default();
+        let now = Instant::now();
+        // 请求发出前捕获代次；期间另一请求命中战斗页，迟到的成功不能结束新窗口。
+        let observed = breaker.generation(MAIN);
+        busy(&breaker, MAIN, now);
+        breaker.record_success(MAIN, observed);
+        assert!(!breaker.permits_write(MAIN, now + Duration::from_secs(1)));
+    }
+
+    #[test]
     fn busy_evidence_is_retained_once_per_busy_period() {
         let breaker = MoogleMailAccountBusy::default();
         let now = Instant::now();
         busy(&breaker, MAIN, now);
 
-        assert!(breaker.retain_busy_evidence(MAIN));
-        assert!(!breaker.retain_busy_evidence(MAIN));
+        assert!(breaker.retain_busy_evidence(MAIN, now));
+        assert!(!breaker.retain_busy_evidence(MAIN, now));
         busy(&breaker, MAIN, now + Duration::from_secs(1));
-        assert!(!breaker.retain_busy_evidence(MAIN));
-        assert!(breaker.retain_busy_evidence(ISEKAI));
+        assert!(!breaker.retain_busy_evidence(MAIN, now + Duration::from_secs(1)));
+        assert!(breaker.retain_busy_evidence(ISEKAI, now));
 
-        breaker.record_success(MAIN);
+        breaker.record_success(MAIN, breaker.generation(MAIN));
         busy(&breaker, MAIN, now + Duration::from_secs(2));
-        assert!(breaker.retain_busy_evidence(MAIN));
+        assert!(breaker.retain_busy_evidence(MAIN, now + Duration::from_secs(2)));
     }
 }

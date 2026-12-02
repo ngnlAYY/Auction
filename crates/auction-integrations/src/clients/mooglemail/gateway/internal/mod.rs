@@ -73,13 +73,19 @@ impl MoogleMailGateway {
                 Error::Unsupported,
             ));
         }
-        let deadline = request.deadline.min(
-            Instant::now()
-                + self
-                    .config
-                    .fetch_budget
-                    .min(auction_application::settlement::INTERNAL_EVIDENCE_BUDGET),
-        );
+        // lease 的 is_current 只复核 session.internal_world()；凭据会话若取自别的世界，
+        // 这里读出的证据世界就没有被后续 prepared 证明覆盖，必须拒绝。
+        if session.internal_world() != MoogleMailWorld::from(request.world) {
+            return Err(at(
+                Stage::SessionOwnership,
+                MoogleMailWorld::from(request.world),
+                Error::Unsupported,
+            ));
+        }
+        // 内部证据使用自己的预算上限；再叠加读取路径的 fetch_budget（默认 30s）会让
+        // 90s 的 INTERNAL_EVIDENCE_BUDGET 永远不可达，长 Sent 回扫必定被截断。
+        let deadline =
+            auction_application::settlement::internal_evidence_deadline(request.deadline);
         // 提交预留一秒，不为每次 GET 重置期限；外层预算仍包含 mutex 排队。
         let read_deadline = deadline.checked_sub(Duration::from_secs(1)).ok_or(Error::Expired)?;
         if read_deadline <= Instant::now() {
@@ -326,14 +332,9 @@ impl SettlementInternalEvidenceReader for MoogleMailGateway {
                     Error::InvalidRequest,
                 ));
             }
+            // 同上：内部证据只受自身 90s 上限约束，不能被读取路径预算二次压缩。
             request.deadline =
-                auction_application::settlement::internal_evidence_deadline(request.deadline).min(
-                    Instant::now()
-                        + self
-                            .config
-                            .fetch_budget
-                            .min(auction_application::settlement::INTERNAL_EVIDENCE_BUDGET),
-                );
+                auction_application::settlement::internal_evidence_deadline(request.deadline);
             let deadline = request.deadline;
             tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), async {
                 let session = self

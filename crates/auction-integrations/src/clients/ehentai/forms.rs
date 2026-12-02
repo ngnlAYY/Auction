@@ -79,8 +79,11 @@ pub(super) fn posting_form_values(
         || single_value_for(&values, "CODE") != Some("01")
         || single_value_for(&values, "f") != Some(board.as_str())
         || single_value_for(&values, "auth_key").is_none_or(str::is_empty)
-        // 新主题不能携带既有主题/帖子目标；隐藏 t/p 会把这次 POST 改投到已有帖子。
-        || values.iter().any(|(name, _)| matches!(name.as_str(), "t" | "p"))
+        // 新主题不能携带既有主题/帖子目标；隐藏字段与 action 查询使用同一组别名，
+        // 否则 pid/gopid/showtopic 会把这次 POST 改投到已有帖子。
+        || values.iter().any(|(name, _)| {
+            matches!(name.as_str(), "t" | "showtopic" | "p" | "pid" | "gopid")
+        })
     {
         return None;
     }
@@ -109,8 +112,8 @@ pub(super) fn fixed_post_form_values(
     let board = board_id.to_string();
     let post_target_matches = match post_id {
         Some(wanted) => single_value_for(&values, "p") == Some(wanted),
-        // 缺失与冲突重复不能共用 None：回复表单只允许完全没有帖子写入目标。
-        None => !values.iter().any(|(name, _)| name == "p"),
+        // 缺失与冲突重复不能共用 None：回复表单不允许任何帖子写入目标别名。
+        None => !values.iter().any(|(name, _)| matches!(name.as_str(), "p" | "pid" | "gopid")),
     };
     if single_value_for(&values, "act") != Some("Post")
         || single_value_for(&values, "CODE") != Some(expected_code)
@@ -182,11 +185,16 @@ pub(super) fn posting_action_matches_target(
     {
         return false;
     }
-    match (post_id, optional_query_identity(action, &["p", "pid", "gopid"])) {
+    (match (post_id, optional_query_identity(action, &["p", "pid", "gopid"])) {
         (_, Err(())) | (None, Ok(Some(_))) => false,
         (None, Ok(None)) => true,
         (Some(wanted), Ok(observed)) => observed.is_none_or(|value| value == wanted),
-    }
+    }) && optional_query_identity(action, &["do"]).is_ok_and(|value| {
+        // `do` 的具体命名由服务端决定；只拒绝与本操作矛盾的已知写入处理器，
+        // 避免在新建/回复/编辑之间跨处理器改投。
+        let conflicting = if post_id.is_some() { "reply_post" } else { "edit_post" };
+        value.is_none_or(|value| !value.eq_ignore_ascii_case(conflicting))
+    })
 }
 
 pub(super) fn optional_query_identity(url: &Url, aliases: &[&str]) -> Result<Option<String>, ()> {
@@ -353,10 +361,17 @@ pub(super) fn is_session_expired(
 }
 
 fn login_location(reference: &str) -> bool {
-    let Ok(url) = Url::parse("https://forums.e-hentai.org/").and_then(|base| base.join(reference))
-    else {
+    let Ok(base) = Url::parse("https://forums.e-hentai.org/") else {
         return false;
     };
+    let Ok(url) = base.join(reference) else {
+        return false;
+    };
+    // 绝对/协议相对引用也必须留在论坛 origin 内；否则任意站点的
+    // `/login` 或 `?act=login` 都能把正常会话误判为失效并作废 Cookie。
+    if !same_origin(&url, &base) {
+        return false;
+    }
     url.query_pairs()
         .any(|(key, value)| key.eq_ignore_ascii_case("act") && value.eq_ignore_ascii_case("login"))
         || matches!(url.path().trim_end_matches('/'), "/login" | "/login.php")

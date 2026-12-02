@@ -56,7 +56,8 @@ fn message() -> ForumPmMessage {
         notification_id,
         recipient_forum_account_id: "100".into(),
         title: format!("Outbid {}", notification_id.simple()),
-        body: format!("Outbid notice {}", notification_id),
+        // 与应用层端口同一不变量：正文必须含完整的 `Notification: <id>.` 通知行。
+        body: format!("Outbid notice. Notification: {notification_id}."),
     }
 }
 

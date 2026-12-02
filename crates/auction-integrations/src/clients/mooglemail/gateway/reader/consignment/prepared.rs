@@ -16,6 +16,7 @@ use crate::clients::mooglemail::parser::{ConsignmentDetailObservation, MoogleMai
 use crate::clients::mooglemail::transport::{
     DispositionAction, DispositionRequest, NotSentReason, manifest_matches,
 };
+use crate::safe_diagnostics;
 
 /// 已准备但尚未起写的寄售处置；只在内存中持有认证会话。
 pub struct PreparedConsignmentDisposition {
@@ -78,6 +79,15 @@ impl PreparedConsignmentDisposition {
             validator_version,
             proof_digest,
         })
+        .map_err(|diagnostic_cause| {
+            // 已配置密钥却签名失败是密码学路径上的配置故障，必须留痕；未配置密钥才返回 None。
+            safe_diagnostics::warn(
+                "mooglemail_consignment",
+                "sign_disposition_proof",
+                safe_diagnostics::project(&diagnostic_cause),
+                auction_application::core::diagnostics::DiagnosticContext::default(),
+            );
+        })
         .ok()
     }
 
@@ -101,24 +111,41 @@ impl PreparedConsignmentDisposition {
             return Err(NotSentReason::DeadlineExpired);
         }
         let world = self.request.target().frozen.world;
-        let binding = self
-            .gateway
-            .read_identity_in_session(&self.session, world, self.deadline)
-            .await
-            .map_err(map_identity_error)?;
+        // 写前重读整体受同一绝对截止时间约束：慢 GET 或 owner 探测不能超出后才发现过期。
+        let deadline = tokio::time::Instant::from_std(self.deadline);
+        let binding = tokio::time::timeout_at(
+            deadline,
+            self.gateway.read_identity_in_session(&self.session, world, self.deadline),
+        )
+        .await
+        .map_err(revalidation_deadline_expired)?
+        .map_err(map_identity_error)?;
         if !same_binding(&self.binding, &binding) {
             return Err(NotSentReason::IdentityChanged);
         }
-        let (observation, action_state, target) =
-            read_disposition_page(&self.gateway, &self.session, &self.request).await?;
+        let (observation, action_state, target) = tokio::time::timeout_at(
+            deadline,
+            read_disposition_page(&self.gateway, &self.session, &self.request),
+        )
+        .await
+        .map_err(revalidation_deadline_expired)??;
         if !manifest_matches(&self.request.target().frozen, &observation) {
             return Err(NotSentReason::ManifestChanged);
         }
         preflight_action(&self.request, &observation, &binding)?;
-        self.session.check_internal_current(self.deadline).await.map_err(map_identity_error)?;
+        tokio::time::timeout_at(deadline, self.session.check_internal_current(self.deadline))
+            .await
+            .map_err(revalidation_deadline_expired)?
+            .map_err(map_identity_error)?;
         Ok(RevalidatedConsignmentDisposition { observation, action_state, target, binding })
     }
 }
+
+/// 写前重读的绝对截止时间已到；超时本身不携带其他信息，固定映射为未起写的过期拒绝。
+fn revalidation_deadline_expired(_elapsed: tokio::time::error::Elapsed) -> NotSentReason {
+    NotSentReason::DeadlineExpired
+}
+
 /// 写前重读结果；只交给同一处置执行器消费。
 pub(crate) struct RevalidatedConsignmentDisposition {
     observation: ConsignmentDetailObservation,

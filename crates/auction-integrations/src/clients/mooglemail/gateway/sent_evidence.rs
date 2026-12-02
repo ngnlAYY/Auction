@@ -123,6 +123,7 @@ impl MoogleMailGateway {
                     Timestamp::now(),
                     session.cookie(),
                     true,
+                    tokio::time::Instant::from_std(read_deadline),
                 )
                 .await
             {

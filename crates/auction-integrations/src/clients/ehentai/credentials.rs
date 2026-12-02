@@ -56,8 +56,10 @@ impl EhentaiCookie {
     }
 
     async fn revoke(&self) {
-        let _guard = self.0.use_lock.lock().await;
+        // 先发布撤销再等待在途请求：即使调用方在等待锁时被取消，新请求也不会再取用该凭据；
+        // 等待只是为了确保已持锁的物理请求结束后才回写持久失效。
         self.0.revoked.store(true, Ordering::Release);
+        let _guard = self.0.use_lock.lock().await;
     }
 }
 
@@ -72,7 +74,8 @@ impl Eq for EhentaiCookie {}
 impl Drop for EhentaiCookieValue {
     fn drop(&mut self) {
         let mut bytes = std::mem::take(&mut self.value).into_bytes();
-        bytes.fill(0);
+        // 普通 fill(0) 在释放前可被优化成死存储；复用 volatile 清零封装。
+        crate::clients::mooglemail::wipe_bytes(&mut bytes);
     }
 }
 
@@ -282,11 +285,22 @@ impl EhentaiCredentialSession {
         if let (Some(persistent_id), Some(invalidator)) =
             (current.persistent_id, self.set.invalidator.as_ref())
         {
-            invalidator.mark_invalid(persistent_id, Timestamp::now()).await.map_err(
-                safe_diagnostics::warn_map("forum_credentials", "persist_revocation", || {
-                    EhentaiError::credential(EhentaiOperation::FetchTopic)
-                }),
-            )?;
+            // 失效回写放进独立任务：调用方预算到期只放弃等待，已确认的失效仍会持久化；
+            // 否则进程重启后会从数据库重新载入这枚已知失效的 Cookie。
+            let invalidator = Arc::clone(invalidator);
+            let persisted = tokio::spawn(async move {
+                invalidator.mark_invalid(persistent_id, Timestamp::now()).await
+            });
+            let joined = persisted.await.map_err(safe_diagnostics::warn_map(
+                "forum_credentials",
+                "join_revocation",
+                || EhentaiError::credential(EhentaiOperation::FetchTopic),
+            ))?;
+            joined.map_err(safe_diagnostics::warn_map(
+                "forum_credentials",
+                "persist_revocation",
+                || EhentaiError::credential(EhentaiOperation::FetchTopic),
+            ))?;
         }
         Ok(())
     }

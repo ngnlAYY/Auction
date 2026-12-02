@@ -170,7 +170,9 @@ impl EhentaiError {
     }
 
     pub(super) const fn write_unknown(operation: EhentaiOperation) -> Self {
-        Self::new(operation, EhentaiErrorCategory::WriteUnknown, true, true)
+        // 写入已发出且结果未知：与 `rate_limited`/`remote_temporary` 一致，
+        // 一旦越过写栅栏就不得按错误自动重试，只能先做远端对账。
+        Self::new(operation, EhentaiErrorCategory::WriteUnknown, false, true)
     }
 }
 
@@ -183,7 +185,15 @@ impl fmt::Display for EhentaiError {
             self.category.as_str(),
             self.retryable,
             self.write_started,
-        )
+        )?;
+        // 页数/上限是该闭集错误用于告警的信号，不能只在应用层错误里保留。
+        if let Some(page_count) = self.page_count {
+            write!(formatter, " page_count={page_count}")?;
+        }
+        if let Some(page_limit) = self.page_limit {
+            write!(formatter, " page_limit={page_limit}")?;
+        }
+        Ok(())
     }
 }
 

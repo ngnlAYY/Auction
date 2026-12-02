@@ -10,7 +10,7 @@ use super::super::forms::{
     valid_cookie, valid_post_id, valid_rendered_post, valid_rendered_thread,
     valid_topic_description, valid_topic_id, valid_topic_title, valid_topic_titles,
 };
-use super::super::{EhentaiCookie, EhentaiError, EhentaiOperation};
+use super::super::{EhentaiCookie, EhentaiError, EhentaiErrorCategory, EhentaiOperation};
 use super::{EhentaiClient, ForumRequestScope};
 use crate::clients::metrics::{forum_operation, forum_world};
 
@@ -26,6 +26,9 @@ impl EhentaiClient {
         if !self.valid_for() || !valid_cookie(cookie) || !valid_rendered_thread(&rendered) {
             return Err(EhentaiError::configuration(operation));
         }
+        // 进程级串行化是防重复建帖围栏：从标题查找、表单读取到 POST 与写后对账期间，
+        // 同进程内的其它创建必须等待（最坏为版面 GET、表单 GET、POST、对账 GET 各一次
+        // request_timeout）。为此放弃跨世界/跨 Cookie 的并发，换取绝不并发建同名主题。
         let _topic_create = self.topic_create_lock.lock().await;
         let (board_id, board_url, existing) = self
             .find_topic_by_titles_with_operation(
@@ -48,7 +51,7 @@ impl EhentaiClient {
                 Ok(auction_application::forum::ForumTopicPublication::Created(published))
             }
             Err(error) if error.write_started() => {
-                if let Ok((_, _, Some(published))) = self
+                match self
                     .find_topic_by_titles_with_operation(
                         world,
                         cookie,
@@ -58,11 +61,18 @@ impl EhentaiClient {
                     )
                     .await
                 {
-                    return Ok(auction_application::forum::ForumTopicPublication::Existing(
-                        published,
-                    ));
+                    Ok((_, _, Some(published))) => {
+                        Ok(auction_application::forum::ForumTopicPublication::Existing(published))
+                    }
+                    // 写后对账发现同名多主题等协议歧义：必须保留写栅栏并上报协议漂移，
+                    // 不能降级成普通写未知而丢掉“需要人工消歧”的信号。
+                    Err(reconcile)
+                        if reconcile.category() == EhentaiErrorCategory::ProtocolDrift =>
+                    {
+                        Err(EhentaiError::protocol(operation, true))
+                    }
+                    _ => Err(error),
                 }
-                Err(error)
             }
             Err(error) => Err(error),
         }
@@ -178,8 +188,16 @@ impl EhentaiClient {
             return Err(EhentaiError::configuration(operation));
         }
         let board_id = self.board_for_world(world);
-        let form =
-            self.load_edit_form(board_id, thread_id, post_id, forum_world(world), cookie).await?;
+        let form = self
+            .load_edit_form(
+                board_id,
+                thread_id,
+                post_id,
+                forum_world(world),
+                cookie,
+                EhentaiOperation::EditPost,
+            )
+            .await?;
         if metadata
             .is_some_and(|metadata| metadata.title.is_some() || metadata.description.is_some())
             && form.metadata.is_none()
@@ -219,8 +237,16 @@ impl EhentaiClient {
             return Err(EhentaiError::configuration(operation));
         }
         let board_id = self.board_for_world(world);
-        let form =
-            self.load_edit_form(board_id, thread_id, post_id, forum_world(world), cookie).await?;
+        let form = self
+            .load_edit_form(
+                board_id,
+                thread_id,
+                post_id,
+                forum_world(world),
+                cookie,
+                EhentaiOperation::ReadPost,
+            )
+            .await?;
         let body = ForumRenderedPost { body: form.body };
         if !valid_rendered_post(&body) {
             return Err(EhentaiError::protocol(operation, false));

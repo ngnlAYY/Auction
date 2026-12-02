@@ -316,7 +316,8 @@ pub(super) struct SensitiveResponseBody(pub(super) Vec<u8>);
 
 impl Drop for SensitiveResponseBody {
     fn drop(&mut self) {
-        self.0.fill(0);
+        // 普通 fill(0) 在释放前可能被优化成死存储；用 volatile 清零保证执行。
+        crate::clients::mooglemail::wipe_bytes(&mut self.0);
     }
 }
 

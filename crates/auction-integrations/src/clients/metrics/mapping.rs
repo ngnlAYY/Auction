@@ -136,7 +136,9 @@ pub(crate) fn forum_pm_request_result<T>(
     use auction_application::forum::ForumPmError;
     match result {
         Ok(_) => ForumRequestCategory::Ok,
-        Err(ForumPmError::Unavailable) => ForumRequestCategory::CredentialUnavailable,
+        // `ForumPmError::Unavailable` 同时覆盖凭据缺席、传输超时与远端 5xx；
+        // 端口闭集无法区分时不能把网络故障记成凭据问题，按可重试远端故障归类。
+        Err(ForumPmError::Unavailable) => ForumRequestCategory::RemoteTemporary,
         Err(ForumPmError::Authentication) => ForumRequestCategory::SessionExpired,
         Err(ForumPmError::RateLimited) => ForumRequestCategory::RateLimited,
         Err(ForumPmError::InvalidRecipient) => ForumRequestCategory::Configuration,

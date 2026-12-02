@@ -34,13 +34,16 @@ impl MoogleMailGateway {
         {
             return Err(configuration(MoogleMailWorld::Main, MoogleMailOperation::Inbox));
         }
-        for (index, sender) in config.sender_allowlist.iter().enumerate() {
-            if !auction_domain::valid_text(sender, 256)
-                || config.sender_allowlist[..index]
-                    .iter()
-                    .any(|previous| previous.eq_ignore_ascii_case(sender))
-            {
-                return Err(configuration(MoogleMailWorld::Main, MoogleMailOperation::Inbox));
+        // 关闭 allowlist 时条目不参与任何授权判断；此时拒绝陈旧条目会让关闭动作本身失败。
+        if !config.sender_allowlist_disabled {
+            for (index, sender) in config.sender_allowlist.iter().enumerate() {
+                if !auction_domain::valid_text(sender, 256)
+                    || config.sender_allowlist[..index]
+                        .iter()
+                        .any(|previous| previous.eq_ignore_ascii_case(sender))
+                {
+                    return Err(configuration(MoogleMailWorld::Main, MoogleMailOperation::Inbox));
+                }
             }
         }
         let client = Arc::new(client.as_ref().clone().with_ownership(credentials.ownership()));

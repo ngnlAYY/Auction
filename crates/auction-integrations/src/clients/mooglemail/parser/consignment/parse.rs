@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
 use auction_domain::consignment::EnvelopeItemKind;
 use scraper::Html;
 use sha2::{Digest, Sha256};
@@ -18,6 +19,7 @@ use crate::clients::mooglemail::parser::{
 };
 use crate::clients::mooglemail::protocol::{valid_decimal_id, valid_line, valid_opaque_id};
 use crate::clients::mooglemail::{MoogleMailError, MoogleMailOperation, MoogleMailWorld};
+use crate::safe_diagnostics;
 
 /// 读取一页列表中的指定 MID；重复行或结构漂移失败关闭。
 pub fn parse_consignment_list_row(
@@ -122,7 +124,9 @@ pub fn parse_consignment_detail(
     let (recipient, sender, subject, fields_proven) = if let Ok(fields) = fields {
         (fields.recipient, fields.sender, fields.subject, true)
     } else {
-        (String::new(), String::new(), String::new(), false)
+        // 主题沿用列表行投影，使同一封邮件在不同降级路径下持久化同一 subject/subject_digest；
+        // `fields_proven=false` 仍由 `list_detail_consistent` 失败关闭。
+        (String::new(), String::new(), row.subject.clone(), false)
     };
     let body = read_selector!("textarea", MoogleMailOperation::Detail, world)
         .ok()
@@ -139,7 +143,20 @@ pub fn parse_consignment_detail(
         raw.entries.iter().filter_map(|entry| entry.raw_eid.clone()).collect::<HashSet<_>>();
     // 一次性宽容提取：单次扫描正文与全部脚本，个别附件读不出 key 时只把它标为未判，
     // 不再逐 ID 重跑整段正文（正文与附件数由对方控制，逐 ID 重扫可放大到 GiB 级）。
-    let mut keys = equipment_keys_partial(&parsed, &body, &wanted, world).unwrap_or_default();
+    let mut keys = match equipment_keys_partial(&parsed, &body, &wanted, world) {
+        Ok(keys) => keys,
+        Err(diagnostic_cause) => {
+            // 正文/脚本键清单不一致或含重复键是安全相关信号；降级为未判前留下脱敏诊断，
+            // 使被篡改的键清单与单纯不可读可区分。
+            safe_diagnostics::warn(
+                "mooglemail_consignment",
+                "equipment_keys_partial",
+                safe_diagnostics::project(&diagnostic_cause),
+                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
+            );
+            Default::default()
+        }
+    };
 
     let mut items = Vec::with_capacity(raw.entries.len());
     let mut raw_seen = HashSet::new();

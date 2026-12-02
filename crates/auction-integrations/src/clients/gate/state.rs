@@ -129,7 +129,9 @@ impl PriorityGateState {
 
     /// 当前应获令牌的票据：保底到期时优先最早的后台请求，否则按队列位置。
     fn winner(&self) -> Option<GateTicket> {
-        if self.foreground_streak >= self.floor_after
+        // `floor_after == 0` 表示不设保底；若不显式排除，条件恒真会让后台永久插队。
+        if self.floor_after != 0
+            && self.foreground_streak >= self.floor_after
             && let Some((ticket, _)) =
                 self.queue.iter().find(|(_, class)| *class == GateClass::Background)
         {
@@ -217,6 +219,18 @@ mod tests {
         let foreground = gate.register(GateClass::Foreground);
         assert_eq!(gate.poll(foreground, at), GatePoll::WaitUntil(at + interval));
         assert_eq!(gate.poll(background, at), GatePoll::Granted);
+    }
+
+    #[test]
+    fn gate_floor_zero_never_preempts_foreground() {
+        let now = Instant::now();
+        let interval = Duration::from_millis(10);
+        let mut gate = PriorityGateState::new(now, interval, 0);
+        let background = gate.register(GateClass::Background);
+        let foreground = gate.register(GateClass::Foreground);
+        // 不设保底时后台没有插队权，前台仍按队列顺序先取得令牌。
+        assert_eq!(gate.poll(foreground, now), GatePoll::Granted);
+        assert_eq!(gate.poll(background, now + interval), GatePoll::Granted);
     }
 
     #[test]

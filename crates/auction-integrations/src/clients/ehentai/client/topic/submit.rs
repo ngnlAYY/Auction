@@ -110,7 +110,14 @@ impl EhentaiClient {
             // 预读、限速、ownership 和请求构造均已完成；从此处起取消不能证明远端未写入。
             // Worker 已持有持久 claim；登记先于 request.send，已登记活动不再被关闭入口截断。
             if !progress.mark_write_started() {
-                return Err(EhentaiError::credential(operation));
+                // 这是本地 drain/关闭入口的拒绝，请求尚未发出。按凭据错误会进入 365 天
+                // 人工对账并诱导轮换 Cookie；这里只能按“未发出的本地拒绝”可重试返回。
+                return Err(EhentaiError::new(
+                    operation,
+                    EhentaiErrorCategory::RemoteTemporary,
+                    true,
+                    false,
+                ));
             }
         }
         let request_metrics = crate::clients::metrics::ForumRequestGuard::start(

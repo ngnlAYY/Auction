@@ -6,6 +6,7 @@ use auction_time::Timestamp;
 use super::MoogleMailGateway;
 use super::error::fetch_budget_exhausted;
 use crate::clients::mooglemail::error::{MoogleMailError, MoogleMailErrorCategory};
+use crate::clients::mooglemail::gateway::credentials::MoogleMailCredentialSession;
 use crate::clients::mooglemail::gateway::model::{
     MoogleMailInboundRecoveryScan, MoogleMailSentRecoveryScan,
 };
@@ -64,8 +65,13 @@ impl MoogleMailGateway {
                     - auction_time::Duration::nanoseconds(i64::from(
                         cutoff_at.timestamp_subsec_nanos(),
                     ));
+                // 只有整份列表严格按时间非升序排列时，最后一行早于 cutoff 才能证明
+                // 其余行都已被枚举；乱序列表不得据此宣称覆盖，一律按未覆盖失败关闭。
+                let ordered =
+                    list.summaries.windows(2).all(|pair| pair[0].sent_at >= pair[1].sent_at);
                 let covers_cutoff = list.complete
-                    || list.summaries.last().is_some_and(|row| row.sent_at < cutoff_minute);
+                    || (ordered
+                        && list.summaries.last().is_some_and(|row| row.sent_at < cutoff_minute));
                 let entries = list
                     .summaries
                     .iter()
@@ -93,17 +99,7 @@ impl MoogleMailGateway {
                 );
                 fetch_budget_exhausted(world, MoogleMailOperation::Sent)
             })?;
-        match result {
-            Ok(scan) => {
-                session.check_current().await?;
-                Ok(scan)
-            }
-            Err(error) if error.is_session_expired() => {
-                session.invalidate_current().await?;
-                Err(error)
-            }
-            Err(error) => Err(error),
-        }
+        settle_recovery_session(&session, deadline, world, MoogleMailOperation::Sent, result).await
     }
 
     /// 恢复核对：枚举 Read Mail 全部摘要；不含正文，不改变已读状态。
@@ -173,16 +169,48 @@ impl MoogleMailGateway {
                 );
                 fetch_budget_exhausted(world, MoogleMailOperation::ReadMail)
             })?;
-        match result {
-            Ok(scan) => {
-                session.check_current().await?;
-                Ok(scan)
-            }
-            Err(error) if error.is_session_expired() => {
-                session.invalidate_current().await?;
-                Err(error)
-            }
-            Err(error) => Err(error),
+        settle_recovery_session(&session, deadline, world, MoogleMailOperation::ReadMail, result)
+            .await
+    }
+}
+
+/// 恢复核对会话的收尾：owner 复核仍受同一绝对截止时间约束；已确认的远程失效必须回写，
+/// 但回写失败不能覆盖原始 `session_expired` 分类，否则调用方会误判为凭据错误。
+async fn settle_recovery_session<T>(
+    session: &MoogleMailCredentialSession,
+    deadline: tokio::time::Instant,
+    world: MoogleMailWorld,
+    operation: MoogleMailOperation,
+    result: Result<T, MoogleMailError>,
+) -> Result<T, MoogleMailError> {
+    let world_context =
+        || DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() };
+    match result {
+        Ok(value) => {
+            tokio::time::timeout_at(deadline, session.check_current()).await.map_err(
+                |diagnostic_cause| {
+                    safe_diagnostics::warn(
+                        "mooglemail_read",
+                        "recovery_session_check_timeout",
+                        safe_diagnostics::project(&diagnostic_cause),
+                        world_context(),
+                    );
+                    fetch_budget_exhausted(world, operation)
+                },
+            )??;
+            Ok(value)
         }
+        Err(error) if error.is_session_expired() => {
+            if let Err(diagnostic_cause) = session.invalidate_current().await {
+                safe_diagnostics::warn(
+                    "mooglemail_read",
+                    "recovery_invalidate_session",
+                    safe_diagnostics::project(&diagnostic_cause),
+                    world_context(),
+                );
+            }
+            Err(error)
+        }
+        Err(error) => Err(error),
     }
 }

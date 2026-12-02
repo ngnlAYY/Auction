@@ -1,6 +1,7 @@
 //! 证据目录清单：严格命名识别、临时文件清理和写入未知证据分类。
 
 use std::{
+    collections::HashMap,
     fs,
     io::Read,
     os::{fd::AsRawFd, unix::fs::MetadataExt},
@@ -166,7 +167,7 @@ pub(super) fn collect_records(
     directory: &LockedDirectory,
 ) -> Result<Vec<RecordEntry>, MailDiagnosticError> {
     let mut temporary = Vec::new();
-    let mut records = Vec::new();
+    let mut records: Vec<(String, fs::Metadata)> = Vec::new();
     let entries = fs::read_dir(format!("/dev/fd/{}", directory.directory.as_raw_fd())).map_err(
         safe_diagnostics::error_map("mooglemail_diagnostics", "list_records", || {
             MailDiagnosticError::Io
@@ -189,8 +190,8 @@ pub(super) fn collect_records(
             private_file_at(directory, &name, true)?;
             temporary.push((name, id));
         } else if managed_name(&name, false).is_some() {
-            private_file_at(directory, &name, true)?;
-            records.push(name);
+            let metadata = private_file_at(directory, &name, true)?;
+            records.push((name, metadata));
         } else {
             return Err(MailDiagnosticError::Io);
         }
@@ -200,19 +201,23 @@ pub(super) fn collect_records(
     }
 
     let had_temporary = !temporary.is_empty();
+    // 一次建立最终记录的 inode 索引；此前每个临时文件都会重开全部最终记录（O(n²)）。
+    // 同 inode 出现多个最终名说明归并歧义，只有被引用到时才失败关闭。
+    let mut finals: HashMap<(u64, u64), Option<&str>> = HashMap::with_capacity(records.len());
+    for (name, metadata) in &records {
+        finals
+            .entry((metadata.dev(), metadata.ino()))
+            .and_modify(|slot| *slot = None)
+            .or_insert(Some(name.as_str()));
+    }
     for (temporary_name, _) in temporary {
         let metadata = private_file_at(directory, &temporary_name, true)?;
         if metadata.nlink() == 2 {
-            let mut matching = None;
-            for final_name in &records {
-                let final_metadata = private_file_at(directory, final_name, true)?;
-                if same_file(&metadata, &final_metadata)
-                    && matching.replace(final_name.as_str()).is_some()
-                {
-                    return Err(MailDiagnosticError::Io);
-                }
-            }
-            let final_name = matching.ok_or(MailDiagnosticError::Io)?;
+            let final_name = finals
+                .get(&(metadata.dev(), metadata.ino()))
+                .copied()
+                .flatten()
+                .ok_or(MailDiagnosticError::Io)?;
             let filename_id = managed_name(final_name, false).ok_or(MailDiagnosticError::Io)?;
             if validated_header_id(directory, &temporary_name, &metadata)? != filename_id {
                 return Err(MailDiagnosticError::Io);
@@ -220,6 +225,7 @@ pub(super) fn collect_records(
         }
         unlink_file_if_same(directory, &temporary_name, &metadata, true)?;
     }
+    drop(finals);
     if had_temporary {
         directory.directory.sync_all().map_err(safe_diagnostics::error_map(
             "mooglemail_diagnostics",
@@ -229,7 +235,7 @@ pub(super) fn collect_records(
     }
 
     let mut result = Vec::with_capacity(records.len());
-    for name in records {
+    for (name, _) in records {
         let metadata = private_file_at(directory, &name, false)?;
         if metadata.len() > MAX_FILE_BYTES as u64 {
             return Err(MailDiagnosticError::Capacity);

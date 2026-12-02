@@ -9,6 +9,7 @@ use super::body::DiagnosticResponse;
 use crate::clients::mooglemail::client::MoogleMailClient;
 use crate::clients::mooglemail::protocol::MoogleMailCookie;
 use crate::clients::mooglemail::{MoogleMailError, MoogleMailTarget, MoogleMailWorld};
+use crate::clients::sent_request::SentRequest;
 
 /// 已排到发出边界、尚未发出的读取：持有在途锁与构造好的请求。丢弃即放弃发出并释放在途锁。
 pub(crate) struct PendingRead {
@@ -39,22 +40,32 @@ impl MoogleMailClient {
             Ok(queued) => {
                 Ok(PendingRead { client: self.clone(), target, cookie: cookie.clone(), queued })
             }
-            Err(error) => {
-                Err(self.report_read_failure(&target, &DiagnosticResponse::default(), error).await)
-            }
+            Err(error) => Err(self.report_queued_failure(&target, error)),
         }
     }
 }
 
 impl PendingRead {
     /// 发出请求并读完回应，结果分类与诊断同普通读取。剩余部分有界：HTTP 交换受整次请求超时约束，
-    /// 回应后的 owner 复核与失败留证各有上限。调用方放弃等待时须把它交给独立任务走完，不能丢弃。
+    /// 回应后的 owner 复核与失败留证各有上限。
+    ///
+    /// 发出后调用方放弃等待（`select!` 落选、外层预算、任务取消）由 [`SentRequest`] 把剩余部分交给
+    /// 独立任务走完：在途锁持有到远端回应或客户端超时，不会被提前释放而与下一请求重叠。
     pub(crate) async fn send(self) -> Result<Vec<u8>, MoogleMailError> {
         let Self { client, target, cookie, queued } = self;
-        let mut response = DiagnosticResponse::default();
-        match client.send_read(queued, &target, &cookie, &mut response).await {
+        let reporter = client.clone();
+        let reported_target = target.clone();
+        let (result, response) = SentRequest::new(async move {
+            let mut response = DiagnosticResponse::default();
+            let result = client.send_read(queued, &target, &cookie, &mut response).await;
+            (result, response)
+        })
+        .await;
+        match result {
             Ok(body) => Ok(body),
-            Err(error) => Err(client.report_read_failure(&target, &response, error).await),
+            Err(error) => {
+                Err(reporter.report_read_failure(&reported_target, &response, error).await)
+            }
         }
     }
 }

@@ -127,7 +127,8 @@ impl MoogleMailReadRound {
 /// 原始页面仅存在于有界内存；最后一个读取者释放时清零，不提供 Debug/序列化。
 pub(crate) struct MoogleMailReadDocument {
     body: Vec<u8>,
-    _bytes: OwnedSemaphorePermit,
+    /// 空响应体不占读取预算；`try_acquire_many_owned(0)` 会被信号量判为非法申请。
+    _bytes: Option<OwnedSemaphorePermit>,
 }
 
 impl Deref for MoogleMailReadDocument {
@@ -140,7 +141,8 @@ impl Deref for MoogleMailReadDocument {
 
 impl Drop for MoogleMailReadDocument {
     fn drop(&mut self) {
-        self.body.fill(0);
+        // 普通 fill 会在缓冲区随即释放时被当作死存储优化掉；用 volatile 写保证清零。
+        crate::clients::mooglemail::wipe_bytes(&mut self.body);
     }
 }
 

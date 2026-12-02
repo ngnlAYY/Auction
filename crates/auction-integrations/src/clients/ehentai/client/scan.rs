@@ -49,6 +49,10 @@ impl EhentaiClient {
         fixed_through_post_number: u32,
     ) -> Result<ForumTopicScan, EhentaiError> {
         let mut scan = ForumTopicScanGuard::start(self.external_metrics(), forum_world(world));
+        // 带游标的请求本身就是增量尝试：首次分页前失败也要按增量上报，不能默认成完整扫描。
+        if cursor.is_some() {
+            scan.set_mode(ForumTopicScanMode::Incremental);
+        }
         let result = self
             .fetch_topic_scan(
                 world,
@@ -90,6 +94,11 @@ impl EhentaiClient {
     ) -> Result<ForumTopicScan, EhentaiError> {
         let operation = EhentaiOperation::FetchTopic;
         if !self.valid_for() || !valid_cookie(cookie) || !valid_topic_id(thread_id) {
+            return Err(EhentaiError::configuration(operation));
+        }
+        // 固定帖页数必须至少 2（目录页 + 系统日志）：更小的值会让页数记账与
+        // `ForumTopicScan::validate` 的保底 2 页矛盾，把配置错误伪装成协议错误。
+        if fixed_through_post_number < 2 {
             return Err(EhentaiError::configuration(operation));
         }
         let board_id = self.board_for_world(world);
@@ -154,6 +163,7 @@ impl EhentaiClient {
             )
             .await?;
         let mode = if selected_pages.len() == targets.len() {
+            scan.set_mode(ForumTopicScanMode::Full);
             ForumTopicScanMode::Full
         } else {
             scan.set_mode(ForumTopicScanMode::Incremental);

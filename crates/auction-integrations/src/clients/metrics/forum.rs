@@ -120,7 +120,10 @@ pub(crate) struct ForumPmOperationGuard {
     observer: Arc<dyn ExternalMetricsObserver>,
     world: ForumWorld,
     phase: ForumPmPhase,
+    /// 构造时声明“丢弃即视为写入未知”，用于恢复已有 sending 围栏的阶段。
     drop_unknown: bool,
+    /// POST 是否真的已经发出；与 `drop_unknown` 分开记录，避免构造参数冒充发送进度。
+    write_started: bool,
     completed: bool,
 }
 
@@ -131,16 +134,17 @@ impl ForumPmOperationGuard {
         phase: ForumPmPhase,
         drop_unknown: bool,
     ) -> Self {
-        Self { observer, world, phase, drop_unknown, completed: false }
+        Self { observer, world, phase, drop_unknown, write_started: false, completed: false }
     }
 
     /// 在第一次可能改变远端状态的 POST 发出前调用；取消守卫据此区分未发送与未知结果。
     pub(crate) fn mark_write_started(&mut self) {
         self.drop_unknown = true;
+        self.write_started = true;
     }
 
     pub(crate) const fn write_started(&self) -> bool {
-        self.drop_unknown
+        self.write_started
     }
 
     pub(crate) fn finish(mut self, outcome: ForumPmOutcome, category: ForumPmCategory) {

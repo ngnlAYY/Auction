@@ -9,6 +9,9 @@ use sha2::{Digest, Sha256};
 use super::{BackupObject, BackupObjectStatus, BackupStoreError, R2BackupStore};
 
 const RECORD_LIMIT: usize = 1024 * 1024;
+/// 单次列举的完成记录上限；超出说明前缀配置错误或子树被灌入，
+/// 继续累积只会把异常放大成无界内存。
+const MAX_COMPLETION_RECORDS: usize = 4096;
 const VERIFY_RANGE_BYTES: u64 = 64 * 1024 * 1024;
 
 impl R2BackupStore {
@@ -84,12 +87,19 @@ impl R2BackupStore {
     /// 枚举某月全部完成记录名称；调用方施加整次预算，并校验格式和引用的全部对象。
     pub async fn completion_records(&self, prefix: &str) -> Result<Vec<String>, BackupStoreError> {
         let path = Path::parse(prefix)?;
+        // 列表路径已规范化（丢弃重复/尾随分隔符）；过滤也必须用同一形式，
+        // 否则 `a/b/`、`a//b` 这类输入会静默返回空集合并伪造“本月无记录”。
+        let prefix_key = format!("{}/", path.as_ref());
         let mut stream = self.store.list(Some(&path));
         let mut records = Vec::new();
         while let Some(metadata) = poll_fn(|context| stream.as_mut().poll_next(context)).await {
             let metadata = metadata.map_err(BackupStoreError::from_store)?;
             let key = metadata.location.as_ref();
-            if key.starts_with(&format!("{prefix}/")) && key.ends_with("/completed.json") {
+            if key.starts_with(&prefix_key) && key.ends_with("/completed.json") {
+                // 子树异常膨胀时失败关闭，而不是无界累积后再等调用方预算。
+                if records.len() >= MAX_COMPLETION_RECORDS {
+                    return Err(BackupStoreError::RemoteRecord);
+                }
                 records.push(key.to_owned());
             }
         }

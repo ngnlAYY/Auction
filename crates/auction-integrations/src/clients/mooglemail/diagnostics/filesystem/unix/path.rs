@@ -46,6 +46,10 @@ pub(super) fn normalized_target(target: &Path) -> Result<PathBuf, MailDiagnostic
 
 /// Open and retain each path component without following symlinks.
 pub(super) fn open_directory_chain(path: &Path) -> io::Result<Vec<File>> {
+    // 锚点是文件系统根；相对路径会被静默重定到 `/`，安全边界必须失败关闭。
+    if !path.is_absolute() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "directory path must be absolute"));
+    }
     let mut chain = Vec::new();
     let fd = unsafe {
         libc::open(

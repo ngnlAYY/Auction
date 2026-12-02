@@ -36,9 +36,24 @@ pub(super) fn parse(
     {
         return Err(ForumPmError::Protocol);
     }
-    let (action, pairs) =
-        read_link(target, form.attr("action").ok_or(ForumPmError::Protocol)?, &["act"])?;
-    if pairs.len() != 1 || pairs.get("act").map(String::as_str) != Some("msg") {
+    // 真实 compose 路由可能写成 act=Msg（大小写不同）、省略 act，或带 CODE=04 与
+    // MID/MSID 路由参数；只接受这些已知形状，其它动作与额外参数仍由 read_link 失败关闭。
+    let (action, pairs) = read_link(
+        target,
+        form.attr("action").ok_or(ForumPmError::Protocol)?,
+        &["act", "CODE", "MID", "MSID"],
+    )?;
+    let route_ok = pairs.iter().all(|(key, value)| match key.as_str() {
+        "act" => value.eq_ignore_ascii_case("msg"),
+        "CODE" => value == "04",
+        "MID" | "MSID" => {
+            !value.is_empty()
+                && value.len() <= 32
+                && value.bytes().all(|byte| byte.is_ascii_digit())
+        }
+        _ => false,
+    });
+    if !route_ok {
         return Err(ForumPmError::Protocol);
     }
     let mut fields = BTreeMap::new();
@@ -103,12 +118,17 @@ pub(super) fn parse(
             return Err(ForumPmError::Protocol);
         }
     }
+    // 缺少必需字段、主题非空或提交按钮标签不符都属于表单新鲜度/布局漂移，
+    // 必须按协议错误上报，不能伪装成收件人配置问题而漏掉漂移告警。
     if ["Post", "msg_title", "from_contact"].iter().any(|name| !fields.contains_key(*name))
-        || fields
-            .get("entered_name")
-            .is_none_or(|v| v.trim().is_empty() || v.len() > 256 || v.chars().any(char::is_control))
         || fields.get("msg_title").is_some_and(|v| !v.is_empty())
         || fields.get("submit").map(String::as_str) != Some("Send Message")
+    {
+        return Err(ForumPmError::Protocol);
+    }
+    if fields
+        .get("entered_name")
+        .is_none_or(|v| v.trim().is_empty() || v.len() > 256 || v.chars().any(char::is_control))
     {
         return Err(ForumPmError::InvalidRecipient);
     }

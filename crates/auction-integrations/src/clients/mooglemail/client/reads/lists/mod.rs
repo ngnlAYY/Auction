@@ -25,6 +25,38 @@ const INCOMING_SCAN_SEGMENT_PAGES: usize = 4;
 
 type ListCell<T> = Arc<OnceCell<Arc<T>>>;
 
+/// 列表扫描持有的字节预算凭证。
+///
+/// 以 0 字节起步：Tokio 信号量把 `try_acquire_many_owned(0)` 判为 `InvalidPermits`，
+/// 空或零字节页不能直接申请配额；只有真正计入的字节才占用与合并凭证。
+#[derive(Default)]
+pub(super) struct ListBytes {
+    permit: Option<OwnedSemaphorePermit>,
+}
+
+impl ListBytes {
+    /// 计入一页实际持有的字节数；0 字节不占配额，也不产生必然失败的申请。
+    pub(super) fn reserve(
+        &mut self,
+        client: &MoogleMailClient,
+        bytes: usize,
+        world: MoogleMailWorld,
+    ) -> Result<(), MoogleMailError> {
+        if bytes == 0 {
+            return Ok(());
+        }
+        let permit = client.retain_list_bytes(bytes, world)?;
+        self.permit = Some(match self.permit.take() {
+            Some(mut held) => {
+                held.merge(permit);
+                held
+            }
+            None => permit,
+        });
+        Ok(())
+    }
+}
+
 #[derive(Default)]
 pub(super) struct ListCells {
     sent: StdMutex<HashMap<usize, ListCell<MoogleMailSentList>>>,
@@ -35,7 +67,7 @@ pub(crate) struct MoogleMailSentList {
     pub(crate) summaries: Vec<MoogleMailSentSummary>,
     pub(crate) pages_scanned: usize,
     pub(crate) complete: bool,
-    _bytes: OwnedSemaphorePermit,
+    _bytes: ListBytes,
 }
 
 /// 只枚举比基线边界更新的 Sent 前缀；`bounded` 表示更旧的邮件全部已在基线中。
@@ -44,13 +76,13 @@ pub(crate) struct MoogleMailSentPrefix {
     pub(crate) bounded: bool,
     /// 当前列表中实际命中的基线 MID 时间；None 表示未找到基线行。
     pub(crate) anchor_sent_at: Option<Timestamp>,
-    _bytes: OwnedSemaphorePermit,
+    _bytes: ListBytes,
 }
 
 pub(crate) struct MoogleMailIncomingList {
     pub(crate) summaries: Vec<MoogleMailSummary>,
     pub(crate) complete: bool,
-    _bytes: OwnedSemaphorePermit,
+    _bytes: ListBytes,
 }
 
 /// 从持久水位继续的有界前缀；`anchor_found` 才表示“更新的邮件已全部枚举”。
@@ -62,7 +94,7 @@ pub(crate) struct MoogleMailIncomingPrefix {
     /// 回退原因；调用方据此记录指标并完整扫描。
     pub(crate) issue: Option<auction_application::mail::MailScanReason>,
     pub(crate) pages_scanned: usize,
-    _bytes: OwnedSemaphorePermit,
+    _bytes: ListBytes,
 }
 
 impl MoogleMailClient {
@@ -95,10 +127,11 @@ impl MoogleMailClient {
 pub(super) fn validate_pages(
     maximum_pages: usize,
     world: MoogleMailWorld,
+    operation: MoogleMailOperation,
 ) -> Result<(), MoogleMailError> {
     if !(1..=100).contains(&maximum_pages) {
         return Err(MoogleMailError::new(
-            MoogleMailOperation::Inbox,
+            operation,
             world,
             MoogleMailErrorCategory::Configuration,
             false,

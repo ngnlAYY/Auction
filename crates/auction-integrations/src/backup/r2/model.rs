@@ -55,7 +55,16 @@ impl BackupStoreError {
         match error {
             object_store::Error::PermissionDenied { .. }
             | object_store::Error::Unauthenticated { .. } => Self::AccessDenied,
-            object_store::Error::InvalidPath { .. } => Self::Configuration,
+            // 不支持的操作与未知配置键是客户端/操作配置问题，重试永远不会成功。
+            object_store::Error::InvalidPath { .. }
+            | object_store::Error::NotSupported { .. }
+            | object_store::Error::NotImplemented { .. }
+            | object_store::Error::UnknownConfigurationKey { .. } => Self::Configuration,
+            // create-only 写入已被占用、条件失败或条件读取未变更：远端对象状态与期望不符，
+            // 必须归为“冲突”而非可重试的传输错误，避免调用方按瞬时故障反复重放。
+            object_store::Error::AlreadyExists { .. }
+            | object_store::Error::Precondition { .. }
+            | object_store::Error::NotModified { .. } => Self::Conflict,
             _ => Self::Transport,
         }
     }

@@ -276,11 +276,15 @@ pub(crate) fn parse_page_time(
     })
 }
 
+/// 正文允许的字符集合；出站编码与解析侧共用，避免两条规则漂移。
+pub(crate) fn message_body_characters_allowed(value: &str) -> bool {
+    !value
+        .chars()
+        .any(|character| character.is_control() && !matches!(character, '\n' | '\r' | '\t'))
+}
+
 pub(crate) fn valid_message_body(value: &str) -> bool {
-    value.len() <= MAX_MESSAGE_TEXT_BYTES
-        && !value
-            .chars()
-            .any(|character| character.is_control() && !matches!(character, '\n' | '\r' | '\t'))
+    value.len() <= MAX_MESSAGE_TEXT_BYTES && message_body_characters_allowed(value)
 }
 
 pub(crate) fn normalize_text(value: String) -> String {

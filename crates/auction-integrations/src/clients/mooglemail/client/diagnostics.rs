@@ -67,7 +67,7 @@ impl MoogleMailClient {
         };
         // 同一忙碌期只保存首份战斗页：探测或其他重复命中不再占用诊断容量。
         if error.category == MoogleMailErrorCategory::AccountBusy
-            && !self.account_busy.retain_busy_evidence(error.world)
+            && !self.account_busy.retain_busy_evidence(error.world, std::time::Instant::now())
         {
             error.evidence_status = "suppressed";
             return error;
@@ -115,6 +115,8 @@ impl MoogleMailClient {
                     safe_diagnostics::project(&failure),
                     DiagnosticContext::default(),
                 );
+                // 保存失败不占配额：否则几次失败会把窗口内所有同类样本名额耗光。
+                self.evidence_budget.release(stage, &error, std::time::Instant::now());
                 error.evidence_status = "save_failed";
                 error.evidence_failure = Some(failure.as_str());
             }
@@ -129,6 +131,7 @@ impl MoogleMailClient {
                     },
                 );
 
+                self.evidence_budget.release(stage, &error, std::time::Instant::now());
                 error.evidence_status = "save_failed";
                 error.evidence_failure = Some("diagnostic_timeout");
             }

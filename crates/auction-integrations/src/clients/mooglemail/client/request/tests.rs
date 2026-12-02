@@ -231,6 +231,31 @@ async fn uncancelled_reads_keep_the_gate_pace_one_at_a_time() {
     assert!(elapsed < interval * 4 + Duration::from_millis(300), "读取不应有额外等待：{elapsed:?}");
 }
 
+/// 候选凭据检查只判断 Cookie 当次能否读取：命中战斗页不能打开当前账号的忙碌窗口，
+/// 否则真实账号的读取与写入会被候选结果连带拒绝数分钟。
+#[tokio::test]
+async fn candidate_probe_battle_page_does_not_open_the_account_busy_window() {
+    let server = MailDouble::start().await.expect("loopback server");
+    let client = client(&server, Duration::from_millis(1), Duration::from_secs(5));
+    let cookie = MoogleMailCookie::new(COOKIE).expect("fixture cookie");
+    server.set_fault(Some(Fault::AccountBusy));
+    for attempt in 1..=2 {
+        let error = client
+            .queue_credential_check(MoogleMailWorld::Main, &cookie)
+            .await
+            .expect("candidate probe queued")
+            .send()
+            .await
+            .expect_err("候选检查命中战斗页");
+        assert_eq!(error.category, MoogleMailErrorCategory::AccountBusy);
+        assert_eq!(
+            server.read_requests(),
+            attempt,
+            "候选检查不能打开当前账号的忙碌窗口，下一次检查仍须真实发出"
+        );
+    }
+}
+
 /// 读取真实 compose 页取得 token；替身不校验表单内容，写入结果由各用例的故障决定。
 async fn compose_state(client: &MoogleMailClient) -> (MoogleMailTarget, MoogleMailComposeState) {
     let target = client.compose(MoogleMailWorld::Main).expect("compose target");

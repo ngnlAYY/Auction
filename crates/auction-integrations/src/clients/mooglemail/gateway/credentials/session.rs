@@ -177,23 +177,22 @@ impl MoogleMailCredentialSession {
         let current = &self.current;
         current.cookie.revoke();
         {
-            let mut candidates = self.set.candidates.lock().map_err(|diagnostic_cause| {
+            // 池锁中毒不能阻断已确认的失效：内存移除是尽力而为，持久回写必须继续执行，
+            // 否则重启后会从数据库重新载入这枚已失效凭据。
+            let mut candidates = self.set.candidates.lock().unwrap_or_else(|poisoned| {
                 safe_diagnostics::warn(
                     "mooglemail_credentials",
-                    "lock_revocation",
-                    safe_diagnostics::project(&diagnostic_cause),
+                    "lock_revocation_poisoned",
+                    safe_diagnostics::category(
+                        auction_application::core::diagnostics::SafeErrorKind::SESSION_ERROR,
+                    ),
                     DiagnosticContext {
                         world: diagnostic_world(self.world.as_str()),
                         ..Default::default()
                     },
                 );
-
-                operation_error(
-                    self.operation,
-                    self.world,
-                    MoogleMailErrorCategory::CredentialUnavailable,
-                )
-            })?;
+                poisoned.into_inner()
+            });
             candidates.retain(|candidate| candidate.key != current.key);
         }
         if let (Some(persistent_id), Some(invalidator)) =

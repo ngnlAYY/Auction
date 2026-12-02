@@ -3,7 +3,7 @@
 use std::{fs::File, io::Read};
 
 use auction_application::core::lower_hex;
-use object_store::{ObjectStore, ObjectStoreExt, PutMode, PutOptions, path::Path};
+use object_store::{MultipartUpload, ObjectStore, ObjectStoreExt, PutMode, PutOptions, path::Path};
 use sha2::{Digest, Sha256};
 
 use super::{BackupObject, BackupObjectStatus, BackupStoreError, R2BackupStore};
@@ -28,7 +28,7 @@ impl R2BackupStore {
         }
         let path = Path::parse(key)?;
         let result = if bytes > MULTIPART_THRESHOLD {
-            self.multipart(&path, file, bytes).await
+            self.multipart(&path, file, bytes, sha256).await
         } else {
             let (_, payload) = read_chunk(file, bytes as usize).await?;
             // 十六进制摘要大小写只是书写差异，不改变对象身份。
@@ -99,6 +99,7 @@ impl R2BackupStore {
         path: &Path,
         mut file: File,
         bytes: u64,
+        sha256: &str,
     ) -> Result<(), BackupStoreError> {
         let part_bytes = MIN_PART_BYTES.max(bytes.div_ceil(MAX_PARTS));
         if part_bytes > MAX_PART_BYTES {
@@ -106,8 +107,10 @@ impl R2BackupStore {
         }
         // SDK 的公开分片完成接口没有条件写入。必须先启用 daily/monthly bucket lock，
         // 再依靠唯一 run_id、复用密文和完整回读共同保护不可变性；不改写 SDK 请求或签名。
-        let mut upload =
-            self.store.put_multipart(path).await.map_err(BackupStoreError::from_store)?;
+        let mut upload = MultipartAbort::new(
+            self.store.put_multipart(path).await.map_err(BackupStoreError::from_store)?,
+        );
+        let mut digest = Sha256::new();
         let result = async {
             let mut remaining = bytes;
             while remaining != 0 {
@@ -117,7 +120,8 @@ impl R2BackupStore {
                     return Err(BackupStoreError::LocalRead);
                 }
                 remaining -= first.len() as u64;
-                let first = upload.put_part(first.into());
+                digest.update(&first);
+                let first = upload.parts()?.put_part(first.into());
                 if remaining == 0 {
                     first.await.map_err(BackupStoreError::from_store)?;
                 } else {
@@ -128,19 +132,61 @@ impl R2BackupStore {
                         return Err(BackupStoreError::LocalRead);
                     }
                     remaining -= second.len() as u64;
-                    let second = upload.put_part(second.into());
+                    digest.update(&second);
+                    let second = upload.parts()?.put_part(second.into());
                     tokio::try_join!(first, second).map_err(BackupStoreError::from_store)?;
                 }
             }
-            upload.complete().await.map_err(BackupStoreError::from_store)?;
+            // 与小对象路径同口径：complete 之前核对本地密文摘要。否则损坏文件会被
+            // 提交到不可变键，之后每次重试都在回读阶段冲突，永远无法自愈。
+            if !lower_hex(&digest.clone().finalize()).eq_ignore_ascii_case(sha256) {
+                return Err(BackupStoreError::LocalRead);
+            }
+            upload.parts()?.complete().await.map_err(BackupStoreError::from_store)?;
             Ok(())
         }
         .await;
         if result.is_err() {
             // 只回收未完成的分片会话，不调用对象删除；强杀遗留交给 bucket 的未完成分片生命周期。
-            let _ = upload.abort().await;
+            if let Ok(parts) = upload.parts() {
+                let _ = parts.abort().await;
+            }
         }
+        upload.disarm();
         result
+    }
+}
+
+/// 分片会话的取消安全清理：future 被丢弃时由独立任务执行 abort，
+/// 不让已上传分片一直留到 bucket 的未完成分片生命周期规则回收。
+struct MultipartAbort {
+    upload: Option<Box<dyn MultipartUpload>>,
+}
+
+impl MultipartAbort {
+    fn new(upload: Box<dyn MultipartUpload>) -> Self {
+        Self { upload: Some(upload) }
+    }
+
+    fn parts(&mut self) -> Result<&mut Box<dyn MultipartUpload>, BackupStoreError> {
+        // 只有 `disarm` 之后才会缺省；对已释放会话的访问属于内部误用，按配置错误失败关闭，
+        // 不用 panic 掩盖。
+        self.upload.as_mut().ok_or(BackupStoreError::Configuration)
+    }
+
+    fn disarm(&mut self) {
+        self.upload = None;
+    }
+}
+
+impl Drop for MultipartAbort {
+    fn drop(&mut self) {
+        let Some(mut upload) = self.upload.take() else { return };
+        let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
+        // Drop 不能 await；abort 交给独立任务，强杀仍由 bucket 的未完成分片生命周期兜底。
+        handle.spawn(async move {
+            let _ = upload.abort().await;
+        });
     }
 }
 

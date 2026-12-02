@@ -8,7 +8,8 @@ use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world
 use super::super::scope::{lock_incoming_segment, read_unavailable};
 use super::segments::SegmentPlan;
 use super::{
-    INCOMING_SCAN_SEGMENT_PAGES, MoogleMailIncomingList, MoogleMailIncomingPrefix, validate_pages,
+    INCOMING_SCAN_SEGMENT_PAGES, ListBytes, MoogleMailIncomingList, MoogleMailIncomingPrefix,
+    validate_pages,
 };
 use crate::clients::metrics::MailLockWaitGuard;
 use crate::clients::mooglemail::client::{MoogleMailClient, MoogleMailReadRound};
@@ -30,9 +31,9 @@ impl MoogleMailClient {
     ) -> Result<Arc<MoogleMailIncomingList>, MoogleMailError> {
         let world = round.key.world;
         self.check_read_round(cookie, round).await?;
-        validate_pages(maximum_pages, world)?;
         let operation =
             if read_mail { MoogleMailOperation::ReadMail } else { MoogleMailOperation::Inbox };
+        validate_pages(maximum_pages, world, operation)?;
         let membership = round.scope.membership_revision.load(Ordering::Acquire);
         let key = (read_mail, maximum_pages, membership);
         let cell = {
@@ -59,7 +60,7 @@ impl MoogleMailClient {
                 let mut summaries = Vec::new();
                 let mut seen = HashSet::new();
                 let mut complete = false;
-                let mut bytes = self.retain_list_bytes(0, world)?;
+                let mut bytes = ListBytes::default();
                 // 按段释放成员关系读锁，避免整轮持锁拖住详情 GET。
                 let mut plan = SegmentPlan::new(maximum_pages, INCOMING_SCAN_SEGMENT_PAGES);
                 'segments: while let Some(pages) = plan.next_segment() {
@@ -101,12 +102,13 @@ impl MoogleMailClient {
                             })
                             .sum::<usize>();
                         summaries.extend(parsed.summaries);
-                        bytes.merge(self.retain_list_bytes(
+                        bytes.reserve(
+                            self,
                             payload_bytes
                                 + (summaries.capacity() - previous_capacity)
                                     * size_of::<MoogleMailSummary>(),
                             world,
-                        )?);
+                        )?;
                         if !parsed.has_next_page {
                             complete = true;
                             break 'segments;
@@ -141,7 +143,9 @@ impl MoogleMailClient {
     ) -> Result<MoogleMailIncomingPrefix, MoogleMailError> {
         let world = round.key.world;
         self.check_read_round(cookie, round).await?;
-        validate_pages(maximum_pages, world)?;
+        let operation =
+            if read_mail { MoogleMailOperation::ReadMail } else { MoogleMailOperation::Inbox };
+        validate_pages(maximum_pages, world, operation)?;
         if !anchor.validate() {
             return Err(MoogleMailError::new(
                 MoogleMailOperation::Inbox,
@@ -150,8 +154,6 @@ impl MoogleMailClient {
                 false,
             ));
         }
-        let operation =
-            if read_mail { MoogleMailOperation::ReadMail } else { MoogleMailOperation::Inbox };
         let membership = round.scope.membership_revision.load(Ordering::Acquire);
         let mut scan = auction_application::mail::MailPrefixScan::new(anchor.clone());
         let mut summaries = Vec::new();
@@ -159,7 +161,7 @@ impl MoogleMailClient {
         let mut pages_scanned = 0;
         let mut list_complete = false;
         let mut anchor_found = false;
-        let mut bytes = self.retain_list_bytes(0, world)?;
+        let mut bytes = ListBytes::default();
         let mut plan = SegmentPlan::new(maximum_pages, INCOMING_SCAN_SEGMENT_PAGES);
         'segments: while let Some(pages) = plan.next_segment() {
             let lock_wait = MailLockWaitGuard::start(
@@ -191,16 +193,6 @@ impl MoogleMailClient {
                     MoogleMailParser.scan_inbox_page(&document, world, page, &mut page_seen)
                 };
                 let parsed = self.diagnose_parse(&target, &document, parsed).await?;
-                let previous_capacity = summaries.capacity();
-                let payload_bytes = parsed
-                    .summaries
-                    .iter()
-                    .map(|summary| {
-                        summary.external_mail_id.capacity()
-                            + summary.sender.capacity()
-                            + summary.subject.capacity()
-                    })
-                    .sum::<usize>();
                 let mut retained_summaries = 0;
                 for (index, summary) in parsed.summaries.iter().enumerate() {
                     match scan.observe(&summary.external_mail_id, summary.received_at) {
@@ -221,17 +213,31 @@ impl MoogleMailClient {
                         }
                     }
                 }
-                if issue.is_none() {
-                    let mut parsed_summaries = parsed.summaries;
+                let mut parsed_summaries = parsed.summaries;
+                if issue.is_some() {
+                    parsed_summaries.clear();
+                } else {
                     parsed_summaries.truncate(retained_summaries);
-                    summaries.extend(parsed_summaries);
                 }
-                bytes.merge(self.retain_list_bytes(
-                    payload_bytes
+                // 只计实际保留的行：锚点之后的页行被截断丢弃，不能为它们在整个扫描期占用
+                // 共享字节额度，否则大页会把干净的页数上限回退变成可重试读取错误。
+                let retained_bytes = parsed_summaries
+                    .iter()
+                    .map(|summary| {
+                        summary.external_mail_id.capacity()
+                            + summary.sender.capacity()
+                            + summary.subject.capacity()
+                    })
+                    .sum::<usize>();
+                let previous_capacity = summaries.capacity();
+                summaries.extend(parsed_summaries);
+                bytes.reserve(
+                    self,
+                    retained_bytes
                         + (summaries.capacity() - previous_capacity)
                             * size_of::<MoogleMailSummary>(),
                     world,
-                )?);
+                )?;
                 pages_scanned += 1;
                 if anchor_found || issue.is_some() {
                     break 'segments;

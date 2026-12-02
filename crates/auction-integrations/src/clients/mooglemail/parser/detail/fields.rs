@@ -312,7 +312,7 @@ pub(crate) fn prove_take_identity_and_receipts(
 
 /// 系统退回附加在原正文之后的后缀前缀与结尾（换行已规范为 LF）。
 pub(crate) const RETURNED_SUFFIX_PREFIX: &str = "\n\nThis message was returned from ";
-const RETURNED_SUFFIX_END: &str = ", kupo!";
+pub(crate) const RETURNED_SUFFIX_END: &str = ", kupo!";
 
 /// 结算退件 Take 之后的详情页是否证明附件已被领取：与正常 Take 成功证明同等强度——收件人等于
 /// 执行 Take 的凭据所属账号的预期玩家名（正常 Take 要求前后收件人一致；巡检没有领取前页面，以持久

@@ -111,30 +111,6 @@ impl MoogleMailCredentialSet {
         )
     }
 
-    /// 从数据库解密后的单 Cookie 建立可回写失效状态的集合。
-    pub fn from_runtime_cookies(
-        cookies: Vec<(Uuid, MoogleMailCookie)>,
-        invalidator: Arc<dyn AdminCredentialRuntimeWriter>,
-    ) -> Result<Self, MoogleMailError> {
-        Self::from_candidates(
-            cookies
-                .into_iter()
-                .map(|(persistent_id, cookie)| MoogleMailCredentialCandidate {
-                    key: Uuid::new_v4(),
-                    persistent_id: Some(persistent_id),
-                    state_version: None,
-                    player_name: None,
-                    world: None,
-                    cookie,
-                    operation_lock: Arc::new(OperationLock::new()),
-                })
-                .collect(),
-            Some(invalidator),
-            None,
-            true,
-        )
-    }
-
     /// 从当前凭据版本及预期名称建立集合；不据此创建任何远端身份证明。
     pub fn from_runtime_credentials(
         credentials: Vec<MoogleMailRuntimeCredential>,

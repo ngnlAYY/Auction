@@ -94,6 +94,13 @@ impl EhentaiClient {
                     .is_ok_and(|value| value.is_none())
                 || !optional_query_identity(&action, &["p", "pid", "gopid"])
                     .is_ok_and(|value| value.is_none())
+                // 新建主题动作不能指向回复/编辑处理器。
+                || !optional_query_identity(&action, &["do"]).is_ok_and(|value| {
+                    value.is_none_or(|value| {
+                        !value.eq_ignore_ascii_case("reply_post")
+                            && !value.eq_ignore_ascii_case("edit_post")
+                    })
+                })
                 || !form.value().attr("method").unwrap_or("GET").eq_ignore_ascii_case("POST")
             {
                 continue;
@@ -130,6 +137,8 @@ impl EhentaiClient {
         .await
     }
 
+    /// 编辑表单同时供编辑与读取使用；`operation` 必须由调用方指明，
+    /// 否则读取失败会被记成编辑失败并计入错误指标。
     pub(in crate::clients::ehentai::client) async fn load_edit_form(
         &self,
         board_id: i32,
@@ -137,6 +146,7 @@ impl EhentaiClient {
         post_id: &str,
         metrics_world: auction_application::external_metrics::ForumWorld,
         cookie: &EhentaiCookie,
+        operation: EhentaiOperation,
     ) -> Result<PostForm, EhentaiError> {
         let board = board_id.to_string();
         let target = self.index_url(
@@ -148,11 +158,11 @@ impl EhentaiClient {
                 ("p", post_id),
                 ("st", "0"),
             ],
-            EhentaiOperation::EditPost,
+            operation,
         )?;
         self.load_fixed_post_form(
             FixedPostFormTarget {
-                operation: EhentaiOperation::EditPost,
+                operation,
                 metrics_world,
                 url: target,
                 board_id,

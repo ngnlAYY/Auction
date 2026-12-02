@@ -89,7 +89,12 @@ pub fn into_application_message(
     mut message: MoogleMailMessage,
     mailbox_key: String,
 ) -> Result<auction_application::mail::MailMessage, MoogleMailError> {
-    if !message.validate() || mailbox_key.trim().is_empty() {
+    // 与 `MailMessage::validate` 同口径：空值、分隔符 `/`（稳定命令 ID 的分隔符）和前导/
+    // 尾随空白必须在这里就被拒绝，不能等到下游持久化门禁才发现。
+    if !message.validate()
+        || !auction_domain::valid_text(&mailbox_key, 256)
+        || mailbox_key.contains('/')
+    {
         message.clear_secrets();
         return Err(MoogleMailError::new(
             MoogleMailOperation::Detail,

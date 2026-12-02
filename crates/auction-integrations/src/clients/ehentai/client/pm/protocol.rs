@@ -27,7 +27,8 @@ pub(super) fn validate_message(message: &ForumPmMessage) -> Result<(), ForumPmEr
     if message.notification_id.is_nil()
         || message.title != format!("Outbid {}", message.notification_id.simple())
         || !(2..=2048).contains(&message.body.len())
-        || !message.body.contains(&message.notification_id.to_string())
+        // 与构建端同一不变量：通知行必须完整出现，不能只凭 UUID 出现在任意文本中。
+        || !message.body.contains(&format!("Notification: {}.", message.notification_id))
         || message.body.bytes().any(|b| !(0x20..=0x7e).contains(&b) || b"[]<>".contains(&b))
         || message.body != message.body.trim()
     {
@@ -57,8 +58,11 @@ pub(super) fn read_link(
     }
     let mut pairs = BTreeMap::new();
     for (key, value) in url.query_pairs() {
+        // 解码后的值会参与身份比较并可能被再次拼进查询串；任何查询/片段分隔符都意味着
+        // 原始百分号编码试图移动参数边界，直接失败关闭而不是按解码值信任。
         if pairs.len() >= 8
             || value.len() > 1024
+            || value.contains(['?', '#', '&', '='])
             || (key != "s" && !allowed.contains(&key.as_ref()))
             || pairs.insert(key.into_owned(), value.into_owned()).is_some()
         {
@@ -78,8 +82,14 @@ pub(super) fn profile_id(base: &Url, reference: &str) -> Result<String, ForumPmE
     Ok(value.clone())
 }
 
+/// 只有同一 origin 的论坛 index.php 链接才算候选；外部或其它路径的同名参数不参与身份判断，
+/// 否则一条无关链接就会让整页按协议漂移失败。
 pub(super) fn has_query(base: &Url, reference: &str, key: &str) -> bool {
-    base.join(reference).is_ok_and(|url| url.query_pairs().any(|(k, _)| k == key))
+    base.join(reference).is_ok_and(|url| {
+        same_origin(base, &url)
+            && url.path() == "/index.php"
+            && url.query_pairs().any(|(k, _)| k == key)
+    })
 }
 
 pub(super) fn sender_identity(document: &Html, base: &Url) -> Result<String, ForumPmError> {
