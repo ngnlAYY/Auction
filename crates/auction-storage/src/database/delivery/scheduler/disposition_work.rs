@@ -95,7 +95,7 @@ async fn claim_due(
     let lease_micros = claim_lease_micros(worker_id, now, lease_until)?;
     let mut tx = repository.store().pool().begin().await?;
     // 退件接管（`consignment_return_intakes`）建立的 Take 工作只由退件起写链领取与起写：它的起写事实
-    // 与现金阻断、消费都绑定 intake，期 4 的处置执行不得领走（不变量 4：同一资产只有一条外写路径）。
+    // 与现金阻断、消费都绑定 intake，寄售处置执行不得领走（不变量 4：同一资产只有一条外写路径）。
     let row = sqlx::query(concat!(
         "WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at)
          SELECT ",

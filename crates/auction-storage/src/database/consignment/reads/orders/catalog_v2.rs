@@ -264,7 +264,7 @@ mod tests {
 
     /// 样本与签收是单独提交：当前签收清单必须全为 false，生产恒不可购买。
     #[test]
-    fn validators_are_unsigned_in_this_phase() {
+    fn purchase_validators_are_unsigned() {
         const {
             assert!(!CONSIGNMENT_PURCHASE_VALIDATORS_SIGNED.main);
             assert!(!CONSIGNMENT_PURCHASE_VALIDATORS_SIGNED.isekai);

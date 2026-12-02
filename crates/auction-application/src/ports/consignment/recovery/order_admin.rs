@@ -177,9 +177,9 @@ pub trait OrderAdminStore: Send + Sync {
 mod tests {
     use super::{OrderAdminOperation, OrderResolveAction};
 
-    /// D9 §6.2 的动作闭集逐字钉住；任何增删都必须同时改迁移里的动作 CHECK。
+    /// 动作闭集逐字钉住；任何增删都必须同时改迁移里的动作 CHECK。
     #[test]
-    fn resolve_actions_are_the_d9_closed_set() {
+    fn resolve_actions_are_a_frozen_closed_set() {
         let codes = OrderResolveAction::ALL.map(OrderResolveAction::as_str);
         assert_eq!(
             codes,

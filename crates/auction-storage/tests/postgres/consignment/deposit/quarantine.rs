@@ -1628,7 +1628,7 @@ async fn postgres_quarantine_prefix_version_guard_rejects_stale_claim() {
 }
 
 #[tokio::test]
-async fn postgres_phase4_quarantine_cannot_acquire_without_real_round() {
+async fn postgres_quarantine_cannot_acquire_without_real_round() {
     let database = TestDatabase::create().await.expect("克隆模板库");
     let runtime = database.store().await.expect("运行账号");
     let pool = runtime.postgres_pool();
@@ -1660,7 +1660,7 @@ async fn postgres_phase4_quarantine_cannot_acquire_without_real_round() {
             recheck: None,
         })
         .await
-        .expect_err("第 4 期不能成功接管");
+        .expect_err("没有真实轮次不能成功接管");
     assert_eq!(
         error,
         auction_application::consignment::ConsignmentError::Deposit(

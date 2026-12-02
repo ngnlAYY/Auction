@@ -1,7 +1,7 @@
 //! 退件 Take 工作的持久领取与当前领取重读（给 Worker 的退件 Take executor 适配器用）。
 //!
-//! 只领退件接管建立的唯一 Take 工作（从 `consignment_return_intakes` 出发连接工作与投递），期 4 的
-//! 处置领取反向排除这些工作，两条路径互不重叠。领取写法与期 4 共用 `work_claim`。
+//! 只领退件接管建立的唯一 Take 工作（从 `consignment_return_intakes` 出发连接工作与投递），寄售
+//! 处置领取反向排除这些工作，两条路径互不重叠。领取写法与寄售处置共用 `work_claim`。
 //!
 //! 保护不变量 4、5（D9 §4.1 “Take 工作尚未起写 / 过租、重启或结果未知”）：
 //! - 只领尚未起写的工作：已有 `mail_disposition_write_starts` 的工作只由恢复路径按原 attempt 只读核对，

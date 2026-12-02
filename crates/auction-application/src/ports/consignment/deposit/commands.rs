@@ -298,7 +298,7 @@ mod tests {
     /// 恢复类处置码与操作码是 000137 `c4_valid_v2_receipt` 与账本闭集的
     /// 逐字值；由本测试钉住 wire 码，改名必须同时改迁移。
     #[test]
-    fn phase_seven_wire_codes_are_frozen() {
+    fn recovery_wire_codes_are_frozen() {
         let dispositions =
             ReceiptDisposition::ALL[19..].iter().map(|item| item.as_str()).collect::<Vec<_>>();
         assert_eq!(

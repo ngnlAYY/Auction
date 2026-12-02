@@ -174,7 +174,7 @@ async fn postgres_legacy_submission_resumes_without_bot_uid() {
 }
 
 #[tokio::test]
-async fn postgres_phase4_legacy_refund_first_dispatch_direct() {
+async fn postgres_legacy_refund_first_dispatch_direct() {
     let database = TestDatabase::create().await.expect("克隆模板库");
     let store = database.store().await.expect("运行账号");
     let pool = store.postgres_pool();

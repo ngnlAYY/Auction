@@ -476,7 +476,7 @@ mod deposit_rejection_tests {
 
     /// 恢复类拒绝码的 wire 码与状态码是合同值：账本 `result_code` 与 HTTP 都依赖它们。
     #[test]
-    fn phase_seven_rejections_have_frozen_codes_and_statuses() {
+    fn recovery_rejections_have_frozen_codes_and_statuses() {
         let table = [
             (DepositBusinessRejection::EquipmentCommitted, "equipment_committed", 409),
             (DepositBusinessRejection::CustodyUnproven, "custody_unproven", 409),

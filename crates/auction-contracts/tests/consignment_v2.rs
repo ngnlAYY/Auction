@@ -526,7 +526,7 @@ fn v2_withdraw_receipt_accepts_managed_and_unmanaged_results() {
     for state in ["available", "resolving", "closed"] {
         assert_rejects::<WithdrawReceiptV2>(
             with_field(&receipt, "state", json!(state)),
-            "撤回意愿回执状态不属于第 4 期三态",
+            "撤回意愿回执状态不属于三态闭集",
         );
     }
     let closed: Value = decode::<Value>(public_fixture!("withdraw-closed-receipt"))["data"].clone();
@@ -1120,7 +1120,7 @@ fn v2_enum_values_match_shared_fixture() {
     assert_eq!(
         fixture["request_error_codes"].as_array().unwrap().len(),
         9,
-        "请求错误闭集必须覆盖 4A api_error 的 400 码与 404 command_not_found"
+        "请求错误闭集必须覆盖 api_error 的 400 码与 404 command_not_found"
     );
     for value in fixture["hold_reasons"].as_array().unwrap() {
         let reason: ListingReasonV2 = serde_json::from_value(value.clone()).unwrap();

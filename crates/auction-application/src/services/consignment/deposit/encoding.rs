@@ -816,7 +816,7 @@ mod tests {
     }
 
     #[test]
-    fn every_phase_four_operation_has_a_frozen_golden_vector() {
+    fn every_deposit_operation_has_a_frozen_golden_vector() {
         assert_vector(
             canonical_issue_reservation(&IssueReservationCommand {
                 command_id: CommandId::from_uuid(uuid(90)),

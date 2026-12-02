@@ -36,6 +36,6 @@ async fn postgres_consignment_order_resolve_audit_failure_rolls_back_the_refund_
     assert!(matches!(receipt, OrderResolveReceipt::ResolutionRecorded { .. }), "{receipt:?}");
     let after = facts(&pool).await;
     assert_eq!(after.commands, before.commands + 1, "恰一条 resolve 回执");
-    assert_ne!(after.liabilities, before.liabilities, "退款经 6B 单写者转换");
+    assert_ne!(after.liabilities, before.liabilities, "退款经单写者转换");
     assert!(audit_rows(&pool).await > audits);
 }

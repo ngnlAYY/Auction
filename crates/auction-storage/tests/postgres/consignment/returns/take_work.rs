@@ -1,7 +1,7 @@
-//! 退件 Take 工作的领取来源（PIWS3b）：期 4 处置领取不碰接管建的 Take 工作；退件 Take 领取只领尚未起写的
+//! 退件 Take 工作的领取来源：寄售处置领取不碰接管建的 Take 工作；退件 Take 领取只领尚未起写的
 //! 接管工作，经退件起写只发一次许可，起写之后不再领取。
 //!
-//! 只测核心规则：资产外写（期 4 零领取、许可只一次、已起写零重领）与安全边界（旧领取重读失败关闭）。
+//! 只测核心规则：资产外写（寄售处置零领取、许可只一次、已起写零重领）与安全边界（旧领取重读失败关闭）。
 
 use std::sync::Arc;
 
@@ -44,10 +44,11 @@ async fn claim_return_take(
         .expect("退件 Take 领取")
 }
 
-/// 反例：接管建的 Take 工作不被期 4 处置领取（世界已就绪、投递到期），投递与 attempt 原样不动；
+/// 反例：接管建的 Take 工作不被寄售处置领取（世界已就绪、投递到期），投递与 attempt 原样不动；
 /// 正例：退件 Take 来源领到它，绑定该接管、推进到 fence 1。
 #[tokio::test]
-async fn postgres_consignment_returns_phase4_claim_leaves_intake_take_work_to_the_return_source() {
+async fn postgres_consignment_returns_disposition_claim_leaves_intake_take_work_to_the_return_source()
+ {
     let database = TestDatabase::create().await.expect("克隆模板库");
     let owner = database.maintenance_store().await.expect("维护账号");
     let store = Arc::new(database.store().await.expect("运行账号"));
@@ -56,7 +57,7 @@ async fn postgres_consignment_returns_phase4_claim_leaves_intake_take_work_to_th
     seed_original_rts(pool, rts).await;
     let receipt = service(&store).acquire(original_facts(rts)).await.expect("接管");
     seed_main_readiness(pool).await;
-    // 夹具里的寄售收件取得工作（期 4 自己的工作）先收口，期 4 领取此时只剩接管的 Take 可选。
+    // 夹具里的寄售收件取得工作（寄售处置自己的工作）先收口，寄售处置领取此时只剩接管的 Take 可选。
     sqlx::query(
         "UPDATE public.deliveries
          SET status = 'failed', completed_at = clock_timestamp(), failure_code = 'fake_closed_work',
@@ -67,16 +68,16 @@ async fn postgres_consignment_returns_phase4_claim_leaves_intake_take_work_to_th
     .bind(receipt.work_id)
     .execute(pool)
     .await
-    .expect("收口期 4 自己的工作");
+    .expect("收口寄售处置自己的工作");
     assert_eq!(take_state(pool, receipt.work_id).await, ("prepared".to_owned(), 0, 0, 0));
 
     let now = Timestamp::now();
-    let phase4 = repository(&database)
+    let disposition = repository(&database)
         .await
-        .claim_due("phase4-worker".to_owned(), now, now + Duration::minutes(5))
+        .claim_due("disposition-worker".to_owned(), now, now + Duration::minutes(5))
         .await
-        .expect("期 4 领取");
-    assert_eq!(phase4, None, "期 4 处置不得领走接管的 Take 工作");
+        .expect("寄售处置领取");
+    assert_eq!(disposition, None, "寄售处置不得领走接管的 Take 工作");
     assert_eq!(take_state(pool, receipt.work_id).await, ("prepared".to_owned(), 0, 0, 0));
 
     let claim = claim_return_take(&store).await.expect("退件 Take 可领取");

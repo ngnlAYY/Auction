@@ -799,7 +799,7 @@ fn admin_delist_closes_unmanaged_holds_managed_and_replays_the_first_receipt() {
 }
 
 #[test]
-fn expiry_and_unmanaged_withdrawal_follow_phase_four_edges() {
+fn expiry_and_unmanaged_withdrawal_follow_deposit_edges() {
     let (fake, service) = setup();
     let listing_id = Uuid::from_u128(LISTING);
     fake.seed_listing(listing_id, seller(), "42", ListingState::AwaitingDeposit, 1, 101);
@@ -879,7 +879,7 @@ fn admin_deposit_actions_use_the_wire_names_from_the_contract() {
 }
 
 #[test]
-fn phase_four_expiry_and_season_boundaries_are_exact_and_notices_deduplicate() {
+fn expiry_and_season_boundaries_are_exact_and_notices_deduplicate() {
     let (fake, service) = setup();
     let listing_id = Uuid::from_u128(LISTING);
     seed_awaiting(&fake, listing_id);

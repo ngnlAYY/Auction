@@ -37,7 +37,7 @@ pub struct ExecutorInputs {
     pub store: Arc<DatabaseStore>,
     /// Worker 已装配的 delivery transport（与通用投递、权利通知同一实例）。
     pub mail: Arc<MoogleMailDeliveryTransport>,
-    /// 与期 4 处置维护同一组 gateway 的处置传输。
+    /// 与寄售处置维护同一组 gateway 的处置传输。
     pub disposition: Arc<MoogleMailConsignmentTransport>,
     /// 时刻来源。
     pub clock: Arc<dyn Clock>,

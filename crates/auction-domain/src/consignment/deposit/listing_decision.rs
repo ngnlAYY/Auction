@@ -235,7 +235,7 @@ mod tests {
     }
 
     #[test]
-    fn withdrawal_and_hold_controls_follow_phase_four_states() {
+    fn withdrawal_and_hold_controls_follow_deposit_states() {
         assert_eq!(
             decide_withdrawal_intent(ListingState::DepositAccepted),
             Ok(WithdrawalIntentOutcome::RemainDepositAccepted)

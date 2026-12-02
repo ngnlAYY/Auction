@@ -211,7 +211,7 @@ async fn run_seller(fixture: &Fixture, action: SellerAction) -> Result<(), Consi
             .await?
             .into_result()
             .map(drop),
-        SellerAction::Relist => panic!("第 5 期不得宣告重列"),
+        SellerAction::Relist => panic!("投影不得宣告重列"),
     }
 }
 

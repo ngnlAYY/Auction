@@ -1,4 +1,4 @@
-//! 四层对齐回归：4A 构造回执、4M 落库、4D1 解码处分载荷、4W 严格解码同一份事实。
+//! 四层对齐回归：应用层构造回执、数据库约束落库、集成层解码处置载荷、合同 DTO 严格解码同一份事实。
 
 use auction_application::consignment::{
     ListingStateChange, ReleaseReceipt, ReservationReceipt, WithdrawDepositReceipt,
@@ -42,8 +42,8 @@ const QUARANTINE: &str = "d0000000-0000-4000-8000-00000000000f";
 const RELEASE: &str = "d0000000-0000-4000-8000-000000000010";
 const RELEASE_DECISION: &str = "d0000000-0000-4000-8000-000000000011";
 
-/// 4A 的回执必须同时通过 4M 的 `c4_valid_v2_receipt` 与 4W 的严格解码；4D1 的寄售
-/// 处置载荷必须同时通过 4M 的 `c4_delivery_consignment_payload_ck` 与 4D1 的解码。
+/// 应用层的回执必须同时通过数据库的 `c4_valid_v2_receipt` 与合同 DTO 的严格解码；集成层的寄售
+/// 处置载荷必须同时通过数据库的 `c4_delivery_consignment_payload_ck` 与集成层的解码。
 #[tokio::test]
 async fn postgres_consignment_v2_receipt_and_disposition_payload_align_across_layers() {
     let database = TestDatabase::create().await.expect("克隆模板库");
@@ -64,7 +64,7 @@ async fn postgres_consignment_v2_receipt_and_disposition_payload_align_across_la
     );
     let reservation_body = TestDepositReceipt::Reservation(reservation).body();
     let decoded: DepositReservationReceipt =
-        serde_json::from_value(reservation_body.clone()).expect("4W 严格解码预约回执");
+        serde_json::from_value(reservation_body.clone()).expect("合同 DTO 严格解码预约回执");
     assert_eq!(decoded.schema_version, 2);
     assert_eq!(decoded.operation, ConsignmentOperationV2::IssueReservation);
     assert_eq!(decoded.disposition, ConsignmentDispositionV2::ReservationIssued);
@@ -91,7 +91,7 @@ async fn postgres_consignment_v2_receipt_and_disposition_payload_align_across_la
         ),
     )
     .await
-    .expect("4M 接受 4A 预约回执");
+    .expect("数据库接受应用层预约回执");
 
     let withdrawal_requested = WithdrawDepositReceipt::new(
         CommandId::from_uuid(
@@ -103,10 +103,10 @@ async fn postgres_consignment_v2_receipt_and_disposition_payload_align_across_la
         ListingState::DepositAccepted,
         Some(Uuid::parse_str(INTENT).expect("规范意愿 UUID")),
     );
-    withdrawal_requested.validate_shape().expect("4A 撤回意愿回执形状");
+    withdrawal_requested.validate_shape().expect("应用层撤回意愿回执形状");
     let withdrawal_requested_body = TestDepositReceipt::Withdraw(withdrawal_requested).body();
-    let decoded: WithdrawReceiptV2 =
-        serde_json::from_value(withdrawal_requested_body.clone()).expect("4W 严格解码撤回意愿回执");
+    let decoded: WithdrawReceiptV2 = serde_json::from_value(withdrawal_requested_body.clone())
+        .expect("合同 DTO 严格解码撤回意愿回执");
     match decoded {
         WithdrawReceiptV2::WithdrawalRequested {
             schema_version,
@@ -135,7 +135,7 @@ async fn postgres_consignment_v2_receipt_and_disposition_payload_align_across_la
         ),
     )
     .await
-    .expect("4M 接受 4A 撤回意愿回执");
+    .expect("数据库接受应用层撤回意愿回执");
 
     let withdrawal_closed = WithdrawDepositReceipt::new(
         CommandId::from_uuid(Uuid::parse_str(WITHDRAW_CLOSED_COMMAND).expect("规范关闭命令 UUID")),
@@ -145,10 +145,10 @@ async fn postgres_consignment_v2_receipt_and_disposition_payload_align_across_la
         ListingState::Closed,
         None,
     );
-    withdrawal_closed.validate_shape().expect("4A 未代管撤回回执形状");
+    withdrawal_closed.validate_shape().expect("应用层未代管撤回回执形状");
     let withdrawal_closed_body = TestDepositReceipt::Withdraw(withdrawal_closed).body();
     let decoded: WithdrawReceiptV2 =
-        serde_json::from_value(withdrawal_closed_body.clone()).expect("4W 严格解码关闭回执");
+        serde_json::from_value(withdrawal_closed_body.clone()).expect("合同 DTO 严格解码关闭回执");
     match decoded {
         WithdrawReceiptV2::Closed { schema_version, operation, state, .. } => {
             assert_eq!(schema_version, 2);
@@ -183,7 +183,7 @@ async fn postgres_consignment_v2_receipt_and_disposition_payload_align_across_la
         ),
     )
     .await
-    .expect("4M 接受 4A 关闭回执");
+    .expect("数据库接受应用层关闭回执");
 
     let mut release = ReleaseReceipt::released(
         CommandId::from_uuid(Uuid::parse_str(RELEASE_COMMAND).expect("规范解除命令 UUID")),
@@ -197,10 +197,10 @@ async fn postgres_consignment_v2_receipt_and_disposition_payload_align_across_la
         listing_version: 6,
         state: ListingState::DepositAccepted,
     }];
-    release.validate_shape().expect("4A 解除隔离接受回执形状");
+    release.validate_shape().expect("应用层解除隔离接受回执形状");
     let release_body = TestDepositReceipt::Release(release).body();
     let decoded: QuarantineReleaseReceipt =
-        serde_json::from_value(release_body.clone()).expect("4W 严格解码解除隔离回执");
+        serde_json::from_value(release_body.clone()).expect("合同 DTO 严格解码解除隔离回执");
     match decoded {
         QuarantineReleaseReceipt::Accept {
             schema_version,
@@ -232,7 +232,7 @@ async fn postgres_consignment_v2_receipt_and_disposition_payload_align_across_la
         ),
     )
     .await
-    .expect("4M 接受 4A 解除隔离回执");
+    .expect("数据库接受应用层解除隔离回执");
 
     let payload = serde_json::to_value(MailDeliveryPayload {
         schema_version: 2,
@@ -271,7 +271,7 @@ async fn postgres_consignment_v2_receipt_and_disposition_payload_align_across_la
         }),
         expected_return: None,
     })
-    .expect("序列化 4D1 寄售处置载荷");
+    .expect("序列化寄售处置载荷");
     execute(
         pool,
         &format!(
@@ -284,7 +284,7 @@ async fn postgres_consignment_v2_receipt_and_disposition_payload_align_across_la
         ),
     )
     .await
-    .expect("4M 接受 4D1 处分载荷");
+    .expect("数据库接受处置载荷");
 
     let claim = auction_application::delivery::DeliveryWorkClaim {
         delivery_id: Uuid::parse_str(DELIVERY).expect("规范投递 UUID"),
@@ -303,7 +303,7 @@ async fn postgres_consignment_v2_receipt_and_disposition_payload_align_across_la
         created_at: Timestamp::parse_from_rfc3339("2026-01-01T03:00:00Z").expect("创建时刻"),
     };
     let request = auction_integrations::mooglemail::decode_consignment_disposition_request(&claim)
-        .expect("4D1 解码同一份载荷");
+        .expect("集成层解码同一份载荷");
     assert_eq!(request.action(), DispositionAction::Take);
 
     let mut broken = payload;
@@ -322,7 +322,7 @@ async fn postgres_consignment_v2_receipt_and_disposition_payload_align_across_la
         ),
     )
     .await
-    .expect_err("非规范 decision_id 必须被 4M 拒绝");
+    .expect_err("非规范 decision_id 必须被数据库拒绝");
     let error = error.as_database_error().expect("期望服务端 SQLSTATE");
     assert_eq!(error.code().as_deref(), Some("23514"));
     assert_eq!(error.constraint(), Some("c4_delivery_consignment_payload_ck"));

@@ -352,7 +352,6 @@ pub fn cases() -> Vec<Case> {
             "c4_handoff_edge_kind_ck",
             "UPDATE public.consignment_equipment_handoffs SET kind='bogus' WHERE id='a3000000-0000-4000-8000-000000000001';",
         ),
-        // 000136 起 consignment_delivered 合法（挂在 position 上的交接边），原 phase4 拒绝用例随之移除。
         check(
             "consignment_equipment_handoffs",
             "c4_handoff_edge_source_ck",

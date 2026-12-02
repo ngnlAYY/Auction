@@ -83,7 +83,7 @@ impl OrderV2 {
     fn validate(&self) -> Result<(), &'static str> {
         // 买卖双方没有订单命令；放开动作须与授权矩阵一起改。
         if !self.allowed_actions.is_empty() {
-            return Err("第 6 期订单不得提供动作");
+            return Err("订单不得提供动作");
         }
         match self.kind {
             OrderKindV2::Sale => {

@@ -33,7 +33,7 @@ mod outbox;
 mod register;
 #[allow(
     clippy::module_inception,
-    reason = "文件名沿用 R6 §2.2 的 7D-2 清单（rights.rs），7D-5 / 7D-6 按此路径引用"
+    reason = "rights.rs 是权利行读取与续办查询，父模块是存储门面；按职责命名与父模块同名"
 )]
 mod rights;
 mod session;

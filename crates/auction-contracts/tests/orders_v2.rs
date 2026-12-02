@@ -343,7 +343,7 @@ fn stage_matrix_is_shared_with_the_domain_projection() {
         rejects::<OrderV2>(stamped(kind, &case["stages"]), case["name"].as_str().unwrap());
     }
     // 订单没有可执行动作。
-    rejects::<OrderV2>(with(&buyer(), json!({"allowed_actions": ["claim"]})), "第 6 期出现动作");
+    rejects::<OrderV2>(with(&buyer(), json!({"allowed_actions": ["claim"]})), "订单出现动作");
     rejects::<OrderV2>(with(&buyer(), json!({"order_state": "paid"})), "未知订单态");
 }
 

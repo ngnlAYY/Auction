@@ -1,4 +1,4 @@
-//! 退件 Take 的外写传输适配：起写前重读当前领取并在同一认证会话里重读原信清单，复用期 4 的处置
+//! 退件 Take 的外写传输适配：起写前重读当前领取并在同一认证会话里重读原信清单，复用寄售处置
 //! 传输；拿到一次性许可后写一次 Take 并带回精确证明。
 //!
 //! 保护不变量 4、5、6：
@@ -19,11 +19,11 @@ use auction_jobs::consignment::{ClaimedTake, PreparedTake, ReturnTakeTransport, 
 
 use super::transport::MoogleMailConsignmentTransport;
 
-/// 复用期 4 处置传输的退件 Take 传输。
+/// 复用寄售处置传输的退件 Take 传输。
 pub struct MoogleMailReturnTakeTransport {
     /// 当前领取重读端口。
     pub store: Arc<dyn ReturnTakeWorkStore>,
-    /// 与期 4 处置维护同一组 gateway 的处置传输。
+    /// 与寄售处置维护同一组 gateway 的处置传输。
     pub disposition: Arc<MoogleMailConsignmentTransport>,
     /// 写前准备与执行的外部截止（与领取租约同长）。
     pub deadline: Duration,

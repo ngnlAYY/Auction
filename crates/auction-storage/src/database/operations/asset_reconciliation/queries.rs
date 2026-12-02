@@ -322,7 +322,7 @@ WITH health AS (
         FROM public.settlement_return_cases c
         WHERE c.delivery_id = f.delivery_id
     ) AS returned ON true
-    -- 寄售负债由第 6 期 6C 的专用口径计入（一笔交易最大负债取买家付款额，卖款与退款互斥，不能按
+    -- 寄售负债由寄售专用口径计入（一笔交易最大负债取买家付款额，卖款与退款互斥，不能按
     -- 拍卖口径相加），本处只算拍卖。
     WHERE o.contract_id IS NULL
       AND o.obligation_kind IN ('seller_payout', 'buyer_refund')

@@ -371,7 +371,7 @@ async fn postgres_consignment_recovery_resolve_return_applies_the_unpaid_recover
     let refused = store
         .test_resolve_return_with(forced_command(), forced_paid_returned)
         .await
-        .expect_err("转已付退回下架不在本期效果内");
+        .expect_err("转已付退回下架不是支持的挂单效果");
     assert_eq!(refused, ConsignmentError::Deposit(DepositBusinessRejection::EvidenceConflict));
     for sql in [
         "SELECT count(*) FROM public.consignment_return_dispositions",

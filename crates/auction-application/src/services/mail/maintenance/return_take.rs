@@ -1,6 +1,6 @@
 //! 退件接管 Take 工作的持久领取端口：只领退件接管（`return_intake`）建立的唯一 Take 工作。
 //!
-//! 期 4 的处置领取（[`DispositionWorkStore`](super::DispositionWorkStore)）排除这些工作；两条领取路径
+//! 寄售处置领取（[`DispositionWorkStore`](super::DispositionWorkStore)）排除这些工作；两条领取路径
 //! 互不重叠，Take 的 POST 许可仍只由退件起写（`ReturnService::start_take`）首次提交时铸造。
 //!
 //! 保护不变量 4、5：领取只推进持久 fence 与租约并登记 attempt，不起写、不外写；已有成功起写或已消费的
@@ -12,7 +12,7 @@ use uuid::Uuid;
 use super::frozen_manifest::DispositionWorkClaim;
 use crate::ports::consignment::{ConsignmentFuture, DispositionAction};
 
-/// 一次退件 Take 领取：接管 ID 与沿用期 4 形状的工作领取（冻结清单即 RTS 观察清单）。
+/// 一次退件 Take 领取：接管 ID 与沿用寄售处置形状的工作领取（冻结清单即 RTS 观察清单）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReturnTakeClaim {
     /// 退件接管 ID。
@@ -47,7 +47,7 @@ pub struct ReturnTakeLease {
 pub trait ReturnTakeWorkStore: Send + Sync {
     /// 领取一条到期、尚未起写且接管未消费的退件 Take 工作；没有时返回 `None`。
     ///
-    /// 与期 4 领取同一写法：推进 fence 与租约、绑定当前世界就绪会话登记 attempt；世界未就绪时
+    /// 与寄售处置领取同一写法：推进 fence 与租约、绑定当前世界就绪会话登记 attempt；世界未就绪时
     /// 失败关闭（`MailUnavailable`），不推进任何持久状态。
     fn claim_due_return_take(
         &self,

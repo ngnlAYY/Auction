@@ -224,7 +224,7 @@ pub(super) fn equipment_id<'de, D: Deserializer<'de>>(deserializer: D) -> Result
 
 pub(super) fn unavailable<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
     if bool::deserialize(deserializer)? {
-        return Err(D::Error::custom("本期寄售能力字段必须为 false"));
+        return Err(D::Error::custom("未开放的寄售能力字段必须为 false"));
     }
     Ok(false)
 }
@@ -234,7 +234,7 @@ pub(super) fn serialize_unavailable<S: Serializer>(
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     if *value {
-        return Err(serde::ser::Error::custom("本期寄售能力字段必须为 false"));
+        return Err(serde::ser::Error::custom("未开放的寄售能力字段必须为 false"));
     }
     serializer.serialize_bool(false)
 }
