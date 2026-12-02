@@ -135,7 +135,7 @@ async fn postgres_consignment_orders_purchase_event_commits_and_rolls_back_with_
     assert_eq!(payload["order_state"], "awaiting_payment");
 }
 
-/// 代管上架的 available 件出现在公开 v2 目录与详情，带处分代；验证器未签收的本期 `purchasable` 为假。
+/// 代管上架的 available 件出现在公开 v2 目录与详情，带处分代；验证器当前未签收，`purchasable` 为假。
 /// 成交后挂单转 sale_pending，目录不再列出它，详情同形为空。
 #[tokio::test]
 async fn postgres_consignment_orders_catalog_v2_lists_available_but_is_not_purchasable() {

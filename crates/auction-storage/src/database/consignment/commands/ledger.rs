@@ -38,7 +38,7 @@ impl Actor<'_> {
             Self::Admin(_) => "admin",
             Self::Worker => "worker",
             Self::System => "system",
-            // 账本 `actor_kind` 的 CHECK 由第 7 期 7M-2 追加这两种；之前数据库约束拒绝，失败关闭。
+            // 账本 `actor_kind` 的 CHECK 由迁移 000137、000138 收录这些行为者种类。
             Self::Browser(_) => "browser",
             Self::RightHolder(_) => "right_holder",
             Self::Anonymous(_) => "anonymous",
@@ -111,7 +111,7 @@ pub(crate) enum DepositTarget {
     OriginalAttempt(Uuid),
     /// 稳定原信键 K。
     MailKey(OriginalMailKey),
-    /// 代管 position 目标（第 7 期灭失命令：确认、证据、人工结果）。
+    /// 代管 position 目标（灭失命令：确认、证据、人工结果）。
     Position(Uuid),
     /// 冻结季目标。
     Season {

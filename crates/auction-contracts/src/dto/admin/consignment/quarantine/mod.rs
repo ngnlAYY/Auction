@@ -73,7 +73,7 @@ string_enum! {
 }
 
 string_enum! {
-    /// 隔离责任码；逐字对齐第 4 期领域枚举 `QuarantineReason` 的 12 个码。
+    /// 隔离责任码；逐字对齐领域枚举 `QuarantineReason` 的 12 个码。
     pub enum QuarantineReason {
         /// 邮件包含重复原文 EID，解析失败。
         DuplicateRawEid => "duplicate_raw_eid",
@@ -93,7 +93,7 @@ string_enum! {
         AmountUnproven => "amount_unproven",
         /// 无法证明可安全原样退回。
         ReturnUnproven => "return_unproven",
-        /// 取得能力无法证明（第 4 期取得验证器未签收时整封隔离）。
+        /// 取得能力无法证明（取得验证器未签收时整封隔离）。
         TakeUnproven => "take_unproven",
         /// 邮件形状不能安全原样退回或会扣款。
         UnsafeReturnShape => "unsafe_return_shape",
@@ -135,7 +135,7 @@ string_enum! {
         Return => "return",
         /// 空信归档。
         ArchiveEmpty => "archive_empty",
-        /// 寄售原轮退件接管；第 4 期只预留类型。
+        /// 寄售原轮退件接管。
         AcquireReturn => "acquire_return",
         /// 交给原拍卖退件案件。
         AuctionReturnCase => "auction_return_case",
@@ -195,7 +195,7 @@ json_object! {
         Return {},
         /// 空信归档。
         ArchiveEmpty {},
-        /// 寄售原轮退件接管；第 4 期正式适配器不能产生该成功回执。
+        /// 寄售原轮退件接管；成功回执只在来源是寄售时产生。
         AcquireReturn {
             #[serde(deserialize_with = "uuid")]
             return_intake_id: Uuid,
@@ -450,7 +450,7 @@ json_object! {
     /// Admin 下架 v2 的两种合法回执：未代管件关闭，代管件设置独立止售。
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub enum ConsignmentDelistReceiptV2 {
-        /// 未代管件已按前三期规则关闭。
+        /// 未代管件已按原有规则关闭。
         Closed {
             /// 固定 v2。
             schema_version: u16,

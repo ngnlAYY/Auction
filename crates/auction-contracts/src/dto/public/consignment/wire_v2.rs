@@ -1,4 +1,4 @@
-//! 第 4 期 v2 wire 契约的共享校验原语。
+//! v2 wire 契约的共享校验原语。
 
 use serde::Deserialize;
 use serde::Deserializer;

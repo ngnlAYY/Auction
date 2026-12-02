@@ -17,7 +17,7 @@ pub trait DispatchStore: Send + Sync {
     /// 冻结身份并登记尝试；冻结身份与轮不一致即拒绝。
     fn start_attempt(&self, command: StartAttempt) -> ConsignmentFuture<'_, AttemptReceipt>;
 
-    /// 提交起写。只报告本次是否首次提交（复用第 4 期 `WriteStartOutcome`）：回执里
+    /// 提交起写。只报告本次是否首次提交（复用`WriteStartOutcome`）：回执里
     /// `decision_id` 载轮 ID、`work_id` 载投递 ID。许可只能由应用服务据此构造并以值移动一次。
     fn mark_write_started(
         &self,

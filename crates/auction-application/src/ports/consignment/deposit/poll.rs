@@ -1,6 +1,6 @@
 //! 寄售 poll 的锁外预读、同事务决定与前缀提交端口。
 //!
-//! 本端口只承接已经由 4D1 认证并绑定会话的观察；正文、装备 key、预约码与 Cookie 不进入
+//! 本端口只承接已经由适配器认证并绑定会话的观察；正文、装备 key、预约码与 Cookie 不进入
 //! 任何字段。首次决定、观察、命令回执、待读前缀与轮询游标必须由同一顶层事务提交。
 
 use auction_domain::CommandId;
@@ -139,7 +139,7 @@ pub trait PollEnvelopeStore: Send + Sync {
     ) -> ConsignmentFuture<'_, EnvelopeReceipt>;
 }
 
-/// 候选门控的只读端口：世界就绪有效且引用会话仍存在时才允许 4D1 候选分流。
+/// 候选门控的只读端口：世界就绪有效且引用会话仍存在时才允许 寄售候选分流。
 pub trait MailReadinessGate: Send + Sync {
     /// 读取数据库实时有效期；查询失败由调用方按关闭处理。
     fn consignment_candidates_enabled(&self, world: SettlementWorld)

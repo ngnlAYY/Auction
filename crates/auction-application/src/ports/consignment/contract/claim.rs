@@ -9,7 +9,7 @@ use crate::ports::consignment::errors::ConsignmentFuture;
 
 /// 一次寄售领取：义务、合同与发送所需的冻结事实。
 ///
-/// 买家与卖家的冻结身份在 prepare 前须由 users owner 复核（第 6 期实现），本期不 prepare。
+/// 买家与卖家的冻结身份在 prepare 前须由 users owner 复核。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConsignmentObligationClaim {
     pub obligation: ConsignmentObligation,
@@ -64,7 +64,7 @@ pub trait ConsignmentFulfillmentClaims: Send + Sync {
     ) -> ConsignmentFuture<'_, Vec<ConsignmentObligationClaim>>;
 
     /// 释放未起写的领取（`pending`）：清空 claim token/fence 让下一轮立即可领取。
-    /// 本期没有任何调用会把寄售领取推进到 prepare。
+    /// 只释放尚未 prepare 的领取。
     ///
     /// 只适用于尚未生成投递事实的领取。`prepared`/`enqueued` 已有 outbox 事实，适配器不会
     /// 放回并返回 `LeaseLost`（失败关闭而不是重发）；这类领取只能等租约到期由后来的领取者

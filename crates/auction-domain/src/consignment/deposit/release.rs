@@ -1,6 +1,6 @@
 //! 隔离解除的六种结果闭集与来源分类。
 //!
-//! [`ReleaseKind::AcquireReturn`] 只在来源是寄售时放行到退件接管写端（第 6 期）：来源、原轮、
+//! [`ReleaseKind::AcquireReturn`] 只在来源是寄售时放行到退件接管写端：来源、原轮、
 //! 清单与同腿唯一由该写端在同一事务内按 `decide_acquire_return` 复判，这里不替它判定；
 //! 两个旧拍卖 owner 的交接按 D9 勘误 E2 允许义务为空、且资产匹配不是恢复移交门槛。
 
@@ -19,7 +19,7 @@ pub enum ReleaseKind {
     Return,
     /// 空信归档。
     ArchiveEmpty,
-    /// 寄售原轮退件接管；第 4 期保留 wire 与类型，不能成功。
+    /// 寄售原轮退件接管；只在来源是寄售时放行。
     AcquireReturn,
     /// 交还原拍卖退件案件 owner。
     AuctionReturnCase,
@@ -146,11 +146,6 @@ impl ReleaseSource {
     /// 是否可支持 `auction_return_case`。
     pub const fn is_return_case(&self) -> bool {
         matches!(self, Self::AuctionReturn(_))
-    }
-
-    /// 是否可支持 `auction_recovery_return`。
-    pub const fn is_recovery(&self) -> bool {
-        matches!(self, Self::AuctionRecovery(_))
     }
 }
 
@@ -385,10 +380,6 @@ fn plan(facts: &LockedReleaseFacts, kind: ReleaseKind) -> ReleasePlan {
         asset_mismatch: false,
     }
 }
-
-/// 第 4 期 `acquire_return` 的固定结论说明。
-pub const ACQUIRE_RETURN_PHASE4_REJECTION: &str =
-    "第 4 期没有真实寄售合同或原轮，acquire_return 继续隔离";
 
 #[cfg(test)]
 mod tests {

@@ -31,7 +31,7 @@ const MAX_PAGE_OFFSET: i64 = 10_000;
 
 json_object! {
     ()
-    /// 匿名可读的寄售能力。前三期收件与购买固定为 false。
+    /// 匿名可读的寄售能力。
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct ConsignmentStatus {
         pub enabled: bool,

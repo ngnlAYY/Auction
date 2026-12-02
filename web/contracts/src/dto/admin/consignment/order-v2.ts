@@ -152,7 +152,7 @@ export const OrderEvidenceItemV2Schema = v.union([
     since: ConsignmentTimestampSchema,
     resolved: v.boolean(),
   }),
-  // 恢复段（第 7 期）：Sale 封闭事实、Admin 处置记录与复核工作。
+  // 恢复段：Sale 封闭事实、Admin 处置记录与复核工作。
   strictStruct({
     kind: v.literal("closure"),
     closure_kind: v.picklist(["cancelled_unpaid", "refund_closed"]),

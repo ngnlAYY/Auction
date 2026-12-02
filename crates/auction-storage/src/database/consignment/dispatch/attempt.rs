@@ -122,7 +122,7 @@ fn leg_for(kind: &str) -> Option<&'static str> {
 
 /// 登记并校验一次尝试：冻结身份必须与轮一致，且当前领取有效。
 ///
-/// 本期的持久尝试行与冻结 Send 身份在起写事务里同时落库（`c6_attempt_send_fk` 要求先有冻结尝试），
+/// 持久尝试行与冻结 Send 身份在起写事务里同时落库（`c6_attempt_send_fk` 要求先有冻结尝试），
 /// 所以这里只核对并回执，由 `mark_write_started` 追加事实。
 pub(super) async fn start_attempt_in_tx(
     command: &StartAttempt,

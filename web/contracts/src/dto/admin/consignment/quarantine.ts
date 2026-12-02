@@ -31,7 +31,7 @@ export const QuarantineStateSchema = v.picklist(["active", "released"]);
 /** 隔离状态。 */
 export type QuarantineState = v.InferOutput<typeof QuarantineStateSchema>;
 
-/** 隔离责任码；逐字对齐第 4 期领域枚举 `QuarantineReason` 的 12 个码。 */
+/** 隔离责任码；逐字对齐领域枚举 `QuarantineReason` 的 12 个码。 */
 export const QuarantineReasonSchema = v.picklist([
   "duplicate_raw_eid",
   "canonical_alias_ambiguous",

@@ -45,7 +45,7 @@ impl ListingReasonV2 {
         )
     }
 
-    /// 关闭原因闭集，含第 4 期新增的四种关闭原因。
+    /// 关闭原因闭集，含代管态新增的四种关闭原因。
     pub const fn is_closed_reason(self) -> bool {
         matches!(
             self,
@@ -284,7 +284,7 @@ impl OwnedListingV2 {
             ListingStateV2::Available
             | ListingStateV2::SalePending
             | ListingStateV2::WithdrawalPending => Some(true),
-            // 本人视图不带 position 状态：本期只有对已接受、尚未取得的件设运营止售才会在没有
+            // 本人视图不带 position 状态：目前只有对已接受、尚未取得的件设运营止售才会在没有
             // 处分代时进入 held_off_market，其余原因必须有代；Admin 视图再按 position 核对。
             ListingStateV2::HeldOffMarket if reason == Some(ListingReasonV2::OperationsHold) => {
                 None

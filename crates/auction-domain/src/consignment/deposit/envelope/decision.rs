@@ -1,14 +1,10 @@
 //! 根据锁内事实决定整封处理；不读取时钟、数据库或外部服务。
 
-use auction_time::Timestamp;
-
 use super::{
     EnvelopeDecision, EnvelopeItemKind, EnvelopeItemObservation, EnvelopeRoute,
-    LockedEnvelopeFacts, MatchedDepositItem, PendingReason, QuarantineReason, ReservationBinding,
-    ReservationState, ReturnItem, ReturnItemReason, ReturnManifest, SenderIdentity,
-    TrustedConsignmentRts,
+    LockedEnvelopeFacts, MatchedDepositItem, PendingReason, QuarantineReason, ReservationState,
+    ReturnItem, ReturnItemReason, ReturnManifest, SenderIdentity, TrustedConsignmentRts,
 };
-use crate::consignment::deposit::errors::DepositError;
 use crate::delivery::OriginalMailKey;
 
 /// 根据锁内事实决定整封处理。
@@ -256,41 +252,4 @@ fn return_or_quarantine(facts: &LockedEnvelopeFacts, items: Vec<ReturnItem>) -> 
     } else {
         quarantine(QuarantineReason::ReturnUnproven)
     }
-}
-
-/// 把预约绑定的业务键用于集合排序：世界、规范 EID、预约 UUID。
-pub fn reservation_sort_key(reservation: &ReservationBinding) -> (&'static str, &str, uuid::Uuid) {
-    (
-        reservation.equipment.world_id(),
-        reservation.equipment.external_equipment_id(),
-        reservation.reservation_id,
-    )
-}
-
-/// 验证一件预约与一件附件是否严格对应；供隔离解除与测试使用。
-pub fn reservation_matches_item(
-    reservation: &ReservationBinding,
-    item: &EnvelopeItemObservation,
-) -> bool {
-    matches!(item.kind, EnvelopeItemKind::Equipment)
-        && item.canonical_eid.as_deref() == Some(reservation.equipment.external_equipment_id())
-        && item.world.is_some_and(|world| {
-            crate::delivery::settlement_world_code(world) == reservation.equipment.world_id()
-        })
-        && reservation.state == ReservationState::Active
-}
-
-/// 供应用层把 `DepositError` 留在安全分类内的辅助：预约截止等号即失效。
-pub fn reservation_is_live(reservation: &ReservationBinding, now: Timestamp) -> bool {
-    reservation.state == ReservationState::Active && now < reservation.expires_at
-}
-
-/// 两个原信键是否相同；调用方不能靠显示名或配置名比较。
-pub fn same_mail_key(left: &OriginalMailKey, right: &OriginalMailKey) -> bool {
-    left == right
-}
-
-/// 把列表/详情条数缺失映射为安全错误，供调用方在持久化边界使用。
-pub fn require_asset_count(facts: &LockedEnvelopeFacts) -> Result<u32, DepositError> {
-    facts.observation.asset_count.ok_or(DepositError::EvidenceUnproven)
 }

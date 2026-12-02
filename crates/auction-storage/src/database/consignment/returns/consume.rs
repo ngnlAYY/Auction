@@ -39,7 +39,7 @@ use crate::database::settlement::funding::consignment::returns::{
 };
 use crate::database::settlement::funding::lock_funding_worlds;
 
-/// 已签收的验证器版本。本期全部未签收（R5-C10）：生产路径的消费恒被拒，签收是单独提交。
+/// 已签收的验证器版本。当前全部未签收（R5-C10）：生产路径的消费恒被拒，签收是单独提交。
 const SIGNED_OFF_VALIDATORS: &[&str] = &[];
 
 /// 仅 `test-db` 构建认的已签收验证器版本，供测试夹具走通消费正例；生产构建不含它。

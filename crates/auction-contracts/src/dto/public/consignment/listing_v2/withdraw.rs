@@ -12,7 +12,7 @@ use crate::dto::public::consignment::write::write_object;
 
 json_object! {
     (tag = "disposition", rename_all = "snake_case")
-    /// 本人 v2 撤回的三种合法回执：代管件登记意愿、已在库件直接建撤回代、未代管件按前三期关闭。
+    /// 本人 v2 撤回的三种合法回执：代管件登记意愿、已在库件直接建撤回代、未代管件按原有规则关闭。
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub enum WithdrawReceiptV2 {
         /// 代管件登记撤回意愿。
@@ -29,7 +29,7 @@ json_object! {
             #[serde(deserialize_with = "uuid")]
             intent_id: Uuid,
         },
-        /// 已在库件直接绑定撤回合同（7C-2）：合同与装备已确定，挂单进入 `withdrawal_pending`。
+        /// 已在库件直接绑定撤回合同：合同与装备已确定，挂单进入 `withdrawal_pending`。
         WithdrawalAccepted {
             /// 固定 v2。
             schema_version: u16,

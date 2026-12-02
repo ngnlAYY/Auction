@@ -12,11 +12,6 @@ export interface DashboardQuery {
   readonly pollSeconds: number;
 }
 
-/** 与 Rust `DashboardQuery::default` 相同：缺省秒数为 0；URL 缺省由解析器回退到 30 秒。 */
-export function dashboardQueryDefault(): DashboardQuery {
-  return { pollSeconds: 0 };
-}
-
 /** 解析地址栏：显式 `poll=0` 才关闭默认轮询，缺省或非法值回退到 30 秒。 */
 function parseDashboardQuery(pairs: readonly QueryPair[]): DashboardQuery {
   return { pollSeconds: parsePollSecondsWithDefault(pairs, 30) };

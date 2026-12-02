@@ -1,4 +1,4 @@
-//! 第 5 期 v2 本人 / Admin 读模型的共用夹具往返与一致性拒绝。
+//! v2 本人 / Admin 读模型的共用夹具往返与一致性拒绝。
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

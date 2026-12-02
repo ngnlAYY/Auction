@@ -113,7 +113,7 @@ pub fn decide_withdrawal_intent(
     }
 }
 
-/// Admin 对代管件设运营止售；未代管件继续走前三期关闭路径。
+/// Admin 对代管件设运营止售；未代管件继续走原有关闭路径。
 pub fn operations_hold_reason(state: ListingState) -> Result<HeldOffMarketReason, DepositError> {
     match state {
         ListingState::DepositAccepted | ListingState::Available | ListingState::HeldOffMarket => {

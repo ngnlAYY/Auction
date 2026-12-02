@@ -22,9 +22,6 @@ export const DepositReservationCodeSchema = v.pipe(
   v.regex(/^C1-[A-Za-z0-9_-]{43}$/u),
   v.check((value) => CANONICAL_TAIL.has(value.charAt(45))),
 );
-/** 寄件预约码。 */
-export type DepositReservationCode = v.InferOutput<typeof DepositReservationCodeSchema>;
-
 /** 本人寄件指引。`none` 不携带任何秘密；`active` 才携带当前有效预约码。 */
 export const DepositInstructionsSchema = v.union([
   strictStruct({ state: v.literal("none") }),

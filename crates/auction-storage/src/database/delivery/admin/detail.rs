@@ -529,7 +529,7 @@ async fn origin_chain(
         None => None,
         Some(_) if contract_id.is_some() => {
             // 寄售义务没有拍卖与 lot：详情 DTO 只表达拍卖来源，不能把寄售义务投影成拍卖义务，
-            // 失败关闭；寄售来源的展示随寄售发送的第 6 期扩展 DTO。
+            // 失败关闭；寄售来源的展示需先扩展 DTO。
             return Err(DeliveryAdminError::Unavailable);
         }
         Some(obligation_id) => Some(DeliveryAdminObligation {

@@ -21,7 +21,7 @@ use crate::ports::consignment::{
 use crate::ports::settlement::MailAccountEvidenceBinding;
 use crate::services::consignment::DepositCommandService;
 
-/// 隔离重检需要重读的原信定位；由 4C 从原始观察持久化。
+/// 隔离重检需要重读的原信定位；由隔离写端从原始观察持久化。
 #[derive(Clone, PartialEq, Eq)]
 pub struct QuarantineMailLocator {
     /// 世界。
@@ -101,7 +101,7 @@ pub struct QuarantineReobservation {
     pub remote_observation_id: String,
     /// 观察时刻。
     pub observed_at: Timestamp,
-    /// 4D1 观察经应用层补齐后的领域观察。
+    /// 适配器观察经应用层补齐后的领域观察。
     pub observation: EnvelopeObservation,
     /// 受控证据引用。
     pub evidence_ref: Option<String>,
@@ -120,9 +120,9 @@ pub enum QuarantineRecheckReadError {
 
 /// 隔离重检只是只读重读原信，不创建资产动作。
 ///
-/// 读取器（4D1 适配器，由集成人接入）必须在把原信转成观察之前先运行拍卖归属判据，并把
+/// 读取器（处置适配器，由集成人接入）必须在把原信转成观察之前先运行拍卖归属判据，并把
 /// 结果作为 `EnvelopeObservation::legacy_auction_owner` 原样放进观察。命中后的“在原 K
-/// 交接”由 4C 的 `release_quarantine`（`auction_return_case` / `auction_recovery_return`）
+/// 交接”由 隔离写端的 `release_quarantine`（`auction_return_case` / `auction_recovery_return`）
 /// 完成，不在本用例内处理；本用例只追加观察，不改变隔离结论。
 pub trait QuarantineRecheckReader: Send + Sync {
     fn reread(

@@ -1,4 +1,4 @@
-//! 旧严格客户端回放：v1 响应形状在 R4 5Va-0 可表达性过滤后仍可原样解码。
+//! 旧严格客户端回放：v1 响应形状在可表达性过滤后仍可原样解码。
 //!
 //! 服务端过滤（列表不含不可表达行、`total` 同过滤同快照、详情 404）由
 //! `auction-storage` 的 `postgres_v1_owned_list_hides_inexpressible_rows` 覆盖，这里只证明

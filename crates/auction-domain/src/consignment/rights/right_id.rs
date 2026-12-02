@@ -1,7 +1,7 @@
 //! 受限权利 ID 的确定性派生：合同与角色唯一决定一个权利。
 //!
 //! 字节格式冻结：`UUIDv5(NAMESPACE_URL, "auction.consignment.right.v1\0" ‖ contract_id 原 16 字节 ‖ role)`，
-//! 与迁移 000137 的 `c7_right_id` 逐字节一致；7D-6 登记新权利必须用同一派生，不得另起算法。
+//! 与迁移 000137 的 `c7_right_id` 逐字节一致；登记新权利必须用同一派生，不得另起算法。
 
 use uuid::Uuid;
 

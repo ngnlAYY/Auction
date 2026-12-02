@@ -3344,11 +3344,6 @@ body:has(.public-catalog-detail) .public-toast-region {
   color: var(--color-danger);
 }
 
-.public-auction-bid-form__history {
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
-
 /* 出价/代理弹窗的拍品摘要块（方案一）：编号、装备名与两个价格先于表单可见。
    弹窗面板本身是 surface-raised，摘要块用 surface 才能与面板分出层次。 */
 .public-bid-dialog__lot {

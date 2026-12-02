@@ -15,11 +15,6 @@ export interface SupportQuery {
   reference: string;
 }
 
-/** 默认空入口；与 Rust 的 `Default` 相同。 */
-export function supportQueryDefault(): SupportQuery {
-  return { user: "", reference: "" };
-}
-
 /** 语义校验：恰好一个非空入口，用户检索词须符合字节上限且不含控制字符，参考编号须为规范 UUID。 */
 export function supportQueryValid(query: SupportQuery): boolean {
   if (query.user !== "" && query.reference === "") {

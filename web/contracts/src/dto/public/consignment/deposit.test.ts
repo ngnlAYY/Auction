@@ -1,4 +1,4 @@
-// 验证寄件指引、预约请求/回执与第 4 期拒绝码共享矩阵。
+// 验证寄件指引、预约请求/回执与写操作拒绝码共享矩阵。
 
 import { expect, expectTypeOf, test } from "bun:test";
 

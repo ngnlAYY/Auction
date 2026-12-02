@@ -82,7 +82,7 @@ pub(crate) struct WithdrawalChain<'a> {
     pub(crate) closure_proof_ref: &'a str,
 }
 
-/// 在调用方已开启的 Serializable 事务连接上写图；第 6 期的购买事务经 `&mut **tx` 嵌入。
+/// 在调用方已开启的 Serializable 事务连接上写图；购买事务经 `&mut **tx` 嵌入。
 ///
 /// 调用方负责持有命令、卖家与实物锁；本函数不取锁、不提交。
 pub(crate) async fn write_graph_in_conn(

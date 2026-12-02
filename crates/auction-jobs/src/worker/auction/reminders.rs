@@ -1,6 +1,6 @@
 //! 已提交出价事件的标记/被超提醒处理阶段。
 //!
-//! 出价 Serializable 事务只追加 `lot_watch_events`；本阶段按 lot 的 `state_version` 顺序处理。
+//! 出价 Serializable 事务只追加 `lot_watch_events`；本处理阶段按 lot 的 `state_version` 顺序处理。
 //! 领取使用租约与 `SKIP LOCKED`，崩溃后由过期租约回收；失败事件退避重试且永不删除。
 //! 阶段不建立业务状态机，只复用域层已提交事实与既有标记/提醒写入。
 

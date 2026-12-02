@@ -113,24 +113,9 @@ impl Duration {
         Self::from_floor_parts(seconds, 0)
     }
 
-    /// 由整分钟构造；超出范围时返回 `None`。
-    pub fn try_minutes(minutes: i64) -> Option<Self> {
-        Self::try_seconds(minutes.checked_mul(60)?)
-    }
-
-    /// 由整小时构造；超出范围时返回 `None`。
-    pub fn try_hours(hours: i64) -> Option<Self> {
-        Self::try_seconds(hours.checked_mul(3_600)?)
-    }
-
     /// 由整天构造；超出范围时返回 `None`。
     pub fn try_days(days: i64) -> Option<Self> {
         Self::try_seconds(days.checked_mul(86_400)?)
-    }
-
-    /// 由整周构造；超出范围时返回 `None`。
-    pub fn try_weeks(weeks: i64) -> Option<Self> {
-        Self::try_seconds(weeks.checked_mul(604_800)?)
     }
 
     /// 由毫秒构造；`i64::MIN` 不在历史取值范围内，返回 `None`。
@@ -143,19 +128,9 @@ impl Duration {
         self.0.is_zero()
     }
 
-    /// 整周数，朝零截断。
-    pub const fn num_weeks(&self) -> i64 {
-        self.num_days() / 7
-    }
-
     /// 整天数，朝零截断。
     pub const fn num_days(&self) -> i64 {
         self.0.as_secs() / 86_400
-    }
-
-    /// 整小时数，朝零截断。
-    pub const fn num_hours(&self) -> i64 {
-        self.0.as_secs() / 3_600
     }
 
     /// 整分钟数，朝零截断。

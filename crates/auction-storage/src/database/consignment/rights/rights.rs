@@ -2,8 +2,8 @@
 //!
 //! 权利身份与定位符摘要不可变，版本 / 状态 / 动作范围在 `consignment_right_states` 里追加；
 //! 本文件只读它们。续办在 `right` 与命令锁下核对会话、版本与动作范围，首次回执与拒绝回执
-//! 同事务落账（不变量 1、2、6）。履约（同事务触发 6D 起写）由 7D-6 接入，本期没有任何状态会
-//! 给出非空动作范围，因此 `claim_accepted` 路径在 7D-6 之前不可达，失败关闭。
+//! 同事务落账（不变量 1、2、6）。`claim_accepted` 只落回执，不触发资产或履约动作（见
+//! `claim.rs`）。
 
 use auction_application::consignment::{
     BrowserBinding, ClaimDisposition, ClaimOutcome, ClaimRightCommand, RightReceipt,

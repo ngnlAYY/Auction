@@ -46,11 +46,6 @@ export interface UsersQuery {
   direction: SortDirection;
 }
 
-/** 默认查询与 Rust `Default` 相同：无名称筛选、全部状态、第一页、服务端顺序、升序。 */
-export function usersQueryDefault(): UsersQuery {
-  return { name: "", status: "all", page: 1n, sort: "", direction: "asc" };
-}
-
 /** 地址栏写入成功后发布新条件；浏览历史恢复与首次挂载仍共用同一解析器。
  * Rust 对相同查询也会成功 push，因此同址提交同样创建历史项。 */
 export function usersQueryApply(query: UsersQuery, state: QueryState<UsersQuery>): void {

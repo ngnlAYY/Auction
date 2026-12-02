@@ -30,7 +30,7 @@ pub const DELIVERY_ADMIN_RETIREMENT_REASONS: [&str; 6] = [
     "auction_opened",
     "season_boundary_passed",
     "season_reminder_resolved",
-    // 寄售付款提醒在发送前被派前复验作废（P7A3）；存储投影必须同样带出该原因。
+    // 寄售付款提醒在发送前被派前复验作废；存储投影必须同样带出该原因。
     "payment_reminder_voided",
 ];
 /// 抑制原因闭集：在发送前被隔离、批次终止或载荷拒绝，从未开始外部写入。

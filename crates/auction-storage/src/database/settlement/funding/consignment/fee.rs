@@ -22,7 +22,10 @@ use crate::database::settlement::funding::{invalid, storage};
 ///
 /// 返回新写入或已有的 earned 事实 ID；F=0 返回 `None` 且不得已有任何手续费事实。
 /// 调用方（收款认证事务，6B2）在 funded 投影插入前、同一事务内调用；调用方已持 UID 账户锁。
-#[allow(dead_code, reason = "由 6B2 的 certify_cod 在 funded 投影前调用，集成前尚无调用方")]
+#[allow(
+    dead_code,
+    reason = "只供 test-db 测试入口调用；生产收款认证经 distribution::write_fee_earned 写入"
+)]
 pub(crate) async fn write_fee_earned_in_tx(
     tx: &mut Transaction<'_, Postgres>,
     contract_id: Uuid,

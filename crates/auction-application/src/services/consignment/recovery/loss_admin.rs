@@ -123,7 +123,7 @@ pub struct RecordLossProofInput {
 }
 
 /// Admin 灭失证据录入与灭失确认用例；证据只追加，确认时锁内权责分流、案件与回执都由写端同一
-/// 事务完成（7C-4b）。
+/// 事务完成。
 pub struct PositionLossConfirmService {
     store: Arc<dyn PositionLossStore>,
 }

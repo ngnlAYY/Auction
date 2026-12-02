@@ -1,4 +1,4 @@
-//! 拒收测试夹具：同一合同的多个退件接管行、提交入口，以及交给第 7 期复用的“达阈值待执行处罚”存量构造器。
+//! 拒收测试夹具：同一合同的多个退件接管行、提交入口，以及供恢复测试复用的“达阈值待执行处罚”存量构造器。
 
 use auction_domain::UserId;
 use auction_domain::consignment::refusal::{Deliverability, RefusalKind};
@@ -104,7 +104,7 @@ pub async fn submit_with(
         .expect("拒收提交应成功")
 }
 
-/// 第 7 期复用的存量：买家在 main 合同上已有三份合格拒收，达到冻结阈值 3，
+/// 供恢复测试复用的存量：买家在 main 合同上已有三份合格拒收，达到冻结阈值 3，
 /// 已落一项 pending 处罚、三个构成项与唯一待执行账号工作，新购被阻断。
 pub struct PendingSanctionStock {
     pub cycle_id: Uuid,

@@ -1,6 +1,6 @@
 //! 退件接管夹具：现金退款腿的 RTS、Take 领取与存量构造器。
 //!
-//! 交给第 7 期复用：`seed_started_unproven`（已起写、证明未提交，现金阻断在）与 `seed_consumed`
+//! 供恢复测试复用：`seed_started_unproven`（已起写、证明未提交，现金阻断在）与 `seed_consumed`
 //! （已消费，资金已回补、阻断已解除）。
 
 use std::sync::Arc;
@@ -388,7 +388,7 @@ pub fn consume_input(
     }
 }
 
-/// 交给第 7 期复用：已接管、Take 已起写（现金阻断已建立），证明尚未提交。
+/// 供恢复测试复用：已接管、Take 已起写（现金阻断已建立），证明尚未提交。
 pub async fn seed_started_unproven(
     pool: &PgPool,
     store: &Arc<DatabaseStore>,
@@ -404,7 +404,7 @@ pub async fn seed_started_unproven(
     (receipt, claim)
 }
 
-/// 交给第 7 期复用：已消费，精确 Take 证明、消费行与资金回补同事务已提交，阻断已解除。
+/// 供恢复测试复用：已消费，精确 Take 证明、消费行与资金回补同事务已提交，阻断已解除。
 pub async fn seed_consumed(
     pool: &PgPool,
     store: &Arc<DatabaseStore>,

@@ -6,7 +6,6 @@ use uuid::Uuid;
 use super::predicates::listing_sql;
 
 /// 依挂单身份从登记事务的同一快照冻结基线；调用方须先插入首版挂单。
-#[allow(dead_code, reason = "由后续任务 2D 调用")]
 pub(crate) async fn insert_registration_baselines(
     tx: &mut PgConnection,
     listing_id: Uuid,
@@ -26,7 +25,6 @@ pub(crate) async fn insert_registration_baselines(
 }
 
 /// 发布或写侧复核指定挂单的碰撞；不存在时返回 None。
-#[allow(dead_code, reason = "由后续任务 2D 调用")]
 pub(crate) async fn listing_collision(
     tx: &mut PgConnection,
     listing_id: Uuid,
@@ -42,7 +40,6 @@ pub(crate) const LISTING_COLLISION_SQL: &str = concat!(
 );
 
 /// 读出首次碰撞关闭时尚未关联的全部 lot。同一锁内的写入可直接使用集合 INSERT。
-#[allow(dead_code, reason = "由后续任务 2D / 2R 调用")]
 pub(crate) async fn unassociated_collision_lots(
     tx: &mut PgConnection,
     listing_id: Uuid,
@@ -60,7 +57,6 @@ pub(crate) async fn unassociated_collision_lots(
 }
 
 /// 复核已观察的指定 lot 是否适合追加；允许已终结挂单，不枚举后来出现的其他 lot。
-#[allow(dead_code, reason = "由后续任务 2D / 2R 调用")]
 pub(crate) async fn observed_collision_is_unassociated(
     tx: &mut PgConnection,
     listing_id: Uuid,
@@ -81,7 +77,6 @@ pub(crate) async fn observed_collision_is_unassociated(
 }
 
 /// 首次关闭时一次追加全部差集。参数依次为挂单 UUID、数据库时刻、命令 UUID。
-#[allow(dead_code, reason = "由后续任务 2D 调用")]
 pub(crate) const INSERT_COLLISION_SET_SQL: &str = concat!(
     // 不变量 2、3、8：由调用方持目标锁并和首次关闭事件同提交。
     "INSERT INTO public.consignment_listing_auction_conflicts
@@ -95,7 +90,6 @@ pub(crate) const INSERT_COLLISION_SET_SQL: &str = concat!(
 );
 
 /// 追加已观察的指定碰撞。前三个参数同集合插入，第四个为该 lot UUID。
-#[allow(dead_code, reason = "由后续任务 2D / 2R 调用")]
 pub(crate) const INSERT_OBSERVED_COLLISION_SQL: &str = concat!(
     // 不变量 2、8：终态之后只追加此前实际观察过的具体 lot，由调用方持目标锁。
     "INSERT INTO public.consignment_listing_auction_conflicts

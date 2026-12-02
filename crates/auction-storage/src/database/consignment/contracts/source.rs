@@ -2,7 +2,7 @@
 //!
 //! 读序固定为 obligation → fulfillment → contract → sale/withdrawal → position（D9 §1.3 的寄售
 //! 来源业务行顺序）。本模块只做普通 SELECT；行锁由领取事务在义务与履约行上取得（R5-C8），
-//! 合同、sale 与 position 不加锁，最终事务的重载加锁归第 6 期。
+//! 合同、sale 与 position 不加锁。
 
 use auction_application::consignment::ClaimIsolation;
 use auction_domain::consignment::{

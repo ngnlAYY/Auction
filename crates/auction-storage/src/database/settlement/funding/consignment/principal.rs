@@ -46,7 +46,6 @@ fn parse_conclusion(value: &str) -> Result<PrincipalConclusion, FundingError> {
 /// 记录本金结论；新写入返回 `true`，同结论重放返回 `false`，相反结论为冲突。
 ///
 /// 调用方已持 UID 账户锁（付款分账事务与退件消费事务各自在自己的锁序内调用）。
-#[allow(dead_code, reason = "付款分账（6B2）与退件回补共用；6B2 集成前只有回补路径调用")]
 pub(crate) async fn record_principal_fact_in_tx(
     tx: &mut Transaction<'_, Postgres>,
     fact: &PrincipalFact,

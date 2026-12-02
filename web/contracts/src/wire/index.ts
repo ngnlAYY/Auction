@@ -35,9 +35,6 @@ export const int32 = v.pipe(
 /** u32：32 位无符号整数的取值范围。 */
 export const uint32 = v.pipe(v.number(), v.safeInteger(), v.minValue(0), v.maxValue(4_294_967_295));
 
-/** i16：16 位有符号整数的取值范围。 */
-export const int16 = v.pipe(v.number(), v.safeInteger(), v.minValue(-32_768), v.maxValue(32_767));
-
 /** u16：16 位无符号整数的取值范围。 */
 export const uint16 = v.pipe(v.number(), v.safeInteger(), v.minValue(0), v.maxValue(65_535));
 

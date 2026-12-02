@@ -107,7 +107,7 @@ pub struct DispositionMaintenanceService {
 }
 
 impl DispositionMaintenanceService {
-    /// 注入写用例、工作仓储与 4D1 处置适配器。
+    /// 注入写用例、工作仓储与 处置适配器。
     pub fn new(
         commands: Arc<DepositCommandService>,
         work: Arc<dyn DispositionWorkStore>,
@@ -1536,7 +1536,7 @@ mod tests {
 
     #[test]
     fn quarantine_recheck_lease_takeover_does_not_append_after_read() {
-        // append 端口没有 fence 参数：4C 必须在 append 事务内核对重检工作的 fence，不一致
+        // append 端口没有 fence 参数：存储实现必须在 append 事务内核对重检工作的 fence，不一致
         // 就拒绝。若检查与追加之间恰好过租，旧持有者最多多写一条有效观察、隔离版本加一、
         // 不产生任何资产动作；这里钉住应用层在读取后、追加前仍会重新核对 claim/fence。
         let (fake, work, reader, service, quarantine_id) =

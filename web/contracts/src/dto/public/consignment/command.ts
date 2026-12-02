@@ -14,6 +14,3 @@ export const CommandUuidV4Schema = v.pipe(
     "必须是规范小写的 UUIDv4",
   ),
 );
-
-/** 玩家或 Admin 提交的稳定命令 ID。 */
-export type CommandUuidV4 = v.InferOutput<typeof CommandUuidV4Schema>;

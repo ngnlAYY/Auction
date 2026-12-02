@@ -25,7 +25,7 @@ pub use web_stack::{
     WebStackBinary, WebStackFacts, consignment_activation_with_web_stack, validate_web_stack,
 };
 
-/// 第 8 期正式制品具备玩家与 Admin 页面并通过双世界端到端验收后，由代码变更翻转。
+/// 正式制品具备玩家与 Admin 页面并通过双世界端到端验收后，由代码变更翻转。
 pub const CONSIGNMENT_COMPLETE: bool = false;
 
 /// 制品对已加载的寄售配置作出的启用决定。

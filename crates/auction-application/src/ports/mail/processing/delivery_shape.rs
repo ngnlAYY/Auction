@@ -138,8 +138,8 @@ impl MailDeliveryShape<'_> {
                 MailDeliveryOperation::Take,
             ) => self.attachment_ids.windows(2).all(|pair| pair[0] < pair[1]),
             (MailDeliveryOrigin::ConsignmentDisposition, MailDeliveryOperation::Take) => {
-                // 第 4 期整封接受禁止含 Credits / COD 的寄件，Take 不会遇到现金；现金回执
-                // 金额核对在第 6 期现金腿出现时补。这里仍要求两者为零，避免未来形状被静默放行。
+                // 整封接受禁止含 Credits / COD 的寄件，Take 不会遇到现金；
+                // 这里仍要求两者为零，避免未来形状被静默放行。
                 self.credits == 0 && self.cod == 0 && !self.attachment_ids.is_empty()
             }
             (MailDeliveryOrigin::ConsignmentDisposition, MailDeliveryOperation::Return) => {

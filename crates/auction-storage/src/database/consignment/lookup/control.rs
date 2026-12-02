@@ -24,7 +24,7 @@ pub(crate) struct LookupControl {
     /// 许可或在途时间围栏的截止时刻。
     pub(crate) permit_until: Option<Timestamp>,
     /// 本代 Worker 就绪的截止时刻。
-    #[allow(dead_code, reason = "尚无非测试读取方；待 Worker 就绪判定（2F 车道）读取")]
+    #[allow(dead_code, reason = "随单例行加锁读出；就绪判定由 SQL 直接比较该列，不读此字段")]
     pub(crate) worker_ready_until: Option<Timestamp>,
     /// 维护循环下次补扫的位置。
     pub(crate) scan_after: Option<Uuid>,

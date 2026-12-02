@@ -32,7 +32,7 @@ pub struct DispositionManifestAttachment {
     pub canonical_eid: Option<String>,
 }
 
-/// 4D1 冻结清单的应用层副本；由 4C 持久化、4D1 适配器转换成其严格请求。
+/// 冻结清单的应用层副本；由隔离写端持久化、处置适配器转换成其严格请求。
 #[derive(Clone, PartialEq, Eq)]
 pub struct DispositionManifest {
     /// 世界。
@@ -62,7 +62,7 @@ pub struct DispositionManifest {
 }
 
 impl DispositionManifest {
-    /// 校验可进入处置准备的最小形状；不在此替代 4D1 的逐项预检。
+    /// 校验可进入处置准备的最小形状；不在此替代 适配器的逐项预检。
     pub fn validate(&self) -> bool {
         !self.external_mail_id.is_empty()
             && !self.sender.is_empty()
@@ -135,7 +135,7 @@ impl DispositionWorkClaim {
 /// 本地追加的只读证据；不是资产处分权。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DispositionObservationEvidence {
-    /// 观察身份；证明路径用 4D1 的真实观察 ID，失败路径用由工作与清单派生的本地证据 ID。
+    /// 观察身份；证明路径用 适配器的真实观察 ID，失败路径用由工作与清单派生的本地证据 ID。
     pub observation_id: Uuid,
     /// 观察到的清单摘要。
     pub manifest_digest: [u8; 32],
@@ -164,7 +164,7 @@ pub enum DispositionReconcileReason {
     WriteUnknown,
     /// 已返回但证明不完整或冲突。
     ProofUnproven,
-    /// 4D1 证明未签收，不得授予处分权。
+    /// 处置证明未签收，不得授予处分权。
     ProofUnsigned,
     /// 起写提交结果未知；只能查账本或核对。
     StartOutcomeUnknown,
@@ -217,7 +217,7 @@ impl DispositionRetryReason {
     }
 }
 
-/// 4D1 写前失败原因的稳定闭集。
+/// 写前失败原因的稳定闭集。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ConsignmentNotSentReason {
     /// 清单变化。
@@ -259,7 +259,7 @@ impl ConsignmentNotSentReason {
     }
 }
 
-/// 4D1 写后待证原因的稳定闭集。
+/// 写后待证原因的稳定闭集。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ConsignmentSentUnprovenReason {
     /// POST 已发出但结果未知。
@@ -278,7 +278,7 @@ impl ConsignmentSentUnprovenReason {
     }
 }
 
-/// 4D1 写前失败；观察摘要只在确实重读过页面时提供。
+/// 写前失败；观察摘要只在确实重读过页面时提供。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ConsignmentNotSent {
     /// 安全原因。
@@ -287,7 +287,7 @@ pub struct ConsignmentNotSent {
     pub observed_manifest_digest: Option<[u8; 32]>,
 }
 
-/// 处置请求；适配器负责转换到 4D1 的严格 `DispositionRequest`。
+/// 处置请求；适配器负责转换到 适配器的严格 `DispositionRequest`。
 #[derive(Clone, PartialEq, Eq)]
 pub struct ConsignmentDispositionRequest {
     /// 动作。

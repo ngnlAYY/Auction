@@ -10,7 +10,7 @@ import {
   ListingWorldSchema,
 } from "./listing-options";
 
-/** 匿名可读的寄售能力，前三期收件和购买固定为 false。 */
+/** 匿名可读的寄售能力，v1 收件和购买固定为 false。 */
 export const ConsignmentStatusSchema = pipe(
   strictStruct({
     enabled: boolean(),

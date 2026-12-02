@@ -5,6 +5,9 @@
 //! 字段恰为且按固定顺序出现，LF 结尾，不做宽容解析。
 
 use anyhow::Context;
+use auction_observability::is_valid_build_id;
+
+use crate::support::digest::is_lower_hex;
 
 pub(super) const ENTRY_FILE: &str = "ENTRY.v1";
 pub(super) const MANIFEST_FILE: &str = "MANIFEST.v1";
@@ -68,18 +71,14 @@ impl Stack {
     }
 }
 
-pub(super) fn is_hex_digest(value: &str) -> bool {
-    value.len() == 64 && value.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-}
-
-/// 构建号同时是目录名：1–64 位、首字符为 ASCII 字母数字，其余 `[A-Za-z0-9._-]`。
-/// 与服务端 `auction-observability::is_valid_build_id` 同一规则：`-x`、`_x` 之类能让
-/// `web install/switch` 装好并切换到服务启动时拒绝的挂载，必须在这里就拒绝。
+/// 构建号同时是目录名，规则由服务端 `auction-observability::is_valid_build_id` 持有：`-x`、`_x`
+/// 之类能让 `web install/switch` 装好并切换到服务启动时拒绝的挂载，必须在这里就拒绝。
 pub(super) fn validate_build_id(value: &str) -> anyhow::Result<()> {
-    let valid = (1..=64).contains(&value.len())
-        && value.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
-        && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte));
-    if valid { Ok(()) } else { anyhow::bail!("build_id 含非法字符或长度：{value}") }
+    if is_valid_build_id(value) {
+        Ok(())
+    } else {
+        anyhow::bail!("build_id 含非法字符或长度：{value}")
+    }
 }
 
 /// 清单相对路径：非空段、无 `.` 与 `..`、无反斜线与控制字符、不以 `/` 开头。
@@ -147,7 +146,7 @@ impl BuildManifest {
             _ => anyhow::bail!("清单 surface 不在闭集内"),
         };
         validate_build_id(build_id)?;
-        if !is_hex_digest(payload_sha256) {
+        if !is_lower_hex(payload_sha256, 64) {
             anyhow::bail!("清单 payload_sha256 不是 64 位小写十六进制");
         }
         if lines.next() != Some("") {
@@ -172,7 +171,7 @@ fn parse_file_line(line: &str) -> anyhow::Result<ManifestFile> {
     else {
         anyhow::bail!("清单文件行必须是三列");
     };
-    if !is_hex_digest(sha256) {
+    if !is_lower_hex(sha256, 64) {
         anyhow::bail!("清单文件摘要不是 64 位小写十六进制");
     }
     let brotli_entity = match kind {
@@ -267,7 +266,7 @@ entry_sha256={}\npayload_sha256={}\nindependent_build_id={}\nindependent_payload
         validate_build_id(build_id)?;
         validate_build_id(independent_build_id)?;
         for digest in [entry_sha256, payload_sha256, independent_payload_sha256] {
-            if !is_hex_digest(digest) {
+            if !is_lower_hex(digest, 64) {
                 anyhow::bail!("入口指针摘要不是 64 位小写十六进制");
             }
         }

@@ -1,7 +1,7 @@
 //! v2 允许动作的唯一 owner：本人读模型与 Admin 读模型都由这里产生动作清单。
 //!
 //! 不变量 6：只宣告服务端此刻真能执行的动作，命令守卫的放行范围只会比这里更宽；新增命令或
-//! 放宽守卫时必须先改这里并补测试。第 5 期没有 v2 改价命令，所以代管态不宣告 `Reprice`；
+//! 放宽守卫时必须先改这里并补测试。代管态没有 v2 改价命令，所以不宣告 `Reprice`；
 //! 重列只在读侧按重列写端同一判据给出 `relist_allowed` 时宣告，最终仍由写端锁内裁决。
 
 use uuid::Uuid;
@@ -68,7 +68,7 @@ pub struct ActionFacts {
     pub position: Option<PositionState>,
     /// 重列前置条件此刻全部满足；由存储读侧按重列写端同一判据给出，读不出时为否。
     pub relist_allowed: bool,
-    /// 关联的损失案件；第 7 期之前恒为 `None`。
+    /// 关联的损失案件；无损失案件时为 `None`。
     pub loss_case_id: Option<Uuid>,
     /// 卖家经站内账户登记；匿名非寄售挂单为否。
     pub seller_verified: bool,

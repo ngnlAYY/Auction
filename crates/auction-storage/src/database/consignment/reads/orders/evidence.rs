@@ -277,7 +277,7 @@ async fn blockers(
         .collect()
 }
 
-/// 恢复段：Sale 封闭事实、Admin 处置记录与复核工作（第 7 期）。
+/// 恢复段：Sale 封闭事实、Admin 处置记录与复核工作。
 async fn recovery(
     conn: &mut PgConnection,
     contract_id: Uuid,

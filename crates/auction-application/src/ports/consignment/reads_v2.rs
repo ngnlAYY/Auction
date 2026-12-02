@@ -60,7 +60,7 @@ pub struct CustodyFacts {
     pub relist_allowed: bool,
 }
 
-/// v2 有效视图：v1 可表达的解析、展示、待寄、拒绝、到期与关闭，加上第 4 期的代管态。
+/// v2 有效视图：v1 可表达的解析、展示、待寄、拒绝、到期与关闭，加上代管态。
 #[derive(Debug, Clone, PartialEq)]
 pub enum PrivateListingViewV2 {
     /// v1 已核验的视图。

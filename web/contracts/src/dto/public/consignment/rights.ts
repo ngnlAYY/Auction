@@ -31,9 +31,6 @@ export const RightClaimDispositionSchema = v.picklist([
   "already_fulfilling",
   "already_completed",
 ]);
-/** 续办处置。 */
-export type RightClaimDisposition = v.InferOutput<typeof RightClaimDispositionSchema>;
-
 /** 游戏角色名：非空、无首尾空白、无控制字符、至多 64 个字符。 */
 export const GameIdentitySchema = v.pipe(
   v.string(),

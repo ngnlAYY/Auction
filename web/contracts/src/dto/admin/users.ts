@@ -103,7 +103,7 @@ export type AdminUserMutationResponse = v.InferOutput<typeof AdminUserMutationRe
 const AdminStrictUserResponseSchema = strictStruct(AdminUserResponseEntries);
 
 /** 创建（`key_mode = "generated"`）与重签 key 的成功回执：`generated_key` 必须出现且为
- * 字符串，显式 `null` 或缺失都会失败；值的字符集与长度仍由用户 API 车道校验。接口层解析
+ * 字符串，显式 `null` 或缺失都会失败；值的字符集与长度仍由用户 API 校验。接口层解析
  * 这类回执时必须传入下面的字段策略。 */
 export const AdminUserMutationResponseWithKeySchema = strictStruct({
   user: AdminStrictUserResponseSchema,
@@ -117,10 +117,6 @@ export const ADMIN_USER_MUTATION_WITH_KEY_RESPONSE_FIELD_POLICY = {
   numbers: "integers",
 } as const;
 
-export type AdminUserMutationResponseWithKey = v.InferOutput<
-  typeof AdminUserMutationResponseWithKeySchema
->;
-
 /** 其他用户写命令（修改、封禁、解封、改名回滚）的成功回执：`generated_key` 必须缺席，
  * 显式 `null` 也会作为未知字段失败。接口层解析这类回执时必须传入下面的字段策略。 */
 export const AdminUserMutationResponseWithoutKeySchema = strictStruct({
@@ -133,10 +129,6 @@ export const ADMIN_USER_MUTATION_WITHOUT_KEY_RESPONSE_FIELD_POLICY = {
   uniqueKeys: "all",
   numbers: "integers",
 } as const;
-
-export type AdminUserMutationResponseWithoutKey = v.InferOutput<
-  typeof AdminUserMutationResponseWithoutKeySchema
->;
 
 /** Admin 改名历史安全投影。 */
 export const AdminRenameResponseSchema = struct({

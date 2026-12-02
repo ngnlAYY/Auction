@@ -66,7 +66,7 @@ pub enum PrivateListingViewKind {
     },
     /// 非寄售公开展示。
     Displayed(ListingEquipmentDetails),
-    /// 等待寄送装备，前三期禁止收件。
+    /// 等待寄送装备。
     AwaitingDeposit(ListingEquipmentDetails),
     /// 有效关闭，保留已取得的安全快照。
     Closed {

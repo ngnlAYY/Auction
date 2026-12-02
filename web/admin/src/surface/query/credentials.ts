@@ -19,11 +19,6 @@ export interface PageQuery {
   direction: SortDirection;
 }
 
-/** 默认查询与 Rust `Default` 相同：第一页、服务端顺序、升序。 */
-export function pageQueryDefault(): PageQuery {
-  return { page: 1n, sort: "", direction: "asc" };
-}
-
 /** 凭据列表的 URL query 状态：只读取 page、sort、dir，并按相同顺序写回。 */
 export function usePageQueryState(): QueryState<PageQuery> {
   return useQueryState(

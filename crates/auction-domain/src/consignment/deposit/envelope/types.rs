@@ -61,14 +61,6 @@ impl LegacyAuctionOwner {
             Self::SellerPayout | Self::BuyerRefund | Self::UnsoldReturn | Self::WithdrawnReturn
         )
     }
-
-    /// 是否交还原拍卖恢复 owner。
-    pub const fn is_recovery(self) -> bool {
-        matches!(
-            self,
-            Self::WinnerEquipmentCod | Self::WinnerPaymentCarrierCod | Self::WinnerEquipmentHandoff
-        )
-    }
 }
 
 /// 隔离原因闭集；只携带安全分类。
@@ -316,7 +308,7 @@ pub struct EnvelopeObservation {
 pub struct EnvelopeCapabilities {
     /// 已签收的形状证明“原样退回且不扣款”。
     pub safe_original_return: bool,
-    /// 该世界已签收的取得验证器；第 4 期未签收时为 false。
+    /// 该世界已签收的取得验证器；未签收时为 false。
     ///
     /// 装配层按世界给出，领域只读结果。为 false 时任何整封都不得进入 Accept。
     pub take_ready: bool,

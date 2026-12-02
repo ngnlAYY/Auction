@@ -27,11 +27,6 @@ export interface AlertsQuery {
   readonly page: bigint;
 }
 
-/** 缺省查询与 Rust `Default` 相同：活动告警、第一页。 */
-export function alertsQueryDefault(): AlertsQuery {
-  return { status: DEFAULT_ALERT_STATUS, page: 1n };
-}
-
 /** 把输入映射到状态闭集；未知值返回 `null`，由调用方决定回退或忽略。 */
 export function alertStatusChoice(value: string): AdminAlertStatus | null {
   return ALERT_STATUS_VALUES.find((status) => status === value) ?? null;

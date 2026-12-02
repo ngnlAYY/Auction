@@ -19,11 +19,6 @@ export interface LotsQuery {
   direction: SortDirection;
 }
 
-/** 默认查询与 Rust `Default` 相同：第一页、服务端顺序、升序。 */
-export function lotsQueryDefault(): LotsQuery {
-  return { page: 1n, sort: "", direction: "asc" };
-}
-
 /** lot 列表的地址栏查询状态；刷新与前进/后退都会恢复页码与排序。 */
 export function useLotsQueryState(): QueryState<LotsQuery> {
   return useQueryState(

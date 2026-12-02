@@ -1,4 +1,4 @@
-// 第 6 期订单读模型：阶段闭集、阶段组合与订单态的一致性，以及按角色省略的金额。
+// 订单读模型：阶段闭集、阶段组合与订单态的一致性，以及按角色省略的金额。
 
 import * as v from "valibot";
 
@@ -58,7 +58,7 @@ export const LegStageV2Schema = v.picklist([
   "closed",
   "unknown",
 ]);
-/** 订单上读取者可执行的动作。第 6 期恒为空，第 7 期放开时与校验同改。 */
+/** 订单上读取者可执行的动作。当前恒为空，放开时与校验同改。 */
 export const OrderActionV2Schema = v.picklist(["locate", "challenge", "verify", "claim"]);
 
 export type OrderKindV2 = v.InferOutput<typeof OrderKindV2Schema>;
@@ -217,7 +217,7 @@ function amountsMatch(order: v.InferOutput<typeof ORDER_V2_FIELDS>): boolean {
 /** 本人订单。不得含预约码、装备 key、对方账号或原信正文。 */
 export const OrderV2Schema = v.pipe(
   ORDER_V2_FIELDS,
-  // 第 6 期买卖双方没有订单命令；放开动作须与第 7 期的授权矩阵一起改。
+  // 买卖双方目前没有订单命令；放开动作须与授权矩阵一起改。
   v.check((order) => order.allowed_actions.length === 0),
   v.check(amountsMatch),
   v.check((order) =>

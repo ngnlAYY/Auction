@@ -1,8 +1,8 @@
 //! 寄售来信分类：在既有拍卖路由之后、`process_unknown` 的资产分支之前运行。
 //!
-//! 本模块只接受已被拍卖路由判定为“旧 owner 无法归属”的入站信和 4D1 的绑定观察。它先检查
+//! 本模块只接受已被拍卖路由判定为“旧 owner 无法归属”的入站信和适配器的绑定观察。它先检查
 //! 可识别的旧拍卖直达（投稿续办、可识别退款、原 owner 证据），再调用领域整封决定；只有寄售
-//! 自己的决定才经 4A 的 `DepositCommandService` 生成规范摘要与系统 UUIDv5 并写入终局。
+//! 自己的决定才经 `DepositCommandService` 生成规范摘要与系统 UUIDv5 并写入终局。
 
 use std::sync::Arc;
 
@@ -61,7 +61,7 @@ pub enum ConsignmentMailPlan {
 
 /// 分类入口的全部输入。
 ///
-/// `observation` 是 4D1 绑定观察经应用层补齐卖家、可交易性、历史与受保护凭证引用后的领域
+/// `observation` 是 适配器绑定观察经应用层补齐卖家、可交易性、历史与受保护凭证引用后的领域
 /// 观察；`reservations` 是调用方在锁内预读的预约集合。存储仍须在 `decide_envelope` 的
 /// Serializable 事务内重新锁定并核对同一集合。
 pub struct ConsignmentMailInput<'a> {
@@ -69,17 +69,17 @@ pub struct ConsignmentMailInput<'a> {
     pub message: &'a MailMessage,
     /// 认证 Bot UID、世界与规范 MID；无法建立认证 UID 时为空。
     pub mail_key: Option<OriginalMailKey>,
-    /// 4D1 绑定的原始观察，`observation_id` 必须是本次真实观察身份。
+    /// 适配器绑定的原始观察，`observation_id` 必须是本次真实观察身份。
     pub observation: EnvelopeObservation,
     /// 锁内预约快照。
     pub reservations: Vec<ReservationBinding>,
     /// 发件人对应的唯一卖家。
     pub envelope_seller_user_id: Option<UserId>,
-    /// 当前世界已签收的收件能力；第 4 期取得验证器未签收时为 false。
+    /// 当前世界已签收的收件能力；取得验证器未签收时为 false。
     pub capabilities: EnvelopeCapabilities,
     /// 临时限流、战斗或读不到详情。
     pub read_failure: bool,
-    /// 已由 4C 读回的首次决定；存在时只恢复，不写第二份。
+    /// 已已读回的首次决定；存在时只恢复，不写第二份。
     pub existing_decision: Option<EnvelopeReceipt>,
     /// 锁外预读时钟；存储会在锁内重算。
     pub now: Timestamp,
@@ -91,7 +91,7 @@ pub struct ConsignmentMailService {
 }
 
 impl ConsignmentMailService {
-    /// 注入 4A 的寄售写用例；规范编码与系统 UUIDv5 只在该服务内产生。
+    /// 注入寄售写用例；规范编码与系统 UUIDv5 只在该服务内产生。
     pub fn new(deposits: Arc<DepositCommandService>) -> Self {
         Self { deposits: Some(deposits) }
     }

@@ -62,7 +62,7 @@ pub type MailProcessingFuture<'a> =
 pub enum MailProcessingRoute {
     /// 旧路由已归属或已按未知邮件完成处理。
     Legacy(Box<MailProcessingAttempt>),
-    /// 旧路由全部无法归属，且该信确实带 4D1 寄售候选。
+    /// 旧路由全部无法归属，且该信确实带寄售候选。
     ConsignmentCandidate,
 }
 

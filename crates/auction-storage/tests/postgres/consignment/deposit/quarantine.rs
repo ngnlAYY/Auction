@@ -1,4 +1,4 @@
-//! 4C 前缀 CAS、第 4 期 acquire_return 与两个旧 owner 失败关闭的 PG 行为。
+//! 4C 前缀 CAS、acquire_return 与两个旧 owner 失败关闭的 PG 行为。
 
 use auction_application::consignment::{
     AdminDepositAction, AdminDepositQuery, AppendQuarantineObservationCommand, AutoReleaseBinding,

@@ -114,7 +114,7 @@ pub enum ListingReason {
     LossConfirmed,
 }
 
-/// `held_off_market` 的原因闭集；第 4 期只产生运营止售与复核。
+/// `held_off_market` 的原因闭集。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HeldOffMarketReason {
     /// 未付款的成交原件已收回。

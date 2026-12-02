@@ -1,4 +1,4 @@
-//! Take 起写：与第 4 期同一起写原语（`mail_disposition_write_starts`），现金腿同事务建立 UID 阻断。
+//! Take 起写：沿用起写原语（`mail_disposition_write_starts`），现金腿同事务建立 UID 阻断。
 //!
 //! 保护不变量 4、5：同一 intake 及其唯一 Take 工作各自最多一条成功起写事实，由
 //! `mail_disposition_write_starts PK(work_id)` 独立于命令 ID、attempt 与 fence 保证；只有首次

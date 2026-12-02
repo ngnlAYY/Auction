@@ -1,4 +1,4 @@
-//! 寄售第 4 期 v2 规范编码、摘要与系统命令 UUIDv5。
+//! 寄售 v2 规范编码、摘要与系统命令 UUIDv5。
 //!
 //! 流为 `prefix || text(operation) || text(actor_kind) || actor_ref || target || inputs`。
 //! UUID 用原 16 字节；非负整数与长度 u64 大端；文本是 u64 字节长度加 UTF-8；可空值单字节
@@ -41,7 +41,7 @@ pub enum CommandTarget<'a> {
     MailKey(&'a OriginalMailKey),
     /// 受限权利 UUID。
     Right(Uuid),
-    /// 代管 position UUID（第 7 期灭失命令）。
+    /// 代管 position UUID（灭失命令）。
     Position(Uuid),
     /// 寄售合同 UUID（Admin 订单 recheck / resolve）。
     Contract(Uuid),

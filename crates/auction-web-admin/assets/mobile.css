@@ -372,12 +372,10 @@
     inline-size: 100%;
   }
 
-  .admin-rules-add > label,
   .admin-panel__actions > label {
     flex: 1 1 12rem;
   }
 
-  .admin-rules-add input,
   .admin-panel__actions :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
     min-inline-size: 0;
     inline-size: 100%;
@@ -627,24 +625,6 @@
 
   .admin-audit-table__metadata {
     border-block-end: 0;
-  }
-
-  /* lot 改价/撤下弹窗行只承载对话框：不能套用卡片外框，td:last-child 的分隔线也要清掉。 */
-  .admin-auction-table tr.admin-auction-dialog-row {
-    display: block;
-    padding: 0;
-    border: 0;
-    background: transparent;
-  }
-
-  .admin-auction-table tr.admin-auction-dialog-row > td {
-    display: block;
-    padding: 0;
-    border: 0;
-  }
-
-  .admin-auction-table tr.admin-auction-dialog-row > td::before {
-    display: none;
   }
 }
 

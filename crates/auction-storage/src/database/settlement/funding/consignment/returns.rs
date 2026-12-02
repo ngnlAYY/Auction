@@ -52,7 +52,6 @@ const fn leg_purpose(leg: BlockedLeg) -> &'static str {
 ///
 /// 调用方必须已写入同事务的精确 Take 证明与消费行（原资金消费以消费行为外键），并已取得 funding worlds
 /// 锁；本原语取 UID 账户锁。同命令重放无新增；其余已消费的重复调用为冲突。
-#[allow(dead_code, reason = "由第 6 期 6D5 的消费事务调用，集成前尚无调用方")]
 pub(crate) async fn return_cash_in_tx(
     tx: &mut Transaction<'_, Postgres>,
     facts: &ReturnConsumptionFacts,

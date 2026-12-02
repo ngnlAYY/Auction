@@ -18,7 +18,7 @@ pub const DEFAULT_DEPOSIT_TTL_DAYS: i64 = 7;
 pub enum ListingMode {
     /// 非寄售，由卖家持有装备并与买家自行交易。
     Direct,
-    /// 寄售，前三期核验通过后进入待寄。
+    /// 寄售，核验通过后进入待寄。
     Consigned,
 }
 
@@ -45,7 +45,7 @@ impl FromStr for ListingMode {
     }
 }
 
-/// 前三期的一口价挂单状态。
+/// 一口价挂单状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ListingState {
     /// 登记已受理，等待装备核验。
@@ -95,7 +95,7 @@ impl ListingState {
         !matches!(self, Self::Rejected | Self::Expired | Self::Closed)
     }
 
-    /// 是否属于第 4 期新增的代管状态；旧 v1 变更不对这些状态执行新语义。
+    /// 是否属于新增的代管状态；旧 v1 变更不对这些状态执行新语义。
     pub const fn is_custody_managed(self) -> bool {
         matches!(
             self,

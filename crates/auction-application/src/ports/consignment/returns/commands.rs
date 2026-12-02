@@ -8,7 +8,7 @@ use crate::ports::core::RequestHash;
 
 /// 退件接管端口的操作闭集；账本 `operation` 码。
 ///
-/// 起写在账本里是 `start_return_take`，回执沿用第 4 期 `StartReceipt`。
+/// 起写在账本里是 `start_return_take`，回执沿用`StartReceipt`。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ReturnOperation {
     /// 按 RTS 的 K 建 intake、Take 工作与终局。

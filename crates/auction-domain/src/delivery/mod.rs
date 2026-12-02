@@ -24,7 +24,7 @@ pub use original::{
 pub const PREFLIGHT_LOT_WATCH_INVALIDATED: &str = "lot_watch_invalidated";
 
 /// 预检退役中解除失败计数的失败码之一：寄售付款提醒在进入 sending 前作废（已付、已取消或轮已变）。
-/// 作废是业务结论而不是发送失败，统筹方任务书（7A-3）要求分类口径不计为未处置失败。
+/// 作废是业务结论而不是发送失败，按分类口径不计为未处置失败。
 pub const PREFLIGHT_CONSIGNMENT_NOTICE_INVALIDATED: &str = "consignment_notice_invalidated";
 
 /// 预检退役允许的失败码闭集；与发送围栏前的退役写入共用。
@@ -112,7 +112,7 @@ impl DeliveryDispositionKind {
     /// 该处置是否解除投递与通知的失败计数。
     ///
     /// 当前口径沿用迁移 `000088` 之前的读侧排除：失去资格的关注提醒预检退役不计
-    /// 失败，改名与赛季退役仍计入；作废的寄售付款提醒（7A-3）同样不计。放开其余退役属有意
+    /// 失败，改名与赛季退役仍计入；作废的寄售付款提醒同样不计。放开其余退役属有意
     /// 改变判定，须用户批准；寄售季末关闭（`SeasonClosed`）解除计数已获维护者批准（2026-11-24），
     /// 只覆盖这一种类。
     /// 结论在写入时固定到 `delivery_dispositions.resolves_alert`，读侧只按该列过滤。

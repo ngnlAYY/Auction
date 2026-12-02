@@ -3,10 +3,10 @@
 use auction_domain::UserId;
 use uuid::Uuid;
 
-/// 第 4 期 v2 回执的固定版本。
+/// v2 回执的固定版本。
 pub const DEPOSIT_SCHEMA_VERSION: u16 = 2;
 
-/// 第 4 期新增操作的稳定闭集。
+/// 新增操作的稳定闭集。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DepositOperation {
     /// 签发或换发预约。
@@ -35,15 +35,15 @@ pub enum DepositOperation {
     SeasonNotice,
     /// 关闭旧季。
     SeasonClose,
-    /// 卖家重列：把已止售的原件重新上架，新增 g+1 处分代（第 7 期）。
+    /// 卖家重列：把已止售的原件重新上架，新增 g+1 处分代。
     Relist,
-    /// Admin 确认代管件灭失（第 7 期）。
+    /// Admin 确认代管件灭失。
     ConfirmPositionLoss,
-    /// Admin 追加损失案件的人工结果（第 7 期）。
+    /// Admin 追加损失案件的人工结果。
     RecordLossCaseOutcome,
-    /// 系统追加灭失证据（第 7 期）。
+    /// 系统追加灭失证据。
     RecordPositionLossProof,
-    /// 系统履行取得之前登记的撤回意愿（第 7 期）。
+    /// 系统履行取得之前登记的撤回意愿。
     FulfillWithdrawIntent,
 }
 
@@ -145,15 +145,15 @@ pub enum ReceiptDisposition {
     NoticeQueued,
     /// 旧季已关闭。
     SeasonClosed,
-    /// 直接撤回已被接受，合同与装备已绑定（第 7 期）。
+    /// 直接撤回已被接受，合同与装备已绑定。
     WithdrawalAccepted,
-    /// 重列完成，新处分代已上架（第 7 期）。
+    /// 重列完成，新处分代已上架。
     Relisted,
-    /// 代管件灭失已按 position 办结（第 7 期）。
+    /// 代管件灭失已按 position 办结。
     PositionLossRecorded,
-    /// 损失案件的人工结果已追加（第 7 期）。
+    /// 损失案件的人工结果已追加。
     CaseOutcomeRecorded,
-    /// 灭失证据已追加（第 7 期）。
+    /// 灭失证据已追加。
     LossProofRecorded,
     /// 可信寄售 RTS 已被接管：intake、唯一 Take 工作与终局同提交（整封首次决定的接管分支）。
     ReturnAcquired,
@@ -266,7 +266,7 @@ impl DepositActor {
 mod tests {
     use super::{DepositOperation, ReceiptDisposition};
 
-    /// 000134 `c4_valid_v2_receipt` 的每个成功分支都必须能由 4A 的闭集命名；新增分支只能
+    /// 000134 `c4_valid_v2_receipt` 的每个成功分支都必须能由应用层闭集命名；新增分支只能
     /// 同时扩这两处，避免账本与领域再次分叉。
     #[test]
     fn receipt_dispositions_match_the_database_receipt_guard() {
@@ -295,8 +295,8 @@ mod tests {
         assert!(actual.eq(expected));
     }
 
-    /// 第 7 期新增的处置码与操作码是 7M-2 要放进 000137 `c4_valid_v2_receipt` 与账本闭集的
-    /// 逐字值；在迁移合入前由本测试钉住 wire 码，改名必须同时改迁移。
+    /// 恢复类处置码与操作码是 000137 `c4_valid_v2_receipt` 与账本闭集的
+    /// 逐字值；由本测试钉住 wire 码，改名必须同时改迁移。
     #[test]
     fn phase_seven_wire_codes_are_frozen() {
         let dispositions =

@@ -289,7 +289,7 @@ impl LossCaseOutcomeReceipt {
     }
 }
 
-/// 灭失写端口；证据、事实、案件与回执在同一事务提交。读模型由 7C-4a / 7E-1 另立。
+/// 灭失写端口；证据、事实、案件与回执在同一事务提交。读模型另立。
 pub trait PositionLossStore: Send + Sync {
     /// 系统追加灭失证据，只追加。
     fn record_loss_proof(

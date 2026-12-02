@@ -30,11 +30,6 @@ export interface AuctionsQuery {
   direction: SortDirection;
 }
 
-/** 默认查询与 Rust `Default` 相同：全部世界、第一页、服务端顺序、升序。 */
-export function auctionsQueryDefault(): AuctionsQuery {
-  return { world: "", page: 1n, sort: "", direction: "asc" };
-}
-
 export function useAuctionsQueryState(): QueryState<AuctionsQuery> {
   return useQueryState(
     AUCTIONS_KEYS,

@@ -48,7 +48,7 @@ where
         }
     }
 
-    /// 旧路由优先的分流入口；只有调用方确认带 4D1 候选且全部旧路由无法归属时才返回候选。
+    /// 旧路由优先的分流入口；只有调用方确认带 寄售候选且全部旧路由无法归属时才返回候选。
     pub(super) async fn route_message(
         &self,
         message: MailMessage,

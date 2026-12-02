@@ -12,7 +12,7 @@ use crate::ports::consignment::deposit::commands::{
 use crate::ports::consignment::errors::ConsignmentFuture;
 use crate::ports::core::RequestHash;
 
-/// 卖家对已代管件登记撤回意愿；第 4 期不执行真实 Withdrawal 合同。
+/// 卖家对已代管件登记撤回意愿。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WithdrawDepositCommand {
     /// 玩家 UUIDv4。
@@ -67,9 +67,9 @@ pub struct WithdrawDepositReceipt {
     pub state: ListingState,
     /// 意愿 UUID；仅 `withdrawal_requested` 必有。
     pub intent_id: Option<Uuid>,
-    /// 第 5 期合同 UUID；第 4 期为空。
+    /// 合同 UUID；仅直接撤回时有值。
     pub contract_id: Option<Uuid>,
-    /// 第 5 期装备 UUID；第 4 期为空。
+    /// 装备 UUID；仅直接撤回时有值。
     pub equipment_id: Option<Uuid>,
 }
 
@@ -100,7 +100,7 @@ impl WithdrawDepositReceipt {
         }
     }
 
-    /// 直接撤回已被接受：合同与装备已绑定，挂单进入 `withdrawal_pending`，无意愿 ID（第 7 期）。
+    /// 直接撤回已被接受：合同与装备已绑定，挂单进入 `withdrawal_pending`，无意愿 ID。
     pub const fn withdrawal_accepted(
         command_id: CommandId,
         listing_id: Uuid,
@@ -209,7 +209,7 @@ pub struct ReleaseOperationsHoldCommand {
 /// 止售/下架操作的三种处置；wire 码统一由 [`ReceiptDisposition`] 表达。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OperationsHoldDisposition {
-    /// 未代管件按前三期规则关闭。
+    /// 未代管件按原有规则关闭。
     Closed,
     /// 设置止售。
     HoldSet,
@@ -385,7 +385,7 @@ mod tests {
         assert!(receipt.validate_shape().is_err());
     }
 
-    /// 第 4 期两个处置仍不允许带合同或装备，避免旧回执被新字段污染。
+    /// 登记意愿与未代管件关闭两个处置仍不允许带合同或装备，避免旧回执被新字段污染。
     #[test]
     fn legacy_withdraw_dispositions_still_reject_contract_fields() {
         let mut requested = WithdrawDepositReceipt::new(

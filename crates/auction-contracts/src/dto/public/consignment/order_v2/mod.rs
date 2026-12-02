@@ -1,4 +1,4 @@
-//! 第 6 期订单读模型：本人订单列表与详情的角色视图及金额守恒校验。
+//! 订单读模型：本人订单列表与详情的角色视图及金额守恒校验。
 
 mod stage;
 
@@ -81,7 +81,7 @@ json_object! {
 
 impl OrderV2 {
     fn validate(&self) -> Result<(), &'static str> {
-        // 第 6 期买卖双方没有订单命令；放开动作须与第 7 期的授权矩阵一起改。
+        // 买卖双方没有订单命令；放开动作须与授权矩阵一起改。
         if !self.allowed_actions.is_empty() {
             return Err("第 6 期订单不得提供动作");
         }

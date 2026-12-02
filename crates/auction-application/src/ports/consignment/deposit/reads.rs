@@ -20,7 +20,7 @@ use crate::ports::consignment::reads_v2::{AdminListingReadV2, OwnedListingReadV2
 pub struct DepositWorldStatus {
     /// 能处理该世界、该卖家的系统 RTS。
     pub mail_ready: bool,
-    /// 购买能力；第 4 期固定为 false。
+    /// 购买能力。
     pub purchase_ready: bool,
     /// 季态。
     pub season_state: SeasonState,
@@ -50,7 +50,7 @@ pub struct DepositStatus {
     pub registration_modes: Vec<ListingMode>,
     /// 允许登记的世界。
     pub registration_worlds: Vec<SettlementWorld>,
-    /// 当前费率；第 4 期只展示。
+    /// 当前费率；只展示。
     pub fee_bps: FeeBps,
     /// 标价下限。
     pub min_price: ListingPrice,
@@ -203,13 +203,13 @@ pub struct AdminFinalDecision {
     pub recovery_id: Option<Uuid>,
     /// 恢复接管事实 UUID。
     pub recovery_handoff_id: Option<Uuid>,
-    /// 第 6 期寄售退件接管 UUID。
+    /// 寄售退件接管 UUID。
     pub return_intake_id: Option<Uuid>,
-    /// 第 6 期原轮次。
+    /// 原轮次。
     pub original_round: Option<u32>,
-    /// 第 6 期 Take 工作 UUID。
+    /// Take 工作 UUID。
     pub take_work_id: Option<Uuid>,
-    /// 第 6 期 Take 投递 UUID。
+    /// Take 投递 UUID。
     pub take_delivery_id: Option<Uuid>,
 }
 
@@ -255,7 +255,7 @@ pub struct AdminDepositDetail {
 ///
 /// 挂单读取并入这里，Public 与 Admin 的 v2 装配沿用同一个读端口，不新增装配字段。
 pub trait DepositRead: OwnedListingReadV2 + AdminListingReadV2 + Send + Sync {
-    /// 汇总各世界真实收件能力；第 4 期 `purchase_ready` 固定 false。
+    /// 汇总各世界真实收件能力；`purchase_ready` 取世界的购买能力。
     fn status(&self) -> ConsignmentFuture<'_, DepositStatus>;
 
     /// 本人指引是三值结果：外层 `None` 表示挂单不存在或不属于该卖家；

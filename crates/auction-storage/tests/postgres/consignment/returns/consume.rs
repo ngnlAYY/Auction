@@ -159,7 +159,7 @@ async fn postgres_consignment_returns_consume_rolls_back_proof_and_consumption_w
     assert_eq!(effects(pool).await, (1, 1, 1, 0));
 }
 
-/// 交给第 7 期的存量构造器：已起写未证明、已消费两个状态可被复用。
+/// 供恢复测试复用的存量构造器：已起写未证明、已消费两个状态可被复用。
 #[tokio::test]
 async fn postgres_consignment_returns_stock_constructors_build_started_and_consumed_states() {
     let database = TestDatabase::create().await.expect("克隆模板库");

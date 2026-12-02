@@ -53,7 +53,7 @@ pub async fn readiness_runtimes(
             allowed_senders,
             validator_versions: Vec::new(),
             detail_ready,
-            // 第 4 期未签收真实 Take/Return 样本：生产能力保持失败关闭。
+            // 尚未签收真实 Take/Return 样本：生产能力保持失败关闭。
             // 打开前还须先有 v2 本人与 Admin 读模型：v1 私有投影不认代管态，整封接受后
             // 本人与 Admin 的寄售列表会整页不可用。
             take_ready: false,

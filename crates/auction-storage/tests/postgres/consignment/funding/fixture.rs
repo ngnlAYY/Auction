@@ -1,6 +1,6 @@
 //! 资金支出侧夹具：已购成交、退款腿首派、现金腿支出、已起写未消费的现金退件阻断，以及 opening 最终写入口。
 //!
-//! `seed_unconsumed_cash_return_block` 交付给第 7 期复用：它构造“已起写、未消费”的现金退件阻断存量。
+//! `seed_unconsumed_cash_return_block` 供恢复测试复用：它构造“已起写、未消费”的现金退件阻断存量。
 
 use auction_application::settlement::{
     CashLeg, CashPhase, FundingCashGate, FundingCommitOutcome, FundingError, FundingMutation,
@@ -108,7 +108,7 @@ pub fn refund_block(intake: &Intake) -> OpeningBlock {
     .expect("阻断记录")
 }
 
-/// 第 7 期复用：已发出的退款被 RTS 接管，Take 已起写、阻断已建立，但尚未消费、资金未回补。
+/// 供恢复测试复用：已发出的退款被 RTS 接管，Take 已起写、阻断已建立，但尚未消费、资金未回补。
 pub async fn seed_unconsumed_cash_return_block(
     pool: &PgPool,
     store: &DatabaseStore,

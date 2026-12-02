@@ -1,4 +1,4 @@
-//! 第 4 期 v2 共同回执字段与可重放的写操作拒绝码。
+//! v2 共同回执字段与可重放的写操作拒绝码。
 
 use crate::dto::public::consignment::wire_v2::string_enum;
 
@@ -21,16 +21,16 @@ string_enum! {
 }
 
 string_enum! {
-    /// 第 4 期写操作初次提交时记录的公开处置。
+    /// 写操作初次提交时记录的公开处置。
     ///
-    /// `observation_appended`、`reservation_retired`、`accepted` 等内部处置只进 4M 的
+    /// `observation_appended`、`reservation_retired`、`accepted` 等内部处置只进
     /// 持久账本，不出现在公开回执 DTO。
     pub enum ConsignmentDispositionV2 {
         /// 预约已签发。
         ReservationIssued => "reservation_issued",
         /// 已登记撤回意愿，等待原物取得事务。
         WithdrawalRequested => "withdrawal_requested",
-        /// 未代管件已按前三期规则关闭。
+        /// 未代管件已按原有规则关闭。
         Closed => "closed",
         /// 运营止售已设置。
         HoldSet => "hold_set",
@@ -44,7 +44,7 @@ string_enum! {
 }
 
 string_enum! {
-    /// 第 4 期写操作可返回的确定拒绝码与结果未知码。
+    /// 写操作可返回的确定拒绝码与结果未知码。
     ///
     /// `outcome_unknown` 只表示提交结果不可判；504、断线与解码失败没有可用码，
     /// 客户端同样必须保留原 actor、目标、输入与命令 ID 原样重放。
@@ -57,11 +57,11 @@ string_enum! {
         ListingNotActive => "listing_not_active",
         /// 装备被其他活动事实占用。
         EquipmentBusy => "equipment_busy",
-        /// 装备已有不可撤回的承诺；第 4 期不产生，后续期使用。
+        /// 装备已有不可撤回的承诺。
         EquipmentCommitted => "equipment_committed",
-        /// 代管取得或持有链证据不足；第 4 期不产生，后续期使用。
+        /// 代管取得或持有链证据不足。
         CustodyUnproven => "custody_unproven",
-        /// 运营止售持续有效；第 4 期不产生，后续期使用。
+        /// 运营止售持续有效。
         OperationsHold => "operations_hold",
         /// 季界已关闭。
         SeasonClosed => "season_closed",
@@ -137,11 +137,6 @@ impl RequestErrorCodeV2 {
             | Self::InvalidReason
             | Self::InvalidQuery => 400,
         }
-    }
-
-    /// 请求错误一律确定未写入，不得按未知结果重放业务命令。
-    pub const fn is_replayable_as_unknown(self) -> bool {
-        false
     }
 }
 

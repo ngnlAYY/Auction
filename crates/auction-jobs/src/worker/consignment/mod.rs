@@ -37,7 +37,7 @@ pub use collection::{
     COLLECTION_PAGE_SIZE, CollectionObservation, CollectionObserver, CollectionRead,
     CollectionRound, CollectionRuntime, CollectionSource, run as run_collections,
 };
-pub use deposits::{DispositionMaintenanceRuntime, run as run_disposition_maintenance};
+pub use deposits::DispositionMaintenanceRuntime;
 pub use dispatch::{
     ConsignmentDispatchRuntime, DispatchExecution, DispatchLease, DispatchRound, DispatchTransport,
     DispatchWork, DispatchWorkSource, PreparedDispatch, SentObservation, run as run_dispatch,

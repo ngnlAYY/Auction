@@ -193,7 +193,7 @@ impl AppConfig {
         }
     }
 
-    /// 4D1 处置证明签名密钥环；未配置时返回 `None`，证明一律按证据不足隔离。
+    /// 处置证明签名密钥环；未配置时返回 `None`，证明一律按证据不足隔离。
     pub fn consignment_proof_signing_key_ring(&self) -> Option<Arc<DispositionProofKeyRing>> {
         self.secrets.consignment_proof_signing.clone()
     }

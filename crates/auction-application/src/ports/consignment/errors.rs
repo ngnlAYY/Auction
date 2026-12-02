@@ -55,7 +55,7 @@ pub enum ListingBusinessRejection {
     ListingLimitReached,
 }
 
-/// 寄售第 4 期收件与代管写入的确定业务拒绝闭集。
+/// 寄售收件与代管写入的确定业务拒绝闭集。
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
 pub enum DepositBusinessRejection {
     /// 版本已变化。
@@ -474,7 +474,7 @@ mod tests {
 mod deposit_rejection_tests {
     use super::DepositBusinessRejection;
 
-    /// 第 7 期新增拒绝码的 wire 码与状态码是合同值：账本 `result_code` 与 HTTP 都依赖它们。
+    /// 恢复类拒绝码的 wire 码与状态码是合同值：账本 `result_code` 与 HTTP 都依赖它们。
     #[test]
     fn phase_seven_rejections_have_frozen_codes_and_statuses() {
         let table = [

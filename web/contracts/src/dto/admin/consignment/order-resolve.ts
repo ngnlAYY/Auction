@@ -66,9 +66,6 @@ export const ResolutionRecordedReceiptSchema = v.pipe(
   }),
   v.check(({ action }) => action !== "redispatch_original"),
 );
-/** 处置记录回执。 */
-export type ResolutionRecordedReceipt = v.InferOutput<typeof ResolutionRecordedReceiptSchema>;
-
 /** 补寄已排队（202）：只含将要开的新轮 ID，不带动作。 */
 export const RedispatchQueuedReceiptSchema = strictStruct({
   schema_version: v.literal(2),
@@ -79,5 +76,3 @@ export const RedispatchQueuedReceiptSchema = strictStruct({
   contract_version: OrderVersionV2Schema,
   dispatch_id: ConsignmentUuidSchema,
 });
-/** 补寄排队回执。 */
-export type RedispatchQueuedReceipt = v.InferOutput<typeof RedispatchQueuedReceiptSchema>;

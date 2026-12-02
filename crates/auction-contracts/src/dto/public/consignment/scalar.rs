@@ -60,7 +60,7 @@ listing_integer!(
     FEE_BPS_MAX
 );
 listing_integer!(
-    /// 冻结的计价策略版本，前三期固定为 1。
+    /// 冻结的计价策略版本。
     ListingPricingVersion,
     1,
     1

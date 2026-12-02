@@ -1,4 +1,4 @@
-//! 第 7 期新增操作的 v2 规范编码与系统命令业务键。
+//! 恢复类操作的 v2 规范编码与系统命令业务键。
 //!
 //! 沿 `deposit::encoding` 的流格式与前缀，只新增操作，不改既有字节。`request_id` 与处理时刻
 //! 不入摘要。
@@ -409,7 +409,7 @@ mod tests {
         assert_ne!(withdraw.as_bytes(), relist_head.as_bytes());
     }
 
-    /// 既有操作的字节不受影响：撤回仍以第 4 期头部编码。
+    /// 既有操作的字节不受影响：撤回仍以原头部编码。
     #[test]
     fn existing_withdraw_head_is_unchanged() {
         let encoding = CommandEncoding::new(

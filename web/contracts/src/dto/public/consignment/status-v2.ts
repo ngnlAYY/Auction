@@ -71,7 +71,7 @@ const STATUS_FIELDS = strictStruct({
   worlds: ConsignmentWorldsV2Schema,
 });
 
-/** 匿名可读的 v2 寄售能力。第 4 期生产者把购买两字段输出 false，但类型保留布尔。 */
+/** 匿名可读的 v2 寄售能力。当前生产者把购买两字段输出 false，但类型保留布尔。 */
 export const ConsignmentStatusV2Schema = v.pipe(
   STATUS_FIELDS,
   v.check((status) => {

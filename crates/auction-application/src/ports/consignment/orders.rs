@@ -1,4 +1,4 @@
-//! 第 6 期订单读端口与公开 v2 目录读端口：本人与 Admin 的订单列表 / 详情 / 证据分页，以及可购挂单。
+//! 订单读端口与公开 v2 目录读端口：本人与 Admin 的订单列表 / 详情 / 证据分页，以及可购挂单。
 //!
 //! 记录类型只含订单阶段枚举、金额与 ID；不含预约码、装备 key、对方账号或原信正文（不变量 7）。
 //! 订单态与阶段只由领域 `project_order_stages` 投影，端口层不再写第二份规则；金额按角色省略在
@@ -19,7 +19,7 @@ use crate::ports::consignment::reads::{
 
 /// 购买能力的验证器签收清单（R5-C10）：按世界给出“原件 / 载体 / 现金验证器已签收”。
 ///
-/// 本期全为 false：样本与签收是单独提交，翻转它之前 `purchasable` 与 `purchase_ready` 恒假，
+/// 未签收时为 false：样本与签收是单独提交，翻转它之前 `purchasable` 与 `purchase_ready` 恒假，
 /// 生产环境只能隔离与对账。不得由配置或环境变量覆盖。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PurchaseValidatorsSigned {
@@ -221,14 +221,14 @@ pub enum OrderEvidence {
         /// 是否已解除。
         resolved: bool,
     },
-    /// Sale 封闭事实（恢复段，第 7 期）。
+    /// Sale 封闭事实（恢复段）。
     Closure {
         /// 封闭种类码。
         closure_kind: &'static str,
         /// 封闭时刻。
         closed_at: Timestamp,
     },
-    /// Admin 处置记录（恢复段，第 7 期）。
+    /// Admin 处置记录（恢复段）。
     Resolution {
         /// 处置 ID。
         resolution_id: Uuid,
@@ -239,7 +239,7 @@ pub enum OrderEvidence {
         /// 记录时刻。
         resolved_at: Timestamp,
     },
-    /// Admin 排入的复核工作（恢复段，第 7 期）。
+    /// Admin 排入的复核工作（恢复段）。
     Recheck {
         /// 复核工作 ID。
         work_id: Uuid,

@@ -1265,28 +1265,11 @@
   color: var(--color-status-ok);
 }
 
-.admin-rules-add,
 .admin-rules-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--admin-space-compact);
-}
-
-.admin-rules-add {
-  gap: var(--space-2);
-  margin-block-end: var(--space-4);
-}
-
-.admin-rules-add__help {
-  flex-basis: 100%;
-  margin: 0;
-}
-
-.admin-rules-add input {
-  inline-size: 9rem;
-  padding: var(--admin-native-input-block) var(--admin-native-input-inline);
-  border-width: 2px;
 }
 
 .admin-rules-tabs {
@@ -2943,13 +2926,6 @@
   display: grid;
   min-inline-size: 0;
   gap: var(--space-2);
-}
-
-.admin-auction-dialog-row,
-.admin-auction-dialog-row > td {
-  block-size: 0;
-  padding: 0;
-  border: 0;
 }
 
 .admin-auction-open {

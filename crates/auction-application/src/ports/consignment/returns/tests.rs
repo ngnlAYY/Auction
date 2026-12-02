@@ -104,7 +104,7 @@ fn start(
     }))
 }
 
-/// 应用服务的转换：只有首次提交携带许可（与第 4 期一致）。
+/// 应用服务的转换：只有首次提交携带许可（与寄售写端一致）。
 fn into_write_start(
     outcome: WriteStartOutcome,
     receipt: &AcquireReceipt,

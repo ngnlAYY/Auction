@@ -1,4 +1,4 @@
-//! 寄售来信的 poll 编排：4D1 候选预读、纯分类与同事务提交。
+//! 寄售来信的 poll 编排：寄售候选预读、纯分类与同事务提交。
 //!
 //! 本服务不读取远端、不持有正文或装备 key；首次决定和游标推进都在
 //! [`PollEnvelopeStore`] 的同一顶层事务中完成。旧路由必须已在调用方先行。
@@ -31,7 +31,7 @@ fn invalid_candidate<E: Display>(error: E) -> ConsignmentError {
     ConsignmentError::InvalidDepositRequest
 }
 
-/// 4D1 已认证的寄售候选；字段与网关/Worker 两态消息的安全投影一致。
+/// 已认证的寄售候选；字段与网关/Worker 两态消息的安全投影一致。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConsignmentMailCandidate {
     /// 收件世界。
@@ -98,7 +98,7 @@ pub struct ConsignmentIngressRequest<'a> {
     /// 旧路由无法归属的业务 envelope；严格通用解析失败的候选（如重复原文 EID）没有该信，
     /// 为 `None`：不经旧路由，由候选观察自身（发件人可为空）进入分类并落成待隔离决定。
     pub message: Option<&'a MailMessage>,
-    /// 同一详情文档上的 4D1 候选。
+    /// 同一详情文档上的 寄售候选。
     pub candidate: &'a ConsignmentMailCandidate,
     /// 当前轮询租约。
     pub claim: &'a MailPollClaim,

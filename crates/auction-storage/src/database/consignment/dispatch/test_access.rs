@@ -26,7 +26,7 @@ struct Input<'a> {
 
 impl DatabaseStore {
     /// 在一个顶层事务里依次执行前置 SQL（回执与合同图）、首轮原语与后置 SQL（position 与挂单），
-    /// 模拟第 6 期购买事务的写序（含与生产购买同事务的权利登记）；返回 `(轮 ID, 投递 ID)`。
+    /// 模拟购买事务的写序（含与生产购买同事务的权利登记）；返回 `(轮 ID, 投递 ID)`。
     /// 任一步失败整笔回滚。
     pub async fn test_purchase_with_first_round(
         &self,

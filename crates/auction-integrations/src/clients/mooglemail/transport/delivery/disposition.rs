@@ -286,11 +286,6 @@ impl SignedProof {
     pub fn take(&self) -> Option<&ValidatedMailProof> {
         self.0.take.as_ref()
     }
-
-    /// 取出 Take 的领域证明，供领域写端按值消费。
-    pub fn into_take(self) -> Option<ValidatedMailProof> {
-        self.0.take
-    }
 }
 
 /// 执行结果闭集。

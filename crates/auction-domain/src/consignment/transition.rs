@@ -206,7 +206,7 @@ pub fn transition_listing(
     if matches!(trigger, ListingTrigger::Register { .. }) {
         return Err(invalid());
     }
-    // 不变量 6：旧 v1 变更不对第 4 期代管状态执行新语义；这些迁移由寄售 deposit 领域负责。
+    // 不变量 6：旧 v1 变更不对代管状态执行新语义；这些迁移由寄售 deposit 领域负责。
     if listing.state.is_custody_managed() {
         return Err(invalid());
     }
@@ -322,7 +322,7 @@ fn forced_reason(
     if !listing.state.is_active() {
         return None;
     }
-    // 代管状态没有旧 TTL；止售、季末与损失由第 4–7 期的专用迁移收口。
+    // 代管状态没有旧 TTL；止售、季末与损失由专用迁移收口。
     if listing.state.is_custody_managed() {
         return None;
     }

@@ -70,9 +70,9 @@ pub(crate) struct SecretFileConfig {
     pub(crate) credential_previous_data_keys: Vec<PreviousDataKeyConfig>,
     /// MoogleMail 诊断域保留解密的旧密钥。
     pub(crate) mail_diagnostics_previous_data_keys: Vec<PreviousDataKeyConfig>,
-    /// 4D1 处置证明签名密钥的非秘密 key ID；与材料成对提供。
+    /// 处置证明签名密钥的非秘密 key ID；与材料成对提供。
     pub(crate) consignment_proof_signing_key_id: Option<String>,
-    /// 4D1 处置证明签名密钥材料，32 字节标准 Base64；不得与数据密钥共用。
+    /// 处置证明签名密钥材料，32 字节标准 Base64；不得与数据密钥共用。
     pub(crate) consignment_proof_signing_key: Option<String>,
     /// 轮换期保留的旧签名密钥；只在旧在途证明需要验证时使用。
     pub(crate) consignment_proof_signing_previous_keys: Vec<PreviousProofSigningKeyConfig>,
@@ -443,7 +443,7 @@ impl AppSecrets {
     }
 }
 
-/// 装配 4D1 处置证明签名密钥环；成对缺失、未知 key ID 或非法材料一律拒绝启动。
+/// 装配 处置证明签名密钥环；成对缺失、未知 key ID 或非法材料一律拒绝启动。
 fn build_proof_signing_ring(
     current_id: Option<&str>,
     current_key: Option<&str>,

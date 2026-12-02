@@ -361,7 +361,7 @@ impl<'w, 'tx, 'conn> DepositWriter<'w, 'tx, 'conn> {
 
 /// v2 可持久化的确定拒绝闭集；新增值必须同时扩 `000134` 的结果码 CHECK。
 #[derive(Debug, Clone, Copy)]
-#[allow(dead_code, reason = "部分拒绝要到第 5–7 期写路径才会构造；落库形状已由 PG 测试覆盖")]
+#[allow(dead_code, reason = "部分变体只由 test-db 测试入口构造；落库形状已由 PG 测试覆盖")]
 pub(crate) enum DepositRejection {
     /// 4A 的确定业务拒绝。
     Business(DepositBusinessRejection),
@@ -454,7 +454,7 @@ const fn operation_action(operation: DepositOperation) -> &'static str {
         DepositOperation::ReleaseOperationsHold => "consignment.release_hold",
         DepositOperation::SeasonNotice => "consignment.season_notice",
         DepositOperation::SeasonClose => "consignment.season_close",
-        // 第 7 期新增操作：账本 `operation` 的 CHECK 由 7M-2 追加，之前数据库拒绝这些值，失败关闭。
+        // 账本 `operation` 的 CHECK 由迁移 000137 登记以下操作。
         DepositOperation::Relist => "consignment.relist",
         DepositOperation::ConfirmPositionLoss => "consignment.confirm_position_loss",
         DepositOperation::RecordLossCaseOutcome => "consignment.record_loss_case_outcome",

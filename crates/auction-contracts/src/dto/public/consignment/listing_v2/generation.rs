@@ -7,7 +7,7 @@ use crate::dto::public::consignment::wire_v2::SAFE_INTEGER_MAX;
 use crate::dto::public::consignment::wire_v2::positive_version;
 use crate::dto::public::consignment::wire_v2::serialize_positive_version;
 
-/// 处分代。前三期的解析代从 1 开始，第 4 期的寄售处分代也使用同一安全整数区间。
+/// 处分代。解析代与寄售处分代使用同一安全整数区间。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ListingGeneration(i64);
 

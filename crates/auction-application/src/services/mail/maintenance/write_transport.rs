@@ -1,4 +1,4 @@
-//! 4D1 处置适配器的应用层端口：准备、一次性许可执行与证明投影。
+//! 处置适配器的应用层端口：准备、一次性许可执行与证明投影。
 
 use std::any::Any;
 use std::fmt;
@@ -14,7 +14,7 @@ use crate::ports::consignment::{
     ConsignmentError, ConsignmentFuture, DispositionAction, DispositionProofSignature, PostPermit,
 };
 
-/// 4D1 证明未暴露独立观察 UUID 时，以证明摘要与签收状态派生稳定观察身份。
+/// 处置证明未暴露独立观察 UUID 时，以证明摘要与签收状态派生稳定观察身份。
 ///
 /// 同一证明内容与同一签收状态重放得到同一 ID；不同证明内容或不同签收状态不能复用原观察
 /// 身份。`signed` 必须原样取自 `DispositionProof::into_signed().is_some()`，不能用页面文本
@@ -30,7 +30,7 @@ pub fn disposition_proof_observation_id(proof_digest: [u8; 32], signed: bool) ->
     Uuid::new_v5(&Uuid::NAMESPACE_URL, &bytes)
 }
 
-/// 已准备但尚未起写的 4D1 会话；只暴露起写与证据绑定需要的安全摘要。
+/// 已准备但尚未起写的 处置会话；只暴露起写与证据绑定需要的安全摘要。
 pub trait PreparedDisposition: Send {
     /// 认证会话绑定摘要。
     fn session_binding_digest(&self) -> [u8; 32];
@@ -45,7 +45,7 @@ pub trait PreparedDisposition: Send {
     }
 }
 
-/// 4D1 处置适配器；实现方必须逐项完成严格预检与写后证明。
+/// 处置适配器；实现方必须逐项完成严格预检与写后证明。
 pub trait ConsignmentDispositionTransport: Send + Sync {
     /// 同一认证会话重读并准备；不得 POST。
     fn prepare(
@@ -63,7 +63,7 @@ pub trait ConsignmentDispositionTransport: Send + Sync {
     ) -> ConsignmentFuture<'_, ConsignmentDispositionExecution>;
 }
 
-/// 4D1 写后结果闭集。
+/// 写后结果闭集。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConsignmentDispositionExecution {
     /// 确定未发出。
@@ -82,7 +82,7 @@ pub enum ConsignmentDispositionExecution {
     Proven(ConsignmentDispositionProof),
 }
 
-/// 4D1 证明的应用层投影；`signed` 只能来自 `DispositionProof::into_signed()`。
+/// 处置证明的应用层投影；`signed` 只能来自 `DispositionProof::into_signed()`。
 #[derive(Clone, PartialEq, Eq)]
 pub struct ConsignmentDispositionProof {
     action: DispositionAction,
@@ -94,7 +94,7 @@ pub struct ConsignmentDispositionProof {
 }
 
 impl ConsignmentDispositionProof {
-    /// 由 4D1 适配器构造。`signed` 必须严格等于 `DispositionProof::into_signed().is_some()`，
+    /// 由 处置适配器构造。`signed` 必须严格等于 `DispositionProof::into_signed().is_some()`，
     /// 适配器不得依据状态码、页面文本或自身判断另行填写；该等价关系由集成测试钉住。
     ///
     /// `signature` 是适配器在计算 `proof_digest` 同一点用当前密钥产生的 HMAC；未配置签名密钥

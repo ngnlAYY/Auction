@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 
 use anyhow::Context;
 
-use super::layout::{INDEX_HTML, MAX_FILES, is_hex_digest, validate_relative_path};
-use crate::support::digest::sha256_bytes;
+use super::layout::{INDEX_HTML, MAX_FILES, validate_relative_path};
+use crate::support::digest::{is_lower_hex, sha256_bytes};
 
 /// 清单里的一个文件及其期望摘要。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,7 +30,7 @@ impl PayloadList {
         for line in text.lines() {
             let (digest, path) = line.split_once("  ").context("页面摘要清单行格式无效")?;
             let relative = path.strip_prefix("./").context("页面摘要清单路径缺少 ./ 前缀")?;
-            if !is_hex_digest(digest) {
+            if !is_lower_hex(digest, 64) {
                 anyhow::bail!("页面摘要清单摘要无效：{relative}");
             }
             validate_relative_path(relative)?;

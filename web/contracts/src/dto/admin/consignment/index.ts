@@ -62,9 +62,6 @@ export type AdminListing = v.InferOutput<typeof AdminListingSchema>;
 
 /** 运营查询分页响应。 */
 export const AdminListingPageSchema = listingPageSchema(AdminListingSchema);
-/** 带准确总数的运营挂单页。 */
-export type AdminListingPage = v.InferOutput<typeof AdminListingPageSchema>;
-
 /** 挂单与已提交拍卖 lot 的碰撞记录。 */
 export const ListingAuctionConflictSchema = strictStruct({
   lot_id: ConsignmentUuidSchema,

@@ -1,6 +1,6 @@
 //! Admin 订单 recheck 与 resolve 的命令、回执与写端口。
 //!
-//! resolve 的动作是 D9 §6.2 的闭集；其中退款类三个动作共用同一个 6B 写端，补寄只能开新轮。回执不含
+//! resolve 的动作是 D9 §6.2 的闭集；其中退款类三个动作共用同一个 退款写端，补寄只能开新轮。回执不含
 //! 买家、收件人、金额明细或装备 key。账本操作名 recheck / resolve 不在拍卖 `DepositOperation` 闭集内
 //! （该闭集是集成人的串行点），这里沿派发四个操作的先例自带一个只含这两项的闭集。
 
@@ -35,7 +35,7 @@ impl OrderAdminOperation {
 /// resolve 的动作闭集（D9 §6.2）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OrderResolveAction {
-    /// 取消未付购买：证据是“关闭原买方交割”的退回处置，写端是 7A-2 的 `cancel_unpaid`。
+    /// 取消未付购买：证据是“关闭原买方交割”的退回处置，写端是 `cancel_unpaid`。
     CancelUnpaid,
     /// 原件退回后全额退款。
     RefundReturned,
@@ -43,7 +43,7 @@ pub enum OrderResolveAction {
     RefundLost,
     /// 换季清空后全额退款。
     RefundSeason,
-    /// 保留原受益用途：证据是现金腿退回处置，与退款转换同属 6B 写端。
+    /// 保留原受益用途：证据是现金腿退回处置，与退款转换同属 退款写端。
     RetainEntitlement,
     /// 补寄原件：只开新轮，上一轮必须已明确封闭。
     RedispatchOriginal,
@@ -77,7 +77,7 @@ impl OrderResolveAction {
         Self::ALL.into_iter().find(|action| action.as_str() == value)
     }
 
-    /// 退款类动作共用同一个 6B 写端。
+    /// 退款类动作共用同一个 退款写端。
     pub const fn is_refund(self) -> bool {
         matches!(self, Self::RefundReturned | Self::RefundLost | Self::RefundSeason)
     }
@@ -171,7 +171,7 @@ pub trait OrderAdminStore: Send + Sync {
         command: RecheckOrderCommand,
     ) -> ConsignmentFuture<'_, RecheckOrderReceipt>;
 
-    /// 记录处置；退款类动作调用同一个 6B 写端，存在相反付款时拒绝并不留资金痕迹。
+    /// 记录处置；退款类动作调用同一个 退款写端，存在相反付款时拒绝并不留资金痕迹。
     fn resolve_order(
         &self,
         command: ResolveOrderCommand,

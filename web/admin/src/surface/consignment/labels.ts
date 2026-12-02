@@ -88,7 +88,7 @@ const LOOKUP_REASON_KEYS = {
   source_rate_limited: "consignment-source-rate-limited",
 } satisfies Record<LookupReason, string>;
 
-// Admin 本期只处理下架。其他成功处置没有对应文案。
+// Admin 只处理下架。其他成功处置没有对应文案。
 const DISPOSITION_KEYS = {
   registered: null,
   repriced: null,

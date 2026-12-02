@@ -1,4 +1,4 @@
-//! 第 4 期 v2 wire 契约的共用夹具往返、严格性与脱敏回归。
+//! v2 wire 契约的共用夹具往返、严格性与脱敏回归。
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

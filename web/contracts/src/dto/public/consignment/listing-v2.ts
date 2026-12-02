@@ -1,4 +1,4 @@
-// v2 公开与本人挂单读模型，覆盖第 4 期新增状态、处分代、原因和允许动作。
+// v2 公开与本人挂单读模型，覆盖 v2 新增状态、处分代、原因和允许动作。
 
 import * as v from "valibot";
 
@@ -323,7 +323,7 @@ function generationMatches(
   if (state === "available" || state === "sale_pending" || state === "withdrawal_pending") {
     return generation !== null;
   }
-  // 本人视图不带 position 状态：本期只有对已接受、尚未取得的件设运营止售才会在没有处分代时
+  // 本人视图不带 position 状态：目前只有对已接受、尚未取得的件设运营止售才会在没有处分代时
   // 进入 held_off_market，其余原因必须有代；Admin 视图再按 position 核对。
   if (state === "held_off_market") return generation !== null || reason === "operations_hold";
   return true;
@@ -503,7 +503,7 @@ export const OwnedListingPageV2Schema = listingPageSchema(OwnedListingV2Schema);
 /** 带准确总数的本人 v2 挂单页。 */
 export type OwnedListingPageV2 = v.InferOutput<typeof OwnedListingPageV2Schema>;
 
-/** 本人 v2 撤回的三种合法回执：代管件登记意愿、已在库件直接建撤回代、未代管件按前三期关闭。 */
+/** 本人 v2 撤回的三种合法回执：代管件登记意愿、已在库件直接建撤回代、未代管件按 v1 规则关闭。 */
 export const WithdrawReceiptV2Schema = v.union([
   strictStruct({
     schema_version: v.literal(2),

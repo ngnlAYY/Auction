@@ -151,7 +151,7 @@ async fn postgres_v1_owned_list_hides_inexpressible_rows() {
 /// 旧页面显示成普通“已关闭”会误导卖家。存储态 `closed` 与原因 `admin_delisted` 都在旧集合内，
 /// 只有“从未有过 position”谓词能挡住它。
 ///
-/// 第 4 期的挂单触发器只允许代管后以 `season_closed` 关闭（原因过滤已隐藏），这个形状无法经生产路径
+/// 挂单触发器只允许代管后以 `season_closed` 关闭（原因过滤已隐藏），这个形状无法经生产路径
 /// 产生；夹具沿用 `retirement.rs` 的做法，由维护账号临时停用挂单触发器改写存储态，
 /// 生产触发器与读可见性都不变，运行账号读到的就是这一行。
 #[tokio::test]

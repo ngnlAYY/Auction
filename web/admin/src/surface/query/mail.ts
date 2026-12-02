@@ -38,18 +38,6 @@ export interface MailQuery {
   direction: SortDirection;
 }
 
-/** 默认查询与 Rust `Default` 相同：全部世界、全部类型、全部状态、第一页、服务端顺序、升序。 */
-export function mailQueryDefault(): MailQuery {
-  return {
-    world: "",
-    kind: "",
-    status: "",
-    page: 1n,
-    sort: "",
-    direction: "asc",
-  };
-}
-
 /** 映射为入站列表的 API 查询；排序与页码不转发给筛选。 */
 export function mailQueryToIntakeQuery(query: MailQuery): AdminMailIntakeQuery {
   return {

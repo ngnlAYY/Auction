@@ -494,7 +494,7 @@ pub(crate) async fn read_final_decision(
         return Err(ConsignmentError::Unavailable);
     }
     if kind == ReleaseKind::AcquireReturn {
-        // 第 4 期没有寄售原轮 intake 写端；缺少分支必填引用时失败关闭，不能补空。
+        // 缺少分支必填引用时失败关闭，不能补空。
         return Err(ConsignmentError::Unavailable);
     }
     if kind == ReleaseKind::AuctionReturnCase

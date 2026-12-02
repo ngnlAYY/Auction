@@ -50,7 +50,7 @@ pub struct ListingQuote {
 
 /// 计算 v1 报价，手续费向下取整。
 pub fn quote_v1(price: ListingPrice, fee_bps: FeeBps) -> ListingQuote {
-    // 不变量 10：前三期仅展示预计到手；成交时才冻结金额。
+    // 不变量 10：报价仅展示预计到手；成交时才冻结金额。
     // 经校验的标价与费率之积小于 10^13，i64 可精确表示。
     let price = price.value();
     let fee = price * i64::from(fee_bps.value()) / 10_000;

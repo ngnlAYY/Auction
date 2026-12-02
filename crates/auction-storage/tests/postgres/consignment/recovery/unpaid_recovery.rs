@@ -318,7 +318,7 @@ fn forced_unpaid_recovery(
     })
 }
 
-/// 本期不支持的挂单效果（转为已付退回下架）：效果前置不成立，必须在写入任何行之前确定拒绝。
+/// 当前不支持的挂单效果（转为已付退回下架）：效果前置不成立，必须在写入任何行之前确定拒绝。
 #[allow(clippy::unnecessary_wraps, reason = "签名必须与矩阵判定函数一致")]
 fn forced_paid_returned(
     _facts: &ReturnDispositionFacts,

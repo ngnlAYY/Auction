@@ -12,7 +12,7 @@ use crate::ports::consignment::deposit::commands::{
 use crate::ports::consignment::errors::ConsignmentFuture;
 use crate::ports::core::RequestHash;
 
-/// 季前通知种类；第 4 期只产生撤回通知。
+/// 季前通知种类；目前只有撤回通知。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SeasonNoticeKind {
     /// 提示卖家可在季末前撤回。

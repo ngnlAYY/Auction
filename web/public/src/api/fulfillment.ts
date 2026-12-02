@@ -1,14 +1,11 @@
 // Public 履约进度的 HTTP DTO 与请求：已结算场次目录与逐件履约状态页。
 
-import type { AuctionSummaryResponse } from "@auction/contracts/dto/public/catalog/auction";
 import type {
   PublicFulfillmentLotResponse,
   PublicFulfillmentPageResponse,
 } from "@auction/contracts/dto/public/catalog/fulfillment";
 import { err, ok, type Result } from "@auction/web-shared/result";
-import { compareText } from "@auction/web-shared/text";
 import { decodeFulfillmentPage } from "./decoder/fulfillment";
-import { fetchBidLogAuctionStatus } from "./queries/bid-log";
 import { cachedPublicRead } from "./queries/cached-get";
 import { CATALOG_TTL_MILLIS } from "./swr-cache";
 
@@ -32,36 +29,6 @@ export interface FulfillmentRead {
   /** 重读遇到网络失败或服务端暂时拒绝、展示的是旧快照时，给出该快照最近一次被服务端确认的
    * 时刻（RFC 3339 UTC，秒精度）；权威结果为 null。 */
   staleSince: string | null;
-}
-
-/** 读取一个世界全部已结算场次，按期号倒序；只有已结算场次才有履约进度。 */
-export async function fetchFulfillmentAuctions(
-  worldId: string,
-  signal: AbortSignal,
-): Promise<Result<AuctionSummaryResponse[], string>> {
-  const result = await fetchBidLogAuctionStatus(worldId, "settled", signal);
-  if (signal.aborted) {
-    return err("network_error");
-  }
-  if (!result.ok) {
-    return result;
-  }
-  const auctions = result.value;
-  // 目录逐页读取期间新结算的场次会让后页重复出现前页的末尾行。
-  auctions.sort((left, right) => {
-    if (left.sequence !== right.sequence) {
-      return right.sequence < left.sequence ? -1 : 1;
-    }
-    return compareText(right.id, left.id);
-  });
-  const deduped: AuctionSummaryResponse[] = [];
-  for (const auction of auctions) {
-    const previous = deduped[deduped.length - 1];
-    if (previous === undefined || previous.id !== auction.id) {
-      deduped.push(auction);
-    }
-  }
-  return ok(deduped);
 }
 
 /** 读取单场的履约进度编号页；响应必须与请求的场次、世界与分页一致，否则按无效响应处理。 */

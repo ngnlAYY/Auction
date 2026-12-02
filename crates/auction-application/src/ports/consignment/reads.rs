@@ -241,7 +241,7 @@ pub struct ListingReadPage<T> {
 pub enum PublicListingState {
     /// 已公开的非寄售广告。
     Displayed,
-    /// 已公开的待寄摘要，前三期无代管或购买能力。
+    /// 已公开的待寄摘要。
     AwaitingDeposit,
 }
 
@@ -294,7 +294,7 @@ pub struct PrivateListing {
     pub identity: ListingEquipmentIdentity,
     /// 当前标价。
     pub price: ListingPrice,
-    /// 冻结定价算法版本，前三期为 1。
+    /// 冻结定价算法版本。
     pub pricing_version: u16,
     /// 登记时冻结的费率，应用层用领域报价函数计算预计金额。
     pub fee_bps: FeeBps,

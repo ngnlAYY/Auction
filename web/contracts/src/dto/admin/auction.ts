@@ -49,14 +49,6 @@ export const AdminAuctionCommandResponseSchema = strictStruct({
   updated_at: v.string(),
 });
 
-/** 解析 `AdminAuctionCommandResponseSchema` 的命令回执必须传入的字段策略：任意一层出现重复
- * 键，或数字使用小数、指数与 `-0` 词法时整份响应失败，与 Rust 对 `i64` 字段的直接反序列化
- * 一致。用于判定命令成功或拒绝。 */
-export const ADMIN_AUCTION_COMMAND_RESPONSE_FIELD_POLICY = {
-  uniqueKeys: "all",
-  numbers: "integers",
-} as const;
-
 /** Admin 拍卖生命周期投影；nullable 生命周期字段必须显式出现（可为 `null`）。 */
 export type AdminAuctionCommandResponse = v.InferOutput<typeof AdminAuctionCommandResponseSchema>;
 

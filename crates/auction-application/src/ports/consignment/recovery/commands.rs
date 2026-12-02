@@ -1,4 +1,4 @@
-//! 重列命令与回执；撤回沿第 4 期 `WithdrawDepositCommand`，回执在 `control.rs` 扩展。
+//! 重列命令与回执；撤回沿`WithdrawDepositCommand`，回执在 `control.rs` 扩展。
 
 use auction_domain::consignment::{ListingPrice, ListingState, ListingVersion};
 use auction_domain::{CommandId, UserId};

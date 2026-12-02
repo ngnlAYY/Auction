@@ -30,11 +30,6 @@ export interface RenamesQuery {
   direction: SortDirection;
 }
 
-/** 默认查询与 Rust `Default` 相同：无名称筛选、第一页、服务端顺序、升序。 */
-export function renamesQueryDefault(): RenamesQuery {
-  return { name: "", page: 1n, sort: "", direction: "asc" };
-}
-
 /** 改名历史的 URL query 状态：名称筛选在每次输入时 replace，并回到第 1 页。 */
 export function useRenamesQueryState(): QueryState<RenamesQuery> {
   return useQueryState(

@@ -107,7 +107,7 @@ string_enum! {
 }
 
 string_enum! {
-    /// 订单上读取者可执行的动作。第 6 期恒为空，第 7 期放开时与校验同改。
+    /// 订单上读取者可执行的动作。目前恒为空，放开时与 `OrderV2` 的校验同改。
     pub enum OrderActionV2 {
         /// 受限权利定位。
         Locate => "locate",

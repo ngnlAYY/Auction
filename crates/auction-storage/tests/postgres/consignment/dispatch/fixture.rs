@@ -1,6 +1,6 @@
-//! 派发夹具：购买事务写序（回执、合同图、首轮、position、挂单）与“首派已起写”存量构造器，供第 7 期复用。
+//! 派发夹具：购买事务写序（回执、合同图、首轮、position、挂单）与“首派已起写”存量构造器，供恢复测试复用。
 //!
-//! 合同图用不经 `write_graph` 的原始 SQL 写入（图写入端口的第 6 期兼容由 6A2 修复），
+//! 合同图用不经 `write_graph` 的原始 SQL 写入（图写入端口的兼容由 6A2 修复），
 //! 义务 ID 与 SQL 夹具一致；首轮原语经 `test_purchase_with_first_round` 在同一事务里运行。
 
 use auction_application::consignment::{
@@ -379,7 +379,7 @@ impl Seeded {
     }
 }
 
-/// “首派已起写”的存量：第 7 期跨期验收直接复用。
+/// “首派已起写”的存量：跨阶段验收直接复用。
 pub(super) struct Started {
     /// 起写所在的尝试键。
     pub(super) attempt: AttemptKey,

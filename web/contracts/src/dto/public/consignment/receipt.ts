@@ -1,11 +1,11 @@
-// 第 4 期 v2 共同回执字段与可重放的写操作拒绝码。
+// v2 共同回执字段与可重放的写操作拒绝码。
 
 import * as v from "valibot";
 
 /**
- * 第 4 期写操作初次提交时记录的公开处置。
+ * 写操作初次提交时记录的公开处置。
  *
- * `observation_appended`、`reservation_retired`、`accepted` 等内部处置只进 4M 的持久账本，
+ * `observation_appended`、`reservation_retired`、`accepted` 等内部处置只进持久命令账本，
  * 不出现在公开回执 DTO。
  */
 export const ConsignmentDispositionV2Schema = v.picklist([
@@ -21,10 +21,9 @@ export const ConsignmentDispositionV2Schema = v.picklist([
 export type ConsignmentDispositionV2 = v.InferOutput<typeof ConsignmentDispositionV2Schema>;
 
 /**
- * 第 4 期写操作可返回的确定拒绝码与结果未知码。
+ * 写操作可返回的确定拒绝码与结果未知码。
  *
- * `equipment_committed`、`custody_unproven`、`operations_hold` 是预留码：第 4 期不产生，
- * 后续期使用。`command_id_conflict` 不写任何事实，因此不入命令账本。
+ * `command_id_conflict` 不写任何事实，因此不入命令账本。
  */
 export const WriteRejectionCodeV2Schema = v.picklist([
   "command_id_conflict",
@@ -49,7 +48,7 @@ export const WriteRejectionCodeV2Schema = v.picklist([
   "mail_unavailable",
   "outcome_unknown",
 ]);
-/** 第 4 期写操作的拒绝码。 */
+/** 写操作的拒绝码。 */
 export type WriteRejectionCodeV2 = v.InferOutput<typeof WriteRejectionCodeV2Schema>;
 
 /** 与该码配对的 HTTP 状态。 */

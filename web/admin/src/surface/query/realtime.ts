@@ -9,7 +9,6 @@ import {
   type FilterValue,
   filterFieldNormalize,
   filterValueAppendPairs,
-  filterValueDefault,
   filterValueFromText,
   filterValueRestore,
   filterValueText,
@@ -46,22 +45,6 @@ export interface RealtimeQuery {
   lagPage: bigint;
   /** 自动轮询间隔秒数；0 表示关闭（默认）。合法值见 `POLL_INTERVAL_VALUES`。 */
   pollSeconds: number;
-}
-
-/** realtime 三个分页各自独立入 URL，默认值都是第一页。 */
-export function realtimeQueryDefault(): RealtimeQuery {
-  return {
-    eventStream: filterValueDefault(),
-    eventKind: filterValueDefault(),
-    eventPage: 1n,
-    failureStream: filterValueDefault(),
-    failureConsumer: filterValueDefault(),
-    failureCode: filterValueDefault(),
-    failureState: filterValueDefault(),
-    failurePage: 1n,
-    lagPage: 1n,
-    pollSeconds: 0,
-  };
 }
 
 /** 非法历史筛选保留原值，但不能派生出可发送的请求。 */

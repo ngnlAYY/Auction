@@ -38,7 +38,6 @@ fn parse_leg(value: &str) -> Result<BlockedLeg, FundingError> {
 /// Take 工作的 `mail_disposition_write_starts` 行再调用——阻断以它为外键，并要求它由本事务写入。
 /// 本原语取 UID 账户锁并推进账户版本，使并发的 opening 重读阻断（旧预览与旧版本 CAS 同时作废）。
 /// 起写工作 ID 在事务内取自 `consignment_return_intakes.take_work_id`，不由调用方传入（R5 §3.8 的签名）。
-#[allow(dead_code, reason = "由第 6 期 6D5 的 Take 起写事务调用，集成前尚无调用方")]
 pub(crate) async fn open_cash_return_block_in_tx(
     tx: &mut Transaction<'_, Postgres>,
     block: &OpeningBlock,

@@ -2,7 +2,7 @@
 //! 冻结权利人必须是该义务的受益人；轮 ID 由轮键确定，重放不产生第二轮。
 //! 授权命令 ID 由轮键派生：同一轮被确定拒绝后，异请求再授权按命令冲突失败关闭。
 //!
-//! 夹具复用第 6 期的 SQL：义务 3（买家退款腿）有首轮与一件已消费的 intake，义务 1 有首轮但没有 intake。
+//! 夹具复用购买事务的 SQL：义务 3（买家退款腿）有首轮与一件已消费的 intake，义务 1 有首轮但没有 intake。
 
 use auction_application::consignment::{
     ConsignmentError, DepositBusinessRejection, DispatchService,

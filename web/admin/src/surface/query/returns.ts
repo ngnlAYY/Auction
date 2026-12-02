@@ -35,18 +35,6 @@ export interface ReturnsQuery {
   page: bigint;
 }
 
-/** 缺省只看未结案第一页。 */
-export function returnsQueryDefault(): ReturnsQuery {
-  return {
-    all: false,
-    status: "",
-    matchState: "",
-    obligationKind: "",
-    world: "",
-    page: 1n,
-  };
-}
-
 /** 转为 API 筛选；页码另行传入。 */
 export function returnsQueryFilters(query: ReturnsQuery): SettlementReturnFilters {
   return {

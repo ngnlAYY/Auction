@@ -15,7 +15,6 @@ use uuid::Uuid;
 use super::history_query::HISTORY_SQL;
 
 /// 历史检查的完整 lot 集合及每条同身份装备行的领域证据（包括无 lot 的行）。
-#[allow(dead_code, reason = "由后续任务 2D 调用")]
 pub(crate) struct ListingHistory {
     /// 在调用方的快照中实际存在的 lot UUID。
     pub(crate) lot_ids: Vec<Uuid>,
@@ -24,7 +23,6 @@ pub(crate) struct ListingHistory {
 }
 
 /// 在登记或发布事务中读取历史；不会锁定拍卖行，也不会读取装备凭证。
-#[allow(dead_code, reason = "由后续任务 2D 调用")]
 pub(crate) async fn read_listing_history(
     tx: &mut PgConnection,
     identity: &ListingEquipmentIdentity,

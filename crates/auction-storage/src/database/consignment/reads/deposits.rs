@@ -42,7 +42,7 @@ impl DepositRead for DepositRepository {
             let main_ready = main.as_ref().is_some_and(|row| row.fully_ready(now));
             let isekai_ready = isekai.as_ref().is_some_and(|row| row.fully_ready(now));
             let isekai_state = season_state(SettlementWorld::Isekai, window.as_ref(), now);
-            // R5-C10：购买能力可计算；验证器签收清单全为 false 的本期恒为 false。
+            // R5-C10：购买能力可计算；验证器签收清单全为 false 时恒为 false。
             let main_purchase = purchase_ready(
                 ListingWorld::Main,
                 main_ready,

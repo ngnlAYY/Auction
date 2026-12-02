@@ -368,13 +368,13 @@ pub struct ReleaseReceipt {
     pub recovery_id: Option<Uuid>,
     /// 恢复接管事实 UUID。
     pub recovery_handoff_id: Option<Uuid>,
-    /// 第 6 期才可能产生的寄售 intake。
+    /// 仅退件接管产生的寄售 intake。
     pub return_intake_id: Option<Uuid>,
-    /// 第 6 期才可能产生的原轮。
+    /// 仅退件接管产生的原轮。
     pub original_round: Option<u32>,
-    /// 第 6 期才可能产生的 Take 工作。
+    /// 仅退件接管产生的 Take 工作。
     pub take_work_id: Option<Uuid>,
-    /// 第 6 期才可能产生的 Take 投递。
+    /// 仅退件接管产生的 Take 投递。
     pub take_delivery_id: Option<Uuid>,
 }
 

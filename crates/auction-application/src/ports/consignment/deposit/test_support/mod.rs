@@ -1,4 +1,4 @@
-//! 寄售第 4 期收件与代管端口的内存假实现。
+//! 寄售收件与代管端口的内存假实现。
 //!
 //! 假实现把全部状态放在一个可变快照里：成功命令写全局命令账本，失败恢复快照；可以在提交后
 //! 模拟响应丢失，并分别统计许可、POST 与两个旧 owner 的接管数。
@@ -36,7 +36,7 @@ pub(crate) use records::{
     ListingRecord, ReservationRecord, SellerRecord, TerminalSlot, WriteRecord,
 };
 
-/// 单一内存假实现；同时实现第 4 期全部端口 trait。
+/// 单一内存假实现；同时实现全部端口 trait。
 pub(crate) struct FakeDepositStore {
     state: Mutex<FakeState>,
     staged: Mutex<Option<FakeState>>,

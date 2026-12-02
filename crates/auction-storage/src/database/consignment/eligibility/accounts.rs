@@ -7,7 +7,6 @@ use uuid::Uuid;
 use super::predicates::listing_sql;
 
 /// 已锁定的当前账户及登记时应冻结的拉黑事实计数。
-#[allow(dead_code, reason = "由后续任务 2D 调用")]
 pub(crate) struct SellerEligibility {
     /// 账户当前的状态是否为 active。
     pub(crate) active: bool,
@@ -18,7 +17,6 @@ pub(crate) struct SellerEligibility {
 }
 
 /// 在卖家会话锁及 Serializable 事务中锁定账户。缺失账户返回 None。
-#[allow(dead_code, reason = "由后续任务 2D 调用")]
 pub(crate) async fn lock_seller_eligibility(
     tx: &mut PgConnection,
     seller_user_id: UserId,
@@ -98,7 +96,6 @@ pub(crate) async fn same_game_name(
 
 /// 当前第三方 owner 名在本站账户的匹配事实。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code, reason = "由后续任务 2D 调用")]
 pub(crate) enum OwnerMatch {
     /// 唯一命中当前卖家。
     Seller,
@@ -111,7 +108,6 @@ pub(crate) enum OwnerMatch {
 }
 
 /// 发布事务在锁定卖家后，以 PostgreSQL lower 等值核对当前持有人名称。
-#[allow(dead_code, reason = "由后续任务 2D 调用")]
 pub(crate) async fn match_current_owner(
     tx: &mut PgConnection,
     seller_user_id: UserId,

@@ -1,4 +1,4 @@
-//! 第 6 期订单与购买 wire 契约的共用夹具、命令与版本绑定、金额守恒与公开字段白名单。
+//! 订单与购买 wire 契约的共用夹具、命令与版本绑定、金额守恒与公开字段白名单。
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -342,7 +342,7 @@ fn stage_matrix_is_shared_with_the_domain_projection() {
         let kind = case["kind"].as_str().unwrap();
         rejects::<OrderV2>(stamped(kind, &case["stages"]), case["name"].as_str().unwrap());
     }
-    // 第 6 期订单没有可执行动作。
+    // 订单没有可执行动作。
     rejects::<OrderV2>(with(&buyer(), json!({"allowed_actions": ["claim"]})), "第 6 期出现动作");
     rejects::<OrderV2>(with(&buyer(), json!({"order_state": "paid"})), "未知订单态");
 }

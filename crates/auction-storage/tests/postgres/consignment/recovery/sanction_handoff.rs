@@ -1,5 +1,5 @@
-//! 第 6 到 7 期的处罚交接（本期头号验收）：第 6 期写端造的三份合格退回、待执行处罚与账号工作，
-//! 在窗口早已滑过之后由第 7 期执行器接管。
+//! 拒收到处罚执行的交接（头号验收）：拒收写端造的三份合格退回、待执行处罚与账号工作，
+//! 在窗口早已滑过之后由处罚执行器接管。
 //!
 //! 存量按 D9 §11.1 字面：同买家三张不同 isekai 合同的合格未付载体退回，最早一份在 t0 时为 89 天，第三份在 t0
 //! 首次获证合格、Take 待核（`refusal::stock`）；t0+2 天接管时按当天窗口只剩两份。
@@ -32,7 +32,7 @@ use super::super::refusal::stock::{
 };
 use crate::support::TestDatabase;
 
-/// 一个克隆库、维护账号、运行账号与第 6 期造好的存量。
+/// 一个克隆库、维护账号、运行账号与拒收写端造好的存量。
 pub(super) struct Env {
     pub(super) database: TestDatabase,
     pub(super) owner: DatabaseStore,
@@ -315,7 +315,7 @@ async fn run_loop_one_round(env: &Env) -> Vec<bool> {
     rounds.clone()
 }
 
-/// 处罚固定两天之后才由第 7 期接管：此时按当天窗口只剩两份，执行不读时钟做判定、不重数窗口，效果只在原处罚上
+/// 处罚固定两天之后才由处罚执行器接管：此时按当天窗口只剩两份，执行不读时钟做判定、不重数窗口，效果只在原处罚上
 /// 落一次，构成项仍为原三份；此后补齐精确 Take 并提交资金消费，才结清本金 1，处罚总数仍为一。
 #[tokio::test]
 async fn postgres_consignment_recovery_sanction_handoff_two_days_after_t0_keeps_original_members() {

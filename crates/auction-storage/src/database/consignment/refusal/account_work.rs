@@ -1,4 +1,4 @@
-//! 每项处罚唯一的待执行账号工作：本期只创建与随周期关闭取消，执行与拉黑归第 7 期。
+//! 每项处罚唯一的待执行账号工作：本模块只创建与随周期关闭取消，执行与拉黑归 `recovery/sanction.rs`。
 
 use auction_domain::UserId;
 use sqlx::PgConnection;

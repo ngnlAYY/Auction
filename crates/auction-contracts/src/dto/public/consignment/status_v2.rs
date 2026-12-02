@@ -28,10 +28,10 @@ string_enum! {
 
 json_object! {
     ()
-    /// 单个世界的真实收件与购买能力。购买能力在第 4 期恒由服务端输出 false，
-    /// 但本契约保留布尔类型，供后续期在同一 v2 形状内放开。
+    /// 单个世界的真实收件与购买能力。购买能力由服务端按该世界的购买开关输出，
+    /// 契约不把它写死。
     ///
-    /// 第 4 期合同固定季界形状：`not_seasonal` 与 `unknown` 时两个时刻必须为 null，
+    /// 季界形状：`not_seasonal` 与 `unknown` 时两个时刻必须为 null，
     /// `unknown` 另要求两种能力均为 false；`open/preclose/closed` 时两个时刻必须非 null。
     /// 产生方按此严格口径输出。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,8 +119,8 @@ impl ConsignmentStatusV2 {
         if self.worlds.isekai.season_state == SeasonStateV2::NotSeasonal {
             return Err("isekai 必须有赛季，季态不得为 not_seasonal");
         }
-        // D9 §6.1：汇总取各世界 OR。第 4 期的生产者把购买两字段都输出 false，
-        // 但契约不把它们写死，后续期可在同一形状内放开。
+        // D9 §6.1：汇总取各世界 OR。购买两字段按世界取值，
+        // 契约不把它们写死。
         if self.accepts_mail != (self.worlds.main.mail_ready || self.worlds.isekai.mail_ready) {
             return Err("汇总收件能力必须等于两世界 OR");
         }

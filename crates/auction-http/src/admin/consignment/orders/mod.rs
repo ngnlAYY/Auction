@@ -4,8 +4,7 @@
 //! ID、阶段码、金额、摘要与时刻，不含预约码、装备 key 与原信正文（不变量 7）。读写路由都由
 //! `server/surfaces.rs` 的 Admin 路由表经 `mount` 与 `mount_writes` 接入。
 //!
-//! 第 7 期在子模块追加：`recheck` 与 `resolve` 两个 Admin 写命令（`mount_writes`），以及恢复段证据的映射
-//! （`evidence_recovery`）。
+//! 子模块 `recheck` 与 `resolve` 提供两个 Admin 写命令（`mount_writes`），`evidence_recovery` 映射恢复段证据。
 
 use std::sync::Arc;
 use std::time::Duration;

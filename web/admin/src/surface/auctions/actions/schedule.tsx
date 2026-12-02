@@ -323,11 +323,6 @@ export function scheduleDraftFromAuction(auction: AdminAuction): ScheduleDraft |
   };
 }
 
-/** 草稿所属拍卖的 ID，供页级重试匹配实体。 */
-export function scheduleDraftAuctionId(draft: ScheduleDraft): string {
-  return draft.auctionId;
-}
-
 interface ScheduleInput {
   readonly original: string | null;
   readonly value: string;

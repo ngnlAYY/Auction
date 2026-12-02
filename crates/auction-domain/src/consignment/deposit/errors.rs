@@ -93,7 +93,7 @@ pub enum DepositError {
     /// 起写 fence 与锁内当前 fence 不一致。
     #[error("投递 fence 不匹配")]
     FenceMismatch,
-    /// 第 4 期没有真实寄售合同或原轮，不能产生 `acquire_return` 成功。
+    /// 缺少真实寄售合同或原轮时不能产生 `acquire_return` 成功。
     #[error("缺少真实寄售合同或原轮")]
     AcquireReturnUnavailable,
     /// 整封取得证明形状无效。

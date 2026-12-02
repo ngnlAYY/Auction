@@ -1,4 +1,4 @@
-//! 寄售第 4 期用例与内存假实现的行为测试。
+//! 寄售用例与内存假实现的行为测试。
 
 use std::future::Future;
 use std::sync::Arc;
