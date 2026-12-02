@@ -1,13 +1,12 @@
 //! `test-db` 下暴露给 PG 用例的入口：在运行账号权限下驱动本目录的 `pub(crate)` 原语与存储入口。
 //!
-//! 事务内原语（Take 起写建阻断、消费回补、手续费 earned）需要与调用方的同事务前置写入一起执行，
+//! 事务内原语（Take 起写建阻断、消费回补）需要与调用方的同事务前置写入一起执行，
 //! 因此入口接收一段 `setup_sql`，在取得 funding worlds 锁之后、调用原语之前于同一事务内执行。
 //! 生产构建不含本模块。
 
 use auction_application::settlement::{
     CashReceipt, ConvertRefund, FundingError, FundingMutation, RefundReceipt, SettleCash,
 };
-use auction_domain::consignment::ListingQuote;
 use auction_domain::consignment::funding::{
     BlockedLeg, FundingMode, OpeningBlock, PrincipalConclusion,
 };
@@ -17,7 +16,6 @@ use uuid::Uuid;
 use super::blockers::open_cash_return_block_in_tx;
 use super::cancel_unpaid::{CancelUnpaid, cancel_unpaid_in_tx};
 use super::cash_legs::settle_cash;
-use super::fee::write_fee_earned_in_tx;
 use super::principal::{PrincipalFact, record_principal_fact_in_tx};
 use super::refund_conversion::convert_refund;
 use super::returns::{ReturnConsumptionFacts, return_cash_in_tx};
@@ -143,25 +141,6 @@ impl DatabaseStore {
             Box::pin(async move {
                 run_setup(tx, "").await?;
                 record_principal_fact_in_tx(tx, fact).await
-            })
-        })
-        .await
-    }
-
-    /// PG 测试入口：先执行 `setup_sql`（含收据、分录与 funded 投影），再在同一事务内记录 earned。
-    pub async fn test_write_fee_earned(
-        &self,
-        setup_sql: &str,
-        contract_id: Uuid,
-        receipt_source_id: Uuid,
-        fee_entry_id: Uuid,
-        quote: ListingQuote,
-    ) -> Result<Option<Uuid>, FundingError> {
-        let call = (setup_sql, contract_id, receipt_source_id, fee_entry_id, quote);
-        run_serializable(self, &call, |tx, (setup, contract, receipt, entry, quote)| {
-            Box::pin(async move {
-                run_setup(tx, setup).await?;
-                write_fee_earned_in_tx(tx, *contract, *receipt, *entry, *quote).await
             })
         })
         .await

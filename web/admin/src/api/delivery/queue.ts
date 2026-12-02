@@ -151,19 +151,6 @@ export interface DeliverySearchFilters {
   readonly createdTo: string;
 }
 
-/** 与 Rust `Default` 相同的空筛选。 */
-export function deliverySearchFiltersDefault(): DeliverySearchFilters {
-  return {
-    recipient: "",
-    reference: "",
-    template: "",
-    category: "",
-    world: "",
-    createdFrom: "",
-    createdTo: "",
-  };
-}
-
 const DELIVERY_CATEGORIES: readonly string[] = [
   "outbid",
   "account",

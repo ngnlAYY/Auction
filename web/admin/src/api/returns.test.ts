@@ -18,7 +18,6 @@ import {
   fetchSettlementReturns,
   listUrl,
   prepareSettlementReturnActionOnce,
-  settlementReturnFiltersDefault,
   submitSettlementReturnAction,
   validCommandResult,
   validDetail,
@@ -91,8 +90,7 @@ test("list_url_accepts_only_contract_filters", async () => {
   expect(listUrl(filters, 2n, 50)).toBe(
     "/api/v1/admin/settlement-returns?page=2&page_size=50&open_only=true&status=take_unknown&obligation_kind=buyer_refund&world=isekai",
   );
-  const defaults = settlementReturnFiltersDefault();
-  expect(defaults).toEqual(DEFAULT_FILTERS);
+  const defaults = DEFAULT_FILTERS;
   expect(listUrl(defaults, 1n, 20)).toBe("/api/v1/admin/settlement-returns?page=1&page_size=20");
   const fixture = createAdminRequestHarness();
   try {

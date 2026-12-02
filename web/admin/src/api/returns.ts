@@ -76,17 +76,6 @@ export interface SettlementReturnFilters {
   readonly world: string;
 }
 
-/** 与 Rust `Default` 相同：不限范围与各筛选维度。 */
-export function settlementReturnFiltersDefault(): SettlementReturnFilters {
-  return {
-    openOnly: false,
-    status: "",
-    matchState: "",
-    obligationKind: "",
-    world: "",
-  };
-}
-
 /** 世界筛选闭集。 */
 const RETURN_WORLDS: readonly string[] = ["main", "isekai"];
 

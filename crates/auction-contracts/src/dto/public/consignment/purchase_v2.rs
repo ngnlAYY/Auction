@@ -85,16 +85,6 @@ impl PurchaseRejectionCodeV2 {
             Self::FundingUnavailable | Self::OutcomeUnknown => 503,
         }
     }
-
-    /// 只有该码要求按原输入重放并先查命令账本。
-    pub const fn is_outcome_unknown(self) -> bool {
-        matches!(self, Self::OutcomeUnknown)
-    }
-
-    /// 只有确定写前的 `funding_unavailable` 可在客户端白名单中视为可信 503。
-    pub const fn is_trusted_before_write(self) -> bool {
-        matches!(self, Self::FundingUnavailable)
-    }
 }
 
 write_object! {

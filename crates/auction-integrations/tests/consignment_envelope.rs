@@ -1416,7 +1416,7 @@ fn reservation_codes_remain_in_body_for_domain_ownership_matching() {
 }
 
 #[test]
-fn observation_debug_display_and_diagnostics_hide_reservation_and_equipment_secrets() {
+fn observation_debug_and_display_hide_reservation_and_equipment_secrets() {
     let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
     let observation =
         parse_consignment_detail(DETAIL_SINGLE.as_bytes(), MoogleMailWorld::Main, &row);
@@ -1429,11 +1429,6 @@ fn observation_debug_display_and_diagnostics_hide_reservation_and_equipment_secr
 
     let display = MailDisplaySnapshot::redact_stored_body(&observation.body);
     assert!(!display.contains(&code));
-    let diagnostic = MailDisplaySnapshot::redact_failure_diagnostic(&format!(
-        "寄售失败 {code} https://hentaiverse.org/equip/900001/{equipment_key}"
-    ));
-    assert!(!diagnostic.contains(&code));
-    assert!(!diagnostic.contains(equipment_key));
 }
 
 #[test]

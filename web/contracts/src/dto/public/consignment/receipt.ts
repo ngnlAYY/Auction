@@ -51,41 +51,6 @@ export const WriteRejectionCodeV2Schema = v.picklist([
 /** 写操作的拒绝码。 */
 export type WriteRejectionCodeV2 = v.InferOutput<typeof WriteRejectionCodeV2Schema>;
 
-/** 与该码配对的 HTTP 状态。 */
-export const WRITE_REJECTION_HTTP_STATUS = {
-  command_id_conflict: 409,
-  stale_version: 409,
-  listing_not_active: 409,
-  equipment_busy: 409,
-  equipment_committed: 409,
-  custody_unproven: 409,
-  operations_hold: 409,
-  season_closed: 409,
-  hold_mismatch: 409,
-  source_mismatch: 409,
-  fence_mismatch: 409,
-  evidence_unproven: 409,
-  evidence_conflict: 409,
-  disposition_conflict: 409,
-  participant_ineligible: 403,
-  bot_party: 403,
-  action_not_allowed: 403,
-  listing_limit_reached: 429,
-  consignment_disabled: 404,
-  mail_unavailable: 503,
-  outcome_unknown: 503,
-} as const satisfies Record<WriteRejectionCodeV2, number>;
-
-/** 只有提交结果未知时需要按原输入重放并先查命令账本。 */
-export const WRITE_REJECTION_OUTCOME_UNKNOWN: ReadonlySet<WriteRejectionCodeV2> = new Set([
-  "outcome_unknown",
-]);
-
-/** 只有确定写前的 `mail_unavailable` 可在客户端白名单中视为可信 503。 */
-export const WRITE_REJECTION_TRUSTED_BEFORE_WRITE: ReadonlySet<WriteRejectionCodeV2> = new Set([
-  "mail_unavailable",
-]);
-
 /**
  * 写请求在进入命令账本前就被拒绝的请求错误码。
  *
@@ -107,16 +72,3 @@ export const RequestErrorCodeV2Schema = v.picklist([
 ]);
 /** 确定未写入的请求错误码。 */
 export type RequestErrorCodeV2 = v.InferOutput<typeof RequestErrorCodeV2Schema>;
-
-/** 请求错误码与 HTTP 状态；这些码一律不得按未知结果重放业务命令。 */
-export const REQUEST_ERROR_HTTP_STATUS = {
-  invalid_request: 400,
-  invalid_command_id: 400,
-  invalid_listing_id: 400,
-  invalid_listing_request: 400,
-  invalid_equipment_url: 400,
-  invalid_price: 400,
-  invalid_reason: 400,
-  invalid_query: 400,
-  command_not_found: 404,
-} as const satisfies Record<RequestErrorCodeV2, number>;

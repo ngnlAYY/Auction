@@ -5,77 +5,15 @@
 
 use auction_application::settlement::FundingError;
 use auction_domain::consignment::ListingQuote;
-use auction_domain::consignment::funding::{
-    FeeEarned, FeeReversal, FundingRuleError, fee_rows, reverse_fee,
-};
+use auction_domain::consignment::funding::{FeeEarned, FeeReversal, FundingRuleError, reverse_fee};
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
-use super::contract_allocations::sale_facts;
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::settlement::funding::{invalid, storage};
 
 // 手续费事实表对运行账号只有 SELECT、INSERT（只追加），无法 FOR UPDATE；并发由调用方持有的 UID 账户锁
 // 与 (contract_id, kind) 唯一键串行化。
-
-/// 记录 funded 的 earned：引用本合同的原收据与实际贷入 fee 的那笔分录。
-///
-/// 返回新写入或已有的 earned 事实 ID；F=0 返回 `None` 且不得已有任何手续费事实。
-/// 调用方（收款认证事务，6B2）在 funded 投影插入前、同一事务内调用；调用方已持 UID 账户锁。
-#[allow(
-    dead_code,
-    reason = "只供 test-db 测试入口调用；生产收款认证经 distribution::write_fee_earned 写入"
-)]
-pub(crate) async fn write_fee_earned_in_tx(
-    tx: &mut Transaction<'_, Postgres>,
-    contract_id: Uuid,
-    receipt_source_id: Uuid,
-    fee_entry_id: Uuid,
-    quote: ListingQuote,
-) -> Result<Option<Uuid>, FundingError> {
-    // 报价必须就是成交时冻结的那一份，否则手续费与合同失配。
-    let sale = sale_facts(tx, contract_id).await?;
-    if sale.fee != quote.fee || sale.seller_amount != quote.seller_amount {
-        return Err(FundingError::Conflict);
-    }
-    let existing = sqlx::query(
-        r#"SELECT id, kind, amount, receipt_source_id, fee_entry_id
-           FROM public.consignment_fee_facts
-           WHERE contract_id=$1 AND kind='earned'"#,
-    )
-    .bind(contract_id)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(storage)?;
-    if !fee_rows(quote).earned {
-        return if existing.is_none() { Ok(None) } else { Err(FundingError::Conflict) };
-    }
-    if let Some(row) = existing {
-        let same = row.try_get::<i64, _>("amount").map_err(storage)? == quote.fee
-            && row.try_get::<Uuid, _>("receipt_source_id").map_err(storage)? == receipt_source_id
-            && row.try_get::<Uuid, _>("fee_entry_id").map_err(storage)? == fee_entry_id;
-        return if same {
-            row.try_get("id").map(Some).map_err(storage)
-        } else {
-            Err(FundingError::Conflict)
-        };
-    }
-    let id = Uuid::new_v4();
-    sqlx::query(
-        r#"INSERT INTO public.consignment_fee_facts
-               (id, contract_id, kind, amount, receipt_source_id, fee_entry_id)
-           VALUES ($1, $2, 'earned', $3, $4, $5)"#,
-    )
-    .bind(id)
-    .bind(contract_id)
-    .bind(quote.fee)
-    .bind(receipt_source_id)
-    .bind(fee_entry_id)
-    .execute(&mut **tx)
-    .await
-    .map_err(storage)?;
-    Ok(Some(id))
-}
 
 /// 全额退款转换时冲回本笔手续费：恰一条 reversed，引用同一 earned、同额与实际 fee→refund 分录。
 ///

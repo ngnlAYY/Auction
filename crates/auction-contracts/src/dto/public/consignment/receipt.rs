@@ -164,16 +164,6 @@ impl WriteRejectionCodeV2 {
             Self::MailUnavailable | Self::OutcomeUnknown => 503,
         }
     }
-
-    /// 只有该码要求按原输入重放并先查命令账本。
-    pub const fn is_outcome_unknown(self) -> bool {
-        matches!(self, Self::OutcomeUnknown)
-    }
-
-    /// 只有确定写前的 `mail_unavailable` 可在客户端白名单中视为可信 503。
-    pub const fn is_trusted_before_write(self) -> bool {
-        matches!(self, Self::MailUnavailable)
-    }
 }
 
 #[cfg(test)]
@@ -188,8 +178,5 @@ mod tests {
         assert_eq!(WriteRejectionCodeV2::ConsignmentDisabled.http_status(), 404);
         assert_eq!(WriteRejectionCodeV2::MailUnavailable.http_status(), 503);
         assert_eq!(WriteRejectionCodeV2::FenceMismatch.http_status(), 409);
-        assert!(WriteRejectionCodeV2::MailUnavailable.is_trusted_before_write());
-        assert!(!WriteRejectionCodeV2::MailUnavailable.is_outcome_unknown());
-        assert!(WriteRejectionCodeV2::OutcomeUnknown.is_outcome_unknown());
     }
 }

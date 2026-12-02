@@ -222,7 +222,7 @@ async fn postgres_consignment_order_resolve_refund_returned_accepts_its_own_cons
         .consume(consume_input(&receipt, rts, claim, SIGNED_VALIDATOR, 0xa7))
         .await
         .expect("消费");
-    fund_the_sale(&store).await;
+    fund_the_sale(pool).await;
     let consumption: Uuid =
         sqlx::query_scalar("SELECT id FROM public.consignment_return_consumptions")
             .fetch_one(pool)
@@ -448,7 +448,7 @@ async fn postgres_consignment_order_resolve_refund_returned_refuses_when_the_ori
         .consume(consume_input(&receipt, rts, claim, SIGNED_VALIDATOR, 0xa7))
         .await
         .expect("消费");
-    fund_the_sale(&store).await;
+    fund_the_sale(pool).await;
     succeeds(pool, &buyer_claimed_original_from("committed", 6)).await;
     let consumption: Uuid =
         sqlx::query_scalar("SELECT id FROM public.consignment_return_consumptions")

@@ -24,8 +24,6 @@ pub use auction_application::consignment::{
     ReservationSecretAad, ReservationSecretCrypto, ReservationSecretCryptoError,
     SealedReservationSecret,
 };
-#[allow(unused_imports, reason = "尚无 deposit 之外的调用方；待取得后挂牌（4C）车道接线")]
-pub(crate) use items::AcceptedDepositItem;
 pub(crate) use items::accept_items_in_tx;
 pub(crate) use outcome::decode_rejection;
 pub use repository::{DepositRepository, DepositSettings};

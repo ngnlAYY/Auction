@@ -12,6 +12,7 @@ use auction_domain::consignment::funding::{FundingMode, PrincipalConclusion};
 use sqlx::{Connection, PgPool};
 
 use super::super::contracts::fixture::{CONTRACT, OBLIGATION_1, OBLIGATION_3};
+use super::super::deposit::support::succeeds;
 use super::super::ledger136::fixture::PRICE;
 use super::carrier::{
     CARRIER_DELIVERY, Dispatch, carrier_cash, force_carrier_obligation_into_main,
@@ -19,7 +20,7 @@ use super::carrier::{
 };
 use super::certify::Env;
 use super::cod_fixture::{OPENING_ENTRY, Shape, certify, ledger, register};
-use super::fee::{FEE_ENTRY, PAYMENT_SOURCE, fee_fact_count, funded_sql, quote, seed_sale};
+use super::fee::{fee_fact_count, funded_sql, quote, seed_sale};
 use super::fixture::{UID, cash, entries_of, id, mutation, seed_refund_ready};
 use crate::support::TestDatabase;
 use crate::support::lock_waiters::count_blocked_by;
@@ -184,16 +185,7 @@ async fn postgres_consignment_funding_port_convert_refund_checks_quote_and_event
     let store = database.store().await.expect("以运行账号连接");
     let (price, quote) = quote(500);
     seed_sale(pool, 5, 500).await;
-    store
-        .test_write_fee_earned(
-            &funded_sql(5),
-            id(CONTRACT),
-            id(PAYMENT_SOURCE),
-            id(FEE_ENTRY),
-            quote,
-        )
-        .await
-        .expect("funded");
+    succeeds(pool, &funded_sql(5)).await;
     let port: &dyn ConsignmentFundingStore = &store;
     let command = ConvertRefund {
         mutation: mutation(20),

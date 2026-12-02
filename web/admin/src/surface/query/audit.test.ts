@@ -5,11 +5,10 @@ import { writeLocationPreservingScroll } from "@auction/web-shared/router";
 import { type AdminAuditFilter, adminAuditFilterDefault } from "../../api/audit";
 import { parseStrictRfc3339 } from "../../api/session-time";
 import { loadRenderModule } from "../../solid-render-fixture.test";
-import type { AuditField } from "../audit/filter-state";
+import { type AuditField, auditFilterStateDefault } from "../audit/filter-state";
 import { byId, okReply, withPage } from "../browser-page-fixture.test";
 import {
   type AuditQuery,
-  auditQueryDefault,
   auditQueryPageRequest,
   auditQueryWithFilter,
   useAuditQueryState,
@@ -65,7 +64,7 @@ function expectInvalidState(query: AuditQuery, field: AuditField, values: readon
 
 test("提交与恢复的文本筛选共享同一 URL 身份", () => {
   const applied = auditQueryWithFilter(
-    auditQueryDefault(),
+    { filter: auditFilterStateDefault(), page: 1n, sort: "", direction: "asc" },
     filter({
       actor: " alice ",
       entity: " auction:sample lot ",

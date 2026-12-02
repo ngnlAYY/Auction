@@ -1,4 +1,4 @@
-//! 手续费与退款转换：F>0 恰一条 earned、首次退款恰一条 reversed；F=0 全无；补偿池零增量。
+//! 退款转换的手续费冲回：F>0 首次退款恰一条 reversed；F=0 无手续费行；补偿池零增量。
 
 use auction_application::settlement::{
     CashLeg, CashPhase, ConvertRefund, FundingError, SettleCash,
@@ -19,13 +19,14 @@ use super::fixture::{UID, entries_of, id, mutation};
 use crate::support::TestDatabase;
 
 const RECEIPT_KEY: &str = "c6d00000-0000-4000-8000-000000000001";
-pub(super) const PAYMENT_SOURCE: &str = "c6d00000-0000-4000-8000-000000000002";
+const PAYMENT_SOURCE: &str = "c6d00000-0000-4000-8000-000000000002";
 const TRANSIT: &str = "c6d00000-0000-4000-8000-000000000003";
 const SELLER: &str = "c6d00000-0000-4000-8000-000000000004";
 const FEE: &str = "c6d00000-0000-4000-8000-000000000005";
-pub(super) const FEE_ENTRY: &str = "c6d10000-0000-4000-8000-000000000003";
+const FEE_ENTRY: &str = "c6d10000-0000-4000-8000-000000000003";
+const EARNED: &str = "c6d00000-0000-4000-8000-000000000006";
 
-/// 一份 funded 的 main 成交：A=0，全部为新发行 P，转出 S（与 F>0 时的 F）；含 funded 投影。
+/// 一份 funded 的 main 成交：A=0，全部为新发行 P，转出 S（与 F>0 时的 F 及其 earned）；含 funded 投影。
 pub(super) fn funded_sql(fee: i64) -> String {
     let seller = PRICE - fee;
     let mut sql = format!(
@@ -61,7 +62,10 @@ pub(super) fn funded_sql(fee: i64) -> String {
              INSERT INTO public.settlement_funding_entries
                 (id, command_id, uid, debit_id, credit_id, source_id, amount, kind, proof_digest)
              VALUES ('{FEE_ENTRY}', '{PAYMENT_SOURCE}', '{UID}', '{TRANSIT}', '{FEE}', NULL,
-                     {fee}, 'transfer', decode(repeat('03', 32), 'hex'));"
+                     {fee}, 'transfer', decode(repeat('03', 32), 'hex'));
+             INSERT INTO public.consignment_fee_facts
+                (id, contract_id, kind, amount, receipt_source_id, fee_entry_id)
+             VALUES ('{EARNED}', '{CONTRACT}', 'earned', {fee}, '{PAYMENT_SOURCE}', '{FEE_ENTRY}');"
         );
     }
     sql + &format!(
@@ -125,7 +129,7 @@ async fn allocation_amount(pool: &PgPool, purpose: &str) -> i64 {
 }
 
 #[tokio::test]
-async fn postgres_consignment_funding_fee_earned_once_and_reversed_once_on_first_refund() {
+async fn postgres_consignment_funding_fee_reversed_once_on_first_refund() {
     let database = TestDatabase::create().await.expect("克隆模板库");
     let owner = database.maintenance_store().await.expect("以维护账号连接");
     let pool = owner.postgres_pool();
@@ -133,25 +137,9 @@ async fn postgres_consignment_funding_fee_earned_once_and_reversed_once_on_first
     let (price, quote) = quote(500);
     assert_eq!((quote.fee, quote.seller_amount), (5, 96));
     seed_sale(pool, 5, 500).await;
-    let (contract, source, fee_entry) = (id(CONTRACT), id(PAYMENT_SOURCE), id(FEE_ENTRY));
-
-    // 反例：报价不是成交冻结的那一份，不写 earned（funded 投影随之回滚）。
-    let (_, other_quote) = self::quote(100);
-    let forged =
-        store.test_write_fee_earned(&funded_sql(5), contract, source, fee_entry, other_quote).await;
-    assert!(matches!(forged, Err(FundingError::Conflict)));
-    assert_eq!(fee_fact_count(pool, "earned").await, 0);
-
-    // 正例：F>0 恰一条 earned；重放不新增。
-    let earned = store
-        .test_write_fee_earned(&funded_sql(5), contract, source, fee_entry, quote)
-        .await
-        .expect("记录 earned");
-    assert!(earned.is_some());
-    let again =
-        store.test_write_fee_earned("", contract, source, fee_entry, quote).await.expect("重放");
-    assert_eq!(again, earned);
+    succeeds(pool, &funded_sql(5)).await;
     assert_eq!(fee_fact_count(pool, "earned").await, 1);
+    let contract = id(CONTRACT);
 
     // 正例：首次退款转换恰一条 reversed，S 与 F 合并为买家退款 P；补偿池三项零增量。
     let pool_before = compensation_snapshot(pool).await;
@@ -198,17 +186,7 @@ async fn postgres_consignment_funding_zero_fee_has_no_fee_rows_and_refunds_from_
     let (price, quote) = quote(0);
     assert_eq!((quote.fee, quote.seller_amount), (0, 101));
     seed_sale(pool, 0, 0).await;
-    let earned = store
-        .test_write_fee_earned(
-            &funded_sql(0),
-            id(CONTRACT),
-            id(PAYMENT_SOURCE),
-            id(FEE_ENTRY),
-            quote,
-        )
-        .await
-        .expect("F=0 不记 earned");
-    assert_eq!(earned, None);
+    succeeds(pool, &funded_sql(0)).await;
     assert_eq!(fee_fact_count(pool, "earned").await, 0);
 
     let done = store
@@ -272,16 +250,7 @@ async fn postgres_consignment_funding_refund_conversion_refuses_when_seller_payo
     let store = database.store().await.expect("以运行账号连接");
     let (price, quote) = quote(500);
     seed_sale(pool, 5, 500).await;
-    store
-        .test_write_fee_earned(
-            &funded_sql(5),
-            id(CONTRACT),
-            id(PAYMENT_SOURCE),
-            id(FEE_ENTRY),
-            quote,
-        )
-        .await
-        .expect("funded");
+    succeeds(pool, &funded_sql(5)).await;
     succeeds(pool, &seller_dispatch_sql(quote.seller_amount)).await;
     // 卖款已预留并发出：转换会让同一笔钱既付卖家又退买家，必须拒绝。
     for (byte, phase) in [(40, CashPhase::Reserve), (41, CashPhase::InFlight)] {

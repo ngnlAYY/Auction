@@ -208,7 +208,6 @@ export function Blacklist(): JSX.Element {
 | `deserialize_required_option`（键必须出现） | `requiredNullable(T)` | `T \| null` |
 | `default` + `deserialize_optional_field`（可缺省、不可为 `null`） | `optionalField(T)` | `T \| null` |
 | `default`（缺省取默认值） | `withDefault(T, value)` | `T` |
-| `deserialize_null_default` | `nullAsDefault(T, value)` | `T` |
 | `BTreeMap<String, T>`、`HashMap<String, T>` | `stringMap(T)` | `Readonly<Record<string, T>>` |
 | `serde_json::Value` | `jsonValue` | `unknown` |
 

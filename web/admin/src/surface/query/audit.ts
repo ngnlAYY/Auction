@@ -7,7 +7,6 @@ import type { AdminAuditFilter } from "../../api/audit";
 import {
   type AuditFilterState,
   auditFilterStateAppendPairs,
-  auditFilterStateDefault,
   auditFilterStateFromFilter,
   auditFilterStateRequest,
   auditFilterStateRestore,
@@ -48,11 +47,6 @@ export interface AuditQuery {
   /** 排序列标识；空串表示保持服务端原始顺序（发生时间倒序）。 */
   readonly sort: string;
   readonly direction: SortDirection;
-}
-
-/** 默认查询与 Rust `Default` 相同：无筛选、第一页、服务端顺序、升序。 */
-export function auditQueryDefault(): AuditQuery {
-  return { filter: auditFilterStateDefault(), page: 1n, sort: "", direction: "asc" };
 }
 
 /** 提交筛选从第一页开始，并沿用当前排序。 */

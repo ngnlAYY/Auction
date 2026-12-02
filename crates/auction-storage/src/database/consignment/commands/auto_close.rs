@@ -221,8 +221,8 @@ fn deadline_confirmed(
 #[cfg(test)]
 mod tests {
     use auction_domain::consignment::{
-        FeeBps, ListingEquipmentIdentity, ListingMode, ListingPrice, ListingReason,
-        ListingSnapshot, ListingState, ListingVersion,
+        ListingEquipmentIdentity, ListingMode, ListingPrice, ListingReason, ListingSnapshot,
+        ListingState, ListingVersion,
     };
     use auction_time::{Duration, Timestamp};
     use uuid::Uuid;
@@ -250,10 +250,8 @@ mod tests {
                 reason: None,
             },
             current_snapshot_id: None,
-            fee_bps: FeeBps::DIRECT,
             service_epoch: 1,
             blacklist_count_at_register: 0,
-            updated_at: deadline - Duration::days(1),
         };
         assert!(!deadline_confirmed(
             &row,

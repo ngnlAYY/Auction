@@ -63,11 +63,6 @@ impl SettlementOrigin {
             Err(DomainError::InvalidSettlementObligation("义务来源标识无效"))
         }
     }
-
-    /// 是否来自寄售合同。
-    pub const fn is_consignment(&self) -> bool {
-        matches!(self, Self::Consignment { .. })
-    }
 }
 
 #[cfg(test)]
@@ -90,7 +85,7 @@ mod tests {
             contract_id: ConsignmentContractId::new(),
             kind: ConsignmentContractKind::Sale,
         };
-        assert!(consignment.validate().is_ok() && consignment.is_consignment());
+        assert!(consignment.validate().is_ok());
         let nil_contract = SettlementOrigin::Consignment {
             contract_id: ConsignmentContractId::from_uuid(nil),
             kind: ConsignmentContractKind::Sale,

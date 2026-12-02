@@ -5,7 +5,7 @@ import { expect, test } from "bun:test";
 
 import type { RealtimeEvent, RealtimePage } from "./protocol";
 
-const { createRealtimeCache, createRealtimeCacheAfter } = await import("./cache");
+const { createRealtimeCacheAfter } = await import("./cache");
 
 function event(sequence: number, eventId: string, kind: string, payload: unknown): RealtimeEvent {
   return {
@@ -50,7 +50,7 @@ function bid(
 }
 
 test("newer_revision_refreshes_and_duplicate_event_is_ignored：较新 revision 刷新，重复事件忽略", () => {
-  const cache = createRealtimeCache("auction-1", 7);
+  const cache = createRealtimeCacheAfter("auction-1", 7, 0);
   const preview = previewUpdate(1, 8);
 
   const merge = cache.mergePage(page([preview], 1));
@@ -68,7 +68,7 @@ test("newer_revision_refreshes_and_duplicate_event_is_ignored：较新 revision 
 });
 
 test("http_replay_applies_events_after_hidden_sequences_and_advances_the_cursor：HTTP 回放跳过隐藏事件并推进游标", () => {
-  const cache = createRealtimeCache("auction-1", 0);
+  const cache = createRealtimeCacheAfter("auction-1", 0, 0);
   const merge = cache.mergePage({
     ...page([previewUpdate(2, 9), bid(4, "bid-event-4", "bid-1", 1, 1, 1_500)], 5),
     has_more: true,
@@ -92,7 +92,7 @@ test("stale_events_are_ignored_without_reporting_a_gap：过期事件忽略且�
 });
 
 test("accepted_bid_marks_only_the_bid_resource_changed：接受竞价只标记竞价资源变化", () => {
-  const cache = createRealtimeCache("auction-1", 0);
+  const cache = createRealtimeCacheAfter("auction-1", 0, 0);
   const merge = cache.mergePage(page([bid(1, "bid-event-1", "bid-1", 1, 1, 1_500)], 1));
 
   expect(merge.bids_changed).toBe(true);
@@ -102,7 +102,7 @@ test("accepted_bid_marks_only_the_bid_resource_changed：接受竞价只标记�
 });
 
 test("手工进入 Final 后，连续流接受截止收紧后的首笔出价并继续严格检查版本", () => {
-  const cache = createRealtimeCache("auction-1", 0);
+  const cache = createRealtimeCacheAfter("auction-1", 0, 0);
   const first = bid(1, "bid-event-1", "bid-1", 4, 1, 1_500);
   const final = event(2, "final", "auction.final_phase_entered", {
     auction_id: "auction-1",
@@ -126,7 +126,7 @@ test("手工进入 Final 后，连续流接受截止收紧后的首笔出价并�
 });
 
 test("进入 Final 仍保留已确认事实，拒绝相同 bid_id 的冲突负载", () => {
-  const cache = createRealtimeCache("auction-1", 0);
+  const cache = createRealtimeCacheAfter("auction-1", 0, 0);
   cache.mergePage(page([bid(1, "bid-event-1", "bid-1", 4, 1, 1_500)], 1));
   const final = event(2, "final", "auction.final_phase_entered", {
     auction_id: "auction-1",
@@ -139,7 +139,7 @@ test("进入 Final 仍保留已确认事实，拒绝相同 bid_id 的冲突负�
 });
 
 test("conflicting_bid_identity_or_state_version_is_a_gap：竞价身份或状态版本冲突形成缺口", () => {
-  const cache = createRealtimeCache("auction-1", 0);
+  const cache = createRealtimeCacheAfter("auction-1", 0, 0);
   expect(cache.mergePage(page([bid(1, "bid-event-1", "bid-1", 1, 1, 1_500)], 1)).bids_changed).toBe(
     true,
   );
@@ -152,7 +152,7 @@ test("conflicting_bid_identity_or_state_version_is_a_gap：竞价身份或状态
   expect(merge.continue_catch_up).toBe(false);
 
   // 另一条事实跳过中间版本同样不能接受。
-  const skippedCache = createRealtimeCache("auction-1", 0);
+  const skippedCache = createRealtimeCacheAfter("auction-1", 0, 0);
   expect(
     skippedCache.mergePage(page([bid(1, "bid-event-1", "bid-1", 1, 1, 1_500)], 1)).bids_changed,
   ).toBe(true);
@@ -161,7 +161,7 @@ test("conflicting_bid_identity_or_state_version_is_a_gap：竞价身份或状态
 });
 
 test("refetch_page_advances_the_baseline_for_new_lots：重读页推进新 lot 的事实基线", () => {
-  const cache = createRealtimeCache("auction-1", 0);
+  const cache = createRealtimeCacheAfter("auction-1", 0, 0);
   const refetch: RealtimePage = {
     events: [bid(1, "bid-event-1", "bid-1", 1, 1, 1_500)],
     next_after: 9,
@@ -186,11 +186,11 @@ test("refetch_page_advances_the_baseline_for_new_lots：重读页推进新 lot �
 });
 
 test("malformed_bid_payload_or_unknown_event_fails_closed：畸形竞价载荷或未知事件失败关闭", () => {
-  const malformedCache = createRealtimeCache("auction-1", 0);
+  const malformedCache = createRealtimeCacheAfter("auction-1", 0, 0);
   const malformed = event(1, "broken", "lot.bid_accepted", { lot_id: "lot-1" });
   expect(malformedCache.mergePage(page([malformed], 1)).degraded).toBe(true);
 
-  const unknownCache = createRealtimeCache("auction-1", 0);
+  const unknownCache = createRealtimeCacheAfter("auction-1", 0, 0);
   const unknown = { auction_id: "auction-1" };
   const unknownEvent = event(1, "unknown", "auction.unknown", unknown);
   expect(unknownCache.mergePage(page([unknownEvent], 1)).degraded).toBe(true);

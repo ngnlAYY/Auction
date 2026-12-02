@@ -60,11 +60,6 @@ impl Timestamp {
         jiff::Timestamp::from_microsecond(microseconds).ok().map(Self)
     }
 
-    /// 由 Unix 纳秒构造。
-    pub fn from_timestamp_nanos(nanoseconds: i64) -> Option<Self> {
-        jiff::Timestamp::from_nanosecond(i128::from(nanoseconds)).ok().map(Self)
-    }
-
     /// 由 UTC 的年月日时分秒构造；日期或时间无效时返回 `None`。
     pub fn from_ymd_hms(
         year: i32,
@@ -109,16 +104,6 @@ impl Timestamp {
     /// 全仓以它是否为 `Some` 作为“时刻在合理范围内”的校验口径。
     pub fn timestamp_nanos_opt(self) -> Option<i64> {
         i64::try_from(self.0.as_nanosecond()).ok()
-    }
-
-    /// 当前秒内的毫秒数，0 到 999。
-    pub fn timestamp_subsec_millis(self) -> u32 {
-        self.floor_parts().1 / 1_000_000
-    }
-
-    /// 当前秒内的微秒数，0 到 999999。
-    pub fn timestamp_subsec_micros(self) -> u32 {
-        self.floor_parts().1 / 1_000
     }
 
     /// 当前秒内的纳秒数，0 到 999999999。

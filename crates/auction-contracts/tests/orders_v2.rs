@@ -354,10 +354,6 @@ fn purchase_rejection_codes_match_the_shared_enums() {
         let code: PurchaseRejectionCodeV2 = serde_json::from_value(entry["code"].clone()).unwrap();
         assert_eq!(code.http_status(), entry["status"].as_i64().unwrap(), "{}", entry["code"]);
     }
-    assert!(PurchaseRejectionCodeV2::FundingUnavailable.is_trusted_before_write());
-    assert!(!PurchaseRejectionCodeV2::OutcomeUnknown.is_trusted_before_write());
-    assert!(PurchaseRejectionCodeV2::OutcomeUnknown.is_outcome_unknown());
-    assert!(!PurchaseRejectionCodeV2::FundingUnavailable.is_outcome_unknown());
     assert!(serde_json::from_value::<PurchaseRejectionCodeV2>(json!("mail_unavailable")).is_err());
 }
 

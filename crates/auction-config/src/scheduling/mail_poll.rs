@@ -123,7 +123,7 @@ mod tests {
 
     #[test]
     fn two_world_startup_checks_the_final_phased_due_against_the_storage_limit() {
-        let last = Timestamp::from_timestamp_nanos(i64::MAX).unwrap();
+        let last = Timestamp::from_timestamp(9_223_372_036, 854_775_807).unwrap();
         let phase = Duration::seconds(150);
         let base = last.checked_sub_signed(phase).unwrap();
         let now = base.checked_sub_signed(Duration::seconds(10)).unwrap();

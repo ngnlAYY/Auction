@@ -106,11 +106,6 @@ impl ListingState {
                 | Self::WithdrawalPending
         )
     }
-
-    /// 是否占用活动额度；`available` 占一个名额，`held_off_market` 与其他代管态不占。
-    pub const fn occupies_quota(self) -> bool {
-        matches!(self, Self::Resolving | Self::Displayed | Self::AwaitingDeposit | Self::Available)
-    }
 }
 
 impl FromStr for ListingState {
@@ -255,16 +250,6 @@ mod tests {
                         | ListingState::SalePending
                         | ListingState::HeldOffMarket
                         | ListingState::WithdrawalPending
-                )
-            );
-            assert_eq!(
-                state.occupies_quota(),
-                matches!(
-                    state,
-                    ListingState::Resolving
-                        | ListingState::Displayed
-                        | ListingState::AwaitingDeposit
-                        | ListingState::Available
                 )
             );
         }

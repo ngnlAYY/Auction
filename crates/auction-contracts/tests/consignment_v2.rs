@@ -1076,11 +1076,6 @@ fn v2_rejection_matrix_matches_shared_fixture() {
         let code: WriteRejectionCodeV2 = serde_json::from_value(entry["code"].clone()).unwrap();
         assert_eq!(json!(code), entry["code"]);
         assert_eq!(code.http_status(), entry["http_status"].as_i64().unwrap());
-        assert_eq!(code.is_outcome_unknown(), entry["outcome_unknown"].as_bool().unwrap());
-        assert_eq!(
-            code.is_trusted_before_write(),
-            entry["trusted_before_write"].as_bool().unwrap()
-        );
     }
     assert_rejects::<WriteRejectionCodeV2>(json!("replay_maybe"), "未知拒绝码");
 }

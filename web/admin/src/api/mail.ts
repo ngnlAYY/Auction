@@ -79,11 +79,6 @@ export const ADMIN_MAIL_INTAKE_KIND_VALUES: readonly string[] = [
   "unknown",
 ];
 
-/** 与 Rust `Default` 相同：三个筛选维度都为空。 */
-export function adminMailIntakeQueryDefault(): AdminMailIntakeQuery {
-  return { worldId: "", kind: "", status: "" };
-}
-
 /** 读取轮询状态并强制显式要求诊断扩展。 */
 export async function fetchMailState(
   host: AdminSessionHost,

@@ -283,11 +283,6 @@ async fn manage(
                 if current.snapshot.price == price(new_price) {
                     return writer.finish(Decision::PriceUnchanged(current), later()).await;
                 }
-                assert_eq!(
-                    current.require_version(next_version(7)),
-                    Err(ListingBusinessRejection::StaleVersion)
-                );
-                assert_eq!(current.require_version(ListingVersion::FIRST), Ok(()));
                 writer
                     .stage_change(
                         current,

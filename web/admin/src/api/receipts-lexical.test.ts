@@ -18,7 +18,6 @@ import {
   fetchSettlementReturn,
   fetchSettlementReturns,
   prepareSettlementReturnActionOnce,
-  settlementReturnFiltersDefault,
   submitSettlementReturnAction,
 } from "./returns";
 import { fetchAdminRules, prepareAdminRulesPublish, publishAdminRules } from "./rules";
@@ -443,7 +442,13 @@ test("退件列表拒绝案件版本的小数词法", async () => {
     "/data/returns/0/case_version",
     "/api/v1/admin/settlement-returns?page=1&page_size=50",
     (host, signal) =>
-      fetchSettlementReturns(host, settlementReturnFiltersDefault(), 1n, 50, signal),
+      fetchSettlementReturns(
+        host,
+        { openOnly: false, status: "", matchState: "", obligationKind: "", world: "" },
+        1n,
+        50,
+        signal,
+      ),
     INVALID_RESPONSE,
   );
 });

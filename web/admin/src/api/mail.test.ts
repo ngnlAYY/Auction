@@ -12,7 +12,7 @@ import { decode } from "@auction/contracts/wire";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { utf8ByteLength } from "@auction/web-shared/text";
 import { removeAt } from "./api-request-fixture";
-import { ADMIN_MAIL_INTAKE_KIND_VALUES, adminMailIntakeQueryDefault } from "./mail";
+import { ADMIN_MAIL_INTAKE_KIND_VALUES } from "./mail";
 import {
   acceptedPollers,
   decodeMailIntakeDetail,
@@ -21,6 +21,9 @@ import {
   StrictMailStateSchema,
   validMailIntake,
 } from "./mail-response";
+
+/** 三个筛选维度都为空的查询。 */
+const NO_FILTERS = { worldId: "", kind: "", status: "" };
 
 const FIXTURES = new URL(
   "../../../../crates/auction-contracts/tests/fixtures/admin/",
@@ -79,7 +82,7 @@ test("rekey_reads_decode_backend_contract_fixtures", () => {
   ];
   for (const [name, kind, count] of cases) {
     const payload = requiredValue(decode(PAGE_ENVELOPE, fixture(name)));
-    const query = { ...adminMailIntakeQueryDefault(), kind };
+    const query = { ...NO_FILTERS, kind };
     const page = requiredValue(decodeMailIntakePage(payload.data, query, 1, 50, KINDS));
     expect(page.intakes).toHaveLength(count);
     expect(page.intakes[0]).toMatchObject({ kind: "rekey" });
@@ -92,7 +95,7 @@ test("rekey_reads_decode_backend_contract_fixtures", () => {
 
 test("legacy_mail_intake_page_decodes_projected_text_at_the_byte_limit", () => {
   const payload = requiredValue(decode(PAGE_ENVELOPE, fixture("mail-intake-legacy")));
-  const query = adminMailIntakeQueryDefault();
+  const query = NO_FILTERS;
   const page = requiredValue(decodeMailIntakePage(payload.data, query, 1, 20, KINDS));
   expect(page.intakes).toHaveLength(9);
   const row = page.intakes.find((item) => item.external_mail_id === "9026");

@@ -152,7 +152,7 @@ fn payout_cash(byte: u8, phase: CashPhase) -> SettleCash {
 pub async fn seed_payout_rts(pool: &PgPool, store: &DatabaseStore, rts: Rts) {
     seed_purchased(pool).await;
     succeeds(pool, &original_dispatch_sql()).await;
-    fund_the_sale(store).await;
+    fund_the_sale(pool).await;
     let round =
         round_sql(PAYOUT_ROUND, PAYOUT_DELIVERY, OBLIGATION_2, PAYOUT_ATTEMPT, "cash_payout");
     let payout_round = round.replace(

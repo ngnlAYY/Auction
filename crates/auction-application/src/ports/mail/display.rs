@@ -120,11 +120,6 @@ impl MailDisplaySnapshot {
         limit_redacted_text(redact_text(body, None), MAX_BODY_BYTES)
     }
 
-    /// 对失败诊断或错误主题应用同一脱敏规则；预约码、登录 key 与装备 URL key 都不外泄。
-    pub fn redact_failure_diagnostic(source: &str) -> String {
-        limit_redacted_text(redact_text(source, None), MAX_BODY_BYTES)
-    }
-
     /// 校验展示投影边界和版本闭集。
     pub fn validate(&self) -> bool {
         self.schema_version == MAIL_DISPLAY_SCHEMA_VERSION
@@ -484,18 +479,13 @@ mod tests {
     }
 
     #[test]
-    fn reservation_codes_are_redacted_from_subjects_bodies_and_failures() {
+    fn reservation_codes_are_redacted_from_subjects_and_bodies() {
         let code = format!("C1-{}", "A".repeat(43));
         assert_eq!(code.len(), 46);
         let text = format!("consign {code} https://example.invalid/equip/123/0123abcdef");
         let safe = "consign [REDACTED] https://example.invalid/equip/123/[REDACTED]";
         assert_eq!(MailDisplaySnapshot::redact_subject("Player", &text, &[]), safe,);
         assert_eq!(MailDisplaySnapshot::redact_stored_body(&text), safe);
-        assert_eq!(MailDisplaySnapshot::redact_failure_diagnostic(&text), safe);
-        assert!(
-            !MailDisplaySnapshot::redact_failure_diagnostic(&format!("坏正文 {code}"))
-                .contains(&code)
-        );
         assert_eq!(
             MailDisplaySnapshot::display_stored_subject("Player", &format!("consign {code}")),
             "consign [REDACTED]",

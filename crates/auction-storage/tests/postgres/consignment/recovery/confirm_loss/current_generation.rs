@@ -209,7 +209,7 @@ async fn postgres_consignment_loss_confirm_refuses_while_original_work_is_still_
 #[tokio::test]
 async fn postgres_consignment_loss_confirm_refuses_a_funded_open_sale() {
     let world = World::sold(Closure::None).await;
-    fund_open_sale(&world.owner, world.deposit.store()).await;
+    fund_open_sale(&world.owner).await;
     let proof_id = record_proof(&world, 1).await;
     let buyer_before = buyer_side_snapshot(&world).await;
     let position = world.position().await;

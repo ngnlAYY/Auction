@@ -1,7 +1,6 @@
 //! 已收款成交的共享夹具（原“退款调用”入口已删除：退款转换只经 Admin 退款类处置与退回处置的
-//! `refund_p` 效果，同事务调用 6B 单写者 `convert_refund_in_tx`，两者的用例在各自目录）。
+//! `refund_p` 效果，同事务调用单写者 `convert_refund_in_tx`，两者的用例在各自目录）。
 
-use auction_domain::consignment::{FeeBps, ListingPrice, ListingQuote, quote_v1};
 use sqlx::PgPool;
 
 use super::super::super::contracts::fixture::{
@@ -21,13 +20,14 @@ const TRANSIT: &str = "c7f30000-0000-4000-8000-000000000003";
 const SELLER: &str = "c7f30000-0000-4000-8000-000000000004";
 const FEE: &str = "c7f30000-0000-4000-8000-000000000005";
 const FEE_ENTRY: &str = "c7f40000-0000-4000-8000-000000000003";
+const EARNED: &str = "c7f30000-0000-4000-8000-000000000006";
 pub(in crate::consignment) const PAYOUT_DELIVERY: &str = "c6520000-0000-4000-8000-000000000001";
 pub(in crate::consignment) const PAYOUT_ROUND: &str = "c6620000-0000-4000-8000-000000000001";
 pub(in crate::consignment) const PAYOUT_ATTEMPT: &str = "c6720000-0000-4000-8000-000000000001";
 pub(in crate::consignment) const PAYOUT_MID: &str = "9002";
 const FEE_AMOUNT: i64 = 5;
 
-/// 一份 funded 的 main 成交：P=101、F=5、S=96，全部为新发行；含 funded 投影（F>0 需随同 earned 写入）。
+/// 一份 funded 的 main 成交：P=101、F=5、S=96，全部为新发行；含 funded 投影与同事务的 earned。
 fn funded_sql() -> String {
     let seller = PRICE - FEE_AMOUNT;
     format!(
@@ -57,6 +57,9 @@ fn funded_sql() -> String {
                  '{SELLER}', NULL, {seller}, 'transfer', decode(repeat('03', 32), 'hex')),
                 ('{FEE_ENTRY}', '{PAYMENT_SOURCE}', '{UID}', '{TRANSIT}', '{FEE}', NULL,
                  {FEE_AMOUNT}, 'transfer', decode(repeat('03', 32), 'hex'));
+         INSERT INTO public.consignment_fee_facts
+            (id, contract_id, kind, amount, receipt_source_id, fee_entry_id)
+         VALUES ('{EARNED}', '{CONTRACT}', 'earned', {FEE_AMOUNT}, '{PAYMENT_SOURCE}', '{FEE_ENTRY}');
          INSERT INTO public.consignment_funded_sales
             (contract_id, uid, payment_obligation_id, receipt_source_id)
          VALUES ('{CONTRACT}', '{UID}', '{OBLIGATION_1}', '{PAYMENT_SOURCE}');"
@@ -64,28 +67,10 @@ fn funded_sql() -> String {
 }
 
 /// 在已购的存量上补写“原件腿已首派且已收款（funded）”的事实：Sale 仍开放，买家已付款。
-/// 供灭失确认的“已付款买家责任”反例使用；`owner` 是维护账号连接，`store` 是运行账号门面。
-pub(in crate::consignment::recovery) async fn fund_open_sale(
-    owner: &PgPool,
-    store: &auction_storage::DatabaseStore,
-) {
+/// 供灭失确认的“已付款买家责任”反例使用；`owner` 是维护账号连接。
+pub(in crate::consignment::recovery) async fn fund_open_sale(owner: &PgPool) {
     succeeds(owner, &original_dispatch_sql()).await;
-    let (_, quote) = quote();
-    store
-        .test_write_fee_earned(
-            &funded_sql(),
-            id(CONTRACT),
-            id(PAYMENT_SOURCE),
-            id(FEE_ENTRY),
-            quote,
-        )
-        .await
-        .expect("记录 earned");
-}
-
-fn quote() -> (ListingPrice, ListingQuote) {
-    let price = ListingPrice::new(PRICE).expect("价格");
-    (price, quote_v1(price, FeeBps::new(500).expect("费率")))
+    fund_the_sale(owner).await;
 }
 
 /// 已购、原件腿已首派、且已收款（funded）的成交；返回库与门面。
@@ -110,23 +95,13 @@ pub(in crate::consignment) async fn funded_sale()
     )
     .await;
     succeeds(&pool, &original_dispatch_sql()).await;
-    fund_the_sale(&store).await;
+    fund_the_sale(&pool).await;
     (database, pool, store)
 }
 
-/// 给已购且原件腿已首派的成交写入收款事实（funded 投影与手续费 earned）。
-pub(in crate::consignment) async fn fund_the_sale(store: &auction_storage::DatabaseStore) {
-    let (_, quote) = quote();
-    store
-        .test_write_fee_earned(
-            &funded_sql(),
-            id(CONTRACT),
-            id(PAYMENT_SOURCE),
-            id(FEE_ENTRY),
-            quote,
-        )
-        .await
-        .expect("记录 earned");
+/// 给已购且原件腿已首派的成交写入收款事实（funded 投影与手续费 earned）；`pool` 是维护账号连接。
+pub(in crate::consignment) async fn fund_the_sale(pool: &PgPool) {
+    succeeds(pool, &funded_sql()).await;
 }
 
 /// 分配金额；该用途的分配行尚不存在时按 0 计。

@@ -76,11 +76,6 @@ impl OrderResolveAction {
     pub fn parse(value: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|action| action.as_str() == value)
     }
-
-    /// 退款类动作共用同一个 退款写端。
-    pub const fn is_refund(self) -> bool {
-        matches!(self, Self::RefundReturned | Self::RefundLost | Self::RefundSeason)
-    }
 }
 
 /// Admin 排入订单复核。
@@ -201,8 +196,6 @@ mod tests {
         assert_eq!(OrderResolveAction::parse("REFUND_LOST"), None);
         assert_eq!(OrderResolveAction::parse("refund"), None);
         assert_eq!(OrderResolveAction::parse(""), None);
-        let refunds = OrderResolveAction::ALL.into_iter().filter(|action| action.is_refund());
-        assert_eq!(refunds.count(), 3);
     }
 
     #[test]

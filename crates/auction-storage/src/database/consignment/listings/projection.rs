@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use auction_application::consignment::{ConsignmentError, ListingBusinessRejection};
+use auction_application::consignment::ConsignmentError;
 use auction_domain::consignment::{
     FeeBps, HeldOffMarketReason, ListingEquipmentIdentity, ListingPrice, ListingReason,
     ListingSnapshot, ListingState, ListingVersion,
@@ -87,16 +87,10 @@ pub(crate) struct LockedListing {
     pub(crate) snapshot: ListingSnapshot,
     /// 本单所关联的安全装备快照。
     pub(crate) current_snapshot_id: Option<Uuid>,
-    #[allow(dead_code, reason = "加锁时随行解码并校验，生产路径不读取")]
-    /// 登记冻结的费率。
-    pub(crate) fee_bps: FeeBps,
     /// 登记时固定的服务代次。
     pub(crate) service_epoch: i64,
     /// 登记时已见的拉黑历史事实数。
     pub(crate) blacklist_count_at_register: i64,
-    #[allow(dead_code, reason = "加锁时随行解码并校验，生产路径不读取")]
-    /// 最近一次投影变动的数据库时刻。
-    pub(crate) updated_at: Timestamp,
 }
 
 impl LockedListing {
@@ -133,25 +127,9 @@ impl LockedListing {
                 reason: terminal_reason,
             },
             current_snapshot_id: row.try_get("current_snapshot_id")?,
-            fee_bps: FeeBps::new(i64::from(row.try_get::<i16, _>("fee_bps")?))
-                .map_err(invalid_projection)?,
             service_epoch: row.try_get("service_epoch")?,
             blacklist_count_at_register: row.try_get("blacklist_count_at_register")?,
-            updated_at: row.try_get("updated_at")?,
         })
-    }
-
-    /// 不变量 6：强制清退及归属检查完成后才比较调用方预期版本。
-    #[allow(dead_code, reason = "只供 test-db 测试入口调用")]
-    pub(crate) fn require_version(
-        &self,
-        expected_version: ListingVersion,
-    ) -> Result<(), ListingBusinessRejection> {
-        if self.snapshot.state_version == expected_version {
-            Ok(())
-        } else {
-            Err(ListingBusinessRejection::StaleVersion)
-        }
     }
 }
 
@@ -181,8 +159,8 @@ pub(crate) async fn lock_listings(
 ) -> Result<Vec<LockedListing>, WriteError> {
     let rows = sqlx::query(
         "SELECT id, seller_user_id, seller_game_name, world_id, external_equipment_id, mode, state,
-                state_version, price, current_snapshot_id, fee_bps, service_epoch,
-                blacklist_count_at_register, updated_at, expires_at, reason_code
+                state_version, price, current_snapshot_id, service_epoch,
+                blacklist_count_at_register, expires_at, reason_code
          FROM public.consignment_listings WHERE id = ANY($1) ORDER BY id FOR UPDATE",
     )
     .bind(listing_ids)

@@ -291,11 +291,6 @@ fn arithmetic_and_range_checks() {
     );
     assert!(Timestamp::from_timestamp(0, 1_000_000_000).is_none());
     assert!(Timestamp::from_timestamp(0, u32::MAX).is_none());
-    assert_eq!(Timestamp::from_timestamp_millis(-1).unwrap().timestamp_subsec_millis(), 999);
-    assert_eq!(
-        Timestamp::from_timestamp_micros(1_794_909_600_123_456).unwrap().timestamp_subsec_micros(),
-        123_456
-    );
     assert_eq!(Timestamp::default(), Timestamp::UNIX_EPOCH);
 }
 

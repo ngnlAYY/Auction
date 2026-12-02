@@ -86,31 +86,16 @@ export interface RealtimeCache {
   mergePage(page: RealtimePage): RealtimePageMerge;
 }
 
-/** 从页面当前预览 revision 建立初始实时缓存。 */
-export function createRealtimeCache(auctionId: string, previewRevision: number): RealtimeCache {
-  return makeCache(auctionId, previewRevision, 0, false);
-}
-
-/** owner 因权威快照 revision 变化而重建时，从已确认 cursor 建立新基线，避免从零重放。 */
+/** 从已确认 cursor 建立实时缓存：首次建立为 0；owner 因权威快照 revision 变化而重建时沿用已确认
+ * cursor 作为新基线，避免从零重放。 */
 export function createRealtimeCacheAfter(
   auctionId: string,
   previewRevision: number,
   after: number,
 ): RealtimeCache {
-  return makeCache(auctionId, previewRevision, after, true);
-}
-
-function makeCache(
-  auctionId: string,
-  previewRevision: number,
-  initialAfter: number,
-  bounded: boolean,
-): RealtimeCache {
   const state = newState(auctionId, previewRevision);
-  if (bounded) {
-    state.after = Math.max(initialAfter, 0);
-    state.baselineAfter = state.after > 0 ? state.after : null;
-  }
+  state.after = Math.max(after, 0);
+  state.baselineAfter = state.after > 0 ? state.after : null;
   return {
     after: () => state.after,
     mergePage: (page) => mergePage(state, page),

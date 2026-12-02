@@ -23,9 +23,6 @@ pub(crate) struct LookupControl {
     pub(crate) holder_token: Option<Uuid>,
     /// 许可或在途时间围栏的截止时刻。
     pub(crate) permit_until: Option<Timestamp>,
-    /// 本代 Worker 就绪的截止时刻。
-    #[allow(dead_code, reason = "随单例行加锁读出；就绪判定由 SQL 直接比较该列，不读此字段")]
-    pub(crate) worker_ready_until: Option<Timestamp>,
     /// 维护循环下次补扫的位置。
     pub(crate) scan_after: Option<Uuid>,
 }
@@ -42,11 +39,10 @@ pub(crate) async fn lock_control(conn: &mut PgConnection) -> Result<LookupContro
         holder_fence,
         holder_token,
         permit_until,
-        worker_ready_until,
         scan_after,
     ) = sqlx::query_as(
         "SELECT enabled_epoch, admitting, next_allowed_at, cooldown_until,
-                holder_work_id, holder_fence, holder_token, permit_until, worker_ready_until, scan_after
+                holder_work_id, holder_fence, holder_token, permit_until, scan_after
          FROM public.consignment_lookup_control WHERE id = 1 FOR UPDATE",
     )
     .fetch_one(conn)
@@ -60,7 +56,6 @@ pub(crate) async fn lock_control(conn: &mut PgConnection) -> Result<LookupContro
         holder_fence,
         holder_token,
         permit_until,
-        worker_ready_until,
         scan_after,
     })
 }

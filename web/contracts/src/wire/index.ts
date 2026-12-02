@@ -78,17 +78,6 @@ export function withDefault<TSchema extends v.GenericSchema>(
   return v.optional(schema, fallback as never);
 }
 
-/** null 读作零值（deserialize_null_default）；键是否可缺失由调用方另行组合 withDefault。 */
-export function nullAsDefault<TSchema extends v.GenericSchema>(
-  schema: TSchema,
-  fallback: v.InferOutput<TSchema>,
-) {
-  return v.pipe(
-    v.nullable(schema),
-    v.transform((value): v.InferOutput<TSchema> => (value === null ? fallback : value)),
-  );
-}
-
 /** 输入是普通 JSON 对象：不是 null、不是数组，原型只能是 `Object.prototype` 或 null。
  * serde 只从 JSON 文本构造对象，`Date`、`Map`、类实例与包装对象都不该被当成结构体输入；
  * 与 `web/shared/src/net/wire` 的 `jsonObject` 同口径（含原型读取的 try/catch）。 */

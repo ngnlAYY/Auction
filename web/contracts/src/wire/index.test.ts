@@ -7,7 +7,6 @@ import {
   displayDurationNanos,
   int32,
   integer,
-  nullAsDefault,
   optionalField,
   optionalNullable,
   requiredNullable,
@@ -27,9 +26,8 @@ const Sample = struct({
   ended_at: requiredNullable(v.string()),
   lot_count: optionalField(integer),
   enabled: withDefault(v.boolean(), false),
-  mode: nullAsDefault(v.string(), ""),
 });
-const base = { id: "a", amount: 1, count: 0, ended_at: null, mode: null };
+const base = { id: "a", amount: 1, count: 0, ended_at: null };
 
 function accepts(schema: v.GenericSchema, data: unknown): boolean {
   return decode(schema, data).ok;
@@ -47,7 +45,6 @@ test("缺省、可空与默认值各走各的原语", () => {
       ended_at: null,
       lot_count: null,
       enabled: false,
-      mode: "",
     },
   });
   const present = decode(Sample, {
@@ -55,14 +52,12 @@ test("缺省、可空与默认值各走各的原语", () => {
     note: "n",
     lot_count: 3,
     enabled: true,
-    mode: "slow",
   });
   expect(present.ok && present.value.lot_count).toBe(3);
 });
 
 test("必填可空的键必须出现；可缺省字段不接受 null", () => {
-  expect(accepts(Sample, { id: "a", amount: 1, count: 0, mode: null })).toBe(false);
-  expect(accepts(Sample, { id: "a", amount: 1, count: 0, ended_at: null })).toBe(false);
+  expect(accepts(Sample, { id: "a", amount: 1, count: 0 })).toBe(false);
   expect(accepts(Sample, { ...base, lot_count: null })).toBe(false);
   expect(accepts(Sample, { ...base, enabled: null })).toBe(false);
 });

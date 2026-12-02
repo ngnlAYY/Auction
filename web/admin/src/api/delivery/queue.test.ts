@@ -18,7 +18,6 @@ import {
   type DeliveryAction,
   type DeliveryCommandSnapshot,
   deliveryListUrl,
-  deliverySearchFiltersDefault,
   executeDelivery,
   prepareDeliveryCommandOnce,
 } from "./queue";
@@ -266,11 +265,20 @@ test("两次独立提交各自持有正文，模块没有跨提交的状态", ()
 });
 
 test("list_url_requests_the_settlement_returns_projection", () => {
-  expect(deliveryListUrl("", deliverySearchFiltersDefault(), 1, 50)).toBe(
+  const noFilters = {
+    recipient: "",
+    reference: "",
+    template: "",
+    category: "",
+    world: "",
+    createdFrom: "",
+    createdTo: "",
+  };
+  expect(deliveryListUrl("", noFilters, 1, 50)).toBe(
     "/api/v1/admin/deliveries?page=1&page_size=50&include=settlement_returns",
   );
   const filters = {
-    ...deliverySearchFiltersDefault(),
+    ...noFilters,
     world: "isekai",
     reference: RUST_DELIVERY_ID,
   };

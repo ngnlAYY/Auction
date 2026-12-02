@@ -118,19 +118,9 @@ impl Duration {
         Self::try_seconds(days.checked_mul(86_400)?)
     }
 
-    /// 由毫秒构造；`i64::MIN` 不在历史取值范围内，返回 `None`。
-    pub fn try_milliseconds(milliseconds: i64) -> Option<Self> {
-        (milliseconds != i64::MIN).then(|| Self::milliseconds(milliseconds))
-    }
-
     /// 是否为零。
     pub const fn is_zero(&self) -> bool {
         self.0.is_zero()
-    }
-
-    /// 整天数，朝零截断。
-    pub const fn num_days(&self) -> i64 {
-        self.0.as_secs() / 86_400
     }
 
     /// 整分钟数，朝零截断。

@@ -1,8 +1,8 @@
 //! 逐操作重放、Admin 私有说明与登记比较钥轮换。
 
 use auction_application::consignment::{
-    ConsignmentError, ListingDelistReason, ListingOperation, LookupTransientReason,
-    WrappedRegistrationReplayKey,
+    ConsignmentError, ListingBusinessRejection, ListingDelistReason, ListingOperation,
+    LookupTransientReason, WrappedRegistrationReplayKey,
 };
 use auction_application::core::RequestHash;
 use auction_domain::consignment::{
@@ -146,7 +146,9 @@ async fn execute(
             }
             let (reason, changed) = match operation {
                 Operation::Withdraw(expected_version) => {
-                    current.require_version(expected_version).map_err(ConsignmentError::from)?;
+                    if current.snapshot.state_version != expected_version {
+                        Err(ConsignmentError::from(ListingBusinessRejection::StaleVersion))?;
+                    }
                     (ListingReason::SellerCancelled, ChangedOperation::Withdraw)
                 }
                 Operation::AdminDelist(reason) => {

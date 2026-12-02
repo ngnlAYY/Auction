@@ -13,14 +13,7 @@ import {
   type IssueDepositReservation,
   IssueDepositReservationSchema,
 } from "./deposit";
-import {
-  REQUEST_ERROR_HTTP_STATUS,
-  RequestErrorCodeV2Schema,
-  WRITE_REJECTION_HTTP_STATUS,
-  WRITE_REJECTION_OUTCOME_UNKNOWN,
-  WRITE_REJECTION_TRUSTED_BEFORE_WRITE,
-  WriteRejectionCodeV2Schema,
-} from "./receipt";
+import { RequestErrorCodeV2Schema, WriteRejectionCodeV2Schema } from "./receipt";
 
 const NONE = "public/consignment-deposit-instructions-none.json";
 const ACTIVE = "public/consignment-deposit-instructions-active.json";
@@ -138,15 +131,13 @@ test("预约回执与请求命令 ID 对齐", async () => {
   expect(decode(DepositReservationReceiptSchema, missing).ok).toBe(false);
 });
 
-test("拒绝码共享矩阵与状态类一致", async () => {
+test("拒绝码共享矩阵只含契约闭集中的码", async () => {
   const matrix = await readFixture(
     REJECTIONS,
     v.array(
       strictStruct({
         code: v.string(),
         http_status: integer,
-        outcome_unknown: v.boolean(),
-        trusted_before_write: v.boolean(),
       }),
     ),
   );
@@ -156,10 +147,6 @@ test("拒绝码共享矩阵与状态类一致", async () => {
     if (!v.is(WriteRejectionCodeV2Schema, entry.code)) {
       throw new Error("拒绝码矩阵含未知码");
     }
-    const code = entry.code;
-    expect(Number(WRITE_REJECTION_HTTP_STATUS[code])).toBe(entry.http_status);
-    expect(WRITE_REJECTION_OUTCOME_UNKNOWN.has(code)).toBe(entry.outcome_unknown);
-    expect(WRITE_REJECTION_TRUSTED_BEFORE_WRITE.has(code)).toBe(entry.trusted_before_write);
   }
   expect(matrix.some(({ code }) => code === "fence_mismatch")).toBe(true);
   expect(decode(WriteRejectionCodeV2Schema, "replay_maybe").ok).toBe(false);
@@ -177,8 +164,5 @@ test("请求错误是确定未写入的独立闭集", () => {
     "invalid_query",
     "command_not_found",
   ]);
-  for (const code of RequestErrorCodeV2Schema.options) {
-    expect([400, 404]).toContain(REQUEST_ERROR_HTTP_STATUS[code]);
-  }
   expect(RequestErrorCodeV2Schema.options).not.toContain("consignment_unavailable");
 });
