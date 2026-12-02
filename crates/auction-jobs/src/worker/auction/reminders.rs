@@ -10,8 +10,17 @@ use auction_observability::{WorkerLoop, WorkerResult};
 use crate::worker::diagnostics;
 use crate::worker::runtime::PersistentWorker;
 
-/// 处理租约：只用于回收崩溃进程的 claim，必须显著长于单条事件的处理耗时。
+/// 处理租约下限：只用于回收崩溃进程的 claim，必须显著长于单条事件的处理耗时。
 const REMINDER_LEASE_SECONDS: u32 = 60;
+/// 存储层接受的租约上限；超过该值 `process_due` 会拒绝整轮。
+const REMINDER_LEASE_MAX_SECONDS: u32 = 600;
+
+/// 整批 `process_due` 共用一个租约，因此租约必须覆盖配置的整批预算；固定 60 秒会在
+/// `item_timeout` 更大时让其他 worker 提前回收仍在处理的事件。
+fn reminder_lease_seconds(item_timeout: std::time::Duration) -> u32 {
+    let item_seconds = u32::try_from(item_timeout.as_secs()).unwrap_or(u32::MAX);
+    item_seconds.saturating_add(60).clamp(REMINDER_LEASE_SECONDS, REMINDER_LEASE_MAX_SECONDS)
+}
 
 pub(super) async fn run_phase<C>(worker: &PersistentWorker<C>) -> WorkerResult
 where
@@ -25,9 +34,10 @@ where
     };
     let limit = worker.auction.batch_limit;
     let capacity = usize::from(limit);
+    let lease_seconds = reminder_lease_seconds(worker.auction.item_timeout);
     match tokio::time::timeout(
         worker.auction.item_timeout,
-        store.process_due(worker.worker_id.clone(), REMINDER_LEASE_SECONDS, limit),
+        store.process_due(worker.worker_id.clone(), lease_seconds, limit),
     )
     .await
     {

@@ -56,6 +56,18 @@ impl MailPollProgressObserver for MailPollProgressTracker {
             return;
         }
         let Ok(mut records) = self.records.lock() else { return };
+        // 已收口（failed/canceled/idle）的记录不会再被同一 claim 更新；名额满时先淘汰最旧
+        // 的收口记录，避免两个停滞邮箱永久占满诊断槽位，使后续真实轮询不可见。
+        if !records.contains_key(&claim.mailbox_key) && records.len() >= MAX_MAIL_PROGRESS_POLLERS {
+            let evicted = records
+                .iter()
+                .filter(|(_, record)| !record.snapshot.stage.is_active())
+                .min_by_key(|(_, record)| record.snapshot.updated_at)
+                .map(|(mailbox_key, _)| mailbox_key.clone());
+            if let Some(mailbox_key) = evicted {
+                records.remove(&mailbox_key);
+            }
+        }
         if !records.contains_key(&claim.mailbox_key) && records.len() >= MAX_MAIL_PROGRESS_POLLERS {
             return;
         }
@@ -91,7 +103,7 @@ impl MailPollProgressObserver for MailPollProgressTracker {
         stage: MailPollProgressStage,
         external_mail_id: Option<&str>,
     ) {
-        if !stage.is_active() {
+        if !stage.is_active() || !claim.validate() {
             return;
         }
         let Ok(mut records) = self.records.lock() else { return };
@@ -112,6 +124,9 @@ impl MailPollProgressObserver for MailPollProgressTracker {
     }
 
     fn finish(&self, claim: &MailPollClaim, outcome: MailPollProgressOutcome) {
+        if !claim.validate() {
+            return;
+        }
         let Ok(mut records) = self.records.lock() else { return };
         let Some(record) = records.get_mut(&claim.mailbox_key) else { return };
         if !record.matches(claim) || !record.snapshot.stage.is_active() {

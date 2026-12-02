@@ -2,14 +2,18 @@
 //! listener 负责，这里只决定哪些已接受的连接可以进入控制路由。
 
 use std::collections::HashSet;
+use std::time::Duration;
 
 use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
 use axum::serve::Listener;
 
 use crate::worker::diagnostics;
 
-/// 只交付 peer UID 或 GID 在显式 allowlist 内的连接；其余连接在读取任何请求字节前关闭。
-/// accept 错误的记录与退避由内层 listener 按 axum `Listener` 合同处理。
+/// peer 校验失败后的有界退避；只压制连续拒绝，不改变允许 peer 的交付延迟。
+const REJECTED_PEER_BACKOFF: Duration = Duration::from_millis(10);
+
+/// 只交付 peer UID 或 GID 在显式 allowlist 内的连接；其余连接在读取任何请求字节前关闭，
+/// 并在每次拒绝后做有界退避，避免恶意本地连接把 accept 任务变成热循环。
 pub(super) struct PeerCheckedUnixListener<L> {
     pub(super) listener: L,
     pub(super) allowed_peer_uids: HashSet<u32>,
@@ -50,6 +54,9 @@ where
                     );
                 }
             }
+            // 被拒连接不应让 accept 任务无界热循环：有界退避把拒绝速率压到可控水平，
+            // 同时仍能在下一次连接到来时继续服务。
+            tokio::time::sleep(REJECTED_PEER_BACKOFF).await;
         }
     }
 

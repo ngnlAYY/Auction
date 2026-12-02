@@ -35,7 +35,10 @@ pub use server::WorkerControlServer;
 /// 协议版本、请求标识头与路径的唯一 owner 在 application；本 crate 只额外持有
 /// 经对端身份认证的 Prometheus 抓取路径。
 const WORKER_CONTROL_METRICS_PATH: &str = METRICS_ROUTE;
-const DEFAULT_BODY_LIMIT: usize = 1024;
+/// 远端读取请求体的上限：按协议上限（32 条 Sent 详情 + 20 个论坛主题 ≈ 6 KiB，以及 512 字节
+/// 标题、256 字节收件人经 JSON 转义后的长度）留足余量，不能让合法的最大请求在 handler 之前被
+/// 请求体限制拒绝成 413。
+const DEFAULT_BODY_LIMIT: usize = 64 << 10;
 /// 远端读取路由使用更长的请求超时；单次读取仍由 Worker 自己的 fetch 预算终止。
 const REMOTE_READ_REQUEST_TIMEOUT: Duration =
     Duration::from_secs(auction_application::operations::WORKER_REMOTE_READ_TIMEOUT_SECONDS);
@@ -300,11 +303,14 @@ impl WorkerControlHandle {
         ReadyResult { ready: database_ready }
     }
 
-    fn status(&self) -> StatusResult {
+    /// 状态里的 ready 与 `/v1/health/ready`、心跳同一口径：进程 serving 且已装配的
+    /// 数据库探针通过；只报进程标志会让 Dashboard 在数据库未就绪时显示 ready。
+    async fn status(&self) -> StatusResult {
         let state = self.operational_state();
+        let ready = self.ready().await.ready;
         StatusResult {
             mail_pollers: self.inner.mail_pollers,
-            ready: matches!(state, WorkerControlState::Serving),
+            ready,
             state: state.as_str().to_owned(),
             version: self.inner.version.clone(),
         }

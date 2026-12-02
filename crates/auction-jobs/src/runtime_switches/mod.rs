@@ -58,7 +58,8 @@ async fn refresh(service: &RuntimeSwitchRefreshService, switches: &RuntimeSwitch
     }
 }
 
-// 只有观测使用此投影；失败计数已在 refresh_failed 中累加，日志过滤和去重不影响指标。
+// 只有观测使用此投影；刷新失败已在 refresh_failed 中累加计数，本函数的日志去重不影响指标。
+// 到期事实的持久化失败只走诊断日志：它不改变内存快照的到期回落（由快照期限决定）。
 fn record_failure(
     attempt: &Result<Result<(), RuntimeSwitchError>, tokio::time::error::Elapsed>,
     phase: &'static str,

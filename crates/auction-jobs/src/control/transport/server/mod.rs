@@ -34,6 +34,7 @@ use super::handlers::sent_lookup;
 use super::handlers::status;
 use super::handlers::trigger_poll;
 use super::protocol::ResponseCode;
+use super::protocol::request_id;
 use super::protocol::response;
 use super::{
     MAIL_CREDENTIAL_CHECK_REQUEST_TIMEOUT, RECOVERY_SCAN_REQUEST_TIMEOUT,
@@ -136,6 +137,14 @@ where
                 move |request: axum::extract::Request, next: axum::middleware::Next| async move {
                     // 远端读取跨越 Worker 自己的 fetch 预算，使用独立的更长上界。
                     let path = request.uri().path().to_owned();
+                    // route 只能取自框架 MatchedPath（源码路由模板），不写入客户端原始路径。
+                    let matched_route = request
+                        .extensions()
+                        .get::<axum::extract::MatchedPath>()
+                        .map(|matched| matched.as_str().to_owned());
+                    // 超时响应仍须回显调用方请求标识：先取出再移交给路由，行为与各 handler 一致。
+                    let correlation_id = request_id(request.headers())
+                        .unwrap_or_else(|_| Uuid::new_v4().to_string());
                     let budget = if path == WORKER_CONTROL_RECOVERY_SCAN_PATH {
                         RECOVERY_SCAN_REQUEST_TIMEOUT
                     } else if path == WORKER_CONTROL_EQUIPMENT_READ_PATH
@@ -154,14 +163,17 @@ where
                                 "control_server",
                                 "request_timeout",
                                 diagnostics::timeout_kind(&error),
-                                DiagnosticContext::default(),
+                                DiagnosticContext {
+                                    route: matched_route.as_deref(),
+                                    ..Default::default()
+                                },
                             );
                             response(
                                 StatusCode::GATEWAY_TIMEOUT,
                                 ResponseCode::Unavailable,
                                 "Worker 控制请求超时",
                                 Option::<()>::None,
-                                &Uuid::new_v4().to_string(),
+                                &correlation_id,
                             )
                         }
                     }

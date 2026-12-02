@@ -3,7 +3,7 @@
 use std::{sync::Arc, time::Duration};
 
 use auction_application::core::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, record_error,
+    DiagnosticContext, DiagnosticError, DiagnosticLevel, SafeErrorKind, record_error,
 };
 use auction_application::mail_templates::{
     LiveMailTemplates, MailTemplateRefreshService, MailTemplateStore,
@@ -40,20 +40,21 @@ pub async fn start_mail_template_refresh(
     })
 }
 
-/// 只用于日志去重：同一组被跳过的模板、连续的读取失败都只在变化时记录一次。
+/// 只用于日志去重：同一组被跳过的模板、同一类读取失败都只在变化时记录一次。
 #[derive(Default)]
 struct RefreshState {
     skipped: Vec<String>,
-    failing: bool,
+    /// 上次记录过的失败分类；分类变化时必须重新记录，避免一种故障掩盖另一种。
+    last_failure: Option<SafeErrorKind>,
 }
 
 async fn refresh(service: &MailTemplateRefreshService, state: &mut RefreshState) {
     match tokio::time::timeout(REFRESH_TIMEOUT, service.refresh()).await {
         Ok(Ok(refresh)) => {
-            if state.failing {
+            if state.last_failure.is_some() {
                 tracing::info!("通知模板读取已恢复");
             }
-            state.failing = false;
+            state.last_failure = None;
             if refresh.changed {
                 tracing::info!("通知模板快照已更新");
             }
@@ -74,7 +75,9 @@ async fn refresh(service: &MailTemplateRefreshService, state: &mut RefreshState)
                 Err(elapsed) => ("refresh_snapshot_timeout", diagnostics::timeout_kind(elapsed)),
                 Ok(Ok(_)) => return,
             };
-            if !state.failing {
+            // 单布尔门会把“瞬时不可用”之后的“模板损坏”静默吞掉；只在分类变化时重新记录，
+            // 日志窗口仍负责同类的去重。
+            if state.last_failure != Some(safe_kind) {
                 record_error(
                     DiagnosticLevel::Warn,
                     safe_kind,
@@ -82,8 +85,8 @@ async fn refresh(service: &MailTemplateRefreshService, state: &mut RefreshState)
                     phase,
                     DiagnosticContext::default(),
                 );
+                state.last_failure = Some(safe_kind);
             }
-            state.failing = true;
         }
     }
 }

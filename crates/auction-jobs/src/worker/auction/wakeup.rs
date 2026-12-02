@@ -88,7 +88,9 @@ where
     .await
     .ok()
     .flatten()
+    // 与主循环同一到期余量与下限：近零等待会让结算循环连续空转。
     .map(|deadline| deadline.saturating_duration_since(Instant::now()))
+    .map(|wait| wait.saturating_add(DUE_MARGIN).max(MIN_DUE_WAIT))
 }
 
 fn hint(

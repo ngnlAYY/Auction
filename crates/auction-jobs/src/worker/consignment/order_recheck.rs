@@ -137,19 +137,26 @@ pub async fn run(
         }
         let started_at = Instant::now();
         let result = runtime.run_once().await;
-        observe(
-            if result.is_ok() { WorkerResult::Success } else { WorkerResult::Error },
-            started_at.elapsed(),
-        );
+        // 租约丢失表示本轮领取与 Sent 复核已做但结果被丢弃；必须计入错误观测，
+        // 不能与完成同报成功而掩盖租约抖动。
+        let observed =
+            if result.as_ref().is_ok_and(|round| !matches!(round, RecheckRound::LeaseLost)) {
+                WorkerResult::Success
+            } else {
+                WorkerResult::Error
+            };
+        observe(observed, started_at.elapsed());
         if stopped(&drain) {
             return;
         }
         match result {
-            Ok(RecheckRound::Completed(_)) => {
+            // 租约丢失说明工作已被领取、只是完成未确认；新一轮领取通常会立即拿到后继工作，
+            // 不能按空闲等待 30 秒，否则会白白推迟其他 worker 或本 worker 的再领取。
+            Ok(RecheckRound::Completed(_) | RecheckRound::LeaseLost) => {
                 backoff = BACKOFF_INITIAL;
                 tokio::task::yield_now().await;
             }
-            Ok(RecheckRound::Idle | RecheckRound::LeaseLost) => {
+            Ok(RecheckRound::Idle) => {
                 backoff = BACKOFF_INITIAL;
                 if wait_for_wake(&mut drain, runtime.wakeup.as_ref(), IDLE_POLL).await {
                     return;

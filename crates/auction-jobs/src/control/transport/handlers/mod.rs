@@ -68,7 +68,7 @@ pub(super) async fn status(
         StatusCode::OK,
         ResponseCode::Ok,
         "Worker 状态可用",
-        Some(handle.status()),
+        Some(handle.status().await),
         &request_id,
     )
 }
@@ -196,9 +196,11 @@ pub(super) async fn metrics(
 
 pub(super) async fn not_found(headers: HeaderMap) -> Response {
     let request_id = request_id(&headers).unwrap_or_else(|_| Uuid::new_v4().to_string());
+    // 路由不存在是 404，必须使用协议里专门的 NotFound 码；Invalid 的线上值是
+    // `invalid_command_id`，会让客户端把缺路由误判成请求标识不合法。
     response(
         StatusCode::NOT_FOUND,
-        ResponseCode::Invalid,
+        ResponseCode::NotFound,
         "请求的资源不存在",
         Option::<()>::None,
         &request_id,
