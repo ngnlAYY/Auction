@@ -183,9 +183,13 @@ install_generated_directory() {
 # 恢复目录替换在两次 rename 之间被中断时留下的稳定 payload；调用方先持有 surface 锁。
 recover_generated_directory() {
 	local current=$1 backup
-	local -a previous=()
+	local -a previous=() stale_next=()
 	shopt -s nullglob
 	previous=("$current".previous.*)
+	# 进程被 SIGKILL/OOM 杀掉时 cleanup trap 不会运行，整份 payload 候选目录会一直累积。
+	# 本函数在 surface 锁内、本轮 build_root 创建之前运行，所以可以安全回收陈旧候选目录；
+	# 它们没有 payload/ 子目录，不会被上面的恢复逻辑误认成旧 payload。
+	stale_next=("$current".next.*)
 	shopt -u nullglob
 	if [[ ! -e "$current" && ! -L "$current" ]]; then
 		for backup in "${previous[@]}"; do
@@ -197,6 +201,9 @@ recover_generated_directory() {
 	fi
 	if ((${#previous[@]})); then
 		rm -rf -- "${previous[@]}"
+	fi
+	if ((${#stale_next[@]})); then
+		rm -rf -- "${stale_next[@]}"
 	fi
 }
 
@@ -306,11 +313,13 @@ if [[ ! "$source_epoch" =~ ^[1-9][0-9]*$ ]]; then
 fi
 
 # 复用判定还必须区分构建工具：Dioxus 看 dx/rustc，Solid 看 bun；brotli 影响两栈的压缩副本。
+# 工具缺失/执行失败时命令替换会以非零退出终止脚本（set -euo pipefail 生效），所以这里容忍失败
+# 让下面的空值诊断真正可达，而不是只留下一个没有上下文的退出码 1。
 if [[ "$stack" == solid ]]; then
-	bun_version=$(bun --version 2>/dev/null | sed -n '1p')
+	bun_version=$(bun --version 2>/dev/null | sed -n '1p') || bun_version=''
 else
-	dx_version=$(dx --version 2>/dev/null | sed -n '1p')
-	rustc_version=$(rustc --version --verbose 2>/dev/null | sed -n '1p')
+	dx_version=$(dx --version 2>/dev/null | sed -n '1p') || dx_version=''
+	rustc_version=$(rustc --version --verbose 2>/dev/null | sed -n '1p') || rustc_version=''
 fi
 if ! brotli_version=$(brotli --version 2>&1); then
 	printf '无法读取 brotli 版本：请确认发布工具 brotli 可用\n' >&2

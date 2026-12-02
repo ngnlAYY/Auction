@@ -145,6 +145,14 @@ if (%rust_help_keys && %ts_help_keys) {
         || (grep { !$rust_help_keys{$_} } keys %ts_help_keys);
 }
 my %derived_help_keys = (%rust_help_keys, %ts_help_keys);
+# 反向核对：派生出的 `{id}-help` 必须真的存在于 en.ftl。只在放行一侧使用这份清单时，
+# 新增/改名的 SetupField 会渲染原始键名而不被任何门禁发现。
+my @missing_help = sort grep { !$keys{$_} } keys %derived_help_keys;
+if (@missing_help) {
+    print STDERR "en.ftl 缺少首次设置帮助键（界面会渲染原始键名）：\n";
+    print STDERR "  $_\n" for @missing_help;
+    exit 1;
+}
 
 my @unused;
 for my $key (sort keys %keys) {

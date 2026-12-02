@@ -29,10 +29,16 @@ sub fail {
     push @failures, "$file:$line: $message";
 }
 
+# 枚举结果为空时不能静默通过：调用方漏传参数或译文目录为空都意味着这份门禁没有生效。
+die "用法：i18n-flat-subset.pl <file.ftl>...\n" unless @ARGV;
+
 for my $file (@ARGV) {
     open my $handle, '<:encoding(UTF-8)', $file or die "$file: $!\n";
+    # 空文件的 readline 返回 undef；归一成空串，避免 split_lines 下出现未初始化值警告，
+    # 也避免把空文件与读取错误混为一谈（打开/关闭失败在这里显式失败）。
     my $text = do { local $/; <$handle> };
-    close $handle;
+    $text //= '';
+    close $handle or die "$file: 关闭失败（可能是编码或读取错误）：$!\n";
     my @lines = split_lines($text);
     for my $index (0 .. $#lines) {
         my $line = $lines[$index];
@@ -53,7 +59,9 @@ for my $file (@ARGV) {
         }
         my ($key, $before, $after, $body) = message_line($line);
         if (defined $key) {
-            if ($body =~ /^\s*$/) {
+            # 加载器用 `body.trim().length === 0` 判空，而 JS 的 trim 把 U+FEFF 也算空白；
+            # 只按 Perl 的 \s 判断会让“正文只有 U+FEFF”在这里通过、在加载器处整份拒绝。
+            if ($body =~ /^[\s\x{FEFF}]*$/) {
                 fail($file, $line_number, '消息正文为空');
                 next;
             }

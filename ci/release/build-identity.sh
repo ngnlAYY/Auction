@@ -264,6 +264,17 @@ build_tools_identity() (
 	} | sha256_stdin '发布工具身份'
 )
 
+# tools 身份要 SHA-256 全部工具二进制（数百 MB），而一次发布进程内 build_env_fingerprint 会被
+# 调用多次（发布入口与 Web 入口各两次）。缓存字节身份，避免重复哈希；工具在进程中途被替换
+# 不属于正常发布场景。
+_build_env_tools_identity=''
+cached_build_tools_identity() {
+	if [[ -z $_build_env_tools_identity ]]; then
+		_build_env_tools_identity=$(build_tools_identity) || return 1
+	fi
+	printf '%s\n' "$_build_env_tools_identity"
+}
+
 # 发布与 Web 共用工具选择；按工具字节身份隔离 sccache daemon，避免新客户端连接旧进程。
 configure_build_tools() {
 	local tools_identity repository_identity name path tools_path='' uses_sccache=false
@@ -594,9 +605,11 @@ web_solid_reference_tag() {
 }
 
 # 从同一份闭集解析结果取入口、样式表、预加载与图标；校验和预算共用它。
+# 资源标签只接受构建实际产出的四种 script/link；其他标签必须落在构建产出的结构闭集内
+# （html/head/body/title/meta/style/div/p/noscript），且内联样式不得引入外部资源。
 web_entry_references() (
-	local document=$1 line line_number=0 remaining rest lower_line lower_rest tag reference kind ref
-	local entry_count=0 icon_count=0 forbidden comment_status
+	local document=$1 line line_number=0 remaining rest lower_rest tag reference kind ref name
+	local entry_count=0 icon_count=0 comment_status in_style=0
 	local -a records=()
 	[[ -f "$document" && ! -L "$document" ]] || {
 		printf 'Web 入口文档缺失或不是普通文件：%s\n' "$document" >&2
@@ -614,13 +627,25 @@ web_entry_references() (
 	fi
 	while IFS= read -r line || [[ -n "$line" ]]; do
 		line_number=$((line_number + 1))
-		lower_line=${line,,}
-		for forbidden in template base iframe object embed; do
-			if [[ "$lower_line" == *"<$forbidden"* ]]; then
-				printf 'Web 入口第 %s 行出现不允许的标签：%s\n' "$line_number" "$line" >&2
-				return 1
+		# 内联样式是构建产出的正常内容，但不得再引入外部资源：`@import` 与带协议的
+		# `url(...)` 会让入口文档在运行时拉取远程内容。
+		if [[ "${line,,}" == *'@import'* ]]; then
+			printf 'Web 入口第 %s 行的内联样式使用了 @import：%s\n' "$line_number" "$line" >&2
+			return 1
+		fi
+		if [[ "${line,,}" =~ url[[:space:]]*\([[:space:]]*[\"\']?(https?:|//) ]]; then
+			printf 'Web 入口第 %s 行的样式引用了外部资源：%s\n' "$line_number" "$line" >&2
+			return 1
+		fi
+		# 内联 CSS 可含 `<`、`>`（如压缩后的范围语法 `@media (width<=48rem)`），
+		# 元素内容不是 HTML 标签：未闭合的 <style> 会跨行，跳过后只保留上面的外部引用检查。
+		if ((in_style)); then
+			if [[ "$line" != *"</style>"* ]]; then
+				continue
 			fi
-		done
+			in_style=0
+			line=${line#*"</style>"}
+		fi
 		remaining=$line
 		while [[ "$remaining" == *"<"* ]]; do
 			rest=${remaining#*"<"}
@@ -638,6 +663,44 @@ web_entry_references() (
 				fi
 				tag="<${rest%%>*}>"
 			else
+				# 非资源标签必须落在构建实际产出的闭集内。旧实现只拒绝一个很小的黑名单，
+				# `<img src>`、`<a href>`、`<form action>`、`<meta http-equiv=refresh>`
+				# 等都能通过并拉取/跳转到外部资源；闭集之外一律失败关闭。
+				if [[ "$lower_rest" =~ ^([!]?[a-z]+|/[a-z]+) ]]; then
+					name=${BASH_REMATCH[1]}
+				else
+					printf 'Web 入口第 %s 行出现无法识别的标签：%s\n' "$line_number" "$line" >&2
+					return 1
+				fi
+				case "$name" in
+				'!doctype' | html | '/html' | head | '/head' | body | '/body' | \
+					title | '/title' | meta | '/meta' | style | '/style' | \
+					div | '/div' | p | '/p' | noscript | '/noscript' | a | '/a') ;;
+				*)
+					printf 'Web 入口第 %s 行出现不允许的标签：%s\n' "$line_number" "$line" >&2
+					return 1
+					;;
+				esac
+				# 启动失败提示里的内联链接只允许同源根相对地址；带协议或 // 会跳转到外部。
+				if [[ "$name" == a && "$lower_rest" =~ href[[:space:]]*=[[:space:]]*[\"\']?(https?:|//|javascript:|mailto:|data:) ]]; then
+					printf 'Web 入口第 %s 行出现外部链接：%s\n' "$line_number" "$line" >&2
+					return 1
+				fi
+				# meta 只允许 charset/name/content 等静态声明；http-equiv 可做刷新或跳转。
+				if [[ "$name" == meta && "$lower_rest" == *'http-equiv'* ]]; then
+					printf 'Web 入口第 %s 行不允许 <meta http-equiv>：%s\n' "$line_number" "$line" >&2
+					return 1
+				fi
+				if [[ "$name" == style ]]; then
+					rest=${rest#*>}
+					if [[ "$rest" == *"</style>"* ]]; then
+						remaining=${rest#*"</style>"}
+					else
+						in_style=1
+						remaining=
+					fi
+					continue
+				fi
 				remaining=$rest
 				continue
 			fi
@@ -1069,7 +1132,8 @@ cargo_config_fingerprint() {
 build_env_fingerprint() {
 	local name tools_identity rustc_identity rustc_report stack_marker='' env_names
 	# 同版本工具重装后字节也会改变；工具字节身份参与输入身份，避免复用旧工具生成的制品。
-	tools_identity=$(build_tools_identity) || return 1
+	# 工具哈希很贵，进程内缓存（见 cached_build_tools_identity）。
+	tools_identity=$(cached_build_tools_identity) || return 1
 	if web_stack_uses_solid; then
 		stack_marker=$(web_stack_marker) || return 1
 	fi

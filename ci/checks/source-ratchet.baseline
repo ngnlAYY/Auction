@@ -4,7 +4,7 @@ all:let_=_error 0
 jobs:Err(_) 1
 jobs:map_err(|_|) 9
 application:Err(_) 6
-application:map_err(|_|) 12
+application:map_err(|_|) 11
 http:Err(_) 34
 http:map_err(|_|) 31
 storage:Err(_) 3

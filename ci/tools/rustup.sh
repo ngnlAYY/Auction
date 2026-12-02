@@ -25,6 +25,18 @@ for tool in curl openssl sha256sum awk mktemp; do
   command -v "$tool" >/dev/null 2>&1 || { echo "缺少自举工具：$tool" >&2; exit 1; }
 done
 
+# CA 包位置随发行版不同（Debian/Ubuntu、RHEL/Alma/Amazon Linux、通用路径）；逐个探测并在
+# 都不存在时明确失败，避免 awk 的 No such file 在 set -e 下变成一个没有上下文的退出。
+ca_bundle=''
+for candidate in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/cert.pem; do
+  if [[ -r $candidate ]]; then
+    ca_bundle=$candidate
+    break
+  fi
+done
+[[ -n $ca_bundle ]] ||
+  { echo '找不到可读的 CA 证书包（已尝试 /etc/ssl/certs/ca-certificates.crt、/etc/pki/tls/certs/ca-bundle.crt、/etc/ssl/cert.pem）。' >&2; exit 1; }
+
 bootstrap_dir=$(mktemp -d)
 trap 'rm -rf -- "$bootstrap_dir"' EXIT
 
@@ -34,8 +46,11 @@ awk -v directory="$bootstrap_dir" '
   /-----BEGIN CERTIFICATE-----/ {number++; path=directory "/ca-" number ".pem"}
   path != "" {print > path}
   /-----END CERTIFICATE-----/ {close(path); path=""}
-' /etc/ssl/certs/ca-certificates.crt
+' "$ca_bundle"
 : > "$bootstrap_dir/trusted.pem"
+# 空/不支持的证书包会让 glob 不展开；nullglob 让循环一次都不跑，交给下面的空集合诊断，
+# 而不是把字面量 ca-*.pem 交给 openssl。
+shopt -s nullglob
 for certificate in "$bootstrap_dir"/ca-*.pem; do
   subject=$(openssl x509 -in "$certificate" -noout -subject -nameopt RFC2253)
   case "$subject" in
@@ -43,6 +58,7 @@ for certificate in "$bootstrap_dir"/ca-*.pem; do
   esac
   cat "$certificate" >> "$bootstrap_dir/trusted.pem"
 done
+shopt -u nullglob
 [[ -s $bootstrap_dir/trusted.pem ]] || { echo '安全自举信任集合为空。' >&2; exit 1; }
 mkdir "$bootstrap_dir/empty-ca-directory"
 
@@ -62,7 +78,8 @@ printf '%s  %s\n' "$archive_sha256" "$installed_rustup" | sha256sum --check --st
 # 后续 mise/cargo 走 PATH 上的 rustup：若被更早的旧版本遮住，本次自举并没有生效。
 resolved_rustup=$(command -v rustup || true)
 if [[ -z $resolved_rustup ]]; then
-  printf '警告：PATH 上没有 rustup；把 %s 加入 PATH 后 mise 才会使用修复版本。\n' "$installed_rustup" >&2
+  printf '安全自举未生效：PATH 上没有 rustup；把 %s 加入 PATH 后 mise/cargo 才会使用修复版本。\n' "$installed_rustup" >&2
+  exit 1
 else
   resolved_version=$("$resolved_rustup" --version 2>/dev/null | awk 'NR == 1 {print $2}') ||
     resolved_version=''

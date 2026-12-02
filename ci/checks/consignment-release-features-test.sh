@@ -36,6 +36,10 @@ for assignment in api_only_features embedded_features single_features; do
 	single_features) value='auction-server/web-embed,auction-server/consignment-dev-preview' ;;
 	esac
 	sed "s|^$assignment=.*|$assignment='$value'|" ci/release/release.sh >"$fixture/ci/release/release.sh"
+	# 注入必须是可验证的：赋值行改名、改成数组或缩进时 sed 会静默写出未修改的文件，
+	# 三个“拒绝用例”就会落到假 mise 上并以误导性的诊断失败。
+	grep -Fq -- "$assignment='$value'" "$fixture/ci/release/release.sh" ||
+		fail "$assignment 的预览 feature 未注入夹具 release.sh"
 	for ref in branch tag; do
 		case "$ref" in
 		branch) stack=solid ;;

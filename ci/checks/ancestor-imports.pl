@@ -168,10 +168,14 @@ sub parse_body {
             }
             return undef if $depth > 0;
             my $attribute = substr($$text, $offset, pos($$text) - $offset);
-            # 只把 `cfg(test)` 与 `cfg(all(test, …))` 视为仅测试构型；`cfg(any(test, …))`
-            # 还覆盖非测试构型，`cfg(not(test))` 是生产构型，二者都按生产代码检查。
-            $module->{pending_test} = 1
-                if $attribute =~ /^\#\[\s*cfg\s*\(\s*(?:test\s*\)|all\s*\(\s*test\s*[,)])/;
+            # 只把 `cfg(test)` 与 `cfg(all(…, test, …))` 视为仅测试构型：all 的顶层项全为真才
+            # 生效，`test` 出现在任意位置都是仅测试；`cfg(any(test, …))` 还覆盖非测试构型，
+            # `cfg(not(test))` 是生产构型，二者都按生产代码检查。
+            if ($attribute =~ /^\#\[\s*cfg\s*\(\s*test\s*\)/) {
+                $module->{pending_test} = 1;
+            } elsif ($attribute =~ /^\#\[\s*cfg\s*\(\s*all\s*\((.+)\)\s*\)/s) {
+                $module->{pending_test} = 1 if $1 =~ /(?:^|,)\s*test\s*(?:,|$)/;
+            }
             $offset = pos($$text);
             next;
         }
@@ -186,6 +190,13 @@ sub parse_body {
         pos($$text) = $offset;
         if ($$text =~ /\Guse\s+([^;]*);/gc) {
             my $end = pos($$text);
+            # `#[cfg(test)] use …;` 只在测试构型存在，不能登记成生产绑定：同名的生产 use 与它
+            # 互斥，登记后会遮住生产子模块的真实解析结果。
+            if ($module->{pending_test}) {
+                $module->{pending_test} = 0;
+                $offset = $end;
+                next;
+            }
             for my $use (expand_use($1)) {
                 my $bind = $use->[1];
                 next if !defined $bind || $bind eq '*' || $bind eq '_';

@@ -50,15 +50,41 @@ while (my $path = <STDIN>) {
     close $handle;
     if ($path =~ /\.rs$/) {
         $source = strip_rust_inline_tests($source) if $skip_tests;
+        # 与 i18n-unused-keys.pl 同一口径：注释、字符与原始字符串内容不是代码。先把注释与
+        # 字符字面量抹成空白（保留换行），字符串换成占位符，再只在代码结构上匹配 `t!` 的
+        # 字符串实参。这样注释/字符串里的示例不会被当成调用，同时能识别
+        # `t!(/* 说明 */ "key")`、`t!(r"key")` 与 `t! ("key")` 这些真实调用。
+        my $token = qr{
+            (?<line_comment> //[^\n]* )
+            | (?<block_comment> /\* (?: [^*/]++ | /(?!\*) | \*(?!/) | (?&block_comment) )* \*/ )
+            | (?<raw_string> (?:br|cr|r)(?<hashes>\#*)"(?<raw_body>.*?)\k<hashes>" )
+            | (?<string> (?:b|c)?"(?<plain_body>(?:\\.|[^"\\])*)" )
+            | (?<char> (?:b|c)?'(?:\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^'\\\n])' )
+        }xs;
+        my @strings;
+        my ($masked, $copied) = ('', 0);
+        while ($source =~ /$token/g) {
+            my $start = $-[0];
+            $masked .= substr($source, $copied, $start - $copied);
+            my $literal = substr($source, $start, $+[0] - $start);
+            $copied = $+[0];
+            if (defined $+{string} || defined $+{raw_string}) {
+                my $value = defined $+{string} ? $+{plain_body} : $+{raw_body};
+                push @strings, $value;
+                $masked .= "\x{1}" . $#strings . "\x{1}";
+            } else {
+                (my $blank = $literal) =~ s/[^\n]/ /g;
+                $masked .= $blank;
+            }
+        }
+        $masked .= substr($source, $copied);
         my ($line, $previous) = (1, 0);
-#line 53
-        while ($source =~ /\bt!\(\s*"([A-Za-z0-9_.-]+)"/g) {
-            my $key = $1;
+        while ($masked =~ /\bt\s*!\s*[\(\{\[]\s*\x{1}(\d+)\x{1}/g) {
+            $line += (substr($masked, $previous, $-[0] - $previous) =~ tr/\n//);
+            $previous = $-[0];
+            my $key = $strings[$1] // next;
+            next unless $key =~ /\A[A-Za-z0-9_.-]+\z/;
             next if $known{$key};
-            my $end = do { use bytes; pos($source) };
-            my $span = do { use bytes; substr($source, $previous, $end - $previous) };
-            $line += $span =~ tr/\n//;
-            $previous = $end;
             push @failures, "$path:$line: t!(\"$key\") 引用了 $ftl 中不存在的消息键";
         }
     } elsif ($path =~ /\.tsx?$/) {

@@ -34,10 +34,33 @@ sub read_source {
             (?<literal>$literal) | (?<comment>$line_comment|$block_comment)
         }{$+{literal} // ($+{comment} =~ s/[^\r\n\x{2028}\x{2029}]/ /gr)}gex;
     } else {
-        $source =~ s{/\*.*?\*/}{}gs;
-        $source =~ s{^\s*(?://|--).*$}{}mg;
+        # 注释换成空白（保留换行与记号边界）：直接删除会把相邻记号粘连成别的词；行尾的
+        # `-- 注释` 也必须整段作废，否则紧随其后的 DROP/ADD 会被当成真实迁移逻辑。
+        # 字符串字面量原样保留，避免把字符串里的 `--` 或 `/*` 误当注释。
+        $source =~ s{
+            (?<text> '(?:\\.|[^'\\])*' )
+            | (?<block> /\*.*?\*/ )
+            | (?<line> (?:--|//)[^\n]* )
+        }{ $+{text} // ($+{block} // $+{line}) =~ s/[^\n]/ /gr }gexs;
     }
     return $source;
+}
+
+# 从 $open（指向 `{`）开始按花括号配对取出一段完整函数体；用于把反向映射的搜索范围
+# 限制在 from_code 内，避免 `.*?` 越过函数边界抓到后面的无关数组。
+sub braced_body {
+    my ($source, $open) = @_;
+    my $depth = 0;
+    for (my $index = $open; $index < length $source; $index++) {
+        my $char = substr($source, $index, 1);
+        if ($char eq '{') {
+            $depth++;
+        } elsif ($char eq '}') {
+            $depth--;
+            return substr($source, $open, $index - $open + 1) if $depth == 0;
+        }
+    }
+    return;
 }
 
 sub equal_set {
@@ -71,10 +94,16 @@ while (@pairs) {
     push @codes, shift @pairs;
 }
 my ($enum) = $reason =~ /pub enum EquipmentSourceDetailCode\s*\{([^}]+)\}/s;
-my ($reverse) = $reason =~ /pub fn from_code\b.*?\[\s*(.*?)\s*\]/s;
+# 先按花括号配对截出 from_code 的函数体，再在函数体内取数组；`.*?` 不能越过函数边界。
+my $reverse;
+if ($reason =~ /pub fn from_code\b[^{]*\{/s) {
+    my $body = braced_body($reason, $+[0] - 1);
+    ($reverse) = $body =~ /\[\s*(.*?)\s*\]/s if defined $body;
+}
 die "装备来源原因枚举或反向映射结构变化，请同步静态门禁\n"
     unless defined $enum && defined $reverse;
-my @declared = $enum =~ /^\s*(\w+)\s*,/mg;
+# Rust 允许最后一个变体不带逗号；只接受逗号会把合法枚举误报成缺项。
+my @declared = $enum =~ /^\s*(\w+)\s*(?:,|$)/mg;
 my @reverse = $reverse =~ /Self::(\w+)/g;
 equal_set('原因枚举', \@variants, \@declared);
 equal_set('原因反向映射', \@variants, \@reverse);

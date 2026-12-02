@@ -14,17 +14,25 @@ my $test_root = 'crates/auction-storage/tests/postgres';
 
 sub rust_files {
     my ($root) = @_;
-    my @files = sort split /\n/, `rg --files "$root" -g '*.rs'`;
+    my $listing = `rg --files "$root" -g '*.rs'`;
+    my $status = $? >> 8;
+    # rg 未安装（127）或执行失败与“目录里没有源码”是不同的问题；先区分再报错，
+    # 免得把工具缺失误报成源码缺失。
+    die "端口覆盖率：无法执行 rg（退出码 $status），请先安装 ripgrep\n" if $status > 1;
+    my @files = sort split /\n/, $listing;
     die "端口覆盖率：$root 下未找到 Rust 源码\n" unless @files;
     return @files;
 }
 
 # 去掉注释与字符串字面量，避免文档示例或 SQL 文本被当成实现或调用。
+# 字符字面量（含 b'{' 与 b'}'）也必须整体去掉，否则会打乱后面的花括号配对与顶层方法提取；
+# 只匹配恰好一个字符或一个转义，避免把生命周期（'a、'static）误吞进后续代码。
 my $non_code = qr{
     //[^\n]*
     | (?<comment> /\* (?: [^*/]++ | /(?!\*) | \*(?!/) | (?&comment) )* \*/ )
     | (?:br|cr|r)(?<hashes>\#*)".*?"\k<hashes>
     | (?:b|c)?"(?:\\.|[^"\\])*"
+    | (?:b|c)?'(?:\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^'\\\n])'
 }xs;
 
 sub read_code {
@@ -40,14 +48,17 @@ sub read_code {
 my %std_trait = map { $_ => 1 }
     qw(Display Debug Clone Default From TryFrom PartialEq Eq PartialOrd Ord Hash Iterator Drop
     AsRef AsMut Deref DerefMut Borrow);
+# 泛型参数可以嵌套（如 `DatabaseStore<Arc<T>>` 或 `Port<Vec<u8>>`）；递归组按任意深度匹配。
+# trait 与实现者改用命名捕获，避免可变的尖括号层级打乱捕获编号。
+my $generic = qr{ (?<ga> < (?: [^<>{}]++ | (?&ga) )* > ) }x;
 my %methods;
 for my $file (rust_files($source_root)) {
     next if $file =~ m{/tests?/};
     my $code = read_code($file);
     $code =~ s/\#\[cfg\(test\)\]\s*mod\s+tests\s*\{.*//s;
     # 实现者后的 `where` 子句可跨行（如 `impl<C> AdminMailReader for DatabaseAdminMailCommands<C> where …`）。
-    while ($code =~ /\bimpl(?:<[^>{]*>)?\s+((?:[A-Za-z_][A-Za-z0-9_]*::)*([A-Z][A-Za-z0-9_]*))(?:<[^>{]*>)?\s+for\s+(Database[A-Za-z0-9_]*)(?:<[^>{]*>)?\s*(?:where\b[^{;]*)?\{/g) {
-        my ($trait, $implementer) = ($2, $3);
+    while ($code =~ /\bimpl(?:$generic)?\s+(?:(?:[A-Za-z_][A-Za-z0-9_]*::)*(?<trait>[A-Z][A-Za-z0-9_]*))(?:$generic)?\s+for\s+(?<implementer>Database[A-Za-z0-9_]*)(?:$generic)?\s*(?:where\b[^{;]*)?\{/g) {
+        my ($trait, $implementer) = ($+{trait}, $+{implementer});
         next if $std_trait{$trait};
         my $start = pos($code);
         my ($depth, $index) = (1, $start);
@@ -66,8 +77,11 @@ for my $file (rust_files($source_root)) {
             $top .= $char if $level == 0;
             $level++ if $char eq '{';
         }
+        # 键须包含实现者：同一端口 trait 可由多个 Database* 适配器实现，只按 trait::method
+        # 去重会把各自的实现合并成一条，报告总数偏少。
         while ($top =~ /\bfn\s+([a-z_][a-z0-9_]*)/g) {
-            $methods{"$trait\::$1"} = { trait => $trait, method => $1, implementer => $implementer };
+            $methods{"$trait\::$implementer\::$1"} =
+                { trait => $trait, method => $1, implementer => $implementer };
         }
         pos($code) = $index;
     }

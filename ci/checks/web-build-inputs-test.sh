@@ -78,6 +78,17 @@ assert_output_differs '时间库变化应使两端指纹和共享构建号失效
 assert_output_differs '时间库变化应使两端指纹和共享构建号失效' "$admin_fingerprint" web_inputs_fingerprint admin
 assert_output_differs '时间库变化应使两端指纹和共享构建号失效' "$shared_build_id" web_build_identity
 
+# 单端正例：surface 自己的源码变化必须进入该端指纹。只断言“对端不影响”时，闭集若
+# 静默丢掉 crates/auction-web-<surface> 也不会被发现。
+public_fingerprint=$(web_inputs_fingerprint public)
+admin_fingerprint=$(web_inputs_fingerprint admin)
+printf '// 公开端源码变化\n' >>crates/auction-web-public/src/lib.rs
+assert_output_differs 'public 源码变化应进入 public 指纹' "$public_fingerprint" web_inputs_fingerprint public
+assert_output_same 'public 源码变化不应进入 admin 指纹' "$admin_fingerprint" web_inputs_fingerprint admin
+admin_fingerprint=$(web_inputs_fingerprint admin)
+printf '// 管理端源码变化\n' >>crates/auction-web-admin/src/lib.rs
+assert_output_differs 'admin 源码变化应进入 admin 指纹' "$admin_fingerprint" web_inputs_fingerprint admin
+
 # 固定工具环境和 payload 完整性，让两种判定都以构建号和输入变化为准。
 verify_web_payload() { [[ $1 == "$surface" && $2 == "$stable_root" ]]; }
 dx_version=fixture
@@ -133,9 +144,15 @@ printf 'deep nested scratch\n' >"$fixture/web/public/deep/.tmp/scratch.js"
 printf 'style\n' >"$fixture/crates/auction-web-shared/style/base.css"
 printf 'asset\n' >"$fixture/crates/auction-web-shared/assets/shared.txt"
 printf 'lock\n' >"$fixture/mise.lock"
-mkdir -p "$fixture/ci/release"
+mkdir -p "$fixture/ci/release" "$fixture/ci/tools" "$fixture/.cargo"
 printf 'bundle\n' >"$fixture/ci/release/web-bundle.sh"
 printf 'identity\n' >"$fixture/ci/release/build-identity.sh"
+# 这些也在指纹闭包里；创建成真实文件，避免它们只以“缺失”标记参与比对。
+printf 'tree\n' >"$fixture/ci/release/web-dependency-tree.sh"
+printf 'rustup\n' >"$fixture/ci/tools/rustup.sh"
+printf 'cargo lock\n' >"$fixture/Cargo.lock"
+printf '[toolchain]\n' >"$fixture/rust-toolchain.toml"
+printf '[build]\n' >"$fixture/.cargo/config.toml"
 
 # path_fingerprint 的缺省口径不能变化；排除项必须同时从 scope 标记和目录遍历中消失。
 printf 'one\n' >>"$fixture/web/node_modules/pkg/index.js"
@@ -317,6 +334,24 @@ printf 'identity\n' >>"$fixture/ci/release/build-identity.sh"
 assert_output_differs '身份脚本变化应进入 Solid 指纹' "$solid_inputs" solid_inputs_fingerprint
 assert_output_differs '身份脚本变化应进入 Solid 指纹' "$solid_build_inputs" solid_build_inputs_fingerprint
 assert_output_differs '身份脚本变化应进入 Solid 指纹' "$solid_build_id_value" solid_build_id
+solid_inputs=$(solid_inputs_fingerprint)
+solid_build_inputs=$(solid_build_inputs_fingerprint)
+solid_build_id_value=$(solid_build_id)
+
+printf 'tree\n' >>"$fixture/ci/release/web-dependency-tree.sh"
+assert_output_differs '依赖树脚本变化应进入 Solid 指纹' "$solid_inputs" solid_inputs_fingerprint
+assert_output_differs '依赖树脚本变化应进入 Solid 指纹' "$solid_build_inputs" solid_build_inputs_fingerprint
+assert_output_differs '依赖树脚本变化应进入 Solid 指纹' "$solid_build_id_value" solid_build_id
+solid_inputs=$(solid_inputs_fingerprint)
+solid_build_inputs=$(solid_build_inputs_fingerprint)
+solid_build_id_value=$(solid_build_id)
+
+printf 'rustup\n' >>"$fixture/ci/tools/rustup.sh"
+# 工具配方只影响原生构建：Solid 页面由 bun/vite 产出，`web_inputs_fingerprint` 的 Solid 闭包
+# （ci/README「Solid 取 web/**…、mise.lock 和相关发布脚本」）不含 ci/tools/rustup.sh，
+# 因此共享构建号保持原值；要求它变化会让改 rustup 引导脚本也强制重建页面 payload。
+assert_output_differs '工具配方变化应进入原生构建输入' "$solid_build_inputs" solid_build_inputs_fingerprint
+assert_output_same '工具配方变化不应改变 Solid Web 构建号' "$solid_build_id_value" solid_build_id
 
 default_env=$(build_env_fingerprint)
 explicit_dioxus_env=$(env_fingerprint_for_stack dioxus)

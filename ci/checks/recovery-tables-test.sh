@@ -17,7 +17,10 @@ heading='## 寄售跨 breaking 迁移回退汇总核对'
 # 一致，避免提取规则把一条语句拆错或同名表重复创建时静默漏检。
 discover_tables() {
 	local root=$1 normalized matches statements tables unique
+	# 先去掉 SQL 注释与标识符引号：注释里的 CREATE TABLE 是幽灵，`public."consignment_x"`
+	# 又不会被裸标识符正则命中；两者都会让完整性核对失真。
 	normalized=$(cat "$root"/migrations/postgres/00013[4-7]_*.up.sql |
+		perl -0pe 's{/\*.*?\*/}{ }gs; s{--[^\n]*}{ }g; s/["`]//g' |
 		tr -s '[:space:]' ' ' | tr '[:upper:]' '[:lower:]') || fail '无法读取迁移文件'
 	matches=$(grep -oE 'create table (if not exists )?(public\.)?consignment_[a-z0-9_]+' <<<"$normalized") ||
 		matches=''
@@ -65,7 +68,11 @@ awk -v heading="$heading" '
 	skip && /^## / { skip = 0 }
 	!skip { print }
 ' ops/deploy/RECOVERY.md >"$fixture/ops/deploy/RECOVERY.md"
-[[ -n "$(missing_tables "$fixture")" ]] || fail '删去汇总节后核对仍通过'
+# 反例一：整节删除，发现的每个表都应报缺（只断言“非空”无法区分整节移除与部分提取损坏）。
+removed=$(missing_tables "$fixture")
+all_tables=$(discover_tables .) || exit 1
+[[ "$removed" == "$all_tables" ]] ||
+	fail "删去汇总节后应报出全部表：期望 $(tr '\n' ' ' <<<"$all_tables")，实际 $(tr '\n' ' ' <<<"$removed")"
 
 # 反例二：从发现结果取一个受害表，只在汇总节内删去它的行，应恰好报这一个表。
 victim_tables=$(discover_tables .) || exit 1

@@ -194,8 +194,9 @@ check_public_redaction() {
 	# 搜索根下的非 Markdown 文件与全仓 Markdown 分两次扫描，范围互不重叠；搜索根带 ./ 前缀，与其余扫描的输出路径一致。
 	# (?-u:\b) 按 ASCII 判定词边界：中文紧贴数字时 Unicode 词边界不成立，地址会漏检。
 	# Caddyfile 的 Cloudflare 回源网段是公开的固定配置，按文件豁免。
+	# 夹具与资产夹具都要扫：README 的 IPv4 口径同时覆盖 tests/fixtures/ 与 tests/assets-fixture/。
 	shopt -s nullglob
-	fixture_roots=(./{apps,crates}/*/tests/fixtures)
+	fixture_roots=(./{apps,crates}/*/tests/fixtures ./{apps,crates}/*/tests/assets-fixture)
 	roots+=("${fixture_roots[@]}")
 	shopt -u nullglob
 	ipv4='(?-u:\b)(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?-u:\b)'

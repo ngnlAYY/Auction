@@ -139,6 +139,19 @@ TS
 run_gate '模板插值里的调用与注释' 1 'web/shared/src/shared.ts:1: t("absent")' 'ghost'
 
 reset_fixture
+cat >"$fixture/crates/auction-web-public/src/lib.rs" <<'RUST'
+// 示例：t!("greet", extra: 1)
+const EXAMPLE: &str = "t!(\"greet\", extra: 1)";
+const RAW: &str = r#"t!("greet", extra: 1)"#;
+fn real() -> String { t!("greet", name: "Ada") }
+RUST
+run_gate 'Rust 注释与字面量里的 t! 不算调用' 0 'Fluent 平铺子集检查通过'
+
+reset_fixture
+printf '%s\n' 'fn label() -> String { t!("greet", extra: 1) }' >"$fixture/crates/auction-web-public/src/lib.rs"
+run_gate 'Rust 多传参数' 1 "crates/auction-web-public/src/lib.rs:1: t!(\"greet\") 调用传入的参数与译文需要的变量不一致：多出 \$extra"
+
+reset_fixture
 printf '%s\n' 't("greet");' >"$fixture/web/public/src/bad.tsx"
 run_gate 'TypeScript 少传参数' 1 "web/public/src/bad.tsx:1: t(\"greet\") 调用传入的参数与译文需要的变量不一致：缺少 \$name"
 

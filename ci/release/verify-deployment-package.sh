@@ -86,8 +86,11 @@ base=${package_archive%.tar.gz}
 [[ $base != "$package_archive" ]] || fail '归档必须使用 .tar.gz 后缀'
 [[ $base != *-dirty ]] || fail '拒绝部署带 -dirty 后缀的本地制品'
 [[ $base != *-candidate ]] || fail '拒绝部署候选制品'
-[[ $base =~ ^auction-rust-(.+)-([0-9a-f]{12})(-single)?$ ]] ||
-	fail "归档名不符合 auction-rust-<版本>-<提交前12位>[-single].tar.gz：$package_archive"
+# 与 apps/auction-cli 的 validate_package_name 一致：合并（-single）制品不可部署，
+# 校验器不能为它出具“校验通过”的回执。
+[[ $base != *-single ]] || fail '拒绝部署合并（-single）制品：部署路径只支持分体程序'
+[[ $base =~ ^auction-rust-(.+)-([0-9a-f]{12})$ ]] ||
+	fail "归档名不符合 auction-rust-<版本>-<提交前12位>.tar.gz：$package_archive"
 package_version=${BASH_REMATCH[1]}
 short_commit=${BASH_REMATCH[2]}
 
@@ -116,6 +119,12 @@ fi
 	cd "$package_dir"
 	sha256sum --check --strict SHA256SUMS >/dev/null
 ) || fail '外层 SHA256SUMS 校验失败'
+# 回执里的归档摘要必须取自已校验的 SHA256SUMS，而不是稍后重新计算：文件在校验后被替换时，
+# 重新计算的摘要会绑定未经核对的字节。写回执前会再次比对，覆盖 TOCTOU 窗口。
+archive_sha256=$(awk -v archive="$package_archive" '
+	index($0, "  ") == 65 && substr($0, 67) == archive { print substr($0, 1, 64); exit }
+' "$checksums")
+[[ $archive_sha256 =~ ^[0-9a-f]{64}$ ]] || fail '无法从外层 SHA256SUMS 读取归档摘要'
 
 temporary_root=$(mktemp -d)
 receipt_tmp=''
@@ -229,6 +238,20 @@ actual_files="$temporary_root/package.files"
 ) | LC_ALL=C sort >"$actual_files" || fail '无法列出包内普通文件'
 cmp -s "$temporary_root/manifest.sorted" "$actual_files" ||
 	fail 'RELEASE-MANIFEST.v1 的文件白名单与包内文件不一致'
+# 清单记录的权限必须与解出的实际权限一致：tar 会还原权限，只核对路径会让 setuid、
+# 组可写或可执行位随包分发，而清单仍然写着 644。
+awk '
+{
+	if ($0 == "files=") { in_files = 1; next }
+	if (!in_files || NF != 2) next
+	print $1 "\t" $2
+}' "$manifest" >"$temporary_root/manifest.modes" || fail '无法读取 RELEASE-MANIFEST.v1 的权限列'
+while IFS=$'\t' read -r declared_mode declared_path; do
+	actual_mode=$(stat -c '%a' -- "$package_root/$declared_path") ||
+		fail "无法读取包内文件权限：$declared_path"
+	((8#$actual_mode == 8#$declared_mode)) ||
+		fail "包内文件权限与清单不一致：$declared_path（清单 $declared_mode，实际 $actual_mode）"
+done <"$temporary_root/manifest.modes"
 checksum_files="$temporary_root/checksums.files"
 awk '
 {
@@ -362,7 +385,10 @@ else
 	printf '%s\n' '警告：已跳过 GitHub 来源证明校验（--offline）；仅用于离线核对，不能作为部署依据。' >&2
 fi
 
-archive_sha256=$(sha256sum "$archive" | awk '{print $1}')
+current_archive_sha256=$(sha256sum "$archive" | awk '{print $1}')
+# 归档在核对过程中被替换时，不能把未匹配外层 SHA256SUMS 的字节写进回执。
+[[ $current_archive_sha256 == "$archive_sha256" ]] ||
+	fail "归档在核对后发生变化：$current_archive_sha256 与外层 SHA256SUMS 的 $archive_sha256 不一致"
 if [[ -n $receipt ]]; then
 	# 回执只在全部核对通过后写出：先写同目录临时文件（0600），再用硬链接原子发布；
 	# 目标已存在时拒绝覆盖，进程中断只会留下临时文件而不会留下看似成功的半截回执。

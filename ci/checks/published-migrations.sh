@@ -6,14 +6,23 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
+workdir=$(mktemp -d)
+trap 'rm -rf -- "$workdir"' EXIT
+
 if [[ $(git rev-parse --is-shallow-repository 2>/dev/null || printf 'unknown') != false ]]; then
 	printf '%s\n' '已发布迁移检查需要完整 Git 历史与 tag；请先 git fetch --tags --unshallow。' >&2
 	exit 1
 fi
 
 # 只把 v<数字> 开头的 tag 视为发布版本；其他 tag（如临时标记）不定义已发布迁移集合。
+# 读完整 refname 再显式去掉 refs/tags/：%(refname:short) 在同名分支/tag 存在时会返回
+# tags/v1.4.0，看起来不以 v 开头，发布 tag 会被静默漏掉而失去保护。
+tag_list=$(git for-each-ref --format='%(refname)' refs/tags) || {
+	printf '%s\n' '无法枚举 Git tag；已发布迁移检查不能跳过。' >&2
+	exit 1
+}
 mapfile -t release_tags < <(
-	git for-each-ref --format='%(refname:short)' refs/tags |
+	printf '%s\n' "$tag_list" | sed 's|^refs/tags/||' |
 		grep -E '^v[0-9]' | LC_ALL=C sort || true
 )
 if [[ ${#release_tags[@]} -eq 0 ]]; then
@@ -32,8 +41,22 @@ for tag in "${release_tags[@]}"; do
 		failures=1
 		continue
 	fi
-	while IFS=$'\t' read -r metadata path; do
-		[[ -z ${path-} || $path != *.up.sql ]] && continue
+	listing="$workdir/ls-tree"
+	if ! git ls-tree -r -z "$tag" -- migrations/postgres >"$listing"; then
+		printf '%s: 无法读取发布 tag 的迁移目录（对象库损坏或抓取不完整）\n' "$tag" >&2
+		failures=1
+		continue
+	fi
+	# -z 用 NUL 分隔，路径不会被 C 风格引用；每条记录仍是 "<mode> <type> <object>\t<path>"。
+	while IFS= read -r -d '' record; do
+		metadata=${record%%$'\t'*}
+		path=${record#*$'\t'}
+		if [[ $path == "$record" ]]; then
+			printf '%s: 无法解析发布 tag 的迁移清单\n' "$tag" >&2
+			failures=1
+			continue
+		fi
+		[[ -z $path || $path != *.up.sql ]] && continue
 		base=${path##*/}
 		if [[ $base =~ ^([0-9]+)_ ]]; then
 			version=$((10#${BASH_REMATCH[1]}))
@@ -64,7 +87,7 @@ for tag in "${release_tags[@]}"; do
 			continue
 		fi
 		checked=$((checked + 1))
-	done < <(git ls-tree -r "$tag" -- migrations/postgres)
+	done <"$listing"
 done
 
 # 新增迁移只能追加在已发布最大编号之后：编号不大于该值的文件必须已随某个发布 tag 交付。
@@ -72,7 +95,12 @@ done
 for path in migrations/postgres/*.up.sql; do
 	[[ -f $path ]] || continue
 	base=${path##*/}
-	[[ $base =~ ^([0-9]+)_ ]] || continue
+	# 没有数字前缀的文件既不满足六位编号约定，也会绕过下面的顺序比较，必须失败而不是跳过。
+	if [[ ! $base =~ ^([0-9]+)_ ]]; then
+		printf '迁移文件名必须是六位编号：%s\n' "$path" >&2
+		failures=1
+		continue
+	fi
 	version=$((10#${BASH_REMATCH[1]}))
 	# SQLx 按前导数字解析版本；名称必须是六位编号，否则会绕过下面的顺序比较。
 	if [[ ! $base =~ ^[0-9]{6}_ ]]; then

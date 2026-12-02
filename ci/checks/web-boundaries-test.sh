@@ -50,13 +50,22 @@ JSON
 }
 
 test_failed=0
+# 每个用例的临时仓库都登记下来，由 EXIT trap 统一清理：用例中途失败或收到信号时也不残留。
+fixtures=()
+cleanup_fixtures() {
+	local directory
+	for directory in "${fixtures[@]}"; do
+		rm -rf -- "$directory"
+	done
+}
+trap cleanup_fixtures EXIT
 check_fixture() {
 	local name=$1
 	local expected_status=$2
 	local expected_diagnostic=$3
 	local file=$4
 	local fixture status=0 diagnostic path
-	fixture=$(mktemp -d)
+	fixture=$(mktemp -d); fixtures+=("$fixture")
 	create_fixture "$fixture"
 	path="$fixture/$file"
 	mkdir -p "$(dirname "$path")"
@@ -82,7 +91,7 @@ check_config_failure() {
 	local name=$1
 	local expected_text=$2
 	local fixture status=0 diagnostic
-	fixture=$(mktemp -d)
+	fixture=$(mktemp -d); fixtures+=("$fixture")
 	create_fixture "$fixture"
 	printf '%s' "$3" >"$fixture/web/tsconfig.base.json"
 	diagnostic=$( (cd "$fixture" && bun --no-install "$checker" "$fixture") 2>&1 ) || status=$?
@@ -299,7 +308,7 @@ TS
 
 check_child_paths_failure() {
 	local name=$1 fixture status=0 diagnostic
-	fixture=$(mktemp -d)
+	fixture=$(mktemp -d); fixtures+=("$fixture")
 	create_fixture "$fixture"
 	cat >"$fixture/web/public/tsconfig.json" <<'JSON'
 {
@@ -321,7 +330,7 @@ JSON
 
 check_source_symlink_failure() {
 	local name=$1 fixture status=0 diagnostic
-	fixture=$(mktemp -d)
+	fixture=$(mktemp -d); fixtures+=("$fixture")
 	create_fixture "$fixture"
 	ln -s ../../shared/src "$fixture/web/public/src/linked"
 	diagnostic=$( (cd "$fixture" && bun --no-install "$checker" "$fixture") 2>&1 ) || status=$?
@@ -335,7 +344,7 @@ check_source_symlink_failure() {
 
 check_target_symlink_violation() {
 	local name=$1 fixture status=0 diagnostic
-	fixture=$(mktemp -d)
+	fixture=$(mktemp -d); fixtures+=("$fixture")
 	create_fixture "$fixture"
 	printf '%s\n' "/* admin asset */" >"$fixture/crates/auction-web-admin/assets/admin.css"
 	ln -s ../../auction-web-admin/assets "$fixture/crates/auction-web-shared/style/linked"
@@ -353,7 +362,7 @@ TS
 
 check_extended_paths_failure() {
 	local name=$1 fixture status=0 diagnostic
-	fixture=$(mktemp -d)
+	fixture=$(mktemp -d); fixtures+=("$fixture")
 	create_fixture "$fixture"
 	cat >"$fixture/web/shared-aliases.json" <<'JSON'
 {
@@ -406,7 +415,7 @@ check_config_failure config-multiple-candidate "别名登记与检查器不一�
 
 check_package_failure() {
 	local name=$1 fixture status=0 diagnostic
-	fixture=$(mktemp -d)
+	fixture=$(mktemp -d); fixtures+=("$fixture")
 	create_fixture "$fixture"
 	printf '%s' '{' >"$fixture/web/package.json"
 	diagnostic=$( (cd "$fixture" && bun --no-install "$checker" "$fixture") 2>&1 ) || status=$?
@@ -422,7 +431,7 @@ check_package_failure config-broken-package-json
 
 check_scan_failure() {
 	local name=$1 expected_text=$2 remove_source=$3 fixture status=0 diagnostic
-	fixture=$(mktemp -d)
+	fixture=$(mktemp -d); fixtures+=("$fixture")
 	create_fixture "$fixture"
 	if [[ "$remove_source" == "empty" ]]; then
 		find "$fixture/web" -type f -path '*/src/*' -delete
@@ -443,7 +452,7 @@ check_scan_failure unreadable-source "无法读取源码目录" missing
 
 check_impl_load_failure() {
 	local name=$1 fixture status=0 diagnostic
-	fixture=$(mktemp -d)
+	fixture=$(mktemp -d); fixtures+=("$fixture")
 	mkdir -p "$fixture/tooling"
 	cp "$checker" "$fixture/tooling/check-boundaries.ts"
 	cat >"$fixture/tooling/check-boundaries-impl.ts" <<'TS'
@@ -480,9 +489,9 @@ check_web_dependency_guard() {
 	rm -rf -- "$fixture"
 }
 
-fixture=$(mktemp -d)
+fixture=$(mktemp -d); fixtures+=("$fixture")
 check_web_dependency_guard missing-tsc biome "$fixture"
-fixture=$(mktemp -d)
+fixture=$(mktemp -d); fixtures+=("$fixture")
 check_web_dependency_guard missing-biome tsc "$fixture"
 
 check_web_dependency_directory_guard() {
@@ -500,7 +509,7 @@ check_web_dependency_directory_guard() {
 	rm -rf -- "$fixture"
 }
 
-fixture=$(mktemp -d)
+fixture=$(mktemp -d); fixtures+=("$fixture")
 check_web_dependency_directory_guard directory-tsc "$fixture"
 
 ((test_failed == 0)) || exit 1

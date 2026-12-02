@@ -343,6 +343,9 @@ unsupported=$fixture/unsupported
 make_bundle_fixture "$unsupported"
 sed -i 's/public:dioxus | public:solid | admin:dioxus | admin:solid/public:dioxus | public:solid | admin:dioxus/' \
 	"$unsupported/ci/release/web-bundle.sh"
+# 改写必须可验证：上游格式变化会让 sed 静默变成空操作，用例随即测错对象。
+grep -Fq 'public:dioxus | public:solid | admin:dioxus)' "$unsupported/ci/release/web-bundle.sh" ||
+	fail '未支持组合夹具的 sed 未生效'
 for surface in public admin; do
 	mkdir -p "$unsupported/target/web/$surface" \
 		"$unsupported/target/dx/build/auction-web-$surface/web"
@@ -621,6 +624,9 @@ make_reuse_release_fixture() {
 		done = 1
 	}
 	{ print }' ci/release/release.sh >"$directory/ci/release/release.sh"
+	# 注入必须可验证：锚点改名或格式变化会让 awk 静默写出未修改的 release.sh。
+	grep -Fq 'verify_surface_size_budget() { :; }' "$directory/ci/release/release.sh" ||
+		fail '复用夹具的 awk 注入未生效'
 	cp ci/release/build-identity.sh ci/release/web-stack.sh "$directory/ci/release/"
 	cat >>"$directory/ci/release/build-identity.sh" <<'FIXTURE'
 configure_build_tools() { :; }
@@ -857,6 +863,7 @@ write_dependencies_case() {
 		}
 		sha256_file() {
 			if [[ "$sha_failure" == true && "$1" == web/bun.lock ]]; then
+				printf 'stub: bun.lock 摘要失败\n' >&2
 				return 1
 			fi
 			printf '%064d\n' 1
@@ -864,16 +871,32 @@ write_dependencies_case() {
 		cargo() { printf 'fixture-crate v1\n'; }
 		write_dependencies "$destination" 0000000000000000000000000000000000000000 1700000000 clean \
 			"$(printf '%064d' 2)" 9.9.9
-	) >/dev/null 2>&1
+	)
 }
-if write_dependencies_case "$fixture/deps-sha" "$fixture/deps-sha/DEPENDENCIES.md" true false; then
+# 失败用例必须保留诊断：awk 切出的函数一旦损坏（缺少辅助函数、语法错误、花括号截断），
+# 子 shell 也会失败；只断言“非零退出”会让这类损坏看起来像被测行为。
+if diagnostic=$(write_dependencies_case "$fixture/deps-sha" "$fixture/deps-sha/DEPENDENCIES.md" true false 2>&1); then
 	fail 'bun.lock 摘要失败时依赖清单不应成功'
 fi
+[[ $diagnostic == *'stub: bun.lock 摘要失败'* ]] ||
+	fail "摘要失败用例未走到 bun.lock 摘要读取：$diagnostic"
 [[ ! -e "$fixture/deps-sha/DEPENDENCIES.md" ]] || fail 'bun.lock 摘要失败时写出了依赖清单'
-if write_dependencies_case "$fixture/deps-version" "$fixture/deps-version/DEPENDENCIES.md" false true; then
+if diagnostic=$(write_dependencies_case "$fixture/deps-version" "$fixture/deps-version/DEPENDENCIES.md" false true 2>&1); then
 	fail 'bun 版本为空时依赖清单不应成功'
 fi
+[[ $diagnostic == *'无法读取 web/bun.lock 摘要或 bun 版本'* ]] ||
+	fail "bun 版本为空时缺少明确诊断：$diagnostic"
 [[ ! -e "$fixture/deps-version/DEPENDENCIES.md" ]] || fail 'bun 版本为空时写出了依赖清单'
+# 正例证明切出的函数确实能写出 DEPENDENCIES.md，排除“两个失败用例都因提取损坏而通过”。
+if diagnostic=$(write_dependencies_case "$fixture/deps-ok" "$fixture/deps-ok/DEPENDENCIES.md" false false 2>&1); then :
+else
+	fail "依赖清单正例应成功：$diagnostic"
+fi
+[[ -s "$fixture/deps-ok/DEPENDENCIES.md" ]] || fail '依赖清单正例没有写出文件'
+grep -Fq '## Cargo 解析依赖' "$fixture/deps-ok/DEPENDENCIES.md" ||
+	fail '依赖清单正例缺少 Cargo 依赖段落'
+grep -Fq 'fixture-crate v1' "$fixture/deps-ok/DEPENDENCIES.md" ||
+	fail '依赖清单正例没有记录 cargo tree 输出'
 
 for key in \
 	solid_public_initial_js_baseline_bytes \

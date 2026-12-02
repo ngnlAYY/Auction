@@ -57,7 +57,10 @@ reject_mirror() {
 
 reject_mirror "$typescript" 'TypeScript 删项' '必须逐项同序' "/\"$first\",/d"
 reject_mirror "$typescript" 'TypeScript 增项' '必须逐项同序' "/\"$first\",/a\\  \"operations.test.added\","
-reject_mirror "$typescript" 'TypeScript 换序' '必须逐项同序' "s/$first/$second/; t; s/$second/$first/"
+# 真正的换序：先用占位符把一项取出，再对调两项；`s/a/b/; t; s/b/a/` 在第一次替换成功后
+# 会跳到脚本末尾，实际只得到重复项而不是换序。
+reject_mirror "$typescript" 'TypeScript 换序' '必须逐项同序' \
+	"s/$first/__HOT_FIELD_SWAP__/; s/$second/$first/; s/__HOT_FIELD_SWAP__/$second/"
 reject_mirror "$typescript" 'TypeScript 改名' '必须逐项同序' "s/$first/operations.test.renamed/"
 reject_mirror "$typescript" 'TypeScript 注释掉一项' '必须逐项同序' "/\"$first\",/s|^|// |"
 reject_mirror "$typescript" 'TypeScript 使用展开项' "$literal_error" "/\"$first\",/a\\  ...EXTRA_HOT_FIELDS,"

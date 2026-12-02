@@ -96,6 +96,13 @@ web_stack_payload_paths() {
 # 同名异字节、符号链接、特殊文件与非 0644 文件都拒绝。
 web_stack_verify_tree() {
 	local root=$1 sha_file=$2 expected actual
+	# 函数契约不要求绝对路径，而下面的 sha256sum 在 $root 内执行；先固定绝对路径，
+	# 让 `cd` 不能把相对路径重新解释到别处。
+	sha_file=$(realpath -m -- "$sha_file") || {
+		printf '无法解析页面摘要清单路径：%s\n' "$sha_file" >&2
+		return 1
+	}
+	[[ -n $sha_file ]] || return 1
 	expected=$(web_stack_payload_paths "$sha_file") || return 1
 	if [[ ! -d $root || -L $root ]]; then
 		printf '页面导出目录缺失：%s\n' "$root" >&2

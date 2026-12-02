@@ -76,10 +76,13 @@ for directory in "$runtime_directory" "$runtime_parent/build" "$runtime_parent/c
 done
 unset BLAZE_HOME RA_JIT_HOME BLAZE_REMOTE RA_JIT_REMOTE
 # 目标、档位与 flags 只由本入口决定；继承的同名环境变量会绕过上面的命令行拒绝。
+# 编译器的替身（RUSTC/RUSTDOC、CARGO_BUILD_RUSTC*）与按 triple 的 flags 同样会改变产物，
+# 一并清除；CARGO_TARGET_* 也会命中 CARGO_TARGET_DIR，但紧接着会重新导出本入口的隔离目录。
 while IFS= read -r variable; do
 	case "$variable" in
-	CARGO_BUILD_TARGET* | CARGO_PROFILE_* | CARGO_ENCODED_RUSTFLAGS | CARGO_BUILD_RUSTFLAGS | \
-		CARGO_BUILD_RUSTDOCFLAGS | RUSTFLAGS | RUSTDOCFLAGS) unset "$variable" ;;
+	CARGO_BUILD_TARGET* | CARGO_PROFILE_* | CARGO_ENCODED_RUSTFLAGS | CARGO_ENCODED_RUSTDOCFLAGS | \
+		CARGO_BUILD_RUSTFLAGS | CARGO_BUILD_RUSTDOCFLAGS | CARGO_BUILD_RUSTC* | \
+		CARGO_TARGET_* | RUSTFLAGS | RUSTDOCFLAGS | RUSTC | RUSTDOC) unset "$variable" ;;
 	esac
 done < <(compgen -e)
 export XDG_RUNTIME_DIR="$runtime_directory"

@@ -22,7 +22,7 @@ use open qw(:std :encoding(UTF-8));
 use FindBin qw($Bin);
 use lib $Bin;
 use I18nFluent qw(message_line message_variables split_lines);
-use I18nSource qw(parse_typescript);
+use I18nSource qw(parse_typescript rust_protected_ranges);
 
 my ($base, @locales) = @ARGV;
 die "用法：i18n-placeholders.pl <en.ftl> <locale.ftl>...\n" unless defined $base && @locales;
@@ -125,10 +125,20 @@ while (my $path = <STDIN>) {
     if ($path =~ /\.rs$/) {
         my $scan = $source;
         my ($line, $previous) = (1, 0);
+        # 注释与字面量里的 `t!(` 只是文本；与缺键检查同一口径，先取这些区间再判断候选调用点。
+        my @protected = rust_protected_ranges($source);
+        my $protected_index = 0;
 #line 125
         while ($source =~ /\bt!\(/g) {
+            my $start = pos($source) - 4;
+            while ($protected_index < @protected && $protected[$protected_index][1] <= $start) {
+                $protected_index++;
+            }
+            next if $protected_index < @protected && $protected[$protected_index][0] <= $start;
             my @arguments = argument_list(\$scan, pos $source) or next;
-            my ($key) = $arguments[0] =~ /^\s*"([A-Za-z0-9_-]+)"\s*$/ or next;
+            # 键与缺键检查同一口径：普通字符串与原始字符串都算字面量键。
+            $arguments[0] =~ /^\s*(?:"([A-Za-z0-9_-]+)"|r\#*"([A-Za-z0-9_-]+)"\#*)\s*$/ or next;
+            my $key = $1 // $2;
             next unless exists $expected->{$key};
             my %provided;
             for my $argument (@arguments[1 .. $#arguments]) {

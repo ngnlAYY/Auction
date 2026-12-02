@@ -30,10 +30,10 @@ my $non_code = qr{
 my @service_apps = qw(server worker admin-api public-api);
 my $service_app = qr{^apps/auction-(server|worker|admin-api|public-api)/src/};
 # 截止位置在掩码文本上匹配：注释或字面量里的同形文本已换成空白，不会提前截止；cfg 与 mod
-# 之间可隔属性、注释行或空行。
+# 之间可隔属性、注释行或空行，也允许写在同一行；读入时先把 CRLF 归一为 LF。
 my $inline_test = qr{
-    ^\#\[cfg\(test\)\][ \t]*\n
-    (?:[ \t]*\n|[ \t]*\#[^\n]*\][ \t]*\n)*
+    ^\#\[cfg\(test\)\][ \t]*
+    (?:\r?\n[ \t]*|[ \t]*\#[^\n]*\][ \t]*)*
     [ \t]*(?:pub(?:\([^)]*\))?\s+)?mod\s+(?:r\#)?\w+\s*\{
 }xm;
 # 注释与字符字面量换成空白；字符串换成带序号的占位符，正文另存，只在消息位置取出判定。
@@ -131,6 +131,8 @@ die "计数棘轮：未找到 Rust 源码\n" unless @files;
 for my $file (@files) {
     open my $source, '<', $file or die "$file: $!\n";
     my $code = do { local $/; <$source> };
+    # 与 source-layout.pl 同一读入口径：CRLF 先归一，内联测试截止与计数都不受行尾影响。
+    $code =~ s/\r\n/\n/g;
     if ($file =~ $service_app && $file !~ /tests\.rs$/) {
         $service_files{$1}++;
         $counts{'service-apps:english_message'} += english_messages($code);

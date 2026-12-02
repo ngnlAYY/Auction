@@ -8,11 +8,12 @@
 
 `mise run gate-self-test`（等价于 `bash ci/checks/check.sh gate-self-test`）离线依次运行 `ci/checks/*-test.sh`，遇到失败即报告脚本名和退出码。`all` 与 `mise run verify` 仍只执行静态检查。运行前用 `mise run web-prepare` 准备 Web 依赖。自测使用可写的临时目录、Bash、Git、Perl、brotli、Rust、rg、Bun 和 mise 管理的 Dioxus 发布工具。详见[发布工具说明](../tools/README.md#发布构建如何取用工具)。
 
-以下三个自测没有对应的 `check.sh` 门禁项，只经门禁自测运行；其余自测随下文各门禁项列出：
+以下四个自测没有对应的 `check.sh` 门禁项，只经门禁自测运行；其余自测随下文各门禁项列出：
 
 - `bash ci/checks/recovery-tables-test.sh`：核对 [ops/deploy/RECOVERY.md](../../ops/deploy/RECOVERY.md) 的“寄售跨 breaking 迁移回退汇总核对”一节覆盖迁移 000134–000137 新增的每个 `consignment_*` 表，并在临时副本中删去该节或一个表名，确认核对失败。
 - `bash ci/checks/release-formal-test.sh`：正式发行双 Solid 的四类调用身份（正式 tag push、tag 上手动候选、分支候选、只读查询）、正式身份断言的反例，以及 `docs/WEB-STACK.v1` 与页面导出树的装包、核对与拒绝；全部在临时目录与环境变量夹具中运行，不联网、不构建。
 - `bash ci/checks/consignment-release-features-test.sh`：发布配方拒绝寄售预览 feature，覆盖两种技术栈下的仓库配方及临时注入的分体、合并配方。
+- `bash ci/checks/dependency-cadence-test.sh`：依赖升级日历的日期逻辑（退出码契约、UTC 日期回滚、周一至周五窗口、冻结区间、逾期与提前 14 天/进行中的提醒边界）。
 
 ## 热字段镜像
 
@@ -30,7 +31,7 @@ bash ci/checks/check.sh equipment-contract
 bash ci/checks/equipment-contract-test.sh
 ```
 
-装备解析诊断原因由应用层闭集、迁移中的 SQL 约束与 Admin 两套实现共同维护。Rust Admin 解码 `crates/auction-web-admin/src/api/mail.rs`，Solid Admin 解码 `web/admin/src/api/mail-response.ts`；两边的诊断说明分别在 `crates/auction-web-admin/src/surface/mail/messages.rs` 与 `web/admin/src/surface/mail/messages.ts`，并共同引用 `crates/auction-web-admin/i18n` 中五种语言的译文键。门禁分别在两个 `parse/protocol_drift` 解码分支提取原因字符串并核对闭集，以原因码为键逐项比较两套文案映射，再检查五种语言的译文。独立自测覆盖 TypeScript 解码和文案缺项、两个原因互换译文键与单种语言缺失译文。
+装备解析诊断原因由应用层闭集、迁移中的 SQL 约束与 Admin 两套实现共同维护。Rust Admin 解码 `crates/auction-web-admin/src/api/mail.rs`，Solid Admin 解码 `web/admin/src/api/mail-response.ts`；两边的诊断说明分别在 `crates/auction-web-admin/src/surface/mail/messages.rs` 与 `web/admin/src/surface/mail/messages.ts`，并共同引用 `crates/auction-web-admin/i18n` 中五种语言的译文键。门禁分别在两个 `parse/protocol_drift` 解码分支提取原因字符串并核对闭集，以原因码为键逐项比较两套文案映射，再检查五种语言的译文。独立自测覆盖 TypeScript 解码和文案缺项、两个原因互换译文键、单种语言缺失译文、原因枚举/反向映射/重复项、Rust Admin 诊断说明缺项、数据库诊断原因闭集，以及闭集约束被后续迁移删除或完全缺失。
 
 ## 公开仓库脱敏
 
@@ -65,7 +66,7 @@ bash ci/checks/check.sh published-migrations
 bash ci/checks/published-migrations-test.sh
 ```
 
-[ci/checks/published-migrations.sh](published-migrations.sh) 把每个 `v<数字>` 发布 tag 视为已发布版本，读取该 tag 的 `migrations/postgres/*.up.sql`，要求当前工作树中同一路径仍然是普通文件、且字节内容与 tag 中的 Git blob 完全一致。修改、重命名或删除任一已发布迁移都会失败。新迁移只能追加在已发布最大编号之后：编号不大于该值的文件必须是某个 tag 中已存在的同一路径，否则失败——SQLx 会按编号顺序把这种文件插到历史中间执行，已升级的库不会重放它。检查只比较 Git 对象与工作树，不执行 SQL、不联网，也不修改 tag；[ci/checks/published-migrations-test.sh](published-migrations-test.sh) 在临时 Git 仓库里用真实 tag 覆盖上述通过与拒绝用例。
+[ci/checks/published-migrations.sh](published-migrations.sh) 把每个 `v<数字>` 发布 tag 视为已发布版本，读取该 tag 的 `migrations/postgres/*.up.sql`，要求当前工作树中同一路径仍然是普通文件、且字节内容与 tag 中的 Git blob 完全一致。修改、重命名或删除任一已发布迁移都会失败。新迁移只能追加在已发布最大编号之后：编号不大于该值的文件必须是某个 tag 中已存在的同一路径，否则失败——SQLx 会按编号顺序把这种文件插到历史中间执行，已升级的库不会重放它。检查只比较 Git 对象与工作树，不执行 SQL、不联网，也不修改 tag；[ci/checks/published-migrations-test.sh](published-migrations-test.sh) 在临时 Git 仓库里用真实 tag 覆盖上述通过与拒绝用例；fixture 与 git 调用隔离用户/系统级配置，并覆盖无发布 tag、非 `v<数字>` tag、annotated tag、六位编号与浅克隆守卫。
 
 为实现失败关闭，检查拒绝浅克隆：`git rev-parse --is-shallow-repository` 必须为 `false`，CI 的 `docs` 作业因此使用 `fetch-depth: 0`。本地缺少 tag 时先执行 `git fetch --tags`；没有发布 tag 时输出“仅有未发布的迁移”并通过。发布工作流的 `guard` 作业在构建前独立运行这一检查。
 
@@ -139,7 +140,7 @@ bash ci/checks/i18n-test.sh
 
 - 缺键：[`i18n-referenced-keys.pl`](i18n-referenced-keys.pl) 要求字面量键调用 `t!("…")` 与 `t("…")`（单引号、双引号或无插值模板字面量）指向当前 surface 的键。TypeScript 先从词法上去掉注释，跳过字符串与模板字面量的正文；模板插值 `${…}` 里的代码仍继续扫描，再提取调用。`t` 可以来自导入、解构或函数参数。非字面量键与 Rust 的现口径一样跳过，由闭集映射与字符串字面量可达性兜底。共享层的测试夹具含有不属于任何 surface 的假键，因此共享层以 `--skip-tests` 调用：跳过 `*.test.ts(x)`、独立的 Rust `tests.rs` / `tests/` 测试模块，并只去掉 Rust 文件里顶层 `#[cfg(test)] mod … { … }` 自身的范围，保留模块之后的代码与原始行号；surface 自身的测试源码仍全部扫描。
 - 未引用键：[`i18n-unused-keys.pl`](i18n-unused-keys.pl) 要求 `en.ftl` 的每个键在同一 surface 的 Rust 或 TypeScript 源码字符串字面量中可达；两套实现任一处引用即可，设置表单的 `{id}-help` 拼接规则照旧。
-- 变量与参数：[`i18n-placeholders.pl`](i18n-placeholders.pl) 先要求同一个键在五种语言里引用的变量集合完全相同（诊断带语言文件与行号），再核对字面量键调用传入的参数集合：少传与多传都报。变量只从 `{ $变量 }` 收集，`{"$USD"}` 是字符串字面量而不是变量。TypeScript 的完整形态只有 `t(键)` 与 `t(键, { 名字: 值, 简写名, … })`（允许尾逗号与换行）；对象里出现展开属性、计算属性名、第二实参不是对象字面量、第二实参为空或还有第三实参时，报“调用形态无法静态核对”并给出行号，不再跳过。
+- 变量与参数：[`i18n-placeholders.pl`](i18n-placeholders.pl) 先要求同一个键在五种语言里引用的变量集合完全相同（诊断带语言文件与行号），再核对字面量键调用传入的参数集合：少传与多传都报。变量只从 `{ $变量 }` 收集，`{"$USD"}` 是字符串字面量而不是变量。Rust 侧先按 [`I18nSource.pm`](I18nSource.pm) 的词法区间排除注释、字符与原始/普通字符串，注释或字面量里的 `t!(` 只是文本，不算调用。TypeScript 的完整形态只有 `t(键)` 与 `t(键, { 名字: 值, 简写名, … })`（允许尾逗号与换行）；对象里出现展开属性、计算属性名、第二实参不是对象字面量、第二实参为空或还有第三实参时，报“调用形态无法静态核对”并给出行号，不再跳过。
 - 平铺子集：[`i18n-flat-subset.pl`](i18n-flat-subset.pl) 要求每条消息是单行的 `键 = 文本`；占位只允许 `{ $变量 }` 与 `{"…"}`（含 `\\`、`\"`、`\uXXXX`、`\UXXXXXX` 转义）。续行、选择表达式、属性、术语定义与引用、消息引用、函数调用、裸右花括号和空正文按文件与行号报错；注释行与空行跳过。分行与加载器一致：LF、CRLF、裸 CR 都是换行，U+2028/U+2029 留在行内并报错。这份子集必须与 [`web/shared/src/ui/i18n/resource.ts`](../../web/shared/src/ui/i18n/resource.ts) 的加载器同步；扩展加载器语法时也要扩展本检查。两边共用 [`i18n-subset-samples.json`](i18n-subset-samples.json) 的边界样本，加载器一侧由 `web/shared/src/ui/i18n/resource-subset.test.ts` 读取。`ci/checks/i18n-test.sh` 在临时仓库骨架上运行真实的 `bash ci/checks/check.sh i18n`，覆盖共享层错误、缺失目录、枚举失败与各反例的文件行号。
 
 `ci/checks/i18n-test.sh` 用临时目录为上述每一项跑正例与反例，并核对诊断中的文件与行号。它还直接核对 TypeScript 解析的调用、字面量、字符坐标及畸形输入。改动检查器或 `check.sh` 的 `i18n` 项后运行该自测。`check.sh` 的 `i18n` 项接受 `AUCTION_I18N_ROOT` 指向另一份仓库根，默认使用当前仓库。自测用它把真实入口指向临时骨架。
@@ -254,7 +255,7 @@ Markdown 同页与跨页锚点按 GitHub 标题规则生成：ATX（`#`）或 Se
 bash ci/checks/check.sh port-coverage   # 输出覆盖率与未覆盖方法清单
 ```
 
-[ci/checks/port-coverage.pl](port-coverage.pl) 用于统计存储端口方法覆盖率：在 `crates/auction-storage/src` 中找出所有 `impl <端口 trait> for Database*` 实现块（跳过测试模块），取块顶层的 `fn` 名作为方法总数；再在 `crates/auction-storage/tests/postgres/` 中按方法名查找调用（`.name(` 或 `::name(`），出现即计为覆盖。注释与字符串字面量在匹配前去除。
+[ci/checks/port-coverage.pl](port-coverage.pl) 用于统计存储端口方法覆盖率：在 `crates/auction-storage/src` 中找出所有 `impl <端口 trait> for Database*` 实现块（跳过测试模块），取块顶层的 `fn` 名，按 trait、实现者与方法计为一条；再在 `crates/auction-storage/tests/postgres/` 中按方法名查找调用（`.name(` 或 `::name(`），出现即计为覆盖。注释与字符串字面量在匹配前去除。
 
 口径是近似上界：同名方法会被一并计为覆盖，且只说明方法至少被调用过一次，不说明分支或失败路径已被覆盖。报告只输出、不作门禁，不会让任何命令失败；用于观察扩展进度并挑选下一批待补的端口。
 
@@ -262,11 +263,12 @@ bash ci/checks/check.sh port-coverage   # 输出覆盖率与未覆盖方法清�
 
 ```bash
 perl ci/checks/dependency-cadence.pl [--today YYYY-MM-DD] [--file 日历路径]
+bash ci/checks/dependency-cadence-test.sh
 ```
 
 [dependency-cadence.pl](dependency-cadence.pl) 读取 [ops/dependencies/upgrade-windows.json](../../ops/dependencies/upgrade-windows.json)，离线校验季度窗口日历：`version`、`lead_days`、窗口 ID 与状态闭集、UTC 日期合法性、季度连续、默认“第二个周一至周五”形态（顺延须填 `shifted_reason`）、与冻结区间不重叠，并要求始终存在下一次 `scheduled` 窗口。窗口已逾期仍为 `scheduled`、日历结构损坏或缺少下一次窗口时退出 1；提前 14 天或窗口进行中只输出 warning。成功时输出窗口表与门禁提示，供 CI 作业摘要使用。
 
-本检查刻意不加入 `all` 与 `mise run verify`：日历逾期不应阻塞无关的 PR。它由[.github/workflows/dependency-cadence.yml](../../.github/workflows/dependency-cadence.yml)每周一 **05:07 UTC** 定时运行，规则见[ops/dependencies.md](../../ops/dependencies.md)。脚本只依赖 Perl 核心模块（`JSON::PP`、`Time::Local`），不联网、不修改文件、不创建 issue。
+本检查刻意不加入 `all` 与 `mise run verify`：日历逾期不应阻塞无关的 PR。它由[.github/workflows/dependency-cadence.yml](../../.github/workflows/dependency-cadence.yml)每周一 **05:07 UTC** 定时运行，规则见[ops/dependencies.md](../../ops/dependencies.md)。脚本只依赖 Perl 核心模块（`JSON::PP`、`Time::Local`），不联网、不修改文件、不创建 issue。独立自测用临时日历覆盖上述退出码契约与提醒边界。
 
 ## 每周依赖审计
 

@@ -2,9 +2,13 @@
 # shellcheck disable=SC1091,SC2030,SC2031,SC2034
 # 验证正式发行改为双 Solid：四类调用身份（正式 tag push、tag 手工候选、分支候选、只读查询）、
 # 正式身份断言的反例，以及 docs/WEB-STACK.v1 与页面导出树的装包、核对与拒绝。
-# 全部在临时目录与环境变量夹具中运行：不联网、不构建、不连接任何账号。
+# 除只读的 source-fingerprint 外，全部在临时目录与环境变量夹具中运行：不联网、不构建、
+# 不连接任何账号；source-fingerprint 需要本机已运行 mise install 准备工具链。
 
 set -euo pipefail
+# 夹具按清单声明 644/755 生成文件；正式装包以 install -m 显式设权限，这里固定 umask，
+# 避免调用者的 umask（如 0002）产出 664 文件，被部署校验的权限核对误判。
+umask 022
 cd "$(dirname "$0")/../.."
 repository_root=$PWD
 unset AUCTION_WEB_STACK GITHUB_ACTIONS GITHUB_EVENT_NAME GITHUB_REF_TYPE GITHUB_REF_NAME \
@@ -159,18 +163,34 @@ assert_no_side_effects '来源不是 release.yml'
 # 正式 + 双 Solid 通过身份守卫，随后才在后续步骤（工具与制品核对）失败，失败原因不是身份。
 output=$(run_release "${release_env[@]}" AUCTION_WEB_STACK=solid bash ci/release/release.sh package --allow-dirty) &&
 	fail '夹具没有工具与构建制品，装包本应在身份守卫之后失败'
-[[ $output != *'正式发行必须'* && $output != *'必须由 release.yml'* && -n $output ]] || fail "正式双 Solid 应越过身份守卫：$output"
+# 只断言“不含身份短语”会被任何紧随其后的无关中止满足；这里要求工具解析阶段的诊断。该阶段的
+# 具体消息取决于本机工具链与夹具替身（工具未安装，或替身 mktemp 让身份清单无法创建），
+# 两者都以“发布工具”标明阶段。
+[[ $output == *'发布工具'* && $output != *'正式发行必须'* && $output != *'必须由 release.yml'* ]] ||
+	fail "正式双 Solid 应在工具解析阶段失败，而不是身份守卫：$output"
 
 # 只读入口对 Solid、dioxus 与正式环境照常运行，且不写制品。
-# 夹具里的 mktemp 等替身会让指纹计算失败，这里换回真实工具。
+# 夹具里的 mktemp 等替身会让指纹计算失败，这里换回真实工具。source-fingerprint 只读，但会
+# 走真实的 configure_build_tools，需要本机已运行 mise install；缺失时给出明确前置条件。
 rm -rf "$release_fixture/target/dist/tmp" "$release_fixture/target/dist/.locks" "$release_fixture/tools.log"
 real_path=$PATH
 for stack in dioxus solid; do
-	run_release "${release_env[@]}" "PATH=$real_path" AUCTION_WEB_STACK=$stack bash ci/release/release.sh web-feature public >/dev/null ||
+	case $stack in
+	dioxus) expected_feature=web-embed ;;
+	solid) expected_feature=web-solid ;;
+	esac
+	feature=$(run_release "${release_env[@]}" "PATH=$real_path" AUCTION_WEB_STACK=$stack \
+		bash ci/release/release.sh web-feature public) ||
 		fail "只读入口 web-feature 在 $stack 正式环境下应可运行"
-	# 指纹需要仓库自己的 mise 工具选择，直接在本仓库（只读）运行。
-	env "${formal_env[@]}" AUCTION_WEB_STACK=$stack bash ci/release/release.sh source-fingerprint >/dev/null ||
-		fail "只读入口 source-fingerprint 在 $stack 正式环境下应可运行"
+	[[ $feature == "$expected_feature" ]] ||
+		fail "web-feature 在 $stack 下应为 $expected_feature，实际为 $feature"
+	# 指纹需要仓库自己的 mise 工具选择，直接在本仓库（只读）运行；未 mise install 时
+	# 明确说明前置条件，避免把“工具链缺失”误报成产品回归。
+	if ! env "${formal_env[@]}" AUCTION_WEB_STACK=$stack bash ci/release/release.sh source-fingerprint \
+		>/dev/null 2>"$fixture/source-fingerprint.err"; then
+		cat "$fixture/source-fingerprint.err" >&2
+		fail "只读入口 source-fingerprint 在 $stack 正式环境下应可运行；若本机尚未运行 mise install，请先准备固定工具链"
+	fi
 done
 output=$(run_release "${release_env[@]}" "PATH=$real_path" AUCTION_WEB_STACK=solid bash ci/release/release.sh web-build-id public) ||
 	fail 'web-build-id 在正式 Solid 环境下应可运行'
@@ -203,7 +223,19 @@ install_artifact_root() {
 	done
 }
 extract_function() {
-	sed -n "/^$1() {/,/^}/p" ci/release/release.sh
+	# 切片假设 release.sh 只用 `name() {` 且函数体以首列 `}` 结束。上游一旦改名，sed 会
+	# 静默输出空串，`eval ""` 也让正例以“command not found”这种无关诊断失败；这里显式校验。
+	local name=$1 body
+	body=$(sed -n "/^$name() {/,/^}/p" ci/release/release.sh) || return 1
+	if [[ -z $body ]]; then
+		printf '无法从 release.sh 提取函数 %s\n' "$name" >&2
+		return 1
+	fi
+	if [[ $body != "$name() {"$'\n'* || $body != *$'\n}' ]]; then
+		printf 'release.sh 中 %s 的函数体格式与提取假设不符\n' "$name" >&2
+		return 1
+	fi
+	printf '%s\n' "$body"
 }
 setup_stable() {
 	local base=$1
@@ -223,8 +255,14 @@ run_package_web_stack() {
 		repository_root=$stable/repo
 		embedded_artifact_root=$stable/artifact
 		release_sources=() release_targets=() release_modes=()
-		eval "$(extract_function install_release_file)"
-		eval "$(extract_function package_web_stack)"
+		install_function=$(extract_function install_release_file) || exit 1
+		package_function=$(extract_function package_web_stack) || exit 1
+		eval "$install_function"
+		eval "$package_function"
+		if ! declare -F install_release_file >/dev/null || ! declare -F package_web_stack >/dev/null; then
+			printf '装包函数提取后未定义：install_release_file 或 package_web_stack\n' >&2
+			exit 1
+		fi
 		mkdir -p "$package/docs"
 		cp "$embedded_artifact_root"/WEB-* "$package/docs/"
 		package_web_stack "$package" "$scratch" "$(printf 'a%.0s' {1..40})" "$(printf 'b%.0s' {1..64})" || exit 1

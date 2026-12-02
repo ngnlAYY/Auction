@@ -9,9 +9,11 @@ node_modules=${1:?用法：web-dependency-tree.sh <node_modules>}
 }
 node_modules=$(cd -- "$node_modules" && pwd -P)
 
+# 只排除 web-prepare 写下的凭据与其 mktemp 临时文件；用前缀通配会把同前缀的真实依赖文件
+# 和符号链接一起漏出摘要，让安装树内容变化不被发现。
 link_sha256=$(
 	cd -- "$node_modules"
-	find . -type l ! -path './.auction-prepared*' -print0 |
+	find . -type l ! -path './.auction-prepared' ! -path './.auction-prepared.next.*' -print0 |
 		LC_ALL=C sort -z |
 		while IFS= read -r -d '' link; do
 			target=$(readlink -- "$link") || exit 1
@@ -25,7 +27,7 @@ link_sha256=$(
 )
 file_sha256=$(
 	cd -- "$node_modules"
-	find -L . -type f ! -path './.auction-prepared*' -print0 |
+	find -L . -type f ! -path './.auction-prepared' ! -path './.auction-prepared.next.*' -print0 |
 		LC_ALL=C sort -z | xargs -0 -r sha256sum | sha256sum | awk '{print $1}'
 )
 [[ "$link_sha256" =~ ^[0-9a-f]{64}$ && "$file_sha256" =~ ^[0-9a-f]{64}$ ]] || {

@@ -22,6 +22,18 @@ tag_list=$(git -c versionsort.suffix=- tag --list 'v[0-9]*' --sort=-v:refname) |
 }
 mapfile -t release_tags < <(printf '%s\n' "$tag_list" | grep -E "$release_pattern" || true)
 if [[ ${#release_tags[@]} -eq 0 ]]; then
+	# 完整克隆也可能用 --no-tags 或未抓取 tag。远端有发布 tag 而本地为空时必须失败，
+	# 否则每周审计会在“没有 tag”的假象里长期空转，漏掉线上程序的公告。
+	remote_status=0
+	remote_tags=$(git ls-remote --tags --exit-code origin 'v[0-9]*' 2>/dev/null) || remote_status=$?
+	if ((remote_status == 0)); then
+		printf '%s\n' '本地没有发布 tag，但远端存在；请先 git fetch --tags 后再审计。' >&2
+		exit 1
+	fi
+	if ((remote_status != 2)); then
+		printf '%s\n' '无法确认远端是否有发布 tag；发布版本依赖审计不能跳过。' >&2
+		exit 1
+	fi
 	printf '%s\n' '没有发布 tag（v<版本>）；跳过发布版本依赖审计。'
 	exit 0
 fi

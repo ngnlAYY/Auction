@@ -69,7 +69,7 @@ CI 的 `security-audit` 同时审计应用的 `Cargo.lock`（默认分支与最�
 bash ci/tools/rustup.sh
 ```
 
-已安装的 rustup 版本不低于 1.29.3 时直接退出；否则在排除已失信 CA 的临时信任集合下下载固定版本的 `rustup-init`，校验 SHA-256 后安装。不改变仓库固定的工具链（由 `rust-toolchain.toml` 决定）。mise 通过 rustup 安装 Rust，CI 在 mise 之前先执行本脚本。
+已安装的 rustup 版本不低于 1.29.3 时直接退出；否则在排除已失信 CA 的临时信任集合下下载固定版本的 `rustup-init`，校验 SHA-256 后安装。CA 包按 Debian/RHEL/通用路径探测；自举后若 PATH 上仍没有修复版本的 rustup 则失败，避免修复版本实际未被使用。不改变仓库固定的工具链（由 `rust-toolchain.toml` 决定）。mise 通过 rustup 安装 Rust，CI 在 mise 之前先执行本脚本。
 
 ## blaze.sh
 

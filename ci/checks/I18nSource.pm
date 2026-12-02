@@ -8,7 +8,7 @@ use utf8;
 
 use Exporter 'import';
 
-our @EXPORT_OK = qw(parse_typescript strip_rust_inline_tests);
+our @EXPORT_OK = qw(parse_typescript strip_rust_inline_tests rust_protected_ranges);
 
 # 正则在原字符串上递增读取字符坐标。另存字节坐标，供之后的随机区间取片，
 # 避免用 UTF-8 字符下标定位时重新走过前缀。
@@ -842,6 +842,27 @@ sub strip_rust_inline_tests {
         pos($source) = pos($scan);
     }
     return @removed ? blank_source_ranges(\$source, \@removed) : $source;
+}
+
+# Rust 源码里不是代码的字符区间 [起点, 终点)：行注释、可嵌套的块注释、原始/普通字符串与字符字面量。
+# 调用点落进这些区间时不能当成真实调用（注释里的示例、字符串里的文本）；区间只按字符坐标返回，
+# 未闭合的注释或字符串不产生区间，扫描口径保持失败关闭。
+my $rust_lexical_token = qr{
+    (?<line_comment> //[^\n]* )
+    | (?<block_comment> /\* (?: [^*/]++ | /(?!\*) | \*(?!/) | (?&block_comment) )* \*/ )
+    | (?<raw_string> (?:br|cr|r)(?<hashes>\#*)"(?:(?!"\k<hashes>)[\s\S])*"\k<hashes> )
+    | (?<string> (?:b|c)?"(?:\\.|[^"\\])*" )
+    | (?<char> (?:b|c)?'(?:\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^'\\\n])' )
+}xs;
+
+sub rust_protected_ranges {
+    my ($source) = @_;
+    return () unless defined $source;
+    my @ranges;
+    while ($source =~ /$rust_lexical_token/g) {
+        push @ranges, [$-[0], $+[0]];
+    }
+    return @ranges;
 }
 
 # 空文件的 readline 返回 undef。保留旧检查器的 Perl 诊断及其位置。
