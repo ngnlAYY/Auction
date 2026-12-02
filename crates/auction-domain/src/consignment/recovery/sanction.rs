@@ -1,7 +1,7 @@
 //! 账号处罚的执行决策：获证事务里固定处罚，本模块只执行其账号效果。
 //!
 //! 入参刻意不含时间窗、阈值与计数字段：执行者在类型上无法重数窗口，
-//! 只能按固定的处罚业务键与买家周期状态决定写、复用或收口（D9 §5.2，决定 18、23）。
+//! 只能按固定的处罚业务键与买家周期状态决定写、复用或收口。
 
 use uuid::Uuid;
 
@@ -75,7 +75,7 @@ pub enum SanctionExecution {
 
 /// 决定如何执行一项已固定的处罚。
 ///
-/// 保护的不变量：旧周期的处罚不得在解禁后再禁人（决定 23）；已落效果只重放原回执，
+/// 保护的不变量：旧周期的处罚不得在解禁后再禁人；已落效果只重放原回执，
 /// 账号效果对同一处罚至多一次。`CycleClosed` 工作是终态，永不写；`Applied` 却无回执则
 /// 返回 [`SanctionExecution::Inconsistent`]，失败关闭。
 pub fn decide_sanction_execution(facts: &SanctionExecutionFacts) -> SanctionExecution {
@@ -152,7 +152,7 @@ mod tests {
 
     #[test]
     fn unbanned_old_cycle_never_blacklists_again() {
-        // 解禁开启新周期（决定 23）：旧周期的待执行工作只收口，不再禁人。
+        // 解禁开启新周期：旧周期的待执行工作只收口，不再禁人。
         let facts = SanctionExecutionFacts { cycle_still_open: false, ..pending() };
         assert_eq!(decide_sanction_execution(&facts), SanctionExecution::CycleClosed);
         let closed =

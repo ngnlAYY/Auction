@@ -2,7 +2,7 @@
 //
 // 命令记录只含命令 ID、目标与版本（不含任何秘密），写入会话存储后才发送；结果未知时
 // 只许原样重送同一记录，不生成新命令（不变量 1、6）。刷新后与重送前先查原命令回执，已有回执即结案，
-// 查询 404 才允许原样重送（D9 §6.3）。能否重列由服务端裁定，页面不重建状态机。
+// 查询 404 才允许原样重送。能否重列由服务端裁定，页面不重建状态机。
 
 import { CommandUuidV4Schema } from "@auction/contracts/dto/public/consignment/command";
 import type { OwnedListingV2 } from "@auction/contracts/dto/public/consignment/listing-v2";

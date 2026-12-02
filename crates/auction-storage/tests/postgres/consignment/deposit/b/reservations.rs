@@ -1,4 +1,4 @@
-//! 4B 预约端口：签发、换发、退休、重放与确定拒绝。
+//! 预约端口：签发、换发、退休、重放与确定拒绝。
 
 use auction_application::consignment::{
     ConsignmentError, CustodyControlStore, DepositBusinessRejection, DepositRead,
@@ -117,7 +117,7 @@ async fn postgres_deposit_issue_reservation_replays_after_soft_close() {
         .await
         .expect("软关闭新承诺");
 
-    // 不变量 1、D9 §6.3：关闭前已接受的同 ID 同请求仍返回首次回执。
+    // 不变量 1：关闭前已接受的同 ID 同请求仍返回首次回执。
     let replay = service
         .replay_issue_reservation(seller(), command_id, listing_id(), version(2), None)
         .await

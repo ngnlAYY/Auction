@@ -1,7 +1,7 @@
-//! 退款转换的共同部分：按锁内 Sale 事实构造 6B 单写者 `convert_refund_in_tx` 的命令，转换后追加
-//! Sale 的 `refund_closed` 封闭事实。Admin 退款类处置（7E-2）与退回处置的 `refund_p` 效果（7A-2）共用。
+//! 退款转换的共同部分：按锁内 Sale 事实构造资金单写者 `convert_refund_in_tx` 的命令，转换后追加
+//! Sale 的 `refund_closed` 封闭事实。Admin 退款类处置与退回处置的 `refund_p` 效果共用。
 //!
-//! 保护不变量 1、4、6、8：资金只由 6B 写者改动；金额只取 Sale 的价格与费率并经领域构造，不信任调用方；
+//! 保护不变量 1、4、6、8：资金只由资金单写者改动；金额只取 Sale 的价格与费率并经领域构造，不信任调用方；
 //! 封闭事实只追加，重复写入无副作用。
 
 use auction_application::settlement::{ConvertRefund, FundingError, FundingMutation};
@@ -48,7 +48,7 @@ pub(crate) async fn refund_command(
     }))
 }
 
-/// 转换成功后的 Sale 封闭事实；`basis_ref` 指向 6B 资金命令。
+/// 转换成功后的 Sale 封闭事实；`basis_ref` 指向资金命令。
 pub(crate) async fn record_refund_closure(
     tx: &mut TrackedTransaction<'_, Postgres>,
     contract_id: Uuid,

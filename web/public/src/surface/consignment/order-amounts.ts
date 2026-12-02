@@ -13,7 +13,7 @@ export interface PurchaseQuote {
 }
 
 /**
- * 买家付款口径，与服务端 `expected_gross` 同口径（D9 §4.2）：
+ * 买家付款口径，与服务端 `expected_gross` 同口径：
  * main 原件 COD 为 P，isekai 载体 COD 为 P + 1 而载体含 1 Credit。仅用于展示，
  * 金额、资格与幂等始终由服务端决定（不变量 9）。
  */

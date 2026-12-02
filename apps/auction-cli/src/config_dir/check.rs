@@ -189,7 +189,7 @@ impl ConfigDir {
     }
 }
 
-/// 不变量 6：`config check` 与 `keys` 系列以 CLI 自身摘要核对页面栈回执（E9 补充），开启寄售时缺回执即拒绝。
+/// 不变量 6：`config check` 与 `keys` 系列以 CLI 自身摘要核对页面栈回执，开启寄售时缺回执即拒绝。
 fn validate_consignment(config: &AppConfig, preview: bool, debug: bool) -> anyhow::Result<()> {
     let build = auction_observability::process_build_id();
     process_consignment_activation(config, WebStackBinary::Cli, build, preview, debug)

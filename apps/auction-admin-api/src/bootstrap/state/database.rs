@@ -461,7 +461,7 @@ fn configure_deposit(
         config.consignment.max_open_per_user(),
     )
     .context("寄售收件设置无效")?;
-    // D9 §6.3、§7：数据库可用即装配读写端口；关闭只截止新承诺，撤回、解除止售与重放继续。
+    // 数据库可用即装配读写端口；关闭只截止新承诺，撤回、解除止售与重放继续。
     // 停用时可缺预约码密码，签发预约与寄件指引失败关闭；激活时缺失仍拒绝启动。
     let repository = match crypto {
         Some(crypto) => DepositRepository::new((*store).clone(), crypto, settings),
@@ -470,7 +470,7 @@ fn configure_deposit(
         }
         None => DepositRepository::without_reservation_crypto((*store).clone(), settings),
     };
-    // 与 Public / Worker 同一撤回件首轮内容来源（PIWX），三处装配一致。
+    // 与 Public / Worker 同一撤回件首轮内容来源，三处装配一致。
     let repository = first_dispatch::with_withdrawal_content(repository);
     let commands = Arc::new(DepositCommandService::new(
         repository.clone(),
@@ -479,8 +479,7 @@ fn configure_deposit(
         repository.clone(),
         repository.clone(),
     ));
-    // 灭失证据录入与灭失确认办结既有代管件，不随寄售开关关闭；与收件端口共用同一仓储与命令账本
-    // （7C-4b、rulings Q4）。
+    // 灭失证据录入与灭失确认办结既有代管件，不随寄售开关关闭；与收件端口共用同一仓储与命令账本。
     let confirm = Arc::new(PositionLossConfirmService::new(repository.clone()));
     Ok(state
         .with_deposit(

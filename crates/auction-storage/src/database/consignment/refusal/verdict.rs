@@ -27,7 +27,7 @@ use crate::database::consignment::deposit::primitives::database_now;
 /// - 已有终局裁决（合格或不计）：重放，不追加任何行，合格时带回已有处罚；
 /// - 已有待判：以本次证据重裁，裁决变化才追加；转为合格则按上面处理。
 ///
-/// 阈值判定时刻 `t0` 是锁后的数据库时刻，不取 Take、补证或 Worker 启动时间（D9 §5.2）。
+/// 阈值判定时刻 `t0` 是锁后的数据库时刻，不取 Take、补证或 Worker 启动时间。
 pub(crate) async fn submit_return_fact(
     conn: &mut PgConnection,
     submission: &ReturnFactSubmission,

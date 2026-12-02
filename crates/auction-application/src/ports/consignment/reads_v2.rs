@@ -54,7 +54,7 @@ pub struct CustodyFacts {
     pub hold: Option<ActiveHold>,
     /// 存在撤回意愿控制行。
     pub withdrawal_intent_registered: bool,
-    /// 该 position 的损失案件（J3）；没有案件为空。
+    /// 该 position 的损失案件；没有案件为空。
     pub loss_case_id: Option<Uuid>,
     /// 此刻可发起手动重列：只有本人详情按重列写端同一判据填充，列表与 Admin 读恒为否。
     pub relist_allowed: bool,
@@ -75,7 +75,7 @@ pub enum PrivateListingViewV2 {
     HeldOffMarket {
         /// 安全装备快照。
         equipment: ListingEquipmentDetails,
-        /// D9 §1.2 的在库下架原因。
+        /// 在库下架原因。
         reason: HeldOffMarketReason,
     },
     /// 撤回意愿或 Withdrawal 正在履行。
@@ -189,7 +189,7 @@ impl PrivateListingV2 {
         .validated()
     }
 
-    /// 不变量 6：违反 §1.2 形状的持久行视为依赖不可用，不静默修正。
+    /// 不变量 6：违反合同形状的持久行视为依赖不可用，不静默修正。
     pub fn validated(self) -> Result<Self, ConsignmentError> {
         let custody = &self.custody;
         // 损失案件按 position 建立：有案件却没有 position 的行违反持久形状。
@@ -239,7 +239,7 @@ impl PrivateListingV2 {
             active_hold: self.custody.hold.is_some(),
             withdrawal_intent_registered: self.custody.withdrawal_intent_registered,
             position: self.custody.position.map(|position| position.state),
-            // 重列许可与损失案件都按读快照填充（J3）；重列最终仍由写端锁内裁决。
+            // 重列许可与损失案件都按读快照填充；重列最终仍由写端锁内裁决。
             relist_allowed: self.custody.relist_allowed,
             loss_case_id: self.custody.loss_case_id,
             seller_verified: self.seller_verified,

@@ -112,7 +112,7 @@ pub enum TestDepositOutcome {
     Replay(TestDepositStoredReceipt),
 }
 
-/// 4A v2 回执的测试包装；用于逐类型往返。
+/// v2 回执的测试包装；用于逐类型往返。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TestDepositReceipt {
     /// 预约签发。
@@ -155,7 +155,7 @@ impl TestDepositReceipt {
         any(self).status()
     }
 
-    /// 4A 回执经真实 `receipts_v2` 序列化后的账本体；跨层对齐测试不得再维护平行线格式。
+    /// 应用层回执经真实 `receipts_v2` 序列化后的账本体；跨层对齐测试不得再维护平行线格式。
     pub fn body(&self) -> Value {
         any(self).body()
     }

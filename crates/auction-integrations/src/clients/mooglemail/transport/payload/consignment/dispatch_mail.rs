@@ -112,8 +112,8 @@ pub fn render_first_dispatch(
     facts: &FirstDispatchFacts<'_>,
 ) -> Result<RenderedDispatchMail, ConsignmentError> {
     let payment = facts.payment;
-    // main：原件 COD，标的就是挂单的规范装备；isekai：main 世界 1 Credit 付款载体，无装备
-    // （D9 §4.1、§5.1）。世界与义务种类不配对说明合同图异常，失败关闭。
+    // main：原件 COD，标的就是挂单的规范装备；isekai：main 世界 1 Credit 付款载体，无装备。
+    // 世界与义务种类不配对说明合同图异常，失败关闭。
     let (kind, equipment_ids) = match (facts.world, payment.world, payment.kind) {
         (
             SettlementWorld::Main,
@@ -133,7 +133,7 @@ pub fn render_first_dispatch(
     if payment.amount.value() != facts.price.value() {
         return Err(ConsignmentError::Unavailable);
     }
-    // 统筹方裁定：邮件金额取首轮冻结身份里的 COD——main 为 P，isekai 为 P + 载体 1 Credit——与
+    // 邮件金额取首轮冻结身份里的 COD——main 为 P，isekai 为 P + 载体 1 Credit——与
     // 冻结身份的 `cod` 同一来源，不另算。
     let cod = payment
         .amount
@@ -155,7 +155,7 @@ pub fn render_first_dispatch(
     Ok(RenderedDispatchMail { template, subject, body, equipment_ids })
 }
 
-/// 按撤回合同事实渲染撤回件首轮（PIWX 裁定：模板 `consignment_equipment_withdrawal`）。
+/// 按撤回合同事实渲染撤回件首轮（模板 `consignment_equipment_withdrawal`）。
 ///
 /// 撤回件把原件寄还卖家：义务必须是零金额、零载体的 `withdrawn_return`，标的恰为规范装备，
 /// 不带金额与期限；任一不符返回 `Unavailable`（不变量 6）。
@@ -189,7 +189,7 @@ pub fn render_withdrawal_dispatch(
     })
 }
 
-/// 按下游义务渲染首轮（PIWP）：isekai 原件交割寄规范原件、不带金额；卖款与退款只带 Credits（义务金额 S 或 P）、
+/// 按下游义务渲染首轮：isekai 原件交割寄规范原件、不带金额；卖款与退款只带 Credits（义务金额 S 或 P）、
 /// 不带装备与期限。义务种类、世界或金额形状不符返回 `Unavailable`（不变量 6）。
 pub fn render_downstream_dispatch(
     facts: &DownstreamDispatchFacts<'_>,
@@ -229,8 +229,8 @@ pub fn render_downstream_dispatch(
 /// 按轮上冻结身份重新渲染派发邮件正文，供发信前核对；只有模板、主题、轮引用与正文摘要全部等于
 /// 冻结值时才返回正文。
 ///
-/// 只接受有派发轮的模板：付款类（原件 COD、付款载体）按冻结 COD 与 D0 渲染；撤回件（PIWX）与 isekai 原件
-/// 交割不带金额与期限，冻结 Credits 与 COD 必须为零；卖款与退款（PIWP）按冻结 Credits 渲染、COD 必须为零。
+/// 只接受有派发轮的模板：付款类（原件 COD、付款载体）按冻结 COD 与 D0 渲染；撤回件与 isekai 原件
+/// 交割不带金额与期限，冻结 Credits 与 COD 必须为零；卖款与退款按冻结 Credits 渲染、COD 必须为零。
 /// 付款提醒没有派发轮，出现即失败关闭（不变量 6）。
 pub fn render_frozen_dispatch(
     key: &DispatchRoundKey,

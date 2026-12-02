@@ -64,7 +64,7 @@ pub(super) fn replay<T: DepositReceipt>(
     Ok(PortOutcome::Accepted(T::decode(stored)?))
 }
 
-/// 把持久拒绝码映射回 4A 的确定拒绝闭集。
+/// 把持久拒绝码映射回应用层的确定拒绝闭集。
 pub(crate) fn decode_rejection(code: &str) -> Option<DepositBusinessRejection> {
     Some(match code {
         "stale_version" => DepositBusinessRejection::StaleVersion,

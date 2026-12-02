@@ -10,7 +10,7 @@
 //!   已起写、已终结或结果未知的投递不会再被领取，executor 不会对它们空转。
 //! - 轮上冻结身份与投递载荷的身份摘要不一致说明来源被改坏：转人工对账、不派发、不自动重试。
 //! - 只锁义务与履约行（先义务后履约、`SKIP LOCKED`）；合同、轮与投递只读。起写的最终事务从实物
-//!   锁序起点重新取锁（D9 §1.3）。
+//!   锁序起点重新取锁。
 
 use auction_application::consignment::{ConsignmentError, DispatchWorkClaim};
 use auction_time::Timestamp;

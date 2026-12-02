@@ -1,4 +1,4 @@
-//! 整封接受登记卖家取回权（7D-6）：取得证明事务内登记 `withdraw_held`，同 position 同卖家至多一行。
+//! 整封接受登记卖家取回权：取得证明事务内登记 `withdraw_held`，同 position 同卖家至多一行。
 
 use auction_application::consignment::{
     ApplyMailProofCommand, DispositionAction, DispositionStore, MailProofKind,

@@ -1,4 +1,4 @@
-//! 寄售购买与 v2 改价的存储适配（6A2）。
+//! 寄售购买与 v2 改价的存储适配。
 //!
 //! [`PurchaseRepository`] 实现 `PurchaseStore` 与 `RepriceV2Store`：每个写操作一个顶层事务，
 //! 先取命令锁、买卖双方用户锁与规范实物锁，再开 Serializable，序列化冲突与死锁有界重试，

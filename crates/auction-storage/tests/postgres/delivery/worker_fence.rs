@@ -470,7 +470,7 @@ async fn assert_released_without_external_write(
 }
 
 /// 同一次运行里：真实 SQL 失败（42501）→ 围栏事务回滚 → 存储层 Faulted → Worker 释放 claim 并
-/// 保留错误轮次与按 `repository_failed` 的未持久化计数，不能像业务延期那样记成功（A4 贯通）。
+/// 保留错误轮次与按 `repository_failed` 的未持久化计数，不能像业务延期那样记成功。
 #[tokio::test]
 async fn postgres_worker_keeps_error_signal_when_fence_sql_fails_and_rolls_back() {
     let database = support::TestDatabase::create().await.expect("克隆模板库");

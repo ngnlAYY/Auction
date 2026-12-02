@@ -78,13 +78,13 @@ async fn resolve(
     .fetch_optional(store.pool())
     .await
     .map_err(storage_unavailable)?;
-    // 不变量 6：寄售来源的义务 ID 不是拍卖 owner。必须在“查不到则交原案件”（E2）之前返回，
+    // 不变量 6：寄售来源的义务 ID 不是拍卖 owner。必须在“查不到则交原案件”之前返回，
     // 否则寄售退件会被当成本地不存在的退款建成拍卖案件。
     if obligation.as_ref().is_some_and(|(_, consignment)| *consignment) {
         return Ok(None);
     }
     let Some((kind, _)) = obligation.as_ref() else {
-        // E2：本地不存在的退款/卖款 UUID 仍按规范主题进入原案件；其余（尤其装备交付）
+        // 本地不存在的退款/卖款 UUID 仍按规范主题进入原案件；其余（尤其装备交付）
         // 无法区分退件案件与恢复流程，查不到时不猜，保持隔离。
         return Ok(subject_case_owner(subject, obligation_id));
     };

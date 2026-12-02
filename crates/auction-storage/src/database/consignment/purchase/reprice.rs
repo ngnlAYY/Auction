@@ -1,4 +1,4 @@
-//! v2 改价（R5-C11）：只允许 `available` 且尚无 Sale 的挂单，其余一律 `equipment_committed` 等确定拒绝。
+//! v2 改价：只允许 `available` 且尚无 Sale 的挂单，其余一律 `equipment_committed` 等确定拒绝。
 //!
 //! 保护不变量 1、2、3、6、10：同命令 ID 同请求回原回执；判定与写入在同一 Serializable 事务内，
 //! 持卖家用户与规范实物会话锁、挂单与 position 行锁，所以与购买、止售、撤回交换提交顺序只得

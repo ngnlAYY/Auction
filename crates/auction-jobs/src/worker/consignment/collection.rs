@@ -1,4 +1,4 @@
-//! 收款与确领推进循环（PIWQ，D9 §2.3、§4.2、§6.2）：对已成功派发、已绑定 Sent 的寄售轮，按冻结身份只读观察
+//! 收款与确领推进循环：对已成功派发、已绑定 Sent 的寄售轮，按冻结身份只读观察
 //! Sent 详情的领取状态；读到可证的领取事实时经既有写口记录证据并推进——main 原件 COD：付款认证（`certify_cod`）
 //! 后确领原件（`prove_handoff`，同事务放行卖款）；isekai 载体 COD：付款认证（同事务放行原件交割）；isekai 原件
 //! 交割：确领原件；卖款与退款：现金确领证据（`record_evidence` 同事务记 `claimed`）。
@@ -199,7 +199,7 @@ impl CollectionRuntime {
     ) -> Result<Option<(CollectedEvidence, usize)>, Failure> {
         let category = item.leg.category();
         let version = self.observer.validator_version().to_owned();
-        // 签收前零读取、零证据（D9 §2.3、R5-C10）：未签收的观察即使记录也不能成为结论，反而会占住证据键。
+        // 签收前零读取、零证据：未签收的观察即使记录也不能成为结论，反而会占住证据键。
         if (self.paused)() || !self.source.validator_signed(category, &version) {
             return Ok(None);
         }

@@ -1,4 +1,4 @@
-//! 4B 实物强占用竞争：EID 规范化、跨世界隔离与无关实物并行提交。
+//! 实物强占用竞争：EID 规范化、跨世界隔离与无关实物并行提交。
 
 use std::sync::Arc;
 use std::time::Duration;

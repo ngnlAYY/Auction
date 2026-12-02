@@ -1,4 +1,4 @@
-//! v2 账本仲裁、类型化目标与 4A 回执逐类型往返。
+//! v2 账本仲裁、类型化目标与寄售入库回执逐类型往返。
 
 use auction_application::consignment::{
     ConsignmentError, CustodyListingChange, DepositActor, DepositOperation, EnvelopeDisposition,
@@ -814,7 +814,7 @@ fn receipt_cases() -> Vec<(TestDepositLocks, DepositActor, TestDepositTarget, Te
     cases
 }
 
-/// 4A 的每一种 v2 回执都必须经真实序列化被 000134 接受，并在读回后等于原值。
+/// 每一种 v2 回执都必须经真实序列化被 000134 接受，并在读回后等于原值。
 #[tokio::test]
 async fn postgres_deposit_v2_receipts_roundtrip_every_type() {
     let database = seed().await;

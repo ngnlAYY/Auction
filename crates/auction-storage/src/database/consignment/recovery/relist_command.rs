@@ -302,7 +302,7 @@ async fn assess_manual_relist(
             .bind(predecessor_proof)
             .fetch_one(&mut *connection)
             .await?;
-            // 未付取消可自动重列；已付退款后的重列只准手动（D9 §5.1）。
+            // 未付取消可自动重列；已付退款后的重列只准手动。
             let eligibility = match closure_kind.as_str() {
                 "cancelled_unpaid" => RelistEligibility::ManualOrAuto,
                 _ => RelistEligibility::ManualOnly,

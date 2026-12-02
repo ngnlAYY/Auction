@@ -451,7 +451,7 @@ pub(crate) async fn read_final_decision(
         "SELECT r.id AS release_id, r.decision_id, r.kind, r.case_return_mail_id,
                 r.observation_id, r.case_evidence_id, r.recovery_handoff_id,
                 h.recovery_id,
-                -- 交原案的义务来自原退件证据（E2 可空），交恢复的义务来自接管事实。
+                -- 交原案的义务来自原退件证据（可空），交恢复的义务来自接管事实。
                 COALESCE(h.obligation_id, e.obligation_id) AS obligation_id,
                 h.return_mail_id AS recovery_return_mail_id, r.released_at
          FROM public.mail_quarantine_releases AS r

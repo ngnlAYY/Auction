@@ -32,7 +32,7 @@ use super::super::support::{
 use crate::recovery_returns::{CodSale, insert_sale};
 use crate::support::fixtures;
 
-/// 测试 AEAD：与 4B 夹具同形，只证明端口与真实数据库接线。
+/// 测试 AEAD：与预约/代管夹具同形，只证明端口与真实数据库接线。
 pub(super) struct TestCrypto;
 
 impl ReservationSecretCrypto for TestCrypto {
@@ -339,7 +339,7 @@ pub(super) async fn seed_reservation_claim(pool: &PgPool) -> Uuid {
     reservation
 }
 
-/// 通过真实 4B 接受原语把预约无空档转为 position 持有；返回 position UUID。
+/// 通过真实整封接受原语把预约无空档转为 position 持有；返回 position UUID。
 pub(super) async fn seed_position_claim(database: &crate::support::TestDatabase) -> Uuid {
     let store = database.store().await.expect("运行账号");
     let pool = store.postgres_pool();

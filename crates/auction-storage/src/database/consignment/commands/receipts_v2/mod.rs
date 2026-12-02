@@ -1,6 +1,6 @@
 //! v2 回执与 `consignment_commands.result_body` 的稳定映射。
 //!
-//! 4A 的回执类型是本模块的唯一来源；HTTP 只消费解码后的 4A 值，存储只比较与落库
+//! 应用层的回执类型是本模块的唯一来源；HTTP 只消费解码后的应用层值，存储只比较与落库
 //! 应用层算好的摘要。字段名与 `000134` 的 `c4_valid_v2_receipt` 逐字一致，内部字段
 //! （如 `held_reason`）允许留在账本但不进入公开 DTO。
 
@@ -23,7 +23,7 @@ use uuid::Uuid;
 use super::errors::WriteError;
 use super::ledger::StoredReceipt;
 
-/// 一种 4A v2 成功回执的账本映射。
+/// 一种 v2 成功回执的账本映射。
 pub(crate) trait DepositReceipt: Sized {
     /// 固定操作。
     fn operation(&self) -> DepositOperation;
@@ -39,7 +39,7 @@ pub(crate) trait DepositReceipt: Sized {
     fn listing_changes(&self) -> Vec<ListingStateChange> {
         Vec::new()
     }
-    /// 从首次账本行解回 4A 类型。
+    /// 从首次账本行解回应用层类型。
     fn decode(stored: &StoredReceipt) -> Result<Self, WriteError>;
 }
 

@@ -16,7 +16,7 @@ import {
 import { runHistoryCase } from "./failure-history-fixture.test";
 import { writeRejectionCatalog } from "./rejection";
 
-// D2 的普通码表中，14 个账本重放码另用后端契约样本测试。501 来自 F10 的裁定。
+// 普通码表中，14 个账本重放码另用后端契约样本测试。
 const THIS_ATTEMPT_CASES = [
   [
     400,

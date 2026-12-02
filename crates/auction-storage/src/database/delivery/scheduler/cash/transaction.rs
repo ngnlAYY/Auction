@@ -305,7 +305,7 @@ mod tests {
     use crate::{MailEvidenceRejection, MailEvidenceTransactionError};
 
     /// 回滚后只有业务门拒绝按正常延期收口；SQL 错误、冲突耗尽与确定故障都必须带分类，
-    /// 否则 Worker 会把真实故障记成成功（A4）。证据 owner 的拒绝只有“观察之后正常失效”算业务门，
+    /// 否则 Worker 会把真实故障记成成功。证据 owner 的拒绝只有“观察之后正常失效”算业务门，
     /// generation、结构、绑定与时效异常都是故障。
     #[test]
     fn only_business_gate_rejections_roll_back_as_deferrals() {

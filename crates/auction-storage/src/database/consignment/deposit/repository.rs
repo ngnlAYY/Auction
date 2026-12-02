@@ -1,4 +1,4 @@
-//! 4B 存储端口组合：同一顶层事务、同一预约密码边界。
+//! 存入存储端口组合：同一顶层事务、同一预约密码边界。
 
 use std::sync::Arc;
 
@@ -104,7 +104,7 @@ impl FirstDispatchContentSource for UnavailableDispatchContent {
 
 /// 寄售收件与代管的 PostgreSQL 端口实现。
 ///
-/// 预约令牌的生成在存储侧完成，封装/解封由 4D 注入的
+/// 预约令牌的生成在存储侧完成，封装/解封由装配根注入的
 /// [`ReservationSecretCrypto`] 负责；没有密码实现时预约签发与本人指引失败关闭。
 #[derive(Clone)]
 pub struct DepositRepository {
@@ -133,8 +133,8 @@ impl DepositRepository {
 
     /// 无预约码密码实现的装配：预约签发与本人指引失败关闭。
     ///
-    /// 寄售停用时进程不要求凭据域密钥，但数据库可用时 v2 读取与撤回、解除止售仍须照常
-    /// （D9 §6.3、§7）；这些路径不涉及预约码封装，新承诺由处理器按有效开关拒绝。
+    /// 寄售停用时进程不要求凭据域密钥，但数据库可用时 v2 读取与撤回、解除止售仍须照常；
+    /// 这些路径不涉及预约码封装，新承诺由处理器按有效开关拒绝。
     pub fn without_reservation_crypto(store: DatabaseStore, settings: DepositSettings) -> Self {
         Self {
             store,
@@ -167,7 +167,7 @@ impl DepositRepository {
         self.proof_verifier.clone()
     }
 
-    /// 借用底层共享存储；4C 的寄售端口仍在同一 store 上实现。
+    /// 借用底层共享存储；其他寄售端口仍在同一 store 上实现。
     pub fn store(&self) -> &DatabaseStore {
         &self.store
     }

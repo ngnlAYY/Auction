@@ -72,7 +72,7 @@ write_object! {
 impl WithdrawReceiptV2 {
     fn validate(&self) -> Result<(), &'static str> {
         // 代管件登记意愿时：available 转入 withdrawal_pending，deposit_accepted/held_off_market
-        // 保留原态；直接建撤回代时一律 withdrawal_pending（D9 §5.3 第 2–3 步）。
+        // 保留原态；直接建撤回代时一律 withdrawal_pending。
         match self {
             Self::WithdrawalRequested {
                 schema_version,

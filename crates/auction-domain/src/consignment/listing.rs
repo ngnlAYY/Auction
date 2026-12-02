@@ -6,11 +6,11 @@ use auction_time::{Duration, Timestamp};
 
 use crate::consignment::errors::{ListingError, ListingReason};
 
-/// 合同第 2.1 和第 6 节规定的解析总期限，自登记起固定 24 小时。
+/// 解析总期限，自登记起固定 24 小时。
 pub const LOOKUP_TTL: Duration = Duration::hours(24);
-/// 合同第 1 和第 6 节规定的非寄售默认展示天数，可由配置调整。
+/// 非寄售默认展示天数，可由配置调整。
 pub const DEFAULT_DISPLAY_TTL_DAYS: i64 = 30;
-/// 合同第 1 和第 6 节规定的寄售默认待寄天数，可由配置调整。
+/// 寄售默认待寄天数，可由配置调整。
 pub const DEFAULT_DEPOSIT_TTL_DAYS: i64 = 7;
 
 /// 登记时确定的挂单模式。
@@ -129,7 +129,7 @@ impl FromStr for ListingState {
     }
 }
 
-/// 以 main Credits 计且符合合同第 2.2 节范围的整数标价。
+/// 以 main Credits 计且在允许范围内的整数标价。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ListingPrice(i64);
 
@@ -154,7 +154,7 @@ impl ListingPrice {
     }
 }
 
-/// 可由数据库及浏览器精确表示的挂单事实版本，范围见合同第 4.1 节。
+/// 可由数据库及浏览器精确表示的挂单事实版本。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ListingVersion(u64);
 

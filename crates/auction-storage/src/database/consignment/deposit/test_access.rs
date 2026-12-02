@@ -1,4 +1,4 @@
-//! 4B 事务内原语的 PG 测试窄入口；只在 `test-db` 构建。
+//! 存入事务内原语的 PG 测试窄入口；只在 `test-db` 构建。
 
 use std::collections::BTreeSet;
 

@@ -409,10 +409,9 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        action_effect_key, action_key, blocker_key, event_details_text, kind_key,
-        location_key, match_key, plan_key, reason_key, settlement_return_case,
-        shows_asset_location, status_key, take_state_key, take_unknown_guidance_key,
-        take_unknown_reason_key,
+        action_effect_key, action_key, blocker_key, event_details_text, kind_key, location_key,
+        match_key, plan_key, reason_key, settlement_return_case, shows_asset_location, status_key,
+        take_state_key, take_unknown_guidance_key, take_unknown_reason_key,
     };
 
     /// 闭集取值到译文键的映射函数。

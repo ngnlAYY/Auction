@@ -193,7 +193,7 @@ async fn postgres_consignment_season_end_rejects_main_world_and_untaken_position
     .await;
 }
 
-/// 取得工作的关闭记录（R5-C3：同事务写入才允许终结）。
+/// 取得工作的关闭记录（同事务写入才允许终结）。
 fn work_closure() -> String {
     format!(
         "INSERT INTO public.consignment_work_closures (work_id, position_id, reason)

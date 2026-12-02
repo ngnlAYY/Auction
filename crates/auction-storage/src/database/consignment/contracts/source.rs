@@ -1,7 +1,7 @@
 //! 合同、义务与履约行的读取：把持久行还原为领域合同与义务图，并为领取重算图校验。
 //!
-//! 读序固定为 obligation → fulfillment → contract → sale/withdrawal → position（D9 §1.3 的寄售
-//! 来源业务行顺序）。本模块只做普通 SELECT；行锁由领取事务在义务与履约行上取得（R5-C8），
+//! 读序固定为 obligation → fulfillment → contract → sale/withdrawal → position（寄售
+//! 来源业务行顺序）。本模块只做普通 SELECT；行锁由领取事务在义务与履约行上取得，
 //! 合同、sale 与 position 不加锁。
 
 use auction_application::consignment::ClaimIsolation;

@@ -145,7 +145,7 @@ pub(super) async fn lock_position(
 }
 
 /// 当前代是否已被合同消耗、取得是否由整封精确 Take 证明，以及是否存在其他代未封闭的合同
-/// （已有封闭事实的旧 Sale 不算：重列后的新代可以再次出售，7C-3）。
+/// （已有封闭事实的旧 Sale 不算：重列后的新代可以再次出售）。
 pub(super) struct GenerationFacts {
     pub(super) consumed: bool,
     pub(super) take_proven: bool,
@@ -312,7 +312,7 @@ pub(super) async fn load_purchase(
         active_hold,
         buyer_sanction_pending,
         // 保守：取得后的撤回意愿与其他代未封闭的合同（含 Withdrawal）都按“相反未知外写 / 未封闭交割”失败关闭；
-        // 其他代的 Sale 只要已有封闭事实即放行（重列由 7C-3 保证旧 Sale 封闭且原件在库）。
+        // 其他代的 Sale 只要已有封闭事实即放行（重列保证旧 Sale 封闭且原件在库）。
         opposite_unknown_write: withdrawal_intent,
         unclosed_delivery: generation.as_ref().is_some_and(|facts| facts.other_contract),
         funding,
@@ -331,7 +331,7 @@ pub(super) async fn load_purchase(
 
 /// 严格现金必须有来源：开户边界是最近一次现金 opening，缺来源即边界未证明，按资金不可用失败关闭。
 ///
-/// 只有 record_only 在没有现金 opening 时允许空来源（R5-C9、迁移 000136）。
+/// 只有 record_only 在没有现金 opening 时允许空来源（迁移 000136）。
 fn strict_cash_boundary_required(funding: PurchaseFunding) -> PurchaseFunding {
     match funding {
         PurchaseFunding::Ready(freeze)

@@ -98,7 +98,7 @@ const DISPOSITION_KEYS = {
   rejected: null,
 } satisfies Record<ListingDisposition, string | null>;
 
-// 契约闭集只含已落账结果。即时 HTTP 拒绝按合同 §7.2 与 §8.2 逐项列出。
+// 契约闭集只含已落账结果。即时 HTTP 拒绝按合同逐项列出。
 // 新增 HTTP 错误码时要同步这张表。
 const WRITE_ERROR_KEYS = {
   ok: null,
@@ -172,7 +172,7 @@ export function lossReceiptHref(positionId: string): string {
   return `/consignment/loss/${positionId}`;
 }
 
-// D9 §6.1 重列的拒绝码；未列出的码沿用通用写入提示。
+// 重列的拒绝码；未列出的码沿用通用写入提示。
 const RELIST_ERROR_KEYS: Readonly<Record<string, string>> = {
   action_not_allowed: "consignment-relist-not-allowed",
   operations_hold: "consignment-relist-hold",

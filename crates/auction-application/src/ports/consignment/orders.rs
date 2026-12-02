@@ -17,7 +17,7 @@ use crate::ports::consignment::reads::{
     ListingPageWindow, ListingReadPage, ListingWorld, PublicListingQuery,
 };
 
-/// 购买能力的验证器签收清单（R5-C10）：按世界给出“原件 / 载体 / 现金验证器已签收”。
+/// 购买能力的验证器签收清单：按世界给出“原件 / 载体 / 现金验证器已签收”。
 ///
 /// 未签收时为 false：样本与签收是单独提交，翻转它之前 `purchasable` 与 `purchase_ready` 恒假，
 /// 生产环境只能隔离与对账。不得由配置或环境变量覆盖。

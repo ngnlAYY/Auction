@@ -145,7 +145,7 @@ pub struct EvidenceReceipt {
     pub replayed: bool,
 }
 
-/// 证明买家已确领原件（D9 §2.3 `recipient_took_original`、§6.2 `prove_handoff`）：main 的原件 COD 腿或
+/// 证明买家已确领原件（`recipient_took_original`、`prove_handoff`）：main 的原件 COD 腿或
 /// isekai 的原件交割腿。业务键为原物义务加原轮；所消费的证据身份与摘要进请求摘要。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProveHandoff {

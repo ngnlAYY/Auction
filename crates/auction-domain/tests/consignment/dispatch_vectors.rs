@@ -46,7 +46,7 @@ fn round_key(round: u32) -> DispatchRoundKey {
 fn round_and_attempt_ids_match_frozen_vectors() {
     assert_eq!(dispatch_round_id(&round_key(1)), uuid("11be985f-d8c2-58af-a4d4-5d73f602b4e2"));
     assert_eq!(dispatch_round_id(&round_key(2)), uuid("9bb68330-1483-5b65-897c-030b2430f1b0"));
-    // 模板里的轮引用是轮 ID 的小写带连字符文本（裁定 R5-C7）。
+    // 模板里的轮引用是轮 ID 的小写带连字符文本。
     assert_eq!(dispatch_ref(&round_key(1)), "11be985f-d8c2-58af-a4d4-5d73f602b4e2");
     let delivery = uuid("33333333-3333-4333-8333-333333333333");
     assert_eq!(

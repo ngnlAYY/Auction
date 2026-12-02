@@ -355,7 +355,7 @@ async fn postgres_v2_reads_are_owner_scoped_and_admin_sees_the_seller_and_hold()
     assert_eq!(filtered.total, 0);
 }
 
-/// D9 §7：寄售停用后，停用装配用的只读端口（无预约码密码实现）仍能读本人与 Admin 的 v2 历史。
+/// 寄售停用后，停用装配用的只读端口（无预约码密码实现）仍能读本人与 Admin 的 v2 历史。
 #[tokio::test]
 async fn postgres_v2_reads_survive_disable_with_the_read_only_repository() {
     let fixture = fixture(Shape::Available).await;

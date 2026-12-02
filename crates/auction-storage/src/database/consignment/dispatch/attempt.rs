@@ -3,7 +3,7 @@
 //! 保护不变量 2、4、5：每个投递至多一条成功起写（`delivery_send_attempts` 的存在即起写事实），
 //! 起写事务在投递行锁下复验当前 claim、fence 与锁后时钟，旧 fence 与过租只得到确定拒绝，
 //! 已起写的投递无论新 fence、新命令 ID 还是重放都只得到“已提交”，永远不再产生 POST 许可。
-//! 锁序照 D9 §1.3 / R5 §3.8 与全局顺序：命令锁与规范实物会话锁之后，先锁挂单与 position，再锁
+//! 锁序照全局顺序：命令锁与规范实物会话锁之后，先锁挂单与 position，再锁
 //! active 凭据、受益用户、投递，最后锁履约行；写序与既有拍卖的 `persist_sending` 同构：`claimed→sending` → 追加冻结尝试 →
 //! 审计。寄售另在同事务登记 `consignment_dispatch_attempts`，原件腿并把 position 推进到 `in_transit`。
 
@@ -109,7 +109,7 @@ impl DeliveryRow {
 /// 义务种类对应的派发腿；未知种类失败关闭。
 fn leg_for(kind: &str) -> Option<&'static str> {
     match kind {
-        // 撤回件（PIWX）寄还的也是原件：与买家原件腿同一腿名，退件接管与消费沿用原件腿。
+        // 撤回件寄还的也是原件：与买家原件腿同一腿名，退件接管与消费沿用原件腿。
         "winner_equipment_cod" | "winner_equipment_handoff" | "withdrawn_return" => {
             Some("original")
         }
@@ -207,7 +207,7 @@ pub(super) async fn mark_write_started_in_tx(
         digest: command.request_hash,
     };
     let delivery_id = command.attempt.delivery_id;
-    // 锁集合与预读不同则退出重规划（D9 §1.3）。
+    // 锁集合与预读不同则退出重规划。
     let current = read_by_delivery(tx.connection(), delivery_id).await?;
     tx.ensure_lock_set(&current.sellers, &current.equipment, &[])?;
     match arbitrate(tx.connection(), &ledger).await? {
@@ -237,7 +237,7 @@ pub(super) async fn mark_write_started_in_tx(
     let Some(round) = load_by_delivery(tx.connection(), delivery_id).await? else {
         return insert_rejection(tx.connection(), &ledger, Rejection::SourceMismatch).await;
     };
-    // 现金腿（D9 §4.3–4.4）：资金锁前缀 funding worlds → UID 账户排在 generation 之后、任何业务行锁之前，
+    // 现金腿：资金锁前缀 funding worlds → UID 账户排在 generation 之后、任何业务行锁之前，
     // 与通用现金起写的账户锁位置一致；账户缺失等资金失败整笔回滚，不写回执、不发许可（不变量 2、4、6）。
     let cash_leg = cash_funding::cash_leg_of(tx.connection(), round.key.obligation_id).await?;
     // 纵深防御：轮冻结了 Credits 而义务不是现金腿时没有资金门可走，按数据损坏失败关闭（不变量 4、6）。
@@ -248,7 +248,7 @@ pub(super) async fn mark_write_started_in_tx(
         cash_funding::lock_funding_prefix(tx, round.key.contract_id).await?;
     }
     // 挂单 → position → active 凭据 → 受益用户 → 投递 → 履约行 → 判定：凭据先于用户与投递（通用
-    // 内部执行器按“凭据 → users”加锁），用户、投递、履约行照 D9 全局顺序
+    // 内部执行器按“凭据 → users”加锁），用户、投递、履约行照全局顺序
     // users → obligations → allocations → deliveries → fulfillments；两个并发起写在投递行串行。
     if !lock_listing_and_position(tx.connection(), round.key.contract_id).await? {
         return insert_rejection(tx.connection(), &ledger, Rejection::SourceMismatch).await;
@@ -262,8 +262,8 @@ pub(super) async fn mark_write_started_in_tx(
     if cash_leg.is_some() {
         cash_funding::lock_obligation(tx.connection(), round.key.obligation_id).await?;
     }
-    // 下游义务（isekai 交割、卖款、退款）起写前复核已就绪（PIWP，见 `downstream_round`）：不就绪即轮来源不符，
-    // 确定拒绝、零许可零占用（不变量 4、6；D9 §4.2 第 3 步、§4.3 禁双派）。
+    // 下游义务（isekai 交割、卖款、退款）起写前复核已就绪（见 `downstream_round`）：不就绪即轮来源不符，
+    // 确定拒绝、零许可零占用（不变量 4、6；禁双派）。
     if !downstream_ready(tx.connection(), round.key.obligation_id).await? {
         return insert_rejection(tx.connection(), &ledger, Rejection::ActionNotAllowed).await;
     }
@@ -327,7 +327,7 @@ pub(super) async fn mark_write_started_in_tx(
         WriteStartDecision::First => {
             if let Some(leg) = cash_leg {
                 // 现金腿（载体本金 1、卖款 S、退款 P）在起写同事务 reserve → in_flight：占用提交在先、POST
-                // 在后；余额不足或占用状态不符整笔回滚，零起写事实、零许可（D9 §4.3–4.4，不变量 2、4、6）。
+                // 在后；余额不足或占用状态不符整笔回滚，零起写事实、零许可（不变量 2、4、6）。
                 let send = CashSend {
                     command_id: command.command_id,
                     request_hash: command.request_hash,
@@ -372,7 +372,7 @@ pub(super) async fn mark_write_started_in_tx(
 
 /// 寄售轮的收件人授权：`FOR SHARE` 锁受益用户 → 锁投递行（读冻结收件名）→ 锁履约行 → 判定。
 ///
-/// 保护不变量 2、4、6：锁序照 D9 全局顺序 `users → obligations → allocations → deliveries →
+/// 保护不变量 2、4、6：锁序照全局顺序 `users → obligations → allocations → deliveries →
 /// fulfillments`，不与结算事务成环；判定只在本事务内有效，事务提交到外写之间的改名由持久起写的
 /// 冻结身份与人工核对承担。返回 `None` 表示授权；保留权利映射为 `EvidenceUnproven`，义务不属寄售
 /// 合同或投递缺失按来源不符失败关闭。起写、登记尝试与首轮衔接共用。
@@ -542,7 +542,7 @@ async fn write_first_start(
     Ok(())
 }
 
-/// 原件腿首次起写：Sale 的 position `committed → in_transit`，撤回件（PIWX）的 `in_custody → in_transit`，
+/// 原件腿首次起写：Sale 的 position `committed → in_transit`，撤回件的 `in_custody → in_transit`，
 /// 并追加同版本代管事件。
 ///
 /// 保护不变量 3、6、8：状态推进与不可变事件同事务，触发器再核同事务存在该合同原件腿的尝试与合同种类。

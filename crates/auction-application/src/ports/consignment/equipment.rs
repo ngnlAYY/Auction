@@ -16,7 +16,7 @@ use crate::ports::consignment::commands::RegistrationInput;
 use crate::ports::consignment::errors::ConsignmentError;
 use crate::ports::core::TransactionFuture;
 
-/// 合同第 5 节固定的装备来源。
+/// 固定的装备来源。
 pub const LISTING_EQUIPMENT_SOURCE: &str = "hvdata-equip-v1";
 
 /// 登记 URL 经规范化后唯一保留的身份与短生命周期凭证。

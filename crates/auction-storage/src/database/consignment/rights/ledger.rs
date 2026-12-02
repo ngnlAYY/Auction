@@ -1,4 +1,4 @@
-//! 受限权利命令在全局命令账本里的仲裁与回执（actor `browser` / `right_holder`，J5）。
+//! 受限权利命令在全局命令账本里的仲裁与回执（actor `browser` / `right_holder`）。
 //!
 //! 不变量 1、3、8：同命令 ID 同请求返回首次回执，同 ID 不同 actor / 操作 / 目标 / 摘要是冲突；
 //! 首次回执（含 403 / 409 拒绝）与业务行同事务追加，只追加不改写。账本的 CHECK 由迁移 7M-2 追加
@@ -185,7 +185,7 @@ pub(super) async fn record(
     audit(connection, key, status, code, &receipt, now).await
 }
 
-/// 与回执同事务的追加审计（D9 第 41 行；不变量 3、7、8）。
+/// 与回执同事务的追加审计（不变量 3、7、8）。
 ///
 /// actor 归入既有的 `public_user` / `public` 分类（Admin 审计读口只接受既有四类）；actor_id 只写
 /// `right_holder:<right_id>` 或固定的 `browser`，浏览器绑定摘要不出账本。元数据只放 right_id、

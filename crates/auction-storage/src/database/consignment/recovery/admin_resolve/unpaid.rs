@@ -1,7 +1,7 @@
-//! `cancel_unpaid`：买家从未付款的 Sale 由 7A-2 的写端封闭（`consignment_sale_closures(cancelled_unpaid)`）。
+//! `cancel_unpaid`：买家从未付款的 Sale 由未付取消写端封闭（`consignment_sale_closures(cancelled_unpaid)`）。
 //!
 //! 保护不变量 1、3、4、6：证据 ID 是该合同“关闭原买方交割”的退回处置（close_at_limit / terminate_unpaid）；
-//! 封闭由 `cancel_unpaid_in_tx` 在 UID 账户锁内复验“确实从未付款”后写入，零资金分录；若 7A-2 的
+//! 封闭由 `cancel_unpaid_in_tx` 在 UID 账户锁内复验“确实从未付款”后写入，零资金分录；若
 //! `resolve_return` 已按同一处置封闭，则写端重放而不重复。封闭事实、处置记录、订单阶段事件与回执同事务。
 
 use auction_application::consignment::{

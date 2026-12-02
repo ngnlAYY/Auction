@@ -93,7 +93,7 @@ struct HistoryTerminal {
 /// 判定登记人能否通过拍卖历史门。登记和解析发布时，两种挂单模式均调用本函数。
 ///
 /// 调用方须在同一数据库快照内读取完整别名集合，每条装备行保留一份摘要，包括无 lot 的行。
-/// 合同第 4.2 节的 `public.consignment_eid_alias(text)` 加世界等值限定相同集合，公开读和补扫
+/// 数据库函数 `public.consignment_eid_alias(text)` 加世界等值限定相同集合，公开读和补扫
 /// 用该集合检测登记基线外的新 lot。
 /// 拒绝原因的优先序为 `history_alias_conflict` → `equipment_busy` → `history_unproven` → `history_owner_mismatch`。
 pub fn check_listing_history(

@@ -1,6 +1,6 @@
 //! Admin 订单：列表、详情与证据分页。Admin 同时看到买卖双方，金额不按角色省略。
 //!
-//! 读取不受寄售开关影响（D9 §7：关闭截止新承诺，不隐藏已有订单）；证据只含 ID、阶段与摘要。
+//! 读取不受寄售开关影响（关闭截止新承诺，不隐藏已有订单）；证据只含 ID、阶段与摘要。
 
 use auction_application::consignment::{
     AdminOrder, AdminOrderQuery, AdminOrderRead, ConsignmentFuture, ListingPageWindow,

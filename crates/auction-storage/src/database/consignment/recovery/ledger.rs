@@ -2,7 +2,7 @@
 //!
 //! 保护不变量 1、3、6、8：回执、类型化目标与审计同事务追加；`command_id_conflict` 不入账。
 //! 三个操作不在 `DepositOperation` 闭集内，所以本模块直接对 `consignment_commands` 做同形的仲裁与追加，
-//! 列与 CHECK 由 000137 的 7A-2 节定义（与 `returns::ledger` 同一写法）。
+//! 列与 CHECK 由 000137 定义（与 `returns::ledger` 同一写法）。
 
 use auction_application::consignment::{
     ConsignmentError, DepositActor, DepositBusinessRejection, RecoveryOperation,

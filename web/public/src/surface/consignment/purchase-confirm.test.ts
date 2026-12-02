@@ -300,7 +300,7 @@ test.each([
   const transport = fakeFetch((request) => {
     const { pathname } = request.url;
     if (pathname === STATUS_PATH) return purchasableStatus();
-    // 回执查询 404 只代表当次未见，才放行原样重放（D9 §6.3）。
+    // 回执查询 404 只代表当次未见，才放行原样重放。
     if (pathname.startsWith(RECEIPTS)) return failure(404, "command_not_found");
     if (pathname === PURCHASE) {
       writes += 1;

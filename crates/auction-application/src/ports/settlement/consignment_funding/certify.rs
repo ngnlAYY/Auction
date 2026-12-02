@@ -43,7 +43,7 @@ pub struct ReceiptKey {
 }
 
 /// 原派发的冻结身份：Worker 从自己的派发轮读出，存储在锁内与持久的冻结事实逐项比对，
-/// 任一项不符都按冲突整笔拒绝（D9 §4.2 第 1 步）。
+/// 任一项不符都按冲突整笔拒绝。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DispatchFreeze {
     /// 原 prepare 命令的请求摘要（`deliveries.request_digest`）。

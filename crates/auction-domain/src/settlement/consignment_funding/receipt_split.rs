@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use super::errors::FundingRuleError;
 
-/// 同一经济实收：毛额 G、已含于旧 opening 的 A、新发行 U；0 <= A <= G，U = G - A（D9 第 4.2 节）。
+/// 同一经济实收：毛额 G、已含于旧 opening 的 A、新发行 U；0 <= A <= G，U = G - A。
 ///
 /// 字段私有且只存 G 与 A，U 由 `new_issue()` 推出：任何构造路径都满足 U = G - A，
 /// 不存在 A + U 与 G 失配的值（不变量 6）。本类型不提供反序列化入口。

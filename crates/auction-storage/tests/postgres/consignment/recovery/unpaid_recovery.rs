@@ -1,4 +1,4 @@
-//! 未付收回处置的效果（7A-2）：`cancel_unpaid` 资金写端与挂单边 `sale_pending → held_off_market(unpaid_recovered)`。
+//! 未付收回处置的效果：`cancel_unpaid` 资金写端与挂单边 `sale_pending → held_off_market(unpaid_recovered)`。
 //!
 //! 保护的不变量：2、3（挂单版本、事件、回执、处置行与封闭事实同事务）、4（已付款的 Sale 不得按未付取消）、
 //! 6（失败关闭）、8（封闭只追加）。夹具只写合法行，不改任何约束。

@@ -1,5 +1,5 @@
 //! resolve 的资金与封闭类动作：相反付款在锁内复验（卖款已预留）、退款与订单阶段事件同一事务、
-//! `cancel_unpaid` 经 7A-2 的封闭写端、`retain_entitlement` 经 6B 写端且零重复资金。
+//! `cancel_unpaid` 经封闭写端、`retain_entitlement` 经退款写端且零重复资金。
 //!
 //! 只测核心规则：资金（转移一次、守恒、零痕迹）、命令幂等（重放、异命令冲突）、原子性（同事务回滚）、失败关闭。
 
@@ -127,7 +127,7 @@ async fn postgres_consignment_order_resolve_refund_and_stage_event_commit_or_rol
     assert_eq!(ledger_of(&pool, command(1)).await, None, "没有占用命令 ID");
 }
 
-/// 正例：`cancel_unpaid` 经 7A-2 的写端写 Sale 封闭事实（依据是处置 ID），零资金分录；处置记录、订单阶段事件
+/// 正例：`cancel_unpaid` 经写端写 Sale 封闭事实（依据是处置 ID），零资金分录；处置记录、订单阶段事件
 /// 与回执同事务；同命令重放原回执；另一条命令再取消同一合同被拒。反例：证据不是该合同的处置。
 #[tokio::test]
 async fn postgres_consignment_order_resolve_cancel_unpaid_closes_the_sale_through_the_closure_writer()

@@ -14,7 +14,7 @@ use crate::UserId;
 /// isekai 阈值下限（决定 18：至少 2，默认 3）。
 pub const ISEKAI_MIN_THRESHOLD: u8 = 2;
 
-/// 阈值合法范围，与 D9 §7 的配置范围一致：`cod_return_limit` 为 2..=10，
+/// 阈值合法范围，与配置范围一致：`cod_return_limit` 为 2..=10，
 /// `isekai_refusal_limit` 为 2..=100；越界一律失败关闭，不钳制。
 const MAIN_THRESHOLDS: RangeInclusive<u8> = 2..=10;
 const ISEKAI_THRESHOLDS: RangeInclusive<u8> = ISEKAI_MIN_THRESHOLD..=100;
@@ -43,7 +43,7 @@ impl SanctionRule {
 /// 字段私有，只能经 [`QualifiedRefusal::from_fact`] 构造，而它只接受资格裁决为
 /// [`Qualification::Qualified`] 的事实：待判与不计的事实在类型上进不了计数池（决定 18、26）。
 ///
-/// 两类边界情形保持现状（统筹方裁定，依据决定 26 与 D9“争议时证清前不处罚”）：
+/// 两类边界情形保持现状（争议时证清前不处罚）：
 /// - 上游称可交付、退件时刻却不早于季界：矛盾输入失败关闭为待判，不处罚也不丢事实；
 /// - 合同已关闭且退件时刻早于季界：上游关闭结论明确，按“交割已关闭”不计。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,7 +55,7 @@ pub struct QualifiedRefusal {
     kind: RefusalKind,
     /// 买家；计数池只在同一买家的事实间计数。
     buyer_user_id: UserId,
-    /// 事实所属周期；解禁后旧周期的事实不再凑数（决定 23）。
+    /// 事实所属周期；解禁后旧周期的事实不再凑数。
     cycle_id: Uuid,
     /// 已被某项处罚用作构成项；构成项全局只用一次。
     used_by_sanction: bool,

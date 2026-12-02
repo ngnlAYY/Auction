@@ -193,7 +193,7 @@ pub struct AdminFinalDecision {
     pub released_at: Timestamp,
     /// 整封接受的逐件 L。
     pub listing_changes: Vec<ListingStateChange>,
-    /// 旧拍卖退件案件的义务 UUID；E2 允许为空。
+    /// 旧拍卖退件案件的义务 UUID；允许为空。
     pub obligation_id: Option<Uuid>,
     /// 原退件邮件 UUID。
     pub return_mail_id: Option<Uuid>,

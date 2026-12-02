@@ -1,4 +1,4 @@
-//! 本人 v2 寄售命令回执查询处理器（D9 §6.1、§6.3）。
+//! 本人 v2 寄售命令回执查询处理器。
 //!
 //! `GET /api/v2/me/consignment/commands/{command_id}` 只认 Public 登录会话（`private_identity`），
 //! 受限权利 Cookie 不能读取；端口只按会话用户查询，非本人与不存在同形 404（不变量 7）。成功回执

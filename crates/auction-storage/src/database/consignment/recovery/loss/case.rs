@@ -2,7 +2,7 @@
 //!
 //! 保护不变量 3、8：案件按 (position, 损失事实, 卖家) 唯一；同一确认命令重放返回原案件，
 //! 另一条命令想对同一事实再开案判 `disposition_conflict`，不新建、不改旧案。
-//! 本原语由 7C-4b 的确认命令在写入唯一损失事实之后、同一事务内调用；开案同事务登记卖家的 `loss_case` 权利。
+//! 本原语由灭失确认命令在写入唯一损失事实之后、同一事务内调用；开案同事务登记卖家的 `loss_case` 权利。
 
 use auction_application::consignment::{ConsignmentError, DepositBusinessRejection};
 use auction_domain::CommandId;

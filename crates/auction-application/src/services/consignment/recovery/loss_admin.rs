@@ -102,7 +102,7 @@ pub struct ConfirmPositionLossInput {
     pub request_id: Option<String>,
 }
 
-/// Admin 录入灭失证据的输入（rulings Q4）；摘要由存储在锁内推导，不在输入里。
+/// Admin 录入灭失证据的输入；摘要由存储在锁内推导，不在输入里。
 pub struct RecordLossProofInput {
     /// 已认证 Admin 稳定引用。
     pub admin_actor: String,

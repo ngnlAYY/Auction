@@ -1,7 +1,7 @@
 //! 付款提醒（remind）的端口命令与回执。
 //!
 //! 每合同一次：到期且已证寄出、仍未付才排一封通用投递；派前再验，可能已派零补发。
-//! 提醒是无秘密的通知，走 `consignment_notice` 通用投递（J7），不进专用 outbox。
+//! 提醒是无秘密的通知，走 `consignment_notice` 通用投递，不进专用 outbox。
 
 use auction_domain::CommandId;
 use auction_domain::consignment::recovery::ReminderDecision;

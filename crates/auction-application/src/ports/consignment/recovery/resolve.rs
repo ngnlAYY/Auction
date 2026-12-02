@@ -1,7 +1,7 @@
 //! 退回处置（resolve_return）的端口命令与回执。
 //!
 //! 处置只对已提交的精确 Take 消费作出一次：矩阵的决定与决策时冻结的自动重列开关一并落库，
-//! 之后改配置不影响已作的决定（J12）。执行者只传消费身份与已冻结的配置值，事实一律由存储在锁内重读。
+//! 之后改配置不影响已作的决定。执行者只传消费身份与已冻结的配置值，事实一律由存储在锁内重读。
 
 use auction_domain::CommandId;
 use auction_domain::consignment::recovery::ReturnDispositionDecision;
@@ -69,7 +69,7 @@ impl RecoveryOperation {
     }
 }
 
-/// 决策时读一次并冻结的自动重列配置：开关与寄售配置段的规范字节摘要（J12）。
+/// 决策时读一次并冻结的自动重列配置：开关与寄售配置段的规范字节摘要。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AutoRelistSetting {
     /// `auto_relist_enabled` 的启动时值。

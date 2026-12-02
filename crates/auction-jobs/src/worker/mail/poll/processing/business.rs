@@ -50,7 +50,7 @@ pub(super) async fn process_with_retry(
     }
 }
 
-/// 对带 4D1 候选的邮件先跑旧路由；只有旧路由全部无法归属才返回候选。
+/// 对带寄售候选的邮件先跑旧路由；只有旧路由全部无法归属才返回候选。
 pub(super) async fn route_with_retry(
     processor: &dyn MailProcessor,
     business: MailMessage,

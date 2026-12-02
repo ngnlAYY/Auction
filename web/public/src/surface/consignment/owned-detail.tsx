@@ -183,7 +183,7 @@ function ListingProjection(props: { readonly listing: OwnedListingV2 }): JSX.Ele
     const view = props.listing.view;
     return view.kind === "lookup_failed" ? view.last_lookup_reason : null;
   };
-  // 损失回执按 position 查询；只有服务端给出损失案件时才链接（D9 §6.1）。
+  // 损失回执按 position 查询；只有服务端给出损失案件时才链接。
   const lossPosition = () =>
     props.listing.loss_case_id === null ? null : props.listing.position_id;
   return (

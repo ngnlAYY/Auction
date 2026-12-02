@@ -87,7 +87,7 @@ pub(crate) fn conflict(rejection: DepositBusinessRejection) -> WriteError {
     ConsignmentError::Deposit(rejection).into()
 }
 
-/// 把持久拒绝码映射回 4A 闭集。
+/// 把持久拒绝码映射回应用层闭集。
 pub(crate) fn decode_rejection(code: &str) -> Option<DepositBusinessRejection> {
     Some(match code {
         "stale_version" => DepositBusinessRejection::StaleVersion,

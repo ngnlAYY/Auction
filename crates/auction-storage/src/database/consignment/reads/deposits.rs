@@ -42,7 +42,7 @@ impl DepositRead for DepositRepository {
             let main_ready = main.as_ref().is_some_and(|row| row.fully_ready(now));
             let isekai_ready = isekai.as_ref().is_some_and(|row| row.fully_ready(now));
             let isekai_state = season_state(SettlementWorld::Isekai, window.as_ref(), now);
-            // R5-C10：购买能力可计算；验证器签收清单全为 false 时恒为 false。
+            // 购买能力可计算；验证器签收清单全为 false 时恒为 false。
             let main_purchase = purchase_ready(
                 ListingWorld::Main,
                 main_ready,
@@ -108,7 +108,7 @@ impl DepositRead for DepositRepository {
         &self,
         query: auction_application::consignment::AdminDepositQuery,
     ) -> ConsignmentFuture<'_, Option<auction_application::consignment::AdminDepositDetail>> {
-        // 4C 拥有隔离投影；4B 只委托，不伪造空详情。
+        // 隔离端口拥有隔离投影；存入端口只委托，不伪造空详情。
         Box::pin(crate::database::mail::originals::admin_read::read_quarantine(self, query))
     }
 }

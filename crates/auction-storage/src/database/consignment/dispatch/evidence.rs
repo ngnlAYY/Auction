@@ -92,9 +92,9 @@ pub(super) async fn record_evidence_in_tx(
         .await?;
         return Ok(Step::Done(EvidenceReceipt { command_id: command.command_id, replayed: true }));
     }
-    // 现金腿（载体本金、卖款、退款）的 Sent 绑定同事务把占用转 spent（D9 §4.3–4.4）；卖款 / 退款腿出自已签收
-    // 验证器的现金确领证据同事务追加 claimed（PIWP，D9 §2.3 `remote_cash_claimed`），未签收只记观察。资金锁
-    // 前缀与义务行锁先于 Sent 绑定与投递行写入（D9 §1.3）；资金失败整笔回滚，证据不落（不变量 3、4、6）。
+    // 现金腿（载体本金、卖款、退款）的 Sent 绑定同事务把占用转 spent；卖款 / 退款腿出自已签收
+    // 验证器的现金确领证据同事务追加 claimed（`remote_cash_claimed`），未签收只记观察。资金锁
+    // 前缀与义务行锁先于 Sent 绑定与投递行写入；资金失败整笔回滚，证据不落（不变量 3、4、6）。
     let cash_leg = match command.category {
         EvidenceCategory::SentBinding | EvidenceCategory::CashClaim => {
             cash_funding::cash_leg_of(tx.connection(), obligation_id).await?
@@ -216,7 +216,7 @@ struct SentClose<'a> {
 /// 证据照记、结论交人工核对，绝不覆盖已有终态。证明标签 `consignment_sent_binding_v1` 不是拍卖
 /// 认可的冻结 Sent 证明：拍卖资金收据与退款 / 恢复的证明谓词（`delivery_has_frozen_sent_proof` 等）
 /// 不会把寄售成功当作拍卖寄出。状态型谓词 `sent_delivery_sql!`（资产对账、寄售偿付、看板）只看
-/// `succeeded`，会把它计入“已寄出 / 在途”：这一口径是对的（统筹方裁定），资产对账按 Bot 实物流向，
+/// `succeeded`，会把它计入“已寄出 / 在途”：这一口径是对的，资产对账按 Bot 实物流向，
 /// 寄售寄出同样离开 Bot 库存。
 /// 不要求租约仍有效：Sent 绑定本身就是该 fence 已寄出的证明，过租不能抹掉已证事实。
 async fn close_sent_delivery(

@@ -280,7 +280,7 @@ fn shared_write_receipt_samples_match_pending_host_rulings() {
 
 #[test]
 fn all_this_attempt_rejections_require_their_http_status_and_keep_prior_unknown() {
-    // 根据契约与 F12 裁定固定期望；重放拒绝另用服务端样本覆盖。
+    // 根据契约固定期望；重放拒绝另用服务端样本覆盖。
     let cases: &[(u16, &[&str])] = &[
         (
             400,

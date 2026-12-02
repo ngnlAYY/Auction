@@ -3,7 +3,7 @@
 use crate::consignment::errors::ListingError;
 use crate::consignment::listing::{ListingMode, ListingPrice};
 
-/// 登记时与适用费率一起冻结的算法版本，见合同第 2.2 节。
+/// 登记时与适用费率一起冻结的算法版本。
 pub const PRICING_VERSION: u16 = 1;
 
 /// 以基点表示的有效费率。
@@ -13,7 +13,7 @@ pub struct FeeBps(u16);
 impl FeeBps {
     /// 非寄售的固定费率。
     pub const DIRECT: Self = Self(0);
-    /// 寄售的配置默认费率，见维护者决定 5 与合同第 6 节。
+    /// 寄售的配置默认费率。
     pub const DEFAULT_CONSIGNED: Self = Self(500);
 
     /// 构造 `0..=9999` 基点内的费率。

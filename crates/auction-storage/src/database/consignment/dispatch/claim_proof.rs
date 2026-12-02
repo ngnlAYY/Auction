@@ -1,9 +1,9 @@
-//! 买家确领原件、载体 COD 付款与现金确领三类证明的验证器签收口径（D9 §2.3 `recipient_took_original`、
+//! 买家确领原件、载体 COD 付款与现金确领三类证明的验证器签收口径（`recipient_took_original`、
 //! `remote_cod_paid`、`remote_cash_claimed`）。
 //!
 //! 保护不变量 4、6：观察不会自动成为结论，只有已签收的验证器版本产出的证据才能推进确领（原件交接与卖款放行、
-//! 现金 `claimed`）与收款认证。D9 §2.3 要求原件、载体 COD 与无 COD 现金各自签收版本化验证器；当前三类都未签收
-//! （R5-C10，成对样本未到），生产路径恒不推进、保留原占用与受益人负债，签收是单独提交。main 原件 COD 的付款与
+//! 现金 `claimed`）与收款认证。要求原件、载体 COD 与无 COD 现金各自签收版本化验证器；当前三类都未签收
+//! （成对样本未到），生产路径恒不推进、保留原占用与受益人负债，签收是单独提交。main 原件 COD 的付款与
 //! 确领是同一次领取，共用原件类签收。
 
 use auction_domain::consignment::dispatch::EvidenceCategory;

@@ -66,7 +66,7 @@ pub struct QuarantineReference {
     pub version: u64,
 }
 
-/// 接管引用：与直接接管的 `return_acquired` 回执同形（D9 §6.2）。
+/// 接管引用：与直接接管的 `return_acquired` 回执同形。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReturnIntakeReference {
     /// 退件接管 UUID。
@@ -358,7 +358,7 @@ pub struct ReleaseReceipt {
     pub decision_kind: ReleaseKind,
     /// 普通接受的逐件 L。
     pub listing_changes: Vec<ListingStateChange>,
-    /// 旧拍卖案件的可空义务 UUID；E2 允许为空。
+    /// 旧拍卖案件的可空义务 UUID；允许为空。
     pub obligation_id: Option<Uuid>,
     /// 原退件邮件 UUID。
     pub return_mail_id: Option<Uuid>,
@@ -451,7 +451,7 @@ impl ReleaseReceipt {
             }
             ReleaseKind::AuctionReturnCase => {
                 // 交原案只带案件两引用；DB `c4_release_branch_ck` 要求证据引用等于原退件，
-                // 义务可空（E2 旧件），但非空时必须是真实 UUID。
+                // 义务可空（旧件），但非空时必须是真实 UUID。
                 if !self.listing_changes.is_empty()
                     || !take_fields_empty
                     || self.recovery_id.is_some()

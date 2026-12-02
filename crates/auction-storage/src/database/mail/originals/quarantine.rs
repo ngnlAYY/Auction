@@ -122,7 +122,7 @@ async fn decide_envelope_port(
 /// 在调用方已开的同一顶层事务内写入整封第一次决定。
 ///
 /// 调用方须已按 4K 锁序锁定命令、用户、实物与 K，并已取得本封的 `now`；函数在锁内重读
-/// 观察与预约，用 4A 领域规则复算，与命令决定不一致即拒绝。成功时不写命令行，调用方
+/// 观察与预约，用领域规则复算，与命令决定不一致即拒绝。成功时不写命令行，调用方
 /// 最后用 `DepositWriter::finish` 写回执，命令行随之最后插入。
 pub(crate) async fn decide_envelope_in_tx(
     writer: &mut crate::database::consignment::commands::DepositWriter<'_, '_, '_>,
@@ -511,7 +511,7 @@ pub(super) fn linked_remote_id(quarantine_id: Uuid, remote: &[u8]) -> String {
     format!("q-{}", lower_hex(digest.finalize().as_slice()))
 }
 
-// 两个旧 owner 写端由 `release` 叶子承载；这里保留合同指定的调用点路径，集成车道按此接入。
+// 两个旧 owner 写端由 `release` 叶子承载；这里保留合同指定的调用点路径，集成按此接入。
 #[allow(unused_imports, reason = "合同指定的集成调用点路径")]
 pub(crate) use super::release::handoff_recovery_return_in_tx;
 #[allow(unused_imports, reason = "合同指定的集成调用点路径")]

@@ -1409,7 +1409,7 @@ fn reservation_codes_remain_in_body_for_domain_ownership_matching() {
     assert_eq!(tokens.len(), 1);
     let code = auction_domain::consignment::format_token(*tokens[0].as_bytes());
     assert_eq!(code.as_str(), "C1-".to_owned() + &"A".repeat(43));
-    // 预约码归属、卖家与末件失败由 4A 领域决定；协议层只保证原文与摘要未被丢弃。
+    // 预约码归属、卖家与末件失败由寄售领域决定；协议层只保证原文与摘要未被丢弃。
 }
 
 #[test]

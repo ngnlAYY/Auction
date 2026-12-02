@@ -3,7 +3,7 @@
 //! 保护不变量 4、5、6：
 //! - 只处理 Admin 已排队的 `redispatch_original` 处置，新轮键 = 处置引用的已消费原件接管所封闭的
 //!   那一轮加一，且其派生轮 ID 必须等于处置记下的 `dispatch_id`；上一轮之后已有更新的轮、义务不是
-//!   未付 COD 原件腿（统筹方裁定的保守读法）或来源缺失时一律不列、不备。
+//!   未付 COD 原件腿（保守读法）或来源缺失时一律不列、不备。
 //! - 新轮冻结身份全部在备好事务里确定：权利人 = 义务受益人（合同冻结买方），Bot UID、世界、Credits、
 //!   COD 沿用上一轮，轮引用 = 新轮 ID，D0 = 备好时的数据库时刻 + 合同冻结的付款期限（维护者裁定，
 //!   与首轮 D0 = 成交时刻 + 同一冻结期限同口径；原轮正文的 D0 与每合同一次的提醒键不变），正文经与
@@ -42,7 +42,7 @@ use crate::database::consignment::purchase::{FirstDispatchContentSource, FirstDi
 use crate::database::consignment::scan::{cursor_binds, full_page_cursor, row_cursor};
 use crate::database::delivery::audit::{DeliveryAudit, PREPARE, append as append_delivery_audit};
 
-/// 补寄只放行未付 COD 原件腿（D9 §5.1；统筹方裁定的保守读法）。
+/// 补寄只放行未付 COD 原件腿（保守读法）。
 const UNPAID_ORIGINAL_KIND: &str = "winner_equipment_cod";
 
 /// 一条已排队、尚未建轮的补寄处置及其封闭的上一轮。

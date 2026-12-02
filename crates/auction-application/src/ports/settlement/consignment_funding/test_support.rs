@@ -86,7 +86,7 @@ impl FakeFunding {
         self.state().preflight = Some(fact);
     }
 
-    /// 预置一条未核清阻断；真实阻断由存储事务内原语建立（R5 第 3.8 节），这里只验证 opening 门。
+    /// 预置一条未核清阻断；真实阻断由存储事务内原语建立，这里只验证 opening 门。
     pub(crate) fn seed_block(&self, block: OpeningBlock) {
         self.state().blocks.push(block);
     }

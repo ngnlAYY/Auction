@@ -160,7 +160,7 @@ async fn postgres_consignment_recovery_position_pointer_only_advances_to_the_sam
     assert_eq!(pointer_state(pool).await, (2, 3), "全部反例回滚，指针仍在 g+1");
 }
 
-/// 来源兼容（D15）：义务的前置必须在同一合同内。另一合同已提交的同类义务不能充当本合同的前置，
+/// 来源兼容：义务的前置必须在同一合同内。另一合同已提交的同类义务不能充当本合同的前置，
 /// 提交时被合同图守卫整体拒绝；同一写序改用本合同的前置即可提交（不变量 6）。
 #[tokio::test]
 async fn postgres_consignment_obligation_prerequisite_cannot_cross_contracts() {

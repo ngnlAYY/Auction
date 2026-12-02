@@ -1,11 +1,11 @@
 //! 拒收到处罚执行的交接（头号验收）：拒收写端造的三份合格退回、待执行处罚与账号工作，
 //! 在窗口早已滑过之后由处罚执行器接管。
 //!
-//! 存量按 D9 §11.1 字面：同买家三张不同 isekai 合同的合格未付载体退回，最早一份在 t0 时为 89 天，第三份在 t0
+//! 存量：同买家三张不同 isekai 合同的合格未付载体退回，最早一份在 t0 时为 89 天，第三份在 t0
 //! 首次获证合格、Take 待核（`refusal::stock`）；t0+2 天接管时按当天窗口只剩两份。
 //!
 //! 保护的不变量：1（账号效果恰一次，重放 / 重启 / 并发领取不变）、2（执行与解禁共用买家锁）、
-//! 6（不重数窗口、不补写矛盾事实）、8（效果追加）。夹具只用 6D3 的存量构造器与真实写入口，不卸触发器、不删约束。
+//! 6（不重数窗口、不补写矛盾事实）、8（效果追加）。夹具只用拒收存量构造器与真实写入口，不卸触发器、不删约束。
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -38,12 +38,12 @@ pub(super) struct Env {
     pub(super) owner: DatabaseStore,
     pub(super) store: Arc<DatabaseStore>,
     pub(super) stock: PendingSanctionStock,
-    /// D9 字面的 isekai 跨界存量（只有 [`Env::isekai`] 构造）。
+    /// isekai 跨界存量（只有 [`Env::isekai`] 构造）。
     pub(super) isekai: Option<IsekaiStock>,
 }
 
 impl Env {
-    /// main 的“达阈值待执行处罚”存量（6D3）；周期与解禁例在它上面继续追加 main 退件。
+    /// main 的“达阈值待执行处罚”存量；周期与解禁例在它上面继续追加 main 退件。
     pub(super) async fn new() -> Self {
         let database = TestDatabase::create().await.expect("克隆模板库");
         let owner = database.maintenance_store().await.expect("以维护账号连接");
@@ -52,7 +52,7 @@ impl Env {
         Self { database, owner, store, stock, isekai: None }
     }
 
-    /// 第 6→7 期跨界头号验收例的存量（D9 §11.1）：三张不同 isekai 合同的合格未付载体退回，最早一份在 t0 时为
+    /// 季界跨界头号验收例的存量：三张不同 isekai 合同的合格未付载体退回，最早一份在 t0 时为
     /// 89 天，第三份季后补证首次合格、Take 待核。
     pub(super) async fn isekai() -> Self {
         let database = TestDatabase::create().await.expect("克隆模板库");

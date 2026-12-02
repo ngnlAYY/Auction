@@ -4,7 +4,7 @@
 //! `DispatchWorkStore` 的派发 / 补寄工作来源（领取、发送请求读口、补寄待办读口、补寄新轮投递备好），
 //! 并提供购买事务内的首轮原语
 //! [`create_first_round_in_tx`]。尝试与 Sent MID 绑定复用拍卖的 `delivery_send_attempts` /
-//! `delivery_sent_bindings`（裁定 R5-C4）：寄售只加轮、冻结身份、追加证据与尝试登记。
+//! `delivery_sent_bindings`（裁定）：寄售只加轮、冻结身份、追加证据与尝试登记。
 //! 每个写操作一个顶层事务：先取命令锁，再开 Serializable，序列化冲突有界重试，
 //! 提交结果未知时调用方以同一命令 ID 重放读取原回执。
 
@@ -120,7 +120,7 @@ impl DispatchStore for DatabaseStore {
 
     fn prove_handoff(&self, command: ProveHandoff) -> ConsignmentFuture<'_, HandoffReceipt> {
         Box::pin(async move {
-            // 确领改 position、挂单与占用：与购买、起写同取卖家与规范实物会话锁（D9 §1.3）。
+            // 确领改 position、挂单与占用：与购买、起写同取卖家与规范实物会话锁。
             let identity = pre_read_by_contract(self, command.key.contract_id)
                 .await
                 .map_err(WriteError::into_application)?;

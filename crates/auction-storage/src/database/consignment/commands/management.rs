@@ -71,7 +71,7 @@ pub(super) async fn execute<T>(
         return reject(writer, None, ListingBusinessRejection::ListingNotFound, now).await;
     };
     if !cmd.enabled {
-        // 合同 §7.2：关闭配置下的新改价在完成归属检查后退出，由取消或扫描清退存量。
+        // 关闭配置下的新改价在完成归属检查后退出，由取消或扫描清退存量。
         return Err(ConsignmentError::Disabled.into());
     }
     let control = lock_control(writer.connection()).await?;

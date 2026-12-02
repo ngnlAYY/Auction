@@ -41,7 +41,7 @@ pub trait DispatchStore: Send + Sync {
     fn record_evidence(&self, command: RecordEvidence) -> ConsignmentFuture<'_, EvidenceReceipt>;
 
     /// 证明买家已确领原件：同事务写确领证明、position 已交付、释放实物占用、挂单成交关闭，并在付款已认证时
-    /// 放行卖款义务（D9 §4.2 第 3 步）。缺证、未签收或付款未认证时整笔回滚且不占命令 ID。
+    /// 放行卖款义务。缺证、未签收或付款未认证时整笔回滚且不占命令 ID。
     ///
     /// 缺省实现失败关闭：不支持确领证明的写端不得放行卖款。
     fn prove_handoff(&self, _command: ProveHandoff) -> ConsignmentFuture<'_, HandoffReceipt> {

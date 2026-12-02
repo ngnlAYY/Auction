@@ -46,7 +46,7 @@ pub struct MailPollFetchedMessage {
     pub cod: i64,
     pub returnable: bool,
     pub claimable: bool,
-    /// 寄售候选的 4D1 观察；本段只透传，不改变旧信处理。
+    /// 寄售候选的宽容观察；本段只透传，不改变旧信处理。
     pub consignment_candidate: Option<MailPollConsignmentCandidate>,
     /// 无法安全转换时的隔离原因；此时 `business` 与 `consignment_candidate` 必须缺席。
     pub quarantine: Option<MailPollQuarantine>,

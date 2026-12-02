@@ -68,7 +68,7 @@ fn slice_id(key_id: Uuid, slice: &OpeningSlice) -> Uuid {
 /// 登记入口：封存并锁定逐笔依据，不发行、不转移。
 ///
 /// 不追加订单阶段事件：命令只以实收业务键（UID + 付款 MID + 腿）为键、不指向任何合同，登记也不改变
-/// 任何订单的阶段（rulings“资金写口的事件”：份额登记只写回执与审计）。份额被消费时的阶段变化由
+/// 任何订单的阶段（份额登记只写回执与审计）。份额被消费时的阶段变化由
 /// `certify_cod` 在同事务追加。
 pub(crate) async fn register_opening_attribution(
     store: &DatabaseStore,

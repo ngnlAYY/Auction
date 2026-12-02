@@ -1,7 +1,7 @@
 //! 灭失证据、灭失确认与案件人工结果回执的账本映射。
 //!
 //! 字段名与 `000137` 的 `c4_valid_v2_receipt` 逐字一致：三种回执都不含合同、退款、赔款、付款或发行字段
-//! （D9 §5.3，决定 22）；解码时任何形状偏差都按账本损坏失败关闭。
+//! （决定 22）；解码时任何形状偏差都按账本损坏失败关闭。
 
 use auction_application::consignment::{
     DepositOperation, ListingStateChange, LossCaseOutcomeReceipt, LossProofReceipt,

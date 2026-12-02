@@ -119,7 +119,7 @@ impl ConsignmentStatusV2 {
         if self.worlds.isekai.season_state == SeasonStateV2::NotSeasonal {
             return Err("isekai 必须有赛季，季态不得为 not_seasonal");
         }
-        // D9 §6.1：汇总取各世界 OR。购买两字段按世界取值，
+        // 汇总取各世界 OR。购买两字段按世界取值，
         // 契约不把它们写死。
         if self.accepts_mail != (self.worlds.main.mail_ready || self.worlds.isekai.mail_ready) {
             return Err("汇总收件能力必须等于两世界 OR");

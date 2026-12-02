@@ -135,7 +135,7 @@ pub(in crate::surface) fn set_external_revision(key: &str, revision: &str) {
     REVISIONS.with_borrow_mut(|values| values.insert(key.to_owned(), revision.to_owned()));
 }
 
-/// 记录请求在写锁之后重新取锁；旧 H1 脚本仍可模拟不经过此锁的外部身份变化。
+/// 记录请求在写锁之后重新取锁；旧脚本仍可模拟不经过此锁的外部身份变化。
 impl Step {
     pub(in crate::surface) fn under_lock(self) -> Self {
         let Self { request, reply } = self;

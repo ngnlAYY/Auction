@@ -269,7 +269,7 @@ function OwnedPager(props: {
   readonly onChange: (query: OwnedConsignmentQueryV2) => void;
   readonly onClamp: (query: OwnedConsignmentQueryV2) => void;
 }): JSX.Element {
-  // 与 PublicPager 及 3C 复用底层控件；PublicPager 自身会写拍卖 URL 与偏好。
+  // 与 PublicPager 复用底层控件；PublicPager 自身会写拍卖 URL 与偏好。
   return (
     <Pager
       pageLevel

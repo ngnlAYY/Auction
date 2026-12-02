@@ -43,7 +43,7 @@ pub const fn web_script_policy() -> WebScriptPolicy {
 }
 
 /// 按 `[web].mount_root` 构造 Public 页面：未配置时纯内嵌，响应与未支持挂载的程序逐字节一致；
-/// 配置时读取并完整核对 `<mount_root>/public`，任何不一致返回错误，调用方据此终止启动（E1）。
+/// 配置时读取并完整核对 `<mount_root>/public`，任何不一致返回错误，调用方据此终止启动。
 pub(crate) fn surface_pages(config: &AppConfig) -> Result<SurfacePages, WebMountError> {
     match config.web.mount_root() {
         None => Ok(SurfacePages::embedded::<PublicWebAssets>(web_script_policy())),

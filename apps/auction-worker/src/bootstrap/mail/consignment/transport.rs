@@ -79,7 +79,7 @@ impl ConsignmentDispositionTransport for MoogleMailConsignmentTransport {
 }
 
 impl MoogleMailConsignmentTransport {
-    /// 退件 Take 的一次性执行：消费许可写一次，并把 4D1 证明原样投影为 Take 证明。
+    /// 退件 Take 的一次性执行：消费许可写一次，并把处置证明原样投影为 Take 证明。
     ///
     /// 与 [`ConsignmentDispositionTransport::execute`] 共用同一执行入口；区别只在投影——未签收的证明
     /// 也带出验证器版本与摘要，交消费事务在锁内判定并保留核对（不变量 4、6）。句柄不符、动作不是

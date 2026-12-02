@@ -39,7 +39,7 @@ use crate::database::settlement::funding::consignment::returns::{
 };
 use crate::database::settlement::funding::lock_funding_worlds;
 
-/// 已签收的验证器版本。当前全部未签收（R5-C10）：生产路径的消费恒被拒，签收是单独提交。
+/// 已签收的验证器版本。当前全部未签收：生产路径的消费恒被拒，签收是单独提交。
 const SIGNED_OFF_VALIDATORS: &[&str] = &[];
 
 /// 仅 `test-db` 构建认的已签收验证器版本，供测试夹具走通消费正例；生产构建不含它。
@@ -425,7 +425,7 @@ async fn round_credits(
     .await?)
 }
 
-/// 原件腿消费：Sale 的 position `in_transit → committed`（买方合同仍在），撤回件（PIWX）的
+/// 原件腿消费：Sale 的 position `in_transit → committed`（买方合同仍在），撤回件的
 /// `in_transit → in_custody`（原件回库、无买方），并追加同版本代管事件；其他前态失败关闭。
 ///
 /// 保护不变量 3、6、8：状态推进与不可变事件同事务，触发器再核同事务存在该合同原件腿的消费与合同种类。
@@ -447,7 +447,7 @@ async fn restore_position(
     let Some((position_id, listing_id, state, kind)) = position else {
         return Err(WriteError::invariant("consignment_consume_position_missing"));
     };
-    // 只有 `in_transit` 回位合法（R5 C2）：其他前态（如 reconcile）不静默放过，
+    // 只有 `in_transit` 回位合法：其他前态（如 reconcile）不静默放过，
     // 整笔消费回滚交人工核对（不变量 6）。回到哪里由合同种类决定；未知种类同样失败关闭。
     // 回库事件（in_custody）必须引用证明：撤回件以本次精确 Take 证明为据；Sale 的 committed 事件不带证明。
     let (to_state, event_proof) = match kind.as_str() {

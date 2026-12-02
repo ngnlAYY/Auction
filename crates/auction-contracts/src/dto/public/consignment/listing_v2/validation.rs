@@ -31,7 +31,7 @@ impl ListingStateV2 {
 }
 
 impl ListingReasonV2 {
-    /// D9 §1.2 的 `held_off_market` 原因闭集。
+    /// `held_off_market` 原因闭集。
     pub const fn is_hold_reason(self) -> bool {
         matches!(
             self,

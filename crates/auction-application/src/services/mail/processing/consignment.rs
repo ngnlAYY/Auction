@@ -164,7 +164,7 @@ impl ConsignmentMailService {
         if message.validate().is_err() {
             return Err(ConsignmentError::InvalidDepositRequest);
         }
-        // D9 §2.2：先按 K 恢复已有决定；已有最终决定只恢复原动作，不因重读另定处置。
+        // 先按 K 恢复已有决定；已有最终决定只恢复原动作，不因重读另定处置。
         if let Some(receipt) = existing_decision {
             if receipt.validate_shape().is_err() {
                 return Err(ConsignmentError::Unavailable);
@@ -172,7 +172,7 @@ impl ConsignmentMailService {
             return Ok(ConsignmentMailPlan::Recovered(receipt));
         }
 
-        // 勘误 E1：旧拍卖直达不以共享原信键为前提。可识别的原 owner 与规范结算退件主题
+        // 旧拍卖直达不以共享原信键为前提。可识别的原 owner 与规范结算退件主题
         // 必须先返回“不适用”，不能因为寄售入口而写任何寄售命令。
         if let Some(owner) = observation.legacy_auction_owner {
             return Ok(ConsignmentMailPlan::NotApplicable(
@@ -237,7 +237,7 @@ fn is_system_rts_message(message: &MailMessage) -> bool {
 /// 集成入口的候选判定：普通 `consign` 或疑似系统 RTS。
 ///
 /// 可识别的旧退款仍由 `process_message` 的系统退件分支先行处理；本函数只用于决定是否
-/// 调用寄售分类器，不替代分类器内部的 E1 与旧 owner 检查。
+/// 调用寄售分类器，不替代分类器内部的旧拍卖与旧 owner 检查。
 pub fn is_consignment_candidate(message: &MailMessage) -> bool {
     is_consign_subject(&message.subject) || is_system_rts_message(message)
 }
@@ -604,7 +604,7 @@ mod tests {
         let refund = format!("[RTS] Auction buyer refund [{}]", Uuid::from_u128(77));
         let identified = run(service.classify(ConsignmentMailInput {
             message: &message(world, &refund, "MoogleMail"),
-            // 勘误 E1：旧退款即使无法唯一映射 Bot UID，也不得进入寄售入口。
+            // 旧退款即使无法唯一映射 Bot UID，也不得进入寄售入口。
             mail_key: None,
             observation: EnvelopeObservation {
                 subject_is_consign: false,

@@ -109,8 +109,8 @@ async fn run_configured_service(
     result
 }
 
-/// 不变量 6：与 Public、Admin、server、CLI 同一校验器，制品门之后按 Worker 自身摘要核对页面栈回执
-/// （D9 §8），任一不符即拒绝启动。整个进程只在这里判定一次，结果向下传给邮件轮询，下游不再重算。
+/// 不变量 6：与 Public、Admin、server、CLI 同一校验器，制品门之后按 Worker 自身摘要核对页面栈回执，
+/// 任一不符即拒绝启动。整个进程只在这里判定一次，结果向下传给邮件轮询，下游不再重算。
 fn consignment_startup(
     config: &AppConfig,
     preview: bool,

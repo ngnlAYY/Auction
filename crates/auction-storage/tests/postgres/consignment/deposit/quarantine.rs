@@ -1,4 +1,4 @@
-//! 4C 前缀 CAS、acquire_return 与两个旧 owner 失败关闭的 PG 行为。
+//! 前缀 CAS、acquire_return 与两个旧 owner 失败关闭的 PG 行为。
 
 use auction_application::consignment::{
     AdminDepositAction, AdminDepositQuery, AppendQuarantineObservationCommand, AutoReleaseBinding,
@@ -234,7 +234,7 @@ async fn insert_source_observation(
 }
 
 async fn insert_history_blocking_equipment(pool: &sqlx::PgPool) {
-    // 同一规范 EID 的历史装备行没有 lot，4B 判定为 HistoryUnproven；不建 lot 可避免
+    // 同一规范 EID 的历史装备行没有 lot，接受原语判定为 HistoryUnproven；不建 lot 可避免
     // 与 seed_base 已有的寄售强占用触发器争用同一实物。
     sqlx::query(
         "INSERT INTO public.equipment
@@ -770,7 +770,7 @@ async fn postgres_decide_envelope_rechecks_history_inside_lock() {
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
-    // 观察时历史通过；提交决定前出现同一实物的历史行，4B 判定转为 HistoryUnproven。
+    // 观察时历史通过；提交决定前出现同一实物的历史行，接受原语判定转为 HistoryUnproven。
     insert_history_blocking_equipment(pool).await;
     let error = repository
         .decide_envelope(super::envelopes::accepted_command(worker_command(

@@ -148,7 +148,7 @@ impl<'tx, 'conn> DepositTransaction<'tx, 'conn> {
     ///
     /// 返回 [`ConsignmentError::Unavailable`] 表示本事务不能沿用旧锁集合或旧快照：
     /// 调用方不得在本次事务内补锁或继续判定，而应以同一 `command_id` 原样重试，
-    /// 由下一次预读重新取得完整锁集合（D9 §1.3 的“退出重规划”）。
+    /// 由下一次预读重新取得完整锁集合（“退出重规划”）。
     pub(crate) fn ensure_lock_set(
         &self,
         sellers: &[Uuid],
@@ -169,7 +169,7 @@ impl<'tx, 'conn> DepositTransaction<'tx, 'conn> {
             || current_equipment != expected_equipment
             || current_mail_keys != expected_mail_keys
         {
-            // 合同 §1.3：锁键集合在预读后变化时必须退出本事务重新规划，不能沿用旧快照。
+            // 锁键集合在预读后变化时必须退出本事务重新规划，不能沿用旧快照。
             return Err(ConsignmentError::Unavailable.into());
         }
         Ok(())

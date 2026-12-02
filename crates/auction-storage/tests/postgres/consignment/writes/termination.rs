@@ -426,7 +426,7 @@ async fn postgres_auto_close_revalidates_stale_epoch_and_seller_history_evidence
         Ok(ListingAutoCloseEffect::Terminated(snapshot)) if snapshot.reason == Some(ListingReason::SellerIneligible)));
     assert!(f.retired(seller_listing).await);
 
-    // 夹具直接推进单例到重开后的代次，仅验证 2D 写侧仍能识别上一代挂单。
+    // 夹具直接推进单例到重开后的代次，仅验证写侧仍能识别上一代挂单。
     sqlx::query("UPDATE public.consignment_lookup_control SET admitting=true, enabled_epoch=2")
         .execute(f.pool())
         .await

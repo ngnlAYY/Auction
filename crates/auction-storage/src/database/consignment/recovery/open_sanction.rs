@@ -1,7 +1,7 @@
 //! 达阈值处罚的 `open_sanction` 账本回执：与返回事实、处罚、构成项、新购阻断和账号工作同事务追加。
 //!
 //! 保护不变量 1、3、8：命令 ID 由 `(买家, 周期)` 派生（每个周期至多一项处罚），回执与审计在获证事务内
-//! 只追加；同 ID 已有回执只回放、不写第二行，同 ID 异请求按账本冲突失败关闭（D9 §6.2 `open_sanction`）。
+//! 只追加；同 ID 已有回执只回放、不写第二行，同 ID 异请求按账本冲突失败关闭（`open_sanction`）。
 
 use auction_application::consignment::{RecoveryOperation, open_sanction_command};
 use serde_json::json;

@@ -4,7 +4,7 @@
 //! 卖款可能已发（非 available、已派发或在途）时不转换，留应退债权与相反支付冲突，禁止双派；
 //! F=0 时没有 fee 分录、earned 与 reversed，只有 seller→refund 一笔；寄售对补偿池零增量（决定 19）。
 //!
-//! 同一写端另有两个入口服务 Admin 的 resolve（D9 §6.2 “convert_refund/retain_entitlement”）：
+//! 同一写端另有两个入口服务 Admin 的 resolve（“convert_refund/retain_entitlement”）：
 //! `convert_refund_in_tx` 在调用方事务内转换，并在 UID 账户锁内复验“相反付款未了结”，使退款与订单阶段事件
 //! 同事务（不变量 3、4）；`retain_entitlement_in_tx` 把已精确收回的现金退件恢复到原受益用途后的金额转入
 //! 同权利的 retained 用途（`settle_cash` 的 retained 迁移同一条白名单边），零新增资产。
@@ -145,7 +145,7 @@ async fn convert_in_tx(
     if disposition != "funded" {
         return Err(FundingError::Conflict);
     }
-    // 锁序 obligations → allocations（D9 §1.3）：退款义务行在用途分配之前锁住，转换后同事务激活。
+    // 锁序 obligations → allocations：退款义务行在用途分配之前锁住，转换后同事务激活。
     let refund_state: Option<String> = sqlx::query_scalar(
         r#"SELECT business_state FROM public.settlement_obligations
            WHERE id=$1 AND contract_id=$2 AND obligation_kind='buyer_refund'
@@ -228,7 +228,7 @@ async fn convert_in_tx(
     Ok(RefundInTx::Converted(RefundReceipt { conversion, fee_reversal, replayed: false }))
 }
 
-/// 退款义务 `contingent → ready` 并清除履约行的未激活标记（PIWP；与拍卖恢复激活退款同一写法）：P 已转入退款用途，
+/// 退款义务 `contingent → ready` 并清除履约行的未激活标记（与拍卖恢复激活退款同一写法）：P 已转入退款用途，
 /// 退款首轮由下游派发轮生产者建立，派发 executor 只领 `ready` 义务。
 ///
 /// 保护不变量 3、6：激活与资金转换同事务，转换回滚则义务仍为或有；迁移 000110 的延迟约束在提交时拒绝漏清标记
@@ -286,7 +286,7 @@ pub(crate) struct RetainReceipt {
     pub(crate) replayed: bool,
 }
 
-/// 在调用方的顶层 Serializable 事务内保留原受益权（D9 §5.1 “退款、卖款或撤回件被退：原受益权继续”）。
+/// 在调用方的顶层 Serializable 事务内保留原受益权（“退款、卖款或撤回件被退：原受益权继续”）。
 ///
 /// 保护不变量 1、4、6：授权来自该合同的现金退款 / 卖款腿退回处置，且该腿的精确 Take 已把原支出一次全额
 /// 回补（`consignment_funding_returns`）；只转移仍 `available` 且未绑定派发的原用途金额，已预留、在途或
@@ -310,7 +310,7 @@ pub(crate) async fn retain_entitlement_in_tx(
         return Ok(RetainInTx::Retained(RetainReceipt { amount: returned.amount, replayed: true }));
     }
     // 退款腿被退时，相反方向是卖款：与 `convert_refund_in_tx` 同一位置（UID 锁与重放之后、写入之前）复验，
-    // 卖款可能已发或已预留则不留存（D9 §6.2 拒 opposite_payment_open）。卖款腿自己的退件不适用：该腿本来就
+    // 卖款可能已发或已预留则不留存（拒 opposite_payment_open）。卖款腿自己的退件不适用：该腿本来就
     // 有 cash_payout 派发尝试，退回的正是它。`funding_boundary` 在 convert 路径没有对应检查（opening 边界由
     // 付款认证写端把关），本入口同样没有。
     if returned.purpose == "refund" && opposite_payment_open_in_tx(tx, command.contract_id).await? {

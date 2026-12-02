@@ -67,7 +67,7 @@ fn command_id(operation: ReturnOperation, business_key: &[u8]) -> CommandId {
 
 /// `acquire_return`：业务键为 RTS 的 K；摘要含原合同、义务、原轮、应退腿，以及接管的决定参数
 /// （Sent MID、原 attempt 与 fence、冻结清单摘要、授权的原会话）：同 K 异决定参数是异请求，
-/// 账本得 `command_id_conflict` 而不是被当作重放（不变量 1，D9 §6.2）。
+/// 账本得 `command_id_conflict` 而不是被当作重放（不变量 1）。
 pub(super) fn acquire(facts: &ReturnIntakeFacts) -> (CommandId, RequestHash) {
     let mut encoding = Encoding::new(
         ReturnOperation::AcquireReturn,

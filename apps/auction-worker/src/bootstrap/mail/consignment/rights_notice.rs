@@ -116,7 +116,7 @@ impl RightNoticeDeliverer for SealedNoticeDeliverer {
                 return NoticeDelivery::NotSent { retryable: false };
             };
             let shown = format_challenge_code(&code).display();
-            // 暂定文案：正文措辞与多语言由 7E 与文档定稿（见 P7D5 报告“与合同的出入”）。
+            // 暂定文案：正文措辞与多语言尚未定稿。
             let mail = RightNoticeMail {
                 world: notice.world,
                 recipient: notice.recipient.clone(),

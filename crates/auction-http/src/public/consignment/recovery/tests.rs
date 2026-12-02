@@ -311,7 +311,7 @@ fn relist_body(expected_version: i64) -> Value {
     json!({"command_id": COMMAND, "expected_version": expected_version})
 }
 
-/// 未登录与只带受限权利 Cookie 的重列、损失回执读取一律 401，两个端口都没有被调用（D9 §5.3：
+/// 未登录与只带受限权利 Cookie 的重列、损失回执读取一律 401，两个端口都没有被调用（
 /// 受限会话不能重列或读其他权利）。
 #[tokio::test]
 async fn recovery_routes_require_public_login_even_with_a_rights_cookie() {

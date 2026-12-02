@@ -1,4 +1,4 @@
-//! v2 改价（R5-C11）的领域判定：只允许 `available` 且尚无 Sale 的挂单。
+//! v2 改价的领域判定：只允许 `available` 且尚无 Sale 的挂单。
 
 use uuid::Uuid;
 

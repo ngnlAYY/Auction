@@ -1,6 +1,6 @@
 //! 来源验证回执 `auction-package-verification/1`：由 `ci/release/verify-deployment-package.sh`
 //! 校验 GitHub 来源证明后写出；CLI 不调用 `gh`，只核对回执与外层摘要、解压目录清单的绑定。
-//! 回执是本机文件，只防部署人员误装，不防本机恶意（见 R7 E4）。
+//! 回执是本机文件，只防部署人员误装，不防本机恶意。
 
 use anyhow::Context;
 use auction_time::{Duration, Timestamp};

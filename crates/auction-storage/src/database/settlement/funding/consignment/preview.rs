@@ -1,4 +1,4 @@
-//! 资金预览的寄售段：本 UID 的现金退件阻断与全局 `record_only` 门（D9 §4.2、§10）。
+//! 资金预览的寄售段：本 UID 的现金退件阻断与全局 `record_only` 门。
 //!
 //! 保护不变量 2、6：预览只读，与 opening 最终写入口（`blockers::ensure_opening_allowed` 与
 //! `reconciliation::apply` 的全局 `record_only` 门）使用同一事实，预览列出的拒绝原因就是最终写会

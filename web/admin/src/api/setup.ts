@@ -11,7 +11,7 @@ import { sendRequest } from "./transport";
 
 // Setup 回执只含字符串与布尔值；用它判定成功、拒绝或结果未知，必须按严格词法解析。
 // 重复键与浮点/指数数字一律拒绝，已知字段与扩展字段的字符串都由解析器校验 Unicode。
-// 位置数组、未知字段中的超大数等生产环境不会返回的输入按裁定 G3 不处理，不为它们加兼容。
+// 位置数组、未知字段中的超大数等生产环境不会返回的输入不处理，不为它们加兼容。
 const SETUP_JSON_POLICY: JsonFieldPolicy = { uniqueKeys: "all", numbers: "integers" };
 
 /** 首次运行阶段闭集；与设置接口 `status` 的成功取值一致。 */
@@ -146,7 +146,7 @@ function setupRequest(
 }
 
 function decodeSetupResponse(value: unknown): SetupResponse | null {
-  // `struct` 只接受对象并忽略未知键；位置数组按裁定 G3 不处理。
+  // `struct` 只接受对象并忽略未知键；位置数组不处理。
   const body = decode(SetupResponseSchema, value);
   return body.ok ? body.value : null;
 }

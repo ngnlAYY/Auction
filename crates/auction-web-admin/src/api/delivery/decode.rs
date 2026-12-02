@@ -295,7 +295,7 @@ fn preflight_retirement_reason_valid(value: &AdminDeliveryResponse) -> Option<bo
             (value.origin_kind == "season_reminder", "season_notice_invalidated")
         }
         "auction_opened" => (value.origin_kind == "mail_intake", "auction_notice_invalidated"),
-        // 寄售付款提醒在发送围栏前作废（7A-3），与存储侧校验同一组合。
+        // 寄售付款提醒在发送围栏前作废，与存储侧校验同一组合。
         "payment_reminder_voided" => {
             (value.origin_kind == "consignment_notice", "consignment_notice_invalidated")
         }

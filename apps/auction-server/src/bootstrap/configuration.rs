@@ -179,7 +179,7 @@ pub(super) fn load(directory: &Path) -> anyhow::Result<Vec<RolePlan>> {
     Ok(plans)
 }
 
-/// 不变量 6：合并部署与分体角色共用同一校验器（D9 §8），按 `auction-server` 自身摘要核对回执；
+/// 不变量 6：合并部署与分体角色共用同一校验器，按 `auction-server` 自身摘要核对回执；
 /// 回执目前不登记该程序，开启寄售因此在派生子进程前失败关闭。
 fn validate_consignment_artifact(config: &AppConfig) -> anyhow::Result<()> {
     process_consignment_activation(

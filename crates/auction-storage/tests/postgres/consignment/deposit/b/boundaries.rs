@@ -1,4 +1,4 @@
-//! 4B 截止、季界与截止钳制的等号边界。
+//! 截止、季界与截止钳制的等号边界。
 
 use auction_application::consignment::{
     ConsignmentError, DepositBusinessRejection, DepositRead, OwnedDepositInstructions,
@@ -359,7 +359,7 @@ async fn postgres_expire_reservation_rejects_one_microsecond_before_and_retires_
     seed_active_reservation(pool, listing_id, reservation_id, 1, issued, expires_at).await;
     let repository = repository(&database).await;
 
-    // 截止前一微秒：预约仍有效，到期退休必须拒绝，预约与强占用保持不变（D9 §2.1：截止到达才失效）。
+    // 截止前一微秒：预约仍有效，到期退休必须拒绝，预约与强占用保持不变（截止到达才失效）。
     let before =
         expires_at.checked_add_signed(auction_time::Duration::microseconds(-1)).expect("前一微秒");
     let early = repository

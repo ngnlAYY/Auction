@@ -58,7 +58,7 @@ impl DatabaseStore {
         .map_err(WriteError::into_application)
     }
 
-    /// 在一个顶层事务里对已写入的合同图单独调用撤回件首轮原语（PIWX 反例入口）；任一步失败整笔回滚。
+    /// 在一个顶层事务里对已写入的合同图单独调用撤回件首轮原语（反例入口）；任一步失败整笔回滚。
     pub async fn test_create_withdrawal_round(
         &self,
         graph: &ConsignmentObligationGraph,

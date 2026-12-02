@@ -1,6 +1,6 @@
-//! 受限权利测试夹具：迁移 7M-2 落地前的账本与预算表垫片、权利种子、可控时钟与测试密码适配器。
+//! 受限权利测试夹具：后续迁移落地前的账本与预算表垫片、权利种子、可控时钟与测试密码适配器。
 //!
-//! 垫片只在库里还没有对应约束 / 表时才生效：7M-2 放宽账本 CHECK、集成人加入预算表之后它们是空操作。
+//! 垫片只在库里还没有对应约束 / 表时才生效：迁移放宽账本 CHECK、集成人加入预算表之后它们是空操作。
 
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -136,7 +136,7 @@ impl Rig {
         self.runtime.postgres_pool()
     }
 
-    /// 同库同时钟的权利通知工作存储（7D-5）。
+    /// 同库同时钟的权利通知工作存储。
     pub(super) fn notice_store(&self) -> PgRightNoticeStore {
         let clock = Arc::clone(&self.clock);
         PgRightNoticeStore::new(self.runtime.clone()).with_test_clock(Arc::new(move || {

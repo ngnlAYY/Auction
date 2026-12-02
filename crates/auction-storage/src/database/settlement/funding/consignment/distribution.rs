@@ -16,7 +16,7 @@ use crate::database::settlement::funding::ledger::{issue, transfer};
 use crate::database::settlement::funding::storage;
 
 /// 取得（必要时创建）合同键下的分配并锁行；插入、冲突与锁读使用同一四列键，
-/// 两个可空 FK 均 `IS NOT DISTINCT FROM`（D9 §4.3）。拍卖的 `ledger::allocation` 只认合同为空的行，不能复用。
+/// 两个可空 FK 均 `IS NOT DISTINCT FROM`。拍卖的 `ledger::allocation` 只认合同为空的行，不能复用。
 pub(super) async fn contract_allocation(
     tx: &mut Transaction<'_, Postgres>,
     uid: &str,

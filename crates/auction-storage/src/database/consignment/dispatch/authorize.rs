@@ -39,7 +39,7 @@ pub(super) async fn authorize_in_tx(
         target_id: round_id,
         digest: command.request_hash,
     };
-    // 锁集合与预读不同则退出重规划（D9 §1.3）。
+    // 锁集合与预读不同则退出重规划。
     let current = read_by_contract(tx.connection(), command.key.contract_id).await?;
     tx.ensure_lock_set(&current.sellers, &current.equipment, &[])?;
     match arbitrate(tx.connection(), &ledger).await? {
@@ -64,7 +64,7 @@ pub(super) async fn authorize_in_tx(
     if command.frozen.validate().is_err() {
         return insert_rejection(connection, &ledger, Rejection::ActionNotAllowed).await;
     }
-    // 锁序（R5 §3.8）：挂单 → position → 履约行；合同不存在则来源不符。
+    // 锁序：挂单 → position → 履约行；合同不存在则来源不符。
     if !lock_listing_and_position(connection, command.key.contract_id).await? {
         return insert_rejection(connection, &ledger, Rejection::SourceMismatch).await;
     }

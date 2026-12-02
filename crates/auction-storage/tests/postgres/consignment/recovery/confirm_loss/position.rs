@@ -1,4 +1,4 @@
-//! 7C-4b 灭失确认（头号验收）：当前指针仍在已签 Sale 的代 g，Sale 已封闭、原件已收回，Admin 直接
+//! 灭失确认（头号验收）：当前指针仍在已签 Sale 的代 g，Sale 已封闭、原件已收回，Admin 直接
 //! `confirm_position_loss`——position `lost`、挂单 `closed/loss_confirmed`、一个案件一个回执，指针始终留在 g，
 //! 零退款零新代，旧 Sale、旧回执与旧买家资金逐项不变；重放不增案。另验从未成交的件同样按 position 办结。
 //!
@@ -149,7 +149,7 @@ async fn relist_unsold(world: &World) {
     assert_eq!((receipt.state, receipt.generation), (ListingState::Available, 2));
 }
 
-/// D9 §11.1：g 的旧买家未付、Sale 已取消、原件在库，重列 g+1 后未售即确认灭失——按 position 关 g+1，
+/// g 的旧买家未付、Sale 已取消、原件在库，重列 g+1 后未售即确认灭失——按 position 关 g+1，
 /// 指针留在 g+1，恰一个案件与卖家回执；旧 Sale、旧回执、旧买家资金逐项不变，不新增成交、退款或处分代；
 /// 重放不新建。
 ///

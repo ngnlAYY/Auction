@@ -69,7 +69,7 @@ async fn execute(
         Arbitration::First(writer) => writer,
     };
     let seller = lock_seller(writer.connection(), identity, listing_id).await?;
-    // 发布可能清退其他旧单。2E 先按 UUID 一次锁定本件全部活动投影。
+    // 发布可能清退其他旧单，因此先按 UUID 一次锁定本件全部活动投影。
     if let (Some(identity), LookupObservation::Equipment(_)) = (identity, &cmd.observation) {
         let sampled_at = now(writer.connection()).await?;
         lock_equipment_occupants(writer.connection(), &identity.equipment, sampled_at).await?;

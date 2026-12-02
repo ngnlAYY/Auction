@@ -8,7 +8,7 @@ use crate::consignment::listing::{
     ListingSnapshot, ListingState, ListingVersion,
 };
 
-/// 核验通过时使用的两种可配置期限，取值范围见合同第 6 节。
+/// 核验通过时使用的两种可配置期限。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ListingPublicationTtls {
     display: Duration,
@@ -129,7 +129,7 @@ pub enum ListingChange {
 }
 
 impl ListingChange {
-    /// 返回合同第 4.1 节的内部事件种类代码。
+    /// 返回内部事件种类代码。
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Registered => "registered",
@@ -318,7 +318,7 @@ fn forced_reason(
     now: Timestamp,
     facts: ForcedTerminationFacts,
 ) -> Option<ListingReason> {
-    // 不变量 6、8：已经提交的终态优先；同一活动快照按合同第 3.2 节裁定。
+    // 不变量 6、8：已经提交的终态优先。
     if !listing.state.is_active() {
         return None;
     }

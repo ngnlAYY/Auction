@@ -523,7 +523,7 @@ export const WithdrawReceiptV2Schema = v.union([
     command_id: ConsignmentUuidSchema,
     listing_id: ConsignmentUuidSchema,
     listing_version: ListingVersionSchema,
-    // 已在库件直接绑定撤回合同（7C-2）：合同与装备已确定。
+    // 已在库件直接绑定撤回合同：合同与装备已确定。
     state: v.literal("withdrawal_pending"),
     contract_id: ConsignmentUuidSchema,
     equipment_id: ConsignmentUuidSchema,

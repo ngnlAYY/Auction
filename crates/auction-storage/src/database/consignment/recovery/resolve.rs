@@ -1,11 +1,11 @@
-//! 退回处置写端：对一次精确 Take 消费，按 D9 §5.1 矩阵作出处置并落库（7A-2）。
+//! 退回处置写端：对一次精确 Take 消费，按处置矩阵作出处置并落库。
 //!
 //! 保护不变量 1、3、6、8、10：同一消费只有一份处置（`UNIQUE(consumption_id)` 加账本重放）；矩阵的决定、
 //! 决策时冻结的自动重列开关与配置摘要同事务追加，之后改配置不影响已作的决定；事实互相矛盾、
 //! 可交付性不明或相反付款可能已发时领域给出“留案”，零资金动作、禁止再售，而不是猜测。
 //!
 //! 处置的应用效果（封闭原买方交割、挂单转下架）在同一事务里由 `resolve_effects` 写入：
-//! 未付收回处置是这两项的 owner；退款与本金的回补已由 6D5 的消费事务完成。
+//! 未付收回处置是这两项的 owner；退款与本金的回补已由退件消费事务完成。
 
 use auction_application::consignment::{
     ConsignmentError, DepositBusinessRejection, PendingResolution, RecoveryOperation,
@@ -313,7 +313,7 @@ async fn load(
         unpaid_returns_reached_limit: cod_return_limit
             .is_some_and(|limit| original_returns >= i64::from(limit)),
         // 未付腿已有付款（Sale 已资金化）即相反付款；已付交接的相反卖款是否封闭没有可读事实，
-        // 保守视为未封闭（留案）。待 6B 提供卖款封闭读口后放宽。
+        // 保守视为未封闭（留案）。待资金侧提供卖款封闭读口后放宽。
         opposite_payment_open: opposite_by_verdict
             || (unpaid_leg && funded)
             || returned_leg == ReturnedLeg::IsekaiPaidHandoff,
@@ -325,8 +325,8 @@ async fn load(
     Ok(Some(Loaded { contract_id, listing_id: row.try_get("listing_id")?, facts, leg }))
 }
 
-/// 原件“精确收回”只认 6D5 的消费事实：原件腿有一次消费，且引用精确 Take 的 `take_proven` 证明
-/// （D9 §5.1）。不以 position 状态代替：isekai 未付载体的原物从未离库，没有消费事实时不能当作已证收回。
+/// 原件“精确收回”只认退件消费事实：原件腿有一次消费，且引用精确 Take 的 `take_proven` 证明。
+/// 不以 position 状态代替：isekai 未付载体的原物从未离库，没有消费事实时不能当作已证收回。
 async fn original_exactly_taken(
     connection: &mut PgConnection,
     contract_id: Uuid,
@@ -345,7 +345,7 @@ async fn original_exactly_taken(
 
 #[cfg(feature = "test-db")]
 impl DatabaseStore {
-    /// PG 测试入口：以给定的判定函数（而不是 D9 §5.1 矩阵）作出处置，其余写序与生产一致。
+    /// PG 测试入口：以给定的判定函数（而不是处置矩阵）作出处置，其余写序与生产一致。
     pub async fn test_resolve_return_with(
         &self,
         command: ResolveReturn,
@@ -385,7 +385,7 @@ fn returned_leg(kind: &str, world: SettlementWorld, leg: ReturnLeg) -> ReturnedL
     }
 }
 
-/// 6D3 的返回事实与最新裁决 -> (可交付性, 相反付款, 证据冲突)。
+/// 拒收存储的返回事实与最新裁决 -> (可交付性, 相反付款, 证据冲突)。
 ///
 /// 没有返回事实：未付腿无法判定可交付性（留案），其余腿不涉及可交付性。未知裁决一律留案。
 async fn verdict_facts(

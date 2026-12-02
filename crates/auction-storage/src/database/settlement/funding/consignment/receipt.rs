@@ -18,7 +18,7 @@ use crate::database::TrackedTransaction as Transaction;
 use crate::database::consignment::dispatch::claim_proof::category_signed;
 use crate::database::settlement::funding::storage;
 
-/// 实收业务键 ID 的 v5 域前缀；版本、边界与来源类型不参与（D9 §4.2）。
+/// 实收业务键 ID 的 v5 域前缀；版本、边界与来源类型不参与。
 const RECEIPT_KEY_DOMAIN: &[u8] = b"auction.consignment.receipt-key.v1\0";
 
 /// 按 SQL 错误的约束名分类：唯一键与寄售资金约束的违反是确定的业务冲突，其余沿资金错误映射。
@@ -322,7 +322,7 @@ pub(super) async fn verify_boundary_chain(
 }
 
 /// 读取原付款腿的远端付款 / 确领明细；缺失说明付款未经证明（record_only 同样适用），多条则歧义。
-/// 唯一一条明细还须出自已签收的验证器（D9 §2.3 `remote_cod_paid`，PIWQ）：未签收的观察只是记录，按缺证整笔
+/// 唯一一条明细还须出自已签收的验证器（`remote_cod_paid`）：未签收的观察只是记录，按缺证整笔
 /// 回滚、不写收据（不变量 4、6），签收后有新的已签收观察再认证。
 pub(super) async fn remote_payment(
     tx: &mut Transaction<'_, Postgres>,

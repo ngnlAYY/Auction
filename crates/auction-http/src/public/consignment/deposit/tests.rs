@@ -132,7 +132,7 @@ struct Backend {
     reservation_state_override: Mutex<Option<ListingState>>,
     withdrawals: Mutex<HashMap<Uuid, (WithdrawDepositCommand, WithdrawDepositReceipt)>>,
     withdrawal_failure: Mutex<Option<ConsignmentError>>,
-    /// 设置后撤回端口原样返回该回执（模拟 7C-2 的直接撤回或损坏回执）。
+    /// 设置后撤回端口原样返回该回执（模拟直接撤回或损坏回执）。
     withdrawal_receipt: Mutex<Option<WithdrawDepositReceipt>>,
     v1_versions: Mutex<HashMap<Uuid, u64>>,
     deposit_calls: Mutex<Vec<Uuid>>,
@@ -875,7 +875,7 @@ async fn issue_reservation_replays_the_first_receipt_after_soft_close() {
     first.assert_code(201, "created");
     let calls = backend.deposit_calls.lock().expect("寄售端口").len();
 
-    // 不变量 1、D9 §6.3：软关闭只截止新承诺；同一命令重放仍返回首次回执。
+    // 不变量 1：软关闭只截止新承诺；同一命令重放仍返回首次回执。
     let disabled = router(setup(&backend, false));
     let replay =
         send(&disabled, post(&format!("{OWNED}/{LISTING}/deposit-reservations"), body)).await;
@@ -983,7 +983,7 @@ async fn issue_reservation_rejects_a_receipt_with_a_non_awaiting_state_as_outcom
     response.assert_no_secret();
 }
 
-/// 7C-2 直接撤回的 `withdrawal_accepted` 回执映射为 202 并带合同与装备；同一处置缺合同的
+/// 直接撤回的 `withdrawal_accepted` 回执映射为 202 并带合同与装备；同一处置缺合同的
 /// 回执形状不符，仍为 503（应用层先按形状失败关闭），不伪造成功。
 #[tokio::test]
 async fn withdraw_accepted_is_202_with_contract_and_a_malformed_receipt_stays_unknown() {
@@ -1245,7 +1245,7 @@ async fn v2_owned_reads_get_no_store_from_the_route_layer() {
         .assert_code(404, "listing_not_found");
 }
 
-/// 不变量 1、D9 §6.3：软关闭只截止新承诺，已代管件的撤回继续；停用后新签发仍被拒且零写入。
+/// 不变量 1：软关闭只截止新承诺，已代管件的撤回继续；停用后新签发仍被拒且零写入。
 #[tokio::test]
 async fn withdraw_continues_after_soft_close_while_new_reservations_stay_refused() {
     let backend = Arc::new(Backend::default());

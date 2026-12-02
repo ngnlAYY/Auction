@@ -1,7 +1,7 @@
 //! 软关闭后的只读命令重放。
 //!
 //! 关闭只截止新承诺；关闭前已经接受并落库的同一 `command_id` 仍必须返回首次回执
-//! （不变量 1、D9 §6.3）。这里按命令 ID 读取账本、核对 actor/操作/目标/摘要并复用
+//! （不变量 1）。这里按命令 ID 读取账本、核对 actor/操作/目标/摘要并复用
 //! 4K 的 v2 回执解码，不写任何行。
 
 use auction_application::consignment::{
@@ -67,7 +67,7 @@ pub(super) async fn replay_set_operations_hold(
     .await
 }
 
-/// 按原命令重放一条卖家重列回执（7C-3）；首次是确定拒绝时返回同一拒绝。
+/// 按原命令重放一条卖家重列回执；首次是确定拒绝时返回同一拒绝。
 pub(crate) async fn replay_relist(
     store: &DatabaseStore,
     seller_user_id: UserId,

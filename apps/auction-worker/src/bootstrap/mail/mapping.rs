@@ -16,7 +16,7 @@ pub(super) fn map_mooglemail_message(
     let world = page_message.world();
     let (message, consignment_candidate) = page_message.into_parts();
     let Some(message) = message else {
-        // 严格通用解析失败的候选：只有 4D1 宽容观察，没有业务 envelope。
+        // 严格通用解析失败的候选：只有宽容观察，没有业务 envelope。
         let candidate = consignment_candidate.ok_or_else(|| {
             auction_integrations::mooglemail::MoogleMailError::protocol_drift(
                 auction_integrations::mooglemail::MoogleMailOperation::Detail,

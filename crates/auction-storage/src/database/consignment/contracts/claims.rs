@@ -3,7 +3,7 @@
 //!
 //! 保护不变量 2、5、6：领取与 fence 持久化在履约行，内存不决定到期或完成；只领 `ready` 且前置已
 //! `satisfied` 的寄售义务；通用拍卖领取以 `contract_id IS NULL` 排除寄售行，两条领取路径互不越界。
-//! 领取事务对合同、sale 与 position 只读不加锁（R5-C8），只锁义务与履约行。
+//! 领取事务对合同、sale 与 position 只读不加锁，只锁义务与履约行。
 
 use auction_application::consignment::{
     ClaimIsolation, ConsignmentError, ConsignmentFulfillmentClaims, ConsignmentFuture,

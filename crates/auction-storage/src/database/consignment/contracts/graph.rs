@@ -74,7 +74,7 @@ fn invalid_graph(error: ConsignmentContractError) -> ConsignmentError {
     ConsignmentError::InvalidDepositRequest
 }
 
-/// 撤回代的前驱链路（000137 J4）：前驱处分代序号与上代封闭证明引用，随 Withdrawal 行一并写入。
+/// 撤回代的前驱链路（000137）：前驱处分代序号与上代封闭证明引用，随 Withdrawal 行一并写入。
 pub(crate) struct WithdrawalChain<'a> {
     /// 前驱处分代序号 g；Withdrawal 所在代必为 g+1 的 `withdrawal_only` 代。
     pub(crate) predecessor_generation: u64,

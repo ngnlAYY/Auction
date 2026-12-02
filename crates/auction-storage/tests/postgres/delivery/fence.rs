@@ -442,7 +442,7 @@ async fn postgres_expired_lease_cannot_be_renewed_or_released() {
 /// 围栏事务内 SQL 失败（运行账号失去 Send 尝试表的 INSERT，42501）且回滚成功：已执行的 sending
 /// 更新随事务撤销，存储层返回带分类的 Faulted，而不是业务延期 Deferred。领取保持 claimed，不冻结
 /// 尝试、不写审计、不消耗发送节奏，并且仍可安全释放。Worker 按该分类保留错误信号见 jobs 用例
-/// `rolled_back_fence_fault_releases_claim_but_keeps_the_worker_error`（A4）。
+/// `rolled_back_fence_fault_releases_claim_but_keeps_the_worker_error`。
 #[tokio::test]
 async fn postgres_fence_sql_error_rolls_back_as_fault_not_deferral() {
     let database = support::TestDatabase::create().await.expect("克隆模板库");

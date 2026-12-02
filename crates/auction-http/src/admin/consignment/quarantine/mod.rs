@@ -1,7 +1,7 @@
 //! Admin v2 隔离详情、重检、解除与代管件运营止售处理器。
 //!
 //! 认证、Origin/CSRF、正文上限与严格方法守卫沿用既有 Admin 边界；命令版本、证据与
-//! 原 owner 交接由应用用例和存储事务决定。路由挂载由集成车道按本模块的 `mount` 接入。
+//! 原 owner 交接由应用用例和存储事务决定。路由挂载由装配根按本模块的 `mount` 接入。
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -263,7 +263,7 @@ async fn delist<S: AdminDepositState>(
         return disabled(&headers);
     };
     if !capabilities.enabled {
-        // 不变量 1、D9 §6.3：关闭只截止新承诺；关闭前已接受的同 ID 同请求返回原回执。
+        // 不变量 1：关闭只截止新承诺；关闭前已接受的同 ID 同请求返回原回执。
         let command = service.replay_set_operations_hold(
             identity.actor.clone(),
             command_id,

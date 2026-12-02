@@ -270,7 +270,7 @@ fn public_feature_routes(
         router.merge(routes.route_layer(middleware::from_fn(boundary::normalize_api_rejection))),
     );
     let router = public_handlers::consignment::deposit::mount(router);
-    // 不变量 1、4、6、7：购买、订单与本人回执沿用寄售守卫；权利路由不经 private_identity（D9 §7）。
+    // 不变量 1、4、6、7：购买、订单与本人回执沿用寄售守卫；权利路由不经 private_identity。
     let router = public_handlers::consignment::purchase::mount(router);
     let router = public_handlers::consignment::orders::mount(router);
     let router = public_handlers::consignment::recovery::mount(router);
@@ -880,7 +880,7 @@ mod tests {
     }
 
     /// 受限权利路由不经 `private_identity`：没有 Public 会话 Cookie、只带权利 Cookie 的请求能到达
-    /// 用例层（未装配时 503，而不是会话 401），且寄售开关关闭（软关闭）不改变这一点（不变量 7、D9 §7）。
+    /// 用例层（未装配时 503，而不是会话 401），且寄售开关关闭（软关闭）不改变这一点（不变量 7）。
     #[tokio::test]
     async fn public_v2_rights_routes_are_mounted_without_session_and_ignore_the_soft_switch() {
         use auction_domain::consignment::rights::{RightSessionToken, format_session_token};
@@ -912,8 +912,8 @@ mod tests {
     }
 
     /// 购买接线：真实 `PublicApiState::with_purchase` 在寄售关闭时先只读重放——已接受的同 ID 同请求
-    /// 回原 201 回执，新 ID 才是 404 `consignment_disabled`，关闭期间没有新购买进入存储（不变量 1、
-    /// D9 §6.3）。同时确认重列、本人损失回执与 Admin 灭失确认已挂进各自的总路由（无会话 401）。
+    /// 回原 201 回执，新 ID 才是 404 `consignment_disabled`，关闭期间没有新购买进入存储（不变量 1）。
+    /// 同时确认重列、本人损失回执与 Admin 灭失确认已挂进各自的总路由（无会话 401）。
     #[tokio::test]
     async fn closed_purchase_replays_through_the_public_state_and_follow_up_routes_are_mounted() {
         use auction_application::consignment::{

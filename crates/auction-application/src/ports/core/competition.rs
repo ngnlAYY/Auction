@@ -243,7 +243,7 @@ pub trait CompetitionTransaction: Send {
 
     /// 锁前续办预判：同一 `(mailbox_key, external_mail_id)` 是否已有拍卖投稿。
     ///
-    /// 勘误 E1：既有投稿续办不以实物锁为前提，因此结果只用于选择既有 `run` 路径；
+    /// 既有投稿续办不以实物锁为前提，因此结果只用于选择既有 `run` 路径；
     /// 默认 `false` 供测试替身使用，生产适配器只读查询 `auction_submissions`。
     fn mail_auction_submission_exists(
         &mut self,

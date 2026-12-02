@@ -202,7 +202,7 @@ pub(super) async fn same_leg_other_k(
 fn leg_of_attempt(value: &str) -> Option<ReturnLeg> {
     // 寄售的 isekai 载体派发只寄 1 Credit（COD P+1、无附件），被退回的是载体本金，不是装备：
     // `carrier` 尝试映射为现金本金腿 `CashPrincipal`，Take 起写同事务开该 UID 的 opening 阻断，消费时
-    // 经 `return_cash_in_tx` 回补原 carrier 并记 `rts_principal`（D9 §4.2、§4.4；统筹方 PIWS5 裁定 4）。
+    // 经 `return_cash_in_tx` 回补原 carrier 并记 `rts_principal`。
     // 映射成装备腿会漏掉阻断与回补，失败方向是资金责任悬空（不变量 4、6）。
     match value {
         "original" => Some(ReturnLeg::Original),

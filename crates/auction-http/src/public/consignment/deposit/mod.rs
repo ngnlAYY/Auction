@@ -1,7 +1,7 @@
 //! Public v2 收件能力、本人寄件指引、预约签发与代管件撤回意愿处理器。
 //!
 //! 处理器只做认证、严格输入解码、端口调用与 DTO 映射；命令仲裁、开关顺序、版本与
-//! 业务拒绝全部由应用用例和存储事务决定。路由挂载由集成车道按本模块导出的 `mount` 接入。
+//! 业务拒绝全部由应用用例和存储事务决定。路由挂载由装配根按本模块导出的 `mount` 接入。
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -124,7 +124,7 @@ async fn issue_reservation<S: DepositState>(
     let input: IssueDepositReservation = decode_write(&parts.headers, body).await?;
     let capabilities = state.deposit();
     if !capabilities.enabled {
-        // 不变量 1、D9 §6.3：关闭只截止新承诺；关闭前已接受的同 ID 同请求仍返回原回执。
+        // 不变量 1：关闭只截止新承诺；关闭前已接受的同 ID 同请求仍返回原回执。
         let Some(service) = capabilities.commands.as_ref() else {
             return Err(ConsignmentError::Disabled.into());
         };
@@ -192,7 +192,7 @@ async fn withdraw<S: DepositState>(
         receipt @ WithdrawReceiptV2::WithdrawalRequested { .. } => {
             response::accepted("撤回意愿已登记", receipt)
         }
-        // D9 §6.2：直接建撤回代是 202 `withdrawal_accepted`，合同与装备已确定（7C-2）。
+        // 直接建撤回代是 202 `withdrawal_accepted`，合同与装备已确定。
         receipt @ WithdrawReceiptV2::WithdrawalAccepted { .. } => {
             response::accepted("撤回已受理", receipt)
         }

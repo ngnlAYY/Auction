@@ -317,7 +317,7 @@ async fn seller_allocation(pool: &PgPool) -> (String, Option<Uuid>, i64) {
     .expect("读取卖款分配")
 }
 
-/// 卖款腿 S（D9 §11.1“现金退件与本 UID opening”）：Take 起写之后、资金消费之前，本 UID 的 opening
+/// 卖款腿 S：Take 起写之后、资金消费之前，本 UID 的 opening
 /// 最终写被拒，零 source、零 issue、边界不动；精确 Take 消费恰一笔全额 return 回原 seller 用途并解除阻断，
 /// 重放无第二次恢复；随后在可合法对账的例中重做 opening，对这笔金额新增发行 0。
 ///
@@ -381,7 +381,7 @@ async fn postgres_consignment_returns_cash_payout_blocks_opening_until_consumed_
     assert_eq!(seller_allocation(pool).await, ("available".to_owned(), None, PAYOUT));
 }
 
-/// 原件腿的成对证据（D9 §11.1“购买与正证”）：买家已确领原件（确领证明与 handed_over 已提交）之后，
+/// 原件腿的成对证据：买家已确领原件（确领证明与 handed_over 已提交）之后，
 /// 同一轮的 RTS 即使有已签收的精确 Take 证明也不能消费——原物领取与原物 RTS 互斥，整笔回滚、
 /// 零证明、零消费、position 不动、不占命令 ID。正例见
 /// `postgres_consignment_returns_consume_original_leg_restores_position_with_one_event`。

@@ -1,8 +1,8 @@
-//! Admin 损失案件处理器：按 position 读案件、录入灭失证据（rulings Q4）、确认灭失（7C-4b），追加人工结果。
+//! Admin 损失案件处理器：按 position 读案件、录入灭失证据、确认灭失，追加人工结果。
 //!
 //! 认证、Origin/CSRF、正文上限与严格方法守卫沿用既有 Admin 边界；版本仲裁、幂等与事务由应用用例和
-//! 存储决定。回执与读模型没有任何金额字段，本接口没有付款或发行能力（决定 22）。
-//! 路由挂载与装配由集成车道按本模块的 `mount` 与 `AdminLossState` 接入。
+//! 存储决定。回执与读模型没有任何金额字段，本接口没有付款或发行能力。
+//! 路由挂载与装配由装配根按本模块的 `mount` 与 `AdminLossState` 接入。
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -42,7 +42,7 @@ mod tests;
 const READ_TIMEOUT: Duration = Duration::from_secs(2);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Admin 损失案件能力；缺失时返回 503。读取、灭失确认与人工结果都不随寄售开关关闭（D9 §11.2-3：
+/// Admin 损失案件能力；缺失时返回 503。读取、灭失确认与人工结果都不随寄售开关关闭（
 /// 损失属于原已代管件的清偿与办结，不是新承诺）。
 #[derive(Clone, Default)]
 pub struct AdminLossCapabilities {

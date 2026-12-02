@@ -53,8 +53,8 @@ async fn certify_in_tx(
     tx: &mut Transaction<'_, Postgres>,
     command: &CertifyCod,
 ) -> Result<CertifyReceipt, FundingError> {
-    // 锁序（D9 §1.3、R5 §3.8）：funding worlds → UID 账户 → obligations → allocations（opening 原余额、
-    // 过渡与目标用途）→ deliveries → fulfillments；与 6B3 的现金腿、退款与阻断路径同序，不会成环。
+    // 锁序：funding worlds → UID 账户 → obligations → allocations（opening 原余额、
+    // 过渡与目标用途）→ deliveries → fulfillments；与现金腿、退款与阻断路径同序，不会成环。
     lock_funding_worlds(tx).await?;
     let account =
         lock_funding_account(tx, &command.receipt.uid).await?.ok_or(FundingError::Unavailable)?;
@@ -263,7 +263,7 @@ async fn satisfy_payment(
 }
 
 /// 付款满足后的下游放行：main 的卖款必须等原件确领，本事务不放；isekai 只有未过交割界才放原件交接，
-/// 过界的实收保留责任，不放原件（D9 §4.2 第 3 步），退款转换由 `convert_refund` 另行处理。
+/// 过界的实收保留责任，不放原件（第 3 步），退款转换由 `convert_refund` 另行处理。
 async fn release_downstream(
     tx: &mut Transaction<'_, Postgres>,
     command: &CertifyCod,

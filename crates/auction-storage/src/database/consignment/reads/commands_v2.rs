@@ -1,4 +1,4 @@
-//! 按原玩家身份读取 v2 写命令的已入账回执（D9 §6.1 `GET /me/consignment/commands/{id}`）。
+//! 按原玩家身份读取 v2 写命令的已入账回执（`GET /me/consignment/commands/{id}`）。
 //!
 //! 复用命令账本 `consignment_commands` 与各命令重放所用的同一解码，不另建账本、不写任何行。
 //! 只认 `schema_version = 2`、`public_user` 且 actor 为会话用户的购买、重列、撤回与预约命令；

@@ -46,7 +46,7 @@ pub(super) enum Funding {
     ReadFails,
     /// 严格现金却没有开户边界来源：生产读取器会报 `BoundaryUnproven`，购买必须失败关闭。
     StrictCashNoBoundary,
-    /// record_only 没有现金 opening 时允许空来源（R5-C9、迁移 000136），照常成交。
+    /// record_only 没有现金 opening 时允许空来源（迁移 000136），照常成交。
     RecordOnlyNoBoundary,
 }
 
@@ -224,7 +224,7 @@ impl Fixture {
         Self::build(false).await
     }
 
-    /// 在 6D3 的“达阈值待执行处罚”存量（买家 USER_2 已有三份合格拒收、一项 pending 处罚）之外，
+    /// 在“达阈值待执行处罚”存量（买家 USER_2 已有三份合格拒收、一项 pending 处罚）之外，
     /// 另有一件同卖家的代管中挂单已上架；存量由拒收提交链造出，不手写处罚行。买家是 `BUYER`。
     pub(super) async fn beside_pending_sanction() -> Self {
         Self::build(true).await

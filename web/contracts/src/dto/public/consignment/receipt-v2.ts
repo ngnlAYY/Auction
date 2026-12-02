@@ -1,4 +1,4 @@
-// 本人 v2 寄售命令回执查询（D9 §6.1、§6.3）：原成功回执或已入账的确定拒绝。
+// 本人 v2 寄售命令回执查询：原成功回执或已入账的确定拒绝。
 //
 // 成功回执与原写响应的 data 逐字段相同，复用各命令的 v2 回执；确定拒绝只给安全码、命令 ID 与首次
 // HTTP 状态。各变体的 operation / disposition 字面量互不相同，联合解码不会歧义。
@@ -30,7 +30,7 @@ export const RelistReceiptV2Schema = v.pipe(
 /** 重列回执。 */
 export type RelistReceiptV2 = v.InferOutput<typeof RelistReceiptV2Schema>;
 
-/** 本人 v2 写命令入账的确定拒绝码闭集（D9 §6.2 的购买、重列、撤回与预约行）。 */
+/** 本人 v2 写命令入账的确定拒绝码闭集（购买、重列、撤回与预约）。 */
 export const OwnedCommandRejectionCodeV2Schema = v.picklist([
   "stale_version",
   "price_changed",

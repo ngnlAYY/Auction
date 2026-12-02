@@ -1,4 +1,4 @@
-// T1 接口与表单测试的浏览器请求构造和内存回执。
+// 接口与表单测试的浏览器请求构造和内存回执。
 
 import { expect, spyOn, test } from "bun:test";
 

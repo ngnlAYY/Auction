@@ -1,6 +1,6 @@
 //! Admin 损失案件端口的存储实现：读案件、追加人工结果（版本仲裁、同命令重放）与失败关闭（不变量 1、2、8）。
 //!
-//! 人工结果经命令账本仲裁（7C-4b 合并端口后补上账本行）：每条结果用新的 UUIDv4 命令，账本回执与结果行同提。
+//! 人工结果经命令账本仲裁（合并端口后补上账本行）：每条结果用新的 UUIDv4 命令，账本回执与结果行同提。
 
 use auction_application::consignment::{
     ConsignmentError, DepositBusinessRejection, ListingDelistReason, LossCaseAdmin,

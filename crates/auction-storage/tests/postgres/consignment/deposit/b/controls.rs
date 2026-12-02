@@ -1,4 +1,4 @@
-//! 4B 代管控制：撤回意愿、未代管关闭、Admin 止售与解除。
+//! 代管控制：撤回意愿、未代管关闭、Admin 止售与解除。
 
 use auction_application::consignment::{
     AdminDelistListingCommand, ConsignmentError, CustodyControlStore, DepositBusinessRejection,
@@ -46,7 +46,7 @@ async fn postgres_deposit_admin_delist_replays_after_soft_close() {
         .await
         .expect("关闭前命令数");
 
-    // 不变量 1、D9 §6.3：软关闭只截止新承诺；同一命令重放仍返回首次回执。
+    // 不变量 1：软关闭只截止新承诺；同一命令重放仍返回首次回执。
     let replay = service
         .replay_set_operations_hold(
             "fake-admin".to_owned(),
@@ -473,7 +473,7 @@ async fn postgres_withdraw_held_keeps_operations_reason() {
     assert_eq!(reason.as_deref(), Some("operations_hold"));
 }
 
-/// 停用且无预约码密码的装配（D9 §6.3、§7）：签发预约失败关闭且零写入，撤回照常。
+/// 停用且无预约码密码的装配：签发预约失败关闭且零写入，撤回照常。
 #[tokio::test]
 async fn postgres_deposit_without_reservation_crypto_still_withdraws_but_cannot_issue() {
     let database = TestDatabase::create().await.expect("克隆模板库");

@@ -138,7 +138,7 @@ pub(crate) fn valid_snapshot(snapshot: &DeliveryAdminSnapshot) -> bool {
             && valid_preflight_retirement(snapshot);
     }
 
-    // 寄售付款提醒在发送围栏前作废（已付、已取消或轮已变，7A-3）；失败码固定。
+    // 寄售付款提醒在发送围栏前作废（已付、已取消或轮已变）；失败码固定。
     if snapshot.reason_code.as_deref() == Some("payment_reminder_voided") {
         return snapshot.origin_kind == "consignment_notice"
             && snapshot.failure_code.as_deref() == Some("consignment_notice_invalidated")

@@ -16,8 +16,7 @@ use auction_storage::{
     WithdrawalDispatchRequest,
 };
 
-/// 给收件仓库注入撤回件首轮的冻结内容来源（与购买首轮同一渲染实现）：直接撤回与 Withdrawal 同提首轮
-/// （PIWX）。
+/// 给收件仓库注入撤回件首轮的冻结内容来源（与购买首轮同一渲染实现）：直接撤回与 Withdrawal 同提首轮。
 pub(super) fn with_withdrawal_content(repository: DepositRepository) -> Arc<DepositRepository> {
     Arc::new(repository.with_dispatch_content(Arc::new(FrozenFirstDispatchContent)))
 }

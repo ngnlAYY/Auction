@@ -306,7 +306,7 @@ impl DepositReceipt for OperationsHoldReceipt {
         body.insert("listing_id".into(), json!(self.listing_id.to_string()));
         body.insert("listing_version".into(), json!(self.listing_version.value()));
         body.insert("state".into(), json!(self.state.as_str()));
-        // 不变量 1、6：`closed` 不带 hold；另两支的 hold 已由 4A 构造函数保证存在。
+        // 不变量 1、6：`closed` 不带 hold；另两支的 hold 已由应用层构造函数保证存在。
         if self.disposition != ReceiptDisposition::Closed
             && let Some(hold_id) = self.hold_id
         {
@@ -356,7 +356,7 @@ impl DepositReceipt for OperationsHoldReceipt {
             "hold_released" => OperationsHoldDisposition::HoldReleased,
             _ => return Err(corrupt()),
         };
-        // 反向解码同样经 4A 构造函数：`closed` 必无 hold，另两支必有 hold，
+        // 反向解码同样经应用层构造函数：`closed` 必无 hold，另两支必有 hold，
         // 且操作、状态与处置的固定组合不符时失败关闭。
         let receipt = Self::new(
             CommandId::from_uuid(common.command_id),

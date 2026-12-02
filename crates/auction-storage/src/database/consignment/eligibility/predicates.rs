@@ -94,7 +94,7 @@ macro_rules! listing_sql {
                    WHEN ", listing_sql!(collision), " THEN 'auction_lot_created'
                    WHEN NOT ", listing_sql!(listing_seller_eligible), " THEN 'seller_ineligible'
                    WHEN NOT ", listing_sql!(admitting_epoch), " THEN 'service_disabled'
-                   -- D9 §1.2：只有 resolving/displayed/awaiting_deposit 有待寄或展示 TTL；
+                   -- 只有 resolving/displayed/awaiting_deposit 有待寄或展示 TTL；
                    -- available 无待寄 TTL，不能因历史 expires_at 被当成失效。
                    WHEN l.state IN ('resolving', 'displayed', 'awaiting_deposit')
                         AND NOT ", listing_sql!(unexpired, $as_of), " THEN CASE l.state

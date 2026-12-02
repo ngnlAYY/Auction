@@ -299,7 +299,7 @@ async fn send(app: &Router, request: Request<Body>) -> (u16, Value) {
     (parts.status.as_u16(), serde_json::from_slice(&bytes).expect("HTTP JSON"))
 }
 
-/// 未登录与只带受限权利 Cookie 一律 401，读端口零调用（D9 §5.3：受限会话不能读本人回执）。
+/// 未登录与只带受限权利 Cookie 一律 401，读端口零调用（受限会话不能读本人回执）。
 #[tokio::test]
 async fn command_receipt_requires_a_public_login_even_with_a_rights_cookie() {
     let ledger = Ledger::with_rejected_purchase();

@@ -58,7 +58,7 @@ impl DatabaseStore {
         .await
     }
 
-    /// 模拟购买事务的阻断重验：与 6A2 相同，买家与卖家同放用户锁集合，取锁后开快照再读阻断。
+    /// 模拟购买事务的阻断重验：与购买事务相同，买家与卖家同放用户锁集合，取锁后开快照再读阻断。
     pub async fn test_purchase_gate(
         &self,
         command_id: Uuid,

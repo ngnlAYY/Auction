@@ -127,10 +127,10 @@ impl ConsignmentFundingPreflight for ConsignmentFundingPreflightReader {
 
 /// 每次预检从数据库权威来源读取认证 Bot 资金 UID 的预检器。
 ///
-/// 资金一律在 main 世界（统筹方裁定：Bot UID/main、现金 main Credits），所以 UID 取 main 世界收件就绪行
+/// 资金一律在 main 世界（Bot UID/main、现金 main Credits），所以 UID 取 main 世界收件就绪行
 /// 所指证据会话的 `bot_uid`，且该会话绑定的必须仍是当前 active、同版本的 main `mail_cookie` 凭据；
 /// 不读配置、不硬编码、不在启动时缓存（凭据轮换后下一笔购买即取新 UID）。不要求就绪行仍在
-/// `valid_until` 内（统筹方裁定）：UID 是认证 Bot 的身份事实，不随就绪心跳过期而改变；收件能力
+/// `valid_until` 内：UID 是认证 Bot 的身份事实，不随就绪心跳过期而改变；收件能力
 /// 是否就绪由购买的其他门控各自判定。
 /// 找不到时返回读取错误而不是 `Unavailable` 事实：购买因此整笔回滚为 503、不写回执，
 /// 不伪造确定拒绝 `funding_unavailable`（不变量 4、6）。

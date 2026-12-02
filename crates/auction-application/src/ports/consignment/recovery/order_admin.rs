@@ -1,6 +1,6 @@
 //! Admin 订单 recheck 与 resolve 的命令、回执与写端口。
 //!
-//! resolve 的动作是 D9 §6.2 的闭集；其中退款类三个动作共用同一个 退款写端，补寄只能开新轮。回执不含
+//! resolve 的动作是闭集；其中退款类三个动作共用同一个退款写端，补寄只能开新轮。回执不含
 //! 买家、收件人、金额明细或装备 key。账本操作名 recheck / resolve 不在拍卖 `DepositOperation` 闭集内
 //! （该闭集是集成人的串行点），这里沿派发四个操作的先例自带一个只含这两项的闭集。
 
@@ -32,7 +32,7 @@ impl OrderAdminOperation {
     }
 }
 
-/// resolve 的动作闭集（D9 §6.2）。
+/// resolve 的动作闭集。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OrderResolveAction {
     /// 取消未付购买：证据是“关闭原买方交割”的退回处置，写端是 `cancel_unpaid`。
@@ -50,7 +50,7 @@ pub enum OrderResolveAction {
 }
 
 impl OrderResolveAction {
-    /// 全部动作；顺序是 D9 的声明顺序。
+    /// 全部动作；顺序即声明顺序。
     pub const ALL: [Self; 6] = [
         Self::CancelUnpaid,
         Self::RefundReturned,
@@ -166,7 +166,7 @@ pub trait OrderAdminStore: Send + Sync {
         command: RecheckOrderCommand,
     ) -> ConsignmentFuture<'_, RecheckOrderReceipt>;
 
-    /// 记录处置；退款类动作调用同一个 退款写端，存在相反付款时拒绝并不留资金痕迹。
+    /// 记录处置；退款类动作调用同一个退款写端，存在相反付款时拒绝并不留资金痕迹。
     fn resolve_order(
         &self,
         command: ResolveOrderCommand,

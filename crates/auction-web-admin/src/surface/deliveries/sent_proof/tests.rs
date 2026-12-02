@@ -447,7 +447,7 @@ fn dialog_harness() -> Element {
 }
 
 fn los_angeles_time(value: &str) -> Result<Timestamp, LocalTimeError> {
-    // 宿主只模拟 A9 解析器的出参，时区反查本身由共享解析器的测试覆盖。
+    // 宿主只模拟共享解析器的出参，时区反查本身由共享解析器的测试覆盖。
     match value {
         "2026-03-08T02:30" => Err(LocalTimeError::Nonexistent),
         "2026-11-01T01:30" => Err(LocalTimeError::Ambiguous),

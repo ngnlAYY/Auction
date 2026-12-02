@@ -89,7 +89,7 @@ where
             })
             .collect::<Vec<_>>();
 
-        // 勘误 E1 与维护者门控决定：重放和既有投稿续办先于实物锁；只有预判到强占用时才
+        // 维护者门控决定：重放和既有投稿续办先于实物锁；只有预判到强占用时才
         // 取租约。预判不是授权，事务内仍会显式检查并进行 lot 守卫。
         let preflight = self.preflight(&command, &equipment_identities).await?;
         if let Some(result) = preflight.replay {

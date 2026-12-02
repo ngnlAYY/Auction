@@ -1,4 +1,4 @@
-// T10 接口测试共用的契约样本与缓冲响应。
+// 接口测试共用的契约样本与缓冲响应。
 
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";

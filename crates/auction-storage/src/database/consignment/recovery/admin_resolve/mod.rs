@@ -1,7 +1,7 @@
 //! Admin 订单 recheck 与 resolve 的存储实现。
 //!
 //! 实现 `OrderAdminStore`：recheck 排入持久复核工作；resolve 的动作是闭集——退款类三个动作与 `retain_entitlement`
-//! 共用 6B 资金写端（`refund` / `entitlement`），`cancel_unpaid` 调 7A-2 的封闭写端（`unpaid`），补寄只排队新轮
+//! 共用资金写端（`refund` / `entitlement`），`cancel_unpaid` 调未付取消的封闭写端（`unpaid`），补寄只排队新轮
 //! （`redispatch`）。资金类动作的核证据、资金写入、封闭事实、处置记录、订单阶段事件与回执在**同一个**顶层事务里
 //! 完成（不变量 3）；资金原语的确定性失败只回滚到保存点再把拒绝写入账本，暂时性失败整笔回滚。
 //! 每个写操作先取命令锁与卖家 / 规范实物会话锁，再开 Serializable 顶层事务；序列化冲突有界重试，

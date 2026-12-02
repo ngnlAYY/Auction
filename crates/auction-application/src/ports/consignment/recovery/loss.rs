@@ -39,7 +39,7 @@ impl fmt::Debug for LossLastKnownRef {
     }
 }
 
-/// Admin 录入灭失证据；只追加，不改变 position（rulings“PIW 规划第四节”Q4）。
+/// Admin 录入灭失证据；只追加，不改变 position。
 ///
 /// 请求只含来源、观察身份、最后确定位置与私有说明；后续移动链、排除在途与证据摘要由存储在锁内从
 /// 代管事件与派发事实推导，不信任请求输入。私有说明只进审计，不进回执与 DTO。
@@ -327,7 +327,7 @@ pub struct SellerLossCaseRecord {
     pub receipt_id: Uuid,
 }
 
-/// 卖家本人损失回执的只读端口；不随寄售开关关闭（D9 §7：损失案查询继续）。
+/// 卖家本人损失回执的只读端口；不随寄售开关关闭（损失案查询继续）。
 pub trait SellerLossCaseRead: Send + Sync {
     /// 按 position 读本人的损失回执；非本人与不存在同为 `None`，调用方统一 404。
     fn seller_loss_case(

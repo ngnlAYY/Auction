@@ -1,4 +1,4 @@
-//! 4B 季任务：预停保留既有预约、旧季关闭写原因与回执。
+//! 季任务：预停保留既有预约、旧季关闭写原因与回执。
 
 use auction_application::consignment::{
     ConsignmentError, DepositBusinessRejection, ReservationStore, SeasonCloseCommand,

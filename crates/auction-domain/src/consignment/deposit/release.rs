@@ -2,7 +2,7 @@
 //!
 //! [`ReleaseKind::AcquireReturn`] 只在来源是寄售时放行到退件接管写端：来源、原轮、
 //! 清单与同腿唯一由该写端在同一事务内按 `decide_acquire_return` 复判，这里不替它判定；
-//! 两个旧拍卖 owner 的交接按 D9 勘误 E2 允许义务为空、且资产匹配不是恢复移交门槛。
+//! 两个旧拍卖 owner 的交接允许义务为空、且资产匹配不是恢复移交门槛。
 
 use auction_time::Timestamp;
 use uuid::Uuid;
@@ -325,7 +325,7 @@ fn classify_auction_return(facts: &LockedReleaseFacts) -> Result<ReleasePlan, De
         return Err(DepositError::EvidenceUnproven);
     }
     let mut plan = plan(facts, ReleaseKind::AuctionReturnCase);
-    // E2：主题里的义务 UUID 在本地不存在时仍建 `unbound/obligation_unknown` 原案。
+    // 主题里的义务 UUID 在本地不存在时仍建 `unbound/obligation_unknown` 原案。
     plan.obligation_id = source.obligation_id;
     plan.return_mail_id = Some(source.return_mail_id);
     plan.return_evidence_id = Some(source.evidence_id);
@@ -360,7 +360,7 @@ fn classify_auction_recovery(facts: &LockedReleaseFacts) -> Result<ReleasePlan, 
     plan.obligation_id = Some(source.obligation_id);
     plan.return_mail_id = Some(source.return_mail_id);
     plan.recovery_id = Some(source.recovery_id);
-    // E2：资产匹配不是交接门槛；原 recovery 自行记录 evidence_mismatch。
+    // 资产匹配不是交接门槛；原 recovery 自行记录 evidence_mismatch。
     plan.asset_mismatch = !source.asset_matches;
     Ok(plan)
 }

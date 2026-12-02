@@ -517,7 +517,7 @@ mod tests {
         let near_limit = format!("          {} login key ", "x".repeat(491));
         let at_limit = format!("         {} login key ", "x".repeat(492));
         let padded_return = format!("{returned_subject} ");
-        // 替身交付已完成的存储投影。原始字段取自 B3 的数据库用例，512 字节边界沿用其脱敏再裁剪的构造。
+        // 替身交付已完成的存储投影。原始字段取自对应的数据库用例，512 字节边界沿用其脱敏再裁剪的构造。
         let mut items = [
             (0x26, "9026", "Player", "Player", at_limit.as_str()),
             (0x25, "9025", "Player", "Player", near_limit.as_str()),

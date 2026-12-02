@@ -1,4 +1,4 @@
-//! `EntitlementRecipient` 与受限会话边界（7D-6）：冻结受益人核对、身份连续性、会话只触及自己的权利、
+//! `EntitlementRecipient` 与受限会话边界：冻结受益人核对、身份连续性、会话只触及自己的权利、
 //! 损失权利只读、状态刷新只给可执行动作。
 
 use auction_application::consignment::{

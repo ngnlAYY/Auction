@@ -1,4 +1,4 @@
-//! 购买事务登记权利（7D-6）：买方 / 卖方各一项权利，ID 等于领域与 SQL 的同一派生，重放不增行。
+//! 购买事务登记权利：买方 / 卖方各一项权利，ID 等于领域与 SQL 的同一派生，重放不增行。
 
 use auction_application::consignment::{PurchaseOutcome, PurchaseStore};
 use auction_domain::consignment::rights::{RightRole, right_id};

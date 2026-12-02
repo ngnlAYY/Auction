@@ -107,7 +107,7 @@ async fn postgres_consignment_contract_upgrade_from_134_keeps_legacy_settlement_
     assert_eq!(origin, (true, true), "旧行是纯拍卖来源");
 }
 
-/// 来源兼容（D15）：拍卖来源的义务带不存在的 `submission_id` 时被外键拒绝；同一行不带投稿即可提交
+/// 来源兼容：拍卖来源的义务带不存在的 `submission_id` 时被外键拒绝；同一行不带投稿即可提交
 /// （不变量 6：来源不明一律失败关闭）。
 #[tokio::test]
 async fn postgres_consignment_auction_obligation_rejects_an_unknown_submission() {

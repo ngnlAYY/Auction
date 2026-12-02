@@ -449,7 +449,7 @@ pub struct ListingClosed {
     listing_id: Uuid,
     /// 关闭时的已提交版本。
     pub version: ListingVersion,
-    /// 关闭时的标价，可按 §7 回执规则省略。
+    /// 关闭时的标价，可按回执规则省略。
     pub price: Option<ListingPrice>,
 }
 

@@ -1,7 +1,7 @@
 //! 寄售合同键下的资金分配与成交冻结事实读取。
 //!
 //! 分配唯一键是 `(uid, purpose, lot_id, consignment_contract_id)`；寄售只带合同、不带 lot，
-//! 插入、冲突与锁读使用同一键（D9 §4.3）。拍卖的 `ledger::allocation` 只认合同为空的行，不得复用。
+//! 插入、冲突与锁读使用同一键。拍卖的 `ledger::allocation` 只认合同为空的行，不得复用。
 
 use auction_application::settlement::FundingError;
 use auction_domain::consignment::funding::FundingMode;

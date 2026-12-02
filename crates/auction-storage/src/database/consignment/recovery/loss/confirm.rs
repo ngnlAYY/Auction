@@ -95,7 +95,7 @@ pub(super) async fn confirm_stage(
         Err(LossRoutingError::ProofIncomplete) => {
             return reject(writer, DepositBusinessRejection::EvidenceUnproven, now).await;
         }
-        // 当前代仍有有效买方交割权或资金责任：不走 position 终局，改走原 Sale resolve（D9 §5.3）。
+        // 当前代仍有有效买方交割权或资金责任：不走 position 终局，改走原 Sale resolve。
         Ok(LossRoute::ResolveInSale) => {
             return reject(writer, DepositBusinessRejection::ActionNotAllowed, now).await;
         }
@@ -276,7 +276,7 @@ async fn release_claim(
 }
 
 /// 原身份通知：只带案件引用与卖家冻结身份（取最近一份合同冻结的卖家身份，从未成交没有合同时才取卖家当前
-/// 用户名，因为 position 本身不冻结身份），不含任何密文、装备 key 或正文（正文由 7D-5 / 7E 定）。
+/// 用户名，因为 position 本身不冻结身份），不含任何密文、装备 key 或正文（正文另行定义）。
 async fn enqueue_loss_notice(
     connection: &mut PgConnection,
     position: &LossPosition,

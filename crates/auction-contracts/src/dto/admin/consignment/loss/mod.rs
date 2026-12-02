@@ -226,7 +226,7 @@ impl std::fmt::Debug for ConfirmPositionLossRequest {
 json_object! {
     ()
     /// 灭失确认的 200 回执：挂单关闭、position 版本、损失事实、案件与卖家回执；没有合同、退款、
-    /// 赔款或付款字段，也不回显私有说明（D9 §6.2）。
+    /// 赔款或付款字段，也不回显私有说明。
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct PositionLossReceipt {
         /// 固定 v2。

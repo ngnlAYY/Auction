@@ -28,7 +28,7 @@ pub fn dispatch_round_id(key: &DispatchRoundKey) -> Uuid {
     )
 }
 
-/// 邮件模板的 `dispatch_ref`：轮 ID 的小写带连字符文本（裁定 R5-C7）。
+/// 邮件模板的 `dispatch_ref`：轮 ID 的小写带连字符文本。
 pub fn dispatch_ref(key: &DispatchRoundKey) -> String {
     dispatch_round_id(key).hyphenated().to_string()
 }

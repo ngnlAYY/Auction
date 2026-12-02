@@ -171,7 +171,7 @@ pub(crate) async fn accept_items_in_tx(
         {
             return Err(conflict(DepositBusinessRejection::EvidenceUnproven));
         }
-        // D9 §2.1 第 4 条：截止后首次处理不能倒签；锁后时刻等号即失效。
+        // 截止后首次处理不能倒签；锁后时刻等号即失效。
         if now >= expires_at {
             return Err(conflict(DepositBusinessRejection::EvidenceUnproven));
         }

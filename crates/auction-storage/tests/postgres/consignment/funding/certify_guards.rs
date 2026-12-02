@@ -1,5 +1,5 @@
-//! COD 认证的复验守卫（D9 §4.2 第 1、3 步）：冻结身份、新鲜现金、开户边界与边界链、季末下游，
-//! 以及与 6B3 本金结论写口的并发。每个反例都断言整笔回滚：资金、回执、审计与履约状态逐字不变。
+//! COD 认证的复验守卫：冻结身份、新鲜现金、开户边界与边界链、季末下游，
+//! 以及与本金结论写口的并发。每个反例都断言整笔回滚：资金、回执、审计与履约状态逐字不变。
 
 use auction_application::settlement::FundingError;
 use auction_domain::consignment::funding::{FundingMode, PrincipalConclusion};
@@ -158,7 +158,7 @@ async fn lockable(tx: &mut sqlx::PgConnection, sql: &'static str, key: uuid::Uui
 
 #[tokio::test]
 async fn postgres_consignment_funding_certify_cod_locks_allocations_before_deliveries() {
-    // D9 §1.3 / R5 §3.8：obligations → allocations → deliveries → fulfillments。外部连接占住 opening 原余额
+    // obligations → allocations → deliveries → fulfillments。外部连接占住 opening 原余额
     // 行，让认证停在 allocations 段；此时 obligations 已被认证持有，deliveries 与 fulfillments 尚未被锁。
     let env = Env::new(Shape::STRICT).await;
     let sealed = env.seal(OPENING_ENTRY, 60).await;
@@ -222,7 +222,7 @@ async fn postgres_consignment_funding_certify_cod_locks_allocations_before_deliv
 
 #[tokio::test]
 async fn postgres_consignment_funding_certify_cod_and_principal_fact_race_has_one_winner() {
-    // 与 6B3 的本金结论写口争同一槽位：付款本金与 RTS 本金互斥，只有一方成功，另一方整笔回滚，
+    // 与本金结论写口争同一槽位：付款本金与 RTS 本金互斥，只有一方成功，另一方整笔回滚，
     // 不死锁（死锁会以存储错误或悬挂暴露）。
     for round in 0..4 {
         let env = Env::new(Shape::STRICT).await;
@@ -240,7 +240,7 @@ async fn postgres_consignment_funding_certify_cod_and_principal_fact_race_has_on
         let principal_won = matches!(principal, Ok(true));
         assert_ne!(certify_won, principal_won, "第 {round} 轮必须恰有一方成功");
         let loser = if certify_won { principal.err() } else { certified.err() };
-        // 败方是回滚的错误（认证侧为冲突；本金写口侧的唯一键冲突目前以存储错误返回，属 6B3 的分类），
+        // 败方是回滚的错误（认证侧为冲突；本金写口侧的唯一键冲突目前以存储错误返回，属本金写口的分类），
         // 死锁与序列化冲突在两侧都会被有界重试，不会以悬挂或成环的形式出现。
         assert!(loser.is_some(), "第 {round} 轮败方必须失败：{loser:?}");
         let after = ledger(env.pool()).await;

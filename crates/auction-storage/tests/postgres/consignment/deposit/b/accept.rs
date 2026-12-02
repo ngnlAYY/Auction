@@ -1,4 +1,4 @@
-//! 4B 整封接受原语：真实 awaiting_deposit 起始、挂单版本、回执 L、截止等号与末件回滚。
+//! 整封接受原语：真实 awaiting_deposit 起始、挂单版本、回执 L、截止等号与末件回滚。
 
 use auction_application::consignment::{ConsignmentError, DepositBusinessRejection};
 use auction_domain::consignment::deposit::MatchedDepositItem;

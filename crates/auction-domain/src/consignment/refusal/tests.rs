@@ -93,7 +93,7 @@ fn minute_spanning_close_is_pending_not_punished() {
 
 #[test]
 fn late_proof_does_not_rewrite_order() {
-    // 季前已退、季后才补证：按原发生时间判，仍合格（决定 26）。
+    // 季前已退、季后才补证：按原发生时间判，仍合格。
     let close = ts(20, 0, 0);
     let mut fact = isekai_fact(ts(5, 0, 0), close);
     fact.proven_at = ts(25, 0, 0);
@@ -253,7 +253,7 @@ fn used_and_old_cycle_facts_do_not_count_again() {
     // 构成项全局只用一次。
     let used = cand_with(1, 11, days_before(t0, 20), CYCLE, true);
     assert!(evaluate_sanction(ISEKAI, &c, &[used, b], 3, t0).is_none());
-    // 解禁开新周期：旧周期事实不再凑数（决定 23）。
+    // 解禁开新周期：旧周期事实不再凑数。
     let old_cycle = cand_with(1, 11, days_before(t0, 20), CYCLE + 1, false);
     assert!(evaluate_sanction(ISEKAI, &c, &[old_cycle, b], 3, t0).is_none());
 }
@@ -330,7 +330,7 @@ fn threshold_floor_fails_closed() {
     // isekai 阈值至少 2：配置成 1 或 0 不得退化成首次即罚。
     assert!(evaluate_sanction(ISEKAI, &c, &[], 1, t0).is_none());
     assert!(evaluate_sanction(ISEKAI, &c, &[], 0, t0).is_none());
-    // main 阈值范围 2..=10（D9 §7）：1 与 0 同样失败关闭。
+    // main 阈值范围 2..=10：1 与 0 同样失败关闭。
     assert!(evaluate_sanction(MAIN, &mc, &[], 1, t0).is_none());
     assert!(evaluate_sanction(MAIN, &mc, &[], 0, t0).is_none());
     // 上界：main 11、isekai 101 越界即失败关闭，即便构成项足够。

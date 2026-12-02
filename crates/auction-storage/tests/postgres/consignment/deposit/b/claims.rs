@@ -1,4 +1,4 @@
-//! 4B 实物强占用：无空档转 position、直接 lot 插入守卫与释放后重列。
+//! 实物强占用：无空档转 position、直接 lot 插入守卫与释放后重列。
 
 use auction_application::consignment::ReservationStore;
 use auction_domain::consignment::deposit::MatchedDepositItem;

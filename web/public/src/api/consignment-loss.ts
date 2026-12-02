@@ -1,6 +1,6 @@
 // 本人读取寄售损失案件回执：只读，没有任何付款或发行能力。
 //
-// 只读接口：`GET /api/v2/me/consignment/positions/{position_id}/loss-case`（R6 §6.2），
+// 只读接口：`GET /api/v2/me/consignment/positions/{position_id}/loss-case`，
 // 私有结果 no-store，非本人统一 404。
 
 import {
@@ -17,7 +17,7 @@ import {
   validConsignmentUuid,
 } from "./consignment-private";
 
-// 与服务端 `SellerLossCaseView`（recovery/loss/reads.rs）与 D9 §5.3 一致的五字段；严格闭集，
+// 与服务端 `SellerLossCaseView`（recovery/loss/reads.rs）一致的五字段；严格闭集，
 // 服务端多给任何字段（尤其金额）即整体失败。共享夹具 consignment-loss-case-seller.json。
 /** 卖家可见的损失案件：编号、状态与最近一份回执。 */
 export const LossCaseSchema = strictStruct({

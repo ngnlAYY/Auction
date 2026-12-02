@@ -380,7 +380,7 @@ json_object! {
         /// 挂单的代管 position；从未代管为 null。
         #[serde(deserialize_with = "required_option_uuid")]
         pub position_id: Option<Uuid>,
-        /// 该 position 的损失案件；没有案件为 null，有时本人详情链接到损失回执（D9 §6.1）。
+        /// 该 position 的损失案件；没有案件为 null，有时本人详情链接到损失回执。
         #[serde(deserialize_with = "required_option_uuid")]
         pub loss_case_id: Option<Uuid>,
         pub stored_state: ListingStateV2,

@@ -62,7 +62,7 @@ pub struct MailDeliveryPayload {
 /// 寄售处置绑定的原信键 `K=(bot_uid, world_id, external_mid)`。
 ///
 /// `world_id` 必须与外壳 `world` 一致，`external_mid` 必须与外壳 `external_mail_id`
-/// 一致；不一致时 4D1 解码失败，4M 的 `c4_delivery_consignment_payload_ck` 拒绝写入。
+/// 一致；不一致时解码失败，`c4_delivery_consignment_payload_ck` 拒绝写入。
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct MailKeyPayload {

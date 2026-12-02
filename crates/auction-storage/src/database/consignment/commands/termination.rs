@@ -105,7 +105,7 @@ pub(super) async fn finish_forced_rejection<T>(
     )))
 }
 
-/// 在 2E 已按 UUID 锁住的同件占用集合中，仅清退它判为逻辑失效的其他挂单。
+/// 在调用方已按 UUID 锁住的同件占用集合中，仅清退它判为逻辑失效的其他挂单。
 pub(super) async fn retire_occupants(
     writer: &mut CommandWriter<'_, '_>,
     occupants: &[EquipmentOccupant],

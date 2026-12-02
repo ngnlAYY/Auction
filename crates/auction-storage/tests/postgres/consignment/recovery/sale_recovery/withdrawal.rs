@@ -185,7 +185,7 @@ async fn active_quota(world: &World) -> i64 {
     .expect("活动额度")
 }
 
-/// D9 §11.1：自动重列关闭（夹具不走任何自动重列）、运营止售有效、卖家额度已满时，卖家仍可从已封闭的
+/// 自动重列关闭（夹具不走任何自动重列）、运营止售有效、卖家额度已满时，卖家仍可从已封闭的
 /// 旧 Sale 直接撤回为 g+1 `withdrawal_only` 代；`available` 事件与活动额度变化均为零。反例：同样条件下
 /// 重列被拒（重列需要额度且不得有运营止售），零痕迹。
 ///
@@ -290,7 +290,7 @@ async fn postgres_sale_withdrawal_ignores_an_effective_hold_and_a_full_quota() {
     assert_eq!(world.count("consignment_commands").await, commands_before + 2);
 }
 
-/// Sale 封闭后的撤回（g+1 撤回代）同提撤回件首轮（PIWX）：经生产领取、衔接与登记尝试走到首次起写，
+/// Sale 封闭后的撤回（g+1 撤回代）同提撤回件首轮：经生产领取、衔接与登记尝试走到首次起写，
 /// 得到 `FirstCommitted` 与恰一次 POST 许可，position 在 g+1 上 `in_custody → in_transit`。
 #[tokio::test]
 async fn postgres_sale_withdrawal_generation_dispatches_to_first_write() {

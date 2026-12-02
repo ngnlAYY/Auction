@@ -1,5 +1,5 @@
 //! 派发轮现金腿的资金闭环：退款腿起写同事务占用 P 并在 Sent 后结清；未付载体 RTS 精确 Take 后回补原
-//! carrier 与原自有、记 `rts_principal`、解除 UID 阻断，之后同合同的载体新轮可再预留与起写（D9 §4.2–4.4）。
+//! carrier 与原自有、记 `rts_principal`、解除 UID 阻断，之后同合同的载体新轮可再预留与起写。
 //!
 //! 只测核心规则：金额与资金、命令幂等（重放无新增）、失败关闭、故障注入下的原子性。
 
@@ -122,7 +122,7 @@ pub(in crate::consignment) async fn insert_round(
     delivery
 }
 
-/// 以 SQL 预置下游义务已放行：义务 `ready`、或有标记清除、前置履约已满足（起写复核要求它，PIWP）。本文件只测
+/// 以 SQL 预置下游义务已放行：义务 `ready`、或有标记清除、前置履约已满足（起写复核要求它）。本文件只测
 /// 现金腿的资金闭环；放行本身经真实写端（`prove_handoff`、`convert_refund`）的用例见 `payout/`。
 pub(in crate::consignment) async fn release_for_dispatch(
     pool: &PgPool,
@@ -516,9 +516,9 @@ async fn writeoff(pool: &PgPool) -> Option<(String, i64, bool)> {
     .expect("核销子账")
 }
 
-/// record_only 的未付载体 RTS（D9 §4.4 表“未付载体 RTS”的 record_only 列）：精确 Take 1 后 returned 来源回到原受限
+/// record_only 的未付载体 RTS：精确 Take 1 后 returned 来源回到原受限
 /// carrier，再转入同合同不可支用的核销子账，不进任何自有、不形成销售收入；Take 消费之前本金回补为 0。
-/// 同时按现状断言 isekai 接管只得待判返回事实（S2b：可交付性无可读事实），零拒收、零处罚。
+/// 同时按现状断言 isekai 接管只得待判返回事实（可交付性无可读事实），零拒收、零处罚。
 ///
 /// 保护不变量 2、4、6：本金只随精确 Take 的消费同事务结清一次，重放不产生第二次回补。
 #[tokio::test]

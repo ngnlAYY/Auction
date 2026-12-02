@@ -1,4 +1,4 @@
-//! 4B 预约签发前的同件强占用反例：另一挂单的预约与已存在的 position。
+//! 预约签发前的同件强占用反例：另一挂单的预约与已存在的 position。
 
 use auction_application::consignment::{
     ConsignmentError, DepositBusinessRejection, IssueReservationCommand, ReservationStore,

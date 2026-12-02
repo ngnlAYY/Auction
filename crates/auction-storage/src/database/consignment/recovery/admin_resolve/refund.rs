@@ -1,4 +1,4 @@
-//! 退款类处置（refund_returned / refund_lost / refund_season）：三个动作共用同一个 6B 写端。
+//! 退款类处置（refund_returned / refund_lost / refund_season）：三个动作共用同一个资金写端。
 //!
 //! 保护不变量 1、3、4、6、8：资金只由 `convert_refund` 这一个写者改动（同命令 ID 同请求返回原结果）；
 //! 核证据、锁内复验相反付款、资金转换、`refund_closed` 封闭事实、处置记录、订单阶段事件与账本回执在同一个
@@ -23,7 +23,7 @@ use crate::database::settlement::funding::consignment::refund_conversion::{
     RefundInTx, convert_refund_in_tx,
 };
 
-/// 6B 写端命令 ID 的派生域：同一条 Admin 命令永远得到同一个资金命令 ID，重试不会产生第二笔转换。
+/// 资金写端命令 ID 的派生域：同一条 Admin 命令永远得到同一个资金命令 ID，重试不会产生第二笔转换。
 const FUNDING_COMMAND_DOMAIN: &[u8] = b"consignment.resolve.refund.v1";
 
 /// 各退款动作的证据判据（`$1` 合同、`$2` 证据 ID）；证据必须属于该合同，否则别的合同的真实证据

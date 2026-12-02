@@ -3,7 +3,7 @@
 //! 换季日与提前 N 个**本地日历日**的本地 00:00 分别换算 UTC，不使用早鸟开场时刻，也不使用
 //! `end − N×86400`。冻结版本涵盖世界、时区、换季日期与 N；调用方不能靠推迟日历延长授权。
 //! 季前（`at < start`）保持 `unknown`：不自动关闭、不自动处置，挂单保持
-//! `held_off_market/review`；这是 2026-11-21 统筹方裁定的合同。
+//! `held_off_market/review`；这是 2026-11-21 裁定的合同。
 
 use std::fmt;
 
@@ -250,7 +250,7 @@ impl ConsignmentCalendar {
 /// `not_seasonal`，isekai 两侧都缺失返回 `unknown`。
 ///
 /// 季前（`at < start`）同样返回 `unknown`，不自动关闭或处置；调用方不得据此授权，
-/// 挂单保持 `held_off_market/review`。这是 2026-11-21 统筹方裁定的合同。
+/// 挂单保持 `held_off_market/review`。这是 2026-11-21 裁定的合同。
 pub fn season_state(
     world: SettlementWorld,
     frozen: Option<&FrozenSeason>,

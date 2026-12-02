@@ -1,4 +1,4 @@
-// 第 6、7 期寄售页面的跨页验收（8B-c，D9 §6.3）：只核对，不改页面。
+// 寄售页面的跨页验收：只核对，不改页面。
 // 正例：订单、购买、重列、权利、损失回执与 Admin 订单 / 证据 / 损失页在直达与刷新下解析到登记页面，
 // 页面引用的译文键五种语言齐备。反例：503 outcome_unknown 只允许原样重放（正文逐字节相同）、
 // 受限页与本人购买 / 重列 / 预约 / 撤回先查回执再给重放、非本人 404 只显示未找到；
@@ -89,7 +89,7 @@ const ADMIN_DIR = "admin/src/surface/consignment";
 const PAGES: readonly PageCase[] = [
   {
     surface: "public",
-    label: "6E 购买确认",
+    label: "购买确认",
     url: `/consignment/listings/${LISTING}/purchase`,
     route: "ConsignmentPurchase",
     params: { listing_id: LISTING },
@@ -98,7 +98,7 @@ const PAGES: readonly PageCase[] = [
   },
   {
     surface: "public",
-    label: "6E 本人订单",
+    label: "本人订单",
     url: "/consignment/orders",
     route: "ConsignmentOrders",
     params: {},
@@ -107,7 +107,7 @@ const PAGES: readonly PageCase[] = [
   },
   {
     surface: "public",
-    label: "6E 本人订单详情",
+    label: "本人订单详情",
     url: orderHref(CONTRACT),
     route: "ConsignmentOrderDetail",
     params: { contract_id: CONTRACT },
@@ -116,7 +116,7 @@ const PAGES: readonly PageCase[] = [
   },
   {
     surface: "public",
-    label: "7D 受限权利",
+    label: "受限权利",
     url: "/consignment/rights",
     route: "ConsignmentRights",
     params: {},
@@ -125,7 +125,7 @@ const PAGES: readonly PageCase[] = [
   },
   {
     surface: "public",
-    label: "7D 损失回执",
+    label: "损失回执",
     url: `/consignment/loss/${POSITION}`,
     route: "ConsignmentLossReceipt",
     params: { position_id: POSITION },
@@ -134,7 +134,7 @@ const PAGES: readonly PageCase[] = [
   },
   {
     surface: "public",
-    label: "7D 重列",
+    label: "重列",
     url: `/consignment/me/${LISTING}/relist`,
     route: "ConsignmentRelist",
     params: { listing_id: LISTING },
@@ -143,7 +143,7 @@ const PAGES: readonly PageCase[] = [
   },
   {
     surface: "admin",
-    label: "6E 运营订单",
+    label: "运营订单",
     url: "/consignment/orders",
     route: "ConsignmentOrders",
     params: {},
@@ -152,7 +152,7 @@ const PAGES: readonly PageCase[] = [
   },
   {
     surface: "admin",
-    label: "7E 订单详情与证据",
+    label: "订单详情与证据",
     url: `/consignment/orders/${CONTRACT}`,
     route: "ConsignmentOrderDetail",
     params: { contract_id: CONTRACT },
@@ -161,7 +161,7 @@ const PAGES: readonly PageCase[] = [
   },
   {
     surface: "admin",
-    label: "7E 损失案件",
+    label: "损失案件",
     url: lossCasePath(POSITION),
     route: "ConsignmentLoss",
     params: { position_id: POSITION },
@@ -170,7 +170,7 @@ const PAGES: readonly PageCase[] = [
   },
   {
     surface: "admin",
-    label: "PIWU 挂单详情的灭失办理入口",
+    label: "挂单详情的灭失办理入口",
     url: `/consignment/listings/${LISTING}`,
     route: "ConsignmentListing",
     params: { listing_id: LISTING },

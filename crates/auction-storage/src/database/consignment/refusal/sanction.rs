@@ -168,7 +168,7 @@ pub(super) async fn decide(
     scope: &Scope,
     t0: Timestamp,
 ) -> Result<Option<SanctionDecision>, WriteError> {
-    // 同周期至多一项处罚：已有（含已执行、已因周期关闭作废）就不再判，构成项照 6D1 规则留在池里。
+    // 同周期至多一项处罚：已有（含已执行、已因周期关闭作废）就不再判，构成项照拒收规则留在池里。
     let already = cycle_has_sanction(conn, scope.buyer, scope.cycle_id).await?;
     let pool =
         load_pool(conn, scope.buyer, scope.cycle_id, scope.kind, scope.trigger_fact_id).await?;

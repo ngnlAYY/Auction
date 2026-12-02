@@ -97,7 +97,7 @@ impl<'w, 'tx, 'conn> DepositWriter<'w, 'tx, 'conn> {
         Ok(())
     }
 
-    /// 已暂存事件的逐件 L，供 4A 回执直接使用；顺序为业务写入顺序。
+    /// 已暂存事件的逐件 L，供应用层回执直接使用；顺序为业务写入顺序。
     pub(crate) fn listing_changes(&self) -> Vec<ListingStateChange> {
         self.events
             .iter()
@@ -363,7 +363,7 @@ impl<'w, 'tx, 'conn> DepositWriter<'w, 'tx, 'conn> {
 #[derive(Debug, Clone, Copy)]
 #[allow(dead_code, reason = "部分变体只由 test-db 测试入口构造；落库形状已由 PG 测试覆盖")]
 pub(crate) enum DepositRejection {
-    /// 4A 的确定业务拒绝。
+    /// 应用层的确定业务拒绝。
     Business(DepositBusinessRejection),
     /// 两世界活动额度已满。
     ListingLimitReached,

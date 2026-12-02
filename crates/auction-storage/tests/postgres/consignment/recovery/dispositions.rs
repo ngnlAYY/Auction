@@ -1,4 +1,4 @@
-//! 退回处置（7A-2 resolve_return）：同一消费只产生一次处置，重放返回原处置，冻结配置异请求冲突；
+//! 退回处置（resolve_return）：同一消费只产生一次处置，重放返回原处置，冻结配置异请求冲突；
 //! 退款腿被退不触发再售，可交付性不明留案。
 //!
 //! 保护的不变量：1（命令幂等）、6（失败关闭）、8（只追加）、10（冻结配置）。
@@ -132,7 +132,7 @@ async fn postgres_consignment_recovery_resolve_return_fails_closed_without_a_con
     );
 }
 
-/// main 未付原件被退：接管已同事务写下合格返回事实（S2-4），未达冻结上限时保留合同（D9 §5.1 main 行），
+/// main 未付原件被退：接管已同事务写下合格返回事实，未达冻结上限时保留合同，
 /// 零资金动作、禁止再售，即使冻结开关为开。没有返回事实时的留案分支由领域矩阵单测覆盖。
 #[tokio::test]
 async fn postgres_consignment_recovery_resolve_return_retains_the_contract_below_the_limit() {
@@ -157,7 +157,7 @@ async fn postgres_consignment_recovery_resolve_return_retains_the_contract_below
     assert_eq!(count(pool, "SELECT count(*) FROM public.consignment_relist_decisions").await, 0);
 }
 
-/// 原件“精确收回”以 6D5 的消费事实判定，不以 position 状态代理（D9 §5.1）。
+/// 原件“精确收回”以退件消费事实判定，不以 position 状态代理。
 /// 反例：position 看似在库（isekai 未付载体的原物从未离库，此处用同样“在库”的 position），
 /// 但合同没有原件腿的消费事实（只有一次退款腿消费）时不放行；正例：同一合同经精确 Take 消费原件腿后成立。
 #[tokio::test]
@@ -191,7 +191,7 @@ async fn postgres_consignment_recovery_original_taken_follows_the_consumption_fa
     assert!(store.test_original_exactly_taken(contract).await.expect("读取"));
 }
 
-/// 卖款腿被退（E20）：精确 Take 消费后的处置只恢复原受益权——零退款、挂单不动、禁止再售，即使冻结开关为开；
+/// 卖款腿被退：精确 Take 消费后的处置只恢复原受益权——零退款、挂单不动、禁止再售，即使冻结开关为开；
 /// 没有重列决定、没有新代，挂单仍是成交待履约。正例（未付收回在开关开启时重列）见 `relist.rs`。
 #[tokio::test]
 async fn postgres_consignment_recovery_resolve_return_seller_payout_never_relists() {

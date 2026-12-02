@@ -1,4 +1,4 @@
-// T11 页面夹具：真实路由、会话宿主与未决命令外壳，HTTP 由内存回执应答。
+// 页面夹具：真实路由、会话宿主与未决命令外壳，HTTP 由内存回执应答。
 
 import { expect, test } from "bun:test";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";

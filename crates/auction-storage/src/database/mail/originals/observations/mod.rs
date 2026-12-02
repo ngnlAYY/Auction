@@ -28,7 +28,7 @@ use facts::{DerivedItem, parse_derived_facts};
 pub(crate) use write::record_observation_in_tx;
 pub(crate) use write::write_observation_in_tx;
 
-/// 4D1 绑定观察中无法从安全投影反推的原始字段。
+/// 绑定观察中无法从安全投影反推的原始字段。
 #[derive(Debug, Clone)]
 pub(crate) struct RawObservation<'a> {
     /// 稳定原信键。
@@ -140,7 +140,7 @@ pub(crate) struct StoredObservation {
 
 /// 观察行的唯一写入来源：首次观察、隔离复制与追加观察都经这里。
 pub(crate) enum ObservationWrite<'a> {
-    /// 由 4D1 原始观察首次写入。
+    /// 由原始观察首次写入。
     Fresh {
         /// 原始观察字段。
         raw: &'a RawObservation<'a>,

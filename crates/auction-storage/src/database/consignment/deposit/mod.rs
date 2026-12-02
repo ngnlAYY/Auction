@@ -1,7 +1,7 @@
 //! 寄售收件与代管的 PostgreSQL 适配器。
 //!
 //! 预约、整封接受、取得后挂牌、代管控制与季任务都在 4K 的同一顶层事务里写业务 SQL；
-//! 4C 的隔离/外写端口复用 `accept_items_in_tx` 与 `apply_take_custody_in_tx`。
+//! 隔离/外写端口复用 `accept_items_in_tx` 与 `apply_take_custody_in_tx`。
 
 mod controls;
 pub(crate) mod crypto;

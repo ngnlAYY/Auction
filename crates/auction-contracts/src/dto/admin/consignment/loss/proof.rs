@@ -1,4 +1,4 @@
-//! Admin 录入灭失证据的请求与回执（rulings Q4）。
+//! Admin 录入灭失证据的请求与回执。
 //!
 //! 请求只有来源、观察身份、最后确定位置与私有说明：三个摘要由存储在锁内推导，不收自请求；观察身份
 //! 与最后确定位置拒装备链接与 key 形状。回执只有 position、证据 ID 与摘要，不回显私有说明（不变量 6、7）。
@@ -70,7 +70,7 @@ string_enum! {
 
 json_object! {
     ()
-    /// 灭失证据的 200 回执：position、证据 ID 与证据摘要；不回显私有说明与证据原文（D9 §6.2）。
+    /// 灭失证据的 200 回执：position、证据 ID 与证据摘要；不回显私有说明与证据原文。
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct LossProofReceipt {
         /// 固定 v2。

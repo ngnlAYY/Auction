@@ -187,7 +187,7 @@ pub(crate) async fn acquire_envelope_in_tx(
             });
             Ok(receipt)
         }
-        // 原身份或轮不明、清单不符：只隔离（D9 §2.2）。同腿第二个 MID 的冲突案行已由接管写端追加，
+        // 原身份或轮不明、清单不符：只隔离。同腿第二个 MID 的冲突案行已由接管写端追加，
         // 整封同样隔离待 Admin 处理；两者都不写 intake、零资产动作。
         AcquireOutcome::Quarantine(reason) => {
             tracing::info!(?reason, "寄售 RTS 锁内复判不接管，整封隔离");

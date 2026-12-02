@@ -1,5 +1,5 @@
 //! 自动重列写端：对冻结开关为开的未付收回处置，同事务追加 g+1 重列代、推进当前指针并把挂单
-//! 从 `held_off_market` 回到 `available`（7A-2）。
+//! 从 `held_off_market` 回到 `available`。
 //!
 //! 保护不变量 2、3、6、10：判定与手动重列同一组前置条件（领域 `decide_relist`），全部取自锁内事实；
 //! 新代、指针 CAS、重列事件与成功回执同事务提交，数据库触发器在提交前再核对一次；每个处置只作一次决定
@@ -189,7 +189,7 @@ async fn relist_in_tx(
             .fetch_one(tx.connection())
             .await?;
     // 开关冻结为关、或处置不允许自动再售、或挂单还不是未付收回下架态：没有决定可作，不写任何行。
-    // 冻结值是处置里的那一份，当前配置不参与（J12）。
+    // 冻结值是处置里的那一份，当前配置不参与。
     let held_unpaid = listing.snapshot.state == ListingState::HeldOffMarket
         && reason.as_deref() == Some("unpaid_recovered");
     if !disposition.auto_relist_enabled
@@ -363,7 +363,7 @@ async fn write_relist(
         )
         .await?;
     }
-    // 新代冻结当前服务代次与卖家当前拉黑基线（D9 §5.3）；证明沿用精确 Take 收回证明。
+    // 新代冻结当前服务代次与卖家当前拉黑基线；证明沿用精确 Take 收回证明。
     let baseline: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM public.user_blacklist_history WHERE user_id = $1 ORDER BY id",
     )

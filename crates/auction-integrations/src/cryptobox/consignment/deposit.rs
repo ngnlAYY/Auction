@@ -321,7 +321,7 @@ impl fmt::Debug for ConsignmentSecretOpener {
     }
 }
 
-/// 4D 的预约令牌密码适配器：组合现有封装备与读取器，实现应用层端口。
+/// 预约令牌密码适配器：组合现有封装备与读取器，实现应用层端口。
 pub struct ConsignmentReservationCrypto {
     sealer: ConsignmentSecretSealer,
     opener: ConsignmentSecretOpener,

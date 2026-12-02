@@ -2,8 +2,8 @@
 //!
 //! 保护不变量 1、2、3、6：命令已由调用方仲裁，挂单、卖家与实物锁已持有；本函数在锁内读 position 与
 //! 处分代事实，交 `decide_direct_withdrawal` 判定，合同、返还义务、挂单投影、事件与 `withdrawal_accepted`
-//! 回执同提。直接撤回不经过 `available`：不写 `available` 事件，不申请、不增加、不临时释放挂牌名额
-//! （D9 §5.3）。决定 24：独立运营止售不阻拦取物。
+//! 回执同提。直接撤回不经过 `available`：不写 `available` 事件，不申请、不增加、不临时释放挂牌名额。
+//! 决定 24：独立运营止售不阻拦取物。
 
 use std::sync::Arc;
 
@@ -59,7 +59,7 @@ pub(crate) async fn position_in_custody(
 /// 直接撤回领域拒绝到确定业务码的映射。
 ///
 /// `NotRightsHolder` 没有合同业务码：与同一入口对“非本人挂单”的既有处理一致，映射为
-/// `listing_not_active`，不向非权利人泄露挂单是否存在（保守取值，见 P7C2 报告）。
+/// `listing_not_active`，不向非权利人泄露挂单是否存在（保守取值）。
 const fn business_rejection(rejection: DirectWithdrawalRejection) -> DepositBusinessRejection {
     match rejection {
         DirectWithdrawalRejection::NotRightsHolder => DepositBusinessRejection::ListingNotActive,
@@ -102,7 +102,7 @@ pub(crate) async fn direct_withdrawal(
         // 回库在本事务内完成，判定时按回库后的状态看。
         position_state: if recall { PositionState::InCustody } else { position.state },
         generation,
-        // 同合同任一腿（含买家退款、卖款）有结果未知的派发即视为相反未知外写（D9 §5.3 撤回 2）。
+        // 同合同任一腿（含买家退款、卖款）有结果未知的派发即视为相反未知外写（撤回 2）。
         opposite_unknown_write: unknown_dispatch_open(writer.connection(), position.position_id)
             .await?,
         // 预停窗口仍可安全寄还；季界已过或无法判定一律失败关闭。
@@ -116,7 +116,7 @@ pub(crate) async fn direct_withdrawal(
         DirectWithdrawalDecision::Reject(rejection) => {
             reject(writer, business_rejection(rejection), now).await
         }
-        // Sale 已封闭：追加 g+1 `withdrawal_only` 代（D9 §5.3 撤回 2、3）。
+        // Sale 已封闭：追加 g+1 `withdrawal_only` 代（撤回 2、3）。
         DirectWithdrawalDecision::AppendWithdrawalOnlyGeneration {
             predecessor,
             predecessor_proof,

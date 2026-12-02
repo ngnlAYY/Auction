@@ -1,7 +1,7 @@
 //! 合同图判定与 SQL `c5_check_contract_graph` 的对照：同一份 JSON 夹具，两边结论必须一致。
 //!
 //! 夹具由 `crates/auction-storage/tests/postgres/consignment/contracts/graph_parity.rs` 在真实 PG 上
-//! 以同名案例重放；不一致时以本侧领域规则为准修 SQL（D9 §10）。
+//! 以同名案例重放；不一致时以本侧领域规则为准修 SQL。
 
 use auction_domain::SettlementObligationKind::{
     BuyerRefund, SellerPayout, WinnerEquipmentCod, WinnerPaymentCarrierCod,

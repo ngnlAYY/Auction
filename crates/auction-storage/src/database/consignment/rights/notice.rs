@@ -263,7 +263,7 @@ impl PgRightNoticeStore {
         now: Timestamp,
         lease: Duration,
     ) -> Result<Step, NoticeTxError> {
-        // 只领携带密文的两类；`loss_receipt` / `right_notice` 的正文由 7E 定，这里不领。
+        // 只领携带密文的两类；`loss_receipt` / `right_notice` 不在这里领取。
         let row = sqlx::query(
             "SELECT work_id, notice_kind, world_id, frozen_identity, challenge_id, right_id,
                     sealed_payload, nonce, encryption_key_id, claim_token, claim_fence

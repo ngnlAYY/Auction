@@ -120,7 +120,7 @@ async fn prepare(
 /// 寄售 Worker 启动后、任务运行前接入处罚执行、恢复处置、处置维护、隔离重检、季任务、权利通知、
 /// 派发 / 补寄 / 退件 Take 三个 executor、订单复核与收件就绪。
 ///
-/// 关闭只停止新承诺：只要存在存量，维护循环仍启动；有存量却没有 4D1 读取器/传输时
+/// 关闭只停止新承诺：只要存在存量，维护循环仍启动；有存量却没有 MoogleMail 读取器/处置传输时
 /// 启动失败，不能静默跳过。处罚执行与恢复处置只依赖数据库，总是接入；权利通知是否运行由持久
 /// 准入决定。
 pub(super) async fn attach_loops(
@@ -143,7 +143,7 @@ pub(super) async fn attach_loops(
     }));
     // 不变量 4、5、10：退回处置、自动重列与付款提醒只写数据库（提醒经通用投递正规入队，外发不在
     // 本循环），关闭寄售也要收口已接受的订单。自动重列开关与配置段摘要只在装配根读取一次、重启
-    // 生效，决定时冻结落库，之后改配置不影响已作的决定（J12）。
+    // 生效，决定时冻结落库，之后改配置不影响已作的决定。
     let worker = worker.with_recovery(Arc::new(RecoveryRuntime {
         resolve: ReturnDispositionService::new(store.clone()),
         relist: AutoRelistService::new(store.clone()),
@@ -190,7 +190,7 @@ pub(super) async fn attach_loops(
         config.consignment.max_open_per_user(),
     )
     .map_err(|error| anyhow::anyhow!("寄售价格边界常量无效：{error:?}"))?;
-    // 取得事务兑现撤回意愿时同提撤回件首轮，内容与派发同一冻结渲染（PIWX）。
+    // 取得事务兑现撤回意愿时同提撤回件首轮，内容与派发同一冻结渲染。
     // 处置证明验证密钥环只从启动配置投影，存储不读取环境；未配置时证明一律隔离。
     let mut repository = DepositRepository::new(store.as_ref().clone(), crypto, settings)
         .with_dispatch_content(Arc::new(FrozenFirstDispatchContent));
@@ -276,8 +276,8 @@ pub(super) async fn attach_loops(
         paused: paused.clone(),
     });
     // 不变量 4、5：三个 executor 与订单复核在邮件依赖检查之后接入，与通用投递、处置维护共用同一 transport 与
-    // gateway。寄售关闭时四者都照存量收口运行：已成交订单的首派与补寄是续办旧权利
-    // （D9 §355），新购买已在购买入口被关闭截止。
+    // gateway。寄售关闭时四者都照存量收口运行：已成交订单的首派与补寄是续办旧权利，
+    // 新购买已在购买入口被关闭截止。
     let executors = executor_runtimes(ExecutorInputs {
         store: store.clone(),
         mail: Arc::clone(&mail.notices),

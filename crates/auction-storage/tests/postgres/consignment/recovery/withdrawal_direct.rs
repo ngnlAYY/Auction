@@ -1,9 +1,9 @@
-//! 7C-2 撤回意愿兑现与无 Sale 直接撤回的 PG18 测试：取得事务同提建 Withdrawal、取得先到时旧版本过期、
+//! 撤回意愿兑现与无 Sale 直接撤回的 PG18 测试：取得事务同提建 Withdrawal、取得先到时旧版本过期、
 //! 直接撤回不产生 `available` 事件且不碰名额与金额、并发撤回与购买至多一方获权。
 //!
-//! 夹具：main 世界已接受未取得的件（挂单版本 4）；取得后上架为 `available` 版本 5。购买侧用已合入的 6A
+//! 夹具：main 世界已接受未取得的件（挂单版本 4）；取得后上架为 `available` 版本 5。购买侧用已合入的
 //! 写端（`PurchaseRepository`）。直接撤回的回执处置 `withdrawal_accepted` 与事件种类需要 000137 的共享替换段
-//! （7M-2）放开账本与挂单事件约束，之前这些用例会被数据库拒绝。
+//! 放开账本与挂单事件约束，之前这些用例会被数据库拒绝。
 
 use std::future::Future;
 use std::pin::Pin;
@@ -369,7 +369,7 @@ fn withdraw_v1(seed: u128, version: u64, hash: u8) -> WithdrawListingCommand {
     }
 }
 
-/// 同一 `command_id` 不跨 schema 版本（8B-b）：v2 撤回已提交、浏览器的结果未知，旧壳以同一 ID
+/// 同一 `command_id` 不跨 schema 版本：v2 撤回已提交、浏览器的结果未知，旧壳以同一 ID
 /// 走 v1 入口重试时得到冲突，不被当成新命令、也不把 v2 回执当 v1 回执重放，零新增写入；v2 入口
 /// 仍重放原回执。反方向同理：v1 已落账的 ID 在 v2 入口冲突。
 ///

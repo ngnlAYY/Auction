@@ -1,4 +1,4 @@
-//! 寄售处罚执行器（7B-2）：接管拒收存储固定的处罚与账号工作，执行账号效果并追加不可改写的效果事实。
+//! 寄售处罚执行器：接管拒收存储固定的处罚与账号工作，执行账号效果并追加不可改写的效果事实。
 //!
 //! 保护的不变量：
 //! - 1、5：账号命令 ID 与摘要只由处罚业务键派生，效果行 `UNIQUE(sanction_id)`；重放、重启、并发领取都落到
@@ -373,7 +373,7 @@ async fn plan(
                 }));
             }
             if execution == SanctionExecution::AlreadyBlacklistedRecordOnly {
-                // 账号因别的途径已被禁（统筹方 11-24 裁定）：效果记“已禁、仅记录”，不引用任何拉黑命令、
+                // 账号因别的途径已被禁：效果记“已禁、仅记录”，不引用任何拉黑命令、
                 // 不追加黑名单历史；本处罚自己的命令不在账本里，所以也不得引用买家名下其他命令。
                 complete_applied(conn, &facts, work.work_id, None, at).await?;
                 return Ok(Plan::Done(SanctionWorkOutcome::AlreadyBlacklisted));
@@ -540,7 +540,7 @@ impl SanctionWorkStore for DatabaseStore {
                     OR (work.state = 'cancelled' AND NOT EXISTS (
                         SELECT 1 FROM public.consignment_sanction_work_results AS result
                         WHERE result.work_id = work.id))
-                    -- completed 却没有效果回执是不可能的状态：列出来让执行器失败关闭、转人工（7B-1 裁定）。
+                    -- completed 却没有效果回执是不可能的状态：列出来让执行器失败关闭、转人工。
                     OR (work.state = 'completed' AND NOT EXISTS (
                         SELECT 1 FROM public.consignment_sanction_effects AS effect
                         WHERE effect.sanction_id = work.sanction_id)))

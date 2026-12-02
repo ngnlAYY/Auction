@@ -1,4 +1,4 @@
-//! 4B 取得原语：意愿、止售、额度与季界优先级，以及 position/挂单同事务推进。
+//! 取得原语：意愿、止售、额度与季界优先级，以及 position/挂单同事务推进。
 
 use auction_application::consignment::{
     CustodyControlStore, CustodyListingChange, ListingDelistReason, ReleaseOperationsHoldCommand,

@@ -59,7 +59,7 @@ fn startup_preflight(
     preview: bool,
     debug: bool,
 ) -> anyhow::Result<ConsignmentActivation> {
-    // 不变量 6：制品门之后核对页面栈回执，回执与本程序不符即拒绝启动（D9 §8）。
+    // 不变量 6：制品门之后核对页面栈回执，回执与本程序不符即拒绝启动。
     let build = auction_observability::process_build_id();
     process_consignment_activation(config, WebStackBinary::Admin, build, preview, debug)
         .context("校验 Admin 一口价挂单制品能力失败")
@@ -83,7 +83,7 @@ async fn run_service(
         .context("初始化 Prometheus 指标失败")?,
     );
     let shutdown_metrics = metrics.shutdown();
-    // 挂载在启动时一次性加载并核对，失败即拒绝启动，不退回内嵌页面（E1）。
+    // 挂载在启动时一次性加载并核对，失败即拒绝启动，不退回内嵌页面。
     let pages =
         Arc::new(crate::web_assets::surface_pages(config).context("加载 Admin 静态挂载页面失败")?);
     let switches = auction_application::runtime_switches::RuntimeSwitches::new(

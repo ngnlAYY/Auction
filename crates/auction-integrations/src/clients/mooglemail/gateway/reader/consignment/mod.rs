@@ -152,7 +152,7 @@ impl BoundConsignmentObservation {
         }
     }
 
-    /// 转成 4A 领域观察；旧拍卖 owner 由应用层先运行拍卖路由后填入。
+    /// 转成寄售领域观察；旧拍卖 owner 由应用层先运行拍卖路由后填入。
     pub fn to_envelope_observation(
         &self,
         observation_id: Uuid,

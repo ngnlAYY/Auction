@@ -1,4 +1,4 @@
-//! 预算（J11）：每浏览器绑定每 10 分钟 10 次、每可信 IP 每 10 分钟 30 次，超限 429，与目标真实与否无关。
+//! 预算：每浏览器绑定每 10 分钟 10 次、每可信 IP 每 10 分钟 30 次，超限 429，与目标真实与否无关。
 
 use auction_application::consignment::{RightsStore, RightsStoreError};
 use uuid::Uuid;

@@ -38,7 +38,7 @@ pub struct RecoveryRuntime {
     pub relist: AutoRelistService,
     /// 付款提醒用例。
     pub reminders: PaymentReminderService,
-    /// 启动时加载的自动重列配置（J12）；缺配置时装配根不得构造本运行体。
+    /// 启动时加载的自动重列配置；缺配置时装配根不得构造本运行体。
     pub auto_relist: AutoRelistSetting,
     /// 额度上限（寄售配置的冻结值）。
     pub max_open_per_user: i64,

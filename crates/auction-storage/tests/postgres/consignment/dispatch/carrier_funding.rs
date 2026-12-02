@@ -1,4 +1,4 @@
-//! isekai 载体派发的本金占用：起写同事务 reserve → in_flight，Sent 绑定同事务 spent（D9 §4.4）。
+//! isekai 载体派发的本金占用：起写同事务 reserve → in_flight，Sent 绑定同事务 spent。
 //!
 //! 只测核心规则：起写同事务预留且只预留一次、自有不足失败关闭且零外写、起写回滚资金零痕迹、Sent 证明后
 //! 结清、record_only 首封由 `record_carrier` 发行。夹具走真实购买首轮原语与派发端口。

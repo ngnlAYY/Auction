@@ -155,7 +155,7 @@ impl DispatchCash {
 
 /// 派发现金腿的资金锁前缀：funding worlds → 成交冻结的 UID 账户。
 ///
-/// 派发事务在取任何业务行锁之前调用（D9 §1.3：`runtime generation → funding worlds → UID 账户 →
+/// 派发事务在取任何业务行锁之前调用（`runtime generation → funding worlds → UID 账户 →
 /// 来源业务行 → …`），与通用现金起写的账户锁位置一致。账户不存在失败关闭（不变量 6）。
 pub(crate) async fn lock_dispatch_funding_in_tx(
     tx: &mut Transaction<'_, Postgres>,
@@ -167,7 +167,7 @@ pub(crate) async fn lock_dispatch_funding_in_tx(
     Ok(())
 }
 
-/// 现金腿首次起写同事务的资金占用：reserve → in_flight（D9 §4.3–4.4）。
+/// 现金腿首次起写同事务的资金占用：reserve → in_flight。
 ///
 /// 保护不变量 2、4、6：调用方已按 [`lock_dispatch_funding_in_tx`] 取得资金锁前缀，并在受益用户之后、投递之前
 /// 锁住该现金义务行；本函数复用 `settle_cash` 的同一组迁移（载体本金在严格现金下由原 UID 自有借出 1、
@@ -214,7 +214,7 @@ pub(crate) async fn start_dispatch_cash_in_tx(
     Ok(true)
 }
 
-/// 现金腿的 Sent 绑定同事务：占用 in_flight / unknown → spent（已证外达，D9 §4.3）。
+/// 现金腿的 Sent 绑定同事务：占用 in_flight / unknown → spent（已证外达）。
 ///
 /// 保护不变量 3、4、6：只随本事务新写入的 Sent 绑定证据调用；占用必须绑定该投递，缺占用或状态不符失败关闭，
 /// 已是 spent 只登记命令。订单阶段事件由证据事务自己追加，这里不重复。
@@ -236,7 +236,7 @@ pub(crate) async fn settle_dispatch_cash_sent_in_tx(
     }
 }
 
-/// 现金确领证据同事务：已支出的卖款 S / 退款 P 追加一条 claimed（D9 §2.3 `remote_cash_claimed`、§4.3）。
+/// 现金确领证据同事务：已支出的卖款 S / 退款 P 追加一条 claimed（`remote_cash_claimed`）。
 ///
 /// 保护不变量 3、4、6：只随本事务新写入、且出自已签收验证器的现金确领证据调用；占用必须仍是绑定该投递的
 /// `spent`（已证外达），否则失败关闭、整笔回滚（证据不落）。已记 claimed 只登记命令。订单阶段事件由证据事务
@@ -259,7 +259,7 @@ pub(crate) async fn settle_dispatch_cash_claimed_in_tx(
     }
 }
 
-/// 无 COD 现金 `claimed` 必引远端确领（D9 §6.2）：该投递已绑定 Sent 的尝试上须有出自已签收验证器的现金确领
+/// 无 COD 现金 `claimed` 必引远端确领：该投递已绑定 Sent 的尝试上须有出自已签收验证器的现金确领
 /// 证据；没有即未证明，失败关闭（不变量 6）。
 async fn require_cash_claim_proof(
     tx: &mut Transaction<'_, Postgres>,
@@ -370,7 +370,7 @@ async fn reserve(
             )
             .await?;
             if account.records_only() {
-                // record_only 无个人余额可借：首封由专用 record_carrier 来源向 carrier 发行 1（D9 §4.4）。
+                // record_only 无个人余额可借：首封由专用 record_carrier 来源向 carrier 发行 1。
                 // 来源形状（寄售 isekai 载体义务、main 的冻结派发轮、同合同同义务的 carrier 分配）
                 // 由库内 enforce_settlement_funding_issue_limit_000120 的寄售分支校验。
                 let source = source(

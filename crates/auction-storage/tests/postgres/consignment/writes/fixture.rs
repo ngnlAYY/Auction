@@ -89,7 +89,7 @@ impl RegistrationReplayCrypto for Crypto {
         if self.fail_mac {
             return Err(ListingCredentialError);
         }
-        // 故意只支持本文件的两个假值，返回固定测试标记的摘要；真实 HMAC 由 2C 验证。
+        // 故意只支持本文件的两个假值，返回固定测试标记的摘要；真实 HMAC 不在此验证。
         let marker = input
             .key
             .with_bytes(|key| {

@@ -1,7 +1,7 @@
-//! v2 本人寄售命令回执查询的契约（D9 §6.1、§6.3）。
+//! v2 本人寄售命令回执查询的契约。
 //!
 //! 成功回执与原写响应的 `data` 逐字段相同，直接复用各命令已有的 v2 回执 DTO；确定拒绝只给
-//! 安全码、命令 ID 与首次 HTTP 状态（D9 §6.2），不含目标、版本、价格或任何私有字段（不变量 7）。
+//! 安全码、命令 ID 与首次 HTTP 状态，不含目标、版本、价格或任何私有字段（不变量 7）。
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -37,7 +37,7 @@ string_enum! {
 }
 
 string_enum! {
-    /// 本人 v2 写命令入账的确定拒绝码闭集（D9 §6.2 的购买、重列、撤回与预约行）。
+    /// 本人 v2 写命令入账的确定拒绝码闭集（购买、重列、撤回与预约）。
     pub enum OwnedCommandRejectionCodeV2 {
         /// 挂单版本已过期。
         StaleVersion => "stale_version",

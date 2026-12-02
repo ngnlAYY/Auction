@@ -1,4 +1,4 @@
-//! 收件详情的旧信/寄售候选分流，以及同一详情文档上的 4D1 会话绑定。
+//! 收件详情的旧信/寄售候选分流，以及同一详情文档上的会话绑定。
 //!
 //! 门控关闭时本模块不参与任何判定；打开后仍先按列表投影挑选候选，并在详情完整主题上
 //! 排除既有拍卖可识别的系统结算退件，避免寄售接管旧 owner 的邮件。
@@ -28,7 +28,7 @@ use crate::clients::mooglemail::protocol::{MoogleMailOperation, MoogleMailWorld}
 pub(crate) enum DetailRoute {
     /// 既有通用解析；门控关闭时恒为该值。
     Legacy,
-    /// 4D1 候选观察，同时保留通用解析结果供本段透传。
+    /// 候选观察，同时保留通用解析结果供本段透传。
     Consignment,
 }
 
@@ -39,7 +39,7 @@ pub(crate) fn list_is_candidate(sender: &str, subject: &str) -> bool {
             && system_returned_settlement_obligation_id(sender, subject).is_none())
 }
 
-/// 把列表投影转成 4D1 观察所需的原始行；不读取详情。
+/// 把列表投影转成寄售绑定观察所需的原始行；不读取详情。
 pub(crate) fn row_from_summary(summary: &MoogleMailSummary) -> ConsignmentListRow {
     ConsignmentListRow {
         external_mail_id: summary.external_mail_id.clone(),

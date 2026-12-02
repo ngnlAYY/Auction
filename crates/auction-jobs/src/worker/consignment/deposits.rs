@@ -20,7 +20,7 @@ const IDLE_POLL: Duration = Duration::from_secs(5);
 const BACKOFF_INITIAL: Duration = Duration::from_secs(1);
 const BACKOFF_MAXIMUM: Duration = Duration::from_secs(30);
 
-/// 应用处置执行用例的单轮入口；测试以同一接口替换持久工作与 4D1 适配器。
+/// 应用处置执行用例的单轮入口；测试以同一接口替换持久工作与寄售适配器。
 pub trait DispositionRoundRunner: Send + Sync {
     fn run_once<'a>(
         &'a self,

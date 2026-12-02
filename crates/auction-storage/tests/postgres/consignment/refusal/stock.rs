@@ -1,9 +1,9 @@
 //! isekai 处罚存量构造器：拒收写端造出的“同一买家、同一有效周期、三张不同 isekai 合同的未付载体退回”，
 //! 最早一份 `returned_at` 为 t0−89 天；第三份在季界前退回、季后才补证，补证提交即首次合格（t0），其 Take 已起写、
-//! 待核未消费。isekai 处罚与本金例、第 6→7 期跨界例共用（D9 §11.1“处罚及季界”“第 6→7 期跨过 90 天边界”）。
+//! 待核未消费。isekai 处罚与本金例、季界跨界例共用。
 //!
-//! 合同经合同图写端、返回事实经 6D3 获证写端、载体本金经资金端口的测试入口造出，不卸触发器、不放宽约束。
-//! 接管入口对 isekai 只得待判事实（可交付性无可读事实，S2b 现状），所以第三份先以接管同款证据提交、再以补证重裁。
+//! 合同经合同图写端、返回事实经获证写端、载体本金经资金端口的测试入口造出，不卸触发器、不放宽约束。
+//! 接管入口对 isekai 只得待判事实（可交付性目前无可读事实），所以第三份先以接管同款证据提交、再以补证重裁。
 
 use auction_application::settlement::{CashLeg, CashPhase, FundingError, SettleCash};
 use auction_domain::consignment::funding::{BlockedLeg, FundingMode, OpeningBlock};
@@ -28,7 +28,7 @@ use super::isekai::{
 pub const UID: &str = "7001";
 /// 严格现金账户的初始自有余额。
 pub const OWN: i64 = 10;
-/// 三张合同冻结的 isekai 拒收阈值（D9 默认值）。
+/// 三张合同冻结的 isekai 拒收阈值（默认值）。
 const REFUSAL_LIMIT: u8 = 3;
 /// 三张合同的接管行编号：都落在现金本金腿（[`intake`] 按编号取腿）。
 const INTAKES: [u32; 3] = [3, 8, 13];

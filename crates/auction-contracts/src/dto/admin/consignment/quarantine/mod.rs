@@ -205,7 +205,7 @@ json_object! {
             #[serde(deserialize_with = "uuid")]
             take_delivery_id: Uuid,
         },
-        /// 交给原拍卖退件案件；E2 允许 obligation_id 为空。
+        /// 交给原拍卖退件案件；允许 obligation_id 为空。
         AuctionReturnCase {
             #[serde(deserialize_with = "uuid")]
             return_mail_id: Uuid,

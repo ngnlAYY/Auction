@@ -152,7 +152,7 @@ impl ListingReason {
         }
     }
 
-    // 与领域 ListingReason 的终态归类及合同 §5.1 的快照规则一致。
+    // 与领域 ListingReason 的终态归类及合同的快照规则一致。
     pub(super) fn terminal_state(self) -> ListingState {
         match self {
             Self::AuctionLotCreated

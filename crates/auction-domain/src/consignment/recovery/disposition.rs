@@ -1,6 +1,6 @@
-//! D9 §5.1 六项授权矩阵：退回事实到“取消原买方权 / 退款 / 回库与本金 / 挂单 / 再售”的决定。
+//! 六项授权矩阵：退回事实到“取消原买方权 / 退款 / 回库与本金 / 挂单 / 再售”的决定。
 //!
-//! “计拒收”与“处罚”不在本函数：前者归 `return_fact`，后者归 §5.2 的阈值判定。
+//! “计拒收”与“处罚”不在本函数：前者归 `return_fact`，后者归处罚阈值判定。
 //! 不变量 6、10：矛盾、证据冲突、可交付性不明、相反付款可能已发，一律 `HoldForCase`，
 //! 不自动取消、不退款、不再售；本函数只读事实，不修正输入。
 
@@ -151,7 +151,7 @@ impl ReturnDispositionDecision {
     };
 }
 
-/// 按 D9 §5.1 计算处置；事实矛盾或未知时留案而不是猜测。
+/// 计算处置；事实矛盾或未知时留案而不是猜测。
 pub fn decide_return_disposition(
     facts: &ReturnDispositionFacts,
 ) -> Result<ReturnDispositionDecision, RecoveryDomainError> {
@@ -282,7 +282,7 @@ fn isekai_paid_handoff(facts: &ReturnDispositionFacts) -> ReturnDispositionDecis
     if facts.opposite_payment_open || facts.closure == DeliveryClosure::Unclear {
         return ReturnDispositionDecision::HOLD;
     }
-    // 原款不在账：没有可退的 P，失败关闭留案（D9 §5.1、决定 21、22）。
+    // 原款不在账：没有可退的 P，失败关闭留案。
     if !facts.original_payment_in_account && (facts.season_ended || facts.original_exactly_taken) {
         return ReturnDispositionDecision::HOLD;
     }

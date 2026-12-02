@@ -291,7 +291,6 @@ mod tests {
         UnknownListingReason,
     };
 
-    // 期望值来自合同第 2.1 节和第 5.1 节。
     const REASON_CASES: [(ListingReason, &str, &str); 28] = [
         (ListingReason::NotTradeable, "not_tradeable", "rejected"),
         (ListingReason::OwnerMismatch, "owner_mismatch", "rejected"),

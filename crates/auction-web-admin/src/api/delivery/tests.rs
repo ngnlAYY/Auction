@@ -255,7 +255,7 @@ fn delivery_accepts_server_preflight_retirements() {
     check_before_send_projection(claimed, true);
 }
 
-/// 作废的寄售付款提醒（7A-3）：只接受寄售通知来源与固定失败码的组合。
+/// 作废的寄售付款提醒：只接受寄售通知来源与固定失败码的组合。
 #[test]
 fn delivery_accepts_voided_payment_reminder_retirement_only_from_consignment_notice() {
     let voided = || {

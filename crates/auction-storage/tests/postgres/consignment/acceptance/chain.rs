@@ -1,9 +1,9 @@
-//! 两世界端到端验收的贯通夹具（PIAC E19、PIWP）：代管上架之后的每一步都走真实写入口——购买、派发 executor
+//! 两世界端到端验收的贯通夹具：代管上架之后的每一步都走真实写入口——购买、派发 executor
 //! 的各轮（计数假传输）、付款证据、COD 实收认证、买家确领原件（`prove_handoff`，同事务放行卖款）、下游首轮
 //! 生产者（isekai 原件交割、卖款、退款）、退款转换、受益人现金确领证据。
 //!
 //! 只有代管上架以 SQL 造前置（与寄售其余夹具相同，原始 HTML → 决定的两世界贯通见
-//! `crates/auction-integrations/tests/consignment_envelope.rs` 的 G3 用例）。确领与现金确领证据用 `test-db` 构建
+//! `crates/auction-integrations/tests/consignment_envelope.rs` 的对应用例）。确领与现金确领证据用 `test-db` 构建
 //! 才认的已签收验证器版本（生产两类验证器都未签收）。传输是计数替身，不连接任何外部服务；夹具值都是明显的假值。
 
 use std::sync::Arc;

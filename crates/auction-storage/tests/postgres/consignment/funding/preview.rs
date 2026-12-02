@@ -19,7 +19,7 @@ async fn blockers(store: &auction_storage::DatabaseStore, uid: &str) -> Vec<Stri
 
 #[tokio::test]
 async fn postgres_consignment_funding_preview_lists_block_for_own_uid_only() {
-    // A 分别为 ready 与 frozen：两种受保护状态下 B 都沿原对账门处理（D9 §11.1 ②）。
+    // A 分别为 ready 与 frozen：两种受保护状态下 B 都沿原对账门处理。
     for status in ["ready", "frozen"] {
         preview_own_uid_only(status).await;
     }
@@ -83,7 +83,7 @@ async fn accounts_of(pool: &PgPool, uid: &str) -> i64 {
         .expect("读取账户数")
 }
 
-/// 写端（D9 §11.1 ③）：全局存在 record_only 账户时，B 即使没有本 UID 寄售阻断、持当前预览的摘要与版本，
+/// 写端：全局存在 record_only 账户时，B 即使没有本 UID 寄售阻断、持当前预览的摘要与版本，
 /// 现金 opening 最终写也被拒——零 opening source、零分录、不建账户（边界不动）。
 /// 对照：没有 record_only 账户时同一提交越过这道门，停在其后的原对账门（`Unproven`）。
 ///
@@ -138,7 +138,7 @@ async fn rejected_by_policy_trigger(pool: &PgPool, sql: &'static str) {
     assert!(db_error.message().contains("funding policy requires a dedicated migration"), "{sql}");
 }
 
-/// D9 §11.1 ④：已建 record_only 改 strict_cash、已建 strict_cash 改 record_only 都被拒，原模式与余额不变。
+/// 已建 record_only 改 strict_cash、已建 strict_cash 改 record_only 都被拒，原模式与余额不变。
 /// 以维护账号直接改列（运行账号连写入口都没有），触达的就是最后一道触发器。
 ///
 /// 不变量 6、10：受限本金不能借换模式成为自有现金；账户模式一经建立不可切换。

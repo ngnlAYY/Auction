@@ -2,8 +2,8 @@
 //!
 //! 处理器只做认证、严格输入解码、端口调用与 DTO 映射；命令仲裁、资格、额度、止售、季界与上代封闭
 //! 都由应用用例与存储事务决定。重列是新承诺，寄售关闭时先只读重放已接受的同 ID 命令，账本没有才返回
-//! 404 `consignment_disabled`；损失回执只读、不随开关关闭（D9 §7）。两条路由都只认 Public 登录会话（`private_identity`），
-//! 受限权利 Cookie 不能重列或读回执（D9 §5.3）。非本人与不存在同形 404（不变量 7）。
+//! 404 `consignment_disabled`；损失回执只读、不随开关关闭。两条路由都只认 Public 登录会话（`private_identity`），
+//! 受限权利 Cookie 不能重列或读回执。非本人与不存在同形 404（不变量 7）。
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -86,7 +86,7 @@ async fn relist<S: RecoveryState>(
     let seller = UserId::from_uuid(identity.user_id);
     let command_id = CommandId::from_uuid(wire.command_id);
     let request_id = boundary::request_id(&parts.headers);
-    // 不变量 1、D9 §6.3：重列是新承诺，软关闭截止它；但关闭前已接受的同 ID 同请求仍回原结果，
+    // 不变量 1：重列是新承诺，软关闭截止它；但关闭前已接受的同 ID 同请求仍回原结果，
     // 所以关闭时先只读重放，账本没有该命令才返回首次禁用的 404，绝不在关闭时进入写端。
     if !capabilities.enabled {
         let Some(service) = capabilities.relist.as_ref() else {

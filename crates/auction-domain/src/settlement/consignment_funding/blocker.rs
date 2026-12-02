@@ -1,4 +1,4 @@
-//! 现金退件的 UID 级 opening 阻断（D9 第 4.2 节）。
+//! 现金退件的 UID 级 opening 阻断。
 
 use uuid::Uuid;
 

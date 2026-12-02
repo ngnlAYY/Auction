@@ -65,7 +65,7 @@ const FAILURE_PAGE_FIELD_POLICY: JsonFieldPolicy = {
   ],
 };
 
-/** 重放回执决定命令结果；回执没有浮点字段，按 G1 拒绝重复键与整份非整数词法。 */
+/** 重放回执决定命令结果；回执没有浮点字段，拒绝重复键与整份非整数词法。 */
 const REPLAY_RECEIPT_FIELD_POLICY: JsonFieldPolicy = {
   uniqueKeys: "all",
   numbers: "integers",

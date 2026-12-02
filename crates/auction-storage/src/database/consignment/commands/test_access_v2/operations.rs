@@ -86,7 +86,7 @@ impl DatabaseStore {
         .map_err(WriteError::into_application)
     }
 
-    /// 4A 值 → 序列化 → 000134 约束 → 读回解码；返回解码后的 4A 值。
+    /// 应用层值 → 序列化 → 000134 约束 → 读回解码；返回解码后的应用层值。
     pub async fn test_deposit_roundtrip_receipt(
         &self,
         locks: TestDepositLocks,

@@ -104,7 +104,7 @@ pub(super) async fn add_mail_auction_intake_inner(
     }
 
     // 不变量 2、6：同一 `(world, 规范 EID)` 的寄售强占用与拍卖建 lot 共用实物互斥行。
-    // 勘误 E1 要求既有投稿续办保持原路径：先把同一原信的投稿冲突按既有顺序返回，再检查
+    // 既有投稿续办保持原路径：先把同一原信的投稿冲突按既有顺序返回，再检查
     // 强占用。锁内显式拒绝预约或 position 持有，整封零事实；lot 守卫再作纵深防御。
     for item in &write.items {
         let held: bool = sqlx::query_scalar(

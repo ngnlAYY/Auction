@@ -1,12 +1,12 @@
-//! 买家确领原件（`prove_handoff`，D9 §2.3 `recipient_took_original`、§4.2 第 3 步、§6.2）：确领证明、
+//! 买家确领原件（`prove_handoff`，`recipient_took_original`）：确领证明、
 //! position 已交付、释放实物占用、挂单成交关闭、交接边、funded 投影前进与卖款放行一个顶层事务。
 //!
 //! 保护不变量 1、2、3、4、6、8：
 //! - 命令 ID 只由原物义务加原轮决定；缺证据、验证器未签收、付款未认证、position 或挂单不在可交付态都是
-//!   “临时缺证”，整笔回滚且不写账本（D9 §1.3：暂不可用不占死未来系统命令），之后补证同 ID 重试。
+//!   “临时缺证”，整笔回滚且不写账本（暂不可用不占死未来系统命令），之后补证同 ID 重试。
 //! - 观察只有经已签收验证器产出、且绑定该轮唯一起写尝试与已绑定的 Sent 时才成为确领结论；同轮已接管原件
-//!   退件（RTS）与确领互斥（D9 §2.3），出现即确定冲突。
-//! - 锁序（D9 §1.3）：资金前缀 funding worlds → UID 账户，再挂单 → position → 合同义务（按 UUID）→ funded
+//!   退件（RTS）与确领互斥，出现即确定冲突。
+//! - 锁序：资金前缀 funding worlds → UID 账户，再挂单 → position → 合同义务（按 UUID）→ funded
 //!   投影 → 履约行；与收款认证、退款转换、派发起写同序，不成环。
 //! - 卖款只在“实收已认证（main 原件 COD 腿已满足；isekai 载体付款已满足）且原件确领已证”时由 `blocked`
 //!   转 `ready`；它的前置就是本原件腿义务（main 为原件 COD、isekai 为原件交割），与图约束同源。
@@ -77,7 +77,7 @@ pub(super) async fn prove_handoff_in_tx(
         digest: command.request_hash,
     };
     let contract_id = command.key.contract_id;
-    // 锁集合与预读不同则退出重规划（D9 §1.3）。
+    // 锁集合与预读不同则退出重规划。
     let current = read_by_contract(tx.connection(), contract_id).await?;
     tx.ensure_lock_set(&current.sellers, &current.equipment, &[])?;
     match arbitrate(tx.connection(), &ledger).await? {
@@ -107,7 +107,7 @@ pub(super) async fn prove_handoff_in_tx(
     if round.delivery_id != command.attempt.delivery_id {
         return insert_rejection(tx.connection(), &ledger, Rejection::SourceMismatch).await;
     }
-    // 原物领取与原物 RTS 互斥（D9 §2.3）：同轮已接管原件退件即确定冲突，保留原占用待核。
+    // 原物领取与原物 RTS 互斥：同轮已接管原件退件即确定冲突，保留原占用待核。
     if original_returned(tx.connection(), command).await? {
         return insert_rejection(tx.connection(), &ledger, Rejection::EvidenceConflict).await;
     }
@@ -129,7 +129,7 @@ pub(super) async fn prove_handoff_in_tx(
     if !matches!(facts.position_state.as_str(), "committed" | "in_transit")
         || facts.listing_state != "sale_pending"
     {
-        // 核对中、已交付或已灭失：不在可交付态，不改任何事实（D9 §1.2）。
+        // 核对中、已交付或已灭失：不在可交付态，不改任何事实。
         return Err(pending());
     }
     let proof_id = Uuid::new_v4();
@@ -156,7 +156,7 @@ pub(super) async fn prove_handoff_in_tx(
     Ok(Step::Done(receipt))
 }
 
-/// 临时缺证：整笔回滚、不写账本，同一系统命令以后补证重试（D9 §1.3）。
+/// 临时缺证：整笔回滚、不写账本，同一系统命令以后补证重试。
 fn pending() -> WriteError {
     ConsignmentError::Deposit(DepositBusinessRejection::EvidenceUnproven).into()
 }

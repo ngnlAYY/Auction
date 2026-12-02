@@ -1,5 +1,5 @@
 //! 受限权利：定位符摘要全局唯一、权利必须指向合同或 position；权利 ID 由 UUIDv5 确定性派生；
-//! 136 到 137 升级时既有寄售与拍卖行逐字节不变，并按 v5(contract, role) 回填买卖双方的权利（R5-C6）。
+//! 136 到 137 升级时既有寄售与拍卖行逐字节不变，并按 v5(contract, role) 回填买卖双方的权利。
 
 use auction_storage::postgres_migrate_to;
 use sqlx::PgPool;

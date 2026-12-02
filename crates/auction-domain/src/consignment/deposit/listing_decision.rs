@@ -15,7 +15,7 @@ use crate::scheduling::SeasonState;
 pub enum ListingDecision {
     /// 首次上架，进入唯一可购买态。
     Available,
-    /// 留库下架，原因来自 D9 闭集。
+    /// 留库下架，原因来自固定闭集。
     HeldOffMarket(HeldOffMarketReason),
     /// 已有撤回意愿；挂单留在 `deposit_accepted`，不占活动名额。
     WithdrawalPending,
@@ -92,7 +92,7 @@ pub enum WithdrawalIntentOutcome {
     /// 尚未上架，留在 `deposit_accepted`；意愿等后期执行。
     RemainDepositAccepted,
     /// 已上架（position 必在代管中）：不再裸转 `withdrawal_pending`，由直接撤回在同事务绑定
-    /// Withdrawal 后再转入 `withdrawal_pending`（D9 §5.3，不经过 `available` 版本与名额变化）。
+    /// Withdrawal 后再转入 `withdrawal_pending`。
     MoveToWithdrawalPending,
     /// 已在下架态，保留原因并记录意愿。
     RemainHeldOffMarket,

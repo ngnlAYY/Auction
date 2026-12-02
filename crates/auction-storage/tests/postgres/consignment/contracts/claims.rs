@@ -134,7 +134,7 @@ async fn postgres_consignment_claim_takes_only_ready_obligation_with_satisfied_p
 
 #[tokio::test]
 async fn postgres_consignment_claim_does_not_lock_position_or_contract() {
-    // R5-C8：领取只读合同与 position，不加锁；购买事务持有 position 锁时领取不得阻塞或与之死锁。
+    // 领取只读合同与 position，不加锁；购买事务持有 position 锁时领取不得阻塞或与之死锁。
     let seeded = Seeded::main_sale().await;
     let mut holder = seeded.pool().begin().await.expect("持锁事务");
     sqlx::query("SELECT id FROM public.consignment_custody_positions FOR UPDATE")

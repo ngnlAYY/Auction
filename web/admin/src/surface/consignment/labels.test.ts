@@ -33,7 +33,7 @@ import {
 
 const I18N_ROOT = new URL("../../../../../crates/auction-web-admin/i18n/", import.meta.url);
 
-// 键名逐项取自合同 §8.2，写拒绝与回执另外核对 §7 与 §9。
+// 键名逐项取自合同，写拒绝与回执另外核对。
 const MODE_KEYS = {
   direct: "consignment-direct",
   consigned: "consignment-consigned",
@@ -205,7 +205,7 @@ test("映射输出在本站五种 FTL 中各自存在", () => {
   }
 });
 
-// 合同 §8.2 与 §9 要求两站共用的键。按后缀列出，保留页面接线前的未引用键诊断。
+// 合同要求两站共用的键。按后缀列出，保留页面接线前的未引用键诊断。
 const SHARED_KEY_SUFFIXES = [
   "mode",
   "direct",

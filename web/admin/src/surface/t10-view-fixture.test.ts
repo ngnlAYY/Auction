@@ -1,4 +1,4 @@
-// T10 页面用例装配内存节点、独立中文译文与 Solid 挂载生命周期。
+// 页面用例装配内存节点、独立中文译文与 Solid 挂载生命周期。
 
 import { expect, test } from "bun:test";
 import { createRoot, flush, untrack } from "solid-js";

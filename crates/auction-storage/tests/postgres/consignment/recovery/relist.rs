@@ -1,4 +1,4 @@
-//! 自动重列（7A-2 auto_relist）：worker 的 auto_relist 命令、g+1 重列代、指针 CAS 与 relisted 事件的
+//! 自动重列（auto_relist）：worker 的 auto_relist 命令、g+1 重列代、指针 CAS 与 relisted 事件的
 //! 数据库绑定；冻结开关为关或挂单未下架时不写任何行。
 //!
 //! 保护的不变量：2、3（新代、指针、事件、回执同事务）、6（失败关闭）、10（冻结配置）。

@@ -110,7 +110,7 @@ test("服务端未给出 relist 时页面没有提交按钮，也不发写请求
 test("重列遇 503 结果未知：保留原记录，只原样重放同一命令，成功后清除", async () => {
   let writes = 0;
   const transport = fakeFetch((request) => {
-    // 回执查询 404 只代表当次未见，才放行原样重放（D9 §6.3）。
+    // 回执查询 404 只代表当次未见，才放行原样重放。
     if (request.url.pathname.startsWith(RECEIPTS)) return failure(404, "command_not_found");
     if (!isWrite(request)) return response(recovered(["relist"]));
     writes += 1;
@@ -143,7 +143,7 @@ test("重列遇 503 结果未知：保留原记录，只原样重放同一命令
 async function afterUnknown(replyToRetry: (request: RequestRecord) => Response) {
   let writes = 0;
   const transport = fakeFetch((request) => {
-    // 回执查询 404 只代表当次未见，才放行原样重放（D9 §6.3）。
+    // 回执查询 404 只代表当次未见，才放行原样重放。
     if (request.url.pathname.startsWith(RECEIPTS)) return failure(404, "command_not_found");
     if (!isWrite(request)) return response(recovered(["relist"]));
     writes += 1;

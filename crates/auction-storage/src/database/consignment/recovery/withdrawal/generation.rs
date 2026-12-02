@@ -2,7 +2,7 @@
 //!
 //! 保护不变量 2、3、6：事实只在调用方已持有命令、卖家、实物与挂单锁之后读出；合同、义务与履约行
 //! 经 `write_graph_in_conn` 同事务写入，`(position, generation)` 与来源命令的唯一约束兜底，
-//! 并发撤回与购买至多一方取得该代；撤回件首轮（返还义务的派发轮与投递）随合同同事务建立（PIWX）。
+//! 并发撤回与购买至多一方取得该代；撤回件首轮（返还义务的派发轮与投递）随合同同事务建立。
 
 use std::sync::Arc;
 
@@ -144,7 +144,7 @@ pub(in crate::database::consignment::recovery) async fn current_generation(
     })
 }
 
-/// 该 position 的任一合同下是否存在结果未知的派发（不变量 4、6；D9 §5.3 “无相反未知 Send / 无未知派发”）。
+/// 该 position 的任一合同下是否存在结果未知的派发（不变量 4、6；“无相反未知 Send / 无未知派发”）。
 ///
 /// 覆盖同合同下的全部腿（原件、载体、`buyer_refund` 的 cash_refund、`seller_payout` 的 cash_payout）：
 /// 已起写（有 `delivery_send_attempts`）却没有 Sent MID 绑定，或投递已进入 `manual_reconcile`，都算未知。
@@ -244,7 +244,7 @@ pub(super) async fn bind_withdrawal(
     bind_withdrawal_inner(tx, input, None, content).await
 }
 
-/// 在 g+1 `withdrawal_only` 代上写 Withdrawal：带被取代的 Sale 与上代封闭证明引用（000137 J4）。
+/// 在 g+1 `withdrawal_only` 代上写 Withdrawal：带被取代的 Sale 与上代封闭证明引用（000137）。
 pub(in crate::database::consignment::recovery) async fn bind_withdrawal_after_sale(
     tx: &mut TrackedTransaction<'_, Postgres>,
     input: &NewWithdrawal<'_>,
@@ -311,7 +311,7 @@ async fn bind_withdrawal_inner(
     };
     // 不变量 1、3：撤回合同的卖方取物权与合同同事务登记。
     register_contract_rights_in_tx(tx, contract_id.as_uuid(), input.now).await?;
-    // 不变量 3、4（D9 §5.3 撤回 3 “唯一工作同提”）：撤回件首轮与合同同事务；内容不可得整笔回滚。
+    // 不变量 3、4（撤回 3 “唯一工作同提”）：撤回件首轮与合同同事务；内容不可得整笔回滚。
     create_withdrawal_round_in_tx(tx, &graph, content).await?;
     Ok(contract_id.as_uuid())
 }

@@ -256,7 +256,7 @@ fn facts_of(
             }
         }
     };
-    // 未付取消（7A-2 的 cancel_unpaid）：买家从未付款，付款腿与卖款腿一并封闭，退款腿不适用，
+    // 未付取消（`cancel_unpaid`）：买家从未付款，付款腿与卖款腿一并封闭，退款腿不适用，
     // 合同结局为已取消。封闭事实只追加，没有付款事实时才可能出现（000137 的封闭守卫）。
     let cancelled_unpaid = kind == OrderKind::Sale && closure == Some("cancelled_unpaid");
     let (payment, payout, refund) = if cancelled_unpaid {

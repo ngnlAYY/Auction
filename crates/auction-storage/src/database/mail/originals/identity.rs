@@ -332,7 +332,7 @@ pub(crate) async fn load_release(
         let kind = release_kind(&kind)?;
         let case_return_mail_id: Option<Uuid> = row.try_get("case_return_mail_id")?;
         let recovery_return_mail_id: Option<Uuid> = row.try_get("recovery_return_mail_id")?;
-        // E2：案件解除的义务来自原退件证据，可为空；恢复解除仍取接管事实的义务。
+        // 案件解除的义务来自原退件证据，可为空；恢复解除仍取接管事实的义务。
         let obligation_id = match kind {
             ReleaseKind::AuctionReturnCase => row.try_get("case_obligation_id")?,
             ReleaseKind::AuctionRecoveryReturn => row.try_get("obligation_id")?,

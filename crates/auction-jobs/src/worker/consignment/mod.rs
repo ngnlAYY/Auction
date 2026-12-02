@@ -216,7 +216,7 @@ impl ConsignmentWorker {
         self
     }
 
-    /// 注入派发 executor；关闭寄售但仍有存量时也会运行：已成交订单的首派与补寄是续办旧权利（D9 §355），
+    /// 注入派发 executor；关闭寄售但仍有存量时也会运行：已成交订单的首派与补寄是续办旧权利，
     /// 新购买已在购买入口被关闭截止。
     pub fn with_dispatch(mut self, dispatch: Arc<ConsignmentDispatchRuntime>) -> Self {
         self.dispatch = Some(dispatch);

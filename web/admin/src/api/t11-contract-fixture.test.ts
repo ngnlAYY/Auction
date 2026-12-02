@@ -1,4 +1,4 @@
-// T11 直接读取 Rust 与 Solid 共用的 Admin 契约样本。
+// 直接读取 Rust 与 Solid 共用的 Admin 契约样本。
 
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";

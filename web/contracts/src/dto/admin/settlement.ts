@@ -160,7 +160,7 @@ export type AdminSettlementReportResponse = v.InferOutput<
 
 /** 旧结算读取 decoder 的严格镜像：`settlement`、`seller`、`winner` 的键必须显式出现（可为
  * `null`），内嵌 `auction` 使用 Admin 列表的闭集形状，`adjustment.policy` 可以缺省但显式
- * `null` 会被拒绝。结算读取只用于展示，不是 G1 的命令回执，因此不附字段策略；金额、状态与
+ * `null` 会被拒绝。结算读取只用于展示，不是命令回执，因此不附字段策略；金额、状态与
  * 归属等路由业务校验仍由结算 API 完成。 */
 const AdminSettlementAdjustmentStrictSchema = struct({
   policy: optionalField(v.string()),

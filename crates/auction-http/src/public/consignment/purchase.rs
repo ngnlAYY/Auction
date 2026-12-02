@@ -2,7 +2,7 @@
 //!
 //! 处理器只做认证、严格输入解码、端口调用与 DTO 映射；命令仲裁、锁内判定与确定拒绝都由应用用例
 //! 和存储事务决定。确定写前的拒绝（含 `funding_unavailable`）才以其业务码返回；存储不可用与提交
-//! 结果未知保持各自的 503 码，绝不伪造确定拒绝（不变量 1、4、6）。路由挂载由集成车道按本模块的
+//! 结果未知保持各自的 503 码，绝不伪造确定拒绝（不变量 1、4、6）。路由挂载由装配根按本模块的
 //! `mount` 接入。
 
 use std::net::SocketAddr;
@@ -91,7 +91,7 @@ async fn purchase<S: PurchaseState>(
     let buyer = UserId::from_uuid(identity.user_id);
     let command_id = CommandId::from_uuid(wire.command_id);
     let request_id = boundary::request_id(&parts.headers);
-    // 不变量 1、D9 §6.3：关闭只截止新承诺，已接受命令的同 ID 重放照常回原结果，所以先只读重放；
+    // 不变量 1：关闭只截止新承诺，已接受命令的同 ID 重放照常回原结果，所以先只读重放；
     // 账本没有该命令才按开关返回首次禁用的 404，绝不在关闭时受理新购买。
     if !capabilities.enabled {
         let Some(service) = capabilities.commands.as_ref() else {

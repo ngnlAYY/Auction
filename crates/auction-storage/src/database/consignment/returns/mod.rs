@@ -1,4 +1,4 @@
-//! 寄售退件接管写端：按 RTS 的 K 接管、Take 起写与消费（6D5）。
+//! 寄售退件接管写端：按 RTS 的 K 接管、Take 起写与消费。
 //!
 //! 接管把原信终局处置、唯一 Take 工作与投递、intake 同事务写入；起写复用
 //! `mail_disposition_write_starts`，现金腿同事务建立 UID opening 阻断；消费同事务写精确 Take 证明、

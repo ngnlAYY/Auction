@@ -516,7 +516,7 @@ v1 的改价、撤回与 Admin 下架对已进入代管的挂单（`deposit_acce
 | Admin | `/consignment/orders/{contract_id}` | 运营订单详情与证据；只有 Solid 提供 |
 | Admin | `/consignment/positions/{position_id}/loss-case` | 损失案件；只有 Solid 提供 |
 
-`/consignment` 前缀下的全部页面（含上表新增）都是独立入口（裁定 E6）：旧壳没有这些页面，回切旧壳后它们仍由独立入口的 Solid 构建提供。参数段必须是规范 UUID，否则不给 SPA 入口。重列页与损失回执页读取的 API 分别是上文 v2 表中的 `POST /consignment/listings/{listing_id}/relist` 与 `GET /me/consignment/positions/{position_id}/loss-case`。
+`/consignment` 前缀下的全部页面（含上表新增）都是独立入口：旧壳没有这些页面，回切旧壳后它们仍由独立入口的 Solid 构建提供。参数段必须是规范 UUID，否则不给 SPA 入口。重列页与损失回执页读取的 API 分别是上文 v2 表中的 `POST /consignment/listings/{listing_id}/relist` 与 `GET /me/consignment/positions/{position_id}/loss-case`。
 
 `listing_id` 必须是单个带连字符的小写非零 UUID 段。批准路径有内嵌资源时返回对应站点的 SPA 入口，缺资源返回 503，未知路径返回 404。`/api/…` 只提供 API 响应。首次设置不提供表内的页面或寄售 API。尾斜杠按既有约定规范化，见[浏览器页面](#浏览器页面)。
 

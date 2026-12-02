@@ -1,4 +1,4 @@
-//! 首轮邮件内容的注入点：模板名、规范主题、正文摘要与载体装备由装配根按 5C 的冻结模板提供。
+//! 首轮邮件内容的注入点：模板名、规范主题、正文摘要与载体装备由装配根按冻结模板提供。
 //!
 //! 存储层不依赖邮件渲染（在 `auction-integrations`），也不自造文本；金额、Credits、COD、
 //! 轮引用与期限由本模块按合同图推出并在 `create_first_round_in_tx` 里再核，内容来源只供文本与摘要。
@@ -82,7 +82,7 @@ pub(super) fn frozen_identity(
         return Err(ConsignmentError::Unavailable);
     }
     // 冻结身份的世界是派发世界，不是合同世界：isekai 的付款载体在 main 派发（与图写入的履约行
-    // `dispatch_world` 同一规则，`contracts::source::dispatch_world_for`；D9 §4.4）。取合同世界会让首轮写入
+    // `dispatch_world` 同一规则，`contracts::source::dispatch_world_for`）。取合同世界会让首轮写入
     // 核对派发世界时失败关闭，isekai 购买整笔回滚（不变量 6）。内容渲染仍按合同世界选模板。
     let world = match request.payment.kind {
         SettlementObligationKind::WinnerPaymentCarrierCod => SettlementWorld::Main,

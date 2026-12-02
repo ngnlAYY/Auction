@@ -22,7 +22,7 @@
 
 ## 处置证明签名密钥
 
-4D1 寄售 Take / Return 证明另用一组独立的 HMAC-SHA256 密钥签名，配置为
+寄售 Take / Return 证明另用一组独立的 HMAC-SHA256 密钥签名，配置为
 `consignment_proof_signing_key_id` / `consignment_proof_signing_key`，旧密钥放在
 `[[consignment_proof_signing_previous_keys]]` 的 `id` / `key` 中。它与四组数据密钥用途不同、材料不得复用；
 未配置时适配器不签名，Worker 会把证明按证据不足隔离，不会放行为 `take_proven` / `return_proven`。

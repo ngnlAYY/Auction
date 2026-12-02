@@ -106,7 +106,7 @@ async fn postgres_mail_entry_existing_submission_conflict_precedes_strong_claim_
     assert_matches!(
         result,
         Err(ApplicationError::CompetitionTransaction(CompetitionTransactionError::Conflict)),
-        "勘误 E1：既有投稿续办必须先返回原 Conflict，且不得尝试实物锁"
+        "既有投稿续办必须先返回原 Conflict，且不得尝试实物锁"
     );
     assert_eq!(count_lots(pool, auction_id).await, 0, "续办失败方零新 lot");
     let submissions: i64 =

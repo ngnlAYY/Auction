@@ -97,7 +97,7 @@ const DISPOSITION_KEYS = {
   rejected: "admin-audit-result-rejected",
 } satisfies Record<ListingDisposition, string | null>;
 
-// 契约闭集只含已落账结果。下架的即时冲突来自合同 §7.2；其余拒绝走 Admin 通用提示。
+// 契约闭集只含已落账结果。下架的即时冲突来自合同；其余拒绝走 Admin 通用提示。
 // 新增 HTTP 错误码时要同步这张表。
 type WriteErrorKey = StoredCommandCode | "command_id_conflict";
 

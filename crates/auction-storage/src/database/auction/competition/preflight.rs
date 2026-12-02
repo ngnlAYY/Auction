@@ -51,7 +51,7 @@ pub(super) async fn any_equipment_held(
     .map_err(map_sql_error)
 }
 
-/// 同一原信键是否已有拍卖投稿。勘误 E1 要求该判定先于实物锁。
+/// 同一原信键是否已有拍卖投稿。该判定先于实物锁。
 pub(super) async fn mail_auction_submission_exists(
     transaction: &mut PostgresCompetitionTransaction,
     mailbox_key: &str,

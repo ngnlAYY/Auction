@@ -852,7 +852,7 @@ async fn deferred_fence_is_a_normal_deferral_without_worker_error() {
 /// 围栏事务内 SQL 失败（如 42501 权限错误、55P03 锁超时）且回滚成功：存储层返回带分类的
 /// Faulted（PostgreSQL 用例 `postgres_fence_sql_error_rolls_back_as_fault_not_deferral` 证明这一
 /// 转换）。确定没有进入 sending，释放 claim、不 poll、不撤销原会话；但这是真实故障，必须保留
-/// Worker 错误与按原分类的未持久化计数，不能像业务延期那样记成功（A4）。
+/// Worker 错误与按原分类的未持久化计数，不能像业务延期那样记成功。
 #[tokio::test(start_paused = true)]
 async fn rolled_back_fence_fault_releases_claim_but_keeps_the_worker_error() {
     for kind in [SafeErrorKind::REPOSITORY_FAILED, SafeErrorKind::REPOSITORY_SERIALIZATION_CONFLICT]

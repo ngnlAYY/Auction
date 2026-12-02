@@ -1,6 +1,6 @@
 //! 寄售派发邮件内容来源的 Admin 装配：与 Public / Worker 同一类型映射，把存储的首轮请求原样交给
 //! integrations 的唯一渲染实现 [`render_first_dispatch`] / [`render_withdrawal_dispatch`]。Admin 的收件仓库
-//! 注入它，使任何经 Admin 收件仓库建立的 Withdrawal 都与 Public / Worker 同一冻结渲染（PIWX）。
+//! 注入它，使任何经 Admin 收件仓库建立的 Withdrawal 都与 Public / Worker 同一冻结渲染。
 //!
 //! 本文件只做类型映射，不含渲染、金额或配对规则；任何不一致都由渲染实现返回 `Unavailable`，整笔
 //! 写入回滚，调用方以同命令 ID 重试（不变量 4、6）。
@@ -16,8 +16,7 @@ use auction_storage::{
     WithdrawalDispatchRequest,
 };
 
-/// 给收件仓库注入撤回件首轮的冻结内容来源（与购买首轮同一渲染实现）：直接撤回与 Withdrawal 同提首轮
-/// （PIWX）。
+/// 给收件仓库注入撤回件首轮的冻结内容来源（与购买首轮同一渲染实现）：直接撤回与 Withdrawal 同提首轮。
 pub(super) fn with_withdrawal_content(repository: DepositRepository) -> Arc<DepositRepository> {
     Arc::new(repository.with_dispatch_content(Arc::new(FrozenFirstDispatchContent)))
 }

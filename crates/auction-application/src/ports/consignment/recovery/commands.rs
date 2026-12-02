@@ -81,7 +81,7 @@ pub trait CustodyRelistStore: Send + Sync {
     /// 只读重放：按原 `command_id` 返回首次重列结果，不取锁、不写账本。
     ///
     /// 缺失命令返回 `None`；同 ID 异 actor、目标或摘要返回 `CommandIdConflict`；首次是确定拒绝时
-    /// 返回同一拒绝。软关闭后仍可调用（不变量 1、D9 §6.3）。
+    /// 返回同一拒绝。软关闭后仍可调用（不变量 1）。
     fn replay_relist(&self, command: RelistCommand)
     -> ConsignmentFuture<'_, Option<RelistReceipt>>;
 }

@@ -219,7 +219,7 @@ impl MailReadinessGate for DatabaseStore {
 /// 预读与锁内重读共用的原信绑定事实。
 ///
 /// 两处必须走同一条查询，避免锁外预读与锁内复算的卖家、active 预约集合漂移；锁内结果只用于
-/// 与命令事实比较，任何变化都退出本事务重新预读（D9 §1.3）。
+/// 与命令事实比较，任何变化都退出本事务重新预读。
 struct EnvelopeBinding {
     seller_user_id: Option<UserId>,
     reservations: Vec<ReservationBinding>,
@@ -292,7 +292,7 @@ impl PollEnvelopeStore for DatabaseStore {
         Box::pin(async move {
             let mut connection = self.pool().acquire().await.map_err(preflight_unavailable)?;
             let now = database_now(&mut connection).await.map_err(WriteError::into_application)?;
-            // D9 §2.2：候选只能引用世界就绪投影签收的那个会话；同 UID/world 的其它
+            // 候选只能引用世界就绪投影签收的那个会话；同 UID/world 的其它
             // 会话不能替代它，否则观察会把未签收的证据带进首次决定。
             let readiness = sqlx::query(
                 "SELECT readiness.take_ready, readiness.return_ready, session.id AS session_id
@@ -384,7 +384,7 @@ impl PollEnvelopeStore for DatabaseStore {
                     let key = key.clone();
                     Box::pin(async move {
                         if let Some(command) = &input.command {
-                            // D9 §1.3：锁键集合在预读后变化时必须退出本事务，由调用方以同一
+                            // 锁键集合在预读后变化时必须退出本事务，由调用方以同一
                             // command_id 原样重试并重新预读；不能在锁内补锁或沿用旧快照。
                             let raw = input.raw.as_ref().ok_or_else(|| {
                                 WriteError::from(ConsignmentError::InvalidDepositRequest)

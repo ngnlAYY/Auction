@@ -17,7 +17,7 @@ use super::proof_facts::{ProofText, derive_proof_digests};
 use crate::database::consignment::commands::errors::WriteError;
 
 /// 合同点名“不足”的三类来源：空库存、缺 MID、说明文字。其余来源是否独立由证据 owner 保证，
-/// 合同没有给出独立来源的闭集，故这里只拒绝已点名的不足类别并要求结构完整（见车道报告“与合同的出入”）。
+/// 合同没有给出独立来源的闭集，故这里只拒绝已点名的不足类别并要求结构完整。
 const INSUFFICIENT_SOURCES: [&str; 3] = ["empty_inventory", "missing_mid", "narrative"];
 
 /// 追加灭失证据所需的全部输入；调用方负责命令账本与实物锁。

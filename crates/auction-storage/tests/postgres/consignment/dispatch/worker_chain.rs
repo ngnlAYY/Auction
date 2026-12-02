@@ -1,4 +1,4 @@
-//! 派发与补寄的 Worker 接线端到端（PIWW3）：jobs executor 经生产的寄售义务领取、轮衔接、尝试、起写与
+//! 派发与补寄的 Worker 接线端到端：jobs executor 经生产的寄售义务领取、轮衔接、尝试、起写与
 //! Sent 证据，把首轮投递推进到 `succeeded`，恰一次 POST；补寄消费端按处置备好并授权新轮后，同一
 //! executor 再把新轮走到 `succeeded`。
 //!

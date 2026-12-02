@@ -56,7 +56,7 @@ const MANAGE_REJECTIONS = {
   stale_version: 409,
   listing_not_active: 409,
 };
-// §7.2：只有本路由认可的状态码与协议码组合，才能证明首次写入已被拒绝。
+// 只有本路由认可的状态码与协议码组合，才能证明首次写入已被拒绝。
 const WRITE_REJECTIONS: Readonly<
   Record<"register" | "reprice" | "withdraw", Readonly<Record<string, number>>>
 > = {

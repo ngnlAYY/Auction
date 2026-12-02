@@ -23,9 +23,9 @@ pub(crate) enum Actor<'a> {
     Admin(&'a str),
     Worker,
     System,
-    /// 受限权利流程里的原浏览器（J5）；引用是浏览器绑定摘要的小写十六进制。
+    /// 受限权利流程里的原浏览器；引用是浏览器绑定摘要的小写十六进制。
     Browser(&'a [u8; 32]),
-    /// 已验证的受限权利人（J5）；引用是 `right_id`。
+    /// 已验证的受限权利人；引用是 `right_id`。
     RightHolder(Uuid),
     /// 未登录登记人（000138）；引用是原样自填游戏名，只能登记非寄售。
     Anonymous(&'a str),
@@ -123,7 +123,7 @@ pub(crate) enum DepositTarget {
 }
 
 impl DepositTarget {
-    /// 目标必须与 4A 的操作闭集一致；不匹配时不得写入账本。
+    /// 目标必须与应用层的操作闭集一致；不匹配时不得写入账本。
     pub(crate) fn valid_for(&self, operation: DepositOperation) -> bool {
         matches!(
             (self, operation),

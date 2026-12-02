@@ -1,4 +1,4 @@
-//! 受益人现金确领（D9 §2.3 `remote_cash_claimed`、§6.2 `settle_cash` 的 claimed 必引远端确领）：只有已签收
+//! 受益人现金确领（`remote_cash_claimed`；`settle_cash` 的 claimed 必引远端确领）：只有已签收
 //! 验证器的现金确领证据才把已支出的 S 记为 claimed，恰一次。
 //!
 //! 保护不变量 1、4、6：未签收的观察不成为结论；没有确领证据的 claimed 直接推进失败关闭；重放零新增。

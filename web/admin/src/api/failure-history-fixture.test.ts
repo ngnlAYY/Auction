@@ -1,4 +1,4 @@
-// T1 的未决命令测试宿主，从本地请求回执观察旧历史及重试身份。
+// 未决命令测试宿主，从本地请求回执观察旧历史及重试身份。
 
 import { expect, test } from "bun:test";
 import { parseJson } from "@auction/web-shared/net/wire";

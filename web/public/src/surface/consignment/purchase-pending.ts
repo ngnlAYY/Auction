@@ -67,7 +67,7 @@ function load(key: string, userId: string): Result<Pending | null, ConsignmentOr
 /**
  * 页内购买宿主，离页或失去授权时取消任务。
  * 不变量 1：记录写入成功后才发送；除确定拒绝与成功外一律保留记录，只能原样重放。
- * 恢复的记录先查原命令回执（D9 §6.3）：已有回执即结案，查询 404 才允许原样重放。
+ * 恢复的记录先查原命令回执：已有回执即结案，查询 404 才允许原样重放。
  */
 export function usePurchasePending(
   canUse: () => boolean,

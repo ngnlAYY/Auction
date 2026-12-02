@@ -163,7 +163,7 @@ fn season_boundaries_use_equality_as_the_closing_point() {
         Err(PurchaseRejection::SeasonClosed)
     );
     assert_eq!(purchase_at(end), Err(PurchaseRejection::SeasonClosed));
-    // 季前同样失败关闭（统筹方裁定：季前保持 unknown，不授权）。
+    // 季前同样失败关闭（季前保持 unknown，不授权）。
     let start = isekai_season().start_utc;
     assert_eq!(
         purchase_at(start.checked_sub_signed(one_second).unwrap()),

@@ -326,7 +326,7 @@ impl EnvelopeStore for FakeDepositStore {
                             {
                                 return Err(DepositBusinessRejection::EvidenceUnproven.into());
                             }
-                            // 截止后首次处理不能倒签；锁后时刻等号即失效（D9 §2.1 第 4 条）。
+                            // 截止后首次处理不能倒签；锁后时刻等号即失效。
                             if state.clock >= reservation.expires_at
                                 || item.credential_ref.is_none()
                             {

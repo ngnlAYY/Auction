@@ -14,8 +14,8 @@ use crate::settings::errors::ConfigError;
 const RECEIPT_SCHEMA: &str = "auction-web-stack-receipt/1";
 const WEB_STACK_ID: &str = "public-solid_admin-solid";
 
-/// 回执 `binaries` 中登记摘要的程序：三个常驻角色、执行 `config check` / `keys` 的 CLI（E9 补充）
-/// 与合并部署的 `auction-server`（D9 §8：各装配根共用同一校验器）。
+/// 回执 `binaries` 中登记摘要的程序：三个常驻角色、执行 `config check` / `keys` 的 CLI
+/// 与合并部署的 `auction-server`（各装配根共用同一校验器）。
 ///
 /// 不并入 [`Role`]：`Role` 是可加载配置的角色闭集，CLI 与 server 不以自身角色加载配置。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

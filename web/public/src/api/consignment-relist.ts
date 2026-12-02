@@ -29,7 +29,7 @@ const LISTINGS = "/api/v2/consignment/listings";
 const ERROR_KEYS = ["code", "message", "data", "request_id"];
 const SUCCESS_KEYS = ["code", "message", "data"];
 
-/** 重列请求：稳定命令 ID 与预期版本（D9 §6.2 重列行）。 */
+/** 重列请求：稳定命令 ID 与预期版本。 */
 export const RelistRequestSchema = strictStruct({
   command_id: CommandUuidV4Schema,
   expected_version: ListingVersionSchema,
@@ -46,7 +46,7 @@ const GUARD_REJECTIONS: Readonly<Record<string, number>> = {
   session_changed: 409,
   rate_limited: 429,
 };
-// D9 §6.1：重列的拒绝码；只有这些状态码与协议码的组合能证明首次写入被拒绝。
+// 重列的拒绝码；只有这些状态码与协议码的组合能证明首次写入被拒绝。
 const RELIST_REJECTIONS: Readonly<Record<string, number>> = {
   ...GUARD_REJECTIONS,
   invalid_request: 400,
@@ -86,7 +86,7 @@ export function relistRejected(error: RelistError, replay: boolean): boolean {
 }
 
 /**
- * 回执必须绑定原命令与目标。重列是否把挂单版本推进恰好 +1，7C-1 的服务与领域代码里没有依据
+ * 回执必须绑定原命令与目标。重列是否把挂单版本推进恰好 +1，服务与领域代码里没有依据
  * （重列写端尚未合入），因此不比较版本，避免把合法回执误判为无效。
  */
 export function relistReceiptMatches(

@@ -56,7 +56,7 @@ pub(crate) async fn handoff_recovery_return_in_tx(
 }
 
 /// 隔离解除引用的观察必须与退件入站邮件同世界、同 MID；若旧链路已建立 K 映射，认证 Bot 也必须
-/// 一致。没有映射时沿用 E1 的旧直达兼容，不以 Bot UID 缺失拒绝。
+/// 一致。没有映射时沿用旧直达兼容，不以 Bot UID 缺失拒绝。
 async fn observation_matches_inbound(
     transaction: &mut TrackedTransaction<'_, Postgres>,
     observation_id: Uuid,

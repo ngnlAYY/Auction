@@ -1,4 +1,4 @@
-//! 现金退件的 UID 级 opening 阻断（D9 §4.2）。
+//! 现金退件的 UID 级 opening 阻断。
 //!
 //! 保护不变量 2、4、6：任何可能已 Take、尚未完成资金消费的现金退件，阻断该 UID 的现金 opening；
 //! 阻断最迟随现金 Take 的 `write_started` 同事务建立，只随原资金消费同事务解除（见 `returns.rs`）。
@@ -37,7 +37,7 @@ fn parse_leg(value: &str) -> Result<BlockedLeg, FundingError> {
 /// 调用方（退件接管的起写事务）必须：已取得 funding worlds 锁，且在本事务里先写入该 intake 唯一
 /// Take 工作的 `mail_disposition_write_starts` 行再调用——阻断以它为外键，并要求它由本事务写入。
 /// 本原语取 UID 账户锁并推进账户版本，使并发的 opening 重读阻断（旧预览与旧版本 CAS 同时作废）。
-/// 起写工作 ID 在事务内取自 `consignment_return_intakes.take_work_id`，不由调用方传入（R5 §3.8 的签名）。
+/// 起写工作 ID 在事务内取自 `consignment_return_intakes.take_work_id`，不由调用方传入。
 pub(crate) async fn open_cash_return_block_in_tx(
     tx: &mut Transaction<'_, Postgres>,
     block: &OpeningBlock,

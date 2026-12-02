@@ -18,7 +18,7 @@ pub struct PurchaseCommand {
     pub request_id: Option<String>,
 }
 
-/// 卖家对 `available` 挂单改价（R5-C11，schema 2）。
+/// 卖家对 `available` 挂单改价（schema 2）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepriceV2Command {
     /// 玩家 UUIDv4。

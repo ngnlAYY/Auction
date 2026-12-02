@@ -61,7 +61,7 @@ pub struct SurfacePages {
     surface_policy: WebScriptPolicy,
     default_entry: PageBuild,
     independent_entry: Option<PageBuild>,
-    /// 是否来自静态挂载；纯内嵌时只报告进程构建号，不发独立构建号头（E3 再补充）。
+    /// 是否来自静态挂载；纯内嵌时只报告进程构建号，不发独立构建号头。
     mounted: bool,
 }
 

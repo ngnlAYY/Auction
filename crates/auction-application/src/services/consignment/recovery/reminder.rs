@@ -12,7 +12,7 @@ use crate::ports::consignment::{
 };
 use crate::ports::core::RequestHash;
 
-/// 提醒种类；与合同一起构成业务键（D9 §6.2：`remind` = 合同 + 提醒种类）。
+/// 提醒种类；与合同一起构成业务键（`remind` = 合同 + 提醒种类）。
 const PAYMENT_REMINDER_KIND: &str = "payment_reminder";
 
 fn remind_command(contract_id: Uuid) -> (CommandId, RequestHash) {

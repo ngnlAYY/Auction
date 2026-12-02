@@ -1,4 +1,4 @@
-// T1 测试共用的 JSON 样本收窄：解析成功只证明文本合法，改写样本前仍须逐层确认形状。
+// 测试共用的 JSON 样本收窄：解析成功只证明文本合法，改写样本前仍须逐层确认形状。
 
 /** 非 null、非数组的普通对象；返回值可安全用于结构化克隆与字段改写。 */
 export function jsonObject(value: unknown, label: string): Record<string, unknown> {

@@ -15,7 +15,7 @@ use crate::database::consignment::dispatch::round::StoredRound;
 /// 履约证明标签：与 COD 实收认证满足付款腿时同一标签（Sent 详情的领取结论）。
 const PROOF_KIND: &str = "mooglemail_sent_collected";
 
-/// 确领证明、position 已交付与同版本代管事件、释放实物占用、交接边、挂单成交关闭与挂单事件（R5-C2）。
+/// 确领证明、position 已交付与同版本代管事件、释放实物占用、交接边、挂单成交关闭与挂单事件。
 pub(super) async fn write_handoff(
     connection: &mut PgConnection,
     command: &ProveHandoff,
@@ -121,7 +121,7 @@ pub(super) async fn write_handoff(
     Ok(())
 }
 
-/// 交接历史追加 `consignment_delivered` 边：原卖家 → 买家，接在同实物、同季的最近一条边之后（D9 §2.4，R5-C2）。
+/// 交接历史追加 `consignment_delivered` 边：原卖家 → 买家，接在同实物、同季的最近一条边之后。
 async fn insert_delivered_edge(
     connection: &mut PgConnection,
     facts: &Facts,

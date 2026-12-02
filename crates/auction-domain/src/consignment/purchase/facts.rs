@@ -67,9 +67,9 @@ pub enum PurchaseFunding {
 
 /// 购买的锁内事实快照；领域不读时钟、不读库。
 ///
-/// 约定（统筹方裁定，由购买写端遵守）：
+/// 约定（由购买写端遵守）：
 /// - `season` 必须由购买写端用锁后的同一个 `now` 与冻结季窗算出；领域不读时钟，无法核对二者一致。
-/// - `payment_deadline_days` 按 24 小时时长计算；D9 只对季窗规定本地日历日。
+/// - `payment_deadline_days` 按 24 小时时长计算；只有季窗按本地日历日。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PurchaseFacts {
     /// 锁后数据库时刻；季界与期限均以等号为失效点。

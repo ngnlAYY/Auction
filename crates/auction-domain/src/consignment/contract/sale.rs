@@ -85,7 +85,7 @@ pub enum FundingAccountingMode {
     RecordOnly,
 }
 
-/// 买前核过的原 Bot 资金账户冻结（R5-C9）：账户、记账方式与“原可认证开户边界”，
+/// 买前核过的原 Bot 资金账户冻结：账户、记账方式与“原可认证开户边界”，
 /// 边界 = 购买时最近一次 opening 的来源与账户版本，供 certify_cod 复验原 Send 严格晚于边界。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SaleFundingFreeze {

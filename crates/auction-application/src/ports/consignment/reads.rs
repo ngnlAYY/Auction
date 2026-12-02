@@ -421,7 +421,7 @@ pub struct AnonymousRegistrationReceipt {
 
 /// 匿名公开读，缺少依赖时返回错误而非空目录。
 pub trait PublicListingRead: Send + Sync {
-    /// 公开行和总数均使用 §4.2 的完整可见性谓词。
+    /// 公开行和总数均使用完整可见性谓词。
     fn list_public(
         &self,
         query: PublicListingQuery,

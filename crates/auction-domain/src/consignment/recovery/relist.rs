@@ -24,7 +24,7 @@ pub struct RelistFacts {
     pub listing_state: ListingState,
     /// 当前下架原因。
     pub held_reason: Option<HeldOffMarketReason>,
-    /// 存在独立有效的运营止售（决定 24）。
+    /// 存在独立有效的运营止售。
     pub active_hold: bool,
     /// 处置给出的再售资格。
     pub relist: RelistEligibility,
@@ -42,7 +42,7 @@ pub struct RelistFacts {
     pub predecessor_closed: bool,
     /// 存在未知派发。
     pub unknown_dispatch_open: bool,
-    /// 服务 epoch 与冻结值一致（D9 §5.3）；过期 epoch 一律拒绝。
+    /// 服务 epoch 与冻结值一致；过期 epoch 一律拒绝。
     pub epoch_current: bool,
     /// 重列方式。
     pub mode: RelistMode,

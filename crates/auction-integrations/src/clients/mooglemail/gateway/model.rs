@@ -112,14 +112,14 @@ impl MoogleMailSentLookupStatus {
 pub enum MoogleMailPageMessage {
     /// 走既有通用解析的旧信。
     Legacy(MoogleMailMessage),
-    /// 寄售候选：同一份详情文档的通用解析结果与 4D1 绑定观察。
+    /// 寄售候选：同一份详情文档的通用解析结果与宽容观察。
     ConsignmentCandidate {
         /// 同一详情文档的通用解析结果；本段仍按旧信透传。
         message: MoogleMailMessage,
-        /// 4D1 候选。
+        /// 候选。
         candidate: Box<MoogleMailConsignmentCandidate>,
     },
-    /// 寄售候选，但严格通用解析失败（如重复原文 EID）：只有 4D1 宽容观察，没有通用解析结果。
+    /// 寄售候选，但严格通用解析失败（如重复原文 EID）：只有宽容观察，没有通用解析结果。
     /// 下游不得走旧路由，只能交寄售事务落成待隔离观察。
     UnparsedConsignmentCandidate(Box<MoogleMailConsignmentCandidate>),
 }
@@ -166,11 +166,11 @@ impl MoogleMailPageMessage {
     }
 }
 
-/// 寄售候选；通用解析结果由旧信透传，4D1 观察供 I2b2 的寄售处理使用。
+/// 寄售候选；通用解析结果由旧信透传，宽容观察供寄售处理使用。
 pub struct MoogleMailConsignmentCandidate {
     /// 列表原始投影（原始分钟与世界标记）。
     pub row: ConsignmentListRow,
-    /// 绑定到认证会话的 4D1 观察。
+    /// 绑定到认证会话的宽容观察。
     pub bound: BoundConsignmentObservation,
 }
 

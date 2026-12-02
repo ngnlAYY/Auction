@@ -1,4 +1,4 @@
-//! 4C 起写许可、清单变化零起写与取得证明逐件应用的 PG 行为。
+//! 起写许可、清单变化零起写与取得证明逐件应用的 PG 行为。
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};

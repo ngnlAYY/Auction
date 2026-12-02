@@ -40,7 +40,7 @@ impl ListingEquipmentIdentity {
 
 /// 判断历史行的原始编号是否指向该世界内的同一装备。
 ///
-/// 与合同第 4.2 节的 `public.consignment_eid_alias(text)` 加同世界等值比较一致。
+/// 与数据库函数 `public.consignment_eid_alias(text)` 加同世界等值比较一致。
 pub fn matches_historical_equipment_alias(
     identity: &ListingEquipmentIdentity,
     historical_world_id: &str,

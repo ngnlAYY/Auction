@@ -96,7 +96,7 @@ pub(super) fn generation(
     )
 }
 
-/// 当前指针 CAS：position 状态不变，current_generation 前进到 g+1，版本 +1（D9 §5.3）。
+/// 当前指针 CAS：position 状态不变，current_generation 前进到 g+1，版本 +1。
 pub(super) fn pointer(to_generation: i64, version: i64) -> String {
     format!(
         "UPDATE public.consignment_custody_positions

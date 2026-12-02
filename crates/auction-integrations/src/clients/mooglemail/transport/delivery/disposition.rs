@@ -256,7 +256,7 @@ impl DispositionProof {
         self.after_page_digest
     }
 
-    /// 只有已签收的证明才能转成可授权形式；4D1 的未签收证明固定返回 `None`。
+    /// 只有已签收的证明才能转成可授权形式；未签收证明固定返回 `None`。
     pub fn into_signed(self) -> Option<SignedProof> {
         let take_signed = self
             .take

@@ -147,7 +147,7 @@ impl ConsignmentDetailObservation {
         })
     }
 
-    /// 转成 4A 的领域观察；卖家、可交易性、历史与受保护凭证引用由应用层逐项补证。
+    /// 转成寄售领域观察；卖家、可交易性、历史与受保护凭证引用由应用层逐项补证。
     pub fn to_envelope_observation(
         &self,
         observation_id: uuid::Uuid,

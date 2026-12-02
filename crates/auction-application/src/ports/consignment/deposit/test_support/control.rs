@@ -442,7 +442,7 @@ impl SeasonStore for FakeDepositStore {
             command.request_hash,
             Self::replay_close,
             |state| {
-                // 冻结界不因任务迟到而延长；等号起归季后（D9 决定 26）。
+                // 冻结界不因任务迟到而延长；等号起归季后。
                 if state.clock < command.season.end_utc {
                     return Err(DepositBusinessRejection::ActionNotAllowed.into());
                 }

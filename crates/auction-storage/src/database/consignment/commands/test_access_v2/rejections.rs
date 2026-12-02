@@ -15,10 +15,10 @@ use super::TestDepositTarget;
 use super::primitives::fixture_now;
 use crate::database::DatabaseStore;
 
-/// 4A 与存储内的确定拒绝闭集；测试逐变体经真实 CHECK 落库。
+/// 应用层与存储内的确定拒绝闭集；测试逐变体经真实 CHECK 落库。
 #[derive(Debug, Clone, Copy)]
 pub enum TestDepositRejection {
-    /// 4A 的确定业务拒绝。
+    /// 应用层的确定业务拒绝。
     Business(DepositBusinessRejection),
     /// 两世界活动额度已满。
     ListingLimitReached,

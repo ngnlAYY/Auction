@@ -88,7 +88,7 @@ pub struct ListingLookupBudget {
 }
 
 impl ListingLookupBudget {
-    /// 校验 §6 的整秒超时和整数毫秒间隔。
+    /// 校验整秒超时和整数毫秒间隔。
     pub fn new(timeout_seconds: u64, min_interval_ms: u64) -> Result<Self, ConsignmentError> {
         if !(1..=30).contains(&timeout_seconds) || !(250..=60_000).contains(&min_interval_ms) {
             return Err(ConsignmentError::Unavailable);

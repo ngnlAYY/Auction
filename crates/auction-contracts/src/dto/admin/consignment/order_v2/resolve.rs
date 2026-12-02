@@ -15,7 +15,7 @@ use crate::dto::public::consignment::wire_v2::string_enum;
 use crate::dto::public::consignment::write::write_object;
 
 string_enum! {
-    /// resolve 的动作闭集（D9 §6.2）；退款类三个动作共用同一个 退款写端。
+    /// resolve 的动作闭集；退款类三个动作共用同一个退款写端。
     pub enum OrderResolveActionV2 {
         /// 取消未付购买。
         CancelUnpaid => "cancel_unpaid",

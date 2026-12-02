@@ -1,13 +1,13 @@
 //! 派发轮现金腿（isekai 载体本金 1、卖款 S、退款 P）的资金占用接线：起写同事务 reserve → in_flight，
-//! Sent 绑定同事务 spent（D9 §4.3–4.4）。
+//! Sent 绑定同事务 spent。
 //!
 //! 资金规则与写序只在资金 owner（`settlement::funding::consignment::cash_legs`）；本模块只决定派发事务里
 //! 的调用时机与锁位置：资金锁前缀（funding worlds → UID 账户）在任何业务行锁之前，现金义务行锁在受益用户
-//! 之后、投递行之前，与通用现金起写同序（D9 §1.3）。原件腿与原件交割腿没有现金，不经本模块。
+//! 之后、投递行之前，与通用现金起写同序。原件腿与原件交割腿没有现金，不经本模块。
 //!
 //! 保护不变量 2、4、6：资金失败一律整笔回滚，不写账本回执、不发起写许可、零外写。起写事务不用保存点，
 //! 已写入一半的资金行无法与确定拒绝回执同提交；余额不足、账户未就绪属于暂不可用，不占死该次命令 ID
-//! （D9 §1.3“临时缺证、暂不可用不占死未来系统命令”）。
+//! （“临时缺证、暂不可用不占死未来系统命令”）。
 //!
 //! 现金外发另要求发信会话里取得的新鲜资金证据（维护者 2026-11-25 决定）：证据必须绑定本次尝试、本投递的
 //! 当前租约与冻结身份摘要、起写锁验的同一凭据与轮的世界；缺证据或绑定不符同样整笔回滚、零许可。余额与
@@ -61,7 +61,7 @@ pub(super) async fn lock_funding_prefix(
     lock_dispatch_funding_in_tx(tx.tracked(), contract_id).await.map_err(funding_error)
 }
 
-/// 受益用户之后、投递之前锁现金义务行（D9 全局顺序 `users → obligations → allocations → deliveries`），
+/// 受益用户之后、投递之前锁现金义务行（全局顺序 `users → obligations → allocations → deliveries`），
 /// 资金迁移随后在同一把义务锁下复核轮与金额。受益用户的 `FOR SHARE` 在收件人授权里会再取一次，同事务内无副作用。
 pub(super) async fn lock_obligation(
     connection: &mut PgConnection,
@@ -193,7 +193,7 @@ pub(super) async fn settle_sent(
     settle_dispatch_cash_sent_in_tx(tx.tracked(), &send.dispatch()).await.map_err(funding_error)
 }
 
-/// 现金确领证据同事务：已支出的卖款 / 退款追加 claimed（PIWP，D9 §2.3 `remote_cash_claimed`）。
+/// 现金确领证据同事务：已支出的卖款 / 退款追加 claimed（`remote_cash_claimed`）。
 pub(super) async fn settle_claimed(
     tx: &mut DepositTransaction<'_, '_>,
     send: &CashSend,

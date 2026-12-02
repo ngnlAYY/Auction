@@ -1,4 +1,4 @@
-//! 5E 季末终态：关季事务把季窗内的代管件写成 season_ended 并释放实物占用。
+//! 季末终态：关季事务把季窗内的代管件写成 season_ended 并释放实物占用。
 
 use auction_application::consignment::{
     ConsignmentError, DepositBusinessRejection, ReservationStore, SeasonCloseCommand,
@@ -167,7 +167,7 @@ async fn postgres_season_end_terminates_reconcile_and_unstarted_awaiting_take() 
     seed_position(pool, &window, false).await;
     let store = repository(&database).await;
     store.test_close_season_at(close_command(3, &window), window.end).await.expect("关闭旧季");
-    // 未起写的 awaiting_take 随季末收口（6D6，R5-C3）：终结、释放占用、写一条季末事件；
+    // 未起写的 awaiting_take 随季末收口：终结、释放占用、写一条季末事件；
     // 已起写的保留见 returns/season_take.rs。
     assert_eq!(position_state(pool).await, ("season_ended".to_owned(), 2));
     assert_eq!(claim(pool).await.1, None);

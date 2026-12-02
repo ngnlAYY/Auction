@@ -1138,7 +1138,7 @@ async fn delist_replays_the_first_receipt_after_soft_close() {
     assert_eq!(first["data"]["disposition"], "hold_set");
     let holds = backend.holds.lock().expect("止售账本").len();
 
-    // 不变量 1、D9 §6.3：软关闭只截止新承诺；同一命令重放仍返回首次回执。
+    // 不变量 1：软关闭只截止新承诺；同一命令重放仍返回首次回执。
     let disabled = router(setup(&backend, false));
     let reply = send(&disabled, post(&format!("{LISTINGS}/{LISTING}/delist"), body)).await;
     let reply = json(reply, StatusCode::OK).await;
@@ -1488,7 +1488,7 @@ async fn v2_listing_reads_show_custody_hold_and_admin_actions_not_seller_actions
     failure(missing, StatusCode::NOT_FOUND, "listing_not_found").await;
 }
 
-/// 不变量 1、D9 §6.3：软关闭后解除既有止售照常，新的下架仍被拒。
+/// 不变量 1：软关闭后解除既有止售照常，新的下架仍被拒。
 #[tokio::test]
 async fn release_hold_continues_after_soft_close_while_new_delist_is_refused() {
     let backend = Arc::new(Backend::default());

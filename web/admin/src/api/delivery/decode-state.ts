@@ -103,7 +103,7 @@ export function preflightRetirementReasonValid(value: AdminDeliveryResponse): bo
       originAllowed = value.origin_kind === "mail_intake";
       expectedFailure = "auction_notice_invalidated";
       break;
-    // 寄售付款提醒在发送围栏前作废（7A-3），与存储侧校验同一组合。
+    // 寄售付款提醒在发送围栏前作废，与存储侧校验同一组合。
     case "payment_reminder_voided":
       originAllowed = value.origin_kind === "consignment_notice";
       expectedFailure = "consignment_notice_invalidated";

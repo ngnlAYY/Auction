@@ -35,7 +35,7 @@ struct ConsignmentFetch<'a> {
     candidates: bool,
 }
 
-/// 测试观察：门控打开且列表投影命中候选时，进入 4D1 候选分流的次数。
+/// 测试观察：门控打开且列表投影命中候选时，进入寄售候选分流的次数。
 #[cfg(test)]
 pub(crate) static CANDIDATE_ROUTE_DECISIONS: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
@@ -70,7 +70,7 @@ fn summary_from_read_snapshot(
     Ok(summary)
 }
 
-/// 门控与列表投影必须同时成立才允许进入 4D1 候选分流。
+/// 门控与列表投影必须同时成立才允许进入寄售候选分流。
 fn candidate_route_enabled(consignment_candidates: bool, sender: &str, subject: &str) -> bool {
     consignment_candidates && list_is_candidate(sender, subject)
 }
@@ -147,7 +147,7 @@ impl MoogleMailGateway {
         let deadline = requested_deadline.map_or(configured_deadline, |deadline| {
             tokio::time::Instant::from_std(deadline).min(configured_deadline)
         });
-        // 门控打开时 4D1 候选要在同一会话上证明认证 UID（read_identity_in_session 要求独占
+        // 门控打开时寄售候选要在同一会话上证明认证 UID（read_identity_in_session 要求独占
         // guard），故持独占会话读完整个窗口，使详情与身份绑定出自同一凭据；关闭时仍是不持锁的读会话。
         let acquire = async {
             if consignment_candidates {
@@ -574,7 +574,7 @@ mod tests {
             .into_iter()
             .find(|summary| summary.external_mail_id == "900001")
             .expect("列表含 consign 行");
-        // 重复原文 EID 的详情页在旧通用解析下必须失败；门控关闭时不得改走 4D1。
+        // 重复原文 EID 的详情页在旧通用解析下必须失败；门控关闭时不得改走寄售候选分流。
         summary.external_mail_id = "900004".to_owned();
         assert!(list_is_candidate(&summary.sender, &summary.subject));
         assert_eq!(detail_route(&summary.sender, &summary.subject, false), DetailRoute::Legacy);
@@ -835,7 +835,7 @@ mod tests {
         }
     }
 
-    /// 具备持久凭据身份与论坛资料能力的网关：门控打开的候选才能建立 4D1 会话绑定。
+    /// 具备持久凭据身份与论坛资料能力的网关：门控打开的候选才能建立会话绑定。
     async fn identity_gateway(server: &FixtureServer) -> MoogleMailGateway {
         let client = MoogleMailClient::with_config(MoogleMailClientConfig {
             endpoint: server.endpoint.clone(),
@@ -917,7 +917,7 @@ mod tests {
             Ok(page) => panic!("门控关闭时必须沿用旧解析结果，实际 {:?}", page.messages.len()),
             Err(error) => error,
         };
-        // 重复原文 EID 在旧通用解析下失败；门控关闭不得改走 4D1。
+        // 重复原文 EID 在旧通用解析下失败；门控关闭不得改走寄售候选分流。
         assert_eq!(error.category, MoogleMailErrorCategory::ProtocolDrift);
         assert_eq!(CANDIDATE_ROUTE_DECISIONS.load(Ordering::SeqCst), 0);
         let requests = server.requests.lock().expect("请求记录").clone();

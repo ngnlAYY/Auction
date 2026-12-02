@@ -109,7 +109,7 @@ pub fn seller_actions(facts: &ActionFacts) -> Vec<SellerAction> {
     {
         actions.push(SellerAction::Relist);
     }
-    // 匿名非寄售挂单不可改价，同名账户只能撤回（维护者决定 2）。
+    // 匿名非寄售挂单不可改价，同名账户只能撤回（维护者决定）。
     if !facts.seller_verified {
         actions.retain(|action| *action == SellerAction::Withdraw);
     }

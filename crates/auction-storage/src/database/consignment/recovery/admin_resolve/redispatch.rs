@@ -24,7 +24,7 @@ use crate::database::consignment::dispatch::lock_order::ContractLockIdentity;
 /// 轮号上限，与 `c6_round_number_ck` 一致。
 const MAX_ROUND: i32 = 100;
 
-/// 补寄只适用于未付 COD 的原件腿（D9 §5.1：已付 isekai 的原件交接退回走退款，不补寄）。
+/// 补寄只适用于未付 COD 的原件腿（已付 isekai 的原件交接退回走退款，不补寄）。
 const UNPAID_ORIGINAL_KIND: &str = "winner_equipment_cod";
 
 /// 已封闭的上一轮及其腿。

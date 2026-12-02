@@ -1,4 +1,4 @@
-//! 4B 读取端口：状态汇总与本人寄件指引的秘密边界。
+//! 读取端口：状态汇总与本人寄件指引的秘密边界。
 
 use auction_application::consignment::{
     CustodyControlStore, DepositRead, OwnedDepositInstructions, ReservationStore,

@@ -92,7 +92,7 @@ impl ReturnDispositionService {
         pending: PendingResolution,
         setting: AutoRelistSetting,
     ) -> Result<ResolveReceipt, ConsignmentError> {
-        // 缺配置失败关闭（J12）：没有摘要就无法冻结，也就不能作出带自动重列资格的处置。
+        // 缺配置失败关闭：没有摘要就无法冻结，也就不能作出带自动重列资格的处置。
         if setting.config_digest == [0; 32] {
             return Err(ConsignmentError::Unavailable);
         }
