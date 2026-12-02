@@ -52,6 +52,9 @@ Important 只用于会让生产行为出错、泄露秘密或阻断回滚的问�
 - **浏览器支持**：不建议引入 polyfill、第三方脚本或 Temporal；较新特性按 AGENTS.md "Web"一节先做特性检测。
 - **已经裁定、不再重复提出的方向**：
   - 论坛回帖按同名自动绑定网站用户：E-Hentai 论坛名与 HentaiVerse 角色名是同一命名空间，不算冒名风险。
+  - 系统退件按发件人恰为 `MoogleMail` 认定来源（`SYSTEM_RETURN_SENDER`，精确比较）：MoogleMail 是游戏的系统账号，玩家不能以这个名字发信，所以义务 ID 能由公开的 auction/lot ID 推出也不构成伪造退件的风险。只有来源判定放宽（忽略大小写、去空白、前缀匹配等）时才重新提出。
+  - 公开 lot 投影（列表、详情、补偿池 lot 明细）与论坛正文里的完整游戏链接含装备 key，这是公开契约（`crates/auction-integrations/src/equipment/game_link.rs`）；契约写明"不含装备 key"的接口（寄售、Admin 详情等）出现装备 key 仍按泄露报告。
+  - Dioxus 表面 CSP 的 `unsafe-eval`/`wasm-unsafe-eval`：取舍理由见 `docs/architecture.md` "安全边界"一节，升级 Dioxus 时才重新核对。
   - realtime relay 的 250ms 轮询不改成 LISTEN/NOTIFY；竞价热路径不做多行批量化。
   - 已评估保留的依赖（`async-stream`、`base64`、`object_store`、`mime`、`hmac`、`subtle` 等），以及 `ci/checks/README.md` 写明不采用的 Clippy 规则。
   - 共享样式表里 `.public-*`/`.admin-*` 的根作用域写法；`admin.css`/Admin `mobile.css` 未分层的尾部规则移入 `@layer`。
@@ -69,6 +72,15 @@ Important 只用于会让生产行为出错、泄露秘密或阻断回滚的问�
 **秘密**
 - 含收件人、游戏身份、IP、Cookie、密钥或资金 UID 的新类型，要手写打码的 `Debug`。
 - 清零敏感缓冲沿用仓库既有的 volatile 写法，不用普通 `fill(0)`。
+- 令牌、口令与 MAC 的比较用 `subtle` 的 `ct_eq`，不用 `==`；我方签发的令牌（会话、权利、挑战码）在数据库只存摘要或 MAC，不存原文。
+
+**鉴权与外部输入**
+- Admin 路由组没有统一的鉴权层（`crates/auction-http/src/server/surfaces.rs`），每个处理器自己调用守卫：写用 `authenticated_admin_mutation`，读用 `authenticated_admin_session`（`crates/auction-http/src/session/guards.rs`）。新增 Admin 路由漏调守卫就是鉴权绕过。新增 Public 写路由同样要先过 `session_guard`（限流与 Origin），需要身份的再认证会话。
+- 按路径、查询或正文中的 ID 读写私有资源时，归属要在存储 SQL 或领域决策里按会话身份校验；非本人与不存在返回同一结果。
+- `sqlx::AssertSqlSafe` 包裹的 `format!` 只能插入常量或闭集映射出的标识符，业务值一律 `bind`。
+- 新增出站 HTTP 客户端保持 `no_proxy()`、`redirect(Policy::none())`，不关闭证书校验（参照 `crates/auction-integrations/src/outbound/mod.rs`）；协议与主机是常量或经白名单校验，用户输入只能进入路径或参数。
+- MoogleMail 与论坛页面是不可信输入：身份只取页面的结构化字段（论坛作者栏、邮件发件人字段），不从正文推断；新增或改动的入站邮件路径不得自动 Take 带 CoD 的来信，既有路径一律拒收或隔离。
+- `auction-cli` 写文件与解包时拒绝 `..`、绝对路径与符号链接（沿用 `O_NOFOLLOW`、`create_new`）；子进程用参数数组、不经 shell，口令走 0600 passfile，不进命令行。
 
 **契约同步**
 - 路由、状态码、字段、事件、配置、迁移或制品有变化时，要同步对应文档：`docs/contracts/routes.md`、`docs/contracts/realtime.md`、`docs/contracts/database.md`、`ops/config/README.md`，以及模块 README。
@@ -76,6 +88,7 @@ Important 只用于会让生产行为出错、泄露秘密或阻断回滚的问�
 
 **页面**
 - 浏览器校验要逐项对照后端 owner（`auction-http` 的映射与校验，或 `auction-application` 端口的 `validate`），不得更严，也不得更松。
+- 不用 `innerHTML`、`dangerous_inner_html` 一类原始 HTML 注入；不可信 URL 进入 `href`/`src` 前校验协议与主机，Markdown 链接经 `safe_link_target`（Solid 版 `safeLinkTarget`）。
 - 两套实现同时改，或者把差异登记进 `web/README.md`。
 - 改变状态的动作携带 `command_id`；结果未知时只允许原样重试。
 - 五种语言（en、zh-CN、zh-TW、ja、ko）的译文含义一致。
