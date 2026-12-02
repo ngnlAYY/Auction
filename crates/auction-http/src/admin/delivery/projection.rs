@@ -159,7 +159,11 @@ mod tests {
         "preflight_retired",
     ];
 
-    /// 数据库 `deliveries_origin_kind_check` 当前允许的全部来源（迁移 `000114`）。
+    /// 旧发布页面的 decoder 必须能接受的存储来源：迁移 `000114` 定义的 10 个来源。
+    /// 注意迁移 `000134` 的 `deliveries_origin_kind_check` 又追加了 `consignment_disposition`
+    /// 与 `consignment_notice`；缺省投影会原样透传它们，但 v0.1.5 已发布页面没有这两个值。
+    /// 这属于有意例外（Admin 页面与读侧同版发布，升级前标签页刷新即可），所以此表故意只含
+    /// 旧 decoder 认识的 10 个来源，不能当作“当前存储来源全集”。
     const STORED_ORIGINS: [&str; 10] = [
         "settlement",
         "settlement_recovery_action",
@@ -270,6 +274,18 @@ mod tests {
                     assert_eq!(body["code"], "delivery_projection_excluded");
                 }
             }
+        }
+    }
+
+    /// 迁移 `000134` 新增的两个 consignment 来源不在旧 decoder 闭集内；缺省投影仍原样透传，
+    /// 这是有意例外（Admin 页面与读侧同版发布）。此断言把例外固定在测试里，避免被误当遗漏。
+    #[test]
+    fn default_projection_passes_new_consignment_origins_through() {
+        for origin in ["consignment_disposition", "consignment_notice"] {
+            let projected = DeliveryProjection::Published
+                .project_detail(detail(origin))
+                .expect("缺省投影不排除 consignment 来源");
+            assert_eq!(projected.delivery.origin_kind, origin);
         }
     }
 

@@ -16,7 +16,7 @@ use axum::{
 use super::feature_unavailable;
 use crate::diagnostics;
 use crate::errors::api_error;
-use crate::session::{authenticated_admin_mutation, no_store_headers};
+use crate::session::{authenticated_admin_mutation, internal_error, no_store_headers};
 use crate::state::AdminApiState;
 
 /// 通过 Worker control 一次唤醒全部已装配邮箱的轮询器。
@@ -58,6 +58,10 @@ pub(crate) async fn trigger_poll(
             return worker_unavailable();
         }
     };
+    if !snapshot.validate() {
+        // 非法投影不能驱动 409/放行决策；失败关闭为内部错误。
+        return internal_error();
+    }
     if snapshot.pollers.is_empty() {
         return api_error(StatusCode::CONFLICT, "poll_rejected", "没有已装配的邮箱轮询器")
             .into_response();

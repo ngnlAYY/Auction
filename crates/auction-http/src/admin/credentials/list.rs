@@ -45,7 +45,11 @@ pub(crate) async fn list(
         Ok(value) => value,
         Err(_) => return invalid_query(),
     };
-    let page_size = match parse_positive_i64(query.get("page_size"), DEFAULT_PAGE_SIZE, Some(200)) {
+    let page_size = match parse_positive_i64(
+        query.get("page_size"),
+        DEFAULT_PAGE_SIZE,
+        Some(auction_application::admin::MAX_ADMIN_CREDENTIAL_PAGE_SIZE),
+    ) {
         Ok(value) => value,
         Err(_) => return invalid_query(),
     };

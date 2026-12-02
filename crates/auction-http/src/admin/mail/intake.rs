@@ -162,6 +162,8 @@ pub(crate) async fn detail_intake(
     if !result.summary.validate()
         || !result.metadata.validate()
         || result.deliveries.iter().any(|delivery| !delivery.validate())
+        || result.message_display.as_ref().is_some_and(|display| !display.validate())
+        || result.equipment_diagnostic.as_ref().is_some_and(|diagnostic| !diagnostic.validate())
     {
         return internal_error();
     }

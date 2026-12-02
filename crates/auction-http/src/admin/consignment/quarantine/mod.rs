@@ -101,7 +101,7 @@ async fn detail<S: AdminDepositState>(
     if let Err(response) = authenticated_admin_session(state.admin_state(), &headers).await {
         return *response;
     }
-    let quarantine_id = match deposit_path(path) {
+    let quarantine_id = match deposit_path(&uri, path) {
         Ok(value) => value,
         Err(failure) => return error(&headers, failure),
     };
@@ -273,7 +273,7 @@ async fn delist<S: AdminDepositState>(
             request_id(&headers),
         );
         let result = match tokio::time::timeout(WRITE_TIMEOUT, command).await {
-            Ok(Ok(Some(receipt))) => match mapping::delist_receipt_dto(receipt) {
+            Ok(Ok(Some(receipt))) => match mapping::delist_receipt_dto(receipt, listing_id) {
                 Ok(receipt @ ConsignmentDelistReceiptV2::Closed { .. }) => {
                     ok("挂单已下架", receipt)
                 }
@@ -297,7 +297,7 @@ async fn delist<S: AdminDepositState>(
         request_id(&headers),
     );
     let result = match tokio::time::timeout(WRITE_TIMEOUT, command).await {
-        Ok(Ok(receipt)) => match mapping::delist_receipt_dto(receipt) {
+        Ok(Ok(receipt)) => match mapping::delist_receipt_dto(receipt, listing_id) {
             Ok(receipt @ ConsignmentDelistReceiptV2::Closed { .. }) => ok("挂单已下架", receipt),
             Ok(receipt @ ConsignmentDelistReceiptV2::HoldSet { .. }) => {
                 ok("运营止售已设置", receipt)
@@ -349,7 +349,7 @@ async fn release_hold<S: AdminDepositState>(
     );
     let result = match tokio::time::timeout(WRITE_TIMEOUT, chain).await {
         Ok(Ok(receipt)) => {
-            mapping::hold_dto(receipt).and_then(|receipt| ok("运营止售已解除", receipt))
+            mapping::hold_dto(receipt, listing_id).and_then(|receipt| ok("运营止售已解除", receipt))
         }
         Ok(Err(failure)) => Err(failure),
         Err(elapsed) => Err(timeout_error(elapsed)),

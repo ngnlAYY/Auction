@@ -14,7 +14,8 @@ use axum::{
 
 use crate::diagnostics;
 use crate::errors::{
-    CAPABILITY_NOT_PROVIDED, api_error, feature_unavailable, query_rejection, storage_unavailable,
+    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, api_error, feature_unavailable,
+    query_rejection, storage_unavailable,
 };
 use crate::mapping::timestamp;
 use crate::query::{parse_canonical_uuid, parse_query};
@@ -46,7 +47,8 @@ pub(crate) async fn sync_status(
         return *response;
     }
     let Some(reader) = state.forum_reader() else {
-        return storage_unavailable("论坛同步状态暂不可用");
+        // 论坛读取端口依赖数据库；未装配是永久部署缺口，按 Admin 其余读路由返回 501。
+        return feature_unavailable(DATABASE_NOT_CONFIGURED);
     };
     match reader.public_forum_sync_enabled().await {
         Ok(Some(enabled)) => (
@@ -83,7 +85,7 @@ pub(crate) async fn get(
             .into_response();
     };
     let Some(reader) = state.forum_reader() else {
-        return storage_unavailable("论坛同步状态暂不可用");
+        return feature_unavailable(DATABASE_NOT_CONFIGURED);
     };
     let thread = match reader.public_forum_thread(auction_id).await {
         Ok(Some(thread)) => thread,

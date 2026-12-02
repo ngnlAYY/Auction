@@ -136,11 +136,14 @@ pub(super) fn valid_settlement_report(report: &SettlementReport, auction_id: Uui
                 if !valid_settlement_lot(lot) {
                     return false;
                 }
-                discount_demand = match lot
-                    .final_price
-                    .checked_sub(lot.listed_price)
-                    .and_then(|discount| discount_demand.checked_add(discount))
-                {
+                // 优惠是 `final_price - listed_price` 且必为非负：负调整 ppm 或损坏快照
+                // 会产出负贡献，抵消其他 lot 的真实优惠，使需求守恒校验失真。
+                let Some(discount) =
+                    lot.final_price.checked_sub(lot.listed_price).filter(|discount| *discount >= 0)
+                else {
+                    return false;
+                };
+                discount_demand = match discount_demand.checked_add(discount) {
                     Some(value) => value,
                     None => return false,
                 };
@@ -313,7 +316,9 @@ fn valid_report_optional_text(value: Option<&str>, maximum: usize) -> bool {
 }
 
 fn valid_report_time(value: Timestamp) -> bool {
-    value.timestamp_nanos_opt().is_some()
+    // 与 `AdminAuctionSummary::validate` 一致：可表示且非 Unix 纪元；0 时间只会来自
+    // 缺失/损坏的数据库列，不能作为合法结算时刻输出为 1970-01-01。
+    value.timestamp_nanos_opt().is_some_and(|nanos| nanos != 0)
 }
 
 fn valid_report_optional_time(value: Option<Timestamp>) -> bool {

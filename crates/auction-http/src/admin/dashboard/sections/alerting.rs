@@ -9,18 +9,21 @@ use crate::mapping::timestamp;
 
 pub(crate) fn map_alerting(health: OperationsAlertHealth) -> AdminDashboardSectionResponse {
     let observed_at = if health.enabled { health.last_observed_at.map(timestamp) } else { None };
+    // failed_batch_count / manual_reconcile_count / last_error_code 都是历史累计：一旦失败过就永远
+    // 非空/非零。用最近失败是否晚于最近成功判断“当前仍在失败”，避免恢复后永久 degraded。
+    let failure_outstanding = match (health.last_failure_at, health.last_success_at) {
+        (Some(failure), Some(success)) => failure > success,
+        (Some(_), None) => true,
+        (None, _) => false,
+    };
     let status = if !health.enabled {
         DashboardStatus::Ok
     } else if health.last_observed_at.is_none()
         || health.active_signal_count > 0
-        || health.failed_batch_count > 0
-        || health.manual_reconcile_count > 0
+        || failure_outstanding
+        || health.webhook_pending_count > 0
         || health.webhook_failed_count > 0
         || health.webhook_manual_reconcile_count > 0
-        || health.webhook_sending_count > 0
-        || health.claimed_batch_count > 0
-        || health.due_signal_count > 0
-        || !health.last_error_code.is_empty()
     {
         DashboardStatus::Degraded
     } else {

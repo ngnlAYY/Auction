@@ -102,7 +102,7 @@ pub(crate) async fn update(
         .await
     {
         Ok(result) => result,
-        Err(error) => return map_error(error),
+        Err(error) => return map_schedule_error(error),
     };
     if !result.validate()
         || result.auction.id.as_uuid() != auction_uuid
@@ -129,7 +129,10 @@ fn invalid_command() -> Response {
         .into_response()
 }
 
-fn map_error(error: ApplicationError) -> Response {
+/// 计划修改命令的失败映射。与 `errors::map_create_error` 结构相近，但本路由公开的 `code` 与文案
+/// 是既有契约（`invalid_auction_schedule`、`storage_unavailable`），不能并入创建映射，故独立命名
+/// 以避免与模块级 `errors::map_error`（列表读取的 503 兜底）混淆。
+fn map_schedule_error(error: ApplicationError) -> Response {
     let diagnostic_kind = DiagnosticError::diagnostic_kind(&error);
     let body = || match error {
         ApplicationError::Domain(auction_domain::DomainError::InvalidSchedule(_)) => {

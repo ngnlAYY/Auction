@@ -12,6 +12,7 @@ use axum::{
 
 use crate::diagnostics;
 use crate::errors::{api_error, query_rejection};
+use crate::session::internal_error;
 
 /// 校验 Admin 用户写入共同使用的查询字符串边界。
 pub(super) fn mutation_boundary(uri: &Uri) -> Option<Response> {
@@ -83,6 +84,8 @@ pub(super) fn map_error(error: ApplicationError) -> Response {
                     .into_response()
             }
             ApplicationError::CapabilityUnavailable(_) => feature_unavailable(),
+            // 序列化失败是确定性的内部/损坏状态，不能伪装成可重试的依赖不可用。
+            ApplicationError::Serialization(_) => internal_error(),
             // 密钥不可用、结果损坏及其余依赖错误统一返回依赖不可用。
             _ => dependency_unavailable(),
         }
@@ -119,6 +122,7 @@ pub(super) fn map_revert_error(error: ApplicationError) -> Response {
                 .into_response()
         }
         ApplicationError::CapabilityUnavailable(_) => feature_unavailable(),
+        ApplicationError::Serialization(_) => internal_error(),
         _ => dependency_unavailable(),
     };
     let response = body();

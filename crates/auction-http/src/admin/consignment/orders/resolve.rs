@@ -20,7 +20,7 @@ use axum::http::{HeaderMap, Uri};
 use axum::response::Response;
 use uuid::Uuid;
 
-use super::super::boundary::{accepted, deposit_error as error, ok};
+use super::super::boundary::{accepted, deposit_error as error, receipt_ok};
 use super::super::input::deposit_write;
 use super::{AdminOrderWriteState, contract_target, outcome_unknown, positive};
 use crate::middleware::boundary::request_id;
@@ -147,7 +147,7 @@ pub(super) async fn resolve<S: AdminOrderWriteState>(
     });
     let result = match tokio::time::timeout(WRITE_TIMEOUT, command).await {
         Ok(Ok(receipt)) => receipt_dto(receipt, &request, contract_id).and_then(|dto| match dto {
-            ResolveOrderReceiptV2::ResolutionRecorded { .. } => ok("订单处置已记录", dto),
+            ResolveOrderReceiptV2::ResolutionRecorded { .. } => receipt_ok("订单处置已记录", dto),
             ResolveOrderReceiptV2::RedispatchQueued { .. } => accepted("补寄已排队", dto),
         }),
         Ok(Err(failure)) => Err(failure),

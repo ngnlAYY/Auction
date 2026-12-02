@@ -87,7 +87,9 @@ pub(crate) async fn list(
             AdminAuctionListResponse {
                 auctions: result.entries.into_iter().map(map_auction).collect(),
                 capabilities: AdminAuctionCapabilitiesResponse {
-                    cancel_auction: true,
+                    // 取消与手动预览都经 execute_admin_lifecycle；未装配生命周期端口时调用必然 503，
+                    // 不能把不可执行的动作报告为可用。
+                    cancel_auction: state.lifecycle().is_some(),
                     manual_early_open: state
                         .lifecycle()
                         .is_some_and(auction_application::auction::AuctionLifecycleCommandPort::allows_manual_early_open),
@@ -95,7 +97,7 @@ pub(crate) async fn list(
                         .lifecycle()
                         .is_some_and(auction_application::auction::AuctionLifecycleCommandPort::allows_manual_early_settlement),
                     manual_intake: state.admin_intake().is_some(),
-                    manual_preview_open: true,
+                    manual_preview_open: state.lifecycle().is_some(),
                     modify_schedule: state.auction_schedule().is_some(),
                 },
                 pagination: AdminAuctionPaginationResponse { page, page_size, total: result.total },

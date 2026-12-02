@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 
 use auction_application::admin::{
     AdminRulesCandidate, AdminRulesDocument, AdminRulesError, AdminRulesPublishCommand,
-    AdminRulesRequest, AdminRulesTransactionError,
+    AdminRulesRequest, AdminRulesTransactionError, MAX_RULE_MARKDOWN_BYTES,
 };
 use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
 use auction_application::core::{ApplicationError, RequestHash};
@@ -41,7 +41,9 @@ use crate::state::AdminApiState;
 const DEFAULT_LOCALE: &str = "en";
 
 /// 规则与关于共用的请求体上限；只在鉴权后由解码头强制执行。
-const DOCUMENT_BODY_LIMIT: usize = 1 << 20;
+/// 必须在正文上限之上留出 JSON 信封与转义开销：`strict_json` 统计原始字节，引号/反斜杠在
+/// JSON 字符串中会翻倍，若与 `MAX_RULE_MARKDOWN_BYTES` 相等，合法满长正文会被误判超大。
+const DOCUMENT_BODY_LIMIT: usize = MAX_RULE_MARKDOWN_BYTES * 2 + (64 << 10);
 
 /// 读取 Admin 规则文档；所选语言尚未建立时返回 404。
 pub(crate) async fn get(

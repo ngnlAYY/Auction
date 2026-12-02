@@ -88,6 +88,8 @@ pub(crate) async fn player_support(
         count(bundle.obligations.len()),
         count(bundle.deliveries.len()),
         count(bundle.notifications.len()),
+        // 浏览器解码器对 references 也执行同一行数上限；漏检会让整页被判定为损坏响应。
+        count(bundle.references.len()),
     ]
     .into_iter()
     .all(|length| length.is_some_and(|length| length >= 0 && length <= limit));

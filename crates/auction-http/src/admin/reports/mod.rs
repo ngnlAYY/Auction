@@ -12,14 +12,13 @@ use axum::Json;
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
-use uuid::Uuid;
 
 use crate::diagnostics;
 use crate::errors::{
     CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, api_error, feature_unavailable,
     not_found_error,
 };
-use crate::query::parse_query;
+use crate::query::{parse_canonical_uuid, parse_query};
 use crate::session::{
     admin_session_guard, authenticated_admin_session, internal_error, no_store_headers,
 };
@@ -45,14 +44,10 @@ pub(crate) async fn admin_settlement_report(
         return api_error(StatusCode::BAD_REQUEST, "invalid_query", "结算报告不接受查询参数")
             .into_response();
     }
-    let Ok(auction_uuid) = Uuid::parse_str(&auction_id) else {
+    let Some(auction_uuid) = parse_canonical_uuid(&auction_id) else {
         return api_error(StatusCode::BAD_REQUEST, "invalid_auction_id", "拍卖 ID 无效")
             .into_response();
     };
-    if auction_uuid.is_nil() {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_auction_id", "拍卖 ID 无效")
-            .into_response();
-    }
     let Some(reader) = state.settlement_report() else {
         return feature_unavailable(DATABASE_NOT_CONFIGURED);
     };
@@ -116,14 +111,10 @@ pub(crate) async fn admin_recovery_report(
         Ok(include) => include,
         Err(response) => return *response,
     };
-    let Ok(auction_uuid) = Uuid::parse_str(&auction_id) else {
+    let Some(auction_uuid) = parse_canonical_uuid(&auction_id) else {
         return api_error(StatusCode::BAD_REQUEST, "invalid_auction_id", "拍卖 ID 无效")
             .into_response();
     };
-    if auction_uuid.is_nil() {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_auction_id", "拍卖 ID 无效")
-            .into_response();
-    }
     let Some(reader) = state.recovery_report() else {
         return feature_unavailable(DATABASE_NOT_CONFIGURED);
     };
@@ -139,7 +130,7 @@ pub(crate) async fn admin_recovery_report(
                     "admin_reports",
                     "read_recovery",
                     DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                    DiagnosticContext::default(),
+                    DiagnosticContext { auction_id: Some(auction_uuid), ..Default::default() },
                 );
 
                 return api_error(
@@ -166,7 +157,7 @@ pub(crate) async fn admin_recovery_report(
                 "admin_reports",
                 "project_recovery",
                 diagnostics::invalid_state(&diagnostic_cause),
-                DiagnosticContext::default(),
+                DiagnosticContext { auction_id: Some(auction_uuid), ..Default::default() },
             );
 
             // 内部错误码不能进入旧 v1 wire；未知值按依赖不可用处理，且不回显原文。

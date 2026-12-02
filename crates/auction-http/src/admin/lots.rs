@@ -18,7 +18,6 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode, Uri},
     response::{IntoResponse, Response},
 };
-use uuid::Uuid;
 
 use crate::diagnostics;
 use crate::errors::{
@@ -26,7 +25,7 @@ use crate::errors::{
     query_rejection,
 };
 use crate::mapping::timestamp;
-use crate::query::{page_offset, parse_positive_i64, parse_query};
+use crate::query::{page_offset, parse_canonical_uuid, parse_positive_i64, parse_query};
 use crate::session::{
     admin_session_guard, authenticated_admin_session, internal_error, no_store_headers,
 };
@@ -69,7 +68,7 @@ pub(crate) async fn list(
     else {
         return query_rejection().into_response();
     };
-    let Ok(auction_id) = Uuid::parse_str(&auction_id) else {
+    let Some(auction_id) = parse_canonical_uuid(&auction_id) else {
         return api_error(StatusCode::BAD_REQUEST, "invalid_auction_id", "拍卖 ID 无效")
             .into_response();
     };
@@ -99,8 +98,8 @@ pub(crate) async fn list(
             "后台 lot 列表已加载",
             AdminLotListResponse {
                 auction: super::auctions::map_auction(AdminAuctionSummary {
+                    scheduled_ends_at: result.auction.scheduled_end_at,
                     auction: result.auction,
-                    scheduled_ends_at: None,
                     lot_count: total,
                 }),
                 lots: result.entries.into_iter().map(map_lot).collect(),
@@ -112,18 +111,15 @@ pub(crate) async fn list(
 }
 
 fn valid_page(page: &AdminLotPage, request: AdminLotListRequest) -> bool {
+    // 直接复用响应将要构建的同一形状，避免手写校验漂移（状态闭集、生命周期时刻顺序、
+    // 取消元数据与 preview 手动开放约束都由 AdminAuctionSummary::validate 负责）。
     page.validate(request)
-        && page.auction.sequence > 0
-        && !page.auction.world_id.is_empty()
-        && !page.auction.status.is_empty()
-        && page.auction.preview_scheduled_at <= page.auction.scheduled_open_at
-        && page.auction.preview_revision >= 0
-        && page.auction.state_version > 0
-        && page.auction.created_at <= page.auction.updated_at
-        && (page.auction.status == "cancelled"
-            || (page.auction.cancelled_at.is_none()
-                && page.auction.cancelled_by.is_none()
-                && page.auction.cancelled_reason.is_none()))
+        && AdminAuctionSummary {
+            scheduled_ends_at: page.auction.scheduled_end_at,
+            auction: page.auction.clone(),
+            lot_count: page.total,
+        }
+        .validate()
 }
 
 pub(crate) fn map_lot(lot: AdminLotSummary) -> AdminLotResponse {
@@ -181,8 +177,9 @@ mod tests {
     use auction_application::core::ApplicationFuture;
     use axum::http::Method;
     use serde_json::json;
+    use uuid::Uuid;
 
-    use super::{AdminLotListRequest, AdminLotPage, AdminLotSummary, StatusCode, Uuid};
+    use super::{AdminLotListRequest, AdminLotPage, AdminLotSummary, StatusCode};
     use crate::server::contract_fixtures::{
         AUCTION_ID, AdminFixturePorts, admin_get, admin_request, assert_http, draft_auction, time,
     };

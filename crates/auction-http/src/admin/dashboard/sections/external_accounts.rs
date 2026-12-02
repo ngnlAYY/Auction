@@ -7,7 +7,7 @@ use auction_application::admin::{
     AdminCredentialHealthSnapshot, AdminCredentialKind, AdminCredentialWorld,
     AdminMailDashboardSnapshot,
 };
-use auction_application::external_accounts::ExternalAccountStatus;
+use auction_application::external_accounts::{ExternalAccountStatus, ExternalMaintenanceState};
 use auction_application::operations::{WorkerControlCondition, WorkerControlExternalAccounts};
 use auction_contracts::AdminDashboardSectionResponse;
 use auction_observability::DashboardStatus;
@@ -25,16 +25,18 @@ pub(crate) fn map_external_accounts(
     let WorkerControlExternalAccounts { condition, status } = accounts;
     let status = match (condition, status) {
         (WorkerControlCondition::Available, Some(status)) if status.validate() => status,
-        (WorkerControlCondition::Available, _) => {
+        // Worker 已返回但形状不合法，或端口自报 Incompatible：这是协议/形状不匹配，
+        // 与“不可达”不同，不能报告为 source_unavailable 掩盖真正原因。
+        (WorkerControlCondition::Available | WorkerControlCondition::Incompatible, _) => {
             return unknown_section_with_code("source_incompatible");
         }
         _ => return unknown_section_with_code("source_unavailable"),
     };
     let observed_at = timestamp(status.observed_at);
-    // 最近一次已结束维护失败即降级；另一个世界仍在运行不掩盖该失败。
-    let latest_maintenance_failed = status.maintenance.last_failure_at.is_some_and(|failure| {
-        status.maintenance.last_success_at.is_none_or(|success| failure >= success)
-    });
+    // 任一世界维护失败，聚合状态即为 failed；不能拿“仍是失败世界的最近失败时刻”与“所有世界的
+    // 最近成功时刻”比较，否则另一个世界后续成功会把仍在失败的维护掩盖成 ok。
+    let latest_maintenance_failed =
+        matches!(status.maintenance.state, ExternalMaintenanceState::Failed);
     AdminDashboardSectionResponse {
         status: if latest_maintenance_failed {
             DashboardStatus::Degraded.as_str().to_owned()

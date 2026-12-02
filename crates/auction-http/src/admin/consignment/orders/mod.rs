@@ -14,6 +14,7 @@ use auction_application::consignment::{
     AdminOrder, AdminOrderQuery, AdminOrderRead, ConsignmentError, ListingBusinessRejection,
     ListingPageWindow, ListingReadPage, ListingWorld, OrderAdminService, OrderEvidence,
 };
+use auction_application::core::diagnostics::{DiagnosticContext, SafeErrorKind};
 use auction_contracts::{
     AdminOrderV2, ListingPage, OrderEvidenceItemV2, OrderEvidencePageV2, OrderKindV2,
 };
@@ -31,6 +32,7 @@ use serde::de::value::StrDeserializer;
 use super::AdminConsignmentState;
 use super::boundary::{deposit_error as error, ok};
 use super::input::{decimal, filter};
+use crate::diagnostics;
 use crate::middleware::method_strict::{get, post};
 use crate::middleware::response_cache;
 use crate::query::{parse_canonical_uuid, parse_query};
@@ -184,7 +186,24 @@ pub(super) async fn list<S: AdminOrderReadState>(
     };
     let result = match tokio::time::timeout(READ_TIMEOUT, port.list_admin_orders(query)).await {
         Ok(Ok(page)) => order_page(page, query.window),
-        _ => Err(ConsignmentError::Unavailable),
+        Ok(Err(failure)) => {
+            diagnostics::warn(
+                "admin_consignment",
+                "orders_list_error",
+                diagnostics::repository_kind(&failure),
+                DiagnosticContext::default(),
+            );
+            Err(ConsignmentError::Unavailable)
+        }
+        Err(elapsed) => {
+            diagnostics::warn(
+                "admin_consignment",
+                "orders_list_timeout",
+                diagnostics::timeout_kind(&elapsed),
+                DiagnosticContext::default(),
+            );
+            Err(ConsignmentError::Unavailable)
+        }
     };
     result
         .and_then(|page| ok("订单列表已加载", page))
@@ -210,8 +229,34 @@ pub(super) async fn detail<S: AdminOrderReadState>(
     };
     let result = match tokio::time::timeout(READ_TIMEOUT, port.admin_order(contract_id)).await {
         Ok(Ok(Some(order))) if order.core.contract_id == contract_id => order_dto(&order),
+        Ok(Ok(Some(_))) => {
+            diagnostics::warn(
+                "admin_consignment",
+                "order_detail_mismatch",
+                SafeErrorKind::DEPENDENCY_MISMATCH,
+                DiagnosticContext::default(),
+            );
+            Err(ConsignmentError::Unavailable)
+        }
         Ok(Ok(None)) => Err(ListingBusinessRejection::ListingNotFound.into()),
-        _ => Err(ConsignmentError::Unavailable),
+        Ok(Err(failure)) => {
+            diagnostics::warn(
+                "admin_consignment",
+                "order_detail_error",
+                diagnostics::repository_kind(&failure),
+                DiagnosticContext::default(),
+            );
+            Err(ConsignmentError::Unavailable)
+        }
+        Err(elapsed) => {
+            diagnostics::warn(
+                "admin_consignment",
+                "order_detail_timeout",
+                diagnostics::timeout_kind(&elapsed),
+                DiagnosticContext::default(),
+            );
+            Err(ConsignmentError::Unavailable)
+        }
     };
     result
         .and_then(|order| ok("订单详情已加载", order))
@@ -243,7 +288,24 @@ pub(super) async fn evidence<S: AdminOrderReadState>(
         match tokio::time::timeout(READ_TIMEOUT, port.order_evidence(contract_id, window)).await {
             Ok(Ok(Some(page))) => evidence_page(page, window),
             Ok(Ok(None)) => Err(ListingBusinessRejection::ListingNotFound.into()),
-            _ => Err(ConsignmentError::Unavailable),
+            Ok(Err(failure)) => {
+                diagnostics::warn(
+                    "admin_consignment",
+                    "order_evidence_error",
+                    diagnostics::repository_kind(&failure),
+                    DiagnosticContext::default(),
+                );
+                Err(ConsignmentError::Unavailable)
+            }
+            Err(elapsed) => {
+                diagnostics::warn(
+                    "admin_consignment",
+                    "order_evidence_timeout",
+                    diagnostics::timeout_kind(&elapsed),
+                    DiagnosticContext::default(),
+                );
+                Err(ConsignmentError::Unavailable)
+            }
         };
     result
         .and_then(|page| ok("订单证据已加载", page))

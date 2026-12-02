@@ -8,6 +8,7 @@ use auction_contracts::{
     AdminRecoveryActionResponse, AdminRecoveryReportResponse, AdminRecoveryResponse,
 };
 use auction_domain::SettlementId;
+use auction_time::Timestamp;
 use uuid::Uuid;
 
 use crate::mapping::timestamp;
@@ -226,11 +227,15 @@ pub(super) fn valid_recovery_report(report: &RecoveryReport, auction_id: Uuid) -
                 )
             })
             || recovery.state_version <= 0
-            || recovery.payment_deadline_at.timestamp() <= 0
+            || !valid_report_time(recovery.payment_deadline_at)
             || recovery.reminder_limit != 1
             || recovery.reminder_count < 0
             || recovery.reminder_count > recovery.reminder_limit
-            || recovery.updated_at.timestamp() <= 0
+            // 与持久层约束一致（000050）：上限 1..=10，已计次数 0..=limit。
+            || !(1..=10).contains(&recovery.cod_return_limit)
+            || recovery.cod_return_count < 0
+            || recovery.cod_return_count > recovery.cod_return_limit
+            || !valid_report_time(recovery.updated_at)
             || recovery.blocking_code.as_ref().is_some_and(std::string::String::is_empty)
             || recovery.send_attribution_blocker.as_deref().is_some_and(|blocker| {
                 recovery.stage != "reclaiming"
@@ -268,7 +273,7 @@ pub(super) fn valid_recovery_report(report: &RecoveryReport, auction_id: Uuid) -
                 || action.delivery_id.is_some_and(SettlementId::is_nil)
                 || action.failure_code.as_ref().is_some_and(std::string::String::is_empty)
                 || action.proof_kind.as_ref().is_some_and(String::is_empty)
-                || action.updated_at.timestamp() <= 0
+                || !valid_report_time(action.updated_at)
                 || !action_ids.insert(action.id.as_uuid())
             {
                 return false;
@@ -284,6 +289,11 @@ pub(super) fn valid_recovery_report(report: &RecoveryReport, auction_id: Uuid) -
         }
     }
     true
+}
+
+/// 报告时间必须落在纳秒可表示范围内；超出后映射会输出 5 位以上年份，前端定宽解析会失败。
+fn valid_report_time(value: Timestamp) -> bool {
+    value.timestamp_nanos_opt().is_some()
 }
 
 #[cfg(test)]

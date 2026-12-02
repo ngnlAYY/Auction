@@ -64,8 +64,12 @@ pub(crate) async fn replay(
     let command_id = match input.command_id {
         Some(command_id) => command_id,
         None => {
-            match legacy_replay_command_id(failure_id, input.schema_version, &input.public_payload)
-            {
+            match legacy_replay_command_id(
+                failure_id,
+                input.schema_version,
+                &input.public_payload,
+                &actor_id,
+            ) {
                 Ok(command_id) => command_id,
                 Err(diagnostic_cause) => {
                     diagnostics::error(
@@ -151,6 +155,9 @@ struct LegacyReplayCommandIdInput<'a> {
     failure_id: Uuid,
     schema_version: i32,
     public_payload: &'a Value,
+    // 与 request_hash 的 `ReplayHashInput` 保持同一身份集合；否则不同 Admin 重放同一负载
+    // 会派生相同 command_id 却得到不同 request_hash，被账本误判为 CommandConflict。
+    actor_id: &'a str,
 }
 
 /// 旧版 replay 请求没有 `command_id`。这里按 failure 与修正负载派生稳定 UUID，使同一旧版
@@ -159,8 +166,9 @@ fn legacy_replay_command_id(
     failure_id: Uuid,
     schema_version: i32,
     public_payload: &Value,
+    actor_id: &str,
 ) -> Result<Uuid, serde_json::Error> {
-    let input = LegacyReplayCommandIdInput { failure_id, schema_version, public_payload };
+    let input = LegacyReplayCommandIdInput { failure_id, schema_version, public_payload, actor_id };
     let mut name = b"auction/http/admin/realtime/replay/v1/".to_vec();
     // 直接追加紧凑 JSON，保留原 UUID 输入字节，无需暂存并复制整份 payload。
     serde_json::to_writer(&mut name, &input)?;

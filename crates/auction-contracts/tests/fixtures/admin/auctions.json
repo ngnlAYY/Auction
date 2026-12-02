@@ -26,11 +26,11 @@
       }
     ],
     "capabilities": {
-      "cancel_auction": true,
+      "cancel_auction": false,
       "manual_early_open": false,
       "manual_early_settlement": false,
       "manual_intake": false,
-      "manual_preview_open": true,
+      "manual_preview_open": false,
       "modify_schedule": false
     },
     "pagination": {

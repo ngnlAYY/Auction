@@ -52,11 +52,13 @@ pub(crate) async fn state(
     let Some(port) = state.admin_mail() else {
         return feature_unavailable();
     };
+    // 读取结果必须属于实际请求的邮箱；否则别的邮箱的进度/游标会被当成当前 URL 的状态。
+    let requested_mailbox_key = request.mailbox_key.clone();
     let result = match port.poll_state(request).await {
         Ok(result) => result,
         Err(error) => return map_error(error),
     };
-    if !result.validate() {
+    if !result.validate() || result.mailbox_key != requested_mailbox_key {
         return internal_error();
     }
     let diagnostics = if include_diagnostics {

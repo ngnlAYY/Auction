@@ -225,6 +225,16 @@ fn map_error(error: ApplicationError) -> Response {
                 CompetitionTransactionError::CommandLedger(CommandLedgerError::Conflict),
             ) => api_error(StatusCode::CONFLICT, "command_conflict", "请求与既有命令冲突")
                 .into_response(),
+            // 入站目标与场次状态确定性地不允许当前写入（含唯一键冲突）：重试同一命令不会
+            // 自愈，必须按冲突返回，而不是让客户端把它当作依赖暂时不可用继续重试。
+            ApplicationError::CompetitionTransaction(
+                CompetitionTransactionError::Conflict | CompetitionTransactionError::InvalidState,
+            ) => api_error(
+                StatusCode::CONFLICT,
+                "invalid_auction_state",
+                "拍卖场次状态不允许当前录入命令",
+            )
+            .into_response(),
             ApplicationError::CompetitionTransaction(
                 CompetitionTransactionError::AdminIntakeUnavailable
                 | CompetitionTransactionError::NotFound,

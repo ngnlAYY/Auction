@@ -1,8 +1,8 @@
 //! Admin dashboard 履约、投递和 recovery 水位 section。
 
 use auction_application::operations::{
-    OperationsAlertCollectionOverdueItem, OperationsAlertDeliverySnapshot,
-    OperationsAlertFulfillmentSnapshot, OperationsAlertPolicy,
+    OPERATIONS_ALERT_RECONCILIATION_STALE_AGE, OperationsAlertCollectionOverdueItem,
+    OperationsAlertDeliverySnapshot, OperationsAlertFulfillmentSnapshot, OperationsAlertPolicy,
     OperationsAlertReconciliationSnapshot, OperationsAlertRecoverySnapshot, assess_delivery,
     assess_fulfillment, assess_recovery,
 };
@@ -264,14 +264,23 @@ pub(crate) fn map_reconciliation(
         .worlds
         .iter()
         .any(|world| world.custody_missing_count > 0 || world.solvency_shortfall_credits > 0);
+    // 报告过期时“无差异”不能再当作当前健康：扫描器对同一快照按 24h 阈值发出
+    // ReconciliationStale 信号，这里必须一致降级，避免拿过期报告冒充 ok。
+    let stale = [custody_report_age_seconds, solvency_report_age_seconds].into_iter().any(|age| {
+        u64::try_from(age)
+            .is_ok_and(|age| age >= OPERATIONS_ALERT_RECONCILIATION_STALE_AGE.as_secs())
+    });
+    let status = if drifted {
+        DashboardStatus::Degraded
+    } else if stale {
+        DashboardStatus::Unknown
+    } else {
+        DashboardStatus::Ok
+    };
     AdminDashboardSectionResponse {
-        status: if drifted {
-            DashboardStatus::Degraded.as_str().to_owned()
-        } else {
-            DashboardStatus::Ok.as_str().to_owned()
-        },
+        status: status.as_str().to_owned(),
         observed_at: Some(observed_at.clone()),
-        error_code: None,
+        error_code: (stale && !drifted).then(|| "reconciliation_report_stale".to_owned()),
         data: Some(json!({
             "observed_at": observed_at,
             "custody_report_age_seconds": custody_report_age_seconds,

@@ -9,21 +9,22 @@ use auction_contracts::{
 use axum::{
     Json,
     body::Bytes,
+    extract::rejection::PathRejection,
     extract::{ConnectInfo, Path, State},
     http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
 };
-use uuid::Uuid;
 
-use super::{feature_unavailable, invalid_json, map_error, mutation_boundary};
+use super::{feature_unavailable, invalid_json, invalid_request, map_error, mutation_boundary};
 use crate::mapping::timestamp;
+use crate::query::parse_canonical_uuid;
 use crate::session::{authenticated_admin_mutation, no_store_headers};
 use crate::state::AdminApiState;
 
 pub(crate) async fn check(
     State(state): State<AdminApiState>,
     ConnectInfo(address): ConnectInfo<SocketAddr>,
-    Path(credential_id): Path<Uuid>,
+    path: Result<Path<String>, PathRejection>,
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
@@ -34,6 +35,17 @@ pub(crate) async fn check(
     if let Some(response) = mutation_boundary(&uri) {
         return response;
     }
+    // 路径在认证/限流/Origin/CSRF 之后解析；拒绝百分号编码与非规范/空 UUID，
+    // 保持与严格 Admin 路由一致的 400 信封，而不是让 axum 提前短路成纯文本拒绝。
+    if uri.path().contains('%') {
+        return invalid_request("invalid_credential_id", "凭据 ID 无效");
+    }
+    let Ok(Path(value)) = path else {
+        return invalid_request("invalid_credential_id", "凭据 ID 无效");
+    };
+    let Some(credential_id) = parse_canonical_uuid(&value) else {
+        return invalid_request("invalid_credential_id", "凭据 ID 无效");
+    };
     let input: AdminCredentialCheckRequest = match serde_json::from_slice(&body) {
         Ok(input) => input,
         Err(_) => return invalid_json(),

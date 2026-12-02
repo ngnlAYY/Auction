@@ -7,11 +7,11 @@ use auction_application::consignment::{
 };
 use auction_contracts::{
     ConsignmentDelistReceiptV2, ConsignmentDispositionV2, ConsignmentHoldReceipt,
-    ConsignmentOperationV2, ListingStampV2, ListingStateV2, ListingWorld, QuarantineAction,
-    QuarantineDecisionKind, QuarantineDetail, QuarantineObservation, QuarantineObservationItem,
-    QuarantineObservationItemKind, QuarantineReason, QuarantineRecheckReceipt,
-    QuarantineReleaseOutcome, QuarantineReleaseReceipt, QuarantineReleaseRecord, QuarantineState,
-    QuarantineVersion,
+    ConsignmentOperationV2, ListingStampV2, ListingStateV2, ListingVersion, ListingWorld,
+    QuarantineAction, QuarantineDecisionKind, QuarantineDetail, QuarantineObservation,
+    QuarantineObservationItem, QuarantineObservationItemKind, QuarantineReason,
+    QuarantineRecheckReceipt, QuarantineReleaseOutcome, QuarantineReleaseReceipt,
+    QuarantineReleaseRecord, QuarantineState, QuarantineVersion,
 };
 use auction_domain::SettlementWorld;
 use auction_domain::consignment::ListingState;
@@ -20,7 +20,11 @@ use auction_domain::consignment::deposit::QuarantineReason as DomainQuarantineRe
 use auction_domain::consignment::deposit::ReleaseKind;
 use uuid::Uuid;
 
-use super::super::input;
+/// 服务端投影出的挂单版本；超出 wire 安全整数范围属于不可确认的服务端数据，
+/// 必须按 `OutcomeUnknown` 处理，不能复用输入解析 helper 的“请求无效”语义。
+fn stamp_version(value: u64) -> Result<ListingVersion, ConsignmentError> {
+    i64::try_from(value).ok().and_then(ListingVersion::new).ok_or(ConsignmentError::OutcomeUnknown)
+}
 
 pub(super) fn detail_dto(
     detail: AdminDepositDetail,
@@ -414,18 +418,18 @@ fn stamp_dto(change: ListingStateChange) -> Result<ListingStampV2, ConsignmentEr
     }
     Ok(ListingStampV2 {
         listing_id: change.listing_id,
-        listing_version: input::listing_version(
-            i64::try_from(change.listing_version).map_err(outcome_unknown)?,
-        )?,
+        listing_version: stamp_version(change.listing_version)?,
         state: ListingStateV2::DepositAccepted,
     })
 }
 
 pub(super) fn delist_receipt_dto(
     receipt: OperationsHoldReceipt,
+    expected_listing_id: Uuid,
 ) -> Result<ConsignmentDelistReceiptV2, ConsignmentError> {
     if receipt.schema_version != 2
         || receipt.operation != auction_application::consignment::DepositOperation::AdminDelist
+        || receipt.listing_id != expected_listing_id
     {
         return Err(ConsignmentError::OutcomeUnknown);
     }
@@ -439,9 +443,7 @@ pub(super) fn delist_receipt_dto(
                 operation: ConsignmentOperationV2::AdminDelist,
                 command_id: receipt.command_id.as_uuid(),
                 listing_id: receipt.listing_id,
-                listing_version: input::listing_version(
-                    i64::try_from(receipt.listing_version.value()).map_err(outcome_unknown)?,
-                )?,
+                listing_version: stamp_version(receipt.listing_version.value())?,
                 state: ListingStateV2::Closed,
             })
         }
@@ -455,9 +457,7 @@ pub(super) fn delist_receipt_dto(
                 operation: ConsignmentOperationV2::AdminDelist,
                 command_id: receipt.command_id.as_uuid(),
                 listing_id: receipt.listing_id,
-                listing_version: input::listing_version(
-                    i64::try_from(receipt.listing_version.value()).map_err(outcome_unknown)?,
-                )?,
+                listing_version: stamp_version(receipt.listing_version.value())?,
                 state: ListingStateV2::HeldOffMarket,
                 hold_id,
             })
@@ -468,12 +468,14 @@ pub(super) fn delist_receipt_dto(
 
 pub(super) fn hold_dto(
     receipt: OperationsHoldReceipt,
+    expected_listing_id: Uuid,
 ) -> Result<ConsignmentHoldReceipt, ConsignmentError> {
     if receipt.schema_version != 2
         || receipt.operation
             != auction_application::consignment::DepositOperation::ReleaseOperationsHold
         || receipt.disposition != ReceiptDisposition::HoldReleased
         || receipt.state != ListingState::HeldOffMarket
+        || receipt.listing_id != expected_listing_id
     {
         return Err(ConsignmentError::OutcomeUnknown);
     }
@@ -484,9 +486,7 @@ pub(super) fn hold_dto(
         disposition: ConsignmentDispositionV2::HoldReleased,
         command_id: receipt.command_id.as_uuid(),
         listing_id: receipt.listing_id,
-        listing_version: input::listing_version(
-            i64::try_from(receipt.listing_version.value()).map_err(outcome_unknown)?,
-        )?,
+        listing_version: stamp_version(receipt.listing_version.value())?,
         state: ListingStateV2::HeldOffMarket,
         hold_id,
     })
@@ -520,10 +520,6 @@ pub(super) fn quarantine_version(value: i64) -> Result<u64, ConsignmentError> {
 
 fn unavailable<T>(_error: T) -> ConsignmentError {
     ConsignmentError::Unavailable
-}
-
-fn outcome_unknown<T>(_error: T) -> ConsignmentError {
-    ConsignmentError::OutcomeUnknown
 }
 
 fn invalid_deposit<T>(_error: T) -> ConsignmentError {

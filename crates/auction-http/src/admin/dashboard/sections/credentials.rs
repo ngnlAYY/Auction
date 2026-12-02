@@ -18,8 +18,16 @@ pub(crate) fn map_credentials(
     dashboard_worlds: &[AdminCredentialWorld],
 ) -> AdminDashboardSectionResponse {
     let observed_at = timestamp(snapshot.observed_at);
-    let has_active = snapshot.scopes.iter().any(|scope| scope.active_count > 0);
-    let has_invalid = snapshot.scopes.iter().any(|scope| scope.invalid_count > 0);
+    // 本 section 只报告 MailCookie 可用性；状态也必须只看 MailCookie，否则论坛凭据故障会
+    // 无对应数据地降级，或空 MailCookie 快照反被论坛凭据撑成 ok。
+    let has_active = snapshot
+        .scopes
+        .iter()
+        .any(|scope| scope.kind == AdminCredentialKind::MailCookie && scope.active_count > 0);
+    let has_invalid = snapshot
+        .scopes
+        .iter()
+        .any(|scope| scope.kind == AdminCredentialKind::MailCookie && scope.invalid_count > 0);
     let restart_required = credential_restart_required(&snapshot, process);
     let default_worlds = [AdminCredentialWorld::Main, AdminCredentialWorld::Isekai];
     let availability_worlds =

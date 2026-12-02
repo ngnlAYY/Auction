@@ -80,10 +80,12 @@ pub(crate) fn map_replay_error(error: ApplicationError) -> Response {
         ApplicationError::RealtimeAdmin(
             RealtimeAdminError::AlreadyResolved | RealtimeAdminError::CommandConflict,
         ) => api_error(StatusCode::CONFLICT, "conflict", "实时 failure 已解决").into_response(),
-        ApplicationError::RealtimeAdmin(RealtimeAdminError::ReplayMismatch) => {
-            api_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "服务暂时不可用")
-                .into_response()
-        }
+        ApplicationError::RealtimeAdmin(RealtimeAdminError::ReplayMismatch) => api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            "实时事件与原记录不一致，需数据修复后才能重放",
+        )
+        .into_response(),
         ApplicationError::CapabilityUnavailable(_) | ApplicationError::Repository(_) => {
             replay_unavailable()
         }

@@ -8,6 +8,7 @@ use auction_application::admin::{
     AdminRenameListRequest, AdminRenameRecord, MAX_ADMIN_RENAME_OFFSET, MAX_ADMIN_RENAME_PAGE_SIZE,
 };
 use auction_application::core::ApplicationError;
+use auction_application::core::diagnostics::DiagnosticError;
 use auction_contracts::{
     AdminRenameListResponse, AdminRenamePaginationResponse, AdminRenameResponse, ApiResponse,
 };
@@ -19,7 +20,11 @@ use axum::{
 };
 use uuid::Uuid;
 
-use crate::errors::{query_rejection, storage_unavailable};
+use crate::diagnostics;
+use crate::errors::{
+    CAPABILITY_NOT_PROVIDED, DATABASE_NOT_CONFIGURED, feature_unavailable, query_rejection,
+    storage_unavailable,
+};
 use crate::mapping::timestamp;
 use crate::query::{page_offset, parse_positive_i64, parse_query};
 use crate::session::{
@@ -79,7 +84,8 @@ pub(crate) async fn list(
         return query_rejection().into_response();
     }
     let Some(port) = state.admin_renames() else {
-        return storage_unavailable("改名历史服务暂不可用");
+        // 读取端口依赖数据库；未装配是永久部署缺口，按 Admin 其余读路由返回 501。
+        return feature_unavailable(DATABASE_NOT_CONFIGURED);
     };
     let result = match port.list(request.clone()).await {
         Ok(result) => result,
@@ -109,8 +115,14 @@ fn map_record(record: AdminRenameRecord) -> AdminRenameResponse {
     }
 }
 
-fn map_error(_error: ApplicationError) -> Response {
-    storage_unavailable("改名历史服务暂不可用")
+fn map_error(error: ApplicationError) -> Response {
+    let diagnostic_kind = DiagnosticError::diagnostic_kind(&error);
+    let body = || match error {
+        ApplicationError::CapabilityUnavailable(_) => feature_unavailable(CAPABILITY_NOT_PROVIDED),
+        _ => storage_unavailable("改名历史服务暂不可用"),
+    };
+    let response = body();
+    diagnostics::mapped_response("admin_renames", "respond_list_failure", diagnostic_kind, response)
 }
 
 #[cfg(test)]

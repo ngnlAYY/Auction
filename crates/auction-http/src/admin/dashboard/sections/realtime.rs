@@ -1,6 +1,6 @@
 //! Admin dashboard 实时通道积压与失败 section。
 
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError, SafeErrorKind};
 use auction_application::realtime::RealtimeAdminPort;
 use auction_contracts::AdminDashboardSectionResponse;
 use auction_observability::DashboardStatus;
@@ -21,6 +21,12 @@ pub(crate) async fn load_realtime_section(
         );
     })?;
     if !snapshot.validate() {
+        diagnostics::warn(
+            "admin_dashboard",
+            "validate_realtime",
+            SafeErrorKind::DEPENDENCY_MISMATCH,
+            DiagnosticContext::default(),
+        );
         return Err(());
     }
 

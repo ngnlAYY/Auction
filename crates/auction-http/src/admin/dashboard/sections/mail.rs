@@ -36,8 +36,11 @@ pub(crate) fn map_mail_section(
             || snapshot.pollers.iter().any(|poller| {
                 !configured_mailbox_keys.iter().any(|key| key == &poller.mailbox_key)
             }));
-    let error_code = if snapshot.pollers.is_empty() || scope_mismatch {
+    let error_code = if snapshot.pollers.is_empty() {
         Some("no_pollers")
+    } else if scope_mismatch {
+        // 轮询器存在但与配置 scope 不一致，与“没有轮询器”是不同故障，便于运维定位。
+        Some("mailbox_scope_mismatch")
     } else if snapshot.pollers.iter().any(|poller| poller.paused) {
         Some("polling_paused")
     } else if snapshot.pollers.iter().any(|poller| poller.consecutive_failures > 0) {
@@ -52,7 +55,7 @@ pub(crate) fn map_mail_section(
             DashboardStatus::Ok.as_str().to_owned()
         },
         observed_at: Some(timestamp(snapshot.observed_at)),
-        error_code: None,
+        error_code: error_code.map(str::to_owned),
         data: Some(json!({
             "observed_at": timestamp(snapshot.observed_at),
             "pollers": snapshot.pollers.iter().map(|poller| json!({

@@ -45,79 +45,11 @@ pub(crate) fn invalid_request(code: &'static str, message: &'static str) -> Resp
 pub(crate) fn map_error(error: ApplicationError) -> Response {
     let diagnostic_kind = DiagnosticError::diagnostic_kind(&error);
     let body = || match error {
-        ApplicationError::AdminCredential(AdminCredentialError::InvalidRequest) => {
-            invalid_request("invalid_credential_request", "凭据管理参数无效")
-        }
-        ApplicationError::AdminCredential(AdminCredentialError::InvalidCookie) => {
-            invalid_request("invalid_credential_secret", "Cookie 认证字段无效")
-        }
-        ApplicationError::AdminCredential(AdminCredentialError::LoginRejected) => api_error(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "credential_login_rejected",
-            "论坛拒绝账号密码登录",
-        )
-        .into_response(),
-        ApplicationError::AdminCredential(AdminCredentialError::LoginChallenge) => api_error(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "credential_login_challenge",
-            "请在论坛浏览器完成验证后手动导入 Cookie",
-        )
-        .into_response(),
-        ApplicationError::AdminCredential(AdminCredentialError::LoginUnavailable) => api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "credential_login_unavailable",
-            "论坛登录暂不可用",
-        )
-        .into_response(),
-        ApplicationError::AdminCredential(AdminCredentialError::LoginBusy) => (
-            [(axum::http::header::RETRY_AFTER, "30")],
-            api_error(
-                StatusCode::TOO_MANY_REQUESTS,
-                "credential_login_busy",
-                "论坛登录繁忙，请稍后重试",
-            ),
-        )
-            .into_response(),
-        ApplicationError::AdminCredential(AdminCredentialError::NotFound) => {
-            not_found_error().into_response()
-        }
-        ApplicationError::AdminCredential(AdminCredentialError::Conflict)
-        | ApplicationError::AdminCredential(AdminCredentialError::CommandConflict) => api_error(
-            StatusCode::CONFLICT,
-            "credential_conflict",
-            "同类 active Cookie、凭据标签、指纹或命令负载与当前记录冲突",
-        )
-        .into_response(),
-        ApplicationError::AdminCredential(AdminCredentialError::VersionConflict { .. }) => {
-            api_error(
-                StatusCode::CONFLICT,
-                "stale_credential_state",
-                "凭据状态版本已变化，请重新读取后再提交",
-            )
-            .into_response()
-        }
-        ApplicationError::AdminCredential(AdminCredentialError::CheckBusy) => (
-            [(axum::http::header::RETRY_AFTER, "2")],
-            api_error(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "Cookie 校验繁忙，请稍后重试"),
-        )
-            .into_response(),
-        ApplicationError::AdminCredential(AdminCredentialError::CheckUnavailable) => api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "credential_check_unavailable",
-            "Cookie 校验暂不可用",
-        )
-        .into_response(),
+        ApplicationError::AdminCredential(error) => credential_error(error),
+        // 序列化失败是确定性内部错误，不能报告为可重试的依赖不可用而诱导客户端重试。
+        ApplicationError::Serialization(_) => internal_error(),
         ApplicationError::CapabilityUnavailable(_) => {
             crate::errors::feature_unavailable(CAPABILITY_NOT_PROVIDED)
-        }
-        ApplicationError::AdminCredential(AdminCredentialError::CryptoUnavailable) => api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "credential_crypto_unavailable",
-            "凭据加密能力暂不可用",
-        )
-        .into_response(),
-        ApplicationError::AdminCredential(AdminCredentialError::StoredResultCorrupt) => {
-            internal_error()
         }
         _ => storage_unavailable("凭据管理服务暂不可用"),
     };
@@ -128,4 +60,71 @@ pub(crate) fn map_error(error: ApplicationError) -> Response {
         diagnostic_kind,
         response,
     )
+}
+
+/// 凭据错误闭集的穷尽映射；新增变体必须在这里显式分类，不能静默落到依赖不可用的 503。
+fn credential_error(error: AdminCredentialError) -> Response {
+    match error {
+        AdminCredentialError::InvalidRequest => {
+            invalid_request("invalid_credential_request", "凭据管理参数无效")
+        }
+        AdminCredentialError::InvalidCookie => {
+            invalid_request("invalid_credential_secret", "Cookie 认证字段无效")
+        }
+        AdminCredentialError::LoginRejected => api_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "credential_login_rejected",
+            "论坛拒绝账号密码登录",
+        )
+        .into_response(),
+        AdminCredentialError::LoginChallenge => api_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "credential_login_challenge",
+            "请在论坛浏览器完成验证后手动导入 Cookie",
+        )
+        .into_response(),
+        AdminCredentialError::LoginUnavailable => api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "credential_login_unavailable",
+            "论坛登录暂不可用",
+        )
+        .into_response(),
+        AdminCredentialError::LoginBusy => (
+            [(axum::http::header::RETRY_AFTER, "30")],
+            api_error(
+                StatusCode::TOO_MANY_REQUESTS,
+                "credential_login_busy",
+                "论坛登录繁忙，请稍后重试",
+            ),
+        )
+            .into_response(),
+        AdminCredentialError::NotFound => not_found_error().into_response(),
+        AdminCredentialError::Conflict | AdminCredentialError::CommandConflict => api_error(
+            StatusCode::CONFLICT,
+            "credential_conflict",
+            "同类 active Cookie、凭据标签、指纹或命令负载与当前记录冲突",
+        )
+        .into_response(),
+        AdminCredentialError::VersionConflict { .. } => api_error(
+            StatusCode::CONFLICT,
+            "stale_credential_state",
+            "凭据状态版本已变化，请重新读取后再提交",
+        )
+        .into_response(),
+        AdminCredentialError::CheckBusy => (
+            [(axum::http::header::RETRY_AFTER, "2")],
+            api_error(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "Cookie 校验繁忙，请稍后重试"),
+        )
+            .into_response(),
+        AdminCredentialError::CheckUnavailable => api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "credential_check_unavailable",
+            "Cookie 校验暂不可用",
+        )
+        .into_response(),
+        // 加密能力是配置/能力问题：本尝试在写入前就已失败，按 501 让浏览器把命令当作本次
+        // 尝试收口，而不是留在 pending 状态对永久错配的密钥反复重提。
+        AdminCredentialError::CryptoUnavailable => feature_unavailable(),
+        AdminCredentialError::StoredResultCorrupt => internal_error(),
+    }
 }

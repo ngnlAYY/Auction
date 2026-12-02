@@ -127,27 +127,23 @@ pub(super) fn deposit_target(
     if uri.query().is_some_and(|query| !query.is_empty()) {
         return Err(ConsignmentError::InvalidDepositRequest);
     }
-    deposit_path(path)
+    deposit_path(uri, path)
 }
 
-/// 隔离详情同样拒绝百分号编码，避免绕过路径规范化。
+/// 隔离详情同样拒绝百分号编码，避免同一资源出现多种非规范 URI 表示。
+/// 必须检查原始路径：axum 交给 handler 的 `Path` 已百分号解码，单层编码的十六进制
+/// （如 `%63`）在解码后会通过规范 UUID 校验，只查解码值只能挡住 `%25`。
 pub(super) fn deposit_path(
+    uri: &Uri,
     path: Result<Path<String>, PathRejection>,
 ) -> Result<Uuid, ConsignmentError> {
+    if uri.path().contains('%') {
+        return Err(ConsignmentError::InvalidDepositRequest);
+    }
     let Ok(Path(value)) = path else {
         return Err(ConsignmentError::InvalidDepositRequest);
     };
-    if value.contains('%') {
-        return Err(ConsignmentError::InvalidDepositRequest);
-    }
     parse_canonical_uuid(&value).ok_or(ConsignmentError::InvalidDepositRequest)
-}
-
-/// v2 回执中的安全整数版本。
-pub(super) fn listing_version(
-    value: i64,
-) -> Result<auction_contracts::ListingVersion, ConsignmentError> {
-    auction_contracts::ListingVersion::new(value).ok_or(ConsignmentError::InvalidDepositRequest)
 }
 
 /// 送进应用命令的领域版本。

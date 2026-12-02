@@ -344,7 +344,7 @@ GET 的既有 `restart_required` 仍为 `false`；PUT 和预校验沿用既有�
 
 投递与准入来自同一只读快照，命令在提交时重新校验实际参数、正数 fence 和持久状态。预检退役的通知以已写入的退役原因判定，即使旧收件名重新出现也禁止重排。恢复关联投递按恢复 owner 的同一重排谓词预览和提交。投递有关联履约时，重排只接受履约 `failed` 或 `manual_reconcile`，对账判成功或判失败只接受 `manual_reconcile`。普通对账终态需要当前 fence 的发送时间，发送前邮件处置冲突可按原形状判失败。恢复准入、履约状态和发送时间的提交拒绝返回 `409 stale_delivery_state`。确认处置按当前 fence 的 `resolves_alert` 事实判定。人工 Sent 证明使用独立的证据预览。Admin 从关联邮件发起操作时，按关联投递 ID 读取同一详情投影并核对 fence。
 
-投递行可安全展示但完整命令快照无法读取时，详情继续返回状态、尝试、证据与处置历史。释放、重排与对账在预览和锁内提交共用完整快照校验，阻断码均为 `delivery_command_snapshot_unreadable`，提交返回 409。确认已处置独立判断当前 fence 与无资产影响资格。
+投递行可安全展示但完整命令快照无法读取时，详情继续返回状态、尝试、证据与处置历史。释放、重排、对账与人工 Sent 证明在预览和锁内提交共用完整快照校验，阻断码均为 `delivery_command_snapshot_unreadable`，提交返回 409。确认已处置独立判断当前 fence 与无资产影响资格。
 
 携带登录 key 的 `mail_intake` 回信（`register_key`、`rekey_key`）发现收件角色已换绑时按 v0.1.8 已支持的 `failed` 形状收口。围栏前的 `failure_code` 为 `invalid_payload`，进入围栏后为 `preflight_blocked` 并保留真实的 `sending_at`。释放或重排时实时复核绑定，不匹配返回 `409 delivery_recipient_renamed`。已有投递、证据与命令账本保持原样。符合无资金和资产影响条件的失败可以确认已处置。
 

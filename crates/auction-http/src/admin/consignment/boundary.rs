@@ -17,8 +17,21 @@ pub(super) fn ok(
     message: &'static str,
     data: impl Serialize,
 ) -> Result<Response, ConsignmentError> {
+    encode_ok(message, data).map_err(|()| ConsignmentError::Unavailable)
+}
+
+/// 已提交变更后的回执；编码失败说明写结果无法确认，只能按 `OutcomeUnknown` 报告，
+/// 不能伪装成“未生效”的可重试依赖异常而诱导客户端换新命令重试。
+pub(super) fn receipt_ok(
+    message: &'static str,
+    data: impl Serialize,
+) -> Result<Response, ConsignmentError> {
+    encode_ok(message, data).map_err(|()| ConsignmentError::OutcomeUnknown)
+}
+
+fn encode_ok(message: &'static str, data: impl Serialize) -> Result<Response, ()> {
     let Ok(bytes) = serde_json::to_vec(&ApiResponse::ok(message, data)) else {
-        return Err(ConsignmentError::Unavailable);
+        return Err(());
     };
     Ok(([(header::CONTENT_TYPE, "application/json")], bytes).into_response())
 }

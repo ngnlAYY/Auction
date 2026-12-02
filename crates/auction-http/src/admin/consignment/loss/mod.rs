@@ -12,6 +12,7 @@ use auction_application::consignment::{
     ConfirmPositionLossInput, ConsignmentError, ListingBusinessRejection, LossCaseAdminService,
     PositionLossConfirmService, RecordLossOutcomeInput, RecordLossProofInput,
 };
+use auction_application::core::diagnostics::DiagnosticContext;
 use auction_contracts::{
     ConfirmPositionLossRequest, RecordLossCaseOutcomeRequest, RecordLossProofRequest,
 };
@@ -24,8 +25,9 @@ use axum::response::Response;
 use axum::{Router, middleware};
 
 use super::AdminConsignmentState;
-use super::boundary::{deposit_error as error, ok};
+use super::boundary::{deposit_error as error, ok, receipt_ok};
 use super::input::deposit_write;
+use crate::diagnostics;
 use crate::middleware::boundary::request_id;
 use crate::middleware::method_strict;
 use crate::middleware::response_cache;
@@ -103,7 +105,17 @@ async fn detail<S: AdminLossState>(
     let result = match tokio::time::timeout(READ_TIMEOUT, service.case(position_id)).await {
         Ok(Ok(Some(record))) => mapping::case_dto(record, position_id),
         Ok(Ok(None)) => Err(ListingBusinessRejection::ListingNotFound.into()),
-        _ => Err(ConsignmentError::Unavailable),
+        // 端口返回的错误（含 OutcomeUnknown）必须保留原分类；只有读取超时才是依赖不可用。
+        Ok(Err(failure)) => Err(failure),
+        Err(elapsed) => {
+            diagnostics::warn(
+                "admin_consignment",
+                "loss_case_timeout",
+                diagnostics::timeout_kind(&elapsed),
+                DiagnosticContext::default(),
+            );
+            Err(ConsignmentError::Unavailable)
+        }
     };
     result
         .and_then(|case| ok("损失案件已加载", case))
@@ -153,7 +165,7 @@ async fn record_outcome<S: AdminLossState>(
     });
     let result = match tokio::time::timeout(WRITE_TIMEOUT, command).await {
         Ok(Ok(receipt)) => mapping::receipt_dto(receipt, &request)
-            .and_then(|receipt| ok("损失案件人工结果已记录", receipt)),
+            .and_then(|receipt| receipt_ok("损失案件人工结果已记录", receipt)),
         Ok(Err(failure)) => Err(failure),
         Err(elapsed) => Err(timeout_error(elapsed)),
     };
@@ -198,7 +210,7 @@ async fn record_proof<S: AdminLossState>(
     });
     let result = match tokio::time::timeout(WRITE_TIMEOUT, command).await {
         Ok(Ok(receipt)) => mapping::proof_receipt_dto(receipt, request.command_id, position_id)
-            .and_then(|receipt| ok("灭失证据已记录", receipt)),
+            .and_then(|receipt| receipt_ok("灭失证据已记录", receipt)),
         Ok(Err(failure)) => Err(failure),
         Err(elapsed) => Err(timeout_error(elapsed)),
     };
@@ -246,7 +258,7 @@ async fn confirm_loss<S: AdminLossState>(
     });
     let result = match tokio::time::timeout(WRITE_TIMEOUT, command).await {
         Ok(Ok(receipt)) => mapping::confirm_receipt_dto(receipt, &request, position_id)
-            .and_then(|receipt| ok("代管件灭失已确认", receipt)),
+            .and_then(|receipt| receipt_ok("代管件灭失已确认", receipt)),
         Ok(Err(failure)) => Err(failure),
         Err(elapsed) => Err(timeout_error(elapsed)),
     };

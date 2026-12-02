@@ -4,7 +4,7 @@
 
 use std::{net::SocketAddr, time::Duration};
 
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError, SafeErrorKind};
 use auction_application::mail_templates::{
     MailTemplateCommand, MailTemplateEvent, MailTemplateOperation, MailTemplateSet,
     MailTemplateStoreError,
@@ -70,6 +70,16 @@ pub(crate) async fn list(
             );
         }
     };
+    // 读取路径与刷新服务同口径：损坏的历史事实不能让浏览器把非法正文当成当前模板。
+    if let Some(cause) = events.iter().find_map(|event| event.validate().err()) {
+        diagnostics::warn(
+            "admin_mail_templates",
+            "validate_templates",
+            cause.diagnostic_kind(),
+            DiagnosticContext::default(),
+        );
+        return error(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "邮件模板读取失败");
+    }
     let defaults = MailTemplateSet::default();
     let templates = MailTemplateSet::KEYS
         .into_iter()
@@ -118,6 +128,13 @@ pub(crate) async fn update(
             let Some(key) =
                 MailTemplateSet::KEYS.into_iter().find(|key| *key == event.template_key)
             else {
+                // 提交已落库；键不在本版闭集说明账本与程序不一致，必须留痕便于对账。
+                diagnostics::warn(
+                    "admin_mail_templates",
+                    "committed_template_key_unmapped",
+                    SafeErrorKind::DOMAIN_REJECTED,
+                    DiagnosticContext { command_id: Some(event.command_id), ..Default::default() },
+                );
                 return internal_error();
             };
             (

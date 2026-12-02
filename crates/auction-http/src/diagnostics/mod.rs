@@ -29,6 +29,11 @@ pub(crate) fn connection_kind<T: ?Sized>(_cause: &T) -> SafeErrorKind {
     SafeErrorKind::REMOTE_TRANSPORT_ERROR
 }
 
+/// 读端口失败只记仓储类别；原错误可能携带业务细节，不读取也不格式化。
+pub(crate) fn repository_kind<T: ?Sized>(_cause: &T) -> SafeErrorKind {
+    SafeErrorKind::REPOSITORY_FAILED
+}
+
 pub(crate) fn join_kind(_cause: &tokio::task::JoinError) -> SafeErrorKind {
     SafeErrorKind::TASK_JOIN
 }

@@ -5,7 +5,7 @@
 
 use std::net::SocketAddr;
 
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError, SafeErrorKind};
 use auction_application::delivery::DeliveryAdminListRequest;
 use auction_contracts::{AdminDeliveryListResponse, AdminDeliveryPaginationResponse, ApiResponse};
 use axum::{
@@ -137,11 +137,20 @@ pub(crate) async fn list(
             return internal_error();
         }
     };
+    // total 与 entries 来自同一读快照，期望行数就是 clamp(total - offset, 0, page_size)；
+    // 只检查 entry_count > page_size 会放过“total 声称更多行但当前页过短”的不一致。
+    let expected_count = page_result.total.saturating_sub(offset).clamp(0, page_size);
     if page_result.limit != page_size
         || page_result.offset != offset
         || page_result.total < 0
-        || entry_count > page_size
+        || entry_count != expected_count
     {
+        diagnostics::error(
+            "admin_delivery",
+            "pagination_mismatch",
+            SafeErrorKind::DEPENDENCY_MISMATCH,
+            DiagnosticContext::default(),
+        );
         return internal_error();
     }
     let deliveries = page_result.entries.into_iter().map(map_snapshot).collect();

@@ -25,7 +25,7 @@ use uuid::Uuid;
 use super::{feature_unavailable, map_sent_proof_preview, map_sent_proof_result};
 use crate::errors::{CAPABILITY_NOT_PROVIDED, api_error, invalid_query};
 use crate::query::parse_query;
-use crate::session::{authenticated_admin_mutation, no_store_headers};
+use crate::session::{authenticated_admin_mutation, internal_error, no_store_headers};
 use crate::state::AdminApiState;
 
 /// 只读预览：返回闭集 blockers，不写入任何事实。
@@ -56,6 +56,11 @@ pub(crate) async fn preview(
     let Ok(evidence) = manual_evidence(input.evidence) else {
         return invalid_evidence();
     };
+    // 与 confirm 的 command.validate() 对齐：非法证据在边界就返回 400，
+    // 而不是下沉到应用层后映射成 409 sent_proof_rejected。
+    if evidence.validate().is_err() {
+        return invalid_evidence();
+    }
     let Some(service) = state.delivery_sent_proof() else {
         return feature_unavailable();
     };
@@ -210,6 +215,19 @@ fn map_sent_proof_error(error: ApplicationError) -> Response {
             "人工 Sent 证明与冻结身份或当前状态不匹配",
         )
         .into_response(),
+        // 持久化结果损坏是确定性内部错误，不能报成可重试的依赖不可用；命令记录不可读沿用
+        // 交付管理边界的冲突分类，避免客户端无限重试。
+        ApplicationError::DeliveryAdmin(DeliveryAdminError::StoredResultCorrupt) => {
+            internal_error()
+        }
+        ApplicationError::DeliveryAdmin(DeliveryAdminError::CommandSnapshotUnreadable) => {
+            api_error(
+                StatusCode::CONFLICT,
+                "delivery_command_snapshot_unreadable",
+                "这条投递的命令记录无法读取，不能执行该动作",
+            )
+            .into_response()
+        }
         _ => {
             api_error(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable", "服务暂时不可用")
                 .into_response()

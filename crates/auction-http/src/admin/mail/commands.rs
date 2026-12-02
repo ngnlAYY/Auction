@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 
 use auction_application::admin::{AdminMailPollingCommand, admin_mail_aggregate_id};
 use auction_application::core::RequestHash;
-use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
+use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError, SafeErrorKind};
 use auction_contracts::{AdminMailPollingRequest, AdminMailStateResponse, ApiResponse};
 use auction_domain::CommandId;
 use axum::{
@@ -89,6 +89,13 @@ pub(crate) async fn set_paused(
         || result.paused != input.paused
         || result.state_version != expected_state_version
     {
+        // 此时暂停/恢复与命令账本已提交；不能静默 500，记录安全分类便于对账。
+        diagnostics::error(
+            "admin_mail",
+            "pause_result_mismatch",
+            SafeErrorKind::DOMAIN_REJECTED,
+            DiagnosticContext::default(),
+        );
         return internal_error();
     }
     (
