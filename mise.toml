@@ -27,7 +27,7 @@ sccache = "0.20.1"
 # binaryen 的发布 tag 形如 version_129，提供 wasm-opt。
 "github:WebAssembly/binaryen" = { version = "133", version_prefix = "version_" }
 # esbuild 直接取 npm 上的原生二进制包，运行时不需要 Node。
-"http:esbuild" = { version = "0.27.3", url = "https://registry.npmjs.org/@esbuild/{{ os() }}-{{ arch() }}/-/{os()}-{arch()}-{{ version }}.tgz", bin_path = "package/bin" ,version_list_url = "https://api.github.com/repos/evanw/esbuild/tags"}
+"http:esbuild" = { version = "0.27.3", url = "https://registry.npmjs.org/@esbuild/{{ os() }}-{{ arch() }}/-/{{ os() }}-{{ arch() }}-{{ version }}.tgz", bin_path = "package/bin", version_list_url = "https://api.github.com/repos/evanw/esbuild/tags" }
 
 # ---- 验证 ----
 
