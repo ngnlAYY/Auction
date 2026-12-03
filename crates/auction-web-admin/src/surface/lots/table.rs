@@ -1,6 +1,7 @@
 //! Admin lot 表格和页面级分页编排。
 
 use std::cmp::Ordering;
+use std::rc::Rc;
 
 use auction_web_shared::t;
 use auction_web_shared::{AsyncState, AsyncStateKind};
@@ -18,7 +19,7 @@ use crate::surface::pagination::{AdminPager as Pager, AdminPagination};
 
 #[component]
 pub(super) fn AdminLotTable(
-    page: AdminLotPage,
+    page: Rc<AdminLotPage>,
     pagination: AdminPagination,
     edits_ready: bool,
     /// 当前排序列（空串 = 服务端原始顺序）与方向；变更经 `on_sort_change` 由页面写回 URL。
@@ -34,8 +35,16 @@ pub(super) fn AdminLotTable(
     let selected_lot = use_signal(|| None::<(String, String)>);
     let allow_lot_update = page.auction.status == "draft";
     let is_empty = page.lots.is_empty();
-    let mut lots = page.lots;
-    sort_lots(&mut lots, &sort, direction);
+    // 缓存当前页拍品的 Rc 切片与排序结果，开关改价/撤回弹窗时不再克隆 serde_json::Value 属性树和重新排序。
+    let shared_lots = use_memo(use_reactive((&page,), |(page,)| {
+        page.lots.iter().cloned().map(Rc::new).collect::<Vec<_>>()
+    }));
+    let sorted_lots = use_memo(use_reactive((&sort, &direction), move |(sort, direction)| {
+        let mut lots = shared_lots();
+        sort_lots(&mut lots, &sort, direction);
+        lots
+    }));
+    let lots = sorted_lots();
 
     // 选中的拍品只保留在当前渲染的页内，翻页后不再展示旧页的代理历史。
     let selected_visible =
@@ -53,7 +62,7 @@ pub(super) fn AdminLotTable(
                 if matches!(page.auction.status.as_str(), "draft" | "preview")
                     && page.capabilities.manual_intake
                 {
-                    for world_id in [page.auction.world_id] {
+                    for world_id in [page.auction.world_id.clone()] {
                         AdminIntakeForm {
                             key: "{world_id}",
                             world_id,
@@ -143,7 +152,7 @@ pub(super) fn AdminLotTable(
 }
 
 /// 对当前页 lot 行排序；`column` 为空或不在允许集合时保持服务端原始顺序。
-fn sort_lots(lots: &mut [AdminLot], column: &str, direction: SortDirection) {
+fn sort_lots(lots: &mut [Rc<AdminLot>], column: &str, direction: SortDirection) {
     sort_rows(lots, column, direction, |left, right, column| match column {
         "code" => left.lot_number.cmp(&right.lot_number),
         "status" => left.status.cmp(&right.status),

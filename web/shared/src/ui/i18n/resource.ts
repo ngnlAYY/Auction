@@ -9,6 +9,25 @@ import { err, ok, type Result } from "../../result";
 import type { LocaleCatalog, LocaleCode, LocaleSource } from "./catalog";
 
 const MESSAGE_LINE = /^([A-Za-z][A-Za-z0-9_-]*)( *)=( *)(.+)$/;
+const MAX_CACHED_DEFAULT_RESOURCES = 4;
+const DEFAULT_RESOURCE_CACHE = new Map<string, Result<FluentResource, string>>();
+
+function parseCachedDefaultFluentResource(defaultFtl: string): Result<FluentResource, string> {
+  const cached = DEFAULT_RESOURCE_CACHE.get(defaultFtl);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const parsed = parseFluentResource(defaultFtl);
+  // FluentResource 只读且不随 FluentBundle.addResource 被修改；小上限缓存避免非默认语言启动与切换语言重复解析整份默认译文。
+  if (DEFAULT_RESOURCE_CACHE.size >= MAX_CACHED_DEFAULT_RESOURCES) {
+    const oldest = DEFAULT_RESOURCE_CACHE.keys().next().value;
+    if (oldest !== undefined) {
+      DEFAULT_RESOURCE_CACHE.delete(oldest);
+    }
+  }
+  DEFAULT_RESOURCE_CACHE.set(defaultFtl, parsed);
+  return parsed;
+}
 
 /**
  * 由默认 FTL 与可选目标语言 FTL 构造 bundle；目标缺键时回退默认语言。
@@ -24,7 +43,7 @@ export function buildBundle(
   targetFtl: string | null,
 ): Result<FluentBundle, string> {
   try {
-    const defaultResource = parseFluentResource(defaultFtl);
+    const defaultResource = parseCachedDefaultFluentResource(defaultFtl);
     if (!defaultResource.ok) {
       return err(defaultResource.error);
     }

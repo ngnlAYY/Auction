@@ -320,7 +320,7 @@ mod tests {
             if let Some(lot) = snapshot {
                 table { tbody {
                     AdminLotRow {
-                        lot: lot.as_ref().clone(), selected_lot, notice,
+                        lot, selected_lot, notice,
                         allow_lot_update: true, edits_ready: read.is_ready(), draft,
                     }
                 } }

@@ -78,14 +78,23 @@ export function useCatalogDetailEntry(
   const currentLotId = createValueMemo(() => row().lotId);
   // 行是抽屉快照的唯一写入方：打开中的抽屉随实时价格、领先者与出价资格更新，
   // 抽屉自身不订阅目录、不重算资格，因此不会停在点击瞬间的旧价格上。
-  const dependency = createValueMemo(() => ({
-    row: row(),
-    bid: bid(),
-    watchable: watchable(),
-  }));
+  // 仅当抽屉确实打开在本行拍品上时才订阅行与资格投影，避免闭合的 200 行随每次竞价做全字段深比较。
+  const detailMatchesRow = createValueMemo(() => detail()?.row.lotId === currentLotId());
+  const dependency = createValueMemo(() =>
+    detailMatchesRow()
+      ? {
+          row: row(),
+          bid: bid(),
+          watchable: watchable(),
+        }
+      : null,
+  );
   createEffect(
     () => dependency(),
     (current) => {
+      if (current === null) {
+        return;
+      }
       const openInput = detail.peek();
       if (openInput === null || openInput.row.lotId !== current.row.lotId) {
         return;

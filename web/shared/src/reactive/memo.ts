@@ -8,3 +8,8 @@ import { structuralEquals } from "./equality";
 export function createValueMemo<T>(compute: () => T): Accessor<T> {
   return createMemo(compute, { equals: structuralEquals });
 }
+
+/** 创建按引用相等（`Object.is`）去重的派生值；适合已稳定引用或大列表快照，避免全树深比较。 */
+export function createRefMemo<T>(compute: () => T): Accessor<T> {
+  return createMemo(compute);
+}

@@ -22,7 +22,7 @@ use crate::surface::{PublicPager, presentation};
 
 #[component]
 pub(crate) fn CatalogTable(
-    rows: Rc<Vec<CatalogRow>>,
+    rows: Rc<Vec<Rc<CatalogRow>>>,
     projection_kind: String,
     auction_status: String,
     category_counts: BTreeMap<String, i64>,
@@ -133,7 +133,7 @@ pub(crate) fn CatalogTable(
 }
 #[component]
 pub(crate) fn LiveCatalogTable(
-    rows: Rc<Vec<CatalogRow>>,
+    rows: Rc<Vec<Rc<CatalogRow>>>,
     indices: Vec<usize>,
     visibility: CatalogVisibility,
     show_commands: bool,
@@ -177,9 +177,9 @@ pub(crate) fn LiveCatalogTable(
                 tbody {
                     for index in indices {
                         LiveCatalogRow {
-                            // 以 lot_id 作为稳定 key，避免刷新后行状态错位绑定到别的 lot。
+                            // 以 lot_id 作为稳定 key，共享 Rc 避免刷新时克隆全部 200 行的堆字符串。
                             key: "{rows[index].lot_id}",
-                            row: rows[index].clone(),
+                            row: Rc::clone(&rows[index]),
                             visibility,
                             show_commands,
                             can_bid,
@@ -198,7 +198,7 @@ pub(crate) fn LiveCatalogTable(
 
 #[component]
 pub(crate) fn PreviewCatalogTable(
-    rows: Rc<Vec<CatalogRow>>,
+    rows: Rc<Vec<Rc<CatalogRow>>>,
     indices: Vec<usize>,
     visibility: CatalogVisibility,
 ) -> Element {
@@ -229,7 +229,7 @@ pub(crate) fn PreviewCatalogTable(
                         // 以 lot_id 作为稳定 key，避免刷新后行状态错位绑定到别的 lot。
                         PreviewCatalogRow {
                             key: "{rows[index].lot_id}",
-                            row: rows[index].clone(),
+                            row: Rc::clone(&rows[index]),
                             visibility,
                         }
                     }
@@ -251,7 +251,7 @@ fn LiveRowCountdown(remaining: String) -> Element {
 
 #[component]
 pub(crate) fn LiveCatalogRow(
-    row: CatalogRow,
+    row: Rc<CatalogRow>,
     visibility: CatalogVisibility,
     show_commands: bool,
     can_bid: bool,
@@ -319,7 +319,7 @@ pub(crate) fn LiveCatalogRow(
                     game_equipment_url: row.game_equipment_url.clone(),
                 }
             }
-            CatalogEquipmentCells { row: row.clone(), visibility }
+            CatalogEquipmentCells { row: Rc::clone(&row), visibility }
             td {
                 hidden: !visibility.contains(CatalogColumn::Price),
                 class: "public-auction-catalog__amount public-auction-catalog__number",
@@ -396,7 +396,7 @@ pub(crate) fn LiveCatalogRow(
                             icon_only: true,
                         }
                     } else {
-                        CatalogRecoveryEntry { row: row.clone() }
+                        CatalogRecoveryEntry { row: Rc::clone(&row) }
                     }
                 }
             }

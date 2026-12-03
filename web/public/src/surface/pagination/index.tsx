@@ -12,31 +12,17 @@ import { Show } from "solid-js";
 import { type PublicBoardQuery, readPublicQuery } from "../query";
 import { currentBrowserSearch, publicQueryPage } from "../query/location";
 import { MAX_PUBLIC_PAGE_OFFSET, publicOffsetLastPage } from "./bounds";
+import { acceptedPublicPageSize, normalizePublicPageSize, PUBLIC_PAGE_SIZES } from "./constants";
 import { updatePublicQueryPairs, writePublicQueryPatch } from "./location";
 import { savePublicPageSize } from "./preferences";
 
+export {
+  acceptedPublicPageSize,
+  DEFAULT_PAGE_SIZE,
+  normalizePublicPageSize,
+  PUBLIC_PAGE_SIZES,
+} from "./constants";
 export { parsePublicPageSize, storedPublicPageSize } from "./preferences";
-
-export const DEFAULT_PAGE_SIZE = 20;
-export const PUBLIC_PAGE_SIZES = [10, 20, 50, 100] as const;
-
-// 预设与默认值都必须是后端接受的页长，否则选择预设就会得到 400。
-if (DEFAULT_PAGE_SIZE < 1 || DEFAULT_PAGE_SIZE > MAX_PUBLIC_PAGE_SIZE) {
-  throw new Error("Public 默认页长超出契约范围");
-}
-if (PUBLIC_PAGE_SIZES[3] > MAX_PUBLIC_PAGE_SIZE) {
-  throw new Error("Public 分页预设超出契约上限");
-}
-
-/** 每页数量只接受 1 到契约上限；超出的页长后端一律拒绝，不能写进 URL、偏好或请求。 */
-export function acceptedPublicPageSize(size: number): number | null {
-  return Number.isInteger(size) && size >= 1 && size <= MAX_PUBLIC_PAGE_SIZE ? size : null;
-}
-
-/** 非法或超过上限的数量回退默认值，不截断成上限。 */
-export function normalizePublicPageSize(size: number): number {
-  return acceptedPublicPageSize(size) ?? DEFAULT_PAGE_SIZE;
-}
 
 /** 切换数量与回到首页作为一次 URL 更新，保留世界、场次和筛选条件。 */
 export function updatePublicPageSize(state: Cell<PublicBoardQuery>, size: number): boolean {

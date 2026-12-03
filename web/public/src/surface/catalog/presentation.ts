@@ -19,7 +19,29 @@ import {
 } from "../query";
 import { rustTrim } from "../query/text";
 
-const UTF8_ENCODER = new TextEncoder();
+/** 把公开键、规范大类名或其全小写形式归一为公开键；其余分类归入 `other`。 */
+export function catalogCategoryKey(category: string): string {
+  for (const [key, name] of EQUIPMENT_CATEGORY_CODES) {
+    if (key === category || name === category || asciiLowercaseMatches(name, category)) {
+      return key;
+    }
+  }
+  return "other";
+}
+
+function asciiLowercaseMatches(asciiName: string, input: string): boolean {
+  if (asciiName.length !== input.length) {
+    return false;
+  }
+  for (let index = 0; index < asciiName.length; index += 1) {
+    const nameCode = asciiName.charCodeAt(index);
+    const lowered = nameCode >= 0x41 && nameCode <= 0x5a ? nameCode + 0x20 : nameCode;
+    if (lowered !== input.charCodeAt(index)) {
+      return false;
+    }
+  }
+  return true;
+}
 
 /** 统计某个分类的拍品数；服务端计数优先，缺失时按行分类回退，`all` 使用全部行数。 */
 export function catalogCount(
@@ -35,34 +57,6 @@ export function catalogCount(
     return rows.length;
   }
   return rows.filter((row) => catalogCategoryKey(row.category) === category).length;
-}
-
-/** 把公开键、规范大类名或其全小写形式归一为公开键；其余分类归入 `other`。 */
-export function catalogCategoryKey(category: string): string {
-  const categoryBytes = UTF8_ENCODER.encode(category);
-  const matched = EQUIPMENT_CATEGORY_CODES.find(([key, name]) => {
-    return (
-      key === category ||
-      name === category ||
-      (utf8ByteLength(name) === categoryBytes.length &&
-        asciiLowercaseBytesEqual(name, categoryBytes))
-    );
-  });
-  return matched?.[0] ?? "other";
-}
-
-function asciiLowercaseBytesEqual(name: string, input: Uint8Array): boolean {
-  const nameBytes = UTF8_ENCODER.encode(name);
-  if (nameBytes.length !== input.length) {
-    return false;
-  }
-  for (const [index, nameByte] of nameBytes.entries()) {
-    const lowered = nameByte >= 0x41 && nameByte <= 0x5a ? nameByte + 0x20 : nameByte;
-    if (lowered !== input[index]) {
-      return false;
-    }
-  }
-  return true;
 }
 
 /** 把归一后的公开分类键翻译为当前语言文案；未知键显示 `category-other`。 */
@@ -308,13 +302,45 @@ export interface CountdownDisplay {
   readonly empty: boolean;
 }
 
-/** 截止文本变化时才重新解析；秒针和语言变化仍即时更新显示，不缓存服务端校时结果。 */
+const MAX_SHARED_COUNTDOWNS = 64;
+let sharedCountdownBatch: {
+  tick: number;
+  language: string;
+  now: number;
+  entries: Map<string, CountdownDisplay>;
+} | null = null;
+
+/** 截止文本变化时才重新解析；秒针和语言变化仍即时更新显示，同一刷新帧相同截止时间共享一次格式化结果。 */
 export function useCountdownDisplay(endsAt: Accessor<string>): Accessor<CountdownDisplay> {
   const end = createValueMemo(() => parseStrictRfc3339(endsAt()));
   const tick = useSecondTick();
   return createValueMemo(() => {
-    tick();
-    return countdownDisplay(end(), estimatedNow());
+    const currentTick = tick();
+    const language = currentLanguage();
+    const now = estimatedNow();
+    const rawEndsAt = endsAt();
+    if (
+      sharedCountdownBatch === null ||
+      sharedCountdownBatch.tick !== currentTick ||
+      sharedCountdownBatch.language !== language ||
+      Math.abs(now - sharedCountdownBatch.now) > 2
+    ) {
+      sharedCountdownBatch = {
+        tick: currentTick,
+        language,
+        now,
+        entries: new Map(),
+      };
+    }
+    const cached = sharedCountdownBatch.entries.get(rawEndsAt);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const computed = countdownDisplay(end(), now);
+    if (sharedCountdownBatch.entries.size < MAX_SHARED_COUNTDOWNS) {
+      sharedCountdownBatch.entries.set(rawEndsAt, computed);
+    }
+    return computed;
   });
 }
 

@@ -2,6 +2,8 @@
 //! 旧版 Dashboard 只读取一次聚合快照；各项指标、邮件控制和局部降级都从该快照派生，不能再
 //! 额外请求列表接口拼装第二套页面状态。
 
+use std::rc::Rc;
+
 use auction_web_shared::{AsyncState, AsyncStateKind, t, use_app_boot_ready};
 use dioxus::prelude::*;
 
@@ -28,9 +30,9 @@ pub(super) fn page() -> Element {
         async move {
             #[cfg(test)]
             if let Some(reads) = try_consume_context::<tests::DashboardReads>() {
-                return (generation, reads.fetch().await);
+                return (generation, reads.fetch().await.map(Rc::new));
             }
-            (generation, fetch_dashboard().await)
+            (generation, fetch_dashboard().await.map(Rc::new))
         }
     });
     // 自动轮询开关与间隔入 URL（`poll` 键），默认 30 秒；页面隐藏时轮询挂起。
@@ -93,7 +95,7 @@ pub(super) fn page() -> Element {
                 }
             }
             if let Some((loaded_generation, Ok(snapshot))) = state.as_ref() {
-                DashboardContent { snapshot: snapshot.clone(),
+                DashboardContent { snapshot: Rc::clone(snapshot),
                     MailPollerControls {
                         pollers: snapshot
                             .mail

@@ -4,7 +4,7 @@
 
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createCell } from "@auction/web-shared/reactive/cell";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err } from "@auction/web-shared/result";
 import { useAppBootReady } from "@auction/web-shared/ui/bootstrap";
@@ -74,7 +74,7 @@ export function page(): JSX.Element {
   };
   // 默认管理首页的聚合快照无论成功或失败，只要已有结果就一次性揭示真实页面。
   useAppBootReady(() => readiness() !== undefined && dashboard() !== undefined);
-  const state = createValueMemo(() => dashboard());
+  const state = createRefMemo(() => dashboard());
   const error = createValueMemo((): string | null => {
     const current = state();
     if (current === undefined) {
@@ -82,7 +82,7 @@ export function page(): JSX.Element {
     }
     return current[1].ok ? null : current[1].error;
   });
-  const loaded = createValueMemo(() => {
+  const loaded = createRefMemo(() => {
     const current = state();
     if (current === undefined) {
       return null;

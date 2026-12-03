@@ -115,6 +115,28 @@ export interface CatalogRow {
   remaining: string;
 }
 
+/** 逐标量字段比较两行拍品快照是否完全一致，供同一场次增量刷新时复用未变行引用。 */
+export function catalogRowEquals(left: CatalogRow, right: CatalogRow): boolean {
+  return (
+    left.lotId === right.lotId &&
+    left.code === right.code &&
+    left.name === right.name &&
+    left.gameEquipmentUrl === right.gameEquipmentUrl &&
+    left.category === right.category &&
+    left.equipmentGroup === right.equipmentGroup &&
+    left.status === right.status &&
+    left.sellerName === right.sellerName &&
+    left.level === right.level &&
+    left.primaryAttributeInitials === right.primaryAttributeInitials &&
+    left.avgRoll === right.avgRoll &&
+    left.startPrice === right.startPrice &&
+    left.currentPrice === right.currentPrice &&
+    left.nextBid === right.nextBid &&
+    left.leaderName === right.leaderName &&
+    left.remaining === right.remaining
+  );
+}
+
 /** lot 列表负载的移出接口；源实现为 `LotEnvelope` 上的 trait，浏览器用自由函数完成同一语义。 */
 export interface LotEnvelopeRows {
   takeRows(): CatalogRow[];

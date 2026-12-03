@@ -1,22 +1,21 @@
 // 当前管理会话内的非敏感配置草稿；不使用浏览器持久化存储。
 
-import type { AdminJsonValue } from "@auction/contracts/dto/admin/rules";
+import type { EquipmentTaxonomyDto } from "@auction/contracts/dto/admin/equipment";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
+import type { Result } from "@auction/web-shared/result";
 import { type Accessor, createContext } from "solid-js";
 
-import { adminApiFailureIsConflict } from "../../api/failure";
-import { type AdminRuntimeConfig, validateAdminRuntimeConfig } from "../../api/runtime-config";
-import type { AdminSessionHost } from "../../api/session";
+import { type AdminApiFailure, adminApiFailureIsConflict } from "../../api/failure";
+import type { AdminRuntimeConfig } from "../../api/runtime-config";
 import { advanceCommandReload, createCommandReload } from "../pending/sources";
 import { useUnloadWarning } from "../presentation";
 import {
   type RuntimeConfigForm,
   runtimeConfigFormDefault,
-  runtimeConfigFormRefreshEquipmentTaxonomy,
   runtimeConfigFormSameEditsAs,
-} from "./model";
+} from "./model/state";
 import type { ConfigCommand, ConfigNotice } from "./page";
 
 /**
@@ -36,10 +35,13 @@ export interface ConfigDraft {
 
   /** 在认证会话中预校验候选。回执只适用于发出时的基线和草稿内容。 */
   validate(
-    host: AdminSessionHost,
     fingerprint: string,
-    document: AdminJsonValue,
     signature: string,
+    runValidate: (signal: AbortSignal) => Promise<Result<AdminRuntimeConfig, AdminApiFailure>>,
+    refreshTaxonomy: (
+      current: RuntimeConfigForm,
+      taxonomy: EquipmentTaxonomyDto,
+    ) => RuntimeConfigForm,
   ): void;
 
   /** 只允许增加重启提醒；Worker 冷配置状态不能清除通用提醒。 */
@@ -95,14 +97,14 @@ export function useConfigDraft(): ConfigDraft {
     refresh,
     validating,
 
-    validate(host, validationFingerprint, document, signature) {
+    validate(validationFingerprint, signature, runValidate, refreshTaxonomy) {
       const candidate = copyRuntimeConfigForm(form.peek());
       if (candidate === null) {
         return;
       }
       validating.set(true);
       tasks.spawn(async (context) => {
-        const result = await validateAdminRuntimeConfig(host, document, context.signal);
+        const result = await runValidate(context.signal);
         if (!context.alive()) {
           return;
         }
@@ -113,9 +115,7 @@ export function useConfigDraft(): ConfigDraft {
           if (result.ok) {
             const taxonomy = result.value.equipment_taxonomy;
             if (taxonomy !== null) {
-              form.update((current) =>
-                runtimeConfigFormRefreshEquipmentTaxonomy(current, taxonomy),
-              );
+              form.update((current) => refreshTaxonomy(current, taxonomy));
               checkedSignature.set(signature);
               command.set(null);
               nextNotice = { kind: "validated" };

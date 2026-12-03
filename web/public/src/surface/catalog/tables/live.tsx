@@ -1,7 +1,7 @@
 // Public 拍卖目录的实时表格与实时行。
 
 import { MAX_PUBLIC_BID_AMOUNT } from "@auction/contracts/dto/public/commands";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { formatCreditAmount, formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -46,13 +46,13 @@ export function LiveCatalogTable(props: {
     (): CatalogLayout => (props.showCommands ? "live" : "settled"),
   );
   const widths = createValueMemo(() => catalogVisibilityWidths(props.visibility, columnLayout()));
-  const entries = createValueMemo(() =>
+  const selectedRows = createRefMemo(() =>
     props.indices.map((index) => {
       const row = props.rows[index];
       if (row === undefined) {
         throw new Error("目录行索引越界");
       }
-      return { key: row.lotId, row };
+      return row;
     }),
   );
   return (
@@ -118,11 +118,11 @@ export function LiveCatalogTable(props: {
           </tr>
         </thead>
         <tbody>
-          {/* 以 lot_id 作为稳定 key，避免刷新后行状态错位绑定到别的 lot。 */}
-          <For each={entries()} keyed={(entry) => entry.key}>
-            {(entry) => (
+          {/* 以 lot_id 作为稳定 key，直接传稳定 CatalogRow 引用以跳过未变行的信号通知。 */}
+          <For each={selectedRows()} keyed={(row) => row.lotId}>
+            {(row) => (
               <LiveCatalogRow
-                row={entry().row}
+                row={row()}
                 visibility={props.visibility}
                 showCommands={props.showCommands}
                 canBid={props.canBid}

@@ -297,7 +297,40 @@ printf '%s\n' \
 		printf 'body { color: black; }\n' >"$root/assets/$name-dxh123.css"
 	done
 FIXTURE
-	chmod +x "$directory/bin/git" "$directory/bin/dx"
+	cat >"$directory/bin/wasm-opt" <<'FIXTURE'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ -n "${WASM_OPT_CALL_LOG:-}" ]]; then
+	printf '%s\n' "$*" >>"$WASM_OPT_CALL_LOG"
+fi
+if [[ "${WASM_OPT_FAIL:-0}" == 1 ]]; then
+	printf 'simulated wasm-opt failure\n' >&2
+	exit 1
+fi
+input=''
+output=''
+while (($#)); do
+	case "$1" in
+	-o)
+		output=$2
+		shift 2
+		;;
+	--*)
+		shift
+		;;
+	-*)
+		shift
+		;;
+	*)
+		input=$1
+		shift
+		;;
+	esac
+done
+[[ -n "$input" && -n "$output" ]]
+cp -- "$input" "$output"
+FIXTURE
+	chmod +x "$directory/bin/git" "$directory/bin/dx" "$directory/bin/wasm-opt"
 }
 
 run_dioxus_fixture() {
@@ -337,6 +370,21 @@ sed -E -e "s|$explicit_fixture|<fixture>|g" -e 's/\.next\.[[:alnum:]]{6}( |$)/.n
 	"$explicit_fixture/calls.log" >"$fixture/explicit-calls"
 cmp -s "$fixture/default-calls" "$fixture/explicit-calls" ||
 	fail '缺省与显式 dioxus 的 dx 调用应完全一致'
+
+wasm_opt_fail_fixture=$fixture/wasm-opt-fail
+make_bundle_fixture "$wasm_opt_fail_fixture"
+if (
+	unset AUCTION_WEB_STACK
+	FIXTURE_ROOT=$wasm_opt_fail_fixture \
+		DIOXUS_CALL_LOG=$wasm_opt_fail_fixture/calls.log \
+		WASM_OPT_FAIL=1 \
+		PATH="$wasm_opt_fail_fixture/bin:$PATH" \
+		bash "$wasm_opt_fail_fixture/ci/release/web-bundle.sh" public
+) >/dev/null 2>"$wasm_opt_fail_fixture/stderr"; then
+	fail 'wasm-opt 非零退出时不应静默放行未优化 WASM'
+fi
+grep -Fq 'wasm-opt 收缩失败' "$wasm_opt_fail_fixture/stderr" ||
+	fail 'wasm-opt 失败时缺少明确诊断'
 
 # 身份层把两端都标成 Solid，但让构建入口的闭集拒绝 admin:solid，验证它在清理前失败。
 unsupported=$fixture/unsupported

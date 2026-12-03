@@ -15,7 +15,7 @@ import { For, Show, useContext } from "solid-js";
 import { adminSessionWritesAllowed } from "../../api/session";
 import { KeyVisibilityContext } from "../auth/key-visibility";
 import { adminApiErrorMessage } from "../presentation";
-import { type AdminUserGeneratedKey, AdminUserGeneratedKeyDialog } from "../users/create";
+import { type AdminUserGeneratedKey, AdminUserGeneratedKeyDialog } from "../users/key-dialog";
 import {
   type CommandIdentity,
   type CommandNotice,

@@ -1,6 +1,7 @@
 //! Public 拍卖目录的分类、状态、链接、金额和倒计时映射。
 
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use auction_contracts::{EQUIPMENT_CATEGORY_CODES, MAX_PUBLIC_BID_AMOUNT};
 use auction_time::Timestamp;
@@ -14,7 +15,7 @@ use crate::surface::{PublicBoardQuery, public_href_for_auction};
 pub(crate) fn catalog_count(
     counts: &BTreeMap<String, i64>,
     category: &str,
-    rows: &[CatalogRow],
+    rows: &[Rc<CatalogRow>],
 ) -> i64 {
     counts.get(category).copied().unwrap_or_else(|| {
         if category == "all" {

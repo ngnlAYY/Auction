@@ -46,8 +46,8 @@ pub(super) fn use_table_hints() {
                         .ok()
                         .flatten()
                         .filter(|control| cell.contains(Some(control)));
-                    let target = control.unwrap_or(cell);
-                    refresh_hint(&target);
+                    let target = control.unwrap_or_else(|| cell.clone());
+                    refresh_hint(&target, &cell);
                     event_active.replace(Some(target));
                 },
             );
@@ -61,7 +61,7 @@ pub(super) fn use_table_hints() {
                             observer_active.borrow_mut().take();
                             return;
                         }
-                        // 无关节点（例如其他行的秒级倒计时）变化时不读取当前单元格的 innerText。
+                        // 无关节点（例如其他行的秒级倒计时）变化时不读取当前单元格的文本。
                         if records.iter().any(|record| {
                             record
                                 .dyn_into::<web_sys::MutationRecord>()
@@ -69,7 +69,12 @@ pub(super) fn use_table_hints() {
                                 .and_then(|record| record.target())
                                 .is_none_or(|target| active.contains(Some(&target)))
                         }) {
-                            refresh_hint(&active);
+                            let cell = active
+                                .closest("th, td")
+                                .ok()
+                                .flatten()
+                                .unwrap_or_else(|| active.clone());
+                            refresh_hint(&active, &cell);
                         }
                     },
                 );
@@ -110,8 +115,7 @@ pub(super) fn use_table_hints() {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn refresh_hint(element: &web_sys::Element) {
-    use wasm_bindgen::JsCast;
+fn refresh_hint(element: &web_sys::Element, cell: &web_sys::Element) {
     if element.closest("[role=dialog]").ok().flatten().is_some()
         || element.query_selector("input, textarea, [role=dialog]").ok().flatten().is_some()
     {
@@ -121,8 +125,14 @@ fn refresh_hint(element: &web_sys::Element) {
     if element.has_attribute("title") && !element.has_attribute("data-table-hint") {
         return;
     }
-    let Some(element_html) = element.dyn_ref::<web_sys::HtmlElement>() else { return };
-    let text = element_html.inner_text();
+    // 先判断水平溢出再读取文本，避免每次悬停未截断单元格都触发回流与冗余原生提示。
+    let overflowing = element.scroll_width() > element.client_width()
+        || (cell != element && cell.scroll_width() > cell.client_width());
+    if !overflowing {
+        clear_owned_hint(element);
+        return;
+    }
+    let text = element.text_content().unwrap_or_default();
     let text = text.trim();
     if text.is_empty() {
         clear_owned_hint(element);

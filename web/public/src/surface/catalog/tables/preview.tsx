@@ -1,6 +1,6 @@
 // Public 拍卖目录的预览表格。
 
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -18,13 +18,13 @@ export function PreviewCatalogTable(props: {
   readonly visibility: CatalogVisibility;
 }): JSX.Element {
   const widths = createValueMemo(() => catalogVisibilityWidths(props.visibility, "preview"));
-  const entries = createValueMemo(() =>
+  const selectedRows = createRefMemo(() =>
     props.indices.map((index) => {
       const row = props.rows[index];
       if (row === undefined) {
         throw new Error("目录行索引越界");
       }
-      return { key: row.lotId, row };
+      return row;
     }),
   );
   return (
@@ -85,8 +85,8 @@ export function PreviewCatalogTable(props: {
         </thead>
         <tbody>
           {/* 以 lot_id 作为稳定 key，避免刷新后行状态错位绑定到别的 lot。 */}
-          <For each={entries()} keyed={(entry) => entry.key}>
-            {(entry) => <PreviewCatalogRow row={entry().row} visibility={props.visibility} />}
+          <For each={selectedRows()} keyed={(row) => row.lotId}>
+            {(row) => <PreviewCatalogRow row={row()} visibility={props.visibility} />}
           </For>
         </tbody>
       </table>

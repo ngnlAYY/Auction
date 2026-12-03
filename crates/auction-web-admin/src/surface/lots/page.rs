@@ -131,7 +131,7 @@ fn AdminAuctionLotsPage(auction_id: String) -> Element {
             let mut on_sort_change = query;
             rsx! {
                 super::table::AdminLotTable {
-                    page: page.as_ref().clone(),
+                    page,
                     pagination,
                     edits_ready: read.is_ready(),
                     sort: query_state().sort,

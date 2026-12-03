@@ -1,6 +1,7 @@
 //! Public 拍卖数据加载、倒计时和目录展示编排。
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use auction_time::Timestamp;
@@ -53,7 +54,7 @@ struct CatalogScope {
 #[derive(Clone)]
 struct CatalogSnapshot {
     page: Rc<LotEnvelope>,
-    rows: Rc<Vec<CatalogRow>>,
+    rows: Rc<Vec<Rc<CatalogRow>>>,
 }
 
 impl PartialEq for CatalogSnapshot {
@@ -101,8 +102,11 @@ pub(super) fn use_catalog_read(
         })
     }));
     let lots_refresh_generation = use_signal(|| 0_u64);
+    let retained_rows =
+        use_hook(|| Rc::new(RefCell::new(None::<(String, HashMap<String, Rc<CatalogRow>>)>)));
     let lots = use_resource(move || {
         let request = request();
+        let retained_rows = Rc::clone(&retained_rows);
         let _ = refresh_generation();
         // 对齐重读只接受该次刷新代号产生的结果。
         let generation = lots_refresh_generation();
@@ -121,7 +125,26 @@ pub(super) fn use_catalog_read(
             };
             let result =
                 read_lots(&request, category, equipment_group, levels).await.map(|mut page| {
-                    CatalogSnapshot { rows: Rc::new(page.take_rows()), page: Rc::new(page) }
+                    // 同一场次增量竞价刷新时复用未变行的 Rc，避免对 200 行无差别堆拷贝。
+                    let raw_rows = page.take_rows();
+                    let mut retained = retained_rows.borrow_mut();
+                    let previous = retained.as_ref().and_then(|(auction_id, map)| {
+                        (auction_id == &request.auction_id).then_some(map)
+                    });
+                    let mut next_map = HashMap::with_capacity(raw_rows.len());
+                    let rows: Vec<Rc<CatalogRow>> = raw_rows
+                        .into_iter()
+                        .map(|row| {
+                            let shared = match previous.and_then(|map| map.get(&row.lot_id)) {
+                                Some(existing) if existing.as_ref() == &row => Rc::clone(existing),
+                                _ => Rc::new(row),
+                            };
+                            next_map.insert(shared.lot_id.clone(), Rc::clone(&shared));
+                            shared
+                        })
+                        .collect();
+                    *retained = Some((request.auction_id.clone(), next_map));
+                    CatalogSnapshot { rows: Rc::new(rows), page: Rc::new(page) }
                 });
             Some((request, generation, result))
         }

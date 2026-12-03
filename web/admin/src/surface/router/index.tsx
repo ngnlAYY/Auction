@@ -13,7 +13,6 @@ import type { JSX } from "@solidjs/web";
 import { createContext, createEffect, For, untrack, useContext } from "solid-js";
 
 import { page as dashboardPage } from "../dashboard";
-import { page as setupPage } from "../setup";
 import { consignmentListingPage, consignmentPage } from "./route";
 
 /** 冷启动地址的路径、查询与片段；查询和片段只保存在当前页面内存。 */
@@ -122,10 +121,6 @@ export function restoreInitialAdminLocation(): void {
   writeLocationPreservingScroll(url, "replace");
 }
 
-function Setup(): JSX.Element {
-  return setupPage();
-}
-
 function Dashboard(): JSX.Element {
   return dashboardPage();
 }
@@ -230,7 +225,7 @@ export function NotFoundPage(): JSX.Element {
 
 /** 认证外壳与 `/setup` 共用的页面表。仪表盘随入口交付，登录后可以立即开始读取首屏数据。 */
 export const ADMIN_PAGES: Readonly<Record<string, RoutePage>> = {
-  Setup: pageComponent(Setup),
+  Setup: lazyPage(() => import("../setup").then(({ page }) => page)),
   Dashboard: pageComponent(Dashboard),
   DashboardAlias: pageComponent(DashboardAlias),
   Login: pageComponent(Login),

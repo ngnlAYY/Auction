@@ -116,14 +116,20 @@ export function strictStruct<const TEntries extends v.ObjectEntries>(entries: TE
 export function stringMap<TSchema extends v.GenericSchema>(schema: TSchema) {
   return v.pipe(
     v.custom<Record<string, unknown>>(isJsonObject),
-    v.check((input) => Object.keys(input).every((key) => v.is(schema, input[key]))),
-    v.transform((input): Readonly<Record<string, v.InferOutput<TSchema>>> => {
-      const output: Record<string, v.InferOutput<TSchema>> = Object.create(null);
-      for (const key of Object.keys(input)) {
-        output[key] = v.parse(schema, input[key]);
-      }
-      return output;
-    }),
+    v.rawTransform(
+      ({ dataset, addIssue, NEVER }): Readonly<Record<string, v.InferOutput<TSchema>>> => {
+        const output: Record<string, v.InferOutput<TSchema>> = Object.create(null);
+        for (const key of Object.keys(dataset.value)) {
+          const parsed = v.safeParse(schema, dataset.value[key], { abortEarly: true });
+          if (!parsed.success) {
+            addIssue({ message: "映射条目的值不符合契约" });
+            return NEVER;
+          }
+          output[key] = parsed.output;
+        }
+        return output;
+      },
+    ),
   );
 }
 

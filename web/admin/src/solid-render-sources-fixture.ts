@@ -154,6 +154,7 @@ export const ADMIN_RENDER_SOURCES = [
   "surface/users/dialogs.tsx",
   "surface/users/fields.tsx",
   "surface/users/index.tsx",
+  "surface/users/key-dialog.tsx",
   "surface/users/row.tsx",
   "surface/users/table.tsx",
   "surface/validation.tsx",

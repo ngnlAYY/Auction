@@ -1,5 +1,7 @@
 //! Public 拍卖目录的实时、预览和参与者行，以及竞价历史的展示行。
 
+use std::rc::Rc;
+
 use auction_web_shared::{TruncatedText, format_credit_amount, t};
 use dioxus::prelude::*;
 
@@ -156,7 +158,7 @@ pub(crate) fn CatalogEquipmentName(name: String, game_equipment_url: String) -> 
 
 /// 预览行与正式行共用的装备属性单元格（分组、平均 roll、等级、主属性、卖家）；列偏好只隐藏单元格。
 #[component]
-pub(crate) fn CatalogEquipmentCells(row: CatalogRow, visibility: CatalogVisibility) -> Element {
+pub(crate) fn CatalogEquipmentCells(row: Rc<CatalogRow>, visibility: CatalogVisibility) -> Element {
     let level = row.level.map_or_else(|| t!("value-empty"), |value| value.to_string());
     let primary_attribute_initials =
         row.primary_attribute_initials.clone().unwrap_or_else(|| t!("value-empty"));
@@ -206,7 +208,7 @@ pub(crate) fn CatalogEquipmentCells(row: CatalogRow, visibility: CatalogVisibili
 }
 
 #[component]
-pub(crate) fn PreviewCatalogRow(row: CatalogRow, visibility: CatalogVisibility) -> Element {
+pub(crate) fn PreviewCatalogRow(row: Rc<CatalogRow>, visibility: CatalogVisibility) -> Element {
     // 预览期没有出价与标记，抽屉只展示拍品事实。
     let detail = use_catalog_detail_entry(&row, false);
     let status_label = lot_status_label(&row.status);
@@ -229,7 +231,7 @@ pub(crate) fn PreviewCatalogRow(row: CatalogRow, visibility: CatalogVisibility) 
                     game_equipment_url: row.game_equipment_url.clone(),
                 }
             }
-            CatalogEquipmentCells { row: row.clone(), visibility }
+            CatalogEquipmentCells { row: Rc::clone(&row), visibility }
             td {
                 hidden: !visibility.contains(CatalogColumn::Price),
                 class: "public-auction-catalog__amount public-auction-catalog__number",

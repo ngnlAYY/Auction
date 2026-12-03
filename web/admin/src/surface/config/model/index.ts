@@ -30,12 +30,12 @@ import {
   listText,
   nestedValueFound,
 } from "./nested";
+import type { RuntimeConfigEquipmentTaxonomy, RuntimeConfigForm } from "./state";
 
 export {
   runtimeConfigFormEditedMailboxesExceedLimit,
   runtimeConfigFormSourceColorLevel,
 } from "./document";
-
 export {
   type EquipmentColorField,
   type RuntimeEquipmentColorForm,
@@ -65,6 +65,15 @@ export {
   runtimeConfigFormSetMailboxKey,
   runtimeConfigFormSetMailboxWorld,
 } from "./mailboxes";
+export {
+  type DeepReadonly,
+  type RuntimeConfigEquipmentTaxonomy,
+  type RuntimeConfigForm,
+  runtimeConfigFormDefault,
+  runtimeConfigFormEquipmentTaxonomy,
+  runtimeConfigFormSameEditsAs,
+  runtimeConfigFormSourceDocument,
+} from "./state";
 
 export const TEXT_FIELDS: readonly string[] = [
   "listener.address",
@@ -114,49 +123,6 @@ export const SIGNED_NUMBER_FIELDS: readonly string[] = [
   "equipment_filter.level.min",
   "equipment_filter.level.max",
 ];
-
-/** 递归只读视图；词典由当前表单共享，写入必须经模型更新函数。 */
-export type DeepReadonly<T> = T extends string | number | boolean | null | undefined
-  ? T
-  : T extends readonly (infer Item)[]
-    ? readonly DeepReadonly<Item>[]
-    : { readonly [Key in keyof T]: DeepReadonly<T[Key]> };
-
-/** 页面只读装备词典；`revision` 与候选数组都由模型独占更新。 */
-export type RuntimeConfigEquipmentTaxonomy = DeepReadonly<EquipmentTaxonomyDto>;
-
-/** 页面保留服务端的完整安全投影，并只把可编辑标量转成适合浏览器输入的文本。 */
-export interface RuntimeConfigForm {
-  readonly document: AdminJsonValue;
-  readonly inputs: Readonly<Record<string, string>>;
-  readonly inputEdits: Readonly<Record<string, string>>;
-  readonly booleanEdits: Readonly<Record<string, boolean>>;
-  readonly mailboxes: readonly RuntimeMailboxForm[];
-  readonly equipmentColors: readonly RuntimeEquipmentColorForm[];
-  readonly nextColorRowId: number;
-  readonly hadEquipmentColors: boolean;
-  readonly equipmentTaxonomy: RuntimeConfigEquipmentTaxonomy | null;
-}
-
-/** 空表单；文档为 JSON `null`，所有编辑集合为空。 */
-export function runtimeConfigFormDefault(): RuntimeConfigForm {
-  return {
-    document: null,
-    inputs: {},
-    inputEdits: {},
-    booleanEdits: {},
-    mailboxes: [],
-    equipmentColors: [],
-    nextColorRowId: 0,
-    hadEquipmentColors: false,
-    equipmentTaxonomy: null,
-  };
-}
-
-/** 读取编辑开始时的完整非敏感投影，供变更清单比对；不参与服务端授权。 */
-export function runtimeConfigFormSourceDocument(form: RuntimeConfigForm): AdminJsonValue {
-  return form.document;
-}
 
 /** 词典由同次响应单独下发，既不并入业务文档，也不参与其 fingerprint。 */
 export function runtimeConfigFormFromResponse(
@@ -274,12 +240,6 @@ export function runtimeConfigFormFromResponse(
   });
 }
 
-export function runtimeConfigFormEquipmentTaxonomy(
-  form: RuntimeConfigForm,
-): RuntimeConfigEquipmentTaxonomy | null {
-  return form.equipmentTaxonomy;
-}
-
 /** 刷新候选元数据不改草稿或旧单值标记；历史值始终保留到用户明确编辑。 */
 export function runtimeConfigFormRefreshEquipmentTaxonomy(
   form: RuntimeConfigForm,
@@ -311,21 +271,6 @@ export function runtimeConfigFormRefreshEquipmentTaxonomy(
     return form;
   }
   return { ...form, equipmentTaxonomy: refreshed };
-}
-
-/** 服务端词典独立演进不构成待保存修改，非法数字等原始编辑中间态仍参与比较。 */
-export function runtimeConfigFormSameEditsAs(
-  left: RuntimeConfigForm,
-  right: RuntimeConfigForm,
-): boolean {
-  return (
-    structuralEquals(left.document, right.document) &&
-    structuralEquals(left.inputEdits, right.inputEdits) &&
-    structuralEquals(left.booleanEdits, right.booleanEdits) &&
-    structuralEquals(left.mailboxes, right.mailboxes) &&
-    structuralEquals(left.equipmentColors, right.equipmentColors) &&
-    left.hadEquipmentColors === right.hadEquipmentColors
-  );
 }
 
 export function runtimeConfigFormSignature(form: RuntimeConfigForm): Result<string, null> {

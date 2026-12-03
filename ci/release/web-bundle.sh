@@ -390,6 +390,28 @@ if [[ "$stack" == dioxus ]]; then
 		--out-dir "$build_root" \
 		--locked
 
+	# dx 内部调用 wasm-opt 失败时会静默放行未优化产物；这里用 mise 锁定的 wasm-opt 显式执行
+	# 收敛优化并强校验退出码，保证发布包始终剔除调试与编译器节且处于 -Oz 定点压缩态。
+	optimize_wasm() {
+		local wasm_files wasm_path temp_wasm
+		wasm_files=$(find "$payload_root/assets" -maxdepth 1 -type f \
+			-name "auction-web-${surface}_bg*.wasm") || return 1
+		[[ -n "$wasm_files" && "$wasm_files" != *$'\n'* ]] || return 1
+		wasm_path=$wasm_files
+		temp_wasm=$(mktemp "$wasm_path.opt.XXXXXX") || return 1
+		next_files+=("$temp_wasm")
+		wasm-opt -Oz --converge --strip-debug --strip-producers \
+			--enable-bulk-memory --enable-nontrapping-float-to-int \
+			--enable-sign-ext --enable-mutable-globals \
+			--enable-reference-types --enable-multivalue \
+			"$wasm_path" -o "$temp_wasm" || return 1
+		mv -f -- "$temp_wasm" "$wasm_path"
+	}
+	optimize_wasm || {
+		printf '%s Web WASM wasm-opt 收缩失败\n' "$surface" >&2
+		exit 1
+	}
+
 	# 加载器要等 JS 下载并执行后才请求 WASM；入口文档提前声明 preload，让最大的资源与 JS 并行下载。
 	# 加载器的 fetch() 使用 cors 模式与同源凭据，和匿名 crossorigin 的预加载匹配，浏览器复用同一响应；
 	# 路径写法与加载器一致（`/./assets/`）。必须在生成 payload 清单之前改写，清单随后固定入口内容。

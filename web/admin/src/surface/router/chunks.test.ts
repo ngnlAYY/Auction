@@ -106,6 +106,7 @@ test("Admin 入口只预加载静态依赖，路由分块按需下载，重复�
       "returns/detail",
       "rules/page",
       "settlement/page",
+      "setup/index",
       "status",
       "support/page",
       "users/index",

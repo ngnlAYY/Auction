@@ -5,7 +5,7 @@ import type { PublicLotEnvelopeResponse } from "@auction/contracts/dto/public/ca
 import { type BaseErrorKind, baseApiErrorMessage } from "@auction/web-shared/net/errors";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, ok, type Result, unreachable } from "@auction/web-shared/result";
 import { useAppBootReady } from "@auction/web-shared/ui/bootstrap";
@@ -14,7 +14,12 @@ import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Match, Show, Switch, useContext } from "solid-js";
 
-import { type CatalogRow, catalogLevelFilterParse, lotEnvelopeTakeRows } from "../../api/model";
+import {
+  type CatalogRow,
+  catalogLevelFilterParse,
+  catalogRowEquals,
+  lotEnvelopeTakeRows,
+} from "../../api/model";
 import { fetchCurrentAuction } from "../../api/queries/current";
 import { fetchAuctionList } from "../../api/queries/directory";
 import { fetchCurrentLots } from "../../api/queries/lots";
@@ -70,6 +75,8 @@ interface CatalogSnapshot {
 /** 目录资源、对齐代号与已消费的竞价修订号共用看板生命周期。 */
 function useCatalogLots(readScope: () => CatalogReadScope | null, refreshGeneration: () => number) {
   const lotsRefreshGeneration = createCell(0);
+  let retainedAuctionId: string | null = null;
+  let retainedRows = new Map<string, CatalogRow>();
   const request = createValueMemo(() => {
     const scope = readScope();
     return scope === null
@@ -100,9 +107,23 @@ function useCatalogLots(readScope: () => CatalogReadScope | null, refreshGenerat
     if (!context.alive()) {
       return [scope, generation, err("network_error")] as const;
     }
-    const result: Result<CatalogSnapshot, string> = page.ok
-      ? ok({ rows: lotEnvelopeTakeRows(page.value), page: page.value })
-      : page;
+    let result: Result<CatalogSnapshot, string>;
+    if (page.ok) {
+      // 同一场次竞价刷新时，未发生字段变化的行直接复用上一次的对象引用，避免整页 200 行无差别重算。
+      const previous = retainedAuctionId === scope.auctionId ? retainedRows : null;
+      const nextMap = new Map<string, CatalogRow>();
+      const rows = lotEnvelopeTakeRows(page.value).map((row) => {
+        const existing = previous?.get(row.lotId);
+        const stable = existing !== undefined && catalogRowEquals(existing, row) ? existing : row;
+        nextMap.set(stable.lotId, stable);
+        return stable;
+      });
+      retainedAuctionId = scope.auctionId;
+      retainedRows = nextMap;
+      result = ok({ rows, page: page.value });
+    } else {
+      result = page;
+    }
     return [scope, generation, result] as const;
   });
   useBidRefresh(
@@ -141,20 +162,22 @@ export function useAuctionCatalog(
     };
   });
   const { lots, lotsRefreshGeneration } = useCatalogLots(catalogScope, refreshGeneration);
-  const current = createValueMemo((): readonly [number, Result<CatalogSnapshot, string>] | null => {
-    const loaded = lots();
-    if (loaded == null || !structuralEquals(loaded[0], catalogScope())) {
-      return null;
-    }
-    return [loaded[1], loaded[2]];
-  });
+  const current = createRefMemo(
+    (): readonly [CatalogReadScope, number, Result<CatalogSnapshot, string>] | null => {
+      const loaded = lots();
+      if (loaded == null || !structuralEquals(loaded[0], catalogScope())) {
+        return null;
+      }
+      return loaded;
+    },
+  );
   const aligned = createValueMemo(() => {
     const round = auction();
     const loaded = current();
-    if (round === null || loaded === null || !loaded[1].ok) {
+    if (round === null || loaded === null || !loaded[2].ok) {
       return true;
     }
-    const page = loaded[1].value.page;
+    const page = loaded[2].value.page;
     return (
       page.auction_id === round.id &&
       page.auction_status === round.status &&
@@ -171,7 +194,7 @@ export function useAuctionCatalog(
   });
   const loadedGeneration = createValueMemo(() => {
     const loaded = current();
-    return loaded?.[1].ok ? loaded[0] : null;
+    return loaded?.[2].ok ? loaded[1] : null;
   });
   // 场次或目录仍有读取在途时等两侧返回，避免对齐补读取消正在进行的读取。
   const alignment = useAlignmentReread(
@@ -182,13 +205,13 @@ export function useAuctionCatalog(
     lotsRefreshGeneration,
     refreshGeneration,
   );
-  const readySnapshot = createValueMemo((): CatalogSnapshot | null => {
+  const readySnapshot = createRefMemo((): CatalogSnapshot | null => {
     const loaded = current();
     const scope = catalogScope();
-    if (scope === null || loaded === null || !loaded[1].ok) {
+    if (scope === null || loaded === null || !loaded[2].ok) {
       return null;
     }
-    const snapshot = loaded[1].value;
+    const snapshot = loaded[2].value;
     return aligned() &&
       publicPageMatches(snapshot.page.page, snapshot.page.page_size, scope.page, scope.pageSize)
       ? snapshot
@@ -279,7 +302,7 @@ export function AuctionData(props: AuctionDataProps): JSX.Element {
   const readySnapshot = () => props.catalog.readySnapshot();
   // 只缓存当前上下文已对齐的预览；明确失败、切换上下文或离开预览立即清除。
   let retainedPreview: { scope: CatalogPreviewScope; snapshot: CatalogSnapshot } | null = null;
-  const retainedPreviewSnapshot = createValueMemo((): CatalogSnapshot | null => {
+  const retainedPreviewSnapshot = createRefMemo((): CatalogSnapshot | null => {
     const quiet = quietPreview();
     const scopeNow = previewScope();
     const loaded = current();
@@ -287,7 +310,7 @@ export function AuctionData(props: AuctionDataProps): JSX.Element {
     if (
       !quiet ||
       (retainedPreview !== null && !structuralEquals(retainedPreview.scope, scopeNow)) ||
-      (loaded !== null && !loaded[1].ok)
+      (loaded !== null && !loaded[2].ok)
     ) {
       retainedPreview = null;
     }
@@ -296,13 +319,13 @@ export function AuctionData(props: AuctionDataProps): JSX.Element {
     }
     return quiet ? (retainedPreview?.snapshot ?? null) : null;
   });
-  const visibleSnapshot = createValueMemo(() => {
+  const visibleSnapshot = createRefMemo(() => {
     const retained = retainedPreviewSnapshot();
     return readySnapshot() ?? retained;
   });
   const currentError = createValueMemo(() => {
     const loaded = current();
-    return loaded !== null && !loaded[1].ok ? loaded[1].error : null;
+    return loaded !== null && !loaded[2].ok ? loaded[2].error : null;
   });
   const currentFailed = createValueMemo(() => currentError() !== null);
   // 读取失败与对齐重读用尽都是可操作的最终状态（正文给出重试），不再占用顶栏的加载提示。

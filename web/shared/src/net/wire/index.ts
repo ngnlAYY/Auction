@@ -99,25 +99,29 @@ function validStrictJsonValue(root: unknown): boolean {
   return true;
 }
 
+const JSON_FIELD_TOKENS =
+  /("(?:[^"\\]|\\.)*")([ \t\r\n]*:)?|(-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)|[{}[\]]/gu;
+
 /** 对已通过语法解析的原文检查字段词法；每个值都要检查，即使对象后来覆盖了同名键。 */
 function validJsonFields(text: string, policy: JsonFieldPolicy): boolean {
-  const rootKeys = new Set<string>();
+  const rootKeys =
+    policy.uniqueRootKeys !== undefined && policy.uniqueRootKeys.length > 0
+      ? new Set<string>()
+      : null;
   const path: (string | null)[] = [];
-  // 与 path 等长：对象一层放它已出现过的键，数组一层放 null。
-  const seenKeys: (Set<string> | null)[] = [];
-  const tokens = text.matchAll(
-    /("(?:[^"\\]|\\.)*")([ \t\r\n]*:)?|(-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)|[{}[\]]/gu,
-  );
+  // 仅当策略要求全树键唯一时才按层维护键集合，避免大列表响应为数百个对象分配临时 Set。
+  const seenKeys: (Set<string> | null)[] | null = policy.uniqueKeys === "all" ? [] : null;
+  const tokens = text.matchAll(JSON_FIELD_TOKENS);
   for (const [token, quoted, colon, number] of tokens) {
     if (quoted !== undefined) {
       const value: unknown = quoted.includes("\\") ? JSON.parse(quoted) : quoted.slice(1, -1);
       if (typeof value !== "string" || hasLoneSurrogate(value)) return false;
       if (colon !== undefined) {
-        if (path.length === 1 && policy.uniqueRootKeys?.includes(value)) {
+        if (rootKeys !== null && path.length === 1 && policy.uniqueRootKeys?.includes(value)) {
           if (rootKeys.has(value)) return false;
           rootKeys.add(value);
         }
-        if (policy.uniqueKeys === "all") {
+        if (seenKeys !== null) {
           const seen = seenKeys[seenKeys.length - 1];
           if (seen?.has(value) === true) return false;
           seen?.add(value);
@@ -140,10 +144,10 @@ function validJsonFields(text: string, policy: JsonFieldPolicy): boolean {
     } else if (token === "{" || token === "[") {
       if (path.length === JSON_CONTAINER_LIMIT) return false;
       path.push(null);
-      seenKeys.push(token === "{" ? new Set() : null);
+      seenKeys?.push(token === "{" ? new Set() : null);
     } else {
       path.pop();
-      seenKeys.pop();
+      seenKeys?.pop();
     }
   }
   return true;

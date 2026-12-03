@@ -10,6 +10,7 @@ import {
   type AuthTestDocument,
   installAuthDocument,
   settleAuth,
+  waitForPageTitle,
 } from "../auth/auth-environment-fixture";
 import { installAuthLocale } from "../auth/auth-locale-fixture.test";
 import {
@@ -221,6 +222,7 @@ export async function withSetup(
         }),
       );
     });
+    await waitForPageTitle(document, "admin-setup-title");
     await settleAuth();
     check(document, stubs, api);
   } finally {

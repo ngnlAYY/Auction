@@ -2,7 +2,7 @@
 
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createCell } from "@auction/web-shared/reactive/cell";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { Link } from "@auction/web-shared/router";
 import { compareText } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
@@ -39,7 +39,7 @@ export interface AdminLotTableProps {
 /** 拍品列表：手工录入入口、桌面表头、排序、翻页与代理历史弹窗。 */
 export function AdminLotTable(props: AdminLotTableProps): JSX.Element {
   const selectedLot = createCell<readonly [string, string] | null>(null);
-  const sortedLots = createValueMemo(() => {
+  const sortedLots = createRefMemo(() => {
     const lots = [...props.page.lots];
     sortLots(lots, props.sort, props.direction);
     return lots;

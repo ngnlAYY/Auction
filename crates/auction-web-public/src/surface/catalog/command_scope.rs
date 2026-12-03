@@ -790,7 +790,7 @@ mod tests {
         };
         rsx! {
             LiveCatalogRow {
-                row,
+                row: std::rc::Rc::new(row),
                 visibility: CatalogVisibility::load(),
                 show_commands: false,
                 can_bid: false,

@@ -7,7 +7,10 @@ import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo, For, onCleanup, Show, useContext } from "solid-js";
 
-import { prepareAdminRuntimeConfigUpdateOnce } from "../../api/runtime-config";
+import {
+  prepareAdminRuntimeConfigUpdateOnce,
+  validateAdminRuntimeConfig,
+} from "../../api/runtime-config";
 import { useAdminSessionHost } from "../auth/shell";
 import { commandDeliveryReported, PendingCommandsContext, setIfAlive } from "../pending";
 import { PendingCommandPanel } from "../pending/panel";
@@ -18,6 +21,7 @@ import { type ConfigDraft, ConfigDraftContext } from "./draft";
 import { RuntimeConfigFields } from "./form";
 import {
   runtimeConfigFormBoolean,
+  runtimeConfigFormRefreshEquipmentTaxonomy,
   runtimeConfigFormSignature,
   runtimeConfigFormSourceDocument,
 } from "./model";
@@ -250,7 +254,12 @@ export function RuntimeConfigDocument(): JSX.Element {
       notice.set({ kind: "invalid-form" });
       return;
     }
-    configDraft.validate(host, baseline.fingerprint, document.value, signature.value);
+    configDraft.validate(
+      baseline.fingerprint,
+      signature.value,
+      (signal) => validateAdminRuntimeConfig(host, document.value, signal),
+      runtimeConfigFormRefreshEquipmentTaxonomy,
+    );
   };
 
   const onDirty = (): void => {

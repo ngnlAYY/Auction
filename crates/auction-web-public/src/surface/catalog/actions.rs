@@ -85,7 +85,7 @@ pub(crate) struct CatalogAuctionId(pub(crate) String);
 
 /// 结束拍品只恢复该件已发出的命令；不建立出价资格或私有代理读取。
 #[component]
-pub(super) fn CatalogRecoveryEntry(row: CatalogRow) -> Element {
+pub(super) fn CatalogRecoveryEntry(row: Rc<CatalogRow>) -> Element {
     let mut dialog = use_context::<CommandDialogContext>().0;
     let commands = try_use_context::<commands::CompetitionCommands>();
     let pending = use_memo(use_reactive((&row.lot_id,), move |(lot_id,)| {

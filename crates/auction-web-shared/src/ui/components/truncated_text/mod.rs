@@ -134,7 +134,6 @@ pub fn TruncatedText(
     };
     let tooltip_class_name =
         if legacy_dom { "ui-truncated-text__tooltip" } else { "shared-truncated-text__tooltip" };
-    let title = (!legacy_dom).then(|| value.clone());
     let data_full_value = (!legacy_dom).then(|| value.clone());
     let truncated = use_signal(|| false);
     let mut focused = use_signal(|| false);
@@ -145,6 +144,7 @@ pub fn TruncatedText(
     let dismissed = use_signal(|| false);
     let close_revision = use_signal(|| 0_u64);
     let tooltip_position = use_signal(|| None::<TooltipPosition>);
+    let title = (!legacy_dom && truncated() && tooltip_position().is_none()).then(|| value.clone());
     let tooltip_id = use_signal(|| {
         format!("shared-truncated-tooltip-{}", NEXT_TOOLTIP_ID.fetch_add(1, Ordering::Relaxed))
     });

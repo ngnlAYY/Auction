@@ -56,7 +56,7 @@ function installTableHints(): TableHintsGuard | null {
     }
     const control = closestOrNull(target, PREFERRED_CONTROL);
     const hintTarget = control !== null && cell.contains(control) ? control : cell;
-    refreshHint(hintTarget);
+    refreshHint(hintTarget, cell);
     active = hintTarget;
   };
 
@@ -73,7 +73,8 @@ function installTableHints(): TableHintsGuard | null {
         return;
       }
       if (records.some((record) => current.contains(record.target))) {
-        refreshHint(current);
+        const cell = closestOrNull(current, "th, td") ?? current;
+        refreshHint(current, cell);
       }
     });
   } catch {
@@ -121,7 +122,7 @@ function installTableHints(): TableHintsGuard | null {
   };
 }
 
-function refreshHint(element: Element): void {
+function refreshHint(element: Element, cell: Element): void {
   if (
     closestOrNull(element, "[role=dialog]") !== null ||
     querySelectorOrNull(element, EXCLUDED_CONTROL) !== null
@@ -135,8 +136,15 @@ function refreshHint(element: Element): void {
   if (!(element instanceof HTMLElement)) {
     return;
   }
-  // biome-ignore lint/performance/useDomNodeTextContent: 源码读取 innerText，title 必须跟随渲染文本。
-  const text = rustTrim(element.innerText);
+  // 先判断水平溢出再读取文本：避免每次鼠标滑过未截断单元格都触发同步文本提取与冗余原生提示。
+  const overflowing =
+    element.scrollWidth > element.clientWidth ||
+    (cell !== element && cell.scrollWidth > cell.clientWidth);
+  if (!overflowing) {
+    clearOwnedHint(element);
+    return;
+  }
+  const text = rustTrim(element.textContent ?? "");
   if (text.length === 0) {
     clearOwnedHint(element);
     return;

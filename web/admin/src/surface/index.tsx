@@ -7,9 +7,15 @@
 // 本包不得导入存储、配置或凭据访问路径。
 
 import { ThemeStateContext, useThemeEffects } from "@auction/web-shared/platform/theme";
+import { createCell } from "@auction/web-shared/reactive/cell";
 import type { TaskResource } from "@auction/web-shared/reactive/resource";
 import type { Result } from "@auction/web-shared/result";
-import { createRouter, RouteOutlet, RouterContext } from "@auction/web-shared/router";
+import {
+  createRouter,
+  type RouteMatch,
+  RouteOutlet,
+  RouterContext,
+} from "@auction/web-shared/router";
 import { StaleBuildBanner } from "@auction/web-shared/ui/build-notice";
 import { installSharedUi } from "@auction/web-shared/ui/components";
 import {
@@ -24,7 +30,7 @@ import {
 import type { FluentBundle } from "@fluent/bundle";
 import type { JSX } from "@solidjs/web";
 import { render } from "@solidjs/web";
-import { createEffect, Show, untrack } from "solid-js";
+import { createEffect, onCleanup, Show, untrack } from "solid-js";
 import enUrl from "../../../../crates/auction-web-admin/i18n/en.ftl?url";
 import jaUrl from "../../../../crates/auction-web-admin/i18n/ja.ftl?url";
 import koUrl from "../../../../crates/auction-web-admin/i18n/ko.ftl?url";
@@ -38,6 +44,7 @@ import {
   initialAdminLocation,
   NotFoundPage,
 } from "./router";
+import { AdminPageLoadFailure } from "./router/page-load";
 import { ADMIN_ROUTES } from "./router/route";
 
 /** Admin 登录外壳唯一拥有的 readiness 快照；默认 Dashboard 用它协调首屏门禁。 */
@@ -143,15 +150,43 @@ function RouterHost(): JSX.Element {
     coldStartAdminLocationInitialized = true;
     normalizeColdStartAdminLocation();
   }
+  let alive = true;
+  onCleanup(() => {
+    alive = false;
+  });
   const router = createRouter({ routes: ADMIN_ROUTES });
+  const failedSetup = createCell<RouteMatch | null>(null);
   const setupRoute = (): boolean => {
     const current = router.current();
     return current.kind === "matched" && current.name === "Setup";
   };
+  const currentSetupFailure = (): RouteMatch | null => {
+    const failure = failedSetup();
+    return failure === router.current() ? failure : null;
+  };
   return (
     <RouterContext value={router}>
       <Show when={setupRoute()} fallback={<AdminShell />}>
-        <RouteOutlet pages={ADMIN_PAGES} notFound={<NotFoundPage />} />
+        <Show when={currentSetupFailure()} keyed>
+          {(failure) => (
+            <main class="admin-setup">
+              <AdminPageLoadFailure
+                isCurrent={() => alive && currentSetupFailure() === failure}
+                canAutoReload={() => true}
+                confirmManualReload={() => false}
+              />
+            </main>
+          )}
+        </Show>
+        <RouteOutlet
+          pages={ADMIN_PAGES}
+          notFound={<NotFoundPage />}
+          onLoadError={() => {
+            console.warn("管理后台页面分块加载失败", { route: "Setup" });
+            failedSetup.set(router.current());
+            router.restoreScrollAfterCommit();
+          }}
+        />
       </Show>
     </RouterContext>
   );

@@ -1,5 +1,7 @@
 //! Admin lot 列表行和编辑入口。
 
+use std::rc::Rc;
+
 use auction_web_shared::t;
 use auction_web_shared::{TruncatedText, format_credit_amount};
 use dioxus::prelude::*;
@@ -13,7 +15,7 @@ use crate::surface::pending::PendingCommands;
 
 #[component]
 pub(super) fn AdminLotRow(
-    lot: AdminLot,
+    lot: Rc<AdminLot>,
     selected_lot: Signal<Option<(String, String)>>,
     mut notice: Signal<Option<LotUpdateNotice>>,
     allow_lot_update: bool,

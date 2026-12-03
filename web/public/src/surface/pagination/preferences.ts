@@ -2,7 +2,7 @@
 
 import { getItem, setItem } from "@auction/web-shared/platform/storage";
 
-import { acceptedPublicPageSize, DEFAULT_PAGE_SIZE } from "./index";
+import { acceptedPublicPageSize, DEFAULT_PAGE_SIZE } from "./constants";
 
 const PAGE_SIZE_KEY = "hv.public.page-size";
 const MOVEMENT_PAGE_SIZE_KEY = "hv.public.movement-page-size";
