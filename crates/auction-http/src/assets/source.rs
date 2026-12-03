@@ -63,7 +63,14 @@ impl<A> EmbeddedSource<A> {
 
 impl<A: RustEmbed + 'static> AssetSource for EmbeddedSource<A> {
     fn get(&self, relative_path: &str) -> Option<AssetFile> {
-        A::get(relative_path).map(AssetFile::from)
+        A::get(relative_path).map(|file| {
+            let mut asset = AssetFile::from(file);
+            // mime_guess 不识别 Fluent 译文，显式标为 UTF-8 纯文本以便非 br 回退链路可被网关压缩。
+            if relative_path.ends_with(".ftl") || relative_path.ends_with(".ftl.br") {
+                asset.mimetype = "text/plain; charset=utf-8".to_owned();
+            }
+            asset
+        })
     }
 
     fn paths(&self) -> Box<dyn Iterator<Item = Cow<'_, str>> + '_> {

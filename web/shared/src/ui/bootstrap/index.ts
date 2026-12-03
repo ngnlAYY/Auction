@@ -9,11 +9,29 @@ const BROWSER_ERROR_ROUTE = "/api/v1/browser-errors";
 /** WASM 恐慌、DTO 解码、实时协议与译文格式化共用的服务端闭集。 */
 export type BrowserErrorClass = "wasm_panic" | "dto_decode" | "realtime_protocol" | "i18n_format";
 
-/** 构建期注入的构建标识；非法时回退到包版本。 */
-const INJECTED_BUILD_ID = __AUCTION_BUILD_ID__;
-const BUILD_ID = buildIdIsValid(INJECTED_BUILD_ID)
-  ? INJECTED_BUILD_ID
-  : __AUCTION_PACKAGE_VERSION__;
+const BUILD_ID_META_NAME = "auction-build-id";
+const PACKAGE_VERSION_META_NAME = "auction-package-version";
+
+/** 优先从入口 HTML 的 <meta> 读取构建标识，测试无 DOM 时回退全局常量；非法值降级为包版本或 unknown。
+ * 构建号不经 JS 编译期 define 内联，确保未改动的 JS 分块在跨版本或对端修改时保持相同内容哈希。 */
+function readDocumentMeta(name: string): string | null {
+  if (typeof document === "undefined" || typeof document.querySelector !== "function") {
+    return null;
+  }
+  return document.querySelector(`meta[name="${name}"]`)?.getAttribute("content") ?? null;
+}
+
+function resolveInitialBuildId(): string {
+  const candidate = readDocumentMeta(BUILD_ID_META_NAME) ?? globalThis.__AUCTION_BUILD_ID__ ?? "";
+  if (buildIdIsValid(candidate)) {
+    return candidate;
+  }
+  const fallback =
+    readDocumentMeta(PACKAGE_VERSION_META_NAME) ?? globalThis.__AUCTION_PACKAGE_VERSION__ ?? "";
+  return buildIdIsValid(fallback) ? fallback : "unknown";
+}
+
+const BUILD_ID = resolveInitialBuildId();
 
 let errorHookInstalled = false;
 let panicReported = false;

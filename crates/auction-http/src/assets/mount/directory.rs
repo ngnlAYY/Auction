@@ -175,12 +175,14 @@ fn walk(directory: &Path, prefix: &str, found: &mut Vec<String>) -> Result<(), W
 
 /// 按扩展名给出媒体类型；覆盖两套前端产物实际出现的类型，其余按二进制处理。
 fn mimetype(path: &str) -> &'static str {
+    let path = path.strip_suffix(".br").unwrap_or(path);
     let extension = path.rsplit_once('.').map_or("", |(_, extension)| extension);
     match extension {
         "html" => "text/html",
         "js" | "mjs" => "text/javascript",
         "css" => "text/css",
         "wasm" => "application/wasm",
+        "ftl" => "text/plain; charset=utf-8",
         "json" | "map" => "application/json",
         "webmanifest" => "application/manifest+json",
         "svg" => "image/svg+xml",

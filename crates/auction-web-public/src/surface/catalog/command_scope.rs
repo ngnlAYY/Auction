@@ -593,7 +593,10 @@ mod tests {
         });
         use_context_provider(|| {
             PageReadFixture::new(|url: String| {
-                assert!(url.starts_with(&format!("/api/v1/auctions/{AUCTION}/bid-log?lot={LOT}")));
+                assert!(
+                    url.starts_with(&format!("/api/v1/auctions/{AUCTION}/bid-log?"))
+                        && url.ends_with(&format!("&lot={LOT}"))
+                );
                 Ok::<_, String>(BidLogPage {
                     bids: Vec::new(),
                     page: Some(1),

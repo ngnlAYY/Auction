@@ -415,8 +415,23 @@ struct Wire {
 }
 
 async fn send(app: &Router, request: Request<Body>) -> Wire {
+    let method = request.method().clone();
+    let path = request.uri().path().to_owned();
+    let is_public_catalog = method == Method::GET
+        && (path == "/api/v2/consignment/listings"
+            || path
+                .strip_prefix("/api/v2/consignment/listings/")
+                .is_some_and(|rest| !rest.is_empty() && !rest.contains('/')));
     let (parts, body) = app.clone().oneshot(request).await.expect("HTTP 响应").into_parts();
-    assert_eq!(parts.headers[header::CACHE_CONTROL], "no-store");
+    if is_public_catalog && parts.status.is_success() {
+        assert_eq!(
+            parts.headers[header::CACHE_CONTROL],
+            "private, max-age=2, stale-while-revalidate=5"
+        );
+        assert!(parts.headers.contains_key(header::ETAG));
+    } else {
+        assert_eq!(parts.headers[header::CACHE_CONTROL], "no-store");
+    }
     let bytes = to_bytes(body, 2 << 20).await.expect("HTTP 正文");
     Wire {
         status: parts.status.as_u16(),

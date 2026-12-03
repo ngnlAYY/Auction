@@ -55,10 +55,13 @@ pub(crate) trait DepositState: ConsignmentState {
     fn deposit(&self) -> &DepositCapabilities;
 }
 
-/// 将六条 Public v2 路由放入给定路由器，并沿用严格方法与无缓存边界。
+/// 公开 v2 状态走目录短缓存与强 ETag，其余私有读取与命令保持无缓存边界。
 pub(crate) fn mount<S: DepositState>(router: Router<S>) -> Router<S> {
-    let routes = Router::new()
+    let public_status = Router::new()
         .route("/api/v2/consignment/status", method_strict::get(status::<S>))
+        .route_layer(middleware::from_fn(boundary::normalize_api_rejection))
+        .route_layer(middleware::from_fn(response_cache::public_catalog));
+    let private_routes = Router::new()
         .route("/api/v2/me/consignment/listings", method_strict::get(listings::list_owned::<S>))
         .route(
             "/api/v2/me/consignment/listings/{listing_id}",
@@ -78,7 +81,7 @@ pub(crate) fn mount<S: DepositState>(router: Router<S>) -> Router<S> {
         )
         .route_layer(middleware::from_fn(boundary::normalize_api_rejection))
         .route_layer(middleware::from_fn(response_cache::no_store));
-    router.merge(routes)
+    router.merge(public_status).merge(private_routes)
 }
 
 async fn status<S: DepositState>(State(state): State<S>, uri: Uri) -> RouteResult {

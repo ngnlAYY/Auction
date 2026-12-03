@@ -266,8 +266,22 @@ solid_inputs=$(solid_inputs_fingerprint)
 solid_build_inputs=$(solid_build_inputs_fingerprint)
 solid_build_id_value=$(solid_build_id)
 
-# Admin 的 assets/i18n 只进入 admin 指纹；public 指纹不得被带偏。
+# Admin 的 assets/i18n 与 web/admin 只进入 admin 指纹；public 指纹不得被带偏。
+mkdir -p "$fixture/web/public" "$fixture/web/admin"
+printf 'public page\n' >"$fixture/web/public/page.tsx"
+printf 'admin page\n' >"$fixture/web/admin/page.tsx"
+solid_inputs=$(solid_inputs_fingerprint)
 solid_admin_inputs=$(solid_admin_inputs_fingerprint)
+solid_build_id_value=$(solid_build_id)
+printf 'admin page edit\n' >>"$fixture/web/admin/page.tsx"
+assert_output_differs 'web/admin 变化应进入 Solid admin 指纹' \
+	"$solid_admin_inputs" solid_admin_inputs_fingerprint
+assert_output_same 'web/admin 变化不应进入 Solid public 指纹' "$solid_inputs" solid_inputs_fingerprint
+assert_output_differs 'web/admin 变化应改变共享构建号' "$solid_build_id_value" solid_build_id
+solid_inputs=$(solid_inputs_fingerprint)
+solid_admin_inputs=$(solid_admin_inputs_fingerprint)
+solid_build_id_value=$(solid_build_id)
+
 printf 'admin asset\n' >>"$fixture/crates/auction-web-admin/assets/asset.txt"
 assert_output_differs 'admin 资源变化应进入 Solid admin 指纹' \
 	"$solid_admin_inputs" solid_admin_inputs_fingerprint

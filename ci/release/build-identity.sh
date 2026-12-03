@@ -1321,7 +1321,7 @@ build_inputs_fingerprint() {
 
 # Web payload 与封存复用同一份输入范围，surface 严格闭集，范围按实际技术栈选择。
 web_inputs_fingerprint() {
-	local surface=$1 stack identity
+	local surface=$1 stack other identity
 	case "$surface" in public | admin) ;; *) return 2 ;; esac
 	stack=$(web_surface_stack "$surface") || return 2
 	if [[ "$stack" == dioxus ]]; then
@@ -1331,8 +1331,10 @@ web_inputs_fingerprint() {
 			ci/release/web-bundle.sh ci/release/build-identity.sh "${tool_recipe_inputs[@]}"
 		return
 	fi
+	other=$(web_other_surface "$surface") || return 2
 	identity=$(path_fingerprint \
 		"${web_input_excludes[@]}" \
+		--exclude "web/$other" \
 		Cargo.toml mise.lock web \
 		crates/auction-web-shared/style crates/auction-web-shared/assets \
 		"crates/auction-web-$surface/assets" "crates/auction-web-$surface/i18n" \

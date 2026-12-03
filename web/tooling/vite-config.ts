@@ -23,6 +23,8 @@ const CF_ASYNC_ATTRIBUTE = /\sdata-cfasync(?=[\s=>])/gi;
 const ROCKET_LOADER_OPT_OUT = 'data-cfasync="false"';
 const DEV_FAVICON_PATH = "/favicon.ico";
 const DEV_FAVICON_SOURCE = resolve(REPOSITORY_ROOT, "crates/auction-web-shared/assets/favicon.svg");
+const CHARSET_META_ANCHOR = '<meta charset="utf-8">';
+const RAW_FTL_SUFFIX = ".ftl?raw";
 
 interface DevFaviconRequest {
   method?: string | undefined;
@@ -129,6 +131,48 @@ function buildId(version: string): string {
   return injected !== undefined && BUILD_ID_PATTERN.test(injected) ? injected : version;
 }
 
+/** 把页面构建号与包版本写入入口 HTML <meta>，避免经 JS define 内联后导致全站分块哈希随构建号级联变化。 */
+function buildMetadata(version: string): Plugin {
+  if (!BUILD_ID_PATTERN.test(version)) {
+    throw new Error("根 Cargo.toml 的 [workspace.package] version 包含非法构建标识字符");
+  }
+  const resolvedBuildId = buildId(version);
+  return {
+    name: "auction-build-metadata",
+    transformIndexHtml(html) {
+      if (!html.includes(CHARSET_META_ANCHOR)) {
+        throw new Error('Web 入口 HTML 缺少 <meta charset="utf-8"> 锚点');
+      }
+      const tags = [
+        CHARSET_META_ANCHOR,
+        `<meta name="auction-build-id" content="${resolvedBuildId}">`,
+        `<meta name="auction-package-version" content="${version}">`,
+      ].join("\n    ");
+      return html.replace(CHARSET_META_ANCHOR, tags);
+    },
+  };
+}
+
+/** 剥离内嵌默认 .ftl?raw 中的注释行与空行，缩减传输体积与运行期逐行扫描开销。 */
+function compactRawFtl(): Plugin {
+  return {
+    name: "auction-compact-raw-ftl",
+    enforce: "pre",
+    load(id) {
+      if (id.startsWith("\0") || !id.endsWith(RAW_FTL_SUFFIX)) {
+        return null;
+      }
+      const filePath = id.slice(0, -"?raw".length);
+      const raw = readFileSync(filePath, "utf8");
+      const compact = raw
+        .split(/\r\n|\n|\r/)
+        .filter((line) => line.length > 0 && !line.startsWith("#"))
+        .join("\n");
+      return `export default ${JSON.stringify(compact)};`;
+    },
+  };
+}
+
 /** 生成某个 surface 的完整构建配置；产物写入 target/web/<surface>/public，由后端内嵌。 */
 export function surfaceConfig(surface: Surface): UserConfig {
   const version = workspaceVersion();
@@ -137,16 +181,12 @@ export function surfaceConfig(surface: Surface): UserConfig {
     publicDir: false,
     // 构建输入只来自仓库与 AUCTION_BUILD_ID；Vite 8 用 envDir: false 关闭 .env* 加载（envFile 已弃用）。
     envDir: false,
-    plugins: [solid(), rocketLoaderOptOut(), devFavicon()],
+    plugins: [solid(), compactRawFtl(), buildMetadata(version), rocketLoaderOptOut(), devFavicon()],
     resolve: {
       alias: [
         { find: /^@auction\/contracts\//, replacement: `${resolve(WEB_ROOT, "contracts/src")}/` },
         { find: /^@auction\/web-shared\//, replacement: `${resolve(WEB_ROOT, "shared/src")}/` },
       ],
-    },
-    define: {
-      __AUCTION_BUILD_ID__: JSON.stringify(buildId(version)),
-      __AUCTION_PACKAGE_VERSION__: JSON.stringify(version),
     },
     build: {
       target: "es2023",
@@ -158,6 +198,26 @@ export function surfaceConfig(surface: Surface): UserConfig {
       assetsInlineLimit: 0,
       // 目标浏览器原生支持 modulepreload，不注入兼容脚本。
       modulePreload: { polyfill: false },
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            // 收敛 <4 KiB 的微型自动共享块，确保共享分块达到 brotli 预压缩阈值并精简 Early Hints。
+            minSize: 4096,
+            groups: [
+              {
+                name: "locale-default",
+                test: /\.ftl\?raw$/,
+                priority: 40,
+              },
+              {
+                name: "vendor",
+                test: /[\\/]node_modules[\\/](?:solid-js|@solidjs|valibot|@fluent)[\\/]/,
+                priority: 30,
+              },
+            ],
+          },
+        },
+      },
     },
   };
 }

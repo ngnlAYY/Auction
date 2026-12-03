@@ -830,10 +830,12 @@ mod tests {
                 let log = requests.borrow();
                 let round_a = format!("/api/v1/auctions/{ROUND_ID}/bid-log");
                 let round_b = format!("/api/v1/auctions/{OLDER_ROUND_ID}/bid-log");
+                let lot_4 = format!("page_size=4&include=defeated_proxy&lot={LOT_ID}");
+                let lot_10 = format!("page_size=10&include=defeated_proxy&lot={LOT_ID}");
                 for (path, parameters, expected) in [
                     (&round_a, "page_size=20&include=defeated_proxy&world=main", 1),
-                    (&round_a, "page_size=4&include=defeated_proxy", 2),
-                    (&round_a, "page_size=10&include=defeated_proxy", 2),
+                    (&round_a, lot_4.as_str(), 2),
+                    (&round_a, lot_10.as_str(), 2),
                     (&round_b, "page_size=20&include=defeated_proxy&world=isekai", 2),
                 ] {
                     assert_eq!(

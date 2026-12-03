@@ -20,7 +20,7 @@ use axum::{extract::Request, http::HeaderValue, response::Response};
 
 use self::cache::{CachePolicy, StaticCachePolicy, exact_asset_cache};
 use self::independent::{EntryClass, entry_class};
-use self::negotiation::{entry_preload_links, exact_asset_path, reserved_json_path, static_method};
+use self::negotiation::{exact_asset_path, reserved_json_path, static_method};
 use self::response::{
     assets_missing, canonical_page_redirect, json_not_found, method_not_allowed,
     negotiated_asset_response, not_found,
@@ -171,7 +171,7 @@ fn serve_pages(
         let build = pages.entry(class);
         return match build.get(INDEX_HTML) {
             Some(index) => {
-                let preload_links = entry_preload_links(&index.data, build.script_policy());
+                let preload_links = build.preload_links(&index.data);
                 negotiated_asset_response(
                     build,
                     index,

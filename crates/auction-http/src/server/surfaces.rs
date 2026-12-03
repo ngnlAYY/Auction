@@ -712,7 +712,7 @@ mod tests {
                 .expect("能力响应");
             assert_eq!(response.headers()["x-request-id"], "fixture-consignment");
             assert_eq!(
-                consignment_json(StatusCode::OK, response).await["data"],
+                public_consignment_catalog_json(StatusCode::OK, response).await["data"],
                 serde_json::json!({
                     "enabled": enabled,
                     "registration_ready": false,
@@ -1049,6 +1049,20 @@ mod tests {
         response_json(status, response).await
     }
 
+    async fn public_consignment_catalog_json(
+        status: StatusCode,
+        response: Response,
+    ) -> serde_json::Value {
+        assert_eq!(
+            response.headers()[header::CACHE_CONTROL],
+            "private, max-age=2, stale-while-revalidate=5"
+        );
+        assert_eq!(response.headers()["cdn-cache-control"], "no-store");
+        assert!(response.headers().contains_key(header::ETAG));
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
+        response_json(status, response).await
+    }
+
     #[tokio::test]
     async fn public_consignment_private_routes_require_ports_even_when_disabled() {
         for enabled in [false, true] {
@@ -1243,7 +1257,8 @@ mod tests {
         use uuid::Uuid;
 
         use super::{
-            NoAssets, PUBLIC_SESSION_USER_ID, consignment_json, public_state_with_session,
+            NoAssets, PUBLIC_SESSION_USER_ID, consignment_json, public_consignment_catalog_json,
+            public_state_with_session,
         };
         use crate::server::contract_fixtures::{
             admin_request, admin_state, assert_wire, wire_fixture,
@@ -1658,7 +1673,7 @@ mod tests {
             let page = &mut expected["data"];
             page["items"].as_array_mut().expect("目录样本").truncate(1);
             page["total"] = json!(1);
-            assert_eq!(consignment_json(StatusCode::OK, response).await, expected);
+            assert_eq!(public_consignment_catalog_json(StatusCode::OK, response).await, expected);
             let calls = ports.take_calls();
             let [Call::Catalog(query)] = calls.as_slice() else {
                 panic!("正式目录应调用注入的公开读端口一次");
@@ -1681,7 +1696,7 @@ mod tests {
             .await;
             assert_wire(
                 "public/consignment-status",
-                consignment_json(StatusCode::OK, response).await,
+                public_consignment_catalog_json(StatusCode::OK, response).await,
             );
             assert_eq!(ports.take_calls(), [Call::Availability]);
         }

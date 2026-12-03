@@ -232,6 +232,9 @@ compress_payload_assets() {
 		printf '无法删除 brotli 输入清单\n' >&2
 		return 1
 	fi
+	if [[ -f "$payload_root/index.html" && ! -L "$payload_root/index.html" ]]; then
+		files_list+=("$payload_root/index.html")
+	fi
 	for file in "${files_list[@]}"; do
 		if ! size=$(stat -c %s "$file"); then
 			printf '无法读取 Web payload 文件大小：%s\n' "$file" >&2

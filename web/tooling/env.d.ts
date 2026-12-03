@@ -1,7 +1,11 @@
-// 构建期注入的全局常量声明；取值由 web/tooling/vite-config.ts 的 define 提供。
+// 测试运行期可选全局构建常量声明；生产构建改由入口 HTML 的 <meta> 标签注入。
 
-/** 页面构建号：发布构建取 AUCTION_BUILD_ID，未注入时为工作区版本。 */
-declare const __AUCTION_BUILD_ID__: string;
+declare global {
+  /** 测试环境注入的页面构建号；生产环境从 meta[name="auction-build-id"] 读取。 */
+  var __AUCTION_BUILD_ID__: string | undefined;
 
-/** 工作区版本（根 Cargo.toml 的 workspace.package.version）。 */
-declare const __AUCTION_PACKAGE_VERSION__: string;
+  /** 测试环境注入的工作区版本；生产环境从 meta[name="auction-package-version"] 读取。 */
+  var __AUCTION_PACKAGE_VERSION__: string | undefined;
+}
+
+export {};

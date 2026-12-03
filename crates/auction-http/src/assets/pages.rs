@@ -3,10 +3,12 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use axum::http::HeaderValue;
 use rust_embed::RustEmbed;
 
 use super::independent::EntryClass;
 use super::mount::{ResolvedBuild, WebMountError, load_surface};
+use super::negotiation::entry_preload_links;
 use super::source::{AssetFile, AssetSource, EmbeddedSource};
 use crate::WebScriptPolicy;
 use crate::server::build_identity::{BuildReport, build_id};
@@ -19,15 +21,24 @@ pub(crate) struct PageBuild {
     /// 配置了挂载时，页面 `ETag` 混入该策略标识，使“同一 HTML、不同策略”不会被 304 复用；
     /// 纯内嵌时为 `None`，响应字节与历史一致。
     etag_policy_tag: Option<&'static str>,
+    /// 挂载目录与 release 内嵌构建在启动时一次解析入口 `Link` 预加载头；开发态从磁盘实时读时为 `None`。
+    preload_links: Option<Option<HeaderValue>>,
 }
 
 impl PageBuild {
     fn mounted(build: ResolvedBuild) -> Self {
+        let preload_links = Some(
+            build
+                .source
+                .get(super::INDEX_HTML)
+                .and_then(|index| entry_preload_links(&index.data, build.policy)),
+        );
         Self {
             build_id: build.build_id,
             script_policy: build.policy,
             source: build.source,
             etag_policy_tag: Some(policy_tag(build.policy)),
+            preload_links,
         }
     }
 
@@ -37,6 +48,13 @@ impl PageBuild {
 
     pub(crate) fn etag_policy_tag(&self) -> Option<&'static str> {
         self.etag_policy_tag
+    }
+
+    pub(super) fn preload_links(&self, index_data: &[u8]) -> Option<HeaderValue> {
+        match &self.preload_links {
+            Some(cached) => cached.clone(),
+            None => entry_preload_links(index_data, self.script_policy),
+        }
     }
 
     pub(crate) fn get(&self, relative_path: &str) -> Option<AssetFile> {
@@ -68,13 +86,24 @@ pub struct SurfacePages {
 impl SurfacePages {
     /// 纯内嵌：默认与独立入口都是内嵌 build，行为与没有挂载功能时字节一致。
     pub fn embedded<A: RustEmbed + 'static>(policy: WebScriptPolicy) -> Self {
+        let source: Arc<dyn AssetSource> = Arc::new(EmbeddedSource::<A>::new());
+        let preload_links = if cfg!(debug_assertions) {
+            None
+        } else {
+            Some(
+                source
+                    .get(super::INDEX_HTML)
+                    .and_then(|index| entry_preload_links(&index.data, policy)),
+            )
+        };
         Self {
             surface_policy: policy,
             default_entry: PageBuild {
                 build_id: build_id().to_owned(),
                 script_policy: policy,
-                source: Arc::new(EmbeddedSource::<A>::new()),
+                source,
                 etag_policy_tag: None,
+                preload_links,
             },
             independent_entry: None,
             mounted: false,

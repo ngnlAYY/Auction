@@ -54,18 +54,21 @@ pub(crate) trait PurchaseState: ConsignmentState {
     fn purchase(&self) -> &PurchaseCapabilities;
 }
 
-/// 把购买与公开 v2 目录三条路由放入给定路由器，并沿用严格方法与无缓存边界。
+/// 把公开 v2 目录接入目录短缓存与强 ETag，购买命令继续保持无缓存边界。
 pub(crate) fn mount<S: PurchaseState>(router: Router<S>) -> Router<S> {
-    let routes = Router::new()
+    let public_reads = Router::new()
         .route("/api/v2/consignment/listings", method_strict::get(list_catalog::<S>))
         .route("/api/v2/consignment/listings/{listing_id}", method_strict::get(catalog_detail::<S>))
+        .route_layer(middleware::from_fn(boundary::normalize_api_rejection))
+        .route_layer(middleware::from_fn(response_cache::public_catalog));
+    let mutations = Router::new()
         .route(
             "/api/v2/consignment/listings/{listing_id}/purchase",
             method_strict::post(purchase::<S>),
         )
         .route_layer(middleware::from_fn(boundary::normalize_api_rejection))
         .route_layer(middleware::from_fn(response_cache::no_store));
-    router.merge(routes)
+    router.merge(public_reads).merge(mutations)
 }
 
 async fn purchase<S: PurchaseState>(

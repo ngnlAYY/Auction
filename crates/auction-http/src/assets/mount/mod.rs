@@ -138,7 +138,8 @@ fn reject_conflicts(
     independent_build: &ResolvedBuild,
 ) -> Result<(), WebMountError> {
     for path in default_build.source.paths() {
-        if path == INDEX_HTML {
+        // 入口文档及其预压缩副本按入口类别各自取用，不走跨 build 路径回退。
+        if path == INDEX_HTML || path == "index.html.br" {
             continue;
         }
         let (Some(left), Some(right)) =

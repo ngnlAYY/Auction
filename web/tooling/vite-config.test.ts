@@ -34,6 +34,8 @@ test("生产入口保留 Rocket Loader 豁免，图标链接固定为 /favicon.i
   expect(scripts?.[0]).toMatch(/\sdata-cfasync="false"[^>]*\ssrc="\/assets\/[^"]+\.js"/);
 
   expect(index.source).toContain('<link rel="icon" href="/favicon.ico">');
+  expect(index.source).toContain('<meta name="auction-build-id" content="');
+  expect(index.source).toContain('<meta name="auction-package-version" content="');
   expect(index.source).not.toContain("/assets/favicon-");
 
   const icons = output.filter(

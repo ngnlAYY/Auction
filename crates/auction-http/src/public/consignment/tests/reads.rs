@@ -848,13 +848,23 @@ async fn malformed_secret_query_never_appears_in_an_error_response() {
 }
 
 #[tokio::test]
-async fn mounted_routes_set_no_store_before_the_global_boundary() {
+async fn mounted_routes_set_cache_headers_before_the_global_boundary() {
     let backend = Arc::new(Backend::default());
     let app = mount(axum::Router::new()).with_state(setup(true, &backend));
-    for uri in [STATUS, LISTINGS, OWNED] {
-        let response = app.clone().oneshot(get(uri)).await.expect("挂载路由响应");
-        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    for uri in [STATUS, LISTINGS] {
+        let response = app.clone().oneshot(get(uri)).await.expect("公开读响应");
+        assert_eq!(
+            response.headers()[header::CACHE_CONTROL],
+            "private, max-age=2, stale-while-revalidate=5"
+        );
+        let etag = response.headers()[header::ETAG].clone();
+        let mut conditional = get(uri);
+        conditional.headers_mut().insert(header::IF_NONE_MATCH, etag);
+        let not_modified = app.clone().oneshot(conditional).await.expect("条件读响应");
+        assert_eq!(not_modified.status(), 304);
     }
+    let owned = app.oneshot(get(OWNED)).await.expect("私有读响应");
+    assert_eq!(owned.headers()[header::CACHE_CONTROL], "no-store");
 }
 
 #[tokio::test]

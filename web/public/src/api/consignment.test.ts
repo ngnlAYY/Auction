@@ -10,9 +10,10 @@ import {
   STATUS_PATH,
   status,
 } from "../surface/consignment/read-fixture.test";
-import { fetchConsignmentStatus } from "./consignment-status";
+import { clearConsignmentReadCacheForTests, fetchConsignmentStatus } from "./consignment-status";
 
-test("公开状态读取匿名、禁缓存且成功严格解码", async () => {
+test("公开状态读取匿名、启用目录缓存与 ETag 再验证且成功严格解码", async () => {
+  clearConsignmentReadCacheForTests();
   const transport = fakeFetch(() => response(status(true)));
   try {
     expect(await fetchConsignmentStatus(new AbortController().signal)).toEqual({
@@ -23,7 +24,7 @@ test("公开状态读取匿名、禁缓存且成功严格解码", async () => {
     for (const { init } of transport.requests) {
       expect(init).toMatchObject({
         method: "GET",
-        cache: "no-store",
+        cache: "default",
         credentials: "omit",
         redirect: "error",
       });
@@ -31,6 +32,37 @@ test("公开状态读取匿名、禁缓存且成功严格解码", async () => {
     }
   } finally {
     transport.restore();
+    clearConsignmentReadCacheForTests();
+  }
+});
+
+test("公开状态携带强 ETag 时后续请求发 If-None-Match 并复用 304 结果", async () => {
+  clearConsignmentReadCacheForTests();
+  let calls = 0;
+  const transport = fakeFetch((request) => {
+    calls += 1;
+    if (calls === 1) {
+      return new Response(JSON.stringify({ code: "ok", message: "ok", data: status(true) }), {
+        status: 200,
+        headers: { "Content-Type": "application/json", ETag: '"status-v1"' },
+      });
+    }
+    expect(new Headers(request.init?.headers).get("If-None-Match")).toBe('"status-v1"');
+    return new Response(null, { status: 304, headers: { ETag: '"status-v1"' } });
+  });
+  try {
+    expect(await fetchConsignmentStatus(new AbortController().signal)).toEqual({
+      ok: true,
+      value: status(true),
+    });
+    expect(await fetchConsignmentStatus(new AbortController().signal)).toEqual({
+      ok: true,
+      value: status(true),
+    });
+    expect(calls).toBe(2);
+  } finally {
+    transport.restore();
+    clearConsignmentReadCacheForTests();
   }
 });
 

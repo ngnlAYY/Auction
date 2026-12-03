@@ -689,13 +689,41 @@ impl Wire {
     }
 }
 
+fn is_public_anonymous_consignment_read(method: &Method, path: &str) -> bool {
+    if *method != Method::GET && *method != Method::HEAD {
+        return false;
+    }
+    if path == "/api/v1/consignment/status"
+        || path == "/api/v1/consignment/listings"
+        || path == "/api/v2/consignment/status"
+        || path == "/api/v2/consignment/listings"
+    {
+        return true;
+    }
+    path.strip_prefix("/api/v1/consignment/listings/")
+        .or_else(|| path.strip_prefix("/api/v2/consignment/listings/"))
+        .is_some_and(|rest| !rest.is_empty() && !rest.contains('/'))
+}
+
 pub(super) async fn send(app: &Router, request: Request<Body>) -> Wire {
-    let head = request.method() == Method::HEAD;
+    let method = request.method().clone();
+    let path = request.uri().path().to_owned();
+    let head = method == Method::HEAD;
     let request_id = request.headers()["x-request-id"].clone();
     let (parts, body) = app.clone().oneshot(request).await.expect("HTTP 响应").into_parts();
-    assert_eq!(parts.headers[header::CACHE_CONTROL], "no-store");
+    if is_public_anonymous_consignment_read(&method, &path) && parts.status.is_success() {
+        assert_eq!(
+            parts.headers[header::CACHE_CONTROL],
+            "private, max-age=2, stale-while-revalidate=5"
+        );
+        if method == Method::GET {
+            assert!(parts.headers.contains_key(header::ETAG));
+        }
+    } else {
+        assert_eq!(parts.headers[header::CACHE_CONTROL], "no-store");
+        assert!(!parts.headers.contains_key(header::ETAG));
+    }
     assert_eq!(parts.headers["x-request-id"], request_id);
-    assert!(!parts.headers.contains_key(header::ETAG));
     assert!(
         parts.headers.values().all(|value| !value
             .as_bytes()

@@ -13,14 +13,25 @@ use super::cached_get::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PriceHistoryFetchError;
 
+fn canonicalize_history_name(raw: Option<&str>) -> Option<String> {
+    let raw = raw.filter(|value| !value.is_empty())?;
+    let terms: Vec<&str> = raw
+        .split(|character: char| character == ',' || character.is_whitespace())
+        .map(str::trim)
+        .filter(|term| !term.is_empty())
+        .collect();
+    (!terms.is_empty()).then(|| terms.join(" "))
+}
+
 pub(crate) async fn fetch_price_history(
     query: PriceHistoryQuery,
     page_size: i64,
 ) -> Result<PriceHistoryPage, PriceHistoryFetchError> {
     let mut params = form_urlencoded::Serializer::new(String::new());
+    let canonical_name = canonicalize_history_name(query.name.as_deref());
     for (key, value) in [
         ("world", query.world.as_deref()),
-        ("name", query.name.as_deref()),
+        ("name", canonical_name.as_deref()),
         ("from", query.from.as_deref()),
         ("to", query.to.as_deref()),
         ("min_price", query.min_price.as_deref()),

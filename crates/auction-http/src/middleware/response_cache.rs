@@ -28,6 +28,9 @@ const MAX_ETAG_BODY_BYTES: usize = 2 << 20;
 /// 成功正文在缓冲上限内附带内容 ETag，客户端再验证命中时直接返回 304。
 pub(crate) async fn public_catalog(request: Request, next: Next) -> Response {
     let method = request.method().clone();
+    if method != Method::GET && method != Method::HEAD {
+        return no_store(request, next).await;
+    }
     // 条件请求头是列表字段，允许重复出现；逐个保留后再统一比较。
     let if_none_match =
         request.headers().get_all(header::IF_NONE_MATCH).iter().cloned().collect::<Vec<_>>();

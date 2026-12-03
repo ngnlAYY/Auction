@@ -45,13 +45,32 @@ export type ConsignmentReadError =
     }
   | { readonly kind: "transport"; readonly error: TransportError };
 
-/** 解码契约 DTO；整数路径含信封的 data 层，匿名读省略凭据并禁用缓存。 */
+interface ConsignmentEtagEntry {
+  readonly etag: string;
+  readonly schema: unknown;
+  readonly value: unknown;
+}
+
+const CONSIGNMENT_ETAG_CACHE = new Map<string, ConsignmentEtagEntry>();
+
+/** 仅供测试清理模块级 ETag 缓存。 */
+export function clearConsignmentReadCacheForTests(): void {
+  CONSIGNMENT_ETAG_CACHE.clear();
+}
+
+/** 解码契约 DTO；匿名公开读省略凭据，允许浏览器短缓存并以服务端强 ETag 做 304 再验证。 */
 export async function readPublicConsignment<T>(
   url: string,
   schema: GenericSchema<unknown, T>,
   signal: AbortSignal,
   integerPaths: NonNullable<JsonFieldPolicy["integerPaths"]> = [],
 ): Promise<Result<T, ConsignmentReadError>> {
+  const cached = CONSIGNMENT_ETAG_CACHE.get(url);
+  const previousEtag = cached?.schema === schema ? cached.etag : null;
+  const headers: Record<string, string> =
+    previousEtag !== null
+      ? { Accept: "application/json", "If-None-Match": previousEtag }
+      : { Accept: "application/json" };
   let unavailable = false;
   const sent = await sendRequestObserved(
     () =>
@@ -59,14 +78,17 @@ export async function readPublicConsignment<T>(
         url,
         init: {
           method: "GET",
-          headers: { Accept: "application/json" },
-          cache: "no-store",
+          headers,
+          cache: "default",
           credentials: "omit",
           redirect: "error",
         },
       }),
     (response) => {
       unavailable = response.status === 503;
+      if (response.status === 404 || response.status === 410) {
+        CONSIGNMENT_ETAG_CACHE.delete(url);
+      }
     },
     signal,
   );
@@ -75,12 +97,27 @@ export async function readPublicConsignment<T>(
   if (!sent.ok) return err({ kind: "transport", error: sent.error });
 
   const response = sent.value;
+  if (response.status === 304) {
+    if (previousEtag !== null && cached !== undefined && cached.schema === schema) {
+      return ok(cached.value as T);
+    }
+    reportBrowserError("dto_decode");
+    return err({ kind: "invalid-response" });
+  }
 
   const payload = parseConsignmentBody(response.body, { uniqueKeys: "all", integerPaths });
   if (response.status === 200) {
     if (payload.ok) {
       const decoded = decode(apiResponseSchema(schema), payload.value);
-      if (decoded.ok && decoded.value.code === "ok") return ok(decoded.value.data);
+      if (decoded.ok && decoded.value.code === "ok") {
+        const etag = response.headers.get("ETag");
+        if (etag !== null && etag !== "") {
+          CONSIGNMENT_ETAG_CACHE.set(url, { etag, schema, value: decoded.value.data });
+        } else {
+          CONSIGNMENT_ETAG_CACHE.delete(url);
+        }
+        return ok(decoded.value.data);
+      }
     }
     // 诊断只带既有的错误分类，不带请求查询或响应数据。
     reportBrowserError("dto_decode");

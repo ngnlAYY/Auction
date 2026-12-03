@@ -774,9 +774,22 @@ impl Wire {
 }
 
 async fn send(app: &Router, request: Request<Body>) -> Wire {
+    let method = request.method().clone();
+    let path = request.uri().path().to_owned();
     let (parts, body) = app.clone().oneshot(request).await.expect("HTTP 响应").into_parts();
-    assert_eq!(parts.headers[header::CACHE_CONTROL], "no-store");
-    assert!(!parts.headers.contains_key(header::ETAG));
+    if method == Method::GET
+        && (path == STATUS || path == "/api/v1/consignment/status")
+        && parts.status.is_success()
+    {
+        assert_eq!(
+            parts.headers[header::CACHE_CONTROL],
+            "private, max-age=2, stale-while-revalidate=5"
+        );
+        assert!(parts.headers.contains_key(header::ETAG));
+    } else {
+        assert_eq!(parts.headers[header::CACHE_CONTROL], "no-store");
+        assert!(!parts.headers.contains_key(header::ETAG));
+    }
     for value in parts.headers.values() {
         assert!(!String::from_utf8_lossy(value.as_bytes()).contains(CODE));
     }

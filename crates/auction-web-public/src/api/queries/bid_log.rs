@@ -51,19 +51,12 @@ pub(crate) async fn fetch_bid_log_auctions(
     Ok((page.auctions, complete))
 }
 
-/// 读取单个 lot 的编号竞价历史；分页参数沿用公开竞价日志契约。
+/// 读取单个 lot 的编号竞价历史；复用统一查询顺序使弹窗与整页查询共享同一缓存键。
 pub(crate) async fn fetch_lot_bid_log(
     auction_id: String,
     lot_id: String,
     page: i64,
     page_size: i64,
 ) -> Result<BidLogPage, String> {
-    let query = form_urlencoded::Serializer::new(String::new())
-        .append_pair("lot", &lot_id)
-        .append_pair("page", &page.max(1).to_string())
-        .append_pair("page_size", &page_size.to_string())
-        .append_pair("include", BID_LOG_INCLUDE)
-        .finish();
-    let url = format!("/api/v1/auctions/{auction_id}/bid-log?{query}");
-    cached_public_get(&url, swr_cache::LIVE_TTL_MILLIS, decoder::decode_bid_log_page).await
+    fetch_bid_log_page(auction_id, page, String::new(), Some(lot_id), page_size).await
 }

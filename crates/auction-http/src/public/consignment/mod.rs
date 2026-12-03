@@ -83,7 +83,7 @@ pub(crate) trait ConsignmentState: Clone + Send + Sync + 'static {
 
 /// 将十一条 Public 寄售 API 放入给定路由器，并沿用严格方法和响应边界。
 pub(crate) fn mount<S: ConsignmentState>(router: Router<S>) -> Router<S> {
-    let routes = Router::new()
+    let public_reads = Router::new()
         .route("/api/v1/consignment/status", method_strict::get(read::status::<S>))
         .route(
             "/api/v1/consignment/listings",
@@ -95,6 +95,10 @@ pub(crate) fn mount<S: ConsignmentState>(router: Router<S>) -> Router<S> {
             "/api/v1/consignment/listings/{listing_id}",
             method_strict::get(read::public_detail::<S>),
         )
+        .route_layer(middleware::from_fn(boundary::normalize_api_rejection))
+        .route_layer(middleware::from_fn(response_cache::public_catalog));
+
+    let private_and_mutations = Router::new()
         .route(
             "/api/v1/consignment/direct-listings",
             method_strict::post(mutation::register_direct::<S>),
@@ -122,5 +126,5 @@ pub(crate) fn mount<S: ConsignmentState>(router: Router<S>) -> Router<S> {
         )
         .route_layer(middleware::from_fn(boundary::normalize_api_rejection))
         .route_layer(middleware::from_fn(response_cache::no_store));
-    router.merge(routes)
+    router.merge(public_reads).merge(private_and_mutations)
 }
