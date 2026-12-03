@@ -63,7 +63,7 @@ bash ci/checks/check.sh <检查项>...
 | 作业 | 触发 | 内容 |
 | --- | --- | --- |
 | `docs` | 所有分支 push / PR / 手动 | 策略门禁与格式（`ci/checks/check.sh all fmt`）；完整历史与 tag 用于 `published-migrations`；同一提交已有 PR 时跳过重复的分支 push。tag 推送只运行发布工作流，不重复普通 CI |
-| `verify` | push / PR / 手动，`docs` 通过后 | 经 mise 安装 bun 并执行 `mise run web-prepare` 后运行 `ci/checks/check.sh check dependency-versions lint wasm rustdoc web`（工具链 1.100.0） |
+| `verify` | push / PR / 手动，`docs` 通过后 | 经 mise 安装 bun 并执行 `mise run web-prepare` 后运行 `ci/checks/check.sh check dependency-versions lint wasm rustdoc web`（工具链 1.100.1） |
 | `test` | push / PR / 手动，`docs` 通过后 | 经 mise 安装 bun 并执行 `mise run web-prepare`；安装 PostgreSQL 18 后依次运行 `mise run test`、`mise run web-test`、`mise run test-db`（PostgreSQL 18 集成测试）、`mise run test-db-compat`（迁移兼容声明验证）与 `mise run test-wasm`（使用运行器自带的 Firefox 验证浏览器收包接线）。这些测试均不并入默认 `mise run verify`。测试构建以 `CARGO_PROFILE_DEV_DEBUG=0` 关闭调试信息，缩小构建缓存 |
 | `security-audit` | push / PR / 手动中 `docs` 通过后；每周一 04:17 UTC 独立调度 | `dependency-audit`（cargo-audit 由 mise 安装）与 `web-dependency-audit`（bun 由 mise 安装）相互独立执行；定时与手动运行另以完整历史执行 `release-dependency-audit`；非定时事件另执行 `dependency-unused`，见[ci/checks/README.md#每周依赖审计](checks/README.md#每周依赖审计) |
 | `msrv` | push / PR / 手动，`docs` 通过后 | `ci/checks/check.sh rust-version`：MSRV 等于固定工具链，编译已由 `verify` 覆盖，这里只核对版本声明；作业名是 `main` 的必需检查 |

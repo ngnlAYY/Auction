@@ -41,7 +41,7 @@ HentaiVerse 装备拍卖服务：后端与默认前端用 Rust 实现，玩家�
 | `ops/` | 部署手册、配置示例、systemd/tmpfiles/Caddy 模板、保留政策 |
 | `ci/` | 静态门禁、发布脚本与工具说明 |
 | `mise.toml`、`mise.lock` | 工具版本与常用命令入口（[mise](https://mise.jdx.dev)） |
-| `rust-toolchain.toml` | 固定工具链（1.100.0，含 wasm32 目标）；MSRV 与它相同 |
+| `rust-toolchain.toml` | 固定工具链（1.100.1，含 wasm32 目标）；MSRV 与它相同 |
 
 ## 常用命令
 

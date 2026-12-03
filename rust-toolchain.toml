@@ -1,0 +1,9 @@
+[toolchain]
+# 必填：固定已可下载的 stable；Cargo.toml 的 rust-version（MSRV）与它保持同一版本。
+channel = "1.100.1"
+# 必填：默认静态门禁使用的组件。
+components = ["clippy", "rustfmt"]
+# 可选：最小安装，额外组件由上项声明。
+profile = "minimal"
+# 必填：两个浏览器包的编译目标。
+targets = ["wasm32-unknown-unknown"]
