@@ -2555,9 +2555,14 @@
 
 .admin-users-secret code {
   padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
   overflow-wrap: anywhere;
   color: var(--color-text);
   background: var(--color-bg);
+  font-family: var(--font-mono);
+  -webkit-user-select: all;
+  user-select: all;
 }
 
 .admin-credentials-page > h1 {

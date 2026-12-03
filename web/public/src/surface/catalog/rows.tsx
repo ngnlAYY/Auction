@@ -284,6 +284,7 @@ export function PreviewCatalogRow(props: {
   const statusClass = createValueMemo(() => lotStatusClass(props.row.status));
   return (
     <tr
+      data-detail-open={detail.active() ? "true" : undefined}
       // 整行是详情入口：点击，或聚焦后按 Enter/Space 打开抽屉；行内控件保持各自行为。
       tabindex="0"
       onClick={(event) => detail.click(event)}

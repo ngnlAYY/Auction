@@ -217,6 +217,7 @@ pub(crate) fn PreviewCatalogRow(row: Rc<CatalogRow>, visibility: CatalogVisibili
 
     rsx! {
         tr {
+            "data-detail-open": detail.active.then_some("true"),
             // 整行是详情入口：点击，或聚焦后按 Enter/Space 打开抽屉；行内控件保持各自行为。
             tabindex: "0",
             onclick: move |event| detail.click(&event),

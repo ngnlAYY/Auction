@@ -130,6 +130,7 @@ test.each([
     expect(retry).toEqual(first);
     expect(hasText(document, "玩家")).toBe(true);
     expect(hasText(document, GENERATED)).toBe(true);
+    expect(button(document, "复制 Key").hasAttribute("autofocus")).toBe(true);
     expect(button(document, "开始下一次").hasAttribute("disabled")).toBe(true);
 
     const delivery = adminUserGeneratedKeyDelivery(GENERATED, false);

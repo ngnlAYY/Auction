@@ -87,8 +87,8 @@ pub fn use_route_focus(_route_token: String, _target_id: &'static str) {
     }
 }
 
-/// 把键盘焦点移到指定 ID 的元素，避免菜单或面板收起后焦点落到 `body`；元素不存在或不是
-/// `HtmlElement` 时保持当前焦点。宿主构建没有 DOM，是空操作。
+/// 把键盘焦点移到指定 ID 的元素，避免菜单或面板收起后焦点落到 `body`；若目标位于折叠的
+/// `<details>` 内则先展开祖先，元素不存在或不是 `HtmlElement` 时保持当前焦点。
 pub fn focus_element_by_id(_element_id: &str) {
     #[cfg(target_arch = "wasm32")]
     if let Some(element) = web_sys::window()
@@ -96,6 +96,13 @@ pub fn focus_element_by_id(_element_id: &str) {
         .and_then(|document| document.get_element_by_id(_element_id))
         .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
     {
+        let mut ancestor = element.parent_element();
+        while let Some(node) = ancestor {
+            if node.tag_name().eq_ignore_ascii_case("details") {
+                let _ = node.set_attribute("open", "");
+            }
+            ancestor = node.parent_element();
+        }
         // 聚焦失败只影响焦点位置，不改变任何状态，无需上报。
         let _ = element.focus();
     }

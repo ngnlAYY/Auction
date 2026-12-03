@@ -303,6 +303,7 @@ pub(crate) fn LiveCatalogRow(
     rsx! {
         tr {
             class: row_class,
+            "data-detail-open": detail.active.then_some("true"),
             // 领先由整行底色表达；同一语义以行描述提供给非视觉用户。
             "aria-description": is_leading.then(|| t!("bid-leading")),
             // 整行是详情入口：点击，或聚焦后按 Enter/Space 打开抽屉；行内控件保持各自行为。

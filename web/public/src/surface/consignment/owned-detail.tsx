@@ -11,7 +11,7 @@ import { Link, type RoutePageProps, useRouter } from "@auction/web-shared/router
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Dialog } from "@auction/web-shared/ui/components/dialog";
 import { Time } from "@auction/web-shared/ui/components/time";
-import { formatCreditAmount } from "@auction/web-shared/ui/format";
+import { formatCreditAmount, formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Match, Show, Switch } from "solid-js";
@@ -358,6 +358,13 @@ function SellerActions(props: {
                 </label>
                 <Show when={listingPrice(price()) === null}>
                   <p role="alert">{t("consignment-invalid-price")}</p>
+                </Show>
+                <Show when={listingPrice(price())}>
+                  {(value) => (
+                    <p class="public-consignment-account__price-hint" role="status">
+                      {`= ${formatCreditAmount(value())} (${t("price-exact", { amount: formatCreditAmountFull(value()) })})`}
+                    </p>
+                  )}
                 </Show>
               </Show>
               <button

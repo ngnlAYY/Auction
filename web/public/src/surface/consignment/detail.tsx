@@ -8,6 +8,7 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { Link, type RoutePageProps } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Match, Show, Switch } from "solid-js";
@@ -48,7 +49,7 @@ export function EquipmentPanel(props: { readonly equipment: EquipmentView }): JS
         <div>
           <dt>{t("consignment-source-time")}</dt>
           <dd>
-            <time datetime={props.equipment.observed_at}>{props.equipment.observed_at}</time>
+            <Time value={props.equipment.observed_at} />
           </dd>
         </div>
       </dl>
@@ -133,9 +134,7 @@ export function PublicDetail(props: RoutePageProps): JSX.Element {
                           <div>
                             <dt>{t("consignment-expires")}</dt>
                             <dd>
-                              <time datetime={value().summary.expires_at}>
-                                {value().summary.expires_at}
-                              </time>
+                              <Time value={value().summary.expires_at} />
                             </dd>
                           </div>
                         </dl>

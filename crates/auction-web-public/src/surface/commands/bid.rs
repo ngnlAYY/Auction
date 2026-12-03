@@ -183,38 +183,55 @@ fn bid_form(input: BidFormInput) -> Element {
             } else {
                 // 当前价与最低价已由弹窗顶部的拍品摘要展示，表单内不再重复。
                 label { for: amount_id.clone(), {t!("bid-amount-label")} }
-                input {
-                    id: amount_id,
-                    name: "amount",
-                    r#type: "text",
-                    autofocus: true,
-                    inputmode: "numeric",
-                    enterkeyhint: "done",
-                    pattern: BID_UNITS_PATTERN,
-                    autocomplete: "off",
-                    spellcheck: "false",
-                    aria_invalid: validation().is_some().to_string(),
-                    aria_describedby: if validation().is_some() {
-                        "public-bid-amount-hint public-bid-unit-hint public-bid-error"
-                    } else {
-                        "public-bid-amount-hint public-bid-unit-hint"
-                    },
-                    disabled: blocked,
-                    value: "{amount}",
-                    // 打开弹窗时由焦点陷阱按 autofocus 聚焦；从确认视图“返回修改”或提交被拒后
-                    // 金额框重新挂载，此时焦点还留在按钮上，这里把它交还给要修改的金额。
-                    onmounted: move |event| {
-                        let input = event.data();
-                        async move {
-                            let _ = input.set_focus(true).await;
-                        }
-                    },
-                    oninput: move |event| {
-                        amount.set(event.value());
-                        validation.set(None);
-                    },
+                div { class: "public-auction-bid-form__input-wrap",
+                    input {
+                        id: amount_id,
+                        name: "amount",
+                        r#type: "text",
+                        autofocus: true,
+                        inputmode: "numeric",
+                        enterkeyhint: "done",
+                        pattern: BID_UNITS_PATTERN,
+                        autocomplete: "off",
+                        spellcheck: "false",
+                        aria_invalid: validation().is_some().to_string(),
+                        aria_describedby: if validation().is_some() {
+                            "public-bid-amount-hint public-bid-unit-hint public-bid-error"
+                        } else {
+                            "public-bid-amount-hint public-bid-unit-hint"
+                        },
+                        disabled: blocked,
+                        value: "{amount}",
+                        // 打开弹窗时由焦点陷阱按 autofocus 聚焦；从确认视图“返回修改”或提交被拒后
+                        // 金额框重新挂载，此时焦点还留在按钮上，这里把它交还给要修改的金额。
+                        onmounted: move |event| {
+                            let input = event.data();
+                            async move {
+                                let _ = input.set_focus(true).await;
+                            }
+                        },
+                        oninput: move |event| {
+                            amount.set(event.value());
+                            validation.set(None);
+                        },
+                    }
+                    span { class: "public-auction-bid-form__unit", aria_hidden: "true", "K" }
                 }
-                {bid_amount_hint(&amount())}
+                div { class: "public-auction-bid-form__amount-row",
+                    {bid_amount_hint(&amount())}
+                    if !limit_reached && next_bid > 0 {
+                        button {
+                            r#type: "button",
+                            class: "public-auction-bid-form__quick",
+                            disabled: blocked || trim_bid_units(&amount()) == default_bid_units(next_bid),
+                            onclick: move |_| {
+                                amount.set(default_bid_units(next_bid));
+                                validation.set(None);
+                            },
+                            {t!("bid-fill-minimum", units: default_bid_units(next_bid))}
+                        }
+                    }
+                }
                 p {
                     id: "public-bid-unit-hint",
                     class: "public-auction-bid-form__hint",

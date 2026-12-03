@@ -462,7 +462,7 @@
     border-radius: var(--radius-md);
   }
 
-  .public-shell table:is(:has(> tbody > tr > [data-label]), .public-compensation-movement-table) > tbody > tr:not(:is(.public-auction-catalog__leading, .public-account-leading, .public-auction-bid-log-leading, .public-auction-lot__leading)) {
+  .public-shell table:is(:has(> tbody > tr > [data-label]), .public-compensation-movement-table) > tbody > tr:not(:is(.public-auction-catalog__leading, .public-account-leading, .public-auction-bid-log-leading, .public-auction-lot__leading, [data-detail-open="true"])) {
     background: var(--color-surface);
   }
 

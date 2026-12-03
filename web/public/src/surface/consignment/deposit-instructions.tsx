@@ -20,6 +20,8 @@ import { consignmentErrorMessage, PrivateConsignmentPage, PrivateReadError } fro
 import { ConsignmentEmpty } from "./read-view";
 import { useConsignmentRefresh } from "./refresh";
 
+type CopyStatus = "copied" | "copied-bot" | "copied-subject" | "failed" | null;
+
 interface Loaded {
   readonly listing: OwnedListingV2;
   readonly instructions: DepositInstructions;
@@ -71,7 +73,7 @@ function Instructions(props: {
     };
   });
   const feedback = createCell<ConsignmentPrivateError | null>(null);
-  const copy = createCell<"copied" | "failed" | null>(null);
+  const copy = createCell<CopyStatus>(null);
   const pending = useConsignmentPending(props.canUse, (result, record) => {
     if (record.operation === "register" || record.listing_id !== props.listingId) return;
     if (result.ok) {
@@ -155,17 +157,21 @@ function Instructions(props: {
 function InstructionBody(props: {
   readonly instructions: DepositInstructions;
   readonly disabled: boolean;
-  readonly copy: Cell<"copied" | "failed" | null>;
+  readonly copy: Cell<CopyStatus>;
   readonly onIssue: () => void;
   readonly onRefresh: () => void;
 }): JSX.Element {
   const active = () => (props.instructions.state === "active" ? props.instructions : null);
-  const writeCode = async () => {
+  const writeClipboard = async (
+    field: "code" | "bot" | "subject",
+    status: Exclude<CopyStatus, "failed" | null>,
+  ) => {
     const current = active();
     if (current === null) return;
+    const text = field === "code" ? current.body : field === "bot" ? current.bot : current.subject;
     try {
-      await navigator.clipboard.writeText(current.body);
-      props.copy.set("copied");
+      await navigator.clipboard.writeText(text);
+      props.copy.set(status);
     } catch {
       props.copy.set("failed");
     }
@@ -186,7 +192,9 @@ function InstructionBody(props: {
             instructions={current()}
             disabled={props.disabled}
             copy={props.copy}
-            onCopy={writeCode}
+            onCopyCode={() => void writeClipboard("code", "copied")}
+            onCopyBot={() => void writeClipboard("bot", "copied-bot")}
+            onCopySubject={() => void writeClipboard("subject", "copied-subject")}
             onIssue={props.onIssue}
             onRefresh={props.onRefresh}
           />
@@ -199,8 +207,10 @@ function InstructionBody(props: {
 function ActiveInstructions(props: {
   readonly instructions: Extract<DepositInstructions, { state: "active" }>;
   readonly disabled: boolean;
-  readonly copy: Cell<"copied" | "failed" | null>;
-  readonly onCopy: () => void;
+  readonly copy: Cell<CopyStatus>;
+  readonly onCopyCode: () => void;
+  readonly onCopyBot: () => void;
+  readonly onCopySubject: () => void;
   readonly onIssue: () => void;
   readonly onRefresh: () => void;
 }): JSX.Element {
@@ -249,8 +259,14 @@ function ActiveInstructions(props: {
         </dl>
         <p>{t("consignment-deposit-not-sent")}</p>
         <div class="public-consignment-account__actions">
-          <button type="button" disabled={props.disabled} onClick={props.onCopy}>
+          <button type="button" disabled={props.disabled} onClick={props.onCopyCode}>
             {t("consignment-deposit-copy")}
+          </button>
+          <button type="button" disabled={props.disabled} onClick={props.onCopyBot}>
+            {t("consignment-deposit-copy-bot")}
+          </button>
+          <button type="button" disabled={props.disabled} onClick={props.onCopySubject}>
+            {t("consignment-deposit-copy-subject")}
           </button>
           <button type="button" disabled={props.disabled} onClick={props.onIssue}>
             {t("consignment-deposit-reissue")}
@@ -264,7 +280,11 @@ function ActiveInstructions(props: {
             <p role="status">
               {status() === "copied"
                 ? t("consignment-deposit-copied")
-                : t("consignment-deposit-copy-failed")}
+                : status() === "copied-bot"
+                  ? t("consignment-deposit-copied-bot")
+                  : status() === "copied-subject"
+                    ? t("consignment-deposit-copied-subject")
+                    : t("consignment-deposit-copy-failed")}
             </p>
           )}
         </Show>

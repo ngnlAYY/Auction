@@ -1,5 +1,6 @@
 //! Admin 用户创建表单和生成 key 展示。
 
+use auction_web_shared::clipboard::write_clipboard_text;
 use auction_web_shared::{Dialog, t};
 use dioxus::prelude::*;
 
@@ -317,9 +318,10 @@ pub(in crate::surface) fn AdminUserGeneratedKeyDialog(
     generated: AdminUserGeneratedKey,
     on_close: EventHandler<()>,
 ) -> Element {
+    let copy_state = use_signal(|| None::<bool>);
+    let key_for_copy = generated.key.clone();
     rsx! {
-        // 一次性密钥展示弹窗：外壳由共享 Dialog 接管；.admin-users-secret 内容网格
-        // 样式挂在面板内的包装 div。
+        // 一次性密钥展示弹窗：外壳由共享 Dialog 接管，首选焦点放在复制按钮以防误按回车销毁明文。
         Dialog {
             title: t!("admin-users-generated-key-title"),
             close_label: t!("admin-users-generated-key-dismiss"),
@@ -327,7 +329,27 @@ pub(in crate::surface) fn AdminUserGeneratedKeyDialog(
             div { class: "admin-users-secret",
                 p { {t!("admin-users-generated-key-warning")} }
                 code { {generated.key} }
+                if copy_state() == Some(false) {
+                    p { role: "alert", {t!("admin-users-generated-key-copy-failed")} }
+                }
                 div { class: "admin-shell__dialog-actions",
+                    button {
+                        r#type: "button",
+                        class: "admin-btn-primary",
+                        autofocus: true,
+                        onclick: move |_| {
+                            let secret = key_for_copy.clone();
+                            spawn(async move {
+                                let copied = write_clipboard_text(&secret).await;
+                                set_if_alive(copy_state, Some(copied));
+                            });
+                        },
+                        if copy_state() == Some(true) {
+                            {t!("admin-users-generated-key-copied")}
+                        } else {
+                            {t!("admin-users-generated-key-copy")}
+                        }
+                    }
                     button {
                         r#type: "button",
                         onclick: move |_| on_close.call(()),

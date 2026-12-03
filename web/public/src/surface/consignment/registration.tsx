@@ -4,6 +4,7 @@ import type { ListingMode } from "@auction/contracts/dto/public/consignment";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { Link, useRouter } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { formatCreditAmount, formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, onCleanup, Show } from "solid-js";
@@ -195,6 +196,13 @@ function Registration(props: { readonly canUse: () => boolean }): JSX.Element {
               </label>
               <Show when={price() !== "" && amount() === null}>
                 <p role="alert">{t("consignment-invalid-price")}</p>
+              </Show>
+              <Show when={amount()}>
+                {(value) => (
+                  <p class="public-consignment-account__price-hint" role="status">
+                    {`= ${formatCreditAmount(value())} (${t("price-exact", { amount: formatCreditAmountFull(value()) })})`}
+                  </p>
+                )}
               </Show>
               <Show when={quote()}>
                 {(value) => <FeeQuote fee={value().fee} net={value().net} />}

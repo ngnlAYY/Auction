@@ -278,6 +278,14 @@ test("none 签发后读取 active，并只把预约码留在页面内存", async
     await settle();
     expect(page.clipboard).toEqual([CODE]);
     expect(page.text()).toContain("Reservation code copied.");
+    controlEvent(page.button("Copy recipient"), "onClick");
+    await settle();
+    expect(page.clipboard).toEqual([CODE, "FixtureBot"]);
+    expect(page.text()).toContain("Recipient copied.");
+    controlEvent(page.button("Copy subject"), "onClick");
+    await settle();
+    expect(page.clipboard).toEqual([CODE, "FixtureBot", "consign"]);
+    expect(page.text()).toContain("Subject copied.");
   } finally {
     page.dispose();
     transport.restore();

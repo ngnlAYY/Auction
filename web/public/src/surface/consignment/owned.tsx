@@ -140,7 +140,8 @@ function OwnedListings(props: {
                         when={page().items.length > 0}
                         fallback={<p>{t("consignment-empty")}</p>}
                       >
-                        <ul class="public-consignment-account__rows">
+                        {/* biome-ignore lint/a11y/noRedundantRoles: list-style:none 使 Safari 丢失列表语义，显式 role 是必要的 */}
+                        <ul class="public-consignment-account__rows" role="list">
                           <For each={page().items} keyed={(item) => item.listing_id}>
                             {(listing) => <OwnedRow listing={listing()} />}
                           </For>

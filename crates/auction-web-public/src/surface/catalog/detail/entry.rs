@@ -25,6 +25,8 @@ const ROW_OR_CONTROL_SELECTOR: &str = "a[href], button, input, select, textarea,
 pub(in crate::surface::catalog) struct CatalogDetailEntry {
     /// 出价入口投影；没有操作栏的行（预览、已结算、已结束拍品）保持 `Unavailable`。
     pub bid: CatalogDetailBidSlot,
+    /// 当前详情抽屉是否正展开在本行拍品上。
+    pub active: bool,
     /// 以当前行快照打开抽屉。
     pub open: Callback<()>,
 }
@@ -130,7 +132,8 @@ pub(in crate::surface::catalog) fn use_catalog_detail_entry(
             open.call(());
         }
     });
-    CatalogDetailEntry { bid: CatalogDetailBidSlot(bid), open }
+    let active = detail.read().as_ref().is_some_and(|current| current.row.lot_id == row.lot_id);
+    CatalogDetailEntry { bid: CatalogDetailBidSlot(bid), active, open }
 }
 
 /// 操作栏的查看入口：任何阶段的目录行都有，与整行点击打开同一个抽屉。

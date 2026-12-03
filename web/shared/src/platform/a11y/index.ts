@@ -26,13 +26,24 @@ export function useRouteFocus(routeToken: Accessor<string>, targetId: string): v
   });
 }
 
-/** 把键盘焦点移到指定 ID 的元素；元素不存在或不是 HTML 元素时保持当前焦点。 */
+/** 把键盘焦点移到指定 ID 的元素；目标位于折叠的 `<details>` 内时先展开祖先，避免聚焦静默失效。 */
 export function focusElementById(elementId: string): void {
   if (typeof document === "undefined") {
     return;
   }
   const element = document.getElementById(elementId);
   if (element instanceof HTMLElement) {
+    let ancestor: Element | null | undefined = element.parentElement;
+    while (ancestor != null) {
+      if (typeof ancestor.tagName === "string" && ancestor.tagName.toUpperCase() === "DETAILS") {
+        try {
+          ancestor.setAttribute("open", "");
+        } catch {
+          // 轻量测试节点缺少属性写接口时不阻断焦点移动。
+        }
+      }
+      ancestor = ancestor.parentElement;
+    }
     focusElement(element);
   }
 }

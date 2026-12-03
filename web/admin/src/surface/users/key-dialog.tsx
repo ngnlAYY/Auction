@@ -1,8 +1,10 @@
 // 一次性登录 Key 的脱敏封装、命令回执构造与展示弹窗；不依赖用户管理表单或 API 模块。
 
+import { createCell } from "@auction/web-shared/reactive/cell";
 import { Dialog } from "@auction/web-shared/ui/components/dialog";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
+import { Show } from "solid-js";
 
 import type { KeyVisibility } from "../auth/session";
 import { type CommandDelivery, commandDeliveryReported } from "../pending";
@@ -60,11 +62,24 @@ export function adminUserGeneratedKeyDelivery(
   return commandDeliveryReported(reported, () => null);
 }
 
-/** 一次性密钥展示弹窗；外壳由共享 Dialog 接管。 */
+/** 一次性密钥展示弹窗；外壳由共享 Dialog 接管，首选焦点落在复制动作以防误按回车销毁明文。 */
 export function AdminUserGeneratedKeyDialog(props: {
   readonly generated: AdminUserGeneratedKey;
   readonly onClose: () => void;
 }): JSX.Element {
+  const copyState = createCell<"copied" | "failed" | null>(null);
+  const copyKey = async () => {
+    if (typeof navigator === "undefined" || navigator.clipboard === undefined) {
+      copyState.set("failed");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(props.generated.reveal());
+      copyState.set("copied");
+    } catch {
+      copyState.set("failed");
+    }
+  };
   return (
     <Dialog
       title={t("admin-users-generated-key-title")}
@@ -74,7 +89,20 @@ export function AdminUserGeneratedKeyDialog(props: {
       <div class="admin-users-secret">
         <p>{t("admin-users-generated-key-warning")}</p>
         <code>{props.generated.reveal()}</code>
+        <Show when={copyState() === "failed"}>
+          <p role="alert">{t("admin-users-generated-key-copy-failed")}</p>
+        </Show>
         <div class="admin-shell__dialog-actions">
+          <button
+            type="button"
+            class="admin-btn-primary"
+            autofocus={true}
+            onClick={() => void copyKey()}
+          >
+            {copyState() === "copied"
+              ? t("admin-users-generated-key-copied")
+              : t("admin-users-generated-key-copy")}
+          </button>
           <button type="button" onClick={() => props.onClose()}>
             {t("admin-users-generated-key-dismiss")}
           </button>

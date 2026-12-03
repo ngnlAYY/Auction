@@ -4,6 +4,7 @@ import type { DirectListingProgress, ListingMode } from "@auction/contracts/dto/
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import { utf8ByteLength } from "@auction/web-shared/text";
+import { formatCreditAmount, formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { onCleanup, Show } from "solid-js";
@@ -167,6 +168,13 @@ export function DirectRegistration(): JSX.Element {
                 </label>
                 <Show when={price() !== "" && amount() === null}>
                   <p role="alert">{t("consignment-invalid-price")}</p>
+                </Show>
+                <Show when={amount()}>
+                  {(value) => (
+                    <p class="public-consignment-account__price-hint" role="status">
+                      {`= ${formatCreditAmount(value())} (${t("price-exact", { amount: formatCreditAmountFull(value()) })})`}
+                    </p>
+                  )}
                 </Show>
                 <p>{t("consignment-source-disclosure")}</p>
                 <button type="submit" disabled={!canSubmit()}>

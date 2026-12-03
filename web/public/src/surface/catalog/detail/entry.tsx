@@ -27,6 +27,8 @@ const ROW_OR_CONTROL_SELECTOR =
 export interface CatalogDetailEntry {
   /** 出价入口投影；没有操作栏的行（预览、已结算、已结束拍品）保持 `unavailable`。 */
   readonly bid: CatalogDetailBidSlot;
+  /** 当前详情抽屉是否正展开在本行拍品上。 */
+  readonly active: Accessor<boolean>;
   /** 以当前行快照打开抽屉。 */
   open(): void;
   /** 整行点击：落在行内控件上的点击与结束文本拖选的点击都不打开抽屉。 */
@@ -35,9 +37,14 @@ export interface CatalogDetailEntry {
   keydown(event: KeyboardEvent): void;
 }
 
-function createEntry(bid: CatalogDetailBidSlot, open: () => void): CatalogDetailEntry {
+function createEntry(
+  bid: CatalogDetailBidSlot,
+  active: Accessor<boolean>,
+  open: () => void,
+): CatalogDetailEntry {
   return {
     bid,
+    active,
     open,
     click(event) {
       if (!targetsRow(event.target) || selectingText()) {
@@ -147,7 +154,7 @@ export function useCatalogDetailEntry(
       }
     },
   );
-  return createEntry({ cell: bid }, open);
+  return createEntry({ cell: bid }, detailMatchesRow, open);
 }
 
 /** 操作栏的查看入口：任何阶段的目录行都有，与整行点击打开同一个抽屉。 */

@@ -10,7 +10,7 @@ import { ok } from "@auction/web-shared/result";
 import { createRouter, RouterContext } from "@auction/web-shared/router";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
 import { buildBundle } from "@auction/web-shared/ui/i18n/resource";
-import { createLocaleSession } from "@auction/web-shared/ui/i18n/session";
+import { createLocaleSession, LocaleSessionContext } from "@auction/web-shared/ui/i18n/session";
 import { children, createComponent, createEffect, createRoot, type Element, flush } from "solid-js";
 
 import { PublicSessionResourceContext, type PublicSessionResult } from "..";
@@ -212,31 +212,36 @@ export function mountConsignment(initialUrl: string, render: () => Element, auth
     const bundle = buildBundle("en", await ftl.text(), "en", null);
     if (!bundle.ok) throw new Error("测试译文加载失败");
     return createRoot((dispose) => {
-      createLocaleSession(bundle.value, "en");
+      const locale = createLocaleSession(bundle.value, "en");
       const router = createRouter({ routes: PUBLIC_ROUTES });
       const tree = children(() =>
-        createComponent(RouterContext, {
-          value: router,
+        createComponent(LocaleSessionContext, {
+          value: locale,
           get children() {
-            return createComponent(WorldSwitchContext, {
-              // 世界按钮组由外壳装配；寄售目录测试只需要它存在。
-              value: {
-                options: () =>
-                  ["all", "main", "isekai"].map((value) => ({ value, disabled: false })),
-                current: () => "all",
-                choose() {},
-                selectable: () => true,
-              },
+            return createComponent(RouterContext, {
+              value: router,
               get children() {
-                return createComponent(PublicSessionResourceContext, {
-                  value: Object.assign(session, {
-                    state: () => "ready" as const,
-                    restart() {},
-                    cancel() {},
-                    clear: () => session.set(undefined),
-                  }),
+                return createComponent(WorldSwitchContext, {
+                  // 世界按钮组由外壳装配；寄售目录测试只需要它存在。
+                  value: {
+                    options: () =>
+                      ["all", "main", "isekai"].map((value) => ({ value, disabled: false })),
+                    current: () => "all",
+                    choose() {},
+                    selectable: () => true,
+                  },
                   get children() {
-                    return render();
+                    return createComponent(PublicSessionResourceContext, {
+                      value: Object.assign(session, {
+                        state: () => "ready" as const,
+                        restart() {},
+                        cancel() {},
+                        clear: () => session.set(undefined),
+                      }),
+                      get children() {
+                        return render();
+                      },
+                    });
                   },
                 });
               },

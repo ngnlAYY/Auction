@@ -208,31 +208,53 @@ function bidForm(input: () => BidFormInput): JSX.Element {
           <>
             {/* 当前价与最低价已由弹窗顶部的拍品摘要展示，表单内不再重复。 */}
             <label for={amountId()}>{t("bid-amount-label")}</label>
-            <input
-              id={amountId()}
-              name="amount"
-              type="text"
-              autofocus={true}
-              inputmode="numeric"
-              enterkeyhint="done"
-              pattern={BID_UNITS_PATTERN}
-              autocomplete="off"
-              spellcheck="false"
-              aria-invalid={validation() !== null ? "true" : "false"}
-              aria-describedby={
-                validation() !== null
-                  ? "public-bid-amount-hint public-bid-unit-hint public-bid-error"
-                  : "public-bid-amount-hint public-bid-unit-hint"
-              }
-              disabled={blocked()}
-              value={amount()}
-              ref={focusAmount}
-              onInput={(event) => {
-                amount.set(event.currentTarget.value);
-                validation.set(null);
-              }}
-            />
-            {bidAmountHint(amount())}
+            <div class="public-auction-bid-form__input-wrap">
+              <input
+                id={amountId()}
+                name="amount"
+                type="text"
+                autofocus={true}
+                inputmode="numeric"
+                enterkeyhint="done"
+                pattern={BID_UNITS_PATTERN}
+                autocomplete="off"
+                spellcheck="false"
+                aria-invalid={validation() !== null ? "true" : "false"}
+                aria-describedby={
+                  validation() !== null
+                    ? "public-bid-amount-hint public-bid-unit-hint public-bid-error"
+                    : "public-bid-amount-hint public-bid-unit-hint"
+                }
+                disabled={blocked()}
+                value={amount()}
+                ref={focusAmount}
+                onInput={(event) => {
+                  amount.set(event.currentTarget.value);
+                  validation.set(null);
+                }}
+              />
+              <span class="public-auction-bid-form__unit" aria-hidden="true">
+                K
+              </span>
+            </div>
+            <div class="public-auction-bid-form__amount-row">
+              {bidAmountHint(amount())}
+              <Show when={!limitReached() && input().nextBid > 0}>
+                <button
+                  type="button"
+                  class="public-auction-bid-form__quick"
+                  disabled={
+                    blocked() || trimBidAmount(amount()) === defaultBidUnits(input().nextBid)
+                  }
+                  onClick={() => {
+                    amount.set(defaultBidUnits(input().nextBid));
+                    validation.set(null);
+                  }}
+                >
+                  {t("bid-fill-minimum", { units: defaultBidUnits(input().nextBid) })}
+                </button>
+              </Show>
+            </div>
             <p id="public-bid-unit-hint" class="public-auction-bid-form__hint">
               {t("bid-shorthand-hint")}
             </p>
