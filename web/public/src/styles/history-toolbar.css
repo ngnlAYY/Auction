@@ -1,13 +1,10 @@
 /*
- * Solid 版专属：历史成交价的筛选卡片。
- * 与拍卖页的分组栏、类型栏和寄售市场的类型栏同一种卡片：装备名称、「筛选条件」、「应用」、
- * 全部结果排序与本页分组排成一行，放不下时折到第二行；名称分词说明与“分组只针对本页”的说明
- * 只作无障碍描述与悬停提示（title），字段错误与展开的「筛选条件」面板各占卡片里的一整行。
- * 手机上去掉卡片外框，排成带标签列的三行（与拍卖页手机筛选区一致）：
- *   装备名称  [输入框]      [应用]
- *   排序      [下拉框]      [筛选条件]
- *   分组      [下拉框]
- * 手机上输入框与下拉框的字号保持 16px：小于它时 iOS 在聚焦时会放大整个页面。
+ * Solid 版专属：历史成交价的筛选卡片、已应用筛选标签条与结果视图栏。
+ * - 筛选卡片只放搜索相关控件：装备名称、「筛选条件」与「应用」排成一行；名称分词说明只作
+ *   无障碍描述与悬停提示（title，未搜索时同步展示在引导卡片内）；已应用条件标签条、字段错误
+ *   与展开的「筛选条件」面板作为卡片内分隔区块占满整行，不再套第二层边框。
+ * - 排序与本页分组位于结果区顶部的 `.public-history-results-bar`，只在已发起搜索后呈现。
+ * - 手机上去掉筛选卡片外框，按带标签列的紧凑网格排版，输入框与下拉框字号保持 16px 防缩放。
  * Rust 版的筛选表单是标签在上的多行网格，说明文字可见，不加载本文件。规则写在层外，优先于共用样式的各个 @layer。
  */
 .public-history-page .public-history-filters {
@@ -26,23 +23,17 @@
 
 /* 行内的分组容器不生成盒子，标签、输入框与按钮直接参与卡片的排版。 */
 .public-history-page .public-history-primary-filters,
-.public-history-page .public-history-filter-toolbar,
-.public-history-page .public-history-view-controls {
+.public-history-page .public-history-filter-toolbar {
   display: contents;
 }
 
-.public-history-page .public-history-primary-filters > label,
-.public-history-page .public-history-view-controls > label {
+.public-history-page .public-history-primary-filters > label {
   display: inline-flex;
+  flex: 1 1 20rem;
   align-items: center;
   gap: var(--space-2);
   min-inline-size: 0;
   white-space: nowrap;
-}
-
-/* 名称框吃掉行内剩余宽度；排序与分组按选项文字取宽。 */
-.public-history-page .public-history-primary-filters > label {
-  flex: 1 1 20rem;
 }
 
 .public-history-page .public-history-primary-filters > label > input {
@@ -50,13 +41,7 @@
   min-inline-size: 8rem;
 }
 
-.public-history-page .public-history-view-controls select {
-  inline-size: auto;
-  max-inline-size: 14rem;
-}
-
-.public-history-page .public-history-name-hint,
-.public-history-page .public-history-results-scope {
+.public-history-page .public-history-name-hint {
   position: absolute;
   inline-size: 1px;
   block-size: 1px;
@@ -66,10 +51,119 @@
   white-space: nowrap;
 }
 
-.public-history-page .public-history-filters > .public-history-field-error,
+/* 已应用的筛选条件标签条：单行折行胶囊，支持逐项点击移除或一键清空。 */
+.public-history-page .public-history-filters > .public-history-active-filters {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin-block: 0;
+  padding-block-start: var(--space-2);
+  border-block-start: var(--border-width) solid var(--color-border);
+}
+
+.public-history-page .public-history-filters > .public-history-field-error {
+  flex: 1 0 100%;
+  margin-block: 0;
+}
+
+.public-history-page .public-history-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-inline-size: 100%;
+  min-block-size: 1.5rem;
+  padding: 0 var(--space-1) 0 var(--space-2);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-full);
+  background: var(--color-accent-muted);
+  color: var(--color-text);
+  font-size: var(--text-xs);
+  line-height: 1.3;
+}
+
+.public-history-page .public-history-filter-chip__text {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.public-history-page .public-history-filter-chip__remove {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.public-history-page .public-history-filter-chip__remove:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+  color: var(--color-text);
+}
+
+.public-history-page .public-history-active-filters__clear {
+  margin-inline-start: auto;
+  min-block-size: 1.5rem;
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.public-history-page .public-history-active-filters__clear:focus-visible {
+  border-color: var(--color-accent);
+  color: var(--color-text);
+}
+
+@media (hover: hover) {
+  .public-history-page .public-history-filter-chip__remove:hover {
+    background: var(--color-surface);
+    color: var(--color-text);
+  }
+
+  .public-history-page .public-history-active-filters__clear:hover {
+    border-color: var(--color-accent);
+    color: var(--color-text);
+  }
+}
+
+/* 展开的高级筛选面板融入筛选卡片内部，去掉重复外框与阴影。 */
 .public-history-page .public-history-filters > .public-history-settings-panel {
   flex: 1 0 100%;
   margin-block: 0;
+  padding: var(--space-3) 0 var(--space-1);
+  border: 0;
+  border-block-start: var(--border-width) solid var(--color-border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.public-history-page .public-history-settings-panel .public-history-filter-actions__apply {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+  font-weight: 600;
 }
 
 @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
@@ -94,15 +188,14 @@
     --filter-label-size: 5.25rem;
   }
 
-  .public-history-page .public-history-primary-filters > label,
-  .public-history-page .public-history-view-controls > label {
+  .public-history-page .public-history-primary-filters > label {
     display: contents;
     white-space: normal;
   }
 
-  .public-history-page .public-history-primary-filters > label > input,
-  .public-history-page .public-history-view-controls select {
+  .public-history-page .public-history-primary-filters > label > input {
     inline-size: 100%;
+    min-inline-size: 0;
     max-inline-size: none;
     font-size: 1rem;
   }
@@ -113,44 +206,15 @@
 
   .public-history-page .public-history-primary-filters > label > input {
     grid-area: 1 / 2;
-    min-inline-size: 0;
   }
 
-  .public-history-page .public-history-filter-actions__apply {
+  .public-history-page .public-history-filter-toolbar > .public-history-filter-actions__apply {
     grid-area: 1 / 3;
   }
 
-  /* 按 select 的稳定 name 定位行，不用 nth-child：控件增删或换序不会静默错位。 */
-  .public-history-page
-    .public-history-view-controls
-    > label:has(> select[name="history_sort"])
-    > span {
-    grid-area: 2 / 1;
-  }
-
-  .public-history-page
-    .public-history-view-controls
-    > label:has(> select[name="history_sort"])
-    > select {
-    grid-area: 2 / 2;
-  }
-
   .public-history-page .public-history-settings-toggle {
-    grid-area: 2 / 3;
-  }
-
-  .public-history-page
-    .public-history-view-controls
-    > label:has(> select[name="history_group"])
-    > span {
-    grid-area: 3 / 1;
-  }
-
-  .public-history-page
-    .public-history-view-controls
-    > label:has(> select[name="history_group"])
-    > select {
-    grid-area: 3 / 2;
+    grid-column: 1 / -1;
+    justify-content: center;
   }
 
   .public-history-page .public-history-filter-toolbar button {
@@ -162,7 +226,45 @@
   }
 
   .public-history-page .public-history-filters > .public-history-field-error,
+  .public-history-page .public-history-filters > .public-history-active-filters,
   .public-history-page .public-history-filters > .public-history-settings-panel {
     grid-column: 1 / -1;
+  }
+
+  .public-history-page .public-history-filter-chip {
+    min-block-size: 2rem;
+    padding-inline: var(--space-2) var(--space-1);
+    font-size: var(--text-sm);
+  }
+
+  .public-history-page .public-history-filter-chip__remove {
+    inline-size: 1.75rem;
+    block-size: 1.75rem;
+  }
+
+  .public-history-page .public-history-active-filters__clear {
+    min-block-size: 2rem;
+    padding-inline: var(--space-3);
+    font-size: var(--text-sm);
+  }
+
+  .public-history-page .public-history-filters > .public-history-settings-panel {
+    padding-block-start: var(--space-3);
+  }
+
+  .public-history-page .public-history-results-bar {
+    padding-inline: var(--space-3);
+  }
+
+  .public-history-page .public-history-results-bar .public-history-view-controls {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .public-history-page .public-history-results-bar .public-history-view-controls > label {
+    display: contents;
+    white-space: nowrap;
   }
 }

@@ -36,6 +36,7 @@ pub(crate) fn history() -> Element {
     let request = use_memo(move || applied.read().request(page_size()));
     let world_options = use_history_world_options();
     let has_search = applied.read().has_request();
+    let has_errors = applied.read().errors.first().is_some();
     let clamp_failed = bounds.failed(PageKey::Page);
     let history = use_resource(move || {
         let _ = refresh_generation();
@@ -129,6 +130,11 @@ pub(crate) fn history() -> Element {
                 }
             } else if clamp_failed {
                 {body}
+            } else if !has_errors {
+                div { class: "public-history-idle", role: "status",
+                    p { class: "public-history-idle__title", {t!("history-idle-title")} }
+                    p { class: "public-history-idle__hint", {t!("history-idle-hint")} }
+                }
             }
             LotDetailLookupHost { lookup }
         }

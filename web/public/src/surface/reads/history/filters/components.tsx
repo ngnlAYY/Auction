@@ -12,6 +12,7 @@ import { For, onSettled, Show } from "solid-js";
 import { worldLabel } from "../../../board/world";
 import { HistoryApply } from "../../../presentation/mobile";
 import type { WorldSwitchOption } from "../../../query";
+import { HistoryActiveFilterChips } from "./active-chips";
 import type { HistoryFilterField, HistoryPriceUnit } from "./model";
 import { historyPriceUnitAsStr, historyPriceUnitFromStr } from "./model";
 import type { HistoryDraft, useHistoryFilters } from "./state";
@@ -31,12 +32,13 @@ interface FieldFeedback {
 }
 
 /** 历史筛选表单；深链错误随原文显示，交互后再标记输入控件。
- * 表单即筛选卡片：名称、筛选条件、应用与 `children`（排序、分组）同处一行；名称的分词说明作
- * 输入框的无障碍描述与悬停提示，字段错误仍可见。 */
+ * 表单即筛选卡片：名称、筛选条件与应用同处一行，下方按需展开已应用条件标签条与高级筛选面板；
+ * 名称的分词说明作输入框的无障碍描述与悬停提示，字段错误仍可见。 */
 export function PriceHistoryFilters(props: {
   readonly filters: ReturnType<typeof useHistoryFilters>;
   readonly worldOptions: readonly WorldSwitchOption[];
   readonly activeFilterCount: number;
+  readonly onRemoveFilter?: (paramKey: string) => void;
   readonly children?: JSX.Element;
 }): JSX.Element {
   const filters = props.filters;
@@ -187,6 +189,20 @@ export function PriceHistoryFilters(props: {
         {t("history-filter-name-hint")}
       </p>
       <HistoryFieldError feedback={name} />
+      <Show when={props.onRemoveFilter !== undefined}>
+        <HistoryActiveFilterChips
+          query={filters.applied().query}
+          valid={Object.keys(filters.applied().errors).length === 0}
+          onRemove={(paramKey) => {
+            clearAnnouncement();
+            props.onRemoveFilter?.(paramKey);
+          }}
+          onClearAll={() => {
+            clearAnnouncement();
+            filters.reset();
+          }}
+        />
+      </Show>
       <p class="ui-pager__sr-only" role="status" aria-live="polite">
         {announcer()}
       </p>
@@ -297,10 +313,12 @@ export function PriceHistoryFilters(props: {
               setValue={(value) => seller.edit({ seller: value })}
             />
           </div>
-          <p class="public-history-price-hint">{t("history-filter-price-hint")}</p>
-          <p id="public-history-player-hint" class="public-history-player-hint">
-            {t("history-filter-player-hint")}
-          </p>
+          <div class="public-history-settings-hints">
+            <p class="public-history-price-hint">{t("history-filter-price-hint")}</p>
+            <p id="public-history-player-hint" class="public-history-player-hint">
+              {t("history-filter-player-hint")}
+            </p>
+          </div>
           <div class="public-history-filter-actions">
             <button
               type="button"

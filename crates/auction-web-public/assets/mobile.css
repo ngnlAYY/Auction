@@ -386,11 +386,45 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-3);
+    padding: var(--space-3);
   }
 
   .public-history-stat {
     min-inline-size: 0;
+    padding-inline: 0;
     overflow-wrap: anywhere;
+  }
+
+  .public-history-stat + .public-history-stat {
+    border-inline-start: 0;
+  }
+
+  .public-history-equipment__cell {
+    flex-wrap: wrap;
+  }
+
+  .public-history-results-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .public-history-results-bar .public-history-view-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+    inline-size: 100%;
+  }
+
+  .public-history-results-bar .public-history-view-controls > label {
+    display: grid;
+    gap: var(--space-1);
+    white-space: normal;
+  }
+
+  .public-history-results-bar .public-history-view-controls select {
+    inline-size: 100%;
+    max-inline-size: none;
+    font-size: 1rem;
   }
 
   .public-account-login-form,

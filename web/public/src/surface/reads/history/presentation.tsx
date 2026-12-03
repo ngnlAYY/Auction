@@ -11,7 +11,7 @@ import type { JSX } from "@solidjs/web";
 const HISTORY_RESULTS_SCOPE_ID = "public-history-results-scope";
 
 /** 展示方式独立于后端查询；切换分组不会重新请求相同的成交页。
- * 控件排在筛选卡片里；“分组只针对本页”的说明作分组框的无障碍描述与悬停提示，不占可见行。 */
+ * 位于结果区顶部，与范围提示同排展示，避免未搜索时在筛选栏占据空间。 */
 export function HistoryResultControls(props: {
   readonly sort: string;
   readonly grouping: string;
@@ -19,7 +19,10 @@ export function HistoryResultControls(props: {
   readonly onGroupChange: (grouping: string) => boolean;
 }): JSX.Element {
   return (
-    <>
+    <div class="public-history-results-bar">
+      <p id={HISTORY_RESULTS_SCOPE_ID} class="public-history-results-scope">
+        {t("history-results-scope")}
+      </p>
       <div class="public-history-view-controls">
         <label>
           <span>{t("history-sort-label")}</span>
@@ -57,10 +60,7 @@ export function HistoryResultControls(props: {
           </select>
         </label>
       </div>
-      <p id={HISTORY_RESULTS_SCOPE_ID} class="public-history-results-scope">
-        {t("history-results-scope")}
-      </p>
-    </>
+    </div>
   );
 }
 

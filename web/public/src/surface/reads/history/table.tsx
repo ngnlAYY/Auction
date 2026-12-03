@@ -164,7 +164,7 @@ function PriceHistoryRowsTable(props: {
   return (
     <div class="public-history-table-wrap">
       <table class="public-history-table" aria-label={props.title}>
-        <TableColumns layout="public-price-history" widths={[22, 9, 5, 7, 6, 11, 9, 9, 16, 6]} />
+        <TableColumns layout="public-price-history" widths={[22, 8, 5, 7, 8, 9, 9, 9, 17, 6]} />
         <thead>
           <tr>
             <th scope="col">{t("history-item")}</th>
@@ -221,7 +221,7 @@ export function PriceHistoryStatsView(props: {
         <dt>{t("history-max")}</dt>
         <dd>{formatCreditAmount(props.stats.max)}</dd>
       </div>
-      <div class="public-history-stat">
+      <div class="public-history-stat public-history-stat--median">
         <dt>{t("history-median")}</dt>
         <dd>{median()}</dd>
       </div>
@@ -242,9 +242,6 @@ export function PriceHistoryRow(props: {
   const lotCode = createValueMemo(() =>
     lotCodeFor(props.row.equipment_category, props.row.lot_number),
   );
-  const equipmentLabel = createValueMemo(() =>
-    props.showEquipmentName ? `${lotCode()} · ${props.row.equipment_name}` : lotCode(),
-  );
   const level = createValueMemo(() =>
     props.row.equipment_level == null ? t("value-empty") : props.row.equipment_level.toString(),
   );
@@ -259,7 +256,12 @@ export function PriceHistoryRow(props: {
     <tr>
       <td class="public-history-equipment" data-label={t("history-item")}>
         {/* 名称外没有链接承接焦点，截断时由文本自身进入 Tab 顺序查看完整名称；title 也是完整文本。 */}
-        <TruncatedText value={equipmentLabel()} size="wide" portal={true} />
+        <div class="public-history-equipment__cell">
+          <span class="public-history-lot-code">{lotCode()}</span>
+          <Show when={props.showEquipmentName}>
+            <TruncatedText value={props.row.equipment_name} size="wide" portal={true} />
+          </Show>
+        </div>
       </td>
       <td data-label={t("history-category")}>{category()}</td>
       <td class="public-history-number" data-label={t("history-level")}>
@@ -311,7 +313,7 @@ export function PriceHistoryRow(props: {
           <TruncatedText value={props.row.seller_name} size="compact" portal={true} />
         </Show>
       </td>
-      <td data-label={t("history-closed")}>
+      <td class="public-history-closed" data-label={t("history-closed")}>
         <Time value={props.row.closed_at} />
       </td>
       <td class="public-lot-view-cell" data-label={t("catalog-actions")}>

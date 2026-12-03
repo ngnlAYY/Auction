@@ -17,37 +17,39 @@ pub(super) fn HistoryResultControls(
     on_group_change: Callback<String, bool>,
 ) -> Element {
     rsx! {
-        div { class: "public-history-view-controls",
-            label {
-                span { {t!("history-sort-label")} }
-                select { name: "history_sort", value: sort.clone(),
-                    onchange: move |event| {
-                        if !on_sort_change.call(event.value()) {
-                            restore_select_value(&event, &sort);
-                        }
-                    },
-                    option { value: "closed_desc", {t!("history-sort-closed-desc")} }
-                    option { value: "closed_asc", {t!("history-sort-closed-asc")} }
-                    option { value: "price_desc", {t!("history-sort-price-desc")} }
-                    option { value: "price_asc", {t!("history-sort-price-asc")} }
+        div { class: "public-history-results-bar",
+            p { class: "public-history-results-scope", {t!("history-results-scope")} }
+            div { class: "public-history-view-controls",
+                label {
+                    span { {t!("history-sort-label")} }
+                    select { name: "history_sort", value: sort.clone(),
+                        onchange: move |event| {
+                            if !on_sort_change.call(event.value()) {
+                                restore_select_value(&event, &sort);
+                            }
+                        },
+                        option { value: "closed_desc", {t!("history-sort-closed-desc")} }
+                        option { value: "closed_asc", {t!("history-sort-closed-asc")} }
+                        option { value: "price_desc", {t!("history-sort-price-desc")} }
+                        option { value: "price_asc", {t!("history-sort-price-asc")} }
+                    }
                 }
-            }
-            label {
-                span { {t!("history-group-label")} }
-                select { name: "history_group", value: grouping.clone(),
-                    onchange: move |event| {
-                        if !on_group_change.call(event.value()) {
-                            restore_select_value(&event, &grouping);
-                        }
-                    },
-                    option { value: "flat", {t!("history-group-flat")} }
-                    option { value: "equipment", {t!("history-group-equipment")} }
-                    option { value: "buyer", {t!("history-group-buyer")} }
-                    option { value: "seller", {t!("history-group-seller")} }
+                label {
+                    span { {t!("history-group-label")} }
+                    select { name: "history_group", value: grouping.clone(),
+                        onchange: move |event| {
+                            if !on_group_change.call(event.value()) {
+                                restore_select_value(&event, &grouping);
+                            }
+                        },
+                        option { value: "flat", {t!("history-group-flat")} }
+                        option { value: "equipment", {t!("history-group-equipment")} }
+                        option { value: "buyer", {t!("history-group-buyer")} }
+                        option { value: "seller", {t!("history-group-seller")} }
+                    }
                 }
             }
         }
-        p { class: "public-history-results-scope", {t!("history-results-scope")} }
     }
 }
 

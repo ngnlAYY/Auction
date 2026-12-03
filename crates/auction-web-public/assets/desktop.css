@@ -187,6 +187,29 @@
   ) > :is(thead, tbody) > tr > :is(th, td).public-compensation-toggle-cell {
     padding-inline: calc(var(--space-1) / 2);
   }
+  /* 历史成交价的右对齐金额列与右侧左对齐买家列之间留出呼吸感，避免视觉粘连。 */
+  .public-history-table > :is(thead, tbody) > tr > :is(th, td).public-history-price {
+    padding-inline-end: var(--space-4);
+  }
+}
+
+/* 宽桌面下等级列也留出右侧呼吸感；窄桌面保持紧凑以完整展示表头与数值。 */
+@media screen and (width > 80rem) {
+  .public-history-table > :is(thead, tbody) > tr > :is(th, td).public-history-number {
+    padding-inline-end: var(--space-4);
+  }
+}
+
+/* 窄桌面（64–80rem）收紧历史成交表横向内边距，保证类别、世界、场次与时间完整显示。 */
+@media screen and (width > 64rem) and (width <= 80rem) {
+  .public-history-table thead th,
+  .public-history-table tbody :is(th, td) {
+    padding-inline: var(--space-1);
+  }
+
+  .public-history-table > :is(thead, tbody) > tr > :is(th, td).public-history-price {
+    padding-inline-end: var(--space-3);
+  }
 }
 
 /* 窄桌面（64–90rem）进一步收紧补偿池表格，千万级金额与结算时间仍完整显示。 */

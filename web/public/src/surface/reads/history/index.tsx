@@ -1,7 +1,7 @@
 // Public 价格历史页面及其筛选、值规范化、结果表格和详情查找宿主。
 // 世界是本页“筛选条件”面板里的一项，点「应用」才写入地址栏，缺省为全部世界；其他跨世界页仍用
 // 页面顶部的世界按钮组。Rust 版把世界下拉框放在表单的主筛选行。
-// 没有任何筛选条件时也读取：进入页面即按当前排序显示全部成交的第一页与统计（Rust 版要求先搜索）。
+// 与 Rust 版一致：没有任何已应用筛选条件时不自动查询，展示引导提示以减少无意义的数据库扫描。
 
 import type { PublicPriceHistoryListResponse } from "@auction/contracts/dto/public/catalog/history";
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
@@ -61,8 +61,9 @@ export function History(): JSX.Element {
   const filters = useHistoryFilters(queryStateSignal, worldOptions);
   const appliedQuery = createValueMemo(() => filters.applied().query);
   const activeFilterCount = createValueMemo(() => historyActiveFilterCount(appliedQuery()));
-  // 只有深链或草稿校验失败时不读取：非法或重复的条件不能被放宽成更大的查询。
+  // 只有至少有一项有效筛选条件且无深链错误时才读取：默认不自动拉取全表，非法条件也不得放宽查询。
   const queryValid = createValueMemo(() => Object.keys(filters.applied().errors).length === 0);
+  const hasSearch = createValueMemo(() => queryValid() && activeFilterCount() > 0);
   const bounds = usePublicPageBounds(queryStateSignal, "History", (query) => [
     ["page", query.pageSize],
   ]);
@@ -70,7 +71,7 @@ export function History(): JSX.Element {
   const historyDependencies = createValueMemo(() => {
     return {
       query: appliedQuery(),
-      readable: queryValid() && !bounds.blocked("page"),
+      readable: hasSearch() && !bounds.blocked("page"),
       pageSize: pageSize(),
       // 刷新代数参与依赖身份：同一查询也必须因权威重读请求重新发起读取。
       refreshGeneration: refreshGeneration(),
@@ -120,9 +121,9 @@ export function History(): JSX.Element {
     const page = loadedPage();
     return page === null ? [] : [{ key: tableScopeKey(), page }];
   });
-  // 合法查询还没有结果（含等待页码纠偏后的重读）时由顶栏提示加载，正文留空。
+  // 有效搜索还没有结果（含等待页码纠偏后的重读）时由顶栏提示加载，正文留空。
   const contentLoading = createValueMemo(() => {
-    if (!queryValid() || bounds.failed("page")) {
+    if (!hasSearch() || bounds.failed("page")) {
       return false;
     }
     const result = historyResult();
@@ -144,7 +145,37 @@ export function History(): JSX.Element {
             filters={filters}
             worldOptions={worldOptions()}
             activeFilterCount={activeFilterCount()}
-          >
+            onRemoveFilter={(paramKey) => {
+              updatePublicQueryPairs(queryStateSignal, [paramKey, "page"], [], "push");
+            }}
+          />
+        </div>
+        <Show
+          when={hasSearch()}
+          fallback={
+            <Show
+              when={bounds.failed("page")}
+              fallback={
+                <Show when={queryValid()}>
+                  <div class="public-history-idle" role="status">
+                    <p class="public-history-idle__title">{t("history-idle-title")}</p>
+                    <p class="public-history-idle__hint">{t("history-idle-hint")}</p>
+                    <p class="public-history-idle__tip">{t("history-filter-name-hint")}</p>
+                  </div>
+                </Show>
+              }
+            >
+              <AsyncState
+                kind="error"
+                title={t("page-history-title")}
+                detail={t("data-error")}
+                retryLabel={t("data-retry")}
+                onRetry={bounds.retry}
+              />
+            </Show>
+          }
+        >
+          <div class="public-history-output">
             <HistoryResultControls
               sort={appliedQuery().sort}
               grouping={queryStateSignal().historyGroup}
@@ -166,10 +197,6 @@ export function History(): JSX.Element {
                 )
               }
             />
-          </PriceHistoryFilters>
-        </div>
-        <Show when={queryValid()}>
-          <div class="public-history-output">
             <Switch>
               <Match when={bounds.failed("page")}>
                 <AsyncState

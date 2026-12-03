@@ -120,7 +120,7 @@ fn PriceHistoryRowsTable(
         div { class: "public-history-table-wrap",
             table { class: "public-history-table",
                 aria_label: "{title}",
-                auction_web_shared::TableColumns { layout: "public-price-history", widths: vec![22, 9, 5, 7, 6, 11, 9, 9, 16, 6] }
+                auction_web_shared::TableColumns { layout: "public-price-history", widths: vec![22, 8, 5, 7, 8, 9, 9, 9, 17, 6] }
                 thead {
                     tr {
                         th { scope: "col", {t!("history-item")} }
@@ -162,7 +162,7 @@ pub(crate) fn PriceHistoryStatsView(stats: PriceHistoryStats) -> Element {
                 dt { {t!("history-max")} }
                 dd { "{format_credit_amount(stats.max)}" }
             }
-            div { class: "public-history-stat",
+            div { class: "public-history-stat public-history-stat--median",
                 dt { {t!("history-median")} }
                 dd { "{median}" }
             }
@@ -178,7 +178,6 @@ pub(crate) fn PriceHistoryRow(
 ) -> Element {
     let auction_href = history_auction_href(&row.auction_id, &row.world_id);
     let lot_code = lot_code_for(&row.equipment_category, row.lot_number);
-    let equipment_label = format!("{lot_code} · {}", row.equipment_name);
     let level = row.equipment_level.map_or_else(|| t!("value-empty"), |level| level.to_string());
     let world = world_label(&row.world_id);
     let category = catalog_category_label(catalog_category_key(&row.equipment_category));
@@ -190,7 +189,10 @@ pub(crate) fn PriceHistoryRow(
             // 名称不是链接：详情统一经操作栏的查看按钮在页内抽屉打开。名称外没有链接承接
             // 焦点，截断时由文本自身进入 Tab 顺序以查看完整名称。
             td { class: "public-history-equipment", "data-label": t!("history-item"),
-                TruncatedText { value: equipment_label, size: "wide", portal: true }
+                div { class: "public-history-equipment__cell",
+                    span { class: "public-history-lot-code", "{lot_code}" }
+                    TruncatedText { value: row.equipment_name, size: "wide", portal: true }
+                }
             }
             td { "data-label": t!("history-category"), "{category}" }
             td { class: "public-history-number", "data-label": t!("history-level"), "{level}" }
@@ -223,7 +225,7 @@ pub(crate) fn PriceHistoryRow(
                     }
                 }
             }
-            td { "data-label": t!("history-closed"),
+            td { class: "public-history-closed", "data-label": t!("history-closed"),
                 Time { value: row.closed_at.clone() }
             }
             td { class: "public-lot-view-cell", "data-label": t!("catalog-actions"),

@@ -171,8 +171,10 @@ pub(in crate::surface::reads::history) fn PriceHistoryFilters(
                         HistoryPlayerFilter { form, field: HistoryField::Buyer, label: t!("history-filter-buyer") }
                         HistoryPlayerFilter { form, field: HistoryField::Seller, label: t!("history-filter-seller") }
                     }
-                    p { class: "public-history-price-hint", {t!("history-filter-price-hint")} }
-                    p { class: "public-history-player-hint", {t!("history-filter-player-hint")} }
+                    div { class: "public-history-settings-hints",
+                        p { class: "public-history-price-hint", {t!("history-filter-price-hint")} }
+                        p { class: "public-history-player-hint", {t!("history-filter-player-hint")} }
+                    }
                     div { class: "public-history-filter-actions",
                         button {
                             r#type: "button",

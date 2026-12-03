@@ -365,10 +365,9 @@ test("仅有空格买家的原始筛选也需要写址才能清除", async () =>
     await settleRead();
     expect(draft()).toMatchObject({ buyer: "" });
     expect(mounted.location.search).toBe("?other=%2f");
-    // 清空后没有任何条件，页面回到全部成交的第一页。
+    // 清空后没有任何有效筛选条件，页面回到默认未搜索引导态，不再发起全量查询。
     expect(priceReads()).toEqual([
       "/api/v1/price-history?buyer=+&sort=closed_desc&page=1&page_size=20",
-      "/api/v1/price-history?sort=closed_desc&page=1&page_size=20",
     ]);
   } finally {
     mounted.dispose();
@@ -457,7 +456,7 @@ test.each([
   }
 });
 
-test("没有任何筛选条件时直接读取全部成交的第一页，取回后装配结果并保持缺省地址", async () => {
+test("没有任何筛选条件时默认不发起查询并展示引导态，应用条件后才读取结果", async () => {
   resetStoreForTest();
   const row = {
     auction_id: "0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f1a2b",
@@ -487,19 +486,39 @@ test("没有任何筛选条件时直接读取全部成交的第一页，取回�
   const fetcher = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(async () => new Response(body, { status: 200 }), { preconnect() {} }),
   );
-  const mounted = mountReadPage("/history", History);
+  let renderPage: () => unknown = () => null;
+  const mounted = mountReadPage("/history", () => {
+    renderPage = () => History();
+    renderPage();
+  });
+  const historySection = () =>
+    mounted.elements.findLast(
+      ({ tag, props }) => tag === "section" && props.class === "public-history-page",
+    );
   const requests = () =>
     fetcher.mock.calls
       .map(([input]) => new URL(String(input), mounted.location))
       .filter((url) => url.pathname === "/api/v1/price-history")
       .map((url) => url.search);
   try {
-    // 发出读取后顶栏显示加载；取回与页码吻合的第一页后清除，说明结果已装配到表格分支。
-    expect(mounted.loading.peek().size).toBe(1);
-    await settleRead();
-    expect(requests()).toEqual(["?sort=closed_desc&page=1&page_size=20"]);
+    // 默认无筛选条件时不发起接口读取，也不点亮顶栏加载态。
     expect(mounted.loading.peek().size).toBe(0);
+    await settleRead();
+    expect(requests()).toEqual([]);
     expect(mounted.location.search).toBe("");
+    const idleVisible = mounted.visible(historySection());
+    expect(idleVisible.some(({ props }) => props.class === "public-history-idle")).toBe(true);
+    expect(idleVisible.some(({ props }) => props.class === "public-history-output")).toBe(false);
+
+    // 写入有效筛选条件后才发起首次查询并渲染结果控件与表格。
+    mounted.router.push("/history?name=Legendary+Staff");
+    await settleRead();
+    expect(requests()).toEqual(["?name=Legendary+Staff&sort=closed_desc&page=1&page_size=20"]);
+    expect(mounted.loading.peek().size).toBe(0);
+    mounted.run(renderPage);
+    const activeVisible = mounted.visible(historySection());
+    expect(activeVisible.some(({ props }) => props.class === "public-history-idle")).toBe(false);
+    expect(activeVisible.some(({ props }) => props.class === "public-history-output")).toBe(true);
     const controls = mounted.elements.find(({ tag }) => tag === HistoryResultControls)?.props;
     expect(controls?.grouping).toBe("flat");
     const table = mounted.elements.find(({ tag }) => tag === For)?.children[0];
