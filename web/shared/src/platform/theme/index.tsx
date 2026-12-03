@@ -30,7 +30,7 @@ export function themeParse(code: string): Theme | null {
 
 /** 浏览器界面色（`<meta name="theme-color">`），与 base.css 中对应主题的 `--color-bg` 一致。 */
 function themeBrowserColor(theme: Theme): string {
-  return theme === "dark" ? "#0e1116" : "#f6f8fa";
+  return theme === "dark" ? "#0b1017" : "#f3f6fa";
 }
 
 /** 根组件提供的当前主题；`ThemePicker` 通过上下文读写，避免各页面各自持有状态。 */

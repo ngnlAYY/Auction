@@ -10,26 +10,27 @@
 @layer foundation {
 :root {
   color-scheme: dark;
-  --color-bg: #0e1116;
-  --color-surface: #161b22;
-  --color-surface-raised: #1d242e;
-  --color-border: #2b3442;
-  --color-border-strong: #46546a;
+  --color-bg: #0b1017;
+  --color-surface: #111823;
+  --color-surface-raised: #16202e;
+  --color-border: #223044;
+  --color-border-strong: #33455c;
   /* 输入框、选择器等控件边界：对 bg/surface/raised 三层底色均不低于 3:1（WCAG 1.4.11）。 */
-  --color-border-control: #627089;
-  --color-text: #e6ebf2;
-  --color-text-muted: #93a0b4;
-  --color-accent: #d9a441;
-  --color-accent-contrast: #14100a;
-  --color-live: #3fb96f;
+  --color-border-control: #5a6d85;
+  --color-text: #e7eef6;
+  --color-text-muted: #94a3b8;
+  --color-accent: #6ea8fe;
+  --color-accent-contrast: #0b1017;
+  --color-accent-muted: rgb(110 168 254 / 12%);
+  --color-live: #34d399;
   /* 通用成功状态与 live 状态同色，调用方按语义选用。 */
   --color-success: var(--color-live);
-  --color-warning: #d9a441;
+  --color-warning: #fbbf24;
   /* 错误文字在 raised 底上仍满足 4.5:1；白字危险按钮使用各 surface 的深红底色。 */
-  --color-danger: #e66262;
-  --color-link: #6ea8fe;
-  --color-action-primary: var(--color-link);
-  --color-overlay: rgb(0 0 0 / 55%);
+  --color-danger: #f87171;
+  --color-link: #7dd3fc;
+  --color-action-primary: #6ea8fe;
+  --color-overlay: rgb(3 7 12 / 58%);
   /* 字体栈：不引入 webfont（避免运行时外部字体请求，与内嵌部署自包含原则一致），
      一律使用 system-ui 优先的系统字体栈；body 补 CJK 回退，mono 用系统等宽栈。 */
   --font-body: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
@@ -46,8 +47,8 @@
   --radius-md: 0.5rem;
   --radius-lg: 0.75rem;
   --radius-full: 999rem;
-  --shadow-1: 0 1px 2px rgb(0 0 0 / 40%);
-  --shadow-2: 0 4px 12px rgb(0 0 0 / 45%);
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 28%);
+  --shadow-2: 0 12px 32px rgb(0 0 0 / 35%);
   --shadow-surface: var(--shadow-2);
   /* 浮层变量层级：popover(20) < float(40) < dialog(100)。 */
   --z-popover: 20;
@@ -78,23 +79,39 @@
    组件结构不变。正文、链接与状态文字对 bg/surface/raised 均不低于 4.5:1，控件边界不低于 3:1（WCAG AA）。 */
 :root[data-theme="light"] {
   color-scheme: light;
-  --color-bg: #f6f8fa;
+  --color-bg: #f3f6fa;
   --color-surface: #ffffff;
-  --color-surface-raised: #eef1f5;
-  --color-border: #d1d9e0;
-  --color-border-strong: #9aa6b4;
-  --color-border-control: #6e7781;
-  --color-text: #1f2328;
-  --color-text-muted: #57606a;
-  --color-accent: #895b00;
+  --color-surface-raised: #f6f8fb;
+  --color-border: #e3e8ef;
+  --color-border-strong: #cbd5e1;
+  --color-border-control: #6e7d92;
+  --color-text: #101828;
+  --color-text-muted: #566171;
+  --color-accent: #245be8;
   --color-accent-contrast: #ffffff;
-  --color-live: #17733a;
-  --color-warning: #895b00;
-  --color-danger: #c22b2b;
-  --color-link: #0a5ac2;
-  --color-overlay: rgb(31 35 40 / 45%);
-  --shadow-1: 0 1px 2px rgb(31 35 40 / 12%);
-  --shadow-2: 0 4px 12px rgb(31 35 40 / 14%);
+  --color-accent-muted: rgb(36 91 232 / 12%);
+  --color-live: #0b786c;
+  --color-warning: #a05304;
+  --color-danger: #c2413b;
+  --color-link: #2054e0;
+  --color-action-primary: #2862ed;
+  --color-overlay: rgb(15 23 42 / 32%);
+  --shadow-1: 0 1px 2px rgb(15 23 42 / 6%);
+  --shadow-2: 0 10px 28px rgb(15 23 42 / 12%);
+}
+
+@supports (color: color-mix(in srgb, red, transparent)) {
+  :root,
+  :root[data-theme="light"] {
+    --color-accent-muted: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  }
+}
+
+/* 弹窗/抽屉锁死 body 纵向滚动时保留滚动条槽位，消除整页约 15px 横向跳动。 */
+@supports (scrollbar-gutter: stable) {
+  html {
+    scrollbar-gutter: stable;
+  }
 }
 
 @supports (height: 100dvh) {

@@ -82,6 +82,7 @@
 .public-consignment-account__facts dd {
   margin: 0;
   min-width: 0;
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 

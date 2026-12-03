@@ -38,8 +38,8 @@ impl Theme {
     #[cfg(target_arch = "wasm32")]
     const fn browser_color(self) -> &'static str {
         match self {
-            Self::Dark => "#0e1116",
-            Self::Light => "#f6f8fa",
+            Self::Dark => "#0b1017",
+            Self::Light => "#f3f6fa",
         }
     }
 }

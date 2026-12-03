@@ -11,8 +11,8 @@
   .public-console,
   .admin-console {
     --console-ticker-h: 2.25rem;
-    /* 展开侧栏按整页宽度取 10%，随视口缩放；收起宽度仍是固定 3rem。 */
-    --console-sidebar-w: 10%;
+    /* 展开侧栏设最小与最大安全宽度，防止 769–1100px 窄桌面把导航文字压断；收起宽度仍是固定 3rem。 */
+    --console-sidebar-w: clamp(11.5rem, 12vw, 15rem);
     --console-sidebar-collapsed-w: 3rem;
     --console-gap: 1rem;
     --console-radius: 0.625rem;

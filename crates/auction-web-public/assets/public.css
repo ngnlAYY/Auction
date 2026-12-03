@@ -7,14 +7,6 @@
   display: none;
 }
 
-/* 页面不显示常驻滚动条：详情抽屉等弹层打开时会给 body 加 overflow: hidden 锁定背景滚动，
- * 滚动条随之消失会让整页横向跳动；隐藏后页面照常滚动。不支持该属性的浏览器保持原外观。 */
-@supports (scrollbar-width: none) {
-  html {
-    scrollbar-width: none;
-  }
-}
-
 /* ===== 壳层：页头 / 导航 / 世界切换 / 连接与会话控件 ===== */
 
 .public-shell {
@@ -1356,16 +1348,19 @@
 
 .public-auction-filter__count {
   min-inline-size: 1.5em;
+  margin-inline-start: var(--space-1);
   padding-inline: var(--space-1);
   border-radius: var(--radius-full);
+  color: var(--color-text-muted);
   background: var(--color-surface-raised);
   font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
   text-align: center;
 }
 
 .public-auction-filter__tab[aria-current="true"] .public-auction-filter__count {
   color: var(--color-accent);
-  background: var(--color-accent-contrast);
+  background: var(--color-accent-muted);
 }
 
 .public-auction-group-toolbar > .public-auction-filter {
@@ -3180,7 +3175,29 @@
   display: inline-flex;
   min-block-size: var(--size-control-compact);
   align-items: center;
-  padding-inline: var(--space-2);
+  padding-inline: var(--space-3);
+  border: var(--border-width) solid var(--color-border-control);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  background: var(--color-surface-raised);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.public-command-notices__actions :is(a, button):focus-visible,
+.public-command-notices__receipt button:focus-visible {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+@media (hover: hover) {
+  .public-command-notices__actions :is(a, button):hover:not(:disabled),
+  .public-command-notices__receipt button:hover:not(:disabled) {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+  }
 }
 
 /* ===== 目录弹窗内直接出价成功后的提示条 ===== */
@@ -4551,13 +4568,8 @@ body:has(.public-catalog-detail) .public-toast-region {
   font-weight: 600;
 }
 
-.public-auction-filter__count {
-  margin-inline-start: var(--space-1);
-  color: var(--color-text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
 .public-auction-catalog {
+  contain: layout style;
   min-inline-size: 0;
   overflow: hidden;
   border: var(--border-width) solid var(--color-border);

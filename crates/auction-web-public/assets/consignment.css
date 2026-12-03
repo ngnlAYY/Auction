@@ -30,14 +30,18 @@
 
 :is(
     .public-consignment-account__filters,
-    .public-consignment-account__form
+    .public-consignment-account__form,
+    .public-consignment-account__actions,
+    .public-consignment-account__pending,
+    .public-consignment-account__detail,
+    .public-consignment-detail
   )
   :is(input:not([type="checkbox"], [type="radio"]), select, button),
 .public-consignment-catalog__actions a {
   min-inline-size: 0;
   min-block-size: var(--size-target);
   max-inline-size: 100%;
-  padding: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   border: var(--border-width) solid var(--color-border-control);
   border-radius: var(--radius-sm);
   color: var(--color-text);
@@ -45,12 +49,24 @@
   font: inherit;
 }
 
+:is(
+    .public-consignment-catalog,
+    .public-consignment-detail,
+    .public-consignment-account
+  )
+  [role="alert"] {
+  margin: 0;
+  color: var(--color-danger);
+}
+
 /* 控件包在标签内，`font: inherit` 也会继承标签的 --text-sm；本文件未分层，其声明优先于
    base.css mobile 层的 16px 下限，触控设备聚焦字段会重新放大。这里按同一触控断点恢复 16px。 */
 @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
   :is(
       .public-consignment-account__filters,
-      .public-consignment-account__form
+      .public-consignment-account__form,
+      .public-consignment-account__detail,
+      .public-consignment-detail
     )
     :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]) {
     font-size: 1rem;
@@ -59,7 +75,11 @@
 
 :is(
     .public-consignment-account__filters,
-    .public-consignment-account__form
+    .public-consignment-account__form,
+    .public-consignment-account__actions,
+    .public-consignment-account__pending,
+    .public-consignment-account__detail,
+    .public-consignment-detail
   )
   :is(button, select),
 .public-consignment-catalog__actions a {
@@ -75,7 +95,9 @@
 
 :is(
     .public-consignment-account__filters,
-    .public-consignment-account__form
+    .public-consignment-account__form,
+    .public-consignment-account__detail,
+    .public-consignment-detail
   )
   input::placeholder {
   color: var(--color-text-muted);
@@ -85,7 +107,11 @@
 @media (hover: hover) {
   :is(
       .public-consignment-account__filters,
-      .public-consignment-account__form
+      .public-consignment-account__form,
+      .public-consignment-account__actions,
+      .public-consignment-account__pending,
+      .public-consignment-account__detail,
+      .public-consignment-detail
     )
     button:hover:not(:disabled),
   .public-consignment-catalog__actions a:hover {
@@ -98,7 +124,11 @@
 @media screen and (width > 64rem) {
   :is(
       .public-consignment-account__filters,
-      .public-consignment-account__form
+      .public-consignment-account__form,
+      .public-consignment-account__actions,
+      .public-consignment-account__pending,
+      .public-consignment-account__detail,
+      .public-consignment-detail
     )
     :is(input:not([type="checkbox"], [type="radio"]), select, button),
   .public-consignment-catalog__actions a {
@@ -208,6 +238,7 @@
 
 .public-consignment-listing__facts dd {
   margin: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .public-consignment-listing__stat-group {

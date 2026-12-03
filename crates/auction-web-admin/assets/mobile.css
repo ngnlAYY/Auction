@@ -138,7 +138,7 @@
 }
 @media screen and (max-width: 64rem) {
   .admin-dashboard-panels {
-    columns: 1;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media screen and (max-width: 48rem) {
@@ -700,6 +700,102 @@
 @media screen and (max-width: 64rem) and (min-width: 48.01rem) {
   .admin-delivery-search {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* 窄屏已配齐 data-label 的寄售、结算退件与恢复表改为双列卡片，并在所有卡片化表上解除单行截断。 */
+@media screen and (max-width: 48rem) {
+  .admin-consignment-list__table,
+  .admin-settlement-returns__table,
+  .admin-recovery-table {
+    display: block;
+  }
+
+  .admin-consignment-list__table colgroup,
+  .admin-consignment-list__table thead,
+  .admin-settlement-returns__table colgroup,
+  .admin-settlement-returns__table thead,
+  .admin-recovery-table colgroup,
+  .admin-recovery-table thead {
+    display: none;
+  }
+
+  .admin-consignment-list__table tbody,
+  .admin-settlement-returns__table tbody,
+  .admin-recovery-table tbody {
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  .admin-consignment-list__table tr,
+  .admin-settlement-returns__table tr,
+  .admin-recovery-table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+  }
+
+  .admin-consignment-list__table td,
+  .admin-settlement-returns__table td,
+  .admin-recovery-table td {
+    display: block;
+    min-inline-size: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .admin-consignment-list__table td::before,
+  .admin-settlement-returns__table td::before,
+  .admin-recovery-table td::before {
+    display: block;
+    margin-block-end: 0.1rem;
+    color: var(--color-text-muted);
+    font-size: var(--admin-text-small);
+    content: attr(data-label);
+  }
+
+  .admin-consignment-list__table td:last-child,
+  .admin-settlement-returns__table td:last-child,
+  .admin-recovery-table td:last-child {
+    grid-column: 1 / -1;
+    padding-block-start: var(--space-2);
+    border-block-start: var(--border-width) solid var(--color-border-subtle);
+  }
+
+  .admin-shell
+    :is(
+      .admin-delivery-table,
+      .admin-auction-table,
+      .admin-audit-table,
+      .admin-credentials-table,
+      .admin-consignment-list__table,
+      .admin-settlement-returns__table,
+      .admin-recovery-table
+    )
+    > tbody
+    > tr
+    > td:not([colspan]) {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
+
+  /* 未做卡片化的高密度表在窄屏开放触控横向滚动，避免被 table-layout: fixed 压成 ~45px 碎列。 */
+  .admin-shell__table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .admin-users-table,
+  .admin-mail-table,
+  .admin-realtime-table,
+  .admin-alert-console__table {
+    min-inline-size: 42rem;
   }
 }
 }

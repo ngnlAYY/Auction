@@ -33,6 +33,21 @@
     min-width: 0;
   }
 
+  :is(.admin-consignment-list, .admin-consignment-detail)
+    :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+    min-inline-size: 0;
+    padding: var(--admin-native-input-block) var(--admin-native-input-inline);
+    border: var(--border-width) solid var(--color-input-border);
+    border-radius: var(--admin-radius-input);
+    color: var(--color-text);
+    background: var(--color-input-bg);
+    font: inherit;
+  }
+
+  :is(.admin-consignment-list, .admin-consignment-detail) [role="alert"] {
+    color: var(--color-status-error);
+  }
+
   .admin-consignment-list__table,
   .admin-consignment-detail__record,
   .admin-consignment-equipment,

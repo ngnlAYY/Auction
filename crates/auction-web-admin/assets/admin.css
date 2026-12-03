@@ -26,7 +26,7 @@
   --color-status-ok-muted: rgb(52 211 153 / 12%);
   --color-status-warn-muted: rgb(251 191 36 / 12%);
   --color-status-error-muted: rgb(248 113 113 / 12%);
-  --color-accent-muted: rgb(217 164 65 / 12%);
+  --color-accent-muted: rgb(110 168 254 / 12%);
   /* 与 base --radius-full 同值，直接引用以避免平行定义。 */
   --radius-round: var(--radius-full);
   /* --z-float(40) / --z-dialog(100) 已由 base.css z-index 阶梯定义，此处不再重复声明。 */
@@ -65,7 +65,14 @@
   --color-status-ok-muted: rgb(23 115 58 / 12%);
   --color-status-warn-muted: rgb(137 91 0 / 12%);
   --color-status-error-muted: rgb(194 43 43 / 12%);
-  --color-accent-muted: rgb(137 91 0 / 12%);
+  --color-accent-muted: rgb(36 91 232 / 12%);
+}
+
+@supports (color: color-mix(in srgb, red, transparent)) {
+  :root,
+  :root[data-theme="light"] {
+    --color-accent-muted: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  }
 }
 .admin-shell {
   display: flex;
@@ -301,11 +308,27 @@
 }
 
 .admin-shell__banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
   margin: 0;
   padding: var(--space-2) var(--space-5);
   color: var(--color-text-on-danger);
   /* 白字只放在深红底上（约 5.70:1）；浅色 --color-danger 只用于错误文字与边框。 */
   background: var(--color-danger-button);
+}
+
+.admin-shell__banner button {
+  min-block-size: var(--size-control-compact);
+  padding: 0.2rem var(--admin-space-button-inline);
+  border: var(--border-width) solid currentColor;
+  border-radius: var(--admin-radius-button);
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  font-size: var(--admin-text-label);
+  cursor: pointer;
 }
 
 .admin-panel {
@@ -1371,7 +1394,9 @@
 }
 
 .admin-panel button:not(:where(.ui-pager *)),
-.admin-dashboard-page button:not(:where(.ui-pager *)) {
+.admin-dashboard-page button:not(:where(.ui-pager *)),
+:where(.admin-shell .ui-dialog__panel, .admin-consignment-list, .admin-consignment-detail)
+  button:not(:where(.ui-pager *, .ui-dialog__close)) {
   min-block-size: var(--size-target);
   padding: 0.35rem var(--admin-space-button-inline);
   border: var(--border-width) solid var(--color-border);
@@ -1381,14 +1406,18 @@
 }
 
 .admin-panel button:not(:where(.ui-pager *)):not(:disabled):focus-visible,
-.admin-dashboard-page button:not(:where(.ui-pager *)):not(:disabled):focus-visible {
+.admin-dashboard-page button:not(:where(.ui-pager *)):not(:disabled):focus-visible,
+:where(.admin-shell .ui-dialog__panel, .admin-consignment-list, .admin-consignment-detail)
+  button:not(:where(.ui-pager *, .ui-dialog__close)):not(:disabled):focus-visible {
   border-color: var(--color-accent);
   color: var(--color-accent);
 }
 
 @media (hover: hover) {
   .admin-panel button:not(:where(.ui-pager *)):not(:disabled):hover,
-  .admin-dashboard-page button:not(:where(.ui-pager *)):not(:disabled):hover {
+  .admin-dashboard-page button:not(:where(.ui-pager *)):not(:disabled):hover,
+  :where(.admin-shell .ui-dialog__panel, .admin-consignment-list, .admin-consignment-detail)
+    button:not(:where(.ui-pager *, .ui-dialog__close)):not(:disabled):hover {
     border-color: var(--color-accent);
     color: var(--color-accent);
   }
@@ -2269,6 +2298,7 @@
 }
 
 .admin-shell__table-wrap {
+  contain: layout style;
   max-inline-size: 100%;
   overflow-x: clip;
 }
@@ -2955,12 +2985,12 @@
 }
 
 .admin-dashboard-panel {
-  display: inline-block;
+  display: block;
   box-sizing: border-box;
   break-inside: avoid;
   inline-size: 100%;
   min-inline-size: 0;
-  margin-block-end: var(--console-gap);
+  margin-block-end: 0;
   padding: var(--space-4);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--console-radius);
@@ -3830,8 +3860,10 @@
 }
 
 .admin-dashboard-panels {
+  display: grid;
+  align-items: start;
+  gap: var(--console-gap);
   min-inline-size: 0;
-  column-gap: var(--console-gap);
 }
 
 .admin-dashboard-value {
@@ -4106,10 +4138,10 @@
   max-inline-size: 32rem;
 }
 
-/* 高密度表格在内容区滚动时保留列标题；每张表仍由自身 TableColumns 固定列宽。 */
+/* 高密度表格在内容区滚动时保留列标题；偏移避开吸顶控制台顶栏。 */
 :is(.admin-audit-table, .admin-auction-table, .admin-delivery-table, .admin-auction-lot-table) thead th {
   position: sticky;
-  inset-block-start: 0;
+  inset-block-start: var(--console-ticker-h, 0px);
   z-index: 2;
   background: var(--color-surface);
   box-shadow: 0 1px 0 var(--color-border-strong);

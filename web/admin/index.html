@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
     <meta name="color-scheme" content="dark light">
-    <meta name="theme-color" content="#0e1116">
+    <meta name="theme-color" content="#0b1017">
     <meta name="description" content="Auction 管理后台：仅限受权运营人员使用。">
     <meta name="robots" content="noindex, nofollow">
     <link rel="icon" href="/favicon.ico">
@@ -12,14 +12,14 @@
     <style>
       :root:not([data-theme]) {
         color-scheme: dark;
-        background: #0e1116;
+        background: #0b1017;
       }
 
       html,
       body {
         min-block-size: 100%;
         margin: 0;
-        background: var(--color-bg, #0e1116);
+        background: var(--color-bg, #0b1017);
       }
 
       #main {
@@ -64,7 +64,7 @@
         /* 只裁掉横向溢出；纵向保留滚动，短视口/高缩放下仍能读到慢加载与错误提示。 */
         overflow-x: hidden;
         overflow-y: auto;
-        background: #0e1116;
+        background: var(--color-bg, #0b1017);
         pointer-events: none;
         visibility: visible;
         opacity: 1;
@@ -80,7 +80,18 @@
       .app-boot__bar,
       .app-boot__line {
         border-radius: 0.25rem;
-        background: #1d242e;
+        background: #16202e;
+      }
+
+      :root[data-theme="light"] .app-boot {
+        background: var(--color-bg, #f3f6fa);
+      }
+
+      :root[data-theme="light"] .app-boot__header,
+      :root[data-theme="light"] .app-boot__nav,
+      :root[data-theme="light"] .app-boot__bar,
+      :root[data-theme="light"] .app-boot__line {
+        background: #e3e8ef;
       }
 
       .app-boot__header {
@@ -113,42 +124,64 @@
         display: grid;
         place-content: center;
         padding: 1.5rem;
-        background: #0e1116;
-        color: #d7dee8;
+        background: #0b1017;
+        color: #e7eef6;
         font: 1rem/1.6 system-ui, sans-serif;
         text-align: center;
       }
 
       /* 15 秒未就绪只说明等待较久；真实运行异常由浏览器错误钩子的失败标记单独触发。 */
       .app-boot__slow,
-      .app-boot__error {
+      .app-boot__error,
+      .app-boot__actions {
         margin: 2rem 0 0;
-        color: #e3b8b8;
+        color: #f87171;
         font: 0.95rem/1.6 system-ui, sans-serif;
         text-align: center;
+        pointer-events: auto;
+      }
+
+      .app-boot__actions {
+        margin-block-start: 0.75rem;
       }
 
       .app-boot__slow {
-        color: #d7dee8;
+        color: #e7eef6;
         opacity: 0;
         visibility: hidden;
         animation: app-boot-error-reveal 0.01s linear 15s forwards;
       }
 
-      .app-boot__error a {
-        color: #d7dee8;
+      .app-boot__error a,
+      .app-boot__actions a {
+        color: #7dd3fc;
         text-decoration: underline;
+      }
+
+      :root[data-theme="light"] .app-boot__slow {
+        color: #101828;
+      }
+
+      :root[data-theme="light"] .app-boot__error {
+        color: #b42318;
+      }
+
+      :root[data-theme="light"] .app-boot__error a,
+      :root[data-theme="light"] .app-boot__actions a {
+        color: #2054e0;
       }
 
       /* 就绪后彻底移除慢加载提示：揭示动画把它设为 visible 会覆盖父层的 hidden，透明的启动层里
          它仍留在无障碍树中，读屏会在页面早已可用时播报“加载较慢”。 */
       .app-boot__error,
+      .app-boot__actions,
       #main[data-app-ready] .app-boot__slow,
       #main[data-app-failed] .app-boot__slow {
         display: none;
       }
 
-      #main[data-app-failed] .app-boot__error {
+      #main[data-app-failed] .app-boot__error,
+      #main[data-app-failed] .app-boot__actions {
         display: block;
       }
 
@@ -182,9 +215,8 @@
         <div class="app-boot__line"></div>
         <div class="app-boot__line"></div>
         <p class="app-boot__slow" role="status">页面加载较慢，请稍候，或刷新页面重试。</p>
-        <p class="app-boot__error" role="alert">
-          页面运行出现异常，请刷新页面重试。<a href="/">刷新页面</a>
-        </p>
+        <p class="app-boot__error" role="alert">页面运行出现异常，请刷新页面重试。</p>
+        <p class="app-boot__actions"><a href="/">刷新页面</a></p>
       </div>
       <noscript>
         <div class="boot-noscript">此应用需要启用 JavaScript。请在浏览器中启用 JavaScript 后刷新页面。</div>
