@@ -482,7 +482,7 @@
 
   .public-shell table:is(:has(> tbody > tr > [data-label]), .public-compensation-movement-table) > :is(tbody, tfoot) {
     display: grid;
-    gap: var(--space-3);
+    gap: var(--space-2);
     min-inline-size: 0;
   }
 
@@ -491,20 +491,36 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-2) var(--space-3);
     min-inline-size: 0;
-    padding: var(--space-2);
+    padding: var(--space-3);
     border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
+    border-radius: var(--console-radius);
+    box-shadow: var(--shadow-1);
   }
 
   .public-shell table:is(:has(> tbody > tr > [data-label]), .public-compensation-movement-table) > tbody > tr:not(:is(.public-auction-catalog__leading, .public-account-leading, .public-auction-bid-log-leading, .public-auction-lot__leading, [data-detail-open="true"])) {
     background: var(--color-surface);
   }
 
+  /* 账户页的表格已位于卡片容器内，手机行卡片改用抬升底色建立层次。 */
+  .public-shell .public-account-table > tbody > tr:not(.public-account-leading) {
+    background: var(--color-surface-raised);
+    box-shadow: none;
+  }
+
+  /* 手机卡片的领先左缘色条直接画在整张卡片内侧，顺应圆角而不由首格伪元素穿出边角。 */
+  .public-shell table > tbody > tr:is(.public-account-leading, .public-auction-bid-log-leading, .public-auction-lot__leading) {
+    box-shadow: inset 3px 0 0 var(--color-live), var(--shadow-1);
+  }
+
+  .public-shell table > tbody > tr:is(.public-account-leading, .public-auction-bid-log-leading, .public-auction-lot__leading) > :first-child::after {
+    display: none;
+  }
+
   .public-shell table:is(:has(> tbody > tr > [data-label]), .public-compensation-movement-table) > :is(tbody, tfoot) > tr > :is(td, th) {
     display: block;
     min-inline-size: 0;
     max-inline-size: 100%;
-    padding: var(--space-1);
+    padding: 0;
     border: 0;
     overflow: visible;
     text-align: start;
@@ -514,10 +530,10 @@
 
   .public-shell table > tbody > tr > [data-label]::before {
     display: block;
-    margin-block-end: var(--space-1);
+    margin-block-end: 2px;
     color: var(--color-text-muted);
     font-family: var(--font-body);
-    font-size: var(--text-sm);
+    font-size: var(--text-xs);
     font-weight: normal;
     content: attr(data-label);
   }
@@ -533,74 +549,6 @@
     max-inline-size: 100%;
     white-space: normal;
     overflow-wrap: anywhere;
-  }
-
-  /* 账户卡片压缩字段留白，保留两列标签、完整值及原生表格语义。 */
-  .public-shell .public-account-table > tbody {
-    gap: var(--space-2);
-  }
-
-  .public-shell .public-account-table > tbody > tr {
-    gap: var(--space-1) var(--space-2);
-  }
-
-  .public-shell .public-account-table > tbody > tr > td {
-    padding-block: 0;
-  }
-
-  .public-shell .public-account-table > tbody > tr > [data-label]::before {
-    margin-block-end: calc(var(--space-1) / 2);
-  }
-
-  /* 出价记录卡片同样压缩字段留白；通用卡片规则含 :has()，这里多一层类名才能覆盖。 */
-  .public-shell .public-auction-bid-log-table-wrap .public-auction-bid-log-table > tbody {
-    gap: var(--space-2);
-  }
-
-  .public-shell .public-auction-bid-log-table-wrap .public-auction-bid-log-table > tbody > tr {
-    gap: var(--space-1) var(--space-2);
-  }
-
-  .public-shell .public-auction-bid-log-table-wrap .public-auction-bid-log-table > tbody > tr > td {
-    padding-block: 0;
-  }
-
-  .public-shell .public-auction-bid-log-table-wrap .public-auction-bid-log-table > tbody > tr > [data-label]::before {
-    margin-block-end: calc(var(--space-1) / 2);
-  }
-
-  /* 履约进度卡片与出价记录同样压缩字段留白。 */
-  .public-shell .public-fulfillment__table-wrap .public-fulfillment__table > tbody {
-    gap: var(--space-2);
-  }
-
-  .public-shell .public-fulfillment__table-wrap .public-fulfillment__table > tbody > tr {
-    gap: var(--space-1) var(--space-2);
-  }
-
-  .public-shell .public-fulfillment__table-wrap .public-fulfillment__table > tbody > tr > td {
-    padding-block: 0;
-  }
-
-  .public-shell .public-fulfillment__table-wrap .public-fulfillment__table > tbody > tr > [data-label]::before {
-    margin-block-end: calc(var(--space-1) / 2);
-  }
-
-  /* 逐件明细卡片字段多，同样压缩留白；通用卡片规则含 :has()，这里多一层类名才能覆盖。 */
-  .public-shell .public-compensation-movements .public-compensation-movement-table > tbody {
-    gap: var(--space-2);
-  }
-
-  .public-shell .public-compensation-movements .public-compensation-movement-table > tbody > tr {
-    gap: var(--space-1) var(--space-2);
-  }
-
-  .public-shell .public-compensation-movements .public-compensation-movement-table > tbody > tr > td {
-    padding-block: 0;
-  }
-
-  .public-shell .public-compensation-movements .public-compensation-movement-table > tbody > tr > [data-label]::before {
-    margin-block-end: calc(var(--space-1) / 2);
   }
 
   /* 展开入口沿用历史分组控件；手机保留整行说明与 44px 图标触控区域。 */

@@ -257,7 +257,7 @@ export function AuctionHistoryTable(props: {
       <table aria-label={t("page-auctions-title")}>
         {/* “查看”一列由共用样式 public.css 改成刚好容纳四个入口的固定宽度，最后一项只是没有该样式时的
             回退；其余列按各自的百分比分配剩余宽度。两套实现的列比例相同。 */}
-        <TableColumns layout="public-auction-history" widths={[12, 7, 24, 6, 6, 6, 18, 21]} />
+        <TableColumns layout="public-auction-history" widths={[14, 9, 24, 6, 6, 6, 14, 21]} />
         <thead>
           <tr>
             <th scope="col">{t("auction-history-number")}</th>
@@ -334,7 +334,10 @@ export function AuctionHistoryTable(props: {
                   >
                     {display().auction.unsold_count}
                   </td>
-                  <td class="public-auction-rounds__total" data-label={t("auction-history-total")}>
+                  <td
+                    class="public-auction-rounds__total public-auction-rounds__number"
+                    data-label={t("auction-history-total")}
+                  >
                     {formatCreditAmount(display().auction.sold_amount)}
                   </td>
                   <td

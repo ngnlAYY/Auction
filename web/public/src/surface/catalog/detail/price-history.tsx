@@ -165,13 +165,17 @@ function PriceHistoryRows(props: {
   return (
     <div class="public-auction-lot__table">
       <table aria-label={t("nav-price-history")}>
-        <TableColumns layout="public-lot-price-history" widths={[38, 14, 20, 28]} />
+        <TableColumns layout="public-lot-price-history" widths={[28, 12, 22, 38]} />
         <thead>
           <tr>
-            <th>{t("history-round")}</th>
-            <th>{t("history-level")}</th>
-            <th class="public-auction-lot__number">{t("history-price")}</th>
-            <th>{t("history-closed")}</th>
+            <th scope="col">{t("history-round")}</th>
+            <th scope="col" class="public-auction-lot__number">
+              {t("history-level")}
+            </th>
+            <th scope="col" class="public-auction-lot__number">
+              {t("history-price")}
+            </th>
+            <th scope="col">{t("history-closed")}</th>
           </tr>
         </thead>
         <tbody>
@@ -184,7 +188,7 @@ function PriceHistoryRows(props: {
                     <span class="public-catalog-history__variant">{row().equipment_name}</span>
                   </Show>
                 </td>
-                <td data-label={t("history-level")}>
+                <td class="public-auction-lot__number" data-label={t("history-level")}>
                   {row().equipment_level == null ? t("value-empty") : String(row().equipment_level)}
                 </td>
                 <td

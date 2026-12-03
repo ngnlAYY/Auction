@@ -157,13 +157,13 @@ function BlacklistTable(props: {
         when={props.page.users.length === 0}
         fallback={
           <div class="public-blacklist-table-wrap">
-            <table class="public-blacklist-table">
+            <table class="public-blacklist-table" aria-label={t("page-blacklist-title")}>
               <TableColumns layout="public-blacklist" widths={[22, 54, 24]} />
               <thead>
                 <tr>
-                  <th>{t("blacklist-player")}</th>
-                  <th>{t("blacklist-reason")}</th>
-                  <th>{t("blacklist-time")}</th>
+                  <th scope="col">{t("blacklist-player")}</th>
+                  <th scope="col">{t("blacklist-reason")}</th>
+                  <th scope="col">{t("blacklist-time")}</th>
                 </tr>
               </thead>
               <tbody>

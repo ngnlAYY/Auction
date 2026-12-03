@@ -163,7 +163,7 @@ pub(crate) fn LiveCatalogTable(
                         th { hidden: !visibility.contains(CatalogColumn::Item), scope: "col", {t!("catalog-item")} }
                         th { hidden: !visibility.contains(CatalogColumn::Group), scope: "col", {t!("catalog-group")} }
                         th { hidden: !visibility.contains(CatalogColumn::AverageRoll), scope: "col", class: "public-auction-catalog__number", {t!("equipment-avg-roll")} }
-                        th { hidden: !visibility.contains(CatalogColumn::Level), scope: "col", {t!("catalog-level")} }
+                        th { hidden: !visibility.contains(CatalogColumn::Level), scope: "col", class: "public-auction-catalog__level public-auction-catalog__number", {t!("catalog-level")} }
                         th { hidden: !visibility.contains(CatalogColumn::Attributes), scope: "col", {t!("catalog-primary-attributes")} }
                         th { hidden: !visibility.contains(CatalogColumn::Seller), scope: "col", {t!("catalog-seller")} }
                         th { hidden: !visibility.contains(CatalogColumn::Price), scope: "col", class: "public-auction-catalog__number", {t!("catalog-current")} }
@@ -171,7 +171,7 @@ pub(crate) fn LiveCatalogTable(
                         th { hidden: !visibility.contains(CatalogColumn::Leader), scope: "col", {t!("catalog-leader")} }
                         th { hidden: !visibility.contains(CatalogColumn::Remaining), scope: "col", {t!("catalog-remaining")} }
                         th { hidden: !visibility.contains(CatalogColumn::Status), scope: "col", {t!("catalog-status")} }
-                        th { hidden: !visibility.contains(CatalogColumn::Actions), scope: "col", {t!("catalog-actions")} }
+                        th { hidden: !visibility.contains(CatalogColumn::Actions), scope: "col", class: "public-auction-catalog__actions-head", {t!("catalog-actions")} }
                     }
                 }
                 tbody {
@@ -214,14 +214,14 @@ pub(crate) fn PreviewCatalogTable(
                         th { hidden: !visibility.contains(CatalogColumn::Item), scope: "col", {t!("catalog-item")} }
                         th { hidden: !visibility.contains(CatalogColumn::Group), scope: "col", {t!("catalog-group")} }
                         th { hidden: !visibility.contains(CatalogColumn::AverageRoll), scope: "col", class: "public-auction-catalog__number", {t!("equipment-avg-roll")} }
-                        th { hidden: !visibility.contains(CatalogColumn::Level), scope: "col", {t!("catalog-level")} }
+                        th { hidden: !visibility.contains(CatalogColumn::Level), scope: "col", class: "public-auction-catalog__level public-auction-catalog__number", {t!("catalog-level")} }
                         th { hidden: !visibility.contains(CatalogColumn::Attributes), scope: "col", {t!("catalog-primary-attributes")} }
                         th { hidden: !visibility.contains(CatalogColumn::Seller), scope: "col", {t!("catalog-seller")} }
                         th { hidden: !visibility.contains(CatalogColumn::Price), scope: "col", class: "public-auction-catalog__number", {t!("catalog-start-price")} }
                         th { hidden: !visibility.contains(CatalogColumn::Leader), scope: "col", {t!("catalog-leader")} }
                         th { hidden: !visibility.contains(CatalogColumn::Remaining), scope: "col", {t!("catalog-remaining")} }
                         th { hidden: !visibility.contains(CatalogColumn::Status), scope: "col", {t!("catalog-status")} }
-                        th { hidden: !visibility.contains(CatalogColumn::Actions), scope: "col", {t!("catalog-actions")} }
+                        th { hidden: !visibility.contains(CatalogColumn::Actions), scope: "col", class: "public-auction-catalog__actions-head", {t!("catalog-actions")} }
                     }
                 }
                 tbody {

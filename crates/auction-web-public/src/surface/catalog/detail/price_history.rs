@@ -114,13 +114,13 @@ fn PriceHistoryRows(page: PriceHistoryPage, lot_name: String) -> Element {
         div { class: "public-auction-lot__table",
             table {
                 aria_label: t!("nav-price-history"),
-                TableColumns { layout: "public-lot-price-history", widths: vec![38, 14, 20, 28] }
+                TableColumns { layout: "public-lot-price-history", widths: vec![28, 12, 22, 38] }
                 thead {
                     tr {
-                        th { {t!("history-round")} }
-                        th { {t!("history-level")} }
-                        th { class: "public-auction-lot__number", {t!("history-price")} }
-                        th { {t!("history-closed")} }
+                        th { scope: "col", {t!("history-round")} }
+                        th { scope: "col", class: "public-auction-lot__number", {t!("history-level")} }
+                        th { scope: "col", class: "public-auction-lot__number", {t!("history-price")} }
+                        th { scope: "col", {t!("history-closed")} }
                     }
                 }
                 tbody {
@@ -134,7 +134,7 @@ fn PriceHistoryRows(page: PriceHistoryPage, lot_name: String) -> Element {
                                     }
                                 }
                             }
-                            td { "data-label": t!("history-level"),
+                            td { class: "public-auction-lot__number", "data-label": t!("history-level"),
                                 {row.equipment_level.map_or_else(|| t!("value-empty"), |level| level.to_string())}
                             }
                             td {

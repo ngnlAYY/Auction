@@ -113,12 +113,13 @@ fn BlacklistTable(
             } else {
                 div { class: "public-blacklist-table-wrap",
                     table { class: "public-blacklist-table",
+                        aria_label: t!("page-blacklist-title"),
                         auction_web_shared::TableColumns { layout: "public-blacklist", widths: vec![22, 54, 24] }
                         thead {
                             tr {
-                                th { {t!("blacklist-player")} }
-                                th { {t!("blacklist-reason")} }
-                                th { {t!("blacklist-time")} }
+                                th { scope: "col", {t!("blacklist-player")} }
+                                th { scope: "col", {t!("blacklist-reason")} }
+                                th { scope: "col", {t!("blacklist-time")} }
                             }
                         }
                         tbody {

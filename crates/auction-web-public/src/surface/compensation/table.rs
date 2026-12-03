@@ -56,6 +56,7 @@ pub(super) fn CompensationPoolTable(
             } else {
                 div { class: "public-compensation-table-wrap ui-table--fit",
                     table { class: "public-compensation-table",
+                        aria_label: t!("page-compensation-pool-title"),
                         auction_web_shared::TableColumns { layout: "public-compensation", widths: round_column_widths(show_reversal) }
                         thead {
                             tr {
@@ -206,8 +207,8 @@ fn CompensationRoundRow(
 /// 批次表列宽；隐藏冲正列时其余列按原权重归一化。
 fn round_column_widths(show_reversal: bool) -> Vec<u16> {
     if show_reversal {
-        vec![3, 6, 7, 10, 10, 9, 10, 7, 10, 10, 18]
+        vec![3, 5, 7, 10, 10, 9, 10, 6, 11, 10, 19]
     } else {
-        vec![3, 6, 8, 10, 10, 9, 10, 7, 10, 19]
+        vec![3, 5, 8, 11, 11, 10, 11, 7, 13, 21]
     }
 }

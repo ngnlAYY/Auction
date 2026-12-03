@@ -253,12 +253,14 @@ function BidHistoryTable(props: { readonly page: PublicBidLogListResponse }): JS
   return (
     <div class="public-auction-lot__table">
       <table aria-label={t("page-bidlog-title")}>
-        <TableColumns layout="public-lot-bid-history" widths={[38, 22, 40]} />
+        <TableColumns layout="public-lot-bid-history" widths={[36, 22, 42]} />
         <thead>
           <tr>
-            <th>{t("bidlog-bidder")}</th>
-            <th class="public-auction-lot__number">{t("bidlog-amount")}</th>
-            <th>{t("bidlog-time")}</th>
+            <th scope="col">{t("bidlog-bidder")}</th>
+            <th scope="col" class="public-auction-lot__number">
+              {t("bidlog-amount")}
+            </th>
+            <th scope="col">{t("bidlog-time")}</th>
           </tr>
         </thead>
         <tbody>

@@ -52,24 +52,25 @@ pub(super) fn CompensationLotDetails(
                         } else {
                             div { class: "public-compensation-movement-wrap ui-table--fit",
                                 table { class: "public-compensation-movement-table",
+                                    aria_label: t!("compensation-lots"),
                                     auction_web_shared::TableColumns { layout: "public-compensation-lots", widths: lot_column_widths(show_reversal) }
                                     thead {
                                         tr {
-                                            th { {t!("compensation-lot")} }
-                                            th { {t!("compensation-equipment")} }
-                                            th { {t!("compensation-world")} }
-                                            th { class: "public-compensation-number", {t!("compensation-hold")} }
-                                            th { class: "public-compensation-number", {t!("compensation-adjustment")} }
-                                            th { class: "public-compensation-number", {t!("compensation-held-time")} }
-                                            th { class: "public-compensation-kind-cell", {t!("compensation-kind")} }
-                                            th { class: "public-compensation-number", {t!("compensation-amount")} }
-                                            th { class: "public-compensation-number", {t!("compensation-end-price")} }
-                                            th { class: "public-compensation-number", {t!("compensation-buyer-amount")} }
-                                            th { class: "public-compensation-number", {t!("compensation-seller-amount")} }
+                                            th { scope: "col", {t!("compensation-lot")} }
+                                            th { scope: "col", {t!("compensation-equipment")} }
+                                            th { scope: "col", {t!("compensation-world")} }
+                                            th { scope: "col", class: "public-compensation-number", {t!("compensation-hold")} }
+                                            th { scope: "col", class: "public-compensation-number", {t!("compensation-adjustment")} }
+                                            th { scope: "col", class: "public-compensation-number", {t!("compensation-held-time")} }
+                                            th { scope: "col", class: "public-compensation-kind-cell", {t!("compensation-kind")} }
+                                            th { scope: "col", class: "public-compensation-number", {t!("compensation-amount")} }
+                                            th { scope: "col", class: "public-compensation-number", {t!("compensation-end-price")} }
+                                            th { scope: "col", class: "public-compensation-number", {t!("compensation-buyer-amount")} }
+                                            th { scope: "col", class: "public-compensation-number", {t!("compensation-seller-amount")} }
                                             if show_reversal {
-                                                th { class: "public-compensation-number", {t!("compensation-reversal")} }
+                                                th { scope: "col", class: "public-compensation-number", {t!("compensation-reversal")} }
                                             }
-                                            th { class: "public-lot-view-cell", {t!("catalog-actions")} }
+                                            th { scope: "col", class: "public-lot-view-cell", {t!("catalog-actions")} }
                                         }
                                     }
                                     tbody {
@@ -155,7 +156,7 @@ fn CompensationLotRow(
     rsx! {
         tr { class: if lot.voided { "public-compensation-voided" } else { "" },
             // 编号只作标识；详情经操作栏的查看按钮在页内抽屉打开。
-            td { "data-label": t!("compensation-lot"), "{lot_code}" }
+            td { class: "public-compensation-code", "data-label": t!("compensation-lot"), "{lot_code}" }
             td { "data-label": t!("compensation-equipment"),
                 a {
                     class: "public-compensation-equipment-link",
@@ -239,9 +240,9 @@ fn CompensationParty(amount: i64, name: String, strong: bool) -> Element {
 fn lot_column_widths(show_reversal: bool) -> Vec<u16> {
     // 末列是查看按钮；权重按总和归一化，其余列等比例让出宽度。
     if show_reversal {
-        vec![51, 89, 50, 75, 77, 87, 109, 80, 90, 118, 110, 64, 40]
+        vec![62, 76, 58, 68, 70, 90, 74, 90, 94, 98, 96, 80, 44]
     } else {
-        vec![51, 113, 50, 75, 77, 87, 109, 80, 90, 138, 130, 40]
+        vec![66, 96, 62, 72, 74, 98, 78, 98, 102, 106, 104, 44]
     }
 }
 

@@ -173,12 +173,12 @@ fn BidHistoryTable(page: crate::api::BidLogPage) -> Element {
         div { class: "public-auction-lot__table",
             table {
                 aria_label: t!("page-bidlog-title"),
-                auction_web_shared::TableColumns { layout: "public-lot-bid-history", widths: vec![38, 22, 40] }
+                auction_web_shared::TableColumns { layout: "public-lot-bid-history", widths: vec![36, 22, 42] }
                 thead {
                     tr {
-                        th { {t!("bidlog-bidder")} }
-                        th { class: "public-auction-lot__number", {t!("bidlog-amount")} }
-                        th { {t!("bidlog-time")} }
+                        th { scope: "col", {t!("bidlog-bidder")} }
+                        th { scope: "col", class: "public-auction-lot__number", {t!("bidlog-amount")} }
+                        th { scope: "col", {t!("bidlog-time")} }
                     }
                 }
                 tbody {

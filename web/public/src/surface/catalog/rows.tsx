@@ -247,7 +247,7 @@ export function CatalogEquipmentCells(props: {
         </Show>
       </td>
       <td
-        class="public-auction-catalog__level"
+        class="public-auction-catalog__level public-auction-catalog__number"
         hidden={!catalogVisibilityContains(props.visibility, "level")}
         data-label={t("catalog-level")}
       >

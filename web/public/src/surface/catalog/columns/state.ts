@@ -48,52 +48,52 @@ const COLUMN_BITS: Readonly<Record<CatalogColumn, number>> = {
 };
 
 const LIVE_COLUMNS: readonly (readonly [CatalogColumn, number])[] = [
-  ["code", 5],
+  ["code", 6],
   // Item 拿到可容纳常见装备全名的宽度；开拍后新增的 Actions 列不能挤掉它。
-  ["item", 27],
-  ["group", 4],
-  ["average_roll", 9],
+  ["item", 20],
+  ["group", 5],
+  ["average_roll", 8],
   ["level", 5],
-  ["attributes", 4],
-  ["seller", 7],
-  ["price", 9],
-  ["next_bid", 8],
+  ["attributes", 7],
+  ["seller", 8],
+  ["price", 8],
+  ["next_bid", 9],
   ["leader", 8],
   ["remaining", 7],
   ["status", 7],
-  ["actions", 9],
+  ["actions", 10],
 ];
 
 const SETTLED_COLUMNS: readonly (readonly [CatalogColumn, number])[] = [
-  ["code", 7],
-  ["item", 25],
+  ["code", 6],
+  ["item", 24],
   ["group", 5],
-  ["average_roll", 6],
+  ["average_roll", 8],
   ["level", 5],
-  ["attributes", 5],
-  ["seller", 8],
-  ["price", 10],
+  ["attributes", 7],
+  ["seller", 9],
+  ["price", 9],
   ["next_bid", 9],
-  ["leader", 8],
-  ["remaining", 6],
-  ["status", 6],
+  ["leader", 9],
+  ["remaining", 7],
+  ["status", 7],
   // 结算后操作列只剩查看入口，只需一个图标的宽度。
-  ["actions", 6],
+  ["actions", 5],
 ];
 
 const PREVIEW_COLUMNS: readonly (readonly [CatalogColumn, number])[] = [
-  ["code", 5],
-  ["item", 27],
+  ["code", 6],
+  ["item", 25],
   ["group", 5],
-  ["average_roll", 9],
+  ["average_roll", 8],
   ["level", 5],
-  ["attributes", 6],
+  ["attributes", 7],
   ["seller", 11],
-  ["price", 12],
-  ["leader", 6],
+  ["price", 11],
+  ["leader", 8],
   ["remaining", 7],
   ["status", 7],
-  ["actions", 6],
+  ["actions", 5],
 ];
 
 /** 表头顺序与原有列权重的唯一来源；TableColumns 只归一化当前可见项。 */

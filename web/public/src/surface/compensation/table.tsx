@@ -73,7 +73,7 @@ export function CompensationPoolTable(props: {
         fallback={<p class="public-compensation-empty">{t("compensation-empty")}</p>}
       >
         <div class="public-compensation-table-wrap ui-table--fit">
-          <table class="public-compensation-table">
+          <table class="public-compensation-table" aria-label={t("page-compensation-pool-title")}>
             <TableColumns layout="public-compensation" widths={roundColumnWidths(showReversal())} />
             <thead>
               <tr>
@@ -252,7 +252,7 @@ function CompensationRoundRow(props: {
 /** 批次表列宽；隐藏冲正列时其余列按原权重归一化。 */
 function roundColumnWidths(showReversal: boolean): readonly number[] {
   if (showReversal) {
-    return [3, 6, 7, 10, 10, 9, 10, 7, 10, 10, 18];
+    return [3, 5, 7, 10, 10, 9, 10, 6, 11, 10, 19];
   }
-  return [3, 6, 8, 10, 10, 9, 10, 7, 10, 19];
+  return [3, 5, 8, 11, 11, 10, 11, 7, 13, 21];
 }

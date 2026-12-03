@@ -184,7 +184,7 @@ pub(crate) fn CatalogEquipmentCells(row: Rc<CatalogRow>, visibility: CatalogVisi
         }
         td {
             hidden: !visibility.contains(CatalogColumn::Level),
-            class: "public-auction-catalog__level",
+            class: "public-auction-catalog__level public-auction-catalog__number",
             "data-label": t!("catalog-level"),
             "{level}"
         }

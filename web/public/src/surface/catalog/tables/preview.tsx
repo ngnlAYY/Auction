@@ -53,7 +53,11 @@ export function PreviewCatalogTable(props: {
             >
               {t("equipment-avg-roll")}
             </th>
-            <th hidden={!catalogVisibilityContains(props.visibility, "level")} scope="col">
+            <th
+              hidden={!catalogVisibilityContains(props.visibility, "level")}
+              scope="col"
+              class="public-auction-catalog__level public-auction-catalog__number"
+            >
               {t("catalog-level")}
             </th>
             <th hidden={!catalogVisibilityContains(props.visibility, "attributes")} scope="col">
@@ -78,7 +82,11 @@ export function PreviewCatalogTable(props: {
             <th hidden={!catalogVisibilityContains(props.visibility, "status")} scope="col">
               {t("catalog-status")}
             </th>
-            <th hidden={!catalogVisibilityContains(props.visibility, "actions")} scope="col">
+            <th
+              hidden={!catalogVisibilityContains(props.visibility, "actions")}
+              scope="col"
+              class="public-auction-catalog__actions-head"
+            >
               {t("catalog-actions")}
             </th>
           </tr>

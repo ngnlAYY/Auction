@@ -42,7 +42,7 @@ export function BidLogTable(props: {
       >
         <div class="public-auction-bid-log-table-wrap">
           <table class="public-auction-bid-log-table" aria-label={t("page-bidlog-title")}>
-            <TableColumns layout="public-bid-log" widths={[20, 9, 31, 22, 12, 6]} />
+            <TableColumns layout="public-bid-log" widths={[23, 7, 30, 21, 13, 6]} />
             <thead>
               <tr>
                 <th scope="col">{t("bidlog-time")}</th>

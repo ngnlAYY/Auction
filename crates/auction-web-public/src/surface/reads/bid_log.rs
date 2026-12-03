@@ -311,7 +311,7 @@ pub(crate) fn BidLogTable(
                     aria_label: t!("page-bidlog-title"),
                     auction_web_shared::TableColumns {
                         layout: "public-bid-log",
-                        widths: vec![20, 9, 31, 22, 12, 6],
+                        widths: vec![23, 7, 30, 21, 13, 6],
                     }
                     thead {
                         tr {

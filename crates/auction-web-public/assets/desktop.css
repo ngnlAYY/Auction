@@ -187,37 +187,185 @@
   ) > :is(thead, tbody) > tr > :is(th, td).public-compensation-toggle-cell {
     padding-inline: calc(var(--space-1) / 2);
   }
-  /* 历史成交价的右对齐金额列与右侧左对齐买家列之间留出呼吸感，避免视觉粘连。 */
-  .public-history-table > :is(thead, tbody) > tr > :is(th, td).public-history-price {
+  /* 左缘带有 3px 状态色条的行（已标记、领先或详情展开中）为首格增加左侧留白，避免文字贴住色条。 */
+  :is(
+    .public-history-table,
+    .public-auction-bid-log-table,
+    .public-fulfillment__table,
+    .public-auction-rounds__table table,
+    .public-blacklist-table,
+    .public-account-table,
+    .public-compensation-table,
+    .public-compensation-movement-table,
+    .public-auction-lot__table table
+  ) tbody > tr:is(.public-account-leading, .public-auction-bid-log-leading, .public-auction-lot__leading) > :first-child,
+  .public-auction-catalog__table tbody tr:is(.public-auction-catalog__watched, [data-detail-open="true"]) > td:nth-child(1 of :not([hidden])) {
+    padding-inline-start: var(--space-3);
+  }
+
+  /* 右对齐数字列紧邻左对齐文本/时间/状态列时留出右侧呼吸感，消除跨对齐方式的视觉粘连。 */
+  .public-history-table > :is(thead, tbody) > tr > :is(th, td).public-history-price,
+  .public-fulfillment__table > :is(thead, tbody) > tr > :is(th, td).public-fulfillment__number,
+  .public-account-table > :is(thead, tbody) > tr > :is(th, td).public-account-number,
+  .public-auction-rounds__table table > :is(thead, tbody) > tr > :is(th, td).public-auction-rounds__total {
     padding-inline-end: var(--space-4);
+  }
+
+  @supports selector(:has(*)) {
+    :is(
+      .public-auction-catalog__table,
+      .public-history-table,
+      .public-auction-bid-log-table,
+      .public-fulfillment__table,
+      .public-auction-rounds__table table,
+      .public-account-table,
+      .public-compensation-table,
+      .public-auction-lot__table table
+    ) > :is(thead, tbody) > tr > :is(th, td):is(
+      .public-auction-catalog__number,
+      .public-history-price,
+      .public-auction-bid-log-number,
+      .public-fulfillment__number,
+      .public-auction-rounds__number,
+      .public-account-number,
+      .public-compensation-number,
+      .public-auction-lot__number
+    ):not(.public-auction-catalog__level):has(
+      + :is(th, td):not([hidden]):not(
+        .public-auction-catalog__number,
+        .public-history-number,
+        .public-history-price,
+        .public-auction-bid-log-number,
+        .public-fulfillment__number,
+        .public-auction-rounds__number,
+        .public-account-number,
+        .public-compensation-number,
+        .public-auction-lot__number,
+        .public-lot-view-cell,
+        .public-auction-catalog__actions,
+        .public-auction-catalog__actions-head
+      )
+    ) {
+      padding-inline-end: var(--space-4);
+    }
   }
 }
 
-/* 宽桌面下等级列也留出右侧呼吸感；窄桌面保持紧凑以完整展示表头与数值。 */
+/* 宽桌面下紧凑等级列（目录与历史成交价）也补齐与右侧文本列之间的呼吸感。 */
 @media screen and (width > 80rem) {
-  .public-history-table > :is(thead, tbody) > tr > :is(th, td).public-history-number {
-    padding-inline-end: var(--space-4);
-  }
-}
-
-/* 窄桌面（64–80rem）收紧历史成交表横向内边距，保证类别、世界、场次与时间完整显示。 */
-@media screen and (width > 64rem) and (width <= 80rem) {
-  .public-history-table thead th,
-  .public-history-table tbody :is(th, td) {
-    padding-inline: var(--space-1);
-  }
-
-  .public-history-table > :is(thead, tbody) > tr > :is(th, td).public-history-price {
+  .public-history-table > :is(thead, tbody) > tr > :is(th, td).public-history-number,
+  .public-auction-catalog__table > :is(thead, tbody) > tr > :is(th, td).public-auction-catalog__number {
     padding-inline-end: var(--space-3);
   }
 }
 
-/* 窄桌面（64–90rem）进一步收紧补偿池表格，千万级金额与结算时间仍完整显示。 */
-@media screen and (width > 64rem) and (width <= 90rem) {
-  /* 选择器与上面的统一密度规则同权重，靠后生效；只收紧左右内边距，行高不变。 */
-  .public-compensation-movement-table thead th,
-  .public-compensation-movement-table tbody :is(th, td) {
+/* 窄桌面（64–80rem）统一收紧多列数据表的横向内边距与往期入口宽度，保证表头、编号与时间完整显示。 */
+@media screen and (width > 64rem) and (width <= 80rem) {
+  /* 选择器特异度与统一密度段保持一致（含 tr:not(...)），确保 tbody 单元格同样收紧到 4px。 */
+  :is(
+    .public-auction-catalog__table,
+    .public-history-table,
+    .public-auction-bid-log-table,
+    .public-auction-rounds__table table
+  ) thead th,
+  :is(
+    .public-auction-catalog__table,
+    .public-history-table,
+    .public-auction-bid-log-table,
+    .public-auction-rounds__table table
+  ) tbody > tr:not(.public-compensation-details-row) > :is(th, td) {
     padding-inline: var(--space-1);
+  }
+
+  .public-shell .public-auction-catalog td.public-auction-catalog__actions {
+    padding-inline: 2px;
+  }
+
+  .public-auction-rounds {
+    --rounds-links-size: 14.5rem;
+  }
+
+  .public-auction-rounds:lang(en) {
+    --rounds-links-size: 18.5rem;
+  }
+
+  .public-auction-rounds:lang(ko) {
+    --rounds-links-size: 15.5rem;
+  }
+
+  .public-auction-rounds__links {
+    gap: var(--space-1);
+  }
+
+  .public-history-table > :is(thead, tbody) > tr > :is(th, td).public-history-price,
+  .public-auction-rounds__table table > :is(thead, tbody) > tr > :is(th, td).public-auction-rounds__total {
+    padding-inline-end: var(--space-2);
+  }
+
+  @supports selector(:has(*)) {
+    :is(
+      .public-auction-catalog__table,
+      .public-history-table,
+      .public-auction-bid-log-table,
+      .public-auction-rounds__table table,
+      .public-compensation-table
+    ) > :is(thead, tbody) > tr > :is(th, td):is(
+      .public-auction-catalog__number,
+      .public-history-price,
+      .public-auction-bid-log-number,
+      .public-auction-rounds__number,
+      .public-compensation-number
+    ):not(.public-auction-catalog__level):has(
+      + :is(th, td):not([hidden]):not(
+        .public-auction-catalog__number,
+        .public-history-number,
+        .public-history-price,
+        .public-auction-bid-log-number,
+        .public-fulfillment__number,
+        .public-auction-rounds__number,
+        .public-account-number,
+        .public-compensation-number,
+        .public-auction-lot__number,
+        .public-lot-view-cell,
+        .public-auction-catalog__actions,
+        .public-auction-catalog__actions-head
+      )
+    ) {
+      padding-inline-end: var(--space-2);
+    }
+  }
+}
+
+/* 窄桌面（64–90rem）收紧补偿池批次与逐件明细表的字号与横向留白，保证千万级金额与结算时间完整显示。 */
+@media screen and (width > 64rem) and (width <= 90rem) {
+  .public-compensation-movements {
+    padding-inline: var(--space-3);
+  }
+
+  /* 带上 table 元素以匹配统一密度段 :is(..., .public-auction-rounds__table table) 的特异度。 */
+  table:is(.public-compensation-table, .public-compensation-movement-table) {
+    font-size: var(--text-xs);
+  }
+
+  table:is(.public-compensation-table, .public-compensation-movement-table)
+    thead
+    th:not(.public-compensation-toggle-cell),
+  table:is(.public-compensation-table, .public-compensation-movement-table)
+    tbody
+    > tr:not(.public-compensation-details-row)
+    > :is(th, td):not(.public-compensation-toggle-cell) {
+    padding-inline: var(--space-1);
+  }
+
+  @supports selector(:has(*)) {
+    table.public-compensation-table
+      > :is(thead, tbody)
+      > tr
+      > :is(th, td).public-compensation-number:has(
+        + :is(th, td):not([hidden]):not(.public-compensation-number, .public-lot-view-cell)
+      ) {
+      padding-inline-end: var(--space-2);
+    }
   }
 }
 }

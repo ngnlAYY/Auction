@@ -79,32 +79,51 @@ export function CompensationLotDetails(props: {
                   fallback={<p class="public-auction-page__status">{t("data-empty")}</p>}
                 >
                   <div class="public-compensation-movement-wrap ui-table--fit">
-                    <table class="public-compensation-movement-table">
+                    <table
+                      class="public-compensation-movement-table"
+                      aria-label={t("compensation-lots")}
+                    >
                       <TableColumns
                         layout="public-compensation-lots"
                         widths={lotColumnWidths(showReversal())}
                       />
                       <thead>
                         <tr>
-                          <th>{t("compensation-lot")}</th>
-                          <th>{t("compensation-equipment")}</th>
-                          <th>{t("compensation-world")}</th>
-                          <th class="public-compensation-number">{t("compensation-hold")}</th>
-                          <th class="public-compensation-number">{t("compensation-adjustment")}</th>
-                          <th class="public-compensation-number">{t("compensation-held-time")}</th>
-                          <th class="public-compensation-kind-cell">{t("compensation-kind")}</th>
-                          <th class="public-compensation-number">{t("compensation-amount")}</th>
-                          <th class="public-compensation-number">{t("compensation-end-price")}</th>
-                          <th class="public-compensation-number">
+                          <th scope="col">{t("compensation-lot")}</th>
+                          <th scope="col">{t("compensation-equipment")}</th>
+                          <th scope="col">{t("compensation-world")}</th>
+                          <th scope="col" class="public-compensation-number">
+                            {t("compensation-hold")}
+                          </th>
+                          <th scope="col" class="public-compensation-number">
+                            {t("compensation-adjustment")}
+                          </th>
+                          <th scope="col" class="public-compensation-number">
+                            {t("compensation-held-time")}
+                          </th>
+                          <th scope="col" class="public-compensation-kind-cell">
+                            {t("compensation-kind")}
+                          </th>
+                          <th scope="col" class="public-compensation-number">
+                            {t("compensation-amount")}
+                          </th>
+                          <th scope="col" class="public-compensation-number">
+                            {t("compensation-end-price")}
+                          </th>
+                          <th scope="col" class="public-compensation-number">
                             {t("compensation-buyer-amount")}
                           </th>
-                          <th class="public-compensation-number">
+                          <th scope="col" class="public-compensation-number">
                             {t("compensation-seller-amount")}
                           </th>
                           <Show when={showReversal()}>
-                            <th class="public-compensation-number">{t("compensation-reversal")}</th>
+                            <th scope="col" class="public-compensation-number">
+                              {t("compensation-reversal")}
+                            </th>
                           </Show>
-                          <th class="public-lot-view-cell">{t("catalog-actions")}</th>
+                          <th scope="col" class="public-lot-view-cell">
+                            {t("catalog-actions")}
+                          </th>
                         </tr>
                       </thead>
                       <tbody>
@@ -220,7 +239,9 @@ function CompensationLotRow(props: {
   return (
     <tr class={{ "public-compensation-voided": props.lot.voided }}>
       {/* 编号只作标识；详情经操作栏的查看按钮在页内抽屉打开。 */}
-      <td data-label={t("compensation-lot")}>{lotCode()}</td>
+      <td class="public-compensation-code" data-label={t("compensation-lot")}>
+        {lotCode()}
+      </td>
       <td data-label={t("compensation-equipment")}>
         <a
           class="public-compensation-equipment-link"
@@ -318,7 +339,7 @@ function CompensationParty(props: {
 function lotColumnWidths(showReversal: boolean): readonly number[] {
   // 末列是查看按钮；权重按总和归一化，其余列等比例让出宽度。
   if (showReversal) {
-    return [51, 89, 50, 75, 77, 87, 109, 80, 90, 118, 110, 64, 40];
+    return [62, 76, 58, 68, 70, 90, 74, 90, 94, 98, 96, 80, 44];
   }
-  return [51, 113, 50, 75, 77, 87, 109, 80, 90, 138, 130, 40];
+  return [66, 96, 62, 72, 74, 98, 78, 98, 102, 106, 104, 44];
 }

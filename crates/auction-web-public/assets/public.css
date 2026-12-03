@@ -606,7 +606,7 @@
 .public-rules-page__document th {
   background: var(--color-surface-raised);
   color: var(--color-text-muted);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 
@@ -1248,7 +1248,7 @@
 .public-history-table-wrap,
 .public-compensation-table-wrap,
 .public-compensation-movement-wrap {
-  overflow-x: clip;
+  overflow: hidden;
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-surface);
@@ -1346,7 +1346,7 @@
 .public-history-table th,
 .public-history-table td {
   padding: var(--space-2) var(--space-3);
-  text-align: left;
+  text-align: start;
   white-space: nowrap;
 }
 
@@ -1380,12 +1380,15 @@
 .public-history-lot-code {
   flex: 0 0 auto;
   padding: 0 var(--space-1);
+  border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-sm);
   background: var(--color-surface-raised);
   color: var(--color-text-muted);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-  line-height: 1.5;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
 }
 
 .public-history-equipment__cell > .shared-truncated-text {
@@ -2124,7 +2127,7 @@
 .public-account-table th,
 .public-account-table td {
   padding: var(--space-2) var(--space-3);
-  text-align: left;
+  text-align: start;
   white-space: nowrap;
 }
 
@@ -2143,68 +2146,28 @@
 }
 
 .public-account-table .public-account-number {
-  text-align: left;
+  text-align: end;
   font-variant-numeric: tabular-nums;
 }
 
 .public-account-leading {
-  background: color-mix(in srgb, var(--color-live) 12%, var(--color-surface));
+  background: color-mix(in srgb, var(--color-live) 10%, var(--color-surface));
 }
 
 .public-account-amount {
   font-family: var(--font-body);
   font-variant-numeric: tabular-nums;
+  font-weight: 600;
 }
 
 /* 拍品编号等宽加粗；出价历史里是纯文本，标记与代理列表里的链接继承同一字体。 */
 .public-account-code {
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
 
-.public-auction-catalog {
-  overflow-x: clip;
-}
-
-.public-auction-catalog table {
-  inline-size: 100%;
-  border-collapse: collapse;
-  font-size: var(--text-base);
-}
-
-.public-auction-catalog th,
-.public-auction-catalog td {
-  padding: var(--space-2) var(--space-3);
-  text-align: left;
-  white-space: nowrap;
-}
-
-.public-auction-catalog th {
-  color: var(--color-text-muted);
-  border-block-end: var(--border-width) solid var(--color-border);
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.public-auction-catalog tr {
-  border-block-end: var(--border-width) solid var(--color-border);
-}
-
-.public-auction-catalog tbody tr:last-child {
-  border-block-end: 0;
-}
-
-@media (hover: hover) {
-  .public-auction-catalog tbody tr:hover {
-    background: var(--color-surface-raised);
-  }
-}
-
-.public-auction-catalog tbody tr:focus-within {
-  background: var(--color-surface-raised);
-}
-
-/* 整行是详情入口，可用键盘聚焦。焦点环向内偏移：行的外轮廓会被表格的滚动容器与相邻行裁掉。 */
+/* 整行是详情入口，可用键盘聚焦。焦点环向内偏移：行的外轮廓会被表格容器与相邻行裁掉。 */
 .public-auction-catalog tbody tr:focus-visible {
   outline: calc(2 * var(--border-width)) solid var(--color-link);
   outline-offset: calc(-2 * var(--border-width));
@@ -2213,7 +2176,7 @@
 /* 行自身的两种状态在手机卡片布局里可见（卡片就是行）：领先是底色，已标记是左缘色条；
    桌面表格的同一状态画在单元格上，规则在“Public 目录”一节。 */
 .public-auction-catalog tbody .public-auction-catalog__leading {
-  background: color-mix(in srgb, var(--color-live) 12%, var(--color-surface));
+  background: color-mix(in srgb, var(--color-live) 10%, var(--color-surface));
 }
 
 .public-auction-catalog tbody .public-auction-catalog__watched {
@@ -2221,7 +2184,7 @@
 }
 
 .public-auction-catalog tbody tr.public-auction-catalog__leading:is(:hover, :focus-within) {
-  background: color-mix(in srgb, var(--color-live) 20%, var(--color-surface));
+  background: color-mix(in srgb, var(--color-live) 18%, var(--color-surface));
 }
 
 .public-auction-catalog tbody tr[data-detail-open="true"] {
@@ -2462,8 +2425,13 @@
 
 .public-auction-bid-log-empty,
 .public-fulfillment__empty {
-  padding-block: var(--space-4);
+  margin: 0;
+  padding: var(--space-5) var(--space-4);
+  border: var(--border-width) dashed var(--color-border);
+  border-radius: var(--console-radius);
+  background: var(--color-surface);
   color: var(--color-text-muted);
+  text-align: center;
 }
 
 .public-auction-bid-log-empty button {
@@ -2485,7 +2453,7 @@
 
 .public-auction-bid-log-table-wrap,
 .public-fulfillment__table-wrap {
-  overflow-x: clip;
+  overflow: hidden;
   border: var(--border-width) solid var(--color-border);
   background: var(--color-surface);
 }
@@ -2502,7 +2470,7 @@
 .public-fulfillment__table th,
 .public-fulfillment__table td {
   padding: var(--space-2) var(--space-3);
-  text-align: left;
+  text-align: start;
   white-space: nowrap;
 }
 
@@ -2525,27 +2493,28 @@
 }
 
 .public-auction-bid-log-leading {
-  background: color-mix(in srgb, var(--color-live) 8%, transparent);
+  background: color-mix(in srgb, var(--color-live) 10%, var(--color-surface));
 }
 
-/* 竖条挂在首格上并相对整行定位，避免在表格行里生成匿名单元格。 */
-:is(.public-account-leading, .public-auction-bid-log-leading, .public-auction-lot__leading) {
+/* 竖条挂在首格上，避免在表格行里生成匿名单元格。 */
+:is(.public-account-leading, .public-auction-bid-log-leading, .public-auction-lot__leading) > :first-child {
   position: relative;
 }
 
 :is(.public-account-leading, .public-auction-bid-log-leading, .public-auction-lot__leading) > :first-child::after {
   position: absolute;
   inset-block: var(--space-1);
-  inset-inline-start: var(--border-width);
-  inline-size: var(--space-1);
-  box-shadow: inset 0 0 0 var(--space-1) var(--color-live);
+  inset-inline-start: 0;
+  inline-size: 3px;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--color-live);
   pointer-events: none;
   content: "";
 }
 
 @media (forced-colors: active) {
   :is(.public-account-leading, .public-auction-bid-log-leading, .public-auction-lot__leading) > :first-child::after {
-    border-inline-start: var(--space-1) solid CanvasText;
+    border-inline-start: 3px solid CanvasText;
   }
 }
 
@@ -2564,6 +2533,7 @@
 .public-auction-bid-log-code,
 .public-fulfillment__code {
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
 
@@ -3222,7 +3192,7 @@
 /* ===== 竞价历史与价格历史弹窗（抽屉“查看全部”与“历史成交价”） ===== */
 /* 表格比出价表单宽；只放宽承载这两张历史表的面板，共享弹窗外壳不变。 */
 .ui-dialog__panel:has(> .public-catalog-history) {
-  inline-size: min(35rem, 100%);
+  inline-size: min(38rem, 100%);
 }
 
 .public-catalog-history__lot {
@@ -3868,7 +3838,7 @@ body:has(.public-catalog-detail) .public-toast-region {
 }
 
 .public-auction-rounds__table {
-  overflow-x: clip;
+  overflow: hidden;
   border: var(--border-width) solid var(--color-border);
   background: var(--color-surface);
 }
@@ -3881,7 +3851,7 @@ body:has(.public-catalog-detail) .public-toast-region {
 .public-auction-rounds__table th,
 .public-auction-rounds__table td {
   padding: var(--space-2) var(--space-3);
-  text-align: left;
+  text-align: start;
   white-space: nowrap;
 }
 
@@ -3908,6 +3878,7 @@ body:has(.public-catalog-detail) .public-toast-region {
 }
 
 .public-auction-rounds__round {
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
 
@@ -3917,17 +3888,19 @@ body:has(.public-catalog-detail) .public-toast-region {
 
 .public-auction-rounds__status {
   margin-inline-start: var(--space-2);
-  padding-inline: var(--space-2);
-  border-radius: var(--radius-sm);
+  padding: 0.0625rem var(--space-2);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-full);
   color: var(--color-text-muted);
   background: var(--color-surface-raised);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 
 .public-auction-rounds__status--live,
 .public-auction-rounds__status--final {
   color: var(--color-live);
+  border-color: color-mix(in srgb, var(--color-live) 60%, var(--color-border));
 }
 
 /* “查看”入口：四个入口排成等宽的四格并填满整列，文字比格子宽时格子按文字撑开。
@@ -4082,13 +4055,13 @@ body:has(.public-catalog-detail) .public-toast-region {
 .public-blacklist-empty {
   padding: var(--space-5) var(--space-4);
   border: var(--border-width) dashed var(--color-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--console-radius);
   background: var(--color-surface);
   text-align: center;
 }
 
 .public-blacklist-table-wrap {
-  overflow-x: clip;
+  overflow: hidden;
 }
 
 .public-blacklist-table {
@@ -4100,8 +4073,8 @@ body:has(.public-catalog-detail) .public-toast-region {
 .public-blacklist-table td {
   padding: var(--space-2) var(--space-3);
   border-block-end: var(--border-width) solid var(--color-border);
-  text-align: left;
-  vertical-align: top;
+  text-align: start;
+  vertical-align: middle;
 }
 
 .public-blacklist-table th:first-child,
@@ -4129,8 +4102,13 @@ body:has(.public-catalog-detail) .public-toast-region {
 }
 
 .public-compensation-empty {
-  margin-block: 1em;
+  margin: 0;
+  padding: var(--space-5) var(--space-4);
+  border: var(--border-width) dashed var(--color-border);
+  border-radius: var(--console-radius);
+  background: var(--color-surface);
   color: var(--color-text-muted);
+  text-align: center;
 }
 
 /* 余额卡片与计算方式并排；余额是页面的首要结论，用强调色左边框突出。 */
@@ -4228,8 +4206,15 @@ body:has(.public-catalog-detail) .public-toast-region {
   hyphens: auto;
 }
 
-.public-compensation-table > tbody > .public-compensation-round:last-of-type > td {
+.public-compensation-table > tbody > .public-compensation-round:last-of-type > td,
+.public-compensation-movement-table > tbody > tr:last-child > td {
   border-block-end: 0;
+}
+
+.public-compensation-code {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
 }
 
 .public-compensation-table .public-compensation-toggle-cell {
@@ -4341,14 +4326,16 @@ body:has(.public-catalog-detail) .public-toast-region {
   color: var(--color-warning);
 }
 
-/* 买家实付/卖家所得格内附带括号中的玩家名：金额不收缩，名字占用剩余宽度并按需截断。 */
+/* 买家实付/卖家所得格内附带括号中的玩家名：金额不收缩，窄列下名字可折入第二行并按需截断。 */
 .public-compensation-movement-table td > .public-compensation-party {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: flex-end;
-  gap: var(--space-1);
+  gap: 0 var(--space-1);
   min-inline-size: 0;
   max-inline-size: 100%;
+  white-space: normal;
 }
 
 .public-compensation-party > :first-child {
@@ -4358,7 +4345,9 @@ body:has(.public-catalog-detail) .public-toast-region {
 .public-compensation-party__name {
   display: inline-flex;
   min-inline-size: 0;
+  max-inline-size: 100%;
   color: var(--color-text-muted);
+  font-size: var(--text-xs);
   font-weight: normal;
 }
 
@@ -4371,7 +4360,7 @@ body:has(.public-catalog-detail) .public-toast-region {
 }
 
 .public-compensation-party__name > .shared-truncated-text {
-  min-inline-size: 0;
+  min-inline-size: 2.5ch;
 }
 
 /* 成交已撤销的 lot 弱化展示，冲正列仍保持可读。 */
@@ -4439,7 +4428,10 @@ body:has(.public-catalog-detail) .public-toast-region {
 }
 
 .public-auction-lot__table {
-  overflow-x: clip;
+  overflow: hidden;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
 }
 
 .public-auction-lot__table table {
@@ -4451,12 +4443,17 @@ body:has(.public-catalog-detail) .public-toast-region {
 .public-auction-lot__table td {
   padding: var(--space-2) var(--space-3);
   border-block-end: var(--border-width) solid var(--color-border);
-  text-align: left;
+  text-align: start;
+}
+
+.public-auction-lot__table tbody tr:last-child > td {
+  border-block-end: 0;
 }
 
 .public-auction-lot__table thead th {
   color: var(--color-text-muted);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
+  font-weight: 600;
 }
 
 .public-auction-lot__amount {
@@ -4465,8 +4462,9 @@ body:has(.public-catalog-detail) .public-toast-region {
 }
 
 .public-auction-lot__table .public-auction-lot__number {
-  padding-inline-end: var(--space-5);
+  padding-inline-end: var(--space-4);
   text-align: end;
+  font-variant-numeric: tabular-nums;
 }
 
 .public-auction-lot__participant-cell {
@@ -4475,13 +4473,13 @@ body:has(.public-catalog-detail) .public-toast-region {
 }
 
 .public-auction-lot__table .public-auction-lot__leading {
-  background: color-mix(in srgb, var(--color-live) 8%, transparent);
+  background: color-mix(in srgb, var(--color-live) 10%, var(--color-surface));
 }
 
 /* 拍品列比例由 live/preview 表的 TableColumns 分别声明；样式仅拥有对齐和密度。 */
 
 .public-auction-catalog .public-auction-catalog__number {
-  text-align: right;
+  text-align: end;
 }
 
 .public-auction-catalog th.public-auction-catalog__number {
@@ -4835,20 +4833,24 @@ body:has(.public-catalog-detail) .public-toast-region {
   background: color-mix(in srgb, var(--color-accent) 8%, transparent);
 }
 
+.public-auction-catalog__table thead th.public-auction-catalog__actions-head {
+  text-align: center;
+}
+
 /* 行状态。“已标记”是行首的左缘色条，“领先”是整行底色；两者互不依赖，可以同时出现。
    两种状态都画在单元格上：悬停与键盘聚焦的底色同样画在单元格上，只有同一层才能叠在
    它之上，悬停时领先底色因此只加深、色条保持不变。 */
 .public-auction-catalog__table tbody tr.public-auction-catalog__leading td {
-  background: color-mix(in srgb, var(--color-live) 12%, var(--color-surface));
+  background: color-mix(in srgb, var(--color-live) 10%, var(--color-surface));
 }
 
 .public-auction-catalog__table tbody tr.public-auction-catalog__leading:is(:hover, :focus-within) td {
-  background: color-mix(in srgb, var(--color-live) 20%, var(--color-surface));
+  background: color-mix(in srgb, var(--color-live) 18%, var(--color-surface));
 }
 
 /* 色条落在第一个可见单元格上：列设置可以隐藏编号列，色条仍贴着行的左缘。 */
 .public-auction-catalog__table tbody tr.public-auction-catalog__watched td:nth-child(1 of :not([hidden])) {
-  box-shadow: inset var(--space-1) 0 0 var(--color-live);
+  box-shadow: inset 3px 0 0 var(--color-live);
 }
 
 .public-auction-catalog__table tbody tr[data-detail-open="true"]:not(.public-auction-catalog__leading) td {
@@ -4856,7 +4858,7 @@ body:has(.public-catalog-detail) .public-toast-region {
 }
 
 .public-auction-catalog__table tbody tr[data-detail-open="true"]:not(.public-auction-catalog__watched) td:nth-child(1 of :not([hidden])) {
-  box-shadow: inset var(--space-1) 0 0 var(--color-accent);
+  box-shadow: inset 3px 0 0 var(--color-accent);
 }
 
 .public-auction-catalog__number {
@@ -4947,9 +4949,17 @@ body:has(.public-catalog-detail) .public-toast-region {
   border-block-end: 0;
 }
 
-/* 表头底色带：只用于铺满卡片的列表；账户卡片内的表格保留下划线表头，只对齐字号。 */
-:is(.public-history-table, .public-auction-bid-log-table, .public-fulfillment__table, .public-compensation-table, .public-blacklist-table) thead th,
-.public-auction-rounds__table thead th {
+/* 表头底色带：用于全部独立卡片与弹窗内的表格；账户卡片内的嵌套表格保留下划线表头，只对齐字号。 */
+:is(
+  .public-history-table,
+  .public-auction-bid-log-table,
+  .public-fulfillment__table,
+  .public-compensation-table,
+  .public-compensation-movement-table,
+  .public-blacklist-table
+) thead th,
+.public-auction-rounds__table thead th,
+.public-auction-lot__table thead th {
   color: var(--color-text-muted);
   background: var(--color-surface-raised);
   font-size: var(--text-xs);
@@ -4960,20 +4970,41 @@ body:has(.public-catalog-detail) .public-toast-region {
   font-size: var(--text-xs);
 }
 
+/* 公开端数据表的时间戳统一使用次要色与等宽数字，突出装备、玩家与金额主信息。 */
+:is(
+  .public-history-table,
+  .public-auction-bid-log-table,
+  .public-fulfillment__table,
+  .public-blacklist-table,
+  .public-account-table,
+  .public-compensation-table
+) tbody td > time,
+.public-auction-rounds__table tbody td > time,
+.public-auction-lot__table tbody td > time {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 @media (hover: hover) {
-  :is(.public-history-table, .public-auction-bid-log-table, .public-fulfillment__table, .public-blacklist-table, .public-account-table) > tbody > tr:hover,
-  .public-auction-rounds__table tbody tr:hover {
+  :is(
+    .public-history-table,
+    .public-auction-bid-log-table,
+    .public-fulfillment__table,
+    .public-compensation-movement-table,
+    .public-blacklist-table,
+    .public-account-table
+  ) > tbody > tr:hover,
+  .public-auction-rounds__table tbody tr:hover,
+  .public-auction-lot__table tbody tr:hover {
     background: var(--color-surface-raised);
   }
 }
 
 /* 领先行的底色在悬停时只加深，不被悬停底色替换（与拍卖目录的行状态一致）。 */
-.public-account-table > tbody > tr.public-account-leading:hover {
-  background: color-mix(in srgb, var(--color-live) 20%, var(--color-surface));
-}
-
-.public-auction-bid-log-table > tbody > tr.public-auction-bid-log-leading:hover {
-  background: color-mix(in srgb, var(--color-live) 14%, var(--color-surface));
+.public-account-table > tbody > tr.public-account-leading:hover,
+.public-auction-bid-log-table > tbody > tr.public-auction-bid-log-leading:hover,
+.public-auction-lot__table tbody tr.public-auction-lot__leading:hover {
+  background: color-mix(in srgb, var(--color-live) 18%, var(--color-surface));
 }
 
 /* 出价记录与履约进度的世界/场次选择与本场摘要、拍品筛选合并为一张筛选面板，与拍卖页的工具条
