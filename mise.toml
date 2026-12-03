@@ -10,24 +10,25 @@ lockfile_platforms = ["linux-x64"]
 
 [tools]
 # 策略门禁的文本检索。
-ripgrep = "15.2.0"
+ripgrep = "16.0.0"
 # web/ 工作区（TypeScript + SolidJS 页面）的依赖安装与脚本运行；依赖版本由 web/bun.lock 固定。
-bun = "1.4.4"
+bun = "1.4.5"
 # 发布构建的编译缓存；只有环境变量显式设置 RUSTC_WRAPPER=sccache 时才启用。
-sccache = "0.19.0"
+sccache = "0.20.1"
 # 依赖审计（读取 RustSec 公告）与未使用依赖检查。
 "cargo:cargo-audit" = "0.23.0"
 "cargo:cargo-machete" = "0.10.1"
 # 页面构建：Dioxus CLI 关闭遥测与自行下载，配套工具由下面三项按固定版本提供。
-"cargo:dioxus-cli" = { version = "0.7.10", default-features = false, features = ["disable-telemetry", "no-downloads"], bin = "dx" }
+"cargo:dioxus-cli" = { version = "0.7.11", default-features = false, features = ["disable-telemetry", "no-downloads"], bin = "dx" }
 # wasm-bindgen 必须与工作区 Cargo.toml 的同名依赖同步升级。
 "github:wasm-bindgen/wasm-bindgen" = "0.2.130"
 # 浏览器内的 wasm 测试（mise run test-wasm）经 WebDriver 驱动本机的 Firefox；浏览器本身不由 mise 管理。
 "github:mozilla/geckodriver" = "0.37.1"
 # binaryen 的发布 tag 形如 version_129，提供 wasm-opt。
-"github:WebAssembly/binaryen" = { version = "129", version_prefix = "version_" }
+"github:WebAssembly/binaryen" = { version = "133", version_prefix = "version_" }
 # esbuild 直接取 npm 上的原生二进制包，运行时不需要 Node。
-"http:esbuild" = { version = "0.27.3", url = "https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-{{ version }}.tgz", bin_path = "package/bin" }
+"http:esbuild" = { version = "0.27.3", url = "https://registry.npmjs.org/@esbuild/{{ os() }}-{{ arch() }}/-/{os()}-{arch()}-{{ version }}.tgz", bin_path = "package/bin" ,version_list_url = "https://api.github.com/repos/evanw/esbuild/tags"}
+rust = "1.100.1"
 
 # ---- 验证 ----
 
