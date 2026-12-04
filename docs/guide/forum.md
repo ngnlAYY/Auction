@@ -76,7 +76,7 @@ Worker 为扫描时处于 Live 且没有同步记录的场次建立任务；重�
 
 ## 写入安全
 
-- 创建主题结果无法确认时（超时、响应异常），Worker 先按精确标题只读查找主题；仍无法证明时停在 `write_authorization_required`，需运维用 `auction-cli forum authorize-retry` 显式授权下一次创建或固定楼层补写尝试（见 [apps/auction-cli/README.md#论坛写入恢复](../../apps/auction-cli/README.md#论坛写入恢复)）。已有固定帖的未知编辑结果则按原主题/帖子身份与预期正文只读核对；不能仅凭帖子存在就认定新正文已写入，也不会盲目重发。
+- 创建主题结果无法确认时（超时、响应异常），Worker 先按精确标题只读查找主题；仍无法证明时停在 `write_authorization_required`，需运维用 `auction-cli forum authorize-retry` 显式授权下一次创建或固定楼层补写尝试（见[apps/auction-cli/README.md#论坛写入恢复](../../apps/auction-cli/README.md#论坛写入恢复)）。已有固定帖的未知编辑结果则按原主题/帖子身份与预期正文只读核对；不能仅凭帖子存在就认定新正文已写入，也不会盲目重发。
 - 主题扫描页数有上限（`maximum_topic_pages`，默认 10），超过时明确失败而不是跳过出价。
 - `test_board_mode` 只用于测试板块，生产必须为 false。
 

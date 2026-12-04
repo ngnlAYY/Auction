@@ -13,7 +13,7 @@
 
 两种形态共用同一配置布局与同一个 `auction-cli`，但不能同时用于同一套配置。
 
-发布包 `auction-rust-<版本>-<提交前 12 位>[-single].tar.gz` 含 `bin/`、`docs/`、`systemd/`、`caddy/`、`config/examples/` 与 `retention-policy.v2.json`；分体包另含 `tmpfiles/`，合并包另含首次设置代理示例。敏感模板以 `secrets.toml.example` 等命名，须复制为配置引用的实际文件名；用包内 `SHA256SUMS` 校验解压文件。两种包均含定时备份与 WAL 模板，仅由用户按[RECOVERY](deploy/RECOVERY.md)单独启用；`docs/` 的 `MIGRATION-DRILL.md` 与回执模板用于含迁移部署，`WEB-SWITCH-DRILL.md` 是页面栈冷回切演练的浏览器步骤与人工签收清单（见[页面栈冷回切演练](deploy/WEB-SWITCH-DRILL.md)）。异机副本还须主机 `age`、离线密钥与 R2 配置，见[异机副本前置准备](deploy/RECOVERY.md#异机副本前置准备)。
+发布包 `auction-rust-<版本>-<提交前 12 位>[-single].tar.gz` 含 `bin/`、`docs/`（含 `WEB-{PUBLIC,ADMIN}-{SHA256,MANIFEST.v1}`）、`systemd/`、`caddy/`、`config/examples/` 与 `retention-policy.v2.json`；正式双端 Solid 发布包（`>= 0.1.9`）另含页面导出树 `web-assets/{public,admin}/` 与页面技术栈凭据 `docs/WEB-STACK.v1`；分体包另含 `tmpfiles/`，合并包另含首次设置代理示例。敏感模板以 `secrets.toml.example` 等命名，须复制为配置引用的实际文件名；用包内 `SHA256SUMS` 校验解压文件。两种包均含定时备份与 WAL 模板，仅由用户按[ops/deploy/RECOVERY.md](deploy/RECOVERY.md)单独启用；`docs/` 的 `MIGRATION-DRILL.md` 与回执模板用于含迁移部署，`WEB-SWITCH-DRILL.md` 是页面栈冷回切演练的浏览器步骤与人工签收清单（见[页面栈冷回切演练](deploy/WEB-SWITCH-DRILL.md)）。异机副本还须主机 `age`、离线密钥与 R2 配置，见[异机副本前置准备](deploy/RECOVERY.md#异机副本前置准备)。
 
 ## 目录与账号
 
@@ -64,11 +64,11 @@ usermod -aG auction-worker-control auction
      --owner-secrets /etc/auction/owner/postgres.toml
    ```
 
-   三角色 `secrets.toml` 的 `[database].username` 填 `auction_runtime`，`common.toml` 的 `[database_roles] owner = "auction_owner"`。首次设置向导会试连数据库，须预先建好库与两个角色；向导写入的敏感文件只含运行账号，随后手工补 owner 凭据。合并部署初始化空库必须提供 `--owner-secrets`。模板见 [postgres-owner.toml](config/examples/secrets/postgres-owner.toml)。
+   三角色 `secrets.toml` 的 `[database].username` 填 `auction_runtime`，`common.toml` 的 `[database_roles] owner = "auction_owner"`。首次设置向导会试连数据库，须预先建好库与两个角色；向导写入的敏感文件只含运行账号，随后手工补 owner 凭据。合并部署初始化空库必须提供 `--owner-secrets`。模板见[ops/config/examples/secrets/postgres-owner.toml](config/examples/secrets/postgres-owner.toml)。
 3. **生成配置**，二选一：
    - 向导：先 `install -d -o auction -g auction -m 0700 /var/lib/auction/setup`（`/var/lib/auction` 本身保持 root:root 0755），再运行 `sudo -u auction /opt/auction/bin/auction-admin-api setup --output-dir /var/lib/auction/setup/new-config --control-group auction-worker-control`（目录须尚不存在）。从 stderr 取得设置地址与一次性令牌，经 SSH 隧道（`ssh -L 8091:127.0.0.1:8091 <主机>`）完成表单，然后把目录内容移入 `/etc/auction/` 并调整属主与权限。
-   - 手工：以 [ops/config/examples](config/examples) 为模板编写，字段说明见[ops/config/README.md](config/README.md)。
-4. **补齐关键配置**：`secrets.toml` 的 `[database]`、`admin_actor`/`admin_secret`、三组独立数据密钥（`openssl rand -base64 32`）；`worker.toml [worker.control] enabled = true` 且 `allowed_peer_uids` 含 Admin UID 与 **0**；Public `[http_security]` 与 Admin runtime `[security]` 的 `allowed_origins`、`cookie_secure = true`，代理在本机时 `trusted_proxy_cidrs = ["127.0.0.1/32"]`；每个 Public 实例使用唯一的 `realtime.consumer_key`。
+   - 手工：以[ops/config/examples](config/examples)为模板编写，字段说明见[ops/config/README.md](config/README.md)。
+4. **补齐关键配置**：`secrets.toml` 的 `[database]`、`admin_actor`/`admin_secret`、四组独立数据密钥（`equipment`、`user_login`、`credential`、`mail_diagnostics`，各 `openssl rand -base64 32`；启用寄售时另配独立处置证明签名密钥 `consignment_proof_signing_key_id`/`consignment_proof_signing_key`）；`worker.toml [worker.control] enabled = true` 且 `allowed_peer_uids` 含 Admin UID 与 **0**；Public `[http_security]` 与 Admin runtime `[security]` 的 `allowed_origins`、`cookie_secure = true`，代理在本机时 `trusted_proxy_cidrs = ["127.0.0.1/32"]`；每个 Public 实例使用唯一的 `realtime.consumer_key`。
 5. **安装运行时目录与 unit**（在解压后的发布包根目录执行）：
 
    ```bash
@@ -87,8 +87,8 @@ usermod -aG auction-worker-control auction
 ### 合并部署
 
 1. 安装 `auction-server` 与 `auction-cli`，建立 `auction` 账号，预先建立专用的**空**数据库与应用角色。
-2. 安装 [auction-server.service.example](deploy/systemd/auction-server.service.example) 为 `/etc/systemd/system/auction-server.service`（配置目录 `/var/lib/auction/config`，运行目录 `/var/lib/auction/.config.server`），`systemctl enable --now auction-server`。
-3. 配置目录不存在时进入首次设置：准备 owner 凭据 `/var/lib/auction/owner/postgres.toml` 并通过 `--owner-secrets` 传入；在 `journalctl -u auction-server` 取得令牌，经 SSH 隧道访问 `http://127.0.0.1:8091/setup`。核对确认框所列数据库的主机、端口和库名后保存，修改其中任一项须重新勾选。无法使用隧道时可临时用 [setup.Caddyfile.example](deploy/caddy/setup.Caddyfile.example) 反代并加 `--allow-remote-setup --setup-origin https://<域名> --setup-proxy-ip 127.0.0.1`，完成后立即删除。
+2. 安装[ops/deploy/systemd/auction-server.service.example](deploy/systemd/auction-server.service.example)为 `/etc/systemd/system/auction-server.service`（配置目录 `/var/lib/auction/config`，运行目录 `/var/lib/auction/.config.server`），`systemctl enable --now auction-server`。
+3. 配置目录不存在时进入首次设置：准备 owner 凭据 `/var/lib/auction/owner/postgres.toml` 并通过 `--owner-secrets` 传入；在 `journalctl -u auction-server` 取得令牌，经 SSH 隧道访问 `http://127.0.0.1:8091/setup`。核对确认框所列数据库的主机、端口和库名后保存，修改其中任一项须重新勾选。无法使用隧道时可临时用[ops/deploy/caddy/setup.Caddyfile.example](deploy/caddy/setup.Caddyfile.example)反代并加 `--allow-remote-setup --setup-origin https://<域名> --setup-proxy-ip 127.0.0.1`，完成后立即删除。
 
 监管进程重读配置与迁移 owner 凭据后，须核对两者的实际连接目标都与网页确认一致才初始化。若目标不一致，初始化在写库前停止。核对已发布配置和 owner 凭据后走受控恢复。初始化失败或结果未知时服务不会自动重试（unit 为 `Restart=no`）：保留配置与数据库现场，核对后用 `auction-cli db` 系列命令恢复。合并部署是单一故障域：三个子进程任一退出都会停止其余角色，需要人工核对后恢复。
 
@@ -140,7 +140,7 @@ auction-cli --config-dir /etc/auction service stop       # 时段门禁 → 按 
 
 ## 主机加固基线
 
-主机层基线（systemd 资源上限与沙箱、SSH、防火墙、PostgreSQL 监听、无人值守升级窗口、时间同步、journald）见 [ops/hardening.md](hardening.md)：模板随发布包提供，仓库不改主机服务；须把指令合并进实际启用的 unit 后 `daemon-reload`，再按 `service restart` 受控生效。本手册的命令使用模板 unit 名（分体部署 `auction-{public-api,admin-api,worker}.service`，合并部署 `auction-server.service`），实际安装名称不同时按现场替换。
+主机层基线（systemd 资源上限与沙箱、SSH、防火墙、PostgreSQL 监听、无人值守升级窗口、时间同步、journald）见[ops/hardening.md](hardening.md)：模板随发布包提供，仓库不改主机服务；须把指令合并进实际启用的 unit 后 `daemon-reload`，再按 `service restart` 受控生效。本手册的命令使用模板 unit 名（分体部署 `auction-{public-api,admin-api,worker}.service`，合并部署 `auction-server.service`），实际安装名称不同时按现场替换。
 
 ## 升级
 
@@ -170,7 +170,7 @@ VERIFIED_RELEASE_TARBALL_SHA256=$(sha256sum "$RELEASE_TARBALL" | awk '{print $1}
 - 停机备份、双 CLI 校验或保留旧程序失败：程序与数据库都未改变。恢复旧版只用安装目录中的 CLI 执行 `service start`（如 `/opt/auction/bin/auction-cli … service start --owner-secrets …`，沿用本次的 `--config-dir`、`--state-dir` 与 unit 参数）；**不要用制品 CLI**，它会先把 schema 迁到新版本，而安装目录仍是旧程序。
 - 安装中途失败：服务保持停止、迁移尚未执行。失败回执的 `artifacts` 是安装目录的实际摘要，`deploy` 段只是尝试安装的制品，不作为任何组件的身份来源。命令已把本次替换的程序从回滚记录换回并复核四个程序的摘要：错误含“已复核为部署前的旧程序”时安装目录就是旧程序，按上一条用安装目录中的 CLI `service start` 恢复（本次回滚记录保留的就是当前程序，`rollback` 会因目标与当前程序相同而拒绝）。错误含“自动换回未完成”时安装目录可能新旧混合（错误列出各程序当前摘要），旧程序与摘要保留在 `<state-dir>/rollback/<id>/`；按[安装中途失败的手工换回](deploy/RECOVERY.md#安装中途失败的手工换回)逐个换回并核对摘要后再启动，不要用制品 CLI 启动；安装目录恢复为一致的旧程序之前不要重跑 `deploy`，否则新的回滚记录会把混合程序当作旧版本保留。
 - 迁移已提交但角色未就绪：先看 `service status` 与 journal 修配置，再用 `service start --owner-secrets …`（它照常执行内嵌迁移，数据库已是该版本时为空操作）；回到旧程序只能走 `rollback`（区间全为 `compatible`）或恢复停机备份。
-- 回执未写入（错误含“部署回执也未写入”）时没有可信的部署记录，用 `service status`、`/proc/<pid>/exe` 摘要与 `db status` 确认实际状态，按[RECOVERY](deploy/RECOVERY.md)核对 catalog 与程序摘要后再决定。任何情况下都不要在未逐个核对摘要时手工覆盖 `/opt/auction/bin/` 并直接启动；`deploy` 失败后的手工换回只在自动换回未完成时走[安装中途失败的手工换回](deploy/RECOVERY.md#安装中途失败的手工换回)。
+- 回执未写入（错误含“部署回执也未写入”）时没有可信的部署记录，用 `service status`、`/proc/<pid>/exe` 摘要与 `db status` 确认实际状态，按[ops/deploy/RECOVERY.md](deploy/RECOVERY.md)核对 catalog 与程序摘要后再决定。任何情况下都不要在未逐个核对摘要时手工覆盖 `/opt/auction/bin/` 并直接启动；`deploy` 失败后的手工换回只在自动换回未完成时走[安装中途失败的手工换回](deploy/RECOVERY.md#安装中途失败的手工换回)。
 
 **容量**：每次 `deploy` 在 `<state-dir>/rollback/` 保留一份四个程序的副本（`rollback` 保留三个角色程序），每次 `deploy` 在 `--backup-dir` 留下一份停机备份；CLI 不自动清理，按部署频率与库大小规划容量并纳入磁盘监控。人工清理时保留最新成功 `deploy`/`rollback` 回执引用的回滚记录与最近 N 条，整目录删除旧记录、成对删除旧备份，步骤见[回滚记录与停机备份的容量](../apps/auction-cli/README.md#回滚记录与停机备份的容量)。
 
@@ -202,7 +202,7 @@ Admin 的邮件 Cookie 在线校验（`POST /api/v1/admin/credentials/{credentia
 
 ## 反向代理
 
-[ops/deploy/caddy/Caddyfile](deploy/caddy/Caddyfile) 是 Public 与 Admin 站点模板：自动 HTTPS；`/api/v1/ws` 由 `reverse_proxy` 透传；对公网屏蔽 `/metrics`（404）。上游默认 `127.0.0.1:8090` 与 `8091`，可改 Unix socket（同步 listener 的 `mode`、`trusted_unix_proxy` 与组权限）。服务端只采信 `trusted_proxy_cidrs`（或受信 Unix 上游）的 `X-Forwarded-For`。HTTPS 只在 Caddy 或前置 CDN 终止；HSTS 依赖 `X-Forwarded-Proto`，不要在 `header_up` 固定为 `http`。建议 Admin 只对内网或额外认证开放。
+[ops/deploy/caddy/Caddyfile](deploy/caddy/Caddyfile)是 Public 与 Admin 站点模板：自动 HTTPS；`/api/v1/ws` 由 `reverse_proxy` 透传；对公网屏蔽 `/metrics`（404）。上游默认 `127.0.0.1:8090` 与 `8091`，可改 Unix socket（同步 listener 的 `mode`、`trusted_unix_proxy` 与组权限）。服务端只采信 `trusted_proxy_cidrs`（或受信 Unix 上游）的 `X-Forwarded-For`。HTTPS 只在 Caddy 或前置 CDN 终止；HSTS 依赖 `X-Forwarded-Proto`，不要在 `header_up` 固定为 `http`。建议 Admin 只对内网或额外认证开放。
 
 模板的几项约定：
 
@@ -213,7 +213,7 @@ Admin 的邮件 Cookie 在线校验（`POST /api/v1/admin/credentials/{credentia
 
 ### CDN（Cloudflare）
 
-Cloudflare 默认只按**文件扩展名**决定能否缓存：`.js`、`.css`、`.svg` 等在默认名单里，`.wasm`、HTML 与 JSON 不在，后者无论源站发什么缓存头都是 `cf-cache-status: DYNAMIC`。因此只靠默认行为时，体积最大的 WASM 每次都回源，所有接口也都回源。后端已经为每个响应单独下发 `Cloudflare-CDN-Cache-Control`（默认 `no-store`，只有明确批准的响应才是可缓存指令），所以可以放心把缓存资格交给规则、把“存不存、存多久”交给源站。
+Cloudflare 默认只按**文件扩展名**决定能否缓存：`.js`、`.css`、`.svg` 等在默认名单里，HTML、JSON、`.ftl` 以及冷回切旧壳或候选 Dioxus 构建才包含的 `.wasm` 不在，后者无论源站发什么缓存头都是 `cf-cache-status: DYNAMIC`。因此只靠默认行为时，所有可缓存 API JSON 与 `.ftl`（以及旧壳 `.wasm`）都会每次回源。后端已经为每个响应单独下发 `Cloudflare-CDN-Cache-Control`（默认 `no-store`，只有明确批准的响应才是可缓存指令），所以可以放心把缓存资格交给规则、把“存不存、存多久”交给源站。
 
 在 Caching → Cache Rules 建两条规则（先匹配先生效，Admin 放前面）：
 
@@ -226,7 +226,7 @@ Cloudflare 默认只按**文件扩展名**决定能否缓存：`.js`、`.css`、
 
 | 响应 | 源站的 CDN 指令 | `cf-cache-status` |
 | --- | --- | --- |
-| `/assets/` 下文件名带内容指纹的资源（JS、WASM、CSS、译文、图标） | `public, max-age=31536000, immutable` | 首次 `MISS`，之后 `HIT` |
+| `/assets/` 下文件名带内容指纹的资源（默认 Solid 为 `.js`、`.css`、`.ftl`、`.svg`；冷回切旧壳或 Dioxus 构建另含 `.wasm`） | `public, max-age=31536000, immutable` | 首次 `MISS`，之后 `HIT` |
 | 入口文档及稳定文件名的静态资源（包括 `/assets/` 下的原名文件） | `no-cache` | 每次向源站按内容 ETag 再验证，命中时为 `REVALIDATED` |
 | `/favicon.ico` | `public, max-age=86400` | `HIT`，过期后按内容 ETag 再验证 |
 | 白名单页面的尾斜杠重定向 | `no-cache` | 每次回源获取当前重定向 |
@@ -245,25 +245,25 @@ Cloudflare 默认只按**文件扩展名**决定能否缓存：`.js`、`.css`、
 
 其余设置：
 
-- **Rocket Loader：建议关闭**（Speed → Optimization → Content Optimization，或对 Public/Admin 主机名建 Configuration Rule）。它会把入口文档里的模块脚本改写成自己的类型、等自身加载器执行后才启动应用，对纯 WASM 的单页应用只增加一次往返和延迟；它与其他会注入内联脚本的功能还会被本站 CSP（不允许内联脚本）拦截。构建时 `ci/release/web-bundle.sh` 已给入口模块脚本加上 `data-cfasync="false"`，即使 zone 级开着 Rocket Loader 也不会改写应用脚本；关闭它只是省掉一次无用的 `rocket-loader.min.js` 注入。
-- **Early Hints：开启**（Speed → Optimization → Protocol Optimization）。入口文档带 `Link: rel=preload` 响应头，Cloudflare 记住后会在等待源站应答入口文档期间先发 103，浏览器提前取回 WASM、脚本与样式。
+- **Rocket Loader：建议关闭**（Speed → Optimization → Content Optimization，或对 Public/Admin 主机名建 Configuration Rule）。它会把入口文档里的模块脚本改写成自己的类型、等自身加载器执行后才启动应用，对纯客户端渲染的单页应用（Solid 或旧壳 WASM）只增加一次往返和延迟；它与其他会注入内联脚本的功能还会被本站 CSP（不允许内联脚本）拦截。构建时 `ci/release/web-bundle.sh` 已给入口模块脚本加上 `data-cfasync="false"`，即使 zone 级开着 Rocket Loader 也不会改写应用脚本；关闭它只是省掉一次无用的 `rocket-loader.min.js` 注入。
+- **Early Hints：开启**（Speed → Optimization → Protocol Optimization）。入口文档带 `Link: rel=preload` 响应头，Cloudflare 记住后会在等待源站应答入口文档期间先发 103，浏览器提前取回首屏脚本、模块预加载、样式（或旧壳 WASM）。
 - **Tiered Cache：开启 Smart Tiered Cache**（Caching → Tiered Cache）。访问量小时单个节点很容易没有副本，开启后节点未命中先问上层节点而不是回源。
 - **Browser Cache TTL：Respect Existing Headers**；缓存键保持默认（包含查询串），不要启用忽略查询串。
 - **SSL/TLS：Full (strict)**。
 - **升级静态资源缓存策略**。免清除仅适用于文件名带内容指纹的资源。本版将 `/assets/` 下的稳定文件名资源从一年 `immutable` 改为按内容 ETag 再验证，CDN 中的旧条目仍会沿用旧有效期。新版本就绪后，将按完整 URL 清除一次 CDN 缓存纳入升级步骤，或等待旧条目过期。清除范围为 `/assets/<固定文件名>` 和 `/assets/<子目录>/<固定文件名>` 等无内容指纹的资源，带查询串的 URL 要保留对应查询串。浏览器已保存的副本按旧有效期到期，独立于 CDN 清除。
 - **升级改变了公开只读接口的响应形状时**，部署后在 Caching → Configuration 做一次 Purge Everything（或按前缀 `/api/` 清除）：边缘上旧形状的已结算/历史响应最长可保留一天，新页面的严格解码会拒绝它们。
 
-配置后的核对（把域名换成实际值；`.wasm` 的文件名取自入口文档）：
+配置后的核对（把域名换成实际值；静态资源文件名取自入口文档 `index.html`，默认 Solid 核对 `.js`/`.css`/`.ftl`/`.svg`，冷回切旧壳时同理核对 `.wasm`）：
 
 ```bash
 curl -sI https://auction.example.com/ | grep -iE 'cf-cache-status|^link'
-curl -sI -H 'Accept-Encoding: br' https://auction.example.com/assets/<名称>.wasm | grep -i cf-cache-status   # 第二次起为 HIT
+curl -sI -H 'Accept-Encoding: br' https://auction.example.com/assets/<名称>.js | grep -i cf-cache-status     # 第二次起为 HIT
 curl -sI https://auction.example.com/api/v1/worlds | grep -iE 'cf-cache-status|cdn-cache-control'            # 第二次起为 HIT
 curl -sI 'https://auction.example.com/api/v1/auctions/current?world=main' | grep -i cf-cache-status           # 始终 BYPASS/DYNAMIC
 curl -s https://auction.example.com/ | grep -c rocket-loader                                                  # 关闭后为 0
 ```
 
-命中率的上限由请求构成决定：就绪检查、会话与进行中场次的读取必须回源，它们在访问量小的时候占请求的大多数；上述配置解决的是“该缓存的没有缓存”（WASM、入口文档、世界目录与已结算/历史内容）。
+命中率的上限由请求构成决定：就绪检查、会话与进行中场次的读取必须回源，它们在访问量小的时候占请求的大多数；上述配置解决的是“该缓存的没有缓存”（静态资源与译文、入口文档、世界目录与已结算/历史内容；冷回切旧壳时同样覆盖 `.wasm`）。
 
 ## 监控与日志
 
@@ -275,7 +275,7 @@ Public/Admin：`GET /health/live`、`GET /health/ready`（数据库按迁移模�
 
 ### 指标
 
-Public/Worker 的 `metrics.enabled` 来自 common；Admin 使用 runtime 时只有 enabled 由 runtime 覆盖，地址与拒绝策略仍来自 common。附加出口的行为见[docs/contracts/routes.md#三角色附加指标出口loopback-tcp](../docs/contracts/routes.md#三角色附加指标出口loopback-tcp)，字段见[commontoml](config/README.md#commontoml)。绑定或服务失败只降级采集（日志 `kind=metrics_bind_failed` 等），scrape 不查询数据库或外部服务；Caddy 的公网 `/metrics` 404 规则继续保留，采集不经过反代或 Cloudflare。
+Public/Worker 的 `metrics.enabled` 来自 common；Admin 使用 runtime 时只有 enabled 由 runtime 覆盖，地址与拒绝策略仍来自 common。附加出口的行为见[docs/contracts/routes.md#三角色附加指标出口loopback-tcp](../docs/contracts/routes.md#三角色附加指标出口loopback-tcp)，字段见[ops/config/README.md#commontoml](config/README.md#commontoml)。绑定或服务失败只降级采集（日志 `kind=metrics_bind_failed` 等），scrape 不查询数据库或外部服务；Caddy 的公网 `/metrics` 404 规则继续保留，采集不经过反代或 Cloudflare。
 
 #### Prometheus 与 exporter（用户安装）
 
@@ -423,7 +423,7 @@ COD 实收资金化诊断使用独立 target `auction::settlement::funding_diagn
 
 | 来源 | 现象与处置 | 恢复判定 |
 | --- | --- | --- |
-| process | `service_missing`/`service_degraded`、`audit_failure` 增长：`systemctl status auction-{public-api,admin-api,worker}`，核对 `/health/ready` 与 `auction::*` 日志；Worker 反复退出先停 unit，按 [Panic](#panic-排障) 与[告警处置手册](#告警处置手册)的 recovery 行定位。三角色同时降级多为数据库问题：查 PostgreSQL、`statement_timeout` 与[连接预算](#数据库连接预算与启用顺序)。 | 连续两轮均 `ready`，`audit_failure` 不再增长 |
+| process | `service_missing`/`service_degraded`、`audit_failure` 增长：`systemctl status auction-{public-api,admin-api,worker}`，核对 `/health/ready` 与 `auction::*` 日志；Worker 反复退出先停 unit，按[Panic](#panic-排障)与[告警处置手册](#告警处置手册)的 recovery 行定位。三角色同时降级多为数据库问题：查 PostgreSQL、`statement_timeout` 与[连接预算](#数据库连接预算与启用顺序)。 | 连续两轮均 `ready`，`audit_failure` 不再增长 |
 | delivery | `delivery_pending`、`delivery_manual_reconcile`、`delivery_returned_mail`、`queue_latency`：在 Admin“投递队列”按状态过滤，人工对账/退信按[日常运维](#日常运维)处理，绝不自动重发；结算退件 Take 投递（来源 `settlement_return_action`）不计入投递积压、失败与人工对账，由结算退件告警承担，见[结算退件处理](#结算退件处理)；`queue_latency` 检查 Worker、账号忙与 `request_timeout_seconds` 是否超过停机预算。 | 积压与最老年龄低于阈值，已领取行终态 |
 | fulfillment | `fulfillment_backlog`、`fulfillment_failed`、`fulfillment_manual_reconcile`、`fulfillment_collection_overdue`：在结算报表看义务状态，失败项核对 `last_error_code`，人工对账与投递同源。积压只统计尚未寄出的工作；已寄出、只等收件人领取的义务在仪表盘“等待领取”分组（原投递的系统退件已被恢复流程消费的交付不在其中，也不算积压，按恢复记录处理），其中“最近一次读取 Sent 失败”（`last_error_code = evidence_unavailable`）只说明读不到、不代表未领取，日志按[安全错误与未持久化指标](#安全错误与未持久化指标)区分 `read_sent_receipt`（读取失败）与 `wait_asset_collection`（已读到、未领取）；已寄出的投递不得重试或重发。`fulfillment_collection_overdue`（每日摘要级）表示有等待领取的寄出时长达到 `fulfillment_collection_overdue_age_seconds`（默认 72 小时），计数是达到阈值的件数（超期件数），年龄是最久一笔的寄出时长，仪表盘“长期未领取清单”逐项列出（最多 20 条）：资产仍在已寄出的邮件里，只需在游戏内核对 Sent 的 Read 列与附件并联系收件人；系统不会自动重发、撤回或改写义务，手工重发等于重复付款；`settlement_return_pending`、`settlement_return_quarantined`、`settlement_return_take_unknown`：在 Admin 结算退件页按案件处理——已绑定的选择领回补寄、领回代管或留箱结案，`untrusted` 只能标记已核对，`unbound` 可标记已核对或提交只读重新核验；`take_unknown` 按详情 `take_unknown_reason` 与指引处理，只有 `assets_claimable` 且自动重排用满时才出现“再次领回”，其余等原会话观察或系统可验证的领取证明（投递台不能对该 Take 人工重试或声明结果） | 义务 `satisfied` 或进入人工决定，年龄回落；长期未领取在超期件全部领取或离开等待领取（超期件数回落到 0）后解除；退件告警在案件全部结案后由扫描关闭，`settlement_return_take_unknown` 按原因作用域随原因改变或结案关闭，确认或静音不改变案件 |
 | recovery | `recovery_payment_overdue`、`recovery_payment_mail_unsent`、`recovery_relist_pending`、`recovery_failed`、`recovery_manual_reconcile`、`balance_low`、`evidence_stale`、`account_busy`：付款邮件未证明时先核对投递与 Sent，不能重发或改期限；账号忙停止人为触发并等待退避，超过 15 分钟查第二个 Worker/CLI；余额与 evidence 分别补 Credits 或恢复页面读取。 | 两世界余额与 evidence 为 `ok`，逾期/重挂归零 |
@@ -549,7 +549,7 @@ ROLLBACK;
 
 ## 备份与恢复
 
-例行备份用 `auction-cli backup scheduled` 配合独立 systemd timer，包含磁盘门禁、本地保留与不可变回执；可选 `[backup.scope]` 把运行配置、加密诊断证据与部署回执打包为 age 密文，并用 `backup scope-extract` 校验。启用与故障处理见[定时备份](deploy/RECOVERY.md#定时备份)；升级前恢复点继续用手动 `backup create/verify`；恢复、重建与演练见[RECOVERY](deploy/RECOVERY.md)。
+例行备份用 `auction-cli backup scheduled` 配合独立 systemd timer，包含磁盘门禁、本地保留与不可变回执；可选 `[backup.scope]` 把运行配置、加密诊断证据与部署回执打包为 age 密文，并用 `backup scope-extract` 校验。启用与故障处理见[定时备份](deploy/RECOVERY.md#定时备份)；升级前恢复点继续用手动 `backup create/verify`；恢复、重建与演练见[ops/deploy/RECOVERY.md](deploy/RECOVERY.md)。
 
 WAL：`archive_command` 调用 `wal archive` 压缩、age 加密并 fsync 到本机暂存；`auction-base-backup.timer` 每周运行 `wal base-backup`，`auction-wal-upload.timer` 每 5 分钟运行 `wal upload` 上传 R2 的 `<prefix>/wal/` 与 `<prefix>/base/`，校验后删本地 WAL、基础备份保留最近 3 份。`archive_mode` 默认 `off`，开启须重启 PostgreSQL 并受[停机时段保护](#停机时段保护)约束；顺序与回退见[WAL 归档与时间点恢复](deploy/RECOVERY.md#wal-归档与时间点恢复)。
 
@@ -573,7 +573,6 @@ WAL：`archive_command` 调用 `wal archive` 压缩、age 加密并 fsync 到本
 | `deploy` 报“迁移演练回执核对失败” | 逐项核对回执：7 天内、提交/包名/CLI 摘要与本次制品一致、备份 schema 等于当前库、迁移区间恰好为当前→候选、readiness 全 200 且 `consistency_check.work_item=W11.4`、`conclusion=passed`、无 `anomalies`、停机时间线落在演练起止之内且停机恢复就绪时刻不早于最近一次 readiness 探测、窗口不低于三倍实测；不符就重做演练，不改回执 |
 | `service restart` 报“数据库连接预算”相关错误 | 按[数据库连接预算与启用顺序](#数据库连接预算与启用顺序)核对三角色 `[database_pool]`、并行 CLI 与外部预留，不要只调大单角色池 |
 
-
 ### Panic 排障
 
 release 开启整数溢出检查，原生保留 `panic = "unwind"`；溢出会失败关闭并进入已有 panic 边界，但**不证明业务已回滚**，尤其不能据此重发外部写入。WASM 继承开启检查并保留 abort，现有 hook 展示静态错误横幅。先按 `auction::panic` target 定位线程与源码 `file`、`line`、`column`；`payload` 只显示静态字符串，格式化 String 或其他类型均为固定占位，顶层 join 日志只显示 `panic`、`cancelled` 或 `other`。不要求采集完整 payload、凭据或外部响应来排障。再查看 `auction_worker_task_panics_total{loop,owner}` 的增量，关联 `auction::diagnostics` 的 `phase=item_panic`、`safe_kind=task_panic`；该指标按闭集循环预置零值，进程重启归零，只覆盖工作项子任务的 join 收口，不是工作项尝试次数。
@@ -593,7 +592,7 @@ release 开启整数溢出检查，原生保留 `panic = "unwind"`；溢出会�
 
 ### SQL 失败诊断
 
-先按既有命令、拍卖、lot 或投递标识关联失败日志。带安全上下文的错误在原中文原因后附加方括号字段：`sqlx_kind` 区分数据库错误与连接池、传输、解码等失败；`sqlstate_class` 为两位类别，`sqlstate` 为五位代码；`constraint`、`table` 可定位迁移中的约束、索引或表。字段规则的唯一说明见 [crates/auction-storage/README.md#sql-错误安全上下文](../crates/auction-storage/README.md#sql-错误安全上下文)。
+先按既有命令、拍卖、lot 或投递标识关联失败日志。带安全上下文的错误在原中文原因后附加方括号字段：`sqlx_kind` 区分数据库错误与连接池、传输、解码等失败；`sqlstate_class` 为两位类别，`sqlstate` 为五位代码；`constraint`、`table` 可定位迁移中的约束、索引或表。字段规则的唯一说明见[crates/auction-storage/README.md#sql-错误安全上下文](../crates/auction-storage/README.md#sql-错误安全上下文)。
 
 `none` 表示驱动未提供该字段，`invalid` 表示诊断字段格式异常；部分触发器错误没有约束名或表名，不能据此认定没有约束拒绝。结合制品/迁移版本、原业务上下文和持久状态排查，不收集驱动 message/detail/hint、SQL、绑定值、连接串或凭据。仅记录 `safe_kind` 的日志仍只有分类，并非每个失败入口都输出增强文本。SQLSTATE 和错误文本用于定位原因，不能据此自动重试、重发邮件或认定提交已回滚；继续遵循原事务 owner 的类型化判定与未知结果对账流程。安全上下文没有配置开关，日志过滤器也不能撤销已经写入日志或失败安全详情的增强文本。
 
@@ -607,7 +606,7 @@ clear 或到期只回到 TOML 基线（不一定是 legacy/false）。无期限�
 
 <a id="主动暂停外部访问w19"></a>
 
-#### 主动暂停外部访问
+### 主动暂停外部访问
 
 人工使用账号、事故处置或恢复后安全启动时，用带到期时间的暂停标记阻止**全部**新外部请求。可在 Admin `/config` 的运行时开关卡片中两阶段确认后暂停或恢复（期限最长 7 天，结果未知时按“原样重试”提交同一命令），也可用 CLI：
 
@@ -622,4 +621,3 @@ auction-cli --config-dir /etc/auction switch set external_access_paused true \
 - 与按世界暂停收件并存：按世界暂停只停该世界的业务收件，全局暂停停全部外部访问；两者同时生效时以全局暂停为准。
 - 暂停只阻止发起新请求，不撤销已进入 sending 围栏或已领取的写入；这些写入按自身 lease 与预算完成，不会重发。
 - 到期由数据库事实自动回落（`expire` 收口由 Worker 追加），不需要手工 clear；需要立即恢复时执行 `switch clear external_access_paused`。核对方式与其它开关相同：Admin `/config` 卡片 + `auction_runtime_switch_effective_value{switch="external_access_paused"}`。
-

@@ -2,7 +2,7 @@
 
 [docs/README.md](../../docs/README.md) · [ops/README.md](../README.md) · [apps/auction-cli/README.md](../../apps/auction-cli/README.md) · [docs/contracts/database.md](../../docs/contracts/database.md)
 
-本手册描述 PostgreSQL 数据的备份、校验、恢复与破坏性重建。命令参数的完整说明见 [apps/auction-cli/README.md#备份与恢复](../../apps/auction-cli/README.md#备份与恢复)。所有写数据库的步骤都要求先停止三个角色（停机门禁），并在维护窗口内执行。
+本手册描述 PostgreSQL 数据的备份、校验、恢复与破坏性重建。命令参数的完整说明见[apps/auction-cli/README.md#备份与恢复](../../apps/auction-cli/README.md#备份与恢复)。所有写数据库的步骤都要求先停止三个角色（停机门禁），并在维护窗口内执行。
 
 ## 原则
 
@@ -46,7 +46,7 @@ timer 选每日 UTC 03:15（随机延迟 ≤15 分钟、CLI 最多两小时）�
 
 本地保留默认最近 7 份（本次已校验 + 6 份合格旧备份）；清理只认同一输出目录、库名摘要、scheduled 命名与 completed 回执，并检查已校验标志、文件身份与 owner-only 权限；启用异机时还要求已校验的 daily 副本。旧 failed/interrupted 上传项重试成功后追加 `offsite/completed/<run_id>.json`，不改写原回执。异机长期失败导致累积并最终 `disk_low`，属失败关闭；修复上传或扩容，不扩大删除范围。
 
-回执在 `<state-dir>/receipts/<run_id>.json`（`auction-backup-run.v1`，字段见[CLI README](../../apps/auction-cli/README.md#定时备份)），0600、原子发布、终态不可变；运行中为 `<state-dir>/running.json`。强杀/断电可能来不及写终态，下一次运行对残留记录追加 interrupted；无效记录改名保留为 `running.invalid-*.json` 并写入 `recovery_warnings`。回执只有阶段与固定错误码，同一错误码下的具体原因在 journal 中同一 `run_id` 的 `backup run_id=… stage=… detail=…` 行（单行、已脱敏）。
+回执在 `<state-dir>/receipts/<run_id>.json`（`auction-backup-run.v1`，字段见[apps/auction-cli/README.md#定时备份](../../apps/auction-cli/README.md#定时备份)），0600、原子发布、终态不可变；运行中为 `<state-dir>/running.json`。强杀/断电可能来不及写终态，下一次运行对残留记录追加 interrupted；无效记录改名保留为 `running.invalid-*.json` 并写入 `recovery_warnings`。回执只有阶段与固定错误码，同一错误码下的具体原因在 journal 中同一 `run_id` 的 `backup run_id=… stage=… detail=…` 行（单行、已脱敏）。
 
 | 回执错误码/现象 | 排查 |
 | --- | --- |
@@ -312,7 +312,6 @@ ROLLBACK;
 - 自动换回也失败：错误列出各程序的当前摘要，安装目录可能新旧混合。失败回执的 `artifacts` 记录的正是这些实际摘要（读不出的程序为 `null`），`deploy` 段只是尝试安装的目标；省略 `--receipt-id` 的 `rollback` 只在有程序读不出、或之后安装目录又被改动时因安装目录核对不通过而拒绝，否则会从换回来源记录重装三个角色并启动（新的反向记录保留混合程序，身份为 `null`）。要确定结果时按本节手工换回。
 - `deploy` 已装好新程序但在迁移完成前失败（启动阶段的端口检查或迁移失败），`rollback` 因“保留的 auction-cli 期望 schema 高于数据库”在停机前拒绝：数据库仍是部署前的版本，不想修复后继续升级时，按下文 `deploy` 一条用本次回滚记录把四个程序（含旧 CLI）整体换回。
 
-
 - `deploy`：错误写明“安装制品程序失败且自动换回未完成：三角色已停止，迁移尚未执行”，或属于上面的迁移前失败；换回来源是失败回执 `deploy.rollback_record_id` 指向的本次回滚记录，`db status` 的版本仍等于记录的 `observed_database_version`（v1 记录为 `previous_expected_version`）。数据库没有迁移过，旧程序（含旧 CLI）可以原样换回，也不需要切换 compatible 模式。迁移已经执行（`db status` 版本高于该值）或无法确认时不要手工换回，按[程序回退](#程序回退)判定区间或恢复停机备份。
 - `rollback`：错误写明“安装旧角色程序失败且自动换回未完成：三角色已停止，数据库未改变”，并点名反向回滚记录目录与原回滚记录 ID；换回来源是该反向记录（即失败回执的 `deploy.rollback_record_id`），它只保留回退前的三个角色程序，`auction-cli` 从未被替换。回退不执行迁移，数据库与回退前相同，换回本身不涉及 compatible 模式。
 
@@ -347,7 +346,7 @@ ROLLBACK;
 
 ## 寄售 000134 回退前的只读核对
 
-跨过迁移 `000134`（breaking）回退，只能恢复升级前备份（见[程序回退](#程序回退)），并按[外部历史核对与启动](#6-外部历史核对与启动)核对外部世界。恢复前先在停机的一致快照上核对000134可能留下的存量：旧程序表达不了这些事实，没有承接者的存量不得丢弃或改写。000134 `[consignment] enabled` 默认 `false`，生产收件就绪的 `take_ready`、`return_ready` 固定为 false（见[Worker README](../../apps/auction-worker/README.md)），正常情况下不会产生已接受的整封、起写工作、季通知或 position；预期只有“预约”与“隔离中的原信”两类存量，其余各项应为零行。
+跨过迁移 `000134`（breaking）回退，只能恢复升级前备份（见[程序回退](#程序回退)），并按[外部历史核对与启动](#6-外部历史核对与启动)核对外部世界。恢复前先在停机的一致快照上核对 000134 可能留下的存量：旧程序表达不了这些事实，没有承接者的存量不得丢弃或改写。000134 `[consignment] enabled` 默认 `false`，生产收件就绪的 `take_ready`、`return_ready` 固定为 false（见[apps/auction-worker/README.md](../../apps/auction-worker/README.md)），正常情况下不会产生已接受的整封、起写工作、季通知或 position；预期只有“预约”与“隔离中的原信”两类存量，其余各项应为零行。
 
 以下只含 SELECT，列名取自迁移 `000134`（[docs/contracts/database.md](../../docs/contracts/database.md#寄售市场)为表族说明）。一律放在只读事务中，用 owner 之外的运行账号或迁移账号均可：
 
@@ -412,7 +411,7 @@ ROLLBACK;
 
 ## 寄售 000135 回退前的只读核对
 
-跨过迁移 `000135`（breaking）回退，只能恢复升级前备份（见[程序回退](#程序回退)），并按[外部历史核对与启动](#6-外部历史核对与启动)核对外部世界。该迁移把拍卖义务表的来源四列放宽为可空并新增合同来源列，旧程序读到寄售义务行会解码失败，所以升级后一旦出现寄售合同或义务，就不能只换回旧程序。恢复前在停机的一致快照上核对下列存量；沿用[上一节](#寄售-000134-回退前的只读核对)的前提：000134的 `take_ready`、`return_ready` 固定为 false 的部署不会有已成交的寄售，三张合同表与寄售义务预期为零行。
+跨过迁移 `000135`（breaking）回退，只能恢复升级前备份（见[程序回退](#程序回退)），并按[外部历史核对与启动](#6-外部历史核对与启动)核对外部世界。该迁移把拍卖义务表的来源四列放宽为可空并新增合同来源列，旧程序读到寄售义务行会解码失败，所以升级后一旦出现寄售合同或义务，就不能只换回旧程序。恢复前在停机的一致快照上核对下列存量；沿用[上一节](#寄售-000134-回退前的只读核对)的前提：000134 的 `take_ready`、`return_ready` 固定为 false 的部署不会有已成交的寄售，三张合同表与寄售义务预期为零行。
 
 以下只含 SELECT，列名取自迁移 `000135`；一律放在只读事务中：
 
@@ -469,7 +468,7 @@ ROLLBACK;
 | --- | --- | --- | --- |
 | 合同与 Sale / Withdrawal 子项 | 1 | 无写入者：三张表由触发器禁止 UPDATE、DELETE 与 TRUNCATE，运行账号只有 `SELECT, INSERT` | 只读保留；非零意味着已有寄售成交或撤回，旧程序不认识：必须恢复到同版本程序，不能回退。预期为零行，非零按事故处理并先停止外部访问 |
 | 寄售来源的义务与履约 | 2 | 000135 的寄售专用领取与寄售发送（通用领取不会领取寄售行） | `contract_id` 非空的行不得交给旧程序；`enqueued`/`manual_reconcile` 是外部结果未知，按[外部历史核对与启动](#6-外部历史核对与启动)用原 Sent/Read Mail 详情核对，绝不自动重发。不得手工改来源列（触发器 `c5_obligation_origin_immutable` 会拒绝） |
-| 季末终态 position | 3 | 季任务的关季命令（`close_season`，与 position 终态同事务） | 终态是事实：`season_ended` 之后不再回到非终态，恢复备份时随备份一并回到当时状态；备份之后才终结的 position 在恢复后由000135程序的关季任务重新终结 |
+| 季末终态 position | 3 | 季任务的关季命令（`close_season`，与 position 终态同事务） | 终态是事实：`season_ended` 之后不再回到非终态，恢复备份时随备份一并回到当时状态；备份之后才终结的 position 在恢复后由 000135 程序的关季任务重新终结 |
 | 终态 position 的占用释放 | 4 | 同一关季事务（占用释放守卫只认本事务的季末事件与已结束季窗） | 预期为零行；非零说明占用与终态不一致，先暂停外部访问并保存输出，不要手工改 `consignment_equipment_claims` |
 | 季末后未终结的 position | 5 | `in_custody`/`reconcile` 由关季任务终结；`awaiting_take` 留给 000136 的 Take 收口 | 关季任务落后时会有行，补跑关季命令即可，不要手工改 `state`；`awaiting_take` 的实物仍在 Bot 收件箱，回退前不要领取或退回 |
 
@@ -902,7 +901,7 @@ auction-cli db rebuild --database auction --maintenance-secrets … --owner-secr
 
 ## 回执状态判读
 
-本页拥有恢复/重建/演练的操作步骤与回执判读；子命令参数与退出码由[CLI README](../../apps/auction-cli/README.md)拥有。
+本页拥有恢复/重建/演练的操作步骤与回执判读；子命令参数与退出码由[apps/auction-cli/README.md](../../apps/auction-cli/README.md)拥有。
 
 `auction-postgres-restore.v1`（`pg_restore` 提交后校验失败时同格式写 `outcome=failed`、`failed_at`、`stage`、`error`，不含 `restored_at`，不是演练证据）：`restored_at`（UTC，演练目录只认此格式）、`database`（须等于 manifest 原库名）、`archive_file_name`/`archive_sha256`/`manifest_sha256`、`schema_version`（须等于 manifest 版本）、`single_transaction`（恒 true）、`ownership_restored`/`privileges_restored`/`runtime_privileges_applied`（`ownership_restored` 恒 `false`；后两者取值相同，`true` 表示已重放授权，`false` 表示备份中没有授权函数，服务账号缺少对象权限，须先 `db migrate`/`db grants`）、`scope_evidence_present`（只表示带 sidecar，不表示已核对）。
 

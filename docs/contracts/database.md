@@ -2,13 +2,13 @@
 
 [docs/README.md](../README.md) · [migrations/postgres/README.md](../../migrations/postgres/README.md) · [crates/auction-storage/README.md](../../crates/auction-storage/README.md) · [ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json)
 
-唯一支持的数据库是 **PostgreSQL 18**。运行期 SQL 由 `auction-storage` 拥有，schema 由 [migrations/postgres](../../migrations/postgres) 中的追加式迁移定义（最高版本见[migrations/postgres/README.md#索引](../../migrations/postgres/README.md#索引)，另有 SQLx 管理的 `_sqlx_migrations`），编译期内嵌进各原生程序。
+唯一支持的数据库是 **PostgreSQL 18**。运行期 SQL 由 `auction-storage` 拥有，schema 由[migrations/postgres](../../migrations/postgres)中的追加式迁移定义（最高版本见[migrations/postgres/README.md#索引](../../migrations/postgres/README.md#索引)，另有 SQLx 管理的 `_sqlx_migrations`），编译期内嵌进各原生程序。
 
 ## schema 身份与版本
 
 - `auction_schema_identity` 是单行表，记录应用名与基线版本，用来区分“Auction 的库”与其他库（备份与恢复都会核对它）。迁移只在空库或已有迁移记录的库上执行；没有迁移记录却存在当前数据库用户对象的库被拒绝。对象盘点只计算目标数据库内对象，集群级 foreign data wrappers、servers 与 user mappings 不使目标库失去空库状态。
 - `_sqlx_migrations` 记录已执行的迁移。已知版本逐条核对完整序列、成功状态及 checksum，少数历史摘要仅接受[migrations/postgres/README.md#执行兼容层](../../migrations/postgres/README.md#执行兼容层)显式允许的值。readiness 默认保持完全匹配；仅显式兼容模式允许下述已登记的未来后缀。恢复预检、备份、盘点及迁移执行的严格版本边界不放宽。
-- 普通启动**从不**隐式迁移。迁移只能通过 `auction-cli db migrate`（或 `service start/restart`）以及合并部署首次初始化执行，见 [apps/auction-cli/README.md#数据库](../../apps/auction-cli/README.md#数据库)。迁移与建库、重建、恢复一样必须用迁移 owner 凭据（`--owner-secrets`）；服务运行账号没有 DDL 权限。
+- 普通启动**从不**隐式迁移。迁移只能通过 `auction-cli db migrate`（或 `service start/restart`）以及合并部署首次初始化执行，见[apps/auction-cli/README.md#数据库](../../apps/auction-cli/README.md#数据库)。迁移与建库、重建、恢复一样必须用迁移 owner 凭据（`--owner-secrets`）；服务运行账号没有 DDL 权限。
 - 迁移只向前，不提供回滚；已发布的迁移文件永不修改。
 
 ### 迁移兼容登记与就绪
@@ -75,6 +75,7 @@
 | `auction_forum_sync`、`forum_sync_admin_commands`、`auction_forum_bid_commands`、`auction_forum_catalog_pages` | 论坛主题同步状态（含租约与 fencing）、人工授权、回帖竞价命令、目录分页帖 |
 
 论坛回帖导入游标不单独建表：增量扫描以 `auction_forum_bid_commands` 中该主题 `post_number` 最高的行作为“已处理到的最大帖子 ID”，页号由楼层与每页 20 楼换算。每轮仍读取固定楼层所在页，并先核对游标页仍包含该 `post_id`；帖子被删除或楼层前移时回退完整扫描。
+
 `auctions.policy_snapshot` 的竞价版本在创建场次时冻结：既有 `schema_version=4` 解码为竞价 v1；新建场次写入 `schema_version=5`、数值 `bidding_version=2`，统一最低增量并允许代理用尽上限反超。迁移 `000069` 仅放宽快照 CHECK，拒绝 v5 缺少版本、版本非数值 2 或未知 schema，不回填或改写任何旧场次。普通竞价、慢速到期、Final 与账户代理降额能力共用该版本；历史事实和命令结果保持原样。竞价规则字段缺失或为 JSON null 时，竞价、结算快照与账户代理读取一律失败关闭，不按常量兜底；Public 当前场次与实时预检读取的 `proxy_default_mode` 同样如此。价格语义见[docs/business-rules.md#代理竞价](../business-rules.md#代理竞价)。
 
 ### 寄售市场
@@ -141,7 +142,7 @@
 
 #### 寄售购买、资金、退件与拒收（迁移 000136）
 
-迁移 `000136`（breaking）新增 22 张表，都归 `consignment_history`。事实表只追加，运行账号只有 `SELECT`、`INSERT`；五张可变投影表另有逐列 `UPDATE`，且每个状态迁移由触发器限定为前进一步、身份列不可改：`consignment_refusal_cycles`（`state`、`closed_at`、`close_reason`）、`consignment_sanctions` 与 `consignment_account_work`（`state`、`version`）、`consignment_cash_return_blocks`（`state`、`cleared_by`、`cleared_at`）、`consignment_funded_sales`（`disposition`、`version`）。授权入口再包装 `apply_auction_runtime_privileges_000135()` 并每次执行都收回两个入口的 PUBLIC/非 owner `EXECUTE`。
+迁移 `000136`（breaking）新增 23 张表，都归 `consignment_history`。事实表只追加，运行账号只有 `SELECT`、`INSERT`；五张可变投影表另有列级 `UPDATE`，且每个状态迁移由触发器限定为前进一步、身份列不可改：`consignment_refusal_cycles`（`state`、`closed_at`、`close_reason`）、`consignment_sanctions` 与 `consignment_account_work`（`state`、`version`）、`consignment_cash_return_blocks`（`state`、`cleared_by`、`cleared_at`）、`consignment_funded_sales`（`disposition`、`version`）。授权入口再包装 `apply_auction_runtime_privileges_000135()` 并每次执行都收回两个入口的 PUBLIC/非 owner `EXECUTE`。
 
 - **购买状态机**：`consignment_guard_listing` 放开 `available→sale_pending`（同事务必须已有本挂单的 Sale 合同与 `committed` position）与 `sale_pending→closed(sold)`（同事务 position 已 `handed_over`）；`withdrawn_delivered`、`loss_confirmed`、`sale_pending→held_off_market` 仍被拒绝。`c4_guard_position` 新增 `in_custody→committed`（同事务 Sale 合同）、`committed→in_transit`（同事务原件腿派发尝试）、`in_transit→committed`（同事务原件腿退件消费）、`committed|in_transit→handed_over`（同事务确领证明）、`in_custody|committed|in_transit→reconcile` 与 `reconcile→committed|in_transit`，以及 `awaiting_take→season_ended`（季窗已结束、无处分代、取得工作无起写事实、同事务写入 `consignment_work_closures`）；`committed|in_transit|reconcile→season_ended` 与 `lost` 留待 000137。三个函数都以 000134 / 000135 的原文为底，差异只有这些分支。
 - **确领证明与占用释放**：`consignment_handoff_proofs` 对 `(合同, 义务)` 唯一，绑定原件义务（`winner_equipment_cod` 或 `winner_equipment_handoff`）、处分代与原 Send 尝试；`consignment_custody_events` 增加 `handoff_proof_id`，`handed_over` 事件必带它且 `proof_id` 为空；`c4_guard_claim_fact` 的 `handed_over` 分支改认该证明（同事务写入、`last_fact_id` 指向它），`lost` 仍认邮件证明。`consignment_equipment_handoffs` 放宽 `consignment_delivered`。
@@ -162,7 +163,7 @@
 
 #### 寄售损失、受限权利与通知（迁移 000137）
 
-迁移 `000137`（breaking）新增 18 张表（独立表段 16 张、共享替换段 2 张），均归 `consignment_history`（保留策略已登记）。除 `consignment_right_notice_outbox` 的三列租约与密文三列外全部只追加：运行账号只有 `SELECT`、`INSERT`，触发器拒绝 `UPDATE`、`DELETE`、`TRUNCATE`，无 `REFERENCES`、`TRIGGER`。授权入口再包装 `apply_auction_runtime_privileges_000136()`，每次执行都收回两个入口的 PUBLIC/非 owner `EXECUTE`。下表是独立表段的 16 张表；共享替换段（既有守卫、命令账本闭集的整函数 / 整约束替换，及另 2 张表）见[共享替换段](#寄售共享替换段迁移-000137)。
+迁移 `000137`（breaking）新增 24 张表（独立表段 19 张、共享替换段 5 张），均归 `consignment_history`（保留策略已登记）。除 `consignment_right_notice_outbox` 与 `consignment_order_rechecks` 的列级 `UPDATE` 外全部只追加：运行账号只有 `SELECT`、`INSERT`，触发器拒绝 `UPDATE`、`DELETE`、`TRUNCATE`，无 `REFERENCES`、`TRIGGER`。授权入口再包装 `apply_auction_runtime_privileges_000136()`，每次执行都收回两个入口的 PUBLIC/非 owner `EXECUTE`。下表是独立表段的 19 张表；共享替换段（既有守卫、命令账本闭集的整函数 / 整约束替换，及另 5 张表）见[共享替换段](#寄售共享替换段迁移-000137)。
 
 | 表 | 内容 | 运行账号 |
 | --- | --- | --- |
@@ -184,7 +185,7 @@
 | `consignment_payment_reminders` | 付款提醒决定，每个 Sale 合同一次（`queued` 必带投递，`void_paid`、`void_cancelled`、`void_round` 不带）；`queued` 的投递在进入 sending 前被派前复验作废时，由领取前扫描在同一事务内退役为 `failed`（`failure_code='consignment_notice_invalidated'`、`reason_code='payment_reminder_voided'`）并追加 `preflight_retired` 处置，决定行本身不改写 | `SELECT`、`INSERT` |
 | `consignment_return_dispositions` | 退回处置的决定，每个精确 Take 消费一条（`consumption_id` 唯一）；逐列保存买方权利、退款、本金、挂单效果、再售资格与决策时冻结的 `auto_relist_enabled` / `config_digest`；`relist` 不为 `forbidden` 时挂单效果不得为 `unchanged`。效果（取消购买与挂单下架）与处置行、成功回执同事务写入，下游读取处置而不重算 | `SELECT`、`INSERT` |
 | `consignment_relist_decisions` | 未付收回后的重列决定，每个退件消费一次；冻结自动重列开关，`auto` 只在开关为开时合法，`relisted` 必带新处置代 | `SELECT`、`INSERT` |
-| `consignment_sale_closures` | Sale 封闭事实，每个 Sale 合同至多一条（`contract_id` 主键）：`cancelled_unpaid`（买家从未付款、从未确领，购买被取消；由处置执行方在取消购买的同事务写入，要求没有 funded 投影）与 `refund_closed`（已付款且资金写端已把卖款与手续费转为买家退款；由 Admin 退款类处置在同事务 `convert_refund_in_tx` 转换成功后写入，退回处置的 `refund_p` 效果共用同一写法但在“原款在账”读口就绪前留案，要求 funded 投影为 `refund_converted`）；撤回与重列据此核对“旧买方交割已封闭”，购买据此放行重列后的新代；回库事件 `uncommitted` 的 `proof_id` 指向它。㉓ 起 `consignment_funded_sales` 的 BEFORE INSERT 触发器 `c7_funded_after_unpaid_closure` 拒绝为已有 `cancelled_unpaid` 的 Sale 写 funded 投影（与 `c7_sale_closure_paid` 反向的纵深防御）；应用层 `certify_cod` 在资金账户锁之后先查到该封闭即确定拒绝，不写收据、funded 与分录，钱若已实收则留作该 UID 的未归属实收，由既有现金对账转人工 | `SELECT`、`INSERT` |
+| `consignment_sale_closures` | Sale 封闭事实，每个 Sale 合同至多一条（`contract_id` 主键）：`cancelled_unpaid`（买家从未付款、从未确领，购买被取消；由处置执行方在取消购买的同事务写入，要求没有 funded 投影）与 `refund_closed`（已付款且资金写端已把卖款与手续费转为买家退款；由 Admin 退款类处置在同事务 `convert_refund_in_tx` 转换成功后写入，退回处置的 `refund_p` 效果共用同一写法但在“原款在账”读口就绪前留案，要求 funded 投影为 `refund_converted`）；撤回与重列据此核对“旧买方交割已封闭”，购买据此放行重列后的新代；回库事件 `uncommitted` 的 `proof_id` 指向它。自迁移 `000137` 起 `consignment_funded_sales` 的 BEFORE INSERT 触发器 `c7_funded_after_unpaid_closure` 拒绝为已有 `cancelled_unpaid` 的 Sale 写 funded 投影（与 `c7_sale_closure_paid` 反向的纵深防御）；应用层 `certify_cod` 在资金账户锁之后先查到该封闭即确定拒绝，不写收据、funded 与分录，钱若已实收则留作该 UID 的未归属实收，由既有现金对账转人工 | `SELECT`、`INSERT` |
 
 - **outbox 的可变面**：触发器 `c7_notice_outbox_guard`（函数 `c7_guard_notice_outbox`）只放行上表的两类更新：领取只改租约列，围栏单调、每次至多加一，该工作已有结果（含 `unknown`）时拒绝再次领取（约束名 `c7_notice_finished`），结果未知因此永不自动重发；凭据域 `keys reencrypt` 只整体换钥密文三列，明文、AAD 与其余列不变（操作见[ops/keys/README.md](../../ops/keys/README.md)）。身份列不可改，`DELETE` 与 `TRUNCATE` 被拒。
 - **命令外键**：各表对 `consignment_commands` 的外键为 `DEFERRABLE INITIALLY DEFERRED`，命令事实与业务事实同事务提交时统一校验。
@@ -202,33 +203,33 @@
 | 对象 | 新增内容 |
 | --- | --- |
 | 命令账本 actor | `browser`（`actor_ref` 为 64 位小写十六进制的浏览器绑定摘要）与 `right_holder`（`actor_ref` 为 `right_id` 文本），命令 ID 都是 UUIDv4（`consignment_command_uuid_version`） |
-| 命令账本操作 | player `relist`；admin `confirm_position_loss`、`record_loss_case_outcome`、`record_position_loss_proof`（⑲ 起从 worker 移到 admin，见下文“损失证据录入”）、`recheck`、`resolve`；worker `fulfill_withdraw_intent`、`resolve_return`、`auto_relist`、`remind`、`apply_sanction`、`deliver_right_notice`；system `reset_cycle`；browser `locate_right`、`challenge_right`、`verify_right`；right_holder `claim_right` |
+| 命令账本操作 | player `relist`；admin `confirm_position_loss`、`record_loss_case_outcome`、`record_position_loss_proof`（在 `000137` 中从 worker 移到 admin，见下文“损失证据录入”）、`recheck`、`resolve`；worker `fulfill_withdraw_intent`、`resolve_return`、`auto_relist`、`remind`、`apply_sanction`、`deliver_right_notice`；system `reset_cycle`；browser `locate_right`、`challenge_right`、`verify_right`；right_holder `claim_right` |
 | 命令账本目标 | `position`（损失三操作，`target_id` 为 position）、`right`（`claim_right`）、`browser`（`target_id` 为空，`request_target` 为 64 位十六进制）、`contract`（`remind`、`recheck`、`resolve`）、`sanction`（`apply_sanction`）、`notice_work`（`deliver_right_notice`，`target_id` 为通知工作）；`resolve_return` 的目标是 `return_intake`，`reset_cycle` 的目标是 `000136` 的 `buyer_cycle`（`target_id` 为买家）；`relist`、`auto_relist` 与 `fulfill_withdraw_intent` 的目标仍是挂单 |
 | 结果码 | 403 `challenge_invalid`、409 `right_expired`（`equipment_committed`、`custody_unproven`、`operations_hold`、`listing_limit_reached` 已在 `000136` 收录） |
-| 回执形状 | `c4_valid_v2_receipt`：`relist` `200 relisted`（带新代序号）；`withdraw` 与 `fulfill_withdraw_intent` 的 `202 withdrawal_accepted`（带 `contract_id`、`equipment_id`，不带意愿）；`confirm_position_loss` `200 position_loss_recorded`（不得带合同、义务、退款、金额或新代字段）；`record_loss_case_outcome` `200 case_outcome_recorded`；`record_position_loss_proof` `200 loss_proof_recorded`；`locate_right` 与 `challenge_right` `202 request_received`；`verify_right` `200 right_verified`；`claim_right` `202 claim_accepted` 或 `200 already_fulfilling / already_completed`；worker 的 `resolve_return` `200 disposition_recorded`（转下架时另带 `listing_changes`）、`auto_relist` `200 relisted / held`、`remind` `200 reminder_queued / reminder_voided`；admin 的 `recheck` `202 recheck_queued`（带 `work_id`）与 `resolve` `200 resolution_recorded`（五个非补寄动作，带 `resolution_id`）或 `202 redispatch_queued`（`redispatch_original`，带 `dispatch_id`），两者都带 `contract_id`、`contract_version`；`apply_sanction` `200 sanction_applied`（带 `sanction_id` 与 `effect_state` 三态，`account_command_id` 当且仅当 `applied` 时出现）；`reset_cycle` `200 cycle_opened`（带 `buyer_user_id`、`opened_cycle_id`，`closed_cycle_id`、`closed_sanction_id` 可为 null，有关闭的处罚必有关闭的周期）；⑲ 起 `decide_envelope` 的接管分支 `200 return_acquired`（与直接接管的 `acquire_return` 同形：带 `decision_id`、`return_intake_id`、`original_round`、`take_work_id`、`take_delivery_id`，`listing_changes` 为空、`quarantine` 为 null 或缺省）；`deliver_right_notice` `200 notice_sent / notice_unknown / notice_suppressed`（只带 `work_id` 与 `notice_kind`：`locator_guide`、`challenge`、`loss_receipt`、`right_notice`；不得带 `challenge`、`locator`、`token`、`sealed_payload`、`body` 键）。新分支缺字段一律失败关闭 |
+| 回执形状 | `c4_valid_v2_receipt`：`relist` `200 relisted`（带新代序号）；`withdraw` 与 `fulfill_withdraw_intent` 的 `202 withdrawal_accepted`（带 `contract_id`、`equipment_id`，不带意愿）；`confirm_position_loss` `200 position_loss_recorded`（不得带合同、义务、退款、金额或新代字段）；`record_loss_case_outcome` `200 case_outcome_recorded`；`record_position_loss_proof` `200 loss_proof_recorded`；`locate_right` 与 `challenge_right` `202 request_received`；`verify_right` `200 right_verified`；`claim_right` `202 claim_accepted` 或 `200 already_fulfilling / already_completed`；worker 的 `resolve_return` `200 disposition_recorded`（转下架时另带 `listing_changes`）、`auto_relist` `200 relisted / held`、`remind` `200 reminder_queued / reminder_voided`；admin 的 `recheck` `202 recheck_queued`（带 `work_id`）与 `resolve` `200 resolution_recorded`（五个非补寄动作，带 `resolution_id`）或 `202 redispatch_queued`（`redispatch_original`，带 `dispatch_id`），两者都带 `contract_id`、`contract_version`；`apply_sanction` `200 sanction_applied`（带 `sanction_id` 与 `effect_state` 三态，`account_command_id` 当且仅当 `applied` 时出现）；`reset_cycle` `200 cycle_opened`（带 `buyer_user_id`、`opened_cycle_id`，`closed_cycle_id`、`closed_sanction_id` 可为 null，有关闭的处罚必有关闭的周期）；在 `000137` 中 `decide_envelope` 的接管分支 `200 return_acquired`（与直接接管的 `acquire_return` 同形：带 `decision_id`、`return_intake_id`、`original_round`、`take_work_id`、`take_delivery_id`，`listing_changes` 为空、`quarantine` 为 null 或缺省）；`deliver_right_notice` `200 notice_sent / notice_unknown / notice_suppressed`（只带 `work_id` 与 `notice_kind`：`locator_guide`、`challenge`、`loss_receipt`、`right_notice`；不得带 `challenge`、`locator`、`token`、`sealed_payload`、`body` 键）。新分支缺字段一律失败关闭 |
 | 挂单迁移 | `held_off_market → available`（重列：价格、快照、期限不变且清空原因）；`available / held_off_market → closed(loss_confirmed)`（同事务损失事实已把 position 推到 `lost`）；`withdrawal_pending → closed(withdrawn_delivered)`（同事务 `consignment_withdrawn` 交接边）；移除对后两个原因的恒拒；`sale_pending → held_off_market`（未付收回，原因固定 `unpaid_recovered`；同事务必须有本挂单 Sale 的处置行〔`close_at_limit` / `terminate_unpaid`、挂单效果 `held_unpaid_recovered`〕与 `cancelled_unpaid` 封闭事实） |
 | 挂单事件 | `relisted`（绑定 `relist` 命令与同事务 g+1 重列代）、`withdrawal_accepted`（绑定 `withdraw` 或 `fulfill_withdraw_intent` 命令与同事务 Withdrawal 合同）、`loss_confirmed`（绑定 `confirm_position_loss` 命令与同事务损失事实）、`withdrawn_delivered`（绑定 `prove_handoff` worker 命令）、`hold_set` 自 `sale_pending`（worker、原因固定 `unpaid_recovered`，绑定 worker 的 `resolve_return` 命令，其回执带本挂单的 `listing_changes`）；`relisted`、`withdrawal_accepted` 的成功回执同样须与同版本事件同事务 |
 | 处分代 | `first_sale` 仅限首代；g+1 的 `purpose` 只能是 `relist` 或 `withdrawal_only`（`c7_generation_purpose_ck`）；延迟触发器 `c7_generation_successor` 要求同事务的成功命令（重列代对 `relist`，撤回代对 `withdraw` 或 `fulfill_withdraw_intent`），撤回代还须同事务建立挂在该代上、带前驱代引用的 Withdrawal 合同，且同事务把 position 的当前指针推进到本代（`c7_generation_successor_pointer`）；跳代由 `c4_generation_number_ck`、重复后继由主键与 `c4_generation_successor_uq` 拒绝 |
 | `consignment_withdrawals` | 追加 `predecessor_generation`、`closure_proof_ref`（同空同非空；非空时合同所在代必须是以该代为前驱的 `withdrawal_only` 代，`c7_withdrawal_chain`） |
-| position 状态机 | `in_custody / committed / in_transit / reconcile → lost`（指针不变，同事务须有绑定当前代的损失事实，`c7_position_loss_fact`）；`committed / in_transit → season_ended`（与既有季末终态同一前置）；指针换代：`in_custody / committed` 状态不变时 `current_generation` 只能前进到 g+1，且同事务写入 `(position, g+1)` 代行（`predecessor=g`，`purpose` 为 `relist` / `withdrawal_only`）与其成功命令，跳代、回退、无后继一律拒绝（`c7_position_generation_pointer`）；`committed → in_custody` 的前置合同未给出，暂不放行；㉒ 撤回件派发：`in_custody → in_transit` 要求当前代合同为 Withdrawal 且同事务写入其原件腿派发尝试（`c7_position_withdrawal_transit_fact`），`in_transit → in_custody` 要求当前代合同为 Withdrawal 且同事务写入其原件腿退件消费（`c7_position_withdrawal_return_fact`），回库事件以该次精确 Take 证明为 `proof_id`；既有 `committed ↔ in_transit` 两边限定当前代合同为 Sale。撤回写端与 Withdrawal 同事务写入撤回件首轮（键 `(contract, withdrawn_return, 1)`，模板 `consignment_equipment_withdrawal`，收件人即合同冻结卖家，零 Credits、零 COD，标的为规范装备） |
+| position 状态机 | `in_custody / committed / in_transit / reconcile → lost`（指针不变，同事务须有绑定当前代的损失事实，`c7_position_loss_fact`）；`committed / in_transit → season_ended`（与既有季末终态同一前置）；指针换代：`in_custody / committed` 状态不变时 `current_generation` 只能前进到 g+1，且同事务写入 `(position, g+1)` 代行（`predecessor=g`，`purpose` 为 `relist` / `withdrawal_only`）与其成功命令，跳代、回退、无后继一律拒绝（`c7_position_generation_pointer`）；`committed → in_custody` 的前置合同未给出，暂不放行；撤回件派发：`in_custody → in_transit` 要求当前代合同为 Withdrawal 且同事务写入其原件腿派发尝试（`c7_position_withdrawal_transit_fact`），`in_transit → in_custody` 要求当前代合同为 Withdrawal 且同事务写入其原件腿退件消费（`c7_position_withdrawal_return_fact`），回库事件以该次精确 Take 证明为 `proof_id`；既有 `committed ↔ in_transit` 两边限定当前代合同为 Sale。撤回写端与 Withdrawal 同事务写入撤回件首轮（键 `(contract, withdrawn_return, 1)`，模板 `consignment_equipment_withdrawal`，收件人即合同冻结卖家，零 Credits、零 COD，标的为规范装备） |
 | 代管事件 | 放开 `lost`（来源态限于上述四态）；`proof_id` 对 `lost` 是同 position 的损失证据，其余事件仍是邮件证明——原外键 `c4_custody_event_proof_fk` 改为延迟触发器 `c7_custody_event_proof`；触发器同时覆盖 `UPDATE OF proof_id / event_kind / position_id`，被引用一侧（邮件证明、损失证据）由 `c7_custody_mail_proof_ref`、`c7_custody_loss_proof_ref` 在被引用时拒绝删除与改键（`c7_custody_event_proof_ref`，原 `ON DELETE RESTRICT` 的效果） |
 | 占用释放 | `c4_guard_claim_fact` 新增 `lost` 分支：`last_fact_id` 是同事务写入的损失事实，事件的 `proof_id` 是该事实引用的损失证据；`handed_over` 仍认同事务确领证明，其余终止事件仍认同事务邮件证明 |
 | 交接边 | 放开 `consignment_withdrawn`（与 `consignment_delivered` 同样必须来自 position） |
 | 损失命令原子性 | 延迟触发器 `c7_command_loss_fact`：成功的 `confirm_position_loss` 回执须同事务有损失事实与案件，`record_position_loss_proof` 须同事务有证据行，`record_loss_case_outcome` 须同事务有结果行 |
 | 通知投递载荷 | `c4_delivery_consignment_notice_payload_ck` 放宽：`consignment_season_notice`（仅 isekai）与 `consignment_payment_reminder`（main 与 isekai），其余形状不变 |
 
-共享替换段另有 2 张只追加表，运行账号只有 `SELECT`、`INSERT`：
+共享替换段另有 5 张表：其中 4 张只追加表（运行账号只有 `SELECT`、`INSERT`），`consignment_order_rechecks` 另有租约三列与两个快照列的列级 `UPDATE`：
 
-| 表 | 内容 |
-| --- | --- |
-| `consignment_sanction_effects` | 处罚的账号效果：`sanction_id` 主键并复合引用处罚；`state` 为 `applied`（必带 `user_admin_commands` 中该买家的拉黑命令，且该命令唯一）、`cycle_closed`（无命令）或 `already_blacklisted`（账号已因其他途径被禁：不引用拉黑命令、不追加黑名单历史，处罚投影记 `applied`，触发器核对账号当前确为 `blacklisted`）；延迟触发器核对其与处罚状态一致 |
-| `consignment_sanction_work_results` | 账号工作的终态结果：`work_id` 主键引用 `consignment_account_work`，`sanction_id` 引用效果；`applied` 与 `already_blacklisted` 对应工作 `completed`、`cycle_closed` 对应 `cancelled`，延迟触发器核对 |
-| `consignment_order_rechecks` | Admin 订单复核工作：`work_id` 主键，`contract_id` 引用合同，`contract_version`、`requested_by`、`command_id`（唯一，引用账本 `recheck` 命令）与请求时刻；`(contract_id,requested_at,work_id)` 有索引。⑳ 起补租约列 `claim_token`、`claim_fence`、`lease_expires_at` 与领取时冻结的待核对项快照 `pending_dispatch_attempts`（已起写、无 Sent 绑定的派发尝试 ID）、`pending_take_works`（已起写、无结论性证明的 Take 工作 ID）：守卫 `c7_guard_order_recheck` 只放行新领取（身份列不变、换新 token、fence 恰好加一、旧租约已过期、尚无结果），删除与 TRUNCATE 被拒 | `SELECT`、`INSERT`，租约三列与两个快照列另有列级 `UPDATE` |
-| `consignment_order_resolutions` | Admin 订单处置记录：`resolution_id` 主键，`action` 为六个动作的闭集，`evidence_id` 的含义见[routes.md](routes.md)的订单 resolve 行，`dispatch_id` 仅补寄且唯一，`command_id` 唯一引用账本 `resolve` 命令；退款类每合同至多一条、`cancel_unpaid` 每合同至多一条、`retain_entitlement` 每个退回处置至多一条（部分唯一索引）；AFTER INSERT 守卫核对数据库前置：退款类要求 `refund_converted`，`cancel_unpaid` 要求同一处置的 `cancelled_unpaid` 封闭事实，`retain_entitlement` 要求现金腿处置已有资金回补，补寄要求上一轮退件已消费封闭且尚无更新的轮；只追加 | `SELECT`、`INSERT` |
-| `consignment_order_recheck_results` | 订单复核结果（⑳）：`work_id` 主键引用复核工作，`result` 为 `bound`、`still_unknown`、`nothing_to_check`，`claim_fence` 与 `completed_at`；每个工作至多一条、只追加。BEFORE INSERT 守卫 `c7_guard_order_recheck_result` 要求由当前有效租约写入，`nothing_to_check` 当且仅当快照为空，`bound` 要求快照里每一项都已有终局证据；结果由存储推导，复核不写证据、不产生起写或外写许可 | `SELECT`、`INSERT` |
+| 表 | 内容 | 运行账号 |
+| --- | --- | --- |
+| `consignment_sanction_effects` | 处罚的账号效果：`sanction_id` 主键并复合引用处罚；`state` 为 `applied`（必带 `user_admin_commands` 中该买家的拉黑命令，且该命令唯一）、`cycle_closed`（无命令）或 `already_blacklisted`（账号已因其他途径被禁：不引用拉黑命令、不追加黑名单历史，处罚投影记 `applied`，触发器核对账号当前确为 `blacklisted`）；延迟触发器核对其与处罚状态一致 | `SELECT`、`INSERT` |
+| `consignment_sanction_work_results` | 账号工作的终态结果：`work_id` 主键引用 `consignment_account_work`，`sanction_id` 引用效果；`applied` 与 `already_blacklisted` 对应工作 `completed`、`cycle_closed` 对应 `cancelled`，延迟触发器核对 | `SELECT`、`INSERT` |
+| `consignment_order_rechecks` | Admin 订单复核工作：`work_id` 主键，`contract_id` 引用合同，`contract_version`、`requested_by`、`command_id`（唯一，引用账本 `recheck` 命令）与请求时刻；`(contract_id,requested_at,work_id)` 有索引。新增租约列 `claim_token`、`claim_fence`、`lease_expires_at` 与领取时冻结的待核对项快照 `pending_dispatch_attempts`（已起写、无 Sent 绑定的派发尝试 ID）、`pending_take_works`（已起写、无结论性证明的 Take 工作 ID）：守卫 `c7_guard_order_recheck` 只放行新领取（身份列不变、换新 token、fence 恰好加一、旧租约已过期、尚无结果），删除与 TRUNCATE 被拒 | `SELECT`、`INSERT`，租约三列与两个快照列另有列级 `UPDATE` |
+| `consignment_order_resolutions` | Admin 订单处置记录：`resolution_id` 主键，`action` 为六个动作的闭集，`evidence_id` 的含义见[docs/contracts/routes.md](routes.md)的订单 resolve 行，`dispatch_id` 仅补寄且唯一，`command_id` 唯一引用账本 `resolve` 命令；退款类每合同至多一条、`cancel_unpaid` 每合同至多一条、`retain_entitlement` 每个退回处置至多一条（部分唯一索引）；AFTER INSERT 守卫核对数据库前置：退款类要求 `refund_converted`，`cancel_unpaid` 要求同一处置的 `cancelled_unpaid` 封闭事实，`retain_entitlement` 要求现金腿处置已有资金回补，补寄要求上一轮退件已消费封闭且尚无更新的轮；只追加 | `SELECT`、`INSERT` |
+| `consignment_order_recheck_results` | 订单复核结果：`work_id` 主键引用复核工作，`result` 为 `bound`、`still_unknown`、`nothing_to_check`，`claim_fence` 与 `completed_at`；每个工作至多一条、只追加。BEFORE INSERT 守卫 `c7_guard_order_recheck_result` 要求由当前有效租约写入，`nothing_to_check` 当且仅当快照为空，`bound` 要求快照里每一项都已有终局证据；结果由存储推导，复核不写证据、不产生起写或外写许可 | `SELECT`、`INSERT` |
 
 - **处罚账本**：`open_sanction`（worker，`000136`，目标 `buyer_cycle` 为被处罚的周期，回执 `200 sanction_pending` 带 `cycle_id`、`sanction_id`）在退件接管的同一事务随拒收事实写入。`apply_sanction`（worker，UUIDv5，业务键为处罚 ID、摘要含买家）由处罚执行器在买家用户锁下与效果、工作结果同事务追加，同一处罚至多一次账号效果；处罚所属周期已被解禁关闭时效果为 `cycle_closed`。`reset_cycle`（system，业务键为解禁命令 ID）只在已有寄售拒收周期的买家解禁时、在解禁事务内持买家锁写入：关闭旧周期、开启新周期，旧周期待执行的处罚收口为 `cycle_closed`；没有周期的用户解禁不取寄售锁、不写任何寄售行。
-- **损失证据录入**：`record_position_loss_proof` 自 ⑲ 起只由 Admin 发出（UUIDv4）。请求不含任何摘要；`movement_digest`、`exclusion_digest` 与证据摘要由存储在锁内从代管事件、交接证明、未知派发与派发轮推导，不信任请求输入。
+- **损失证据录入**：`record_position_loss_proof` 自迁移 `000137` 起只由 Admin 发出（UUIDv4）。请求不含任何摘要；`movement_digest`、`exclusion_digest` 与证据摘要由存储在锁内从代管事件、交接证明、未知派发与派发轮推导，不信任请求输入。
 
 ##### 权利 ID 派生（`c7_right_id`）
 
@@ -350,6 +351,7 @@
 | --- | --- |
 | `lot_watches` | 用户对 lot 的标记；`channel` 列只是兼容占位，实际提醒渠道由 `users.lot_watch_channel` 决定 |
 | `lot_watch_leadership`、`lot_watch_notifications` | 连续领先周期与“被超价”提醒记录。账号的提醒渠道偏好（`users.lot_watch_channel`）是闭集 none/mm/pm/both；每条提醒来源与待定事实只属于一个渠道，唯一性为“每 lot × 用户 × 领先周期 × 渠道一条”（迁移 `000105`），启用两个渠道时同一事件各写一条，同一渠道不重发 |
+| `lot_watch_pending_notifications` | 慢速代理等待反击期间的待定被超提醒事实（迁移 `000080`，`000105` 起按 `(lot_id, user_id, leadership_cycle, channel)` 唯一）；状态只从 `pending` 单向进入 `enqueued` / `retired`，代理耗尽时入队，反超、截止或取消标记时退役 |
 | `lot_watch_pm_deliveries` | 论坛私信提醒队列（租约、fencing、人工对账） |
 | `lot_watch_events` | 已提交竞价/新建代理的提交后处理 outbox：事件身份、`pending`/`processing`/`done` 进度、租约与同 lot `state_version` 顺序屏障；不是业务状态来源 |
 
@@ -422,13 +424,13 @@ Admin 判失败后的 `sent_reference_sighting` 补采复用人工 Sent 准入�
 
 同一 Serializable 事务按 command advisory → runtime generation → worlds → funding scope/account → auctions → recoveries → lots → equipment → credential → users → obligations → recovery actions → deliveries → fulfillments 顺序锁定，最多三次重试序列化冲突/死锁。同 ID 同参优先重放，异参、旧 fence 或冲突拒绝；追加 confirmation 与审计、引用实际 sending fence 的唯一 MID binding，原 delivery 保持当前 fence 改为 succeeded。独立标签 `sent_operator_confirmed_v1` 带 `external_reference_proven=true`，不产生 `sent_verified=true`。`delivery_has_operator_sent_proof` 必须匹配不可变 confirmation、原 snapshot、当前 attempt、binding、当前 delivery 与原摘要；迁移 `000074` 起原 snapshot 可为上述 Admin 失败结论，此时须在命令账本按命令 ID、结果状态、fence 与失败码找到该失败命令且其后无新命令；共享 `delivery_has_frozen_sent_proof` 保持原自动证明并接受这一强谓词，履约 claim、内部收款、资金收据与恢复/退货消费方均不可仅凭 operator 标签成功。
 
-统一处置事实只经 `DeliveryDispositionPort` 与存储层单一写入模块追加，写入方必须处在产生该终态的同一事务内：Admin 对账判失败、装备损失退役、`confirm-sent` 人工证明、维护扫描的自动 recovered-send、发送围栏前的预检退役、寄售季末关闭未起写的取得工作，以及操作者确认。`resolves_alert` 在写入时按领域闭集固定，不是读侧派生：交付与通知的失败水位只按“当前 fence 上没有解除计数的事实”过滤，不再按来源拼接专用排除谓词。当前口径沿用迁移 `000088` 之前的排除范围——预检退役中只有 `lot_watch_invalidated` 解除失败计数，改名、投稿场次已开拍与赛季边界已过的退役仍计入通知失败；放开属有意改变判定，须用户批准后新增迁移。寄售季末关闭（`season_closed`）解除计数已获维护者批准，只覆盖这一种类。 迁移 `000137`（⑱）新增失败码 `consignment_notice_invalidated`（作废的寄售付款提醒，只作用于从未进入 sending 的投递），同样解除失败计数；只在分类口径生效，旧口径仍计入。
+统一处置事实只经 `DeliveryDispositionPort` 与存储层单一写入模块追加，写入方必须处在产生该终态的同一事务内：Admin 对账判失败、装备损失退役、`confirm-sent` 人工证明、维护扫描的自动 recovered-send、发送围栏前的预检退役、寄售季末关闭未起写的取得工作，以及操作者确认。`resolves_alert` 在写入时按领域闭集固定，不是读侧派生：交付与通知的失败水位只按“当前 fence 上没有解除计数的事实”过滤，不再按来源拼接专用排除谓词。当前口径沿用迁移 `000088` 之前的排除范围——预检退役中只有 `lot_watch_invalidated` 解除失败计数，改名、投稿场次已开拍与赛季边界已过的退役仍计入通知失败；放开属有意改变判定，须用户批准后新增迁移。寄售季末关闭（`season_closed`）解除计数已获维护者批准，只覆盖这一种类。迁移 `000137` 新增失败码 `consignment_notice_invalidated`（作废的寄售付款提醒，只作用于从未进入 sending 的投递），同样解除失败计数；只在分类口径生效，旧口径仍计入。
 
 携带登录 key 的回信冻结 `deliveries.recipient` 和 `payload.user_key_user_id`。Worker 在构造正文前以及 `sending` 提交后、启动远端发送流程前的最后一次续租中按 UUID 锁读 `users.username`，与冻结收件名精确比较。`username` 是邮件身份的权威字段，`game_player_id` 是允许为空的兼容镜像。不匹配或用户不存在时，原 Worker 经投递结果事务追加 `delivery.fail` 审计并写入确定失败，保留本次 fence。围栏前复用 `invalid_payload` 的时间链，进入围栏后保留 `sending_at` 并使用 `preflight_blocked`。原因写入私有的 `result_metadata.preflight_reason=recipient_renamed`。外部写入开始后，租约不确定仍按原人工对账规则处理。Admin 释放或重排时在原事务内实时锁验绑定，拒绝时保留已有记录。实际 POST 前的等待见[注册与换绑](../guide/mail-flows.md#注册与换绑)。
 
 读侧由运行时开关 `disposition_read_mode`（`legacy`/`shadow`/`classified`，见[ops/config/README.md#数据库运行时开关](../../ops/config/README.md#数据库运行时开关)）选择口径，Admin 与 Worker 都按该开关读取同一告警快照。`shadow` 为缺省：旧口径继续持有裁决权，分类口径只用影子样本（`auction_shadow_evaluations_total`/`auction_shadow_mismatch_total`，owner `disposition_reads`）记录逐项差异，不改变告警可见值；`classified` 只有在影子期差异经观察与批准后由操作者显式切换。两条口径必须来自同一语句级快照：存储层用一条语句同时返回旧口径与分类口径的配对计数，禁止先读一条路径、再用连接池补读另一条路径，否则并发投递推进会制造假差异。回退只切换开关，处置事实表只追加、不删除。
 
-履约终态的失败水位同属该口径：`settlement_obligation_fulfillments` 中装备损失的线下补偿（`failed` 且 `last_error_code=operator_external_buyer_compensation`）以 `equipment_loss` 统一处置事实解除计数，证明是该处置行与损失事实同时在原事务写入；处置事实缺失时该失败继续计入告警，绝不因为损失表存在而静默吞掉未处置终态。读取仍要求退款义务与损失事实配对，不新增种类、来源列或迁移。COD 退回达到 recovery 冻结上限后的履约终态（稳定码沿用 `cod_returned_three_times` / `equipment_returned_to_seller`，与实际上限无关）由迁移 `000100` 的 `cod_returned` 统一处置事实解除：处置绑定原 COD 投递与 fence，来源引用恢复记录 `settlement_recovery_id`，理由写明实际退回次数与冻结上限（已追加的历史理由不改写），并在 COD 退回终态的同一事务写入；读侧只对同一恢复记录的 payment、交付（isekai）、seller payout 与 buyer refund 义务解除失败计数，处置缺失时继续计入告警。Admin 确认 `reclaimed`/`cancelled` 的成交撤销复用同一处置种类：确认事务把原付款履约收口为 `failed`（`recovery_reclaimed`/`recovery_cancelled`）、把未开始的卖方货款与 isekai 装备交付收口为 `failed`（`recovery_sale_voided`），处置的 `reason_code` 同为付款失败码、操作者来源为 `admin`；迁移 `000112` 修复的历史记录以 `system`/`migration-000112` 写入。该处置不改变成交撤销、补偿池或退款事实。Admin 确认 `equipment_recovered`（isekai 已付款、交付被退回且装备经精确 Take 证明收回）使用迁移 `000113` 的 `recovery_equipment_recovered` 处置：确认事务保留已满足的载体付款，把从未开始、没有投递与支出的卖方货款收口为 `failed`（`recovery_sale_voided`），把原交付收口为 `failed`（`recovery_equipment_recovered`），处置绑定原交付投递当前 fence、来源为恢复记录、`reason_code` 为 `recovery_equipment_recovered`、操作者来源 `admin`，并同事务激活买方退款；读侧只对同一恢复记录的卖方货款与交付义务解除失败计数。原交付与本轮 Take 的链路（可信 Sent、已被该恢复消费的系统退件、Take 来源邮件/装备/世界/证明摘要）不精确相符、卖方货款已开始或已有支出，或存在更新派发与未解决写入时拒绝确认。收回、取消与装备收回的确认，以及 Worker 的 COD 自动重寄与达到上限后的自动退回卖家，都先按同一谓词把已消费的退件归属到原义务的发送：原付款（装备收回为原交付）义务全部结算投递上每一次可能已到达远端的发送——`delivery_send_attempts` 的冻结尝试、没有冻结尝试的旧发送围栏（投递当前 `sending_at`）、`delivery_external_quarantines` 的隔离发送、没有冻结尝试的旧 `delivery_sent_bindings`——都必须对应一封本恢复记录已消费的系统退件（计数相等）；只有投递当前这次发送能凭投递行证明确定没有外写（`failed`、无远端引用、`result_metadata` 明确为 `write_started=false` 与 `outcome_unknown=false`、当前 fence 无 Sent 绑定），历史尝试的结果已被后续派发覆盖，一律按可能外达计数；任何发送都早于当前退件的截止时刻（`settlement_recovery_return_consumptions.recorded_at` 与退件 `received_at` 加 3 分钟取早），最早的发送早于第一封已消费退件的截止（看不到第一轮发送说明发送记录不完整）；义务的结算投递仍在准备或发送中、或履约当前派发之外仍有排队的投递同样不成立；履约当前派发停在 pending/claimed 且当前 fence 从未进入发送围栏（`sending_at` 为空，退件之前被重新排队、恢复接管后投递门禁让它不再被领取或发送）是确定未外写的意图，不阻断归属：收回、取消与 Worker 自动退回卖家时由恢复 owner 同事务把它终结为 `failed/recovery_superseded`（推进 fence、结果元数据明确 `write_started=false`、`outcome_unknown=false`，追加 `delivery.fail` 审计，`cod_returned` 处置落在终结后的 fence 上），Worker 自动重寄时由重寄以新 fence 接替（`delivery.cod_return_resend` 审计 `superseded_queued_intent=true`）；这一终态没有发送时间，Admin 投递列表、详情与玩家支持只在 `include=settlement_returns` 扩展投影中输出，funding 预览不把它当成资产不明的失败投递。计数规则之外另有 Sent MID 补充证明（不放宽计数规则）：每一次可能外达的发送都是冻结发送尝试且该尝试 fence 上有 `delivery_sent_bindings` 远端 MID，MID 互不相同、数量等于已消费的退件数，当前退件恰好一封，最早的发送早于最早退件的截止，且没有在途投递——每封邮件只会被系统退回一次，已到达远端的邮件恰好就是这些 MID，于是每个 MID 都对应一封已消费退件，本地时钟与远端分钟时间的截止比较不再需要；旧发送围栏、旧 Sent 绑定与外部核对隔离说明发送记录可能不完整，不适用该证明。不成立时的具体原因闭集为 `return_not_current`、`send_in_flight`、`sends_exceed_returns`、`send_without_sent_mid`、`send_records_incomplete`、`send_after_return`，Worker 阻断审计与 Admin 恢复报告（`include=send_attribution`）按同一判定给出。截止之前另有可能外达的发送（同一分钟内的多次发送、时钟偏差下落在截止之前的重发）或退件之后又有发送时，Admin 确认返回 `409 recovery_send_unattributed` 并整体回滚；Worker 自动推进不重寄、不撤销成交，以阻断码 `send_unattributed`（报表显示为 `recovery_evidence_mismatch`）停在 `reclaiming` 并同事务追加审计 `recovery.send_attribution_blocked`（带具体原因），`next_attempt_at` 记下 10 分钟后的机器复核时间；复核时 Worker 在锁内按同一谓词重新判定，成立（例如 Sent 恢复补上了远端 MID）即清除阻断码、追加审计 `recovery.send_attribution_released`（记录依据的规则 `count` 或 `sent_mid`）并在同一事务继续重寄或退回卖家，仍不成立时只推迟下一次复核，不改状态版本、不写审计；没有人工声明入口。多轮 COD 重寄每轮一次发送对应一封已消费的退件，照常收口。确认事务的锁序为补偿池 → worlds → auctions → recoveries → lots/equipment → obligations → recovery actions → 各义务履约当前指向的 deliveries（UUID 序）→ fulfillments（义务 UUID 序），与 Admin 投递命令（含判失败）“先投递、后履约”同向，不形成锁环。退款的资金转换、资产冲突门、内部履约校验与 funding 预览只认这一精确收口事实，不接受任意 `failed`：funding 预览凭它识别 main 收回、isekai 取消、三次退回与装备收回之后原付款、卖方货款与 isekai 交付的 `failed`（不再报 `unproven`/`handoff_unproven`），撤销成交的原付款投递外发也不再报 `payment_collection_unclosed`，冻结补偿需求仍按原口径列出；原交付的可信 Sent 证明（精确载荷、旧格式引用恢复 `sent_recovered_reference_v1` 或冻结尝试绑定证明）在确认收回链、内部退款校验与资产冲突门共用同一谓词。成交撤销后，履约领取与 prepare/activate/满足的最终事务按同一谓词复核：恢复记录的付款、交付与卖方货款义务不再执行，买方退款只在 `equipment_recovered` 之后执行；Admin 投递台的释放、重试与对账重试按投递来源义务复核同一谓词，不可执行时返回 `409 settlement_obligation_ineligible`；恢复记录已消费付款或交付义务的退件、持有收回证明，或该义务来源可证明的系统退件已到达而尚未消费时同样返回该 409，原投递的重寄只归恢复流程。同一接管谓词也是投递 Worker 领取与发送围栏（零 Credits 与现金发送同一道门）的门禁：恢复流程接管之后原付款与交付投递不再被领取，已领取的在发送围栏回滚、不冻结发送尝试；恢复流程自己的 COD 重寄清空当前退件与收回证明后照常领取与发送。
+履约终态的失败水位同属该口径：`settlement_obligation_fulfillments` 中装备损失的线下补偿（`failed` 且 `last_error_code=operator_external_buyer_compensation`）以 `equipment_loss` 统一处置事实解除计数（同事务写入，缺失时仍计入告警）。COD 退回达到上限后的履约终态由迁移 `000100` 的 `cod_returned` 处置解除：绑定原 COD 投递与当前 fence，来源引用 `settlement_recovery_id`，对同一恢复记录的 payment、交付、seller payout 与 buyer refund 义务解除计数。Admin 确认 `reclaimed`/`cancelled` 成交撤销同样写入 `cod_returned` 处置并收口原付款及未开始的卖方货款与交付（`recovery_reclaimed`/`recovery_cancelled`/`recovery_sale_voided`）；确认 `equipment_recovered` 写入迁移 `000113` 的 `recovery_equipment_recovered` 处置，收口原交付与卖方货款并同事务激活买方退款。确认与 Worker 自动推进共用同一发送与退件唯一归属谓词（计数或 Sent MID 证明），停在待发且未进围栏的原付款投递由恢复 owner 终结为 `failed/recovery_superseded`（不计入缺省列表，也不当成资产不明失败投递）；不成立时的阻断原因闭集为 `return_not_current`、`send_in_flight`、`sends_exceed_returns`、`send_without_sent_mid`、`send_records_incomplete`、`send_after_return`。确认事务锁序为补偿池 → worlds → auctions → recoveries → lots/equipment → obligations → recovery actions → 各义务履约当前指向的 deliveries（UUID 序）→ fulfillments（义务 UUID 序），与 Admin 投递命令同向。成交撤销与恢复接管后的业务判定、退款转换、投递台 `409 settlement_obligation_ineligible` 拦截及 `000112` 历史修复口径见[docs/guide/settlement.md#4-恢复付款超时与拒收](../guide/settlement.md#4-恢复付款超时与拒收)。
 
 结算退件以案件单列（迁移 `000116`）：`settlement_return_pending` 计已绑定、尚未处理完的案件（待决定、领回中、待补寄），`settlement_return_quarantined` 计隔离与待重新核验的案件，`settlement_return_take_unknown` 计 Take 结果未知的案件并以原因闭集为 scope、每个原因一个信号（原因口径与 Admin 详情的 `take_unknown_reason` 相同，不计入 `settlement_return_quarantined`）；三者都按未结案案件计数、不要求存在义务，告警确认或静音不改变案件。已由未结案退件案件接管的人工对账履约不再计入履约人工对账；代管或留箱结案以 `settlement_return_held`/`settlement_return_inbox` 终结的履约，只在同一原派发上的案件已结案（`held`/`inbox_closed`）时于两种读取口径都不计入履约失败，案件缺失或未结案时继续计入。Admin 投递台对受限来源 `settlement_return_action` 的 Take 投递拒绝全部动作：结果未知只认系统可验证证明，不能人工重试或声明结果。这类投递归所属案件，投递水位（积压、失败、人工对账）、通知失败与导航待办的 `delivery_manual_reconcile` 都不计入，由三类退件告警与 `settlement_returns` 待办承担。
 
@@ -449,13 +451,13 @@ Admin 判失败后的 `sent_reference_sighting` 补采复用人工 Sent 准入�
 
 | 表 | 内容 |
 | --- | --- |
-| `realtime_streams`、`realtime_events` | 事件流与事件（流内序号连续）；非竞价事件（拍卖创建、排期、Admin lot 修改、生命周期、录入、重挂、结算）在业务事务内取号并同事务写入，写入入口只有一个（Admin 重放自行推进流并写引用原事件的副本，不经此入口）；竞价事件与出价同事务写入，`stream_sequence` 在提交后分配，未分配行为 NULL 且不进入回放；迁移 `000118` 的历史 recovery 重挂来源经命令账本或 Worker 审计及目标载荷预检后保留原值，`origin_command_id` 的 `auction_commands` 外键为 `NOT VALID`，只约束后续非空来源以保持事件只追加；迁移 `000011` 的 `auction:discovery` 历史发现流只保留、不再写入、没有读者，见[docs/contracts/realtime.md](realtime.md)
+| `realtime_streams`、`realtime_events` | 事件流与事件（流内序号连续）；非竞价事件（拍卖创建、排期、Admin lot 修改、生命周期、录入、重挂、结算）在业务事务内取号并同事务写入，写入入口只有一个（Admin 重放自行推进流并写引用原事件的副本，不经此入口）；竞价事件与出价同事务写入，`stream_sequence` 在提交后分配，未分配行为 NULL 且不进入回放；迁移 `000118` 的历史 recovery 重挂来源经命令账本或 Worker 审计及目标载荷预检后保留原值，`origin_command_id` 的 `auction_commands` 外键为 `NOT VALID`，只约束后续非空来源以保持事件只追加；迁移 `000011` 的 `auction:discovery` 历史发现流只保留、不再写入、没有读者，见[docs/contracts/realtime.md](realtime.md) |
 | `realtime_consumer_offsets`、`realtime_failures` | 各 consumer 游标与转发失败记录 |
 | `operations_alert_runtime_state`、`operations_alert_signals`、`operations_alert_batches`、`operations_alert_batch_items` | 运维告警的运行状态、信号、批次与批次项；迁移 `000127` 将引用终态 delivery 的旧 pending/claimed 批次按 delivery 收口；只有批次与原始 `operations_alert` delivery 的命令、摘要及身份一致，且 delivery 仍处于未激活、零尝试的 `prepared` 状态时才保留可领取状态，其他非终态关联失败关闭 |
-| `operations_alert_webhook_deliveries` | 独立 webhook 通道的持久投递账本；创建时冻结 JSON、每行唯一 `command_id`，lease/fencing 防并发重复发送，结果未知只进入 `manual_reconcile`。新 webhook 领取同时要求 `operations_alert_signals.silenced_until` 已到期，静默只抑制新的重复通知；已存在的 pending 重试按自身状态处理。它不消费 `operations_alert_batches` 或 MoogleMail delivery 状态；`next_webhook_at` 与 `next_notify_at` 分离。迁移 `000103` 增加 `operations_alert_signals.webhook_generation` 与投递 `signal_generation`：generation 只在 signal 从 inactive 变为 active 时递增，open 投递按 `(fingerprint, signal_generation)` 唯一；上一周期的 `manual_reconcile` 保留未知结果，不阻断新事件。迁移 `000122` 保留 INSERT/UPDATE 写入面并撤销运行账号 DELETE 权限。
+| `operations_alert_webhook_deliveries` | 独立 webhook 通道的持久投递账本；创建时冻结 JSON、每行唯一 `command_id`，lease/fencing 防并发重复发送，结果未知只进入 `manual_reconcile`。新 webhook 领取同时要求 `operations_alert_signals.silenced_until` 已到期，静默只抑制新的重复通知；已存在的 pending 重试按自身状态处理。它不消费 `operations_alert_batches` 或 MoogleMail delivery 状态；`next_webhook_at` 与 `next_notify_at` 分离。迁移 `000103` 增加 `operations_alert_signals.webhook_generation` 与投递 `signal_generation`：generation 只在 signal 从 inactive 变为 active 时递增，open 投递按 `(fingerprint, signal_generation)` 唯一；上一周期的 `manual_reconcile` 保留未知结果，不阻断新事件。迁移 `000122` 保留 INSERT/UPDATE 写入面并撤销运行账号 DELETE 权限 |
 | `operations_alert_acknowledgements` | 迁移 `000089` 新增的告警台确认/静默只追加事实：`action`（`acknowledge`/`silence`）、唯一 `command_id` 与请求摘要、操作者、原因、静默秒数与到期时间。BEFORE UPDATE/DELETE 触发器与权限层拒绝改写；不改变 signal 状态、计数、阈值或业务数据 |
 | `operations_alert_signals` 的确认/静默投影 | 迁移 `000089` 新增 `acknowledged_at`、`acknowledged_by`、`silenced_until`、`resolution_notified_at`。前三者是当前活动周期的快速投影，观察事务在 signal 从已恢复重新变为活动时清空；`resolution_notified_at` 只标记已恢复的每日摘要类信号已进入下一封摘要，两者都由追加事实表保存历史 |
-| `operations_alert_signals` 的 kind / scope / source / identity 闭集 | 迁移 `000005`/`000015`/`000020` 建立，`000085` 扩展为 26 个 kind、9 个 source，`000091` 再扩展为 29 个 kind、11 个 source，`000095` 再扩展为 32 个 kind、12 个 source（新增 `reconciliation` 来源与 `custody_drift`/`solvency_shortfall`/`reconciliation_stale`），`000099` 再新增 `recovery_payment_mail_unsent`（33 个 kind，来源/范围仍为 `recovery`/`auction`），`000101` 再新增 `mail_sent_page_limit_approaching`、`forum_topic_page_limit_approaching` 与 `season_obligations_pending`（36 个 kind；来源/范围为 `mail`/`mail`、`forum`/`forum`、`lifecycle`/`isekai`），`000104` 再新增 `restore_drill_overdue`（37 个 kind；来源/范围均为 `backup`，只由 `alert report --restore-drill-dir` 写入，判定见[apps/auction-cli/README.md#主机侧运维告警报告](../../apps/auction-cli/README.md#主机侧运维告警报告)），`000110` 再新增 `fulfillment_collection_overdue`（38 个 kind；来源/范围为 `fulfillment`/`auction`，已寄出等待领取的寄出时长超过 `fulfillment_collection_overdue_age_seconds` 时由 Worker 扫描写入，只告警不触发任何动作；同时把 `reconciliation` 补进 scope 闭集，供该来源的 `source_unavailable` 使用）：Worker 扫描的 `process`、`delivery`、`fulfillment`、`recovery`、`mail`、`credential`、`lifecycle`、`forum`、`notification`，以及主机侧 `auction-cli alert report` 报告的 `backup`（`disk_capacity_low`/`backup_failed`/`restore_drill_overdue`，scope `backup`）与 `wal`（`wal_upload_stalled`，scope `wal`）。`scope`/`source` 仍为既有闭集；`000091` 的 `account_busy` 使用 `recovery`/世界，`000095` 的三个对账种类使用 `reconciliation`/世界或 `custody`/`solvency`。迁移均登记为 `breaking` |
+| `operations_alert_signals` 的 kind / scope / source / identity 闭集 | 迁移 `000005`/`000015`/`000020` 建立，`000085` 扩展为 26 个 kind、9 个 source，`000091` 再扩展为 29 个 kind、11 个 source，`000095` 再扩展为 32 个 kind、12 个 source（新增 `reconciliation` 来源与 `custody_drift`/`solvency_shortfall`/`reconciliation_stale`），`000099` 再新增 `recovery_payment_mail_unsent`（33 个 kind，来源/范围仍为 `recovery`/`auction`），`000101` 再新增 `mail_sent_page_limit_approaching`、`forum_topic_page_limit_approaching` 与 `season_obligations_pending`（36 个 kind；来源/范围为 `mail`/`mail`、`forum`/`forum`、`lifecycle`/`isekai`），`000104` 再新增 `restore_drill_overdue`（37 个 kind；来源/范围均为 `backup`，只由 `alert report --restore-drill-dir` 写入，判定见[apps/auction-cli/README.md#主机侧运维告警报告](../../apps/auction-cli/README.md#主机侧运维告警报告)），`000110` 再新增 `fulfillment_collection_overdue`（38 个 kind；来源/范围为 `fulfillment`/`auction`，并把 `reconciliation` 补进 scope 闭集），`000116` 再新增 `settlement_return_pending`、`settlement_return_quarantined` 与 `settlement_return_take_unknown`（41 个 kind，来源均沿用 `fulfillment`，前两项 scope 为 `auction`，最后一项把九种 Take 结果未知原因补进 scope 闭集）：Worker 扫描的 `process`、`delivery`、`fulfillment`、`recovery`、`mail`、`credential`、`lifecycle`、`forum`、`notification`，以及主机侧 `auction-cli alert report` 报告的 `backup`（`disk_capacity_low`/`backup_failed`/`restore_drill_overdue`，scope `backup`）与 `wal`（`wal_upload_stalled`，scope `wal`）。`000091` 的 `account_busy` 使用 `recovery`/世界，`000095` 的三个对账种类使用 `reconciliation`/世界或 `custody`/`solvency`。迁移均登记为 `breaking` |
 | `auction_forum_sync` 的远端页数观察 | 迁移 `000101` 增加 `remote_page_count`、`remote_page_count_observed_at` 与 `remote_page_limit`。只由论坛主题扫描写入，独立于业务 `updated_at`；仅统计可扫描场次（`preview`/`live`/`final`/`settling`，或仍待 terminal refresh 的终态）且观察不超过 7 天的行 |
 | `service_heartbeats` | 三角色进程心跳（TTL 30 秒），是唯一被标记为“待决定是否短期保留”的数据族；Worker 的 `details` 声明 `forum_sync_enabled`、`settlement_return_recheck_worlds`（能只读核验结算退件的世界，未启用 MoogleMail 时为空，Admin 退件详情据此显示“核验能力不可用”）与 `settlement_return_take_worlds`（能以持久数据库凭据身份执行结算退件 Take 的世界，只配置 Cookie 或未启用 MoogleMail 时为空，Admin 退件详情据此显示“领回能力不可用”；每次发布心跳时按当前凭据重新计算，数据库凭据在运行中失效或邮件运行 owner 被撤销后，下一次心跳不再声明该世界）；最近一次未停止的声明在过期后一个 TTL 内仍算可用，口径见[docs/contracts/routes.md#admin-api](routes.md#admin-api)；`audit_failure_count` 在发布进程为 legacy/shadow 时是全部审计失败累计，classified 时仅为阻断就绪的 permanent + unknown 累计，成功写入不清零、重启归零；结构不变，完整分类计数在进程指标中保留，见[ops/config/README.md#就绪策略](../../ops/config/README.md#就绪策略) |
 | `audit_records` | 追加式审计：操作者类型（public_user/admin/worker/system）、动作、实体、结果、来源（public/admin/worker/system/cli）与安全元数据；触发器禁止修改与删除 |
@@ -511,17 +513,14 @@ Worker 心跳的 `details.worker_cold_config` 为 `{"version":1,"sha256":"<64 �
 - **只追加事实**：出价、代理转换、黑名单历史、论坛身份历史（迁移 `000143`）、审计、发送/收取尝试及 Sent 绑定、COD 退回计数、历史核对证明、场次与 lot 结算结果、补偿账本及冲正由触发器拒绝 UPDATE/DELETE，运行账号在权限层同样只有 `INSERT`（见[数据库账号与权限](#数据库账号与权限)）。资金账户仅冻结 `accounting_mode`/`policy_version`，其他运行状态可变；改名的原始名称证据保留，但撤销会更新 `user_renames.reverted_at`。
 - **租约与 fencing**：Worker 领取的工作项（拍卖调度、结算、履约、投递、恢复、邮件轮询、论坛同步、私信、告警）都有 `lease_token`/`lease_expires_at` 与单调递增的 fencing 版本；租约过期可被重新领取，处于“发送中”的外部写入在结果未知时转为人工对账，绝不自动重发。
 - **事务**：竞价、关键生命周期等命令使用 Serializable 隔离，序列化失败（40001）与死锁（40P01）由 owner 有界重试；同一幂等命令 ID 使用共用事务级 advisory lock 协调。运行期 claim、进度及部分账本写入也使用默认隔离事务，以行锁、租约/fencing、唯一约束等保障各自不变量，并非所有写入都是 Serializable。
-- **失败诊断**：SQL 通用失败在原错误变体中附加 SQLSTATE 类别/代码及可用的约束名、表名，不保留驱动原文或业务值；字段可能缺失，错误文本不得决定自动重试或重发。格式与安全边界见 [crates/auction-storage/README.md#sql-错误安全上下文](../../crates/auction-storage/README.md#sql-错误安全上下文)，不改变数据库 schema 或事务契约。
+- **失败诊断**：SQL 通用失败在原错误变体中附加 SQLSTATE 类别/代码及可用的约束名、表名，不保留驱动原文或业务值；字段可能缺失，错误文本不得决定自动重试或重发。格式与安全边界见[crates/auction-storage/README.md#sql-错误安全上下文](../../crates/auction-storage/README.md#sql-错误安全上下文)，不改变数据库 schema 或事务契约。
 - **运行时独占**：Public realtime consumer、邮件 Cookie 与论坛 Cookie 的运行时 owner 使用 session advisory lock；运维工具的建库/重建使用集群级 advisory lock。
 - **唤醒**：插入新的可发送投递的事务提交后，由完成插入的进程单独执行 `public.signal_delivery_ready()`（独立自动提交的 `pg_notify('auction_delivery_ready')`），Worker 投递循环据此提前唤醒（轮询仍是兜底）。入站邮件处理器入队的回信要等入站事实与命令账本随批次提交后才满足完成门禁，因此批次决定含投递时由提交批次的进程在提交后发送同一唤醒。通知不携带任务、不代替领取，租约与 fencing 仍是唯一的领取依据；通知不能在对应投递提交前可见。
 - **CHECK 约束**：金额非负/为正、状态闭集、文本已修剪且非空、时间有序、互斥字段二选一等规则在数据库层强制，不依赖应用代码。
 
 ## 数据库账号与权限
 
-迁移 owner 与运行账号分离。owner 是应用数据库 owner，只供 `auction-cli` 的
-`db create`、`db migrate`、`db rebuild`、`backup restore` 与 `service start/restart` 使用，
-凭据固定在 owner-only 的独立敏感 TOML（`--owner-secrets`）。Public、Admin 与 Worker 共用一个
-运行账号 `auction_runtime`，角色本身在集群中预先创建，权限由迁移 `000081` 建立、`000122` 校验并由 `000131` 收紧资金来源写入面；`000143` 的入口在此基础上收口论坛身份历史与直接/继承的 DDL、序列写权限。`000131` 的入口每次执行都收回授权链各函数的执行权，`--no-privileges` 恢复后重放同样重新收口。
+迁移 owner 与运行账号分离。owner 是应用数据库 owner，只供 `auction-cli` 的 `db create`、`db migrate`、`db rebuild`、`backup restore` 与 `service start/restart` 使用，凭据固定在 owner-only 的独立敏感 TOML（`--owner-secrets`）。Public、Admin 与 Worker 共用一个运行账号 `auction_runtime`，角色本身在集群中预先创建，权限由迁移 `000081` 建立、`000122` 校验并由 `000131` 收紧资金来源写入面；`000143` 的入口在此基础上收口论坛身份历史与直接/继承的 DDL、序列写权限。`000131` 的入口每次执行都收回授权链各函数的执行权，`--no-privileges` 恢复后重放同样重新收口。
 
 | 对象面 | 运行账号权限 |
 | --- | --- |
@@ -532,16 +531,9 @@ Worker 心跳的 `details.worker_cold_config` 为 `{"version":1,"sha256":"<64 �
 | 冻结证据与登记：`settlement_pools`、`schema_migration_compatibility`、`_sqlx_migrations` | 只有 `SELECT` |
 | 序列 | 只有 `USAGE`、`SELECT`；不授予 `UPDATE`，运行账号不能 `setval`；迁移 `000143` 的入口对仍存在的直接/继承 `UPDATE` 失败关闭 |
 
-迁移 `000081` 以固定角色名授权；`auction_runtime` 不存在、可登录属性不合格、是 superuser /
-`CREATEDB` / `CREATEROLE` / `BYPASSRLS` / `REPLICATION`、拥有 `public` schema 或其对象、或可继承
-owner/superuser 时以明确错误终止，不放宽授权。`ALTER DEFAULT PRIVILEGES` 让 owner 之后新建的表
-默认只获得 `SELECT`（序列另加 `USAGE`），**新增写入面必须在对应迁移里显式 `GRANT`**，未授权即
-失败关闭。权限收紧只影响新角色，既有以 owner 运行的程序读写不变，因此登记 `compatible`。
+迁移 `000081` 以固定角色名授权；`auction_runtime` 不存在、可登录属性不合格、是 superuser / `CREATEDB` / `CREATEROLE` / `BYPASSRLS` / `REPLICATION`、拥有 `public` schema 或其对象、或可继承 owner/superuser 时以明确错误终止，不放宽授权。`ALTER DEFAULT PRIVILEGES` 让 owner 之后新建的表默认只获得 `SELECT`（序列另加 `USAGE`），**新增写入面必须在对应迁移里显式 `GRANT`**，未授权即失败关闭。权限收紧只影响新角色，既有以 owner 运行的程序读写不变，因此登记 `compatible`。
 
-公共文件的 `[database_roles] owner` 声明迁移 owner 账号名；`config check --strict` 要求三角色的
-`[database].username` 都是 `auction_runtime`、`owner` 已声明且与之不同，否则部署预检失败。
-`db migrate` 等命令还会核对 `--owner-secrets` 的同库目标与账号一致性。
-
+公共文件的 `[database_roles] owner` 声明迁移 owner 账号名；`config check --strict` 要求三角色的 `[database].username` 都是 `auction_runtime`、`owner` 已声明且与之不同，否则部署预检失败。`db migrate` 等命令还会核对 `--owner-secrets` 的同库目标与账号一致性。
 
 寄售授权在 `public.apply_auction_runtime_privileges()` 的撤权、统一授予 `SELECT` 后重建。五张寄售事实表另授 `INSERT`，触发器拒绝 UPDATE、DELETE 和 TRUNCATE。五张投影中只有许可单例不授 `INSERT`，所有新表均不授 DELETE、TRUNCATE 或整表 UPDATE。
 
@@ -560,8 +552,15 @@ owner/superuser 时以明确错误终止，不放宽授权。`ALTER DEFAULT PRIV
 | `consignment_reservation_secrets` | 密文、nonce、密钥标识、指纹、`updated_at`、`retired_at` |
 | `consignment_equipment_claims` | `revision`、`reservation_id`、`position_id`、`changed_at`、`last_fact_id` |
 | `consignment_custody_positions` | `state`、`version`、`current_generation`、`updated_at` |
+| `consignment_refusal_cycles` | `state`、`closed_at`、`close_reason` |
+| `consignment_sanctions` | `state`、`version` |
+| `consignment_account_work` | `state`、`version` |
+| `consignment_cash_return_blocks` | `state`、`cleared_by`、`cleared_at` |
+| `consignment_funded_sales` | `disposition`、`version` |
+| `consignment_right_notice_outbox` | `claim_token`、`claim_fence`、`lease_expires_at`、`sealed_payload`、`nonce`、`encryption_key_id` |
+| `consignment_order_rechecks` | `claim_token`、`claim_fence`、`lease_expires_at`、`pending_dispatch_attempts`、`pending_take_works` |
 
-迁移 `000134` 新增的其余 21 张表（`000135` 的三张合同表、`000136` 的事实表与 `000137` 的 18 张表同样如此，`000137` 仅 `consignment_right_notice_outbox` 另有租约三列与密文三列的列级 `UPDATE`，见[寄售损失、受限权利与通知](#寄售损失受限权利与通知迁移-000137)；`000136` 的五张投影表另有列级 `UPDATE`，见上文）都是只追加事实，运行账号只有 `SELECT`、`INSERT`；全部新表都没有 `DELETE`、`TRUNCATE`、整表 `UPDATE`、`REFERENCES` 或 `TRIGGER`。授权入口每次执行都会先收回自身与前驱 `apply_auction_runtime_privileges_000132()` 的 PUBLIC/非 owner `EXECUTE`，再继承 000132 的守卫并重授 000134 的矩阵。
+迁移 `000134` 新增的其余 21 张表、`000135` 的 3 张合同表、`000136` 的 18 张事实表与 `000137` 的其余 22 张事实表都是只追加事实，运行账号只有 `SELECT`、`INSERT`；全部寄售新表都没有 `DELETE`、`TRUNCATE`、整表 `UPDATE`、`REFERENCES` 或 `TRIGGER`。授权入口每次执行都会先收回自身与前驱函数的 PUBLIC/非 owner `EXECUTE`，再继承前驱守卫并重授当前权限矩阵。
 
 ## 变更规则
 
@@ -586,17 +585,9 @@ owner/superuser 时以明确错误终止，不放宽授权。`ALTER DEFAULT PRIV
 
 迁移 `000076` 纯新增 `runtime_switch_events`，登记 `compatible`：旧程序不读取该表，既有业务约束、审计闭集与冻结事实不变。表的 UPDATE、DELETE、TRUNCATE 都被触发器拒绝，数据族为 `schema_and_configuration`，永久保留且不授权清理。
 
-迁移 `000077` 只新增五个历史 SLI 索引，登记 `compatible`：旧程序只读写既有表，索引不改变查询结果、约束或写入语义；索引候选入口见 [SLI 只读查询](#sli-只读查询)。
+迁移 `000077` 只新增五个历史 SLI 索引，登记 `compatible`：旧程序只读写既有表，索引不改变查询结果、约束或写入语义；索引候选入口见[SLI 只读查询](#sli-只读查询)。
 
-表按非零 command_id 保存版本 1 的 32 字节请求摘要、名称、递增 revision、
-expected_revision、set/clear/expire、布尔或枚举值、UTC 期限、操作者、入口、
-原因、审计关联及固定结果；每名称 revision 唯一，同一设置最多追加一次 expire。
-数据库对名称只检查 1–64 字节及 snake_case，应用写入使用 Rust 闭集。
-已知名称增加 Worker 专用 bool `metrics_sli_snapshot_enabled` 与
-`mooglemail_poll_isolation_enabled`，以及三角色 bool
-`metrics_reject_forwarded_requests`；原审计模式和 Public/Admin 的
-`readiness_cache_enabled` 保持。
-新名称复用解析、摘要、最新事实、到期和审计，不新增迁移。
+表按非零 `command_id` 保存版本 1 的 32 字节请求摘要、名称、递增 `revision`、`expected_revision`、`set`/`clear`/`expire`、布尔或枚举值、UTC 期限、操作者、入口、原因、审计关联及固定结果；每名称 `revision` 唯一，同一设置最多追加一次 `expire`。数据库对名称只检查 1–64 字节及 snake_case，应用写入使用 Rust 闭集。已知名称增加 Worker 专用 bool `metrics_sli_snapshot_enabled` 与 `mooglemail_poll_isolation_enabled`，以及三角色 bool `metrics_reject_forwarded_requests`；原审计模式和 Public/Admin 的 `readiness_cache_enabled` 保持。新名称复用解析、摘要、最新事实、到期和审计，不新增迁移。
 
 读取先取每名称最新事实，再判断该 set 的期限。未设置、clear、expire 或最新 set 已过期均回落本角色启动时的 TOML 基线，绝不从更早事实恢复覆盖。未知名称在值解码之前忽略；已知名称的类型、枚举或结果投影损坏则拒绝整次刷新，保留原成功快照。新增名称须保持旧程序忽略规则；扩展已知名称的取值须另行评估跨版本兼容，不能默认兼容。
 
@@ -604,242 +595,87 @@ expected_revision、set/clear/expire、布尔或枚举值、UTC 期限、操作�
 
 三角色的读取周期、单次预算与失败时的快照语义见[ops/config/README.md#数据库运行时开关](../../ops/config/README.md#数据库运行时开关)；读取成功时原子替换完整不可变快照。期限来自数据库时间，进程用查询开始时刻和单调时钟保守推算，不因传输延迟延长期限。Worker 每周期对最新且已到期 set 追加 expire，其命令 UUID 由原 set UUID 与固定 `runtime-switch-expire-v1` 派生；竞争时重新读取，结果未知保持原身份。实际回落不等待 expire 追加成功，原 set 的期限已是持久证据。
 
-此缓存只选择已经就绪且正确的运行路径，不决定金额、资格、幂等、锁、会话或
-审计写入。运行时模式只改变审计分类累计的投影，不清零计数；HTTP 缓存绑定
-策略版本及期限状态，旧版本在途检查不得作为新版本缓存或返回成功。
-指标转发拒绝只允许命令层在线收紧，放宽须修改部署配置并重启；
-直接写库绕过命令不在该开关的威胁模型内。操作步骤见
-[ops/README.md#运行时开关](../../ops/README.md#运行时开关)。
+此缓存只选择已经就绪且正确的运行路径，不决定金额、资格、幂等、锁、会话或审计写入。运行时模式只改变审计分类累计的投影，不清零计数；HTTP 缓存绑定策略版本及期限状态，旧版本在途检查不得作为新版本缓存或返回成功。指标转发拒绝只允许命令层在线收紧，放宽须修改部署配置并重启；直接写库绕过命令不在该开关的威胁模型内。操作步骤见[ops/README.md#运行时开关](../../ops/README.md#运行时开关)。
 
 ## 连接档位与事务观测
 
-连接分档不改变表、迁移、隔离级别、锁序、命令身份、追加审计或持久事件。
-三服务共享各自物理池，长期 owner 包含在上限内：Public 为 1；
-Worker 最坏为邮件所有权、论坛所有权与投递 LISTEN 共 3；Admin 为 0。
-LISTEN 仅唤醒，持久任务、租约与游标仍是状态来源，不建立第二套状态机。
+连接分档不改变表、迁移、隔离级别、锁序、命令身份、追加审计或持久事件。三服务共享各自物理池，长期 owner 包含在上限内：Public 为 1；Worker 最坏为邮件所有权、论坛所有权与投递 LISTEN 共 3；Admin 为 0。LISTEN 仅唤醒，持久任务、租约与游标仍是状态来源，不建立第二套状态机。
 
-连接模式、超时字段与启用前置条件由
-[ops/config/README.md#数据库连接分档](../../ops/config/README.md#数据库连接分档)拥有。
-默认 profiled、服务超时关闭；维护档不继承服务短超时，保留 owner 局部限界。
-会话参数修改需重启；事务 `SET LOCAL` 只覆盖该事务，结束后恢复会话值。
-`diagnose_relation` 的 250ms 限界与原回滚路径保持不变。
+连接模式、超时字段与启用前置条件由[ops/config/README.md#数据库连接分档](../../ops/config/README.md#数据库连接分档)拥有。默认 profiled、服务超时关闭；维护档不继承服务短超时，保留 owner 局部限界。会话参数修改需重启；事务 `SET LOCAL` 只覆盖该事务，结束后恢复会话值。`diagnose_relation` 的 250ms 限界与原回滚路径保持不变。
 
-数据库指标仅为附加观测，完整名称、闭集标签与桶见
-[crates/auction-observability/README.md#数据库事务与连接观测](../../crates/auction-observability/README.md#数据库事务与连接观测)。
-一个事务操作包含原有内部重试，每次实际 BEGIN 获取阶段计一个尝试；
-竞价与结算 runner 的操作只覆盖事务尝试本身，提交后的补号、标记事件处理与 delivery 唤醒在
-观测窗口外按原顺序执行，不计入该操作的尝试，也不改写已归属的阶段；
-同一尝试的 `40001` 与 `40P01` 在映射前区分，重复映射不重复计数。
-只有实际进入下一次尝试才计 retry，只有 owner 确认预算耗尽才计 exhausted。
-现金 fence 冲突耗尽后返回的 `Faulted` 与资金的 `RolledBack(SerializationConflict)`
-即使以 Ok 返回，也在原终止分支计耗尽。单次 Read Committed 领取不新增重试。
+数据库指标仅为附加观测，完整名称、闭集标签与桶见[crates/auction-observability/README.md#数据库事务与连接观测](../../crates/auction-observability/README.md#数据库事务与连接观测)。一个事务操作包含原有内部重试，每次实际 BEGIN 获取阶段计一个尝试；竞价与结算 runner 的操作只覆盖事务尝试本身，提交后的补号、标记事件处理与 delivery 唤醒在观测窗口外按原顺序执行，不计入该操作的尝试，也不改写已归属的阶段；同一尝试的 `40001` 与 `40P01` 在映射前区分，重复映射不重复计数。只有实际进入下一次尝试才计 retry，只有 owner 确认预算耗尽才计 exhausted。现金 fence 冲突耗尽后返回的 `Faulted` 与资金的 `RolledBack(SerializationConflict)` 即使以 Ok 返回，也在原终止分支计耗尽。单次 Read Committed 领取不新增重试。
 
-原最多三次尝试与全部错误返回保持不变；确认重跑前的等待改为带抖动退避
-（窗口 6ms 起、每次翻倍、24ms 封顶，取窗口一半加一半均匀抖动），
-使同时冲突的事务不再同步重试，尝试次数与重试白名单不变。
-超时、锁等待失败、连接中断和未知 COMMIT 不扩大自动重试白名单；
-数据库错误不能证明外部请求未执行，结果未知仍按原命令核对，不自动重发。
-Final 标签只来自本次事务已读权威快照；取快照前失败保留 unknown，
-不能据此宣称 Final 零耗尽。实时序号分配点明确失败才标记 realtime_sequence；
-COMMIT 报告的 SSI 冲突不推测为序号热点。
-
+原最多三次尝试与全部错误返回保持不变；确认重跑前的等待改为带抖动退避（窗口 6ms 起、每次翻倍、24ms 封顶，取窗口一半加一半均匀抖动），使同时冲突的事务不再同步重试，尝试次数与重试白名单不变。超时、锁等待失败、连接中断和未知 COMMIT 不扩大自动重试白名单；数据库错误不能证明外部请求未执行，结果未知仍按原命令核对，不自动重发。Final 标签只来自本次事务已读权威快照；取快照前失败保留 unknown，不能据此宣称 Final 零耗尽。实时序号分配点明确失败才标记 realtime_sequence；COMMIT 报告的 SSI 冲突不推测为序号热点。
 
 ## 价格历史读路径
 
-`crates/auction-storage/src/database/public/price_history/` 是公开成交价格历史 SQL 的唯一 owner；
-应用端口为 `PublicPriceHistoryReader`，HTTP 只映射 DTO。可见集合固定为
-`a.status = 'settled'`、`l.status = 'sold'`、`l.leader_user_id IS NOT NULL` 且 lot 与场次
-结算记录同时存在的 lot；游标页按 `l.effective_end_at DESC, a.sequence DESC, l.lot_number, l.id`
-取顶部若干行，编号页在同一快照内返回完整总数、最低/最高价与中位价。
+`crates/auction-storage/src/database/public/price_history/` 是公开成交价格历史 SQL 的唯一 owner；应用端口为 `PublicPriceHistoryReader`，HTTP 只映射 DTO。可见集合固定为 `a.status = 'settled'`、`l.status = 'sold'`、`l.leader_user_id IS NOT NULL` 且 lot 与场次结算记录同时存在的 lot；游标页按 `l.effective_end_at DESC, a.sequence DESC, l.lot_number, l.id` 取顶部若干行，编号页在同一快照内返回完整总数、最低/最高价与中位价。
 
-迁移 `000084` 只新增普通索引 `lots_sold_history_effective_end_idx`
-（`(effective_end_at DESC, id)`，`INCLUDE (auction_id, current_price, lot_number)`，
-谓词 `status = 'sold' AND leader_user_id IS NOT NULL`），登记 `compatible`：
-它只提供候选入口，不改变可见集合、排序、统计、金额、资格、锁序、审计或事件。
+迁移 `000084` 只新增普通索引 `lots_sold_history_effective_end_idx`（`(effective_end_at DESC, id)`，`INCLUDE (auction_id, current_price, lot_number)`，谓词 `status = 'sold' AND leader_user_id IS NOT NULL`），登记 `compatible`：它只提供候选入口，不改变可见集合、排序、统计、金额、资格、锁序、审计或事件。
 
-索引只把游标页从“顺序扫描并排序全部已成交 lot”改为候选入口（`perf_price_history_index_and_plans`
-在 1 万条成交 lot、统计信息由表 owner 收集的前提下实测：首屏 0.6ms、无索引 29ms）；编号页必须覆盖全部匹配行才能给出
-总数与中位价，价格区间过滤的搜索键也不是截止时间，两者不受该索引影响。为价格区间再加
-`current_price` 前导索引只会增加写入成本，不采用；把装备/买家/卖家连接改写为 `EXISTS` 半连接的
-方案在带名称或卖家过滤时反而更慢，同样不采用，保留原连接顺序与共享的
-`price_history_scope_sql!` 定义，两条分页路径继续使用同一份可见集合条件。
+索引只把游标页从“顺序扫描并排序全部已成交 lot”改为候选入口（`perf_price_history_index_and_plans` 在 1 万条成交 lot、统计信息由表 owner 收集的前提下实测：首屏 0.6ms、无索引 29ms）；编号页必须覆盖全部匹配行才能给出总数与中位价，价格区间过滤的搜索键也不是截止时间，两者不受该索引影响。为价格区间再加 `current_price` 前导索引只会增加写入成本，不采用；把装备/买家/卖家连接改写为 `EXISTS` 半连接的方案在带名称或卖家过滤时反而更慢，同样不采用，保留原连接顺序与共享的 `price_history_scope_sql!` 定义，两条分页路径继续使用同一份可见集合条件。
 
 ## 竞价日志读路径
 
-`crates/auction-storage/src/database/public/bid_log/` 是 Public 竞价日志 SQL 的唯一 owner；应用端口为
-`PublicBidLogReader`，HTTP 只映射 DTO。查询先在子查询内按
-`created_at DESC, lot_id DESC, accepted_state_version DESC, fact_index DESC, id DESC` 排序分页，再对本页
-每条新建代理命令的第 1 条事实聚合同一命令里 `exhausted`/`ranked_below` 的转换，得到代理对代理竞争中
-落败的授权（出价人与落败时上限）；聚合恒返回一行，多于一份时失败关闭。总数与游标只数出价事实。
+`crates/auction-storage/src/database/public/bid_log/` 是 Public 竞价日志 SQL 的唯一 owner；应用端口为 `PublicBidLogReader`，HTTP 只映射 DTO。查询先在子查询内按 `created_at DESC, lot_id DESC, accepted_state_version DESC, fact_index DESC, id DESC` 排序分页，再对本页每条新建代理命令的第 1 条事实聚合同一命令里 `exhausted`/`ranked_below` 的转换，得到代理对代理竞争中落败的授权（出价人与落败时上限）；聚合恒返回一行，多于一份时失败关闭。总数与游标只数出价事实。
 
-迁移 `000109` 只新增部分索引 `bid_proxy_transitions_ranked_below_origin_idx`
-（`bid_proxy_authorization_transitions (origin_command_id)`，谓词
-`transition_kind = 'exhausted' AND reason = 'ranked_below'`），登记 `compatible`：逐行查找由顺序扫描
-只追加的转换表变为一次索引探测，请求代价只随页大小增长；不改变可见集合、排序、分页、金额、
-转换写入、锁序、审计或事件。
+迁移 `000109` 只新增部分索引 `bid_proxy_transitions_ranked_below_origin_idx`（`bid_proxy_authorization_transitions (origin_command_id)`，谓词 `transition_kind = 'exhausted' AND reason = 'ranked_below'`），登记 `compatible`：逐行查找由顺序扫描只追加的转换表变为一次索引探测，请求代价只随页大小增长；不改变可见集合、排序、分页、金额、转换写入、锁序、审计或事件。
 
-迁移 `000110`（整体登记 `breaking`，原因是告警闭集扩展）另为履约水位建立活动入口：
-`settlement_obligation_fulfillments.dormant` 标记从未激活的或有义务（只有买方退款可以是
-`contingent`）的履约，部分索引 `settlement_obligation_fulfillments_open_idx`
-（`settlement_obligation_fulfillments (obligation_id)`，谓词 `execution_state <> 'satisfied' AND NOT
-dormant`）与 `settlement_obligations_blocked_idx`（`settlement_obligations (id)`，谓词
-`business_state = 'blocked'`）。告警扫描与 Admin 看板的履约水位
-（`crates/auction-storage/src/database/operations/alert/snapshot/reads/fulfillment.rs`）的入口只读这
-两个索引：活动履约，以及缺少履约行的 `blocked` 义务；入口条件与索引谓词逐字一致，不再联表义务预筛
-业务状态（分类时按义务状态判定，多收进来的 `contingent` 未终结履约不满足任何计数条件）。已满足的
-历史与从未激活的或有退款不进入入口，入口规模只随活动集合变化，不随成交 lot 增长。活动集合收成数组
-后按主键联表，分类只算一次，计数与长期未领取清单读同一份结果。告警读侧口径切换的履约终态配对计数
-（`crates/auction-storage/src/database/operations/alert/snapshot/disposition.rs`）同样只从
-`execution_state = 'failed'` 的活动履约出发、不联表义务，不再扫描全部义务。索引与标记只提供候选
-入口，不改变计数口径、金额、状态迁移、锁序、审计或事件；入口与全表读法的逐列等价由
-`crates/auction-storage/tests/postgres/alert_entry_equivalence.rs` 验证，执行计划基准见
-`crates/auction-storage/tests/postgres/alert_plans.rs`。
+迁移 `000110`（整体登记 `breaking`，原因是告警闭集扩展）另为履约水位建立活动入口：`settlement_obligation_fulfillments.dormant` 标记从未激活的或有义务（只有买方退款可以是 `contingent`）的履约，部分索引 `settlement_obligation_fulfillments_open_idx`（`settlement_obligation_fulfillments (obligation_id)`，谓词 `execution_state <> 'satisfied' AND NOT dormant`）与 `settlement_obligations_blocked_idx`（`settlement_obligations (id)`，谓词 `business_state = 'blocked'`）。告警扫描与 Admin 看板的履约水位（`crates/auction-storage/src/database/operations/alert/snapshot/reads/fulfillment.rs`）的入口只读这两个索引：活动履约，以及缺少履约行的 `blocked` 义务；入口条件与索引谓词逐字一致，不再联表义务预筛业务状态（分类时按义务状态判定，多收进来的 `contingent` 未终结履约不满足任何计数条件）。已满足的历史与从未激活的或有退款不进入入口，入口规模只随活动集合变化，不随成交 lot 增长。活动集合收成数组后按主键联表，分类只算一次，计数与长期未领取清单读同一份结果。告警读侧口径切换的履约终态配对计数（`crates/auction-storage/src/database/operations/alert/snapshot/disposition.rs`）同样只从 `execution_state = 'failed'` 的活动履约出发、不联表义务，不再扫描全部义务。索引与标记只提供候选入口，不改变计数口径、金额、状态迁移、锁序、审计或事件；入口与全表读法的逐列等价由 `crates/auction-storage/tests/postgres/alert_entry_equivalence.rs` 验证，执行计划基准见 `crates/auction-storage/tests/postgres/alert_plans.rs`。
 
-`dormant` 的维护：结算写入义务时或有义务的履约置真；recovery 确认 `equipment_recovered` 激活买方
-退款、装备损失把仍是 `contingent` 的退款履约直接收口为 `failed`（线下补偿）时同事务置假。表约束
-`settlement_obligation_fulfillments_dormant_check` 只允许标记留在初始 `pending`（无投递、无领取）的
-行上；延迟约束触发器 `settlement_obligations_dormant_consistent` 与
-`settlement_obligation_fulfillments_dormant_consistent`（函数
-`validate_settlement_fulfillment_dormant()`）在提交时拒绝“义务已离开 `contingent` 而履约仍带标记”
-或“带标记的履约不属于 `contingent` 义务”，漏清标记的写入失败关闭，已激活的退款不会从入口与计数中
-消失。迁移按同一谓词回填既有行（`contingent` 义务的初始 `pending` 履约），只写标记、不改执行状态、
-状态版本或更新时间。维护成本：未满足履约的领取与延期会改写既有 claim/lease 索引列，属于非 HOT
-更新，每次都要同时维护活动入口索引；或有退款在激活前不在索引里，义务在 `blocked` 与 `ready` 之间
-迁移时同时维护 blocked 入口索引。
+`dormant` 的维护：结算写入义务时或有义务的履约置真；recovery 确认 `equipment_recovered` 激活买方退款、装备损失把仍是 `contingent` 的退款履约直接收口为 `failed`（线下补偿）时同事务置假。表约束 `settlement_obligation_fulfillments_dormant_check` 只允许标记留在初始 `pending`（无投递、无领取）的行上；延迟约束触发器 `settlement_obligations_dormant_consistent` 与 `settlement_obligation_fulfillments_dormant_consistent`（函数 `validate_settlement_fulfillment_dormant()`）在提交时拒绝“义务已离开 `contingent` 而履约仍带标记”或“带标记的履约不属于 `contingent` 义务”，漏清标记的写入失败关闭，已激活的退款不会从入口与计数中消失。迁移按同一谓词回填既有行（`contingent` 义务的初始 `pending` 履约），只写标记、不改执行状态、状态版本或更新时间。维护成本：未满足履约的领取与延期会改写既有 claim/lease 索引列，属于非 HOT 更新，每次都要同时维护活动入口索引；或有退款在激活前不在索引里，义务在 `blocked` 与 `ready` 之间迁移时同时维护 blocked 入口索引。
 
-迁移 `000087` 只新增四个投递 Admin 检索候选索引，登记 `compatible`：
-`deliveries_admin_recipient_idx`（`lower(recipient)` 前导）、
-`deliveries_admin_template_idx`（模板前导，部分索引）、
-`deliveries_admin_origin_id_idx`（结算来源 `origin_id` 前导，仅两种结算 origin）、
-`deliveries_admin_category_idx`（不可变函数 `public.delivery_send_category(origin_kind, payload)`
-前导）。世界筛选复用 `deliveries_mailbox_sweep_order` 的 `COALESCE(payload_world,'main')`
-前导。索引只提供候选入口：筛选语义、计数、排序、分页上限与安全投影仍由
-`crates/auction-storage/src/database/delivery/admin/reads.rs` 与应用层校验决定，不改变金额、
-状态迁移、租约、审计、事件、冻结载荷或发送节奏。
+迁移 `000087` 只新增四个投递 Admin 检索候选索引，登记 `compatible`：`deliveries_admin_recipient_idx`（`lower(recipient)` 前导）、`deliveries_admin_template_idx`（模板前导，部分索引）、`deliveries_admin_origin_id_idx`（结算来源 `origin_id` 前导，仅两种结算 origin）、`deliveries_admin_category_idx`（不可变函数 `public.delivery_send_category(origin_kind, payload)` 前导）。世界筛选复用 `deliveries_mailbox_sweep_order` 的 `COALESCE(payload_world,'main')` 前导。索引只提供候选入口：筛选语义、计数、排序、分页上限与安全投影仍由 `crates/auction-storage/src/database/delivery/admin/reads.rs` 与应用层校验决定，不改变金额、状态迁移、租约、审计、事件、冻结载荷或发送节奏。
 
-迁移 `000102` 只新增 `operations_alert_webhook_deliveries` 表、`operations_alert_signals.next_webhook_at`
-可空列与对应索引，并把新表加入 `auction_runtime` 的读写授权与 `apply_auction_runtime_privileges()` 的恢复授权列表，登记 `compatible`：旧程序不读取新表/新列，
-原有告警批次与 MoogleMail delivery 状态、冷却、优先级和发送路径不变；webhook 投递自身用唯一
-`command_id`、lease/fencing 与 terminal 状态保护。新列初始为 NULL；迁移只把当前活动 signal 的
-`next_webhook_at` 填为迁移时间，以便后续启用通道时扫描已有活动告警，不改变已有行的可空语义。
+迁移 `000102` 只新增 `operations_alert_webhook_deliveries` 表、`operations_alert_signals.next_webhook_at` 可空列与对应索引，并把新表加入 `auction_runtime` 的读写授权与 `apply_auction_runtime_privileges()` 的恢复授权列表，登记 `compatible`：旧程序不读取新表/新列，原有告警批次与 MoogleMail delivery 状态、冷却、优先级和发送路径不变；webhook 投递自身用唯一 `command_id`、lease/fencing 与 terminal 状态保护。新列初始为 NULL；迁移只把当前活动 signal 的 `next_webhook_at` 填为迁移时间，以便后续启用通道时扫描已有活动告警，不改变已有行的可空语义。
 
 迁移 `000103` 增加 `operations_alert_signals.webhook_generation` 与投递 `signal_generation`，并把 open 投递唯一索引改为 `(fingerprint, signal_generation)`。generation 只在 signal 从 inactive 变为 active 时递增；同一活动周期内的观察不换周期。上一周期遗留的 `manual_reconcile` 保留未知结果与审计，但不再阻断同一 fingerprint 的新事件。旧程序忽略新列，登记 `compatible`。
 
-迁移 `000094` 把 `deliveries.payload` 的三个已证明热键提升为只读生成列，并把上面
-两个此前以 `payload ->> …` 表达式为列的索引换成列形式：`deliveries_mailbox_sweep_order` 的
-前导改为 `COALESCE(payload_world,'main')`，`deliveries_admin_template_idx` 的部分谓词改为
-`payload_template IS NOT NULL`（NULL 永远不匹配等值筛选，子集语义不变）。`payload` 仍是唯一
-真相：生成列不能独立写入，`ADD COLUMN … STORED` 在停机门禁下按既有 `payload` 为历史行回填，
-不 UPDATE 任何既有列。整行证据比较（人工 Sent、装备损失、历史自寄修复）在两侧同时剔除这三列，
-使升级前写入的冻结快照继续成立。等级登记 `breaking`：新列会出现在整行 JSON 中，单独回退到
-旧程序会让这些证明失败关闭。
+迁移 `000094` 把 `deliveries.payload` 的三个已证明热键提升为只读生成列，并把上面两个此前以 `payload ->> …` 表达式为列的索引换成列形式：`deliveries_mailbox_sweep_order` 的前导改为 `COALESCE(payload_world,'main')`，`deliveries_admin_template_idx` 的部分谓词改为 `payload_template IS NOT NULL`（NULL 永远不匹配等值筛选，子集语义不变）。`payload` 仍是唯一真相：生成列不能独立写入，`ADD COLUMN … STORED` 在停机门禁下按既有 `payload` 为历史行回填，不 UPDATE 任何既有列。整行证据比较（人工 Sent、装备损失、历史自寄修复）在两侧同时剔除这三列，使升级前写入的冻结快照继续成立。等级登记 `breaking`：新列会出现在整行 JSON 中，单独回退到旧程序会让这些证明失败关闭。
 
 ## 履约进度读路径
 
-`crates/auction-storage/src/database/public/fulfillment/` 是 Public 履约进度 SQL 的唯一 owner；应用端口为
-`PublicFulfillmentReader`，闭集状态由应用层 `public_fulfillment_view`
-（`crates/auction-application/src/ports/public/fulfillment/status.rs`）判定，HTTP 只把状态映射为 wire 字符串
-（契约见[docs/contracts/routes.md#履约进度](routes.md#履约进度)）。存储只取事实，不做任何状态判定。
+`crates/auction-storage/src/database/public/fulfillment/` 是 Public 履约进度 SQL 的唯一 owner；应用端口为 `PublicFulfillmentReader`，闭集状态由应用层 `public_fulfillment_view`（`crates/auction-application/src/ports/public/fulfillment/status.rs`）判定，HTTP 只把状态映射为 wire 字符串（契约见[docs/contracts/routes.md#履约进度](routes.md#履约进度)）。存储只取事实，不做任何状态判定。
 
-一次读取在同一 `REPEATABLE READ, READ ONLY` 快照内依次取得：场次与快照读取时刻（`now()`，付款逾期按它
-判定）、可见 lot 总数、本页 lot 事实、本页 lot 的全部结算义务。可见集合固定为 `auctions.status = 'settled'`，
-可见性与竞价日志相同（`JOIN public.worlds AS w ON w.id = a.world_id AND (w.enabled OR a.status = 'settled')`），
-只含 `lots.status IN ('sold', 'unsold')`，撤拍 lot 不出现；排序 `lots.lot_number, lots.id`；lot 代码筛选与
-竞价日志共用 `public_lot_code_sql!`（`crates/auction-storage/src/database/public/lot_code.rs`），total 与本页复用
-同一条件。
+一次读取在同一 `REPEATABLE READ, READ ONLY` 快照内依次取得：场次与快照读取时刻（`now()`，付款逾期按它判定）、可见 lot 总数、本页 lot 事实、本页 lot 的全部结算义务。可见集合固定为 `auctions.status = 'settled'`，可见性与竞价日志相同（`JOIN public.worlds AS w ON w.id = a.world_id AND (w.enabled OR a.status = 'settled')`），只含 `lots.status IN ('sold', 'unsold')`，撤拍 lot 不出现；排序 `lots.lot_number, lots.id`；lot 代码筛选与竞价日志共用 `public_lot_code_sql!`（`crates/auction-storage/src/database/public/lot_code.rs`），total 与本页复用同一条件。
 
-本页事实只选判定与展示需要的列：`lots`、`equipment`、`auction_submissions.seller`（卖家名）、`users.username`
-（买家当前用户名）、`lot_settlements.end_price`（缺行即无法判定）、`settlement_equipment_losses` 是否存在、
-`settlement_recoveries` 的阶段、撤销结论、付款期限、COD 退回计数与冻结上限、阻断码（只作判定输入），以及
-人工对账投递与重挂目标是否存在；义务按 `(auction_id, lot_id, obligation_kind)` 唯一键读取
-`settlement_obligations.business_state`、履约 `execution_state` 与关联投递 `status` 原值。不读取投递、履约、
-命令与邮件标识、失败码、证明与资金字段，也不连接代理授权表。未知原值由应用层让整页失败关闭。
+本页事实只选判定与展示需要的列：`lots`、`equipment`、`auction_submissions.seller`（卖家名）、`users.username`（买家当前用户名）、`lot_settlements.end_price`（缺行即无法判定）、`settlement_equipment_losses` 是否存在、`settlement_recoveries` 的阶段、撤销结论、付款期限、COD 退回计数与冻结上限、阻断码（只作判定输入），以及人工对账投递与重挂目标是否存在；义务按 `(auction_id, lot_id, obligation_kind)` 唯一键读取 `settlement_obligations.business_state`、履约 `execution_state` 与关联投递 `status` 原值。不读取投递、履约、命令与邮件标识、失败码、证明与资金字段，也不连接代理授权表。未知原值由应用层让整页失败关闭。
 
-只读页面不新增迁移：lot 读取可利用 `lots_auction_status_idx`，义务读取可利用 `(auction_id, lot_id, obligation_kind)`
-唯一约束索引，其余连接都按主键或唯一键（未做生产规模的 EXPLAIN）；运行账号对 public schema 已有 SELECT（迁移 `000081`）。
+只读页面不新增迁移：lot 读取可利用 `lots_auction_status_idx`，义务读取可利用 `(auction_id, lot_id, obligation_kind)` 唯一约束索引，其余连接都按主键或唯一键（未做生产规模的 EXPLAIN）；运行账号对 public schema 已有 SELECT（迁移 `000081`）。
 
 ## 结算退件与偿付读路径
 
-偿付分类查询（`crates/auction-storage/src/database/operations/asset_reconciliation/queries.rs` 的
-`SOLVENCY_WORLD`）与 Admin 退件列表的总数和当前页（`crates/auction-storage/src/database/settlement/returns/reads.rs`）
-不新增索引。依据是 `--ignored` 基准 `perf_settlement_return_solvency_and_list_plans`
-（`crates/auction-storage/tests/postgres/settlement_returns/plans.rs`，经 `test-db` 出口读取生产 SQL 原文）：
-在 1 万条成交 lot 的合成历史上补齐义务 3.5 万、投递约 5.6 万、入站邮件约 5 万、退件案件 2,200（未结案 592）、
-领回 1,068 与恢复 200，统计信息由表 owner 收集，每条查询同时测自定义计划与强制通用计划（sqlx 复用预备语句后
-可能切换到通用计划）。本机实测：
+偿付分类查询（`crates/auction-storage/src/database/operations/asset_reconciliation/queries.rs` 的 `SOLVENCY_WORLD`）与 Admin 退件列表的总数和当前页（`crates/auction-storage/src/database/settlement/returns/reads.rs`）不新增索引。依据是 `--ignored` 基准 `perf_settlement_return_solvency_and_list_plans`（`crates/auction-storage/tests/postgres/settlement_returns/plans.rs`，经 `test-db` 出口读取生产 SQL 原文）：在 1 万条成交 lot 的合成历史上补齐义务 3.5 万、投递约 5.6 万、入站邮件约 5 万、退件案件 2,200（未结案 592）、领回 1,068 与恢复 200，统计信息由表 owner 收集，每条查询同时测自定义计划与强制通用计划（sqlx 复用预备语句后可能切换到通用计划）。本机实测：
 
-- 偿付（main）约 91ms、2.8 万块缓冲。主体是对全部现金义务的扫描与恢复收口子计划；退件新增的案件关联按
-  `settlement_return_cases_delivery_once`、领回按主键逐行探测，只随未满足的现金义务增长（本语料约 7 千块、10ms）。
-  `balance_before_take` 每次查询只执行一次：稳态（余额观察晚于全部领回证明）只顺序读领回表（27 块、0.15ms）；
-  领回证明晚于余额观察的窗口内另顺序读一次履约表（约 500 块、5ms）。为 `proven_at` 加 `credits > 0` 部分索引
-  只把稳态的 27 块降为 4 块；比较值是运行期参数，规划器按默认选择率估计，窗口内的连接方式不变，因此不采用。
-- Admin 列表默认首页（只看未结案）4ms，全部案件首页 2ms，第 41 页（偏移 2000）51ms，总数 3–11ms；通用计划
-  退化为“扫描案件 + 主键探测 + top-N 排序”，最慢 29ms。排序键在入站邮件上，案件表的索引提供不了这个顺序；
-  代价只随案件数增长，而案件数受退件邮件数约束。
+- 偿付（main）约 91ms、2.8 万块缓冲。主体是对全部现金义务的扫描与恢复收口子计划；退件新增的案件关联按 `settlement_return_cases_delivery_once`、领回按主键逐行探测，只随未满足的现金义务增长（本语料约 7 千块、10ms）。`balance_before_take` 每次查询只执行一次：稳态（余额观察晚于全部领回证明）只顺序读领回表（27 块、0.15ms）；领回证明晚于余额观察的窗口内另顺序读一次履约表（约 500 块、5ms）。为 `proven_at` 加 `credits > 0` 部分索引只把稳态的 27 块降为 4 块；比较值是运行期参数，规划器按默认选择率估计，窗口内的连接方式不变，因此不采用。
+- Admin 列表默认首页（只看未结案）4ms，全部案件首页 2ms，第 41 页（偏移 2000）51ms，总数 3–11ms；通用计划退化为“扫描案件 + 主键探测 + top-N 排序”，最慢 29ms。排序键在入站邮件上，案件表的索引提供不了这个顺序；代价只随案件数增长，而案件数受退件邮件数约束。
 
 ## 并发形状与唤醒
 
-- **序号热点**：竞价事件不再在出价事务内递增共享的 `realtime_streams` 行，而是与事实同事务写入
-  待定事件（`stream_sequence` 为 NULL），提交后按 `(created_at, state_version, origin_fact_index,
-  event_id)` 补号。连续性、可见性与回放契约由[docs/contracts/realtime.md](realtime.md)拥有。
-- **投递唤醒**：迁移 `000093` 删除 `delivery_ready_after_insert` 触发器与 `notify_delivery_ready`，
-  改由完成投递插入的进程在提交后单独调用 `signal_delivery_ready()`。提交不再持有 NOTIFY 全局锁；
-  通知失败或进程在发送前崩溃由 Worker 轮询兜底，通知仍只表示“已有提交的待发送投递”。
-- **读与出价共享连接池**：匿名读与出价共用物理池，读并发必须受限，否则价格历史等扫描会拖慢
-  出价事务；匿名读限流、并发上限与连接分档的取值由[ops/config/README.md#public--admin](../../ops/config/README.md#public--admin)
-  与[ops/config/README.md#数据库连接分档](../../ops/config/README.md#数据库连接分档)决定。
+- **序号热点**：竞价事件不再在出价事务内递增共享的 `realtime_streams` 行，而是与事实同事务写入待定事件（`stream_sequence` 为 NULL），提交后按 `(created_at, state_version, origin_fact_index, event_id)` 补号。连续性、可见性与回放契约由[docs/contracts/realtime.md](realtime.md)拥有。
+- **投递唤醒**：迁移 `000093` 删除 `delivery_ready_after_insert` 触发器与 `notify_delivery_ready`，改由完成投递插入的进程在提交后单独调用 `signal_delivery_ready()`。提交不再持有 NOTIFY 全局锁；通知失败或进程在发送前崩溃由 Worker 轮询兜底，通知仍只表示“已有提交的待发送投递”。
+- **读与出价共享连接池**：匿名读与出价共用物理池，读并发必须受限，否则价格历史等扫描会拖慢出价事务；匿名读限流、并发上限与连接分档的取值由[ops/config/README.md#public--admin](../../ops/config/README.md#public--admin)与[ops/config/README.md#数据库连接分档](../../ops/config/README.md#数据库连接分档)决定。
 
-设计比较用的 `--ignored` 性能测试保留在 `auction-storage`（`cargo test -p auction-storage
---features test-db --test postgres -- --ignored perf`），默认门禁不运行；其结果是合成语料上的
-对照测量，不是生产基线。
+设计比较用的 `--ignored` 性能测试保留在 `auction-storage`（`cargo test --locked -p auction-storage --features test-db --test postgres -- --ignored perf`），默认门禁不运行；其结果是合成语料上的对照测量，不是生产基线。
 
 ### 跨 lot 的 Serializable 误报
 
-出价事务的真实形状（命令账本 → 锁内快照 → 资格 → 竞价事实 → 实时事件 → lot 更新 → 审计）
-在 Final 阶段并发出价时仍会被 40001 中止。逐语句隔离测量表明，主导项不是追加表，而是同一
-`lots` 页上互不相交的行更新：每笔更新前都要读自己那一行，页级谓词锁与同页写入形成双向 rw
-反依赖；场次通常只有数行到数十行，必然同页，`vacuum`、索引与锁序都不改变这一点。旧实现的
-`enforce_bid_fact_sequence()` 范围扫描与命令账本的锁定未命中会额外叠加同类谓词锁。
+出价事务的真实形状（命令账本 → 锁内快照 → 资格 → 竞价事实 → 实时事件 → lot 更新 → 审计）在 Final 阶段并发出价时仍会被 40001 中止。逐语句隔离测量表明，主导项不是追加表，而是同一 `lots` 页上互不相交的行更新：每笔更新前都要读自己那一行，页级谓词锁与同页写入形成双向 rw 反依赖；场次通常只有数行到数十行，必然同页，`vacuum`、索引与锁序都不改变这一点。旧实现的 `enforce_bid_fact_sequence()` 范围扫描与命令账本的锁定未命中会额外叠加同类谓词锁。
 
-迁移 `000090` 因此把事实连续性计数提升为 `auction_commands.last_bid_fact_index`
-（触发器只读写本事务自己的命令行，连续性仍由数据库强制），并让 lot 创建事务直接写入
-`lot_watch_leadership`；命令账本改为非锁定读取 + INSERT 仲裁，只有并发同 ID 已提交时才
-锁定读取并要求调用方按账本结果重放。
+迁移 `000090` 因此把事实连续性计数提升为 `auction_commands.last_bid_fact_index`（触发器只读写本事务自己的命令行，连续性仍由数据库强制），并让 lot 创建事务直接写入 `lot_watch_leadership`；命令账本改为非锁定读取 + INSERT 仲裁，只有并发同 ID 已提交时才锁定读取并要求调用方按账本结果重放。
 
-剩余的多表重叠来自被超提醒与自动标记：出价事务内写 `lot_watches`、`lot_watch_leadership`、
-`lot_watch_notifications`/`lot_watch_pm_deliveries` 与 `deliveries`，并触发
-`notify_delivery_ready`。迁移 `000092` 改为持久化提交后 outbox：
+剩余的多表重叠来自被超提醒与自动标记：出价事务内写 `lot_watches`、`lot_watch_leadership`、`lot_watch_notifications`/`lot_watch_pm_deliveries` 与 `deliveries`，并触发 `notify_delivery_ready`。迁移 `000092` 改为持久化提交后 outbox：
 
-- 出价 Serializable 事务只向 `lot_watch_events` 追加一条身份确定的事件（`bid_accepted` 或
-  `proxy_created`），不读标记、不写领先周期、不插入投递；`bids`、实时事件、lot 最终状态、
-  命令账本与命令/竞价审计仍与出价同事务提交。
-- 提交成功后，同一进程立即用独立 READ COMMITTED 事务处理本次事件；失败只记录告警，事件仍
-  持久待处理。Worker 的 Auction 循环按 `batch_limit` 扫描并处理未完成事件。
-- 同一 lot 的竞价事件按 `state_version` 顺序领取：更早未完成（含崩溃遗留的过期租约）时，
-  后续事件不可领取；领取用租约 + `FOR UPDATE SKIP LOCKED`，处理事务与 `done` 标记同一事务
-  提交，因此崩溃只会重试。提醒身份仍是 `(lot, user, leadership_cycle)`，重复应用受既有唯一
-  约束与领先周期判定保护，不会产生第二条提醒。
-- 迁移 `000093` 删除 `delivery_ready_after_insert` 触发器：投递入队事务不再在同事务内
-  `pg_notify`，因此提交不持有 NOTIFY 全局锁；处理事务提交且本轮确实入队了 `lot_watch`
-  投递时，由处理进程单独调用 `public.signal_delivery_ready()` 发送空载荷通知。通知失败只
-  记录告警，Worker 轮询仍会领取；崩溃发生在提交后、通知前同样由轮询兜底，唤醒不会造成
-  重复领取（claim 仍使用租约与 `FOR UPDATE SKIP LOCKED`）。
-- 自动标记也只能由提交后处理推进，并以事件 `occurred_at` 栅栏比较
-  `lot_watches.updated_at`：事件之后用户显式取消或重新设置标记时保留用户意图，不推进版本、
-  不补审计；出价/建代理的 Serializable 事务仍不读 `lot_watches`。
-- 与旧实现的语义差异只有时间、读取时点与该栅栏：标记/提醒在提交后应用，目标渠道、收件人与
-  截止判断读取提交后的最新事实；正文使用处理进程的公开站点配置（Worker 配置了 origin，
-  Public API 进程未配置时与旧实现相同地省略链接）。崩溃或长期停机时提醒延迟，不会丢失。
+- 出价 Serializable 事务只向 `lot_watch_events` 追加一条身份确定的事件（`bid_accepted` 或 `proxy_created`），不读标记、不写领先周期、不插入投递；`bids`、实时事件、lot 最终状态、命令账本与命令/竞价审计仍与出价同事务提交。
+- 提交成功后，同一进程立即用独立 READ COMMITTED 事务处理本次事件；失败只记录告警，事件仍持久待处理。Worker 的 Auction 循环按 `batch_limit` 扫描并处理未完成事件。
+- 同一 lot 的竞价事件按 `state_version` 顺序领取：更早未完成（含崩溃遗留的过期租约）时，后续事件不可领取；领取用租约 + `FOR UPDATE SKIP LOCKED`，处理事务与 `done` 标记同一事务提交，因此崩溃只会重试。提醒身份仍是 `(lot, user, leadership_cycle)`，重复应用受既有唯一约束与领先周期判定保护，不会产生第二条提醒。
+- 迁移 `000093` 删除 `delivery_ready_after_insert` 触发器：投递入队事务不再在同事务内 `pg_notify`，因此提交不持有 NOTIFY 全局锁；处理事务提交且本轮确实入队了 `lot_watch` 投递时，由处理进程单独调用 `public.signal_delivery_ready()` 发送空载荷通知。通知失败只记录告警，Worker 轮询仍会领取；崩溃发生在提交后、通知前同样由轮询兜底，唤醒不会造成重复领取（claim 仍使用租约与 `FOR UPDATE SKIP LOCKED`）。
+- 自动标记也只能由提交后处理推进，并以事件 `occurred_at` 栅栏比较 `lot_watches.updated_at`：事件之后用户显式取消或重新设置标记时保留用户意图，不推进版本、不补审计；出价/建代理的 Serializable 事务仍不读 `lot_watches`。
+- 与旧实现的语义差异只有时间、读取时点与该栅栏：标记/提醒在提交后应用，目标渠道、收件人与截止判断读取提交后的最新事实；正文使用处理进程的公开站点配置（Worker 配置了 origin，Public API 进程未配置时与旧实现相同地省略链接）。崩溃或长期停机时提醒延迟，不会丢失。
 
-回归测试 `postgres_lot_watch_outbox_round_trip_is_exactly_once` 与
-`postgres_lot_watch_outbox_reclaims_lease_and_preserves_state_version_order` 覆盖事件恰好一次、
-重复处理不重复提醒、过期租约回收与同 lot 顺序屏障；`postgres_final_cross_lot_bids_do_not_exhaust_serializable_retries`
-（`--ignored`）是跨 lot 出价的演练入口。
+回归测试 `postgres_lot_watch_outbox_round_trip_is_exactly_once` 与 `postgres_lot_watch_outbox_reclaims_lease_and_preserves_state_version_order` 覆盖事件恰好一次、重复处理不重复提醒、过期租约回收与同 lot 顺序屏障；`postgres_final_cross_lot_bids_do_not_exhaust_serializable_retries`（`--ignored`）是跨 lot 出价的演练入口。
 
-在不改变隔离级别的前提下，读/写删减、推迟写入、锁序调整与索引/触发器调整都无法消除这部分
-残余——它是 PostgreSQL SSI 的页级谓词锁误报，而竞价事务必须更新 lot 行并在事务内写入事实、
-审计与事件。因此采用“进入 Serializable 前按场次排队”：保留 Serializable 与全部行锁，只把
-同一场次的重叠写入退化为串行（不采用 Read Committed，也不接受 Final 阶段耗尽）。
+在不改变隔离级别的前提下，读/写删减、推迟写入、锁序调整与索引/触发器调整都无法消除这部分残余——它是 PostgreSQL SSI 的页级谓词锁误报，而竞价事务必须更新 lot 行并在事务内写入事实、审计与事件。因此采用“进入 Serializable 前按场次排队”：保留 Serializable 与全部行锁，只把同一场次的重叠写入退化为串行（不采用 Read Committed，也不接受 Final 阶段耗尽）。
 
 ### 按场次写队列（竞价 / 生命周期 / Admin）
 
@@ -850,122 +686,57 @@ dormant`）与 `settlement_obligations_blocked_idx`（`settlement_obligations (i
 | `TransactionRunner::run_in_auction_lot_queue(lot_id, …)` | 普通出价、创建/降低代理、Worker 慢速代理执行、Admin draft lot 修改 | lot → `lots.auction_id`（一次只读解析，结果缓存） |
 | `TransactionRunner::run_in_auction_queue(auction_id, …)` | 生命周期迁移（预览/开拍/取消/最终阶段/提前结算）、Admin 排期修改 | 场次 ID |
 
-其余路径继续用不带队列的 `run`（World 启停、规则发布、Admin 创建新场次——新建场次在提交前无人
-可见，无需排队）。实现在
-[crates/auction-storage/src/database/auction/competition/bid_queue](../../crates/auction-storage/src/database/auction/competition/bid_queue)，
-只改变并发形状：
+其余路径继续用不带队列的 `run`（World 启停、规则发布、Admin 创建新场次——新建场次在提交前无人可见，无需排队）。实现在[crates/auction-storage/src/database/auction/competition/bid_queue](../../crates/auction-storage/src/database/auction/competition/bid_queue)，只改变并发形状：
 
 - **进程内**：按拍卖 ID 的异步互斥量。同一实例的重叠命令在这里排队，等待期间不取连接、不开事务。
-- **跨实例**：PostgreSQL 会话级 advisory lock（键 `hashtextextended('auction_bid_queue:' || auction_id, 0)`）。
-  文本前缀是**跨版本稳定**的常量：改名会让滚动重启期间的新旧进程用不同锁键，混跑时失去互斥。
-  等待方每次 `pg_try_advisory_lock` 前临时取一条队列专用连接，失败立即归还并退避（2ms 起，上限
-  25ms），因此等待期间不占连接。
-- **为什么不是 `pg_advisory_xact_lock`**：Serializable 的快照在 `BEGIN` 之后第一条语句取得；先等
-  锁再读取会用到早于持锁方提交的快照，SSI 仍以 40001 中止。会话锁必须在 `BEGIN` 之前取得。
-- **不变的部分**：隔离级别、`FOR SHARE OF world/auction` 与 `FOR UPDATE OF l`、`auction_commands`
-  幂等仲裁、事实/实时事件/审计的同事务写入、提交后补号与 `lot_watch_events` 处理顺序全部不变。
-  lot 行锁仍是唯一的价格串行化依据；队列只保证同一场次不会有两个写事务同时处于 SSI 冲突窗口。
-- **取得顺序与死锁**：命令只在进入事务**之前**取得**一把**场次门（进程内 → 跨实例会话锁），
-  取得后不再申请第二把场次门；跨场次写入（如开拍/取消创建后继场次）在同一事务内完成，后继场次
-  在提交前不存在、也无人能对它排队。因此不存在「持 A 门等 B 门」与反向形成的环：竞价队列与
-  生命周期/Admin 写入之间只有先后，没有交叉等待。世界行的 `FOR UPDATE`（生命周期）与
-  `FOR SHARE`（竞价）仍按 world → auction → lot 的既有顺序取得。
-- **连接配额**：队列凭证的连接取自独立信号量，不占普通业务配额——持锁连接随后还要申请事务连接，
-  共用同一配额会互相等待。上限为普通配额的 1/4（至少 1、至多 4），且不超过物理池在长驻 owner 与
-  readiness 保留位之外的剩余位（默认档 16 物理、普通 12 → 队列 2）。
-- **释放**：正常路径 `release()` 先 `pg_advisory_unlock` 并校验返回 true，再把连接归还池；取消、
-  panic 与解锁失败一律关闭该会话（会话结束即释放全部会话锁），绝不把可能仍持锁的连接放回池中。
-  进程内凭证与场次互斥量条目在同一时刻回收。
-- **预算与错误**：进程内等待与跨实例等待共用一个 5 秒截止时间；用尽返回
-  `CompetitionTransactionError::QueueWaitTimeout`，HTTP 映射为既有的 `temporarily_unavailable`
-  （503），不进入 `serialization_conflict` 重试。命令账本此时没有任何写入，客户端可用同一
-  `command_id` 原样重试。
-- **观测**：`auction_bid_queue_wait_seconds{stage}`（`in_process`/`cross_instance`）与
-  `auction_bid_queue_requests_total{outcome}`（`acquired`/`timed_out`/`canceled`/`failed`）。
+- **跨实例**：PostgreSQL 会话级 advisory lock（键 `hashtextextended('auction_bid_queue:' || auction_id, 0)`）。文本前缀是**跨版本稳定**的常量：改名会让滚动重启期间的新旧进程用不同锁键，混跑时失去互斥。等待方每次 `pg_try_advisory_lock` 前临时取一条队列专用连接，失败立即归还并退避（2ms 起，上限 25ms），因此等待期间不占连接。
+- **为什么不是 `pg_advisory_xact_lock`**：Serializable 的快照在 `BEGIN` 之后第一条语句取得；先等锁再读取会用到早于持锁方提交的快照，SSI 仍以 40001 中止。会话锁必须在 `BEGIN` 之前取得。
+- **不变的部分**：隔离级别、`FOR SHARE OF world/auction` 与 `FOR UPDATE OF l`、`auction_commands` 幂等仲裁、事实/实时事件/审计的同事务写入、提交后补号与 `lot_watch_events` 处理顺序全部不变。lot 行锁仍是唯一的价格串行化依据；队列只保证同一场次不会有两个写事务同时处于 SSI 冲突窗口。
+- **取得顺序与死锁**：命令只在进入事务**之前**取得**一把**场次门（进程内 → 跨实例会话锁），取得后不再申请第二把场次门；跨场次写入（如开拍/取消创建后继场次）在同一事务内完成，后继场次在提交前不存在、也无人能对它排队。因此不存在“持 A 门等 B 门”与反向形成的环：竞价队列与生命周期/Admin 写入之间只有先后，没有交叉等待。世界行的 `FOR UPDATE`（生命周期）与 `FOR SHARE`（竞价）仍按 world → auction → lot 的既有顺序取得。
+- **连接配额**：队列凭证的连接取自独立信号量，不占普通业务配额——持锁连接随后还要申请事务连接，共用同一配额会互相等待。上限为普通配额的 1/4（至少 1、至多 4），且不超过物理池在长驻 owner 与 readiness 保留位之外的剩余位（默认档 16 物理、普通 12 → 队列 2）。
+- **释放**：正常路径 `release()` 先 `pg_advisory_unlock` 并校验返回 true，再把连接归还池；取消、panic 与解锁失败一律关闭该会话（会话结束即释放全部会话锁），绝不把可能仍持锁的连接放回池中。进程内凭证与场次互斥量条目在同一时刻回收。
+- **预算与错误**：进程内等待与跨实例等待共用一个 5 秒截止时间；用尽返回 `CompetitionTransactionError::QueueWaitTimeout`，HTTP 映射为既有的 `temporarily_unavailable`（503），不进入 `serialization_conflict` 重试。命令账本此时没有任何写入，客户端可用同一 `command_id` 原样重试。
+- **观测**：`auction_bid_queue_wait_seconds{stage}`（`in_process`/`cross_instance`）与 `auction_bid_queue_requests_total{outcome}`（`acquired`/`timed_out`/`canceled`/`failed`）。
 
-设计比较用的并发演练（`--ignored`，合成夹具）只用于确认“队列关闭时同场重叠写入会耗尽重试、
-开启后零耗尽，且等待方不占连接”，不是生产基线。代价是确定性的排队延迟，量级约为
-「(同场并发 − 1) × 单笔事务耗时」，随同场并发线性增长；排队预算固定 5 秒，等待不消耗数据库
-资源。若 Final 阶段 p99 超出 SLO，先用 SLI 快照采样确认是同场串行导致，再考虑按 lot 拆分队列
-或调整预算，而不是放宽隔离级别。
+设计比较用的并发演练（`--ignored`，合成夹具）只用于确认“队列关闭时同场重叠写入会耗尽重试、开启后零耗尽，且等待方不占连接”，不是生产基线。代价是确定性的排队延迟，量级约为“(同场并发 − 1) × 单笔事务耗时”，随同场并发线性增长；排队预算固定 5 秒，等待不消耗数据库资源。若 Final 阶段 p99 超出 SLO，先用 SLI 快照采样确认是同场串行导致，再考虑按 lot 拆分队列或调整预算，而不是放宽隔离级别。
 
 回归测试（`mise run test-db` 覆盖除演练外的全部条目；演练为显式入口）：
 
-- `postgres_bid_queue_serializes_cross_lot_across_instances`：两个独立连接池模拟两个 Public 实例，
-  一个实例持锁时另一个实例的跨 lot 出价必须等待，放行后两笔都成功且会话锁归零。
-- `postgres_bid_queue_releases_after_rejected_command`：事务内被领域规则拒绝后锁归零，同场次随后
-  仍能出价。
-- `postgres_bid_queue_releases_when_command_is_canceled`：命令被取消后会话锁归零（或随会话关闭
-  回收），同场次随后仍能出价。
-- `postgres_auction_queue_serializes_lifecycle_against_final_bids`：`live` 场次的最终阶段迁移与
-  4 路 Final 并发出价全部成功，场次提交为 `final`、每个 lot 恰一条事实、死锁计数与队列凭证归零。
-- `postgres_admin_lot_queue_serializes_same_auction_and_leaves_others_free`：同一 draft 场次两个
-  lot 的 Admin 修改互相等待（场次级而不是 lot 级），同瞬间另一世界的 Admin 修改必须立即完成。
-- `postgres_auction_queue_releases_lifecycle_when_canceled`：生命周期任务被取消后会话锁归零，
-  同场次随后仍能提交迁移。
-- `postgres_admin_lot_queue_shares_auction_key_with_bids`：出价持门期间同场次 Admin 修改不得进入
-  事务；门释放后按状态/版本门禁失败（不是继续等待）。
-- `postgres_bid_queue_drill_reports_latency_and_pool_usage` 与
-  `postgres_auction_queue_drill_reports_latency_and_pool_usage`（`--ignored`）：设计比较用的并发演练。
+- `postgres_bid_queue_serializes_cross_lot_across_instances`：两个独立连接池模拟两个 Public 实例，一个实例持锁时另一个实例的跨 lot 出价必须等待，放行后两笔都成功且会话锁归零。
+- `postgres_bid_queue_releases_after_rejected_command`：事务内被领域规则拒绝后锁归零，同场次随后仍能出价。
+- `postgres_bid_queue_releases_when_command_is_canceled`：命令被取消后会话锁归零（或随会话关闭回收），同场次随后仍能出价。
+- `postgres_auction_queue_serializes_lifecycle_against_final_bids`：`live` 场次的最终阶段迁移与 4 路 Final 并发出价全部成功，场次提交为 `final`、每个 lot 恰一条事实、死锁计数与队列凭证归零。
+- `postgres_admin_lot_queue_serializes_same_auction_and_leaves_others_free`：同一 draft 场次两个 lot 的 Admin 修改互相等待（场次级而不是 lot 级），同瞬间另一世界的 Admin 修改必须立即完成。
+- `postgres_auction_queue_releases_lifecycle_when_canceled`：生命周期任务被取消后会话锁归零，同场次随后仍能提交迁移。
+- `postgres_admin_lot_queue_shares_auction_key_with_bids`：出价持门期间同场次 Admin 修改不得进入事务；门释放后按状态/版本门禁失败（不是继续等待）。
+- `postgres_bid_queue_drill_reports_latency_and_pool_usage` 与 `postgres_auction_queue_drill_reports_latency_and_pool_usage`（`--ignored`）：设计比较用的并发演练。
 
 ```bash
-cargo test -p auction-storage --features test-db --test postgres \
+cargo test --locked -p auction-storage --features test-db --test postgres \
   -- --ignored --nocapture postgres_auction_queue_drill
 ```
 
-仍未覆盖：Admin 装备录入（`admin_auction_intake_item`）按 **世界** 的 intake
-target 解析场次，应用层拿到的是 world-scoped 聚合 ID，需要新增 world → auction 的排队入口后才能
-纳入；结算 owner（`SettlementTransactionRunner`）、恢复 relist 与调度 claim 仍按各自的租约/
-fencing 与行锁保护，不进本队列；提交侧 `pg_notify` 串行；队列预算与退避没有做成配置项。
+仍未覆盖：Admin 装备录入（`admin_auction_intake_item`）按 **世界** 的 intake target 解析场次，应用层拿到的是 world-scoped 聚合 ID，需要新增 world → auction 的排队入口后才能纳入；结算 owner（`SettlementTransactionRunner`）、恢复 relist 与调度 claim 仍按各自的租约/fencing 与行锁保护，不进本队列；提交侧 `pg_notify` 串行；队列预算与退避没有做成配置项。
 
 ## SLI 只读查询
 
-`crates/auction-storage/src/database/operations/sli/` 是 SLI 只读 SQL 的唯一 owner。
-应用端口 `SliSnapshotReader` 只传递数值和快照时间，不暴露 SQL、业务 ID 或正文。
-Worker 任务与业务循环分离；`/metrics` 不读取数据库。
-迁移 `000077` 只新增历史 SLI 的五个全局时间候选索引，不修改业务隔离、锁序、账本、审计、事件或外写规则；索引存在不等于派生查询已实现。
+`crates/auction-storage/src/database/operations/sli/` 是 SLI 只读 SQL 的唯一 owner。应用端口 `SliSnapshotReader` 只传递数值和快照时间，不暴露 SQL、业务 ID 或正文。Worker 任务与业务循环分离；`/metrics` 不读取数据库。迁移 `000077` 只新增历史 SLI 的五个全局时间候选索引，不修改业务隔离、锁序、账本、审计、事件或外写规则；索引存在不等于派生查询已实现。
 
-`TrackedPool::try_acquire` 只尝试现有空闲连接，不等待或扩池，保留原池占用观测。
-每轮串行至多一个连接；新建只读 Repeatable Read 事务，无 FOR UPDATE。
-局部 statement_timeout=1000ms、lock_timeout=100ms，不改数据库连接档位。
-包含 BEGIN、全部读取和确认回滚的总预算两秒；成功回滚后才发布完整快照。
-错误、超时或候选超限时丢弃该连接并保留旧指标，不触发业务重试或 readiness。
-任务取消沿用 SQLx 事务取消清理，不补写业务或审计事实。
+`TrackedPool::try_acquire` 只尝试现有空闲连接，不等待或扩池，保留原池占用观测。每轮串行至多一个连接；新建只读 Repeatable Read 事务，无 FOR UPDATE。局部 `statement_timeout=1000ms`、`lock_timeout=100ms`，不改数据库连接档位。包含 BEGIN、全部读取和确认回滚的总预算两秒；成功回滚后才发布完整快照。错误、超时或候选超限时丢弃该连接并保留旧指标，不触发业务重试或 readiness。任务取消沿用 SQLx 事务取消清理，不补写业务或审计事实。
 
 已实施的候选路径：
 
-- `capacity::read` 用迁移 033 的 `realtime_events_created_at_idx`
-  按七天时间范围及 created_at/event_id 倒序取候选。
-  在 kind/replay 过滤之前限制至 10001 行；超过 10000 则整轮 limited。
-  用主键关联 bid、auction_commands、lot、auction；LATERAL/LIMIT 保留点查边界。
-  按 command_id 去重，只返回 main/isekai 与三类已接受 Final 命令的数值。
-- `pending::read` 用迁移 001 的 `lots_due_slow_idx`，按 slow_due_at/id
-  取当前到期 live lot，再按 auction 主键查世界，同样使用 10001 行哨兵。
-  当前积压包含过期未清除字段，不能证明历史世代都已执行。
+- `capacity::read` 用迁移 033 的 `realtime_events_created_at_idx` 按七天时间范围及 `created_at`/`event_id` 倒序取候选。在 kind/replay 过滤之前限制至 10001 行；超过 10000 则整轮 limited。用主键关联 bid、`auction_commands`、lot、auction；LATERAL/LIMIT 保留点查边界。按 `command_id` 去重，只返回 main/isekai 与三类已接受 Final 命令的数值。
+- `pending::read` 用迁移 001 的 `lots_due_slow_idx`，按 `slow_due_at`/id 取当前到期 live lot，再按 auction 主键查世界，同样使用 10001 行哨兵。当前积压包含过期未清除字段，不能证明历史世代都已执行。
 
-成本边界来自索引前缀、候选上限、主键关联和总时间预算；
-上述计划未经线上 EXPLAIN 验证，不能据此声称线上计划或耗时。
+成本边界来自索引前缀、候选上限、主键关联和总时间预算；上述计划未经线上 EXPLAIN 验证，不能据此声称线上计划或耗时。
 
 历史耗时与提醒余量的候选入口由迁移 `000077` 提供：
 
-- `inbound_mail_sli_received_at_idx`：全局入站时间窗口；现有轮询索引需要已知 mailbox_key。
+- `inbound_mail_sli_received_at_idx`：全局入站时间窗口；现有轮询索引需要已知 `mailbox_key`。
 - `deliveries_sli_succeeded_completed_at_idx`：全部成功投递的完成时间；领取/lease 部分索引不覆盖历史完成记录。
 - `lot_watch_pm_sli_succeeded_completed_at_idx`：已成功 PM 的完成时间，包括后来失效的通知。
 - `auction_settlements_sli_settled_at_idx`：全局场次结算窗口。
 - `audit_records_sli_slow_proxy_tick_idx`：固定 `lot.slow_proxy_tick` 的全部历史审计。
 
-这些索引是八项只读窗口的候选入口；查询先按成功完成时间 MATERIALIZED LIMIT 10001，
-再做类型/关联分类；结算的支付义务扇出另有 10001 哨兵，任一溢出整轮不可评估。
-首/末封付款集合只含 COD 与 carrier 付款义务；`winner_equipment_handoff` 是付款后的
-isekai 装备交付，不是付款邮件，不进入该集合；`bot_internal_v1` 内部满足的义务
-同样不要求邮件。所有 Send 样本（注册、拒收、结算付款、payout、MM 提醒）统一用
-`delivery_has_frozen_sent_proof`；候选先保留在完成窗口内，缺强证明的投递不进入分位，
-结算按场次、outbid 按提醒、payout 按货款发送分别累计 unknown。当前所有 flow 的 incomplete 覆盖尚未实现
-（`auction_sli_window_incomplete_available=0`），不发布 incomplete/oldest；
-待各 flow 的完整未完成候选查询落地后再启用，不能返回缩窗计数或伪零。
-成功样本按终点落入七天窗口；`auction_sli_window_*` 发布样本数和 p50/p95/p99，
-提醒另发布 `auction_sli_outbid_*` 的 p01/p05 与非正余量。没有样本时不生成分位序列，
-`unknown`/`incomplete` 不能当作零延迟；坏 metadata 或无法归属的候选使整轮失败关闭。
-不以全表扫描加超时、当前任务集或任意截断代替完整历史窗口。
-完整逐项状态、起终点、单位及指标见
-[crates/auction-observability/README.md#sli-与容量基线](../../crates/auction-observability/README.md#sli-与容量基线)。
+这些索引是八项只读窗口的候选入口；查询先按成功完成时间 MATERIALIZED LIMIT 10001，再做类型/关联分类；结算的支付义务扇出另有 10001 哨兵，任一溢出整轮不可评估。首/末封付款集合只含 COD 与 carrier 付款义务；`winner_equipment_handoff` 是付款后的 isekai 装备交付，不是付款邮件，不进入该集合；`bot_internal_v1` 内部满足的义务同样不要求邮件。所有 Send 样本（注册、拒收、结算付款、payout、MM 提醒）统一用 `delivery_has_frozen_sent_proof`；候选先保留在完成窗口内，缺强证明的投递不进入分位，结算按场次、outbid 按提醒、payout 按货款发送分别累计 unknown。当前所有 flow 的 incomplete 覆盖尚未实现（`auction_sli_window_incomplete_available=0`），不发布 incomplete/oldest；待各 flow 的完整未完成候选查询落地后再启用，不能返回缩窗计数或伪零。成功样本按终点落入七天窗口；`auction_sli_window_*` 发布样本数和 p50/p95/p99，提醒另发布 `auction_sli_outbid_*` 的 p01/p05 与非正余量。没有样本时不生成分位序列，`unknown`/`incomplete` 不能当作零延迟；坏 metadata 或无法归属的候选使整轮失败关闭。不以全表扫描加超时、当前任务集或任意截断代替完整历史窗口。完整逐项状态、起终点、单位及指标见[crates/auction-observability/README.md#sli-与容量基线](../../crates/auction-observability/README.md#sli-与容量基线)。

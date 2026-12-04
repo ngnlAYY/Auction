@@ -4,7 +4,7 @@
 
 含迁移的候选版本在部署前，必须用**最新可验证备份、同一候选制品和隔离 PostgreSQL 18**完成恢复 → 迁移 → 三角色 readiness → 一致性巡检，记录耗时与结论。本流程只提供手工步骤与回执，不新增演练命令，不自动放行部署，也不表示已经完成过真实演练。本流程单独成文以便随制品留存升级证据；恢复原理和破坏性操作规则仍由 `ops/deploy/RECOVERY.md` 维护。
 
-职责边界：本页拥有演练步骤、回执字段取值与审核标准；`auction-cli deploy` 对回执的机器核对条件只在本页[回执、结论与后续门禁](#回执结论与后续门禁)列出（以代码为准）；[apps/auction-cli/README.md](../../apps/auction-cli/README.md) 只描述部署步骤顺序；恢复/重建/回执判读由[ops/deploy/RECOVERY.md](RECOVERY.md)拥有；schema 与兼容等级由[docs/contracts/database.md](../../docs/contracts/database.md)拥有。三处不得各自定义一套判定。
+职责边界：本页拥有演练步骤、回执字段取值与审核标准；`auction-cli deploy` 对回执的机器核对条件只在本页[回执、结论与后续门禁](#回执结论与后续门禁)列出（以代码为准）；[apps/auction-cli/README.md](../../apps/auction-cli/README.md)只描述部署步骤顺序；恢复/重建/回执判读由[ops/deploy/RECOVERY.md](RECOVERY.md)拥有；schema 与兼容等级由[docs/contracts/database.md](../../docs/contracts/database.md)拥有。三处不得各自定义一套判定。
 
 ## 准备与隔离
 

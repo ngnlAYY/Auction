@@ -13,15 +13,15 @@
   2. 异步运行时：Tokio LTS 及其直接依赖。
   3. HTTP 栈：Axum 与 tungstenite 必须同批升级——`ci/checks/check.sh dependency-versions` 要求正常依赖图只有一个 tungstenite 版本，Axum 的 WebSocket 错误按版本 downcast。
   4. 数据库：sqlx 与 PostgreSQL 驱动。
-  5. 前端：Dioxus，以及 [mise.toml](../mise.toml) 里固定版本的 `dx`、`wasm-bindgen`、`wasm-opt` 与 `esbuild`（改版本后运行 `mise lock` 并一并提交 `mise.lock`）。
-  6. JS 依赖与工具：`web/package.json` 与 [web/bun.lock](../web/bun.lock) 固定的 `web/` 依赖，以及 `bun` 工具版本（改 `bun` 版本后运行 `mise lock` 并提交，再运行 `mise run web-prepare` 刷新安装凭据）。
+  5. 前端：Dioxus，以及[mise.toml](../mise.toml)里固定版本的 `dx`、`wasm-bindgen`、`wasm-opt` 与 `esbuild`（改版本后运行 `mise lock` 并一并提交 `mise.lock`）。
+  6. JS 依赖与工具：`web/package.json` 与[web/bun.lock](../web/bun.lock)固定的 `web/` 依赖，以及 `bun` 工具版本（改 `bun` 版本后运行 `mise lock` 并提交，再运行 `mise run web-prepare` 刷新安装凭据）。
   7. GitHub Actions 固定提交。
   8. PostgreSQL 18 小版本：不占用窗口，按[ops/hardening.md#postgresql-小版本升级](hardening.md#postgresql-小版本升级)另作停机安排。
 - 每个依赖族单独 PR（分支 `chore/deps-<窗口 ID>-<族>`），不混入无关修复；同一窗口内按上述顺序合入，前一族未通过门禁不开始下一族。工具链升级必须同时核对 `rust-toolchain.toml`、CI 工具链版本、MSRV 作业与 `Cargo.lock`。
 
 ## Dependabot 只作提示
 
-- [.github/dependabot.yml](../.github/dependabot.yml) 的 `open-pull-requests-limit: 0` 关闭常规版本升级 PR；Dependabot 不再把新版本变成待合并分支，只在仓库启用 Dependabot security updates 时按安全公告创建修复 PR（安全更新有独立的 10 个开放 PR 上限）。
+- [.github/dependabot.yml](../.github/dependabot.yml)的 `open-pull-requests-limit: 0` 关闭常规版本升级 PR；Dependabot 不再把新版本变成待合并分支，只在仓库启用 Dependabot security updates 时按安全公告创建修复 PR（安全更新有独立的 10 个开放 PR 上限）。
 - 看到依赖有新版本时，把它记入当季窗口的范围，而不是直接合并 Dependabot 分支；Dependabot 分支不能作为“已评估”或“已通过门禁”的证据。
 - 安全公告修复可以随时按修复交付，不受窗口限制；涉及数据库或 HTTP 栈时同样补跑下列门禁，且不自动合并。
 - 关闭版本升级 PR 不等于关闭提醒：每周 `security-audit` 的 `cargo audit`（默认分支与最近一个发布 tag 的 `Cargo.lock`）、`bun audit`（`web/bun.lock`）与手动运行的 `cargo machete` 仍检查锁定依赖与未使用依赖，仓库 Dependabot alerts 继续提供公告。JS 依赖使用 Dependabot 的 `bun` 生态、目录 `/web`；由于常规版本更新的 PR 数已设为 0，Dependabot 对它只登记版本更新，漏洞检查由 `web-dependency-audit`（`bun audit`）承担。
@@ -46,7 +46,7 @@
 
 ## 窗口流程
 
-1. 窗口前 14 天按 [.github/ISSUE_TEMPLATE/dependency-upgrade-window.md](../.github/ISSUE_TEMPLATE/dependency-upgrade-window.md) 建立窗口 issue，填写窗口 ID、拟升级族与冻结核对结果。
+1. 窗口前 14 天按[.github/ISSUE_TEMPLATE/dependency-upgrade-window.md](../.github/ISSUE_TEMPLATE/dependency-upgrade-window.md)建立窗口 issue，填写窗口 ID、拟升级族与冻结核对结果。
 2. 开始前确认 Admin 排期没有换季冻结、没有进行中的发布或回退；有冲突就顺延，并在日历 JSON 记 `shifted_reason`。
 3. 窗口内按族升级、逐族过门禁；每族合并后把实际命令、环境与未覆盖范围写进 issue。
 4. 窗口结束更新日历：本窗口改为 `completed`，追加下一季度窗口与来年冻结区间。
@@ -60,9 +60,9 @@ perl ci/checks/dependency-cadence.pl --today 2027-01-05       # 指定日期复�
 perl ci/checks/dependency-cadence.pl --file /path/to/calendar.json
 ```
 
-[.github/workflows/dependency-cadence.yml](../.github/workflows/dependency-cadence.yml) 每周一 05:07 UTC 运行同一脚本：日历结构错误、窗口逾期仍为 `scheduled` 或缺少下一次窗口时作业失败；窗口进入 14 天提前提醒期或正在进行时输出 warning，并把窗口表写入作业摘要。脚本只读取仓库文件与本地 UTC 日期，不联网、不修改日历、不创建 issue、不升级依赖。
+[.github/workflows/dependency-cadence.yml](../.github/workflows/dependency-cadence.yml)每周一 05:07 UTC 运行同一脚本：日历结构错误、窗口逾期仍为 `scheduled` 或缺少下一次窗口时作业失败；窗口进入 14 天提前提醒期或正在进行时输出 warning，并把窗口表写入作业摘要。脚本只读取仓库文件与本地 UTC 日期，不联网、不修改日历、不创建 issue、不升级依赖。
 
-[ops/dependencies/upgrade-windows.json](dependencies/upgrade-windows.json) 的字段：
+[ops/dependencies/upgrade-windows.json](dependencies/upgrade-windows.json)的字段：
 
 | 字段 | 内容 |
 | --- | --- |

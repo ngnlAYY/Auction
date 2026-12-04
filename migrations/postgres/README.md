@@ -45,11 +45,11 @@ VALUES (76, 'breaking');
 
 ## 执行兼容层
 
-少数早期迁移的原文在新版 PostgreSQL 或新的执行环境下需要微调。[crates/auction-storage/src/database/migrations](../../crates/auction-storage/src/database/migrations) 为它们提供“执行视图”：保留文件原 checksum，只对固定描述、原片段与出现次数做限定替换：`000005`/`000015` 给保留字别名改名，`000044` 在修改用户时间戳前立即执行排队的延迟约束，`000047` 为保留字列名 `authorization` 加引号。仅 `000005`/`000015` 额外接受已经部署的固定别名修正版 SHA-384；`000044`/`000047` 仍只接受原文件 checksum，其他差异均失败关闭。
+少数早期迁移的原文在新版 PostgreSQL 或新的执行环境下需要微调。[crates/auction-storage/src/database/migrations](../../crates/auction-storage/src/database/migrations)为它们提供“执行视图”：保留文件原 checksum，只对固定描述、原片段与出现次数做限定替换：`000005`/`000015` 给保留字别名改名，`000044` 在修改用户时间戳前立即执行排队的延迟约束，`000047` 为保留字列名 `authorization` 加引号。仅 `000005`/`000015` 额外接受已经部署的固定别名修正版 SHA-384；`000044`/`000047` 仍只接受原文件 checksum，其他差异均失败关闭。
 
 ## 索引
 
-当前 head 为 `000153`，与 [ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json) 的 `database_schema_version` 一致；新增迁移必须同时推进这两处。
+当前 head 为 `000153`，与[ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json)的 `database_schema_version` 一致；新增迁移必须同时推进这两处。
 
 | 版本 | 主题 |
 | --- | --- |
@@ -140,7 +140,7 @@ VALUES (76, 'breaking');
 | 000085 | 运维告警来源补齐：扩展 `operations_alert_signals` 的 kind/scope/source/identity 闭集（收件轮询停滞、凭据失效、生命周期与慢速代理逾期、队列延迟、论坛发布与私信失败、非结算通知失败含邮资不足、账号持续忙）；只放宽 CHECK、不新建表，旧程序无法解析新 kind/source，登记 breaking |
 | 000086 | 竞价事件提交后分配序号：`realtime_events.stream_sequence` 允许暂时 NULL，部分索引与单次分配触发器；序号仍连续，旧程序不分配待定行，登记 breaking |
 | 000087 | Admin 投递检索：收件人、模板、结算义务参考号与发送类别四个只读候选索引；纯新增，登记 compatible |
-| 000088 | 统一处置事实：`delivery_dispositions` 只追加表、七类闭集、来源引用与 fence 唯一、追加触发器、运行账号只读/只插；并回填可精确证明的历史终态，登记 breaking |
+| 000088 | 统一处置事实：`delivery_dispositions` 只追加表、七类闭集、来源引用与 fence 唯一、追加触发器、运行账号只读/只插；并回填可精确证明的历史终态，登记 compatible |
 | 000089 | 告警台：确认与静默只追加事实表，signal 增加当前活动周期投影与已恢复摘要标记；新表只授 SELECT/INSERT，旧程序忽略新列，登记 compatible |
 | 000090 | `auction_commands.last_bid_fact_index` 取代 `bids` 上的 `max(fact_index)` 范围聚合读取（连续性仍由触发器强制）；lot 创建事务直接建立 `lot_watch_leadership` 并回填缺失行，消除首笔竞价的锁定读取未命中；替换既有触发器，登记 breaking |
 | 000091 | 主机侧运维告警来源：`operations_alert_signals` 闭集新增 `backup`/`wal` 来源与 `disk_capacity_low`/`backup_failed`/`wal_upload_stalled` 种类，由 `auction-cli alert report` 在主机上采集磁盘水位、备份回执与 WAL 暂存事实后提交；只放宽 CHECK、不新建表、不改变授权，旧程序无法解析新 kind/source，登记 breaking |
@@ -160,7 +160,7 @@ VALUES (76, 'breaking');
 | 000105 | 竞价警告渠道偏好改为集合：`users.lot_watch_channel` 闭集扩为 none/mm/pm/both（MM、PM 各自独立，可都启用或都关闭）；`lot_watch_notifications` 与 `lot_watch_pending_notifications` 的唯一性由“每 lot × 用户 × 领先周期一条”改为“每 lot × 用户 × 领先周期 × 渠道一条”，同一渠道仍不重发；不改写既有偏好、来源、待定事实与投递；旧程序不认识新取值且 ON CONFLICT 目标失配，登记 breaking |
 | 000106 | 站点文档：`rules_documents` 增加 `kind`（rules/about），文档身份由 locale 改为（kind，locale），新增“关于”文档种类；`rules_admin_commands` 增加 `document_kind` 并以（document_kind，locale）外键指向文档；既有行原样归入 rules，不改写版本与正文；旧程序按 locale 单列读写不再成立，登记 breaking |
 | 000107 | 预置规则：把 2026-11-13 线上发布的五种语言规则文档（en、zh-CN、zh-TW、ja、ko）作为初始内容写入 `rules_documents`（kind=rules，版本 1，发布者 system）；只在该语言还没有规则时写入，已有规则的库不改任何行；实际写入的语言记入迁移审计；不预置“关于”；登记 compatible |
-| 000108 | 出站通知模板迁入数据库：新增只追加的 `mail_template_events`（修订事实兼命令账本，每个模板键以最高 `revision` 为准，`reset` 表示使用内置默认正文），运行账号只授 `INSERT`；模板不再从 runtime 文件或 Worker 配置读取 |
+| 000108 | 出站通知模板迁入数据库：新增只追加的 `mail_template_events`（修订事实兼命令账本，每个模板键以最高 `revision` 为准，`reset` 表示使用内置默认正文），运行账号只授 `INSERT`；模板不再从 runtime 文件或 Worker 配置读取，登记 compatible |
 | 000109 | Public 竞价日志按新建代理命令查被排位击败的授权：`bid_proxy_authorization_transitions` 新增部分索引 `bid_proxy_transitions_ranked_below_origin_idx`（`origin_command_id`，仅 `exhausted`/`ranked_below`），逐行查找由顺序扫描变为索引探测；不改结构、约束与数据，登记 compatible |
 | 000110 | `operations_alert_signals` 的 kind/identity 闭集新增 `fulfillment_collection_overdue`（`fulfillment` 来源、`auction` scope）：已寄出、只等收件人领取的 Send 履约寄出时长超过运行配置阈值时告警，只提示人工跟进，不改变义务、投递、资金或资产，也不触发任何自动动作；同时补上 000095 漏登记的 scope `reconciliation`（对账报告缺失时的 `source_unavailable` 此前违反 scope CHECK，整轮扫描回滚）；履约新增 `dormant` 标记（从未激活的或有义务的初始 `pending` 履约；结算写入时置真，激活或装备损失直接收口时同事务置假，CHECK 与延迟约束触发器拒绝漏清，迁移按同一谓词回填），新增部分索引 `settlement_obligation_fulfillments_open_idx`（尚未满足且不带标记的履约）与 `settlement_obligations_blocked_idx`（`blocked` 义务），供告警扫描与看板只读活动履约；`runtime_config_admin_commands.digest_version` 闭集放宽为 1、2（新命令以版本 2 记录原始请求摘要，升级前的版本 1 行原样保留）；旧程序无法解析新 kind，也不认版本 2 的命令行，登记 breaking |
 | 000111 | 结算退件证据：新增只追加的 `settlement_return_evidence`（以入站邮件 ID 为主键，记录处置 `untrusted`/`unbound`/`fulfillment_terminal`/`manual_reconcile`、原因码、原义务与原投递），与恢复流程的退件消费按“来源可证明且绑定恢复付款/交付义务”互斥分区；只留证与把未终结履约转人工对账，不领取、不退回、不重发、不改变资金；`inbound_mail` 增加结算退件部分索引；运行账号只授 `INSERT`；纯新增，登记 compatible |
@@ -189,8 +189,8 @@ VALUES (76, 'breaking');
 | 000134 | 寄售收件与代管：新增季窗与季通知、认证会话与收件就绪、原信 K/观察与派生事实/首次决定/隔离与重检/终局与解除、预约与逐件接受、实物占用、代管 position/代/事件/控制/交接、交给恢复流程的接管与投递 work/attempt/起写/证明共 29 张表；挂单扩展全部状态与 held 原因，命令行增加 v2 形状与类型化目标，整封接受在提交前校验条数/预约/item/position/唯一 Take，lot 实物准入与寄售强占用共用互斥行，`deliveries.origin_kind` 增加 `consignment_disposition` 并校验新载荷，授权入口再包装 000132；登记 breaking |
 | 000135 | 寄售合同与结算来源：新增 `consignment_contracts`、`consignment_sales`、`consignment_withdrawals`（只追加，运行账号仅 `SELECT`、`INSERT`）；`settlement_obligations` 的拍卖四列放宽为可空并新增 `contract_id`、`contract_kind`、`custody_equipment_id`，来源恰为拍卖或寄售之一、来源列由触发器冻结；Sale 金额守恒（`F=floor(P*fee_bps/10000)`、`S=P-F`）；合同图（合同、子项、义务、履约）由延迟约束触发器在提交前核对；`position` 在季末等号及之后可由 `in_custody`/`reconcile` 进入 `season_ended`，占用释放仅对该终态免邮件证明；`position.listing_id` 唯一；授权入口再包装 000134；登记 breaking |
 | 000136 | 寄售购买、资金、退件与拒收：放开 `available→sale_pending`、`sale_pending→closed(sold)` 与 position 的 `committed/in_transit/handed_over/reconcile` 及 `awaiting_take` 季末迁移，买家确领改认新表 `consignment_handoff_proofs`；命令账本增加购买、派发、退件、资金与处罚操作及回执；资金分配唯一键改为含 `consignment_contract_id` 的四列并新增过渡/手续费/核销用途与 `claimed` 分录，累计 issue 上限触发器加跨 source 守卫；新增 COD 收据与 opening 份额、手续费与本金事实、现金退件阻断与原资金消费、派发轮次/尝试/证据、退件接管/消费、拒收周期/事实/裁决/处罚/构成项/账号工作等 23 张表；`consignment_sales` 追加资金边界列；授权入口再包装 000135；登记 breaking |
-| 000137 | 寄售损失与受限权利：独立表段新增损失证据/事实/案件/结果/回执、受限权利及其状态/挑战/尝试/会话/令牌、权利通知 outbox 与结果、付款提醒、重列决定、找回预算命中共 16 张表（全部只追加，outbox 仅租约三列可更新），共享替换段再新增处罚效果与账号工作结果 2 张表；定义 `c7_sha1` 与 `c7_right_id`（权利 ID 的确定性 UUIDv5），并为既有合同回填失败关闭的权利；共享替换段放宽命令账本 actor / 目标 / 操作 / 回执闭集、挂单迁移与事件、处分代 g+1、position `lost`、占用释放与交接边，并放宽通知投递载荷；统一处置种类闭集新增 `season_closed`（季末关闭从未起写的寄售取得投递，插入守卫限定绑定，写入时固定解除告警）；授权入口再包装 000136；末尾追加 ㉑ 寄售 record_carrier 校验接受 `equipment_ids`、㉒ 放开撤回件 position `in_custody ↔ in_transit`（限当前代 Withdrawal）、㉓ 未付取消封闭后拒写 funded；登记 breaking。表与派生规则见 [docs/contracts/database.md](../../docs/contracts/database.md#寄售损失受限权利与通知迁移-000137) |
-| 000138 | 匿名非寄售登记：`consignment_listings.seller_user_id` 改为可空并新增不可变的 `seller_game_name`（二选一、自填名只允许非寄售），新增同名同装备未终结唯一索引与计数索引；命令账本 v1 增加 `anonymous` actor（只允许登记），登记事件门与 v2 撤回门增加匿名分支；登记 breaking。见 [docs/contracts/database.md](../../docs/contracts/database.md#匿名非寄售登记迁移-000138) |
+| 000137 | 寄售损失与受限权利：独立表段新增损失证据/事实/案件/结果/回执、受限权利及其状态/挑战/尝试/会话/令牌、权利通知 outbox 与结果、付款提醒、重列决定、找回预算命中及灭失核对/退回处置/Sale 封闭等共 19 张表（全部只追加，outbox 仅租约与密文三列可更新），共享替换段再新增处罚效果、账号工作结果与订单复核/处置/结果等 5 张表（共 24 张）；定义 `c7_sha1` 与 `c7_right_id`（权利 ID 的确定性 UUIDv5），并为既有合同回填失败关闭的权利；共享替换段放宽命令账本 actor / 目标 / 操作 / 回执闭集、挂单迁移与事件、处分代 g+1、position `lost`、占用释放与交接边，并放宽通知投递载荷；统一处置种类闭集新增 `season_closed`（季末关闭从未起写的寄售取得投递，插入守卫限定绑定，写入时固定解除告警）；授权入口再包装 000136；末尾追加 ㉑ 寄售 record_carrier 校验接受 `equipment_ids`、㉒ 放开撤回件 position `in_custody ↔ in_transit`（限当前代 Withdrawal）、㉓ 未付取消封闭后拒写 funded；登记 breaking。表与派生规则见[docs/contracts/database.md](../../docs/contracts/database.md#寄售损失受限权利与通知迁移-000137) |
+| 000138 | 匿名非寄售登记：`consignment_listings.seller_user_id` 改为可空并新增不可变的 `seller_game_name`（二选一、自填名只允许非寄售），新增同名同装备未终结唯一索引与计数索引；命令账本 v1 增加 `anonymous` actor（只允许登记），登记事件门与 v2 撤回门增加匿名分支；登记 breaking。见[docs/contracts/database.md](../../docs/contracts/database.md#匿名非寄售登记迁移-000138) |
 | 000139 | 为 `bids` 与 `audit_records` 补语句级 `BEFORE TRUNCATE` 触发器，复用既有拒绝函数；行级只追加触发器不拦截整表清空；登记 breaking |
 | 000140 | `lots` 写入时校验 `auctions.world_id` 与 `equipment.world_id` 一致；延迟约束触发器校验 `slow_authorization_id` 属于本 lot 且 `mode = 'slow'`；既有行不回填；登记 breaking |
 | 000141 | PM 提醒发送围栏单向：发送只能从 `claimed` 开始，`succeeded`/`suppressed` 为不可回退终态；只替换守卫函数，不改写行、索引与既有约束；登记 breaking |

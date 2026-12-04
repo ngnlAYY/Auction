@@ -1,6 +1,6 @@
 # 文档导航
 
-[README.md](../README.md) · [AGENTS.md](../AGENTS.md) · [CONTRIBUTING.md](../CONTRIBUTING.md)
+[README.md](../README.md) · [AGENTS.md](../AGENTS.md) · [CONTRIBUTING.md](../CONTRIBUTING.md) · [REVIEW.md](../REVIEW.md)
 
 ## 入门
 
@@ -40,7 +40,12 @@
 | [ops/deploy/RECOVERY.md](../ops/deploy/RECOVERY.md) | 备份、校验、恢复与破坏性重建流程 |
 | [apps/auction-cli/README.md](../apps/auction-cli/README.md) | 运维命令行完整说明 |
 | [ci/README.md](../ci/README.md) | 静态门禁、CI 作业、发布构建与制品 |
+| [ci/checks/README.md](../ci/checks/README.md) | 各项静态门禁与门禁自测的详细口径 |
 | [ci/tools/README.md](../ci/tools/README.md) | 工具清单、安装方式（mise）与发布构建的工具选择 |
+| [ops/postgres/README.md](../ops/postgres/README.md) | 生产 PostgreSQL 18 服务端配置基线、连接预算与启用顺序 |
+| [ops/deploy/MIGRATION-DRILL.md](../ops/deploy/MIGRATION-DRILL.md) | 含迁移候选版本的隔离迁移演练步骤、回执与后续门禁 |
+| [ops/deploy/WEB-SWITCH-DRILL.md](../ops/deploy/WEB-SWITCH-DRILL.md) | 页面栈冷回切演练的浏览器步骤与人工签收清单 |
+| [ops/skills/README.md](../ops/skills/README.md) | 本地重建与线上部署的脱敏代理技能说明与占位符布局 |
 
 ## 程序与模块
 
@@ -50,9 +55,9 @@
 
 适配器：[crates/auction-storage/README.md](../crates/auction-storage/README.md) · [crates/auction-integrations/README.md](../crates/auction-integrations/README.md) · [crates/auction-http/README.md](../crates/auction-http/README.md) · [crates/auction-jobs/README.md](../crates/auction-jobs/README.md) · [crates/auction-setup/README.md](../crates/auction-setup/README.md)
 
-基础设施：[crates/auction-config/README.md](../crates/auction-config/README.md) · [crates/auction-observability/README.md](../crates/auction-observability/README.md) · [crates/auction-process/README.md](../crates/auction-process/README.md)
+基础设施：[crates/auction-config/README.md](../crates/auction-config/README.md) · [crates/auction-observability/README.md](../crates/auction-observability/README.md) · [crates/auction-process/README.md](../crates/auction-process/README.md) · [crates/auction-time/README.md](../crates/auction-time/README.md)
 
-前端：[crates/auction-web-shared/README.md](../crates/auction-web-shared/README.md) · [crates/auction-web-public/README.md](../crates/auction-web-public/README.md)（[crates/auction-web-public/DESIGN.md](../crates/auction-web-public/DESIGN.md)） · [crates/auction-web-admin/README.md](../crates/auction-web-admin/README.md)（[crates/auction-web-admin/DESIGN.md](../crates/auction-web-admin/DESIGN.md)）
+前端与测试：[crates/auction-web-shared/README.md](../crates/auction-web-shared/README.md) · [crates/auction-web-public/README.md](../crates/auction-web-public/README.md)（[crates/auction-web-public/DESIGN.md](../crates/auction-web-public/DESIGN.md)） · [crates/auction-web-admin/README.md](../crates/auction-web-admin/README.md)（[crates/auction-web-admin/DESIGN.md](../crates/auction-web-admin/DESIGN.md)） · [web/README.md](../web/README.md) · [crates/auction-test-support/README.md](../crates/auction-test-support/README.md)
 
 ## 文档约定
 
@@ -60,4 +65,4 @@
 - Markdown 链接目标相对当前文档所在目录，必要时使用 `../`，同页链接使用 `#标题锚点`，确保 GitHub 与本地渲染可点击。正文及链接显示文字中的仓库路径仍以仓库根为起点（如 `docs/contracts/routes.md`、`crates/auction-http/src/assets/routes.rs`），显示文字不必与链接目标相同。
 - 代码块中的命令以仓库根目录为工作目录（运维手册中明确在发布包目录执行的安装命令除外）；部署相关的路径（如 `/etc/auction`、配置目录内的 `runtime/admin.toml`、发布包内的 `bin/`）描述的是目标机器或发布包中的位置，不是仓库路径。
 - 每项事实只在一个文档中详细描述（通常是最接近代码的模块 README 或契约文档），其他文档摘要并链接。
-- 修改代码时同步相关文档；`mise run verify` 包含 `markdown-links`，默认离线检查相对链接与同页、跨页锚点（口径见 [ci/checks/README.md](../ci/checks/README.md)），门禁通过不代表语义仍然正确，移动或重命名时仍须人工核对表述。
+- 修改代码时同步相关文档；`mise run verify` 包含 `markdown-links`，默认离线检查相对链接与同页、跨页锚点（口径见[ci/checks/README.md](../ci/checks/README.md)），门禁通过不代表语义仍然正确，移动或重命名时仍须人工核对表述。

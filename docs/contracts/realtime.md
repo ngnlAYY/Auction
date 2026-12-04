@@ -43,15 +43,7 @@ Public relay（每 poll_interval_millis，默认 250ms）
 
 迁移 `000011` 建立的 `auction:discovery` 历史发现流只保留、不再写入、没有读者：relay 目录不列出它，公开回放与 WebSocket 不接受它，事件注册表把它当作非法流名拒绝；Admin 仪表盘的全量积压与“实时事件”页的滞后列表（计数与明细）也不计入它的游标，升级前旧版本留下的落后游标不会让实时分区永久降级。该流上的未解决失败无法经 Admin 重放收口（注册表拒收），升级前应确认为 0。其历史事件随下文的 30 天保留期清理，流行与各 consumer 游标按保留规则永久保留。
 
-竞价事件（`lot.bid_accepted`）与出价事实同事务写入，但序号在提交后分配。出价事务因此
-不再更新共享的 `realtime_streams` 计数行，同一场次不同 lot 的重叠出价不会再因这次读写反依赖
-而序列化中止。分配器按 `(created_at, state_version, origin_fact_index, event_id)` 顺序补号
-（同一命令的多条竞价事实共享 `created_at`，必须按 `state_version`/`origin_fact_index` 保留接受
-顺序，不能由随机 `event_id` 决定），序号仍然从 1 连续、没有空号；
-尚未分配序号的事件对 WebSocket 推送与 HTTP 回放都不可见（`stream_sequence > after` 对 NULL
-不成立），补齐只推迟推送，不改变任何命令结果。Public relay 每轮先补齐待定序号再扫描目录，
-覆盖“提交后进程崩溃”等窗口；未分配积压超过 5 分钟由一致性巡检报
-`realtime_unsequenced_backlog`。
+竞价事件（`lot.bid_accepted`）与出价事实同事务写入，但序号在提交后分配。出价事务因此不再更新共享的 `realtime_streams` 计数行，同一场次不同 lot 的重叠出价不会再因这次读写反依赖而序列化中止。分配器按 `(created_at, state_version, origin_fact_index, event_id)` 顺序补号（同一命令的多条竞价事实共享 `created_at`，必须按 `state_version`/`origin_fact_index` 保留接受顺序，不能由随机 `event_id` 决定），序号仍然从 1 连续、没有空号；尚未分配序号的事件对 WebSocket 推送与 HTTP 回放都不可见（`stream_sequence > after` 对 NULL 不成立），补齐只推迟推送，不改变任何命令结果。Public relay 每轮先补齐待定序号再扫描目录，覆盖“提交后进程崩溃”等窗口；未分配积压超过 5 分钟由一致性巡检报 `realtime_unsequenced_backlog`。
 
 ## 事件信封
 
@@ -70,7 +62,7 @@ WebSocket 每帧是一个 JSON 对象；HTTP 回放的 `events` 数组元素形�
 
 ## 事件注册表
 
-负载必须**恰好**包含下表字段（多一个、少一个或为 null 都视为不合法），并通过类型、范围与闭集校验。整数都在 JavaScript 安全整数范围内；UUID 必须是规范小写、非 nil 的 RFC 4122 v1–v5；状态版本、期号与出价等正数字段不能为 0。权威注册表及取值约束见 [crates/auction-application/src/ports/realtime/public.rs](../../crates/auction-application/src/ports/realtime/public.rs)。
+负载必须**恰好**包含下表字段（多一个、少一个或为 null 都视为不合法），并通过类型、范围与闭集校验。整数都在 JavaScript 安全整数范围内；UUID 必须是规范小写、非 nil 的 RFC 4122 v1–v5；状态版本、期号与出价等正数字段不能为 0。权威注册表及取值约束见[crates/auction-application/src/ports/realtime/public.rs](../../crates/auction-application/src/ports/realtime/public.rs)。
 
 | kind | 版本 | 负载字段 |
 | --- | --- | --- |
@@ -136,19 +128,10 @@ WebSocket 每帧是一个 JSON 对象；HTTP 回放的 `events` 数组元素形�
 3. WebSocket 单事件帧跳过已确认游标的下一序号时，先用 HTTP 回放补齐。收到 `refetch_required=true` 时重新读取权威快照。
 4. 断线后指数退避重连（Public 前端：基数 1 秒起步、翻倍至 30 秒，实际等待取基数的 1/2 至 1 倍）；连接存活 30 秒后重置失败计数，连续 8 次快速失败转为手动刷新。页面隐藏时暂停重连退避与后台轮询，已建立的 WebSocket 不因隐藏而主动关闭。
 
-
 ## 推送观测边界
 
-推送观测只在进程内帧中附带事件 created_at，
-送给浏览器的原 JSON 编码字节、信封、schema_version 与 HTTP 补读不变。
-Hub 缓冲、淘汰、连接配额、游标及 at-least-once 重投规则保持。
+推送观测只在进程内帧中附带事件 `created_at`，送给浏览器的原 JSON 编码字节、信封、`schema_version` 与 HTTP 补读不变。Hub 缓冲、淘汰、连接配额、游标及 at-least-once 重投规则保持。
 
-`auction_realtime_relay_duration_seconds{scope}` 从持久事件创建时间
-到本地 sink 交给 Hub；无订阅者也可成功，不证明客户端收到。
-`auction_realtime_push_duration_seconds{scope}` 从同一起点
-到一个连接的 WS send 成功完成，包含轮询、排队和写出等待。
-只观察事件文本帧，不把 Ping、失败写出或 HTTP 补读混入；
-重投或不同连接各自形成成功写出样本。
+`auction_realtime_relay_duration_seconds{scope}` 从持久事件创建时间到本地 sink 交给 Hub；无订阅者也可成功，不证明客户端收到。`auction_realtime_push_duration_seconds{scope}` 从同一起点到一个连接的 WS send 成功完成，包含轮询、排队和写出等待。只观察事件文本帧，不把 Ping、失败写出或 HTTP 补读混入；重投或不同连接各自形成成功写出样本。
 
-scope 固定为 auction，不导出事件或 stream 标识。
-两个终点均为服务端代理，不证明浏览器收到；跳过口径与局限见[crates/auction-observability/README.md#sli-与容量基线](../../crates/auction-observability/README.md#sli-与容量基线)。
+`scope` 固定为 `auction`，不导出事件或 stream 标识。两个终点均为服务端代理，不证明浏览器收到；跳过口径与局限见[crates/auction-observability/README.md#sli-与容量基线](../../crates/auction-observability/README.md#sli-与容量基线)。

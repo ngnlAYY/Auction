@@ -1,14 +1,14 @@
 # 数据密钥环与凭据轮换
 
-[运维手册](../README.md) · [配置参考](../config/README.md) · [备份与恢复](../deploy/RECOVERY.md) · [auction-cli](../../apps/auction-cli/README.md)
+[ops/README.md](../README.md) · [ops/config/README.md](../config/README.md) · [ops/deploy/RECOVERY.md](../deploy/RECOVERY.md) · [apps/auction-cli/README.md](../../apps/auction-cli/README.md)
 
-本页说明四组数据密钥的轮换、离线重加密、旧密钥保留期与外部 Cookie 轮换。所有命令都只输出非秘密元数据（key ID、数量、时间）；密钥材料、明文、密文与指纹不得写入日志、回执或工单。
+本页说明四组数据密钥的轮换、离线重加密、旧密钥保留期与外部 Cookie 轮换。所有命令都只输出非秘密元数据（`keys status` 输出 key ID、引用数量与保留时间；`keys reencrypt` 回执只含数量、来源表统计、时间与完成状态，不含任何 key ID）；密钥材料、明文、密文与指纹不得写入日志、回执或工单。
 
 ## 四个独立密钥域
 
 | 域 | 当前配置字段 | 加密内容 | 解密消费者 |
 | --- | --- | --- | --- |
-| `equipment` | `equipment_data_key_id` / `equipment_data_key` | `equipment_secrets` 的装备短时 key 信封 | Public、Admin、Worker |
+| `equipment` | `equipment_data_key_id` / `equipment_data_key` | `equipment_secrets` 的装备短时 key 信封；寄售 `consignment_registration_secrets` 的活动登记信封（只计未退休的行）与 `consignment_replay_keys` 的逻辑重放比较钥包装 | Public、Admin、Worker |
 | `user_login` | `user_login_data_key_id` / `user_login_data_key` | `user_login_key_envelopes` 的 MoogleMail 登录 key 信封，以及 `user_admin_commands` 中持久化的命令响应信封 | Admin、Worker |
 | `credential` | `credential_data_key_id` / `credential_data_key` | `credential_keys` 的外部 Cookie 信封；寄售 `consignment_reservation_secrets` 的预约码密文与 `mail_evidence_envelopes` 的受保护证据密文（均只计未退休的行）；`consignment_right_notice_outbox` 中仍带密文（`sealed_payload` 非空）的权利通知挑战码 | Admin、Worker |
 | `mail_diagnostics` | `mail_diagnostics_data_key_id` / `mail_diagnostics_data_key` | MoogleMail 加密诊断归档 | Worker、`auction-cli mail export-evidence` |
@@ -61,20 +61,21 @@
        --apply --actor ops@example --receipt /var/lib/auction/keys/credential-20261105.json
    ```
 
-   `--domain` 省略时依次处理 `equipment`、`user_login`、`credential`。`user_login` 同时重加密 `user_login_key_envelopes` 与 `user_admin_commands` 中持久化的命令响应信封；两类信封都完成后旧 key 才无引用。`credential` 依次处理上表列出的四处来源；权利通知 outbox 只改写密文三列（`sealed_payload`、`nonce`、`encryption_key_id`），按挑战行冻结的 AAD 解封后以当前 key 重封并复核，明文、AAD 与其余列不变，已发出或结果未知的通知同样重封（不会因此重发）。命令可重复执行：第二次扫描不再发现旧 key 的信封，`rewritten` 为 0，回执仍会生成（幂等）。任何信封在重加密期间被并发改写都会中止并提示重新运行。
+   `--domain` 省略时依次处理 `equipment`、`user_login`、`credential`。`equipment` 依次扫描并重加密 `equipment_secrets`、未退休的 `consignment_registration_secrets` 与 `consignment_replay_keys`（重包装同一逻辑比较钥并绑定其 ID，账本无需重算）；`--apply` 写入完成后还会复核装备域零旧钥引用（仍有旧引用即在 `conflict` 阶段失败关闭）。`user_login` 同时重加密 `user_login_key_envelopes` 与 `user_admin_commands` 中持久化的命令响应信封；两类信封都完成后旧 key 才无引用。`credential` 依次处理上表列出的四处来源；权利通知 outbox 只改写密文三列（`sealed_payload`、`nonce`、`encryption_key_id`），按挑战行冻结的 AAD 解封后以当前 key 重封并复核，明文、AAD 与其余列不变，已发出或结果未知的通知同样重封（不会因此重发）。命令可重复执行：第二次扫描不再发现旧 key 的信封，`rewritten` 为 0，回执仍会生成（幂等）。任何信封在重加密期间被并发改写都会中止并提示重新运行。
 
    `--apply` 必须同时提供 `--receipt` 与 `--actor`（缺一即参数错误）。回执路径必须是绝对路径、父目录禁止 group/other 写入且文件尚不存在；`--actor` 须为 1–128 字节、首尾无空白且不含控制字符的单行文本。这些参数、`SUDO_USER` 与全部目标域的密钥环都在连接数据库之前核对，任一无效时不改写任何信封。改写中途失败时，已提交的改写不会回退：命令照常写回执（`outcome = partial`）并为已改写或最后一次写回结果未知的域追加审计，然后以原错误退出；修复原因后用新的回执路径重新运行即可继续处理剩余信封。
-6. **再次核对**：`auction-cli keys status --strict`，确认各域只剩当前 key ID，且旧 key 的 `still_referenced` 为 `false`。
+6. **再次核对**：`auction-cli keys status --strict`，确认各域只剩当前 key ID，且旧 key 的 `still_referenced` 为 `false`。轮换 `equipment` 域并准备移除旧钥前，另执行 `auction-cli keys status --require-current-equipment`：在停机窗口内确认装备域零旧引用，并用只含当前 `equipment_data_key` 的密钥环逐条开封复核三处来源的全部信封（输出 `old_references = 0` 与按来源统计的 `verified` 计数）。
 
-回执（`auction-key-reencrypt-receipt-v1`）与审计只包含：格式、回执 UUID、是否写入、起止时间、各域当前 key ID、来源 key ID 与数量、扫描/重写数量与本机有效 UID，以及结果字段：
+回执（`auction-key-reencrypt-receipt-v2`）与审计元数据**不含任何 key ID**（不记录当前 key ID 或来源 key ID），只包含格式、回执 UUID、是否写入、起止时间、各域扫描/重写总计与按来源表记录的 `sources.<表>.{scanned, rewritten}`（`equipment` 与 `credential` 域即使某张来源表为空也固定写出零计数）、本机有效 UID，以及结果字段：
 
 | 字段 | 含义 |
 | --- | --- |
 | `outcome` | `completed`：全部目标域处理完；`partial`：中途失败，计数只含已确认提交的改写（`write` 阶段失败时最后一条写回结果未知，实际改写数可能多 1） |
 | `failure` | 成功为 `null`；`partial` 时为 `{domain, stage}`，`stage` 是固定分类 `scan`（读取信封页）、`reseal`（解密或重新封装）、`write`（写回，结果可能未知）或 `conflict`（CAS 未命中，信封被并发修改），不含错误原文 |
+| `domains.<域>.sources.<表>.{scanned, rewritten}` | 按来源表统计的扫描与重写数量 |
 | `domains.<域>.complete` | 该域是否处理完；未进入的域不出现 |
 
-审计动作为 `system.data_key_reencrypt`，`entity_type = data_key`，`entity_id` 为域；完整处理的域都记一条（含 0 次改写的幂等重跑）；中途失败的域在已有改写提交时记一条，在写回阶段失败时即使确认的改写数为 0 也记一条：写回是单条自动提交的 UPDATE，服务端提交后连接中断时命令只看到错误，那条信封已换成当前 key，重跑不会再扫描到它。metadata 的 `outcome` 标明 `completed`/`partial`，`failure_stage` 为失败阶段（完整处理的域为 `null`；为 `write` 时 `rewritten` 可能比实际少 1），`receipt_written` 标明回执是否写入。回执写不进去时审计照常追加，命令返回合并后的两段原因。
+审计动作为 `system.data_key_reencrypt`，`entity_type = data_key`，`entity_id` 为域；完整处理的域都记一条（含 0 次改写的幂等重跑）；中途失败的域在已有改写提交时记一条，在写回阶段失败时即使确认的改写数为 0 也记一条：写回是单条自动提交的 UPDATE，服务端提交后连接中断时命令只看到错误，那条信封已换成当前 key，重跑不会再扫描到它。metadata 同样不含任何 key ID，只含 `sources`、`scanned`、`rewritten`、`outcome`（`completed`/`partial`）、`failure_stage`（完整处理的域为 `null`；为 `write` 时 `rewritten` 可能比实际少 1）、`receipt_id`、`receipt_sha256`、`receipt_written` 与 `actor`。回执写不进去时审计照常追加，命令返回合并后的两段原因。
 
 ## 旧密钥保留期
 
@@ -97,7 +98,7 @@ Cookie 本身不是数据密钥，但同样需要明确流程：
 
 ## 本地演练
 
-`--apply` 会写库，只能在明确窗口内执行。演练请使用隔离的 PostgreSQL 18 与停机的 Worker，并在回执中保留 key ID 与数量，验证：
+`--apply` 会写库，只能在明确窗口内执行。演练请使用隔离的 PostgreSQL 18 与停机的 Worker，并在演练记录中保留非秘密元数据与回执计数，验证：
 
 1. 演练模式下 `rewritten = 0`，且所有候选信封都能用旧 key 解密。
 2. 写入模式回执的 `rewritten` 等于候选数量，第二次运行 `scanned = 0`。

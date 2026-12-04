@@ -2,15 +2,15 @@
 
 [docs/README.md](../../docs/README.md) · [ci/README.md](../README.md) · [docs/development.md](../../docs/development.md)
 
-开发、CI 与发布用到的工具由 [mise](https://mise.jdx.dev) 统一安装，全部取上游发布的原始版本：仓库不携带工具补丁，也不维护工具的独立依赖锁。
+开发、CI 与发布用到的工具由[mise](https://mise.jdx.dev)统一安装，全部取上游发布的原始版本：仓库不携带工具补丁，也不维护工具的独立依赖锁。
 
 | 文件 | 内容 |
 | --- | --- |
 | [mise.toml](../../mise.toml) | 工具版本、构建选项与命令入口（任务）；版本只在这里维护 |
 | [mise.lock](../../mise.lock) | 各工具在 Linux x86_64 上的下载地址与校验和，由 `mise lock` 生成，不手工编辑 |
 | [rust-toolchain.toml](../../rust-toolchain.toml) | Rust 的版本、组件与编译目标；mise 读取该文件，不在 `mise.toml` 重复 |
-| `ci/tools/rustup.sh` | 安装满足证书修复基线的 rustup |
-| `ci/tools/blaze.sh` | 本地 Blaze 编译试验入口（`mise run blaze`） |
+| [ci/tools/rustup.sh](rustup.sh) | 安装满足证书修复基线的 rustup |
+| [ci/tools/blaze.sh](blaze.sh) | 本地 Blaze 编译试验入口（`mise run blaze`） |
 
 ## 安装与使用
 
@@ -48,14 +48,14 @@ mise run verify      # 运行某个入口
 
 ## 发布构建如何取用工具
 
-发布入口（`ci/release/release.sh`、`ci/release/web-bundle.sh`）经 [ci/release/build-identity.sh](../release/build-identity.sh) 选择工具：
+发布入口（`ci/release/release.sh`、`ci/release/web-bundle.sh`）经[ci/release/build-identity.sh](../release/build-identity.sh)选择工具：
 
 - 用 `mise which` 解析原生 Rust 编译工具 `sccache`。有 Dioxus 页面就解析 `dx`、`wasm-bindgen`、`wasm-opt`、`esbuild`，有 Solid 页面就解析 `bun`。每个路径都必须位于 `mise where` 返回的对应安装目录下。固定版本缺失时直接失败。
 - 把这些路径放到 `PATH` 前部并设置 `NO_DOWNLOADS=1`，`dx` 不会在构建时自行下载工具；同时把 `DX_HOME` 指到 `target/dx-home`，`dx` 因此不会改用它在用户目录里缓存过的旧工具，也不读取用户级 `dx` 设置。
 - 这些二进制的 SHA-256 构成工具身份，参与构建环境指纹；`mise.lock` 参与构建输入指纹。同版本工具重装后字节变化也会让已有制品失效。
 - `sccache` 只在环境变量显式设置 `RUSTC_WRAPPER=sccache` 时启用，并换成 mise 安装的版本；Cargo 配置文件里的包装器一律清空。
-- 任一 surface 使用 Solid 时，工具闭集加入 mise 提供的 `bun`（版本与二进制摘要），发布路径直接调用 `web/node_modules/.bin/vite`，不执行 `bun x` 或临时下载。依赖只能经 `mise run web-prepare` 安装；该任务把 `web/bun.lock` 的 SHA-256 与 bun 版本写入 `web/node_modules/.auction-prepared`，`web-bundle.sh` 的 Solid 构建阶段核对该凭据而不扫描安装树，不联网。
-- `build-release`、`build-single`、`release-check`、`package`、`verify-artifacts`、`verify-single` 与 `run-public`/`run-admin` 都经同一份逐 surface 技术栈选择：构建与门禁任务用 `web_cargo_features` 得出 cargo feature，运行任务经 `release.sh run-web public|admin` 先得到 feature；Solid surface 还从 `WEB-BUILD-INFO` 读取 `build_id` 并以 `AUCTION_BUILD_ID` 传给编译。只有 `GITHUB_ACTIONS=true`、`GITHUB_EVENT_NAME=push`、`GITHUB_REF_TYPE=tag` 同时成立时才按正式发行守卫；任一端为 Solid 时拒绝。
+- 任一 surface 使用 Solid 时，工具闭集加入 mise 提供的 `bun`（版本与二进制摘要），发布路径直接调用 `web/node_modules/.bin/vite`，不执行 `bun x` 或临时下载。依赖只能经 `mise run web-prepare` 安装；该任务把 `web/bun.lock` 的 SHA-256、bun 版本与已安装依赖树摘要（`tree_sha256`）写入 `web/node_modules/.auction-prepared`，`web-bundle.sh` 的 Solid 构建阶段核对该凭据并复核 `web/node_modules` 安装树，不联网。
+- `build-release`、`build-single`、`release-check`、`package`、`verify-artifacts`、`verify-single` 与 `run-public`/`run-admin` 都经同一份逐 surface 技术栈选择：构建与门禁任务用 `web_cargo_features` 得出 cargo feature，运行任务经 `release.sh run-web public|admin` 先得到 feature；Solid surface 还从 `WEB-BUILD-INFO` 读取 `build_id` 并以 `AUCTION_BUILD_ID` 传给编译。只有 `GITHUB_ACTIONS=true`、`GITHUB_EVENT_NAME=push`、`GITHUB_REF_TYPE=tag` 同时成立时才按正式发行守卫；任一端不为 Solid 时拒绝。
 
 ## 依赖审计的范围
 

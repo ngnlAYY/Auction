@@ -22,6 +22,7 @@ title: "chore(deps): YYYY-Qn 依赖升级窗口"
 
 - [ ] `mise run verify` 通过（写明实际执行范围）
 - [ ] `mise run test` 运行受影响范围；外部解析族确认脱敏回放语料与本地替身覆盖变更路径
+- [ ] `web/` 前端依赖族运行 `mise run web-prepare`、`mise run verify`、`mise run web-test` 与 `bash ci/checks/check.sh web-dependency-audit`
 - [ ] sqlx 或数据库驱动变更加跑 `mise run test-db`（隔离 PG18）
 - [ ] 数据库或 HTTP 栈变更加跑本地 PG18 负载演练，并与窗口前基线比较
 - [ ] 含迁移时完成迁移演练并附回执

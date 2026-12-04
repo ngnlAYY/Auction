@@ -91,18 +91,22 @@ Worker 另接入五条寄售循环。恢复循环（退回处置、自动重列�
 | helper | owner | 调用方与边界 |
 | --- | --- | --- |
 | `HttpListener`（TCP/Unix）、`serve_http`、`UnixHttpListener` | `auction-http` | Public/Admin 的 `bootstrap/listener` 只解析监听配置并绑定；连接服务、Unix socket 实例锁与 `serve` 描述共用同一实现。Worker 的 `bootstrap/control` 同样用 `UnixHttpListener` 绑定 control socket，`auction-jobs` 只在其上叠加 peer allowlist 与控制路由 |
-| `spawn_metrics_listener` | `auction-http` | 三个装配根把附加指标出口挂在自己的 `TaskGuard` 下；只持有同一个 `ProcessMetrics`，不引入业务 state、control 或资源路由，绑定/服务失败只降级采集 |
+| `public_router_with_pages` / `admin_router_with_pages`（`SurfacePages`） | `auction-http` | 两个 HTTP 表面的路由装配入口；Public 与 Admin 装配根各自传入构造好的 `SurfacePages`（纯内嵌或带静态挂载），安全头脚本策略与构建号报告均取自 `pages` |
+| `spawn_metrics_listener` | `auction-http` | 三个装配根把附加指标出口挂在自己的 `TaskGuard` 下；只持有同一个 `ProcessMetrics` 与 `RuntimeSwitches`，不引入业务 state、control 或资源路由，绑定/服务失败只降级采集 |
 | `probe_ready`、`ReadinessTarget` | `auction-process` | `auction-cli` 的服务编排与 `auction-server` 的子进程监管各自从配置推导端点与路径，状态行判定只有一份；探针不读配置，也不以 PID 存活代替就绪 |
 | `start_mail_template_refresh`、`LiveMailTemplates` | `auction-jobs`（周期唤醒）、`auction-application`（快照与叠加规则） | 三个装配根各启动一个刷新任务并挂在自己的 `TaskGuard` 下，句柄取自 `DatabaseStore::live_mail_templates`；创建被超提醒的事务与 Worker 的发送路径只读取这份快照，不各自读配置或数据库 |
 | `MailNotificationTemplate::binding` | `auction-application` | 出站通知模板约束（来源、结果码闭集、登录 key 引用、冻结正文、固定世界）的唯一表：普通投递的寄出经下一行的 `MailDeliveryShape` 查这张表，`auction-storage` 与 `auction-integrations` 不各自维护模板或结果码清单 |
 | `MailDeliveryShape` | `auction-application` | 普通（非结算）投递载荷的统一判定：来源 × 操作组合闭集、规范 UUID、附件装备 ID、`external_mail_id` 与 `origin_id` 来源身份，寄出再按上一行的模板表核对。`auction-storage` 的入队校验（`mail/delivery/validation`）与内部履约的资产冲突排除（`conflicts/payload`、`conflicts/intake`）、`auction-integrations` 的 MoogleMail 发送前解码（`transport/payload/mail`）三处只调用它，不各自维护载荷形状规则；口径见[docs/guide/mail-flows.md#普通投递载荷口径](guide/mail-flows.md#普通投递载荷口径) |
+| `auction_application::mail::zeroize_bytes` | `auction-application` | 敏感字节缓冲清零（volatile 写法），供 `auction-application`、`auction-integrations` 与 `apps/auction-worker` 共用，避免普通 `fill(0)` 被编译器优化 |
+| `worker/loop_control.rs`（`run_wake_loop`、`round_outcome`） | `auction-jobs` | 寄售与隔离维护 Worker 共用的内存唤醒、有界退避与排空循环原语；到期时间、租约与围栏仍由数据库持久化决定 |
 | `process_build_id`、`is_valid_build_id` | `auction-observability` | 构建号算法的唯一实现：`auction-http` 的 `build_identity` 只转发它；Public、Admin、Worker、`auction-server` 与 CLI 的装配根把本进程构建号传给寄售启用校验 `process_consignment_activation`，`auction-config` 不保存算法 |
 | `shutdown_tracing` | `auction-observability` | 三个装配根须先完成业务排空再调用；第二个终止信号直接结束进程，避免可选 exporter 拖延 systemd 停止 |
 | `support/files`、`support/digest`、`support/process` | `auction-cli`（应用内私有） | 备份、部署与数据库命令共用的私有文件/锁文件/一次性证据边界、以目录描述符固定的 `PrivateDirectory`（定时备份状态与部署回执共用的无覆盖发布与按身份删除）与文件系统容量读取，SHA-256 摘要与十六进制判定，以及有界 stderr 的子进程捕获与临时文件清理；不是跨 crate 公共 API |
 | `Timestamp`、`Duration`、`LocalTime`、`parse_clock`/`parse_date`/`parse_minute_datetime` | `auction-time` | 时刻与时长的文本格式（序列化、RFC 3339 各变体、`Display`）逐字节固定，摘要与已入库 JSON 都依赖它；排期与 cron 解析墙上时间只经 `LocalTime::resolve`，配置、回执与外部页面的日期钟点文本只经这组解析函数，各 crate 不自带第二套格式化或解析 |
-| `wire`、`storage`、`timer` | `auction-web-shared` | 两端 decoder 共用 JSON 安全整数边界与严格键集合谓词；`storage` 容错读写 `localStorage`，非 WASM 构建恒为空操作；`timer` 是唯一的一次性定时等待，释放即取消。业务键名与业务校验仍归各 surface |
+| `wire`、`storage`、`timer`、`format_localized_time`、`use_dialog_focus_trap`、`use_conditional_second_tick` | `auction-web-shared` | 两端 decoder 共用 JSON 安全整数边界与严格键集合谓词；`storage` 容错读写 `localStorage`，非 WASM 构建恒为空操作；`timer` 是唯一的一次性定时等待，释放即取消；`format_localized_time`（含 `format_localized_time_for_language`）提供本地化时间格式；`use_dialog_focus_trap` 与 `use_conditional_second_tick` 提供弹窗焦点锁定与条件秒级节拍；业务键名与业务校验仍归各 surface |
+| `@auction/web-shared/{text,net/transport,reactive/selector}`、`formatLocalizedTimeForLanguage` | `web/shared` | Solid 两端共用的文本原语（`utf8ByteLength` 与 `compareText`）、同源传输边界、按需键选择器（`createKeySelector`）与本地化时间格式化；业务键名与业务校验仍归各 surface |
 
-每项细节由对应模块 README 拥有：见 [crates/auction-http/README.md](../crates/auction-http/README.md)、[crates/auction-application/README.md](../crates/auction-application/README.md)、[crates/auction-observability/README.md](../crates/auction-observability/README.md)、[crates/auction-process/README.md](../crates/auction-process/README.md)、[apps/auction-cli/README.md](../apps/auction-cli/README.md)、[crates/auction-time/README.md](../crates/auction-time/README.md) 与 [crates/auction-web-shared/README.md](../crates/auction-web-shared/README.md)。
+每项细节由对应模块 README 拥有：见[crates/auction-http/README.md](../crates/auction-http/README.md)、[crates/auction-application/README.md](../crates/auction-application/README.md)、[crates/auction-jobs/README.md](../crates/auction-jobs/README.md)、[crates/auction-observability/README.md](../crates/auction-observability/README.md)、[crates/auction-process/README.md](../crates/auction-process/README.md)、[apps/auction-cli/README.md](../apps/auction-cli/README.md)、[crates/auction-time/README.md](../crates/auction-time/README.md)、[crates/auction-web-shared/README.md](../crates/auction-web-shared/README.md)与[web/README.md](../web/README.md)。
 
 依赖规则：
 

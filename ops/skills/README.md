@@ -2,7 +2,7 @@
 
 [ops/README.md](../README.md) · [ops/deploy/MIGRATION-DRILL.md](../deploy/MIGRATION-DRILL.md) · [ops/deploy/RECOVERY.md](../deploy/RECOVERY.md) · [AGENTS.md](../../AGENTS.md)
 
-本目录保存两份由实际运维沉淀下来的代理技能（`SKILL.md`，带 `name`/`description` 头）。它们记录本地重建与线上部署的操作顺序、证据要求和踩过的坑；规则本身仍以[ops/README.md](../README.md)、[ops/deploy/MIGRATION-DRILL.md](../deploy/MIGRATION-DRILL.md) 与[ops/deploy/RECOVERY.md](../deploy/RECOVERY.md) 为准，冲突时以这些文档为准并更新技能。
+本目录保存两份由实际运维沉淀下来的代理技能（`SKILL.md`，带 `name`/`description` 头）。它们记录本地重建与线上部署的操作顺序、证据要求和踩过的坑；规则本身仍以[ops/README.md](../README.md)、[ops/deploy/MIGRATION-DRILL.md](../deploy/MIGRATION-DRILL.md)与[ops/deploy/RECOVERY.md](../deploy/RECOVERY.md)为准，冲突时以这些文档为准并更新技能。
 
 | 技能 | 用途 |
 | --- | --- |

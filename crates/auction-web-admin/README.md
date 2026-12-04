@@ -8,7 +8,7 @@
 
 - 登录表单以 HTTP Basic 方式把 actor 与 secret 提交到 `POST /api/v1/admin/session`；二者来自 Admin 敏感配置的 `admin_actor` / `admin_secret`（未配置时 Admin 无法登录）。
 - 成功后服务端下发 HttpOnly 会话 Cookie 与 CSRF Cookie，并在会话 DTO 中返回 CSRF token；前端使用 DTO 中的 token。已认证的业务写入及退出在 `x-csrf-token` 头回传该值；登录和首次部署使用各自的认证路径。
-- 空闲截止只由人工活动续期和已通过守卫的写请求推进。认证外壳合并鼠标、键盘、滚轮与触摸输入。合并间隔取最近一次登录或续期回执中的剩余时长的三分之一，限制在 5 至 60 秒。剩余时长取空闲和绝对截止中的较早者减去 `server_time`。续期被限流时，保留 POST 发出后记录的人工操作，只在 `Retry-After` 允许且能赶在会话截止前安排续期；无此响应头时按最近的合并间隔退避，尚无合并间隔时等 5 秒。CSRF 不匹配或续期结果未知触发一次有超时预算的只读复核，即使当时已关闭写门禁也会复核。到期检查与恢复可见时也通过只读 GET 复核，计时使用会话 DTO 的服务端剩余时长和浏览器单调时钟。会话字段见 [docs/contracts/routes.md#admin-api](../../docs/contracts/routes.md#admin-api)。
+- 空闲截止只由人工活动续期和已通过守卫的写请求推进。认证外壳合并鼠标、键盘、滚轮与触摸输入。合并间隔取最近一次登录或续期回执中的剩余时长的三分之一，限制在 5 至 60 秒。剩余时长取空闲和绝对截止中的较早者减去 `server_time`。续期被限流时，保留 POST 发出后记录的人工操作，只在 `Retry-After` 允许且能赶在会话截止前安排续期；无此响应头时按最近的合并间隔退避，尚无合并间隔时等 5 秒。CSRF 不匹配或续期结果未知触发一次有超时预算的只读复核，即使当时已关闭写门禁也会复核。到期检查与恢复可见时也通过只读 GET 复核，计时使用会话 DTO 的服务端剩余时长和浏览器单调时钟。会话字段见[docs/contracts/routes.md#admin-api](../../docs/contracts/routes.md#admin-api)。
 - 外壳读取 `/health/ready`，并在每次站内路由切换时重读（服务端就绪检查有 1 秒缓存，不另起后台轮询）；顶栏徽标以颜色和文案区分检查中、就绪与降级。
 - 认证外壳的状态机管理检查、已认证、退出、暂时不可用与未登录。只有已认证状态允许写入，例行 GET 在途时可保留同代会话的写许可。每次业务写入仍先经 `fetch_csrf_token` 核对 actor 与 CSRF。退出控件上的输入跳过活动上报，点击退出同步关闭写许可并取消尚未发出的续期，写许可在处理退出回执之前保持关闭。退出遇到限流、CSRF 不匹配或结果未知时执行只读复核。临时读取失败保留上次确认的认证宿主草稿与未决命令。
 - 请求前后的 CSRF Cookie 代际只在内存中核对。旧代际回执作废并按当前 Cookie 重读，已失效的旧宿主同时卸载。服务器为成功退出清除 Cookie，观察到另一代 Cookie 时仍按旧回执处理。同代退出成功只发送一次固定的会话结束通知，确认本代会话失效也会通知。收到通知立即卸载认证子树，以当前 Cookie 的只读复核决定显示登录页或重新挂载认证页面。退出期间收到的通知在处理 DELETE 回执后合并为一次复核。
@@ -16,13 +16,13 @@
   - GET 实际发送时再次检查 Cookie。旧代回执触发重读时仍保留原宿主，等权威读取确认身份。用户页只在交付时允许展示且交付版本仍有效时自动展开 Key。每次关闭只确认该打开动作对应的回执。
   - 会话 GET、活动续期 POST 与退出 DELETE 在登记、实发和收包时统一观测 Cookie。续期实发时读到换代或缺失就改发会话 GET。任何过时回执都先处理当前 Cookie 的观测。
   - 会话 GET、活动续期和登录在核对当前票及原身份后，先记录有效正文里的异代证据，再决定丢弃、重读或采用回执。写前 GET 也通过原认证宿主的 epoch 交回这份证据，收起 Key 后再复核。写许可仍由权威读取决定。
-  - 写前 GET 与业务读写收到完整的 `401 unauthenticated` 时，按实际发出请求时的宿主 epoch、身份和可读 Cookie 代际交付失效证据。归属匹配时立即关写并遮蔽 Key，作废旧读取票与续期投影。外壳用新会话 GET 确认同代身份或结清结束通知。退出仍在途时等 DELETE 收尾再复核。同代「留在后台」的人工决定随新票保留。
+  - 写前 GET 与业务读写收到完整的 `401 unauthenticated` 时，按实际发出请求时的宿主 epoch、身份和可读 Cookie 代际交付失效证据。归属匹配时立即关写并遮蔽 Key，作废旧读取票与续期投影。外壳用新会话 GET 确认同代身份或结清结束通知。退出仍在途时等 DELETE 收尾再复核。同代“留在后台”的人工决定随新票保留。
 - 已发出的退出意图仅在本标签页内存中登记。完整的成功回执，或登记、实际派发和收包的代际均可归属该意图的可信会话 401，消费同一次 `session-ended` 通知资格。复核暂时失败后可继续核对，发现另一代 Cookie 或无法归属的回执时撤销补播资格。
   - 补播资格撤销后保留该判定至权威复核给出结论，GET 正文与 Cookie 证据冲突时也撤销。自然过期须归属原宿主。收到其他标签页的通知后，复核确认会话结束时静默结清本地退出意图。人工继续退出的完整成功回执独立核对归属，仍可消费待发通知。明确在传输前失败的重试保留先前的实际发送票。
   - 原宿主已见过另一代 Cookie 或与 Cookie 证据冲突的另一身份正文时，稳定缺失的 401 不再归为原会话自然过期。已核对的 DELETE 实发票收到完整成功且 Cookie 已清除时，即使途中见过另一代也会结清一次通知。收包仍读到另一代时转为复核。
   - 已归属的续期 401 可在退出回执仍在途时撤下认证子树，过期证据留在本标签页的内存账本。退出限流后，后续可归属的 401 仍能结清这份证据。完整 DELETE 与可归属的 401 按原 actor 和 CSRF 代际结清。经本地结果确认属于同一身份的对端通知共用该去重记录。
   - 退出限流后，活动续期的可信同代 401 仍按原票、宿主 epoch 与实发 Cookie 归属。外壳立即关闭写入并作废此前的 GET 票，可见时以新票复核。已结清的账本最多保留一个去重指纹，确认新代际后清除。
-- 退出结果未知时，本标签页保留只读页面和草稿，停止活动续期并发起一次会话复核。自动复核读到同一会话后仍保持锁定。「继续退出」在发送前核对原退出意图、票号和 Cookie 后才发出 DELETE。「留在后台」通过新一次 GET 确认同一身份及代际后恢复写入。两项操作在请求在途时均不可用。后一次退出被拒绝或限流时，先前的未知结果仍待确认。
+- 退出结果未知时，本标签页保留只读页面和草稿，停止活动续期并发起一次会话复核。自动复核读到同一会话后仍保持锁定。“继续退出”在发送前核对原退出意图、票号和 Cookie 后才发出 DELETE。“留在后台”通过新一次 GET 确认同一身份及代际后恢复写入。两项操作在请求在途时均不可用。后一次退出被拒绝或限流时，先前的未知结果仍待确认。
   - 身份未确认期间点击普通退出只触发复核。退出未确认期间的同身份、同代成功读取可以解除身份标记，写入仍由退出阶段锁定。
 - 已登出的标签页恢复可见时发起一次会话 GET，同代在途请求合并。有效会话直接按站内 `return` 规则进入后台，匿名或读取失败时保留登录表单和输入焦点。本页登录 POST 与其会话复核优先于被动探测。
   - 已登出的标签页收到 `session-ended` 时复用这次探测。可见时检查，隐藏时等恢复可见。
@@ -57,9 +57,9 @@
 | `/about-content` | 关于内容 | 公开端“关于”页面的五种语言文档；与规则共用同一套编辑器，草稿与未决发布各自独立 |
 | `/audit` | 审计日志 | 只读审计记录的筛选与分页 |
 | `/status` | 服务说明 | 静态说明页 |
-| `/setup` | 首次部署 | 不经过登录外壳；部署码验证通过后填写初始配置（见 [crates/auction-setup/README.md](../auction-setup/README.md)） |
+| `/setup` | 首次部署 | 不经过登录外壳；部署码验证通过后填写初始配置（见[crates/auction-setup/README.md](../auction-setup/README.md)） |
 
-兼容别名以 `replace` 跳转到正式地址并保留查询与片段：`/dashboard → /`、`/auction → /auctions`、`/mail → /mails`、`/credentials → /cookies`、`/delivery → /deliveries`、`/rules → /rules-content`；已登录访问 `/login` 按安全的 `return` 参数跳回站内目标，缺省回到仪表盘。其余路径显示 404 页面。新增页面须同步修改 `crates/auction-web-admin/src/surface/router/route.rs` 的 `Route` 与同目录 `mod.rs` 的页面入口组件、后端 [crates/auction-http/src/assets/routes.rs](../auction-http/src/assets/routes.rs) 与[docs/contracts/routes.md](../../docs/contracts/routes.md)。
+兼容别名以 `replace` 跳转到正式地址并保留查询与片段：`/dashboard → /`、`/auction → /auctions`、`/mail → /mails`、`/credentials → /cookies`、`/delivery → /deliveries`、`/rules → /rules-content`；已登录访问 `/login` 按安全的 `return` 参数跳回站内目标，缺省回到仪表盘。其余路径显示 404 页面。新增页面须同步修改 `crates/auction-web-admin/src/surface/router/route.rs` 的 `Route` 与同目录 `mod.rs` 的页面入口组件、后端[crates/auction-http/src/assets/routes.rs](../auction-http/src/assets/routes.rs)与[docs/contracts/routes.md](../../docs/contracts/routes.md)。
 
 ## 写命令约定
 
@@ -79,14 +79,19 @@ Rust 与 Solid 的测试共用[写回执裁定样本](../auction-contracts/tests
 
 分页请求的刷新代数与展示身份分开订阅：同查询开始后台刷新时保留当前快照，避免仅因刷新代数变化就复制并深比较整页结果；切换筛选、实体或数量仍立即隐藏旧查询数据。实时事件页另取资源状态作为轮询门禁，不借旧快照推断请求已经结束。结算目录选择 effect 借用已有快照，只复制选中的条目；代理历史与期号选择器消费已拥有的集合，避免再复制整页。配置标量控件只订阅各自路径的派生值，值未改变的控件不因草稿信号变化而重绘；服务端校验、fingerprint 与冻结请求的规则保持一致。
 
-## 结构
+## 配置与运行开关（/config）
 
-| 路径 | 内容 |
-| --- | --- |
-| `crates/auction-web-admin/src/api/` | 同源 HTTP 访问、CSRF、DTO 解码与 wire 严格校验；每个文件对应一个 API 领域（`alerts`、`auctions`、`audit`、`credentials`、`dashboard`、`delivery/`、`failure`、`forum`、`intake`、`lifecycle`、`lots`、`mail`、`mail_diagnostics`、`pagination`、`proxy_events`、`realtime`、`recovery`、`renames`、`returns`（结算退件）、`rules`、`runtime_config/`、`runtime_switches`、`notification_templates`、`session`、`settlement`、`settlement_catalog`、`setup`、`status`、`transport`、`users`、`validation`、`worlds`） |
-| `crates/auction-web-admin/src/surface/` | 路由、认证外壳与导航（桌面/手机）、分页（`pagination/` 仅展示请求身份匹配的结果）、未决命令宿主、表头排序（`sort.rs`：服务端列表无排序参数，排序只对当前页数据执行并写入 URL），以及按领域分组的页面实现：`auctions/`、`credentials/`、`dashboard/`、`deliveries/`、`mail/`、`config/`、`returns/`（结算退件）、`rules/`、`users/`、结算与恢复、审计、实时事件、服务说明与首次部署 |
-| `crates/auction-web-admin/assets/` | `crates/auction-web-admin/assets/admin.css`、`crates/auction-web-admin/assets/desktop.css`、`crates/auction-web-admin/assets/mobile.css`；`crates/auction-web-admin/assets/consignment.css` 只供 Solid 版的寄售页面（Rust 版不引用） |
-| `crates/auction-web-admin/i18n/` | Fluent 译文：`zh-CN`（默认，编译期内嵌）、`en`、`zh-TW`、`ja`、`ko`（作为带指纹的 `/assets/<lang>-dxh<hash>.ftl` 按需取回，失败保持当前语言）；键集合与 `crates/auction-web-admin/i18n/en.ftl` 一致 |
+### runtime 配置表单
+
+`/config` 的 runtime 表单只编辑服务端投影的完整文档。物理文件按服务端 serde 规则省略默认值以保持旧指纹；`GET`、校验与更新响应由 `auction-http` 按 `AdminRuntimeMailConfig::default()` 补齐邮件区块的全部省略键，浏览器按完整闭集严格校验，缺键即视为响应损坏，不自备默认值，提交时也不跳过默认值。补齐的默认值随候选原样提交，服务端解析后序列化回同一指纹。早鸟区块缺省表示“未配置”，不在此列。告警区块的长期未领取阈值 `fulfillment_collection_overdue_age_seconds` 不属于已发布的缺省闭集：本页读取、校验与保存都带 `include_equipment_taxonomy=true&include=fulfillment_collection_overdue_age_seconds`，服务端给出生效值，本页按含该键的闭集校验并原样提交；升级前的页面不带该参数，保存时省略该键，服务端保持文件里的当前值。
+
+### 邮件模板卡片
+
+`/config` 页面的“MoogleMail 模板”是独立卡片，不属于 runtime 文件表单：正文保存在数据库，读取 `GET /api/v1/admin/mail-templates`，逐个模板 `PUT` 保存或恢复内置默认正文，保存后各角色约 5 秒内生效。每个模板一个可折叠分区，列出必需与可选占位符，草稿在浏览器里按同一套占位符规则即时提示（服务端仍完整校验）。保存与恢复默认都经两阶段确认；草稿与结果未知的命令由卡片持有，列表刷新或读取失败不会丢失，结果未知时只提供原样重试。契约见[docs/contracts/routes.md#出站通知模板](../../docs/contracts/routes.md#出站通知模板)。
+
+### 运行时开关卡片
+
+`/config` 页面包含一张独立认证的运行时开关卡片，不受 runtime 文件是否启用影响。卡片只读显示全部开关的数据库意图及 Admin 本地快照，手动刷新后核对年龄；Public/Worker 应用状态经各自指标确认。客户端只校验名称属于当前闭集、意图/applied 各自唯一且 applied 是意图子集，不假设两个数组等长或固定为旧名称数量。卡片内只有 `external_access_paused` 可写：经两阶段确认调用 `POST /api/v1/admin/runtime-switches/external-access-paused`（见[docs/contracts/routes.md](../../docs/contracts/routes.md)），结果未知时只允许原样重试；其余开关仍只能经 CLI 写入。卡片不新增 SPA 路由，见[ops/README.md#运行时开关](../../ops/README.md#运行时开关)。
 
 ## 构建
 
@@ -97,26 +102,11 @@ bash ci/release/web-bundle.sh admin
 
 页面标题固定为“Auction 管理站点”，发布门禁据此识别 payload。`ci/release/web-bundle.sh` 确认发布工具齐全后用 `wasm-release` profile 生成 `target/dx/build/auction-web-admin/web/public`，并绑定源码、工具、环境指纹及 payload 清单；完整门禁通过才复用已有产物。随后构建 `auction-admin-api` 的 `web-embed` 制品才能内嵌页面，单独编译 API 不生成 Web payload。前端只依赖契约 DTO 与共享浏览器机制，不启用 Dioxus fullstack/server，也不建立 WebSocket 连接。
 
-## runtime 配置表单
+## 源码结构
 
-`/config` 的 runtime 表单只编辑服务端投影的完整文档。物理文件按服务端 serde 规则省略默认值以保持旧指纹；`GET`、校验与更新响应由 `auction-http` 按 `AdminRuntimeMailConfig::default()` 补齐邮件区块的全部省略键，浏览器按完整闭集严格校验，缺键即视为响应损坏，不自备默认值，提交时也不跳过默认值。补齐的默认值随候选原样提交，服务端解析后序列化回同一指纹。早鸟区块缺省表示“未配置”，不在此列。告警区块的长期未领取阈值 `fulfillment_collection_overdue_age_seconds` 不属于已发布的缺省闭集：本页读取、校验与保存都带 `include_equipment_taxonomy=true&include=fulfillment_collection_overdue_age_seconds`，服务端给出生效值，本页按含该键的闭集校验并原样提交；升级前的页面不带该参数，保存时省略该键，服务端保持文件里的当前值。
-
-## 邮件模板卡片
-
-`/config` 页面的“MoogleMail 模板”是独立卡片，不属于 runtime 文件表单：正文保存在数据库，
-读取 `GET /api/v1/admin/mail-templates`，逐个模板 `PUT` 保存或恢复内置默认正文，保存后各角色
-约 5 秒内生效。每个模板一个可折叠分区，列出必需与可选占位符，草稿在浏览器里按同一套占位符
-规则即时提示（服务端仍完整校验）。保存与恢复默认都经两阶段确认；草稿与结果未知的命令由卡片
-持有，列表刷新或读取失败不会丢失，结果未知时只提供原样重试。契约见
-[docs/contracts/routes.md#出站通知模板](../../docs/contracts/routes.md#出站通知模板)。
-
-## 运行时开关卡片
-
-现有 `/config` 页面增加一张独立认证的运行时开关卡片，不受 runtime 文件是否启用影响。
-卡片只读显示全部开关的数据库意图及 Admin 本地快照，手动刷新后核对年龄；Public/Worker
-应用状态经各自指标确认。客户端只校验名称属于当前闭集、意图/applied 各自唯一且
-applied 是意图子集，不假设两个数组等长或固定为旧名称数量。
-卡片内只有 `external_access_paused` 可写：经两阶段确认调用
-`POST /api/v1/admin/runtime-switches/external-access-paused`（见[docs/contracts/routes.md](../../docs/contracts/routes.md)），
-结果未知时只允许原样重试；其余开关仍只能经 CLI 写入。卡片不新增 SPA 路由。见
-[ops/README.md#运行时开关](../../ops/README.md#运行时开关)。
+| 路径 | 内容 |
+| --- | --- |
+| `crates/auction-web-admin/src/api/` | 同源 HTTP 访问、CSRF、DTO 解码与 wire 严格校验；每个文件或子模块对应一个 API 领域（`alerts`、`auctions`、`audit`、`credentials`、`dashboard/`（含 `valid.rs` 语义校验）、`delivery/`、`failure`、`forum`、`intake`、`lifecycle`、`lots`、`mail`、`mail_diagnostics`、`pagination`、`proxy_events`、`realtime`、`recovery`、`renames`、`returns`（结算退件）、`rules`、`runtime_config/`、`runtime_switches`、`notification_templates`、`session`、`settlement`、`settlement_catalog`、`setup`、`status`、`transport`、`users`、`validation`、`worlds`） |
+| `crates/auction-web-admin/src/surface/` | 路由（`router/`）、认证外壳与导航（`auth/`）、查询同步（`query/`）、分页（`pagination/` 仅展示请求身份匹配的结果）、未决命令宿主（`pending/`）、表头排序（`sort.rs`：服务端列表无排序参数，排序只对当前页数据执行并写入 URL），以及按领域分组的页面实现：`dashboard/`、`alerts/`、`mail/`、`auctions/`、`lots/`、`intake`、`credentials/`、`users/`、`renames`、`deliveries/`、`support/`、`realtime/`、`settlement/`、`returns/`（结算退件）、`config/`、`rules/`、`audit/`（含 `table.rs`）、`status`、`setup/` |
+| `crates/auction-web-admin/assets/` | `crates/auction-web-admin/assets/admin.css`、`crates/auction-web-admin/assets/desktop.css`、`crates/auction-web-admin/assets/mobile.css`；`crates/auction-web-admin/assets/consignment.css` 只供 Solid 版的寄售页面（Rust 版不引用） |
+| `crates/auction-web-admin/i18n/` | Fluent 译文：`zh-CN`（默认，编译期内嵌）、`en`、`zh-TW`、`ja`、`ko`（作为带指纹的 `/assets/<lang>-dxh<hash>.ftl` 按需取回，失败保持当前语言）；键集合与 `crates/auction-web-admin/i18n/en.ftl` 一致 |

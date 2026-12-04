@@ -57,7 +57,7 @@ Worker 认领处于 Final 且所有 lot 有效截止都已过去的场次，在�
 
 `/api/v1/compensation-pool/{auction_id}/movements` 继续提供逐笔账本（含 `balance_after` 余额链），供第三方核对。
 
-公开站点“履约进度”页（[docs/contracts/routes.md#履约进度](../contracts/routes.md#履约进度)）按已结算场次逐件公开结算后的流程状态：流拍装备是否已寄回卖家，COD 是否已寄出、已过付款期限、被退回或已重寄，异世界装备是否已交付，卖家货款是否已寄出并被领取，以及成交是否已撤销。状态是下文义务、履约与恢复事实的只读投影：每项义务先归为待寄出、已寄出待领取、已完成或处理中，再按装备损失、成交撤销、退件、付款、交付、货款的顺序取首个命中；付款是否完成看付款义务的履约，逾期只看当前付款期限。因此页面显示的是系统已确认的进度：买家已付款但系统尚未确认收款（例如资金门延后收口）时，仍显示待确认收款或付款期限已过，文案只说“尚未确认收款”，不断言买家未付款。当前履约步骤失败或待人工核对，以及成交撤销、退件阶段的恢复阻断，只显示为“处理中”；付款提醒失败也会写入恢复阻断，该阻断被刻意忽略，不改变付款状态。页面不公开原因、邮件或投递信息，也不公开代理模式。接口与补偿池汇总一样为 `no-cache`，每次使用前向源站再验证；Public 页面每次读取可复用 15 秒内的本地缓存，页面另由实时事件和定时轮询刷新（15 秒不是页面状态的新鲜度上限）；读取失败而显示旧结果时，页面会标明那是哪个时间点的结果。
+公开站点“履约进度”页（[docs/contracts/routes.md#履约进度](../contracts/routes.md#履约进度)）按已结算场次逐件公开结算后的只读流程状态（流拍寄回、COD 付款、异世界交付、卖家货款与成交撤销）：页面只表达系统已确认的进度，不公开原因、邮件、投递或代理模式，接口字段与缓存口径见上述路由契约。
 
 ### 义务
 
@@ -85,8 +85,7 @@ Worker 的“结算履约”循环领取可执行义务，按 `pending → prepa
 | activate | 激活投递，交给投递循环发送（enqueued） |
 | reconcile | 读取 Bot 账号的 Sent 记录（必要时还有余额）取得证据：Send 类义务均要求精确匹配的 Sent 领取证据；未领取继续等待。COD／载体付款还须通过后续资金化校验。 |
 
-满足（`satisfied`）后解除依赖它的义务（例如 main 买方付款后、isekai 装备交付完成后，`SellerPayout` 变为 ready）。证据不一致或结果未知时转 `manual_reconcile`，在 Admin“结算报表”中处理。
-配置的 Bot 收件名必须与当前认证凭据页面上的玩家名完全一致，才会按内部履约提交。名称不一致时保留冻结收件人并将义务转入 `manual_reconcile`（失败码 `internal_identity_mismatch`）；配置名本身不证明该角色属于当前认证 UID，系统不会重复尝试资金提交或改为外发。
+满足（`satisfied`）后解除依赖它的义务（例如 main 买方付款后、isekai 装备交付完成后，`SellerPayout` 变为 ready）。证据不一致或结果未知时转 `manual_reconcile`，在 Admin“结算报表”中处理。配置的 Bot 收件名必须与当前认证凭据页面上的玩家名完全一致，才会按内部履约提交。名称不一致时保留冻结收件人并将义务转入 `manual_reconcile`（失败码 `internal_identity_mismatch`）；配置名本身不证明该角色属于当前认证 UID，系统不会重复尝试资金提交或改为外发。
 
 证据未观察时不空转：等待 delivery 终态、Sent 回执或买家/卖家在 MoogleMail 领取资产的延期，按该义务已持久化的延期次数指数放宽（`worker.fulfillment.retry_delay_seconds` 起每档翻倍），最多 10 分钟；COD/货款仍按共享追踪窗口（`evidence_poll_seconds`）对齐读取。货款、退款、流拍/撤拍寄回与异世界交付的邮件已寄出（投递 `succeeded`）而仍未领取时，再按寄出时长（投递完成时刻）分档放宽下一次 Sent 读取：寄出不足 24 小时保持上述节奏，24 小时至 7 天间隔至少 1 小时，7 天以上间隔至少 6 小时。分档只给出最小间隔、只放宽不收紧，配置的追踪窗口更宽时保持原窗口；Sent 找不到与远端读取失败同样适用，本地依赖错误仍按基础间隔重试。COD 与载体付款等的是买家付款，确认后才资金化并解锁卖方货款，因此不参与分档，始终按上述追踪窗口与退避读取：付款截止（`payment_deadline_at`）前后一个上限周期回到基础间隔，迟到付款的确认通常最多延后 10 分钟；追踪窗口配置得更宽时，进入该周期前的一次读取可能按窗口越过它。退避只决定轮询时刻：付款期限、逾期判定与恢复策略都不变；依赖或身份错误仍按配置的基础间隔重试。
 
@@ -133,7 +132,7 @@ prepared → pending → claimed → sending → succeeded
 - isekai 载体 COD 退回时先收回载体；载体不自动重寄，收回证明成立后由 Admin 以 `cancelled` 确认取消：退回次数未达冻结上限时不要求拉黑（不改变冻结的处罚阈值），达到上限时仍须先完成既定拉黑。已经付款但交付装备被退回时先取得装备收回证明，再以 `equipment_recovered` 确认。两者确认后都重列到该世界的草稿接收场次，后者还激活买方退款；没有草稿目标时保持 `relist_pending`。main 的 `reclaimed` 只在退回达到冻结上限、拉黑已完成且对应收回证明与义务状态允许时可确认（未达上限由系统自动重寄）。Admin 恢复报告的 `allowed_commands`、导航待办计数与确认事务共用同一规则。
 - 赛季换季限制（参与早鸟期的世界）：赛季开始前的新赛季草稿不接收重列，保持 `relist_pending` 并按持久化退避重试；原始投稿收件或成交场次开拍后已经历赛季开始的旧赛季装备永不重列，记录阻断码 `relist_season_closed`（报表显示为 `recovery_relist_unavailable`），停在 `relist_pending` 且不再自动重试，由 Admin 人工处理。判断沿用不可变的原始投稿收件事实，修改场次排期不会把旧装备变为新赛季资产；只使用已冻结且非 NULL 的赛季边界，不回填历史场次。
 - 上述任一路径首次落定 `resolution`（成交撤销）时，同事务按[成交撤销冲正](#成交撤销冲正规则-v1)回滚补偿池。
-- Admin 确认 `reclaimed` 或 `cancelled` 时，同一事务把原付款履约收口为 `failed`（`recovery_reclaimed` / `recovery_cancelled`），把依赖它且从未开始的卖方货款与 isekai 装备交付收口为 `failed`（`recovery_sale_voided`），并在原付款投递当前 fence 上追加 `cod_returned` 统一处置事实与审计；原投递与发送证明不改写，买方退款保持 `contingent`。原付款已满足、原付款投递仍在准备/排队/发送、原付款投递在当前退件之后又开始发送，或依赖履约已开始执行时拒绝确认，交给人工核对。Admin 确认 `equipment_recovered` 时，已满足的载体付款与资金证明保持不变，同一事务把从未开始、没有投递与支出的卖方货款收口为 `failed`（`recovery_sale_voided`），把已寄出又被收回的交付收口为 `failed`（`recovery_equipment_recovered`），在原交付投递当前 fence 上追加 `recovery_equipment_recovered` 处置与审计，并激活买方退款；原交付须有可信 Sent 证明、对应系统退件已被该恢复记录消费、本轮 Take 的来源邮件、装备、世界与证明摘要精确相符，且没有更新派发或未解决写入，否则拒绝确认。两种确认都要求已消费的退件能把原付款（装备收回为原交付）每一次可能已到达远端的发送逐一归属：一封邮件只会被退回一次，可能外达的发送数必须等于本恢复记录已消费的系统退件数，只有投递当前这次发送能凭明确记录的 `write_started=false`、`outcome_unknown=false` 失败证明未外写；任何发送都必须早于当前退件的截止时刻（恢复记录消费该退件的时刻，与退件收件时刻加 3 分钟——收件箱时间只到分钟、另留 2 分钟时钟余量——两者取早），最早的发送早于第一封退件的截止。退件之前另有可能外达的发送（同一分钟内的多次发送、时钟偏差下落在截止之前的重发，时间都无法区分）或退件之后又有发送时，确认返回 `409 recovery_send_unattributed`，什么都不改，交人工核对；多轮 COD 重寄每轮一次发送对应一封退件，照常确认。计数规则之外另有 Sent MID 补充证明：每一次可能外达的发送都是带 Sent 绑定远端 MID 的冻结发送尝试、MID 数等于已消费退件数时，归属同样成立（每封邮件只退回一次，每个 MID 都对应一封已消费的退件）。Worker 的 COD 自动重寄与达到上限后的自动退回卖家用同一规则（原 COD 在退件之后仍在准备或发送中同样不成立），不成立时不重寄、不撤销成交，以阻断码 `send_unattributed`（报表显示为 `recovery_evidence_mismatch`，具体原因见恢复报告）停在 `reclaiming` 并追加审计 `recovery.send_attribution_blocked`，不占住推进队头；Worker 每 10 分钟按持久事实复核，成立后自动解除并继续推进。原付款投递在退件之前被重新排队、恢复接管后停在待发（从未进入发送围栏）时不阻挡归属：收回、取消与自动退回卖家同事务把它终结为 `failed/recovery_superseded`，自动重寄以新 fence 接替它。口径见[docs/contracts/database.md](../contracts/database.md#结算资金恢复与投递)。退款随后照常领取、经资金转换把卖方用途改为退款用途，再 prepare/activate 寄出；资金转换、资产冲突门、内部履约校验与 funding 预览只认这一精确收口事实，任意其他 `failed` 仍然阻断。原交付的“可信 Sent 证明”在确认收回链、内部退款校验与资产冲突门是同一谓词：投递成功、远端引用已证明，证明为精确载荷（`sent_exact_payload_v1`）、旧格式引用恢复（`sent_recovered_reference_v1`，只为缺冻结发送尝试的旧投递生成）或冻结尝试绑定的自动/人工证明；funding 预览只认确认据此写下的收口事实。成交撤销后，恢复记录的付款、交付与卖方货款义务在履约领取和 prepare/activate/满足的最终事务中都不再执行，确认前领取的旧 claim 随版本变化失败关闭；只有 `equipment_recovered` 之后的买方退款照常执行。Admin 投递台的释放、重试与对账重试也在同一事务内按投递来源义务复核同一资格：成交已撤销、或该投递已不是义务的当前派发时返回 `409 settlement_obligation_ineligible`，不把原投递改回待发送；已提交的同一命令仍先重放原结果。恢复流程接管退件之后（恢复记录已消费付款或交付义务的退件、持有收回证明，或来源可证明的系统退件已到达、尚待消费），原付款与交付投递的重寄只归恢复流程（main COD 未达上限由其自动重寄，其余经 Admin 确认收口），三种动作同样返回该 409；投递 Worker 也不再领取这类投递，已领取的在发送围栏回滚（零 Credits 的 COD 与现金发送同一道门），恢复流程自己的重寄清空当前退件与收回证明后照常发送。迁移 `000112` 只修复能证明确认、退件、Take 与被处置发送尝试彼此一致的历史记录（命令账本有确认；原付款已寄出等待领取且是唯一派发；当前系统退件已被消费并由对应 Take 取回；每一次可能外达的发送都由已消费的退件逐一归属、确认后没有新 fence；依赖未开始），结果未知、确认后新 fence 或新派发等其余记录保持原样留给人工核对。
+- Admin 确认 `reclaimed` 或 `cancelled` 时，同事务把原付款履约收口为 `failed`（`recovery_reclaimed` / `recovery_cancelled`）、未开始的卖方货款与 isekai 交付收口为 `failed`（`recovery_sale_voided`），并在原付款投递当前 fence 上追加 `cod_returned` 处置与审计；确认 `equipment_recovered` 时保留已满足的载体付款，把未开始的卖方货款收口为 `failed`（`recovery_sale_voided`）、已收回的交付收口为 `failed`（`recovery_equipment_recovered`），追加 `recovery_equipment_recovered` 处置与审计并激活买方退款。确认与 Worker 自动推进（重寄或退回卖家）都要求已消费退件能把原付款（或装备收回的原交付）每一次可能已到达远端的发送逐一归属（计数或 Sent MID 证明），停在待发且未进围栏的原意图同事务终结为 `failed/recovery_superseded`；归属不成立时 Admin 返回 `409 recovery_send_unattributed`，Worker 停在 `reclaiming`（阻断码 `send_unattributed`，每 10 分钟按持久事实自动复核）。成交撤销或恢复接管退件后，原付款、交付与卖方货款义务不再被履约或投递 Worker 执行，Admin 投递台的释放、重试与对账重试返回 `409 settlement_obligation_ineligible`，重寄只归恢复流程；数据库约束、锁序与 `000112` 历史修复范围见[docs/contracts/database.md#结算资金恢复与投递](../contracts/database.md#结算资金恢复与投递)。
 - 恢复并非单一路径：未付时为 `awaiting_payment`，到期转 `payment_overdue` 并创建一次提醒；main 收款后可完成，isekai 收款后先进入 `delivering_equipment`，交付满足后完成。退件可转 `reclaiming`，经收回、确认后进入 `relist_pending`、`refunding` 或 `completed`。`refunding` 只凭已提交的完成事实结束：买方退款履约已满足（审计 `auction.recovery.refund_completed`），或退款邮件被拒收退回、经退件案件精确领回并代管结案（履约 `failed/settlement_return_held`、案件 `held` 且领回证明已持久化，审计 `auction.recovery.refund_custody_completed`，完成时刻取领回证明时刻）。后者不冒充退款已完成：退款履约、原退款资金用途与代管负债都不改写，原买方的退款权益由代管承接，之后从代管补寄照常经退件案件执行、不受恢复记录已完成影响。Admin 确认必须携带原因、稳定命令 ID 与当前状态版本，所有动作写入审计。
 
 ### 隔离邮件交还原 owner
@@ -147,7 +146,7 @@ prepared → pending → claimed → sending → succeeded
 
 ### Sent 人工证据确认
 
-当原生 Sent 已证明邮件发出，但附件已领取、历史尝试关联不完整、原生分钟时间不足以通过自动恢复，或该投递已被 Admin 误判为失败时，可以在 Admin 投递详情选择已记录的 Sent 证据并预览。CLI 入口为 `auction-cli settlement confirm-sent <DELIVERY_UUID> --evidence <JSON>`，执行须提供稳定命令 ID、当前 fencing 版本、操作者、原因和逐字确认。Admin 预览分别列出实际触发的责任，包括附件已领取、其他历史尝试尚未绑定，以及更正失败结论时邮件发送分钟早于当前尝试。CLI 按预览接受已有的领取责任和历史尝试责任。CLI 按 MID 读取最近的 Worker 观察，证据文件的参数见 [apps/auction-cli/README.md#sent-人工证据确认](../../apps/auction-cli/README.md#sent-人工证据确认)。
+当原生 Sent 已证明邮件发出，但附件已领取、历史尝试关联不完整、原生分钟时间不足以通过自动恢复，或该投递已被 Admin 误判为失败时，可以在 Admin 投递详情选择已记录的 Sent 证据并预览。CLI 入口为 `auction-cli settlement confirm-sent <DELIVERY_UUID> --evidence <JSON>`，执行须提供稳定命令 ID、当前 fencing 版本、操作者、原因和逐字确认。Admin 预览分别列出实际触发的责任，包括附件已领取、其他历史尝试尚未绑定，以及更正失败结论时邮件发送分钟早于当前尝试。CLI 按预览接受已有的领取责任和历史尝试责任。CLI 按 MID 读取最近的 Worker 观察，证据文件的参数见[apps/auction-cli/README.md#sent-人工证据确认](../../apps/auction-cli/README.md#sent-人工证据确认)。
 
 此入口限定 main 结算的单件装备 COD、流拍退回、撤拍退回，以及已有真实收款分配的卖方货款。应用端口匹配原冻结正文、身份、原生发送分钟、金额和附件。未领取的装备要求 Worker 实见清单、冻结清单和本次声明逐件相同。历史观察缺清单时可触发邮箱轮询或等待下一轮 Sent 维护，取得带编号的观察后刷新详情并重新选择证据。已领取的装备需要全零当前资产和匹配冻结名称及 COD 的原生回执，操作者须确认已领取，现存的领取前实见编号也必须匹配。货款必须有 Worker 实见的空装备清单。
 
@@ -163,7 +162,7 @@ Admin 判失败之后仍可更正的投递，Worker 会在看到对应邮件时�
 
 ### 装备损失人工处置
 
-main 已结算成交的装备在实际寄出前损失时，运维可通过 `auction-cli settlement equipment-loss <LOT_UUID>` 只读预览，再以 `--execute`、稳定命令 ID、操作者、原因、资金账户、三项预期版本、冻结卖方金额与逐字确认记录人工处置。操作步骤与完整参数见 [apps/auction-cli/README.md#装备损失人工收口](../../apps/auction-cli/README.md#装备损失人工收口)。资格由结算 owner 在同一 Serializable 事务内校验：原装备 COD 必须停在库存读取失败的人工核对状态，全部尝试都明确未开始外写，且没有既有收款、活跃领取或冲突恢复/资产操作。Sent 中未找到邮件或单条 `write_started=false` 不能替代这些完整约束。
+main 已结算成交的装备在实际寄出前损失时，运维可通过 `auction-cli settlement equipment-loss <LOT_UUID>` 只读预览，再以 `--execute`、稳定命令 ID、操作者、原因、资金账户、三项预期版本、冻结卖方金额与逐字确认记录人工处置。操作步骤与完整参数见[apps/auction-cli/README.md#装备损失人工收口](../../apps/auction-cli/README.md#装备损失人工收口)。资格由结算 owner 在同一 Serializable 事务内校验：原装备 COD 必须停在库存读取失败的人工核对状态，全部尝试都明确未开始外写，且没有既有收款、活跃领取或冲突恢复/资产操作。Sent 中未找到邮件或单条 `write_started=false` 不能替代这些完整约束。
 
 操作者明确声明装备已损失，并承担买方线下补偿责任；这项声明不证明补偿已支付。系统追加独立人工处置事实，以 `operator_equipment_loss_v1` 证明收口原付款履约，不冒充 Sent 邮件或真实 COD 收款。此入口只支持已就绪的 `record_only` 资金账户，拒绝 `strict_cash`；操作者承担的买方金额与既有补偿按原冻结结算分配，不记为真实 `collected_payment`，不改写原结算金额、策略或补偿流水。
 
@@ -206,7 +205,7 @@ main 已结算成交的装备在实际寄出前损失时，运维可通过 `auct
    - 真实现金：`funds reconcile`，声明 `--proprietary-credits`、`--compensation-credits`、`--dedicated-account` 与确认短语。
 3. 输出 `committed` / `replayed` 才算完成；`outcome_unknown` 时用同一命令 ID 与参数重新执行以核对，不要换 ID。
 
-参数细节见 [apps/auction-cli/README.md#bot-资金](../../apps/auction-cli/README.md#bot-资金)。
+参数细节见[apps/auction-cli/README.md#bot-资金](../../apps/auction-cli/README.md#bot-资金)。
 
 ## 运维入口
 

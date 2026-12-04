@@ -2,7 +2,13 @@
 
 [docs/README.md](../../docs/README.md) · [docs/architecture.md](../../docs/architecture.md)
 
-全仓共用的时间基础类型：UTC 时刻、有符号时长、本地墙上时间到时刻的换算，以及日期与钟点的文本解析。底层运算由 [jiff](https://docs.rs/jiff) 提供，文本格式由本 crate 自己控制；后端各层与两个 Dioxus 浏览器前端都依赖它，本 crate 不依赖任何内部 crate，不含业务规则，不读配置。
+全仓共用的时间基础类型：UTC 时刻、有符号时长、本地墙上时间到时刻的换算，以及日期与钟点的文本解析。底层运算由[jiff](https://docs.rs/jiff)提供，文本格式由本 crate 自己控制；后端各层与两个 Dioxus 浏览器前端都依赖它，本 crate 不依赖任何内部 crate，不含业务规则，不读配置。
+
+## feature
+
+| feature | 默认 | 说明 |
+| --- | --- | --- |
+| `postgres` | 否 | 启用 `jiff-sqlx` 与 `sqlx` 依赖，提供 `Timestamp` 对 PostgreSQL `timestamptz` 及数组的 `Type`/`Encode`/`Decode` 绑定；只有 `auction-storage` 启用 |
 
 ## 接口
 
@@ -33,9 +39,9 @@
 
 可表示的时刻从 `-9999-01-02T01:59:59Z` 到 `9999-12-30T22:00:00.999999999Z`。闰秒（秒为 60）无法表示，解析时按超出范围拒绝。
 
-日历日期（`jiff::civil::Date`）的文本只在公元 0–9999 年与迁移前一致；负年份的位数不同。排期来源因此只接受公元 1–9999 年的日期（`auction-domain` 的 `AuctionScheduleSource::resolve`），本地钟点的 JSON 由 `auction-domain` 的 `scheduling/local_wire.rs` 按既有格式读写并拒绝闰秒。
+日历日期（`jiff::civil::Date`）的文本只在公元 0–9999 年与迁移前一致；负年份的位数不同。排期来源因此只接受公元 1–9999 年的日期（`auction-domain` 的 `AuctionScheduleSource::resolve`），本地钟点的 JSON 由 `crates/auction-domain/src/scheduling/local_wire.rs` 按既有格式读写并拒绝闰秒。
 
-回归测试（`src/instant/tests.rs`、`src/duration/tests.rs`、`src/civil_text/tests.rs`、`src/local_time/tests.rs`）里的期望值取自迁移到 jiff 之前的实现；测试失败说明格式或接受范围变了，应修实现而不是改期望。
+回归测试（`crates/auction-time/src/instant/tests.rs`、`crates/auction-time/src/duration/tests.rs`、`crates/auction-time/src/civil_text/tests.rs`、`crates/auction-time/src/local_time/tests.rs`）里的期望值取自迁移到 jiff 之前的实现；测试失败说明格式或接受范围变了，应修实现而不是改期望。
 
 ## 数据库
 
@@ -46,3 +52,12 @@
 本 crate 不带时区数据库。`auction-domain` 与 `auction-config` 启用 jiff 的 `tzdb-bundle-always`，把 IANA 时区数据编进二进制，不读取宿主的 `/usr/share/zoneinfo`；时区数据随 `jiff-tzdb` 的版本升级而更新。`auction-config` 另启用 `tz-system`，供未声明时区的 cron 表达式读取进程本地时区。
 
 时区数据库按本地时间查找时，会在 UTC 偏移不变的规则切换处多报一个并不存在的重复时刻（例如 `America/Nuuk` 的 2023-10-28 23:00–23:59）。`LocalTime::resolve` 只承认换算回去偏移仍然相符的候选，排期与 cron 都经这一个入口解析墙上时间，不直接使用时区库的本地时间查找结果。
+
+## 源码结构
+
+- `crates/auction-time/src/lib.rs`：公开入口与模块重导出。
+- `crates/auction-time/src/instant/`：`Timestamp` 类型、运算、格式与回归测试。
+- `crates/auction-time/src/duration/`：`Duration`（`TimeDelta`）有符号时长与边界校验。
+- `crates/auction-time/src/civil_text/`：`parse_clock`、`parse_date`、`parse_minute_datetime` 宽松文本解析。
+- `crates/auction-time/src/local_time/`：`LocalTime` 与基于时区偏移校对的墙上时间解析。
+- `crates/auction-time/src/postgres/`：`postgres` feature 下的 `timestamptz` 编解码适配。

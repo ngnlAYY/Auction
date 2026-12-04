@@ -1,8 +1,10 @@
-# web — 浏览器应用工作区
+# web
+
+[docs/README.md](../docs/README.md) · [crates/auction-web-shared/README.md](../crates/auction-web-shared/README.md) · [crates/auction-web-public/DESIGN.md](../crates/auction-web-public/DESIGN.md) · [crates/auction-web-admin/DESIGN.md](../crates/auction-web-admin/DESIGN.md)
 
 Public 与 Admin 两个浏览器应用的 TypeScript 源码、构建配置与编码规则。两个应用都是纯客户端渲染的单页应用，用 SolidJS 2.0 编写，由 Vite 打包；两端的产物都经后端各自的 `web-solid` 内嵌分发。
 
-本文是 `web/` 下全部代码的规则来源。业务规则、路由与数据契约仍以 [docs/contracts](../docs/contracts) 与 [docs/business-rules.md](../docs/business-rules.md) 为准。
+本文是 `web/` 下全部代码的规则来源。业务规则、路由与数据契约仍以[docs/contracts](../docs/contracts)与[docs/business-rules.md](../docs/business-rules.md)为准。
 
 ## 目录
 
@@ -14,7 +16,7 @@ Public 与 Admin 两个浏览器应用的 TypeScript 源码、构建配置与编
 | `web/admin` | 包内相对路径 | Admin 应用的入口、API 封装、页面、交互与译文装配 | 不导入 `web/public`；跨包只用登记的别名 |
 | `web/tooling` | 包内相对路径 | 构建配置、构建期类型声明与包边界检查脚本 | 不进入浏览器产物 |
 
-- 包内用相对路径导入，跨包只能用[`web/tooling/boundary-rules.ts`](tooling/boundary-rules.ts) 里登记的别名；`web/contracts` 与 `web/shared` 互不反向依赖页面包。
+- 包内用相对路径导入，跨包只能用[web/tooling/boundary-rules.ts](tooling/boundary-rules.ts)里登记的别名；`web/contracts` 与 `web/shared` 互不反向依赖页面包。
 - 每个包的源码都在自己的 `src/` 下。目录名按职责命名，不用 `common`、`helpers`、`shared`、`misc`、`utils`。
 - 运行期依赖只有 `solid-js`、`@solidjs/web`、`valibot` 与 `@fluent/bundle`。新增依赖要先得到维护者同意。
 
@@ -27,7 +29,7 @@ Public 与 Admin 两个浏览器应用的 TypeScript 源码、构建配置与编
 | `mise run web-prepare`（仓库根） | 按锁文件执行 `bun install --frozen-lockfile` 并写入依赖准备凭据，是唯一会安装 Web 依赖的入口 |
 | `mise run web-check`（仓库根） | 依次运行 `bun run typecheck`、`bun run lint` 与包边界检查，已包含在 `mise run verify` 中 |
 | `mise run web-test`（仓库根） | 在 `web/` 下运行 `bun run test`，不并入默认门禁；CI 的 `test` 作业运行它 |
-| `bun run typecheck` | 检查四个包、Vite 构建配置和测试。`typecheck:contracts`、`typecheck:shared`、`typecheck:public`、`typecheck:admin` 只查单个包 |
+| `bun run typecheck` | 检查四个包、构建脚本与测试配置。`typecheck:contracts`、`typecheck:shared`、`typecheck:public`、`typecheck:admin`、`typecheck:tooling` 与 `typecheck:test` 分别只检查各自范围 |
 | `bun run lint` | Biome 的格式与静态规则检查，不写文件 |
 | `bun run test` | 单元测试（`bun test`）；测试文件与被测模块同目录，以 `.test.ts` 结尾 |
 | `bun run format` | 按 Biome 规则改写格式并应用安全修复 |
@@ -36,23 +38,23 @@ Public 与 Admin 两个浏览器应用的 TypeScript 源码、构建配置与编
 | `bun run dev:public` | 启动 Public 开发服务器；`/favicon.ico` 由仅对 `serve` 生效的插件映射到共享 SVG |
 | `bun run dev:admin` | 启动 Admin 开发服务器；`/favicon.ico` 同样映射到共享 SVG |
 
-包边界由 `web/tooling/check-boundaries.ts` 用 TypeScript 编译器解析语法树检查，规则见上文目录表：`contracts` 不导入其他三个包，`shared` 只可导入 `contracts` 与自身，`public`/`admin` 互不导入且只能再导入 `contracts` 与 `shared`，四个包都不导入 `web/tooling/**`、`web/` 里四个包之外的源码，以及仓库里 `web/` 之外的源码。说明符只接受闭集：相对路径（`./`、`../` 开头，或表示目录入口的 `.`、`..`）（含反斜杠的路径违规）、[`web/tooling/boundary-rules.ts`](tooling/boundary-rules.ts) 中登记的 `@auction/contracts/*` 与 `@auction/web-shared/*` 两个别名、`web/package.json` 的 `dependencies`/`devDependencies` 中登记的第三方包（含子路径），以及测试文件里的 `node:`/`bun:` 内置模块。跨包只能用登记的别名，相对路径跨包同样违规；别名只允许登记在 `web/tsconfig.base.json`，其他 tsconfig 出现 `paths`（包括空对象）或基配置的别名表与检查器不一致时，检查器以退出码 2 失败；`web/package.json` 的 `imports` 只用于核对。
+包边界由 `web/tooling/check-boundaries.ts` 用 TypeScript 编译器解析语法树检查，规则见上文目录表：`contracts` 不导入其他三个包，`shared` 只可导入 `contracts` 与自身，`public`/`admin` 互不导入且只能再导入 `contracts` 与 `shared`，四个包都不导入 `web/tooling/**`、`web/` 里四个包之外的源码，以及仓库里 `web/` 之外的源码。说明符只接受闭集：相对路径（`./`、`../` 开头，或表示目录入口的 `.`、`..`）（含反斜杠的路径违规）、[web/tooling/boundary-rules.ts](tooling/boundary-rules.ts)中登记的 `@auction/contracts/*` 与 `@auction/web-shared/*` 两个别名、`web/package.json` 的 `dependencies`/`devDependencies` 中登记的第三方包（含子路径），以及测试文件里的 `node:`/`bun:` 内置模块。跨包只能用登记的别名，相对路径跨包同样违规；别名只允许登记在 `web/tsconfig.base.json`，其他 tsconfig 出现 `paths`（包括空对象）或基配置的别名表与检查器不一致时，检查器以退出码 2 失败；`web/package.json` 的 `imports` 只用于核对。
 
-资产按归属放行：`crates/auction-web-shared/{assets,style}` 四个包都可引用，`crates/auction-web-public/{assets,i18n}` 只给 `public`，`crates/auction-web-admin/{assets,i18n}` 只给 `admin`。普通 `.css` 可直接引用，其他资产须带 `?raw` 或 `?url`；查询参数不改变目标路径的归属。受检源码目录不允许符号链接；允许目标在磁盘上存在时，其真实路径必须等于规范化后的词法路径，经过符号链接即违规。动态 `import()` 只接受字符串字面量或无插值模板字面量，带插值或非字面量参数报错；只有[`web/tooling/boundary-rules.ts`](tooling/boundary-rules.ts) 的 `VIRTUAL_MODULE_TEST_FILES` 点名的测试夹具里的非字面量 `import()` 例外（`${NAMESPACE}:…` 虚拟模块；新增同类夹具要加进这张清单），其他文件与所有非字面量 `require()` 都报错；括号包裹的 `require` 仍按 `require` 识别。检查器退出码 1 表示发现越界，2 表示工具、配置、读取或解析失败；纯规则测试用 `bun test tooling/check-boundaries.test.ts`（在 `web/` 下），回归用例用仓库根的 `bash ci/checks/web-boundaries-test.sh` 运行。
+资产按归属放行：`crates/auction-web-shared/{assets,style}` 四个包都可引用，`crates/auction-web-public/{assets,i18n}` 只给 `public`，`crates/auction-web-admin/{assets,i18n}` 只给 `admin`。普通 `.css` 可直接引用，其他资产须带 `?raw` 或 `?url`；查询参数不改变目标路径的归属。受检源码目录不允许符号链接；允许目标在磁盘上存在时，其真实路径必须等于规范化后的词法路径，经过符号链接即违规。动态 `import()` 只接受字符串字面量或无插值模板字面量，带插值或非字面量参数报错；只有[web/tooling/boundary-rules.ts](tooling/boundary-rules.ts)的 `VIRTUAL_MODULE_TEST_FILES` 点名的测试夹具里的非字面量 `import()` 例外（`${NAMESPACE}:…` 虚拟模块；新增同类夹具要加进这张清单），其他文件与所有非字面量 `require()` 都报错；括号包裹的 `require` 仍按 `require` 识别。检查器退出码 1 表示发现越界，2 表示工具、配置、读取或解析失败；纯规则测试用 `bun test tooling/check-boundaries.test.ts`（在 `web/` 下），回归用例用仓库根的 `bash ci/checks/web-boundaries-test.sh` 运行。
 
 除 `test` 外，脚本用 bun 直接执行 `node_modules/.bin/` 下的 `tsc`、`biome` 与 `vite`；本地工具缺失时立即以“找不到模块”失败，不经 `bun x` 临时解析或下载，也不额外要求 Node。`bunfig.toml` 的 `install.auto = "disable"` 关闭自动安装，工具或其传递依赖缺失时都不会联网补装。
 
 ## 构建与发布
 
-生产构建的输入只有仓库源码、样式与译文，根 `Cargo.toml` 的 `workspace.package.version`，以及调用方显式传入的 `AUCTION_BUILD_ID`（取值合法时作为构建号，否则退回工作区版本）。构建不读取 `.env*`：`bunfig.toml` 的 `env = false` 同时关闭外层 `bun run` 与脚本内层 Bun 的自动加载，Vite 配置再以 `envDir: false` 关闭 Vite 自己的加载（Vite 8 中 `envFile: false` 已弃用）；环境文件里的 `AUCTION_BUILD_ID` 与 `VITE_` 变量都不会进入产物。发布入口固定以 `NODE_ENV=production` 调用 Vite，外部同名变量不能改变 `import.meta.env.DEV`。
+生产构建的输入只有仓库源码、样式与译文，根 `Cargo.toml` 的 `workspace.package.version`，以及调用方显式传入的 `AUCTION_BUILD_ID`（取值合法时作为构建号，否则退回工作区版本）。构建在入口 `index.html` 的 `<meta charset="utf-8">` 后注入 `<meta name="auction-build-id">` 与 `<meta name="auction-package-version">`（避免经 JS `define` 内联导致全站分块哈希随构建号级联变化），并经插件剥离内嵌默认 `.ftl?raw` 中的注释行与空行。构建不读取 `.env*`：`bunfig.toml` 的 `env = false` 同时关闭外层 `bun run` 与脚本内层 Bun 的自动加载，Vite 配置再以 `envDir: false` 关闭 Vite 自己的加载（Vite 8 中 `envFile: false` 已弃用）；环境文件里的 `AUCTION_BUILD_ID` 与 `VITE_` 变量都不会进入产物。发布入口固定以 `NODE_ENV=production` 调用 Vite，外部同名变量不能改变 `import.meta.env.DEV`。
 
 发布构建经 `ci/release/web-bundle.sh` 选择 Solid 时，会核对 `mise run web-prepare` 留下的 `web/node_modules/.auction-prepared` 凭据（锁文件摘要与 bun 版本），再直接调用本地 `web/node_modules/.bin/vite` 构建到临时目录，校验通过后换入 `target/web/<surface>/public`；该阶段不联网，也不自动安装依赖。首次、锁文件变化或 bun 版本变化后先运行 `mise run web-prepare`。`AUCTION_WEB_STACK=solid` 把 Public 与 Admin 都切到 Solid；本地构建与手动候选构建可选择 Solid 或缺省的 Dioxus；正式发行（tag 触发的 CI）两端都必须是 Solid，由 `release.yml` 显式选择。在 tag 上手动触发的仍是候选构建，包名带 `-candidate`，不可部署。
 
-两套实现长期并存：默认 `AUCTION_WEB_STACK=dioxus` 使用 `web-embed`，选择 `solid` 时 Public 与 Admin 分别使用各自的 `web-solid`。Solid 候选 Actions artifact 名称带 `-solid`，候选包不可部署；发布构建的体积预算与 Solid 键见 [ci/README.md#web-payload-体积预算](../ci/README.md#web-payload-体积预算)。共享样式与译文的变化会同时影响两套实现，改完两边都要核对。
+两套实现长期并存：默认 `AUCTION_WEB_STACK=dioxus` 使用 `web-embed`，选择 `solid` 时 Public 与 Admin 分别使用各自的 `web-solid`。Solid 候选 Actions artifact 名称带 `-solid`，候选包不可部署；发布构建的体积预算与 Solid 键见[ci/README.md#web-payload-体积预算](../ci/README.md#web-payload-体积预算)。共享样式与译文的变化会同时影响两套实现，改完两边都要核对。
 
 生产构建校验最终 HTML 恰有一个模块入口脚本，且 `data-cfasync="false"` 位于 `src` 之前。Public 与 Admin 的入口都必须以 `?url` 引入[共享 SVG](../crates/auction-web-shared/assets/favicon.svg)，产物因此各有一个唯一的 `assets/favicon-<指纹>.svg`；入口 HTML 的图标链接固定为 `/favicon.ico`，生产由后端映射到该文件，开发服务器则由仅对 `serve` 生效的插件提供同样的映射。发布校验要求入口恰好有一个该图标链接、`assets/` 恰好有一个带指纹的 `favicon-*.svg`，两者缺一即失败。
 
-Public 与 Admin 都按路由分块。Admin 的认证外壳、登录页、未决命令宿主、导航和仪表盘随入口交付，登录成功后可直接读取仪表盘数据。入口 HTML 的 `modulepreload` 只声明入口模块的静态依赖。页面分块（含首次设置页 `/setup`）及其按需依赖在进入对应路由时获取。
+Public 与 Admin 都按路由分块，并在 `rolldownOptions.output.codeSplitting` 中配置 `minSize: 4096`（收敛小于 `4 KiB` 的微型共享块）及 `locale-default`（`.ftl?raw`）、`vendor`（`solid-js`、`@solidjs`、`valibot`、`@fluent`）命名分组。Admin 的认证外壳、登录页、未决命令宿主、导航和仪表盘随入口交付，登录成功后可直接读取仪表盘数据，且入口 `web/admin/src/main.ts` 静态导入 `crates/auction-web-admin/assets/consignment.css`；Public 入口不静态导入寄售样式，而由寄售路由页面分块按需导入 `crates/auction-web-public/assets/consignment.css` 与 `consignment-account.css`。入口 HTML 的 `modulepreload` 只声明入口模块的静态依赖。页面分块（含首次设置页 `/setup`）及其按需依赖在进入对应路由时获取。
 
 ## 文件与命名
 
@@ -73,6 +75,7 @@ Public 与 Admin 都按路由分块。Admin 的认证外壳、登录页、未决
 - 整数金额、版本与序号是 `number`，取值必须是安全整数，由解码器保证。UUID 是 `string`，新 `command_id` 用 `@auction/web-shared/platform/uuid` 的 `createUuidV4()` 生成。明文环境缺少 `crypto.randomUUID()` 时使用 `getRandomValues`。
 - 文本长度上限若在后端按 UTF-8 字节计，这里也按字节计：`utf8ByteLength(text)`（`@auction/web-shared/text`），不用 `text.length` 代替。
 - 字符串的大小比较与排序用 `compareText(a, b)`（同一模块，按 Unicode 码点）。JS 的 `<`、`>` 与默认 `sort()` 按 UTF-16 码元比较，对 U+10000 以上的字符与后端顺序相反；相等判断仍用 `===`。
+- 去除首尾空白与空白字符判定对齐 Rust `str::trim` / `str::trim_start`（不吞 `\uFEFF`），统一使用 `@auction/web-shared/text` 的 `rustTrim`、`rustTrimStart`、`isRustWhitespace` 与 `isRustWhitespaceCode`，不直接使用原生 `String.prototype.trim` 或 `trimStart`。
 - 解析 JSON 文本统一用 `parseJson(text)`（`@auction/web-shared/net/wire`），不直接调用 `JSON.parse`：后者会接受超出范围的数与孤立代理项，后端的解析器会拒绝。
 - 秘密值（登录 key、Cookie、口令、CSRF token、完整装备链接）不写入 `console`、错误信息、`localStorage` 与 URL。
 
@@ -83,8 +86,10 @@ Public 与 Admin 都按路由分块。Admin 的认证外壳、登录页、未决
 | 接口 | 用途 |
 | --- | --- |
 | `createCell(initial)` | 本地状态。`cell()` 响应式读取，`cell.peek()` 不订阅并立即看到最近一次写入，`cell.set(value)` 写入，`cell.update(fn)` 以当前值计算新值 |
+| `createMutableState(initial)` / `MutableState<T>` | 无订阅的本地可变状态，仅提供 `{ peek, set }`；用于组件内部或跨回调游标，避免无消费者时的信号分发开销 |
 | `createValueMemo(compute)` | 按结构相等去重的派生值；结果与上次按值相等时不通知下游 |
 | `createRefMemo(compute)` | 按引用相等（`Object.is`）去重的派生值；用于已稳定对象引用或大列表快照，避免全树深比较 |
+| `@auction/web-shared/reactive/selector`（`createKeySelector`、`createKeyedMapReader`、`createKeyedRecordReader`、`createKeyedSetReader`） | 按键细粒度订阅选择器，分别对应单值相等、`ReadonlyMap`、`Record<string, V>` 与 `ReadonlySet` 成员关系，把整表或整组更新从 `O(N)` 广播降为 `O(ΔK)` 精准唤醒 |
 | `createTaskScope()` | 与组件同生命周期的任务集合；`scope.spawn(async (context) => …)` |
 | `createTaskResource(dependencies, task)` | 随依赖重跑的异步读取，`resource()` 取结果，`resource.state()` 取阶段。`restart()` 与本轮依赖变化合并，另有 `cancel()`、`clear()` |
 | `structuralEquals(a, b)` | 按值比较 JSON 形状的数据 |
@@ -227,49 +232,49 @@ Admin 的 Solid 与 Rust 测试共用[写回执裁定样本](../crates/auction-c
 - 样式文件与类名沿用现有定义：共享设计变量与控制台外壳在 `auction-web-shared` 的 `style/`，各应用的规则在各自的 `assets/`。装配顺序固定为 base → surface → desktop → mobile → console。
 - 类名用小写连字符与 BEM，并带 `public-` 或 `admin-` 前缀；颜色、字号、间距只用共享变量。
 - 浏览器支持口径与 Rust 版相同，见[AGENTS.md#web](../AGENTS.md#web)：较新的特性先做特性检测并保留退路，不引入 polyfill。
-- Solid 版专属的样式放在各应用的 `src/styles/`，在入口里排在共用样式之后导入，规则写在 `@layer` 之外（因此优先于共用样式），只用共享变量。新增这类差异时在下表登记，并在文件头或改动处写明与 Rust 版的差别。目前与 Rust 版有意不同的地方：
+- Solid 版专属的样式放在各应用的 `src/styles/`，在入口里排在共用样式之后导入，规则写在 `@layer` 之外（因此优先于共用样式），只用共享变量；其中 Public 寄售路由样式（`consignment.css`、`consignment-account.css`）只在寄售懒加载分块按需导入，Admin 入口 `web/admin/src/main.ts` 静态导入 `crates/auction-web-admin/assets/consignment.css`。新增这类差异时在下表登记，并在文件头或改动处写明与 Rust 版的差别。目前与 Rust 版有意不同的地方：
 
   | 位置 | 差别 |
   | --- | --- |
-  | `web/contracts/src/wire/index.ts`、Public 补偿逐件明细、Admin 结算报告 | 超过 `2^53` 纳秒（约 104 天）的展示时长在 Solid 版是近似值，整分钟前 1–2 纳秒的值可能舍入并显示为下一分钟（例如 `9071999999999999` 纳秒显示为 `105d 00h 00m`，Rust 版是 `104d 23h 59m`）。Rust 版按整数精确截断。 |
-  | `web/admin/src/surface/lots/presentation.ts`、`surface/audit/table.tsx`、`surface/returns/labels.ts`、`surface/config/runtime-switches-values.ts` | Admin 展示自由 JSON（拍品的装备属性、审计 `metadata`、退件事件 `details`、运行时开关的值）时，数字按 JavaScript 数值的写法显示：`1.0` 显示为 `1`，超出双精度的长小数与大整数可能与 Rust 版的显示不同；拿得到响应原文的装备属性保留原文写法。只影响显示，不参与任何判定 |
+  | `web/contracts/src/wire/index.ts`、`web/contracts/src/dto/public/catalog/compensation.ts`、`web/contracts/src/dto/admin/settlement.ts` | 超过 `2^53` 纳秒（约 104 天）的展示时长在 Solid 版是近似值，整分钟前 1–2 纳秒的值可能舍入并显示为下一分钟（例如 `9071999999999999` 纳秒显示为 `105d 00h 00m`，Rust 版是 `104d 23h 59m`）。Rust 版按整数精确截断。 |
+  | `web/admin/src/surface/lots/presentation.ts`、`web/admin/src/surface/audit/table.tsx`、`web/admin/src/surface/returns/labels.ts`、`web/admin/src/surface/json.ts`、`web/admin/src/surface/config/runtime-switches.tsx`、`web/admin/src/surface/config/review.tsx` | Admin 展示自由 JSON（拍品的装备属性、审计 `metadata`、退件事件 `details`、运行时开关的值与配置评审差异）时，数字按 JavaScript 数值的写法显示：`1.0` 显示为 `1`，超出双精度的长小数与大整数可能与 Rust 版的显示不同；拿得到响应原文的装备属性保留原文写法。只影响显示，不参与任何判定 |
   | `web/admin/src/api/realtime/replay.ts` | 实时事件重放的表单在提交前拒绝任意层的重复键，以及无法原样往返的数字写法（`1.0`、`1e3`、`-0`、双精度表示不了的大整数），草稿保留供修正。Rust 版把这些输入交给服务端解析 |
-  | `web/admin/src/api/intake.ts`、`surface/intake/validation.ts` | 手工录入的装备 JSON：同名属性重复出现时只校验最后一次出现的值（Rust 版逐次解码，前一次非法即在发送前拒绝；发出的正文两版都只含最后一个值）。属性的 `base` 为负零时，浏览器没有 `JSON.rawJSON` 则按 `0` 发送，有则与 Rust 版一样发送 `-0.0` |
+  | `web/admin/src/api/intake.ts`、`web/admin/src/surface/intake/validation.ts` | 手工录入的装备 JSON：同名属性重复出现时只校验最后一次出现的值（Rust 版逐次解码，前一次非法即在发送前拒绝；发出的正文两版都只含最后一个值）。属性的 `base` 为负零时，浏览器没有 `JSON.rawJSON` 则按 `0` 发送，有则与 Rust 版一样发送 `-0.0` |
   | `web/admin/src/surface/setup/host.ts` | 首次设置对数据库主机与站点 Origin 的预检使用浏览器的 URL 与 IDNA 实现，个别国际化域名的接受范围与 Rust 版的 `url` 库不同（例如预先拒绝 `xn---bcher-4ya.example`）。最终校验以后端为准 |
-  | `web/admin/src/surface/index.tsx`、`surface/auth/redirect.ts` | 直接打开带片段的后台地址（如 `/#dashboard-deliveries-title`），或未登录时打开后完成登录：Solid 版在目标挂载后滚到片段指向的位置，Rust 版保留片段但停在页首。登录回跳的 `return` 地址在 Solid 版会被规范化（去掉尾斜杠与裸 `?`） |
+  | `web/admin/src/surface/index.tsx`、`web/admin/src/surface/auth/redirect.ts` | 直接打开带片段的后台地址（如 `/#dashboard-deliveries-title`），或未登录时打开后完成登录：Solid 版在目标挂载后滚到片段指向的位置，Rust 版保留片段但停在页首。登录回跳的 `return` 地址在 Solid 版会被规范化（去掉尾斜杠与裸 `?`） |
   | `web/admin/src/surface/realtime/filters.tsx` | 无效书签的错误提示里回显原始参数时，未分配码点是否转义取决于浏览器的 Unicode 版本（Rust 版取决于工具链的 Unicode 版本），同一条书签在两版的提示文字可能不同 |
   | Admin 的文本输入 | 输入里未配对的代理项（畸形 UTF-16，键盘输入与正常粘贴不会产生）：Rust 版读入时替换为 U+FFFD，Solid 版原样序列化，请求可能被服务端以 400 拒绝。首次设置表单例外，提交前同样替换 |
   | `web/public/src/styles/mobile-topbar.css` | 手机顶栏改为两行应用栏：第一行是当前场次与所在世界，第二行是状态标签与倒计时（放不下时截断）；不显示品牌名，语言与主题移到设置页，顶栏没有任何切换器；菜单与刷新是无边框图标 |
-  | `web/public/src/styles/round-pages.css` | 出价记录与履约进度的场次区：场次下拉框就是场次标题；手机上去掉卡片，下拉框与搜索框共两行 |
+  | `web/public/src/styles/round-pages.css` | 出价记录与履约进度的场次区：场次下拉框就是场次标题；手机上去掉卡片，下拉框与搜索框共两行。成交历史页的“筛选条件”面板由本文件把世界筛选渲染为独占一行的相连按钮组 |
   | `web/public/src/styles/mobile-catalog-filters.css` | 手机上看板筛选区排成带标签的三行（分组按钮、窄等级输入框与复选项、类型下拉框与列设置）；列设置面板改为整宽多列网格 |
-  | `web/public/src/surface/query/world-scope.ts`、`surface/board/world.tsx`、`styles/world-tabs.css` | 世界切换是页面里的按钮组（`WorldTabs`，“世界 [全部世界][主世界][异世界]”），顶栏与页面里都没有世界下拉框；状态与写回逻辑在外壳的控制器里。按钮只列配置里开放的世界，只有一个可选时整组不显示；关闭的世界不作为选项，但它的历史在跨世界页仍可见。往期拍卖、出价记录、履约进度是跨世界页：有「全部世界」，`world` 缺省 = 全部（出价记录与履约进度在 Rust 版缺省是主世界）；看板与论坛同步只有各个世界，缺省 = 主世界。导航链接把显式选择的世界带到目标页。历史成交价是例外：世界是该页“筛选条件”面板里的一项搜索条件（默认全部世界，点「应用」生效），不参与导航继承；未提交任何筛选条件时不自动查询（与 Rust 版一致） |
-  | `web/public/src/surface/reads/history/`、`styles/history-toolbar.css` | 历史成交价：① 本页分组缺省为平铺的一张表（Rust 版缺省按装备名分组）；地址栏省略的是 `history_group=flat`，同一条不带 `history_group` 的链接在 Solid 版平铺、在 Rust 版按装备名分组，Solid 版选择按装备名分组时显式写出 `history_group=equipment`。② 与 Rust 版一致，没有任何有效筛选条件或条件非法/重复时不发起查询，空条件时展示搜索引导卡片。③ 顶部筛选卡片只放装备名称、「筛选条件」与「应用」（展开的高级筛选面板融入卡片内分隔区，有已应用条件时下方呈现可逐项移除的条件标签条与一键清空），名称分词说明在筛选栏只作无障碍描述与悬停提示（未搜索时也在引导卡片展示）；全部结果排序与本页分组仅在已发起搜索后呈现在结果区顶部的视图栏。④ 按装备名分组时组头已是完整名称，行内装备列只显示拍品编号（Rust 版保留完整装备名） |
+  | `web/public/src/surface/query/world-scope.ts`、`web/public/src/surface/board/world.tsx`、`web/public/src/styles/world-tabs.css` | 世界切换是页面里的按钮组（`WorldTabs`，“世界 [全部世界][主世界][异世界]”），顶栏与页面里都没有世界下拉框；状态与写回逻辑在外壳的控制器里。按钮只列配置里开放的世界，只有一个可选时整组不显示；关闭的世界不作为选项，但它的历史在跨世界页仍可见。往期拍卖、出价记录、履约进度是跨世界页：有“全部世界”，`world` 缺省 = 全部（出价记录与履约进度在 Rust 版缺省是主世界）；看板与论坛同步只有各个世界，缺省 = 主世界。导航链接把显式选择的世界带到目标页。历史成交价是例外：世界是该页“筛选条件”面板里的一项搜索条件（默认全部世界，点“应用”生效），不参与导航继承；未提交任何筛选条件时不自动查询（与 Rust 版一致） |
+  | `web/public/src/surface/reads/history/`、`web/public/src/styles/history-toolbar.css` | 历史成交价：① 本页分组缺省为平铺的一张表（Rust 版缺省按装备名分组）；地址栏省略的是 `history_group=flat`，同一条不带 `history_group` 的链接在 Solid 版平铺、在 Rust 版按装备名分组，Solid 版选择按装备名分组时显式写出 `history_group=equipment`。② 与 Rust 版一致，没有任何有效筛选条件或条件非法/重复时不发起查询，空条件时展示搜索引导卡片。③ 顶部筛选卡片只放装备名称、“筛选条件”与“应用”（展开的高级筛选面板融入卡片内分隔区，有已应用条件时下方呈现可逐项移除的条件标签条与一键清空），名称分词说明在筛选栏只作无障碍描述与悬停提示（未搜索时也在引导卡片展示）；全部结果排序与本页分组仅在已发起搜索后呈现在结果区顶部的视图栏。④ 按装备名分组时组头已是完整名称，行内装备列只显示拍品编号（Rust 版保留完整装备名） |
   | `web/public/src/surface/pages/history.tsx` | 往期拍卖没有状态筛选，只列已结算；地址栏里的 `status` 读到后即移除 |
-  | `web/public/src/surface/account/index.tsx`、`surface/account/watches/table.tsx` | 「我的」页的出价、代理、关注三个列表在 Solid 版是数字页码并显示条目范围（无每页数量选择器，每页仍 10 条，不固定到页面底部，单页时仍隐藏）；Rust 版仍是经典的上一页/下一页布局 |
-  | `web/public/src/surface/reads/bid-log/`、`reads/fulfillment/` | 场次下拉框并入场次标题（全部世界时按世界分组），页面上方不再有单独的控件行；出价记录的选项只显示期数，状态由旁边的标签给出 |
-  | `web/public/src/surface/query/category.ts`、`presentation/desktop.tsx`、`presentation/mobile.tsx` | 装备分类多选：地址栏 `type` 与接口 `category` 是逗号分隔的分类键列表；桌面是可多选的开关按钮，手机是多选下拉面板，面板里的勾选是草稿、关闭面板时一次生效（Rust 版单选） |
-  | `web/shared/src/router/outlet.tsx`、`ui/bootstrap/page-load-recovery.ts`、`web/admin/src/surface/router/page-load.tsx`、`web/public/src/surface/shell/index.tsx` | Public 与 Admin 的 Solid 版在目标页面的代码尚未加载时立即卸载上一个页面。分块加载失败时，用当前标签页在 `sessionStorage` 保留的最近 8 条路径与时间判断是否重载，路径不含查询与片段。30 秒内已重载过同一路径或存储不可用时显示错误横幅。Admin 有在途或结果未知的命令、未关闭的回执（含一次性 Key）、退出在途或退出未确认、运行配置或「规则」「关于」的未保存草稿时，跳过自动重载。会话内仍有运行配置的通用重启提醒时也跳过自动重载。Admin 的失败提示和手动刷新按钮位于页面区，认证外壳与导航继续可用。手动刷新时，有未保存草稿就沿用草稿的原生离开确认；没有草稿但仍有上述任一会话状态时，先弹出确认说明将清除哪些记录，取消则留在当前页。手动刷新不写入自动重载标记。Public 同样在页面区提供恢复入口，自动重载须先检查 [Public 竞价命令恢复](#public-竞价命令恢复) 所述的在途请求、未知结果与回执。Rust 版是单个 WASM 包，无需分块恢复 |
-  | `web/public/src/surface/catalog/detail/lookup-bid.tsx`、`surface/account/index.tsx` | 「我的」页（标记、出价、代理三张列表）的「查看」抽屉：Solid 版带出价与代理入口，资格、提示文案、确认流程与结果反馈与目录详情抽屉一致；进行中的拍品先读取所在场次（世界、是否开放出价、代理默认模式），读取失败或不可出价时不提供入口（失败关闭）。Rust 版的命令作用域与命令场次绑定在看板的页面地址上，「我的」页没有该作用域，抽屉仍是只读，不带出价入口。看板拍品直达链接的回退抽屉两版都保持只读 |
-  | `web/public/src/surface/settings.tsx`、`styles/settings-page.css` | 设置页 `/settings`（语言与主题）：Rust 版没有这个页面；入口只在手机导航里，桌面顶栏仍保留两个切换器 |
-  | `web/public/src/surface/consignment/`、`web/admin/src/surface/consignment/` | 只有 Solid 版提供寄售市场页面。Public 为 `/consignment`、`/consignment/new`、`/consignment/me`、`/consignment/me/{listing_id}`、`/consignment/listings/{listing_id}`，Admin 为 `/consignment`、`/consignment/listings/{listing_id}`。Public 导航由状态接口的服务能力控制：“登记装备”在寄售目录页世界与挂单模式工具栏的右端，登记就绪时显示、不看是否登录；“我的挂单”“我的订单”两个入口不在寄售页上，放在 Solid 版账号弹出框的“寄售信息”分组（Rust 版弹出框没有该分组），随同一能力显示。目录筛选沿用拍卖页的查询键（世界 `world`、挂单模式 `mode`、装备分类 `type` 多选逗号列表、名称 `name`），只有分页使用独立的 `consignment_page`、`consignment_page_size`；`/consignment` 属于跨世界（multi）路由，世界缺省为全部。Admin 已认证的历史入口受会话控制，可以直接打开列表和详情。Solid Admin 的会话与状态读取没有寄售服务开关投影，寄售菜单常显，页面按 API 结果显示；接入能力投影后才会在服务关闭时隐藏菜单。浏览器入口和 Rust 回退见[路由契约](../docs/contracts/routes.md#浏览器入口) |
-  | `web/public/src/surface/consignment/deposit-instructions.tsx`、`surface/router/route.ts` | `/consignment/me/{listing_id}/deposit-instructions` 只有 Solid 版提供，经 `lazyPage` 动态加载、不进入首屏；Rust 版没有对应页面，进入该地址后按未匹配路径回到拍卖看板。本地访问方式见[docs/development.md#本地寄售市场预览](../docs/development.md#本地寄售市场预览) |
-  | `web/admin/src/surface/consignment/quarantine.tsx`、`surface/router/{route.ts,index.tsx}` | `/consignment/deposits/{quarantine_id}` 只有 Solid 版提供，经 `lazyPage` 动态加载、不进入首屏；Rust 版没有对应页面，进入该地址后显示本站未匹配面板。本地访问方式见[docs/development.md#本地寄售市场预览](../docs/development.md#本地寄售市场预览) |
-  | `web/public/src/surface/consignment/{purchase-confirm,orders,order-detail,rights,relist,loss-receipt}.tsx`、`surface/router/route.ts` | `/consignment/listings/{listing_id}/purchase`、`/consignment/orders[/{contract_id}]`、`/consignment/rights`、`/consignment/me/{listing_id}/relist`、`/consignment/loss/{position_id}` 只有 Solid 版提供，经 `lazyPage` 动态加载、不进入首屏；全部在 `/consignment` 独立入口前缀下。Rust 版没有对应页面，进入这些地址后按未匹配路径回到拍卖看板 |
-  | `web/admin/src/surface/consignment/{orders,order-detail,loss}.tsx`、`surface/router/{route.ts,index.tsx}` | `/consignment/orders[/{contract_id}]` 与 `/consignment/positions/{position_id}/loss-case` 只有 Solid 版提供，经 `lazyPage` 动态加载、不进入首屏；Rust 版没有对应页面，进入这些地址后显示本站未匹配面板 |
-  | `web/admin/src/surface/consignment/{detail,position-loss}.tsx`、`web/admin/src/api/consignment/loss.ts` | 只有 Solid 版的 Admin 挂单详情显示代管 position 摘要与损失案件链接，并在 position 仍占用实物（`in_custody`、`committed`、`in_transit`、`reconcile`）时提供“录入灭失证据 → 确认灭失”：先调 `POST /api/v2/admin/consignment/positions/{position_id}/loss-proofs`，再以回执的 `proof_id` 与详情读到的 position 版本调 `/confirm-loss`，成功后进入损失案件页。两个写动作各带命令 ID，结果未知只能原样重送；`stale_version` 只提示刷新详情。Rust 版没有灭失办理入口 |
+  | `web/public/src/surface/account/index.tsx`、`web/public/src/surface/account/watches/table.tsx` | “我的”页的出价、代理、关注三个列表在 Solid 版是数字页码并显示条目范围（无每页数量选择器，每页仍 10 条，不固定到页面底部，单页时仍隐藏）；Rust 版仍是经典的上一页/下一页布局 |
+  | `web/public/src/surface/reads/bid-log/`、`web/public/src/surface/reads/fulfillment/` | 场次下拉框并入场次标题（全部世界时按世界分组），页面上方不再有单独的控件行；出价记录的选项只显示期数，状态由旁边的标签给出 |
+  | `web/public/src/surface/query/category.ts`、`web/public/src/surface/presentation/desktop.tsx`、`web/public/src/surface/presentation/mobile.tsx` | 装备分类多选：地址栏 `type` 与接口 `category` 是逗号分隔的分类键列表；桌面是可多选的开关按钮，手机是多选下拉面板，面板里的勾选是草稿、关闭面板时一次生效（Rust 版单选） |
+  | `web/shared/src/router/outlet.tsx`、`web/shared/src/ui/bootstrap/page-load-recovery.ts`、`web/admin/src/surface/router/page-load.tsx`、`web/public/src/surface/shell/index.tsx` | Public 与 Admin 的 Solid 版在目标页面的代码尚未加载时立即卸载上一个页面。分块加载失败时，用当前标签页在 `sessionStorage` 保留的最近 8 条路径与时间判断是否重载，路径不含查询与片段。30 秒内已重载过同一路径或存储不可用时显示错误横幅。Admin 有在途或结果未知的命令、未关闭的回执（含一次性 Key）、退出在途或退出未确认、运行配置或“规则”“关于”的未保存草稿时，跳过自动重载。会话内仍有运行配置的通用重启提醒时也跳过自动重载。Admin 的失败提示和手动刷新按钮位于页面区，认证外壳与导航继续可用。手动刷新时，有未保存草稿就沿用草稿的原生离开确认；没有草稿但仍有上述任一会话状态时，先弹出确认说明将清除哪些记录，取消则留在当前页。手动刷新不写入自动重载标记。Public 同样在页面区提供恢复入口，自动重载须先检查[Public 竞价命令恢复](#public-竞价命令恢复)所述的在途请求、未知结果与回执。Rust 版是单个 WASM 包，无需分块恢复 |
+  | `web/public/src/surface/catalog/detail/lookup-bid.tsx`、`web/public/src/surface/account/index.tsx` | “我的”页（标记、出价、代理三张列表）的“查看”抽屉：Solid 版带出价与代理入口，资格、提示文案、确认流程与结果反馈与目录详情抽屉一致；进行中的拍品先读取所在场次（世界、是否开放出价、代理默认模式），读取失败或不可出价时不提供入口（失败关闭）。Rust 版的命令作用域与命令场次绑定在看板的页面地址上，“我的”页没有该作用域，抽屉仍是只读，不带出价入口。看板拍品直达链接的回退抽屉两版都保持只读 |
+  | `web/public/src/surface/settings.tsx`、`web/public/src/styles/settings-page.css` | 设置页 `/settings`（语言与主题）：Rust 版没有这个页面；入口只在手机导航里，桌面顶栏仍保留两个切换器 |
+  | `web/public/src/surface/consignment/`、`web/admin/src/surface/consignment/` | 只有 Solid 版提供寄售市场页面。Public 为 `/consignment`、`/consignment/new`、`/consignment/me`、`/consignment/me/{listing_id}`、`/consignment/listings/{listing_id}`，Admin 为 `/consignment`、`/consignment/listings/{listing_id}`。Public 导航由状态接口的服务能力控制：“登记装备”在寄售目录页世界与挂单模式工具栏的右端，登记就绪时显示、不看是否登录；“我的挂单”“我的订单”两个入口不在寄售页上，放在 Solid 版账号弹出框的“寄售信息”分组（Rust 版弹出框没有该分组），随同一能力显示。目录筛选沿用拍卖页的查询键（世界 `world`、挂单模式 `mode`、装备分类 `type` 多选逗号列表、名称 `name`），只有分页使用独立的 `consignment_page`、`consignment_page_size`；`/consignment` 属于跨世界（multi）路由，世界缺省为全部。Admin 已认证的历史入口受会话控制，可以直接打开列表和详情。Solid Admin 的会话与状态读取没有寄售服务开关投影，寄售菜单常显，页面按 API 结果显示。浏览器入口和 Rust 回退见[路由契约](../docs/contracts/routes.md#浏览器入口) |
+  | `web/public/src/surface/consignment/deposit-instructions.tsx`、`web/public/src/surface/router/route.ts` | `/consignment/me/{listing_id}/deposit-instructions` 只有 Solid 版提供，经 `lazyPage` 动态加载、不进入首屏；Rust 版没有对应页面，进入该地址后按未匹配路径回到拍卖看板。本地访问方式见[docs/development.md#本地寄售市场预览](../docs/development.md#本地寄售市场预览) |
+  | `web/admin/src/surface/consignment/quarantine.tsx`、`web/admin/src/surface/router/route.ts`、`web/admin/src/surface/router/index.tsx` | `/consignment/deposits/{quarantine_id}` 只有 Solid 版提供，经 `lazyPage` 动态加载、不进入首屏；Rust 版没有对应页面，进入该地址后显示本站未匹配面板。本地访问方式见[docs/development.md#本地寄售市场预览](../docs/development.md#本地寄售市场预览) |
+  | `web/public/src/surface/consignment/purchase-confirm.tsx`、`web/public/src/surface/consignment/orders.tsx`、`web/public/src/surface/consignment/order-detail.tsx`、`web/public/src/surface/consignment/rights.tsx`、`web/public/src/surface/consignment/relist.tsx`、`web/public/src/surface/consignment/loss-receipt.tsx`、`web/public/src/surface/router/route.ts` | `/consignment/listings/{listing_id}/purchase`、`/consignment/orders[/{contract_id}]`、`/consignment/rights`、`/consignment/me/{listing_id}/relist`、`/consignment/loss/{position_id}` 只有 Solid 版提供，经 `lazyPage` 动态加载、不进入首屏；全部在 `/consignment` 独立入口前缀下。Rust 版没有对应页面，进入这些地址后按未匹配路径回到拍卖看板 |
+  | `web/admin/src/surface/consignment/orders.tsx`、`web/admin/src/surface/consignment/order-detail.tsx`、`web/admin/src/surface/consignment/loss.tsx`、`web/admin/src/surface/consignment/resolve.tsx`、`web/admin/src/surface/consignment/evidence-recovery.tsx`、`web/admin/src/surface/router/route.ts`、`web/admin/src/surface/router/index.tsx` | `/consignment/orders[/{contract_id}]` 与 `/consignment/positions/{position_id}/loss-case` 只有 Solid 版提供，经 `lazyPage` 动态加载、不进入首屏；订单详情内嵌 `OrderResolvePanel`（`resolve.tsx`，排入复核与 6 项闭集处置动作）及 `RecoveryEvidenceFields`（`evidence-recovery.tsx`，只展示封闭、处置与复核记录的 ID、动作和时刻）。Rust 版没有对应页面，进入这些地址后显示本站未匹配面板 |
+  | `web/admin/src/surface/consignment/detail.tsx`、`web/admin/src/surface/consignment/position-loss.tsx`、`web/admin/src/api/consignment/loss.ts` | 只有 Solid 版的 Admin 挂单详情显示代管 position 摘要与损失案件链接，并在 position 仍占用实物（`in_custody`、`committed`、`in_transit`、`reconcile`）时提供“录入灭失证据 → 确认灭失”：先调 `POST /api/v2/admin/consignment/positions/{position_id}/loss-proofs`，再以回执的 `proof_id` 与详情读到的 position 版本调 `/confirm-loss`，成功后进入损失案件页。两个写动作各带命令 ID，结果未知只能原样重送；`stale_version` 只提示刷新详情。Rust 版没有灭失办理入口 |
   | `web/admin/src/surface/consignment/` | 下架没有命令回执查询入口。整页重载会清除内存中的未决记录，运营人员先重读详情，再按当前状态和版本确认是否再次下架，由服务端按版本仲裁 |
-  | `web/admin/src/surface/consignment/`、`web/admin/src/api/consignment/` | Solid Admin 寄售详情的下架按钮走 v2 `POST /api/v2/admin/consignment/listings/{listing_id}/delist`：未代管件关闭，代管件设置运营止售并返回 `hold_set`。Rust 版仍走 v1，代管件返回 `409 listing_not_active`。解除止售页面等 v2 Admin 读模型时再做；v1 Admin 读模型不能呈现代管状态 |
-  | `web/public/src/surface/catalog/presentation.ts`（`countdownDisplay`） | 倒计时按整秒向上取整：剩余 61.5 秒显示 `00:01:02`，最后不足一秒仍显示 `00:00:01`，到真实截止才显示「已结束」。Rust 版用 `Duration::num_seconds()` 朝零截断，同一时刻显示 `00:01:01`，最后不足一秒即显示「已结束」。只影响显示，竞价资格与截止仍以服务端为准 |
-- 译文是各应用 `i18n/` 下的五个 `.ftl` 文件（en、zh-CN、zh-TW、ja、ko），键集合一致，键名用连字符。译文只使用 Fluent 的平铺子集：每条消息占一行，写成 `键 = 文本`，文本里的占位只有 `{ $变量 }` 与字符串字面量 `{"…"}` 两种；加载器遇到子集之外的写法会拒绝整份译文。该子集由 `i18n` 门禁的 [`i18n-flat-subset.pl`](../ci/checks/i18n-flat-subset.pl) 静态核对，扩展加载器语法时两边一起改。Public 默认 en，Admin 默认 zh-CN；偏好键 `hv.lang` 与 `hv.theme` 是固定契约。
+  | `web/admin/src/surface/consignment/list.tsx`、`web/admin/src/surface/consignment/detail.tsx`、`web/admin/src/surface/consignment/release-hold.tsx`、`web/admin/src/api/consignment/read-v2.ts`、`web/admin/src/api/consignment/quarantine.ts` | Solid Admin 寄售列表与详情已采用 v2 读模型（`GET /api/v2/admin/consignment/listings` 与 `/listings/{listing_id}`），呈现代管态（`position`）与有效止售（`hold`）；详情页的下架按钮走 v2 `POST /api/v2/admin/consignment/listings/{listing_id}/delist`（未代管件关闭并返回 `closed`，代管件设置运营止售并返回 `hold_set`），并在 `admin_actions` 包含 `release_hold` 且存在有效止售时由 `release-hold` 提供解除运营止售（`POST /api/v2/admin/consignment/listings/{listing_id}/release-hold`，绑定 `hold_id` 与预期版本，返回 `hold_released`）。Rust 版不提供寄售管理页面 |
+  | `web/public/src/surface/catalog/presentation.ts`（`countdownDisplay`） | 倒计时按整秒向上取整：剩余 61.5 秒显示 `00:01:02`，最后不足一秒仍显示 `00:00:01`，到真实截止才显示“已结束”。Rust 版用 `Duration::num_seconds()` 朝零截断，同一时刻显示 `00:01:01`，最后不足一秒即显示“已结束”。只影响显示，竞价资格与截止仍以服务端为准 |
+
+- 译文是各应用 `i18n/` 下的五个 `.ftl` 文件（en、zh-CN、zh-TW、ja、ko），键集合一致，键名用连字符。译文只使用 Fluent 的平铺子集：每条消息占一行，写成 `键 = 文本`，文本里的占位只有 `{ $变量 }` 与字符串字面量 `{"…"}` 两种；加载器遇到子集之外的写法会拒绝整份译文。该子集由 `i18n` 门禁的[ci/checks/i18n-flat-subset.pl](../ci/checks/i18n-flat-subset.pl)静态核对，扩展加载器语法时两边一起改。Public 默认 en，Admin 默认 zh-CN；偏好键 `hv.lang` 与 `hv.theme` 是固定契约。
 
 ## Public 竞价命令恢复
 
-直接出价、创建代理和降低代理上限沿用 [Rust Public 的竞价命令规则](../crates/auction-web-public/DESIGN.md#竞价代理与标记)。表单只持有未发送的确认草稿。外壳按权威会话确认的用户在内存中持有已发送的请求、冻结目标和回执，同一拍品同时最多有一条未结记录。切换路由或进入登录页不取消请求。同一账号复核期间暂停重试，确认退出或换号时销毁原记录与在途任务。
+直接出价、创建代理和降低代理上限沿用[Rust Public 的竞价命令规则](../crates/auction-web-public/DESIGN.md#竞价代理与标记)。表单只持有未发送的确认草稿。外壳按权威会话确认的用户在内存中持有已发送的请求、冻结目标和回执，同一拍品同时最多有一条未结记录。切换路由或进入登录页不取消请求。同一账号复核期间暂停重试，确认退出或换号时销毁原记录与在途任务。
 
 外壳提示区和拍品弹窗只能原样重试未知命令，或由玩家二次确认后放弃本地记录。刷新或关闭标签页会清除记录。“查看拍品”按冻结的世界及场次定位。命令答复触发权威重读，价格、领先关系和代理状态均由读取投影更新。
 
-页面分块加载失败时，外壳先检查在途请求、未知结果和未确认回执，宿主没有这些记录时才允许写防循环标记并自动重载。保留竞价记录、同路径近期已重载或存储不可写时，错误横幅和手动刷新按钮留在页面区，导航与竞价提示区继续可用。点页内刷新时若仍有这些记录，须确认接受清除本标签页记录后才会重载。防循环标记仅用于自动重载。
-页面处于分块加载失败状态时，页头「立即刷新」也执行同样的确认。
+页面分块加载失败时，外壳先检查在途请求、未知结果和未确认回执，宿主没有这些记录时才允许写防循环标记并自动重载。保留竞价记录、同路径近期已重载或存储不可写时，错误横幅和手动刷新按钮留在页面区，导航与竞价提示区继续可用。点页内刷新时若仍有这些记录，须确认接受清除本标签页记录后才会重载。防循环标记仅用于自动重载。页面处于分块加载失败状态时，页头“立即刷新”也执行同样的确认。
 
 已读取的本人代理授权按场次和拍品保存在同一身份的外壳中。目录或场次暂时读不到时，同一账号回到原目录仍沿用已有的授权判定。确认匿名、退出或换号时销毁旧账号的快照。
 

@@ -12,7 +12,7 @@ description: 更新 Auction 云端分体部署：取 GitHub Release 资产并校
 # 制品来源：只部署 GitHub Release 资产
 
 - 只部署 `main` 上 `v<工作区版本>` tag 触发 release 工作流产生的 Release 资产：`auction-rust-<版本>-<短提交>.tar.gz`、`SHA256SUMS`、`DEPENDENCIES.md`。该工作流会重跑全部门禁、`mise run test`、`mise run test-db` 与迁移兼容验证，并附 GitHub 来源证明。
-- 本地 `mise run release-check` 产物、普通 CI 候选 artifact 与 `-dirty` 包一律不部署。早期曾用本地包上线，现已停止。
+- 本地 `mise run release-check` 产物、普通 CI 候选 artifact 以及带 `-candidate`、`-dirty` 或 `-single` 后缀的包一律不部署（`verify-deployment-package.sh` 与 `auction-cli deploy` 均会拒绝）。早期曾用本地包上线，现已停止。
 - 打 tag 由维护者执行。目标提交还没有 Release 时，停下来请维护者处理：确认工作区版本（tag 必须等于 `Cargo.toml` 的 `workspace.package.version`，且同一版本不能发布两次），在 `main` 上打 tag 并推送，等 release 工作流完成。代理不打 tag，也不改版本号。
 
 # 线上事实
@@ -47,7 +47,7 @@ description: 更新 Auction 云端分体部署：取 GitHub Release 资产并校
 ## 1. 取得并校验制品
 
 1. `gh release download v<版本> -D <本轮目录>/candidate-release -p 'auction-rust-*.tar.gz' -p SHA256SUMS -p DEPENDENCIES.md`。
-2. 在仓库根执行 `bash ci/release/verify-deployment-package.sh <tar.gz> --tag v<版本>`。它会核对外层与包内 SHA256SUMS、`RELEASE-MANIFEST.v1` 与 `DEPENDENCIES.md` 的源码身份、构建提交能否从 tag 到达，以及 GitHub 来源证明（需要已登录的 `gh`）。不加 `--offline`；校验不过就停止。
+2. 在仓库根执行 `bash ci/release/verify-deployment-package.sh <tar.gz> --tag v<版本> --receipt <回执路径>`（不需要落盘回执时可省略 `--receipt`；传入时须为尚不存在的私有路径，校验通过后写出 0600 验证回执）。它会核对外层与包内 `SHA256SUMS`、拒绝 `-dirty`/`-candidate`/`-single` 包名、`RELEASE-MANIFEST.v1` 与 `DEPENDENCIES.md` 的源码身份、`>= 0.1.9` 包的 `docs/WEB-STACK.v1` 与 `web-assets/` 页面导出树、构建提交能否从 tag 到达，以及 GitHub 来源证明（需要已登录的 `gh`）。不加 `--offline`；校验不过就停止。
 3. 对通过来源证明的同一 tar.gz 计算并保存外层 SHA-256（`VERIFIED_RELEASE_TARBALL_SHA256`），记录包名、该摘要、`source_commit` 与包内 CLI 摘要；演练和 deploy 都使用这份外层摘要。
 
 ## 2. 生产基线（只读）

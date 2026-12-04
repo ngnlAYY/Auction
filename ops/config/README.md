@@ -2,7 +2,7 @@
 
 [docs/README.md](../../docs/README.md) · [ops/README.md](../README.md) · [ops/config/examples](examples) · [crates/auction-config/README.md](../../crates/auction-config/README.md)
 
-所有运行配置都是 TOML。字段的权威说明是 [ops/config/examples](examples) 中每个字段上方的中文注释（标明“可选/必填”、默认值与范围）；本页说明文件结构、加载规则与各区块的用途。
+所有运行配置都是 TOML。字段的权威说明是[ops/config/examples](examples)中每个字段上方的中文注释（标明“可选/必填”、默认值与范围）；本页说明文件结构、加载规则与各区块的用途。
 
 ## 文件结构
 
@@ -19,9 +19,9 @@
 
 | 文件 | 拥有 |
 | --- | --- |
-| 角色文件 | `common_file`、`secrets_file`（必填，相对角色文件所在目录解析）；可选 `runtime_config_file`；Admin 另有 `worker_config_file`；listener、tracing、HTTP 安全、会话（Public/Admin）、realtime（Public）、`[worker.*]`（Worker） |
-| `common.toml` | `log_filter`、`[metrics]`、`[readiness]`、`[auction.*]`、`[consignment]`、`[web]`、CLI 专用 `[backup]` |
-| `secrets.toml` | 数据库、外部 Cookie、Admin 登录凭据、四组数据密钥（含旧密钥环）、OTLP 导出头、R2 令牌与可选打卡/心跳/Webhook 地址 |
+| 角色文件 | `common_file`、`secrets_file`（必填，相对角色文件所在目录解析）；可选 `runtime_config_file`；Admin 另有 `worker_config_file`；`[shutdown]`、`[database_pool]`、listener、tracing、HTTP 安全、会话（Public/Admin）、realtime（Public）、`[worker.*]`（Worker） |
+| `common.toml` | `log_filter`、`[metrics]`、`[readiness]`、`[consignment]`、`[web]`、CLI 专用 `[backup]`、`[auction.*]`、`[database_roles]`、`[database_profiles]` |
+| `secrets.toml` | 数据库、外部 Cookie、Admin 登录凭据、四组数据密钥（含旧密钥环）、寄售处置证明签名密钥（含旧密钥）、OTLP 导出头、R2 令牌与可选打卡/心跳/Webhook 地址 |
 | `runtime/admin.toml` | 可由 Admin 后台修改的运行参数（见下文） |
 
 ### 加载规则
@@ -39,6 +39,7 @@
 | 数据库 | `[database] host/port/username/password/name`（或兼容的 `database_url`，二者互斥；URL 的路径库名与 `dbname`、授权段端口与 `port` 查询参数同时出现且取值不同则拒绝，`user` 查询参数优先于 userinfo）；`username` 必须是迁移 081 授权的 `auction_runtime`，不得使用 owner 或维护账号 |
 | Admin 登录 | `admin_actor`、`admin_secret` 成对；既有 secret 16–4096 字节可加载，首次设置要求 ≥32 字节 |
 | 数据密钥 | `equipment/user_login/credential/mail_diagnostics` 四组 `*_data_key_id` 与 `*_data_key`（32 字节标准 Base64，`openssl rand -base64 32`），标识与材料成对、各组不复用（寄售处置证明签名密钥同样参与跨用途唯一检查）；`*_previous_data_keys` 为 `id`/`key`/`retired_at` 数组，旧密钥的 ID 与材料在域内不得与当前密钥或其他旧密钥重复，保留期 `retired_at + 12 个月`；三角色必须一致 |
+| 处置证明签名密钥 | `consignment_proof_signing_key_id`、`consignment_proof_signing_key`（成对，32 字节标准 Base64，与四组数据密钥独立不复用；未配置时适配器不签名、Worker 按证据不足隔离）；`[[consignment_proof_signing_previous_keys]]` 为 `id`/`key` 数组，轮换期只用于验证在途旧证明，不能用于新签名 |
 | 外部 Cookie | `mooglemail_cookie`、`ehentai_cookie`（不使用数据库凭据时） |
 | OTLP | `public/admin/worker_otlp_headers` |
 | 打卡与告警 | `backup_heartbeat_success_url`/`failure_url`（各自可选）、`worker_heartbeat_url`（默认空即关闭）、`operations_alert_webhook_url`（webhook 启用时必填）；只接受无 userinfo/fragment 的 HTTPS URL，`config check` 校验且不回显 |
@@ -57,6 +58,7 @@
 | `[web]` | 页面静态挂载根与页面栈回执位置，见[页面静态挂载](#页面静态挂载) |
 | `[backup]`、`[backup.offsite]`、`[backup.scope]` | CLI 专用定时备份（水位另被 `alert report` 与 `deploy` 复用）、异机副本与数据库之外的范围，见[定时备份策略](#定时备份策略) |
 | `[database_roles]` | `owner` 是迁移 owner 账号名（生产严格预检必填），运行账号固定 `auction_runtime` 不可配置；两者相同则拒绝 |
+| `[database_profiles]` · `[database_profiles.maintenance]` · `[database_profiles.budget]` | 连接分档（`profiled`/`legacy`）、CLI 维护池与部署连接预算声明，见[数据库连接分档](#数据库连接分档) |
 | `[auction.schedule]` · `[auction.schedule.early_bird]` | 周排期（时区、预览/开拍/结束时间、参与世界）；赛季早鸟窗口与赛季前场次 |
 | `[auction.economics]` · `[auction.settlement]` · `[auction.settlement.recovery]` | 新场次经济规则；结算策略（`hold_curve_v2` 或 `legacy_zero_v0`、补偿池、isekai 载体、曲线锚点）；恢复策略（v1 7 天、v2 24 小时，提醒 1 次，COD 退回上限可配） |
 
@@ -159,11 +161,13 @@
 
 | 区块 | 用途 |
 | --- | --- |
+| `[shutdown]` | 启动期排空与关键段预算，见[排空与停止预算](#排空与停止预算) |
 | `[listener]` | `mode = "tcp"`（`address`，默认 Public 8090、Admin 8091）或 `"unix"`（运行目录、socket 路径、组）；路径为规范绝对路径且不以 `/` 结尾，socket 路径直接位于运行目录下、不超过 100 字节；Unix 运行目录须归 root 或运行账号、禁止 group/other 写入、无符号链接 |
 | `[http_security]` | origin allowlist（≤16 个精确 origin）、登录/写请求限流、匿名读限流与并发（仅 Public，IPv6 按 /64）、免登录非寄售登记每来源每小时的新命令上限 `anonymous_listing_rate_limit`（已入账命令的原样重试不计入；只有 Public 生效，Admin 读取并校验范围但不使用；默认 3，范围 1–1000，IPv6 按 /64，按可信代理解析的来源计数，与写请求限流独立）、`cookie_secure`（生产必须 true）、请求超时、`trusted_proxy_cidrs`（≤64）、`trusted_unix_proxy` |
 | `[session]` | Public `max_public_sessions`（默认 10，满额注销最久未活动会话）；Admin `idle_ttl_seconds`（默认 900，人工活动或通过守卫的写入推进空闲截止）与 `absolute_ttl_seconds`（默认 28800，自登录起算）。GET 只校验会话。Admin 角色文件写 `max_public_sessions` 会被拒绝 |
 | `[tracing]` | OTLP/HTTP 导出（开关、endpoint、批量与超时、队列容量、采样百万分率） |
 | `[realtime]`（Public） | `consumer_key`（每实例唯一）、轮询间隔、每页流数与事件数、每连接缓冲 |
+| `[database_pool]` | 本角色服务池上限与超时，见[数据库连接分档](#数据库连接分档) |
 
 Admin 配置 runtime 时，listener、HTTP 安全、会话、`metrics.enabled` 与 tracing 以 runtime 为准；指标拒绝策略与地址始终来自 common。
 
@@ -171,6 +175,7 @@ Admin 配置 runtime 时，listener、HTTP 安全、会话、`metrics.enabled` �
 
 | 区块 | 用途 |
 | --- | --- |
+| `[shutdown]` | 启动期排空与关键段预算，见[排空与停止预算](#排空与停止预算) |
 | `[worker]` | 拍卖主循环与独立结算循环共用的并发、轮询、批次上限、抖动与单项超时（被超提醒阶段同样适用）；恢复循环的重试间隔 |
 | `[worker.delivery]` · `[worker.fulfillment]` · `[worker.recovery]` | 投递 outbox（并发不可配置，MoogleMail 始终 1）；履约；恢复（低余额阈值、健康刷新与证据过期） |
 | `[worker.control]` | Worker control：开关、socket 组（组名或数字 GID）、`allowed_peer_uids`/`gids`（至少一项）、运行目录与路径；Admin 的手工装备读取与邮件 Cookie 在线校验都经它交给 Worker 执行（邮件校验另需 Worker 启用 MoogleMail 并配置 `credential_data_key`），Worker 不可用时 Admin 只报暂不可用 |
@@ -178,6 +183,7 @@ Admin 配置 runtime 时，listener、HTTP 安全、会话、`metrics.enabled` �
 | `[worker.mooglemail]` | 邮件：开关、邮箱与世界、默认起拍价、请求边界、收件与维护 cron、观察间隔、每日完整校验、白名单、回信预算、`keyenv_file`（本地联调） |
 | `[worker.mooglemail.send_intervals]` · `[send_classes]` · `[diagnostics]` · `[equipment_filter]` | 各类出站邮件最小间隔；六类通知开关（默认全 true，runtime `mail` 组接管后以 runtime 为准；寄售季前通知不受任何分类开关控制）；诊断归档；投稿过滤 |
 | `[worker.operations_alert]` | 告警：`scan_enabled`（true）、`notify_enabled`（false）、`webhook_enabled`（false）、收件人与世界、阈值（含长期未领取阈值 `fulfillment_collection_overdue_age_seconds`，默认 259200 秒即 72 小时，范围 1–2592000；Admin runtime `[operations.alerts]` 有同名字段）；旧 `enabled` 只是兼容别名 |
+| `[database_pool]` | 本角色服务池上限与超时，见[数据库连接分档](#数据库连接分档) |
 
 各循环预算按其工作方式分别校验（fulfillment/recovery 单项超时 < 租约；delivery 依靠续租可跨初始租约（只读准备与单次外部发送各用一份 `request_timeout_seconds`，交给 transport 的是准备请求截止而非租约截止）；MoogleMail 另校验读取/处理/整批预算），不能统一按“请求超时 < 租约”配置。启用外部功能的依赖：MoogleMail 需凭据来源、`user_login_data_key` 与 `equipment_data_key`；论坛需 `ehentai_cookie` 或 `credential_data_key`，以及 `equipment_data_key`（装备密钥只在 Worker 启动时检查，`config check` 不拦截）；告警扫描只需数据库，通知/Webhook 各有开关与地址要求。webhook 模板须产生 JSON 对象（支持 `{kind}/{scope}/{source}/{count}/{age_seconds}`），创建时冻结并携带冻结的 `Idempotency-Key`；连接建立前的失败（DNS、TCP、TLS 握手）确定未发出，按重试间隔自动补发，请求写出后的失败结果未知，转人工核对、不自动重发。
 
@@ -293,13 +299,13 @@ Worker 新路径在首次停止时关闭入口，立即取消未登记交接的�
 
 | 名称 | 值 | 消费角色 / TOML 基线 |
 | --- | --- | --- |
-| readiness_audit_failure_mode | legacy/shadow/classified | 三角色 / readiness.audit_failure_mode |
-| readiness_cache_enabled | bool | Public/Admin / readiness.cache_enabled |
-| metrics_sli_snapshot_enabled | bool | Worker / metrics.sli_snapshot_enabled |
-| mooglemail_poll_isolation_enabled | bool | Worker / worker.mooglemail.poll_isolation_enabled |
-| metrics_reject_forwarded_requests | bool | 三角色 / metrics.reject_forwarded_requests（只允许在线收紧，`set false` 被命令层拒绝） |
-| external_access_paused | bool | 三角色 / 无 TOML 基线（等价 false；clear/到期即恢复） |
-| disposition_read_mode | legacy/shadow/classified | Admin/Worker / 无 TOML 基线（缺省 shadow） |
+| `readiness_audit_failure_mode` | `legacy`/`shadow`/`classified` | 三角色 / `readiness.audit_failure_mode` |
+| `readiness_cache_enabled` | `bool` | Public/Admin / `readiness.cache_enabled` |
+| `metrics_sli_snapshot_enabled` | `bool` | Worker / `metrics.sli_snapshot_enabled` |
+| `mooglemail_poll_isolation_enabled` | `bool` | Worker / `worker.mooglemail.poll_isolation_enabled` |
+| `metrics_reject_forwarded_requests` | `bool` | 三角色 / `metrics.reject_forwarded_requests`（只允许在线收紧，`set false` 被命令层拒绝） |
+| `external_access_paused` | `bool` | 三角色 / 无 TOML 基线（等价 `false`；clear/到期即恢复） |
+| `disposition_read_mode` | `legacy`/`shadow`/`classified` | Admin/Worker / 无 TOML 基线（缺省 `shadow`） |
 
 优先级为最新且未过期的数据库 set → 启动 TOML 基线；clear、expire、到期或未设置均回落基线，修改 TOML 不清除无期限覆盖。三角色启动即读，此后五秒刷新、单次一秒预算；首次失败保留基线，后续失败保留最后成功快照但仍按期限回落。切换不清零审计累计；策略版本变化立即使旧就绪缓存失效（Worker control 的缓存开关只跟随 TOML 基线）。`disposition_read_mode` 的 `shadow` 继续显示旧口径裁决值，只把逐项差异写进影子日志与指标（owner `disposition_reads`），经观察并由用户批准后才切 `classified`；两条口径必须由同一语句级快照配对读取。`external_access_paused` 的实际拦截由 Worker 执行（含经 control 代执行的 Admin/CLI 读取），见[ops/README.md#主动暂停外部访问w19](../README.md#主动暂停外部访问w19)。操作与 stale 诊断见[ops/README.md#运行时开关](../README.md#运行时开关)。
 

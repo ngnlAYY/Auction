@@ -7,13 +7,13 @@
 | 项 | 要求 |
 | --- | --- |
 | 平台 | Linux x86_64（原生程序在其他平台编译期报错；浏览器包编译到 `wasm32-unknown-unknown`） |
-| Rust | 工具链固定在 [rust-toolchain.toml](../rust-toolchain.toml)（1.100.1，含 clippy、rustfmt 与 wasm32 目标）；MSRV（`Cargo.toml` 的 `rust-version`）与工具链版本相同，不为更旧的版本保留兼容 |
-| 工具管理 | [mise](https://mise.jdx.dev) 2026.11.8 及以上：`mise install` 按 [mise.toml](../mise.toml) 与 [mise.lock](../mise.lock) 安装 Rust 之外的全部工具，并读取 `rust-toolchain.toml` 安装 Rust；清单见 [ci/tools/README.md](../ci/tools/README.md) |
+| Rust | 工具链固定在[rust-toolchain.toml](../rust-toolchain.toml)（1.100.1，含 clippy、rustfmt 与 wasm32 目标）；MSRV（`Cargo.toml` 的 `rust-version`）与工具链版本相同，不为更旧的版本保留兼容 |
+| 工具管理 | [mise](https://mise.jdx.dev) 2026.11.8 及以上：`mise install` 按[mise.toml](../mise.toml)与[mise.lock](../mise.lock)安装 Rust 之外的全部工具，并读取 `rust-toolchain.toml` 安装 Rust；清单见[ci/tools/README.md](../ci/tools/README.md) |
 | 系统命令 | `bash`、`git`、`perl`（策略门禁需要）、`brotli`（页面构建的预压缩） |
 | 数据库 | PostgreSQL 18（运行与运维命令需要；静态检查不需要） |
 | 页面构建 | `dx`（Dioxus CLI 0.7）、`wasm-bindgen`、`wasm-opt` 与 `esbuild`，随 `mise install` 安装；`dx` 首次从源码编译，需要 C 编译器、CMake、`pkg-config` 与 OpenSSL 开发文件 |
 
-页面的 TypeScript + SolidJS 实现在 `web/` 下，用同样由 mise 安装的 bun 管理依赖。先运行 `mise run web-prepare` 安装依赖；`bun run typecheck`、`bun run lint` 与包边界检查（TypeScript 语法树）由 `mise run web-check` 运行，并包含在 `mise run verify` 中；行为测试用 `mise run web-test`，不并入默认门禁。完整命令与编码规则见 [web/README.md](../web/README.md)。Public 与 Admin 都已通过各自的 `web-solid` 接入内嵌、手动候选构建与正式发行；正式发行两端都使用 Solid，本地构建缺省仍是 Rust 版。
+页面的 TypeScript + SolidJS 实现在 `web/` 下，用同样由 mise 安装的 bun 管理依赖。先运行 `mise run web-prepare` 安装依赖；`bun run typecheck`、`bun run lint` 与包边界检查（TypeScript 语法树）由 `mise run web-check` 运行，并包含在 `mise run verify` 中；行为测试用 `mise run web-test`，不并入默认门禁。完整命令与编码规则见[web/README.md](../web/README.md)。Public 与 Admin 都已通过各自的 `web-solid` 接入内嵌、手动候选构建与正式发行；正式发行两端都使用 Solid，本地构建缺省仍是 Rust 版。
 
 直接调用负责依赖解析的 Cargo 命令时加 `--locked`；mise 任务、CI 检查与发布构建已固定该参数。本地配置命令通过独立参数传递目录，包含空格的路径须在调用 `mise run` 时加引号。如需本机编译加速（sccache、mold 等），只在用户级 `~/.cargo/config.toml` 中配置，不改仓库 profile。
 
@@ -42,7 +42,7 @@ mise run run-admin
 mise run run-worker
 ```
 
-`mise run verify` 等价于 `bash ci/checks/check.sh all fmt check dependency-versions lint wasm rustdoc web`，各项含义见 [ci/README.md](../ci/README.md)。它是纯静态入口：只读源码、配置示例与文档，不安装依赖、不运行 `mise run test`/`mise run test-db`/`mise run web-test`、不连接数据库、不启动服务、不访问网络（`ratchet`、`markdown-links` 等检查均离线）；运行前先 `mise run web-prepare` 准备 `web/node_modules`。`web-dependency-audit`（`bun audit`）不安装依赖，但需要联网读取公告源，不并入 `verify`。因此编译与门禁通过不等于行为已验证，提交前至少通过它。mise 任务中的 `db-migrate`、`db-grants`、`config-check` 等本地命令会实际连接数据库或读取真实配置，不属于静态门禁。
+`mise run verify` 等价于 `bash ci/checks/check.sh all fmt check dependency-versions lint wasm rustdoc web`，各项含义见[ci/README.md](../ci/README.md)。它是纯静态入口：只读源码、配置示例与文档，不安装依赖、不运行 `mise run test`/`mise run test-db`/`mise run web-test`、不连接数据库、不启动服务、不访问网络（`ratchet`、`markdown-links` 等检查均离线）；运行前先 `mise run web-prepare` 准备 `web/node_modules`。`web-dependency-audit`（`bun audit`）不安装依赖，但需要联网读取公告源，不并入 `verify`。因此编译与门禁通过不等于行为已验证，提交前至少通过它。mise 任务中的 `db-migrate`、`db-grants`、`config-check` 等本地命令会实际连接数据库或读取真实配置，不属于静态门禁。
 
 ## 本地运行
 
@@ -53,7 +53,7 @@ createuser --pwprompt auction
 createdb --owner auction auction
 ```
 
-或者用维护凭据通过 `auction-cli db create` 建库（见 [apps/auction-cli/README.md#建库](../apps/auction-cli/README.md#建库)）。
+或者用维护凭据通过 `auction-cli db create` 建库（见[apps/auction-cli/README.md#建库](../apps/auction-cli/README.md#建库)）。
 
 ### 2. 准备配置
 
@@ -89,9 +89,7 @@ mise run db-migrate "$dir" "$owner_secrets"   # auction-cli db migrate --owner-s
 mise run db-grants  "$dir" "$owner_secrets"   # 重放运行账号最小权限（迁移 000081）
 ```
 
-普通启动从不隐式迁移；schema 不是当前版本时进程不会就绪。服务账号是迁移 081 授权的
-`auction_runtime`（权限见[docs/contracts/database.md#数据库账号与权限](contracts/database.md#数据库账号与权限)），迁移与恢复必须用 owner-only
-的迁移凭据（`--owner-secrets`），本地模板见 `ops/config/examples/secrets/postgres-owner.toml`。
+普通启动从不隐式迁移；schema 不是当前版本时进程不会就绪。服务账号是迁移 081 授权的 `auction_runtime`（权限见[docs/contracts/database.md#数据库账号与权限](contracts/database.md#数据库账号与权限)），迁移与恢复必须用 owner-only 的迁移凭据（`--owner-secrets`），本地模板见 `ops/config/examples/secrets/postgres-owner.toml`。
 
 ### 4. 启动
 
@@ -146,26 +144,24 @@ Solid 预览的两个新页面只能经 `AUCTION_WEB_STACK=solid` 构建后访�
 
 ## 代码约定
 
-详见 [AGENTS.md](../AGENTS.md)，要点：
+源码结构、导入、注释、配置示例与棘轮规则以[AGENTS.md](../AGENTS.md)及[ci/checks/README.md](../ci/checks/README.md)为准，开发时对照以下检查边界：
 
-- **目录布局**（`ci/checks/check.sh layout` 强制）：`src/` 根目录只能有 `lib.rs`/`main.rs`，实现放在按职责命名的子目录（不用 common/helpers/shared/misc/utils 兜底）；同一目录不能有 3 个及以上同前缀的源码文件；有子模块的模块以 `name/mod.rs` 为入口，不与同名 `name.rs` 并存；文件与目录名使用 snake_case；每个源文件都必须经 `mod` 声明挂到 crate 根的模块树上；生产源码单文件不超过 600 行，`mod.rs` 不超过 500 行。
-- **导入**（`layout` 与 `import-groups` 强制）：生产代码只用显式导入，不写私有 glob（外部 `prelude::*`、单段枚举变体 glob 与 `pub use x::*` 门面除外），每个 `use` 单独成句；子模块从定义处或门面导入，不经 `super::`/`crate::` 路径借用祖先模块的私有 `use` 导入（口径见[ci/checks/README.md#模块层级门禁](../ci/checks/README.md#模块层级门禁)）；模块级私有 `use` 只写在模块开头的导入区，整个导入区按 std → 外部 crate → 本 crate 三组排列、组间空一行。
-- **依赖方向**：domain ← application ← 适配器 ← apps；前端只依赖 contracts 与 web-shared。
-- **命令**：写操作带稳定 `command_id`、请求摘要与期望版本，在一个事务内写入事实、结果、审计与事件。
-- **注释与文档**：中文；每个非测试源码文件以 `//!` 说明模块职责（`ci/checks/check.sh module-docs` 强制），公共项用 `///`，复杂分支说明原因、不变量与取舍。
-- **配置示例**：[ops/config/examples](../ops/config/examples) 中每个赋值字段前必须紧邻含“可选”或“必填”的中文注释（`ci/checks/check.sh config`）。示例同时是首次设置生成器的模板，修改后须保证生成的配置仍能通过 loader 校验。
-- **前端文案**：全部走 `i18n/*.ftl`，五种语言键集合一致，代码引用的键必须存在于 `en.ftl`，键名不得含点号；其他语言只能引用英文译文已有的变量，字面量键的 `t!` 调用必须传入英文译文引用的全部变量（翻译失败时 `t!` 在开发与测试构建中 panic，发布构建退回显示消息 ID 并上报一次 `i18n_format` 信标）（`ci/checks/check.sh i18n`）。
-- **装备诊断闭集**：装备解析诊断原因在 Rust、SQL 约束、Admin 文案之间必须一致（`ci/checks/check.sh equipment-contract`）。
-- **源码棘轮与文档链接**：`mise run verify` 包含 `ratchet` 与 `markdown-links`；模式计数只能下降，基线须随清理改动更新；相对链接及同页、跨页锚点必须有效，表格之后须空一行，口径见[ci/checks/README.md](../ci/checks/README.md)。
+- **布局与导入**（`ci/checks/check.sh layout`、`import-groups`、`module-docs`）：`src/` 根目录只放薄 `lib.rs`/`main.rs`，按职责分子目录；非测试文件以 `//!` 开头；生产代码只用显式导入并按 `std → 外部 crate → 本 crate` 分组。
+- **依赖方向**：`domain ← application ← 适配器 ← apps`；`auction-time` 可被各层与前端直接依赖；Rust 前端的内部依赖只有 `auction-contracts`、`auction-web-shared` 与 `auction-time`，`web/` 的包边界见[web/README.md](../web/README.md)（由 `ci/checks/check.sh web` 核对）。
+- **命令与注释**：写操作带稳定 `command_id`、请求摘要与期望版本，同事务写事实、结果、审计与事件；文档与注释用中文，配置示例字段前须有含“可选”或“必填”的中文注释（`ci/checks/check.sh config`）。
+- **前端文案**（`ci/checks/check.sh i18n`）：同时检查 Rust（`crates/auction-web-*/src`）与 Solid（`web/*/src`）两套实现。五种语言（en、zh-CN、zh-TW、ja、ko）键集合与占位变量集合完全相等，键名用连字符、不含点号；代码引用的键须存在于 `en.ftl`，字面量键调用（`t!` 与 `t("…")`）必须传入与英文译文完全一致的变量集合（翻译失败时开发/测试构建 panic，发布构建退回显示消息 ID 并上报一次 `i18n_format` 信标）。
+- **闭集、棘轮与文档链接**（`equipment-contract`、`ratchet`、`markdown-links`）：装备诊断原因在 Rust、SQL 约束与两套 Admin 实现间一致；源码计数棘轮只减不增；相对链接、同页/跨页锚点与表格空行必须有效，口径见[ci/checks/README.md](../ci/checks/README.md)。
 
 ## 测试
 
-`mise run verify` 只做格式、编译与静态分析；测试使用独立入口，不并入默认门禁。行为变更必须随功能维护并运行受影响范围的测试，至少覆盖正反例与所修复问题的回归断言；已批准的测试类别与其他行为验证的授权范围见 [AGENTS.md#验证范围](../AGENTS.md#验证范围)。
+`mise run verify` 只做格式、编译与静态分析；测试使用独立入口，不并入默认门禁。行为变更必须随功能维护并运行受影响范围的测试，至少覆盖正反例与所修复问题的回归断言；已批准的测试类别与其他行为验证的授权范围见[AGENTS.md#验证范围](../AGENTS.md#验证范围)。
 
 ```bash
-mise run test        # cargo test --locked --workspace --all-targets（默认 feature）
-mise run test-wasm   # Firefox 中的 WASM 收包接线测试
-mise run test-db     # 真实 PostgreSQL 18 集成测试
+mise run test            # cargo test --locked --workspace --all-targets（默认 feature）
+mise run web-test        # web/ 行为测试（cd web && bun run test）
+mise run test-wasm       # Firefox 中的 WASM 收包接线测试
+mise run test-db         # 真实 PostgreSQL 18 集成测试
+mise run test-db-compat  # 只验证迁移 compatible 声明（真实 PG18，沿迁移链）
 ```
 
 门禁脚本的回归用例用 `mise run gate-self-test` 离线运行。工具与依赖准备见[门禁自测](../ci/checks/README.md#门禁自测)。
@@ -178,8 +174,7 @@ mise run test-db     # 真实 PostgreSQL 18 集成测试
 
 夹具先在空库上执行全部内嵌迁移得到模板库，再按测试 `CREATE DATABASE ... TEMPLATE` 克隆；析构时 `DROP DATABASE ... WITH (FORCE)`，临时集群在最后一个测试释放句柄后停止并删除数据目录。`postgres_` 前缀是数据库测试的命名选择契约。夹具另建只属于 `auction_runtime` 的临时登录角色，`TestDatabase::store()` 默认以它连接，用于证明最小权限下事务可以提交；`maintenance_store()` 只用于迁移、DDL 夹具与必须越过运行账号权限的断言读取，以维护账号驱动被测端口会掩盖运行账号缺权。
 
-并行复用同一外部 PG18 测试服务器时，各进程使用同一维护数据库。夹具在该库持有会话级 advisory lock，串行化运行角色初始化和失败清理。
-非 superuser 维护账号继承夹具新建的临时登录角色，以便结束该角色的测试连接。清理时随临时角色一起撤销该成员资格。
+并行复用同一外部 PG18 测试服务器时，各进程使用同一维护数据库。夹具在该库持有会话级 advisory lock，串行化运行角色初始化和失败清理。非 superuser 维护账号继承夹具新建的临时登录角色，以便结束该角色的测试连接。清理时随临时角色一起撤销该成员资格。
 
 会写入进程级审计健康计数的测试放在 `postgres_audit` 目标里。`mise run test-db` 在 `postgres` 之后运行该目标，两者各用一个测试进程。寄售源码内的场景分派必须先验证当前目标，再执行会记录审计失败的场景，避免影响 `postgres` 中的就绪检查。
 
@@ -193,14 +188,14 @@ mise run test-db     # 真实 PostgreSQL 18 集成测试
 
 ## 数据库变更
 
-1. 在 [migrations/postgres](../migrations/postgres) 新增迁移文件 `NNNNNN_<名称>.up.sql`（编号连续），见[migrations/postgres/README.md](../migrations/postgres/README.md)。
-2. 每次新增迁移都把 [ops/deploy/retention-policy.v2.json](../ops/deploy/retention-policy.v2.json) 的 `database_schema_version` 更新为新的最高版本；新增表还须加入对应数据族。运行态族的新清理规则只能来自用户决策，并须同时加入代码内闭集与政策校验。
-3. 同步 [docs/contracts/database.md](contracts/database.md)。
+1. 在[migrations/postgres](../migrations/postgres)新增迁移文件 `NNNNNN_<名称>.up.sql`（编号连续），见[migrations/postgres/README.md](../migrations/postgres/README.md)。
+2. 每次新增迁移都把[ops/deploy/retention-policy.v2.json](../ops/deploy/retention-policy.v2.json)的 `database_schema_version` 更新为新的最高版本；新增表还须加入对应数据族。运行态族的新清理规则只能来自用户决策，并须同时加入代码内闭集与政策校验。
+3. 同步[docs/contracts/database.md](contracts/database.md)。
 
 ## 接口变更
 
-- 新增或修改路由：同步 `auction-http` 路由表、`auction-contracts` DTO、两端前端与[docs/contracts/routes.md](contracts/routes.md)；新增页面还要修改前端 `Route` 枚举与 [crates/auction-http/src/assets/routes.rs](../crates/auction-http/src/assets/routes.rs)。
-- 新增实时事件：更新应用层事件注册表、浏览器解码器与[docs/contracts/realtime.md](contracts/realtime.md)。
+- 新增或修改路由：同步 `auction-http` 路由表、`auction-contracts` DTO、`web/contracts` DTO、两端前端与[docs/contracts/routes.md](contracts/routes.md)；新增或删除页面还要修改 Rust 版前端 `Route` 枚举、Solid 版路由表（`web/*/src/surface/router/route.ts`）与[crates/auction-http/src/assets/routes.rs](../crates/auction-http/src/assets/routes.rs)。
+- 新增实时事件：更新应用层事件注册表、两端浏览器解码器与[docs/contracts/realtime.md](contracts/realtime.md)。
 
 ## 文档
 

@@ -19,12 +19,16 @@ PostgreSQL 18 适配器：实现应用层的仓储、事务与命令端口，拥
 | `Database*Commands` | 竞价、生命周期、结算与 Admin 邮件/规则/runtime 命令组合器；Admin 拍卖创建与排期、录入、lot 修改和世界启停没有组合器，由装配根以 `DatabaseStore` 直接构造对应应用服务 |
 | `initialize_empty_postgres` / `PostgresDatabaseBootstrap` / `PostgresDatabaseRebuildGuard` | 合并部署首次初始化、缺失才创建的建库、持锁重建空库 |
 | `collect_recovery_preflight` / `collect_retention_inventory` / `collect_retention_dry_run`；`preflight_retention_purge` / `execute_retention_purge` | 只读预检与盘点；经演练回执与逐族令牌批准的运行态清理（只覆盖代码内闭集表） |
-| `strict_deployment_database_identity` / `postgres_connect_options` / `postgres_expected_migration_version` | 不连接数据库的部署目标比较；连接选项解析；内嵌最高迁移版本 |
+| `strict_deployment_database_identity` / `postgres_connect_options` / `postgres_expected_migration_version` / `check_compatible_suffix` | 不连接数据库的部署目标比较；连接选项解析；内嵌最高迁移版本；兼容后缀读取与连续性校验 |
+| `apply_runtime_privileges` / `runtime_privileges_present` | 以迁移 owner 重放运行账号最小权限及函数存在性检查 |
+| `retention_policy_identity` / `retention_policy_rule_duration_days` | 读取编译期内嵌保留政策 v2 的版本摘要与文件族保留期限 |
+| `DepositRepository` / `DepositSettings` / `PurchaseRepository` / `ActiveBotFundingPreflight` | 寄售 v2 收件仓储、配置定界与购买/资金预检适配器 |
+| `DispatchWorkRepository` / `CollectedRoundRepository` / `DownstreamRoundRepository` | 寄售 v2 派发轮、收款推进与下游首轮仓储适配器 |
 | `PgRightsStore` / `PgRightNoticeStore` | 寄售受限权利（找回、挑战、续办与 `refresh_contract_rights` 补刷）与权利通知 outbox 的领取和结果；`SanctionWorkStore` 与 `ConsignmentFundingStore` 由 `DatabaseStore` 直接实现。权利登记、状态刷新与 outbox 布局见[docs/contracts/database.md#寄售损失受限权利与通知迁移-000137](../../docs/contracts/database.md#寄售损失受限权利与通知迁移-000137) |
 
 ## 单一适配器结构
 
-`DatabaseStore` 是唯一的 PostgreSQL 适配器：持有 `TrackedPool`、事务观测、`RuntimeSwitches`、发送节奏、影子/迁移记录器与按场次竞价队列等共享状态；各功能 owner 只以 `impl <端口 trait> for DatabaseStore` 提供实现，SQL 与锁序留在对应 `database/<owner>/` 目录。装配根 `connect` 一次后 `clone` 共享池；需要独立观测归属的路径用 `for_transaction(owner)`。
+`DatabaseStore` 是唯一的 PostgreSQL 适配器：持有 `TrackedPool`、事务观测、`RuntimeSwitches`、发送节奏、影子/迁移记录器与按场次竞价队列等共享状态；各功能 owner 只以 `impl <端口 trait> for DatabaseStore` 提供实现，SQL 与锁序留在对应 `crates/auction-storage/src/database/<owner>/` 目录。装配根 `connect` 一次后 `clone` 共享池；需要独立观测归属的路径用 `for_transaction(owner)`。
 
 ## 实现约定
 
@@ -38,17 +42,17 @@ PostgreSQL 18 适配器：实现应用层的仓储、事务与命令端口，拥
 - **规则上移**：Admin 投递动作、COD 实收与履约 claim 一致性以“存储按锁序读取 → 应用层类型化快照 `evaluate` → 闭集阻断项”判定；SQL 只保留关系完整性与不可绕过的约束。
 - **运行时独占与只读快照**：外部 Cookie owner（邮件、论坛各一）与 Public realtime consumer 用 PostgreSQL session advisory lock，连接断开即失去所有权。报表与运维读取用可重复读只读事务，运维快照设 5 秒语句与 1 秒锁等待上限。
 - **状态与边界**：停机时段证据（`shutdown_window`）只读 Final 场次与窗口内 lot，不加锁不写库；Public 会话活动按 60 秒节流且不延长期限；Admin 录入与邮件入库共用 `intake_target`；赛季 `intake_opens_at` 同时约束数据库时钟与邮件 `received_at`。
-- **错误**：保留原有错误变体，SQL 通用失败只附加[安全上下文](#sql-错误安全上下文)，不携带 SQL、连接串或驱动原文；连接前固定显式端口并拒绝未知查询参数。
+- **错误**：保留原有错误变体，SQL 通用失败只附加[SQL 错误安全上下文](#sql-错误安全上下文)，不携带 SQL、连接串或驱动原文；连接前固定显式端口并拒绝未知查询参数。
 
 ## 审计失败与就绪
 
-[crates/auction-storage/src/database/operations/audit_health](src/database/operations/audit_health) 的 `AuditWriteResult` 只在原始审计 SQL 结果上分类后原样返回，不改变 `storage_error`、审计调用顺序、事务重试或结果未知的处置。完整 SQLSTATE/驱动分类表在[crates/auction-storage/src/database/operations/audit_health/mod.rs](src/database/operations/audit_health/mod.rs)的模块文档中（唯一字典）；unknown 是“未知风险处置”，permanent 与 unknown 在 classified 下保持粘滞、不提供清零接口。每条 `audit_records` 写入都必须在执行语句的 `.await` 处直接接 `.record_audit_failure()`，由 `audit-writes` 门禁检查，口径见[ci/checks/README.md#审计写入失败分类](../../ci/checks/README.md#审计写入失败分类)。
+[crates/auction-storage/src/database/operations/audit_health](src/database/operations/audit_health)的 `AuditWriteResult` 只在原始审计 SQL 结果上分类后原样返回，不改变 `storage_error`、审计调用顺序、事务重试或结果未知的处置。完整 SQLSTATE/驱动分类表在[crates/auction-storage/src/database/operations/audit_health/mod.rs](src/database/operations/audit_health/mod.rs)的模块文档中（唯一字典）；unknown 是“未知风险处置”，permanent 与 unknown 在 classified 下保持粘滞、不提供清零接口。每条 `audit_records` 写入都必须在执行语句的 `.await` 处直接接 `.record_audit_failure()`，由 `audit-writes` 门禁检查，口径见[ci/checks/README.md#审计写入失败分类](../../ci/checks/README.md#审计写入失败分类)。
 
 `with_runtime_switches` 由三角色装配根注入共享快照；默认 shadow 沿用全部失败累计并观察差异，classified 仅投影 permanent + unknown，legacy 不计算影子。`check_database_readiness` 使用保留容量，readiness 始终有一个真实池连接；失败投影区分 `timeout` 与 `dependency_unavailable`。开关与切换步骤见[ops/config/README.md#就绪策略](../../ops/config/README.md#就绪策略)与[ops/README.md#审计就绪影子观察](../../ops/README.md#审计就绪影子观察)。
 
 ## SQL 错误安全上下文
 
-[crates/auction-storage/src/database/backend.rs](src/database/backend.rs) 的 `storage_error_from` / `sql_error_context` 是字符串投影的唯一实现：保留原中文上下文，按固定顺序附加 `sqlx_kind`、`sqlstate_class`、`sqlstate`、`constraint`、`table`；缺失为 `none`、格式异常为 `invalid`。投影不读取驱动的 `message()`/`detail()`/`hint()`，不格式化 Display/Debug，不包含绑定值、SQL 或外部正文；错误文本**不得用于自动重试或重发判定**。对外只返回固定分类（如 `Unavailable`）的映射点，丢弃 SQL 错误前经 `log_discarded_sql_error` 把同一投影记入 warn 日志，分类与返回值不变。排障见[ops/README.md#sql-失败诊断](../../ops/README.md#sql-失败诊断)。
+[crates/auction-storage/src/database/backend.rs](src/database/backend.rs)的 `storage_error_from` / `sql_error_context` 是字符串投影的唯一实现：保留原中文上下文，按固定顺序附加 `sqlx_kind`、`sqlstate_class`、`sqlstate`、`constraint`、`table`；缺失为 `none`、格式异常为 `invalid`。投影不读取驱动的 `message()`/`detail()`/`hint()`，不格式化 Display/Debug，不包含绑定值、SQL 或外部正文；错误文本**不得用于自动重试或重发判定**。对外只返回固定分类（如 `Unavailable`）的映射点，丢弃 SQL 错误前经 `log_discarded_sql_error` 把同一投影记入 warn 日志，分类与返回值不变。排障见[ops/README.md#sql-失败诊断](../../ops/README.md#sql-失败诊断)。
 
 ## COD 实收资金化拒绝诊断
 
@@ -56,7 +60,7 @@ PostgreSQL 18 适配器：实现应用层的仓储、事务与命令端口，拥
 
 ### 收据拒绝字典
 
-[crates/auction-storage/src/database/settlement/funding/receipt/diagnostics.rs](src/database/settlement/funding/receipt/diagnostics.rs) 的 `ReceiptRejection` 是收据与价格拒绝码的唯一枚举，**字典表（成员、`safe_kind` 与含义）随该枚举的文档维护**；所有拒绝位置经 `reject` 记录分类后返回原 `FundingError`，业务拒绝仍为 `Unproven`。
+[crates/auction-storage/src/database/settlement/funding/receipt/diagnostics.rs](src/database/settlement/funding/receipt/diagnostics.rs)的 `ReceiptRejection` 是收据与价格拒绝码的唯一枚举，**字典表（成员、`safe_kind` 与含义）随该枚举的文档维护**；所有拒绝位置经 `reject` 记录分类后返回原 `FundingError`，业务拒绝仍为 `Unproven`。
 
 ### 授权查询无行的只读诊断
 
@@ -64,52 +68,27 @@ PostgreSQL 18 适配器：实现应用层的仓储、事务与命令端口，拥
 
 ### 前置阶段
 
-COD 实收路径的 `stage` 集合（`transaction_*`、`runtime_generation`、`world_lock` 等）以 [crates/auction-storage/src/database/settlement/fulfillment/internal](src/database/settlement/fulfillment/internal) 中的固定字符串常量为唯一事实源；父 span 只携带 `obligation_id`、`delivery_id`、`command_id` 与闭集 `world`，事件只附加 `stage`、`safe_kind`、`cause_kind`、原 `defer_reason` 与结果类别，不输出正文、金额或快照。
+COD 实收路径的 `stage` 集合（`transaction_*`、`runtime_generation`、`world_lock` 等）以[crates/auction-storage/src/database/settlement/fulfillment/internal](src/database/settlement/fulfillment/internal)中的固定字符串常量为唯一事实源；父 span 只携带 `obligation_id`、`delivery_id`、`command_id` 与闭集 `world`，事件只附加 `stage`、`safe_kind`、`cause_kind`、原 `defer_reason` 与结果类别，不输出正文、金额或快照。
 
 ## 迁移兼容层
 
-[crates/auction-storage/src/database/migrations](src/database/migrations) 为少数历史迁移提供执行视图：保留文件原 checksum，只在执行时对固定版本做限定替换（`000005`/`000015` 保留字别名，`000044` 延迟约束，`000047` 列名加引号）。已发布的迁移文件永远不能修改。
+[crates/auction-storage/src/database/migrations](src/database/migrations)为少数历史迁移提供执行视图：保留文件原 checksum，只在执行时对固定版本做限定替换（`000005`/`000015` 保留字别名，`000044` 延迟约束，`000047` 列名加引号）。已发布的迁移文件永远不能修改。
 
 ## 迁移就绪
 
-[crates/auction-storage/src/database/migrations/readiness.rs](src/database/migrations/readiness.rs) 的 `check_postgres_readiness` 是 readiness 专用入口：`with_migration_compatibility_mode` 接受启动策略（默认 shadow，实际仍要求完整历史匹配；compatible 才允许数据库超前）。检查使用 `REPEATABLE READ, READ ONLY` 快照，预算 750ms；SQL 与解码错误走安全投影并拒绝就绪。兼容后缀的读取与连续性判定只在 [crates/auction-storage/src/database/migrations/compatibility.rs](src/database/migrations/compatibility.rs)：readiness 与 `auction-cli rollback` 门禁共用 `check_compatible_suffix`，数据库版本等于期望版本时只有空后缀成立。判定表与回退由[docs/contracts/database.md#迁移兼容登记与就绪](../../docs/contracts/database.md#迁移兼容登记与就绪)与[ops/deploy/RECOVERY.md#程序回退](../../ops/deploy/RECOVERY.md#程序回退)拥有。
+[crates/auction-storage/src/database/migrations/readiness.rs](src/database/migrations/readiness.rs)的 `check_postgres_readiness` 是 readiness 专用入口：`with_migration_compatibility_mode` 接受启动策略（默认 shadow，实际仍要求完整历史匹配；compatible 才允许数据库超前）。检查使用 `REPEATABLE READ, READ ONLY` 快照，预算 750ms；SQL 与解码错误走安全投影并拒绝就绪。兼容后缀的读取与连续性判定只在[crates/auction-storage/src/database/migrations/compatibility.rs](src/database/migrations/compatibility.rs)：readiness 与 `auction-cli rollback` 门禁共用 `check_compatible_suffix`，数据库版本等于期望版本时只有空后缀成立。判定表与回退由[docs/contracts/database.md#迁移兼容登记与就绪](../../docs/contracts/database.md#迁移兼容登记与就绪)与[ops/deploy/RECOVERY.md#程序回退](../../ops/deploy/RECOVERY.md#程序回退)拥有。
 
 ### 兼容声明验证
 
-`tests/postgres/migration_compatibility.rs`（`mise run test-db-compat`）沿真实迁移链证明每个 `compatible` 登记属实：在 V-1 捕获旧程序依赖的契约，执行 V 后重新捕获并比对，配合 `INSERT ... DEFAULT VALUES` 探针与回滚事务中的 `LEGACY_WORKLOAD` 重放；任何结果变化都算破坏。内嵌/提交迁移夹具只在 `test-db` 可用。
-
-## 源码结构
-
-[crates/auction-storage/src/database](src/database) 按限界上下文分组，每个模块的 `//!` 注释说明边界；根目录只保留装配入口与跨分组基础：
-
-| 分组 | 内容 |
-| --- | --- |
-| 基础 | [store.rs](src/database/store.rs)、[pool](src/database/pool)、[backend.rs](src/database/backend.rs)、[migrations](src/database/migrations)（含运维只读证据共用的迁移历史与 schema 身份读取 `evidence.rs`）、[profiles](src/database/profiles) |
-| 命令组合 | [commands](src/database/commands)（竞价、生命周期与 Admin 邮件/规则/runtime 命令组合器） |
-| 拍卖与公开读 | [auction](src/database/auction)（竞价事务、排期、慢速代理、录入目标、密钥信封；`snapshot.rs` 是 SettlementAuctionSnapshot 的唯一行投影）、[public](src/database/public)（拍卖/lot/历史/黑名单/补偿池/履约进度/世界/规则；`lot_code.rs` 是竞价日志与履约进度共用的公开 lot 代码 SQL 片段） |
-| Admin 与账户 | [admin](src/database/admin)、[accounts](src/database/accounts)（外部凭据、用户与登录会话） |
-| 结算与资金 | [settlement](src/database/settlement)（现金账本、履约、调度、报表、策略、目录、补偿冲正与结算退件案件：案件投影、命令/事件/领回事实、持久 Take、补寄授权与资金返还，见[docs/guide/mail-flows.md#结算退件](../../docs/guide/mail-flows.md#结算退件)） |
-| 投递与恢复 | [delivery](src/database/delivery)（outbox、发送围栏、处置事实、装备损失、人工 Sent）、[recovery](src/database/recovery) |
-| 邮件与论坛 | [mail](src/database/mail)（轮询、入站、检查点、邮箱维护与通知事实）、[forum](src/database/forum)、[lot_watch](src/database/lot_watch) |
-| 寄售收件与代管 | [consignment](src/database/consignment)（挂单、解析工作与许可）、[consignment/deposit](src/database/consignment/deposit)（预约、整封接受、实物占用、position、处置与交接）、[mail/originals](src/database/mail/originals)（原信 K、观察与派生事实、隔离与重检、终局、起写/证明与交还旧 owner 的兼容行）、[consignment/dispatch](src/database/consignment/dispatch)（派发轮、起写授权与轮投递衔接）、[consignment/rights](src/database/consignment/rights)（受限权利、挑战与通知 outbox）、[consignment/recovery](src/database/consignment/recovery)（退回处置、处罚执行与解禁周期、损失、自动重列与付款提醒）；表族见[docs/contracts/database.md#寄售市场](../../docs/contracts/database.md#寄售市场) |
-| 实时与运维 | [realtime](src/database/realtime)（公开回放、竞价事件提交后补号；非竞价事件的同事务取号、写入与共用负载只经 `append.rs`，Admin 重放副本除外）、[operations](src/database/operations)（告警、资产对账、一致性巡检、SLI、审计与进程健康、运行时开关、通知模板修订） |
-| 运维数据库 | [maintenance](src/database/maintenance)（初始化、最小权限、重建、恢复预检、密钥轮换、部署证据、停机窗口与保留清理） |
-
-[crates/auction-storage/src/deployment_identity](src/deployment_identity) 拥有连接参数规范化与部署目标比较。
-
-## 维护约定
-
-- SQL 只出现在本 crate；新增表或约束必须新增迁移，并同步[docs/contracts/database.md](../../docs/contracts/database.md)与[ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json)（`database_schema_version` 须等于最高迁移版本）。
-- 动态拼接 SQL 只允许编译期常量片段，业务值一律 `bind`；同一 owner 内共享的投影/过滤用字面量宏经 `concat!` 组合；DDL 标识符经 `quote_identifier`。
-- 新增 `pub` 接口前确认存在调用方；跨 crate 未使用的 `pub` 项编译器不会告警。
+[crates/auction-storage/tests/postgres/migration_compatibility.rs](tests/postgres/migration_compatibility.rs)（`mise run test-db-compat`）沿真实迁移链证明每个 `compatible` 登记属实：在 V-1 捕获旧程序依赖的契约，执行 V 后重新捕获并比对，配合 `INSERT ... DEFAULT VALUES` 探针与回滚事务中的 `LEGACY_WORKLOAD` 重放；任何结果变化都算破坏。内嵌/提交迁移夹具只在 `test-db` 可用。
 
 ## 运行时开关存储
 
-[crates/auction-storage/src/database/operations/runtime_switches](src/database/operations/runtime_switches) 实现最新事实查询与 Read Committed 命令事务，锁序为 command advisory → switch advisory → 最新 revision CAS；事实、结果与追加审计同事务提交。未知名称在解码前忽略，已知损坏拒绝刷新。数据模型见[docs/contracts/database.md#运行时行为开关](../../docs/contracts/database.md#运行时行为开关)。
+[crates/auction-storage/src/database/operations/runtime_switches](src/database/operations/runtime_switches)实现最新事实查询与 Read Committed 命令事务，锁序为 command advisory → switch advisory → 最新 revision CAS；事实、结果与追加审计同事务提交。未知名称在解码前忽略，已知损坏拒绝刷新。数据模型见[docs/contracts/database.md#运行时行为开关](../../docs/contracts/database.md#运行时行为开关)。
 
 ## 通知模板修订存储
 
-[crates/auction-storage/src/database/operations/mail_templates](src/database/operations/mail_templates) 实现 `MailTemplateStore`：读取每个模板键的最新修订，以及 Read Committed 的写入事务，锁序为 command advisory → 模板键 advisory → 最新 revision CAS；修订事实、固定结果与追加审计同事务提交，提交回执丢失报告结果未知。校验、摘要、重放与版本规则都由应用层命令定义，这里只执行 SQL。`DatabaseStore::live_mail_templates` 返回本进程共享的生效快照句柄：竞价与生命周期事务开启时取一次快照，用它渲染并冻结被超提醒的正文。数据模型见[docs/contracts/database.md#出站通知模板](../../docs/contracts/database.md#出站通知模板)。
+[crates/auction-storage/src/database/operations/mail_templates](src/database/operations/mail_templates)实现 `MailTemplateStore`：读取每个模板键的最新修订，以及 Read Committed 的写入事务，锁序为 command advisory → 模板键 advisory → 最新 revision CAS；修订事实、固定结果与追加审计同事务提交，提交回执丢失报告结果未知。校验、摘要、重放与版本规则都由应用层命令定义，这里只执行 SQL。`DatabaseStore::live_mail_templates` 返回本进程共享的生效快照句柄：竞价与生命周期事务开启时取一次快照，用它渲染并冻结被超提醒的正文。数据模型见[docs/contracts/database.md#出站通知模板](../../docs/contracts/database.md#出站通知模板)。
 
 ## 连接与观测边界
 
@@ -117,8 +96,33 @@ COD 实收路径的 `stage` 集合（`transaction_*`、`runtime_generation`、`w
 
 ## SLI 只读快照
 
-[crates/auction-storage/src/database/operations/sli](src/database/operations/sli) 实现 `SliSnapshotReader`，只发布完整数值快照：窗口候选先走事件时间或 slow_due 索引再作有界主键探测，超出候选上限不伪装为完整统计；每轮只借一个空闲连接，失败保留旧数据并丢弃连接。索引与窗口证据见[docs/contracts/database.md#sli-只读查询](../../docs/contracts/database.md#sli-只读查询)。
+[crates/auction-storage/src/database/operations/sli](src/database/operations/sli)实现 `SliSnapshotReader`，只发布完整数值快照：窗口候选先走事件时间或 `slow_due` 索引再作有界主键探测，超出候选上限不伪装为完整统计；每轮只借一个空闲连接，失败保留旧数据并丢弃连接。索引与窗口证据见[docs/contracts/database.md#sli-只读查询](../../docs/contracts/database.md#sli-只读查询)。
 
 ## 数据密钥重加密读取面
 
-[crates/auction-storage/src/database/maintenance/key_rotation/mod.rs](src/database/maintenance/key_rotation/mod.rs) 只为 `auction-cli keys` 提供按域分页扫描、以旧 key ID 作 CAS 条件替换信封、列出各域 key ID 数量并追加 `system.data_key_reencrypt` 审计；不接触明文、密钥材料或指纹。
+[crates/auction-storage/src/database/maintenance/key_rotation/mod.rs](src/database/maintenance/key_rotation/mod.rs)只为 `auction-cli keys` 提供按域分页扫描、以旧 key ID 作 CAS 条件替换信封、列出各域 key ID 数量并追加 `system.data_key_reencrypt` 审计；不接触明文、密钥材料或指纹。
+
+## 源码结构
+
+[crates/auction-storage/src/database](src/database)按限界上下文分组，每个模块的 `//!` 注释说明边界；根目录只保留装配入口与跨分组基础：
+
+| 分组 | 内容 |
+| --- | --- |
+| 基础与共用模式 | [crates/auction-storage/src/database/store.rs](src/database/store.rs)、[crates/auction-storage/src/database/pool](src/database/pool)、[crates/auction-storage/src/database/backend.rs](src/database/backend.rs)、[crates/auction-storage/src/database/migrations](src/database/migrations)（含运维只读证据共用的迁移历史与 schema 身份读取 `crates/auction-storage/src/database/migrations/evidence.rs`）、[crates/auction-storage/src/database/profiles](src/database/profiles)、[crates/auction-storage/src/database/like_patterns.rs](src/database/like_patterns.rs)（价格历史与寄售目录共用的 `ILIKE` 字面包含模式转义 `contains_patterns`） |
+| 命令组合 | [crates/auction-storage/src/database/commands](src/database/commands)（竞价、生命周期与 Admin 邮件/规则/runtime 命令组合器） |
+| 拍卖与公开读 | [crates/auction-storage/src/database/auction](src/database/auction)（竞价事务、排期、慢速代理、录入目标、密钥信封；`crates/auction-storage/src/database/auction/snapshot.rs` 是 `SettlementAuctionSnapshot` 的唯一行投影）、[crates/auction-storage/src/database/public](src/database/public)（拍卖/lot/历史/黑名单/补偿池/履约进度/世界/规则；`crates/auction-storage/src/database/public/lot_code.rs` 是竞价日志与履约进度共用的公开 lot 代码 SQL 片段） |
+| Admin 与账户 | [crates/auction-storage/src/database/admin](src/database/admin)、[crates/auction-storage/src/database/accounts](src/database/accounts)（外部凭据、用户与登录会话） |
+| 结算与资金 | [crates/auction-storage/src/database/settlement](src/database/settlement)（现金账本、履约、寄售资金、调度、报表、策略、目录、补偿冲正与结算退件案件：案件投影、命令/事件/领回事实、持久 Take、补寄授权与资金返还，见[docs/guide/mail-flows.md#结算退件](../../docs/guide/mail-flows.md#结算退件)） |
+| 投递与恢复 | [crates/auction-storage/src/database/delivery](src/database/delivery)（outbox、发送围栏、处置事实、装备损失、人工 Sent）、[crates/auction-storage/src/database/recovery](src/database/recovery) |
+| 邮件与论坛 | [crates/auction-storage/src/database/mail](src/database/mail)（轮询、入站、检查点、邮箱维护、通知事实与原信 K `crates/auction-storage/src/database/mail/originals`）、[crates/auction-storage/src/database/forum](src/database/forum)、[crates/auction-storage/src/database/lot_watch](src/database/lot_watch) |
+| 寄售市场 | [crates/auction-storage/src/database/consignment](src/database/consignment)：v1 命令与扫描（`commands`、`scan`）、合同与权利图（`contracts`）、实物占用与代次（`custody`）、v2 收件与止售（`deposit`）、派发轮与下游首轮（`dispatch`）、购买与首轮授权（`purchase`）、退回处置/损失案件/处罚/自动重列/提醒（`recovery`）、拒收与解禁周期（`refusal`）、退件消费与 Take（`returns`）、受限权利与通知（`rights`）；表族见[docs/contracts/database.md#寄售市场](../../docs/contracts/database.md#寄售市场) |
+| 实时与运维 | [crates/auction-storage/src/database/realtime](src/database/realtime)（公开回放、竞价事件提交后补号；非竞价事件的同事务取号、写入与共用负载只经 `crates/auction-storage/src/database/realtime/append.rs`，Admin 重放副本除外）、[crates/auction-storage/src/database/operations](src/database/operations)（告警、资产对账、一致性巡检、SLI、审计与进程健康、运行时开关、通知模板修订） |
+| 运维数据库 | [crates/auction-storage/src/database/maintenance](src/database/maintenance)（初始化、最小权限、重建、恢复预检、密钥轮换、部署证据、停机窗口与保留清理） |
+
+[crates/auction-storage/src/deployment_identity](src/deployment_identity)拥有连接参数规范化与部署目标比较。
+
+## 维护约定
+
+- SQL 只出现在本 crate；新增表或约束必须新增迁移，并同步[docs/contracts/database.md](../../docs/contracts/database.md)与[ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json)（`database_schema_version` 须等于最高迁移版本）。
+- 动态拼接 SQL 只允许编译期常量片段，业务值一律 `bind`；同一 owner 内共享的投影/过滤用字面量宏经 `concat!` 组合；DDL 标识符经 `quote_identifier`。
+- 新增 `pub` 接口前确认存在调用方；跨 crate 未使用的 `pub` 项编译器不会告警。

@@ -3,7 +3,7 @@
 HentaiVerse 装备拍卖服务：后端与默认前端用 Rust 实现，玩家在网站或 E-Hentai 论坛出价，通过游戏内 MoogleMail 寄售装备、注册账号、付款与收货；运营人员在管理后台处理场次、凭据、投递与结算。
 
 - **后端**：三个可独立部署的进程——Public API、Admin API、Worker——加运维命令行 `auction-cli`；也可用 `auction-server` 单文件合并运行。
-- **前端**：默认是 Public 与 Admin 两个 Dioxus 0.7 CSR（WASM）单页应用，内嵌在对应后端二进制中同源提供；五种界面语言。`web/` 下另有 Public 与 Admin 的 TypeScript + SolidJS 实现，由 `AUCTION_WEB_STACK=solid` 选择、各自的 `web-solid` 内嵌；正式发行两端都使用 Solid 版，本地与候选构建缺省仍是 Rust 版，见 [web/README.md](web/README.md)。
+- **前端**：默认是 Public 与 Admin 两个 Dioxus 0.7 CSR（WASM）单页应用，内嵌在对应后端二进制中同源提供；五种界面语言。`web/` 下另有 Public 与 Admin 的 TypeScript + SolidJS 实现，由 `AUCTION_WEB_STACK=solid` 选择、各自的 `web-solid` 内嵌；正式发行两端都使用 Solid 版，本地与候选构建缺省仍是 Rust 版，见[web/README.md](web/README.md)。
 - **存储**：PostgreSQL 18 是唯一事实来源。
 - **平台**：原生程序仅支持 Linux x86_64。
 
@@ -36,6 +36,7 @@ HentaiVerse 装备拍卖服务：后端与默认前端用 Rust 实现，玩家�
 | --- | --- |
 | `apps/` | 五个可执行程序（薄装配根） |
 | `crates/` | 领域、应用、适配器、契约与前端 crate，职责见[docs/architecture.md#分层](docs/architecture.md#分层) |
+| `web/` | Public 与 Admin 的 TypeScript 7 + SolidJS 2.0 实现，目录与边界见[web/README.md](web/README.md) |
 | `migrations/postgres/` | 只追加的数据库迁移 |
 | `docs/` | 架构、业务规则、契约与指南 |
 | `ops/` | 部署手册、配置示例、systemd/tmpfiles/Caddy 模板、保留政策 |
@@ -48,16 +49,17 @@ HentaiVerse 装备拍卖服务：后端与默认前端用 Rust 实现，玩家�
 ```bash
 mise install                 # 按 mise.toml 与 mise.lock 安装全部工具（首次会从源码编译 dx，较慢）
 mise tasks                   # 列出全部命令入口
-mise run verify              # 默认静态验证：策略门禁、fmt、check、clippy、wasm（不运行测试）
+mise run web-prepare         # 安装 web/ 的 bun 依赖（verify 与 Solid 构建前执行）
+mise run verify              # 默认静态验证：策略门禁、fmt、check、dependency-versions、lint/clippy、wasm、rustdoc、web（不运行测试）
 mise run test                # 行为变更：默认 feature 下的纯逻辑、单元与本地替身测试
 mise run test-db             # 显式 PG18 集成测试（隔离数据库与角色，不并入 verify）
-mise run web-prepare         # 安装 web/ 的 bun 依赖（Solid 构建或 web 门禁前执行）
 mise run web-test            # web/ 的行为测试
 mise run web-build           # 构建默认的 Dioxus 页面 payload（工具见 ci/tools/README.md）
 AUCTION_WEB_STACK=solid mise run web-build  # 构建 Solid Public/Admin 页面 payload
 mise run web-size            # 只核对两端 Web payload 体积预算（不构建，见 ci/README.md）
-mise run run-public          # 按 AUCTION_WEB_STACK（缺省 dioxus）选择内嵌页面启动；run-worker 不内嵌页面
-mise run db-migrate <配置目录>
+mise run run-public          # 按 AUCTION_WEB_STACK（缺省 dioxus）选择内嵌页面启动 Public
+mise run run-admin           # 按 AUCTION_WEB_STACK（缺省 dioxus）选择内嵌页面启动 Admin；run-worker 不内嵌页面
+mise run db-migrate <配置目录> [owner_secrets]
 mise run build-release       # 完整发布制品（Fat LTO，较慢）
 mise run release-check       # 构建、门禁与装包
 ```
@@ -66,8 +68,8 @@ mise run release-check       # 构建、门禁与装包
 
 ## 发布
 
-只在 `main` 上打 `v<版本>` tag（等于 `Cargo.toml` 的 workspace version）触发 CI 发布：tag 守卫、完整门禁、发布构建、SLSA 来源证明与 GitHub Release 资产在同一条流水线完成，Release 永久保留。正式发行两端都使用 Solid 页面（`release.yml` 显式选择 `solid`）；部署只使用这些 Release 资产，部署前运行 `mise run verify-package` 核对提交可从发布 tag 到达。手动触发的 CI 候选构建可选择 `dioxus`（缺省）或 `solid`，Solid 候选 Actions artifact 名称带 `-solid`，但候选包不可部署。合并部署包（`auction-server` + `auction-cli`）用 `mise run release-check --single-binary` 构建。详见 [ci/README.md](ci/README.md)。
+只在 `main` 上打 `v<版本>` tag（等于 `Cargo.toml` 的 workspace version）触发 CI 发布：tag 守卫、完整门禁、发布构建、SLSA 来源证明与 GitHub Release 资产在同一条流水线完成，Release 永久保留。正式发行两端都使用 Solid 页面（`release.yml` 显式选择 `solid`）；部署只使用这些 Release 资产，部署前运行 `mise run verify-package` 核对提交可从发布 tag 到达。手动触发的 CI 候选构建可选择 `dioxus`（缺省）或 `solid`，Solid 候选 Actions artifact 名称带 `-solid`，但候选包不可部署。合并部署包（`auction-server` + `auction-cli`）用 `mise run release-check --single-binary` 构建。详见[ci/README.md](ci/README.md)。
 
 ## 许可
 
-本项目以 GNU General Public License 第 3 版（SPDX：`GPL-3.0-only`）发布，全文见 [LICENSE](LICENSE)。
+本项目以 GNU General Public License 第 3 版（SPDX：`GPL-3.0-only`）发布，全文见[LICENSE](LICENSE)。

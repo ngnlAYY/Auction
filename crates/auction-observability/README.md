@@ -2,31 +2,15 @@
 
 [docs/README.md](../../docs/README.md) · [ops/README.md#监控与日志](../../ops/README.md#监控与日志)
 
-日志、指标、tracing 与服务心跳；三个角色在启动时由装配根初始化。
-本 crate 不读配置文件、不监听端口。`auction-http` 挂载 Public/Admin
-业务指标路由和三角色附加出口，`auction-jobs` 挂载 Worker control 指标。
+日志、指标、tracing、进程构建号与服务心跳；三个角色在启动时由装配根初始化。本 crate 不读配置文件、不监听端口。`auction-http` 挂载 Public/Admin 业务指标路由和三角色附加出口，`auction-jobs` 挂载 Worker control 指标。
 
 ## 日志
 
-`init_with_config` 安装 JSON 格式的 `tracing-subscriber`（关闭 ANSI），
-过滤器取公共配置的 `log_filter`，省略时为 `info,<服务名>=debug`；只按 target 前缀与级别过滤（`filter::Targets`），语法由 `auction_application::log_filter` 与配置预检共用，不支持 span 或字段条件。
-`init_json_stderr` 供 CLI、server 父进程和 Admin 首次设置使用。
-CLI 保留资金证据的两个闭集诊断 target，并开启安全 panic 日志；
-server 父进程和首次设置只开启安全 panic 日志，不启用 OTLP。
-日志不得包含连接串、Cookie、密钥、登录 key 或邮件正文。
+`init_with_config` 安装 JSON 格式的 `tracing-subscriber`（关闭 ANSI），过滤器取公共配置的 `log_filter`，省略时为 `info,<服务名>=debug`；只按 target 前缀与级别过滤（`filter::Targets`），语法由 `auction_application::log_filter` 与配置预检共用，不支持 span 或字段条件。`init_json_stderr` 供 CLI、server 父进程和 Admin 首次设置使用。CLI 保留资金证据的两个闭集诊断 target，并开启安全 panic 日志；server 父进程和首次设置只开启安全 panic 日志，不启用 OTLP。日志不得包含连接串、Cookie、密钥、登录 key 或邮件正文。
 
 ### 原生 panic hook
 
-五个原生装配根在日志初始化后调用 `install_safe_panic_hook`。
-同一进程只安装一次，替换默认 hook，不再次调用可能泄漏负载的旧 hook；
-不捕获 panic，不改变 unwind、abort 或原有退出码。
-结构化 ERROR target 为 `auction::panic`，事件不继承父 span。
-字段只有 `thread_name`、源码位置 `file`/`line`/`column` 和安全 `payload`。
-仅接受 `&'static str` 类型的 payload；`String` 和其他负载统一写为
-`<non-static panic payload redacted>`，不执行其 Display 或 Debug。
-subscriber 未就绪时仅将同样字段写到 stderr，写入失败不触发二次 panic。
-各装配根输出 join 错误时只保留 `panic`、`cancelled` 或 `other`；
-顶层 source 链含 JoinError 时不格式化原错误链，返回签名和退出路径不变。
+五个原生装配根在日志初始化后调用 `install_safe_panic_hook`。同一进程只安装一次，替换默认 hook，不再次调用可能泄漏负载的旧 hook；不捕获 panic，不改变 unwind、abort 或原有退出码。结构化 ERROR target 为 `auction::panic`，事件不继承父 span，字段只有 `thread_name`、源码位置 `file`/`line`/`column` 和安全 `payload`（仅接受 `&'static str` 类型的 payload；`String` 和其他负载统一写为 `<non-static panic payload redacted>`，不执行其 Display 或 Debug）。subscriber 未就绪时仅将同样字段写到 stderr，写入失败不触发二次 panic。各装配根输出 join 错误时只保留 `panic`、`cancelled` 或 `other`；顶层 source 链含 `JoinError` 时不格式化原错误链，返回签名和退出路径不变。
 
 ### 重复错误去重
 
@@ -60,8 +44,12 @@ jobs/application/integrations/HTTP 共用 `auction::diagnostics` 诊断门：键
 | `auction_worker_loop_iterations_total`、`auction_worker_loop_iteration_duration_seconds`、`auction_worker_schedule_delay_seconds` | Worker 各循环的轮次、耗时与调度延迟 |
 | `auction_worker_batch_items_total`、`auction_worker_batch_capacity_total`、`auction_worker_batch_saturated_total` | 批次利用率与饱和次数 |
 | `auction_worker_retry_attempts_total`、`auction_worker_retry_mode_bound` | 重试次数与重试模式 |
-| `auction_worker_unpersisted_error_total` | 未确认对应持久化失败、退避或人工处置的错误；见[口径](#未持久化错误) |
+| `auction_worker_unpersisted_error_total` | 未确认对应持久化失败、退避或人工处置的错误；见[未持久化错误](#未持久化错误) |
 | `auction_worker_task_panics_total{loop,owner}` | 工作项 join 收口观察到的 panic；owner 为闭集，取消不计数 |
+| `auction_notification_events_total{kind,stage}` | 出站通知生命周期事件计数；构建时预置全部闭集零值 |
+| `auction_notification_failures_total{kind,reason}` | 出站通知按固定原因分类的失败计数 |
+| `auction_notification_delivery_latency_seconds{kind}` | 出站通知从 outbox 创建到终态落库的送达延迟直方图 |
+| `auction_notification_postage_estimate_credits_total{kind}` | 已发送通知按种类统计的估算邮资 Credits 累计 |
 | `auction_postgres_pool_*` | PostgreSQL 连接池大小、空闲、获取次数与等待时长、空池等待与取消次数 |
 | `auction_tracing_*` | tracing 是否启用、导出失败/丢弃 span、最近成功/失败时间、是否降级 |
 | `auction_audit_write_failures_total{class,sqlstate_class,kind}` | 原始审计 SQL 失败尝试累计，包含回滚后重试成功的尝试；关闭 exporter 不影响底层计数 |
@@ -74,8 +62,11 @@ jobs/application/integrations/HTTP 共用 `auction::diagnostics` 诊断门：键
 | `auction_readiness_migration_shadow_mismatch_total{class}` | 迁移 shadow 新旧判定差异；唯一预期差异为 `compatible_ahead` |
 | `auction_shadow_evaluations_total{owner,branch}` | 共享影子框架：各 owner/分支完成的可比较样本数，预置零值 |
 | `auction_shadow_mismatch_total{owner}` | 共享影子框架：新旧判定不一致样本数；切换前必须为零 |
+| `auction_shutdown_critical_inflight{kind}`、`auction_shutdown_total{role,reason,outcome}`、`auction_shutdown_duration_seconds{role,phase}` | 排空活动数（含登记交接与外写关键段）、退出结论与各阶段耗时 |
 
 指标默认关闭；Public/Admin 业务 listener 必须是 loopback TCP 或 Unix socket。三个装配根可另开默认关闭的 `127.0.0.1` 指标出口，复用本进程同一注册表；scrape 只编码内存，不读取数据库或外部服务，不新增业务或高基数 label。绑定/服务失败只降级采集，固定类别 ERROR 不改变业务判定或 readiness。业务指标路由与附加出口共用同一 HTTP 边界实现，契约见[docs/contracts/routes.md#指标出口](../../docs/contracts/routes.md#指标出口)与[docs/contracts/routes.md#三角色附加指标出口loopback-tcp](../../docs/contracts/routes.md#三角色附加指标出口loopback-tcp)。地址、开关及 Admin 覆盖关系见[ops/config/README.md#commontoml](../../ops/config/README.md#commontoml)，安装与采集核对见[ops/README.md#指标](../../ops/README.md#指标)。
+
+排空指标中 `kind` 为 `background`/`delivery_send`/`delivery_take`/`delivery_return`/`compose_discard`/`forum`/`forum_pm`，`role` 为 `public`/`admin`/`worker`，`reason` 为 `signal`/`runtime_failure`/`server_stopped`，`outcome` 为 `completed`/`timed_out`/`interrupted`/`failed`，`phase` 为 `critical`/`drain`。`inflight` 包含登记交接与外写关键段，表示排空等待活动数，不表示已获授权。
 
 ### HTTP 与连接口径
 
@@ -83,7 +74,7 @@ HTTP 指标由 `boundary::enforce` 统一记录，覆盖业务 API、健康检�
 
 耗时从进入边界到安全响应头装配完成，不包含响应体传输或 WebSocket 升级后的连接寿命。有限桶为 `0.001、0.005、0.01、0.05、0.1、0.5、1、5、30` 秒，另含 `+Inf`；直方图不带 status。业务 SLO 应按业务路由筛选，排除健康、指标与 fallback 聚合流量。WebSocket 只在成功进入 `on_upgrade` 回调后增加当前数和累计数；Drop 守卫跟随连接任务，升级失败不计连接。累计数随进程重启归零；当前数不替代 Hub 在握手前取得的配额和排空许可。Admin 不注册 WebSocket 指标。
 
-限流指标只在下列位置实际返回频率拒绝时累加：Public `session_guard`（登录取登录额度，记 `kind="login"`；其余受守卫的会话写请求取 mutation 额度，记 `kind="mutation"`）、`admin_session_guard`（只有登录与带 Origin 校验的写请求取额度，分别记 `login`/`mutation`；普通 Admin GET 不消耗任何频率额度，也不会由该守卫返回 429）、`realtime_connection_guard`（`kind="realtime"`）、Public/Admin 同路径的浏览器错误信标 `POST /api/v1/browser-errors`（独立的每来源账本，不消耗登录或 mutation 额度，记 `kind="browser_error"`）与匿名读闸门（`read_gate::enforce`），读闸门的来源窗口超额记为 `kind="anonymous_read"`；读闸门并发许可耗尽（`read_busy`）是容量拒绝，只计入 `auction_http_read_gate_busy_total`。两者合起来判断 Final 阶段的重读是否被读闸挡住：同窗口 `increase` 非零即说明有页面拿到 429。`realtime_busy` 等其他容量拒绝不计入，仍体现在 HTTP 状态码计数中。读闸门句柄由 `PublicApiState::anonymous_read_gate` 从已注入指标的 state 取得。关闭指标时上述记录器和连接守卫均为 no-op，不改变配额、认证、缓存、许可数、窗口、Retry-After 或业务结果。审计 label 全部为编译期闭集：`class` 为 `transient/permanent/unknown`；`sqlstate_class` 为 `08/09/21/22/23/25/27/28/39/3D/3F/40/42/44/53/55/57/58/P0/XX`、`other` 或非 SQL 的 `none`；kind 与映射由 [crates/auction-storage/README.md#审计失败与就绪](../auction-storage/README.md#审计失败与就绪)拥有。失败族在首次观察对应组合后出现；影子三类及缓存/检查各结果预置零值。观测和切换见[ops/README.md#审计就绪影子观察](../../ops/README.md#审计就绪影子观察)。
+限流指标只在下列位置实际返回频率拒绝时累加：Public `session_guard`（登录取登录额度，记 `kind="login"`；其余受守卫的会话写请求取 mutation 额度，记 `kind="mutation"`）、`admin_session_guard`（只有登录与带 Origin 校验的写请求取额度，分别记 `login`/`mutation`；普通 Admin GET 不消耗任何频率额度，也不会由该守卫返回 429）、`realtime_connection_guard`（`kind="realtime"`）、Public/Admin 同路径的浏览器错误信标 `POST /api/v1/browser-errors`（独立的每来源账本，不消耗登录或 mutation 额度，记 `kind="browser_error"`）与匿名读闸门（`read_gate::enforce`），读闸门的来源窗口超额记为 `kind="anonymous_read"`；读闸门并发许可耗尽（`read_busy`）是容量拒绝，只计入 `auction_http_read_gate_busy_total`。两者合起来判断 Final 阶段的重读是否被读闸挡住：同窗口 `increase` 非零即说明有页面拿到 429。`realtime_busy` 等其他容量拒绝不计入，仍体现在 HTTP 状态码计数中。读闸门句柄由 `PublicApiState::anonymous_read_gate` 从已注入指标的 state 取得。关闭指标时上述记录器和连接守卫均为 no-op，不改变配额、认证、缓存、许可数、窗口、Retry-After 或业务结果。审计 label 全部为编译期闭集：`class` 为 `transient/permanent/unknown`；`sqlstate_class` 为 `08/09/21/22/23/25/27/28/39/3D/3F/40/42/44/53/55/57/58/P0/XX`、`other` 或非 SQL 的 `none`；kind 与映射由[crates/auction-storage/README.md#审计失败与就绪](../auction-storage/README.md#审计失败与就绪)拥有。失败族在首次观察对应组合后出现；影子三类及缓存/检查各结果预置零值。观测和切换见[ops/README.md#审计就绪影子观察](../../ops/README.md#审计就绪影子观察)。
 
 ### 每次出价的页面重读量
 
@@ -96,7 +87,7 @@ HTTP 指标由 `boundary::enforce` 统一记录，覆盖业务 API、健康检�
 ) / sum(increase(auction_business_events_total{event="bid",outcome="success"}[15m]))
 ```
 
-客户端对同一通知使用“首条起 100–250 毫秒、后续不延后截止”的合并窗口：基础 100 毫秒加每个窗口各取一次的 `[0, 150)` 毫秒均匀抖动，把同一事件触发的全员重读打散（[refresh.rs](../auction-web-public/src/surface/board/refresh.rs)）。窗口内 N 条只重读一次；资源未就绪时不消费修订号。期望重读量约为“打开的详情页数 × 2 × 窗口内轮次”；长期高于期望说明存在未合并或重复读取，应调整窗口而非减少权威读取。`auction_websocket_connections{role="public"}` 只统计已升级连接，未认证页面不计入。进程重启后计数器归零，用 `increase` 而非差额。
+客户端对同一通知使用“首条起 100–250 毫秒、后续不延后截止”的合并窗口：基础 100 毫秒加每个窗口各取一次的 `[0, 150)` 毫秒均匀抖动，把同一事件触发的全员重读打散（[crates/auction-web-public/src/surface/board/refresh.rs](../auction-web-public/src/surface/board/refresh.rs)）。窗口内 N 条只重读一次；资源未就绪时不消费修订号。期望重读量约为“打开的详情页数 × 2 × 窗口内轮次”；长期高于期望说明存在未合并或重复读取，应调整窗口而非减少权威读取。`auction_websocket_connections{role="public"}` 只统计已升级连接，未认证页面不计入。进程重启后计数器归零，用 `increase` 而非差额。
 
 ### 迁移就绪指标
 
@@ -142,10 +133,7 @@ Worker 的 `ProcessMetrics::mail_scan` 注入应用层闭集观测端口；Sent�
 
 ### 邮件循环口径
 
-`mooglemail_poll_isolation_enabled` 为 true 时，`mail-main`、`mail-isekai`
-的轮次耗时只覆盖收件，不包含独立维护和纯观察；关闭时仍覆盖原三分支 join，
-结果沿用收件分支的口径。切换不改变在途轮次口径。隔离路径增加以下固定 `loop`
-label，均只计 Worker 阶段指标，不映射为 `BusinessEvent::MailIntake`：
+`mooglemail_poll_isolation_enabled` 为 true 时，`mail-main`、`mail-isekai` 的轮次耗时只覆盖收件，不包含独立维护和纯观察；关闭时仍覆盖原三分支 join，结果沿用收件分支的口径。切换不改变在途轮次口径。隔离路径增加以下固定 `loop` label，均只计 Worker 阶段指标，不映射为 `BusinessEvent::MailIntake`：
 
 | label | 计时与结果 |
 | --- | --- |
@@ -189,30 +177,17 @@ MoogleMail：
 
 ### 工作项子任务 panic
 
-`auction_worker_task_panics_total{loop,owner}` 使用 `WorkerLoop::ALL`（[crates/auction-observability/src/metrics/types.rs](src/metrics/types.rs)）的全部 label，启用指标时预置零值；关闭指标时使用 no-op recorder。仅生命周期、结算、慢速代理、履约、恢复 action 和 delivery 叶子 join 增加；生命周期、结算、慢速代理归 `auction`，其余归各自循环。同一 panic 在日志过滤、去重前增加一次，并产生固定 `item_panic` 诊断，安全类别为 `SafeErrorKind::TASK_PANIC`（`task_panic`）。正常取消不增加该指标，循环本身 panic 也不冒充工作项子任务 panic。邮件、论坛、PM、告警叶子没有新增 catch_unwind，直接执行时的 panic 仍退出常驻任务并触发 Worker 排空。这是进程内观测计数，不是持久化工作项尝试次数。
+`auction_worker_task_panics_total{loop,owner}` 使用 `WorkerLoop::ALL`（[crates/auction-observability/src/metrics/types.rs](src/metrics/types.rs)）的全部 label，启用指标时预置零值；关闭指标时使用 no-op recorder。仅生命周期、结算、慢速代理、履约、恢复 action 和 delivery 叶子 join 增加；生命周期、结算、慢速代理归 `auction`，其余归各自循环。同一 panic 在日志过滤、去重前增加一次，并产生固定 `item_panic` 诊断，安全类别为 `SafeErrorKind::TASK_PANIC`（`task_panic`）。正常取消不增加该指标，循环本身 panic 也不冒充工作项子任务 panic。邮件、论坛、PM、告警叶子没有新增 `catch_unwind`，直接执行时的 panic 仍退出常驻任务并触发 Worker 排空。这是进程内观测计数，不是持久化工作项尝试次数。
 
 ### 未持久化错误
 
 `auction_worker_unpersisted_error_total{loop,kind}` 统计“本次失败没有确认形成对应的持久化失败、退避或人工处置事实”。提交结果未知也计入；不因计数补造失败事实、改变租约或授权重发。该计数随进程重启归零，不能作为持久积压或资金事实。
 
-loop 沿用 `WorkerLoop` 闭集；PM 先归入 forum。邮件独立维护/观察采用对应阶段 label，旧 join 路径采用原邮件 owner。kind 只取 `SafeErrorKind` 关联常量的标签：各错误类型经 `diagnostic_kind()` 直接投影（ApplicationError、InternalEvidenceError、FundingError 与 Worker 自身错误等；ApplicationError 的 `RemoteDependency` 透传集成层类别），Worker 另直接使用 timeout、task_join、lease_expired、configuration_invalid。投影不经字符串回退，不会产生 `other`（`SafeErrorKind::OTHER` 当前没有生产来源）。子任务 panic 的原 `task_join` 未持久化计数保留，`task_panic` 诊断不带 Unpersisted 标记。I-B 为集成与 HTTP 补充闭集投影，类别见[crates/auction-integrations/README.md#安全错误记录](../auction-integrations/README.md#安全错误记录)；闭集扩展不新增指标族或 label，也不把 HTTP 错误计入 Worker 指标。UUID、失败码、日志 kind/phase、正文和远端返回值不得进入 label。
+loop 沿用 `WorkerLoop` 闭集；PM 先归入 forum。邮件独立维护/观察采用对应阶段 label，旧 join 路径采用原邮件 owner。kind 只取 `SafeErrorKind` 关联常量的标签：各错误类型经 `diagnostic_kind()` 直接投影（`ApplicationError`、`InternalEvidenceError`、`FundingError` 与 Worker 自身错误等；`ApplicationError` 的 `RemoteDependency` 透传集成层类别），Worker 另直接使用 `timeout`、`task_join`、`lease_expired`、`configuration_invalid`。投影不经字符串回退，不会产生 `other`（`SafeErrorKind::OTHER` 当前没有生产来源）。子任务 panic 的原 `task_join` 未持久化计数保留，`task_panic` 诊断不带 Unpersisted 标记。集成与 HTTP 补充闭集投影的类别见[crates/auction-integrations/README.md#安全错误记录](../auction-integrations/README.md#安全错误记录)；闭集扩展不新增指标族或 label，也不把 HTTP 错误计入 Worker 指标。UUID、失败码、日志 kind/phase、正文和远端返回值不得进入 label。
 
-记录点由 owner 的最终处置决定：claim/扫描失败、未确认的阶段/围栏/续租/完成、保存失败退避或人工处置失败；维护把错误装入 `Ok(report)` 时在原因丢失前记录。`DiagnosticDisposition::Unpersisted` 以枚举匹配触发计数，不比较日志字符串。原轮次、批次与重试指标不改口径：error 轮次可能已经保存失败事实，也可能没有确认保存。不计正常排空和取消、正常 stale 竞争、唤醒提示回退，以及已确认保存的 Deferred/ManualReconcile；实时 acknowledge 失败后若 `record_failure` 成功，不重复统计外层 Err；PM 的 prepare 失败仅 `release_unsent` 而未保存原因仍计入，但 send/reconcile 后 `finish(None)` 已保存人工处置时不计入；失败回退成功时不统计原错误，回退写入本身失败时记录该失败。
+记录点由 owner 的最终处置决定：claim/扫描失败、未确认的阶段/围栏/续租/完成、保存失败退避或人工处置失败；维护把错误装入 `Ok(report)` 时在原因丢失前记录。`DiagnosticDisposition::Unpersisted` 以枚举匹配触发计数，不比较日志字符串。原轮次、批次与重试指标不改口径：error 轮次可能已经保存失败事实，也可能没有确认保存。不计正常排空和取消、正常 stale 竞争、唤醒提示回退，以及已确认保存的 `Deferred`/`ManualReconcile`；实时 acknowledge 失败后若 `record_failure` 成功，不重复统计外层 Err；PM 的 prepare 失败仅 `release_unsent` 而未保存原因仍计入，但 send/reconcile 后 `finish(None)` 已保存人工处置时不计入；失败回退成功时不统计原错误，回退写入本身失败时记录该失败。
 
 Worker 观测上下文通过 task-local 窄包装传递，JoinSet 子任务显式继承；包装不重建 deadline、不 detach、不改变返回值或取消。指标通知发生在 `enabled!` 与去重之前，关闭或抑制日志不能降低计数。部署后通过现有 `/metrics` 采集，以 rate 或 increase 观察，不能把静态门禁当作真实故障样本验收。
-
-## 心跳与健康
-
-`HeartbeatPublisher` 每 10 秒写入数据库、TTL 30 秒，内容为角色、实例 ID、版本、启动时间、readiness、tracing 健康与审计失败计数，停止时发布 stopping；`HealthService` 汇总供 Admin 展示，过期心跳不能证明就绪。`audit_failure_count` 在 legacy/shadow 为全部失败累计，classified 为 permanent + unknown 的阻断累计；成功写入不清零，重启归零。心跳使用原始依赖端口，不复用 HTTP 一秒缓存；Worker 心跳另要求 control ready。
-
-## 源码结构
-
-| 路径 | 内容 |
-| --- | --- |
-| `src/telemetry/` · `src/logging/` | subscriber 与 OTLP 健康、`shutdown_tracing`；去重与 panic hook |
-| `src/metrics/` · `src/health/` | 注册表与各指标族；心跳模型、发布器与 Admin 快照 |
-
-排空指标为 `auction_shutdown_critical_inflight{kind}`、`auction_shutdown_total{role,reason,outcome}` 与 `auction_shutdown_duration_seconds{role,phase}`；label 全为编译期闭集。`kind` 为 background/delivery_send/delivery_take/delivery_return/compose_discard/forum/forum_pm，`role` 为 public/admin/worker，`reason` 为 signal/runtime_failure/server_stopped，`outcome` 为 completed/timed_out/interrupted/failed，`phase` 为 critical/drain。inflight 包含登记交接与外写关键段，表示排空等待活动数，不表示已获授权。
 
 ## 运行时开关指标
 
@@ -222,13 +197,13 @@ Worker 观测上下文通过 task-local 窄包装传递，JoinSet 子任务显�
 
 数据库 recorder 由 `ProcessMetrics::database` 注入存储适配器，两种连接模式同一口径；关闭指标为 no-op，不执行 SQL 或监听。保留 `auction_postgres_pool_*`。
 
-计数器（未注明时 `{owner,phase}`）：`auction_db_transactions_total{owner,outcome,phase}`（完整操作）、`auction_db_transaction_attempts_total`（实际尝试）、`auction_db_transaction_conflicts_total{owner,kind,phase,site}`（冲突失败尝试，每次尝试只计一次，含最后一次）、`auction_db_transaction_conflicted_total`（遇过冲突的完整操作）、`auction_db_transaction_retries_total`（冲突后真正进入下一次尝试）、`auction_db_transaction_retry_exhausted_total`（确认用尽预算；现金 fence 的 Faulted 与资金的 RolledBack 原返回值不变）。`owner` 闭集 21 项：`bid proxy slow_proxy lifecycle settlement fulfillment funding delivery_claim delivery_fence delivery_outcome delivery_admin recovery mail_intake mailbox_sweep scheduler public_identity public_watch admin runtime_switch equipment_loss sent_confirmation`。
+计数器（未注明时 `{owner,phase}`）：`auction_db_transactions_total{owner,outcome,phase}`（完整操作）、`auction_db_transaction_attempts_total`（实际尝试）、`auction_db_transaction_conflicts_total{owner,kind,phase,site}`（冲突失败尝试，每次尝试只计一次，含最后一次）、`auction_db_transaction_conflicted_total`（遇过冲突的完整操作）、`auction_db_transaction_retries_total`（冲突后真正进入下一次尝试）、`auction_db_transaction_retry_exhausted_total`（确认用尽预算；现金 fence 的 Faulted 与资金的 RolledBack 原返回值不变）。`owner` 闭集 22 项：`bid`、`proxy`、`slow_proxy`、`lifecycle`、`settlement`、`fulfillment`、`funding`、`delivery_claim`、`delivery_fence`、`delivery_outcome`、`delivery_admin`、`recovery`、`mail_intake`、`mailbox_sweep`、`scheduler`、`public_identity`、`public_watch`、`admin`、`runtime_switch`、`equipment_loss`、`sent_confirmation`、`delivery_disposition`。
 
-`outcome` 为 success/error/exhausted/canceled；`kind` 为 serialization_failure(40001)/deadlock(40P01)；`phase` 为 final/non_final/unknown/not_applicable；`site` 为 realtime_sequence/other/unknown。owner 由存储命令边界或事务 runner 选择，不取 HTTP 路由、用户或业务 ID；Final 来自事务内权威快照，取不到记 unknown；尝试结束时按已取得 phase 累计，取消也收口；序号分配 SQL 失败记 realtime_sequence，COMMIT 冲突不能由 SQLSTATE 推断热点。比率分别计算冲突尝试/全部尝试与遇冲突操作/全部操作，不混用分母；Final 耗尽另看绝对次数。
+`outcome` 为 `success/error/exhausted/canceled`；`kind` 为 `serialization_failure(40001)/deadlock(40P01)`；`phase` 为 `final/non_final/unknown/not_applicable`；`site` 为 `realtime_sequence/other/unknown`。owner 由存储命令边界或事务 runner 选择，不取 HTTP 路由、用户或业务 ID；Final 来自事务内权威快照，取不到记 unknown；尝试结束时按已取得 phase 累计，取消也收口；序号分配 SQL 失败记 `realtime_sequence`，COMMIT 冲突不能由 SQLSTATE 推断热点。比率分别计算冲突尝试/全部尝试与遇冲突操作/全部操作，不混用分母；Final 耗尽另看绝对次数。
 
-连接生命周期：`auction_worker_db_acquire_duration_seconds{loop,outcome}`（success/timeout/error/canceled，失败等待也计）、`auction_worker_db_connection_hold_duration_seconds{loop}`、`auction_worker_db_connections{loop}`（当前借出，取消/异常自动扣回）、`auction_db_reserved_connections{purpose}`（mail_ownership/forum_ownership/realtime_ownership/delivery_listener）。场次写队列（同一 recorder，覆盖竞价、生命周期迁移与 Admin 排期/lot 修改，沿用 `bid_queue` 前缀）：`auction_bid_queue_wait_seconds{stage}`（in_process/cross_instance，只在真正等待时观测）、`auction_bid_queue_requests_total{outcome}`（acquired/timed_out/canceled/failed）。两个直方图桶 `0.001、0.005、0.01、0.05、0.1、0.5、1、5、30、120` 秒 + `+Inf`。
+连接生命周期：`auction_worker_db_acquire_duration_seconds{loop,outcome}`（`success/timeout/error/canceled`，失败等待也计）、`auction_worker_db_connection_hold_duration_seconds{loop}`、`auction_worker_db_connections{loop}`（当前借出，取消/异常自动扣回）、`auction_db_reserved_connections{purpose}`（`mail_ownership/forum_ownership/realtime_ownership/delivery_listener`）。场次写队列（同一 recorder，覆盖竞价、生命周期迁移与 Admin 排期/lot 修改，沿用 `bid_queue` 前缀）：`auction_bid_queue_wait_seconds{stage}`（`in_process/cross_instance`，只在真正等待时观测）、`auction_bid_queue_requests_total{outcome}`（`acquired/timed_out/canceled/failed`）。两个直方图桶 `0.001、0.005、0.01、0.05、0.1、0.5、1、5、30、120` 秒 + `+Inf`。
 
-loop 复用 `WorkerLoop::ALL` 闭集：`mail-main mail-isekai mail-maintenance-main mail-maintenance-isekai mail-read-observation-main mail-read-observation-isekai delivery auction settlement auction-fulfillment auction-recovery forum operations-alert-scan operations-alert-dispatch operations-alert-reconcile player-notifications`。`settlement` 是独立结算循环，不延长拍卖主循环单轮时长。持有守卫随普通 Executor、显式 acquire 与事务移动，覆盖 commit/rollback await；不把 SQLx 后台回滚/归池耗时冒充应用持有。`scope_database_worker_loop`/`current_database_worker_loop` 提供 task-local 归属，`inherit` 在创建子任务时捕获身份。覆盖邮件收件、独立维护与 Read 观察、投递、生命周期与慢速代理、结算、履约、恢复、论坛、告警与玩家通知；启动装配、心跳、开关刷新、凭据监视、control、指标服务与 tracing 不设置 WorkerLoop。ownership/LISTEN 只进 reserved gauge。标签均为闭集，不含 SQL、连接串、Cookie、正文、主键或错误原文。
+loop 复用 `WorkerLoop::ALL` 闭集（共 19 项）：`mail-main`、`mail-isekai`、`mail-maintenance-main`、`mail-maintenance-isekai`、`mail-read-observation-main`、`mail-read-observation-isekai`、`delivery`、`auction`、`settlement`、`auction-fulfillment`、`auction-recovery`、`forum`、`operations-alert-scan`、`operations-alert-dispatch`、`operations-alert-reconcile`、`player-notifications`、`consignment-resolve`、`consignment-maintenance`、`consignment-readiness`。`settlement` 是独立结算循环，不延长拍卖主循环单轮时长。持有守卫随普通 Executor、显式 acquire 与事务移动，覆盖 commit/rollback await；不把 SQLx 后台回滚/归池耗时冒充应用持有。`scope_database_worker_loop`/`current_database_worker_loop` 提供 task-local 归属，`inherit` 在创建子任务时捕获身份。覆盖邮件收件、独立维护与 Read 观察、投递、生命周期与慢速代理、结算、履约、恢复、论坛、告警、玩家通知与寄售循环；启动装配、心跳、开关刷新、凭据监视、control、指标服务与 tracing 不设置 `WorkerLoop`。ownership/LISTEN 只进 reserved gauge。标签均为闭集，不含 SQL、连接串、Cookie、正文、主键或错误原文。
 
 ## SLI 与容量基线
 
@@ -252,10 +227,22 @@ Worker 窗口快照 `SliMetrics` 只在有数据库且启用 metrics 的 Worker 
 | `auction_sli_snapshot_refresh_duration_seconds` | 实际汇总耗时直方图 |
 | `auction_sli_flow_available{flow}` | 流程是否有完整可发布数据；不代表新鲜 |
 
-outcome 为 `success/busy/timeout/limited/storage/invalid_data`；失败保留旧值与年龄，不刷新成功时间。`auction_final_bid_commands_per_second{world,kind}` 为最近六十秒接受命令数除以六十，`auction_final_bid_peak_per_second{world,kind}` 为七天内数据库事件创建秒的最大命令数；world 仅 main/isekai，kind 仅 ordinary/proxy_create/slow_proxy，按 command_id 去重、忽略运维 replay。`auction_sli_pending{flow,world}` 与 `auction_sli_oldest_pending_seconds{flow,world}` 只实现 `slow_proxy_execution`。WebSocket 容量复用七天采样峰值，可能漏掉短峰，不能把各实例不同时刻最大值相加当同时峰值。
+outcome 为 `success/busy/timeout/limited/storage/invalid_data`；失败保留旧值与年龄，不刷新成功时间。`auction_final_bid_commands_per_second{world,kind}` 为最近六十秒接受命令数除以六十，`auction_final_bid_peak_per_second{world,kind}` 为七天内数据库事件创建秒的最大命令数；world 仅 main/isekai，kind 仅 ordinary/proxy_create/slow_proxy，按 `command_id` 去重、忽略运维 replay。`auction_sli_pending{flow,world}` 与 `auction_sli_oldest_pending_seconds{flow,world}` 只实现 `slow_proxy_execution`。WebSocket 容量复用七天采样峰值，可能漏掉短峰，不能把各实例不同时刻最大值相加当同时峰值。
 
 历史流程在同一只读快照内按终点落窗：迁移 `000077` 的全局时间索引支撑八项只读窗口，每个流程先以成功完成时间入口 MATERIALIZED LIMIT 10001，再做类型/关联分类；结算支付义务扇出另有 10001 哨兵，任一入口超限整轮不可评估。每个 flow 发布 `auction_sli_window_duration_seconds{flow,world,quantile}`（仅有效分位）、`auction_sli_window_samples`、`auction_sli_window_unknown`、`auction_sli_window_incomplete`、`auction_sli_window_oldest_incomplete_seconds` 与 `auction_sli_window_incomplete_available`；提醒另发布 `auction_sli_outbid_margin_seconds{world,channel,deadline_state,quantile}`（p01/p05）、`auction_sli_outbid_samples`、`auction_sli_outbid_non_positive` 与 `auction_sli_outbid_unknown`。无样本不生成分位；坏 metadata 使整轮 InvalidData；缺强 Send 证明的候选按 unknown，不进入分位。
 
 flow 覆盖 `register_key`、`outbid_deadline_margin`、`settlement_first_payment_mail`、`settlement_last_payment_mail`、`buyer_payment_to_seller_payout`、`submission_take`、`submission_rejection_notice`、`slow_proxy_execution`；候选入口索引与完整终点口径见[docs/contracts/database.md#sli-只读查询](../../docs/contracts/database.md#sli-只读查询)。关键边界：只认 `delivery_has_frozen_sent_proof` 的当前 attempt/binding（含人工 operator）；注册、拒收、结算付款、seller payout 与 MM 提醒使用同一强谓词；`payload.external_mail_id` 是入站 MID，不能与出站 Sent MID 比较；提醒的 `deadline_state` 仅 provisional/final；isekai 的 equipment_handoff 不进入首/末封集合，`bot_internal_v1` 内部满足不计入；任一投递缺强证明时该场统一计 `unknown`；当前所有 flow 的 incomplete 覆盖尚未实现（`incomplete_available=0`），未查询不等于零。unknown/incomplete 是覆盖结果，不是零延迟；本地发送证明不是玩家收件时间，也不授权外部重发。
 
 Final 回帖导入延迟使用 `auction_forum_reply_delay_estimate_seconds{world,phase,method,bound}` 与 `auction_forum_reply_delay_samples_total{world,phase,method,outcome}`；当前 method 只有 `poll_window`，终点是第一条新命令账本提交得到确认，不等于竞价最终接受。目标须同时约束延迟上界、估计区间宽度和覆盖率，不能只看 midpoint；无样本不能解释为零延迟或达标。所有 SLO 与告警保持占位，覆盖至少一个含 Final、结算与邮件处理的完整场次周期后由用户确认。
+
+## 心跳与健康
+
+`HeartbeatPublisher` 每 10 秒写入数据库、TTL 30 秒，内容为角色、实例 ID、版本、启动时间、readiness、tracing 健康与审计失败计数，停止时发布 stopping；`HealthService` 汇总供 Admin 展示，过期心跳不能证明就绪。`audit_failure_count` 在 legacy/shadow 为全部失败累计，classified 为 permanent + unknown 的阻断累计；成功写入不清零，重启归零。心跳使用原始依赖端口，不复用 HTTP 一秒缓存；Worker 心跳另要求 control ready。
+
+## 源码结构
+
+| 路径 | 内容 |
+| --- | --- |
+| `crates/auction-observability/src/build_identity/` | 进程构建号唯一 owner（`process_build_id`、`is_valid_build_id`），供 HTTP 响应头、实时首帧与寄售启用回执核对共用 |
+| `crates/auction-observability/src/telemetry/` · `crates/auction-observability/src/logging/` | subscriber 与 OTLP 健康、`shutdown_tracing`；重复错误去重与安全 panic hook |
+| `crates/auction-observability/src/metrics/` · `crates/auction-observability/src/health/` | 注册表与各指标族（含四族 `auction_notification_*`、数据库 `DatabaseTransactionOwner` 与 `WorkerLoop::ALL`）；心跳模型、发布器与 Admin 快照 |

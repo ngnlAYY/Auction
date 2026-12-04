@@ -2,11 +2,18 @@
 
 [docs/README.md](../../docs/README.md) · [ops/README.md](../../ops/README.md) · [ops/config/README.md](../../ops/config/README.md) · [ops/deploy/RECOVERY.md](../../ops/deploy/RECOVERY.md)
 
-Auction 的运维命令行：配置与部署预检、分体 systemd 部署的顺序启停、数据库迁移/建库/备份恢复/重建，以及凭据、规则、论坛、装备 PM、邮件证据、Bot 资金和结算异常等显式运维入口。
+Auction 的运维命令行：配置与部署预检、分体 systemd 部署的顺序启停、数据库迁移/建库/备份恢复/重建，以及凭据、论坛、装备 PM、邮件证据、Bot 资金和结算异常等显式运维入口。
 
-CLI 写入审计的 `source=cli`，并按主机追加 `entrypoint=cli`、`os_uid` 与可选 `sudo_user`；`--actor` 仍是必填的人工说明，不替代主机身份。Admin 写入保持 `source=admin`，不附加 CLI 身份。例外是三类维护审计，它们保持 `actor_type=system`、`source=system`：`db retention-purge`（`auction.retention.purge`）与 `keys reencrypt`（`system.data_key_reencrypt`）只在 metadata 里追加同样的主机身份，`db inspect-consistency`（`auction.consistency.inspect`）只追加巡检报告，不附加主机身份。
+CLI 写入审计的 `source=cli`，并按主机追加 `entrypoint=cli`、`os_uid` 与可选 `sudo_user`；`--actor` 仍是必填的人工说明，不替代主机身份。Admin 写入保持 `source=admin`，不附加 CLI 身份。例外是四类维护/报告审计：`db retention-purge`（`auction.retention.purge`）与 `keys reencrypt`（`system.data_key_reencrypt`）保持 `actor_type=system`、`source=system` 并在 metadata 中追加同样的主机身份；`db inspect-consistency`（`auction.consistency.inspect`）保持 `actor_type=system`、`source=system`，只追加巡检报告而不附加主机身份；`db report-solvency`（`auction.solvency.report`）保持 `actor_type=worker`、`actor_id=auction-reconciliation`、`source=worker`，向 `audit_records` 追加偿付能力报告，不附加主机身份，也不改账或授权资金动作。
 
 它只装配既有的配置 loader、应用端口与存储实现，不绕过领域规则、幂等账本或追加式审计；普通服务启动不会隐式迁移、备份或删库。显式维护使用本工具；合并部署另允许在首次设置网页确认后初始化专用空库。参数的权威说明是 `auction-cli <命令> --help`。
+
+## feature
+
+| feature | 作用 |
+| --- | --- |
+| （都不启用） | 标准运维 CLI 构型；`config check` 与 `keys` 校验 `[consignment]` 时在非调试预览构建下拒绝开启寄售 |
+| `consignment-dev-preview` | 只用于本地调试构建允许开启未完成的一口价挂单；发布构建即使误带也拒绝开启 |
 
 ## 构建
 
@@ -14,7 +21,7 @@ CLI 写入审计的 `source=cli`，并按主机追加 `entrypoint=cli`、`os_uid
 cargo build --locked --release -p auction-cli
 ```
 
-仅有调试用可选 feature `consignment-dev-preview`（发布构建拒开，见[配置检查](#配置检查)）；发布包中的 `bin/auction-cli` 由同一命令构建（见[ci/README.md](../../ci/README.md)）。仅支持 Linux x86_64。
+发布包中的 `bin/auction-cli` 由同一命令构建（见[ci/README.md](../../ci/README.md)），仅支持 Linux x86_64；`config check` 校验见[配置检查](#配置检查)。
 
 ## 通用约定
 
@@ -42,7 +49,7 @@ cargo build --locked --release -p auction-cli
 | `service` | `status`、`start`、`stop`、`restart`、`receipt list/show` | 启停 systemd unit；start/restart 执行迁移并追加部署回执；receipt 只读状态目录 |
 | `deploy` | `<制品目录> [--dry-run]` | 停机、备份、逐个原子替换为 CI 制品程序（中途失败时换回已替换的程序）并迁移；`--dry-run` 只核对并输出计划，见[制品部署与回退](#制品部署与回退) |
 | `rollback` | `--receipt-id <deploy_receipt_id> [--dry-run]` | 换回 `deploy` 保留的旧程序、不执行迁移；中间迁移须全部登记为 `compatible`，见[回退](#回退) |
-| `db` | `status`、`migrate`、`grants`、`create`、`preflight`、`inventory`、`retention-dry-run`、`retention-purge`、`inspect-consistency`、`asset-reports`、`report-solvency`、`rebuild` | migrate/grants/create/rebuild/retention-purge 写入；inspect-consistency 只追加巡检审计；retention-dry-run、asset-reports、report-solvency 只读 |
+| `db` | `status`、`migrate`、`grants`、`create`、`preflight`、`inventory`、`retention-dry-run`、`retention-purge`、`inspect-consistency`、`asset-reports`、`report-solvency`、`rebuild` | `migrate`/`grants`/`create`/`rebuild`/`retention-purge` 写入；`inspect-consistency`、`report-solvency` 只向 `audit_records` 追加巡检或偿付能力报告；`status`、`preflight`、`inventory`、`retention-dry-run`、`asset-reports` 只读 |
 | `backup` | `create`、`verify`、`restore`、`scheduled`、`scope-extract` | restore 写数据库；scheduled 写本地备份/回执并按资格清理，可选 age 加密/R2 副本与外部打卡；scope-extract 只写新的解出目录 |
 | `wal` | `archive`、`base-backup`、`upload` | archive/base-backup 写本地暂存（`archive_command` 与每周 timer 入口）；upload 读暂存、写 R2 `wal/` 与 `base/` 前缀，按规则清理本地副本 |
 | `alert` | `report` | 只读主机证据；写入 `backup`/`wal` 两个运维告警来源 |
@@ -57,26 +64,6 @@ cargo build --locked --release -p auction-cli
 | `web` | `verify`、`materialize-legacy`、`install`、`switch`、`status`、`drill-verify` | install/switch/materialize-legacy 写静态挂载根；verify、status、drill-verify 只读；都不连接数据库、不停服务，见[页面静态挂载](#页面静态挂载) |
 | `consignment` | `refresh-rights` | 追加寄售权利状态版本，见[寄售权利补刷](#寄售权利补刷) |
 
-### 数据密钥环
-
-```bash
-auction-cli keys status --strict
-auction-cli keys reencrypt --domain equipment                        # 演练，不写库
-auction-cli keys reencrypt --domain equipment --apply \
-    --actor ops@example --receipt /var/lib/auction/keys/equipment-20261105.json
-auction-cli keys status --require-current-equipment                   # 零旧引用并以当前钥逐封复核
-```
-
-`status` 报告各域当前/旧 key ID、数据库实际引用的 key ID 与 12 个月保留期。`--strict` 在存在未配置 key 引用或过期未重加密的旧 key 时失败。`--require-current-equipment` 是独立的只读核对，拒绝旧引用，并使用仅含当前钥的密钥环分页认证装备域的所有活动信封，按来源输出复核计数。
-
-`reencrypt` 依次处理 `equipment`、`user_login`、`credential`，也可用 `--domain` 指定。先解密旧信封，用当前钥重新封装并重新开封复核，`--apply` 时才 CAS 写回并追加 `system.data_key_reencrypt` 审计。`mail_diagnostics` 归档维持一次写入。装备域按表和表内主键分页，CAS 核对表、主键、原数据钥标识和 nonce。未更新时重新核对当前行，跳过已退休的登记，认证并发换到目标钥的信封，其他冲突中止。比较钥只重包原材料，登记账本维持原 MAC。
-
-回执格式 `auction-key-reencrypt-receipt-v2` 的 `domains.equipment.sources` 分别记录 `equipment_secrets`、`consignment_registration_secrets`、`consignment_replay_keys` 的 `scanned` 和 `rewritten`，空来源计零。演练和并发跳过的信封不计入 `rewritten`。重封回执、审计和失败信息均隐去密钥标识与信封内容。
-
-旧装备数据钥的在线退休依次要求全域扫描完成、旧引用为零、仅用新钥开封成功和隔离恢复副本验证通过，并遵守历史备份的密钥保管及保留期。执行步骤见[装备数据密钥轮换](../../ops/README.md#装备数据密钥轮换)。
-
-`--page-size` 每页扫描行数 1–200（默认 200），超出范围是参数错误。`--apply` 必须同时给出 `--receipt` 与 `--actor`，缺任一项是参数错误（退出码 2）。回执路径（绝对路径、父目录禁止 group/other 写入、文件尚不存在）、操作者（1–128 字节、首尾无空白且不含控制字符，与其他写入命令同一规则，带首尾空白或换行的输入会被拒绝）、`SUDO_USER` 与全部目标域的密钥环都在连接数据库之前核对，任一项无效时不改写任何信封。改写中途失败（扫描、解密、写回或 CAS 冲突）时，已提交的改写仍写入 `outcome=partial` 回执，并为完成的域、已有改写的失败域与写回结果未知（`write` 阶段，即使确认的改写数为 0）的失败域追加审计，再以原错误退出。回执或审计本身写不进去时两段原因一起返回。通用密钥环配置与保留期约束见[ops/keys/README.md](../../ops/keys/README.md)。
-
 ## 配置检查
 
 ```bash
@@ -88,7 +75,7 @@ auction-cli --config-dir /etc/auction config check --strict
 
 `config check` 联合加载三角色，核对：三个角色文件、`common_file`、`secrets_file`、`runtime_config_file` 均为非符号链接普通文件，且三角色引用同一 `common_file` 与同一（或全部省略的）`runtime_config_file`；三角色数据库为同一 PostgreSQL 目标且 `equipment_data_key` 标识与材料一致；Admin/Worker 的拍卖模板与排期、control socket、四个域的密钥与旧密钥数组一致，Admin 若配置 `worker_config_file` 必须指向本目录的 `worker.toml`；装备规则与 `bot_players` 名单一致；Worker 备份策略范围与可选打卡地址合法，报告只给“是否配置”；Public/Admin 监听合法且不与 Worker control socket 冲突；配置目录与普通文件禁止 group/other 写入、敏感文件仅 owner 可访问，runtime 文件必须是 `0640` 且父目录禁止他人写入；`common_file` 与 `secrets_file` 的父目录也须为非符号链接目录且禁止他人写入。非严格模式把权限类问题放进 JSON `warnings`，`--strict` 直接失败；生产部署门禁必须使用 `--strict`。字段语义与各区块约束由[ops/config/README.md](../../ops/config/README.md)拥有。
 
-三角色从共同的配置文件加载 `[consignment]`。寄售功能完成之前，`config check` 仅在 CLI 同时启用 `consignment-dev-preview` 与调试断言时允许 `enabled = true`，其余构建返回中文配置错误。各服务进程启动时仍校验自己的制品能力。 [本地寄售市场预览](../../docs/development.md#本地寄售市场预览)
+三角色从共同的配置文件加载 `[consignment]`。`config check` 与 `keys`（`status`/`reencrypt`）使用与服务进程相同的 `process_consignment_activation`（`WebStackBinary::Cli`）核对制品能力：仅在同时启用 `consignment-dev-preview` 与调试断言的构建中免回执放行 `enabled = true`；其余构建开启寄售时必须核对 `[web].mount_root` 下的页面栈回执 `RECEIPT.v1`（当前制品未完成时仍拒绝），各服务进程启动时各自核对自身二进制摘要，见[docs/development.md#本地寄售市场预览](../../docs/development.md#本地寄售市场预览)。
 
 ## 分体部署编排
 
@@ -211,7 +198,7 @@ auction-cli service --state-dir /var/lib/auction/deployment receipt show <receip
 
 执行顺序：
 
-1. **制品静态校验**（离线）：`RELEASE-MANIFEST.v1`（schema、包名、来源提交/指纹、`files=` 白名单与权限）、`SHA256SUMS`（除自身外的全部成员摘要）、`docs/DEPENDENCIES.md`（来源提交与 `Source worktree: clean`）、`docs/WEB-{PUBLIC,ADMIN}-SHA256` 与 `docs/WEB-*-MANIFEST.v1`（payload profile 必须为 `wasm-release`，`payload_sha256` 必须等于摘要清单文件的 SHA-256，双端不得相同），以及四个程序的 0755/非空/摘要。符号链接、特殊文件、白名单外的文件、`-dirty`/`-single`/`-candidate` 包名一律拒绝；来源 tag 与 GitHub attestation 由部署前的 `ci/release/verify-deployment-package.sh` 校验，CLI 不替代该步骤。
+1. **制品静态校验**（离线）：`RELEASE-MANIFEST.v1`（schema、包名、来源提交/指纹、`files=` 白名单与权限）、`SHA256SUMS`（除自身外的全部成员摘要）、`docs/DEPENDENCIES.md`（来源提交与 `Source worktree: clean`）、`docs/WEB-{PUBLIC,ADMIN}-SHA256` 与 `docs/WEB-*-MANIFEST.v1`（`payload_sha256` 必须等于摘要清单文件的 SHA-256，双端不得相同；`< 0.1.9` 的旧格式 Rust 包无 `docs/WEB-STACK.v1`、`profile` 必须为 `wasm-release` 且不得携带 `web-assets/`；`>= 0.1.9` 的包必须带 `docs/WEB-STACK.v1`，要求 `public_stack` 与 `admin_stack` 均为 `solid`、`WEB-*-MANIFEST.v1` 的 `profile` 为 `solid-release`，并核对 `web-assets/{public,admin}/` 的路径集合、0644 权限与逐文件摘要），以及四个程序的 0755/非空/摘要。符号链接、特殊文件、白名单外的文件、`-dirty`/`-single`/`-candidate` 包名一律拒绝；来源 tag 与 GitHub attestation 由部署前的 `ci/release/verify-deployment-package.sh` 校验，CLI 不替代该步骤。
 2. **严格预检与安装目录信任**：与 `service restart` 相同（配置、unit 装载与 `AUCTION_CONFIG_FILE` 绑定、Admin runtime 属主、`[database_roles] owner` 声明）；合并部署 `owner.lock` 存在时拒绝。安装目录缺省由三个运行进程的 `/proc/<pid>/exe` 推导，三者必须同目录；都已停止时必须显式传 `--install-dir`。随后只读核对[安装目录信任](#安装目录信任)，不满足即拒绝。
 3. **停机时段门禁**：与 `service stop/restart` 同一只读证据与 `--force --reason` 语义，`action=deploy`。
 4. **版本与迁移演练回执**：读取数据库版本。制品期望版本低于数据库时拒绝（回退请用 `rollback`）；高于数据库时必须提供 `--migration-drill-receipt`，并按[ops/deploy/MIGRATION-DRILL.md#回执结论与后续门禁](../../ops/deploy/MIGRATION-DRILL.md#回执结论与后续门禁)的准入条件逐项核对（含本次 `--protection-window-minutes` 不低于回执记录的窗口下限），任一不符即拒绝。
@@ -380,6 +367,23 @@ auction-cli db retention-purge --database auction \
 
 删除只覆盖政策 v2 的代码内闭集表与加密诊断文件；审计、资金、结算、拍卖历史、身份与配置表没有删除路径。有效/永久会话、未解决失败、realtime 写入位置与写入未知（含超过 90 天保全窗）诊断文件永不删除；被失败记录或重放关系引用的事件先由已解决失败的清理解除引用。每批一个独立事务（默认 500 行，1–5000），使用 30 秒语句与 2 秒锁上限；批准计数是硬上限，漂移候选留待重新演练并以 `partial_limit_reached` 报告。批次失败保留已提交批次。回执（`auction-retention-purge-receipt.v1`）记录每表批准/删除行数、`pg_column_size` 行载荷字节、批次数、剩余/阻断候选与文件实际删除数与字节，并追加审计 `auction.retention.purge`（metadata 带主机身份 `entrypoint=cli`、`os_uid` 与可选 `sudo_user`，回执不带；身份采集失败时在连接数据库与任何删除之前拒绝）；执行失败时仍写回执并以 `db` 命令失败码 3 结束。文件已删除而数据库执行在开始前就返回错误（如回执过期、目标不符）时，没有数据库执行报告与审计，命令改写一份同格式的本地失败回执（`outcome=failed`、固定 `failure_code`、`execution=null`、`filesystem` 为实际删除结果）再以失败码 3 结束；须人工核对后重新演练并批准。
 
+### 一致性巡检与资产报告
+
+```bash
+auction-cli --config-dir /etc/auction db inspect-consistency \
+  --database auction --output /var/backups/auction/consistency-2026-11-05.json
+auction-cli --config-dir /etc/auction db asset-reports \
+  --database auction --output /var/backups/auction/asset-reports-2026-11-05.json
+auction-cli --config-dir /etc/auction db report-solvency \
+  --database auction --output /var/backups/auction/solvency-2026-11-05.json
+```
+
+三者均使用 Worker 配置连接 `--database` 并写入不可覆盖的私有 `--output`（`asset_actions_authorized=false`）：
+
+- `inspect-consistency`：在有界只读快照检查内部不变量，并将巡检报告以 `actor_type=system`、`source=system` 追加到 `audit_records`（`auction.consistency.inspect`）；巡检未完成或发现内部差异时以退出码 3 结束。
+- `asset-reports`：纯只读输出最近追加的装备持有（custody）与偿付能力（solvency）报告，不连接 Armory、不改变余额或装备。
+- `report-solvency`：仅从数据库投影计算各世界所需 Credits 与缓存余额并向 `audit_records` 追加一份 `auction.solvency.report` 审计报告（`actor_type=worker`、`actor_id=auction-reconciliation`、`source=worker`），不读取 Armory、不改账、不授权资金动作；报告未完成或偿付能力不足/余额未知时仍保存报告并以退出码 3 结束。
+
 ### 破坏性重建
 
 ```bash
@@ -505,7 +509,11 @@ auction-cli --config-dir /etc/auction wal upload \
 ### 主机侧运维告警报告
 
 ```bash
-auction-cli --config-dir /etc/auction alert report   --backup-output-dir /var/backups/auction/scheduled   --backup-state-dir /var/lib/auction/backup   --wal-staging-dir /var/lib/auction/wal-staging   --restore-drill-dir /var/lib/auction/restore-drills
+auction-cli --config-dir /etc/auction alert report \
+  --backup-output-dir /var/backups/auction/scheduled \
+  --backup-state-dir /var/lib/auction/backup \
+  --wal-staging-dir /var/lib/auction/wal-staging \
+  --restore-drill-dir /var/lib/auction/restore-drills
 ```
 
 `alert report` 读取 Worker 配置（含 `[backup]` 水位与 `[backup.offsite]`）后采集三项主机事实：备份输出目录的 `statvfs` 非特权可用块、`<state-dir>/receipts/` 中开始时间最晚的终态回执、WAL 暂存目录中已发布 manifest 且尚未上传的段。它不执行备份、上传或迁移，也不写回执；报告只输出安全投影（kind/scope/count/age/fingerprint/摘要），不含路径、底层错误正文或凭据。
@@ -626,7 +634,27 @@ Bot 内部履约（买卖双方之一是 Bot 自己时不经邮件外发）需�
 - 写入都先按原命令 ID 重放；之后在 30 秒共享预算内取得与 Worker 相同的邮件/论坛凭据 owner，用 Main 世界唯一的 active 邮件凭据与论坛凭据完成联合身份、干净草稿（以及 strict 模式的现金）观察，再在同一 opaque guard 内提交。因此**必须先停止 Worker**，并启用 `[worker.forum]` 与 `credential_data_key`。
 - 输出 `committed`/`replayed` 才算完成；`rolled_back` 为确定回滚；`evidence_unavailable` 表示提交前证据未通过；`outcome_unknown` 表示提交阶段结果未知——保留原命令 ID 与全部参数重新执行，以重放核对，不要换 ID 重试。
 
-凭据、规则与资金命令在连接池建立后，将参数校验、客户端装配与执行错误统一带回连接池关闭路径；结算损失命令在连接前校验执行声明与确认短语，端口读取、提交、序列化和输出错误也统一带回关闭路径。退出前显式关闭连接池；规则文件复用证据文件的非阻塞普通文件检查与有界读取。
+凭据与资金命令在连接池建立后，将参数校验、客户端装配与执行错误统一带回连接池关闭路径；结算损失命令在连接前校验执行声明与确认短语，端口读取、提交、序列化和输出错误也统一带回关闭路径。退出前显式关闭连接池。
+
+### 数据密钥环
+
+```bash
+auction-cli keys status --strict
+auction-cli keys reencrypt --domain equipment                        # 演练，不写库
+auction-cli keys reencrypt --domain equipment --apply \
+  --actor ops@example --receipt /var/lib/auction/keys/equipment-20261105.json
+auction-cli keys status --require-current-equipment                   # 零旧引用并以当前钥逐封复核
+```
+
+`status` 报告各域当前/旧 key ID、数据库实际引用的 key ID 与 12 个月保留期。`--strict` 在存在未配置 key 引用或过期未重加密的旧 key 时失败。`--require-current-equipment` 是独立的只读核对，拒绝旧引用，并使用仅含当前钥的密钥环分页认证装备域的所有活动信封，按来源输出复核计数。
+
+`reencrypt` 依次处理 `equipment`、`user_login`、`credential`，也可用 `--domain` 指定。先解密旧信封，用当前钥重新封装并重新开封复核，`--apply` 时才 CAS 写回并追加 `system.data_key_reencrypt` 审计。`mail_diagnostics` 归档维持一次写入。装备域按表和表内主键分页，CAS 核对表、主键、原数据钥标识和 nonce。未更新时重新核对当前行，跳过已退休的登记，认证并发换到目标钥的信封，其他冲突中止。比较钥只重包原材料，登记账本维持原 MAC。
+
+回执格式 `auction-key-reencrypt-receipt-v2` 的 `domains.equipment.sources` 分别记录 `equipment_secrets`、`consignment_registration_secrets`、`consignment_replay_keys` 的 `scanned` 和 `rewritten`，空来源计零。演练和并发跳过的信封不计入 `rewritten`。重封回执、审计和失败信息均隐去密钥标识与信封内容。
+
+旧装备数据钥的在线退休依次要求全域扫描完成、旧引用为零、仅用新钥开封成功和隔离恢复副本验证通过，并遵守历史备份的密钥保管及保留期。执行步骤见[ops/README.md#装备数据密钥轮换](../../ops/README.md#装备数据密钥轮换)。
+
+`--page-size` 每页扫描行数 1–200（默认 200），超出范围是参数错误。`--apply` 必须同时给出 `--receipt` 与 `--actor`，缺任一项是参数错误（退出码 2）。回执路径（绝对路径、父目录禁止 group/other 写入、文件尚不存在）、操作者（1–128 字节、首尾无空白且不含控制字符，与其他写入命令同一规则，带首尾空白或换行的输入会被拒绝）、`SUDO_USER` 与全部目标域的密钥环都在连接数据库之前核对，任一项无效时不改写任何信封。改写中途失败（扫描、解密、写回或 CAS 冲突）时，已提交的改写仍写入 `outcome=partial` 回执，并为完成的域、已有改写的失败域与写回结果未知（`write` 阶段，即使确认的改写数为 0）的失败域追加审计，再以原错误退出。回执或审计本身写不进去时两段原因一起返回。通用密钥环配置与保留期约束见[ops/keys/README.md](../../ops/keys/README.md)。
 
 ### 恢复后外部核对
 
@@ -637,10 +665,14 @@ auction-cli --config-dir /etc/auction switch set external_access_paused true \
   --actor <操作者说明> --reason <非敏感原因>
 
 # 2. 只读演练：扫描 Sent / Read Mail / 论坛新楼层并输出计划回执
-auction-cli --config-dir /etc/auction recovery external-reconcile   --cutoff <BACKUP_TIME_RFC3339> --receipt /secure/recovery-<time>.json
+auction-cli --config-dir /etc/auction recovery external-reconcile \
+  --cutoff <BACKUP_TIME_RFC3339> --receipt /secure/recovery-<time>.json
 
 # 3. 确认回执后执行隔离；同一 scan ID 可重放
-auction-cli --config-dir /etc/auction recovery external-reconcile   --cutoff <BACKUP_TIME_RFC3339> --receipt /secure/recovery-<time>-applied.json   --apply --confirm 'APPLY EXTERNAL RECONCILIATION' --actor ops   --scan-id <RECEIPT_SCAN_ID>
+auction-cli --config-dir /etc/auction recovery external-reconcile \
+  --cutoff <BACKUP_TIME_RFC3339> --receipt /secure/recovery-<time>-applied.json \
+  --apply --confirm 'APPLY EXTERNAL RECONCILIATION' --actor ops \
+  --scan-id <RECEIPT_SCAN_ID>
 ```
 
 - 完整流程与人工核对项见[ops/deploy/RECOVERY.md#6-外部历史核对与启动](../../ops/deploy/RECOVERY.md#6-外部历史核对与启动)；暂停参数的含义见[运行时开关](#运行时开关)，结果未知时用同一命令 ID 与参数原样重试。
@@ -658,29 +690,6 @@ auction-cli --config-dir /etc/auction consignment refresh-rights
 ```
 
 读取 Worker 角色的数据库配置，经 Admin 订单读口逐页（每页 200）列出全部寄售合同，对每个合同按当前订单事实补刷买卖双方的权利状态。只追加状态版本，与续办共用权利锁；已与事实一致的权利不追加，重复执行安全。补刷不发码、不需要挑战码密钥。stdout 输出 JSON 字段 `orders_total`、`contracts_refreshed`、`states_appended`、`complete`；遍历超出订单分页上限时 `complete=false` 并以非零退出，不静默跳过。何时执行见[ops/README.md#升级](../../ops/README.md#升级)，状态刷新规则见[docs/contracts/database.md#寄售损失受限权利与通知迁移-000137](../../docs/contracts/database.md#寄售损失受限权利与通知迁移-000137)。
-
-## 源码结构
-
-| 路径 | 职责 |
-| --- | --- |
-| `apps/auction-cli/src/main.rs` | 入口：平台限定、umask、退出码 |
-| `apps/auction-cli/src/cli/` | 命令、参数与默认值 |
-| `apps/auction-cli/src/app/` | 分派、退出码、JSON 输出 |
-| `apps/auction-cli/src/config_dir/` | 配置目录、单角色投影、三角色一致性检查、监听端点 |
-| `apps/auction-cli/src/receipt/` | 部署回执：只追加的 `service start/restart` 与 `deploy`/`rollback` 结果（v2 deploy 段分开记录角色、CLI 身份与观测数据库版本，v1 只读兼容）、查询与归档来源 |
-| `apps/auction-cli/src/service/` | systemctl 客户端、编排与停机门禁，部署状态目录（祖先信任核对、以描述符固定、部署锁）；readiness 探针由 `auction-process` 提供 |
-| `apps/auction-cli/src/deploy/` | 制品静态校验、迁移演练回执、安装目录信任、在途发送与磁盘空间门禁、停机备份双 CLI 校验、旧程序保留/逐个原子替换（root:root 0755）、回滚记录与组件身份、失败回执收口、`deploy`/`rollback` 编排（rollback 只换三个角色、保留 CLI） |
-| `apps/auction-cli/src/database/` | 状态、迁移、建库、预检/盘点证据、重建、连接目标解析 |
-| `apps/auction-cli/src/backup/` | manifest、libpq 环境与 passfile、可复用 create、备份/校验/恢复 |
-| `apps/auction-cli/src/backup/scheduled/` | 定时编排、磁盘门禁、独占锁/回执、保留清理与打卡装配；私有目录句柄由 `support/files` 提供 |
-| `apps/auction-cli/src/backup/scheduled/offsite/` | age、同盘暂存、待上传检查点、日/月副本编排与追加完成事实 |
-| `apps/auction-cli/src/backup/wal/` | WAL 归档与每周 `pg_basebackup`（zstd+age+fsync 暂存）、暂存 manifest 与重复判定、R2 `wal/`+`base/` 上传器与本地保留 |
-| `apps/auction-cli/src/operations/` | 凭据、规则、论坛、PM、邮件、资金、结算异常与寄售权利补刷 |
-| `apps/auction-cli/src/web/` | 页面静态挂载：正式包核对、旧壳物化、只读 build 安装、入口指针与页面栈回执、冷回切演练回执核对 |
-| `apps/auction-cli/src/support/` | 命令共用的本地边界，不含业务规则：`files/` 负责私有目录（绝对路径、当前账号所有、禁止 group/other）、`O_NOFOLLOW` 锁文件、有界普通文件读取、`create_new`+`0600` 一次性证据，以及以目录描述符固定的 `PrivateDirectory`（定时备份状态与部署状态目录共用的无覆盖/可替换发布、按身份删除与相对描述符派生子目录）、祖先目录信任的纯判定与文件系统容量读取；`digest.rs` 负责 SHA-256 摘要与小写十六进制判定；`process.rs` 负责子进程有界 stderr 捕获、退出状态描述与暂存/临时文件清理；`text.rs` 负责单行文本、操作者、命令 ID、确认短语与摘要等输入校验 |
-
-排空配置和外层预算见[ops/config/README.md#排空与停止预算](../../ops/config/README.md#排空与停止预算)。systemctl 停止前只读取指定的 TimeoutStopUSec 属性，拒绝无限或无法解析的时长；不会把客户端超时视为 unit 已停止。
-
 
 ## 运行时开关
 
@@ -701,34 +710,50 @@ auction-cli --config-dir /etc/auction switch clear readiness_audit_failure_mode 
 
 成功退出 0；clap 参数错误退出 2；switch 子命令的配置加载、连接、读取、校验、版本冲突及结果未知均归业务运维命令退出 5，不使用 service 的退出码 4，也不触发停机。
 
+## SLI 汇总开关
+
+Worker 专用 bool `metrics_sli_snapshot_enabled` 沿用上节的 set/clear 规则，TOML 基线为 common 的 `metrics.sli_snapshot_enabled`（默认 false）；关闭汇总应明确 set false，clear 只回到当前基线。启用、查看与回退见[ops/README.md#sli-基线与容量观察](../../ops/README.md#sli-基线与容量观察)。
+
 ## 数据库连接用途
 
 CLI 始终显式选择维护用途，读取 Worker 敏感目标不代表使用 Worker 服务档；池档位、超时与预算规则由[ops/config/README.md#数据库连接分档](../../ops/config/README.md#数据库连接分档)拥有。
 
-入口与 application_name：
+入口与 `application_name`：
 
-- db status：`auction-cli-status`。
-- db migrate、db grants、service start/restart 迁移、fresh-schema 重建后的迁移：
-  `auction-cli-migrate`（连接使用 `--owner-secrets` 的迁移 owner，不是服务账号）。
-- db preflight / inventory / retention-dry-run / retention-purge：`auction-cli-preflight` / `auction-cli-inventory` / `auction-cli-retention-dry-run` / `auction-cli-retention-purge`。
-- backup create / scheduled 的前后 SQL 核对：`auction-cli-backup-check`；
-  外部 pg_dump：`auction-cli-backup`。
-- backup restore 的前后核对及外部 pg_restore：`auction-cli-restore`（同样使用迁移 owner）；
-  预检池先关闭，才执行外部恢复，之后另建核对池。
-- db create / rebuild 的维护库直连：`auction-cli-create` / `auction-cli-rebuild`；
-  建库后置目标库验证复用 create 用途。
-- 凭据、论坛、邮件、资金、结算、规则、PM 和开关运维：`auction-cli-operations`。
+- `db status`：`auction-cli-status`。
+- `db migrate`、`db grants`、`service start/restart` 迁移、`fresh-schema` 重建后的迁移：`auction-cli-migrate`（连接使用 `--owner-secrets` 的迁移 owner，不是服务账号）。
+- `db preflight` / `inventory`（含 `asset-reports`、`report-solvency`、`inspect-consistency`） / `retention-dry-run` / `retention-purge`：`auction-cli-preflight` / `auction-cli-inventory` / `auction-cli-retention-dry-run` / `auction-cli-retention-purge`。
+- `backup create` / `scheduled` 的前后 SQL 核对：`auction-cli-backup-check`；外部 `pg_dump`：`auction-cli-backup`。
+- `backup restore` 的前后核对及外部 `pg_restore`：`auction-cli-restore`（同样使用迁移 owner）；预检池先关闭，才执行外部恢复，之后另建核对池。
+- `db create` / `rebuild` 的维护库直连：`auction-cli-create` / `auction-cli-rebuild`；建库后置目标库验证复用 `create` 用途。
+- `deploy` / `rollback` 的数据库版本与兼容后缀只读门禁：`auction-cli-deploy`。
+- 凭据、论坛、邮件、资金、结算、PM、告警报告、密钥环、寄售权利补刷和开关运维：`auction-cli-operations`。
 - 停机窗口 inspect：`auction-cli-service-check`。
-- backup verify / pg_restore --list 只读 archive，不连接数据库。
+- `backup verify` / `pg_restore --list` 只读 archive，不连接数据库。
 
-源码同时借出峰值通常为一个池连接；建库为维护库与目标验证直连共 2，重建 fresh-schema 为 guard 与迁移连接共 2，备份为 SQL 核对池与 pg_dump 会话重叠。funds open-record-only/reconcile 另长期持有邮件与论坛 owner 共 2 个再加一个普通事务，代码借出峰值为 3，默认 4 尚有 1 个余量，未发现超过默认 4 的路径。物理会话保守上限另看空闲池：备份/重建可能达到池上限 4 再加独立会话 1，该额外会话由 external_reserved_connections 预算覆盖，不能声称总数硬限 4。
+源码同时借出峰值通常为一个池连接；建库为维护库与目标验证直连共 2，重建 `fresh-schema` 为 guard 与迁移连接共 2，备份为 SQL 核对池与 `pg_dump` 会话重叠。`funds open-record-only`/`reconcile` 另长期持有邮件与论坛 owner 共 2 个再加一个普通事务，代码借出峰值为 3，默认 4 尚有 1 个余量，未发现超过默认 4 的路径。物理会话保守上限另看空闲池：备份/重建可能达到池上限 4 再加独立会话 1，该额外会话由 `external_reserved_connections` 预算覆盖，不能声称总数硬限 4。
 
-`deployment::check`（命令 `config check`）输出 database_budget 表，
-汇总三角色实际上限、长期预留、CLI 并行和外部预留，并输出 `mode`（`legacy`/`enforced`）与 `over_budget`；`enforced` 超预算失败，`legacy` 不拦截但 `over_budget` 仍如实为 true。
-`config show` 仅增加非敏感配置投影；预算不连接数据库或核实 reserve。
-字段和启用/回退顺序见[ops/config/README.md#数据库连接分档](../../ops/config/README.md#数据库连接分档)。
+`config_dir::check`（命令 `config check`）输出 `database_budget` 表，汇总三角色实际上限、长期预留、CLI 并行和外部预留，并输出 `mode`（`legacy`/`enforced`）与 `over_budget`；`enforced` 超预算失败，`legacy` 不拦截但 `over_budget` 仍如实为 true。`config show` 仅增加非敏感配置投影；预算不连接数据库或核实 reserve，字段和启用/回退顺序见[ops/config/README.md#数据库连接分档](../../ops/config/README.md#数据库连接分档)。
 
+## 源码结构
 
-## SLI 汇总开关
+| 路径 | 职责 |
+| --- | --- |
+| `apps/auction-cli/src/main.rs` | 入口：平台限定、umask、退出码 |
+| `apps/auction-cli/src/cli/` | 命令、参数与默认值 |
+| `apps/auction-cli/src/app/` | 分派、退出码、JSON 输出 |
+| `apps/auction-cli/src/config_dir/` | 配置目录、单角色投影、三角色一致性检查、监听端点与预算检查 |
+| `apps/auction-cli/src/receipt/` | 部署回执：只追加的 `service start/restart` 与 `deploy`/`rollback` 结果（v2 deploy 段分开记录角色、CLI 身份与观测数据库版本，v1 只读兼容）、查询与归档来源 |
+| `apps/auction-cli/src/service/` | systemctl 客户端、编排与停机门禁，部署状态目录（祖先信任核对、以描述符固定、部署锁）；readiness 探针由 `auction-process` 提供 |
+| `apps/auction-cli/src/deploy/` | 制品静态校验（含 `docs/WEB-STACK.v1` 与 `web-assets/`）、迁移演练回执、安装目录信任、在途发送与磁盘空间门禁、停机备份双 CLI 校验、旧程序保留/逐个原子替换（root:root 0755）、回滚记录与组件身份、失败回执收口、`deploy`/`rollback` 编排（rollback 只换三个角色、保留 CLI） |
+| `apps/auction-cli/src/database/` | 状态、迁移、建库、预检/盘点证据（`apps/auction-cli/src/database/evidence.rs`）、保留清理（`apps/auction-cli/src/database/purge/`）、一致性巡检（`apps/auction-cli/src/database/inspection.rs`）、资产与偿付能力报告（`apps/auction-cli/src/database/assets.rs`）、维护连接档装配（`apps/auction-cli/src/database/profile.rs`）、重建、连接目标解析 |
+| `apps/auction-cli/src/backup/` | manifest、libpq 环境与 passfile、可复用 create、备份/校验/恢复、月度恢复演练证据读取（`apps/auction-cli/src/backup/drill_evidence.rs`） |
+| `apps/auction-cli/src/backup/scope/` | 备份范围打包与 age 加密、sidecar 校验与离线 `scope-extract` |
+| `apps/auction-cli/src/backup/scheduled/` | 定时编排、磁盘门禁、独占锁/回执、保留清理与打卡装配；私有目录句柄由 `apps/auction-cli/src/support/files/` 提供 |
+| `apps/auction-cli/src/backup/scheduled/offsite/` | age、同盘暂存、待上传检查点、日/月副本编排与追加完成事实 |
+| `apps/auction-cli/src/backup/wal/` | WAL 归档与每周 `pg_basebackup`（zstd+age+fsync 暂存）、暂存 manifest 与重复判定、R2 `wal/`+`base/` 上传器与本地保留 |
+| `apps/auction-cli/src/operations/` | 业务与主机运维：`apps/auction-cli/src/operations/alerts.rs`（主机侧运维告警报告）、`apps/auction-cli/src/operations/credentials.rs`（凭据）、`apps/auction-cli/src/operations/keys/`（数据密钥环）、`apps/auction-cli/src/operations/forum.rs`（论坛写入恢复）、`apps/auction-cli/src/operations/watch_pm.rs`（装备 PM 对账）、`apps/auction-cli/src/operations/mail.rs`（邮件证据）、`apps/auction-cli/src/operations/funds/`（Bot 资金）、`apps/auction-cli/src/operations/settlement/`（结算异常）、`apps/auction-cli/src/operations/recovery/`（恢复后外部核对）、`apps/auction-cli/src/operations/consignment.rs`（寄售权利补刷）、`apps/auction-cli/src/operations/switches.rs`（运行时开关）与 `apps/auction-cli/src/operations/operator_identity.rs`（CLI 主机审计身份采集） |
+| `apps/auction-cli/src/web/` | 页面静态挂载（`apps/auction-cli/src/web/materialize/` 与 `apps/auction-cli/src/web/drill/`）：正式包核对、旧壳物化、只读 build 安装、入口指针与页面栈回执、冷回切演练回执核对 |
+| `apps/auction-cli/src/support/` | 命令共用的本地边界，不含业务规则：`apps/auction-cli/src/support/files/` 负责私有目录、锁文件、有界普通文件读取、一次性证据、`PrivateDirectory`、祖先目录信任与文件系统容量；`apps/auction-cli/src/support/digest.rs` 负责 SHA-256 与小写十六进制判定；`apps/auction-cli/src/support/process.rs` 负责子进程有界 stderr 捕获、退出状态描述与暂存/临时文件清理；`apps/auction-cli/src/support/text.rs` 负责单行文本、操作者、命令 ID、确认短语与摘要校验 |
 
-Worker 专用 bool `metrics_sli_snapshot_enabled` 沿用上节的 set/clear 规则，TOML 基线为 common 的 `metrics.sli_snapshot_enabled`（默认 false）；关闭汇总应明确 set false，clear 只回到当前基线。启用、查看与回退见[ops/README.md#sli-基线与容量观察](../../ops/README.md#sli-基线与容量观察)。
+排空配置和外层预算见[ops/config/README.md#排空与停止预算](../../ops/config/README.md#排空与停止预算)。systemctl 停止前只读取指定的 `TimeoutStopUSec` 属性，拒绝无限或无法解析的时长；不会把客户端超时视为 unit 已停止。

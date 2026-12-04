@@ -2,20 +2,21 @@
 
 [docs/README.md](../../docs/README.md) · [docs/contracts/routes.md](../../docs/contracts/routes.md) · [docs/contracts/realtime.md](../../docs/contracts/realtime.md)
 
-Public 与 Admin 两个 HTTP 表面的适配器：路由表、请求边界、会话 Cookie 与 CSRF、origin allowlist、进程内限流、浏览器安全头、DTO 映射、WebSocket 实时 Hub、内嵌浏览器资源与 SPA 路由、健康探针与 Prometheus 端点，以及 TCP/Unix listener 的连接服务。业务能力全部通过应用端口注入（`PublicApiState`、`AdminApiState`），端口缺失时返回明确的能力不可用错误。
+Public 与 Admin 两个 HTTP 表面的适配器：路由表、请求边界、会话 Cookie 与 CSRF、origin allowlist、进程内限流、浏览器安全头、DTO 映射、WebSocket 实时 Hub、内嵌或静态挂载浏览器资源与 SPA 路由、健康探针与 Prometheus 端点，以及 TCP/Unix listener 的连接服务。业务能力全部通过应用端口注入（`PublicApiState`、`AdminApiState`），端口缺失时返回明确的能力不可用错误。
 
 ## 对外入口
 
 | 入口 | 用途 |
 | --- | --- |
-| `public_router_with_web_script_policy::<Assets>(version, boundary, anonymous_read_gate, policy)` / `admin_router_with_web_script_policy::<Assets>(version, boundary, policy)` | 构建两个表面的 axum `Router`，并由装配根按 surface 的实际前端技术栈显式传入 `WebScriptPolicy`，同一策略用于 CSP 与静态资源的指纹命名判定；`Assets` 为装配根选择的 `RustEmbed` 类型，匿名读闸门句柄取自 `PublicApiState::anonymous_read_gate` |
+| `public_router_with_pages(version, boundary, anonymous_read_gate, pages)` / `admin_router_with_pages(version, boundary, pages)` | 构建两个表面的 axum `Router`，并由装配根传入构造好的 `SurfacePages`（纯内嵌或带 `[web].mount_root` 静态挂载）；安全头的 surface 默认策略与构建号报告均取自 `pages`，匿名读闸门句柄取自 `PublicApiState::anonymous_read_gate` |
+| `SurfacePages` / `WebMountError` | 页面构建集合与静态挂载加载错误；支持纯内嵌（`SurfacePages::embedded`）及磁盘静态挂载（`SurfacePages::with_public_mount`/`SurfacePages::with_admin_mount`），挂载校验失败由装配根终止启动 |
 | `WebScriptPolicy::{Dioxus, Solid}` | 闭集脚本策略：Dioxus 为 `script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'`，Solid 为 `script-src 'self'`；两者都保留 `style-src 'self' 'unsafe-inline'` |
-| `PublicApiState` / `AdminApiState` | 端口集合（`Option<Arc<dyn …>>`），以 builder 追加可选能力 |
+| `PublicApiState` / `AdminApiState` | 端口集合（`Option<Arc<dyn …>>`），以 builder 追加可选能力（含 Public `with_command_receipts`、Admin `with_order_writes` 等） |
 | `PublicHttpSecurity` / `AdminHttpSecurity` | origin、Cookie、限流、可信代理与请求超时策略，启动时校验 |
 | `HttpListener` / `serve_http` / `UnixHttpListener` | TCP/Unix 已绑定 listener 与连接服务（5 秒请求头读取超时、优雅关闭）；Unix 变体只在 Linux 编译。Worker control socket 也用 `UnixHttpListener` 绑定，实例锁与 peer 过滤、路由见[crates/auction-jobs/README.md](../auction-jobs/README.md) |
 | `spawn_metrics_listener` | 三角色附加指标出口；只持有同一 `ProcessMetrics` 与 `RuntimeSwitches`，绑定/服务失败只降级采集 |
 | `RealtimeHub` | Public 进程内 WebSocket 广播 Hub，每连接有界缓冲，慢连接被淘汰 |
-| `serve_admin_setup_asset` | 首次设置页面复用 Admin 内嵌资源；CSP、入口 `Link` 与静态资源回退随 Admin 的实际技术栈（装配根传入策略），全部响应禁止缓存 |
+| `serve_admin_setup_asset` | 首次设置页面复用 Admin 内嵌资源（不经挂载）；CSP、入口 `Link` 与静态资源回退随 Admin 的实际技术栈，全部响应禁止缓存 |
 
 监听器归属、`TaskGuard` 生命周期与关闭顺序由装配根决定；`serve_http` 不解析配置、不做认证或限流。
 
@@ -40,7 +41,9 @@ Public 与 Admin 两个 HTTP 表面的适配器：路由表、请求边界、会
 
 ## 浏览器资源与健康
 
-`web-embed` 构建的资源来自 `dx bundle`（含默认语言之外、带内容指纹的 FTL 译文），`web-solid` 构建的资源来自 `web/` 的 Vite 产物；接入另一套技术栈时，静态资源层按装配根传入的 `WebScriptPolicy` 判定指纹命名与不可变缓存，不按文件名猜测。Dioxus 使用 `-dxh<8–16 位十六进制>` 命名；Solid 对 `assets/` 下每个文件（含子目录）的最后一级文件名匹配 `名字-8位指纹.扩展名`。另一套产物的命名不会获得长期缓存。两套产物都须产出唯一的 `assets/favicon-*.svg` 供 `/favicon.ico` 映射。可压缩资源带构建期 brotli 副本，按 `Accept-Encoding` 协商并声明 `Vary`，`.br` 路径不对外提供。API-only 构建使用固定空资源目录。除精确静态资源外，只有 [crates/auction-http/src/assets/routes.rs](src/assets/routes.rs) 登记的参数路径返回 `index.html`，未知路径 404，资源缺失时页面路由 503；入口回退的 `Link` 中，Dioxus 保持旧的 `<link>` 逐条 `rel=preload` 转写，Solid 另识别 `modulepreload` 与入口模块脚本，精确 `/index.html` 不添加。新增或删除页面时同步前端 `Route`、该清单与[docs/contracts/routes.md](../../docs/contracts/routes.md)。
+`web-embed` 构建的资源来自 `dx bundle`（含默认语言之外、带内容指纹的 FTL 译文），`web-solid` 构建的资源来自 `web/` 的 Vite 产物。配置了 `[web].mount_root` 时，`crates/auction-http/src/assets/mount/` 在启动阶段读取并逐文件校验 `<mount_root>/<surface>/ENTRY.v1` 与 `<build_id>/MANIFEST.v1`（摘要、文件集合、路径安全与大小上限），任一项失败返回 `WebMountError` 并由装配根拒绝启动，绝不静默退回内嵌页面。
+
+独立入口策略（`crates/auction-http/src/assets/independent.rs`）：`/consignment` 及 `/consignment/*` 下批准的浏览器路由属于 `EntryClass::Independent`，始终由挂载的 Solid 独立入口提供；其余页面属于 `EntryClass::Default`，按入口指针提供当前 Solid 或冷回切时的旧 Dioxus 壳。静态资源层按对应入口的 `WebScriptPolicy` 判定指纹命名与不可变缓存，不按文件名猜测。Dioxus 使用 `-dxh<8–16 位十六进制>` 命名；Solid 对 `assets/` 下每个文件（含子目录）的最后一级文件名匹配 `名字-8位指纹.扩展名`。两套产物都须产出唯一的 `assets/favicon-*.svg` 供 `/favicon.ico` 映射。可压缩资源带构建期 brotli 副本，按 `Accept-Encoding` 协商并声明 `Vary`，`.br` 路径不对外提供。API-only 构建使用固定空资源目录。除精确静态资源外，只有[crates/auction-http/src/assets/routes.rs](src/assets/routes.rs)登记的参数路径返回 `index.html`，未知路径 404，资源缺失时页面路由 503；入口回退的 `Link` 中，Dioxus 保持旧的 `<link>` 逐条 `rel=preload` 转写，Solid 另识别 `modulepreload` 与入口模块脚本，精确 `/index.html` 不添加。新增或删除页面时同步前端 `Route`、该清单与[docs/contracts/routes.md](../../docs/contracts/routes.md)。
 
 | 路径 | 含义 |
 | --- | --- |
@@ -50,20 +53,20 @@ Public 与 Admin 两个 HTTP 表面的适配器：路由表、请求边界、会
 
 `HttpReadinessProbe` 默认只缓存最终布尔值一秒并合并并发，正负都缓存、过期不返回旧成功；关闭缓存恢复逐次检查。策略语义见[docs/contracts/routes.md#健康与指标publicadmin](../../docs/contracts/routes.md#健康与指标publicadmin)与[ops/config/README.md#就绪策略](../../ops/config/README.md#就绪策略)。`RealtimeHub` 经 `RealtimeRecorder` 记录 push/relay 观测，关闭 metrics 时 no-op，线协议见[docs/contracts/realtime.md#推送观测边界](../../docs/contracts/realtime.md#推送观测边界)。
 
+## 安全错误记录
+
+HTTP 层错误投影覆盖类型化错误映射、5xx helper、请求 panic/超时、listener/连接与 WebSocket；在原错误折叠时先投影再返回原响应。诊断字段为固定 owner `kind`、语义 `phase`、闭集 `safe_kind` 与业务 UUID，`route` 只来自 `MatchedPath`。500/不变量/panic 用 ERROR，依赖/超时/未确认结果用 WARN，正常 4xx 不记 ERROR。完整规则见[crates/auction-observability/README.md#未持久化错误](../auction-observability/README.md#未持久化错误)与[ops/README.md#安全错误与未持久化指标](../../ops/README.md#安全错误与未持久化指标)。
+
 ## 源码结构
 
 | 路径 | 内容 |
 | --- | --- |
-| `crates/auction-http/src/server/` | 监听与连接服务、Unix listener、健康、readiness、构建号、指标出口与路由表（`surfaces.rs`） |
-| `crates/auction-http/src/middleware/` | 请求边界：origin/限流/安全头（`security/`）、转发来源拒绝、严格 JSON、方法严格性、读闸与响应缓存 |
-| `crates/auction-http/src/admin/` · `public/` | 两个 surface 的 handler、路由装配与只有单一调用方的 DTO 映射（如 `admin/reports/` 的结算与 recovery 报告校验、`public/account.rs` 的账户页投影、`public/competition/mapping.rs` 的代理命令结果）；`lifecycle`、`recovery`、`reports`、`session`、`alerts`、`runtime_switches`、`mail_templates`、`account`、`competition`、`watch` 等为各 surface 路由装配 |
-| `crates/auction-http/src/public/consignment/` · `crates/auction-http/src/admin/consignment/` | 寄售市场的参数、DTO 映射、处理器与路由组。两端由 `with_consignment` 分别注入 `ConsignmentCapabilities` 和 `AdminConsignmentCapabilities`；`public/consignment/deposit/` 提供 v2 状态、本人寄件指引、预约签发与代管件撤回，`admin/consignment/quarantine/` 提供隔离详情、重检、解除隔离、运营止售与解除。`public/consignment/purchase.rs` 与 `orders.rs` 提供公开 v2 目录、购买与本人订单，`recovery/` 提供卖家重列与本人损失回执，`rights/` 提供不经登录会话的受限权利六条路由（`with_purchase`、`with_orders`、`with_recovery`、`with_rights` 注入），`admin/consignment/orders/` 与 `loss/` 提供订单读取、损失案件与灭失确认（`with_orders`、`with_loss`、`with_loss_confirmation` 注入）。Solid 专属页面地址见[浏览器入口](../../docs/contracts/routes.md#浏览器入口)。路由与错误见[寄售市场](../../docs/contracts/routes.md#寄售市场) |
-| `crates/auction-http/src/errors/` · `query/` · `mapping/` | 跨 handler 共用的稳定错误外壳（`api_error`、`query_rejection`、`feature_unavailable` 等）；查询白名单、正整数（含 Public 列表共用的 `page_size` 上限解析）、页码偏移与规范 UUID 解析；Admin/Public 时间戳格式，以及 Public 与 Admin 共用 v1 定长帧（`[版本][类型][正文]` 无填充 base64url）的五种 keyset 游标编解码与金标测试。handler 从定义处导入；`admin/`、`public/` 的模块门面不转出这些 helper，也不替子模块转出 `session/`、`state/` 的守卫与状态 |
-| `crates/auction-http/src/session/` · `state/` · `reads/` · `realtime_hub/` | Cookie/CSRF/守卫；API state；Public 只读处理器及其 DTO 映射（`reads/mapping.rs`）；WebSocket Hub |
-| `crates/auction-http/src/assets/` · `diagnostics/` | 内嵌资源与浏览器路由清单；诊断上下文与安全投影 |
+| `crates/auction-http/src/server/` | 监听与连接服务、Unix listener、健康、readiness、构建号、指标出口与路由表（`crates/auction-http/src/server/surfaces.rs`） |
+| `crates/auction-http/src/middleware/` | 请求边界：origin/限流/安全头（`crates/auction-http/src/middleware/security/`）、转发来源拒绝、严格 JSON、方法严格性、读闸与响应缓存 |
+| `crates/auction-http/src/admin/` · `crates/auction-http/src/public/` | 两个 surface 的 handler、路由装配与只有单一调用方的 DTO 映射（如 `crates/auction-http/src/admin/reports/`、`crates/auction-http/src/public/account.rs`、`crates/auction-http/src/public/competition/mapping.rs`） |
+| `crates/auction-http/src/public/consignment/` · `crates/auction-http/src/admin/consignment/` | 寄售市场的参数、DTO 映射、处理器与路由组。Public 经 `with_consignment`/`with_deposit`/`with_purchase`/`with_orders`/`with_recovery`/`with_command_receipts`/`with_rights` 注入：`crates/auction-http/src/public/consignment/deposit/` 提供 v2 状态、本人寄件指引、预约签发与代管件撤回，`crates/auction-http/src/public/consignment/purchase.rs` 与 `orders.rs` 提供公开 v2 目录、购买与本人订单，`crates/auction-http/src/public/consignment/recovery/` 提供卖家重列与本人损失回执，`crates/auction-http/src/public/consignment/command_receipts/` 提供本人 v2 命令回执查询，`crates/auction-http/src/public/consignment/rights/` 提供受限权利六条路由。Admin 经 `with_consignment`/`with_deposit`/`with_orders`/`with_order_writes`/`with_loss`/`with_loss_confirmation` 注入：`crates/auction-http/src/admin/consignment/quarantine/` 提供隔离详情、重检、解除隔离、运营止售与解除，`crates/auction-http/src/admin/consignment/orders/` 与 `loss/` 提供订单读取/复核/处置、损失案件与灭失确认。Solid 专属页面地址与路由见[docs/contracts/routes.md#浏览器入口](../../docs/contracts/routes.md#浏览器入口)与[docs/contracts/routes.md#寄售市场](../../docs/contracts/routes.md#寄售市场) |
+| `crates/auction-http/src/errors/` · `crates/auction-http/src/query/` · `crates/auction-http/src/mapping/` | 跨 handler 共用的稳定错误外壳；查询白名单、正整数（含 `page_size` 上限）、页码偏移与规范 UUID 解析；Admin/Public 时间戳格式、五种 keyset 游标编解码，以及 `crates/auction-http/src/mapping/listing_v2.rs`（本人与 Admin 共用 v2 挂单投影 `owned_v2`、`equipment_view`、`equipment_level`、`wire_code`）。handler 从定义处导入，`admin/`、`public/` 门面不转出 |
+| `crates/auction-http/src/session/` · `crates/auction-http/src/state/` · `crates/auction-http/src/reads/` · `crates/auction-http/src/realtime_hub/` | Cookie/CSRF/守卫；API state（`PublicApiState`、`AdminApiState`）；Public 只读处理器及其 DTO 映射（`crates/auction-http/src/reads/mapping.rs`）；WebSocket Hub |
+| `crates/auction-http/src/assets/` · `crates/auction-http/src/diagnostics/` | 内嵌资源、`crates/auction-http/src/assets/mount/` 静态挂载、`crates/auction-http/src/assets/independent.rs` 独立入口策略与[crates/auction-http/src/assets/routes.rs](src/assets/routes.rs)浏览器路由清单；诊断上下文与安全投影 |
 
 三个 crate（`auction-http`、`auction-web-admin`、`auction-web-public`）的模块树与目录层级一致，不使用 `#[path]` 重排文件位置。
-
-## 安全错误记录
-
-HTTP 层错误投影覆盖类型化错误映射、5xx helper、请求 panic/超时、listener/连接与 WebSocket；在原错误折叠时先投影再返回原响应。诊断字段为固定 owner `kind`、语义 `phase`、闭集 `safe_kind` 与业务 UUID，`route` 只来自 `MatchedPath`。500/不变量/panic 用 ERROR，依赖/超时/未确认结果用 WARN，正常 4xx 不记 ERROR。完整规则见[crates/auction-observability/README.md#未持久化错误](../auction-observability/README.md#未持久化错误)与[ops/README.md#安全错误与未持久化指标](../../ops/README.md#安全错误与未持久化指标)。
