@@ -238,8 +238,8 @@
     min-block-size: 2.125rem;
     padding: 0 0.875rem;
     border: 0;
-    border-radius: var(--radius-sm);
-    background: var(--color-accent);
+    border-radius: var(--public-control-radius, 0.375rem);
+    background-color: var(--color-accent);
     color: var(--color-accent-contrast);
     font-size: var(--text-sm);
     font-weight: 600;
@@ -300,7 +300,7 @@
 
   .public-console .console-ticker .public-shell__nav a {
     padding-inline: var(--space-3);
-    border-radius: var(--radius-sm);
+    border-radius: var(--public-control-radius, 0.375rem);
     color: var(--color-text);
     font-size: var(--text-base);
     text-decoration: none;

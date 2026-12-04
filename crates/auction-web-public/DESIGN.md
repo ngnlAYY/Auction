@@ -25,6 +25,7 @@ Public 不导入 Admin 的页面、样式或 `admin-*` 选择器；共享层只�
 - 页头可切换浅色主题（`:root[data-theme="light"]` 只改写 token，布局与密度不变），偏好保存于 `hv.theme`；支持 `scrollbar-gutter: stable` 的浏览器预留纵向滚动条槽位，消除模态弹窗与抽屉切换时的横向位移。启动页因 CSP 不能运行内联脚本，冷启动静态骨架先按默认深色展示，应用就绪后再应用主题。
 - 启动错误横幅在语言就绪前使用入口的英文提示。语言就绪或切换成功时同步译文，加载失败时沿用已生效语言。
 - 对比度目标 WCAG AA：正文 4.5:1，控件边界与图形 3:1。表单控件边界用 `--color-border-control`，表格与卡片分隔线用低对比 `--color-border`，悬停与焦点切换为强调色。
+- **交互控件规范**：公开端全部按钮、输入框、下拉框与筛选标签统一使用 `--public-control-radius`（`0.375rem`），卡片与筛选面板统一使用 `--console-radius`（`0.625rem`）与 `--shadow-1`（状态徽标与计数胶囊保留 `--radius-full`）。原生 `<select>` 自绘纯 CSS 双渐变下拉箭头（在强制颜色与 `base-select` 顶层弹出层下自动退回），可见复选框与单选框统一自绘；桌面端按职责分为紧凑工具条与分页（`1.75rem`）、卡片与弹窗辅助动作（`2rem`）、独立表单与页面级主按钮（`2.25rem`）三级高度，触控断点统一恢复为 `--size-target`（`2.75rem`，编辑字段字号至少 `16px` 防缩放）。主操作（提交、保存、出价、登录、立即购买、登记装备）统一为实心强调色按钮，辅助操作统一为 `--color-border-control` 描边次按钮。
 - 状态颜色必须同时配有文字，不能只靠颜色区分（如分组“稀有/融合”、轮次徽标、连接状态）。
 - 金额、倒计时与统计数字使用等宽数字特性对齐。
 
@@ -35,7 +36,7 @@ Public 不导入 Admin 的页面、样式或 `admin-*` 选择器；共享层只�
 | 条件 | 布局 |
 | --- | --- |
 | `screen and (width > 64rem)` | 桌面紧凑密度：页头与筛选控件使用 `--size-control-compact`（1.75rem）、小号字 |
-| `screen and (max-width: 48rem)`，或 `max-width: 64rem` 且 `pointer: coarse` | 手机布局：一般触控目标 `--size-target`（2.75rem），分页控件采用 2rem 紧凑高度；编辑字段字号至少 16px 防止聚焦缩放 |
+| `screen and (max-width: 48rem)`，或 `max-width: 64rem` 且 `pointer: coarse` | 手机布局：触控目标统一使用 `--size-target`（2.75rem），紧凑筛选网格使用 2.25rem；编辑字段字号至少 16px 防止聚焦缩放 |
 | `screen and (min-width: 80rem)` | 账户页出价与代理列表并排（2:3） |
 | `print` | 隐藏导航与交互控件，保留规则、黑名单与补偿等内容 |
 

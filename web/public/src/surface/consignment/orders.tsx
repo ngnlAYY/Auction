@@ -146,7 +146,11 @@ function OwnedOrders(props: {
                   <>
                     <Show
                       when={page().items.length > 0}
-                      fallback={<p>{t("consignment-order-empty")}</p>}
+                      fallback={
+                        <p class="public-consignment-account__empty">
+                          {t("consignment-order-empty")}
+                        </p>
+                      }
                     >
                       {/* 共享样式对行列表用 list-style: none 去掉标记，Safari 会因此丢掉列表语义，
                           必须显式补 role="list"（Biome 的 redundant-role 规则不覆盖该场景）。 */}

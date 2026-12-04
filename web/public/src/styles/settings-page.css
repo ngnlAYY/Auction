@@ -19,8 +19,9 @@
 .public-settings-page__list {
   display: grid;
   border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--console-radius);
   background: var(--color-surface);
+  box-shadow: var(--shadow-1);
 }
 
 .public-settings-page__list > :is(.language-picker, .theme-picker) {
@@ -57,7 +58,8 @@
   max-inline-size: 60%;
   /* 桌面 36px 的紧凑控件；触控断点由共用样式把紧凑高度提到 44px，取两者较大值。 */
   min-block-size: max(2.25rem, var(--size-control-compact));
-  border-radius: var(--radius-sm);
+  padding-inline: var(--space-3) 1.75rem;
+  border-radius: var(--public-control-radius, 0.375rem);
 }
 
 .public-settings-page__list > .language-picker__error {

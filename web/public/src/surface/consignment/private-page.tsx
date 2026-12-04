@@ -1,5 +1,6 @@
 // 本人寄售页面共用的账户版式、权威身份门与安全错误文案。
 
+import "../../../../../crates/auction-web-public/assets/consignment.css";
 import "../../../../../crates/auction-web-public/assets/consignment-account.css";
 
 import type { ListingViewV2 } from "@auction/contracts/dto/public/consignment/listing-v2";

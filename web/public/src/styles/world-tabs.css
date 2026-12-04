@@ -80,19 +80,20 @@
 
   .public-world-toolbar .public-auction-filter__tab:first-of-type {
     margin-inline-start: 0;
-    border-start-start-radius: var(--radius-sm);
-    border-end-start-radius: var(--radius-sm);
+    border-start-start-radius: var(--public-control-radius, 0.375rem);
+    border-end-start-radius: var(--public-control-radius, 0.375rem);
   }
 
   .public-world-toolbar .public-auction-filter__tab:last-of-type {
-    border-start-end-radius: var(--radius-sm);
-    border-end-end-radius: var(--radius-sm);
+    border-start-end-radius: var(--public-control-radius, 0.375rem);
+    border-end-end-radius: var(--public-control-radius, 0.375rem);
   }
 
   .public-world-toolbar .public-auction-filter__tab[aria-current="true"] {
     position: relative;
+    z-index: 1;
     border-color: var(--color-accent);
-    background: var(--color-accent);
+    background-color: var(--color-accent);
     color: var(--color-accent-contrast);
     font-weight: 600;
   }

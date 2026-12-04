@@ -16,7 +16,7 @@
   margin-block-end: var(--space-3);
   padding: var(--space-2) var(--space-3);
   border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--console-radius);
   background: var(--color-surface);
   box-shadow: var(--shadow-1);
 }
@@ -118,18 +118,19 @@
   margin-inline-start: auto;
   min-block-size: 1.5rem;
   padding: 0 var(--space-2);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-text-muted);
+  border: var(--border-width) solid var(--color-border-control);
+  border-radius: var(--public-control-radius, 0.375rem);
+  background-color: var(--color-surface-raised);
+  color: var(--color-text);
   font: inherit;
   font-size: var(--text-xs);
+  font-weight: 500;
   cursor: pointer;
 }
 
 .public-history-page .public-history-active-filters__clear:focus-visible {
   border-color: var(--color-accent);
-  color: var(--color-text);
+  color: var(--color-accent);
 }
 
 @media (hover: hover) {
@@ -140,7 +141,8 @@
 
   .public-history-page .public-history-active-filters__clear:hover {
     border-color: var(--color-accent);
-    color: var(--color-text);
+    color: var(--color-accent);
+    background-color: color-mix(in srgb, var(--color-accent) 8%, var(--color-surface-raised));
   }
 }
 
@@ -161,9 +163,19 @@
   align-items: center;
   justify-content: center;
   border-color: var(--color-accent);
-  background: var(--color-accent);
+  background-color: var(--color-accent);
   color: var(--color-accent-contrast);
   font-weight: 600;
+}
+
+@media (hover: hover) {
+  .public-history-page
+    .public-history-settings-panel
+    .public-history-filter-actions__apply:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--color-accent) 84%, var(--color-text));
+    background-color: color-mix(in srgb, var(--color-accent) 84%, var(--color-text));
+    color: var(--color-accent-contrast);
+  }
 }
 
 @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {

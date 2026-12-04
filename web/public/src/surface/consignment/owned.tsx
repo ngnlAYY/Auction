@@ -138,7 +138,9 @@ function OwnedListings(props: {
                     <>
                       <Show
                         when={page().items.length > 0}
-                        fallback={<p>{t("consignment-empty")}</p>}
+                        fallback={
+                          <p class="public-consignment-account__empty">{t("consignment-empty")}</p>
+                        }
                       >
                         {/* biome-ignore lint/a11y/noRedundantRoles: list-style:none 使 Safari 丢失列表语义，显式 role 是必要的 */}
                         <ul class="public-consignment-account__rows" role="list">

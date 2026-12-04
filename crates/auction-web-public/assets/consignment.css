@@ -12,16 +12,24 @@
 .public-consignment-listing__header {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2) var(--space-4);
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.public-consignment-detail__header > h1 {
+  margin: 0;
+}
+
+.public-consignment-detail__header > h1 + a {
+  margin-inline-start: auto;
 }
 
 .public-consignment-catalog__actions:empty {
   display: none;
 }
 
-/* 账户页的筛选与表单：与出价记录、履约进度的工具条同一外观，无外框，控件沿用
-   --color-border-control 与 --size-target，标签为次要文字色。 */
+/* 账户页的筛选、表单与动作按钮：沿用公开端统一的控件圆角、边界与主次层级。
+   注意 select 只写 background-color，保留 public.css 绘制的双渐变下拉箭头。 */
 .public-consignment-account__filters label,
 .public-consignment-account__form label {
   color: var(--color-text-muted);
@@ -37,16 +45,60 @@
     .public-consignment-detail
   )
   :is(input:not([type="checkbox"], [type="radio"]), select, button),
-.public-consignment-catalog__actions a {
+.public-consignment-catalog__actions :is(a, button),
+.public-consignment-detail__header > a,
+.public-consignment-listing > :is(a, button),
+.public-consignment-account > :is(a, button),
+.public-consignment-account__actions > a,
+.public-consignment-account__pending > a,
+.public-consignment-account__detail > a,
+.public-consignment-account__row > a:last-child:not(:first-child) {
   min-inline-size: 0;
   min-block-size: var(--size-target);
   max-inline-size: 100%;
   padding: var(--space-2) var(--space-3);
   border: var(--border-width) solid var(--color-border-control);
-  border-radius: var(--radius-sm);
+  border-radius: var(--public-control-radius, 0.375rem);
   color: var(--color-text);
-  background: var(--color-surface-raised);
+  background-color: var(--color-surface-raised);
   font: inherit;
+  font-weight: 500;
+}
+
+:is(
+    .public-consignment-account__filters,
+    .public-consignment-account__form,
+    .public-consignment-account__detail,
+    .public-consignment-detail
+  )
+  select {
+  padding-inline-end: 1.75rem;
+}
+
+/* 独立提交、立即购买与发放预约等主操作统一采用强调色实心主按钮。 */
+.public-consignment-listing > :is(a, button),
+.public-consignment-account__form button[type="submit"],
+.public-consignment-account__detail > button {
+  border-color: var(--color-accent);
+  background-color: var(--color-accent);
+  color: var(--color-accent-contrast);
+  font-weight: 600;
+}
+
+:is(
+    .public-consignment-account__filters,
+    .public-consignment-account__form,
+    .public-consignment-account__actions,
+    .public-consignment-account__pending,
+    .public-consignment-account__detail,
+    .public-consignment-detail,
+    .public-consignment-catalog__actions
+  )
+  button:disabled,
+.public-consignment-listing > button:disabled,
+.public-consignment-account > button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 
 :is(
@@ -81,16 +133,43 @@
     .public-consignment-account__detail,
     .public-consignment-detail
   )
-  :is(button, select),
-.public-consignment-catalog__actions a {
+  :is(button:not(:disabled), select),
+.public-consignment-catalog__actions :is(a, button:not(:disabled)),
+.public-consignment-detail__header > a,
+.public-consignment-listing > :is(a, button:not(:disabled)),
+.public-consignment-account > :is(a, button:not(:disabled)),
+.public-consignment-account__actions > a,
+.public-consignment-account__pending > a,
+.public-consignment-account__detail > a,
+.public-consignment-account__row > a:last-child:not(:first-child) {
   cursor: pointer;
 }
 
-.public-consignment-catalog__actions a {
+.public-consignment-catalog__actions :is(a, button),
+.public-consignment-detail__header > a,
+.public-consignment-listing > :is(a, button),
+.public-consignment-account > :is(a, button),
+.public-consignment-account__actions > a,
+.public-consignment-account__pending > a,
+.public-consignment-account__detail > :is(a, button),
+.public-consignment-account__row > a:last-child:not(:first-child) {
   display: inline-flex;
   align-items: center;
-  padding-inline: var(--space-3);
+  justify-content: center;
   text-decoration: none;
+}
+
+.public-consignment-listing > :is(a, button) {
+  margin-block-start: var(--space-2);
+}
+
+.public-consignment-account > :is(a, button),
+.public-consignment-account__detail > :is(a, button) {
+  justify-self: start;
+}
+
+.public-consignment-account__row > a:last-child:not(:first-child) {
+  margin-inline-start: auto;
 }
 
 :is(
@@ -107,32 +186,61 @@
 @media (hover: hover) {
   :is(
       .public-consignment-account__filters,
-      .public-consignment-account__form,
       .public-consignment-account__actions,
-      .public-consignment-account__pending,
-      .public-consignment-account__detail,
-      .public-consignment-detail
+      .public-consignment-account__pending
     )
-    button:hover:not(:disabled),
-  .public-consignment-catalog__actions a:hover {
+    :is(a, button:not(:disabled)):hover,
+  .public-consignment-account__form button:not([type="submit"]):not(:disabled):hover,
+  .public-consignment-catalog__actions :is(a, button:not(:disabled)):hover,
+  .public-consignment-detail__header > a:hover,
+  .public-consignment-account > :is(a, button:not(:disabled)):hover,
+  .public-consignment-account__detail > a:hover,
+  .public-consignment-account__row > a:last-child:not(:first-child):hover {
     color: var(--color-accent);
     border-color: var(--color-accent);
+    background-color: color-mix(in srgb, var(--color-accent) 8%, var(--color-surface-raised));
+    text-decoration: none;
+  }
+
+  :is(
+      .public-consignment-listing > :is(a, button:not(:disabled)),
+      .public-consignment-account__form button[type="submit"]:not(:disabled),
+      .public-consignment-account__detail > button:not(:disabled),
+      .public-auction-group-toolbar > .public-consignment-register
+    ):hover {
+    border-color: color-mix(in srgb, var(--color-accent) 84%, var(--color-text));
+    background-color: color-mix(in srgb, var(--color-accent) 84%, var(--color-text));
+    color: var(--color-accent-contrast);
+    text-decoration: none;
   }
 }
 
-/* 与页内其他筛选控件同高（桌面紧凑尺寸），窄屏每个字段独占一行。 */
+/* 桌面按控件职责分层：顶部快捷条、列表筛选条与行尾动作为紧凑 28px；独立表单与主购买动作为 36px；卡片辅助动作为 32px。 */
 @media screen and (width > 64rem) {
-  :is(
-      .public-consignment-account__filters,
-      .public-consignment-account__form,
-      .public-consignment-account__actions,
-      .public-consignment-account__pending,
-      .public-consignment-account__detail,
-      .public-consignment-detail
-    )
+  .public-consignment-account__filters
     :is(input:not([type="checkbox"], [type="radio"]), select, button),
-  .public-consignment-catalog__actions a {
+  .public-consignment-catalog__actions :is(a, button),
+  .public-consignment-detail__header > a,
+  .public-consignment-account > :is(a, button),
+  .public-consignment-account__row > a:last-child:not(:first-child) {
     min-block-size: var(--size-control-compact);
+    padding-block: 0;
+    font-size: var(--text-sm);
+  }
+
+  .public-consignment-account__form
+    :is(input:not([type="checkbox"], [type="radio"]), select, button),
+  .public-consignment-listing > :is(a, button),
+  .public-consignment-account__detail > button {
+    min-block-size: max(var(--size-control-compact), 2.25rem);
+    padding-block: 0;
+    font-size: var(--text-sm);
+  }
+
+  :is(.public-consignment-account__actions, .public-consignment-account__pending)
+    :is(a, button),
+  .public-consignment-account__detail > a {
+    min-block-size: max(var(--size-control-compact), 2rem);
     padding-block: 0;
     font-size: var(--text-sm);
   }
@@ -205,14 +313,28 @@
 .public-consignment-listing {
   min-width: 0;
   border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: var(--space-3);
+  border-radius: var(--console-radius);
+  padding: var(--space-4);
   background: var(--color-surface);
+  box-shadow: var(--shadow-1);
   overflow-wrap: break-word;
 }
 
 .public-consignment-listing__header {
   justify-content: space-between;
+}
+
+.public-consignment-listing__header > span {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem var(--space-2);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-surface-raised);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 .public-consignment-listing__header h2,
@@ -256,8 +378,8 @@
   margin-inline-start: auto;
   padding: 0 var(--space-3);
   border: var(--border-width) solid var(--color-accent);
-  border-radius: var(--radius-sm);
-  background: var(--color-accent);
+  border-radius: var(--public-control-radius, 0.375rem);
+  background-color: var(--color-accent);
   color: var(--color-accent-contrast);
   font-size: var(--text-sm);
   font-weight: 600;

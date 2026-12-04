@@ -51,11 +51,15 @@
     min-block-size: var(--size-control-compact);
     padding: 0 var(--space-2);
     border: var(--border-width) solid var(--color-border-control);
-    border-radius: var(--radius-sm);
+    border-radius: var(--public-control-radius);
     color: var(--color-text);
-    background: var(--color-surface-raised);
+    background-color: var(--color-surface-raised);
     font: inherit;
     font-size: 1rem;
+  }
+
+  .public-catalog-category-picker select {
+    padding-inline-end: 1.75rem;
   }
 
   .public-catalog-category-picker select:focus-visible {
@@ -342,9 +346,9 @@
 
   .public-shell .public-auction-catalog td.public-auction-catalog__actions :is(.public-auction-catalog__icon-action, .public-lot-watch__toggle, .public-lot-watch__login),
   .public-lot-view {
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-sm);
-    background: var(--color-surface-raised);
+    border: var(--border-width) solid var(--color-border-control);
+    border-radius: var(--public-control-radius);
+    background-color: var(--color-surface-raised);
   }
 
   .public-shell .public-auction-catalog td.public-auction-catalog__actions .public-lot-watch__toggle[aria-pressed="true"] {
@@ -605,6 +609,15 @@
     font-size: 1rem;
   }
 
+  :is(.public-shell, .public-console)
+    :is(
+      input[type="checkbox"]:not(.public-outbid-preference__choices input),
+      input[type="radio"]
+    ) {
+    inline-size: 1.125rem;
+    block-size: 1.125rem;
+  }
+
   .public-world-switcher select,
   .public-history-group-toggle,
   .public-history-player-filter,
@@ -620,7 +633,8 @@
   .public-bid-dialog__tab,
   .public-auction-bid-form input[type="text"],
   .public-auction-bid-form select,
-  .public-auction-bid-form button {
+  .public-auction-bid-form button,
+  .public-compensation-movements > [role="alert"] button {
     min-block-size: var(--size-target);
   }
 
@@ -640,10 +654,12 @@
     justify-content: center;
     padding-inline: var(--space-1);
     overflow: hidden;
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-sm);
-    background: var(--color-surface-raised);
+    border: var(--border-width) solid var(--color-border-control);
+    border-radius: var(--public-control-radius);
+    background-color: var(--color-surface-raised);
+    color: var(--color-text);
     font-size: var(--text-sm);
+    font-weight: 500;
     text-decoration: none;
     text-overflow: ellipsis;
   }

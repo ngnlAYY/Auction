@@ -77,21 +77,50 @@
     margin-block-start: var(--space-3);
   }
 
-  /* 出价表单桌面 36px：以紧凑控件 token 为下限，不用裸值锁死；
+  /* 独立表单（出价/代理、登录）与页面级主按钮桌面 36px：以紧凑控件 token 为下限，不用裸值锁死；
      触控断点把 token 恢复为 --size-target（44px）时这里随之抬高，不会被桌面值压回。 */
   .public-auction-bid-form input[type="text"],
   .public-auction-bid-form select,
-  .public-auction-bid-form button {
+  .public-auction-bid-form button:not(.public-auction-bid-form__quick),
+  .public-account-login-form :is(input, button),
+  .public-auction-empty button,
+  :is(.public-shell, .public-console) .ui-async-state__retry {
     min-block-size: max(var(--size-control-compact), 2.25rem);
   }
 
-  .public-auction-bid-form input[type="text"],
-  .public-auction-bid-form select {
-    padding: var(--space-1) var(--space-2);
+  .public-auction-bid-form input[type="text"] {
+    padding-block: var(--space-1);
+    padding-inline: var(--space-2);
   }
 
-  .public-auction-bid-form button {
+  .public-auction-bid-form__input-wrap input[type="text"] {
+    padding-inline-end: 2.5rem;
+  }
+
+  .public-auction-bid-form select {
+    padding-block: var(--space-1);
+    padding-inline: var(--space-2) 1.75rem;
+  }
+
+  .public-auction-bid-form button:not(.public-auction-bid-form__quick) {
     padding: var(--space-1) var(--space-3);
+  }
+
+  .public-account-login-form :is(input, button),
+  .public-auction-empty button,
+  :is(.public-shell, .public-console) .ui-async-state__retry {
+    padding-block: 0;
+  }
+
+  /* 弹窗关闭、卡片辅助动作与重试按钮在桌面使用 32px 中等高度，与紧凑筛选条（28px）和独立表单（36px）拉开层次。 */
+  :is(.public-shell, .public-console) .ui-dialog__close,
+  .public-forum-card__link,
+  .public-state-retry,
+  .public-account-login-page > button,
+  .public-session-preference__actions button,
+  .public-outbid-preference__actions button {
+    min-block-size: max(var(--size-control-compact), 2rem);
+    padding-block: 0;
   }
 
   .public-auction-bid-form__actions {
@@ -119,6 +148,12 @@
     min-block-size: var(--size-control-compact);
     padding-block: 0;
     font-size: var(--text-sm);
+  }
+
+  .public-auction-bid-log-toolbar button,
+  .public-fulfillment__toolbar button {
+    min-inline-size: auto;
+    padding-inline: var(--space-3);
   }
 
   /* 公开端全部数据表与拍卖目录同一密度：13px 字、12px 表头字、32px 表头、36px 行高、
