@@ -7,6 +7,7 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, ok } from "@auction/web-shared/result";
+import { rustTrim } from "@auction/web-shared/text";
 import { Dialog } from "@auction/web-shared/ui/components/dialog";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
@@ -207,39 +208,6 @@ function PriceHistoryRows(props: {
       </table>
     </div>
   );
-}
-
-/** Rust `str::trim` 的 Unicode 空白集合；JS `trim()` 的集合不同，名称比较必须按源语义。 */
-function isRustWhitespace(code: number): boolean {
-  return (
-    code === 0x09 ||
-    code === 0x0a ||
-    code === 0x0b ||
-    code === 0x0c ||
-    code === 0x0d ||
-    code === 0x20 ||
-    code === 0x85 ||
-    code === 0xa0 ||
-    code === 0x1680 ||
-    (code >= 0x2000 && code <= 0x200a) ||
-    code === 0x2028 ||
-    code === 0x2029 ||
-    code === 0x202f ||
-    code === 0x205f ||
-    code === 0x3000
-  );
-}
-
-function rustTrim(value: string): string {
-  let start = 0;
-  let end = value.length;
-  while (start < end && isRustWhitespace(value.charCodeAt(start))) {
-    start += 1;
-  }
-  while (end > start && isRustWhitespace(value.charCodeAt(end - 1))) {
-    end -= 1;
-  }
-  return value.slice(start, end);
 }
 
 /** Rust `str::eq_ignore_ascii_case`：只折叠 A-Z，不做 Unicode 大小写转换。 */

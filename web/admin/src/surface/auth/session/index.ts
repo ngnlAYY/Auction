@@ -231,7 +231,7 @@ export interface View {
 }
 
 /** 初始阶段为启动中；其余字段按 Rust `Default` 清空。 */
-export function initialPhase(): Phase {
+function initialPhase(): Phase {
   return { kind: "starting" };
 }
 

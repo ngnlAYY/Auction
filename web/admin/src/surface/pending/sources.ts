@@ -95,7 +95,7 @@ export function createCommandReload(initial: bigint = 0n): Cell<bigint> {
  * 的接线。每次调用生成独立的存活标记并成为当前的创建绑定；之前取得的快照继续使用
  * 它自己的标记，不会因为同一世代再次登记而恢复存活。
  */
-export function trackCommandReload(reload: Cell<bigint>): void {
+function trackCommandReload(reload: Cell<bigint>): void {
   // 既有 Cell 也可能带着调用方写入的越界值；与工厂一样在接线入口拒绝。
   assertGeneration(reload.peek());
   lifetimeFor(reload).creation = createLifetimeToken();

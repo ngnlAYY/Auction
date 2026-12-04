@@ -211,10 +211,10 @@ mod tests {
     use super::{
         IMF_FIXDATE, serve, serve_admin_asset, serve_admin_setup_asset, serve_public_asset,
     };
-    use crate::{
-        AdminApiState, PublicApiState, WebScriptPolicy, admin_router_with_web_script_policy,
-        public_router_with_web_script_policy,
+    use crate::server::{
+        admin_router_with_web_script_policy, public_router_with_web_script_policy,
     };
+    use crate::{AdminApiState, PublicApiState, WebScriptPolicy};
 
     #[derive(rust_embed::Embed)]
     #[folder = "tests/assets-fixture"]

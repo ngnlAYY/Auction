@@ -1,4 +1,4 @@
-//! Public 语言目录与启动入口；路由表见子模块 `route`，页面外壳见 `shell` 模块。
+// Public 语言目录与启动入口；路由表见子模块 `route`，页面外壳见 `shell` 模块。
 
 import {
   type ThemeState,
@@ -32,8 +32,6 @@ import {
 import { PublicShell } from "../shell";
 import { PUBLIC_LOCALE_CATALOG } from "./locale-catalog";
 import { PUBLIC_ROUTES } from "./route";
-
-export { PUBLIC_LOCALE_CATALOG } from "./locale-catalog";
 
 export function App(): JSX.Element {
   // 两个首次地址快照都只在 Router 首次渲染的规范化窗口有效。

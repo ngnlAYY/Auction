@@ -25,7 +25,7 @@ export function sortDirectionAsQueryValue(direction: SortDirection): "desc" | nu
 }
 
 /** 点击已排序列时切换方向。 */
-export function sortDirectionToggled(direction: SortDirection): SortDirection {
+function sortDirectionToggled(direction: SortDirection): SortDirection {
   return direction === "asc" ? "desc" : "asc";
 }
 
@@ -40,7 +40,7 @@ function sortDirectionArrow(direction: SortDirection): "▲" | "▼" {
 }
 
 /** 表头点击后的下一排序状态：同列切换方向，切到另一列时从升序开始。 */
-export function nextSort(
+function nextSort(
   active: string,
   direction: SortDirection,
   column: string,
@@ -49,7 +49,7 @@ export function nextSort(
 }
 
 /** 按排序方向应用比较结果：升序保持、降序反转。配合稳定的 `sort` 保证等值行顺序确定。 */
-export function directed(ordering: number, direction: SortDirection): number {
+function directed(ordering: number, direction: SortDirection): number {
   if (ordering === 0) {
     return 0;
   }

@@ -28,8 +28,8 @@ sub message_line {
     # TypeScript 加载器按 CRLF/LF/CR 分行；U+2028/U+2029 留在行内，而正则的 `.`
     # 不能跨过它们，因此这类行不会被当作消息行。
     return if $line =~ /[\x{2028}\x{2029}]/;
-    return unless $line =~ /^([A-Za-z][A-Za-z0-9_-]*)( *)=( *)(.+)$/;
-    return ($1, $2, $3, $4);
+    return unless $line =~ /^([A-Za-z][A-Za-z0-9_-]*) *= *(.+)$/;
+    return ($1, $2);
 }
 
 sub skip_placeholder_whitespace {

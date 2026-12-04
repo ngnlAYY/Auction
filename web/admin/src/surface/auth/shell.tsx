@@ -327,7 +327,7 @@ function refreshAfterNavigation(
   readinessRefresh.set(saturatingIncrement(readinessRefresh.peek()));
 }
 
-/** Dioxus `Route` 不含查询；查询变化不构成一次导航。 */
+/** 路由匹配结果不含查询参数；查询变化不构成一次导航。 */
 function sameRoute(left: RouteMatch, right: RouteMatch): boolean {
   if (left.kind !== right.kind) {
     return false;

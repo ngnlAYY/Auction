@@ -1,3 +1,5 @@
+// 严格 JSON 解析边界（uniqueKeys 与 numbers=integers）测试。
+
 import { expect, test } from "bun:test";
 import { parseJson } from "./index";
 

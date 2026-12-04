@@ -123,6 +123,16 @@ function hasHiddenAncestor(element: HTMLElement): boolean {
   }
 }
 
+/** 轻量可聚焦判定（用于记录 opener）：不调用 getClientRects / getComputedStyle，避免全局点击强回流。 */
+function isCandidateFocusable(element: HTMLElement): boolean {
+  return (
+    matches(element, FOCUSABLE_SELECTOR) &&
+    !matches(element, ":disabled") &&
+    element.isConnected &&
+    !hasHiddenAncestor(element)
+  );
+}
+
 function isFocusable(element: HTMLElement): boolean {
   if (!matches(element, FOCUSABLE_SELECTOR) || matches(element, ":disabled")) {
     return false;
@@ -182,12 +192,63 @@ interface DialogFocusTrapState {
   previousOverflow: string | null;
 }
 
+/** 检查是否存在可能需要重算模态对话框集合的 DOM 变更；空数组来自测试桩同步驱动，不能跳过。 */
+function mutationsMayAffectDialog(
+  records: readonly MutationRecord[],
+  activeDialog: Element | null,
+): { relevant: boolean; focusNeedsCheck: boolean } {
+  if (records.length === 0) {
+    return { relevant: true, focusNeedsCheck: true };
+  }
+  if (activeDialog === null) {
+    for (const record of records) {
+      if (record.type === "childList" && record.addedNodes.length > 0) {
+        for (let index = 0; index < record.addedNodes.length; index += 1) {
+          if (record.addedNodes[index] instanceof Element) {
+            return { relevant: true, focusNeedsCheck: true };
+          }
+        }
+      }
+    }
+    return { relevant: false, focusNeedsCheck: false };
+  }
+  let insideActive = false;
+  let hasAttributeChange = false;
+  let hasRemoval = false;
+  for (const record of records) {
+    if (record.type === "childList") {
+      for (let index = 0; index < record.addedNodes.length; index += 1) {
+        if (record.addedNodes[index] instanceof Element) {
+          return { relevant: true, focusNeedsCheck: true };
+        }
+      }
+      if (record.removedNodes.length > 0) {
+        hasRemoval = true;
+      }
+    } else if (record.type === "attributes") {
+      hasAttributeChange = true;
+    }
+    const target = record.target;
+    if (
+      target instanceof Node &&
+      (activeDialog.contains(target) || target.contains(activeDialog))
+    ) {
+      insideActive = true;
+    }
+  }
+  if (!insideActive && !hasRemoval) {
+    return { relevant: false, focusNeedsCheck: false };
+  }
+  return { relevant: true, focusNeedsCheck: insideActive || hasRemoval || hasAttributeChange };
+}
+
 /** 同步最内层对话框、背景滚动与关闭后的触发控件恢复。 */
 function synchronizeDialogState(
   document: Document,
   state: DialogFocusTrapState,
   lockBackgroundScroll: boolean,
   fallbackFocusId?: string,
+  focusNeedsCheck = true,
 ): void {
   const nextDialog = topDialog(document);
   const unchanged =
@@ -196,7 +257,7 @@ function synchronizeDialogState(
       nextDialog !== null &&
       state.activeDialog.isSameNode(nextDialog));
   if (unchanged) {
-    if (nextDialog !== null) {
+    if (nextDialog !== null && focusNeedsCheck) {
       const active = document.activeElement;
       const focusStillValid =
         active !== null &&
@@ -297,7 +358,7 @@ export function useDialogFocusTrap(lockBackgroundScroll: boolean, fallbackFocusI
         return;
       }
       const target = event.target;
-      if (target instanceof HTMLElement && isFocusable(target)) {
+      if (target instanceof HTMLElement && isCandidateFocusable(target)) {
         state.opener = target;
       }
     };
@@ -316,9 +377,9 @@ export function useDialogFocusTrap(lockBackgroundScroll: boolean, fallbackFocusI
       } catch {
         return;
       }
-      if (control instanceof HTMLElement && isFocusable(control)) {
+      if (control instanceof HTMLElement && isCandidateFocusable(control)) {
         // 捕获阶段先于打开 dialog，程序化 click 也能保存真实触发控件；
-        // dialog 内关闭按钮不会覆盖该 opener。
+        // dialog 内关闭按钮不会覆盖该 opener；可见性几何校验延后到关闭还焦时执行。
         state.opener = control;
       }
     };
@@ -338,16 +399,22 @@ export function useDialogFocusTrap(lockBackgroundScroll: boolean, fallbackFocusI
         return;
       }
       let first: HTMLElement | null = null;
-      let last: HTMLElement | null = null;
       for (let index = 0; index < controls.length; index += 1) {
         const control = controls.item(index);
-        if (!(control instanceof HTMLElement) || !isFocusable(control)) {
-          continue;
-        }
-        if (first === null) {
+        if (control instanceof HTMLElement && isFocusable(control)) {
           first = control;
+          break;
         }
-        last = control;
+      }
+      let last: HTMLElement | null = null;
+      if (first !== null) {
+        for (let index = controls.length - 1; index >= 0; index -= 1) {
+          const control = controls.item(index);
+          if (control instanceof HTMLElement && isFocusable(control)) {
+            last = control;
+            break;
+          }
+        }
       }
       if (first === null || last === null) {
         // busy 弹窗可能没有任何可 Tab 子控件，焦点必须留在面板而非背景。
@@ -377,8 +444,18 @@ export function useDialogFocusTrap(lockBackgroundScroll: boolean, fallbackFocusI
 
     let observer: MutationObserver | null = null;
     try {
-      observer = new MutationObserver(() => {
-        synchronizeDialogState(documentElement, state, lockBackgroundScroll, fallbackFocusId);
+      observer = new MutationObserver((records) => {
+        const check = mutationsMayAffectDialog(records, state.activeDialog);
+        if (!check.relevant) {
+          return;
+        }
+        synchronizeDialogState(
+          documentElement,
+          state,
+          lockBackgroundScroll,
+          fallbackFocusId,
+          check.focusNeedsCheck,
+        );
       });
     } catch {
       observer = null;

@@ -1,10 +1,9 @@
 //! Admin 邮件入站详情安全投影。
 
-use auction_web_shared::t;
-use auction_web_shared::{AsyncState, AsyncStateKind};
+use auction_web_shared::{AsyncState, AsyncStateKind, format_localized_time, t};
 use dioxus::prelude::*;
 
-use super::super::{admin_world_label, format_admin_time};
+use super::super::admin_world_label;
 use super::deliveries::MailDeliveryNotices;
 use super::labels::{mail_kind_label, mail_status_class, mail_status_label};
 use super::messages::{
@@ -164,9 +163,9 @@ pub(super) fn MailIntakeDetailPanel(
                 dt { {t!("admin-mail-intake-decision")} }
                 dd { "{decision_message}" }
                 dt { {t!("admin-mail-intake-received")} }
-                dd { "{format_admin_time(&detail.received_at)}" }
+                dd { "{format_localized_time(&detail.received_at)}" }
                 dt { {t!("admin-mail-processed")} }
-                dd { "{format_admin_time(&detail.processed_at)}" }
+                dd { "{format_localized_time(&detail.processed_at)}" }
                 dt { {t!("admin-mail-auction-id")} }
                 dd { "{metadata.auction_id}" }
                 dt { {t!("admin-mail-submission-id")} }

@@ -413,10 +413,10 @@ export function RightsPage(): JSX.Element {
                     )
                   }
                 >
-                  <For each={ListingWorldSchema.options}>
+                  <For each={ListingWorldSchema.options} keyed={(option) => option}>
                     {(option) => (
-                      <option value={option}>
-                        {t(option === "main" ? "auction-world-main" : "auction-world-isekai")}
+                      <option value={option()}>
+                        {t(option() === "main" ? "auction-world-main" : "auction-world-isekai")}
                       </option>
                     )}
                   </For>
@@ -455,14 +455,14 @@ export function RightsPage(): JSX.Element {
               </div>
             </Show>
             <div class="public-consignment-account__actions">
-              <For each={current().allowed_actions}>
+              <For each={current().allowed_actions} keyed={(action) => action}>
                 {(action) => (
                   <button
                     type="button"
                     disabled={busy() || claimForView() !== null}
-                    onClick={() => submitClaim(current(), action)}
+                    onClick={() => submitClaim(current(), action())}
                   >
-                    {t(ACTION_KEYS[action])}
+                    {t(ACTION_KEYS[action()])}
                   </button>
                 )}
               </For>

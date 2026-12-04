@@ -88,7 +88,7 @@ export const ADMIN_ROUTES: readonly RouteDefinition[] = [
   { name: "Audit", pattern: "/audit" },
   { name: "Status", pattern: "/status" },
 ];
-// Dioxus 的 `/:..segments` 未匹配路由由共享路由器直接返回 not-found，不重复登记 catch-all。
+// 未匹配路径由共享路由器直接返回 not-found，不在此表重复登记兜底路由。
 
 /** 按路由名取路径；路由表是路径的唯一来源，查不到时立即失败而不是静默回退。 */
 export function adminRoutePattern(name: AdminRouteName): string {

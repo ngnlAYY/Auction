@@ -6,7 +6,7 @@ import { structuralEquals } from "@auction/web-shared/reactive/equality";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, ok, type Result } from "@auction/web-shared/result";
-import { compareText } from "@auction/web-shared/text";
+import { compareText, rustTrim } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -482,37 +482,4 @@ function applyMailFilter(query: QueryState<MailQuery>, update: (next: MailQuery)
   update(next);
   next.page = 1n;
   query.push(next);
-}
-
-/** Rust `str::trim` 的空白集合；JS 的 `trim` 会漏掉 U+0085 等字符，不能替换。 */
-function rustTrim(value: string): string {
-  let start = 0;
-  let end = value.length;
-  while (start < end && isRustWhitespace(value.charCodeAt(start))) {
-    start += 1;
-  }
-  while (end > start && isRustWhitespace(value.charCodeAt(end - 1))) {
-    end -= 1;
-  }
-  return value.slice(start, end);
-}
-
-function isRustWhitespace(code: number): boolean {
-  return (
-    code === 0x09 ||
-    code === 0x0a ||
-    code === 0x0b ||
-    code === 0x0c ||
-    code === 0x0d ||
-    code === 0x20 ||
-    code === 0x85 ||
-    code === 0xa0 ||
-    code === 0x1680 ||
-    (code >= 0x2000 && code <= 0x200a) ||
-    code === 0x2028 ||
-    code === 0x2029 ||
-    code === 0x202f ||
-    code === 0x205f ||
-    code === 0x3000
-  );
 }

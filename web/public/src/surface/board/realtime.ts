@@ -2,7 +2,7 @@
 
 import type { CurrentAuctionItemResponse } from "@auction/contracts/dto/public/catalog/auction";
 import { documentIsVisible, sleepWhileVisible } from "@auction/web-shared/platform/visibility";
-import type { Cell } from "@auction/web-shared/reactive/cell";
+import type { Cell, MutableState } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { unreachable } from "@auction/web-shared/result";
@@ -189,7 +189,7 @@ export function PublicRealtimeOwner(props: {
   readonly target: PublicRealtimeTarget;
   readonly userId: string | null;
   readonly refreshGeneration: Cell<number>;
-  readonly auctionAfter: Cell<readonly [string, number] | null>;
+  readonly auctionAfter: MutableState<readonly [string, number] | null>;
   readonly realtimeState: Cell<LiveConnectionState>;
 }): JSX.Element {
   const pageVisibility = useContext(PageVisibilityContext);

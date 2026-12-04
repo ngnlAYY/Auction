@@ -4,7 +4,7 @@
 
 import { MAX_PUBLIC_BID_AMOUNT } from "@auction/contracts/dto/public/commands";
 import { createCell } from "@auction/web-shared/reactive/cell";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, ok } from "@auction/web-shared/result";
 import { Link } from "@auction/web-shared/router";
@@ -88,8 +88,8 @@ export function CatalogDetailDrawer(props: {
   const priceHistoryOpen = createCell(false);
   const close = () => props.onClose();
 
-  const row = createValueMemo(() => props.input.row);
-  const bid = createValueMemo(() => props.input.bid);
+  const row = createRefMemo(() => props.input.row);
+  const bid = createRefMemo(() => props.input.bid);
   const isPending = createValueMemo(() => row().status === "pending");
   const isLive = createValueMemo(() => row().status === "live");
   const title = createValueMemo(() => row().name);
@@ -405,11 +405,11 @@ function DetailStats(props: { readonly lotId: string }): JSX.Element {
     const snapshot = stats();
     return snapshot !== undefined && !snapshot.ok;
   });
-  const loaded = createValueMemo(() => {
+  const loaded = createRefMemo(() => {
     const snapshot = stats();
     return snapshot?.ok ? snapshot : null;
   });
-  const visibleRows = createValueMemo(() => {
+  const visibleRows = createRefMemo(() => {
     const snapshot = stats();
     if (snapshot === undefined || !snapshot.ok) {
       return [];

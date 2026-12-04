@@ -1,4 +1,4 @@
-//! Public 页面外壳：顶栏、侧栏导航、会话与实时目标的唯一宿主，各页面只消费它提供的上下文。
+// Public 页面外壳：顶栏、侧栏导航、会话与实时目标的唯一宿主，各页面只消费它提供的上下文。
 
 import type { CurrentAuctionItemResponse } from "@auction/contracts/dto/public/catalog/auction";
 import { usePopstateRevision } from "@auction/web-shared/net/query";
@@ -7,7 +7,7 @@ import { useSecondTicker } from "@auction/web-shared/platform/clock";
 import { loadSidebarCollapsed, saveSidebarCollapsed } from "@auction/web-shared/platform/sidebar";
 import { sleep } from "@auction/web-shared/platform/timer";
 import { createPageVisibility, sleepWhileVisible } from "@auction/web-shared/platform/visibility";
-import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
+import { type Cell, createCell, createMutableState } from "@auction/web-shared/reactive/cell";
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
@@ -51,13 +51,7 @@ import {
   publicConnectionMessage,
   publicConnectionStateName,
 } from "../realtime";
-import {
-  CurrentAuctionContext,
-  PageVisibilityContext,
-  PublicReadinessContext,
-  SelectedWorldContext,
-  WorldSwitchContext,
-} from "./contexts";
+import { SelectedWorldContext } from "./contexts";
 import { PublicShellProviders } from "./providers";
 import { createPublicShellSession, routeFocusToken, selectedWorldFromQuery } from "./session";
 import { createPublicTickerLabels } from "./ticker";
@@ -68,13 +62,7 @@ const AUTHORITATIVE_POLL_MILLIS = 60_000;
 /** 实时连接正常时连续跳过的轮数；4 轮跳过加 1 轮刷新，即约每 5 分钟兜底一次。 */
 const LIVE_POLL_SKIPPED_ROUNDS = 4;
 
-export {
-  CurrentAuctionContext,
-  PageVisibilityContext,
-  PublicReadinessContext,
-  SelectedWorldContext,
-  WorldSwitchContext,
-};
+export { SelectedWorldContext };
 
 export function PublicShell(): JSX.Element {
   // 查询 hook 与页面共享同一个位置版本；提供方必须在外壳自身消费之前建立，不能等
@@ -138,8 +126,8 @@ function PublicShellContent(props: { readonly locationGeneration: Cell<number> }
   const manualRefreshError = createCell(false);
   const bidRefresh = createPublicBidRefresh();
   const readinessGeneration = createCell(0);
-  // 游标归整个 Public 外壳；订阅因目标或用户身份变化重启时仍保留已确认位置。
-  const auctionAfter = createCell<readonly [string, number] | null>(null);
+  // 游标归整个 Public 外壳；订阅因目标或用户身份变化重启时仍保留已确认位置，无需响应式分发。
+  const auctionAfter = createMutableState<readonly [string, number] | null>(null);
   const stableRealtimeTarget = createCell<PublicRealtimeTarget>({ kind: "checking" });
   const pageRealtimeTarget: PublicPageRealtimeTarget = createCell(null);
   const realtimeState = createCell<LiveConnectionState>("connecting");

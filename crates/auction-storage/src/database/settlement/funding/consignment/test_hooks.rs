@@ -62,7 +62,7 @@ impl DatabaseStore {
         disposition_id: Uuid,
     ) -> Result<bool, FundingError> {
         let call = (setup_sql, CancelUnpaid { contract_id, disposition_id });
-        run_serializable(self, &call, |tx, (setup, command)| {
+        run_serializable(self, &call, storage, |tx, (setup, command)| {
             Box::pin(async move {
                 run_setup(tx, setup).await?;
                 cancel_unpaid_in_tx(tx, command).await
@@ -78,7 +78,7 @@ impl DatabaseStore {
         block: &OpeningBlock,
     ) -> Result<Uuid, FundingError> {
         let call = (setup_sql, block);
-        run_serializable(self, &call, |tx, (setup, block)| {
+        run_serializable(self, &call, storage, |tx, (setup, block)| {
             Box::pin(async move {
                 run_setup(tx, setup).await?;
                 open_cash_return_block_in_tx(tx, block).await
@@ -111,7 +111,7 @@ impl DatabaseStore {
                 proof_digest,
             },
         );
-        run_serializable(self, &call, |tx, (setup, facts)| {
+        run_serializable(self, &call, storage, |tx, (setup, facts)| {
             Box::pin(async move {
                 run_setup(tx, setup).await?;
                 return_cash_in_tx(tx, facts).await
@@ -137,7 +137,7 @@ impl DatabaseStore {
             conclusion,
             mode,
         };
-        run_serializable(self, &fact, |tx, fact| {
+        run_serializable(self, &fact, storage, |tx, fact| {
             Box::pin(async move {
                 run_setup(tx, "").await?;
                 record_principal_fact_in_tx(tx, fact).await

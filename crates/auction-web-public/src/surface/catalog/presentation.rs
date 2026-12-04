@@ -5,8 +5,7 @@ use std::rc::Rc;
 
 use auction_contracts::{EQUIPMENT_CATEGORY_CODES, MAX_PUBLIC_BID_AMOUNT};
 use auction_time::Timestamp;
-use auction_web_shared::i18n::{current_language, format_localized_time_for_language};
-use auction_web_shared::{t, use_second_tick};
+use auction_web_shared::{t, use_conditional_second_tick};
 use dioxus::prelude::*;
 
 use crate::api::{CatalogRow, estimated_now};
@@ -122,34 +121,25 @@ pub(crate) fn historical_auction_status_label(status: &str) -> String {
     }
 }
 
-pub(crate) fn historical_lots_href(auction_id: &str, world_id: &str) -> String {
+fn historical_href(path: &'static str, auction_id: &str, world_id: &str) -> String {
     let query = PublicBoardQuery {
         world: (world_id != "main").then(|| world_id.to_owned()).into(),
         ..PublicBoardQuery::default()
     };
-    public_href_for_auction("/", query, Some(auction_id.to_owned()))
+    public_href_for_auction(path, query, Some(auction_id.to_owned()))
+}
+
+pub(crate) fn historical_lots_href(auction_id: &str, world_id: &str) -> String {
+    historical_href("/", auction_id, world_id)
 }
 
 pub(crate) fn historical_bid_log_href(auction_id: &str, world_id: &str) -> String {
-    let query = PublicBoardQuery {
-        world: (world_id != "main").then(|| world_id.to_owned()).into(),
-        ..PublicBoardQuery::default()
-    };
-    public_href_for_auction("/bidlog", query, Some(auction_id.to_owned()))
+    historical_href("/bidlog", auction_id, world_id)
 }
 
 /// 已结算场次的履约进度入口：与出价记录入口同一查询口径，带场次与世界（主世界使用缺省 URL）。
 pub(crate) fn historical_fulfillment_href(auction_id: &str, world_id: &str) -> String {
-    let query = PublicBoardQuery {
-        world: (world_id != "main").then(|| world_id.to_owned()).into(),
-        ..PublicBoardQuery::default()
-    };
-    public_href_for_auction("/fulfillment", query, Some(auction_id.to_owned()))
-}
-
-/// 订阅渲染作用域的语言信号，允许在按条件出现的时间字段里使用。
-pub(crate) fn format_auction_time(value: &str) -> String {
-    format_localized_time_for_language(value, &current_language().to_string())
+    historical_href("/fulfillment", auction_id, world_id)
 }
 
 /// 解析 credit 缩写；无后缀或 K 使用整数千，M/B 最多支持三/六位小数，精确到信用网格。
@@ -197,14 +187,21 @@ pub(crate) struct CountdownDisplay {
     pub(crate) empty: bool,
 }
 
-/// 截止文本变化时才重新解析；秒针和语言变化仍即时更新显示，不缓存服务端校时结果。
+/// 截止文本变化时才重新解析；未到期前按秒更新，到期或无效时间后停止订阅共享秒针。
 pub(crate) fn use_countdown_display(ends_at: String) -> CountdownDisplay {
     let end = use_memo(use_reactive((&ends_at,), |(ends_at,)| {
         Timestamp::parse_from_rfc3339(&ends_at).ok()
     }));
-    let tick = use_second_tick();
+    let mut active = use_signal(|| end.peek().is_some_and(|ts| ts > estimated_now()));
+    let tick = use_conditional_second_tick(active.into());
     let _ = tick();
-    countdown_display(end(), estimated_now())
+    let current_end = end();
+    let display = countdown_display(current_end, estimated_now());
+    let next_active = current_end.is_some() && !display.expired;
+    if *active.peek() != next_active {
+        active.set(next_active);
+    }
+    display
 }
 
 fn countdown_display(end: Option<Timestamp>, now: Timestamp) -> CountdownDisplay {

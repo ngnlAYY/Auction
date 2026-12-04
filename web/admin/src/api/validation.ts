@@ -3,7 +3,7 @@
 
 import { JSON_MAX_SAFE_INTEGER } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
-import { utf8ByteLength } from "@auction/web-shared/text";
+import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 
 /** JSON 能无损表达的最大整数；所有从 wire 读取的计数、金额与版本都不得超过它。 */
 export const MAX_JSON_SAFE_INTEGER: number = JSON_MAX_SAFE_INTEGER;
@@ -149,13 +149,6 @@ function isAsciiDigit(code: number): boolean {
 export function validSuccessCode(code: string): boolean {
   return code === "ok" || code === "created" || code === "accepted";
 }
-
-/**
- * 表示可以缺失、但一旦出现就不能是 JSON `null` 的旧 wire 字段。
- * Rust 用包装类型在 serde 解码时区分两者；TS 的同一语义由 `@auction/contracts/wire` 的
- * `optionalField` 在 schema 里表达，解码结果以 `null` 表示缺省。
- */
-export type OptionalField<T> = T | null;
 
 /** 与 `auction_time::Timestamp` 的 UTC 边界一致，供墙上时间文本的取值范围检查使用。 */
 const MIN_TIMESTAMP_SECONDS = -377_705_023_201;
@@ -456,37 +449,4 @@ function daysFromCivil(year: number, month: number, day: number): number {
   const dayOfEra =
     yearOfEra * 365 + Math.floor(yearOfEra / 4) - Math.floor(yearOfEra / 100) + dayOfYear;
   return era * 146_097 + dayOfEra - 719_468;
-}
-
-/** Rust `str::trim` 的空白集合；JS 的 `trim` 与之不同，不能替换。 */
-function rustTrim(value: string): string {
-  let start = 0;
-  let end = value.length;
-  while (start < end && isRustWhitespace(value.charCodeAt(start))) {
-    start += 1;
-  }
-  while (end > start && isRustWhitespace(value.charCodeAt(end - 1))) {
-    end -= 1;
-  }
-  return value.slice(start, end);
-}
-
-function isRustWhitespace(code: number): boolean {
-  return (
-    code === 0x09 ||
-    code === 0x0a ||
-    code === 0x0b ||
-    code === 0x0c ||
-    code === 0x0d ||
-    code === 0x20 ||
-    code === 0x85 ||
-    code === 0xa0 ||
-    code === 0x1680 ||
-    (code >= 0x2000 && code <= 0x200a) ||
-    code === 0x2028 ||
-    code === 0x2029 ||
-    code === 0x202f ||
-    code === 0x205f ||
-    code === 0x3000
-  );
 }

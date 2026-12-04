@@ -1,7 +1,7 @@
 //! 寄售资金存储入口共用的顶层 Serializable 事务循环。
 //!
-//! 只对已确认回滚的序列化冲突以原输入有界重试；提交结果未知时按 `FundingError::Storage`
-//! 交给调用方用原命令 ID 核对（不变量 1、2）。
+//! 只对已确认回滚的序列化冲突以原输入有界重试（不变量 2）；延迟约束在 COMMIT 时失败属于确定回滚，
+//! 可按传入的错误映射分类，其余提交错误按存储失败交由调用方用原命令 ID 核对（不变量 1）。
 
 use std::future::Future;
 use std::pin::Pin;
@@ -21,6 +21,7 @@ pub(super) type TxFuture<'a, T> =
 pub(super) async fn run_serializable<C, T, F>(
     store: &DatabaseStore,
     command: &C,
+    commit_error: fn(sqlx::Error) -> FundingError,
     body: F,
 ) -> Result<T, FundingError>
 where
@@ -31,12 +32,17 @@ where
         auction_observability::DatabaseTransactionOwner::Funding,
         crate::database::SERIALIZABLE_ATTEMPTS,
         |error: &FundingError| matches!(error, FundingError::SerializationConflict),
-        || attempt(store, command, &body),
+        || attempt(store, command, commit_error, &body),
     )
     .await
 }
 
-async fn attempt<C, T, F>(store: &DatabaseStore, command: &C, body: &F) -> Result<T, FundingError>
+async fn attempt<C, T, F>(
+    store: &DatabaseStore,
+    command: &C,
+    commit_error: fn(sqlx::Error) -> FundingError,
+    body: &F,
+) -> Result<T, FundingError>
 where
     F: for<'a, 'c> Fn(&'a mut Transaction<'c, Postgres>, &'a C) -> TxFuture<'a, T>,
 {
@@ -44,7 +50,7 @@ where
         store.pool().begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await.map_err(storage)?;
     match body(&mut tx, command).await {
         Ok(value) => {
-            tx.commit().await.map_err(storage)?;
+            tx.commit().await.map_err(commit_error)?;
             Ok(value)
         }
         Err(error) => {

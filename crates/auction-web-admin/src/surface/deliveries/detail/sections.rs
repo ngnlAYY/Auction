@@ -1,6 +1,6 @@
 //! 投递详情的只读分区：摘要、冻结尝试、Sent 证据、托管、处置与来源义务。
 
-use auction_web_shared::{TableColumns, TruncatedText, t};
+use auction_web_shared::{TableColumns, TruncatedText, format_localized_time, t};
 use dioxus::prelude::*;
 
 use super::super::labels::{delivery_display_type, delivery_status_label};
@@ -9,9 +9,9 @@ use crate::api::{
     DeliveryAttempt, DeliveryCustody, DeliveryDetail, DeliveryDisposition, DeliveryEvidence,
     DeliveryObligation, DeliveryRecovery,
 };
+use crate::surface::admin_world_label;
 use crate::surface::returns::settlement_return_case;
 use crate::surface::router::Route;
-use crate::surface::{admin_world_label, format_admin_time};
 
 #[component]
 pub(super) fn DeliverySummary(detail: DeliveryDetail) -> Element {
@@ -49,15 +49,15 @@ pub(super) fn DeliverySummary(detail: DeliveryDetail) -> Element {
                 dt { {t!("delivery-attempts")} }
                 dd { "{delivery.attempt_count}" }
                 dt { {t!("delivery-detail-created")} }
-                dd { "{format_admin_time(&delivery.created_at)}" }
+                dd { "{format_localized_time(&delivery.created_at)}" }
                 dt { {t!("delivery-detail-updated")} }
-                dd { "{format_admin_time(&delivery.updated_at)}" }
+                dd { "{format_localized_time(&delivery.updated_at)}" }
                 dt { {t!("delivery-detail-claimed")} }
-                dd { "{format_admin_time(&value(delivery.claimed_at.clone()))}" }
+                dd { "{format_localized_time(delivery.claimed_at.as_deref().unwrap_or_default())}" }
                 dt { {t!("delivery-detail-sending")} }
-                dd { "{format_admin_time(&value(delivery.sending_at.clone()))}" }
+                dd { "{format_localized_time(delivery.sending_at.as_deref().unwrap_or_default())}" }
                 dt { {t!("delivery-detail-completed")} }
-                dd { "{format_admin_time(&value(delivery.completed_at.clone()))}" }
+                dd { "{format_localized_time(delivery.completed_at.as_deref().unwrap_or_default())}" }
                 dt { {t!("delivery-external-reference")} }
                 dd { TruncatedText { value: value(delivery.external_reference.clone()), portal: true } }
                 dt { {t!("delivery-failure-code")} }
@@ -114,7 +114,7 @@ pub(super) fn AttemptSection(attempts: Vec<DeliveryAttempt>) -> Element {
                                             {t!("delivery-detail-attempt-take")}
                                         }
                                     }
-                                    td { "{format_admin_time(&attempt.sending_at)}" }
+                                    td { "{format_localized_time(&attempt.sending_at)}" }
                                     td { "{attempt.fencing_version}" }
                                     td { "{admin_world_label(&attempt.world_id)}" }
                                     td {
@@ -181,10 +181,10 @@ pub(super) fn EvidenceSection(evidence: Vec<DeliveryEvidence>) -> Element {
                                     td { "{evidence_kind_label(&item.kind)}" }
                                     td { TruncatedText { value: item.reference.clone(), portal: true } }
                                     td {
-                                        "{format_admin_time(&item.observed_at.clone().unwrap_or_default())}"
-                                        if let Some(sent_at) = item.sent_at.clone() {
+                                        "{format_localized_time(item.observed_at.as_deref().unwrap_or_default())}"
+                                        if let Some(sent_at) = item.sent_at.as_deref() {
                                             div { class: "admin-delivery-detail__sub",
-                                                "{format_admin_time(&sent_at)}"
+                                                "{format_localized_time(sent_at)}"
                                             }
                                         }
                                     }
@@ -220,7 +220,7 @@ pub(super) fn EvidenceSection(evidence: Vec<DeliveryEvidence>) -> Element {
 #[component]
 pub(super) fn CustodySection(custody: DeliveryCustody) -> Element {
     let observed = match &custody.observed_at {
-        Some(value) => format_admin_time(value),
+        Some(value) => format_localized_time(value),
         None => t!("delivery-detail-custody-unobserved"),
     };
     let collected = match custody.collected {
@@ -291,7 +291,7 @@ pub(super) fn DispositionSection(dispositions: Vec<DeliveryDisposition>) -> Elem
                             for item in dispositions {
                                 tr { key: "{item.command_id}",
                                     td { "{disposition_kind_label(&item.kind)}" }
-                                    td { "{format_admin_time(&item.occurred_at)}" }
+                                    td { "{format_localized_time(&item.occurred_at)}" }
                                     td { TruncatedText { value: item.command_id.clone(), portal: true } }
                                     td { "{disposition_status(&item)}" }
                                     td {
@@ -366,7 +366,7 @@ pub(super) fn ObligationSection(
                     dt { {t!("delivery-detail-recovery-resolution")} }
                     dd { "{recovery.resolution.clone().unwrap_or_else(|| t!(\"value-empty\"))}" }
                     dt { {t!("delivery-detail-recovery-deadline")} }
-                    dd { "{format_admin_time(&recovery.payment_deadline_at)}" }
+                    dd { "{format_localized_time(&recovery.payment_deadline_at)}" }
                     dt { {t!("delivery-detail-recovery-payment-obligation")} }
                     dd { TruncatedText { value: recovery.payment_obligation_id.clone(), portal: true } }
                     dt { {t!("delivery-detail-recovery-blocking")} }

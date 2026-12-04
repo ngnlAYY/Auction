@@ -57,7 +57,7 @@ for my $file (@ARGV) {
             fail($file, $line_number, '属性（.attr =）');
             next;
         }
-        my ($key, $before, $after, $body) = message_line($line);
+        my ($key, $body) = message_line($line);
         if (defined $key) {
             # 加载器用 `body.trim().length === 0` 判空，而 JS 的 trim 把 U+FEFF 也算空白；
             # 只按 Perl 的 \s 判断会让“正文只有 U+FEFF”在这里通过、在加载器处整份拒绝。

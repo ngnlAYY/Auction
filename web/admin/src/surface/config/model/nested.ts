@@ -3,8 +3,7 @@
 import type { EquipmentTaxonomyDto } from "@auction/contracts/dto/admin/equipment";
 import type { AdminJsonValue } from "@auction/contracts/dto/admin/rules";
 import { err, ok, type Result } from "@auction/web-shared/result";
-
-import { trimRustWhitespace } from "../../../api/session-time";
+import { rustTrim } from "@auction/web-shared/text";
 
 type JsonObject = Readonly<Record<string, AdminJsonValue>>;
 
@@ -193,12 +192,12 @@ export function legacyMaterialSelection(
 /** 把按行文本转成提交值：逐行 `str::lines`、去首尾空白并丢弃空行。 */
 export function lines(value: string): AdminJsonValue[] {
   return rustLines(value)
-    .map(trimRustWhitespace)
+    .map(rustTrim)
     .filter((line) => line !== "");
 }
 
 /** Rust `str::lines`：按 `\n` 分行，`\r\n` 去掉行尾 `\r`，末尾换行不产生空行。 */
-function rustLines(value: string): string[] {
+export function rustLines(value: string): string[] {
   const result: string[] = [];
   let start = 0;
   for (let index = 0; index < value.length; index += 1) {
@@ -218,7 +217,7 @@ function rustLines(value: string): string[] {
   return result;
 }
 
-function objectString(object: JsonObject, key: string): string | null {
+export function objectString(object: JsonObject, key: string): string | null {
   if (!Object.hasOwn(object, key)) {
     return null;
   }

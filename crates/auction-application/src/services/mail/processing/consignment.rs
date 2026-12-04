@@ -234,14 +234,6 @@ fn is_system_rts_message(message: &MailMessage) -> bool {
         && message.subject.get(..6).is_some_and(|prefix| prefix.eq_ignore_ascii_case("[RTS] "))
 }
 
-/// 集成入口的候选判定：普通 `consign` 或疑似系统 RTS。
-///
-/// 可识别的旧退款仍由 `process_message` 的系统退件分支先行处理；本函数只用于决定是否
-/// 调用寄售分类器，不替代分类器内部的旧拍卖与旧 owner 检查。
-pub fn is_consignment_candidate(message: &MailMessage) -> bool {
-    is_consign_subject(&message.subject) || is_system_rts_message(message)
-}
-
 #[cfg(test)]
 mod tests {
     use std::future::Future;
@@ -262,7 +254,7 @@ mod tests {
 
     use super::{
         ConsignmentMailInput, ConsignmentMailOutcome, ConsignmentMailService,
-        ConsignmentNotApplicable, is_consignment_candidate,
+        ConsignmentNotApplicable,
     };
     use crate::ports::consignment::deposit::test_support::FakeDepositStore;
     use crate::ports::consignment::{EnvelopeReceipt, ReceiptDisposition};
@@ -731,35 +723,6 @@ mod tests {
             assert_eq!(fake.counters().permits_issued, 0);
             assert_eq!(fake.counters().posts_recorded, 0);
         }
-    }
-
-    #[test]
-    fn candidate_filter_accepts_consign_and_mooglemail_rts_only() {
-        let world = SettlementWorld::Main;
-        for subject in ["consign", "Consign", "CONSIGN", "cOnSiGn"] {
-            assert!(
-                is_consignment_candidate(&message(world, subject, "Seller")),
-                "寄售主题应成为候选：{subject}"
-            );
-        }
-        for subject in ["[RTS] Auction buyer refund [x]", "[rts] auction buyer refund [x]"] {
-            assert!(
-                is_consignment_candidate(&message(world, subject, "MoogleMail")),
-                "系统 RTS 应成为候选：{subject}"
-            );
-        }
-        assert!(
-            !is_consignment_candidate(&message(world, "[RTS] Auction buyer refund [x]", "Seller")),
-            "非系统发件人的 RTS 前缀不是寄售候选"
-        );
-        assert!(
-            !is_consignment_candidate(&message(world, "auction", "MoogleMail")),
-            "普通旧拍卖邮件不是寄售候选"
-        );
-        assert!(
-            !is_consignment_candidate(&message(world, "hello", "Seller")),
-            "普通邮件不是寄售候选"
-        );
     }
 
     #[test]

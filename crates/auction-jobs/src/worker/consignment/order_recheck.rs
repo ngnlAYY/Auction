@@ -9,6 +9,7 @@
 //!
 //! 日志只记错误码，不含收件人、主题或装备。
 
+use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,13 +21,11 @@ use auction_application::core::Clock;
 use auction_domain::consignment::dispatch::{AttemptKey, EvidenceCategory};
 use auction_observability::WorkerResult;
 use tokio::sync::{Notify, watch};
-use tokio::time::Instant;
 
 use super::dispatch::SentObservation;
+use crate::worker::loop_control::{LoopWait, run_wake_loop};
 
 const IDLE_POLL: Duration = Duration::from_secs(30);
-const BACKOFF_INITIAL: Duration = Duration::from_secs(1);
-const BACKOFF_MAXIMUM: Duration = Duration::from_secs(30);
 
 /// 按原 attempt 只读查 Sent 的端口；实现方不得写入远端。
 pub trait DispatchSentReader: Send + Sync {
@@ -124,78 +123,31 @@ impl OrderRecheckRuntime {
 /// 运行复核消费端，直到 drain 或 owner 离开。
 pub async fn run(
     runtime: Arc<OrderRecheckRuntime>,
-    mut drain: watch::Receiver<bool>,
+    drain: watch::Receiver<bool>,
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
-    let mut backoff = BACKOFF_INITIAL;
-    while !stopped(&drain) {
-        if (runtime.paused)() {
-            if wait_for_wake(&mut drain, runtime.wakeup.as_ref(), IDLE_POLL).await {
-                return;
-            }
-            continue;
-        }
-        let started_at = Instant::now();
-        let result = runtime.run_once().await;
-        // 租约丢失表示本轮领取与 Sent 复核已做但结果被丢弃；必须计入错误观测，
-        // 不能与完成同报成功而掩盖租约抖动。
-        let observed =
-            if result.as_ref().is_ok_and(|round| !matches!(round, RecheckRound::LeaseLost)) {
-                WorkerResult::Success
-            } else {
-                WorkerResult::Error
+    run_wake_loop(
+        drain,
+        runtime.wakeup.as_ref(),
+        IDLE_POLL,
+        Some(runtime.paused.as_ref()),
+        &observe,
+        || async {
+            let outcome = match runtime.run_once().await {
+                Ok(RecheckRound::Completed(_)) => (WorkerResult::Success, LoopWait::Immediate),
+                // 租约丢失表示本轮领取与 Sent 复核已做但结果被丢弃，必须计入错误观测；
+                // 但工作已被领取且新一轮通常会立即拿到后继工作，不能按空闲等待 30 秒。
+                Ok(RecheckRound::LeaseLost) => (WorkerResult::Error, LoopWait::Immediate),
+                Ok(RecheckRound::Idle) => (WorkerResult::Success, LoopWait::Idle),
+                Err(error) => {
+                    tracing::warn!(code = error_code(error), "订单复核一轮未确认完成");
+                    (WorkerResult::Error, LoopWait::Backoff)
+                }
             };
-        observe(observed, started_at.elapsed());
-        if stopped(&drain) {
-            return;
-        }
-        match result {
-            // 租约丢失说明工作已被领取、只是完成未确认；新一轮领取通常会立即拿到后继工作，
-            // 不能按空闲等待 30 秒，否则会白白推迟其他 worker 或本 worker 的再领取。
-            Ok(RecheckRound::Completed(_) | RecheckRound::LeaseLost) => {
-                backoff = BACKOFF_INITIAL;
-                tokio::task::yield_now().await;
-            }
-            Ok(RecheckRound::Idle) => {
-                backoff = BACKOFF_INITIAL;
-                if wait_for_wake(&mut drain, runtime.wakeup.as_ref(), IDLE_POLL).await {
-                    return;
-                }
-            }
-            Err(error) => {
-                tracing::warn!(code = error_code(error), "订单复核一轮未确认完成");
-                if wait_for_backoff(&mut drain, backoff).await {
-                    return;
-                }
-                backoff = backoff.saturating_mul(2).min(BACKOFF_MAXIMUM);
-            }
-        }
-    }
-}
-
-fn stopped(drain: &watch::Receiver<bool>) -> bool {
-    *drain.borrow() || drain.has_changed().is_err()
-}
-
-async fn wait_for_wake(
-    drain: &mut watch::Receiver<bool>,
-    wakeup: &Notify,
-    delay: Duration,
-) -> bool {
-    tokio::select! {
-        biased;
-        changed = drain.changed() => changed.is_err() || *drain.borrow(),
-        () = wakeup.notified() => false,
-        () = tokio::time::sleep(delay) => false,
-    }
-}
-
-async fn wait_for_backoff(drain: &mut watch::Receiver<bool>, delay: Duration) -> bool {
-    tokio::select! {
-        biased;
-        changed = drain.changed() => changed.is_err() || *drain.borrow(),
-        () = tokio::time::sleep(delay) => false,
-    }
+            ControlFlow::Continue(outcome)
+        },
+    )
+    .await;
 }
 
 fn error_code(error: ConsignmentError) -> &'static str {

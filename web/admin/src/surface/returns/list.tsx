@@ -12,6 +12,7 @@ import type { QueryState } from "@auction/web-shared/net/query";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { Link, useRouter } from "@auction/web-shared/router";
+import { rustTrim } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
@@ -21,7 +22,6 @@ import type { JSX } from "@solidjs/web";
 import { For, Match, Show, Switch } from "solid-js";
 
 import { fetchSettlementReturns } from "../../api/returns";
-import { trimRustWhitespace } from "../../api/session-time";
 import { useAdminSessionHost } from "../auth/shell";
 import { AdminPager, useAdminPage, useAdminPagination } from "../pagination";
 import { PendingCommandsContext } from "../pending";
@@ -55,7 +55,7 @@ export function page(): JSX.Element {
   const router = useRouter();
   const openLookup = (event: SubmitEvent): void => {
     event.preventDefault();
-    const target = trimRustWhitespace(lookup());
+    const target = rustTrim(lookup());
     if (!validUuid(target)) {
       lookupInvalid.set(true);
       return;

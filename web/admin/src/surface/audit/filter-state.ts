@@ -36,7 +36,7 @@ export type AuditField =
   | "to";
 
 /** 审计表单与地址栏共用的字段顺序。 */
-export const AUDIT_FIELDS = [
+const AUDIT_FIELDS = [
   "actor",
   "entity",
   "action",

@@ -60,11 +60,24 @@ export function structuralEquals(left: unknown, right: unknown): boolean {
   }
   const leftRecord = left as Record<string, unknown>;
   const rightRecord = right as Record<string, unknown>;
-  const leftKeys = Object.keys(leftRecord);
-  if (leftKeys.length !== Object.keys(rightRecord).length) {
-    return false;
+  let leftCount = 0;
+  for (const key in leftRecord) {
+    if (!Object.hasOwn(leftRecord, key)) {
+      continue;
+    }
+    if (!Object.hasOwn(rightRecord, key) || !structuralEquals(leftRecord[key], rightRecord[key])) {
+      return false;
+    }
+    leftCount += 1;
   }
-  return leftKeys.every(
-    (key) => Object.hasOwn(rightRecord, key) && structuralEquals(leftRecord[key], rightRecord[key]),
-  );
+  let rightCount = 0;
+  for (const key in rightRecord) {
+    if (Object.hasOwn(rightRecord, key)) {
+      rightCount += 1;
+      if (rightCount > leftCount) {
+        return false;
+      }
+    }
+  }
+  return leftCount === rightCount;
 }

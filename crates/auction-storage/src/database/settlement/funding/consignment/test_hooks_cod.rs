@@ -8,8 +8,8 @@ use uuid::Uuid;
 
 use super::certify_cod::certify_cod;
 use super::opening_slice::{register_opening_attribution, rule};
-use super::receipt::{RemotePayment, insert_receipt, receipt_key_id};
-use super::serializable::run_serializable;
+use super::receipt::{RemotePayment, funding_sql_error, insert_receipt, receipt_key_id};
+use super::transaction::run_serializable;
 use crate::DatabaseStore;
 use crate::database::settlement::funding::ledger::source;
 use crate::database::settlement::funding::lock_funding_worlds;
@@ -34,7 +34,7 @@ impl DatabaseStore {
     /// PG 测试入口：在一个事务内为命令建立零额付款 source 并写收据；命令的 Sent MID 若没有对应绑定，
     /// 寄售收据的 INSERT…SELECT 零行，必须失败关闭并连同通用收据一起回滚。
     pub async fn test_insert_receipt(&self, command: CertifyCod) -> Result<(), FundingError> {
-        run_serializable(self, &command, |tx, command| {
+        run_serializable(self, &command, funding_sql_error, |tx, command| {
             Box::pin(async move {
                 lock_funding_worlds(tx).await?;
                 let split = CodReceiptSplit::new(command.gross, command.gross).map_err(rule)?;

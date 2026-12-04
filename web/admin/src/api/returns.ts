@@ -36,6 +36,7 @@ import {
 } from "@auction/contracts/dto/admin/returns";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
+import { isResponseOk } from "@auction/web-shared/net/transport";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
@@ -152,7 +153,7 @@ export async function fetchSettlementReturns(
     return err(response.error);
   }
   const received = response.value;
-  if (!responseOk(received)) {
+  if (!isResponseOk(received.status)) {
     return err(await responseError(received, signal, host));
   }
   const parsed = received.json(ADMIN_SETTLEMENT_RETURN_LIST_FIELD_POLICY);
@@ -186,7 +187,7 @@ export async function fetchSettlementReturn(
     return err(response.error);
   }
   const received = response.value;
-  if (!responseOk(received)) {
+  if (!isResponseOk(received.status)) {
     return err(await responseError(received, signal, host));
   }
   const parsed = received.json(ADMIN_SETTLEMENT_RETURN_DETAIL_FIELD_POLICY);
@@ -579,9 +580,4 @@ function inClosedSet(values: readonly string[], value: string): boolean {
 /** `serde_json::Value::is_object`：普通对象，不是 `null` 或数组。 */
 function isJsonObject(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** gloo 的 `Response::ok`：状态码 200 到 299。 */
-function responseOk(response: { readonly status: number }): boolean {
-  return response.status >= 200 && response.status <= 299;
 }

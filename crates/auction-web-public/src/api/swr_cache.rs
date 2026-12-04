@@ -40,10 +40,9 @@ pub(crate) const LIVE_TTL_MILLIS: u64 = 60_000;
 /// 目录视图的缓存有效期：拍卖列表、价格历史、历史场次与履约进度；变化频率低，失效仍由事件
 /// 与外壳轮询触发。
 pub(crate) const CATALOG_TTL_MILLIS: u64 = 15_000;
-/// Retry-After windows are independent of response bodies; keep their thread-local index bounded too.
+/// Retry-After 限流窗口独立于响应正文，同样限制其线程内索引的条目上限。
 const MAX_RETRY_AFTER_ENTRIES: usize = 128;
 
-/// Single-thread cache entry limit.
 const MAX_ENTRIES: usize = 128;
 
 /// 单次缓存读取的请求结果分类；由调用方的 fetch 闭包在完整校验后构造。
@@ -205,15 +204,31 @@ thread_local! {
     static STORE: RefCell<Store> = RefCell::new(Store::default());
 }
 
+#[cfg(test)]
 struct CachedEntry<T> {
     value: T,
     etag: Option<String>,
     stored_at_millis: u64,
     /// 条目在当前修订号下写入或确认；失效后为 false。
     current: bool,
-    /// 条目写入或最近一次确认时的修订号；能否作为暂时性失败的回退值见 [`fallback_allowed`]。
+}
+
+struct RawCachedEntry {
+    etag: Option<String>,
+    stored_at_millis: u64,
+    current: bool,
     revision: u64,
     snapshot: Rc<dyn Any>,
+}
+
+impl RawCachedEntry {
+    fn is_fresh(&self, ttl_millis: u64, now: impl FnOnce() -> u64) -> bool {
+        self.current && now().saturating_sub(self.stored_at_millis) < ttl_millis
+    }
+
+    fn clone_value<T: Clone + 'static>(&self) -> Option<T> {
+        self.snapshot.downcast_ref::<T>().cloned()
+    }
 }
 
 /// 判断完整 URL 是否属于允许缓存的公开只读 GET。
@@ -319,18 +334,23 @@ where
             FetchOutcome::NotModified => unreachable!("未提供 ETag 的读取不应返回 304"),
         });
     }
-    let fresh = |entry: &CachedEntry<T>| {
-        entry.current && now_millis().saturating_sub(entry.stored_at_millis) < ttl_millis
-    };
     // 命令失效与驱逐都会解除旧请求的登记，后发的权威重读可直接发起请求。
     while let Some(pending) = pending_for(url) {
         WaitPending(pending).await;
-        if let Some(entry) = lookup::<T>(url).filter(fresh) {
-            return Some(Ok(current(entry.value)));
+        if let Some(entry) =
+            lookup_raw::<T>(url).filter(|entry| entry.is_fresh(ttl_millis, &now_millis))
+            && let Some(value) = entry.clone_value::<T>()
+        {
+            return Some(Ok(current(value)));
         }
     }
-    let entry = match lookup::<T>(url) {
-        Some(entry) if fresh(&entry) => return Some(Ok(current(entry.value))),
+    let entry = match lookup_raw::<T>(url) {
+        Some(entry) if entry.is_fresh(ttl_millis, &now_millis) => {
+            if let Some(value) = entry.clone_value::<T>() {
+                return Some(Ok(current(value)));
+            }
+            None
+        }
         entry => entry,
     };
     // 取得发送权时可能已隐藏或取消。此时不得建立在途登记或改变缓存与回退资格。
@@ -338,7 +358,7 @@ where
     let request = PendingGuard::register(url);
     let revision = current_revision();
     if let Some(entry) = entry {
-        // 过期与已被失效的条目同样带旧 ETag 再验证：正文未变时 304 直接复用，不重传整页。
+        // 过期与已被失效的条目同样带旧 ETag 再验证：正文未变时 304 直接复用，不重传整页或预克隆。
         return Some(match fetch(entry.etag.clone()).await {
             FetchOutcome::Changed { value, etag } => {
                 store(&request, &value, etag, now_millis(), revision);
@@ -348,15 +368,20 @@ where
                 // 304 表示正文在本次请求时仍未变：期间没有再发生失效时，前移写入时间并标回
                 // 当前修订号。
                 touch(&request, now_millis(), revision);
-                Ok(current(entry.value))
+                let Some(value) = entry.clone_value::<T>() else {
+                    unreachable!("304 复用已验证类型条目失败");
+                };
+                Ok(current(value))
             }
             // 传输失败或服务端暂时拒绝时，旧值仍是最近一次已验证投影：继续展示并标明是回退及其
             // 确认时刻，由调用方决定是否稍后再读或提示；不刷新写入时间，也不把条目标回新鲜。
             // 响应期间可能收到命令结果或 404/410，回退资格按完成时的登记和下限判定。
             FetchOutcome::Transport(error) | FetchOutcome::Busy(error) => {
-                if fallback_allowed(&request, entry.revision) {
+                if fallback_allowed(&request, entry.revision)
+                    && let Some(value) = entry.clone_value::<T>()
+                {
                     Ok(CacheRead {
-                        value: entry.value,
+                        value,
                         fallback: Some(StaleFallback {
                             stored_at_millis: entry.stored_at_millis,
                             revision: entry.revision,
@@ -465,19 +490,29 @@ fn fallback_allowed(request: &PendingGuard, revision: u64) -> bool {
     })
 }
 
-fn lookup<T: Clone + 'static>(url: &str) -> Option<CachedEntry<T>> {
+fn lookup_raw<T: 'static>(url: &str) -> Option<RawCachedEntry> {
     STORE.with(|store| {
         let store = store.borrow();
         let entry = store.entries.get(url)?;
-        let value = entry.value.downcast_ref::<T>()?.clone();
-        Some(CachedEntry {
-            value,
+        entry.value.is::<T>().then(|| RawCachedEntry {
             etag: entry.etag.clone(),
             stored_at_millis: entry.stored_at_millis,
             current: entry.revision == store.revision,
             revision: entry.revision,
             snapshot: entry.value.clone(),
         })
+    })
+}
+
+#[cfg(test)]
+fn lookup<T: Clone + 'static>(url: &str) -> Option<CachedEntry<T>> {
+    let entry = lookup_raw::<T>(url)?;
+    let value = entry.clone_value::<T>()?;
+    Some(CachedEntry {
+        value,
+        etag: entry.etag,
+        stored_at_millis: entry.stored_at_millis,
+        current: entry.current,
     })
 }
 

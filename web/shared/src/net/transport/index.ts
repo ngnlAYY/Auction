@@ -70,6 +70,8 @@ export type TransportRequestBuilder = (
   signal: AbortSignal,
 ) => Result<TransportRequest, TransportError>;
 
+const UTF8_DECODER = new TextDecoder();
+
 /** 构造响应对象；正文字节已经完整读入，后续解码不再等网络。 */
 function transportResponse(
   status: number,
@@ -83,13 +85,13 @@ function transportResponse(
     headers,
     body,
     text() {
-      return body === null ? "" : new TextDecoder().decode(body);
+      return body === null ? "" : UTF8_DECODER.decode(body);
     },
     json(policy) {
       if (body === null) {
         return err({ kind: "decode" });
       }
-      const decoded = parseJson(new TextDecoder().decode(body), policy);
+      const decoded = parseJson(UTF8_DECODER.decode(body), policy);
       return decoded.ok ? decoded : err({ kind: "decode" });
     },
   };
@@ -127,12 +129,9 @@ export function sendGetObserved(
   return sendRequestObserved(() => ok({ url, init: { method: "GET" } }), observe, signal);
 }
 
-/** 在共享超时上限内完整读取响应头与正文；调用方信号中止时终止 fetch。 */
-export function sendRequest(
-  build: TransportRequestBuilder,
-  signal?: AbortSignal,
-): Promise<Result<TransportResponse, TransportError>> {
-  return sendRequestWithTimeout(build, DEFAULT_REQUEST_TIMEOUT_MILLIS, signal);
+/** HTTP 状态码是否处于 2xx 成功区间。 */
+export function isResponseOk(status: number): boolean {
+  return status >= 200 && status <= 299;
 }
 
 /** 为单次请求显式指定预算；复用相同的正文读取、取消和错误边界，不添加自动重试。 */

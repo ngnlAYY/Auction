@@ -8,7 +8,9 @@ use dioxus::prelude::*;
 use dioxus_i18n::prelude::*;
 use unic_langid::{LanguageIdentifier, langid};
 
+mod time_format;
 mod translation;
+pub use time_format::format_localized_time_for_language;
 pub use translation::translate_without_args;
 
 /// 按旧版 i18next 约定翻译消息，不保留 Fluent 自动添加的双向文本隔离外框。
@@ -80,99 +82,8 @@ pub fn without_fluent_isolation(mut value: String) -> String {
     value
 }
 
-/// 按显式语言把 RFC3339 时间显示为 Asia/Shanghai 时间，不读取 DOM 或依赖语言同步 effect。
-/// 浏览器复用最近语言的 `Intl.DateTimeFormat`；非 WASM 构建保留同一目标时区的兜底格式。
-pub fn format_localized_time_for_language(value: &str, _language: &str) -> String {
-    if value.is_empty() {
-        return "—".to_owned();
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    {
-        let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_str(value));
-        if date.get_time().is_finite() {
-            let formatter = time_formatter(_language);
-            if let Ok(formatted) =
-                formatter.format().call1(&wasm_bindgen::JsValue::NULL, date.as_ref())
-                && let Some(formatted) = formatted.as_string()
-            {
-                return formatted;
-            }
-        }
-    }
-
-    value
-        .parse::<auction_time::Timestamp>()
-        .ok()
-        .and_then(shanghai_fallback_text)
-        .unwrap_or_else(|| "—".to_owned())
-}
-
-/// 兜底格式 `DD Mon YYYY, HH:MM:SS`：Asia/Shanghai 全年固定 UTC+8，平移八小时后直接取 UTC 字段。
-fn shanghai_fallback_text(instant: auction_time::Timestamp) -> Option<String> {
-    const MONTHS: [&str; 12] =
-        ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    let local = instant.checked_add_signed(auction_time::Duration::hours(8))?.to_utc_datetime();
-    let month = MONTHS.get(usize::from(local.month().unsigned_abs()).checked_sub(1)?)?;
-    Some(format!(
-        "{:02} {month} {:04}, {:02}:{:02}:{:02}",
-        local.day(),
-        local.year(),
-        local.hour(),
-        local.minute(),
-        local.second()
-    ))
-}
-
-#[cfg(target_arch = "wasm32")]
-thread_local! {
-    // 两端同一渲染树使用一种语言；单槽缓存避免逐时间单元格构造 Intl，也不随语言输入无限增长。
-    static TIME_FORMATTER: std::cell::RefCell<Option<(String, js_sys::Intl::DateTimeFormat)>> =
-        const { std::cell::RefCell::new(None) };
-}
-
-#[cfg(target_arch = "wasm32")]
-fn time_formatter(language: &str) -> js_sys::Intl::DateTimeFormat {
-    TIME_FORMATTER.with_borrow_mut(|cached| {
-        if let Some((cached_language, formatter)) = cached.as_ref()
-            && cached_language == language
-        {
-            return formatter.clone();
-        }
-        let locales = js_sys::Array::of1(&wasm_bindgen::JsValue::from_str(language));
-        let options = js_sys::Object::new();
-        for (name, option) in [
-            ("day", "numeric"),
-            ("hour", "2-digit"),
-            ("minute", "2-digit"),
-            ("month", "short"),
-            ("second", "2-digit"),
-            ("year", "numeric"),
-        ] {
-            let _ = js_sys::Reflect::set(
-                &options,
-                &wasm_bindgen::JsValue::from_str(name),
-                &wasm_bindgen::JsValue::from_str(option),
-            );
-        }
-        let _ = js_sys::Reflect::set(
-            &options,
-            &wasm_bindgen::JsValue::from_str("hour12"),
-            &wasm_bindgen::JsValue::FALSE,
-        );
-        let _ = js_sys::Reflect::set(
-            &options,
-            &wasm_bindgen::JsValue::from_str("timeZone"),
-            &wasm_bindgen::JsValue::from_str("Asia/Shanghai"),
-        );
-        let formatter = js_sys::Intl::DateTimeFormat::new(&locales, &options);
-        *cached = Some((language.to_owned(), formatter.clone()));
-        formatter
-    })
-}
-
 /// 已发布的语言偏好存储键；用户浏览器里已保存的偏好依赖该键，不得重命名。
-pub const LANGUAGE_STORAGE_KEY: &str = "hv.lang";
+const LANGUAGE_STORAGE_KEY: &str = "hv.lang";
 
 /// 一个受支持的界面语言。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -193,7 +104,7 @@ pub const SUPPORTED_LOCALES: &[SupportedLocale] = &[
 ];
 
 /// 解析语言标记；只接受 `SUPPORTED_LOCALES` 中的取值，否则返回 `None` 由调用方回退。
-pub fn parse_supported(code: &str) -> Option<LanguageIdentifier> {
+fn parse_supported(code: &str) -> Option<LanguageIdentifier> {
     if !SUPPORTED_LOCALES.iter().any(|locale| locale.code == code) {
         return None;
     }
@@ -202,14 +113,14 @@ pub fn parse_supported(code: &str) -> Option<LanguageIdentifier> {
 }
 
 /// 读取浏览器已保存的语言偏好；存储不可用时返回 `None` 而不是让界面崩溃。
-pub fn stored_language() -> Option<LanguageIdentifier> {
+fn stored_language() -> Option<LanguageIdentifier> {
     let stored = crate::storage::get_item(LANGUAGE_STORAGE_KEY)?;
 
     parse_supported(&stored)
 }
 
 /// 决定初始语言：优先使用已保存偏好，否则用该 surface 的默认语言。
-pub fn initial_language(default_locale: LanguageIdentifier) -> LanguageIdentifier {
+fn initial_language(default_locale: LanguageIdentifier) -> LanguageIdentifier {
     stored_language().unwrap_or(default_locale)
 }
 
@@ -330,7 +241,7 @@ impl LocaleSession {
     }
 
     /// 最近一次加载失败的提示键；再次选择语言时清空。
-    pub fn error(&self) -> Option<&'static str> {
+    fn error(&self) -> Option<&'static str> {
         self.state.read().error
     }
 
@@ -344,7 +255,7 @@ impl LocaleSession {
     }
 
     /// 切换语言并持久化；非法语言码回退默认语言。
-    pub fn switch(&mut self, catalog: &'static LocaleCatalog, code: &str) {
+    fn switch(&mut self, catalog: &'static LocaleCatalog, code: &str) {
         let target = match parse_supported(code) {
             Some(language) => language,
             None => catalog.default_locale.clone(),
@@ -414,11 +325,25 @@ pub fn current_language() -> LanguageIdentifier {
     consume_context::<LocaleSession>().current()
 }
 
+/// 把 RFC3339 时间按当前语言显示为 Asia/Shanghai 时间；必须在 [`LocaleSession`] 上下文内调用。
+pub fn format_localized_time(value: &str) -> String {
+    if value.is_empty() {
+        return "—".to_owned();
+    }
+    let language = current_language();
+    match language.to_string().as_str() {
+        code if SUPPORTED_LOCALES.iter().any(|locale| locale.code == code) => {
+            format_localized_time_for_language(value, code)
+        }
+        other => format_localized_time_for_language(value, other),
+    }
+}
+
 /// 把当前语言同步到 `<html lang>`。
 /// 该属性影响屏幕阅读器发音、浏览器翻译提示与 CSS `:lang()`，必须随语言变化更新。
 /// 入口文档的 `lang` 只是各 surface 默认语言的静态兜底：CSP 禁止内联脚本，WASM 就绪前
 /// 无法按 `hv.lang` 修正，偏好其他语言的用户会有一段短暂的错误语言窗口，属已接受的取舍。
-pub fn sync_document_language(_language: &LanguageIdentifier) {
+fn sync_document_language(_language: &LanguageIdentifier) {
     #[cfg(target_arch = "wasm32")]
     if let Some(document) = web_sys::window().and_then(|window| window.document())
         && let Some(element) = document.document_element()

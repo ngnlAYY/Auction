@@ -1,10 +1,5 @@
 {
   "extends": "../tsconfig.base.json",
-  "include": ["src", "../tooling/env.d.ts"],
-  "exclude": [
-    "src/**/*.test.ts",
-    "src/**/*.test.tsx",
-    "src/**/*-fixture.ts",
-    "src/**/*-fixture.tsx"
-  ]
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts", "src/**/*-fixture.ts"]
 }

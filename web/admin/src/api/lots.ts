@@ -12,6 +12,7 @@ import {
 } from "@auction/contracts/dto/admin/lot";
 import type { AdminAuctionResponse } from "@auction/contracts/dto/admin/settlement";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
+import { isResponseOk } from "@auction/web-shared/net/transport";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -271,11 +272,6 @@ function adminLotUpdateActionAsStr(action: AdminLotUpdateAction): string {
   return action;
 }
 
-/** 只接受 2xx 响应，与 gloo_net 的 `response.ok()` 一致。 */
-function responseOk(status: number): boolean {
-  return status >= 200 && status <= 299;
-}
-
 /** 拉取 auction 下的 lot 安全投影；拍卖与 lot 必须来自同一数据库快照。 */
 export async function fetchAdminLots(
   host: AdminSessionHost,
@@ -296,7 +292,7 @@ export async function fetchAdminLots(
   if (!response.ok) {
     return err(response.error);
   }
-  if (!responseOk(response.value.status)) {
+  if (!isResponseOk(response.value.status)) {
     return err(await responseError(response.value, signal, host));
   }
   const manualIntake = response.value.headers.get("x-auction-capability-manual-intake") === "true";
@@ -478,7 +474,7 @@ function isJsonObject(value: unknown): boolean {
 }
 
 /** 构造并固定一次写命令；同一 `command_id` 的所有重试发送同一份正文。 */
-export function prepareAdminLotUpdate(
+function prepareAdminLotUpdate(
   commandId: string,
   expectedStateVersion: number,
   action: AdminLotUpdateAction,

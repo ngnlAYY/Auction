@@ -5,7 +5,8 @@
 // （error_code、observed_at、未知分区的 data）与带 default 的轮询 diagnostics 按“没有”处理；
 // 后端从不输出这些 null。
 
-import { trimRustWhitespace } from "../session-time";
+import { rustTrim } from "@auction/web-shared/text";
+
 import type {
   AdminAlertingSection,
   AdminCollectionOverdueItem,
@@ -59,7 +60,7 @@ function validFulfillment(data: AdminFulfillmentData): boolean {
 
 /** 清单只会出现等待领取的五类义务（COD 与载体付款按等待付款口径，不在其中）。 */
 function validCollectionOverdueItem(item: AdminCollectionOverdueItem): boolean {
-  const text = (value: string) => value !== "" && value === trimRustWhitespace(value);
+  const text = (value: string) => value !== "" && value === rustTrim(value);
   return (
     (item.obligation_kind === "seller_payout" ||
       item.obligation_kind === "buyer_refund" ||

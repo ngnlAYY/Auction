@@ -1,7 +1,7 @@
 // Admin 用户筛选、列表和分页。
 
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { compareText } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
@@ -202,7 +202,7 @@ export interface AdminUserTableProps {
 /** 用户表格；排序在浏览器内对当前页副本进行，不改变服务端返回对象。 */
 export function AdminUserTable(props: AdminUserTableProps): JSX.Element {
   const isEmpty = createValueMemo(() => props.page.users.length === 0);
-  const users = createValueMemo(() => {
+  const users = createRefMemo(() => {
     const rows = [...props.page.users];
     sortUsers(rows, props.sort, props.direction);
     return rows;

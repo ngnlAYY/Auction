@@ -6,9 +6,6 @@ import { err, ok, type Result } from "../../result";
 /** JSON（IEEE-754 double）能无损表达的最大整数；金额、计数与版本都不得超过它。 */
 export const JSON_MAX_SAFE_INTEGER = 9_007_199_254_740_991;
 
-/** [`JSON_MAX_SAFE_INTEGER`] 的浮点写法；JavaScript 两种写法得到同一个数。 */
-export const JSON_MAX_SAFE_INTEGER_F64 = 9_007_199_254_740_991.0;
-
 /** 键值对形式的 JSON 对象。 */
 export type JsonObject = Record<string, unknown>;
 
@@ -63,6 +60,61 @@ function hasLoneSurrogate(text: string): boolean {
   return false;
 }
 
+/**
+ * 线性扫一遍已通过 JSON.parse 的原文：若不含 `\u` 转义、孤立代理项、数字指数 `e/E`
+ * 与超长整数（>= 300 位），则所有解码数必有限、所有键和字符串必合法，可跳过整树遍历。
+ */
+function textNeedsStrictJsonTreeCheck(text: string): boolean {
+  let inString = false;
+  let digitRun = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (inString) {
+      if (code === 0x5c) {
+        index += 1;
+        if (index < text.length && text.charCodeAt(index) === 0x75) {
+          return true;
+        }
+        continue;
+      }
+      if (code === 0x22) {
+        inString = false;
+        continue;
+      }
+      if (code >= 0xd800 && code <= 0xdbff) {
+        index += 1;
+        if (index >= text.length) {
+          return true;
+        }
+        const low = text.charCodeAt(index);
+        if (low < 0xdc00 || low > 0xdfff) {
+          return true;
+        }
+      } else if (code >= 0xdc00 && code <= 0xdfff) {
+        return true;
+      }
+      continue;
+    }
+    if (code === 0x22) {
+      inString = true;
+      digitRun = 0;
+      continue;
+    }
+    if (code >= 0x30 && code <= 0x39) {
+      digitRun += 1;
+      if (digitRun >= 300) {
+        return true;
+      }
+      continue;
+    }
+    digitRun = 0;
+    if (code === 0x65 || code === 0x45) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** 结果中的每个数字有限，且每个字符串与对象键都是合法 Unicode。 */
 function validStrictJsonValue(root: unknown): boolean {
   const pending: unknown[] = [root];
@@ -88,7 +140,10 @@ function validStrictJsonValue(root: unknown): boolean {
     }
     if (typeof value === "object" && value !== null) {
       const object = value as JsonObject;
-      for (const key of Object.keys(object)) {
+      for (const key in object) {
+        if (!Object.hasOwn(object, key)) {
+          continue;
+        }
         if (hasLoneSurrogate(key)) {
           return false;
         }
@@ -99,11 +154,14 @@ function validStrictJsonValue(root: unknown): boolean {
   return true;
 }
 
-const JSON_FIELD_TOKENS =
-  /("(?:[^"\\]|\\.)*")([ \t\r\n]*:)?|(-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)|[{}[\]]/gu;
+const JSON_FIELD_TOKENS_SOURCE =
+  '("(?:[^"\\\\]|\\\\.)*")([ \\t\\r\\n]*:)?|(-?[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)|[{}\\[\\]]';
 
 /** 对已通过语法解析的原文检查字段词法；每个值都要检查，即使对象后来覆盖了同名键。 */
 function validJsonFields(text: string, policy: JsonFieldPolicy): boolean {
+  if (hasLoneSurrogate(text)) {
+    return false;
+  }
   const rootKeys =
     policy.uniqueRootKeys !== undefined && policy.uniqueRootKeys.length > 0
       ? new Set<string>()
@@ -111,11 +169,24 @@ function validJsonFields(text: string, policy: JsonFieldPolicy): boolean {
   const path: (string | null)[] = [];
   // 仅当策略要求全树键唯一时才按层维护键集合，避免大列表响应为数百个对象分配临时 Set。
   const seenKeys: (Set<string> | null)[] | null = policy.uniqueKeys === "all" ? [] : null;
-  const tokens = text.matchAll(JSON_FIELD_TOKENS);
-  for (const [token, quoted, colon, number] of tokens) {
+  const tokenRegex = new RegExp(JSON_FIELD_TOKENS_SOURCE, "gu");
+  for (;;) {
+    const match = tokenRegex.exec(text);
+    if (match === null) {
+      break;
+    }
+    const token = match[0];
+    const quoted = match[1];
+    const colon = match[2];
+    const number = match[3];
     if (quoted !== undefined) {
-      const value: unknown = quoted.includes("\\") ? JSON.parse(quoted) : quoted.slice(1, -1);
-      if (typeof value !== "string" || hasLoneSurrogate(value)) return false;
+      const hasEscape = quoted.includes("\\");
+      if (colon === undefined && !quoted.includes("\\u")) {
+        // 非键名且不含 \u 转义的字符串值：原文已排除孤立代理项，无需二次 JSON.parse。
+        continue;
+      }
+      const value: unknown = hasEscape ? JSON.parse(quoted) : quoted.slice(1, -1);
+      if (typeof value !== "string" || (hasEscape && hasLoneSurrogate(value))) return false;
       if (colon !== undefined) {
         if (rootKeys !== null && path.length === 1 && policy.uniqueRootKeys?.includes(value)) {
           if (rootKeys.has(value)) return false;
@@ -129,9 +200,10 @@ function validJsonFields(text: string, policy: JsonFieldPolicy): boolean {
         path[path.length - 1] = value;
       }
     } else if (number !== undefined) {
-      if (!Number.isFinite(Number(number))) return false;
+      const hasFloatOrExp = number.includes(".") || number.includes("e") || number.includes("E");
+      if ((hasFloatOrExp || number.length >= 300) && !Number.isFinite(Number(number))) return false;
       // serde 把带小数、指数的数字与 `-0` 都交给浮点 visitor，整数字段会拒绝它们。
-      const integerLexeme = !/[.eE]/u.test(number) && number !== "-0";
+      const integerLexeme = !hasFloatOrExp && number !== "-0";
       if (
         !integerLexeme &&
         (policy.numbers === "integers" ||
@@ -158,7 +230,9 @@ export function parseJson(text: string, policy?: JsonFieldPolicy): Result<unknow
   try {
     const value: unknown = JSON.parse(text);
     const valid =
-      policy === undefined ? validStrictJsonValue(value) : validJsonFields(text, policy);
+      policy === undefined
+        ? !textNeedsStrictJsonTreeCheck(text) || validStrictJsonValue(value)
+        : validJsonFields(text, policy);
     return valid ? ok(value) : err("invalid_json");
   } catch {
     return err("invalid_json");

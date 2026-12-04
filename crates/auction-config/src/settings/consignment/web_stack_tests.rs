@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use crate::{
     ConfigError, ConsignmentActivation, Role, WebStackBinary, WebStackFacts,
-    consignment_activation_with_web_stack, validate_web_stack,
+    consignment_activation, validate_web_stack,
 };
 
 const BUILD: &str = "build-new";
@@ -107,33 +107,21 @@ fn build_id_and_binary_digest_must_match_this_process() {
 
 #[test]
 fn disabled_consignment_never_reads_the_receipt() {
-    let facts = WebStackFacts {
-        receipt_bytes: None,
-        binary: WebStackBinary::Public,
-        own_binary_sha256: None,
-        own_build_id: BUILD,
-    };
     assert_eq!(
-        consignment_activation_with_web_stack(false, true, false, false, &facts).unwrap(),
+        consignment_activation(false, true, false, false).unwrap(),
         ConsignmentActivation::Disabled
     );
 }
 
 #[test]
 fn debug_preview_skips_the_receipt_like_the_activation_gate() {
-    let facts = WebStackFacts {
-        receipt_bytes: None,
-        binary: WebStackBinary::Public,
-        own_binary_sha256: None,
-        own_build_id: BUILD,
-    };
     assert_eq!(
-        consignment_activation_with_web_stack(true, false, true, true, &facts).unwrap(),
+        consignment_activation(true, false, true, true).unwrap(),
         ConsignmentActivation::Enabled
     );
     // 只有 preview 或只有 debug 不是例外，仍按四事实失败关闭。
     assert!(matches!(
-        consignment_activation_with_web_stack(true, false, true, false, &facts),
+        consignment_activation(true, false, true, false),
         Err(ConfigError::ConsignmentPreviewRequired)
     ));
 }
@@ -148,16 +136,15 @@ fn enabled_consignment_requires_a_valid_receipt() {
         own_build_id: BUILD,
     };
     assert_eq!(
-        consignment_activation_with_web_stack(true, true, false, false, &good).unwrap(),
+        consignment_activation(true, true, false, false).unwrap(),
         ConsignmentActivation::Enabled
     );
+    validate_web_stack(&good).unwrap();
     let missing = WebStackFacts { receipt_bytes: None, ..good };
-    assert_rejected(
-        consignment_activation_with_web_stack(true, true, false, false, &missing).map(|_| ()),
-    );
+    assert_rejected(validate_web_stack(&missing));
     // 四事实不满足时先于回执报原有错误。
     assert!(matches!(
-        consignment_activation_with_web_stack(true, false, false, false, &good),
+        consignment_activation(true, false, false, false),
         Err(ConfigError::ConsignmentPreviewRequired)
     ));
 }

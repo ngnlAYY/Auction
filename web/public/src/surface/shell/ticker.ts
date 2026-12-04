@@ -1,4 +1,4 @@
-//! 外壳 ticker 的标题、状态、世界与倒计时投影；只把当前展示场次翻译成文案。
+// 外壳 ticker 的标题、状态、世界与倒计时投影；只把当前展示场次翻译成文案。
 
 import type { CurrentAuctionItemResponse } from "@auction/contracts/dto/public/catalog/auction";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";

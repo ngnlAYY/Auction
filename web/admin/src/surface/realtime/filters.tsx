@@ -22,9 +22,9 @@ import {
 } from "./filter-field";
 
 /** 事件筛选表单的稳定 ID。 */
-export const EVENT_FILTER_FORM_ID = "realtime-event-filters";
+const EVENT_FILTER_FORM_ID = "realtime-event-filters";
 /** 失败筛选表单的稳定 ID。 */
-export const FAILURE_FILTER_FORM_ID = "realtime-failure-filters";
+const FAILURE_FILTER_FORM_ID = "realtime-failure-filters";
 
 /** 申请 realtime 事件元数据查询筛选条件。 */
 export function RealtimeEventFilters(props: {

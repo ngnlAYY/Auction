@@ -1,7 +1,7 @@
 // Realtime 页面的分区视图、分页边界与刷新计数辅助。
 
 import type { Cell } from "@auction/web-shared/reactive/cell";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo } from "@auction/web-shared/reactive/memo";
 import type { Result } from "@auction/web-shared/result";
 import type { Accessor } from "solid-js";
 
@@ -14,10 +14,12 @@ export type SectionView<T> =
   | { readonly kind: "error"; readonly code: string }
   | { readonly kind: "ready"; readonly page: T };
 
+const LOADING_SECTION_VIEW = Object.freeze({ kind: "loading" } as const);
+
 /** 读取完成前是加载态；失败与成功都保留稳定错误码/整页快照。 */
-export function sectionView<T>(result: Result<T, string> | null): SectionView<T> {
+function sectionView<T>(result: Result<T, string> | null): SectionView<T> {
   if (result === null) {
-    return { kind: "loading" };
+    return LOADING_SECTION_VIEW;
   }
   return result.ok ? { kind: "ready", page: result.value } : { kind: "error", code: result.error };
 }
@@ -42,12 +44,12 @@ export interface SectionReads<T> {
 
 /** 把页面读取结果拆成 loading/error/ready；分页资源已按请求身份隐藏旧快照。 */
 export function useSectionReads<T>(result: Accessor<Result<T, string> | null>): SectionReads<T> {
-  const view = createValueMemo((): SectionView<T> => sectionView(result()));
-  const page = createValueMemo((): T | null => {
+  const view = createRefMemo((): SectionView<T> => sectionView(result()));
+  const page = createRefMemo((): T | null => {
     const current = view();
     return current.kind === "ready" ? current.page : null;
   });
-  const error = createValueMemo((): { readonly code: string } | null => {
+  const error = createRefMemo((): { readonly code: string } | null => {
     const current = view();
     return current.kind === "error" ? current : null;
   });

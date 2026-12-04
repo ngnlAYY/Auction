@@ -1,14 +1,13 @@
 //! Public 单场逐件结算明细：每件的计算依据、金额与成交撤销冲正。
 
-use auction_web_shared::t;
-use auction_web_shared::{TruncatedText, format_held_duration, format_ppm};
+use auction_web_shared::{
+    TruncatedText, format_held_duration, format_localized_time, format_ppm, t,
+};
 use dioxus::prelude::*;
 
 use super::{credits, signed_amount};
 use crate::api::{CompensationLotPage, CompensationRound, lot_code_for};
-use crate::surface::{
-    LotDetailLookupButton, PublicPager, format_auction_time, use_content_loading, world_label,
-};
+use crate::surface::{LotDetailLookupButton, PublicPager, use_content_loading, world_label};
 
 #[component]
 pub(super) fn CompensationLotDetails(
@@ -149,7 +148,7 @@ fn CompensationLotRow(
     let reversal_title = lot.reversal.as_ref().map(|reversal| {
         t!(
             "compensation-reversal-detail",
-            date: format_auction_time(&reversal.reversed_at),
+            date: format_localized_time(&reversal.reversed_at),
             balance: credits(reversal.balance_after)
         )
     });

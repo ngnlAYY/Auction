@@ -7,7 +7,7 @@ import type {
   TransportResponse,
   TransportResponseMetadata,
 } from "@auction/web-shared/net/transport";
-import { transportErrorCode } from "@auction/web-shared/net/transport";
+import { isResponseOk, transportErrorCode } from "@auction/web-shared/net/transport";
 import type { Result } from "@auction/web-shared/result";
 import { err, ok, unreachable } from "@auction/web-shared/result";
 import { parseImfFixdate, sendGetConditional } from "../clock";
@@ -62,7 +62,7 @@ export async function conditionalGet(
   );
   if (!sent.ok) {
     // 超时本身不携带 HTTP 状态；以已收到的响应头区分明确拒绝和可回退的传输失败。
-    if (status !== null && !responseOk({ status })) {
+    if (status !== null && !isResponseOk(status)) {
       return ok({ kind: "failure", status, result: sent });
     }
     return err(sent.error);
@@ -79,7 +79,7 @@ export async function conditionalGet(
           { kind: "failure", status: response.status, result: sent },
     );
   }
-  if (!responseOk(response)) {
+  if (!isResponseOk(response.status)) {
     return ok({ kind: "failure", status: response.status, result: sent });
   }
   return ok({ kind: "success", response, etag: response.headers.get("ETag") });
@@ -218,8 +218,4 @@ function requestedRetryDelay(response: TransportResponseMetadata): number | null
   const serverDate = parseImfFixdate(response.headers.get("Date") ?? "");
   const delay = Math.max(0, deadline - (serverDate ?? Date.now()));
   return Number.isFinite(delay) ? Math.min(delay, MAX_RETRY_AFTER_MILLIS) : null;
-}
-
-function responseOk(response: { readonly status: number }): boolean {
-  return response.status >= 200 && response.status < 300;
 }

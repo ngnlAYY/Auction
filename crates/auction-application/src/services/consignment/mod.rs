@@ -30,9 +30,8 @@ pub use maintenance::{ListingMaintenanceProgress, ListingMaintenanceService};
 pub use manage::ManageListingService;
 pub use purchase::{PurchaseCommandService, purchase_funding};
 pub use recovery::encoding::{
-    canonical_confirm_position_loss, canonical_fulfill_withdraw_intent,
-    canonical_record_loss_case_outcome, canonical_record_position_loss_proof, canonical_relist,
-    loss_proof_business_key, loss_proof_id, withdraw_intent_business_key,
+    canonical_confirm_position_loss, canonical_record_loss_case_outcome,
+    canonical_record_position_loss_proof, canonical_relist, loss_proof_business_key, loss_proof_id,
 };
 pub use recovery::loss_admin::{
     ConfirmPositionLossInput, LossCaseAdminService, PositionLossConfirmService,

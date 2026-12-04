@@ -12,7 +12,12 @@ import type { CatalogRow } from "../../../api/model";
 import { LotWatchButton, useLotWatched } from "../../watches/control";
 import { CatalogRecoveryEntry, LiveCatalogActions } from "../actions";
 import type { CatalogLayout, CatalogVisibility } from "../columns/state";
-import { catalogVisibilityContains, catalogVisibilityWidths } from "../columns/state";
+import { catalogVisibilityWidths } from "../columns/state";
+import {
+  CatalogHiddenColumnsContext,
+  createCatalogHiddenColumns,
+  useCatalogHiddenColumns,
+} from "../columns/visibility";
 import { recoveryDialogInput } from "../command-scope";
 import { CatalogViewButton, useCatalogDetailEntry } from "../detail/entry";
 import {
@@ -45,6 +50,7 @@ export function LiveCatalogTable(props: {
   const columnLayout = createValueMemo(
     (): CatalogLayout => (props.showCommands ? "live" : "settled"),
   );
+  const hiddenColumns = createCatalogHiddenColumns(() => props.visibility);
   const widths = createValueMemo(() => catalogVisibilityWidths(props.visibility, columnLayout()));
   const selectedRows = createRefMemo(() =>
     props.indices.map((index) => {
@@ -57,93 +63,90 @@ export function LiveCatalogTable(props: {
   );
   return (
     <div class="public-auction-catalog">
-      <table
-        class="public-auction-catalog__table public-auction-catalog__table--live"
-        aria-label={t("auction-lots")}
-      >
-        <TableColumns layout={layout()} widths={widths()} />
-        <thead>
-          <tr>
-            <th hidden={!catalogVisibilityContains(props.visibility, "code")} scope="col">
-              {t("catalog-code")}
-            </th>
-            <th hidden={!catalogVisibilityContains(props.visibility, "item")} scope="col">
-              {t("catalog-item")}
-            </th>
-            <th hidden={!catalogVisibilityContains(props.visibility, "group")} scope="col">
-              {t("catalog-group")}
-            </th>
-            <th
-              hidden={!catalogVisibilityContains(props.visibility, "average_roll")}
-              scope="col"
-              class="public-auction-catalog__number"
-            >
-              {t("equipment-avg-roll")}
-            </th>
-            <th
-              hidden={!catalogVisibilityContains(props.visibility, "level")}
-              scope="col"
-              class="public-auction-catalog__level public-auction-catalog__number"
-            >
-              {t("catalog-level")}
-            </th>
-            <th hidden={!catalogVisibilityContains(props.visibility, "attributes")} scope="col">
-              {t("catalog-primary-attributes")}
-            </th>
-            <th hidden={!catalogVisibilityContains(props.visibility, "seller")} scope="col">
-              {t("catalog-seller")}
-            </th>
-            <th
-              hidden={!catalogVisibilityContains(props.visibility, "price")}
-              scope="col"
-              class="public-auction-catalog__number"
-            >
-              {t("catalog-current")}
-            </th>
-            <th
-              hidden={!catalogVisibilityContains(props.visibility, "next_bid")}
-              scope="col"
-              class="public-auction-catalog__number"
-            >
-              {t("catalog-next-bid")}
-            </th>
-            <th hidden={!catalogVisibilityContains(props.visibility, "leader")} scope="col">
-              {t("catalog-leader")}
-            </th>
-            <th hidden={!catalogVisibilityContains(props.visibility, "remaining")} scope="col">
-              {t("catalog-remaining")}
-            </th>
-            <th hidden={!catalogVisibilityContains(props.visibility, "status")} scope="col">
-              {t("catalog-status")}
-            </th>
-            <th
-              hidden={!catalogVisibilityContains(props.visibility, "actions")}
-              scope="col"
-              class="public-auction-catalog__actions-head"
-            >
-              {t("catalog-actions")}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {/* 以 lot_id 作为稳定 key，直接传稳定 CatalogRow 引用以跳过未变行的信号通知。 */}
-          <For each={selectedRows()} keyed={(row) => row.lotId}>
-            {(row) => (
-              <LiveCatalogRow
-                row={row()}
-                visibility={props.visibility}
-                showCommands={props.showCommands}
-                canBid={props.canBid}
-                allowSlow={props.allowSlow}
-                proxyDefaultMode={props.proxyDefaultMode}
-                sessionReady={props.sessionReady}
-                authenticated={props.authenticated}
-                viewerPlayerId={props.viewerPlayerId}
-              />
-            )}
-          </For>
-        </tbody>
-      </table>
+      <CatalogHiddenColumnsContext value={hiddenColumns}>
+        <table
+          class="public-auction-catalog__table public-auction-catalog__table--live"
+          aria-label={t("auction-lots")}
+        >
+          <TableColumns layout={layout()} widths={widths()} />
+          <thead>
+            <tr>
+              <th hidden={hiddenColumns.code()} scope="col">
+                {t("catalog-code")}
+              </th>
+              <th hidden={hiddenColumns.item()} scope="col">
+                {t("catalog-item")}
+              </th>
+              <th hidden={hiddenColumns.group()} scope="col">
+                {t("catalog-group")}
+              </th>
+              <th
+                hidden={hiddenColumns.average_roll()}
+                scope="col"
+                class="public-auction-catalog__number"
+              >
+                {t("equipment-avg-roll")}
+              </th>
+              <th
+                hidden={hiddenColumns.level()}
+                scope="col"
+                class="public-auction-catalog__level public-auction-catalog__number"
+              >
+                {t("catalog-level")}
+              </th>
+              <th hidden={hiddenColumns.attributes()} scope="col">
+                {t("catalog-primary-attributes")}
+              </th>
+              <th hidden={hiddenColumns.seller()} scope="col">
+                {t("catalog-seller")}
+              </th>
+              <th hidden={hiddenColumns.price()} scope="col" class="public-auction-catalog__number">
+                {t("catalog-current")}
+              </th>
+              <th
+                hidden={hiddenColumns.next_bid()}
+                scope="col"
+                class="public-auction-catalog__number"
+              >
+                {t("catalog-next-bid")}
+              </th>
+              <th hidden={hiddenColumns.leader()} scope="col">
+                {t("catalog-leader")}
+              </th>
+              <th hidden={hiddenColumns.remaining()} scope="col">
+                {t("catalog-remaining")}
+              </th>
+              <th hidden={hiddenColumns.status()} scope="col">
+                {t("catalog-status")}
+              </th>
+              <th
+                hidden={hiddenColumns.actions()}
+                scope="col"
+                class="public-auction-catalog__actions-head"
+              >
+                {t("catalog-actions")}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {/* 以 lot_id 作为稳定 key，直接传稳定 CatalogRow 引用以跳过未变行的信号通知。 */}
+            <For each={selectedRows()} keyed={(row) => row.lotId}>
+              {(row) => (
+                <LiveCatalogRow
+                  row={row()}
+                  showCommands={props.showCommands}
+                  canBid={props.canBid}
+                  allowSlow={props.allowSlow}
+                  proxyDefaultMode={props.proxyDefaultMode}
+                  sessionReady={props.sessionReady}
+                  authenticated={props.authenticated}
+                  viewerPlayerId={props.viewerPlayerId}
+                />
+              )}
+            </For>
+          </tbody>
+        </table>
+      </CatalogHiddenColumnsContext>
     </div>
   );
 }
@@ -158,7 +161,6 @@ function LiveRowCountdown(props: { readonly remaining: string }): JSX.Element {
 /** 竞价期目录行：展示实时价格、领先与倒计时，并在竞价中的拍品上提供出价与标记命令。 */
 export function LiveCatalogRow(props: {
   readonly row: CatalogRow;
-  readonly visibility: CatalogVisibility;
   readonly showCommands: boolean;
   readonly canBid: boolean;
   readonly allowSlow: boolean;
@@ -192,9 +194,8 @@ export function LiveCatalogRow(props: {
     }
     return "";
   });
-  const showRemaining = createValueMemo(() =>
-    catalogVisibilityContains(props.visibility, "remaining"),
-  );
+  const hiddenColumns = useCatalogHiddenColumns();
+  const showRemaining = () => !hiddenColumns.remaining();
   // 非 live 行保持原占位倒计时文案与样式；live 行的倒计时下沉到 LiveRowCountdown 叶子组件。
   const inactiveCountdown = createValueMemo((): CountdownDisplay | null => {
     if (!showRemaining() || props.row.status === "live") {
@@ -234,24 +235,21 @@ export function LiveCatalogRow(props: {
       onClick={(event) => detail.click(event)}
       onKeyDown={(event) => detail.keydown(event)}
     >
-      <td
-        hidden={!catalogVisibilityContains(props.visibility, "code")}
-        data-label={t("catalog-code")}
-      >
+      <td hidden={hiddenColumns.code()} data-label={t("catalog-code")}>
         {/* 编号只作标识；进入详情走整行点击或操作栏的查看入口。 */}
         <span class="public-auction-catalog__code">{props.row.code}</span>
       </td>
       <td
         class="public-auction-catalog__name"
-        hidden={!catalogVisibilityContains(props.visibility, "item")}
+        hidden={hiddenColumns.item()}
         data-label={t("catalog-item")}
       >
         <CatalogEquipmentName name={props.row.name} gameEquipmentUrl={props.row.gameEquipmentUrl} />
       </td>
-      <CatalogEquipmentCells row={props.row} visibility={props.visibility} />
+      <CatalogEquipmentCells row={props.row} />
       <td
         class="public-auction-catalog__amount public-auction-catalog__number"
-        hidden={!catalogVisibilityContains(props.visibility, "price")}
+        hidden={hiddenColumns.price()}
         data-label={t("catalog-current")}
         title={currentPrice().full}
         aria-label={currentPrice().full}
@@ -260,7 +258,7 @@ export function LiveCatalogRow(props: {
       </td>
       <td
         class="public-auction-catalog__amount public-auction-catalog__number"
-        hidden={!catalogVisibilityContains(props.visibility, "next_bid")}
+        hidden={hiddenColumns.next_bid()}
         data-label={t("catalog-next-bid")}
         title={nextBid().full}
         aria-label={nextBid().full}
@@ -269,7 +267,7 @@ export function LiveCatalogRow(props: {
       </td>
       <td
         class="public-auction-catalog__participant-cell"
-        hidden={!catalogVisibilityContains(props.visibility, "leader")}
+        hidden={hiddenColumns.leader()}
         data-label={t("catalog-leader")}
       >
         <Show
@@ -284,9 +282,9 @@ export function LiveCatalogRow(props: {
         hidden={!showRemaining()}
         data-label={t("catalog-remaining")}
       >
-        {/* 隐藏时卸载倒计时叶子组件，其订阅守卫随之释放；整行和命令宿主不受影响。 */}
+        {/* 隐藏或无截止时间时卸载倒计时叶子组件，其订阅守卫随之释放；整行和命令宿主不受影响。 */}
         <Show
-          when={showRemaining() && props.row.status === "live"}
+          when={showRemaining() && props.row.status === "live" && props.row.remaining !== ""}
           fallback={
             <Show when={inactiveCountdown()}>
               {(countdown) => <span class={countdownClass(countdown())}>{countdown().label}</span>}
@@ -298,7 +296,7 @@ export function LiveCatalogRow(props: {
       </td>
       <td
         class="public-auction-catalog__status"
-        hidden={!catalogVisibilityContains(props.visibility, "status")}
+        hidden={hiddenColumns.status()}
         data-label={t("catalog-status")}
       >
         <span class={["public-auction-status", `public-auction-status--${statusClass()}`]}>
@@ -307,7 +305,7 @@ export function LiveCatalogRow(props: {
       </td>
       <td
         class="public-auction-catalog__actions"
-        hidden={!catalogVisibilityContains(props.visibility, "actions")}
+        hidden={hiddenColumns.actions()}
         data-label={t("catalog-actions")}
       >
         {/* 列偏好只隐藏单元格，不卸载命令宿主，保留冻结的 command_id 与 unknown 状态。

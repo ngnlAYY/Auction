@@ -1,6 +1,6 @@
 // Public 补偿池页面装配：余额、场次批次与逐件结算明细。
 
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
@@ -125,7 +125,7 @@ export function poolPage(): JSX.Element {
     },
   );
 
-  const current = createValueMemo((): Result<CompensationPoolPage, string> | null => {
+  const current = createRefMemo((): Result<CompensationPoolPage, string> | null => {
     if (bounds.blocked("page")) {
       return bounds.failed("page") ? err("invalid_query") : null;
     }
@@ -147,7 +147,7 @@ export function poolPage(): JSX.Element {
       !publicPageMatches(result.value.page, result.value.page_size, pageNumber(), pageSize())
     );
   };
-  const currentPage = createValueMemo((): CompensationPoolPage | null => {
+  const currentPage = createRefMemo((): CompensationPoolPage | null => {
     const result = current();
     return result?.ok === true &&
       publicPageMatches(result.value.page, result.value.page_size, pageNumber(), pageSize())

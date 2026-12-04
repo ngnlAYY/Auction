@@ -12,8 +12,7 @@ if [[ "$(git rev-parse --is-shallow-repository)" != "false" ]]; then
 	exit 1
 fi
 
-# 与 auction-release 的 tag 守卫同一口径；其他 tag（如临时标记）不代表已发布版本。
-# 与发布工作流采用相同的 tag 语法；有效的预发布版本也作为实际发布候选参与排序。
+# 与 auction-release 及发布工作流采用同一 tag 口径（含有效预发布版本）；其他临时 tag 不代表已发布版本。
 release_pattern='^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$'
 # tag 枚举本身失败（非仓库、refs 不可读）必须拒绝；只有 grep 的“无匹配”才允许空列表。
 tag_list=$(git -c versionsort.suffix=- tag --list 'v[0-9]*' --sort=-v:refname) || {
@@ -25,7 +24,7 @@ if [[ ${#release_tags[@]} -eq 0 ]]; then
 	# 完整克隆也可能用 --no-tags 或未抓取 tag。远端有发布 tag 而本地为空时必须失败，
 	# 否则每周审计会在“没有 tag”的假象里长期空转，漏掉线上程序的公告。
 	remote_status=0
-	remote_tags=$(git ls-remote --tags --exit-code origin 'v[0-9]*' 2>/dev/null) || remote_status=$?
+	git ls-remote --tags --exit-code origin 'v[0-9]*' >/dev/null 2>&1 || remote_status=$?
 	if ((remote_status == 0)); then
 		printf '%s\n' '本地没有发布 tag，但远端存在；请先 git fetch --tags 后再审计。' >&2
 		exit 1

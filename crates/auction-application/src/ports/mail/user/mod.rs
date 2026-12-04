@@ -16,4 +16,4 @@ pub use model::{MailUserCommandKind, MailUserResult, MailUserResultCode};
 pub use ports::{
     MailLoginKeyEnvelopeReader, MailLoginKeyIssuer, MailLoginKeyReader, MailUserPort, MailUserStore,
 };
-pub use security::{MailLoginKey, MailLoginKeyEnvelope, MailLoginKeyIssue};
+pub use security::{MailLoginKey, MailLoginKeyEnvelope, MailLoginKeyIssue, zeroize_bytes};

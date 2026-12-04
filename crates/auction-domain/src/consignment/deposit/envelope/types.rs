@@ -27,7 +27,6 @@ pub enum LegacyAuctionOwner {
 }
 
 impl LegacyAuctionOwner {
-    /// 稳定 wire 与审计码。
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::SellerPayout => "seller_payout",
@@ -95,7 +94,6 @@ pub enum QuarantineReason {
 }
 
 impl QuarantineReason {
-    /// 稳定 wire 与审计码。
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::DuplicateRawEid => "duplicate_raw_eid",
@@ -128,7 +126,6 @@ pub enum PendingReason {
 }
 
 impl PendingReason {
-    /// 稳定 wire 与审计码。
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::TransientReadFailure => "transient_read_failure",
@@ -164,7 +161,6 @@ pub enum EnvelopeItemKind {
 }
 
 impl EnvelopeItemKind {
-    /// 稳定 wire 码。
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Equipment => "equipment",
@@ -214,7 +210,6 @@ pub enum ReservationState {
 }
 
 impl ReservationState {
-    /// 稳定 wire 码。
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Active => "active",
@@ -378,7 +373,6 @@ pub enum ReturnItemReason {
 }
 
 impl ReturnItemReason {
-    /// 稳定 wire 码。
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Unregistered => "unregistered",

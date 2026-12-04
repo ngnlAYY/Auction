@@ -467,7 +467,7 @@ function retryPendingCommand(host: PendingCommandHost, commandId: string): Comma
     // 取消边界就是 Rust guard 被丢弃的时机：signal 中止时立即释放门禁，不再等待 factory 结束。
     context.signal.addEventListener("abort", releaseGuard, { once: true });
     try {
-      // Dioxus 的 spawn 先把任务入队；让出一次微任务，保留首次发送前取消的窗口。
+      // 任务入队后让出一次微任务，为首次发送前的立即取消保留退出窗口。
       await Promise.resolve();
       if (!context.alive()) {
         return;

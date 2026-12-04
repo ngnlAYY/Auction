@@ -11,6 +11,7 @@
 //! 排在后面的可处置项不会被前面的未就绪项饿死；游标只活在本次扫描里，不跨轮、不作事实来源。
 //! 日志只记种类与错误码，不含身份、装备或凭据。
 
+use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,13 +21,11 @@ use auction_application::consignment::{
 };
 use auction_observability::WorkerResult;
 use tokio::sync::{Notify, watch};
-use tokio::time::Instant;
 
 use super::next_scan_cursor;
+use crate::worker::loop_control::{round_outcome, run_wake_loop};
 
 const IDLE_POLL: Duration = Duration::from_secs(30);
-const BACKOFF_INITIAL: Duration = Duration::from_secs(1);
-const BACKOFF_MAXIMUM: Duration = Duration::from_secs(30);
 /// 每类工作每页读取的待办数；一次扫描按页走完全部待办。
 const PAGE_SIZE: u32 = 64;
 
@@ -146,57 +145,14 @@ impl RecoveryRuntime {
 /// 运行恢复处置循环，直到 drain 或 owner 离开。
 pub async fn run(
     runtime: Arc<RecoveryRuntime>,
-    mut drain: watch::Receiver<bool>,
+    drain: watch::Receiver<bool>,
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
-    let mut backoff = BACKOFF_INITIAL;
-    while !stopped(&drain) {
-        let started_at = Instant::now();
+    run_wake_loop(drain, runtime.wakeup.as_ref(), IDLE_POLL, None, &observe, || async {
         let round = runtime.round().await;
-        observe(
-            if round.failed { WorkerResult::Error } else { WorkerResult::Success },
-            started_at.elapsed(),
-        );
-        if round.failed {
-            if wait_for_backoff(&mut drain, backoff).await {
-                return;
-            }
-            backoff = backoff.saturating_mul(2).min(BACKOFF_MAXIMUM);
-        } else if round.worked {
-            backoff = BACKOFF_INITIAL;
-            tokio::task::yield_now().await;
-        } else {
-            backoff = BACKOFF_INITIAL;
-            if wait_for_wake(&mut drain, runtime.wakeup.as_ref(), IDLE_POLL).await {
-                return;
-            }
-        }
-    }
-}
-
-fn stopped(drain: &watch::Receiver<bool>) -> bool {
-    *drain.borrow() || drain.has_changed().is_err()
-}
-
-async fn wait_for_wake(
-    drain: &mut watch::Receiver<bool>,
-    wakeup: &Notify,
-    delay: Duration,
-) -> bool {
-    tokio::select! {
-        biased;
-        changed = drain.changed() => changed.is_err() || *drain.borrow(),
-        () = wakeup.notified() => false,
-        () = tokio::time::sleep(delay) => false,
-    }
-}
-
-async fn wait_for_backoff(drain: &mut watch::Receiver<bool>, delay: Duration) -> bool {
-    tokio::select! {
-        biased;
-        changed = drain.changed() => changed.is_err() || *drain.borrow(),
-        () = tokio::time::sleep(delay) => false,
-    }
+        ControlFlow::Continue(round_outcome(round.worked, round.failed, false))
+    })
+    .await;
 }
 
 #[cfg(test)]

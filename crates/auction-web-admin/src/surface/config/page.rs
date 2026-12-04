@@ -16,11 +16,6 @@ use crate::surface::pending::{
     CommandDelivery, CommandReceipt, PendingCommandPanel, set_if_alive, use_pending_commands,
 };
 
-/// 在认证外壳内安装配置草稿与整页离开提示。
-pub(crate) fn use_config_draft() {
-    draft::use_config_draft();
-}
-
 #[derive(Debug, Clone)]
 pub(super) struct ConfigCommand {
     pub(super) fingerprint: String,
@@ -158,11 +153,14 @@ fn RuntimeConfigDocument() -> Element {
                     .read()
                     .signature()
                     .is_ok_and(|signature| signature == *checked_signature.read());
-            let enabled_worlds = ["main", "isekai"]
-                .into_iter()
-                .filter(|world| form.read().boolean(&format!("worlds.{world}.enabled")))
-                .count();
-            let equipment_filter_enabled = form.read().boolean("equipment_filter.enabled");
+            let summary_facts = use_memo(move || {
+                let current = form.read();
+                let enabled_worlds = usize::from(current.boolean("worlds.main.enabled"))
+                    + usize::from(current.boolean("worlds.isekai.enabled"));
+                let equipment_filter_enabled = current.boolean("equipment_filter.enabled");
+                (enabled_worlds, equipment_filter_enabled)
+            })();
+            let (enabled_worlds, equipment_filter_enabled) = summary_facts;
             let update_fingerprint = current_fingerprint.clone();
             let validation_fingerprint = current_fingerprint.clone();
             let can_confirm = matches_baseline
@@ -267,9 +265,15 @@ fn RuntimeConfigDocument() -> Element {
                                 disabled: frozen(),
                                 on_dirty: move |_| {
                                     if frozen() { return; }
-                                    checked_signature.set(String::new());
-                                    command.set(None);
-                                    notice.set(None);
+                                    if !checked_signature.peek().is_empty() {
+                                        checked_signature.set(String::new());
+                                    }
+                                    if command.peek().is_some() {
+                                        command.set(None);
+                                    }
+                                    if notice.peek().is_some() {
+                                        notice.set(None);
+                                    }
                                     if !issues.peek().is_empty() {
                                         // 输入可以纠正已报告的错误，新错误等离焦或再次提交。
                                         let remaining = {

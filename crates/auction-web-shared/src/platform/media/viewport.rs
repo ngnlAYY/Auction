@@ -1,8 +1,12 @@
 //! 将浏览器可视区域投影为 CSS 变量，供软键盘与缩放期间的固定弹窗使用。
 //! 没有 VisualViewport 时保留 CSS 的 vh/dvh 回退；不干预浏览器缩放或页面滚动。
+//! 事件使用被动监听并经动画帧合帧，避免高频滚动/缩放连续写入根样式。
 
 #[cfg(target_arch = "wasm32")]
-use std::cell::Cell;
+use std::{
+    cell::Cell,
+    rc::{Rc, Weak},
+};
 
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::{JsCast, closure::Closure};
@@ -11,8 +15,9 @@ use wasm_bindgen::{JsCast, closure::Closure};
 pub(crate) fn use_visual_viewport() {
     #[cfg(target_arch = "wasm32")]
     {
+        use std::cell::RefCell;
+
         use dioxus::prelude::*;
-        use std::{cell::RefCell, rc::Rc};
 
         let guard = use_hook(|| Rc::new(RefCell::new(None::<ViewportGuard>)));
         let cleanup = Rc::clone(&guard);
@@ -37,9 +42,18 @@ const VIEWPORT_PROPERTIES: [&str; 4] = [
 ];
 
 #[cfg(target_arch = "wasm32")]
-struct ViewportGuard {
+struct ViewportSyncState {
+    window: web_sys::Window,
     viewport: web_sys::VisualViewport,
     root: web_sys::HtmlElement,
+    last_dimensions: Cell<[f64; 4]>,
+    pending_frame: Cell<Option<i32>>,
+    frame_callback: Closure<dyn FnMut()>,
+}
+
+#[cfg(target_arch = "wasm32")]
+struct ViewportGuard {
+    state: Rc<ViewportSyncState>,
     callback: Closure<dyn FnMut()>,
     previous: [(&'static str, String, String); 4],
 }
@@ -59,18 +73,47 @@ impl ViewportGuard {
                 style.get_property_priority(name),
             )
         });
-        let last_dimensions = Cell::new([f64::NAN; 4]);
-        synchronize(&viewport, &root, &last_dimensions);
-        let callback_viewport = viewport.clone();
-        let callback_root = root.clone();
-        let callback = Closure::<dyn FnMut()>::new(move || {
-            synchronize(&callback_viewport, &callback_root, &last_dimensions);
+        let state = Rc::new_cyclic(|weak: &Weak<ViewportSyncState>| {
+            let weak_for_frame = weak.clone();
+            ViewportSyncState {
+                window: window.clone(),
+                viewport: viewport.clone(),
+                root: root.clone(),
+                last_dimensions: Cell::new([f64::NAN; 4]),
+                pending_frame: Cell::new(None),
+                frame_callback: Closure::<dyn FnMut()>::new(move || {
+                    if let Some(state) = weak_for_frame.upgrade() {
+                        state.pending_frame.set(None);
+                        synchronize(&state.viewport, &state.root, &state.last_dimensions);
+                    }
+                }),
+            }
         });
-        let guard = Self { viewport, root, callback, previous };
+        synchronize(&state.viewport, &state.root, &state.last_dimensions);
+        let schedule_state = Rc::clone(&state);
+        let callback = Closure::<dyn FnMut()>::new(move || {
+            if schedule_state.pending_frame.get().is_some() {
+                return;
+            }
+            if let Ok(handle) = schedule_state
+                .window
+                .request_animation_frame(schedule_state.frame_callback.as_ref().unchecked_ref())
+            {
+                schedule_state.pending_frame.set(Some(handle));
+            }
+        });
+        let options = web_sys::AddEventListenerOptions::new();
+        options.set_passive(true);
+        let guard = Self { state, callback, previous };
         for event in ["resize", "scroll"] {
             guard
+                .state
                 .viewport
-                .add_event_listener_with_callback(event, guard.callback.as_ref().unchecked_ref())
+                .add_event_listener_with_callback_and_add_event_listener_options(
+                    event,
+                    guard.callback.as_ref().unchecked_ref(),
+                    &options,
+                )
                 .ok()?;
         }
         Some(guard)
@@ -106,12 +149,16 @@ fn synchronize(
 #[cfg(target_arch = "wasm32")]
 impl Drop for ViewportGuard {
     fn drop(&mut self) {
+        if let Some(handle) = self.state.pending_frame.take() {
+            let _ = self.state.window.cancel_animation_frame(handle);
+        }
         for event in ["resize", "scroll"] {
             let _ = self
+                .state
                 .viewport
                 .remove_event_listener_with_callback(event, self.callback.as_ref().unchecked_ref());
         }
-        let style = self.root.style();
+        let style = self.state.root.style();
         for (name, value, priority) in &self.previous {
             if value.is_empty() {
                 let _ = style.remove_property(name);

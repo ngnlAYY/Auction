@@ -322,15 +322,11 @@ impl PublicApiState {
 
     /// 返回与本 state 同源的协议边界，供路由装配时建立全局 middleware。
     pub fn http_boundary(&self) -> HttpBoundary {
-        let boundary = self.security.boundary();
-        let boundary = match &self.metrics {
-            Some(metrics) => boundary.with_metrics(metrics.http()),
-            None => boundary,
-        };
-        match &self.runtime_switch_snapshot {
-            Some(switches) => boundary.with_runtime_switches(switches.clone()),
-            None => boundary,
-        }
+        super::http_boundary(
+            self.security.boundary(),
+            self.metrics.as_deref(),
+            self.runtime_switch_snapshot.as_ref(),
+        )
     }
 
     pub(crate) fn worlds(&self) -> Option<&dyn WorldReader> {

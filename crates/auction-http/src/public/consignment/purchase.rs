@@ -34,6 +34,7 @@ use super::input;
 use super::mapping;
 use super::response::{self, RouteResult};
 use crate::errors::api_error;
+use crate::mapping::{equipment_level, equipment_view, wire_code};
 use crate::middleware::method_strict;
 use crate::middleware::{boundary, response_cache};
 
@@ -135,7 +136,7 @@ fn respond(
 
 /// 确定拒绝：码与状态必须与 DTO 闭集一致，否则失败关闭为结果未知。
 fn rejected(rejection: PurchaseRejection) -> RouteResult {
-    let Ok(code) = mapping::wire_code::<PurchaseRejectionCodeV2>(rejection.code()) else {
+    let Ok(code) = wire_code::<PurchaseRejectionCodeV2>(rejection.code()) else {
         return Err(ConsignmentError::OutcomeUnknown.into());
     };
     let Ok(status) = u16::try_from(code.http_status()) else {
@@ -181,7 +182,7 @@ pub(super) fn receipt_dto(receipt: PurchaseReceipt) -> Result<PurchaseReceiptV2,
         contract_id: receipt.contract_id.as_uuid(),
         contract_version: i64::try_from(receipt.contract_version).map_err(outcome_unknown)?,
         equipment_id: receipt.equipment_id,
-        world: mapping::wire_code(receipt.world.as_str()).map_err(outcome_unknown)?,
+        world: wire_code(receipt.world.as_str()).map_err(outcome_unknown)?,
         price: mapping::price(receipt.price.value()).map_err(outcome_unknown)?,
         order_state: OrderStateV2::AwaitingPayment,
     })
@@ -223,7 +224,7 @@ async fn catalog_detail<S: PurchaseState>(
 }
 
 fn detail_dto(detail: PublicCatalogDetailV2) -> Result<ListingDetailV2, ConsignmentError> {
-    let equipment = mapping::equipment(&detail.equipment);
+    let equipment = equipment_view(&detail.equipment);
     Ok(ListingDetailV2 { summary: summary_dto(detail.entry)?, equipment })
 }
 
@@ -252,11 +253,11 @@ fn summary_dto(entry: PublicCatalogEntryV2) -> Result<ListingSummaryV2, Consignm
         version: mapping::version(entry.version.value())?,
         mode,
         state,
-        world_id: mapping::wire_code(entry.identity.world_id())?,
+        world_id: wire_code(entry.identity.world_id())?,
         external_equipment_id: entry.identity.external_equipment_id().to_owned(),
         name: entry.name,
         category: entry.category,
-        level: mapping::level(entry.level),
+        level: equipment_level(entry.level),
         price: mapping::price(entry.price.value())?,
         seller_name: entry.seller_name,
         seller_verified: entry.seller_verified,

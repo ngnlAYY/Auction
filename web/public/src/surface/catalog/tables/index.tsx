@@ -19,11 +19,6 @@ import { catalogCategoryKey, catalogCount } from "../presentation";
 import { LiveCatalogTable } from "./live";
 import { PreviewCatalogTable } from "./preview";
 
-/** 竞价期目录表格与行。 */
-export { LiveCatalogRow, LiveCatalogTable } from "./live";
-/** 预览期目录表格。 */
-export { PreviewCatalogTable } from "./preview";
-
 /** 目录主组件：筛选类型、渲染实时或预览表格并接入分页；列偏好只影响本地显示。 */
 export function CatalogTable(props: {
   readonly rows: readonly CatalogRow[];

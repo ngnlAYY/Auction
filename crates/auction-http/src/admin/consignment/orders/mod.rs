@@ -25,13 +25,12 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, Uri};
 use axum::middleware;
 use axum::response::Response;
-use serde::Deserialize;
-use serde::de::value::StrDeserializer;
 
 use super::AdminConsignmentState;
 use super::boundary::{deposit_error as error, ok};
 use super::input::{decimal, filter};
 use crate::diagnostics;
+use crate::mapping::wire_code;
 use crate::middleware::method_strict::{get, post};
 use crate::middleware::response_cache;
 use crate::query::{parse_canonical_uuid, parse_query};
@@ -339,14 +338,6 @@ fn evidence_page(
     requested: ListingPageWindow,
 ) -> Result<OrderEvidencePageV2, ConsignmentError> {
     page_of(page, requested, evidence_dto)
-}
-
-/// DTO 拥有闭集枚举，复用已发布的线协议值；未知值不合成默认状态。
-fn wire_code<T: for<'de> Deserialize<'de>>(code: &str) -> Result<T, ConsignmentError> {
-    let Ok(value) = T::deserialize(StrDeserializer::<serde::de::value::Error>::new(code)) else {
-        return Err(ConsignmentError::Unavailable);
-    };
-    Ok(value)
 }
 
 fn order_dto(order: &AdminOrder) -> Result<AdminOrderV2, ConsignmentError> {

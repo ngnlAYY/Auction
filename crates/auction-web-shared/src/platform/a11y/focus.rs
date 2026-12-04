@@ -11,9 +11,17 @@ pub(super) fn current_focusable(document: &Document) -> Option<HtmlElement> {
 }
 
 pub(super) fn is_focusable(element: &HtmlElement) -> bool {
-    element.matches(FOCUSABLE_SELECTOR).unwrap_or(false)
+    is_candidate_focusable(element) && is_visible(element)
+}
+
+/// 零布局开销的候选可聚焦判断：供全局 `click` 捕获监听记录 opener，避免每次页面点击都触发布局读取。
+pub(super) fn is_candidate_focusable(element: &HtmlElement) -> bool {
+    element.is_connected()
+        && !element.hidden()
+        && element.matches(FOCUSABLE_SELECTOR).unwrap_or(false)
         && !element.matches(":disabled").unwrap_or(false)
-        && is_visible(element)
+        // 手机折叠菜单、关闭的 details 与隐藏祖先不能成为候选触发器或焦点目标。
+        && element.closest("[hidden], [inert], [aria-hidden=\"true\"]").ok().flatten().is_none()
 }
 
 /// 已显示且仍连接的节点；隐藏祖先不参与焦点循环，也不承接程序化焦点。
@@ -60,4 +68,35 @@ pub(super) fn preferred_dialog_focus(dialog: &Element) -> Option<HtmlElement> {
         panel.set_tab_index(-1);
     }
     Some(panel)
+}
+
+/// 双端扫描对话框内的首尾可聚焦控件：只对首尾与外侧探测项做布局/样式读取，避免大型弹窗逐项回流。
+pub(super) fn first_and_last_focusable(dialog: &Element) -> Option<(HtmlElement, HtmlElement)> {
+    let nodes = dialog.query_selector_all(FOCUSABLE_SELECTOR).ok()?;
+    let length = nodes.length();
+    let mut first = None;
+    let mut first_index = 0;
+    for index in 0..length {
+        if let Some(node) = nodes.item(index)
+            && let Ok(control) = node.dyn_into::<HtmlElement>()
+            && is_focusable(&control)
+        {
+            first = Some(control);
+            first_index = index;
+            break;
+        }
+    }
+    let first = first?;
+    for index in (first_index..length).rev() {
+        if index == first_index {
+            return Some((first.clone(), first));
+        }
+        if let Some(node) = nodes.item(index)
+            && let Ok(control) = node.dyn_into::<HtmlElement>()
+            && is_focusable(&control)
+        {
+            return Some((first, control));
+        }
+    }
+    Some((first.clone(), first))
 }

@@ -35,7 +35,7 @@ export function stringField(object: JsonObject, key: string): string | null {
 }
 
 /** 读取非负安全整数字段；缺键、越界或类型不符返回 `null`。 */
-export function u64Field(object: JsonObject, key: string): number | null {
+function u64Field(object: JsonObject, key: string): number | null {
   return safeU64(object[key]);
 }
 

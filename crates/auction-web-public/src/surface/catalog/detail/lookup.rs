@@ -110,10 +110,10 @@ pub(crate) fn LotDetailLookupButton(
     world: Option<String>,
 ) -> Element {
     let lookup = use_context::<LotDetailLookup>();
-    let busy = matches!(
-        &*lookup.0.read(),
-        LookupState::Loading(target) if target.lot_id == lot_id
-    );
+    let busy = use_memo(use_reactive(
+        (&lot_id,),
+        move |(lot_id,)| matches!(&*lookup.0.read(), LookupState::Loading(target) if target.lot_id == lot_id),
+    ))();
 
     rsx! {
         button {

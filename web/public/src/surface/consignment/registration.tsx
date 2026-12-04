@@ -2,6 +2,7 @@
 
 import type { ListingMode } from "@auction/contracts/dto/public/consignment";
 import { createCell } from "@auction/web-shared/reactive/cell";
+import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { Link, useRouter } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { formatCreditAmount, formatCreditAmountFull } from "@auction/web-shared/ui/format";
@@ -78,24 +79,26 @@ function Registration(props: { readonly canUse: () => boolean }): JSX.Element {
   });
   useConsignmentRefresh(() => false, capability.refresh);
 
-  const equipment = () => registrationEquipment(url());
-  const amount = () => listingPrice(price(), status()?.min_price, status()?.max_price);
-  const readyMode = () => {
+  const equipment = createValueMemo(() => registrationEquipment(url()));
+  const amount = createValueMemo(() =>
+    listingPrice(price(), status()?.min_price, status()?.max_price),
+  );
+  const readyMode = createValueMemo(() => {
     const selected = mode();
     return selected !== null && status()?.registration_modes.includes(selected) ? selected : null;
-  };
-  const quote = () => {
+  });
+  const quote = createValueMemo(() => {
     const current = status();
     const selected = readyMode();
     const value = amount();
     return current === null || selected === null || value === null
       ? null
       : estimatedQuote(value, registrationFee(selected, current));
-  };
-  const availableWorld = () => {
+  });
+  const availableWorld = createValueMemo(() => {
     const world = equipment()?.world_id;
     return world !== undefined && status()?.registration_worlds.includes(world) === true;
-  };
+  });
   const canSubmit = () =>
     props.canUse() &&
     !pending.blocked() &&

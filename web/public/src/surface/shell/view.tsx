@@ -1,8 +1,8 @@
-//! 外壳的展示树：只读取外壳传入的状态与回调，不建立资源或业务副作用。
+// 外壳的展示树：只读取外壳传入的状态与回调，不建立资源或业务副作用。
 
 import { focusElementById } from "@auction/web-shared/platform/a11y";
 import { ThemePicker } from "@auction/web-shared/platform/theme";
-import type { Cell } from "@auction/web-shared/reactive/cell";
+import type { Cell, MutableState } from "@auction/web-shared/reactive/cell";
 import { Link, type RouteMatch, RouteOutlet } from "@auction/web-shared/router";
 import { LanguagePicker, t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -26,7 +26,7 @@ export interface PublicShellViewProps {
   readonly sessionEndedElsewhere: Cell<boolean>;
   readonly contentLoading: Cell<ReadonlySet<number>>;
   readonly refreshGeneration: Cell<number>;
-  readonly auctionAfter: Cell<readonly [string, number] | null>;
+  readonly auctionAfter: MutableState<readonly [string, number] | null>;
   readonly realtimeState: Cell<LiveConnectionState>;
   readonly currentRoute: () => RouteMatch;
   readonly auctionHomeHref: () => string;

@@ -4,7 +4,7 @@ import type {
   PublicBlacklistEntryResponse,
   PublicBlacklistResponse,
 } from "@auction/contracts/dto/public/account";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import type { Result } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
@@ -64,7 +64,7 @@ export function page(): JSX.Element {
     },
   );
   // 查询变化时旧快照不能参与列表展示或页码纠偏，同查询后台刷新仍保留旧值。
-  const current = createValueMemo((): Result<PublicBlacklistResponse, string> | null => {
+  const current = createRefMemo((): Result<PublicBlacklistResponse, string> | null => {
     const loaded = blacklist();
     if (loaded === null || loaded === undefined) {
       return null;
@@ -76,7 +76,7 @@ export function page(): JSX.Element {
     }
     return loaded.result;
   });
-  const currentPage = createValueMemo(() => {
+  const currentPage = createRefMemo(() => {
     const result = current();
     if (result === null || !result.ok) {
       return null;
@@ -167,7 +167,7 @@ function BlacklistTable(props: {
                 </tr>
               </thead>
               <tbody>
-                <For each={props.page.users} keyed={false}>
+                <For each={props.page.users} keyed={(entry) => entry.username}>
                   {(entry) => <BlacklistRow entry={entry()} />}
                 </For>
               </tbody>

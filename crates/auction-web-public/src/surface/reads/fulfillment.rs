@@ -6,7 +6,9 @@
 //! 缓存层回退的旧快照会连同其确认时刻一起提示，不把旧状态当作当前结果静默显示。
 
 use auction_web_shared::validation::restore_select_value;
-use auction_web_shared::{QueryWriteMode, TruncatedText, format_credit_amount, t};
+use auction_web_shared::{
+    QueryWriteMode, TruncatedText, format_credit_amount, format_localized_time, t,
+};
 use dioxus::prelude::*;
 
 use super::directory::{RoundOptionsError, RoundPage, use_round_directory};
@@ -18,9 +20,8 @@ use crate::api::{
 };
 use crate::surface::shell::use_history_world_options;
 use crate::surface::{
-    LotDetailLookupButton, LotDetailLookupHost, PublicPager, format_auction_time,
-    public_page_matches, refresh_public_reads, use_content_loading, use_lot_detail_lookup,
-    use_page_query, world_label,
+    LotDetailLookupButton, LotDetailLookupHost, PublicPager, public_page_matches,
+    refresh_public_reads, use_content_loading, use_lot_detail_lookup, use_page_query, world_label,
 };
 use crate::surface::{
     PageKey, PublicPageClampError, page_pathname, set_public_page_size, use_public_page_bounds,
@@ -211,7 +212,7 @@ pub(crate) fn fulfillment() -> Element {
                         }
                         if let Some(settled_at) = auction.settled_at.as_deref() {
                             span { class: "public-fulfillment__round-detail",
-                                {t!("fulfillment-settled-at", date: format_auction_time(settled_at))}
+                                {t!("fulfillment-settled-at", date: format_localized_time(settled_at))}
                             }
                         }
                     }
@@ -265,7 +266,7 @@ fn fulfillment_stale_notice(stale_since: Option<&str>) -> Element {
             aria_atomic: "true",
             if let Some(stale_since) = stale_since {
                 p { class: "public-fulfillment__stale",
-                    {t!("fulfillment-stale", time: format_auction_time(stale_since))}
+                    {t!("fulfillment-stale", time: format_localized_time(stale_since))}
                 }
             }
         }
@@ -352,7 +353,7 @@ fn FulfillmentRow(lot: FulfillmentLot, auction_id: String, world: String) -> Ele
     };
     let final_price = lot.final_price.map_or_else(|| "—".to_owned(), format_credit_amount);
     let deadline = lot.payment_deadline_at.as_deref().map(
-        |deadline| t!("fulfillment-payment-deadline", deadline: format_auction_time(deadline)),
+        |deadline| t!("fulfillment-payment-deadline", deadline: format_localized_time(deadline)),
     );
     let returns = lot.cod_return_count.zip(lot.cod_return_limit).map(|(count, limit)| {
         t!("fulfillment-cod-returns", count: count.to_string(), limit: limit.to_string())

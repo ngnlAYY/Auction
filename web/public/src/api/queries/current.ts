@@ -5,7 +5,7 @@ import type {
   CurrentAuctionItemResponse,
   SettledAuctionSummaryResponse,
 } from "@auction/contracts/dto/public/catalog/auction";
-import { transportErrorCode } from "@auction/web-shared/net/transport";
+import { isResponseOk, transportErrorCode } from "@auction/web-shared/net/transport";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { compareText } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -35,7 +35,7 @@ export async function fetchWorlds(signal: AbortSignal): Promise<Result<WorldsRes
     return err("network_error");
   }
   const response = sent.value;
-  if (!responseOk(response)) {
+  if (!isResponseOk(response.status)) {
     return err(decodeErrorCode(response));
   }
   return decodeWorlds(response);
@@ -240,8 +240,4 @@ export function isTargetCurrent(
       ((auction.status === "live" || auction.status === "final") &&
         (expectedStatus === "live" || expectedStatus === "final")))
   );
-}
-
-function responseOk(response: { readonly status: number }): boolean {
-  return response.status >= 200 && response.status < 300;
 }

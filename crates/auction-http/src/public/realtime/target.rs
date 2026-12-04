@@ -31,7 +31,7 @@ pub(super) fn parse_http_target(query: &BTreeMap<&str, String>) -> Result<Uuid, 
     let Some(auction_id) = query.get("auction_id") else {
         return Err(());
     };
-    parse_auction_id(auction_id)
+    parse_public_uuid(auction_id)
 }
 
 pub(super) fn parse_websocket_target(query: &BTreeMap<&str, String>) -> Result<Uuid, ()> {
@@ -70,10 +70,6 @@ pub(super) fn parse_page_size(value: Option<&String>) -> Result<i64, ()> {
         return Err(());
     }
     Ok(parsed as i64)
-}
-
-fn parse_auction_id(value: &str) -> Result<Uuid, ()> {
-    parse_public_uuid(value)
 }
 
 #[cfg(test)]

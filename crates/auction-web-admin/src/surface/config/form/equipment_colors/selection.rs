@@ -3,10 +3,11 @@
 use auction_web_shared::t;
 use dioxus::prelude::*;
 
+use super::non_empty_trimmed_lines;
 use crate::surface::config::model::RuntimeConfigForm;
 
 fn selected_values(value: &str) -> Vec<String> {
-    value.lines().map(str::trim).filter(|value| !value.is_empty()).map(str::to_owned).collect()
+    non_empty_trimmed_lines(value).map(str::to_owned).collect()
 }
 
 /// 每次读取最新规则，避免连续勾选使用渲染时的旧快照覆盖已选项。

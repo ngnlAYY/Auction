@@ -12,13 +12,14 @@ import { integer, jsonValue, requiredNullable, struct } from "@auction/contracts
 import type { TransportResponse } from "@auction/web-shared/net/transport";
 import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
+import { rustTrim } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
 import * as v from "valibot";
 
 import { decodeAdminReceipt, invalidResponseError, responseError } from "./failure";
 import { validate as validatePagination, validPageEcho } from "./pagination";
 import type { AdminSessionHost } from "./session";
-import { parseStrictRfc3339, trimRustWhitespace } from "./session-time";
+import { parseStrictRfc3339 } from "./session-time";
 import { sendGet } from "./transport";
 import { parseLocalDatetime, validAdminTime } from "./validation";
 
@@ -102,20 +103,20 @@ export function adminAuditFilterDefault(): AdminAuditFilter {
  * 与 Rust 的 `&mut self` 一致，直接改写传入的筛选对象。
  */
 export function adminAuditFilterNormalizeText(filter: AdminAuditFilter): void {
-  filter.actor = trimRustWhitespace(filter.actor);
-  filter.actorType = trimRustWhitespace(filter.actorType);
-  filter.action = trimRustWhitespace(filter.action);
-  filter.entity = trimRustWhitespace(filter.entity);
-  filter.source = trimRustWhitespace(filter.source);
-  filter.result = trimRustWhitespace(filter.result);
-  filter.requestId = trimRustWhitespace(filter.requestId);
+  filter.actor = rustTrim(filter.actor);
+  filter.actorType = rustTrim(filter.actorType);
+  filter.action = rustTrim(filter.action);
+  filter.entity = rustTrim(filter.entity);
+  filter.source = rustTrim(filter.source);
+  filter.result = rustTrim(filter.result);
+  filter.requestId = rustTrim(filter.requestId);
 }
 
 /**
  * 将本地时间或带偏移的旧值规范化，保证每个绝对时刻有唯一的筛选身份。
  */
 export function adminAuditFilterAbsoluteTime(value: string): string | null {
-  const trimmed = trimRustWhitespace(value);
+  const trimmed = rustTrim(value);
   if (trimmed === "") {
     return "";
   }

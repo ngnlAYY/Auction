@@ -9,8 +9,9 @@ import {
   AdminMailTemplateUpdateResponseSchema,
 } from "@auction/contracts/dto/admin/mail-templates";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
+import { isResponseOk } from "@auction/web-shared/net/transport";
 import { err, ok, type Result } from "@auction/web-shared/result";
-import { utf8ByteLength } from "@auction/web-shared/text";
+import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 
 import { parseRustUuid, rustUuidIsNil } from "./credentials/decode";
 import {
@@ -24,7 +25,6 @@ import {
   writeOutcomeUnknown,
 } from "./failure";
 import type { AdminSessionHost } from "./session";
-import { trimRustWhitespace } from "./session-time";
 import {
   type PreparedJsonCommand,
   prepareJsonCommand,
@@ -49,7 +49,7 @@ export async function fetchMailTemplates(
     return err(response.error);
   }
   const received = response.value;
-  if (!responseOk(received)) {
+  if (!isResponseOk(received.status)) {
     return err(await responseError(received, signal, host));
   }
   const payload = decodeAdminReceipt(
@@ -61,14 +61,14 @@ export async function fetchMailTemplates(
     return err(payload.error);
   }
   const templates = payload.value.data.templates;
-  if (
-    templates.length === 0 ||
-    !templates.every(
-      (template, index) =>
-        validTemplateEntry(template) &&
-        !templates.slice(0, index).some((earlier) => earlier.key === template.key),
-    )
-  ) {
+  const seenKeys = new Set<string>();
+  for (const template of templates) {
+    if (!validTemplateEntry(template) || seenKeys.has(template.key)) {
+      return err(invalidResponseError("mail templates"));
+    }
+    seenKeys.add(template.key);
+  }
+  if (templates.length === 0) {
     return err(invalidResponseError("mail templates"));
   }
   return ok(templates);
@@ -255,60 +255,69 @@ export function mailTemplateBodyProblem(
   template: AdminMailTemplateDto,
   body: string,
 ): MailTemplateBodyProblem | null {
+  const bodyBytes = utf8ByteLength(body);
   if (
     body === "" ||
-    body !== trimRustWhitespace(body) ||
-    utf8ByteLength(body) > MAX_TEMPLATE_BODY_BYTES ||
+    body !== rustTrim(body) ||
+    bodyBytes > MAX_TEMPLATE_BODY_BYTES ||
     hasForbiddenControlCharacter(body)
   ) {
     return "format";
   }
+  const allowedSet = new Set(template.allowed_placeholders);
+  const seenSet = new Set<string>();
   let cursor = 0;
-  const seen: string[] = [];
   while (true) {
-    const relativeStart = body.indexOf("{", cursor);
-    if (relativeStart < 0) {
+    const start = body.indexOf("{", cursor);
+    if (start < 0) {
       break;
     }
-    const start = relativeStart;
-    if (body.slice(cursor, start).includes("}")) {
+    const closeBefore = body.indexOf("}", cursor);
+    if (closeBefore >= 0 && closeBefore < start) {
       return "unclosed";
     }
-    const relativeEnd = body.indexOf("}", start + 1);
-    if (relativeEnd < 0) {
+    const end = body.indexOf("}", start + 1);
+    if (end < 0) {
       return "unclosed";
     }
-    const end = relativeEnd;
     const placeholder = body.slice(start + 1, end);
-    if (!template.allowed_placeholders.includes(placeholder)) {
+    if (!allowedSet.has(placeholder)) {
       return "unknown_placeholder";
     }
-    seen.push(placeholder);
+    seenSet.add(placeholder);
     cursor = end + 1;
   }
-  if (body.slice(cursor).includes("}")) {
+  if (body.indexOf("}", cursor) >= 0) {
     return "unclosed";
   }
-  if (template.required_placeholders.some((name) => !seen.includes(name))) {
+  if (template.required_placeholders.some((name) => !seenSet.has(name))) {
     return "missing_placeholder";
   }
   let problem: MailTemplateBodyProblem | null = null;
   if (
     template.key === "auction_equipment_rejected" &&
-    !seen.includes("reason_code") &&
-    !seen.includes("reason_text")
+    !seenSet.has("reason_code") &&
+    !seenSet.has("reason_text")
   ) {
     problem = "missing_rejection_reason";
   } else if (template.key === "lot_watch_pm" && !body.includes(NOTIFICATION_IDENTITY)) {
     problem = "missing_notification_identity";
   } else if (
     (template.key === "lot_watch" || template.key === "lot_watch_pm") &&
-    utf8ByteLength(body) > MAX_WATCH_BODY_BYTES
+    bodyBytes > MAX_WATCH_BODY_BYTES
   ) {
     problem = "watch_body_too_long";
   }
   if (problem !== null) {
     return problem;
+  }
+  // 最坏情形每个 UTF-8 字节按 6 字节 JSON 转义也不可能超 96 KiB 时跳过每次按键的 JSON 序列化。
+  if (
+    Number.isSafeInteger(template.revision) &&
+    template.revision >= 0 &&
+    bodyBytes * 6 + 128 <= MAX_TEMPLATE_REQUEST_BYTES
+  ) {
+    return null;
   }
   // UUID 的规范文本固定为 36 字节。确认前用等长值预检，HTTP 发送复用同一个编码器。
   const encoded = encodeTemplateRequest(NIL_UUID, template.revision, body);
@@ -319,19 +328,14 @@ export function mailTemplateBodyProblem(
 }
 
 function hasForbiddenControlCharacter(value: string): boolean {
-  for (const character of value) {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
     if (
-      /\p{Cc}/u.test(character) &&
-      character !== "\n" &&
-      character !== "\r" &&
-      character !== "\t"
+      (code <= 0x1f && code !== 0x09 && code !== 0x0a && code !== 0x0d) ||
+      (code >= 0x7f && code <= 0x9f)
     ) {
       return true;
     }
   }
   return false;
-}
-
-function responseOk(response: { readonly status: number }): boolean {
-  return response.status >= 200 && response.status <= 299;
 }

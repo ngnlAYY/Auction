@@ -1,4 +1,4 @@
-//! Public 语言目录：默认英文编译期内嵌，其余四种从带指纹的静态资源按需取回。
+// Public 语言目录：默认英文编译期内嵌，其余四种从带指纹的静态资源按需取回。
 
 import { DEFAULT_PUBLIC_LOCALE, type LocaleCatalog } from "@auction/web-shared/ui/i18n";
 

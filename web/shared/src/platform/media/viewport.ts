@@ -76,7 +76,20 @@ function installViewportGuard(): ViewportGuard | null {
   });
   const lastDimensions = [Number.NaN, Number.NaN, Number.NaN, Number.NaN];
   synchronize(viewport, root, lastDimensions);
-  const callback = () => synchronize(viewport, root, lastDimensions);
+  let frame: number | null = null;
+  const callback = () => {
+    if (typeof window.requestAnimationFrame !== "function") {
+      synchronize(viewport, root, lastDimensions);
+      return;
+    }
+    if (frame !== null) {
+      return;
+    }
+    frame = window.requestAnimationFrame(() => {
+      frame = null;
+      synchronize(viewport, root, lastDimensions);
+    });
+  };
   const restore = () => {
     const currentStyle = root.style;
     for (const property of previous) {
@@ -97,14 +110,18 @@ function installViewportGuard(): ViewportGuard | null {
       return;
     }
     cleaned = true;
+    if (frame !== null && typeof window.cancelAnimationFrame === "function") {
+      window.cancelAnimationFrame(frame);
+      frame = null;
+    }
     viewport.removeEventListener("resize", callback);
     viewport.removeEventListener("scroll", callback);
     restore();
   };
 
   try {
-    viewport.addEventListener("resize", callback);
-    viewport.addEventListener("scroll", callback);
+    viewport.addEventListener("resize", callback, { passive: true });
+    viewport.addEventListener("scroll", callback, { passive: true });
   } catch {
     // 安装到一半失败时不能留下半套监听或已写入的变量。
     cleanup();

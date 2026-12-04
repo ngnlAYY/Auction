@@ -37,8 +37,6 @@ import {
 import { updatePublicQueryPairs } from "../query/location";
 import { WorldSwitchContext } from "../shell/contexts";
 
-export type { WorldSwitchOption };
-
 // 与 /api/v1/worlds 的低频 HTTP 缓存档一致。
 const WORLD_DIRECTORY_TTL_MILLIS = 300_000;
 

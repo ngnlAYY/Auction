@@ -1,6 +1,6 @@
 // Admin 邮件入站摘要表格和行展示。
 
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { compareText } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
@@ -34,7 +34,7 @@ export interface MailIntakeTableProps {
 export function MailIntakeTable(props: MailIntakeTableProps): JSX.Element {
   const isEmpty = createValueMemo(() => props.page.intakes.length === 0);
   // 服务端不接收排序参数；排序只作用于当前页副本，等值行保持原有相对顺序。
-  const intakes = createValueMemo(() => {
+  const intakes = createRefMemo(() => {
     const rows = [...props.page.intakes];
     sortMailIntakes(rows, props.sort, props.direction);
     return rows;
@@ -86,7 +86,7 @@ export function MailIntakeTable(props: MailIntakeTableProps): JSX.Element {
             </tr>
           </thead>
           <tbody>
-            <For each={intakes()} keyed={false}>
+            <For each={intakes()} keyed={(intake) => intake.id}>
               {(intake) => <MailIntakeRow intake={intake()} onSelect={props.onSelect} />}
             </For>
           </tbody>

@@ -17,9 +17,10 @@ mod review;
 mod runtime_switches;
 mod validation;
 mod worlds;
+pub(crate) use draft::use_config_draft;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(in crate::surface) use field_announcement::test_form;
 pub(in crate::surface) use field_announcement::{
     FieldAnnouncer, FieldLiveRegion, use_field_announcer,
 };
-pub(crate) use page::{page, use_config_draft};
+pub(crate) use page::page;

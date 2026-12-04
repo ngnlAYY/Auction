@@ -280,8 +280,9 @@ pub(crate) fn LiveCatalogRow(
         (false, false) => "",
     };
     let show_remaining = visibility.contains(CatalogColumn::Remaining);
-    // 非 live 行保持原占位倒计时文案与样式；live 行的倒计时下沉到 LiveRowCountdown 叶子组件。
-    let inactive_countdown = (show_remaining && row.status != "live").then(|| CountdownDisplay {
+    // 非 live 行或剩余时间为空时保持原占位倒计时文案与样式；live 行的倒计时下沉到 LiveRowCountdown 叶子组件。
+    let has_live_countdown = show_remaining && row.status == "live" && !row.remaining.is_empty();
+    let inactive_countdown = (show_remaining && !has_live_countdown).then(|| CountdownDisplay {
         label: t!("value-empty"),
         urgent: false,
         expired: false,
@@ -353,7 +354,7 @@ pub(crate) fn LiveCatalogRow(
                 class: "public-auction-catalog__remaining",
                 "data-label": t!("catalog-remaining"),
                 // 隐藏时卸载倒计时叶子组件，其订阅守卫随之释放；整行和命令宿主不受影响。
-                if show_remaining && row.status == "live" {
+                if has_live_countdown {
                     LiveRowCountdown { remaining: row.remaining.clone() }
                 } else if let Some(countdown) = inactive_countdown {
                     span { class: countdown_class(&countdown), "{countdown.label}" }

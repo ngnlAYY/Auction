@@ -15,6 +15,7 @@ import {
   numberIssue,
   numberIssueMessage,
 } from "../validation";
+import { RuntimeConfigFieldContext } from "./fields";
 
 /** 由 RuntimeConfigFields 向字段控件提供的播报句柄，对应 Rust 版的 `FieldAnnouncer` 上下文。 */
 export const FieldAnnouncerContext = createContext<FieldAnnouncer>();
@@ -41,11 +42,16 @@ export function NumberInput(props: {
   readonly onInput: (value: string) => void;
 }): JSX.Element {
   const issues = useContext(FormIssuesContext);
+  const fieldReaders = useContext(RuntimeConfigFieldContext);
   const announcer = useContext(FieldAnnouncerContext);
   const edit = createCell<NumberEdit | null>(null);
   const issue = createValueMemo(() => numberIssue(props.value, props.minimum, props.maximum));
   const historicError = createValueMemo(() => issue() !== null && props.original === props.value);
-  const inSummary = createValueMemo(() => issues().some((issue) => issue.path === props.path));
+  const inSummary = createValueMemo(() =>
+    fieldReaders !== null
+      ? fieldReaders.hasIssue(props.path)
+      : issues().some((item) => item.path === props.path),
+  );
   const message = createValueMemo(() => {
     const currentIssue = issue();
     if (currentIssue === null) {

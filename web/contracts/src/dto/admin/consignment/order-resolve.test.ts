@@ -1,3 +1,5 @@
+// 管理员寄售订单处置与重查请求/回执线协议的 Valibot 契约测试。
+
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 import {

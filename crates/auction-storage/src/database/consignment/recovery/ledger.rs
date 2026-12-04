@@ -1,8 +1,8 @@
 //! 恢复处置与处罚、权利通知等系统操作的账本仲裁：同命令 ID 同请求回放原回执，异请求冲突；确定拒绝不占命令 ID。
 //!
 //! 保护不变量 1、3、6、8：回执、类型化目标与审计同事务追加；`command_id_conflict` 不入账。
-//! 三个操作不在 `DepositOperation` 闭集内，所以本模块直接对 `consignment_commands` 做同形的仲裁与追加，
-//! 列与 CHECK 由 000137 定义（与 `returns::ledger` 同一写法）。
+//! 恢复操作（7 项）不在 `DepositOperation` 闭集内，本模块直接对 `consignment_commands` 做同形的仲裁与追加，
+//! 列与 CHECK 由 000137 定义。
 
 use auction_application::consignment::{
     ConsignmentError, DepositActor, DepositBusinessRejection, RecoveryOperation,
@@ -57,7 +57,7 @@ impl Target {
     }
 }
 
-/// 一条待仲裁的命令身份；三个操作都是 Worker 的系统命令。
+/// 一条待仲裁的命令身份（`actor_kind` 按操作取 `"worker"` 或 `"system"`）。
 #[derive(Debug, Clone, Copy)]
 pub(super) struct LedgerCommand<'a> {
     pub(super) command_id: Uuid,
@@ -88,7 +88,7 @@ impl Rejection {
     }
 }
 
-/// 事务内一步的结果：完成，或已把确定拒绝写入账本、待提交后报告。
+/// 事务内一步的结果：完成，或确定拒绝（不写账本，待提交后报告）。
 pub(super) enum Step<T> {
     /// 业务事实与成功回执已写入。
     Done(T),
@@ -97,7 +97,7 @@ pub(super) enum Step<T> {
 }
 
 impl<T> Step<T> {
-    /// 提交之后把账本里的确定拒绝还原成应用错误。
+    /// 提交之后把确定拒绝转成应用错误。
     pub(super) fn into_result(self) -> Result<T, ConsignmentError> {
         match self {
             Self::Done(value) => Ok(value),

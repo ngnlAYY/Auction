@@ -31,9 +31,8 @@ pub use middleware::{
 pub use public::consignment::ConsignmentCapabilities;
 pub use realtime_hub::{RealtimeHub, RealtimeHubSink, RealtimeSubscriptionError};
 pub use server::{
-    HttpListener, HttpReadinessProbe, admin_router_with_pages, admin_router_with_web_script_policy,
-    public_router_with_pages, public_router_with_web_script_policy, serve_http,
-    spawn_metrics_listener,
+    HttpListener, HttpReadinessProbe, admin_router_with_pages, public_router_with_pages,
+    serve_http, spawn_metrics_listener,
 };
 #[cfg(test)]
 pub use server::{admin_router, public_router};

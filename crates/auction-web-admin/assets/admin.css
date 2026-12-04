@@ -416,6 +416,12 @@
   table-layout: fixed;
 }
 
+.admin-mail-table > tbody > tr,
+.admin-delivery-table > tbody > tr,
+.admin-audit-table > tbody > tr {
+  contain: style;
+}
+
 .admin-mail-polling {
   position: absolute;
   inset-block-start: 0.1rem;
@@ -1135,9 +1141,11 @@
   outline-offset: 2px;
 }
 
-.admin-runtime-switch:has(input:disabled) {
-  cursor: not-allowed;
-  opacity: 0.58;
+@supports selector(:has(*)) {
+  .admin-runtime-switch:has(input:disabled) {
+    cursor: not-allowed;
+    opacity: 0.58;
+  }
 }
 
 .admin-runtime-color-rules {
@@ -1293,6 +1301,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--admin-space-compact);
+  margin-block-start: var(--space-4);
 }
 
 .admin-rules-tabs {
@@ -1324,10 +1333,6 @@
   margin: 0 0 var(--space-4);
   color: var(--color-text-muted);
   font-size: var(--admin-text-note);
-}
-
-.admin-rules-facts code {
-  overflow-wrap: anywhere;
 }
 
 .admin-rules-editor {
@@ -1375,14 +1380,6 @@
   margin-block-start: 0;
   color: var(--color-text-muted);
   font-size: var(--admin-text-note);
-}
-
-.admin-rules-preview > h1 {
-  margin-block: var(--space-4);
-}
-
-.admin-rules-actions {
-  margin-block-start: var(--space-4);
 }
 
 .admin-rules-ok + .admin-rules-actions {
@@ -1570,14 +1567,10 @@
   grid-column: 1 / -1;
 }
 
-/* 创建弹窗保持旧版的纵向字段和标题层级。 */
+/* 创建弹窗保持纵向字段间距。 */
 .admin-auction-create {
   display: grid;
   gap: var(--space-2);
-}
-
-.admin-auction-create h3 {
-  font-size: var(--text-lg);
 }
 
 @media (hover: hover) {
@@ -1788,10 +1781,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-}
-
-.admin-audit-metadata {
-  overflow-wrap: anywhere;
 }
 
 .admin-delivery-page {
@@ -2950,12 +2939,6 @@
   font-size: var(--admin-text-small);
 }
 
-.admin-lots__slow-schedule {
-  display: block;
-  color: var(--color-text-muted);
-  font-size: var(--admin-text-small);
-}
-
 .admin-auction-reprice,
 .admin-auction-proxy {
   display: grid;
@@ -3329,7 +3312,10 @@
 }
 
 .admin-lots__slow-schedule {
+  display: block;
   margin-block-start: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--admin-text-small);
   line-height: 1.35;
 }
 
@@ -3462,6 +3448,7 @@
 .admin-audit-metadata {
   max-inline-size: none;
   color: var(--color-text-muted);
+  overflow-wrap: anywhere;
 }
 
 /* 业务世界是数据库即时开关；与下方重启生效的 Worker 入站 TOML 明确分区。 */

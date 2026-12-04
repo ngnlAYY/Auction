@@ -6,6 +6,7 @@ import { createContext, createEffect, useContext } from "solid-js";
 
 import { setItem } from "../../platform/storage";
 import { type Cell, createCell } from "../../reactive/cell";
+import { createValueMemo } from "../../reactive/memo";
 import { createTaskScope, type TaskHandle } from "../../reactive/tasks";
 import { err, ok, type Result } from "../../result";
 import { reportBrowserError } from "../bootstrap";
@@ -130,7 +131,7 @@ export function createLocaleSession(
   let loadGeneration = 0;
   let pending: TaskHandle | null = null;
 
-  const current = (): LocaleCode => state().current;
+  const current = createValueMemo((): LocaleCode => state().current);
   const selected = (): LocaleCode => {
     const locale = state();
     return locale.pendingLocale ?? locale.current;

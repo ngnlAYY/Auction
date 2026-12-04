@@ -192,8 +192,8 @@ function OrderFilter(props: {
           }}
         >
           <option value="">{t("filter-all")}</option>
-          <For each={OrderRoleV2Schema.options}>
-            {(role) => <option value={role}>{t(orderRoleKey(role))}</option>}
+          <For each={OrderRoleV2Schema.options} keyed={(role) => role}>
+            {(role) => <option value={role()}>{t(orderRoleKey(role()))}</option>}
           </For>
         </select>
       </label>
@@ -210,8 +210,8 @@ function OrderFilter(props: {
           }}
         >
           <option value="">{t("filter-all")}</option>
-          <For each={ListingWorldSchema.options}>
-            {(world) => <option value={world}>{consignmentWorldLabel(world)}</option>}
+          <For each={ListingWorldSchema.options} keyed={(world) => world}>
+            {(world) => <option value={world()}>{consignmentWorldLabel(world())}</option>}
           </For>
         </select>
       </label>
@@ -228,8 +228,8 @@ function OrderFilter(props: {
           }}
         >
           <option value="">{t("filter-all")}</option>
-          <For each={OrderStateV2Schema.options}>
-            {(state) => <option value={state}>{t(orderStateKey(state))}</option>}
+          <For each={OrderStateV2Schema.options} keyed={(state) => state}>
+            {(state) => <option value={state()}>{t(orderStateKey(state()))}</option>}
           </For>
         </select>
       </label>

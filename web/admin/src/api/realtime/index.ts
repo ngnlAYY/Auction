@@ -9,13 +9,13 @@ import type {
   AdminRealtimeFailureResponse,
   AdminRealtimeLagListResponse,
 } from "@auction/contracts/dto/admin/realtime";
-import type { TransportResponse } from "@auction/web-shared/net/transport";
+import { isResponseOk, type TransportResponse } from "@auction/web-shared/net/transport";
 import { err, ok, type Result } from "@auction/web-shared/result";
+import { rustTrim } from "@auction/web-shared/text";
 
 import { invalidResponseError, responseError } from "../failure";
 import { validate as validatePagination } from "../pagination";
 import type { AdminSessionHost } from "../session";
-import { trimRustWhitespace } from "../session-time";
 import { sendGet } from "../transport";
 import {
   decodeRealtimeEventPage,
@@ -36,11 +36,7 @@ export type RealtimeFailurePage = AdminRealtimeFailureListResponse;
 /** 单条实时失败；对应 Rust 的 `RealtimeFailure` 别名。 */
 export type RealtimeFailure = AdminRealtimeFailureResponse;
 
-export {
-  type PreparedRealtimeReplay,
-  prepareRealtimeReplay,
-  replayRealtimeFailure,
-} from "./replay";
+export { prepareRealtimeReplay, replayRealtimeFailure } from "./replay";
 
 /** 读取按事件流与类型过滤的实时事件页。 */
 export function fetchRealtimeEventPage(
@@ -96,8 +92,8 @@ async function fetchRealtimeEventPageWithSize(
         received,
         requestedPage,
         requestedPageSize,
-        trimRustWhitespace(streamKey),
-        trimRustWhitespace(kind),
+        rustTrim(streamKey),
+        rustTrim(kind),
       );
       return decoded.ok ? ok(decoded.value) : err(decodeFailureCode(decoded.error));
     },
@@ -132,8 +128,8 @@ export async function fetchRealtimeLagPage(
       received,
       Math.max(page, 1),
       Math.max(pageSize, 1),
-      trimRustWhitespace(streamPrefix),
-      trimRustWhitespace(consumerKey),
+      rustTrim(streamPrefix),
+      rustTrim(consumerKey),
     );
     return decoded.ok ? ok(decoded.value) : err(decodeFailureCode(decoded.error));
   });
@@ -180,9 +176,9 @@ export async function fetchRealtimeFailurePage(
         received,
         requestedPage,
         requestedPageSize,
-        trimRustWhitespace(streamKey),
-        trimRustWhitespace(consumerKey),
-        trimRustWhitespace(code),
+        rustTrim(streamKey),
+        rustTrim(consumerKey),
+        rustTrim(code),
         resolved,
       );
       return decoded.ok ? ok(decoded.value) : err(decodeFailureCode(decoded.error));
@@ -201,7 +197,7 @@ async function requestPage<TPage>(
   if (!response.ok) {
     return err(response.error);
   }
-  if (response.value.status < 200 || response.value.status >= 300) {
+  if (!isResponseOk(response.value.status)) {
     return err(await responseError(response.value, signal, host));
   }
   return decodePage(response.value);
@@ -224,7 +220,7 @@ function decodeFailureCode(error: string): string {
 }
 
 function appendFilter(query: URLSearchParams, key: string, value: string): void {
-  const trimmed = trimRustWhitespace(value);
+  const trimmed = rustTrim(value);
   if (trimmed !== "") {
     query.append(key, trimmed);
   }

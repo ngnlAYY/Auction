@@ -1,6 +1,7 @@
 // 外壳按已确认的身份持有未结竞价、回执和请求任务。
 
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
+import { createKeyedMapReader } from "@auction/web-shared/reactive/selector";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import { err } from "@auction/web-shared/result";
 import { createContext, createRoot, onCleanup, untrack } from "solid-js";
@@ -79,6 +80,7 @@ function createStore(userId: string, sessionReady: () => boolean, refresh: Cell<
   const tasks = createTaskScope();
   const canSubmit = () => tasks.alive() && sessionReady();
   const state = createCell<State>({ pending: new Map(), receipts: [], latest: null, dialog: null });
+  const readPending = createKeyedMapReader(() => state().pending);
   let activeDialog: CommandDialogOrigin | null = null;
   const showReceipt = (previous: State, receipt: CommandReceipt): State => ({
     ...previous,
@@ -140,7 +142,7 @@ function createStore(userId: string, sessionReady: () => boolean, refresh: Cell<
   };
   return {
     canSubmit,
-    command: (lotId: string) => state().pending.get(lotId) ?? null,
+    command: (lotId: string) => readPending(lotId) ?? null,
     /** 同步检查重载会清除的未结请求，以及尚未交付或关闭的回执。 */
     hasRecoveryRecords(): boolean {
       const { pending, receipts, dialog } = state.peek();

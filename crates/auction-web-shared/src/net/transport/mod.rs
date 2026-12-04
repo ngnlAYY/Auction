@@ -79,15 +79,6 @@ pub async fn send_get_observed(
     .await
 }
 
-/// 在共享超时上限内完整读取响应头与正文；超时或调用方任务取消时终止 fetch。
-/// `build` 在 WASM 下收到本次请求的 `AbortSignal`（非 WASM 为 `None`），用于叠加 surface
-/// 特有的 header 与请求体。非 WASM 构建无浏览器 fetch，直接发送且不启用超时（仅静态检查）。
-pub async fn send_request(
-    build: impl FnOnce(Option<&web_sys::AbortSignal>) -> Result<Request, TransportError>,
-) -> Result<Response, TransportError> {
-    send_request_with_timeout(build, DEFAULT_REQUEST_TIMEOUT_MILLIS).await
-}
-
 /// 为单次请求显式指定预算；复用相同的正文读取、取消和错误边界，不添加自动重试。
 pub async fn send_request_with_timeout(
     build: impl FnOnce(Option<&web_sys::AbortSignal>) -> Result<Request, TransportError>,

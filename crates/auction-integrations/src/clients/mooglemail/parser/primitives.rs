@@ -28,30 +28,6 @@ pub(crate) use read_selector;
 #[serde(transparent)]
 pub(crate) struct JsonText<'a>(#[serde(borrow)] pub(crate) std::borrow::Cow<'a, str>);
 
-/// Sent/Inbox 列表按 35 字节截断标题；多字节截断点会被页面替换成 U+FFFD，
-/// 也可能追加省略号。详情标题只需以“可证明的前缀”开头。
-pub(crate) fn subject_is_list_projection(list_subject: &str, detail_subject: &str) -> bool {
-    if list_subject.is_empty() || detail_subject.is_empty() {
-        return false;
-    }
-    if detail_subject.starts_with(list_subject) {
-        return true;
-    }
-    // 截断可能同时留下 U+FFFD 与省略号（顺序不定）：逐个剥离，直到不再变化。
-    let mut prefix = list_subject;
-    loop {
-        let shorter = prefix
-            .strip_suffix('\u{FFFD}')
-            .or_else(|| prefix.strip_suffix('\u{2026}'))
-            .or_else(|| prefix.strip_suffix("..."));
-        match shorter {
-            Some(shorter) => prefix = shorter,
-            None => break,
-        }
-    }
-    !prefix.is_empty() && detail_subject.starts_with(prefix)
-}
-
 pub(crate) fn parse_detail_actions(
     envelope: ElementRef<'_>,
     world: MoogleMailWorld,

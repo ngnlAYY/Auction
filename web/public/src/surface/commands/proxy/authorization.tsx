@@ -12,7 +12,7 @@ import type { OwnedProxy } from "../../../api/account";
 import { parseCreditAmount } from "../../catalog/presentation";
 import { proxyStatusLabel } from "../../proxy";
 import {
-  amountHint,
+  AmountHint,
   ConfirmPanel,
   initialProxyAmount,
   type PendingProxyCommand,
@@ -206,10 +206,16 @@ export function ProxyAuthorizationForm(props: {
                   ref={focusMaximum}
                   onInput={(event) => {
                     maximumAmount.set(event.currentTarget.value);
-                    validation.set(null);
+                    if (validation.peek() !== null) {
+                      validation.set(null);
+                    }
                   }}
                 />
-                {amountHint(maximumAmount(), "public-proxy-lower-hint", "proxy-invalid-amount")}
+                <AmountHint
+                  value={maximumAmount()}
+                  id="public-proxy-lower-hint"
+                  invalidKey="proxy-invalid-amount"
+                />
                 <p class="public-auction-bid-form__hint">{t("proxy-shorthand-hint")}</p>
               </>
             }

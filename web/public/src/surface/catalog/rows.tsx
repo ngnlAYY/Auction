@@ -9,8 +9,7 @@ import type { JSX } from "@solidjs/web";
 import { Match, Show, Switch } from "solid-js";
 
 import type { CatalogRow } from "../../api/model";
-import type { CatalogVisibility } from "./columns/state";
-import { catalogVisibilityContains } from "./columns/state";
+import { useCatalogHiddenColumns } from "./columns/visibility";
 import { CatalogViewButton, useCatalogDetailEntry } from "./detail/entry";
 import { formatOneDecimal } from "./detail/stat-format";
 import { equipmentGroupLabel, lotStatusClass, lotStatusLabel } from "./presentation";
@@ -107,7 +106,7 @@ export function BidHistoryParticipant(props: {
             url = rawUrl;
           }
         } catch {
-          // A non-absolute or malformed forum URL remains plain text.
+          // 非绝对路径或格式非法的论坛链接只展示纯文本。
         }
       }
       return { postNumber, url };
@@ -211,10 +210,8 @@ export function CatalogEquipmentName(props: {
 }
 
 /** 预览行与正式行共用的装备属性单元格（分组、平均 roll、等级、主属性、卖家）；列偏好只隐藏单元格。 */
-export function CatalogEquipmentCells(props: {
-  readonly row: CatalogRow;
-  readonly visibility: CatalogVisibility;
-}): JSX.Element {
+export function CatalogEquipmentCells(props: { readonly row: CatalogRow }): JSX.Element {
+  const hiddenColumns = useCatalogHiddenColumns();
   const level = createValueMemo(() =>
     props.row.level === null ? t("value-empty") : String(props.row.level),
   );
@@ -224,10 +221,7 @@ export function CatalogEquipmentCells(props: {
   );
   return (
     <>
-      <td
-        hidden={!catalogVisibilityContains(props.visibility, "group")}
-        data-label={t("catalog-group")}
-      >
+      <td hidden={hiddenColumns.group()} data-label={t("catalog-group")}>
         <TruncatedText
           value={equipmentGroupLabel(props.row.equipmentGroup)}
           portal={true}
@@ -236,7 +230,7 @@ export function CatalogEquipmentCells(props: {
       </td>
       <td
         class="public-auction-catalog__avg-roll public-auction-catalog__number"
-        hidden={!catalogVisibilityContains(props.visibility, "average_roll")}
+        hidden={hiddenColumns.average_roll()}
         data-label={t("equipment-avg-roll")}
       >
         <Show
@@ -248,21 +242,21 @@ export function CatalogEquipmentCells(props: {
       </td>
       <td
         class="public-auction-catalog__level public-auction-catalog__number"
-        hidden={!catalogVisibilityContains(props.visibility, "level")}
+        hidden={hiddenColumns.level()}
         data-label={t("catalog-level")}
       >
         {level()}
       </td>
       <td
         class="public-auction-catalog__primary-attributes"
-        hidden={!catalogVisibilityContains(props.visibility, "attributes")}
+        hidden={hiddenColumns.attributes()}
         data-label={t("catalog-primary-attributes")}
       >
         {primary()}
       </td>
       <td
         class="public-auction-catalog__seller"
-        hidden={!catalogVisibilityContains(props.visibility, "seller")}
+        hidden={hiddenColumns.seller()}
         data-label={t("catalog-seller")}
       >
         <TruncatedText value={props.row.sellerName} portal={true} legacyDom={true} />
@@ -272,10 +266,8 @@ export function CatalogEquipmentCells(props: {
 }
 
 /** 预览期没有出价与标记，抽屉只展示拍品事实。 */
-export function PreviewCatalogRow(props: {
-  readonly row: CatalogRow;
-  readonly visibility: CatalogVisibility;
-}): JSX.Element {
+export function PreviewCatalogRow(props: { readonly row: CatalogRow }): JSX.Element {
+  const hiddenColumns = useCatalogHiddenColumns();
   const detail = useCatalogDetailEntry(
     () => props.row,
     () => false,
@@ -290,45 +282,42 @@ export function PreviewCatalogRow(props: {
       onClick={(event) => detail.click(event)}
       onKeyDown={(event) => detail.keydown(event)}
     >
-      <td
-        hidden={!catalogVisibilityContains(props.visibility, "code")}
-        data-label={t("catalog-code")}
-      >
+      <td hidden={hiddenColumns.code()} data-label={t("catalog-code")}>
         {/* 编号只作标识；进入详情走整行点击或操作栏的查看入口。 */}
         <span class="public-auction-catalog__code">{props.row.code}</span>
       </td>
       <td
         class="public-auction-catalog__name"
-        hidden={!catalogVisibilityContains(props.visibility, "item")}
+        hidden={hiddenColumns.item()}
         data-label={t("catalog-item")}
       >
         <CatalogEquipmentName name={props.row.name} gameEquipmentUrl={props.row.gameEquipmentUrl} />
       </td>
-      <CatalogEquipmentCells row={props.row} visibility={props.visibility} />
+      <CatalogEquipmentCells row={props.row} />
       <td
         class="public-auction-catalog__amount public-auction-catalog__number"
-        hidden={!catalogVisibilityContains(props.visibility, "price")}
+        hidden={hiddenColumns.price()}
         data-label={t("catalog-start-price")}
       >
         {formatCreditAmount(props.row.startPrice)}
       </td>
       <td
         class="public-auction-catalog__participant-cell"
-        hidden={!catalogVisibilityContains(props.visibility, "leader")}
+        hidden={hiddenColumns.leader()}
         data-label={t("catalog-leader")}
       >
         <span class="public-auction-catalog__none">{t("value-empty")}</span>
       </td>
       <td
         class="public-auction-catalog__remaining"
-        hidden={!catalogVisibilityContains(props.visibility, "remaining")}
+        hidden={hiddenColumns.remaining()}
         data-label={t("catalog-remaining")}
       >
         <span class="public-auction-countdown--none">{t("value-empty")}</span>
       </td>
       <td
         class="public-auction-catalog__status"
-        hidden={!catalogVisibilityContains(props.visibility, "status")}
+        hidden={hiddenColumns.status()}
         data-label={t("catalog-status")}
       >
         <span class={["public-auction-status", `public-auction-status--${statusClass()}`]}>
@@ -337,7 +326,7 @@ export function PreviewCatalogRow(props: {
       </td>
       <td
         class="public-auction-catalog__actions"
-        hidden={!catalogVisibilityContains(props.visibility, "actions")}
+        hidden={hiddenColumns.actions()}
         data-label={t("catalog-actions")}
       >
         {/* 预览表没有命令，操作列只有居中的查看入口。 */}

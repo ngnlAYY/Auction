@@ -12,14 +12,13 @@ import {
   AdminAlertListResponseSchema,
   type AdminAlertSilenceRequest,
   type AdminAlertWebhookEntryResponse,
-  type AdminAlertWebhookListResponse,
   AdminAlertWebhookListResponseSchema,
   type AdminPendingCountsResponse,
   AdminPendingCountsResponseSchema,
 } from "@auction/contracts/dto/admin/alerts";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
-import type { TransportResponse } from "@auction/web-shared/net/transport";
+import { isResponseOk, type TransportResponse } from "@auction/web-shared/net/transport";
 import { type JsonFieldPolicy, parseJson } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 
@@ -53,9 +52,6 @@ export type AdminAlertPage = AdminAlertListResponse;
 
 /** webhook 投递投影的 wire 别名，与 Rust 的 `AdminAlertWebhook` 对应。 */
 export type AdminAlertWebhook = AdminAlertWebhookEntryResponse;
-
-/** webhook 列表的 wire 投影别名，与 Rust 的 `AdminAlertWebhookPage` 对应。 */
-export type AdminAlertWebhookPage = AdminAlertWebhookListResponse;
 
 /** 导航待办计数的 wire 投影别名，与 Rust 的 `AdminPendingCounts` 对应。 */
 export type AdminPendingCounts = AdminPendingCountsResponse;
@@ -275,7 +271,7 @@ export async function fetchAdminPendingCounts(
   if (!response.ok) {
     return err(response.error);
   }
-  if (!responseOk(response.value.status)) {
+  if (!isResponseOk(response.value.status)) {
     return err((await responseFailure(response.value, signal, host)).code);
   }
   const parsed = parseJson(response.value.text(), ADMIN_PENDING_COUNTS_FIELD_POLICY);
@@ -442,7 +438,7 @@ async function sendAlertRequest(
   if (!response.ok) {
     return err(adminApiFailureClient(response.error));
   }
-  if (!responseOk(response.value.status)) {
+  if (!isResponseOk(response.value.status)) {
     return err(await responseFailure(response.value, signal, host));
   }
   return ok(response.value);
@@ -485,8 +481,4 @@ function validAlertId(value: string): boolean {
     }
   }
   return true;
-}
-
-function responseOk(status: number): boolean {
-  return status >= 200 && status <= 299;
 }

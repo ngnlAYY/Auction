@@ -6,7 +6,7 @@ use auction_contracts::{
     ADMIN_DELIVERY_RECONCILE_FAILURE_CODES, AdminDeliveryActionAvailability,
     AdminDeliveryActionsResponse,
 };
-use auction_web_shared::t;
+use auction_web_shared::{format_localized_time, t};
 use dioxus::html::MountedData;
 use dioxus::prelude::*;
 
@@ -15,7 +15,6 @@ use super::modal::{DeliveryModal, close_delivery_modal};
 use super::model::{DeliveryActionRequest, DeliveryDialogKind, DeliveryReconcileDraft};
 use super::sent_proof::evidence_kind_label;
 use crate::api::{Delivery, DeliveryAction, DeliveryEvidence, fetch_delivery_detail};
-use crate::surface::format_admin_time;
 
 pub(super) const DIALOG_ID: &str = "delivery-action-dialog";
 
@@ -356,7 +355,7 @@ pub(crate) fn ReconcileEvidenceCandidates(evidence: Vec<DeliveryEvidence>) -> El
 }
 
 fn observed_label(value: &Option<String>) -> String {
-    value.as_deref().map_or_else(|| t!("value-empty"), format_admin_time)
+    value.as_deref().map_or_else(|| t!("value-empty"), format_localized_time)
 }
 
 fn collected_label(value: Option<bool>) -> String {

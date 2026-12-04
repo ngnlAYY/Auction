@@ -16,12 +16,12 @@ const THEME_STORAGE_KEY = "hv.theme";
 export type Theme = "dark" | "light";
 
 /** 存储值与 `<html data-theme>` 属性值。 */
-export function themeCode(theme: Theme): "dark" | "light" {
+function themeCode(theme: Theme): "dark" | "light" {
   return theme;
 }
 
 /** 只接受闭集取值，调用方对 `null` 回退默认主题。 */
-export function themeParse(code: string): Theme | null {
+function themeParse(code: string): Theme | null {
   if (code === "dark" || code === "light") {
     return code;
   }

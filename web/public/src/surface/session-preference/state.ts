@@ -16,6 +16,7 @@ import {
   commandNotSent,
 } from "../../api/commands";
 import { fetchSessionPreference, setSessionPreference } from "../../api/session-preference";
+import type { PublicSessionResource } from "..";
 import {
   currentSessionConfirmation,
   type PublicSessionAuthority,
@@ -69,12 +70,18 @@ export function preferenceStateDefault(): PreferenceState {
   };
 }
 
-export function preferenceOwnerIdentityMatches(owner: PreferenceOwner): boolean {
+export function preferenceOwnerIdentityMatches(
+  owner: Pick<PreferenceOwner, "userId" | "identity">,
+): boolean {
   return untrack(owner.identity) === owner.userId;
 }
 
 /** 修改输入和发送命令须有当前已完成的会话证明。 */
-export function preferenceOwnerSessionReady(owner: PreferenceOwner): boolean {
+export function preferenceOwnerSessionReady(owner: {
+  readonly userId: string;
+  readonly identity: () => string | null;
+  readonly session: PublicSessionResource;
+}): boolean {
   if (!preferenceOwnerIdentityMatches(owner) || owner.session.state() !== "ready") {
     return false;
   }

@@ -2,6 +2,7 @@
 // 两端共用分组导航骨架（概览 / 拍卖运营 / 系统），桌面外壳负责品牌与收起。
 
 import type { AdminPendingCountsResponse } from "@auction/contracts/dto/admin/alerts";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import type { TaskResource } from "@auction/web-shared/reactive/resource";
 import type { Result } from "@auction/web-shared/result";
 import { Link } from "@auction/web-shared/router";
@@ -149,31 +150,17 @@ function NavigationLink(props: NavigationLinkProps): JSX.Element {
 export function NavigationLinks(props: { readonly currentRoute: RouteMatch }): JSX.Element {
   // 外壳持有唯一待办计数资源；登录过程中尚未取得结果时不显示徽标。
   const countsResource = useContext(AdminPendingCountsContext);
-  const counts = (): AdminPendingCountsResponse | null => {
+  const counts = createRefMemo((): AdminPendingCountsResponse | null => {
     const result = countsResource?.();
     if (result === undefined || !result.ok) {
       return null;
     }
     return result.value;
-  };
-  const pending = (route: AdminNavName): number => {
-    const current = counts();
-    if (current === null) {
-      return 0;
-    }
-    switch (route) {
-      case "Deliveries":
-        return current.delivery_manual_reconcile;
-      case "Settlement":
-        return current.recovery_confirmation;
-      case "SettlementReturns":
-        return current.settlement_returns ?? 0;
-      case "Alerts":
-        return current.active_alerts;
-      default:
-        return 0;
-    }
-  };
+  });
+  const alertsCount = createValueMemo(() => counts()?.active_alerts ?? 0);
+  const deliveriesCount = createValueMemo(() => counts()?.delivery_manual_reconcile ?? 0);
+  const settlementCount = createValueMemo(() => counts()?.recovery_confirmation ?? 0);
+  const returnsCount = createValueMemo(() => counts()?.settlement_returns ?? 0);
 
   return (
     <div class="console-nav">
@@ -191,7 +178,7 @@ export function NavigationLinks(props: { readonly currentRoute: RouteMatch }): J
           icon="bell"
           label={t("nav-alerts")}
           currentRoute={props.currentRoute}
-          count={pending("Alerts")}
+          count={alertsCount()}
         />
       </div>
       <div class="console-nav__group">
@@ -216,21 +203,21 @@ export function NavigationLinks(props: { readonly currentRoute: RouteMatch }): J
           icon="send"
           label={t("nav-deliveries")}
           currentRoute={props.currentRoute}
-          count={pending("Deliveries")}
+          count={deliveriesCount()}
         />
         <NavigationLink
           to="Settlement"
           icon="check"
           label={t("nav-settlement")}
           currentRoute={props.currentRoute}
-          count={pending("Settlement")}
+          count={settlementCount()}
         />
         <NavigationLink
           to="SettlementReturns"
           icon="return"
           label={t("nav-settlement-returns")}
           currentRoute={props.currentRoute}
-          count={pending("SettlementReturns")}
+          count={returnsCount()}
         />
         <NavigationLink
           to="Mails"

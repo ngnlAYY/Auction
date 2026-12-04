@@ -10,6 +10,7 @@ import { createTaskResource, type ResourceState } from "@auction/web-shared/reac
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import { err, type Result } from "@auction/web-shared/result";
 import { useRouter } from "@auction/web-shared/router";
+import { rustTrim } from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, Show } from "solid-js";
@@ -22,7 +23,7 @@ import {
   publicSessionApiErrorLocal,
 } from "../../api/session";
 import { loginBlacklistedReason, loginErrorMessage } from "./error-message";
-import { rustTrim, safeReturnPath } from "./login-return";
+import { safeReturnPath } from "./login-return";
 
 type LoginState =
   | { readonly kind: "success"; readonly session: PublicSession }

@@ -88,7 +88,7 @@ pub(super) async fn insert_command_postgres(
     Ok(())
 }
 
-/// 审计事实的归属类别；`audit_records` 的闭集只允许这四个值。
+/// Admin 用户命令使用的审计归属类别（`audit_records` 闭集的子集）。
 #[derive(Debug, Clone, Copy)]
 pub(super) enum AuditActorKind {
     Admin,

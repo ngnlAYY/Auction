@@ -8,8 +8,11 @@ import type {
   PublicOwnedProxyResponse,
 } from "@auction/contracts/dto/public/account";
 import { PUBLIC_EXPECTED_USER_ID_HEADER } from "@auction/contracts/dto/public/commands";
-import type { TransportResponse } from "@auction/web-shared/net/transport";
-import { transportErrorCode } from "@auction/web-shared/net/transport";
+import {
+  isResponseOk,
+  type TransportResponse,
+  transportErrorCode,
+} from "@auction/web-shared/net/transport";
 import { sleep } from "@auction/web-shared/platform/timer";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { sendRequest } from "./clock";
@@ -155,7 +158,7 @@ async function accountResponse(
     return { result: err("network_error"), transient: false, retryAfterMillis: null };
   }
   const response = sent.value;
-  if (!responseOk(response)) {
+  if (!isResponseOk(response.status)) {
     const status = response.status;
     const code = decodeErrorCode(response);
     observePublicSessionFailure(status, code, userId, identityAtStart);
@@ -176,8 +179,4 @@ function retryAfterHint(response: TransportResponse): number | null {
   }
   const millis = Number(value) * 1_000;
   return Number.isFinite(millis) ? millis : null;
-}
-
-function responseOk(response: { readonly status: number }): boolean {
-  return response.status >= 200 && response.status < 300;
 }

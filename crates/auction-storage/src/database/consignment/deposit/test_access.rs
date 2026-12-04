@@ -45,17 +45,6 @@ pub struct TestAcceptedItem {
 }
 
 impl DepositRepository {
-    /// 在测试事务内按数据库锁后时刻调用整封接受原语。
-    pub async fn test_accept_items(
-        &self,
-        command_id: Uuid,
-        decision_id: Uuid,
-        mail_key: OriginalMailKey,
-        items: Vec<MatchedDepositItem>,
-    ) -> Result<Vec<TestAcceptedItem>, ConsignmentError> {
-        self.test_accept_items_inner(command_id, decision_id, mail_key, items, None).await
-    }
-
     /// 在测试事务内用固定锁后时刻调用整封接受原语，用于截止等号边界。
     pub async fn test_accept_items_at(
         &self,
@@ -64,17 +53,6 @@ impl DepositRepository {
         mail_key: OriginalMailKey,
         items: Vec<MatchedDepositItem>,
         at: Timestamp,
-    ) -> Result<Vec<TestAcceptedItem>, ConsignmentError> {
-        self.test_accept_items_inner(command_id, decision_id, mail_key, items, Some(at)).await
-    }
-
-    async fn test_accept_items_inner(
-        &self,
-        command_id: Uuid,
-        decision_id: Uuid,
-        mail_key: OriginalMailKey,
-        items: Vec<MatchedDepositItem>,
-        at: Option<Timestamp>,
     ) -> Result<Vec<TestAcceptedItem>, ConsignmentError> {
         let mut sellers = BTreeSet::new();
         let mut equipment = BTreeSet::new();
@@ -114,10 +92,7 @@ impl DepositRepository {
                     }
                     DepositArbitration::First(writer) => writer,
                 };
-                let now = match input.7 {
-                    Some(at) => at,
-                    None => database_now(writer.connection()).await?,
-                };
+                let now = input.7;
                 let bot_uid = input.3.authenticated_bot_uid();
                 let world = auction_domain::consignment::settlement_world_code(input.3.world());
                 let external_mid = input.3.external_mid();

@@ -1,7 +1,7 @@
 // 价格历史筛选器的错误文案、日期边界和金额规范化。
 
 import { err, ok, type Result, unreachable } from "@auction/web-shared/result";
-import { utf8ByteLength } from "@auction/web-shared/text";
+import { isRustWhitespaceCode, rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
 
 import { historyDateParts, historyDaysInMonth, historyIsValidDate } from "../values";
@@ -18,40 +18,11 @@ const MAX_NAME_TERMS = 8;
 const U64_MAX = 18_446_744_073_709_551_615n;
 const MAX_SAFE_CREDITS = 9_007_199_254_740_991n;
 
-/** Rust `str::trim` 的 Unicode 空白集合；JS `trim()` 的集合不同。 */
-function isRustWhitespace(code: number): boolean {
-  return (
-    (code >= 0x0009 && code <= 0x000d) ||
-    code === 0x0020 ||
-    code === 0x0085 ||
-    code === 0x00a0 ||
-    code === 0x1680 ||
-    (code >= 0x2000 && code <= 0x200a) ||
-    code === 0x2028 ||
-    code === 0x2029 ||
-    code === 0x202f ||
-    code === 0x205f ||
-    code === 0x3000
-  );
-}
-
-function rustTrim(value: string): string {
-  let start = 0;
-  let end = value.length;
-  while (start < end && isRustWhitespace(value.charCodeAt(start))) {
-    start += 1;
-  }
-  while (end > start && isRustWhitespace(value.charCodeAt(end - 1))) {
-    end -= 1;
-  }
-  return value.slice(start, end);
-}
-
 /** 按逗号或 Rust 的 Unicode 空白拆词，并丢弃空片段。 */
 function* nameTerms(value: string): Generator<string> {
   let term = "";
   for (const character of value) {
-    if (character === "," || isRustWhitespace(character.charCodeAt(0))) {
+    if (character === "," || isRustWhitespaceCode(character.charCodeAt(0))) {
       if (term !== "") {
         yield term;
       }
@@ -66,7 +37,7 @@ function* nameTerms(value: string): Generator<string> {
 }
 
 /** 解析 Rust 无符号十进制整数语法；接收可选 `+`，拒绝负号、空白与溢出。 */
-function parseUnsignedDecimal(value: string, maximum: bigint): bigint | null {
+export function parseUnsignedDecimal(value: string, maximum: bigint): bigint | null {
   const digits = value.startsWith("+") ? value.slice(1) : value;
   if (digits.length === 0) {
     return null;
@@ -85,7 +56,7 @@ function parseUnsignedDecimal(value: string, maximum: bigint): bigint | null {
   return result;
 }
 
-function parseU32Decimal(value: string): number | null {
+export function parseU32Decimal(value: string): number | null {
   const parsed = parseUnsignedDecimal(value, 4_294_967_295n);
   return parsed === null ? null : Number(parsed);
 }
@@ -334,7 +305,7 @@ export function historyPriceValue(
   return ok(credits.toString());
 }
 
-function isAsciiDigit(character: string): boolean {
+export function isAsciiDigit(character: string): boolean {
   const code = character.charCodeAt(0);
   return code >= 0x30 && code <= 0x39;
 }

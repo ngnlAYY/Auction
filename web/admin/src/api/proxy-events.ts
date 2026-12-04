@@ -23,7 +23,7 @@ export type AdminProxyEventPage = AdminProxyEventListResponse;
 
 /** 结构闭集由 contracts 的 `AdminProxyEventListResponse`（含 event 与混合分页，
  * `deny_unknown_fields`）负责；这里只补字段策略与跨字段谓词。 */
-export const ADMIN_PROXY_EVENT_LIST_FIELD_POLICY = {
+const ADMIN_PROXY_EVENT_LIST_FIELD_POLICY = {
   uniqueKeys: "all",
   integerPaths: [
     ["data", "pagination", "page"],

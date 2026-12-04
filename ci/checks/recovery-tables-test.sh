@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# 核对 ops/deploy/RECOVERY.md 的“跨 breaking 迁移回退汇总核对”一节覆盖迁移 000134–000137 新增的
+# 核对 ops/deploy/RECOVERY.md 的“寄售跨 breaking 迁移回退汇总核对”一节覆盖迁移 000134–000137 新增的
 # 每个 consignment_* 表；并在临时副本中删去该节、删去一个表名，确认核对会失败。
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -68,7 +68,6 @@ awk -v heading="$heading" '
 	skip && /^## / { skip = 0 }
 	!skip { print }
 ' ops/deploy/RECOVERY.md >"$fixture/ops/deploy/RECOVERY.md"
-# 反例一：整节删除，发现的每个表都应报缺（只断言“非空”无法区分整节移除与部分提取损坏）。
 removed=$(missing_tables "$fixture")
 all_tables=$(discover_tables .) || exit 1
 [[ "$removed" == "$all_tables" ]] ||

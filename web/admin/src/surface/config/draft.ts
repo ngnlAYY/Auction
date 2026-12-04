@@ -12,6 +12,7 @@ import type { AdminRuntimeConfig } from "../../api/runtime-config";
 import { advanceCommandReload, createCommandReload } from "../pending/sources";
 import { useUnloadWarning } from "../presentation";
 import {
+  cloneRuntimeConfigForm,
   type RuntimeConfigForm,
   runtimeConfigFormDefault,
   runtimeConfigFormSameEditsAs,
@@ -158,7 +159,7 @@ export function useConfigDraft(): ConfigDraft {
  */
 function copyRuntimeConfigForm(form: RuntimeConfigForm): RuntimeConfigForm | null {
   try {
-    return structuredClone(form);
+    return cloneRuntimeConfigForm(form);
   } catch {
     return null;
   }

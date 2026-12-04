@@ -10,7 +10,7 @@ const THEME_STORAGE_KEY: &str = "hv.theme";
 
 /// 受支持的界面主题。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Theme {
+enum Theme {
     #[default]
     Dark,
     Light,
@@ -18,7 +18,7 @@ pub enum Theme {
 
 impl Theme {
     /// 存储值与 `<html data-theme>` 属性值。
-    pub const fn code(self) -> &'static str {
+    const fn code(self) -> &'static str {
         match self {
             Self::Dark => "dark",
             Self::Light => "light",
@@ -26,7 +26,7 @@ impl Theme {
     }
 
     /// 只接受闭集取值，调用方对 `None` 回退默认主题。
-    pub fn parse(code: &str) -> Option<Self> {
+    fn parse(code: &str) -> Option<Self> {
         match code {
             "dark" => Some(Self::Dark),
             "light" => Some(Self::Light),

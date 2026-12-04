@@ -45,7 +45,6 @@ pub enum OrderState {
 }
 
 impl OrderState {
-    /// 线协议码。
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::AwaitingPayment => "awaiting_payment",
@@ -82,7 +81,6 @@ pub enum OrderDeliveryStage {
 }
 
 impl OrderDeliveryStage {
-    /// 线协议码。
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::NotStarted => "not_started",
@@ -113,7 +111,6 @@ pub enum OrderPaymentStage {
 }
 
 impl OrderPaymentStage {
-    /// 线协议码。
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::NotApplicable => "not_applicable",
@@ -149,7 +146,6 @@ pub enum OrderLegStage {
 }
 
 impl OrderLegStage {
-    /// 线协议码。
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::NotApplicable => "not_applicable",
@@ -168,32 +164,21 @@ impl OrderLegStage {
 /// 存储侧为一张订单收集的状态枚举；不含金额。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OrderFacts {
-    /// 订单种类。
     pub kind: OrderKind,
-    /// 合同整体结局。
     pub outcome: OrderOutcome,
-    /// 原件或载体的交割阶段。
     pub delivery: OrderDeliveryStage,
-    /// 付款阶段。
     pub payment: OrderPaymentStage,
-    /// 卖款阶段。
     pub payout: OrderLegStage,
-    /// 退款阶段。
     pub refund: OrderLegStage,
 }
 
 /// 投影结果：订单态与规整后的四个阶段。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OrderStages {
-    /// 订单态。
     pub order_state: OrderState,
-    /// 交割阶段。
     pub delivery: OrderDeliveryStage,
-    /// 付款阶段。
     pub payment: OrderPaymentStage,
-    /// 卖款阶段。
     pub payout: OrderLegStage,
-    /// 退款阶段。
     pub refund: OrderLegStage,
 }
 

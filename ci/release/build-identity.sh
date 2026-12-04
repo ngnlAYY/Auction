@@ -606,7 +606,7 @@ web_solid_reference_tag() {
 
 # 从同一份闭集解析结果取入口、样式表、预加载与图标；校验和预算共用它。
 # 资源标签只接受构建实际产出的四种 script/link；其他标签必须落在构建产出的结构闭集内
-# （html/head/body/title/meta/style/div/p/noscript），且内联样式不得引入外部资源。
+# （!doctype/html/head/body/title/meta/style/div/p/noscript/a），且内联样式不得引入外部资源。
 web_entry_references() (
 	local document=$1 line line_number=0 remaining rest lower_rest tag reference kind ref name
 	local entry_count=0 icon_count=0 comment_status in_style=0

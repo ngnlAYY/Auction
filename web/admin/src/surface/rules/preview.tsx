@@ -1,6 +1,7 @@
 // 规则 Markdown 预览组件。
 
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { rustTrim } from "@auction/web-shared/text";
 import { MarkdownBlocks, withoutLeadingTitle } from "@auction/web-shared/ui/components/markdown";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -24,34 +25,5 @@ export function AdminRulesPreview(props: { readonly draft: AdminRulesCandidate }
         <p>{t("admin-rules-empty-preview")}</p>
       </Show>
     </div>
-  );
-}
-
-/** 与 Rust `str::trim` 的字符集合一致的裁剪。 */
-function rustTrim(value: string): string {
-  let start = 0;
-  let end = value.length;
-  while (start < end && isRustWhitespace(value.charCodeAt(start))) {
-    start += 1;
-  }
-  while (end > start && isRustWhitespace(value.charCodeAt(end - 1))) {
-    end -= 1;
-  }
-  return value.slice(start, end);
-}
-
-function isRustWhitespace(code: number): boolean {
-  return (
-    (code >= 0x09 && code <= 0x0d) ||
-    code === 0x20 ||
-    code === 0x85 ||
-    code === 0xa0 ||
-    code === 0x1680 ||
-    (code >= 0x2000 && code <= 0x200a) ||
-    code === 0x2028 ||
-    code === 0x2029 ||
-    code === 0x202f ||
-    code === 0x205f ||
-    code === 0x3000
   );
 }

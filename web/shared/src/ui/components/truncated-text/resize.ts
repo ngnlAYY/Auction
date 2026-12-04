@@ -1,8 +1,13 @@
 // 截断文本的共享尺寸监听：全页只注册一个 window `resize` 监听和一个 `ResizeObserver`，
-// 各实例只登记自己的重测回调，卸载时注销；最后一个实例注销后释放全部监听。
-// window 回调按登记顺序执行，与逐实例注册监听时的派发顺序一致。
+// 测量严格按“先批量只读几何属性、再批量写回信号”两阶段执行，避免大表内读写交错触发强制重排。
 
-type Measure = () => void;
+/** 单个可截断节点的读写分相测量回调。 */
+export interface MeasureTarget {
+  /** 只读阶段：读取 `scrollWidth > clientWidth` 等只读几何信息，不得写 DOM 或信号。 */
+  measure(): boolean;
+  /** 写回阶段：按只读阶段结果更新截断信号与浮层状态。 */
+  apply(truncated: boolean): void;
+}
 
 interface SharedListeners {
   readonly window: Window;
@@ -14,7 +19,9 @@ interface SharedListeners {
 
 interface Registry {
   nextId: number;
-  readonly measures: Map<number, Measure>;
+  readonly targets: Map<number, MeasureTarget>;
+  readonly observerMeasuredInFrame: Set<number>;
+  resizeFrame: number | null;
   listeners: SharedListeners | null;
 }
 
@@ -22,13 +29,33 @@ const MAX_U32 = 0xffff_ffff;
 
 const REGISTRY: Registry = {
   nextId: 0,
-  measures: new Map(),
+  targets: new Map(),
+  observerMeasuredInFrame: new Set(),
+  resizeFrame: null,
   listeners: null,
 };
 
 /** 登记守卫：销毁时停止观察元素并注销重测回调。 */
 export interface MeasureSubscription {
   dispose(): void;
+}
+
+function scheduleWindowResize(): void {
+  const listeners = REGISTRY.listeners;
+  if (listeners === null) {
+    return;
+  }
+  if (typeof listeners.window.requestAnimationFrame !== "function") {
+    dispatchAll();
+    return;
+  }
+  if (REGISTRY.resizeFrame !== null) {
+    return;
+  }
+  REGISTRY.resizeFrame = listeners.window.requestAnimationFrame(() => {
+    REGISTRY.resizeFrame = null;
+    dispatchAll();
+  });
 }
 
 function install(): SharedListeners | null {
@@ -42,10 +69,10 @@ function install(): SharedListeners | null {
     // 浏览器拒绝创建观察器时返回空守卫，实例保留挂载时的测量结果。
     return null;
   }
-  const resizeCallback = dispatchAll;
+  const resizeCallback = scheduleWindowResize;
   // 窗口监听注册失败时仍保留元素尺寸观察。
   try {
-    window.addEventListener("resize", resizeCallback);
+    window.addEventListener("resize", resizeCallback, { passive: true });
   } catch {
     // 仅保留观察器；元素尺寸变化仍会触发重测。
   }
@@ -58,6 +85,14 @@ function install(): SharedListeners | null {
 }
 
 function disposeListeners(listeners: SharedListeners): void {
+  if (
+    REGISTRY.resizeFrame !== null &&
+    typeof listeners.window.cancelAnimationFrame === "function"
+  ) {
+    listeners.window.cancelAnimationFrame(REGISTRY.resizeFrame);
+  }
+  REGISTRY.resizeFrame = null;
+  REGISTRY.observerMeasuredInFrame.clear();
   listeners.observer.disconnect();
   try {
     listeners.window.removeEventListener("resize", listeners.resizeCallback);
@@ -67,7 +102,7 @@ function disposeListeners(listeners: SharedListeners): void {
 }
 
 /** 观察元素尺寸并在窗口尺寸变化时重测；浏览器不支持时返回空，实例保留挂载时的测量结果。 */
-export function observe(element: Element, measure: () => void): MeasureSubscription | null {
+export function observe(element: Element, target: MeasureTarget): MeasureSubscription | null {
   if (REGISTRY.listeners === null) {
     REGISTRY.listeners = install();
     if (REGISTRY.listeners === null) {
@@ -82,7 +117,7 @@ export function observe(element: Element, measure: () => void): MeasureSubscript
   const listeners = REGISTRY.listeners;
   listeners.ids.set(element, id);
   listeners.observer.observe(element);
-  REGISTRY.measures.set(id, measure);
+  REGISTRY.targets.set(id, target);
   let active = true;
   return {
     dispose() {
@@ -90,7 +125,8 @@ export function observe(element: Element, measure: () => void): MeasureSubscript
         return;
       }
       active = false;
-      REGISTRY.measures.delete(id);
+      REGISTRY.targets.delete(id);
+      REGISTRY.observerMeasuredInFrame.delete(id);
       const current = REGISTRY.listeners;
       if (current !== null) {
         // 同一元素重新挂载后已换成新登记号；旧守卫不能停止观察新登记。
@@ -99,7 +135,7 @@ export function observe(element: Element, measure: () => void): MeasureSubscript
           current.observer.unobserve(element);
         }
       }
-      if (REGISTRY.measures.size === 0 && REGISTRY.listeners !== null) {
+      if (REGISTRY.targets.size === 0 && REGISTRY.listeners !== null) {
         const released = REGISTRY.listeners;
         REGISTRY.listeners = null;
         disposeListeners(released);
@@ -108,11 +144,19 @@ export function observe(element: Element, measure: () => void): MeasureSubscript
   };
 }
 
-/** 回调前先复制登记表，重测过程中注销或新登记都不会改变本轮派发集合。 */
+/** 先只读收集所有目标的最新截断状态，再统一写回，避免 200+ 行表内读写交错重排。 */
 function dispatchAll(): void {
-  const measures = Array.from(REGISTRY.measures.values());
-  for (const measure of measures) {
-    measure();
+  const skip = REGISTRY.observerMeasuredInFrame;
+  const batch: [MeasureTarget, boolean][] = [];
+  for (const [id, target] of REGISTRY.targets) {
+    if (skip.has(id)) {
+      continue;
+    }
+    batch.push([target, target.measure()]);
+  }
+  skip.clear();
+  for (const [target, truncated] of batch) {
+    target.apply(truncated);
   }
 }
 
@@ -121,18 +165,23 @@ function dispatchEntries(entries: readonly ResizeObserverEntry[]): void {
   if (listeners === null) {
     return;
   }
-  const measures: Measure[] = [];
+  const batch: [MeasureTarget, boolean][] = [];
+  const markFrame = REGISTRY.resizeFrame !== null;
   for (const entry of entries) {
     const id = listeners.ids.get(entry.target);
     if (id === undefined) {
       continue;
     }
-    const measure = REGISTRY.measures.get(id);
-    if (measure !== undefined) {
-      measures.push(measure);
+    const target = REGISTRY.targets.get(id);
+    if (target === undefined) {
+      continue;
     }
+    if (markFrame) {
+      REGISTRY.observerMeasuredInFrame.add(id);
+    }
+    batch.push([target, target.measure()]);
   }
-  for (const measure of measures) {
-    measure();
+  for (const [target, truncated] of batch) {
+    target.apply(truncated);
   }
 }

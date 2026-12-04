@@ -14,15 +14,10 @@ use crate::database::consignment::commands::errors::WriteError;
 /// 资产工作行。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct WorkRow {
-    /// 工作 UUID。
     pub(crate) work_id: Uuid,
-    /// 决定 UUID。
     pub(crate) decision_id: Uuid,
-    /// 投递 UUID。
     pub(crate) delivery_id: Uuid,
-    /// 动作。
     pub(crate) action: DispositionAction,
-    /// 预期观察 UUID。
     pub(crate) expected_observation_id: Uuid,
     /// 冻结清单摘要。
     pub(crate) manifest_digest: [u8; 32],
@@ -68,13 +63,9 @@ fn action(value: &str) -> Result<DispositionAction, WriteError> {
 pub(crate) struct StartRow {
     /// 原命令 UUID。
     pub(crate) command_id: Uuid,
-    /// 决定 UUID。
     pub(crate) decision_id: Option<Uuid>,
-    /// 投递 UUID。
     pub(crate) delivery_id: Uuid,
-    /// attempt UUID。
     pub(crate) attempt_id: Uuid,
-    /// fence。
     pub(crate) fence: u64,
 }
 
@@ -135,15 +126,10 @@ pub(crate) async fn insert_start(
 /// 投递尝试的安全绑定。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AttemptRow {
-    /// attempt UUID。
     pub(crate) attempt_id: Uuid,
-    /// 工作 UUID。
     pub(crate) work_id: Uuid,
-    /// 投递 UUID。
     pub(crate) delivery_id: Uuid,
-    /// fence。
     pub(crate) fence: u64,
-    /// 会话 UUID。
     pub(crate) session_id: Uuid,
     /// 预期清单摘要。
     pub(crate) expected_digest: [u8; 32],
@@ -179,29 +165,19 @@ pub(crate) async fn load_attempt(
 
 /// 证明写入参数。
 pub(crate) struct ProofWrite<'a> {
-    /// 证明 UUID。
     pub(crate) proof_id: Uuid,
-    /// 工作 UUID。
     pub(crate) work_id: Uuid,
-    /// 决定 UUID。
     pub(crate) decision_id: Uuid,
-    /// 投递 UUID。
     pub(crate) delivery_id: Uuid,
     /// 原 fence。
     pub(crate) fence: u64,
     /// 原 attempt UUID。
     pub(crate) attempt_id: Uuid,
-    /// 证明种类。
     pub(crate) kind: MailProofKind,
-    /// 结论。
     pub(crate) conclusion: ProofDisposition,
-    /// 观察 UUID。
     pub(crate) observation_id: Uuid,
-    /// 验证器版本。
     pub(crate) validator_version: &'a str,
-    /// 证明摘要。
     pub(crate) digest: [u8; 32],
-    /// 证明时刻。
     pub(crate) now: Timestamp,
 }
 

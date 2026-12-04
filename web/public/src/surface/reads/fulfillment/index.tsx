@@ -9,9 +9,10 @@
 // 地址栏，`world` 缺省表示全部世界；期次下拉框与场次标题合并在标题区，Rust 版是页面内的下拉框。
 
 import type { AuctionSummaryResponse } from "@auction/contracts/dto/public/catalog/auction";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import type { Result } from "@auction/web-shared/result";
+import { rustTrim } from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Match, Show, Switch, useContext } from "solid-js";
@@ -32,7 +33,6 @@ import { usePublicPageBounds } from "../../pagination/bounds";
 import { usePublicQueryState } from "../../query";
 import { readPublicQueryForState } from "../../query/location";
 import { usePageRouteGuard } from "../../query/route-page";
-import { rustTrim } from "../../query/text";
 import { roundReadWorldScope } from "../../query/world-scope";
 import { useReadRoundDirectory } from "../bid-log/directory";
 import { useLotFilterDraft } from "../bid-log/lots";
@@ -147,7 +147,7 @@ export function Fulfillment(): JSX.Element {
     },
   );
 
-  const currentResult = createValueMemo((): Result<FulfillmentRead | null, string> | null => {
+  const currentResult = createRefMemo((): Result<FulfillmentRead | null, string> | null => {
     const snapshot = progress();
     if (
       snapshot === null ||
@@ -174,7 +174,7 @@ export function Fulfillment(): JSX.Element {
   });
 
   // 目录或当前查询还没有结果时由顶栏提示加载，正文留空。
-  const body = createValueMemo((): FulfillmentBodyState => {
+  const body = createRefMemo((): FulfillmentBodyState => {
     if (worldScope() === null) return { kind: "invalid-filter" };
     if (rounds.invalidAuction()) return { kind: "invalid-auction" };
     const progressResult = currentResult();
@@ -204,7 +204,7 @@ export function Fulfillment(): JSX.Element {
     }
     return { kind: "loading" };
   });
-  const tableRead = createValueMemo((): FulfillmentRead | null => {
+  const tableRead = createRefMemo((): FulfillmentRead | null => {
     const current = body();
     return current.kind === "table" ? current.read : null;
   });

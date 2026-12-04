@@ -1,4 +1,4 @@
-//! Public 顶栏的实时连接徽章文案与样式投影。
+// Public 顶栏的实时连接徽章文案与样式投影。
 
 import { unreachable } from "@auction/web-shared/result";
 import { t } from "@auction/web-shared/ui/i18n";

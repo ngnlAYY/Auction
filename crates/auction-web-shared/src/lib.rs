@@ -19,10 +19,10 @@ pub use ui::{bootstrap, build_notice, components, format, i18n, validation};
 
 pub use i18n::{
     LanguagePicker, LocaleCatalog, LocaleSession, LocaleSource, SUPPORTED_LOCALES, build_bundle,
-    current_language, use_locale_effects,
+    current_language, format_localized_time, use_locale_effects,
 };
 pub use sidebar::{load_sidebar_collapsed, save_sidebar_collapsed};
-pub use theme::{Theme, ThemePicker, use_theme_effects};
+pub use theme::{ThemePicker, use_theme_effects};
 
 pub use a11y::{use_dialog_focus_trap, use_route_focus};
 pub use bootstrap::{
@@ -30,7 +30,7 @@ pub use bootstrap::{
     use_app_boot_ready,
 };
 pub use build_notice::{StaleBuildBanner, observe_server_build_id, response_reports_current_build};
-pub use clock::{use_second_tick, use_second_ticker};
+pub use clock::{use_conditional_second_tick, use_second_tick, use_second_ticker};
 pub use commands::{ConfirmCommand, use_confirm_command};
 pub use errors::{BaseErrorKind, base_api_error_message};
 pub use query::{
@@ -39,12 +39,12 @@ pub use query::{
 };
 pub use transport::{
     BrowserLock, BrowserLockError, DEFAULT_REQUEST_TIMEOUT_MILLIS, TransportError, send_get,
-    send_get_observed, send_request, send_request_observed, send_request_with_timeout,
+    send_get_observed, send_request_observed, send_request_with_timeout,
 };
 
 pub use components::{
-    AsyncState, AsyncStateKind, BaseStylesheet, Dialog, MarkdownBlocks, MarkdownDocument, Pager,
-    TableColumns, Time, TruncatedText, without_leading_title,
+    AsyncState, AsyncStateKind, BaseStylesheet, Dialog, MarkdownBlocks, Pager, TableColumns, Time,
+    TruncatedText, without_leading_title,
 };
 pub use format::{
     format_credit_amount, format_credit_amount_full, format_held_duration, format_ppm,

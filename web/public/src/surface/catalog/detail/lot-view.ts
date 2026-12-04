@@ -25,6 +25,9 @@ export interface LotViewRequest {
 /** 直达请求所在上下文；没有提供方时 useContext 会直接报错。 */
 export const LotViewRequestContext = createContext<Cell<LotViewRequest | null>>();
 
+/** 按拍品 ID 隔离直达请求，避免每行都订阅顶层 `LotViewRequestContext`。 */
+export const LotViewSelectorContext = createContext<((lotId: string) => boolean) | null>(null);
+
 /** “查看拍品”此次解析所用的冻结位置，只在外壳内存里交接。 */
 export interface LotLinkLocation {
   readonly lotId: string;

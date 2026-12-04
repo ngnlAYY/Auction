@@ -2,8 +2,6 @@
 // JS 的 `<`、`>` 与 `sort()` 按 UTF-16 码元比较，对 U+10000 以上的字符与后端的顺序相反；
 // `text.length` 是码元数，不是后端长度上限所用的字节数。
 
-const UTF8_ENCODER = new TextEncoder();
-
 /** 按 Unicode 码点比较两个字符串，结果与后端字符串的 `cmp`（UTF-8 字节序）一致。 */
 export function compareText(left: string, right: string): -1 | 0 | 1 {
   let leftIndex = 0;
@@ -23,7 +21,72 @@ export function compareText(left: string, right: string): -1 | 0 | 1 {
   return rightIndex < right.length ? -1 : 0;
 }
 
-/** 字符串的 UTF-8 字节数，对应后端的 `str::len`。 */
+/** 字符串的 UTF-8 字节数，对应后端的 `str::len`；避免为测长分配 `Uint8Array`。 */
 export function utf8ByteLength(text: string): number {
-  return UTF8_ENCODER.encode(text).length;
+  let bytes = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff) {
+      const next = index + 1 < text.length ? text.charCodeAt(index + 1) : 0;
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        index += 1;
+      } else {
+        // 孤立代理项与 TextEncoder 一致替换为 U+FFFD（3 字节）。
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
+/** 判定 UTF-16 码元是否属于 Rust `str::trim`（`White_Space` 子集）；不吞 `\uFEFF`。 */
+export function isRustWhitespaceCode(code: number): boolean {
+  return (
+    (code >= 0x09 && code <= 0x0d) ||
+    code === 0x20 ||
+    code === 0x85 ||
+    code === 0xa0 ||
+    code === 0x1680 ||
+    (code >= 0x2000 && code <= 0x200a) ||
+    code === 0x2028 ||
+    code === 0x2029 ||
+    code === 0x202f ||
+    code === 0x205f ||
+    code === 0x3000
+  );
+}
+
+/** 判定单个字符是否属于 Rust `str::trim` 空白集合。 */
+export function isRustWhitespace(character: string): boolean {
+  const code = character.charCodeAt(0);
+  return !Number.isNaN(code) && isRustWhitespaceCode(code);
+}
+
+/** 去掉字符串首尾与 Rust `str::trim` 一致的空白字符（不接受 `\uFEFF`）。 */
+export function rustTrim(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && isRustWhitespaceCode(value.charCodeAt(start))) {
+    start += 1;
+  }
+  while (end > start && isRustWhitespaceCode(value.charCodeAt(end - 1))) {
+    end -= 1;
+  }
+  return value.slice(start, end);
+}
+
+/** 去掉字符串开头与 Rust `str::trim_start` 一致的空白字符。 */
+export function rustTrimStart(value: string): string {
+  let start = 0;
+  while (start < value.length && isRustWhitespaceCode(value.charCodeAt(start))) {
+    start += 1;
+  }
+  return value.slice(start);
 }

@@ -108,7 +108,7 @@ export function AdminSettlementPicker(props: AdminSettlementPickerProps): JSX.El
             when={!periodDisabled()}
             fallback={<option value="">{t("admin-settlement-no-periods")}</option>}
           >
-            <For each={entries()} keyed={false}>
+            <For each={entries()} keyed={(entry) => entry.auctionId}>
               {(entry) => (
                 // 补查可能在 select 的值已应用之后才把目标场次加入选项。
                 <option

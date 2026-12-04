@@ -441,28 +441,6 @@ bytes = 7660
 sha256 = "da254444e5c6e7b06922e05b738d56bcc23c51d30d035e1f33f958df1486785a"
 
 [[fixtures]]
-file = "consign-take-after-main-duplicate.html"
-source_file = "sentdetail-3125366.html / read-main.html"
-class = "derived_unsigned_consign_take_after"
-world = "main"
-parser_entry_point = "parse_consignment_detail"
-sanitization = "派生，未签收：从已脱敏页面替换身份、主题、正文与附件清单生成；仅用于寄售分支测试，不是真实采集样本，不授处分权。"
-pairs = []
-bytes = 7480
-sha256 = "e133896d3f3c61b2c7a1b0c6c29fedb464b6ba4bab467001534a9421f15919c7"
-
-[[fixtures]]
-file = "consign-take-after-main-missing.html"
-source_file = "sentdetail-3125366.html / read-main.html"
-class = "derived_unsigned_consign_take_after"
-world = "main"
-parser_entry_point = "parse_consignment_detail"
-sanitization = "派生，未签收：从已脱敏页面替换身份、主题、正文与附件清单生成；仅用于寄售分支测试，不是真实采集样本，不授处分权。"
-pairs = []
-bytes = 7493
-sha256 = "62cde6e076ee587dc9856e552f6aa109e35ab77aa57fe6b6962a5cc88350b6a4"
-
-[[fixtures]]
 file = "consign-take-after-main-same-name.html"
 source_file = "sentdetail-3125366.html / read-main.html"
 class = "derived_unsigned_consign_take_after"

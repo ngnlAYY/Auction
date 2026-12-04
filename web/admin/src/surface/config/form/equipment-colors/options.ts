@@ -1,8 +1,8 @@
 // 只从服务端统一装备词典投影计算展示候选；历史已选值由复选框组保留。
 
 import type { EquipmentTaxonomyDto } from "@auction/contracts/dto/admin/equipment";
+import { rustTrim } from "@auction/web-shared/text";
 
-import { trimRustWhitespace } from "../../../../api/session-time";
 import { eqIgnoreAsciiCase } from "../../model/nested";
 
 /** 列出当前分类可选的装备种类与材质族。 */
@@ -103,6 +103,6 @@ function selectedCategory(categories: readonly string[], category: string): bool
 /** 多选值按行拆分（`\n` 或 `\r\n`），去掉首尾空白并丢弃空行；逗号不是分隔符。 */
 function selections(value: string): string[] {
   return rustLines(value)
-    .map(trimRustWhitespace)
+    .map(rustTrim)
     .filter((line) => line !== "");
 }

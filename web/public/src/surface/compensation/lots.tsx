@@ -1,6 +1,6 @@
 // Public 单场逐件结算明细：每件的计算依据、金额与成交撤销冲正。
 
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import type { Result } from "@auction/web-shared/result";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
@@ -47,7 +47,7 @@ export function CompensationLotDetails(props: {
   useContentLoading(() => props.lots === null);
   const failed = () => props.lots !== null && !props.lots.ok;
   const empty = () => props.lots?.ok === true && props.lots.value === null;
-  const currentPage = createValueMemo((): CompensationLotPage | null => {
+  const currentPage = createRefMemo((): CompensationLotPage | null => {
     const current = props.lots;
     return current?.ok === true && current.value !== null ? current.value : null;
   });
@@ -127,7 +127,7 @@ export function CompensationLotDetails(props: {
                         </tr>
                       </thead>
                       <tbody>
-                        <For each={page().lots} keyed={false}>
+                        <For each={page().lots} keyed={(lot) => lot.lot_id}>
                           {(lot) => (
                             <CompensationLotRow
                               lot={lot()}

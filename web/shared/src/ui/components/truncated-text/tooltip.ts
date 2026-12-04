@@ -1,7 +1,7 @@
 // 截断文本浮层的定位、显示与关闭：视口边界内放置，传送门渲染到 body，滚动或缩放时收起。
 
 import { containingModal } from "../../../platform/a11y/escape";
-import type { Cell } from "../../../reactive/cell";
+import type { Cell, MutableState } from "../../../reactive/cell";
 import { structuralEquals } from "../../../reactive/equality";
 import type { TooltipPosition, TooltipRequest } from ".";
 import type { TooltipInteraction } from "./interaction";
@@ -11,7 +11,7 @@ export function toggleTooltip(
   interaction: TooltipInteraction,
   element: Element | null,
   displayDiffers: boolean,
-  truncated: Cell<boolean>,
+  truncated: MutableState<boolean>,
   request: TooltipRequest,
 ): void {
   if (interaction.pinned.peek()) {
@@ -27,15 +27,23 @@ export function toggleTooltip(
 export function updateTruncatedState(
   element: Element,
   displayDiffers: boolean,
-  truncated: Cell<boolean>,
+  truncated: MutableState<boolean>,
   interaction: TooltipInteraction,
 ): boolean {
   const next = elementIsTruncated(element, displayDiffers);
+  return applyTruncatedState(next, truncated, interaction);
+}
+
+/** 将已测得的截断结果写入状态；用于先读后写批处理，消除逐行读写交错回流。 */
+export function applyTruncatedState(
+  next: boolean,
+  truncated: MutableState<boolean>,
+  interaction: TooltipInteraction,
+): boolean {
   // 先归还焦点，随后才能移除入口的 tabindex。
   if (!next) interaction.dismiss();
   // 相同测量值不写信号，避免表格中每个文本在窗口与观察器重复通知时重渲染。
-  const changed = truncated.peek() !== next;
-  if (changed) {
+  if (truncated.peek() !== next) {
     truncated.set(next);
   }
   return next;
@@ -50,7 +58,7 @@ export function elementIsTruncated(element: Element, displayDiffers: boolean): b
 export function showTooltip(
   element: Element | null,
   displayDiffers: boolean,
-  truncated: Cell<boolean>,
+  truncated: MutableState<boolean>,
   interaction: TooltipInteraction,
   request: TooltipRequest,
 ): void {
@@ -215,7 +223,7 @@ function positionTooltip(
 }
 
 /** 返回相对布局视口的可见区域；旧浏览器回退到完整窗口，不限制用户缩放。 */
-export function tooltipViewportBounds(): Viewport {
+function tooltipViewportBounds(): Viewport {
   if (typeof window === "undefined") {
     return [0, 0, 1024, 768] as const;
   }
@@ -242,7 +250,7 @@ export function tooltipViewportBounds(): Viewport {
 /** 清空可见位置并移除传送门节点，二者成对处理。 */
 export function hideTooltip(
   tooltipPosition: Cell<TooltipPosition | null>,
-  portalElement: Cell<HTMLElement | null>,
+  portalElement: MutableState<HTMLElement | null>,
 ): void {
   const visible = tooltipPosition.peek() !== null;
   if (visible) {
@@ -262,7 +270,7 @@ export function hideTooltip(
 }
 
 /** 构件卸载时无条件移除传送门节点。 */
-export function removeTooltip(portalElement: Cell<HTMLElement | null>): void {
+export function removeTooltip(portalElement: MutableState<HTMLElement | null>): void {
   const element = portalElement.peek();
   if (element !== null && element.parentNode !== null) {
     try {
@@ -275,8 +283,8 @@ export function removeTooltip(portalElement: Cell<HTMLElement | null>): void {
 }
 
 /** 在模态对话框或 body 中创建/复用 portal 浮层；失败返回 false。 */
-export function renderPortalTooltip(
-  portalElement: Cell<HTMLElement | null>,
+function renderPortalTooltip(
+  portalElement: MutableState<HTMLElement | null>,
   trigger: Element,
   value: string,
   tooltipId: string,

@@ -19,19 +19,6 @@ const STABLE: &str = "SELECT now(), now(), transaction_timestamp(),
 const MIXED: &str = r#"SELECT clock_timestamp(), now(), now(),
     transaction_timestamp(), statement_timestamp(), CURRENT_TIMESTAMP"#;
 RUST
-cat >"$fixture/allowed.rs" <<'RUST'
-// "SELECT clock_timestamp(), clock_timestamp()"
-/* 注释 /* 嵌套注释 */ "SELECT clock_timestamp(), clock_timestamp()" */
-const UPDATE: &str = "WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at)
-    UPDATE example SET a = (SELECT at FROM sql_clock), b = (SELECT at FROM sql_clock)";
-const RAW: &str = r##"SELECT transaction_timestamp(), '带 " 和 "# 的文本'"##;
-const QUOTE: char = '"';
-const NON_CLOCK: &str = "SELECT custom_now(), custom_clock_timestamp()";
-const STABLE: &str = "SELECT now(), now(), transaction_timestamp(),
-    transaction_timestamp(), statement_timestamp(), statement_timestamp()";
-const MIXED: &str = r#"SELECT clock_timestamp(), now(), now(),
-    transaction_timestamp(), statement_timestamp(), CURRENT_TIMESTAMP"#;
-RUST
 # 正例必须同时核对退出码与输出：扫描器若打印诊断却仍以 0 退出，或输出多余噪声，
 # 只看退出码会让回归静默通过。
 allowed_output=$(printf '%s\0' "$fixture/allowed.rs" | perl ci/checks/sql-clock.pl 2>&1) ||

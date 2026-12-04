@@ -10,7 +10,7 @@ import type { AdminActionFeedback } from "./presentation";
  * 只负责 busy 边界与 spawn，正常结束或取消均复位 busy；反馈、命令状态清理、权威数据
  * 刷新交给 `onSuccess` / `onFailure`。
  * `action` 收到任务上下文，接口函数用它的 `signal` 绑定取消。 */
-export function runAdminAction<T, E>(
+function runAdminAction<T, E>(
   tasks: TaskScope,
   busy: Cell<boolean>,
   action: (context: TaskContext) => Promise<Result<T, E>>,
@@ -32,7 +32,7 @@ export function runAdminAction<T, E>(
     // 取消边界就是 Rust guard 被丢弃的时机：signal 中止时立即释放 busy，不再等 action 结束。
     context.signal.addEventListener("abort", releaseBusy, { once: true });
     try {
-      // Dioxus 的 spawn 先把任务入队；让出一次微任务，保留首次执行前取消的窗口。
+      // 任务入队后让出一次微任务，为同步发起后的立即取消保留退出窗口。
       await Promise.resolve();
       if (!context.alive()) {
         return;

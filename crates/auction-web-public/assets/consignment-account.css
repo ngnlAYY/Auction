@@ -18,9 +18,7 @@
 .public-consignment-account__pending,
 .public-consignment-account__filters,
 .public-consignment-account__detail,
-.public-consignment-account__form fieldset,
-:is(.public-consignment-account, .public-consignment-detail)
-  > .public-consignment-account__form:not(:has(> fieldset)) {
+.public-consignment-account__form fieldset {
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--console-radius);
   padding: var(--space-4);
@@ -32,11 +30,25 @@
   padding: 0.5rem 0.75rem;
 }
 
-.public-consignment-account__detail > h2,
-:is(.public-consignment-account, .public-consignment-detail)
-  > .public-consignment-account__form:not(:has(> fieldset))
-  > p {
+.public-consignment-account__detail > h2 {
   margin: 0;
+}
+
+@supports selector(:has(*)) {
+  :is(.public-consignment-account, .public-consignment-detail)
+    > .public-consignment-account__form:not(:has(> fieldset)) {
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--console-radius);
+    padding: var(--space-4);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-1);
+  }
+
+  :is(.public-consignment-account, .public-consignment-detail)
+    > .public-consignment-account__form:not(:has(> fieldset))
+    > p {
+    margin: 0;
+  }
 }
 
 .public-consignment-account__form fieldset legend {

@@ -67,6 +67,7 @@ const HEX_DIGITS = "0123456789ABCDEF";
 const PATH_EXTRA_BYTES = new Set(['"', "#", "%", "/", "<", ">", "?", "\\", "^", "`", "{", "}"]);
 // ignoreBOM 必须为 true：Rust 的 String::from_utf8 保留 BOM，而 TextDecoder 默认会吞掉它。
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+const UTF8_ENCODER = new TextEncoder();
 
 function isHexDigit(byte: number): boolean {
   return (
@@ -94,7 +95,7 @@ function percentDecode(value: string): string {
   if (!value.includes("%")) {
     return value;
   }
-  const encoder = new TextEncoder();
+  const encoder = UTF8_ENCODER;
   const bytes: number[] = [];
   let index = 0;
   while (index < value.length) {
@@ -130,7 +131,7 @@ function shouldEncodePathByte(byte: number): boolean {
 }
 
 function percentEncode(value: string, shouldEncode: (byte: number) => boolean): string {
-  const bytes = new TextEncoder().encode(value);
+  const bytes = UTF8_ENCODER.encode(value);
   let encoded = "";
   for (const byte of bytes) {
     if (byte < 0x80 && !shouldEncode(byte)) {
@@ -143,7 +144,7 @@ function percentEncode(value: string, shouldEncode: (byte: number) => boolean): 
 }
 
 /** 编码一个路径段，段内的分隔字符和百分号不可在规范化时改变路由边界。 */
-export function encodePathSegment(value: string): string {
+function encodePathSegment(value: string): string {
   return percentEncode(value, shouldEncodePathByte);
 }
 

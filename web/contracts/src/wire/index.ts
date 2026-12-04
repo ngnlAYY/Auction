@@ -59,12 +59,23 @@ const MISSING: unique symbol = Symbol("missing");
 
 /** 可缺省但不可为 null（default + deserialize_optional_field）：缺失读作 null，出现时必须是 T。 */
 export function optionalField<TSchema extends v.GenericSchema>(schema: TSchema) {
+  const parseValue = v.safeParser(schema, { abortEarly: true });
   return v.optional(
     v.pipe(
-      v.union([v.literal(MISSING), schema]),
-      v.transform((value): v.InferOutput<TSchema> | null =>
-        value === MISSING ? null : (value as v.InferOutput<TSchema>),
-      ),
+      v.any(),
+      v.rawTransform(({ dataset, addIssue, NEVER }): v.InferOutput<TSchema> | null => {
+        if (dataset.value === MISSING) {
+          return null;
+        }
+        const parsed = parseValue(dataset.value);
+        if (!parsed.success) {
+          for (const issue of parsed.issues) {
+            addIssue({ message: issue.message });
+          }
+          return NEVER;
+        }
+        return parsed.output;
+      }),
     ),
     MISSING,
   );
@@ -114,13 +125,18 @@ export function strictStruct<const TEntries extends v.ObjectEntries>(entries: TE
  * `__proto__`、`constructor` 这类键名也只是普通条目；遍历用 Object.keys 或 Object.entries。
  */
 export function stringMap<TSchema extends v.GenericSchema>(schema: TSchema) {
+  const parseEntry = v.safeParser(schema, { abortEarly: true });
   return v.pipe(
     v.custom<Record<string, unknown>>(isJsonObject),
     v.rawTransform(
       ({ dataset, addIssue, NEVER }): Readonly<Record<string, v.InferOutput<TSchema>>> => {
         const output: Record<string, v.InferOutput<TSchema>> = Object.create(null);
-        for (const key of Object.keys(dataset.value)) {
-          const parsed = v.safeParse(schema, dataset.value[key], { abortEarly: true });
+        const source = dataset.value;
+        for (const key in source) {
+          if (!Object.hasOwn(source, key)) {
+            continue;
+          }
+          const parsed = parseEntry(source[key]);
           if (!parsed.success) {
             addIssue({ message: "映射条目的值不符合契约" });
             return NEVER;

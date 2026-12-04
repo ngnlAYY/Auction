@@ -336,11 +336,11 @@ function Observation(props: { readonly observation: QuarantineObservation }): JS
         </div>
       </dl>
       <ul>
-        <For each={props.observation.items}>
+        <For each={props.observation.items} keyed={(item) => item.ordinal}>
           {(item) => (
             <li>
-              <span>{t(ITEM_KEYS[item.kind])}</span>
-              <span>{item.external_equipment_id ?? item.amount ?? "—"}</span>
+              <span>{t(ITEM_KEYS[item().kind])}</span>
+              <span>{item().external_equipment_id ?? item().amount ?? "—"}</span>
             </li>
           )}
         </For>
@@ -394,10 +394,10 @@ function QuarantineActions(props: {
               value={observation()}
               onChange={(event) => observation.set(event.currentTarget.value)}
             >
-              <For each={props.detail.observations}>
+              <For each={props.detail.observations} keyed={(item) => item.observation_id}>
                 {(item) => (
-                  <option value={item.observation_id}>
-                    {item.observation_id} · {item.observed_at}
+                  <option value={item().observation_id}>
+                    {item().observation_id} · {item().observed_at}
                   </option>
                 )}
               </For>
@@ -409,8 +409,8 @@ function QuarantineActions(props: {
               value={kind()}
               onChange={(event) => kind.set(event.currentTarget.value as QuarantineDecisionKind)}
             >
-              <For each={DECISION_KINDS}>
-                {(value) => <option value={value}>{t(DECISION_KEYS[value])}</option>}
+              <For each={DECISION_KINDS} keyed={(value) => value}>
+                {(value) => <option value={value()}>{t(DECISION_KEYS[value()])}</option>}
               </For>
             </select>
           </label>

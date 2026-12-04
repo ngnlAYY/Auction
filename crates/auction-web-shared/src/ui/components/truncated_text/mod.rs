@@ -251,17 +251,23 @@ pub fn TruncatedText(
                         interaction.close_programmatically(&scroll_popup_id);
                     }
                 });
+            let passive_options = web_sys::AddEventListenerOptions::new();
+            passive_options.set_passive(true);
+            let passive_capture_options = web_sys::AddEventListenerOptions::new();
+            passive_capture_options.set_passive(true);
+            passive_capture_options.set_capture(true);
             let resize_added = window
-                .add_event_listener_with_callback(
+                .add_event_listener_with_callback_and_add_event_listener_options(
                     "resize",
                     resize_callback.as_ref().unchecked_ref(),
+                    &passive_options,
                 )
                 .is_ok();
             let scroll_added = window
-                .add_event_listener_with_callback_and_bool(
+                .add_event_listener_with_callback_and_add_event_listener_options(
                     "scroll",
                     scroll_callback.as_ref().unchecked_ref(),
-                    true,
+                    &passive_capture_options,
                 )
                 .is_ok();
             if !resize_added || !scroll_added {
@@ -292,15 +298,17 @@ pub fn TruncatedText(
             };
             if let Some(viewport) = &handle.viewport {
                 let resize_added = viewport
-                    .add_event_listener_with_callback(
+                    .add_event_listener_with_callback_and_add_event_listener_options(
                         "resize",
                         handle.resize_callback.as_ref().unchecked_ref(),
+                        &passive_options,
                     )
                     .is_ok();
                 let scroll_added = viewport
-                    .add_event_listener_with_callback(
+                    .add_event_listener_with_callback_and_add_event_listener_options(
                         "scroll",
                         handle.scroll_callback.as_ref().unchecked_ref(),
+                        &passive_options,
                     )
                     .is_ok();
                 if !resize_added || !scroll_added {
@@ -383,16 +391,31 @@ pub fn TruncatedText(
                         &tooltip_id_signal.peek(),
                     );
 
-                    // 元素尺寸与窗口尺寸变化共用全页唯一的监听，只登记本实例的重测回调。
+                    // 展示值已与完整值不同时不依赖容器溢出判断，无需注册 ResizeObserver。
+                    if *display_differs.peek() {
+                        measure_subscription.set(None);
+                        return;
+                    }
+                    // 元素尺寸与窗口尺寸变化共用全页唯一的监听，只登记本实例的批量重测回调。
                     let measure_element = element.clone();
-                    measure_subscription.set(resize::observe(&element, move || {
-                        update_truncated_state(
-                            &measure_element,
-                            *display_differs.peek(),
-                            truncated,
-                            interaction,
-                            &tooltip_id_signal.peek(),
-                        );
+                    let mut truncated_signal = truncated;
+                    measure_subscription.set(resize::observe_batched(&element, move || {
+                        let differs = *display_differs.peek();
+                        let next = differs
+                            || measure_element.scroll_width() > measure_element.client_width();
+                        let needs_close = !next && interaction.position.peek().is_some();
+                        let changed = *truncated_signal.peek() != next;
+                        if !needs_close && !changed {
+                            return None;
+                        }
+                        Some(Box::new(move || {
+                            if !next {
+                                interaction.close_programmatically(&tooltip_id_signal.peek());
+                            }
+                            if *truncated_signal.peek() != next {
+                                truncated_signal.set(next);
+                            }
+                        }))
                     }));
                 }
                 #[cfg(not(target_arch = "wasm32"))]

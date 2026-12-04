@@ -19,7 +19,7 @@ export function proxyModeLabel(mode: string): string {
 }
 
 /** 代理状态迁移的本地化文案；未知迁移按空值处理。 */
-export function proxyTransitionLabel(kind: string): string {
+function proxyTransitionLabel(kind: string): string {
   switch (kind) {
     case "created":
       return t("account-transition-created");

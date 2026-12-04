@@ -58,7 +58,9 @@ export function createTaskResource<D, T>(
       }
       running?.cancel();
       running = null;
-      state.set("pending");
+      if (state.peek() !== "pending") {
+        state.set("pending");
+      }
       // 微任务在本轮同步 apply 后启动；依赖、重启或销毁若已变化，闭包守卫会丢弃旧快照。
       void Promise.resolve().then(() => {
         if (
@@ -75,7 +77,9 @@ export function createTaskResource<D, T>(
         restartRequested = false;
         startedSnapshot = snapshot;
         running?.cancel();
-        state.set("pending");
+        if (state.peek() !== "pending") {
+          state.set("pending");
+        }
         running = scope.spawn(async (context) => {
           try {
             const result = await task(snapshot.value, context);
@@ -103,7 +107,9 @@ export function createTaskResource<D, T>(
     running?.cancel();
     running = null;
     restartRequested = true;
-    state.set("pending");
+    if (state.peek() !== "pending") {
+      state.set("pending");
+    }
     restartRevision.update((revision) => revision + 1);
   };
   resource.cancel = () => {

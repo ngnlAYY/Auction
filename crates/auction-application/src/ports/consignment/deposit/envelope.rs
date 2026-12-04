@@ -60,7 +60,6 @@ impl EnvelopeDisposition {
 /// 隔离引用。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QuarantineReference {
-    /// 隔离 UUID。
     pub quarantine_id: Uuid,
     /// 首次隔离版本。
     pub version: u64,
@@ -69,7 +68,6 @@ pub struct QuarantineReference {
 /// 接管引用：与直接接管的 `return_acquired` 回执同形。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReturnIntakeReference {
-    /// 退件接管 UUID。
     pub return_intake_id: Uuid,
     /// 被退回的原轮。
     pub original_round: u32,
@@ -84,13 +82,9 @@ pub struct ReturnIntakeReference {
 pub struct EnvelopeReceipt {
     /// 固定 v2。
     pub schema_version: u16,
-    /// 操作。
     pub operation: DepositOperation,
-    /// 处置。
     pub disposition: ReceiptDisposition,
-    /// 命令 UUID。
     pub command_id: CommandId,
-    /// 决定 UUID。
     pub decision_id: Uuid,
     /// 接受时按原序号列出的逐件 L；其他处置为空。
     pub listing_changes: Vec<ListingStateChange>,
@@ -198,13 +192,10 @@ pub struct AppendQuarantineObservationCommand {
     pub command_id: CommandId,
     /// 规范摘要。
     pub request_hash: RequestHash,
-    /// 隔离 UUID。
     pub quarantine_id: Uuid,
     /// 远端观察身份。
     pub remote_observation_id: String,
-    /// 观察时刻。
     pub observed_at: Timestamp,
-    /// 本次观察。
     pub observation: EnvelopeObservation,
     /// 受控证据引用。
     pub evidence_ref: Option<String>,
@@ -217,17 +208,13 @@ pub struct AppendQuarantineObservationCommand {
 pub struct ObservationReceipt {
     /// 固定 v2。
     pub schema_version: u16,
-    /// 操作。
     pub operation: DepositOperation,
     /// `observation_appended`。
     pub disposition: ReceiptDisposition,
-    /// 命令 UUID。
     pub command_id: CommandId,
-    /// 隔离 UUID。
     pub quarantine_id: Uuid,
     /// 追加后的隔离版本；同观察重放保持原值。
     pub quarantine_version: u64,
-    /// 观察 UUID。
     pub observation_id: Uuid,
     /// 观察清单摘要。
     pub digest: [u8; 32],
@@ -262,7 +249,6 @@ pub struct RecheckQuarantineCommand {
     pub command_id: CommandId,
     /// 已认证 Admin 稳定引用。
     pub admin_actor: String,
-    /// 隔离 UUID。
     pub quarantine_id: Uuid,
     /// 预期隔离版本。
     pub expected_version: u64,
@@ -277,15 +263,11 @@ pub struct RecheckQuarantineCommand {
 pub struct RecheckReceipt {
     /// 固定 v2。
     pub schema_version: u16,
-    /// 操作。
     pub operation: DepositOperation,
     /// `recheck_queued`。
     pub disposition: ReceiptDisposition,
-    /// 命令 UUID。
     pub command_id: CommandId,
-    /// 隔离 UUID。
     pub quarantine_id: Uuid,
-    /// 新工作 UUID。
     pub work_id: Uuid,
 }
 
@@ -319,7 +301,6 @@ pub struct ReleaseQuarantineCommand {
     pub command_id: CommandId,
     /// Admin 或系统 actor。
     pub actor: DepositActor,
-    /// 隔离 UUID。
     pub quarantine_id: Uuid,
     /// 预期隔离版本。
     pub expected_version: u64,
@@ -342,19 +323,13 @@ pub struct ReleaseQuarantineCommand {
 pub struct ReleaseReceipt {
     /// 固定 v2。
     pub schema_version: u16,
-    /// 操作。
     pub operation: DepositOperation,
     /// `quarantine_released`。
     pub disposition: ReceiptDisposition,
-    /// 命令 UUID。
     pub command_id: CommandId,
-    /// 隔离 UUID。
     pub quarantine_id: Uuid,
-    /// 解除事实 UUID。
     pub release_id: Uuid,
-    /// 最终决定 UUID。
     pub decision_id: Uuid,
-    /// 最终结果。
     pub decision_kind: ReleaseKind,
     /// 普通接受的逐件 L。
     pub listing_changes: Vec<ListingStateChange>,

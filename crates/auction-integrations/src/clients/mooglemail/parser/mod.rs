@@ -18,6 +18,7 @@ mod tests;
 
 pub(crate) use actions::parse_detail_actions_lenient;
 pub(crate) use actions::returned_take_state;
+pub(crate) use auction_application::recovery::subject_is_list_projection;
 pub use consignment::{
     CONSIGNMENT_PARSER_VERSION, ConsignmentAttachmentObservation, ConsignmentDetailObservation,
     ConsignmentListRow, FrozenMailAttachment, FrozenMailManifest, TakeReceiptObservation,

@@ -1,10 +1,10 @@
 // 玩家支持视图的 query 状态：检索入口只有用户与参考编号，二者互斥。
 
 import { type QueryPair, type QueryState, useQueryState } from "@auction/web-shared/net/query";
+import { rustTrim } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
 import { playerSupportUserTooLong } from "../../api/delivery";
-import { trimRustWhitespace } from "../../api/session-time";
 import { pairValue, parseUuidText, pushText } from "./primitives";
 
 const SUPPORT_KEYS: readonly string[] = ["user", "reference"];
@@ -28,7 +28,7 @@ export function supportQueryValid(query: SupportQuery): boolean {
 
 /** 保留超长检索词以显示字段错误；请求前由 `supportQueryValid` 拒绝该入口。 */
 function parseSupportQuery(pairs: readonly QueryPair[]): SupportQuery {
-  const user = trimRustWhitespace(pairValue(pairs, "user") ?? "");
+  const user = rustTrim(pairValue(pairs, "user") ?? "");
   return {
     user: !playerSupportUserTooLong(user) && /\p{Cc}/u.test(user) ? "" : user,
     reference: parseUuidText(pairs, "reference"),

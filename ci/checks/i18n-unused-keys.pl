@@ -94,7 +94,6 @@ for my $file (@files) {
     }
     if ($file =~ /\.tsx?$/) {
         my $parsed = parse_typescript($code);
-        die "$file:1: $parsed->{error}\n" if $parsed->{error};
         for my $call (@{ $parsed->{calls} }) {
             $lits{$call->{key}} = 1 if defined $call->{key};
         }

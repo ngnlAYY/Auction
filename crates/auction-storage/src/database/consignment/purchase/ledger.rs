@@ -1,8 +1,7 @@
 //! 购买与 v2 改价的账本仲裁与追加：同命令 ID 同请求回放原回执，异请求冲突，确定拒绝只占该次命令 ID。
 //!
 //! 保护不变量 1、3、6、8：回执、类型化目标与审计同事务追加；`command_id_conflict` 不入账。
-//! 购买与 v2 改价不在 `DepositOperation` 闭集内，共享的 `DepositTarget` 与写入器是集成人串行点，
-//! 所以本模块直接对 `consignment_commands` 做同形的仲裁与追加，列与 CHECK 由 000136 定义。
+//! 购买与 v2 改价直接对 `consignment_commands` 做与 `DepositWriter` 同形的仲裁与追加，列与 CHECK 由 000136 定义。
 
 use auction_application::consignment::ConsignmentError;
 use auction_application::core::RequestHash;

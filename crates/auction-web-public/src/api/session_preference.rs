@@ -145,8 +145,7 @@ fn decode(
     Ok(result)
 }
 
-/// Any cancellation after the request may have reached the server still publishes a
-/// reconciliation signal while the cookie mutation lock is held.
+/// 在持有 Cookie 变更锁期间，只要请求发出后可能已到达服务端，即便取消也仍发布对账信号。
 struct SessionPreferenceReconciliationGuard {
     armed: bool,
 }

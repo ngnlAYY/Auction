@@ -1,6 +1,7 @@
 // Admin 结算 lot 表格、资金池摘要和分页展示。
 
 import type { Cell } from "@auction/web-shared/reactive/cell";
+import { createRefMemo } from "@auction/web-shared/reactive/memo";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
@@ -98,8 +99,9 @@ function AdminSettlementLots(props: {
   const lotPagination = useAdminPagination("settlement-lots", ["lot_page_size"], null, I64_MAX);
   const lotTotalPages = (): number => pageCount(props.report.lots.length, lotPagination.size());
   const currentLotPage = (): number => clamp(props.lotPage(), 1, lotTotalPages());
-  const lotRows = (): AdminSettlementLot[] =>
-    pageSlice(props.report.lots, currentLotPage(), lotPagination.size());
+  const lotRows = createRefMemo((): readonly AdminSettlementLot[] =>
+    pageSlice(props.report.lots, currentLotPage(), lotPagination.size()),
+  );
   return (
     <>
       <div class="admin-settlement__table-wrap">
@@ -154,7 +156,7 @@ function AdminSettlementLots(props: {
             </tr>
           </thead>
           <tbody>
-            <For each={lotRows()} keyed={false}>
+            <For each={lotRows()} keyed={(lot) => lot.id}>
               {(lot) => <AdminSettlementLotRow lot={lot()} />}
             </For>
           </tbody>

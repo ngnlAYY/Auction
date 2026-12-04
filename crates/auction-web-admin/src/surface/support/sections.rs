@@ -3,7 +3,9 @@
 //! 有既有译文映射的状态（世界、拍品状态、投递状态与类别）复用对应 helper；其余机读状态码
 //! 以 `code` 原样呈现，不在本页另建映射。
 
-use auction_web_shared::{TableColumns, TruncatedText, format_credit_amount, t};
+use auction_web_shared::{
+    TableColumns, TruncatedText, format_credit_amount, format_localized_time, t,
+};
 use dioxus::prelude::*;
 
 use super::super::deliveries::labels::{delivery_category_label, delivery_status_label};
@@ -12,7 +14,7 @@ use crate::api::{
     PlayerSupportBid, PlayerSupportBundle, PlayerSupportDeal, PlayerSupportNotification,
     PlayerSupportObligation,
 };
-use crate::surface::{admin_world_label, format_admin_time, lot_status_label};
+use crate::surface::{admin_world_label, lot_status_label};
 
 /// 汇总头部：用户身份与截断提示。
 pub(super) fn summary(bundle: &PlayerSupportBundle) -> Element {
@@ -86,7 +88,7 @@ pub(super) fn bids(bids: Vec<PlayerSupportBid>) -> Element {
                                     td { {format_credit_amount(bid.amount)} }
                                     td { code { "{bid.mechanism}" } }
                                     td { {lot_status_label(&bid.lot_status)} }
-                                    td { {format_admin_time(&bid.created_at)} }
+                                    td { {format_localized_time(&bid.created_at)} }
                                 }
                             }
                         }
@@ -127,7 +129,7 @@ pub(super) fn deals(deals: Vec<PlayerSupportDeal>) -> Element {
                                     td { {format_credit_amount(deal.final_price)} }
                                     td {
                                         if let Some(at) = deal.effective_end_at {
-                                            {format_admin_time(&at)}
+                                            {format_localized_time(&at)}
                                         } else {
                                             {t!("value-empty")}
                                         }
@@ -242,7 +244,7 @@ pub(super) fn deliveries(deliveries: Vec<crate::api::Delivery>) -> Element {
                                             {delivery.failure_code.clone().unwrap_or_default()}
                                         }
                                     }
-                                    td { {format_admin_time(&delivery.created_at)} }
+                                    td { {format_localized_time(&delivery.created_at)} }
                                 }
                             }
                         }
@@ -298,7 +300,7 @@ pub(super) fn notifications(notifications: Vec<PlayerSupportNotification>) -> El
                                             {t!("value-empty")}
                                         }
                                     }
-                                    td { {format_admin_time(&notification.created_at)} }
+                                    td { {format_localized_time(&notification.created_at)} }
                                 }
                             }
                         }

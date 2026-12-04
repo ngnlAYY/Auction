@@ -3,7 +3,7 @@
 // HTTP 补读由自己的结果结束，之后读循环按队列处理已到达的套接字事件。
 // 每帧先解码，序列跳号时回到 HTTP 补发，缺口仍存在才降级重连。
 
-import { transportErrorCode } from "@auction/web-shared/net/transport";
+import { isResponseOk, transportErrorCode } from "@auction/web-shared/net/transport";
 import { createPromiseResolvers } from "@auction/web-shared/platform/promise";
 import { createTimeoutFuture } from "@auction/web-shared/platform/timer";
 import { err, ok, type Result } from "@auction/web-shared/result";
@@ -76,7 +76,7 @@ async function fetchRealtimePage(
   if (!response.ok) {
     return err(realtimeErrorTransient(transportErrorCode(response.error)));
   }
-  if (!responseOk(response.value)) {
+  if (!isResponseOk(response.value.status)) {
     return err(realtimeErrorTransient(`HTTP ${response.value.status}`));
   }
   const payload = decodeAuctionRealtimePage(response.value, canonical.value);
@@ -105,10 +105,6 @@ type Incoming =
 interface Inbox {
   next(signal: AbortSignal): Promise<Incoming | null>;
   dispose(): void;
-}
-
-function responseOk(response: { status: number }): boolean {
-  return response.status >= 200 && response.status <= 299;
 }
 
 function signalAborted(signal: AbortSignal | undefined): boolean {

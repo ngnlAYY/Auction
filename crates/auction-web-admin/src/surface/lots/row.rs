@@ -2,11 +2,10 @@
 
 use std::rc::Rc;
 
-use auction_web_shared::t;
-use auction_web_shared::{TruncatedText, format_credit_amount};
+use auction_web_shared::{TruncatedText, format_credit_amount, format_localized_time, t};
 use dioxus::prelude::*;
 
-use super::super::{format_admin_time, lot_status_label};
+use super::super::lot_status_label;
 use super::edit::{LotEdit, LotSnapshot, open_lot_edit};
 use super::presentation::equipment_details;
 use super::state::{LotDialog, LotUpdateNotice};
@@ -68,7 +67,7 @@ pub(super) fn AdminLotRow(
                 if let Some(slow_due_at) = lot.slow_due_at.clone() {
                     span { class: "admin-lots__slow-schedule",
                         title: lot.slow_authorization_id.clone().unwrap_or_default(),
-                        {t!("admin-lots-slow-schedule", generation: lot.slow_generation, time: format_admin_time(&slow_due_at))}
+                        {t!("admin-lots-slow-schedule", generation: lot.slow_generation, time: format_localized_time(&slow_due_at))}
                     }
                 }
             }

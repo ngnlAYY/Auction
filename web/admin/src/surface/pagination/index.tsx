@@ -4,7 +4,7 @@
 import { type QueryState, useQueryState, writeQueryPairs } from "@auction/web-shared/net/query";
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource, type ResourceState } from "@auction/web-shared/reactive/resource";
 import { ok, type Result } from "@auction/web-shared/result";
 import { Pager } from "@auction/web-shared/ui/components/pager";
@@ -99,12 +99,23 @@ export function useVersionedAdminPage<Q, T>(
   fetch: (query: Q, size: number, signal: AbortSignal) => Promise<Result<T, string>>,
 ): VersionedAdminPage<T> {
   const page = useAdminPageRead(pagination, reload, request, fetch);
-  return createValueMemo((): Result<readonly [number, T], string> | null => {
+  let lastLoaded: LoadedAdminPage<Q, T> | null = null;
+  let lastWrapped: Result<readonly [number, T], string> | null = null;
+  return createRefMemo((): Result<readonly [number, T], string> | null => {
     const loaded = page.loaded();
     if (loaded === null) {
+      lastLoaded = null;
+      lastWrapped = null;
       return null;
     }
-    return loaded.result.ok ? ok([loaded.generation, loaded.result.value] as const) : loaded.result;
+    if (loaded === lastLoaded && lastWrapped !== null) {
+      return lastWrapped;
+    }
+    lastLoaded = loaded;
+    lastWrapped = loaded.result.ok
+      ? ok([loaded.generation, loaded.result.value] as const)
+      : loaded.result;
+    return lastWrapped;
   });
 }
 
@@ -117,7 +128,7 @@ export function useAdminPageWithState<Q, T>(
   fetch: (query: Q, size: number, signal: AbortSignal) => Promise<Result<T, string>>,
 ): readonly [Accessor<Result<T, string> | null>, Accessor<ResourceState>] {
   const page = useAdminPageRead(pagination, () => 0, request, fetch);
-  const result = createValueMemo(() => page.loaded()?.result ?? null);
+  const result = createRefMemo(() => page.loaded()?.result ?? null);
   return [result, page.state];
 }
 
@@ -170,7 +181,7 @@ function useAdminPageRead<Q, T>(
     identity: request(),
     size: pagination.size(),
   }));
-  const loaded = createValueMemo((): LoadedAdminPage<Q, T> | null => {
+  const loaded = createRefMemo((): LoadedAdminPage<Q, T> | null => {
     const page = resource();
     if (page === null || page === undefined) {
       return null;

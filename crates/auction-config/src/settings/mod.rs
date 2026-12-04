@@ -29,8 +29,7 @@ pub use auction::*;
 pub use backup::{BackupConfig, BackupOffsiteConfig};
 pub use consignment::{
     CONSIGNMENT_COMPLETE, ConsignmentActivation, ConsignmentConfig, WebStackBinary, WebStackFacts,
-    consignment_activation, consignment_activation_with_web_stack, process_consignment_activation,
-    validate_web_stack,
+    consignment_activation, process_consignment_activation, validate_web_stack,
 };
 pub use errors::ConfigError;
 pub use secrets::{

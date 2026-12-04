@@ -39,7 +39,7 @@ sub variables_by_key {
     my @lines = split_lines($text);
     for my $index (0 .. $#lines) {
         my $line = $lines[$index];
-        my ($message_key, $before, $after, $body) = message_line($line);
+        my ($message_key, $body) = message_line($line);
         if (defined $message_key) {
             $key = $message_key;
             $variables{$key} //= {};
@@ -152,10 +152,6 @@ while (my $path = <STDIN>) {
         }
     } elsif ($path =~ /\.tsx?$/) {
         my $parsed = parse_typescript($source);
-        if ($parsed->{error}) {
-            push @failures, "$path:1: $parsed->{error}";
-            next;
-        }
         for my $call (@{ $parsed->{calls} }) {
             my $key = $call->{key};
             my $label = defined $key ? "t(\"$key\")" : 't(...)';

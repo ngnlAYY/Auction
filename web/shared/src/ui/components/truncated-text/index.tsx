@@ -1,9 +1,9 @@
 // 长文本截断展示与可操作浮层；悬停、聚焦和点击共享同一份完整文本。
 
 import type { JSX } from "@solidjs/web";
-import { createEffect, onCleanup, onSettled, Show } from "solid-js";
+import { createEffect, onCleanup, onSettled, Show, untrack } from "solid-js";
 
-import { createCell } from "../../../reactive/cell";
+import { createCell, createMutableState } from "../../../reactive/cell";
 import { createValueMemo } from "../../../reactive/memo";
 import { createTaskScope } from "../../../reactive/tasks";
 import { registerTooltipEscape } from "./escape";
@@ -14,7 +14,14 @@ import {
   type TooltipInteraction,
 } from "./interaction";
 import { type MeasureSubscription, observe as observeResize } from "./resize";
-import { removeTooltip, showTooltip, toggleTooltip, updateTruncatedState } from "./tooltip";
+import {
+  applyTruncatedState,
+  elementIsTruncated,
+  removeTooltip,
+  showTooltip,
+  toggleTooltip,
+  updateTruncatedState,
+} from "./tooltip";
 
 let nextTooltipId = 1;
 
@@ -83,13 +90,13 @@ export function TruncatedText(props: TruncatedTextProps): JSX.Element {
   const dataFullValue = () => (legacyDom() ? undefined : props.value);
 
   const truncated = createCell(false);
-  const focused = createCell(false);
-  const hovered = createCell(false);
-  const popupHovered = createCell(false);
-  const popupFocused = createCell(false);
-  const pinned = createCell(false);
-  const dismissed = createCell(false);
-  const closeRevision = createCell(0);
+  const focused = createMutableState(false);
+  const hovered = createMutableState(false);
+  const popupHovered = createMutableState(false);
+  const popupFocused = createMutableState(false);
+  const pinned = createMutableState(false);
+  const dismissed = createMutableState(false);
+  const closeRevision = createMutableState(0);
   const tooltipPosition = createCell<TooltipPosition | null>(null);
   // 仅在非 legacy 模式、确实发生截断且自定义浮层未展开时保留原生 title 兜底，消除未截断误弹与双层提示重叠。
   const title = () =>
@@ -97,10 +104,10 @@ export function TruncatedText(props: TruncatedTextProps): JSX.Element {
   const tooltipId = `shared-truncated-tooltip-${nextTooltipId}`;
   nextTooltipId += 1;
 
-  const mountedElement = createCell<Element | null>(null);
+  const mountedElement = createMutableState<Element | null>(null);
   let triggerElement: Element | null = null;
-  const measureSubscription = createCell<MeasureSubscription | null>(null);
-  const portalElement = createCell<HTMLElement | null>(null);
+  let measureSubscription: MeasureSubscription | null = null;
+  const portalElement = createMutableState<HTMLElement | null>(null);
   const tasks = createTaskScope();
   let dismissHandle: TooltipDismissHandle | null = null;
   onCleanup(() => {
@@ -135,16 +142,49 @@ export function TruncatedText(props: TruncatedTextProps): JSX.Element {
     if (order !== null && previous != null && order !== previous) interaction.dismiss();
   });
 
-  // 固定宽度文本变化不触发 ResizeObserver；内容提交到 DOM 后重测，且不保留旧 portal 正文。
-  const contentDependency = createValueMemo(() => [props.value, display()] as const);
-  createEffect(contentDependency, ([value, displayed]) => {
-    const element = mountedElement.peek();
-    if (element === null) {
+  const stopResizeObservation = (): void => {
+    const current = measureSubscription;
+    measureSubscription = null;
+    current?.dispose();
+  };
+  const syncResizeObserver = (element: Element, staticTruncated: boolean): void => {
+    if (staticTruncated) {
+      // 缩写文本与完整文本不同时必然处于截断态，无需注册 ResizeObserver。
+      stopResizeObservation();
       return;
     }
-    interaction.dismiss();
-    updateTruncatedState(element, value !== displayed, truncated, interaction);
-  });
+    if (measureSubscription === null) {
+      // 元素尺寸与窗口尺寸变化共用全页唯一的监听，只登记本实例的读写分相测量回调。
+      measureSubscription = observeResize(element, {
+        measure: () => elementIsTruncated(element, displayDiffers()),
+        apply: (next) => applyTruncatedState(next, truncated, interaction),
+      });
+    }
+  };
+
+  // 固定宽度文本变化不触发 ResizeObserver；内容提交到 DOM 后重测，且不保留旧 portal 正文。
+  let previousValue = props.value;
+  let previousDisplay = display();
+  createEffect(
+    () => {
+      const value = props.value;
+      const displayed = display();
+      const unchanged = value === previousValue && displayed === previousDisplay;
+      previousValue = value;
+      previousDisplay = displayed;
+      return unchanged;
+    },
+    (unchanged) => {
+      const element = mountedElement.peek();
+      if (element === null || unchanged) {
+        return;
+      }
+      interaction.dismiss();
+      const staticTruncated = untrack(displayDiffers);
+      updateTruncatedState(element, staticTruncated, truncated, interaction);
+      syncResizeObserver(element, staticTruncated);
+    },
+  );
   // ref 回调发生在元素插入文档之前；挂载后的首次测量与尺寸观察统一推迟到布局完成。
   onSettled(() => {
     const element = triggerElement;
@@ -152,18 +192,10 @@ export function TruncatedText(props: TruncatedTextProps): JSX.Element {
       return;
     }
     mountedElement.set(element);
-    updateTruncatedState(element, displayDiffers(), truncated, interaction);
-
-    // 元素尺寸与窗口尺寸变化共用全页唯一的监听，只登记本实例的重测回调。
-    const subscription = observeResize(element, () => {
-      updateTruncatedState(element, displayDiffers(), truncated, interaction);
-    });
-    measureSubscription.set(subscription);
-    return () => {
-      const current = measureSubscription.peek();
-      measureSubscription.set(null);
-      current?.dispose();
-    };
+    const staticTruncated = untrack(displayDiffers);
+    updateTruncatedState(element, staticTruncated, truncated, interaction);
+    syncResizeObserver(element, staticTruncated);
+    return stopResizeObservation;
   });
   // 原生 DOM 回调没有 Solid 上下文；组件创建的任务作用域让延迟任务随组件卸载取消。
   const deferClose = (): void => interaction.deferClose();
@@ -184,7 +216,7 @@ export function TruncatedText(props: TruncatedTextProps): JSX.Element {
     const scrollCallback = (event: Event): void => {
       // 浮层自身的滚动必须保留内容；页面或外层容器滚动后关闭以免定位过期。
       const target = event.target instanceof Node ? event.target : null;
-      const popup = window.document.getElementById(popupId);
+      const popup = interaction.portal.peek() ?? window.document.getElementById(popupId);
       const insidePopup = target !== null && (popup?.contains(target) ?? false);
       if (!insidePopup) {
         interaction.dismiss();
@@ -194,13 +226,13 @@ export function TruncatedText(props: TruncatedTextProps): JSX.Element {
     let resizeAdded = false;
     let scrollAdded = false;
     try {
-      window.addEventListener("resize", resizeCallback);
+      window.addEventListener("resize", resizeCallback, { passive: true });
       resizeAdded = true;
     } catch {
       resizeAdded = false;
     }
     try {
-      window.addEventListener("scroll", scrollCallback, true);
+      window.addEventListener("scroll", scrollCallback, { capture: true, passive: true });
       scrollAdded = true;
     } catch {
       scrollAdded = false;
@@ -223,13 +255,13 @@ export function TruncatedText(props: TruncatedTextProps): JSX.Element {
       let viewportResizeAdded = false;
       let viewportScrollAdded = false;
       try {
-        viewportCandidate.addEventListener("resize", resizeCallback);
+        viewportCandidate.addEventListener("resize", resizeCallback, { passive: true });
         viewportResizeAdded = true;
       } catch {
         viewportResizeAdded = false;
       }
       try {
-        viewportCandidate.addEventListener("scroll", scrollCallback);
+        viewportCandidate.addEventListener("scroll", scrollCallback, { passive: true });
         viewportScrollAdded = true;
       } catch {
         viewportScrollAdded = false;

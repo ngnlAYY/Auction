@@ -121,18 +121,23 @@ pub(in crate::surface::catalog) fn use_catalog_detail_entry(
     // 这样打开的抽屉与点击本行完全一样，出价入口照常跟随操作栏投影。
     let mut view_request = use_context::<LotViewRequest>().0;
     let requested_lot = row.lot_id.clone();
-    use_effect(move || {
-        let requested = view_request.read().as_ref().is_some_and(|target| {
+    let is_requested = use_memo(use_reactive((&requested_lot,), move |(requested_lot,)| {
+        view_request.read().as_ref().is_some_and(|target| {
             target.row_ready
                 && target.lot_id == requested_lot
                 && lot_view_entry_is_current(target.entry)
-        });
-        if requested {
+        })
+    }));
+    use_effect(move || {
+        if is_requested() {
             view_request.set(None);
             open.call(());
         }
     });
-    let active = detail.read().as_ref().is_some_and(|current| current.row.lot_id == row.lot_id);
+    let active_lot = row.lot_id.clone();
+    let active = use_memo(use_reactive((&active_lot,), move |(active_lot,)| {
+        detail.read().as_ref().is_some_and(|current| current.row.lot_id == active_lot)
+    }))();
     CatalogDetailEntry { bid: CatalogDetailBidSlot(bid), active, open }
 }
 

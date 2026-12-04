@@ -8,7 +8,11 @@ import {
   type PublicLotWatchPreferenceResponse,
   PublicLotWatchPreferenceResponseSchema,
 } from "@auction/contracts/dto/public/watch-preference";
-import { type TransportResponse, transportErrorCode } from "@auction/web-shared/net/transport";
+import {
+  isResponseOk,
+  type TransportResponse,
+  transportErrorCode,
+} from "@auction/web-shared/net/transport";
 import { jsonHasExactKeys } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -120,7 +124,7 @@ function decode(
   publish: (identity: SessionIdentity) => void,
 ): Result<PublicLotWatchPreferenceResponse, CommandError> {
   const status = response.status;
-  if (!responseOk(response)) {
+  if (!isResponseOk(response.status)) {
     return err(failure(decodeErrorCode(response), status, command === null ? undefined : userId));
   }
   const result = decodeIdentitySuccess(
@@ -151,10 +155,6 @@ function decode(
   // 无预期用户约束的 GET 仍能确认 Cookie 归属，但不能向旧账号交付数据。
   publish({ kind: "user", userId: result.value.user_id });
   return result.value.user_id === userId ? result : err(failure("invalid_response", status));
-}
-
-function responseOk(response: TransportResponse): boolean {
-  return response.status >= 200 && response.status <= 299;
 }
 
 function failure(code: string, status: number, expectedUser?: string): CommandError {

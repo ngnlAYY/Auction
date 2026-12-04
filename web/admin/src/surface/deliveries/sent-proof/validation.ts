@@ -11,9 +11,9 @@ import {
   type AdminDeliverySentEvidenceRequest as DeliverySentEvidence,
 } from "@auction/contracts/dto/admin/delivery";
 import { err, ok, type Result } from "@auction/web-shared/result";
-import { utf8ByteLength } from "@auction/web-shared/text";
+import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 
-import { parseStrictRfc3339, trimRustWhitespace } from "../../../api/session-time";
+import { parseStrictRfc3339 } from "../../../api/session-time";
 import {
   type LocalTimeError,
   MAX_JSON_SAFE_INTEGER,
@@ -53,7 +53,7 @@ function sentMinuteText(minute: string): string {
 }
 
 function validSenderName(value: string): string | null {
-  const trimmed = trimRustWhitespace(value);
+  const trimmed = rustTrim(value);
   if (trimmed === "" || utf8ByteLength(trimmed) > 128 || /\p{Cc}/u.test(trimmed)) {
     return null;
   }
@@ -61,7 +61,7 @@ function validSenderName(value: string): string | null {
 }
 
 function validSenderUid(value: string): string | null {
-  const trimmed = trimRustWhitespace(value);
+  const trimmed = rustTrim(value);
   if (!/^[0-9]+$/u.test(trimmed) || trimmed.length > 64 || trimmed.startsWith("0")) {
     return null;
   }
@@ -69,7 +69,7 @@ function validSenderUid(value: string): string | null {
 }
 
 function parseAmount(value: string): number | null {
-  const trimmed = trimRustWhitespace(value);
+  const trimmed = rustTrim(value);
   // Rust 的 i64 解析只接受可选的符号与十进制数字；最终边界仍是 JSON 安全整数。
   if (!/^[+-]?[0-9]+$/u.test(trimmed)) {
     return null;
@@ -99,7 +99,7 @@ export function buildEvidence(
   detail: DeliveryDetail,
   draft: SentProofDraft,
 ): Result<DeliverySentEvidence, SentProofIssue> {
-  const reference = trimRustWhitespace(draft.evidenceReference);
+  const reference = rustTrim(draft.evidenceReference);
   const evidence = detail.evidence.find(
     (item) =>
       item.reference === reference &&
@@ -166,7 +166,7 @@ export function buildEvidence(
     if (utf8ByteLength(draft.receipt) > 2048) {
       return err({ kind: "receipt" });
     }
-    receipt = trimRustWhitespace(draft.receipt);
+    receipt = rustTrim(draft.receipt);
   }
   let equipmentIds: readonly string[] = [];
   if (!draft.collected) {
@@ -201,7 +201,7 @@ function sentMinuteForDraft(
   draft: SentProofDraft,
 ): Result<string, LocalTimeError> {
   if (draft.sentMinuteEdited) {
-    return sentMinuteFromInput(trimRustWhitespace(draft.sentMinute));
+    return sentMinuteFromInput(rustTrim(draft.sentMinute));
   }
   const sentAt = evidence.sent_at;
   if (sentAt === null) {

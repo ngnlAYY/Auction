@@ -6,8 +6,8 @@ import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
 
-import { type RuntimeConfigForm, runtimeConfigFormInput } from "../model";
-import { RuntimeSection, SelectField, TextField } from "./fields";
+import type { RuntimeConfigForm } from "../model";
+import { RuntimeSection, SelectField, TextField, useRuntimeConfigFieldReaders } from "./fields";
 
 /** 监听器分组；TCP 只编辑地址，Unix 套接字编辑分组、路径与运行目录。 */
 export function ListenerSection(props: {
@@ -15,7 +15,8 @@ export function ListenerSection(props: {
   readonly disabled: boolean;
   readonly onDirty: () => void;
 }): JSX.Element {
-  const listenerMode = createValueMemo(() => runtimeConfigFormInput(props.form(), "listener.mode"));
+  const readers = useRuntimeConfigFieldReaders();
+  const listenerMode = createValueMemo(() => readers.readInput("listener.mode"));
   return (
     <RuntimeSection title={t("admin-runtime-section-listener")} open={false}>
       <p class="admin-runtime-section-warning">{t("admin-runtime-listener-warning")}</p>

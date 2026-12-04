@@ -1,6 +1,6 @@
 // 审计记录表格：当前页排序、行投影与手机端排序入口。
 
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { compareText } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
@@ -11,7 +11,9 @@ import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
 
 import type { AdminAuditPage, AdminAuditRecord } from "../../api/audit";
+import { rustJsonText } from "../json";
 import { MobileSortControl, SortableTh, type SortDirection, sortRows } from "../sort";
+import { auditActorTypeLabel, auditResultLabel, auditSourceLabel } from "./labels";
 
 /** 审计记录表格；排序只作用于服务端返回的当前页。 */
 export function AuditTable(props: {
@@ -22,7 +24,7 @@ export function AuditTable(props: {
   readonly onSortChange: (value: [string, SortDirection]) => void;
 }): JSX.Element {
   const empty = createValueMemo(() => props.page.records.length === 0);
-  const records = createValueMemo(() => {
+  const records = createRefMemo(() => {
     const sorted = [...props.page.records];
     sortAuditRecords(sorted, props.sort, props.direction);
     return sorted;
@@ -100,7 +102,7 @@ export function AuditTable(props: {
             </tr>
           </thead>
           <tbody>
-            <For each={records()} keyed={false}>
+            <For each={records()} keyed={(record) => record.id}>
               {(record) => <AuditRow record={record()} />}
             </For>
           </tbody>
@@ -184,70 +186,6 @@ function metadataText(value: unknown): string {
     return rustJsonText(value);
   } catch {
     return "{}";
-  }
-}
-
-/** serde_json 默认以 BTreeMap 保存对象，`Value::to_string()` 的键按 Unicode 码点顺序输出。 */
-function rustJsonText(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value.map(rustJsonText).join(",")}]`;
-  }
-  if (isJsonObject(value)) {
-    const fields = Object.keys(value)
-      .sort(compareText)
-      .map((key) => `${JSON.stringify(key)}:${rustJsonText(value[key])}`);
-    return `{${fields.join(",")}}`;
-  }
-  const text = JSON.stringify(value);
-  return typeof text === "string" ? text : "null";
-}
-
-function isJsonObject(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function auditActorTypeLabel(value: string): string {
-  switch (value) {
-    case "public_user":
-      return t("admin-audit-actor-public-user");
-    case "admin":
-      return t("admin-audit-actor-admin");
-    case "worker":
-      return t("admin-audit-actor-worker");
-    case "system":
-      return t("admin-audit-actor-system");
-    default:
-      return value;
-  }
-}
-
-function auditSourceLabel(value: string): string {
-  switch (value) {
-    case "public":
-      return t("admin-audit-source-public");
-    case "admin":
-      return t("admin-audit-source-admin");
-    case "cli":
-      return t("admin-audit-source-cli");
-    case "worker":
-      return t("admin-audit-source-worker");
-    case "system":
-      return t("admin-audit-source-system");
-    default:
-      return value;
-  }
-}
-
-function auditResultLabel(value: string): string {
-  switch (value) {
-    case "success":
-      return t("admin-audit-result-success");
-    case "rejected":
-      return t("admin-audit-result-rejected");
-    case "failure":
-      return t("admin-audit-result-failure");
-    default:
-      return value;
   }
 }
 

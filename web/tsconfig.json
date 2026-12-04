@@ -2,7 +2,7 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "allowImportingTsExtensions": true,
-    "types": ["vite/client", "bun"]
+    "types": ["bun"]
   },
   "include": [
     "tooling/vite-config.ts",

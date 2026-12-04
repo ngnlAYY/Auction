@@ -17,13 +17,23 @@ const RELAXED_TIMESTAMP = new RegExp(
 const AUCTION_TIMESTAMP_MIN_MILLIS = -377_705_023_201_000;
 const AUCTION_TIMESTAMP_MAX_MILLIS = 253_402_207_200_000;
 const SHANGHAI_OFFSET_MILLIS = 8 * 3600 * 1000;
+const MAX_FORMATTED_TIME_CACHE = 256;
 
-let cachedTimeFormatter: { language: string; formatter: Intl.DateTimeFormat } | null = null;
+let cachedTimeFormatter: {
+  language: string;
+  formatter: Intl.DateTimeFormat;
+  results: Map<string, string>;
+} | null = null;
 
 /** 按显式语言把 RFC3339 时间显示为 Asia/Shanghai 时间，不读取 DOM。 */
 export function formatLocalizedTimeForLanguage(value: string, language: string): string {
   if (value.length === 0) {
     return "—";
+  }
+  const slot = timeFormatterSlot(language);
+  const cached = slot.results.get(value);
+  if (cached !== undefined) {
+    return cached;
   }
   // 与兜底共用同一套 RFC3339 形状与 Timestamp 范围校验；Date.parse 还接受
   // 日期简写、非法日历与越界年份，不能单独当作契约边界。
@@ -31,17 +41,27 @@ export function formatLocalizedTimeForLanguage(value: string, language: string):
   if (instantMillis === null) {
     return "—";
   }
+  let formatted: string | null = null;
   try {
-    return timeFormatter(language).format(new Date(instantMillis));
+    formatted = slot.formatter.format(instantMillis);
   } catch {
     // 浏览器格式化失败时继续走与源码相同的 UTC+8 兜底格式。
   }
-  return shanghaiFallbackText(instantMillis) ?? "—";
+  const result = formatted ?? shanghaiFallbackText(instantMillis) ?? "—";
+  if (slot.results.size >= MAX_FORMATTED_TIME_CACHE) {
+    slot.results.clear();
+  }
+  slot.results.set(value, result);
+  return result;
 }
 
-function timeFormatter(language: string): Intl.DateTimeFormat {
+function timeFormatterSlot(language: string): {
+  language: string;
+  formatter: Intl.DateTimeFormat;
+  results: Map<string, string>;
+} {
   if (cachedTimeFormatter?.language === language) {
-    return cachedTimeFormatter.formatter;
+    return cachedTimeFormatter;
   }
   // 同一渲染树只使用一种语言；单槽缓存避免逐时间单元格构造 Intl，也不随语言输入无限增长。
   const formatter = new Intl.DateTimeFormat([language], {
@@ -54,8 +74,8 @@ function timeFormatter(language: string): Intl.DateTimeFormat {
     hour12: false,
     timeZone: "Asia/Shanghai",
   });
-  cachedTimeFormatter = { language, formatter };
-  return formatter;
+  cachedTimeFormatter = { language, formatter, results: new Map() };
+  return cachedTimeFormatter;
 }
 
 /** 校验 RFC3339 形状并返回 UTC 毫秒；日历非法或超出 Timestamp 范围时为 null。 */
@@ -114,6 +134,20 @@ function shanghaiFallbackText(instantMillis: number): string | null {
   return `${localDay} ${monthName} ${localYearText}, ${localHour}:${localMinute}:${localSecond}`;
 }
 
+function isLeapYear(year: number): boolean {
+  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+}
+
+function daysInMonth(year: number, month: number): number {
+  if (month === 2) {
+    return isLeapYear(year) ? 29 : 28;
+  }
+  if (month === 4 || month === 6 || month === 9 || month === 11) {
+    return 30;
+  }
+  return 31;
+}
+
 function civilUtcMillis(
   year: number,
   month: number,
@@ -122,12 +156,16 @@ function civilUtcMillis(
   minute: number,
   second: number,
 ): number | null {
-  const date = new Date(0);
-  date.setUTCFullYear(year, month - 1, day);
-  date.setUTCHours(hour, minute, second, 0);
-  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1) return null;
-  if (date.getUTCDate() !== day || date.getUTCHours() !== hour) return null;
-  if (date.getUTCMinutes() !== minute || date.getUTCSeconds() !== second) return null;
-  const milliseconds = date.getTime();
-  return Number.isFinite(milliseconds) ? milliseconds : null;
+  if (day > daysInMonth(year, month)) {
+    return null;
+  }
+  const adjustedYear = year - (month <= 2 ? 1 : 0);
+  const era = Math.floor(adjustedYear / 400);
+  const yearOfEra = adjustedYear - era * 400;
+  const adjustedMonth = month + (month > 2 ? -3 : 9);
+  const dayOfYear = Math.floor((153 * adjustedMonth + 2) / 5) + day - 1;
+  const dayOfEra =
+    yearOfEra * 365 + Math.floor(yearOfEra / 4) - Math.floor(yearOfEra / 100) + dayOfYear;
+  const daysSinceEpoch = era * 146_097 + dayOfEra - 719_468;
+  return (daysSinceEpoch * 86_400 + hour * 3_600 + minute * 60 + second) * 1_000;
 }

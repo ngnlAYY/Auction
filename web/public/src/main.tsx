@@ -1,4 +1,4 @@
-//! Public 浏览器入口：安装错误钩子、按固定顺序加载样式并挂载根组件。
+// Public 浏览器入口：安装错误钩子、按固定顺序加载样式并挂载根组件。
 
 import "../../../crates/auction-web-shared/style/base.css";
 import "../../../crates/auction-web-public/assets/public.css";

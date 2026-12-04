@@ -74,7 +74,10 @@ pub(crate) async fn settle_cash(
     {
         return Err(FundingError::Invalid);
     }
-    run_serializable(store, &command, |tx, command| Box::pin(settle_cash_in_tx(tx, command))).await
+    run_serializable(store, &command, storage, |tx, command| {
+        Box::pin(settle_cash_in_tx(tx, command))
+    })
+    .await
 }
 
 /// 事务体：锁序 funding worlds → UID 账户 → 义务行 → 分配 → 投递绑定 → 权利锁（阶段变更入口）。

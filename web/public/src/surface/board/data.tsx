@@ -359,6 +359,9 @@ export function AuctionData(props: AuctionDataProps): JSX.Element {
       <Match when={visibleSnapshot()}>
         {(snapshot) => {
           const pageSize = () => snapshot().page.page_size ?? requestedPageSize();
+          const categoryCounts = createRefMemo(
+            () => new Map(Object.entries(snapshot().page.category_counts ?? {})),
+          );
           // 旧 lot 外壳为详情和列表共用，列表 total 可以省略且没有 has_more 字段；满页时
           // 保留一次向后探测，避免把“当前页长度”伪装成总数并永久隐藏下一页。
           const hasMore = () =>
@@ -368,7 +371,7 @@ export function AuctionData(props: AuctionDataProps): JSX.Element {
               rows={snapshot().rows}
               projectionKind={snapshot().page.projection_kind}
               auctionStatus={snapshot().page.auction_status}
-              categoryCounts={new Map(Object.entries(snapshot().page.category_counts ?? {}))}
+              categoryCounts={categoryCounts()}
               activeCategory={activeCategory()}
               activeEquipmentGroup={activeEquipmentGroup()}
               categoryFocusRequest={categoryFocusRequest}

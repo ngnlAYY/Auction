@@ -16,7 +16,7 @@ export {
 } from "./drift";
 
 /** 订阅构建号偏差；已偏差时立即为 true，之后保持到页面刷新。 */
-export function useBuildDrift(): Accessor<boolean> {
+function useBuildDrift(): Accessor<boolean> {
   const stale = createCell(buildIsStale());
   if (stale.peek()) {
     return stale;

@@ -37,8 +37,7 @@ usage(0) if $help;
 
 my $today_epoch = parse_iso($today);
 unless (defined $today_epoch) {
-    fail_annotations("--today 必须是 UTC 日期 YYYY-MM-DD：$today");
-    exit 1;
+    fail_and_exit("--today 必须是 UTC 日期 YYYY-MM-DD：$today");
 }
 
 my @errors;
@@ -85,12 +84,6 @@ sub workflow_escape {
     $value =~ s/\r/%0D/g;
     $value =~ s/\n/%0A/g;
     return $value;
-}
-
-sub fail_annotations {
-    my ($message) = @_;
-    (my $single = $message) =~ s/\s+/ /g;
-    print STDERR "::error title=依赖升级日历::" . workflow_escape($single) . "\n";
 }
 
 sub fail_and_exit {
@@ -331,7 +324,7 @@ sub print_summary {
         print "\n下一次窗口：$next->{id}（$next->{starts_on} 至 $next->{ends_on}，$when）。\n";
     }
 
-    print "\n门禁：`just verify` 与 `just test`；涉及数据库或 HTTP 栈加跑本地 PG18 负载演练，"
+    print "\n门禁：`mise run verify` 与 `mise run test`；涉及数据库或 HTTP 栈加跑本地 PG18 负载演练，"
         . "涉及迁移补迁移演练回执；升级节奏与冻结日历见 `ops/dependencies.md`。\n";
 
     my $deferred = $doc->{deferred};

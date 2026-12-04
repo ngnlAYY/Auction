@@ -1,7 +1,7 @@
 // Markdown 块级语法解析。
 
-import { utf8ByteLength } from "../../../text";
-import { parseInline } from "./inline";
+import { rustTrim, rustTrimStart, utf8ByteLength } from "../../../text";
+import { isEscapedAt, parseInline } from "./inline";
 import type { Inline, MarkdownBlock } from "./model";
 
 const MAX_USIZE = 0xffff_ffff;
@@ -315,15 +315,6 @@ function splitTableRow(value: string): string[] {
   return cells;
 }
 
-/** 位置前的连续反斜杠为奇数时，该字符被转义。 */
-function isEscapedAt(value: string, index: number): boolean {
-  let backslashes = 0;
-  for (let cursor = index - 1; cursor >= 0 && value.charAt(cursor) === "\\"; cursor -= 1) {
-    backslashes += 1;
-  }
-  return backslashes % 2 === 1;
-}
-
 function unorderedItem(value: string): string | null {
   for (const prefix of ["- ", "* ", "+ "]) {
     if (value.startsWith(prefix)) {
@@ -362,7 +353,8 @@ function parseUsize(value: string): number | null {
   return result;
 }
 
-function rustLines(value: string): string[] {
+/** 按 Rust `str::lines` 语义按行切分，统一剥离行尾 `\r\n` / `\n`。 */
+export function rustLines(value: string): string[] {
   if (value.length === 0) {
     return [];
   }
@@ -375,40 +367,4 @@ function rustLines(value: string): string[] {
     const terminated = index < pieces.length - 1 || endsWithNewline;
     return terminated && line.endsWith("\r") ? line.slice(0, -1) : line;
   });
-}
-
-function rustTrim(value: string): string {
-  let start = 0;
-  while (start < value.length && isRustWhitespace(value.charCodeAt(start))) {
-    start += 1;
-  }
-  let end = value.length;
-  while (end > start && isRustWhitespace(value.charCodeAt(end - 1))) {
-    end -= 1;
-  }
-  return value.slice(start, end);
-}
-
-function rustTrimStart(value: string): string {
-  let start = 0;
-  while (start < value.length && isRustWhitespace(value.charCodeAt(start))) {
-    start += 1;
-  }
-  return value.slice(start);
-}
-
-function isRustWhitespace(code: number): boolean {
-  return (
-    (code >= 0x0009 && code <= 0x000d) ||
-    code === 0x0020 ||
-    code === 0x0085 ||
-    code === 0x00a0 ||
-    code === 0x1680 ||
-    (code >= 0x2000 && code <= 0x200a) ||
-    code === 0x2028 ||
-    code === 0x2029 ||
-    code === 0x202f ||
-    code === 0x205f ||
-    code === 0x3000
-  );
 }

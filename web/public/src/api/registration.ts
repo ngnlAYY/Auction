@@ -4,10 +4,10 @@ import {
   type PublicRegistrationInfoResponse,
   PublicRegistrationInfoResponseSchema,
 } from "@auction/contracts/dto/public/account";
-import { transportErrorCode } from "@auction/web-shared/net/transport";
+import { isResponseOk, transportErrorCode } from "@auction/web-shared/net/transport";
 import { jsonExactObject } from "@auction/web-shared/net/wire";
 import { err, type Result } from "@auction/web-shared/result";
-import { utf8ByteLength } from "@auction/web-shared/text";
+import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { sendGet } from "./clock";
 import { decodeErrorCode, decodeSuccess } from "./decoder";
 
@@ -23,7 +23,7 @@ export async function fetchRegistrationInfo(
     return err("network_error");
   }
   const response = sent.value;
-  if (!responseOk(response)) {
+  if (!isResponseOk(response.status)) {
     return err(decodeErrorCode(response));
   }
   return decodeSuccess(response, PublicRegistrationInfoResponseSchema, validRegistrationInfo);
@@ -61,34 +61,6 @@ function validRegistrationInfo(value: unknown): boolean {
   });
 }
 
-function rustTrim(value: string): string {
-  let start = 0;
-  while (start < value.length && isRustWhitespace(value.charCodeAt(start))) {
-    start += 1;
-  }
-  let end = value.length;
-  while (end > start && isRustWhitespace(value.charCodeAt(end - 1))) {
-    end -= 1;
-  }
-  return value.slice(start, end);
-}
-
-function isRustWhitespace(code: number): boolean {
-  return (
-    (code >= 0x0009 && code <= 0x000d) ||
-    code === 0x0020 ||
-    code === 0x0085 ||
-    code === 0x00a0 ||
-    code === 0x1680 ||
-    (code >= 0x2000 && code <= 0x200a) ||
-    code === 0x2028 ||
-    code === 0x2029 ||
-    code === 0x202f ||
-    code === 0x205f ||
-    code === 0x3000
-  );
-}
-
 function hasControlCharacter(value: string): boolean {
   for (const character of value) {
     const code = character.codePointAt(0) ?? 0;
@@ -117,8 +89,4 @@ function equalsAsciiIgnoreCase(left: string, right: string): boolean {
     }
   }
   return true;
-}
-
-function responseOk(response: { readonly status: number }): boolean {
-  return response.status >= 200 && response.status < 300;
 }

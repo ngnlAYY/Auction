@@ -1,4 +1,4 @@
-//! 公共目录页大小偏好的本地存储。
+// 公共目录页大小偏好的本地存储。
 
 import { getItem, setItem } from "@auction/web-shared/platform/storage";
 

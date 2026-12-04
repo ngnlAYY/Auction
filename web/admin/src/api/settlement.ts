@@ -11,6 +11,7 @@ import {
   AdminStrictSettlementReportResponseSchema,
 } from "@auction/contracts/dto/admin/settlement";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
+import { isResponseOk } from "@auction/web-shared/net/transport";
 import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -93,7 +94,7 @@ export async function fetchAdminSettlement(
     return err("network_error");
   }
   const received = response.value;
-  if (!responseOk(received)) {
+  if (!isResponseOk(received.status)) {
     return err(await responseError(received, signal, host));
   }
   const payload = decodeAdminReceipt(
@@ -258,8 +259,4 @@ function settlementAuction(auction: AdminAuction): AdminSettlementAuctionRespons
     created_at: auction.created_at,
     updated_at: auction.updated_at,
   };
-}
-
-function responseOk(response: { readonly status: number }): boolean {
-  return response.status >= 200 && response.status <= 299;
 }

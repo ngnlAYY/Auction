@@ -3,6 +3,7 @@
 // 本模块不持有键名，偏好与缓存的键由各 surface 自行声明。
 
 import { parseJson } from "../../net/wire";
+import { utf8ByteLength } from "../../text";
 
 /** 单条本地 JSON 值的解析上限：拒绝被其他脚本写入或损坏的超大值，而不是部分解析。 */
 const MAX_PARSED_BYTES = 2_000_000;
@@ -111,7 +112,14 @@ export function getParsed(key: string): unknown | null;
 export function getParsed<T>(key: string, decode: ParsedValueDecoder<T>): T | null;
 export function getParsed<T>(key: string, decode?: ParsedValueDecoder<T>): T | unknown | null {
   const raw = getItem(key);
-  if (raw === null || new TextEncoder().encode(raw).byteLength > MAX_PARSED_BYTES) {
+  if (raw === null) {
+    return null;
+  }
+  // 每个 UTF-16 码元按 UTF-8 编码至少占 1 字节、至多占 3 字节；先用码元长度快筛上限。
+  if (
+    raw.length > MAX_PARSED_BYTES ||
+    (raw.length * 3 > MAX_PARSED_BYTES && utf8ByteLength(raw) > MAX_PARSED_BYTES)
+  ) {
     return null;
   }
   try {

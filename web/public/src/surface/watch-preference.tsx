@@ -1,5 +1,5 @@
-//! 账号警告渠道的独立命令宿主；只持有内存意图，不与竞价分页资源共用生命周期。
-//! MM 与 PM 是两个独立开关：可以都开，也可以都关（标记只作收藏，不产生提醒）。
+// 账号警告渠道的独立命令宿主；只持有内存意图，不与竞价分页资源共用生命周期。
+// MM 与 PM 是两个独立开关：可以都开，也可以都关（标记只作收藏，不产生提醒）。
 
 import type {
   PublicLotWatchChannel,
@@ -14,7 +14,7 @@ import type { TaskScope } from "@auction/web-shared/reactive/tasks";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { Show, untrack, useContext } from "solid-js";
+import { Show, useContext } from "solid-js";
 
 import type { CommandError } from "../api/commands";
 import { commandErrorOutcomeUncertain } from "../api/commands";
@@ -31,6 +31,10 @@ import {
 } from ".";
 import { usePreferenceReload } from "./account/preference-reload";
 import { useContentLoading } from "./loading";
+import {
+  preferenceOwnerIdentityMatches,
+  preferenceOwnerSessionReady,
+} from "./session-preference/state";
 
 interface PreferenceState {
   authoritative: PublicLotWatchPreferenceResponse | null;
@@ -65,23 +69,6 @@ function preferenceStateDefault(): PreferenceState {
     error: null,
     confirmed: false,
   };
-}
-
-function preferenceOwnerIdentityMatches(owner: PreferenceOwner): boolean {
-  return untrack(owner.identity) === owner.userId;
-}
-
-/** 会话暂时失败不能清除已提交意图，但也不能授权新的渠道变更。 */
-function preferenceOwnerSessionReady(owner: PreferenceOwner): boolean {
-  if (!preferenceOwnerIdentityMatches(owner) || owner.session.state() !== "ready") {
-    return false;
-  }
-  const snapshot = owner.session();
-  if (snapshot === undefined || !snapshot.ok || snapshot.value === null) {
-    return false;
-  }
-  const identity = snapshot.value;
-  return identity.authenticated && identity.user_id === owner.userId;
 }
 
 /** 只有首次读取、确定性失败后的显式刷新或已确认写入才重读；未知命令不得丢弃。 */

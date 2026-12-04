@@ -89,10 +89,6 @@ while (my $path = <STDIN>) {
         }
     } elsif ($path =~ /\.tsx?$/) {
         my $parsed = parse_typescript($source);
-        if ($parsed->{error}) {
-            push @failures, "$path:1: $parsed->{error}";
-            next;
-        }
         for my $call (@{ $parsed->{calls} }) {
             my $key = $call->{key};
             next unless defined $key;

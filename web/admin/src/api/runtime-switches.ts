@@ -8,8 +8,10 @@ import {
   RuntimeSwitchListResponseSchema,
 } from "@auction/contracts/dto/admin/runtime-switches";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
+import { isResponseOk } from "@auction/web-shared/net/transport";
 import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
+import { isRustWhitespace, rustTrim, rustTrimStart } from "@auction/web-shared/text";
 
 import { parseRustUuid, rustUuidIsNil } from "./credentials/decode";
 import {
@@ -22,7 +24,6 @@ import {
   writeOutcomeUnknown,
 } from "./failure";
 import type { AdminSessionHost } from "./session";
-import { trimRustWhitespace } from "./session-time";
 import {
   type PreparedJsonCommand,
   prepareJsonCommandOnce,
@@ -66,7 +67,7 @@ export async function fetchRuntimeSwitches(
     return err(response.error);
   }
   const received = response.value;
-  if (!responseOk(received)) {
+  if (!isResponseOk(received.status)) {
     return err(await responseError(received, signal, host));
   }
   const payload = decodeAdminReceipt(
@@ -127,8 +128,6 @@ interface RustTimestamp {
 // `auction_time::Timestamp` 的可表示范围（UTC 秒）。
 const TIMESTAMP_MIN_SECONDS = -377_705_023_201n;
 const TIMESTAMP_MAX_SECONDS = 253_402_207_200n;
-const RUST_WHITESPACE =
-  /^[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]$/u;
 
 interface NumberToken {
   readonly rest: string;
@@ -146,7 +145,7 @@ function canonicalExternalAccessPauseExpiry(value: string | null): string | null
 
 /** 按 `auction-time` 的宽松 RFC 3339 语法读取时刻；范围与字段校验在最后统一执行。 */
 function parseRelaxedTimestamp(text: string): RustTimestamp | null {
-  let rest = trimStartRustWhitespace(text);
+  let rest = rustTrimStart(text);
 
   let negativeYear = false;
   let signedYear = false;
@@ -167,20 +166,20 @@ function parseRelaxedTimestamp(text: string): RustTimestamp | null {
     return null;
   }
 
-  rest = trimStartRustWhitespace(yearToken.rest);
+  rest = rustTrimStart(yearToken.rest);
   if (!rest.startsWith("-")) {
     return null;
   }
-  const monthToken = readNumber(trimStartRustWhitespace(rest.slice(1)), 1, 2);
+  const monthToken = readNumber(rustTrimStart(rest.slice(1)), 1, 2);
   if (monthToken === null || monthToken.value < 1 || monthToken.value > 12) {
     return null;
   }
 
-  rest = trimStartRustWhitespace(monthToken.rest);
+  rest = rustTrimStart(monthToken.rest);
   if (!rest.startsWith("-")) {
     return null;
   }
-  const dayToken = readNumber(trimStartRustWhitespace(rest.slice(1)), 1, 2);
+  const dayToken = readNumber(rustTrimStart(rest.slice(1)), 1, 2);
   if (
     dayToken === null ||
     dayToken.value < 1 ||
@@ -195,23 +194,23 @@ function parseRelaxedTimestamp(text: string): RustTimestamp | null {
   }
   rest = dayToken.rest.slice(1);
 
-  const hourToken = readNumber(trimStartRustWhitespace(rest), 1, 2);
+  const hourToken = readNumber(rustTrimStart(rest), 1, 2);
   if (hourToken === null || hourToken.value > 23) {
     return null;
   }
-  rest = trimStartRustWhitespace(hourToken.rest);
+  rest = rustTrimStart(hourToken.rest);
   if (!rest.startsWith(":")) {
     return null;
   }
-  const minuteToken = readNumber(trimStartRustWhitespace(rest.slice(1)), 1, 2);
+  const minuteToken = readNumber(rustTrimStart(rest.slice(1)), 1, 2);
   if (minuteToken === null || minuteToken.value > 59) {
     return null;
   }
-  rest = trimStartRustWhitespace(minuteToken.rest);
+  rest = rustTrimStart(minuteToken.rest);
   if (!rest.startsWith(":")) {
     return null;
   }
-  const secondToken = readNumber(trimStartRustWhitespace(rest.slice(1)), 1, 2);
+  const secondToken = readNumber(rustTrimStart(rest.slice(1)), 1, 2);
   if (secondToken === null || secondToken.value > 59) {
     return null;
   }
@@ -232,8 +231,8 @@ function parseRelaxedTimestamp(text: string): RustTimestamp | null {
     }
   }
 
-  const offset = parseTimezoneOffset(trimStartRustWhitespace(rest));
-  if (offset === null || trimStartRustWhitespace(offset.rest) !== "") {
+  const offset = parseTimezoneOffset(rustTrimStart(rest));
+  if (offset === null || rustTrimStart(offset.rest) !== "") {
     return null;
   }
 
@@ -320,18 +319,6 @@ function readNumber(text: string, min: number, max: number): NumberToken | null 
     return null;
   }
   return { rest: text.slice(consumed), value };
-}
-
-function trimStartRustWhitespace(text: string): string {
-  let index = 0;
-  while (index < text.length && isRustWhitespace(text.charAt(index))) {
-    index += 1;
-  }
-  return text.slice(index);
-}
-
-function isRustWhitespace(character: string): boolean {
-  return RUST_WHITESPACE.test(character);
 }
 
 function isAsciiDigit(character: string): boolean {
@@ -447,13 +434,13 @@ export function prepareExternalAccessPauseOnce(
       expected_revision: frozen.expectedRevision,
       paused: frozen.paused,
       expires_at: frozen.expiresAt,
-      reason: trimRustWhitespace(frozen.reason),
+      reason: rustTrim(frozen.reason),
     };
     return command;
   });
   return (commandId) => {
     const canonicalCommandId = parseRustUuid(frozen.commandId);
-    const reason = trimRustWhitespace(frozen.reason);
+    const reason = rustTrim(frozen.reason);
     if (
       !validExpiresAt ||
       canonicalCommandId === null ||
@@ -515,14 +502,10 @@ export async function submitExternalAccessPause(
     accepted.revision !== attempt.expectedRevision + 1 ||
     !expiryMatches ||
     accepted.value !== (attempt.paused ? true : null) ||
-    accepted.reason !== trimRustWhitespace(attempt.reason) ||
+    accepted.reason !== rustTrim(attempt.reason) ||
     accepted.entrypoint !== "admin"
   ) {
     return err(writeOutcomeUnknown(invalidResponseError("external access pause")));
   }
   return ok(accepted);
-}
-
-function responseOk(response: { readonly status: number }): boolean {
-  return response.status >= 200 && response.status <= 299;
 }

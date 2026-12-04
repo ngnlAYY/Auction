@@ -6,6 +6,7 @@ import { createEffect, For, Match, onCleanup, onSettled, Switch } from "solid-js
 import { createCell } from "../../../reactive/cell";
 import { createValueMemo } from "../../../reactive/memo";
 import { unreachable } from "../../../result";
+import { rustTrim } from "../../../text";
 import { t } from "../../i18n";
 import { TableColumns } from "../table-columns";
 import { isInternalTarget } from "./inline";
@@ -330,13 +331,15 @@ function MarkdownTable(props: { readonly block: TableBlock }): JSX.Element {
     if (element === undefined) return;
     // 桌面 display: contents 和只裁剪内容的容器都不应进入 Tab 顺序。
     const overflowX = window.getComputedStyle(element).overflowX;
-    scrollable.set(
+    const next =
       element.clientWidth > 0 &&
-        element.scrollWidth > element.clientWidth &&
-        (overflowX === "auto" || overflowX === "scroll"),
-    );
+      element.scrollWidth > element.clientWidth &&
+      (overflowX === "auto" || overflowX === "scroll");
+    if (scrollable.peek() !== next) {
+      scrollable.set(next);
+    }
   };
-  window.addEventListener("resize", measure);
+  window.addEventListener("resize", measure, { passive: true });
   onCleanup(() => window.removeEventListener("resize", measure));
 
   onSettled(() => {
@@ -473,32 +476,4 @@ function asImageInline(node: Inline): ImageInline | null {
 function asciiLowercase(character: string): string {
   const code = character.codePointAt(0) ?? 0;
   return code >= 65 && code <= 90 ? String.fromCharCode(code + 32) : character;
-}
-
-function rustTrim(value: string): string {
-  let start = 0;
-  while (start < value.length && isRustWhitespace(value.charCodeAt(start))) {
-    start += 1;
-  }
-  let end = value.length;
-  while (end > start && isRustWhitespace(value.charCodeAt(end - 1))) {
-    end -= 1;
-  }
-  return value.slice(start, end);
-}
-
-function isRustWhitespace(code: number): boolean {
-  return (
-    (code >= 0x0009 && code <= 0x000d) ||
-    code === 0x0020 ||
-    code === 0x0085 ||
-    code === 0x00a0 ||
-    code === 0x1680 ||
-    (code >= 0x2000 && code <= 0x200a) ||
-    code === 0x2028 ||
-    code === 0x2029 ||
-    code === 0x202f ||
-    code === 0x205f ||
-    code === 0x3000
-  );
 }

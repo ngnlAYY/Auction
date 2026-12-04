@@ -4,10 +4,10 @@
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { unreachable } from "@auction/web-shared/result";
+import { rustTrim } from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
 import { createEffect, onSettled, Show } from "solid-js";
 import type { AdminSessionHost } from "../../api/session";
-import { trimRustWhitespace } from "../../api/session-time";
 import type { AdminReadinessState } from "../../api/status";
 import { adminApiErrorMessage } from "../presentation";
 import { useAdminSessionHost } from "./shell";
@@ -45,7 +45,7 @@ export function AdminLogin(props: {
       }
       // DOM 更新完成后聚焦；与提交校验共用 Rust `str::trim` 的空白判定。
       onSettled(() => {
-        const input = trimRustWhitespace(actor.peek()) === "" ? actorInput : secretInput;
+        const input = rustTrim(actor.peek()) === "" ? actorInput : secretInput;
         input?.focus();
       });
     },
@@ -56,7 +56,7 @@ export function AdminLogin(props: {
     if (props.submitting) {
       return;
     }
-    if (trimRustWhitespace(actor()) === "" || secret() === "") {
+    if (rustTrim(actor()) === "" || secret() === "") {
       validationError.set("invalid_request");
       return;
     }

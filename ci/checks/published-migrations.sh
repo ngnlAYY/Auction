@@ -95,19 +95,13 @@ done
 for path in migrations/postgres/*.up.sql; do
 	[[ -f $path ]] || continue
 	base=${path##*/}
-	# 没有数字前缀的文件既不满足六位编号约定，也会绕过下面的顺序比较，必须失败而不是跳过。
-	if [[ ! $base =~ ^([0-9]+)_ ]]; then
+	# SQLx 按前导数字解析版本；名称必须是六位编号，否则会绕过下面的顺序比较。
+	if [[ ! $base =~ ^([0-9]{6})_ ]]; then
 		printf '迁移文件名必须是六位编号：%s\n' "$path" >&2
 		failures=1
 		continue
 	fi
 	version=$((10#${BASH_REMATCH[1]}))
-	# SQLx 按前导数字解析版本；名称必须是六位编号，否则会绕过下面的顺序比较。
-	if [[ ! $base =~ ^[0-9]{6}_ ]]; then
-		printf '迁移文件名必须是六位编号：%s\n' "$path" >&2
-		failures=1
-		continue
-	fi
 	if ((version <= max_published)) && [[ -z ${published_paths[$path]-} ]]; then
 		printf '新增迁移编号 %06d 不大于已发布最大编号 %06d；只能追加更大的编号：%s\n' \
 			"$version" "$max_published" "$path" >&2

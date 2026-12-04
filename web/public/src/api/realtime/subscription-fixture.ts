@@ -2,7 +2,7 @@
 
 import { createPromiseResolvers } from "@auction/web-shared/platform/promise";
 import { createPageVisibility } from "@auction/web-shared/platform/visibility";
-import { createCell } from "@auction/web-shared/reactive/cell";
+import { createCell, createMutableState } from "@auction/web-shared/reactive/cell";
 import { children, createEffect, createRoot, flush } from "solid-js";
 
 import { PublicRealtimeOwner, type PublicRealtimeTarget } from "../../surface/board/realtime";
@@ -144,7 +144,7 @@ export function mountRealtimeOwner(onSessionCheck: () => void = () => {}) {
                 },
                 userId: "user",
                 refreshGeneration: createCell(0),
-                auctionAfter: createCell<readonly [string, number] | null>(null),
+                auctionAfter: createMutableState<readonly [string, number] | null>(null),
                 realtimeState: state,
               });
             },

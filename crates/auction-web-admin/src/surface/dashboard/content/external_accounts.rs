@@ -2,13 +2,12 @@
 //! 只渲染 Worker 快照与既有 owner 投影；子来源不可用时显示明确的不可用文案，不用零值或
 //! 空列表冒充“没有暂停”或“凭据齐全”。
 
-use auction_web_shared::t;
+use auction_web_shared::{format_localized_time, t};
 use dioxus::prelude::*;
 
 use super::widgets::{badge, card, text};
 use crate::api::{AdminDashboardSnapshot, AdminExternalAccountsData};
 use crate::surface::credentials::{credential_kind_label, credential_world_label};
-use crate::surface::format_admin_time;
 
 pub(super) fn external_accounts_panel(snapshot: &AdminDashboardSnapshot) -> Element {
     let section = &snapshot.external_accounts;
@@ -107,7 +106,7 @@ fn poller_section(accounts: &AdminExternalAccountsData) -> Element {
                         div { class: "admin-dashboard-label", "{poller.mailbox_key}" }
                         if let Some(at) = poller.paused_since.as_deref() {
                             div { class: "admin-dashboard-label",
-                                {t!("dashboard-external-poller-paused-since", at: format_admin_time(at))}
+                                {t!("dashboard-external-poller-paused-since", at: format_localized_time(at))}
                             }
                         }
                         if poller.consecutive_failures > 0 {
@@ -249,5 +248,5 @@ fn credential_tone(available: i64, invalid: i64) -> &'static str {
 
 /// 与其他页面同一时区与语言格式；服务端原始 RFC3339 UTC 文本不直接展示。
 fn observed(value: Option<&str>) -> String {
-    value.map_or_else(|| t!("dashboard-external-never"), format_admin_time)
+    value.map_or_else(|| t!("dashboard-external-never"), format_localized_time)
 }

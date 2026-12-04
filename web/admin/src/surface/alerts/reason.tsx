@@ -4,12 +4,10 @@ import { sleep } from "@auction/web-shared/platform/timer";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskScope, type TaskHandle } from "@auction/web-shared/reactive/tasks";
-import { utf8ByteLength } from "@auction/web-shared/text";
+import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, onSettled, Show } from "solid-js";
-
-import { trimRustWhitespace } from "../../api/session-time";
 
 const REASON_INPUT_ID = "alert-console-reason";
 /** 与服务端确认/静默命令的备注长度上限一致。 */
@@ -17,7 +15,7 @@ const MAX_ALERT_REASON_BYTES = 2_048;
 
 /** 按去除首尾空白后实际提交的备注校验 UTF-8 字节数。 */
 export function validAlertReasonLength(value: string): boolean {
-  return utf8ByteLength(trimRustWhitespace(value)) <= MAX_ALERT_REASON_BYTES;
+  return utf8ByteLength(rustTrim(value)) <= MAX_ALERT_REASON_BYTES;
 }
 
 type ReasonError = "clear" | "unannounced" | "announced";

@@ -2,19 +2,18 @@
 
 use auction_application::consignment::{
     AdminListingDetail as DetailRead, AdminListingRecord, ConsignmentError, ListingClosed,
-    ListingEquipmentDetails, ListingEquipmentLevel, ListingPageWindow, ListingReadPage,
-    PrivateListing, PrivateListingViewKind,
+    ListingPageWindow, ListingReadPage, PrivateListing, PrivateListingViewKind,
 };
 use auction_contracts::{
-    AdminListing, AdminListingDetail, CommandReceipt, EquipmentLevel, EquipmentStat,
-    EquipmentStatGroup, EquipmentView, EquipmentViewSource, ListingAuctionConflict,
-    ListingDisposition, ListingFeeBps, ListingOperation, ListingPage, ListingPrice,
-    ListingPricingVersion, ListingState, ListingVersion, ListingView, LookupProgress, OwnedListing,
+    AdminListing, AdminListingDetail, CommandReceipt, ListingAuctionConflict, ListingDisposition,
+    ListingFeeBps, ListingOperation, ListingPage, ListingPrice, ListingPricingVersion,
+    ListingState, ListingVersion, ListingView, LookupProgress, OwnedListing,
 };
 use auction_domain::UserId;
 use auction_domain::consignment::{ListingVersion as DomainVersion, quote_v1};
-use serde::de::{DeserializeOwned, value::StrDeserializer};
 use uuid::Uuid;
+
+use crate::mapping::{equipment_view, wire_code};
 
 /// 读侧快照提供排序及精确总数。回显已校验的窗口，端口若返回别的窗口则失败关闭。
 pub(super) fn page(
@@ -181,48 +180,4 @@ fn view(kind: &PrivateListingViewKind) -> Result<ListingView, ConsignmentError> 
             equipment: equipment.as_ref().map(equipment_view),
         },
     })
-}
-
-/// 两侧各自拥有闭集枚举，复用已发布的线协议值；未知值不合成默认状态。
-fn wire_code<T: DeserializeOwned>(code: &str) -> Result<T, ConsignmentError> {
-    let Ok(value) = T::deserialize(StrDeserializer::<serde::de::value::Error>::new(code)) else {
-        return Err(ConsignmentError::Unavailable);
-    };
-    Ok(value)
-}
-
-fn equipment_view(details: &ListingEquipmentDetails) -> EquipmentView {
-    let label = details.label();
-    let level = match label.level {
-        ListingEquipmentLevel::Assigned(value) => {
-            EquipmentLevel::Assigned { value: i64::from(value) }
-        }
-        ListingEquipmentLevel::Unassigned => EquipmentLevel::Unassigned {},
-        ListingEquipmentLevel::Soulbound => EquipmentLevel::Soulbound {},
-    };
-    EquipmentView {
-        name: label.name.clone(),
-        alt_name: label.alt_name.clone(),
-        category: label.category.clone(),
-        level,
-        tradeable: label.tradeable,
-        stat_groups: details
-            .stat_groups()
-            .iter()
-            .map(|group| EquipmentStatGroup {
-                name: group.name.clone(),
-                stats: group
-                    .stats
-                    .iter()
-                    .map(|stat| EquipmentStat {
-                        name: stat.name.clone(),
-                        value: stat.value,
-                        base: stat.base,
-                    })
-                    .collect(),
-            })
-            .collect(),
-        source: EquipmentViewSource::HvDataEquipV1,
-        observed_at: details.observed_at(),
-    }
 }

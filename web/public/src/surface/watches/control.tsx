@@ -1,8 +1,9 @@
-//! 原生装备标记按钮：忙碌、冲突与未知结果重放均可见且可用键盘操作。
+// 原生装备标记按钮：忙碌、冲突与未知结果重放均可见且可用键盘操作。
 
 import type { PublicSetLotWatchRequest } from "@auction/contracts/dto/public/watch";
 import { createUuidV4 } from "@auction/web-shared/platform/uuid";
 import { createCell } from "@auction/web-shared/reactive/cell";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { Link } from "@auction/web-shared/router";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -60,21 +61,25 @@ export function LotWatchButton(props: {
     const current = snapshot();
     return current?.ok === false;
   };
-  const pending = () => context.commands().get(props.lotId) ?? null;
+  const pending = createRefMemo(() => context.commandFor(props.lotId));
   const blockedBeforeSubmit = createCell(false);
-  const notSent = () => {
+  const notSent = createValueMemo(() => {
     const failure = error();
     return failure !== null && commandNotSent(failure);
-  };
-  const toggleState = () =>
-    watchToggleState(owner, context.authoritative(props.lotId), pending() !== null && !notSent());
-  const watched = () => context.displayed(props.lotId);
-  const busy = () => pending()?.busy === true;
-  const error = () =>
-    pending()?.error ??
-    (pending() === null && blockedBeforeSubmit() && currentSessionConfirmation(session) === null
-      ? COMMAND_NOT_SENT
-      : null);
+  });
+  const toggleState = createValueMemo(() =>
+    watchToggleState(owner, context.authoritative(props.lotId), pending() !== null && !notSent()),
+  );
+  const watched = createValueMemo(() => context.displayed(props.lotId));
+  const busy = createValueMemo(() => pending()?.busy === true);
+  function error() {
+    return (
+      pending()?.error ??
+      (pending() === null && blockedBeforeSubmit() && currentSessionConfirmation(session) === null
+        ? COMMAND_NOT_SENT
+        : null)
+    );
+  }
   const uncertain = () => pending()?.uncertain === true;
   const conflict = () => error()?.status === 409 && error()?.code === "watch_conflict";
   const errorMessage = () =>

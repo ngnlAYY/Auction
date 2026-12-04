@@ -1,7 +1,7 @@
 // Markdown 行内语法解析与链接安全校验。
 
 import { unreachable } from "../../../result";
-import { utf8ByteLength } from "../../../text";
+import { rustTrim, utf8ByteLength } from "../../../text";
 import type { Inline } from "./model";
 
 /**
@@ -37,6 +37,29 @@ interface BracketLink {
   readonly consumed: number;
 }
 
+const MARKERS: readonly (readonly [string, InlineKind])[] = [
+  ["**", "strong"],
+  ["__", "strong"],
+  ["~~", "strike"],
+  ["*", "emphasis"],
+  ["_", "emphasis"],
+];
+
+/** 判断字符码是否可能是 Markdown 行内语法前缀，用于普通文本快进扫描。 */
+function isInlineSpecialCode(code: number): boolean {
+  return (
+    code === 0x5c || // \
+    code === 0x21 || // !
+    code === 0x5b || // [
+    code === 0x2a || // *
+    code === 0x5f || // _
+    code === 0x7e || // ~
+    code === 0x60 || // `
+    code === 0x3c || // <
+    code === 0x0a // \n
+  );
+}
+
 /** 解析受支持的 Markdown 行内语法，并对链接目标执行白名单校验。 */
 export function parseInline(value: string): Inline[] {
   return parseInlineAt(value, 0);
@@ -61,9 +84,19 @@ function parseInlineAt(value: string, depth: number): Inline[] {
   }));
 
   while (index < value.length) {
-    const rest = value.slice(index);
-    if (rest.startsWith("\\")) {
-      const character = firstCharacter(rest.slice(1));
+    const code = value.charCodeAt(index);
+    if (!isInlineSpecialCode(code)) {
+      const start = index;
+      index += 1;
+      while (index < value.length && !isInlineSpecialCode(value.charCodeAt(index))) {
+        index += 1;
+      }
+      text.value += value.slice(start, index);
+      continue;
+    }
+
+    if (code === 0x5c) {
+      const character = firstCharacterAt(value, index + 1);
       if (character !== null) {
         text.value += character;
         index += 1 + character.length;
@@ -71,75 +104,77 @@ function parseInlineAt(value: string, depth: number): Inline[] {
       }
     }
 
-    const image = bracketLink(value, index, true, delimiters);
-    if (image !== null) {
-      const source = safeLinkTarget(image.target);
-      if (source !== null) {
-        flushText(nodes, text);
-        nodes.push({ kind: "image", alt: image.label, source });
-        index += image.consumed;
+    if (code === 0x21) {
+      const image = bracketLink(value, index, true, delimiters);
+      if (image !== null) {
+        const source = safeLinkTarget(image.target);
+        if (source !== null) {
+          flushText(nodes, text);
+          nodes.push({ kind: "image", alt: image.label, source });
+          index += image.consumed;
+          continue;
+        }
+      }
+    }
+
+    if (code === 0x5b) {
+      const link = bracketLink(value, index, false, delimiters);
+      if (link !== null) {
+        const target = safeLinkTarget(link.target);
+        if (target !== null) {
+          flushText(nodes, text);
+          nodes.push({
+            kind: "link",
+            label: parseInlineAt(link.label, depth + 1),
+            target,
+          });
+          index += link.consumed;
+          continue;
+        }
+      }
+    }
+
+    if (code === 0x2a || code === 0x5f || code === 0x7e) {
+      let handled = false;
+      for (let markerIndex = 0; markerIndex < MARKERS.length; markerIndex += 1) {
+        const marker = MARKERS[markerIndex];
+        const cache = emphasisClosers[markerIndex];
+        if (marker === undefined || cache === undefined) {
+          continue;
+        }
+        const [delimiter, kind] = marker;
+        if (!value.startsWith(delimiter, index)) {
+          continue;
+        }
+        const innerStart = index + delimiter.length;
+        const close = nextDelimiter(value, innerStart, delimiter, cache);
+        if (close !== null && close > innerStart) {
+          flushText(nodes, text);
+          nodes.push(buildInline(kind, parseInlineAt(value.slice(innerStart, close), depth + 1)));
+          index = close + delimiter.length;
+          handled = true;
+          break;
+        }
+      }
+      if (handled) {
         continue;
       }
     }
 
-    const link = bracketLink(value, index, false, delimiters);
-    if (link !== null) {
-      const target = safeLinkTarget(link.target);
-      if (target !== null) {
-        flushText(nodes, text);
-        nodes.push({
-          kind: "link",
-          label: parseInlineAt(link.label, depth + 1),
-          target,
-        });
-        index += link.consumed;
-        continue;
-      }
-    }
-
-    let handled = false;
-    const markers: readonly (readonly [string, InlineKind])[] = [
-      ["**", "strong"],
-      ["__", "strong"],
-      ["~~", "strike"],
-      ["*", "emphasis"],
-      ["_", "emphasis"],
-    ];
-    for (let markerIndex = 0; markerIndex < markers.length; markerIndex += 1) {
-      const marker = markers[markerIndex];
-      const cache = emphasisClosers[markerIndex];
-      if (marker === undefined || cache === undefined) {
-        continue;
-      }
-      const [delimiter, kind] = marker;
-      const innerStart = index + delimiter.length;
-      if (!rest.startsWith(delimiter)) {
-        continue;
-      }
-      const close = nextDelimiter(value, innerStart, delimiter, cache);
-      if (close !== null && close > innerStart) {
-        flushText(nodes, text);
-        nodes.push(buildInline(kind, parseInlineAt(value.slice(innerStart, close), depth + 1)));
-        index = close + delimiter.length;
-        handled = true;
-        break;
-      }
-    }
-    if (handled) {
-      continue;
-    }
-
-    if (rest.startsWith("`")) {
-      const close = rest.slice(1).indexOf("`");
+    if (code === 0x60) {
+      const close = value.indexOf("`", index + 1);
       if (close >= 0) {
         flushText(nodes, text);
-        nodes.push({ kind: "code", value: rustTrim(rest.slice(1, close + 1)) });
-        index += close + 2;
+        nodes.push({ kind: "code", value: rustTrim(value.slice(index + 1, close)) });
+        index = close + 1;
         continue;
       }
     }
 
-    if (rest.startsWith("<http://") || rest.startsWith("<https://")) {
+    if (
+      code === 0x3c &&
+      (value.startsWith("<http://", index) || value.startsWith("<https://", index))
+    ) {
       const close = nextDelimiter(value, index + 1, ">", delimiters.autolink);
       if (close !== null && byteLengthWithinLimit(value, index + 1, close, MAX_LINK_TARGET_BYTES)) {
         const targetText = value.slice(index + 1, close);
@@ -153,7 +188,7 @@ function parseInlineAt(value: string, depth: number): Inline[] {
       }
     }
 
-    const character = firstCharacter(rest) ?? "";
+    const character = firstCharacterAt(value, index) ?? "";
     text.value += character === "\n" ? " " : character;
     index += character.length;
   }
@@ -180,13 +215,12 @@ function bracketLink(
   image: boolean,
   delimiters: LinkDelimiters,
 ): BracketLink | null {
-  const rest = value.slice(start);
   const prefixLength = image ? 2 : 1;
   if (image) {
-    if (!rest.startsWith("![")) {
+    if (!value.startsWith("![", start)) {
       return null;
     }
-  } else if (!rest.startsWith("[")) {
+  } else if (!value.startsWith("[", start)) {
     return null;
   }
   const labelStart = start + prefixLength;
@@ -239,7 +273,7 @@ function nextDelimiter(
 }
 
 /** 位置前的连续反斜杠为奇数时该字符被转义，不能作为分隔符。 */
-function isEscapedAt(value: string, index: number): boolean {
+export function isEscapedAt(value: string, index: number): boolean {
   let backslashes = 0;
   for (let cursor = index - 1; cursor >= 0 && value.charAt(cursor) === "\\"; cursor -= 1) {
     backslashes += 1;
@@ -297,8 +331,8 @@ function asciiPrefixEqualsIgnoreCase(value: string, prefix: string): boolean {
   return true;
 }
 
-function firstCharacter(value: string): string | null {
-  const codePoint = value.codePointAt(0);
+function firstCharacterAt(value: string, index: number): string | null {
+  const codePoint = value.codePointAt(index);
   return codePoint === undefined ? null : String.fromCodePoint(codePoint);
 }
 
@@ -307,32 +341,4 @@ function flushText(nodes: Inline[], text: { value: string }): void {
     nodes.push({ kind: "text", value: text.value });
     text.value = "";
   }
-}
-
-function rustTrim(value: string): string {
-  let start = 0;
-  while (start < value.length && isRustWhitespace(value.charCodeAt(start))) {
-    start += 1;
-  }
-  let end = value.length;
-  while (end > start && isRustWhitespace(value.charCodeAt(end - 1))) {
-    end -= 1;
-  }
-  return value.slice(start, end);
-}
-
-function isRustWhitespace(code: number): boolean {
-  return (
-    (code >= 0x0009 && code <= 0x000d) ||
-    code === 0x0020 ||
-    code === 0x0085 ||
-    code === 0x00a0 ||
-    code === 0x1680 ||
-    (code >= 0x2000 && code <= 0x200a) ||
-    code === 0x2028 ||
-    code === 0x2029 ||
-    code === 0x202f ||
-    code === 0x205f ||
-    code === 0x3000
-  );
 }

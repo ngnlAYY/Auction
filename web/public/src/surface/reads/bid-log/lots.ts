@@ -4,8 +4,8 @@ import { sleep } from "@auction/web-shared/platform/timer";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
-import { createTaskScope } from "@auction/web-shared/reactive/tasks";
-import { utf8ByteLength } from "@auction/web-shared/text";
+import { createTaskScope, type TaskHandle } from "@auction/web-shared/reactive/tasks";
+import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { escapedSingleLineInput } from "@auction/web-shared/ui/validation";
 import { createEffect } from "solid-js";
 
@@ -16,9 +16,7 @@ import {
   readPublicQueryForState,
   updatePublicQueryPairs,
 } from "../../query/location";
-import { rustTrim } from "../../query/text";
-
-const NIL_UUID = "00000000-0000-0000-0000-000000000000";
+import { canonicalUuid, NIL_UUID } from "../../uuid";
 
 type LotFilterScope = Pick<PublicBoardQuery, "world" | "invalidWorld" | "auction">;
 
@@ -60,6 +58,7 @@ export function useLotFilterDraft(
   const generation = createCell(0);
   const edited = createCell(false);
   const interacted = createCell(false);
+  let pendingDebounce: TaskHandle | null = null;
   const selection = createValueMemo(() => {
     const query = queryState();
     return {
@@ -117,17 +116,21 @@ export function useLotFilterDraft(
       if (edited.peek()) interacted.set(true);
     },
     input(value: string) {
+      pendingDebounce?.cancel();
+      pendingDebounce = null;
       if (queryState.peek().invalidWorld !== null) return;
       const lot = rustTrim(value);
       resetLotDraft(draft, generation, value);
-      edited.set(true);
+      if (!edited.peek()) {
+        edited.set(true);
+      }
       if (!validLotDraft(value)) {
         return;
       }
       const requested = queryState.peek();
       const rawValues = readLotValues(currentBrowserSearch());
       const requestedGeneration = generation.peek();
-      tasks.spawn(async (context) => {
+      pendingDebounce = tasks.spawn(async (context) => {
         await sleep(debounceMillis, context.signal);
         if (
           !context.alive() ||
@@ -153,6 +156,8 @@ export function useLotFilterDraft(
       });
     },
     clear() {
+      pendingDebounce?.cancel();
+      pendingDebounce = null;
       // 清除与普通输入共用 URL 提交点；失败时恢复未被改写的已应用值。
       const values = readLotValues(currentBrowserSearch());
       const written =
@@ -201,39 +206,4 @@ export function applyLotFilter(
     nextLot === null ? [] : [["lot", nextLot]],
     "replace",
   );
-}
-
-/** 接受 uuid crate 的简单、连字符、花括号与 URN 形式，并输出规范小写连字符 UUID。 */
-function canonicalUuid(value: string): string | null {
-  let hyphenated = value;
-  if (value.length === 38 && value.startsWith("{") && value.endsWith("}")) {
-    hyphenated = value.slice(1, -1);
-  } else if (value.length === 45 && asciiEqualsIgnoreCase(value.slice(0, 9), "urn:uuid:")) {
-    hyphenated = value.slice(9);
-  } else if (value.length === 32 && /^[0-9a-fA-F]{32}$/u.test(value)) {
-    hyphenated = `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`;
-  }
-  if (
-    !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/u.test(
-      hyphenated,
-    )
-  ) {
-    return null;
-  }
-  return hyphenated.toLowerCase();
-}
-
-/** 只折叠 ASCII 字母大小写，避免 Unicode 大小写映射把非 ASCII 前缀误当成 `urn:uuid:`。 */
-function asciiEqualsIgnoreCase(value: string, expected: string): boolean {
-  if (value.length !== expected.length) {
-    return false;
-  }
-  for (let index = 0; index < expected.length; index += 1) {
-    const code = value.charCodeAt(index);
-    const folded = code >= 65 && code <= 90 ? code + 32 : code;
-    if (folded !== expected.charCodeAt(index)) {
-      return false;
-    }
-  }
-  return true;
 }

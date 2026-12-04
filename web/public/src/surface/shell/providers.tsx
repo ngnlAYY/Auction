@@ -1,10 +1,11 @@
-//! 外壳上下文装配：把外壳持有的状态与资源一次性提供给页面和展示树。
-//! provider 树只负责组合，不建立资源、不读取地址栏，也不改变各上下文的生命周期。
+// 外壳上下文装配：把外壳持有的状态与资源一次性提供给页面和展示树。
+// provider 树只负责组合，不建立资源、不读取地址栏，也不改变各上下文的生命周期。
 
 import type { CurrentAuctionItemResponse } from "@auction/contracts/dto/public/catalog/auction";
 import { type SecondTicker, SecondTickerContext } from "@auction/web-shared/platform/clock";
 import type { PageVisibility } from "@auction/web-shared/platform/visibility";
 import type { Cell } from "@auction/web-shared/reactive/cell";
+import { createKeySelector } from "@auction/web-shared/reactive/selector";
 import type { JSX } from "@solidjs/web";
 import {
   PublicDisplayedAuctionContext,
@@ -22,6 +23,7 @@ import {
   LotLinkLocationContext,
   type LotViewRequest,
   LotViewRequestContext,
+  LotViewSelectorContext,
 } from "../catalog/detail/lot-view";
 import {
   CatalogProxySnapshotsContext,
@@ -68,6 +70,10 @@ export interface PublicShellProvidersProps {
 
 /** 外壳根部的上下文组合；值的 owner 与读写责任仍在外壳组件。 */
 export function PublicShellProviders(props: PublicShellProvidersProps): JSX.Element {
+  const isLotViewTarget = createKeySelector(() => {
+    const current = props.lotViewRequest();
+    return current?.target.rowReady === true ? current.target.lotId : null;
+  });
   return (
     <WorldSwitchContext value={props.worldSwitch}>
       <SecondTickerContext value={props.secondTicker}>
@@ -77,29 +83,31 @@ export function PublicShellProviders(props: PublicShellProvidersProps): JSX.Elem
               <PublicPageRealtimeTargetContext value={props.pageRealtimeTarget}>
                 <PublicDisplayedAuctionContext value={props.displayedAuction}>
                   <LotViewRequestContext value={props.lotViewRequest}>
-                    <PublicSessionResourceContext value={props.session}>
-                      <PublicCommandOwnerContext value={props.commandOwner}>
-                        <PublicContentLoadingContext value={props.contentLoading}>
-                          <PublicReadinessContext value={props.readiness}>
-                            <CurrentAuctionContext value={props.currentAuction}>
-                              <PageVisibilityContext value={props.pageVisibility}>
-                                <LotLinkLocationContext value={props.lotLinkLocation}>
-                                  <CompetitionCommandsContext value={props.competition}>
-                                    <CatalogProxySnapshotsContext value={props.proxySnapshots}>
-                                      <PreferenceReloadRevisionContext
-                                        value={props.preferenceReloadRevision}
-                                      >
-                                        {props.children}
-                                      </PreferenceReloadRevisionContext>
-                                    </CatalogProxySnapshotsContext>
-                                  </CompetitionCommandsContext>
-                                </LotLinkLocationContext>
-                              </PageVisibilityContext>
-                            </CurrentAuctionContext>
-                          </PublicReadinessContext>
-                        </PublicContentLoadingContext>
-                      </PublicCommandOwnerContext>
-                    </PublicSessionResourceContext>
+                    <LotViewSelectorContext value={isLotViewTarget}>
+                      <PublicSessionResourceContext value={props.session}>
+                        <PublicCommandOwnerContext value={props.commandOwner}>
+                          <PublicContentLoadingContext value={props.contentLoading}>
+                            <PublicReadinessContext value={props.readiness}>
+                              <CurrentAuctionContext value={props.currentAuction}>
+                                <PageVisibilityContext value={props.pageVisibility}>
+                                  <LotLinkLocationContext value={props.lotLinkLocation}>
+                                    <CompetitionCommandsContext value={props.competition}>
+                                      <CatalogProxySnapshotsContext value={props.proxySnapshots}>
+                                        <PreferenceReloadRevisionContext
+                                          value={props.preferenceReloadRevision}
+                                        >
+                                          {props.children}
+                                        </PreferenceReloadRevisionContext>
+                                      </CatalogProxySnapshotsContext>
+                                    </CompetitionCommandsContext>
+                                  </LotLinkLocationContext>
+                                </PageVisibilityContext>
+                              </CurrentAuctionContext>
+                            </PublicReadinessContext>
+                          </PublicContentLoadingContext>
+                        </PublicCommandOwnerContext>
+                      </PublicSessionResourceContext>
+                    </LotViewSelectorContext>
                   </LotViewRequestContext>
                 </PublicDisplayedAuctionContext>
               </PublicPageRealtimeTargetContext>

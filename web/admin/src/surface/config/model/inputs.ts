@@ -1,16 +1,17 @@
 // 运行配置表单的文本输入与布尔接管编辑。
 
+import type { AdminJsonValue } from "@auction/contracts/dto/admin/rules";
 import { boolean as earlyBirdBoolean } from "../early-bird";
 import { managementPath } from "../operational-fields";
 import type { RuntimeConfigForm } from "./index";
 import { nestedValueFound } from "./nested";
 
 export function runtimeConfigFormInput(form: RuntimeConfigForm, path: string): string {
-  return recordString(form.inputEdits, path) ?? recordString(form.inputs, path) ?? "";
+  return recordValue(form.inputEdits, path) ?? recordValue(form.inputs, path) ?? "";
 }
 
 export function runtimeConfigFormSourceInput(form: RuntimeConfigForm, path: string): string | null {
-  return recordString(form.inputs, path);
+  return recordValue(form.inputs, path);
 }
 
 export function runtimeConfigFormSetInput(
@@ -30,14 +31,26 @@ export function runtimeConfigFormSetInput(
     Array.isArray(origins.value) &&
     origins.value.length > 0;
   const inputEdits =
-    !clearsOrigins && recordString(form.inputs, path) === value
+    !clearsOrigins && recordValue(form.inputs, path) === value
       ? withoutKey(form.inputEdits, path)
       : { ...form.inputEdits, [path]: value };
   return { ...form, inputEdits };
 }
 
 export function runtimeConfigFormBoolean(form: RuntimeConfigForm, path: string): boolean {
-  return recordBoolean(form.booleanEdits, path) ?? sourceBoolean(form, path);
+  return (
+    recordValue(form.booleanEdits, path) ?? runtimeConfigFormSourceBoolean(form.document, path)
+  );
+}
+
+/** 从配置基线文档读取布尔默认值。 */
+export function runtimeConfigFormSourceBoolean(document: AdminJsonValue, path: string): boolean {
+  const earlyBird = earlyBirdBoolean(document, path);
+  if (earlyBird !== null) {
+    return earlyBird;
+  }
+  const value = nestedValueFound(document, path);
+  return value.ok && value.value === true;
 }
 
 export function runtimeConfigFormSetBoolean(
@@ -56,14 +69,14 @@ export function runtimeConfigFormSetBoolean(
     booleanEdits = filterRecord(booleanEdits, (field) => managementPath(field) !== path);
   }
   booleanEdits =
-    value === sourceBoolean(form, path)
+    value === runtimeConfigFormSourceBoolean(form.document, path)
       ? withoutKey(booleanEdits, path)
       : { ...booleanEdits, [path]: value };
   return { ...form, inputEdits, booleanEdits };
 }
 
 export function runtimeConfigFormEditedInput(form: RuntimeConfigForm, path: string): string | null {
-  return runtimeConfigFormEditsField(form, path) ? recordString(form.inputEdits, path) : null;
+  return runtimeConfigFormEditsField(form, path) ? recordValue(form.inputEdits, path) : null;
 }
 
 /** 未接管的分组既不提交草稿输入，也不参与本地字段错误摘要。 */
@@ -72,20 +85,7 @@ export function runtimeConfigFormEditsField(form: RuntimeConfigForm, path: strin
   return managed === null || path === managed || runtimeConfigFormBoolean(form, managed);
 }
 
-function sourceBoolean(form: RuntimeConfigForm, path: string): boolean {
-  const earlyBird = earlyBirdBoolean(form.document, path);
-  if (earlyBird !== null) {
-    return earlyBird;
-  }
-  const value = nestedValueFound(form.document, path);
-  return value.ok && value.value === true;
-}
-
-function recordString(record: Readonly<Record<string, string>>, key: string): string | null {
-  return Object.hasOwn(record, key) ? (record[key] ?? null) : null;
-}
-
-function recordBoolean(record: Readonly<Record<string, boolean>>, key: string): boolean | null {
+function recordValue<T>(record: Readonly<Record<string, T>>, key: string): T | null {
   return Object.hasOwn(record, key) ? (record[key] ?? null) : null;
 }
 

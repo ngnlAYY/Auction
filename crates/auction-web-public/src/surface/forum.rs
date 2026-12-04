@@ -1,9 +1,9 @@
 //! Public 论坛同步摘要；正文和诊断细节由 Admin 展示。
 
-use auction_web_shared::{PageVisibility, sleep_while_visible, t};
+use auction_web_shared::{PageVisibility, format_localized_time, sleep_while_visible, t};
 use dioxus::prelude::*;
 
-use super::{CurrentAuctionResource, format_auction_time, use_content_loading, world_label};
+use super::{CurrentAuctionResource, use_content_loading, world_label};
 use crate::api::{CurrentAuction, ForumThread, fetch_forum_sync_enabled, fetch_forum_thread};
 
 /// 先读取独立的开关投影，明确启用后才挂载当前拍卖的论坛进度。
@@ -171,7 +171,7 @@ fn forum_thread_details(thread: ForumThread) -> Element {
     let status_label = forum_status_label(&thread.status);
     let status_message = forum_status_message(&thread.status);
     let status_class = forum_status_class(&thread.status);
-    let updated_at = format_auction_time(&thread.updated_at);
+    let updated_at = format_localized_time(&thread.updated_at);
     let status_accessible_label = format!("{}: {status_label}", t!("forum-status"));
 
     rsx! {

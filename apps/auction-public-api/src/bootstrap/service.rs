@@ -366,7 +366,7 @@ mod tests {
     use std::sync::Arc;
 
     use auction_config::{AppConfig, ConfigError, ConsignmentActivation, Role};
-    use auction_http::PublicApiState;
+    use auction_http::{PublicApiState, SurfacePages};
     use axum::Router;
     use axum::body::{Body, to_bytes};
     use axum::extract::ConnectInfo;
@@ -405,11 +405,11 @@ mod tests {
         let pages = Arc::new(surface_pages(&config).unwrap());
         let assembled = configure_router_with_pages(PublicApiState::default(), pages);
         let state = PublicApiState::default();
-        let embedded = auction_http::public_router_with_web_script_policy::<PublicWebAssets>(
+        let embedded = auction_http::public_router_with_pages(
             env!("CARGO_PKG_VERSION"),
             state.http_boundary(),
             state.anonymous_read_gate(),
-            web_script_policy(),
+            Arc::new(SurfacePages::embedded::<PublicWebAssets>(web_script_policy())),
         )
         .with_state(state);
         for path in ["/", "/consignment", "/favicon.ico", "/assets/missing.js", "/health"] {

@@ -32,7 +32,7 @@ import {
 } from "./validation";
 
 /** 轮询状态的宽松外壳：只约束已知字段类型，诊断扩展按 contracts 解码。 */
-export const StrictMailPollingSchema = struct({
+const StrictMailPollingSchema = struct({
   consecutive_failures: int32,
   last_poll_at: v.string(),
   mailbox_key: v.string(),

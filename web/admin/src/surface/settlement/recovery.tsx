@@ -63,7 +63,7 @@ export interface RecoveryRead {
 }
 
 /** 报告与回执都只认同一代读取；任一世代推进后旧表格不能再授权命令。 */
-export function recoveryReadIsCurrent(read: RecoveryRead): boolean {
+function recoveryReadIsCurrent(read: RecoveryRead): boolean {
   return read.reload() === read.generation[0] && read.recoveryReload() === read.generation[1];
 }
 

@@ -6,9 +6,6 @@ import type {
   PlaceBidResultResponse as BidResult,
   PublicProxyCommandAuthorizationResponse as ProxyCommandAuthorization,
 } from "@auction/contracts/dto/public/account";
-
-export type { BidResult, ProxyCommandAuthorization };
-
 import {
   type CreateProxyAuthorizationRequest,
   type LowerProxyAuthorizationRequest,
@@ -16,6 +13,7 @@ import {
   PUBLIC_EXPECTED_USER_ID_HEADER,
 } from "@auction/contracts/dto/public/commands";
 import {
+  isResponseOk,
   type TransportError,
   type TransportRequestBuilder,
   type TransportResponse,
@@ -180,15 +178,11 @@ async function sendCompetitionCommand<T>(
     return err({ code: transportErrorCode(sent.error), status: 0 });
   }
   const response = sent.value;
-  if (!responseOk(response)) {
+  if (!isResponseOk(response.status)) {
     return err(readCommandError(response, userId, identityAtStart));
   }
   const result = readReceipt(response);
   return result.ok ? result : err(invalidResponse(response.status));
-}
-
-function responseOk(response: { status: number }): boolean {
-  return response.status >= 200 && response.status <= 299;
 }
 
 function readCommandError(

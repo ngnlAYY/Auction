@@ -1,7 +1,6 @@
 // 运行时开关卡片的值解析、时刻格式化与暂停期限计算；与卡片视图分离，便于逐函数核对。
 
 import type { RuntimeSwitchListResponse } from "@auction/contracts/dto/admin/runtime-switches";
-import { compareText } from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
 
 import { EXTERNAL_ACCESS_PAUSE_MAX_REASON_BYTES } from "../../api/runtime-switches";
@@ -163,25 +162,6 @@ export function displayTimestamp(text: string | null): string {
   const parsed = parseTimestamp(text);
   const formatted = parsed === null ? null : formatTimestamp(parsed, false);
   return formatted ?? "—";
-}
-
-/** serde_json 默认以 BTreeMap 保存对象，`Value::to_string()` 的键按 Unicode 码点顺序输出。 */
-export function rustJsonText(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value.map(rustJsonText).join(",")}]`;
-  }
-  if (isJsonObject(value)) {
-    const fields = Object.keys(value)
-      .sort(compareText)
-      .map((key) => `${JSON.stringify(key)}:${rustJsonText(value[key])}`);
-    return `{${fields.join(",")}}`;
-  }
-  const text = JSON.stringify(value);
-  return typeof text === "string" ? text : "null";
-}
-
-function isJsonObject(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** Rust `{:.1}` 的有限值显示：总是保留一位小数，恰好半时取偶（与格式化器的舍入一致）。 */

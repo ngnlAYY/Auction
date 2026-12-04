@@ -23,11 +23,11 @@ unic-langid.workspace = true
 url.workspace = true
 wasm-bindgen.workspace = true
 uuid.workspace = true
-# 必填：补齐 Dioxus 的 `Location`、精确 GET 与跨标签页会话通知所需 `StorageEvent`，其余 feature 见根清单。
-# 列设置直接使用浏览器存储与焦点 API，显式声明 feature，不依赖其他包顺带启用。
-# 目录行的详情入口需要事件目标与文本选区，以区分整行点击、行内控件与拖选文本。
+# 跨标签页会话通知需要 `StorageEvent`；基础 DOM 与 `Location` 等共享 feature 见 `auction-web-shared` 与根清单。
+# 列设置复选框半选态（`set_indeterminate`）需要 `HtmlInputElement`。
+# 目录行的详情入口需要文本选区 `Selection`，以区分整行点击、行内控件与拖选文本。
 # 公开读缓存未命中时的 GET 用 `RequestCache` 要求浏览器再验证，不接受 HTTP 缓存的旧副本。
-web-sys = { workspace = true, features = ["Document", "Element", "Event", "EventTarget", "HtmlElement", "HtmlInputElement", "KeyboardEvent", "MouseEvent", "RequestCache", "Selection", "Storage", "StorageEvent", "Window"] }
+web-sys = { workspace = true, features = ["HtmlInputElement", "RequestCache", "Selection", "StorageEvent"] }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test.workspace = true

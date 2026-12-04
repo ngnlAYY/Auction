@@ -6,7 +6,11 @@ import {
   type PublicSetSessionPreferenceRequest,
 } from "@auction/contracts/dto/public/account";
 import { PUBLIC_EXPECTED_USER_ID_HEADER } from "@auction/contracts/dto/public/commands";
-import { type TransportResponse, transportErrorCode } from "@auction/web-shared/net/transport";
+import {
+  isResponseOk,
+  type TransportResponse,
+  transportErrorCode,
+} from "@auction/web-shared/net/transport";
 import { jsonHasExactKeys } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -126,7 +130,7 @@ export async function setSessionPreference(
       publishPublicSessionIdentity(identity, { cookieWritten: true }),
     );
     // 即使正文损坏，Cookie 和服务端截止也可能已经更新。
-    return finish(decoded, responseOk(response.value));
+    return finish(decoded, isResponseOk(response.value.status));
   }, signal);
   if (!locked.ok) {
     return err({ code: locked.error, status: 0 });
@@ -148,7 +152,7 @@ function decode(
   publish: (identity: SessionIdentity) => void,
 ): Result<PublicSessionPreferenceResponse, CommandError> {
   const status = response.status;
-  if (!responseOk(response)) {
+  if (!isResponseOk(response.status)) {
     return err({ code: decodeErrorCode(response), status });
   }
   const result = decodeIdentitySuccess(response, PublicSessionPreferenceResponseSchema, (value) => {
@@ -190,8 +194,4 @@ function matchesCommand(
     result.version === expectedVersion &&
     (result.expires_at === null) === (command.duration_seconds === null)
   );
-}
-
-function responseOk(response: TransportResponse): boolean {
-  return response.status >= 200 && response.status <= 299;
 }

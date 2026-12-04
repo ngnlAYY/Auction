@@ -1,7 +1,8 @@
 // Delivery 列表、行动作和分页组件。
 
 import type { Cell } from "@auction/web-shared/reactive/cell";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createKeySelector } from "@auction/web-shared/reactive/selector";
 import { Link } from "@auction/web-shared/router";
 import { compareText } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
@@ -48,11 +49,6 @@ export interface DeliveryTableProps {
   readonly onCancel: () => void;
 }
 
-interface DeliveryTableRow {
-  readonly delivery: Delivery;
-  readonly dialog: DeliveryDialogState | null;
-}
-
 /** 展示后端返回的 delivery 安全投影。 */
 export function DeliveryTable(props: DeliveryTableProps): JSX.Element {
   const columns = createValueMemo<readonly (readonly [string, string])[]>(() => [
@@ -64,18 +60,13 @@ export function DeliveryTable(props: DeliveryTableProps): JSX.Element {
     ["attempts", t("delivery-attempts")],
   ]);
   const isEmpty = createValueMemo(() => props.page.deliveries.length === 0);
-  // 只有对话框所在行收到对话框状态；开合对话框时其余行 props 不变。行数据在 JSX 外配好，
-  // 循环体根节点才能直接是带 key 的 DeliveryRow。
-  const rows = createValueMemo<readonly DeliveryTableRow[]>(() => {
+  // 排序结果与弹窗状态解耦：开合单行对话框不触发整页重新排序与全行通知。
+  const sortedDeliveries = createRefMemo<readonly Delivery[]>(() => {
     const deliveries = [...props.page.deliveries];
     sortDeliveries(deliveries, props.sort, props.direction);
-    const pendingDialog = props.pendingDialog;
-    return deliveries.map((delivery) => ({
-      delivery,
-      dialog:
-        pendingDialog !== null && pendingDialog.delivery.id === delivery.id ? pendingDialog : null,
-    }));
+    return deliveries;
   });
+  const isDialogTarget = createKeySelector(() => props.pendingDialog?.delivery.id ?? null);
   return (
     <>
       <MobileSortControl
@@ -138,13 +129,13 @@ export function DeliveryTable(props: DeliveryTableProps): JSX.Element {
             </tr>
           </thead>
           <tbody>
-            <For each={rows()} keyed={(row) => row.delivery.id}>
-              {(row) => (
+            <For each={sortedDeliveries()} keyed={(delivery) => delivery.id}>
+              {(delivery) => (
                 // 按业务 ID 固定 key，避免刷新/重排后行内本地状态错位绑定到另一行。
                 <DeliveryRow
-                  delivery={row().delivery}
+                  delivery={delivery()}
                   onOpen={props.onOpen}
-                  pendingDialog={row().dialog}
+                  pendingDialog={isDialogTarget(delivery().id) ? props.pendingDialog : null}
                   draft={props.draft}
                   onDraftChange={props.onDraftChange}
                   onConfirm={props.onConfirm}
@@ -163,7 +154,7 @@ export function DeliveryTable(props: DeliveryTableProps): JSX.Element {
 }
 
 /** 列表打开处置预览，实际操作需读取当前 fence 的判定。 */
-export function DeliveryRow(props: {
+function DeliveryRow(props: {
   readonly delivery: Delivery;
   readonly onOpen: (value: readonly [Delivery, DeliveryDialogKind]) => void;
   readonly pendingDialog: DeliveryDialogState | null;

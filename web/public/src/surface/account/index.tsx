@@ -1,9 +1,9 @@
-//! Public 账户当前标记装备、竞价与代理页面。
-//! 页面只展示服务端已经完成权限过滤的账户 projection。普通竞价与代理授权分别使用旧版的
-//! 独立页码，查询状态保留在 URL 中，登录后由服务端快照重新读取。
+// Public 账户当前标记装备、竞价与代理页面。
+// 页面只展示服务端已经完成权限过滤的账户 projection。普通竞价与代理授权分别使用旧版的
+// 独立页码，查询状态保留在 URL 中，登录后由服务端快照重新读取。
 
 import { createCell } from "@auction/web-shared/reactive/cell";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { Link } from "@auction/web-shared/router";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
@@ -174,7 +174,7 @@ function AuthenticatedAccountData(props: { readonly userId: string }): JSX.Eleme
   );
   useBidRefresh(account, () => true);
 
-  const current = createValueMemo(() => {
+  const current = createRefMemo(() => {
     const loaded = account();
     if (loaded == null || bounds.blocked("bidPage") || bounds.blocked("proxyPage")) {
       return undefined;
@@ -191,7 +191,7 @@ function AuthenticatedAccountData(props: { readonly userId: string }): JSX.Eleme
       (result.value.bid_page !== bidPage() || result.value.proxy_page !== proxyPage())
     );
   };
-  const currentPage = createValueMemo((): MyBidsPage | null => {
+  const currentPage = createRefMemo((): MyBidsPage | null => {
     const result = current();
     return result?.ok === true &&
       result.value.bid_page === bidPage() &&

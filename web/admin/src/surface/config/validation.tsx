@@ -5,12 +5,12 @@ import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { unreachable } from "@auction/web-shared/result";
+import { rustTrim } from "@auction/web-shared/text";
 import { t, useLocaleSession } from "@auction/web-shared/ui/i18n";
 import type { LocaleCode } from "@auction/web-shared/ui/i18n/catalog";
 import type { JSX } from "@solidjs/web";
 import { createContext, createEffect, createMemo, For, onSettled } from "solid-js";
 
-import { trimRustWhitespace } from "../../api/session-time";
 import {
   MAX_DASHBOARD_MAILBOXES,
   type RuntimeConfigForm,
@@ -276,7 +276,7 @@ function readControlLabel(field: Element, path: string): ControlLabelParts {
     if (matchesRuntimeGroup(ancestor)) {
       const title = queryGroupTitle(ancestor);
       if (title !== null) {
-        groups.push(trimRustWhitespace(title));
+        groups.push(rustTrim(title));
       }
     }
     ancestor = ancestor.parentElement;
@@ -307,7 +307,7 @@ function queryGroupTitle(element: Element): string | null {
   }
 }
 
-export function focusField(path: string): void {
+function focusField(path: string): void {
   if (typeof document === "undefined") {
     return;
   }

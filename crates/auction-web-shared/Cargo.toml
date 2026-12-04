@@ -23,7 +23,7 @@ url.workspace = true
 uuid.workspace = true
 # 语言偏好持久化与 <html lang> 同步需要 Storage/Element；Location 由根工作区声明统一补齐，
 # 详见根 Cargo.toml 说明。
-web-sys = { workspace = true, features = ["console", "CssStyleDeclaration", "Document", "DomRect", "DomRectList", "Element", "Event", "EventTarget", "FocusEvent", "HtmlElement", "KeyboardEvent", "MouseEvent", "MutationObserver", "MutationObserverInit", "MutationRecord", "Node", "NodeList", "ResizeObserver", "ResizeObserverEntry", "Storage", "VisualViewport", "Window"] }
+web-sys = { workspace = true, features = ["AddEventListenerOptions", "console", "CssStyleDeclaration", "Document", "DomRect", "DomRectList", "Element", "Event", "EventTarget", "FocusEvent", "HtmlElement", "KeyboardEvent", "MouseEvent", "MutationObserver", "MutationObserverInit", "MutationRecord", "Node", "NodeList", "ResizeObserver", "ResizeObserverEntry", "Storage", "VisualViewport", "Window"] }
 wasm-bindgen.workspace = true
 
 [lints]

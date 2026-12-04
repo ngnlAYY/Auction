@@ -1,9 +1,9 @@
 //! Admin 邮件轮询触发和暂停/恢复操作。
 
-use auction_web_shared::t;
+use auction_web_shared::{format_localized_time, t};
 use dioxus::prelude::*;
 
-use super::super::{admin_api_error_message, format_admin_time};
+use super::super::admin_api_error_message;
 use super::mailbox_command_entity;
 use super::progress::MailPollingProgress;
 use crate::api::{AdminMailPolling, set_mail_paused, trigger_mail_poll};
@@ -115,11 +115,11 @@ pub(super) fn MailPollingCard(
                 }
                 div {
                     dt { {t!("admin-mail-polling-last")} }
-                    dd { {format_admin_time(&polling.last_poll_at)} }
+                    dd { {format_localized_time(&polling.last_poll_at)} }
                 }
                 div {
                     dt { {t!("admin-mail-polling-next")} }
-                    dd { {format_admin_time(&polling.next_poll_at)} }
+                    dd { {format_localized_time(&polling.next_poll_at)} }
                 }
             }
             MailPollingProgress { diagnostics: polling.diagnostics }

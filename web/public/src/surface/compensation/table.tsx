@@ -1,6 +1,6 @@
 // Public 补偿池余额、批次表格和展开行。
 
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import type { Result } from "@auction/web-shared/result";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
@@ -111,13 +111,13 @@ export function CompensationPoolTable(props: {
               </tr>
             </thead>
             <tbody>
-              <For each={props.page.rounds} keyed={false}>
+              <For each={props.page.rounds} keyed={(round) => round.auction_id}>
                 {(round) => {
                   const open = createValueMemo(
                     () => props.selectedAuctionId === round().auction_id,
                   );
                   // 只有展开行消费明细；不能给每个折叠批次复制完整明细页。
-                  const visibleLots = createValueMemo(() => (open() ? props.lots : null));
+                  const visibleLots = createRefMemo(() => (open() ? props.lots : null));
                   return (
                     <CompensationRoundRow
                       round={round()}

@@ -19,7 +19,6 @@ pub struct IssueReservationCommand {
     pub command_id: CommandId,
     /// 已认证卖家。
     pub seller_user_id: UserId,
-    /// 目标挂单。
     pub listing_id: Uuid,
     /// 已提交挂单版本。
     pub expected_version: ListingVersion,
@@ -34,21 +33,16 @@ pub struct IssueReservationCommand {
 pub struct ReservationReceipt {
     /// 固定 v2。
     pub schema_version: u16,
-    /// 操作。
     pub operation: DepositOperation,
     /// `reservation_issued`。
     pub disposition: ReceiptDisposition,
-    /// 命令 UUID。
     pub command_id: CommandId,
-    /// 挂单 UUID。
     pub listing_id: Uuid,
     /// 提交后的挂单版本。
     pub listing_version: ListingVersion,
     /// 提交后的挂单状态。
     pub state: ListingState,
-    /// 预约 UUID。
     pub reservation_id: Uuid,
-    /// 预约截止。
     pub expires_at: Timestamp,
 }
 
@@ -89,10 +83,7 @@ pub enum ReservationInvalidation {
         expires_at: Timestamp,
     },
     /// 卖家取消命令。
-    Cancelled {
-        /// 取消命令 UUID。
-        command_id: CommandId,
-    },
+    Cancelled { command_id: CommandId },
     /// 身份失效事实。
     IdentityLost {
         /// 稳定证据 UUID。
@@ -106,7 +97,6 @@ pub enum ReservationInvalidation {
 }
 
 impl ReservationInvalidation {
-    /// 稳定 wire 码。
     pub const fn kind(self) -> &'static str {
         match self {
             Self::Expired { .. } => "expired",
@@ -122,11 +112,9 @@ impl ReservationInvalidation {
 pub struct ExpireReservationCommand {
     /// 应用层派生的 UUIDv5。
     pub command_id: CommandId,
-    /// 预约 UUID。
     pub reservation_id: Uuid,
     /// 预约代。
     pub generation: u64,
-    /// 失效事实。
     pub invalidation: ReservationInvalidation,
     /// 规范摘要。
     pub request_hash: RequestHash,
@@ -137,13 +125,10 @@ pub struct ExpireReservationCommand {
 pub struct ReservationRetired {
     /// 固定 v2。
     pub schema_version: u16,
-    /// 操作。
     pub operation: DepositOperation,
     /// `reservation_retired`。
     pub disposition: ReceiptDisposition,
-    /// 命令 UUID。
     pub command_id: CommandId,
-    /// 预约 UUID。
     pub reservation_id: Uuid,
 }
 

@@ -152,7 +152,7 @@ export function catalogVisibilityLoad(): CatalogVisibility {
 }
 
 /** 严格接受本版本写出的非零十进制位集；空白、未知位和全隐藏均视为损坏。 */
-export function catalogVisibilityFromStored(value: string): CatalogVisibility | null {
+function catalogVisibilityFromStored(value: string): CatalogVisibility | null {
   if (
     value.length === 0 ||
     utf8ByteLength(value) > 4 ||

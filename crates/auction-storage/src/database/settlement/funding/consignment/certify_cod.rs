@@ -25,7 +25,7 @@ use super::receipt::{
     record_replayed_command, remote_payment, verify_boundary_chain,
 };
 use super::record_only::check_mode;
-use super::serializable::run_serializable;
+use super::transaction::run_serializable;
 use crate::DatabaseStore;
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::settlement::funding::account::lock_funding_account;
@@ -46,7 +46,10 @@ pub(crate) async fn certify_cod(
     if command.mutation.command_id.is_nil() || command.mutation.request_digest == [0; 32] {
         return Err(FundingError::Invalid);
     }
-    run_serializable(store, &command, |tx, command| Box::pin(certify_in_tx(tx, command))).await
+    run_serializable(store, &command, funding_sql_error, |tx, command| {
+        Box::pin(certify_in_tx(tx, command))
+    })
+    .await
 }
 
 async fn certify_in_tx(

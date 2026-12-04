@@ -2,6 +2,7 @@
 // 纯逻辑与组件分离，避免测试运行器需要编译 Solid JSX。
 
 import { createPromiseResolvers } from "../../platform/promise";
+import { rustTrim } from "../../text";
 import { buildId } from "../bootstrap";
 
 /** 服务端报告构建号的响应头；与 auction-http 的契约保持一致。 */
@@ -105,34 +106,6 @@ export function waitForBuildDrift(): BuildDriftWait {
       driftWaiters.delete(waiter);
     },
   };
-}
-
-function rustTrim(value: string): string {
-  let start = 0;
-  while (start < value.length && isRustWhitespace(value.charCodeAt(start))) {
-    start += 1;
-  }
-  let end = value.length;
-  while (end > start && isRustWhitespace(value.charCodeAt(end - 1))) {
-    end -= 1;
-  }
-  return value.slice(start, end);
-}
-
-function isRustWhitespace(code: number): boolean {
-  return (
-    (code >= 0x0009 && code <= 0x000d) ||
-    code === 0x0020 ||
-    code === 0x0085 ||
-    code === 0x00a0 ||
-    code === 0x1680 ||
-    (code >= 0x2000 && code <= 0x200a) ||
-    code === 0x2028 ||
-    code === 0x2029 ||
-    code === 0x202f ||
-    code === 0x205f ||
-    code === 0x3000
-  );
 }
 
 function asciiEqualsIgnoreCase(left: string, right: string): boolean {

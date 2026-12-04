@@ -6,7 +6,6 @@
   "include": [
     "contracts/src/**/*.test.ts",
     "contracts/src/**/*-fixture.ts",
-    "contracts/src/**/*-fixture.tsx",
     "shared/src/**/*.test.ts",
     "shared/src/**/*.test.tsx",
     "shared/src/**/*-fixture.ts",

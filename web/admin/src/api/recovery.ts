@@ -12,9 +12,10 @@ import {
   type AdminRecoveryResponse,
 } from "@auction/contracts/dto/admin/recovery";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
+import { isResponseOk } from "@auction/web-shared/net/transport";
 import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
-import { utf8ByteLength } from "@auction/web-shared/text";
+import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
 import { parseRustUuid, rustUuidIsNil } from "./credentials/decode";
@@ -29,7 +30,6 @@ import {
   writeOutcomeUnknown,
 } from "./failure";
 import { type AdminSessionHost, adminSessionHostLive } from "./session";
-import { trimRustWhitespace } from "./session-time";
 import {
   type PreparedJsonCommand,
   prepareJsonCommandOnce,
@@ -75,7 +75,7 @@ export async function fetchAdminRecovery(
     return err("network_error");
   }
   const received = response.value;
-  if (!responseOk(received)) {
+  if (!isResponseOk(received.status)) {
     return err(await responseError(received, signal, host));
   }
   const payload = decodeAdminReceipt(
@@ -380,7 +380,7 @@ function validRecoveryConfirmationAction(value: string): boolean {
 /** 镜像 Rust 命令边界：未收回必须留空理由，其余动作必须有去空白后的非空、至多 512 字节理由。 */
 function validRecoveryConfirmationReason(action: string, reason: string): boolean {
   if (action === "reclaimed") {
-    return trimRustWhitespace(reason) === "";
+    return rustTrim(reason) === "";
   }
   return validTrimmedText(reason) && utf8ByteLength(reason) <= 512;
 }
@@ -442,8 +442,4 @@ function validRecoveryError(value: string): boolean {
 
 function inClosedSet(values: readonly string[], value: string): boolean {
   return values.some((candidate) => candidate === value);
-}
-
-function responseOk(response: { readonly status: number }): boolean {
-  return response.status >= 200 && response.status <= 299;
 }

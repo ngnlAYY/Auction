@@ -6,7 +6,7 @@
 use auction_application::consignment::{ConsignmentError, OrderEvidence};
 use auction_contracts::OrderEvidenceItemV2;
 
-use super::wire_code;
+use crate::mapping::wire_code;
 
 /// 把恢复段的三类应用证据映射为 DTO；其他类别不属于本段，按依赖异常失败关闭。
 pub(super) fn recovery_dto(item: OrderEvidence) -> Result<OrderEvidenceItemV2, ConsignmentError> {

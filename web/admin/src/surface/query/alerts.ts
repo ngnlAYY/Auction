@@ -10,14 +10,14 @@ import { pairValue, parsePage, pushPage } from "./primitives";
 const ALERTS_KEYS: readonly string[] = ["status", "page"];
 
 /** 告警台状态筛选闭集；与服务端 `status` 参数一致。 */
-export const ALERT_STATUS_VALUES = [
+const ALERT_STATUS_VALUES = [
   "active",
   "resolved",
   "all",
 ] as const satisfies readonly AdminAlertStatus[];
 
 /** 缺省筛选只看活动告警；等于缺省值时不写地址栏。 */
-export const DEFAULT_ALERT_STATUS: AdminAlertStatus = "active";
+const DEFAULT_ALERT_STATUS: AdminAlertStatus = "active";
 
 /** 告警台的筛选与页码。 */
 export interface AlertsQuery {

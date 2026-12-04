@@ -62,7 +62,11 @@ function hasClassNames(value: JSX.ClassValue): boolean {
  */
 export function Link(props: LinkProps): JSX.Element {
   const router = useRouter();
-  const active = createValueMemo(() => props.href === router.currentLocationString());
+  const active = createValueMemo(() =>
+    router.isCurrentLocation !== undefined
+      ? router.isCurrentLocation(props.href)
+      : props.href === router.currentLocationString(),
+  );
   const external = createValueMemo(() => !isInternalHref(props.href));
   const className = createValueMemo(() => {
     const mixed: JSX.ClassValue = [
@@ -91,6 +95,13 @@ export function Link(props: LinkProps): JSX.Element {
     props.onClick?.(event);
   };
 
+  const preloadRoute = (): void => {
+    if (props.newTab === true || props.onClickOnly === true || external()) {
+      return;
+    }
+    router.preload?.(props.href);
+  };
+
   const attributes = omit(
     props,
     "href",
@@ -108,6 +119,8 @@ export function Link(props: LinkProps): JSX.Element {
     <a
       href={props.href}
       onClick={handleClick}
+      onPointerEnter={preloadRoute}
+      onFocus={preloadRoute}
       class={className()}
       rel={rel()}
       target={props.newTab === true ? "_blank" : undefined}

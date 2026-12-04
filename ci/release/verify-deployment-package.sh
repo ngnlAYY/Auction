@@ -267,15 +267,12 @@ awk '$0 != "RELEASE-MANIFEST.v1" && $0 != "SHA256SUMS"' \
 	"$temporary_root/manifest.sorted" >"$temporary_root/checksums.expected"
 cmp -s "$temporary_root/checksums.expected" "$temporary_root/checksums.sorted" ||
 	fail '包内 SHA256SUMS 未精确覆盖清单中除清单与摘要外的全部文件'
-read_build_info() {
-	awk -F= -v wanted="$1" '$1 == wanted { print substr($0, length($1) + 2); exit }' "$2"
-}
-[[ $(read_build_info schema "$manifest") == auction-release-manifest/1 ]] ||
+[[ $(web_stack_read "$manifest" schema) == auction-release-manifest/1 ]] ||
 	fail 'RELEASE-MANIFEST.v1 的 schema 不受支持'
-[[ $(read_build_info package "$manifest") == "$base" ]] ||
+[[ $(web_stack_read "$manifest" package) == "$base" ]] ||
 	fail 'RELEASE-MANIFEST.v1 的 package 与归档名不一致'
-commit=$(read_build_info source_commit "$manifest")
-fingerprint=$(read_build_info source_fingerprint "$manifest")
+commit=$(web_stack_read "$manifest" source_commit)
+fingerprint=$(web_stack_read "$manifest" source_fingerprint)
 [[ $commit =~ ^[0-9a-f]{40}$ ]] || fail 'RELEASE-MANIFEST.v1 的 source_commit 无效'
 [[ $fingerprint =~ ^[0-9a-f]{64}$ ]] || fail 'RELEASE-MANIFEST.v1 的 source_fingerprint 无效'
 [[ ${commit:0:12} == "$short_commit" ]] ||

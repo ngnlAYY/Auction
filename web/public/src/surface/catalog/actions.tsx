@@ -2,7 +2,7 @@
 
 import { MAX_PUBLIC_BID_AMOUNT } from "@auction/contracts/dto/public/commands";
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err } from "@auction/web-shared/result";
 import { Link } from "@auction/web-shared/router";
@@ -28,7 +28,12 @@ import { activeOwnedProxy } from "../commands/proxy";
 import { commandEntryMessage } from "../commands/request";
 import { loginHrefForCurrentLocation } from "../session";
 import type { CatalogAction, CommandDialogInput } from "./command-scope";
-import { CommandDialogContext, catalogIdentityMatches } from "./command-scope";
+import {
+  CommandDialogContext,
+  CommandLotSelectorContext,
+  catalogIdentityMatches,
+  DetailLotSelectorContext,
+} from "./command-scope";
 import type { CatalogDetailBid, CatalogDetailBidSlot } from "./detail";
 import { CatalogDetailDialogContext } from "./detail";
 import { CatalogProxySnapshotsContext, type ProxyRead } from "./proxy-snapshots";
@@ -110,14 +115,18 @@ export function LiveCatalogActions(props: {
   const confirmedOwner = useContext(PublicCommandOwnerContext);
   const session = useContext(PublicSessionResourceContext);
   const dialog = useContext(CommandDialogContext);
+  const commandLotSelector = useContext(CommandLotSelectorContext);
   const competition = useContext(CompetitionCommandsContext);
-  const pending = () => competition?.current()?.command(props.lotId) ?? null;
+  const pending = createRefMemo(() => competition?.current()?.command(props.lotId) ?? null);
   const hasPending = () => pending() !== null;
   const snapshots = useContext(CatalogProxySnapshotsContext);
   const auctionId = useContext(CatalogProxyAuctionContext);
   const droppedLot = props.lotId;
   // 弹窗可能由行按钮、抽屉或恢复入口打开：只按目标拍品判定归属，不跟踪对象身份。
   const activeAction = createValueMemo((): CatalogAction | null => {
+    if (commandLotSelector !== null && !commandLotSelector(props.lotId)) {
+      return null;
+    }
     const current = dialog?.();
     return current !== undefined && current !== null && current.lotId === props.lotId
       ? current.action
@@ -126,7 +135,11 @@ export function LiveCatalogActions(props: {
   // 详情抽屉打开本拍品时同样激活代理视图：抽屉要展示本人授权的上限与已用次数。memo 只在
   // “是否打开本拍品”变化时通知，抽屉快照随价格刷新不会重读。
   const detailDialog = useContext(CatalogDetailDialogContext);
+  const detailLotSelector = useContext(DetailLotSelectorContext);
   const detailOpen = createValueMemo(() => {
+    if (detailLotSelector !== null) {
+      return detailLotSelector(props.lotId);
+    }
     const current = detailDialog();
     return current !== null && current.row.lotId === props.lotId;
   });

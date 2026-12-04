@@ -1,4 +1,4 @@
-//! 手机导航、装备分组原生选择、装备类型多选与面板草稿和账户章节折叠入口；不持有查询或命令。
+// 手机导航、装备分组原生选择、装备类型多选与面板草稿和账户章节折叠入口；不持有查询或命令。
 
 import { EQUIPMENT_CATEGORY_CODES } from "@auction/contracts/dto/public/catalog/lot";
 import { focusElementById } from "@auction/web-shared/platform/a11y";

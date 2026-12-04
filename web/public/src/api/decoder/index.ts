@@ -7,7 +7,7 @@ import { decode } from "@auction/contracts/wire";
 import type { TransportResponse } from "@auction/web-shared/net/transport";
 import type { JsonObject } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
-import { utf8ByteLength } from "@auction/web-shared/text";
+import { isRustWhitespace, utf8ByteLength } from "@auction/web-shared/text";
 import { reportBrowserError } from "@auction/web-shared/ui/bootstrap";
 import type * as v from "valibot";
 import { parseStrictRfc3339 } from "../session/rfc3339";
@@ -186,7 +186,7 @@ export function boolValue(value: unknown): boolean | null {
 }
 
 /** 有限数字。 */
-export function finite(value: unknown): boolean {
+function finite(value: unknown): boolean {
   return typeof value === "number" && Number.isFinite(value);
 }
 
@@ -261,7 +261,7 @@ export function proxyStatus(value: unknown): boolean {
 }
 
 /** 装备主属性首字母必须是 SDAEIW 的有序子序列。 */
-export function validPrimaryAttributeInitials(value: string): boolean {
+function validPrimaryAttributeInitials(value: string): boolean {
   const ordered = "SDAEIW";
   let cursor = 0;
   if (value.length === 0) {
@@ -300,7 +300,7 @@ export function forumPostUrl(value: string): boolean {
 }
 
 /** 论坛 ID：1–32 字节 ASCII 数字，不以 0 开头。 */
-export function canonicalForumId(value: string): boolean {
+function canonicalForumId(value: string): boolean {
   return (
     value.length > 0 &&
     utf8ByteLength(value) <= 32 &&
@@ -351,13 +351,6 @@ export function gameUrl(value: unknown): boolean {
   } catch {
     return false;
   }
-}
-
-const RUST_WHITESPACE =
-  /^[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]$/;
-
-function isRustWhitespace(character: string): boolean {
-  return RUST_WHITESPACE.test(character);
 }
 
 function isRustTrimmed(value: string): boolean {

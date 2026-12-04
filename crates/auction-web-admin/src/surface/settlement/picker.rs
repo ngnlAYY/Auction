@@ -1,6 +1,6 @@
 //! Admin 结算报表的世界、期号选择器与目录分页。
 
-use auction_web_shared::{QueryWriteMode, t};
+use auction_web_shared::{QueryWriteMode, format_localized_time, t};
 use dioxus::prelude::*;
 
 use super::page::component::reset_detail_state;
@@ -8,7 +8,7 @@ use super::query::{SettlementLocation, SettlementQuery};
 use super::recovery::RecoveryConfirmationDraft;
 use crate::api::{AdminSettlementCatalogEntry, AdminSettlementCatalogPage};
 use crate::surface::pagination::{AdminPager as Pager, AdminPagination};
-use crate::surface::{AdminActionFeedback, admin_world_label, format_admin_time};
+use crate::surface::{AdminActionFeedback, admin_world_label};
 
 #[component]
 pub(super) fn AdminSettlementPicker(
@@ -194,6 +194,6 @@ fn period_option_label(entry: &AdminSettlementCatalogEntry) -> String {
         "admin-settlement-period-option",
         world: admin_world_label(&entry.world_id),
         sequence: entry.sequence,
-        settled_at: format_admin_time(&entry.settled_at)
+        settled_at: format_localized_time(&entry.settled_at)
     )
 }

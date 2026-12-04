@@ -8,6 +8,7 @@ import type { JSX } from "@solidjs/web";
 import { onSettled, Show, useContext } from "solid-js";
 
 import {
+  AmountHint,
   type BidConfirmCommand,
   ConfirmPanel,
   type PendingBidCommand,
@@ -73,30 +74,6 @@ function trimBidAmount(value: string): string {
 
 function isBidWhitespace(code: number): boolean {
   return code === 0x20 || (code >= 0x09 && code <= 0x0d);
-}
-
-function bidAmountHint(value: string): JSX.Element {
-  if (trimBidAmount(value) === "") {
-    // biome-ignore lint/complexity/noUselessFragments: 源码在空值时不渲染任何节点。
-    return <></>;
-  }
-  const amount = parseBidUnits(value);
-  if (amount !== null) {
-    return (
-      <p id="public-bid-amount-hint" class="public-auction-bid-form__amount-hint" role="status">
-        {`= ${formatCreditAmount(amount)}`}
-      </p>
-    );
-  }
-  return (
-    <p
-      id="public-bid-amount-hint"
-      class="public-auction-bid-form__amount-hint public-auction-bid-form__amount-hint--invalid"
-      role="alert"
-    >
-      {t("bid-invalid-amount")}
-    </p>
-  );
 }
 
 function isAsciiDigits(value: string): boolean {
@@ -230,7 +207,9 @@ function bidForm(input: () => BidFormInput): JSX.Element {
                 ref={focusAmount}
                 onInput={(event) => {
                   amount.set(event.currentTarget.value);
-                  validation.set(null);
+                  if (validation.peek() !== null) {
+                    validation.set(null);
+                  }
                 }}
               />
               <span class="public-auction-bid-form__unit" aria-hidden="true">
@@ -238,7 +217,13 @@ function bidForm(input: () => BidFormInput): JSX.Element {
               </span>
             </div>
             <div class="public-auction-bid-form__amount-row">
-              {bidAmountHint(amount())}
+              <AmountHint
+                value={amount()}
+                id="public-bid-amount-hint"
+                invalidKey="bid-invalid-amount"
+                parse={parseBidUnits}
+                trim={trimBidAmount}
+              />
               <Show when={!limitReached() && input().nextBid > 0}>
                 <button
                   type="button"
@@ -248,7 +233,9 @@ function bidForm(input: () => BidFormInput): JSX.Element {
                   }
                   onClick={() => {
                     amount.set(defaultBidUnits(input().nextBid));
-                    validation.set(null);
+                    if (validation.peek() !== null) {
+                      validation.set(null);
+                    }
                   }}
                 >
                   {t("bid-fill-minimum", { units: defaultBidUnits(input().nextBid) })}

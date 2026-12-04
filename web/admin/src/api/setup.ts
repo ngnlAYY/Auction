@@ -3,7 +3,11 @@
 import type { SetupRequest, SetupResponse } from "@auction/contracts/setup";
 import { SetupErrorResponseSchema, SetupResponseSchema } from "@auction/contracts/setup";
 import { decode } from "@auction/contracts/wire";
-import type { TransportRequest, TransportResponse } from "@auction/web-shared/net/transport";
+import {
+  isResponseOk,
+  type TransportRequest,
+  type TransportResponse,
+} from "@auction/web-shared/net/transport";
 import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 
@@ -114,7 +118,7 @@ function setupResponse(
   expected: SetupStage,
 ): Result<SetupResponse, string> {
   const parsed = response.json(SETUP_JSON_POLICY);
-  if (!responseOk(response)) {
+  if (!isResponseOk(response.status)) {
     if (!parsed.ok) {
       return err("setup_unknown");
     }
@@ -155,9 +159,4 @@ function decodeSetupErrorResponse(value: unknown) {
   // 拒绝回执同样是具名对象；缺字段与数组由共享 schema 拒绝，未知键按 Serde 跳过。
   const body = decode(SetupErrorResponseSchema, value);
   return body.ok ? body.value : null;
-}
-
-/** gloo 的 `Response::ok`：状态码 200 到 299。 */
-function responseOk(response: TransportResponse): boolean {
-  return response.status >= 200 && response.status <= 299;
 }

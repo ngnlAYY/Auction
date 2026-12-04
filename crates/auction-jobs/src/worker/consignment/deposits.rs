@@ -3,6 +3,7 @@
 //! 应用用例已经保证只有首次起写提交会拿到一次性 POST 许可；本循环只负责节奏、暂停与
 //! 有界退避，不缓存任何许可或完成状态。
 
+use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,9 +17,9 @@ use auction_time::TimeDelta;
 use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
 
+use crate::worker::loop_control::{LoopWait, run_wake_loop};
+
 const IDLE_POLL: Duration = Duration::from_secs(5);
-const BACKOFF_INITIAL: Duration = Duration::from_secs(1);
-const BACKOFF_MAXIMUM: Duration = Duration::from_secs(30);
 
 /// 应用处置执行用例的单轮入口；测试以同一接口替换持久工作与寄售适配器。
 pub trait DispositionRoundRunner: Send + Sync {
@@ -56,114 +57,63 @@ pub struct DispositionMaintenanceRuntime {
 /// 运行处置执行循环，直到 drain 或 owner 离开。
 pub async fn run(
     runtime: Arc<DispositionMaintenanceRuntime>,
-    mut drain: watch::Receiver<bool>,
+    drain: watch::Receiver<bool>,
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
-    let mut backoff = BACKOFF_INITIAL;
-    while !stopped(&drain) {
-        if (runtime.paused)() {
-            if wait_for_wake(&mut drain, runtime.wakeup.as_ref(), IDLE_POLL).await {
-                return;
-            }
-            continue;
-        }
-        let Some(lease) = TimeDelta::from_std(runtime.lease_duration).ok() else {
-            tracing::error!("寄售处置租约时长无效");
-            return;
-        };
-        let now = runtime.clock.now();
-        let Some(lease_until) = now.checked_add_signed(lease) else {
-            tracing::error!("寄售处置租约截止时间溢出");
-            return;
-        };
-        let Some(deadline) = Instant::now().into_std().checked_add(runtime.lease_duration) else {
-            tracing::error!("寄售处置外部截止时间溢出");
-            return;
-        };
-        let started_at = Instant::now();
-        let result = runtime
-            .service
-            .run_once(DispositionRoundRequest {
-                worker_id: runtime.worker_id.clone(),
-                now,
-                lease_until,
-                deadline,
-            })
-            .await;
-        let (worker_result, wait) = match result {
-            Ok(DispositionRound::Applied) => {
-                tracing::info!("寄售处置证明已应用");
-                (WorkerResult::Success, Wait::Immediate)
-            }
-            Ok(DispositionRound::Reconciled | DispositionRound::Retried) => {
-                // 不变量 5：`Retried` 的到期时间已在释放时持久化；本轮立即继续只为处理其他
-                // 到期项，同一项在 retry_at 前不会被存储再次返回。
-                (WorkerResult::Success, Wait::Immediate)
-            }
-            Ok(DispositionRound::Idle) => (WorkerResult::Success, Wait::Idle),
-            Ok(DispositionRound::LeaseLost) | Err(ConsignmentError::LeaseLost) => {
-                tracing::debug!(code = "lease_lost", "寄售处置围栏已失效");
-                (WorkerResult::Canceled, Wait::Immediate)
-            }
-            Err(error) => {
-                tracing::warn!(code = error_code(error), "寄售处置一轮未确认完成");
-                (WorkerResult::Error, Wait::Backoff)
-            }
-        };
-        observe(worker_result, started_at.elapsed());
-        if stopped(&drain) {
-            return;
-        }
-        match wait {
-            Wait::Immediate => {
-                backoff = BACKOFF_INITIAL;
-                tokio::task::yield_now().await;
-            }
-            Wait::Idle => {
-                backoff = BACKOFF_INITIAL;
-                if wait_for_wake(&mut drain, runtime.wakeup.as_ref(), IDLE_POLL).await {
-                    return;
+    run_wake_loop(
+        drain,
+        runtime.wakeup.as_ref(),
+        IDLE_POLL,
+        Some(runtime.paused.as_ref()),
+        &observe,
+        || async {
+            let Some(lease) = TimeDelta::from_std(runtime.lease_duration).ok() else {
+                tracing::error!("寄售处置租约时长无效");
+                return ControlFlow::Break(());
+            };
+            let now = runtime.clock.now();
+            let Some(lease_until) = now.checked_add_signed(lease) else {
+                tracing::error!("寄售处置租约截止时间溢出");
+                return ControlFlow::Break(());
+            };
+            let Some(deadline) = Instant::now().into_std().checked_add(runtime.lease_duration)
+            else {
+                tracing::error!("寄售处置外部截止时间溢出");
+                return ControlFlow::Break(());
+            };
+            let result = runtime
+                .service
+                .run_once(DispositionRoundRequest {
+                    worker_id: runtime.worker_id.clone(),
+                    now,
+                    lease_until,
+                    deadline,
+                })
+                .await;
+            let outcome = match result {
+                Ok(DispositionRound::Applied) => {
+                    tracing::info!("寄售处置证明已应用");
+                    (WorkerResult::Success, LoopWait::Immediate)
                 }
-            }
-            Wait::Backoff => {
-                if wait_for_backoff(&mut drain, backoff).await {
-                    return;
+                Ok(DispositionRound::Reconciled | DispositionRound::Retried) => {
+                    // 不变量 5：`Retried` 的到期时间已在释放时持久化；本轮立即继续只为处理其他
+                    // 到期项，同一项在 retry_at 前不会被存储再次返回。
+                    (WorkerResult::Success, LoopWait::Immediate)
                 }
-                backoff = backoff.saturating_mul(2).min(BACKOFF_MAXIMUM);
-            }
-        }
-    }
-}
-
-enum Wait {
-    Immediate,
-    Idle,
-    Backoff,
-}
-
-fn stopped(drain: &watch::Receiver<bool>) -> bool {
-    *drain.borrow() || drain.has_changed().is_err()
-}
-
-async fn wait_for_wake(
-    drain: &mut watch::Receiver<bool>,
-    wakeup: &Notify,
-    delay: Duration,
-) -> bool {
-    tokio::select! {
-        biased;
-        changed = drain.changed() => changed.is_err() || *drain.borrow(),
-        () = wakeup.notified() => false,
-        () = tokio::time::sleep(delay) => false,
-    }
-}
-
-async fn wait_for_backoff(drain: &mut watch::Receiver<bool>, delay: Duration) -> bool {
-    tokio::select! {
-        biased;
-        changed = drain.changed() => changed.is_err() || *drain.borrow(),
-        () = tokio::time::sleep(delay) => false,
-    }
+                Ok(DispositionRound::Idle) => (WorkerResult::Success, LoopWait::Idle),
+                Ok(DispositionRound::LeaseLost) | Err(ConsignmentError::LeaseLost) => {
+                    tracing::debug!(code = "lease_lost", "寄售处置围栏已失效");
+                    (WorkerResult::Canceled, LoopWait::Immediate)
+                }
+                Err(error) => {
+                    tracing::warn!(code = error_code(error), "寄售处置一轮未确认完成");
+                    (WorkerResult::Error, LoopWait::Backoff)
+                }
+            };
+            ControlFlow::Continue(outcome)
+        },
+    )
+    .await;
 }
 
 fn error_code(error: ConsignmentError) -> &'static str {

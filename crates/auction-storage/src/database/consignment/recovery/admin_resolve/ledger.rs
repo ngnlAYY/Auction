@@ -1,8 +1,7 @@
 //! Admin 订单命令的账本仲裁：同命令 ID 同请求回放原回执，异请求冲突，确定拒绝只占该次命令 ID。
 //!
 //! 保护不变量 1、3、6、8：回执、类型化目标与审计同事务追加；`command_id_conflict` 不入账。
-//! recheck / resolve 不在 `DepositOperation` 闭集内（该闭集与 `DepositWriter` 是集成人的串行点），
-//! 所以本模块沿派发账本的先例直接对 `consignment_commands` 做同形的仲裁与追加，列与 CHECK 由
+//! recheck / resolve 直接对 `consignment_commands` 做与 `DepositWriter` 同形的仲裁与追加，列与 CHECK 由
 //! 000137 的追加段定义（admin actor、`contract` 目标、回执形状）。
 
 use auction_application::consignment::{

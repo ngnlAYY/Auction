@@ -1,4 +1,4 @@
-//! 外壳向页面提供的世界切换、世界、就绪与可见性上下文。
+// 外壳向页面提供的世界切换、世界、就绪与可见性上下文。
 
 import type { PageVisibility } from "@auction/web-shared/platform/visibility";
 

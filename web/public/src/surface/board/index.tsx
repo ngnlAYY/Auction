@@ -99,7 +99,7 @@ function AuctionAlias(): JSX.Element {
 }
 
 /** 拍卖看板；首屏从同源 Public API 读取当前拍卖，不渲染示例数据。 */
-export function AuctionBoard(): JSX.Element {
+function AuctionBoard(): JSX.Element {
   return mountAuctionBoard(usePublicQueryState().state);
 }
 

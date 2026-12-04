@@ -9,6 +9,7 @@ import { createPageVisibility } from "@auction/web-shared/platform/visibility";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, type Result } from "@auction/web-shared/result";
+import { rustTrim } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -23,8 +24,8 @@ import {
   validExternalAccessPauseReason,
 } from "../../api/runtime-switches";
 import type { AdminSessionHost } from "../../api/session";
-import { trimRustWhitespace } from "../../api/session-time";
 import { useAdminSessionHost } from "../auth/shell";
+import { rustJsonText } from "../json";
 import {
   type CommandDelivery,
   commandDeliveryReported,
@@ -46,7 +47,6 @@ import {
   pauseRefreshMillis,
   pauseState,
   reasonErrorText,
-  rustJsonText,
 } from "./runtime-switches-values";
 
 const PAUSE_ENTITY = "runtime-switch:external_access_paused";
@@ -277,7 +277,7 @@ export function RuntimeSwitchCard(): JSX.Element {
                 <Show when={stale()}>
                   <p class="admin-panel__note">{t("admin-switches-stale")}</p>
                 </Show>
-                <For each={data().database_intent} keyed={false}>
+                <For each={data().database_intent} keyed={(intent) => intent.name}>
                   {(intent) => (
                     <article class="admin-runtime-switches__entry">
                       <h3>{intent().name}</h3>
@@ -375,7 +375,7 @@ function ExternalAccessPauseControl(props: {
     if (occupied() || props.state.confirmation.peek() !== null || waitingForSnapshot()) {
       return;
     }
-    const reasonText = trimRustWhitespace(props.state.reason());
+    const reasonText = rustTrim(props.state.reason());
     if (!validExternalAccessPauseReason(reasonText)) {
       reasonInvalid.set(true);
       announcer.invalidSubmit(PAUSE_REASON_ID, reasonErrorText(), true);
@@ -482,10 +482,7 @@ function ExternalAccessPauseControl(props: {
                 value={props.state.reason()}
                 onInput={(event) => {
                   const value = event.currentTarget.value;
-                  if (
-                    reasonInvalid() &&
-                    validExternalAccessPauseReason(trimRustWhitespace(value))
-                  ) {
+                  if (reasonInvalid() && validExternalAccessPauseReason(rustTrim(value))) {
                     reasonInvalid.set(false);
                     announcer.clearField(PAUSE_REASON_ID);
                   }
@@ -496,7 +493,7 @@ function ExternalAccessPauseControl(props: {
                   if (
                     reasonEdited() &&
                     !reasonInvalid() &&
-                    !validExternalAccessPauseReason(trimRustWhitespace(props.state.reason()))
+                    !validExternalAccessPauseReason(rustTrim(props.state.reason()))
                   ) {
                     reasonInvalid.set(true);
                     announcer.announceOnBlur(PAUSE_REASON_ID, reasonErrorText());

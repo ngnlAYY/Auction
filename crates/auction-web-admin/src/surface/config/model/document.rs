@@ -13,7 +13,7 @@ impl RuntimeConfigForm {
     /// 生成服务端要求的完整闭集文档；任一数字处于空白或非法中间态时拒绝提交。
     pub(in crate::surface::config) fn to_document(&self) -> Result<Value, ()> {
         // 校验与写入都以读取时的投影为底。未编辑的值不经输入框往返，避免保存时改写兼容配置。
-        let mut document = self.document.clone();
+        let mut document = (*self.document).clone();
         for path in TEXT_FIELDS.iter().chain(operational_fields::TEXT_FIELDS) {
             if let Some(input) = self.edited_input(path) {
                 set_nested_value(&mut document, path, Value::String(input.to_owned()))?;

@@ -23,8 +23,9 @@ import {
   AdminPlayerSupportBundleResponseSchema,
   adminDeliveryDigest32,
 } from "@auction/contracts/dto/admin/delivery";
+import { isResponseOk } from "@auction/web-shared/net/transport";
 import { err, ok, type Result } from "@auction/web-shared/result";
-import { utf8ByteLength } from "@auction/web-shared/text";
+import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
 import {
@@ -39,7 +40,7 @@ import {
   writeOutcomeUnknown,
 } from "../failure";
 import type { AdminSessionHost } from "../session";
-import { parseStrictRfc3339, trimRustWhitespace } from "../session-time";
+import { parseStrictRfc3339 } from "../session-time";
 import {
   type PreparedJsonCommand,
   prepareJsonCommandOnce,
@@ -51,8 +52,6 @@ import { MAX_JSON_SAFE_INTEGER, validCount, validSafeText, validSuccessCode } fr
 import { strictDeliveryEnvelopeSchema } from "./decode";
 import { decodePlayerSupport, playerSupportUrl } from "./player-support";
 import { decodeConfirmation, decodeDetailWithActions, decodePreview } from "./responses";
-
-export { DELIVERY_PROJECTION_INCLUDE, MAX_PLAYER_SUPPORT_ROWS } from "./constants";
 
 const PREPARED_ACKNOWLEDGEMENTS = new WeakSet<PreparedAcknowledgeDeliveryCommand>();
 const PREPARED_SENT_PROOFS = new WeakSet<PreparedSentProofCommand>();
@@ -208,7 +207,7 @@ export async function fetchDeliveryDetail(
   if (!response.ok) {
     return err(response.error);
   }
-  if (!responseOk(response.value.status)) {
+  if (!isResponseOk(response.value.status)) {
     return err(await responseError(response.value, signal, host));
   }
   const payload = decodeAdminReceipt(
@@ -355,7 +354,7 @@ export async function confirmDeliverySentProof(
 
 /** 判断去除首尾空白后的用户检索词是否超过字节上限；发送路径同样先修剪再比较。 */
 export function playerSupportUserTooLong(user: string): boolean {
-  return utf8ByteLength(trimRustWhitespace(user)) > MAX_PLAYER_SUPPORT_USER_BYTES;
+  return utf8ByteLength(rustTrim(user)) > MAX_PLAYER_SUPPORT_USER_BYTES;
 }
 
 /** 玩家支持只读汇总；`user` 与 `reference` 必须恰好提供一个。 */
@@ -365,8 +364,8 @@ export async function fetchPlayerSupport(
   reference: string,
   signal: AbortSignal,
 ): Promise<Result<AdminPlayerSupportBundleResponse, string>> {
-  const trimmedUser = trimRustWhitespace(user);
-  const trimmedReference = trimRustWhitespace(reference);
+  const trimmedUser = rustTrim(user);
+  const trimmedReference = rustTrim(reference);
   let key: "user" | "reference";
   let value: string;
   if (trimmedReference === "" && trimmedUser !== "" && !playerSupportUserTooLong(trimmedUser)) {
@@ -385,7 +384,7 @@ export async function fetchPlayerSupport(
   if (!response.ok) {
     return err(response.error);
   }
-  if (!responseOk(response.value.status)) {
+  if (!isResponseOk(response.value.status)) {
     return err(await responseError(response.value, signal, host));
   }
   const payload = decodeAdminReceipt(
@@ -401,11 +400,6 @@ export async function fetchPlayerSupport(
     return err(invalidResponseError("player_support"));
   }
   return ok(bundle.value);
-}
-
-/** gloo 的 `Response::ok`：状态码 200 到 299。 */
-function responseOk(status: number): boolean {
-  return status >= 200 && status <= 299;
 }
 
 /** 解除告警的字段校验与 Rust 的入口检查一致；命令 ID 是线上 `Uuid`，Rust 只额外拒绝全零值。 */

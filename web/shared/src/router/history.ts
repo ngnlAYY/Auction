@@ -28,6 +28,7 @@ interface HistoryEntry {
 
 const TOP: ScrollPosition = { x: 0, y: 0 };
 const SCROLL_INPUT_WINDOW_MS = 250;
+const MAX_HISTORY_ENTRIES = 256;
 const SCROLL_KEYS = new Set([
   "ArrowDown",
   "ArrowLeft",
@@ -200,6 +201,12 @@ export function createWebHistory(options: WebHistoryOptions): WebHistory {
     stopWaiting();
     active = entry;
     activeRoute = currentWindowRoute();
+    if (!entries.has(entry.key) && entries.size >= MAX_HISTORY_ENTRIES) {
+      const oldestKey = entries.keys().next().value;
+      if (oldestKey !== undefined) {
+        entries.delete(oldestKey);
+      }
+    }
     entries.set(entry.key, entry);
     departurePosition = null;
     nativeFragmentPending = false;
@@ -253,8 +260,7 @@ export function createWebHistory(options: WebHistoryOptions): WebHistory {
     if (applyingScroll) {
       return;
     }
-    const key = readEntry()?.key ?? null;
-    if (key === null ? activeRoute !== currentWindowRoute() : key !== active.key) {
+    if (activeRoute !== currentWindowRoute()) {
       return;
     }
     const next = currentScroll();

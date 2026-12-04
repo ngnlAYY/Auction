@@ -12,7 +12,7 @@ import { int32, integer, requiredNullable, strictStruct } from "@auction/contrac
 import * as v from "valibot";
 
 /** 进程 tracing 安全摘要。 */
-export const AdminTracingDataSchema = strictStruct({
+const AdminTracingDataSchema = strictStruct({
   status: v.string(),
   dropped_span_count: integer,
   export_failure_count: integer,
@@ -25,7 +25,7 @@ export const AdminTracingDataSchema = strictStruct({
 export type AdminTracingData = v.InferOutput<typeof AdminTracingDataSchema>;
 
 /** 单个进程的健康安全投影。 */
-export const AdminProcessDataSchema = strictStruct({
+const AdminProcessDataSchema = strictStruct({
   service_name: v.string(),
   process_role: v.string(),
   instance_id: v.string(),
@@ -53,7 +53,7 @@ export const AdminProcessSectionDataSchema = strictStruct({
 export type AdminProcessSectionData = v.InferOutput<typeof AdminProcessSectionDataSchema>;
 
 /** Realtime dashboard 的 lag 条目。 */
-export const AdminRealtimeLagSchema = strictStruct({
+const AdminRealtimeLagSchema = strictStruct({
   stream_key: v.string(),
   consumer_key: v.string(),
   offset: integer,
@@ -66,7 +66,7 @@ export const AdminRealtimeLagSchema = strictStruct({
 export type AdminRealtimeLag = v.InferOutput<typeof AdminRealtimeLagSchema>;
 
 /** Realtime 未解决失败的安全摘要。 */
-export const AdminRealtimeFailureSchema = strictStruct({
+const AdminRealtimeFailureSchema = strictStruct({
   count: integer,
   oldest_at: requiredNullable(v.string()),
   latest_code: v.string(),
@@ -109,7 +109,7 @@ export const AdminAlertingDataSchema = strictStruct({
 export type AdminAlertingData = v.InferOutput<typeof AdminAlertingDataSchema>;
 
 /** 按世界汇总的 Cookie 状态。 */
-export const AdminCredentialAvailabilitySchema = strictStruct({
+const AdminCredentialAvailabilitySchema = strictStruct({
   world: v.string(),
   available: integer,
   invalid: integer,
@@ -131,7 +131,7 @@ export const AdminCredentialDataSchema = strictStruct({
 export type AdminCredentialData = v.InferOutput<typeof AdminCredentialDataSchema>;
 
 /** 外部账号分区中由既有 owner 投影的子列表状态；`unavailable` 不表示空列表。 */
-export const AdminExternalPollerSchema = strictStruct({
+const AdminExternalPollerSchema = strictStruct({
   mailbox_key: v.string(),
   paused: v.boolean(),
   paused_since: requiredNullable(v.string()),
@@ -144,7 +144,7 @@ export const AdminExternalPollerSchema = strictStruct({
 export type AdminExternalPoller = v.InferOutput<typeof AdminExternalPollerSchema>;
 
 /** 外部邮箱轮询列表。 */
-export const AdminExternalPollerListSchema = strictStruct({
+const AdminExternalPollerListSchema = strictStruct({
   status: v.string(),
   items: v.pipe(v.array(AdminExternalPollerSchema), v.readonly()),
 });
@@ -153,7 +153,7 @@ export const AdminExternalPollerListSchema = strictStruct({
 export type AdminExternalPollerList = v.InferOutput<typeof AdminExternalPollerListSchema>;
 
 /** 外部账号分区的邮件运行时摘要。 */
-export const AdminExternalMailDataSchema = strictStruct({
+const AdminExternalMailDataSchema = strictStruct({
   busy: v.boolean(),
   busy_age_seconds: requiredNullable(integer),
   gate_wait_count: integer,
@@ -169,7 +169,7 @@ export const AdminExternalMailDataSchema = strictStruct({
 export type AdminExternalMailData = v.InferOutput<typeof AdminExternalMailDataSchema>;
 
 /** 外部账号分区的论坛同步摘要。 */
-export const AdminExternalForumDataSchema = strictStruct({
+const AdminExternalForumDataSchema = strictStruct({
   last_request_at: requiredNullable(v.string()),
   last_success_at: requiredNullable(v.string()),
   last_failure_at: requiredNullable(v.string()),
@@ -180,7 +180,7 @@ export const AdminExternalForumDataSchema = strictStruct({
 export type AdminExternalForumData = v.InferOutput<typeof AdminExternalForumDataSchema>;
 
 /** 外部账号分区的维护状态。 */
-export const AdminExternalMaintenanceDataSchema = strictStruct({
+const AdminExternalMaintenanceDataSchema = strictStruct({
   state: v.string(),
   last_started_at: requiredNullable(v.string()),
   last_success_at: requiredNullable(v.string()),
@@ -193,7 +193,7 @@ export const AdminExternalMaintenanceDataSchema = strictStruct({
 export type AdminExternalMaintenanceData = v.InferOutput<typeof AdminExternalMaintenanceDataSchema>;
 
 /** 外部账号分区的一条凭据计数。 */
-export const AdminExternalCredentialSchema = strictStruct({
+const AdminExternalCredentialSchema = strictStruct({
   world: v.string(),
   kind: v.string(),
   available: integer,
@@ -204,7 +204,7 @@ export const AdminExternalCredentialSchema = strictStruct({
 export type AdminExternalCredential = v.InferOutput<typeof AdminExternalCredentialSchema>;
 
 /** 外部账号分区的凭据列表。 */
-export const AdminExternalCredentialListSchema = strictStruct({
+const AdminExternalCredentialListSchema = strictStruct({
   status: v.string(),
   items: v.pipe(v.array(AdminExternalCredentialSchema), v.readonly()),
 });
@@ -225,7 +225,7 @@ export const AdminExternalAccountsDataSchema = strictStruct({
 export type AdminExternalAccountsData = v.InferOutput<typeof AdminExternalAccountsDataSchema>;
 
 /** 投递水位数据。 */
-export const AdminDeliveryWaterSchema = strictStruct({
+const AdminDeliveryWaterSchema = strictStruct({
   pending: integer,
   failed: integer,
   manual_reconcile: integer,
@@ -247,7 +247,7 @@ export const AdminDeliveryDataSchema = strictStruct({
 export type AdminDeliveryData = v.InferOutput<typeof AdminDeliveryDataSchema>;
 
 /** 单个 world 的资产对账差异摘要。 */
-export const AdminReconciliationWorldSchema = strictStruct({
+const AdminReconciliationWorldSchema = strictStruct({
   world: v.string(),
   custody_missing_count: integer,
   /** 已寄出、等待收件人领取的在途装备件数；只展示，不是差异。 */
@@ -273,7 +273,7 @@ export const AdminReconciliationDataSchema = strictStruct({
 export type AdminReconciliationData = v.InferOutput<typeof AdminReconciliationDataSchema>;
 
 /** 长期未领取清单的一项；只含业务标识与展示字段，不含投递载荷、凭据或外部错误原文。 */
-export const AdminCollectionOverdueItemSchema = strictStruct({
+const AdminCollectionOverdueItemSchema = strictStruct({
   obligation_id: v.string(),
   /** `seller_payout`、`buyer_refund`、`unsold_return`、`withdrawn_return` 或
    * `winner_equipment_handoff`。 */
@@ -322,7 +322,7 @@ export const AdminFulfillmentDataSchema = strictStruct({
 export type AdminFulfillmentData = v.InferOutput<typeof AdminFulfillmentDataSchema>;
 
 /** 单个 world 的回收证据摘要。 */
-export const AdminRecoveryWorldSchema = strictStruct({
+const AdminRecoveryWorldSchema = strictStruct({
   world: v.string(),
   balance_credits: integer,
   balance_status: v.string(),

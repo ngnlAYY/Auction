@@ -11,6 +11,7 @@ import {
 import { PUBLIC_EXPECTED_USER_ID_HEADER } from "@auction/contracts/dto/public/commands";
 import { jsonValue } from "@auction/contracts/wire";
 import {
+  isResponseOk,
   type TransportError,
   type TransportRequestBuilder,
   type TransportResponse,
@@ -19,7 +20,7 @@ import {
 import { type JsonFieldPolicy, jsonHasExactKeys } from "@auction/web-shared/net/wire";
 import type { Result } from "@auction/web-shared/result";
 import { err, ok } from "@auction/web-shared/result";
-import { utf8ByteLength } from "@auction/web-shared/text";
+import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { reportBrowserError } from "@auction/web-shared/ui/bootstrap";
 import { validUuid } from "@auction/web-shared/ui/validation";
 import * as v from "valibot";
@@ -47,9 +48,7 @@ import { parseStrictRfc3339 } from "./rfc3339";
 const SESSION_PATH = "/api/v1/session";
 
 export {
-  notifyPublicSessionChange,
   PUBLIC_SESSION_CHANGE_STORAGE_KEY,
-  type PublicSessionCheckTrigger,
   registerPublicSessionCheckTrigger,
   requestPublicSessionCheck,
   type SessionRefreshReason,
@@ -92,42 +91,6 @@ export function publicSessionApiErrorLocal(code: string): PublicSessionApiError 
   return { status: null, code, publicReason: null };
 }
 
-function responseOk(response: TransportResponse): boolean {
-  return response.status >= 200 && response.status <= 299;
-}
-
-function trimRustWhitespace(value: string): string {
-  let start = 0;
-  let end = value.length;
-  while (start < end && isRustWhitespace(value.charCodeAt(start))) {
-    start += 1;
-  }
-  while (end > start && isRustWhitespace(value.charCodeAt(end - 1))) {
-    end -= 1;
-  }
-  return value.slice(start, end);
-}
-
-function isRustWhitespace(code: number): boolean {
-  return (
-    code === 0x09 ||
-    code === 0x0a ||
-    code === 0x0b ||
-    code === 0x0c ||
-    code === 0x0d ||
-    code === 0x20 ||
-    code === 0x85 ||
-    code === 0xa0 ||
-    code === 0x1680 ||
-    (code >= 0x2000 && code <= 0x200a) ||
-    code === 0x2028 ||
-    code === 0x2029 ||
-    code === 0x202f ||
-    code === 0x205f ||
-    code === 0x3000
-  );
-}
-
 function hasControlCharacter(value: string): boolean {
   return /\p{Cc}/u.test(value);
 }
@@ -157,7 +120,7 @@ function validSessionFields(
   return (
     validUuid(userId) &&
     username !== "" &&
-    username === trimRustWhitespace(username) &&
+    username === rustTrim(username) &&
     utf8ByteLength(username) <= 256 &&
     !hasControlCharacter(username) &&
     validSessionDeadlines(expiresAt, absoluteExpiresAt)
@@ -218,7 +181,7 @@ function validPublicReason(value: unknown): string | null {
     return null;
   }
   return reason !== "" &&
-    reason === trimRustWhitespace(reason) &&
+    reason === rustTrim(reason) &&
     utf8ByteLength(reason) <= 1024 &&
     !hasControlCharacter(reason)
     ? reason
@@ -254,7 +217,7 @@ export function decodeIdentitySuccess<TSchema extends v.GenericSchema>(
 }
 
 function decodeCurrentSession(response: TransportResponse): Result<PublicSession | null, string> {
-  if (!responseOk(response)) {
+  if (!isResponseOk(response.status)) {
     return err(decodeErrorCode(response));
   }
   const decoded = decodeIdentitySuccess(
@@ -446,7 +409,7 @@ function rescheduleCookieSync(
 function mayHaveChangedCookie(response: Result<TransportResponse, TransportError>): boolean {
   if (response.ok) {
     return (
-      responseOk(response.value) ||
+      isResponseOk(response.value.status) ||
       response.value.status >= 500 ||
       // 409 的错误正文无法证明冲突类别时，Cookie 仍可能已随该响应改写。
       (response.value.status === 409 && decodeErrorCode(response.value) === "invalid_response")
@@ -480,7 +443,7 @@ async function sendCookieMutation<T, E>(
       } else {
         // 完整成功回执才确认退出，取消页面任务也不能撤销已确认的 Cookie 变化。
         const receipt =
-          response.ok && responseOk(response.value) ? decodeReceipt(response.value) : null;
+          response.ok && isResponseOk(response.value.status) ? decodeReceipt(response.value) : null;
         change.reason = receipt?.ok === true ? "logged_out" : "logout_unknown";
         markPublicLogout(change.reason);
         markPublicSessionChange();
@@ -525,7 +488,7 @@ export async function loginPublic(
     "POST",
     publicSessionApiErrorLocal,
     (response) => {
-      if (!responseOk(response)) {
+      if (!isResponseOk(response.status)) {
         return err(parseApiError(response));
       }
       const decoded = decodeIdentitySuccess(
@@ -567,7 +530,7 @@ export async function logoutPublic(
     "DELETE",
     (code) => code,
     (response) => {
-      if (!responseOk(response)) {
+      if (!isResponseOk(response.status)) {
         const code = decodeErrorCode(response);
         observePublicSessionFailure(response.status, code, userId);
         return err(code);

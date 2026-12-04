@@ -25,18 +25,14 @@ export {
   currentPublicPathname,
   InitialPublicLocation,
   InitialPublicLocationContext,
-  type InitialPublicSearch,
   initialPublicLocation,
-  type PublicLocationRevision,
   PublicLocationRevisionContext,
   readPublicQuery,
 } from "./location";
-export { publicQueryPairs, publicQueryString } from "./serialization";
 export {
   commitAuctionSelection,
   updatePublicQueryState,
   usePublicQueryState,
-  writePublicQuery,
 } from "./state";
 export {
   type NormalizedWorldQuery,
@@ -44,7 +40,6 @@ export {
   routeUsesSingleWorld,
   scopedWorld,
   type WorldScope,
-  type WorldScopeFamily,
   type WorldSwitchInput,
   type WorldSwitchOption,
   worldQueryForScope,

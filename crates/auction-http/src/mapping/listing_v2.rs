@@ -136,27 +136,30 @@ fn wire_integer(value: u64) -> Result<i64, ConsignmentError> {
 }
 
 /// DTO 拥有闭集枚举，复用已发布的线协议值；未知值不合成默认状态。
-fn wire_code<T: DeserializeOwned>(code: &str) -> Result<T, ConsignmentError> {
+pub(crate) fn wire_code<T: DeserializeOwned>(code: &str) -> Result<T, ConsignmentError> {
     let Ok(value) = T::deserialize(StrDeserializer::<serde::de::value::Error>::new(code)) else {
         return Err(ConsignmentError::Unavailable);
     };
     Ok(value)
 }
 
-fn equipment_view(details: &ListingEquipmentDetails) -> EquipmentView {
-    let label = details.label();
-    let level = match label.level {
+pub(crate) fn equipment_level(level: ListingEquipmentLevel) -> EquipmentLevel {
+    match level {
         ListingEquipmentLevel::Assigned(value) => {
             EquipmentLevel::Assigned { value: i64::from(value) }
         }
         ListingEquipmentLevel::Unassigned => EquipmentLevel::Unassigned {},
         ListingEquipmentLevel::Soulbound => EquipmentLevel::Soulbound {},
-    };
+    }
+}
+
+pub(crate) fn equipment_view(details: &ListingEquipmentDetails) -> EquipmentView {
+    let label = details.label();
     EquipmentView {
         name: label.name.clone(),
         alt_name: label.alt_name.clone(),
         category: label.category.clone(),
-        level,
+        level: equipment_level(label.level),
         tradeable: label.tradeable,
         stat_groups: details
             .stat_groups()

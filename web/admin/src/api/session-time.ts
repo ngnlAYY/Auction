@@ -2,6 +2,8 @@
 // 会话时刻保留完整纪元纳秒，截止比较与投影排序不能因提前截断而改变；
 // 只有求得服务端剩余时长后才向零截断为毫秒。
 
+import { rustTrim } from "@auction/web-shared/text";
+
 /** `Retry-After` 为秒数或 IMF-fixdate；绝对日期以同一响应的 Date 为基准，缺 Date 时无法计算。 */
 export function retryAfterMillis(
   retryAfter: string | null,
@@ -10,7 +12,7 @@ export function retryAfterMillis(
   if (retryAfter === null) {
     return null;
   }
-  const trimmed = trimRustWhitespace(retryAfter);
+  const trimmed = rustTrim(retryAfter);
   if (trimmed !== "" && /^[0-9]+$/.test(trimmed)) {
     return saturatingMillis(trimmed);
   }
@@ -31,39 +33,6 @@ function saturatingMillis(digits: string): number {
   const seconds = parsed > U64_MAX ? U64_MAX : parsed;
   const millis = seconds > U64_MAX / 1_000n ? U64_MAX : seconds * 1_000n;
   return Number(millis);
-}
-
-/** 按 Rust `str::trim` 的空白集合去掉首尾空白；登录校验与 `Retry-After` 共用。 */
-export function trimRustWhitespace(value: string): string {
-  let start = 0;
-  let end = value.length;
-  while (start < end && isRustWhitespace(value.charCodeAt(start))) {
-    start += 1;
-  }
-  while (end > start && isRustWhitespace(value.charCodeAt(end - 1))) {
-    end -= 1;
-  }
-  return value.slice(start, end);
-}
-
-function isRustWhitespace(code: number): boolean {
-  return (
-    code === 0x09 ||
-    code === 0x0a ||
-    code === 0x0b ||
-    code === 0x0c ||
-    code === 0x0d ||
-    code === 0x20 ||
-    code === 0x85 ||
-    code === 0xa0 ||
-    code === 0x1680 ||
-    (code >= 0x2000 && code <= 0x200a) ||
-    code === 0x2028 ||
-    code === 0x2029 ||
-    code === 0x202f ||
-    code === 0x205f ||
-    code === 0x3000
-  );
 }
 
 const TIMESTAMP_MIN_MILLIS = utcBoundMillis(-9999, 1, 2, 1, 59, 59, 0);

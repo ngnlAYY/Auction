@@ -7,7 +7,7 @@ import {
   PublicForumSyncStatusResponseSchema,
 } from "@auction/contracts/dto/public/catalog/forum";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
-import type { TransportResponse } from "@auction/web-shared/net/transport";
+import { isResponseOk, type TransportResponse } from "@auction/web-shared/net/transport";
 import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { utf8ByteLength } from "@auction/web-shared/text";
@@ -43,7 +43,7 @@ export async function fetchAdminForumStatus(
   if (!syncResponse.ok) {
     return err(syncResponse.error);
   }
-  if (!responseOk(syncResponse.value)) {
+  if (!isResponseOk(syncResponse.value.status)) {
     return err(await responseError(syncResponse.value, signal, host));
   }
   const enabled = decodeSyncStatus(syncResponse.value);
@@ -61,7 +61,7 @@ export async function fetchAdminForumStatus(
   if (threadResponse.value.status === 404) {
     return ok({ enabled: true, thread: null });
   }
-  if (!responseOk(threadResponse.value)) {
+  if (!isResponseOk(threadResponse.value.status)) {
     return err(await responseError(threadResponse.value, signal, host));
   }
   const thread = decodeThread(threadResponse.value, auctionId);
@@ -158,9 +158,4 @@ function validForumUrl(value: string): boolean {
   } catch {
     return false;
   }
-}
-
-/** gloo 的 `Response::ok`：状态码 200 到 299。 */
-function responseOk(response: { readonly status: number }): boolean {
-  return response.status >= 200 && response.status <= 299;
 }

@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use super::command_ledger::{SuccessReceipt, append_success};
 use super::receipt::{funding_sql_error, receipt_key_id, record_replayed_command};
-use super::serializable::run_serializable;
+use super::transaction::run_serializable;
 use crate::DatabaseStore;
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::settlement::funding::account::lock_funding_account;
@@ -82,7 +82,10 @@ pub(crate) async fn register_opening_attribution(
     if command.slices.is_empty() {
         return Err(FundingError::Invalid);
     }
-    run_serializable(store, &command, |tx, command| Box::pin(register_in_tx(tx, command))).await
+    run_serializable(store, &command, funding_sql_error, |tx, command| {
+        Box::pin(register_in_tx(tx, command))
+    })
+    .await
 }
 
 async fn register_in_tx(

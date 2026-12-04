@@ -16,7 +16,9 @@ use crate::admin::{
 };
 use crate::assets::{self as web_assets, SurfacePages};
 use crate::middleware::boundary::HttpBoundary;
-use crate::middleware::security::{AnonymousReadGate, WebScriptPolicy};
+use crate::middleware::security::AnonymousReadGate;
+#[cfg(test)]
+use crate::middleware::security::WebScriptPolicy;
 use crate::middleware::{boundary, method_strict, read_gate, response_cache, strict_json};
 use crate::public::browser_errors;
 use crate::public::{
@@ -56,7 +58,8 @@ where
 }
 
 /// 公开端路由，并显式选择本 surface 的浏览器脚本策略。
-pub fn public_router_with_web_script_policy<A>(
+#[cfg(test)]
+pub(crate) fn public_router_with_web_script_policy<A>(
     version: &'static str,
     boundary: HttpBoundary,
     anonymous_read_gate: AnonymousReadGate,
@@ -113,7 +116,8 @@ where
 }
 
 /// 管理端路由，并显式选择本 surface 的浏览器脚本策略。
-pub fn admin_router_with_web_script_policy<A>(
+#[cfg(test)]
+pub(crate) fn admin_router_with_web_script_policy<A>(
     version: &'static str,
     boundary: HttpBoundary,
     web_script_policy: WebScriptPolicy,

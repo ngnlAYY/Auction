@@ -4,6 +4,7 @@
 import { createContext, onCleanup, useContext } from "solid-js";
 
 import { createCell } from "../reactive/cell";
+import { createKeySelector } from "../reactive/selector";
 import { createWebHistory, writeLocationPreservingScroll } from "./history";
 import { watchLocationWritten } from "./location-notice";
 import type { RouteDefinition, RouteMatch } from "./pattern";
@@ -18,6 +19,12 @@ export interface Router {
    * 路由初始化、浏览器导航以及成功的路由和查询写入都会刷新本值。
    */
   currentLocationString(): string;
+  /** O(1) 判断给定 `href` 是否精确匹配当前地址快照，避免全页链接 O(N) 重算。 */
+  isCurrentLocation?(href: string): boolean;
+  /** 鼠标悬停或键盘聚焦站内链接时按需预热目标路由代码分块。 */
+  preload?(href: string): void;
+  /** 由 RouteOutlet 登记路由分块预热回调，在路由器卸载时注销。 */
+  registerPreloader?(preload: (routeName: string) => void): () => void;
   /** 响应式读取当前历史条目标识；replace 保留标识，push 分配新标识。 */
   currentEntryKey(): string;
   /** 新增历史记录并同步当前路由。 */
@@ -93,6 +100,8 @@ export function createRouter(options: RouterOptions): Router {
   const currentMatch = createCell(resolveRoute(routes, browserHistory.currentRoute()).match);
   const currentLocation = createCell(browserHistory.currentRoute());
   const currentEntryKey = createCell(browserHistory.currentEntryKey());
+  const isCurrentLocation = createKeySelector(() => currentLocation());
+  let preloader: ((routeName: string) => void) | null = null;
   const syncLocation = (location = browserHistory.currentRoute()): void => {
     const entryKey = browserHistory.currentEntryKey();
     if (entryKey !== currentEntryKey.peek()) {
@@ -115,7 +124,8 @@ export function createRouter(options: RouterOptions): Router {
       navigateExternal(href);
       return;
     }
-    if (browserHistory.navigate(canonicalLocation(href), mode)) {
+    const target = canonicalLocation(href);
+    if (browserHistory.navigate(target, mode)) {
       currentMatch.set(resolveRoute(routes, browserHistory.currentRoute()).match);
     }
   };
@@ -123,6 +133,24 @@ export function createRouter(options: RouterOptions): Router {
   return {
     current: () => currentMatch(),
     currentLocationString: () => currentLocation(),
+    isCurrentLocation,
+    preload(href) {
+      if (preloader === null || !isInternalHref(href)) {
+        return;
+      }
+      const resolved = resolveRoute(routes, href);
+      if (resolved.match.kind === "matched") {
+        preloader(resolved.match.name);
+      }
+    },
+    registerPreloader(nextPreloader) {
+      preloader = nextPreloader;
+      return () => {
+        if (preloader === nextPreloader) {
+          preloader = null;
+        }
+      };
+    },
     currentEntryKey: () => currentEntryKey(),
     push: (href) => navigate(href, "push"),
     replace: (href) => navigate(href, "replace"),

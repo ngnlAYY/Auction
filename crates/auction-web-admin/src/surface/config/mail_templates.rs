@@ -4,14 +4,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use auction_contracts::AdminMailTemplateDto;
-use auction_web_shared::{AsyncState, AsyncStateKind, t};
+use auction_web_shared::{AsyncState, AsyncStateKind, format_localized_time, t};
 use dioxus::prelude::*;
 
 use crate::api::{
     MailTemplateAttempt, MailTemplateBodyProblem, fetch_mail_templates, mail_template_body_problem,
     submit_mail_template,
 };
-use crate::surface::format_admin_time;
 use crate::surface::pending::{
     CommandDelivery, CommandReceipt, PendingCommandPanel, PendingCommands, try_set_if_alive,
     use_pending_commands,
@@ -23,7 +22,7 @@ fn template_entity(key: &str) -> String {
     format!("{TEMPLATE_ENTITY_PREFIX}{key}")
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 struct TemplateDraft {
     revision: i64,
     body: String,
@@ -252,14 +251,17 @@ fn MailTemplateEditor(template: AdminMailTemplateDto, state: TemplateEditState) 
     let label = template_label(&key);
     let occupied = state.pending.contains(&template_entity(&key));
     let card_busy = state.pending.contains_local(TEMPLATE_ENTITY_PREFIX);
-    let pending_confirmation = confirmation();
-    let own_confirmation = pending_confirmation.clone().filter(|pending| pending.key == key);
+    let own_confirmation = use_memo(use_reactive((&key,), move |(key,)| {
+        confirmation.read().clone().filter(|pending| pending.key == key)
+    }))();
+    let any_confirming = use_memo(move || confirmation.read().is_some())();
     let confirming = own_confirmation.is_some();
-    let busy = occupied || card_busy || pending_confirmation.is_some();
+    let busy = occupied || card_busy || any_confirming;
     let list_ready = state.list_ready();
-    let draft = drafts.read().get(&key).cloned();
+    let draft = use_memo(use_reactive((&key,), move |(key,)| drafts.read().get(&key).cloned()))();
     let dirty = draft.is_some();
-    let rejected = state.conflicts.read().contains(&key);
+    let rejected =
+        use_memo(use_reactive((&key,), move |(key,)| state.conflicts.read().contains(&key)))();
     let conflicted = draft
         .as_ref()
         .map_or(rejected, |draft| draft.save_revision(template.revision, rejected).is_none())
@@ -273,7 +275,8 @@ fn MailTemplateEditor(template: AdminMailTemplateDto, state: TemplateEditState) 
     } else {
         None
     };
-    let just_accepted = accepted().as_deref() == Some(key.as_str());
+    let just_accepted =
+        use_memo(use_reactive((&key,), move |(key,)| accepted.read().as_deref() == Some(&key)))();
     let expanded = dirty || confirming || conflicted || just_accepted || occupied;
 
     let saved_body = template.body.clone();
@@ -288,11 +291,15 @@ fn MailTemplateEditor(template: AdminMailTemplateDto, state: TemplateEditState) 
         if drafts.get(&input_key).is_some_and(|draft| draft.revision != revision) {
             return;
         }
-        accepted.set(None);
+        if accepted.peek().is_some() {
+            accepted.set(None);
+        }
         // 只在同一基准版本下把改回原文视为撤销编辑。
         if value == saved_body {
             drafts.remove(&input_key);
-            show_problem.set(false);
+            if *show_problem.peek() {
+                show_problem.set(false);
+            }
         } else {
             drafts
                 .entry(input_key.clone())
@@ -375,7 +382,7 @@ fn MailTemplateEditor(template: AdminMailTemplateDto, state: TemplateEditState) 
                 onsubmit: begin_save,
                 if let (Some(actor), Some(time)) = (template.updated_by.clone(), template.updated_at) {
                     p { class: "admin-runtime-section-note",
-                        {t!("admin-mail-template-revision", revision: template.revision, actor: actor, time: format_admin_time(&time.to_rfc3339()))}
+                        {t!("admin-mail-template-revision", revision: template.revision, actor: actor, time: format_localized_time(&time.to_rfc3339()))}
                     }
                 }
                 div { id: help_id,

@@ -207,7 +207,7 @@ export function worldScopeSwitchQuery(
 /** 单世界页面切换世界后的查询。看板正在展示往期场次时回到目标世界的首页（清除场次、筛选与页码，
  * 每页条数取本地偏好），与首页入口一致，避免所选世界与正文场次不一致；
  * 其余情况只改世界。 */
-export function worldSwitchQuery(
+function worldSwitchQuery(
   world: NormalizedWorldQuery,
   historicalBoard: boolean,
 ): Partial<PublicQueryWrite> {

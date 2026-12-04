@@ -107,9 +107,8 @@ export function createPublicShellSession(refreshGeneration: Cell<number>) {
       readKind.peek() !== reason &&
       resource.state() === "pending"
     ) {
-      // The active authority read already owns this reconciliation. Cookie-write failure can
-      // publish a follow-up signal before its result is delivered; restarting here would discard
-      // that concrete failure and replace it with a second, potentially successful GET.
+      // 当前进行中的权威读取已经承担此次对账。写 Cookie 失败可能在结果交付前就发出
+      // 后续信号；若此时重启，会丢弃该确定性失败并被第二次可能成功的 GET 覆盖。
       return;
     }
     if (reason === "authentication_failed") {

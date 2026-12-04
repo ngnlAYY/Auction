@@ -1,4 +1,4 @@
-//! 装备标记的整场读取与身份隔离 owner；所有行共享集合，不逐行请求。
+// 装备标记的整场读取与身份隔离 owner；所有行共享集合，不逐行请求。
 
 import type { PublicLotWatchesResponse } from "@auction/contracts/dto/public/watch";
 import type { Cell } from "@auction/web-shared/reactive/cell";
@@ -6,6 +6,7 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import type { TaskResource } from "@auction/web-shared/reactive/resource";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
+import { createKeyedMapReader } from "@auction/web-shared/reactive/selector";
 import type { Result } from "@auction/web-shared/result";
 import { ok } from "@auction/web-shared/result";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -54,6 +55,7 @@ export interface WatchContext {
   readonly resource: TaskResource<LoadedWatches>;
   readonly cached: Cell<WatchSnapshot | null>;
   readonly commands: Cell<ReadonlyMap<string, WatchCommand>>;
+  commandFor(lotId: string): WatchCommand | null;
   identityMatches(): boolean;
   ready(): boolean;
   authoritative(lotId: string): readonly [boolean, number] | null;
@@ -202,6 +204,18 @@ function ScopedLotWatches(props: {
     }
     return loaded.result.value?.snapshot ?? null;
   };
+  const emptySnapshot: WatchSnapshot = new Map();
+  const sameWatchTuple = (
+    left: readonly [boolean, number] | undefined,
+    right: readonly [boolean, number] | undefined,
+  ): boolean => left?.[0] === right?.[0] && left?.[1] === right?.[1];
+  const authoritativeReady = createValueMemo(() => authoritativeSnapshot() !== null);
+  const readCached = createKeyedMapReader(() => cached() ?? emptySnapshot, sameWatchTuple);
+  const readCommand = createKeyedMapReader(() => commandStore.commands());
+  const readAuthoritative = createKeyedMapReader(
+    () => authoritativeSnapshot() ?? emptySnapshot,
+    sameWatchTuple,
+  );
 
   const context: WatchContext = {
     userId: props.userId,
@@ -211,18 +225,21 @@ function ScopedLotWatches(props: {
     resource,
     cached,
     commands: commandStore.commands,
+    commandFor: (lotId) => readCommand(lotId) ?? null,
     identityMatches,
-    ready: () => authoritativeSnapshot() !== null,
+    ready: () => authoritativeReady(),
     authoritative: (lotId) => {
-      const snapshot = authoritativeSnapshot();
-      return snapshot === null ? null : (snapshot.get(lotId) ?? [false, 0]);
+      if (!authoritativeReady()) {
+        return null;
+      }
+      return readAuthoritative(lotId) ?? [false, 0];
     },
     displayed: (lotId) => {
-      const pending = context.commands().get(lotId);
+      const pending = readCommand(lotId);
       if (pending !== undefined && pending.awaitingRefresh !== null) {
         return pending.payload.watched;
       }
-      return context.cached()?.get(lotId)?.[0] ?? false;
+      return readCached(lotId)?.[0] ?? false;
     },
     invalidate: () => {
       const next = saturatingAddOne(revision.peek());

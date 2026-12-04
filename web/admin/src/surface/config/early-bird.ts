@@ -4,31 +4,29 @@
 
 import type { AdminJsonValue } from "@auction/contracts/dto/admin/rules";
 import { err, ok, type Result } from "@auction/web-shared/result";
+import { rustTrim } from "@auction/web-shared/text";
 
-import { trimRustWhitespace } from "../../api/session-time";
 import { MAX_JSON_SAFE_INTEGER } from "../../api/validation";
 
 /** 早鸟区块在 runtime 文档中的路径。 */
 export const ROOT = "operations.schedule.early_bird";
 
-export const TEXT_FIELDS: readonly string[] = [
+const TEXT_FIELDS: readonly string[] = [
   "operations.schedule.early_bird.timezone",
   "operations.schedule.early_bird.season_start_time",
   "operations.schedule.early_bird.open_time",
 ];
 
-export const LIST_FIELDS: readonly string[] = [
+const LIST_FIELDS: readonly string[] = [
   "operations.schedule.early_bird.worlds",
   "operations.schedule.early_bird.season_starts",
   "operations.schedule.early_bird.qualities",
 ];
 
 /** 按行输入的正整数列表。 */
-export const NUMBER_LIST_FIELDS: readonly string[] = [
-  "operations.schedule.early_bird.session_days",
-];
+const NUMBER_LIST_FIELDS: readonly string[] = ["operations.schedule.early_bird.session_days"];
 
-export const NUMBER_FIELDS: readonly string[] = [
+const NUMBER_FIELDS: readonly string[] = [
   "operations.schedule.early_bird.window_days",
   "operations.schedule.early_bird.preview_lead_minutes",
   "operations.schedule.early_bird.live_minutes",
@@ -56,7 +54,7 @@ export function defaultBlock(): Record<string, unknown> {
 }
 
 /** 读取文档中的早鸟区块；缺省时返回 `null`。 */
-export function block(document: unknown): unknown | null {
+function block(document: unknown): unknown | null {
   let current: unknown = document;
   for (const key of ["operations", "schedule", "early_bird"]) {
     if (!isJsonObject(current) || !Object.hasOwn(current, key)) {
@@ -171,7 +169,7 @@ export function ensureBlock(document: unknown): Result<Record<string, unknown>, 
 export function submittedValue(path: string, input: string): Result<AdminJsonValue, null> {
   const lines = (): string[] =>
     rustLines(input)
-      .map(trimRustWhitespace)
+      .map(rustTrim)
       .filter((line) => line !== "");
   if (TEXT_FIELDS.includes(path)) {
     return ok(input);

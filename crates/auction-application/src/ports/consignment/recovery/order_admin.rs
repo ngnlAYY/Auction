@@ -1,8 +1,7 @@
 //! Admin 订单 recheck 与 resolve 的命令、回执与写端口。
 //!
 //! resolve 的动作是闭集；其中退款类三个动作共用同一个资金写端，补寄只能开新轮。回执不含
-//! 买家、收件人、金额明细或装备 key。账本操作名 recheck / resolve 不在拍卖 `DepositOperation` 闭集内
-//! （该闭集是集成人的串行点），这里沿派发四个操作的先例自带一个只含这两项的闭集。
+//! 买家、收件人、金额明细或装备 key。账本操作名 recheck / resolve 独立于 `DepositOperation` 闭集。
 
 use auction_domain::CommandId;
 use uuid::Uuid;

@@ -30,7 +30,7 @@ const ERROR_KEYS = ["code", "message", "data", "request_id"];
 const SUCCESS_KEYS = ["code", "message", "data"];
 
 /** 重列请求：稳定命令 ID 与预期版本。 */
-export const RelistRequestSchema = strictStruct({
+const RelistRequestSchema = strictStruct({
   command_id: CommandUuidV4Schema,
   expected_version: ListingVersionSchema,
 });

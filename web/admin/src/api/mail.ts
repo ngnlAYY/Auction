@@ -22,6 +22,7 @@ import {
 } from "@auction/contracts/dto/admin/mail";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
+import { isResponseOk } from "@auction/web-shared/net/transport";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
@@ -95,7 +96,7 @@ export async function fetchMailState(
     return err(response.error);
   }
   const received = response.value;
-  if (!responseOk(received)) {
+  if (!isResponseOk(received.status)) {
     return err(await responseError(received, signal, host));
   }
   const payload = decodeAdminReceipt(
@@ -150,7 +151,7 @@ export async function fetchMailIntakes(
     return err(response.error);
   }
   const received = response.value;
-  if (!responseOk(received)) {
+  if (!isResponseOk(received.status)) {
     return err(await responseError(received, signal, host));
   }
   const parsed = received.json();
@@ -193,7 +194,7 @@ export async function fetchMailIntakeDetail(
     return err(response.error);
   }
   const received = response.value;
-  if (!responseOk(received)) {
+  if (!isResponseOk(received.status)) {
     return err(await responseError(received, signal, host));
   }
   const payload = decodeAdminReceipt(
@@ -368,8 +369,4 @@ function encodeQuery(value: string): string {
 
 function appendQuery(url: string, key: string, value: string): string {
   return value === "" ? url : `${url}&${key}=${encodeQuery(value)}`;
-}
-
-function responseOk(response: { readonly status: number }): boolean {
-  return response.status >= 200 && response.status <= 299;
 }

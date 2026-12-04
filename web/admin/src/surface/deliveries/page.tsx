@@ -4,6 +4,7 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { err, unreachable } from "@auction/web-shared/result";
 import { useRouter } from "@auction/web-shared/router";
+import { rustTrim } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { t } from "@auction/web-shared/ui/i18n";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -17,7 +18,6 @@ import {
   fetchDeliveries,
   prepareDeliveryCommandOnce,
 } from "../../api/delivery/queue";
-import { trimRustWhitespace } from "../../api/session-time";
 import { useAdminSessionHost } from "../auth/shell";
 import { AdminPager, useAdminPage, useAdminPagination } from "../pagination";
 import { PendingCommandsContext, setIfAlive } from "../pending";
@@ -70,7 +70,7 @@ export function page(): JSX.Element {
   });
   const openLookup = (event: SubmitEvent): void => {
     event.preventDefault();
-    const target = trimRustWhitespace(lookup());
+    const target = rustTrim(lookup());
     if (!validUuid(target)) {
       lookupInvalid.set(true);
       return;

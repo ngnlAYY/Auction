@@ -1,4 +1,4 @@
-//! 组合已有只读 API，完整求出一个世界当前公开目录与账号标记的交集。
+// 组合已有只读 API，完整求出一个世界当前公开目录与账号标记的交集。
 
 import type { CurrentAuctionItemResponse } from "@auction/contracts/dto/public/catalog/auction";
 import { MAX_PUBLIC_PAGE_SIZE } from "@auction/contracts/dto/public/pagination";

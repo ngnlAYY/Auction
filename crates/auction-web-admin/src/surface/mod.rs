@@ -49,8 +49,7 @@ use unic_langid::langid;
 
 pub(crate) use command::run_admin_feedback_action;
 pub(crate) use presentation::{
-    AdminActionFeedback, admin_api_error_message, admin_world_label, format_admin_time,
-    lot_status_label,
+    AdminActionFeedback, admin_api_error_message, admin_world_label, lot_status_label,
 };
 use router::Route;
 

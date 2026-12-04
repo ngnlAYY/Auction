@@ -197,7 +197,10 @@
 /* 手机工作区：重排表外表单和动作；业务表由各自的窄屏卡片规则重排，行顺序保持原样。 */
 @media screen and (max-width: 48rem) {
   .admin-login-card {
+    inline-size: 100%;
     margin-block: var(--space-5);
+    margin-inline: auto;
+    padding-inline: var(--space-3);
   }
 
   .admin-panel__actions {
@@ -333,10 +336,6 @@
     inline-size: 100%;
   }
 
-  .admin-dashboard-heading__actions .admin-poll-control {
-    justify-content: space-between;
-  }
-
   .admin-shell__nav {
     gap: var(--space-2);
   }
@@ -380,12 +379,6 @@
     min-inline-size: 0;
     inline-size: 100%;
   }
-
-  .admin-login-card {
-    inline-size: 100%;
-    margin-inline: auto;
-    padding-inline: var(--space-3);
-  }
 }
 /* 整个标签承接触控点击，不放大原生复选框本身；仍保留桌面紧凑的只读文字。 */
 @media screen and (max-width: 48rem), screen and (pointer: coarse) {
@@ -427,6 +420,7 @@
 /* ===== 控制台外壳内的 Admin 专属规则 ===== */
 @media screen and (max-width: 48rem) {
   .admin-dashboard-heading {
+    align-items: stretch;
     gap: var(--space-1) var(--space-2);
     padding: 0.5rem 0.625rem;
   }
@@ -434,22 +428,17 @@
   .admin-dashboard-heading h1 {
     font-size: 1.125rem;
   }
-}
 
-@media screen and (max-width: 48rem) {
   .admin-delivery-filter {
     grid-template-columns: 1fr;
-    align-items: stretch;
   }
 
   .admin-delivery-search {
     grid-template-columns: 1fr;
     align-items: stretch;
   }
-}
 
-/* 结算退件筛选在窄屏逐项占满一行，避免下拉框在右缘被裁切。 */
-@media screen and (max-width: 48rem) {
+  /* 结算退件筛选在窄屏逐项占满一行，避免下拉框在右缘被裁切。 */
   .admin-settlement-returns__filters {
     flex-direction: column;
     align-items: stretch;
@@ -459,22 +448,13 @@
     inline-size: 100%;
     min-inline-size: 0;
   }
-}
 
-/* 手机端把总览动作收成整行，避免自动刷新下拉与写操作按钮在右缘被裁切。 */
-@media screen and (max-width: 48rem) {
-  .admin-dashboard-heading {
-    align-items: stretch;
-  }
-
-  .admin-dashboard-heading__actions {
-    inline-size: 100%;
-  }
-
+  /* 手机端把总览动作收成整行，避免自动刷新下拉与写操作按钮在右缘被裁切。 */
   .admin-dashboard-heading__actions .admin-poll-control {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
+    justify-content: space-between;
   }
 
   .admin-dashboard-heading__actions select,
@@ -703,33 +683,28 @@
   }
 }
 
-/* 窄屏已配齐 data-label 的寄售、结算退件与恢复表改为双列卡片，并在所有卡片化表上解除单行截断。 */
+/* 窄屏已配齐 data-label 的寄售与结算退件表改为双列卡片，并在所有卡片化表上解除单行截断。 */
 @media screen and (max-width: 48rem) {
   .admin-consignment-list__table,
-  .admin-settlement-returns__table,
-  .admin-recovery-table {
+  .admin-settlement-returns__table {
     display: block;
   }
 
   .admin-consignment-list__table colgroup,
   .admin-consignment-list__table thead,
   .admin-settlement-returns__table colgroup,
-  .admin-settlement-returns__table thead,
-  .admin-recovery-table colgroup,
-  .admin-recovery-table thead {
+  .admin-settlement-returns__table thead {
     display: none;
   }
 
   .admin-consignment-list__table tbody,
-  .admin-settlement-returns__table tbody,
-  .admin-recovery-table tbody {
+  .admin-settlement-returns__table tbody {
     display: grid;
     gap: var(--space-3);
   }
 
   .admin-consignment-list__table tr,
-  .admin-settlement-returns__table tr,
-  .admin-recovery-table tr {
+  .admin-settlement-returns__table tr {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-2) var(--space-3);
@@ -740,8 +715,7 @@
   }
 
   .admin-consignment-list__table td,
-  .admin-settlement-returns__table td,
-  .admin-recovery-table td {
+  .admin-settlement-returns__table td {
     display: block;
     min-inline-size: 0;
     padding: 0;
@@ -749,8 +723,7 @@
   }
 
   .admin-consignment-list__table td::before,
-  .admin-settlement-returns__table td::before,
-  .admin-recovery-table td::before {
+  .admin-settlement-returns__table td::before {
     display: block;
     margin-block-end: 0.1rem;
     color: var(--color-text-muted);
@@ -759,8 +732,7 @@
   }
 
   .admin-consignment-list__table td:last-child,
-  .admin-settlement-returns__table td:last-child,
-  .admin-recovery-table td:last-child {
+  .admin-settlement-returns__table td:last-child {
     grid-column: 1 / -1;
     padding-block-start: var(--space-2);
     border-block-start: var(--border-width) solid var(--color-border-subtle);
@@ -773,8 +745,7 @@
       .admin-audit-table,
       .admin-credentials-table,
       .admin-consignment-list__table,
-      .admin-settlement-returns__table,
-      .admin-recovery-table
+      .admin-settlement-returns__table
     )
     > tbody
     > tr

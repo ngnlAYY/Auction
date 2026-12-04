@@ -7,7 +7,7 @@ import type {
   PublicCompensationRoundResponse,
 } from "@auction/contracts/dto/public/catalog/compensation";
 import { MAX_PUBLIC_PAGE_SIZE } from "@auction/contracts/dto/public/pagination";
-import { transportErrorCode } from "@auction/web-shared/net/transport";
+import { isResponseOk, transportErrorCode } from "@auction/web-shared/net/transport";
 import { err, type Result } from "@auction/web-shared/result";
 import { sendGet } from "./clock";
 import { decodeErrorCode } from "./decoder";
@@ -42,7 +42,7 @@ export async function fetchCompensationPool(
     return err("network_error");
   }
   const response = sent.value;
-  if (!responseOk(response)) {
+  if (!isResponseOk(response.status)) {
     return err(decodeErrorCode(response));
   }
   return decodeCompensationPool(response);
@@ -68,12 +68,8 @@ export async function fetchCompensationLots(
     return err("network_error");
   }
   const response = sent.value;
-  if (!responseOk(response)) {
+  if (!isResponseOk(response.status)) {
     return err(decodeErrorCode(response));
   }
   return decodeCompensationLots(response);
-}
-
-function responseOk(response: { readonly status: number }): boolean {
-  return response.status >= 200 && response.status < 300;
 }

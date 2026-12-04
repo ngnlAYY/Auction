@@ -9,6 +9,7 @@ import type {
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import type { TaskScope } from "@auction/web-shared/reactive/tasks";
 import { err, type Result } from "@auction/web-shared/result";
+import { rustTrim } from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Match, Show, Switch, untrack } from "solid-js";
@@ -16,7 +17,6 @@ import { For, Match, Show, Switch, untrack } from "solid-js";
 import { previewDeliverySentProof, validDeliveryReason } from "../../../api/delivery";
 import { type AdminApiFailure, adminApiFailureClient } from "../../../api/failure";
 import type { AdminSessionHost } from "../../../api/session";
-import { trimRustWhitespace } from "../../../api/session-time";
 import { adminApiErrorMessage } from "../../presentation";
 import {
   type AcceptedResponsibilities,
@@ -67,7 +67,7 @@ export function runPreview(
   const request: SentProofRequest = {
     deliveryId: detail.delivery.id,
     fencingVersion: detail.delivery.fencing_version,
-    evidenceReference: trimRustWhitespace(current.evidenceReference),
+    evidenceReference: rustTrim(current.evidenceReference),
     evidence: built.value,
   };
   const pending = sentProofReviewBegin(review.peek());
@@ -124,7 +124,7 @@ export function submitProof(
   const current = draft.peek();
   if (
     !reviewedSentProofCanConfirm(proof, deliveryId, fencingVersion) ||
-    !validDeliveryReason(trimRustWhitespace(current.reason))
+    !validDeliveryReason(rustTrim(current.reason))
   ) {
     return;
   }

@@ -10,15 +10,10 @@ import { t, useLocaleSession } from "./session";
 export {
   DEFAULT_ADMIN_LOCALE,
   DEFAULT_PUBLIC_LOCALE,
-  initialLanguage,
   LANGUAGE_STORAGE_KEY,
   type LocaleCatalog,
   type LocaleCode,
-  type LocaleSource,
-  parseSupported,
   SUPPORTED_LOCALES,
-  type SupportedLocale,
-  storedLanguage,
 } from "./catalog";
 export { buildBundle } from "./resource";
 export {
@@ -27,12 +22,10 @@ export {
   type LocaleError,
   type LocaleSession,
   LocaleSessionContext,
-  syncDocumentLanguage,
   t,
   translationFailed,
   useLocaleEffects,
   useLocaleSession,
-  withoutFluentIsolation,
 } from "./session";
 export { formatLocalizedTimeForLanguage } from "./time";
 

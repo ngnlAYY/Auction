@@ -1,7 +1,7 @@
 // 恢复确认理由的端口校验与本地化提示。
 
 import { err, ok, type Result, unreachable } from "@auction/web-shared/result";
-import { utf8ByteLength } from "@auction/web-shared/text";
+import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
 
 // 恢复确认应用端口检查 trim 后将要提交的理由，内部换行是合法输入。
@@ -41,35 +41,4 @@ export function validateRecoveryReason(
     return err("too_long");
   }
   return ok(trimmed);
-}
-
-/** Rust `str::trim` 的空白集合；JS `trim` 会额外去掉 U+FEFF。 */
-function rustTrim(value: string): string {
-  const characters = Array.from(value);
-  let start = 0;
-  while (start < characters.length && isRustWhitespace(characters[start] ?? "")) {
-    start += 1;
-  }
-  let end = characters.length;
-  while (end > start && isRustWhitespace(characters[end - 1] ?? "")) {
-    end -= 1;
-  }
-  return characters.slice(start, end).join("");
-}
-
-function isRustWhitespace(character: string): boolean {
-  const code = character.codePointAt(0) ?? 0;
-  return (
-    (code >= 0x09 && code <= 0x0d) ||
-    code === 0x20 ||
-    code === 0x85 ||
-    code === 0xa0 ||
-    code === 0x1680 ||
-    (code >= 0x2000 && code <= 0x200a) ||
-    code === 0x2028 ||
-    code === 0x2029 ||
-    code === 0x202f ||
-    code === 0x205f ||
-    code === 0x3000
-  );
 }

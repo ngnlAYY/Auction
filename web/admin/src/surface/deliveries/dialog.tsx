@@ -14,12 +14,12 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { unreachable } from "@auction/web-shared/result";
+import { rustTrim } from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, For, Match, Show, Switch } from "solid-js";
 
 import { fetchDeliveryDetail } from "../../api/delivery";
-import { trimRustWhitespace } from "../../api/session-time";
 import { useAdminSessionHost } from "../auth/shell";
 import {
   availability,
@@ -306,7 +306,7 @@ function ReconcileForm(props: ReconcileFormProps): JSX.Element {
     if (action === null || props.busy) {
       return;
     }
-    const external = trimRustWhitespace(props.draft.externalReference);
+    const external = rustTrim(props.draft.externalReference);
     const failure = props.draft.failureCode;
     if (
       (action === "reconcile_succeeded" && external === "") ||

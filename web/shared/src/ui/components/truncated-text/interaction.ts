@@ -2,22 +2,22 @@
 
 import { focusClosestControl } from "../../../platform/a11y";
 import { sleep } from "../../../platform/timer";
-import type { Cell } from "../../../reactive/cell";
+import type { Cell, MutableState } from "../../../reactive/cell";
 import type { TaskScope } from "../../../reactive/tasks";
 import type { TooltipPosition } from ".";
 import { hideTooltip } from "./tooltip";
 
-/** 浮层显示条件与关闭竞态所需的信号。 */
+/** 浮层显示条件与关闭竞态所需的状态。 */
 export interface TooltipInteractionState {
   readonly position: Cell<TooltipPosition | null>;
-  readonly focused: Cell<boolean>;
-  readonly hovered: Cell<boolean>;
-  readonly popupHovered: Cell<boolean>;
-  readonly popupFocused: Cell<boolean>;
-  readonly pinned: Cell<boolean>;
-  readonly dismissed: Cell<boolean>;
-  readonly closeRevision: Cell<number>;
-  readonly portal: Cell<HTMLElement | null>;
+  readonly focused: MutableState<boolean>;
+  readonly hovered: MutableState<boolean>;
+  readonly popupHovered: MutableState<boolean>;
+  readonly popupFocused: MutableState<boolean>;
+  readonly pinned: MutableState<boolean>;
+  readonly dismissed: MutableState<boolean>;
+  readonly closeRevision: MutableState<number>;
+  readonly portal: MutableState<HTMLElement | null>;
 }
 
 /** 带有显式关闭与延迟关闭能力的浮层交互状态。 */

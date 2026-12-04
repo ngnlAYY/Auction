@@ -6,7 +6,7 @@ import type {
   AuctionSummaryV2Response,
 } from "@auction/contracts/dto/public/catalog/auction";
 import { createCell } from "@auction/web-shared/reactive/cell";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, type Result } from "@auction/web-shared/result";
 import { Link } from "@auction/web-shared/router";
@@ -85,7 +85,7 @@ export function useAuctionHistory(requested: Accessor<HistoryRequest | null>) {
     },
   );
   // 查询变化时旧快照不能参与列表展示或页码纠偏，同查询后台刷新仍保留旧值。
-  const currentResult = createValueMemo(
+  const currentResult = createRefMemo(
     (): Result<AuctionListResponse<AuctionSummaryV2Response>, string> | null => {
       const loaded = auctions();
       const request = requested();
@@ -146,7 +146,7 @@ export function AuctionList(): JSX.Element {
     bounds.blocked("page") ? null : ([worldFilter(), "settled", pageNumber(), pageSize()] as const),
   );
   const { currentResult, retry } = useAuctionHistory(requested);
-  const currentPage = createValueMemo(() => {
+  const currentPage = createRefMemo(() => {
     const result = currentResult();
     if (result === null || !result.ok) {
       return null;
@@ -248,7 +248,7 @@ export function AuctionHistoryPage(props: {
 }
 
 /** 历史场次表；行内容全部来自 v2 摘要，论坛地址为可选列。 */
-export function AuctionHistoryTable(props: {
+function AuctionHistoryTable(props: {
   readonly rows: readonly AuctionSummaryV2Response[];
   readonly world: string | null;
 }): JSX.Element {
@@ -279,80 +279,73 @@ export function AuctionHistoryTable(props: {
           </tr>
         </thead>
         <tbody>
-          <For each={props.rows} keyed={false}>
+          <For each={props.rows} keyed={(row) => row.id}>
             {(row) => {
-              const display = createValueMemo(() => {
-                const auction = row();
-                return {
-                  auction,
-                  forumThreadUrl: auction.forum_thread_url,
-                  ended:
-                    auction.settled_at ??
-                    auction.effective_end_at ??
-                    auction.opened_at ??
-                    auction.scheduled_open_at,
-                  lotsHref: historicalLotsHref(auction.id, auction.world_id),
-                  // 出价记录与履约进度都是跨世界页；行内入口继承当前地址栏的世界范围，不替用户改范围。
-                  bidLogHref: historicalBidLogHref(auction.id, props.world),
-                  // 只有已结算场次有履约进度；进行中的场次不给入口。
-                  fulfillmentHref:
-                    auction.status === "settled"
-                      ? historicalFulfillmentHref(auction.id, props.world)
-                      : null,
-                  statusClass: auctionStatusClass(auction.status),
-                  statusLabel: historicalAuctionStatusLabel(auction.status),
-                };
-              });
+              const forumThreadUrl = () => row().forum_thread_url;
+              const ended = () =>
+                row().settled_at ??
+                row().effective_end_at ??
+                row().opened_at ??
+                row().scheduled_open_at;
+              const lotsHref = createValueMemo(() => historicalLotsHref(row().id, row().world_id));
+              // 出价记录与履约进度都是跨世界页；行内入口继承当前地址栏的世界范围，不替用户改范围。
+              const bidLogHref = createValueMemo(() => historicalBidLogHref(row().id, props.world));
+              // 只有已结算场次有履约进度；进行中的场次不给入口。
+              const fulfillmentHref = createValueMemo(() =>
+                row().status === "settled"
+                  ? historicalFulfillmentHref(row().id, props.world)
+                  : null,
+              );
+              const statusClass = createValueMemo(() => auctionStatusClass(row().status));
+              const statusLabel = createValueMemo(() => historicalAuctionStatusLabel(row().status));
               return (
                 <tr>
                   <td class="public-auction-rounds__round" data-label={t("auction-history-number")}>
-                    {`#${display().auction.sequence}`}
+                    {`#${row().sequence}`}
                     <span
                       class={[
                         "public-auction-rounds__status",
-                        `public-auction-rounds__status--${display().statusClass}`,
+                        `public-auction-rounds__status--${statusClass()}`,
                       ]}
                     >
-                      {display().statusLabel}
+                      {statusLabel()}
                     </span>
                   </td>
-                  <td data-label={t("auction-history-world")}>
-                    {worldLabel(display().auction.world_id)}
-                  </td>
+                  <td data-label={t("auction-history-world")}>{worldLabel(row().world_id)}</td>
                   <td data-label={t("auction-history-ended")}>
-                    <Time value={display().ended} />
+                    <Time value={ended()} />
                   </td>
                   <td class="public-auction-rounds__number" data-label={t("auction-history-lots")}>
-                    {display().auction.lot_count}
+                    {row().lot_count}
                   </td>
                   <td class="public-auction-rounds__number" data-label={t("auction-history-sold")}>
-                    {display().auction.sold_count}
+                    {row().sold_count}
                   </td>
                   <td
                     class="public-auction-rounds__number"
                     data-label={t("auction-history-unsold")}
                   >
-                    {display().auction.unsold_count}
+                    {row().unsold_count}
                   </td>
                   <td
                     class="public-auction-rounds__total public-auction-rounds__number"
                     data-label={t("auction-history-total")}
                   >
-                    {formatCreditAmount(display().auction.sold_amount)}
+                    {formatCreditAmount(row().sold_amount)}
                   </td>
                   <td
                     class="public-auction-rounds__links-cell"
                     data-label={t("auction-history-links")}
                   >
                     <div class="public-auction-rounds__links">
-                      <Link href={display().lotsHref}>{t("auction-history-link-lots")}</Link>
-                      <Link href={display().bidLogHref}>{t("auction-history-link-bidlog")}</Link>
-                      <Show when={display().fulfillmentHref}>
+                      <Link href={lotsHref()}>{t("auction-history-link-lots")}</Link>
+                      <Link href={bidLogHref()}>{t("auction-history-link-bidlog")}</Link>
+                      <Show when={fulfillmentHref()}>
                         {(href) => (
                           <Link href={href()}>{t("auction-history-link-fulfillment")}</Link>
                         )}
                       </Show>
-                      <Show when={display().forumThreadUrl}>
+                      <Show when={forumThreadUrl()}>
                         {(url) => (
                           <a href={url()} target="_blank" rel="noopener noreferrer">
                             {t("auction-history-link-forum")}

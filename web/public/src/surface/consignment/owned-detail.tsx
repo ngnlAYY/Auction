@@ -6,6 +6,7 @@ import type {
   OwnedListingV2,
 } from "@auction/contracts/dto/public/consignment/listing-v2";
 import { createCell } from "@auction/web-shared/reactive/cell";
+import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { Link, type RoutePageProps, useRouter } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
@@ -330,57 +331,61 @@ function SellerActions(props: {
         </Show>
       </div>
       <Show when={draft()}>
-        {(current) => (
-          <Dialog
-            title={t(
-              current().action === "withdraw"
-                ? "consignment-withdraw-confirm"
-                : "consignment-reprice",
-            )}
-            closeLabel={t("dialog-cancel")}
-            onClose={() => draft.set(null)}
-          >
-            <form
-              class="public-consignment-account__form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                submit();
-              }}
+        {(current) => {
+          const parsedPrice = createValueMemo(() => listingPrice(price()));
+          return (
+            <Dialog
+              title={t(
+                current().action === "withdraw"
+                  ? "consignment-withdraw-confirm"
+                  : "consignment-reprice",
+              )}
+              closeLabel={t("dialog-cancel")}
+              onClose={() => draft.set(null)}
             >
-              <Show when={current().action === "reprice"}>
-                <label>
-                  {t("consignment-price")}
-                  <input
-                    inputmode="numeric"
-                    value={price()}
-                    onInput={(event) => price.set(event.currentTarget.value)}
-                  />
-                </label>
-                <Show when={listingPrice(price()) === null}>
-                  <p role="alert">{t("consignment-invalid-price")}</p>
-                </Show>
-                <Show when={listingPrice(price())}>
-                  {(value) => (
-                    <p class="public-consignment-account__price-hint" role="status">
-                      {`= ${formatCreditAmount(value())} (${t("price-exact", { amount: formatCreditAmountFull(value()) })})`}
-                    </p>
-                  )}
-                </Show>
-              </Show>
-              <button
-                type="submit"
-                disabled={
-                  props.disabled ||
-                  (current().action === "reprice" && listingPrice(price()) === null)
-                }
+              <form
+                class="public-consignment-account__form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  submit();
+                }}
               >
-                {t(
-                  current().action === "withdraw" ? "consignment-withdraw" : "consignment-reprice",
-                )}
-              </button>
-            </form>
-          </Dialog>
-        )}
+                <Show when={current().action === "reprice"}>
+                  <label>
+                    {t("consignment-price")}
+                    <input
+                      inputmode="numeric"
+                      value={price()}
+                      onInput={(event) => price.set(event.currentTarget.value)}
+                    />
+                  </label>
+                  <Show when={parsedPrice() === null}>
+                    <p role="alert">{t("consignment-invalid-price")}</p>
+                  </Show>
+                  <Show when={parsedPrice()}>
+                    {(value) => (
+                      <p class="public-consignment-account__price-hint" role="status">
+                        {`= ${formatCreditAmount(value())} (${t("price-exact", { amount: formatCreditAmountFull(value()) })})`}
+                      </p>
+                    )}
+                  </Show>
+                </Show>
+                <button
+                  type="submit"
+                  disabled={
+                    props.disabled || (current().action === "reprice" && parsedPrice() === null)
+                  }
+                >
+                  {t(
+                    current().action === "withdraw"
+                      ? "consignment-withdraw"
+                      : "consignment-reprice",
+                  )}
+                </button>
+              </form>
+            </Dialog>
+          );
+        }}
       </Show>
     </>
   );

@@ -3,8 +3,13 @@
 
 import type { AdminMailTemplateDto } from "@auction/contracts/dto/admin/mail-templates";
 import type { Cell } from "@auction/web-shared/reactive/cell";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
+import {
+  createKeyedMapReader,
+  createKeyedSetReader,
+  createKeySelector,
+} from "@auction/web-shared/reactive/selector";
 import { err, type Result } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -17,7 +22,7 @@ import { PendingCommandsContext } from "../pending";
 import { PendingCommandPanel } from "../pending/panel";
 import { createCommandReload } from "../pending/sources";
 import { adminApiErrorMessage } from "../presentation";
-import { MailTemplateEditor } from "./mail-template-editor";
+import { MailTemplateEditor, MailTemplateReadersContext } from "./mail-template-editor";
 import { templateLabel } from "./mail-template-labels";
 import { type TemplateListRead, useTemplateEditState } from "./mail-template-state";
 
@@ -48,8 +53,8 @@ export function MailTemplateCard(): JSX.Element {
     },
   );
   const state = useTemplateEditState(host, snapshot, refresh);
-  const current = createValueMemo(() => snapshot());
-  const templates = createValueMemo<readonly AdminMailTemplateDto[] | null>(() => {
+  const current = createRefMemo(() => snapshot());
+  const templates = createRefMemo<readonly AdminMailTemplateDto[] | null>(() => {
     const loaded = current();
     return loaded?.[1].ok ? loaded[1].value : null;
   });
@@ -57,47 +62,67 @@ export function MailTemplateCard(): JSX.Element {
     const loaded = current();
     return loaded !== undefined && !loaded[1].ok ? loaded[1].error : null;
   });
+  const readers = {
+    readDraft: createKeyedMapReader(
+      state.drafts,
+      (left, right) =>
+        left === right ||
+        (left !== undefined &&
+          right !== undefined &&
+          left.revision === right.revision &&
+          left.body === right.body),
+    ),
+    hasConflict: createKeyedSetReader(state.conflicts),
+    isAccepted: createKeySelector(() => state.accepted()),
+    isConfirming: createKeySelector(() => state.confirmation()?.key ?? null),
+  };
 
   return (
     <PendingCommandsContext value={state.pending}>
-      <section class="admin-mail-templates admin-panel">
-        <h2>{t("admin-runtime-section-templates")}</h2>
-        <p class="admin-panel__note">{t("admin-mail-templates-note")}</p>
-        <button class="admin-btn-secondary" type="button" onClick={() => advanceRefresh(refresh)}>
-          {t("admin-mail-templates-refresh")}
-        </button>
-        <PendingCommandPanel owner={state.pending} />
-        <div role="status">
-          <Show when={state.accepted()}>
-            {(key) => (
-              <p class="admin-shell__banner">
-                {templateLabel(key())} · {t("admin-mail-template-done")}
-              </p>
-            )}
-          </Show>
-        </div>
-        <Show
-          when={current()}
-          fallback={
-            <AsyncState kind="loading" title={t("admin-mail-templates-loading")} detail="" />
-          }
-        >
+      <MailTemplateReadersContext value={readers}>
+        <section class="admin-mail-templates admin-panel">
+          <h2>{t("admin-runtime-section-templates")}</h2>
+          <p class="admin-panel__note">{t("admin-mail-templates-note")}</p>
+          <button class="admin-btn-secondary" type="button" onClick={() => advanceRefresh(refresh)}>
+            {t("admin-mail-templates-refresh")}
+          </button>
+          <PendingCommandPanel owner={state.pending} />
+          <div role="status">
+            <Show when={state.accepted()}>
+              {(key) => (
+                <p class="admin-shell__banner">
+                  {templateLabel(key())} · {t("admin-mail-template-done")}
+                </p>
+              )}
+            </Show>
+          </div>
           <Show
-            when={templates()}
+            when={current()}
             fallback={
-              <AsyncState kind="error" title={adminApiErrorMessage(errorCode() ?? "")} detail="" />
+              <AsyncState kind="loading" title={t("admin-mail-templates-loading")} detail="" />
             }
           >
-            {(items) => (
-              <div class="admin-mail-templates__list">
-                <For each={items()} keyed={(template) => template.key}>
-                  {(template) => <MailTemplateEditor template={template()} state={state} />}
-                </For>
-              </div>
-            )}
+            <Show
+              when={templates()}
+              fallback={
+                <AsyncState
+                  kind="error"
+                  title={adminApiErrorMessage(errorCode() ?? "")}
+                  detail=""
+                />
+              }
+            >
+              {(items) => (
+                <div class="admin-mail-templates__list">
+                  <For each={items()} keyed={(template) => template.key}>
+                    {(template) => <MailTemplateEditor template={template()} state={state} />}
+                  </For>
+                </div>
+              )}
+            </Show>
           </Show>
-        </Show>
-      </section>
+        </section>
+      </MailTemplateReadersContext>
     </PendingCommandsContext>
   );
 }

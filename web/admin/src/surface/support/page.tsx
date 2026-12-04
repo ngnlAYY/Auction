@@ -8,6 +8,7 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, type Result } from "@auction/web-shared/result";
+import { rustTrim } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -18,7 +19,6 @@ import {
   MAX_PLAYER_SUPPORT_USER_BYTES,
   playerSupportUserTooLong,
 } from "../../api/delivery";
-import { trimRustWhitespace } from "../../api/session-time";
 import { useAdminSessionHost } from "../auth/shell";
 import { adminApiErrorMessage } from "../presentation";
 import { type SupportQuery, supportQueryValid, useSupportQueryState } from "../query/support";
@@ -65,8 +65,8 @@ export function page(): JSX.Element {
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
     const next: SupportQuery = {
-      user: trimRustWhitespace(userInput.peek()),
-      reference: trimRustWhitespace(referenceInput.peek()),
+      user: rustTrim(userInput.peek()),
+      reference: rustTrim(referenceInput.peek()),
     };
     const userTooLong = playerSupportUserTooLong(next.user);
     invalidUser.set(userTooLong);
@@ -139,7 +139,7 @@ export function page(): JSX.Element {
           value={userInput()}
           onInput={(event) => {
             const value = event.currentTarget.value;
-            if (invalidUser.peek() && !playerSupportUserTooLong(trimRustWhitespace(value))) {
+            if (invalidUser.peek() && !playerSupportUserTooLong(rustTrim(value))) {
               invalidUser.set(false);
             }
             userInput.set(value);

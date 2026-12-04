@@ -1,4 +1,4 @@
-//! 非敏感装备标记缓存；按稳定用户和拍卖 UUID 隔离，不保存凭据、装备链接或代理上限。
+// 非敏感装备标记缓存；按稳定用户和拍卖 UUID 隔离，不保存凭据、装备链接或代理上限。
 
 import type { PublicLotWatchesResponse } from "@auction/contracts/dto/public/watch";
 import { PublicLotWatchesResponseSchema } from "@auction/contracts/dto/public/watch";

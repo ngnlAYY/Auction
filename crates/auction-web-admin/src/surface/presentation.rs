@@ -1,22 +1,13 @@
 //! 管理端跨页面展示辅助组件。
 
-use auction_web_shared::current_language;
-use auction_web_shared::{
-    BaseErrorKind, base_api_error_message, i18n::format_localized_time_for_language, t,
-};
+use auction_web_shared::{BaseErrorKind, base_api_error_message, t};
 use dioxus::prelude::Memo;
 #[cfg(target_arch = "wasm32")]
 use dioxus::prelude::{ReadableExt, use_drop, use_effect, use_hook};
 
-/// 直接订阅当前 I18n 语言，避免 `<html lang>` 的同步 effect 使时间文案滞后一轮。
-/// 时区固定为 Asia/Shanghai，格式及非法时间回退由共享层拥有。
-pub fn format_admin_time(value: &str) -> String {
-    format_localized_time_for_language(value, &current_language().to_string())
-}
-
 /// 业务世界的当前语言展示名，全站列表、筛选项、表单选项与仪表盘的唯一来源；
 /// 页面不得另建世界名译文键，未知值按原文显示。
-pub fn admin_world_label(world_id: &str) -> String {
+pub(crate) fn admin_world_label(world_id: &str) -> String {
     match world_id {
         "main" => t!("admin-runtime-world-main"),
         "isekai" => t!("admin-runtime-world-isekai"),
@@ -25,7 +16,7 @@ pub fn admin_world_label(world_id: &str) -> String {
 }
 
 /// 拍品状态的当前语言展示名；拍品列表与玩家支持共用，未知值按原文显示。
-pub fn lot_status_label(status: &str) -> String {
+pub(crate) fn lot_status_label(status: &str) -> String {
     match status {
         "pending" => t!("admin-lots-status-pending"),
         "live" => t!("admin-lots-status-live"),
@@ -36,11 +27,11 @@ pub fn lot_status_label(status: &str) -> String {
     }
 }
 
-/// 将 Admin API 的稳定错误码映射为当前语言的可操作提示（对应旧版 `errorKey(error)`）。
+/// 将 Admin API 的稳定错误码映射为当前语言的可操作提示。
 /// 底层 HTTP 正文、数据库错误和浏览器异常不直接展示，服务端自然语言不作为跨语言契约。
 /// 分类顺序：先匹配 Admin 业务码（含被基础层归入 Unauthenticated 的 `invalid_credentials`），
 /// 未命中再走共享基础层 [`base_api_error_message`] 的通用码 / `http_*` 兜底，最后落到通用兜底译文。
-pub fn admin_api_error_message(code: &str) -> String {
+pub(crate) fn admin_api_error_message(code: &str) -> String {
     let code = crate::api::AdminApiFailure::display_code(code);
     match code {
         "admin_pagination_bounds" => return t!("admin-pagination-bounds"),
@@ -143,17 +134,17 @@ pub fn admin_api_error_message(code: &str) -> String {
 
 /// 管理动作统一反馈；成功与稳定错误码不能再压缩为一个布尔值。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AdminActionFeedback {
+pub(crate) enum AdminActionFeedback {
     Success,
     Error(String),
 }
 
 impl AdminActionFeedback {
-    pub const fn is_success(&self) -> bool {
+    pub(crate) const fn is_success(&self) -> bool {
         matches!(self, Self::Success)
     }
 
-    pub fn message(&self, success: String) -> String {
+    pub(crate) fn message(&self, success: String) -> String {
         match self {
             Self::Success => success,
             Self::Error(code) => admin_api_error_message(code),

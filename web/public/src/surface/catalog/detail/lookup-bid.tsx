@@ -19,6 +19,7 @@ import type { DetailWorld } from ".";
 import { CatalogDetailDialogContext } from ".";
 import { CatalogDetailDrawer } from "./drawer";
 import { useCatalogDetailEntry } from "./entry";
+import type { PrefetchedLookupAuction } from "./lookup";
 
 /** 带出价入口的只读查看抽屉。`row` 随详情读取实时更新；进行中的拍品先读取所在场次
  * （世界、是否开放出价、代理默认模式），读取失败时不提供入口（失败关闭）。 */
@@ -27,6 +28,7 @@ export function LookupBiddingDrawer(props: {
   readonly auctionId: string;
   readonly row: CatalogRow;
   readonly world: DetailWorld;
+  readonly initialAuction?: PrefetchedLookupAuction | null;
   readonly onClose: () => void;
 }): JSX.Element {
   const refreshGeneration = useContext(PublicRefreshGenerationContext);
@@ -44,6 +46,16 @@ export function LookupBiddingDrawer(props: {
     () => (needsAuction() ? { auctionId: props.auctionId, refresh: refreshGeneration() } : null),
     async (dependencies, context) => {
       if (dependencies === null) return null;
+      const prefetched = props.initialAuction;
+      if (
+        known === null &&
+        prefetched != null &&
+        prefetched.auctionId === dependencies.auctionId &&
+        prefetched.refreshGeneration === dependencies.refresh
+      ) {
+        if (prefetched.read.ok) known = prefetched.read.value;
+        return prefetched.read;
+      }
       const read =
         known === null || known.id !== dependencies.auctionId
           ? await fetchHistoricalAuction(dependencies.auctionId, context.signal)

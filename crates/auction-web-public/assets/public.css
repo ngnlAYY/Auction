@@ -1098,7 +1098,9 @@
 }
 
 .public-auction-page__status {
+  padding-block: var(--space-6);
   color: var(--color-text-muted);
+  text-align: center;
 }
 
 .public-auction-status {
@@ -1527,10 +1529,12 @@
   background: var(--color-surface);
 }
 
+/* 分组面板内的表格容器不是独立卡片。 */
 .public-history-group-panel > .public-history-table-wrap {
   border: 0;
   border-block-start: var(--border-width) solid var(--color-border);
   border-radius: 0;
+  box-shadow: none;
 }
 
 .public-history-view-controls {
@@ -1737,10 +1741,6 @@
 
 /* ===== 拍卖目录筛选标签 ===== */
 
-.public-auction-filter {
-  margin: 0 0 var(--space-5);
-}
-
 .public-auction-filter__label {
   align-self: center;
   color: var(--color-text-muted);
@@ -1861,16 +1861,6 @@
   color: var(--color-danger);
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
-}
-
-.public-auction-type-toolbar {
-  margin-block-end: var(--space-2);
-}
-
-.public-auction-type-toolbar > .public-auction-filter {
-  align-items: center;
-  min-inline-size: 0;
-  margin: 0;
 }
 
 /* 标签与右侧按钮共享紧凑首行高度；类型选项仍可在左侧内部换行。 */
@@ -2401,6 +2391,7 @@
 .public-account-table thead th {
   color: var(--color-text-muted);
   border-block-end: var(--border-width) solid var(--color-border);
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 
@@ -2598,14 +2589,6 @@
   color: var(--color-text);
   background-color: var(--color-surface-raised);
   font-size: var(--text-sm);
-}
-
-.public-auction-bid-log-heading,
-.public-fulfillment__heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
 }
 
 .public-auction-bid-log-round-header,
@@ -2913,10 +2896,6 @@
 /* 预览与已结算目录整表只有查看入口，单个图标居中。 */
 .public-auction-catalog__action-controls--view-only {
   grid-template-columns: minmax(0, 1fr);
-}
-
-.public-auction-catalog__actions-list {
-  max-inline-size: 100%;
 }
 
 .public-auction-catalog__leading-reason {
@@ -3464,8 +3443,10 @@
 
 /* ===== 竞价历史与价格历史弹窗（抽屉“查看全部”与“历史成交价”） ===== */
 /* 表格比出价表单宽；只放宽承载这两张历史表的面板，共享弹窗外壳不变。 */
-.ui-dialog__panel:has(> .public-catalog-history) {
-  inline-size: min(38rem, 100%);
+@supports selector(:has(*)) {
+  .ui-dialog__panel:has(> .public-catalog-history) {
+    inline-size: min(38rem, 100%);
+  }
 }
 
 .public-catalog-history__lot {
@@ -3627,14 +3608,16 @@
 }
 
 /* 抽屉打开时让开它底部的操作区：窄屏上移到操作区上方，宽屏移到抽屉左侧。 */
-body:has(.public-catalog-detail) .public-toast-region {
-  inset-block-end: calc(8.5rem + var(--safe-area-bottom));
-}
-
-@media (min-width: 56rem) {
+@supports selector(:has(*)) {
   body:has(.public-catalog-detail) .public-toast-region {
-    inset-block-end: calc(var(--space-5) + var(--safe-area-bottom));
-    inset-inline-end: calc(26.25rem + var(--space-5));
+    inset-block-end: calc(8.5rem + var(--safe-area-bottom));
+  }
+
+  @media (min-width: 56rem) {
+    body:has(.public-catalog-detail) .public-toast-region {
+      inset-block-end: calc(var(--space-5) + var(--safe-area-bottom));
+      inset-inline-end: calc(26.25rem + var(--space-5));
+    }
   }
 }
 
@@ -3688,11 +3671,6 @@ body:has(.public-catalog-detail) .public-toast-region {
   .public-toast {
     animation: none;
   }
-}
-
-.public-auction-page__status {
-  padding-block: var(--space-6);
-  text-align: center;
 }
 
 /* ===== 出价表单 ===== */
@@ -4385,10 +4363,6 @@ body:has(.public-catalog-detail) .public-toast-region {
   border-radius: var(--console-radius);
   background: var(--color-surface);
   text-align: center;
-}
-
-.public-blacklist-table-wrap {
-  overflow: hidden;
 }
 
 .public-blacklist-table {
@@ -5104,29 +5078,36 @@ body:has(.public-catalog-detail) .public-toast-region {
 
 /* 分组/等级与类型合并为一张筛选面板，减少拍卖页顶部的两段空白；负外边距抵消父级行距。
    目录未渲染（加载中或读取失败）时没有类型栏，分组栏保持完整卡片。 */
-.public-auction-live:has(.public-auction-type-toolbar) > .public-auction-group-toolbar {
-  margin-block-end: -0.625rem;
-  border-end-start-radius: 0;
-  border-end-end-radius: 0;
-  border-block-end: 0;
+@supports selector(:has(*)) {
+  .public-auction-live:has(.public-auction-type-toolbar) > .public-auction-group-toolbar {
+    margin-block-end: -0.625rem;
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+    border-block-end: 0;
+  }
 }
 
 /* 类型栏不换行：类型标签在左侧自身区域内折行，列设置按钮始终停在右端第一行。 */
 .public-auction-type-toolbar {
   flex-wrap: nowrap;
   align-items: flex-start;
+  margin-block-end: var(--space-2);
   border-start-start-radius: 0;
   border-start-end-radius: 0;
 }
 
 .public-auction-type-toolbar > .public-auction-filter {
   flex: 1 1 auto;
+  align-items: center;
+  min-inline-size: 0;
+  margin: 0;
 }
 
 .public-auction-filter {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
+  margin: 0 0 var(--space-5);
 }
 
 .public-auction-catalog {
@@ -5144,6 +5125,10 @@ body:has(.public-catalog-detail) .public-toast-region {
   border-collapse: separate;
   border-spacing: 0;
   font-size: var(--text-sm);
+}
+
+.public-auction-catalog__table > tbody > tr {
+  contain: style;
 }
 
 .public-auction-catalog__table thead th {
@@ -5228,6 +5213,7 @@ body:has(.public-catalog-detail) .public-toast-region {
   justify-content: flex-end;
   gap: var(--space-1);
   flex-wrap: nowrap;
+  max-inline-size: 100%;
 }
 
 .public-auction-catalog__actions-list > a,
@@ -5281,11 +5267,6 @@ body:has(.public-catalog-detail) .public-toast-region {
   box-shadow: var(--shadow-1);
 }
 
-/* 分组面板内的表格容器不是独立卡片。 */
-.public-history-group-panel > .public-history-table-wrap {
-  box-shadow: none;
-}
-
 /* 黑名单表原先没有容器外观，补成与其他列表相同的卡片；末行不再与卡片下边框叠线。 */
 .public-blacklist-table-wrap {
   overflow: hidden;
@@ -5297,7 +5278,7 @@ body:has(.public-catalog-detail) .public-toast-region {
   border-block-end: 0;
 }
 
-/* 表头底色带：用于全部独立卡片与弹窗内的表格；账户卡片内的嵌套表格保留下划线表头，只对齐字号。 */
+/* 表头底色带：用于全部独立卡片与弹窗内的表格；账户卡片内的嵌套表格沿用自身下划线表头与字号。 */
 :is(
   .public-history-table,
   .public-auction-bid-log-table,
@@ -5312,10 +5293,6 @@ body:has(.public-catalog-detail) .public-toast-region {
   background: var(--color-surface-raised);
   font-size: var(--text-xs);
   font-weight: 600;
-}
-
-.public-account-table thead th {
-  font-size: var(--text-xs);
 }
 
 /* 公开端数据表的时间戳统一使用次要色与等宽数字，突出装备、玩家与金额主信息。 */
@@ -5378,6 +5355,10 @@ body:has(.public-catalog-detail) .public-toast-region {
 
 .public-auction-bid-log-heading,
 .public-fulfillment__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
   margin-block-end: 0.625rem;
   border-start-start-radius: 0;
   border-start-end-radius: 0;

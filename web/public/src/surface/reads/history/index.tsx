@@ -5,7 +5,7 @@
 
 import type { PublicPriceHistoryListResponse } from "@auction/contracts/dto/public/catalog/history";
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import type { Result } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
@@ -97,7 +97,7 @@ export function History(): JSX.Element {
     } satisfies HistorySnapshot;
   });
   // Resource 会保留旧结果；重置或切换查询后不能把前一次装备列表装配到当前搜索条件。
-  const historyResult = createValueMemo(() => {
+  const historyResult = createRefMemo(() => {
     const snapshot = history();
     if (snapshot === null || snapshot === undefined) {
       return undefined;
@@ -110,14 +110,14 @@ export function History(): JSX.Element {
     const result = historyResult();
     return result !== undefined && !result.ok;
   });
-  const loadedPage = createValueMemo(() =>
+  const loadedPage = createRefMemo(() =>
     historyPageOf(historyResult(), appliedQuery().page, pageSize()),
   );
   // 查询身份同时隔离子分组的折叠状态；同查询后台重读保留当前展开选择。
   const tableScopeKey = createValueMemo(
     () => `table:${historyQueryKey(appliedQuery())}:${pageSize()}`,
   );
-  const tableEntries = createValueMemo((): readonly HistoryTableEntry[] => {
+  const tableEntries = createRefMemo((): readonly HistoryTableEntry[] => {
     const page = loadedPage();
     return page === null ? [] : [{ key: tableScopeKey(), page }];
   });

@@ -8,7 +8,6 @@
 use serde::Deserialize;
 
 use crate::settings::auction::Role;
-use crate::settings::consignment::{ConsignmentActivation, consignment_activation};
 use crate::settings::errors::ConfigError;
 
 const RECEIPT_SCHEMA: &str = "auction-web-stack-receipt/1";
@@ -169,20 +168,4 @@ pub fn validate_web_stack(facts: &WebStackFacts<'_>) -> Result<(), ConfigError> 
         return Err(rejected("回执登记的程序摘要与当前程序不一致"));
     }
     Ok(())
-}
-
-/// 在四事实判定之后追加回执校验；`enabled=false` 时不读回执、不报错。
-/// 与装配根的激活门保持同一例外：`preview && debug` 的本地调试预览不要求回执。
-pub fn consignment_activation_with_web_stack(
-    enabled: bool,
-    complete: bool,
-    preview: bool,
-    debug: bool,
-    web_stack: &WebStackFacts<'_>,
-) -> Result<ConsignmentActivation, ConfigError> {
-    let activation = consignment_activation(enabled, complete, preview, debug)?;
-    if activation == ConsignmentActivation::Enabled && !(preview && debug) {
-        validate_web_stack(web_stack)?;
-    }
-    Ok(activation)
 }

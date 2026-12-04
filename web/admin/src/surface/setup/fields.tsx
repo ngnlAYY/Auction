@@ -27,6 +27,19 @@ import {
 } from "./draft";
 import { issue, type SetupIssue } from "./validation";
 
+const issueReaders = new WeakMap<
+  Cell<readonly SetupIssue[]>,
+  (field: SetupField) => string | undefined
+>();
+
+/** 把 O(1) 按字段错因读取器登记到对应的 `issues` 信号上，避免在 30+ 表单控件 JSX 中重复传参。 */
+export function registerSetupIssueReader(
+  issues: Cell<readonly SetupIssue[]>,
+  reader: (field: SetupField) => string | undefined,
+): void {
+  issueReaders.set(issues, reader);
+}
+
 /** 单个 Setup 字段控件；仅在 DOM 值变化时写回，避免打断数字输入尚未提交的编辑。 */
 export function SetupInput(props: {
   readonly field: SetupField;
@@ -45,8 +58,12 @@ export function SetupInput(props: {
   const actorBlurIssue = createCell<string | null>(null);
   let inputElement: HTMLInputElement | null = null;
   let selectElement: HTMLSelectElement | null = null;
-  const submittedIssue = createValueMemo(
-    () => props.issues().find((issue) => issue.field === props.field)?.key ?? null,
+  const draftValue = createValueMemo(() => setupDraftValue(props.draft(), props.field));
+  const readIssue = issueReaders.get(props.issues);
+  const submittedIssue = createValueMemo(() =>
+    readIssue !== undefined
+      ? (readIssue(props.field) ?? null)
+      : (props.issues().find((item) => item.field === props.field)?.key ?? null),
   );
   const error = createValueMemo(() => {
     const key = submittedIssue() ?? actorBlurIssue();
@@ -91,10 +108,9 @@ export function SetupInput(props: {
   };
   createEffect(
     () => {
-      // Dioxus 把控件值当作易变属性：任何触发重渲染的状态都要重新比较 DOM 与草稿。
-      // 派生 memo 会按值去重，不能只依赖它，否则 DOM 被浏览器改写后不会纠正。
-      props.draft();
-      props.issues();
+      // 只订阅本字段自身的草稿与错误值，避免编辑单字段时触发全部 30+ 控件重同步 DOM。
+      draftValue();
+      submittedIssue();
       revealSecret();
       actorBlurIssue();
       // 译文生效后重渲染标签与帮助文本，按 Rust 行为重新比较 DOM 与草稿。
@@ -112,6 +128,13 @@ export function SetupInput(props: {
   const attachSelect = (element: HTMLSelectElement) => {
     selectElement = element;
     syncValue(element, setupDraftValue(props.draft.peek(), props.field));
+  };
+  const clearFieldIssue = () => {
+    if (props.issues.peek().length > 0) {
+      props.issues.update((currentIssues) =>
+        currentIssues.filter((item) => !setupFieldRelated(props.field, item.field)),
+      );
+    }
   };
 
   return (
@@ -155,21 +178,25 @@ export function SetupInput(props: {
               const value = event.currentTarget.value;
               const field = props.field;
               const current = props.draft.peek();
-              if (field === "admin_actor" && setupDraftValue(current, field) !== value) {
+              if (
+                field === "admin_actor" &&
+                !actorEdited.peek() &&
+                setupDraftValue(current, field) !== value
+              ) {
                 actorEdited.set(true);
               }
               const next = setupDraftSet(current, field, value);
               props.draft.set(next);
               // 输入被浏览器规范化成旧值时，也要把控件显示纠正回草稿。
               syncValue(event.currentTarget, setupDraftValue(next, field));
-              props.issues.update((currentIssues) =>
-                currentIssues.filter((submitted) => !setupFieldRelated(field, submitted.field)),
-              );
+              clearFieldIssue();
               if (field === "admin_actor") {
                 if (issue(next, field) !== null) {
                   return;
                 }
-                actorBlurIssue.set(null);
+                if (actorBlurIssue.peek() !== null) {
+                  actorBlurIssue.set(null);
+                }
               }
             }}
             onBlur={() => {
@@ -196,9 +223,7 @@ export function SetupInput(props: {
             const next = setupDraftSet(props.draft.peek(), props.field, event.currentTarget.value);
             props.draft.set(next);
             syncValue(event.currentTarget, setupDraftValue(next, props.field));
-            props.issues.update((currentIssues) =>
-              currentIssues.filter((issue) => !setupFieldRelated(props.field, issue.field)),
-            );
+            clearFieldIssue();
           }}
         >
           <For each={SETUP_FIELD_WEEKDAYS} keyed={false}>
@@ -216,9 +241,7 @@ export function SetupInput(props: {
                 return;
               }
               props.draft.update(setupDraftGenerateAdminSecret);
-              props.issues.update((currentIssues) =>
-                currentIssues.filter((issue) => !setupFieldRelated(props.field, issue.field)),
-              );
+              clearFieldIssue();
               revealSecret.set(true);
             }}
           >

@@ -23,6 +23,7 @@ use super::ConsignmentState;
 use super::input;
 use super::mapping;
 use super::response::{self, RouteResult};
+use crate::mapping::wire_code;
 use crate::middleware::method_strict;
 use crate::middleware::{boundary, response_cache};
 use crate::query::parse_public_uuid;
@@ -151,12 +152,12 @@ fn order_dto(order: &OwnedOrder) -> Result<OrderV2, ConsignmentError> {
         },
         listing_id: core.listing_id,
         equipment_id: core.equipment_id,
-        world: mapping::wire_code(core.world.as_str())?,
-        order_state: mapping::wire_code(stages.order_state.as_str())?,
-        delivery_stage: mapping::wire_code(stages.delivery.as_str())?,
-        payment_stage: mapping::wire_code(stages.payment.as_str())?,
-        payout_stage: mapping::wire_code(stages.payout.as_str())?,
-        refund_stage: mapping::wire_code(stages.refund.as_str())?,
+        world: wire_code(core.world.as_str())?,
+        order_state: wire_code(stages.order_state.as_str())?,
+        delivery_stage: wire_code(stages.delivery.as_str())?,
+        payment_stage: wire_code(stages.payment.as_str())?,
+        payout_stage: wire_code(stages.payout.as_str())?,
+        refund_stage: wire_code(stages.refund.as_str())?,
         allowed_actions: Vec::new(),
         version: i64::try_from(core.version).map_err(read_failure)?,
         price: core.price.map(|price| mapping::price(price.value())).transpose()?,

@@ -6,6 +6,7 @@ import { createCell } from "./cell";
 import { structuralEquals } from "./equality";
 import { createValueMemo } from "./memo";
 import { createTaskResource, type TaskResource } from "./resource";
+import { createKeyedMapReader, createKeySelector } from "./selector";
 import { createTaskScope } from "./tasks";
 
 const sleep = (milliseconds: number) =>
@@ -291,4 +292,81 @@ test("任务句柄：单独取消一个任务不影响同宿主的其他任务",
   await sleep(40);
   expect(seen.sort()).toEqual(["first:false", "second:true"]);
   dispose();
+});
+
+test("createKeySelector：切换选中键时只唤醒旧键与新键的订阅者", () => {
+  createRoot((dispose) => {
+    const selected = createCell<string | null>("lot-1");
+    const isSelected = createKeySelector(selected);
+    const counts = new Map<string, number>([
+      ["lot-1", 0],
+      ["lot-2", 0],
+      ["lot-3", 0],
+    ]);
+
+    for (const key of ["lot-1", "lot-2", "lot-3"]) {
+      createEffect(
+        () => isSelected(key),
+        () => {
+          counts.set(key, (counts.get(key) ?? 0) + 1);
+        },
+      );
+    }
+    flush();
+    expect(Object.fromEntries(counts)).toEqual({ "lot-1": 1, "lot-2": 1, "lot-3": 1 });
+
+    // 在无 owner 作用域直接调用时只做值判断，不建立订阅桶。
+    expect(isSelected("lot-1")).toBe(true);
+    expect(isSelected("lot-2")).toBe(false);
+
+    selected.set("lot-2");
+    flush();
+    expect(Object.fromEntries(counts)).toEqual({ "lot-1": 2, "lot-2": 2, "lot-3": 1 });
+
+    selected.set("lot-2");
+    flush();
+    expect(Object.fromEntries(counts)).toEqual({ "lot-1": 2, "lot-2": 2, "lot-3": 1 });
+    dispose();
+  });
+});
+
+test("createKeyedMapReader：Map 局部更新时只唤醒值真正变化的键", () => {
+  createRoot((dispose) => {
+    const entries = createCell<ReadonlyMap<string, number>>(
+      new Map([
+        ["a", 1],
+        ["b", 2],
+      ]),
+    );
+    const readKey = createKeyedMapReader(entries);
+    const seenA: (number | undefined)[] = [];
+    const seenB: (number | undefined)[] = [];
+
+    createEffect(
+      () => readKey("a"),
+      (value) => {
+        seenA.push(value);
+      },
+    );
+    createEffect(
+      () => readKey("b"),
+      (value) => {
+        seenB.push(value);
+      },
+    );
+    flush();
+    expect(seenA).toEqual([1]);
+    expect(seenB).toEqual([2]);
+
+    entries.set(
+      new Map([
+        ["a", 1],
+        ["b", 3],
+      ]),
+    );
+    flush();
+    expect(seenA).toEqual([1]);
+    expect(seenB).toEqual([2, 3]);
+    dispose();
+  });
 });

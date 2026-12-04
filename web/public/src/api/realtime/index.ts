@@ -5,6 +5,5 @@
 // 子模块边界：`protocol` 只拥有 wire 页/错误与序列、URL 校验；`cache` 维护有界防重和
 // 版本栅栏；`subscription` 负责 HTTP catch-up 与 WebSocket 订阅生命周期。
 
-export type { RealtimeCache } from "./cache";
 export type { RealtimePage } from "./protocol";
 export { subscribeAuctionRealtime } from "./subscription";

@@ -106,7 +106,7 @@ type SuccessStatus = 200 | 201 | 202;
 export type ConsignmentDepositError = CommandError;
 
 /** 寄售路径和命令使用同一规范 UUID 校验。 */
-export function validDepositUuid(value: string): boolean {
+function validDepositUuid(value: string): boolean {
   return decode(ConsignmentUuidSchema, value).ok;
 }
 

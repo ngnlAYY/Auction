@@ -73,7 +73,10 @@ export function writeQueryPairs(
       : raw.split("&").filter((segment) => {
           const separator = segment.indexOf("=");
           const encodedKey = separator === -1 ? segment : segment.slice(0, separator);
-          const key = new URLSearchParams(`key=${encodedKey}`).get("key");
+          const key =
+            !encodedKey.includes("%") && !encodedKey.includes("+")
+              ? encodedKey
+              : new URLSearchParams(`key=${encodedKey}`).get("key");
           return key === null || !keys.includes(key);
         });
   const replacement = new URLSearchParams();

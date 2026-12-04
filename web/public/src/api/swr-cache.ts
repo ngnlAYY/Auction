@@ -330,7 +330,7 @@ function segmentsEqual(segments: readonly string[], pattern: readonly string[]):
 }
 
 /** 返回浏览器墙钟毫秒；WASM 与浏览器使用 `Date.now()`，宿主测试可注入。 */
-export function nowMillis(): number {
+function nowMillis(): number {
   const now = Date.now();
   // 与源实现的 `now as u64` 一致：有限正数向零截断，非法值归零。
   return Number.isFinite(now) && now > 0 ? Math.trunc(now) : 0;
@@ -388,7 +388,7 @@ export async function readOrFetch<T, E>(
         return unreachable(outcome);
     }
   }
-  const fresh = (entry: CacheEntry<T>): boolean =>
+  const fresh = (entry: { readonly current: boolean; readonly storedAt: number }): boolean =>
     entry.current && Math.max(0, now() - entry.storedAt) < ttlMillis;
   // 命令后的权威重读必须独立于命令前发出的请求，避免被旧请求阻塞或受其结果影响。
   let pending = STORE.pending.get(url);
@@ -403,9 +403,9 @@ export async function readOrFetch<T, E>(
     if (signal.aborted) {
       return err(abortError);
     }
-    const freshEntry = lookup<T>(url, typeId);
+    const freshEntry = lookupRaw<T>(url, typeId);
     if (freshEntry !== undefined && fresh(freshEntry)) {
-      return ok(current(freshEntry.value));
+      return ok(current(cloneEntryValue(freshEntry.source)));
     }
     pending = STORE.pending.get(url);
   }
@@ -422,13 +422,13 @@ export async function readOrFetch<T, E>(
       return err(abortError);
     }
     const revision = guard.pending.revision;
-    const cached = lookup<T>(url, typeId);
+    const cached = lookupRaw<T>(url, typeId);
 
     if (cached !== undefined && fresh(cached)) {
       if (signal.aborted) {
         return err(abortError);
       }
-      return ok(current(cached.value));
+      return ok(current(cloneEntryValue(cached.source)));
     }
     let evicted = false;
     const evictMissingSnapshot = () => {
@@ -461,16 +461,18 @@ export async function readOrFetch<T, E>(
           store(url, typeId, outcome.value, outcome.etag, now(), revision);
         }
         return ok(current(outcome.value));
-      case "not_modified":
+      case "not_modified": {
         if (cached === undefined) {
           throw new Error("未提供 ETag 的读取不应返回 304");
         }
+        const reused = cloneEntryValue<T>(cached.source);
         // 被替换的请求仍可向原调用方交付其捕获的快照，但不能确认或覆盖当前条目。
         if (!guard.ownsRequest() || STORE.entries.get(url) !== cached.source) {
-          return ok(current(cached.value));
+          return ok(current(reused));
         }
         touch(url, now(), revision);
-        return ok(current(cached.value));
+        return ok(current(reused));
+      }
       case "transport":
       case "busy":
         // 命令推进回退下限或缺失响应头使在途读失效时，均按失败返回时的状态判定。
@@ -481,15 +483,16 @@ export async function readOrFetch<T, E>(
           !guard.pending.fallbackInvalidated &&
           fallbackAllowed(cached.revision)
         ) {
+          const fallbackValue = cloneEntryValue<T>(cached.source);
           return ok({
-            value: cached.value,
+            value: fallbackValue,
             staleFallback: cached.storedAt,
             deliverFallback: () =>
               !guard.pending.invalidated &&
               !guard.pending.fallbackInvalidated &&
               fallbackAllowed(cached.revision) &&
               STORE.entries.get(url) === cached.source
-                ? ok(cached.value)
+                ? ok(fallbackValue)
                 : err(outcome.error),
           });
         }
@@ -525,22 +528,23 @@ function fallbackAllowed(revision: number): boolean {
   return revision >= STORE.fallbackFloor;
 }
 
-function lookup<T>(
+function cloneEntryValue<T>(entry: CacheEntry<unknown>): T {
+  // 与 Rust 的 `CachedEntry::value.clone()` 一致：仅在确实向调用方交付缓存值时克隆，
+  // 避免失效后准备发条件请求时对马上被 200 响应丢弃的 200 行大目录白做一遍 structuredClone。
+  return structuredClone(entry.value as T);
+}
+
+function lookupRaw<T>(
   url: string,
   typeId: string,
-): (CacheEntry<T> & { source: CacheEntry<unknown> }) | undefined {
+): (Omit<CacheEntry<T>, "value"> & { source: CacheEntry<unknown> }) | undefined {
   const entry = STORE.entries.get(url);
   if (entry === undefined || entry.typeId !== typeId) {
     return undefined;
   }
-  // Rust 用 downcast_ref 区分同一 URL 的投影类型；这里以各查询模块定义的字符串标识作运行期
-  // 证明，标识一致才允许把保存值收窄为该查询的类型。
   return {
     typeId: entry.typeId,
     source: entry,
-    // 与 Rust 的 `CachedEntry::value.clone()` 一致：缓存命中的值不能与缓存条目或另一调用方
-    // 共享可变引用，保存方修改返回值时不能污染后续命中。
-    value: structuredClone(entry.value as T),
     etag: entry.etag,
     storedAt: entry.storedAt,
     current: entry.revision === STORE.revision,

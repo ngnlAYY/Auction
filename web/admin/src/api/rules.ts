@@ -11,9 +11,10 @@ import {
   AdminRulesResponseSchema,
 } from "@auction/contracts/dto/admin/rules";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
+import { isResponseOk } from "@auction/web-shared/net/transport";
 import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result, unreachable } from "@auction/web-shared/result";
-import { utf8ByteLength } from "@auction/web-shared/text";
+import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 
 import {
   type AdminApiFailure,
@@ -116,7 +117,7 @@ export async function fetchAdminRules(
   if (!response.ok) {
     return err(adminApiFailureClient(response.error));
   }
-  if (!responseOk(response.value.status)) {
+  if (!isResponseOk(response.value.status)) {
     return err(await responseFailure(response.value, signal, host));
   }
   const decoded = decodeAdminReceipt(
@@ -316,37 +317,4 @@ function validLocale(value: string): boolean {
     }
   }
   return true;
-}
-
-function responseOk(status: number): boolean {
-  return status >= 200 && status <= 299;
-}
-
-/** 与 Rust `str::trim` 的字符集合一致的裁剪。 */
-function rustTrim(value: string): string {
-  let start = 0;
-  let end = value.length;
-  while (start < end && isRustWhitespace(value.charCodeAt(start))) {
-    start += 1;
-  }
-  while (end > start && isRustWhitespace(value.charCodeAt(end - 1))) {
-    end -= 1;
-  }
-  return value.slice(start, end);
-}
-
-function isRustWhitespace(code: number): boolean {
-  return (
-    (code >= 0x09 && code <= 0x0d) ||
-    code === 0x20 ||
-    code === 0x85 ||
-    code === 0xa0 ||
-    code === 0x1680 ||
-    (code >= 0x2000 && code <= 0x200a) ||
-    code === 0x2028 ||
-    code === 0x2029 ||
-    code === 0x202f ||
-    code === 0x205f ||
-    code === 0x3000
-  );
 }

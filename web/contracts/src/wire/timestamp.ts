@@ -6,76 +6,88 @@ import * as v from "valibot";
 const MAX_TIMESTAMP_SECONDS = 253_402_207_200;
 const MIN_TIMESTAMP_SECONDS = -377_705_023_201;
 
-const RUST_WHITESPACE =
-  /^[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]$/;
-
-type NumberToken = {
-  readonly rest: string;
-  readonly value: number;
-};
-
-function isAsciiDigit(character: string): boolean {
-  return character >= "0" && character <= "9";
+function isAsciiDigitCode(code: number): boolean {
+  return code >= 0x30 && code <= 0x39;
 }
 
-function isRustWhitespace(character: string): boolean {
-  return RUST_WHITESPACE.test(character);
+function isRustWhitespaceCode(code: number): boolean {
+  return (
+    (code >= 0x0009 && code <= 0x000d) ||
+    code === 0x0020 ||
+    code === 0x0085 ||
+    code === 0x00a0 ||
+    code === 0x1680 ||
+    (code >= 0x2000 && code <= 0x200a) ||
+    code === 0x2028 ||
+    code === 0x2029 ||
+    code === 0x202f ||
+    code === 0x205f ||
+    code === 0x3000
+  );
 }
 
-function trimStartRustWhitespace(text: string): string {
-  let index = 0;
-  while (index < text.length && isRustWhitespace(text.charAt(index))) {
+function skipRustWhitespace(text: string, index: number): number {
+  while (index < text.length && isRustWhitespaceCode(text.charCodeAt(index))) {
     index += 1;
   }
-  return text.slice(index);
+  return index;
 }
 
-function equalsAsciiIgnoreCase(text: string, expected: string): boolean {
-  if (text.length !== expected.length) {
+function matchesUtcKeyword(text: string, index: number): boolean {
+  if (index + 3 > text.length) {
     return false;
   }
-  for (let index = 0; index < text.length; index += 1) {
-    let actual = text.charCodeAt(index);
-    if (actual >= 65 && actual <= 90) {
-      actual += 32;
-    }
-    if (actual !== expected.charCodeAt(index)) {
-      return false;
-    }
-  }
-  return true;
+  const c0 = text.charCodeAt(index);
+  const c1 = text.charCodeAt(index + 1);
+  const c2 = text.charCodeAt(index + 2);
+  return (
+    (c0 === 0x75 || c0 === 0x55) && (c1 === 0x74 || c1 === 0x54) && (c2 === 0x63 || c2 === 0x43)
+  );
 }
 
-function readNumber(text: string, min: number, max: number): NumberToken | null {
-  if (text.length < min) {
-    return null;
+/** 原地扫描无符号十进制整数，避免切分 `.slice()` 与分配 `{ rest, value }` 对象。 */
+const CURSOR = { index: 0, value: 0 };
+
+function readNumberAt(text: string, start: number, min: number, max: number): boolean {
+  if (start + min > text.length) {
+    return false;
   }
   let value = 0;
   let consumed = 0;
-  const limit = Math.min(text.length, max);
+  const limit = Math.min(text.length - start, max);
   while (consumed < limit) {
-    const character = text.charAt(consumed);
-    if (!isAsciiDigit(character)) {
+    const code = text.charCodeAt(start + consumed);
+    if (!isAsciiDigitCode(code)) {
       if (consumed < min) {
-        return null;
+        return false;
       }
       break;
     }
-    const digit = character.charCodeAt(0) - 48;
+    const digit = code - 48;
     if (value > (Number.MAX_SAFE_INTEGER - digit) / 10) {
-      return null;
+      return false;
     }
     value = value * 10 + digit;
     consumed += 1;
   }
   if (consumed < min) {
-    return null;
+    return false;
   }
-  return { rest: text.slice(consumed), value };
+  CURSOR.index = start + consumed;
+  CURSOR.value = value;
+  return true;
 }
 
-function literal(text: string, expected: string): string | null {
-  return text.startsWith(expected) ? text.slice(expected.length) : null;
+function parseTwoDigitsAt(text: string, start: number): number {
+  if (start + 2 > text.length) {
+    return -1;
+  }
+  const d0 = text.charCodeAt(start) - 48;
+  const d1 = text.charCodeAt(start + 1) - 48;
+  if (d0 < 0 || d0 > 9 || d1 < 0 || d1 > 9) {
+    return -1;
+  }
+  return d0 * 10 + d1;
 }
 
 function isLeapYear(year: number): boolean {
@@ -103,153 +115,152 @@ function daysFromCivil(year: number, month: number, day: number): number {
   return era * 146_097 + dayOfEra - 719_468;
 }
 
-function parseTwoDigitNumber(text: string): NumberToken | null {
-  if (text.length < 2) {
-    return null;
+function parseTimezoneOffsetAt(text: string, start: number): boolean {
+  if (start >= text.length) {
+    return false;
   }
-  const digits = text.slice(0, 2);
-  if (!isAsciiDigit(digits.charAt(0)) || !isAsciiDigit(digits.charAt(1))) {
-    return null;
+  const first = text.charCodeAt(start);
+  if (first === 0x5a || first === 0x7a) {
+    CURSOR.index = start + 1;
+    CURSOR.value = 0;
+    return true;
   }
-  return { rest: text.slice(2), value: Number(digits) };
-}
-
-function parseTimezoneOffset(text: string): NumberToken | null {
-  if (text.startsWith("Z") || text.startsWith("z")) {
-    return { rest: text.slice(1), value: 0 };
+  if (matchesUtcKeyword(text, start)) {
+    CURSOR.index = start + 3;
+    CURSOR.value = 0;
+    return true;
   }
-  if (equalsAsciiIgnoreCase(text.slice(0, 3), "utc")) {
-    return { rest: text.slice(3), value: 0 };
+  const negative = first === 0x2d || first === 0x2212;
+  if (first !== 0x2b && !negative) {
+    return false;
   }
-
-  const sign = text.charAt(0);
-  const negative = sign === "-" || sign === "\u2212";
-  if (sign !== "+" && !negative) {
-    return null;
+  const hours = parseTwoDigitsAt(text, start + 1);
+  if (hours < 0) {
+    return false;
   }
-  const hours = parseTwoDigitNumber(text.slice(1));
-  if (hours === null) {
-    return null;
+  let pos = start + 3;
+  while (pos < text.length) {
+    const code = text.charCodeAt(pos);
+    if (code !== 0x3a && !isRustWhitespaceCode(code)) {
+      break;
+    }
+    pos += 1;
   }
-
-  let rest = hours.rest;
-  while (rest.length > 0 && (rest.startsWith(":") || isRustWhitespace(rest.charAt(0)))) {
-    rest = rest.slice(1);
+  const minutes = parseTwoDigitsAt(text, pos);
+  if (minutes < 0 || minutes > 59) {
+    return false;
   }
-  const minutes = parseTwoDigitNumber(rest);
-  if (minutes === null || minutes.value > 59) {
-    return null;
-  }
-
-  const seconds = hours.value * 3_600 + minutes.value * 60;
+  const seconds = hours * 3_600 + minutes * 60;
   if (seconds >= 86_400) {
-    return null;
+    return false;
   }
-  return { rest: minutes.rest, value: negative ? -seconds : seconds };
+  CURSOR.index = pos + 2;
+  CURSOR.value = negative ? -seconds : seconds;
+  return true;
 }
 
 function isRelaxedRfc3339Timestamp(text: string): boolean {
-  let rest = trimStartRustWhitespace(text);
+  let pos = skipRustWhitespace(text, 0);
 
   let negativeYear = false;
   let signedYear = false;
-  if (rest.startsWith("-")) {
+  const signCode = text.charCodeAt(pos);
+  if (signCode === 0x2d) {
     negativeYear = true;
     signedYear = true;
-    rest = rest.slice(1);
-  } else if (rest.startsWith("+")) {
+    pos += 1;
+  } else if (signCode === 0x2b) {
     signedYear = true;
-    rest = rest.slice(1);
+    pos += 1;
   }
-  const yearToken = readNumber(rest, 1, signedYear ? Number.POSITIVE_INFINITY : 4);
-  if (yearToken === null) {
+  if (!readNumberAt(text, pos, 1, signedYear ? Number.POSITIVE_INFINITY : 4)) {
     return false;
   }
-  const year = negativeYear ? -yearToken.value : yearToken.value;
+  const year = negativeYear ? -CURSOR.value : CURSOR.value;
   if (year < -9_999 || year > 9_999) {
     return false;
   }
 
-  rest = literal(trimStartRustWhitespace(yearToken.rest), "-") ?? "";
-  if (rest === "") {
+  pos = skipRustWhitespace(text, CURSOR.index);
+  if (text.charCodeAt(pos) !== 0x2d) {
     return false;
   }
-  const monthToken = readNumber(trimStartRustWhitespace(rest), 1, 2);
-  if (monthToken === null || monthToken.value < 1 || monthToken.value > 12) {
+  pos = skipRustWhitespace(text, pos + 1);
+  if (!readNumberAt(text, pos, 1, 2) || CURSOR.value < 1 || CURSOR.value > 12) {
     return false;
   }
+  const month = CURSOR.value;
 
-  rest = literal(trimStartRustWhitespace(monthToken.rest), "-") ?? "";
-  if (rest === "") {
+  pos = skipRustWhitespace(text, CURSOR.index);
+  if (text.charCodeAt(pos) !== 0x2d) {
     return false;
   }
-  const dayToken = readNumber(trimStartRustWhitespace(rest), 1, 2);
+  pos = skipRustWhitespace(text, pos + 1);
   if (
-    dayToken === null ||
-    dayToken.value < 1 ||
-    dayToken.value > daysInMonth(year, monthToken.value)
+    !readNumberAt(text, pos, 1, 2) ||
+    CURSOR.value < 1 ||
+    CURSOR.value > daysInMonth(year, month)
   ) {
     return false;
   }
+  const day = CURSOR.value;
 
-  const delimiter = dayToken.rest.charAt(0);
-  if (delimiter !== "T" && delimiter !== "t" && delimiter !== " ") {
+  pos = CURSOR.index;
+  const delimiter = text.charCodeAt(pos);
+  if (delimiter !== 0x54 && delimiter !== 0x74 && delimiter !== 0x20) {
     return false;
   }
-  rest = dayToken.rest.slice(1);
+  pos = skipRustWhitespace(text, pos + 1);
+  if (!readNumberAt(text, pos, 1, 2) || CURSOR.value > 23) {
+    return false;
+  }
+  const hour = CURSOR.value;
 
-  const hourToken = readNumber(trimStartRustWhitespace(rest), 1, 2);
-  if (hourToken === null || hourToken.value > 23) {
+  pos = skipRustWhitespace(text, CURSOR.index);
+  if (text.charCodeAt(pos) !== 0x3a) {
     return false;
   }
+  pos = skipRustWhitespace(text, pos + 1);
+  if (!readNumberAt(text, pos, 1, 2) || CURSOR.value > 59) {
+    return false;
+  }
+  const minute = CURSOR.value;
 
-  rest = literal(trimStartRustWhitespace(hourToken.rest), ":") ?? "";
-  if (rest === "") {
+  pos = skipRustWhitespace(text, CURSOR.index);
+  if (text.charCodeAt(pos) !== 0x3a) {
     return false;
   }
-  const minuteToken = readNumber(trimStartRustWhitespace(rest), 1, 2);
-  if (minuteToken === null || minuteToken.value > 59) {
-    return false;
-  }
-
-  rest = literal(trimStartRustWhitespace(minuteToken.rest), ":") ?? "";
-  if (rest === "") {
-    return false;
-  }
-  const secondToken = readNumber(trimStartRustWhitespace(rest), 1, 2);
+  pos = skipRustWhitespace(text, pos + 1);
   // 闰秒（第 60 秒）无法用 UTC 时刻表示，后端也在语法检查后拒绝；这里直接失败关闭。
-  if (secondToken === null || secondToken.value >= 60) {
+  if (!readNumberAt(text, pos, 1, 2) || CURSOR.value >= 60) {
     return false;
   }
-  const second = secondToken.value;
-  rest = secondToken.rest;
+  const second = CURSOR.value;
+  pos = CURSOR.index;
 
-  if (rest.startsWith(".")) {
-    const fraction = readNumber(rest.slice(1), 1, 9);
-    if (fraction === null) {
+  if (text.charCodeAt(pos) === 0x2e) {
+    pos += 1;
+    if (!readNumberAt(text, pos, 1, 9)) {
       return false;
     }
-    rest = fraction.rest;
-    while (rest.length > 0 && isAsciiDigit(rest.charAt(0))) {
-      rest = rest.slice(1);
+    pos = CURSOR.index;
+    while (pos < text.length && isAsciiDigitCode(text.charCodeAt(pos))) {
+      pos += 1;
     }
   }
 
-  const offset = parseTimezoneOffset(trimStartRustWhitespace(rest));
-  if (offset === null || trimStartRustWhitespace(offset.rest) !== "") {
+  pos = skipRustWhitespace(text, pos);
+  if (!parseTimezoneOffsetAt(text, pos)) {
+    return false;
+  }
+  if (skipRustWhitespace(text, CURSOR.index) !== text.length) {
     return false;
   }
 
   const localSeconds =
-    daysFromCivil(year, monthToken.value, dayToken.value) * 86_400 +
-    hourToken.value * 3_600 +
-    minuteToken.value * 60 +
-    second;
-  const utcSeconds = localSeconds - offset.value;
-  if (utcSeconds < MIN_TIMESTAMP_SECONDS || utcSeconds > MAX_TIMESTAMP_SECONDS) {
-    return false;
-  }
-  return true;
+    daysFromCivil(year, month, day) * 86_400 + hour * 3_600 + minute * 60 + second;
+  const utcSeconds = localSeconds - CURSOR.value;
+  return utcSeconds >= MIN_TIMESTAMP_SECONDS && utcSeconds <= MAX_TIMESTAMP_SECONDS;
 }
 
 /** 后端 `auction_time::Timestamp`：接受宽松 RFC 3339，输出保持原始字符串。 */

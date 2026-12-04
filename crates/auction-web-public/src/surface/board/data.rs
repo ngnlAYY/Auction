@@ -7,7 +7,7 @@ use std::rc::Rc;
 use auction_time::Timestamp;
 use auction_web_shared::{
     AsyncState, AsyncStateKind, BaseErrorKind, PageVisibility, QueryWriteMode,
-    base_api_error_message, t, use_app_boot_ready, use_second_tick,
+    base_api_error_message, t, use_app_boot_ready, use_conditional_second_tick,
 };
 use dioxus::prelude::*;
 
@@ -268,8 +268,7 @@ fn use_opening_refresh(
     historical: bool,
     refresh_generation: Signal<u64>,
 ) {
-    // 开场检查只在 effect 中读取共享秒针，目录不随每秒重渲染。
-    let tick = use_second_tick();
+    // 仅在开场前监听秒级时钟；进入 live/settled 或已触发开场重读后退订。
     let visibility = use_context::<PageVisibility>();
     let should_refresh_at_open =
         !historical && auction.is_some_and(|auction| auction.presentation_mode != "live");
@@ -278,21 +277,29 @@ fn use_opening_refresh(
     let opening_key = auction.map(|auction| format!("{}:{}", auction.id, auction.opens_at));
     let mut opening_refresh_key = use_signal(|| None::<String>);
     let mut opening_refreshed = use_signal(|| false);
+    let mut pending_open = use_signal(|| should_refresh_at_open && !*opening_refreshed.peek());
+    let tick = use_conditional_second_tick(pending_open.into());
     use_effect(use_reactive(
         (&opening_key, &opening_at, &should_refresh_at_open),
         move |(opening_key, opening_at, should_refresh_at_open)| {
-            let _ = tick();
             if *opening_refresh_key.peek() != opening_key {
                 opening_refresh_key.set(opening_key);
                 opening_refreshed.set(false);
             }
+            let next_pending = should_refresh_at_open && !*opening_refreshed.peek();
+            if *pending_open.peek() != next_pending {
+                pending_open.set(next_pending);
+            }
+            if !next_pending {
+                return;
+            }
+            let _ = tick();
             // 开场先失效公开缓存。开场记录随看板保留，身份切换不能重复触发这次重读。
-            if should_refresh_at_open
-                && !*opening_refreshed.peek()
-                && visibility.is_visible()
+            if visibility.is_visible()
                 && opening_at.is_some_and(|opens_at| estimated_now() >= opens_at)
             {
                 opening_refreshed.set(true);
+                pending_open.set(false);
                 refresh_public_reads(refresh_generation);
             }
         },

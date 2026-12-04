@@ -101,7 +101,7 @@ async fn list_postgres(
     .fetch_all(&mut *transaction)
     .await
     .map_err(|error| storage_error_from(error, "读取 PostgreSQL 实时事件失败"))?;
-    let has_more = rows_len_is_more(request.page_size, &rows);
+    let has_more = rows.len() > request.page_size as usize;
     transaction
         .commit()
         .await
@@ -131,24 +131,16 @@ async fn list_postgres(
         events.push(event);
     }
 
-    Ok(Some(page(previous_sequence, events, refetch_required, has_more)))
-}
-
-fn page(
-    next_after: i64,
-    events: Vec<PublicRealtimeEvent>,
-    refetch_required: bool,
-    has_more: bool,
-) -> PublicRealtimePage {
-    PublicRealtimePage { events, next_after, has_more, refetch_required }
+    Ok(Some(PublicRealtimePage {
+        events,
+        next_after: previous_sequence,
+        has_more,
+        refetch_required,
+    }))
 }
 
 fn stream_key(auction_id: Uuid) -> String {
     format!("auction:{auction_id}")
-}
-
-fn rows_len_is_more<T>(page_size: i64, rows: &[T]) -> bool {
-    rows.len() > page_size as usize
 }
 
 /// 实时事件公开投影的行映射；公开读取与 relay 消费共用同一组列。

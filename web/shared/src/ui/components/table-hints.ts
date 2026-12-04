@@ -2,6 +2,8 @@
 
 import { onSettled } from "solid-js";
 
+import { rustTrim } from "../../text";
+
 interface TableHintsGuard {
   cleanup(): void;
 }
@@ -31,45 +33,46 @@ function installTableHints(): TableHintsGuard | null {
     return null;
   }
   let active: Element | null = null;
+  let observedCell: Element | null = null;
+  let observer: MutationObserver | null = null;
 
-  const onTableEvent = (event: Event): void => {
-    const target = event.target;
-    if (!(target instanceof Element)) {
+  const stopObservingCell = (): void => {
+    if (observedCell !== null) {
+      observer?.disconnect();
+      observedCell = null;
+    }
+  };
+
+  const observeCell = (cell: Element): void => {
+    if (observer === null || observedCell === cell) {
       return;
     }
-    const cell = closestOrNull(target, "th, td");
-    if (cell === null) {
-      active = null;
-      return;
+    observer.disconnect();
+    observedCell = null;
+    try {
+      // 仅观察当前悬停/聚焦的单元格，避免全表倒计时每秒引发全局子树 MutationRecord。
+      observer.observe(cell, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+      observedCell = cell;
+    } catch {
+      observedCell = null;
     }
-    // 避免与已有完整文本浮层竞争，也不把表单输入或一次性凭据复制进 title。
-    if (
-      closestOrNull(target, EXCLUDED_TARGET) !== null ||
-      querySelectorOrNull(cell, EXCLUDED_CONTROL) !== null
-    ) {
-      clearOwnedHint(cell);
-      if (active !== null) {
-        clearOwnedHint(active);
-      }
-      active = null;
-      return;
-    }
-    const control = closestOrNull(target, PREFERRED_CONTROL);
-    const hintTarget = control !== null && cell.contains(control) ? control : cell;
-    refreshHint(hintTarget, cell);
-    active = hintTarget;
   };
 
   // 不观察属性：更新 title 不会触发自身，实时快照文字变化才刷新当前提示。
-  let observer: MutationObserver;
   try {
     observer = new MutationObserver((records) => {
       const current = active;
       if (current === null) {
+        stopObservingCell();
         return;
       }
       if (!current.isConnected) {
         active = null;
+        stopObservingCell();
         return;
       }
       if (records.some((record) => current.contains(record.target))) {
@@ -81,19 +84,50 @@ function installTableHints(): TableHintsGuard | null {
     return null;
   }
 
-  try {
-    observer.observe(body, {
-      childList: true,
-      characterData: true,
-      subtree: true,
-    });
-  } catch {
-    return null;
-  }
+  const onTableEvent = (event: Event): void => {
+    const target = event.target;
+    if (!(target instanceof Element)) {
+      return;
+    }
+    const cell = closestOrNull(target, "th, td");
+    if (cell === null) {
+      active = null;
+      stopObservingCell();
+      return;
+    }
+    // 同一单元格内指针在子元素间移动时直接短路，仅在命中排除目标或切换控件时复测。
+    const excluded = closestOrNull(target, EXCLUDED_TARGET) !== null;
+    if (
+      !excluded &&
+      cell === observedCell &&
+      active !== null &&
+      (active === cell || active.contains(target))
+    ) {
+      return;
+    }
+    // 避免与已有完整文本浮层竞争，也不把表单输入或一次性凭据复制进 title。
+    if (excluded || querySelectorOrNull(cell, EXCLUDED_CONTROL) !== null) {
+      clearOwnedHint(cell);
+      if (active !== null) {
+        clearOwnedHint(active);
+      }
+      active = null;
+      stopObservingCell();
+      return;
+    }
+    const control = closestOrNull(target, PREFERRED_CONTROL);
+    const hintTarget = control !== null && cell.contains(control) ? control : cell;
+    if (hintTarget === active && observedCell === cell) {
+      return;
+    }
+    refreshHint(hintTarget, cell);
+    active = hintTarget;
+    observeCell(cell);
+  };
 
   try {
-    document.addEventListener("mouseover", onTableEvent);
-    document.addEventListener("focusin", onTableEvent);
+    document.addEventListener("mouseover", onTableEvent, { passive: true });
+    document.addEventListener("focusin", onTableEvent, { passive: true });
   } catch {
     observer.disconnect();
     document.removeEventListener("mouseover", onTableEvent);
@@ -108,7 +142,7 @@ function installTableHints(): TableHintsGuard | null {
         return;
       }
       cleaned = true;
-      observer.disconnect();
+      stopObservingCell();
       document.removeEventListener("mouseover", onTableEvent);
       document.removeEventListener("focusin", onTableEvent);
       try {
@@ -176,32 +210,4 @@ function querySelectorOrNull(element: Element, selector: string): Element | null
   } catch {
     return null;
   }
-}
-
-function rustTrim(value: string): string {
-  let start = 0;
-  while (start < value.length && isRustWhitespace(value.charCodeAt(start))) {
-    start += 1;
-  }
-  let end = value.length;
-  while (end > start && isRustWhitespace(value.charCodeAt(end - 1))) {
-    end -= 1;
-  }
-  return value.slice(start, end);
-}
-
-function isRustWhitespace(code: number): boolean {
-  return (
-    (code >= 0x0009 && code <= 0x000d) ||
-    code === 0x0020 ||
-    code === 0x0085 ||
-    code === 0x00a0 ||
-    code === 0x1680 ||
-    (code >= 0x2000 && code <= 0x200a) ||
-    code === 0x2028 ||
-    code === 0x2029 ||
-    code === 0x202f ||
-    code === 0x205f ||
-    code === 0x3000
-  );
 }

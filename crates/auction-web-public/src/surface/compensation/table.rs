@@ -1,12 +1,12 @@
 //! Public 补偿池余额、批次表格和展开行。
 
-use auction_web_shared::{Time, t};
+use auction_web_shared::{Time, format_localized_time, t};
 use dioxus::prelude::*;
 
 use super::lots::CompensationLotDetails;
 use super::{coverage_label, credits, signed_amount};
 use crate::api::{CompensationLotPage, CompensationPoolPage, CompensationRound};
-use crate::surface::{PublicPager, format_auction_time, world_label};
+use crate::surface::{PublicPager, world_label};
 
 #[component]
 pub(super) fn CompensationPoolTable(
@@ -36,7 +36,7 @@ pub(super) fn CompensationPoolTable(
                     small {
                         time {
                             datetime: page.updated_at,
-                            {t!("compensation-updated", date: format_auction_time(&page.updated_at))}
+                            {t!("compensation-updated", date: format_localized_time(&page.updated_at))}
                         }
                     }
                 }

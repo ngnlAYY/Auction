@@ -1,6 +1,8 @@
 // 首次部署的 Host 与 Origin 语法预检；国际化域名的细枝末节交给平台 URL，后端解析为权威。
 // 平台 URL 的 IDNA 数据在个别边角可能与 Rust 不同，以后端校验结果为准。
 
+import { isRustWhitespaceCode } from "@auction/web-shared/text";
+
 /** 保持首次部署 owner 的 Host 规则：先拒绝带端口、路径与空白的写法，再由平台 URL 解析。 */
 export function validHost(value: string): boolean {
   if (
@@ -115,7 +117,7 @@ function hasPunycodeLeadingHyphen(value: string): boolean {
 }
 
 /** `Host::parse` 会拒绝任何 C0 控制字符与空格，包括 URL 解析器会静默去掉的制表符。 */
-export function containsAsciiControlOrSpace(value: string): boolean {
+function containsAsciiControlOrSpace(value: string): boolean {
   for (let index = 0; index < value.length; index += 1) {
     if (value.charCodeAt(index) <= 0x20) {
       return true;
@@ -129,44 +131,11 @@ function containsWhitespace(value: string): boolean {
     return true;
   }
   for (let index = 0; index < value.length; index += 1) {
-    if (isRustWhitespace(value.charCodeAt(index))) {
+    if (isRustWhitespaceCode(value.charCodeAt(index))) {
       return true;
     }
   }
   return false;
-}
-
-/** Rust `str::trim` 的空白集合；JS 的 `trim` 与之不同，不能替换。 */
-export function rustTrim(value: string): string {
-  let start = 0;
-  let end = value.length;
-  while (start < end && isRustWhitespace(value.charCodeAt(start))) {
-    start += 1;
-  }
-  while (end > start && isRustWhitespace(value.charCodeAt(end - 1))) {
-    end -= 1;
-  }
-  return value.slice(start, end);
-}
-
-function isRustWhitespace(code: number): boolean {
-  return (
-    code === 0x09 ||
-    code === 0x0a ||
-    code === 0x0b ||
-    code === 0x0c ||
-    code === 0x0d ||
-    code === 0x20 ||
-    code === 0x85 ||
-    code === 0xa0 ||
-    code === 0x1680 ||
-    (code >= 0x2000 && code <= 0x200a) ||
-    code === 0x2028 ||
-    code === 0x2029 ||
-    code === 0x202f ||
-    code === 0x205f ||
-    code === 0x3000
-  );
 }
 
 /** 判断字符串是否非空且全部为 ASCII 数字；空串返回 `false`。 */

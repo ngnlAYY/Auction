@@ -6,8 +6,9 @@ import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
 
-import { type RuntimeConfigForm, runtimeConfigFormBoolean } from "../../model";
+import type { RuntimeConfigForm } from "../../model";
 import { RuntimeSection, SwitchField } from "..";
+import { useRuntimeConfigFieldReaders } from "../fields";
 import { AlertsFields } from "./alerts";
 import { EconomicsFields } from "./economics";
 import { ForumFields } from "./forum";
@@ -44,7 +45,8 @@ export function ManagedSection(props: {
   readonly onDirty: () => void;
   readonly children: JSX.Element;
 }): JSX.Element {
-  const managed = createValueMemo(() => runtimeConfigFormBoolean(props.form(), props.path));
+  const readers = useRuntimeConfigFieldReaders();
+  const managed = createValueMemo(() => readers.readBoolean(props.path));
   return (
     <RuntimeSection title={props.title} open={false}>
       <SwitchField

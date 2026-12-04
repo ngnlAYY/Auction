@@ -21,7 +21,7 @@ import { templateLabel } from "./mail-template-labels";
 
 export const TEMPLATE_ENTITY_PREFIX = "mail-template:";
 
-function templateEntity(key: string): string {
+export function templateEntity(key: string): string {
   return `${TEMPLATE_ENTITY_PREFIX}${key}`;
 }
 

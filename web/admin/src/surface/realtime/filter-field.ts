@@ -2,8 +2,8 @@
 
 import type { QueryPair } from "@auction/web-shared/net/query";
 import { err, type Result, unreachable } from "@auction/web-shared/result";
+import { isRustWhitespaceCode, rustTrim } from "@auction/web-shared/text";
 
-import { trimRustWhitespace } from "../../api/session-time";
 import { validSafeText } from "../../api/validation";
 
 /** 表单草稿或已恢复的筛选。无效地址保留每个原值，直到用户明确编辑并提交。 */
@@ -12,7 +12,7 @@ export type FilterValue =
   | { readonly kind: "invalid"; readonly values: readonly string[] };
 
 /** 默认的空文本筛选。 */
-export function filterValueDefault(): FilterValue {
+function filterValueDefault(): FilterValue {
   return { kind: "text", value: "" };
 }
 
@@ -87,7 +87,7 @@ export function normalizeFilterInput(input: string): string | null {
   if (/\p{Cc}/u.test(input)) {
     return null;
   }
-  return trimRustWhitespace(input);
+  return rustTrim(input);
 }
 
 /** 可选文本允许为空，非空时按服务端的 UTF-8 字节上限校验。 */
@@ -174,29 +174,9 @@ export function filterFieldInputId(field: FilterField): string {
 
 function containsRustWhitespace(value: string): boolean {
   for (const character of value) {
-    if (isRustWhitespace(character.codePointAt(0) ?? 0)) {
+    if (isRustWhitespaceCode(character.codePointAt(0) ?? 0)) {
       return true;
     }
   }
   return false;
-}
-
-function isRustWhitespace(code: number): boolean {
-  return (
-    code === 0x09 ||
-    code === 0x0a ||
-    code === 0x0b ||
-    code === 0x0c ||
-    code === 0x0d ||
-    code === 0x20 ||
-    code === 0x85 ||
-    code === 0xa0 ||
-    code === 0x1680 ||
-    (code >= 0x2000 && code <= 0x200a) ||
-    code === 0x2028 ||
-    code === 0x2029 ||
-    code === 0x202f ||
-    code === 0x205f ||
-    code === 0x3000
-  );
 }

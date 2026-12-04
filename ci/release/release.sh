@@ -896,7 +896,7 @@ create_archive() {
 
 verify_archive() {
 	local archive=$1 package_name=$2 epoch=$3 extraction_root=$4
-	local members normalized_members duplicates expected_timestamp verbose member normalized member_path
+	local members normalized_members duplicates expected_timestamp verbose member normalized
 	members=$(tar --list --gzip --file "$archive")
 	if [[ -z "$members" ]]; then
 		printf 'release archive 为空\n' >&2

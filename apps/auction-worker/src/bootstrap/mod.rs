@@ -30,16 +30,6 @@ use persistent::{PersistentRuntime, run_worker};
 
 type ShutdownFuture = Pin<Box<dyn std::future::Future<Output = ()> + Send + 'static>>;
 
-/// 清零敏感缓冲后再释放：普通 `fill(0)` 在缓冲不再被读取时可被优化掉，明文会留在堆上；
-/// volatile 写加编译器屏障与凭据域既有清理口径一致。
-fn wipe_sensitive(bytes: &mut [u8]) {
-    for byte in bytes {
-        // SAFETY：`byte` 是已初始化且独占的敏感字节；volatile 写避免清零被消除。
-        unsafe { std::ptr::write_volatile(byte, 0) };
-    }
-    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
-}
-
 #[derive(Clone, Copy)]
 struct SystemClock;
 

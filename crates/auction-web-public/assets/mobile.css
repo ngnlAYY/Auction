@@ -105,9 +105,11 @@
   }
 
   /* 抽屉占满整宽时旁边没有空位：提示条停在抽屉底部操作区（原因说明 + 两行触控按钮）上方。 */
-  body:has(.public-catalog-detail) .public-toast-region {
-    inset-block-end: calc(10rem + var(--safe-area-bottom));
-    inset-inline-end: calc(var(--space-5) + var(--safe-area-right));
+  @supports selector(:has(*)) {
+    body:has(.public-catalog-detail) .public-toast-region {
+      inset-block-end: calc(10rem + var(--safe-area-bottom));
+      inset-inline-end: calc(var(--space-5) + var(--safe-area-right));
+    }
   }
 
   .public-account-navigation.public-mobile {
@@ -296,12 +298,6 @@
     overflow-wrap: anywhere;
   }
 
-  /* 顶栏随 44px 的菜单按钮与刷新按钮增高，不固定为桌面的 36px。 */
-  .public-console .console-ticker {
-    block-size: auto;
-    flex-basis: auto;
-  }
-
   .public-world-switcher {
     display: block;
     min-inline-size: 0;
@@ -455,11 +451,13 @@
   }
 
   /* 复用同一业务表和本地化字段名；空流水也保持手机卡片布局与可访问表头。 */
-  .public-shell :is(div, section):has(> table > tbody > tr > [data-label], > table.public-compensation-movement-table) {
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
+  @supports selector(:has(*)) {
+    .public-shell :is(div, section):has(> table > tbody > tr > [data-label], > table.public-compensation-movement-table) {
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      box-shadow: none;
+    }
   }
 
   .public-shell table:is(:has(> tbody > tr > [data-label]), .public-compensation-movement-table) {
@@ -543,9 +541,14 @@
   }
 
   .public-shell table > tbody > tr > :is(:first-child, .public-auction-catalog__name, .public-auction-catalog__actions, .public-lot-view-cell, .public-history-equipment, .public-auction-rounds__links-cell, [colspan]),
-  .public-shell table > tbody > tr > :is(td, th):has(.shared-truncated-text--wide),
   .public-shell .public-blacklist-table td:nth-child(2) {
     grid-column: 1 / -1;
+  }
+
+  @supports selector(:has(*)) {
+    .public-shell table > tbody > tr > :is(td, th):has(.shared-truncated-text--wide) {
+      grid-column: 1 / -1;
+    }
   }
 
   /* 卡片已有字段宽度，长名称、时间及金额可折行；完整值提示和原生链接保持可用。 */
@@ -694,10 +697,16 @@
 
 /* 窄屏提示条横向铺满，与内容左右留出相同边距。 */
 @media screen and (max-width: 48rem) {
-  .public-toast-region,
-  body:has(.public-catalog-detail) .public-toast-region {
+  .public-toast-region {
     inset-inline: max(var(--space-3), var(--safe-area-left)) max(var(--space-3), var(--safe-area-right));
     max-inline-size: none;
+  }
+
+  @supports selector(:has(*)) {
+    body:has(.public-catalog-detail) .public-toast-region {
+      inset-inline: max(var(--space-3), var(--safe-area-left)) max(var(--space-3), var(--safe-area-right));
+      max-inline-size: none;
+    }
   }
 
   .public-toast {
@@ -707,10 +716,13 @@
 
 /* ===== 控制台外壳内的 Public 专属规则 ===== */
 @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
-  /* 手机顶栏两行：第一行是菜单按钮、品牌、连接状态、刷新与会话入口，第二行是场次信息；
+  /* 顶栏随 44px 的菜单按钮与刷新按钮增高，不固定为桌面的 36px；
+     手机顶栏两行：第一行是菜单按钮、品牌、连接状态、刷新与会话入口，第二行是场次信息；
      世界、语言与主题切换随导航菜单一起展开。左右两组拆开后按 order 重排，
      所以切换器与会话入口之间的键盘顺序和视觉顺序不同。 */
   .public-console .console-ticker {
+    block-size: auto;
+    flex-basis: auto;
     flex-wrap: wrap;
     column-gap: var(--space-2);
   }
@@ -759,8 +771,10 @@
     padding-block-end: var(--space-1);
   }
 
-  .public-console .console-ticker:has(.public-shell__nav--open) .public-shell__preferences {
-    display: grid;
+  @supports selector(:has(*)) {
+    .public-console .console-ticker:has(.public-shell__nav--open) .public-shell__preferences {
+      display: grid;
+    }
   }
 
   .public-console .console-ticker .public-shell__preferences :is(select, .language-picker, .theme-picker, .public-world-switcher) {
@@ -794,8 +808,10 @@
   }
 
   /* 手机的行距是 0.5rem，合并两条工具栏的负外边距与之对应，避免上下两栏重叠。 */
-  .public-auction-live:has(.public-auction-type-toolbar) > .public-auction-group-toolbar {
-    margin-block-end: -0.5rem;
+  @supports selector(:has(*)) {
+    .public-auction-live:has(.public-auction-type-toolbar) > .public-auction-group-toolbar {
+      margin-block-end: -0.5rem;
+    }
   }
 
   /* 手机沿用原有卡片表格；清除 console 桌面表格的固定行高和 nowrap，避免字段重叠。 */
@@ -885,13 +901,15 @@
     flex-wrap: wrap;
   }
 
-  .public-shell table:has(> tbody > tr > [data-label]) > tbody {
-    gap: 0.5rem;
-  }
+  @supports selector(:has(*)) {
+    .public-shell table:has(> tbody > tr > [data-label]) > tbody {
+      gap: 0.5rem;
+    }
 
-  .public-shell table:has(> tbody > tr > [data-label]) > tbody > tr {
-    gap: 0.25rem 0.5rem;
-    padding: 0.5rem;
+    .public-shell table:has(> tbody > tr > [data-label]) > tbody > tr {
+      gap: 0.25rem 0.5rem;
+      padding: 0.5rem;
+    }
   }
 }
 }

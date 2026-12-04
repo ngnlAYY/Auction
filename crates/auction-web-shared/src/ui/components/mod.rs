@@ -15,7 +15,7 @@ use dioxus::prelude::*;
 
 pub use async_state::{AsyncState, AsyncStateKind};
 pub use dialog::Dialog;
-pub use markdown::{MarkdownBlocks, MarkdownDocument, without_leading_title};
+pub use markdown::{MarkdownBlocks, without_leading_title};
 pub use pager::Pager;
 pub use table_columns::TableColumns;
 pub use time::Time;
@@ -33,7 +33,7 @@ const BASE_CSS: Asset = asset!("/style/base.css", AssetOptions::css().with_stati
 const CONSOLE_CSS: Asset = asset!("/style/console.css", AssetOptions::css().with_static_head(true));
 
 /// 公开端与管理端共用的品牌图标。
-pub const FAVICON: Asset = asset!("/assets/favicon.svg");
+const FAVICON: Asset = asset!("/assets/favicon.svg");
 
 /// 安装两端共用的表格提示与 VisualViewport 生命周期，并让共享样式与图标进入构建产物。
 /// 样式表只由静态 head 声明一次：运行时再插入同址样式表会让此后每次样式重算多匹配一遍全部规则。

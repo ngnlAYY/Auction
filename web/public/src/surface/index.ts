@@ -1,6 +1,6 @@
-//! 公开端浏览器界面的共享会话、命令归属与资源类型。
-//! 路由集合由 `surface/router/route` 定义；HTTP/流 DTO 由 `auction-contracts` 拥有，这里只保留
-//! 浏览器展示模型、查询状态和交互编排所需的窄类型。
+// 公开端浏览器界面的共享会话、命令归属与资源类型。
+// 路由集合由 `surface/router/route` 定义；HTTP/流 DTO 由 `auction-contracts` 拥有，这里只保留
+// 浏览器展示模型、查询状态和交互编排所需的窄类型。
 
 import type { CurrentAuctionItemResponse } from "@auction/contracts/dto/public/catalog/auction";
 import type { TaskResource } from "@auction/web-shared/reactive/resource";
@@ -75,8 +75,4 @@ export class PublicSessionView {
 export const PublicSessionResourceContext = createContext<PublicSessionResource>();
 export const PublicCommandOwnerContext = createContext<PublicCommandOwner>();
 
-export {
-  type PublicContentLoading,
-  PublicContentLoadingContext,
-  useContentLoading,
-} from "./loading";
+export { PublicContentLoadingContext } from "./loading";

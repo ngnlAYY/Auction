@@ -13,7 +13,7 @@ mod receipt;
 
 pub use consignment::{
     ConsignmentMailInput, ConsignmentMailOutcome, ConsignmentMailPlan, ConsignmentMailService,
-    ConsignmentNotApplicable, is_consignment_candidate,
+    ConsignmentNotApplicable,
 };
 pub use consignment_ingress::{
     ConsignmentIngressOutcome, ConsignmentIngressRequest, ConsignmentIngressService,

@@ -51,7 +51,7 @@ pub(crate) async fn convert_refund(
         return Err(FundingError::Invalid);
     }
     let conversion = refund_conversion(command.price, command.quote).map_err(invalid)?;
-    run_serializable(store, &command, move |tx, command| {
+    run_serializable(store, &command, storage, move |tx, command| {
         Box::pin(async move {
             match convert_in_tx(tx, command, conversion, false).await? {
                 RefundInTx::Converted(receipt) => {

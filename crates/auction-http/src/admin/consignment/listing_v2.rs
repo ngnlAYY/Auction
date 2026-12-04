@@ -20,14 +20,12 @@ use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, Uri};
 use axum::response::Response;
-use serde::de::DeserializeOwned;
-use serde::de::value::StrDeserializer;
 use uuid::Uuid;
 
 use super::boundary::{deposit_error as error, ok};
 use super::input::{list_query, listing_target};
 use super::quarantine::AdminDepositState;
-use crate::mapping::owned_v2;
+use crate::mapping::{owned_v2, wire_code};
 use crate::session::authenticated_admin_session;
 
 const READ_TIMEOUT: Duration = Duration::from_secs(2);
@@ -176,12 +174,4 @@ fn wire_version(value: u64) -> Result<ListingVersion, ConsignmentError> {
 
 fn wire_generation(value: u64) -> Result<ListingGeneration, ConsignmentError> {
     i64::try_from(value).ok().and_then(ListingGeneration::new).ok_or(ConsignmentError::Unavailable)
-}
-
-/// DTO 拥有闭集枚举，复用已发布的线协议值；未知值不合成默认状态。
-fn wire_code<T: DeserializeOwned>(code: &str) -> Result<T, ConsignmentError> {
-    let Ok(value) = T::deserialize(StrDeserializer::<serde::de::value::Error>::new(code)) else {
-        return Err(ConsignmentError::Unavailable);
-    };
-    Ok(value)
 }

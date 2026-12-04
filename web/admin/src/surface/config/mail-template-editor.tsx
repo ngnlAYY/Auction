@@ -8,15 +8,38 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { Show } from "solid-js";
+import { createContext, Show, useContext } from "solid-js";
 
 import { mailTemplateBodyProblem } from "../../api/notification-templates";
 import { formatAdminTime } from "../presentation";
 import { placeholderList, problemMessage, templateLabel } from "./mail-template-labels";
-import { TEMPLATE_ENTITY_PREFIX, type TemplateEditState } from "./mail-template-state";
+import {
+  TEMPLATE_ENTITY_PREFIX,
+  type TemplateEditState,
+  templateEntity,
+} from "./mail-template-state";
 
-function templateEntity(key: string): string {
-  return `${TEMPLATE_ENTITY_PREFIX}${key}`;
+interface TemplateDraftSnapshot {
+  readonly revision: number;
+  readonly body: string;
+}
+
+/** 邮件模板卡片下发的按键细分读取器。 */
+export interface MailTemplateReaders {
+  readDraft(key: string): TemplateDraftSnapshot | undefined;
+  hasConflict(key: string): boolean;
+  isAccepted(key: string): boolean;
+  isConfirming(key: string): boolean;
+}
+
+export const MailTemplateReadersContext = createContext<MailTemplateReaders | null>(null);
+
+function useMailTemplateReaders(): MailTemplateReaders {
+  const readers = useContext(MailTemplateReadersContext);
+  if (readers === null) {
+    throw new Error("邮件模板读取器上下文缺失");
+  }
+  return readers;
 }
 
 function saveRevision(revision: number, published: number, rejected: boolean): number | null {
@@ -28,6 +51,7 @@ export function MailTemplateEditor(props: {
   readonly template: AdminMailTemplateDto;
   readonly state: TemplateEditState;
 }): JSX.Element {
+  const readers = useMailTemplateReaders();
   const tasks = createTaskScope();
   const key = props.template.key;
   const label = createValueMemo(() => templateLabel(key));
@@ -38,18 +62,18 @@ export function MailTemplateEditor(props: {
 
   const occupied = createValueMemo(() => props.state.pending.contains(templateEntity(key)));
   const cardBusy = createValueMemo(() => props.state.pending.containsLocal(TEMPLATE_ENTITY_PREFIX));
-  const ownConfirmation = createValueMemo(() => {
-    const pending = props.state.confirmation();
-    return pending !== null && pending.key === key ? pending : null;
-  });
+  const confirmingThis = createValueMemo(() => readers.isConfirming(key));
+  const ownConfirmation = createValueMemo(() =>
+    confirmingThis() ? props.state.confirmation() : null,
+  );
   const confirming = createValueMemo(() => ownConfirmation() !== null);
   const busy = createValueMemo(
     () => occupied() || cardBusy() || props.state.confirmation() !== null,
   );
   const listReady = createValueMemo(() => props.state.listReady());
-  const draft = createValueMemo(() => props.state.drafts().get(key) ?? null);
+  const draft = createValueMemo(() => readers.readDraft(key) ?? null);
   const dirty = createValueMemo(() => draft() !== null);
-  const rejected = createValueMemo(() => props.state.conflicts().has(key));
+  const rejected = createValueMemo(() => readers.hasConflict(key));
   const conflicted = createValueMemo(() => {
     const current = draft();
     const draftConflicted =
@@ -66,7 +90,7 @@ export function MailTemplateEditor(props: {
     }
     return mailTemplateBodyProblem(props.template, body());
   });
-  const justAccepted = createValueMemo(() => props.state.accepted() === key);
+  const justAccepted = createValueMemo(() => readers.isAccepted(key));
   const expanded = createValueMemo(
     () => dirty() || confirming() || conflicted() || justAccepted() || occupied(),
   );
@@ -128,15 +152,21 @@ export function MailTemplateEditor(props: {
     if (current !== undefined && current.revision !== props.template.revision) {
       return;
     }
-    props.state.accepted.set(null);
+    if (props.state.accepted.peek() !== null) {
+      props.state.accepted.set(null);
+    }
     // 只在同一基准版本下把改回原文视为撤销编辑。
     if (value === props.template.body) {
-      props.state.drafts.update((drafts) => {
-        const next = new Map(drafts);
-        next.delete(key);
-        return next;
-      });
-      showProblem.set(false);
+      if (props.state.drafts.peek().has(key)) {
+        props.state.drafts.update((drafts) => {
+          const next = new Map(drafts);
+          next.delete(key);
+          return next;
+        });
+      }
+      if (showProblem.peek()) {
+        showProblem.set(false);
+      }
     } else {
       props.state.drafts.update((drafts) => {
         const next = new Map(drafts);

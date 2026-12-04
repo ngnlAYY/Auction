@@ -5,15 +5,16 @@ import {
   AdminSettlementCatalogResponseSchema,
 } from "@auction/contracts/dto/admin/settlement-catalog";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
+import { isResponseOk } from "@auction/web-shared/net/transport";
 import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
-import { compareText } from "@auction/web-shared/text";
+import { compareText, rustTrim } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
 import { decodeAdminReceipt, invalidResponseError, responseError } from "./failure";
 import { validate, validPageEcho } from "./pagination";
 import { type AdminSessionHost, adminSessionHostLive } from "./session";
-import { parseStrictRfc3339, trimRustWhitespace } from "./session-time";
+import { parseStrictRfc3339 } from "./session-time";
 import { sendGet } from "./transport";
 import { MAX_JSON_SAFE_INTEGER } from "./validation";
 
@@ -78,7 +79,7 @@ export async function fetchAdminSettlementCatalog(
     return err("network_error");
   }
   const received = response.value;
-  if (!responseOk(received)) {
+  if (!isResponseOk(received.status)) {
     return err(await responseError(received, signal, host));
   }
   const payload = decodeAdminReceipt(
@@ -89,7 +90,7 @@ export async function fetchAdminSettlementCatalog(
   if (!payload.ok) {
     return err(payload.error);
   }
-  if (payload.value.code !== "ok" || trimRustWhitespace(payload.value.message) === "") {
+  if (payload.value.code !== "ok" || rustTrim(payload.value.message) === "") {
     return err(invalidResponseError("settlement_catalog_envelope"));
   }
   const decoded = decodeCatalog(payload.value.data, worldId, sequence, page, pageSize);
@@ -198,8 +199,4 @@ function catalogOrderValid(
     return previous.sequence > current.sequence;
   }
   return compareText(previous.auctionId, current.auctionId) >= 0;
-}
-
-function responseOk(response: { readonly status: number }): boolean {
-  return response.status >= 200 && response.status <= 299;
 }

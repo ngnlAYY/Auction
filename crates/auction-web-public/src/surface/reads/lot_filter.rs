@@ -5,6 +5,7 @@ use std::future::Future;
 use auction_web_shared::timer::TimeoutFuture;
 use auction_web_shared::validation::escaped_single_line_input;
 use auction_web_shared::{QueryWriteMode, t};
+use dioxus::dioxus_core::Task;
 use dioxus::prelude::*;
 use uuid::Uuid;
 
@@ -92,6 +93,7 @@ pub(super) struct LotFilterDraft {
     applied: Memo<LotFilterLocation>,
     value: Signal<String>,
     generation: Signal<u64>,
+    pending_task: Signal<Option<Task>>,
     edited: Signal<bool>,
     blurred: Signal<bool>,
     pathname: &'static str,
@@ -145,7 +147,7 @@ impl LotFilterDraft {
     }
 
     /// 合法草稿等待输入停顿后再应用，非法草稿仅供字段提示。
-    pub(super) fn edit(self, value: String) {
+    pub(super) fn edit(mut self, value: String) {
         if let Some(edit) = self.delayed_edit(
             value,
             || TimeoutFuture::new(LOT_FILTER_WRITE_DEBOUNCE_MILLIS),
@@ -155,7 +157,8 @@ impl LotFilterDraft {
             },
             move |next, mode| write_lot_filter(next, self.pathname, mode),
         ) {
-            spawn(edit);
+            let task = spawn(edit);
+            self.pending_task.set(Some(task));
         }
     }
 
@@ -224,6 +227,9 @@ impl LotFilterDraft {
     }
 
     fn reset(&mut self, value: String) -> u64 {
+        if let Some(task) = self.pending_task.write().take() {
+            task.cancel();
+        }
         let generation = self.generation.peek().wrapping_add(1);
         self.generation.set(generation);
         self.value.set(value);
@@ -255,6 +261,7 @@ fn use_lot_filter_state(
         applied,
         value: use_signal(|| applied.peek().value().to_owned()),
         generation: use_signal(|| 0_u64),
+        pending_task: use_signal(|| None),
         edited: use_signal(|| false),
         blurred: use_signal(|| false),
         pathname,

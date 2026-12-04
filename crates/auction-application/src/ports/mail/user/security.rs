@@ -13,7 +13,8 @@ const LOGIN_KEY_TEXT_LENGTH: usize = 43;
 const ADMIN_MANUAL_LOGIN_KEY_MIN_BYTES: usize = 32;
 const ADMIN_MANUAL_LOGIN_KEY_MAX_BYTES: usize = 256;
 
-fn zeroize_bytes(bytes: &mut [u8]) {
+/// 在释放敏感缓冲前清零：volatile 写加编译器屏障，避免清零在 Drop 后被优化掉。
+pub fn zeroize_bytes(bytes: &mut [u8]) {
     for byte in bytes {
         // SAFETY: 每个 byte 都是可变借用的已初始化字节，且写入发生在释放缓冲区之前。
         unsafe { std::ptr::write_volatile(byte, 0) };

@@ -6,7 +6,7 @@
 // 合并或丢弃通知只会多读或少读一次快照，不会产生第二种竞价状态。
 
 import type { CurrentAuctionItemResponse } from "@auction/contracts/dto/public/catalog/auction";
-import { useSecondTick } from "@auction/web-shared/platform/clock";
+import { useConditionalSecondTick } from "@auction/web-shared/platform/clock";
 import { sleep } from "@auction/web-shared/platform/timer";
 import { documentIsVisible } from "@auction/web-shared/platform/visibility";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
@@ -65,7 +65,6 @@ export function useAuctionOpeningRefresh(
   historical: () => boolean,
   refreshGeneration: Cell<number>,
 ): void {
-  const tick = useSecondTick();
   const visibility = useContext(PageVisibilityContext);
   const opening = createValueMemo(() => {
     const round = auction();
@@ -77,28 +76,28 @@ export function useAuctionOpeningRefresh(
           shouldRefresh: !historical() && round.presentation_mode !== "live",
         };
   });
-  let openingKey: string | null = null;
-  let refreshed = false;
+  const refreshedKey = createCell<string | null>(null);
+  const needsTick = createValueMemo(() => {
+    const current = opening();
+    return current !== null && current.shouldRefresh && refreshedKey() !== current.key;
+  });
+  const tick = useConditionalSecondTick(needsTick);
   createEffect(
     () => {
       const current = opening();
       return { current, tick: current?.shouldRefresh ? tick() : null };
     },
     ({ current }) => {
-      const key = current?.key ?? null;
-      if (key !== openingKey) {
-        openingKey = key;
-        refreshed = false;
-      }
       // 预览没有 WebSocket，开场时先失效 TTL 内的旧快照，再推进权威读取代号。
       if (
-        current?.shouldRefresh &&
-        !refreshed &&
+        current !== null &&
+        current.shouldRefresh &&
+        refreshedKey.peek() !== current.key &&
         visibility.isVisible() &&
         current.opensAt !== null &&
         BigInt(estimatedNow()) * 1_000_000n >= current.opensAt
       ) {
-        refreshed = true;
+        refreshedKey.set(current.key);
         refreshPublicReads(refreshGeneration);
       }
     },

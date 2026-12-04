@@ -105,7 +105,7 @@ pub(super) struct ConfigValidationStub(
 );
 
 /// 安装一次草稿上下文；浏览器整页离开时由原生提示保护尚未保存的输入。
-pub(super) fn use_config_draft() {
+pub(crate) fn use_config_draft() {
     let form = use_signal(RuntimeConfigForm::default);
     let baseline = use_signal(|| None::<RuntimeConfigForm>);
     let fingerprint = use_signal(|| None::<String>);

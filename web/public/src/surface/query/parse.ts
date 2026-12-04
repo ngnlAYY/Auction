@@ -2,7 +2,7 @@
 // 只在浏览器中读取，宿主构建不参与这里的地址栏状态。
 
 import { parseQuerySearch } from "@auction/web-shared/net/query";
-import { utf8ByteLength } from "@auction/web-shared/text";
+import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 
 import { MAX_FULFILLMENT_PAGE_SIZE } from "../../api/fulfillment";
 import { DEFAULT_PAGE_SIZE, parsePublicPageSize } from "../pagination";
@@ -10,7 +10,6 @@ import { publicOffsetLastPage, readPublicPageParameters } from "../pagination/pa
 import { parseAuctionParameter } from "./auction";
 import { normalizeWorldQuery, type PublicBoardQuery, publicBoardQueryDefault } from "./board";
 import { normalizeCatalogCategories } from "./category";
-import { rustTrim } from "./text";
 
 /** Rust `char::is_control` 对应 Unicode Cc：C0、DEL 与 C1。 */
 function hasUnicodeControl(value: string): boolean {

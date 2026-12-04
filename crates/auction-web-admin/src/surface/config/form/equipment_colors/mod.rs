@@ -17,22 +17,31 @@ mod selection;
 
 use selection::ColorMultiSelect;
 
+/// 逐行拆出非空修剪条目，供选项联动和复选框已选集共用。
+pub(super) fn non_empty_trimmed_lines(value: &str) -> impl Iterator<Item = &str> {
+    value.lines().map(str::trim).filter(|line| !line.is_empty())
+}
+
 #[component]
 pub(super) fn EquipmentColorRulesField(
     form: Signal<RuntimeConfigForm>,
     disabled: bool,
     on_dirty: EventHandler<()>,
 ) -> Element {
-    let Some(taxonomy) = form.read().equipment_taxonomy() else {
+    let Some(taxonomy) = use_memo(move || form.read().equipment_taxonomy())() else {
         return rsx! { p { role: "alert", {t!("admin-runtime-invalid-form")} } };
     };
-    let form_state = form.read();
-    let rules = form_state.equipment_colors();
-    let last_index = rules.len().saturating_sub(1);
+    let rules = use_memo(move || form.read().equipment_colors().to_vec())();
+    let rule_count = rules.len();
+    let last_index = rule_count.saturating_sub(1);
+    let material_names: Vec<String> =
+        taxonomy.materials.iter().map(|option| option.name.clone()).collect();
+    let quality_names: Vec<String> =
+        taxonomy.qualities.iter().map(|option| option.name.clone()).collect();
     rsx! {
         div { class: "admin-runtime-color-rules",
             p { class: "admin-runtime-section-note", {t!("admin-runtime-equipment-colors-note")} }
-            for (index, rule) in rules.iter().enumerate() {
+            for (index, rule) in rules.into_iter().enumerate() {
                 div { class: "admin-runtime-color-rule", key: "color-rule-{rule.row_id}",
                     div { class: "admin-runtime-color-rule__head",
                         strong { {t!("admin-runtime-color-rule", number: index + 1)} }
@@ -97,7 +106,7 @@ pub(super) fn EquipmentColorRulesField(
                             field: "equipment_type",
                             label: t!("admin-runtime-color-type"),
                             options: equipment_kinds_for(&taxonomy, &rule.category.text),
-                            material_names: taxonomy.materials.iter().map(|option| option.name.clone()).collect(),
+                            material_names: material_names.clone(),
                             value: rule.equipment_type.text.clone(),
                             conflicting_single: rule.equipment_type.conflicting_single.clone(),
                             legacy_exact_type: rule.legacy_equipment_type(),
@@ -110,7 +119,7 @@ pub(super) fn EquipmentColorRulesField(
                             index,
                             field: "quality",
                             label: t!("admin-runtime-color-quality"),
-                            options: taxonomy.qualities.iter().map(|option| option.name.clone()).collect(),
+                            options: quality_names.clone(),
                             value: rule.quality.text.clone(),
                             conflicting_single: rule.quality.conflicting_single.clone(),
                             allow_any: true,
@@ -192,7 +201,7 @@ pub(super) fn EquipmentColorRulesField(
                             input {
                                 r#type: "color",
                                 disabled,
-                                value: rule.combined_color.clone(),
+                                value: rule.combined_color,
                                 oninput: {
                                     let mut form = form;
                                     move |event: FormEvent| {
@@ -212,7 +221,7 @@ pub(super) fn EquipmentColorRulesField(
             button {
                 r#type: "button",
                 class: "admin-btn-secondary",
-                disabled: disabled || rules.len() >= 200,
+                disabled: disabled || rule_count >= 200,
                 onclick: {
                     let mut form = form;
                     move |_| {

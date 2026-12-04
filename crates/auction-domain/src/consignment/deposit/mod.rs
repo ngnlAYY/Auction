@@ -10,8 +10,7 @@ mod token;
 
 pub use actions::{ActionFacts, AdminAction, SellerAction, admin_actions, seller_actions};
 pub use custody::{
-    CustodyTransition, ExpectedAttachment, PositionFacts, PositionState, ProofValidatorStatus,
-    RemovedMarker, ValidatedMailProof, apply_custody_proof_batch,
+    ExpectedAttachment, PositionState, ProofValidatorStatus, RemovedMarker, ValidatedMailProof,
 };
 pub use envelope::{
     EnvelopeCapabilities, EnvelopeDecision, EnvelopeItemKind, EnvelopeItemObservation,

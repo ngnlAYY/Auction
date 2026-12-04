@@ -3,15 +3,16 @@
 import { MAX_PUBLIC_BID_AMOUNT } from "@auction/contracts/dto/public/commands";
 import type { ConfirmCommand } from "@auction/web-shared/net/commands";
 import { type BaseErrorKind, baseApiErrorMessage } from "@auction/web-shared/net/errors";
+import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { unreachable } from "@auction/web-shared/result";
+import { rustTrim } from "@auction/web-shared/text";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { createContext } from "solid-js";
+import { createContext, Show } from "solid-js";
 
 import type { CommandError } from "../../api/commands";
 import { parseCreditAmount } from "../catalog/presentation";
-import { rustTrim } from "../query/text";
 
 /** 已冻结的普通竞价命令负载；同一确认输入复用该命令的 `commandId`。 */
 export interface PendingBidCommand {
@@ -100,28 +101,41 @@ export function initialProxyAmount(minimum: number): string {
   return String(amount / 1_000);
 }
 
-/** 显示金额输入的换算提示；空值不渲染，非法值给出该字段的专用错误文案。 */
-export function amountHint(value: string, id: string, invalidKey: string): JSX.Element {
-  if (rustTrim(value) === "") {
-    // biome-ignore lint/complexity/noUselessFragments: 源码在空值时不渲染任何节点。
-    return <></>;
-  }
-  const amount = parseCreditAmount(value);
-  if (amount !== null) {
-    return (
-      <p id={id} class="public-auction-bid-form__amount-hint" role="status">
-        {`= ${formatCreditAmount(amount)}`}
-      </p>
-    );
-  }
+/** 显示金额输入的换算提示；空值不渲染，保持单节点仅更新文本与提示角色。 */
+export function AmountHint(props: {
+  readonly value: string;
+  readonly id: string;
+  readonly invalidKey: string;
+  readonly parse?: (value: string) => number | null;
+  readonly trim?: (value: string) => string;
+}): JSX.Element {
+  const hint = createValueMemo(() => {
+    const trim = props.trim ?? rustTrim;
+    if (trim(props.value) === "") {
+      return null;
+    }
+    const parse = props.parse ?? parseCreditAmount;
+    const amount = parse(props.value);
+    return amount !== null
+      ? { text: `= ${formatCreditAmount(amount)}`, invalid: false }
+      : { text: t(props.invalidKey), invalid: true };
+  });
   return (
-    <p
-      id={id}
-      class="public-auction-bid-form__amount-hint public-auction-bid-form__amount-hint--invalid"
-      role="alert"
-    >
-      {t(invalidKey)}
-    </p>
+    <Show when={hint()}>
+      {(current) => (
+        <p
+          id={props.id}
+          class={
+            current().invalid
+              ? "public-auction-bid-form__amount-hint public-auction-bid-form__amount-hint--invalid"
+              : "public-auction-bid-form__amount-hint"
+          }
+          role={current().invalid ? "alert" : "status"}
+        >
+          {current().text}
+        </p>
+      )}
+    </Show>
   );
 }
 

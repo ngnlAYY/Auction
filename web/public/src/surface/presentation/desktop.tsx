@@ -1,5 +1,5 @@
-//! 桌面装备类型标签；只消费页面投影与事件。桌面侧栏导航见 `presentation::console`，
-//! 账户章节入口只在 `presentation::mobile`。
+// 桌面装备类型标签；只消费页面投影与事件。桌面侧栏导航见 `presentation::console`，
+// 账户章节入口只在 `presentation::mobile`。
 
 import { EQUIPMENT_CATEGORY_CODES } from "@auction/contracts/dto/public/catalog/lot";
 import { t } from "@auction/web-shared/ui/i18n";

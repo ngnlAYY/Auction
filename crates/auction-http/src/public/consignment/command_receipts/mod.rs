@@ -25,10 +25,10 @@ use uuid::Uuid;
 use super::ConsignmentState;
 use super::deposit::{reservation_dto, withdrawal_dto};
 use super::input;
-use super::mapping;
 use super::purchase;
 use super::recovery::relist_receipt_dto;
 use super::response::{self, RouteResult};
+use crate::mapping::wire_code;
 use crate::middleware::method_strict;
 use crate::middleware::{boundary, response_cache};
 
@@ -141,7 +141,7 @@ fn rejected(
         operation,
         disposition: RejectedDispositionV2::Rejected,
         command_id: command_id.as_uuid(),
-        code: mapping::wire_code(code)?,
+        code: wire_code(code)?,
         http_status: i64::from(http_status),
     }))
 }

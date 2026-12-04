@@ -8,10 +8,10 @@ import {
   type AdminDeliverySentProofPreviewResponse as DeliverySentProofPreview,
 } from "@auction/contracts/dto/admin/delivery";
 import { err, ok, type Result, unreachable } from "@auction/web-shared/result";
+import { rustTrim } from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
 
 import { type AdminApiFailure, adminApiFailureClient } from "../../../api/failure";
-import { trimRustWhitespace } from "../../../api/session-time";
 import { datetimeLocalValue, type LocalTimeError } from "../../../api/validation";
 
 /** 详情页转交的一次性提交；`command_id` 由命令宿主生成并在重试间保持。 */
@@ -316,7 +316,7 @@ export function reviewedSentProofSubmission(
   return {
     evidenceReference: proof.request.evidenceReference,
     evidence: copySentEvidence(proof.request.evidence),
-    reason: trimRustWhitespace(reason),
+    reason: rustTrim(reason),
     expectedFencingVersion: proof.request.fencingVersion,
     acceptCollectedAssets:
       proof.preview.requires_collected_asset_acceptance && proof.accepted.collectedAssets,

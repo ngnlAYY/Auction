@@ -12,6 +12,7 @@
 //! 日志只记错误码，不含身份、装备或凭据。
 
 use std::any::Any;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -21,12 +22,11 @@ use auction_application::consignment::{
 };
 use auction_observability::WorkerResult;
 use tokio::sync::{Notify, watch};
-use tokio::time::Instant;
 use uuid::Uuid;
 
+use crate::worker::loop_control::{LoopWait, run_wake_loop};
+
 const IDLE_POLL: Duration = Duration::from_secs(5);
-const BACKOFF_INITIAL: Duration = Duration::from_secs(1);
-const BACKOFF_MAXIMUM: Duration = Duration::from_secs(30);
 
 /// 一项已领取的 Take 工作：接管、工作、投递与本次尝试的领取身份。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -191,86 +191,33 @@ impl ReturnTakeRuntime {
 /// 运行 Take executor，直到 drain 或 owner 离开。
 pub async fn run(
     runtime: Arc<ReturnTakeRuntime>,
-    mut drain: watch::Receiver<bool>,
+    drain: watch::Receiver<bool>,
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
-    let mut backoff = BACKOFF_INITIAL;
-    while !stopped(&drain) {
-        if (runtime.paused)() {
-            if wait_for_wake(&mut drain, runtime.wakeup.as_ref(), IDLE_POLL).await {
-                return;
-            }
-            continue;
-        }
-        let started_at = Instant::now();
-        let result = runtime.run_once().await;
-        let (worker_result, wait) = match result {
-            Ok(TakeRound::Consumed | TakeRound::Unproven | TakeRound::Unknown) => {
-                (WorkerResult::Success, Wait::Immediate)
-            }
-            // 已起写或暂不可执行的项仍会被来源返回：按空闲等待，避免以查询速率空转。
-            Ok(TakeRound::Idle | TakeRound::Deferred | TakeRound::Closed) => {
-                (WorkerResult::Success, Wait::Idle)
-            }
-            Err(error) => {
-                tracing::warn!(code = error_code(error), "退件 Take 一轮未确认完成");
-                (WorkerResult::Error, Wait::Backoff)
-            }
-        };
-        observe(worker_result, started_at.elapsed());
-        if stopped(&drain) {
-            return;
-        }
-        match wait {
-            Wait::Immediate => {
-                backoff = BACKOFF_INITIAL;
-                tokio::task::yield_now().await;
-            }
-            Wait::Idle => {
-                backoff = BACKOFF_INITIAL;
-                if wait_for_wake(&mut drain, runtime.wakeup.as_ref(), IDLE_POLL).await {
-                    return;
+    run_wake_loop(
+        drain,
+        runtime.wakeup.as_ref(),
+        IDLE_POLL,
+        Some(runtime.paused.as_ref()),
+        &observe,
+        || async {
+            let outcome = match runtime.run_once().await {
+                Ok(TakeRound::Consumed | TakeRound::Unproven | TakeRound::Unknown) => {
+                    (WorkerResult::Success, LoopWait::Immediate)
                 }
-            }
-            Wait::Backoff => {
-                if wait_for_backoff(&mut drain, backoff).await {
-                    return;
+                // 已起写或暂不可执行的项仍会被来源返回：按空闲等待，避免以查询速率空转。
+                Ok(TakeRound::Idle | TakeRound::Deferred | TakeRound::Closed) => {
+                    (WorkerResult::Success, LoopWait::Idle)
                 }
-                backoff = backoff.saturating_mul(2).min(BACKOFF_MAXIMUM);
-            }
-        }
-    }
-}
-
-enum Wait {
-    Immediate,
-    Idle,
-    Backoff,
-}
-
-fn stopped(drain: &watch::Receiver<bool>) -> bool {
-    *drain.borrow() || drain.has_changed().is_err()
-}
-
-async fn wait_for_wake(
-    drain: &mut watch::Receiver<bool>,
-    wakeup: &Notify,
-    delay: Duration,
-) -> bool {
-    tokio::select! {
-        biased;
-        changed = drain.changed() => changed.is_err() || *drain.borrow(),
-        () = wakeup.notified() => false,
-        () = tokio::time::sleep(delay) => false,
-    }
-}
-
-async fn wait_for_backoff(drain: &mut watch::Receiver<bool>, delay: Duration) -> bool {
-    tokio::select! {
-        biased;
-        changed = drain.changed() => changed.is_err() || *drain.borrow(),
-        () = tokio::time::sleep(delay) => false,
-    }
+                Err(error) => {
+                    tracing::warn!(code = error_code(error), "退件 Take 一轮未确认完成");
+                    (WorkerResult::Error, LoopWait::Backoff)
+                }
+            };
+            ControlFlow::Continue(outcome)
+        },
+    )
+    .await;
 }
 
 fn error_code(error: ConsignmentError) -> &'static str {

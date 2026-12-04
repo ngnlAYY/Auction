@@ -5,6 +5,7 @@ import { MAX_PUBLIC_BID_AMOUNT } from "@auction/contracts/dto/public/commands";
 import { useConfirmCommand } from "@auction/web-shared/net/commands";
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createCell } from "@auction/web-shared/reactive/cell";
+import { createKeySelector } from "@auction/web-shared/reactive/selector";
 import type { Result } from "@auction/web-shared/result";
 import { Dialog } from "@auction/web-shared/ui/components/dialog";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
@@ -41,6 +42,7 @@ import { activeOwnedProxy, type ProxyFormInput, proxyForm } from "../commands/pr
 import { type CommandPayload, type CommandReceipt, commandBusy } from "../commands/request";
 import { CommandRecovery, commandReceiptMessage } from "../commands/retry";
 import { queryAuctionId, readPublicQuery } from "../query";
+import { canonicalUuid, NIL_UUID } from "../uuid";
 import {
   currentUser,
   useWatchCommandOwner,
@@ -81,6 +83,12 @@ export interface CommandDialogInput {
 /** 页面级弹窗信号；目录外的只读入口没有提供方。 */
 export const CommandDialogContext = createContext<Cell<CommandDialogInput | null> | null>(null);
 
+/** 按拍品 ID 订阅命令弹窗归属的选择器，避免弹窗开关或切换页签唤醒全部 200 行。 */
+export const CommandLotSelectorContext = createContext<((lotId: string) => boolean) | null>(null);
+
+/** 按拍品 ID 订阅详情抽屉归属的选择器，避免抽屉开关或价格更新唤醒其余 199 行。 */
+export const DetailLotSelectorContext = createContext<((lotId: string) => boolean) | null>(null);
+
 /** 恢复入口可在拍品结束时挂载，输入不具备发出新命令的资格。 */
 export function recoveryDialogInput(row: CatalogRow): CommandDialogInput {
   return {
@@ -101,8 +109,6 @@ export function recoveryDialogInput(row: CatalogRow): CommandDialogInput {
     proxyReadGeneration: null,
   };
 }
-
-const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 
 /** 当前快照无新确认时，由外壳最后确认的宿主继续持有草稿。 */
 export function catalogIdentityMatches(
@@ -153,30 +159,36 @@ export function CatalogCommandScope(props: {
   const pendingWatches = useWatchCommandOwner(props.userId);
   const userId = canonicalUuid(props.userId) ?? NIL_UUID;
   const identity = { userId };
+  const isCommandLot = createKeySelector(() => dialog()?.lotId ?? null);
+  const isDetailLot = createKeySelector(() => detail()?.row.lotId ?? null);
 
   return (
     <WatchCommandOwnerContext value={pendingWatches}>
       <CommandDialogContext value={dialog}>
-        <CatalogDetailDialogContext value={detail}>
-          <CatalogToastContext value={toast.context}>
-            <PublicCommandIdentityContext value={identity}>
-              {props.children}
-              <WatchCommandStatus owner={pendingWatches} />
-              <Show when={dialog()}>
-                {(current) => (
-                  <CatalogCommandDialog
-                    input={current()}
-                    dialog={dialog}
-                    auction={props.auction}
-                    auctionInvalid={props.auctionInvalid}
-                    followsPageQuery={props.followsPageQuery !== false}
-                  />
-                )}
-              </Show>
-              <CatalogToastHost toast={toast.toast} />
-            </PublicCommandIdentityContext>
-          </CatalogToastContext>
-        </CatalogDetailDialogContext>
+        <CommandLotSelectorContext value={isCommandLot}>
+          <CatalogDetailDialogContext value={detail}>
+            <DetailLotSelectorContext value={isDetailLot}>
+              <CatalogToastContext value={toast.context}>
+                <PublicCommandIdentityContext value={identity}>
+                  {props.children}
+                  <WatchCommandStatus owner={pendingWatches} />
+                  <Show when={dialog()}>
+                    {(current) => (
+                      <CatalogCommandDialog
+                        input={current()}
+                        dialog={dialog}
+                        auction={props.auction}
+                        auctionInvalid={props.auctionInvalid}
+                        followsPageQuery={props.followsPageQuery !== false}
+                      />
+                    )}
+                  </Show>
+                  <CatalogToastHost toast={toast.toast} />
+                </PublicCommandIdentityContext>
+              </CatalogToastContext>
+            </DetailLotSelectorContext>
+          </CatalogDetailDialogContext>
+        </CommandLotSelectorContext>
       </CommandDialogContext>
     </WatchCommandOwnerContext>
   );
@@ -494,27 +506,4 @@ function CatalogCommandDialog(props: {
       </Dialog>
     </div>
   );
-}
-
-function canonicalUuid(value: string | null): string | null {
-  if (value === null) {
-    return null;
-  }
-  let hyphenated = value;
-  if (value.length === 38 && value.startsWith("{") && value.endsWith("}")) {
-    hyphenated = value.slice(1, -1);
-  } else if (value.length === 45 && value.slice(0, 9).toLowerCase() === "urn:uuid:") {
-    hyphenated = value.slice(9);
-  } else if (value.length === 32 && /^[0-9a-fA-F]{32}$/u.test(value)) {
-    hyphenated = `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`;
-  }
-  if (
-    hyphenated.length !== 36 ||
-    !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/u.test(
-      hyphenated,
-    )
-  ) {
-    return null;
-  }
-  return hyphenated.toLowerCase();
 }

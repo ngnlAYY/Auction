@@ -235,7 +235,7 @@ export function page(kind: AdminDocumentKind): JSX.Element {
 }
 
 /** 文档读取失败时只展示稳定码文案，并推进世代以重新读取。 */
-export function AdminRulesLoadError(props: {
+function AdminRulesLoadError(props: {
   readonly detail: string;
   readonly reloadGeneration: Cell<bigint>;
 }): JSX.Element {

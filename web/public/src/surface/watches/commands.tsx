@@ -1,4 +1,4 @@
-//! 标记命令属于页面的稳定用户宿主；目录 GET、阶段切换和分页不拥有提交任务。
+// 标记命令属于页面的稳定用户宿主；目录 GET、阶段切换和分页不拥有提交任务。
 
 import type { PublicSessionCurrentResponse } from "@auction/contracts/dto/public/account";
 import type { PublicSetLotWatchRequest } from "@auction/contracts/dto/public/watch";

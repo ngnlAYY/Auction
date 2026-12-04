@@ -186,8 +186,8 @@ function StateFilter(props: {
           }}
         >
           <option value="">{t("filter-all")}</option>
-          <For each={ListingWorldSchema.options}>
-            {(world) => <option value={world}>{consignmentWorldLabel(world)}</option>}
+          <For each={ListingWorldSchema.options} keyed={(world) => world}>
+            {(world) => <option value={world()}>{consignmentWorldLabel(world())}</option>}
           </For>
         </select>
       </label>
@@ -203,8 +203,8 @@ function StateFilter(props: {
           }}
         >
           <option value="">{t("filter-all")}</option>
-          <For each={ListingModeSchema.options}>
-            {(mode) => <option value={mode}>{t(listingModeKey(mode))}</option>}
+          <For each={ListingModeSchema.options} keyed={(mode) => mode}>
+            {(mode) => <option value={mode()}>{t(listingModeKey(mode()))}</option>}
           </For>
         </select>
       </label>
@@ -221,15 +221,18 @@ function StateFilter(props: {
           }}
         >
           <option value="">{t("filter-all")}</option>
-          <For each={ListingStateV2Schema.options}>
+          <For each={ListingStateV2Schema.options} keyed={(state) => state}>
             {(state) => {
-              const key = listingStateKey(state);
+              const key = () => listingStateKey(state());
               // 聚合拒绝态包含两个服务端视图，合同未定义独立的 Public 文案。
               return (
-                <option value={state}>
-                  {key === null
-                    ? `${t("consignment-lookup-failed")} / ${t("consignment-ineligible")}`
-                    : t(key)}
+                <option value={state()}>
+                  {(() => {
+                    const resolved = key();
+                    return resolved === null
+                      ? `${t("consignment-lookup-failed")} / ${t("consignment-ineligible")}`
+                      : t(resolved);
+                  })()}
                 </option>
               );
             }}

@@ -62,12 +62,38 @@ export function runtimeConfigFormSameEditsAs(
   left: RuntimeConfigForm,
   right: RuntimeConfigForm,
 ): boolean {
+  if (left === right) {
+    return true;
+  }
   return (
-    structuralEquals(left.document, right.document) &&
+    left.hadEquipmentColors === right.hadEquipmentColors &&
     structuralEquals(left.inputEdits, right.inputEdits) &&
     structuralEquals(left.booleanEdits, right.booleanEdits) &&
     structuralEquals(left.mailboxes, right.mailboxes) &&
     structuralEquals(left.equipmentColors, right.equipmentColors) &&
-    left.hadEquipmentColors === right.hadEquipmentColors
+    (left.document === right.document || structuralEquals(left.document, right.document))
   );
+}
+
+/**
+ * 浅复制可变的草稿集合；只读的基线 `document` 与 `equipmentTaxonomy` 原样复用，
+ * 避免每次验证或基线快照对整棵配置 JSON AST 做深层 `structuredClone`。
+ */
+export function cloneRuntimeConfigForm(form: RuntimeConfigForm): RuntimeConfigForm {
+  return {
+    document: form.document,
+    inputs: { ...form.inputs },
+    inputEdits: { ...form.inputEdits },
+    booleanEdits: { ...form.booleanEdits },
+    mailboxes: form.mailboxes.map((mailbox) => ({ ...mailbox })),
+    equipmentColors: form.equipmentColors.map((rule) => ({
+      ...rule,
+      category: { ...rule.category },
+      equipmentType: { ...rule.equipmentType },
+      quality: { ...rule.quality },
+    })),
+    nextColorRowId: form.nextColorRowId,
+    hadEquipmentColors: form.hadEquipmentColors,
+    equipmentTaxonomy: form.equipmentTaxonomy,
+  };
 }

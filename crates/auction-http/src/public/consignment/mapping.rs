@@ -1,17 +1,17 @@
 //! 将寄售应用端口的安全事实逐字段映射为 Public DTO。
 
 use auction_application::consignment::{
-    AnonymousRegistrationReceipt, ConsignmentError, ListingClosed, ListingEquipmentDetails,
-    ListingEquipmentLevel, ListingPageWindow, ListingPriceDisposition, ListingPriceReceipt,
-    ListingReadPage, ListingRegistered, MAX_LISTING_LOOKUP_ATTEMPTS, OwnedListingCommandReceipt,
-    OwnedListingDecision, OwnedListingRecord, PrivateListingViewKind, PublicListingDetail,
-    PublicListingState, PublicListingSummary, SellerListingAction, StoredListingDecision,
+    AnonymousRegistrationReceipt, ConsignmentError, ListingClosed, ListingPageWindow,
+    ListingPriceDisposition, ListingPriceReceipt, ListingReadPage, ListingRegistered,
+    MAX_LISTING_LOOKUP_ATTEMPTS, OwnedListingCommandReceipt, OwnedListingDecision,
+    OwnedListingRecord, PrivateListingViewKind, PublicListingDetail, PublicListingState,
+    PublicListingSummary, SellerListingAction, StoredListingDecision,
 };
 use auction_contracts as dto;
 use auction_domain::CommandId;
 use auction_domain::consignment::{ListingMode, quote_v1};
-use serde::Deserialize;
-use serde::de::value::StrDeserializer;
+
+use crate::mapping::{equipment_level, equipment_view, wire_code};
 
 pub(super) fn page<T, U>(
     page: ListingReadPage<T>,
@@ -46,16 +46,6 @@ fn wire_mode(mode: ListingMode) -> dto::ListingMode {
     }
 }
 
-// 复用 DTO 的闭集解码器核对应用层的固定码，任何版本漂移都失败关闭。
-pub(super) fn wire_code<T: for<'de> Deserialize<'de>>(
-    code: &'static str,
-) -> Result<T, ConsignmentError> {
-    let Ok(value) = T::deserialize(StrDeserializer::<serde::de::value::Error>::new(code)) else {
-        return Err(ConsignmentError::Unavailable);
-    };
-    Ok(value)
-}
-
 pub(super) fn price(value: i64) -> Result<dto::ListingPrice, ConsignmentError> {
     dto::ListingPrice::new(value).ok_or(ConsignmentError::Unavailable)
 }
@@ -65,45 +55,6 @@ pub(super) fn version(value: u64) -> Result<dto::ListingVersion, ConsignmentErro
         return Err(ConsignmentError::Unavailable);
     };
     dto::ListingVersion::new(value).ok_or(ConsignmentError::Unavailable)
-}
-
-pub(super) fn level(level: ListingEquipmentLevel) -> dto::EquipmentLevel {
-    match level {
-        ListingEquipmentLevel::Assigned(value) => {
-            dto::EquipmentLevel::Assigned { value: i64::from(value) }
-        }
-        ListingEquipmentLevel::Unassigned => dto::EquipmentLevel::Unassigned {},
-        ListingEquipmentLevel::Soulbound => dto::EquipmentLevel::Soulbound {},
-    }
-}
-
-pub(super) fn equipment(details: &ListingEquipmentDetails) -> dto::EquipmentView {
-    let label = details.label();
-    dto::EquipmentView {
-        name: label.name.clone(),
-        alt_name: label.alt_name.clone(),
-        category: label.category.clone(),
-        level: level(label.level),
-        tradeable: label.tradeable,
-        stat_groups: details
-            .stat_groups()
-            .iter()
-            .map(|group| dto::EquipmentStatGroup {
-                name: group.name.clone(),
-                stats: group
-                    .stats
-                    .iter()
-                    .map(|stat| dto::EquipmentStat {
-                        name: stat.name.clone(),
-                        value: stat.value,
-                        base: stat.base,
-                    })
-                    .collect(),
-            })
-            .collect(),
-        source: dto::EquipmentViewSource::HvDataEquipV1,
-        observed_at: details.observed_at(),
-    }
 }
 
 pub(super) fn public_summary(
@@ -126,7 +77,7 @@ pub(super) fn public_summary(
         external_equipment_id: entry.identity.external_equipment_id().to_owned(),
         name: entry.name,
         category: entry.category,
-        level: level(entry.level),
+        level: equipment_level(entry.level),
         price: price(entry.price.value())?,
         seller_name: entry.seller_name,
         seller_verified: entry.seller_verified,
@@ -141,7 +92,7 @@ pub(super) fn public_detail(
 ) -> Result<dto::ListingDetail, ConsignmentError> {
     Ok(dto::ListingDetail {
         summary: public_summary(entry.summary)?,
-        equipment: equipment(&entry.equipment),
+        equipment: equipment_view(&entry.equipment),
     })
 }
 
@@ -206,24 +157,25 @@ fn owned_view(view: &PrivateListingViewKind) -> Result<dto::ListingView, Consign
         }
         PrivateListingViewKind::Ineligible { equipment: details, reason } => {
             dto::ListingView::Ineligible {
-                equipment: equipment(details),
+                equipment: equipment_view(details),
                 reason: wire_code(reason.as_str())?,
             }
         }
         PrivateListingViewKind::Displayed(details) => {
-            dto::ListingView::Displayed { equipment: equipment(details) }
+            dto::ListingView::Displayed { equipment: equipment_view(details) }
         }
-        PrivateListingViewKind::AwaitingDeposit(details) => {
-            dto::ListingView::AwaitingDeposit { equipment: equipment(details), accepts_mail: false }
-        }
+        PrivateListingViewKind::AwaitingDeposit(details) => dto::ListingView::AwaitingDeposit {
+            equipment: equipment_view(details),
+            accepts_mail: false,
+        },
         PrivateListingViewKind::Closed { reason, equipment: details } => dto::ListingView::Closed {
             reason: wire_code(reason.as_str())?,
-            equipment: details.as_ref().map(equipment),
+            equipment: details.as_ref().map(equipment_view),
         },
         PrivateListingViewKind::Expired { reason, equipment: details } => {
             dto::ListingView::Expired {
                 reason: wire_code(reason.as_str())?,
-                equipment: details.as_ref().map(equipment),
+                equipment: details.as_ref().map(equipment_view),
             }
         }
     })

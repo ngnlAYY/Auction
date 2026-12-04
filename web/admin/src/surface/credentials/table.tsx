@@ -2,7 +2,7 @@
 
 import { focusElementById } from "@auction/web-shared/platform/a11y";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { compareText } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Dialog } from "@auction/web-shared/ui/components/dialog";
@@ -62,7 +62,7 @@ export interface CredentialTableProps {
 
 /** 凭据列表：提示、窄屏排序入口、桌面表头与操作行。 */
 export function CredentialTable(props: CredentialTableProps): JSX.Element {
-  const sortedCredentials = createValueMemo(() => {
+  const sortedCredentials = createRefMemo(() => {
     const credentials = [...props.page.credentials];
     sortCredentials(credentials, props.sort, props.direction);
     return credentials;

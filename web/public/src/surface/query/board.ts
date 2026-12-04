@@ -5,10 +5,10 @@ import type {
   CurrentAuctionItemResponse,
 } from "@auction/contracts/dto/public/catalog/auction";
 import type { Result } from "@auction/web-shared/result";
+import { rustTrim } from "@auction/web-shared/text";
 
 import { storedPublicPageSize } from "../pagination/preferences";
 import { type AuctionParameter, auctionParameter } from "./auction";
-import { rustTrim } from "./text";
 
 /** 公开拍卖看板的 URL 状态；筛选和分页必须能被刷新、分享和返回操作恢复。 */
 export interface PublicBoardQuery {

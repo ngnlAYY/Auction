@@ -2,11 +2,11 @@
 
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { rustTrim } from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
 
-import { trimRustWhitespace } from "../../../../api/session-time";
 import {
   type EquipmentColorField,
   type RuntimeConfigForm,
@@ -214,7 +214,7 @@ function selectedValues(value: string): string[] {
   while (start < value.length) {
     const end = value.indexOf("\n", start);
     const raw = end < 0 ? value.slice(start) : value.slice(start, end);
-    const line = trimRustWhitespace(raw.endsWith("\r") ? raw.slice(0, -1) : raw);
+    const line = rustTrim(raw.endsWith("\r") ? raw.slice(0, -1) : raw);
     if (line !== "") {
       result.push(line);
     }

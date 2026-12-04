@@ -6,6 +6,7 @@ import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
+import { createKeySelector } from "@auction/web-shared/reactive/selector";
 import { useRouter } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -23,8 +24,10 @@ import {
 
 import type { CatalogRow } from "../../../api/model";
 import { catalogRowFromDetail } from "../../../api/model";
+import { fetchHistoricalAuction } from "../../../api/queries/current";
 import { fetchLotDetail, type LotDetailFetchError } from "../../../api/queries/lots";
 import { PublicRefreshGenerationContext, useBidRefresh } from "../../board/refresh";
+import { CompetitionCommandsContext } from "../../commands/host";
 import { CatalogActionIcon } from "../actions";
 import type { CatalogDetailBid, DetailWorld } from ".";
 import { catalogDetailBidDefault } from ".";
@@ -43,7 +46,15 @@ export interface LotDetailTarget {
   readonly entryKey: string | null;
 }
 
-type LotDetailSnapshot = Pick<LotViewTarget, "row" | "refreshGeneration">;
+export interface PrefetchedLookupAuction {
+  readonly auctionId: string;
+  readonly refreshGeneration: number;
+  readonly read: Awaited<ReturnType<typeof fetchHistoricalAuction>>;
+}
+
+type LotDetailSnapshot = Pick<LotViewTarget, "row" | "refreshGeneration"> & {
+  readonly auction?: PrefetchedLookupAuction | null;
+};
 
 /** 查看状态；只有加载中或已展示时才渲染抽屉。仅供测试使用。 */
 export type LookupState =
@@ -105,11 +116,13 @@ export function resolved(
 
 /** 查找句柄私有状态的键；模块外不可见，调用方只能通过上下文取得句柄。 */
 const LOOKUP_STATE = Symbol("lot-detail-lookup-state");
+const LOOKUP_BUSY = Symbol("lot-detail-lookup-busy");
 
 /** 查看请求的句柄。行组件只写状态、不持有读取任务：任务归宿主所有，行随分页卸载时
  * 读取不会被取消，忙碌态也不会卡住。 */
 export interface LotDetailLookup {
   readonly [LOOKUP_STATE]: Cell<LookupState>;
+  readonly [LOOKUP_BUSY]: (lotId: string) => boolean;
   /** 看板无法交给目录行时，连同条目标识交付预读详情。 */
   view(request: LotViewRequest): void;
 }
@@ -130,8 +143,13 @@ function openTarget(lookup: LotDetailLookup, target: LotDetailTarget): void {
  * `LotDetailLookupHost` 渲染在不随分页或重读卸载的位置。 */
 export function useLotDetailLookup(): LotDetailLookup {
   const state = createCell<LookupState>({ kind: "closed" });
+  const isBusy = createKeySelector(() => {
+    const current = state();
+    return current.kind === "loading" ? current.target.lotId : null;
+  });
   const lookup: LotDetailLookup = {
     [LOOKUP_STATE]: state,
+    [LOOKUP_BUSY]: isBusy,
     view({ entryKey, target: { auctionId, lotId, world, row, refreshGeneration } }) {
       state.set({
         kind: "loading",
@@ -160,10 +178,7 @@ export function LotDetailLookupButton(props: {
     throw new Error("LotDetailLookupButton 必须在 LotDetailLookupContext 内渲染");
   }
   const lookup = contextual;
-  const busy = () => {
-    const state = lookupState(lookup)();
-    return state.kind === "loading" && state.target.lotId === props.lotId;
-  };
+  const busy = () => lookup[LOOKUP_BUSY](props.lotId);
   return (
     <button
       class="public-lot-view"
@@ -284,6 +299,7 @@ function LotDetailLookupSession(props: {
   readonly userId?: string | undefined;
 }): JSX.Element {
   const refreshGeneration = useContext(PublicRefreshGenerationContext);
+  const competition = useContext(CompetitionCommandsContext);
   const state = lookupState(props.lookup);
   const currentEntry = useRouter().currentEntryKey;
   const shown = createCell<LotDetailSnapshot | null>(null);
@@ -305,7 +321,13 @@ function LotDetailLookupSession(props: {
       let row: CatalogRow | null =
         prefetched?.refreshGeneration === generation ? prefetched.row : null;
       let error: LotDetailFetchError | null = null;
+      let prefetchedAuction: PrefetchedLookupAuction | null = null;
       if (row === null) {
+        // 带出价宿主的详情抽屉可能需要所在场次摘要；并行发起以避免详情完成后再串联等待。
+        const auctionPromise =
+          props.userId !== undefined
+            ? fetchHistoricalAuction(target.auctionId, context.signal)
+            : null;
         const page = await fetchLotDetail(target.lotId, context.signal);
         if (!context.alive()) return;
         if (!page.ok) {
@@ -315,6 +337,19 @@ function LotDetailLookupSession(props: {
           error = { kind: "not_found" };
         } else {
           row = catalogRowFromDetail(page.value.lot);
+          if (
+            auctionPromise !== null &&
+            (row.status === "live" ||
+              (competition?.current.peek()?.command(target.lotId) ?? null) !== null)
+          ) {
+            const auctionResult = await auctionPromise;
+            if (!context.alive()) return;
+            prefetchedAuction = {
+              auctionId: target.auctionId,
+              refreshGeneration: generation,
+              read: auctionResult,
+            };
+          }
         }
       }
       // 只有当前条目与读取代号内的目标才能发布价格或失败状态。
@@ -328,7 +363,7 @@ function LotDetailLookupSession(props: {
         return;
       }
       if (row !== null) {
-        shown.set({ row, refreshGeneration: generation });
+        shown.set({ row, refreshGeneration: generation, auction: prefetchedAuction });
       }
       const next = resolved(latest, target, error, shown.peek()?.refreshGeneration === generation);
       if (next !== null) {
@@ -346,8 +381,8 @@ function LotDetailLookupSession(props: {
       ? { kind: "auction" }
       : { kind: "known", world: props.target.world };
   return (
-    <Show when={shown()?.row}>
-      {(row) => {
+    <Show when={shown()}>
+      {(snapshot) => {
         const userId = props.userId;
         // 带账号的宿主整个生命周期都走同一棵树：拍品状态变化只改变出价入口，不重建抽屉。
         if (userId !== undefined) {
@@ -355,8 +390,9 @@ function LotDetailLookupSession(props: {
             <LookupBiddingDrawer
               userId={userId}
               auctionId={props.target.auctionId}
-              row={row()}
+              row={snapshot().row}
               world={world()}
+              initialAuction={snapshot().auction ?? null}
               onClose={() => state.set({ kind: "closed" })}
             />
           );
@@ -365,7 +401,7 @@ function LotDetailLookupSession(props: {
           <CatalogDetailDrawer
             auctionId={props.target.auctionId}
             input={{
-              row: row(),
+              row: snapshot().row,
               bid: catalogDetailBidDefault() satisfies CatalogDetailBid,
               watchable: false,
             }}

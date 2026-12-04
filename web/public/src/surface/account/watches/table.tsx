@@ -1,7 +1,7 @@
-//! 当前场次完整标记结果的本地分页和语义表格；不把目录总数冒充标记数。
+// 当前场次完整标记结果的本地分页和语义表格；不把目录总数冒充标记数。
 
 import { createCell } from "@auction/web-shared/reactive/cell";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -35,9 +35,7 @@ export function WatchedTable(props: { readonly watched: WatchedAuction }): JSX.E
       status: auctionStatusLabel(props.watched.auction.status),
     }),
   );
-  const visibleRows = createValueMemo(() =>
-    props.watched.rows.slice(offset(), offset() + PAGE_SIZE),
-  );
+  const visibleRows = createRefMemo(() => props.watched.rows.slice(offset(), offset() + PAGE_SIZE));
   return (
     <>
       <h3>{title()}</h3>

@@ -6,6 +6,7 @@ import { createPageVisibility, documentIsVisible } from "@auction/web-shared/pla
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { createTaskScope, type TaskHandle } from "@auction/web-shared/reactive/tasks";
 import { unreachable } from "@auction/web-shared/result";
+import { rustTrim } from "@auction/web-shared/text";
 import { onCleanup, onSettled } from "solid-js";
 import {
   type AdminApiFailure,
@@ -21,7 +22,6 @@ import {
   registerAdminSessionHost,
   renewAdminSession,
 } from "../../api/session";
-import { trimRustWhitespace } from "../../api/session-time";
 import { LOGOUT_BUTTON_CLASS } from "./activity";
 import type { LoginSubmission } from "./login";
 import {
@@ -45,7 +45,7 @@ import { startLogin, step } from "./session/transition";
 
 /** 同源标签页会话结束通知的通道名与固定消息；测试替身与生产共用同一来源。 */
 export const ADMIN_SESSION_CHANNEL = "hv-auction-admin-session";
-export const ADMIN_SESSION_CHANNEL_MESSAGE = "session-ended";
+const ADMIN_SESSION_CHANNEL_MESSAGE = "session-ended";
 
 /** 认证外壳持有的会话快照与事件入口；`view` 是响应式读取，供渲染订阅。 */
 export interface AdminSessionHandle {
@@ -265,7 +265,7 @@ export function useSession(): AdminSessionHandle {
           return;
         }
       } else {
-        // Dioxus 的 spawn 不会在 effect 同一调用栈里重入状态机；让出一个微任务再派发。
+        // 通过任务作用域排队后让出一个微任务再派发，避免在当前回调调用栈内重入状态机。
         await Promise.resolve();
       }
       if (!context.alive()) {
@@ -447,7 +447,7 @@ function cookieGeneration(): Cookie {
   }
   const values: string[] = [];
   for (const pair of cookies.split(";")) {
-    const trimmed = trimRustWhitespace(pair);
+    const trimmed = rustTrim(pair);
     const separator = trimmed.indexOf("=");
     if (separator < 0 || trimmed.slice(0, separator) !== "auction_admin_csrf") {
       continue;

@@ -12,11 +12,11 @@ import { createEffect, onCleanup, untrack, useContext } from "solid-js";
 
 import type { CatalogRow } from "../../../api/model";
 import { CatalogActionIcon } from "../actions";
-import { CommandDialogContext } from "../command-scope";
+import { CommandDialogContext, DetailLotSelectorContext } from "../command-scope";
 import { isActivationKey } from "../presentation";
 import type { CatalogDetailBidSlot, CatalogDetailInput } from ".";
 import { CatalogDetailDialogContext, catalogDetailBidDefault } from ".";
-import { LotViewRequestContext } from "./lot-view";
+import { LotViewRequestContext, LotViewSelectorContext } from "./lot-view";
 
 /** 行本身与行内自带交互的区域。事件目标向上最近的匹配项是行时，事件才属于“整行”；
  * 操作栏整体算控件区，图标之间的空隙点偏了也不会改成打开抽屉。 */
@@ -80,13 +80,18 @@ export function useCatalogDetailEntry(
   watchable: Accessor<boolean>,
 ): CatalogDetailEntry {
   const detail = useContext(CatalogDetailDialogContext);
+  const detailLotSelector = useContext(DetailLotSelectorContext);
   const commandDialog = useContext(CommandDialogContext);
   const bid = createCell(catalogDetailBidDefault());
   const currentLotId = createValueMemo(() => row().lotId);
   // 行是抽屉快照的唯一写入方：打开中的抽屉随实时价格、领先者与出价资格更新，
   // 抽屉自身不订阅目录、不重算资格，因此不会停在点击瞬间的旧价格上。
   // 仅当抽屉确实打开在本行拍品上时才订阅行与资格投影，避免闭合的 200 行随每次竞价做全字段深比较。
-  const detailMatchesRow = createValueMemo(() => detail()?.row.lotId === currentLotId());
+  const detailMatchesRow = createValueMemo(() =>
+    detailLotSelector !== null
+      ? detailLotSelector(currentLotId())
+      : detail()?.row.lotId === currentLotId(),
+  );
   const dependency = createValueMemo(() =>
     detailMatchesRow()
       ? {
@@ -140,9 +145,20 @@ export function useCatalogDetailEntry(
   // 这样打开的抽屉与点击本行完全一样，出价入口照常跟随操作栏投影。
   const router = useRouter();
   const viewRequest = useContext(LotViewRequestContext);
+  const viewLotSelector = useContext(LotViewSelectorContext);
   createEffect(
-    () => ({ request: viewRequest(), lotId: currentLotId() }),
-    ({ request, lotId }) => {
+    () => {
+      const lotId = currentLotId();
+      if (viewLotSelector !== null && !viewLotSelector(lotId)) {
+        return null;
+      }
+      return { request: viewRequest(), lotId };
+    },
+    (match) => {
+      if (match === null) {
+        return;
+      }
+      const { request, lotId } = match;
       if (
         request?.target.rowReady === true &&
         request.target.lotId === lotId &&

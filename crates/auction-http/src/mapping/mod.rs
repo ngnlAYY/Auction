@@ -14,5 +14,5 @@ pub(crate) use cursor::{
     encode_admin_proxy_event_cursor, encode_public_bid_log_cursor,
     encode_public_compensation_cursor, encode_public_cursor, encode_public_price_history_cursor,
 };
-pub(crate) use listing_v2::owned_v2;
+pub(crate) use listing_v2::{equipment_level, equipment_view, owned_v2, wire_code};
 pub(crate) use timestamp::{public_timestamp, timestamp};

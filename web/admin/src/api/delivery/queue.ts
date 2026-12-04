@@ -10,8 +10,9 @@ import {
   AdminDeliveryCommandResponseSchema,
   AdminDeliveryListResponseSchema,
 } from "@auction/contracts/dto/admin/delivery";
+import { isResponseOk } from "@auction/web-shared/net/transport";
 import { err, ok, type Result, unreachable } from "@auction/web-shared/result";
-import { utf8ByteLength } from "@auction/web-shared/text";
+import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
 import {
@@ -25,7 +26,6 @@ import {
 } from "../failure";
 import { validate as validatePagination } from "../pagination";
 import type { AdminSessionHost } from "../session";
-import { trimRustWhitespace } from "../session-time";
 import {
   type PreparedJsonCommand,
   prepareJsonCommandOnce,
@@ -55,7 +55,7 @@ export type DeliveryAction =
   | "reconcile_failed";
 
 /** 动作的 URL 路径段；三种 reconcile 共用一个端点。 */
-export function deliveryActionPath(action: DeliveryAction): "release" | "retry" | "reconcile" {
+function deliveryActionPath(action: DeliveryAction): "release" | "retry" | "reconcile" {
   switch (action) {
     case "release":
       return "release";
@@ -71,7 +71,7 @@ export function deliveryActionPath(action: DeliveryAction): "release" | "retry" 
 }
 
 /** reconcile 请求正文里的子动作；释放与普通重试省略该键。 */
-export function deliveryActionRequestAction(
+function deliveryActionRequestAction(
   action: DeliveryAction,
 ): "retry" | "succeeded" | "failed" | null {
   switch (action) {
@@ -178,9 +178,7 @@ function validFilterText(value: string, maximum: number): boolean {
   if (value === "") {
     return true;
   }
-  return (
-    utf8ByteLength(value) <= maximum && value === trimRustWhitespace(value) && !hasControl(value)
-  );
+  return utf8ByteLength(value) <= maximum && value === rustTrim(value) && !hasControl(value);
 }
 
 function hasControl(value: string): boolean {
@@ -209,7 +207,7 @@ export function deliveryListUrl(
   query.append("page", Math.max(page, 1).toString());
   query.append("page_size", pageSize.toString());
   if (status !== "") {
-    query.append("status", trimRustWhitespace(status));
+    query.append("status", rustTrim(status));
   }
   const selected: readonly (readonly [string, string])[] = [
     ["recipient", filters.recipient],
@@ -242,7 +240,7 @@ export async function fetchDeliveries(
   if (!bounds.ok) {
     return err(bounds.error);
   }
-  const normalizedStatus = trimRustWhitespace(status);
+  const normalizedStatus = rustTrim(status);
   if (
     (normalizedStatus !== "" && !validStatus(normalizedStatus)) ||
     !deliverySearchFiltersValid(filters)
@@ -254,7 +252,7 @@ export async function fetchDeliveries(
   if (!response.ok) {
     return err(response.error);
   }
-  if (!responseOk(response.value.status)) {
+  if (!isResponseOk(response.value.status)) {
     return err(await responseError(response.value, signal, host));
   }
   const payload = decodeAdminReceipt(
@@ -363,9 +361,4 @@ export async function executeDelivery(
     return err(writeOutcomeUnknown(invalidResponseError("delivery_result")));
   }
   return ok(decoded.value);
-}
-
-/** gloo 的 `Response::ok`：状态码 200 到 299。 */
-function responseOk(status: number): boolean {
-  return status >= 200 && status <= 299;
 }

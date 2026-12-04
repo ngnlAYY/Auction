@@ -4,7 +4,8 @@ import type {
   PublicBidLogEntryResponse,
   PublicBidLogListResponse,
 } from "@auction/contracts/dto/public/catalog/history";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { structuralEquals } from "@auction/web-shared/reactive/equality";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
@@ -29,7 +30,26 @@ export function BidLogTable(props: {
   readonly onPageSizeChange: (size: number) => unknown;
 }): JSX.Element {
   const hasMore = createValueMemo(() => props.page.has_more ?? false);
-  const bids = createValueMemo(() => bidHistoryRows(props.page.bids));
+  let previousOutputs = new Map<string, PublicBidLogEntryResponse>();
+  const bids = createRefMemo((): readonly PublicBidLogEntryResponse[] => {
+    const expanded = bidHistoryRows(props.page.bids);
+    const nextOutputs = new Map<string, PublicBidLogEntryResponse>();
+    for (let index = 0; index < expanded.length; index += 1) {
+      const candidate = expanded[index];
+      if (candidate === undefined) {
+        continue;
+      }
+      const prevOut = previousOutputs.get(candidate.id);
+      if (prevOut !== undefined && structuralEquals(prevOut, candidate)) {
+        expanded[index] = prevOut;
+        nextOutputs.set(candidate.id, prevOut);
+      } else {
+        nextOutputs.set(candidate.id, candidate);
+      }
+    }
+    previousOutputs = nextOutputs;
+    return expanded;
+  });
   return (
     <div>
       <Show

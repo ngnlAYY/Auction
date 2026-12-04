@@ -54,28 +54,33 @@ export function PriceHistoryFilters(props: {
   let announcement: ReturnType<typeof announcementTasks.spawn> | null = null;
   const clearAnnouncement = () => {
     announcement?.cancel();
-    announcer.set("");
+    if (announcer.peek() !== "") {
+      announcer.set("");
+    }
   };
   const field = (key: HistoryFilterField, label: () => string): FieldFeedback => {
     const id = `public-history-${key}-error`;
-    const error = () => filters.errors()[key]?.code ?? null;
+    const fieldError = createValueMemo(() => filters.errors()[key]);
+    const error = createValueMemo(() => fieldError()?.code ?? null);
+    const interacted = createValueMemo(() => filters.interacted().includes(key));
+    const original = createValueMemo(() => {
+      const input = fieldError()?.input;
+      if (input == null) return null;
+      if (typeof input !== "string") {
+        return input.map((value) => JSON.stringify(value)).join(" / ");
+      }
+      // 原生搜索框会移除换行，年月选择器也不能显示精确到日的区间端点。
+      return key === "world" || key === "from" || key === "to"
+        ? JSON.stringify(input)
+        : escapedSingleLineInput(input);
+    });
     return {
       id,
       field: key,
-      invalid: () => (error() !== null && filters.interacted().includes(key) ? "true" : "false"),
+      invalid: () => (error() !== null && interacted() ? "true" : "false"),
       description: () => (error() !== null ? id : undefined),
       message: () => historyFilterErrorMessage(error()),
-      original: () => {
-        const input = filters.errors()[key]?.input;
-        if (input == null) return null;
-        if (typeof input !== "string") {
-          return input.map((value) => JSON.stringify(value)).join(" / ");
-        }
-        // 原生搜索框会移除换行，年月选择器也不能显示精确到日的区间端点。
-        return key === "world" || key === "from" || key === "to"
-          ? JSON.stringify(input)
-          : escapedSingleLineInput(input);
-      },
+      original,
       edit(patch) {
         clearAnnouncement();
         filters.updateField(key, patch);

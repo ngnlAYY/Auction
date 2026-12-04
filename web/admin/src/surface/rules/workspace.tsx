@@ -1,14 +1,17 @@
 // 站点文档（规则、关于）草稿编辑、校验和发布 workspace。
 
+import { sleep } from "@auction/web-shared/platform/timer";
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createTaskScope, type TaskHandle } from "@auction/web-shared/reactive/tasks";
 import { err, ok, unreachable } from "@auction/web-shared/result";
+import { rustTrim } from "@auction/web-shared/text";
 import { Dialog } from "@auction/web-shared/ui/components/dialog";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { SUPPORTED_LOCALES, t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { type Accessor, For, Show } from "solid-js";
+import { type Accessor, createEffect, For, Show, untrack } from "solid-js";
 
 import { adminApiFailureClient, adminApiFailureIsConflict } from "../../api/failure";
 import {
@@ -72,6 +75,26 @@ export function AdminRulesWorkspace(props: AdminRulesWorkspaceProps): JSX.Elemen
       props.dirty() &&
       sameCandidate(props.checkedCandidate(), candidate)
     );
+  });
+  // 预览渲染只对用户输入 onInput 防抖 120ms；首次挂载、切语种与校验/发布回写保持同步。
+  let fromInput = false;
+  let pendingPreview: TaskHandle | null = null;
+  const previewTasks = createTaskScope();
+  const previewDraft = createCell<AdminRulesCandidate | null>(untrack(currentDraft));
+  createEffect(currentDraft, (next) => {
+    pendingPreview?.cancel();
+    pendingPreview = null;
+    if (fromInput && next !== null) {
+      fromInput = false;
+      pendingPreview = previewTasks.spawn(async (context) => {
+        if ((await sleep(120, context.signal)) && context.alive()) {
+          previewDraft.set(next);
+        }
+      });
+    } else {
+      fromInput = false;
+      previewDraft.set(next);
+    }
   });
 
   // 修改目标或重载只在用户确认丢弃后执行；校验和已提交命令仍共用原门禁。
@@ -259,9 +282,14 @@ export function AdminRulesWorkspace(props: AdminRulesWorkspaceProps): JSX.Elemen
         title: "",
         markdown: "",
       } satisfies AdminRulesCandidate);
+    fromInput = true;
     props.draft.set(edit(candidate));
-    props.checkedCandidate.set(null);
-    props.notice.set(null);
+    if (props.checkedCandidate.peek() !== null) {
+      props.checkedCandidate.set(null);
+    }
+    if (props.notice.peek() !== null) {
+      props.notice.set(null);
+    }
   };
 
   const visibleNotice = createValueMemo((): RuleNotice | null => {
@@ -345,7 +373,7 @@ export function AdminRulesWorkspace(props: AdminRulesWorkspaceProps): JSX.Elemen
                   }}
                 />
               </div>
-              <AdminRulesPreview draft={value()} />
+              <AdminRulesPreview draft={previewDraft() ?? value()} />
             </div>
 
             <Show when={visibleNotice()}>
@@ -437,34 +465,5 @@ function sameCandidate(
   }
   return (
     left.locale === right.locale && left.title === right.title && left.markdown === right.markdown
-  );
-}
-
-/** 与 Rust `str::trim` 的字符集合一致的裁剪。 */
-function rustTrim(value: string): string {
-  let start = 0;
-  let end = value.length;
-  while (start < end && isRustWhitespace(value.charCodeAt(start))) {
-    start += 1;
-  }
-  while (end > start && isRustWhitespace(value.charCodeAt(end - 1))) {
-    end -= 1;
-  }
-  return value.slice(start, end);
-}
-
-function isRustWhitespace(code: number): boolean {
-  return (
-    (code >= 0x09 && code <= 0x0d) ||
-    code === 0x20 ||
-    code === 0x85 ||
-    code === 0xa0 ||
-    code === 0x1680 ||
-    (code >= 0x2000 && code <= 0x200a) ||
-    code === 0x2028 ||
-    code === 0x2029 ||
-    code === 0x202f ||
-    code === 0x205f ||
-    code === 0x3000
   );
 }

@@ -137,11 +137,6 @@ export function catalogRowEquals(left: CatalogRow, right: CatalogRow): boolean {
   );
 }
 
-/** lot 列表负载的移出接口；源实现为 `LotEnvelope` 上的 trait，浏览器用自由函数完成同一语义。 */
-export interface LotEnvelopeRows {
-  takeRows(): CatalogRow[];
-}
-
 /** 将稳定 lot wire 契约转换为页面表格所需的展示行，并移出列表负载。
  * 只保留分页与拍卖元数据；目录快照只持有一份装备字符串。 */
 export function lotEnvelopeTakeRows(envelope: PublicLotEnvelopeResponse): CatalogRow[] {

@@ -603,7 +603,7 @@ button:disabled {
   font-variant-numeric: tabular-nums;
 }
 
-/* 数量选择器按原生选项宽度收紧，桌面略低于导航按钮；手机仍由字段规则保留 32px。 */
+/* 数量选择器按原生选项宽度收紧，桌面略低于导航按钮；手机由触控断点恢复 `--size-target`。 */
 .ui-pager__select {
   min-inline-size: 0;
   min-block-size: 1.5rem;
@@ -645,7 +645,7 @@ button:disabled {
 }
 
 
-/* 当前页保留金色成对前景/背景；各 surface 的通用控件规则不得覆盖共享分页器。 */
+/* 当前页保留强调色成对前景/背景；各 surface 的通用控件规则不得覆盖共享分页器。 */
 .ui-pager.ui-pager--numbered .ui-pager__page[aria-current="page"] {
   border-color: var(--color-accent);
   color: var(--color-accent-contrast);
@@ -728,11 +728,18 @@ table {
   table-layout: fixed;
 }
 
-.ui-table--fit,
-:is(.public-shell, .admin-shell) :is(div, section):has(> table) {
+.ui-table--fit {
   min-inline-size: 0;
   max-inline-size: 100%;
   overflow-x: clip;
+}
+
+@supports selector(:has(*)) {
+  :is(.public-shell, .admin-shell) :is(div, section):has(> table) {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    overflow-x: clip;
+  }
 }
 
 @media screen {
@@ -938,9 +945,14 @@ table {
 
   /* 打印时保留完整数据：表格、Markdown 表格容器与直接包裹表格的版面容器都放开溢出。 */
   .ui-table--fit,
-  .shared-markdown__table-wrap,
-  :is(.public-shell, .admin-shell) :is(div, section):has(> table) {
+  .shared-markdown__table-wrap {
     overflow: visible;
+  }
+
+  @supports selector(:has(*)) {
+    :is(.public-shell, .admin-shell) :is(div, section):has(> table) {
+      overflow: visible;
+    }
   }
 
   /* 表行与单元格避免跨页断裂。 */
@@ -993,9 +1005,7 @@ table {
       border-inline: none;
       border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     }
-  }
 
-  @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
     /* 分页按钮与字段在触控断点保持 --size-target；隐藏自定义数量和跳页控件，让较窄屏幕仍可单行显示。 */
     .ui-pager {
       --size-control-compact: var(--size-target);
@@ -1013,8 +1023,10 @@ table {
     }
 
     /* 页码窗口相邻项始终是数字页；只保留当前页及前后各一页，首尾页与省略号由前后按钮逐页到达。 */
-    .ui-pager__pages > :not([aria-current="page"], :has(+ [aria-current="page"]), [aria-current="page"] + *) {
-      display: none;
+    @supports selector(:has(*)) {
+      .ui-pager__pages > :not([aria-current="page"], :has(+ [aria-current="page"]), [aria-current="page"] + *) {
+        display: none;
+      }
     }
 
     .ui-pager__page {

@@ -1,4 +1,4 @@
-//! Public 列表的统一分页选项、译文和查询状态更新；不改变 Admin 分页策略。
+// Public 列表的统一分页选项、译文和查询状态更新；不改变 Admin 分页策略。
 
 import { MAX_PUBLIC_PAGE_SIZE } from "@auction/contracts/dto/public/pagination";
 import { type QueryWriteMode, readQueryPairs } from "@auction/web-shared/net/query";
@@ -22,7 +22,7 @@ export {
   normalizePublicPageSize,
   PUBLIC_PAGE_SIZES,
 } from "./constants";
-export { parsePublicPageSize, storedPublicPageSize } from "./preferences";
+export { parsePublicPageSize } from "./preferences";
 
 /** 切换数量与回到首页作为一次 URL 更新，保留世界、场次和筛选条件。 */
 export function updatePublicPageSize(state: Cell<PublicBoardQuery>, size: number): boolean {

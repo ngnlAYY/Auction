@@ -2,7 +2,7 @@
 // 校验失败的地址栏值一律回退到「未设置」，不把畸形文本转发给 API。
 
 import type { QueryPair } from "@auction/web-shared/net/query";
-import { utf8ByteLength } from "@auction/web-shared/text";
+import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { validUuid } from "@auction/web-shared/ui/validation";
 
 import { POLL_INTERVAL_VALUES } from "../poll";
@@ -215,33 +215,4 @@ function hasControlCharacter(value: string): boolean {
     }
   }
   return false;
-}
-
-/** Rust `str::trim` 的 Unicode White_Space 集合；不能改用会接受 FEFF 的 JS `trim`。 */
-function rustTrim(value: string): string {
-  let start = 0;
-  let end = value.length;
-  while (start < end && isRustWhitespace(value.charCodeAt(start))) {
-    start += 1;
-  }
-  while (end > start && isRustWhitespace(value.charCodeAt(end - 1))) {
-    end -= 1;
-  }
-  return value.slice(start, end);
-}
-
-function isRustWhitespace(code: number): boolean {
-  return (
-    (code >= 0x09 && code <= 0x0d) ||
-    code === 0x20 ||
-    code === 0x85 ||
-    code === 0xa0 ||
-    code === 0x1680 ||
-    (code >= 0x2000 && code <= 0x200a) ||
-    code === 0x2028 ||
-    code === 0x2029 ||
-    code === 0x202f ||
-    code === 0x205f ||
-    code === 0x3000
-  );
 }

@@ -28,7 +28,6 @@ mod receipt;
 mod record_only;
 pub(crate) mod refund_conversion;
 pub(crate) mod returns;
-mod serializable;
 #[cfg(feature = "test-db")]
 mod test_hooks;
 #[cfg(feature = "test-db")]

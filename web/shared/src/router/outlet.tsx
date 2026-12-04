@@ -4,7 +4,7 @@
 import type { JSX } from "@solidjs/web";
 import { dynamic } from "@solidjs/web";
 import type { Component } from "solid-js";
-import { createEffect, Match, Show, Switch } from "solid-js";
+import { createEffect, Match, onCleanup, Show, Switch } from "solid-js";
 
 import { createCell } from "../reactive/cell";
 import type { TaskHandle } from "../reactive/tasks";
@@ -111,6 +111,17 @@ export function RouteOutlet(props: RouteOutletProps): JSX.Element {
   const tasks = createTaskScope();
   const shown = createCell<ShownPage | null>(null);
   let running: TaskHandle | undefined;
+
+  if (router.registerPreloader !== undefined) {
+    onCleanup(
+      router.registerPreloader((routeName) => {
+        const page = props.pages[routeName];
+        if (page?.kind === "lazy") {
+          void pageCacheEntry(page.load);
+        }
+      }),
+    );
+  }
 
   createEffect(
     (): SelectedPage => {

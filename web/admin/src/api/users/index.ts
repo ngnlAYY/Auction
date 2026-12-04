@@ -8,6 +8,7 @@ import type {
   AdminUserMutationRequest,
   AdminUserUnblacklistRequest,
 } from "@auction/contracts/dto/admin/users";
+import { isResponseOk } from "@auction/web-shared/net/transport";
 import { err, ok, type Result, unreachable } from "@auction/web-shared/result";
 
 import { parseRustUuid } from "../credentials/decode";
@@ -40,14 +41,12 @@ import type {
 export type {
   AdminUser,
   AdminUserAccountStatus,
-  AdminUserKeyMode,
   AdminUserKeyStatus,
   AdminUserMutationAction,
   AdminUserMutationResult,
   AdminUserPage,
   AdminUserStatusFilter,
 } from "./types";
-export { decodeUserMutation };
 
 /** 状态筛选的线上取值；`all` 返回 null。 */
 function adminUserStatusFilterAsQuery(
@@ -92,7 +91,7 @@ export async function fetchAdminUsers(
   if (!response.ok) {
     return err(response.error);
   }
-  if (!responseOk(response.value.status)) {
+  if (!isResponseOk(response.value.status)) {
     return err(await responseError(response.value, signal, host));
   }
   const pageResult = decodeUserList(response.value);
@@ -116,7 +115,7 @@ export async function fetchAdminUsers(
 }
 
 /** 冻结创建用户的字段并构造一次命令正文。 */
-export function prepareAdminUserCreate(
+function prepareAdminUserCreate(
   commandId: string,
   username: string,
   forumAccountId: string | null,
@@ -198,7 +197,7 @@ export async function createAdminUser(
 }
 
 /** 冻结修改用户的字段并构造一次命令正文。 */
-export function prepareAdminUserMutation(
+function prepareAdminUserMutation(
   commandId: string,
   userId: string,
   expectedStateVersion: number,
@@ -314,7 +313,7 @@ function matchesUserMutationAction(user: AdminUser, command: PreparedAdminUserMu
 }
 
 /** 冻结拉黑命令的正文。 */
-export function prepareAdminUserBlacklist(
+function prepareAdminUserBlacklist(
   commandId: string,
   expectedStateVersion: number,
   publicReason: string,
@@ -391,7 +390,7 @@ export async function blacklistAdminUser(
 }
 
 /** 冻结解除拉黑命令的正文。 */
-export function prepareAdminUserUnblacklist(
+function prepareAdminUserUnblacklist(
   commandId: string,
   expectedStateVersion: number,
 ): AdminUserUnblacklistRequest {
@@ -462,9 +461,4 @@ export async function unblacklistAdminUser(
     return err(writeOutcomeUnknown(invalidResponseError("user_unblacklist_receipt")));
   }
   return ok(user);
-}
-
-/** 只接受 2xx 响应，与 gloo_net 的 `response.ok()` 一致。 */
-function responseOk(status: number): boolean {
-  return status >= 200 && status <= 299;
 }

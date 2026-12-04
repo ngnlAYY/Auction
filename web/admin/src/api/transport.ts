@@ -4,6 +4,7 @@
 
 import {
   DEFAULT_REQUEST_TIMEOUT_MILLIS,
+  isResponseOk,
   sendGet as sharedSendGet,
   sendRequestWithTimeout as sharedSendRequestWithTimeout,
   type TransportError,
@@ -317,7 +318,7 @@ async function sendPreparedJsonRequest<E>(
     return err(sendFailure(writeOutcomeUnknown("network_error")));
   }
   bindAdminSessionInvalidation(received, invalidate);
-  return responseOk(received) ? ok(received) : err(await httpFailure(received));
+  return isResponseOk(received.status) ? ok(received) : err(await httpFailure(received));
 }
 
 /** 发送一次带 CSRF 复核的 JSON 验证或预览请求。 */
@@ -339,7 +340,7 @@ export async function sendJsonPreview(
 }
 
 /** 为单次非命令请求指定等待预算，保留原有失败投影。 */
-export function sendRequestWithTimeout(
+function sendRequestWithTimeout(
   build: AdminRequestBuilder,
   timeoutMillis: number,
   signal: AbortSignal,
@@ -506,9 +507,4 @@ async function fetchCsrfToken(
     return err("unauthenticated");
   }
   return ok(current.value.csrfToken);
-}
-
-/** gloo 的 `Response::ok`：状态码 200 到 299。 */
-function responseOk(response: TransportResponse): boolean {
-  return response.status >= 200 && response.status <= 299;
 }

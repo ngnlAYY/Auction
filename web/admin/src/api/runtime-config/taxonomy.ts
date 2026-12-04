@@ -105,7 +105,7 @@ function* optionNames(options: readonly { readonly name: string }[]): Iterable<s
 }
 
 /** 按 Rust 迭代顺序校验名称列表：逐项长度、上限、ASCII 不区分大小写去重。 */
-export function validNames(
+function validNames(
   values: Iterable<string>,
   maximum: number,
   maximumBytes: number,

@@ -21,7 +21,6 @@ pub use processing::{
     ConsignmentMailCandidate, ConsignmentMailInput, ConsignmentMailOutcome, ConsignmentMailPlan,
     ConsignmentMailService, ConsignmentNotApplicable, MAX_SUBMISSION_RECEIPT_BODY_BYTES,
     MailAuctionIntakeService, MailProcessorConfig, MailProcessorService,
-    SUBMISSION_RECEIPT_SUBJECT, is_consignment_candidate, submission_receipt_body,
-    submission_receipt_invalid_reason,
+    SUBMISSION_RECEIPT_SUBJECT, submission_receipt_body, submission_receipt_invalid_reason,
 };
 pub use user::MailUserService;

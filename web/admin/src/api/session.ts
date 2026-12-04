@@ -5,7 +5,7 @@
 import { AdminSessionResponseSchema } from "@auction/contracts/dto/admin/session";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode, jsonValue } from "@auction/contracts/wire";
-import type { TransportResponse } from "@auction/web-shared/net/transport";
+import { isResponseOk, type TransportResponse } from "@auction/web-shared/net/transport";
 import { type JsonFieldPolicy, parseJson } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 
@@ -128,7 +128,7 @@ export function requestAdminSessionCheck(host: AdminSessionHost): void {
   try {
     registeredSessionHost(host)?.capabilities.check();
   } catch {
-    // A check callback failure cannot authorize or alter the request that triggered it.
+    // 检查回调失败不能授权或改变触发它的请求。
   }
 }
 
@@ -156,7 +156,7 @@ export function adminSessionWriteReview(host: AdminSessionHost): AdminSessionWri
   return registeredSessionHost(host)?.capabilities.writeReview ?? null;
 }
 /** 读取发送边界上的 Cookie 代际；旧能力对象只提供 review 时沿用其读取器。 */
-export function adminSessionCookieGeneration(host: AdminSessionHost): string | null {
+function adminSessionCookieGeneration(host: AdminSessionHost): string | null {
   const capabilities = registeredSessionHost(host)?.capabilities;
   try {
     return (
@@ -256,7 +256,7 @@ export async function fetchAdminSession(
     return err(response.error);
   }
   const received = response.value;
-  if (!responseOk(received)) {
+  if (!isResponseOk(received.status)) {
     // 外壳自己的读票没有业务宿主归属。写前 GET 的可信 401 则携带实发归属。
     const failure = await responseFailure(received, signal, host);
     if (failure.status === 401 && failure.code === "unauthenticated") {
@@ -303,7 +303,7 @@ export async function loginAdmin(
     return err(response.error);
   }
   const received = response.value;
-  if (!responseOk(received)) {
+  if (!isResponseOk(received.status)) {
     // Basic Auth 的拒绝随登录回执交付，登录专属 GET 决定当前 Cookie 的状态。
     const failure = await responseFailure(received, signal, host);
     return err(failure.code);
@@ -344,7 +344,7 @@ export async function logoutAdmin(
     return err(adminApiFailureClient(response.error));
   }
   const received = response.value;
-  if (!responseOk(received)) {
+  if (!isResponseOk(received.status)) {
     return err(await sessionFailure(received, signal, host));
   }
   const parsed = parseJson(received.text(), SESSION_JSON_POLICY);
@@ -410,7 +410,7 @@ export async function renewAdminSession(
     });
   }
   const received = response.value;
-  if (!responseOk(received)) {
+  if (!isResponseOk(received.status)) {
     const retryAfter = retryAfterMillis(
       received.headers.get("retry-after"),
       received.headers.get("date"),
@@ -495,11 +495,6 @@ function decodeAdminSessionResponse(body: string): Result<AdminSession, string> 
     serverTime,
     receivedAtMillis: performance.now(),
   });
-}
-
-/** gloo 的 `Response::ok`：状态码 200 到 299。 */
-function responseOk(response: { status: number }): boolean {
-  return response.status >= 200 && response.status <= 299;
 }
 
 /** UTF-8 字节的 Base64；Basic Auth 不能按 UCS-2 直接喂给 `btoa`。 */

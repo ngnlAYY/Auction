@@ -62,7 +62,7 @@ export function priceAdjustmentLabel(lot: AdminSettlementLot): string {
 }
 
 /** 恢复操作类型标签；未知值原样显示。 */
-export function recoveryActionKindLabel(kind: string): string {
+function recoveryActionKindLabel(kind: string): string {
   switch (kind) {
     case "payment_reminder":
       return t("admin-recovery-action-payment-reminder");
@@ -80,7 +80,7 @@ export function recoveryActionKindLabel(kind: string): string {
 }
 
 /** 恢复操作状态标签；未知值原样显示。 */
-export function recoveryActionStateLabel(state: string): string {
+function recoveryActionStateLabel(state: string): string {
   switch (state) {
     case "pending":
       return t("admin-recovery-state-pending");

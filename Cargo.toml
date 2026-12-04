@@ -42,7 +42,6 @@ axum = { version = "0.8.9", default-features = false, features = [
     "json",
     "matched-path",
     "tokio",
-    "tower-log",
     "tracing",
     "ws",
 ] }

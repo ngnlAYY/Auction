@@ -12,6 +12,7 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { ok, type Result } from "@auction/web-shared/result";
 import { Link } from "@auction/web-shared/router";
+import { rustTrim } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { t } from "@auction/web-shared/ui/i18n";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -27,7 +28,6 @@ import {
   type SentProofCommand,
   validDeliveryReason,
 } from "../../../api/delivery";
-import { trimRustWhitespace } from "../../../api/session-time";
 import { useAdminSessionHost } from "../../auth/shell";
 import { PendingCommandsContext, setIfAlive } from "../../pending";
 import { PendingCommandPanel } from "../../pending/panel";
@@ -199,7 +199,7 @@ function DeliveryDetailPage(props: DeliveryDetailPageProps): JSX.Element {
     if (fencingVersion === null) {
       return;
     }
-    const reason = trimRustWhitespace(acknowledgeReason.peek());
+    const reason = rustTrim(acknowledgeReason.peek());
     if (!validDeliveryReason(reason) || busy() || occupied()) {
       return;
     }

@@ -1,4 +1,4 @@
-//! Public 路由表与路由到领域页面的薄包装。
+// Public 路由表与路由到领域页面的薄包装。
 
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import type {
@@ -13,28 +13,7 @@ import type { JSX } from "@solidjs/web";
 import { createComponent, Show } from "solid-js";
 
 import { redirectPublicAlias } from "../query";
-
-const NIL_UUID = "00000000-0000-0000-0000-000000000000";
-
-/** 接受 uuid crate 的简单、连字符、花括号与 URN 形式，并输出规范小写连字符 UUID。 */
-function canonicalUuid(value: string): string | null {
-  let hyphenated = value;
-  if (value.length === 38 && value.startsWith("{") && value.endsWith("}")) {
-    hyphenated = value.slice(1, -1);
-  } else if (value.length === 45 && value.slice(0, 9).toLowerCase() === "urn:uuid:") {
-    hyphenated = value.slice(9);
-  } else if (value.length === 32 && /^[0-9a-fA-F]{32}$/u.test(value)) {
-    hyphenated = `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`;
-  }
-  if (
-    !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/u.test(
-      hyphenated,
-    )
-  ) {
-    return null;
-  }
-  return hyphenated.toLowerCase();
-}
+import { canonicalUuid, NIL_UUID } from "../uuid";
 
 /** 路径逐条登记已发布的公开端 route（保持 URL 兼容）与经评审的 Public 扩展。 */
 export const PUBLIC_ROUTES: readonly RouteDefinition[] = [
@@ -76,7 +55,7 @@ export const PUBLIC_ROUTES: readonly RouteDefinition[] = [
   { name: "ConsignmentRights", pattern: "/consignment/rights" },
   { name: "ConsignmentLossReceipt", pattern: "/consignment/loss/:position_id" },
 ];
-// Dioxus 的 `/:..segments` 未匹配路由由共享路由器直接返回 not-found，不重复登记 catch-all。
+// 未匹配的路径由共享路由器直接返回 not-found，不重复登记 catch-all 路由。
 
 const loadBidLog: RoutePageLoader = () =>
   import("../reads/bid-log").then((module) => module.BidLog);

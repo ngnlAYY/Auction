@@ -4,9 +4,9 @@ import { EQUIPMENT_CATEGORY_CODES } from "@auction/contracts/dto/public/catalog/
 import { MAX_PUBLIC_BID_AMOUNT } from "@auction/contracts/dto/public/commands";
 import { useSecondTick } from "@auction/web-shared/platform/clock";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
-import { utf8ByteLength } from "@auction/web-shared/text";
+import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { currentLanguage, formatLocalizedTimeForLanguage, t } from "@auction/web-shared/ui/i18n";
-import type { Accessor } from "solid-js";
+import { type Accessor, untrack } from "solid-js";
 
 import { estimatedNow } from "../../api/clock";
 import type { CatalogRow } from "../../api/model";
@@ -17,7 +17,6 @@ import {
   publicBoardQueryDefault,
   publicHref,
 } from "../query";
-import { rustTrim } from "../query/text";
 
 /** 把公开键、规范大类名或其全小写形式归一为公开键；其余分类归入 `other`。 */
 export function catalogCategoryKey(category: string): string {
@@ -302,7 +301,7 @@ export interface CountdownDisplay {
   readonly empty: boolean;
 }
 
-const MAX_SHARED_COUNTDOWNS = 64;
+const MAX_SHARED_COUNTDOWNS = 256;
 let sharedCountdownBatch: {
   tick: number;
   language: string;
@@ -314,9 +313,19 @@ let sharedCountdownBatch: {
 export function useCountdownDisplay(endsAt: Accessor<string>): Accessor<CountdownDisplay> {
   const end = createValueMemo(() => parseStrictRfc3339(endsAt()));
   const tick = useSecondTick();
+  let expiredDeadline: bigint | null = null;
   return createValueMemo(() => {
-    const currentTick = tick();
+    const targetEnd = end();
     const language = currentLanguage();
+    if (targetEnd === null) {
+      expiredDeadline = null;
+      return countdownDisplay(null, 0);
+    }
+    if (expiredDeadline === targetEnd) {
+      // 已到点后文案与 urgent 状态恒定，截止变化前不再读取秒针，避免无效秒级重算。
+      return countdownDisplay(targetEnd, untrack(estimatedNow));
+    }
+    const currentTick = tick();
     const now = estimatedNow();
     const rawEndsAt = endsAt();
     if (
@@ -334,9 +343,15 @@ export function useCountdownDisplay(endsAt: Accessor<string>): Accessor<Countdow
     }
     const cached = sharedCountdownBatch.entries.get(rawEndsAt);
     if (cached !== undefined) {
+      if (cached.expired) {
+        expiredDeadline = targetEnd;
+      }
       return cached;
     }
-    const computed = countdownDisplay(end(), now);
+    const computed = countdownDisplay(targetEnd, now);
+    if (computed.expired) {
+      expiredDeadline = targetEnd;
+    }
     if (sharedCountdownBatch.entries.size < MAX_SHARED_COUNTDOWNS) {
       sharedCountdownBatch.entries.set(rawEndsAt, computed);
     }

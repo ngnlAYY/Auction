@@ -1,6 +1,6 @@
-//! Public 设置页：语言与主题两项只保存在本机的偏好。
-//! Solid 版专属（Rust 版没有这个页面）：手机顶栏放不下这两个切换器，入口在手机导航里；
-//! 桌面端顶栏仍保留同一组切换器，两处绑定同一份状态，所以这里的控件另取 id。
+// Public 设置页：语言与主题两项只保存在本机的偏好。
+// Solid 版专属（Rust 版没有这个页面）：手机顶栏放不下这两个切换器，入口在手机导航里；
+// 桌面端顶栏仍保留同一组切换器，两处绑定同一份状态，所以这里的控件另取 id。
 
 import { ThemePicker } from "@auction/web-shared/platform/theme";
 import { LanguagePicker, t } from "@auction/web-shared/ui/i18n";

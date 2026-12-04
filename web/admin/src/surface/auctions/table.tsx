@@ -1,7 +1,7 @@
 // Admin 拍卖列表表格与筛选器。
 
 import type { Cell } from "@auction/web-shared/reactive/cell";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import type { Result } from "@auction/web-shared/result";
 import { compareText } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
@@ -156,7 +156,7 @@ interface AdminAuctionTableContentProps {
 
 function AdminAuctionTableContent(props: AdminAuctionTableContentProps): JSX.Element {
   const isEmpty = () => props.page.auctions.length === 0;
-  const auctions = createValueMemo(() => {
+  const auctions = createRefMemo(() => {
     const rows = [...props.page.auctions];
     sortAuctions(rows, props.sort, props.direction);
     return rows;

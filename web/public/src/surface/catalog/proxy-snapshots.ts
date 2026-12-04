@@ -2,6 +2,7 @@
 
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
+import { createKeyedMapReader } from "@auction/web-shared/reactive/selector";
 import type { Ok, Result } from "@auction/web-shared/result";
 import { createContext } from "solid-js";
 import type { OwnedProxy } from "../../api/account";
@@ -13,6 +14,7 @@ export type ProxyRead = Result<OwnedProxy | null, string>;
 export function createCatalogProxySnapshots() {
   let owner: string | null = null;
   const snapshots = createCell<ReadonlyMap<string, Ok<OwnedProxy | null>>>(new Map());
+  const readSlot = createKeyedMapReader(snapshots, (left, right) => structuralEquals(left, right));
   return {
     replaceIdentity(userId: string | null) {
       if (owner !== userId) {
@@ -21,7 +23,7 @@ export function createCatalogProxySnapshots() {
       }
     },
     read(auctionId: string, lotId: string): Ok<OwnedProxy | null> | null {
-      return snapshots().get(`${auctionId}:${lotId}`) ?? null;
+      return readSlot(`${auctionId}:${lotId}`) ?? null;
     },
     remember(
       userId: string | null,

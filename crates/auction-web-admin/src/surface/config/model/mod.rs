@@ -1,6 +1,7 @@
 //! 运行时配置页面的安全表单状态与完整 JSON 投影转换。
 
-use std::{collections::BTreeMap, rc::Rc};
+use std::collections::{BTreeMap, HashSet};
+use std::rc::Rc;
 
 use auction_contracts::{AdminRuntimeConfigResponse, EquipmentTaxonomyDto};
 use serde_json::Value;
@@ -108,7 +109,7 @@ impl RuntimeEquipmentColorForm {
 /// 页面保留服务端的完整安全投影，并只把可编辑标量转成适合浏览器输入的文本。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(super) struct RuntimeConfigForm {
-    document: Value,
+    document: Rc<Value>,
     inputs: BTreeMap<&'static str, String>,
     input_edits: BTreeMap<&'static str, String>,
     boolean_edits: BTreeMap<&'static str, bool>,
@@ -241,7 +242,7 @@ impl RuntimeConfigForm {
             .transpose()?
             .unwrap_or_default();
         Ok(Self {
-            document: document.clone(),
+            document: Rc::new(document.clone()),
             inputs,
             input_edits: BTreeMap::new(),
             boolean_edits: BTreeMap::new(),
@@ -265,19 +266,20 @@ impl RuntimeConfigForm {
         {
             // GET 只描述服务端文档；冲突草稿仍可能引用服务端已移除的有限种类。
             // 同版本仅保留草稿仍选中的既有权威候选，新响应同名优先，不在浏览器推断语法。
+            let selected_names: HashSet<String> = self
+                .equipment_colors
+                .iter()
+                .flat_map(|rule| rule.equipment_type.text.lines())
+                .map(str::to_ascii_lowercase)
+                .collect();
+            let current_names: HashSet<String> = refreshed
+                .resolved_kinds
+                .iter()
+                .map(|current| current.name.to_ascii_lowercase())
+                .collect();
             for kind in &previous.resolved_kinds {
-                let selected = self.equipment_colors.iter().any(|rule| {
-                    rule.equipment_type
-                        .text
-                        .lines()
-                        .any(|value| value.eq_ignore_ascii_case(&kind.name))
-                });
-                if selected
-                    && !refreshed
-                        .resolved_kinds
-                        .iter()
-                        .any(|current| current.name.eq_ignore_ascii_case(&kind.name))
-                {
+                let key = kind.name.to_ascii_lowercase();
+                if selected_names.contains(&key) && !current_names.contains(&key) {
                     refreshed.resolved_kinds.push(kind.clone());
                 }
             }
@@ -289,12 +291,12 @@ impl RuntimeConfigForm {
 
     /// 服务端词典独立演进不构成待保存修改，非法数字等原始编辑中间态仍参与比较。
     pub(super) fn same_edits_as(&self, other: &Self) -> bool {
-        self.document == other.document
+        self.had_equipment_colors == other.had_equipment_colors
             && self.input_edits == other.input_edits
             && self.boolean_edits == other.boolean_edits
             && self.mailboxes == other.mailboxes
             && self.equipment_colors == other.equipment_colors
-            && self.had_equipment_colors == other.had_equipment_colors
+            && (Rc::ptr_eq(&self.document, &other.document) || self.document == other.document)
     }
 
     pub(super) fn input(&self, path: &str) -> String {

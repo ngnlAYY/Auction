@@ -23,12 +23,13 @@ import type { RuntimeMailboxForm } from "./mailboxes";
 import {
   cloneJsonValue,
   colorSelectionFromSource,
-  eqIgnoreAsciiCase,
   isJsonObject,
   isJsonValue,
   legacyMaterialSelection,
   listText,
   nestedValueFound,
+  objectString,
+  rustLines,
 } from "./nested";
 import type { RuntimeConfigEquipmentTaxonomy, RuntimeConfigForm } from "./state";
 
@@ -38,7 +39,6 @@ export {
 } from "./document";
 export {
   type EquipmentColorField,
-  type RuntimeEquipmentColorForm,
   runtimeConfigFormAddEquipmentColor,
   runtimeConfigFormEquipmentColors,
   runtimeConfigFormMoveEquipmentColor,
@@ -54,11 +54,11 @@ export {
   runtimeConfigFormInput,
   runtimeConfigFormSetBoolean,
   runtimeConfigFormSetInput,
+  runtimeConfigFormSourceBoolean,
   runtimeConfigFormSourceInput,
 } from "./inputs";
 export {
   MAX_DASHBOARD_MAILBOXES,
-  type RuntimeMailboxForm,
   runtimeConfigFormAddMailbox,
   runtimeConfigFormMailboxes,
   runtimeConfigFormRemoveMailbox,
@@ -66,8 +66,6 @@ export {
   runtimeConfigFormSetMailboxWorld,
 } from "./mailboxes";
 export {
-  type DeepReadonly,
-  type RuntimeConfigEquipmentTaxonomy,
   type RuntimeConfigForm,
   runtimeConfigFormDefault,
   runtimeConfigFormEquipmentTaxonomy,
@@ -254,14 +252,19 @@ export function runtimeConfigFormRefreshEquipmentTaxonomy(
   if (previous !== null && previous.revision === cloned.revision) {
     // GET 只描述服务端文档；冲突草稿仍可能引用服务端已移除的有限种类。
     // 同版本仅保留草稿仍选中的既有权威候选，新响应同名优先，不在浏览器推断语法。
+    const selectedTypes = new Set<string>();
+    for (const rule of form.equipmentColors) {
+      for (const value of rustLines(rule.equipmentType.text)) {
+        selectedTypes.add(value.toLowerCase());
+      }
+    }
+    const existingKinds = new Set<string>(
+      resolvedKinds.map((current) => current.name.toLowerCase()),
+    );
     for (const kind of previous.resolved_kinds) {
-      const selected = form.equipmentColors.some((rule) =>
-        rawLines(rule.equipmentType.text).some((value) => eqIgnoreAsciiCase(value, kind.name)),
-      );
-      if (
-        selected &&
-        !resolvedKinds.some((current) => eqIgnoreAsciiCase(current.name, kind.name))
-      ) {
+      const normalized = kind.name.toLowerCase();
+      if (selectedTypes.has(normalized) && !existingKinds.has(normalized)) {
+        existingKinds.add(normalized);
         resolvedKinds.push(copyResolvedKind(kind));
       }
     }
@@ -414,36 +417,4 @@ function cloneEquipmentTaxonomy(taxonomy: EquipmentTaxonomyDto): EquipmentTaxono
   } catch {
     return null;
   }
-}
-
-function objectString(
-  object: Readonly<Record<string, AdminJsonValue>>,
-  key: string,
-): string | null {
-  if (!Object.hasOwn(object, key)) {
-    return null;
-  }
-  const value = object[key];
-  return typeof value === "string" ? value : null;
-}
-
-/** Rust `str::lines`，不做空白修剪；用于旧材质名称的逐行比较。 */
-function rawLines(value: string): string[] {
-  const result: string[] = [];
-  let start = 0;
-  for (let index = 0; index < value.length; index += 1) {
-    if (value.charAt(index) !== "\n") {
-      continue;
-    }
-    let line = value.slice(start, index);
-    if (line.endsWith("\r")) {
-      line = line.slice(0, -1);
-    }
-    result.push(line);
-    start = index + 1;
-  }
-  if (start < value.length) {
-    result.push(value.slice(start));
-  }
-  return result;
 }

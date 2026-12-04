@@ -6,15 +6,32 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::{WatchContext, WatchSubmit};
-use crate::api::{PublicSessionCheckTrigger, SessionRefreshReason};
+use crate::api::{CommandError, PublicSessionCheckTrigger, SessionRefreshReason};
 use crate::surface::commands::session::CommandSession;
 use crate::surface::login_href_for_current_location;
 
 /// 目录行的“已标记”展示状态，用于行首色条。与标记按钮读取同一份整场状态，不发请求；
-/// 匿名、身份不匹配或不在标记作用域内时为 false。
+/// 匿名、身份不匹配或不在标记作用域内时为 false。按拍品 ID 隔离订阅，只重绘状态真正变化的行。
 pub(crate) fn use_lot_watched(lot_id: &str) -> bool {
-    try_use_context::<WatchContext>()
-        .is_some_and(|context| context.identity_matches() && context.displayed(lot_id))
+    let context = try_use_context::<WatchContext>();
+    let lot_id = lot_id.to_owned();
+    use_memo(use_reactive((&lot_id,), move |(lot_id,)| {
+        context
+            .as_ref()
+            .is_some_and(|context| context.identity_matches() && context.displayed(&lot_id))
+    }))()
+}
+
+#[derive(Clone, PartialEq)]
+struct LotWatchUiState {
+    toggle_enabled: bool,
+    watched: bool,
+    busy: bool,
+    error_not_sent: bool,
+    conflict: bool,
+    uncertain: bool,
+    has_pending_error: bool,
+    retry_disabled: bool,
 }
 
 /// 只消费整场 owner 的状态；不会在目录每行发起 GET。
@@ -26,7 +43,9 @@ pub(crate) fn LotWatchButton(lot_id: String, lot_code: String, icon_only: Option
     let command_session = use_context::<CommandSession>();
     let mut blocked_before_submit = use_signal(|| false);
     let session = context.session;
-    if !context.identity_matches() {
+    let identity_context = context.clone();
+    let identity_matches = use_memo(move || identity_context.identity_matches())();
+    if !identity_matches {
         let snapshot = session.read();
         return match snapshot.as_ref() {
             Some(Ok(None)) => rsx! {
@@ -58,18 +77,43 @@ pub(crate) fn LotWatchButton(lot_id: String, lot_code: String, icon_only: Option
         };
     }
 
-    let toggle_enabled = context.toggle_baseline(&command_session, &lot_id).is_some();
-    let pending = context.commands.read().get(&lot_id).cloned();
-    let watched = context.displayed(&lot_id);
-    let busy = pending.as_ref().is_some_and(|pending| pending.busy);
-    let error = pending.as_ref().and_then(|pending| pending.error.as_ref());
-    let uncertain = pending.as_ref().is_some_and(|pending| pending.uncertain);
-    let not_sent = match error {
-        Some(error) => error.not_sent(),
-        None => blocked_before_submit(),
-    };
-    let has_error = error.is_some() || not_sent;
-    let conflict = error.is_some_and(|error| error.status == 409 && error.code == "watch_conflict");
+    let state_context = context.clone();
+    let memo_session = command_session.clone();
+    let ui_state = use_memo(use_reactive((&lot_id,), move |(lot_id,)| {
+        let toggle_enabled = state_context.toggle_baseline(&memo_session, &lot_id).is_some();
+        let commands = state_context.commands.read();
+        let pending = commands.get(&lot_id);
+        let watched = state_context.displayed(&lot_id);
+        let busy = pending.is_some_and(|pending| pending.busy);
+        let error = pending.and_then(|pending| pending.error.as_ref());
+        let uncertain = pending.is_some_and(|pending| pending.uncertain);
+        let error_not_sent = error.is_some_and(CommandError::not_sent);
+        let has_pending_error = error.is_some();
+        let conflict =
+            error.is_some_and(|error| error.status == 409 && error.code == "watch_conflict");
+        LotWatchUiState {
+            toggle_enabled,
+            watched,
+            busy,
+            error_not_sent,
+            conflict,
+            uncertain,
+            has_pending_error,
+            retry_disabled: busy || !memo_session.can_submit_new(),
+        }
+    }))();
+    let LotWatchUiState {
+        toggle_enabled,
+        watched,
+        busy,
+        error_not_sent,
+        conflict,
+        uncertain,
+        has_pending_error,
+        retry_disabled,
+    } = ui_state;
+    let not_sent = error_not_sent || (!has_pending_error && blocked_before_submit());
+    let has_error = has_pending_error || not_sent;
     let error_message = if uncertain {
         t!("watch-unknown")
     } else if not_sent {
@@ -139,7 +183,7 @@ pub(crate) fn LotWatchButton(lot_id: String, lot_code: String, icon_only: Option
                 if uncertain {
                     button {
                         r#type: "button",
-                        disabled: busy || !command_session.can_submit_new(),
+                        disabled: retry_disabled,
                         onclick: move |_| {
                             if !retry_context.identity_matches() { return; }
                             let pending = retry_context.commands.read().get(&retry_lot).cloned();

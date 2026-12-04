@@ -4,9 +4,10 @@
 import type { AuctionSummaryResponse } from "@auction/contracts/dto/public/catalog/auction";
 import type { PublicBidLogListResponse } from "@auction/contracts/dto/public/catalog/history";
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, type Result } from "@auction/web-shared/result";
+import { rustTrim } from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, For, Match, onCleanup, Show, Switch, useContext } from "solid-js";
@@ -35,24 +36,13 @@ import { updatePublicQueryPairs } from "../../pagination/location";
 import { usePublicQueryState } from "../../query";
 import { readPublicQueryForState } from "../../query/location";
 import { usePageRouteGuard } from "../../query/route-page";
-import { rustTrim } from "../../query/text";
 import { roundReadWorldScope } from "../../query/world-scope";
 import { INVALID_READ_AUCTION_ERROR_ID, InvalidReadAuction } from "../invalid-auction";
 import { useReadRoundDirectory } from "./directory";
-import { applyLotFilter, resetLotDraft, useLotFilterDraft, validLotFilter } from "./lots";
+import { useLotFilterDraft } from "./lots";
 import { createScopeSelection, type ScopeSelection, sameScopeSelection } from "./scope-selection";
-import { BidLogRow, BidLogTable, bidLogStatusClass, bidLogStatusLabel } from "./table";
+import { BidLogTable, bidLogStatusClass, bidLogStatusLabel } from "./table";
 import { RoundWorldFilter } from "./world-filter";
-
-export {
-  applyLotFilter,
-  BidLogRow,
-  BidLogTable,
-  bidLogStatusClass,
-  bidLogStatusLabel,
-  resetLotDraft,
-  validLotFilter,
-};
 
 /** lot 筛选生效的防抖窗口：输入停顿后才应用筛选并无历史记录地写回地址栏，连续输入只发一次
  * 记录请求。 */
@@ -256,7 +246,7 @@ export function BidLog(): JSX.Element {
   const currentPage = pageNumber;
   const currentLotFilter = lot.appliedLot;
   // 同查询后台刷新保留完成快照；目录确认场次已不可见后，迟到记录也不能恢复旧行和分页。
-  const currentResult = createValueMemo(() => {
+  const currentResult = createRefMemo(() => {
     const snapshot = bidLog();
     const selected = selectedAuction();
     if (
@@ -282,7 +272,7 @@ export function BidLog(): JSX.Element {
     return null;
   });
   // 目录或当前查询的记录还没有结果时由顶栏提示加载，正文留空。
-  const bodyState = createValueMemo((): BidLogBody => {
+  const bodyState = createRefMemo((): BidLogBody => {
     if (worldScope() === null) return { kind: "invalid" };
     if (rounds.invalidAuction()) return { kind: "invalid-auction" };
     const resultNow = currentResult();
@@ -307,7 +297,7 @@ export function BidLog(): JSX.Element {
     }
     return { kind: "loading" };
   });
-  const loadedPage = createValueMemo(() => {
+  const loadedPage = createRefMemo(() => {
     const state = bodyState();
     return state.kind === "page" ? state.page : null;
   });

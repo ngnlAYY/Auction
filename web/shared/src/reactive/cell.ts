@@ -16,9 +16,27 @@ export interface Cell<T> {
   update(change: (current: T) => T): void;
 }
 
+/** 无订阅的本地可变状态，仅用于组件内部或跨回调游标，避免无消费者时的信号分发开销。 */
+export interface MutableState<T> {
+  peek(): T;
+  set(value: T): void;
+}
+
+/** 创建无订阅的本地可变状态。 */
+export function createMutableState<T>(initial: T): MutableState<T> {
+  let current = initial;
+  return {
+    peek: () => current,
+    set: (value) => {
+      current = value;
+    },
+  };
+}
+
 /** 创建一份本地状态；在组件体、状态对象的构造函数或模块作用域调用。 */
 export function createCell<T>(initial: T): Cell<T> {
   let current = initial;
+  let revisionCounter = 0;
   // ownedWrite：effect 与组件初始化阶段的写入属于本状态的正常用法，不触发开发期的写入守卫。
   const [revision, setRevision] = createSignal(0, { ownedWrite: true });
   const cell = (() => {
@@ -28,7 +46,8 @@ export function createCell<T>(initial: T): Cell<T> {
   cell.peek = () => current;
   cell.set = (value) => {
     current = value;
-    setRevision((count) => count + 1);
+    revisionCounter = (revisionCounter + 1) | 0;
+    setRevision(revisionCounter);
   };
   cell.update = (change) => {
     cell.set(change(current));

@@ -5,10 +5,12 @@
 
 use std::sync::Arc;
 
+use auction_domain::CommandId;
+use auction_time::Timestamp;
 use uuid::Uuid;
 
 use crate::errors::ApplicationError;
-use crate::ports::core::ApplicationFuture;
+use crate::ports::core::{ApplicationFuture, RequestHash};
 use crate::ports::mail::{
     MailLoginKeyIssuer, MailProcessingError, MailUserCommandKind, MailUserPort,
     MailUserRebindCommand, MailUserRegisterCommand, MailUserRegisterWrite, MailUserRekeyCommand,
@@ -35,7 +37,12 @@ where
         &self,
         command: MailUserRegisterCommand,
     ) -> Result<MailUserResult, ApplicationError> {
-        validate_register_command(&command)?;
+        validate_user_command(
+            command.command_id,
+            command.request_hash,
+            &command.username,
+            command.now,
+        )?;
         if let Some(result) = self
             .store
             .find_mail_command(
@@ -101,7 +108,12 @@ where
         &self,
         command: MailUserRekeyCommand,
     ) -> Result<MailUserResult, ApplicationError> {
-        validate_rekey_command(&command)?;
+        validate_user_command(
+            command.command_id,
+            command.request_hash,
+            &command.username,
+            command.now,
+        )?;
         if let Some(result) = self
             .store
             .find_mail_command(command.command_id, MailUserCommandKind::Rekey, command.request_hash)
@@ -160,11 +172,16 @@ where
     }
 }
 
-fn validate_register_command(command: &MailUserRegisterCommand) -> Result<(), ApplicationError> {
-    if command.command_id.is_nil()
-        || command.request_hash.as_bytes() == [0; 32]
-        || !valid_identity(&command.username)
-        || command.now.timestamp_nanos_opt().is_none()
+fn validate_user_command(
+    command_id: CommandId,
+    request_hash: RequestHash,
+    username: &str,
+    now: Timestamp,
+) -> Result<(), ApplicationError> {
+    if command_id.is_nil()
+        || request_hash.as_bytes() == [0; 32]
+        || !valid_identity(username)
+        || now.timestamp_nanos_opt().is_none()
     {
         return Err(MailProcessingError::InvalidUserCommand.into());
     }
@@ -172,24 +189,13 @@ fn validate_register_command(command: &MailUserRegisterCommand) -> Result<(), Ap
 }
 
 fn validate_rebind_command(command: &MailUserRebindCommand) -> Result<(), ApplicationError> {
-    if command.command_id.is_nil()
-        || command.request_hash.as_bytes() == [0; 32]
-        || command.old_key_hash == [0; 32]
-        || !valid_identity(&command.next_username)
-        || command.history_id.is_nil()
-        || command.now.timestamp_nanos_opt().is_none()
-    {
-        return Err(MailProcessingError::InvalidUserCommand.into());
-    }
-    Ok(())
-}
-
-fn validate_rekey_command(command: &MailUserRekeyCommand) -> Result<(), ApplicationError> {
-    if command.command_id.is_nil()
-        || command.request_hash.as_bytes() == [0; 32]
-        || !valid_identity(&command.username)
-        || command.now.timestamp_nanos_opt().is_none()
-    {
+    validate_user_command(
+        command.command_id,
+        command.request_hash,
+        &command.next_username,
+        command.now,
+    )?;
+    if command.old_key_hash == [0; 32] || command.history_id.is_nil() {
         return Err(MailProcessingError::InvalidUserCommand.into());
     }
     Ok(())

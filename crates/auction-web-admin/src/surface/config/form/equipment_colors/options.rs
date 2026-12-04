@@ -2,6 +2,8 @@
 
 use auction_contracts::EquipmentTaxonomyDto;
 
+use super::non_empty_trimmed_lines;
+
 pub(super) fn equipment_kinds_for(taxonomy: &EquipmentTaxonomyDto, category: &str) -> Vec<String> {
     let categories = selections(category);
     taxonomy
@@ -80,7 +82,7 @@ fn affixes_for(
 }
 
 fn selections(value: &str) -> Vec<&str> {
-    value.lines().map(str::trim).filter(|value| !value.is_empty()).collect()
+    non_empty_trimmed_lines(value).collect()
 }
 
 fn selected_category(categories: &[&str], category: &str) -> bool {

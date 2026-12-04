@@ -28,6 +28,11 @@ export interface TaskScope {
   alive(): boolean;
 }
 
+const DEAD_HANDLE: TaskHandle = {
+  cancel() {},
+  finished: () => true,
+};
+
 /**
  * 在当前组件或响应式作用域内创建任务集合；作用域销毁时取消其全部任务。
  * 必须在组件体或其他有宿主的初始化代码中调用，返回的 scope 可以在事件处理器里使用。
@@ -47,8 +52,11 @@ export function createTaskScope(): TaskScope {
   return {
     alive: () => !disposed,
     spawn(task) {
+      if (disposed) {
+        return DEAD_HANDLE;
+      }
       const controller = new AbortController();
-      let finished = disposed;
+      let finished = false;
       const finish = () => {
         finished = true;
         running.delete(controller);
@@ -60,10 +68,6 @@ export function createTaskScope(): TaskScope {
         },
         finished: () => finished,
       };
-      if (disposed) {
-        controller.abort();
-        return handle;
-      }
       running.set(controller, finish);
       const context: TaskContext = {
         alive: () => !controller.signal.aborted,

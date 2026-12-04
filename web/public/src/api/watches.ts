@@ -9,7 +9,7 @@ import {
   type PublicSetLotWatchResponse,
   PublicSetLotWatchResponseSchema,
 } from "@auction/contracts/dto/public/watch";
-import { type TransportResponse, transportErrorCode } from "@auction/web-shared/net/transport";
+import { isResponseOk, transportErrorCode } from "@auction/web-shared/net/transport";
 import { jsonHasExactKeys } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -49,7 +49,7 @@ export async function fetchLotWatches(
     return err(failure(transportErrorCode(response.error), 0));
   }
   const status = response.value.status;
-  if (!responseOk(response.value)) {
+  if (!isResponseOk(response.value.status)) {
     const code = decodeErrorCode(response.value);
     // 旧代响应不能暂停新会话的授权。
     if (!isCurrent()) {
@@ -119,7 +119,7 @@ export async function setLotWatch(
     return err(failure(transportErrorCode(response.error), 0));
   }
   const status = response.value.status;
-  if (!responseOk(response.value)) {
+  if (!isResponseOk(response.value.status)) {
     return err(failure(decodeErrorCode(response.value), status, userId));
   }
   const result = decodeIdentitySuccess(
@@ -192,10 +192,6 @@ function validWatchValue(value: unknown): boolean {
     boolValue(watch.watched) !== null &&
     (int(watch.version) ?? 0) > 0
   );
-}
-
-function responseOk(response: TransportResponse): boolean {
-  return response.status >= 200 && response.status <= 299;
 }
 
 function failure(code: string, status: number, expectedUser?: string): CommandError {

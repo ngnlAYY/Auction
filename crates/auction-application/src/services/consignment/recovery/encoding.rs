@@ -70,17 +70,6 @@ pub fn canonical_record_position_loss_proof(command: &RecordLossProofCommand) ->
     encoding
 }
 
-/// 系统履行撤回意愿：目标挂单，输入为意愿 ID。
-pub fn canonical_fulfill_withdraw_intent(listing_id: Uuid, intent_id: Uuid) -> CommandEncoding {
-    let mut encoding = CommandEncoding::new(
-        DepositOperation::FulfillWithdrawIntent,
-        &DepositActor::Worker,
-        CommandTarget::Listing(listing_id),
-    );
-    encoding.uuid(intent_id);
-    encoding
-}
-
 /// `record_position_loss_proof` 的系统命令业务键：`position || text(来源) || text(观察身份)`。
 pub fn loss_proof_business_key(
     position_id: Uuid,
@@ -110,11 +99,6 @@ pub fn loss_proof_id(position_id: Uuid, evidence_source: &str, observation_ident
     Uuid::new_v5(&Uuid::NAMESPACE_URL, &input)
 }
 
-/// `fulfill_withdraw_intent` 的系统命令业务键：意愿 UUID 原 16 字节。
-pub fn withdraw_intent_business_key(intent_id: Uuid) -> Vec<u8> {
-    intent_id.as_bytes().to_vec()
-}
-
 #[cfg(test)]
 mod tests {
     use auction_domain::consignment::ListingVersion;
@@ -122,9 +106,9 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        canonical_confirm_position_loss, canonical_fulfill_withdraw_intent,
-        canonical_record_loss_case_outcome, canonical_record_position_loss_proof, canonical_relist,
-        loss_proof_business_key, loss_proof_id, withdraw_intent_business_key,
+        canonical_confirm_position_loss, canonical_record_loss_case_outcome,
+        canonical_record_position_loss_proof, canonical_relist, loss_proof_business_key,
+        loss_proof_id,
     };
     use crate::ports::consignment::{
         ConfirmPositionLossCommand, DepositActor, DepositOperation, RecordLossCaseOutcomeCommand,
@@ -139,10 +123,8 @@ mod tests {
     const CONFIRM_SHA: &str = "755b4b83398ba2b0e3957d2501dcfc4c3d68434766dd64fee808911544602372";
     const OUTCOME_SHA: &str = "01ef2a7d26d59fc3c3f3a77f2bd6651819277055d3cb5108c59468005ed3d770";
     const PROOF_SHA: &str = "f079fd22187bbbbb7b2da6f39c51608a056ea19f5ba3c3e452f8897610a147b6";
-    const FULFILL_SHA: &str = "56439651d6b96a8e997ed15414c91644a5fd96a369c685a7e43dae78f8ee7821";
     const PROOF_ID: &str = "46ebddd2-64b4-55d5-aa57-debae91c7bf8";
     const LOSS_PROOF_ID: &str = "7d063ef3-791b-5b7e-a9c0-8865421258dc";
-    const FULFILL_ID: &str = "2fd5cc8c-87f4-5782-8979-2a593705432d";
 
     fn uuid(value: u128) -> Uuid {
         Uuid::from_u128(value)
@@ -273,15 +255,6 @@ mod tests {
     }
 
     #[test]
-    fn fulfill_withdraw_intent_vector_is_frozen() {
-        let mut expected = head("fulfill_withdraw_intent", "worker");
-        text(&mut expected, "consignment");
-        expected.extend_from_slice(uuid(1).as_bytes());
-        expected.extend_from_slice(uuid(6).as_bytes());
-        assert_vector(&canonical_fulfill_withdraw_intent(uuid(1), uuid(6)), &expected, FULFILL_SHA);
-    }
-
-    #[test]
     fn system_ids_have_frozen_golden_vectors() {
         let proof_id = system_command_id(
             DepositOperation::RecordPositionLossProof,
@@ -292,11 +265,6 @@ mod tests {
         assert_eq!(derived.to_string(), LOSS_PROOF_ID);
         assert_ne!(derived, proof_id.as_uuid());
         assert_ne!(derived, loss_proof_id(uuid(2), "inventory-scan", "obs-2"));
-        let fulfill_id = system_command_id(
-            DepositOperation::FulfillWithdrawIntent,
-            &withdraw_intent_business_key(uuid(6)),
-        );
-        assert_eq!(fulfill_id.as_uuid().to_string(), FULFILL_ID);
     }
 
     /// 同 ID 同请求等价：`request_id` 与摘要占位不入规范字节。
@@ -376,10 +344,6 @@ mod tests {
             mutate(&mut other);
             assert_ne!(base, digest(canonical_record_position_loss_proof(&other)));
         }
-
-        let base = digest(canonical_fulfill_withdraw_intent(uuid(1), uuid(6)));
-        assert_ne!(base, digest(canonical_fulfill_withdraw_intent(uuid(2), uuid(6))));
-        assert_ne!(base, digest(canonical_fulfill_withdraw_intent(uuid(1), uuid(7))));
     }
 
     /// 目标种类不单独入流（目标都是原 16 字节 UUID），由操作名确定；不同操作名必须得到不同字节流。

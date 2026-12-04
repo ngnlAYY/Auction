@@ -1,7 +1,7 @@
-//! “我的”当前场次标记列表；账号、世界与场次各有独立资源边界。
+// “我的”当前场次标记列表；账号、世界与场次各有独立资源边界。
 
 import type { WorldsResponse } from "@auction/contracts/dto/public/account";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, type Result } from "@auction/web-shared/result";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -120,7 +120,7 @@ function WorldWatches(props: { readonly userId: string; readonly world: string }
     return current?.ok === true && current.value === null;
   };
   // Resource 保留上次完成值；同一身份和世界刷新时继续显示它，结果返回后再按场次 key 替换。
-  const watchedValues = createValueMemo((): readonly WatchedAuction[] => {
+  const watchedValues = createRefMemo((): readonly WatchedAuction[] => {
     const current = snapshot();
     return current?.ok === true && current.value !== null ? [current.value] : [];
   });

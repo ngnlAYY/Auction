@@ -51,10 +51,10 @@ sub group_of {
 
 # 从 $start 起识别一个导入块；返回 (块结束行, 违规说明或 undef)。
 sub check_block {
-    my ($lines, $masked_lines, $comment_lines, $start, $local) = @_;
+    my ($masked_lines, $comment_lines, $start, $local) = @_;
     my ($i, $indent, @groups, @gaps) = ($start);
     my ($pending_attrs, $blank_before, $commented) = (0, 0, 0);
-    while ($i < @$lines) {
+    while ($i < @$masked_lines) {
         my $line = $masked_lines->[$i];
         # 注释行在掩码文本里是空白；README 口径是含注释的块不检查，从原文掩码里找回注释。
         $commented ||= $comment_lines->[$i] =~ m{//|/\*};
@@ -73,7 +73,7 @@ sub check_block {
         $indent //= $this_indent;
         last if $this_indent ne $indent;
         my ($end, $depth, $comment) = ($i, 0, 0);
-        while ($end < @$lines) {
+        while ($end < @$masked_lines) {
             my $text = $masked_lines->[$end];
             $comment ||= $comment_lines->[$end] =~ m{//|/\*};
             $depth += () = $text =~ /\{/g;
@@ -81,7 +81,7 @@ sub check_block {
             last if $depth <= 0 && $text =~ /;\s*$/;
             $end++;
         }
-        return (scalar(@$lines), '导入语句缺少结束分号') if $end >= @$lines;
+        return (scalar(@$masked_lines), '导入语句缺少结束分号') if $end >= @$masked_lines;
         return ($end + 1, undef) if $comment;
         push @groups, group_of($first, $local);
         push @gaps, $blank_before;
@@ -210,8 +210,8 @@ for my $file (@files) {
     my @comment_lines = split /\n/, $comment_text, -1;
     pop @comment_lines if @comment_lines && $comment_lines[-1] eq '';
 
-    # The module parser skips function and macro bodies; use it to collect only real module imports
-    # and declarations, then rerun with the complete local-name set for order validation.
+    # 模块解析器跳过函数体与宏体；先用它只收集真实的模块导入与声明，
+    # 再用完整的本地模块名集合重新跑一遍校验分组顺序。
     my %local;
     ($region_file, $region_local, @region_failures) = ($file, \%local);
     $masked = $masked_file;
@@ -229,7 +229,7 @@ for my $file (@files) {
             && $masked_lines[$j] !~ /^\s*#\[cfg\(test\)\]/;
         if ($at_block_start && $j < @masked_lines && $masked_lines[$j] =~ $use_start) {
             my ($end, $failure) =
-                check_block(\@masked_lines, \@masked_lines, \@comment_lines, $i, \%local);
+                check_block(\@masked_lines, \@comment_lines, $i, \%local);
             push @failures, sprintf('%s:%d: %s', $file, $i + 1, $failure) if $failure;
             ($i, $at_block_start) = ($end, 0);
             next;

@@ -12,39 +12,16 @@ import type {
   HistoryFilterField,
   HistoryPriceUnit,
 } from "./filters/model";
-import { historyNameValue, historyPlayerValue } from "./filters/validation";
+import {
+  historyNameValue,
+  historyPlayerValue,
+  isAsciiDigit,
+  parseU32Decimal,
+  parseUnsignedDecimal,
+} from "./filters/validation";
 
 const U64_MAX = 18_446_744_073_709_551_615n;
 const MAX_SAFE_CREDITS = 9_007_199_254_740_991n;
-
-function isAsciiDigit(character: string): boolean {
-  const code = character.charCodeAt(0);
-  return code >= 0x30 && code <= 0x39;
-}
-
-function parseUnsignedDecimal(value: string, maximum: bigint): bigint | null {
-  const digits = value.startsWith("+") ? value.slice(1) : value;
-  if (digits.length === 0) {
-    return null;
-  }
-  let result = 0n;
-  for (const character of digits) {
-    const code = character.charCodeAt(0);
-    if (code < 0x30 || code > 0x39) {
-      return null;
-    }
-    result = result * 10n + BigInt(code - 0x30);
-    if (result > maximum) {
-      return null;
-    }
-  }
-  return result;
-}
-
-function parseU32Decimal(value: string): number | null {
-  const parsed = parseUnsignedDecimal(value, 4_294_967_295n);
-  return parsed === null ? null : Number(parsed);
-}
 
 /** 只有合法的条件才可规范化；保留非法值供字段错误与请求门禁使用。 */
 export function normalizeHistoryQuery(query: PublicBoardQuery): PublicBoardQuery {
@@ -226,7 +203,7 @@ export function historyPriceParts(value: string | null): readonly [string, Histo
 }
 
 /** 已完成单值校验的金额区间按整数 Credits 比较；URL 恢复和表单提交必须使用同一规则。 */
-export function historyPriceRangeReversed(minimum: string | null, maximum: string | null): boolean {
+function historyPriceRangeReversed(minimum: string | null, maximum: string | null): boolean {
   const minimumValue = minimum === null ? null : parseUnsignedDecimal(minimum, U64_MAX);
   const maximumValue = maximum === null ? null : parseUnsignedDecimal(maximum, U64_MAX);
   return minimumValue !== null && maximumValue !== null && minimumValue > maximumValue;
@@ -265,7 +242,7 @@ export function historyIsValidDate(value: string): boolean {
 }
 
 /** 把无符号十进制金额规范成安全整数 Credits 字符串；语法非法或溢出返回 null。 */
-export function historyNormalizedPrice(value: string): string | null {
+function historyNormalizedPrice(value: string): string | null {
   if (!/^(?:0|[1-9][0-9]*)$/u.test(value)) {
     return null;
   }

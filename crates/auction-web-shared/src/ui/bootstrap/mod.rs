@@ -19,7 +19,7 @@ static BUILD_ID: std::sync::LazyLock<&'static str> = std::sync::LazyLock::new(||
 });
 
 /// 当前页面构建号；非法注入回退包版本，保证比较与上报使用同一份可判定值。
-pub fn build_id() -> &'static str {
+pub(crate) fn build_id() -> &'static str {
     *BUILD_ID
 }
 
@@ -34,7 +34,8 @@ pub enum BrowserErrorClass {
 }
 
 impl BrowserErrorClass {
-    pub const fn as_str(self) -> &'static str {
+    #[cfg(any(target_arch = "wasm32", test))]
+    const fn as_str(self) -> &'static str {
         match self {
             Self::WasmPanic => "wasm_panic",
             Self::DtoDecode => "dto_decode",

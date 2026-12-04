@@ -18,6 +18,7 @@ import {
   type AdminAuctionResponse,
 } from "@auction/contracts/dto/admin/settlement";
 import { type ApiResponse, apiResponseSchema } from "@auction/contracts/dto/response";
+import { isResponseOk } from "@auction/web-shared/net/transport";
 import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { validUuid } from "@auction/web-shared/ui/validation";
@@ -94,7 +95,7 @@ export async function fetchAdminAuctions(
     return err(response.error);
   }
   const received = response.value;
-  if (!responseOk(received)) {
+  if (!isResponseOk(received.status)) {
     return err(await responseError(received, signal, host));
   }
   const payload = decodeAdminReceipt(
@@ -487,9 +488,4 @@ function auctionIntoCommand(value: AdminAuction): AdminAuctionCommandResponse {
     created_at: value.created_at,
     updated_at: value.updated_at,
   };
-}
-
-/** gloo 的 `Response::ok`：状态码 200 到 299。 */
-function responseOk(response: { readonly status: number }): boolean {
-  return response.status >= 200 && response.status <= 299;
 }

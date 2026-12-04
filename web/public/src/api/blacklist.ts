@@ -1,20 +1,12 @@
 // Public 黑名单 HTTP DTO 与请求。
 
-import type {
-  PublicBlacklistEntryResponse,
-  PublicBlacklistResponse,
-} from "@auction/contracts/dto/public/account";
+import type { PublicBlacklistResponse } from "@auction/contracts/dto/public/account";
 import { MAX_PUBLIC_PAGE_SIZE } from "@auction/contracts/dto/public/pagination";
-import { transportErrorCode } from "@auction/web-shared/net/transport";
+import { isResponseOk, transportErrorCode } from "@auction/web-shared/net/transport";
 import { err, type Result } from "@auction/web-shared/result";
 import { sendGet } from "./clock";
 import { decodeErrorCode } from "./decoder";
 import { decodeBlacklist } from "./decoder/catalog";
-
-/** 单条公开黑名单记录。 */
-export type BlacklistEntry = PublicBlacklistEntryResponse;
-/** 公开黑名单的一页。 */
-export type BlacklistPage = PublicBlacklistResponse;
 
 /** 读取公开黑名单；页号小于或非整数时按第一页请求，页长非法时不发送注定 400 的请求。 */
 export async function fetchBlacklist(
@@ -39,12 +31,8 @@ export async function fetchBlacklist(
     return err("network_error");
   }
   const response = sent.value;
-  if (!responseOk(response)) {
+  if (!isResponseOk(response.status)) {
     return err(decodeErrorCode(response));
   }
   return decodeBlacklist(response);
-}
-
-function responseOk(response: { readonly status: number }): boolean {
-  return response.status >= 200 && response.status < 300;
 }

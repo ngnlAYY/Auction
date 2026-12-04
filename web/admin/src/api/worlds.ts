@@ -8,6 +8,7 @@ import {
   AdminWorldSetEnabledResponseSchema,
 } from "@auction/contracts/dto/admin/worlds";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
+import { isResponseOk } from "@auction/web-shared/net/transport";
 import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { parseRustUuid, rustUuidIsNil } from "./credentials/decode";
@@ -61,7 +62,7 @@ export async function fetchAdminBusinessWorlds(
     return err(response.error);
   }
   const received = response.value;
-  if (!responseOk(received)) {
+  if (!isResponseOk(received.status)) {
     return err(await responseError(received, signal, host));
   }
   const payload = decodeAdminReceipt(
@@ -230,8 +231,4 @@ function validWorldId(value: string): boolean {
 
 function worldOrder(id: string): number {
   return BUSINESS_WORLD_IDS.indexOf(id as (typeof BUSINESS_WORLD_IDS)[number]);
-}
-
-function responseOk(response: { readonly status: number }): boolean {
-  return response.status >= 200 && response.status <= 299;
 }

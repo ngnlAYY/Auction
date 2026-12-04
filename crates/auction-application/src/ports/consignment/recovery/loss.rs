@@ -50,15 +50,12 @@ pub struct RecordLossProofCommand {
     pub admin_actor: String,
     /// Admin 会话 UUIDv4。
     pub command_id: CommandId,
-    /// 目标 position。
     pub position_id: Uuid,
     /// 独立证据来源。
     pub source_kind: String,
     /// 来源侧的观察身份。
     pub observation_ref: String,
-    /// 最后确定位置。
     pub last_known_ref: LossLastKnownRef,
-    /// 私有说明。
     pub private_note: ListingDelistReason,
     /// 规范摘要。
     pub request_hash: RequestHash,
@@ -90,7 +87,6 @@ pub struct ConfirmPositionLossCommand {
     pub admin_actor: String,
     /// Admin 会话 UUIDv4。
     pub command_id: CommandId,
-    /// 目标 position。
     pub position_id: Uuid,
     /// 已提交 position 版本。
     pub expected_version: u64,
@@ -130,15 +126,11 @@ pub struct RecordLossCaseOutcomeCommand {
     pub admin_actor: String,
     /// Admin 会话 UUIDv4。
     pub command_id: CommandId,
-    /// 目标 position。
     pub position_id: Uuid,
-    /// 案件 UUID。
     pub case_id: Uuid,
     /// 已提交案件版本。
     pub expected_case_version: u64,
-    /// 结果种类。
     pub outcome: LossCaseOutcome,
-    /// 依据 UUID。
     pub basis_id: Uuid,
     /// 规范私有说明。
     pub private_note: ListingDelistReason,
@@ -157,13 +149,9 @@ pub struct LossProofReceipt {
     pub operation: DepositOperation,
     /// 固定 `loss_proof_recorded`。
     pub disposition: ReceiptDisposition,
-    /// 命令 UUID。
     pub command_id: CommandId,
-    /// position UUID。
     pub position_id: Uuid,
-    /// 证据 UUID。
     pub proof_id: Uuid,
-    /// 证据摘要。
     pub proof_digest: [u8; 32],
 }
 
@@ -196,21 +184,17 @@ pub struct PositionLossReceipt {
     pub operation: DepositOperation,
     /// 固定 `position_loss_recorded`。
     pub disposition: ReceiptDisposition,
-    /// 命令 UUID。
     pub command_id: CommandId,
-    /// 挂单 UUID。
     pub listing_id: Uuid,
     /// 提交后挂单版本。
     pub listing_version: ListingVersion,
     /// 提交后挂单状态，固定 `Closed`。
     pub state: ListingState,
-    /// position UUID。
     pub position_id: Uuid,
     /// 提交后 position 版本。
     pub position_version: u64,
     /// 唯一损失事实 UUID。
     pub loss_fact_id: Uuid,
-    /// 损失案件 UUID。
     pub loss_case_id: Uuid,
     /// 卖家可查回执 UUID。
     pub seller_receipt_id: Uuid,
@@ -255,13 +239,10 @@ pub struct LossCaseOutcomeReceipt {
     pub operation: DepositOperation,
     /// 固定 `case_outcome_recorded`。
     pub disposition: ReceiptDisposition,
-    /// 命令 UUID。
     pub command_id: CommandId,
-    /// 案件 UUID。
     pub case_id: Uuid,
     /// 提交后案件版本。
     pub case_version: u64,
-    /// 结果记录 UUID。
     pub outcome_id: Uuid,
     /// 卖家可查回执 UUID。
     pub seller_receipt_id: Uuid,
@@ -315,11 +296,8 @@ pub trait PositionLossStore: Send + Sync {
 /// 不含私有说明、证据来源与摘要、装备 key 或任何金额字段（不变量 6、7）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SellerLossCaseRecord {
-    /// position UUID。
     pub position_id: Uuid,
-    /// 案件 UUID。
     pub loss_case_id: Uuid,
-    /// 当前状态。
     pub state: LossCaseState,
     /// 最近一份回执的记录时刻。
     pub recorded_at: Timestamp,

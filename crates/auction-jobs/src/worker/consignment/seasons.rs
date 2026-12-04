@@ -3,6 +3,7 @@
 //! 所有决定都读持久季窗、通知、position 与挂单；内存定时器只负责唤醒。单轮的冻结失败
 //! 只记结构化警告并继续处理已冻结季窗，不退出 Worker。
 
+use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,11 +16,10 @@ use auction_domain::SettlementWorld;
 use auction_domain::consignment::{ConsignmentCalendar, FrozenSeason};
 use auction_observability::WorkerResult;
 use tokio::sync::{Notify, watch};
-use tokio::time::Instant;
+
+use crate::worker::loop_control::{round_outcome, run_wake_loop};
 
 const IDLE_POLL: Duration = Duration::from_secs(60);
-const BACKOFF_INITIAL: Duration = Duration::from_secs(1);
-const BACKOFF_MAXIMUM: Duration = Duration::from_secs(30);
 
 /// 季窗计算所需的日历与持久化时区。
 pub struct SeasonCalendarRuntime {
@@ -174,57 +174,14 @@ impl SeasonTaskRuntime {
 /// 运行季任务循环，直到 drain 或 owner 离开。
 pub async fn run(
     runtime: Arc<SeasonTaskRuntime>,
-    mut drain: watch::Receiver<bool>,
+    drain: watch::Receiver<bool>,
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
-    let mut backoff = BACKOFF_INITIAL;
-    while !stopped(&drain) {
-        let started_at = Instant::now();
+    run_wake_loop(drain, runtime.wakeup.as_ref(), IDLE_POLL, None, &observe, || async {
         let round = runtime.round().await;
-        observe(
-            if round.failed { WorkerResult::Error } else { WorkerResult::Success },
-            started_at.elapsed(),
-        );
-        if round.failed {
-            if wait_for_backoff(&mut drain, backoff).await {
-                return;
-            }
-            backoff = backoff.saturating_mul(2).min(BACKOFF_MAXIMUM);
-        } else if round.worked {
-            backoff = BACKOFF_INITIAL;
-            tokio::task::yield_now().await;
-        } else {
-            backoff = BACKOFF_INITIAL;
-            if wait_for_wake(&mut drain, runtime.wakeup.as_ref(), IDLE_POLL).await {
-                return;
-            }
-        }
-    }
-}
-
-fn stopped(drain: &watch::Receiver<bool>) -> bool {
-    *drain.borrow() || drain.has_changed().is_err()
-}
-
-async fn wait_for_wake(
-    drain: &mut watch::Receiver<bool>,
-    wakeup: &Notify,
-    delay: Duration,
-) -> bool {
-    tokio::select! {
-        biased;
-        changed = drain.changed() => changed.is_err() || *drain.borrow(),
-        () = wakeup.notified() => false,
-        () = tokio::time::sleep(delay) => false,
-    }
-}
-
-async fn wait_for_backoff(drain: &mut watch::Receiver<bool>, delay: Duration) -> bool {
-    tokio::select! {
-        biased;
-        changed = drain.changed() => changed.is_err() || *drain.borrow(),
-        () = tokio::time::sleep(delay) => false,
-    }
+        ControlFlow::Continue(round_outcome(round.worked, round.failed, false))
+    })
+    .await;
 }
 
 fn error_code(error: ConsignmentError) -> &'static str {

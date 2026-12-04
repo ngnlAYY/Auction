@@ -1,4 +1,4 @@
-//! 页面内容加载计数的共享上下文与组件级登记。
+// 页面内容加载计数的共享上下文与组件级登记。
 
 import type { Cell } from "@auction/web-shared/reactive/cell";
 import { createContext, createEffect, onCleanup, useContext } from "solid-js";

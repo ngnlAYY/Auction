@@ -266,9 +266,15 @@ export function RuntimeConfigDocument(): JSX.Element {
     if (frozen()) {
       return;
     }
-    checkedSignature.set("");
-    command.set(null);
-    notice.set(null);
+    if (checkedSignature.peek() !== "") {
+      checkedSignature.set("");
+    }
+    if (command.peek() !== null) {
+      command.set(null);
+    }
+    if (notice.peek() !== null) {
+      notice.set(null);
+    }
     if (issues.peek().length > 0) {
       // 输入可以纠正已报告的错误，新错误等离焦或再次提交。
       const previous = issues.peek();

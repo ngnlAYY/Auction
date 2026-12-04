@@ -10,7 +10,7 @@ import { onSettled, Show, useContext } from "solid-js";
 
 import { parseCreditAmount } from "../../catalog/presentation";
 import {
-  amountHint,
+  AmountHint,
   ConfirmPanel,
   initialProxyAmount,
   type PendingProxyCommand,
@@ -188,10 +188,16 @@ export function ProxyCreateForm(props: {
                 ref={focusMaximum}
                 onInput={(event) => {
                   maximumAmount.set(event.currentTarget.value);
-                  validation.set(null);
+                  if (validation.peek() !== null) {
+                    validation.set(null);
+                  }
                 }}
               />
-              {amountHint(maximumAmount(), "public-proxy-amount-hint", "proxy-invalid-amount")}
+              <AmountHint
+                value={maximumAmount()}
+                id="public-proxy-amount-hint"
+                invalidKey="proxy-invalid-amount"
+              />
               <p class="public-auction-bid-form__meta">{t("proxy-maximum-hint")}</p>
               <p class="public-auction-bid-form__hint">{t("proxy-shorthand-hint")}</p>
               <fieldset disabled={blocked()}>

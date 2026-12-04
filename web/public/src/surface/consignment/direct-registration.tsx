@@ -2,6 +2,7 @@
 
 import type { DirectListingProgress, ListingMode } from "@auction/contracts/dto/public/consignment";
 import { createCell } from "@auction/web-shared/reactive/cell";
+import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import { utf8ByteLength } from "@auction/web-shared/text";
 import { formatCreditAmount, formatCreditAmountFull } from "@auction/web-shared/ui/format";
@@ -54,16 +55,18 @@ export function DirectRegistration(): JSX.Element {
     else error.set(result.error);
   });
 
-  const readyMode = () => {
+  const readyMode = createValueMemo(() => {
     const selected = mode();
     return selected !== null && status()?.registration_modes.includes(selected) ? selected : null;
-  };
-  const equipment = () => registrationEquipment(url());
-  const amount = () => listingPrice(price(), status()?.min_price, status()?.max_price);
-  const availableWorld = () => {
+  });
+  const equipment = createValueMemo(() => registrationEquipment(url()));
+  const amount = createValueMemo(() =>
+    listingPrice(price(), status()?.min_price, status()?.max_price),
+  );
+  const availableWorld = createValueMemo(() => {
     const world = equipment()?.world_id;
     return world !== undefined && status()?.registration_worlds.includes(world) === true;
-  };
+  });
   const canSubmit = () =>
     !pending.blocked() &&
     readyMode() === "direct" &&

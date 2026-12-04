@@ -57,7 +57,7 @@ export interface LifecycleTarget {
   readonly stateVersion: number;
 }
 
-export function lifecycleTargetFromAuction(auction: AdminAuction): LifecycleTarget {
+function lifecycleTargetFromAuction(auction: AdminAuction): LifecycleTarget {
   return {
     auctionId: auction.id,
     worldId: auction.world_id,

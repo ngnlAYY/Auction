@@ -21,8 +21,6 @@ import type { SortDirection } from "../sort";
 import { AuditFilters } from "./filters";
 import { AuditTable } from "./table";
 
-export type { AuditFilterState } from "./filter-state";
-
 type AuditView =
   | { readonly kind: "loading" }
   | { readonly kind: "error"; readonly error: string }

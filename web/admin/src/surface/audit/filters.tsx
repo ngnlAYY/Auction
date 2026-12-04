@@ -31,6 +31,7 @@ import {
   auditTextFilter,
   auditTimeInput,
 } from "./filter-state";
+import { auditActorTypeLabel, auditResultLabel, auditSourceLabel } from "./labels";
 
 /** 已应用筛选变化时刷新草稿，但翻页、排序和同一筛选的重读不能抹去未提交输入。 */
 export function AuditFilters(props: {
@@ -227,50 +228,5 @@ function auditFieldChoiceLabel(field: AuditField, value: string): string {
       return value;
     default:
       return unreachable(field);
-  }
-}
-
-function auditActorTypeLabel(value: string): string {
-  switch (value) {
-    case "public_user":
-      return t("admin-audit-actor-public-user");
-    case "admin":
-      return t("admin-audit-actor-admin");
-    case "worker":
-      return t("admin-audit-actor-worker");
-    case "system":
-      return t("admin-audit-actor-system");
-    default:
-      return value;
-  }
-}
-
-function auditSourceLabel(value: string): string {
-  switch (value) {
-    case "public":
-      return t("admin-audit-source-public");
-    case "admin":
-      return t("admin-audit-source-admin");
-    case "cli":
-      return t("admin-audit-source-cli");
-    case "worker":
-      return t("admin-audit-source-worker");
-    case "system":
-      return t("admin-audit-source-system");
-    default:
-      return value;
-  }
-}
-
-function auditResultLabel(value: string): string {
-  switch (value) {
-    case "success":
-      return t("admin-audit-result-success");
-    case "rejected":
-      return t("admin-audit-result-rejected");
-    case "failure":
-      return t("admin-audit-result-failure");
-    default:
-      return value;
   }
 }

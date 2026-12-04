@@ -368,8 +368,6 @@ fn hot_policy_changes_explanation_limits_without_restart() {
     assert_eq!(second_limit.since, at(NOW) - auction_time::Duration::seconds(120));
 }
 
-// ---- 服务层：轮换写入确实拿到新摘要/信封 -------------------------------
-
 struct StubStore {
     write: Mutex<Option<MailUserRekeyWrite>>,
 }

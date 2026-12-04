@@ -4,7 +4,7 @@
 
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
-import { utf8ByteLength } from "@auction/web-shared/text";
+import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { onCleanup, Show } from "solid-js";
@@ -21,7 +21,6 @@ import {
   intakeFieldErrorsAny,
   intakeFieldErrorsFirstInvalidId,
   optionalIntakeFieldIssueMessage,
-  rustTrim,
   validCanonicalEquipmentJson,
 } from "./validation";
 
@@ -47,6 +46,14 @@ export function AdminIntakeForm(props: { readonly worldId: string }): JSX.Elemen
     alive = false;
   });
   const failureAlive = () => alive;
+  const clearFieldFeedback = (field: keyof IntakeFieldErrors) => {
+    if (failure.peek() !== null) {
+      failure.set(null);
+    }
+    if (fieldErrors.peek()[field] !== null) {
+      fieldErrors.update((current) => ({ ...current, [field]: null }));
+    }
+  };
 
   const onSubmit = (event: SubmitEvent) => {
     event.preventDefault();
@@ -173,8 +180,7 @@ export function AdminIntakeForm(props: { readonly worldId: string }): JSX.Elemen
             value={sourceKind()}
             onChange={(event) => {
               sourceKind.set(event.currentTarget.value);
-              failure.set(null);
-              fieldErrors.update((current) => ({ ...current, source: null }));
+              clearFieldFeedback("source");
             }}
           >
             <option value="url">{t("admin-intake-source-url")}</option>
@@ -206,8 +212,7 @@ export function AdminIntakeForm(props: { readonly worldId: string }): JSX.Elemen
                 value={equipmentJson()}
                 onInput={(event) => {
                   equipmentJson.set(event.currentTarget.value);
-                  failure.set(null);
-                  fieldErrors.update((current) => ({ ...current, source: null }));
+                  clearFieldFeedback("source");
                 }}
               />
               <span id="auction-intake-json-hint">{t("admin-intake-json-hint")}</span>
@@ -238,8 +243,7 @@ export function AdminIntakeForm(props: { readonly worldId: string }): JSX.Elemen
               value={equipmentUrl()}
               onInput={(event) => {
                 equipmentUrl.set(event.currentTarget.value);
-                failure.set(null);
-                fieldErrors.update((current) => ({ ...current, source: null }));
+                clearFieldFeedback("source");
               }}
             />
           </label>
@@ -267,8 +271,7 @@ export function AdminIntakeForm(props: { readonly worldId: string }): JSX.Elemen
             value={startPrice()}
             onInput={(event) => {
               startPrice.set(event.currentTarget.value);
-              failure.set(null);
-              fieldErrors.update((current) => ({ ...current, price: null }));
+              clearFieldFeedback("price");
             }}
           />
         </label>
@@ -295,8 +298,7 @@ export function AdminIntakeForm(props: { readonly worldId: string }): JSX.Elemen
             value={playerId()}
             onInput={(event) => {
               playerId.set(event.currentTarget.value);
-              failure.set(null);
-              fieldErrors.update((current) => ({ ...current, player: null }));
+              clearFieldFeedback("player");
             }}
           />
         </label>

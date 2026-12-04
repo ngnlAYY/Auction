@@ -1,7 +1,7 @@
 // Admin 拍卖生命周期动作的闭集模型与文案映射。
 
 import { err, ok, type Result, unreachable } from "@auction/web-shared/result";
-import { utf8ByteLength } from "@auction/web-shared/text";
+import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
 
 import type { AdminAuctionCapabilities } from "../../../api/auctions";
@@ -219,7 +219,7 @@ export function validateLifecycleReason(reason: string): Result<string, Lifecycl
 }
 
 /** 动作成功后的顶部提示文案。 */
-export function lifecycleActionSuccessLabel(action: AdminAuctionLifecycleAction): string {
+function lifecycleActionSuccessLabel(action: AdminAuctionLifecycleAction): string {
   switch (action) {
     case "preview":
       return t("admin-auctions-action-preview-success");
@@ -253,37 +253,4 @@ export function auctionNoticeLabel(notice: AdminAuctionNotice): string {
 /** Rust `char::is_control` 对应 Unicode Cc；字符串里的换行与 NEL 也属于该类别。 */
 function hasControlCharacter(value: string): boolean {
   return /\p{Cc}/u.test(value);
-}
-
-/** Rust `str::trim` 的空白集合；JS 的 `trim` 与之不同，不能替换。 */
-function rustTrim(value: string): string {
-  let start = 0;
-  let end = value.length;
-  while (start < end && isRustWhitespace(value.charCodeAt(start))) {
-    start += 1;
-  }
-  while (end > start && isRustWhitespace(value.charCodeAt(end - 1))) {
-    end -= 1;
-  }
-  return value.slice(start, end);
-}
-
-function isRustWhitespace(code: number): boolean {
-  return (
-    code === 0x09 ||
-    code === 0x0a ||
-    code === 0x0b ||
-    code === 0x0c ||
-    code === 0x0d ||
-    code === 0x20 ||
-    code === 0x85 ||
-    code === 0xa0 ||
-    code === 0x1680 ||
-    (code >= 0x2000 && code <= 0x200a) ||
-    code === 0x2028 ||
-    code === 0x2029 ||
-    code === 0x202f ||
-    code === 0x205f ||
-    code === 0x3000
-  );
 }

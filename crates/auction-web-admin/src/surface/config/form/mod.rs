@@ -21,10 +21,6 @@ pub(super) fn RuntimeConfigFields(
 ) -> Element {
     let announcer = use_field_announcer();
     use_context_provider(|| announcer);
-    let listener_mode = form.read().input("listener.mode");
-    let mailboxes = form.read().mailboxes();
-    let can_add_mailbox = mailboxes.len() < MAX_DASHBOARD_MAILBOXES;
-    let too_many_mailboxes = mailboxes.len() > MAX_DASHBOARD_MAILBOXES;
 
     rsx! {
         div { class: "admin-runtime-fields",
@@ -87,116 +83,9 @@ pub(super) fn RuntimeConfigFields(
                 }
             }
 
-            RuntimeSection { title: t!("admin-runtime-section-mailboxes"), open: false,
-                p { class: "admin-runtime-section-note", {t!("admin-runtime-mailboxes-note")} }
-                if too_many_mailboxes {
-                    p { class: "admin-config-field-error", id: "admin-runtime-mailbox-count-error",
-                        {validation::mailbox_count_error()}
-                    }
-                }
-                div { class: "admin-runtime-mailboxes",
-                    id: validation::field_id("dashboard_mailboxes"),
-                    tabindex: "-1",
-                    role: "group",
-                    aria_label: t!("admin-runtime-section-mailboxes"),
-                    aria_describedby: too_many_mailboxes.then_some("admin-runtime-mailbox-count-error"),
-                    for (index, mailbox) in mailboxes.into_iter().enumerate() {
-                        div { class: "admin-runtime-mailbox", key: "mailbox-{index}",
-                            label {
-                                span { {t!("admin-runtime-mailbox-world")} }
-                                select {
-                                    name: "mailboxes-{index}-world",
-                                    autocomplete: "off",
-                                    disabled,
-                                    value: mailbox.world_id,
-                                    onchange: {
-                                        let mut form = form;
-                                        let on_dirty = on_dirty;
-                                        move |event: FormEvent| {
-                                            form.write().set_mailbox_world(index, event.value());
-                                            on_dirty.call(());
-                                        }
-                                    },
-                                    option { value: "main", {admin_world_label("main")} }
-                                    option { value: "isekai", {admin_world_label("isekai")} }
-                                }
-                            }
-                            label {
-                                span { {t!("admin-runtime-mailbox-key")} }
-                                input {
-                                    r#type: "text",
-                                    name: "mailboxes-{index}-key",
-                                    autocomplete: "off",
-                                    autocapitalize: "none",
-                                    spellcheck: "false",
-                                    disabled,
-                                    value: mailbox.mailbox_key,
-                                    oninput: {
-                                        let mut form = form;
-                                        let on_dirty = on_dirty;
-                                        move |event: FormEvent| {
-                                            form.write().set_mailbox_key(index, event.value());
-                                            on_dirty.call(());
-                                        }
-                                    },
-                                }
-                            }
-                            button {
-                                class: "admin-btn-secondary",
-                                r#type: "button",
-                                disabled,
-                                onclick: {
-                                    let mut form = form;
-                                    let on_dirty = on_dirty;
-                                    move |_| {
-                                        form.write().remove_mailbox(index);
-                                        on_dirty.call(());
-                                    }
-                                },
-                                {t!("admin-runtime-mailbox-remove")}
-                            }
-                        }
-                    }
-                    button {
-                        class: "admin-btn-secondary admin-runtime-mailbox-add",
-                        r#type: "button",
-                        disabled: disabled || !can_add_mailbox,
-                        onclick: {
-                            let mut form = form;
-                            let on_dirty = on_dirty;
-                            move |_| {
-                                form.write().add_mailbox();
-                                on_dirty.call(());
-                            }
-                        },
-                        {t!("admin-runtime-mailbox-add")}
-                    }
-                }
-            }
+            MailboxesSection { form, disabled, on_dirty }
 
-            RuntimeSection { title: t!("admin-runtime-section-listener"), open: false,
-                p { class: "admin-runtime-section-warning", {t!("admin-runtime-listener-warning")} }
-                div { class: "admin-runtime-field-grid",
-                    SelectField {
-                        form,
-                        disabled,
-                        path: "listener.mode",
-                        label: t!("admin-runtime-listener-mode"),
-                        options: vec![
-                            ("tcp".to_owned(), t!("admin-runtime-listener-tcp")),
-                            ("unix".to_owned(), t!("admin-runtime-listener-unix")),
-                        ],
-                        on_dirty: on_dirty,
-                    }
-                    if listener_mode == "tcp" {
-                        TextField { form, disabled, path: "listener.address", label: t!("admin-runtime-listener-address"), on_dirty: on_dirty }
-                    } else {
-                        TextField { form, disabled, path: "listener.group", label: t!("admin-runtime-listener-group"), on_dirty: on_dirty }
-                        TextField { form, disabled, path: "listener.socket_path", label: t!("admin-runtime-listener-socket"), on_dirty: on_dirty }
-                        TextField { form, disabled, path: "listener.runtime_directory", label: t!("admin-runtime-listener-directory"), on_dirty: on_dirty }
-                    }
-                }
-            }
+            ListenerSection { form, disabled, on_dirty }
 
             RuntimeSection { title: t!("admin-runtime-section-security"), open: false,
                 p { class: "admin-runtime-section-warning", {t!("admin-runtime-security-warning")} }
@@ -243,6 +132,139 @@ pub(super) fn RuntimeConfigFields(
             }
         }
         FieldLiveRegion { announcer }
+    }
+}
+
+#[component]
+fn MailboxesSection(
+    form: Signal<RuntimeConfigForm>,
+    disabled: bool,
+    on_dirty: EventHandler<()>,
+) -> Element {
+    let mailboxes = use_memo(move || form.read().mailboxes())();
+    let can_add_mailbox = mailboxes.len() < MAX_DASHBOARD_MAILBOXES;
+    let too_many_mailboxes = mailboxes.len() > MAX_DASHBOARD_MAILBOXES;
+    rsx! {
+        RuntimeSection { title: t!("admin-runtime-section-mailboxes"), open: false,
+            p { class: "admin-runtime-section-note", {t!("admin-runtime-mailboxes-note")} }
+            if too_many_mailboxes {
+                p { class: "admin-config-field-error", id: "admin-runtime-mailbox-count-error",
+                    {validation::mailbox_count_error()}
+                }
+            }
+            div { class: "admin-runtime-mailboxes",
+                id: validation::field_id("dashboard_mailboxes"),
+                tabindex: "-1",
+                role: "group",
+                aria_label: t!("admin-runtime-section-mailboxes"),
+                aria_describedby: too_many_mailboxes.then_some("admin-runtime-mailbox-count-error"),
+                for (index, mailbox) in mailboxes.into_iter().enumerate() {
+                    div { class: "admin-runtime-mailbox", key: "mailbox-{index}",
+                        label {
+                            span { {t!("admin-runtime-mailbox-world")} }
+                            select {
+                                name: "mailboxes-{index}-world",
+                                autocomplete: "off",
+                                disabled,
+                                value: mailbox.world_id,
+                                onchange: {
+                                    let mut form = form;
+                                    let on_dirty = on_dirty;
+                                    move |event: FormEvent| {
+                                        form.write().set_mailbox_world(index, event.value());
+                                        on_dirty.call(());
+                                    }
+                                },
+                                option { value: "main", {admin_world_label("main")} }
+                                option { value: "isekai", {admin_world_label("isekai")} }
+                            }
+                        }
+                        label {
+                            span { {t!("admin-runtime-mailbox-key")} }
+                            input {
+                                r#type: "text",
+                                name: "mailboxes-{index}-key",
+                                autocomplete: "off",
+                                autocapitalize: "none",
+                                spellcheck: "false",
+                                disabled,
+                                value: mailbox.mailbox_key,
+                                oninput: {
+                                    let mut form = form;
+                                    let on_dirty = on_dirty;
+                                    move |event: FormEvent| {
+                                        form.write().set_mailbox_key(index, event.value());
+                                        on_dirty.call(());
+                                    }
+                                },
+                            }
+                        }
+                        button {
+                            class: "admin-btn-secondary",
+                            r#type: "button",
+                            disabled,
+                            onclick: {
+                                let mut form = form;
+                                let on_dirty = on_dirty;
+                                move |_| {
+                                    form.write().remove_mailbox(index);
+                                    on_dirty.call(());
+                                }
+                            },
+                            {t!("admin-runtime-mailbox-remove")}
+                        }
+                    }
+                }
+                button {
+                    class: "admin-btn-secondary admin-runtime-mailbox-add",
+                    r#type: "button",
+                    disabled: disabled || !can_add_mailbox,
+                    onclick: {
+                        let mut form = form;
+                        let on_dirty = on_dirty;
+                        move |_| {
+                            form.write().add_mailbox();
+                            on_dirty.call(());
+                        }
+                    },
+                    {t!("admin-runtime-mailbox-add")}
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn ListenerSection(
+    form: Signal<RuntimeConfigForm>,
+    disabled: bool,
+    on_dirty: EventHandler<()>,
+) -> Element {
+    let listener_mode = use_memo(move || form.read().input("listener.mode"))();
+    rsx! {
+        RuntimeSection { title: t!("admin-runtime-section-listener"), open: false,
+            p { class: "admin-runtime-section-warning", {t!("admin-runtime-listener-warning")} }
+            div { class: "admin-runtime-field-grid",
+                SelectField {
+                    form,
+                    disabled,
+                    path: "listener.mode",
+                    label: t!("admin-runtime-listener-mode"),
+                    options: vec![
+                        ("tcp".to_owned(), t!("admin-runtime-listener-tcp")),
+                        ("unix".to_owned(), t!("admin-runtime-listener-unix")),
+                    ],
+                    on_dirty: on_dirty,
+                }
+                if listener_mode == "tcp" {
+                    TextField { form, disabled, path: "listener.address", label: t!("admin-runtime-listener-address"), on_dirty: on_dirty }
+                } else {
+                    TextField { form, disabled, path: "listener.group", label: t!("admin-runtime-listener-group"), on_dirty: on_dirty }
+                    TextField { form, disabled, path: "listener.socket_path", label: t!("admin-runtime-listener-socket"), on_dirty: on_dirty }
+                    TextField { form, disabled, path: "listener.runtime_directory", label: t!("admin-runtime-listener-directory"), on_dirty: on_dirty }
+                }
+            }
+        }
     }
 }
 

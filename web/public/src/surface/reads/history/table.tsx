@@ -6,7 +6,7 @@ import type {
   PublicPriceHistoryStatsResponse,
 } from "@auction/contracts/dto/public/catalog/history";
 import { createCell } from "@auction/web-shared/reactive/cell";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { Link } from "@auction/web-shared/router";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
@@ -37,16 +37,16 @@ export function PriceHistoryTable(props: {
   const pageSize = createValueMemo(() => Math.max(props.page.page_size, 1));
   const empty = createValueMemo(() => props.page.rows.length === 0);
   // 当前组件拥有本页快照，分组直接接管行，不为派生展示复制整页 DTO。
-  const groups = createValueMemo(() => historyGroups(props.page.rows, props.grouping));
+  const groups = createRefMemo(() => historyGroups(props.page.rows, props.grouping));
   // 分组面板的 key 包含分组方式、页码与页大小；先在列表项里冻结完整 key，
   // 避免 keyed 在比较新旧项时读取到切换后的分组方式而复用错误面板。
-  const groupEntries = createValueMemo(() =>
+  const groupEntries = createRefMemo(() =>
     groups().map((group) => ({
       key: `${props.currentPage}:${pageSize()}:${group.key}`,
       group,
     })),
   );
-  const stats = createValueMemo(() => {
+  const stats = createRefMemo(() => {
     const current = props.page.stats;
     return current === null || current === undefined || current.count <= 0 ? null : current;
   });
@@ -203,7 +203,7 @@ function PriceHistoryRowsTable(props: {
 }
 
 /** 过滤集统计；精确中位数缺失时沿用整数中位数。 */
-export function PriceHistoryStatsView(props: {
+function PriceHistoryStatsView(props: {
   readonly stats: PublicPriceHistoryStatsResponse;
 }): JSX.Element {
   const median = createValueMemo(() => historyMedianAmount(props.stats));
@@ -230,7 +230,7 @@ export function PriceHistoryStatsView(props: {
 }
 
 /** 一条成交记录；名称不是链接，详情统一经操作栏的查看按钮在页内抽屉打开。 */
-export function PriceHistoryRow(props: {
+function PriceHistoryRow(props: {
   readonly row: PublicPriceHistoryEntryResponse;
   readonly showEquipmentName: boolean;
   readonly onBuyerFilter: (buyer: string) => void;
@@ -329,7 +329,7 @@ export function PriceHistoryRow(props: {
 }
 
 /** 构造成交轮次链接；非 main 世界附带 world 参数。 */
-export function historyAuctionHref(auctionId: string, worldId: string): string {
+function historyAuctionHref(auctionId: string, worldId: string): string {
   const query = new URLSearchParams();
   query.append("auction", auctionId);
   if (worldId !== "main") {

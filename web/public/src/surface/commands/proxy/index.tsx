@@ -40,7 +40,7 @@ export interface ProxyFormInput {
 }
 
 /** 公开 lot 的代理授权入口；输入以普通值传入，响应式读取留在组件内部。 */
-export function ProxyForm(props: { readonly input: ProxyFormInput }): JSX.Element {
+function ProxyForm(props: { readonly input: ProxyFormInput }): JSX.Element {
   const input = () => props.input;
   const proxy = () => input().proxy;
   const proxyRead = useProxyDraftRead(proxy);
@@ -58,7 +58,7 @@ export function ProxyForm(props: { readonly input: ProxyFormInput }): JSX.Elemen
   };
   const retryProxy = () => {
     const generation = input().refreshGeneration;
-    generation.set(nextRefreshGeneration(generation()));
+    generation.set(saturatingAddOne(generation()));
   };
 
   return (
@@ -151,9 +151,5 @@ export function proxyForm(input: Accessor<ProxyFormInput>): JSX.Element {
 }
 
 function saturatingAddOne(value: number): number {
-  return value >= Number.MAX_SAFE_INTEGER ? Number.MAX_SAFE_INTEGER : value + 1;
-}
-
-function nextRefreshGeneration(value: number): number {
   return value >= Number.MAX_SAFE_INTEGER ? Number.MAX_SAFE_INTEGER : value + 1;
 }

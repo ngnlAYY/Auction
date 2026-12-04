@@ -1,11 +1,10 @@
 //! 告警投递面板：信号/批次计数与时间戳明细。
 
-use auction_web_shared::t;
+use auction_web_shared::{format_localized_time, t};
 use dioxus::prelude::*;
 
 use super::widgets::{badge, card, text};
 use crate::api::AdminDashboardSnapshot;
-use crate::surface::format_admin_time;
 
 pub(super) fn alerting_panel(snapshot: &AdminDashboardSnapshot) -> Element {
     let alerting = snapshot.alerting.data.as_ref();
@@ -81,21 +80,21 @@ pub(super) fn alerting_panel(snapshot: &AdminDashboardSnapshot) -> Element {
                 t!("dashboard-legacy-alerting-last-observed"),
                 text(alerting.last_observed_at.as_deref().map_or_else(
                     || t!("dashboard-legacy-not-available"),
-                    format_admin_time,
+                    format_localized_time,
                 )),
             )}
             {card(
                 t!("dashboard-legacy-alerting-last-success"),
                 text(alerting.last_success_at.as_deref().map_or_else(
                     || t!("dashboard-legacy-not-available"),
-                    format_admin_time,
+                    format_localized_time,
                 )),
             )}
             {card(
                 t!("dashboard-legacy-alerting-last-failure"),
                 text(alerting.last_failure_at.as_deref().map_or_else(
                     || t!("dashboard-legacy-not-available"),
-                    format_admin_time,
+                    format_localized_time,
                 )),
             )}
             {card(

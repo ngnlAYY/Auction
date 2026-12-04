@@ -21,9 +21,7 @@ mod web_stack;
 mod web_stack_tests;
 
 pub use activation::process_consignment_activation;
-pub use web_stack::{
-    WebStackBinary, WebStackFacts, consignment_activation_with_web_stack, validate_web_stack,
-};
+pub use web_stack::{WebStackBinary, WebStackFacts, validate_web_stack};
 
 /// 正式制品具备玩家与 Admin 页面并通过双世界端到端验收后，由代码变更翻转。
 pub const CONSIGNMENT_COMPLETE: bool = false;

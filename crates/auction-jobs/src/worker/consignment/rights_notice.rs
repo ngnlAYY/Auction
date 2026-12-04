@@ -6,6 +6,7 @@
 //! 不含收件身份、密文或挑战码。
 
 use std::future::Future;
+use std::ops::ControlFlow;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,11 +17,10 @@ use auction_application::consignment::{
 };
 use auction_observability::WorkerResult;
 use tokio::sync::{Notify, watch};
-use tokio::time::Instant;
+
+use crate::worker::loop_control::{round_outcome, run_wake_loop};
 
 const IDLE_POLL: Duration = Duration::from_secs(30);
-const BACKOFF_INITIAL: Duration = Duration::from_secs(1);
-const BACKOFF_MAXIMUM: Duration = Duration::from_secs(30);
 /// 租约远长于一次发信的核验预算；过期只意味着持有者已失联。
 const LEASE: Duration = Duration::from_secs(300);
 /// 单轮最多处理的工作数，之后让出调度。
@@ -158,58 +158,15 @@ impl RightNoticeRuntime {
 /// 运行权利通知循环，直到 drain 或 owner 离开。
 pub async fn run(
     runtime: Arc<RightNoticeRuntime>,
-    mut drain: watch::Receiver<bool>,
+    drain: watch::Receiver<bool>,
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
-    let mut backoff = BACKOFF_INITIAL;
-    while !stopped(&drain) {
-        let started_at = Instant::now();
+    run_wake_loop(drain, runtime.wakeup.as_ref(), IDLE_POLL, None, &observe, || async {
         let round = runtime.round().await;
-        observe(
-            if round.failed { WorkerResult::Error } else { WorkerResult::Success },
-            started_at.elapsed(),
-        );
         // 可重试的明确未发出与持久化错误共用指数退避，但前者不污染错误指标。
-        if round.failed || round.retry {
-            if wait_for_backoff(&mut drain, backoff).await {
-                return;
-            }
-            backoff = backoff.saturating_mul(2).min(BACKOFF_MAXIMUM);
-        } else if round.worked {
-            backoff = BACKOFF_INITIAL;
-            tokio::task::yield_now().await;
-        } else {
-            backoff = BACKOFF_INITIAL;
-            if wait_for_wake(&mut drain, runtime.wakeup.as_ref(), IDLE_POLL).await {
-                return;
-            }
-        }
-    }
-}
-
-fn stopped(drain: &watch::Receiver<bool>) -> bool {
-    *drain.borrow() || drain.has_changed().is_err()
-}
-
-async fn wait_for_wake(
-    drain: &mut watch::Receiver<bool>,
-    wakeup: &Notify,
-    delay: Duration,
-) -> bool {
-    tokio::select! {
-        biased;
-        changed = drain.changed() => changed.is_err() || *drain.borrow(),
-        () = wakeup.notified() => false,
-        () = tokio::time::sleep(delay) => false,
-    }
-}
-
-async fn wait_for_backoff(drain: &mut watch::Receiver<bool>, delay: Duration) -> bool {
-    tokio::select! {
-        biased;
-        changed = drain.changed() => changed.is_err() || *drain.borrow(),
-        () = tokio::time::sleep(delay) => false,
-    }
+        ControlFlow::Continue(round_outcome(round.worked, round.failed, round.retry))
+    })
+    .await;
 }
 
 fn store_code(error: RightNoticeStoreError) -> &'static str {

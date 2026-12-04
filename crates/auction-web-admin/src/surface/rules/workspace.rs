@@ -1,6 +1,8 @@
 //! 站点文档（规则、关于）草稿编辑、校验和发布 workspace。
 
 use auction_web_shared::{Dialog, SUPPORTED_LOCALES, Time, t};
+#[cfg(target_arch = "wasm32")]
+use dioxus::dioxus_core::Task;
 use dioxus::prelude::*;
 
 use super::draft::{DEFAULT_RULES_LOCALE, notice_text};
@@ -38,6 +40,66 @@ pub(super) fn AdminRulesWorkspace(
         && !conflict
         && dirty()
         && checked_candidate.read().as_ref() == current_draft.as_ref();
+
+    // 预览与输入分离：WASM 下连续打字经 120ms 防抖同步给 Markdown 预览；切语言/重置/校验写回立即同步。
+    let mut preview_draft = use_signal(|| {
+        draft.peek().clone().or_else(|| {
+            (document.revision == 0).then(|| super::draft::to_draft(&document, &target))
+        })
+    });
+    #[cfg(target_arch = "wasm32")]
+    let mut preview_task = use_signal(|| None::<Task>);
+    #[cfg(target_arch = "wasm32")]
+    use_drop(move || {
+        if let Some(task) = preview_task.write().take() {
+            task.cancel();
+        }
+    });
+    let empty_draft = use_memo(move || draft.read().is_none());
+    let sync_document = document.clone();
+    let sync_target = target.clone();
+    use_effect(move || {
+        let _ = target_signal();
+        let _ = empty_draft();
+        let validated = checked_candidate();
+        #[cfg(target_arch = "wasm32")]
+        if let Some(task) = preview_task.write().take() {
+            task.cancel();
+        }
+        let next = validated.or_else(|| draft.peek().clone()).or_else(|| {
+            (sync_document.revision == 0)
+                .then(|| super::draft::to_draft(&sync_document, &sync_target))
+        });
+        if *preview_draft.peek() != next {
+            preview_draft.set(next);
+        }
+    });
+    let schedule_preview_sync = move |_input_locale: String| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            if let Some(task) = preview_task.write().take() {
+                task.cancel();
+            }
+            let scheduled = spawn(async move {
+                auction_web_shared::timer::TimeoutFuture::new(120).await;
+                if *target_signal.peek() != _input_locale {
+                    return;
+                }
+                let next = draft.peek().clone();
+                if *preview_draft.peek() != next {
+                    preview_draft.set(next);
+                }
+            });
+            preview_task.set(Some(scheduled));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let next = draft.peek().clone();
+            if *preview_draft.peek() != next {
+                preview_draft.set(next);
+            }
+        }
+    };
 
     // 修改目标或重载只在用户确认丢弃后执行；校验和已提交命令仍共用原门禁。
     let apply_transition = use_callback(move |transition: RulesTransition| {
@@ -208,6 +270,7 @@ pub(super) fn AdminRulesWorkspace(
                                 disabled: frozen(),
                                 oninput: {
                                     let input_locale = target.clone();
+                                    let mut schedule_preview_sync = schedule_preview_sync;
                                     move |event| {
                                         if frozen() || *target_signal.peek() != input_locale { return; }
                                         let mut current = draft.write();
@@ -218,8 +281,13 @@ pub(super) fn AdminRulesWorkspace(
                                         });
                                         candidate.title = event.value();
                                         drop(current);
-                                        checked_candidate.set(None);
-                                        notice.set(None);
+                                        if checked_candidate.peek().is_some() {
+                                            checked_candidate.set(None);
+                                        }
+                                        if notice.peek().is_some() {
+                                            notice.set(None);
+                                        }
+                                        schedule_preview_sync(input_locale.clone());
                                     }
                                 },
                             }
@@ -236,6 +304,7 @@ pub(super) fn AdminRulesWorkspace(
                                 disabled: frozen(),
                                 oninput: {
                                     let input_locale = target;
+                                    let mut schedule_preview_sync = schedule_preview_sync;
                                     move |event| {
                                         if frozen() || *target_signal.peek() != input_locale { return; }
                                         let mut current = draft.write();
@@ -246,13 +315,20 @@ pub(super) fn AdminRulesWorkspace(
                                         });
                                         candidate.markdown = event.value();
                                         drop(current);
-                                        checked_candidate.set(None);
-                                        notice.set(None);
+                                        if checked_candidate.peek().is_some() {
+                                            checked_candidate.set(None);
+                                        }
+                                        if notice.peek().is_some() {
+                                            notice.set(None);
+                                        }
+                                        schedule_preview_sync(input_locale.clone());
                                     }
                                 },
                             }
                         }
-                        AdminRulesPreview { draft: value.clone() }
+                        if let Some(preview_value) = preview_draft() {
+                            AdminRulesPreview { draft: preview_value }
+                        }
                     }
 
                     if let Some(current_notice) = notice().filter(|notice| !matches!(notice, RuleNotice::Published)) {

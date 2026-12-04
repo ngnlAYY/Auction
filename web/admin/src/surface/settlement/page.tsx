@@ -50,8 +50,6 @@ import {
 } from "./read-retry";
 import type { RecoveryConfirmationDraft, RecoveryRead } from "./recovery";
 
-export { resetDetailState };
-
 /** 页面位置门禁使用的路径；与路由表同源，改路由不会留下过期字面量。 */
 const SETTLEMENT_PATH = adminRoutePattern("Settlement");
 

@@ -1,7 +1,7 @@
 // Public 站点文档（规则、关于）HTTP DTO 与请求。两种文档的响应形状相同，只有路径不同。
 
 import type { PublicRulesResponse } from "@auction/contracts/dto/public/account";
-import { transportErrorCode } from "@auction/web-shared/net/transport";
+import { isResponseOk, transportErrorCode } from "@auction/web-shared/net/transport";
 import { err, type Result, unreachable } from "@auction/web-shared/result";
 import { sendGet } from "./clock";
 import { decodeErrorCode } from "./decoder";
@@ -43,12 +43,8 @@ export async function fetchSiteDocument(
     return err("network_error");
   }
   const response = sent.value;
-  if (!responseOk(response)) {
+  if (!isResponseOk(response.status)) {
     return err(decodeErrorCode(response));
   }
   return decodeRules(response);
-}
-
-function responseOk(response: { readonly status: number }): boolean {
-  return response.status >= 200 && response.status < 300;
 }

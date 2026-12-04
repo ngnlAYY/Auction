@@ -15,6 +15,7 @@ import {
 } from "@auction/contracts/dto/admin/rules";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
+import { isResponseOk } from "@auction/web-shared/net/transport";
 import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
@@ -172,7 +173,7 @@ async function fetchRuntimeConfigBody(
     return err(adminApiFailureClient(response.error));
   }
   const received = response.value;
-  if (!responseOk(received)) {
+  if (!isResponseOk(received.status)) {
     return err(await responseFailure(received, signal, host));
   }
   return ok(received.text());
@@ -496,11 +497,6 @@ function configFromResponse(
 /** JSON 对象：非 null、非数组的 `typeof "object"`；解析产物只来自 JSON。 */
 function isJsonObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** gloo 的 `Response::ok`：状态码 200 到 299。 */
-function responseOk(response: { readonly status: number }): boolean {
-  return response.status >= 200 && response.status <= 299;
 }
 
 /** AG1 在 `await` 恢复后复查取消与宿主存活；取消结果沿用传输层的 `network_error`。 */

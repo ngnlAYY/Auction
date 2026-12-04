@@ -1,10 +1,8 @@
 //! 邮件入站运行观测；明确区分已完成游标、当前目标和最近失败，不提供跳过或重发动作。
 
 use auction_contracts::AdminMailPollingDiagnosticsResponse;
-use auction_web_shared::t;
+use auction_web_shared::{format_localized_time, t};
 use dioxus::prelude::*;
-
-use super::super::format_admin_time;
 
 #[component]
 pub(super) fn MailPollingProgress(
@@ -26,7 +24,7 @@ pub(super) fn MailPollingProgress(
             p { class: "admin-mail-progress__hint", {t!("admin-mail-progress-note")} }
             dl {
                 div { dt { {t!("admin-mail-progress-cursor")} } dd { {cursor} } }
-                div { dt { {t!("admin-mail-progress-observed")} } dd { {format_admin_time(&diagnostics.observed_at)} } }
+                div { dt { {t!("admin-mail-progress-observed")} } dd { {format_localized_time(&diagnostics.observed_at)} } }
             }
             if diagnostics.worker_condition != "available" {
                 p { {t!("admin-mail-progress-unavailable")} }
@@ -40,8 +38,8 @@ pub(super) fn MailPollingProgress(
                             else { {t!("admin-mail-progress-no-mid")} }
                         }
                     }
-                    div { dt { {t!("admin-mail-progress-updated")} } dd { {format_admin_time(&progress.updated_at)} } }
-                    div { dt { {t!("admin-mail-progress-worker-observed")} } dd { {format_admin_time(diagnostics.worker_observed_at.as_deref().unwrap_or_default())} } }
+                    div { dt { {t!("admin-mail-progress-updated")} } dd { {format_localized_time(&progress.updated_at)} } }
+                    div { dt { {t!("admin-mail-progress-worker-observed")} } dd { {format_localized_time(diagnostics.worker_observed_at.as_deref().unwrap_or_default())} } }
                 }
                 if let Some(failure) = &progress.last_failure {
                     dl {
@@ -53,7 +51,7 @@ pub(super) fn MailPollingProgress(
                             }
                         }
                         div { dt { {t!("admin-mail-progress-failed-stage")} } dd { {stage_label(&failure.stage)} } }
-                        div { dt { {t!("admin-mail-progress-failed-at")} } dd { {format_admin_time(&failure.occurred_at)} } }
+                        div { dt { {t!("admin-mail-progress-failed-at")} } dd { {format_localized_time(&failure.occurred_at)} } }
                     }
                 } else { p { {t!("admin-mail-progress-no-failure")} } }
             } else { p { {t!("admin-mail-progress-not-observed")} } }

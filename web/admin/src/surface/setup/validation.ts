@@ -2,7 +2,7 @@
 
 import type { SetupRequest } from "@auction/contracts/setup";
 import { err, ok, type Result, unreachable } from "@auction/web-shared/result";
-import { utf8ByteLength } from "@auction/web-shared/text";
+import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 
 import { validSafeText } from "../../api/validation";
 import {
@@ -19,7 +19,7 @@ import {
   setupFieldMaximumBytes,
   setupFieldNumberBounds,
 } from "./draft";
-import { isAsciiDigitCode, isAsciiDigits, rustTrim, validHost, validOrigin } from "./host";
+import { isAsciiDigitCode, isAsciiDigits, validHost, validOrigin } from "./host";
 
 /** 只保存字段身份和翻译键，不在错误中带入凭据或固定当前语言。 */
 export interface SetupIssue {

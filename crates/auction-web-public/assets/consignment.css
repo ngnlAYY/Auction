@@ -16,14 +16,6 @@
   gap: var(--space-2) var(--space-3);
 }
 
-.public-consignment-detail__header > h1 {
-  margin: 0;
-}
-
-.public-consignment-detail__header > h1 + a {
-  margin-inline-start: auto;
-}
-
 .public-consignment-catalog__actions:empty {
   display: none;
 }

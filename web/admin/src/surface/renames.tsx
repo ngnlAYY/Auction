@@ -3,7 +3,7 @@
 // 版本和 CSRF 边界完成，浏览器不自行推导身份状态迁移。
 
 import { createCell } from "@auction/web-shared/reactive/cell";
-import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";
 import { err } from "@auction/web-shared/result";
 import { compareText } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
@@ -286,7 +286,7 @@ function RenameTable(props: {
   readonly onSortChange: (value: readonly [string, SortDirection]) => void;
 }): JSX.Element {
   const pending = requirePendingCommands();
-  const sortedRenames = createValueMemo(() => {
+  const sortedRenames = createRefMemo(() => {
     const next = [...props.page.renames];
     sortRenames(next, props.sort, props.direction);
     return next;

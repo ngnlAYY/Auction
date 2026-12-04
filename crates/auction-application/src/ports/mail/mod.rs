@@ -62,5 +62,5 @@ pub use user::{
     MailLoginKey, MailLoginKeyEnvelope, MailLoginKeyEnvelopeReader, MailLoginKeyIssue,
     MailLoginKeyIssuer, MailLoginKeyReader, MailUserCommandKind, MailUserPort,
     MailUserRebindCommand, MailUserRegisterCommand, MailUserRegisterWrite, MailUserRekeyCommand,
-    MailUserRekeyWrite, MailUserResult, MailUserResultCode, MailUserStore,
+    MailUserRekeyWrite, MailUserResult, MailUserResultCode, MailUserStore, zeroize_bytes,
 };

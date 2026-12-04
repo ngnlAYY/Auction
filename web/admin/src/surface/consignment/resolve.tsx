@@ -22,7 +22,7 @@ import { RESOLVE_ACTION_KEYS } from "./order-labels";
 import { consignmentErrorMessage } from "./presentation";
 
 /** 表单提供的动作：wire 闭集的全部六项，顺序与后端声明一致。 */
-export const RESOLVE_FORM_ACTIONS = [
+const RESOLVE_FORM_ACTIONS = [
   "cancel_unpaid",
   "refund_returned",
   "refund_lost",
@@ -152,8 +152,8 @@ export function OrderResolvePanel(props: {
               if (isFormAction(value)) action.set(value);
             }}
           >
-            <For each={RESOLVE_FORM_ACTIONS}>
-              {(item) => <option value={item}>{t(RESOLVE_ACTION_KEYS[item])}</option>}
+            <For each={RESOLVE_FORM_ACTIONS} keyed={(item) => item}>
+              {(item) => <option value={item()}>{t(RESOLVE_ACTION_KEYS[item()])}</option>}
             </For>
           </select>
           <label for="resolve-evidence">{t("consignment-resolve-evidence-field")}</label>

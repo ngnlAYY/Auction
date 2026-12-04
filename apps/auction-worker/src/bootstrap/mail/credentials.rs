@@ -8,6 +8,7 @@ use auction_application::admin::{
     AdminCredentialKind, AdminCredentialOpener, AdminCredentialRuntimeOwnership,
     AdminCredentialRuntimeReader, AdminCredentialRuntimeWriter, AdminCredentialWorld,
 };
+use auction_application::mail::zeroize_bytes;
 use auction_config::{AppConfig, load_mooglemail_keyenv};
 use auction_integrations::mooglemail::{
     MoogleMailCookie, MoogleMailCredentialSet, MoogleMailWorld,
@@ -82,7 +83,7 @@ pub(super) async fn load_credentials(
                 Ok(value) => value,
                 Err(error) => {
                     let mut bytes = error.into_bytes();
-                    super::super::wipe_sensitive(&mut bytes);
+                    zeroize_bytes(&mut bytes);
                     anyhow::bail!("MoogleMail 凭据不是有效 UTF-8");
                 }
             };
