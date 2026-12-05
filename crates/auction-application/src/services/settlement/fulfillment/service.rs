@@ -9,13 +9,10 @@ use crate::errors::ApplicationError;
 use crate::errors::diagnostics::{
     DiagnosticContext, DiagnosticError, DiagnosticLevel, record_error,
 };
-use crate::ports::core::ApplicationFuture;
 use crate::ports::core::Clock;
 use crate::ports::settlement::{
-    SettlementFulfillmentActivationResult, SettlementFulfillmentClaim,
-    SettlementFulfillmentCommandPort, SettlementFulfillmentCustodyReader,
-    SettlementFulfillmentEvidenceReader, SettlementFulfillmentPhaseResult,
-    SettlementFulfillmentRecipientReader, SettlementFulfillmentReconcileResult,
+    SettlementFulfillmentClaim, SettlementFulfillmentCustodyReader,
+    SettlementFulfillmentEvidenceReader, SettlementFulfillmentRecipientReader,
     SettlementFulfillmentStore,
 };
 
@@ -130,38 +127,5 @@ impl SettlementFulfillmentService {
 
     pub(super) fn is_configured_bot(&self, player_name: &str) -> bool {
         self.bot_players.iter().any(|bot| bot.eq_ignore_ascii_case(player_name))
-    }
-}
-
-impl SettlementFulfillmentCommandPort for SettlementFulfillmentService {
-    fn prepare_next(
-        &self,
-        claim: SettlementFulfillmentClaim,
-        prepared_at: Timestamp,
-        retry_delay: Duration,
-    ) -> ApplicationFuture<'_, crate::ports::settlement::SettlementFulfillmentPreparationOutcome>
-    {
-        Box::pin(async move { self.prepare_classified(claim, prepared_at, retry_delay).await })
-    }
-
-    fn activate(
-        &self,
-        claim: SettlementFulfillmentClaim,
-        activated_at: Timestamp,
-        retry_delay: Duration,
-    ) -> ApplicationFuture<
-        '_,
-        SettlementFulfillmentPhaseResult<SettlementFulfillmentActivationResult>,
-    > {
-        Box::pin(async move { self.activate_now(claim, activated_at, retry_delay).await })
-    }
-
-    fn reconcile(
-        &self,
-        claim: SettlementFulfillmentClaim,
-        observed_at: Timestamp,
-        retry_at: Timestamp,
-    ) -> ApplicationFuture<'_, SettlementFulfillmentReconcileResult> {
-        Box::pin(async move { self.reconcile_now(claim, observed_at, retry_at).await })
     }
 }

@@ -20,8 +20,8 @@ pub use external::{
     sent_list_projection_may_match, subject_is_list_projection,
 };
 pub use health::{
-    RecoveryBalanceStatus, RecoveryEvidenceStatus, RecoveryHealthConfig, RecoveryHealthRefreshPort,
-    RecoveryHealthStore, RecoveryHealthUpdate,
+    RecoveryBalanceStatus, RecoveryEvidenceStatus, RecoveryHealthConfig, RecoveryHealthStore,
+    RecoveryHealthUpdate,
 };
 pub use report::{
     RECOVERY_SEND_ATTRIBUTION_BLOCKERS, RecoveryActionReport, RecoveryReport, RecoveryReportEntry,

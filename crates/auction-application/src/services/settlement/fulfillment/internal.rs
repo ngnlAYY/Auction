@@ -30,6 +30,7 @@ impl SettlementFulfillmentService {
         self
     }
 
+    /// 准备下一阶段：外部履约返回 delivery 准备结果，已由内部证明满足的义务返回无 delivery 结果。
     #[tracing::instrument(
         skip_all,
         fields(
@@ -37,7 +38,7 @@ impl SettlementFulfillmentService {
             delivery_id = ?claim.delivery_id,
         )
     )]
-    pub(super) async fn prepare_classified(
+    pub async fn prepare_classified(
         &self,
         claim: SettlementFulfillmentClaim,
         prepared_at: Timestamp,

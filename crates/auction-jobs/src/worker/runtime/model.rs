@@ -11,7 +11,7 @@ use auction_application::mail::MailDeliveryEnqueuer;
 use auction_application::recovery::{RecoveryResolutionStore, RecoveryWorkStore};
 use auction_application::scheduling::ScheduledRoundStore;
 use auction_application::settlement::{
-    SettlementCommandPort, SettlementFulfillmentCommandPort, SettlementFulfillmentStore,
+    SettlementCommandPort, SettlementFulfillmentService, SettlementFulfillmentStore,
     SettlementReturnMailReader, SettlementReturnWorkStore, SettlementWorkStore,
 };
 use auction_observability::WorkerRecorder;
@@ -43,7 +43,7 @@ pub struct PersistentWorker<C> {
     pub settlement_store: Option<Arc<dyn SettlementWorkStore>>,
     pub settlement_commands: Option<Arc<dyn SettlementCommandPort>>,
     pub fulfillment_store: Option<Arc<dyn SettlementFulfillmentStore>>,
-    pub fulfillment_commands: Option<Arc<dyn SettlementFulfillmentCommandPort>>,
+    pub fulfillment_commands: Option<Arc<SettlementFulfillmentService>>,
     pub fulfillment: FulfillmentWorkerRuntimeConfig,
     pub recovery_health: Option<RecoveryHealthRuntime>,
     /// 资产对账：只追加报告事实，不授权资金或资产动作。

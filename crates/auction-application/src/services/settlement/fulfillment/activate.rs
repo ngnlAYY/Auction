@@ -15,6 +15,7 @@ use crate::ports::settlement::{
 use crate::services::settlement::SettlementFulfillmentService;
 
 impl SettlementFulfillmentService {
+    /// 激活已准备的 delivery，并把义务推进到 enqueued；外部发送由 delivery Worker 负责。
     #[tracing::instrument(
         skip_all,
         fields(
@@ -22,7 +23,7 @@ impl SettlementFulfillmentService {
             delivery_id = ?claim.delivery_id,
         )
     )]
-    pub(super) async fn activate_now(
+    pub async fn activate_now(
         &self,
         claim: SettlementFulfillmentClaim,
         activated_at: Timestamp,

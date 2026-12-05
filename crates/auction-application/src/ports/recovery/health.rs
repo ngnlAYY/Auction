@@ -141,11 +141,6 @@ pub trait RecoveryHealthStore: Send + Sync {
     fn refresh_world_health(&self, update: RecoveryHealthUpdate) -> ApplicationFuture<'_, ()>;
 }
 
-pub trait RecoveryHealthRefreshPort: Send + Sync {
-    /// 按持久资金策略与 world 集合刷新安全投影；记账模式仅刷新非现金计数。
-    fn refresh(&self, now: Timestamp) -> ApplicationFuture<'_, ()>;
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecoveryHealthConfig {
     pub worlds: Vec<SettlementWorld>,

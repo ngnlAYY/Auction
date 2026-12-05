@@ -14,10 +14,9 @@ use auction_application::player_notifications::{
 use auction_application::recovery::{RecoveryResolutionStore, RecoveryWorkStore};
 use auction_application::scheduling::ScheduledRoundStore;
 use auction_application::settlement::{
-    SettlementFulfillmentCommandPort, SettlementFulfillmentCustodyReader,
-    SettlementFulfillmentEvidenceReader, SettlementFulfillmentRecipientReader,
-    SettlementFulfillmentService, SettlementFulfillmentStore, SettlementReturnMailReader,
-    SettlementReturnWorkStore,
+    SettlementFulfillmentCustodyReader, SettlementFulfillmentEvidenceReader,
+    SettlementFulfillmentRecipientReader, SettlementFulfillmentService, SettlementFulfillmentStore,
+    SettlementReturnMailReader, SettlementReturnWorkStore,
 };
 use auction_config::AppConfig;
 use auction_jobs::{WorkerControlHandle, consignment::ConsignmentWorker};
@@ -216,8 +215,7 @@ pub(super) async fn run_connected(
             fulfillment_service = fulfillment_service
                 .with_internal_fulfillment(store.clone(), internal_evidence_reader);
         }
-        let fulfillment_commands: Arc<dyn SettlementFulfillmentCommandPort> =
-            Arc::new(fulfillment_service);
+        let fulfillment_commands = Arc::new(fulfillment_service);
         (
             Some(store.clone()),
             Some(Arc::new(DatabaseSettlementCommands::new(Arc::clone(&store)))),

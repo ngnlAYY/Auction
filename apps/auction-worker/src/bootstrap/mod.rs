@@ -6,7 +6,7 @@ use anyhow::Context;
 use auction_application::core::Clock;
 use auction_application::delivery::{DeliveryTransport, DeliveryWorkStore};
 use auction_application::settlement::{
-    SettlementCommandPort, SettlementFulfillmentCommandPort, SettlementFulfillmentEvidenceReader,
+    SettlementCommandPort, SettlementFulfillmentEvidenceReader, SettlementFulfillmentService,
     SettlementFulfillmentStore, SettlementWorkStore,
 };
 use auction_config::{
@@ -43,7 +43,7 @@ type SettlementPorts = (
     Option<Arc<dyn SettlementWorkStore>>,
     Option<Arc<dyn SettlementCommandPort>>,
     Option<Arc<dyn SettlementFulfillmentStore>>,
-    Option<Arc<dyn SettlementFulfillmentCommandPort>>,
+    Option<Arc<SettlementFulfillmentService>>,
     Option<Arc<dyn DeliveryWorkStore>>,
     Option<Arc<dyn DeliveryTransport>>,
     Option<Arc<dyn SettlementFulfillmentEvidenceReader>>,

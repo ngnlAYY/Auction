@@ -270,8 +270,3 @@ pub struct AssetReconciliationOutcome {
     pub custody: CustodyReconciliationReport,
     pub solvency: SolvencyReport,
 }
-
-/// Worker 周期入口；只追加报告事实，不改变竞价、结算、余额或装备。
-pub trait AssetReconciliationPort: Send + Sync {
-    fn reconcile(&self, now: Timestamp) -> ApplicationFuture<'_, AssetReconciliationOutcome>;
-}

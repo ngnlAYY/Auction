@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError, SafeErrorKind};
 use auction_application::core::{ApplicationError, RepositoryError};
-use auction_application::reconciliation::AssetReconciliationPort;
+use auction_application::reconciliation::AssetReconciliationService;
 use auction_time::{TimeDelta, Timestamp};
 
 use crate::worker::diagnostics;
@@ -27,7 +27,7 @@ pub const ASSET_RECONCILIATION_TIMEOUT: std::time::Duration = std::time::Duratio
 ///
 /// `next_run_at` 在开始外部读取前推进，避免上一轮较慢时并发堆积多个对账。
 pub struct AssetReconciliationRuntime {
-    reconciler: Arc<dyn AssetReconciliationPort>,
+    reconciler: Arc<AssetReconciliationService>,
     interval: std::time::Duration,
     timeout: std::time::Duration,
     next_run_at: Mutex<Option<Timestamp>>,
@@ -36,7 +36,7 @@ pub struct AssetReconciliationRuntime {
 impl AssetReconciliationRuntime {
     /// 建立带固定周期与单轮预算的运行时。
     pub fn new(
-        reconciler: Arc<dyn AssetReconciliationPort>,
+        reconciler: Arc<AssetReconciliationService>,
         interval: std::time::Duration,
         timeout: std::time::Duration,
     ) -> Result<Self, &'static str> {

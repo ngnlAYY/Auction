@@ -4,14 +4,14 @@ use std::sync::{Arc, Mutex};
 
 use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
 use auction_application::core::{ApplicationError, RepositoryError};
-use auction_application::recovery::RecoveryHealthRefreshPort;
+use auction_application::recovery::RecoveryHealthService;
 use auction_time::{TimeDelta, Timestamp};
 
 use crate::worker::diagnostics;
 
 /// 按独立周期触发 recovery health 刷新的 Worker 运行时；同一时刻只允许一次远端读取。
 pub struct RecoveryHealthRuntime {
-    refresher: Arc<dyn RecoveryHealthRefreshPort>,
+    refresher: Arc<RecoveryHealthService>,
     refresh_interval: std::time::Duration,
     state: Mutex<RefreshState>,
 }
@@ -34,7 +34,7 @@ impl Drop for RefreshInFlight<'_> {
 impl RecoveryHealthRuntime {
     /// 建立带有界刷新周期的 health 运行时。
     pub fn new(
-        refresher: Arc<dyn RecoveryHealthRefreshPort>,
+        refresher: Arc<RecoveryHealthService>,
         refresh_interval: std::time::Duration,
     ) -> Result<Self, &'static str> {
         if refresh_interval.is_zero() {

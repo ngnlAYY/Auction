@@ -431,34 +431,3 @@ pub trait SettlementFulfillmentStore: Send + Sync {
         failure_code: String,
     ) -> ApplicationFuture<'_, ()>;
 }
-
-/// 结算履约用例端口；Worker 只负责调度，不自己拼接或写入 delivery payload。
-pub trait SettlementFulfillmentCommandPort: Send + Sync {
-    /// 准备下一阶段：外部履约返回 delivery 准备结果，已由内部证明满足的义务返回无 delivery 结果。
-    fn prepare_next(
-        &self,
-        claim: SettlementFulfillmentClaim,
-        prepared_at: Timestamp,
-        retry_delay: Duration,
-    ) -> ApplicationFuture<'_, crate::ports::settlement::SettlementFulfillmentPreparationOutcome>;
-
-    fn activate(
-        &self,
-        claim: SettlementFulfillmentClaim,
-        activated_at: Timestamp,
-        retry_delay: Duration,
-    ) -> ApplicationFuture<
-        '_,
-        SettlementFulfillmentPhaseResult<SettlementFulfillmentActivationResult>,
-    >;
-
-    /// 读取发送回执并收口证据。`retry_at` 是调度器按配置基础间隔给出的最早重试点：
-    /// 证据未观察的延期会按履约年龄指数退避（上限 10 分钟，付款截止前后回到基础间隔），
-    /// 依赖与身份错误仍按该基础间隔重试；COD/货款等待继续沿用共享追踪窗口的对齐时刻。
-    fn reconcile(
-        &self,
-        claim: SettlementFulfillmentClaim,
-        observed_at: Timestamp,
-        retry_at: Timestamp,
-    ) -> ApplicationFuture<'_, SettlementFulfillmentReconcileResult>;
-}

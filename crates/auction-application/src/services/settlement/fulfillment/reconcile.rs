@@ -25,6 +25,9 @@ use crate::ports::settlement::{
 use crate::services::settlement::SettlementFulfillmentService;
 
 impl SettlementFulfillmentService {
+    /// 读取发送回执并收口证据。`retry_at` 是调度器按配置基础间隔给出的最早重试点：
+    /// 证据未观察的延期会按履约年龄指数退避（上限 10 分钟，付款截止前后回到基础间隔），
+    /// 依赖与身份错误仍按该基础间隔重试；COD/货款等待继续沿用共享追踪窗口的对齐时刻。
     #[tracing::instrument(
         skip_all,
         fields(
@@ -32,7 +35,7 @@ impl SettlementFulfillmentService {
             delivery_id = ?claim.delivery_id,
         )
     )]
-    pub(super) async fn reconcile_now(
+    pub async fn reconcile_now(
         &self,
         claim: SettlementFulfillmentClaim,
         observed_at: Timestamp,

@@ -8,10 +8,10 @@ use auction_application::core::diagnostics::{
 use auction_application::core::{ApplicationError, Clock};
 use auction_application::settlement::{
     SettleAuctionCommand, SettlementCommandPort, SettlementFulfillmentClaim,
-    SettlementFulfillmentCommandPort, SettlementFulfillmentPhaseResult,
-    SettlementFulfillmentPreparationOutcome, SettlementFulfillmentReconcileStatus,
-    SettlementFulfillmentState, SettlementFulfillmentStore, SettlementTransactionError,
-    SettlementWorkClaim, SettlementWorkStore,
+    SettlementFulfillmentPhaseResult, SettlementFulfillmentPreparationOutcome,
+    SettlementFulfillmentReconcileStatus, SettlementFulfillmentService, SettlementFulfillmentState,
+    SettlementFulfillmentStore, SettlementTransactionError, SettlementWorkClaim,
+    SettlementWorkStore,
 };
 use auction_observability::{WorkerLoop, WorkerRecorder, WorkerResult, WorkerRetryKind};
 use auction_time::{TimeDelta, Timestamp};
@@ -29,7 +29,7 @@ const MAXIMUM_FULFILLMENT_PHASE_ADVANCES: usize = 4;
 )]
 pub(crate) async fn process_fulfillment_claim<C>(
     fulfillment_store: Arc<dyn SettlementFulfillmentStore>,
-    fulfillment_commands: Arc<dyn SettlementFulfillmentCommandPort>,
+    fulfillment_commands: Arc<SettlementFulfillmentService>,
     clock: Arc<C>,
     metrics: Arc<dyn WorkerRecorder>,
     retry_delay: TimeDelta,
@@ -56,7 +56,7 @@ where
                     claim.clone(),
                     bounded_fulfillment(
                         deadline,
-                        fulfillment_commands.prepare_next(claim, clock.now(), retry_delay),
+                        fulfillment_commands.prepare_classified(claim, clock.now(), retry_delay),
                     ),
                 )
                 .await
@@ -136,7 +136,7 @@ where
                     claim.clone(),
                     bounded_fulfillment(
                         deadline,
-                        fulfillment_commands.activate(claim, now, retry_delay),
+                        fulfillment_commands.activate_now(claim, now, retry_delay),
                     ),
                 )
                 .await
@@ -211,7 +211,7 @@ where
                     claim.clone(),
                     bounded_fulfillment(
                         deadline,
-                        fulfillment_commands.reconcile(claim, observed_at, retry_at),
+                        fulfillment_commands.reconcile_now(claim, observed_at, retry_at),
                     ),
                 )
                 .await
