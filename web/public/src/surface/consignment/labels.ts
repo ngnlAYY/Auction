@@ -1,7 +1,6 @@
 // 将寄售契约的安全取值映射到本站译文键。
 
 import type {
-  ListingDisposition,
   ListingMode,
   LookupReason,
   StoredCommandCode,
@@ -89,15 +88,6 @@ const LOOKUP_REASON_KEYS = {
   source_rate_limited: "consignment-source-rate-limited",
 } satisfies Record<LookupReason, string>;
 
-// 合同未定义登记、改价、未变化的独立回执文案，写成功后重读。拒绝按错误码提示。
-const DISPOSITION_KEYS = {
-  registered: null,
-  repriced: null,
-  unchanged: null,
-  closed: "consignment-closed",
-  rejected: null,
-} satisfies Record<ListingDisposition, string | null>;
-
 // 契约闭集只含已落账结果。即时 HTTP 拒绝按 `docs/contracts/routes.md` 逐项列出。
 // 新增 HTTP 错误码时要同步这张表。
 const WRITE_ERROR_KEYS = {
@@ -150,11 +140,6 @@ export function listingReasonKey(reason: ListingReasonV2): string {
 /** 解析进度或解析失败视图中最近一次暂时失败的译文键。 */
 export function listingLookupReasonKey(reason: LookupReason): string {
   return LOOKUP_REASON_KEYS[reason];
-}
-
-/** 回执处置有独立文案时返回译文键。 */
-export function listingDispositionKey(disposition: ListingDisposition): string | null {
-  return DISPOSITION_KEYS[disposition];
 }
 
 /** 已知写入错误的专用译文键；返回 null 时沿用调用方的通用提示。 */
