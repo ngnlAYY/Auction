@@ -24,10 +24,10 @@ import {
 } from "../index";
 import type { createPublicShellSession } from "../shell/session";
 import { ALICE, BOB } from "../shell/session-fixture";
+import { detail } from "./order-fixture.test";
 import {
   controlEvent,
   DOMText,
-  detail,
   LISTING_A,
   LISTINGS_PATH,
   type RequestRecord,

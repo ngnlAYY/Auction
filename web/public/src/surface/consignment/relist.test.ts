@@ -6,6 +6,7 @@ import { createComponent } from "solid-js";
 import { COMMAND_NOT_SENT } from "../../api/commands";
 import { relistConsignmentListing, relistRejected } from "../../api/consignment-relist";
 
+import { detail } from "./order-fixture.test";
 import {
   ALICE,
   DETAIL,
@@ -17,7 +18,6 @@ import {
 } from "./private-fixture.test";
 import {
   controlEvent,
-  detail,
   failure,
   fakeFetch,
   LISTING_A,

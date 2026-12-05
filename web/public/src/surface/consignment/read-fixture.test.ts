@@ -1,11 +1,7 @@
 // 公开寄售的离线响应、响应式挂载、可控时钟和浏览器事件替身。
 
 import { spyOn } from "bun:test";
-import type {
-  ConsignmentStatus,
-  EquipmentView,
-  ListingSummary,
-} from "@auction/contracts/dto/public/consignment/catalog";
+import type { ConsignmentStatus } from "@auction/contracts/dto/public/consignment/catalog";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { ok } from "@auction/web-shared/result";
 import { createRouter, RouterContext } from "@auction/web-shared/router";
@@ -36,55 +32,6 @@ export function status(enabled: boolean, ready = enabled): ConsignmentStatus {
     max_price: 1_000_000_000,
     accepts_mail: false,
     purchasable: false,
-  };
-}
-
-export function summary(listingId = LISTING_A): ListingSummary {
-  const direct = listingId === LISTING_A;
-  return {
-    listing_id: listingId,
-    version: 2,
-    mode: direct ? "direct" : "consigned",
-    state: direct ? "displayed" : "awaiting_deposit",
-    world_id: direct ? "main" : "isekai",
-    external_equipment_id: direct ? "42" : "43",
-    name: direct ? "Fake Oak Staff" : "Fake Iron Shield",
-    category: direct ? "Staff" : "Shield",
-    level: direct ? { kind: "assigned", value: 42 } : { kind: "unassigned" },
-    price: direct ? 1234 : 9999,
-    seller_name: direct ? "Fake Seller" : "Fake Trader",
-    seller_verified: true,
-    updated_at: TIME,
-    expires_at: TIME,
-    purchasable: false,
-  };
-}
-
-export function detail(listingId = LISTING_A): {
-  summary: ListingSummary;
-  equipment: EquipmentView;
-} {
-  const listing = summary(listingId);
-  return {
-    summary: listing,
-    equipment: {
-      name: listing.name,
-      alt_name: "Fake alternative name",
-      category: listing.category,
-      level: listing.level,
-      tradeable: true,
-      source: "hvdata-equip-v1",
-      observed_at: TIME,
-      stat_groups: [
-        {
-          name: "Fake offense",
-          stats: [
-            { name: "Accuracy", value: 3.5, base: null },
-            { name: "Damage", value: -2.25, base: 0 },
-          ],
-        },
-      ],
-    },
   };
 }
 
@@ -144,15 +91,6 @@ export async function withStringifyFailure<T>(run: () => Promise<T>): Promise<T>
   } finally {
     stringify.mockRestore();
   }
-}
-
-export function pageResponse(url: URL, items: ListingSummary[], total = items.length): Response {
-  return response({
-    items,
-    total,
-    page: Number(url.searchParams.get("page")),
-    page_size: Number(url.searchParams.get("page_size")),
-  });
 }
 
 // 首个用例要等 RouteOutlet 的懒加载页缓存和 createTaskResource 的微任务启动，

@@ -6,21 +6,33 @@ import type {
 } from "@auction/contracts/dto/public/consignment/listing-v2";
 import type { OrderV2 } from "@auction/contracts/dto/public/consignment/order-v2";
 
-import { detail as detailV1, LISTING_A, response, summary as summaryV1 } from "./read-fixture.test";
+import { LISTING_A, response } from "./read-fixture.test";
 
 export const LISTINGS_PATH = "/api/v2/consignment/listings";
 export const ORDERS_PATH = "/api/v2/me/consignment/orders";
 export const CONTRACT_A = "00000000-0000-4000-8000-000000000501";
 export const COMMAND_A = "00000000-0000-4000-8000-000000000510";
+const TIME = "2026-11-20T00:00:00Z";
 
-/** v2 公开摘要；`available` 且可购买时带 purchase 动作。 */
+/** v2 公开摘要：LISTING_A 是非寄售展示件，其余是待寄寄售件；`available` 且可购买时带 purchase 动作。 */
 export function summary(listingId = LISTING_A, purchasable = false): ListingSummaryV2 {
-  const base = summaryV1(listingId);
+  const direct = listingId === LISTING_A;
   return {
-    ...base,
+    listing_id: listingId,
+    version: 2,
     // 只有寄售件才有代管态；可购买的一定是在售的寄售件。
-    mode: purchasable ? "consigned" : base.mode,
-    state: purchasable ? "available" : base.state,
+    mode: purchasable || !direct ? "consigned" : "direct",
+    state: purchasable ? "available" : direct ? "displayed" : "awaiting_deposit",
+    world_id: direct ? "main" : "isekai",
+    external_equipment_id: direct ? "42" : "43",
+    name: direct ? "Fake Oak Staff" : "Fake Iron Shield",
+    category: direct ? "Staff" : "Shield",
+    level: direct ? { kind: "assigned", value: 42 } : { kind: "unassigned" },
+    price: direct ? 1234 : 9999,
+    seller_name: direct ? "Fake Seller" : "Fake Trader",
+    seller_verified: true,
+    updated_at: TIME,
+    expires_at: TIME,
     generation: purchasable ? 1 : null,
     effective_reason: null,
     allowed_actions: purchasable ? ["purchase"] : [],
@@ -28,9 +40,30 @@ export function summary(listingId = LISTING_A, purchasable = false): ListingSumm
   };
 }
 
-/** v2 公开详情，装备快照沿用 v1 夹具。 */
+/** v2 公开详情：摘要与同一件的安全装备快照。 */
 export function detail(listingId = LISTING_A, purchasable = false): ListingDetailV2 {
-  return { summary: summary(listingId, purchasable), equipment: detailV1(listingId).equipment };
+  const listing = summary(listingId, purchasable);
+  return {
+    summary: listing,
+    equipment: {
+      name: listing.name,
+      alt_name: "Fake alternative name",
+      category: listing.category,
+      level: listing.level,
+      tradeable: true,
+      source: "hvdata-equip-v1",
+      observed_at: TIME,
+      stat_groups: [
+        {
+          name: "Fake offense",
+          stats: [
+            { name: "Accuracy", value: 3.5, base: null },
+            { name: "Damage", value: -2.25, base: 0 },
+          ],
+        },
+      ],
+    },
+  };
 }
 
 /** 回显请求页码与页长的 v2 目录页响应。 */

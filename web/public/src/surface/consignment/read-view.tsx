@@ -2,11 +2,11 @@
 
 import "../../../assets/consignment.css";
 
+import type { EquipmentLevel } from "@auction/contracts/dto/public/consignment/catalog";
 import type {
-  EquipmentLevel,
-  ListingSummary,
-} from "@auction/contracts/dto/public/consignment/catalog";
-import type { PublicListingStateV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
+  ListingSummaryV2,
+  PublicListingStateV2,
+} from "@auction/contracts/dto/public/consignment/listing-v2";
 import { unreachable } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
@@ -112,7 +112,7 @@ export function consignmentLevelLabel(level: EquipmentLevel): string {
 
 /** 卖家名一栏；卡片、公开详情与购买确认共用同一标注。 */
 export function SellerName(props: {
-  readonly listing: Pick<ListingSummary, "seller_name" | "seller_verified">;
+  readonly listing: Pick<ListingSummaryV2, "seller_name" | "seller_verified">;
 }): JSX.Element {
   return (
     <dd>
@@ -129,7 +129,7 @@ export function SellerName(props: {
 /** 卡片与公开详情共用的挂单事实，仅接受公开投影。 */
 export function ListingFacts(props: {
   readonly listing: Pick<
-    ListingSummary,
+    ListingSummaryV2,
     "price" | "seller_name" | "seller_verified" | "world_id" | "mode"
   >;
 }): JSX.Element {
@@ -157,7 +157,7 @@ export function ListingFacts(props: {
 
 /** 待寄只展示尚未代管的提示，游戏内联系说明只用于非寄售。 */
 export function ModeNotice(props: {
-  readonly listing: Pick<ListingSummary, "mode"> & { readonly state: PublicListingStateV2 };
+  readonly listing: Pick<ListingSummaryV2, "mode" | "state">;
 }): JSX.Element {
   // 已代管在售的寄售件不再是“等待寄来”，不显示待寄提示。
   return (
