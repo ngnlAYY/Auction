@@ -379,16 +379,5 @@ export function publicConnectionState(
   if (!authenticated) {
     return "manual";
   }
-  switch (liveState) {
-    case "connecting":
-      return "connecting";
-    case "degraded":
-      return "degraded";
-    case "live":
-      return "live";
-    case "manual":
-      return "manual";
-    default:
-      return unreachable(liveState);
-  }
+  return liveState;
 }

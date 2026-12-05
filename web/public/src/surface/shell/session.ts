@@ -251,26 +251,20 @@ export function createPublicShellSession(refreshGeneration: Cell<number>) {
   };
 }
 
+/** 路由身份令牌，只用于检测路由身份变化：只含路由名与路径字段，普通路由的查询变化不应
+ * 抢占主内容焦点。 */
 export function routeFocusToken(route: RouteMatch): string {
   if (route.kind === "not-found") {
-    return `NotFound { segments: [${route.segments.map(rustDebugString).join(", ")}] }`;
+    return JSON.stringify(["NotFound", route.segments]);
   }
-  // 路由串只包含路由名与路径字段；普通路由的查询变化不应抢占主内容焦点。
   switch (route.name) {
     case "LotDetail":
-      return `LotDetail { lot_code: ${rustDebugString(route.params.lot_code ?? "")} }`;
-    case "Login": {
-      const returnTo = route.query.return_to;
-      return `Login { return_to: ${returnTo === undefined ? "None" : `Some(${rustDebugString(returnTo)})`} }`;
-    }
+      return JSON.stringify([route.name, route.params.lot_code ?? ""]);
+    case "Login":
+      return JSON.stringify([route.name, route.query.return_to ?? null]);
     default:
       return route.name;
   }
-}
-
-/** Rust `Debug` 的字符串引号与转义足够覆盖路由字段；令牌只用于检测路由身份变化。 */
-function rustDebugString(value: string): string {
-  return JSON.stringify(value);
 }
 
 /** 依据上次确认的有效截止区分自然到期。 */

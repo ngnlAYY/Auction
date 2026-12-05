@@ -6,7 +6,7 @@ import { ok } from "@auction/web-shared/result";
 import { decodeLotDetail } from "../../../api/decoder/lot";
 import { LOT_ID, lotDetailReceipt } from "../../commands/competition-fixture.test";
 
-const { statValueLabel, formatOneDecimal, statRows } = await import("./stat-format");
+const { statValueLabel, statRows } = await import("./stat-format");
 
 test("stat_values_carry_base_and_roll_percent_in_parentheses：属性值在括号里带基础值与 roll 百分比", () => {
   expect(statValueLabel("+109.1", 195.0, 97.5)).toBe("+109.1(195/97.5%)");
@@ -47,5 +47,5 @@ test.each([
   }
   const equipment = detail.value.lot.equipment;
   expect(statRows(equipment.stats)).toEqual([{ name: "Test", value: `+1(169.99/${roll}%)` }]);
-  expect(formatOneDecimal(equipment.avg_roll ?? 1)).toBe(average);
+  expect((equipment.avg_roll ?? 1).toFixed(1)).toBe(average);
 });

@@ -11,7 +11,7 @@ import { commandNotSent } from "../../api/commands";
 import { usePreferenceReload } from "../account/preference-reload";
 import { PublicCommandOwnerContext, PublicSessionResourceContext } from "../index";
 import { useContentLoading } from "../loading";
-import { durationUnitFromValue, durationUnitMaximum, durationUnitValue } from "./duration";
+import { durationUnitFromValue, durationUnitMaximum } from "./duration";
 import {
   type CurrentSessionExpiry,
   type PreferenceOwner,
@@ -81,7 +81,7 @@ export function SessionPreference(props: SessionPreferenceProps): JSX.Element {
   const permanent = () => ready() && state().draft.permanent;
   const custom = () => ready() && !state().draft.permanent;
   const amount = () => state().draft.amount;
-  const unit = () => durationUnitValue(state().draft.unit);
+  const unit = () => state().draft.unit;
   const maximum = () => durationUnitMaximum(state().draft.unit);
   const validationError = () => {
     const snapshot = state();

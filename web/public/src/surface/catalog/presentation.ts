@@ -108,20 +108,11 @@ export function lotStatusLabel(status: string): string {
   }
 }
 
+const LOT_STATUS_CLASSES: ReadonlySet<string> = new Set(["pending", "live", "sold", "unsold"]);
+
 /** 拍品状态对应的 CSS 修饰后缀；未知状态归入 `unknown`。 */
 export function lotStatusClass(status: string): string {
-  switch (status) {
-    case "pending":
-      return "pending";
-    case "live":
-      return "live";
-    case "sold":
-      return "sold";
-    case "unsold":
-      return "unsold";
-    default:
-      return "unknown";
-  }
+  return LOT_STATUS_CLASSES.has(status) ? status : "unknown";
 }
 
 /** 场次状态文案；未知状态原样显示。 */
@@ -150,28 +141,20 @@ export function auctionStatusLabel(status: string): string {
   }
 }
 
-/** 场次状态对应的 CSS 修饰后缀；未知状态归入 `unknown`。 */
+const AUCTION_STATUS_CLASSES: ReadonlySet<string> = new Set([
+  "draft",
+  "live",
+  "preview",
+  "final",
+  "settling",
+  "cancelled",
+  "sold",
+  "settled",
+]);
+
+/** 场次状态对应的 CSS 修饰后缀；未知状态（含 `archived`）归入 `unknown`。 */
 export function auctionStatusClass(status: string): string {
-  switch (status) {
-    case "draft":
-      return "draft";
-    case "live":
-      return "live";
-    case "preview":
-      return "preview";
-    case "final":
-      return "final";
-    case "settling":
-      return "settling";
-    case "cancelled":
-      return "cancelled";
-    case "sold":
-      return "sold";
-    case "settled":
-      return "settled";
-    default:
-      return "unknown";
-  }
+  return AUCTION_STATUS_CLASSES.has(status) ? status : "unknown";
 }
 
 /** 历史目录的场次状态文案：live/final/settled 使用历史措辞，其余沿用普通场次文案。 */
@@ -272,7 +255,7 @@ export function parseCreditAmount(input: string): number | null {
   ) {
     return null;
   }
-  // 用 BigInt 复现源码的 checked i64 运算与最终上限判断；任一超出范围的分支都失败关闭。
+  // 用 BigInt 做 checked i64 运算与最终上限判断；任一超出范围的分支都失败关闭。
   const wholeValue = BigInt(whole);
   const fractionalCredits =
     fraction === null ? 0n : BigInt(fraction) * (BigInt(scale) / 10n ** BigInt(fraction.length));

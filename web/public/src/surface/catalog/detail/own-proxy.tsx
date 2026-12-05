@@ -25,22 +25,17 @@ export function ownProxy(bid: CatalogDetailBid): OwnedProxy | null {
   return result.value;
 }
 
+const PROXY_STATUS_CLASSES: ReadonlySet<string> = new Set([
+  "active",
+  "exhausted",
+  "frozen",
+  "closed",
+]);
+
 /** 代理状态对应公开样式的修饰名；未知状态保留可见状态文本并落到 `unknown`。 */
 function proxyStatusClass(status: string): string {
-  switch (status) {
-    case "active":
-      return "active";
-    case "final_fast":
-      return "final-fast";
-    case "exhausted":
-      return "exhausted";
-    case "frozen":
-      return "frozen";
-    case "closed":
-      return "closed";
-    default:
-      return "unknown";
-  }
+  if (status === "final_fast") return "final-fast";
+  return PROXY_STATUS_CLASSES.has(status) ? status : "unknown";
 }
 
 /** “我的代理出价”分区；样式沿用抽屉的事实网格与分区标题。 */

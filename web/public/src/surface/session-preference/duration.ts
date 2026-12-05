@@ -18,29 +18,7 @@ const U128_MAX = (1n << 128n) - 1n;
 const I64_MAX = 9_223_372_036_854_775_807n;
 
 export function durationUnitFromValue(value: string): DurationUnit | null {
-  switch (value) {
-    case "minutes":
-      return "minutes";
-    case "hours":
-      return "hours";
-    case "days":
-      return "days";
-    default:
-      return null;
-  }
-}
-
-export function durationUnitValue(unit: DurationUnit): string {
-  switch (unit) {
-    case "minutes":
-      return "minutes";
-    case "hours":
-      return "hours";
-    case "days":
-      return "days";
-    default:
-      return unreachable(unit);
-  }
+  return value === "minutes" || value === "hours" || value === "days" ? value : null;
 }
 
 export function durationUnitMaximum(unit: DurationUnit): string {

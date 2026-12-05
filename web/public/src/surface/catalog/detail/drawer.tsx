@@ -35,7 +35,7 @@ import { CatalogDetailDialogContext } from ".";
 import { DetailBidHistoryDialog, DetailLatestBids } from "./bid-history";
 import { DetailOwnProxy, ownProxy } from "./own-proxy";
 import { DetailPriceHistoryDialog } from "./price-history";
-import { formatOneDecimal, statRows } from "./stat-format";
+import { statRows } from "./stat-format";
 
 /** 属性默认展示的条数；超过时提供“显示全部（N）”。 */
 const COLLAPSED_STATS = 6;
@@ -108,7 +108,7 @@ export function CatalogDetailDrawer(props: {
   const primary = createValueMemo(() => row().primaryAttributeInitials ?? t("value-empty"));
   const avgRoll = createValueMemo(() => {
     const value = row().avgRoll;
-    return value == null ? null : `${formatOneDecimal(value)}%`;
+    return value == null ? null : `${value.toFixed(1)}%`;
   });
   const level = createValueMemo(() => {
     const value = row().level;

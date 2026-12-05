@@ -38,7 +38,6 @@ import { adminApiErrorMessage } from "../presentation";
 import { FieldLiveRegion, useFieldAnnouncer } from "./field-announcement";
 import {
   displayTimestamp,
-  formatOneDecimal,
   formatTimestamp,
   incrementUint64,
   PAUSE_HOURS,
@@ -253,7 +252,7 @@ export function RuntimeSwitchCard(): JSX.Element {
             const pauseInfo = () => pauseState(data());
             const ageLabel = (): string => {
               const age = data().admin_last_success_age_seconds;
-              return age === null ? t("admin-switches-unconfirmed") : `${formatOneDecimal(age)} s`;
+              return age === null ? t("admin-switches-unconfirmed") : `${age.toFixed(1)} s`;
             };
             const stale = (): boolean => {
               const age = data().admin_last_success_age_seconds;

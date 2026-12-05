@@ -54,34 +54,5 @@ function TableColumn(props: { style: string }): JSX.Element {
 }
 
 function formatTableColumnPercent(width: number, total: number): string {
-  return formatFixedSix((width * 100) / total);
-}
-
-// Rust 的 `{:.6}` 按精确十进制值舍入，恰好半位时取偶数；`toFixed` 在半位时远离零，
-// 会在 0.0078125 一类列宽上产生不同的 HTML。
-function formatFixedSix(value: number): string {
-  const negative = value < 0;
-  const magnitude = Math.abs(value);
-  const view = new DataView(new ArrayBuffer(8));
-  view.setFloat64(0, magnitude, false);
-  const bits = view.getBigUint64(0, false);
-  const exponentBits = Number((bits >> 52n) & 0x7ffn);
-  const fraction = bits & 0xfffffffffffffn;
-  const significand = exponentBits === 0 ? fraction : (1n << 52n) | fraction;
-  const exponent = exponentBits === 0 ? -1074 : exponentBits - 1023 - 52;
-  let numerator = significand * 1_000_000n;
-  let denominator = 1n;
-  if (exponent >= 0) {
-    numerator <<= BigInt(exponent);
-  } else {
-    denominator <<= BigInt(-exponent);
-  }
-  let rounded = numerator / denominator;
-  const remainder = numerator % denominator;
-  const doubledRemainder = remainder * 2n;
-  if (doubledRemainder > denominator || (doubledRemainder === denominator && rounded % 2n === 1n)) {
-    rounded += 1n;
-  }
-  const digits = rounded.toString().padStart(7, "0");
-  return `${negative ? "-" : ""}${digits.slice(0, -6)}.${digits.slice(-6)}`;
+  return ((width * 100) / total).toFixed(6);
 }

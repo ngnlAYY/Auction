@@ -11,7 +11,6 @@ import { Match, Show, Switch } from "solid-js";
 import type { CatalogRow } from "../../api/model";
 import { useCatalogHiddenColumns } from "./columns/visibility";
 import { CatalogViewButton, useCatalogDetailEntry } from "./detail/entry";
-import { formatOneDecimal } from "./detail/stat-format";
 import { equipmentGroupLabel, lotStatusClass, lotStatusLabel } from "./presentation";
 
 /** 把一页竞价记录展开成展示行：代理对代理竞争中落败的授权按一次代理出价（金额为其上限）
@@ -217,7 +216,7 @@ export function CatalogEquipmentCells(props: { readonly row: CatalogRow }): JSX.
   );
   const primary = createValueMemo(() => props.row.primaryAttributeInitials ?? t("value-empty"));
   const averageRoll = createValueMemo(() =>
-    props.row.avgRoll === null ? null : `${formatOneDecimal(props.row.avgRoll)}%`,
+    props.row.avgRoll === null ? null : `${props.row.avgRoll.toFixed(1)}%`,
   );
   return (
     <>
