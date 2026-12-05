@@ -132,7 +132,7 @@ interface ParsedRawJsonNode {
   readonly next: number;
 }
 
-// 响应已经通过严格 JSON 解析；这里只按源码位置切出装备属性子树，不改写任何词法。
+// 响应已经通过严格 JSON 解析；这里只按原文位置切出装备属性子树，不改写任何词法。
 const JSON_NUMBER = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/uy;
 
 function parseRawJsonNode(text: string, start: number): ParsedRawJsonNode | null {

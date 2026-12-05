@@ -186,7 +186,7 @@ export function useBidRefresh<T>(
   auctionId?: () => string | null,
 ): void {
   const refresh = useContext(PublicBidRefreshContext);
-  // 与源码的 use_reactive 一样按值去重；关闭后必须立即退订，不再随每次竞价执行空刷新。
+  // 按值去重；关闭后必须立即退订，不再随每次竞价执行空刷新。
   const enabledValue = createValueMemo(enabled);
   const selectedAuction = createValueMemo(() => auctionId?.() ?? null);
   const consumedGlobal = createCell(refresh.revision.peek());

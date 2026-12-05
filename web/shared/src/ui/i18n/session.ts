@@ -219,7 +219,7 @@ export function createLocaleSession(
     const target = parseSupported(code) ?? catalog.defaultLocale;
     if (target === state.peek().current) {
       state.update((previous) => ({ ...previous, pendingLocale: null, ready: true, error: null }));
-      // 沿用源码：即使传入非法 code，当前已是回退目标时仍原样保存选择值。
+      // 即使传入非法 code，当前已是回退目标时仍原样保存选择值。
       try {
         setItem(LANGUAGE_STORAGE_KEY, code);
       } catch {

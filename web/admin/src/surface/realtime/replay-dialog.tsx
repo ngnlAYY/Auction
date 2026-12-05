@@ -65,7 +65,7 @@ export function RealtimeReplayDialog(props: RealtimeReplayDialogProps): JSX.Elem
       props.replayInvalid.set(true);
       return;
     }
-    // 与 Rust 一样在登记命令前完成草稿校验：准备函数覆盖 serde_json 的解析边界
+    // 在登记命令前完成草稿校验：准备函数覆盖 serde_json 的解析边界
     // （127 层容器、重复键、无法原样往返的数字）与正文冻结。失败时保留对话框与草稿，
     // 不登记命令、不发请求；成功时再由新的准备函数为实际 command_id 生成正文。
     if (!prepareRealtimeReplay(schema, payload)(PREPARATION_PROBE_COMMAND_ID).ok) {

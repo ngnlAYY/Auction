@@ -80,8 +80,7 @@ export interface SettlementReturnFilters {
 /** 世界筛选闭集。 */
 const RETURN_WORLDS: readonly string[] = ["main", "isekai"];
 
-/** Rust 的 `Uuid::nil`；命令宿主只会生成 v4 UUID，发送前还要校验完整 UUID 词法，nil 单独
- * 拒绝以照搬源码。 */
+/** Rust 的 `Uuid::nil`；命令宿主只会生成 v4 UUID，发送前还要校验完整 UUID 词法，nil 单独拒绝。 */
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 
 /** 列表的具型整数字段与分页都由 serde 的整数 visitor 解析；解析完整响应原文时拒绝重复键，

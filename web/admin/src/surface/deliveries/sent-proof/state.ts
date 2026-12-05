@@ -38,7 +38,7 @@ export interface SentProofDraft {
   readonly reason: string;
 }
 
-/** 由证据生成草稿；缺失的可选字段按源码的空值初始化。 */
+/** 由证据生成草稿；缺失的可选字段按空值初始化。 */
 export function sentProofDraftForEvidence(evidence: DeliveryEvidence | null): SentProofDraft {
   const sentAt = evidence === null ? null : evidence.sent_at;
   return {
@@ -186,7 +186,7 @@ export type SentProofPreviewError =
 
 /** 点选、编辑或详情更新都使正在进行的预览和相关勾选失效。 */
 export interface SentProofReview {
-  /** 保留源码的 `u64` 计数；只用于拒绝迟到回执。 */
+  /** `u64` 计数；只用于拒绝迟到回执。 */
   readonly revision: bigint;
   readonly pending: boolean;
   readonly outcome: Result<ReviewedSentProof, SentProofPreviewError> | null;

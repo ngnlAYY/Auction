@@ -123,7 +123,7 @@ export function historyMedianAmount(stats: PublicPriceHistoryStatsResponse): str
   return parsed === null ? formatCreditAmount(stats.median) : formatCreditAmountExact(parsed);
 }
 
-/** 解析 Rust `i64::from_str` 的十进制语法；保留完整范围，展示时再按源码算法格式化。 */
+/** 解析 Rust `i64::from_str` 的十进制语法；保留完整范围，展示时再按缩放规则格式化。 */
 function parseI64BigInt(value: string): bigint | null {
   let index = 0;
   let negative = false;
@@ -172,7 +172,7 @@ function formatCreditAmountFullExact(amount: bigint): string {
   return `${amount < 0n ? "-" : ""}${formatThousandsExact(absolute)}`;
 }
 
-/** 按源码的三位小数规则格式化缩放金额。 */
+/** 按三位小数规则格式化缩放金额。 */
 function formatScaledAmountExact(
   sign: string,
   amount: bigint,

@@ -16,7 +16,7 @@ export interface MailPollingProgressProps {
 /** 邮件的已完成游标、当前处理目标与最近失败；未加载诊断时只显示占位文案。 */
 export function MailPollingProgress(props: MailPollingProgressProps): JSX.Element {
   const diagnostics = createValueMemo(() => props.diagnostics);
-  // `available` 才展示游标值；空串是合法回显（缺少 MID 时源码用 `unwrap_or_default`）。
+  // `available` 才展示游标值；缺少 MID 时显示空串。
   const cursorCode = createValueMemo((): string | null => {
     const current = diagnostics();
     return current !== null && current.cursor_status === "available"
@@ -134,7 +134,7 @@ export function MailPollingProgress(props: MailPollingProgressProps): JSX.Elemen
   );
 }
 
-/** 入站阶段说明；未知阶段按「暂不可用」展示，与源码的兜底分支一致。 */
+/** 入站阶段说明；未知阶段按「暂不可用」展示。 */
 function stageLabel(stage: string): string {
   switch (stage) {
     case "fetching":

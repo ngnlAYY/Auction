@@ -229,7 +229,7 @@ function forumContentDetails(thread: PublicForumResponse): JSX.Element {
           <p class="admin-forum-content__note">{t("admin-forum-body-note")}</p>
           <details class="admin-forum-content__body">
             <summary>{t("admin-forum-body-summary")}</summary>
-            {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: 源码在可聚焦的 pre 上保留 aria-label，不能改 DOM 结构。 */}
+            {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: 可聚焦的 pre 保留 aria-label；改 DOM 结构会影响预览区布局。 */}
             <pre tabindex="0" aria-label={t("admin-forum-body-summary")}>
               <code>{published.body}</code>
             </pre>

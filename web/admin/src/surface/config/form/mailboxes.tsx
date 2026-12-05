@@ -36,7 +36,7 @@ export function MailboxesSection(props: {
           {mailboxCountError()}
         </p>
       </Show>
-      {/* biome-ignore lint/a11y/useSemanticElements: 源码使用带 role="group" 的 div，改 fieldset 会改变 DOM 结构。 */}
+      {/* biome-ignore lint/a11y/useSemanticElements: 保留带 role="group" 的 div；改成 fieldset 会改变布局与样式选择器。 */}
       <div
         class="admin-runtime-mailboxes"
         id={fieldId("dashboard_mailboxes")}

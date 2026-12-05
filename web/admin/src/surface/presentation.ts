@@ -235,7 +235,7 @@ export function useUnloadWarning(dirty: Accessor<boolean>): void {
     }
   };
   onCleanup(clearWarning);
-  // 源码接收的是按值去重的 `Memo<bool>`；等值通知不重建监听。
+  // 输入按值去重；等值通知不重建监听。
   const dirtyValue = createValueMemo(dirty);
   createEffect(dirtyValue, (isDirty) => {
     if (!isDirty) {
@@ -267,7 +267,7 @@ export function useUnloadWarning(dirty: Accessor<boolean>): void {
     try {
       currentWindow.addEventListener("beforeunload", entry.callback);
     } catch {
-      // 源码在监听安装失败时不保留守卫，避免卸载时移除一个不存在的监听。
+      // 监听安装失败时不保留守卫，避免卸载时移除一个不存在的监听。
       return;
     }
     warning = entry;

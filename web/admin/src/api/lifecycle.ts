@@ -95,7 +95,7 @@ export async function executeAdminAuctionLifecycle(
   if (!auction.ok) {
     return err(writeOutcomeUnknown(auction.error));
   }
-  // 与 Rust 一致：200 必须描述一次真实推进，同一拍卖且版本越过请求的 fence；
+  // 200 必须描述一次真实推进，同一拍卖且版本越过请求的 fence；
   // 陈旧或幂等重放的快照不能报告动作已完成。
   if (auction.value.id !== auctionId || auction.value.state_version <= expectedStateVersion) {
     return err(writeOutcomeUnknown("invalid_response"));

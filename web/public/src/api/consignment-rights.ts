@@ -140,8 +140,8 @@ async function requestRights<T>(
   if (!sent.ok) {
     return err({
       // 响应头已到但正文断流或读取超时：没有可信错误外壳，状态码不具备判定意义，
-      // 调用方按状态分支（401 → 回到核验、404 → 无反馈）不能据此认为服务器已拒绝；
-      // 结果保持未知，与 `consignment-private.ts` 同一口径。
+      // 调用方按状态分支（401 → 回到核验、404 → 无反馈）不能据此认为服务器已拒绝，
+      // 因此状态归零、结果保持未知。
       status: 0,
       code: transportErrorCode(sent.error),
     });

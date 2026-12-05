@@ -152,7 +152,7 @@ export function LotWatchButton(props: {
             onClick={toggle}
           >
             <span class="public-lot-watch__icon" aria-hidden="true">
-              {/* biome-ignore lint/a11y/noSvgWithoutTitle: 装饰图形由祖先 aria-hidden 隐藏，源码不输出标题。 */}
+              {/* biome-ignore lint/a11y/noSvgWithoutTitle: 装饰图形由祖先 aria-hidden 隐藏，不需要标题。 */}
               <svg
                 viewBox="0 0 24 24"
                 fill={watched() ? "currentColor" : "none"}
@@ -201,7 +201,7 @@ export function LotWatchButton(props: {
           >
             <Show when={iconOnly()} fallback={t("watch-login")}>
               <span class="public-lot-watch__icon" aria-hidden="true">
-                {/* biome-ignore lint/a11y/noSvgWithoutTitle: 装饰图形由祖先 aria-hidden 隐藏，源码不输出标题。 */}
+                {/* biome-ignore lint/a11y/noSvgWithoutTitle: 装饰图形由祖先 aria-hidden 隐藏，不需要标题。 */}
                 <svg
                   viewBox="0 0 24 24"
                   fill="none"

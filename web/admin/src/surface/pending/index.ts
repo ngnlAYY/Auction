@@ -70,7 +70,7 @@ export type CommandDelivery =
   | { readonly kind: "delivered" }
   | { readonly kind: "receipt"; readonly receipt: CommandReceipt | null };
 
-/** 按源码 `CommandDelivery::reported` 的语义，根据来源页是否展示结果决定回执。 */
+/** 根据来源页是否展示结果决定回执。 */
 export function commandDeliveryReported(
   delivered: boolean,
   receipt: () => CommandReceipt | null,
@@ -83,7 +83,7 @@ const EMPTY_COMMAND_NOTICES: readonly CommandNotice[] = Object.freeze([]);
 const EMPTY_COMMAND_SOURCES: readonly WeakRef<CommandSource>[] = Object.freeze([]);
 
 function sourceRegistered(host: PendingCommandHost, source: CommandSource): boolean {
-  // 共享 Cell 没有 `try_peek`；来源页注销与组件销毁同步，以注册表判断是否仍可提交。
+  // 来源页注销与组件销毁同步，以注册表判断是否仍可提交。
   return host.sources.peek().some((registration) => registration.deref() === source);
 }
 
@@ -96,7 +96,7 @@ export interface PendingCommandHost {
   readonly sessionHost: AdminSessionHost;
   /** 宿主的认证作用域仍存活；销毁后命令入口不再写入条目、回执或来源登记。 */
   alive(): boolean;
-  /** 认证外壳的任务作用域，对应源码在宿主 Scope 内 spawn：站内导航不取消已发出的命令，
+  /** 认证外壳的任务作用域：站内导航不取消已发出的命令，
    * 认证子树销毁时同时释放请求、冻结负载和回执。 */
   readonly tasks: TaskScope;
   retry(commandId: string): void;
@@ -237,7 +237,7 @@ export function usePendingCommandHost(sessionHost: AdminSessionHost): PendingCom
     dismiss: (commandId) => dismissCommandNotice(host, commandId),
   };
   onCleanup(() => {
-    // 对应源码信号随认证作用域销毁：旧句柄立即失去负载与回执，之后的命令入口也不再写入。
+    // 认证作用域销毁时，旧句柄立即失去负载与回执，之后的命令入口也不再写入。
     alive = false;
     entries.set(EMPTY_PENDING_COMMANDS);
     notices.set(EMPTY_COMMAND_NOTICES);

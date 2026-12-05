@@ -178,7 +178,7 @@ function buildRejectionRules(): ReadonlyMap<string, { status: number; scope: Rej
 
 const REJECTION_RULES = buildRejectionRules();
 
-// 寄售仅由 Solid 提供，裁定单独维护，不进入跨栈样本。
+// 寄售下架的拒绝裁定单独维护，不并入上面的通用分组。
 const CONSIGNMENT_DELIST_REJECTIONS = new Map<string, { status: number; scope: Rejection }>([
   // 写前外壳、路径与请求解码拒绝发生在任何命令账本写入之前，只裁定本次尝试。
   ["invalid_request_id", { status: 400, scope: "this_attempt" }],

@@ -5,7 +5,7 @@ import { createRefMemo } from "@auction/web-shared/reactive/memo";
 import type { Result } from "@auction/web-shared/result";
 import type { Accessor } from "solid-js";
 
-/** Rust `u64::MAX`；刷新计数与源码一样在边界饱和。 */
+/** `u64::MAX`；刷新计数在边界饱和。 */
 const U64_MAX = 18_446_744_073_709_551_615n;
 
 /** 分区内容视图；首次完成前是 loading，读取失败时保留稳定错误码。 */

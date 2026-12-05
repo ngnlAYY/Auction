@@ -212,7 +212,7 @@ export function PriceHistoryFilters(props: {
         {announcer()}
       </p>
       <Show when={filters.settingsOpen()}>
-        {/* biome-ignore lint/a11y/useSemanticElements: 源码使用 role=group 的 div，保留既有 DOM。 */}
+        {/* biome-ignore lint/a11y/useSemanticElements: 保留 role=group 的 div；改成 fieldset 会改变布局与样式选择器。 */}
         <div
           id="public-history-settings"
           class="public-history-settings-panel"

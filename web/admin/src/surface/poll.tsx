@@ -18,7 +18,7 @@ export const POLL_INTERVAL_VALUES: readonly number[] = [10, 30, 60];
 
 const UINT64_MAX = 18_446_744_073_709_551_615n;
 
-/** `sleep_while_visible` 的延时上限：源码把毫秒数收窄到 u32，超出按 u32::MAX 处理。 */
+/** 可见时休眠的延时上限：毫秒数收窄到 u32，超出按 u32::MAX 处理。 */
 const MAX_POLL_DELAY_MILLIS_BIGINT = 4_294_967_295n;
 
 /** 间隔秒数换算成一次等待的毫秒数；秒数超出 u32 毫秒范围时截到上限。 */
@@ -41,7 +41,7 @@ export function useAutoPoll(intervalSeconds: () => bigint, onPoll: () => void): 
   const tasks = createTaskScope();
   // 任务不放入响应式状态；替换任务不应触发组件重渲染或再次执行本 effect。
   let pollTask: TaskHandle | null = null;
-  // 源码收到的是按值去重的 `Memo<u64>`；等值通知不重建任务，这里保持同一语义。
+  // 输入按值去重；等值通知不重建任务。
   const interval = createValueMemo(intervalSeconds);
   createEffect(interval, (seconds) => {
     pollTask?.cancel();

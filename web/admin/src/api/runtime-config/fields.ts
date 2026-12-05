@@ -125,7 +125,7 @@ export function validFingerprint(value: string): boolean {
   );
 }
 
-/** 响应结构不符合闭集或运行时规则；与 Rust 一样不额外上报 DTO 解码信标。 */
+/** 响应结构不符合闭集或运行时规则；不额外上报 DTO 解码信标。 */
 export function invalidRuntimeResponse(): AdminApiFailure {
   return adminApiFailureClient("invalid_response");
 }

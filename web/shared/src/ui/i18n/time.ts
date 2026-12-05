@@ -1,5 +1,5 @@
 // 按显式语言把 RFC3339 时间显示为 Asia/Shanghai 时间。
-// 浏览器格式化失败时使用与源码相同的 UTC+8 兜底，并遵守 auction_time::Timestamp 的范围。
+// 浏览器格式化失败时使用固定的 UTC+8 兜底，并遵守 auction_time::Timestamp 的范围。
 
 const RUST_WHITESPACE_CLASS =
   "[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]";
@@ -45,7 +45,7 @@ export function formatLocalizedTimeForLanguage(value: string, language: string):
   try {
     formatted = slot.formatter.format(instantMillis);
   } catch {
-    // 浏览器格式化失败时继续走与源码相同的 UTC+8 兜底格式。
+    // 浏览器格式化失败时继续走 UTC+8 兜底格式。
   }
   const result = formatted ?? shanghaiFallbackText(instantMillis) ?? "—";
   if (slot.results.size >= MAX_FORMATTED_TIME_CACHE) {

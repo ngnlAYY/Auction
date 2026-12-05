@@ -27,7 +27,7 @@ import { type AdminSessionHost, adminSessionHostLive } from "./session";
 import { sendGet } from "./transport";
 import { validAdminTime, validCount, validOptionalText, validTrimmedText } from "./validation";
 
-/** 对外保留源码中的短名；DTO 仍以 contracts 的类型为准。 */
+/** 本地短名；DTO 仍以 contracts 的类型为准。 */
 export type AdminSettlementLot = AdminSettlementLotResponse;
 export type AdminSettlementReport = AdminSettlementReportResponse;
 export type AdminSettlementSummary = AdminSettlementSummaryResponse;

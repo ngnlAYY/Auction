@@ -25,7 +25,7 @@ import { parseLocalDatetime, validAdminTime } from "./validation";
 
 // 旧 audit decoder 允许响应增加字段，但所有旧必需字段仍必须显式存在并满足业务语义。
 // contracts 的 DTO 不能表达 `deserialize_required_option`，因此这里保留严格镜像：
-// `next_cursor` 与 `request_id` 缺键即失败，显式 null 才算 None；同步义务与源码相同。
+// `next_cursor` 与 `request_id` 缺键即失败，显式 null 才算 None。
 const StrictAuditCursorSchema = struct({
   before_id: v.string(),
   before_time: v.string(),

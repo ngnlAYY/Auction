@@ -332,7 +332,7 @@ function segmentsEqual(segments: readonly string[], pattern: readonly string[]):
 /** 返回浏览器墙钟毫秒；浏览器使用 `Date.now()`，测试可注入。 */
 function nowMillis(): number {
   const now = Date.now();
-  // 与源实现的 `now as u64` 一致：有限正数向零截断，非法值归零。
+  // 有限正数向零截断，非法值归零。
   return Number.isFinite(now) && now > 0 ? Math.trunc(now) : 0;
 }
 
@@ -529,7 +529,7 @@ function fallbackAllowed(revision: number): boolean {
 }
 
 function cloneEntryValue<T>(entry: CacheEntry<unknown>): T {
-  // 与 Rust 的 `CachedEntry::value.clone()` 一致：仅在确实向调用方交付缓存值时克隆，
+  // 仅在确实向调用方交付缓存值时克隆，
   // 避免失效后准备发条件请求时对马上被 200 响应丢弃的 200 行大目录白做一遍 structuredClone。
   return structuredClone(entry.value as T);
 }

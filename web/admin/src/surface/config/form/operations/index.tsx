@@ -16,7 +16,7 @@ import { MailFields } from "./mail";
 import { ScheduleFields } from "./schedule";
 import { WorkerFields } from "./worker";
 
-/** 运维相关分组的入口；与源码一致，先提示热更新字段再按固定顺序排列各组。 */
+/** 运维相关分组的入口；先提示热更新字段再按固定顺序排列各组。 */
 export function OperationalConfigFields(props: {
   readonly form: Cell<RuntimeConfigForm>;
   readonly disabled: boolean;

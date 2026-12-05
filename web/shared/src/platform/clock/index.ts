@@ -117,7 +117,7 @@ export function useSecondTicker(): SecondTicker {
 /** 订阅外壳提供的秒级时钟；消费方在派生计算里读取返回值即可每秒重跑。 */
 export function useSecondTick(): Accessor<number> {
   const ticker = useContext(SecondTickerContext);
-  // 沿源码的订阅守卫语义：订阅在组件创建时生效，卸载时退订；不要推迟到首次渲染完成。
+  // 订阅在组件创建时生效，卸载时退订；不要推迟到首次渲染完成。
   onCleanup(ticker[TICKER_INTERNALS].subscribe());
   return ticker.tick;
 }

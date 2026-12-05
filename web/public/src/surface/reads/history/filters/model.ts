@@ -54,7 +54,7 @@ export function historyPriceUnitAsStr(unit: HistoryPriceUnit): string {
   return unit;
 }
 
-/** 从选择控件的值恢复价格单位；未知值沿用源码的 K 回退。 */
+/** 从选择控件的值恢复价格单位；未知值回退到 K。 */
 export function historyPriceUnitFromStr(value: string): HistoryPriceUnit {
   if (value === "C") {
     return "C";

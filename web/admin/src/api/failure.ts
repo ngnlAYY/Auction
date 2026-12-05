@@ -384,7 +384,7 @@ export function decodeResponseFailure(
   host: AdminSessionHost,
   requireNullData = false,
 ): DecodedAdminHttpFailure | null {
-  // 任务已取消或宿主已注销时 Rust 的 future 已被丢弃：不读正文，也不交付失效证据。
+  // 任务已取消或宿主已注销时调用方已放弃本次请求：不读正文，也不交付失效证据。
   if (signal.aborted || !adminSessionHostLive(host)) {
     return null;
   }

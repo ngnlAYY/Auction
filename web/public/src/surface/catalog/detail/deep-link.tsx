@@ -241,7 +241,7 @@ export function catalogPage(code: string, pageSize: number): number | null {
   }
   const page = (ordinal - 1n) / BigInt(pageSize) + 1n;
   // Rust 的 i64 页码最终要写入 PublicBoardQuery 的 number 字段；浏览器只能精确表示安全整数。
-  // 超出时按源码解析失败的同一条“无法定位”分支处理，不生成被舍入的 URL。
+  // 超出时按解析失败的同一条“无法定位”分支处理，不生成被舍入的 URL。
   if (page > BigInt(Number.MAX_SAFE_INTEGER)) {
     return null;
   }

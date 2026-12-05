@@ -216,7 +216,7 @@ interface Rfc3339Parts {
   readonly nanosecond: bigint;
 }
 
-/** 取 UTC 的秒内序号与秒内纳秒；与源码 `to_utc_datetime().second()` 及小数部分一致。 */
+/** 取 UTC 分钟内的秒序号与秒内纳秒。 */
 function rfc3339SecondAndNanosecond(value: string): Rfc3339Parts | null {
   const nanos = parseStrictRfc3339(value);
   if (nanos === null) {

@@ -165,7 +165,7 @@ async function fetchRuntimeConfigBody(
   signal: AbortSignal,
 ): Promise<Result<string, AdminRuntimeConfigApiError>> {
   const response = await sendGet(host, url, signal);
-  // 不在取消后读取错误正文或触发会话复核，与 Rust future 被丢弃后的行为一致。
+  // 取消后不读取错误正文，也不触发会话复核。
   if (runtimeConfigCancelled(host, signal)) {
     return err(runtimeConfigCancellationFailure(response.ok ? undefined : response.error));
   }

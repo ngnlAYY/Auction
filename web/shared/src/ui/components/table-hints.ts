@@ -150,7 +150,7 @@ function installTableHints(): TableHintsGuard | null {
           clearOwnedHint(element);
         }
       } catch {
-        // 源码忽略查询失败，仍保留已撤销的监听与观察器。
+        // 忽略查询失败，仍保留已撤销的监听与观察器。
       }
     },
   };

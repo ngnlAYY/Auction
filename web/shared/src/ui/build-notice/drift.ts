@@ -71,7 +71,7 @@ function markStale(): void {
   }
 }
 
-/** 仅供测试使用：读取模块级偏差状态；生产调用方经 `useBuildDrift` 订阅。 */
+/** 读取模块级偏差状态；包外经 `useBuildDrift` 订阅。 */
 export function buildIsStale(): boolean {
   return staleState;
 }
@@ -82,7 +82,7 @@ export function resetBuildDriftForTests(): void {
   driftWaiters.clear();
 }
 
-/** 仅供测试使用：登记一个等待者；生产调用方经 `useBuildDrift` 创建。 */
+/** 登记一个等待者；包外经 `useBuildDrift` 创建。 */
 export function waitForBuildDrift(): BuildDriftWait {
   if (buildIsStale()) {
     return { promise: Promise.resolve(), cancel: () => undefined };

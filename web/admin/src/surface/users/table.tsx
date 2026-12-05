@@ -45,7 +45,7 @@ export function AdminUserFilters(props: AdminUserFiltersProps): JSX.Element {
 
   return (
     <>
-      {/* biome-ignore lint/a11y/useSemanticElements: 源码使用带 role="search" 的 form，保留既有 DOM。 */}
+      {/* biome-ignore lint/a11y/useSemanticElements: 保留带 role="search" 的 form；改成 search 元素会改变布局与样式选择器。 */}
       <form
         class="admin-users-filter"
         role="search"

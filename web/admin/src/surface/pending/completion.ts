@@ -154,7 +154,7 @@ export function completeCommand(
   }
   // 同一轮已有回调推进的世代无需再次推进。新挂载且正在显示同一实体的视图也收到失效通知。
   // 不能只看登记表，否则父级持有、仅登记子组件卸载时会漏掉这次刷新；反过来，
-  // 读取状态自身的作用域已销毁时也不能再推进（AK4b 在快照里提供这个存活判定）。
+  // 读取状态自身的作用域已销毁时也不能再推进（存活判定见 `sources.ts` 的 `snapshotAlive`）。
   for (const { reload, previous, alive } of reloads) {
     if (host.alive() && alive() && reload.peek() === previous) {
       advanceCommandReload(reload);

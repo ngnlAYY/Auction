@@ -137,7 +137,7 @@ export function generationNumberCell(reload: Cell<bigint>): Cell<number> {
   return cell;
 }
 
-/** 核对详情报告与目录命中的是同一场次；不一致按源码返回 `invalid_response`。 */
+/** 核对详情报告与目录命中的是同一场次；不一致时返回 `invalid_response`。 */
 export function reportForSelection(
   selection: CatalogSelection,
   report: AdminSettlementReport | null,

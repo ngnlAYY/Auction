@@ -156,7 +156,7 @@ export function usePendingCommands(
 /**
  * 页级门禁随本次挂载结束；当前页面的重读订阅由实体匹配决定。
  *
- * 源码在这里用 `use_context_provider` 把所有者提供给子树；Solid 的 hook 不能替调用方包 JSX，
+ * Solid 的 hook 不能替调用方包 JSX，
  * 因此返回的所有者须由调用组件用 `<PendingCommandsContext value={owner}>` 包住自己的 JSX。
  * 世代由父级创建、子页登记时，父级应使用 {@link createCommandReload} 或
  * {@link trackCommandReload}，让宿主能判断父级作用域是否仍存活。
@@ -227,7 +227,7 @@ export function reloadsFor(
       continue;
     }
     const alive = snapshotAlive(host, source);
-    // 源码的 try_peek 在世代信号已销毁时跳过本次刷新；采样时就排除已失效的世代。
+    // 世代已销毁时跳过本次刷新；采样时就排除已失效的世代。
     if (!alive()) {
       continue;
     }
@@ -243,13 +243,12 @@ export function reloadsFor(
 
 /** 草稿清理和当前读取世代一起推进，防止较早的读取结果重新装配旧数据。 */
 export function advanceCommandReload(reload: Cell<bigint>): void {
-  // 源码的 try_write 在信号已销毁时静默跳过。创建作用域已销毁的世代不能再被写入，
+  // 创建作用域已销毁的世代不能再被写入，
   // 即使命令交付后仍持有旧 Cell；父级创建、子页登记的世代由创建的父级判定存活。
   if (!reloadAlive(reload)()) {
     return;
   }
-  // 共享 Cell 没有 `try_write`；通过存活判定后写入总是生效，等价于源码在可写时推进世代的分支。
-  // 用 bigint 保留 Rust `u64` 的边界，并与源码一样在 `u64::MAX` 饱和。
+  // 通过存活判定后写入总是生效；用 bigint 保留 `u64` 的边界，并在 `u64::MAX` 饱和。
   const current = reload.peek();
   // 调用方可能在采样后写入越界值；越界世代不再推进。
   if (!validGeneration(current)) {

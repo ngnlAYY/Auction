@@ -37,7 +37,7 @@ export function takeVerified(draft: Draft): Verified | null {
   }
 }
 
-/** 对应源码的 `verified_mut`：退出阶段不向续期结果暴露宿主。 */
+/** 退出阶段不向续期结果暴露宿主。 */
 export function verifiedMut(phase: Phase): Verified | null {
   switch (phase.kind) {
     case "authenticated":

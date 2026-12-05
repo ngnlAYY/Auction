@@ -112,7 +112,7 @@ interface MailIntakeRowProps {
   readonly onSelect: (intakeId: string) => void;
 }
 
-/** 一行入站邮件安全摘要；原文缺失时按源码显示「未保留」占位。 */
+/** 一行入站邮件安全摘要；原文缺失时显示「未保留」占位。 */
 function MailIntakeRow(props: MailIntakeRowProps): JSX.Element {
   const intakeId = createValueMemo(() => props.intake.id);
   const detailLabel = createValueMemo(

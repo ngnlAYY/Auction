@@ -75,7 +75,7 @@ export async function fetchBidLogAuctions(
   signal: AbortSignal,
   observe?: AuctionDirectoryObserver,
 ): Promise<Result<AuctionSummaryResponse[], string>> {
-  // 状态目录相互独立，最多并发三个读取；首个错误会中止兄弟读取，与源实现的 `try_join!` 一致。
+  // 状态目录相互独立，最多并发三个读取；首个错误会中止兄弟读取。
   const controller = new AbortController();
   const abortFromCaller = () => controller.abort();
   if (signal.aborted) {

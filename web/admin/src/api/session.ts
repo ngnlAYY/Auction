@@ -468,7 +468,7 @@ function decodeAdminSessionResponse(body: string): Result<AdminSession, string> 
     data.actor === "" ||
     data.csrf_token === ""
   ) {
-    // 会话语义不符合成功投影时源码直接返回稳定码，不追加 DTO 解码信标。
+    // 会话语义不符合成功投影时直接返回稳定码，不追加 DTO 解码信标。
     return err("invalid_response");
   }
   if (data.server_time === null) {

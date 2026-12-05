@@ -17,7 +17,7 @@ export function retryAfterMillis(
     return saturatingMillis(trimmed);
   }
   const deadline = parseImfFixdateMillis(trimmed);
-  // 源码只修剪 `Retry-After`；响应 Date 直接交给 IMF-fixdate 解析。
+  // 只修剪 `Retry-After`；响应 Date 直接交给 IMF-fixdate 解析。
   const sent = serverDate === null ? null : parseImfFixdateMillis(serverDate);
   if (deadline === null || sent === null) {
     return null;
@@ -27,7 +27,7 @@ export function retryAfterMillis(
 
 const U64_MAX = 18_446_744_073_709_551_615n;
 
-/** u64 秒乘以 1000 的饱和解析；按 u64 运算，只在源码转 f64 的同一层转成 number。 */
+/** u64 秒乘以 1000 的饱和解析；按 u64 运算，最后一步才转成 number。 */
 function saturatingMillis(digits: string): number {
   const parsed = BigInt(digits);
   const seconds = parsed > U64_MAX ? U64_MAX : parsed;

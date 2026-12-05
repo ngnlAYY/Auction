@@ -375,7 +375,7 @@ button:disabled {
 }
 
 /* Markdown 表格是可读文档而不是业务数据表：宽表仍按容器宽度排布，超宽内容走横向滚动入口
-   （滚动检测见 ui/components/markdown/scroll.rs，只认 auto/scroll），不静默裁剪。 */
+   （滚动检测见 ui/components/markdown/render.tsx，只认 auto/scroll），不静默裁剪。 */
 .shared-markdown__table-wrap {
   max-inline-size: 100%;
   overflow-x: auto;

@@ -47,7 +47,7 @@ export function CompensationPoolTable(props: {
     <section class="public-compensation-page" aria-label={t("page-compensation-pool-title")}>
       {/* 余额在前、计算方式在后：手机上先看到结果，桌面并排展示。 */}
       <div class="public-compensation-overview">
-        {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: 源码在无 role 的普通容器上保留 aria-label，不能改 DOM 结构。 */}
+        {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: 无 role 的普通容器保留 aria-label；改 DOM 结构会影响表格滚动区布局。 */}
         <div class="public-compensation-balance" aria-label={t("compensation-balance")}>
           <span class="public-compensation-balance__label">{t("compensation-balance")}</span>
           <strong class="public-compensation-balance__amount">{credits(props.page.balance)}</strong>

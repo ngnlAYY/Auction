@@ -38,7 +38,7 @@ import {
 } from "./transport";
 import { validAdminTime, validTrimmedText } from "./validation";
 
-/** 对外保留源码中的短名；DTO 仍以 contracts 的类型为准。 */
+/** 本地短名；DTO 仍以 contracts 的类型为准。 */
 export type AdminRecoveryAction = AdminRecoveryActionResponse;
 export type AdminRecoveryReport = AdminRecoveryReportResponse;
 export type AdminRecovery = AdminRecoveryResponse;

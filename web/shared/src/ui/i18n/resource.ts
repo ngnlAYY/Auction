@@ -57,7 +57,7 @@ export function buildBundle(
       if (!targetResource.ok) {
         return err(targetResource.error);
       }
-      // 源码使用 add_resource_overriding：目标语言覆盖默认文案，资源自身的覆盖错误被忽略。
+      // 目标语言覆盖默认文案，资源自身的覆盖错误被忽略。
       bundle.addResource(targetResource.value, { allowOverrides: true });
     }
     return ok(bundle);

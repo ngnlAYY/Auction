@@ -256,7 +256,7 @@ function ForumThreadDetails(props: { readonly thread: ForumThread }): JSX.Elemen
   return (
     <div class="public-forum-card__content">
       <div class="public-forum-card__status-line">
-        {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: 源码在无 role 的 span 上保留 aria-label。 */}
+        {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: 无 role 的 span 保留 aria-label；改 DOM 会影响行内排版。 */}
         <span
           class={["public-forum-status", forumStatusClass(props.thread.status)]}
           aria-label={`${t("forum-status")}: ${forumStatusLabel(props.thread.status)}`}

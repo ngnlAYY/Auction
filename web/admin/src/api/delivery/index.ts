@@ -70,7 +70,7 @@ export function validDeliveryReason(reason: string): boolean {
 /** Rust 的 `Uuid::nil`；未决命令宿主只会生成规范 v4 UUID，nil 是唯一需显式拒绝的值。 */
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 
-/** 人工 Sent 证明确认的冻结输入。源码结构体里的 `command_id` 由未决命令宿主在执行体给出，
+/** 人工 Sent 证明确认的冻结输入。`command_id` 由未决命令宿主在执行体给出，
  * 因此单独作为准备函数的参数传入；请求正文仍按 `AdminDeliverySentProofConfirmRequest` 带该字段。 */
 export interface SentProofCommand {
   readonly deliveryId: string;

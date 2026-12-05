@@ -328,7 +328,7 @@ function CatalogCommandDialog(props: {
     // 显式关闭沿用原有取消契约；自动重读绝不走这个路径。
     props.dialog.set(null);
   };
-  // 切换 tab 走同一弹窗快照：actions.rs 的代理资源与刷新订阅据此激活，不另建状态。
+  // 切换 tab 走同一弹窗快照：actions.tsx 的代理资源与刷新订阅据此激活，不另建状态。
   const switchTab = (action: CatalogAction) => {
     const next = props.dialog.peek();
     if (next === null || next.action === action || pending() !== null || !targetAllowsBid()) {
@@ -408,7 +408,7 @@ function CatalogCommandDialog(props: {
                 </div>
                 <Show when={!proxySaved() && !props.auctionInvalid}>
                   {/* 直接出价/代理出价共用同一弹窗；切换只替换表单内容，不新建命令状态。 */}
-                  {/* biome-ignore lint/a11y/useSemanticElements: 源码使用 div role=group 保持 DOM 结构。 */}
+                  {/* biome-ignore lint/a11y/useSemanticElements: 保留 div role=group；改成 fieldset 会改变布局与样式选择器。 */}
                   <div
                     class="public-bid-dialog__tabs"
                     role="group"

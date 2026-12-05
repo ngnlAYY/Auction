@@ -39,7 +39,7 @@ export function initialAdminLocation(): InitialAdminLocation {
       const location = window.location;
       pending = captureInitialAdminLocation(location.pathname, location.search, location.hash);
     } catch {
-      // 与源码的 `?` 一致：任一地址字段读取失败就整份放弃，不保留半份快照。
+      // 任一地址字段读取失败就整份放弃，不保留半份快照。
       pending = null;
     }
   }
@@ -117,7 +117,7 @@ export function restoreInitialAdminLocation(): void {
   if (url === null) {
     return;
   }
-  // 写入失败时地址保持不变；源码同样忽略失败，认证请求不会因此中断。
+  // 写入失败时地址保持不变并忽略失败，认证请求不会因此中断。
   writeLocationPreservingScroll(url, "replace");
 }
 

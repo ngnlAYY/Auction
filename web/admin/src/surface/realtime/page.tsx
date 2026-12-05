@@ -262,7 +262,7 @@ function pageWithCopy(): JSX.Element {
     }
   });
 
-  // 失败分页变化后旧确认框不再对应当前页面；与 Rust 页一样清除选择。
+  // 失败分页变化后旧确认框不再对应当前页面，清除选择。
   createEffect(
     () => queryState().failurePage,
     (page, previous) => {
@@ -322,7 +322,7 @@ function pageWithCopy(): JSX.Element {
           </div>
         </div>
         <p class="admin-realtime-intro">{t("page-outbox-note")}</p>
-        {/* biome-ignore lint/a11y/useSemanticElements: 源码以 div + role 保留区域，不能改成 section。 */}
+        {/* biome-ignore lint/a11y/useSemanticElements: 保留 div + role 的区域；改成 section 会改变布局与样式选择器。 */}
         <div
           class="admin-realtime-overview"
           role="region"

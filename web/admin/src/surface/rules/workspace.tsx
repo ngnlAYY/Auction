@@ -299,7 +299,7 @@ export function AdminRulesWorkspace(props: AdminRulesWorkspaceProps): JSX.Elemen
 
   return (
     <>
-      {/* biome-ignore lint/a11y/useSemanticElements: 源码使用带 role="group" 的 div，改 fieldset 会改变 DOM 结构。 */}
+      {/* biome-ignore lint/a11y/useSemanticElements: 保留带 role="group" 的 div；改成 fieldset 会改变布局与样式选择器。 */}
       <div class="admin-rules-tabs" role="group" aria-label={t("admin-rules-languages")}>
         <For each={SUPPORTED_LOCALES} keyed={(locale) => locale.code}>
           {(locale) => (

@@ -222,7 +222,7 @@ export function useSession(): AdminSessionHandle {
   }
 
   function startRenewal(ticket: Ticket): void {
-    // `spawn` 在任务体内先同步执行到首个 await，等同源码在同一轮启动 fetch。
+    // `spawn` 在任务体内先同步执行到首个 await，因此 fetch 在同一轮启动。
     tasks.spawn(async (context) => {
       const sent = cookieGeneration();
       accept({ kind: "renewal_sending", ticket }, sent);

@@ -145,7 +145,7 @@ export function pageCount(length: number, size: number): number {
   return pages > MAX_SAFE_INTEGER ? Number.MAX_SAFE_INTEGER : Number(pages);
 }
 
-/** 按页号与页大小切出报告条目；把页码与大小钳制到源码的 `i64`/`usize` 范围。 */
+/** 按页号与页大小切出报告条目；把页码与大小钳制到 `i64`/`usize` 范围。 */
 export function pageSlice<T>(items: readonly T[], page: number, size: number): T[] {
   const boundedPage = clampI64(page);
   const boundedSize = clampI64(size);

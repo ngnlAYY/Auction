@@ -212,7 +212,7 @@ export function CategoryFilter(props: {
           {/* biome-ignore lint/a11y/noStaticElementInteractions: 遮罩只承担关闭点击，键盘关闭由文档级监听处理。 */}
           {/* biome-ignore lint/a11y/useKeyWithClickEvents: 遮罩不单独接收键盘，文档级监听统一处理 Escape。 */}
           <div class="public-catalog-category-menu__backdrop" onClick={() => close()} />
-          {/* biome-ignore lint/a11y/useSemanticElements: 源码使用 div role=group 保持下拉面板结构。 */}
+          {/* biome-ignore lint/a11y/useSemanticElements: 保留 div role=group 的下拉面板结构；改成 fieldset 会改变布局。 */}
           <div
             id={CATEGORY_PANEL_ID}
             class="public-catalog-category-menu__panel"

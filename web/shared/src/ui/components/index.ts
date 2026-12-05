@@ -3,7 +3,7 @@
 import { useVisualViewport } from "../../platform/media/viewport";
 import { useTableHints } from "./table-hints";
 
-/** 源码中的 BaseStylesheet 与样式资源声明不迁移；这里只安装表格提示和视口副作用。
+/** 样式表由各 surface 的入口自行引入；这里只安装表格提示和视口副作用。
  * 须在组件初始化阶段调用，内部通过 `onSettled` 注册卸载清理。 */
 export function installSharedUi(): void {
   useTableHints();

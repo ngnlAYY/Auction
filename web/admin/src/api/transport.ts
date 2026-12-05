@@ -316,7 +316,7 @@ async function sendPreparedJsonRequest<E>(
   }
   const received = response.value;
   if (signal.aborted || !adminSessionHostLive(host)) {
-    // 取消或宿主注销后 Rust 的 future 已被丢弃；不再读取回执或交付失效证据。
+    // 取消或宿主注销后调用方已放弃本次请求；不再读取回执或交付失效证据。
     return err(sendFailure(writeOutcomeUnknown("network_error")));
   }
   bindAdminSessionInvalidation(received, invalidate);
@@ -474,7 +474,7 @@ async function fetchCsrfToken(
     return err("unauthenticated");
   }
   const current = await fetchAdminSession(host, signal);
-  // 调用方取消或宿主注销后不再发出会话重查；Rust 里被丢弃的 future 同样不会继续执行。
+  // 调用方取消或宿主注销后不再发出会话重查。
   if (signal.aborted || !adminSessionHostLive(host)) {
     return err("network_error");
   }

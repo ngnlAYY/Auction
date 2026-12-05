@@ -173,7 +173,7 @@ export function initialPublicLocation(): InitialPublicLocation {
   try {
     hadQueryMarker = (location.href.split("#")[0] ?? "").includes("?");
   } catch {
-    // 读取 href 失败时与 Rust 一样按原始地址没有 query 标记处理。
+    // 读取 href 失败时按原始地址没有 query 标记处理。
   }
   return new InitialPublicLocation(pathname, search, hadQueryMarker);
 }

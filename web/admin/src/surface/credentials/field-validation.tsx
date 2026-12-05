@@ -67,7 +67,7 @@ export function credentialFieldIssue(
   field: CredentialField,
   value: string,
 ): CredentialFieldIssue | null {
-  // 标签与凭据内容只含空白时优先按“必填”处理，与源码 match 的守卫顺序一致。
+  // 标签与凭据内容只含空白时优先按“必填”处理。
   if ((field === "label" || field === "secret") && rustTrim(value).length === 0) {
     return "required";
   }

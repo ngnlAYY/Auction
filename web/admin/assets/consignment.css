@@ -1,4 +1,4 @@
-/* Solid Admin 挂单管理页的筛选、快照、关联 lot 与说明表单。 */
+/* Admin 挂单管理页的筛选、快照、关联 lot 与说明表单。 */
 
 /* 与其他样式表一致地先声明层顺序：本文件若先加载，surface 也不会排到 desktop/mobile 之后。 */
 @layer foundation, surface, desktop, mobile;

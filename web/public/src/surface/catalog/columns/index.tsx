@@ -69,7 +69,7 @@ export function CatalogColumnsMenu(props: {
         {/* biome-ignore lint/a11y/noStaticElementInteractions: 遮罩只承担关闭点击，键盘关闭由文档监听处理。 */}
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: 遮罩不单独接收键盘，文档监听处理 Escape。 */}
         <div class="public-catalog-columns__backdrop" onClick={() => close()} />
-        {/* biome-ignore lint/a11y/useSemanticElements: 源码使用 div role=group 保持 DOM 结构。 */}
+        {/* biome-ignore lint/a11y/useSemanticElements: 保留 div role=group；改成 fieldset 会改变布局与样式选择器。 */}
         <div
           id={PANEL_ID}
           class="public-catalog-columns"

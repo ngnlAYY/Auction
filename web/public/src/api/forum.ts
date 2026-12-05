@@ -21,8 +21,8 @@ import { parseStrictRfc3339 } from "./session";
 export type ForumThread = PublicForumResponse;
 
 /** 公开论坛 GET 的共用流程：传输 → 状态 → 严格 JSON → 契约外壳 → 路由校验。
- * `JSON.parse` 无法识别重复键，重复键按最后一个值处理；后端不输出重复键。源实现直接反序列化，
- * 失败时返回解析器错误文本；页面只判断 `Err(_)`，这里统一为 `invalid_response`。 */
+ * `JSON.parse` 无法识别重复键，重复键按最后一个值处理；后端不输出重复键。页面只判断成败，
+ * 失败统一为 `invalid_response`。 */
 async function fetchDecoded<T>(
   url: string,
   schema: GenericSchema<unknown, T>,

@@ -52,7 +52,7 @@ export interface TransportResponse extends TransportResponseMetadata {
   readonly body: Uint8Array | null;
   /** 把正文按 UTF-8 解码；无正文时返回空字符串。 */
   text(): string;
-  /** 把正文解析为严格 JSON；无正文或不符合源码拒绝边界时返回 decode 错误。 */
+  /** 把正文解析为严格 JSON；无正文或不符合严格 JSON 边界时返回 decode 错误。 */
   json(policy?: JsonFieldPolicy): Result<unknown, TransportError>;
 }
 

@@ -74,7 +74,7 @@ function visibilityHandle(state: VisibilityState): PageVisibility {
       try {
         document.addEventListener("visibilitychange", callback);
       } catch {
-        // 源码忽略注册失败但仍记录已安装；避免后续重复注册同一页面状态。
+        // 忽略注册失败但仍记录已安装，避免后续重复注册同一页面状态。
       }
       state.listener = { document, callback };
     },

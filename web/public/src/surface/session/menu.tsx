@@ -67,7 +67,7 @@ export function SessionMenu(props: { readonly scopedHref: (path: string) => stri
   });
 
   return (
-    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: 源码在账号菜单的普通容器上保留 aria-label，不能改 DOM 层级。
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: 账号菜单的普通容器保留 aria-label；改 DOM 层级会影响菜单布局与样式选择器。
     <div class="public-account-session-menu" aria-label={t("session-menu-label")}>
       <Switch>
         <Match when={sessionState().kind === "checking"}>
