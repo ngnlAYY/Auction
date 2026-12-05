@@ -27,9 +27,6 @@ import { PendingCommandPanel } from "../pending/panel";
 import { createCommandReload, usePendingCommandsWithGate } from "../pending/sources";
 import { adminApiErrorMessage, adminWorldLabel } from "../presentation";
 
-/** Rust `u64` 的上界；读取世代与 `saturating_add(1)` 都不得越过它。 */
-const U64_MAX = 18_446_744_073_709_551_615n;
-
 /** 一次启停命令的反馈；`error_code` 为 null 表示成功。 */
 interface BusinessWorldNotice {
   readonly worldId: string;
@@ -38,24 +35,23 @@ interface BusinessWorldNotice {
 }
 
 /** 一次读取的世代与其业务世界列表；世代用于判断卡片的快照是否仍为当前读取。 */
-type WorldsRead = readonly [bigint, Result<readonly AdminBusinessWorld[], string>];
+type WorldsRead = readonly [number, Result<readonly AdminBusinessWorld[], string>];
 
-/** 推进读取世代，并在 `u64::MAX` 饱和。 */
-function advanceRefresh(refresh: Cell<bigint>): void {
-  const current = refresh.peek();
-  refresh.set(current === U64_MAX ? current : current + 1n);
+/** 推进读取世代。 */
+function advanceRefresh(refresh: Cell<number>): void {
+  refresh.set(refresh.peek() + 1);
 }
 
 /** 数据库权威业务世界状态列表。 */
 export function AdminBusinessWorlds(): JSX.Element {
   const host = useAdminSessionHost();
-  const refresh = createCommandReload(0n);
+  const refresh = createCommandReload();
   const notice = createCell<BusinessWorldNotice | null>(null);
   const commandGate = usePendingCommandGate();
   const pending = usePendingCommandsWithGate(refresh, commandGate, (entity) =>
     entity.startsWith("world:"),
   );
-  const snapshot = createTaskResource<bigint, WorldsRead>(
+  const snapshot = createTaskResource<number, WorldsRead>(
     () => refresh(),
     async (generation, context): Promise<WorldsRead> => {
       let result: Result<readonly AdminBusinessWorld[], string>;
@@ -75,7 +71,7 @@ export function AdminBusinessWorlds(): JSX.Element {
     return entry !== undefined && !entry[1].ok ? { code: entry[1].error } : null;
   };
   const loaded = (): {
-    readonly generation: bigint;
+    readonly generation: number;
     readonly worlds: readonly AdminBusinessWorld[];
   } | null => {
     const entry = current();
@@ -171,8 +167,8 @@ export function AdminBusinessWorlds(): JSX.Element {
 function BusinessWorldCard(props: {
   readonly world: AdminBusinessWorld;
   readonly notice: Cell<BusinessWorldNotice | null>;
-  readonly refresh: Cell<bigint>;
-  readonly loadedGeneration: bigint;
+  readonly refresh: Cell<number>;
+  readonly loadedGeneration: number;
 }): JSX.Element {
   const host = useAdminSessionHost();
   const pending = requirePendingCommands();

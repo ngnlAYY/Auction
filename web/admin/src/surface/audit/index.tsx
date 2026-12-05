@@ -34,7 +34,7 @@ export function page(): JSX.Element {
   const queryState = query.state;
   const requestedQuery = createValueMemo(() => auditQueryPageRequest(queryState()));
   const appliedFilter = createValueMemo(() => queryState().filter);
-  const reload = createCommandReload(0n);
+  const reload = createCommandReload();
   const pagination = useAdminPagination("audit", ["page_size"], 200, 2_147_483_647);
   const audit = useAdminPage(
     pagination,

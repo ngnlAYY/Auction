@@ -40,7 +40,7 @@ import { MailIntakeTable } from "./table";
 /** 一次邮箱轮询读取；邮箱与世代随结果一起保留，供页面丢弃迟到快照。 */
 interface PollingRead {
   readonly mailbox: string;
-  readonly generation: bigint;
+  readonly generation: number;
   readonly result: Result<AdminMailPolling | null, string>;
 }
 
@@ -70,7 +70,7 @@ type PollingView =
   | { readonly kind: "idle" }
   | { readonly kind: "loading" }
   | { readonly kind: "error"; readonly code: string }
-  | { readonly kind: "card"; readonly polling: AdminMailPolling; readonly generation: bigint }
+  | { readonly kind: "card"; readonly polling: AdminMailPolling; readonly generation: number }
   | { readonly kind: "not-loaded" };
 
 /** 加载并展示指定邮箱的轮询状态和入站邮件摘要。 */
@@ -87,8 +87,8 @@ export function page(): JSX.Element {
   }));
   const mailboxKey = createCell("");
   const activeMailbox = createCell("");
-  const refresh = createCommandReload(0n);
-  const pollingRefresh = createCommandReload(0n);
+  const refresh = createCommandReload();
+  const pollingRefresh = createCommandReload();
   // 重排反馈按投递归属保存，切换收件时迟到回执不能覆盖其他投递的结果。
   const deliveryNotices = createCell<ReadonlyMap<string, readonly [string, AdminActionFeedback]>>(
     new Map(),

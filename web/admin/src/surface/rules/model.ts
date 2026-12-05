@@ -75,7 +75,7 @@ export interface RulesDraft {
   readonly checkedCandidate: Cell<AdminRulesCandidate | null>;
   readonly notice: Cell<RuleNotice | null>;
   readonly busy: Cell<boolean>;
-  readonly reloadGeneration: Cell<bigint>;
+  readonly reloadGeneration: Cell<number>;
   readonly dirty: Accessor<boolean>;
 }
 
@@ -117,7 +117,7 @@ function useDocumentDraft(): RulesDraft {
   const checkedCandidate = createCell<AdminRulesCandidate | null>(null);
   const notice = createCell<RuleNotice | null>(null);
   const busy = createCell(false);
-  const reloadGeneration = createCommandReload(0n);
+  const reloadGeneration = createCommandReload();
   const dirty = createValueMemo(() => {
     const candidate = draft();
     const base = baseline();

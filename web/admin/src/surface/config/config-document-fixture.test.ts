@@ -15,7 +15,7 @@ const fixture = await loadConfigFixture();
 
 /** 模拟认证外壳在同一页面内触发的配置重读。 */
 export function refreshConfigDraft(draft: ConfigDraft): void {
-  draft.refresh.update((generation) => generation + 1n);
+  draft.refresh.update((generation) => generation + 1);
 }
 
 /** 每次挂载真实编辑器，卸载时保留会话草稿；后台读取用例可装配 Rust 对应的测试按钮。 */

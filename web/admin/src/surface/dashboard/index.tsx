@@ -40,7 +40,7 @@ import { DashboardContent } from "./content";
 /** 按旧版单快照请求模型加载管理总览。 */
 export function page(): JSX.Element {
   const host = useAdminSessionHost();
-  const refresh = createCommandReload(0n);
+  const refresh = createCommandReload();
   const pending = usePendingCommands(
     refresh,
     (entity) => entity === "mail-poll-trigger" || entity.startsWith(MAILBOX_ENTITY_PREFIX),
@@ -57,7 +57,7 @@ export function page(): JSX.Element {
   // 轮询只重取当前快照，不额外写地址栏。
   const query = useDashboardQueryState();
   const queryState = query.state;
-  const pollSeconds = createValueMemo(() => BigInt(queryState().pollSeconds));
+  const pollSeconds = createValueMemo(() => queryState().pollSeconds);
   useAutoPoll(pollSeconds, () => {
     // 手动刷新或命令刚触发的 GET 仍在进行时，轮询不能取消它并重新计时。
     if (dashboard.state() === "ready") {
@@ -100,7 +100,7 @@ export function page(): JSX.Element {
               pollSeconds={pollSeconds()}
               onChange={(seconds) => {
                 // 开关与间隔变更立即生效并写回地址栏。
-                query.push({ ...queryState(), pollSeconds: Number(seconds) });
+                query.push({ ...queryState(), pollSeconds: seconds });
               }}
             />
             <button type="button" class="admin-btn-secondary" onClick={manualRefresh}>
@@ -142,8 +142,8 @@ export function page(): JSX.Element {
 /** Admin Dashboard 邮件轮询控制。 */
 interface MailPollerControlProps {
   readonly pollers: readonly AdminMailPolling[];
-  readonly refresh: Cell<bigint>;
-  readonly loadedGeneration: bigint;
+  readonly refresh: Cell<number>;
+  readonly loadedGeneration: number;
 }
 
 interface PollerButton {

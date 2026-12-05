@@ -193,8 +193,8 @@ export interface AdminUserTableProps {
   readonly direction: SortDirection;
   readonly onPageChange: (page: number) => void;
   readonly onSortChange: (value: readonly [string, SortDirection]) => void;
-  readonly reloadGeneration: Cell<bigint>;
-  readonly loadedGeneration: bigint;
+  readonly reloadGeneration: Cell<number>;
+  readonly loadedGeneration: number;
   readonly actionBusy: Cell<boolean>;
   readonly actionFeedback: Cell<AdminActionFeedback | null>;
 }

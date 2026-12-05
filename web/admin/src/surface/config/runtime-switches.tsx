@@ -39,7 +39,6 @@ import { FieldLiveRegion, useFieldAnnouncer } from "./field-announcement";
 import {
   displayTimestamp,
   formatTimestamp,
-  incrementUint64,
   PAUSE_HOURS,
   parsePauseHours,
   pauseExpiry,
@@ -146,9 +145,9 @@ function samePauseConfirmation(left: PauseConfirmation | null, right: PauseConfi
 /** 运行时开关卡片；读取世代与命令世代分开，手动刷新不丢弃确认草稿。 */
 export function RuntimeSwitchCard(): JSX.Element {
   const host = useAdminSessionHost();
-  const refresh = createCell(0n);
+  const refresh = createCell(0);
   // 只把命令了结后的读取作为新意图的版本围栏；手动刷新期间保留原草稿和确认。
-  const commandRefresh = createCommandReload(0n);
+  const commandRefresh = createCommandReload();
   const pending = usePendingCommands(commandRefresh, (entity) => entity === PAUSE_ENTITY);
   const pause = createPauseControlState(host, pending);
 
@@ -167,7 +166,7 @@ export function RuntimeSwitchCard(): JSX.Element {
   const visibility = createPageVisibility();
   onSettled(() => {
     visibility.install(() => {
-      refresh.set(incrementUint64(refresh.peek()));
+      refresh.set(refresh.peek() + 1);
     });
     return () => visibility.cleanup();
   });
@@ -203,7 +202,7 @@ export function RuntimeSwitchCard(): JSX.Element {
       }
       // 定时器仅唤醒读取，由数据库快照确认到期。复核已开始时旧任务不得再次刷新。
       if (refresh.peek() === generation[0] && commandRefresh.peek() === generation[1]) {
-        refresh.set(incrementUint64(generation[0]));
+        refresh.set(generation[0] + 1);
       }
     },
   );
@@ -214,7 +213,7 @@ export function RuntimeSwitchCard(): JSX.Element {
     return entry !== undefined && !entry.result.ok ? { code: entry.result.error } : null;
   };
   const loaded = (): {
-    readonly generation: readonly [bigint, bigint];
+    readonly generation: readonly [number, number];
     readonly data: RuntimeSwitchListResponse;
   } | null => {
     const entry = current();
@@ -228,7 +227,7 @@ export function RuntimeSwitchCard(): JSX.Element {
       <button
         class="admin-btn-secondary"
         type="button"
-        onClick={() => refresh.set(incrementUint64(refresh.peek()))}
+        onClick={() => refresh.set(refresh.peek() + 1)}
       >
         {t("admin-switches-refresh")}
       </button>
@@ -339,8 +338,8 @@ function ExternalAccessPauseControl(props: {
   readonly revision: number;
   readonly paused: boolean;
   readonly pausedUntil: bigint | null;
-  readonly commandRefresh: Cell<bigint>;
-  readonly loadedGeneration: bigint;
+  readonly commandRefresh: Cell<number>;
+  readonly loadedGeneration: number;
 }): JSX.Element {
   const announcer = useFieldAnnouncer();
   const reasonEdited = createCell(false);

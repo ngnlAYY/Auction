@@ -31,7 +31,7 @@ export interface AdminLotTableProps {
   /** 翻页回调：由页面把新页码 push 到地址栏并更新查询状态。 */
   readonly onPageChange: (page: number) => void;
   readonly onSortChange: (value: readonly [string, SortDirection]) => void;
-  readonly reloadGeneration: Cell<bigint>;
+  readonly reloadGeneration: Cell<number>;
   readonly draft: Cell<LotEdit | null>;
   readonly notice: Cell<LotUpdateNotice | null>;
 }

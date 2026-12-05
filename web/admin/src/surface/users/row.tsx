@@ -52,8 +52,8 @@ let nextHistoryTooltipId = 1;
 
 export interface AdminUserRowProps {
   readonly user: AdminUser;
-  readonly reloadGeneration: Cell<bigint>;
-  readonly loadedGeneration: bigint;
+  readonly reloadGeneration: Cell<number>;
+  readonly loadedGeneration: number;
   readonly busy: Cell<boolean>;
   readonly feedback: Cell<AdminActionFeedback | null>;
 }

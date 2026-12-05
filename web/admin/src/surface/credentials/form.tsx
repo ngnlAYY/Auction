@@ -39,7 +39,7 @@ type CredentialSource = "cookie" | "forum_login";
 
 /** 创建表单在写入成功后推进父页的读取世代。 */
 export interface CredentialCreateFormProps {
-  readonly reloadGeneration: Cell<bigint>;
+  readonly reloadGeneration: Cell<number>;
 }
 
 /** 录入凭据。已提交的导入由会话持有，离页后仍可用同一命令原样重试。 */

@@ -34,7 +34,7 @@ import { AdminRulesWorkspace } from "./workspace";
 
 interface DocumentRead {
   readonly locale: string;
-  readonly generation: bigint;
+  readonly generation: number;
   readonly result: Result<AdminRules, AdminRulesApiError>;
 }
 
@@ -237,7 +237,7 @@ export function page(kind: AdminDocumentKind): JSX.Element {
 /** 文档读取失败时只展示稳定码文案，并推进世代以重新读取。 */
 function AdminRulesLoadError(props: {
   readonly detail: string;
-  readonly reloadGeneration: Cell<bigint>;
+  readonly reloadGeneration: Cell<number>;
 }): JSX.Element {
   return (
     <AsyncState

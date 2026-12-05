@@ -104,37 +104,7 @@ export function resetDetailState(
   confirmation.set(null);
   reason.set("");
   actionFeedback.set(null);
-  selectionGeneration.update((current) =>
-    current >= Number.MAX_SAFE_INTEGER ? Number.MAX_SAFE_INTEGER : current + 1,
-  );
-}
-
-const MAX_SAFE_GENERATION = BigInt(Number.MAX_SAFE_INTEGER);
-
-function generationNumber(value: bigint): number {
-  if (value <= 0n) {
-    return 0;
-  }
-  return value > MAX_SAFE_GENERATION ? Number.MAX_SAFE_INTEGER : Number(value);
-}
-
-function normalizeGeneration(value: number): number {
-  if (!Number.isFinite(value)) {
-    return 0;
-  }
-  return Math.min(Math.max(Math.trunc(value), 0), Number.MAX_SAFE_INTEGER);
-}
-
-/** 未决宿主以 `bigint` 推进世代；恢复报告沿用原页面的 `number` 世代形状。 */
-export function generationNumberCell(reload: Cell<bigint>): Cell<number> {
-  const cell: Cell<number> = Object.assign(() => generationNumber(reload()), {
-    peek: () => generationNumber(reload.peek()),
-    set: (value: number) => reload.set(BigInt(normalizeGeneration(value))),
-    update: (change: (current: number) => number) => {
-      reload.update((current) => BigInt(normalizeGeneration(change(generationNumber(current)))));
-    },
-  });
-  return cell;
+  selectionGeneration.update((current) => current + 1);
 }
 
 /** 核对详情报告与目录命中的是同一场次；不一致时返回 `invalid_response`。 */

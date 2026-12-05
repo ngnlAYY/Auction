@@ -177,11 +177,11 @@ test("an_open_pause_confirmation_rejects_clicks_until_its_read_is_current", asyn
     const card = pauseCard();
     scope.defer(card.dispose);
     const createReload = commandSources.createCommandReload;
-    const generations: Cell<bigint>[] = [];
+    const generations: Cell<number>[] = [];
     const reload = spyOn(commandSources, "createCommandReload");
     scope.defer(() => reload.mockRestore());
-    reload.mockImplementation((initial) => {
-      const cell = createReload(initial);
+    reload.mockImplementation(() => {
+      const cell = createReload();
       generations.push(cell);
       return cell;
     });
@@ -225,7 +225,7 @@ test("an_open_pause_confirmation_rejects_clicks_until_its_read_is_current", asyn
     expect(oldConfirm.hasAttribute("disabled")).toBe(false);
     const dispatchOldConfirm = captureEvent(oldConfirm, "onClick");
     clock.mockReturnValue(Date.parse("2026-11-19T00:01:00Z"));
-    required(generations[0], "卡片命令世代").set(1n);
+    required(generations[0], "卡片命令世代").set(1);
     await settle();
     expect(card.readCount()).toBe(2);
     const disabledConfirm = button(card.root, "确认");

@@ -47,7 +47,7 @@ type DeliveriesView =
 /** 加载 delivery 安全投影并编排带 fencing 的操作员动作。 */
 export function page(): JSX.Element {
   const host = useAdminSessionHost();
-  const refresh = createCommandReload(0n);
+  const refresh = createCommandReload();
   const notice = createCell<AdminActionFeedback | null>(null);
   const successAction = createCell<DeliveryAction | null>(null);
   const commands = usePendingCommands(refresh, (entity) => entity.startsWith("delivery:"));

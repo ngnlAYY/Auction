@@ -51,8 +51,8 @@ import {
 /** 凭据列表分页、读取世代、排序状态与删除入口；排序变更由页面写回 URL。 */
 export interface CredentialTableProps {
   readonly page: AdminCredentialPage;
-  readonly reloadGeneration: Cell<bigint>;
-  readonly loadedGeneration: bigint;
+  readonly reloadGeneration: Cell<number>;
+  readonly loadedGeneration: number;
   /** 当前排序列（空串 = 服务端原始顺序）与方向；变更经 `onSortChange` 由页面写回 URL。 */
   readonly sort: string;
   readonly direction: SortDirection;
@@ -157,8 +157,8 @@ export function CredentialTable(props: CredentialTableProps): JSX.Element {
 export interface CredentialRowProps {
   readonly credential: AdminCredential;
   readonly onDelete: (credential: AdminCredential) => void;
-  readonly reloadGeneration: Cell<bigint>;
-  readonly loadedGeneration: bigint;
+  readonly reloadGeneration: Cell<number>;
+  readonly loadedGeneration: number;
 }
 
 /** 凭据行：安全字段展示、行内状态操作、手动校验与改名对话框。 */

@@ -58,7 +58,7 @@ export function page(): JSX.Element {
     const current = queryState();
     return [current.name, current.status] as const;
   });
-  const reloadGeneration = createCommandReload(0n);
+  const reloadGeneration = createCommandReload();
   const createOpen = createCell(false);
   const actionBusy = createCell(false);
   const commandGate = usePendingCommandGate();
@@ -79,8 +79,7 @@ export function page(): JSX.Element {
   const pagination = useAdminPagination("users", ["page_size"], 200, 2_147_483_647);
   const users = useVersionedAdminPage(
     pagination,
-    // 分页 helper 的本地世代仍是安全整数；页面的 u64 世代由 bigint 持有并在这里精确转换。
-    () => Number(reloadGeneration()),
+    () => reloadGeneration(),
     () => requestedQuery(),
     async (request, size, signal) => {
       const requestedPage = request[2];
@@ -133,8 +132,7 @@ export function page(): JSX.Element {
     if (current === null || !current.ok) {
       return null;
     }
-    // 读取 helper 以 number 标记本次装载；表格与行统一按 bigint 比较世代。
-    return { generation: BigInt(current.value[0]), page: current.value[1] };
+    return { generation: current.value[0], page: current.value[1] };
   });
   const failure = createValueMemo(() => {
     const current = visible();

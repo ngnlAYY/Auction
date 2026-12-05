@@ -60,7 +60,7 @@ function CommandPage(): JSX.Element {
   const router = useRouter();
   const observed = useContext(CommandRequestsContext);
   const host = useAdminSessionHost();
-  const commands = usePendingCommands(createCommandReload(0n), () => true);
+  const commands = usePendingCommands(createCommandReload(), () => true);
   observed.hosts.push({ session: host, pending: commands.host });
   onCleanup(() => {
     observed.sourceUnmounted = true;

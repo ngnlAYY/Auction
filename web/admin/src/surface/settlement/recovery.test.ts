@@ -82,7 +82,7 @@ async function withRecoveryTable(run: Parameters<typeof withAdminTree>[1]) {
         null,
         100_000,
       );
-      const pending = usePendingCommands(createCell(0n), () => true);
+      const pending = usePendingCommands(createCell(0), () => true);
       const invalidate = createElement("button", { onClick: () => reload.set(1) });
       insert(invalidate, "使恢复报告失效");
       const finish = createElement("button", { onClick: () => loaded.set(1) });
@@ -179,7 +179,7 @@ test("refund_consequences_apply_only_to_recovered_equipment", async () => {
   await withAdminTree("/settlement", async (tree) => {
     const action = createCell("equipment_recovered");
     tree.mount(() => {
-      const pending = usePendingCommands(createCell(0n), () => true);
+      const pending = usePendingCommands(createCell(0), () => true);
       const reload = createCell(0);
       return createComponent(PendingCommandsContext, {
         value: pending,
@@ -301,7 +301,7 @@ for (const scenario of [
         const host: { current: PendingCommandHost | null } = { current: null };
         const close = createCell(false);
         tree.mount(() => {
-          const pending = usePendingCommands(createCell(0n), () => false);
+          const pending = usePendingCommands(createCell(0), () => false);
           host.current = pending.host;
           return createComponent(PendingCommandsContext, {
             value: pending,

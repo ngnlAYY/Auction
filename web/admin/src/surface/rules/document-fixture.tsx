@@ -63,7 +63,7 @@ export function WorkspaceHarness(): JSX.Element {
   const target = createCell(document.locale);
   const notice = createCell<RuleNotice | null>(null);
   const busy = createCell(false);
-  const reloadGeneration = createCommandReload(0n);
+  const reloadGeneration = createCommandReload();
   const pending = usePendingCommands(reloadGeneration, () => true);
 
   return (

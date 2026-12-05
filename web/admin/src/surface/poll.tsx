@@ -16,22 +16,16 @@ import { createEffect, onSettled } from "solid-js";
 /** 可选的自动轮询间隔（秒）；0 表示关闭。与 URL query `poll` 键的合法值一一对应。 */
 export const POLL_INTERVAL_VALUES: readonly number[] = [10, 30, 60];
 
-const UINT64_MAX = 18_446_744_073_709_551_615n;
-
-/** 可见时休眠的延时上限：毫秒数收窄到 u32，超出按 u32::MAX 处理。 */
-const MAX_POLL_DELAY_MILLIS_BIGINT = 4_294_967_295n;
-
-/** 间隔秒数换算成一次等待的毫秒数；秒数超出 u32 毫秒范围时截到上限。 */
-function pollDelayMillis(seconds: bigint): number {
-  const millis = seconds * 1_000n;
-  return Number(millis > MAX_POLL_DELAY_MILLIS_BIGINT ? MAX_POLL_DELAY_MILLIS_BIGINT : millis);
-}
+/** 下拉选项值到秒数的闭集表：关闭与 `POLL_INTERVAL_VALUES` 中的间隔。 */
+const POLL_OPTION_SECONDS: ReadonlyMap<string, number> = new Map(
+  [0, ...POLL_INTERVAL_VALUES].map((seconds) => [String(seconds), seconds]),
+);
 
 /** 可选自动轮询 hook：间隔为 0 时关闭；开启后每隔 `intervalSeconds` 秒执行一次
  * `onPoll`。页面隐藏期间计时挂起而非继续打请求，恢复可见后走完剩余分片继续轮询。
  * 间隔变化（含关闭）时先取消旧任务，再按新间隔从头计时；卸载仍由页面任务作用域取消任务。
  * 取消只释放失效循环的等待与捕获，不补发轮询，也不改变当前请求或页面可见性策略。 */
-export function useAutoPoll(intervalSeconds: () => bigint, onPoll: () => void): void {
+export function useAutoPoll(intervalSeconds: () => number, onPoll: () => void): void {
   const visibility: PageVisibility = createPageVisibility();
   // 只安装一次可见性监听；卸载时释放回调，避免路由反复挂载时监听器累积。
   onSettled(() => {
@@ -46,10 +40,11 @@ export function useAutoPoll(intervalSeconds: () => bigint, onPoll: () => void): 
   createEffect(interval, (seconds) => {
     pollTask?.cancel();
     pollTask = null;
-    if (seconds === 0n) {
+    if (seconds === 0) {
       return;
     }
-    const delayMillis = pollDelayMillis(seconds);
+    // 间隔只取闭集（地址栏解析与下拉都限定在 POLL_INTERVAL_VALUES），换算后远低于定时器上限。
+    const delayMillis = seconds * 1_000;
     pollTask = tasks.spawn(async (context) => {
       for (;;) {
         await sleepWhileVisible(visibility, delayMillis, context.signal);
@@ -62,31 +57,11 @@ export function useAutoPoll(intervalSeconds: () => bigint, onPoll: () => void): 
   });
 }
 
-/** 下拉值解析：`u64` 的文本形式只允许十进制数字（可带前导 `+`），完整接受 `u64` 范围。 */
-function parsePollSeconds(value: string): bigint | null {
-  const digits = value.startsWith("+") ? value.slice(1) : value;
-  if (digits.length === 0) {
-    return null;
-  }
-  let seconds = 0n;
-  for (let index = 0; index < digits.length; index += 1) {
-    const code = digits.charCodeAt(index);
-    if (code < 0x30 || code > 0x39) {
-      return null;
-    }
-    seconds = seconds * 10n + BigInt(code - 0x30);
-    if (seconds > UINT64_MAX) {
-      return null;
-    }
-  }
-  return seconds;
-}
-
 /** 自动轮询开关控件：单个下拉，可选关闭与 10/30/60 秒；默认值由页面 query 决定
  * （仪表盘默认 30 秒自动轮询），变更由页面写回 URL query。 */
 export function AutoPollControls(props: {
-  readonly pollSeconds: bigint;
-  readonly onChange: (seconds: bigint) => void;
+  readonly pollSeconds: number;
+  readonly onChange: (seconds: number) => void;
 }): JSX.Element {
   return (
     <label class="admin-poll-control">
@@ -94,9 +69,9 @@ export function AutoPollControls(props: {
       <select
         value={props.pollSeconds.toString()}
         onChange={(event) => {
-          // 下拉只提供合法闭集；解析失败保持现状。
-          const seconds = parsePollSeconds(event.currentTarget.value);
-          if (seconds !== null) {
+          // 下拉只提供合法闭集；表外的值保持现状。
+          const seconds = POLL_OPTION_SECONDS.get(event.currentTarget.value);
+          if (seconds !== undefined) {
             props.onChange(seconds);
           }
         }}

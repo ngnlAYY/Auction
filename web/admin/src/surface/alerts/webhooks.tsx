@@ -18,7 +18,7 @@ type WebhookView =
   | { readonly kind: "empty" }
   | { readonly kind: "entries"; readonly entries: readonly AdminAlertWebhook[] };
 
-export function WebhookTable(props: { readonly refresh: Cell<bigint> }): JSX.Element {
+export function WebhookTable(props: { readonly refresh: Cell<number> }): JSX.Element {
   const host = useAdminSessionHost();
   const webhooks = createTaskResource(
     () => props.refresh(),

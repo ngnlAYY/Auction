@@ -28,7 +28,6 @@ import {
   type CatalogLookupLoad,
   type CatalogSelection,
   type DetailLoad,
-  generationNumberCell,
   isEmptyCatalogTail,
   matchingLookup,
   reconcileSettlementCatalog,
@@ -56,7 +55,7 @@ const SETTLEMENT_PATH = adminRoutePattern("Settlement");
 /** 加载并展示已结算拍卖的多条件报表页面。 */
 export function page(): JSX.Element {
   const locationRevision = useSettlementLocationRevision();
-  const reloadGeneration = createCommandReload(0n);
+  const reloadGeneration = createCommandReload();
   const initialQuery = createValueMemo((): SettlementQuery | null => {
     locationRevision();
     const query = readSettlementQuery();
@@ -90,7 +89,7 @@ export function page(): JSX.Element {
 interface AdminSettlementPageProps {
   readonly initialQuery: SettlementQuery;
   readonly locationRevision: Cell<number>;
-  readonly reloadGeneration: Cell<bigint>;
+  readonly reloadGeneration: Cell<number>;
 }
 
 function AdminSettlementPage(props: AdminSettlementPageProps): JSX.Element {
@@ -111,7 +110,6 @@ function AdminSettlementPage(props: AdminSettlementPageProps): JSX.Element {
   const catalogPageSize = catalogPagination.sizeSignal();
   const lotPage = createCell(1);
   const recoveryPage = createCell(1);
-  const reloadGenerationNumber = generationNumberCell(props.reloadGeneration);
   const recoveryReloadGeneration = createCell(0);
   const confirmation = createCell<RecoveryConfirmationDraft | null>(null);
   const reason = createCell("");
@@ -122,7 +120,7 @@ function AdminSettlementPage(props: AdminSettlementPageProps): JSX.Element {
     catalogLookup: () => [worldFilter(), requestedSequence()].join(":"),
     settlement: () => selectedAuctionId(),
     recovery: () =>
-      [selectedAuctionId(), reloadGenerationNumber(), recoveryReloadGeneration()].join(":"),
+      [selectedAuctionId(), props.reloadGeneration(), recoveryReloadGeneration()].join(":"),
   };
   const focusReadSuccess = (read: SettlementRead, scope: string): void => {
     if (scope === untrack(readScopes[read])) {
@@ -267,7 +265,7 @@ function AdminSettlementPage(props: AdminSettlementPageProps): JSX.Element {
   );
   const recovery = createTaskResource(
     () => ({
-      generation: [reloadGenerationNumber(), recoveryReloadGeneration()] as const,
+      generation: [props.reloadGeneration(), recoveryReloadGeneration()] as const,
       auctionId: selectedAuctionId(),
     }),
     async (
@@ -447,9 +445,9 @@ function AdminSettlementPage(props: AdminSettlementPageProps): JSX.Element {
   // 恢复表单依赖恢复报告的版本；会话宿主收到回执后，旧报告不能授权新命令。
   const recoveryRead = createValueMemo(
     (): RecoveryRead => ({
-      reload: reloadGenerationNumber,
+      reload: props.reloadGeneration,
       recoveryReload: recoveryReloadGeneration,
-      generation: [reloadGenerationNumber(), recoveryReloadGeneration()],
+      generation: [props.reloadGeneration(), recoveryReloadGeneration()],
       alive: () => alive,
     }),
   );

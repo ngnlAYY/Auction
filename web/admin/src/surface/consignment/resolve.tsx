@@ -62,7 +62,7 @@ export function OrderResolvePanel(props: {
   readonly contractId: string;
   readonly version: number;
   readonly sale: boolean;
-  readonly refresh: Cell<bigint>;
+  readonly refresh: Cell<number>;
   readonly commands?: PendingCommands;
   readonly feedback?: Cell<ResolveFeedback | null>;
 }): JSX.Element {

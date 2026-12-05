@@ -51,7 +51,7 @@ import {
 
 /** 渲染时的配置基线快照；事件入口用它与最新状态核对。 */
 interface ConfigBaselineSnapshot {
-  readonly generation: bigint;
+  readonly generation: number;
   readonly fingerprint: string;
   readonly matchesBaseline: boolean;
 }

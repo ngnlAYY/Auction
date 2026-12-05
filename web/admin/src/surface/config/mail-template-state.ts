@@ -39,7 +39,7 @@ export interface TemplateConfirmation {
 
 type TemplateListResult = Result<readonly AdminMailTemplateDto[], string>;
 /** 列表结果携带读取世代；只有世代与当前刷新计数一致时才允许提交。 */
-export type TemplateListRead = readonly [generation: bigint, result: TemplateListResult];
+export type TemplateListRead = readonly [generation: number, result: TemplateListResult];
 
 /** 卡片持有尚未提交的草稿和确认，已提交的模板意图归认证会话。 */
 export interface TemplateEditState {
@@ -52,7 +52,7 @@ export interface TemplateEditState {
   /** 最近一次被数据库接受的模板键，用于显示成功提示。 */
   readonly accepted: Cell<string | null>;
   readonly snapshot: TaskResource<TemplateListRead>;
-  readonly refresh: Cell<bigint>;
+  readonly refresh: Cell<number>;
   readonly alive: () => boolean;
 
   listReady(): boolean;
@@ -93,7 +93,7 @@ function sameConfirmation(left: TemplateConfirmation | null, right: TemplateConf
 export function useTemplateEditState(
   host: AdminSessionHost,
   snapshot: TaskResource<TemplateListRead>,
-  refresh: Cell<bigint>,
+  refresh: Cell<number>,
 ): TemplateEditState {
   const alive = createLifetimeToken().active;
   const pending = usePendingCommands(refresh, (entity) =>

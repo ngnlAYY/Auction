@@ -34,7 +34,7 @@ export function AlertTable(props: {
   readonly page: AdminAlertPage;
   readonly reason: AlertReasonDraft;
   readonly notice: Cell<AdminActionFeedback | null>;
-  readonly refresh: Cell<bigint>;
+  readonly refresh: Cell<number>;
   readonly pageAlive: () => boolean;
 }): JSX.Element {
   const host = useAdminSessionHost();

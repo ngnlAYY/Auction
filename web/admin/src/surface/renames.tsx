@@ -52,7 +52,7 @@ export function page(): JSX.Element {
     const current = queryState();
     return [current.name, current.page] as const;
   });
-  const reload = createCommandReload(0n);
+  const reload = createCommandReload();
   const notice = createCell<AdminActionFeedback | null>(null);
   const lifetime = createLifetimeToken();
   const commandGate = usePendingCommandGate();

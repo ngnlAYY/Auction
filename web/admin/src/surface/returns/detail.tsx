@@ -53,7 +53,7 @@ interface ReturnDetailPageProps {
 
 interface DetailRead {
   readonly returnId: string;
-  readonly generation: bigint;
+  readonly generation: number;
   readonly result: Result<AdminSettlementReturnDetailResponse, string>;
 }
 
@@ -65,7 +65,7 @@ interface ErrorCode {
 function ReturnDetailPage(props: ReturnDetailPageProps): JSX.Element {
   const host = useAdminSessionHost();
   const returnId = untrack(() => props.returnId);
-  const refresh = createCommandReload(0n);
+  const refresh = createCommandReload();
   // 命令成功后宿主递增 refresh 重读详情；结果未知的命令留在未决区按原 command_id 重试。
   const target = `settlement-return:${returnId}`;
   const commands = usePendingCommands(refresh, (entity) => entity === target);

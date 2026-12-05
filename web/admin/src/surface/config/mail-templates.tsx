@@ -26,19 +26,16 @@ import { MailTemplateEditor, MailTemplateReadersContext } from "./mail-template-
 import { templateLabel } from "./mail-template-labels";
 import { type TemplateListRead, useTemplateEditState } from "./mail-template-state";
 
-const U64_MAX = 18_446_744_073_709_551_615n;
-
 type TemplateListResult = Result<readonly AdminMailTemplateDto[], string>;
 
-function advanceRefresh(refresh: Cell<bigint>): void {
-  const current = refresh.peek();
-  refresh.set(current === U64_MAX ? current : current + 1n);
+function advanceRefresh(refresh: Cell<number>): void {
+  refresh.set(refresh.peek() + 1);
 }
 
 /** 邮件模板编辑卡；模板读取、模板操作和成功提示共享同一份卡片状态。 */
 export function MailTemplateCard(): JSX.Element {
   const host = useAdminSessionHost();
-  const refresh = createCommandReload(0n);
+  const refresh = createCommandReload();
   const snapshot = createTaskResource(
     () => refresh(),
     async (generation, context): Promise<TemplateListRead> => {

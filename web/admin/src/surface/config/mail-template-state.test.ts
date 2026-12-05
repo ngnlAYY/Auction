@@ -65,7 +65,7 @@ function saved(revision: number, body: string): Response {
 
 function editState(page: ReturnType<typeof configPage>) {
   const latest = createCell(published(5));
-  const refresh = createCell(0n);
+  const refresh = createCell(0);
   const states = createCell<ReturnType<typeof useTemplateEditState> | null>(null);
   page.mount(() => {
     const { admin } = getProvidedHost();

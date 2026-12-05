@@ -208,7 +208,7 @@ function OrderFacts(props: { readonly order: AdminOrderV2 }): JSX.Element {
 
 function Evidence(props: {
   readonly contractId: string;
-  readonly generation: () => bigint;
+  readonly generation: () => number;
 }): JSX.Element {
   const host = useAdminSessionHost();
   const page = createCell(1);

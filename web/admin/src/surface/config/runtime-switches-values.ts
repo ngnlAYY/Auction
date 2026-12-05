@@ -81,10 +81,6 @@ export function parsePauseHours(value: string): number | null {
   return Number.isSafeInteger(hours) && PAUSE_HOURS.includes(hours) ? hours : null;
 }
 
-export function incrementUint64(value: bigint): bigint {
-  return value >= UINT64_MAX ? UINT64_MAX : value + 1n;
-}
-
 const TIMESTAMP_PATTERN = /^(.*?)(?:\.(\d{1,9}))?(Z|z|[Uu][Tt][Cc]|[+-]\d{2}:?\d{2})$/u;
 
 /** 宽松 RFC 3339 时刻转成 UTC 纪元纳秒；只用于比较和格式化服务端时刻。 */

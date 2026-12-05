@@ -29,7 +29,7 @@ export interface AdminProxyHistoryProps {
   readonly lotId: string;
   readonly lotCode: string;
   readonly selectedLot: Cell<readonly [string, string] | null>;
-  readonly reloadGeneration: Cell<bigint>;
+  readonly reloadGeneration: Cell<number>;
 }
 
 type ProxyView =

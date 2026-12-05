@@ -46,7 +46,7 @@ type CredentialsView =
 /** 加载并展示 Admin 凭据管理页面。 */
 export function page(): JSX.Element {
   const host = useAdminSessionHost();
-  const reloadGeneration = createCommandReload(0n);
+  const reloadGeneration = createCommandReload();
   const pendingCommands = usePendingCommands(reloadGeneration, (entity) =>
     entity.startsWith("credential:"),
   );
@@ -59,7 +59,7 @@ export function page(): JSX.Element {
   const pagination = useAdminPagination("credentials", ["page_size"], 200, 0x7fffffff);
   const credentials = useVersionedAdminPage(
     pagination,
-    () => Number(reloadGeneration()),
+    () => reloadGeneration(),
     () => requestedPage(),
     (page, size, signal) => {
       if (page > BigInt(Number.MAX_SAFE_INTEGER)) {
@@ -108,7 +108,7 @@ export function page(): JSX.Element {
     const current = queryState.peek();
     if (
       correction !== null &&
-      correction.generation === Number(reloadGeneration.peek()) &&
+      correction.generation === reloadGeneration.peek() &&
       correction.previousPage === current.page &&
       correction.previousSize === pageSize.peek()
     ) {
@@ -124,7 +124,7 @@ export function page(): JSX.Element {
     }
     const [loadedGeneration, page] = current.value;
     return (
-      loadedGeneration === Number(reloadGeneration()) &&
+      loadedGeneration === reloadGeneration() &&
       page.credentials.some(
         (candidate) =>
           candidate.id === credential.id && candidate.state_version === credential.state_version,
@@ -204,7 +204,7 @@ export function page(): JSX.Element {
                 <CredentialTable
                   page={ready().page}
                   reloadGeneration={reloadGeneration}
-                  loadedGeneration={BigInt(ready().generation)}
+                  loadedGeneration={ready().generation}
                   sort={queryState().sort}
                   direction={queryState().direction}
                   onSortChange={(value: readonly [string, SortDirection]) => {

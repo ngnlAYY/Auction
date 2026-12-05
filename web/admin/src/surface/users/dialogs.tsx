@@ -64,7 +64,7 @@ export function runUserAction(
   entity: string,
   action: string,
   feedback: Cell<AdminActionFeedback | null>,
-  reloadGeneration: Cell<bigint>,
+  reloadGeneration: Cell<number>,
   operation: CommandOperation<string | null>,
   options: {
     readonly feedbackAlive?: () => boolean;

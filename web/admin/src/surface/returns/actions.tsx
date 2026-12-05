@@ -40,8 +40,8 @@ function returnFailureTriggersReload(code: string): boolean {
 export function ActionSection(props: {
   readonly detail: AdminSettlementReturnDetailResponse;
   readonly notice: Cell<AdminActionFeedback | null>;
-  readonly refresh: Cell<bigint>;
-  readonly loadedGeneration: bigint;
+  readonly refresh: Cell<number>;
+  readonly loadedGeneration: number;
   readonly restoreFocus: () => void;
 }): JSX.Element {
   const commands = requirePendingCommands();
@@ -132,8 +132,8 @@ function ConfirmDialog(props: {
   readonly pending: PendingAction;
   readonly confirming: Cell<PendingAction | null>;
   readonly notice: Cell<AdminActionFeedback | null>;
-  readonly refresh: Cell<bigint>;
-  readonly loadedGeneration: bigint;
+  readonly refresh: Cell<number>;
+  readonly loadedGeneration: number;
   readonly restoreFocus: () => void;
 }): JSX.Element {
   const host = useAdminSessionHost();

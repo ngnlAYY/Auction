@@ -48,7 +48,7 @@ export function PollingActionsFixture(props: { readonly initiallyPaused?: boolea
             <MailPollingCard
               polling={{ ...polling(key()), paused: props.initiallyPaused ?? false }}
               refresh={refresh}
-              loadedGeneration={0n}
+              loadedGeneration={0}
             />
           )}
         </For>

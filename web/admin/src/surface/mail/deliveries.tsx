@@ -38,7 +38,6 @@ import type { AdminActionFeedback } from "../presentation";
 
 const DIALOG_ID = "mail-delivery-action-dialog";
 const I64_MAX = 9_223_372_036_854_775_807n;
-const U64_MAX = 18_446_744_073_709_551_615n;
 
 /** 由邮件页持有的反馈写入口，每次写入或清除只针对指定投递。 */
 export interface MailDeliveryNoticeWriter {
@@ -54,7 +53,7 @@ export interface MailDeliveriesPanelProps {
   readonly deliveries: readonly AdminMailIntakeDelivery[];
   readonly notice: MailDeliveryNoticeWriter;
   readonly pageAlive: () => boolean;
-  readonly refresh: Cell<bigint>;
+  readonly refresh: Cell<number>;
 }
 
 /** 当前收件的投递分页、重排入口与手动确认。 */
@@ -138,8 +137,7 @@ export function MailDeliveriesPanel(props: MailDeliveriesPanelProps): JSX.Elemen
           code === "stale_state_version" ||
           code === "delivery_recipient_renamed"
         ) {
-          const current = refresh();
-          refresh.set(current === U64_MAX ? U64_MAX : current + 1n);
+          refresh.set(refresh() + 1);
         }
         if (pageAlive()) {
           notice.set([intakeId, { kind: "error", code }], deliveryId);

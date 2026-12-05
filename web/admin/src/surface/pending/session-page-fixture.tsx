@@ -136,7 +136,7 @@ function SessionBody(props: {
 }
 
 function OriginPage(props: { readonly requests: SessionPageRequests }): JSX.Element {
-  const reload = createCommandReload(0n);
+  const reload = createCommandReload();
   const gate = usePendingCommandGate();
   const owner = usePendingCommandsWithGate(reload, gate, () => true);
   const success = createCell(false);
@@ -210,7 +210,7 @@ function GeneratedKeySource(props: {
   readonly requests: SessionPageRequests;
   readonly submitGenerated: () => Promise<Result<string, AdminWriteFailure>>;
 }): JSX.Element {
-  const owner = usePendingCommands(createCommandReload(0n), () => true);
+  const owner = usePendingCommands(createCommandReload(), () => true);
   return (
     <button
       type="button"
@@ -237,7 +237,7 @@ function GeneratedKeySource(props: {
 }
 
 function GatedPage(props: { readonly requests: SessionPageRequests }): JSX.Element {
-  const reload = createCommandReload(0n);
+  const reload = createCommandReload();
   const gate = usePendingCommandGate();
   const owner = usePendingCommandsWithGate(reload, gate, () => true);
   return (

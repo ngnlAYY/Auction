@@ -37,7 +37,7 @@ export function page(): JSX.Element {
   // 状态筛选与分页跟地址栏双向同步；备注、静默时长与命令反馈是瞬态，不入 URL。
   const query = useAlertsQueryState();
   const queryState = query.state;
-  const refresh = createCommandReload(0n);
+  const refresh = createCommandReload();
   const notice = createCell<AdminActionFeedback | null>(null);
   const reason = useAlertReasonDraft();
   let alive = true;

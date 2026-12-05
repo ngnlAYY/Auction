@@ -57,7 +57,7 @@ interface DraftSnapshot<Q, T> {
  */
 export function useDraftPage<Q, T>(
   pagination: AdminPagination,
-  reload: Cell<bigint>,
+  reload: Cell<number>,
   editing: Accessor<boolean>,
   request: () => Q,
   fetch: (query: Q, size: number, signal: AbortSignal) => Promise<Result<T, string>>,
@@ -154,7 +154,7 @@ export function DraftFeedback(props: {
 export function DraftRefreshButton(props: {
   readonly read: DraftRead;
   readonly conflict: boolean;
-  readonly reload: Cell<bigint>;
+  readonly reload: Cell<number>;
   readonly onClose: () => void;
 }): JSX.Element {
   const loading = () => !props.conflict && props.read.kind === "loading";
@@ -194,7 +194,7 @@ export function DraftRefreshButton(props: {
 /** 冲突后的权威读取失败才在关闭时重试，未完成的读取继续约束新草稿。 */
 export function closeEditDraft<T>(
   draft: Cell<T | null>,
-  reload: Cell<bigint>,
+  reload: Cell<number>,
   retry: boolean,
 ): void {
   draft.set(null);

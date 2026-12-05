@@ -339,13 +339,13 @@ test("已了结命令刷新仍挂载的来源页且不投递外壳回执", async
     press(page.tree, SUBMIT);
     await page.settle();
     expect(hasText(page.tree, "来源页收到回执")).toBe(true);
-    expect(source.reload.peek()).toBe(1n);
+    expect(source.reload.peek()).toBe(1);
     expect(page.host.host.entries.peek()).toEqual([]);
     expect(page.host.host.notices.peek()).toEqual([]);
 
     press(page.tree, SUBMIT);
     await page.settle();
-    expect(source.reload.peek()).toBe(2n);
+    expect(source.reload.peek()).toBe(2);
     expect(page.host.host.entries.peek()).toEqual([]);
     expect(page.host.host.notices.peek()).toEqual([]);
     expect(buttonByTextOrNull(page.tree, "关闭已拒绝操作")).not.toBeNull();

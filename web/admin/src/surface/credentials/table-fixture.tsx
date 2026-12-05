@@ -56,9 +56,9 @@ function CredentialRowSource(props: NonNullable<CredentialTableFixtureProps["row
   const pagination = useAdminPagination("credential-version-test", ["page_size"], null, 100);
   const rows = useVersionedAdminPage(
     pagination,
-    () => Number(reload()),
+    () => reload(),
     () => 1,
-    () => (reload.peek() === 0n ? Promise.resolve(ok(props.initial)) : props.read()),
+    () => (reload.peek() === 0 ? Promise.resolve(ok(props.initial)) : props.read()),
   );
   const row = () => {
     const current = rows();
@@ -67,7 +67,7 @@ function CredentialRowSource(props: NonNullable<CredentialTableFixtureProps["row
   const visible = createCell(true);
   return (
     <PendingCommandsContext value={observedOwner}>
-      <button type="button" onClick={() => reload.set(1n)}>
+      <button type="button" onClick={() => reload.set(1)}>
         使凭据投影失效
       </button>
       <button type="button" onClick={() => visible.set(false)}>
@@ -79,7 +79,7 @@ function CredentialRowSource(props: NonNullable<CredentialTableFixtureProps["row
             <tbody>
               <CredentialRow
                 credential={current()[1]}
-                loadedGeneration={BigInt(current()[0])}
+                loadedGeneration={current()[0]}
                 reloadGeneration={reload}
                 onDelete={() => {}}
               />

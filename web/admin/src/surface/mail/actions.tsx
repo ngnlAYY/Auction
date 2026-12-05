@@ -33,7 +33,7 @@ export type MailNotice = Result<number, string>;
 
 /** 轮询动作区属性；命令宿主按活动邮箱筛选实体。 */
 export interface MailPollingCommandsProps {
-  readonly refresh: Cell<bigint>;
+  readonly refresh: Cell<number>;
   readonly activeMailbox: Cell<string>;
   readonly children: JSX.Element;
 }
@@ -133,8 +133,8 @@ export function MailTriggerButton(): JSX.Element {
 
 interface MailPollingCardProps {
   readonly polling: AdminMailPolling;
-  readonly refresh: Cell<bigint>;
-  readonly loadedGeneration: bigint;
+  readonly refresh: Cell<number>;
+  readonly loadedGeneration: number;
 }
 
 /** 单个邮箱的轮询状态卡；调用方必须以 `mailbox_key` 作列表 key，切换邮箱时销毁旧卡片的局部反馈。 */

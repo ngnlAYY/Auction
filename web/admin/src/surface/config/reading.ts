@@ -31,7 +31,7 @@ export type ConfigReadStatus =
 
 /** 本轮读取已处理，可据此显示状态或校验写入基线。 */
 export interface CompletedConfigRead {
-  readonly generation: bigint;
+  readonly generation: number;
   readonly status: ConfigReadStatus;
   readonly restartRequired: boolean;
   readonly workerRestartState: AdminWorkerRestartStateDto | null;
@@ -40,7 +40,7 @@ export interface CompletedConfigRead {
 /** 只有本轮读取接受的基线指纹能授权配置操作。 */
 export function completedConfigReadMatchesBaseline(
   read: CompletedConfigRead,
-  generation: bigint,
+  generation: number,
   fingerprint: string,
 ): boolean {
   return (

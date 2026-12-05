@@ -19,7 +19,7 @@ import { type CommandSource, createCommandReload } from "./sources";
 
 /** 已挂载来源页及其命令入口。 */
 export interface PendingSourceFixture {
-  readonly reload: Cell<bigint>;
+  readonly reload: Cell<number>;
   readonly gate: PendingCommandGate | null;
   readonly rejections: Cell<readonly CommandNotice[]>;
   readonly source: CommandSource;
@@ -65,7 +65,7 @@ export function createPendingHarness(options: { readonly gate?: boolean } = {}):
       };
     });
     const registerSource = (sourceGate: PendingCommandGate | null): PendingSourceFixture => {
-      const reload = createCommandReload(0n);
+      const reload = createCommandReload();
       const rejections = createCell<readonly CommandNotice[]>([]);
       const sourceCell = createCell<CommandSource>({
         reload,

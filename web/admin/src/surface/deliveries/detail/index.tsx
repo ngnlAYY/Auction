@@ -55,7 +55,7 @@ const ACKNOWLEDGE_REASON_ERROR_ID = "delivery-acknowledge-reason-error";
 
 interface DetailRead {
   readonly deliveryId: string;
-  readonly revision: bigint;
+  readonly revision: number;
   readonly result: Result<AdminDeliveryDetailWithActionsResponse, string>;
 }
 
@@ -80,7 +80,7 @@ function DeliveryDetailPage(props: DeliveryDetailPageProps): JSX.Element {
   const host = useAdminSessionHost();
   const deliveryId = untrack(() => props.deliveryId);
   const entity = deliveryCommandEntity(deliveryId);
-  const refresh = createCommandReload(0n);
+  const refresh = createCommandReload();
   const commands = usePendingCommands(refresh, (candidate) => candidate === entity);
   const occupied = (): boolean => commands.contains(entity);
   const blockedNote = (): string | null => (occupied() ? "admin-delivery-command-occupied" : null);

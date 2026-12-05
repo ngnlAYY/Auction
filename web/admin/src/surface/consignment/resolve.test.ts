@@ -91,7 +91,7 @@ async function withPanel(run: (tree: Tree, mount: () => void) => Promise<void>):
           contractId: CONTRACT,
           version: 3,
           sale: true,
-          refresh: createCell(0n),
+          refresh: createCell(0),
         }),
       ),
     );

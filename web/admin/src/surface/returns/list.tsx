@@ -48,7 +48,7 @@ export function page(): JSX.Element {
   const host = useAdminSessionHost();
   const query = useReturnsQueryState();
   const queryState = query.state;
-  const refresh = createCommandReload(0n);
+  const refresh = createCommandReload();
   const commands = usePendingCommands(refresh, (entity) => entity.startsWith("settlement-return:"));
   const lookup = createCell("");
   const lookupInvalid = createCell(false);

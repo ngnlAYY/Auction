@@ -18,7 +18,7 @@ export function ReleaseHoldAction(props: {
   readonly record: AdminListingV2;
   readonly commands: PendingCommands;
   readonly currentRead: () => boolean;
-  readonly readGeneration?: () => bigint | null;
+  readonly readGeneration?: () => number | null;
   readonly onFeedback: (feedback: DelistFeedback | null) => void;
 }): JSX.Element {
   const host = useAdminSessionHost();

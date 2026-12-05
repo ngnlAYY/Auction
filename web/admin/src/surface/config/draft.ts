@@ -31,7 +31,7 @@ export interface ConfigDraft {
   readonly notice: Cell<ConfigNotice | null>;
   readonly restartRequired: Cell<boolean>;
   readonly dirty: Accessor<boolean>;
-  readonly refresh: Cell<bigint>;
+  readonly refresh: Cell<number>;
   readonly validating: Cell<boolean>;
 
   /** 在认证会话中预校验候选。回执只适用于发出时的基线和草稿内容。 */
@@ -71,7 +71,7 @@ export function useConfigDraft(): ConfigDraft {
   const command = createCell<ConfigCommand | null>(null);
   const notice = createCell<ConfigNotice | null>(null);
   const restartRequired = createCell(false);
-  const refresh = createCommandReload(0n);
+  const refresh = createCommandReload();
   const validating = createCell(false);
   const tasks = createTaskScope();
   const dirty = createValueMemo(() => {

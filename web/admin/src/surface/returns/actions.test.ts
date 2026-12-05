@@ -61,8 +61,8 @@ for (const scenario of ["写入拒绝", "写前网络失败"] as const) {
     );
     await withAdminTree(`/settlement-returns/${CASE}`, async (tree) => {
       tree.requests.installBrowserRequest();
-      const refresh = createCell(0n);
-      const sourceGeneration = createCell(0n);
+      const refresh = createCell(0);
+      const sourceGeneration = createCell(0);
       const notice = createCell<AdminActionFeedback | null>(null);
       const requests: ReturnType<typeof recordRequest>[] = [];
       const restore = installFixtureFetch(async (input, init) => {
@@ -91,7 +91,7 @@ for (const scenario of ["写入拒绝", "写前网络失败"] as const) {
                 detail,
                 notice,
                 refresh,
-                loadedGeneration: 0n,
+                loadedGeneration: 0,
                 restoreFocus() {},
               });
             },
@@ -108,8 +108,8 @@ for (const scenario of ["写入拒绝", "写前网络失败"] as const) {
         expect(requests.map(({ method }) => method)).toEqual(
           scenario === "写入拒绝" ? ["GET", "POST"] : ["GET"],
         );
-        expect(refresh.peek()).toBe(scenario === "写入拒绝" ? 1n : 0n);
-        expect(sourceGeneration.peek()).toBe(1n);
+        expect(refresh.peek()).toBe(scenario === "写入拒绝" ? 1 : 0);
+        expect(sourceGeneration.peek()).toBe(1);
         expect(notice.peek()).toEqual({
           kind: "error",
           code: scenario === "写入拒绝" ? "stale_settlement_return_state" : "network_error",

@@ -54,7 +54,7 @@ export interface AdminAuctionScheduleDialogProps {
   readonly latestVersion: number | null;
   readonly read: DraftRead;
   readonly notice: Cell<AdminAuctionNotice | null>;
-  readonly reloadGeneration: Cell<bigint>;
+  readonly reloadGeneration: Cell<number>;
 }
 
 /** 预览/草稿场次的排期对话框：校验三项时间、冻结提交正文并接入未决命令宿主。 */

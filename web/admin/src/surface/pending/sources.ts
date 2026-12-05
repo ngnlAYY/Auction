@@ -14,7 +14,7 @@ import {
 
 /** 一次页面挂载的读取视图；投影按实体或集合匹配已了结的命令。 */
 export interface CommandSource {
-  readonly reload: Cell<bigint>;
+  readonly reload: Cell<number>;
   readonly gate: PendingCommandGate | null;
   readonly rejections: Cell<readonly CommandNotice[]>;
   readonly matchesEntity: (entity: string) => boolean;
@@ -33,22 +33,9 @@ interface ReloadLifetime {
   readonly registrations: Set<LifetimeToken>;
 }
 
-const RELOAD_LIFETIMES = new WeakMap<Cell<bigint>, ReloadLifetime>();
+const RELOAD_LIFETIMES = new WeakMap<Cell<number>, ReloadLifetime>();
 /** 每个登记组件自己的存活标记；旧快照只认取得它的那一次登记。 */
 const SOURCE_LIFETIMES = new WeakMap<CommandSource, LifetimeToken>();
-
-/** Rust `u64::MAX`；世代与初值都不得越过这个边界。 */
-const U64_MAX = 18_446_744_073_709_551_615n;
-
-function validGeneration(value: bigint): boolean {
-  return value >= 0n && value <= U64_MAX;
-}
-
-function assertGeneration(value: bigint): void {
-  if (!validGeneration(value)) {
-    throw new RangeError("读取世代超出 u64 范围");
-  }
-}
 
 /**
  * 绑定当前作用域的存活标记。
@@ -66,7 +53,7 @@ function createLifetimeToken(): LifetimeToken {
   return { active: () => active };
 }
 
-function lifetimeFor(reload: Cell<bigint>): ReloadLifetime {
+function lifetimeFor(reload: Cell<number>): ReloadLifetime {
   let lifetime = RELOAD_LIFETIMES.get(reload);
   if (lifetime === undefined) {
     lifetime = { creation: null, registrations: new Set() };
@@ -81,9 +68,8 @@ function lifetimeFor(reload: Cell<bigint>): ReloadLifetime {
  * 世代随创建它的作用域销毁；运行配置这类由父级创建、子页登记的世代必须在父级
  * 调用本函数（或 {@link trackCommandReload}），否则子页卸载后无法判断世代是否仍存活。
  */
-export function createCommandReload(initial: bigint = 0n): Cell<bigint> {
-  assertGeneration(initial);
-  const reload = createCell(initial);
+export function createCommandReload(): Cell<number> {
+  const reload = createCell(0);
   trackCommandReload(reload);
   return reload;
 }
@@ -95,9 +81,7 @@ export function createCommandReload(initial: bigint = 0n): Cell<bigint> {
  * 的接线。每次调用生成独立的存活标记并成为当前的创建绑定；之前取得的快照继续使用
  * 它自己的标记，不会因为同一世代再次登记而恢复存活。
  */
-function trackCommandReload(reload: Cell<bigint>): void {
-  // 既有 Cell 也可能带着调用方写入的越界值；与工厂一样在接线入口拒绝。
-  assertGeneration(reload.peek());
+function trackCommandReload(reload: Cell<number>): void {
   lifetimeFor(reload).creation = createLifetimeToken();
 }
 
@@ -106,7 +90,7 @@ function trackCommandReload(reload: Cell<bigint>): void {
  *
  * 显式登记优先：创建作用域销毁后，即使还有旧组件登记着这个世代，也不能再推进它。
  */
-function reloadAlive(reload: Cell<bigint>): () => boolean {
+function reloadAlive(reload: Cell<number>): () => boolean {
   const lifetime = RELOAD_LIFETIMES.get(reload);
   if (lifetime === undefined) {
     // 没有生命周期信息的世代保持旧行为；调用方可改用 createCommandReload 精确判定。
@@ -147,7 +131,7 @@ function snapshotAlive(host: PendingCommandHost, source: CommandSource): () => b
 
 /** 注册当前挂载的读取视图。投影按实体或集合匹配已了结的命令。 */
 export function usePendingCommands(
-  reload: Cell<bigint>,
+  reload: Cell<number>,
   matchesEntity: (entity: string) => boolean,
 ): PendingCommands {
   return usePendingCommandsWithGate(reload, null, matchesEntity);
@@ -162,7 +146,7 @@ export function usePendingCommands(
  * {@link trackCommandReload}，让宿主能判断父级作用域是否仍存活。
  */
 export function usePendingCommandsWithGate(
-  reload: Cell<bigint>,
+  reload: Cell<number>,
   gate: PendingCommandGate | null,
   matchesEntity: (entity: string) => boolean,
 ): PendingCommands {
@@ -212,13 +196,13 @@ export function reloadsFor(
   host: PendingCommandHost,
   entity: string,
 ): readonly {
-  readonly reload: Cell<bigint>;
-  readonly previous: bigint;
+  readonly reload: Cell<number>;
+  readonly previous: number;
   readonly alive: () => boolean;
 }[] {
   const reloads: {
-    readonly reload: Cell<bigint>;
-    readonly previous: bigint;
+    readonly reload: Cell<number>;
+    readonly previous: number;
     readonly alive: () => boolean;
   }[] = [];
   for (const registration of host.sources.peek()) {
@@ -231,28 +215,18 @@ export function reloadsFor(
     if (!alive()) {
       continue;
     }
-    const previous = source.reload.peek();
-    // 调用方可能在同一 Cell 里写入越界值；与推进处一样拒绝超出 u64 的世代。
-    if (!validGeneration(previous)) {
-      continue;
-    }
-    reloads.push({ reload: source.reload, previous, alive });
+    reloads.push({ reload: source.reload, previous: source.reload.peek(), alive });
   }
   return reloads;
 }
 
 /** 草稿清理和当前读取世代一起推进，防止较早的读取结果重新装配旧数据。 */
-export function advanceCommandReload(reload: Cell<bigint>): void {
+export function advanceCommandReload(reload: Cell<number>): void {
   // 创建作用域已销毁的世代不能再被写入，
   // 即使命令交付后仍持有旧 Cell；父级创建、子页登记的世代由创建的父级判定存活。
   if (!reloadAlive(reload)()) {
     return;
   }
-  // 通过存活判定后写入总是生效；用 bigint 保留 `u64` 的边界，并在 `u64::MAX` 饱和。
-  const current = reload.peek();
-  // 调用方可能在采样后写入越界值；越界世代不再推进。
-  if (!validGeneration(current)) {
-    return;
-  }
-  reload.set(current === U64_MAX ? current : current + 1n);
+  // 通过存活判定后写入总是生效；世代只在本页内存里递增，到不了安全整数上限。
+  reload.set(reload.peek() + 1);
 }

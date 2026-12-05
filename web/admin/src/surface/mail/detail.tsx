@@ -18,15 +18,13 @@ import {
   processingCodeMessage,
 } from "./messages";
 
-const U64_MAX = 18_446_744_073_709_551_615n;
-
 /** 邮件详情面板属性；`visible` 为假时不渲染任何节点。 */
 export interface MailIntakeDetailPanelProps {
   readonly visible: boolean;
   readonly detail: AdminMailIntakeDetail | null;
   readonly loading: boolean;
   readonly error: string | null;
-  readonly refresh: Cell<bigint>;
+  readonly refresh: Cell<number>;
   readonly deliveryNotice: MailDeliveryNoticeWriter;
   readonly onClose: () => void;
 }
@@ -39,8 +37,7 @@ export function MailIntakeDetailPanel(props: MailIntakeDetailPanelProps): JSX.El
     pageAlive = false;
   });
   const nextRefresh = (): void => {
-    const current = props.refresh();
-    props.refresh.set(current === U64_MAX ? U64_MAX : current + 1n);
+    props.refresh.set(props.refresh() + 1);
   };
   return (
     <Show when={props.visible}>
@@ -100,7 +97,7 @@ export function MailIntakeDetailPanel(props: MailIntakeDetailPanelProps): JSX.El
 
 interface MailIntakeDetailContentProps {
   readonly detail: AdminMailIntakeDetail;
-  readonly refresh: Cell<bigint>;
+  readonly refresh: Cell<number>;
   readonly deliveryNotice: MailDeliveryNoticeWriter;
   readonly pageAlive: () => boolean;
   readonly onClose: () => void;

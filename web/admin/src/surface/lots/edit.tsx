@@ -88,7 +88,7 @@ export interface AdminLotEditDialogProps {
   readonly draft: Cell<LotEdit | null>;
   readonly latestVersion: number | null;
   readonly read: DraftRead;
-  readonly reloadGeneration: Cell<bigint>;
+  readonly reloadGeneration: Cell<number>;
   readonly notice: Cell<LotUpdateNotice | null>;
   readonly host: AdminSessionHost;
   readonly pageAlive: () => boolean;

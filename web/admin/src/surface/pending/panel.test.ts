@@ -117,7 +117,7 @@ test("显式移除先把焦点移到下一条记录再回主区", async () => {
           createComponent(PendingCommandHostContext, {
             value: host,
             get children() {
-              const owner = usePendingCommands(createCommandReload(0n), () => true);
+              const owner = usePendingCommands(createCommandReload(), () => true);
               const send = createElement("button", {
                 type: "button",
                 onClick() {

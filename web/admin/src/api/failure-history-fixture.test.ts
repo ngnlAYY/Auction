@@ -75,7 +75,7 @@ async function withPendingCommands<T>(
       return usePendingCommandHost(registration.host);
     });
     const source = createCell<CommandSource>({
-      reload: createCell(0n),
+      reload: createCell(0),
       gate: null,
       rejections: createCell<readonly CommandNotice[]>([]),
       matchesEntity: () => true,
@@ -136,14 +136,14 @@ export async function runHistoryCase(
           error: "request_timeout",
         });
         expect(origin.rejections.peek(), label).toEqual([]);
-        expect(origin.reload.peek(), label).toBe(0n);
+        expect(origin.reload.peek(), label).toBe(0);
         host.retry(commandId);
         await waitForAttempt(() => origin.commands.isBusy(entity));
       }
 
       expect(origin.commands.contains(entity), label).toBe(!settled);
       expect(host.entries.peek(), label).toHaveLength(settled ? 0 : 1);
-      expect(origin.reload.peek(), label).toBe(settled ? 1n : 0n);
+      expect(origin.reload.peek(), label).toBe(settled ? 1 : 0);
       expect(host.notices.peek(), label).toEqual([]);
       if (settled) {
         expect(origin.rejections.peek(), label).toHaveLength(1);

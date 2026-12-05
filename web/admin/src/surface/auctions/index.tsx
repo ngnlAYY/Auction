@@ -27,7 +27,7 @@ export function page(): JSX.Element {
   // 世界筛选与分页跟地址栏双向同步：刷新、分享链接和浏览器前进/后退都能恢复视图。
   const query = useAuctionsQueryState();
   const queryState = query.state;
-  const reloadGeneration = createCommandReload(0n);
+  const reloadGeneration = createCommandReload();
   const pending = usePendingCommands(reloadGeneration, (entity) => {
     return (
       entity === "create-auction" || entity.startsWith("auction:") || entity.startsWith("intake:")

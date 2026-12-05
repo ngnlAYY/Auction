@@ -47,7 +47,7 @@ function SourcePage(): JSX.Element {
   const config = required(useContext(ConfigDraftContext), "运行配置草稿");
   const documents = required(useContext(DocumentDraftsContext), "站点文档草稿");
   const session = useAdminSessionHost();
-  const commands = usePendingCommands(createCommandReload(0n), () => true);
+  const commands = usePendingCommands(createCommandReload(), () => true);
 
   onCleanup(() => {
     observation.unmounts += 1;

@@ -103,7 +103,7 @@ export interface ReadView<T> {
 export interface EditorScope {
   readonly owner: PendingCommands;
   readonly host: AdminSessionHost;
-  readonly reload: Cell<bigint>;
+  readonly reload: Cell<number>;
   useRead<T>(
     scope: string,
     editing: Accessor<boolean>,
@@ -285,7 +285,7 @@ export async function withEditor(
       }),
     );
     const mount = () => {
-      const reload = createCommandReload(0n);
+      const reload = createCommandReload();
       const owner = usePendingCommands(reload, () => true);
       const scope: EditorScope = {
         owner,

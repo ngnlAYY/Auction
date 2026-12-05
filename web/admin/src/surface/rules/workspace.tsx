@@ -47,7 +47,7 @@ export interface AdminRulesWorkspaceProps {
   readonly baseline: Cell<RulesBaseline | null>;
   readonly notice: Cell<RuleNotice | null>;
   readonly busy: Cell<boolean>;
-  readonly reloadGeneration: Cell<bigint>;
+  readonly reloadGeneration: Cell<number>;
   readonly pending: PendingCommands;
   readonly dirty: Accessor<boolean>;
 }

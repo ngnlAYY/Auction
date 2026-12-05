@@ -63,12 +63,12 @@ export function outboxPage(): JSX.Element {
 
 function pageWithCopy(): JSX.Element {
   const host = useAdminSessionHost();
-  const eventRefresh = createCell(0n);
-  const failureRefresh = createCell(0n);
-  const lagRefresh = createCell(0n);
+  const eventRefresh = createCell(0);
+  const failureRefresh = createCell(0);
+  const lagRefresh = createCell(0);
   const notice = createCell<AdminActionFeedback | null>(null);
   const selectedFailure = createCell<RealtimeFailure | null>(null);
-  const replayRefresh = createCommandReload(0n);
+  const replayRefresh = createCommandReload();
   const pending = usePendingCommands(replayRefresh, (entity) =>
     entity.startsWith("realtime-failure:"),
   );
@@ -189,7 +189,7 @@ function pageWithCopy(): JSX.Element {
   );
 
   // 各分区只在自己的读取（含配套计数）完成后轮询；慢请求不能被下一节拍取消。
-  const pollSeconds = createValueMemo(() => BigInt(queryState().pollSeconds));
+  const pollSeconds = createValueMemo(() => queryState().pollSeconds);
   useAutoPoll(pollSeconds, () => {
     if (eventAllowed() && eventsStatus() === "ready" && eventOverview.state() === "ready") {
       bumpRefresh(eventRefresh);
@@ -313,7 +313,7 @@ function pageWithCopy(): JSX.Element {
               pollSeconds={pollSeconds()}
               onChange={(seconds) => {
                 // 开关与间隔变更立即生效并写回地址栏。
-                query.push({ ...queryState(), pollSeconds: Number(seconds) });
+                query.push({ ...queryState(), pollSeconds: seconds });
               }}
             />
             <button type="button" class="admin-btn-secondary" onClick={refreshAll}>

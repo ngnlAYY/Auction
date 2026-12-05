@@ -5,9 +5,6 @@ import { createRefMemo } from "@auction/web-shared/reactive/memo";
 import type { Result } from "@auction/web-shared/result";
 import type { Accessor } from "solid-js";
 
-/** `u64::MAX`；刷新计数在边界饱和。 */
-const U64_MAX = 18_446_744_073_709_551_615n;
-
 /** 分区内容视图；首次完成前是 loading，读取失败时保留稳定错误码。 */
 export type SectionView<T> =
   | { readonly kind: "loading" }
@@ -29,10 +26,9 @@ export function paginationPage(page: bigint): number | null {
   return page > BigInt(Number.MAX_SAFE_INTEGER) ? null : Number(page);
 }
 
-/** Rust `u64::saturating_add(1)`；刷新计数只用于触发重读。 */
-export function bumpRefresh(refresh: Cell<bigint>): void {
-  const current = refresh.peek();
-  refresh.set(current === U64_MAX ? current : current + 1n);
+/** 刷新计数只用于触发重读。 */
+export function bumpRefresh(refresh: Cell<number>): void {
+  refresh.set(refresh.peek() + 1);
 }
 
 /** 一个分区的展示视图、整页快照与错误码；三者都只在对应读取完成时才有值。 */

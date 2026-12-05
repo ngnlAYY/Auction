@@ -223,7 +223,7 @@ export interface AdminAuctionActionDialogProps {
   readonly latestVersion: number | null;
   readonly notice: Cell<AdminAuctionNotice | null>;
   readonly pending: Cell<LifecycleDraft | null>;
-  readonly reloadGeneration: Cell<bigint>;
+  readonly reloadGeneration: Cell<number>;
   readonly read: DraftRead;
 }
 

@@ -89,7 +89,7 @@ export function submitAlertCommand(
   host: AdminSessionHost,
   pending: PendingCommands,
   notice: Cell<AdminActionFeedback | null>,
-  refresh: Cell<bigint>,
+  refresh: Cell<number>,
   pageAlive: () => boolean,
   command: AlertCommand,
 ): void {

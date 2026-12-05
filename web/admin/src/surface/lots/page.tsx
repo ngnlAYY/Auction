@@ -46,7 +46,7 @@ function AdminAuctionLotsPage(props: { readonly auctionId: string }): JSX.Elemen
   const query = useLotsQueryState();
   const queryState = query.state;
   const requestedPage = createValueMemo(() => queryState().page);
-  const reloadGeneration = createCommandReload(0n);
+  const reloadGeneration = createCommandReload();
   let intakeEntity: string | null = null;
   const deferredIntakeEntities = new Set<string>();
   const pagination = useAdminPagination("lots", ["page_size"], 100, 100_000);
@@ -249,7 +249,7 @@ function AdminLotLoading(): JSX.Element {
 
 function AdminLotLoadError(props: {
   readonly detail: string;
-  readonly reloadGeneration: Cell<bigint>;
+  readonly reloadGeneration: Cell<number>;
 }): JSX.Element {
   return (
     <section class="admin-auction-page" aria-labelledby="auction-title">

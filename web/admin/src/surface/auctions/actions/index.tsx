@@ -84,7 +84,7 @@ export interface AdminAuctionDraftDialogsProps {
   readonly latestVersion: number | null;
   readonly read: DraftRead;
   readonly notice: Cell<AdminAuctionNotice | null>;
-  readonly reloadGeneration: Cell<bigint>;
+  readonly reloadGeneration: Cell<number>;
 }
 
 export function AdminAuctionDraftDialogs(props: AdminAuctionDraftDialogsProps): JSX.Element {
