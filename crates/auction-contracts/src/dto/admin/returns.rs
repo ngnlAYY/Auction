@@ -10,13 +10,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::super::response::deserialize_required_option;
-use super::pagination::AdminStrictPaginationResponse;
-
-/// 列表单页上限，与应用层端口一致。
-pub const ADMIN_SETTLEMENT_RETURN_MAX_PAGE_SIZE: i64 = 200;
-
-/// 列表行偏移上限，与应用层端口一致；超过时整页请求拒绝。
-pub const ADMIN_SETTLEMENT_RETURN_MAX_OFFSET: i64 = 10_000;
+use super::pagination::AdminPaginationResponse;
 
 /// 案件状态闭集（`settlement_return_cases.status`）。
 pub const ADMIN_SETTLEMENT_RETURN_STATUSES: [&str; 10] = [
@@ -31,10 +25,6 @@ pub const ADMIN_SETTLEMENT_RETURN_STATUSES: [&str; 10] = [
     "inbox_closed",
     "reviewed",
 ];
-
-/// 已结案状态：代管、已补寄、留箱与已核对；其余状态计入待办。
-pub const ADMIN_SETTLEMENT_RETURN_CLOSED_STATUSES: [&str; 4] =
-    ["held", "resent", "inbox_closed", "reviewed"];
 
 /// 证据分类闭集（`settlement_return_evidence.match_state`）。
 pub const ADMIN_SETTLEMENT_RETURN_MATCH_STATES: [&str; 4] =
@@ -274,7 +264,7 @@ pub struct AdminSettlementReturnSummaryResponse {
 #[serde(deny_unknown_fields)]
 pub struct AdminSettlementReturnListResponse {
     pub returns: Vec<AdminSettlementReturnSummaryResponse>,
-    pub pagination: AdminStrictPaginationResponse,
+    pub pagination: AdminPaginationResponse,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Serialize)]
@@ -379,10 +369,6 @@ pub struct AdminSettlementReturnCommandResponse {
     pub status: AdminSettlementReturnStatus,
 }
 
-/// 持久 Take 的执行状态闭集（`settlement_return_actions.execution_state`）。
-pub const ADMIN_SETTLEMENT_RETURN_TAKE_STATES: [&str; 4] =
-    ["pending", "enqueued", "satisfied", "manual_reconcile"];
-
 /// 结算义务种类闭集（列表筛选与摘要）。
 pub const ADMIN_SETTLEMENT_RETURN_OBLIGATION_KINDS: [&str; 7] = [
     "winner_equipment_cod",
@@ -398,10 +384,7 @@ pub const ADMIN_SETTLEMENT_RETURN_OBLIGATION_KINDS: [&str; 7] = [
 mod tests {
     use serde_json::json;
 
-    use super::{
-        ADMIN_SETTLEMENT_RETURN_CLOSED_STATUSES, ADMIN_SETTLEMENT_RETURN_STATUSES,
-        AdminSettlementReturnHandleRequest, AdminSettlementReturnSummaryResponse,
-    };
+    use super::{AdminSettlementReturnHandleRequest, AdminSettlementReturnSummaryResponse};
 
     fn summary() -> serde_json::Value {
         json!({
@@ -449,9 +432,9 @@ mod tests {
         assert!(serde_json::from_value::<AdminSettlementReturnSummaryResponse>(extra).is_err());
     }
 
-    /// handle 请求只接受三个字段；已结案状态是状态闭集的子集。
+    /// handle 请求只接受三个字段。
     #[test]
-    fn handle_request_and_closed_sets_are_consistent() {
+    fn handle_request_rejects_extra_fields() {
         let request = json!({
             "command_id": "0f8fad5b-d9cb-469f-a165-70867728950e",
             "expected_version": 2,
@@ -465,11 +448,6 @@ mod tests {
             "recipient": "Other"
         });
         assert!(serde_json::from_value::<AdminSettlementReturnHandleRequest>(extra).is_err());
-        assert!(
-            ADMIN_SETTLEMENT_RETURN_CLOSED_STATUSES
-                .iter()
-                .all(|status| ADMIN_SETTLEMENT_RETURN_STATUSES.contains(status))
-        );
     }
 
     #[test]

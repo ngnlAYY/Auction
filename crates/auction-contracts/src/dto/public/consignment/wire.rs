@@ -7,7 +7,7 @@ use serde::Serializer;
 use serde::de::Error;
 use uuid::Uuid;
 
-pub(super) const SAFE_INTEGER_MAX: i64 = 9_007_199_254_740_991;
+pub(in crate::dto) const SAFE_INTEGER_MAX: i64 = 9_007_199_254_740_991;
 pub(super) const PRICE_MAX: i64 = 1_000_000_000;
 pub(super) const FEE_BPS_MAX: i64 = 9_999;
 
@@ -20,12 +20,12 @@ macro_rules! json_object {
         pub struct $name:ident $(<$item:ident>)? {
             $($(#[$field_attr:meta])* pub $field:ident: $ty:ty,)*
         }
-        $(=> $validate:ident $($direction:ident)?)?
+        $(=> $validate:ident)?
     ) => {
         json_object!(@impl ($($options)*) ($(#[$attr])*) struct $name $(<$item>)?
             { $(pub $field: $ty,)* }
             { $($(#[$field_attr])* pub $field: $ty,)* }
-            $(=> $validate $($direction)?)?
+            $(=> $validate)?
         );
     };
     (
@@ -36,19 +36,19 @@ macro_rules! json_object {
                 $($(#[$field_attr:meta])* $field:ident: $ty:ty),* $(,)?
             },)*
         }
-        $(=> $validate:ident $($direction:ident)?)?
+        $(=> $validate:ident)?
     ) => {
         json_object!(@impl ($($options)*) ($(#[$attr])*) enum $name
             { $($(#[$variant_attr])* $variant { $($field: $ty,)* },)* }
             { $($variant { $($(#[$field_attr])* $field: $ty,)* },)* }
-            $(=> $validate $($direction)?)?
+            $(=> $validate)?
         );
     };
     (
         @impl ($($options:tt)*) ($($attrs:tt)*) $kind:ident $name:ident $(<$item:ident>)?
         { $($public_body:tt)* }
         { $($wire_body:tt)* }
-        $(=> $validate:ident $($direction:ident)?)?
+        $(=> $validate:ident)?
     ) => {
         $($attrs)*
         pub $kind $name $(<$item>)? { $($public_body)* }
@@ -62,7 +62,7 @@ macro_rules! json_object {
 
             impl$(<$item: serde::Serialize>)? serde::Serialize for $name $(<$item>)? {
                 fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-                    $(json_object!(@validate_output self, $validate $($direction)?);)?
+                    $(self.$validate().map_err(serde::ser::Error::custom)?;)?
                     Wire::serialize(self, serializer)
                 }
             }
@@ -97,10 +97,6 @@ macro_rules! json_object {
                 }
             }
         };
-    };
-    (@validate_output $object:ident, $validate:ident decode_only) => {};
-    (@validate_output $object:ident, $validate:ident) => {
-        $object.$validate().map_err(serde::ser::Error::custom)?;
     };
 }
 
@@ -142,7 +138,7 @@ macro_rules! string_enum {
     };
 }
 
-pub(super) use string_enum;
+pub(in crate::dto) use string_enum;
 
 pub(super) fn integer<'de, const MIN: i64, const MAX: i64, D: Deserializer<'de>>(
     deserializer: D,

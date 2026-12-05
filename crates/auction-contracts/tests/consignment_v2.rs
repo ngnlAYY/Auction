@@ -30,11 +30,9 @@ use auction_contracts::QuarantineRecheckRequest;
 use auction_contracts::QuarantineReleaseReceipt;
 use auction_contracts::QuarantineReleaseRequest;
 use auction_contracts::QuarantineState;
-use auction_contracts::RequestErrorCodeV2;
 use auction_contracts::SeasonStateV2;
 use auction_contracts::WithdrawListingV2;
 use auction_contracts::WithdrawReceiptV2;
-use auction_contracts::WriteRejectionCodeV2;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -1069,18 +1067,6 @@ fn v2_requests_enforce_uuidv4_and_version_ranges() {
 }
 
 #[test]
-fn v2_rejection_matrix_matches_shared_fixture() {
-    let matrix: Vec<Value> = decode(public_fixture!("write-rejections-v2"));
-    assert_eq!(matrix.len(), 21);
-    for entry in matrix {
-        let code: WriteRejectionCodeV2 = serde_json::from_value(entry["code"].clone()).unwrap();
-        assert_eq!(json!(code), entry["code"]);
-        assert_eq!(code.http_status(), entry["http_status"].as_i64().unwrap());
-    }
-    assert_rejects::<WriteRejectionCodeV2>(json!("replay_maybe"), "未知拒绝码");
-}
-
-#[test]
 fn v2_enum_values_match_shared_fixture() {
     let fixture: Value = decode(public_fixture!("enums-v2"));
     macro_rules! check_values {
@@ -1115,8 +1101,6 @@ fn v2_enum_values_match_shared_fixture() {
     check_values!("decision_kinds", QuarantineDecisionKind);
     check_values!("operations", ConsignmentOperationV2);
     check_values!("dispositions", ConsignmentDispositionV2);
-    check_values!("rejection_codes", WriteRejectionCodeV2);
-    check_values!("request_error_codes", RequestErrorCodeV2);
     assert_eq!(
         fixture["request_error_codes"].as_array().unwrap().len(),
         9,

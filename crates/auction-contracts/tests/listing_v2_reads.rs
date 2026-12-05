@@ -6,7 +6,7 @@ use auction_contracts::AdminListingDetailV2;
 use auction_contracts::AdminListingPageV2;
 use auction_contracts::AdminListingV2;
 use auction_contracts::ApiResponse;
-use auction_contracts::OwnedListingPageV2;
+use auction_contracts::ListingPage;
 use auction_contracts::OwnedListingV2;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -46,7 +46,7 @@ fn admin_record() -> Value {
 
 #[test]
 fn v2_read_fixtures_round_trip() {
-    round_trip::<ApiResponse<OwnedListingPageV2>>(
+    round_trip::<ApiResponse<ListingPage<OwnedListingV2>>>(
         "listings-v2",
         public_fixture!("owned-listings-v2"),
     );

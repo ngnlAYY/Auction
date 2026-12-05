@@ -173,13 +173,11 @@ impl fmt::Debug for PostgresOwnerSecrets {
     }
 }
 
-/// `.keyenv` 中仅允许出现的两个 MoogleMail Cookie 身份。
-/// `hv-ck-key1` 固定解释为 Worker 运行账号，`hv-ck-key2` 只供显式隔离验证。该类型不实现
-/// 序列化；生产装配不得把二者组成候选池，也不得自动切换到测试号。
+/// `.keyenv` 中 Worker 运行账号（`hv-ck-key1`）的 Cookie。测试号 `hv-ck-key2` 仍须存在并通过
+/// 同样的校验，但不在进程内保留，生产装配因此无从切换到测试号。该类型不实现序列化。
 #[derive(Clone)]
 pub struct MoogleMailKeyEnv {
     pub(crate) bot_cookie: SecretString,
-    pub(crate) test_cookie: SecretString,
 }
 
 impl MoogleMailKeyEnv {
@@ -187,16 +185,11 @@ impl MoogleMailKeyEnv {
     pub fn bot_cookie(&self) -> &str {
         self.bot_cookie.expose_secret()
     }
-
-    /// 返回测试号 Cookie；调用方不得记录、持久化或传给浏览器。
-    pub fn test_cookie(&self) -> &str {
-        self.test_cookie.expose_secret()
-    }
 }
 
 impl fmt::Debug for MoogleMailKeyEnv {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("MoogleMailKeyEnv([REDACTED; 2])")
+        formatter.write_str("MoogleMailKeyEnv([REDACTED])")
     }
 }
 

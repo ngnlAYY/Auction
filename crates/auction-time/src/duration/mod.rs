@@ -74,11 +74,6 @@ impl Duration {
         Self::seconds_times(days, 86_400)
     }
 
-    /// 由整周构造，一周固定为 7 天；超出取值范围时 panic。
-    pub const fn weeks(weeks: i64) -> Self {
-        Self::seconds_times(weeks, 604_800)
-    }
-
     /// 由毫秒构造；`i64::MIN` 不在取值范围内，会 panic。
     pub const fn milliseconds(milliseconds: i64) -> Self {
         match Self::in_range(SignedDuration::from_millis(milliseconds)) {

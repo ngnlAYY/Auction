@@ -78,10 +78,10 @@ pub fn load_mooglemail_keyenv(path: impl AsRef<Path>) -> Result<MoogleMailKeyEnv
         path: path.clone(),
         key: "hv-ck-key2",
     })?;
-    Ok(MoogleMailKeyEnv {
-        bot_cookie: SecretString::new("hv-ck-key1", bot_cookie)?,
-        test_cookie: SecretString::new("hv-ck-key2", test_cookie)?,
-    })
+    let bot_cookie = SecretString::new("hv-ck-key1", bot_cookie)?;
+    // 测试号只校验存在与格式，不在进程内保留。
+    SecretString::new("hv-ck-key2", test_cookie)?;
+    Ok(MoogleMailKeyEnv { bot_cookie })
 }
 
 fn parse_mooglemail_keyenv_value(raw_value: &str) -> Option<String> {

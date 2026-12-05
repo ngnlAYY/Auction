@@ -7,46 +7,13 @@ use serde::de::Error;
 use uuid::Uuid;
 use uuid::Variant;
 
+pub(in crate::dto) use super::scalar::listing_integer;
+pub(in crate::dto) use super::wire::SAFE_INTEGER_MAX;
+/// 键必须出现（字段不带 `default`）；值可以为 null，非空值仍须是规范小写的非零 UUID。
+pub(in crate::dto) use super::wire::optional_uuid as required_option_uuid;
 pub(in crate::dto) use super::wire::uuid;
 
-pub(in crate::dto) const SAFE_INTEGER_MAX: i64 = 9_007_199_254_740_991;
-
-macro_rules! string_enum {
-    ($(#[$attr:meta])* pub enum $name:ident {
-        $($(#[$variant_attr:meta])* $variant:ident => $code:literal,)*
-    }) => {
-        $(#[$attr])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-        pub enum $name {
-            $($(#[$variant_attr])* #[serde(rename = $code)] $variant,)*
-        }
-
-        impl<'de> serde::Deserialize<'de> for $name {
-            fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-                struct StringVisitor;
-
-                impl serde::de::Visitor<'_> for StringVisitor {
-                    type Value = $name;
-
-                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                        formatter.write_str("寄售闭集字符串")
-                    }
-
-                    fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<Self::Value, E> {
-                        match value {
-                            $($code => Ok($name::$variant),)*
-                            _ => Err(E::custom("未知的寄售字符串值")),
-                        }
-                    }
-                }
-
-                deserializer.deserialize_str(StringVisitor)
-            }
-        }
-    };
-}
-
-pub(in crate::dto) use string_enum;
+pub(in crate::dto) use super::wire::string_enum;
 
 /// 玩家或 Admin 提交的命令 ID 必须是规范小写的非零 UUIDv4。
 pub(in crate::dto) fn command_uuid<'de, D: Deserializer<'de>>(
@@ -59,17 +26,6 @@ pub(in crate::dto) fn command_uuid<'de, D: Deserializer<'de>>(
         return Ok(value);
     }
     Err(D::Error::custom("寄售命令 ID 必须为规范 UUIDv4"))
-}
-
-/// 键必须出现；值可以为 null，非空值仍须是规范小写的非零 UUID。
-pub(in crate::dto) fn required_option_uuid<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<Uuid>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(transparent)]
-    struct Canonical(#[serde(deserialize_with = "uuid")] Uuid);
-
-    Option::<Canonical>::deserialize(deserializer).map(|value| value.map(|value| value.0))
 }
 
 /// 正的安全整数版本或代次。

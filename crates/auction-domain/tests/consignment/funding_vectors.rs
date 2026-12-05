@@ -8,9 +8,9 @@
 use auction_domain::SettlementWorld;
 use auction_domain::consignment::funding::{
     BlockClearanceEvidence, BlockedLeg, CodReceiptSplit, FeeEarned, FundingMode, FundingRuleError,
-    OpeningBlock, OpeningSlice, PrincipalConclusion, TransitOutput, buyer_refund_liability,
-    check_opening_gate, expected_gross, fee_rows, may_clear_block, opening_included_total,
-    plan_cod_funding, refund_conversion, resolve_principal_conclusion, reverse_fee,
+    OpeningBlock, OpeningSlice, PrincipalConclusion, TransitOutput, check_opening_gate,
+    expected_gross, may_clear_block, opening_included_total, plan_cod_funding, refund_conversion,
+    resolve_principal_conclusion, reverse_fee,
 };
 use auction_domain::consignment::{FeeBps, ListingPrice, ListingQuote, quote_v1};
 use uuid::Uuid;
@@ -131,7 +131,8 @@ fn zero_fee_has_no_fee_output_or_rows() {
     )
     .unwrap();
     assert_eq!(plan.outputs, vec![TransitOutput::Seller(19)]);
-    assert!(!fee_rows(quote).earned && !fee_rows(quote).reverse_on_full_refund);
+    // F = 0 不落 earned，全额退款也没有可冲回的手续费。
+    assert!(matches!(reverse_fee(Uuid::nil(), quote, None, false, Uuid::nil()), Ok(None)));
     let conversion = refund_conversion(p, quote).unwrap();
     assert_eq!((conversion.from_seller, conversion.from_fee, conversion.to_refund), (19, 0, 19));
 }
@@ -143,7 +144,6 @@ fn refund_conversion_equals_price_and_liability_is_price_not_sum() {
     let conversion = refund_conversion(p, quote).unwrap();
     assert_eq!(conversion.from_seller + conversion.from_fee, conversion.to_refund);
     assert_eq!(conversion.to_refund, 101);
-    assert_eq!(buyer_refund_liability(p), 101);
 }
 
 #[test]

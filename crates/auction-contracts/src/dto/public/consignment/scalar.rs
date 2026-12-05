@@ -1,29 +1,34 @@
 //! 寄售写入与投影共用的受约束整数，不变量 6、10。
 
-use serde::Deserialize;
-use serde::Serialize;
-
 use crate::dto::public::consignment::wire::FEE_BPS_MAX;
 use crate::dto::public::consignment::wire::PRICE_MAX;
 use crate::dto::public::consignment::wire::SAFE_INTEGER_MAX;
 use crate::dto::public::consignment::wire::integer;
 use crate::dto::public::consignment::wire::serialize_integer;
 
+// 第二种写法显式给出编解码函数，供沿用 v2 版本错误文案的版本号与代次复用同一形状。
 macro_rules! listing_integer {
     ($(#[$attr:meta])* $name:ident, $min:expr, $max:expr) => {
+        listing_integer!(
+            $(#[$attr])* $name, $min, $max,
+            integer::<{ $min }, { $max }, _>,
+            serialize_integer::<{ $min }, { $max }, _>
+        );
+    };
+    ($(#[$attr:meta])* $name:ident, $min:expr, $max:expr, $decode:expr, $encode:expr) => {
         $(#[$attr])*
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
         pub struct $name(i64);
 
-        impl<'de> Deserialize<'de> for $name {
+        impl<'de> serde::Deserialize<'de> for $name {
             fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-                integer::<{ $min }, { $max }, _>(deserializer).map(Self)
+                $decode(deserializer).map(Self)
             }
         }
 
-        impl Serialize for $name {
+        impl serde::Serialize for $name {
             fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-                serialize_integer::<{ $min }, { $max }, _>(&self.0, serializer)
+                $encode(&self.0, serializer)
             }
         }
 
@@ -40,6 +45,8 @@ macro_rules! listing_integer {
         }
     };
 }
+
+pub(in crate::dto) use listing_integer;
 
 listing_integer!(
     /// 以 main Credits 计的标价，范围为 1 到十亿。

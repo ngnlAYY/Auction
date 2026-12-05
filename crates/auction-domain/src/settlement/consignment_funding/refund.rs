@@ -25,8 +25,3 @@ pub fn refund_conversion(
         to_refund: price.value(),
     })
 }
-
-/// 已付待原件时买家最大退款负债是 P，由受限 S + F 覆盖；不是 S + P，也不把互斥的卖款与退款相加。
-pub const fn buyer_refund_liability(price: ListingPrice) -> i64 {
-    price.value()
-}

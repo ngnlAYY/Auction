@@ -7,7 +7,7 @@ use super::{
     PurchaseFacts, PurchaseFunding, PurchaseInput, PurchaseListing, PurchaseParty,
     PurchasePosition, PurchaseRejection, PurchaseSaleInput, RepriceDecision, RepriceFacts,
     RepriceInput, RepriceRejection, build_purchase_sale_terms, decide_purchase,
-    decide_reprice_available, payment_deadline_at, verify_payment_deadline,
+    decide_reprice_available, payment_deadline_at,
 };
 use crate::consignment::deposit::PositionState;
 use crate::consignment::{
@@ -299,26 +299,8 @@ fn payment_deadline_is_commit_time_plus_frozen_days() {
         now().checked_add_signed(Duration::days(7)).expect("时刻")
     );
     assert_eq!(payment_deadline_at(now(), &policy()), Ok(terms.payment_deadline_at));
-    assert!(verify_payment_deadline(now(), &terms).is_ok());
     // 金额由授予带入，F + S = P。
     assert_eq!(terms.quote.fee + terms.quote.seller_amount, terms.price.value());
-}
-
-#[test]
-fn payment_deadline_rejects_tampered_or_stale_terms() {
-    let mut terms = build_purchase_sale_terms(sale_input(now())).expect("构造 Sale 条款");
-    // 反例：期限被外部改写（早一秒、晚一秒、按别的成交时刻）一律不符。
-    for shifted in [Duration::seconds(-1), Duration::seconds(1)] {
-        let mut tampered = terms.clone();
-        tampered.payment_deadline_at =
-            terms.payment_deadline_at.checked_add_signed(shifted).expect("时刻");
-        assert!(verify_payment_deadline(now(), &tampered).is_err());
-    }
-    let later = now().checked_add_signed(Duration::minutes(1)).expect("时刻");
-    assert!(verify_payment_deadline(later, &terms).is_err());
-    // 冻结策略天数变化后，旧期限也必须与新天数不符。
-    terms.policy = ConsignmentSalePolicy::new(8, 3, 5).expect("策略");
-    assert!(verify_payment_deadline(now(), &terms).is_err());
 }
 
 #[test]

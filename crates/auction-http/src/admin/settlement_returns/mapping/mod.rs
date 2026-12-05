@@ -11,13 +11,13 @@ use auction_application::settlement::{
     SettlementReturnMatch, SettlementReturnPage, SettlementReturnReason, SettlementReturnTake,
 };
 use auction_contracts::{
-    AdminSettlementReturnAction, AdminSettlementReturnBlocker,
+    AdminPaginationResponse, AdminSettlementReturnAction, AdminSettlementReturnBlocker,
     AdminSettlementReturnBlockerResponse, AdminSettlementReturnCommandResponse,
     AdminSettlementReturnCustodyResponse, AdminSettlementReturnDetailResponse,
     AdminSettlementReturnDispatchResponse, AdminSettlementReturnListResponse,
     AdminSettlementReturnMatchState, AdminSettlementReturnPlan, AdminSettlementReturnReason,
     AdminSettlementReturnStatus, AdminSettlementReturnSummaryResponse,
-    AdminSettlementReturnTakeResponse, AdminStrictPaginationResponse,
+    AdminSettlementReturnTakeResponse,
 };
 use auction_domain::{
     SettlementReturnAction, SettlementReturnBlocker, SettlementReturnCaseStatus,
@@ -54,7 +54,7 @@ pub(super) fn map_page(
     let returns = result.items.into_iter().map(map_summary).collect::<Option<Vec<_>>>()?;
     Some(AdminSettlementReturnListResponse {
         returns,
-        pagination: AdminStrictPaginationResponse { page, page_size: limit, total: result.total },
+        pagination: AdminPaginationResponse { page, page_size: limit, total: result.total },
     })
 }
 

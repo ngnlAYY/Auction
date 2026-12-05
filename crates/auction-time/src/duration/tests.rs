@@ -45,7 +45,6 @@ fn units_and_standard_library_conversion() {
     assert_eq!(Duration::minutes(2), Duration::seconds(120));
     assert_eq!(Duration::hours(1), Duration::minutes(60));
     assert_eq!(Duration::days(1), Duration::hours(24));
-    assert_eq!(Duration::weeks(1), Duration::days(7));
     assert_eq!(Duration::seconds(-90).num_minutes(), -1);
     assert_eq!(Duration::milliseconds(-1_500).abs(), Duration::milliseconds(1_500));
     assert_eq!(Duration::seconds(3) * 4, Duration::seconds(12));

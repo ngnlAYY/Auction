@@ -5,19 +5,6 @@ use uuid::Uuid;
 use super::errors::FundingRuleError;
 use crate::consignment::ListingQuote;
 
-/// 手续费行数规则：仅 F > 0 时有 earned 与退款时的 reversed。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FeeRows {
-    pub earned: bool,
-    pub reverse_on_full_refund: bool,
-}
-
-/// 按冻结报价判定行数；禁止零额占位。
-pub fn fee_rows(quote: ListingQuote) -> FeeRows {
-    let has_fee = quote.fee > 0;
-    FeeRows { earned: has_fee, reverse_on_full_refund: has_fee }
-}
-
 /// 已记入的 earned 分录：绑定合同与原收据。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FeeEarned {
@@ -46,8 +33,8 @@ pub fn reverse_fee(
     already_reversed: bool,
     refund_obligation_id: Uuid,
 ) -> Result<Option<FeeReversal>, FundingRuleError> {
-    if !fee_rows(quote).reverse_on_full_refund {
-        // F = 0：既无 earned 也无 reversed；出现 earned 说明账实不符。
+    if quote.fee <= 0 {
+        // F = 0：既无 earned 也无 reversed（禁止零额占位）；出现 earned 说明账实不符。
         return if earned.is_none() && !already_reversed {
             Ok(None)
         } else {

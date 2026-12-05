@@ -213,8 +213,5 @@ impl AdminListingDetailV2 {
     }
 }
 
-/// 本人 v2 列表分页体。
-pub type OwnedListingPageV2 = ListingPage<OwnedListingV2>;
-
 /// Admin v2 列表分页体。
 pub type AdminListingPageV2 = ListingPage<AdminListingV2>;

@@ -10,10 +10,10 @@ use serde::{Deserialize, Serialize};
 use super::super::ConfigError;
 
 /// 默认总字节上限 256 MiB；邮件诊断归档本身受 Worker 的 1 GiB 上限约束。
-pub const DEFAULT_MAXIMUM_TOTAL_BYTES: u64 = 256 * 1024 * 1024;
+pub(crate) const DEFAULT_MAXIMUM_TOTAL_BYTES: u64 = 256 * 1024 * 1024;
 pub const MIN_MAXIMUM_TOTAL_BYTES: u64 = 1024 * 1024;
 pub const MAX_MAXIMUM_TOTAL_BYTES: u64 = 1024 * 1024 * 1024;
-pub const DEFAULT_MAX_FILES: u32 = 4096;
+pub(crate) const DEFAULT_MAX_FILES: u32 = 4096;
 pub const MAX_MAX_FILES: u32 = 8192;
 
 /// 备份范围策略；只由 CLI 消费，常驻角色不据此启动任何任务。

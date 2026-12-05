@@ -6,7 +6,6 @@ use auction_time::Timestamp;
 use uuid::Uuid;
 
 use crate::deserialize_required_option;
-use crate::dto::public::consignment::catalog::ListingPage;
 use crate::dto::public::consignment::scalar::ListingPrice;
 use crate::dto::public::consignment::states::ListingWorld;
 use crate::dto::public::consignment::wire::PRICE_MAX;
@@ -18,9 +17,6 @@ use crate::dto::public::consignment::wire_v2::positive_version;
 use crate::dto::public::consignment::wire_v2::serialize_positive_version;
 
 pub use stage::*;
-
-/// 订单分页：筛选 `role、world、state、page、page_size`，页壳与挂单分页一致。
-pub type OrderPageV2 = ListingPage<OrderV2>;
 
 /// 卖方视图手续费：缺省即省略；出现时必须是 0 到价格上限的整数，不接受 null。
 fn present_fee<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<i64>, D::Error> {

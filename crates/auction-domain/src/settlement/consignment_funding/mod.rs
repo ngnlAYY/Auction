@@ -14,12 +14,9 @@ mod refund;
 pub use blocker::{
     BlockClearanceEvidence, BlockedLeg, OpeningBlock, check_opening_gate, may_clear_block,
 };
-pub use distribution::{
-    FundingMode, SaleDistribution, TransitOutput, TransitPlan, expected_gross, plan_cod_funding,
-    sale_distribution,
-};
+pub use distribution::{FundingMode, TransitOutput, TransitPlan, expected_gross, plan_cod_funding};
 pub use errors::FundingRuleError;
-pub use fee::{FeeEarned, FeeReversal, FeeRows, fee_rows, reverse_fee};
+pub use fee::{FeeEarned, FeeReversal, reverse_fee};
 pub use principal::{PrincipalConclusion, resolve_principal_conclusion};
 pub use receipt_split::{CodReceiptSplit, OpeningSlice, opening_included_total};
-pub use refund::{RefundConversion, buyer_refund_liability, refund_conversion};
+pub use refund::{RefundConversion, refund_conversion};

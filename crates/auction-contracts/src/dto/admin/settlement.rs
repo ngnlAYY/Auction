@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::super::response::deserialize_required_option;
-use super::pagination::AdminStrictPaginationResponse;
+use super::pagination::AdminPaginationResponse;
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Serialize)]
 pub struct AdminSettlementAuctionResponse {
@@ -90,7 +90,7 @@ where
 }
 
 /// Admin 拍卖列表数字分页。
-pub type AdminAuctionPaginationResponse = AdminStrictPaginationResponse;
+pub type AdminAuctionPaginationResponse = AdminPaginationResponse;
 
 /// Admin 拍卖列表响应；列表和 lot 数量来自同一 PostgreSQL 快照。
 #[derive(Debug, Clone, Deserialize, PartialEq, Serialize)]

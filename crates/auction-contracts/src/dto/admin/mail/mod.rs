@@ -61,7 +61,6 @@ pub struct AdminMailIntakeListResponse {
 }
 
 /// Admin 入站邮件详情的固定元数据。
-/// `deny_unknown_fields` 与 Admin 浏览器端详情 decoder 的闭集语义对齐；只收紧反序列化。
 #[derive(Debug, Clone, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AdminMailIntakeMetadataResponse {

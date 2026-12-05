@@ -38,27 +38,6 @@ pub(super) fn check_quote(
     Ok(())
 }
 
-/// 一笔成交的最终分账；`fee` 为 0 时不产生 fee 项。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SaleDistribution {
-    pub seller: i64,
-    pub fee: i64,
-    pub principal: i64,
-}
-
-/// 由冻结报价与世界得到 S / F / 本金。
-pub fn sale_distribution(
-    world: SettlementWorld,
-    _price: ListingPrice,
-    quote: ListingQuote,
-) -> SaleDistribution {
-    let principal = match world {
-        SettlementWorld::Main => 0,
-        SettlementWorld::Isekai => CARRIER_PRINCIPAL,
-    };
-    SaleDistribution { seller: quote.seller_amount, fee: quote.fee, principal }
-}
-
 /// 过渡用途的转出项。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TransitOutput {
@@ -102,14 +81,14 @@ pub fn plan_cod_funding(
     if split.gross() != expected_gross(world, price.value()) {
         return Err(FundingRuleError::GrossMismatch);
     }
-    let distribution = sale_distribution(world, price, quote);
-    let mut outputs = vec![TransitOutput::Seller(distribution.seller)];
+    let mut outputs = vec![TransitOutput::Seller(quote.seller_amount)];
     // F = 0 时合同与投影明确无 fee 项，不落零额占位。
-    if distribution.fee > 0 {
-        outputs.push(TransitOutput::Fee(distribution.fee));
+    if quote.fee > 0 {
+        outputs.push(TransitOutput::Fee(quote.fee));
     }
-    if distribution.principal > 0 {
-        outputs.push(TransitOutput::Principal { amount: distribution.principal, mode });
+    // 只有 isekai 载体带 1 Credit 本金。
+    if world == SettlementWorld::Isekai {
+        outputs.push(TransitOutput::Principal { amount: CARRIER_PRINCIPAL, mode });
     }
     let plan = TransitPlan {
         opening_borrow: split.opening_included(),

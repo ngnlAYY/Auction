@@ -5,7 +5,6 @@
 
 use auction_time::Timestamp;
 use serde::Deserialize;
-use serde::Serialize;
 use uuid::Uuid;
 
 use super::validate_delist_reason;
@@ -13,7 +12,9 @@ use crate::dto::public::consignment::wire::json_object;
 use crate::dto::public::consignment::wire::text;
 use crate::dto::public::consignment::wire::timestamp;
 use crate::dto::public::consignment::wire::uuid;
+use crate::dto::public::consignment::wire_v2::SAFE_INTEGER_MAX;
 use crate::dto::public::consignment::wire_v2::command_uuid;
+use crate::dto::public::consignment::wire_v2::listing_integer;
 use crate::dto::public::consignment::wire_v2::positive_version;
 use crate::dto::public::consignment::wire_v2::required_option_uuid;
 use crate::dto::public::consignment::wire_v2::serialize_positive_version;
@@ -21,37 +22,14 @@ use crate::dto::public::consignment::wire_v2::sha256_hex;
 use crate::dto::public::consignment::wire_v2::string_enum;
 use crate::dto::public::consignment::write::write_object;
 
-/// 案件版本从 1 开始（版本 1 是开案记录），必须能由浏览器精确表示。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LossCaseVersion(i64);
-
-impl LossCaseVersion {
-    /// 从已校验的安全整数构造。
-    pub const fn new(value: i64) -> Option<Self> {
-        if value >= 1 && value <= crate::dto::public::consignment::wire_v2::SAFE_INTEGER_MAX {
-            Some(Self(value))
-        } else {
-            None
-        }
-    }
-
-    /// 返回案件版本整数。
-    pub const fn get(self) -> i64 {
-        self.0
-    }
-}
-
-impl<'de> Deserialize<'de> for LossCaseVersion {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        positive_version(deserializer).map(Self)
-    }
-}
-
-impl Serialize for LossCaseVersion {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serialize_positive_version(&self.0, serializer)
-    }
-}
+listing_integer!(
+    /// 案件版本从 1 开始（版本 1 是开案记录），必须能由浏览器精确表示。
+    LossCaseVersion,
+    1,
+    SAFE_INTEGER_MAX,
+    positive_version,
+    serialize_positive_version
+);
 
 string_enum! {
     /// 回执的固定操作名。

@@ -7,7 +7,6 @@ use auction_contracts::ApiResponse;
 use auction_contracts::ListingPage;
 use auction_contracts::ListingSummaryV2;
 use auction_contracts::OrderEvidencePageV2;
-use auction_contracts::OrderPageV2;
 use auction_contracts::OrderV2;
 use auction_contracts::PurchaseReceiptV2;
 use auction_contracts::PurchaseRejectionCodeV2;
@@ -94,7 +93,7 @@ fn order_and_purchase_fixtures_round_trip() {
     ] {
         round_trip::<ApiResponse<OrderV2>>(name, fixture);
     }
-    round_trip::<ApiResponse<OrderPageV2>>("orders-v2", fixture!("public", "orders-v2"));
+    round_trip::<ApiResponse<ListingPage<OrderV2>>>("orders-v2", fixture!("public", "orders-v2"));
     round_trip::<ApiResponse<ListingPage<ListingSummaryV2>>>(
         "listings-v2",
         fixture!("public", "listings-v2"),

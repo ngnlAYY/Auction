@@ -16,9 +16,7 @@ pub use rejection::PurchaseRejection;
 pub use reprice::{
     RepriceDecision, RepriceFacts, RepriceInput, RepriceRejection, decide_reprice_available,
 };
-pub use sale::{
-    PurchaseSaleInput, build_purchase_sale_terms, payment_deadline_at, verify_payment_deadline,
-};
+pub use sale::{PurchaseSaleInput, build_purchase_sale_terms, payment_deadline_at};
 
 #[cfg(test)]
 mod tests;

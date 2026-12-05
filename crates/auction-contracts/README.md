@@ -12,9 +12,9 @@ DTO 只描述线上形状，不含业务规则；从应用投影到 DTO 的映�
 - 错误响应：`{"code": "...", "message": "...", "data": null | {...}, "request_id": null | "..."}`；`code` 是稳定的机器可读值，客户端不应解析 `message`。Public/Admin 的关联标识始终在响应头 `x-request-id`，常规 handler 错误的 JSON 字段可能为 null。
 - 健康探针：`/health/live`、`/health/ready` 返回 `{"code","message","data":{"live"|"ready": bool}}`；`/health` 与 `/api/v1/health` 直接返回 `{"service","status","version"}`，版本来自运行进程自身。首次设置也使用独立的 `SetupResponse` / `SetupErrorResponse`，不套业务 API 外壳。
 - 时间统一为 RFC 3339 字符串；金额为整数 Credits；标识为规范小写 UUID 字符串。
-- 浏览器默认按 JavaScript 安全整数范围校验整数。唯一例外是只用于展示的非负 `i64` 纳秒时长（Public 补偿逐件明细、补偿流水与 Admin 结算报告的 `leader_held_nanos`）。Rust 浏览器精确解码并按整数截断展示，Solid 按 `number` 近似解码并接受舍入后的上界 `2^63`。金额、计数、版本、身份、分页、排序和其他判定仍按各自原有契约校验。
-- 部分字段为兼容已发布的 JSON 契约（沿用 Go `encoding/json` 的解码语义）保留了“必须出现但可为 null”或“null 视为零值”的反序列化语义，相关辅助函数在[crates/auction-contracts/src/dto/response.rs](src/dto/response.rs)中显式标注，新增字段不要随意放宽。`deserialize_required_option` 公开给 Admin 的严格镜像使用，只能经 `#[serde(deserialize_with = …)]` 生效（包装类型无法让字段成为必填）。
-- 标有 `deny_unknown_fields` 的 DTO 在浏览器解码时拒绝额外字段；该约束不改变服务端序列化的字段集合。
+- 浏览器默认按 JavaScript 安全整数范围校验整数。唯一例外是只用于展示的非负 `i64` 纳秒时长（Public 补偿逐件明细、补偿流水与 Admin 结算报告的 `leader_held_nanos`）。Solid 按 `number` 近似解码并接受舍入后的上界 `2^63`。金额、计数、版本、身份、分页、排序和其他判定仍按各自原有契约校验。
+- 部分字段为兼容已发布的 JSON 契约（沿用 Go `encoding/json` 的解码语义）保留了“必须出现但可为 null”或“null 视为零值”的反序列化语义，相关辅助函数在[crates/auction-contracts/src/dto/response.rs](src/dto/response.rs)中显式标注，新增字段不要随意放宽。`deserialize_required_option` 只在本 crate 内使用，只能经 `#[serde(deserialize_with = …)]` 生效（包装类型无法让字段成为必填）。
+- `deny_unknown_fields` 只约束 Rust 反序列化（请求 DTO 与测试往返），不改变服务端序列化的字段集合；浏览器端由 TS decoder 按闭集校验。
 - `SettledAuctionSummaryResponse` 对应[docs/contracts/routes.md#已结算场次摘要](../../docs/contracts/routes.md#已结算场次摘要)，四个键均须出现，`effective_end_at` 可为 `null`。完整响应样本见[crates/auction-contracts/tests/fixtures/public/auction-summary.json](tests/fixtures/public/auction-summary.json)。
 - 提供 `Debug` 的敏感 DTO 会隐藏登录 key、凭据 Cookie、Admin 口令及 CSRF token；首次设置凭据请求不实现 `Debug`。
 
@@ -38,7 +38,7 @@ DTO 只描述线上形状，不含业务规则；从应用投影到 DTO 的映�
 ## 变更规则
 
 - 已发布字段不得改名或改变语义；新增字段优先设为可选，并同时更新后端映射与两端页面。
-- 浏览器按闭集校验响应：Public 的路由专属 decoder 用 `web/shared` 的 wire 谓词拒绝未知键，Admin 的严格镜像与带 `deny_unknown_fields` 的 DTO 同样拒绝额外字段；只有宽松解码的响应才忽略未知字段，新增字段不能依赖这一点。浏览器构建号不一致时只提示刷新，同一部署窗口内旧页面仍会读取新服务端：已发布路由的缺省响应多出一个键，按闭集解码的旧页面这次读取就会失败，直到刷新。
+- 浏览器按闭集校验响应：Public 的路由专属 decoder 用 `web/shared` 的 wire 谓词拒绝未知键，Admin 的 TS 严格镜像同样拒绝额外字段；只有宽松解码的响应才忽略未知字段，新增字段不能依赖这一点。浏览器构建号不一致时只提示刷新，同一部署窗口内旧页面仍会读取新服务端：已发布路由的缺省响应多出一个键，按闭集解码的旧页面这次读取就会失败，直到刷新。
 - 响应新增字段的兼容方式：缺省响应保持原字段集合，新字段只在新页面显式请求时输出，即新增可选查询参数（如 `/api/v1/auctions/current` 的 `include=proxy_default_mode`、lot 目录的 `fields=summary`）或新版本路由（如 `/api/v2/auctions`）。浏览器 payload 与服务端在同一制品中发布，新页面可以在同一版本里依赖它；代价在回滚方向：回到不认识该参数或路由的旧服务端后，新页面的这次读取被拒绝（未登记的查询参数为 400 `invalid_query`），直到按构建号提示刷新。删除或改名响应字段、或让可选变为必填，都必须按破坏性变更处理。
 - 前后端构建号在同一部署窗口内由 `x-auction-build` 响应头与实时 WebSocket 首帧报告；构建号只用于提示刷新，不参与版本协商，也不放宽任何字段校验。
 - 新增或删除路由时同步更新[docs/contracts/routes.md](../../docs/contracts/routes.md)；实时事件的种类与负载变化同步更新[docs/contracts/realtime.md](../../docs/contracts/realtime.md)。

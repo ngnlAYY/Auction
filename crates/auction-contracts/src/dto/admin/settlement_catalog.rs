@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::pagination::AdminStrictPaginationResponse;
+use super::pagination::AdminPaginationResponse;
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -14,7 +14,7 @@ pub struct AdminSettlementCatalogEntryResponse {
 }
 
 /// 结算报表选择目录的数字分页。
-pub type AdminSettlementCatalogPaginationResponse = AdminStrictPaginationResponse;
+pub type AdminSettlementCatalogPaginationResponse = AdminPaginationResponse;
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]

@@ -3,14 +3,13 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::pagination::AdminStrictPaginationResponse;
+use super::pagination::AdminPaginationResponse;
 
 /// Admin delivery 安全投影；不包含 payload、lease token 或原始 result metadata。
 /// `cod` 只表示经过 owner 校验后从版本化 send payload 提取的金额；其余三个结果字段同样
 /// 由 owner 从版本化 metadata 派生，不把 metadata 原文传给浏览器。
-/// `deny_unknown_fields` 与 Admin 浏览器端的 fail-closed 解码对齐；追加的模板、类别、
-/// 世界与退役/抑制原因都是 `skip_serializing_if` 省略的可选字段，旧行仍编码为原形状。
-/// 新增字段需要 Admin 与 API 同版部署，旧浏览器遇到新字段会 fail-closed 拒绝整页。
+/// 追加的模板、类别、世界与退役/抑制原因都是 `skip_serializing_if` 省略的可选字段，旧行仍编码为
+/// 原形状。新增字段需要 Admin 与 API 同版部署，旧浏览器遇到新字段会 fail-closed 拒绝整页。
 #[derive(Debug, Clone, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AdminDeliveryResponse {
@@ -65,7 +64,7 @@ pub struct AdminDeliveryListResponse {
 }
 
 /// Admin delivery 的旧版页码信封。
-pub type AdminDeliveryPaginationResponse = AdminStrictPaginationResponse;
+pub type AdminDeliveryPaginationResponse = AdminPaginationResponse;
 
 /// Admin 对账判失败可选的固定原因码；历史投递与已提交命令上的既有失败码保持原样。
 pub const ADMIN_DELIVERY_RECONCILE_FAILURE_CODES: [&str; 3] =
@@ -275,18 +274,6 @@ where
     D: serde::Deserializer<'de>,
 {
     Option::<Vec<String>>::deserialize(deserializer).map(Some)
-}
-
-impl AdminDeliveryEvidenceResponse {
-    /// 返回 Worker 实见的当前装备清单。
-    pub fn remaining_equipment_ids(&self) -> Option<&[String]> {
-        self.remaining_equipment_ids.as_ref()?.as_deref()
-    }
-
-    /// 返回同一 MID 领取前的实见清单。
-    pub fn pre_collection_equipment_ids(&self) -> Option<&[String]> {
-        self.pre_collection_equipment_ids.as_ref()?.as_deref()
-    }
 }
 
 /// 领取状态；`collected` 缺失表示尚未观测，不等于未领取。

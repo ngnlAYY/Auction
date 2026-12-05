@@ -21,17 +21,6 @@ pub fn payment_deadline_at(
         .ok_or(ConsignmentContractError::Sale("付款期限无法表示"))
 }
 
-/// 复核已构造的条款：`payment_deadline_at` 必须恰好等于成交时刻加冻结天数。
-pub fn verify_payment_deadline(
-    committed_at: Timestamp,
-    terms: &SaleTerms,
-) -> Result<(), ConsignmentContractError> {
-    if payment_deadline_at(committed_at, &terms.policy)? != terms.payment_deadline_at {
-        return Err(ConsignmentContractError::Sale("付款期限与成交时刻不符"));
-    }
-    Ok(())
-}
-
 /// 购买成交构造 Sale 条款的输入；没有付款期限字段。
 #[derive(Debug, Clone)]
 pub struct PurchaseSaleInput {

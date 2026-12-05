@@ -10,7 +10,7 @@ use auction_domain::consignment::deposit::PositionState;
 use auction_domain::consignment::purchase::{
     PurchaseFacts, PurchaseFunding, PurchaseInput, PurchaseListing, PurchaseParty,
     PurchasePosition, PurchaseRejection, PurchaseSaleInput, build_purchase_sale_terms,
-    decide_purchase, payment_deadline_at, verify_payment_deadline,
+    decide_purchase, payment_deadline_at,
 };
 use auction_domain::consignment::{
     CalendarVersion, ConsignmentSalePolicy, FeeBps, FrozenSeason, FundingAccountingMode,
@@ -190,11 +190,8 @@ fn payment_deadline_vectors() {
         let terms = build_purchase_sale_terms(sale_input(at(20, 12), days)).unwrap();
         assert_eq!(terms.payment_deadline_at, expected, "{days} 天");
         assert_eq!(payment_deadline_at(at(20, 12), &terms.policy).unwrap(), expected);
-        assert!(verify_payment_deadline(at(20, 12), &terms).is_ok());
     }
     // 最大范围 90 天：2026-11-20T12:00 + 90 天 = 2027-02-18T12:00。
     let max = build_purchase_sale_terms(sale_input(at(20, 12), 90)).unwrap();
     assert_eq!(max.payment_deadline_at, Timestamp::from_ymd_hms(2027, 2, 18, 12, 0, 0).unwrap());
-    // 反例：同一份条款在另一成交时刻下不再是合法 D0。
-    assert!(verify_payment_deadline(at(21, 12), &max).is_err());
 }

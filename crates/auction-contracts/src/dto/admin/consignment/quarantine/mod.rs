@@ -3,8 +3,6 @@
 mod validation;
 
 use auction_time::Timestamp;
-use serde::Deserialize;
-use serde::Serialize;
 use uuid::Uuid;
 
 use crate::ConsignmentDispositionV2;
@@ -18,8 +16,10 @@ use crate::dto::public::consignment::wire::json_object;
 use crate::dto::public::consignment::wire::text;
 use crate::dto::public::consignment::wire::timestamp;
 use crate::dto::public::consignment::wire::uuid;
+use crate::dto::public::consignment::wire_v2::SAFE_INTEGER_MAX;
 use crate::dto::public::consignment::wire_v2::command_uuid;
 use crate::dto::public::consignment::wire_v2::external_mid;
+use crate::dto::public::consignment::wire_v2::listing_integer;
 use crate::dto::public::consignment::wire_v2::positive_version;
 use crate::dto::public::consignment::wire_v2::required_option_uuid;
 use crate::dto::public::consignment::wire_v2::serialize_positive_version;
@@ -30,37 +30,14 @@ use crate::dto::public::consignment::write::write_object;
 const MAX_OBSERVATIONS: usize = 200;
 const MAX_ACCEPT_ITEMS: usize = 20;
 
-/// 隔离版本从 1 开始，必须能由浏览器精确表示。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct QuarantineVersion(i64);
-
-impl QuarantineVersion {
-    /// 从已校验的安全整数构造；HTTP 读投影只在正数范围内解封。
-    pub const fn new(value: i64) -> Option<Self> {
-        if value >= 1 && value <= crate::dto::public::consignment::wire_v2::SAFE_INTEGER_MAX {
-            Some(Self(value))
-        } else {
-            None
-        }
-    }
-
-    /// 返回隔离版本整数。
-    pub const fn get(self) -> i64 {
-        self.0
-    }
-}
-
-impl<'de> Deserialize<'de> for QuarantineVersion {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        positive_version(deserializer).map(Self)
-    }
-}
-
-impl Serialize for QuarantineVersion {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serialize_positive_version(&self.0, serializer)
-    }
-}
+listing_integer!(
+    /// 隔离版本从 1 开始，必须能由浏览器精确表示。
+    QuarantineVersion,
+    1,
+    SAFE_INTEGER_MAX,
+    positive_version,
+    serialize_positive_version
+);
 
 string_enum! {
     /// 隔离投影的持久态。

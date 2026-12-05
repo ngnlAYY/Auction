@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use super::super::response::deserialize_required_option;
 use super::AdminAuctionResponse;
-use super::pagination::AdminStrictPaginationResponse;
+use super::pagination::AdminPaginationResponse;
 
 /// Admin lot 的安全投影；不包含装备密钥、代理上限或原始外部正文。
 /// 反序列化按旧浏览器 decoder 的闭集语义收紧：nullable 字段必须显式出现（可为 `null`），
@@ -61,7 +61,7 @@ pub struct AdminLotUpdateResponse {
 }
 
 /// Admin lot 列表数字分页。
-pub type AdminLotPaginationResponse = AdminStrictPaginationResponse;
+pub type AdminLotPaginationResponse = AdminPaginationResponse;
 
 /// Admin lot 列表响应；拍卖和 lot 来自同一数据库快照。
 #[derive(Debug, Clone, Deserialize, PartialEq, Serialize)]
