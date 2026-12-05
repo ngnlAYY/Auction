@@ -26,7 +26,8 @@ export const REGISTERED_ALIASES: readonly RegisteredAlias[] = [
 ];
 
 // 这几个测试文件用 Bun 插件加载运行期虚拟模块，模块名由 ${NAMESPACE}:… 拼接而成。
-// 只点名放行它们的非字面量 import()；新增同类夹具必须把完整路径加进这张清单。
+// 只点名放行它们的非字面量 import()；新增同类夹具优先经 test-solid-render.ts 加载，
+// 自带 Bun 插件的才需要把完整路径加进这张清单。
 const VIRTUAL_MODULE_TEST_FILES: ReadonlySet<string> = new Set([
   "web/admin/src/solid-render-fixture.test.ts",
   "web/admin/src/surface/consignment/quarantine.test.ts",
