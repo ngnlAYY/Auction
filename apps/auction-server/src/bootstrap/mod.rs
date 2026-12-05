@@ -303,7 +303,7 @@ mod tests {
         assert_eq!(supervisor.handle().runtime_flavor(), RuntimeFlavor::CurrentThread);
     }
 
-    #[cfg(feature = "web-solid-admin")]
+    #[cfg(feature = "web-embed")]
     #[tokio::test]
     #[ignore = "需要已构建的 Admin 入口与回环套接字权限"]
     async fn combined_setup_serves_the_selected_admin_web_stack() {

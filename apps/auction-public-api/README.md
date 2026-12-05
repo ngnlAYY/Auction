@@ -8,19 +8,18 @@
 
 | feature | 作用 |
 | --- | --- |
-| （都不启用） | 只提供 API；两套产物目录都不读取，页面路由返回 503 |
-| `web-embed` | 内嵌 Dioxus 版 `target/dx/build/auction-web-public/web/public` 的页面产物；未构建时页面路由返回 503 |
-| `web-solid` | 内嵌 Solid 版 `target/web/public/public` 的页面产物（蕴含 `web-embed`）；未构建时页面路由返回 503 |
+| （都不启用） | 只提供 API；不读取产物目录，页面路由返回 503 |
+| `web-embed` | 内嵌 Solid 版 `target/web/public/public` 的页面产物；未构建时页面路由返回 503 |
 | `consignment-dev-preview` | 只用于本地调试构建开启未完成的一口价挂单；发布构建即使误带也拒绝开启 |
 
-本地生成 Solid 产物：先运行 `mise run web-prepare` 安装依赖，再运行 `AUCTION_WEB_STACK=solid mise run web-build`；Public 产物写入 `target/web/public/public`，由 `web-solid` 内嵌。
+本地生成产物：先运行 `mise run web-prepare` 安装依赖，再运行 `AUCTION_WEB_STACK=solid mise run web-build`；Public 产物写入 `target/web/public/public`，由 `web-embed` 内嵌。
 
 ## 启动
 
 ```bash
 AUCTION_CONFIG_FILE=/etc/auction/public.toml auction-public-api
 cargo run --locked -p auction-public-api --features web-embed   # 需先准备默认运行配置 ops/config/public.toml
-mise run run-public                                             # 等价的 mise 入口，按 AUCTION_WEB_STACK 选择 web-embed 或 web-solid；Solid 会注入页面构建号
+mise run run-public                                             # 等价的 mise 入口，注入页面构建号
 ```
 
 1. 按 `AUCTION_CONFIG_FILE` 或 `ops/config/public.toml` 加载并校验配置（见[crates/auction-config/README.md](../../crates/auction-config/README.md)）；后者是相对工作目录的默认运行配置位置，仓库模板在[ops/config/examples](../../ops/config/examples)，不会自动生成该文件。`apps/auction-server` 以显式路径调用 `run_from_path`。两条入口都在监听前经 `process_consignment_activation`（使用 `auction-observability` 的本进程构建号与程序摘要）校验寄售制品能力，开启寄售时还核对 `[web].mount_root` 下的页面栈回执 `RECEIPT.v1`（同时启用 `consignment-dev-preview` 与调试断言的本地构建除外）。

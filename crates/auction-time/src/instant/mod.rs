@@ -39,7 +39,7 @@ impl Timestamp {
     /// 可表示的最晚时刻。
     pub const MAX_UTC: Self = Self(jiff::Timestamp::MAX);
 
-    /// 读取系统时钟；浏览器目标读取 `Date.now()`。
+    /// 读取系统时钟。
     pub fn now() -> Self {
         clock::system_now()
     }

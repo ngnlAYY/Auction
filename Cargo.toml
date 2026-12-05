@@ -29,7 +29,6 @@ auction-setup = { path = "crates/auction-setup" }
 auction-storage = { path = "crates/auction-storage" }
 auction-test-support = { path = "crates/auction-test-support" }
 auction-time = { path = "crates/auction-time" }
-auction-web-shared = { path = "crates/auction-web-shared" }
 
 # 异步运行时：Tokio 1.53.x 是官方 LTS 分支，后续只接受该分支内的补丁升级。
 tokio = { version = "~1.53.3", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
@@ -47,19 +46,6 @@ axum = { version = "0.8.9", default-features = false, features = [
 ] }
 # 必填：与 Axum 的实际传递版本一致；跨版本 Error 类型无法 downcast，会丢失 v1 的 1009 close 契约。
 tungstenite = { version = "0.29.0", default-features = false }
-# 浏览器端使用 Dioxus CSR：产物为静态 WASM/JS/HTML，由 auction-http 内嵌后提供。
-# 不启用 fullstack/server，避免第二套 HTTP 服务器与 auction-http 的路由所有权冲突。
-dioxus = { version = "0.7.10", default-features = false, features = [
-    "launch",
-    "lib",
-    "web",
-] }
-# 原生 i18n：Project Fluent 后端，locale 资源在编译期内嵌。
-dioxus-i18n = "0.6.0"
-unic-langid = { version = "0.9.6", features = ["macros"] }
-# 共享层只用 HTTP；JSON 和 WebSocket 由实际调用的 surface 显式启用。
-gloo-net = { version = "0.7.0", default-features = false, features = ["http"] }
-js-sys = "0.3.107"
 futures-util = "0.3.34"
 async-stream = "0.3.6"
 hyper = { version = "1.12.0", features = ["http1", "http2", "server"] }
@@ -82,21 +68,6 @@ scraper = { version = "0.29.0", default-features = false, features = ["errors"] 
 rust-embed = { version = "8.13.0", features = ["mime-guess"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 url = "2.5.9"
-# 上游缺陷补齐：dioxus-web 0.7.10 的 src/history.rs 无条件调用 `Window::location()`，
-# 但它的 web-sys 依赖没有声明 `Location` feature，只能靠依赖图中其他 crate 顺带启用。
-# 这里显式启用该 feature；升级 Dioxus 时应复查上游是否已修，届时可移除对应项。
-# AbortController/AbortSignal 保持浏览器请求的 10 秒取消边界；Request/RequestInit
-# 供共享 GET 保留精确 URL，并统一响应头、正文读取与取消的总预算。
-web-sys = { version = "0.3.107", features = [
-    "AbortController",
-    "AbortSignal",
-    "History",
-    "Location",
-    "Request",
-    "RequestInit",
-] }
-wasm-bindgen = "0.2.130"
-wasm-bindgen-test = "0.3.80"
 
 # 持久化基础能力；PostgreSQL 18 驱动与 rustls 传输由 auction-storage 无条件启用。
 sqlx = { version = "0.9.0", default-features = false, features = [
@@ -126,8 +97,8 @@ ring = "0.17.14"
 subtle = "2.6.1"
 thiserror = "2.0.21"
 toml = "1.2.1"
-# v5 仅由实际生成确定性标识的 owner 启用，Public/Shared 不承担 SHA-1 生成依赖。
-uuid = { version = "1.29.2", features = ["js", "serde", "v4"] }
+# v5 仅由实际生成确定性标识的 owner 启用，Public 不承担 SHA-1 生成依赖。
+uuid = { version = "1.29.2", features = ["serde", "v4"] }
 
 # CLI 与可观测性
 clap = { version = "4.6.7", features = ["derive"] }
@@ -169,19 +140,10 @@ lto = "fat"
 codegen-units = 1
 # 可选：保留 Tokio 任务 panic 隔离和 Drop/drain 语义，不为体积改成进程 abort。
 panic = "unwind"
-# 可选：整数溢出失败关闭；回退时单独恢复本声明，并重建原生与 WASM 制品。
+# 可选：整数溢出失败关闭；回退时单独恢复本声明，并重建原生制品。
 overflow-checks = true
 # 可选：发布禁用增量编译，固定优化条件。
 incremental = false
-
-[profile.wasm-release]
-# 必填：浏览器保持独立体积优化档，不继承后端 CPU 定向参数。
-inherits = "release"
-# 可选：以下载、解析体积优先，不宣称浏览器计算吞吐最优。
-opt-level = "z"
-# LTO、代码生成单元、增量策略与开启的溢出检查继承 release，不重复声明。
-# 可选：浏览器保持 abort；install_panic_hook 在 trap 前展示静态错误横幅。
-panic = "abort"
 
 [workspace.lints.cargo]
 # 可选：Cargo 1.100 内置的未使用依赖检查，提升为错误。它按实际编译的构型判断：

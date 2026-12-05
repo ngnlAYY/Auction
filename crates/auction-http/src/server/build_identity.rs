@@ -1,7 +1,7 @@
 //! 进程构建号：HTTP 响应头与 WebSocket 首帧使用同一份值。
 //!
-//! 构建号的取值与校验由 `auction-observability` 唯一拥有（发布构建注入 `AUCTION_BUILD_ID`）；浏览器构建号由 `auction-web-shared` 用同一规则
-//! 展开。两者只用于发现部署后仍打开的旧页面，不参与鉴权、幂等或缓存决定。契约见
+//! 构建号的取值与校验由 `auction-observability` 唯一拥有（发布构建注入 `AUCTION_BUILD_ID`）；浏览器构建号由 `web/shared` 用同一规则
+//! 校验。两者只用于发现部署后仍打开的旧页面，不参与鉴权、幂等或缓存决定。契约见
 //! `docs/contracts/routes.md` 与 `docs/contracts/realtime.md`。
 
 use std::sync::Arc;

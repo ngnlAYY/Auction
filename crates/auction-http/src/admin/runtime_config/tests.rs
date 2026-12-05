@@ -72,7 +72,7 @@ const THRESHOLD_PROJECTION: RuntimeProjection = RuntimeProjection {
     worker_restart_state: false,
 };
 
-/// 管理端 `crates/auction-web-admin/src/api/runtime_config/operations.rs` 的 `valid_mail` 严格校验
+/// 管理端 `web/admin/src/api/runtime-config` 的邮件区块严格校验
 /// 的邮件区块闭集；`AdminRuntimeMailConfig` 新增字段时投影随之变化，本表与浏览器闭集须一起同步。
 const MAIL_KEYS: [&str; 23] = [
     "managed",

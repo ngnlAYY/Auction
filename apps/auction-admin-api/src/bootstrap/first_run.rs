@@ -153,17 +153,10 @@ mod tests {
     #[tokio::test]
     #[ignore = "需要已构建的 Admin 入口与空闲的回环端口 8091"]
     async fn split_setup_serves_the_selected_admin_web_stack() -> anyhow::Result<()> {
-        let (directory, script_src) = if cfg!(feature = "web-solid") {
-            ("target/web/admin/public", "script-src 'self'")
-        } else {
-            (
-                "target/dx/build/auction-web-admin/web/public",
-                "script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'",
-            )
-        };
+        let script_src = "script-src 'self'";
         let index =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(directory).join("index.html");
-        let expected = fs::read(index).expect("请先构建所选技术栈的 Admin 入口");
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/web/admin/public/index.html");
+        let expected = fs::read(index).expect("请先构建 Admin 入口");
         // 首次设置要求 output_dir 的父目录归当前账号（或 root）且禁止 group/other 写入；
         // temp_dir() 通常是 0o1777 的 /tmp，会被 `run_first_run` 直接拒绝，因此在临时目录
         // 下另建一个私有 0700 父目录，并把 output_dir 放在它下面。

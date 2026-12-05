@@ -30,12 +30,8 @@ consignment-dev-preview = [
   "auction-admin-api/consignment-dev-preview",
   "auction-worker/consignment-dev-preview",
 ]
-# 可选：Public 与 Admin 都内嵌 Dioxus 版页面（默认技术栈）。
+# 可选：Public 与 Admin 都内嵌 Solid 版页面。
 web-embed = ["auction-public-api/web-embed", "auction-admin-api/web-embed"]
-# 可选：只把 Public 切到 Solid 版；Admin 由 `web-embed` 或 `web-solid-admin` 决定，两端可以不同。
-web-solid-public = ["web-embed", "auction-public-api/web-solid"]
-# 可选：只把 Admin 与首次设置切到 Solid 版；Public 仍由 `web-embed` 决定。
-web-solid-admin = ["web-embed", "auction-admin-api/web-solid"]
 
 [lints]
 # 可选：继承工作区统一 lint 策略，不在单包放宽。

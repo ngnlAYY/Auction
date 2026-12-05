@@ -1,6 +1,6 @@
 # auction-admin-api
 
-[docs/README.md](../../docs/README.md) · [docs/contracts/routes.md](../../docs/contracts/routes.md) · [crates/auction-web-admin/README.md](../../crates/auction-web-admin/README.md) · [ops/config/README.md](../../ops/config/README.md)
+[docs/README.md](../../docs/README.md) · [docs/contracts/routes.md](../../docs/contracts/routes.md) · [web/README.md](../../web/README.md) · [ops/config/README.md](../../ops/config/README.md)
 
 管理后台的 HTTP 进程：Admin 会话、拍卖生命周期与排期、lot 修改与手工录入、凭据与用户管理、投递与恢复人工处置、规则发布、runtime 配置编辑、审计与仪表盘，并在启用内嵌 feature 的构建中同源提供 Admin 页面（`web-embed` 为 Dioxus，`web-solid` 为 Solid）；另外承担分体部署的首次设置入口。
 
@@ -9,8 +9,7 @@
 | feature | 作用 |
 | --- | --- |
 | （都不启用） | 只提供 API；不内嵌 Admin 页面，首次设置入口不可用 |
-| `web-embed` | 内嵌 Dioxus 版 Admin 页面产物，首次设置也依赖它 |
-| `web-solid` | 内嵌 Solid 版 `target/web/admin/public` 的产物（蕴含 `web-embed`），首次设置页随 Admin 一起切换；未构建时页面路由返回 503 |
+| `web-embed` | 内嵌 Solid 版 `target/web/admin/public` 的 Admin 页面产物，首次设置也依赖它；未构建时页面路由返回 503 |
 | `consignment-dev-preview` | 只用于本地调试构建开启未完成的一口价挂单；发布构建即使误带也拒绝开启 |
 
 ## 启动模式
@@ -24,7 +23,7 @@
 
 首次设置需要 `web-embed` 构建，流程见[crates/auction-setup/README.md](../../crates/auction-setup/README.md)；其他参数一律拒绝。`ops/config/admin.toml` 与 `auction-config/admin.toml` 是相对工作目录的运行配置位置，仓库模板位于[ops/config/examples](../../ops/config/examples)。
 
-本地运行可用 `mise run run-admin`：缺省使用 `web-embed`（Dioxus），`AUCTION_WEB_STACK=solid` 改为 `web-solid`；任务按实际技术栈选择 feature，Solid surface 会注入页面构建号。
+本地运行可用 `mise run run-admin`：任务启用 `web-embed` 并注入页面构建号。
 
 ## 正常启动
 
