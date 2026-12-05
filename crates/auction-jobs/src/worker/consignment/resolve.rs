@@ -78,7 +78,6 @@ pub(super) async fn run(
                 tokio::select! {
                     biased;
                     () = wait_for_stop(drain.clone()) => return,
-                    () = runtime.wakeup.notified() => {}
                     () = tokio::time::sleep(delay) => {}
                 }
             }

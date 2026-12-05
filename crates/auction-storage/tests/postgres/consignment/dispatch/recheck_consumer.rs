@@ -15,7 +15,6 @@ use auction_jobs::consignment::{
 };
 use auction_storage::DatabaseStore;
 use sqlx::PgPool;
-use tokio::sync::Notify;
 use uuid::Uuid;
 
 use super::super::contracts::fixture::CONTRACT;
@@ -55,7 +54,6 @@ fn runtime(store: &DatabaseStore, reader: &Arc<Reader>) -> OrderRecheckRuntime {
         clock: Arc::new(SystemClock),
         worker_id: "recheck-worker".to_owned(),
         lease_duration: Duration::from_secs(300),
-        wakeup: Arc::new(Notify::new()),
         paused: Arc::new(|| false),
     }
 }

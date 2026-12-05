@@ -79,7 +79,6 @@ pub(super) struct Fixture {
     pub equipment: Arc<Equipment>,
     pub scans: Arc<Scans>,
     pub readiness: Arc<Readiness>,
-    pub wakeup: Arc<Notify>,
     pub paused: Arc<AtomicBool>,
     clock: Arc<TestClock>,
 }
@@ -92,7 +91,6 @@ impl Fixture {
             equipment: Arc::default(),
             scans: Arc::default(),
             readiness: Arc::default(),
-            wakeup: Arc::default(),
             paused: Arc::default(),
             clock: Arc::new(TestClock(Instant::now())),
         }
@@ -127,7 +125,6 @@ impl Fixture {
             budget: ListingLookupBudget::new(10, 1000).unwrap(),
             clock: self.clock.clone(),
             worker_id: "测试 Worker".to_owned(),
-            wakeup: self.wakeup.clone(),
             readiness: self.readiness.clone(),
         });
         ConsignmentWorker::prepare(

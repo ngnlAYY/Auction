@@ -1,4 +1,4 @@
-//! 验证解析结果、持久提示和暂停通知只影响调度。
+//! 验证解析结果、持久提示和暂停只影响调度。
 
 use std::sync::atomic::Ordering;
 
@@ -13,20 +13,16 @@ use super::fixture::{ClaimStep, EPOCH, Fixture, advance_ms, settle, time};
 use crate::worker::consignment::ConsignmentLoop;
 
 #[tokio::test(start_paused = true)]
-async fn idle_notification_wakes_before_the_poll_and_long_hint() {
+async fn idle_long_hint_is_capped_by_the_poll() {
     let fixture = Fixture::new();
     fixture.work.wake_at.store(60, Ordering::Relaxed);
     let running = fixture.start().await;
     settle().await;
-    advance_ms(1_000).await;
     assert_eq!(fixture.work.claims.lock().unwrap().len(), 1);
-    fixture.wakeup.notify_one();
-    settle().await;
-    assert_eq!(fixture.work.claims.lock().unwrap().len(), 2);
     advance_ms(4_999).await;
-    assert_eq!(fixture.work.claims.lock().unwrap().len(), 2);
+    assert_eq!(fixture.work.claims.lock().unwrap().len(), 1);
     advance_ms(1).await;
-    assert_eq!(fixture.work.claims.lock().unwrap().len(), 3);
+    assert_eq!(fixture.work.claims.lock().unwrap().len(), 2);
     running.finish().await;
 }
 
@@ -37,7 +33,6 @@ async fn pause_never_claims_and_resumes_at_the_bounded_reread() {
     let running = fixture.start().await;
     settle().await;
     for _ in 0..4 {
-        fixture.wakeup.notify_one();
         advance_ms(5_000).await;
     }
     assert!(fixture.work.claims.lock().unwrap().is_empty());
@@ -142,19 +137,8 @@ async fn dependency_backoff_caps_and_resets_after_a_healthy_round() {
     for (index, ms) in
         [1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000, 5_000, 1_000].into_iter().enumerate()
     {
-        if index < 6 {
-            fixture.wakeup.notify_one();
-        }
         advance_ms(ms - 1).await;
         assert_eq!(fixture.work.claims.lock().unwrap().len(), index + 1, "阶段 {index}");
-        if index == 6 {
-            // 退避不消费通知。清掉合并的一次通知，让下一轮空闲测到完整轮询间隔。
-            tokio::select! {
-                biased;
-                () = fixture.wakeup.notified() => {}
-                () = std::future::ready(()) => panic!("退避不应消费通知"),
-            }
-        }
         advance_ms(1).await;
         assert_eq!(fixture.work.claims.lock().unwrap().len(), index + 2, "阶段 {index}");
     }

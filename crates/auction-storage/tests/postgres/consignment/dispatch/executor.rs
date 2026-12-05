@@ -13,7 +13,6 @@ use auction_jobs::consignment::{
     ConsignmentDispatchRuntime, DispatchLease, DispatchRound, DispatchWork, DispatchWorkSource,
 };
 use auction_storage::DatabaseStore;
-use tokio::sync::Notify;
 use uuid::Uuid;
 
 use super::super::contracts::fixture::OBLIGATION_1;
@@ -50,7 +49,6 @@ fn executor(
         transport: remote.clone(),
         worker_id: "fake-worker".to_owned(),
         lease_duration: Duration::from_secs(300),
-        wakeup: Arc::new(Notify::new()),
         paused: Arc::new(|| false),
     }
 }

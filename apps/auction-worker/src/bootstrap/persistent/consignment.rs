@@ -32,7 +32,6 @@ use auction_jobs::consignment::{
     SeasonCalendarRuntime, SeasonTaskRuntime,
 };
 use auction_storage::{DatabaseStore, DepositRepository, DepositSettings, PgRightNoticeStore};
-use tokio::sync::Notify;
 
 use crate::bootstrap::SystemClock;
 use crate::bootstrap::mail::MailControlRemoteReads;
@@ -137,10 +136,7 @@ pub(super) async fn attach_loops(
     };
     // 不变量 1、5：处罚账号工作只依赖数据库，幂等由存储端口保证；关闭寄售或未启用邮件时也要
     // 收口存量处罚，因此在任何邮件依赖检查之前接入。
-    let worker = worker.with_sanctions(Arc::new(SanctionExecutionRuntime {
-        store: store.clone(),
-        wakeup: Arc::new(Notify::new()),
-    }));
+    let worker = worker.with_sanctions(Arc::new(SanctionExecutionRuntime { store: store.clone() }));
     // 不变量 4、5、10：退回处置、自动重列与付款提醒只写数据库（提醒经通用投递正规入队，外发不在
     // 本循环），关闭寄售也要收口已接受的订单。自动重列开关与配置段摘要只在装配根读取一次、重启
     // 生效，决定时冻结落库，之后改配置不影响已作的决定。
@@ -153,7 +149,6 @@ pub(super) async fn attach_loops(
             config_digest: config.consignment.section_digest(),
         },
         max_open_per_user: config.consignment.max_open_per_user(),
-        wakeup: Arc::new(Notify::new()),
     }));
     let has_work = store.has_consignment_work().await.context("读取寄售存量失败")?;
     // 没有邮件装配时也没有发信传输：权利通知不接入，挑战码在过期后由领取事务抑制。
@@ -235,7 +230,6 @@ pub(super) async fn attach_loops(
         preclose_days: config.consignment.isekai_preclose_days(),
         active: config.consignment.enabled(),
         clock: Arc::new(SystemClock),
-        wakeup: Arc::new(Notify::new()),
     });
     let owners: Arc<dyn LegacyAuctionOwnerResolver> = store.clone();
     let reader = Arc::new(WorkerConsignmentRecheckReader::new(mail.gateways.clone(), owners));
@@ -257,7 +251,6 @@ pub(super) async fn attach_loops(
         clock: Arc::new(SystemClock),
         worker_id: worker_id.to_owned(),
         lease_duration,
-        wakeup: Arc::new(Notify::new()),
         paused: paused.clone(),
     });
     let quarantine_runtime = Arc::new(QuarantineRecheckRuntime {
@@ -265,7 +258,6 @@ pub(super) async fn attach_loops(
         clock: Arc::new(SystemClock),
         worker_id: worker_id.to_owned(),
         lease_duration,
-        wakeup: Arc::new(Notify::new()),
         paused: paused.clone(),
     });
     // 不变量 4：领取提交后才发信，结果未知只记未知、不重发；收件人只取领取时的冻结身份。
@@ -275,7 +267,6 @@ pub(super) async fn attach_loops(
             challenge_crypto,
             Arc::new(MoogleMailRightNoticeTransport::new(Arc::clone(&mail.notices))),
         )),
-        wakeup: Arc::new(Notify::new()),
         paused: paused.clone(),
     });
     // 不变量 4、5：三个 executor 与订单复核在邮件依赖检查之后接入，与通用投递、处置维护共用同一 transport 与
@@ -357,7 +348,6 @@ fn lookup_runtime(
         budget,
         clock,
         worker_id: worker_id.to_owned(),
-        wakeup: Arc::new(Notify::new()),
         readiness: Arc::new(readiness),
     })
 }

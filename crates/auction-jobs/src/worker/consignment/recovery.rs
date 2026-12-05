@@ -6,7 +6,7 @@
 //! 提醒的外部发送不在本循环（走通用投递），派前复验在通用投递的 sending 围栏里（与
 //! 存储端 `pre_dispatch_in` 是同一份判定）。
 //! “没有写任何行”的结果（自动重列未就绪、提醒尚不需要、确定拒绝）不算有进展：待办因暂态仍留在数据库里，
-//! 若算进展，循环会以数据库查询速率空转；这类结果按空闲等待，由唤醒或有界轮询再评估。
+//! 若算进展，循环会以数据库查询速率空转；这类结果按空闲等待，由有界轮询再评估。
 //! 这些项下一轮仍会被选中，所以每类待办一次扫描内按 `(排序键, 主键)` 键集分页走完全部（读不满一页即结束），
 //! 排在后面的可处置项不会被前面的未就绪项饿死；游标只活在本次扫描里，不跨轮、不作事实来源。
 //! 日志只记种类与错误码，不含身份、装备或凭据。
@@ -20,7 +20,7 @@ use auction_application::consignment::{
     PaymentReminderService, ReminderOutcome, ReturnDispositionService,
 };
 use auction_observability::WorkerResult;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 
 use super::next_scan_cursor;
 use crate::worker::loop_control::{round_outcome, run_wake_loop};
@@ -41,8 +41,6 @@ pub struct RecoveryRuntime {
     pub auto_relist: AutoRelistSetting,
     /// 额度上限（寄售配置的冻结值）。
     pub max_open_per_user: i64,
-    /// 可选唤醒；丢失时由有界轮询恢复。
-    pub wakeup: Arc<Notify>,
 }
 
 /// 单轮是否产生了新的持久工作或可重试的故障。
@@ -148,7 +146,7 @@ pub async fn run(
     drain: watch::Receiver<bool>,
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
-    run_wake_loop(drain, runtime.wakeup.as_ref(), IDLE_POLL, None, &observe, || async {
+    run_wake_loop(drain, IDLE_POLL, None, &observe, || async {
         let round = runtime.round().await;
         ControlFlow::Continue(round_outcome(round.worked, round.failed, false))
     })
@@ -169,8 +167,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        Arc, AutoRelistService, AutoRelistSetting, ConsignmentError, Notify,
-        PaymentReminderService, RecoveryRuntime, ReturnDispositionService,
+        Arc, AutoRelistService, AutoRelistSetting, ConsignmentError, PaymentReminderService,
+        RecoveryRuntime, ReturnDispositionService,
     };
 
     /// 每类待办分两页：第一页是评估后不写任何行的项（未就绪、尚不需要、确定拒绝），第二页是排在它们后面的项；
@@ -277,7 +275,6 @@ mod tests {
             reminders: PaymentReminderService::new(store.clone()),
             auto_relist: AutoRelistSetting { enabled: true, config_digest: [7; 32] },
             max_open_per_user: 5,
-            wakeup: Arc::new(Notify::new()),
         };
         let round = runtime.round().await;
         let ids = [Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3)];

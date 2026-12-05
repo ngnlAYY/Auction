@@ -21,7 +21,7 @@ use auction_observability::WorkerResult;
 use auction_storage::DatabaseStore;
 use auction_time::Timestamp;
 use sqlx::PgPool;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 use uuid::Uuid;
 
 use super::super::refusal::fixture::{
@@ -292,7 +292,6 @@ async fn postgres_consignment_recovery_sanction_handoff_rejects_mismatched_buyer
 async fn run_loop_one_round(env: &Env) -> Vec<bool> {
     let runtime = Arc::new(SanctionExecutionRuntime {
         store: Arc::clone(&env.store) as Arc<dyn SanctionWorkStore>,
-        wakeup: Arc::new(Notify::new()),
     });
     let (drain, stopped) = watch::channel(false);
     let seen = Arc::new(Mutex::new(Vec::new()));

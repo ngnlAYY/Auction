@@ -27,7 +27,7 @@ use auction_domain::consignment::dispatch::{
 };
 use auction_observability::WorkerResult;
 use auction_time::Timestamp;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 use tokio::time::Instant;
 use uuid::Uuid;
 
@@ -161,8 +161,6 @@ pub struct ConsignmentDispatchRuntime {
     pub worker_id: String,
     /// 每次领取义务的持久租约时长。
     pub lease_duration: Duration,
-    /// 可选唤醒；丢失时由有界轮询恢复。
-    pub wakeup: Arc<Notify>,
     /// 外部访问暂停快照；暂停时不领取、不外写。
     pub paused: Arc<dyn Fn() -> bool + Send + Sync>,
 }
@@ -290,28 +288,21 @@ pub async fn run_with_lifecycle(
     lifecycle: ExternalWriteLifecycle,
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
-    run_wake_loop(
-        drain,
-        runtime.wakeup.as_ref(),
-        IDLE_POLL,
-        Some(runtime.paused.as_ref()),
-        &observe,
-        || async {
-            let outcome = match runtime.run_once_with_lifecycle(&lifecycle).await {
-                Ok(DispatchRound::Sent | DispatchRound::Unknown) => {
-                    (WorkerResult::Success, LoopWait::Immediate)
-                }
-                // 被持有、已终结或被拒的项仍会被来源返回：按空闲等待，避免以查询速率空转。
-                Ok(DispatchRound::Idle | DispatchRound::Deferred | DispatchRound::Closed) => {
-                    (WorkerResult::Success, LoopWait::Idle)
-                }
-                Err(error) => {
-                    tracing::warn!(code = error_code(error), "寄售派发一轮未确认完成");
-                    (WorkerResult::Error, LoopWait::Backoff)
-                }
-            };
-            ControlFlow::Continue(outcome)
-        },
-    )
+    run_wake_loop(drain, IDLE_POLL, Some(runtime.paused.as_ref()), &observe, || async {
+        let outcome = match runtime.run_once_with_lifecycle(&lifecycle).await {
+            Ok(DispatchRound::Sent | DispatchRound::Unknown) => {
+                (WorkerResult::Success, LoopWait::Immediate)
+            }
+            // 被持有、已终结或被拒的项仍会被来源返回：按空闲等待，避免以查询速率空转。
+            Ok(DispatchRound::Idle | DispatchRound::Deferred | DispatchRound::Closed) => {
+                (WorkerResult::Success, LoopWait::Idle)
+            }
+            Err(error) => {
+                tracing::warn!(code = error_code(error), "寄售派发一轮未确认完成");
+                (WorkerResult::Error, LoopWait::Backoff)
+            }
+        };
+        ControlFlow::Continue(outcome)
+    })
     .await;
 }

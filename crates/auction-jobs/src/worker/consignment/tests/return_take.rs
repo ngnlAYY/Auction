@@ -12,7 +12,7 @@ use auction_application::consignment::{
 };
 use auction_application::operations::ExternalWriteLifecycle;
 use auction_domain::consignment::returns::ReturnLeg;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::worker::consignment::return_take::run_with_lifecycle;
@@ -169,7 +169,6 @@ fn executor(ledger: &Arc<Ledger>, remote: Remote) -> Arc<ReturnTakeRuntime> {
         transport: Arc::new(Transport { ledger: ledger.clone(), remote }),
         worker_id: "fake-worker".to_owned(),
         lease_duration: Duration::from_secs(60),
-        wakeup: Arc::new(Notify::new()),
         paused: Arc::new(|| false),
     })
 }

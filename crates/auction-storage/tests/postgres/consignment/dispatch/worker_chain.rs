@@ -20,7 +20,7 @@ use auction_jobs::consignment::{
 use auction_storage::{DatabaseStore, DispatchWorkRepository};
 use auction_time::{Duration as TimeDelta, Timestamp};
 use sqlx::PgPool;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 use uuid::Uuid;
 
 use super::super::contracts::fixture::{CONTRACT, order_version};
@@ -110,7 +110,6 @@ fn executor(
         transport: remote.clone(),
         worker_id: "fake-worker".to_owned(),
         lease_duration: Duration::from_secs(300),
-        wakeup: Arc::new(Notify::new()),
         paused: Arc::new(|| false),
     }
 }
@@ -209,7 +208,6 @@ async fn postgres_consignment_redispatch_consumer_and_executor_send_the_new_roun
     let consumer = Arc::new(RedispatchRuntime {
         source: Arc::new(Queued(work_store(&runtime, CONTENT))),
         service: service.clone(),
-        wakeup: Arc::new(Notify::new()),
     });
     let (drain, drained) = watch::channel(false);
     let loop_task = tokio::spawn(run_redispatch(consumer, drained, |_, _| {}));

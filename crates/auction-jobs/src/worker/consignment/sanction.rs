@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use auction_application::consignment::{SanctionWorkOutcome, SanctionWorkStore};
 use auction_observability::WorkerResult;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 
 use super::{error_code, next_scan_cursor};
 use crate::worker::loop_control::{round_outcome, run_wake_loop};
@@ -24,8 +24,6 @@ const PAGE_SIZE: u32 = 64;
 pub struct SanctionExecutionRuntime {
     /// 处罚账号工作的持久端口。
     pub store: Arc<dyn SanctionWorkStore>,
-    /// 可选唤醒；丢失时由有界轮询恢复。
-    pub wakeup: Arc<Notify>,
 }
 
 /// 单轮是否产生了新的持久工作或错误。
@@ -84,7 +82,7 @@ pub async fn run(
     drain: watch::Receiver<bool>,
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
-    run_wake_loop(drain, runtime.wakeup.as_ref(), IDLE_POLL, None, &observe, || async {
+    run_wake_loop(drain, IDLE_POLL, None, &observe, || async {
         let round = runtime.round().await;
         ControlFlow::Continue(round_outcome(round.worked, round.failed, false))
     })
@@ -102,7 +100,7 @@ mod tests {
     use auction_time::Timestamp;
     use uuid::Uuid;
 
-    use super::{Arc, Notify, SanctionExecutionRuntime};
+    use super::{Arc, SanctionExecutionRuntime};
 
     /// 两页未收口工作：第一页两项执行后事实自相矛盾（不会收口），第二页一项可执行。
     #[derive(Default)]
@@ -156,8 +154,7 @@ mod tests {
     #[tokio::test]
     async fn one_round_executes_work_behind_inconsistent_items() {
         let store = Arc::new(TwoPages::default());
-        let runtime =
-            SanctionExecutionRuntime { store: store.clone(), wakeup: Arc::new(Notify::new()) };
+        let runtime = SanctionExecutionRuntime { store: store.clone() };
         let round = runtime.round().await;
         assert_eq!(
             *store.executed.lock().unwrap(),

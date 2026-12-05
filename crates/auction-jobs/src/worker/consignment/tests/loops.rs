@@ -13,7 +13,6 @@ use auction_application::consignment::{
     RightNoticeFuture, RightNoticeLease, RightNoticeWorkStore, SanctionWorkOutcome,
     SanctionWorkRef, SanctionWorkStore, ScanCursor, ScanPage,
 };
-use tokio::sync::Notify;
 use uuid::Uuid;
 
 use super::fixture::{Fixture, Running, settle};
@@ -152,22 +151,17 @@ impl Loops {
         let worker = fixture.prepare(enabled, async { Ok(true) }).await.unwrap().unwrap();
         let paused = self.paused.clone();
         let worker = worker
-            .with_sanctions(Arc::new(SanctionExecutionRuntime {
-                store: self.sanctions.clone(),
-                wakeup: Arc::new(Notify::new()),
-            }))
+            .with_sanctions(Arc::new(SanctionExecutionRuntime { store: self.sanctions.clone() }))
             .with_recovery(Arc::new(RecoveryRuntime {
                 resolve: ReturnDispositionService::new(self.recovery.clone()),
                 relist: AutoRelistService::new(self.recovery.clone()),
                 reminders: PaymentReminderService::new(self.recovery.clone()),
                 auto_relist: AutoRelistSetting { enabled: false, config_digest: [7; 32] },
                 max_open_per_user: 5,
-                wakeup: Arc::new(Notify::new()),
             }))
             .with_right_notices(Arc::new(RightNoticeRuntime {
                 store: self.notices.clone(),
                 deliverer: Arc::new(NoDeliverer),
-                wakeup: Arc::new(Notify::new()),
                 paused: Arc::new(move || paused.load(Ordering::Relaxed)),
             }));
         let running = Running::spawn(worker);

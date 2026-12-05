@@ -35,7 +35,6 @@ use auction_jobs::consignment::{
 use auction_storage::{DatabaseStore, DownstreamRoundRepository, PurchaseRepository};
 use auction_time::Timestamp;
 use sqlx::{AssertSqlSafe, PgPool};
-use tokio::sync::Notify;
 use uuid::Uuid;
 
 use super::super::contracts::fixture::{WINDOW, seed_main_custody};
@@ -266,7 +265,6 @@ impl Order {
             transport: self.remote.clone(),
             worker_id: "fake-worker".to_owned(),
             lease_duration: Duration::from_secs(300),
-            wakeup: Arc::new(Notify::new()),
             paused: Arc::new(|| false),
         };
         executor.run_once().await.expect("executor 一轮")

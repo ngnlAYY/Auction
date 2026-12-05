@@ -1,4 +1,4 @@
-//! 隔离重检循环：持久工作项与租约决定 due，内存通知只负责唤醒。
+//! 隔离重检循环：持久工作项与租约决定 due，有界轮询只负责唤醒。
 //!
 //! 循环没有第二套状态机；每次唤醒只调用一次应用用例，空闲、错误与租约丢失都按持久工作
 //! 仓储的下一轮结果继续。日志只记录安全计数与稳定原因码。
@@ -14,7 +14,7 @@ use auction_application::mail::{
 };
 use auction_observability::WorkerResult;
 use auction_time::TimeDelta;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 use tokio::time::Instant;
 
 use crate::worker::consignment::{commit_headroom, error_code};
@@ -49,8 +49,6 @@ pub struct QuarantineRecheckRuntime {
     pub worker_id: String,
     /// 每次领取的持久租约时长。
     pub lease_duration: Duration,
-    /// 可选通知生产者；丢失通知时由有界轮询恢复。
-    pub wakeup: Arc<Notify>,
     /// 外部访问暂停快照。
     pub paused: Arc<dyn Fn() -> bool + Send + Sync>,
 }
@@ -61,65 +59,58 @@ pub async fn run(
     drain: watch::Receiver<bool>,
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
-    run_wake_loop(
-        drain,
-        runtime.wakeup.as_ref(),
-        IDLE_POLL,
-        Some(runtime.paused.as_ref()),
-        &observe,
-        || async {
-            let Some(lease) = TimeDelta::from_std(runtime.lease_duration).ok() else {
-                tracing::error!("寄售隔离重检租约时长无效");
-                return ControlFlow::Break(());
-            };
-            let now = runtime.clock.now();
-            let Some(lease_until) = now.checked_add_signed(lease) else {
-                tracing::error!("寄售隔离重检租约截止时间溢出");
-                return ControlFlow::Break(());
-            };
-            // 与处置循环一致：远端重读预算从租约里扣出提交余量，读完后仍来得及在租约内追加观察。
-            let external_budget =
-                runtime.lease_duration.saturating_sub(commit_headroom(runtime.lease_duration));
-            let Some(deadline) = Instant::now().into_std().checked_add(external_budget) else {
-                tracing::error!("寄售隔离重检外部截止时间溢出");
-                return ControlFlow::Break(());
-            };
-            let result = runtime
-                .service
-                .run_once(DispositionRoundRequest {
-                    worker_id: runtime.worker_id.clone(),
-                    now,
-                    lease_until,
-                    deadline,
-                })
-                .await;
-            let outcome = match result {
-                Ok(QuarantineRecheckRound::Appended { quarantine_version, observation_id }) => {
-                    tracing::info!(
-                        quarantine_version,
-                        observation_id = %observation_id,
-                        "寄售隔离观察已追加"
-                    );
-                    (WorkerResult::Success, LoopWait::Immediate)
-                }
-                Ok(QuarantineRecheckRound::Idle) => (WorkerResult::Success, LoopWait::Idle),
-                Ok(QuarantineRecheckRound::Retried | QuarantineRecheckRound::Reconciled) => {
-                    // 不变量 5：`Retried` 的到期时间已在释放时持久化；本轮立即继续只为处理其他
-                    // 到期项，同一项在 retry_at 前不会被存储再次返回。
-                    (WorkerResult::Success, LoopWait::Immediate)
-                }
-                Ok(QuarantineRecheckRound::LeaseLost) | Err(ConsignmentError::LeaseLost) => {
-                    tracing::debug!(code = "lease_lost", "寄售隔离重检围栏已失效");
-                    (WorkerResult::Canceled, LoopWait::Immediate)
-                }
-                Err(error) => {
-                    tracing::warn!(code = error_code(error), "寄售隔离重检一轮未确认完成");
-                    (WorkerResult::Error, LoopWait::Backoff)
-                }
-            };
-            ControlFlow::Continue(outcome)
-        },
-    )
+    run_wake_loop(drain, IDLE_POLL, Some(runtime.paused.as_ref()), &observe, || async {
+        let Some(lease) = TimeDelta::from_std(runtime.lease_duration).ok() else {
+            tracing::error!("寄售隔离重检租约时长无效");
+            return ControlFlow::Break(());
+        };
+        let now = runtime.clock.now();
+        let Some(lease_until) = now.checked_add_signed(lease) else {
+            tracing::error!("寄售隔离重检租约截止时间溢出");
+            return ControlFlow::Break(());
+        };
+        // 与处置循环一致：远端重读预算从租约里扣出提交余量，读完后仍来得及在租约内追加观察。
+        let external_budget =
+            runtime.lease_duration.saturating_sub(commit_headroom(runtime.lease_duration));
+        let Some(deadline) = Instant::now().into_std().checked_add(external_budget) else {
+            tracing::error!("寄售隔离重检外部截止时间溢出");
+            return ControlFlow::Break(());
+        };
+        let result = runtime
+            .service
+            .run_once(DispositionRoundRequest {
+                worker_id: runtime.worker_id.clone(),
+                now,
+                lease_until,
+                deadline,
+            })
+            .await;
+        let outcome = match result {
+            Ok(QuarantineRecheckRound::Appended { quarantine_version, observation_id }) => {
+                tracing::info!(
+                    quarantine_version,
+                    observation_id = %observation_id,
+                    "寄售隔离观察已追加"
+                );
+                (WorkerResult::Success, LoopWait::Immediate)
+            }
+            Ok(QuarantineRecheckRound::Idle) => (WorkerResult::Success, LoopWait::Idle),
+            Ok(QuarantineRecheckRound::Retried | QuarantineRecheckRound::Reconciled) => {
+                // 不变量 5：`Retried` 的到期时间已在释放时持久化；本轮立即继续只为处理其他
+                // 到期项，同一项在 retry_at 前不会被存储再次返回。
+                (WorkerResult::Success, LoopWait::Immediate)
+            }
+            Ok(QuarantineRecheckRound::LeaseLost) | Err(ConsignmentError::LeaseLost) => {
+                tracing::debug!(code = "lease_lost", "寄售隔离重检围栏已失效");
+                (WorkerResult::Canceled, LoopWait::Immediate)
+            }
+            Err(error) => {
+                tracing::warn!(code = error_code(error), "寄售隔离重检一轮未确认完成");
+                (WorkerResult::Error, LoopWait::Backoff)
+            }
+        };
+        ControlFlow::Continue(outcome)
+    })
     .await;
 }
 
@@ -132,7 +123,7 @@ mod tests {
     use auction_application::consignment::{ConsignmentError, ConsignmentFuture};
     use auction_application::mail::{DispositionRoundRequest, QuarantineRecheckRound};
     use auction_observability::WorkerResult;
-    use tokio::sync::{Notify, watch};
+    use tokio::sync::watch;
     use tokio::time::{Duration, advance};
     use uuid::Uuid;
 
@@ -194,7 +185,6 @@ mod tests {
             clock: Arc::new(PausedClock::new(auction_time::Timestamp::UNIX_EPOCH)),
             worker_id: "test-worker".to_owned(),
             lease_duration: Duration::from_secs(30),
-            wakeup: Arc::new(Notify::default()),
             paused: { Arc::new(move || paused.load(Ordering::Relaxed)) },
         })
     }
@@ -221,10 +211,9 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn lost_wakeup_still_retries_from_persistent_work() {
+    async fn idle_poll_retries_from_persistent_work() {
         let service = Arc::new(FakeRound::new());
         let runtime = runtime(service.clone(), Arc::new(AtomicBool::default()));
-        let wakeup = runtime.wakeup.clone();
         let (drain, receiver) = watch::channel(false);
         let observed = Arc::new(Mutex::new(Vec::new()));
         let recorded = observed.clone();
@@ -235,7 +224,7 @@ mod tests {
         assert_eq!(service.calls.load(Ordering::Relaxed), 1);
 
         service.available.store(true, Ordering::Relaxed);
-        // 故意不 notify；有界轮询必须在下一轮读取持久工作。
+        // 空闲时只靠有界轮询在下一轮读取持久工作。
         advance(Duration::from_secs(5)).await;
         settle().await;
         assert!(service.calls.load(Ordering::Relaxed) >= 2);
@@ -244,25 +233,6 @@ mod tests {
         );
 
         drain.send_replace(true);
-        wakeup.notify_one();
-        task.await.expect("循环任务");
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn notification_wakes_before_the_idle_poll() {
-        let service = Arc::new(FakeRound::new());
-        let runtime = runtime(service.clone(), Arc::new(AtomicBool::default()));
-        let wakeup = runtime.wakeup.clone();
-        let (drain, receiver) = watch::channel(false);
-        let task = tokio::spawn(run(runtime, receiver, |_, _| {}));
-        settle().await;
-        assert_eq!(service.calls.load(Ordering::Relaxed), 1);
-        service.available.store(true, Ordering::Relaxed);
-        wakeup.notify_one();
-        settle().await;
-        assert!(service.calls.load(Ordering::Relaxed) >= 2);
-        drain.send_replace(true);
-        wakeup.notify_one();
         task.await.expect("循环任务");
     }
 
@@ -271,7 +241,6 @@ mod tests {
         let service = Arc::new(FakeRound::new());
         let paused = Arc::new(AtomicBool::new(true));
         let runtime = runtime(service.clone(), paused.clone());
-        let wakeup = runtime.wakeup.clone();
         let (drain, receiver) = watch::channel(false);
         let task = tokio::spawn(run(runtime, receiver, |_, _| {}));
         advance(Duration::from_secs(10)).await;
@@ -282,7 +251,6 @@ mod tests {
         settle().await;
         assert_eq!(service.calls.load(Ordering::Relaxed), 1);
         drain.send_replace(true);
-        wakeup.notify_one();
         task.await.expect("循环任务");
     }
 }

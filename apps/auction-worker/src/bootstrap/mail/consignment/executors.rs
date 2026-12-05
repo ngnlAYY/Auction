@@ -19,7 +19,6 @@ use auction_jobs::consignment::{
 use auction_storage::{
     CollectedRoundRepository, DatabaseStore, DispatchWorkRepository, DownstreamRoundRepository,
 };
-use tokio::sync::Notify;
 
 use super::collection::{MoogleMailCollectionObserver, StoreCollections};
 use super::content::FrozenFirstDispatchContent;
@@ -99,13 +98,11 @@ pub fn executor_runtimes(inputs: ExecutorInputs) -> ExecutorRuntimes {
         }),
         worker_id: worker_id.clone(),
         lease_duration,
-        wakeup: Arc::new(Notify::new()),
         paused: paused.clone(),
     });
     let redispatch = Arc::new(RedispatchRuntime {
         source: Arc::new(StoreRedispatchWork { work }),
         service: service.clone(),
-        wakeup: Arc::new(Notify::new()),
     });
     // 下游首轮在存储备好事务里渲染，内容来源与购买首轮、补寄新轮是同一实现。
     let downstream_rounds = Arc::new(DownstreamRoundRuntime {
@@ -116,7 +113,6 @@ pub fn executor_runtimes(inputs: ExecutorInputs) -> ExecutorRuntimes {
             ),
         }),
         service: service.clone(),
-        wakeup: Arc::new(Notify::new()),
     });
     // 收款与确领推进只读 Sent；验证器未签收时不读、不推进（签收清单与写口同源）。
     let collections = Arc::new(CollectionRuntime {
@@ -130,7 +126,6 @@ pub fn executor_runtimes(inputs: ExecutorInputs) -> ExecutorRuntimes {
         }),
         service: service.clone(),
         funding: store.clone(),
-        wakeup: Arc::new(Notify::new()),
         paused: paused.clone(),
         page_size: COLLECTION_PAGE_SIZE,
     });
@@ -141,7 +136,6 @@ pub fn executor_runtimes(inputs: ExecutorInputs) -> ExecutorRuntimes {
         clock: clock.clone(),
         worker_id: worker_id.clone(),
         lease_duration,
-        wakeup: Arc::new(Notify::new()),
         paused: paused.clone(),
     });
     let return_takes = Arc::new(ReturnTakeRuntime {
@@ -154,7 +148,6 @@ pub fn executor_runtimes(inputs: ExecutorInputs) -> ExecutorRuntimes {
         }),
         worker_id,
         lease_duration,
-        wakeup: Arc::new(Notify::new()),
         paused,
     });
     ExecutorRuntimes {

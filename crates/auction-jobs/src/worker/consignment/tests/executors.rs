@@ -16,7 +16,6 @@ use auction_application::consignment::{
 use auction_application::core::Clock;
 use auction_domain::consignment::dispatch::AttemptKey;
 use auction_time::Timestamp;
-use tokio::sync::Notify;
 use uuid::Uuid;
 
 use super::fixture::{Fixture, Running, settle};
@@ -191,7 +190,6 @@ async fn run(fixture: &Fixture, enabled: bool) -> Arc<Sources> {
             transport: Arc::new(Untouched),
             worker_id: "fake-worker".to_owned(),
             lease_duration: Duration::from_secs(60),
-            wakeup: Arc::new(Notify::new()),
             paused: Arc::new(|| false),
         }))
         .with_order_rechecks(Arc::new(OrderRecheckRuntime {
@@ -201,21 +199,15 @@ async fn run(fixture: &Fixture, enabled: bool) -> Arc<Sources> {
             clock: Arc::new(FixedClock),
             worker_id: "fake-worker".to_owned(),
             lease_duration: Duration::from_secs(60),
-            wakeup: Arc::new(Notify::new()),
             paused: Arc::new(|| false),
         }))
-        .with_redispatch(Arc::new(RedispatchRuntime {
-            source: sources.clone(),
-            service,
-            wakeup: Arc::new(Notify::new()),
-        }))
+        .with_redispatch(Arc::new(RedispatchRuntime { source: sources.clone(), service }))
         .with_return_takes(Arc::new(ReturnTakeRuntime {
             work: sources.clone(),
             service: Arc::new(ReturnService::new(Arc::new(Untouched))),
             transport: Arc::new(Untouched),
             worker_id: "fake-worker".to_owned(),
             lease_duration: Duration::from_secs(60),
-            wakeup: Arc::new(Notify::new()),
             paused: Arc::new(|| false),
         }));
     let running = Running::spawn(worker);
@@ -419,7 +411,6 @@ async fn dispatch_and_return_take_enforce_critical_gate_and_lease_deadline() {
         transport: slow_transport.clone(),
         worker_id: "w1".to_owned(),
         lease_duration: Duration::from_millis(40),
-        wakeup: Arc::new(Notify::new()),
         paused: Arc::new(|| false),
     };
     let round = dispatch_rt.run_once_with_lifecycle(&lifecycle).await.expect("ok");
@@ -531,7 +522,6 @@ async fn dispatch_and_return_take_enforce_critical_gate_and_lease_deadline() {
         transport: take_transport.clone(),
         worker_id: "w1".to_owned(),
         lease_duration: Duration::from_secs(5),
-        wakeup: Arc::new(Notify::new()),
         paused: Arc::new(|| false),
     };
     port.allow.store(false, Ordering::SeqCst);

@@ -12,7 +12,7 @@ use auction_application::core::Clock;
 use auction_application::operations::ExternalWriteLifecycle;
 use auction_domain::valid_text;
 use auction_observability::WorkerResult;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 use tokio::time::Instant;
 
 mod collection;
@@ -99,8 +99,6 @@ pub struct ConsignmentLookupRuntime {
     pub clock: Arc<dyn Clock>,
     /// 当前 Worker 的租约实例名。
     pub worker_id: String,
-    /// 可选通知生产者使用 notify_one 合并唤醒；未接生产者时保留有界轮询。
-    pub wakeup: Arc<Notify>,
     /// 当前 Worker 使用的寄售依赖检查。
     pub readiness: Arc<dyn ConsignmentReadinessProbe>,
 }

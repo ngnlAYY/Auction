@@ -15,7 +15,6 @@ use auction_jobs::consignment::{
 };
 use auction_storage::{CollectedRoundRepository, DatabaseStore};
 use auction_time::Timestamp;
-use tokio::sync::Notify;
 
 use super::super::acceptance::chain::Order;
 use super::super::dispatch::carrier_funding::BALANCE;
@@ -143,7 +142,6 @@ pub(in crate::consignment) fn collection_runtime(
         observer: collector.clone(),
         service,
         funding: Arc::new(store.clone()),
-        wakeup: Arc::new(Notify::new()),
         paused: Arc::new(|| false),
         page_size,
     }

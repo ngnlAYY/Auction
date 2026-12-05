@@ -17,7 +17,7 @@ use auction_application::consignment::{
 };
 use auction_application::operations::{CriticalWriteKind, ExternalWriteLifecycle};
 use auction_observability::WorkerResult;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 
 use crate::worker::loop_control::{round_outcome, run_wake_loop};
 
@@ -56,8 +56,6 @@ pub struct RightNoticeRuntime {
     pub store: Arc<dyn RightNoticeWorkStore>,
     /// 发信端口。
     pub deliverer: Arc<dyn RightNoticeDeliverer>,
-    /// 可选唤醒；丢失时由有界轮询恢复。
-    pub wakeup: Arc<Notify>,
     /// 外部访问暂停时为真：不领取、不发信，已领取的工作照常收口。
     pub paused: Arc<dyn Fn() -> bool + Send + Sync>,
 }
@@ -181,7 +179,7 @@ pub async fn run_with_lifecycle(
     lifecycle: ExternalWriteLifecycle,
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
-    run_wake_loop(drain, runtime.wakeup.as_ref(), IDLE_POLL, None, &observe, || async {
+    run_wake_loop(drain, IDLE_POLL, None, &observe, || async {
         let (round, aborted) = runtime.round(&lifecycle).await;
         if aborted {
             return ControlFlow::Break(());
@@ -210,7 +208,6 @@ mod tests {
         SealedChallengeSecret,
     };
     use auction_domain::SettlementWorld;
-    use tokio::sync::Notify;
     use uuid::Uuid;
 
     use super::{
@@ -298,7 +295,6 @@ mod tests {
         let runtime = RightNoticeRuntime {
             store: store.clone(),
             deliverer: deliverer.clone(),
-            wakeup: Arc::new(Notify::new()),
             paused: Arc::new(|| false),
         };
         runtime.round(&auction_application::operations::ExternalWriteLifecycle::default()).await;
@@ -368,12 +364,7 @@ mod tests {
             calls: AtomicUsize::new(0),
             outcome: NoticeDelivery::Sent,
         });
-        let runtime = RightNoticeRuntime {
-            store,
-            deliverer,
-            wakeup: Arc::new(Notify::new()),
-            paused: Arc::new(|| false),
-        };
+        let runtime = RightNoticeRuntime { store, deliverer, paused: Arc::new(|| false) };
         let (round, aborted) = runtime.round(&ExternalWriteLifecycle::default()).await;
         assert!(!aborted);
         assert!(round.failed, "LeaseLost 必须标记为失败轮次");

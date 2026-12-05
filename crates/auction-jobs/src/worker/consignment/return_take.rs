@@ -22,7 +22,7 @@ use auction_application::consignment::{
 };
 use auction_application::operations::{CriticalWriteKind, ExternalWriteLifecycle};
 use auction_observability::WorkerResult;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 use tokio::time::Instant;
 use uuid::Uuid;
 
@@ -139,8 +139,6 @@ pub struct ReturnTakeRuntime {
     pub worker_id: String,
     /// 每次领取的持久租约时长。
     pub lease_duration: Duration,
-    /// 可选唤醒；丢失时由有界轮询恢复。
-    pub wakeup: Arc<Notify>,
     /// 外部访问暂停快照；暂停时不领取、不外写。
     pub paused: Arc<dyn Fn() -> bool + Send + Sync>,
 }
@@ -262,28 +260,21 @@ pub async fn run_with_lifecycle(
     lifecycle: ExternalWriteLifecycle,
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
-    run_wake_loop(
-        drain,
-        runtime.wakeup.as_ref(),
-        IDLE_POLL,
-        Some(runtime.paused.as_ref()),
-        &observe,
-        || async {
-            let outcome = match runtime.run_once_with_lifecycle(&lifecycle).await {
-                Ok(TakeRound::Consumed | TakeRound::Unproven | TakeRound::Unknown) => {
-                    (WorkerResult::Success, LoopWait::Immediate)
-                }
-                // 已起写或暂不可执行的项仍会被来源返回：按空闲等待，避免以查询速率空转。
-                Ok(TakeRound::Idle | TakeRound::Deferred | TakeRound::Closed) => {
-                    (WorkerResult::Success, LoopWait::Idle)
-                }
-                Err(error) => {
-                    tracing::warn!(code = error_code(error), "退件 Take 一轮未确认完成");
-                    (WorkerResult::Error, LoopWait::Backoff)
-                }
-            };
-            ControlFlow::Continue(outcome)
-        },
-    )
+    run_wake_loop(drain, IDLE_POLL, Some(runtime.paused.as_ref()), &observe, || async {
+        let outcome = match runtime.run_once_with_lifecycle(&lifecycle).await {
+            Ok(TakeRound::Consumed | TakeRound::Unproven | TakeRound::Unknown) => {
+                (WorkerResult::Success, LoopWait::Immediate)
+            }
+            // 已起写或暂不可执行的项仍会被来源返回：按空闲等待，避免以查询速率空转。
+            Ok(TakeRound::Idle | TakeRound::Deferred | TakeRound::Closed) => {
+                (WorkerResult::Success, LoopWait::Idle)
+            }
+            Err(error) => {
+                tracing::warn!(code = error_code(error), "退件 Take 一轮未确认完成");
+                (WorkerResult::Error, LoopWait::Backoff)
+            }
+        };
+        ControlFlow::Continue(outcome)
+    })
     .await;
 }

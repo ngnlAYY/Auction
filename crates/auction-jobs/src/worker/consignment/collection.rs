@@ -33,7 +33,7 @@ use auction_domain::consignment::dispatch::EvidenceCategory;
 use auction_domain::consignment::funding::FundingMode;
 use auction_observability::WorkerResult;
 use auction_time::Timestamp;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 use tokio::time::Instant;
 
 use super::{error_code, stopped};
@@ -125,8 +125,6 @@ pub struct CollectionRuntime {
     pub service: Arc<DispatchService>,
     /// 资金写端口（收款认证写口）。
     pub funding: Arc<dyn ConsignmentFundingStore>,
-    /// 可选唤醒；丢失时由有界轮询恢复。
-    pub wakeup: Arc<Notify>,
     /// 外部访问暂停快照；暂停时不读远端。
     pub paused: Arc<dyn Fn() -> bool + Send + Sync>,
     /// 每页待办数（生产为 [`COLLECTION_PAGE_SIZE`]）。
@@ -403,23 +401,17 @@ pub async fn run(
             backoff = BACKOFF_INITIAL;
             IDLE_POLL
         };
-        if wait(&mut drain, runtime.wakeup.as_ref(), delay, !round.failed).await {
+        if wait(&mut drain, delay).await {
             return;
         }
     }
 }
 
-/// 等待唤醒（失败退避时不接受唤醒）、超时或 drain；返回 true 表示应停止。
-async fn wait(
-    drain: &mut watch::Receiver<bool>,
-    wakeup: &Notify,
-    delay: Duration,
-    wakeable: bool,
-) -> bool {
+/// 等待超时或 drain；返回 true 表示应停止。
+async fn wait(drain: &mut watch::Receiver<bool>, delay: Duration) -> bool {
     tokio::select! {
         biased;
         changed = drain.changed() => changed.is_err() || *drain.borrow(),
-        () = wakeup.notified(), if wakeable => false,
         () = tokio::time::sleep(delay) => false,
     }
 }
@@ -450,7 +442,6 @@ mod tests {
     use auction_domain::consignment::funding::FundingMode;
     use auction_domain::consignment::{ListingPrice, ListingQuote};
     use auction_time::{Duration, Timestamp};
-    use tokio::sync::Notify;
     use uuid::Uuid;
 
     use super::{
@@ -655,7 +646,6 @@ mod tests {
                 observer: Arc::new(TestObserver { check_fails }),
                 service: Arc::new(DispatchService::new(Arc::new(UntouchedService))),
                 funding: funding.clone(),
-                wakeup: Arc::new(Notify::new()),
                 paused: Arc::new(|| false),
                 page_size: 10,
             };
@@ -739,7 +729,6 @@ mod tests {
                 observer: Arc::new(TestObserver { check_fails: false }),
                 service: Arc::new(DispatchService::new(Arc::new(UntouchedService))),
                 funding: Arc::new(CountingFunding(AtomicUsize::new(0))),
-                wakeup: Arc::new(Notify::new()),
                 paused: Arc::new(|| false),
                 page_size: 10,
             };
@@ -754,7 +743,6 @@ mod tests {
             observer: Arc::new(TestObserver { check_fails: false }),
             service: Arc::new(DispatchService::new(Arc::new(UntouchedService))),
             funding: Arc::new(CountingFunding(AtomicUsize::new(0))),
-            wakeup: Arc::new(Notify::new()),
             paused: Arc::new(|| false),
             page_size: 10,
         };

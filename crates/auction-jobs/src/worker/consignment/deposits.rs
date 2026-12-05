@@ -1,4 +1,4 @@
-//! 寄售处置执行循环：持久工作、租约与 fence 决定何时执行，通知只负责唤醒。
+//! 寄售处置执行循环：持久工作、租约与 fence 决定何时执行，有界轮询只负责唤醒。
 //!
 //! 应用用例已经保证只有首次起写提交会拿到一次性 POST 许可；本循环只负责节奏、暂停与
 //! 有界退避，不缓存任何许可或完成状态。
@@ -15,7 +15,7 @@ use auction_application::mail::{
 use auction_application::operations::{CriticalWriteKind, ExternalWriteLifecycle};
 use auction_observability::WorkerResult;
 use auction_time::TimeDelta;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 use tokio::time::Instant;
 
 use super::{commit_headroom, error_code};
@@ -50,8 +50,6 @@ pub struct DispositionMaintenanceRuntime {
     pub worker_id: String,
     /// 每次领取的持久租约时长。
     pub lease_duration: Duration,
-    /// 可选通知生产者；丢失通知时由有界轮询恢复。
-    pub wakeup: Arc<Notify>,
     /// 外部访问暂停快照。
     pub paused: Arc<dyn Fn() -> bool + Send + Sync>,
 }
@@ -73,67 +71,60 @@ pub async fn run_with_lifecycle(
     lifecycle: ExternalWriteLifecycle,
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
-    run_wake_loop(
-        drain,
-        runtime.wakeup.as_ref(),
-        IDLE_POLL,
-        Some(runtime.paused.as_ref()),
-        &observe,
-        || async {
-            let Some(lease) = TimeDelta::from_std(runtime.lease_duration).ok() else {
-                tracing::error!("寄售处置租约时长无效");
-                return ControlFlow::Break(());
-            };
-            let now = runtime.clock.now();
-            let Some(lease_until) = now.checked_add_signed(lease) else {
-                tracing::error!("寄售处置租约截止时间溢出");
-                return ControlFlow::Break(());
-            };
-            let external_budget =
-                runtime.lease_duration.saturating_sub(commit_headroom(runtime.lease_duration));
-            let Some(deadline) = Instant::now().into_std().checked_add(external_budget) else {
-                tracing::error!("寄售处置外部截止时间溢出");
-                return ControlFlow::Break(());
-            };
-            let activity = lifecycle.activity(CriticalWriteKind::DeliveryTake);
-            if !activity.enter_critical() {
-                return ControlFlow::Break(());
+    run_wake_loop(drain, IDLE_POLL, Some(runtime.paused.as_ref()), &observe, || async {
+        let Some(lease) = TimeDelta::from_std(runtime.lease_duration).ok() else {
+            tracing::error!("寄售处置租约时长无效");
+            return ControlFlow::Break(());
+        };
+        let now = runtime.clock.now();
+        let Some(lease_until) = now.checked_add_signed(lease) else {
+            tracing::error!("寄售处置租约截止时间溢出");
+            return ControlFlow::Break(());
+        };
+        let external_budget =
+            runtime.lease_duration.saturating_sub(commit_headroom(runtime.lease_duration));
+        let Some(deadline) = Instant::now().into_std().checked_add(external_budget) else {
+            tracing::error!("寄售处置外部截止时间溢出");
+            return ControlFlow::Break(());
+        };
+        let activity = lifecycle.activity(CriticalWriteKind::DeliveryTake);
+        if !activity.enter_critical() {
+            return ControlFlow::Break(());
+        }
+        let result = runtime
+            .service
+            .run_once(DispositionRoundRequest {
+                worker_id: runtime.worker_id.clone(),
+                now,
+                lease_until,
+                deadline,
+            })
+            .await;
+        if result.is_ok() {
+            activity.complete();
+        }
+        let outcome = match result {
+            Ok(DispositionRound::Applied) => {
+                tracing::info!("寄售处置证明已应用");
+                (WorkerResult::Success, LoopWait::Immediate)
             }
-            let result = runtime
-                .service
-                .run_once(DispositionRoundRequest {
-                    worker_id: runtime.worker_id.clone(),
-                    now,
-                    lease_until,
-                    deadline,
-                })
-                .await;
-            if result.is_ok() {
-                activity.complete();
+            Ok(DispositionRound::Reconciled | DispositionRound::Retried) => {
+                // 不变量 5：`Retried` 的到期时间已在释放时持久化；本轮立即继续只为处理其他
+                // 到期项，同一项在 retry_at 前不会被存储再次返回。
+                (WorkerResult::Success, LoopWait::Immediate)
             }
-            let outcome = match result {
-                Ok(DispositionRound::Applied) => {
-                    tracing::info!("寄售处置证明已应用");
-                    (WorkerResult::Success, LoopWait::Immediate)
-                }
-                Ok(DispositionRound::Reconciled | DispositionRound::Retried) => {
-                    // 不变量 5：`Retried` 的到期时间已在释放时持久化；本轮立即继续只为处理其他
-                    // 到期项，同一项在 retry_at 前不会被存储再次返回。
-                    (WorkerResult::Success, LoopWait::Immediate)
-                }
-                Ok(DispositionRound::Idle) => (WorkerResult::Success, LoopWait::Idle),
-                Ok(DispositionRound::LeaseLost) | Err(ConsignmentError::LeaseLost) => {
-                    tracing::debug!(code = "lease_lost", "寄售处置围栏已失效");
-                    (WorkerResult::Canceled, LoopWait::Immediate)
-                }
-                Err(error) => {
-                    tracing::warn!(code = error_code(error), "寄售处置一轮未确认完成");
-                    (WorkerResult::Error, LoopWait::Backoff)
-                }
-            };
-            ControlFlow::Continue(outcome)
-        },
-    )
+            Ok(DispositionRound::Idle) => (WorkerResult::Success, LoopWait::Idle),
+            Ok(DispositionRound::LeaseLost) | Err(ConsignmentError::LeaseLost) => {
+                tracing::debug!(code = "lease_lost", "寄售处置围栏已失效");
+                (WorkerResult::Canceled, LoopWait::Immediate)
+            }
+            Err(error) => {
+                tracing::warn!(code = error_code(error), "寄售处置一轮未确认完成");
+                (WorkerResult::Error, LoopWait::Backoff)
+            }
+        };
+        ControlFlow::Continue(outcome)
+    })
     .await;
 }
 
@@ -146,7 +137,7 @@ mod tests {
     use auction_application::consignment::{ConsignmentError, ConsignmentFuture};
     use auction_application::mail::{DispositionRound, DispositionRoundRequest};
     use auction_observability::WorkerResult;
-    use tokio::sync::{Notify, watch};
+    use tokio::sync::watch;
     use tokio::time::{Duration, advance};
 
     use super::{DispositionMaintenanceRuntime, DispositionRoundRunner, run};
@@ -212,7 +203,6 @@ mod tests {
             clock: Arc::new(PausedClock::new(auction_time::Timestamp::UNIX_EPOCH)),
             worker_id: "test-worker".to_owned(),
             lease_duration: Duration::from_secs(30),
-            wakeup: Arc::new(Notify::default()),
             paused,
         })
     }
@@ -289,22 +279,20 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn lost_wakeup_still_retries_from_persistent_work() {
+    async fn idle_poll_retries_from_persistent_work() {
         let service = Arc::new(FakeRound::new());
         let runtime = runtime(service.clone());
-        let wakeup = runtime.wakeup.clone();
         let (drain, receiver) = watch::channel(false);
         let task = tokio::spawn(run(runtime, receiver, |_, _| {}));
         settle().await;
         assert_eq!(service.calls.load(Ordering::Relaxed), 1);
         service.available.store(true, Ordering::Relaxed);
-        // 故意不 notify；有界轮询必须在下一轮重新领取持久工作。
+        // 空闲时只靠有界轮询在下一轮重新领取持久工作。
         advance(Duration::from_secs(5)).await;
         settle().await;
         assert!(service.calls.load(Ordering::Relaxed) >= 2);
         assert!(service.remote_reads.load(Ordering::Relaxed) >= 1);
         drain.send_replace(true);
-        wakeup.notify_one();
         task.await.expect("循环任务");
     }
 
@@ -380,7 +368,6 @@ mod tests {
             clock: Arc::new(PausedClock::new(auction_time::Timestamp::UNIX_EPOCH)),
             worker_id: "w1".to_owned(),
             lease_duration: Duration::from_secs(60),
-            wakeup: Arc::new(Notify::new()),
             paused: Arc::new(|| false),
         });
         let port = Arc::new(GatePort {
@@ -416,7 +403,6 @@ mod tests {
             clock: Arc::new(PausedClock::new(auction_time::Timestamp::UNIX_EPOCH)),
             worker_id: "w1".to_owned(),
             lease_duration: Duration::from_secs(60),
-            wakeup: Arc::new(Notify::new()),
             paused: Arc::new(|| false),
         });
         super::run_with_lifecycle(runtime2, receiver2, lifecycle, |_, _| {}).await;

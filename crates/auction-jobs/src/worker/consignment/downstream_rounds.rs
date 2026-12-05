@@ -18,7 +18,7 @@ use auction_domain::consignment::dispatch::{
     DispatchRoundKey, FrozenDispatchIdentity, RoundOrigin,
 };
 use auction_observability::WorkerResult;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 use uuid::Uuid;
 
 use super::next_scan_cursor;
@@ -55,8 +55,6 @@ pub struct DownstreamRoundRuntime {
     pub source: Arc<dyn DownstreamRoundSource>,
     /// 派发写用例。
     pub service: Arc<DispatchService>,
-    /// 可选唤醒；丢失时由有界轮询恢复。
-    pub wakeup: Arc<Notify>,
 }
 
 /// 单轮结果。
@@ -121,7 +119,7 @@ pub async fn run(
     drain: watch::Receiver<bool>,
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
-    run_wake_loop(drain, runtime.wakeup.as_ref(), IDLE_POLL, None, &observe, || async {
+    run_wake_loop(drain, IDLE_POLL, None, &observe, || async {
         let round = runtime.round().await;
         ControlFlow::Continue(round_outcome(round.worked, round.failed, false))
     })

@@ -20,7 +20,7 @@ use auction_domain::consignment::dispatch::{
     AttemptKey, DispatchRoundKey, FrozenDispatchIdentity, dispatch_ref, dispatch_round_id,
 };
 use auction_time::Timestamp;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::worker::consignment::dispatch::run_with_lifecycle;
@@ -260,7 +260,6 @@ fn executor(ledger: &Arc<Ledger>, remote: Remote) -> Arc<ConsignmentDispatchRunt
         transport: Arc::new(Transport { ledger: ledger.clone(), remote }),
         worker_id: "fake-worker".to_owned(),
         lease_duration: Duration::from_secs(60),
-        wakeup: Arc::new(Notify::new()),
         paused: Arc::new(|| false),
     })
 }
@@ -371,7 +370,6 @@ async fn redispatch_authorizes_only_the_round_id_queued_by_the_resolution() {
             item(stray, dispatch_round_id(&queued)),
         ])),
         service: service(&ledger),
-        wakeup: Arc::new(Notify::new()),
     });
     let (drain, receiver) = watch::channel(false);
     let task = tokio::spawn(run_redispatch(runtime, receiver, |_, _| {}));
@@ -445,7 +443,6 @@ async fn redispatch_scan_reaches_items_behind_a_full_page_of_unauthorizable_ones
             second: vec![item(queued, dispatch_round_id(&queued))],
         }),
         service: service(&ledger),
-        wakeup: Arc::new(Notify::new()),
     });
     let (drain, receiver) = watch::channel(false);
     let task = tokio::spawn(run_redispatch(runtime, receiver, |_, _| {}));
@@ -470,7 +467,6 @@ async fn downstream_scan_reaches_items_behind_a_full_page_of_unauthorizable_ones
     let runtime = Arc::new(DownstreamRoundRuntime {
         source: Arc::new(Paged { first: vec![item(wrong_round)], second: vec![item(first)] }),
         service: service(&ledger),
-        wakeup: Arc::new(Notify::new()),
     });
     let (drain, receiver) = watch::channel(false);
     let task = tokio::spawn(run_downstream_rounds(runtime, receiver, |_, _| {}));

@@ -21,7 +21,7 @@ use auction_application::core::Clock;
 use auction_domain::consignment::dispatch::{AttemptKey, EvidenceCategory};
 use auction_observability::WorkerResult;
 use auction_time::TimeDelta;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 use tokio::time::Instant;
 
 use super::dispatch::SentObservation;
@@ -64,8 +64,6 @@ pub struct OrderRecheckRuntime {
     pub worker_id: String,
     /// 每次领取的持久租约时长。
     pub lease_duration: Duration,
-    /// 可选唤醒；丢失时由有界轮询恢复。
-    pub wakeup: Arc<Notify>,
     /// 外部访问暂停快照；暂停时不领取、不读远端。
     pub paused: Arc<dyn Fn() -> bool + Send + Sync>,
 }
@@ -156,27 +154,20 @@ pub async fn run(
     drain: watch::Receiver<bool>,
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
-    run_wake_loop(
-        drain,
-        runtime.wakeup.as_ref(),
-        IDLE_POLL,
-        Some(runtime.paused.as_ref()),
-        &observe,
-        || async {
-            let outcome = match runtime.run_once().await {
-                Ok(RecheckRound::Completed(_)) => (WorkerResult::Success, LoopWait::Immediate),
-                // 租约丢失表示本轮领取与 Sent 复核已做但结果被丢弃，必须计入错误观测；
-                // 但工作已被领取且新一轮通常会立即拿到后继工作，不能按空闲等待 30 秒。
-                Ok(RecheckRound::LeaseLost) => (WorkerResult::Error, LoopWait::Immediate),
-                Ok(RecheckRound::Idle) => (WorkerResult::Success, LoopWait::Idle),
-                Err(error) => {
-                    tracing::warn!(code = error_code(error), "订单复核一轮未确认完成");
-                    (WorkerResult::Error, LoopWait::Backoff)
-                }
-            };
-            ControlFlow::Continue(outcome)
-        },
-    )
+    run_wake_loop(drain, IDLE_POLL, Some(runtime.paused.as_ref()), &observe, || async {
+        let outcome = match runtime.run_once().await {
+            Ok(RecheckRound::Completed(_)) => (WorkerResult::Success, LoopWait::Immediate),
+            // 租约丢失表示本轮领取与 Sent 复核已做但结果被丢弃，必须计入错误观测；
+            // 但工作已被领取且新一轮通常会立即拿到后继工作，不能按空闲等待 30 秒。
+            Ok(RecheckRound::LeaseLost) => (WorkerResult::Error, LoopWait::Immediate),
+            Ok(RecheckRound::Idle) => (WorkerResult::Success, LoopWait::Idle),
+            Err(error) => {
+                tracing::warn!(code = error_code(error), "订单复核一轮未确认完成");
+                (WorkerResult::Error, LoopWait::Backoff)
+            }
+        };
+        ControlFlow::Continue(outcome)
+    })
     .await;
 }
 
@@ -196,7 +187,6 @@ mod tests {
     use auction_application::delivery::{DeliverySendCredentialBinding, DeliverySendExpectation};
     use auction_domain::SettlementWorld;
     use auction_time::Timestamp;
-    use tokio::sync::Notify;
     use uuid::Uuid;
 
     use super::{DispatchSentReader, OrderRecheckRuntime, RecheckRound, SentObservation};
@@ -336,7 +326,6 @@ mod tests {
             clock,
             worker_id: "w1".to_owned(),
             lease_duration: Duration::from_secs(60),
-            wakeup: Arc::new(Notify::new()),
             paused: Arc::new(|| false),
         };
         let round = runtime.run_once().await.expect("完成");

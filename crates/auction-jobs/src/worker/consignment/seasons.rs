@@ -15,7 +15,7 @@ use auction_application::core::Clock;
 use auction_domain::SettlementWorld;
 use auction_domain::consignment::{ConsignmentCalendar, FrozenSeason};
 use auction_observability::WorkerResult;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 
 use super::error_code;
 use crate::worker::loop_control::{round_outcome, run_wake_loop};
@@ -44,8 +44,6 @@ pub struct SeasonTaskRuntime {
     pub active: bool,
     /// 只把用例给出的绝对时刻换算成等待。
     pub clock: Arc<dyn Clock>,
-    /// 可选唤醒；丢失时由有界轮询恢复。
-    pub wakeup: Arc<Notify>,
 }
 
 /// 单轮是否产生了新的持久工作或错误。
@@ -178,7 +176,7 @@ pub async fn run(
     drain: watch::Receiver<bool>,
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
-    run_wake_loop(drain, runtime.wakeup.as_ref(), IDLE_POLL, None, &observe, || async {
+    run_wake_loop(drain, IDLE_POLL, None, &observe, || async {
         let round = runtime.round().await;
         ControlFlow::Continue(round_outcome(round.worked, round.failed, false))
     })
