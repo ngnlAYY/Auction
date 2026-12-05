@@ -36,11 +36,7 @@ struct Sources {
 }
 
 impl DispatchWorkSource for Sources {
-    fn claim_next<'a>(
-        &'a self,
-        _worker_id: &'a str,
-        _lease: Duration,
-    ) -> ConsignmentFuture<'a, Option<DispatchWork>> {
+    fn claim_next(&self, _lease: Duration) -> ConsignmentFuture<'_, Option<DispatchWork>> {
         self.dispatch.fetch_add(1, Ordering::Relaxed);
         Box::pin(async { Ok(None) })
     }
@@ -188,7 +184,6 @@ async fn run(fixture: &Fixture, enabled: bool) -> Arc<Sources> {
             work: sources.clone(),
             service: service.clone(),
             transport: Arc::new(Untouched),
-            worker_id: "fake-worker".to_owned(),
             lease_duration: Duration::from_secs(60),
             paused: Arc::new(|| false),
         }))
@@ -285,11 +280,7 @@ async fn dispatch_and_return_take_enforce_critical_gate_and_lease_deadline() {
 
     struct OneDispatchSource;
     impl DispatchWorkSource for OneDispatchSource {
-        fn claim_next<'a>(
-            &'a self,
-            _: &'a str,
-            _: Duration,
-        ) -> ConsignmentFuture<'a, Option<DispatchWork>> {
+        fn claim_next(&self, _: Duration) -> ConsignmentFuture<'_, Option<DispatchWork>> {
             Box::pin(async {
                 Ok(Some(DispatchWork {
                     obligation_id: Uuid::from_u128(1),
@@ -409,7 +400,6 @@ async fn dispatch_and_return_take_enforce_critical_gate_and_lease_deadline() {
         work: Arc::new(OneDispatchSource),
         service: Arc::new(DispatchService::new(Arc::new(FirstDispatchStore))),
         transport: slow_transport.clone(),
-        worker_id: "w1".to_owned(),
         lease_duration: Duration::from_millis(40),
         paused: Arc::new(|| false),
     };

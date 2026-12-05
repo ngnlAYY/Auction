@@ -31,11 +31,7 @@ pub struct StoreDispatchWork {
 }
 
 impl DispatchWorkSource for StoreDispatchWork {
-    fn claim_next<'a>(
-        &'a self,
-        _worker_id: &'a str,
-        lease: Duration,
-    ) -> ConsignmentFuture<'a, Option<DispatchWork>> {
+    fn claim_next(&self, lease: Duration) -> ConsignmentFuture<'_, Option<DispatchWork>> {
         Box::pin(async move {
             let (now, lease_until) = lease_window(self.clock.as_ref(), lease)?;
             let claim = self.work.claim_dispatch_work(now, lease_until).await?;

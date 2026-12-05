@@ -25,11 +25,7 @@ struct Claimed {
 }
 
 impl DispatchWorkSource for Claimed {
-    fn claim_next<'a>(
-        &'a self,
-        _worker_id: &'a str,
-        _lease: Duration,
-    ) -> ConsignmentFuture<'a, Option<DispatchWork>> {
+    fn claim_next(&self, _lease: Duration) -> ConsignmentFuture<'_, Option<DispatchWork>> {
         Box::pin(async { Ok(Some(self.work.clone())) })
     }
 
@@ -47,7 +43,6 @@ fn executor(
         work: Arc::new(Claimed { store: seeded.runtime.clone(), work: work.clone() }),
         service: Arc::new(DispatchService::new(Arc::new(seeded.runtime.clone()))),
         transport: remote.clone(),
-        worker_id: "fake-worker".to_owned(),
         lease_duration: Duration::from_secs(300),
         paused: Arc::new(|| false),
     }

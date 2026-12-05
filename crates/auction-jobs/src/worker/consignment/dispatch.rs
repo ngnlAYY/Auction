@@ -71,12 +71,8 @@ pub enum DispatchLease {
 
 /// 寄售派发工作的持久来源；实现方只委托存储，不在内存里保存领取状态。
 pub trait DispatchWorkSource: Send + Sync {
-    /// 领取下一项待派发的寄售义务；没有时返回 `None`。
-    fn claim_next<'a>(
-        &'a self,
-        worker_id: &'a str,
-        lease: Duration,
-    ) -> ConsignmentFuture<'a, Option<DispatchWork>>;
+    /// 领取下一项待派发的寄售义务；没有时返回 `None`。持有者由领取 token 与 fencing 区分。
+    fn claim_next(&self, lease: Duration) -> ConsignmentFuture<'_, Option<DispatchWork>>;
 
     /// 把义务的履约行衔接到轮投递并领取该投递。
     fn lease_round<'a>(&'a self, work: &'a DispatchWork) -> ConsignmentFuture<'a, DispatchLease>;
@@ -157,8 +153,6 @@ pub struct ConsignmentDispatchRuntime {
     pub service: Arc<DispatchService>,
     /// 外写传输。
     pub transport: Arc<dyn DispatchTransport>,
-    /// 当前 Worker 实例名。
-    pub worker_id: String,
     /// 每次领取义务的持久租约时长。
     pub lease_duration: Duration,
     /// 外部访问暂停快照；暂停时不领取、不外写。
@@ -177,7 +171,7 @@ impl ConsignmentDispatchRuntime {
         &self,
         lifecycle: &ExternalWriteLifecycle,
     ) -> Result<DispatchRound, ConsignmentError> {
-        let Some(work) = self.work.claim_next(&self.worker_id, self.lease_duration).await? else {
+        let Some(work) = self.work.claim_next(self.lease_duration).await? else {
             return Ok(DispatchRound::Idle);
         };
         let budget = self.lease_duration.saturating_sub(commit_headroom(self.lease_duration));

@@ -211,7 +211,6 @@ async fn postgres_consignment_dispatch_cash_rounds_reach_succeeded_and_spend_the
         }),
         service: service.clone(),
         transport: remote.clone(),
-        worker_id: "fake-worker".to_owned(),
         lease_duration: Duration::from_secs(300),
         paused: Arc::new(|| false),
     };

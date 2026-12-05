@@ -96,7 +96,6 @@ pub fn executor_runtimes(inputs: ExecutorInputs) -> ExecutorRuntimes {
             transport: mail.clone(),
             clock: clock.clone(),
         }),
-        worker_id: worker_id.clone(),
         lease_duration,
         paused: paused.clone(),
     });

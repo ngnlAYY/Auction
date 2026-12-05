@@ -42,11 +42,7 @@ pub(in crate::consignment) struct Chain {
 }
 
 impl DispatchWorkSource for Chain {
-    fn claim_next<'a>(
-        &'a self,
-        _worker_id: &'a str,
-        lease: Duration,
-    ) -> ConsignmentFuture<'a, Option<DispatchWork>> {
+    fn claim_next(&self, lease: Duration) -> ConsignmentFuture<'_, Option<DispatchWork>> {
         Box::pin(async move {
             let now = Timestamp::now();
             let lease = TimeDelta::from_std(lease).ok().ok_or(ConsignmentError::Unavailable)?;
@@ -108,7 +104,6 @@ fn executor(
         work: Arc::new(Chain { store: runtime.clone(), work: work_store(runtime, CONTENT) }),
         service: service.clone(),
         transport: remote.clone(),
-        worker_id: "fake-worker".to_owned(),
         lease_duration: Duration::from_secs(300),
         paused: Arc::new(|| false),
     }

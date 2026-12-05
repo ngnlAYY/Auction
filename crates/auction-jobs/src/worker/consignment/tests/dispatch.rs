@@ -126,11 +126,7 @@ impl DispatchStore for Store {
 struct Source(Arc<Ledger>);
 
 impl DispatchWorkSource for Source {
-    fn claim_next<'a>(
-        &'a self,
-        _worker_id: &'a str,
-        _lease: Duration,
-    ) -> ConsignmentFuture<'a, Option<DispatchWork>> {
+    fn claim_next(&self, _lease: Duration) -> ConsignmentFuture<'_, Option<DispatchWork>> {
         Box::pin(async { Ok(Some(work())) })
     }
 
@@ -258,7 +254,6 @@ fn executor(ledger: &Arc<Ledger>, remote: Remote) -> Arc<ConsignmentDispatchRunt
         work: Arc::new(Source(ledger.clone())),
         service: service(ledger),
         transport: Arc::new(Transport { ledger: ledger.clone(), remote }),
-        worker_id: "fake-worker".to_owned(),
         lease_duration: Duration::from_secs(60),
         paused: Arc::new(|| false),
     })

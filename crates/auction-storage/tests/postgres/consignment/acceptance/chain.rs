@@ -263,7 +263,6 @@ impl Order {
             }),
             service: self.service.clone(),
             transport: self.remote.clone(),
-            worker_id: "fake-worker".to_owned(),
             lease_duration: Duration::from_secs(300),
             paused: Arc::new(|| false),
         };
