@@ -304,32 +304,22 @@ mod tests {
     use std::{
         ffi::OsString,
         fs,
-        os::unix::fs::PermissionsExt,
         path::{Path, PathBuf},
-        sync::atomic::{AtomicU32, Ordering},
     };
 
     use super::{
         ArchiveStatus, CIPHER_SUFFIX, Duplicate, Request, Tool, archive_with, cipher_path,
         classify, manifest_path, resolve_duplicate, run, source_identity, temp_path,
     };
-
-    static COUNTER: AtomicU32 = AtomicU32::new(0);
+    use crate::support::temp_root::TempRoot;
 
     struct Fixture {
-        root: PathBuf,
+        root: TempRoot,
     }
 
     impl Fixture {
         fn new() -> Self {
-            let root = std::env::temp_dir().join(format!(
-                "auction-wal-{}-{}",
-                std::process::id(),
-                COUNTER.fetch_add(1, Ordering::Relaxed)
-            ));
-            fs::create_dir(&root).expect("创建测试根目录");
-            fs::set_permissions(&root, fs::Permissions::from_mode(0o700))
-                .expect("设置测试根目录权限");
+            let root = TempRoot::new("wal", 0o700);
             fs::create_dir(root.join("staging")).expect("创建暂存目录");
             fs::create_dir(root.join("pg_wal")).expect("创建源目录");
             Self { root }
@@ -352,12 +342,6 @@ mod tests {
                 source: source.to_path_buf(),
                 name: segment.to_owned(),
             }
-        }
-    }
-
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.root);
         }
     }
 

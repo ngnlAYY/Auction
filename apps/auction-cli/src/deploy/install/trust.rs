@@ -464,7 +464,7 @@ fn component(name: &str) -> anyhow::Result<CString> {
 mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use super::{
         AclProbeResult, Facts, Kind, PinnedInstallDir, RunAccount, ancestor_problem,
@@ -473,6 +473,7 @@ mod tests {
     use crate::deploy::artifact::REQUIRED_BINARIES;
     use crate::deploy::gates::verify_backup_with_cli;
     use crate::support::files::effective_uid;
+    use crate::support::temp_root::TempRoot;
 
     const SERVICE_UID: u32 = 990;
 
@@ -540,42 +541,24 @@ mod tests {
         assert_eq!(ancestor_problem(facts(Kind::Directory, euid, 0o40_700), euid), None);
     }
 
-    struct TempRoot(PathBuf);
-
-    impl TempRoot {
-        fn new() -> Self {
-            let root = std::env::temp_dir().join(format!("auction-trust-{}", uuid::Uuid::new_v4()));
-            fs::create_dir(&root).expect("建立临时目录");
-            fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).expect("设置权限");
-            Self(root)
+    fn install_bin(root: &Path) -> PathBuf {
+        let install = root.join("bin");
+        fs::create_dir(&install).expect("建立安装目录");
+        fs::set_permissions(&install, fs::Permissions::from_mode(0o755)).expect("设置权限");
+        for name in REQUIRED_BINARIES {
+            let path = install.join(name);
+            fs::write(&path, b"program").expect("写入程序");
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("设置权限");
         }
-
-        fn install(&self) -> PathBuf {
-            let install = self.0.join("bin");
-            fs::create_dir(&install).expect("建立安装目录");
-            fs::set_permissions(&install, fs::Permissions::from_mode(0o755)).expect("设置权限");
-            for name in REQUIRED_BINARIES {
-                let path = install.join(name);
-                fs::write(&path, b"program").expect("写入程序");
-                fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("设置权限");
-            }
-            install
-        }
-    }
-
-    impl Drop for TempRoot {
-        fn drop(&mut self) {
-            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
-            let _ = fs::remove_dir_all(&self.0);
-        }
+        install
     }
 
     /// 真实目录：安全布局通过；可写祖先、可写安装目录、可写程序、符号链接程序与符号链接安装
     /// 目录都在停机前拒绝，拒绝前不修改任何文件。
     #[test]
     fn install_dir_gate_reads_real_directories() {
-        let root = TempRoot::new();
-        let install = root.install();
+        let root = TempRoot::new("trust", 0o755);
+        let install = install_bin(&root);
         let accounts = accounts(Some(SERVICE_UID));
         require_install_dir(&install, &accounts).expect("安全布局通过");
         PinnedInstallDir::open(&install).expect("固定安装目录");
@@ -628,8 +611,8 @@ mod tests {
     /// 停机替换后角色才启动失败）。安装目录归运行账号自己时只看属主位。
     #[test]
     fn unreachable_directories_and_unexecutable_programs_are_rejected() {
-        let root = TempRoot::new();
-        let install = root.install();
+        let root = TempRoot::new("trust", 0o755);
+        let install = install_bin(&root);
         let service = accounts(Some(SERVICE_UID));
         let mode =
             |path: &PathBuf| fs::metadata(path).expect("元数据").permissions().mode() & 0o777;
@@ -669,8 +652,8 @@ mod tests {
     /// 也能执行它。旧门禁只核对三个角色程序的执行位，会把 0644 的 CLI 一路放行到停机之后。
     #[tokio::test]
     async fn installed_cli_must_be_executable_by_the_deploying_account() {
-        let root = TempRoot::new();
-        let install = root.install();
+        let root = TempRoot::new("trust", 0o755);
+        let install = install_bin(&root);
         let cli = install.join("auction-cli");
         // 停机备份校验以固定参数启动旧 CLI；用忽略参数、直接成功退出的脚本代替真实程序。
         fs::write(&cli, "#!/bin/sh\nexit 0\n").expect("写入 CLI");

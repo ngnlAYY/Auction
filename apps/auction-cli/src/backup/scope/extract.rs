@@ -283,28 +283,11 @@ mod tests {
         fs,
         io::{Read, Write},
         os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
-        path::{Path, PathBuf},
+        path::Path,
     };
 
     use super::{StagingFile, prepare_output};
-
-    struct TempRoot(PathBuf);
-
-    impl TempRoot {
-        fn new() -> Self {
-            let root = std::env::temp_dir()
-                .join(format!("auction-scope-extract-{}", uuid::Uuid::new_v4()));
-            fs::DirBuilder::new().mode(0o700).create(&root).expect("建立测试根目录");
-            Self(root)
-        }
-    }
-
-    impl Drop for TempRoot {
-        fn drop(&mut self) {
-            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700));
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::support::temp_root::TempRoot;
 
     #[test]
     fn staging_files_are_unique_and_cleanup_is_invocation_scoped() {
@@ -343,7 +326,7 @@ mod tests {
 
     #[test]
     fn prepare_output_creates_nested_0700_directories_under_trusted_prefix() {
-        let root = TempRoot::new();
+        let root = TempRoot::new("scope-extract", 0o700);
         let nested = root.0.join("level-1").join("level-2").join("out");
         let handle = prepare_output(&nested).expect("应创建多层 0700 输出目录");
         let metadata = handle.metadata().expect("读取输出目录元数据");
@@ -356,7 +339,7 @@ mod tests {
 
     #[test]
     fn prepare_output_rejects_untrusted_or_symlink_ancestors_without_creating_directories() {
-        let root = TempRoot::new();
+        let root = TempRoot::new("scope-extract", 0o700);
 
         // 1. 相对路径与含 `..` 的路径必须在触盘前拒绝。
         assert!(prepare_output(Path::new("relative/out")).is_err());

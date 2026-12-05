@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # CI 运行器上的 PostgreSQL 18 测试集群：安装、关闭 fsync、建维护角色，并把连接串写入 $GITHUB_ENV。
-# 由 ci.yml 的 test-db 作业与 release.yml 的 verify 作业共用；本地测试由夹具自行启动临时集群，不使用本脚本。
+# 由 ci.yml 与 release.yml 的 test-db 作业共用；本地测试由夹具自行启动临时集群，不使用本脚本。
 set -euo pipefail
 
 sudo apt-get update

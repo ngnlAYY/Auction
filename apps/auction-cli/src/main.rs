@@ -6,7 +6,7 @@
 // 只经生产入口可达的条目会被误报，所以只在非测试构建打开。
 #![cfg_attr(not(test), warn(dead_code_pub_in_binary))]
 
-// 原生部署限定 Linux x86_64；浏览器 WASM 由独立 web crate 构建。
+// 原生部署限定 Linux x86_64。
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 compile_error!("Auction native applications require Linux x86_64");
 

@@ -107,7 +107,8 @@ fn build_plans(
             family.dataset_family
         );
         anyhow::ensure!(family.candidate_rows >= 0, "候选行数不能为负");
-        let (candidate_bytes, tables) = match family.retention_kind.as_str() {
+        // 数据库报告只含按行保留的数据族；文件族由循环后的独立快照给出。
+        let tables = match family.retention_kind.as_str() {
             "database_rows" => {
                 anyhow::ensure!(!family.tables.is_empty(), "数据库数据族缺少表");
                 let mut tables = Vec::with_capacity(family.tables.len());
@@ -131,25 +132,10 @@ fn build_plans(
                     });
                 }
                 anyhow::ensure!(sum == family.candidate_rows, "数据族与表级候选计数不一致");
-                (None, tables)
-            }
-            "filesystem" => {
-                anyhow::ensure!(family.tables.is_empty(), "文件数据族不能包含表");
-                let filesystem = &receipt.filesystem_retention;
-                anyhow::ensure!(
-                    filesystem.dataset_family == family.dataset_family,
-                    "文件数据族身份不一致"
-                );
-                anyhow::ensure!(
-                    i64::try_from(filesystem.candidate_files).ok() == Some(family.candidate_rows),
-                    "文件数据族的候选文件数不一致"
-                );
-                (Some(filesystem.candidate_bytes), Vec::new())
+                tables
             }
             other => anyhow::bail!("不支持的保留类型：{other}"),
         };
-        let filesystem_root_identity_sha256 = (family.retention_kind == "filesystem")
-            .then(|| receipt.filesystem_retention.root_identity_sha256.clone());
         let table_binding = tables
             .iter()
             .map(|table| (table.table.clone(), table.candidate_rows))
@@ -160,9 +146,9 @@ fn build_plans(
                 dry_run_run_id: receipt.database_retention.run_id,
                 policy_sha256,
                 dataset_family: &family.dataset_family,
-                filesystem_root_identity_sha256: filesystem_root_identity_sha256.as_deref(),
+                filesystem_root_identity_sha256: None,
                 candidate_rows: family.candidate_rows,
-                candidate_bytes,
+                candidate_bytes: None,
                 tables: &table_binding,
             },
         );
@@ -170,10 +156,10 @@ fn build_plans(
             dataset_family: family.dataset_family.clone(),
             retention_kind: family.retention_kind.clone(),
             candidate_rows: family.candidate_rows,
-            candidate_bytes,
+            candidate_bytes: None,
             tables,
             approval_token,
-            filesystem_root_identity_sha256,
+            filesystem_root_identity_sha256: None,
         });
     }
     // 文件族不在数据库报告内，由只读演练的独立快照给出候选文件数与字节数。
@@ -184,7 +170,6 @@ fn build_plans(
         filesystem.dataset_family
     );
     let candidate_rows = i64::try_from(filesystem.candidate_files).context("候选文件数超出范围")?;
-    anyhow::ensure!(candidate_rows >= 0, "候选文件数不能为负");
     let approval_token = auction_storage::retention_purge_approval_token(
         auction_storage::RetentionPurgeApprovalTokenInput {
             database_name: database,
@@ -206,7 +191,6 @@ fn build_plans(
         tables: Vec::new(),
         approval_token,
     });
-    anyhow::ensure!(!plans.is_empty(), "只读演练回执没有可执行的数据族");
     Ok(plans)
 }
 

@@ -3,7 +3,7 @@
 min_version = "2026.11.8"
 
 [settings]
-# 必填：Rust 的版本、组件与编译目标只写在 rust-toolchain.toml，mise 读取该文件而不另设版本。
+# 必填：Rust 的版本与组件只写在 rust-toolchain.toml，mise 读取该文件而不另设版本。
 idiomatic_version_file_enable_tools = ["rust"]
 # 必填：原生程序只支持 Linux x86_64，锁文件只记录这一个平台。
 lockfile_platforms = ["linux-x64"]

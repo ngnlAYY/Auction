@@ -262,7 +262,7 @@ fn evaluate(
 mod tests {
     use std::collections::BTreeMap;
     use std::fs;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use auction_config::BackupConfig;
 
@@ -273,37 +273,21 @@ mod tests {
     use crate::deploy::artifact::REQUIRED_BINARIES;
     use crate::deploy::install::ROLE_BINARIES;
     use crate::support::files::DiskUsage;
+    use crate::support::temp_root::TempRoot;
 
-    struct TempRoot(PathBuf);
-
-    impl TempRoot {
-        fn new() -> Self {
-            let root =
-                std::env::temp_dir().join(format!("auction-deploy-space-{}", uuid::Uuid::new_v4()));
-            fs::create_dir_all(&root).expect("建立临时目录");
-            Self(root)
-        }
-
-        fn directory(&self, name: &str) -> PathBuf {
-            let directory = self.0.join(name);
-            fs::create_dir_all(&directory).expect("建立目录");
-            directory
-        }
-
-        /// 安装目录与当前四个旧程序。
-        fn install(&self) -> PathBuf {
-            let install = self.directory("install");
-            for name in REQUIRED_BINARIES {
-                fs::write(install.join(name), format!("old-{name}")).expect("写入旧程序");
-            }
-            install
-        }
+    fn sub_directory(root: &Path, name: &str) -> PathBuf {
+        let directory = root.join(name);
+        fs::create_dir_all(&directory).expect("建立目录");
+        directory
     }
 
-    impl Drop for TempRoot {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
+    /// 安装目录与当前四个旧程序。
+    fn old_install(root: &Path) -> PathBuf {
+        let install = sub_directory(root, "install");
+        for name in REQUIRED_BINARIES {
+            fs::write(install.join(name), format!("old-{name}")).expect("写入旧程序");
         }
+        install
     }
 
     /// 待安装程序按名称的字节数，与制品或回滚记录的投影同形。
@@ -343,10 +327,10 @@ mod tests {
     /// 同一临时文件系统上的三类需求合并为一项；需求超过可用空间或安装程序缺失时在停机前拒绝。
     #[test]
     fn require_space_measures_real_directories() {
-        let root = TempRoot::new();
-        let install = root.install();
-        let backup = root.directory("backups");
-        let state = root.directory("state");
+        let root = TempRoot::new("deploy-space", 0o755);
+        let install = old_install(&root);
+        let backup = sub_directory(&root, "backups");
+        let state = sub_directory(&root, "state");
         let config = unbounded();
         let policy = SpacePolicy::Backup(&config);
         let incoming = incoming();
@@ -377,12 +361,12 @@ mod tests {
     /// 与保留旧程序的要求一致：零字节的当前程序在停机前就拒绝，不等到停机后保留时才失败。
     #[test]
     fn empty_installed_program_is_rejected_before_shutdown() {
-        let root = TempRoot::new();
-        let install = root.install();
+        let root = TempRoot::new("deploy-space", 0o755);
+        let install = old_install(&root);
         fs::write(install.join("auction-worker"), b"").expect("截断程序");
         let error = require_space(
-            Some((&root.directory("backups"), 1)),
-            &root.directory("state"),
+            Some((&sub_directory(&root, "backups"), 1)),
+            &sub_directory(&root, "state"),
             &install,
             &incoming(),
             SpacePolicy::Backup(&unbounded()),
@@ -395,9 +379,9 @@ mod tests {
     /// 余量为固定 64 MiB、不设比例；安装目录缺少待替换的角色程序同样拒绝。
     #[test]
     fn rollback_space_counts_only_the_three_roles() {
-        let root = TempRoot::new();
-        let install = root.install();
-        let state = root.directory("state");
+        let root = TempRoot::new("deploy-space", 0o755);
+        let install = old_install(&root);
+        let state = sub_directory(&root, "state");
         let roles = incoming()
             .into_iter()
             .filter(|(name, _)| ROLE_BINARIES.contains(name))

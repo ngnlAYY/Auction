@@ -17,7 +17,7 @@ use super::preconditions::{
     require_installed_matches, require_known_schema_across_migrations,
     require_rollbackable_receipt, require_target_differs,
 };
-use crate::deploy::artifact::{Artifact, ArtifactBinary, REQUIRED_BINARIES};
+use crate::deploy::artifact::{Artifact, REQUIRED_BINARIES};
 use crate::deploy::install::{
     FORMAT, InstallArtifactFailure, InstallRecoveryOutcome, ROLE_BINARIES, RetainRequest,
     RetainedBinary, RollbackRecord, SchemaSource, install_artifact, install_retained, latest, load,
@@ -25,6 +25,7 @@ use crate::deploy::install::{
 };
 use crate::deploy::receipts::{FailedReceipt, installed_identity};
 use crate::deploy::role_binary;
+use crate::deploy::tests::artifact_fixture;
 use crate::deploy::verification::installed_artifacts;
 use crate::receipt::{
     Action, Artifact as ReceiptArtifact, CliIdentity, DeployRecord, DeploySection,
@@ -35,6 +36,7 @@ use crate::receipt::{
 use crate::service::ManagedRole;
 use crate::support::digest::{sha256_bytes, sha256_path};
 use crate::support::files::PrivateDirectory;
+use crate::support::temp_root::TempRoot;
 
 fn role_identity(tag: char, schema: i64) -> RoleIdentity {
     RoleIdentity {
@@ -413,19 +415,17 @@ fn failed_rollback_receipt_uses_installed_retained_artifacts() {
 /// 一次 deploy/rollback 生命周期的本地现场：安装目录、按生产口径固定的状态目录与按版本命名的
 /// 制品。
 struct Site {
-    root: PathBuf,
+    root: TempRoot,
     install: PathBuf,
     state: PrivateDirectory,
 }
 
 impl Site {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!("auction-rollback-{}", Uuid::new_v4()));
+        let root = TempRoot::new("rollback", 0o755);
         let install = root.join("bin");
-        for directory in [&root, &install] {
-            fs::create_dir(directory).expect("建立目录");
-            fs::set_permissions(directory, fs::Permissions::from_mode(0o755)).expect("设置权限");
-        }
+        fs::create_dir(&install).expect("建立目录");
+        fs::set_permissions(&install, fs::Permissions::from_mode(0o755)).expect("设置权限");
         for name in REQUIRED_BINARIES {
             write_program(&install.join(name), &format!("a-{name}"));
         }
@@ -437,32 +437,7 @@ impl Site {
 
     /// 版本 `tag` 的制品：四个程序内容为 `<tag>-<程序名>`。
     fn artifact(&self, tag: &str) -> Artifact {
-        let bin = self.root.join(format!("artifact-{tag}/bin"));
-        fs::create_dir_all(&bin).expect("建立制品目录");
-        let binaries = REQUIRED_BINARIES
-            .into_iter()
-            .map(|name| {
-                let content = format!("{tag}-{name}");
-                write_program(&bin.join(name), &content);
-                ArtifactBinary {
-                    name,
-                    file: fs::File::open(bin.join(name)).expect("固定真实制品文件句柄"),
-                    path: bin.join(name),
-                    sha256: sha256_bytes(content.as_bytes()),
-                    bytes: content.len() as u64,
-                }
-            })
-            .collect();
-        Artifact {
-            root: self.root.join(format!("artifact-{tag}")),
-            package: format!("auction-rust-0.1.0-{}", tag.repeat(12)),
-            source_commit: tag.repeat(40),
-            source_fingerprint: tag.repeat(64),
-            binaries,
-            public_payload_sha256: tag.repeat(64),
-            admin_payload_sha256: tag.repeat(64),
-            web_stack: None,
-        }
+        artifact_fixture(&self.root, &format!("artifact-{tag}"), tag)
     }
 
     fn installed(&self, name: &str) -> String {
@@ -723,12 +698,6 @@ impl Site {
             DeploySection::Current(record) => record,
             DeploySection::Legacy(_) => panic!("新回执必须是 v2"),
         }
-    }
-}
-
-impl Drop for Site {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
     }
 }
 

@@ -197,39 +197,18 @@ mod tests {
     };
     use crate::service::Systemctl;
     use crate::support::files::PrivateDirectory;
+    use crate::support::temp_root::TempRoot;
 
-    struct TempRoot(PathBuf);
-
-    impl TempRoot {
-        fn new() -> Self {
-            let root =
-                std::env::temp_dir().join(format!("auction-deploy-receipts-{}", Uuid::new_v4()));
-            fs::create_dir_all(&root).expect("建立临时目录");
-            fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).expect("设置权限");
-            Self(root)
+    fn install_dir(root: &Path) -> PathBuf {
+        let directory = root.join("install");
+        fs::create_dir_all(&directory).expect("建立安装目录");
+        fs::set_permissions(&directory, fs::Permissions::from_mode(0o755)).expect("设置权限");
+        for name in crate::deploy::artifact::REQUIRED_BINARIES {
+            let path = directory.join(name);
+            fs::write(&path, format!("old-{name}")).expect("写入旧程序");
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("设置权限");
         }
-
-        fn path(&self) -> &Path {
-            &self.0
-        }
-
-        fn install_dir(&self) -> PathBuf {
-            let directory = self.0.join("install");
-            fs::create_dir_all(&directory).expect("建立安装目录");
-            fs::set_permissions(&directory, fs::Permissions::from_mode(0o755)).expect("设置权限");
-            for name in crate::deploy::artifact::REQUIRED_BINARIES {
-                let path = directory.join(name);
-                fs::write(&path, format!("old-{name}")).expect("写入旧程序");
-                fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("设置权限");
-            }
-            directory
-        }
-    }
-
-    impl Drop for TempRoot {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
+        directory
     }
 
     /// 按生产口径核对并固定部署状态目录（不存在时以 0700 创建）。
@@ -316,8 +295,8 @@ mod tests {
     /// 保留旧程序之后的失败只留下一条回执，且标识等于回滚记录，rollback 能按记录读回。
     #[tokio::test]
     async fn failure_after_retain_publishes_exactly_one_receipt_with_record_id() {
-        let root = TempRoot::new();
-        let install = root.install_dir();
+        let root = TempRoot::new("deploy-receipts", 0o700);
+        let install = install_dir(&root);
         let state = pin(&root.path().join("state"));
         let record = retain_unknown(&state, &install);
         let context = ReceiptContext::resolve(None, Some("operator")).expect("上下文");
@@ -360,8 +339,8 @@ mod tests {
     /// 同一标识已经发布时补写失败回执会被无覆盖发布拒绝：原错误保留，回执仍只有一条。
     #[test]
     fn republishing_the_same_id_keeps_the_original_error() {
-        let root = TempRoot::new();
-        let install = root.install_dir();
+        let root = TempRoot::new("deploy-receipts", 0o700);
+        let install = install_dir(&root);
         let state = pin(&root.path().join("state"));
         let record = retain_unknown(&state, &install);
         let context = ReceiptContext::resolve(None, Some("operator")).expect("上下文");
@@ -406,8 +385,8 @@ mod tests {
     }
     #[test]
     fn success_receipt_is_reported_when_failure_republication_collides() {
-        let root = TempRoot::new();
-        let install = root.install_dir();
+        let root = TempRoot::new("deploy-receipts", 0o700);
+        let install = install_dir(&root);
         let state = pin(&root.path().join("state"));
         let record = retain_unknown(&state, &install);
         let mut success = receipt(0, Action::Deploy, Outcome::Succeeded, 'a');
@@ -439,7 +418,7 @@ mod tests {
     /// 保留旧程序之前的失败没有回滚记录：入口追加一条通用失败回执（无 deploy 段）。
     #[tokio::test]
     async fn unrecorded_failure_appends_one_generic_receipt() {
-        let root = TempRoot::new();
+        let root = TempRoot::new("deploy-receipts", 0o700);
         let state = pin(&root.path().join("state"));
         let units = units(&state.path);
         let systemctl = Systemctl::new(&units).expect("测试 systemctl");
@@ -549,7 +528,7 @@ mod tests {
     /// start/restart 回执与一条失败的 deploy 回执都不会挤掉或冒充它；摘要不符的回执不采用。
     #[test]
     fn identity_lookup_skips_service_and_failed_receipts() {
-        let root = TempRoot::new();
+        let root = TempRoot::new("deploy-receipts", 0o700);
         let state = pin(&root.path().join("state"));
         append(&state, &receipt(0, Action::Deploy, Outcome::Succeeded, 'a')).expect("A 部署");
         for minutes in 1..=25 {
@@ -571,7 +550,7 @@ mod tests {
     /// 回执，schema 取其迁移记录的期望版本。
     #[test]
     fn identity_lookup_skips_legacy_rollback_sections() {
-        let root = TempRoot::new();
+        let root = TempRoot::new("deploy-receipts", 0o700);
         let state = pin(&root.path().join("state"));
         let legacy = |minutes: i64, action: Action, tag: char| {
             let mut value = receipt(minutes, action, Outcome::Succeeded, tag);
@@ -614,7 +593,7 @@ mod tests {
     /// 回执目录损坏时身份记为未知、不阻断部署；成功回执仍需记录。
     #[test]
     fn unreadable_receipts_leave_the_identity_unknown() {
-        let root = TempRoot::new();
+        let root = TempRoot::new("deploy-receipts", 0o700);
         let state = pin(&root.path().join("state"));
         let context = ReceiptContext::resolve(None, Some("operator")).expect("上下文");
         record_deploy(

@@ -9,12 +9,10 @@ use std::{
 
 use anyhow::Context;
 use serde::Serialize;
-use tokio::{
-    io::{AsyncRead, AsyncReadExt},
-    process::Command,
-};
+use tokio::process::Command;
 
 use crate::cli::UnitArgs;
+use crate::support::process::capture;
 
 const SHOW_TIMEOUT: Duration = Duration::from_secs(10);
 const START_TIMEOUT: Duration = Duration::from_secs(90);
@@ -153,8 +151,8 @@ impl Systemctl {
         tokio::time::timeout(timeout, async {
             let (status, stdout, stderr) = tokio::join!(
                 child.wait(),
-                read_bounded(stdout, MAX_SYSTEMCTL_STDOUT_BYTES),
-                read_bounded(stderr, MAX_SYSTEMCTL_STDERR_BYTES),
+                capture(stdout, MAX_SYSTEMCTL_STDOUT_BYTES),
+                capture(stderr, MAX_SYSTEMCTL_STDERR_BYTES),
             );
             let status = status.context("等待 systemctl 失败")?;
             let (stdout, stdout_exceeded) = stdout.context("读取 systemctl 标准输出失败")?;
@@ -173,24 +171,6 @@ impl Systemctl {
         .map_err(|_| {
             anyhow::anyhow!("systemctl 超过 {} 秒未返回；请重新核对 unit 状态", timeout.as_secs())
         })?
-    }
-}
-
-async fn read_bounded(
-    mut reader: impl AsyncRead + Unpin,
-    maximum: usize,
-) -> std::io::Result<(Vec<u8>, bool)> {
-    let mut output = Vec::with_capacity(maximum.min(8192));
-    let mut buffer = [0_u8; 8192];
-    let mut exceeded = false;
-    loop {
-        let count = reader.read(&mut buffer).await?;
-        if count == 0 {
-            return Ok((output, exceeded));
-        }
-        let accepted = maximum.saturating_sub(output.len()).min(count);
-        output.extend_from_slice(&buffer[..accepted]);
-        exceeded |= accepted < count;
     }
 }
 

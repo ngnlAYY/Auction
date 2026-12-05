@@ -1,6 +1,6 @@
 //! 保留清理的回执余量门禁与失败回执回归用例；不连接数据库、不删除真实诊断文件。
 
-use std::{fs, os::unix::fs::PermissionsExt, path::Path, path::PathBuf, time::Duration};
+use std::{fs, path::Path, path::PathBuf, time::Duration};
 
 use auction_integrations::mooglemail::MailDiagnosticPurgeOutcome;
 use auction_storage::{
@@ -15,23 +15,7 @@ use super::{
     FamilyPlan, FilesystemPurgeArtifact, FilesystemPurgeEvidence, build_filesystem_purge_artifact,
 };
 use crate::database::{days_to_duration, mail_diagnostic_windows};
-
-struct TempDirectory(PathBuf);
-
-impl TempDirectory {
-    fn new() -> Self {
-        let path = std::env::temp_dir().join(format!("auction-retention-purge-{}", Uuid::new_v4()));
-        fs::create_dir(&path).expect("建立临时目录");
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).expect("设置权限");
-        Self(path)
-    }
-}
-
-impl Drop for TempDirectory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
+use crate::support::temp_root::TempRoot;
 
 fn dry_run_receipt(created_at: Timestamp) -> DryRunReceipt {
     let run_id = Uuid::new_v4();
@@ -127,7 +111,7 @@ fn diagnostic_windows_come_from_the_embedded_policy() {
 /// 错误同时说明删除了多少文件与回执位置。
 #[test]
 fn failed_receipt_is_written_when_files_were_deleted() {
-    let directory = TempDirectory::new();
+    let directory = TempRoot::new("retention-purge", 0o700);
     let receipt_path = directory.0.join("purge.json");
     let receipt = dry_run_receipt(Timestamp::now());
     let error = execution_failed(
@@ -158,7 +142,7 @@ fn failed_receipt_is_written_when_files_were_deleted() {
 /// 没有删除任何文件时不写回执，原错误原样返回（与预校验失败同一口径）。
 #[test]
 fn no_receipt_without_deleted_files() {
-    let directory = TempDirectory::new();
+    let directory = TempRoot::new("retention-purge", 0o700);
     let receipt_path = directory.0.join("purge.json");
     let receipt = dry_run_receipt(Timestamp::now());
     for filesystem in [None, Some(deleted(0))] {
@@ -178,7 +162,7 @@ fn no_receipt_without_deleted_files() {
 /// 回执写不进去（目标已存在）时两段原因一起返回，不覆盖已有文件。
 #[test]
 fn receipt_write_failure_is_reported_with_the_original_error() {
-    let directory = TempDirectory::new();
+    let directory = TempRoot::new("retention-purge", 0o700);
     let receipt_path = directory.0.join("purge.json");
     fs::write(&receipt_path, b"existing").expect("预置文件");
     let error = execution_failed(
@@ -197,7 +181,7 @@ fn receipt_write_failure_is_reported_with_the_original_error() {
 /// 文件族超限/证据发布失败时数据库从未执行：失败回执必须与数据库执行错误区分。
 #[test]
 fn failed_receipt_marks_database_execution_not_attempted() {
-    let directory = TempDirectory::new();
+    let directory = TempRoot::new("retention-purge", 0o700);
     let receipt_path = directory.0.join("purge.json");
     let receipt = dry_run_receipt(Timestamp::now());
     let _error = execution_failed(

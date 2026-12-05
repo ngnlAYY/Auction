@@ -17,33 +17,13 @@ use crate::deploy::artifact::{Artifact, ArtifactBinary, REQUIRED_BINARIES};
 use crate::receipt::{CliIdentity, DeployRecord, RoleIdentity};
 use crate::support::digest::{sha256_bytes, sha256_path};
 use crate::support::files::{PrivateDirectory, effective_uid};
+use crate::support::temp_root::TempRoot;
 
-struct TempRoot(PathBuf);
-
-impl TempRoot {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!("auction-deploy-{}", Uuid::new_v4()));
-        fs::create_dir_all(&root).expect("建立临时目录");
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).expect("设置权限");
-        Self(root)
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-
-    /// 测试根目录下按生产口径核对并固定的部署状态目录。
-    fn state(&self) -> PrivateDirectory {
-        PrivateDirectory::open_trusted(&self.0.join("state"), true)
-            .expect("固定状态目录")
-            .expect("状态目录存在")
-    }
-}
-
-impl Drop for TempRoot {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
+/// 测试根目录下按生产口径核对并固定的部署状态目录。
+fn state_dir(root: &Path) -> PrivateDirectory {
+    PrivateDirectory::open_trusted(&root.join("state"), true)
+        .expect("固定状态目录")
+        .expect("状态目录存在")
 }
 
 fn install_dir(root: &Path) -> PathBuf {
@@ -116,9 +96,9 @@ fn assert_sealed(install: &Path, name: &str) {
 
 #[test]
 fn retain_install_and_load_round_trip() {
-    let root = TempRoot::new();
+    let root = TempRoot::new("deploy", 0o755);
     let install = install_dir(root.path());
-    let state = root.state();
+    let state = state_dir(&root);
     let (record, _) = retain_all(&state, &install);
     assert_eq!(record.format, FORMAT);
     assert_eq!(record.binaries.len(), 4);
@@ -155,9 +135,9 @@ fn retain_install_and_load_round_trip() {
 
 #[test]
 fn tampered_retained_binary_is_rejected() {
-    let root = TempRoot::new();
+    let root = TempRoot::new("deploy", 0o755);
     let install = install_dir(root.path());
-    let state = root.state();
+    let state = state_dir(&root);
     let (record, _) = retain_all(&state, &install);
     let directory = record_dir(&state.path, record.record_id);
     fs::write(directory.join("bin/auction-cli"), b"tampered").expect("改写保留程序");
@@ -168,9 +148,9 @@ fn tampered_retained_binary_is_rejected() {
 /// 读取，按标识与默认选择都得到原记录（旧实现在取锁之前按路径读取记录）。
 #[test]
 fn records_are_read_from_the_pinned_state_directory() {
-    let root = TempRoot::new();
+    let root = TempRoot::new("deploy", 0o755);
     let install = install_dir(root.path());
-    let state = root.state();
+    let state = state_dir(&root);
     let (record, _) = retain_all(&state, &install);
     fs::rename(&state.path, root.path().join("state.moved")).expect("改名状态目录");
 
@@ -203,9 +183,9 @@ fn records_are_read_from_the_pinned_state_directory() {
 /// 保留程序或 `bin/` 允许 group 写入时读取失败关闭（旧实现按路径读取，不核对属主与权限）。
 #[test]
 fn load_rejects_record_entries_others_could_have_written() {
-    let root = TempRoot::new();
+    let root = TempRoot::new("deploy", 0o755);
     let install = install_dir(root.path());
-    let state = root.state();
+    let state = state_dir(&root);
     let (record, _) = retain_all(&state, &install);
     let directory = record_dir(&state.path, record.record_id);
     let chmod = |path: PathBuf, mode: u32| {
@@ -232,9 +212,9 @@ fn load_rejects_record_entries_others_could_have_written() {
 /// 或出现未知程序都失败关闭。
 #[test]
 fn record_validation_binds_identity_to_the_retained_copies() {
-    let root = TempRoot::new();
+    let root = TempRoot::new("deploy", 0o755);
     let install = install_dir(root.path());
-    let state = root.state();
+    let state = state_dir(&root);
     let request = RetainRequest {
         deploy_receipt_id: Uuid::new_v4(),
         install_dir: &install,
@@ -291,9 +271,9 @@ fn record_validation_binds_identity_to_the_retained_copies() {
 /// 版本假设并标明来源），v1 的来源提交不进入身份；文件本身不改写。
 #[test]
 fn legacy_records_are_read_without_rewriting() {
-    let root = TempRoot::new();
+    let root = TempRoot::new("deploy", 0o755);
     let install = install_dir(root.path());
-    let state = root.state();
+    let state = state_dir(&root);
     let (record, _) = retain_all(&state, &install);
     let directory = record_dir(&state.path, record.record_id);
     let legacy = serde_json::json!({
@@ -340,9 +320,9 @@ fn deploy_receipt_is_readable_from_retained_record_id() {
         Action, MigrationRecord, Outcome, ReceiptContext, read as read_receipt, record_deploy,
     };
 
-    let root = TempRoot::new();
+    let root = TempRoot::new("deploy", 0o755);
     let install = install_dir(root.path());
-    let state = root.state();
+    let state = state_dir(&root);
     let (record, _) = retain_all(&state, &install);
     let context = ReceiptContext::resolve(Some("backup-1"), Some("operator")).expect("上下文");
     record_deploy(
@@ -409,9 +389,9 @@ fn read_install(install: &Path, name: &str) -> Vec<u8> {
 /// 保留在错误链末尾，不留下临时文件。
 #[test]
 fn install_failure_swaps_back_the_replaced_programs() {
-    let root = TempRoot::new();
+    let root = TempRoot::new("deploy", 0o755);
     let install = install_dir(root.path());
-    let state = root.state();
+    let state = state_dir(&root);
     let artifact = artifact(root.path());
     let (record, directory) = retain_all(&state, &install);
     // 等长改写使大小检查通过、摘要复核失败。
@@ -446,9 +426,9 @@ fn install_failure_swaps_back_the_replaced_programs() {
 /// 各程序的当前摘要；能换回的 Admin 仍被换回。
 #[test]
 fn failed_swap_back_reports_current_digests() {
-    let root = TempRoot::new();
+    let root = TempRoot::new("deploy", 0o755);
     let install = install_dir(root.path());
-    let state = root.state();
+    let state = state_dir(&root);
     let artifact = artifact(root.path());
     let (record, directory) = retain_all(&state, &install);
     fs::remove_file(directory.path().join("bin/auction-worker")).expect("删除保留的 Worker 程序");
@@ -471,9 +451,9 @@ fn failed_swap_back_reports_current_digests() {
 /// 复核通过；漏列时复核不一致，不报告已恢复。
 #[test]
 fn swap_back_restores_a_program_replaced_before_its_failure() {
-    let root = TempRoot::new();
+    let root = TempRoot::new("deploy", 0o755);
     let install = install_dir(root.path());
-    let state = root.state();
+    let state = state_dir(&root);
     let (record, directory) = retain_all(&state, &install);
     // 模拟 Worker 已 rename 为新程序、随后的同步或复核失败。
     fs::write(install.join("auction-worker"), b"new-auction-worker").expect("写入新程序");
@@ -498,9 +478,9 @@ fn swap_back_restores_a_program_replaced_before_its_failure() {
 /// 第一个程序替换前失败且原目录的所有程序仍可信时，明确记录为已验证未改动，不冒充实际换回。
 #[test]
 fn untouched_install_failure_requires_full_trust_verification() {
-    let root = TempRoot::new();
+    let root = TempRoot::new("deploy", 0o755);
     let install = install_dir(root.path());
-    let state = root.state();
+    let state = state_dir(&root);
     let (record, directory) = retain_all(&state, &install);
     let pinned = PinnedInstallDir::open(&install).expect("固定可信安装目录");
     let swap = Swap { retained: &record, record_directory: &directory, directory: &pinned };
@@ -534,9 +514,9 @@ struct RollbackSite {
 }
 
 fn rollback_site() -> RollbackSite {
-    let root = TempRoot::new();
+    let root = TempRoot::new("deploy", 0o755);
     let install = install_dir(root.path());
-    let state = root.state();
+    let state = state_dir(&root);
     let (record, record_directory) = retain_all(&state, &install);
     install_artifact(&artifact(root.path()), &install, &record, &record_directory)
         .expect("部署新程序");
@@ -653,9 +633,9 @@ fn retained_sources_stay_pinned_when_the_record_path_is_replaced() {
 /// 安装目录不可信（group 可写）时在替换任何程序之前失败，安装目录保持原状。
 #[test]
 fn untrusted_install_dir_is_rejected_before_any_replacement() {
-    let root = TempRoot::new();
+    let root = TempRoot::new("deploy", 0o755);
     let install = install_dir(root.path());
-    let state = root.state();
+    let state = state_dir(&root);
     let (record, directory) = retain_all(&state, &install);
     fs::set_permissions(&install, fs::Permissions::from_mode(0o775)).expect("放宽安装目录");
     let InstallArtifactFailure { error, outcome } =
@@ -679,9 +659,9 @@ fn install_failure_receipt_records_the_actual_install_dir() {
     use crate::deploy::verification::install_dir_artifacts;
     use crate::receipt::{Action, Outcome, ReceiptContext, read as read_receipt};
 
-    let root = TempRoot::new();
+    let root = TempRoot::new("deploy", 0o755);
     let install = install_dir(root.path());
-    let state = root.state();
+    let state = state_dir(&root);
     let artifact = artifact(root.path());
     let (record, directory) = retain_all(&state, &install);
     let blocked = install.join("auction-public-api");
@@ -753,9 +733,9 @@ fn set_created_at(
 /// 选中记录被篡改时点名失败。
 #[test]
 fn latest_reads_records_first_and_hashes_only_the_selection() {
-    let root = TempRoot::new();
+    let root = TempRoot::new("deploy", 0o755);
     let install = install_dir(root.path());
-    let state = root.state();
+    let state = state_dir(&root);
     let mut records = Vec::new();
     for minutes in 0..3 {
         let (record, _) = retain_all(&state, &install);
@@ -803,9 +783,9 @@ fn latest_reads_records_first_and_hashes_only_the_selection() {
 
 #[test]
 fn record_rejects_inconsistent_identifiers() {
-    let root = TempRoot::new();
+    let root = TempRoot::new("deploy", 0o755);
     let install = install_dir(root.path());
-    let state = root.state();
+    let state = state_dir(&root);
     let (mut record, _) = retain_all(&state, &install);
     record.deploy_receipt_id = Uuid::new_v4();
     assert!(record.validate().is_err());

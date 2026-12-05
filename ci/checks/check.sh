@@ -476,12 +476,12 @@ i18n_enumerate_files() {
 			rm -f "$part"
 			return 1
 		fi
-		if rg --files "$directory" -g '*.rs' -g '*.ts' -g '*.tsx' --null >"$part"; then
+		if rg --files "$directory" -g '*.ts' -g '*.tsx' --null >"$part"; then
 			:
 		else
 			status=$?
 			if [[ $status -eq 1 ]]; then
-				printf 'i18n %s源码枚举失败：目录 %s 没有 .rs/.ts/.tsx 源文件\n' "$label" "$directory" >&2
+				printf 'i18n %s源码枚举失败：目录 %s 没有 .ts/.tsx 源文件\n' "$label" "$directory" >&2
 			else
 				printf 'i18n %s源码枚举失败：无法读取目录 %s（rg 退出码 %s）\n' "$label" "$directory" "$status" >&2
 			fi
@@ -912,7 +912,6 @@ run_checks() {
 		release-dependency-audit) bash ci/checks/release-dependency-audit.sh ;;
 		dependency-unused) cargo machete ;;
 		all) run_concurrently run_checks repository rust-version public-redaction layout import-groups module-docs hot-fields config systemd-templates i18n equipment-contract ratchet audit-writes sql-clock test-module-paths work-item-ids markdown-links migration-compatibility published-migrations ;;
-		rust) run_checks fmt check dependency-versions lint rustdoc ;;
 		*)
 			printf '未知静态检查：%s\n' "$check" >&2
 			return 2

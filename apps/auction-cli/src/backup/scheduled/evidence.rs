@@ -87,34 +87,21 @@ pub(crate) fn latest_terminal_run(state_dir: &Path) -> anyhow::Result<Option<Ter
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        fs,
-        os::unix::fs::PermissionsExt,
-        path::PathBuf,
-        sync::atomic::{AtomicU32, Ordering},
-    };
+    use std::{fs, os::unix::fs::PermissionsExt};
 
     use serde_json::json;
 
     use super::{TerminalOutcome, latest_terminal_run};
-
-    static COUNTER: AtomicU32 = AtomicU32::new(0);
+    use crate::support::temp_root::TempRoot;
 
     /// 只读回执目录的最小夹具；测试结束删除整个临时根目录。
     struct Fixture {
-        root: PathBuf,
+        root: TempRoot,
     }
 
     impl Fixture {
         fn new() -> Self {
-            let root = std::env::temp_dir().join(format!(
-                "auction-backup-evidence-{}-{}",
-                std::process::id(),
-                COUNTER.fetch_add(1, Ordering::Relaxed)
-            ));
-            fs::create_dir(&root).expect("创建测试根目录");
-            fs::set_permissions(&root, fs::Permissions::from_mode(0o700))
-                .expect("设置测试根目录权限");
+            let root = TempRoot::new("backup-evidence", 0o700);
             fs::create_dir(root.join("receipts")).expect("创建回执目录");
             fs::set_permissions(root.join("receipts"), fs::Permissions::from_mode(0o700))
                 .expect("设置回执目录权限");
@@ -125,12 +112,6 @@ mod tests {
             let path = self.root.join("receipts").join(name);
             fs::write(&path, serde_json::to_vec(value).unwrap()).expect("写入回执");
             fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).expect("设置回执权限");
-        }
-    }
-
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.root);
         }
     }
 

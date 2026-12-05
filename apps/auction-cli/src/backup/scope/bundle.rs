@@ -347,52 +347,36 @@ mod tests {
         fs::{self, File},
         io::Cursor,
         os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
-        path::PathBuf,
+        path::{Path, PathBuf},
     };
 
     use sha2::Digest;
 
     use super::{FORMAT, RecordSpool, read, write};
     use crate::backup::scope::collect::{Plan, SourceSpec, collect};
+    use crate::support::temp_root::TempRoot;
 
-    struct TempTree(PathBuf);
-
-    impl TempTree {
-        fn new(label: &str) -> Self {
-            let path = std::env::temp_dir()
-                .join(format!("auction-scope-{label}-{}", uuid::Uuid::new_v4()));
-            fs::DirBuilder::new().recursive(true).mode(0o700).create(&path).expect("目录");
-            Self(path)
-        }
-
-        fn open_dir(&self) -> File {
-            fs::OpenOptions::new()
-                .read(true)
-                .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
-                .open(&self.0)
-                .expect("打开测试目录")
-        }
-
-        fn file(&self, name: &str, content: &[u8]) -> PathBuf {
-            let path = self.0.join(name);
-            if let Some(parent) = path.parent() {
-                fs::DirBuilder::new().recursive(true).mode(0o700).create(parent).expect("子目录");
-            }
-            let mut file = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&path)
-                .expect("文件");
-            std::io::Write::write_all(&mut file, content).expect("写入");
-            path
-        }
+    fn open_dir(tree: &Path) -> File {
+        fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(tree)
+            .expect("打开测试目录")
     }
 
-    impl Drop for TempTree {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
+    fn create_file(tree: &Path, name: &str, content: &[u8]) -> PathBuf {
+        let path = tree.join(name);
+        if let Some(parent) = path.parent() {
+            fs::DirBuilder::new().recursive(true).mode(0o700).create(parent).expect("子目录");
         }
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .expect("文件");
+        std::io::Write::write_all(&mut file, content).expect("写入");
+        path
     }
 
     fn plan(root: PathBuf) -> Plan {
@@ -407,7 +391,7 @@ mod tests {
         }
     }
 
-    fn bundle(root: &TempTree) -> Vec<u8> {
+    fn bundle(root: &TempRoot) -> Vec<u8> {
         let collected = collect(&plan(root.0.clone())).expect("收集");
         let mut bytes = Vec::new();
         write(&mut bytes, &collected.artifacts).expect("打包");
@@ -416,11 +400,11 @@ mod tests {
 
     #[test]
     fn roundtrip_preserves_entries_and_digests() {
-        let tree = TempTree::new("roundtrip");
-        let spool_tree = TempTree::new("roundtrip-spool");
-        let spool_dir = spool_tree.open_dir();
-        tree.file("b.json", b"{\"second\":true}");
-        tree.file("nested/a.json", b"{\"first\":true}");
+        let tree = TempRoot::new("scope-roundtrip", 0o700);
+        let spool_tree = TempRoot::new("scope-roundtrip-spool", 0o700);
+        let spool_dir = open_dir(&spool_tree);
+        create_file(&tree, "b.json", b"{\"second\":true}");
+        create_file(&tree, "nested/a.json", b"{\"first\":true}");
         let bytes = bundle(&tree);
         let mut extracted = Vec::new();
         let digest = read(Cursor::new(&bytes), &spool_dir, |kind, path, chunk| {
@@ -453,8 +437,8 @@ mod tests {
 
     #[test]
     fn spool_leaves_no_visible_filename_and_requires_private_dir() {
-        let spool_tree = TempTree::new("spool-visible");
-        let spool_dir = spool_tree.open_dir();
+        let spool_tree = TempRoot::new("scope-spool-visible", 0o700);
+        let spool_dir = open_dir(&spool_tree);
         let mut spool = RecordSpool::new(&spool_dir).expect("创建匿名暂存");
         assert_eq!(fs::read_dir(&spool_tree.0).expect("枚举暂存目录").count(), 0);
         std::io::Write::write_all(&mut spool.file, b"secret-data").expect("写入");
@@ -470,9 +454,9 @@ mod tests {
 
     #[test]
     fn tampered_content_is_rejected() {
-        let tree = TempTree::new("tamper");
-        let spool_dir = tree.open_dir();
-        tree.file("x.json", b"secret-value");
+        let tree = TempRoot::new("scope-tamper", 0o700);
+        let spool_dir = open_dir(&tree);
+        create_file(&tree, "x.json", b"secret-value");
         let mut bytes = bundle(&tree);
         let index =
             bytes.windows(b"secret-value".len()).position(|w| w == b"secret-value").unwrap();
@@ -482,9 +466,9 @@ mod tests {
 
     #[test]
     fn tampered_header_is_rejected() {
-        let tree = TempTree::new("header");
-        let spool_dir = tree.open_dir();
-        tree.file("x.json", b"abc");
+        let tree = TempRoot::new("scope-header", 0o700);
+        let spool_dir = open_dir(&tree);
+        create_file(&tree, "x.json", b"abc");
         let bytes = bundle(&tree);
         let text = String::from_utf8(bytes).unwrap();
         let patched = text.replace("x.json", "y.json");
@@ -493,9 +477,9 @@ mod tests {
 
     #[test]
     fn truncated_and_trailing_bundles_are_rejected() {
-        let tree = TempTree::new("truncate");
-        let spool_dir = tree.open_dir();
-        tree.file("x.json", b"abc");
+        let tree = TempRoot::new("scope-truncate", 0o700);
+        let spool_dir = open_dir(&tree);
+        create_file(&tree, "x.json", b"abc");
         let bytes = bundle(&tree);
         for broken in [&bytes[..bytes.len() - 4], bytes.as_slice()] {
             let mut input = broken.to_vec();
@@ -509,9 +493,9 @@ mod tests {
 
     #[test]
     fn unknown_format_is_rejected() {
-        let tree = TempTree::new("format");
-        let spool_dir = tree.open_dir();
-        tree.file("x.json", b"abc");
+        let tree = TempRoot::new("scope-format", 0o700);
+        let spool_dir = open_dir(&tree);
+        create_file(&tree, "x.json", b"abc");
         let bytes = bundle(&tree);
         let text =
             String::from_utf8(bytes).unwrap().replace(FORMAT, "auction-backup-scope-bundle.v2");
@@ -520,9 +504,9 @@ mod tests {
 
     #[test]
     fn collection_is_deterministic_and_rejects_symlinks() {
-        let tree = TempTree::new("collect");
-        tree.file("z.json", b"z");
-        tree.file("a.json", b"a");
+        let tree = TempRoot::new("scope-collect", 0o700);
+        create_file(&tree, "z.json", b"z");
+        create_file(&tree, "a.json", b"a");
         let first = collect(&plan(tree.0.clone())).expect("收集");
         let second = collect(&plan(tree.0.clone())).expect("收集");
         let names: Vec<_> = first.artifacts.iter().map(|artifact| artifact.path.as_str()).collect();

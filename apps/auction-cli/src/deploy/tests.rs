@@ -6,7 +6,6 @@ use std::{
 
 use auction_config::{AuctionScheduleConfig, FirstRunConfig, PostgresConnectionConfig};
 use clap::Parser;
-use uuid::Uuid;
 
 use super::artifact::{Artifact, ArtifactBinary, REQUIRED_BINARIES};
 use super::drill_package_inputs;
@@ -15,6 +14,7 @@ use crate::cli::{Cli, Command, DeployArgs};
 use crate::config_dir::ConfigDir;
 use crate::support::digest::sha256_bytes;
 use crate::support::files::effective_uid;
+use crate::support::temp_root::TempRoot;
 
 /// systemctl 替身：每次调用的参数追加到记录文件；只应答 `Systemctl::show` 的状态查询（三个 unit
 /// 都已停止、运行账号为当前 UID、配置绑定到本现场的角色文件），其余调用（停止前读取超时、stop、
@@ -35,15 +35,12 @@ printf 'LoadState=loaded\nActiveState=inactive\nSubState=dead\nMainPID=0\nInvoca
 /// 备份目录与 systemctl 替身；部署状态目录由部署锁按生产口径创建。数据库指向回环 9 号端口，只有
 /// 入口越过安装目录门禁后的时段门禁才会尝试连接；不启动任何真实服务。
 struct Site {
-    root: PathBuf,
+    root: TempRoot,
 }
 
 impl Site {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!("auction-deploy-entry-{}", Uuid::new_v4()));
-        fs::create_dir(&root).expect("建立临时目录");
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).expect("设置权限");
-        let site = Self { root };
+        let site = Self { root: TempRoot::new("deploy-entry", 0o755) };
         first_run().write_to(&site.path("config")).expect("生成三角色配置");
         write_file(
             &site.path("owner.toml"),
@@ -69,32 +66,7 @@ impl Site {
 
     /// 已通过静态校验的新版本制品（程序内容为 `b-<程序名>`）；入口在停机前拒绝时不会读取它们。
     fn artifact(&self) -> Artifact {
-        let bin = self.path("artifact/bin");
-        fs::create_dir_all(&bin).expect("建立制品目录");
-        let binaries = REQUIRED_BINARIES
-            .into_iter()
-            .map(|name| {
-                let content = format!("b-{name}");
-                write_file(&bin.join(name), &content, 0o755);
-                ArtifactBinary {
-                    name,
-                    file: fs::File::open(bin.join(name)).expect("固定真实制品文件句柄"),
-                    path: bin.join(name),
-                    sha256: sha256_bytes(content.as_bytes()),
-                    bytes: content.len() as u64,
-                }
-            })
-            .collect();
-        Artifact {
-            root: self.path("artifact"),
-            package: format!("auction-rust-0.1.0-{}", "b".repeat(12)),
-            source_commit: "b".repeat(40),
-            source_fingerprint: "b".repeat(64),
-            binaries,
-            public_payload_sha256: "b".repeat(64),
-            admin_payload_sha256: "b".repeat(64),
-            web_stack: None,
-        }
+        artifact_fixture(&self.root, "artifact", "b")
     }
 
     /// 与运维命令相同的参数解析；只把路径换成本现场。
@@ -129,12 +101,6 @@ impl Site {
     }
 }
 
-impl Drop for Site {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
-    }
-}
-
 /// 首次设置向导的输入；生成的配置能通过 deploy 入口的严格预检。
 fn first_run() -> FirstRunConfig {
     FirstRunConfig {
@@ -160,6 +126,36 @@ fn first_run() -> FirstRunConfig {
         realtime_poll_interval_millis: 250,
         control_group: "auction".to_owned(),
         control_uid: effective_uid(),
+    }
+}
+
+/// `<root>/<directory>` 下的版本 `tag` 制品：四个程序内容为 `<tag>-<程序名>`，身份字段由 `tag` 重复而成。
+pub(super) fn artifact_fixture(root: &Path, directory: &str, tag: &str) -> Artifact {
+    let bin = root.join(directory).join("bin");
+    fs::create_dir_all(&bin).expect("建立制品目录");
+    let binaries = REQUIRED_BINARIES
+        .into_iter()
+        .map(|name| {
+            let content = format!("{tag}-{name}");
+            write_file(&bin.join(name), &content, 0o755);
+            ArtifactBinary {
+                name,
+                file: fs::File::open(bin.join(name)).expect("固定真实制品文件句柄"),
+                path: bin.join(name),
+                sha256: sha256_bytes(content.as_bytes()),
+                bytes: content.len() as u64,
+            }
+        })
+        .collect();
+    Artifact {
+        root: root.join(directory),
+        package: format!("auction-rust-0.1.0-{}", tag.repeat(12)),
+        source_commit: tag.repeat(40),
+        source_fingerprint: tag.repeat(64),
+        binaries,
+        public_payload_sha256: tag.repeat(64),
+        admin_payload_sha256: tag.repeat(64),
+        web_stack: None,
     }
 }
 

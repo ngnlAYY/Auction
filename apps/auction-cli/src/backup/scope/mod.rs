@@ -478,43 +478,27 @@ mod tests {
     };
     use crate::support::digest::{sha256_bytes, sha256_file};
     use crate::support::files;
+    use crate::support::temp_root::TempRoot;
 
-    struct TempDir(PathBuf);
-
-    impl TempDir {
-        fn new(label: &str) -> Self {
-            let path = std::env::temp_dir()
-                .join(format!("auction-scope-mod-{label}-{}", uuid::Uuid::new_v4()));
-            fs::DirBuilder::new().recursive(true).mode(0o700).create(&path).expect("目录");
-            Self(path)
+    fn create_file(tree: &Path, name: &str, bytes: &[u8]) -> PathBuf {
+        let path = tree.join(name);
+        if let Some(parent) = path.parent() {
+            fs::DirBuilder::new().recursive(true).mode(0o700).create(parent).expect("子目录");
         }
-
-        fn file(&self, name: &str, bytes: &[u8]) -> PathBuf {
-            let path = self.0.join(name);
-            if let Some(parent) = path.parent() {
-                fs::DirBuilder::new().recursive(true).mode(0o700).create(parent).expect("子目录");
-            }
-            let mut file = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&path)
-                .expect("文件");
-            std::io::Write::write_all(&mut file, bytes).expect("写入");
-            path
-        }
-
-        fn write_private(&self, name: &str, bytes: &[u8]) -> PathBuf {
-            let path = self.0.join(name);
-            files::write_private(&path, bytes).expect("私有文件");
-            path
-        }
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .expect("文件");
+        std::io::Write::write_all(&mut file, bytes).expect("写入");
+        path
     }
 
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
+    fn write_private_file(tree: &Path, name: &str, bytes: &[u8]) -> PathBuf {
+        let path = tree.join(name);
+        files::write_private(&path, bytes).expect("私有文件");
+        path
     }
 
     fn summary(kind: SourceKind, files: u64, bytes: u64) -> collect::SourceSummary {
@@ -551,12 +535,12 @@ mod tests {
 
     #[test]
     fn inclusion_covers_all_three_sources_without_absolute_paths() {
-        let tree = TempDir::new("include");
-        let role = tree.file("config/worker.toml", b"db = 1");
-        let common = tree.file("config/common.toml", b"log = 2");
-        tree.file("mail/a.json", b"header\nciphertext");
-        tree.file("mail/nested/b.json", b"header\nciphertext");
-        tree.file("receipts/deploy.json", b"{\"version\":1}");
+        let tree = TempRoot::new("scope-mod-include", 0o700);
+        let role = create_file(&tree, "config/worker.toml", b"db = 1");
+        let common = create_file(&tree, "config/common.toml", b"log = 2");
+        create_file(&tree, "mail/a.json", b"header\nciphertext");
+        create_file(&tree, "mail/nested/b.json", b"header\nciphertext");
+        create_file(&tree, "receipts/deploy.json", b"{\"version\":1}");
         let plan = Plan {
             sources: vec![
                 SourceSpec::Files { kind: SourceKind::RuntimeConfig, paths: vec![common, role] },
@@ -614,7 +598,7 @@ mod tests {
             eprintln!("跳过：本机没有 age/age-keygen");
             return;
         }
-        let tree = TempDir::new("age");
+        let tree = TempRoot::new("scope-mod-age", 0o700);
         let identity = tree.0.join("identity.txt");
         let generated = std::process::Command::new("age-keygen")
             .arg("--output")
@@ -631,7 +615,7 @@ mod tests {
             .expect("公钥")
             .to_owned();
 
-        let plaintext = tree.file("bundle.plain", b"{\"secret\":\"do-not-leak\"}");
+        let plaintext = create_file(&tree, "bundle.plain", b"{\"secret\":\"do-not-leak\"}");
         let sealed = tree.0.join("bundle.age");
         super::crypto::seal_file(&plaintext, &sealed, &recipient).await.expect("加密");
         let ciphertext = fs::read(&sealed).expect("读取密文");
@@ -639,7 +623,7 @@ mod tests {
         // 输出目录里不能留下明文暂存。
         assert!(!tree.0.join(".bundle.age.partial").exists());
 
-        let decrypted = tree.write_private("bundle.decrypted", b"");
+        let decrypted = write_private_file(&tree, "bundle.decrypted", b"");
         let output = fs::OpenOptions::new().write(true).open(&decrypted).expect("打开私有输出");
         super::extract::decrypt_to_file(&identity, &sealed, &output).await.expect("解密");
         assert_eq!(fs::read(&decrypted).expect("读取"), b"{\"secret\":\"do-not-leak\"}");
@@ -653,7 +637,7 @@ mod tests {
             .expect("age-keygen");
         std::fs::set_permissions(&other, std::os::unix::fs::PermissionsExt::from_mode(0o600))
             .expect("权限");
-        let wrong = tree.write_private("wrong.decrypted", b"");
+        let wrong = write_private_file(&tree, "wrong.decrypted", b"");
         let output = fs::OpenOptions::new().write(true).open(&wrong).expect("打开私有输出");
         assert!(super::extract::decrypt_to_file(&other, &sealed, &output).await.is_err());
         assert_eq!(output.metadata().expect("读取输出大小").len(), 0);
@@ -661,13 +645,16 @@ mod tests {
 
     #[tokio::test]
     async fn verify_accepts_matching_pair_and_rejects_tampering() {
-        let tree = TempDir::new("verify");
-        let archive = tree.file("scheduled.dump", b"dump");
-        let bundle = tree.file("scheduled.dump.scope.bundle.age", b"age-ciphertext-bytes");
+        let tree = TempRoot::new("scope-mod-verify", 0o700);
+        let archive = create_file(&tree, "scheduled.dump", b"dump");
+        let bundle = create_file(&tree, "scheduled.dump.scope.bundle.age", b"age-ciphertext-bytes");
         let bundle_bytes = fs::metadata(&bundle).expect("元数据").len();
         let record = sidecar(&bundle, bundle_bytes);
-        let sidecar_path =
-            tree.write_private("scheduled.dump.scope.json", &record.to_bytes().expect("序列化"));
+        let sidecar_path = write_private_file(
+            &tree,
+            "scheduled.dump.scope.json",
+            &record.to_bytes().expect("序列化"),
+        );
         let verified = verify(&archive, "scheduled.dump").await.expect("校验").expect("存在");
         assert_eq!(verified.sidecar_sha256, sha256_file(&sidecar_path).await.expect("摘要"));
         assert_eq!(verified.bundle_path, bundle);
@@ -676,12 +663,16 @@ mod tests {
         let mut tampered = record.clone();
         tampered.bundle_sha256 = "f".repeat(64);
         fs::remove_file(&sidecar_path).expect("删除");
-        tree.write_private("scheduled.dump.scope.json", &tampered.to_bytes().expect("序列化"));
+        write_private_file(
+            &tree,
+            "scheduled.dump.scope.json",
+            &tampered.to_bytes().expect("序列化"),
+        );
         assert!(verify(&archive, "scheduled.dump").await.is_err());
 
         // 恢复正确 sidecar、改写密文后同样必须失败。
         fs::remove_file(&sidecar_path).expect("删除");
-        tree.write_private("scheduled.dump.scope.json", &record.to_bytes().expect("序列化"));
+        write_private_file(&tree, "scheduled.dump.scope.json", &record.to_bytes().expect("序列化"));
         let mut file =
             fs::OpenOptions::new().write(true).truncate(true).open(&bundle).expect("打开");
         std::io::Write::write_all(&mut file, b"age-ciphertext-bytez").expect("改写");
@@ -694,8 +685,8 @@ mod tests {
 
     #[test]
     fn runtime_config_sources_accept_managed_0640_files() {
-        let tree = TempDir::new("modes");
-        let role = tree.file("config/worker.toml", b"db = 1");
+        let tree = TempRoot::new("scope-mod-modes", 0o700);
+        let role = create_file(&tree, "config/worker.toml", b"db = 1");
         fs::set_permissions(&role, fs::Permissions::from_mode(0o640)).expect("权限");
         let plan = Plan {
             sources: vec![SourceSpec::Files {
@@ -714,16 +705,20 @@ mod tests {
 
     #[tokio::test]
     async fn recovery_finishes_pair_published_before_cleanup() {
-        let tree = TempDir::new("publish-crash");
-        let archive = tree.file("scheduled.dump", b"dump");
+        let tree = TempRoot::new("scope-mod-publish-crash", 0o700);
+        let archive = create_file(&tree, "scheduled.dump", b"dump");
         let bundle_bytes = b"age-ciphertext-bytes";
         let id = "11111111-1111-4111-8111-111111111111";
-        let bundle_temporary =
-            tree.write_private(&format!(".scheduled.dump.scope.bundle.{id}.partial"), bundle_bytes);
+        let bundle_temporary = write_private_file(
+            &tree,
+            &format!(".scheduled.dump.scope.bundle.{id}.partial"),
+            bundle_bytes,
+        );
         let bundle_path = tree.0.join(sidecar::bundle_file_name("scheduled.dump"));
         fs::hard_link(&bundle_temporary, &bundle_path).expect("发布密文");
         let record = sidecar(&bundle_path, bundle_bytes.len() as u64);
-        let sidecar_temporary = tree.write_private(
+        let sidecar_temporary = write_private_file(
+            &tree,
             &format!(".scheduled.dump.scope.{id}.partial"),
             &record.to_bytes().expect("序列化"),
         );

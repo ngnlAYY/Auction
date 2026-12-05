@@ -87,34 +87,21 @@ fn successful_drill_time(receipt: &serde_json::Value) -> Option<Timestamp> {
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        fs,
-        os::unix::fs::PermissionsExt,
-        path::PathBuf,
-        sync::atomic::{AtomicU32, Ordering},
-    };
+    use std::{fs, os::unix::fs::PermissionsExt};
 
     use auction_time::Timestamp;
     use serde_json::json;
 
     use super::latest_restore_drill;
-
-    static COUNTER: AtomicU32 = AtomicU32::new(0);
+    use crate::support::temp_root::TempRoot;
 
     struct Fixture {
-        root: PathBuf,
+        root: TempRoot,
     }
 
     impl Fixture {
         fn new() -> Self {
-            let root = std::env::temp_dir().join(format!(
-                "auction-restore-drill-{}-{}",
-                std::process::id(),
-                COUNTER.fetch_add(1, Ordering::Relaxed)
-            ));
-            fs::create_dir(&root).expect("创建测试根目录");
-            fs::set_permissions(&root, fs::Permissions::from_mode(0o700))
-                .expect("设置测试根目录权限");
+            let root = TempRoot::new("restore-drill", 0o700);
             Self { root }
         }
 
@@ -122,12 +109,6 @@ mod tests {
             let path = self.root.join(name);
             fs::write(&path, serde_json::to_vec(value).expect("JSON")).expect("写入回执");
             fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).expect("设置回执权限");
-        }
-    }
-
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.root);
         }
     }
 

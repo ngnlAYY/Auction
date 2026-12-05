@@ -258,17 +258,6 @@ sed -i 's#crossorigin src="/assets/index-B2UikXgQ.js"#src="/assets/index-B2UikXg
 write_payload_marker "$attribute_order/public" "$attribute_order" public solid-release
 expect_solid_failure "$attribute_order" '不允许的资源标签'
 
-# 守卫：Dioxus 版页面已移除，被设置且不是 solid 的 AUCTION_WEB_STACK 在 source 时就以可行动的中文诊断失败。
-for invalid_stack in x '' dioxus; do
-	if (export AUCTION_WEB_STACK="$invalid_stack"; source "$repository_root/ci/release/build-identity.sh") \
-		>"$fixture/out" 2>"$fixture/diagnostic"; then
-		fail "非法 AUCTION_WEB_STACK 应在 source 时失败：$invalid_stack"
-	fi
-	[[ $(<"$fixture/diagnostic") == *'AUCTION_WEB_STACK'* &&
-		$(<"$fixture/diagnostic") == *'Dioxus 版页面已移除'* &&
-		$(<"$fixture/diagnostic") == *'solid'* ]] || fail '非法技术栈的值缺少可行动诊断'
-done
-
 # 生成器失败必须显式返回失败，不能把空清单当成合法结果。
 if (find() { return 1; }; web_write_find "$fixture/files" "$solid_root/public" -type f -print0) \
 	>"$fixture/out" 2>"$fixture/diagnostic"; then

@@ -1,9 +1,4 @@
-use std::{
-    fs,
-    os::unix::fs::PermissionsExt,
-    path::{Path, PathBuf},
-    sync::atomic::{AtomicU32, Ordering},
-};
+use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 
 use super::report::BaseReport;
 use super::transfer::{destination_identity, prune, write_wal_upload_receipt};
@@ -14,29 +9,16 @@ use crate::backup::wal::model::paths::{
     base_cipher_path, base_manifest_path, base_receipt_path, retention_plan, wal_upload_path,
 };
 use crate::backup::wal::model::{BASE_MANIFEST_FORMAT, WAL_UPLOAD_FORMAT};
-
-static COUNTER: AtomicU32 = AtomicU32::new(0);
+use crate::support::temp_root::TempRoot;
 
 struct Fixture {
-    root: PathBuf,
+    root: TempRoot,
 }
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "auction-upload-{}-{}",
-            std::process::id(),
-            COUNTER.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&root).expect("创建测试根目录");
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).expect("设置测试根目录权限");
+        let root = TempRoot::new("upload", 0o700);
         Self { root }
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
     }
 }
 
@@ -120,7 +102,7 @@ fn base_destination_binds_endpoint_bucket_and_prefix() {
 #[test]
 fn prune_removes_old_sets_and_keeps_newest_three() {
     let fixture = Fixture::new();
-    let root = fixture.root.as_path();
+    let root = fixture.root.path();
     let ids = [
         "base-20261014T031500Z",
         "base-20261021T031500Z",
@@ -148,7 +130,7 @@ fn prune_removes_old_sets_and_keeps_newest_three() {
 #[test]
 fn failed_upload_is_not_pruned() {
     let fixture = Fixture::new();
-    let root = fixture.root.as_path();
+    let root = fixture.root.path();
     let ids = [
         "base-20261014T031500Z",
         "base-20261021T031500Z",

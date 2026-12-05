@@ -59,22 +59,10 @@ impl DeploymentState {
 
 #[cfg(test)]
 mod tests {
-    use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
-
-    use uuid::Uuid;
+    use std::{fs, os::unix::fs::PermissionsExt};
 
     use super::{DEPLOYMENT_BUSY, DeploymentState};
-
-    struct TempRoot(PathBuf);
-
-    impl TempRoot {
-        fn new() -> Self {
-            let root =
-                std::env::temp_dir().join(format!("auction-deploy-state-{}", Uuid::new_v4()));
-            make_directory(&root, 0o755);
-            Self(root)
-        }
-    }
+    use crate::support::temp_root::TempRoot;
 
     /// 显式设定权限，不受测试进程 umask 影响。
     fn make_directory(path: &std::path::Path, mode: u32) {
@@ -82,16 +70,10 @@ mod tests {
         fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("设置权限");
     }
 
-    impl Drop for TempRoot {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-
     /// 同一控制目录只能有一个持锁者；状态目录以 0700 创建，父目录必须已存在。
     #[test]
     fn lock_is_exclusive_and_creates_only_the_last_level() {
-        let root = TempRoot::new();
+        let root = TempRoot::new("deploy-state", 0o755);
         let path = root.0.join("deployment");
         let held = DeploymentState::lock(&path).expect("取得部署锁");
         let mode = fs::metadata(&path).expect("状态目录").permissions().mode();
@@ -109,7 +91,7 @@ mod tests {
     /// 祖先允许 group 写入（能改名其中的状态目录）时，在创建或打开任何东西之前拒绝。
     #[test]
     fn writable_ancestor_is_rejected_before_any_lock() {
-        let root = TempRoot::new();
+        let root = TempRoot::new("deploy-state", 0o755);
         let shared = root.0.join("shared");
         make_directory(&shared, 0o775);
         let path = shared.join("deployment");
@@ -123,7 +105,7 @@ mod tests {
     /// 但先持锁的一方在停机前的复核中失败关闭，不会继续停机与写入。
     #[test]
     fn renamed_ancestor_is_detected_before_shutdown() {
-        let root = TempRoot::new();
+        let root = TempRoot::new("deploy-state", 0o755);
         let parent = root.0.join("lib");
         make_directory(&parent, 0o755);
         let path = parent.join("deployment");

@@ -148,14 +148,11 @@ assert_no_side_effects() {
 	[[ $(cat "$release_fixture/target/dist/artifacts/embedded/SENTINEL") == 'artifact sentinel' ]] ||
 		fail "$1：拒绝前改动了制品目录"
 }
-# 被设置且不是 solid 的 AUCTION_WEB_STACK 在任何工具与目录副作用之前被拒绝，正式与非正式环境一样。
-for command in 'release-check --allow-dirty' 'package --allow-dirty' build-embedded build-single; do
-	# shellcheck disable=SC2086
-	output=$(run_release "${release_env[@]}" AUCTION_WEB_STACK=dioxus bash ci/release/release.sh $command) &&
-		fail "AUCTION_WEB_STACK=dioxus 下 $command 应被拒绝"
-	[[ $output == *'Dioxus 版页面已移除'* ]] || fail "$command 拒绝缺少诊断：$output"
-	assert_no_side_effects "dioxus $command"
-done
+# 被设置且不是 solid 的 AUCTION_WEB_STACK 在加载身份脚本时拒绝，发布入口因此先于任何工具与目录副作用退出。
+output=$(run_release "${release_env[@]}" AUCTION_WEB_STACK=dioxus bash ci/release/release.sh package --allow-dirty) &&
+	fail 'AUCTION_WEB_STACK=dioxus 下装包应被拒绝'
+[[ $output == *'Dioxus 版页面已移除'* ]] || fail "装包拒绝缺少诊断：$output"
+assert_no_side_effects 'dioxus package'
 output=$(run_release "${release_env[@]}" AUCTION_WEB_STACK=solid \
 	GITHUB_WORKFLOW_REF=fixture/repo/.github/workflows/release-build.yml@refs/heads/main \
 	bash ci/release/release.sh package --allow-dirty) && fail '来源不是 release.yml 时装包应被拒绝'

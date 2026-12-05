@@ -3,4 +3,6 @@
 pub(crate) mod digest;
 pub(crate) mod files;
 pub(crate) mod process;
+#[cfg(test)]
+pub(crate) mod temp_root;
 pub(crate) mod text;

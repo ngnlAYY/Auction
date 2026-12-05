@@ -108,36 +108,15 @@ pub(super) fn replace_staged_file(
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        fs,
-        os::unix::fs::{MetadataExt, PermissionsExt},
-        path::PathBuf,
-    };
+    use std::{fs, os::unix::fs::MetadataExt};
 
     use super::{STAGED_MODE, replace_staged_file, temp_path, write_staged_manifest};
-
-    struct TempRoot(PathBuf);
-
-    impl TempRoot {
-        fn new() -> Self {
-            let root =
-                std::env::temp_dir().join(format!("auction-wal-staging-{}", uuid::Uuid::new_v4()));
-            fs::create_dir(&root).expect("建立临时目录");
-            fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).expect("设置权限");
-            Self(root)
-        }
-    }
-
-    impl Drop for TempRoot {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::support::temp_root::TempRoot;
 
     /// 发布证据不可覆盖，权限固定为组可读。
     #[test]
     fn staged_manifest_is_create_only_and_group_readable() {
-        let root = TempRoot::new();
+        let root = TempRoot::new("wal-staging", 0o700);
         let path = root.0.join("segment.zst.age.manifest.json");
         write_staged_manifest(&path, b"{}").expect("首次发布");
         assert_eq!(fs::metadata(&path).expect("元数据").mode() & 0o777, STAGED_MODE);
@@ -148,7 +127,7 @@ mod tests {
     /// 可重写证据复用固定临时名（崩溃残留先清理再新建），按调用方给定的权限发布并可覆盖旧值。
     #[test]
     fn replaceable_evidence_reuses_temporary_name_and_mode() {
-        let root = TempRoot::new();
+        let root = TempRoot::new("wal-staging", 0o700);
         let target = root.0.join("segment.wal-upload.json");
         let temporary = temp_path(&root.0, "segment", ".wal-upload");
         assert_eq!(temporary, root.0.join("segment.wal-upload.tmp"));

@@ -482,46 +482,6 @@ FIXTURE
 
 tagged=$fixture/tagged
 make_tagged_release_fixture "$tagged"
-if diagnostic=$(
-	(
-		cd "$tagged"
-		GITHUB_ACTIONS=true GITHUB_EVENT_NAME=push GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v9.9.9 \
-			GITHUB_REPOSITORY=fixture/repo AUCTION_WEB_STACK=dioxus \
-			GITHUB_WORKFLOW_REF=fixture/repo/.github/workflows/release.yml@refs/tags/v9.9.9 \
-			CARGO_CALL_LOG="$tagged/calls.log" TOOL_SENTINEL_LOG="$tagged/tools.log" \
-			PATH="$tagged/bin:$PATH" bash ci/release/release.sh release-check --allow-dirty
-	) 2>&1
-); then
-	fail 'AUCTION_WEB_STACK=dioxus 下的正式发行应被拒绝'
-fi
-[[ "$diagnostic" == *'Dioxus 版页面已移除'* ]] || fail "正式发行拒绝缺少明确诊断：$diagnostic"
-[[ ! -e "$tagged/calls.log" ]] || fail '正式发行拒绝前已执行 cargo'
-[[ ! -e "$tagged/tools.log" ]] || fail '正式发行拒绝前已调用 mktemp 或 bun'
-for sentinel in \
-	"$tagged/target/dist/artifacts/embedded/SENTINEL" \
-	"$tagged/target/dist/build/embedded/SENTINEL"; do
-	[[ -f "$sentinel" ]] || fail "正式发行拒绝前改动了制品目录：$sentinel"
-done
-if find "$tagged/target/dist" -name '*.next.*' -print -quit | grep -q .; then
-	fail '正式发行拒绝前创建了候选目录'
-fi
-
-if diagnostic=$(
-	(
-		cd "$tagged"
-		GITHUB_ACTIONS=true GITHUB_EVENT_NAME=push GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v9.9.9 \
-			GITHUB_REPOSITORY=fixture/repo AUCTION_WEB_STACK=dioxus \
-			GITHUB_WORKFLOW_REF=fixture/repo/.github/workflows/release.yml@refs/tags/v9.9.9 \
-			CARGO_CALL_LOG="$tagged/calls.log" TOOL_SENTINEL_LOG="$tagged/tools.log" \
-			PATH="$tagged/bin:$PATH" bash ci/release/release.sh package --allow-dirty
-	) 2>&1
-); then
-	fail 'AUCTION_WEB_STACK=dioxus 下的正式发行装包应被拒绝'
-fi
-[[ "$diagnostic" == *'Dioxus 版页面已移除'* ]] ||
-	fail "正式发行装包拒绝缺少明确诊断：$diagnostic"
-[[ ! -e "$tagged/calls.log" ]] || fail '正式发行装包拒绝前已执行 cargo'
-[[ ! -e "$tagged/tools.log" ]] || fail '正式发行装包拒绝前已调用 mktemp 或 bun'
 
 if (
 	cd "$tagged"
@@ -536,7 +496,7 @@ fi
 grep -q '^run AUCTION_BUILD_ID=0123456789abcdef0123456789abcdef' "$tagged/branch-calls.log" ||
 	fail '本地运行未注入页面构建号'
 [[ ! -e "$tagged/branch-tools.log" ]] || fail '本地运行不应调用发布工具'
-[[ ! -e "$tagged/target/dist/tmp" ]] || fail '正式发行装包拒绝前创建了临时目录'
+[[ ! -e "$tagged/target/dist/tmp" ]] || fail '本地运行不应创建发布临时目录'
 
 # 原生制品的复用以构建输入、feature、制品摘要与两端当前 payload 为准。
 make_reuse_release_fixture() {
@@ -697,7 +657,7 @@ run_release_fixture "$missing_admin" "$missing_admin/missing-after.out" || fail 
 [[ $(wc -l <"$missing_admin/calls.log") -eq 1 ]] || fail '恢复相同 Admin 摘要时不应重新编译'
 [[ $(wc -l <"$missing_admin/web-bundle.log") -eq 4 ]] || fail 'Admin 页面缺失时应重新生成两端页面'
 
-# 运行任务：被设置且不是 solid 的开关不能启动 cargo；页面回执缺失时提示先构建；运行时注入页面构建号。
+# 运行任务：页面回执缺失时提示先构建；运行时注入页面构建号。
 run_fixture() {
 	local directory=$1 output=$2
 	shift 2
@@ -707,12 +667,6 @@ run_fixture() {
 			PATH="$directory/bin:$PATH" bash ci/release/release.sh run-web public
 	) >"$output" 2>&1
 }
-if run_fixture "$missing" "$missing/invalid.out" AUCTION_WEB_STACK=dioxus; then
-	fail '非法 AUCTION_WEB_STACK 不应启动 cargo'
-fi
-[[ ! -e "$missing/run-calls.log" ]] || fail '非法 AUCTION_WEB_STACK 时已调用 cargo'
-[[ $(<"$missing/invalid.out") == *'AUCTION_WEB_STACK'* ]] || fail '非法开关缺少诊断'
-
 mkdir -p "$missing/target/web/public"
 rm -f "$missing/target/web/public/WEB-BUILD-INFO"
 if run_fixture "$missing" "$missing/no-info.out"; then

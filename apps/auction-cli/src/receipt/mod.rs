@@ -225,7 +225,6 @@ pub(crate) fn query(state_dir: &Path, args: ReceiptArgs) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicU32, Ordering};
 
     use auction_time::Timestamp;
 
@@ -236,31 +235,16 @@ mod tests {
     };
     use crate::cli::{ReceiptArgs, ReceiptCommand};
     use crate::support::files::PrivateDirectory;
-
-    static COUNTER: AtomicU32 = AtomicU32::new(0);
+    use crate::support::temp_root::TempRoot;
 
     struct Fixture {
-        root: std::path::PathBuf,
+        root: TempRoot,
     }
 
     impl Fixture {
         fn new() -> Self {
-            let root = std::env::temp_dir().join(format!(
-                "auction-deployment-receipt-context-{}-{}",
-                std::process::id(),
-                COUNTER.fetch_add(1, Ordering::Relaxed)
-            ));
-            std::fs::create_dir(&root).expect("创建测试根目录");
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700))
-                .expect("设置测试根目录权限");
+            let root = TempRoot::new("deployment-receipt-context", 0o700);
             Self { root }
-        }
-    }
-
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.root);
         }
     }
 

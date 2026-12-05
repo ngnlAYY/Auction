@@ -1,11 +1,6 @@
 //! 密钥重加密的本地门禁、部分回执与审计范围回归用例；不连接数据库。
 
-use std::{
-    cell::Cell,
-    fs,
-    os::unix::fs::PermissionsExt,
-    path::{Path, PathBuf},
-};
+use std::{cell::Cell, fs, path::Path};
 
 use auction_config::DataKeyDomain;
 use auction_time::Timestamp;
@@ -16,26 +11,10 @@ use super::equipment::require_zero_old_references;
 use super::rewrite::{DomainOutcome, FailureStage, apply_if_requested};
 use super::{ProcessedDomain, audit_details, audited, plan, receipt_document};
 use crate::cli::{Cli, Command, KeysCommand, KeysReencryptArgs};
+use crate::support::temp_root::TempRoot;
 
-struct TempDirectory(PathBuf);
-
-impl TempDirectory {
-    fn new() -> Self {
-        let path = std::env::temp_dir().join(format!("auction-keys-plan-{}", Uuid::new_v4()));
-        fs::create_dir(&path).expect("建立临时目录");
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).expect("设置权限");
-        Self(path)
-    }
-
-    fn receipt(&self) -> String {
-        self.0.join("keys.json").display().to_string()
-    }
-}
-
-impl Drop for TempDirectory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
+fn receipt_path(directory: &Path) -> String {
+    directory.join("keys.json").display().to_string()
 }
 
 fn parse(arguments: &[&str]) -> Result<KeysReencryptArgs, clap::Error> {
@@ -87,8 +66,8 @@ fn receipt_path_is_checked_before_any_database_access() {
     let args = parse(&["--apply", "--receipt", "keys.json", "--actor", "ops"]).expect("可解析");
     assert!(plan_error(&args).contains("绝对路径"));
 
-    let directory = TempDirectory::new();
-    let receipt = directory.receipt();
+    let directory = TempRoot::new("keys-plan", 0o700);
+    let receipt = receipt_path(&directory);
     let args = parse(&["--apply", "--receipt", &receipt, "--actor", "ops"]).expect("可解析");
     let accepted = plan(&args).expect("私有父目录中的新文件可用");
     assert_eq!(accepted.domains.len(), 3);
@@ -106,8 +85,8 @@ fn receipt_path_is_checked_before_any_database_access() {
 /// 写入审计的操作者与其他写入命令同一规则：首尾空白或换行一律拒绝（有意收紧）。
 #[test]
 fn apply_actor_must_be_a_trimmed_single_line() {
-    let directory = TempDirectory::new();
-    let receipt = directory.receipt();
+    let directory = TempRoot::new("keys-plan", 0o700);
+    let receipt = receipt_path(&directory);
     for actor in [" ops", "ops ", "ops\nroot", "o\u{7}ps"] {
         let args = parse(&["--apply", "--receipt", &receipt, "--actor", actor])
             .expect("clap 接受任意文本");
