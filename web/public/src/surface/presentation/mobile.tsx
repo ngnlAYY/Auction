@@ -97,7 +97,7 @@ export function Navigation(props: {
   );
 }
 
-/** Solid 版装备类型用可多选面板；Rust 版仍是原生单选。面板内的勾选只改草稿，关闭时才生效：
+/** 装备类型用可多选面板。面板内的勾选只改草稿，关闭时才生效：
  * 应用分类会触发目录重读，而承载本组件的目录表会在读取期间卸载；立即写查询会丢失展开状态。
  * 计数来自同一已校验目录。 */
 export function CategoryFilter(props: {

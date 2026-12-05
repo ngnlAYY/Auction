@@ -17,7 +17,7 @@ import {
 } from "../validation";
 import { RuntimeConfigFieldContext } from "./fields";
 
-/** 由 RuntimeConfigFields 向字段控件提供的播报句柄，对应 Rust 版的 `FieldAnnouncer` 上下文。 */
+/** 由 RuntimeConfigFields 向字段控件提供的播报句柄。 */
 export const FieldAnnouncerContext = createContext<FieldAnnouncer>();
 
 interface NumberEdit {
@@ -67,7 +67,7 @@ export function NumberInput(props: {
   const hot = createValueMemo(() => isHot(props.path));
   let inputElement: HTMLInputElement | null = null;
 
-  // 像 Rust 版一样只在 DOM 值与草稿不同时写回，保留数字输入尚未完成的编辑。
+  // 只在 DOM 值与草稿不同时写回，保留数字输入尚未完成的编辑。
   createEffect(
     () => props.value,
     (value) => {

@@ -28,7 +28,7 @@ function reasonErrorCorrectedBy(error: ReasonError, value: string): boolean {
   return reasonErrorVisible(error) && validAlertReasonLength(value);
 }
 
-// 对应 Rust `AlertReasonDraft` 的私有 `error` 字段：外部只能经本模块读取与修改。
+// 草稿的 `error` 字段是私有的：外部只能经本模块读取与修改。
 const ALERT_REASON_ERROR: unique symbol = Symbol("alertReasonError");
 
 /** 校验与播报记录跟随页级草稿，切换筛选不会重新播报同一个错误。 */

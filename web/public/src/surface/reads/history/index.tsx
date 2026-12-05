@@ -1,7 +1,7 @@
 // Public 价格历史页面及其筛选、值规范化、结果表格和详情查找宿主。
-// 世界是本页“筛选条件”面板里的一项，点「应用」才写入地址栏，缺省为全部世界；其他跨世界页仍用
-// 页面顶部的世界按钮组。Rust 版把世界下拉框放在表单的主筛选行。
-// 与 Rust 版一致：没有任何已应用筛选条件时不自动查询，展示引导提示以减少无意义的数据库扫描。
+// 世界是本页“筛选条件”面板里的一项，点「应用」才写入地址栏，缺省为全部世界；其他跨世界页用
+// 页面顶部的世界按钮组。
+// 没有任何已应用筛选条件时不自动查询，展示引导提示以减少无意义的数据库扫描。
 
 import type { PublicPriceHistoryListResponse } from "@auction/contracts/dto/public/catalog/history";
 import { structuralEquals } from "@auction/web-shared/reactive/equality";

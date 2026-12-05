@@ -10,7 +10,7 @@ function bookmark(pathname: string, search: string, hash: string) {
   return captured;
 }
 
-describe("管理端路由（对应 Rust surface/router/mod.rs）", () => {
+describe("管理端路由", () => {
   test("admin_bookmark_keeps_query_and_fragment_independently", () => {
     const withHash = bookmark("/dashboard", "", "#dashboard-title");
     expect(initialAdminUrl(withHash, "/dashboard", "", "")).toBe("/dashboard#dashboard-title");

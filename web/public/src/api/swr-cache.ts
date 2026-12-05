@@ -329,7 +329,7 @@ function segmentsEqual(segments: readonly string[], pattern: readonly string[]):
   return true;
 }
 
-/** 返回浏览器墙钟毫秒；WASM 与浏览器使用 `Date.now()`，宿主测试可注入。 */
+/** 返回浏览器墙钟毫秒；浏览器使用 `Date.now()`，测试可注入。 */
 function nowMillis(): number {
   const now = Date.now();
   // 与源实现的 `now as u64` 一致：有限正数向零截断，非法值归零。

@@ -1,4 +1,4 @@
-// 公开装备分类的多选值规范化、拆分与切换。Rust 版仍是单选；这里只服务 Solid 版看板。
+// 公开装备分类的多选值规范化、拆分与切换。
 
 import { EQUIPMENT_CATEGORY_CODES } from "@auction/contracts/dto/public/catalog/lot";
 

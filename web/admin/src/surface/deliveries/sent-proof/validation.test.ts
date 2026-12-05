@@ -1,4 +1,4 @@
-// 对应 Rust `sent_proof/tests.rs` 中的草稿组装与发送分钟校验。
+// 草稿组装与发送分钟校验。
 
 import { describe, expect, test } from "bun:test";
 import { utf8ByteLength } from "@auction/web-shared/text";
@@ -9,7 +9,7 @@ import { builtEvidence, detail, evidence, filledDraft, firstOf } from "./sent-pr
 import { sentProofDraftForEvidence, sentProofIssueFieldId } from "./state";
 import { buildEvidence, sentMinuteFromInput, sentMinuteFromTimestamp } from "./validation";
 
-describe("Sent 草稿校验（对应 Rust sent_proof/tests.rs）", () => {
+describe("Sent 草稿校验", () => {
   test("normalizes_sent_minute_to_utc_zero_seconds", () =>
     withTestTimezone("UTC", () => {
       expect(sentMinuteFromInput("2026-11-02T01:14")).toEqual({

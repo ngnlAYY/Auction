@@ -32,7 +32,7 @@ export interface PublicBoardQuery {
   historyBuyer: string | null;
   historySeller: string | null;
   /** 成交历史独立的全局排序与本页展示方式，不复用目录的 type/status。
-   * 展示方式缺省是平铺（`flat`）；Rust 版缺省按装备名分组，Solid 版的分组须写出 `history_group`。 */
+   * 展示方式缺省是平铺（`flat`）；分组须写出 `history_group`。 */
   historySort: string;
   historyGroup: string;
   bidLogLot: string | null;

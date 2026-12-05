@@ -29,7 +29,7 @@ test("build_id_accepts_only_url_safe_bounded_values：构建标识只接受长�
   expect(buildIdIsValid("a".repeat(65))).toBe(false);
 });
 
-test("non_wasm_reporter_is_a_noop：宿主环境没有 window 时上报不发请求", () => {
+test("non_browser_reporter_is_a_noop：宿主环境没有 window 时上报不发请求", () => {
   let requests = 0;
   const unexpectedFetch = Object.assign(
     () => {

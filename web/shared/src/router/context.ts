@@ -67,7 +67,7 @@ function navigateExternal(href: string): void {
   try {
     window.location.assign(target.href);
   } catch {
-    // Dioxus 对外部导航失败同样只返回 false；函数签名没有错误通道。
+    // 外部导航失败只返回 false；函数签名没有错误通道。
     return;
   }
 }

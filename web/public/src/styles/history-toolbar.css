@@ -5,7 +5,7 @@
  *   与展开的「筛选条件」面板作为卡片内分隔区块占满整行，不再套第二层边框。
  * - 排序与本页分组位于结果区顶部的 `.public-history-results-bar`，只在已发起搜索后呈现。
  * - 手机上去掉筛选卡片外框，按带标签列的紧凑网格排版，输入框与下拉框字号保持 16px 防缩放。
- * Rust 版的筛选表单是标签在上的多行网格，说明文字可见，不加载本文件。规则写在层外，优先于共用样式的各个 @layer。
+ * 规则写在层外，优先于共用样式的各个 @layer。
  */
 .public-history-page .public-history-filters {
   position: relative;

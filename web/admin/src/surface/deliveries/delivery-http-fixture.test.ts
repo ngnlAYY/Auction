@@ -79,7 +79,7 @@ export function jsonReply(data: unknown, status = 200): Response {
   });
 }
 
-/** 只为决定结果的预览读路径构造对应 Rust 替身的回执。 */
+/** 只为决定结果的预览读路径构造替身回执。 */
 export function previewReply(preview: AdminDeliverySentProofPreviewResponse): Response {
   return jsonReply({ code: "ok", message: "预览准入", data: preview });
 }

@@ -59,7 +59,7 @@ export async function sendGet(
   }
   const invalidate = captureAdminSessionInvalidation(host);
   const result = await sharedSendGet(url, signal);
-  // 等待期间的任务取消或宿主注销对应 Rust 被丢弃的 future；不能把已缓冲的成功响应当作本次结果。
+  // 等待期间的任务取消或宿主注销意味着本次调用被丢弃；不能把已缓冲的成功响应当作本次结果。
   if (signal.aborted || !adminSessionHostLive(host)) {
     return err("network_error");
   }

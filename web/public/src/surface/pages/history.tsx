@@ -1,5 +1,5 @@
 // Public 历史拍卖列表。本页只列已结算场次，没有状态筛选；页面里没有世界下拉框，世界由页面
-// 顶部的世界按钮组（WorldTabs）切换并写入地址栏。Rust 版页面内有世界与状态两个下拉框。
+// 顶部的世界按钮组（WorldTabs）切换并写入地址栏。
 
 import type {
   AuctionListResponse,
@@ -113,7 +113,7 @@ export function useAuctionHistory(requested: Accessor<HistoryRequest | null>) {
 }
 
 /** 历史拍卖列表入口；本页只列已结算场次，状态筛选已移除。页面里没有世界下拉框，世界范围由
- * 页面顶部的世界按钮组（WorldTabs）写入地址栏；Rust 版页面内有世界与状态两个下拉框。 */
+ * 页面顶部的世界按钮组（WorldTabs）写入地址栏。 */
 export function AuctionList(): JSX.Element {
   // 世界范围与页码仍来自地址栏；状态不再读取查询参数。
   const queryState = usePublicQueryState();
@@ -169,7 +169,7 @@ export function AuctionList(): JSX.Element {
 
   return (
     <section class="public-auction-rounds" aria-label={t("page-auctions-title")}>
-      {/* 世界切换：页面顶部的按钮组（WorldTabs，Solid 版专属）；Rust 版用页面内的下拉框。 */}
+      {/* 世界切换：页面顶部的按钮组（WorldTabs）。 */}
       <div class="public-auction-group-toolbar public-world-toolbar">
         <WorldTabs />
       </div>

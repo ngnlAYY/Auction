@@ -4,7 +4,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { createAdminTranslator } from "./admin-locale-fixture.test";
 import { adminApiErrorMessage } from "./presentation";
 
-describe("管理端错误文案（对应 Rust surface/presentation.rs）", () => {
+describe("管理端错误文案", () => {
   test("error_copy_uses_the_stable_code_for_each_prefix", async () => {
     const i18n = await import("@auction/web-shared/ui/i18n/session");
     const translate = spyOn(i18n, "t").mockImplementation(createAdminTranslator());

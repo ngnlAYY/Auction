@@ -15,7 +15,7 @@ function confirmed(draft: SetupDraft): SetupDraft {
   return { ...draft, confirmedDatabaseTarget: databaseTarget(draft) };
 }
 
-describe("首次部署输入校验（对应 Rust surface/setup/validation.rs）", () => {
+describe("首次部署输入校验", () => {
   test("setup_admin_actor_rejects_noncanonical_text_without_changing_the_input", () => {
     let draft = createSetupDraft();
     const field: SetupField = "admin_actor";

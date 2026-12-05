@@ -5,8 +5,8 @@
 // 次数只在服务端给出时显示。目录门禁与请求身份绑定沿用竞价日志页。重读失败时缓存层回退的
 // 旧快照会连同其确认时刻一起提示，不把旧状态当作当前结果静默显示。
 //
-// 与 Rust 版有意不同：页面里没有世界下拉框，世界由页面顶部的世界按钮组（WorldTabs）切换并写入
-// 地址栏，`world` 缺省表示全部世界；期次下拉框与场次标题合并在标题区，Rust 版是页面内的下拉框。
+// 页面里没有世界下拉框，世界由页面顶部的世界按钮组（WorldTabs）切换并写入
+// 地址栏，`world` 缺省表示全部世界；期次下拉框与场次标题合并在标题区。
 
 import type { AuctionSummaryResponse } from "@auction/contracts/dto/public/catalog/auction";
 import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/memo";

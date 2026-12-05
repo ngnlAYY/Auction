@@ -48,7 +48,7 @@ afterEach(() => {
   while (hosts.length > 0) hosts.pop()?.release();
 });
 
-describe("Admin 就绪探针（对应 Rust api/status.rs）", () => {
+describe("Admin 就绪探针", () => {
   test("admin_readiness_contract_fixtures", async () => {
     // TS 生产入口把 Rust 的 not_ready 与 unavailable 都投影为 false；三态细分在当前公开边界外。
     for (const [name, status, expected] of [

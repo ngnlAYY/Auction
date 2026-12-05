@@ -106,7 +106,7 @@ export function configPage(reply: WriteReply) {
 /** 仅推进微任务及 Solid 更新，不推进业务定时器。 */
 export { settle } from "../solid-dom-fixture";
 
-/** 对应 Rust 的 RecordRead，收到该请求后才允许释放预先安排的回执。 */
+/** 记录读取请求；收到该请求后才允许释放预先安排的回执。 */
 export function deferredReply() {
   const { promise, resolve } = Promise.withResolvers<Response>();
   let phase: "new" | "waiting" | "answered" = "new";

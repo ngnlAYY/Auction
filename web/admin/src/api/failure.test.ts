@@ -81,7 +81,7 @@ function fixtureWithData(data: unknown): string {
   return JSON.stringify(envelope);
 }
 
-describe("Admin API 失败分类（对应 Rust api/failure.rs）", () => {
+describe("Admin API 失败分类", () => {
   test("delivery_guards_reject_this_attempt_without_clearing_an_earlier_unknown", async () => {
     for (const code of ["delivery_recipient_renamed", "delivery_command_snapshot_unreadable"]) {
       const body = completeBody(code, "投递动作已拒绝");

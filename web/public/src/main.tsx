@@ -7,7 +7,7 @@ import "../assets/mobile.css";
 import "../../shared/style/console.css";
 // 只为让构建产出站点图标；入口 HTML 的 /favicon.ico 由后端映射到这个带指纹的文件。
 import "../../shared/assets/favicon.svg?url";
-// Solid 版专属的手机样式，排在共用样式之后；Rust 版不加载。
+// Solid 版专属的手机样式，排在共用样式之后。
 import "./styles/mobile-topbar.css";
 import "./styles/round-pages.css";
 import "./styles/history-toolbar.css";

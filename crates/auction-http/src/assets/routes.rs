@@ -1,8 +1,6 @@
 //! 后端批准提供 SPA 入口的浏览器路由清单。
-//! 这里与两个 Dioxus `Route` 枚举、Solid 实现的路由表（`web/*/src/surface/router/route.ts`）
-//! 共同冻结浏览器路径。新增或删除页面时必须同步修改对应枚举或路由表、本清单和
-//! `docs/contracts/routes.md`；未知路径不能自动获得 `index.html`。
-//! 只有 Solid 提供的页面在 Rust 版触发各站的未匹配处理。
+//! 这里与 Solid 实现的路由表（`web/*/src/surface/router/route.ts`）共同冻结浏览器路径。
+//! 新增或删除页面时必须同步修改对应路由表、本清单和 `docs/contracts/routes.md`；未知路径不能自动获得 `index.html`。
 
 use crate::query::parse_canonical_uuid;
 

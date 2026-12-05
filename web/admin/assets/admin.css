@@ -490,7 +490,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* .ui-pager* 由 auction-web-shared 统一拥有；本端通用控件规则显式排除分页后代。 */
+/* .ui-pager* 由 web/shared/style/base.css 统一拥有；本端通用控件规则显式排除分页后代。 */
 
 .admin-realtime-page {
   display: grid;

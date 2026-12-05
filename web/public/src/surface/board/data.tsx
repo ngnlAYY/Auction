@@ -88,7 +88,7 @@ function useCatalogLots(readScope: () => CatalogReadScope | null, refreshGenerat
       return null;
     }
     const { generation, scope } = requested;
-    // Solid 版分类可为集合；空集合不发送 category 参数，Rust 版仍只发送单个分类。
+    // 分类可为集合；空集合不发送 category 参数。
     const category = catalogCategoryKeys(scope.category).length === 0 ? null : scope.category;
     const equipmentGroup = scope.equipmentGroup !== "all" ? scope.equipmentGroup : null;
     const levels = catalogLevelFilterParse(scope.maxLevel ?? "", scope.includeUnleveled);

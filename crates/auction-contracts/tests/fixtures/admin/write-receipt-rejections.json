@@ -1,5 +1,5 @@
 {
-  "description": "Admin 写回执裁定样本，由 Rust/Dioxus 与 TypeScript/SolidJS 的测试共同读取。改拒绝码表时须同步修改本样本。每组取端点、协议码和回执的所有组合，每条回执跑两种历史。display_code 为 null 时沿用协议码。",
+  "description": "Admin 写回执裁定样本，由 TypeScript/SolidJS 的测试读取。改拒绝码表时须同步修改本样本。每组取端点、协议码和回执的所有组合，每条回执跑两种历史。display_code 为 null 时沿用协议码。",
   "histories": ["first_attempt", "prior_unknown"],
   "groups": [
     {

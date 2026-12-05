@@ -50,7 +50,7 @@ export async function readEditorForm(
   }
 }
 
-/** 对应 Rust 的 EditorFields，只装配实际字段和收集错误的表单提交入口。 */
+/** 只装配实际字段和收集错误的表单提交入口。 */
 export function renderEditor(model: RuntimeConfigForm) {
   const scope = cleanupScope();
   try {

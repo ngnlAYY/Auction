@@ -1,6 +1,5 @@
 // Admin 投递接口迁移测试的共享夹具。
-// 这里的构造器与判定逐字对应 Rust `delivery/tests.rs` 的辅助函数；只用于测试，
-// 生产模块不依赖本文件。
+// 这里的构造器与判定只用于测试，生产模块不依赖本文件。
 
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -234,7 +233,7 @@ export function withoutField(value: unknown, ...path: [string, ...string[]]): un
   return copy;
 }
 
-/** 带处置准入的严格信封 schema，对应 Rust 的 serde 边界。 */
+/** 带处置准入的严格信封 schema。 */
 export const DETAIL_WITH_ACTIONS_ENVELOPE = strictDeliveryEnvelopeSchema(
   AdminDeliveryDetailWithActionsResponseSchema,
 );

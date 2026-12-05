@@ -1,4 +1,4 @@
-// 排期用例在 UTC 下重现 Rust 非 WASM 测试的本地时间语义。
+// 排期用例在 UTC 下固定本地时间语义。
 
 import { expect, test } from "bun:test";
 

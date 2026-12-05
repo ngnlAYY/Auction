@@ -1,5 +1,5 @@
 // 路由定义、路径匹配与规范路由串：只处理静态段、单个动态段和已声明查询参数。
-// 路径匹配沿用 Dioxus 0.7；地址规范化只改路径，不重写页面拥有的查询与片段。
+// 路径匹配只跳过定义末尾的空静态段；地址规范化只改路径，不重写页面拥有的查询与片段。
 
 import { parseQuerySearch } from "../net/query";
 
@@ -230,7 +230,7 @@ function routesOverlap(left: CompiledRoute, right: CompiledRoute): boolean {
 
 /**
  * 编译路由表并拒绝会让同一地址命中多条定义的声明。
- * 不做 Dioxus 路由树的排序：拒绝歧义后，每个地址至多有一条定义匹配，结果不再依赖候选顺序。
+ * 不做路由树排序：拒绝歧义后，每个地址至多有一条定义匹配，结果不再依赖候选顺序。
  */
 export function compileRoutes(routes: readonly RouteDefinition[]): readonly CompiledRoute[] {
   const compiled = routes.map(compilePattern);
@@ -280,7 +280,7 @@ function matchCompiledRoute(
   const params: Record<string, string> = Object.create(null) as Record<string, string>;
   let pathIndex = 0;
   for (const [index, patternSegment] of route.segments.entries()) {
-    // Dioxus 只跳过定义末尾的空静态段，因此 `/x/` 接受 `/x` 和 `/x/`，中间空段仍消费一个输入段。
+    // 只跳过定义末尾的空静态段，因此 `/x/` 接受 `/x` 和 `/x/`，中间空段仍消费一个输入段。
     if (isTrailingEmptySegment(route.segments, index)) {
       continue;
     }

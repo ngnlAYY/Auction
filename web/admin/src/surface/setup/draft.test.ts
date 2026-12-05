@@ -11,7 +11,7 @@ import {
   setupDraftValue,
 } from "./draft";
 
-describe("首次部署草稿（对应 Rust surface/setup/draft.rs）", () => {
+describe("首次部署草稿", () => {
   test("setup_generates_and_replaces_random_admin_secret", () => {
     let draft = createSetupDraft();
     const original = setupDraftValue(draft, "admin_secret");

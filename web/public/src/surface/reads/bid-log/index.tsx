@@ -1,5 +1,5 @@
-// 公开竞价日志页。Solid 版与 Rust 版有意不同：世界由页面顶部的世界按钮组写入查询状态
-// （Rust 版是页面内的下拉框）；本页作为跨世界页，缺省范围为全部世界。
+// 公开竞价日志页。世界由页面顶部的世界按钮组写入查询状态；本页作为跨世界页，
+// 缺省范围为全部世界。
 
 import type { AuctionSummaryResponse } from "@auction/contracts/dto/public/catalog/auction";
 import type { PublicBidLogListResponse } from "@auction/contracts/dto/public/catalog/history";

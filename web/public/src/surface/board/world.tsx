@@ -1,6 +1,4 @@
 // Public 世界切换控制器、页面按钮组与世界标签辅助。控制器随外壳常驻，页面按钮组只消费它；
-// Solid 版的世界切换位于各页面，Rust 版仍保留各页面自己的世界选择器。
-
 import type { WorldsResponse } from "@auction/contracts/dto/public/account";
 import { sleep } from "@auction/web-shared/platform/timer";
 import type { PageVisibility } from "@auction/web-shared/platform/visibility";

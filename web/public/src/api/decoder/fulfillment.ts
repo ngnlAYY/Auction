@@ -173,7 +173,7 @@ function validPaymentDeadline(lot: JsonObject, status: string): boolean {
 
 /**
  * 服务端只输出 `YYYY-MM-DDTHH:MM:SSZ`（UTC、秒精度）：逐字节核对形状，再校验日历日期与时分秒
- * 范围。不经浏览器 `Date.parse` 或 RFC 3339 的宽松写法（小数秒、时区偏移），宿主与 wasm 结果一致。
+ * 范围。不经浏览器 `Date.parse` 或 RFC 3339 的宽松写法（小数秒、时区偏移），各运行环境结果一致。
  */
 /** 仅供测试使用：核对付款期限的严格 UTC 秒格式。 */
 export function utcSecondTimestamp(value: string): boolean {

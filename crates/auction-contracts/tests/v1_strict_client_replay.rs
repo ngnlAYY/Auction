@@ -3,7 +3,7 @@
 //! 服务端过滤（列表不含不可表达行、`total` 同过滤同快照、详情 404）由
 //! `auction-storage` 的 `postgres_v1_owned_list_hides_inexpressible_rows` 覆盖，这里只证明
 //! 过滤后的响应是旧解码器接受的，且未过滤的代管态或 `season_closed` 行会被旧解码器拒绝。
-//! 旧页面的严格解码器就是这些 v1 DTO 的 `Deserialize`（`auction-web-public` 尚无独立的寄售解码路径）。
+//! 已发布旧版页面的严格解码器就是这些 v1 DTO 的 `Deserialize`（该旧页面没有独立的寄售解码路径）。
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

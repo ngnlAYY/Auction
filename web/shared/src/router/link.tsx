@@ -1,4 +1,4 @@
-// Link 组件：按 Dioxus Router 的 Link 决定 href、激活态属性与点击拦截顺序。
+// Link 组件：决定 href、激活态属性与点击拦截顺序。
 // 拦截顺序必须保持不变；提前返回时调用方的 onClick 不会执行。
 
 import type { JSX } from "@solidjs/web";
@@ -31,7 +31,7 @@ export interface LinkProps extends PassthroughAttributes {
   readonly onClick?: (event: MouseEvent) => void;
   /**
    * 为 true 时禁止默认的客户端导航，但仍执行 preventDefault 并调用 onClick。
-   * Dioxus 在 onClickOnly 下对外部链接也会 preventDefault。
+   * onClickOnly 下外部链接同样会 preventDefault。
    */
   readonly onClickOnly?: boolean;
   readonly children?: JSX.Element;

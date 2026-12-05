@@ -722,7 +722,7 @@ check_module_docs() {
 	fi
 }
 
-# Admin 的两套实现都不能依赖后端 crate，只能镜像应用层的热字段闭集；三张表必须逐项同序，
+# Admin 页面不能依赖后端 crate，只能镜像应用层的热字段闭集；两张表必须逐项同序，
 # 否则参数页会把需要重启的字段标成“立即生效”，或反过来。
 check_hot_fields() {
 	perl ci/checks/hot-fields.pl

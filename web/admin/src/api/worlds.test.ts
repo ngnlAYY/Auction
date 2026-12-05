@@ -58,7 +58,7 @@ function signal(): AbortSignal {
   return new AbortController().signal;
 }
 
-describe("Admin 业务世界接口（对应 Rust api/worlds.rs）", () => {
+describe("Admin 业务世界接口", () => {
   test("world_contract_fixtures", async () => {
     let listResponseBody = fixture("worlds.json");
     let commandResponseBody = fixture("world-command.json");

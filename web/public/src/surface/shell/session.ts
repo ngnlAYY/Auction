@@ -255,7 +255,7 @@ export function routeFocusToken(route: RouteMatch): string {
   if (route.kind === "not-found") {
     return `NotFound { segments: [${route.segments.map(rustDebugString).join(", ")}] }`;
   }
-  // Dioxus 的 Route 调试串只包含枚举字段；普通路由的查询变化不应抢占主内容焦点。
+  // 路由串只包含路由名与路径字段；普通路由的查询变化不应抢占主内容焦点。
   switch (route.name) {
     case "LotDetail":
       return `LotDetail { lot_code: ${rustDebugString(route.params.lot_code ?? "")} }`;

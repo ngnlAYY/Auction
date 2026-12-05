@@ -131,7 +131,7 @@ function LocalizedApp(props: { readonly bundle: FluentBundle }): JSX.Element {
 
 /**
  * 安装两端共用的页面级副作用：表格截断提示与 VisualViewport 监听。
- * 对应 Rust 版根组件里的 `BaseStylesheet {}`：它不输出节点（样式由入口静态装配），
+ * 它不输出节点（样式由入口静态装配），
  * 但语言就绪后必须挂载一次，否则手机软键盘与表格提示的行为缺失。
  */
 function SharedUiEffects(): JSX.Element {

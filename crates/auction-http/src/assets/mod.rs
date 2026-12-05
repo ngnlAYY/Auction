@@ -1,6 +1,7 @@
 //! 前端静态产物内嵌、显式浏览器路由与 404 分派。
 //! 两个装配根各自提供 `RustEmbed` 类型，资源目录相对其 `CARGO_MANIFEST_DIR`，互不引用。
-//! 必须保留 `allow_missing = true`，让未运行 `dx bundle` 的工作区仍可编译；缺失页面返回 503。
+//! 页面产物来自 `web/` 的 Vite 构建（目录 `target/web/<surface>/public`）；
+//! 必须保留 `allow_missing = true`，让未构建产物的工作区仍可编译，缺失页面返回 503。
 //! release 内嵌资源，dev 从磁盘读取；本 crate 仅拥有通用响应和 surface 路由规则。
 
 mod cache;
@@ -76,7 +77,7 @@ pub(crate) async fn serve_admin_pages(pages: Arc<SurfacePages>, request: Request
 /// 只向一次性初始化进程提供 Admin 的 `/setup` 页面和必要静态资源。
 ///
 /// 首次设置页属于 Admin surface，CSP、入口 `Link` 与静态资源指纹判定都必须使用装配根传入的
-/// 同一策略，否则 Solid 产物会拿到 Dioxus 的缓存与预加载规则。永远只用内嵌页面，不经挂载。
+/// 同一策略，否则 Solid 产物会拿到旧 Dioxus 壳的缓存与预加载规则。永远只用内嵌页面，不经挂载。
 pub async fn serve_admin_setup_asset<A: rust_embed::RustEmbed + 'static>(
     request: Request,
     web_script_policy: WebScriptPolicy,

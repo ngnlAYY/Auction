@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { validPageEcho } from "./pagination";
 import { MAX_JSON_SAFE_INTEGER } from "./validation";
 
-describe("Admin API 分页回显（对应 Rust api/pagination.rs）", () => {
+describe("Admin API 分页回显", () => {
   test("page_echo_accepts_matching_bounded_pages", () => {
     expect(validPageEcho(1, 20, 1, 20, 0, 0)).toBe(true);
     expect(validPageEcho(3, 20, 3, 20, 45, 5)).toBe(true);

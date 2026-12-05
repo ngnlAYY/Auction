@@ -67,7 +67,7 @@ function withLocalOffset(offsetAt: (timestamp: number) => number, run: () => voi
   }
 }
 
-describe("Admin 本地日期时间校验（对应 Rust api/validation.rs）", () => {
+describe("Admin 本地日期时间校验", () => {
   test("local_minute_round_trips_through_utc", () => {
     // Rust 宿主构建的“本地时区”退化为 UTC；这里固定 UTC 复现同一组字面量。
     withTimeZone("UTC", () => {

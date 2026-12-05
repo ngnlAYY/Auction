@@ -61,7 +61,7 @@ export function alertCommandSilence(
     alertId,
     incidentGeneration,
     reason: rustTrim(reason),
-    // 类型已收窄到服务端允许的四个选项，乘法不会超出安全整数；对应 Rust 的饱和乘法。
+    // 类型已收窄到服务端允许的四个选项，乘法不会超出安全整数。
     silenceSeconds: hours * 3_600,
   };
 }

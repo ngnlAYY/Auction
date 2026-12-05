@@ -71,7 +71,7 @@ afterEach(() => {
   while (hosts.length > 0) hosts.pop()?.release();
 });
 
-describe("Admin 会话接口（对应 Rust api/session.rs）", () => {
+describe("Admin 会话接口", () => {
   test("only_a_complete_utf8_401_with_unauthenticated_confirms_session_end", async () => {
     const valid = '{"code":"unauthenticated","message":"expired","data":null,"request_id":null}';
     const badUtf8 = Uint8Array.from([

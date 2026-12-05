@@ -6,7 +6,7 @@ import { createValueMemo } from "../../reactive/memo";
 
 const BROWSER_ERROR_ROUTE = "/api/v1/browser-errors";
 
-/** WASM 恐慌、DTO 解码、实时协议与译文格式化共用的服务端闭集。 */
+/** 页面 panic（已发布的协议值 `wasm_panic`）、DTO 解码、实时协议与译文格式化共用的服务端闭集。 */
 export type BrowserErrorClass = "wasm_panic" | "dto_decode" | "realtime_protocol" | "i18n_format";
 
 const BUILD_ID_META_NAME = "auction-build-id";

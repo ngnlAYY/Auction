@@ -260,7 +260,7 @@ function databaseText(value: string): boolean {
   return rustTrim(value).length > 0 && !/\p{Cc}/u.test(value);
 }
 
-/** 孤立代理项在 Rust WASM 边界会变成 U+FFFD；校验与 DTO 使用同一份标量文本。 */
+/** 孤立代理项在编码为 UTF-8 时会变成 U+FFFD；校验与 DTO 使用同一份标量文本。 */
 function scalarText(value: string): string {
   let result = "";
   for (let index = 0; index < value.length; index += 1) {

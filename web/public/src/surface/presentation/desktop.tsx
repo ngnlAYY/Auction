@@ -9,7 +9,7 @@ import { For, Show } from "solid-js";
 import { catalogCategoryLabel } from "../catalog/presentation";
 import { catalogCategoryKeys, toggleCatalogCategory } from "../query";
 
-/** Solid 版分类标签是多选开关；Rust 版仍为单选。回调收到新的当前值。 */
+/** 分类标签是多选开关。回调收到新的当前值。 */
 export function CategoryFilter(props: {
   active: string;
   /** 各分类的数量角标；缺省时不显示（寄售目录没有按分类的统计）。 */

@@ -27,13 +27,13 @@ import {
 const REALTIME_PAGE_SIZE_MAX = 200;
 const REALTIME_MAX_OFFSET = 1_000_000;
 
-/** 实时事件页；对应 Rust 的 `RealtimeEventPage` 别名。 */
+/** 实时事件页。 */
 export type RealtimeEventPage = AdminRealtimeEventListResponse;
-/** 实时积压页；对应 Rust 的 `RealtimeLagPage` 别名。 */
+/** 实时积压页。 */
 export type RealtimeLagPage = AdminRealtimeLagListResponse;
-/** 实时失败页；对应 Rust 的 `RealtimeFailurePage` 别名。 */
+/** 实时失败页。 */
 export type RealtimeFailurePage = AdminRealtimeFailureListResponse;
-/** 单条实时失败；对应 Rust 的 `RealtimeFailure` 别名。 */
+/** 单条实时失败。 */
 export type RealtimeFailure = AdminRealtimeFailureResponse;
 
 export { prepareRealtimeReplay, replayRealtimeFailure } from "./replay";

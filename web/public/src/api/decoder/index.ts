@@ -217,7 +217,7 @@ export function rawNonemptyStr(value: string): boolean {
   return value.length > 0;
 }
 
-/** 可解析的时刻；wasm32 分支使用浏览器的 `Date.parse`。 */
+/** 可解析的时刻；浏览器使用 `Date.parse`。 */
 export function time(value: unknown): boolean {
   const text = string(value);
   return text !== null && parseStrictRfc3339(text) !== null;

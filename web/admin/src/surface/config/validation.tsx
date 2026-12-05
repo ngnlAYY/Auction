@@ -53,7 +53,7 @@ type FieldIssueKind =
 /** 校验摘要与控件共用的当前字段错误；由表单页面提供，控件只读取。 */
 export type FormIssues = Cell<readonly FieldIssue[]>;
 
-/** 字段错误上下文；缺少提供方是装配错误，读取方会像 Rust 版一样直接失败。 */
+/** 字段错误上下文；缺少提供方是装配错误，读取方直接失败。 */
 export const FormIssuesContext = createContext<FormIssues>();
 
 /** 把配置路径转成字段控件的 DOM id。 */
@@ -109,7 +109,7 @@ function parseI128(text: string): bigint | null {
   return value >= I128_MINIMUM && value <= I128_MAXIMUM ? value : null;
 }
 
-/** 校验整数输入；上下界自身无法解析时按 Rust 版忽略该边界。 */
+/** 校验整数输入；上下界自身无法解析时忽略该边界。 */
 export function numberIssue(input: string, minimum: string, maximum: string): NumberIssue | null {
   const value = parseI128(input);
   if (value === null) {

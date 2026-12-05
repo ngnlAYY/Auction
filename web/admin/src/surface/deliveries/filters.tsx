@@ -102,7 +102,7 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
     createdFrom: props.createdFrom,
     createdTo: props.createdTo,
   }));
-  // 对应 Rust 的首次取值：只取一次初值，后续由两段式 effect 同步已应用筛选。
+  // 只取一次初值，后续由两段式 effect 同步已应用筛选。
   const draft = createCell<DeliveryFiltersDraft>(untrack(applied));
   const fromError = createCell<LocalTimeError | null>(null);
   const toError = createCell<LocalTimeError | null>(null);

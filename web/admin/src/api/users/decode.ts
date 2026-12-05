@@ -276,7 +276,7 @@ export async function decodeUserMutation(
   wantKey: boolean,
   signal: AbortSignal,
 ): Promise<Result<AdminUserMutationResult, AdminWriteFailure>> {
-  // 回执正文已缓冲，但任务取消或宿主注销仍对应 Rust 被丢弃的 future。
+  // 回执正文已缓冲，但任务取消或宿主注销仍意味着本次调用被丢弃。
   if (signal.aborted || !adminSessionHostLive(host)) {
     return err(writeOutcomeUnknown("network_error"));
   }

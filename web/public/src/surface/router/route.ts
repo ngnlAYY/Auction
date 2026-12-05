@@ -34,7 +34,7 @@ export const PUBLIC_ROUTES: readonly RouteDefinition[] = [
   { name: "Compensation", pattern: "/compensation" },
   { name: "Forum", pattern: "/forum" },
   { name: "Status", pattern: "/status" },
-  // Solid 版专属：语言与主题的设置页，Rust 版没有对应路由。
+  // 语言与主题的设置页。
   { name: "Settings", pattern: "/settings" },
   { name: "ConsignmentCatalog", pattern: "/consignment" },
   { name: "ConsignmentDetail", pattern: "/consignment/listings/:listing_id" },

@@ -21,7 +21,7 @@ import { validLiveLot } from "./live-lot";
 import { validPreviewLot } from "./preview-equipment";
 
 /** 校验 lot 目录页的投影绑定、编号页、分类计数与逐行筛选一致性。
- * Solid 版请求可带逗号分隔的分类集合；Rust 版仍是单个分类。 */
+ * 请求可带逗号分隔的分类集合。 */
 export function validLotList(
   value: unknown,
   auctionId: string,

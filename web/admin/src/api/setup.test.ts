@@ -76,7 +76,7 @@ function signal(): AbortSignal {
   return new AbortController().signal;
 }
 
-describe("Admin 初始化接口（对应 Rust api/setup.rs）", () => {
+describe("Admin 初始化接口", () => {
   test("setup_database_confirmation_has_the_canonical_header_format", async () => {
     await withSetupRequests(async (fetch) => {
       const seen: { confirmation: string | null } = { confirmation: null };

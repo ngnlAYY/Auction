@@ -1,5 +1,5 @@
 // 价格历史筛选值的规范化、查询门槛与校验。
-// 世界是“筛选条件”面板里的一项，只有具体世界计入筛选数；Rust 版也把表单里的世界选择计入。
+// 世界是“筛选条件”面板里的一项，只有具体世界计入筛选数。
 
 import { structuralEquals } from "@auction/web-shared/reactive/equality";
 import { compareText } from "@auction/web-shared/text";
