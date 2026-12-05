@@ -170,7 +170,8 @@ build_tools_identity() (
 
 # tools 身份要 SHA-256 全部工具二进制（数百 MB），而一次发布进程内 build_env_fingerprint 会被
 # 调用多次（发布入口与 Web 入口各两次）。缓存字节身份，避免重复哈希；工具在进程中途被替换
-# 不属于正常发布场景。
+# 不属于正常发布场景。build_env_fingerprint 总在命令替换里被调用，子 shell 内的赋值传不回
+# 父 shell，所以缓存由 configure_build_tools 在主 shell 里填好。
 _build_env_tools_identity=''
 cached_build_tools_identity() {
 	if [[ -z $_build_env_tools_identity ]]; then
@@ -183,6 +184,7 @@ cached_build_tools_identity() {
 configure_build_tools() {
 	local tools_identity repository_identity name path tools_path='' uses_sccache=false
 	tools_identity=$(build_tools_identity) || return 1
+	_build_env_tools_identity=$tools_identity
 	# bun 只取这里放到 PATH 前部的固定版本。
 	for name in "${build_tool_names[@]}"; do
 		path=$(build_tool_path "$name") || return 1
