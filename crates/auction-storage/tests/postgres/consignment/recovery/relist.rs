@@ -75,7 +75,13 @@ async fn postgres_consignment_recovery_auto_relist_binds_the_worker_command_to_t
     )
     .await;
     // 反例：事件 actor 不是发出命令的 worker（借用卖家身份的事件）。
-    fails(pool, &auto_relist_sql("public_user"), "23514", None).await;
+    fails(
+        pool,
+        &auto_relist_sql("public_user"),
+        "23514",
+        Some("consignment_listing_version_event"),
+    )
+    .await;
     // 反例：命令与事件齐备，但没有 g+1 重列代与指针推进。
     fails(
         pool,

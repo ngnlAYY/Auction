@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use auction_storage::postgres_migrate_to;
 use sqlx::PgPool;
 
-use super::support::{fails, succeeds};
+use super::support::{fails_message, succeeds};
 use crate::support::TestDatabase;
 use crate::support::fixtures::{runtime_table_privileges, runtime_updatable_columns};
 
@@ -133,11 +133,11 @@ async fn assert_matrix(pool: &PgPool) {
                 .find(|(name, _)| name == table)
                 .is_some_and(|(_, columns)| columns.contains(&column.as_str()))
             {
-                fails(
+                fails_message(
                     pool,
                     &format!("UPDATE public.{table} SET {column}={column} WHERE false"),
                     "42501",
-                    None,
+                    table,
                 )
                 .await;
             }
@@ -182,12 +182,12 @@ async fn postgres_consignment_deposit_runtime_acl_matches_the_declared_matrix() 
 async fn postgres_consignment_deposit_runtime_acl_rejects_public_write_grants() {
     let database = TestDatabase::create().await.expect("克隆模板库");
     let owner = database.maintenance_store().await.expect("以维护账号连接");
-    fails(
+    fails_message(
         owner.postgres_pool(),
         "GRANT UPDATE ON public.consignment_season_windows TO PUBLIC;
          SELECT public.apply_auction_runtime_privileges();",
         "42501",
-        None,
+        "PUBLIC 对 public 对象具有写权限",
     )
     .await;
 }

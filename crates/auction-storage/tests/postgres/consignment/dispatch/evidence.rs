@@ -11,7 +11,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::super::contracts::fixture::OBLIGATION_2;
-use super::super::deposit::support::{fails, succeeds};
+use super::super::deposit::support::{fails_message, succeeds};
 use super::fixture::{Seeded, at};
 
 const AUCTION_MID: &str = "9100";
@@ -135,12 +135,18 @@ async fn postgres_consignment_dispatch_evidence_is_append_only_and_conflicts_on_
     assert_eq!(stored, vec![1; 32]);
     // 运行账号对证据只有 SELECT / INSERT：不能改、不能删。
     let runtime_pool = seeded.runtime.postgres_pool();
-    fails(
+    fails_message(
         runtime_pool,
         "UPDATE public.consignment_dispatch_evidence SET digest = digest;",
         "42501",
-        None,
+        "consignment_dispatch_evidence",
     )
     .await;
-    fails(runtime_pool, "DELETE FROM public.consignment_dispatch_evidence;", "42501", None).await;
+    fails_message(
+        runtime_pool,
+        "DELETE FROM public.consignment_dispatch_evidence;",
+        "42501",
+        "consignment_dispatch_evidence",
+    )
+    .await;
 }

@@ -5,7 +5,7 @@
 use auction_storage::apply_runtime_privileges;
 use sqlx::PgPool;
 
-use super::super::deposit::support::{fails, succeeds};
+use super::super::deposit::support::{fails, fails_message, succeeds};
 use super::{PROOF, T0, WORK, command_ids, loss_chain_sql, seed_notice};
 use crate::support::TestDatabase;
 use crate::support::fixtures::{runtime_table_privileges, runtime_updatable_columns};
@@ -85,7 +85,7 @@ async fn postgres_consignment_recovery_tables_runtime_acl_is_select_insert_only(
         for sql in
             [format!("DELETE FROM public.{table} WHERE false"), format!("TRUNCATE public.{table}")]
         {
-            fails(pool, &sql, "42501", None).await;
+            fails_message(pool, &sql, "42501", table).await;
         }
     }
     for table in FACT_TABLES {
@@ -97,19 +97,19 @@ async fn postgres_consignment_recovery_tables_runtime_acl_is_select_insert_only(
         .fetch_one(pool)
         .await
         .expect("读取首列");
-        fails(
+        fails_message(
             pool,
             &format!("UPDATE public.{table} SET {first} = {first} WHERE false"),
             "42501",
-            None,
+            table,
         )
         .await;
     }
-    fails(
+    fails_message(
         pool,
         &format!("UPDATE public.{OUTBOX} SET frozen_identity = frozen_identity WHERE false"),
         "42501",
-        None,
+        OUTBOX,
     )
     .await;
 }
@@ -124,22 +124,27 @@ async fn postgres_consignment_recovery_facts_reject_mutation_even_for_the_owner(
     succeeds(pool, &loss_chain_sql(&commands)).await;
 
     // 反例：维护账号也改不了、删不了已写下的事实；追加式不依赖权限层。
-    fails(
+    fails_message(
         pool,
         &format!("UPDATE public.consignment_loss_proofs SET recorded_at = '{T0}' WHERE proof_id = '{PROOF}'"),
         "55000",
-        None,
+        "寄售历史事实只允许追加",
     )
     .await;
-    fails(
+    fails_message(
         pool,
         &format!("DELETE FROM public.consignment_loss_proofs WHERE proof_id = '{PROOF}'"),
         "55000",
-        None,
+        "寄售历史事实只允许追加",
     )
     .await;
-    fails(pool, &format!("DELETE FROM public.{OUTBOX} WHERE work_id = '{WORK}'"), "55000", None)
-        .await;
+    fails_message(
+        pool,
+        &format!("DELETE FROM public.{OUTBOX} WHERE work_id = '{WORK}'"),
+        "55000",
+        "寄售历史事实只允许追加",
+    )
+    .await;
     // 结构：全部事实表都挂了拒 UPDATE/DELETE 与拒 TRUNCATE 两个触发器。
     let missing: Vec<String> = sqlx::query_scalar(
         "SELECT table_name FROM unnest($1::text[]) AS table_name

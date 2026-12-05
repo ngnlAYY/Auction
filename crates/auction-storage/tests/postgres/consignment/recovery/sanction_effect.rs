@@ -4,7 +4,7 @@
 
 use uuid::Uuid;
 
-use super::super::deposit::support::{USER_2, fails, succeeds};
+use super::super::deposit::support::{USER_2, fails, fails_message, succeeds};
 use super::super::refusal::fixture::seed_pending_sanction;
 use crate::support::TestDatabase;
 
@@ -103,14 +103,14 @@ async fn postgres_consignment_recovery_sanction_effect_follows_projections_and_a
     )
     .await;
     // 效果不可改写（追加式）。
-    fails(
+    fails_message(
         pool,
         &format!(
             "UPDATE public.consignment_sanction_effects SET state = 'cycle_closed'
              WHERE sanction_id = '{sanction}';"
         ),
         "55000",
-        None,
+        "寄售历史事实只允许追加",
     )
     .await;
 }

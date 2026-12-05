@@ -43,6 +43,6 @@ async fn postgres_recall_edge_needs_a_sale_closure_and_an_original_in_custody() 
     let at = database_time(&closed.owner).await;
     succeeds(&closed.owner, &recall_sql(&at)).await;
     assert_eq!(closed.position().await, ("in_custody".to_owned(), Some(1), 4));
-    // 反例：已在库的 position 不能再次回库。
-    fails(&closed.owner, &recall_sql(&at), "23505", None).await;
+    // 反例：已在库的 position 不能再次回库；同一回库语句重放先撞上代管事件主键。
+    fails(&closed.owner, &recall_sql(&at), "23505", Some("c4_custody_event_pk")).await;
 }

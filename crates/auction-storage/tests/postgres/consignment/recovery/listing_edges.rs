@@ -45,7 +45,7 @@ async fn postgres_consignment_recovery_relist_edge_needs_same_transaction_comman
             V6_AT,
         ) + &listing_update("available", None, 6, V6_AT)),
         "23514",
-        None,
+        Some("consignment_listing_version_event"),
     )
     .await;
     // 反例：重列命令的回执版本与挂单新版本不符。
@@ -158,7 +158,7 @@ async fn postgres_consignment_recovery_withdrawal_accepted_event_binds_the_withd
         &withdraw_sql_at("available", 6, "public_user")
             .replace("\"listing_version\":6", "\"listing_version\":9"),
         "23514",
-        None,
+        Some("consignment_command_version_event"),
     )
     .await;
     // 反例：没有同事务的 Withdrawal 合同（只有命令、事件与挂单版本）。
@@ -234,7 +234,7 @@ async fn postgres_consignment_recovery_relist_edge_rejects_a_relist_from_an_earl
             V7_AT,
         ) + &listing_update("available", None, 8, V7_AT)),
         "23514",
-        None,
+        Some("consignment_listing_version_event"),
     )
     .await;
 }

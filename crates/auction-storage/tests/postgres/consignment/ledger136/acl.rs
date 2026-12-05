@@ -3,7 +3,7 @@
 use auction_storage::apply_runtime_privileges;
 use sqlx::PgPool;
 
-use super::super::deposit::support::{fails, succeeds};
+use super::super::deposit::support::{fails_message, succeeds};
 use crate::support::TestDatabase;
 use crate::support::fixtures::{runtime_table_privileges, runtime_updatable_columns};
 
@@ -85,13 +85,23 @@ async fn postgres_consignment_ledger136_runtime_acl_is_append_only_plus_projecti
             format!("DELETE FROM public.{table} WHERE false"),
             format!("TRUNCATE public.{table}"),
         ] {
-            fails(pool, &sql, "42501", None).await;
+            fails_message(pool, &sql, "42501", table).await;
         }
     }
-    fails(pool, "UPDATE public.consignment_sanctions SET threshold = 3 WHERE false", "42501", None)
-        .await;
-    fails(pool, "DELETE FROM public.consignment_cash_return_blocks WHERE false", "42501", None)
-        .await;
+    fails_message(
+        pool,
+        "UPDATE public.consignment_sanctions SET threshold = 3 WHERE false",
+        "42501",
+        "consignment_sanctions",
+    )
+    .await;
+    fails_message(
+        pool,
+        "DELETE FROM public.consignment_cash_return_blocks WHERE false",
+        "42501",
+        "consignment_cash_return_blocks",
+    )
+    .await;
 }
 
 #[tokio::test]

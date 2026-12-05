@@ -279,7 +279,7 @@ async fn postgres_consignment_recovery_sale_pending_hold_needs_the_disposition_a
     // 事件边闭集先于挂单守卫拒绝：sale_pending 的 hold_set 原因只能是 unpaid_recovered。
     fails(pool, &other_reason.sql(), "23514", Some("consignment_event_edge")).await;
     let admin = HoldBatch { event_actor: "admin", ..HoldBatch::complete() };
-    fails(pool, &admin.sql(), "23514", None).await;
+    fails(pool, &admin.sql(), "23514", Some("consignment_event_edge")).await;
     assert_eq!(
         count(
             pool,

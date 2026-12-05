@@ -63,7 +63,8 @@ pub async fn succeeds(pool: &PgPool, sql: &str) {
     }
 }
 
-pub async fn fails(pool: &PgPool, sql: &str, state: &str, constraint: Option<&str>) {
+/// 语句必须以给定 SQLSTATE（及约束名）失败；返回服务端消息，供没有约束名的拒绝继续核对。
+pub async fn fails(pool: &PgPool, sql: &str, state: &str, constraint: Option<&str>) -> String {
     let error = match execute(pool, sql).await {
         Ok(()) => panic!("语句应失败但已提交：{sql}"),
         Err(error) => error,
@@ -78,6 +79,14 @@ pub async fn fails(pool: &PgPool, sql: &str, state: &str, constraint: Option<&st
     if let Some(constraint) = constraint {
         assert_eq!(db_error.constraint(), Some(constraint), "SQL：{sql}");
     }
+    db_error.message().to_owned()
+}
+
+/// 没有约束名的拒绝（权限层、只追加触发器）另核对消息片段：自定义 RAISE 取原文，PG 原生消息
+/// 随 `lc_messages` 翻译，只取其中原样出现的对象名。
+pub async fn fails_message(pool: &PgPool, sql: &str, state: &str, fragment: &str) {
+    let message = fails(pool, sql, state, None).await;
+    assert!(message.contains(fragment), "SQL：{sql}；消息 {message} 应含 {fragment}");
 }
 
 pub async fn check(pool: &PgPool, sql: &str, constraint: &str) {

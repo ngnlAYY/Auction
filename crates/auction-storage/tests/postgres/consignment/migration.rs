@@ -56,13 +56,21 @@ async fn succeeds(pool: &PgPool, sql: &str) {
     }
 }
 
-async fn fails(pool: &PgPool, sql: &str, state: &str, constraint: Option<&str>) {
+/// 语句必须以给定 SQLSTATE（及约束名）失败；返回服务端消息，供没有约束名的拒绝继续核对。
+async fn fails(pool: &PgPool, sql: &str, state: &str, constraint: Option<&str>) -> String {
     let error = execute(pool, sql).await.expect_err("语句或提交应失败");
     let db_error = error.as_database_error().expect("期望服务端 SQLSTATE");
     assert_eq!(db_error.code().as_deref(), Some(state), "约束 {:?}", db_error.constraint());
     if let Some(constraint) = constraint {
         assert_eq!(db_error.constraint(), Some(constraint));
     }
+    db_error.message().to_owned()
+}
+
+/// 没有约束名的拒绝另核对消息片段；PG 原生消息随 `lc_messages` 翻译，只取其中原样出现的对象名。
+async fn fails_message(pool: &PgPool, sql: &str, state: &str, fragment: &str) {
+    let message = fails(pool, sql, state, None).await;
+    assert!(message.contains(fragment), "SQL：{sql}；消息 {message} 应含 {fragment}");
 }
 
 async fn check(pool: &PgPool, sql: &str, constraint: &str) {
@@ -948,7 +956,7 @@ async fn assert_table_permissions(pool: &PgPool) {
             format!("DELETE FROM public.{table} WHERE false"),
             format!("TRUNCATE public.{table} CASCADE"),
         ] {
-            fails(pool, &statement, "42501", None).await;
+            fails_message(pool, &statement, "42501", table).await;
         }
         for column in updatable {
             succeeds(pool, &format!("UPDATE public.{table} SET {column}={column} WHERE false"))
@@ -956,10 +964,22 @@ async fn assert_table_permissions(pool: &PgPool) {
         }
     }
     assert_consignment_acl_grantees(pool).await;
-    fails(pool, "INSERT INTO public.consignment_lookup_control DEFAULT VALUES", "42501", None)
-        .await;
+    fails_message(
+        pool,
+        "INSERT INTO public.consignment_lookup_control DEFAULT VALUES",
+        "42501",
+        "consignment_lookup_control",
+    )
+    .await;
+    // 拒绝建表的权限消息只含 schema 名 public，区分不了来源，只核对 SQLSTATE。
     fails(pool, "CREATE TABLE public.consignment_runtime_probe (id int)", "42501", None).await;
-    fails(pool, "SELECT public.apply_auction_runtime_privileges()", "42501", None).await;
+    fails_message(
+        pool,
+        "SELECT public.apply_auction_runtime_privileges()",
+        "42501",
+        "apply_auction_runtime_privileges",
+    )
+    .await;
 }
 
 /// 寄售对象只允许 owner 与运行账号持有授权；授权入口只允许 owner 执行。
@@ -1219,12 +1239,12 @@ async fn postgres_consignment_runtime_acl_rebuild_rejects_public_write_grants() 
     let database = TestDatabase::create().await.expect("克隆模板库");
     let owner = database.maintenance_store().await.expect("以维护账号连接");
     let pool = owner.postgres_pool();
-    fails(
+    fails_message(
         pool,
         "GRANT UPDATE ON public.consignment_lookup_control TO PUBLIC;
          SELECT public.apply_auction_runtime_privileges();",
         "42501",
-        None,
+        "PUBLIC 对 public 对象具有写权限",
     )
     .await;
     succeeds(pool, "SELECT public.apply_auction_runtime_privileges()").await;
@@ -1281,7 +1301,8 @@ async fn postgres_consignment_history_rejects_owner_update_delete_and_truncate()
             format!("DELETE FROM public.{table}"),
             format!("TRUNCATE public.{table} CASCADE"),
         ] {
-            fails(owner.postgres_pool(), &statement, "55000", None).await;
+            fails_message(owner.postgres_pool(), &statement, "55000", "寄售历史事实只允许追加")
+                .await;
         }
     }
 }
@@ -1874,14 +1895,20 @@ async fn postgres_consignment_blacklist_baseline_requires_exact_count_and_is_fro
         ],
     )
     .await;
-    fails(pool, &exact.replace(&format!("ARRAY['{LOT_1}'::uuid]"), "NULL"), "23502", None).await;
+    fails_message(
+        pool,
+        &exact.replace(&format!("ARRAY['{LOT_1}'::uuid]"), "NULL"),
+        "23502",
+        "blacklist_baseline_ids",
+    )
+    .await;
     succeeds(pool, &exact).await;
     let update = format!(
         "UPDATE public.consignment_listings SET price=102,state_version=2,updated_at='{LATER}',
          blacklist_baseline_ids=ARRAY['{LOT_2}'::uuid] WHERE id='{LISTING_1}';"
     );
     check(owner.postgres_pool(), &update, "consignment_listing_transition").await;
-    fails(pool, &update, "42501", None).await;
+    fails_message(pool, &update, "42501", "consignment_listings").await;
 }
 
 #[tokio::test]

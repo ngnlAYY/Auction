@@ -1,7 +1,7 @@
 //! 来源恰一、Sale 金额守恒、Withdrawal 不带钱与来源列不可改写（不变量 6、8）。
 
 use super::super::deposit::support::{
-    ASSET, DECIDE, REGISTER, USER_2, check, execute, fails, succeeds,
+    ASSET, DECIDE, REGISTER, USER_2, check, execute, fails, fails_message, succeeds,
 };
 use super::fixture::{CONTRACT, Graph, OBLIGATION_1, seed_main_custody};
 use crate::support::TestDatabase;
@@ -170,11 +170,11 @@ async fn postgres_consignment_obligation_origin_columns_are_immutable() {
     .await
     .expect("非来源列应可更新");
     // 合同事实本身只追加。
-    fails(
+    fails_message(
         pool,
         &format!("UPDATE public.consignment_contracts SET frozen_seller_identity = 'X' WHERE contract_id = '{CONTRACT}';"),
         "55000",
-        None,
+        "寄售历史事实只允许追加",
     )
     .await;
 }

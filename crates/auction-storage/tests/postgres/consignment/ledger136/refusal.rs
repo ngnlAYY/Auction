@@ -140,5 +140,5 @@ async fn postgres_consignment_ledger136_sanction_commits_whole_and_blocks_new_pu
         ),
     )
     .await;
-    fails(pool, &sale_probe(), "23503", None).await;
+    fails(pool, &sale_probe(), "23503", Some("c5_sale_contract_fk")).await;
 }

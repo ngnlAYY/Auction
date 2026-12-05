@@ -47,8 +47,8 @@ async fn postgres_consignment_ledger136_withdraw_receipt_must_carry_listing_vers
     // 反例：回执的 listing_version 与挂单新版本不符。回执形状校验只认版本格式，
     // 与挂单版本的比对只由同事务事件核对完成（旧优先级下 withdraw 分支会跳过它）。
     check(pool, &withdraw_sql(Some(99)), "consignment_listing_version_event").await;
-    // 反例：回执缺 listing_version，被回执形状校验拒绝，仍不得提交。
-    fails(pool, &withdraw_sql(None), "23514", None).await;
+    // 反例：回执缺 listing_version，仍不得提交；实际先由同事务挂单版本核对拒绝。
+    fails(pool, &withdraw_sql(None), "23514", Some("consignment_listing_version_event")).await;
     // 正例：回执核对 listing_id、listing_version、state 与 disposition 后提交。
     succeeds(pool, &withdraw_sql(Some(3))).await;
 }

@@ -3,7 +3,7 @@
 use auction_storage::apply_runtime_privileges;
 use sqlx::PgPool;
 
-use super::super::deposit::support::{fails, succeeds};
+use super::super::deposit::support::{fails_message, succeeds};
 use crate::support::TestDatabase;
 use crate::support::fixtures::{runtime_table_privileges, runtime_updatable_columns};
 
@@ -35,7 +35,7 @@ async fn postgres_consignment_contract_tables_runtime_acl_is_select_insert_only(
             format!("DELETE FROM public.{table} WHERE false"),
             format!("TRUNCATE public.{table}"),
         ] {
-            fails(pool, &sql, "42501", None).await;
+            fails_message(pool, &sql, "42501", table).await;
         }
     }
 }

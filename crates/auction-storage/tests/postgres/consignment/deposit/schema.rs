@@ -4,9 +4,10 @@ use super::support::{
     ACCEPTED, DECIDE, DECISION, END, ISSUED, ITEM, LATER, LISTING, OBSERVATION, POSITION, PROOF,
     PROOF_COMMAND, RESERVATION, SESSION, START, USER_1, WORK, accept_listing_as,
     attempt_start_proof_and_custody, check, controls_notice_and_handoff, decide_command,
-    decide_command_as, delivery_and_work, execute, fails, initial_and_final, item_position_claim,
-    listing_awaiting_deposit, mail_session, observation_and_asset, quarantine_release_fixture,
-    reservation_issued, seed_accepted, seed_settlement_recovery_handoff, succeeds, users_and_key,
+    decide_command_as, delivery_and_work, execute, fails, fails_message, initial_and_final,
+    item_position_claim, listing_awaiting_deposit, mail_session, observation_and_asset,
+    quarantine_release_fixture, reservation_issued, seed_accepted,
+    seed_settlement_recovery_handoff, succeeds, users_and_key,
 };
 use crate::support::TestDatabase;
 
@@ -965,34 +966,45 @@ async fn postgres_consignment_deposit_facts_reject_mutation_and_projection_updat
             "{table} 的 TRUNCATE 应被拒绝"
         );
     }
-    fails(
+    fails_message(
         owner.postgres_pool(),
         "UPDATE public.consignment_deposit_items SET ordinal=ordinal",
         "55000",
-        None,
+        "寄售历史事实只允许追加",
     )
     .await;
-    fails(owner.postgres_pool(), "DELETE FROM public.mail_final_dispositions", "55000", None).await;
+    fails_message(
+        owner.postgres_pool(),
+        "DELETE FROM public.mail_final_dispositions",
+        "55000",
+        "寄售历史事实只允许追加",
+    )
+    .await;
 
     succeeds(pool, "UPDATE public.consignment_custody_positions SET state=state WHERE false").await;
-    fails(
+    fails_message(
         pool,
         "UPDATE public.consignment_custody_positions SET item_id=item_id WHERE false",
         "42501",
-        None,
+        "consignment_custody_positions",
     )
     .await;
     succeeds(pool, "UPDATE public.consignment_deposit_reservations SET state=state WHERE false")
         .await;
-    fails(
+    fails_message(
         pool,
         "UPDATE public.consignment_deposit_reservations SET token_digest=token_digest WHERE false",
         "42501",
-        None,
+        "consignment_deposit_reservations",
     )
     .await;
-    fails(pool, "UPDATE public.mail_final_dispositions SET kind=kind WHERE false", "42501", None)
-        .await;
+    fails_message(
+        pool,
+        "UPDATE public.mail_final_dispositions SET kind=kind WHERE false",
+        "42501",
+        "mail_final_dispositions",
+    )
+    .await;
 }
 
 #[tokio::test]
