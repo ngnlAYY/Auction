@@ -51,8 +51,8 @@ impl Default for HttpBoundary {
             request_timeout: Duration::from_secs(15),
             trusted_proxy_cidrs: Arc::default(),
             trusted_unix_proxy: false,
-            // 未显式选择时保持现有 Dioxus 页面的行为；装配根应经路由入口显式传入策略。
-            web_script_policy: WebScriptPolicy::Dioxus,
+            // 未显式选择时取最严的 Solid 策略（失败关闭）；页面路由经 `with_web_script_policy` 覆盖。
+            web_script_policy: WebScriptPolicy::Solid,
             build_report: BuildReport::process(),
             metrics: HttpRecorder::default(),
             runtime_switches: None,

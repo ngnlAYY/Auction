@@ -387,7 +387,7 @@ async fn delist_wrong_receipt_target_or_version_is_unknown() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn delist_timeout_reports_unknown_and_does_not_resubmit() {
     let mut fixture = Fixture::new(false);
     let port = Arc::new(CommandPort { pending: true, ..Default::default() });
@@ -401,7 +401,7 @@ async fn delist_timeout_reports_unknown_and_does_not_resubmit() {
     assert_eq!(port.calls.lock().unwrap().len(), 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn delist_shorter_http_boundary_returns_standard_504_no_store() {
     let mut fixture = Fixture::new(false);
     let port = Arc::new(CommandPort { pending: true, ..Default::default() });

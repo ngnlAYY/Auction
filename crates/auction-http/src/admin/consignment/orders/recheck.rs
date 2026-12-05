@@ -19,7 +19,8 @@ use axum::response::Response;
 
 use super::super::boundary::{accepted, deposit_error as error};
 use super::super::input::deposit_write;
-use super::{AdminOrderWriteState, contract_target, outcome_unknown, positive};
+use super::{AdminOrderWriteState, contract_target, positive};
+use crate::errors::consignment::outcome_unknown;
 use crate::middleware::boundary::request_id;
 use crate::session::authenticated_admin_mutation;
 

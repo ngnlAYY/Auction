@@ -3,12 +3,10 @@
 //! 缺省响应是已发布页面能按闭集解码的投影；结算退件 Take 投递与本版本新增的处置种类只在
 //! 扩展投影包含，规则见 `projection` 模块。实见附件只随 `include=sent_proof` 输出。
 
-use std::net::SocketAddr;
-
 use auction_contracts::{AdminDeliveryDetailWithActionsResponse, ApiResponse};
 use axum::{
     Json,
-    extract::{ConnectInfo, Path, State},
+    extract::{Path, State},
     http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
 };
@@ -19,20 +17,16 @@ use super::projection::DeliveryProjection;
 use super::{feature_unavailable, map_delivery_error, map_detail};
 use crate::errors::{api_error, invalid_query};
 use crate::query::parse_query;
-use crate::session::{admin_session_guard, authenticated_admin_session, no_store_headers};
+use crate::session::{authenticated_admin_session, no_store_headers};
 use crate::state::AdminApiState;
 
 /// 读取单条 delivery 的完整证据详情；不返回 payload、正文或凭据秘密。
 pub(crate) async fn detail(
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     Path(delivery_id): Path<String>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
     if let Err(response) = authenticated_admin_session(&state, &headers).await {
         return *response;
     }

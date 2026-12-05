@@ -28,7 +28,7 @@ pub(crate) async fn login_admin_session(
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, true, true) {
+    if let Some(response) = admin_session_guard(&state, &headers, address, true) {
         return response;
     }
     let Some(session) = state.session() else {
@@ -94,13 +94,9 @@ pub(crate) async fn login_admin_session(
 
 pub(crate) async fn current_admin_session(
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
     let (raw_csrf, identity) = match authenticated_admin_session(&state, &headers).await {
         Ok(result) => result,
         Err(response) => return *response,

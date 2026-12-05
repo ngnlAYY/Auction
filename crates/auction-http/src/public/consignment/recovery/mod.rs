@@ -30,6 +30,7 @@ use super::ConsignmentState;
 use super::input;
 use super::mapping;
 use super::response::{self, RouteResult};
+use crate::errors::consignment::{invalid_listing, outcome_unknown, unavailable};
 use crate::middleware::method_strict;
 use crate::middleware::{boundary, response_cache};
 use crate::query::parse_public_uuid;
@@ -81,8 +82,8 @@ async fn relist<S: RecoveryState>(
     let wire: RelistListingV2 = input::decode_write(&parts.headers, body).await?;
     let capabilities = state.recovery();
     let expected_version =
-        ListingVersion::new(u64::try_from(wire.expected_version.get()).map_err(invalid_request)?)
-            .map_err(invalid_request)?;
+        ListingVersion::new(u64::try_from(wire.expected_version.get()).map_err(invalid_listing)?)
+            .map_err(invalid_listing)?;
     let seller = UserId::from_uuid(identity.user_id);
     let command_id = CommandId::from_uuid(wire.command_id);
     let request_id = boundary::request_id(&parts.headers);
@@ -162,7 +163,7 @@ async fn loss_case<S: RecoveryState>(
     let record = reader
         .seller_loss_case(UserId::from_uuid(identity.user_id), position_id)
         .await
-        .map_err(read_failure)?
+        .map_err(unavailable)?
         .ok_or(ConsignmentError::Business(ListingBusinessRejection::ListingNotFound))?;
     if record.position_id != position_id {
         return Err(ConsignmentError::Unavailable.into());
@@ -183,16 +184,4 @@ fn loss_dto(record: SellerLossCaseRecord) -> SellerLossCaseV2 {
         recorded_at: record.recorded_at,
         receipt_id: record.receipt_id,
     }
-}
-
-fn invalid_request<T>(_error: T) -> ConsignmentError {
-    ConsignmentError::InvalidListingRequest
-}
-
-fn outcome_unknown<T>(_error: T) -> ConsignmentError {
-    ConsignmentError::OutcomeUnknown
-}
-
-fn read_failure<T>(_error: T) -> ConsignmentError {
-    ConsignmentError::Unavailable
 }

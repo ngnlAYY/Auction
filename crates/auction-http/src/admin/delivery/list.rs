@@ -3,14 +3,12 @@
 //! 缺省列表是已发布页面能按闭集解码的投影，不列出结算退件 Take 投递；`include=settlement_returns`
 //! 才列出，规则见 `projection` 模块。
 
-use std::net::SocketAddr;
-
 use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError, SafeErrorKind};
 use auction_application::delivery::DeliveryAdminListRequest;
 use auction_contracts::{AdminDeliveryListResponse, AdminDeliveryPaginationResponse, ApiResponse};
 use axum::{
     Json,
-    extract::{ConnectInfo, State},
+    extract::State,
     http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
 };
@@ -23,9 +21,7 @@ use super::{
 use crate::diagnostics;
 use crate::errors::query_rejection;
 use crate::query::{page_offset, parse_positive_i64, parse_query};
-use crate::session::{
-    admin_session_guard, authenticated_admin_session, internal_error, no_store_headers,
-};
+use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
 use crate::state::AdminApiState;
 
 const DEFAULT_PAGE_SIZE: i64 = 50;
@@ -102,13 +98,9 @@ fn list_request(uri: &Uri) -> Result<(i64, DeliveryAdminListRequest), Box<Respon
 /// 读取 delivery Admin 列表。
 pub(crate) async fn list(
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
     if let Err(response) = authenticated_admin_session(&state, &headers).await {
         return *response;
     }

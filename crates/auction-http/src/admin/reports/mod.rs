@@ -3,13 +3,11 @@
 mod recovery;
 mod settlement;
 
-use std::net::SocketAddr;
-
 use auction_application::core::ApplicationError;
 use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError, SafeErrorKind};
 use auction_contracts::ApiResponse;
 use axum::Json;
-use axum::extract::{ConnectInfo, Path, State};
+use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 
@@ -19,9 +17,7 @@ use crate::errors::{
     not_found_error,
 };
 use crate::query::{parse_canonical_uuid, parse_query};
-use crate::session::{
-    admin_session_guard, authenticated_admin_session, internal_error, no_store_headers,
-};
+use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
 use crate::state::AdminApiState;
 use recovery::{map_recovery_report, valid_recovery_report};
 use settlement::{map_settlement_report, valid_settlement_report};
@@ -29,14 +25,10 @@ use settlement::{map_settlement_report, valid_settlement_report};
 /// 读取 PostgreSQL 权威结算报告。
 pub(crate) async fn admin_settlement_report(
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     Path(auction_id): Path<String>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
     if let Err(response) = authenticated_admin_session(&state, &headers).await {
         return *response;
     }
@@ -96,14 +88,10 @@ pub(crate) async fn admin_settlement_report(
 /// 读取 recovery 安全投影；内部 claim/lease 字段永不进入 HTTP。
 pub(crate) async fn admin_recovery_report(
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     Path(auction_id): Path<String>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
     if let Err(response) = authenticated_admin_session(&state, &headers).await {
         return *response;
     }

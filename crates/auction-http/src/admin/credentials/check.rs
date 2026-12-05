@@ -15,7 +15,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
-use super::{feature_unavailable, invalid_json, invalid_request, map_error, mutation_boundary};
+use super::{feature_unavailable, invalid_request, map_error, mutation_boundary};
+use crate::errors::invalid_json;
 use crate::mapping::timestamp;
 use crate::query::parse_canonical_uuid;
 use crate::session::{authenticated_admin_mutation, no_store_headers};

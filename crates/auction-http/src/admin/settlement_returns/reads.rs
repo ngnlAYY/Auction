@@ -1,11 +1,9 @@
 //! 结算退件列表与详情的只读处理器；响应都是安全投影并带 `no-store`。
 
-use std::net::SocketAddr;
-
 use auction_contracts::ApiResponse;
 use axum::{
     Json,
-    extract::{ConnectInfo, Path, State},
+    extract::{Path, State},
     http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
 };
@@ -14,21 +12,15 @@ use super::boundary::{feature_unavailable, map_settlement_return_error, parse_re
 use super::filters::{ListQuery, list_query};
 use super::mapping::{map_detail, map_page};
 use crate::errors::query_rejection;
-use crate::session::{
-    admin_session_guard, authenticated_admin_session, internal_error, no_store_headers,
-};
+use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
 use crate::state::AdminApiState;
 
 /// 读取一页结算退件案件；隔离记录与未知义务也会列出。
 pub(crate) async fn list(
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
     if let Err(response) = authenticated_admin_session(&state, &headers).await {
         return *response;
     }
@@ -53,14 +45,10 @@ pub(crate) async fn list(
 /// 读取单个案件详情：事件、派发链、Take、代管、资产位置、允许动作与阻断原因。
 pub(crate) async fn detail(
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     Path(return_id): Path<String>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
     if let Err(response) = authenticated_admin_session(&state, &headers).await {
         return *response;
     }

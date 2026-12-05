@@ -29,7 +29,6 @@ pub(crate) fn session_guard(
     state: &PublicApiState,
     headers: &HeaderMap,
     address: SocketAddr,
-    check_origin: bool,
     login: bool,
 ) -> Option<Response> {
     let retry_after = if login {
@@ -47,7 +46,7 @@ pub(crate) fn session_guard(
         }
         return Some(rate_limited_response(retry_after));
     }
-    if check_origin && !state.security().allows_origin(headers) {
+    if !state.security().allows_origin(headers) {
         return Some(
             api_error(StatusCode::FORBIDDEN, "origin_forbidden", "请求来源不受信任")
                 .into_response(),
@@ -81,15 +80,12 @@ pub(crate) fn admin_session_guard(
     state: &AdminApiState,
     headers: &HeaderMap,
     address: SocketAddr,
-    check_origin: bool,
     login: bool,
 ) -> Option<Response> {
     let retry_after = if login {
         state.security().allow_login(address.ip())
-    } else if check_origin {
-        state.security().allow_mutation(address.ip())
     } else {
-        None
+        state.security().allow_mutation(address.ip())
     };
     if let Some(retry_after) = retry_after {
         if let Some(metrics) = state.metrics() {
@@ -101,7 +97,7 @@ pub(crate) fn admin_session_guard(
         }
         return Some(rate_limited_response(retry_after));
     }
-    if check_origin && !state.security().allows_origin(headers) {
+    if !state.security().allows_origin(headers) {
         return Some(
             api_error(StatusCode::FORBIDDEN, "origin_forbidden", "请求来源不受信任")
                 .into_response(),
@@ -180,7 +176,7 @@ pub(crate) async fn authenticated_admin_mutation(
     headers: &HeaderMap,
     address: SocketAddr,
 ) -> Result<(String, AdminSessionIdentity), Box<Response>> {
-    if let Some(response) = admin_session_guard(state, headers, address, true, false) {
+    if let Some(response) = admin_session_guard(state, headers, address, false) {
         return Err(Box::new(response));
     }
     let Some(raw_csrf) = read_admin_cookie(headers, ADMIN_CSRF_COOKIE) else {
@@ -200,8 +196,18 @@ pub(crate) async fn authenticated_public_identity(
     state: &PublicApiState,
     headers: &HeaderMap,
 ) -> Result<PublicSessionIdentity, Box<Response>> {
+    public_cookie_identity(state, headers, "public_session", session_unavailable).await
+}
+
+/// 按当前 Cookie 读取会话身份；认证失败为 401，依赖失败按调用方给出的外壳返回并记录安全诊断。
+async fn public_cookie_identity(
+    state: &PublicApiState,
+    headers: &HeaderMap,
+    component: &'static str,
+    unavailable: fn() -> Response,
+) -> Result<PublicSessionIdentity, Box<Response>> {
     let Some(session) = state.session() else {
-        return Err(Box::new(session_unavailable()));
+        return Err(Box::new(unavailable()));
     };
     let Some(raw_token) = read_public_session_cookie(headers) else {
         return Err(Box::new(authentication_error()));
@@ -211,12 +217,12 @@ pub(crate) async fn authenticated_public_identity(
         Err(error) if is_unauthenticated(&error) => Err(Box::new(authentication_error())),
         Err(diagnostic_cause) => {
             diagnostics::warn(
-                "public_session",
+                component,
                 "authenticate_identity",
                 DiagnosticError::diagnostic_kind(&diagnostic_cause),
                 DiagnosticContext::default(),
             );
-            Err(Box::new(session_unavailable()))
+            Err(Box::new(unavailable()))
         }
     }
 }
@@ -236,28 +242,11 @@ pub(crate) async fn authenticated_public_competition_identity(
     state: &PublicApiState,
     headers: &HeaderMap,
 ) -> Result<PublicSessionIdentity, Box<Response>> {
-    let Some(session) = state.session() else {
-        return Err(Box::new(competition_unavailable()));
-    };
-    let Some(raw_token) = read_public_session_cookie(headers) else {
-        return Err(Box::new(authentication_error()));
-    };
-    match session.current(raw_token, Timestamp::now()).await {
-        Ok(identity) => {
-            check_public_expected_user(headers, identity.user_id)?;
-            Ok(identity)
-        }
-        Err(error) if is_unauthenticated(&error) => Err(Box::new(authentication_error())),
-        Err(diagnostic_cause) => {
-            diagnostics::warn(
-                "public_competition",
-                "authenticate_identity",
-                DiagnosticError::diagnostic_kind(&diagnostic_cause),
-                DiagnosticContext::default(),
-            );
-            Err(Box::new(competition_unavailable()))
-        }
-    }
+    let identity =
+        public_cookie_identity(state, headers, "public_competition", competition_unavailable)
+            .await?;
+    check_public_expected_user(headers, identity.user_id)?;
+    Ok(identity)
 }
 
 /// 可选身份前置条件与当前 Cookie 核对，防止旧页面读取或操作切换后的账号。

@@ -13,6 +13,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, Uri};
 use tokio::time::timeout;
 
+use crate::errors::consignment::unavailable;
 use crate::public::consignment::input;
 use crate::public::consignment::mapping;
 use crate::public::consignment::response::{RouteResult, loaded};
@@ -82,7 +83,7 @@ pub(super) async fn list_public<S: ConsignmentState>(
     }
     let reader = capabilities.public_read.as_ref().ok_or(ConsignmentError::Unavailable)?;
     let window = query.window;
-    let page = reader.list_public(query).await.map_err(read_failure)?;
+    let page = reader.list_public(query).await.map_err(unavailable)?;
     loaded(mapping::page(page, window, mapping::public_summary)?)
 }
 
@@ -100,7 +101,7 @@ pub(super) async fn public_detail<S: ConsignmentState>(
     }
     let reader = capabilities.public_read.as_ref().ok_or(ConsignmentError::Unavailable)?;
     let detail =
-        reader.public_detail(listing_id).await.map_err(read_failure)?.ok_or(LISTING_NOT_FOUND)?;
+        reader.public_detail(listing_id).await.map_err(unavailable)?.ok_or(LISTING_NOT_FOUND)?;
     if detail.summary.listing_id != listing_id {
         return Err(ConsignmentError::Unavailable.into());
     }
@@ -117,10 +118,8 @@ pub(super) async fn list_owned<S: ConsignmentState>(
     let query = input::private_query(&uri)?;
     let capabilities = state.consignment();
     let reader = capabilities.owned_read.as_ref().ok_or(ConsignmentError::Unavailable)?;
-    let page = reader
-        .list_owned(UserId::from_uuid(identity.user_id), query)
-        .await
-        .map_err(read_failure)?;
+    let page =
+        reader.list_owned(UserId::from_uuid(identity.user_id), query).await.map_err(unavailable)?;
     loaded(mapping::page(page, query.window, |entry| {
         let effective_state = entry.listing().view.effective_state().0;
         // 有效状态由读端口判定。关闭时尚返回活动态，或不符合有效态筛选时，拒绝整页。
@@ -148,7 +147,7 @@ pub(super) async fn owned_detail<S: ConsignmentState>(
     let entry = reader
         .owned_detail(UserId::from_uuid(identity.user_id), listing_id)
         .await
-        .map_err(read_failure)?
+        .map_err(unavailable)?
         .ok_or(LISTING_NOT_FOUND)?;
     if entry.listing().listing_id != listing_id
         || (!capabilities.enabled && entry.listing().view.effective_state().0.is_active())
@@ -172,7 +171,7 @@ pub(super) async fn owned_command<S: ConsignmentState>(
     let entry = reader
         .owned_command(UserId::from_uuid(identity.user_id), command_id)
         .await
-        .map_err(read_failure)?
+        .map_err(unavailable)?
         .ok_or(ConsignmentError::CommandNotFound)?;
     if entry.command_id != command_id {
         return Err(ConsignmentError::Unavailable.into());
@@ -197,15 +196,10 @@ pub(super) async fn direct_command<S: ConsignmentState>(
     let receipt = reader
         .anonymous_command(command_id)
         .await
-        .map_err(read_failure)?
+        .map_err(unavailable)?
         .ok_or(ConsignmentError::CommandNotFound)?;
     if receipt.command.command_id != command_id {
         return Err(ConsignmentError::Unavailable.into());
     }
     loaded(mapping::direct_command(receipt)?)
-}
-
-// 读端口失败只表示没有可信快照。资源不可见由端口的 Ok(None) 单独表达。
-fn read_failure(_failure: ConsignmentError) -> ConsignmentError {
-    ConsignmentError::Unavailable
 }

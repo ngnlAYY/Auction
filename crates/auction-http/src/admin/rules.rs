@@ -33,8 +33,7 @@ use crate::middleware::boundary::request_id;
 use crate::middleware::strict_json;
 use crate::query::parse_query;
 use crate::session::{
-    admin_session_guard, authenticated_admin_mutation, authenticated_admin_session, internal_error,
-    no_store_headers,
+    authenticated_admin_mutation, authenticated_admin_session, internal_error, no_store_headers,
 };
 use crate::state::AdminApiState;
 
@@ -46,13 +45,8 @@ const DEFAULT_LOCALE: &str = "en";
 const DOCUMENT_BODY_LIMIT: usize = MAX_RULE_MARKDOWN_BYTES * 2 + (64 << 10);
 
 /// 读取 Admin 规则文档；所选语言尚未建立时返回 404。
-pub(crate) async fn get(
-    state: State<AdminApiState>,
-    address: ConnectInfo<SocketAddr>,
-    headers: HeaderMap,
-    uri: Uri,
-) -> Response {
-    read_document(SiteDocumentKind::Rules, state, address, headers, uri).await
+pub(crate) async fn get(state: State<AdminApiState>, headers: HeaderMap, uri: Uri) -> Response {
+    read_document(SiteDocumentKind::Rules, state, headers, uri).await
 }
 
 /// 校验并规范化 Admin 规则候选，不执行持久化。
@@ -80,11 +74,10 @@ pub(crate) async fn publish(
 /// 读取 Admin “关于”文档；所选语言尚未建立时返回 404。
 pub(crate) async fn get_about(
     state: State<AdminApiState>,
-    address: ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    read_document(SiteDocumentKind::About, state, address, headers, uri).await
+    read_document(SiteDocumentKind::About, state, headers, uri).await
 }
 
 /// 校验并规范化 Admin “关于”候选，不执行持久化。
@@ -120,13 +113,9 @@ fn publish_hash_domain(kind: SiteDocumentKind) -> &'static str {
 async fn read_document(
     kind: SiteDocumentKind,
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
     if let Err(response) = authenticated_admin_session(&state, &headers).await {
         return *response;
     }

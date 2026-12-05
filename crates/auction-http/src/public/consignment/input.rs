@@ -154,7 +154,7 @@ pub(super) async fn mutation_identity(
     uri: &Uri,
 ) -> Result<PublicSessionIdentity, RouteError> {
     // 不变量 1、6、7：守卫先于命令、查询、目标及正文解码，actor 只取经认证的 Cookie。
-    if let Some(response) = session_guard(state, headers, address, true, false) {
+    if let Some(response) = session_guard(state, headers, address, false) {
         return Err(Box::new(response).into());
     }
     let identity = private_identity(state, headers).await?;
@@ -170,7 +170,7 @@ pub(super) fn anonymous_mutation_guard(
 ) -> Result<(), RouteError> {
     // 不变量 1、6、7：既有 mutation 限流与 Origin 守卫先于命令与正文解码，不读会话 Cookie。
     // 每来源登记额度要等到确认是新命令后才由 [`anonymous_listing_quota`] 消耗。
-    if let Some(response) = session_guard(state, headers, address, true, false) {
+    if let Some(response) = session_guard(state, headers, address, false) {
         return Err(Box::new(response).into());
     }
     no_query(uri)?;

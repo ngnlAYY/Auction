@@ -239,10 +239,10 @@ async fn status_reports_configured_fee_in_both_switch_states() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn status_degrades_when_registration_availability_stalls() {
     let backend = Arc::new(Backend { availability_stalls: true, ..Backend::default() });
-    // 给 Tokio 调度留余量。若路由的一秒预算失效，外层边界会先返回 504。
+    // 虚拟时间下路由的一秒预算先到期；若该预算失效，外层边界会先返回 504。
     let boundary = HttpBoundary::new(Duration::from_millis(1250), &[], false).expect("请求边界");
     let app = router_with_boundary(setup(true, &backend), boundary);
     let reply = send(&app, get(STATUS)).await;

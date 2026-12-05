@@ -1,7 +1,5 @@
 //! Admin 结算报表选择目录 HTTP 适配器。
 
-use std::net::SocketAddr;
-
 use auction_application::admin::{
     MAX_SETTLEMENT_CATALOG_OFFSET, MAX_SETTLEMENT_CATALOG_PAGE_SIZE, SettlementCatalogRequest,
 };
@@ -13,7 +11,7 @@ use auction_contracts::{
 };
 use axum::{
     Json,
-    extract::{ConnectInfo, State},
+    extract::State,
     http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
 };
@@ -25,9 +23,7 @@ use crate::errors::{
 };
 use crate::mapping::timestamp;
 use crate::query::{page_offset, parse_positive_i64, parse_query};
-use crate::session::{
-    admin_session_guard, authenticated_admin_session, internal_error, no_store_headers,
-};
+use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
 use crate::state::AdminApiState;
 
 const DEFAULT_PAGE_SIZE: i64 = 50;
@@ -35,13 +31,9 @@ const DEFAULT_PAGE_SIZE: i64 = 50;
 /// 读取只包含已结算拍卖的报表选择目录。
 pub(crate) async fn list(
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
     if let Err(response) = authenticated_admin_session(&state, &headers).await {
         return *response;
     }
@@ -144,7 +136,7 @@ mod tests {
 
     use super::list;
     use crate::server::contract_fixtures::{
-        AUCTION_ID, admin_address, admin_headers, admin_state, assert_http, time,
+        AUCTION_ID, admin_headers, admin_state, assert_http, time,
     };
 
     struct FixtureCatalog;
@@ -193,13 +185,8 @@ mod tests {
             ("admin/settlement-catalog", "/api/v1/admin/settlement-catalog"),
             ("admin/settlement-catalog-world", "/api/v1/admin/settlement-catalog?world_id=isekai"),
         ] {
-            let response = list(
-                State(state.clone()),
-                admin_address(),
-                admin_headers(),
-                uri.parse().expect("目录 URI"),
-            )
-            .await;
+            let response =
+                list(State(state.clone()), admin_headers(), uri.parse().expect("目录 URI")).await;
             assert_http(name, StatusCode::OK, response).await;
         }
     }

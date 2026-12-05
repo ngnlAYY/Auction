@@ -96,13 +96,14 @@ async fn boundary_sets_hsts_only_for_proxied_https_requests() {
     let secure = app.clone().oneshot(build("127.0.0.1:5000", Some("https"))).await.unwrap();
     assert_eq!(secure.status(), StatusCode::OK);
     assert!(secure.headers().contains_key(header::STRICT_TRANSPORT_SECURITY));
-    assert_eq!(csp(&secure), DIOXUS_CSP);
+    // 未显式选择脚本策略的边界取最严的 Solid CSP。
+    assert_eq!(csp(&secure), SOLID_CSP);
 
     // 开发/测试与未经代理的明文请求没有协议证明，不能下发 HSTS。
     let plain = app.clone().oneshot(build("127.0.0.1:5000", None)).await.unwrap();
     assert_eq!(plain.status(), StatusCode::OK);
     assert!(!plain.headers().contains_key(header::STRICT_TRANSPORT_SECURITY));
-    assert_eq!(csp(&plain), DIOXUS_CSP);
+    assert_eq!(csp(&plain), SOLID_CSP);
 
     let untrusted = app.oneshot(build("203.0.113.9:5000", Some("https"))).await.unwrap();
     assert_eq!(untrusted.status(), StatusCode::OK);

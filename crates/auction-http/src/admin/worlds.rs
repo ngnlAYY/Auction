@@ -26,20 +26,15 @@ use crate::middleware::boundary::request_id;
 use crate::middleware::strict_json;
 use crate::query::parse_query;
 use crate::session::{
-    admin_session_guard, authenticated_admin_mutation, authenticated_admin_session, internal_error,
-    no_store_headers,
+    authenticated_admin_mutation, authenticated_admin_session, internal_error, no_store_headers,
 };
 use crate::state::AdminApiState;
 
 pub(crate) async fn list(
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
     if let Err(response) = authenticated_admin_session(&state, &headers).await {
         return *response;
     }

@@ -28,6 +28,7 @@ use super::input;
 use super::purchase;
 use super::recovery::relist_receipt_dto;
 use super::response::{self, RouteResult};
+use crate::errors::consignment::unavailable;
 use crate::mapping::wire_code;
 use crate::middleware::method_strict;
 use crate::middleware::{boundary, response_cache};
@@ -73,9 +74,9 @@ async fn owned_command<S: CommandReceiptState>(
     let command = reader
         .owned_command_v2(UserId::from_uuid(identity.user_id), command_id)
         .await
-        .map_err(read_failure)?
+        .map_err(unavailable)?
         .ok_or(ConsignmentError::CommandNotFound)?;
-    let receipt = receipt_dto(command, command_id).map_err(read_failure)?;
+    let receipt = receipt_dto(command, command_id).map_err(unavailable)?;
     // 答非所问的账本行按依赖不可用处理，绝不把别的命令当作本次结果。
     if receipt_command_id(&receipt) != command_id.as_uuid() {
         return Err(ConsignmentError::Unavailable.into());
@@ -158,9 +159,4 @@ const fn receipt_command_id(receipt: &OwnedCommandReceiptV2) -> Uuid {
             | WithdrawReceiptV2::Closed { command_id, .. },
         ) => *command_id,
     }
-}
-
-// 读端口失败与映射失败都只表示没有可信回执；资源不可见由端口的 Ok(None) 单独表达。
-fn read_failure(_failure: ConsignmentError) -> ConsignmentError {
-    ConsignmentError::Unavailable
 }

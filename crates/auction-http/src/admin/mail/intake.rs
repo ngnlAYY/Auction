@@ -1,7 +1,5 @@
 //! Admin 入站邮件列表与详情的处理器。
 
-use std::net::SocketAddr;
-
 use auction_application::admin::{
     AdminMailIntakeDelivery, AdminMailIntakeDetail, AdminMailIntakeFilter, AdminMailIntakeMetadata,
     AdminMailIntakeSummary,
@@ -17,7 +15,7 @@ use auction_contracts::{
 use auction_time::Timestamp;
 use axum::{
     Json,
-    extract::{ConnectInfo, Path, State},
+    extract::{Path, State},
     http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
 };
@@ -27,21 +25,15 @@ use super::{feature_unavailable, map_error};
 use crate::errors::{api_error, not_found_error, query_rejection};
 use crate::mapping::timestamp;
 use crate::query::{parse_positive_i64, parse_query};
-use crate::session::{
-    admin_session_guard, authenticated_admin_session, internal_error, no_store_headers,
-};
+use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
 use crate::state::AdminApiState;
 
 /// 读取 Admin 入站邮件安全摘要列表。
 pub(crate) async fn list_intakes(
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
     if let Err(response) = authenticated_admin_session(&state, &headers).await {
         return *response;
     }
@@ -127,14 +119,10 @@ pub(crate) async fn list_intakes(
 /// 读取单条 Admin 入站邮件详情。
 pub(crate) async fn detail_intake(
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     Path(intake_id): Path<String>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
     if let Err(response) = authenticated_admin_session(&state, &headers).await {
         return *response;
     }

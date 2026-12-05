@@ -20,6 +20,8 @@ use auction_domain::consignment::deposit::QuarantineReason as DomainQuarantineRe
 use auction_domain::consignment::deposit::ReleaseKind;
 use uuid::Uuid;
 
+use crate::errors::consignment::{invalid_deposit, unavailable};
+
 /// 服务端投影出的挂单版本；超出 wire 安全整数范围属于不可确认的服务端数据，
 /// 必须按 `OutcomeUnknown` 处理，不能复用输入解析 helper 的“请求无效”语义。
 fn stamp_version(value: u64) -> Result<ListingVersion, ConsignmentError> {
@@ -516,14 +518,6 @@ fn release_kind_dto(kind: ReleaseKind) -> QuarantineDecisionKind {
 
 pub(super) fn quarantine_version(value: i64) -> Result<u64, ConsignmentError> {
     u64::try_from(value).map_err(invalid_deposit)
-}
-
-fn unavailable<T>(_error: T) -> ConsignmentError {
-    ConsignmentError::Unavailable
-}
-
-fn invalid_deposit<T>(_error: T) -> ConsignmentError {
-    ConsignmentError::InvalidDepositRequest
 }
 
 fn wire_world(world: SettlementWorld) -> ListingWorld {

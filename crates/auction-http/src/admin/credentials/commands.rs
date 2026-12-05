@@ -20,10 +20,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
-use super::{
-    feature_unavailable, invalid_json, invalid_request, map_credential, map_error,
-    mutation_boundary,
-};
+use super::{feature_unavailable, invalid_request, map_credential, map_error, mutation_boundary};
+use crate::errors::invalid_json;
 use crate::middleware::boundary::request_id;
 use crate::session::{authenticated_admin_mutation, no_store_headers};
 use crate::state::AdminApiState;

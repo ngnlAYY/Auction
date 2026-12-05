@@ -30,6 +30,7 @@ use super::AdminConsignmentState;
 use super::boundary::{deposit_error as error, ok};
 use super::input::{decimal, filter};
 use crate::diagnostics;
+use crate::errors::consignment::{invalid_query, unavailable};
 use crate::mapping::wire_code;
 use crate::middleware::method_strict::{get, post};
 use crate::middleware::response_cache;
@@ -151,19 +152,6 @@ fn contract_target<'a>(
     let contract_id = parse_canonical_uuid(&value).ok_or(ConsignmentError::InvalidListingId)?;
     let query = parse_query(uri, allowed).map_err(invalid_query)?;
     Ok((contract_id, query))
-}
-
-fn invalid_query<T>(_error: T) -> ConsignmentError {
-    ConsignmentError::InvalidQuery
-}
-
-fn unavailable<T>(_error: T) -> ConsignmentError {
-    ConsignmentError::Unavailable
-}
-
-/// 写超时与回执无法确认同为结果未知，调用方只能用原命令 ID 与原正文重试。
-fn outcome_unknown<T>(_error: T) -> ConsignmentError {
-    ConsignmentError::OutcomeUnknown
 }
 
 /// 查询全部订单；寄售开关不阻断认证后的查询。

@@ -30,12 +30,10 @@ use axum::{
 use uuid::Uuid;
 
 use crate::diagnostics;
-use crate::errors::{api_error, invalid_query, storage_unavailable};
+use crate::errors::{api_error, invalid_json, invalid_query, storage_unavailable};
 use crate::mapping::timestamp;
 use crate::query::{parse_positive_i64, parse_query};
-use crate::session::{
-    admin_session_guard, authenticated_admin_mutation, authenticated_admin_session,
-};
+use crate::session::{authenticated_admin_mutation, authenticated_admin_session};
 use crate::state::AdminApiState;
 
 const DEFAULT_PAGE_SIZE: i64 = 50;
@@ -43,13 +41,9 @@ const DEFAULT_PAGE_SIZE: i64 = 50;
 /// 读取一页活动或历史告警。
 pub(crate) async fn list(
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
     if let Err(response) = authenticated_admin_session(&state, &headers).await {
         return *response;
     }
@@ -123,13 +117,9 @@ fn list_response(page: OperationsAlertConsolePage, include_incident_generation: 
 /// 读取最近的 webhook 投递安全投影；只读，不触发重试或状态迁移。
 pub(crate) async fn webhooks(
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
     if let Err(response) = authenticated_admin_session(&state, &headers).await {
         return *response;
     }
@@ -162,13 +152,9 @@ pub(crate) async fn webhooks(
 /// 未结案结算退件数。
 pub(crate) async fn pending_counts(
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
     if let Err(response) = authenticated_admin_session(&state, &headers).await {
         return *response;
     }
@@ -402,10 +388,6 @@ fn map_error(operation: &'static str, error: ApplicationError) -> Response {
 
 fn invalid_alert() -> Response {
     api_error(StatusCode::BAD_REQUEST, "invalid_alert_command", "告警命令参数无效").into_response()
-}
-
-fn invalid_json() -> Response {
-    api_error(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into_response()
 }
 
 #[cfg(test)]

@@ -22,8 +22,7 @@ pub(crate) async fn enforce(
     request: Request,
     next: Next,
 ) -> Response {
-    // TCP peers use the trusted, normalized address for source limits. Unix entry points have no
-    // synthetic peer address, but anonymous reads still share the process-wide concurrency cap.
+    // TCP 对端按受信任、已规范化的地址计来源额度；Unix 入口没有对端地址，只受进程级并发上限约束。
     let address = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|value| value.0.ip());
     if let Some(address) = address
         && let Some(retry_after) = gate.allow(address)

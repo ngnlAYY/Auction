@@ -34,10 +34,6 @@ pub(crate) fn invalid_query() -> Response {
     query_rejection().into_response()
 }
 
-pub(crate) fn invalid_json() -> Response {
-    api_error(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into_response()
-}
-
 pub(crate) fn invalid_request(code: &'static str, message: &'static str) -> Response {
     api_error(StatusCode::BAD_REQUEST, code, message).into_response()
 }

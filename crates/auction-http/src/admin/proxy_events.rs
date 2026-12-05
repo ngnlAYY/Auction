@@ -2,8 +2,6 @@
 //! 这里仅处理 Admin 会话、路径/分页解析和稳定 DTO 映射；代理状态、命令账本和一致性快照
 //! 由应用端口与存储适配器负责。
 
-use std::net::SocketAddr;
-
 use auction_application::admin::{
     AdminProxyEvent, AdminProxyEventListRequest, AdminProxyEventPage, MAX_ADMIN_PROXY_EVENT_OFFSET,
     MAX_ADMIN_PROXY_EVENT_PAGE_SIZE,
@@ -17,7 +15,7 @@ use auction_contracts::{
 use auction_domain::LotId;
 use axum::{
     Json,
-    extract::{ConnectInfo, Path, State},
+    extract::{Path, State},
     http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
 };
@@ -30,9 +28,7 @@ use crate::errors::{
 };
 use crate::mapping::{decode_admin_proxy_event_cursor, encode_admin_proxy_event_cursor, timestamp};
 use crate::query::{page_offset, parse_positive_i64, parse_query};
-use crate::session::{
-    admin_session_guard, authenticated_admin_session, internal_error, no_store_headers,
-};
+use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
 use crate::state::AdminApiState;
 
 const DEFAULT_PAGE_SIZE: i64 = 50;
@@ -40,14 +36,10 @@ const DEFAULT_PAGE_SIZE: i64 = 50;
 /// 读取指定 lot 的 Admin 代理历史。
 pub(crate) async fn list(
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     Path(lot_id): Path<String>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
     if let Err(response) = authenticated_admin_session(&state, &headers).await {
         return *response;
     }

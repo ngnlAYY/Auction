@@ -16,6 +16,7 @@ use axum::{
 };
 
 use super::{boundary, map_user};
+use crate::errors::invalid_json;
 use crate::middleware::boundary::request_id;
 use crate::query::parse_canonical_uuid;
 use crate::session::{authenticated_admin_mutation, no_store_headers};
@@ -70,14 +71,14 @@ async fn mutate_status(
         AdminUserMutationAction::Blacklist => {
             let input: AdminUserBlacklistRequest = match serde_json::from_slice(&body) {
                 Ok(input) => input,
-                Err(_) => return boundary::invalid_json(),
+                Err(_) => return invalid_json(),
             };
             (input.command_id, input.expected_state_version, Some(input.public_reason))
         }
         AdminUserMutationAction::Unblacklist => {
             let input: AdminUserUnblacklistRequest = match serde_json::from_slice(&body) {
                 Ok(input) => input,
-                Err(_) => return boundary::invalid_json(),
+                Err(_) => return invalid_json(),
             };
             (input.command_id, input.expected_state_version, None)
         }

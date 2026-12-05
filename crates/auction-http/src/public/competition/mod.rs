@@ -39,7 +39,7 @@ async fn command_entry(
     uri: &Uri,
     lot_id: &str,
 ) -> Result<(PublicSessionIdentity, Uuid), Box<Response>> {
-    if let Some(response) = session_guard(state, headers, address, true, false) {
+    if let Some(response) = session_guard(state, headers, address, false) {
         return Err(Box::new(response));
     }
     let identity = authenticated_public_competition_identity(state, headers).await?;

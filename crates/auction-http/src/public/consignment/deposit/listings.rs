@@ -9,7 +9,8 @@ use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, Uri};
 
-use super::{DepositState, no_query, read_failure};
+use super::{DepositState, no_query};
+use crate::errors::consignment::unavailable;
 use crate::mapping::owned_v2;
 use crate::public::consignment::input;
 use crate::public::consignment::mapping;
@@ -27,7 +28,7 @@ pub(super) async fn list_owned<S: DepositState>(
     let page = reader
         .list_owned_v2(UserId::from_uuid(identity.user_id), query)
         .await
-        .map_err(read_failure)?;
+        .map_err(unavailable)?;
     loaded(mapping::page(page, query.window, |entry| {
         // 有效状态由读端口判定；不符合有效态筛选时拒绝整页，不让客户端看到被筛选漏掉的行。
         if query.state.is_some_and(|state| state != entry.view.effective_state()) {
@@ -51,7 +52,7 @@ pub(super) async fn owned_detail<S: DepositState>(
     let entry = reader
         .owned_detail_v2(UserId::from_uuid(identity.user_id), listing_id)
         .await
-        .map_err(read_failure)?
+        .map_err(unavailable)?
         .ok_or_else(|| ConsignmentError::from(ListingBusinessRejection::ListingNotFound))?;
     if entry.listing_id != listing_id {
         return Err(ConsignmentError::Unavailable.into());

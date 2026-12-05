@@ -6,8 +6,6 @@ mod mapping;
 mod projection;
 mod sections;
 
-use std::net::SocketAddr;
-
 use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError, SafeErrorKind};
 use auction_application::operations::{
     OperationsAlertCollectionOverdueRead, WorkerControlCondition, WorkerControlExternalAccounts,
@@ -17,7 +15,7 @@ use auction_contracts::{AdminDashboardSectionResponse, ApiResponse};
 use auction_observability::HealthError;
 use axum::{
     Json,
-    extract::{ConnectInfo, State},
+    extract::State,
     http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
 };
@@ -25,9 +23,7 @@ use axum::{
 use self::projection::DashboardProjection;
 use crate::diagnostics;
 use crate::errors::storage_unavailable;
-use crate::session::{
-    admin_session_guard, authenticated_admin_session, internal_error, no_store_headers,
-};
+use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
 use crate::state::AdminApiState;
 
 pub(crate) struct AdminDashboardSections {
@@ -45,13 +41,9 @@ pub(crate) struct AdminDashboardSections {
 /// 读取已认证 Admin dashboard。
 pub(crate) async fn get(
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
     if let Err(response) = authenticated_admin_session(&state, &headers).await {
         return *response;
     }

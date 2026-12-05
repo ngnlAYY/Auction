@@ -83,7 +83,7 @@ fn mutation_guard<S: RightsState>(
     headers: &HeaderMap,
     address: SocketAddr,
 ) -> Result<(), RightsRouteError> {
-    match session_guard(state.public_state(), headers, address, true, false) {
+    match session_guard(state.public_state(), headers, address, false) {
         Some(response) => Err(Box::new(response).into()),
         None => Ok(()),
     }

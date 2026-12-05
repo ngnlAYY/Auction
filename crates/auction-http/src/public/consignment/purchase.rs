@@ -34,6 +34,7 @@ use super::input;
 use super::mapping;
 use super::response::{self, RouteResult};
 use crate::errors::api_error;
+use crate::errors::consignment::{invalid_listing, invalid_price, outcome_unknown, unavailable};
 use crate::mapping::{equipment_level, equipment_view, wire_code};
 use crate::middleware::method_strict;
 use crate::middleware::security::AnonymousReadGate;
@@ -92,9 +93,9 @@ async fn purchase<S: PurchaseState>(
     let input = PurchaseInput {
         listing_id,
         expected_version: ListingVersion::new(
-            u64::try_from(wire.expected_version.get()).map_err(invalid_request)?,
+            u64::try_from(wire.expected_version.get()).map_err(invalid_listing)?,
         )
-        .map_err(invalid_request)?,
+        .map_err(invalid_listing)?,
         expected_price: ListingPrice::new(wire.expected_price.get()).map_err(invalid_price)?,
     };
     let buyer = UserId::from_uuid(identity.user_id);
@@ -201,7 +202,7 @@ async fn list_catalog<S: PurchaseState>(State(state): State<S>, uri: Uri) -> Rou
     }
     let reader = capabilities.catalog.as_ref().ok_or(ConsignmentError::Unavailable)?;
     let window = query.window;
-    let page = reader.list_public_v2(query).await.map_err(read_failure)?;
+    let page = reader.list_public_v2(query).await.map_err(unavailable)?;
     response::loaded(mapping::page(page, window, summary_dto)?)
 }
 
@@ -220,7 +221,7 @@ async fn catalog_detail<S: PurchaseState>(
     let detail = reader
         .public_detail_v2(listing_id)
         .await
-        .map_err(read_failure)?
+        .map_err(unavailable)?
         .ok_or(ConsignmentError::Business(ListingBusinessRejection::ListingNotFound))?;
     if detail.entry.listing_id != listing_id {
         return Err(ConsignmentError::Unavailable.into());
@@ -277,20 +278,4 @@ fn summary_dto(entry: PublicCatalogEntryV2) -> Result<ListingSummaryV2, Consignm
         },
         purchasable: entry.purchasable,
     })
-}
-
-fn read_failure(_error: ConsignmentError) -> ConsignmentError {
-    ConsignmentError::Unavailable
-}
-
-fn invalid_request<T>(_error: T) -> ConsignmentError {
-    ConsignmentError::InvalidListingRequest
-}
-
-fn invalid_price<T>(_error: T) -> ConsignmentError {
-    ConsignmentError::InvalidPrice
-}
-
-fn outcome_unknown<T>(_error: T) -> ConsignmentError {
-    ConsignmentError::OutcomeUnknown
 }

@@ -338,29 +338,23 @@ impl OriginPolicy {
     }
 
     fn allows(&self, headers: &HeaderMap) -> bool {
-        if self.disabled {
-            return true;
-        }
-        let origins = headers.get_all("origin");
-        let mut values = origins.iter();
-        let Some(origin) = values.next() else {
-            return true;
-        };
-        if values.next().is_some() {
-            return false;
-        }
-        origin.to_str().is_ok_and(|value| self.allowed.iter().any(|item| item == value))
+        self.allows_origin_header(headers, true)
     }
 
     /// 旧 v1 WebSocket 在启用 allowlist 时要求请求必须且只能携带一个可信 Origin。
     fn allows_websocket(&self, headers: &HeaderMap) -> bool {
+        self.allows_origin_header(headers, false)
+    }
+
+    /// 多个 Origin 一律拒绝；缺少 Origin 时按 `missing_allowed` 决定。
+    fn allows_origin_header(&self, headers: &HeaderMap, missing_allowed: bool) -> bool {
         if self.disabled {
             return true;
         }
         let origins = headers.get_all("origin");
         let mut values = origins.iter();
         let Some(origin) = values.next() else {
-            return false;
+            return missing_allowed;
         };
         if values.next().is_some() {
             return false;

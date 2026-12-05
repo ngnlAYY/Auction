@@ -25,8 +25,7 @@ use crate::diagnostics;
 use crate::errors::api_error;
 use crate::middleware::boundary::request_id;
 use crate::session::{
-    admin_session_guard, authenticated_admin_mutation, authenticated_admin_session, internal_error,
-    no_store_headers,
+    authenticated_admin_mutation, authenticated_admin_session, internal_error, no_store_headers,
 };
 use crate::state::AdminApiState;
 
@@ -35,14 +34,7 @@ const READ_TIMEOUT: Duration = Duration::from_secs(2);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// 全部模板的当前状态。
-pub(crate) async fn list(
-    State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
-    headers: HeaderMap,
-) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
+pub(crate) async fn list(State(state): State<AdminApiState>, headers: HeaderMap) -> Response {
     if let Err(response) = authenticated_admin_session(&state, &headers).await {
         return *response;
     }

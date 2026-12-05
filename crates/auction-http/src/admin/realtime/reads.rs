@@ -1,7 +1,5 @@
 //! Admin realtime 事件、lag 与 failure 列表的处理器。
 
-use std::net::SocketAddr;
-
 use auction_application::core::diagnostics::{DiagnosticContext, DiagnosticError};
 use auction_application::realtime::{
     RealtimeEventListRequest, RealtimeFailureListRequest, RealtimeLagListRequest,
@@ -13,7 +11,7 @@ use auction_contracts::{
 };
 use axum::{
     Json,
-    extract::{ConnectInfo, State},
+    extract::State,
     http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
 };
@@ -21,21 +19,15 @@ use axum::{
 use super::{feature_unavailable, map_event, map_failure, map_lag, map_realtime_error, parse_page};
 use crate::diagnostics;
 use crate::query::parse_query;
-use crate::session::{
-    admin_session_guard, authenticated_admin_session, internal_error, no_store_headers,
-};
+use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
 use crate::state::AdminApiState;
 
 /// 读取已持久化 realtime 事件的安全元数据。
 pub(crate) async fn list_events(
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
     if let Err(response) = authenticated_admin_session(&state, &headers).await {
         return *response;
     }
@@ -104,13 +96,9 @@ pub(crate) async fn list_events(
 /// 读取 realtime consumer lag。
 pub(crate) async fn list_lag(
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
     if let Err(response) = authenticated_admin_session(&state, &headers).await {
         return *response;
     }
@@ -178,13 +166,9 @@ pub(crate) async fn list_lag(
 /// 读取 realtime consumer failure 列表。
 pub(crate) async fn list_failures(
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
     if let Err(response) = authenticated_admin_session(&state, &headers).await {
         return *response;
     }

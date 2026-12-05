@@ -23,6 +23,7 @@ use super::ConsignmentState;
 use super::input;
 use super::mapping;
 use super::response::{self, RouteResult};
+use crate::errors::consignment::unavailable;
 use crate::mapping::wire_code;
 use crate::middleware::method_strict;
 use crate::middleware::{boundary, response_cache};
@@ -101,7 +102,7 @@ async fn list<S: OrderReadState>(
     let page = reader
         .list_owned_orders(UserId::from_uuid(identity.user_id), query)
         .await
-        .map_err(read_failure)?;
+        .map_err(unavailable)?;
     response::loaded(mapping::page(page, query.window, |order| {
         // 端口按角色筛选；返回了不属于筛选的角色说明读端口出错，整页失败关闭。
         if query.role.is_some_and(|role| role != order.role()) {
@@ -128,7 +129,7 @@ async fn detail<S: OrderReadState>(
     let order = reader
         .owned_order(UserId::from_uuid(identity.user_id), contract_id)
         .await
-        .map_err(read_failure)?
+        .map_err(unavailable)?
         .ok_or(ConsignmentError::Business(ListingBusinessRejection::ListingNotFound))?;
     if order.core().contract_id != contract_id {
         return Err(ConsignmentError::Unavailable.into());
@@ -159,14 +160,10 @@ fn order_dto(order: &OwnedOrder) -> Result<OrderV2, ConsignmentError> {
         payout_stage: wire_code(stages.payout.as_str())?,
         refund_stage: wire_code(stages.refund.as_str())?,
         allowed_actions: Vec::new(),
-        version: i64::try_from(core.version).map_err(read_failure)?,
+        version: i64::try_from(core.version).map_err(unavailable)?,
         price: core.price.map(|price| mapping::price(price.value())).transpose()?,
         deadline_at: core.deadline_at,
         fee: core.fee,
         seller_amount: core.seller_amount,
     })
-}
-
-fn read_failure<T>(_error: T) -> ConsignmentError {
-    ConsignmentError::Unavailable
 }

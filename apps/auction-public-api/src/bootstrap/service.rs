@@ -266,7 +266,7 @@ pub(super) fn configure_router(state: PublicApiState) -> Router {
     configure_router_with_pages(
         state,
         Arc::new(SurfacePages::embedded::<crate::web_assets::PublicWebAssets>(
-            crate::web_assets::web_script_policy(),
+            auction_http::WebScriptPolicy::Solid,
         )),
     )
 }
@@ -375,7 +375,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::{configure_router_with_pages, startup_preflight};
-    use crate::web_assets::{PublicWebAssets, surface_pages, web_script_policy};
+    use crate::web_assets::{PublicWebAssets, surface_pages};
 
     #[test]
     fn consignment_startup_requires_debug_preview() {
@@ -409,7 +409,9 @@ mod tests {
             env!("CARGO_PKG_VERSION"),
             state.http_boundary(),
             state.anonymous_read_gate(),
-            Arc::new(SurfacePages::embedded::<PublicWebAssets>(web_script_policy())),
+            Arc::new(SurfacePages::embedded::<PublicWebAssets>(
+                auction_http::WebScriptPolicy::Solid,
+            )),
         )
         .with_state(state);
         for path in ["/", "/consignment", "/favicon.ico", "/assets/missing.js", "/health"] {

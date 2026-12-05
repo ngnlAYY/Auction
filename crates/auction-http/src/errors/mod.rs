@@ -8,6 +8,8 @@ use axum::response::{IntoResponse, Response};
 
 use crate::diagnostics;
 
+pub(crate) mod consignment;
+
 /// 构造稳定错误信封，并按状态码与 code 记录响应诊断；`message` 只取固定文案，不回显输入。
 pub(crate) fn api_error(
     status: StatusCode,
@@ -29,6 +31,11 @@ pub(crate) fn api_error(
 /// 稳定 400：查询参数或筛选值不合法，使用通用提示。需要更具体的提示时改用 [`invalid_query`]。
 pub(crate) fn query_rejection() -> (StatusCode, Json<ApiErrorResponse>) {
     api_error(StatusCode::BAD_REQUEST, "invalid_query", "查询参数无效")
+}
+
+/// 稳定 400：请求正文不是合法 JSON 或不符合命令形状。
+pub(crate) fn invalid_json() -> Response {
+    api_error(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into_response()
 }
 
 /// 稳定 400：查询参数或筛选值不合法，`message` 为该路由的固定提示。

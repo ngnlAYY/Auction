@@ -36,10 +36,6 @@ pub(super) fn invalid_query() -> Response {
     query_rejection().into_response()
 }
 
-pub(super) fn invalid_json() -> Response {
-    api_error(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into_response()
-}
-
 pub(super) fn invalid_command_id() -> Response {
     invalid_request("invalid_command_id", "命令 ID 无效")
 }

@@ -4,13 +4,11 @@
 //! 失败关闭；不提供写动作，也不把投递 payload、正文或凭据带出安全投影。投递分区与列表、详情
 //! 同一投影规则：缺省不含结算退件 Take，`include=settlement_returns` 才包含，见 `projection` 模块。
 
-use std::net::SocketAddr;
-
 use auction_application::delivery::{PlayerSupportRequest, PlayerSupportSelector};
 use auction_contracts::ApiResponse;
 use axum::{
     Json,
-    extract::{ConnectInfo, State},
+    extract::State,
     http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
 };
@@ -22,9 +20,7 @@ use super::{
 };
 use crate::errors::query_rejection;
 use crate::query::parse_query;
-use crate::session::{
-    admin_session_guard, authenticated_admin_session, internal_error, no_store_headers,
-};
+use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
 use crate::state::AdminApiState;
 
 /// 解析汇总查询。检索入口不合法、重复或未登记的键为 400 `invalid_query`（查询参数无效）；
@@ -59,13 +55,9 @@ fn support_request(uri: &Uri) -> Result<PlayerSupportRequest, Box<Response>> {
 /// 读取玩家支持汇总；响应固定不分页，超过分区上限时由 `truncated` 提示。
 pub(crate) async fn player_support(
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
     if let Err(response) = authenticated_admin_session(&state, &headers).await {
         return *response;
     }

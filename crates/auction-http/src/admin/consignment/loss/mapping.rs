@@ -16,9 +16,11 @@ use auction_contracts::{
 use auction_domain::consignment::ListingState;
 use uuid::Uuid;
 
+use crate::errors::consignment::{invalid_deposit, outcome_unknown, unavailable};
+
 /// 请求里的安全整数案件版本转为应用命令的无符号版本。
 pub(super) fn case_version(value: i64) -> Result<u64, ConsignmentError> {
-    u64::try_from(value).map_err(invalid_request)
+    u64::try_from(value).map_err(invalid_deposit)
 }
 
 /// 请求结果种类转为应用命令的结果种类。
@@ -174,18 +176,6 @@ pub(super) fn proof_receipt_dto(
     };
     serde_json::to_value(&dto).map_err(outcome_unknown)?;
     Ok(dto)
-}
-
-fn invalid_request<T>(_error: T) -> ConsignmentError {
-    ConsignmentError::InvalidDepositRequest
-}
-
-fn unavailable<T>(_error: T) -> ConsignmentError {
-    ConsignmentError::Unavailable
-}
-
-fn outcome_unknown<T>(_error: T) -> ConsignmentError {
-    ConsignmentError::OutcomeUnknown
 }
 
 fn hex_digest(digest: &[u8; 32]) -> String {

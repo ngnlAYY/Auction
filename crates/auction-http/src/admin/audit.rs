@@ -2,8 +2,6 @@
 //! 这里负责严格解析旧契约的筛选和两种分页形状，并把应用层安全投影转换为稳定 DTO。审计
 //! 记录只读，metadata 不在 HTTP 层重新解释为数据库模型。
 
-use std::net::SocketAddr;
-
 use auction_application::admin::{
     AdminAuditCursor, AdminAuditListRequest, AdminAuditRecord, MAX_ADMIN_AUDIT_OFFSET,
     MAX_ADMIN_AUDIT_PAGE_SIZE,
@@ -16,7 +14,7 @@ use auction_contracts::{
 use auction_time::Timestamp;
 use axum::{
     Json,
-    extract::{ConnectInfo, State},
+    extract::State,
     http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
 };
@@ -31,9 +29,7 @@ use crate::errors::{
 };
 use crate::mapping::timestamp;
 use crate::query::{page_offset, parse_positive_i64, parse_query};
-use crate::session::{
-    admin_session_guard, authenticated_admin_session, internal_error, no_store_headers,
-};
+use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
 use crate::state::AdminApiState;
 
 const DEFAULT_PAGE_SIZE: i64 = 50;
@@ -42,13 +38,9 @@ const CURSOR_VERSION: u8 = 1;
 /// 读取 Admin 审计记录。
 pub(crate) async fn list(
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
     if let Err(response) = authenticated_admin_session(&state, &headers).await {
         return *response;
     }

@@ -28,6 +28,7 @@ use super::AdminConsignmentState;
 use super::boundary::{deposit_error as error, ok, receipt_ok};
 use super::input::deposit_write;
 use crate::diagnostics;
+use crate::errors::consignment::outcome_unknown;
 use crate::middleware::boundary::request_id;
 use crate::middleware::method_strict;
 use crate::middleware::response_cache;
@@ -79,11 +80,6 @@ pub(crate) fn mount<S: AdminLossState>(router: Router<S>) -> Router<S> {
         )
         .route_layer(middleware::from_fn(response_cache::no_store));
     router.merge(routes)
-}
-
-/// 超时与未知写同为结果未知，调用方只能用原命令 ID 与原正文重试。
-fn timeout_error<T>(_elapsed: T) -> ConsignmentError {
-    ConsignmentError::OutcomeUnknown
 }
 
 async fn detail<S: AdminLossState>(
@@ -167,7 +163,7 @@ async fn record_outcome<S: AdminLossState>(
         Ok(Ok(receipt)) => mapping::receipt_dto(receipt, &request)
             .and_then(|receipt| receipt_ok("损失案件人工结果已记录", receipt)),
         Ok(Err(failure)) => Err(failure),
-        Err(elapsed) => Err(timeout_error(elapsed)),
+        Err(elapsed) => Err(outcome_unknown(elapsed)),
     };
     result.unwrap_or_else(|failure| error(&headers, failure))
 }
@@ -212,7 +208,7 @@ async fn record_proof<S: AdminLossState>(
         Ok(Ok(receipt)) => mapping::proof_receipt_dto(receipt, request.command_id, position_id)
             .and_then(|receipt| receipt_ok("灭失证据已记录", receipt)),
         Ok(Err(failure)) => Err(failure),
-        Err(elapsed) => Err(timeout_error(elapsed)),
+        Err(elapsed) => Err(outcome_unknown(elapsed)),
     };
     result.unwrap_or_else(|failure| error(&headers, failure))
 }
@@ -260,7 +256,7 @@ async fn confirm_loss<S: AdminLossState>(
         Ok(Ok(receipt)) => mapping::confirm_receipt_dto(receipt, &request, position_id)
             .and_then(|receipt| receipt_ok("代管件灭失已确认", receipt)),
         Ok(Err(failure)) => Err(failure),
-        Err(elapsed) => Err(timeout_error(elapsed)),
+        Err(elapsed) => Err(outcome_unknown(elapsed)),
     };
     result.unwrap_or_else(|failure| error(&headers, failure))
 }

@@ -1,13 +1,11 @@
 //! Admin 论坛本地投影读取；刷新不调用论坛网关，也不授予 Worker 写入权限。
 
-use std::net::SocketAddr;
-
 use auction_application::core::ApplicationError;
 use auction_application::core::diagnostics::DiagnosticError;
 use auction_contracts::{ApiResponse, PublicForumResponse, PublicForumSyncStatusResponse};
 use axum::{
     Json,
-    extract::{ConnectInfo, Path, State},
+    extract::{Path, State},
     http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
 };
@@ -19,18 +17,14 @@ use crate::errors::{
 };
 use crate::mapping::timestamp;
 use crate::query::{parse_canonical_uuid, parse_query};
-use crate::session::{admin_session_guard, authenticated_admin_session, no_store_headers};
+use crate::session::{authenticated_admin_session, no_store_headers};
 use crate::state::AdminApiState;
 
 async fn authorize(
     state: &AdminApiState,
     headers: &HeaderMap,
-    address: SocketAddr,
     uri: &Uri,
 ) -> Result<(), Box<Response>> {
-    if let Some(response) = admin_session_guard(state, headers, address, false, false) {
-        return Err(Box::new(response));
-    }
     authenticated_admin_session(state, headers).await?;
     parse_query(uri, &[]).map_err(|()| Box::new(query_rejection().into_response()))?;
     Ok(())
@@ -39,11 +33,10 @@ async fn authorize(
 /// 在 Admin 会话内读取 Worker 已公布的同步开关；未知不能伪装成关闭。
 pub(crate) async fn sync_status(
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Err(response) = authorize(&state, &headers, address, &uri).await {
+    if let Err(response) = authorize(&state, &headers, &uri).await {
         return *response;
     }
     let Some(reader) = state.forum_reader() else {
@@ -72,12 +65,11 @@ pub(crate) async fn sync_status(
 /// 复用安全论坛 DTO，不向管理员浏览器暴露凭据、Worker 租约或内部错误详情。
 pub(crate) async fn get(
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     Path(auction_id): Path<String>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Err(response) = authorize(&state, &headers, address, &uri).await {
+    if let Err(response) = authorize(&state, &headers, &uri).await {
         return *response;
     }
     let Some(auction_id) = parse_canonical_uuid(&auction_id) else {

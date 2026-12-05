@@ -1,13 +1,11 @@
 //! Admin 邮箱轮询状态的处理器。
 
-use std::net::SocketAddr;
-
 use auction_application::admin::{AdminMailPollState, AdminMailPollStateRequest};
 use auction_application::core::ApplicationError;
 use auction_contracts::{AdminMailPollingResponse, AdminMailStateResponse, ApiResponse};
 use axum::{
     Json,
-    extract::{ConnectInfo, State},
+    extract::State,
     http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
 };
@@ -16,21 +14,15 @@ use super::{feature_unavailable, map_error};
 use crate::errors::query_rejection;
 use crate::mapping::timestamp;
 use crate::query::parse_query;
-use crate::session::{
-    admin_session_guard, authenticated_admin_session, internal_error, no_store_headers,
-};
+use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
 use crate::state::AdminApiState;
 
 /// 读取指定邮箱的轮询状态。
 pub(crate) async fn state(
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
     if let Err(response) = authenticated_admin_session(&state, &headers).await {
         return *response;
     }

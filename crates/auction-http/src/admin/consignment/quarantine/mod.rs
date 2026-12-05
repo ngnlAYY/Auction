@@ -27,6 +27,7 @@ use super::boundary::{accepted, deposit_error as error, disabled, ok, receipt_ok
 use super::input::{
     delist_request, deposit_detail_query, deposit_path, deposit_target, deposit_write,
 };
+use crate::errors::consignment::outcome_unknown;
 use crate::middleware::boundary::request_id;
 use crate::middleware::method_strict;
 use crate::middleware::response_cache;
@@ -162,13 +163,9 @@ async fn recheck<S: AdminDepositState>(
         Ok(Ok(receipt)) => mapping::recheck_dto(receipt, quarantine_id)
             .and_then(|receipt| accepted("隔离重检已排入", receipt)),
         Ok(Err(failure)) => Err(failure),
-        Err(elapsed) => Err(timeout_error(elapsed)),
+        Err(elapsed) => Err(outcome_unknown(elapsed)),
     };
     result.unwrap_or_else(|failure| error(&headers, failure))
-}
-
-fn timeout_error<T>(_elapsed: T) -> ConsignmentError {
-    ConsignmentError::OutcomeUnknown
 }
 
 async fn release<S: AdminDepositState>(
@@ -218,7 +215,7 @@ async fn release<S: AdminDepositState>(
         )
         .and_then(|receipt| receipt_ok("隔离已解除", receipt)),
         Ok(Err(failure)) => Err(failure),
-        Err(elapsed) => Err(timeout_error(elapsed)),
+        Err(elapsed) => Err(outcome_unknown(elapsed)),
     };
     result.unwrap_or_else(|failure| error(&headers, failure))
 }
@@ -284,7 +281,7 @@ async fn delist<S: AdminDepositState>(
             },
             Ok(Ok(None)) => return disabled(&headers),
             Ok(Err(failure)) => Err(failure),
-            Err(elapsed) => Err(timeout_error(elapsed)),
+            Err(elapsed) => Err(outcome_unknown(elapsed)),
         };
         return result.unwrap_or_else(|failure| error(&headers, failure));
     }
@@ -307,7 +304,7 @@ async fn delist<S: AdminDepositState>(
             Err(failure) => Err(failure),
         },
         Ok(Err(failure)) => Err(failure),
-        Err(elapsed) => Err(timeout_error(elapsed)),
+        Err(elapsed) => Err(outcome_unknown(elapsed)),
     };
     result.unwrap_or_else(|failure| error(&headers, failure))
 }
@@ -353,7 +350,7 @@ async fn release_hold<S: AdminDepositState>(
         Ok(Ok(receipt)) => mapping::hold_dto(receipt, listing_id)
             .and_then(|receipt| receipt_ok("运营止售已解除", receipt)),
         Ok(Err(failure)) => Err(failure),
-        Err(elapsed) => Err(timeout_error(elapsed)),
+        Err(elapsed) => Err(outcome_unknown(elapsed)),
     };
     result.unwrap_or_else(|failure| error(&headers, failure))
 }

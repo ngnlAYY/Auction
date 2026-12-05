@@ -1,7 +1,5 @@
 //! Admin 凭据列表的处理器。
 
-use std::net::SocketAddr;
-
 use auction_application::admin::{
     AdminCredentialKind, AdminCredentialListRequest, AdminCredentialStatus, AdminCredentialWorld,
 };
@@ -10,16 +8,14 @@ use auction_contracts::{
 };
 use axum::{
     Json,
-    extract::{ConnectInfo, State},
+    extract::State,
     http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
 };
 
 use super::{feature_unavailable, invalid_query, map_credential, map_error};
 use crate::query::{page_offset, parse_positive_i64, parse_query};
-use crate::session::{
-    admin_session_guard, authenticated_admin_session, internal_error, no_store_headers,
-};
+use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
 use crate::state::AdminApiState;
 
 const DEFAULT_PAGE_SIZE: i64 = 50;
@@ -27,13 +23,9 @@ const DEFAULT_PAGE_SIZE: i64 = 50;
 /// 读取凭据安全投影列表。
 pub(crate) async fn list(
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
     if let Err(response) = authenticated_admin_session(&state, &headers).await {
         return *response;
     }

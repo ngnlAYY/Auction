@@ -488,7 +488,6 @@ async fn runtime_config_get_matches_browser_fixtures() {
     let uri: Uri = "/api/v1/admin/config?include_equipment_taxonomy=true&include=fulfillment_collection_overdue_age_seconds"
         .parse()
         .unwrap();
-    let address = ConnectInfo("127.0.0.1:20123".parse().unwrap());
     let long_prefix = format!("/{}/", "装".repeat(200));
     let long_endpoint = format!("https://example.invalid/{}/v1/traces", "a".repeat(2100));
     for (name, input, fixture) in [
@@ -527,7 +526,7 @@ async fn runtime_config_get_matches_browser_fixtures() {
             current: document(input),
             worker_error: WORKER_FILE_HINT,
         })));
-        let response = get(state, address, headers(), uri.clone()).await;
+        let response = get(state, headers(), uri.clone()).await;
         let (status, actual) = json_response(response).await;
         assert_eq!(status, StatusCode::OK, "{name}");
         let expected: Value = serde_json::from_str(fixture).unwrap();
@@ -551,13 +550,7 @@ async fn runtime_config_read_contract_fixtures() {
             current: document(json!({})),
             worker_error: WORKER_FILE_HINT,
         })));
-        let response = get(
-            state,
-            ConnectInfo("127.0.0.1:20123".parse().unwrap()),
-            headers(),
-            path.parse().unwrap(),
-        )
-        .await;
+        let response = get(state, headers(), path.parse().unwrap()).await;
         let (status, actual) = json_response(response).await;
         assert_eq!(status, StatusCode::OK, "{name}");
         assert_wire(name, actual);
@@ -620,14 +613,13 @@ async fn worker_restart_state_is_an_opt_in_no_store_get_projection() {
             reads: AtomicUsize::new(0),
         });
         let state = state_with_runtime(Some(port.clone()));
-        let baseline = get(state.clone(), address, headers(), request("")).await;
+        let baseline = get(state.clone(), headers(), request("")).await;
         assert_eq!(baseline.headers()["cache-control"], "no-store");
         assert_eq!(port.reads.load(Ordering::Relaxed), 0, "普通 GET 不读 Worker 摘要");
         let (status, baseline) = json_response(baseline).await;
         assert_eq!(status, StatusCode::OK);
 
-        let response =
-            get(state, address, headers(), request("?include_worker_restart_state=true")).await;
+        let response = get(state, headers(), request("?include_worker_restart_state=true")).await;
         assert_eq!(response.headers()["cache-control"], "no-store");
         let (status, mut actual) = json_response(response).await;
         assert_eq!(status, StatusCode::OK);
@@ -653,7 +645,7 @@ async fn worker_restart_state_is_an_opt_in_no_store_get_projection() {
         "?include_worker_restart_state=true&include_worker_restart_state=true",
     ] {
         let (status, body) =
-            json_response(get(state.clone(), address, headers(), request(query)).await).await;
+            json_response(get(state.clone(), headers(), request(query)).await).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(body["code"], "invalid_query");
     }
@@ -684,7 +676,6 @@ async fn runtime_config_get_combines_taxonomy_threshold_and_worker_state() {
     });
     let response = get(
         state_with_runtime(Some(port.clone())),
-        ConnectInfo("127.0.0.1:20123".parse().unwrap()),
         headers(),
         "/api/v1/admin/config?include_equipment_taxonomy=true&include=fulfillment_collection_overdue_age_seconds&include_worker_restart_state=true"
             .parse()

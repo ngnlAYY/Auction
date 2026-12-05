@@ -21,6 +21,7 @@ use axum::{
 };
 
 use super::{boundary, map_user};
+use crate::errors::invalid_json;
 use crate::middleware::boundary::request_id;
 use crate::query::parse_canonical_uuid;
 use crate::session::{authenticated_admin_mutation, no_store_headers};
@@ -43,7 +44,7 @@ pub(crate) async fn create(
     }
     let mut input: AdminUserCreateRequest = match serde_json::from_slice(&body) {
         Ok(input) => input,
-        Err(_) => return boundary::invalid_json(),
+        Err(_) => return invalid_json(),
     };
     let Some(command_id) = parse_canonical_uuid(&input.command_id) else {
         return boundary::invalid_command_id();
@@ -122,7 +123,7 @@ pub(crate) async fn mutate(
     }
     let input: AdminUserMutationRequest = match serde_json::from_slice(&body) {
         Ok(input) => input,
-        Err(_) => return boundary::invalid_json(),
+        Err(_) => return invalid_json(),
     };
     let Some(command_id) = parse_canonical_uuid(&input.command_id) else {
         return boundary::invalid_command_id();
@@ -191,7 +192,7 @@ pub(crate) async fn revert_rename(
     };
     let input: AdminRenameRevertRequest = match serde_json::from_slice(&body) {
         Ok(input) => input,
-        Err(_) => return boundary::invalid_json(),
+        Err(_) => return invalid_json(),
     };
     let Some(command_id) = parse_canonical_uuid(&input.command_id) else {
         return boundary::invalid_command_id();

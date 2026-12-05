@@ -26,7 +26,7 @@ use super::boundary::{
     feature_unavailable, invalid_command, map_settlement_return_error, parse_return_id,
 };
 use super::mapping::map_command_result;
-use crate::errors::api_error;
+use crate::errors::{api_error, invalid_json};
 use crate::session::{authenticated_admin_mutation, internal_error, no_store_headers};
 use crate::state::AdminApiState;
 
@@ -164,10 +164,6 @@ fn reject_query(uri: &Uri) -> Option<Response> {
         api_error(StatusCode::BAD_REQUEST, "invalid_query", "处理命令不接受查询参数")
             .into_response()
     })
-}
-
-fn invalid_json() -> Response {
-    api_error(StatusCode::BAD_REQUEST, "invalid_json", "请求 JSON 无效").into_response()
 }
 
 fn action_message(action: SettlementReturnAction) -> &'static str {

@@ -23,10 +23,7 @@ use uuid::Uuid;
 
 use crate::diagnostics;
 use crate::errors::api_error;
-use crate::session::{
-    admin_session_guard, authenticated_admin_mutation, authenticated_admin_session,
-    no_store_headers,
-};
+use crate::session::{authenticated_admin_mutation, authenticated_admin_session, no_store_headers};
 use crate::state::AdminApiState;
 
 /// Admin 暂停的最长期限；忘记恢复时外部访问最迟在此之后自动回落。
@@ -37,14 +34,7 @@ const CLOCK_SKEW_TOLERANCE: auction_time::TimeDelta = auction_time::TimeDelta::m
 /// 数据库写入等待上限；超时后提交结果未知，只允许原样重试。
 const PAUSE_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
-pub(crate) async fn get(
-    State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
-    headers: HeaderMap,
-) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
+pub(crate) async fn get(State(state): State<AdminApiState>, headers: HeaderMap) -> Response {
     if let Err(response) = authenticated_admin_session(&state, &headers).await {
         return *response;
     }

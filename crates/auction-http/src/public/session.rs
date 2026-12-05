@@ -30,7 +30,7 @@ pub(crate) async fn login_session(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if let Some(response) = session_guard(&state, &headers, address, true, true) {
+    if let Some(response) = session_guard(&state, &headers, address, true) {
         return response;
     }
     let Some(session) = state.session() else {
@@ -105,7 +105,7 @@ pub(crate) async fn refresh_session_cookie(
     request: Request,
 ) -> Response {
     let (parts, body) = request.into_parts();
-    if let Some(response) = session_guard(&state, &parts.headers, address, true, false) {
+    if let Some(response) = session_guard(&state, &parts.headers, address, false) {
         return response;
     }
     if parts.uri.query().is_some() {
@@ -157,7 +157,7 @@ pub(crate) async fn logout_session(
     ConnectInfo(address): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
 ) -> Response {
-    if let Some(response) = session_guard(&state, &headers, address, true, false) {
+    if let Some(response) = session_guard(&state, &headers, address, false) {
         return response;
     }
     let Some(session) = state.session() else {

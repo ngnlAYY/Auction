@@ -2,8 +2,6 @@
 //! 该模块只负责旧契约的查询参数、分页和安全 DTO 映射；回滚命令由 `admin/users` 的
 //! `revert_rename` 持有，列表同时返回当前用户版本供页面建立 state-version fence。
 
-use std::net::SocketAddr;
-
 use auction_application::admin::{
     AdminRenameListRequest, AdminRenameRecord, MAX_ADMIN_RENAME_OFFSET, MAX_ADMIN_RENAME_PAGE_SIZE,
 };
@@ -14,7 +12,7 @@ use auction_contracts::{
 };
 use axum::{
     Json,
-    extract::{ConnectInfo, State},
+    extract::State,
     http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
 };
@@ -27,9 +25,7 @@ use crate::errors::{
 };
 use crate::mapping::timestamp;
 use crate::query::{page_offset, parse_positive_i64, parse_query};
-use crate::session::{
-    admin_session_guard, authenticated_admin_session, internal_error, no_store_headers,
-};
+use crate::session::{authenticated_admin_session, internal_error, no_store_headers};
 use crate::state::AdminApiState;
 
 const DEFAULT_PAGE_SIZE: i64 = 50;
@@ -37,13 +33,9 @@ const DEFAULT_PAGE_SIZE: i64 = 50;
 /// 读取 Admin 改名历史。
 pub(crate) async fn list(
     State(state): State<AdminApiState>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    if let Some(response) = admin_session_guard(&state, &headers, address, false, false) {
-        return response;
-    }
     if let Err(response) = authenticated_admin_session(&state, &headers).await {
         return *response;
     }

@@ -55,7 +55,7 @@ pub(crate) async fn set_session_preference(
     request: Request,
 ) -> Response {
     let (parts, body) = request.into_parts();
-    if let Some(response) = session_guard(&state, &parts.headers, address, true, false) {
+    if let Some(response) = session_guard(&state, &parts.headers, address, false) {
         return response;
     }
     let identity = match authenticated_public_mutation_identity(&state, &parts.headers).await {

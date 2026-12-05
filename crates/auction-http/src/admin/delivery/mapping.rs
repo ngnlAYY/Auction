@@ -1363,13 +1363,8 @@ mod tests {
                 "/api/v1/admin/deliveries?include=settlement_returns",
             ),
         ] {
-            let response = list(
-                State(state.clone()),
-                admin_address(),
-                admin_headers(),
-                uri.parse().expect("列表 URI"),
-            )
-            .await;
+            let response =
+                list(State(state.clone()), admin_headers(), uri.parse().expect("列表 URI")).await;
             assert_http(name, StatusCode::OK, response).await;
         }
 
@@ -1382,7 +1377,6 @@ mod tests {
         ] {
             let response = player_support(
                 State(state.clone()),
-                admin_address(),
                 admin_headers(),
                 uri.parse().expect("玩家支持 URI"),
             )
@@ -1409,7 +1403,6 @@ mod tests {
             let uri = format!("/api/v1/admin/deliveries/{id}{include}");
             let response = detail(
                 State(state.clone()),
-                admin_address(),
                 Path(id),
                 admin_headers(),
                 uri.parse().expect("详情 URI"),
@@ -1419,14 +1412,9 @@ mod tests {
         }
         let take_id = settlement_return_take().delivery.id.to_string();
         let uri = format!("/api/v1/admin/deliveries/{take_id}");
-        let omitted = detail(
-            State(state),
-            admin_address(),
-            Path(take_id),
-            admin_headers(),
-            uri.parse().expect("详情 URI"),
-        )
-        .await;
+        let omitted =
+            detail(State(state), Path(take_id), admin_headers(), uri.parse().expect("详情 URI"))
+                .await;
         assert_http("admin/error-delivery-projection-excluded", StatusCode::NOT_FOUND, omitted)
             .await;
     }

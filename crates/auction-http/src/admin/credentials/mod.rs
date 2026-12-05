@@ -10,7 +10,7 @@ mod list;
 mod mapping;
 
 pub(crate) use boundary::{
-    feature_unavailable, invalid_json, invalid_query, invalid_request, map_error, mutation_boundary,
+    feature_unavailable, invalid_query, invalid_request, map_error, mutation_boundary,
 };
 pub(crate) use check::check;
 pub(crate) use commands::{create, delete, mutate};

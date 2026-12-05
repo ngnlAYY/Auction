@@ -19,6 +19,7 @@ use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
 use super::boundary::{error, json_error};
+use crate::errors::consignment::invalid_deposit;
 use crate::middleware::strict_json::application_json;
 use crate::query::{parse_canonical_uuid, parse_query};
 
@@ -152,10 +153,6 @@ pub(super) fn domain_listing_version(
 ) -> Result<auction_domain::consignment::ListingVersion, ConsignmentError> {
     let value = u64::try_from(value).map_err(invalid_deposit)?;
     auction_domain::consignment::ListingVersion::new(value).map_err(invalid_deposit)
-}
-
-fn invalid_deposit<T>(_error: T) -> ConsignmentError {
-    ConsignmentError::InvalidDepositRequest
 }
 
 #[derive(Deserialize)]

@@ -27,6 +27,7 @@ use axum::http::{HeaderMap, Uri};
 use axum::middleware;
 use serde::de::DeserializeOwned;
 
+use crate::errors::consignment::{invalid_deposit, unavailable};
 use crate::middleware::method_strict;
 use crate::middleware::security::AnonymousReadGate;
 use crate::middleware::{boundary, read_gate, response_cache};
@@ -93,7 +94,7 @@ async fn status<S: DepositState>(State(state): State<S>, uri: Uri) -> RouteResul
     no_query(&uri)?;
     let capabilities = state.deposit();
     let reader = capabilities.read.as_ref().ok_or(ConsignmentError::Unavailable)?;
-    let status = reader.status().await.map_err(read_failure)?;
+    let status = reader.status().await.map_err(unavailable)?;
     response::loaded(status_dto(status)?)
 }
 
@@ -114,7 +115,7 @@ async fn instructions<S: DepositState>(
     let instructions = reader
         .instructions(UserId::from_uuid(identity.user_id), listing_id)
         .await
-        .map_err(read_failure)?
+        .map_err(unavailable)?
         .ok_or_else(|| ConsignmentError::from(ListingBusinessRejection::ListingNotFound))?;
     response::loaded(instructions_dto(instructions))
 }
@@ -410,10 +411,6 @@ fn positive_version(
     auction_domain::consignment::ListingVersion::new(value).map_err(invalid_deposit)
 }
 
-fn invalid_deposit<T>(_error: T) -> ConsignmentError {
-    ConsignmentError::InvalidDepositRequest
-}
-
 fn no_query(uri: &Uri) -> Result<(), ConsignmentError> {
     if uri.query().is_some_and(|query| !query.is_empty()) {
         return Err(ConsignmentError::InvalidDepositRequest);
@@ -440,8 +437,4 @@ async fn decode_write<T: DeserializeOwned>(
         ) => RouteError::Consignment(ConsignmentError::InvalidDepositRequest),
         other => other,
     })
-}
-
-fn read_failure(_error: ConsignmentError) -> ConsignmentError {
-    ConsignmentError::Unavailable
 }

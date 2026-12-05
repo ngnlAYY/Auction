@@ -284,11 +284,15 @@ fn price_history_entry_matches_request(
         && request.closed_before.is_none_or(|before| entry.closed_at < before)
         && request.minimum_price.is_none_or(|minimum| entry.price >= minimum)
         && request.maximum_price.is_none_or(|maximum| entry.price <= maximum)
-        && request.buyer.as_ref().is_none_or(|buyer| entry.buyer_name.eq_ignore_ascii_case(buyer))
+        // 与存储层 `lower(...)` 筛选同口径做 Unicode 大小写折叠，避免非 ASCII 名被误判为不匹配。
+        && request
+            .buyer
+            .as_ref()
+            .is_none_or(|buyer| entry.buyer_name.to_lowercase() == buyer.to_lowercase())
         && request
             .seller
             .as_ref()
-            .is_none_or(|seller| entry.seller_name.eq_ignore_ascii_case(seller))
+            .is_none_or(|seller| entry.seller_name.to_lowercase() == seller.to_lowercase())
 }
 
 fn parse_history_name_terms(value: Option<&String>) -> Result<Vec<String>, ()> {
