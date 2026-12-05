@@ -22,6 +22,7 @@ use uuid::Uuid;
 
 use crate::database::DatabaseStore;
 use crate::database::backend::is_serialization_conflict;
+use crate::database::backend::observed_serialization_conflict;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::{
     DepositArbitration, DepositTarget, StoredReceipt,
@@ -79,7 +80,7 @@ fn preflight_unavailable(error: sqlx::Error) -> ConsignmentError {
 
 /// 待读前缀删除失败；如实保留 40001/40P01 重试语义，其余回滚后由下一轮重新领取。
 fn prefix_unavailable(error: sqlx::Error) -> WriteError {
-    if is_serialization_conflict(&error) {
+    if observed_serialization_conflict(&error) {
         return WriteError::RetryConflict;
     }
     crate::database::log_discarded_sql_error(
