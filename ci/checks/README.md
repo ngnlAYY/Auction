@@ -91,7 +91,7 @@ bash ci/checks/web-payload-test.sh
 bash ci/checks/web-bundle-test.sh
 ```
 
-自测用替身 mise 验证 `RUSTC_WRAPPER=sccache` 时固定包装器路径及 daemon 身份，核对工具闭集（sccache、bun）及顺序，稳定目录只认 `public` 与 `admin`；`web/node_modules` 缺失、准备凭据缺失/摘要不符/bun 版本不符、`node_modules/.bin/vite` 缺失时分别失败并提示 `mise run web-prepare`，凭据相符的正例通过。`ci/release/web-bundle.sh` 用替身 `bun` 走完整入口：成功时经 bun 调用 vite 并写入 `profile=solid-release`、`stack=solid` 的回执；未知 surface 在任何构建与目录副作用之前失败；vite 构建失败时入口失败并保留旧稳定目录；并发的两次构建由 surface 锁串行化且不留备份目录；稳定目录用精确目标整体替换，中断后可恢复。brotli 的枚举、临时清单、`stat`、压缩与副本写入失败都会传播。发布入口 `ci/release/release.sh`：BUILD-INFO 的字段顺序、`web_stack_public/admin=solid` 与 `web-embed` feature、构建输入未变时复用、技术栈回执被改写时重建、Public 或 Admin 任一端的稳定 payload 缺失或摘要变化都会触发两端重建；`run-web` 带 `web-embed` 并注入页面构建号，缺少 `WEB-BUILD-INFO` 时提示先运行 `mise run web-build`；依赖清单对 `bun.lock` 摘要与 bun 版本失败的处理。
+自测用替身 mise 验证 `RUSTC_WRAPPER=sccache` 时固定包装器路径及 daemon 身份，核对工具闭集（sccache、bun）及顺序，稳定目录只认 `public` 与 `admin`；`web/node_modules` 缺失、准备凭据缺失/摘要不符/bun 版本不符、`node_modules/.bin/vite` 缺失时分别失败并提示 `mise run web-prepare`，凭据相符的正例通过。`ci/release/web-bundle.sh` 用替身 `bun` 走完整入口：成功时经 bun 调用 vite 并写入 `profile=solid-release`、`stack=solid` 的回执；未知 surface 在任何构建与目录副作用之前失败；vite 构建失败时入口失败并保留旧稳定目录；并发的两次构建由 surface 锁串行化且不留备份目录；稳定目录用精确目标整体替换，中断后可恢复。brotli 的枚举、临时清单、`stat`、压缩与副本写入失败都会传播。发布入口 `ci/release/release.sh`：BUILD-INFO 的字段顺序与 `web-embed` feature、构建输入未变时复用、Public 或 Admin 任一端的稳定 payload 缺失或摘要变化都会触发两端重建；`run-web` 带 `web-embed` 并注入页面构建号，缺少 `WEB-BUILD-INFO` 时提示先运行 `mise run web-build`；依赖清单对 `bun.lock` 摘要与 bun 版本失败的处理。
 
 ## Web 包边界
 

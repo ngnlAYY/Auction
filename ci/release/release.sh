@@ -173,8 +173,6 @@ write_build_info() {
 		"source_fingerprint=$fingerprint" \
 		"cargo_lock_sha256=$lock_sha" \
 		"features=$features" \
-		web_stack_public=solid \
-		web_stack_admin=solid \
 		"build_inputs_sha256=$inputs_sha" \
 		"build_env_sha256=$environment_sha" \
 		>"$destination"
@@ -473,9 +471,7 @@ verify_build_info() {
 	$(read_build_info "$info" variant) != "$expected_variant" ||
 	$(read_build_info "$info" build_inputs_sha256) != "$current_inputs" ||
 	$(read_build_info "$info" cargo_lock_sha256) != "$current_lock" ||
-	$(read_build_info "$info" build_env_sha256) != "$current_environment" ||
-	$(read_build_info "$info" web_stack_public) != solid ||
-	$(read_build_info "$info" web_stack_admin) != solid ]]; then
+	$(read_build_info "$info" build_env_sha256) != "$current_environment" ]]; then
 		printf '发布构建信息与当前构建输入不一致，请重新构建：%s\n' "$root" >&2
 		return 1
 	fi

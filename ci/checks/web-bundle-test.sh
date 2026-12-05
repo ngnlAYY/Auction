@@ -599,27 +599,16 @@ reuse=$fixture/reuse
 make_reuse_release_fixture "$reuse"
 run_release_fixture "$reuse" "$reuse/first.out" || fail '发布构建替身应成功'
 cp "$reuse/target/dist/artifacts/embedded/BUILD-INFO" "$reuse/first-info"
-expected_keys='schema variant source_commit source_worktree source_fingerprint cargo_lock_sha256 features web_stack_public web_stack_admin build_inputs_sha256 build_env_sha256'
+expected_keys='schema variant source_commit source_worktree source_fingerprint cargo_lock_sha256 features build_inputs_sha256 build_env_sha256'
 actual_keys=$(sed -n 's/^\([^=]*\)=.*/\1/p' "$reuse/first-info" | tr '\n' ' ')
 [[ "$actual_keys" == "$expected_keys " ]] ||
 	fail "BUILD-INFO 字段顺序发生变化：$actual_keys"
-grep -qx 'web_stack_public=solid' "$reuse/first-info" || fail '回执未记录 Public 技术栈'
-grep -qx 'web_stack_admin=solid' "$reuse/first-info" || fail '回执未记录 Admin 技术栈'
 grep -qx 'features=auction-public-api/web-embed,auction-admin-api/web-embed' "$reuse/first-info" ||
 	fail '回执未记录实际 feature'
 [[ $(wc -l <"$reuse/calls.log") -eq 1 ]] || fail '发布构建应只调用一次 cargo'
 run_release_fixture "$reuse" "$reuse/reuse.out" || fail '发布构建再次运行应成功'
 [[ $(<"$reuse/reuse.out") == *'复用'* ]] || fail '构建输入未变时应复用'
 [[ $(wc -l <"$reuse/calls.log") -eq 1 ]] || fail '复用不应重新调用 cargo'
-# 回执声明的技术栈与当前不符（旧回执或被改写）时必须判为不可复用并重建。
-reuse_artifact=$reuse/target/dist/artifacts/embedded
-sed -i 's/^web_stack_admin=solid$/web_stack_admin=dioxus/' "$reuse_artifact/BUILD-INFO"
-# 同步摘要清单，让失败只能来自技术栈字段而不是校验和。
-(cd "$reuse_artifact" && sed -i "s/^[0-9a-f]\{64\}  BUILD-INFO$/$(sha256sum BUILD-INFO | cut -d' ' -f1)  BUILD-INFO/" SHA256SUMS)
-run_release_fixture "$reuse" "$reuse/stack-changed.out" || fail '技术栈回执被改写后的构建应成功'
-[[ $(<"$reuse/stack-changed.out") != *'复用'* && $(<"$reuse/stack-changed.out") == *'发布构建信息与当前构建输入不一致'* ]] ||
-	fail '技术栈回执不符时不得复用制品'
-[[ $(wc -l <"$reuse/calls.log") -eq 2 ]] || fail '技术栈回执不符时应重新编译'
 
 # 稳定页面被改写成另一摘要后，原生回执仍匹配也不能复用；两端当前 payload 必须与制品一致。
 mixed=$fixture/reuse-mixed
