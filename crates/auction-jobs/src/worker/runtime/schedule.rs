@@ -574,3 +574,93 @@ fn identities(world_id: &str, round_identity: &str) -> Identities {
         resume_command_id: CommandId::from_uuid(id("resume-polling")),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use auction_application::scheduling::ScheduledRoundSnapshot;
+    use auction_time::{Duration, Timestamp};
+    use jiff::civil;
+    use uuid::Uuid;
+
+    use super::{MAIL_PAUSE_LEAD, identities, round_identity, round_mail_gate};
+
+    fn at(hours: i64) -> Timestamp {
+        Timestamp::UNIX_EPOCH + Duration::hours(hours)
+    }
+
+    fn snapshot() -> ScheduledRoundSnapshot {
+        ScheduledRoundSnapshot {
+            round_id: Uuid::from_u128(1),
+            auction_id: None,
+            active: true,
+            world_id: "w".to_owned(),
+            local_week: civil::date(2026, 11, 2),
+            slot_key: None,
+            preview_due_at: at(10),
+            open_due_at: at(100),
+            scheduled_end_at: at(200),
+            create_command_id: Uuid::from_u128(2),
+            preview_completed_at: None,
+            open_completed_at: None,
+        }
+    }
+
+    #[test]
+    fn mailbox_gate_pauses_resumes_or_abstains_by_round_facts() {
+        let lead = MAIL_PAUSE_LEAD;
+        let pause_from = at(100) - lead;
+        // (active, 预览完成, 开拍完成, now, 期望 paused)
+        let cases = [
+            (true, false, false, at(1000), None),
+            (true, true, false, pause_from - Duration::seconds(1), None),
+            (true, true, false, pause_from, Some(true)),
+            (true, true, true, at(0), Some(false)),
+            (false, true, false, at(0), Some(false)),
+            (false, false, false, at(1000), None),
+        ];
+        for (active, preview, open, now, expected) in cases {
+            let mut round = snapshot();
+            round.active = active;
+            round.preview_completed_at = preview.then(|| at(11));
+            round.open_completed_at = open.then(|| at(12));
+            let gate = round_mail_gate(&round, now);
+            assert_eq!(
+                gate.as_ref().map(|gate| gate.paused),
+                expected,
+                "{active} {preview} {open}"
+            );
+            if let Some(gate) = gate {
+                assert_eq!(gate.round_identity, "2026-11-02");
+            }
+        }
+    }
+
+    #[test]
+    fn round_identity_prefers_slot_key_then_local_week_date() {
+        let mut round = snapshot();
+        assert_eq!(round_identity(&round), "2026-11-02");
+        round.slot_key = Some("eb-1".to_owned());
+        assert_eq!(round_identity(&round), "eb-1");
+    }
+
+    #[test]
+    fn derived_identity_is_stable_and_varies_by_world_and_segment() {
+        let base = identities("w", "2026-11-02");
+        let again = identities("w", "2026-11-02");
+        assert_eq!(base.round_id, again.round_id);
+        assert_eq!(base.create_command_id, again.create_command_id);
+        let ids = [
+            base.round_id,
+            base.auction_id.as_uuid(),
+            base.create_command_id.as_uuid(),
+            base.pause_command_id.as_uuid(),
+            base.resume_command_id.as_uuid(),
+        ];
+        for (index, left) in ids.iter().enumerate() {
+            assert!(!left.is_nil());
+            assert!(ids[index + 1..].iter().all(|right| right != left));
+        }
+        assert_ne!(base.round_id, identities("w2", "2026-11-02").round_id);
+        assert_ne!(base.round_id, identities("w", "2026-11-09").round_id);
+    }
+}
