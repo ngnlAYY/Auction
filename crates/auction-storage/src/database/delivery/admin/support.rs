@@ -13,6 +13,7 @@ use auction_application::delivery::{
     PlayerSupportDeal, PlayerSupportNotification, PlayerSupportObligation, PlayerSupportReference,
     PlayerSupportRequest, PlayerSupportSelector, PlayerSupportUser,
 };
+use sqlx::postgres::PgRow;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
@@ -180,10 +181,10 @@ async fn references(
     .fetch_all(&mut **transaction)
     .await
     .map_err(map_storage_error)?;
-    Ok(rows
-        .into_iter()
-        .map(|row| PlayerSupportReference { kind: row.get::<String, _>("kind"), id: reference })
-        .collect())
+    rows.iter()
+        .map(|row| Ok(PlayerSupportReference { kind: row.try_get("kind")?, id: reference }))
+        .collect::<Result<_, sqlx::Error>>()
+        .map_err(map_storage_error)
 }
 
 async fn user_row(
@@ -196,13 +197,16 @@ async fn user_row(
             .fetch_optional(&mut **transaction)
             .await
             .map_err(map_storage_error)?;
-    let Some(row) = row else { return Ok(None) };
-    Ok(Some(PlayerSupportUser {
-        id: row.get("id"),
-        username: row.get("username"),
-        status: row.get("status"),
-        game_player_id: row.get("game_player_id"),
-    }))
+    row.map(|row| {
+        Ok(PlayerSupportUser {
+            id: row.try_get("id")?,
+            username: row.try_get("username")?,
+            status: row.try_get("status")?,
+            game_player_id: row.try_get("game_player_id")?,
+        })
+    })
+    .transpose()
+    .map_err(map_storage_error)
 }
 
 async fn bids(
@@ -226,25 +230,20 @@ async fn bids(
     .fetch_all(&mut **transaction)
     .await
     .map_err(map_storage_error)?;
-    let mut entries = Vec::new();
-    for row in rows {
-        if entries.len() as i64 == MAX_PLAYER_SUPPORT_ROWS {
-            *truncated = true;
-            break;
-        }
-        entries.push(PlayerSupportBid {
-            bid_id: row.get("id"),
-            lot_id: row.get("lot_id"),
-            auction_id: row.get("auction_id"),
-            lot_number: row.get("lot_number"),
-            world_id: row.get("world_id"),
-            amount: row.get("amount"),
-            mechanism: row.get("mechanism"),
-            lot_status: row.get("lot_status"),
-            created_at: row.get("created_at"),
-        });
-    }
-    Ok(entries)
+    capped(&rows, truncated, |row| {
+        Ok(PlayerSupportBid {
+            bid_id: row.try_get("id")?,
+            lot_id: row.try_get("lot_id")?,
+            auction_id: row.try_get("auction_id")?,
+            lot_number: row.try_get("lot_number")?,
+            world_id: row.try_get("world_id")?,
+            amount: row.try_get("amount")?,
+            mechanism: row.try_get("mechanism")?,
+            lot_status: row.try_get("lot_status")?,
+            created_at: row.try_get("created_at")?,
+        })
+    })
+    .map_err(map_storage_error)
 }
 
 async fn deals(
@@ -270,23 +269,18 @@ async fn deals(
     .fetch_all(&mut **transaction)
     .await
     .map_err(map_storage_error)?;
-    let mut entries = Vec::new();
-    for row in rows {
-        if entries.len() as i64 == MAX_PLAYER_SUPPORT_ROWS {
-            *truncated = true;
-            break;
-        }
-        entries.push(PlayerSupportDeal {
-            lot_id: row.get("lot_id"),
-            auction_id: row.get("auction_id"),
-            lot_number: row.get("lot_number"),
-            world_id: row.get("world_id"),
-            equipment_name: row.get("equipment_name"),
-            final_price: row.get("current_price"),
-            effective_end_at: row.get("effective_end_at"),
-        });
-    }
-    Ok(entries)
+    capped(&rows, truncated, |row| {
+        Ok(PlayerSupportDeal {
+            lot_id: row.try_get("lot_id")?,
+            auction_id: row.try_get("auction_id")?,
+            lot_number: row.try_get("lot_number")?,
+            world_id: row.try_get("world_id")?,
+            equipment_name: row.try_get("equipment_name")?,
+            final_price: row.try_get("current_price")?,
+            effective_end_at: row.try_get("effective_end_at")?,
+        })
+    })
+    .map_err(map_storage_error)
 }
 
 async fn obligations(
@@ -313,26 +307,21 @@ async fn obligations(
     .fetch_all(&mut **transaction)
     .await
     .map_err(map_storage_error)?;
-    let mut entries = Vec::new();
-    for row in rows {
-        if entries.len() as i64 == MAX_PLAYER_SUPPORT_ROWS {
-            *truncated = true;
-            break;
-        }
-        entries.push(PlayerSupportObligation {
-            obligation_id: row.get("id"),
-            auction_id: row.get("auction_id"),
-            lot_id: row.get("lot_id"),
-            world_id: row.get("world_id"),
-            obligation_kind: row.get("obligation_kind"),
-            business_state: row.get("business_state"),
-            amount: row.get("amount"),
-            fulfillment_state: row.get("execution_state"),
-            fulfillment_error_code: row.get("last_error_code"),
-            delivery_id: row.get("delivery_id"),
-        });
-    }
-    Ok(entries)
+    capped(&rows, truncated, |row| {
+        Ok(PlayerSupportObligation {
+            obligation_id: row.try_get("id")?,
+            auction_id: row.try_get("auction_id")?,
+            lot_id: row.try_get("lot_id")?,
+            world_id: row.try_get("world_id")?,
+            obligation_kind: row.try_get("obligation_kind")?,
+            business_state: row.try_get("business_state")?,
+            amount: row.try_get("amount")?,
+            fulfillment_state: row.try_get("execution_state")?,
+            fulfillment_error_code: row.try_get("last_error_code")?,
+            delivery_id: row.try_get("delivery_id")?,
+        })
+    })
+    .map_err(map_storage_error)
 }
 
 async fn deliveries(
@@ -379,15 +368,7 @@ async fn deliveries(
     .fetch_all(&mut **transaction)
     .await
     .map_err(map_storage_error)?;
-    let mut entries = Vec::new();
-    for row in rows {
-        if entries.len() as i64 == MAX_PLAYER_SUPPORT_ROWS {
-            *truncated = true;
-            break;
-        }
-        entries.push(snapshot(&row)?);
-    }
-    Ok(entries)
+    capped(&rows, truncated, snapshot)
 }
 
 async fn notifications(
@@ -438,26 +419,33 @@ async fn notifications(
     .fetch_all(&mut **transaction)
     .await
     .map_err(map_storage_error)?;
-    let mut entries = Vec::new();
-    for row in rows {
-        if entries.len() as i64 == MAX_PLAYER_SUPPORT_ROWS {
-            *truncated = true;
-            break;
-        }
-        entries.push(PlayerSupportNotification {
-            notification_id: row.get("notification_id"),
-            channel: row.get("channel"),
-            kind: row.get("kind"),
-            lot_id: row.get("lot_id"),
-            auction_id: row.get("auction_id"),
-            state: row.get("state"),
-            state_reason: row.get("state_reason"),
-            delivery_id: row.get("delivery_id"),
-            created_at: row.get("created_at"),
-            updated_at: row.get("updated_at"),
-        });
-    }
-    Ok(entries)
+    capped(&rows, truncated, notification_from_row).map_err(map_storage_error)
+}
+
+/// 取至多上限行；`LIMIT 上限 + 1` 多出的一行只用于标记截断。
+fn capped<T, E>(
+    rows: &[PgRow],
+    truncated: &mut bool,
+    map: impl FnMut(&PgRow) -> Result<T, E>,
+) -> Result<Vec<T>, E> {
+    let limit = usize::try_from(MAX_PLAYER_SUPPORT_ROWS).unwrap_or(usize::MAX);
+    *truncated |= rows.len() > limit;
+    rows.iter().take(limit).map(map).collect()
+}
+
+fn notification_from_row(row: &PgRow) -> Result<PlayerSupportNotification, sqlx::Error> {
+    Ok(PlayerSupportNotification {
+        notification_id: row.try_get("notification_id")?,
+        channel: row.try_get("channel")?,
+        kind: row.try_get("kind")?,
+        lot_id: row.try_get("lot_id")?,
+        auction_id: row.try_get("auction_id")?,
+        state: row.try_get("state")?,
+        state_reason: row.try_get("state_reason")?,
+        delivery_id: row.try_get("delivery_id")?,
+        created_at: row.try_get("created_at")?,
+        updated_at: row.try_get("updated_at")?,
+    })
 }
 
 /// 参考编号补入的目标分区与共享的截断标记。
@@ -548,22 +536,8 @@ async fn attach_reference(
         .await
         .map_err(map_storage_error)?;
         if let Some(row) = row {
-            insert_reference(
-                notifications,
-                PlayerSupportNotification {
-                    notification_id: row.get("notification_id"),
-                    channel: row.get("channel"),
-                    kind: row.get("kind"),
-                    lot_id: row.get("lot_id"),
-                    auction_id: row.get("auction_id"),
-                    state: row.get("state"),
-                    state_reason: row.get("state_reason"),
-                    delivery_id: row.get("delivery_id"),
-                    created_at: row.get("created_at"),
-                    updated_at: row.get("updated_at"),
-                },
-                truncated,
-            );
+            let notification = notification_from_row(&row).map_err(map_storage_error)?;
+            insert_reference(notifications, notification, truncated);
         }
     }
     Ok(())

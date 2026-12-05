@@ -63,7 +63,13 @@ impl SettlementInternalFulfillmentStore for crate::DatabaseStore {
                 obligation_id,
             )
             .await
-            .map_err(|_| storage_error("旧自寄修复证明不匹配"))?;
+            .map_err(|error| match error {
+                // SQL 故障已由资金映射记录安全投影；它不是证明不匹配。
+                FundingError::Storage | FundingError::SerializationConflict => {
+                    storage_error("旧自寄修复证明不可用")
+                }
+                _ => storage_error("旧自寄修复证明不匹配"),
+            })?;
             tx.commit().await.map_err(|error| {
                 crate::database::log_discarded_sql_error(
                     &error,

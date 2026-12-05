@@ -328,7 +328,7 @@ impl PgRightNoticeStore {
         // 另一 Worker 就能重新领取，破坏租约。零与亚秒租约上取整到 1 秒。
         let lease = auction_time::Duration::from_std(lease.max(Duration::from_secs(1))).map_err(
             |error| {
-                let _ = std::hint::black_box(error);
+                tracing::warn!(%error, "受限权利通知租约时长超出范围");
                 NoticeTxError::Store(RightNoticeStoreError::Unavailable)
             },
         )?;

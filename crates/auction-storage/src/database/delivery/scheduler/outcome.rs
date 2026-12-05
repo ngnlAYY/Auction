@@ -16,7 +16,6 @@ pub(super) async fn succeed_postgres(
     pool: &crate::database::TrackedPool<Postgres>,
     claim: &DeliveryWorkClaim,
     result: &DeliverySendResult,
-    completed_at: Timestamp,
 ) -> Result<(), auction_application::core::RepositoryError> {
     let payload_operation = claim.payload.get("operation").and_then(serde_json::Value::as_str);
     let result_operation =
@@ -50,7 +49,6 @@ pub(super) async fn succeed_postgres(
     persist(
         pool,
         claim,
-        completed_at,
         Terminal {
             status: "succeeded",
             reference: Some(&result.external_reference),
@@ -68,7 +66,6 @@ pub(super) async fn succeed_postgres(
 pub(super) async fn reject_preparation_postgres(
     pool: &crate::database::TrackedPool<Postgres>,
     claim: &DeliveryWorkClaim,
-    completed_at: Timestamp,
 ) -> Result<(), auction_application::core::RepositoryError> {
     let metadata = serde_json::json!({
         "stage": "preflight_blocked",
@@ -79,7 +76,6 @@ pub(super) async fn reject_preparation_postgres(
     persist(
         pool,
         claim,
-        completed_at,
         Terminal {
             status: "failed",
             reference: None,
@@ -100,12 +96,10 @@ pub(super) async fn fail_postgres(
     outcome_unknown: bool,
     external_reference: Option<&str>,
     result_metadata: &serde_json::Value,
-    completed_at: Timestamp,
 ) -> Result<(), auction_application::core::RepositoryError> {
     persist(
         pool,
         claim,
-        completed_at,
         Terminal {
             status: if outcome_unknown { "manual_reconcile" } else { "failed" },
             reference: external_reference,
@@ -133,7 +127,6 @@ struct Terminal<'a> {
 async fn persist(
     pool: &crate::database::TrackedPool<Postgres>,
     claim: &DeliveryWorkClaim,
-    completed_at: Timestamp,
     terminal: Terminal<'_>,
 ) -> Result<(), auction_application::core::RepositoryError> {
     crate::database::retry_conflicts(
@@ -141,16 +134,18 @@ async fn persist(
         auction_observability::DatabaseTransactionOwner::DeliveryOutcome,
         crate::database::SERIALIZABLE_ATTEMPTS,
         OutcomeError::retryable,
-        || persist_once(pool, claim, completed_at, &terminal),
+        || persist_once(pool, claim, &terminal),
     )
     .await
-    .map_err(|_| repository_error("delivery终态未确定写入，保留资金占用并核对原记录"))
+    .map_err(|error| {
+        error.log_discarded("delivery 终态未确定写入");
+        repository_error("delivery终态未确定写入，保留资金占用并核对原记录")
+    })
 }
 
 async fn persist_once(
     pool: &crate::database::TrackedPool<Postgres>,
     claim: &DeliveryWorkClaim,
-    _completed_at: Timestamp,
     terminal: &Terminal<'_>,
 ) -> Result<(), OutcomeError> {
     let mut tx = pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
@@ -339,6 +334,20 @@ pub(super) enum OutcomeError {
     Sqlx(sqlx::Error),
     Funding(auction_application::settlement::FundingError),
     Rejected,
+}
+impl OutcomeError {
+    /// 重试结果被收成固定错误前记录安全分类：SQL 错误只记安全投影，资金错误只记闭集分类。
+    pub(super) fn log_discarded(&self, context: &'static str) {
+        match self {
+            Self::Sqlx(error) => {
+                crate::database::log_discarded_sql_error(error, "delivery_outcome", context);
+            }
+            Self::Funding(error) => {
+                tracing::warn!(safe_kind = error.safe_kind(), context, "delivery 资金写入失败");
+            }
+            Self::Rejected => tracing::warn!(context, "delivery 终态写入被持久事实拒绝"),
+        }
+    }
 }
 impl From<sqlx::Error> for OutcomeError {
     fn from(error: sqlx::Error) -> Self {

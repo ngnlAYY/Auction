@@ -179,10 +179,8 @@ async fn release_source(
                 _ => row.try_get("payment_obligation_id")?,
             };
             let evidence_obligation: String = row.try_get("evidence_obligation")?;
-            let evidence_obligation = Uuid::parse_str(&evidence_obligation).map_err(|error| {
-                let _ = std::hint::black_box(error);
-                invariant("consignment_release_recovery_obligation")
-            })?;
+            let evidence_obligation = Uuid::parse_str(&evidence_obligation)
+                .map_err(invariant_decoding("consignment_release_recovery_obligation"))?;
             if evidence_obligation != obligation_id {
                 return Err(invariant("consignment_release_recovery_obligation"));
             }

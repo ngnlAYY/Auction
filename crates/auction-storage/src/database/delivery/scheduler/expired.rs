@@ -13,7 +13,6 @@ use crate::database::settlement::funding;
 
 pub(super) async fn reconcile(
     pool: &crate::database::TrackedPool<Postgres>,
-    _now: Timestamp,
     grace_micros: i64,
     notifications: &dyn auction_application::notification_metrics::NotificationRecorder,
 ) -> Result<(), auction_application::core::RepositoryError> {
@@ -44,7 +43,10 @@ pub(super) async fn reconcile(
             || expire_one(pool, id, grace_micros, notifications),
         )
         .await
-        .map_err(|_| mapping::repository_error("过期delivery资金隔离未确定完成"))?;
+        .map_err(|error| {
+            error.log_discarded("过期 delivery 资金隔离未确定完成");
+            mapping::repository_error("过期delivery资金隔离未确定完成")
+        })?;
     }
     Ok(())
 }

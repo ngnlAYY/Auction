@@ -510,9 +510,3 @@ pub(super) fn linked_remote_id(quarantine_id: Uuid, remote: &[u8]) -> String {
     digest.update(remote);
     format!("q-{}", lower_hex(digest.finalize().as_slice()))
 }
-
-// 两个旧 owner 写端由 `release` 叶子承载；这里保留合同指定的调用点路径，集成按此接入。
-#[allow(unused_imports, reason = "合同指定的集成调用点路径")]
-pub(crate) use super::release::handoff_recovery_return_in_tx;
-#[allow(unused_imports, reason = "合同指定的集成调用点路径")]
-pub(crate) use super::release::handoff_return_case_in_tx;

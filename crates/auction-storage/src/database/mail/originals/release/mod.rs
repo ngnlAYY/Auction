@@ -1,8 +1,8 @@
 //! 隔离解除：在同一顶层事务内复判、写终局与解除，并交还原 owner。
 
 use auction_application::consignment::{
-    ConsignmentError, DepositBusinessRejection, DepositOperation, ReleaseQuarantineCommand,
-    ReleaseReceipt,
+    ConsignmentError, DepositBusinessRejection, DepositOperation, DispositionAction,
+    ReleaseQuarantineCommand, ReleaseReceipt,
 };
 use auction_domain::CommandId;
 use auction_domain::consignment::deposit::{ReleaseKind, ReleasePlan};
@@ -20,11 +20,12 @@ use crate::database::consignment::commands::{LockKeys, with_deposit_transaction}
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::deposit::repository::DepositRepository;
 use crate::database::consignment::returns::release_acquire;
+use crate::database::recovery::scheduler::handoff_recovery_return_in_tx;
 
 mod guard;
 mod handoff;
 use guard::{release_db_kind, same_equipment_set, same_user_set};
-pub(crate) use handoff::{handoff_recovery_return_in_tx, handoff_return_case_in_tx};
+pub(crate) use handoff::handoff_return_case_in_tx;
 
 pub(crate) async fn release_quarantine_port(
     repository: &DepositRepository,
@@ -279,8 +280,13 @@ async fn release_normal(
         decision_id,
         plan.kind,
     );
-    if plan.kind == ReleaseKind::Accept {
-        let action = auction_application::consignment::DispositionAction::Take;
+    let work = match plan.kind {
+        ReleaseKind::Accept => Some((DispositionAction::Take, None)),
+        ReleaseKind::Return => Some((DispositionAction::Return, plan.return_manifest.as_ref())),
+        _ => None,
+    };
+    // 先建邮件处置工作，再接受物品；与拆分前的写入顺序一致。
+    if let Some((action, return_manifest)) = work {
         let (delivery_id, delivery_command_id) =
             super::disposition::delivery_identity(decision_id, action);
         create_work_in_tx(
@@ -294,11 +300,13 @@ async fn release_normal(
                 mail_key: &quarantine.mail_key,
                 observation,
                 subject: "consign",
-                return_manifest: None,
+                return_manifest,
                 now,
             },
         )
         .await?;
+    }
+    if plan.kind == ReleaseKind::Accept {
         let accepted = crate::database::consignment::deposit::accept_items_in_tx(
             &mut writer,
             decision_id,
@@ -311,27 +319,6 @@ async fn release_normal(
             return Err(invariant("consignment_release_accept_count"));
         }
         receipt.listing_changes = writer.listing_changes();
-    }
-    if plan.kind == ReleaseKind::Return {
-        let action = auction_application::consignment::DispositionAction::Return;
-        let (delivery_id, delivery_command_id) =
-            super::disposition::delivery_identity(decision_id, action);
-        create_work_in_tx(
-            writer.connection(),
-            &WorkSeed {
-                work_id: Uuid::new_v4(),
-                delivery_id,
-                delivery_command_id,
-                decision_id,
-                action,
-                mail_key: &quarantine.mail_key,
-                observation,
-                subject: "consign",
-                return_manifest: plan.return_manifest.as_ref(),
-                now,
-            },
-        )
-        .await?;
     }
     let _ = writer.finish(receipt.clone(), now).await?;
     Ok(Outcome::Accepted(receipt))

@@ -388,12 +388,10 @@ impl DeliveryWorkStore for DatabaseStore {
     fn reject_preparation(
         &self,
         claim: DeliveryWorkClaim,
-        completed_at: Timestamp,
+        _completed_at: Timestamp,
     ) -> auction_application::core::ApplicationFuture<'_, ()> {
         Box::pin(async move {
-            reject_preparation_postgres(self.pool(), &claim, completed_at)
-                .await
-                .map_err(ApplicationError::from)
+            reject_preparation_postgres(self.pool(), &claim).await.map_err(ApplicationError::from)
         })
     }
 
@@ -425,7 +423,7 @@ impl DeliveryWorkStore for DatabaseStore {
         &self,
         claim: DeliveryWorkClaim,
         result: DeliverySendResult,
-        completed_at: Timestamp,
+        _completed_at: Timestamp,
     ) -> auction_application::core::ApplicationFuture<'_, ()> {
         Box::pin(async move {
             if result.external_reference.is_empty()
@@ -434,9 +432,7 @@ impl DeliveryWorkStore for DatabaseStore {
             {
                 return Err(storage_error("delivery 成功结果无效"));
             }
-            succeed_postgres(self.pool(), &claim, &result, completed_at)
-                .await
-                .map_err(ApplicationError::from)
+            succeed_postgres(self.pool(), &claim, &result).await.map_err(ApplicationError::from)
         })
     }
 
@@ -444,7 +440,7 @@ impl DeliveryWorkStore for DatabaseStore {
         &self,
         claim: DeliveryWorkClaim,
         error: DeliveryTransportError,
-        completed_at: Timestamp,
+        _completed_at: Timestamp,
     ) -> auction_application::core::ApplicationFuture<'_, ()> {
         Box::pin(async move {
             let failure_code = bounded_text(error.failure_code, 64);
@@ -481,7 +477,6 @@ impl DeliveryWorkStore for DatabaseStore {
                 error.outcome_unknown,
                 external_reference.as_deref(),
                 &result_metadata,
-                completed_at,
             )
             .await
             .map_err(ApplicationError::from)

@@ -12,6 +12,40 @@ use crate::database::delivery::audit::{
 };
 use crate::database::repository_error;
 
+/// 可领取状态（候选读取与锁后复核共用）：pending，或租约已过期的 claimed；告警投递另要求其批次
+/// 已 enqueued。时刻取同一语句的 `sql_clock`。
+macro_rules! delivery_claimable_state {
+    () => {
+        r#"(
+               (
+                   status = 'pending'
+                   AND (
+                       origin_kind <> 'operations_alert'
+                       OR EXISTS (
+                           SELECT 1
+                           FROM public.operations_alert_batches AS alert_batch
+                           WHERE alert_batch.delivery_id = deliveries.id
+                             AND alert_batch.status = 'enqueued'
+                       )
+                   )
+               )
+               OR (
+                   status = 'claimed'
+                   AND lease_expires_at <= (SELECT at FROM sql_clock)
+                   AND (
+                       origin_kind <> 'operations_alert'
+                       OR EXISTS (
+                           SELECT 1
+                           FROM public.operations_alert_batches AS alert_batch
+                           WHERE alert_batch.delivery_id = deliveries.id
+                             AND alert_batch.status = 'enqueued'
+                       )
+                   )
+               )
+           )"#
+    };
+}
+
 /// 每一轮领取前执行一次过期回收与退役扫描；清理失败阻断本轮领取。
 pub(super) async fn begin_claim_cycle_postgres(
     store: &crate::database::DatabaseStore,
@@ -27,13 +61,8 @@ pub(super) async fn begin_claim_cycle_postgres(
                 let sending_grace_micros = i64::try_from(sending_grace.as_micros())
                     .map_err(|_| repository_error("delivery sending grace 超出数据库范围"))?;
                 // 过期结果单独短事务：资金 scope/account 必须在 delivery 前，不能批量先锁 delivery。
-                super::expired::reconcile(
-                    pool,
-                    now,
-                    sending_grace_micros,
-                    store.notification_metrics(),
-                )
-                .await?;
+                super::expired::reconcile(pool, sending_grace_micros, store.notification_metrics())
+                    .await?;
                 let mut transaction = pool.begin().await.map_err(map_storage_error)?;
                 super::quarantine::quarantine_mail_dispositions(&mut transaction, now).await?;
                 super::watch::retire_expired(&mut transaction, now, store.notification_metrics())
@@ -97,34 +126,9 @@ pub(super) async fn claim_postgres(
            SELECT id, command_id, request_digest, origin_kind, origin_id,
                   recipient, payload, fencing_version, attempt_count, created_at
            FROM public.deliveries AS deliveries
-           WHERE (
-                   (
-                       status = 'pending'
-                       AND (
-                           origin_kind <> 'operations_alert'
-                           OR EXISTS (
-                               SELECT 1
-                               FROM public.operations_alert_batches AS alert_batch
-                               WHERE alert_batch.delivery_id = deliveries.id
-                                 AND alert_batch.status = 'enqueued'
-                           )
-                       )
-                   )
-                   OR (
-                       status = 'claimed'
-                       AND lease_expires_at <= (SELECT at FROM sql_clock)
-                       AND (
-                           origin_kind <> 'operations_alert'
-                           OR EXISTS (
-                               SELECT 1
-                               FROM public.operations_alert_batches AS alert_batch
-                               WHERE alert_batch.delivery_id = deliveries.id
-                                 AND alert_batch.status = 'enqueued'
-                           )
-                       )
-                   )
-                 )
-             AND "#,
+           WHERE "#,
+        delivery_claimable_state!(),
+        " AND ",
         delivery_completion_gate!("(SELECT at FROM sql_clock)"),
         " AND ",
         delivery_generic_origin_guard!(),
@@ -236,34 +240,9 @@ pub(super) async fn claim_postgres(
                        ELSE '{}'::jsonb END,
                    updated_at = (SELECT at FROM sql_clock)
                WHERE id = $1
-                 AND (
-                       (
-                           status = 'pending'
-                           AND (
-                               origin_kind <> 'operations_alert'
-                               OR EXISTS (
-                                   SELECT 1
-                                   FROM public.operations_alert_batches AS alert_batch
-                                   WHERE alert_batch.delivery_id = deliveries.id
-                                     AND alert_batch.status = 'enqueued'
-                               )
-                           )
-                       )
-                       OR (
-                           status = 'claimed'
-                           AND lease_expires_at <= (SELECT at FROM sql_clock)
-                           AND (
-                               origin_kind <> 'operations_alert'
-                               OR EXISTS (
-                                   SELECT 1
-                                   FROM public.operations_alert_batches AS alert_batch
-                                   WHERE alert_batch.delivery_id = deliveries.id
-                                     AND alert_batch.status = 'enqueued'
-                               )
-                           )
-                       )
-                 )
                  AND "#,
+            delivery_claimable_state!(),
+            " AND ",
             delivery_completion_gate!("(SELECT at FROM sql_clock)"),
             " AND ",
             delivery_generic_origin_guard!(),

@@ -39,6 +39,11 @@ pub(crate) fn storage(error: sqlx::Error) -> FundingError {
     if crate::database::observed_serialization_conflict(&error) {
         FundingError::SerializationConflict
     } else {
+        crate::database::log_discarded_sql_error(
+            &error,
+            "settlement_funding",
+            "资金持久化 SQL 失败",
+        );
         FundingError::Storage
     }
 }

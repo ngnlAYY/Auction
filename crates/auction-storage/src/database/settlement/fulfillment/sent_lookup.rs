@@ -47,7 +47,14 @@ async fn read_postgres(
     .bind(obligation_uuid)
     .fetch_optional(store.pool())
     .await
-    .map_err(|_| repository_error("读取撤拍 Sent 核对目标失败"))?
+    .map_err(|error| {
+        crate::database::log_discarded_sql_error(
+            &error,
+            "sent_lookup",
+            "读取撤拍 Sent 核对目标失败",
+        );
+        repository_error("读取撤拍 Sent 核对目标失败")
+    })?
     .ok_or_else(|| repository_error("撤拍 Sent 目标不存在或冻结条件不满足"))?;
     let world = SettlementWorld::from_name(
         &row.try_get::<String, _>("world_id")

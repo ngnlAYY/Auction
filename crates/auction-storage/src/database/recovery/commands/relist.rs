@@ -8,6 +8,7 @@ use auction_domain::consignment::ListingEquipmentIdentity;
 use auction_domain::legacy_natural_key_uuid;
 use auction_time::{TimeDelta, Timestamp};
 use serde_json::json;
+use sqlx::postgres::PgRow;
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
@@ -238,16 +239,9 @@ pub(super) async fn relist_recovery(
     })
 }
 
-/// 按恢复记录预读实物身份；行不存在时返回 `None`，由事务保持既有 `NotFound` 语义。
-pub(super) async fn preload_recovery_equipment(
-    pool: &TrackedPool<Postgres>,
-    recovery_id: Uuid,
-) -> Result<Option<PreloadedRecoveryEquipment>, RecoveryCommandError> {
-    let mut connection = pool.acquire().await.map_err(map_sql_error)?;
-    if !consignment_claim_schema_available(&mut connection).await.map_err(map_sql_error)? {
-        return Ok(None);
-    }
-    let row = sqlx::query(
+/// 两种预读共用的实物身份投影；调用方追加 WHERE 与排序。
+macro_rules! preload_equipment_select {
+    () => {
         r#"SELECT recovery.world_id,
                   public.consignment_eid_alias(equipment.external_equipment_id) AS canonical_eid,
                   EXISTS (
@@ -262,23 +256,39 @@ pub(super) async fn preload_recovery_equipment(
                   ) AS equipment_held
            FROM public.settlement_recoveries AS recovery
            INNER JOIN public.equipment AS equipment
-               ON equipment.id = recovery.equipment_id
-           WHERE recovery.id = $1"#,
-    )
+               ON equipment.id = recovery.equipment_id"#
+    };
+}
+
+fn preloaded_equipment(row: &PgRow) -> Result<PreloadedRecoveryEquipment, RecoveryCommandError> {
+    let world_id: String = row.try_get("world_id").map_err(map_sql_error)?;
+    let canonical_eid: Option<String> = row.try_get("canonical_eid").map_err(map_sql_error)?;
+    let equipment_held: bool = row.try_get("equipment_held").map_err(map_sql_error)?;
+    Ok(PreloadedRecoveryEquipment {
+        identity: canonical_lock_identity(&world_id, canonical_eid),
+        equipment_held,
+    })
+}
+
+/// 按恢复记录预读实物身份；行不存在时返回 `None`，由事务保持既有 `NotFound` 语义。
+pub(super) async fn preload_recovery_equipment(
+    pool: &TrackedPool<Postgres>,
+    recovery_id: Uuid,
+) -> Result<Option<PreloadedRecoveryEquipment>, RecoveryCommandError> {
+    let mut connection = pool.acquire().await.map_err(map_sql_error)?;
+    if !consignment_claim_schema_available(&mut connection).await.map_err(map_sql_error)? {
+        return Ok(None);
+    }
+    let row = sqlx::query(concat!(
+        preload_equipment_select!(),
+        r#"
+           WHERE recovery.id = $1"#
+    ))
     .bind(recovery_id)
     .fetch_optional(&mut *connection)
     .await
     .map_err(map_sql_error)?;
-    row.map(|row| {
-        let world_id: String = row.try_get("world_id").map_err(map_sql_error)?;
-        let canonical_eid: Option<String> = row.try_get("canonical_eid").map_err(map_sql_error)?;
-        let equipment_held: bool = row.try_get("equipment_held").map_err(map_sql_error)?;
-        Ok(PreloadedRecoveryEquipment {
-            identity: canonical_lock_identity(&world_id, canonical_eid),
-            equipment_held,
-        })
-    })
-    .transpose()
+    row.as_ref().map(preloaded_equipment).transpose()
 }
 
 /// 按现有候选顺序预读一条到期重列的实物身份；真正领取仍由事务锁内重读决定。
@@ -290,22 +300,9 @@ pub(super) async fn preload_due_relist_equipment(
     if !consignment_claim_schema_available(&mut connection).await.map_err(map_sql_error)? {
         return Ok(None);
     }
-    let row = sqlx::query(
-        r#"SELECT recovery.world_id,
-                  public.consignment_eid_alias(equipment.external_equipment_id) AS canonical_eid,
-                  EXISTS (
-                      SELECT 1
-                      FROM public.consignment_equipment_claims AS claim
-                      WHERE claim.world_id = recovery.world_id
-                        AND claim.canonical_eid = public.consignment_eid_alias(
-                            equipment.external_equipment_id
-                        )
-                        AND (claim.reservation_id IS NOT NULL
-                             OR claim.position_id IS NOT NULL)
-                  ) AS equipment_held
-           FROM public.settlement_recoveries AS recovery
-           INNER JOIN public.equipment AS equipment
-               ON equipment.id = recovery.equipment_id
+    let row = sqlx::query(concat!(
+        preload_equipment_select!(),
+        r#"
            WHERE recovery.stage = 'relist_pending'
              AND recovery.resolution IS NOT NULL
              AND recovery.blocking_code IS NULL
@@ -316,22 +313,13 @@ pub(super) async fn preload_due_relist_equipment(
              AND (recovery.next_attempt_at IS NULL OR recovery.next_attempt_at <= $1)
            ORDER BY COALESCE(recovery.next_attempt_at, recovery.created_at),
                     recovery.created_at, recovery.id
-           LIMIT 1"#,
-    )
+           LIMIT 1"#
+    ))
     .bind(now)
     .fetch_optional(&mut *connection)
     .await
     .map_err(map_sql_error)?;
-    row.map(|row| {
-        let world_id: String = row.try_get("world_id").map_err(map_sql_error)?;
-        let canonical_eid: Option<String> = row.try_get("canonical_eid").map_err(map_sql_error)?;
-        let equipment_held: bool = row.try_get("equipment_held").map_err(map_sql_error)?;
-        Ok(PreloadedRecoveryEquipment {
-            identity: canonical_lock_identity(&world_id, canonical_eid),
-            equipment_held,
-        })
-    })
-    .transpose()
+    row.as_ref().map(preloaded_equipment).transpose()
 }
 
 /// 事务内锁定恢复记录后按同一别名规则重读实物身份。

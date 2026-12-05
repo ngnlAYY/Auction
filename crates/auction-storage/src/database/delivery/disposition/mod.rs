@@ -12,7 +12,9 @@ use auction_domain::{
     validate_disposition_actor, validate_disposition_reason, validate_disposition_reason_code,
 };
 use serde_json::Value;
-use sqlx::Postgres;
+use sqlx::postgres::PgArguments;
+use sqlx::query::Query;
+use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
 use crate::database::TrackedTransaction as Transaction;
@@ -38,6 +40,35 @@ pub(crate) struct DeliveryDispositionFact<'a> {
     pub request_digest: Option<[u8; 32]>,
 }
 
+/// 按 `$1..$19` 的列序绑定处置事实；写入与同值复核共用，参数顺序只在这里定义。
+fn bind_fact<'q>(
+    query: Query<'q, Postgres, PgArguments>,
+    fact: &'q DeliveryDispositionFact<'q>,
+    (binding_world, binding_mail_id): (Option<&'q str>, Option<&'q str>),
+    detail: &'q Value,
+) -> Query<'q, Postgres, PgArguments> {
+    query
+        .bind(fact.delivery_id)
+        .bind(fact.fencing_version)
+        .bind(fact.kind.as_str())
+        .bind(fact.command_id)
+        .bind(fact.request_digest.as_ref().map(<[u8; 32]>::as_slice))
+        .bind(fact.source.sent_confirmation_id)
+        .bind(fact.source.admin_command_id)
+        .bind(fact.source.equipment_loss_id)
+        .bind(fact.source.legacy_self_reconciliation_id)
+        .bind(binding_world)
+        .bind(binding_mail_id)
+        .bind(fact.source.settlement_recovery_id)
+        .bind(fact.source.audit_id)
+        .bind(fact.actor_source.as_str())
+        .bind(fact.actor_id)
+        .bind(fact.reason)
+        .bind(fact.reason_code)
+        .bind(fact.kind.resolves_alert(fact.reason_code))
+        .bind(detail)
+}
+
 /// 追加处置事实；同一投递、fence 与种类只允许一条，完全一致的重试幂等忽略。
 ///
 /// 准入校验在写入前复用领域规则；校验失败映射为明确的协议错误，调用方事务一并回滚。
@@ -51,8 +82,10 @@ pub(crate) async fn append(
         None => (None, None),
     };
     let detail = fact.detail.cloned().unwrap_or_else(|| serde_json::json!({}));
-    let inserted = sqlx::query(
-        r#"INSERT INTO public.delivery_dispositions
+    let binding = (binding_world, binding_mail_id);
+    let inserted = bind_fact(
+        sqlx::query(
+            r#"INSERT INTO public.delivery_dispositions
                (delivery_id, fencing_version, kind, command_id, request_digest,
                 sent_confirmation_id, admin_command_id, equipment_loss_id,
                 legacy_self_reconciliation_id, sent_binding_world_id,
@@ -61,34 +94,20 @@ pub(crate) async fn append(
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
                    $15, $16, $17, $18, $19)
            ON CONFLICT (delivery_id, kind, fencing_version) DO NOTHING"#,
+        ),
+        &fact,
+        binding,
+        &detail,
     )
-    .bind(fact.delivery_id)
-    .bind(fact.fencing_version)
-    .bind(fact.kind.as_str())
-    .bind(fact.command_id)
-    .bind(fact.request_digest.as_ref().map(<[u8; 32]>::as_slice))
-    .bind(fact.source.sent_confirmation_id)
-    .bind(fact.source.admin_command_id)
-    .bind(fact.source.equipment_loss_id)
-    .bind(fact.source.legacy_self_reconciliation_id)
-    .bind(binding_world)
-    .bind(binding_mail_id)
-    .bind(fact.source.settlement_recovery_id)
-    .bind(fact.source.audit_id)
-    .bind(fact.actor_source.as_str())
-    .bind(fact.actor_id)
-    .bind(fact.reason)
-    .bind(fact.reason_code)
-    .bind(fact.kind.resolves_alert(fact.reason_code))
-    .bind(&detail)
     .execute(&mut **transaction)
     .await?;
     if inserted.rows_affected() > 1 {
         return Err(protocol_error("投递处置事实写入返回了多条行"));
     }
     if inserted.rows_affected() == 0 {
-        let identical: bool = sqlx::query_scalar(
-            r#"SELECT EXISTS (
+        let identical: bool = bind_fact(
+            sqlx::query(
+                r#"SELECT EXISTS (
                    SELECT 1 FROM public.delivery_dispositions
                    WHERE delivery_id = $1
                      AND fencing_version = $2
@@ -110,28 +129,14 @@ pub(crate) async fn append(
                      AND resolves_alert = $18
                      AND detail = $19
                )"#,
+            ),
+            &fact,
+            binding,
+            &detail,
         )
-        .bind(fact.delivery_id)
-        .bind(fact.fencing_version)
-        .bind(fact.kind.as_str())
-        .bind(fact.command_id)
-        .bind(fact.request_digest.as_ref().map(<[u8; 32]>::as_slice))
-        .bind(fact.source.sent_confirmation_id)
-        .bind(fact.source.admin_command_id)
-        .bind(fact.source.equipment_loss_id)
-        .bind(fact.source.legacy_self_reconciliation_id)
-        .bind(binding_world)
-        .bind(binding_mail_id)
-        .bind(fact.source.settlement_recovery_id)
-        .bind(fact.source.audit_id)
-        .bind(fact.actor_source.as_str())
-        .bind(fact.actor_id)
-        .bind(fact.reason)
-        .bind(fact.reason_code)
-        .bind(fact.kind.resolves_alert(fact.reason_code))
-        .bind(&detail)
         .fetch_one(&mut **transaction)
-        .await?;
+        .await?
+        .try_get(0)?;
         if !identical {
             return Err(protocol_error("同一处置身份已存在不同事实"));
         }

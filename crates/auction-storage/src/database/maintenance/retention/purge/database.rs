@@ -148,7 +148,11 @@ pub(super) async fn delete_batch(
                 Ok(true) => Ok((rows, bytes)),
                 Ok(false) => Err(RetentionPurgeError::Commit { stage: "commit_batch", source }),
                 Err(error) => {
-                    let _ = std::hint::black_box(error);
+                    crate::database::log_discarded_sql_error(
+                        &error,
+                        "retention_purge_commit_check",
+                        "核对保留期清理批次是否已提交失败",
+                    );
                     Err(RetentionPurgeError::Commit { stage: "commit_batch", source })
                 }
             }

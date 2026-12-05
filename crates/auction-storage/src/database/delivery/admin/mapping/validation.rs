@@ -91,23 +91,7 @@ pub(crate) fn valid_snapshot(snapshot: &DeliveryAdminSnapshot) -> bool {
             } else {
                 snapshot.failure_code.as_deref().is_some_and(valid_stored_text)
             }
-            && snapshot.lease_expires_at.is_none()
-            && snapshot.sending_at.is_none()
-            && snapshot.external_reference.is_none()
-            && !snapshot.take_required
-            && snapshot.returned_mail_id.is_none()
-            && snapshot.fencing_version > 0
-            && snapshot.claimed_at.is_none_or(|claimed| {
-                !is_zero_time(claimed)
-                    && claimed >= snapshot.created_at
-                    && snapshot.attempt_count > 0
-            })
-            && snapshot.completed_at.is_some_and(|completed| {
-                !is_zero_time(completed)
-                    && completed >= snapshot.created_at
-                    && snapshot.claimed_at.is_none_or(|claimed| completed >= claimed)
-                    && completed <= snapshot.updated_at
-            });
+            && unsent_terminal(snapshot);
     }
 
     // 仅明确失效且从未发送允许没有 sending 时间；未知发送不能进入此例外。
@@ -148,26 +132,8 @@ pub(crate) fn valid_snapshot(snapshot: &DeliveryAdminSnapshot) -> bool {
     // 投稿回执在原场次开拍后、任何发送之前退役；与 watch 一样允许只有 created/completed。
     if snapshot.reason_code.as_deref() == Some("auction_opened") {
         return snapshot.origin_kind == "mail_intake"
-            && snapshot.status == "failed"
             && snapshot.failure_code.as_deref() == Some("auction_notice_invalidated")
-            && snapshot.cod == Some(0)
-            && snapshot.lease_expires_at.is_none()
-            && snapshot.sending_at.is_none()
-            && snapshot.external_reference.is_none()
-            && !snapshot.take_required
-            && snapshot.returned_mail_id.is_none()
-            && snapshot.fencing_version > 0
-            && snapshot.claimed_at.is_none_or(|claimed| {
-                !is_zero_time(claimed)
-                    && claimed >= snapshot.created_at
-                    && snapshot.attempt_count > 0
-            })
-            && snapshot.completed_at.is_some_and(|completed| {
-                !is_zero_time(completed)
-                    && completed >= snapshot.created_at
-                    && snapshot.claimed_at.is_none_or(|claimed| completed >= claimed)
-                    && completed <= snapshot.updated_at
-            });
+            && valid_preflight_retirement(snapshot);
     }
 
     // 告警在激活前确定终止没有 claimed/sending 事实，不能套用已发送投递的时间链。
@@ -237,23 +203,7 @@ pub(crate) fn valid_snapshot(snapshot: &DeliveryAdminSnapshot) -> bool {
     {
         return snapshot.origin_kind == "settlement"
             && snapshot.reason_code.is_none()
-            && snapshot.fencing_version > 0
-            && snapshot.lease_expires_at.is_none()
-            && snapshot.sending_at.is_none()
-            && snapshot.external_reference.is_none()
-            && !snapshot.take_required
-            && snapshot.returned_mail_id.is_none()
-            && snapshot.claimed_at.is_none_or(|claimed| {
-                !is_zero_time(claimed)
-                    && claimed >= snapshot.created_at
-                    && snapshot.attempt_count > 0
-            })
-            && snapshot.completed_at.is_some_and(|completed| {
-                !is_zero_time(completed)
-                    && completed >= snapshot.created_at
-                    && snapshot.claimed_at.is_none_or(|claimed| completed >= claimed)
-                    && completed <= snapshot.updated_at
-            });
+            && unsent_terminal(snapshot);
     }
 
     if snapshot.lease_expires_at.is_some_and(is_zero_time)
@@ -326,9 +276,13 @@ pub(crate) fn valid_snapshot(snapshot: &DeliveryAdminSnapshot) -> bool {
 /// 预检退役的公共形状：确定未写入外部系统，只有 created（可选 claimed）与 completed 事实，
 /// 退役只推进 fencing version 而不产生 attempt 增加；调用方各自约束来源与失败码。
 fn valid_preflight_retirement(snapshot: &DeliveryAdminSnapshot) -> bool {
-    snapshot.status == "failed"
-        && snapshot.cod == Some(0)
-        && snapshot.lease_expires_at.is_none()
+    snapshot.status == "failed" && snapshot.cod == Some(0) && unsent_terminal(snapshot)
+}
+
+/// 从未进入发送围栏的终态：没有租约、发送时间、外部引用与退件，fence 已推进；只有 created
+/// （可选 claimed，此时必有 attempt）与 completed 事实，时间链单调。
+fn unsent_terminal(snapshot: &DeliveryAdminSnapshot) -> bool {
+    snapshot.lease_expires_at.is_none()
         && snapshot.sending_at.is_none()
         && snapshot.external_reference.is_none()
         && !snapshot.take_required

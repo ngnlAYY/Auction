@@ -168,7 +168,7 @@ pub(super) async fn resend_cod(
     .await
     .map_err(map_sql_error)?;
 
-    let fulfillment = sqlx::query_scalar::<_, Uuid>(
+    sqlx::query_scalar::<_, Uuid>(
         r#"UPDATE public.settlement_obligation_fulfillments
            SET execution_state = 'enqueued',
                state_version = state_version + 1,
@@ -189,7 +189,6 @@ pub(super) async fn resend_cod(
     .await
     .map_err(map_sql_error)?
     .ok_or(RecoveryCommandError::InvalidStoredResult)?;
-    let _ = fulfillment;
 
     // 付款窗口由调用方按 recovery 冻结的策略版本从本次时刻重新起算；已延长的绝对截止不再参与
     // 计算。stage/state_version 围栏保证截止只写入本次锁定的版本。

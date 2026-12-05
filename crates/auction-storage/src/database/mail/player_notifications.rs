@@ -50,21 +50,6 @@ const SELLER_SUMMARY_FACTS_SQL: &str = r#"WITH due AS (
            WHERE auction.status = 'settled'
              AND auction.settled_at IS NOT NULL
              AND auction.settled_at >= $1
-             AND EXISTS (
-                 SELECT 1
-                 FROM public.lots AS candidate
-                 JOIN public.auction_submissions AS submission
-                   ON submission.id = candidate.submission_id
-                 WHERE candidate.auction_id = auction.id
-                   AND candidate.status IN ('sold', 'unsold')
-                   AND NOT EXISTS (
-                       SELECT 1
-                       FROM public.deliveries AS delivery
-                       WHERE delivery.origin_kind = 'seller_summary'
-                         AND delivery.origin_id = 'seller_summary:'
-                             || auction.id::text || ':' || submission.seller
-                   )
-             )
        ),
        -- 限额只作用于 (auction, seller) 组；最终查询必须取回这些组的全部 lot，
        -- 否则按行截断会让应用层把不完整摘要冻结进稳定命令。

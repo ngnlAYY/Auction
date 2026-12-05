@@ -49,7 +49,14 @@ async fn read_recipient_postgres(
     .bind(user_id)
     .fetch_optional(pool)
     .await
-    .map_err(|_| ApplicationError::FulfillmentDependencyUnavailable)?
+    .map_err(|error| {
+        crate::database::log_discarded_sql_error(
+            &error,
+            "fulfillment_dependency",
+            "读取履约依赖用户失败",
+        );
+        ApplicationError::FulfillmentDependencyUnavailable
+    })?
     .ok_or(ApplicationError::FulfillmentDependencyUnavailable)?;
 
     let stored_user_id: Uuid =

@@ -201,10 +201,6 @@ async fn advance_postgres_once(
             }
         };
 
-    if next_stage == "completed" && completed_at.is_none() {
-        return Err(repository_error("recovery 完成事实缺少履约时间").into());
-    }
-
     let updated = sqlx::query(
         r#"UPDATE public.settlement_recoveries
            SET stage = $1,

@@ -17,7 +17,9 @@ use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use super::identity::{load_quarantine, parse_world};
-use super::{Outcome, conflict, invariant, replay_receipt, unavailable_decoding};
+use super::{
+    Outcome, conflict, invariant, invariant_decoding, replay_receipt, unavailable_decoding,
+};
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::{DepositArbitration, DepositTarget};
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
@@ -412,10 +414,8 @@ pub(super) async fn recheck_lease_held(
     quarantine_id: Uuid,
     fence: QuarantineRecheckFence,
 ) -> Result<bool, WriteError> {
-    let fencing = i64::try_from(fence.fence).map_err(|error| {
-        let _ = std::hint::black_box(error);
-        invariant("consignment_recheck_fence")
-    })?;
+    let fencing =
+        i64::try_from(fence.fence).map_err(invariant_decoding("consignment_recheck_fence"))?;
     sqlx::query_scalar(
         "SELECT EXISTS (
             SELECT 1 FROM public.mail_quarantine_rechecks

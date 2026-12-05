@@ -140,9 +140,7 @@ impl PostgresDatabaseRebuildGuard {
             match connected {
                 Ok(0) => {}
                 Ok(_) => {
-                    let _ = sqlx::query(AssertSqlSafe(allow_sql))
-                        .execute(&mut connection)
-                        .await;
+                    restore_connections(&mut connection, allow_sql).await;
                     return (
                         connection,
                         Err(PostgresRebuildError::UnsafePreflight {
@@ -151,9 +149,7 @@ impl PostgresDatabaseRebuildGuard {
                     );
                 }
                 Err(source) => {
-                    let _ = sqlx::query(AssertSqlSafe(allow_sql))
-                        .execute(&mut connection)
-                        .await;
+                    restore_connections(&mut connection, allow_sql).await;
                     return (
                         connection,
                         Err(PostgresRebuildError::Mutation {
@@ -169,9 +165,7 @@ impl PostgresDatabaseRebuildGuard {
                 .execute(&mut connection)
                 .await
             {
-                let _ = sqlx::query(AssertSqlSafe(allow_sql))
-                    .execute(&mut connection)
-                    .await;
+                restore_connections(&mut connection, allow_sql).await;
                 return (
                     connection,
                     Err(PostgresRebuildError::Mutation {
@@ -196,7 +190,11 @@ impl PostgresDatabaseRebuildGuard {
         })
         .await
         .map_err(|error| {
-            let _ = std::hint::black_box(error);
+            tracing::warn!(
+                panicked = error.is_panic(),
+                cancelled = error.is_cancelled(),
+                "重建的删除或创建数据库任务中断，目标库状态未知"
+            );
             PostgresRebuildError::Interrupted {
                 stage: "drop_or_create_database",
                 database_dropped: None,
@@ -246,5 +244,16 @@ impl PostgresDatabaseRebuildGuard {
             template_database: "template0",
             forced_drop: true,
         })
+    }
+}
+
+/// 失败路径尽力恢复目标库的连接准入；恢复失败时目标库仍拒绝新连接，只记安全投影供人工恢复。
+async fn restore_connections(connection: &mut PgConnection, allow_sql: String) {
+    if let Err(error) = sqlx::query(AssertSqlSafe(allow_sql)).execute(connection).await {
+        crate::database::log_discarded_sql_error(
+            &error,
+            "rebuild_allow_connections",
+            "重建失败后恢复目标库连接准入失败，目标库可能仍拒绝新连接",
+        );
     }
 }

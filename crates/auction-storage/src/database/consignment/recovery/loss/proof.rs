@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use super::proof_facts::{ProofText, derive_proof_digests};
 use crate::database::consignment::commands::errors::WriteError;
+use crate::database::mail::originals::invariant_decoding;
 
 /// 合同点名“不足”的三类来源：空库存、缺 MID、说明文字。其余来源是否独立由证据 owner 保证，
 /// 合同没有给出独立来源的闭集，故这里只拒绝已点名的不足类别并要求结构完整。
@@ -77,10 +78,8 @@ pub(crate) async fn append_loss_proof(
         }
         let proof_id: Uuid = row.try_get("proof_id")?;
         let digest: Vec<u8> = row.try_get("digest")?;
-        let digest: [u8; 32] = digest.try_into().map_err(|error| {
-            let _ = std::hint::black_box(error);
-            WriteError::invariant("consignment_loss_proof_digest")
-        })?;
+        let digest = <[u8; 32]>::try_from(digest.as_slice())
+            .map_err(invariant_decoding("consignment_loss_proof_digest"))?;
         return Ok(LossProofReceipt::new(input.command_id, input.position_id, proof_id, digest));
     }
 

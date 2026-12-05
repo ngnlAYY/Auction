@@ -189,7 +189,7 @@ async fn run_transaction(
                 let mut tx = pool
                     .begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
                     .await
-                    .map_err(|_| FenceStop::Uncertain)?;
+                    .map_err(fence_uncertain("现金 sending fence 开启事务失败"))?;
                 let result = async {
                     if let (Some(deadline), Some(evidence)) = (deadline, evidence) {
                         // 提交预算取原单调截止与证据寿命的交集；任一已耗尽都是确定故障，不是业务门。
@@ -249,7 +249,9 @@ async fn run_transaction(
                 .await;
                 match result {
                     Ok(_) if deadline.is_some_and(|limit| Instant::now() >= limit) => {
-                        tx.rollback().await.map_err(|_| FenceStop::Uncertain)?;
+                        tx.rollback()
+                            .await
+                            .map_err(fence_uncertain("现金 sending fence 回滚失败"))?;
                         return Err(FenceStop::Faulted(SafeErrorKind::TIMEOUT));
                     }
                     Ok(outcome) => match tx.commit().await {
@@ -275,7 +277,9 @@ async fn run_transaction(
                     },
                     Err(error) => {
                         let retry = error.retryable() && attempt < 2;
-                        tx.rollback().await.map_err(|_| FenceStop::Uncertain)?;
+                        tx.rollback()
+                            .await
+                            .map_err(fence_uncertain("现金 sending fence 回滚失败"))?;
                         if !retry {
                             crate::database::observe_retry_exhaustion(
                                 attempt + 1,
@@ -296,6 +300,14 @@ async fn run_transaction(
         },
     )
     .await
+}
+
+/// 开启或回滚事务失败时提交结果未知：撤销 owner，并只记 SQL 安全投影。
+fn fence_uncertain(context: &'static str) -> impl FnOnce(sqlx::Error) -> FenceStop {
+    move |error| {
+        crate::database::log_discarded_sql_error(&error, "cash_fence_uncertain", context);
+        FenceStop::Uncertain
+    }
 }
 
 #[cfg(test)]
