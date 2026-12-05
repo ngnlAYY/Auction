@@ -13,8 +13,8 @@ use crate::ports::consignment::commands::{
     AdminDelistListingCommand, ApplyListingLookupCommand, AutoCloseListingCommand,
     ListingAutoCloseEffect, ListingClosed, ListingCommandOutcome, ListingCommandRejection,
     ListingCommandStore, ListingLookupEffect, ListingPriceReceipt, ListingRegistered,
-    ListingRegistrationPolicy, OwnedListingCommandReceipt, RegisterListingCommand,
-    RegistrationInput, RegistrationSeller, RepriceListingCommand, WithdrawListingCommand,
+    ListingRegistrationPolicy, RegisterListingCommand, RegistrationInput, RegistrationSeller,
+    RepriceListingCommand, WithdrawListingCommand,
 };
 use crate::ports::consignment::equipment::{
     ListingCredentialError, ListingEquipmentKeyOpener, ListingEquipmentLookup,
@@ -27,12 +27,6 @@ use crate::ports::consignment::errors::{
 };
 use crate::ports::consignment::maintenance::{
     ListingAdmission, ListingMaintenance, ListingMaintenancePage,
-};
-use crate::ports::consignment::reads::{
-    AdminListingDetail, AdminListingQuery, AdminListingRead, AdminListingRecord,
-    AnonymousRegistrationReceipt, ListingReadPage, ListingRegistrationAvailability,
-    OwnedListingRead, OwnedListingRecord, PrivateListingQuery, PublicListingDetail,
-    PublicListingQuery, PublicListingRead, PublicListingSummary,
 };
 use crate::ports::consignment::work::{
     ListingLookupClaim, ListingWorkerReadiness, LookupAbandonment, LookupClaimRequest,
@@ -93,7 +87,6 @@ impl<I, T> Script<I, T> {
 
 type Reply<I, T> = Script<I, Result<T, ConsignmentError>>;
 type CommandReply<I, T> = Reply<I, ListingCommandOutcome<T>>;
-type OwnedQueries = Reply<(UserId, PrivateListingQuery), ListingReadPage<OwnedListingRecord>>;
 
 /// 四个 HTTP 命令用例共用的非法审计关联号样本。
 pub(crate) fn invalid_listing_request_ids() -> impl Iterator<Item = String> {
@@ -231,89 +224,6 @@ impl ListingCommandStore for FakeListingCommands {
         command: AdminDelistListingCommand,
     ) -> ConsignmentFuture<'_, ListingCommandOutcome<ListingClosed>> {
         self.admin_delist.run(command)
-    }
-}
-
-/// 三种读权限的替身分别预置结果，私有调用记录会话卖家。
-#[derive(Default)]
-pub(crate) struct FakeListingReads {
-    pub list_public: Reply<PublicListingQuery, ListingReadPage<PublicListingSummary>>,
-    pub public_detail: Reply<Uuid, Option<PublicListingDetail>>,
-    pub registration_availability: Reply<(), ListingRegistrationAvailability>,
-    pub anonymous_command: Reply<CommandId, Option<AnonymousRegistrationReceipt>>,
-    pub list_owned: OwnedQueries,
-    pub owned_detail: Reply<(UserId, Uuid), Option<OwnedListingRecord>>,
-    pub owned_command: Reply<(UserId, CommandId), Option<OwnedListingCommandReceipt>>,
-    pub list_admin: Reply<AdminListingQuery, ListingReadPage<AdminListingRecord>>,
-    pub admin_detail: Reply<Uuid, Option<AdminListingDetail>>,
-}
-
-impl PublicListingRead for FakeListingReads {
-    fn list_public(
-        &self,
-        query: PublicListingQuery,
-    ) -> ConsignmentFuture<'_, ListingReadPage<PublicListingSummary>> {
-        self.list_public.run(query)
-    }
-
-    fn public_detail(
-        &self,
-        listing_id: Uuid,
-    ) -> ConsignmentFuture<'_, Option<PublicListingDetail>> {
-        self.public_detail.run(listing_id)
-    }
-
-    fn registration_availability<'a>(
-        &'a self,
-        _replay_crypto: &'a dyn RegistrationReplayCrypto,
-    ) -> ConsignmentFuture<'a, ListingRegistrationAvailability> {
-        self.registration_availability.run(())
-    }
-
-    fn anonymous_command(
-        &self,
-        command_id: CommandId,
-    ) -> ConsignmentFuture<'_, Option<AnonymousRegistrationReceipt>> {
-        self.anonymous_command.run(command_id)
-    }
-}
-
-impl OwnedListingRead for FakeListingReads {
-    fn list_owned(
-        &self,
-        seller_user_id: UserId,
-        query: PrivateListingQuery,
-    ) -> ConsignmentFuture<'_, ListingReadPage<OwnedListingRecord>> {
-        self.list_owned.run((seller_user_id, query))
-    }
-
-    fn owned_detail(
-        &self,
-        seller_user_id: UserId,
-        listing_id: Uuid,
-    ) -> ConsignmentFuture<'_, Option<OwnedListingRecord>> {
-        self.owned_detail.run((seller_user_id, listing_id))
-    }
-
-    fn owned_command(
-        &self,
-        seller_user_id: UserId,
-        command_id: CommandId,
-    ) -> ConsignmentFuture<'_, Option<OwnedListingCommandReceipt>> {
-        self.owned_command.run((seller_user_id, command_id))
-    }
-}
-
-impl AdminListingRead for FakeListingReads {
-    fn list_admin(
-        &self,
-        query: AdminListingQuery,
-    ) -> ConsignmentFuture<'_, ListingReadPage<AdminListingRecord>> {
-        self.list_admin.run(query)
-    }
-
-    fn admin_detail(&self, listing_id: Uuid) -> ConsignmentFuture<'_, Option<AdminListingDetail>> {
-        self.admin_detail.run(listing_id)
     }
 }
 

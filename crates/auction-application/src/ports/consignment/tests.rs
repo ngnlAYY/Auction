@@ -1,4 +1,4 @@
-//! 寄售端口值对象、互斥结果、安全映射及进程内测试替身回归。
+//! 寄售端口值对象、互斥结果与安全映射回归。
 
 use std::time::Duration;
 
@@ -12,37 +12,31 @@ use uuid::{Uuid, uuid};
 
 use crate::errors::ApplicationError;
 use crate::ports::consignment::commands::{
-    ListingClosed, ListingCommandOutcome, ListingCommandRejection, ListingCommandStore,
-    ListingDelistReason, ListingOperation, ListingPriceDisposition, ListingPriceReceipt,
-    ListingRegistered, ListingRegistrationPolicy, OwnedListingDecision, RegisterListingCommand,
-    RegistrationInput, RegistrationSeller, StoredListingDecision,
+    ListingClosed, ListingCommandOutcome, ListingCommandRejection, ListingDelistReason,
+    ListingOperation, ListingPriceDisposition, ListingPriceReceipt, ListingRegistered,
+    ListingRegistrationPolicy, OwnedListingDecision, RegisterListingCommand, RegistrationInput,
+    RegistrationSeller, StoredListingDecision,
 };
 use crate::ports::consignment::equipment::{
     ListingCredentialError, ListingEquipmentDetails, ListingEquipmentLabel, ListingEquipmentLevel,
-    ListingEquipmentLookup, ListingEquipmentLookupError, ListingEquipmentReference,
-    ListingEquipmentStat, ListingEquipmentStatGroup, ListingEquipmentUrlValidator,
+    ListingEquipmentLookupError, ListingEquipmentStat, ListingEquipmentStatGroup,
     ListingLookupSnapshot, ListingRegistrationSecret, LookupPermanentReason, LookupRetryAfter,
     RegistrationRequestMac, WrappedRegistrationReplayKey,
 };
 use crate::ports::consignment::errors::{
     ConsignmentError, ListingBusinessRejection, UnrecordedListingRejection,
 };
-use crate::ports::consignment::maintenance::{ListingAdmission, ListingMaintenance};
 use crate::ports::consignment::projection::{
     ListingLookupProgress, PrivateListingView, PrivateListingViewKind,
 };
 use crate::ports::consignment::reads::{
     AdminListingRecord, ListingCategoryFilter, ListingNameQuery, ListingPageWindow, ListingWorld,
-    ListingWorlds, OwnedListingRead, OwnedListingRecord, PrivateListing, SellerListingAction,
-};
-use crate::ports::consignment::test_support::{
-    FakeListingCommands, FakeListingEquipment, FakeListingReads, FakeLookupWork,
+    ListingWorlds, OwnedListingRecord, PrivateListing, SellerListingAction,
 };
 use crate::ports::consignment::work::{
     ListingLookupBudget, ListingLookupClaim, LookupClaimRequest, LookupFence,
 };
 use crate::ports::core::RepositoryError;
-use crate::ports::test_support::block_on;
 
 const WORK_ID: Uuid = Uuid::from_u128(12);
 const LISTING_ID: Uuid = Uuid::from_u128(13);
@@ -1051,28 +1045,18 @@ fn terminal_projections_cannot_expose_write_actions() {
 }
 
 #[test]
-fn scripted_ports_report_calls_and_preserve_unknown_outcomes() {
-    let commands = FakeListingCommands::default();
-    let reads = FakeListingReads::default();
-    let work = FakeLookupWork::default();
-    let equipment = FakeListingEquipment::default();
-    let command_id = CommandId::from_uuid(CLIENT_COMMAND_ID);
-    let seller_user_id = UserId::from_uuid(Uuid::from_u128(10));
-    let price = ListingPrice::new(101).fixture();
-    equipment.url.reply(Ok(ListingEquipmentReference {
-        identity: identity(),
-        key: EquipmentKey::new(FAKE_EQUIPMENT_KEY).fixture(),
-    }));
-    let reference = equipment.validate("https://example.invalid/fixture").fixture();
-    let registration = || RegisterListingCommand {
-        command_id,
+fn register_command_debug_hides_equipment_key() {
+    let key = EquipmentKey::new(FAKE_EQUIPMENT_KEY).fixture();
+    let identity = identity();
+    let registration = RegisterListingCommand {
+        command_id: CommandId::from_uuid(CLIENT_COMMAND_ID),
         request_id: None,
         input: RegistrationInput {
-            seller: RegistrationSeller::Account(seller_user_id),
-            identity: &reference.identity,
-            key: &reference.key,
+            seller: RegistrationSeller::Account(UserId::from_uuid(Uuid::from_u128(10))),
+            identity: &identity,
+            key: &key,
             mode: ListingMode::Direct,
-            price,
+            price: ListingPrice::new(101).fixture(),
             expected_fee_bps: FeeBps::DIRECT,
         },
         listing_id: LISTING_ID,
@@ -1088,43 +1072,5 @@ fn scripted_ports_report_calls_and_preserve_unknown_outcomes() {
             anonymous_resolving_limit: 50,
         },
     };
-    commands.register.reply(Err(ConsignmentError::OutcomeUnknown));
-    commands.register.reply(Ok(ListingCommandOutcome::Replayed(StoredListingDecision::Accepted(
-        ListingRegistered::new(LISTING_ID, price).fixture(),
-    ))));
-    assert_eq!(
-        block_on(commands.register(registration(), Some(&equipment), Some(&equipment))),
-        Err(ConsignmentError::OutcomeUnknown)
-    );
-    let replayed = block_on(commands.register(registration(), None, Some(&equipment))).fixture();
-    assert_eq!(
-        replayed,
-        ListingCommandOutcome::Replayed(StoredListingDecision::Accepted(
-            ListingRegistered::new(LISTING_ID, price).fixture(),
-        ))
-    );
-    let calls = commands.register.take_calls();
-    assert_eq!(calls.len(), 2);
-    assert_eq!(calls[0].command_id, calls[1].command_id);
-    assert_eq!(calls[1].seller_user_id, Some(seller_user_id));
-    assert!(calls[0].sealer);
-    assert!(!calls[1].sealer);
-    assert!(calls[1].replay_crypto);
-    assert!(!format!("{calls:?}").contains(FAKE_EQUIPMENT_KEY));
-    assert!(!format!("{:?}", registration()).contains(FAKE_EQUIPMENT_KEY));
-    reads.owned_command.reply(Ok(None));
-    assert_eq!(block_on(reads.owned_command(seller_user_id, command_id)), Ok(None));
-    assert_eq!(reads.owned_command.take_calls(), vec![(seller_user_id, command_id)]);
-    equipment.lookup.reply(Err(ListingEquipmentLookupError::SourceTimeout));
-    assert_eq!(
-        block_on(equipment.lookup(&reference.identity, &reference.key, now())),
-        Err(ListingEquipmentLookupError::SourceTimeout)
-    );
-    assert_eq!(equipment.lookup.take_calls(), vec![(identity(), now())]);
-    work.sync_admission.reply(Ok(ListingAdmission { service_epoch: 2, admitting: false }));
-    assert_eq!(
-        block_on(work.sync_admission(false)),
-        Ok(ListingAdmission { service_epoch: 2, admitting: false })
-    );
-    assert_eq!(work.sync_admission.take_calls(), vec![false]);
+    assert!(!format!("{registration:?}").contains(FAKE_EQUIPMENT_KEY));
 }
