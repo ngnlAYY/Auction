@@ -46,8 +46,7 @@ const RELEASE_DECISION: &str = "d0000000-0000-4000-8000-000000000011";
 /// 处置载荷必须同时通过数据库的 `c4_delivery_consignment_payload_ck` 与集成层的解码。
 #[tokio::test]
 async fn postgres_consignment_v2_receipt_and_disposition_payload_align_across_layers() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     execute(pool, &users_and_key()).await.expect("写入用户与重放钥");
     execute(pool, &listing_awaiting_deposit()).await.expect("写入待寄挂单");

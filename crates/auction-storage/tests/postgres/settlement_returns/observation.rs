@@ -135,8 +135,7 @@ async fn fail_unknown(
 /// 详情与告警作用域随最近一次观察的原因改变，旧作用域由扫描关闭。
 #[tokio::test]
 async fn postgres_return_take_observation_records_reason_and_alert_scope() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let session = seed_mail_session(pool).await;
     let take = unknown_take(
@@ -269,8 +268,7 @@ async fn postgres_return_take_observation_records_reason_and_alert_scope() {
 /// 没有观察时原因由持久事实推出：原 Take 冻结的凭据换了版本即 `session_changed`。
 #[tokio::test]
 async fn postgres_take_unknown_reason_falls_back_to_persisted_facts() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let session = seed_mail_session(pool).await;
     let take = unknown_take(
@@ -303,8 +301,7 @@ async fn postgres_take_unknown_reason_falls_back_to_persisted_facts() {
 /// 正常收口时领回事实与资金返还各一次。
 #[tokio::test]
 async fn postgres_return_take_retry_requires_claimable_observation_each_time() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let session = seed_mail_session(pool).await;
     let take = unknown_take(
@@ -456,8 +453,7 @@ async fn postgres_return_take_retry_requires_claimable_observation_each_time() {
 /// 认新冻结的会话：原版本的观察不再留证，当前版本的观察才留证并授权下一次再领回。
 #[tokio::test]
 async fn postgres_return_take_retry_after_credential_change_freezes_the_current_credential() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let session = seed_mail_session(pool).await;
     let take = unknown_take(
@@ -557,8 +553,7 @@ async fn postgres_return_take_retry_after_credential_change_freezes_the_current_
 /// 观察证明成立时同邮件互斥仍生效：另一 owner 对同一邮件有处置意图时再次领回整体回滚。
 #[tokio::test]
 async fn postgres_return_take_retry_respects_mail_disposition_exclusion() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let session = seed_mail_session(pool).await;
     let take = unknown_take(

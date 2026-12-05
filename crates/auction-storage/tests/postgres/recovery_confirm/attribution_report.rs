@@ -28,8 +28,7 @@ async fn blocker(store: &DatabaseStore, sale: &Sale) -> Option<String> {
 /// `send_in_flight`。
 #[tokio::test]
 async fn postgres_recovery_report_explains_send_attribution_blockers() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let sale = exhausted_sale(pool, "main", 7_920_001).await;
     assert_eq!(blocker(&store, &sale).await, None, "原始夹具的归属成立");

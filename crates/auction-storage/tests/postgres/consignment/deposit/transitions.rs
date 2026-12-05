@@ -203,8 +203,7 @@ fn release_hold_sql(
 
 #[tokio::test]
 async fn postgres_consignment_v2_listing_issue_and_expire_reservation_transitions() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(
         pool,
@@ -253,15 +252,13 @@ async fn postgres_consignment_v2_listing_issue_and_expire_reservation_transition
 
 #[tokio::test]
 async fn postgres_consignment_v2_listing_envelope_and_quarantine_accept_transitions() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
     assert_eq!(listing_state(pool).await, ("deposit_accepted".to_owned(), 4));
     assert_eq!(event_count(pool, DECIDE, "deposit_accepted").await, 1);
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &(users_and_key() + &listing_awaiting_deposit() + &mail_session())).await;
     succeeds(
@@ -301,8 +298,7 @@ async fn postgres_consignment_v2_listing_envelope_and_quarantine_accept_transiti
 
 #[tokio::test]
 async fn postgres_consignment_v2_listing_mail_proof_transitions() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
     succeeds(pool, &attempt_start_proof_and_custody()).await;
@@ -310,8 +306,7 @@ async fn postgres_consignment_v2_listing_mail_proof_transitions() {
     assert_eq!(listing_state(pool).await, ("available".to_owned(), 5));
     assert_eq!(event_count(pool, PROOF_AVAILABLE, "available").await, 1);
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
     succeeds(pool, &attempt_start_proof_and_custody()).await;
@@ -322,8 +317,7 @@ async fn postgres_consignment_v2_listing_mail_proof_transitions() {
 
 #[tokio::test]
 async fn postgres_consignment_v2_listing_withdraw_transitions() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
     succeeds(pool, &attempt_start_proof_and_custody()).await;
@@ -358,8 +352,7 @@ async fn postgres_consignment_v2_listing_withdraw_transitions() {
     assert_eq!(listing_state(pool).await, ("withdrawal_pending".to_owned(), 6));
     assert_eq!(event_count(pool, WITHDRAW_AVAILABLE, "withdrawal_requested").await, 1);
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
     succeeds(
@@ -447,8 +440,7 @@ async fn postgres_consignment_v2_listing_withdraw_transitions() {
     assert_eq!(listing_state(pool).await, ("held_off_market".to_owned(), 7));
     assert_eq!(event_count(pool, WITHDRAW_HELD, "withdrawal_requested").await, 1);
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(
         pool,
@@ -499,8 +491,7 @@ async fn postgres_consignment_v2_listing_withdraw_transitions() {
 
 #[tokio::test]
 async fn postgres_consignment_v2_listing_admin_delist_and_release_hold_transitions() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
     succeeds(
@@ -588,8 +579,7 @@ async fn postgres_consignment_v2_listing_admin_delist_and_release_hold_transitio
     assert_eq!(listing_state(pool).await, ("held_off_market".to_owned(), 7));
     assert_eq!(event_count(pool, RELEASE_HOLD, "hold_released").await, 1);
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
     succeeds(pool, &attempt_start_proof_and_custody()).await;
@@ -623,8 +613,7 @@ async fn postgres_consignment_v2_listing_admin_delist_and_release_hold_transitio
     .await;
     assert_eq!(listing_state(pool).await, ("held_off_market".to_owned(), 6));
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &(users_and_key() + &listing_awaiting_deposit())).await;
     succeeds(
@@ -655,8 +644,7 @@ async fn postgres_consignment_v2_listing_admin_delist_and_release_hold_transitio
     assert_eq!(listing_state(pool).await, ("closed".to_owned(), 3));
     assert_eq!(event_count(pool, ADMIN_CLOSED, "closed").await, 1);
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(
         pool,
@@ -731,8 +719,7 @@ fn season_close_sql(version: i64, from_state: &str) -> String {
 
 #[tokio::test]
 async fn postgres_consignment_v2_listing_season_close_transitions() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
     succeeds(pool, &attempt_start_proof_and_custody()).await;
@@ -741,15 +728,13 @@ async fn postgres_consignment_v2_listing_season_close_transitions() {
     assert_eq!(listing_state(pool).await, ("closed".to_owned(), 6));
     assert_eq!(event_count(pool, SEASON_CLOSE, "season_closed").await, 1);
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
     succeeds(pool, &season_close_sql(5, "deposit_accepted")).await;
     assert_eq!(listing_state(pool).await, ("closed".to_owned(), 5));
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
     succeeds(
@@ -782,8 +767,7 @@ async fn postgres_consignment_v2_listing_season_close_transitions() {
     succeeds(pool, &season_close_sql(6, "held_off_market")).await;
     assert_eq!(listing_state(pool).await, ("closed".to_owned(), 6));
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
     succeeds(pool, &attempt_start_proof_and_custody()).await;
@@ -818,8 +802,7 @@ async fn postgres_consignment_v2_listing_season_close_transitions() {
     succeeds(pool, &season_close_sql(7, "withdrawal_pending")).await;
     assert_eq!(listing_state(pool).await, ("closed".to_owned(), 7));
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &(users_and_key() + &listing_resolving())).await;
     succeeds(pool, &season_close_sql(2, "resolving")).await;
@@ -828,8 +811,9 @@ async fn postgres_consignment_v2_listing_season_close_transitions() {
 
 #[tokio::test]
 async fn postgres_consignment_v2_listing_version_event_rejects_mismatched_commands() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    // fails 在单事务内执行并失败回滚，不改变库状态：同一种子前缀上的反例共用一库，按“先反例、
+    // 后追加种子”的顺序排列。
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &(users_and_key() + &listing_awaiting_deposit())).await;
     fails(
@@ -864,12 +848,6 @@ async fn postgres_consignment_v2_listing_version_event_rejects_mismatched_comman
         Some("consignment_listing_version_event"),
     )
     .await;
-
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
-    let pool = runtime.postgres_pool();
-    seed_accepted(pool).await;
-    succeeds(pool, &attempt_start_proof_and_custody()).await;
     fails(
         pool,
         &format!(
@@ -877,30 +855,55 @@ async fn postgres_consignment_v2_listing_version_event_rejects_mismatched_comman
                 (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
                  request_digest, target_kind, target_id, listing_id, result_status, result_code,
                  result_body, created_at)
-             VALUES ('{OTHER_COMMAND_V5}', 2, 'worker', 'fake-worker', 'apply_mail_proof',
-                     '{ATTEMPT}', decode(repeat('f3', 32), 'hex'), 'original_attempt',
-                     '{ATTEMPT}', NULL, 200, 'ok',
-                     '{{\"schema_version\":2,\"operation\":\"apply_mail_proof\",
-                        \"disposition\":\"take_proven\",\"command_id\":\"{OTHER_COMMAND_V5}\",
-                        \"decision_id\":\"{DECISION}\",\"proof_id\":\"{PROOF}\",
-                        \"listing_changes\":[{{\"listing_id\":\"{LISTING}\",
-                        \"listing_version\":5,\"state\":\"available\"}}]}}', '{ACCEPTED}');
+             VALUES ('{OTHER_COMMAND_V4}', 2, 'public_user', '{USER_1}', 'withdraw',
+                     '{LISTING}', decode(repeat('f5', 32), 'hex'), 'listing', '{LISTING}',
+                     '{LISTING}', 200, 'ok',
+                     '{{\"schema_version\":2,\"operation\":\"withdraw\",
+                        \"disposition\":\"closed\",\"command_id\":\"{OTHER_COMMAND_V4}\",
+                        \"listing_id\":\"{OTHER_LISTING}\",\"listing_version\":3,
+                        \"state\":\"closed\"}}', '{ISSUED}');
              INSERT INTO public.consignment_events
                 (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
                  to_state, reason_code, price, occurred_at)
-             VALUES ('{LISTING}', 5, '{OTHER_COMMAND_V5}', 'worker', 'hold_set',
-                     'deposit_accepted', 'held_off_market', 'quota_blocked', 101, '{ACCEPTED}');
+             VALUES ('{LISTING}', 3, '{OTHER_COMMAND_V4}', 'public_user', 'closed',
+                     'awaiting_deposit', 'closed', 'seller_cancelled', 101, '{ISSUED}');
              UPDATE public.consignment_listings
-             SET state='held_off_market', reason_code='quota_blocked', state_version=5,
-                 updated_at='{ACCEPTED}' WHERE id='{LISTING}';"
+             SET state='closed', reason_code='seller_cancelled', state_version=3,
+                 updated_at='{ISSUED}' WHERE id='{LISTING}';"
+        ),
+        "23514",
+        Some("consignment_listing_version_event"),
+    )
+    .await;
+    succeeds(pool, &(mail_session() + &reservation_issued() + &reservation_claim())).await;
+    fails(
+        pool,
+        &format!(
+            "INSERT INTO public.consignment_commands
+                (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
+                 request_digest, target_kind, target_id, listing_id, result_status, result_code,
+                 result_body, created_at)
+             VALUES ('{OTHER_COMMAND_V5}', 2, 'worker', 'fake-worker', 'expire_reservation',
+                     '{OTHER_RESERVATION}', decode(repeat('f8', 32), 'hex'), 'reservation',
+                     '{OTHER_RESERVATION}', NULL, 200, 'ok',
+                     '{{\"schema_version\":2,\"operation\":\"expire_reservation\",
+                        \"disposition\":\"reservation_retired\",
+                        \"command_id\":\"{OTHER_COMMAND_V5}\",
+                        \"reservation_id\":\"{OTHER_RESERVATION}\"}}', '{ISSUED}');
+             INSERT INTO public.consignment_events
+                (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
+                 to_state, reason_code, price, occurred_at)
+             VALUES ('{LISTING}', 4, '{OTHER_COMMAND_V5}', 'worker', 'reservation_retired',
+                     'awaiting_deposit', 'awaiting_deposit', NULL, 101, '{ISSUED}');
+             UPDATE public.consignment_listings
+             SET state_version=4, updated_at='{ISSUED}' WHERE id='{LISTING}';"
         ),
         "23514",
         Some("consignment_listing_version_event"),
     )
     .await;
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
     fails(
@@ -932,11 +935,7 @@ async fn postgres_consignment_v2_listing_version_event_rejects_mismatched_comman
         Some("consignment_listing_version_event"),
     )
     .await;
-
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
-    let pool = runtime.postgres_pool();
-    succeeds(pool, &(users_and_key() + &listing_awaiting_deposit())).await;
+    succeeds(pool, &attempt_start_proof_and_custody()).await;
     fails(
         pool,
         &format!(
@@ -944,32 +943,27 @@ async fn postgres_consignment_v2_listing_version_event_rejects_mismatched_comman
                 (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
                  request_digest, target_kind, target_id, listing_id, result_status, result_code,
                  result_body, created_at)
-             VALUES ('{OTHER_COMMAND_V4}', 2, 'public_user', '{USER_1}', 'withdraw',
-                     '{LISTING}', decode(repeat('f5', 32), 'hex'), 'listing', '{LISTING}',
-                     '{LISTING}', 200, 'ok',
-                     '{{\"schema_version\":2,\"operation\":\"withdraw\",
-                        \"disposition\":\"closed\",\"command_id\":\"{OTHER_COMMAND_V4}\",
-                        \"listing_id\":\"{OTHER_LISTING}\",\"listing_version\":3,
-                        \"state\":\"closed\"}}', '{ISSUED}');
+             VALUES ('{OTHER_COMMAND_V5}', 2, 'worker', 'fake-worker', 'apply_mail_proof',
+                     '{ATTEMPT}', decode(repeat('f3', 32), 'hex'), 'original_attempt',
+                     '{ATTEMPT}', NULL, 200, 'ok',
+                     '{{\"schema_version\":2,\"operation\":\"apply_mail_proof\",
+                        \"disposition\":\"take_proven\",\"command_id\":\"{OTHER_COMMAND_V5}\",
+                        \"decision_id\":\"{DECISION}\",\"proof_id\":\"{PROOF}\",
+                        \"listing_changes\":[{{\"listing_id\":\"{LISTING}\",
+                        \"listing_version\":5,\"state\":\"available\"}}]}}', '{ACCEPTED}');
              INSERT INTO public.consignment_events
                 (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
                  to_state, reason_code, price, occurred_at)
-             VALUES ('{LISTING}', 3, '{OTHER_COMMAND_V4}', 'public_user', 'closed',
-                     'awaiting_deposit', 'closed', 'seller_cancelled', 101, '{ISSUED}');
+             VALUES ('{LISTING}', 5, '{OTHER_COMMAND_V5}', 'worker', 'hold_set',
+                     'deposit_accepted', 'held_off_market', 'quota_blocked', 101, '{ACCEPTED}');
              UPDATE public.consignment_listings
-             SET state='closed', reason_code='seller_cancelled', state_version=3,
-                 updated_at='{ISSUED}' WHERE id='{LISTING}';"
+             SET state='held_off_market', reason_code='quota_blocked', state_version=5,
+                 updated_at='{ACCEPTED}' WHERE id='{LISTING}';"
         ),
         "23514",
         Some("consignment_listing_version_event"),
     )
     .await;
-
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
-    let pool = runtime.postgres_pool();
-    seed_accepted(pool).await;
-    succeeds(pool, &attempt_start_proof_and_custody()).await;
     proof_listing_transition(pool, PROOF_AVAILABLE, 5, "available", None).await;
     fails(
         pool,
@@ -999,51 +993,11 @@ async fn postgres_consignment_v2_listing_version_event_rejects_mismatched_comman
         Some("consignment_listing_version_event"),
     )
     .await;
-
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
-    let pool = runtime.postgres_pool();
-    succeeds(
-        pool,
-        &(users_and_key()
-            + &listing_awaiting_deposit()
-            + &mail_session()
-            + &reservation_issued()
-            + &reservation_claim()),
-    )
-    .await;
-    fails(
-        pool,
-        &format!(
-            "INSERT INTO public.consignment_commands
-                (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
-                 request_digest, target_kind, target_id, listing_id, result_status, result_code,
-                 result_body, created_at)
-             VALUES ('{OTHER_COMMAND_V5}', 2, 'worker', 'fake-worker', 'expire_reservation',
-                     '{OTHER_RESERVATION}', decode(repeat('f8', 32), 'hex'), 'reservation',
-                     '{OTHER_RESERVATION}', NULL, 200, 'ok',
-                     '{{\"schema_version\":2,\"operation\":\"expire_reservation\",
-                        \"disposition\":\"reservation_retired\",
-                        \"command_id\":\"{OTHER_COMMAND_V5}\",
-                        \"reservation_id\":\"{OTHER_RESERVATION}\"}}', '{ISSUED}');
-             INSERT INTO public.consignment_events
-                (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
-                 to_state, reason_code, price, occurred_at)
-             VALUES ('{LISTING}', 4, '{OTHER_COMMAND_V5}', 'worker', 'reservation_retired',
-                     'awaiting_deposit', 'awaiting_deposit', NULL, 101, '{ISSUED}');
-             UPDATE public.consignment_listings
-             SET state_version=4, updated_at='{ISSUED}' WHERE id='{LISTING}';"
-        ),
-        "23514",
-        Some("consignment_listing_version_event"),
-    )
-    .await;
 }
 
 #[tokio::test]
 async fn postgres_consignment_v2_listing_event_edge_rejects_invalid_actor_or_reason() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
     succeeds(
@@ -1099,8 +1053,7 @@ async fn postgres_consignment_v2_listing_event_edge_rejects_invalid_actor_or_rea
     )
     .await;
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
     succeeds(pool, &attempt_start_proof_and_custody()).await;
@@ -1131,8 +1084,7 @@ async fn postgres_consignment_v2_listing_event_edge_rejects_invalid_actor_or_rea
     )
     .await;
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &(users_and_key() + &listing_awaiting_deposit())).await;
     fails(
@@ -1169,10 +1121,23 @@ async fn postgres_consignment_v2_listing_event_edge_rejects_invalid_actor_or_rea
 
 #[tokio::test]
 async fn postgres_consignment_v2_listing_reason_binding_rejects_rewrites() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    // fails 失败回滚、不改变库状态：同一种子前缀上的反例共用一库。
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
+    fails(
+        pool,
+        &admin_hold_set_sql(
+            ADMIN_HOLD_MISMATCH,
+            HOLD_MISMATCH,
+            5,
+            "operations_hold",
+            "quota_blocked",
+        ),
+        "23514",
+        Some("consignment_listing_version_event"),
+    )
+    .await;
     succeeds(
         pool,
         &admin_hold_set_sql(
@@ -1213,40 +1178,6 @@ async fn postgres_consignment_v2_listing_reason_binding_rejects_rewrites() {
         Some("consignment_listing_version_event"),
     )
     .await;
-
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
-    let pool = runtime.postgres_pool();
-    seed_accepted(pool).await;
-    fails(
-        pool,
-        &admin_hold_set_sql(
-            ADMIN_HOLD_MISMATCH,
-            HOLD_MISMATCH,
-            5,
-            "operations_hold",
-            "quota_blocked",
-        ),
-        "23514",
-        Some("consignment_listing_version_event"),
-    )
-    .await;
-
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
-    let pool = runtime.postgres_pool();
-    seed_accepted(pool).await;
-    succeeds(
-        pool,
-        &admin_hold_set_sql(
-            ADMIN_HOLD_REWRITE,
-            HOLD_REWRITE,
-            5,
-            "operations_hold",
-            "operations_hold",
-        ),
-    )
-    .await;
     fails(
         pool,
         &release_hold_sql(RELEASE_NON_REVIEW, HOLD_REWRITE, 6, "review", "operations_hold"),
@@ -1255,8 +1186,7 @@ async fn postgres_consignment_v2_listing_reason_binding_rejects_rewrites() {
     )
     .await;
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
     succeeds(
@@ -1278,8 +1208,7 @@ async fn postgres_consignment_v2_listing_reason_binding_rejects_rewrites() {
     )
     .await;
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
     succeeds(pool, &attempt_start_proof_and_custody()).await;
@@ -1316,8 +1245,7 @@ async fn postgres_consignment_v2_listing_reason_binding_rejects_rewrites() {
     )
     .await;
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(
         pool,

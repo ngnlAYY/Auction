@@ -272,8 +272,7 @@ async fn commit(store: &DatabaseStore, items: Vec<MailPollIntake>, now: Timestam
 
 #[tokio::test]
 async fn postgres_processor_return_evidence_is_consumed_by_recovery() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let (minute, settled_at) = settlement_minute();
     let first_sale = insert_sale(pool, 7_400_001, settled_at, 1).await;
@@ -327,8 +326,7 @@ async fn postgres_processor_return_evidence_is_consumed_by_recovery() {
 /// （消费、`evidence_mismatch` 阻断、不建动作），队列不因此停住。
 #[tokio::test]
 async fn postgres_recovery_return_with_dispatch_reference_is_isolated() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let (minute, settled_at) = settlement_minute();
     let sale = insert_sale(pool, 7_400_101, settled_at, 1).await;

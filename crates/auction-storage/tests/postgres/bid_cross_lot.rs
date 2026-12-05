@@ -404,8 +404,7 @@ async fn postgres_final_cross_lot_bids_do_not_exhaust_serializable_retries() {
         .and_then(|value| value.parse::<usize>().ok())
         .filter(|value| (2..=12).contains(value))
         .unwrap_or(DEFAULT_CONCURRENT_BIDS);
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let commands = Arc::new(DatabaseCompetitionCommands::new(Arc::new(store.clone())));
 
     // 迁移 000090 之后领先周期行随 lot 创建事务一起产生；首笔出价不再懒初始化。
@@ -457,8 +456,7 @@ async fn postgres_final_cross_lot_bids_do_not_exhaust_serializable_retries() {
 /// 不写第二条竞价事实、事件或审计，也不再次推进 lot 状态版本。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn postgres_duplicate_bid_command_replays_without_second_fact() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let commands = DatabaseCompetitionCommands::new(Arc::new(store.clone()));
     let seeded = seed_round(&store, "duplicate", 2).await;
     let command = place_bid_command("duplicate", 0, seeded.lots[0], seeded.bidders[0]);
@@ -502,8 +500,7 @@ async fn postgres_duplicate_bid_command_replays_without_second_fact() {
 /// 不变量 1「同 ID 同请求返回原结果」在并发形状下的直接回归（此前只有顺序重放用例）。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn postgres_concurrent_duplicate_bid_command_replays_without_second_fact() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let commands = Arc::new(DatabaseCompetitionCommands::new(Arc::new(store.clone())));
     let seeded = seed_round(&store, "concurrent-duplicate", 1).await;
     let command = place_bid_command("concurrent-duplicate", 0, seeded.lots[0], seeded.bidders[0]);
@@ -572,8 +569,7 @@ async fn postgres_concurrent_duplicate_bid_command_replays_without_second_fact()
 /// 迁移 000090：竞价事实连续性仍由数据库强制，且不再通过 `bids` 范围聚合读取。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn postgres_bid_fact_counter_rejects_non_contiguous_facts() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let commands = DatabaseCompetitionCommands::new(Arc::new(store.clone()));
     let seeded = seed_round(&store, "continuity", 1).await;
 
@@ -608,8 +604,7 @@ async fn postgres_bid_fact_counter_rejects_non_contiguous_facts() {
 /// 失败不写竞价事实、账本或状态版本；字段恢复后同一命令照常入账，证明失败来自缺值。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn postgres_bid_fails_closed_when_frozen_policy_field_is_null() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let commands = DatabaseCompetitionCommands::new(Arc::new(store.clone()));
     let seeded = seed_round_with_filler(&store, "null-policy", 1, 1, false).await;
     let auction_id = stable_id("null-policy", "auction");
@@ -704,8 +699,7 @@ async fn set_policy_field(
 /// 重复处理不会产生第二条提醒，事件与提醒保持一一对应。
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn postgres_lot_watch_outbox_round_trip_is_exactly_once() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let commands = Arc::new(DatabaseCompetitionCommands::new(Arc::new(store.clone())));
     let seeded = seed_round(&store, "outbox-once", 3).await;
 
@@ -751,8 +745,7 @@ async fn postgres_lot_watch_outbox_round_trip_is_exactly_once() {
 /// 过期租约）时，后续事件不得越过顺序屏障。回收过期租约后按序补完，提醒不丢失、不重复。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn postgres_lot_watch_outbox_reclaims_lease_and_preserves_state_version_order() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let seeded = seed_round(&store, "outbox-order", 1).await;
     let pool = store.postgres_pool();
     let lot_id = seeded.lots[0];
@@ -905,8 +898,7 @@ async fn postgres_lot_watch_outbox_reclaims_lease_and_preserves_state_version_or
 /// 普通出价的自动标记由 outbox 在提交后写入；事件到达后不得覆盖更新的显式取消。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn postgres_ordinary_bid_outbox_auto_watch_respects_newer_unwatch() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let commands = DatabaseCompetitionCommands::new(Arc::new(store.clone()));
     let seeded = seed_round(&store, "atomic-watch", 1).await;
     let lot_id = seeded.lots[0];
@@ -1013,8 +1005,7 @@ async fn postgres_ordinary_bid_outbox_auto_watch_respects_newer_unwatch() {
 /// 新建代理的自动标记由 outbox 完成；延迟到达的事件不能覆盖之后的显式取消。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn postgres_lot_watch_outbox_does_not_override_newer_proxy_unwatch() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let seeded = seed_round(&store, "outbox-proxy", 1).await;
     let pool = store.postgres_pool();
     let lot_id = seeded.lots[0];
@@ -1165,8 +1156,7 @@ async fn assert_round_results(
 /// 放行后两笔都成功，且没有 40001——这才是跨实例串行而不是仅进程内互斥的证据。
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn postgres_bid_queue_serializes_cross_lot_across_instances() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let instance_one = database.store().await.expect("实例一连接");
+    let (database, instance_one) = support::TestDatabase::runtime().await;
     let instance_two = database.store().await.expect("实例二连接");
     let seeded = seed_round(&instance_one, "queue-cross-instance", 2).await;
     let commands_one = Arc::new(DatabaseCompetitionCommands::new(Arc::new(instance_one.clone())));
@@ -1235,8 +1225,7 @@ async fn postgres_bid_queue_serializes_cross_lot_across_instances() {
 /// 被拒绝的命令同样要归还队列：业务错误不得把同一场次永久锁死。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn postgres_bid_queue_releases_after_rejected_command() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let commands = DatabaseCompetitionCommands::new(Arc::new(store.clone()));
     let seeded = seed_round(&store, "queue-rejected", 1).await;
     let pool = store.postgres_pool();
@@ -1274,8 +1263,7 @@ async fn postgres_bid_queue_releases_after_rejected_command() {
 /// 取消（客户端断连 / 请求被丢弃）必须归还队列凭证：凭证的 `Drop` 负责解锁会话锁。
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn postgres_bid_queue_releases_when_command_is_canceled() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let commands = Arc::new(DatabaseCompetitionCommands::new(Arc::new(store.clone())));
     let seeded = seed_round(&store, "queue-canceled", 1).await;
     let pool = store.postgres_pool();
@@ -1444,8 +1432,7 @@ async fn postgres_bid_queue_drill_reports_latency_and_pool_usage() {
 /// 通知到达时投递必须已经提交且可领取。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn postgres_delivery_wakeup_is_published_after_commit() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let seeded = seed_round(&store, "wakeup-after-commit", 1).await;
     let pool = store.postgres_pool();
 
@@ -1498,8 +1485,7 @@ async fn postgres_delivery_wakeup_is_published_after_commit() {
 /// 同一批唤醒下并发领取不会重复处理同一条投递。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn postgres_delivery_wakeup_does_not_duplicate_claims() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let seed = "wakeup-duplicate";
 

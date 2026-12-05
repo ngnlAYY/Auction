@@ -133,8 +133,7 @@ async fn insert_consignment_notice(pool: &PgPool, recipient: &str) -> Uuid {
 
 #[tokio::test]
 async fn postgres_player_notices_retire_after_rebind_or_forum_rename() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
 
     let rebound = seed_user(pool, "RebindNew").await;

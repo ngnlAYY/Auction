@@ -324,8 +324,7 @@ pub(in crate::consignment) fn worker_command(text: &str) -> CommandId {
 
 #[tokio::test]
 async fn postgres_deposit_envelope_is_atomic() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -371,8 +370,7 @@ async fn postgres_deposit_envelope_is_atomic() {
 
 #[tokio::test]
 async fn postgres_decide_rejects_command_decision_mismatch() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -399,8 +397,7 @@ async fn postgres_decide_rejects_command_decision_mismatch() {
 
 #[tokio::test]
 async fn postgres_decide_return_commits_one_return_work() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -425,8 +422,7 @@ async fn postgres_decide_return_commits_one_return_work() {
 
 #[tokio::test]
 async fn postgres_disposition_delivery_ids_are_deterministic_v5() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -471,8 +467,7 @@ async fn postgres_disposition_delivery_ids_are_deterministic_v5() {
 
 #[tokio::test]
 async fn postgres_decide_archive_empty_has_zero_work() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let observation_id = Uuid::new_v4();
@@ -530,8 +525,7 @@ async fn postgres_decide_archive_empty_has_zero_work() {
 
 #[tokio::test]
 async fn postgres_quarantine_two_observations_first_receipt_replays() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -658,8 +652,7 @@ async fn postgres_quarantine_two_observations_first_receipt_replays() {
 
 #[tokio::test]
 async fn postgres_quarantine_admin_recheck_is_idempotent() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;

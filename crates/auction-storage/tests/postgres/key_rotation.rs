@@ -13,8 +13,7 @@ use crate::support::fixtures::seed_user;
 
 #[tokio::test]
 async fn postgres_key_reference_inventory_and_rotation_cover_admin_command_responses() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let user_id = Uuid::new_v5(&Uuid::NAMESPACE_OID, b"key-rotation-user");
     let command_id = Uuid::new_v5(&Uuid::NAMESPACE_OID, b"key-rotation-command");

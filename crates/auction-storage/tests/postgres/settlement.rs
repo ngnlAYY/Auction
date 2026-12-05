@@ -26,11 +26,9 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use auction_application::auction::{
-    AuctionLifecycleAction, AuctionLifecycleActor, AuctionLifecycleActorType,
-    AuctionLifecycleCommand, AuctionLifecycleCommandPort, AuctionLifecyclePolicy,
-    AuctionPolicyTemplate, CompetitionCommandPort, CreateProxyCommand, PlaceBidCommand,
-    PublicAccountPageRequest, PublicAccountReader, PublicBidLogListRequest, PublicBidLogReader,
-    PublicMyBidsRequest,
+    AuctionLifecycleCommandPort, AuctionLifecyclePolicy, AuctionPolicyTemplate,
+    CompetitionCommandPort, CreateProxyCommand, PublicAccountPageRequest, PublicAccountReader,
+    PublicBidLogListRequest, PublicBidLogReader, PublicMyBidsRequest,
 };
 use auction_application::core::{ApplicationError, RequestHash};
 use auction_application::delivery::{
@@ -58,155 +56,28 @@ use auction_time::{Duration, Timestamp};
 use uuid::Uuid;
 
 use crate::support;
-use crate::support::fixtures::{policy_snapshot, seed_user, stable_id};
+use crate::support::fixtures::stable_id;
+use crate::support::live_auction::{
+    BID_STEP, LiveAuction, LiveAuctionSpec, START_PRICE, bid, final_phase, seed_live_auction,
+};
 
 const SEED: &str = "settlement-e2e";
-const START_PRICE: i64 = 50_000;
-/// 0 ppm 时冻结策略的统一最低加价（`POLICY_MINIMUM_INCREMENT`）。
-const BID_STEP: i64 = 30_000;
 const SELLER: &str = "settle-seller";
-
-struct Seeded {
-    auction_id: Uuid,
-    sold_lot: Uuid,
-    unsold_lot: Uuid,
-    bidders: [Uuid; 2],
-    deadline: Timestamp,
-}
+/// 两件 lot：第 `SOLD` 件有人出价成交，第 `UNSOLD` 件无人出价流拍。
+const LOTS: [(&str, i32, &str); 2] = [("weapon", 1, "live"), ("weapon", 2, "live")];
+const SOLD: usize = 0;
+const UNSOLD: usize = 1;
 
 /// 写入一场 live 场次与两件带寄售来源的 lot；只写夹具，不经过被测端口。
-async fn seed(admin: &DatabaseStore) -> Seeded {
-    let pool = admin.postgres_pool();
-    let deadline = Timestamp::now() + Duration::hours(2);
-    let opened = deadline - Duration::hours(4);
-    let auction_id = stable_id(SEED, "auction");
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, preview_opened_at, opened_at, policy_snapshot)
-         VALUES ($1, 'main', 1, 'settlement e2e', 'live', $2, $2, $3, $3, $2, $2, $4)",
-    )
-    .bind(auction_id)
-    .bind(opened)
-    .bind(deadline)
-    .bind(policy_snapshot(deadline, START_PRICE, BID_STEP))
-    .execute(pool)
-    .await
-    .expect("写入测试场次");
-    sqlx::query("INSERT INTO public.realtime_streams (stream_key, next_sequence) VALUES ($1, 1)")
-        .bind(format!("auction:{auction_id}"))
-        .execute(pool)
-        .await
-        .expect("写入测试 stream");
-
-    let bidders = [stable_id(SEED, "bidder-0"), stable_id(SEED, "bidder-1")];
-    for (index, bidder) in bidders.iter().enumerate() {
-        seed_user(pool, *bidder, &format!("{SEED}-bidder-{index}")).await;
-    }
-
-    let mut lots = Vec::with_capacity(2);
-    for index in 0..2_i32 {
-        let equipment_id = stable_id(SEED, &format!("equipment-{index}"));
-        sqlx::query(
-            "INSERT INTO public.equipment
-                (id, world_id, external_equipment_id, name, category, attributes, collected_at)
-             VALUES ($1, 'main', $2, $3, 'weapon', '{}'::jsonb, $4)",
-        )
-        .bind(equipment_id)
-        // 游戏装备编号是纯数字；公开逐件结算按它投影装备链接并校验格式。
-        .bind(format!("{}", 9_100_000 + index))
-        .bind(format!("{SEED} equipment {index}"))
-        .bind(opened)
-        .execute(pool)
-        .await
-        .expect("写入测试装备");
-
-        // 结算需要卖方身份：每件 lot 挂一条 Admin 来源的寄售记录。
-        let submission_id = stable_id(SEED, &format!("submission-{index}"));
-        let command_id = stable_id(SEED, &format!("submission-command-{index}"));
-        let mut fingerprint = [0_u8; 32];
-        fingerprint[..16].copy_from_slice(submission_id.as_bytes());
-        fingerprint[16..].copy_from_slice(command_id.as_bytes());
-        sqlx::query(
-            "INSERT INTO public.auction_commands
-                (command_id, command_kind, aggregate_id, request_hash, result_code)
-             VALUES ($1, 'admin_intake_item', $2, $3, 'accepted')",
-        )
-        .bind(command_id)
-        .bind(auction_id)
-        .bind(fingerprint.as_slice())
-        .execute(pool)
-        .await
-        .expect("写入寄售来源命令");
-        sqlx::query(
-            "INSERT INTO public.auction_submissions
-                (id, source_command_id, auction_id, seller, received_at,
-                 source_kind, source_reference, source_fingerprint)
-             VALUES ($1, $2, $3, $4, $5, 'admin', $6, $7)",
-        )
-        .bind(submission_id)
-        .bind(command_id)
-        .bind(auction_id)
-        .bind(SELLER)
-        .bind(opened)
-        .bind(format!("{SEED}-submission-{index}"))
-        .bind(fingerprint.as_slice())
-        .execute(pool)
-        .await
-        .expect("写入寄售记录");
-
-        let lot_id = stable_id(SEED, &format!("lot-{index}"));
-        sqlx::query(
-            "INSERT INTO public.lots
-                (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
-                 effective_end_at, category_key, category_number, submission_id)
-             VALUES ($1, $2, $3, $4, 'live', $5, $5, $6, 'weapon', $4, $7)",
-        )
-        .bind(lot_id)
-        .bind(auction_id)
-        .bind(equipment_id)
-        .bind(index + 1)
-        .bind(START_PRICE)
-        .bind(deadline)
-        .bind(submission_id)
-        .execute(pool)
-        .await
-        .expect("写入测试 lot");
-        lots.push(lot_id);
-    }
-
-    Seeded { auction_id, sold_lot: lots[0], unsold_lot: lots[1], bidders, deadline }
-}
-
-fn bid(round: usize, lot_id: Uuid, bidder_id: Uuid, amount: i64) -> PlaceBidCommand {
-    let lot_id = LotId::from_uuid(lot_id);
-    let bidder_id = UserId::from_uuid(bidder_id);
-    let amount = BidAmount::new(amount).expect("合法竞价金额");
-    PlaceBidCommand {
-        command_id: CommandId::from_uuid(stable_id(SEED, &format!("bid-{round}"))),
-        lot_id,
-        bidder_id,
-        amount,
-        request_hash: PlaceBidCommand::legacy_request_hash(lot_id, bidder_id, amount)
-            .expect("稳定请求摘要"),
-        request_id: Some(format!("{SEED}-bid-{round}")),
-    }
-}
-
-fn final_phase(auction_id: Uuid) -> AuctionLifecycleCommand {
-    AuctionLifecycleCommand {
-        command_id: CommandId::from_uuid(stable_id(SEED, "final-phase")),
-        auction_id: AuctionId::from_uuid(auction_id),
-        action: AuctionLifecycleAction::FinalPhase,
-        expected_state_version: None,
-        reason: None,
-        request_hash: RequestHash::from_canonical_bytes(format!("{SEED}-final-phase").as_bytes()),
-        request_id: Some(format!("{SEED}-final-phase")),
-        actor: AuctionLifecycleActor {
-            actor_type: AuctionLifecycleActorType::Admin,
-            actor_id: "settlement-test-admin".to_owned(),
-        },
-    }
+async fn seed(admin: &DatabaseStore) -> LiveAuction {
+    let spec = LiveAuctionSpec {
+        seed: SEED,
+        world: "main",
+        seller: SELLER,
+        external_base: 9_100_000,
+        lots: &LOTS,
+    };
+    seed_live_auction(admin, &spec).await
 }
 
 async fn obligation_rows(pool: &sqlx::PgPool, auction_id: Uuid) -> BTreeSet<(Uuid, Uuid, String)> {
@@ -246,7 +117,7 @@ struct Settled {
 async fn settle_through_ports(
     admin: &DatabaseStore,
     service: &DatabaseStore,
-    seeded: &Seeded,
+    seeded: &LiveAuction,
 ) -> Settled {
     let pool = admin.postgres_pool();
     // 竞价与生命周期走生产端口，并以运行账号提交。
@@ -258,7 +129,7 @@ async fn settle_through_ports(
     .into_iter()
     .enumerate()
     {
-        bids.place_bid(bid(round, seeded.sold_lot, bidder, amount))
+        bids.place_bid(bid(SEED, &round.to_string(), seeded.lots[SOLD], bidder, amount))
             .await
             .unwrap_or_else(|error| panic!("第 {round} 笔出价必须被接受：{error}"));
     }
@@ -267,7 +138,7 @@ async fn settle_through_ports(
         AuctionLifecyclePolicy::new(true, true),
         AuctionPolicyTemplate::default(),
     );
-    lifecycle.execute(final_phase(seeded.auction_id)).await.expect("进入最终阶段");
+    lifecycle.execute(final_phase(SEED, seeded.auction_id)).await.expect("进入最终阶段");
 
     // 以截止之后的时刻领取；due_at 冻结为最晚 lot 有效截止。
     let now = seeded.deadline + Duration::seconds(1);
@@ -327,14 +198,14 @@ async fn postgres_settlement_claims_settles_replays_and_completes_as_runtime_acc
     assert_eq!(status, "settled");
     let (sold_status, leader): (String, Option<Uuid>) =
         sqlx::query_as("SELECT status, leader_user_id FROM public.lots WHERE id = $1")
-            .bind(seeded.sold_lot)
+            .bind(seeded.lots[SOLD])
             .fetch_one(pool)
             .await
             .expect("读取成交 lot");
     assert_eq!(sold_status, "sold");
     assert_eq!(leader, Some(seeded.bidders[1]), "最高出价者成交");
     let unsold_status: String = sqlx::query_scalar("SELECT status FROM public.lots WHERE id = $1")
-        .bind(seeded.unsold_lot)
+        .bind(seeded.lots[UNSOLD])
         .fetch_one(pool)
         .await
         .expect("读取流拍 lot");
@@ -343,7 +214,7 @@ async fn postgres_settlement_claims_settles_replays_and_completes_as_runtime_acc
     // 成交价与结算明细一致。
     let end_price: i64 =
         sqlx::query_scalar("SELECT end_price FROM public.lot_settlements WHERE lot_id = $1")
-            .bind(seeded.sold_lot)
+            .bind(seeded.lots[SOLD])
             .fetch_one(pool)
             .await
             .expect("读取成交明细");
@@ -372,10 +243,10 @@ async fn postgres_settlement_claims_settles_replays_and_completes_as_runtime_acc
             .collect()
     };
     assert_eq!(
-        kinds_for(seeded.sold_lot),
+        kinds_for(seeded.lots[SOLD]),
         BTreeSet::from(["buyer_refund", "seller_payout", "winner_equipment_cod"])
     );
-    assert_eq!(kinds_for(seeded.unsold_lot), BTreeSet::from(["unsold_return"]));
+    assert_eq!(kinds_for(seeded.lots[UNSOLD]), BTreeSet::from(["unsold_return"]));
     // 买方退款只是预先登记的或有义务，结算时不得立即可执行。
     let refund = plan
         .obligations
@@ -545,7 +416,7 @@ async fn postgres_settlement_failure_records_safe_detail_in_retry_audit() {
         AuctionLifecyclePolicy::new(true, true),
         AuctionPolicyTemplate::default(),
     );
-    lifecycle.execute(final_phase(seeded.auction_id)).await.expect("进入最终阶段");
+    lifecycle.execute(final_phase(SEED, seeded.auction_id)).await.expect("进入最终阶段");
     let now = seeded.deadline + Duration::seconds(1);
     let claim = service
         .claim_due("settlement-test-worker".to_owned(), now, now + Duration::minutes(5), 10)
@@ -598,10 +469,10 @@ async fn postgres_my_bids_keep_bids_and_proxies_visible_while_settling() {
     let pool = admin.postgres_pool();
     let commands = DatabaseCompetitionCommands::new(Arc::new(service.clone()));
     commands
-        .place_bid(bid(0, seeded.sold_lot, seeded.bidders[0], START_PRICE + BID_STEP))
+        .place_bid(bid(SEED, "0", seeded.lots[SOLD], seeded.bidders[0], START_PRICE + BID_STEP))
         .await
         .expect("普通出价必须被接受");
-    let lot_id = LotId::from_uuid(seeded.sold_lot);
+    let lot_id = LotId::from_uuid(seeded.lots[SOLD]);
     let proxy_owner = UserId::from_uuid(seeded.bidders[1]);
     let maximum = BidAmount::new(START_PRICE + 4 * BID_STEP).expect("合法代理上限");
     commands
@@ -627,7 +498,7 @@ async fn postgres_my_bids_keep_bids_and_proxies_visible_while_settling() {
         AuctionLifecyclePolicy::new(true, true),
         AuctionPolicyTemplate::default(),
     );
-    lifecycle.execute(final_phase(seeded.auction_id)).await.expect("进入最终阶段");
+    lifecycle.execute(final_phase(SEED, seeded.auction_id)).await.expect("进入最终阶段");
     let now = seeded.deadline + Duration::seconds(1);
     let claims = service
         .claim_due("settlement-test-worker".to_owned(), now, now + Duration::minutes(5), 10)
@@ -649,7 +520,7 @@ async fn postgres_my_bids_keep_bids_and_proxies_visible_while_settling() {
         service.list_public_user_bids(seeded.bidders[1], request).await.expect("读取代理持有者");
     assert_eq!((owner_page.bids.len(), owner_page.bid_total), (1, 1), "代理出价事实照常显示");
     assert_eq!((owner_page.proxies.len(), owner_page.proxy_total), (1, 1), "代理照常显示");
-    assert_eq!(owner_page.bids[0].lot_id, seeded.sold_lot);
+    assert_eq!(owner_page.bids[0].lot_id, seeded.lots[SOLD]);
     let bidder_page =
         service.list_public_user_bids(seeded.bidders[0], request).await.expect("读取普通出价者");
     assert_eq!((bidder_page.bids.len(), bidder_page.bid_total), (1, 1), "普通出价照常显示");
@@ -733,7 +604,7 @@ async fn postgres_settlement_report_reads_consistent_snapshot_as_runtime_account
     let sold = report
         .lots
         .iter()
-        .find(|lot| lot.id.as_uuid() == seeded.sold_lot)
+        .find(|lot| lot.id.as_uuid() == seeded.lots[SOLD])
         .expect("报告包含成交 lot");
     assert_eq!(sold.status, "sold");
     assert_eq!(sold.final_price, START_PRICE + 2 * BID_STEP);
@@ -743,7 +614,7 @@ async fn postgres_settlement_report_reads_consistent_snapshot_as_runtime_account
         "SELECT buyer_amount, seller_amount, tax_amount FROM public.lot_settlements
          WHERE lot_id = $1",
     )
-    .bind(seeded.sold_lot)
+    .bind(seeded.lots[SOLD])
     .fetch_one(pool)
     .await
     .expect("读取成交 lot 结算事实");
@@ -759,7 +630,7 @@ async fn postgres_settlement_report_reads_consistent_snapshot_as_runtime_account
          JOIN public.lots AS lot ON lot.id = bid.lot_id
          WHERE bid.lot_id = $1 AND bid.bidder_user_id = lot.leader_user_id",
     )
-    .bind(seeded.sold_lot)
+    .bind(seeded.lots[SOLD])
     .fetch_one(pool)
     .await
     .expect("读取获胜出价时间与 lot 有效截止");
@@ -777,7 +648,7 @@ async fn postgres_settlement_report_reads_consistent_snapshot_as_runtime_account
     let public_sold = public_lots
         .entries
         .iter()
-        .find(|entry| entry.lot_id == seeded.sold_lot)
+        .find(|entry| entry.lot_id == seeded.lots[SOLD])
         .expect("公开逐件结算包含成交 lot");
     assert_eq!(public_sold.leader_held_nanos, expected_held);
     assert_eq!(public_sold.hold_ppm, sold.hold_ppm);
@@ -808,7 +679,7 @@ async fn postgres_settlement_report_reads_consistent_snapshot_as_runtime_account
     let unsold = report
         .lots
         .iter()
-        .find(|lot| lot.id.as_uuid() == seeded.unsold_lot)
+        .find(|lot| lot.id.as_uuid() == seeded.lots[UNSOLD])
         .expect("报告包含流拍 lot");
     assert_eq!(unsold.status, "unsold");
     assert_eq!(unsold.winner, None);
@@ -1048,7 +919,7 @@ async fn postgres_equipment_loss_takes_funding_lock_order_then_rejects_inadmissi
 
     let command = EquipmentLossCommand {
         command_id: Uuid::new_v4(),
-        lot_id: seeded.sold_lot,
+        lot_id: seeded.lots[SOLD],
         actor: "settlement-test-operator".to_owned(),
         operator_identity: None,
         reason: "equipment lost in transit".to_owned(),
@@ -1070,7 +941,7 @@ async fn postgres_equipment_loss_takes_funding_lock_order_then_rejects_inadmissi
     let losses: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM public.settlement_equipment_losses WHERE lot_id = $1",
     )
-    .bind(seeded.sold_lot)
+    .bind(seeded.lots[SOLD])
     .fetch_one(pool)
     .await
     .expect("读取损失事实");
@@ -1134,7 +1005,7 @@ async fn postgres_settlement_marks_only_contingent_refund_dormant_and_guards_the
     );
     crate::alert_entry_equivalence::assert_alert_reads_match_full_scan(pool).await;
 
-    let refund = contingent_refund(pool, seeded.sold_lot).await;
+    let refund = contingent_refund(pool, seeded.lots[SOLD]).await;
     let error = sqlx::query(
         "UPDATE public.settlement_obligation_fulfillments
          SET execution_state = 'failed', last_error_code = 'guard_probe', completed_at = now()
@@ -1314,16 +1185,16 @@ async fn postgres_equipment_loss_closes_dormant_refund_into_the_active_entry() {
     .execute(pool)
     .await
     .expect("写入只记账资金账户");
-    let payment_version = record_equipment_cod_inventory_failure(&service, seeded.sold_lot).await;
-    let refund = contingent_refund(pool, seeded.sold_lot).await;
+    let payment_version = record_equipment_cod_inventory_failure(&service, seeded.lots[SOLD]).await;
+    let refund = contingent_refund(pool, seeded.lots[SOLD]).await;
 
-    let preview = service.preview_equipment_loss(seeded.sold_lot).await.expect("预览装备损失");
+    let preview = service.preview_equipment_loss(seeded.lots[SOLD]).await.expect("预览装备损失");
     assert!(preview.eligible, "夹具应满足装备损失准入：{:?}", preview.blockers);
     assert!(payment_version > 1);
     assert_eq!(preview.expected_payment_version, payment_version);
     let command = EquipmentLossCommand {
         command_id: Uuid::new_v4(),
-        lot_id: seeded.sold_lot,
+        lot_id: seeded.lots[SOLD],
         actor: "settlement-test-operator".to_owned(),
         operator_identity: None,
         reason: "equipment destroyed before the COD left the inventory".to_owned(),
@@ -1347,7 +1218,7 @@ async fn postgres_equipment_loss_closes_dormant_refund_into_the_active_entry() {
          JOIN public.lot_settlements AS settlement ON settlement.lot_id = payment.lot_id
          WHERE payment.lot_id = $1 AND payment.obligation_kind = 'winner_equipment_cod'",
     )
-    .bind(seeded.sold_lot)
+    .bind(seeded.lots[SOLD])
     .fetch_one(pool)
     .await
     .expect("读取损失付款的冻结资金拆分");
@@ -1412,7 +1283,7 @@ async fn postgres_equipment_loss_closes_dormant_refund_into_the_active_entry() {
     sqlx::query(
         "UPDATE public.settlement_funding_lots SET disposition = 'retained' WHERE lot_id = $1",
     )
-    .bind(seeded.sold_lot)
+    .bind(seeded.lots[SOLD])
     .execute(&mut *history)
     .await
     .expect("模拟后续货款转为留存");
@@ -1435,7 +1306,7 @@ async fn postgres_equipment_loss_closes_dormant_refund_into_the_active_entry() {
         "SELECT (completed_at = updated_at) IS TRUE
          FROM public.settlement_recoveries WHERE lot_id = $1",
     )
-    .bind(seeded.sold_lot)
+    .bind(seeded.lots[SOLD])
     .fetch_one(pool)
     .await
     .expect("读取损失处置的恢复时间");
@@ -1451,7 +1322,7 @@ async fn postgres_equipment_loss_closes_dormant_refund_into_the_active_entry() {
              JOIN public.deliveries AS d ON d.id = f.delivery_id
              WHERE o.lot_id = $1 AND o.obligation_kind = 'winner_equipment_cod'",
         )
-        .bind(seeded.sold_lot)
+        .bind(seeded.lots[SOLD])
         .fetch_one(pool)
         .await
         .expect("读取付款履约版本与收口时间");

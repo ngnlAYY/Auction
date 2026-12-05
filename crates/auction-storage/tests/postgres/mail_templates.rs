@@ -43,8 +43,7 @@ async fn count(store: &DatabaseStore, sql: &str) -> i64 {
 
 #[tokio::test]
 async fn postgres_mail_template_revisions_are_append_only_replayable_and_versioned() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
 
     // 新库没有任何修订：所有模板都使用内置默认正文。
     assert!(store.latest_mail_templates().await.expect("读取最新修订").is_empty());
@@ -163,8 +162,7 @@ async fn postgres_mail_template_revisions_are_append_only_replayable_and_version
 
 #[tokio::test]
 async fn postgres_mail_template_events_reject_rewrites_at_the_trigger_level() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (database, store) = support::TestDatabase::runtime().await;
     let maintenance = database.maintenance_store().await.expect("以维护账号连接");
     store.write_mail_template(command(1, PAYOUT_KEY, 0, Some(PAYOUT))).await.expect("首次保存");
 

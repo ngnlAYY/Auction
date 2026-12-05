@@ -240,8 +240,7 @@ fn seq_scans(summary: &PlanSummary, table: &str) -> bool {
 #[tokio::test]
 #[ignore = "热点基准：显式运行，不在默认 test-db 门禁中执行"]
 async fn perf_alert_fulfillment_entry_and_paired_terminal_plans() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool().clone();
     let maintenance = database.maintenance_store().await.expect("维护账号连接");
     let owner_pool = maintenance.postgres_pool().clone();

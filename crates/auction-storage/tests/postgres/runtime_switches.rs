@@ -70,8 +70,7 @@ async fn insert_event(
 
 #[tokio::test]
 async fn postgres_runtime_switch_worker_expiry_appends_one_fact_and_audit() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let can_update: bool = sqlx::query_scalar(
         "SELECT has_any_column_privilege(current_user,'public.runtime_switch_events','UPDATE')",
     )
@@ -113,8 +112,7 @@ async fn postgres_runtime_switch_worker_expiry_appends_one_fact_and_audit() {
 
 #[tokio::test]
 async fn postgres_runtime_switch_expiry_rejects_invalid_targets_as_runtime() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pause = expired_pause();
     insert_event(&store, &pause).await.expect("录入已到期设置");
     let expire = RuntimeSwitchEvent {

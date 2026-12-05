@@ -11,8 +11,7 @@ use crate::support::TestDatabase;
 
 #[tokio::test]
 async fn postgres_consignment_deposit_reservation_rejects_listing_seller_mismatch() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &(users_and_key() + &listing_awaiting_deposit() + &mail_session())).await;
     check(
@@ -35,8 +34,7 @@ async fn postgres_consignment_deposit_reservation_rejects_listing_seller_mismatc
 
 #[tokio::test]
 async fn postgres_consignment_deposit_attempt_binds_the_original_delivery_session_and_credential() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
     succeeds(pool, &additional_rows()).await;
@@ -96,8 +94,7 @@ async fn postgres_consignment_deposit_attempt_binds_the_original_delivery_sessio
 
 #[tokio::test]
 async fn postgres_consignment_deposit_proof_binds_work_observation_and_decision_k() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
     succeeds(pool, &additional_rows()).await;

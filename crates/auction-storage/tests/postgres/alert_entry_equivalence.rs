@@ -383,8 +383,7 @@ async fn seed_matrix(pool: &PgPool) {
 /// 进入入口，也不改变任何计数。经生产端口读取的计数与矩阵预期一致，保证比较确实覆盖到各分类。
 #[tokio::test]
 async fn postgres_alert_entry_reads_match_full_scan_across_states() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     seed_matrix(pool).await;
 
@@ -479,8 +478,7 @@ async fn planned_objects(pool: &PgPool, sql: &str, arguments: &str) -> Vec<Strin
 /// LEFT JOIN 履约出发）。
 #[tokio::test]
 async fn postgres_alert_entries_use_partial_indexes_and_paired_skips_obligations() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     seed_matrix(pool).await;
 

@@ -198,8 +198,7 @@ pub(super) async fn count(pool: &PgPool, sql: &str, id: Uuid) -> i64 {
 /// 结束；旧派发不能被投递台重新激活。
 #[tokio::test]
 async fn postgres_return_cash_take_returns_funding_once_and_resends() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let returned = returned_payout(&store, 7_600_001, "993001").await;
     let allocation = seed_spent_payout(pool, &returned).await;
@@ -464,8 +463,7 @@ async fn postgres_return_cash_take_returns_funding_once_and_resends() {
 /// 案件；没有派发引用的同义务退件只认首寄，而首寄已被本案绑定，按已退回隔离。
 #[tokio::test]
 async fn postgres_resend_return_binds_by_dispatch_reference() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let returned = returned_payout(&store, 7_600_011, "993011").await;
     seed_spent_payout(pool, &returned).await;
@@ -613,8 +611,7 @@ async fn postgres_resend_return_binds_by_dispatch_reference() {
 /// 告警按未结案案件单列，转人工对账的退件不再计入履约人工对账。
 #[tokio::test]
 async fn postgres_return_close_preserves_beneficiary_liability() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let held = returned_payout(&store, 7_600_021, "993021").await;
     seed_spent_payout(pool, &held).await;
@@ -719,8 +716,7 @@ async fn postgres_return_close_preserves_beneficiary_liability() {
 /// 保持隔离；untrusted 不能核验。
 #[tokio::test]
 async fn postgres_return_recheck_rebinds_only_with_proof() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let (minute, settled_at) = settlement_minute();
     let sale = insert_sale(pool, 7_600_031, settled_at, 1).await;
@@ -837,8 +833,7 @@ async fn postgres_return_recheck_rebinds_only_with_proof() {
 /// 都取自追加的核验事实；入站证据原文保持不变。
 #[tokio::test]
 async fn postgres_return_recheck_verified_assets_drive_take_and_detail() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let (minute, settled_at) = settlement_minute();
     let sale = insert_sale(pool, 7_600_061, settled_at, 1).await;
@@ -962,8 +957,7 @@ async fn postgres_return_recheck_verified_assets_drive_take_and_detail() {
 /// 都被拒绝。
 #[tokio::test]
 async fn postgres_return_facts_are_append_only_and_runtime_accessible() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let returned = returned_payout(&store, 7_600_041, "993041").await;
     seed_spent_payout(pool, &returned).await;
@@ -1013,8 +1007,7 @@ async fn postgres_return_facts_are_append_only_and_runtime_accessible() {
 /// 领回代管后重新计入应持（`custody_*`），Armory 观察到即不缺失；位置只计一次。
 #[tokio::test]
 async fn postgres_return_reconciliation_tracks_asset_location() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let (minute, settled_at) = settlement_minute();
     let sale = insert_sale(pool, 7_600_051, settled_at, 1).await;

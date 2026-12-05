@@ -228,8 +228,7 @@ async fn voidable_sale(store: &DatabaseStore, world: &'static str, sequence: i64
 /// 收件之后与消费之前，确认都拒绝；退件之前恰好一次、且就是当前发送的冻结尝试照常放行。
 #[tokio::test]
 async fn postgres_voiding_confirmation_rejects_sends_after_the_return() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
 
     for (world, base, action) in [
@@ -268,8 +267,7 @@ async fn postgres_voiding_confirmation_rejects_sends_after_the_return() {
 /// 未开始写出且结果非未知时不计入；缺键、null 或字符串都按可能已外达。
 #[tokio::test]
 async fn postgres_voiding_confirmation_rejects_unattributable_sends_before_the_cutoff() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
 
     for (world, base, action) in [
@@ -345,8 +343,7 @@ async fn postgres_voiding_confirmation_rejects_unattributable_sends_before_the_c
 /// 或第一轮之前看不到任何发送（旧版本没有冻结尝试、又被重寄清掉的发送）都拒绝。
 #[tokio::test]
 async fn postgres_reclaim_confirmation_attributes_each_cod_round() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
 
     for (sequence, variant) in [(7_900_301_i64, 0), (7_900_302, 1), (7_900_303, 2)] {
@@ -383,8 +380,7 @@ async fn postgres_reclaim_confirmation_attributes_each_cod_round() {
 /// Sent 恢复）是同一次发送，不重复计数，照常确认。
 #[tokio::test]
 async fn postgres_reclaim_confirmation_counts_sends_without_frozen_attempts() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let action = RecoveryConfirmationAction::Reclaimed;
 
@@ -496,8 +492,7 @@ async fn bind_legacy_sent(pool: &PgPool, delivery_id: Uuid, fence: i64, mid: &st
 /// 退件之后留下冻结发送尝试，或退件之前另有一次可能外达的发送，确认都拒绝，退款不激活。
 #[tokio::test]
 async fn postgres_equipment_recovered_rejects_unattributable_sends() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
 
     for (sequence, case) in [(7_900_101_i64, 0), (7_900_102, 1), (7_900_103, 2)] {
@@ -554,8 +549,7 @@ async fn postgres_equipment_recovered_rejects_unattributable_sends() {
 /// 可能外达发送时，Rust 谓词必须在确认前按 `SendUnattributed` 拒绝，不能放行到 COMMIT 触发 `23514`。
 #[tokio::test]
 async fn postgres_voiding_confirmation_enforces_interval_counts_and_non_null_sending_at() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let action = RecoveryConfirmationAction::Reclaimed;
 

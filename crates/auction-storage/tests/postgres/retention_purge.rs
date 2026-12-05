@@ -160,8 +160,7 @@ async fn purge_audits(store: &DatabaseStore) -> Vec<(String, serde_json::Value)>
 
 #[tokio::test]
 async fn postgres_retention_purge_deletes_only_candidates_and_is_idempotent() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let postgres = &store;
     let pool = store.postgres_pool();
 
@@ -339,8 +338,7 @@ async fn postgres_retention_purge_deletes_only_candidates_and_is_idempotent() {
 
 #[tokio::test]
 async fn postgres_retention_purge_caps_deletes_at_the_approved_count() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let postgres = &store;
     let now = Timestamp::now();
 
@@ -393,8 +391,7 @@ async fn postgres_retention_purge_caps_deletes_at_the_approved_count() {
 /// 剩余候选（SQL 谓词为 `<=`）。批准只覆盖演练时的一行，边界行留作剩余候选。
 #[tokio::test]
 async fn postgres_retention_purge_counts_rows_exactly_at_the_cutoff() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let postgres = &store;
 
     insert_heartbeat(store.postgres_pool(), "older", Timestamp::now() - TimeDelta::days(31)).await;
@@ -425,8 +422,7 @@ async fn postgres_retention_purge_counts_rows_exactly_at_the_cutoff() {
 
 #[tokio::test]
 async fn postgres_retention_purge_keeps_committed_batches_when_a_later_batch_fails() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (database, store) = support::TestDatabase::runtime().await;
     let postgres = &store;
     let now = Timestamp::now();
 
@@ -502,8 +498,7 @@ async fn postgres_retention_purge_keeps_committed_batches_when_a_later_batch_fai
 
 #[tokio::test]
 async fn postgres_retention_purge_rejects_invalid_approvals_before_mutation() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let postgres = &store;
     let now = Timestamp::now();
     insert_heartbeat(store.postgres_pool(), "old", now - TimeDelta::days(31)).await;
@@ -580,8 +575,7 @@ async fn postgres_retention_purge_rejects_invalid_approvals_before_mutation() {
 
 #[tokio::test]
 async fn postgres_retention_purge_unblocks_referenced_events_in_the_same_run() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let postgres = &store;
     let now = Timestamp::now();
 
@@ -647,8 +641,7 @@ async fn postgres_retention_purge_unblocks_referenced_events_in_the_same_run() {
 #[cfg(unix)]
 #[tokio::test]
 async fn postgres_retention_purge_accepts_mixed_database_and_filesystem_approvals() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let postgres = &store;
     let database_name = database_name(&store).await;
     let report = collect_report(postgres, &database_name).await;
@@ -764,8 +757,7 @@ fn realtime_violations(
 /// 巡检 passed），而保留窗口内的缺号仍被报告。
 #[tokio::test]
 async fn postgres_retention_purge_keeps_consistency_inspection_passing() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (database, store) = support::TestDatabase::runtime().await;
     let maintenance = database.maintenance_store().await.expect("以维护账号连接");
     let now = Timestamp::now();
     let pool = store.postgres_pool();
@@ -869,8 +861,7 @@ async fn postgres_retention_purge_keeps_consistency_inspection_passing() {
 /// 阶段的首个失败码，并在备注中写明剩余量未知，不能被计数失败覆盖。
 #[tokio::test]
 async fn postgres_retention_purge_keeps_first_failure_when_remaining_count_fails() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (database, store) = support::TestDatabase::runtime().await;
     let now = Timestamp::now();
     sqlx::query(
         "INSERT INTO public.realtime_streams (stream_key, next_sequence) VALUES ('events:main', 2)",

@@ -34,8 +34,7 @@ fn table<'a>(
 
 #[tokio::test]
 async fn postgres_retention_dry_run_counts_runtime_candidates_without_mutation() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let postgres = &store;
     let pool = store.postgres_pool();
     let mut connection = pool.acquire().await.expect("获取测试连接");

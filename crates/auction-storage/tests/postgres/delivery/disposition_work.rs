@@ -15,8 +15,7 @@ use crate::support::disposition::{
 
 #[tokio::test]
 async fn postgres_disposition_work_reconcile_writes_delivery_and_audit_atomically() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let repo = deposit_repo(store.clone());
 
@@ -241,8 +240,7 @@ async fn seed_proof_chain(pool: &PgPool, seed: &ProofChainSeed) {
 
 #[tokio::test]
 async fn postgres_disposition_work_complete_writes_delivery_and_audit_atomically() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let repo = deposit_repo(store.clone());
 

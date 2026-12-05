@@ -146,8 +146,7 @@ async fn postgres_deposit_withdraw_unmanaged_closes_and_retires_reservation() {
 
 #[tokio::test]
 async fn postgres_deposit_withdraw_intent_and_admin_hold_are_replayable() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     support::seed_accepted(pool).await;
     let repository = repository(&database).await;
@@ -210,8 +209,7 @@ async fn postgres_deposit_withdraw_intent_and_admin_hold_are_replayable() {
 
 #[tokio::test]
 async fn postgres_deposit_admin_delist_managed_requires_matching_hold() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     support::seed_accepted(pool).await;
     let repository = repository(&database).await;
@@ -248,8 +246,7 @@ async fn postgres_deposit_admin_delist_managed_requires_matching_hold() {
 
 #[tokio::test]
 async fn postgres_operations_hold_rejects_second_active_hold_without_new_fact() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     support::seed_accepted(pool).await;
     let repository = repository(&database).await;
@@ -352,8 +349,7 @@ async fn postgres_v1_withdraw_retires_reservation_and_secret() {
 
 #[tokio::test]
 async fn postgres_deposit_pending_intent_new_command_replays_without_new_event() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     support::seed_accepted(pool).await;
     let repository = repository(&database).await;
@@ -432,8 +428,7 @@ async fn postgres_v1_admin_delist_retires_reservation() {
 
 #[tokio::test]
 async fn postgres_withdraw_held_keeps_operations_reason() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     support::seed_accepted(pool).await;
     let repository = repository(&database).await;

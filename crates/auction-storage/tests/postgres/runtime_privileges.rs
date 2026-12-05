@@ -124,8 +124,7 @@ async fn restore_default_function_acls(store: &DatabaseStore) {
 
 #[tokio::test]
 async fn postgres_runtime_account_cannot_run_ddl_truncate_or_rewrite_append_only_tables() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (database, runtime) = support::TestDatabase::runtime().await;
     let maintenance = database.maintenance_store().await.expect("以维护账号连接");
 
     // 前提：被测连接确实是 auction_runtime 的非超级用户成员，而不是 owner。
@@ -179,8 +178,7 @@ async fn postgres_runtime_account_cannot_run_ddl_truncate_or_rewrite_append_only
 
 #[tokio::test]
 async fn postgres_runtime_privileges_replay_closes_entire_function_chain() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (database, runtime) = support::TestDatabase::runtime().await;
     let maintenance = database.maintenance_store().await.expect("以维护账号连接");
 
     // 模拟 `--no-privileges` 恢复：全部授权链函数回到 PUBLIC 可执行，运行账号也能直接执行。
@@ -215,8 +213,7 @@ async fn postgres_runtime_privileges_replay_closes_entire_function_chain() {
 
 #[tokio::test]
 async fn postgres_runtime_privileges_replay_keeps_funding_source_write_limits() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (database, runtime) = support::TestDatabase::runtime().await;
     let maintenance = database.maintenance_store().await.expect("以维护账号连接");
 
     restore_default_function_acls(&maintenance).await;

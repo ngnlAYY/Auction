@@ -212,8 +212,7 @@ pub(crate) fn additional_rows() -> String {
 
 #[tokio::test]
 async fn postgres_consignment_deposit_schema_has_all_tables_and_critical_constraints() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let tables: Vec<String> = sqlx::query_scalar(
         "SELECT relname::text FROM pg_class
@@ -254,8 +253,7 @@ async fn postgres_consignment_deposit_schema_has_all_tables_and_critical_constra
 
 #[tokio::test]
 async fn postgres_consignment_deposit_constraints_and_append_only_triggers_are_explicit() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let unnamed: Vec<(String, String)> = sqlx::query_as(
         "SELECT class.relname::text, constraint_row.conname::text
@@ -311,8 +309,7 @@ async fn postgres_consignment_deposit_constraints_and_append_only_triggers_are_e
 
 #[tokio::test]
 async fn postgres_consignment_deposit_schema_accepts_extended_fact_graph() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
     succeeds(pool, &additional_rows()).await;
@@ -365,8 +362,7 @@ async fn postgres_consignment_deposit_schema_accepts_extended_fact_graph() {
 
 #[tokio::test]
 async fn postgres_accept_event_from_another_command_is_rejected() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let other_command = "9c000000-0000-5000-8000-0000000000aa";
     let sql = users_and_key()
@@ -387,8 +383,7 @@ async fn postgres_accept_event_from_another_command_is_rejected() {
 
 #[tokio::test]
 async fn postgres_conclusive_proof_slot_is_partial_unique() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
     succeeds(pool, &attempt_start_proof_and_custody()).await;
@@ -411,8 +406,7 @@ async fn postgres_conclusive_proof_slot_is_partial_unique() {
 
 #[tokio::test]
 async fn postgres_consignment_deposit_reservation_deadline_rejects_beyond_the_listing() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &super::support::users_and_key()).await;
     succeeds(pool, &super::support::listing_awaiting_deposit()).await;
@@ -438,8 +432,7 @@ async fn postgres_consignment_deposit_reservation_deadline_rejects_beyond_the_li
 
 #[tokio::test]
 async fn postgres_consignment_deposit_command_v2_shape_keeps_the_v1_branch() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
 
@@ -610,8 +603,7 @@ async fn postgres_consignment_deposit_v2_withdraw_receipt_accepts_both_results()
 
 #[tokio::test]
 async fn postgres_consignment_deposit_delivery_payload_requires_canonical_decision_and_work() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let decision_id = "c5000000-0000-4000-8000-000000000001";
     let work_id = "c5000000-0000-4000-8000-000000000002";
@@ -653,8 +645,7 @@ async fn postgres_consignment_deposit_delivery_payload_requires_canonical_decisi
 
 #[tokio::test]
 async fn postgres_consignment_deposit_release_hold_stays_held_for_review() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
     succeeds(
@@ -737,8 +728,7 @@ async fn postgres_consignment_deposit_release_hold_stays_held_for_review() {
 
 #[tokio::test]
 async fn postgres_consignment_deposit_schema_rejects_representative_named_constraints() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (database, runtime) = TestDatabase::runtime().await;
     let owner = database.maintenance_store().await.expect("以维护账号连接");
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
@@ -949,8 +939,7 @@ async fn postgres_consignment_deposit_schema_rejects_representative_named_constr
 
 #[tokio::test]
 async fn postgres_consignment_deposit_facts_reject_mutation_and_projection_updates_are_scoped() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (database, runtime) = TestDatabase::runtime().await;
     let owner = database.maintenance_store().await.expect("以维护账号连接");
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
@@ -1008,8 +997,7 @@ async fn postgres_consignment_deposit_facts_reject_mutation_and_projection_updat
 
 #[tokio::test]
 async fn postgres_consignment_deposit_acquire_return_requires_real_intake() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
     succeeds(pool, &additional_rows()).await;

@@ -107,8 +107,7 @@ async fn finish_take(pool: &PgPool, delivery: Uuid, succeeded: bool) {
 /// 允许动作随绑定强度变化。
 #[tokio::test]
 async fn postgres_return_cases_include_quarantined_and_terminal_evidence() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let bound = returned_payout(&store, 7_500_001, "992001").await;
     let (minute, settled_at) = settlement_minute();
@@ -232,8 +231,7 @@ async fn postgres_return_cases_include_quarantined_and_terminal_evidence() {
 /// 一项 Take。
 #[tokio::test]
 async fn postgres_return_handle_is_idempotent_and_versioned() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let returned = returned_payout(&store, 7_500_011, "992011").await;
 
@@ -314,8 +312,7 @@ async fn postgres_return_handle_is_idempotent_and_versioned() {
 /// 不建立动作、不写资金事实、不新建投递。
 #[tokio::test]
 async fn postgres_return_action_requires_exact_authenticated_binding() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let mismatch = returned_payout_with_credits(&store, 7_500_021, "992021", PAYOUT - 1).await;
     let (minute, _) = settlement_minute();
@@ -401,8 +398,7 @@ async fn postgres_return_take_conflicts_with_intake_and_recovery() {
         MailDeliveryCommand, MailDeliveryEnqueuer, MailDeliveryOperation, MailDeliveryOrigin,
     };
 
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let returned = returned_payout(&store, 7_500_031, "992031").await;
     // 恢复流程对同一 MID 的旧 Take（结果未知也不能解除互斥）。
@@ -494,8 +490,7 @@ async fn postgres_return_take_unknown_never_restores_funds() {
         DeliveryAdminAction, DeliveryAdminCommand, DeliveryAdminPort,
     };
 
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let returned = returned_payout(&store, 7_500_041, "992041").await;
     let allocation = seed_spent_payout(pool, &returned).await;

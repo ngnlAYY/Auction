@@ -84,8 +84,7 @@ async fn delete_delivery(pool: &PgPool, delivery_id: Uuid) {
 /// 生成方当前的全部结算 Send 形状都能被证明与目标装备无关；生成方从不产生的组合仍阻断。
 #[tokio::test]
 async fn postgres_current_settlement_payload_shapes_do_not_block_the_asset_conflict_gate() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (database, store) = support::TestDatabase::runtime().await;
     let admin = database.maintenance_store().await.expect("以维护账号连接");
     let pool = admin.postgres_pool();
     let equipment_id = insert_equipment(pool).await;

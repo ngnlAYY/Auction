@@ -64,8 +64,7 @@ async fn assert_columns_track_payload(connection: &mut PgConnection, id: Uuid) {
 
 #[tokio::test]
 async fn postgres_delivery_payload_columns_derive_from_payload_only() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let mut connection = pool.acquire().await.expect("获取测试连接");
 
@@ -153,8 +152,7 @@ async fn postgres_delivery_payload_columns_derive_from_payload_only() {
 
 #[tokio::test]
 async fn postgres_delivery_snapshot_proof_ignores_derived_columns() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let mut connection = pool.acquire().await.expect("获取测试连接");
 
@@ -211,8 +209,7 @@ async fn postgres_delivery_snapshot_proof_ignores_derived_columns() {
 
 #[tokio::test]
 async fn postgres_delivery_sweep_index_uses_derived_columns() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let mut connection = pool.acquire().await.expect("获取测试连接");
 
@@ -290,8 +287,7 @@ async fn postgres_delivery_sweep_index_uses_derived_columns() {
 /// 不能因为隔离证据表要求 fence>=1 而把整次核对打回，也不能静默改写 fence。
 #[tokio::test]
 async fn postgres_recovery_pending_fence_zero_is_read_and_blocked() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let mut connection = pool.acquire().await.expect("获取测试连接");
     let id = insert_delivery(

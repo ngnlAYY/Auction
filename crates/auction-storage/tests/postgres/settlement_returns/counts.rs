@@ -56,8 +56,7 @@ fn take_unknown_reasons(snapshot: &OperationsAlertSnapshot) -> Vec<(&'static str
 /// 同状态的入站 Take 投递仍照常计数。
 #[tokio::test]
 async fn postgres_return_take_deliveries_count_only_under_their_case() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let session = seed_mail_session(pool).await;
 

@@ -527,8 +527,7 @@ async fn postgres_consignment_reservation_retirement_rejects_expire_for_another_
 
 #[tokio::test]
 async fn postgres_consignment_reservation_retirement_rejects_reissue_as_cancellation() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &holding_reservation()).await;
     let auction = seed_auction(pool, 21).await;
@@ -577,8 +576,7 @@ async fn postgres_consignment_reservation_retirement_rejects_reissue_as_cancella
 #[tokio::test]
 async fn postgres_consignment_reservation_retirement_accepts_expire_for_each_reason() {
     for reason in ["expired", "identity_lost", "service_disabled"] {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let runtime = database.store().await.expect("以运行账号连接");
+        let (_database, runtime) = TestDatabase::runtime().await;
         let pool = runtime.postgres_pool();
         succeeds(pool, &holding_reservation()).await;
         let auction = seed_auction(pool, 22).await;
@@ -594,8 +592,7 @@ async fn postgres_consignment_reservation_retirement_accepts_expire_for_each_rea
 
 #[tokio::test]
 async fn postgres_consignment_reservation_retirement_rejects_expire_as_cancellation() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &holding_reservation()).await;
     let auction = seed_auction(pool, 26).await;
@@ -648,8 +645,7 @@ async fn postgres_consignment_reservation_retirement_accepts_listing_closure_com
         ),
     ];
     for (label, setup, closure, command, reason) in cases {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let runtime = database.store().await.expect("以运行账号连接");
+        let (_database, runtime) = TestDatabase::runtime().await;
         let pool = runtime.postgres_pool();
         succeeds(pool, &holding_reservation()).await;
         if let Some(setup) = setup {
@@ -664,8 +660,7 @@ async fn postgres_consignment_reservation_retirement_accepts_listing_closure_com
 
 #[tokio::test]
 async fn postgres_consignment_reservation_retirement_rejects_a_prior_transaction_command() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &(holding_reservation() + &expire_reservation_command())).await;
     let auction = seed_auction(pool, 25).await;
@@ -701,8 +696,7 @@ async fn postgres_consignment_reservation_retirement_rejects_a_prior_transaction
 
 #[tokio::test]
 async fn postgres_consignment_reservation_retirement_accepts_listing_commands() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &holding_reservation()).await;
     let auction = seed_auction(pool, 23).await;
@@ -728,8 +722,7 @@ async fn postgres_consignment_reservation_retirement_accepts_listing_commands() 
 
 #[tokio::test]
 async fn postgres_consignment_reservation_reissue_requires_successor_generation() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &holding_reservation()).await;
     succeeds(
@@ -788,8 +781,7 @@ async fn postgres_consignment_reservation_reissue_rejects_wrong_successor_genera
 
 #[tokio::test]
 async fn postgres_consignment_reservation_reissue_rejects_mismatched_receipt() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &holding_reservation()).await;
     fails(
@@ -827,8 +819,7 @@ async fn postgres_consignment_reservation_reissue_rejects_mismatched_receipt() {
 
 #[tokio::test]
 async fn postgres_consignment_reservation_consumed_accepts_release_quarantine() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_release_fixture(pool).await;
     assert_eq!(reservation_state(pool).await, "consumed");
@@ -873,8 +864,7 @@ async fn postgres_consignment_reservation_retirement_accepts_system_closures() {
         ),
     ];
     for (label, command_sql, command, status, reason, at) in cases {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let runtime = database.store().await.expect("以运行账号连接");
+        let (_database, runtime) = TestDatabase::runtime().await;
         let pool = runtime.postgres_pool();
         succeeds(pool, &holding_reservation()).await;
         succeeds(

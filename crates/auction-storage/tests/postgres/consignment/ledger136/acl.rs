@@ -74,8 +74,7 @@ async fn assert_matrix(pool: &PgPool) {
 
 #[tokio::test]
 async fn postgres_consignment_ledger136_runtime_acl_is_append_only_plus_projection_columns() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     assert_matrix(pool).await;
     // 反例：运行账号对事实表的改写在权限层（42501）被拒；投影表的非状态列同样被拒。

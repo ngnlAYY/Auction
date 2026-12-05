@@ -416,8 +416,7 @@ async fn outbid_cadence(store: &auction_storage::DatabaseStore) -> Option<Timest
 
 #[tokio::test]
 async fn postgres_lot_watch_mail_reminder_is_claimable_before_the_deadline() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let fixture =
         seed_watch(&store, "mail-before", "main", "mm", Timestamp::now() + Duration::minutes(5))
             .await;
@@ -438,8 +437,7 @@ async fn postgres_lot_watch_mail_reminder_is_claimable_before_the_deadline() {
 /// 已经重新领先的收件人误判为被超越。
 #[tokio::test]
 async fn postgres_lot_watch_mail_gate_uses_authoritative_lot_leader() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let fixture = seed_watch(
         &store,
         "mail-stale-leader",
@@ -470,8 +468,7 @@ async fn postgres_lot_watch_mail_gate_uses_authoritative_lot_leader() {
 
 #[tokio::test]
 async fn postgres_lot_watch_mail_reminder_retires_after_the_deadline_before_any_send() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let fixture =
         seed_watch(&store, "mail-after", "main", "mm", Timestamp::now() - Duration::seconds(1))
             .await;
@@ -498,8 +495,7 @@ async fn postgres_lot_watch_mail_reminder_retires_after_the_deadline_before_any_
 /// 正例对照：截止前带合法冻结身份的围栏进入 sending，并在同一事务冻结尝试、推进发送节奏。
 #[tokio::test]
 async fn postgres_lot_watch_mail_reminder_fence_starts_sending_before_the_deadline() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let fixture = seed_watch(
         &store,
         "mail-fence-open",
@@ -545,8 +541,7 @@ async fn postgres_lot_watch_mail_reminder_fence_starts_sending_before_the_deadli
 
 #[tokio::test]
 async fn postgres_lot_watch_mail_reminder_fence_rejects_a_claim_that_outlived_the_deadline() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let fixture =
         seed_watch(&store, "mail-fence", "main", "mm", Timestamp::now() + Duration::minutes(5))
             .await;
@@ -583,8 +578,7 @@ async fn postgres_lot_watch_mail_reminder_fence_rejects_a_claim_that_outlived_th
 #[tokio::test]
 async fn postgres_lot_watch_mail_reminder_fence_defers_when_watch_lapses_during_handoff() {
     for case in ["unwatched", "watcher_leads"] {
-        let database = support::TestDatabase::create().await.expect("克隆模板库");
-        let store = database.store().await.expect("连接克隆测试数据库");
+        let (_database, store) = support::TestDatabase::runtime().await;
         let seed = format!("mail-handoff-{case}");
         let fixture =
             seed_watch(&store, &seed, "main", "mm", Timestamp::now() + Duration::minutes(5)).await;
@@ -629,8 +623,7 @@ async fn postgres_lot_watch_mail_reminder_fence_defers_when_watch_lapses_during_
 
 #[tokio::test]
 async fn postgres_lot_watch_mail_reminder_keeps_an_already_fenced_send() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let fixture =
         seed_watch(&store, "mail-sent", "main", "mm", Timestamp::now() - Duration::seconds(1))
             .await;
@@ -664,8 +657,7 @@ async fn postgres_lot_watch_mail_reminder_keeps_an_already_fenced_send() {
 
 #[tokio::test]
 async fn postgres_lot_watch_pm_reminder_parity_before_and_after_the_deadline() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
 
     // 截止前可领取并可开始发送。
     let before =
@@ -740,8 +732,7 @@ async fn postgres_lot_watch_pm_reminder_parity_before_and_after_the_deadline() {
 
 #[tokio::test]
 async fn postgres_lot_watch_pm_reminder_fence_and_fenced_send_ignore_the_expired_deadline() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
 
     // 领取在截止前，发送围栏在截止后：拒绝并退役，不发送。
     let fixture =
@@ -802,8 +793,7 @@ async fn postgres_lot_watch_pm_reminder_fence_and_fenced_send_ignore_the_expired
 /// 授权一条收件人早已重新领先的历史提醒。
 #[tokio::test]
 async fn postgres_lot_watch_pm_gate_uses_authoritative_lot_leader() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let fixture = seed_watch(
         &store,
         "pm-stale-leader",
@@ -844,8 +834,7 @@ async fn postgres_lot_watch_pm_gate_uses_authoritative_lot_leader() {
 /// 否则用户重新标记后发送围栏会接受这条已撤销的历史提醒。
 #[tokio::test]
 async fn postgres_lot_watch_outbox_serializes_with_explicit_unwatch() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let fixture =
         seed_watch(&store, "outbox-unwatch", "main", "mm", Timestamp::now() + Duration::minutes(5))
             .await;
@@ -996,8 +985,7 @@ async fn postgres_lot_watch_outbox_serializes_with_explicit_unwatch() {
 
 #[tokio::test]
 async fn postgres_unwatch_retires_pending_slow_proxy_reminder() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let deadline = Timestamp::now() + Duration::hours(1);
     let seed = "pending-unwatch";
     let fixture = seed_watch(&store, seed, "main", "mm", deadline).await;
@@ -1161,8 +1149,7 @@ async fn sources_of_second_cycle(
 /// 身份互不相同；同一渠道在同一领先周期仍只有一条。
 #[tokio::test]
 async fn postgres_lot_watch_both_channels_create_one_source_per_channel() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let fixture =
         seed_watch(&store, "channel-both", "main", "mm", Timestamp::now() + Duration::minutes(5))
             .await;
@@ -1185,8 +1172,7 @@ async fn postgres_lot_watch_both_channels_create_one_source_per_channel() {
 /// 领先周期照常推进，事件照常完成。
 #[tokio::test]
 async fn postgres_lot_watch_no_channel_creates_no_source() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let fixture =
         seed_watch(&store, "channel-none", "main", "mm", Timestamp::now() + Duration::minutes(5))
             .await;
@@ -1220,8 +1206,7 @@ async fn postgres_lot_watch_preference_accepts_the_channel_set() {
     // 只在本用例内引入偏好端口：它与单件标记端口都有 `set`，模块级引入会让方法调用产生歧义。
     use auction_application::public::LotWatchPreferencePort;
 
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let fixture =
         seed_watch(&store, "channel-pref", "main", "mm", Timestamp::now() + Duration::minutes(5))
             .await;
@@ -1260,8 +1245,7 @@ async fn postgres_lot_watch_preference_accepts_the_channel_set() {
 /// 保留稳定错误码，退避封顶 60 秒（退避完全持久化，不变量 5）。
 #[tokio::test]
 async fn postgres_lot_watch_poison_event_release_keeps_error_and_capped_backoff() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let deadline = Timestamp::now() + Duration::minutes(5);
     let target = seed_watch(&store, "poison-target", "main", "mm", deadline).await;
     // 另一场 lot 上的出价：事件挂在 target lot 上，处理时按 bid_missing 失败。
@@ -1309,8 +1293,7 @@ async fn postgres_lot_watch_poison_event_release_keeps_error_and_capped_backoff(
 /// 直到场次离开 `live`/`final`（如 `settled`）后才随 `lot_closed` 退役。
 #[tokio::test]
 async fn postgres_lot_watch_final_phase_keeps_pending_notifications() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let deadline = Timestamp::now() + Duration::minutes(15);
     let seed = "final-phase-pending";

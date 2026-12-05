@@ -84,8 +84,7 @@ async fn seed_draft_target(pool: &PgPool, world_id: &str, sequence: i64) -> Uuid
 
 #[tokio::test]
 async fn postgres_legacy_submission_resumes_without_bot_uid() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let now = Timestamp::now();
     let seller = "FakeSellerOne";
@@ -145,8 +144,7 @@ async fn postgres_legacy_submission_resumes_without_bot_uid() {
 
 #[tokio::test]
 async fn postgres_legacy_refund_first_dispatch_direct() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let (minute, settled_at) = crate::recovery_returns::settlement_minute();
     let sale = crate::recovery_returns::insert_sale(pool, 92_002, settled_at, 1).await;
@@ -350,8 +348,7 @@ fn poll_write(
 
 #[tokio::test]
 async fn postgres_quarantine_prefix_advances_once() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     succeeds(pool, &(users_and_key() + &listing_awaiting_deposit() + &mail_session())).await;
     sqlx::query(
@@ -450,8 +447,7 @@ async fn postgres_quarantine_prefix_advances_once() {
 
 #[tokio::test]
 async fn postgres_poll_gate_and_preflight_require_live_readiness() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     succeeds(pool, &(users_and_key() + &listing_awaiting_deposit() + &mail_session())).await;
     let key = OriginalMailKey::new("12345", SettlementWorld::Main, "301").expect("原信键");
@@ -505,8 +501,7 @@ async fn postgres_poll_gate_and_preflight_require_live_readiness() {
 
 #[tokio::test]
 async fn postgres_poll_decision_replans_when_reservation_appears_after_preflight() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     succeeds(pool, &(users_and_key() + &listing_awaiting_deposit() + &mail_session())).await;
     seed_readiness(pool, true).await;

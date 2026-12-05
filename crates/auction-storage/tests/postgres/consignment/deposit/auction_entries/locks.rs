@@ -16,8 +16,7 @@ use crate::support::TestDatabase;
 
 #[tokio::test]
 async fn postgres_entry_releases_equipment_lock_after_held_path() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     seed_draft_target(pool, "main", 21_000).await;
     seed_reservation_claim(pool).await;
@@ -37,8 +36,7 @@ async fn postgres_entry_releases_equipment_lock_after_held_path() {
 
 #[tokio::test]
 async fn postgres_entry_lock_budget_failure_releases_already_acquired_equipment_locks() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let auction_id = seed_draft_target(pool, "main", 21_100).await;
     seed_reservation_claim(pool).await;
@@ -93,8 +91,7 @@ async fn postgres_entry_lock_budget_failure_releases_already_acquired_equipment_
 
 #[tokio::test]
 async fn postgres_entries_for_unrelated_equipment_both_commit() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let auction_id = seed_draft_target(pool, "main", 21_200).await;
     seed_reservation_fixture(pool).await;
@@ -115,8 +112,7 @@ async fn postgres_entries_for_unrelated_equipment_both_commit() {
 
 #[tokio::test]
 async fn postgres_mail_entry_skips_unclaimed_equipment_lock_even_when_held() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let auction_id = seed_draft_target(pool, "main", 21_300).await;
     seed_awaiting_without_reservation(pool).await;
@@ -132,8 +128,7 @@ async fn postgres_mail_entry_skips_unclaimed_equipment_lock_even_when_held() {
 
 #[tokio::test]
 async fn postgres_admin_entry_skips_unclaimed_equipment_lock_even_when_held() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let auction_id = seed_draft_target(pool, "main", 21_400).await;
     seed_awaiting_without_reservation(pool).await;

@@ -136,8 +136,7 @@ fn replay_command() -> RegisterListingCommand<'static> {
 
 #[tokio::test]
 async fn postgres_deposit_v1_count_detail_and_replay_are_compatible() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (database, store) = TestDatabase::runtime().await;
     let owner = database.maintenance_store().await.expect("维护账号");
     seed_v1(owner.postgres_pool()).await;
     let before_body: serde_json::Value = sqlx::query_scalar(

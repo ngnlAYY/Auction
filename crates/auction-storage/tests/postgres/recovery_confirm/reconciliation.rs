@@ -48,8 +48,7 @@ async fn external_equipment_id(pool: &PgPool, sale: &Sale) -> String {
 
 #[tokio::test]
 async fn postgres_reconciliation_counts_recovered_equipment_where_recovery_placed_it() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
 
     // main 收回：确认后没有草稿目标，停在收回待重列。

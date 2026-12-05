@@ -195,8 +195,7 @@ async fn sweep_with(
 /// 正例：观察结论为领取完成，经应用层巡检与存储收口入账一次。
 #[tokio::test]
 async fn postgres_return_take_receipt_settles_through_sweep() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let session = seed_mail_session(pool).await;
     let (returned, subject) = returned_with_body(&store, 7_650_001, "997001").await;
@@ -269,8 +268,7 @@ fn unchanged_except_case_version(before: &Facts, after: &Facts) -> bool {
 /// 反例：观察结论为未证明——同一贯通路径不绑定任何证明，只追加观察事件；案件状态与资金都不变。
 #[tokio::test]
 async fn postgres_return_take_unproven_receipt_stays_unknown() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let session = seed_mail_session(pool).await;
     let (returned, _subject) = returned_with_body(&store, 7_650_011, "997011").await;

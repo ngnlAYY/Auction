@@ -12,8 +12,7 @@ use crate::support;
 
 #[tokio::test]
 async fn postgres_mailbox_sweep_queries_run_through_tracked_pool() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let metrics = store.pool_metrics_source();
     let acquires = || metrics.snapshot().acquires;
 
@@ -66,8 +65,7 @@ async fn postgres_mailbox_sweep_queries_run_through_tracked_pool() {
 
 #[tokio::test]
 async fn postgres_sent_sweep_preserves_observed_equipment_after_collection() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let delivery_id = Uuid::new_v4();
     let obligation_id = Uuid::new_v4().to_string();

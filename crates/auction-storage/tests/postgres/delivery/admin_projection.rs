@@ -360,8 +360,7 @@ async fn postgres_delivery_action_preview_checks_command_snapshot_shape() {
 /// 按参考编号定位也遵守同一投影。
 #[tokio::test]
 async fn postgres_admin_delivery_list_default_projection_omits_settlement_return_takes() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let base = Timestamp::from_ymd_hms(2026, 11, 16, 0, 0, 0).expect("时间");
     let mut take_id = Uuid::nil();
@@ -481,8 +480,7 @@ fn references(bundle: &PlayerSupportBundle) -> Vec<(&str, Uuid)> {
 /// 照常包含，补入上限之外的 Take 时分区仍不超过上限并置截断。
 #[tokio::test]
 async fn postgres_player_support_default_projection_omits_settlement_return_takes() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let user_id = seed_system_sender_user(pool).await;
     let base = Timestamp::from_ymd_hms(2026, 11, 16, 0, 0, 0).expect("时间");
@@ -537,8 +535,7 @@ async fn postgres_player_support_default_projection_omits_settlement_return_take
 /// 无关联用户的投递一样为空。两种响应都能被已发布页面解码。
 #[tokio::test]
 async fn postgres_player_support_take_without_associated_user_stays_out_of_default_projection() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let base = Timestamp::from_ymd_hms(2026, 11, 16, 0, 0, 0).expect("时间");
     let take = insert_pending(pool, "settlement_return_action", base).await;

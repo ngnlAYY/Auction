@@ -59,8 +59,7 @@ async fn claim_round(store: &DatabaseStore, exclusions: DeliveryClaimExclusions)
 /// 能冻结身份的世界照常激活；激活后的 Take 投递在不能冻结身份的世界不被领取，其他投递不受影响。
 #[tokio::test]
 async fn postgres_return_take_runs_only_with_a_frozen_credential_identity() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let returned = returned_payout(&store, 7_630_001, "996301").await;
     seed_spent_payout(pool, &returned).await;

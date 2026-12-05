@@ -30,8 +30,7 @@ async fn assert_rolled_back(pool: &sqlx::PgPool) {
 
 #[tokio::test]
 async fn postgres_consignment_deposit_accept_commits_one_to_one() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
     assert_eq!(count(pool, "consignment_deposit_items").await, 1);
@@ -49,8 +48,7 @@ async fn postgres_consignment_deposit_accept_commits_one_to_one() {
 
 #[tokio::test]
 async fn postgres_consignment_deposit_accept_missing_item_rolls_back() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let graph =
         accepted_envelope().replace(&item_position_claim(), "").replace(&custody_event(), "");
@@ -60,8 +58,7 @@ async fn postgres_consignment_deposit_accept_missing_item_rolls_back() {
 
 #[tokio::test]
 async fn postgres_consignment_deposit_accept_raw_count_mismatch_rolls_back() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let envelope = accepted_envelope();
     let graph = envelope.replace("true, true, 0, 0, 1,", "true, true, 0, 0, 2,");
@@ -72,8 +69,7 @@ async fn postgres_consignment_deposit_accept_raw_count_mismatch_rolls_back() {
 
 #[tokio::test]
 async fn postgres_consignment_deposit_accept_missing_take_rolls_back() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let graph = accepted_envelope().replace(&delivery_and_work(), "");
     fails(pool, &graph, "23514", Some("c4_envelope_accept_counts")).await;
@@ -82,8 +78,7 @@ async fn postgres_consignment_deposit_accept_missing_take_rolls_back() {
 
 #[tokio::test]
 async fn postgres_consignment_deposit_accept_unconsumed_reservation_rolls_back() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let graph = accepted_envelope().replace(&consume_reservation(), "");
     fails(pool, &graph, "23514", Some("c4_envelope_accept_bindings")).await;
@@ -92,8 +87,7 @@ async fn postgres_consignment_deposit_accept_unconsumed_reservation_rolls_back()
 
 #[tokio::test]
 async fn postgres_consignment_deposit_accept_missing_listing_event_rolls_back() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let accept = accept_listing();
     let update = accept
@@ -107,8 +101,7 @@ async fn postgres_consignment_deposit_accept_missing_listing_event_rolls_back() 
 
 #[tokio::test]
 async fn postgres_consignment_deposit_accept_reservation_seller_mismatch_rejected_by_fk() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     // 第二张同物挂单属于 USER_2，使 item 的 listing 外键成立，只有预约卖家不一致。
     let second_listing = "20000000-0000-0000-0000-000000000002";
@@ -133,8 +126,7 @@ async fn postgres_consignment_deposit_accept_reservation_seller_mismatch_rejecte
 
 #[tokio::test]
 async fn postgres_consignment_deposit_return_requires_exactly_one_work() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let return_work =
         delivery_and_work().replace("'take'", "'return'").replace("\"take\"", "\"return\"");
@@ -160,8 +152,7 @@ async fn postgres_consignment_deposit_return_requires_exactly_one_work() {
 
 #[tokio::test]
 async fn postgres_consignment_deposit_empty_archive_has_zero_work() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let graph = users_and_key()
         + &listing_awaiting_deposit()
@@ -176,8 +167,7 @@ async fn postgres_consignment_deposit_empty_archive_has_zero_work() {
 
 #[tokio::test]
 async fn postgres_consignment_deposit_old_owner_case_has_exactly_one_owner_and_zero_work() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let graph = format!(
         "INSERT INTO public.users (id, username, public_key_hash) VALUES

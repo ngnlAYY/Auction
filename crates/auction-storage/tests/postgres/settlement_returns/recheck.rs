@@ -54,8 +54,7 @@ async fn unavailable(store: &auction_storage::DatabaseStore, case: Uuid) -> bool
 /// 保持待核验，能力恢复后照常被领取。
 #[tokio::test]
 async fn postgres_recheck_pending_detail_reports_unavailable_capability() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let unknown = Uuid::new_v4();
     let case = insert_inbound(
@@ -203,8 +202,7 @@ async fn recheck_pending_case(store: &auction_storage::DatabaseStore, mid: &str)
 /// 内声明该世界的新实例总是可用。
 #[tokio::test]
 async fn postgres_recheck_capability_heartbeat_grace_boundaries() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let case = recheck_pending_case(&store, "997101").await;
     let main = || json!({"settlement_return_recheck_worlds": ["main"]});

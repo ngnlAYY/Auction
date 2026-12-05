@@ -91,8 +91,7 @@ async fn gate_passes(store: &DatabaseStore) -> bool {
 /// 规范的卖方汇总与换季提醒不阻断资产冲突门；非规范的换季边界无法证明无关，仍阻断。
 #[tokio::test]
 async fn postgres_player_notices_do_not_block_the_asset_conflict_gate() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (database, store) = support::TestDatabase::runtime().await;
     let admin = database.maintenance_store().await.expect("以维护账号连接");
     assert!(gate_passes(&store).await, "空库必须放行");
 
@@ -122,8 +121,7 @@ async fn postgres_player_notices_do_not_block_the_asset_conflict_gate() {
 /// 结果码被改出模板闭集时无法证明是回执，仍按冲突失败关闭。
 #[tokio::test]
 async fn postgres_submission_receipt_does_not_block_the_asset_conflict_gate() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (database, store) = support::TestDatabase::runtime().await;
     let admin = database.maintenance_store().await.expect("以维护账号连接");
 
     let receipt = store.enqueue(submission_receipt()).await.expect("投稿回执经真实校验入队");
@@ -147,8 +145,7 @@ async fn postgres_submission_receipt_does_not_block_the_asset_conflict_gate() {
 /// 旧版投递行的摘要未携带正文，但载荷已冻结正文。重放时只接受原封回执。
 #[tokio::test]
 async fn postgres_submission_receipt_replays_legacy_digest_with_exact_body() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let mut command = submission_receipt();
     let prefix = format!(
         concat!(

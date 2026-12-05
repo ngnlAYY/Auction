@@ -184,8 +184,7 @@ async fn postgres_admin_session_cannot_be_validated_or_renewed_after_waiting_pas
 async fn postgres_public_login_keeps_sessions_below_the_limit() {
     use auction_application::public::{PublicSessionRecord, PublicSessionStore};
 
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let user_id = seed_public_user(&store, "session-below-limit").await;
     let first = seed_public_session(&store, user_id, "below", 0, Timestamp::now()).await;
     let second = seed_public_session(&store, user_id, "below", 1, Timestamp::now()).await;
@@ -230,8 +229,7 @@ async fn postgres_public_login_keeps_sessions_below_the_limit() {
 async fn postgres_public_login_evicts_least_recently_active_session_at_the_limit() {
     use auction_application::public::{PublicSessionRecord, PublicSessionStore};
 
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let user_id = seed_public_user(&store, "session-at-limit").await;
     let base = Timestamp::now();
 
@@ -378,8 +376,7 @@ async fn postgres_rekey_revokes_old_key_and_sessions_as_runtime_account() {
     use auction_application::public::{PublicLoginAuthenticator, PublicSessionStore};
     use auction_domain::CommandId;
 
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     // seed_public_user 以 sha256("<seed>-key") 作为登录 key 摘要，原文即旧 key。
     let user_id = seed_public_user(&store, "rekey-user").await;
     let old_key = b"rekey-user-key".to_vec();
@@ -441,8 +438,7 @@ async fn postgres_rekey_revokes_old_key_and_sessions_as_runtime_account() {
 async fn postgres_public_login_serializes_concurrent_evictions_under_user_lock() {
     use auction_application::public::{PublicSessionRecord, PublicSessionStore};
 
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let user_id = seed_public_user(&store, "session-concurrent").await;
     let base = Timestamp::now();
     for index in 0..10_u32 {
@@ -514,8 +510,7 @@ async fn postgres_public_login_serializes_concurrent_evictions_under_user_lock()
 /// lot，前导键是游标页的排序键。索引是纯候选入口，可见集合仍由 SQL 决定。
 #[tokio::test]
 async fn postgres_price_history_index_matches_owner_predicate() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     use sqlx::Row;
     use uuid::Uuid;
 
@@ -759,8 +754,7 @@ async fn postgres_price_history_index_matches_owner_predicate() {
 async fn postgres_readiness_reports_real_database_failure() {
     use auction_application::operations::ProcessReadinessPort;
 
-    let database = support::TestDatabase::create().await.expect("克隆已迁移模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     store.check().await.expect("刚连接的已迁移数据库应就绪");
     store.postgres_pool().close().await;
     assert!(store.check().await.is_err(), "连接池关闭后不得报告就绪");

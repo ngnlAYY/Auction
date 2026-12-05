@@ -70,8 +70,7 @@ fn payloads() -> Vec<Value> {
 /// Rust 投影与 SQL 函数对每个来源 × 载荷组合给出同一类别（含 `NULL`）。
 #[tokio::test]
 async fn postgres_send_category_projection_matches_sql_function() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let mut origins = Vec::new();
     let mut cases = Vec::new();
     for origin in ORIGINS {

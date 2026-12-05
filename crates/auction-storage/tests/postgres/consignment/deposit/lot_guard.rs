@@ -57,8 +57,7 @@ fn lot_sql(lot: &str, auction: &str, equipment: &str, number: i32) -> String {
 
 #[tokio::test]
 async fn postgres_consignment_lot_guard_rejects_a_strong_claim() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
     let auction = seed_auction(pool, 1).await;
@@ -79,8 +78,7 @@ async fn postgres_consignment_lot_guard_rejects_a_strong_claim() {
 
 #[tokio::test]
 async fn postgres_consignment_lot_guard_advances_an_idle_revision() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let auction = seed_auction(pool, 2).await;
     insert_equipment(pool, "61000000-0000-0000-0000-000000000002", "43").await;
@@ -117,8 +115,7 @@ async fn postgres_consignment_lot_guard_advances_an_idle_revision() {
 
 #[tokio::test]
 async fn postgres_consignment_lot_guard_leaves_non_consignment_equipment_unchanged() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let auction = seed_auction(pool, 3).await;
     insert_equipment(pool, "61000000-0000-0000-0000-000000000004", "legacy-eid").await;
@@ -144,8 +141,7 @@ async fn postgres_consignment_lot_guard_leaves_non_consignment_equipment_unchang
 
 #[tokio::test]
 async fn postgres_consignment_lot_guard_concurrent_claim_and_lot_have_one_winner() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &super::support::users_and_key()).await;
     succeeds(pool, &super::support::listing_awaiting_deposit()).await;

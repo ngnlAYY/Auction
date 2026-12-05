@@ -284,8 +284,7 @@ async fn seed_old_lots(pool: &PgPool) {
 
 #[tokio::test]
 async fn postgres_consignment_alias_uses_ascii_without_numeric_conversion() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let padded = format!("{}42", "0".repeat(4096));
     let long_positive = "9".repeat(4096);
@@ -320,8 +319,7 @@ async fn postgres_consignment_alias_uses_ascii_without_numeric_conversion() {
 
 #[tokio::test]
 async fn postgres_consignment_listings_reject_bad_identity_amount_versions_and_state() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_users_and_key(pool).await;
     let registration = register(LISTING_1, USER_1, "main", "42", "direct", REGISTER_1);
@@ -404,8 +402,7 @@ async fn postgres_consignment_listings_reject_bad_identity_amount_versions_and_s
 
 #[tokio::test]
 async fn postgres_consignment_activity_and_publication_have_distinct_unique_slots() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_users_and_key(pool).await;
     succeeds(pool, &register(LISTING_1, USER_1, "main", "42", "direct", REGISTER_1)).await;
@@ -451,8 +448,7 @@ async fn postgres_consignment_activity_and_publication_have_distinct_unique_slot
 
 #[tokio::test]
 async fn postgres_consignment_snapshots_limit_fields_and_bind_listing_identity() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_users_and_key(pool).await;
     succeeds(pool, &register(LISTING_1, USER_1, "main", "42", "direct", REGISTER_1)).await;
@@ -530,8 +526,7 @@ async fn postgres_consignment_snapshots_limit_fields_and_bind_listing_identity()
 
 #[tokio::test]
 async fn postgres_consignment_baselines_freeze_at_registration_and_lot_links_are_disjoint() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_users_and_key(pool).await;
     seed_old_lots(pool).await;
@@ -579,8 +574,7 @@ async fn postgres_consignment_baselines_freeze_at_registration_and_lot_links_are
 
 #[tokio::test]
 async fn postgres_consignment_commands_and_events_require_the_final_same_version_facts() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_users_and_key(pool).await;
     let registration = register(LISTING_1, USER_1, "main", "42", "direct", REGISTER_1);
@@ -644,8 +638,7 @@ async fn postgres_consignment_commands_and_events_require_the_final_same_version
 
 #[tokio::test]
 async fn postgres_consignment_envelopes_validate_shape_and_cannot_be_restored_after_retirement() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_users_and_key(pool).await;
     succeeds(pool, &register(LISTING_1, USER_1, "main", "42", "direct", REGISTER_1)).await;
@@ -727,8 +720,7 @@ async fn postgres_consignment_envelopes_validate_shape_and_cannot_be_restored_af
 
 #[tokio::test]
 async fn postgres_consignment_work_and_global_permit_enforce_complete_durable_shapes() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (database, runtime) = TestDatabase::runtime().await;
     let owner = database.maintenance_store().await.expect("以维护账号连接");
     let pool = runtime.postgres_pool();
     seed_users_and_key(pool).await;
@@ -1034,8 +1026,7 @@ async fn assert_consignment_acl_grantees(pool: &PgPool) {
 
 #[tokio::test]
 async fn postgres_consignment_runtime_acl_rebuild_preserves_only_the_declared_privileges() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (database, runtime) = TestDatabase::runtime().await;
     let owner = database.maintenance_store().await.expect("以维护账号连接");
     assert_table_permissions(runtime.postgres_pool()).await;
     // 模拟 --no-acl 恢复后重建授权，并验证意外授予的额外列权限也被收回。
@@ -1241,8 +1232,7 @@ async fn postgres_consignment_runtime_acl_rebuild_rejects_public_write_grants() 
 
 #[tokio::test]
 async fn postgres_consignment_migration_registers_breaking_foundation_and_compatible_indexes() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let levels: Vec<(i64, String)> = sqlx::query_as(
         "SELECT version, level FROM public.schema_migration_compatibility
@@ -1266,8 +1256,7 @@ async fn postgres_consignment_migration_registers_breaking_foundation_and_compat
 
 #[tokio::test]
 async fn postgres_consignment_history_rejects_owner_update_delete_and_truncate() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (database, runtime) = TestDatabase::runtime().await;
     let owner = database.maintenance_store().await.expect("以维护账号连接");
     let pool = runtime.postgres_pool();
     seed_users_and_key(pool).await;
@@ -1299,8 +1288,7 @@ async fn postgres_consignment_history_rejects_owner_update_delete_and_truncate()
 
 #[tokio::test]
 async fn postgres_consignment_optional_fields_and_update_timestamps_fail_closed() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (database, runtime) = TestDatabase::runtime().await;
     let owner = database.maintenance_store().await.expect("以维护账号连接");
     let pool = runtime.postgres_pool();
     seed_users_and_key(pool).await;
@@ -1448,8 +1436,7 @@ async fn postgres_consignment_optional_fields_and_update_timestamps_fail_closed(
 
 #[tokio::test]
 async fn postgres_consignment_internal_receipts_preserve_safe_retry_and_collision_results() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_users_and_key(pool).await;
     succeeds(pool, &register(LISTING_1, USER_1, "main", "42", "direct", REGISTER_1)).await;
@@ -1505,8 +1492,7 @@ async fn postgres_consignment_internal_receipts_preserve_safe_retry_and_collisio
 
 #[tokio::test]
 async fn postgres_consignment_registration_can_close_another_listing_for_the_same_equipment() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_users_and_key(pool).await;
     succeeds(pool, &register(LISTING_1, USER_1, "main", "42", "direct", REGISTER_1)).await;
@@ -1536,8 +1522,7 @@ async fn postgres_consignment_registration_can_close_another_listing_for_the_sam
 }
 
 async fn assert_resolving_deadline(make_change: impl Fn(&str) -> String, snapshot_needed: bool) {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_users_and_key(pool).await;
     succeeds(pool, &register(LISTING_1, USER_1, "main", "42", "direct", REGISTER_1)).await;
@@ -1595,8 +1580,7 @@ async fn postgres_consignment_withdraw_rejects_the_old_deadline() {
 
 #[tokio::test]
 async fn postgres_consignment_system_collision_can_close_after_the_deadline() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_users_and_key(pool).await;
     seed_old_lots(pool).await;
@@ -1612,8 +1596,7 @@ async fn postgres_consignment_system_collision_can_close_after_the_deadline() {
 
 #[tokio::test]
 async fn postgres_consignment_published_listings_expire_with_their_mode_reason() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_users_and_key(pool).await;
     for (listing_id, register_id, snapshot_id, lookup_id, close_id, eid, mode, state, reason) in [
@@ -1668,8 +1651,7 @@ async fn postgres_consignment_published_listings_expire_with_their_mode_reason()
 
 #[tokio::test]
 async fn postgres_consignment_price_and_fee_endpoints_are_inclusive() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_users_and_key(pool).await;
     let amounts = |listing, command, eid, price, fee| {
@@ -1730,8 +1712,7 @@ fn rejection_command(command_id: &str, operation: &str, status: u16, code: &str)
 
 #[tokio::test]
 async fn postgres_consignment_command_uuid_versions_are_partitioned_by_actor() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_users_and_key(pool).await;
     succeeds(pool, &register(LISTING_1, USER_1, "main", "42", "direct", REGISTER_1)).await;
@@ -1762,8 +1743,7 @@ async fn postgres_consignment_command_uuid_versions_are_partitioned_by_actor() {
 
 #[tokio::test]
 async fn postgres_consignment_failure_receipts_match_the_operation_status_matrix() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_users_and_key(pool).await;
     succeeds(pool, &register(LISTING_1, USER_1, "main", "42", "direct", REGISTER_1)).await;
@@ -1810,8 +1790,7 @@ async fn postgres_consignment_failure_receipts_match_the_operation_status_matrix
 
 #[tokio::test]
 async fn postgres_consignment_success_receipts_cannot_commit_without_their_event() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_users_and_key(pool).await;
     succeeds(pool, &register(LISTING_1, USER_1, "main", "42", "direct", REGISTER_1)).await;
@@ -1856,8 +1835,7 @@ async fn postgres_consignment_success_receipts_cannot_commit_without_their_event
 
 #[tokio::test]
 async fn postgres_consignment_command_inserted_under_savepoint_fails_closed() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_users_and_key(pool).await;
     let registration = register(LISTING_1, USER_1, "main", "42", "direct", REGISTER_1);
@@ -1872,8 +1850,7 @@ async fn postgres_consignment_command_inserted_under_savepoint_fails_closed() {
 
 #[tokio::test]
 async fn postgres_consignment_blacklist_baseline_requires_exact_count_and_is_frozen() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (database, runtime) = TestDatabase::runtime().await;
     let owner = database.maintenance_store().await.expect("以维护账号连接");
     let pool = runtime.postgres_pool();
     seed_users_and_key(pool).await;
@@ -1909,8 +1886,7 @@ async fn postgres_consignment_blacklist_baseline_requires_exact_count_and_is_fro
 
 #[tokio::test]
 async fn postgres_consignment_lookup_rejection_receipt_has_target_without_transition_fields() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_users_and_key(pool).await;
     succeeds(pool, &register(LISTING_1, USER_1, "main", "42", "direct", REGISTER_1)).await;

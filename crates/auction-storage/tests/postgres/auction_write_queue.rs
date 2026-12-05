@@ -288,8 +288,7 @@ async fn deadlock_count(pool: &sqlx::PgPool) -> i64 {
 /// `40P01` 的形状；有队列时全部命令都必须成功，且死锁计数不变。
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn postgres_auction_queue_serializes_lifecycle_against_final_bids() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let seeded = seed_auction(&store, "queue-lifecycle", "main", "live", 1, 4).await;
     let pool = store.postgres_pool();
     let deadlocks_before = deadlock_count(pool).await;
@@ -367,8 +366,7 @@ async fn postgres_auction_queue_serializes_lifecycle_against_final_bids() {
 /// 门是场次级而不是 lot 级，也不串行化无关场次。
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn postgres_admin_lot_queue_serializes_same_auction_and_leaves_others_free() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let busy = seed_auction(&store, "queue-admin-busy", "main", "draft", 1, 2).await;
     let other = seed_auction(&store, "queue-admin-other", "isekai", "draft", 1, 1).await;
     let pool = store.postgres_pool();
@@ -452,8 +450,7 @@ async fn postgres_admin_lot_queue_serializes_same_auction_and_leaves_others_free
 /// 生命周期命令被取消（客户端断连 / Worker 任务被丢弃）后必须归还场次门。
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn postgres_auction_queue_releases_lifecycle_when_canceled() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let seeded = seed_auction(&store, "queue-lifecycle-cancel", "main", "live", 1, 1).await;
     let pool = store.postgres_pool();
     let lifecycle = Arc::new(lifecycle_commands(&store));
@@ -519,8 +516,7 @@ async fn discovery_head(pool: &sqlx::PgPool) -> i64 {
 /// 进入预览不再向 `auction:discovery` 追加 `auction.created`。
 #[tokio::test]
 async fn postgres_preview_realtime_event_stays_on_the_auction_stream() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let seeded = seed_auction(&store, "preview-realtime", "main", "draft", 1, 2).await;
     let pool = store.postgres_pool();
     // 录入路径会推进预览修订号；夹具直接写入 lot，补上首个修订号，物化条目才有合法来源修订。
@@ -774,8 +770,7 @@ async fn postgres_auction_queue_drill_reports_latency_and_pool_usage() {
 /// 把门（同一个 auction 键）。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn postgres_admin_lot_queue_shares_auction_key_with_bids() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let seeded = seed_auction(&store, "queue-admin-key", "main", "live", 1, 1).await;
     let pool = store.postgres_pool();
     let admin = admin_lot_commands(&store).await;
@@ -975,8 +970,7 @@ async fn seed_slow_proxy_contest(
 /// 因此这里专门覆盖该路径，避免提醒永久停在 pending。
 #[tokio::test]
 async fn postgres_final_phase_exhausts_slow_proxy_and_enqueues_pending_reminder() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let seeded = seed_auction(&store, "final-exhaustion", "main", "live", 1, 1).await;
     let pool = store.postgres_pool();
     let lot_id = seeded.lots[0];
@@ -1052,8 +1046,7 @@ async fn postgres_final_phase_exhausts_slow_proxy_and_enqueues_pending_reminder(
 /// 不能依赖提交后的 outbox；测试只调用真实 `place_bid` 入口。
 #[tokio::test]
 async fn postgres_ordinary_bid_exhausts_slow_proxy_and_enqueues_pending_in_transaction() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (database, store) = support::TestDatabase::runtime().await;
     let seeded = seed_auction(&store, "ordinary-exhaustion", "main", "live", 1, 1).await;
     let pool = store.postgres_pool();
     let lot_id = seeded.lots[0];

@@ -189,8 +189,7 @@ async fn fund_and_activate_refund(
 /// 从真实回收夹具确认 `equipment_recovered`，再走退款的资金转换、prepare 与 activate。
 #[tokio::test]
 async fn postgres_equipment_recovered_closes_dependents_and_funds_refund() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let recovered = insert_recovered_sale(pool, 7_800_001).await;
     insert_relist_target(pool, 7_800_001).await;
@@ -280,8 +279,7 @@ async fn postgres_equipment_recovered_closes_dependents_and_funds_refund() {
 /// funding 预览也不再把这两条精确收口当成不明责任。
 #[tokio::test]
 async fn postgres_equipment_recovered_with_legacy_reference_proof_funds_refund() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let recovered = insert_recovered_sale(pool, 7_800_301).await;
     insert_relist_target(pool, 7_800_301).await;
@@ -325,8 +323,7 @@ async fn postgres_equipment_recovered_with_legacy_reference_proof_funds_refund()
 /// 任一冲突都让整个确认事务回滚：恢复记录、履约、处置与退款激活都保持原样。
 #[tokio::test]
 async fn postgres_equipment_recovered_rejects_conflicting_delivery() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let cases: [(&str, &str); 6] = [
         (
@@ -438,8 +435,7 @@ async fn snapshot_at(
 /// 收口事实收口，分类口径不计失败，legacy 与 shadow 仍按迁移前口径计入两条失败。
 #[tokio::test]
 async fn postgres_equipment_recovered_leaves_failure_alerts_and_collection_lists() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let recovered: Recovered = insert_recovered_sale(pool, 7_800_201).await;
     insert_relist_target(pool, 7_800_201).await;
@@ -489,8 +485,7 @@ async fn postgres_equipment_recovered_leaves_failure_alerts_and_collection_lists
 /// 三者一起退出，也不回落积压。只指向其他义务的退件（isekai 载体付款被退回）时交付照常计入。
 #[tokio::test]
 async fn postgres_recovery_consumed_return_moves_delivery_out_of_collection_wait() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let recovered: Recovered = insert_recovered_sale(pool, 7_800_301).await;
     let (return_mail, return_mid): (Uuid, String) = sqlx::query_as(

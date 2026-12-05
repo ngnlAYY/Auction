@@ -310,8 +310,7 @@ pub(super) async fn facts(pool: &PgPool, take: &UnknownTake) -> Facts {
 /// 金额仍为 M；重放与再次收口都不再改写。
 #[tokio::test]
 async fn postgres_return_take_unknown_completed_observation_settles_like_take_proof() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let session = seed_mail_session(pool).await;
     let take = unknown_take(
@@ -431,8 +430,7 @@ async fn postgres_return_take_unknown_completed_observation_settles_like_take_pr
 /// 收口；领回事实与返还仍各一次，案件按计划代管。
 #[tokio::test]
 async fn postgres_return_take_unknown_still_present_requeues_without_double_take() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let session = seed_mail_session(pool).await;
     let take = unknown_take(
@@ -544,8 +542,7 @@ async fn postgres_return_take_unknown_still_present_requeues_without_double_take
 /// 预期资产不符、换凭据版本、同邮件存在其他处置意图。
 #[tokio::test]
 async fn postgres_return_take_unknown_undecidable_observations_change_nothing() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let session = seed_mail_session(pool).await;
     let take = unknown_take(

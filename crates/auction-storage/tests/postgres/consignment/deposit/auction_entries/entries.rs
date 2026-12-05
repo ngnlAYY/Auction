@@ -48,8 +48,7 @@ async fn claim_holders(pool: &PgPool) -> (Option<Uuid>, Option<Uuid>) {
 
 #[tokio::test]
 async fn postgres_mail_entry_reservation_claim_is_held_without_facts() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let auction_id = seed_draft_target(pool, "main", 10_000).await;
     let reservation = seed_reservation_claim(pool).await;
@@ -75,8 +74,7 @@ async fn postgres_mail_entry_reservation_claim_is_held_without_facts() {
 
 #[tokio::test]
 async fn postgres_mail_entry_existing_submission_conflict_precedes_strong_claim_without_lock() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let auction_id = seed_draft_target(pool, "main", 10_009).await;
     let reservation = seed_reservation_claim(pool).await;
@@ -121,8 +119,7 @@ async fn postgres_mail_entry_existing_submission_conflict_precedes_strong_claim_
 
 #[tokio::test]
 async fn postgres_mail_entry_strong_claim_precedes_existing_equipment_conflict() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let auction_id = seed_draft_target(pool, "main", 10_015).await;
     let reservation = seed_reservation_claim(pool).await;
@@ -151,8 +148,7 @@ async fn postgres_mail_entry_strong_claim_precedes_existing_equipment_conflict()
 
 #[tokio::test]
 async fn postgres_mail_entry_replay_skips_equipment_lock_when_claim_held() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let auction_id = seed_draft_target(pool, "main", 10_016).await;
     seed_reservation_claim(pool).await;
@@ -194,8 +190,7 @@ async fn postgres_mail_entry_replay_skips_equipment_lock_when_claim_held() {
 
 #[tokio::test]
 async fn postgres_admin_entry_reservation_claim_maps_to_existing_conflict() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let auction_id = seed_draft_target(pool, "main", 10_001).await;
     let reservation = seed_reservation_claim(pool).await;
@@ -214,8 +209,7 @@ async fn postgres_admin_entry_reservation_claim_maps_to_existing_conflict() {
 
 #[tokio::test]
 async fn postgres_mail_entry_position_claim_is_held_without_facts() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let auction_id = seed_draft_target(pool, "main", 10_002).await;
     let position = seed_position_claim(&database).await;
@@ -234,8 +228,7 @@ async fn postgres_mail_entry_position_claim_is_held_without_facts() {
 
 #[tokio::test]
 async fn postgres_admin_entry_position_claim_maps_to_existing_conflict() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let auction_id = seed_draft_target(pool, "main", 10_003).await;
     let position = seed_position_claim(&database).await;
@@ -254,8 +247,7 @@ async fn postgres_admin_entry_position_claim_maps_to_existing_conflict() {
 
 #[tokio::test]
 async fn postgres_mail_entry_padded_alias_shares_the_same_equipment_lock() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let auction_id = seed_draft_target(pool, "main", 10_004).await;
     let reservation = seed_reservation_claim(pool).await;
@@ -275,8 +267,7 @@ async fn postgres_mail_entry_padded_alias_shares_the_same_equipment_lock() {
 
 #[tokio::test]
 async fn postgres_admin_entry_padded_alias_shares_the_same_equipment_lock() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let auction_id = seed_draft_target(pool, "main", 10_014).await;
     let reservation = seed_reservation_claim(pool).await;
@@ -296,8 +287,7 @@ async fn postgres_admin_entry_padded_alias_shares_the_same_equipment_lock() {
 
 #[tokio::test]
 async fn postgres_mail_entry_same_eid_in_another_world_is_not_held() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let auction_id = seed_draft_target(pool, "isekai", 10_005).await;
     seed_reservation_claim(pool).await;
@@ -312,8 +302,7 @@ async fn postgres_mail_entry_same_eid_in_another_world_is_not_held() {
 
 #[tokio::test]
 async fn postgres_mail_entry_unnormalizable_eid_skips_the_lock_and_keeps_old_behavior() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let auction_id = seed_draft_target(pool, "main", 10_006).await;
     seed_reservation_fixture(pool).await;
@@ -336,8 +325,7 @@ async fn postgres_mail_entry_unnormalizable_eid_skips_the_lock_and_keeps_old_beh
 
 #[tokio::test]
 async fn postgres_mail_entry_without_claim_matches_previous_result() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let auction_id = seed_draft_target(pool, "main", 10_007).await;
     seed_reservation_fixture(pool).await;
@@ -353,8 +341,7 @@ async fn postgres_mail_entry_without_claim_matches_previous_result() {
 
 #[tokio::test]
 async fn postgres_admin_entry_without_claim_matches_previous_result() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let auction_id = seed_draft_target(pool, "main", 10_008).await;
     seed_reservation_fixture(pool).await;

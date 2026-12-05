@@ -25,8 +25,7 @@ async fn assert_select_insert_only(pool: &PgPool) {
 
 #[tokio::test]
 async fn postgres_consignment_contract_tables_runtime_acl_is_select_insert_only() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     assert_select_insert_only(pool).await;
     // 反例：运行账号的写入在权限层（42501）被拒，先于只追加触发器。

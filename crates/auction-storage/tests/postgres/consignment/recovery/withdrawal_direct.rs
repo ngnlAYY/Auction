@@ -81,8 +81,7 @@ struct World {
 impl World {
     /// main 件已接受、尚未取得；寄售闸门打开，购买侧资金账户就绪。
     async fn accepted() -> Self {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let runtime = database.store().await.expect("运行账号");
+        let (database, runtime) = TestDatabase::runtime().await;
         let pool = runtime.postgres_pool().clone();
         seed_accepted(&pool).await;
         let owner = database.maintenance_store().await.expect("维护账号");

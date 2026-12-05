@@ -175,8 +175,7 @@ async fn audits(pool: &PgPool, recovery_id: Uuid, action: &str) -> i64 {
 /// 结束（不是 refund_completed），退款负债与资金用途保持；随后从代管补寄照常进行。
 #[tokio::test]
 async fn postgres_returned_refund_held_in_custody_completes_recovery_independently() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let recovered = insert_recovered_sale(pool, 7_800_101).await;
     insert_relist_target(pool, 7_800_101).await;

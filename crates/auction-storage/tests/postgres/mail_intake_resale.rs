@@ -44,8 +44,7 @@ fn policy_snapshot(now: auction_time::Timestamp) -> serde_json::Value {
 
 #[tokio::test]
 async fn postgres_mail_intake_reuses_delivered_equipment_for_resale() {
-    let database = support::TestDatabase::create().await.expect("clone template db");
-    let store = database.store().await.expect("connect test db");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let now = Timestamp::now();
     let old_auction = Uuid::new_v4();

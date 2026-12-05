@@ -125,8 +125,7 @@ async fn claim_due(
 /// 撤销后不再领取；重放不重复收口。
 #[tokio::test]
 async fn postgres_reclaim_confirmation_closes_payment_and_dependents() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let sale = exhausted_sale(pool, "main", 7_500_001).await;
 
@@ -215,8 +214,7 @@ async fn postgres_reclaim_confirmation_closes_payment_and_dependents() {
 /// 不改写任何履约、处置或恢复记录。
 #[tokio::test]
 async fn postgres_reclaim_confirmation_rejects_unresolved_writes() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     for (sequence, setup) in [
         (
@@ -301,8 +299,7 @@ async fn postgres_reclaim_confirmation_rejects_unresolved_writes() {
 /// `equipment_recovered` 之后买方退款照常领取，交付义务不再领取。
 #[tokio::test]
 async fn postgres_resolution_gates_claims_but_keeps_recovered_refunds() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let recovered = insert_reclaiming_sale(
         pool,
@@ -367,8 +364,7 @@ async fn postgres_resolution_gates_claims_but_keeps_recovered_refunds() {
 async fn postgres_action_completion_rejects_completed_recovery_and_preserves_non_action_block() {
     use auction_application::recovery::RecoveryWorkStore;
 
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
 
     // 1) 领取 action 后并发出现 blocking_code = 'send_unattributed'：满足动作不得擦除该阻断码。
@@ -522,8 +518,7 @@ async fn postgres_action_completion_rejects_completed_recovery_and_preserves_non
 /// `[ST-P2-8]`：`confirm/relist.rs` 在延迟与阻断分支同样写入 `audit_records`。
 #[tokio::test]
 async fn postgres_advance_due_relist_writes_audit_records_when_deferred_or_blocked() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
 
     // 1. 无可用草稿场次：defer 分支写入 auction.recovery.relist_deferred。

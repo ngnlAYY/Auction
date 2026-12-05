@@ -101,8 +101,7 @@ fn observation(world: SettlementWorld, equipment_ids: &[&str]) -> AssetArmoryObs
 
 #[tokio::test]
 async fn postgres_asset_reports_run_on_migrated_schema_as_runtime_account() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     seed(store.postgres_pool()).await;
 
     // 两个世界都给出完整观察，计数与样本查询才会真正执行。

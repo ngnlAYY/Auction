@@ -95,8 +95,7 @@ async fn hand_off_to_original_case(database: &TestDatabase, pool: &PgPool, fixtu
 /// 在带寄售来源列的当前库上：隔离 → 补证 → 解除 → 拍卖原案件，寄售与外写计数全为 0，重放同一案件。
 #[tokio::test]
 async fn postgres_legacy_refund_hands_to_original_case_on_current_schema() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     assert!(max_migration(pool).await >= 135, "验收只在含寄售来源列的制品上有意义");
     seed_base(pool).await;

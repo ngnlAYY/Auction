@@ -51,8 +51,7 @@ async fn seed_attempt_and_start(owner: &PgPool) {
 
 #[tokio::test]
 async fn postgres_consignment_take_proof_registers_one_withdraw_held_right_per_position() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &accepted_envelope()).await;
     control(pool).await;

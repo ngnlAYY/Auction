@@ -68,8 +68,7 @@ async fn public_markdown(store: &DatabaseStore, kind: SiteDocumentKind) -> Optio
 
 #[tokio::test]
 async fn postgres_fresh_database_has_preset_rules_in_every_public_locale() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     for locale in PUBLIC_RULES_LOCALES {
         let document = store
             .get_public_rules(PublicRulesRequest {
@@ -102,8 +101,7 @@ async fn postgres_fresh_database_has_preset_rules_in_every_public_locale() {
 
 #[tokio::test]
 async fn postgres_site_documents_are_independent_per_kind() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let port = port(&store);
 
     // 新库自带预置规则（版本 1），“关于”不存在；两者互不影响。
@@ -169,8 +167,7 @@ async fn postgres_site_documents_are_independent_per_kind() {
 
 #[tokio::test]
 async fn postgres_site_document_command_replays_only_within_its_kind() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let port = port(&store);
     let command_id = Uuid::new_v4();
 
@@ -208,8 +205,7 @@ async fn postgres_site_document_command_replays_only_within_its_kind() {
 
 #[tokio::test]
 async fn postgres_site_document_publish_audits_by_kind() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let port = port(&store);
     port.publish(command(SiteDocumentKind::Rules, Uuid::new_v4(), 1, "Rules", "r"))
         .await

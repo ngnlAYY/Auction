@@ -314,8 +314,7 @@ pub(crate) async fn fence_footprint(pool: &PgPool, delivery_id: Uuid) -> (String
 /// 持久版本低于证据，以及按数据库时钟过期或未来观测都是异常。种类等不变事实的不符优先于停用。
 #[tokio::test]
 async fn postgres_mail_evidence_owner_types_normal_invalidation_apart_from_faults() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
 
     // 模板库还没有任何 owner 推进过 generation：持久行缺失时任何绑定都不可能有效。
@@ -473,8 +472,7 @@ async fn postgres_mail_evidence_owner_types_normal_invalidation_apart_from_fault
 /// 照常进入 sending，证明前面的拒绝都来自证据本身。
 #[tokio::test]
 async fn postgres_cash_fence_defers_only_normal_evidence_invalidation() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let credential =
         insert_credential(pool, "mail_cookie", "active", CREDENTIAL_VERSION, Some(BOT_NAME)).await;

@@ -173,8 +173,7 @@ fn admin_command(
 
 #[tokio::test]
 async fn postgres_generic_claim_excludes_consignment_disposition() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let pending = insert_consignment(pool, "pending", "take", "551", None).await;
     let expired_claim = insert_consignment(
@@ -196,8 +195,7 @@ async fn postgres_generic_claim_excludes_consignment_disposition() {
 
 #[tokio::test]
 async fn postgres_consignment_admin_cannot_requeue_disposition() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let consignment = insert_consignment(pool, "manual_reconcile", "take", "553", None).await;
 
@@ -230,8 +228,7 @@ async fn postgres_consignment_admin_cannot_requeue_disposition() {
 
 #[tokio::test]
 async fn postgres_expired_sweep_skips_consignment_disposition() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let consignment = insert_consignment(
         pool,

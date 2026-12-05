@@ -193,8 +193,7 @@ fn list_request() -> DeliveryAdminListRequest {
 
 #[tokio::test]
 async fn postgres_admin_delivery_reads_consignment_disposition_rows() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let claimed_at = at("2026-11-06T10:00:01Z");
     let completed_at = at("2026-11-06T10:00:05Z");

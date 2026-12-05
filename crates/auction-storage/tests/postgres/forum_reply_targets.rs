@@ -15,8 +15,7 @@ const SEED: &str = "forum-reply-targets";
 
 #[tokio::test]
 async fn postgres_forum_lot_targets_carry_authoritative_start_prices() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (database, store) = support::TestDatabase::runtime().await;
     let admin = database.maintenance_store().await.expect("以维护账号连接");
     let pool = admin.postgres_pool();
     let now = Timestamp::now();
@@ -122,8 +121,7 @@ async fn postgres_forum_notify_allows_eight_per_post_and_rejects_ninth() {
     use auction_domain::{SettlementWorld, UserId};
     use uuid::Uuid;
 
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (database, store) = support::TestDatabase::runtime().await;
     let admin = database.maintenance_store().await.expect("以维护账号连接");
     let pool = admin.postgres_pool();
     let now = Timestamp::now();

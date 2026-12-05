@@ -49,8 +49,7 @@ fn item() -> MatchedDepositItem {
 
 #[tokio::test]
 async fn postgres_reservation_transfers_claim_to_position_without_gap() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &accepted_without_items()).await;
     let repository = repository(&database).await;
@@ -102,8 +101,7 @@ async fn postgres_reservation_transfers_claim_to_position_without_gap() {
 
 #[tokio::test]
 async fn postgres_raw_lot_insert_cannot_bypass_stale_equipment_snapshot() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &reservation_only()).await;
     let auction = seed_auction(pool, 21).await;
@@ -154,8 +152,7 @@ async fn postgres_raw_lot_insert_cannot_bypass_stale_equipment_snapshot() {
 
 #[tokio::test]
 async fn postgres_reservation_races_mail_admin_and_recovery_relist() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &reservation_only()).await;
     let auction = seed_auction(pool, 22).await;

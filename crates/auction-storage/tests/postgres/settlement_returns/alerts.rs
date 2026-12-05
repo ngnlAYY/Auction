@@ -148,8 +148,7 @@ pub(super) async fn enable_alerts(store: &auction_storage::DatabaseStore) {
 /// 案件全部结案后待办归零，下一轮扫描关闭两类告警。
 #[tokio::test]
 async fn postgres_settlement_return_alerts_follow_open_cases_and_close_on_closure() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let bound = bound_return(&store, 7_700_001, "994001").await;
     let (untrusted, unbound) = quarantined_returns(&store).await;
@@ -243,8 +242,7 @@ async fn postgres_settlement_return_alerts_follow_open_cases_and_close_on_closur
 /// 证明，不会被扫描当作已结案关闭。
 #[tokio::test]
 async fn postgres_take_unknown_moves_case_to_take_unknown_alert() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let case = bound_return(&store, 7_700_011, "994011").await;
     enable_alerts(&store).await;
@@ -310,8 +308,7 @@ async fn postgres_take_unknown_moves_case_to_take_unknown_alert() {
 /// 关闭；导航待办计数读取直接失败，不回落为零。
 #[tokio::test]
 async fn postgres_settlement_return_read_failure_keeps_alert_open() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     bound_return(&store, 7_700_021, "994021").await;
     enable_alerts(&store).await;

@@ -56,8 +56,7 @@ async fn claim(store: &DatabaseStore) -> MailPollClaim {
 
 #[tokio::test]
 async fn postgres_mail_poll_renewal_rejects_a_lease_expired_by_database_time() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     initialize_mailbox(&store, Timestamp::now()).await;
     let original = claim(&store).await;
@@ -136,8 +135,7 @@ fn batch(
 
 #[tokio::test]
 async fn postgres_mail_batch_commit_wakes_delivery_only_with_deliveries() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let mut wakeup = store.subscribe_wakeups().await.expect("订阅投递唤醒");
     let now = Timestamp::now();
     initialize_mailbox(&store, now).await;
@@ -166,8 +164,7 @@ async fn postgres_mail_batch_commit_wakes_delivery_only_with_deliveries() {
 
 #[tokio::test]
 async fn postgres_mail_subject_redaction_preserves_staged_identity() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let now = Timestamp::now().duration_trunc(auction_time::Duration::seconds(1)).unwrap();
     initialize_mailbox(&store, now).await;
 
@@ -278,8 +275,7 @@ async fn postgres_mail_subject_redaction_preserves_staged_identity() {
 
 #[tokio::test]
 async fn postgres_admin_mail_reads_scrub_legacy_subjects() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let now = Timestamp::now();
     let colon_key_subject = format!("补充说明：登录 key {}:", " ".repeat(31));
     let returned_subject = "[RTS] Auction payment request [5b1c2a9e-1f0d-4c6b-9a7e-3d2f1e0c9b8a]";
@@ -365,8 +361,7 @@ async fn postgres_admin_mail_reads_scrub_legacy_subjects() {
 
 #[tokio::test]
 async fn postgres_admin_mail_reads_replace_invalid_legacy_display_fields() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let mailbox = "m".repeat(257);
     let mid = "9001\t";

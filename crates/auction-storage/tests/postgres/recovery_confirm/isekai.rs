@@ -56,8 +56,7 @@ async fn isekai_sale(
 
 #[tokio::test]
 async fn postgres_isekai_cancel_below_the_limit_needs_no_blacklist() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let sale = isekai_sale(&store, 7_700_001, 1, 3, false).await;
 
@@ -105,8 +104,7 @@ async fn postgres_isekai_cancel_below_the_limit_needs_no_blacklist() {
 
 #[tokio::test]
 async fn postgres_isekai_cancel_at_the_limit_still_requires_the_blacklist() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     // 冻结上限 1 与 2 时，达到上限且拉黑未完成：按钮不出现、待办不计、确认拒绝。
     for (sequence, count, limit) in [(7_700_011, 1, 1), (7_700_012, 2, 2)] {
         let sale = isekai_sale(&store, sequence, count, limit, false).await;
@@ -135,8 +133,7 @@ async fn postgres_isekai_cancel_at_the_limit_still_requires_the_blacklist() {
 /// 过期版本按 StaleState 拒绝。
 #[tokio::test]
 async fn postgres_confirmation_rules_outside_the_isekai_relaxation_are_unchanged() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
 
     let main = insert_reclaiming_sale(

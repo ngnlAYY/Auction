@@ -79,8 +79,7 @@ fn equipment_42() -> ListingEquipmentIdentity {
 
 #[tokio::test]
 async fn postgres_confirm_entry_strong_claim_blocks_relist_without_new_lot() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let sale = seed_confirmable_recovery(pool, 20_000, "42").await;
     seed_reservation_claim(pool).await;
@@ -105,8 +104,7 @@ async fn postgres_confirm_entry_strong_claim_blocks_relist_without_new_lot() {
 
 #[tokio::test]
 async fn postgres_scheduled_relist_strong_claim_blocks_relist_without_new_lot() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let (sale, recovery_id) = seed_scheduled_relist(pool, 20_100, "42").await;
     seed_reservation_claim(pool).await;
@@ -131,8 +129,7 @@ async fn postgres_scheduled_relist_strong_claim_blocks_relist_without_new_lot() 
 
 #[tokio::test]
 async fn postgres_scheduled_relist_position_claim_blocks_relist_without_new_lot() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let (sale, recovery_id) = seed_scheduled_relist(pool, 20_050, "42").await;
     let position = seed_position_claim(&database).await;
@@ -161,8 +158,7 @@ async fn postgres_scheduled_relist_position_claim_blocks_relist_without_new_lot(
 
 #[tokio::test]
 async fn postgres_confirm_entry_alias_claim_blocks_relist() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let sale = seed_confirmable_recovery(pool, 20_200, "00042").await;
     seed_reservation_claim(pool).await;
@@ -178,8 +174,7 @@ async fn postgres_confirm_entry_alias_claim_blocks_relist() {
 
 #[tokio::test]
 async fn postgres_scheduled_relist_without_claim_still_relists() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let (sale, _recovery_id) = seed_scheduled_relist(pool, 20_300, "42").await;
     let draft = seed_draft_target(pool, "main", 20_301).await;
@@ -197,8 +192,7 @@ async fn postgres_scheduled_relist_without_claim_still_relists() {
 
 #[tokio::test]
 async fn postgres_scheduled_relist_unnormalizable_eid_keeps_old_behavior() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let (sale, _recovery_id) = seed_scheduled_relist(pool, 20_350, "000").await;
     let draft = seed_draft_target(pool, "main", 20_351).await;
@@ -216,8 +210,7 @@ async fn postgres_scheduled_relist_unnormalizable_eid_keeps_old_behavior() {
 
 #[tokio::test]
 async fn postgres_confirm_entry_without_claim_still_relists() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let sale = seed_confirmable_recovery(pool, 20_400, "42").await;
     let draft = seed_draft_target(pool, "main", 20_401).await;
@@ -235,8 +228,7 @@ async fn postgres_confirm_entry_without_claim_still_relists() {
 
 #[tokio::test]
 async fn postgres_confirm_entry_skips_unclaimed_equipment_lock_even_when_held() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let sale = seed_confirmable_recovery(pool, 22_500, "42").await;
     let draft = seed_draft_target(pool, "main", 22_501).await;
@@ -253,8 +245,7 @@ async fn postgres_confirm_entry_skips_unclaimed_equipment_lock_even_when_held() 
 
 #[tokio::test]
 async fn postgres_scheduled_relist_skips_unclaimed_equipment_lock_even_when_held() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let (sale, _recovery_id) = seed_scheduled_relist(pool, 22_510, "42").await;
     let draft = seed_draft_target(pool, "main", 22_511).await;
@@ -272,8 +263,7 @@ async fn postgres_scheduled_relist_skips_unclaimed_equipment_lock_even_when_held
 /// 预读与锁内复核之间装备身份变化：必须按可重试冲突退出，且不写任何恢复事实。
 #[tokio::test]
 async fn postgres_confirm_entry_preload_mismatch_is_retryable_without_facts() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let sale = seed_confirmable_recovery(pool, 22_600, "42").await;
     let before_lots = count_equipment_lots(pool, sale.sale.equipment_id).await;
@@ -309,8 +299,7 @@ async fn postgres_confirm_entry_preload_mismatch_is_retryable_without_facts() {
 /// 自动重列的同一两段执行：身份变化必须是可重试冲突，不产生 lot、命令或审计。
 #[tokio::test]
 async fn postgres_scheduled_relist_preload_mismatch_is_retryable_without_facts() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let (sale, recovery_id) = seed_scheduled_relist(pool, 22_700, "42").await;
     let before_lots = count_equipment_lots(pool, sale.equipment_id).await;
@@ -346,8 +335,7 @@ async fn postgres_scheduled_relist_preload_mismatch_is_retryable_without_facts()
 
 #[tokio::test]
 async fn postgres_confirm_entry_waits_for_held_equipment_lock_without_facts() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let sale = seed_confirmable_recovery(pool, 22_800, "42").await;
     seed_reservation_claim(pool).await;
@@ -370,8 +358,7 @@ async fn postgres_confirm_entry_waits_for_held_equipment_lock_without_facts() {
 
 #[tokio::test]
 async fn postgres_scheduled_relist_waits_for_held_equipment_lock_without_facts() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let (sale, recovery_id) = seed_scheduled_relist(pool, 22_900, "42").await;
     seed_reservation_claim(pool).await;

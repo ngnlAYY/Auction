@@ -29,8 +29,7 @@ async fn row_count(pool: &PgPool, table: &str) -> i64 {
 
 #[tokio::test]
 async fn postgres_consignment_claim_direct_release_then_lot_is_rejected() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
     let auction = seed_auction(pool, 10).await;
@@ -66,8 +65,7 @@ async fn postgres_consignment_claim_direct_release_then_lot_is_rejected() {
 
 #[tokio::test]
 async fn postgres_consignment_claim_legal_reservation_release_then_lot_succeeds() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let claim = format!(
         "INSERT INTO public.consignment_equipment_claims
@@ -122,8 +120,7 @@ async fn postgres_consignment_claim_legal_reservation_release_then_lot_succeeds(
 
 #[tokio::test]
 async fn postgres_consignment_claim_bare_reservation_retirement_is_rejected() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let claim = format!(
         "INSERT INTO public.consignment_equipment_claims
@@ -189,8 +186,7 @@ async fn postgres_consignment_claim_bare_reservation_retirement_is_rejected() {
 
 #[tokio::test]
 async fn postgres_consignment_claim_reservation_retirement_rejects_a_stale_command() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(
         pool,
@@ -424,8 +420,7 @@ async fn postgres_consignment_claim_direct_reservation_to_reservation_swap_is_re
 
 #[tokio::test]
 async fn postgres_consignment_claim_direct_holder_swap_is_rejected() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_accepted(pool).await;
     fails(
@@ -452,8 +447,7 @@ async fn postgres_consignment_claim_direct_holder_swap_is_rejected() {
 
 #[tokio::test]
 async fn postgres_consignment_claim_acquisition_requires_same_transaction_fact() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(
         pool,

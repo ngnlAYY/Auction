@@ -72,8 +72,7 @@ async fn plain_failure(pool: &PgPool, obligations: &[uuid::Uuid]) {
 /// 处置一起成立时不阻断；失败码换成普通失败即恢复阻断。
 #[tokio::test]
 async fn postgres_funding_preview_recognizes_main_reclaim_closure() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let sale = sale(&store, "main", 7_900_001, 3).await;
     let before = closure_blockers(&store, &sale).await;
@@ -103,8 +102,7 @@ async fn postgres_funding_preview_recognizes_main_reclaim_closure() {
 /// 处置收口；交付换成普通失败即恢复 `handoff_unproven`。
 #[tokio::test]
 async fn postgres_funding_preview_recognizes_isekai_cancel_closure() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let sale = sale(&store, "isekai", 7_900_002, 1).await;
 
@@ -130,8 +128,7 @@ async fn postgres_funding_preview_recognizes_isekai_cancel_closure() {
 /// `equipment_returned_to_seller` 由同一处置收口；失败码相符却没有处置的另一笔成交照常阻断。
 #[tokio::test]
 async fn postgres_funding_preview_recognizes_three_return_closure() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let sale = sale(&store, "main", 7_900_003, 3).await;
 

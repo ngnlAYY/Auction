@@ -75,8 +75,7 @@ fn ack_command(
 
 #[tokio::test]
 async fn postgres_acknowledge_appends_disposition_and_is_visible_in_detail() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let (delivery_id, fencing_version) = insert_failed_notification(store.postgres_pool()).await;
     let command_id = Uuid::new_v4();
     let reason = "historical failure handled outside the outbox";
@@ -145,8 +144,7 @@ async fn postgres_acknowledge_appends_disposition_and_is_visible_in_detail() {
 
 #[tokio::test]
 async fn postgres_acknowledge_rejects_funded_non_send_or_consignment_disposition() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let decision = Uuid::new_v4();
     let work = Uuid::new_v4();
     let consignment_origin_id = format!("consignment:{decision}:{work}");

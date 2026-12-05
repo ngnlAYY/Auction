@@ -84,8 +84,7 @@ struct Dispatched {
 impl World {
     /// main 件已接受、寄售闸门打开；`with_content` 为假时收件仓库不注入派发内容来源（失败关闭占位）。
     async fn accepted(with_content: bool) -> (Self, DepositRepository) {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let runtime = database.store().await.expect("运行账号");
+        let (database, runtime) = TestDatabase::runtime().await;
         seed_accepted(runtime.postgres_pool()).await;
         let owner = database.maintenance_store().await.expect("维护账号").postgres_pool().clone();
         succeeds(

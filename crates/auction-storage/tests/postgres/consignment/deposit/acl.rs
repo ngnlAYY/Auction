@@ -147,8 +147,7 @@ async fn assert_matrix(pool: &PgPool) {
 
 #[tokio::test]
 async fn postgres_consignment_deposit_runtime_acl_matches_the_declared_matrix() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     assert_matrix(pool).await;
     let function_acl: (bool, bool, bool) = sqlx::query_as(

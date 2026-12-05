@@ -152,8 +152,7 @@ fn at(value: &str) -> auction_time::Timestamp {
 
 #[tokio::test]
 async fn postgres_accept_items_transitions_real_awaiting_deposit_and_returns_writer_l() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_first_item(pool).await;
     let repository = repository(&database).await;
@@ -212,8 +211,7 @@ async fn postgres_accept_items_transitions_real_awaiting_deposit_and_returns_wri
 
 #[tokio::test]
 async fn postgres_accept_items_rejects_exact_reservation_expiry_with_zero_facts() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_first_item(pool).await;
     let repository = repository(&database).await;
@@ -265,8 +263,7 @@ async fn postgres_accept_items_rejects_exact_reservation_expiry_with_zero_facts(
 
 #[tokio::test]
 async fn postgres_accept_items_accepts_one_microsecond_before_reservation_expiry() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_first_item(pool).await;
     let repository = repository(&database).await;
@@ -292,8 +289,7 @@ async fn postgres_accept_items_accepts_one_microsecond_before_reservation_expiry
 
 #[tokio::test]
 async fn postgres_accept_items_rolls_back_first_item_when_late_item_fails() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_first_item(pool).await;
     let second = seed_second_item(pool).await;

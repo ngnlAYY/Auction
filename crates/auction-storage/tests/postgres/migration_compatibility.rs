@@ -427,8 +427,7 @@ async fn postgres_compatibility_harness_rejects_breaking_changes() {
 /// breaking，001–074 缺登记读为 NULL；后缀覆盖高于起点的全部版本。
 #[tokio::test]
 async fn postgres_compat_rollback_suffix_uses_real_registrations() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let latest = postgres_expected_migration_version();
 
     let same = store.collect_migration_suffix(latest).await.expect("读取同版本后缀");

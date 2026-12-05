@@ -62,8 +62,7 @@ fn rekey_limit() -> MailNoticeLimit {
 /// 同一命令重放返回原 delivery（不变量 1）。
 #[tokio::test]
 async fn postgres_rekey_key_notice_enqueues_with_user_key_reference() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let user_id = Uuid::new_v4();
     let command = rekey_command(MailNotificationTemplate::RekeyKey, "rekeyed", Some(user_id));
 

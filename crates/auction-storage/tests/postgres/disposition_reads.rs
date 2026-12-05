@@ -162,8 +162,7 @@ async fn insert_delivery(pool: &PgPool, shape: DeliveryShape) -> (Uuid, i64) {
 
 #[tokio::test]
 async fn postgres_disposition_reads_modes_differ_only_by_the_switch() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     insert_delivery(pool, DeliveryShape::Plain).await;
     insert_delivery(pool, DeliveryShape::LotWatchInvalidated).await;
@@ -530,8 +529,7 @@ async fn insert_terminal(pool: &PgPool, uid: &str, kind: TerminalKind) {
 
 #[tokio::test]
 async fn postgres_fulfillment_terminal_is_resolved_only_by_its_disposition() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     // 三笔履约终态各自独立：有处置的装备损失、缺处置的装备损失，以及 COD 三次退回。
     insert_terminal(pool, "90000001", TerminalKind::LossWithDisposition).await;
@@ -572,8 +570,7 @@ async fn postgres_fulfillment_terminal_is_resolved_only_by_its_disposition() {
 /// 旧口径读不到时，Legacy/Shadow 不能把分类口径冒充成裁决值。
 #[tokio::test]
 async fn postgres_disposition_reads_paired_failure_never_shows_classified_authority() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     insert_delivery(pool, DeliveryShape::Plain).await;
     // 只破坏旧口径依赖的对象：分类口径（reads.rs）不引用历史自寄修复表。
@@ -896,8 +893,7 @@ async fn insert_cod_reclaim(pool: &PgPool, limit: i32) -> (Uuid, Uuid, Uuid, Uui
 
 #[tokio::test]
 async fn postgres_real_cod_return_writes_one_terminal_disposition_and_retry_is_idempotent() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let (recovery_id, payment_obligation, seller_obligation, delivery_id) =
         insert_cod_reclaim(pool, 3).await;
@@ -984,8 +980,7 @@ async fn cod_disposition_reason(pool: &PgPool, delivery_id: Uuid) -> (String, St
 /// 冻结上限不是三次时，收口沿用稳定码，但理由必须写实际退回次数与冻结上限。
 #[tokio::test]
 async fn postgres_cod_return_reason_records_the_frozen_limit() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let (recovery_id, _, _, delivery_id) = insert_cod_reclaim(pool, 2).await;
 

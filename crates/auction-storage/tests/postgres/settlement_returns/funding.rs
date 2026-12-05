@@ -637,8 +637,7 @@ async fn postgres_return_cash_resend_conserves_funding() {
     {
         let label = format!("{kind:?} strict={strict}");
         let amount = kind.amount();
-        let database = support::TestDatabase::create().await.expect("克隆模板库");
-        let store = database.store().await.expect("以运行账号连接");
+        let (_database, store) = support::TestDatabase::runtime().await;
         let pool = store.postgres_pool();
         let resending = resending(&store, 7_630_001, "998001", strict, kind).await;
         // 补寄进入 sending：只有首寄的 spent 与一次返还。
@@ -695,8 +694,7 @@ async fn postgres_return_cash_resend_conserves_funding() {
 /// 恢复新一轮资金；新一轮随后照常 spent。
 #[tokio::test]
 async fn postgres_old_dispatch_cannot_mutate_new_funding() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let resending = resending(&store, 7_630_011, "998011", false, Kind::Payout).await;
     let in_flight = ("in_flight".to_owned(), AMOUNT, Some(resending.resend));
@@ -883,8 +881,7 @@ async fn manual_evidence(
 /// 确认按锁内 Worker 清单核对，只有正确证据把未知占用收为 spent，并以冻结证明结束本案。
 #[tokio::test]
 async fn postgres_return_resend_manual_sent_admission() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let resending = resending(&store, 7_630_021, "998021", false, Kind::Payout).await;
     DeliveryWorkStore::fail(

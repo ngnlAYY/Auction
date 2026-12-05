@@ -1017,8 +1017,7 @@ async fn ledger_state(pool: &PgPool, case: &CodCase) -> LedgerState {
 #[tokio::test]
 async fn postgres_collection_cod_with_frozen_send_proof_waits_for_payment() {
     for payment in [Payment::EquipmentCod, Payment::CarrierCod] {
-        let database = support::TestDatabase::create().await.expect("克隆模板库");
-        let store = database.store().await.expect("以运行账号连接");
+        let (_database, store) = support::TestDatabase::runtime().await;
         let pool = store.postgres_pool();
         let now = Timestamp::now();
         let case = seed_case(pool, payment, now + Duration::days(9)).await;
@@ -1074,8 +1073,7 @@ async fn postgres_internal_isekai_handoff_requires_matching_payment_proof() {
 
     let payment = Payment::CarrierCod;
     for proof in [PaymentProof::Internal, PaymentProof::Collected, PaymentProof::LegacyCollected] {
-        let database = support::TestDatabase::create().await.expect("克隆模板库");
-        let store = database.store().await.expect("以运行账号连接");
+        let (_database, store) = support::TestDatabase::runtime().await;
         let pool = store.postgres_pool();
         let deadline = Timestamp::now() + Duration::days(1);
         let (case, funding) = match proof {
@@ -1187,8 +1185,7 @@ async fn assert_internal_commit(
 /// 记录型付款走真实内部履约与资金 owner；来源、补偿与 seller credit 都由生产事务生成。
 #[tokio::test]
 async fn postgres_record_only_internal_purchase_uses_frozen_lot_sources() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let case =
         seed_internal_case(pool, Payment::EquipmentCod, Timestamp::now() + Duration::days(1)).await;
@@ -1258,8 +1255,7 @@ async fn postgres_record_only_internal_purchase_uses_frozen_lot_sources() {
 #[tokio::test]
 async fn postgres_collection_cod_collected_requires_funding_when_protected() {
     for payment in [Payment::EquipmentCod, Payment::CarrierCod] {
-        let database = support::TestDatabase::create().await.expect("克隆模板库");
-        let store = database.store().await.expect("以运行账号连接");
+        let (_database, store) = support::TestDatabase::runtime().await;
         let pool = store.postgres_pool();
         let now = Timestamp::now();
         let case = seed_case(pool, payment, now + Duration::days(1)).await;
@@ -1299,8 +1295,7 @@ async fn postgres_collection_cod_collected_requires_funding_when_protected() {
 #[tokio::test]
 async fn postgres_collection_cod_collected_payment_is_funded_through_satisfy_collected() {
     for payment in [Payment::EquipmentCod, Payment::CarrierCod] {
-        let database = support::TestDatabase::create().await.expect("克隆模板库");
-        let store = database.store().await.expect("以运行账号连接");
+        let (_database, store) = support::TestDatabase::runtime().await;
         let pool = store.postgres_pool();
         let case = seed_case(pool, payment, Timestamp::now() + Duration::days(3)).await;
         // 账户与开户来源先于付款发送：寄出时刻晚于资金来源边界。
@@ -1509,8 +1504,7 @@ async fn postgres_collection_cod_collected_payment_is_funded_through_satisfy_col
 #[tokio::test]
 async fn postgres_collection_cod_funding_rolls_back_when_the_send_predates_the_funding_source() {
     for payment in [Payment::EquipmentCod, Payment::CarrierCod] {
-        let database = support::TestDatabase::create().await.expect("克隆模板库");
-        let store = database.store().await.expect("以运行账号连接");
+        let (_database, store) = support::TestDatabase::runtime().await;
         let pool = store.postgres_pool();
         let case = seed_case(pool, payment, Timestamp::now() + Duration::days(3)).await;
         send_through_fence(&store, payment, &case, None).await;
@@ -1537,8 +1531,7 @@ async fn postgres_collection_cod_funding_rolls_back_when_the_send_predates_the_f
 /// 付款义务不计为等待付款。
 #[tokio::test]
 async fn postgres_collection_cod_without_frozen_send_proof_is_not_waiting_payment() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let now = Timestamp::now();
     let case = seed_case(pool, Payment::EquipmentCod, now + Duration::days(1)).await;

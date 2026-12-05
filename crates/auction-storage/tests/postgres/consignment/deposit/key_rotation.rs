@@ -41,8 +41,7 @@ fn rotated() -> RotatedKeyEnvelope {
 /// 新两类密文进入凭据域扫描，重写后旧钥引用归零；回执来源名不携带密钥标识。
 #[tokio::test]
 async fn postgres_deposit_new_key_envelopes_are_scanned_rewritten_and_counted() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     execute(pool, &users_and_key()).await.expect("写入用户");
     execute(pool, &listing_awaiting_deposit()).await.expect("写入挂单");

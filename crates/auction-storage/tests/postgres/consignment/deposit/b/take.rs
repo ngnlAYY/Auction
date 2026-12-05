@@ -17,8 +17,7 @@ use super::helpers::{client_command, hash, repository, repository_with_max};
 use crate::support::TestDatabase;
 
 async fn accepted_database() -> (TestDatabase, PgPool) {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &accepted_envelope()).await;
     sqlx::query(
@@ -34,8 +33,7 @@ async fn accepted_database() -> (TestDatabase, PgPool) {
 }
 
 async fn accepted_season_database() -> (TestDatabase, PgPool) {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let season = Uuid::new_v4();
     let accepted = support::accepted_envelope()
@@ -76,8 +74,7 @@ async fn accepted_season_database() -> (TestDatabase, PgPool) {
 }
 
 async fn accepted_preclose_database() -> (TestDatabase, PgPool) {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let season = Uuid::new_v4();
     let now: auction_time::Timestamp =
@@ -113,8 +110,7 @@ async fn accepted_preclose_database() -> (TestDatabase, PgPool) {
 }
 
 async fn accepted_unknown_season_database() -> (TestDatabase, PgPool) {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let accepted =
         support::accepted_envelope().replace("'main'", "'isekai'").replace("|main|", "|isekai|");

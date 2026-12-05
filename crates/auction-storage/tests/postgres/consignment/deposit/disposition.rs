@@ -113,8 +113,7 @@ async fn seed_attempt_and_start(owner: &PgPool, with_start: bool, digest: &str) 
 
 #[tokio::test]
 async fn postgres_take_proof_uses_original_start_fence() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &accepted_envelope()).await;
     control(pool).await;
@@ -192,8 +191,7 @@ async fn postgres_take_proof_uses_original_start_fence() {
 
 #[tokio::test]
 async fn postgres_start_rejects_wrong_claim_without_start_row() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &accepted_envelope()).await;
     control(pool).await;
@@ -220,8 +218,7 @@ async fn postgres_start_rejects_wrong_claim_without_start_row() {
 
 #[tokio::test]
 async fn postgres_disposition_write_permit_is_issued_once() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &accepted_envelope()).await;
     control(pool).await;
@@ -272,8 +269,7 @@ async fn postgres_disposition_write_permit_is_issued_once() {
 async fn postgres_stale_fence_start_fails_then_new_fence_starts_once() {
     const NEW_ATTEMPT: &str = "86000000-0000-0000-0000-0000000000b2";
     const NEW_TOKEN: &str = "00000000-0000-4000-8000-0000000000bb";
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &accepted_envelope()).await;
     control(pool).await;
@@ -388,8 +384,7 @@ fn start_command(
 
 #[tokio::test]
 async fn postgres_changed_return_manifest_has_zero_posts() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let owner = database.maintenance_store().await.expect("维护账号");
     let return_fixture = users_and_key()
@@ -472,8 +467,7 @@ async fn postgres_changed_return_manifest_has_zero_posts() {
 
 #[tokio::test]
 async fn postgres_take_proof_applies_all_positions_once() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &accepted_envelope()).await;
     control(pool).await;
@@ -621,8 +615,7 @@ async fn seed_second_listing(pool: &PgPool) -> (Uuid, Uuid, Uuid) {
 
 #[tokio::test]
 async fn postgres_take_proof_applies_all_positions_once_for_two_listings() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     super::envelopes::seed_base(pool).await;
     let (second_listing, second_reservation, second_observation) = seed_second_listing(pool).await;
@@ -761,8 +754,7 @@ async fn postgres_take_proof_applies_all_positions_once_for_two_listings() {
 
 #[tokio::test]
 async fn postgres_evidence_quarantine_does_not_burn_late_take_proof() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &accepted_envelope()).await;
     control(pool).await;
@@ -837,8 +829,7 @@ async fn postgres_evidence_quarantine_does_not_burn_late_take_proof() {
 
 #[tokio::test]
 async fn postgres_opposite_conclusive_proof_is_rejected_with_zero_facts() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &accepted_envelope()).await;
     control(pool).await;
@@ -900,8 +891,7 @@ async fn postgres_opposite_conclusive_proof_is_rejected_with_zero_facts() {
 
 #[tokio::test]
 async fn postgres_concurrent_accept_return_has_one_work() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     super::envelopes::seed_base(pool).await;
     let repository = repository(&database).await;
@@ -927,8 +917,7 @@ async fn postgres_concurrent_accept_return_has_one_work() {
 
 #[tokio::test]
 async fn postgres_disposition_work_retry_count_and_lease_takeover() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &accepted_envelope()).await;
     control(pool).await;
@@ -1039,8 +1028,7 @@ async fn postgres_disposition_work_retry_count_and_lease_takeover() {
 
 #[tokio::test]
 async fn postgres_claim_due_uses_database_clock_for_retry_at() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &accepted_envelope()).await;
     control(pool).await;
@@ -1178,8 +1166,7 @@ impl ConsignmentDispositionTransport for CountingTransport {
 
 #[tokio::test]
 async fn postgres_disabled_service_continues_started_disposition() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &accepted_envelope()).await;
     succeeds(pool, &readiness()).await;
@@ -1283,8 +1270,7 @@ async fn postgres_disabled_service_continues_started_disposition() {
 #[tokio::test]
 async fn postgres_take_proof_rejects_observation_with_other_manifest() {
     const OTHER_OBSERVATION: &str = "84000000-0000-0000-0000-0000000000b1";
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &accepted_envelope()).await;
     control(pool).await;
@@ -1376,8 +1362,7 @@ async fn postgres_take_proof_rejects_observation_with_other_manifest() {
 /// 能力保持失败关闭。
 #[tokio::test]
 async fn postgres_take_proof_requires_active_validator_version() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &accepted_envelope()).await;
     control(pool).await;
@@ -1428,8 +1413,7 @@ async fn postgres_take_proof_requires_active_validator_version() {
 
 #[tokio::test]
 async fn postgres_unsigned_or_tampered_proof_is_quarantined() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &accepted_envelope()).await;
     control(pool).await;
@@ -1506,8 +1490,7 @@ async fn postgres_unsigned_or_tampered_proof_is_quarantined() {
 
 #[tokio::test]
 async fn postgres_previous_key_signature_is_accepted_and_replays_once() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &accepted_envelope()).await;
     control(pool).await;
@@ -1687,8 +1670,7 @@ fn test_expected_manifest_json() -> serde_json::Value {
 #[tokio::test]
 async fn postgres_disposition_take_and_return_use_expected_observation_id() {
     // 1. Take 路径
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &accepted_envelope()).await;
     control(pool).await;
@@ -1842,8 +1824,7 @@ async fn postgres_disposition_take_and_return_use_expected_observation_id() {
 /// 且之后 `claim_due` 不得再重领该工作；已起写工作被 `release_for_retry` 拒绝释放。
 #[tokio::test]
 async fn postgres_reconcile_missing_observation_completes_and_started_work_cannot_release() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &accepted_envelope()).await;
     control(pool).await;

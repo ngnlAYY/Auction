@@ -38,8 +38,7 @@ fn mail_key(bot_uid: &str, mid: &str) -> OriginalMailKey {
 }
 
 async fn seed() -> TestDatabase {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接运行账号");
+    let (database, store) = TestDatabase::runtime().await;
     execute(store.postgres_pool(), &users_and_key()).await.expect("写入用户");
     execute(store.postgres_pool(), &listing_awaiting_deposit()).await.expect("写入挂单");
     execute(store.postgres_pool(), &second_listing()).await.expect("写入第二挂单");
@@ -163,8 +162,7 @@ async fn postgres_deposit_lock_groups_are_deadlock_free_in_reverse_order() {
 /// 锁在快照前取得：另一连接在取锁后提交，本事务的第一条读语句必须看见它。
 #[tokio::test]
 async fn postgres_deposit_locks_are_acquired_before_the_snapshot() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     execute(store.postgres_pool(), &users_and_key()).await.expect("写入用户");
     let probe = Uuid::from_u128(0x7301);
     let acquired = Arc::new(Barrier::new(2));

@@ -21,11 +21,9 @@
 use std::sync::Arc;
 
 use auction_application::auction::{
-    AuctionLifecycleAction, AuctionLifecycleActor, AuctionLifecycleActorType,
-    AuctionLifecycleCommand, AuctionLifecycleCommandPort, AuctionLifecyclePolicy,
-    AuctionPolicyTemplate, CompetitionCommandPort, PlaceBidCommand,
+    AuctionLifecycleCommandPort, AuctionLifecyclePolicy, AuctionPolicyTemplate,
+    CompetitionCommandPort,
 };
-use auction_application::core::RequestHash;
 use auction_application::public::{
     PublicFulfillmentCodReturns, PublicFulfillmentPage, PublicFulfillmentReader,
     PublicFulfillmentRequest, PublicFulfillmentStatus, PublicFulfillmentView,
@@ -35,7 +33,6 @@ use auction_application::settlement::{
     SettleAuctionCommand, SettlementCommandPort, SettlementWorkStore,
     settlement_complete_request_hash,
 };
-use auction_domain::{AuctionId, BidAmount, CommandId, LotId, UserId};
 use auction_storage::{
     DatabaseAuctionLifecycleCommands, DatabaseCompetitionCommands, DatabaseSettlementCommands,
     DatabaseStore,
@@ -46,179 +43,37 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::support;
-use crate::support::fixtures::{policy_snapshot, seed_user, stable_id};
+use crate::support::fixtures::stable_id;
+use crate::support::live_auction::{
+    BID_STEP, LiveAuction, LiveAuctionSpec, START_PRICE, bid, final_phase, seed_live_auction,
+};
 
 const SEED: &str = "public-fulfillment";
-const START_PRICE: i64 = 50_000;
-/// 0 ppm 时冻结策略的统一最低加价（`POLICY_MINIMUM_INCREMENT`）。
-const BID_STEP: i64 = 30_000;
 const SELLER: &str = "fulfillment-seller";
 
 /// 夹具 lot：装备分类、类别内编号与最终状态；撤拍 lot 不参与结算。
 const LOTS: [(&str, i32, &str); 4] =
     [("Cloth", 1, "live"), ("Cloth", 2, "live"), ("Heavy", 1, "live"), ("Light", 1, "withdrawn")];
 
-struct Seeded {
-    auction_id: Uuid,
-    lots: Vec<Uuid>,
-    external_ids: Vec<String>,
-    bidders: [Uuid; 2],
-    deadline: Timestamp,
-}
-
-/// 在 `world` 写入一场 live 场次、两名竞买人与四件带寄售来源的 lot（装备与场次同一世界）；
-/// 只写夹具，不经过被测端口。
-async fn seed(admin: &DatabaseStore, world: &str) -> Seeded {
-    let pool = admin.postgres_pool();
-    let deadline = Timestamp::now() + Duration::hours(2);
-    let opened = deadline - Duration::hours(4);
-    let auction_id = stable_id(SEED, "auction");
-    sqlx::query(
-        "INSERT INTO public.auctions
-            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-             scheduled_end_at, effective_end_at, preview_opened_at, opened_at, policy_snapshot)
-         VALUES ($1, $5, 1, 'fulfillment', 'live', $2, $2, $3, $3, $2, $2, $4)",
-    )
-    .bind(auction_id)
-    .bind(opened)
-    .bind(deadline)
-    .bind(policy_snapshot(deadline, START_PRICE, BID_STEP))
-    .bind(world)
-    .execute(pool)
-    .await
-    .expect("写入测试场次");
-    sqlx::query("INSERT INTO public.realtime_streams (stream_key, next_sequence) VALUES ($1, 1)")
-        .bind(format!("auction:{auction_id}"))
-        .execute(pool)
-        .await
-        .expect("写入测试 stream");
-
-    let bidders = [stable_id(SEED, "bidder-0"), stable_id(SEED, "bidder-1")];
-    for (index, bidder) in bidders.iter().enumerate() {
-        seed_user(pool, *bidder, &format!("{SEED}-bidder-{index}")).await;
-    }
-
-    let mut lots = Vec::with_capacity(LOTS.len());
-    let mut external_ids = Vec::with_capacity(LOTS.len());
-    for (index, (category, category_number, status)) in LOTS.into_iter().enumerate() {
-        let index = i32::try_from(index).expect("夹具序号");
-        let equipment_id = stable_id(SEED, &format!("equipment-{index}"));
-        let external_id = format!("{}", 9_200_000 + index);
-        sqlx::query(
-            "INSERT INTO public.equipment
-                (id, world_id, external_equipment_id, name, category, attributes, collected_at)
-             VALUES ($1, $6, $2, $3, $4, '{}'::jsonb, $5)",
-        )
-        .bind(equipment_id)
-        .bind(&external_id)
-        .bind(format!("{SEED} equipment {index}"))
-        .bind(category)
-        .bind(opened)
-        .bind(world)
-        .execute(pool)
-        .await
-        .expect("写入测试装备");
-
-        // 结算需要卖方身份：每件 lot 挂一条 Admin 来源的寄售记录。
-        let submission_id = stable_id(SEED, &format!("submission-{index}"));
-        let command_id = stable_id(SEED, &format!("submission-command-{index}"));
-        let mut fingerprint = [0_u8; 32];
-        fingerprint[..16].copy_from_slice(submission_id.as_bytes());
-        fingerprint[16..].copy_from_slice(command_id.as_bytes());
-        sqlx::query(
-            "INSERT INTO public.auction_commands
-                (command_id, command_kind, aggregate_id, request_hash, result_code)
-             VALUES ($1, 'admin_intake_item', $2, $3, 'accepted')",
-        )
-        .bind(command_id)
-        .bind(auction_id)
-        .bind(fingerprint.as_slice())
-        .execute(pool)
-        .await
-        .expect("写入寄售来源命令");
-        sqlx::query(
-            "INSERT INTO public.auction_submissions
-                (id, source_command_id, auction_id, seller, received_at,
-                 source_kind, source_reference, source_fingerprint)
-             VALUES ($1, $2, $3, $4, $5, 'admin', $6, $7)",
-        )
-        .bind(submission_id)
-        .bind(command_id)
-        .bind(auction_id)
-        .bind(SELLER)
-        .bind(opened)
-        .bind(format!("{SEED}-submission-{index}"))
-        .bind(fingerprint.as_slice())
-        .execute(pool)
-        .await
-        .expect("写入寄售记录");
-
-        let lot_id = stable_id(SEED, &format!("lot-{index}"));
-        sqlx::query(
-            "INSERT INTO public.lots
-                (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
-                 effective_end_at, category_key, category_number, submission_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $6,
-                     CASE WHEN $5 = 'live' THEN $7 END, $8, $9, $10)",
-        )
-        .bind(lot_id)
-        .bind(auction_id)
-        .bind(equipment_id)
-        .bind(index + 1)
-        .bind(status)
-        .bind(START_PRICE)
-        .bind(deadline)
-        .bind(category)
-        .bind(category_number)
-        .bind(submission_id)
-        .execute(pool)
-        .await
-        .expect("写入测试 lot");
-        lots.push(lot_id);
-        external_ids.push(external_id);
-    }
-
-    Seeded { auction_id, lots, external_ids, bidders, deadline }
-}
-
-fn bid(lot_uuid: Uuid, bidder_id: Uuid, amount: i64) -> PlaceBidCommand {
-    let lot_id = LotId::from_uuid(lot_uuid);
-    let bidder_id = UserId::from_uuid(bidder_id);
-    let amount = BidAmount::new(amount).expect("合法竞价金额");
-    PlaceBidCommand {
-        command_id: CommandId::from_uuid(stable_id(SEED, &format!("bid-{lot_uuid}"))),
-        lot_id,
-        bidder_id,
-        amount,
-        request_hash: PlaceBidCommand::legacy_request_hash(lot_id, bidder_id, amount)
-            .expect("稳定请求摘要"),
-        request_id: Some(format!("{SEED}-bid-{lot_uuid}")),
-    }
-}
-
-fn final_phase(auction_id: Uuid) -> AuctionLifecycleCommand {
-    AuctionLifecycleCommand {
-        command_id: CommandId::from_uuid(stable_id(SEED, "final-phase")),
-        auction_id: AuctionId::from_uuid(auction_id),
-        action: AuctionLifecycleAction::FinalPhase,
-        expected_state_version: None,
-        reason: None,
-        request_hash: RequestHash::from_canonical_bytes(format!("{SEED}-final-phase").as_bytes()),
-        request_id: Some(format!("{SEED}-final-phase")),
-        actor: AuctionLifecycleActor {
-            actor_type: AuctionLifecycleActorType::Admin,
-            actor_id: "fulfillment-test-admin".to_owned(),
-        },
-    }
+/// 在 `world` 写入一场 live 场次、两名竞买人与上面四件 lot。
+async fn seed(admin: &DatabaseStore, world: &str) -> LiveAuction {
+    let spec = LiveAuctionSpec {
+        seed: SEED,
+        world,
+        seller: SELLER,
+        external_base: 9_200_000,
+        lots: &LOTS,
+    };
+    seed_live_auction(admin, &spec).await
 }
 
 /// 经生产端口完成出价、进入 Final、领取与结算，全部以运行账号提交；返回冻结的结算时刻。
-async fn settle_through_ports(service: &DatabaseStore, seeded: &Seeded) -> Timestamp {
+async fn settle_through_ports(service: &DatabaseStore, seeded: &LiveAuction) -> Timestamp {
     let bids = DatabaseCompetitionCommands::new(Arc::new(service.clone()));
     for (lot_id, bidder) in
         [(seeded.lots[0], seeded.bidders[0]), (seeded.lots[1], seeded.bidders[1])]
     {
-        bids.place_bid(bid(lot_id, bidder, START_PRICE + BID_STEP))
+        bids.place_bid(bid(SEED, &lot_id.to_string(), lot_id, bidder, START_PRICE + BID_STEP))
             .await
             .unwrap_or_else(|error| panic!("出价必须被接受：{error}"));
     }
@@ -227,7 +82,7 @@ async fn settle_through_ports(service: &DatabaseStore, seeded: &Seeded) -> Times
         AuctionLifecyclePolicy::new(true, true),
         AuctionPolicyTemplate::default(),
     );
-    lifecycle.execute(final_phase(seeded.auction_id)).await.expect("进入最终阶段");
+    lifecycle.execute(final_phase(SEED, seeded.auction_id)).await.expect("进入最终阶段");
 
     let now = seeded.deadline + Duration::seconds(1);
     let claim = service

@@ -52,8 +52,7 @@ async fn insert_signal(
 
 #[tokio::test]
 async fn postgres_operations_alert_sources_migration_registers_breaking_extension() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
 
     // 085/091 之后的迁移各自追加登记；这里只要求内嵌最高版本已覆盖 091，避免每加一个
     // 迁移都要修改本断言，同时保留“放宽闭集的迁移必须登记 breaking”的原意。
@@ -77,8 +76,7 @@ async fn postgres_operations_alert_sources_migration_registers_breaking_extensio
 
 #[tokio::test]
 async fn postgres_operations_alert_closed_sets_accept_new_kinds_and_reject_unknown() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
 
     // 应用层闭集必须与数据库闭集逐项一致：任一新增种类都能以规范身份写入。
     for (index, kind) in OperationsAlertKind::ALL.into_iter().enumerate() {
@@ -184,8 +182,7 @@ async fn postgres_operations_alert_closed_sets_accept_new_kinds_and_reject_unkno
 
 #[tokio::test]
 async fn postgres_operations_alert_new_sources_read_quiet_watermarks() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
 
     // 空库上新增来源的读取查询必须真实执行，并返回零水位而不是来源不可用。
     let snapshot = store
@@ -247,8 +244,7 @@ async fn postgres_host_report_without_drill_dir_keeps_restore_drill_alert() {
         OperationsAlertHostRestoreDrill, OperationsAlertRuntimeStatus, evaluate_host_backup,
     };
 
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     store
         .publish_runtime_status(OperationsAlertRuntimeStatus {
             enabled: true,
@@ -324,8 +320,7 @@ async fn postgres_host_report_without_drill_dir_keeps_restore_drill_alert() {
 
 #[tokio::test]
 async fn postgres_payment_mail_unsent_counts_awaiting_payment_after_deadline() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let winner = Uuid::new_v4();
     let auction_id = Uuid::new_v4();
@@ -481,8 +476,7 @@ async fn postgres_payment_mail_unsent_counts_awaiting_payment_after_deadline() {
 /// 换季告警统计的是旧场未完成义务，不是未来边界场自身的义务。
 #[tokio::test]
 async fn postgres_season_alert_counts_old_outstanding_obligations_before_future_boundary() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let now = Timestamp::now();
     let old_auction = Uuid::new_v4();
@@ -832,8 +826,7 @@ async fn postgres_season_alert_counts_old_outstanding_obligations_before_future_
 /// Sent 页数只读取当前 active 凭据的近期完整枚举；旧凭据与过期观察不能冒充。
 #[tokio::test]
 async fn postgres_sent_page_count_is_scoped_to_current_credential_and_recent_scan() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let now = Timestamp::now();
     let old_credential = Uuid::new_v4();
@@ -986,8 +979,7 @@ async fn postgres_sent_page_count_is_scoped_to_current_credential_and_recent_sca
 
 #[tokio::test]
 async fn postgres_operations_alert_webhook_ledger_claims_and_finishes_independently() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (database, store) = support::TestDatabase::runtime().await;
     // 模拟备份恢复后的 --no-owner 路径：函数必须重新授予新表写权限；该函数只允许 owner 执行。
     let maintenance = database.maintenance_store().await.expect("以维护账号连接");
     sqlx::query("SELECT public.apply_auction_runtime_privileges()")
@@ -1184,8 +1176,7 @@ async fn postgres_operations_alert_webhook_ledger_claims_and_finishes_independen
 
 #[tokio::test]
 async fn postgres_operations_alert_webhook_retry_uses_signal_kind_without_payload_field() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let mut fingerprint = [0_u8; 32];
     fingerprint[..9].copy_from_slice(b"webhook-r");
     sqlx::query(
@@ -1244,8 +1235,7 @@ async fn postgres_operations_alert_webhook_retry_uses_signal_kind_without_payloa
 
 #[tokio::test]
 async fn postgres_operations_alert_webhook_respects_silence_window() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let mut fingerprint = [0_u8; 32];
     fingerprint[..10].copy_from_slice(b"webhook-si");
     sqlx::query(
@@ -1339,8 +1329,7 @@ async fn postgres_operations_alert_webhook_respects_silence_window() {
 
 #[tokio::test]
 async fn postgres_operations_alert_claim_keeps_active_summary_and_enqueue_preserves_silence() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     // fingerprint 必须与 canonical 身份一致，否则活动摘要校验会拒绝渲染。
     use sha2::Digest as _;
     let fingerprint: [u8; 32] =
@@ -1443,8 +1432,7 @@ async fn postgres_operations_alert_claim_keeps_active_summary_and_enqueue_preser
 
 #[tokio::test]
 async fn postgres_operations_alert_webhook_retry_exhausted_is_terminal_failure() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let mut fingerprint = [0_u8; 32];
     fingerprint[..11].copy_from_slice(b"webhook-exh");
     sqlx::query(
@@ -1495,8 +1483,7 @@ async fn postgres_operations_alert_webhook_retry_exhausted_is_terminal_failure()
 
 #[tokio::test]
 async fn postgres_mail_poller_paused_since_ignores_forced_poll_updates() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let paused_at = Timestamp::now() - auction_time::Duration::hours(2);
     let last_poll_at = Timestamp::now() - auction_time::Duration::minutes(5);
     sqlx::query(
@@ -1558,8 +1545,7 @@ async fn postgres_mail_poller_paused_since_ignores_forced_poll_updates() {
 /// 上一活动周期遗留的 manual_reconcile 只保留未知结果，不能永久阻断同一 fingerprint 的新事件。
 #[tokio::test]
 async fn postgres_webhook_generation_allows_new_incident_after_manual_reconcile() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let mut fingerprint = [0_u8; 32];
     fingerprint[..11].copy_from_slice(b"webhook-gen");
     sqlx::query(
@@ -1650,8 +1636,7 @@ async fn postgres_webhook_generation_allows_new_incident_after_manual_reconcile(
 /// webhook 运营视图只返回安全投影：状态、kind/source/scope、尝试与时间，不含 payload。
 #[tokio::test]
 async fn postgres_webhook_operational_view_lists_safe_projection() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let mut fingerprint = [0_u8; 32];
     fingerprint[..10].copy_from_slice(b"webhook-vw");
     sqlx::query(
@@ -1790,8 +1775,7 @@ async fn postgres_operations_alert_new_batch_counts_created_once_and_reclaim_doe
 /// 结果；同 ID 换参数或换成静默都按身份冲突失败关闭，且不追加第二条操作者事实。
 #[tokio::test]
 async fn postgres_operations_alert_acknowledge_replays_and_rejects_identity_reuse() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let mut fingerprint = [0_u8; 32];
     fingerprint[..10].copy_from_slice(b"ack-replay");
     sqlx::query(
@@ -1896,8 +1880,7 @@ async fn postgres_operations_alert_actions_bind_to_the_observed_incident() {
         OperationsAlertSignal, OperationsAlertSilenceCommand, OperationsAlertSourceObservation,
     };
 
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     // 克隆库保留了模板的状态发布时间，以此作为夹具时钟的下限。
     let published_at: Timestamp = sqlx::query_scalar(
         "SELECT updated_at FROM public.operations_alert_runtime_state WHERE singleton_id = 1",
@@ -2068,8 +2051,7 @@ async fn postgres_operations_alert_actions_bind_to_the_observed_incident() {
 /// 单个邮箱的轮询状态读取只投影状态行本身；暂停状态如实返回。
 #[tokio::test]
 async fn postgres_admin_mail_poll_state_reads_paused_mailbox() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let now = Timestamp::now();
     sqlx::query(
         "INSERT INTO public.mail_poll_state
@@ -2133,8 +2115,7 @@ async fn insert_console_signal(
 async fn postgres_alert_console_lists_each_status_with_active_and_resolved_signals() {
     use auction_application::operations::{OperationsAlertConsoleQuery, OperationsAlertFilter};
 
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let older_active =
         insert_console_signal(&store, 1, ("service_missing", "worker", "process"), true, 10).await;
     let newer_active =

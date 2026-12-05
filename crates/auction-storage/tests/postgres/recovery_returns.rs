@@ -273,8 +273,7 @@ pub(crate) async fn consumed_returns(pool: &PgPool, recovery_id: Uuid) -> i64 {
 
 #[tokio::test]
 async fn postgres_return_shown_in_the_settlement_minute_is_recorded() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let (minute, settled_at) = settlement_minute();
     let sale = insert_sale(pool, 7_100_001, settled_at, 1).await;
@@ -322,8 +321,7 @@ async fn postgres_return_shown_in_the_settlement_minute_is_recorded() {
 /// 结算所在分钟再往前 2 分钟仍在时钟余量内：退件照常记录并建立回收动作，不写隔离审计。
 #[tokio::test]
 async fn postgres_return_within_the_clock_slack_is_recorded() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let (minute, settled_at) = settlement_minute();
     let sale = insert_sale(pool, 7_100_002, settled_at, 1).await;
@@ -349,8 +347,7 @@ async fn postgres_return_within_the_clock_slack_is_recorded() {
 /// 不建自动动作，同事务追加带原因与证据的审计；排在其后的合法退件在下一次调用照常记录。
 #[tokio::test]
 async fn postgres_return_before_the_clock_slack_is_isolated_and_the_queue_advances() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let (minute, settled_at) = settlement_minute();
     let early_sale = insert_sale(pool, 7_100_003, settled_at, 1).await;
@@ -425,8 +422,7 @@ async fn postgres_return_before_the_clock_slack_is_isolated_and_the_queue_advanc
 /// 内容不符，与时间越界区分。
 #[tokio::test]
 async fn postgres_return_with_mismatched_content_is_blocked_with_audit() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let (minute, settled_at) = settlement_minute();
     let sale = insert_sale(pool, 7_100_005, settled_at, 1).await;
@@ -599,8 +595,7 @@ async fn resend_due_cod(store: &DatabaseStore) -> (Uuid, Timestamp) {
 
 #[tokio::test]
 async fn postgres_cod_resend_restarts_the_frozen_payment_window() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let seven_day = insert_reclaimed_cod(pool, 7_200_001, 1).await;
     let pre_season = insert_reclaimed_cod(pool, 7_200_002, 2).await;
@@ -656,8 +651,7 @@ async fn postgres_cod_resend_restarts_the_frozen_payment_window() {
 /// D0（恢复记录创建时刻 + 冻结策略版本的付款期限）重建，当前期限只用于轮询聚焦，两者分别投影。
 #[tokio::test]
 async fn postgres_resent_cod_claim_projects_the_first_send_deadline_separately() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let seven_day = insert_reclaimed_cod(pool, 7_300_001, 1).await;
     let pre_season = insert_reclaimed_cod(pool, 7_300_002, 2).await;
@@ -763,8 +757,7 @@ async fn advance(
 /// 阻断后不再留在队头。
 #[tokio::test]
 async fn postgres_cod_advance_blocks_returns_that_cannot_be_attributed() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let resend = insert_reclaimed_cod(pool, 7_400_001, 1).await;
     let to_seller = insert_reclaimed_cod(pool, 7_400_002, 1).await;
@@ -867,8 +860,7 @@ async fn postgres_cod_advance_blocks_returns_that_cannot_be_attributed() {
 /// `send_in_flight`）并提交，其后到期的恢复记录照常重寄。
 #[tokio::test]
 async fn postgres_cod_resend_supersedes_a_queued_original_but_not_a_sending_one() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let queued = insert_reclaimed_cod(pool, 7_400_201, 1).await;
     let in_flight = insert_reclaimed_cod(pool, 7_400_203, 1).await;
@@ -1002,8 +994,7 @@ async fn fence_cod(store: &DatabaseStore, claim: &DeliveryWorkClaim) -> Delivery
 /// 照常进入 sending，证明拒绝不是发送节奏所致。
 #[tokio::test]
 async fn postgres_delivery_worker_never_sends_a_cod_whose_return_recovery_owns() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let owned = insert_reclaimed_cod(pool, 7_400_101, 1).await;
     let control = insert_reclaimed_cod(pool, 7_400_102, 1).await;
@@ -1077,8 +1068,7 @@ async fn postgres_delivery_worker_never_sends_a_cod_whose_return_recovery_owns()
 /// 且 `record_due_return` 必须过滤掉履约已 `satisfied` 的退件。
 #[tokio::test]
 async fn postgres_cod_resend_and_record_skip_satisfied_fulfillments() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
 
     let recovery_id = insert_reclaimed_cod(pool, 7_400_201, 1).await;
@@ -1167,8 +1157,7 @@ async fn postgres_recovery_action_observe_rejects_expired_lease_with_error() {
     use auction_application::core::RequestHash;
     use auction_domain::CommandId;
 
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
 
     let at = Timestamp::now() - Duration::minutes(20);
@@ -1432,8 +1421,7 @@ async fn seed_quarantined_rts_observation(
 #[tokio::test]
 async fn postgres_handoff_allows_round_two_and_three_after_consumption_and_rejects_unconsumed_duplicate()
  {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let repo = handoff_repo(store.clone());
 
@@ -1551,8 +1539,7 @@ async fn postgres_handoff_allows_round_two_and_three_after_consumption_and_rejec
 /// `[ST-P2-8]`：`cod_return/seller.rs` 退回卖家收口同事务写入 `audit_records`。
 #[tokio::test]
 async fn postgres_cod_return_to_seller_writes_recovery_audit() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
 
     let recovery_id = insert_reclaimed_cod(pool, 7_220_001, 1).await;
@@ -1662,8 +1649,7 @@ async fn postgres_cod_return_to_seller_writes_recovery_audit() {
 /// `[ST-P2-8]`：`recovery/scheduler/advance.rs` 全部阶段推进分支同事务写入 `audit_records`。
 #[tokio::test]
 async fn postgres_advance_due_recovery_writes_audit_records_for_all_transitions() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
 
     // 1. awaiting_payment -> payment_overdue（已有付款发送证明且逾期）。

@@ -78,8 +78,7 @@ fn admin() -> DepositActor {
 }
 
 async fn seed() -> TestDatabase {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接运行账号");
+    let (database, store) = TestDatabase::runtime().await;
     execute(store.postgres_pool(), &users_and_key()).await.expect("写入用户");
     execute(store.postgres_pool(), &listing_awaiting_deposit()).await.expect("写入挂单");
     execute(store.postgres_pool(), &third_listing_accepted()).await.expect("写入已接受挂单");

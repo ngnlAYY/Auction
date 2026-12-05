@@ -202,8 +202,7 @@ async fn sent_bindings(pool: &PgPool, external_mail_id: &str) -> Vec<(Uuid, i64,
 
 #[tokio::test]
 async fn postgres_sent_proof_binds_one_mid_and_identical_replay_adds_no_audit() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let delivery_id = insert_send(pool, "Fence Player").await;
     let claim = claim_for(&claim_due(&store).await, delivery_id);
@@ -241,8 +240,7 @@ async fn postgres_sent_proof_binds_one_mid_and_identical_replay_adds_no_audit() 
 
 #[tokio::test]
 async fn postgres_sent_proof_rejects_a_mid_already_bound_to_another_delivery() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let first_id = insert_send(pool, "Fence First").await;
     let second_id = insert_send(pool, "Fence Second").await;
@@ -298,8 +296,7 @@ async fn postgres_sent_proof_rejects_a_mid_already_bound_to_another_delivery() {
 /// claimed，不产生 Sent 绑定与审计。
 #[tokio::test]
 async fn postgres_claim_without_sending_fence_cannot_record_external_outcomes() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let delivery_id = insert_send(pool, "Fence Unfenced").await;
     let claim = claim_for(&claim_due(&store).await, delivery_id);
@@ -338,8 +335,7 @@ async fn postgres_claim_without_sending_fence_cannot_record_external_outcomes() 
 
 #[tokio::test]
 async fn postgres_unknown_send_outcome_moves_to_manual_reconcile() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let delivery_id = insert_send(pool, "Fence Unknown").await;
     let claim = claim_for(&claim_due(&store).await, delivery_id);
@@ -382,8 +378,7 @@ async fn postgres_unknown_send_outcome_moves_to_manual_reconcile() {
 
 #[tokio::test]
 async fn postgres_expired_lease_cannot_be_renewed_or_released() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let delivery_id = insert_send(pool, "Fence Lease").await;
     let claim = claim_for(&claim_due(&store).await, delivery_id);
@@ -441,8 +436,7 @@ async fn postgres_expired_lease_cannot_be_renewed_or_released() {
 /// `rolled_back_fence_fault_releases_claim_but_keeps_the_worker_error`。
 #[tokio::test]
 async fn postgres_fence_sql_error_rolls_back_as_fault_not_deferral() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let delivery_id = insert_send(pool, "Fence Fault").await;
     let claim = claim_for(&claim_due(&store).await, delivery_id);
@@ -535,8 +529,7 @@ async fn postgres_fence_lock_timeout_rolls_back_as_fault_not_deferral() {
 #[tokio::test]
 async fn postgres_return_delivery_enters_sending_without_expectation_and_send_or_take_are_rejected()
 {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
 
     let insert_op =
@@ -649,8 +642,7 @@ async fn postgres_return_delivery_enters_sending_without_expectation_and_send_or
 
 #[tokio::test]
 async fn postgres_sent_proof_replay_ignores_sweep_retries_metadata() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let delivery_id = insert_send(pool, "Sweep Replay Player").await;
     sqlx::query(

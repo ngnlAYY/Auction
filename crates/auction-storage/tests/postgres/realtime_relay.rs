@@ -68,8 +68,7 @@ fn lag_request(stream_prefix: Option<&str>) -> RealtimeLagListRequest {
 
 #[tokio::test]
 async fn postgres_realtime_relay_directory_skips_the_retired_discovery_stream() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool().clone();
     let auction_stream = format!("auction:{}", Uuid::new_v4());
     append_committed_event(&pool, "auction:discovery").await;
@@ -99,8 +98,7 @@ async fn postgres_realtime_relay_directory_skips_the_retired_discovery_stream() 
 
 #[tokio::test]
 async fn postgres_realtime_admin_lag_views_skip_the_retired_discovery_stream() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool().clone();
     let auction_stream = format!("auction:{}", Uuid::new_v4());
     // 升级前的旧 relay 在两条流上都落后头部 1 条；新版本没有任何路径再推进发现流游标。

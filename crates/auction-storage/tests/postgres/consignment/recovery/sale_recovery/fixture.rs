@@ -62,8 +62,7 @@ pub(in crate::consignment::recovery) struct World {
 impl World {
     /// 真实写端：整封取得后挂单 available（版本 5），position 在库、处分代 1；闸门打开，资金账户就绪。
     pub(in crate::consignment::recovery) async fn taken() -> Self {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let runtime = database.store().await.expect("运行账号");
+        let (database, runtime) = TestDatabase::runtime().await;
         let pool = runtime.postgres_pool().clone();
         seed_accepted(&pool).await;
         let owner = database.maintenance_store().await.expect("维护账号").postgres_pool().clone();

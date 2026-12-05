@@ -186,8 +186,7 @@ async fn clear_current_return(pool: &PgPool, recovery_id: Uuid) {
 
 #[tokio::test]
 async fn postgres_admin_retry_projection_matches_recovery_owner_at_same_fence() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let parent = exhausted_sale(store.postgres_pool(), "main", 7_600_108).await;
     let delivery_id = Uuid::new_v4();
@@ -257,8 +256,7 @@ async fn postgres_admin_retry_projection_matches_recovery_owner_at_same_fence() 
 
 #[tokio::test]
 async fn postgres_admin_delivery_actions_follow_fulfillment_state_at_the_same_fence() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     for (sequence, action, owner_state, next_state) in [
         (7_600_109, DeliveryAdminAction::RetryFailed, "failed", "enqueued"),
@@ -323,8 +321,7 @@ async fn postgres_admin_delivery_actions_follow_fulfillment_state_at_the_same_fe
 /// 撤销前已提交的命令重放原结果，旧派发拒绝，`equipment_recovered` 后的退款投递照常重试。
 #[tokio::test]
 async fn postgres_admin_retry_rejects_voided_settlement() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
 
     // reclaimed（main）与 cancelled（isekai）：真实确认事务收口后的原付款投递。
@@ -428,8 +425,7 @@ async fn postgres_admin_retry_rejects_voided_settlement() {
 /// 确认之后原投递保持人工核对状态与 fence，不会被复活。
 #[tokio::test]
 async fn postgres_admin_retry_races_recovery_confirmation() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
 
     for (sequence, retry_first) in [(7_600_101, true), (7_600_102, false)] {
@@ -518,8 +514,7 @@ async fn postgres_admin_retry_races_recovery_confirmation() {
 /// 退件已到达、尚待恢复流程消费。三者都不能把原投递改回待发送。
 #[tokio::test]
 async fn postgres_admin_retry_rejects_deliveries_whose_return_recovery_owns() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
 
     let reclaiming = insert_reclaiming_sale(
@@ -567,8 +562,7 @@ async fn postgres_admin_retry_rejects_deliveries_whose_return_recovery_owns() {
 /// 先提交，确认按 Serializable 冲突重试后照常收口，不出现死锁。
 #[tokio::test]
 async fn postgres_confirmation_and_reconcile_failed_lock_the_delivery_first() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let sale = exhausted_sale(store.postgres_pool(), "main", 7_600_301).await;
     sqlx::query(

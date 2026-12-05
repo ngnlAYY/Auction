@@ -53,8 +53,7 @@ async fn ordered_sequences(pool: &sqlx::PgPool, stream_key: &str) -> Vec<(Uuid, 
 
 #[tokio::test]
 async fn postgres_deferred_sequences_are_contiguous_and_idempotent() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool().clone();
     let stream_key = format!("auction:{}", Uuid::new_v4());
     seed_stream(&pool, &stream_key).await;
@@ -101,8 +100,7 @@ async fn postgres_deferred_sequences_are_contiguous_and_idempotent() {
 /// 旧实现在事务内 upsert 同一 `realtime_streams` 行，必有一方以 40001 中止。
 #[tokio::test]
 async fn postgres_deferred_bid_events_do_not_abort_under_serializable() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool().clone();
     let stream_key = format!("auction:{}", Uuid::new_v4());
     seed_stream(&pool, &stream_key).await;
@@ -159,8 +157,7 @@ async fn postgres_deferred_bid_events_do_not_abort_under_serializable() {
 /// 迁移 000086：序号只能从 NULL 分配一次，事件内容不可被 UPDATE 改写。
 #[tokio::test]
 async fn postgres_deferred_sequence_only_assigns_once() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool().clone();
     let stream_key = format!("auction:{}", Uuid::new_v4());
     seed_stream(&pool, &stream_key).await;
@@ -196,8 +193,7 @@ async fn postgres_deferred_sequence_only_assigns_once() {
 /// 决定先后：否则 `RealtimeCache::merge_accepted_bid` 会把连续事实判成缺口并强制整页刷新。
 #[tokio::test]
 async fn postgres_deferred_sequences_keep_the_accepted_bid_fact_order() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool().clone();
     let stream_key = format!("auction:{}", Uuid::new_v4());
     seed_stream(&pool, &stream_key).await;

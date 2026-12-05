@@ -178,8 +178,7 @@ fn previous_row_comparison() -> String {
 
 #[tokio::test]
 async fn postgres_row_snapshot_proofs_ignore_session_time_zone() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     // 固定使用同一连接：临时快照需要跨语句存续，会话时区也必须显式切换。
     let mut connection = pool.acquire().await.expect("获取测试连接");
@@ -312,8 +311,7 @@ async fn postgres_snapshot_normalization_covers_every_timestamptz_column() {
     ];
     const OBLIGATION_EXCLUDED: [&str; 3] = ["state_version", "updated_at", "business_state"];
 
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let rows = sqlx::query(
         "SELECT table_name, column_name FROM information_schema.columns
          WHERE table_schema = 'public'

@@ -117,8 +117,7 @@ async fn disposition_fences(pool: &PgPool, delivery_id: Uuid) -> Vec<(String, i6
 /// 解除并在同一事务退回卖家。复核时间未到之前不重复复核。
 #[tokio::test]
 async fn postgres_sent_mid_attribution_releases_a_blocked_auto_return() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let sale = exhausted_sale(store.postgres_pool(), "main", 7_910_001).await;
     let at = created_at(pool, sale.recovery_id).await;
@@ -186,8 +185,7 @@ async fn postgres_sent_mid_attribution_releases_a_blocked_auto_return() {
 /// 复核，不改状态版本、不解除阻断。
 #[tokio::test]
 async fn postgres_unprovable_send_keeps_the_attribution_block() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let sale = exhausted_sale(store.postgres_pool(), "main", 7_910_002).await;
     let at = created_at(pool, sale.recovery_id).await;
@@ -244,8 +242,7 @@ async fn postgres_unprovable_send_keeps_the_attribution_block() {
 /// fence 上，之后投递不再被领取。
 #[tokio::test]
 async fn postgres_reclaim_confirmation_retires_the_requeued_original() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let sale = exhausted_sale(store.postgres_pool(), "main", 7_910_003).await;
     let at = created_at(pool, sale.recovery_id).await;
@@ -306,8 +303,7 @@ async fn postgres_reclaim_confirmation_retires_the_requeued_original() {
 /// Worker 达到上限自动退回卖家时，同样终结被接管的待发原付款投递。
 #[tokio::test]
 async fn postgres_auto_return_to_seller_retires_the_requeued_original() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let sale = exhausted_sale(store.postgres_pool(), "main", 7_910_004).await;
     let at = created_at(pool, sale.recovery_id).await;
@@ -327,8 +323,7 @@ async fn postgres_auto_return_to_seller_retires_the_requeued_original() {
 /// 反例：原付款投递已进入发送围栏（`sending`）时外部写入未解决，确认仍拒绝、什么都不改。
 #[tokio::test]
 async fn postgres_sending_original_still_blocks_confirmation() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let sale = exhausted_sale(store.postgres_pool(), "main", 7_910_005).await;
     let at = created_at(pool, sale.recovery_id).await;

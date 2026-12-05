@@ -44,8 +44,7 @@ fn issue_command(seed: u8) -> IssueReservationCommand {
 }
 
 async fn race_one(entry_kind: Entry, reservation_first: bool) {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     seed_awaiting_without_reservation(pool).await;
     let auction_id = seed_draft_target(pool, "main", 22_000).await;
@@ -154,8 +153,7 @@ async fn equipment_lock_held(pool: &PgPool, key: (i32, i32)) -> bool {
 
 #[tokio::test]
 async fn postgres_mail_entry_takes_equipment_lock_before_writing() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     seed_reservation_claim(pool).await;
     let auction_id = seed_draft_target(pool, "main", 22_100).await;

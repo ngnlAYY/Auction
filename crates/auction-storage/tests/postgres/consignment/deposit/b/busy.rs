@@ -81,8 +81,7 @@ fn seller_two_command(listing_id: Uuid, seed: u128) -> IssueReservationCommand {
 
 #[tokio::test]
 async fn postgres_issue_reservation_rejects_another_listings_active_reservation() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     succeeds(pool, &reservation_only()).await;
     seed_readiness(pool).await;
@@ -112,8 +111,7 @@ async fn postgres_issue_reservation_rejects_another_listings_active_reservation(
 
 #[tokio::test]
 async fn postgres_issue_reservation_rejects_an_existing_position_claim() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     support::seed_accepted(pool).await;
     seed_readiness(pool).await;

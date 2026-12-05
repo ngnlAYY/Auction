@@ -304,8 +304,7 @@ async fn postgres_unknown_original_send_requires_auto_sent_recovery_before_dispo
     for (kind, strict, sequence, mid) in
         [(Kind::Payout, true, 7_640_001, "996001"), (Kind::Refund, false, 7_640_011, "996011")]
     {
-        let database = support::TestDatabase::create().await.expect("克隆模板库");
-        let store = database.store().await.expect("以运行账号连接");
+        let (_database, store) = support::TestDatabase::runtime().await;
         let pool = store.postgres_pool();
         let returned = unresolved_return(&store, sequence, mid, strict, kind).await;
         assert_blocked_until_send_proven(&store, &returned).await;
@@ -365,8 +364,7 @@ async fn postgres_unknown_original_send_requires_auto_sent_recovery_before_dispo
 /// 案件所有，随后照常领回代管并补寄。
 #[tokio::test]
 async fn postgres_unknown_original_send_manual_sent_keeps_case_ownership() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let kind = Kind::Payout;
     let returned = unresolved_return(&store, 7_640_021, "996021", false, kind).await;
@@ -613,8 +611,7 @@ fn equipment_sweep_observation(evidence: &ManualSentEvidence) -> Value {
 
 #[tokio::test]
 async fn postgres_manual_sent_confirmation_after_admin_failed_reports_stale_fence() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let (command, _) = seed_manual_sent_equipment(pool).await;
     let delivery_id = command.delivery_id;
@@ -660,8 +657,7 @@ async fn postgres_manual_sent_confirmation_after_admin_failed_reports_stale_fenc
 
 #[tokio::test]
 async fn postgres_corrupt_sent_observed_at_is_unavailable_for_detail_and_confirmation() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let (command, _) = seed_manual_sent_equipment(pool).await;
     let delivery_id = command.delivery_id;
@@ -712,8 +708,7 @@ async fn postgres_corrupt_sent_observed_at_is_unavailable_for_detail_and_confirm
 
 #[tokio::test]
 async fn postgres_manual_sent_equipment_rejects_overwritten_evidence_and_same_count_wrong_eid() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let (mut command, expectation) = seed_manual_sent_equipment(pool).await;
     let delivery_id = command.delivery_id;

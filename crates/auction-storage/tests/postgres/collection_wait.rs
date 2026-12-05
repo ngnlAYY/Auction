@@ -408,8 +408,7 @@ async fn seed_collection_wait(pool: &PgPool, now: Timestamp) -> Auction {
 /// 不给阈值时不评估长期未领取。
 #[tokio::test]
 async fn postgres_collection_wait_snapshot_separates_awaiting_from_backlog() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let now = Timestamp::now();
     seed_collection_wait(store.postgres_pool(), now).await;
 
@@ -487,8 +486,7 @@ async fn postgres_collection_wait_snapshot_separates_awaiting_from_backlog() {
 /// 失败。口径与改写前逐字段相同，只是扫描范围不再覆盖全部历史。
 #[tokio::test]
 async fn postgres_collection_wait_snapshot_reads_only_live_obligations() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let now = Timestamp::now();
     let auction = seed_auction(pool, now).await;
@@ -583,8 +581,7 @@ async fn postgres_collection_wait_snapshot_reads_only_live_obligations() {
 /// `Shd100`；全场第 7 件、单手分类第 1 件的流拍退回寄出 9 天，按寄出最早排在前面。
 #[tokio::test]
 async fn postgres_collection_wait_overdue_list_uses_category_lot_number() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let now = Timestamp::now();
     let auction = seed_auction(pool, now).await;
@@ -629,8 +626,7 @@ async fn postgres_collection_wait_overdue_list_uses_category_lot_number() {
 /// 报告投影与告警快照原样读回。
 #[tokio::test]
 async fn postgres_collection_wait_reports_sent_assets_in_transit() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let now = Timestamp::now();
     seed_collection_wait(pool, now).await;
@@ -787,8 +783,7 @@ async fn seed_payout(
 /// 会误判充足，错把观察时刻已扣除的支出算作应付会误报 1300 的缺口。
 #[tokio::test]
 async fn postgres_collection_wait_solvency_aligns_in_transit_with_balance_observation() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let now = Timestamp::now();
     let auction = seed_auction(pool, now).await;
@@ -839,8 +834,7 @@ async fn postgres_collection_wait_solvency_aligns_in_transit_with_balance_observ
 /// 计入应付；资金分配缺失的已寄出货款不能证明已支出，仍按应付计。
 #[tokio::test]
 async fn postgres_collection_wait_sent_cash_in_manual_review_stays_in_transit() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let now = Timestamp::now();
     let auction = seed_auction(pool, now).await;
@@ -889,8 +883,7 @@ async fn postgres_collection_wait_sent_cash_in_manual_review_stays_in_transit() 
 /// 不得算作在途。
 #[tokio::test]
 async fn postgres_collection_wait_queued_canonical_delivery_keeps_equipment_expected() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let now = Timestamp::now();
     let auction = seed_auction(pool, now).await;
@@ -942,8 +935,7 @@ async fn postgres_collection_wait_queued_canonical_delivery_keeps_equipment_expe
 /// 不另取时钟来源。
 #[tokio::test]
 async fn postgres_collection_wait_claim_carries_sent_time() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let now = Timestamp::now();
     // 数据库时间只到微秒；用微秒精度的寄出时刻才能逐值比较。
@@ -978,8 +970,7 @@ async fn postgres_collection_wait_claim_carries_sent_time() {
 /// 关闭信号。告警不改变任何义务状态。
 #[tokio::test]
 async fn postgres_collection_wait_overdue_alert_triggers_and_resolves() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let now = Timestamp::now();
     seed_collection_wait(pool, now).await;

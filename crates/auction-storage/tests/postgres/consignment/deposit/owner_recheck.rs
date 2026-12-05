@@ -320,8 +320,7 @@ async fn quarantine_state(pool: &PgPool) -> (String, i64) {
 
 #[tokio::test]
 async fn postgres_owner_hint_hands_off_once() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -392,8 +391,7 @@ async fn postgres_owner_hint_hands_off_once() {
 
 #[tokio::test]
 async fn postgres_owner_hint_resolver_hands_off_once() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -438,8 +436,7 @@ async fn postgres_owner_hint_resolver_hands_off_once() {
 
 #[tokio::test]
 async fn postgres_recheck_reuses_same_system_release_after_lost_completion() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -569,8 +566,7 @@ async fn postgres_recheck_reuses_same_system_release_after_lost_completion() {
 
 #[tokio::test]
 async fn postgres_owner_hint_resolver_requires_verified_system_return() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -601,8 +597,7 @@ async fn postgres_owner_hint_resolver_requires_verified_system_return() {
 
 #[tokio::test]
 async fn postgres_owner_hint_recovery_hands_off_once() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -649,8 +644,7 @@ async fn postgres_owner_hint_recovery_hands_off_once() {
 
 #[tokio::test]
 async fn postgres_legacy_inbound_conflict_keeps_quarantine_active() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -705,8 +699,7 @@ async fn postgres_legacy_inbound_conflict_keeps_quarantine_active() {
 
 #[tokio::test]
 async fn postgres_recheck_claim_needs_no_poll_lease() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -749,8 +742,7 @@ async fn postgres_recheck_claim_needs_no_poll_lease() {
 
 #[tokio::test]
 async fn postgres_closed_consignment_work_continues() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     assert!(!store.has_consignment_work().await.expect("空库存量"));
     seed_base(pool).await;
@@ -898,8 +890,7 @@ async fn postgres_closed_consignment_work_continues() {
 
 #[tokio::test]
 async fn postgres_closed_consignment_queued_recheck_is_work() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("运行账号");
+    let (database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     assert!(!store.has_consignment_work().await.expect("空库存量"));
     seed_base(pool).await;

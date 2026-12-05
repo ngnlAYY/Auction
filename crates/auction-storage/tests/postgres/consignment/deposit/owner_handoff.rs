@@ -761,8 +761,7 @@ async fn postgres_quarantine_hands_payout_and_item_returns_to_original_case() {
         (7_500_002, ReturnFixture::UnsoldReturn),
         (7_500_003, ReturnFixture::WithdrawnReturn),
     ] {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let runtime = database.store().await.expect("运行账号");
+        let (database, runtime) = TestDatabase::runtime().await;
         let pool = runtime.postgres_pool();
         seed_base(pool).await;
         let fixture = match fixture_kind {
@@ -802,8 +801,7 @@ async fn postgres_quarantine_hands_payout_and_item_returns_to_original_case() {
 
 #[tokio::test]
 async fn postgres_unknown_refund_obligation_creates_one_unbound_case() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let (minute, _) = settlement_minute();
@@ -856,8 +854,7 @@ async fn postgres_unknown_refund_obligation_creates_one_unbound_case() {
 
 #[tokio::test]
 async fn postgres_quarantine_hands_legacy_refund_to_original_case() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let fixture = seed_buyer_refund(pool, 7_500_010).await;
@@ -887,8 +884,7 @@ async fn postgres_quarantine_hands_three_recovery_legs_to_original_recovery() {
         (7_500_021, RecoveryFixture::IsekaiCarrier, false),
         (7_500_022, RecoveryFixture::IsekaiEquipmentHandoff, true),
     ] {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let runtime = database.store().await.expect("运行账号");
+        let (database, runtime) = TestDatabase::runtime().await;
         let pool = runtime.postgres_pool();
         seed_base(pool).await;
         let fixture = seed_recovery(pool, sequence, fixture_kind).await;
@@ -947,8 +943,7 @@ async fn postgres_quarantine_hands_three_recovery_legs_to_original_recovery() {
 
 #[tokio::test]
 async fn postgres_handed_off_mismatched_payment_is_consumed_once() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let fixture = seed_recovery(pool, 7_500_030, RecoveryFixture::MainEquipmentCod).await;
@@ -1088,8 +1083,7 @@ async fn insert_resend_delivery(
 
 #[tokio::test]
 async fn postgres_resend_without_bound_body_stays_in_original_case() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let (minute, settled_at) = settlement_minute();
@@ -1207,8 +1201,7 @@ async fn resend_zero_delta(pool: &PgPool) -> Vec<i64> {
 async fn resend_return_with_body_digest(
     returned_from: &str,
 ) -> (String, String, Option<Uuid>, Option<i32>, Uuid) {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let (minute, settled_at) = settlement_minute();
@@ -1350,8 +1343,7 @@ async fn assert_quarantine_active(pool: &PgPool, quarantine_id: Uuid, version: i
 
 #[tokio::test]
 async fn postgres_original_case_release_race_rolls_back_or_commits_once() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let fixture = seed_buyer_refund(pool, 7_500_050).await;
@@ -1407,8 +1399,7 @@ async fn postgres_original_case_release_race_rolls_back_or_commits_once() {
     assert_eq!(fulfillment, ("enqueued".to_owned(), 3));
     pool.close().await;
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let fixture = seed_buyer_refund(pool, 7_500_051).await;
@@ -1463,8 +1454,7 @@ async fn postgres_original_case_release_race_rolls_back_or_commits_once() {
 
 #[tokio::test]
 async fn postgres_recovery_release_race_rolls_back_or_commits_once() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     seed_recovery(pool, 7_500_060, RecoveryFixture::MainEquipmentCod).await;
@@ -1509,8 +1499,7 @@ async fn postgres_recovery_release_race_rolls_back_or_commits_once() {
     assert_eq!(final_rows, (1, Some(preexisting_final)));
     pool.close().await;
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let fixture = seed_recovery(pool, 7_500_061, RecoveryFixture::MainEquipmentCod).await;
@@ -1848,8 +1837,7 @@ async fn postgres_batch_and_handoff_write_identical_return_facts() {
 
 #[tokio::test]
 async fn postgres_recovery_release_requires_unique_evidence_obligation() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let (minute, _) = settlement_minute();
@@ -1888,8 +1876,7 @@ async fn postgres_recovery_release_requires_unique_evidence_obligation() {
     );
     pool.close().await;
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let (minute, settled_at) = settlement_minute();
@@ -1939,8 +1926,7 @@ async fn postgres_recovery_release_requires_unique_evidence_obligation() {
 
 #[tokio::test]
 async fn postgres_recovery_handoff_rejects_obligation_for_other_leg() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let fixture = seed_recovery(pool, 7_510_010, RecoveryFixture::IsekaiCarrier).await;
@@ -1988,8 +1974,7 @@ async fn postgres_recovery_handoff_rejects_obligation_for_other_leg() {
 
 #[tokio::test]
 async fn postgres_recovery_handoff_consumes_quarantined_decision_once() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let fixture = seed_recovery(pool, 7_510_020, RecoveryFixture::MainEquipmentCod).await;
@@ -2038,8 +2023,7 @@ async fn postgres_recovery_handoff_consumes_quarantined_decision_once() {
 
 #[tokio::test]
 async fn postgres_recovery_handoff_for_other_recovery_is_not_consumed() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let fixture = seed_recovery(pool, 7_510_030, RecoveryFixture::MainEquipmentCod).await;
@@ -2105,8 +2089,7 @@ async fn postgres_recovery_handoff_for_other_recovery_is_not_consumed() {
 
 #[tokio::test]
 async fn postgres_return_case_and_recovery_paths_are_mutually_exclusive() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     seed_recovery(pool, 7_510_040, RecoveryFixture::MainEquipmentCod).await;
@@ -2137,8 +2120,7 @@ async fn postgres_return_case_and_recovery_paths_are_mutually_exclusive() {
     );
     pool.close().await;
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let fixture = seed_recovery(pool, 7_510_041, RecoveryFixture::MainEquipmentCod).await;
@@ -2186,8 +2168,7 @@ async fn assert_case_handoff_rejects_observation_mismatch(
     external_mid: &str,
     foreign_link: bool,
 ) {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let repo = repository(&database).await;
@@ -2230,8 +2211,7 @@ async fn postgres_case_handoff_rejects_observation_mismatch() {
 
 #[tokio::test]
 async fn postgres_recovery_handoff_rejects_unproven_source() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let fixture = seed_recovery(pool, 7_510_051, RecoveryFixture::MainEquipmentCod).await;
@@ -2261,8 +2241,7 @@ async fn postgres_recovery_handoff_rejects_unproven_source() {
     );
     pool.close().await;
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let fixture = seed_recovery(pool, 7_510_052, RecoveryFixture::MainEquipmentCod).await;
@@ -2296,8 +2275,7 @@ async fn postgres_recovery_handoff_rejects_unproven_source() {
 
 #[tokio::test]
 async fn postgres_recovery_handoff_rejects_terminal_bound_or_taken_key() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let fixture = seed_recovery(pool, 7_510_060, RecoveryFixture::MainEquipmentCod).await;
@@ -2331,8 +2309,7 @@ async fn postgres_recovery_handoff_rejects_terminal_bound_or_taken_key() {
     );
     pool.close().await;
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let fixture = seed_recovery(pool, 7_510_061, RecoveryFixture::MainEquipmentCod).await;
@@ -2380,8 +2357,7 @@ async fn postgres_recovery_handoff_rejects_terminal_bound_or_taken_key() {
     );
     pool.close().await;
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let fixture = seed_recovery(pool, 7_510_062, RecoveryFixture::MainEquipmentCod).await;
@@ -2444,8 +2420,7 @@ async fn postgres_recovery_handoff_rejects_terminal_bound_or_taken_key() {
 
 #[tokio::test]
 async fn postgres_case_release_compatible_replay_keeps_obligation() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let fixture = seed_buyer_refund(pool, 7_510_070).await;
@@ -2496,8 +2471,7 @@ async fn postgres_case_release_compatible_replay_keeps_obligation() {
 
 #[tokio::test]
 async fn postgres_case_handoff_rejects_existing_recovery_facts() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let fixture = seed_buyer_refund(pool, 7_510_080).await;
@@ -2534,8 +2508,7 @@ async fn postgres_case_handoff_rejects_existing_recovery_facts() {
     assert_quarantine_active(pool, quarantine_id, 2).await;
     pool.close().await;
 
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let fixture = seed_buyer_refund(pool, 7_510_082).await;
@@ -2571,8 +2544,7 @@ async fn postgres_case_handoff_rejects_existing_recovery_facts() {
 /// 同命令重放不新增事实；交还不产生资产副作用。保护不变量：同一隔离只被解除一次。
 #[tokio::test]
 async fn postgres_seller_payout_release_race_commits_once() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let fixture = seed_seller_payout(pool, 7_500_070).await;
@@ -2619,8 +2591,7 @@ async fn postgres_seller_payout_release_race_commits_once() {
 /// 冲突消除后用新命令重试可一次提交。保护不变量：失败的解除不留下半个案件。
 #[tokio::test]
 async fn postgres_seller_payout_release_rolls_back_then_retry_commits() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let fixture = seed_seller_payout(pool, 7_500_071).await;

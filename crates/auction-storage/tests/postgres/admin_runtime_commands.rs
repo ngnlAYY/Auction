@@ -418,8 +418,7 @@ async fn postgres_admin_worker_cold_config_reads_live_instances_and_fences_old_h
     };
     use serde_json::json;
 
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let now: Timestamp = sqlx::query_scalar("SELECT clock_timestamp()")
         .fetch_one(store.postgres_pool())
         .await

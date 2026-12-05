@@ -549,8 +549,7 @@ fn cursor_request(cursor: Option<PublicPriceHistoryCursor>) -> PublicPriceHistor
 #[tokio::test]
 #[ignore = "热点基准：显式运行，不在默认 test-db 门禁中执行"]
 async fn perf_price_history_index_and_plans() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool().clone();
     // 删索引与重新统计是 DDL，只能由迁移 owner 执行；运行账号自 000081 起没有这些权限。
     let maintenance = database.maintenance_store().await.expect("维护账号连接");
@@ -1040,8 +1039,7 @@ fn retry_window(attempt: u8) -> Duration {
 #[tokio::test]
 #[ignore = "负载夹具：显式运行，不在默认 test-db 门禁中执行"]
 async fn perf_bid_hotspot_and_notify_commit() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool().clone();
     let maintenance = database.maintenance_store().await.expect("维护账号连接");
     seed(&pool, maintenance.postgres_pool()).await.expect("写入合成历史");
@@ -1436,8 +1434,7 @@ async fn run_delivery_wakeup_load(
 #[tokio::test]
 #[ignore = "负载夹具：显式运行，不在默认 test-db 门禁中执行"]
 async fn perf_delivery_wakeup_commit_path() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
+    let (database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool().clone();
     // 测量用触发器是 DDL，由迁移 owner 建立与删除；负载本身仍走运行账号。
     let maintenance = database.maintenance_store().await.expect("维护账号连接");

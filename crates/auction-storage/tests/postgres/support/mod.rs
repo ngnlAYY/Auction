@@ -14,11 +14,12 @@
 //! 因此能证明被测事务在生产运行账号的最小权限下可以提交。随机密码只存在于进程内存。迁移与
 //! DDL 夹具改用 `TestDatabase::maintenance_store`。
 //!
-//! 多个用例共用的种子与插行夹具在 `fixtures`、`retention` 子模块。
+//! 多个用例共用的种子与插行夹具在 `fixtures`、`live_auction`、`retention` 子模块。
 
 pub mod disposition;
 pub mod doubles;
 pub mod fixtures;
+pub mod live_auction;
 pub mod lock_waiters;
 pub mod retention;
 
@@ -56,6 +57,13 @@ impl TestDatabase {
     /// 克隆已执行全部迁移的模板库。
     pub async fn create() -> Result<Self, String> {
         Self::create_inner(shared_cluster().await?, false).await
+    }
+
+    /// 克隆模板库并以运行账号连接；调用方须持有返回的库直到连接用完。
+    pub async fn runtime() -> (Self, DatabaseStore) {
+        let database = Self::create().await.expect("克隆模板库");
+        let store = database.store().await.expect("以运行账号连接测试数据库");
+        (database, store)
     }
 
     /// 从 `template0` 新建空库，供测试自行执行迁移。

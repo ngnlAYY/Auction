@@ -58,8 +58,7 @@ async fn contend(
 
 #[tokio::test]
 async fn postgres_claim_uniqueness_normalizes_eid_and_isolates_worlds_under_contention() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let owner = database.maintenance_store().await.expect("维护账号");
     for (first, second, conflicts) in [

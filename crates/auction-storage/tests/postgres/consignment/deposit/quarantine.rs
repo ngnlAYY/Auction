@@ -346,8 +346,7 @@ async fn drain_queued_recheck(
 
 #[tokio::test]
 async fn postgres_first_observation_replay_keeps_first_quarantine_version() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -431,8 +430,7 @@ async fn postgres_first_observation_replay_keeps_first_quarantine_version() {
 
 #[tokio::test]
 async fn postgres_recheck_same_remote_content_reuses_observation() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -538,8 +536,7 @@ async fn postgres_recheck_same_remote_content_reuses_observation() {
 
 #[tokio::test]
 async fn postgres_admin_recheck_is_idempotent() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -591,8 +588,7 @@ async fn postgres_admin_recheck_is_idempotent() {
 
 #[tokio::test]
 async fn postgres_release_quarantine_return_commits_one_owner_and_replays() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -686,8 +682,7 @@ async fn postgres_release_quarantine_return_commits_one_owner_and_replays() {
 
 #[tokio::test]
 async fn postgres_release_quarantine_accept_commits_full_envelope() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -765,8 +760,7 @@ async fn postgres_release_quarantine_accept_commits_full_envelope() {
 
 #[tokio::test]
 async fn postgres_decide_envelope_rechecks_history_inside_lock() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -802,8 +796,7 @@ async fn postgres_decide_envelope_rechecks_history_inside_lock() {
 
 #[tokio::test]
 async fn postgres_release_accept_rechecks_history_inside_lock() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -859,8 +852,7 @@ async fn postgres_release_accept_rechecks_history_inside_lock() {
 
 #[tokio::test]
 async fn postgres_release_quarantine_archive_empty_uses_observation_asset_count() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -908,8 +900,7 @@ async fn postgres_release_quarantine_archive_empty_uses_observation_asset_count(
 
 #[tokio::test]
 async fn postgres_quarantine_read_reports_total_release_and_fails_closed() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -1006,8 +997,7 @@ async fn postgres_quarantine_read_reports_total_release_and_fails_closed() {
 
 #[tokio::test]
 async fn postgres_append_without_active_recheck_lease_is_rejected() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -1049,8 +1039,7 @@ async fn postgres_append_without_active_recheck_lease_is_rejected() {
 
 #[tokio::test]
 async fn postgres_append_rejects_foreign_recheck_claim() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -1099,8 +1088,7 @@ async fn postgres_append_rejects_foreign_recheck_claim() {
 
 #[tokio::test]
 async fn postgres_auto_release_requires_current_recheck_claim() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -1160,8 +1148,7 @@ async fn postgres_auto_release_requires_current_recheck_claim() {
 
 #[tokio::test]
 async fn postgres_observation_conflict_keeps_quarantine_version() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -1210,8 +1197,7 @@ async fn postgres_observation_conflict_keeps_quarantine_version() {
 
 #[tokio::test]
 async fn postgres_recheck_stale_version_is_rejected_without_work() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -1250,8 +1236,7 @@ async fn postgres_recheck_stale_version_is_rejected_without_work() {
 
 #[tokio::test]
 async fn postgres_recheck_claim_retry_and_expired_lease_takeover() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -1329,8 +1314,7 @@ async fn postgres_recheck_claim_retry_and_expired_lease_takeover() {
 
 #[tokio::test]
 async fn postgres_release_same_command_with_other_request_is_rejected() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -1376,8 +1360,7 @@ async fn postgres_release_same_command_with_other_request_is_rejected() {
 
 #[tokio::test]
 async fn postgres_concurrent_admin_and_system_release_has_one_final() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -1438,8 +1421,7 @@ async fn postgres_concurrent_admin_and_system_release_has_one_final() {
 
 #[tokio::test]
 async fn postgres_quarantine_read_missing_release_fails_closed() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let owner = database.maintenance_store().await.expect("维护账号");
     seed_base(pool).await;
@@ -1471,8 +1453,7 @@ async fn postgres_quarantine_read_missing_release_fails_closed() {
 
 #[tokio::test]
 async fn postgres_quarantine_prefix_advances_once() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let token = Uuid::new_v4();
     sqlx::query(
@@ -1566,8 +1547,7 @@ async fn postgres_quarantine_prefix_advances_once() {
 
 #[tokio::test]
 async fn postgres_quarantine_prefix_version_guard_rejects_stale_claim() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (_database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     let token = Uuid::new_v4();
     sqlx::query(
@@ -1629,8 +1609,7 @@ async fn postgres_quarantine_prefix_version_guard_rejects_stale_claim() {
 
 #[tokio::test]
 async fn postgres_quarantine_cannot_acquire_without_real_round() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("运行账号");
+    let (database, runtime) = TestDatabase::runtime().await;
     let pool = runtime.postgres_pool();
     seed_base(pool).await;
     let repository = repository(&database).await;
@@ -1743,8 +1722,7 @@ async fn postgres_old_owner_handoffs_fail_closed_and_keep_quarantine() {
         ("buyer_refund", ReleaseKind::AuctionReturnCase),
         ("winner_equipment_cod", ReleaseKind::AuctionRecoveryReturn),
     ] {
-        let database = TestDatabase::create().await.expect("克隆模板库");
-        let runtime = database.store().await.expect("运行账号");
+        let (database, runtime) = TestDatabase::runtime().await;
         let pool = runtime.postgres_pool();
         let owner = database.maintenance_store().await.expect("维护账号");
         seed_base(pool).await;

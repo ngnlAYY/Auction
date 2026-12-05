@@ -203,8 +203,7 @@ async fn last_event(pool: &PgPool, case: Uuid) -> (String, Value) {
 /// 两边分区互斥。
 #[tokio::test]
 async fn postgres_unproven_returns_are_isolated_without_touching_recovery() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let (minute, settled_at) = settlement_minute();
     let sale: CodSale = insert_sale(pool, 7_400_001, settled_at, 1).await;
@@ -290,8 +289,7 @@ async fn postgres_unproven_returns_are_isolated_without_touching_recovery() {
 /// 卖方货款被退回只留证、转人工对账；原投递、资金与 outbox 都不变，重复消费不再发生。
 #[tokio::test]
 async fn postgres_returned_payout_is_held_for_manual_reconcile_without_money_movement() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let (minute, settled_at) = settlement_minute();
     let sale = insert_sale(pool, 7_400_002, settled_at, 1).await;
@@ -370,8 +368,7 @@ async fn postgres_returned_payout_is_held_for_manual_reconcile_without_money_mov
 /// 逐封消费。
 #[tokio::test]
 async fn postgres_terminal_and_unbindable_returns_are_recorded_in_order() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let (minute, settled_at) = settlement_minute();
     let sale = insert_sale(pool, 7_400_003, settled_at, 1).await;

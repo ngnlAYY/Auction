@@ -79,8 +79,7 @@ async fn status(connection: &mut PgConnection, id: Uuid) -> String {
 
 #[tokio::test]
 async fn postgres_closed_send_class_stays_pending_until_reopened() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let mut connection = store.postgres_pool().acquire().await.expect("获取测试连接");
 
     let summary =

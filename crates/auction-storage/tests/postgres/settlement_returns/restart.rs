@@ -78,8 +78,7 @@ fn take_expectation(session: &MailSession, mid: &str) -> DeliveryTakeExpectation
 /// 返还一次并按计划代管。
 #[tokio::test]
 async fn postgres_return_take_not_started_restarts_and_settles() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let session = seed_mail_session(pool).await;
     let (returned, take) = activated_take(&store, 7_660_001, "998101").await;
@@ -149,8 +148,7 @@ async fn postgres_return_take_not_started_restarts_and_settles() {
 /// 每案最多重启两次，第三次确定未外写转结果未知；开始写出（`write_started=true`）的失败从不重启。
 #[tokio::test]
 async fn postgres_return_take_restart_is_bounded_and_needs_unstarted_proof() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let session = seed_mail_session(pool).await;
     let (returned, take) = activated_take(&store, 7_660_011, "998111").await;
@@ -227,8 +225,7 @@ async fn insert_intake_take(pool: &PgPool, mid: &str) -> Uuid {
 /// 交接回 Take 待执行并照常激活，之后投递台不能重试复活那条意图。
 #[tokio::test]
 async fn postgres_return_take_conflict_hands_over_after_unexecuted_failure() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let returned = returned_payout(&store, 7_660_031, "998131").await;
     seed_spent_payout(pool, &returned).await;
@@ -380,8 +377,7 @@ async fn overwrite_metadata(pool: &PgPool, delivery: Uuid, metadata: &Value) {
 /// 收口转结果未知，不以新 fence 重新排队（投递保持 failed、fence 不变）。
 #[tokio::test]
 async fn postgres_return_take_restart_requires_explicit_boolean_flags() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     for (index, metadata) in unproven_unexecuted_metadata().iter().enumerate() {
         let offset = i64::try_from(index).expect("用例序号");
@@ -408,8 +404,7 @@ async fn postgres_return_take_restart_requires_explicit_boolean_flags() {
 /// 为 null 或类型错误时，不能证明从未执行，案件保持结果未知、不交接、不写入 Take 投递。
 #[tokio::test]
 async fn postgres_return_take_handover_requires_explicit_boolean_flags() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("以运行账号连接");
+    let (_database, store) = support::TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     for (index, metadata) in unproven_unexecuted_metadata().iter().enumerate() {
         let offset = i64::try_from(index).expect("用例序号");

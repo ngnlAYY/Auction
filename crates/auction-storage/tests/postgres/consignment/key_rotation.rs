@@ -224,8 +224,7 @@ async fn scan(pool: &PgPool) -> Vec<StoredKeyEnvelope> {
 
 #[tokio::test]
 async fn postgres_equipment_rotation_pages_by_source_and_primary_key() {
-    let database = TestDatabase::create().await.expect("克隆库");
-    let store = database.store().await.expect("连接临时库");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     assert!(scan(pool).await.is_empty());
     assert!(stored_key_ids(pool, DataKeyDomain::Equipment).await.expect("空库引用").is_empty());
@@ -275,8 +274,7 @@ async fn postgres_equipment_rotation_pages_by_source_and_primary_key() {
 
 #[tokio::test]
 async fn postgres_equipment_rotation_cas_binds_source_and_primary_key() {
-    let database = TestDatabase::create().await.expect("克隆库");
-    let store = database.store().await.expect("连接临时库");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     seed_three_sources(pool).await;
     let old = ring(OLD, false);
@@ -309,8 +307,7 @@ async fn postgres_equipment_rotation_cas_binds_source_and_primary_key() {
 
 #[tokio::test]
 async fn postgres_equipment_rotation_cas_updates_only_the_selected_table_for_shared_uuid() {
-    let database = TestDatabase::create().await.expect("克隆库");
-    let store = database.store().await.expect("连接临时库");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     seed_three_sources(pool).await;
     let page = scan(pool).await;
@@ -334,8 +331,7 @@ async fn postgres_equipment_rotation_cas_updates_only_the_selected_table_for_sha
 
 #[tokio::test]
 async fn postgres_equipment_rotation_references_count_all_three_sources_but_not_retired_secrets() {
-    let database = TestDatabase::create().await.expect("克隆库");
-    let store = database.store().await.expect("连接临时库");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     seed_three_sources(pool).await;
     assert!(
@@ -351,8 +347,7 @@ async fn postgres_equipment_rotation_references_count_all_three_sources_but_not_
 }
 
 async fn assert_stale_cas_is_rejected(change_nonce: bool) {
-    let database = TestDatabase::create().await.expect("克隆库");
-    let store = database.store().await.expect("连接临时库");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let old = ring(OLD, false);
     let current = ring(CURRENT, false);
@@ -398,8 +393,7 @@ async fn postgres_equipment_rotation_cas_rejects_changed_nonce() {
 
 #[tokio::test]
 async fn postgres_equipment_rotation_rechecks_retirement_without_reviving_envelope() {
-    let database = TestDatabase::create().await.expect("克隆库");
-    let store = database.store().await.expect("连接临时库");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     seed_three_sources(pool).await;
     let page = scan(pool).await;
@@ -429,8 +423,7 @@ async fn postgres_equipment_rotation_rechecks_retirement_without_reviving_envelo
 
 #[tokio::test]
 async fn postgres_equipment_rotation_two_processes_only_one_cas_wins() {
-    let database = TestDatabase::create().await.expect("克隆库");
-    let first_store = database.store().await.expect("连接临时库");
+    let (database, first_store) = TestDatabase::runtime().await;
     let second_store = database.store().await.expect("独立连接池");
     let pool = first_store.postgres_pool();
     let second_pool = second_store.postgres_pool();
@@ -490,8 +483,7 @@ async fn postgres_equipment_rotation_two_processes_only_one_cas_wins() {
 
 #[tokio::test]
 async fn postgres_equipment_rotation_preserves_both_replay_key_roles_and_macs() {
-    let database = TestDatabase::create().await.expect("克隆库");
-    let store = database.store().await.expect("连接临时库");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let old = EquipmentKeyOpener::new(ring(OLD, false));
     let rotating = EquipmentKeyOpener::new(ring(CURRENT, true));
@@ -538,8 +530,7 @@ async fn postgres_equipment_rotation_preserves_both_replay_key_roles_and_macs() 
 
 #[tokio::test]
 async fn postgres_equipment_rotation_rewrap_preserves_the_retired_logical_key_and_command_mac() {
-    let database = TestDatabase::create().await.expect("克隆库");
-    let store = database.store().await.expect("连接临时库");
+    let (database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let old_wrapped = seed_three_sources(pool).await;
     let old = EquipmentKeyOpener::new(ring(OLD, false));
@@ -804,8 +795,7 @@ async fn postgres_cli_dry_run_preserves_whole_tables_and_reports_actual_scan() {
         ("user_admin_commands", "command_id"),
         ("credential_keys", "id"),
     ];
-    let database = TestDatabase::create().await.expect("克隆库");
-    let store = database.store().await.expect("连接临时库");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let cli = CliFixture::new(pool);
     cli_seed_envelopes(pool).await;
@@ -832,8 +822,7 @@ async fn postgres_cli_dry_run_preserves_whole_tables_and_reports_actual_scan() {
 #[tokio::test]
 #[ignore = "需要预先构建 auction-cli 二进制"]
 async fn postgres_cli_apply_reports_changes_in_each_persisted_source() {
-    let database = TestDatabase::create().await.expect("克隆库");
-    let store = database.store().await.expect("连接临时库");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let cli = CliFixture::new(pool);
     cli_seed_envelopes(pool).await;
@@ -884,8 +873,7 @@ async fn postgres_cli_apply_reports_changes_in_each_persisted_source() {
 #[tokio::test]
 #[ignore = "需要预先构建 auction-cli 二进制"]
 async fn postgres_cli_retirement_fails_with_a_chinese_reason_when_old_references_remain() {
-    let database = TestDatabase::create().await.expect("克隆库");
-    let store = database.store().await.expect("连接临时库");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let cli = CliFixture::new(pool);
     seed_three_sources(pool).await;
@@ -900,8 +888,7 @@ async fn postgres_cli_retirement_fails_with_a_chinese_reason_when_old_references
 #[tokio::test]
 #[ignore = "需要预先构建 auction-cli 二进制"]
 async fn postgres_cli_retirement_opens_replay_wrappers_and_reports_a_chinese_failure() {
-    let database = TestDatabase::create().await.expect("克隆库");
-    let store = database.store().await.expect("连接临时库");
+    let (_database, store) = TestDatabase::runtime().await;
     let pool = store.postgres_pool();
     let cli = CliFixture::new(pool);
     let opener = EquipmentKeyOpener::new(ring(CURRENT, false));
