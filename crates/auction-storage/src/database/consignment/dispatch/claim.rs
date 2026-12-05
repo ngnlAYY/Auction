@@ -18,6 +18,7 @@ use serde_json::Value;
 use sqlx::Row;
 use uuid::Uuid;
 
+use super::eligibility::{cod_original_open_sql, generation_open_sql, sale_open_sql};
 use super::first_dispatch::{payload_equipment_ids, payload_matches};
 use super::round::load_by_delivery;
 use crate::database::DatabaseStore;
@@ -32,7 +33,8 @@ const CANDIDATES: i64 = 16;
 /// 前置履约行、`d` 最新轮的投递。
 macro_rules! dispatchable {
     () => {
-        "o.contract_id IS NOT NULL
+        concat!(
+            "o.contract_id IS NOT NULL
     AND o.business_state = 'ready'
     AND f.execution_state IN ('pending', 'prepared', 'enqueued')
     AND ((f.claim_token IS NULL AND (f.next_attempt_at IS NULL OR f.next_attempt_at <= (SELECT at FROM sql_clock)))
@@ -62,14 +64,9 @@ macro_rules! dispatchable {
             WHERE contract.contract_id = o.contract_id
               AND position.current_generation = contract.generation
               AND position.state NOT IN ('lost', 'season_ended')
-              AND NOT EXISTS (
-                  SELECT 1 FROM public.consignment_handoff_proofs AS handoff
-                  WHERE handoff.position_id = contract.position_id
-                    AND handoff.generation = contract.generation)
-              AND NOT EXISTS (
-                  SELECT 1 FROM public.consignment_loss_facts AS loss
-                  WHERE loss.position_id = contract.position_id
-                    AND loss.generation = contract.generation)
+              AND ",
+            generation_open_sql!(),
+            "
               AND (
                   (o.obligation_kind = 'withdrawn_return' AND contract.kind = 'withdrawal')
                   OR (
@@ -79,28 +76,17 @@ macro_rules! dispatchable {
                           'winner_payment_carrier_cod'
                       )
                       AND contract.kind = 'sale'
-                      AND NOT EXISTS (
-                          SELECT 1 FROM public.consignment_sale_closures AS closure
-                          WHERE closure.contract_id = contract.contract_id)
-                      AND (
-                          o.obligation_kind <> 'winner_equipment_cod'
-                          OR (
-                              NOT EXISTS (
-                                  SELECT 1 FROM public.consignment_funded_sales AS funded
-                                  WHERE funded.contract_id = contract.contract_id)
-                              AND NOT EXISTS (
-                                  SELECT 1 FROM public.consignment_return_dispositions AS disp
-                                  WHERE disp.contract_id = contract.contract_id
-                                    AND disp.leg = 'original'
-                                    AND disp.buyer_right IN (
-                                        'close_at_limit', 'terminate_unpaid',
-                                        'convert_to_refund', 'close_old_season'))
-                          )
-                      )
+                      AND ",
+            sale_open_sql!(),
+            "
+                      AND (o.obligation_kind <> 'winner_equipment_cod' OR (",
+            cod_original_open_sql!(),
+            "))
                   )
               )
         )
     )"
+        )
     };
 }
 

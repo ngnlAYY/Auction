@@ -10,6 +10,52 @@ use uuid::Uuid;
 
 use crate::database::consignment::commands::errors::WriteError;
 
+// 下面三个片段由补寄资格、派发链活跃度与 claim 的 `dispatchable!` 共用，别名 `contract` 是寄售合同行。
+// 两处口径不同、抽片段时原样保留：`dispatchable!` 另要求 `position.state NOT IN ('lost', 'season_ended')`，
+// 本模块的两个谓词不要求。
+
+/// 同代原件未被确领、未灭失。
+macro_rules! generation_open_sql {
+    () => {
+        "NOT EXISTS (
+              SELECT 1 FROM public.consignment_handoff_proofs AS handoff
+              WHERE handoff.position_id = contract.position_id
+                AND handoff.generation = contract.generation)
+          AND NOT EXISTS (
+              SELECT 1 FROM public.consignment_loss_facts AS loss
+              WHERE loss.position_id = contract.position_id
+                AND loss.generation = contract.generation)"
+    };
+}
+pub(super) use generation_open_sql;
+
+/// Sale 合同尚无封闭事实。
+macro_rules! sale_open_sql {
+    () => {
+        "NOT EXISTS (
+              SELECT 1 FROM public.consignment_sale_closures AS closure
+              WHERE closure.contract_id = contract.contract_id)"
+    };
+}
+pub(super) use sale_open_sql;
+
+/// 未付原件 COD 腿另需：尚无实收 funded，且无关闭型原件退回处置。
+macro_rules! cod_original_open_sql {
+    () => {
+        "NOT EXISTS (
+              SELECT 1 FROM public.consignment_funded_sales AS funded
+              WHERE funded.contract_id = contract.contract_id)
+          AND NOT EXISTS (
+              SELECT 1 FROM public.consignment_return_dispositions AS disposition
+              WHERE disposition.contract_id = contract.contract_id
+                AND disposition.leg = 'original'
+                AND disposition.buyer_right IN (
+                    'close_at_limit', 'terminate_unpaid', 'convert_to_refund',
+                    'close_old_season'))"
+    };
+}
+pub(super) use cod_original_open_sql;
+
 /// Sale 合同仍有资格排队或备好原件补寄新轮的 EXISTS 子句：要求 `sale` 合同、同代 `committed` 仓位、
 /// `sale_pending` 挂单，且无 Sale 封闭、无实收 funded、无同代确领/灭失及关闭型原件退回处置。
 /// 参数是合同 ID 的 SQL 表达式。
@@ -30,27 +76,15 @@ macro_rules! sale_redispatch_eligible_sql {
               AND position.current_generation = contract.generation
               AND position.state = 'committed'
               AND listing.state = 'sale_pending'
-              AND NOT EXISTS (
-                  SELECT 1 FROM public.consignment_sale_closures AS closure
-                  WHERE closure.contract_id = contract.contract_id)
-              AND NOT EXISTS (
-                  SELECT 1 FROM public.consignment_funded_sales AS funded
-                  WHERE funded.contract_id = contract.contract_id)
-              AND NOT EXISTS (
-                  SELECT 1 FROM public.consignment_handoff_proofs AS handoff
-                  WHERE handoff.position_id = contract.position_id
-                    AND handoff.generation = contract.generation)
-              AND NOT EXISTS (
-                  SELECT 1 FROM public.consignment_loss_facts AS loss
-                  WHERE loss.position_id = contract.position_id
-                    AND loss.generation = contract.generation)
-              AND NOT EXISTS (
-                  SELECT 1 FROM public.consignment_return_dispositions AS disposition
-                  WHERE disposition.contract_id = contract.contract_id
-                    AND disposition.leg = 'original'
-                    AND disposition.buyer_right IN (
-                        'close_at_limit', 'terminate_unpaid', 'convert_to_refund',
-                        'close_old_season'))
+              AND ",
+            $crate::database::consignment::dispatch::eligibility::sale_open_sql!(),
+            "
+              AND ",
+            $crate::database::consignment::dispatch::eligibility::generation_open_sql!(),
+            "
+              AND ",
+            $crate::database::consignment::dispatch::eligibility::cod_original_open_sql!(),
+            "
         )"
         )
     };
@@ -94,7 +128,7 @@ pub(super) async fn obligation_dispatch_active(
         "buyer_refund" | "seller_payout" => Ok(true),
         "winner_equipment_cod" | "winner_equipment_handoff" | "winner_payment_carrier_cod" => {
             let is_cod_original = obligation_kind == "winner_equipment_cod";
-            let active: bool = sqlx::query_scalar(
+            let active: bool = sqlx::query_scalar(concat!(
                 "SELECT EXISTS (
                     SELECT 1
                     FROM public.consignment_contracts AS contract
@@ -103,34 +137,17 @@ pub(super) async fn obligation_dispatch_active(
                     WHERE contract.contract_id = $1
                       AND contract.kind = 'sale'
                       AND position.current_generation = contract.generation
-                      AND NOT EXISTS (
-                          SELECT 1 FROM public.consignment_sale_closures AS closure
-                          WHERE closure.contract_id = contract.contract_id)
-                      AND NOT EXISTS (
-                          SELECT 1 FROM public.consignment_handoff_proofs AS handoff
-                          WHERE handoff.position_id = contract.position_id
-                            AND handoff.generation = contract.generation)
-                      AND NOT EXISTS (
-                          SELECT 1 FROM public.consignment_loss_facts AS loss
-                          WHERE loss.position_id = contract.position_id
-                            AND loss.generation = contract.generation)
-                      AND (
-                          NOT $2::boolean
-                          OR (
-                              NOT EXISTS (
-                                  SELECT 1 FROM public.consignment_funded_sales AS funded
-                                  WHERE funded.contract_id = contract.contract_id)
-                              AND NOT EXISTS (
-                                  SELECT 1 FROM public.consignment_return_dispositions AS disp
-                                  WHERE disp.contract_id = contract.contract_id
-                                    AND disp.leg = 'original'
-                                    AND disp.buyer_right IN (
-                                        'close_at_limit', 'terminate_unpaid',
-                                        'convert_to_refund', 'close_old_season'))
-                          )
-                      )
+                      AND ",
+                sale_open_sql!(),
+                "
+                      AND ",
+                generation_open_sql!(),
+                "
+                      AND (NOT $2::boolean OR (",
+                cod_original_open_sql!(),
+                "))
                 )",
-            )
+            ))
             .bind(contract_id)
             .bind(is_cod_original)
             .fetch_one(connection)
@@ -138,7 +155,7 @@ pub(super) async fn obligation_dispatch_active(
             Ok(active)
         }
         "withdrawn_return" => {
-            let active: bool = sqlx::query_scalar(
+            let active: bool = sqlx::query_scalar(concat!(
                 "SELECT EXISTS (
                     SELECT 1
                     FROM public.consignment_contracts AS contract
@@ -147,16 +164,11 @@ pub(super) async fn obligation_dispatch_active(
                     WHERE contract.contract_id = $1
                       AND contract.kind = 'withdrawal'
                       AND position.current_generation = contract.generation
-                      AND NOT EXISTS (
-                          SELECT 1 FROM public.consignment_handoff_proofs AS handoff
-                          WHERE handoff.position_id = contract.position_id
-                            AND handoff.generation = contract.generation)
-                      AND NOT EXISTS (
-                          SELECT 1 FROM public.consignment_loss_facts AS loss
-                          WHERE loss.position_id = contract.position_id
-                            AND loss.generation = contract.generation)
+                      AND ",
+                generation_open_sql!(),
+                "
                 )",
-            )
+            ))
             .bind(contract_id)
             .fetch_one(connection)
             .await?;
