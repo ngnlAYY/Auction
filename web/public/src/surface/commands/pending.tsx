@@ -46,17 +46,11 @@ export interface PublicCommandIdentity {
 /** 当前身份宿主的固定用户；发送与重试不得替换成新会话的用户。 */
 export const PublicCommandIdentityContext = createContext<PublicCommandIdentity>();
 
-/** 表单只冻结确认草稿；实际写入由外壳单独持有。 */
-type CommandDraft<P> = Pick<
-  ConfirmCommand<P, CommandError>,
-  "begin" | "confirmation" | "cancelConfirmation" | "reset"
->;
+/** 普通竞价的两阶段确认草稿；表单只冻结草稿，实际写入由外壳单独持有。 */
+export type BidConfirmCommand = ConfirmCommand<PendingBidCommand>;
 
-/** 普通竞价的两阶段确认草稿。 */
-export type BidConfirmCommand = CommandDraft<PendingBidCommand>;
-
-/** 代理授权（创建/降低上限各持有一份实例）的两阶段确认命令 hook。 */
-export type ProxyConfirmCommand = CommandDraft<PendingProxyCommand>;
+/** 代理授权（创建/降低上限各持有一份实例）的两阶段确认草稿。 */
+export type ProxyConfirmCommand = ConfirmCommand<PendingProxyCommand>;
 
 /** 二次确认面板的公共骨架：类型与金额两行，加约束性命令说明。
  * 表单冻结未发送的确认输入，发送后的命令归外壳。

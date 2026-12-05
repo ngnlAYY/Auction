@@ -5,7 +5,6 @@ import { useConfirmCommand } from "@auction/web-shared/net/commands";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { children, createRoot, Show, untrack } from "solid-js";
 
-import type { CommandError } from "../../api/commands";
 import { PublicRefreshGenerationContext } from "../board/refresh";
 import { BID_UNITS_PATTERN, BidForm, type BidFormInput, parseBidUnits } from "./bid";
 import { type PendingBidCommand, PublicCommandIdentityContext } from "./pending";
@@ -120,7 +119,7 @@ function renderForm(input: BidFormInput): CapturedElement[] {
 test("二次确认时晚到的活动授权禁用确认按钮，并关联两个实际提示节点", () => {
   createRoot((dispose) => {
     try {
-      const command = useConfirmCommand<PendingBidCommand, CommandError>();
+      const command = useConfirmCommand<PendingBidCommand>();
       const blockedReason = createCell<string | null>(null);
       const render = () =>
         renderForm({
@@ -174,7 +173,7 @@ test("二次确认时晚到的活动授权禁用确认按钮，并关联两个�
 test("已有生效代理时普通出价被禁用，但不渲染空的说明节点，确认按钮也不引用它", () => {
   createRoot((dispose) => {
     try {
-      const command = useConfirmCommand<PendingBidCommand, CommandError>();
+      const command = useConfirmCommand<PendingBidCommand>();
       const render = () =>
         renderForm({
           lotId: "lot-1",

@@ -23,7 +23,6 @@ import {
 } from "solid-js";
 
 import type { OwnedProxy } from "../../api/account";
-import type { CommandError } from "../../api/commands";
 import type { CatalogRow } from "../../api/model";
 import {
   PublicCommandOwnerContext,
@@ -243,9 +242,9 @@ function CatalogCommandDialog(props: {
     );
   const toasts = useContext(CatalogToastContext);
   const feedback = createCell<CommandReceipt | null>(null);
-  const bidCommand = useConfirmCommand<PendingBidCommand, CommandError>();
-  const proxyCreateCommand = useConfirmCommand<PendingProxyCommand, CommandError>();
-  const proxyLowerCommand = useConfirmCommand<PendingProxyCommand, CommandError>();
+  const bidCommand = useConfirmCommand<PendingBidCommand>();
+  const proxyCreateCommand = useConfirmCommand<PendingProxyCommand>();
+  const proxyLowerCommand = useConfirmCommand<PendingProxyCommand>();
   const pending = () => store()?.command(input().lotId) ?? null;
   const busy = () => {
     const current = pending();
