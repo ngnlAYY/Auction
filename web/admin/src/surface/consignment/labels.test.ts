@@ -31,7 +31,7 @@ import {
   listingWriteErrorKey,
 } from "./labels";
 
-const I18N_ROOT = new URL("../../../../../crates/auction-web-admin/i18n/", import.meta.url);
+const I18N_ROOT = new URL("../../../i18n/", import.meta.url);
 
 // 下列键名逐项固定；写拒绝与回执的键另外核对。
 const MODE_KEYS = {
@@ -259,10 +259,7 @@ const SHARED_KEY_SUFFIXES = [
 
 test("两站共有的挂单键使用相同的简体中文文案", () => {
   const adminBundle = loadBundle("zh-CN");
-  const publicBundle = loadBundle(
-    "zh-CN",
-    new URL("../../../../../crates/auction-web-public/i18n/", import.meta.url),
-  );
+  const publicBundle = loadBundle("zh-CN", new URL("../../../../public/i18n/", import.meta.url));
   const messages = SHARED_KEY_SUFFIXES.map((suffix) => {
     const key = `consignment-${suffix}`;
     const adminValue = adminBundle.getMessage(key)?.value;

@@ -7,7 +7,19 @@
     "root": ".."
   },
   "files": {
-    "includes": ["**", "!**/*.md", "!**/*.html"]
+    "includes": [
+      "**",
+      "!**/*.md",
+      "!**/*.html",
+      "!shared/style",
+      "!shared/assets",
+      "!public/assets",
+      "!public/i18n",
+      "!admin/assets",
+      "!admin/i18n",
+      "!admin/src/api/delivery/*.json",
+      "!public/src/surface/watches/*.json"
+    ]
   },
   "formatter": {
     "enabled": true,

@@ -141,9 +141,7 @@ test("page_level_marker_is_opt_in：页面级标记只在调用方显式传入�
 
 test("account_pager_is_numbered_with_range_without_size_picker：账户页列表是带条目范围的数字分页，无数量选择器", async () => {
   // 与账户页出价、代理、关注三个列表相同的配置：每页 10 条固定，单页时隐藏。
-  const ftl = await Bun.file(
-    `${import.meta.dir}/../../../../../crates/auction-web-public/i18n/en.ftl`,
-  ).text();
+  const ftl = await Bun.file(`${import.meta.dir}/../../../i18n/en.ftl`).text();
   const bundle = buildBundle("en", ftl, "en", null);
   if (!bundle.ok) throw new Error("分页测试加载译文失败");
   const locale = createLocaleSession(bundle.value, "en");

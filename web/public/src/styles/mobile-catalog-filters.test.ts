@@ -7,7 +7,7 @@ function readStyles(path: string): string {
   return readFileSync(new URL(path, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
 }
 
-const SHARED = readStyles("../../../../crates/auction-web-public/assets/mobile.css");
+const SHARED = readStyles("../../assets/mobile.css");
 const CATALOG = readStyles("./mobile-catalog-filters.css");
 const PHONE_MEDIA = "screen and (max-width: 48rem)";
 const TOUCH_TABLET_MEDIA = "screen and (max-width: 64rem) and (pointer: coarse)";

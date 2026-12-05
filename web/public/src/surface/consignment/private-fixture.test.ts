@@ -322,9 +322,7 @@ export async function mountPrivate(
       return route.load();
     }),
   );
-  const ftl = await Bun.file(
-    `${import.meta.dir}/../../../../../crates/auction-web-public/i18n/en.ftl`,
-  ).text();
+  const ftl = await Bun.file(`${import.meta.dir}/../../../i18n/en.ftl`).text();
   const bundle = buildBundle("en", ftl, "en", null);
   if (!bundle.ok) throw new Error("本人页夹具加载译文失败");
 

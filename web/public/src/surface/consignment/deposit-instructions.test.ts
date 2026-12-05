@@ -153,9 +153,7 @@ async function mount(storage = new Map<string, string>()): Promise<Harness> {
       configurable: true,
       value: Object.assign(new EventTarget(), { hidden: false }),
     });
-    const ftl = await Bun.file(
-      `${import.meta.dir}/../../../../../crates/auction-web-public/i18n/en.ftl`,
-    ).text();
+    const ftl = await Bun.file(`${import.meta.dir}/../../../i18n/en.ftl`).text();
     const bundle = buildBundle("en", ftl, "en", null);
     if (!bundle.ok) throw new Error("夹具译文加载失败");
     const session = createCell<PublicSessionResult | undefined>(ok(ALICE));

@@ -132,13 +132,13 @@ function assetAllowed(
     return false;
   }
   const path = normalizeRepositoryPath(target, repositoryRoot);
-  if (/^crates\/auction-web-shared\/(?:assets|style)\//.test(path)) {
+  if (/^web\/shared\/(?:assets|style)\//.test(path)) {
     return true;
   }
-  if (/^crates\/auction-web-public\/(?:assets|i18n)\//.test(path)) {
+  if (/^web\/public\/(?:assets|i18n)\//.test(path)) {
     return from === "public";
   }
-  if (/^crates\/auction-web-admin\/(?:assets|i18n)\//.test(path)) {
+  if (/^web\/admin\/(?:assets|i18n)\//.test(path)) {
     return from === "admin";
   }
   return false;
@@ -220,17 +220,18 @@ function targetDecision(
     }
     return { kind: "ok" };
   }
+  // 资产与四个包的 src 同在 web/ 下，先按归属放行，再拒绝 web/ 内的其余目标。
+  if (isInside(target, webRoot) && assetAllowed(sourcePackage, target, specifier, repositoryRoot)) {
+    return { kind: "ok" };
+  }
   if (isInside(target, resolve(webRoot, "tooling"))) {
     return { kind: "violation", reason: `不允许导入 web/tooling 的源码：${specifier}` };
   }
   if (isInside(target, webRoot)) {
-    return { kind: "violation", reason: `只允许导入四个包的 src 源码：${specifier}` };
-  }
-  if (
-    isInside(target, resolve(repositoryRoot)) &&
-    assetAllowed(sourcePackage, target, specifier, repositoryRoot)
-  ) {
-    return { kind: "ok" };
+    return {
+      kind: "violation",
+      reason: `只允许导入四个包的 src 源码与归属允许的资产：${specifier}`,
+    };
   }
   return { kind: "violation", reason: `不允许导入 web/ 之外的源码或资产：${specifier}` };
 }

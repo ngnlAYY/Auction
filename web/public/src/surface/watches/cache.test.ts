@@ -36,10 +36,7 @@ const OTHER_AUCTION_ID = "00000000-0000-4000-8000-000000000022";
 const LOT_ID = "00000000-0000-4000-8000-000000000023";
 const OTHER_USER_ID = "00000000-0000-4000-8000-000000000003";
 const STORAGE_KEY = `hv.public.lot-watches.v1:${ALICE.user_id}:${AUCTION_ID}`;
-const CACHE_FIXTURE = new URL(
-  "../../../../../crates/auction-web-public/src/surface/watches/cache_entry.v2.fixture.json",
-  import.meta.url,
-);
+const CACHE_FIXTURE = new URL("cache_entry.v2.fixture.json", import.meta.url);
 const PAGE: PublicLotWatchesResponse = {
   user_id: ALICE.user_id,
   auction_id: AUCTION_ID,

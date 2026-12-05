@@ -36,7 +36,7 @@ import {
 } from "./labels";
 
 type KeyFn = (value: string) => string | null;
-const I18N_ROOT = new URL("../../../../../crates/auction-web-admin/i18n/", import.meta.url);
+const I18N_ROOT = new URL("../../../i18n/", import.meta.url);
 
 function ftlKeys(source: string): Set<string> {
   const keys = new Set<string>();

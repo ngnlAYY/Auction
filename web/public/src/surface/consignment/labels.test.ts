@@ -31,7 +31,7 @@ import {
   listingWriteErrorKey,
 } from "./labels";
 
-const I18N_ROOT = new URL("../../../../../crates/auction-web-public/i18n/", import.meta.url);
+const I18N_ROOT = new URL("../../../i18n/", import.meta.url);
 
 // 下列键名逐项固定；写拒绝与回执的键另外核对。
 const MODE_KEYS = {

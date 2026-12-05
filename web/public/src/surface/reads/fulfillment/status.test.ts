@@ -10,10 +10,7 @@ const [{ FULFILLMENT_STATUSES }, { statusKey, statusTone }] = await Promise.all(
 ]);
 
 /** 英文译文在仓库内嵌，其余语言的键集合由 i18n 门禁核对与英文一致。 */
-const ENGLISH = readFileSync(
-  new URL("../../../../../../crates/auction-web-public/i18n/en.ftl", import.meta.url),
-  "utf8",
-);
+const ENGLISH = readFileSync(new URL("../../../../i18n/en.ftl", import.meta.url), "utf8");
 
 test("every_status_maps_to_its_own_translated_label：每个状态映射到自己的译文", () => {
   const keys: string[] = [];

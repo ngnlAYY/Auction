@@ -16,10 +16,7 @@ const { retryErrorMessage } = await import("./retry");
 /** 用户在结果未知前提交的金额。 */
 const SUBMITTED = 50_000;
 
-const ENGLISH = readFileSync(
-  new URL("../../../../../crates/auction-web-public/i18n/en.ftl", import.meta.url),
-  "utf8",
-);
+const ENGLISH = readFileSync(new URL("../../../i18n/en.ftl", import.meta.url), "utf8");
 
 function error(code: string): CommandError {
   return { code, status: 409 };

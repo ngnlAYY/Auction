@@ -31,11 +31,11 @@ import type { FluentBundle } from "@fluent/bundle";
 import type { JSX } from "@solidjs/web";
 import { render } from "@solidjs/web";
 import { createEffect, onCleanup, Show, untrack } from "solid-js";
-import enUrl from "../../../../crates/auction-web-admin/i18n/en.ftl?url";
-import jaUrl from "../../../../crates/auction-web-admin/i18n/ja.ftl?url";
-import koUrl from "../../../../crates/auction-web-admin/i18n/ko.ftl?url";
-import zhCN from "../../../../crates/auction-web-admin/i18n/zh-CN.ftl?raw";
-import zhTWUrl from "../../../../crates/auction-web-admin/i18n/zh-TW.ftl?url";
+import enUrl from "../../i18n/en.ftl?url";
+import jaUrl from "../../i18n/ja.ftl?url";
+import koUrl from "../../i18n/ko.ftl?url";
+import zhCN from "../../i18n/zh-CN.ftl?raw";
+import zhTWUrl from "../../i18n/zh-TW.ftl?url";
 import { AdminShell } from "./auth";
 import { normalizeColdStartAdminLocation } from "./auth/redirect";
 import {

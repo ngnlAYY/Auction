@@ -12,9 +12,7 @@ test("启动错误使用已加载的语言，等待或切换失败时保留现�
   const html = await Bun.file(new URL("../../../index.html", import.meta.url)).text();
   const staticText = /<p class="app-boot__error" role="alert">([^<]+)<\/p>/u.exec(html)?.[1];
   if (staticText === undefined) throw new Error("入口文档缺少静态错误提示");
-  const zh = await Bun.file(
-    new URL("../../../../../crates/auction-web-public/i18n/zh-CN.ftl", import.meta.url),
-  ).text();
+  const zh = await Bun.file(new URL("../../../i18n/zh-CN.ftl", import.meta.url)).text();
   const banner = { textContent: staticText };
   const documentLanguage: string[] = [];
   const dom = installDialogFocus();

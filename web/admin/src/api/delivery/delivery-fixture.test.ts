@@ -39,10 +39,7 @@ const ADMIN_FIXTURE_DIR = new URL(
   "../../../../../crates/auction-contracts/tests/fixtures/admin/",
   import.meta.url,
 );
-const DELIVERY_FIXTURE_DIR = new URL(
-  "../../../../../crates/auction-web-admin/src/api/delivery/",
-  import.meta.url,
-);
+const DELIVERY_FIXTURE_DIR = new URL("", import.meta.url);
 
 /** Rust `time(offset)` 使用带 UTC 偏移的 RFC 3339 时间。 */
 export function time(offset: number): string {
@@ -184,7 +181,7 @@ export function readAdminFixture(name: string): string {
   return readFileSync(new URL(`${name}.json`, ADMIN_FIXTURE_DIR), "utf8");
 }
 
-/** 读取 `auction-web-admin/src/api/delivery` 下的 JSON 文本。 */
+/** 读取 `web/admin/src/api/delivery` 下的 JSON 文本。 */
 export function readDeliveryFixture(name: string): string {
   return readFileSync(new URL(`${name}.json`, DELIVERY_FIXTURE_DIR), "utf8");
 }

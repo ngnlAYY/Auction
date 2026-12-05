@@ -49,16 +49,12 @@ test("生产入口保留 Rocket Loader 豁免，图标链接固定为 /favicon.i
   if (icon?.type !== "asset") {
     throw new Error("Public 产物应当包含唯一的指纹图标文件");
   }
-  const sourceIcon = readFileSync(
-    new URL("../../crates/auction-web-shared/assets/favicon.svg", import.meta.url),
-  );
+  const sourceIcon = readFileSync(new URL("../shared/assets/favicon.svg", import.meta.url));
   expect(Buffer.from(icon.source)).toEqual(sourceIcon);
 }, 30_000);
 
 test("开发服务器把 /favicon.ico 映射到共享 SVG", () => {
-  const sourceIcon = readFileSync(
-    new URL("../../crates/auction-web-shared/assets/favicon.svg", import.meta.url),
-  );
+  const sourceIcon = readFileSync(new URL("../shared/assets/favicon.svg", import.meta.url));
   const headers = new Map<string, string>();
   let body: Buffer | undefined;
   const response = {

@@ -22,7 +22,7 @@ const SCRIPT_SOURCE = /\ssrc="[^"]+"/;
 const CF_ASYNC_ATTRIBUTE = /\sdata-cfasync(?=[\s=>])/gi;
 const ROCKET_LOADER_OPT_OUT = 'data-cfasync="false"';
 const DEV_FAVICON_PATH = "/favicon.ico";
-const DEV_FAVICON_SOURCE = resolve(REPOSITORY_ROOT, "crates/auction-web-shared/assets/favicon.svg");
+const DEV_FAVICON_SOURCE = resolve(REPOSITORY_ROOT, "web/shared/assets/favicon.svg");
 const CHARSET_META_ANCHOR = '<meta charset="utf-8">';
 const RAW_FTL_SUFFIX = ".ftl?raw";
 

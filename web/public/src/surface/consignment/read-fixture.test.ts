@@ -207,7 +207,7 @@ export function mountConsignment(initialUrl: string, render: () => Element, auth
     ),
   );
 
-  const ftl = Bun.file(`${import.meta.dir}/../../../../../crates/auction-web-public/i18n/en.ftl`);
+  const ftl = Bun.file(`${import.meta.dir}/../../../i18n/en.ftl`);
   const mount = async () => {
     const bundle = buildBundle("en", await ftl.text(), "en", null);
     if (!bundle.ok) throw new Error("测试译文加载失败");

@@ -1,6 +1,6 @@
 // 公开寄售页面共用的读取反馈、装备等级和两种挂单说明。
 
-import "../../../../../crates/auction-web-public/assets/consignment.css";
+import "../../../assets/consignment.css";
 
 import type {
   EquipmentLevel,

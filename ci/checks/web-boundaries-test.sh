@@ -9,9 +9,9 @@ checker=$PWD/web/tooling/check-boundaries.ts
 create_fixture() {
 	local fixture=$1 package
 	mkdir -p "$fixture/web"/{contracts,shared,public,admin}/src
-	mkdir -p "$fixture/crates/auction-web-public"/{assets,i18n}
-	mkdir -p "$fixture/crates/auction-web-admin"/{assets,i18n}
-	mkdir -p "$fixture/crates/auction-web-shared"/{assets,style}
+	mkdir -p "$fixture/web/public"/{assets,i18n}
+	mkdir -p "$fixture/web/admin"/{assets,i18n}
+	mkdir -p "$fixture/web/shared"/{assets,style}
 	cat >"$fixture/web/package.json" <<'JSON'
 {
   "name": "fixture-web",
@@ -109,11 +109,11 @@ import type { Response } from "@auction/contracts/dto/response";
 import { ok } from "@auction/web-shared/result";
 import { helper } from "./helper";
 import { For } from "solid-js";
-import "../../../crates/auction-web-public/assets/public.css";
-import en from "../../../crates/auction-web-public/i18n/en.ftl?raw";
-import ja from "../../../crates/auction-web-public/i18n/ja.ftl?url";
-import "../../../crates/auction-web-shared/style/base.css";
-import icon from "../../../crates/auction-web-shared/assets/favicon.svg?url";
+import "../../public/assets/public.css";
+import en from "../../public/i18n/en.ftl?raw";
+import ja from "../../public/i18n/ja.ftl?url";
+import "../../shared/style/base.css";
+import icon from "../../shared/assets/favicon.svg?url";
 export { helper } from "@auction/web-shared/result";
 const lazy = () => import("@auction/contracts/wire");
 const meta = import.meta.url;
@@ -129,7 +129,7 @@ check_fixture allowed-contracts 0 '' web/contracts/src/allowed.ts <<'TS'
 import { string } from "valibot";
 import { schema } from "@auction/contracts/wire";
 import { local } from "./wire";
-import "../../../crates/auction-web-shared/style/base.css";
+import "../../shared/style/base.css";
 void string; void schema; void local;
 TS
 
@@ -138,7 +138,7 @@ check_fixture allowed-shared 0 '' web/shared/src/allowed.ts <<'TS'
 import type { Response } from "@auction/contracts/dto/response";
 import { local } from "./local";
 import { other } from "./other";
-import icon from "../../../crates/auction-web-shared/assets/favicon.svg?url";
+import icon from "../../shared/assets/favicon.svg?url";
 void Response; void local; void other; void icon;
 TS
 
@@ -147,8 +147,8 @@ check_fixture allowed-admin 0 '' web/admin/src/allowed.ts <<'TS'
 import type { Response } from "@auction/contracts/dto/response";
 import { ok } from "@auction/web-shared/result";
 import { local } from "./local";
-import "../../../crates/auction-web-admin/assets/admin.css";
-import en from "../../../crates/auction-web-admin/i18n/en.ftl?raw";
+import "../../admin/assets/admin.css";
+import en from "../../admin/i18n/en.ftl?raw";
 void Response; void ok; void local; void en;
 TS
 
@@ -192,8 +192,8 @@ check_fixture denied-contracts-to-shared-alias 1 "web/contracts/src/to-shared-al
 import { banned } from "@auction/web-shared/banned";
 TS
 
-check_fixture denied-public-to-backend 1 "web/public/src/to-backend.ts:1: 不允许导入 web/ 之外的源码或资产：../../../crates/auction-web-public/src/backend" web/public/src/to-backend.ts <<'TS'
-import { source } from "../../../crates/auction-web-public/src/backend";
+check_fixture denied-public-to-backend 1 "web/public/src/to-backend.ts:1: 不允许导入 web/ 之外的源码或资产：../../../crates/auction-http/src/backend" web/public/src/to-backend.ts <<'TS'
+import { source } from "../../../crates/auction-http/src/backend";
 TS
 
 check_fixture denied-public-to-admin-dynamic 1 "web/public/src/to-admin-dynamic.ts:1: 跨包导入必须使用登记的导入名，不能使用相对路径：../../admin/src/banned" web/public/src/to-admin-dynamic.ts <<'TS'
@@ -215,12 +215,12 @@ export default function page() {
 import { banned } from "../../admin/src/banned";
 TS
 
-check_fixture denied-raw-backend-source 1 "web/public/src/to-backend-raw.ts:1: 不允许导入 web/ 之外的源码或资产：../../../crates/auction-web-public/src/backend?raw" web/public/src/to-backend-raw.ts <<'TS'
-import { source } from "../../../crates/auction-web-public/src/backend?raw";
+check_fixture denied-raw-backend-source 1 "web/public/src/to-backend-raw.ts:1: 不允许导入 web/ 之外的源码或资产：../../../crates/auction-http/src/backend?raw" web/public/src/to-backend-raw.ts <<'TS'
+import { source } from "../../../crates/auction-http/src/backend?raw";
 TS
 
-check_fixture denied-unqueried-svg 1 "web/public/src/to-unqueried-svg.ts:1: 不允许导入 web/ 之外的源码或资产：../../../crates/auction-web-shared/assets/favicon.svg" web/public/src/to-unqueried-svg.ts <<'TS'
-import icon from "../../../crates/auction-web-shared/assets/favicon.svg";
+check_fixture denied-unqueried-svg 1 "web/public/src/to-unqueried-svg.ts:1: 只允许导入四个包的 src 源码与归属允许的资产：../../shared/assets/favicon.svg" web/public/src/to-unqueried-svg.ts <<'TS'
+import icon from "../../shared/assets/favicon.svg";
 TS
 
 check_fixture denied-unknown-alias 1 "web/public/src/to-unknown-alias.ts:1: 未登记的 @auction 包名：@auction/unknown/banned" web/public/src/to-unknown-alias.ts <<'TS'
@@ -267,12 +267,12 @@ import { banned } from "../../admin/src/banned";
 export { text, pattern, banned };
 TSX
 
-check_fixture denied-public-to-admin-css 1 "web/public/src/to-admin-css.ts:1: 不允许导入 web/ 之外的源码或资产：../../../crates/auction-web-admin/assets/admin.css" web/public/src/to-admin-css.ts <<'TS'
-import "../../../crates/auction-web-admin/assets/admin.css";
+check_fixture denied-public-to-admin-css 1 "web/public/src/to-admin-css.ts:1: 只允许导入四个包的 src 源码与归属允许的资产：../../admin/assets/admin.css" web/public/src/to-admin-css.ts <<'TS'
+import "../../admin/assets/admin.css";
 TS
 
-check_fixture denied-public-to-admin-ftl 1 "web/public/src/to-admin-ftl.ts:1: 不允许导入 web/ 之外的源码或资产：../../../crates/auction-web-admin/i18n/en.ftl?raw" web/public/src/to-admin-ftl.ts <<'TS'
-import en from "../../../crates/auction-web-admin/i18n/en.ftl?raw";
+check_fixture denied-public-to-admin-ftl 1 "web/public/src/to-admin-ftl.ts:1: 只允许导入四个包的 src 源码与归属允许的资产：../../admin/i18n/en.ftl?raw" web/public/src/to-admin-ftl.ts <<'TS'
+import en from "../../admin/i18n/en.ftl?raw";
 TS
 
 check_fixture denied-shared-to-tooling 1 "web/shared/src/to-tooling.ts:1: 不允许导入 web/tooling 的源码：../../tooling/test-runtime" web/shared/src/to-tooling.ts <<'TS'
@@ -346,14 +346,14 @@ check_target_symlink_violation() {
 	local name=$1 fixture status=0 diagnostic
 	fixture=$(mktemp -d); fixtures+=("$fixture")
 	create_fixture "$fixture"
-	printf '%s\n' "/* admin asset */" >"$fixture/crates/auction-web-admin/assets/admin.css"
-	ln -s ../../auction-web-admin/assets "$fixture/crates/auction-web-shared/style/linked"
+	printf '%s\n' "/* admin asset */" >"$fixture/web/admin/assets/admin.css"
+	ln -s ../../admin/assets "$fixture/web/shared/style/linked"
 	cat >"$fixture/web/public/src/target-symlink.ts" <<'TS'
-import "../../../crates/auction-web-shared/style/linked/admin.css";
+import "../../shared/style/linked/admin.css";
 TS
 	diagnostic=$( (cd "$fixture" && bun --no-install "$checker" "$fixture") 2>&1 ) || status=$?
 	printf '%s\t预期 1\t实际 %s\n' "$name" "$status"
-	if [[ $status -ne 1 ]] || ! grep -Fqx -- "web/public/src/target-symlink.ts:1: 目标经过符号链接：../../../crates/auction-web-shared/style/linked/admin.css" <<<"$diagnostic"; then
+	if [[ $status -ne 1 ]] || ! grep -Fqx -- "web/public/src/target-symlink.ts:1: 目标经过符号链接：../../shared/style/linked/admin.css" <<<"$diagnostic"; then
 		printf '%s\n' "Web 包边界检查回归失败：$name 没有报告目标符号链接。" "$diagnostic" >&2
 		test_failed=1
 	fi

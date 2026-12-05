@@ -1,6 +1,6 @@
 # Public 前端设计约定
 
-[docs/README.md](../../docs/README.md) · [crates/auction-web-public/README.md](README.md) · [crates/auction-web-shared/README.md](../auction-web-shared/README.md) · [crates/auction-web-admin/DESIGN.md](../auction-web-admin/DESIGN.md)
+[docs/README.md](../../docs/README.md) · [web/README.md](../README.md) · [web/admin/DESIGN.md](../admin/DESIGN.md)
 
 本页记录公开站点的界面与交互约定。Public 面向浏览者、竞买人与查看结果的卖家：首要任务是找到装备、看懂价格与截止时间、明确确认出价，并在网络恢复后重新取得权威状态。它不提供任何管理入口（凭据、Worker、审计、配置）。
 
@@ -8,21 +8,21 @@
 
 | 位置 | 拥有 |
 | --- | --- |
-| `crates/auction-web-public/src/surface/` | 页面、交互与命令宿主 |
-| `crates/auction-web-public/src/api/` | 同源 HTTP、响应解码、实时连接与会话 |
-| `crates/auction-web-public/assets/public.css` | 设备无关的组件样式（`@layer surface`） |
-| `crates/auction-web-public/assets/desktop.css` | 桌面紧凑密度（`@layer desktop`，`width > 64rem`） |
-| `crates/auction-web-public/assets/mobile.css` | 手机与触控布局（`@layer mobile`） |
-| `crates/auction-web-public/assets/consignment.css` | 寄售目录、筛选与详情样式（仅 Solid 版寄售路由按需导入，Rust 版不引用；当前位于 `@layer` 之外，含内置触控断点规则） |
-| `crates/auction-web-public/assets/consignment-account.css` | 寄售个人挂单与登记表单样式（仅 Solid 版账户寄售页按需导入，Rust 版不引用；当前位于 `@layer` 之外） |
-| `crates/auction-web-public/i18n/` | 五种语言文案 |
-| `auction-web-shared` | 设计 token、reset、通用组件与浏览器机制 |
+| `web/public/src/surface/` | 页面、交互与命令宿主 |
+| `web/public/src/api/` | 同源 HTTP、响应解码、实时连接与会话 |
+| `web/public/assets/public.css` | 设备无关的组件样式（`@layer surface`） |
+| `web/public/assets/desktop.css` | 桌面紧凑密度（`@layer desktop`，`width > 64rem`） |
+| `web/public/assets/mobile.css` | 手机与触控布局（`@layer mobile`） |
+| `web/public/assets/consignment.css` | 寄售目录、筛选与详情样式（仅 Solid 版寄售路由按需导入，Rust 版不引用；当前位于 `@layer` 之外，含内置触控断点规则） |
+| `web/public/assets/consignment-account.css` | 寄售个人挂单与登记表单样式（仅 Solid 版账户寄售页按需导入，Rust 版不引用；当前位于 `@layer` 之外） |
+| `web/public/i18n/` | 五种语言文案 |
+| `web/shared` | 设计 token、reset、通用组件与浏览器机制 |
 
 Public 不导入 Admin 的页面、样式或 `admin-*` 选择器；共享层只提供通用机制，业务字段、列宽、竞价状态与文案留在本端。
 
 ## 视觉基底
 
-- 默认深色、紧凑、以数据为主；颜色、字体栈、字号、间距、圆角、层级与触控尺寸全部引用共享[crates/auction-web-shared/style/base.css](../auction-web-shared/style/base.css)的 token，不使用 webfont。
+- 默认深色、紧凑、以数据为主；颜色、字体栈、字号、间距、圆角、层级与触控尺寸全部引用共享[web/shared/style/base.css](../shared/style/base.css)的 token，不使用 webfont。
 - 主要 token：背景 `--color-bg #0b1017`、容器 `--color-surface #111822`、抬升层 `--color-surface-raised #17202d`、文字 `#e6edf5`、次要文字 `#8c99ad`、品牌强调（冷蓝）`--color-accent #6ea8fe`（浅色 `#245be8`）、进行中 `--color-live #3fb96f`、危险 `--color-danger #e66262`、链接 `#6ea8fe`。
 - 页头可切换浅色主题（`:root[data-theme="light"]` 只改写 token，布局与密度不变），偏好保存于 `hv.theme`；支持 `scrollbar-gutter: stable` 的浏览器预留纵向滚动条槽位，消除模态弹窗与抽屉切换时的横向位移。启动页因 CSP 不能运行内联脚本，冷启动静态骨架先按默认深色展示，应用就绪后再应用主题。
 - 启动错误横幅在语言就绪前使用入口的英文提示。语言就绪或切换成功时同步译文，加载失败时沿用已生效语言。
@@ -42,7 +42,7 @@ Public 不导入 Admin 的页面、样式或 `admin-*` 选择器；共享层只�
 | `screen and (min-width: 80rem)` | 账户页出价与代理列表并排（2:3） |
 | `print` | 隐藏导航与交互控件，保留规则、黑名单与补偿等内容 |
 
-断点切换只由 CSS 完成。桌面侧栏导航由[crates/auction-web-public/src/surface/presentation/console.rs](src/surface/presentation/console.rs)提供；[crates/auction-web-public/src/surface/presentation/desktop.rs](src/surface/presentation/desktop.rs)与[crates/auction-web-public/src/surface/presentation/mobile.rs](src/surface/presentation/mobile.rs)提供两端各自的筛选控件（用 CSS 隐藏非当前设备的那一份），`mobile.rs` 另含手机导航与账户章节入口；业务表格、表单草稿、会话与世界选择、数据读取与命令宿主只有一份，调整窗口不会重新挂载、重新请求或丢失已确认/进行中/结果未知的命令。
+断点切换只由 CSS 完成。桌面侧栏导航由[web/public/src/surface/presentation/console.tsx](src/surface/presentation/console.tsx)提供；[web/public/src/surface/presentation/desktop.tsx](src/surface/presentation/desktop.tsx)与[web/public/src/surface/presentation/mobile.tsx](src/surface/presentation/mobile.tsx)提供两端各自的筛选控件（用 CSS 隐藏非当前设备的那一份），`mobile.tsx` 另含手机导航与账户章节入口；业务表格、表单草稿、会话与世界选择、数据读取与命令宿主只有一份，调整窗口不会重新挂载、重新请求或丢失已确认/进行中/结果未知的命令。
 
 ## 外壳
 

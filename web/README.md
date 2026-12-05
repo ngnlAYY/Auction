@@ -1,6 +1,6 @@
 # web
 
-[docs/README.md](../docs/README.md) · [crates/auction-web-shared/README.md](../crates/auction-web-shared/README.md) · [crates/auction-web-public/DESIGN.md](../crates/auction-web-public/DESIGN.md) · [crates/auction-web-admin/DESIGN.md](../crates/auction-web-admin/DESIGN.md)
+[docs/README.md](../docs/README.md) · [web/public/DESIGN.md](public/DESIGN.md) · [web/admin/DESIGN.md](admin/DESIGN.md)
 
 Public 与 Admin 两个浏览器应用的 TypeScript 源码、构建配置与编码规则。两个应用都是纯客户端渲染的单页应用，用 SolidJS 2.0 编写，由 Vite 打包；两端的产物都经后端各自的 `web-solid` 内嵌分发。
 
@@ -40,7 +40,7 @@ Public 与 Admin 两个浏览器应用的 TypeScript 源码、构建配置与编
 
 包边界由 `web/tooling/check-boundaries.ts` 用 TypeScript 编译器解析语法树检查，规则见上文目录表：`contracts` 不导入其他三个包，`shared` 只可导入 `contracts` 与自身，`public`/`admin` 互不导入且只能再导入 `contracts` 与 `shared`，四个包都不导入 `web/tooling/**`、`web/` 里四个包之外的源码，以及仓库里 `web/` 之外的源码。说明符只接受闭集：相对路径（`./`、`../` 开头，或表示目录入口的 `.`、`..`）（含反斜杠的路径违规）、[web/tooling/boundary-rules.ts](tooling/boundary-rules.ts)中登记的 `@auction/contracts/*` 与 `@auction/web-shared/*` 两个别名、`web/package.json` 的 `dependencies`/`devDependencies` 中登记的第三方包（含子路径），以及测试文件里的 `node:`/`bun:` 内置模块。跨包只能用登记的别名，相对路径跨包同样违规；别名只允许登记在 `web/tsconfig.base.json`，其他 tsconfig 出现 `paths`（包括空对象）或基配置的别名表与检查器不一致时，检查器以退出码 2 失败；`web/package.json` 的 `imports` 只用于核对。
 
-资产按归属放行：`crates/auction-web-shared/{assets,style}` 四个包都可引用，`crates/auction-web-public/{assets,i18n}` 只给 `public`，`crates/auction-web-admin/{assets,i18n}` 只给 `admin`。普通 `.css` 可直接引用，其他资产须带 `?raw` 或 `?url`；查询参数不改变目标路径的归属。受检源码目录不允许符号链接；允许目标在磁盘上存在时，其真实路径必须等于规范化后的词法路径，经过符号链接即违规。动态 `import()` 只接受字符串字面量或无插值模板字面量，带插值或非字面量参数报错；只有[web/tooling/boundary-rules.ts](tooling/boundary-rules.ts)的 `VIRTUAL_MODULE_TEST_FILES` 点名的测试夹具里的非字面量 `import()` 例外（`${NAMESPACE}:…` 虚拟模块；新增同类夹具要加进这张清单），其他文件与所有非字面量 `require()` 都报错；括号包裹的 `require` 仍按 `require` 识别。检查器退出码 1 表示发现越界，2 表示工具、配置、读取或解析失败；纯规则测试用 `bun test tooling/check-boundaries.test.ts`（在 `web/` 下），回归用例用仓库根的 `bash ci/checks/web-boundaries-test.sh` 运行。
+资产按归属放行：`web/shared/{assets,style}` 四个包都可引用，`web/public/{assets,i18n}` 只给 `public`，`web/admin/{assets,i18n}` 只给 `admin`。普通 `.css` 可直接引用，其他资产须带 `?raw` 或 `?url`；查询参数不改变目标路径的归属。受检源码目录不允许符号链接；允许目标在磁盘上存在时，其真实路径必须等于规范化后的词法路径，经过符号链接即违规。动态 `import()` 只接受字符串字面量或无插值模板字面量，带插值或非字面量参数报错；只有[web/tooling/boundary-rules.ts](tooling/boundary-rules.ts)的 `VIRTUAL_MODULE_TEST_FILES` 点名的测试夹具里的非字面量 `import()` 例外（`${NAMESPACE}:…` 虚拟模块；新增同类夹具要加进这张清单），其他文件与所有非字面量 `require()` 都报错；括号包裹的 `require` 仍按 `require` 识别。检查器退出码 1 表示发现越界，2 表示工具、配置、读取或解析失败；纯规则测试用 `bun test tooling/check-boundaries.test.ts`（在 `web/` 下），回归用例用仓库根的 `bash ci/checks/web-boundaries-test.sh` 运行。
 
 除 `test` 外，脚本用 bun 直接执行 `node_modules/.bin/` 下的 `tsc`、`biome` 与 `vite`；本地工具缺失时立即以“找不到模块”失败，不经 `bun x` 临时解析或下载，也不额外要求 Node。`bunfig.toml` 的 `install.auto = "disable"` 关闭自动安装，工具或其传递依赖缺失时都不会联网补装。
 
@@ -52,9 +52,9 @@ Public 与 Admin 两个浏览器应用的 TypeScript 源码、构建配置与编
 
 两套实现长期并存：默认 `AUCTION_WEB_STACK=dioxus` 使用 `web-embed`，选择 `solid` 时 Public 与 Admin 分别使用各自的 `web-solid`。Solid 候选 Actions artifact 名称带 `-solid`，候选包不可部署；发布构建的体积预算与 Solid 键见[ci/README.md#web-payload-体积预算](../ci/README.md#web-payload-体积预算)。共享样式与译文的变化会同时影响两套实现，改完两边都要核对。
 
-生产构建校验最终 HTML 恰有一个模块入口脚本，且 `data-cfasync="false"` 位于 `src` 之前。Public 与 Admin 的入口都必须以 `?url` 引入[共享 SVG](../crates/auction-web-shared/assets/favicon.svg)，产物因此各有一个唯一的 `assets/favicon-<指纹>.svg`；入口 HTML 的图标链接固定为 `/favicon.ico`，生产由后端映射到该文件，开发服务器则由仅对 `serve` 生效的插件提供同样的映射。发布校验要求入口恰好有一个该图标链接、`assets/` 恰好有一个带指纹的 `favicon-*.svg`，两者缺一即失败。
+生产构建校验最终 HTML 恰有一个模块入口脚本，且 `data-cfasync="false"` 位于 `src` 之前。Public 与 Admin 的入口都必须以 `?url` 引入[共享 SVG](shared/assets/favicon.svg)，产物因此各有一个唯一的 `assets/favicon-<指纹>.svg`；入口 HTML 的图标链接固定为 `/favicon.ico`，生产由后端映射到该文件，开发服务器则由仅对 `serve` 生效的插件提供同样的映射。发布校验要求入口恰好有一个该图标链接、`assets/` 恰好有一个带指纹的 `favicon-*.svg`，两者缺一即失败。
 
-Public 与 Admin 都按路由分块，并在 `rolldownOptions.output.codeSplitting` 中配置 `minSize: 4096`（收敛小于 `4 KiB` 的微型共享块）及 `locale-default`（`.ftl?raw`）、`vendor`（`solid-js`、`@solidjs`、`valibot`、`@fluent`）命名分组。Admin 的认证外壳、登录页、未决命令宿主、导航和仪表盘随入口交付，登录成功后可直接读取仪表盘数据，且入口 `web/admin/src/main.ts` 静态导入 `crates/auction-web-admin/assets/consignment.css`；Public 入口不静态导入寄售样式，而由寄售路由页面分块按需导入 `crates/auction-web-public/assets/consignment.css` 与 `consignment-account.css`。入口 HTML 的 `modulepreload` 只声明入口模块的静态依赖。页面分块（含首次设置页 `/setup`）及其按需依赖在进入对应路由时获取。
+Public 与 Admin 都按路由分块，并在 `rolldownOptions.output.codeSplitting` 中配置 `minSize: 4096`（收敛小于 `4 KiB` 的微型共享块）及 `locale-default`（`.ftl?raw`）、`vendor`（`solid-js`、`@solidjs`、`valibot`、`@fluent`）命名分组。Admin 的认证外壳、登录页、未决命令宿主、导航和仪表盘随入口交付，登录成功后可直接读取仪表盘数据，且入口 `web/admin/src/main.ts` 静态导入 `web/admin/assets/consignment.css`；Public 入口不静态导入寄售样式，而由寄售路由页面分块按需导入 `web/public/assets/consignment.css` 与 `consignment-account.css`。入口 HTML 的 `modulepreload` 只声明入口模块的静态依赖。页面分块（含首次设置页 `/setup`）及其按需依赖在进入对应路由时获取。
 
 ## 文件与命名
 
@@ -229,10 +229,10 @@ Admin 的 Solid 与 Rust 测试共用[写回执裁定样本](../crates/auction-c
 
 ## 样式与译文
 
-- 样式文件与类名沿用现有定义：共享设计变量与控制台外壳在 `auction-web-shared` 的 `style/`，各应用的规则在各自的 `assets/`。装配顺序固定为 base → surface → desktop → mobile → console。
+- 样式文件与类名沿用现有定义：共享设计变量与控制台外壳在 `web/shared/style/`，各应用的规则在各自的 `assets/`。装配顺序固定为 base → surface → desktop → mobile → console。
 - 类名用小写连字符与 BEM，并带 `public-` 或 `admin-` 前缀；颜色、字号、间距只用共享变量。
 - 浏览器支持口径与 Rust 版相同，见[AGENTS.md#web](../AGENTS.md#web)：较新的特性先做特性检测并保留退路，不引入 polyfill。
-- Solid 版专属的样式放在各应用的 `src/styles/`，在入口里排在共用样式之后导入，规则写在 `@layer` 之外（因此优先于共用样式），只用共享变量；其中 Public 寄售路由样式（`consignment.css`、`consignment-account.css`）只在寄售懒加载分块按需导入，Admin 入口 `web/admin/src/main.ts` 静态导入 `crates/auction-web-admin/assets/consignment.css`。新增这类差异时在下表登记，并在文件头或改动处写明与 Rust 版的差别。目前与 Rust 版有意不同的地方：
+- Solid 版专属的样式放在各应用的 `src/styles/`，在入口里排在共用样式之后导入，规则写在 `@layer` 之外（因此优先于共用样式），只用共享变量；其中 Public 寄售路由样式（`consignment.css`、`consignment-account.css`）只在寄售懒加载分块按需导入，Admin 入口 `web/admin/src/main.ts` 静态导入 `web/admin/assets/consignment.css`。新增这类差异时在下表登记，并在文件头或改动处写明与 Rust 版的差别。目前与 Rust 版有意不同的地方：
 
   | 位置 | 差别 |
   | --- | --- |
@@ -270,7 +270,7 @@ Admin 的 Solid 与 Rust 测试共用[写回执裁定样本](../crates/auction-c
 
 ## Public 竞价命令恢复
 
-直接出价、创建代理和降低代理上限沿用[Rust Public 的竞价命令规则](../crates/auction-web-public/DESIGN.md#竞价代理与标记)。表单只持有未发送的确认草稿。外壳按权威会话确认的用户在内存中持有已发送的请求、冻结目标和回执，同一拍品同时最多有一条未结记录。切换路由或进入登录页不取消请求。同一账号复核期间暂停重试，确认退出或换号时销毁原记录与在途任务。
+直接出价、创建代理和降低代理上限沿用[Public 的竞价命令规则](public/DESIGN.md#竞价代理与标记)。表单只持有未发送的确认草稿。外壳按权威会话确认的用户在内存中持有已发送的请求、冻结目标和回执，同一拍品同时最多有一条未结记录。切换路由或进入登录页不取消请求。同一账号复核期间暂停重试，确认退出或换号时销毁原记录与在途任务。
 
 外壳提示区和拍品弹窗只能原样重试未知命令，或由玩家二次确认后放弃本地记录。刷新或关闭标签页会清除记录。“查看拍品”按冻结的世界及场次定位。命令答复触发权威重读，价格、领先关系和代理状态均由读取投影更新。
 

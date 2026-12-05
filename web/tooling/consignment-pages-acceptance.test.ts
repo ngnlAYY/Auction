@@ -189,8 +189,8 @@ const SURFACES: Readonly<
     }
   >
 > = {
-  public: { routes: PUBLIC_ROUTES, pages: PUBLIC_PAGES, i18n: "crates/auction-web-public/i18n" },
-  admin: { routes: ADMIN_ROUTES, pages: ADMIN_PAGES, i18n: "crates/auction-web-admin/i18n" },
+  public: { routes: PUBLIC_ROUTES, pages: PUBLIC_PAGES, i18n: "web/public/i18n" },
+  admin: { routes: ADMIN_ROUTES, pages: ADMIN_PAGES, i18n: "web/admin/i18n" },
 };
 
 test.each(PAGES.map((page) => [page.label, page] as const))(

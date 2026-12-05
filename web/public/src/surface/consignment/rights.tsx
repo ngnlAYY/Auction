@@ -5,8 +5,8 @@
 // 的 hv_right Cookie 里，脚本接触不到；会话失效（401）一律回到验权，不保留任何会话态。
 // 写命令结果未知时只许原样重放同一命令（不变量 1、6）。
 
-import "../../../../../crates/auction-web-public/assets/consignment.css";
-import "../../../../../crates/auction-web-public/assets/consignment-account.css";
+import "../../../assets/consignment.css";
+import "../../../assets/consignment-account.css";
 
 import { CommandUuidV4Schema } from "@auction/contracts/dto/public/consignment/command";
 import { ListingWorldSchema } from "@auction/contracts/dto/public/consignment/listing-options";

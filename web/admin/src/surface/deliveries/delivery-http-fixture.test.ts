@@ -23,10 +23,7 @@ const CONTRACT_FIXTURES = new URL(
   "../../../../../crates/auction-contracts/tests/fixtures/admin/",
   import.meta.url,
 );
-const DELIVERY_FIXTURES = new URL(
-  "../../../../../crates/auction-web-admin/src/api/delivery/",
-  import.meta.url,
-);
+const DELIVERY_FIXTURES = new URL("../../api/delivery/", import.meta.url);
 
 /** 真实投递详情样本的身份。 */
 export const DELIVERY_ID = "0f8fad5b-d9cb-469f-a165-70867728950e";

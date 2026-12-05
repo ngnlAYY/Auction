@@ -578,13 +578,13 @@ mod tests {
             (
                 input,
                 include_str!(
-                    "../../../../auction-web-admin/src/api/delivery/blocked_registration_reply.json"
+                    "../../../../../web/admin/src/api/delivery/blocked_registration_reply.json"
                 ),
             ),
             (
                 before_fence,
                 include_str!(
-                    "../../../../auction-web-admin/src/api/delivery/blocked_registration_reply_before_fence.json"
+                    "../../../../../web/admin/src/api/delivery/blocked_registration_reply_before_fence.json"
                 ),
             ),
         ] {
@@ -968,7 +968,7 @@ mod tests {
             map_availability(Some(DeliveryAdminGuardBlocker::CommandSnapshotUnreadable)),
         ];
         let fixture: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../auction-web-admin/src/api/delivery/disposition_action_blockers.json"
+            "../../../../../web/admin/src/api/delivery/disposition_action_blockers.json"
         ))
         .expect("浏览器回归样本");
         assert_eq!(serde_json::to_value(response).expect("序列化阻断原因"), fixture);

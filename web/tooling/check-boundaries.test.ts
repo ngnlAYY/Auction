@@ -133,20 +133,13 @@ describe("包方向与目标归属", () => {
   });
 
   test("资产按归属放行", () => {
-    expect(decide("../../../crates/auction-web-shared/style/base.css").kind).toBe("ok");
-    expect(decide("../../../crates/auction-web-public/i18n/en.ftl?raw").kind).toBe("ok");
-    expect(
-      decide("../../../crates/auction-web-admin/assets/admin.css", "web/admin/src/a.ts").kind,
-    ).toBe("ok");
-    expect(expectViolation("../../../crates/auction-web-admin/assets/admin.css")).toContain(
-      "web/ 之外",
-    );
-    expect(expectViolation("../../../crates/auction-web-admin/i18n/en.ftl?raw")).toContain(
-      "web/ 之外",
-    );
-    expect(expectViolation("../../../crates/auction-web-shared/assets/favicon.svg")).toContain(
-      "web/ 之外",
-    );
+    expect(decide("../../shared/style/base.css").kind).toBe("ok");
+    expect(decide("../../public/i18n/en.ftl?raw").kind).toBe("ok");
+    expect(decide("../../admin/assets/admin.css", "web/admin/src/a.ts").kind).toBe("ok");
+    expect(expectViolation("../../admin/assets/admin.css")).toContain("归属允许的资产");
+    expect(expectViolation("../../admin/i18n/en.ftl?raw")).toContain("归属允许的资产");
+    expect(expectViolation("../../shared/assets/favicon.svg")).toContain("归属允许的资产");
+    expect(expectViolation("../../../crates/auction-http/assets/a.css")).toContain("web/ 之外");
   });
 
   test("在配置中登记的依赖子路径仍受包方向约束，第三方路径放行", () => {
@@ -159,7 +152,7 @@ describe("包方向与目标归属", () => {
       expectViolation("@auction/contracts/../../../web/public/src/main", "web/contracts/src/a.ts"),
     ).toContain("未登记的 @auction 包名");
     expect(
-      expectViolation("@auction/contracts/../../../../crates/auction-web-public/src/main"),
+      expectViolation("@auction/contracts/../../../../crates/auction-http/src/main"),
     ).toContain("未登记的 @auction 包名");
   });
 

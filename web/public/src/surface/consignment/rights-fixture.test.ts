@@ -116,9 +116,7 @@ export async function mountPage(
   user: typeof ALICE | null = ALICE,
   storage = sessionMemory(),
 ) {
-  const ftl = await Bun.file(
-    `${import.meta.dir}/../../../../../crates/auction-web-public/i18n/en.ftl`,
-  ).text();
+  const ftl = await Bun.file(`${import.meta.dir}/../../../i18n/en.ftl`).text();
   const bundle = buildBundle("en", ftl, "en", null);
   if (!bundle.ok) throw new Error("权利页夹具加载译文失败");
   const installed = installFakeWindow(initialUrl);

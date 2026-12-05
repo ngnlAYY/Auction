@@ -10,7 +10,7 @@ import {
 } from "@auction/web-shared/ui/i18n/session";
 import type { FluentBundle } from "@fluent/bundle";
 
-const I18N_ROOT = new URL("../../../../crates/auction-web-admin/i18n/", import.meta.url);
+const I18N_ROOT = new URL("../../i18n/", import.meta.url);
 const translations = await import("@auction/web-shared/ui/i18n/session");
 const translationLayers: { readonly translate: typeof t }[] = [];
 let translationSpy: Mock<typeof t> | null = null;
