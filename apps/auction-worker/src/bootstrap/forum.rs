@@ -45,11 +45,7 @@ pub(super) async fn configure_forum(
     let mut runtime_ownership = None;
     let credential_keyring = build_keyring(
         auction_config::DataKeyDomain::Credential,
-        config.data_key_current(auction_config::DataKeyDomain::Credential),
-        config
-            .data_key_previous(auction_config::DataKeyDomain::Credential)
-            .iter()
-            .map(|key| (key.id(), key.material())),
+        config.data_key_inputs(auction_config::DataKeyDomain::Credential),
     )
     .map_err(|error| anyhow::Error::msg(error.to_string()))?;
     let credentials = if let Some(keyring) = credential_keyring {
@@ -141,11 +137,7 @@ pub(super) async fn configure_forum(
         Arc::new(ForumThreadRenderer::with_colors(forum_config.equipment_colors.clone()));
     let equipment_keyring = build_keyring(
         auction_config::DataKeyDomain::Equipment,
-        config.data_key_current(auction_config::DataKeyDomain::Equipment),
-        config
-            .data_key_previous(auction_config::DataKeyDomain::Equipment)
-            .iter()
-            .map(|key| (key.id(), key.material())),
+        config.data_key_inputs(auction_config::DataKeyDomain::Equipment),
     )
     .map_err(|_| anyhow::anyhow!("论坛使用的 equipment 数据密钥无效"))?
     .context("已启用论坛，但 equipment 数据密钥不完整")?;

@@ -48,10 +48,6 @@ async fn with_config_store<T>(
 /// 按 Worker 配置装配单个数据密钥域的密钥环：未配置当前密钥时为 None；密钥格式错误直接
 /// 失败，错误只含固定分类，不回显密钥材料。
 fn keyring(config: &AppConfig, domain: DataKeyDomain) -> anyhow::Result<Option<Arc<Keyring>>> {
-    build_keyring(
-        domain,
-        config.data_key_current(domain),
-        config.data_key_previous(domain).iter().map(|key| (key.id(), key.material())),
-    )
-    .map_err(|error| anyhow::anyhow!("{} 域密钥环无效：{error}", domain.as_str()))
+    build_keyring(domain, config.data_key_inputs(domain))
+        .map_err(|error| anyhow::anyhow!("{} 域密钥环无效：{error}", domain.as_str()))
 }

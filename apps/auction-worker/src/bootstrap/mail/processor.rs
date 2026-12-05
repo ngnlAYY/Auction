@@ -45,11 +45,7 @@ pub(super) fn build_processor_and_delivery(
     let postgres_store = store.as_ref();
     let equipment_keyring = build_keyring(
         auction_config::DataKeyDomain::Equipment,
-        config.data_key_current(auction_config::DataKeyDomain::Equipment),
-        config
-            .data_key_previous(auction_config::DataKeyDomain::Equipment)
-            .iter()
-            .map(|key| (key.id(), key.material())),
+        config.data_key_inputs(auction_config::DataKeyDomain::Equipment),
     )
     .map_err(|error| anyhow::Error::msg(error.to_string()))?
     .context("MoogleMail 业务处理需要 equipment_data_key")?;
@@ -79,11 +75,7 @@ pub(super) fn build_processor_and_delivery(
     let deliveries = Arc::clone(store);
     let user_login_keyring = build_keyring(
         auction_config::DataKeyDomain::UserLogin,
-        config.data_key_current(auction_config::DataKeyDomain::UserLogin),
-        config
-            .data_key_previous(auction_config::DataKeyDomain::UserLogin)
-            .iter()
-            .map(|key| (key.id(), key.material())),
+        config.data_key_inputs(auction_config::DataKeyDomain::UserLogin),
     )
     .map_err(|error| anyhow::Error::msg(error.to_string()))?
     .context("MoogleMail 业务处理需要 user_login_data_key")?;

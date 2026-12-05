@@ -12,7 +12,7 @@ TOML 配置的加载、合并与校验：角色文件、公共文件、敏感文
 | `AppConfig::load_from_path(role, path)` | 从显式路径加载（`auction-server`、`auction-cli` 使用） |
 | `BackupConfig`、`BackupOffsiteConfig`、`AppConfig::validate_backup()` | CLI 专用本地策略、age 公钥/R2 目的地及成对敏感凭据和 HTTPS 打卡地址校验；不改变常驻角色的运行行为 |
 | `AppConfig` 字段 | 已合并、已校验的非敏感配置：listener、metrics、tracing、realtime、auction、worker、http_security、session、路径、`web`（`WebConfig`）、`admin_runtime`、装备规则与 `bot_players` 投影 |
-| `AppConfig` getter | 敏感值只经显式 getter 暴露：`database_url()`、`admin_actor()/admin_secret()`、四组数据密钥与 `data_key_current(domain)`/`data_key_previous(domain)`、Cookie、`tracing_headers()`；`Debug` 输出已脱敏 |
+| `AppConfig` getter | 敏感值只经显式 getter 暴露：`database_url()`、`admin_actor()/admin_secret()`、四组数据密钥与 `data_key_current(domain)`/`data_key_previous(domain)` 及其组合 `data_key_inputs(domain)`、Cookie、`tracing_headers()`；`Debug` 输出已脱敏 |
 | `AppConfig::consignment`、`ConsignmentConfig` | 三角色共用的已校验寄售配置，含 `reservation_ttl_hours`、`isekai_preclose_days` 等字段；关闭时仍校验，字段与范围见[ops/config/README.md#寄售服务](../../ops/config/README.md#寄售服务) |
 | `WebConfig`、`WEB_STACK_RECEIPT_FILE`、`process_consignment_activation`、`WebStackBinary`、`WebStackFacts`、`validate_web_stack`、`consignment_activation`、`CONSIGNMENT_COMPLETE` | 解析 `[web].mount_root` 与 `RECEIPT.v1` 路径；由装配根与 CLI 传入本进程构建号（`auction-observability`）与编译期事实，按页面栈回执与二进制摘要统一裁决寄售开启与否 |
 | `backup_heartbeat_success_url()/backup_heartbeat_failure_url()` | 只供 CLI 交给备份传输适配器的可选地址；省略或空字符串均表示未配置，不可写入日志或回执 |

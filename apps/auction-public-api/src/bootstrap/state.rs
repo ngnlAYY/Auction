@@ -141,26 +141,12 @@ impl Drop for RealtimeRelayTaskHealthGuard {
 }
 
 fn equipment_keyring(config: &AppConfig) -> anyhow::Result<Option<Arc<Keyring>>> {
-    build_keyring(
-        DataKeyDomain::Equipment,
-        config.data_key_current(DataKeyDomain::Equipment),
-        config
-            .data_key_previous(DataKeyDomain::Equipment)
-            .iter()
-            .map(|key| (key.id(), key.material())),
-    )
-    .context("Public 装备数据密钥配置无效")
+    build_keyring(DataKeyDomain::Equipment, config.data_key_inputs(DataKeyDomain::Equipment))
+        .context("Public 装备数据密钥配置无效")
 }
 
 fn credential_keyring(config: &AppConfig) -> Result<Option<Arc<Keyring>>, KeyringError> {
-    build_keyring(
-        DataKeyDomain::Credential,
-        config.data_key_current(DataKeyDomain::Credential),
-        config
-            .data_key_previous(DataKeyDomain::Credential)
-            .iter()
-            .map(|key| (key.id(), key.material())),
-    )
+    build_keyring(DataKeyDomain::Credential, config.data_key_inputs(DataKeyDomain::Credential))
 }
 
 /// 每次启动只解析一次凭据域密钥环，结果同时交给预约码加密与 v2 受限权利装配。
@@ -812,8 +798,7 @@ mod tests {
     fn fixture_equipment_keyring() -> Arc<Keyring> {
         build_keyring(
             DataKeyDomain::Equipment,
-            Some(("fixture-equipment", "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")),
-            [],
+            (Some(("fixture-equipment", "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")), []),
         )
         .unwrap()
         .unwrap()
@@ -1109,8 +1094,8 @@ mod tests {
     fn consignment_seals_with_current_key_and_checks_previous_replay_key() {
         let old = ("fixture-previous", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
         let new = ("fixture-current", "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=");
-        let old_ring = build_keyring(DataKeyDomain::Equipment, Some(old), []).unwrap().unwrap();
-        let new_ring = build_keyring(DataKeyDomain::Equipment, Some(new), [old]).unwrap();
+        let old_ring = build_keyring(DataKeyDomain::Equipment, (Some(old), [])).unwrap().unwrap();
+        let new_ring = build_keyring(DataKeyDomain::Equipment, (Some(new), [old])).unwrap();
         let credentials = ConsignmentCredentials::from_keyring(new_ring).unwrap();
         let reference = HentaiVerseListingUrlValidator
             .validate("https://hentaiverse.org/equip/42/0000000000")

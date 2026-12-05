@@ -150,13 +150,9 @@ pub(super) async fn configure_state(
     };
     let equipment_keyring = build_keyring(
         auction_config::DataKeyDomain::Equipment,
-        config.data_key_current(auction_config::DataKeyDomain::Equipment),
-        config
-            .data_key_previous(auction_config::DataKeyDomain::Equipment)
-            .iter()
-            .map(|key| (key.id(), key.material())),
+        config.data_key_inputs(auction_config::DataKeyDomain::Equipment),
     )
-    .map_err(|error| anyhow::Error::msg(error.to_string()))?;
+    .context("Admin equipment 域数据密钥配置无效")?;
     let admin_intake = match equipment_keyring {
         Some(keyring) => {
             // URL 来源经 Worker control 执行；Admin 不持有 Cookie、HTTP 客户端或第二套
@@ -196,13 +192,9 @@ pub(super) async fn configure_state(
     let admin_renames: Arc<dyn AdminRenameReader> = store.clone();
     let user_login_keyring = build_keyring(
         auction_config::DataKeyDomain::UserLogin,
-        config.data_key_current(auction_config::DataKeyDomain::UserLogin),
-        config
-            .data_key_previous(auction_config::DataKeyDomain::UserLogin)
-            .iter()
-            .map(|key| (key.id(), key.material())),
+        config.data_key_inputs(auction_config::DataKeyDomain::UserLogin),
     )
-    .map_err(|error| anyhow::Error::msg(error.to_string()))?;
+    .context("Admin user_login 域数据密钥配置无效")?;
     let admin_users: Option<Arc<dyn AdminUserPort>> = match user_login_keyring {
         Some(keyring) => {
             let issuer = Arc::new(MoogleMailLoginKeyIssuer::new(Arc::clone(keyring.current())));
@@ -215,13 +207,9 @@ pub(super) async fn configure_state(
     let mut credential_check: Option<Arc<dyn AdminCredentialCheckPort>> = None;
     let credential_keyring = build_keyring(
         auction_config::DataKeyDomain::Credential,
-        config.data_key_current(auction_config::DataKeyDomain::Credential),
-        config
-            .data_key_previous(auction_config::DataKeyDomain::Credential)
-            .iter()
-            .map(|key| (key.id(), key.material())),
+        config.data_key_inputs(auction_config::DataKeyDomain::Credential),
     )
-    .map_err(|error| anyhow::Error::msg(error.to_string()))?;
+    .context("Admin credential 域数据密钥配置无效")?;
     // 不变量 7：与 Admin 凭据服务复用同一份密钥环；激活后缺失即拒绝启动，未激活时忽略密钥环，
     // 不回显密钥材料。
     let deposit_crypto = consignment_reservation_crypto(

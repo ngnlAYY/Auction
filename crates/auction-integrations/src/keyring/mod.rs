@@ -129,11 +129,11 @@ fn map_key_error(error: EquipmentKeySealerError) -> KeyringError {
     }
 }
 
-/// 由配置投影装配单一域的密钥环；未配置当前密钥时返回 `None`。
+/// 由配置投影的输入对（当前密钥，保留解密的旧密钥）装配单一域的密钥环；未配置当前密钥时返回
+/// `None`。
 pub fn build_keyring<'a>(
     domain: DataKeyDomain,
-    current: Option<(&str, &str)>,
-    previous: impl IntoIterator<Item = (&'a str, &'a str)>,
+    (current, previous): (Option<(&str, &str)>, impl IntoIterator<Item = (&'a str, &'a str)>),
 ) -> Result<Option<Arc<Keyring>>, KeyringError> {
     let Some(current) = current else {
         return Ok(None);

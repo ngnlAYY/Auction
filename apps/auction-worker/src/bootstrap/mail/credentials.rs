@@ -20,11 +20,7 @@ use auction_storage::DatabaseStore;
 fn credential_keyring(config: &AppConfig) -> anyhow::Result<Option<Arc<Keyring>>> {
     build_keyring(
         auction_config::DataKeyDomain::Credential,
-        config.data_key_current(auction_config::DataKeyDomain::Credential),
-        config
-            .data_key_previous(auction_config::DataKeyDomain::Credential)
-            .iter()
-            .map(|key| (key.id(), key.material())),
+        config.data_key_inputs(auction_config::DataKeyDomain::Credential),
     )
     .map_err(|error| anyhow::Error::msg(error.to_string()))
 }

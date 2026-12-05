@@ -162,12 +162,8 @@ pub(super) async fn attach_loops(
         );
     };
     let key_domain = DataKeyDomain::Credential;
-    let keyring = build_keyring(
-        key_domain,
-        config.data_key_current(key_domain),
-        config.data_key_previous(key_domain).iter().map(|key| (key.id(), key.material())),
-    )
-    .context("装配寄售预约数据密钥环失败")?;
+    let keyring = build_keyring(key_domain, config.data_key_inputs(key_domain))
+        .context("装配寄售预约数据密钥环失败")?;
     let Some(keyring) = keyring else {
         return start_without_mail(worker, has_mail_work, "未配置当前凭据数据密钥", mail_readiness);
     };
@@ -321,13 +317,9 @@ fn lookup_runtime(
 ) -> anyhow::Result<ConsignmentLookupRuntime> {
     let key_domain = DataKeyDomain::Equipment;
     // 不变量 7：开封器同时持有当前钥和保留的旧钥，错误只保留安全分类。
-    let keyring = build_keyring(
-        key_domain,
-        config.data_key_current(key_domain),
-        config.data_key_previous(key_domain).iter().map(|key| (key.id(), key.material())),
-    )
-    .context("装配一口价挂单的装备数据密钥环失败")?
-    .context("启用一口价挂单的 Worker 必须配置当前装备数据密钥")?;
+    let keyring = build_keyring(key_domain, config.data_key_inputs(key_domain))
+        .context("装配一口价挂单的装备数据密钥环失败")?
+        .context("启用一口价挂单的 Worker 必须配置当前装备数据密钥")?;
     let opener = Arc::new(EquipmentKeyOpener::new(Arc::clone(&keyring)));
     let settings = config.consignment;
     let lookup = make_lookup(settings.lookup_max_response_bytes())?;
