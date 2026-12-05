@@ -1,5 +1,7 @@
 //! 实物强占用竞争：EID 规范化、跨世界隔离与无关实物并行提交。
 
+use std::time::Duration;
+
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -51,7 +53,13 @@ async fn contend(
         holder.commit().await.expect("提交先到者");
         assert!(!contender.await.expect("后到者任务"), "规范化同号只能一方提交：{second:?}");
     } else {
-        assert!(contender.await.expect("后到者任务"), "{second:?} 不必等待 {first:?}");
+        // 隔离失效时后到者会等先到者的行锁，而先到者要等它返回才提交；这个等待环有一半在
+        // 进程内，PostgreSQL 的死锁检测看不到，所以限时后直接判失败。
+        let inserted = tokio::time::timeout(Duration::from_secs(10), contender)
+            .await
+            .unwrap_or_else(|_| panic!("{second:?} 不应被 {first:?} 阻塞"))
+            .expect("后到者任务");
+        assert!(inserted, "{second:?} 不必等待 {first:?}");
         holder.commit().await.expect("提交先到者");
     }
 }
