@@ -1142,61 +1142,44 @@ mod tests {
             ConsignmentError, ConsignmentFuture, ListingAutoCloseEffect, ListingClosed,
             ListingCommandOutcome, ListingCommandStore, ListingCredentialError,
             ListingEquipmentReference, ListingEquipmentUrlValidator, ListingLookupEffect,
-            ListingPriceDisposition, ListingPriceReceipt, ListingRegistered,
-            ListingRegistrationAvailability, ListingRegistrationPolicy, ListingWorlds,
-            ManageListingService, OwnedListingCommandReceipt, OwnedListingRead, PublicListingRead,
+            ListingPriceReceipt, ListingRegistered, ListingRegistrationAvailability,
+            ListingRegistrationPolicy, ListingWorlds, ManageListingService, PublicListingRead,
             RegisterListingCommand, RegisterListingService, RegistrationInput,
             RegistrationReplayCrypto, RegistrationRequestMac, RepriceListingCommand,
-            SellerListingTarget, StoredListingDecision, WithdrawListingCommand,
-            WrappedRegistrationReplayKey,
+            WithdrawListingCommand, WrappedRegistrationReplayKey,
         };
-        use auction_contracts::PUBLIC_EXPECTED_USER_ID_HEADER;
-        use auction_domain::consignment::{
-            FeeBps, ListingEquipmentIdentity, ListingMode, ListingPrice, ListingState,
-            ListingVersion,
-        };
-        use auction_domain::{CommandId, EquipmentId, EquipmentKey, EquipmentKeyEnvelope, UserId};
+        use auction_domain::consignment::{FeeBps, ListingPrice, ListingVersion};
+        use auction_domain::{CommandId, EquipmentId, EquipmentKey, EquipmentKeyEnvelope};
         use axum::body::Body;
         use axum::extract::ConnectInfo;
-        use axum::http::{Method, Request, StatusCode, header};
-        use axum::{Router, response::Response};
-        use serde_json::{Value, json};
+        use axum::http::{Method, Request, StatusCode};
+        use serde_json::json;
         use tower::ServiceExt;
         use uuid::Uuid;
 
         use super::{
-            NoAssets, PUBLIC_SESSION_USER_ID, consignment_json, public_consignment_catalog_json,
-            public_state_with_session,
+            NoAssets, consignment_json, public_consignment_catalog_json, public_state_with_session,
         };
-        use crate::server::contract_fixtures::{
-            admin_request, admin_state, assert_wire, wire_fixture,
-        };
+        use crate::server::contract_fixtures::{admin_request, admin_state, assert_wire};
         use crate::server::surfaces::public_router;
         use crate::{AdminConsignmentCapabilities, ConsignmentCapabilities};
-
-        const LISTINGS: &str = "/api/v1/consignment/listings";
-        const FAKE_LINK: &str = "https://fixture.invalid/equip/42/deadbeef00";
 
         const fn fixture_uuid(suffix: u64) -> Uuid {
             Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0000 + suffix as u128)
         }
 
-        const LISTING_ID: Uuid = fixture_uuid(1);
         const ADMIN_LISTING_ID: Uuid = fixture_uuid(8);
 
         #[derive(Debug, PartialEq, Eq)]
         enum Call {
             Availability,
-            Register(UserId, CommandId, ListingMode, i64, u16, bool),
-            Reprice(RepriceListingCommand),
-            Withdraw(SellerListingTarget),
             Delist(String, CommandId, Uuid, u64, String),
         }
 
+        /// 两个接线冒烟只用到登记就绪与 Admin 下架；其余端口方法不应被调用。
         #[derive(Default)]
         struct Ports {
             calls: Mutex<Vec<Call>>,
-            reprice_receipt: Mutex<Option<ListingPriceReceipt>>,
         }
 
         impl Ports {
@@ -1207,14 +1190,6 @@ mod tests {
             fn take_calls(&self) -> Vec<Call> {
                 std::mem::take(&mut *self.calls.lock().expect("寄售端口调用"))
             }
-        }
-
-        fn amount(value: i64) -> ListingPrice {
-            ListingPrice::new(value).expect("夹具标价")
-        }
-
-        fn version(value: u64) -> ListingVersion {
-            ListingVersion::new(value).expect("夹具版本")
         }
 
         impl PublicListingRead for Ports {
@@ -1243,81 +1218,28 @@ mod tests {
             }
         }
 
-        impl OwnedListingRead for Ports {
-            fn owned_command(
-                &self,
-                _seller: UserId,
-                _command_id: CommandId,
-            ) -> ConsignmentFuture<'_, Option<OwnedListingCommandReceipt>> {
-                panic!("正式接线夹具只提供本人详情")
-            }
-        }
-
         impl ListingCommandStore for Ports {
             fn register<'a>(
                 &'a self,
-                command: RegisterListingCommand<'a>,
-                sealer: Option<&'a dyn EquipmentKeySealerPort>,
-                crypto: Option<&'a dyn RegistrationReplayCrypto>,
+                _command: RegisterListingCommand<'a>,
+                _sealer: Option<&'a dyn EquipmentKeySealerPort>,
+                _crypto: Option<&'a dyn RegistrationReplayCrypto>,
             ) -> ConsignmentFuture<'a, ListingCommandOutcome<ListingRegistered>> {
-                assert!(sealer.is_some());
-                assert!(crypto.is_some());
-                self.record(Call::Register(
-                    match command.input.seller {
-                        auction_application::consignment::RegistrationSeller::Account(seller) => {
-                            seller
-                        }
-                        auction_application::consignment::RegistrationSeller::GameName(_) => {
-                            panic!("账户登记夹具不接收匿名登记")
-                        }
-                    },
-                    command.command_id,
-                    command.input.mode,
-                    command.input.price.value(),
-                    command.input.expected_fee_bps.value(),
-                    command.policy.enabled,
-                ));
-                Box::pin(async move {
-                    ListingRegistered::new(command.listing_id, command.input.price)
-                        .map(ListingCommandOutcome::Accepted)
-                })
+                panic!("接线冒烟不登记")
             }
 
             fn reprice(
                 &self,
-                command: RepriceListingCommand,
+                _command: RepriceListingCommand,
             ) -> ConsignmentFuture<'_, ListingCommandOutcome<ListingPriceReceipt>> {
-                let RepriceListingCommand { target, price, enabled, .. } = command;
-                self.record(Call::Reprice(command));
-                Box::pin(async move {
-                    let mut stored = self.reprice_receipt.lock().expect("夹具改价回执");
-                    if !enabled {
-                        let receipt = stored.expect("停用重放需要此前的回执");
-                        return Ok(ListingCommandOutcome::Replayed(
-                            StoredListingDecision::Accepted(receipt),
-                        ));
-                    }
-                    let receipt = ListingPriceReceipt::new(
-                        target.listing_id,
-                        version(2),
-                        ListingState::Resolving,
-                        price,
-                        ListingPriceDisposition::Repriced,
-                    )?;
-                    *stored = Some(receipt);
-                    Ok(ListingCommandOutcome::Accepted(receipt))
-                })
+                panic!("接线冒烟不改价")
             }
 
             fn withdraw(
                 &self,
-                command: WithdrawListingCommand,
+                _command: WithdrawListingCommand,
             ) -> ConsignmentFuture<'_, ListingCommandOutcome<ListingClosed>> {
-                self.record(Call::Withdraw(command.target));
-                Box::pin(async move {
-                    ListingClosed::new(command.target.listing_id, version(3), Some(amount(102)))
-                        .map(ListingCommandOutcome::Accepted)
-                })
+                panic!("接线冒烟不取消")
             }
 
             fn admin_delist(
@@ -1332,8 +1254,12 @@ mod tests {
                     command.reason.as_str().to_owned(),
                 ));
                 Box::pin(async move {
-                    ListingClosed::new(command.listing_id, version(3), Some(amount(101)))
-                        .map(ListingCommandOutcome::Accepted)
+                    ListingClosed::new(
+                        command.listing_id,
+                        ListingVersion::new(3).expect("夹具版本"),
+                        ListingPrice::new(101).ok(),
+                    )
+                    .map(ListingCommandOutcome::Accepted)
                 })
             }
 
@@ -1353,14 +1279,8 @@ mod tests {
         }
 
         impl ListingEquipmentUrlValidator for Ports {
-            fn validate(&self, url: &str) -> Result<ListingEquipmentReference, ConsignmentError> {
-                if url != FAKE_LINK {
-                    return Err(ConsignmentError::InvalidEquipmentUrl);
-                }
-                Ok(ListingEquipmentReference {
-                    identity: ListingEquipmentIdentity::new("main", "42")?,
-                    key: EquipmentKey::new("deadbeef00").expect("假装备凭证"),
-                })
+            fn validate(&self, _url: &str) -> Result<ListingEquipmentReference, ConsignmentError> {
+                panic!("接线冒烟不校验装备链接")
             }
         }
 
@@ -1408,21 +1328,24 @@ mod tests {
             }
         }
 
-        fn public_app(ports: &Arc<Ports>, enabled: bool) -> Router {
+        #[tokio::test]
+        async fn public_status_uses_injected_registration_readiness() {
+            let ports = Arc::new(Ports::default());
             let next_uuid = AtomicU64::new(1);
             let fee_bps = FeeBps::DEFAULT_CONSIGNED;
+            // 就绪要求登记用例、读端口、比较钥与封装能力同时装配。
             let state = public_state_with_session().with_consignment(ConsignmentCapabilities {
-                enabled,
+                enabled: true,
                 fee_bps,
                 public_read: Some(ports.clone()),
-                owned_read: Some(ports.clone()),
+                owned_read: None,
                 register: Some(Arc::new(RegisterListingService::new(
                     ports.clone(),
                     ports.clone(),
                     Some(ports.clone()),
                     Some(ports.clone()),
                     ListingRegistrationPolicy {
-                        enabled,
+                        enabled: true,
                         worlds: ListingWorlds { main: true, isekai: true },
                         consigned_fee_bps: fee_bps,
                         max_open_per_user: 20,
@@ -1432,46 +1355,25 @@ mod tests {
                     true,
                     move || fixture_uuid(next_uuid.fetch_add(1, Ordering::Relaxed)),
                 ))),
-                manage: Some(Arc::new(ManageListingService::new(ports.clone(), enabled))),
+                manage: None,
                 registration_sealer_available: true,
                 replay_crypto: Some(ports.clone()),
             });
-            public_router::<NoAssets>("fixture", state.http_boundary(), state.anonymous_read_gate())
-                .with_state(state)
-        }
-
-        async fn public_request(
-            app: Router,
-            method: Method,
-            path: &str,
-            body: Body,
-            signed_in: bool,
-        ) -> Response {
-            let mut request = Request::builder().method(method).uri(path);
-            if signed_in {
-                request = request
-                    .header(header::COOKIE, "auction_public_session=fixture-placeholder")
-                    .header(PUBLIC_EXPECTED_USER_ID_HEADER, PUBLIC_SESSION_USER_ID.to_string())
-                    .header(header::CONTENT_TYPE, "application/json");
-            }
-            let mut request = request.body(body).expect("Public 寄售请求");
+            let app = public_router::<NoAssets>(
+                "fixture",
+                state.http_boundary(),
+                state.anonymous_read_gate(),
+            )
+            .with_state(state);
+            let mut request = Request::builder()
+                .method(Method::GET)
+                .uri("/api/v1/consignment/status")
+                .body(Body::empty())
+                .expect("Public 寄售请求");
             request
                 .extensions_mut()
                 .insert(ConnectInfo(std::net::SocketAddr::from(([192, 0, 2, 21], 3000))));
-            app.oneshot(request).await.expect("Public 寄售响应")
-        }
-
-        #[tokio::test]
-        async fn public_status_uses_injected_registration_readiness() {
-            let ports = Arc::new(Ports::default());
-            let response = public_request(
-                public_app(&ports, true),
-                Method::GET,
-                "/api/v1/consignment/status",
-                Body::empty(),
-                false,
-            )
-            .await;
+            let response = app.oneshot(request).await.expect("Public 寄售响应");
             assert_wire(
                 "public/consignment-status",
                 public_consignment_catalog_json(StatusCode::OK, response).await,
@@ -1480,144 +1382,31 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn public_register_uses_injected_service() {
-            let ports = Arc::new(Ports::default());
-            let mut input = wire_fixture("public/consignment-register-request");
-            input["equipment_url"] = json!(FAKE_LINK);
-            let response = public_request(
-                public_app(&ports, true),
-                Method::POST,
-                LISTINGS,
-                Body::from(input.to_string()),
-                true,
-            )
-            .await;
-            assert_wire(
-                "public/consignment-register-receipt",
-                consignment_json(StatusCode::ACCEPTED, response).await,
-            );
-            assert_eq!(
-                ports.take_calls(),
-                [Call::Register(
-                    UserId::from_uuid(PUBLIC_SESSION_USER_ID),
-                    CommandId::from_uuid(fixture_uuid(0x65)),
-                    ListingMode::Consigned,
-                    101,
-                    500,
-                    true
-                ),]
-            );
-        }
-
-        async fn reprice(app: Router) -> Value {
-            let response = public_request(
-                app,
-                Method::PATCH,
-                &format!("{LISTINGS}/{LISTING_ID}/price"),
-                Body::from(wire_fixture("public/consignment-reprice-request").to_string()),
-                true,
-            )
-            .await;
-            consignment_json(StatusCode::OK, response).await
-        }
-
-        #[tokio::test]
-        async fn public_reprice_uses_injected_service() {
-            let ports = Arc::new(Ports::default());
-            assert_wire(
-                "public/consignment-reprice-receipt",
-                reprice(public_app(&ports, true)).await,
-            );
-            let calls = ports.take_calls();
-            let [Call::Reprice(command)] = calls.as_slice() else {
-                panic!("正式改价应调用注入的命令端口一次");
-            };
-            assert_eq!(
-                command.target,
-                SellerListingTarget {
-                    command_id: CommandId::from_uuid(fixture_uuid(0x66)),
-                    listing_id: LISTING_ID,
-                    seller_user_id: UserId::from_uuid(PUBLIC_SESSION_USER_ID),
-                    expected_version: version(1),
-                }
-            );
-            assert_eq!(command.price, amount(102));
-            assert!(command.enabled);
-        }
-
-        #[tokio::test]
-        async fn public_replays_original_receipt_after_disable() {
-            let ports = Arc::new(Ports::default());
-            let accepted = reprice(public_app(&ports, true)).await;
-            assert_wire("public/consignment-reprice-receipt", &accepted);
-            assert_eq!(reprice(public_app(&ports, false)).await, accepted);
-            let calls = ports.take_calls();
-            let [Call::Reprice(first), Call::Reprice(replay)] = calls.as_slice() else {
-                panic!("首次执行及停用重放应各调用同一命令端口一次");
-            };
-            assert!(first.enabled);
-            assert_eq!(
-                *replay,
-                RepriceListingCommand {
-                    enabled: false,
-                    // 每次传输由 HTTP 边界分配请求号，比较业务输入和规范摘要。
-                    request_id: replay.request_id.clone(),
-                    ..first.clone()
-                }
-            );
-        }
-
-        #[tokio::test]
-        async fn public_withdraw_uses_injected_service() {
-            let ports = Arc::new(Ports::default());
-            let response = public_request(
-                public_app(&ports, true),
-                Method::POST,
-                &format!("{LISTINGS}/{LISTING_ID}/withdraw"),
-                Body::from(wire_fixture("public/consignment-withdraw-request").to_string()),
-                true,
-            )
-            .await;
-            assert_wire(
-                "public/consignment-withdraw-receipt",
-                consignment_json(StatusCode::OK, response).await,
-            );
-            assert_eq!(
-                ports.take_calls(),
-                [Call::Withdraw(SellerListingTarget {
-                    command_id: CommandId::from_uuid(fixture_uuid(0x68)),
-                    listing_id: LISTING_ID,
-                    seller_user_id: UserId::from_uuid(PUBLIC_SESSION_USER_ID),
-                    expected_version: version(2),
-                })]
-            );
-        }
-
-        #[tokio::test]
         async fn formal_admin_delist_uses_injected_service() {
             let ports = Arc::new(Ports::default());
             let state = admin_state().with_consignment(AdminConsignmentCapabilities {
                 manage: Some(Arc::new(ManageListingService::new(ports.clone(), true))),
             });
+            let command_id = fixture_uuid(0x69);
+            let body =
+                json!({"command_id": command_id, "expected_version": 2, "reason": "运营夹具"});
             let response = admin_request(
                 state,
                 Method::POST,
                 &format!("/api/v1/admin/consignment/listings/{ADMIN_LISTING_ID}/delist"),
-                Body::from(wire_fixture("admin/consignment-delist-request").to_string()),
+                Body::from(body.to_string()),
             )
             .await;
-            assert_wire(
-                "admin/consignment-delist-receipt",
-                consignment_json(StatusCode::OK, response).await,
-            );
+            let receipt = consignment_json(StatusCode::OK, response).await;
+            assert_eq!(receipt["data"]["listing_id"], json!(ADMIN_LISTING_ID));
             assert_eq!(
                 ports.take_calls(),
                 [Call::Delist(
                     "fixture-admin".to_owned(),
-                    CommandId::from_uuid(fixture_uuid(0x69)),
+                    CommandId::from_uuid(command_id),
                     ADMIN_LISTING_ID,
                     2,
-                    "合成夹具下架说明".to_owned(),
+                    "运营夹具".to_owned(),
                 )]
             );
         }

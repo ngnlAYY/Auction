@@ -19,6 +19,7 @@ use super::fixture::{
     delist_path, failure, headers, response, send,
 };
 use crate::middleware::boundary::{HttpBoundary, enforce};
+use crate::server::contract_fixtures::{assert_wire, wire_fixture};
 
 #[tokio::test]
 async fn delist_success_and_closed_replay_return_identical_receipt_with_session_actor() {
@@ -91,6 +92,36 @@ async fn delist_success_and_closed_replay_return_identical_receipt_with_session_
         fixture.sessions.0.lock().unwrap().as_slice(),
         &[SessionCall::Touch, SessionCall::Touch, SessionCall::Touch],
     );
+}
+
+#[tokio::test]
+async fn delist_request_and_receipt_match_the_shared_contract_fixtures() {
+    let fixture = Fixture::new(true);
+    let listing = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0008);
+    let closed =
+        ListingClosed::new(listing, ListingVersion::new(3).unwrap(), ListingPrice::new(101).ok())
+            .unwrap();
+    fixture.command.results.lock().unwrap().push_back(Ok(ListingCommandOutcome::Accepted(closed)));
+    let reply = send(
+        fixture.router(),
+        Method::POST,
+        &format!("{LIST_PATH}/{listing}/delist"),
+        headers(),
+        Body::from(wire_fixture("admin/consignment-delist-request").to_string()),
+    )
+    .await;
+    assert_wire("admin/consignment-delist-receipt", response(reply, StatusCode::OK).await);
+    let commands = fixture.command.calls.lock().unwrap();
+    let [command] = commands.as_slice() else {
+        panic!("夹具请求应交给下架用例一次");
+    };
+    assert_eq!(command.admin_actor, ACTOR);
+    assert_eq!(
+        command.command_id.as_uuid(),
+        Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0069)
+    );
+    assert_eq!((command.listing_id, command.expected_version.value()), (listing, 2));
+    assert_eq!(command.reason.as_str(), "合成夹具下架说明");
 }
 
 #[tokio::test]

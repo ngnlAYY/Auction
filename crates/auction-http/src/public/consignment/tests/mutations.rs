@@ -154,9 +154,18 @@ async fn mutations_keep_first_response_on_same_request_replay_even_after_disable
                 calls.as_slice(),
                 [Call::ValidateUrl, Call::Register(_, _, _, _, 500, false, 500)]
             )),
-            Command::Reprice => {
-                assert!(matches!(calls.as_slice(), [Call::Reprice(_, _, _, _, _, false)]));
-            }
+            // 停用后重放携带与首次相同的业务输入，只有开关不同。
+            Command::Reprice => assert_eq!(
+                calls,
+                vec![Call::Reprice(
+                    seller,
+                    CommandId::from_uuid(fixture_uuid(0x66)),
+                    LISTING,
+                    1,
+                    102,
+                    false,
+                )]
+            ),
             Command::Withdraw => assert_eq!(calls, first_calls),
         }
     }
