@@ -1133,7 +1133,6 @@ async fn record_equipment_cod_inventory_failure(store: &DatabaseStore, lot_id: U
         "equipment-loss-delivery".to_owned(),
         now,
         now + Duration::minutes(2),
-        grace,
         DeliveryClaimExclusions::default(),
         10,
     )

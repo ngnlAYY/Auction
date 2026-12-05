@@ -493,7 +493,7 @@ async fn postgres_return_take_retry_after_credential_change_freezes_the_current_
     assert!(second_fence > take.fencing_version, "再次执行使用新的 fence");
     let stale = DeliveryPreparedExpectation::Take(Arc::new(take.expectation.clone()));
     let outcome = store
-        .start_sending_authorized(claim.clone(), Timestamp::now(), None, Some(&stale))
+        .start_sending_authorized(claim.clone(), Timestamp::now(), Some(&stale))
         .await
         .expect("发送围栏结论必须确定");
     assert_ne!(outcome, DeliveryFenceOutcome::Sending, "原版本身份不能进入 sending");
@@ -506,7 +506,7 @@ async fn postgres_return_take_retry_after_credential_change_freezes_the_current_
     expectation.credential = Some(current.clone());
     let prepared = DeliveryPreparedExpectation::Take(Arc::new(expectation.clone()));
     let outcome = store
-        .start_sending_authorized(claim.clone(), Timestamp::now(), None, Some(&prepared))
+        .start_sending_authorized(claim.clone(), Timestamp::now(), Some(&prepared))
         .await
         .expect("发送围栏结论必须确定");
     assert_eq!(outcome, DeliveryFenceOutcome::Sending, "当前版本身份进入 sending");

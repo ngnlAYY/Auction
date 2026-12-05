@@ -690,7 +690,6 @@ async fn send_through_fence(
         "collection-cod-delivery".to_owned(),
         now,
         now + Duration::minutes(2),
-        sending_grace,
         DeliveryClaimExclusions::default(),
         10,
     )
@@ -740,11 +739,7 @@ async fn send_through_fence(
                 )
                 .await
         }
-        _ => {
-            store
-                .start_sending_authorized(claim.clone(), Timestamp::now(), None, Some(&prepared))
-                .await
-        }
+        _ => store.start_sending_authorized(claim.clone(), Timestamp::now(), Some(&prepared)).await,
     }
     .expect("发送围栏必须确定完成");
     assert_matches!(outcome, DeliveryFenceOutcome::Sending, "合法冻结身份必须进入 sending");

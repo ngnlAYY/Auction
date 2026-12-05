@@ -216,7 +216,6 @@ async fn claim_replies(store: &DatabaseStore) -> Vec<DeliveryWorkClaim> {
         "test-worker".to_owned(),
         now,
         now + Duration::minutes(2),
-        grace,
         Default::default(),
         1,
     )
@@ -262,7 +261,7 @@ async fn assert_key_reply_can_send(store: &DatabaseStore, claim: DeliveryWorkCla
         .expect("角色绑定正确，允许准备回信");
     let prepared = expectation(&claim);
     let outcome = store
-        .start_sending_authorized(claim.clone(), Timestamp::now(), None, Some(&prepared))
+        .start_sending_authorized(claim.clone(), Timestamp::now(), Some(&prepared))
         .await
         .unwrap();
     assert_matches!(outcome, DeliveryFenceOutcome::Sending);
@@ -430,7 +429,7 @@ async fn postgres_login_key_reply_fails_after_sending_fence_on_last_renewal() {
     let (user_id, claim) = register_reply(&store).await;
     let prepared = expectation(&claim);
     let outcome = store
-        .start_sending_authorized(claim.clone(), Timestamp::now(), None, Some(&prepared))
+        .start_sending_authorized(claim.clone(), Timestamp::now(), Some(&prepared))
         .await
         .unwrap();
     assert_matches!(outcome, DeliveryFenceOutcome::Sending);
@@ -446,7 +445,7 @@ async fn postgres_admin_login_key_retry_rejects_rebind_without_changing_failed_o
         let (user_id, claim) = register_reply(&store).await;
         let prepared = expectation(&claim);
         let outcome = store
-            .start_sending_authorized(claim.clone(), Timestamp::now(), None, Some(&prepared))
+            .start_sending_authorized(claim.clone(), Timestamp::now(), Some(&prepared))
             .await
             .unwrap();
         assert_matches!(outcome, DeliveryFenceOutcome::Sending);

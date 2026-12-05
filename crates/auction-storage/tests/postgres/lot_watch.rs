@@ -305,7 +305,6 @@ async fn claim_mail(
             WORKER.to_owned(),
             now,
             now + Duration::minutes(2),
-            sending_grace,
             DeliveryClaimExclusions::default(),
             10,
         )
@@ -390,7 +389,7 @@ async fn fence_mail(
 ) -> DeliveryFenceOutcome {
     let expectation = send_expectation(claim);
     store
-        .start_sending_authorized(claim.clone(), started_at, None, Some(&expectation))
+        .start_sending_authorized(claim.clone(), started_at, Some(&expectation))
         .await
         .expect("发送围栏必须确定提交或确定拒绝")
 }

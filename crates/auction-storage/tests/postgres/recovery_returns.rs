@@ -963,7 +963,6 @@ async fn claim_deliveries(store: &DatabaseStore) -> Vec<DeliveryWorkClaim> {
         "recovery-return-gate".to_owned(),
         now,
         now + Duration::minutes(2),
-        grace,
         DeliveryClaimExclusions::default(),
         20,
     )
@@ -984,7 +983,7 @@ async fn fence_cod(store: &DatabaseStore, claim: &DeliveryWorkClaim) -> Delivery
         credential: None,
     }));
     store
-        .start_sending_authorized(claim.clone(), Timestamp::now(), None, Some(&expectation))
+        .start_sending_authorized(claim.clone(), Timestamp::now(), Some(&expectation))
         .await
         .expect("发送围栏必须确定结束")
 }

@@ -101,7 +101,6 @@ pub(super) async fn claim_take(store: &DatabaseStore, take_delivery: Uuid) -> De
         "returns-sweep-delivery".to_owned(),
         now,
         now + Duration::minutes(2),
-        grace,
         DeliveryClaimExclusions::default(),
         10,
     )
@@ -121,7 +120,7 @@ pub(super) async fn take_into_sending(
     let claim = claim_take(store, take_delivery).await;
     let prepared = DeliveryPreparedExpectation::Take(Arc::new(expectation.clone()));
     let outcome = store
-        .start_sending_authorized(claim.clone(), Timestamp::now(), None, Some(&prepared))
+        .start_sending_authorized(claim.clone(), Timestamp::now(), Some(&prepared))
         .await
         .expect("Take 发送围栏必须确定完成");
     assert_matches!(outcome, DeliveryFenceOutcome::Sending, "原会话 Take 身份进入 sending");

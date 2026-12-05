@@ -181,7 +181,6 @@ impl DeliveryWorkStore for OutboxStore {
         worker_id: String,
         now: Timestamp,
         lease_until: Timestamp,
-        _sending_grace: Duration,
         exclusions: DeliveryClaimExclusions,
         _limit: u16,
     ) -> ApplicationFuture<'_, Vec<DeliveryWorkClaim>> {
@@ -219,7 +218,6 @@ impl DeliveryWorkStore for OutboxStore {
         &'a self,
         _claim: DeliveryWorkClaim,
         _started_at: Timestamp,
-        _evidence: Option<&'a SettlementInternalEvidenceSnapshot>,
         _expectation: Option<&'a DeliveryPreparedExpectation>,
     ) -> ApplicationFuture<'a, DeliveryFenceOutcome> {
         self.record(Call::Fence);

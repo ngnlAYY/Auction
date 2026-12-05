@@ -372,7 +372,6 @@ pub(super) async fn send_through_cash_gate(
         "returns-funding-delivery".to_owned(),
         now,
         now + Duration::minutes(2),
-        grace,
         DeliveryClaimExclusions::default(),
         10,
     )

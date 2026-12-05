@@ -335,12 +335,11 @@ pub trait DeliveryWorkStore: Send + Sync {
         worker_id: String,
         now: Timestamp,
         lease_until: Timestamp,
-        sending_grace: std::time::Duration,
         exclusions: DeliveryClaimExclusions,
         limit: u16,
     ) -> ApplicationFuture<'_, Vec<DeliveryWorkClaim>>;
 
-    /// 每一轮领取前执行一次过期回收与退役扫描。
+    /// 每一轮领取前执行一次过期回收与退役扫描；`sending_grace` 须在 (0, 86400] 秒内。
     /// 清理不改变领取资格，只把已经失效的工作从待发送状态移出。
     fn begin_claim_cycle(
         &self,
@@ -348,14 +347,14 @@ pub trait DeliveryWorkStore: Send + Sync {
         sending_grace: std::time::Duration,
     ) -> ApplicationFuture<'_, ()>;
 
-    /// 证据借自原prepared/commit guard。Err表示未确定提交状态，调用方必须撤销owner。
-    /// 业务门确定拒绝或冻结用Deferred，内部故障确定回滚用Faulted；None仍须经过数据库legacy
-    /// 保护门。实现不得忽略冻结身份而沿用未证明的 Send 或 Take 授权。
+    /// 无内部证据的起写 fence；有证据的现金授权只走 [`Self::start_sending_authorized_until`]。
+    /// Err表示未确定提交状态，调用方必须撤销owner。业务门确定拒绝或冻结用Deferred，内部故障
+    /// 确定回滚用Faulted；仍须经过数据库legacy保护门。实现不得忽略冻结身份而沿用未证明的 Send
+    /// 或 Take 授权。
     fn start_sending_authorized<'a>(
         &'a self,
         claim: DeliveryWorkClaim,
         started_at: Timestamp,
-        evidence: Option<&'a crate::ports::settlement::SettlementInternalEvidenceSnapshot>,
         expectation: Option<&'a crate::ports::delivery::DeliveryPreparedExpectation>,
     ) -> ApplicationFuture<'a, DeliveryFenceOutcome>;
 

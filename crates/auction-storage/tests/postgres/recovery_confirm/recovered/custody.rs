@@ -92,7 +92,6 @@ async fn send_refund(store: &DatabaseStore, credential: Uuid, delivery: Uuid, mi
         "recovered-refund-delivery".to_owned(),
         now,
         now + Duration::minutes(2),
-        grace,
         DeliveryClaimExclusions::default(),
         10,
     )

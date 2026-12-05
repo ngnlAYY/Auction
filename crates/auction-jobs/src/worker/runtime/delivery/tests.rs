@@ -86,7 +86,6 @@ impl DeliveryWorkStore for ScriptedStore {
         _worker_id: String,
         _now: Timestamp,
         _lease_until: Timestamp,
-        _sending_grace: Duration,
         _exclusions: DeliveryClaimExclusions,
         _limit: u16,
     ) -> ApplicationFuture<'_, Vec<DeliveryWorkClaim>> {
@@ -105,7 +104,6 @@ impl DeliveryWorkStore for ScriptedStore {
         &'a self,
         _claim: DeliveryWorkClaim,
         _started_at: Timestamp,
-        _evidence: Option<&'a SettlementInternalEvidenceSnapshot>,
         _expectation: Option<&'a DeliveryPreparedExpectation>,
     ) -> ApplicationFuture<'a, DeliveryFenceOutcome> {
         unavailable()

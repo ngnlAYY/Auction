@@ -144,7 +144,6 @@ async fn claim_reminder(
             "reminder-fence".to_owned(),
             now,
             now + Duration::minutes(2),
-            grace,
             DeliveryClaimExclusions::default(),
             10,
         )
@@ -196,7 +195,7 @@ async fn queued_reminder_fence(paid: bool) -> (DeliveryFenceOutcome, String, i64
         pay(pool).await;
     }
     let outcome = runtime
-        .start_sending_authorized(claim, Timestamp::now(), None, Some(&expectation))
+        .start_sending_authorized(claim, Timestamp::now(), Some(&expectation))
         .await
         .expect("围栏必须有确定结论");
     let status: String = sqlx::query_scalar("SELECT status FROM public.deliveries WHERE id = $1")
@@ -301,7 +300,6 @@ async fn reclaimed(runtime: &DatabaseStore, delivery_id: Uuid) -> bool {
             "reminder-retired".to_owned(),
             later,
             later + Duration::minutes(2),
-            grace,
             DeliveryClaimExclusions::default(),
             10,
         )
@@ -325,7 +323,7 @@ async fn postgres_consignment_recovery_reminder_voided_before_sending_is_retired
 
     pay(pool).await;
     let outcome = runtime
-        .start_sending_authorized(claim, Timestamp::now(), None, Some(&expectation))
+        .start_sending_authorized(claim, Timestamp::now(), Some(&expectation))
         .await
         .expect("围栏必须有确定结论");
     assert_eq!(outcome, DeliveryFenceOutcome::Deferred, "已付款的提醒不得进入 sending");
@@ -368,7 +366,7 @@ async fn postgres_consignment_recovery_reminder_already_sending_is_not_retired_o
     let delivery_id = claim.delivery_id;
     let expectation = reminder_expectation(&claim);
     let outcome = runtime
-        .start_sending_authorized(claim, Timestamp::now(), None, Some(&expectation))
+        .start_sending_authorized(claim, Timestamp::now(), Some(&expectation))
         .await
         .expect("围栏必须有确定结论");
     assert_eq!(outcome, DeliveryFenceOutcome::Sending, "未作废的提醒照常进入 sending");

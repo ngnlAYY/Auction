@@ -294,7 +294,7 @@ pub(super) async fn confirm_delivery_handoff<C: Clock>(
     } else {
         match tokio::time::timeout_at(
             deadline,
-            store.start_sending_authorized(claim.clone(), clock.now(), None, expectation.as_ref()),
+            store.start_sending_authorized(claim.clone(), clock.now(), expectation.as_ref()),
         )
         .await
         {

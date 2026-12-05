@@ -1300,7 +1300,6 @@ async fn postgres_delivery_wakeup_is_published_after_commit() {
             "wakeup-after-commit".to_owned(),
             now,
             now + Duration::minutes(2),
-            StdDuration::from_secs(60),
             DeliveryClaimExclusions::default(),
             1,
         )
@@ -1356,7 +1355,6 @@ async fn postgres_delivery_wakeup_does_not_duplicate_claims() {
             worker.to_owned(),
             now,
             now + Duration::minutes(2),
-            StdDuration::from_secs(60),
             DeliveryClaimExclusions::default(),
             1,
         )

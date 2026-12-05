@@ -239,7 +239,6 @@ async fn claim(store: &DatabaseStore, delivery_id: Uuid) -> DeliveryWorkClaim {
             "evidence-fence-worker".to_owned(),
             now,
             now + Duration::minutes(2),
-            grace,
             DeliveryClaimExclusions::default(),
             10,
         )

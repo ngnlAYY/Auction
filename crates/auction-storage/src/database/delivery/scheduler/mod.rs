@@ -282,6 +282,10 @@ impl DeliveryWorkStore for DatabaseStore {
         sending_grace: std::time::Duration,
     ) -> auction_application::core::ApplicationFuture<'_, ()> {
         Box::pin(async move {
+            // 与 Worker 配置同口径；越界说明装配错误，本轮清理与领取都不执行。
+            if sending_grace.is_zero() || sending_grace > std::time::Duration::from_secs(86_400) {
+                return Err(storage_error("delivery 领取参数无效"));
+            }
             begin_claim_cycle_postgres(self, now, sending_grace)
                 .await
                 .map_err(auction_application::core::ApplicationError::from)
@@ -293,7 +297,6 @@ impl DeliveryWorkStore for DatabaseStore {
         worker_id: String,
         now: Timestamp,
         lease_until: Timestamp,
-        sending_grace: std::time::Duration,
         exclusions: DeliveryClaimExclusions,
         limit: u16,
     ) -> auction_application::core::ApplicationFuture<'_, Vec<DeliveryWorkClaim>> {
@@ -302,8 +305,6 @@ impl DeliveryWorkStore for DatabaseStore {
                 || worker_id != worker_id.trim()
                 || limit == 0
                 || lease_until <= now
-                || sending_grace.is_zero()
-                || sending_grace > std::time::Duration::from_secs(86_400)
                 || exclusions.unavailable_worlds.len() > 2
                 || exclusions
                     .unavailable_worlds
@@ -341,19 +342,12 @@ impl DeliveryWorkStore for DatabaseStore {
         &'a self,
         claim: DeliveryWorkClaim,
         started_at: Timestamp,
-        evidence: Option<&'a auction_application::settlement::SettlementInternalEvidenceSnapshot>,
         expectation: Option<&'a auction_application::delivery::DeliveryPreparedExpectation>,
     ) -> auction_application::core::ApplicationFuture<
         'a,
         auction_application::delivery::DeliveryFenceOutcome,
     > {
         Box::pin(async move {
-            // 旧入口没有原单调截止，不能将有证据的现金授权降级为无期限提交。
-            if evidence.is_some() {
-                return Err(ApplicationError::CapabilityUnavailable(
-                    "deadline-bound delivery cash authorization",
-                ));
-            }
             let intervals = self.delivery_send_intervals();
             cash::run(self.pool(), &claim, started_at, None, None, &intervals, expectation).await
         })

@@ -140,7 +140,6 @@ where
                         worker.worker_id.clone(),
                         now,
                         lease_until,
-                        delivery.sending_grace,
                         DeliveryClaimExclusions {
                             unavailable_worlds: unavailable_worlds.iter().cloned().collect(),
                             unavailable_send_worlds: unavailable_send_worlds

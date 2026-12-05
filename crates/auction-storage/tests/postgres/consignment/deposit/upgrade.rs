@@ -394,7 +394,6 @@ async fn postgres_deposit_upgrade_preserves_inflight_auction_mail() {
             "upgrade-worker".to_owned(),
             now,
             now + Duration::minutes(2),
-            std::time::Duration::from_secs(60),
             DeliveryClaimExclusions::default(),
             10,
         )

@@ -50,7 +50,6 @@ async fn postgres_consignment_dispatch_generic_claim_skips_a_pending_round_deliv
             "consignment-round-guard".to_owned(),
             now,
             now + Duration::minutes(2),
-            grace,
             DeliveryClaimExclusions::default(),
             10,
         )
@@ -129,10 +128,8 @@ async fn postgres_consignment_dispatch_generic_fence_cannot_start_a_round_delive
             equipment_ids: vec!["42".to_owned()],
             credential: None,
         }));
-    let outcome = seeded
-        .runtime
-        .start_sending_authorized(claim, Timestamp::now(), None, Some(&expectation))
-        .await;
+    let outcome =
+        seeded.runtime.start_sending_authorized(claim, Timestamp::now(), Some(&expectation)).await;
     assert!(!matches!(outcome, Ok(DeliveryFenceOutcome::Sending)), "{outcome:?}");
     assert_eq!(status(&seeded).await, "claimed");
     let attempts: i64 = sqlx::query_scalar(

@@ -48,7 +48,7 @@ async fn postgres_consignment_dispatch_generic_expiry_leaves_consignment_rounds_
     DeliveryWorkStore::begin_claim_cycle(
         &seeded.runtime,
         Timestamp::now(),
-        std::time::Duration::ZERO,
+        std::time::Duration::from_secs(60),
     )
     .await
     .expect("通用领取周期");

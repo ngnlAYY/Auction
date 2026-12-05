@@ -69,7 +69,6 @@ pub(super) async fn claim_due(store: &DatabaseStore) -> Vec<DeliveryWorkClaim> {
             WORKER.to_owned(),
             now,
             now + Duration::minutes(2),
-            sending_grace,
             DeliveryClaimExclusions::default(),
             10,
         )
@@ -106,7 +105,7 @@ pub(super) async fn fence_outcome(
 ) -> DeliveryFenceOutcome {
     let prepared = DeliveryPreparedExpectation::Send(send_expectation(claim));
     store
-        .start_sending_authorized(claim.clone(), Timestamp::now(), None, Some(&prepared))
+        .start_sending_authorized(claim.clone(), Timestamp::now(), Some(&prepared))
         .await
         .expect("发送围栏必须确定结束")
 }
@@ -135,7 +134,7 @@ async fn fence(store: &DatabaseStore, claim: &DeliveryWorkClaim) -> Arc<Delivery
     let expectation = send_expectation(claim);
     let prepared = DeliveryPreparedExpectation::Send(Arc::clone(&expectation));
     let outcome = store
-        .start_sending_authorized(claim.clone(), Timestamp::now(), None, Some(&prepared))
+        .start_sending_authorized(claim.clone(), Timestamp::now(), Some(&prepared))
         .await
         .expect("发送围栏必须确定完成");
     assert_matches!(outcome, DeliveryFenceOutcome::Sending, "合法冻结身份必须进入 sending");
@@ -605,7 +604,7 @@ async fn postgres_return_delivery_enters_sending_without_expectation_and_send_or
     let take_claim = claim_for(&claims, take_id);
 
     let return_outcome = store
-        .start_sending_authorized(return_claim, Timestamp::now(), None, None)
+        .start_sending_authorized(return_claim, Timestamp::now(), None)
         .await
         .expect("return 投递围栏必须确定完成");
     assert_eq!(
@@ -616,7 +615,7 @@ async fn postgres_return_delivery_enters_sending_without_expectation_and_send_or
     assert_eq!(delivery_row(pool, return_id).await.0, "sending");
 
     let send_outcome = store
-        .start_sending_authorized(send_claim, Timestamp::now(), None, None)
+        .start_sending_authorized(send_claim, Timestamp::now(), None)
         .await
         .expect("无 expectation 的 send 必须确定拒绝");
     assert_eq!(
@@ -627,7 +626,7 @@ async fn postgres_return_delivery_enters_sending_without_expectation_and_send_or
     assert_eq!(delivery_row(pool, send_id).await.0, "claimed");
 
     let take_outcome = store
-        .start_sending_authorized(take_claim, Timestamp::now(), None, None)
+        .start_sending_authorized(take_claim, Timestamp::now(), None)
         .await
         .expect("无 expectation 的 take 必须确定拒绝");
     assert_eq!(

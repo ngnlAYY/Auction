@@ -55,7 +55,6 @@ async fn claim(store: &auction_storage::DatabaseStore, classes: MailSendClasses)
             WORKER.to_owned(),
             now,
             now + Duration::minutes(2),
-            sending_grace,
             DeliveryClaimExclusions {
                 suppressed_classes: classes,
                 ..DeliveryClaimExclusions::default()

@@ -44,7 +44,6 @@ async fn claim_round(store: &DatabaseStore, exclusions: DeliveryClaimExclusions)
         "returns-identity-delivery".to_owned(),
         now,
         now + Duration::minutes(2),
-        grace,
         exclusions,
         10,
     )
@@ -190,7 +189,6 @@ async fn postgres_return_take_runs_only_with_a_frozen_credential_identity() {
         "returns-identity-delivery".to_owned(),
         Timestamp::now(),
         Timestamp::now() + Duration::minutes(2),
-        StdDuration::from_secs(60),
         DeliveryClaimExclusions {
             unidentified_take_worlds: vec!["elsewhere".to_owned()],
             ..DeliveryClaimExclusions::default()
