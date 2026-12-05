@@ -2,17 +2,17 @@
 
 [ci/README.md](../README.md) · [docs/development.md](../../docs/development.md)
 
-[ci/checks/check.sh](check.sh)是本地与 CI 的共同入口。`all` 包含仓库契约、MSRV 与工具链版本一致、公开仓库脱敏、目录布局、导入分组、模块说明注释、热字段镜像、配置示例、systemd 模板、翻译键、装备诊断闭集、源码计数棘轮、审计写入失败分类、SQL 时钟、模块层级、工作项编号与台账措辞、Markdown 链接、迁移兼容登记、已发布迁移不可变、Web 输入依赖闭包和 Web 回调属性检查。`web` 项（`bun run typecheck`、`bun run lint` 与 `web/` 包边界）不在 `all`/`rust` 组内，由 `mise run verify` 末尾显式运行；运行前先 `mise run web-prepare` 安装 `web/node_modules`。`web-dependency-audit` 需要联网读取公告库，同样不并入 `all` 与 `mise run verify`。入口与构型见[ci/README.md#静态门禁cicheckschecksh](../README.md#静态门禁cicheckschecksh)。`mise run verify` 等价于 `bash ci/checks/check.sh all fmt check dependency-versions lint wasm rustdoc web`：先运行 `all`，再依次执行格式、宿主默认 feature 编译、依赖版本、宿主全 feature Clippy、Public/Admin 两组 wasm32 Clippy 与 `wasm-release` 发布构型检查、rustdoc 与 `web/` 静态检查，不运行行为测试。
+[ci/checks/check.sh](check.sh)是本地与 CI 的共同入口。`all` 包含仓库契约、MSRV 与工具链版本一致、公开仓库脱敏、目录布局、导入分组、模块说明注释、热字段镜像、配置示例、systemd 模板、翻译键、装备诊断闭集、源码计数棘轮、审计写入失败分类、SQL 时钟、模块层级、工作项编号与台账措辞、Markdown 链接、迁移兼容登记和已发布迁移不可变检查。`web` 项（`bun run typecheck`、`bun run lint` 与 `web/` 包边界）不在 `all`/`rust` 组内，由 `mise run verify` 末尾显式运行；运行前先 `mise run web-prepare` 安装 `web/node_modules`。`web-dependency-audit` 需要联网读取公告库，同样不并入 `all` 与 `mise run verify`。入口与构型见[ci/README.md#静态门禁cicheckschecksh](../README.md#静态门禁cicheckschecksh)。`mise run verify` 等价于 `bash ci/checks/check.sh all fmt check dependency-versions lint rustdoc web`：先运行 `all`，再依次执行格式、宿主默认 feature 编译、依赖版本、宿主全 feature Clippy、rustdoc 与 `web/` 静态检查，不运行行为测试。
 
 ## 门禁自测
 
-`mise run gate-self-test`（等价于 `bash ci/checks/check.sh gate-self-test`）离线依次运行 `ci/checks/*-test.sh`，遇到失败即报告脚本名和退出码。`all` 与 `mise run verify` 仍只执行静态检查。运行前用 `mise run web-prepare` 准备 Web 依赖。自测使用可写的临时目录、Bash、Git、Perl、brotli、Rust、rg、Bun 和 mise 管理的 Dioxus 发布工具。详见[发布工具说明](../tools/README.md#发布构建如何取用工具)。
+`mise run gate-self-test`（等价于 `bash ci/checks/check.sh gate-self-test`）离线依次运行 `ci/checks/*-test.sh`，遇到失败即报告脚本名和退出码。`all` 与 `mise run verify` 仍只执行静态检查。运行前用 `mise run web-prepare` 准备 Web 依赖。自测使用可写的临时目录、Bash、Git、Perl、brotli、Rust、rg、Bun 和 mise 管理的发布工具（sccache、bun）。详见[发布工具说明](../tools/README.md#发布构建如何取用工具)。
 
-全部 14 项 `*-test.sh` 中，6 项没有对应的 `check.sh` 门禁子命令（只经门禁自测运行）：以下三项只在本节列出，另外三项测试发布与日历脚本的自测（`web-payload-test.sh`、`web-bundle-test.sh` 与 `dependency-cadence-test.sh`）以及其余 8 项对应 `check.sh` 门禁的自测均随下文各章节列出：
+全部 13 项 `*-test.sh` 中，7 项没有对应的 `check.sh` 门禁子命令（只经门禁自测运行）：以下三项只在本节列出，另外四项测试发布、构建输入与日历脚本的自测（`web-payload-test.sh`、`web-bundle-test.sh`、`web-build-inputs-test.sh` 与 `dependency-cadence-test.sh`）以及其余 6 项对应 `check.sh` 门禁的自测均随下文各章节列出：
 
 - `bash ci/checks/recovery-tables-test.sh`：核对[ops/deploy/RECOVERY.md](../../ops/deploy/RECOVERY.md)的“寄售跨 breaking 迁移回退汇总核对”一节覆盖迁移 000134–000137 新增的每个 `consignment_*` 表，并在临时副本中删去该节或一个表名，确认核对失败。
-- `bash ci/checks/release-formal-test.sh`：正式发行双 Solid 的四类调用身份（正式 tag push、tag 上手动候选、分支候选、只读查询）、正式身份断言的反例，以及 `docs/WEB-STACK.v1` 与页面导出树的装包、核对与拒绝；除只读 `source-fingerprint` 核对需要本机已运行 `mise install` 准备固定工具链外，其余均在临时目录与环境变量夹具中运行，不联网、不构建。
-- `bash ci/checks/consignment-release-features-test.sh`：发布配方拒绝寄售预览 feature，覆盖两种技术栈下的仓库配方及临时注入的分体、合并配方。
+- `bash ci/checks/release-formal-test.sh`：正式发行的四类调用身份（正式 tag push、tag 上手动候选、分支候选、只读查询）、正式身份断言的反例、已移除的 `AUCTION_WEB_STACK` 守卫（被设置且不是 `solid` 时在加载身份脚本与进入发布入口时以中文错误拒绝，且先于任何工具与目录副作用），以及 `docs/WEB-STACK.v1` 与页面导出树的装包、核对与拒绝；除只读 `source-fingerprint` 核对需要本机已运行 `mise install` 准备固定工具链外，其余均在临时目录与环境变量夹具中运行，不联网、不构建。
+- `bash ci/checks/consignment-release-features-test.sh`：发布配方拒绝寄售预览 feature，覆盖缺省与显式 `solid` 环境下的仓库配方及临时注入的分体、合并配方。
 
 ## 热字段镜像
 
@@ -69,15 +69,13 @@ bash ci/checks/published-migrations-test.sh
 
 为实现失败关闭，检查拒绝浅克隆：`git rev-parse --is-shallow-repository` 必须为 `false`，CI 的 `docs` 作业因此使用 `fetch-depth: 0`。本地缺少 tag 时先执行 `git fetch --tags`；没有发布 tag 时输出“仅有未发布的迁移”并通过。发布工作流的 `guard` 作业在构建前独立运行这一检查。
 
-## Web 输入依赖闭包
+## Web 构建输入
 
 ```bash
 bash ci/checks/web-build-inputs-test.sh
 ```
 
-`web-build-inputs` 从 `cargo metadata --format-version 1 --no-deps --locked --offline` 的结果读取依赖声明，以 `auction-web-public`、`auction-web-admin` 与 `auction-web-shared` 为入口，递归收集指向工作区成员的路径依赖。目标条件、可选 feature、构建和测试依赖的声明都计入。Dioxus 路径的 `web_inputs_fingerprint` 与 `web_build_identity` 共用一份清单，检查比较闭包与该清单，列出缺少与多出的依赖目录，有差异时退出 1。Solid 的 Web 与原生输入指纹覆盖 `web/**`，经 `--exclude-dir web/node_modules --exclude-dir web/.tmp` 排除安装与临时目录，TypeScript 的依赖方向由[Web 包边界](#web-包边界)检查。相关实现见[ci/checks/web-build-inputs.pl](web-build-inputs.pl)与[ci/release/build-identity.sh](../release/build-identity.sh)。
-
-`check.sh` 不再运行该检查（浏览器 Rust crate 已删除，不再有入口）；独立的回归脚本使用临时工作区验证传递依赖、指纹、复用和构建结束复核。
+浏览器 Rust crate 已删除，不再有“路径依赖闭包”可核对，`check.sh` 也没有对应门禁子命令；保留的是 Solid 构建输入的回归：自测在临时工作区验证 `web_inputs_fingerprint`、`build_inputs_fingerprint` 与共享构建号（`web_build_identity`）。`web/**`（含共享样式、资源、译文与两端页面）、`mise.lock`、根 `Cargo.toml` 与发布脚本的变化进入两端指纹；本 surface 的变化不进入对端指纹，但共享构建号随任一端变化；与 Web 无关的 crate 只进入原生输入；`web/node_modules` 与 `.tmp` 在任意层级都被 `--exclude-dir` 排除；工具配方（`ci/tools/rustup.sh`）只影响原生输入。复用回执部分覆盖：回执匹配时可复用，构建期间本 surface 的输入、对端输入（共享构建号）或依赖安装树摘要变化时 `web_build_inputs_unchanged` 复核失败，缺少 `build_id` 的旧回执拒绝复用。TypeScript 的依赖方向由[Web 包边界](#web-包边界)检查。相关实现见[ci/release/build-identity.sh](../release/build-identity.sh)与[ci/release/web-bundle.sh](../release/web-bundle.sh)。
 
 ## Web 发布清单
 
@@ -87,13 +85,13 @@ bash ci/checks/web-payload-test.sh
 
 自测在临时目录验证[发布清单门禁](../release/build-identity.sh)接受普通文件和压缩副本，拒绝源码映射、点文件和点目录下的文件，并检查失败时的文件路径诊断；Solid 用例同时构造 Public 与 Admin payload，覆盖入口引用闭包、入口标签的闭集语法（固定属性顺序与同行闭合、单引号/无引号/注释/禁用标签拒绝）、唯一的图标链接与带指纹 favicon、首屏 JS 计量、两端体积预算键与失败诊断。
 
-## Web 双栈构建入口
+## Web 构建入口
 
 ```bash
 bash ci/checks/web-bundle-test.sh
 ```
 
-自测用替身 mise 验证双端 Solid 且 `RUSTC_WRAPPER=sccache` 时固定包装器路径及 daemon 身份，并核对双端 Dioxus 与两种混合组合的工具集合和顺序。另覆盖 `ci/release/web-bundle.sh` 的双栈分支：Public 与 Admin 都接受 Dioxus/Solid，未知 surface 与技术栈仍失败；从 Public 开始请求时，只要 Admin 的组合被构建入口拒绝也在清理任何稳定目录之前失败，两端哨兵都保持不变；`web/node_modules` 缺失、准备凭据缺失/摘要不符/bun 版本不符、`node_modules/.bin/vite` 缺失时分别失败并提示 `mise run web-prepare`，凭据相符的正例通过；缺省与显式 `dioxus` 得到相同回执并通过替身 `dx` 走原 `bundle` 路径；Solid 回执记录两端 `stack=solid`、两端 web-solid feature 与 `profile=solid-release`；稳定目录用精确目标整体替换，Public 或 Admin 任一端的稳定 payload 缺失或摘要变化都会触发两端重建；brotli 的枚举、临时清单、`stat`、压缩与副本写入失败都会传播；`ci/release/release.sh` 的构建类入口只在由 tag 触发的正式发行 CI 运行中选择非 Solid 时拒绝，本地与分支上的手动候选构建可用，只读入口仍可运行。
+自测用替身 mise 验证 `RUSTC_WRAPPER=sccache` 时固定包装器路径及 daemon 身份，核对工具闭集（sccache、bun）及顺序，稳定目录只认 `public` 与 `admin`；`web/node_modules` 缺失、准备凭据缺失/摘要不符/bun 版本不符、`node_modules/.bin/vite` 缺失时分别失败并提示 `mise run web-prepare`，凭据相符的正例通过。`ci/release/web-bundle.sh` 用替身 `bun` 走完整入口：成功时经 bun 调用 vite 并写入 `profile=solid-release`、`stack=solid` 的回执；未知 surface 在任何构建与目录副作用之前失败；vite 构建失败时入口失败并保留旧稳定目录；并发的两次构建由 surface 锁串行化且不留备份目录；稳定目录用精确目标整体替换，中断后可恢复。brotli 的枚举、临时清单、`stat`、压缩与副本写入失败都会传播。发布入口 `ci/release/release.sh`：被设置且不是 `solid` 的 `AUCTION_WEB_STACK` 在任何工具与目录副作用之前拒绝，正式发行与装包同样；BUILD-INFO 的字段顺序、`web_stack_public/admin=solid` 与 `web-embed` feature、构建输入未变时复用、技术栈回执被改写时重建、Public 或 Admin 任一端的稳定 payload 缺失或摘要变化都会触发两端重建；`run-web` 带 `web-embed` 并注入页面构建号，缺少 `WEB-BUILD-INFO` 时提示先运行 `mise run web-build`；依赖清单对 `bun.lock` 摘要与 bun 版本失败的处理。
 
 ## Web 包边界
 
@@ -132,7 +130,7 @@ bash ci/checks/i18n-test.sh
 
 ## unwrap/expect 门禁
 
-根[Cargo.toml](../../Cargo.toml)的 workspace Clippy 将 `unwrap_used`、`expect_used` 设为 `deny`；所有成员继承统一策略。`lint` 检查 native 全工作区、全部 target 与 feature，再以 `--features web-embed` 单独检查两个 API 与合并服务，覆盖 `--all-features`（等于两端 Solid）看不到的 Dioxus 内嵌分支；`wasm` 分别检查 Public/Admin 浏览器及共享依赖，覆盖只在 `wasm32` 编译的分支；它还以 `wasm-release` profile 对两个页面 crate 运行 `cargo check` 并拒绝 rustc 告警，覆盖只在发布构型出现的告警（Clippy 规则仍只在 dev 构型检查）。构建脚本随所属成员检查；Clippy 会跳过部分宏展开，因此新增或修改本仓库宏时仍须核对定义中的 `unwrap`/`expect`，不能只依靠调用点的 Clippy 结果。
+根[Cargo.toml](../../Cargo.toml)的 workspace Clippy 将 `unwrap_used`、`expect_used` 设为 `deny`；所有成员继承统一策略。`lint` 检查 native 全工作区、全部 target 与 feature（`--all-features` 已含 `web-embed`）；构建脚本随所属成员检查；Clippy 会跳过部分宏展开，因此新增或修改本仓库宏时仍须核对定义中的 `unwrap`/`expect`，不能只依靠调用点的 Clippy 结果。
 
 测试豁免不放在 `clippy.toml`（Clippy 文档注明该配置文件不稳定、将来可能废弃，仓库不使用它），而是标准的 lint 属性：每个 crate 根写 `#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]`，每个集成测试目标的根文件写 `#![allow(...)]`。该属性只在测试构建生效；`lint` 以 `--all-targets` 同时检查非测试构建，所以生产函数里的 `unwrap`/`expect` 仍会被拒绝。新增 crate 或集成测试目标时须带上同样的属性。生产代码须显式传播错误或处理 `None`；不可恢复的启动不变量也应给出可行动的错误。必要例外只允许最小范围的 `#[expect(clippy::unwrap_used, reason = "中文原因")]` 或对应 `expect_used`，不得在非测试构建里 crate 级关闭。
 

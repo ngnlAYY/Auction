@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# 在临时工作区验证路径依赖闭包、指纹和复用回执。
+# 在临时工作区验证 Web 构建输入指纹、共享构建号与复用回执：web/ 下的样式、资源、译文与页面源码进入指纹，
+# node_modules 与临时目录排除，对端页面只改变共享构建号，构建期间输入变化使回执复核失败。
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-repository_root=$PWD
+real_root=$PWD
 unset AUCTION_WEB_STACK
 source ci/release/build-identity.sh
 source ci/release/web-bundle.sh
 
-# 指纹测试使用真实函数，但把工具身份与 Cargo 配置固定成同一个替身；两栈只在技术栈上不同。
+# 指纹测试使用真实函数，但把工具身份与 Cargo 配置固定成同一个替身。
 fixture_build_tools_identity() { printf '%s\n' 'fixture-tools'; }
 fixture_cargo_config_fingerprint() { printf '%s\n' 'fixture-cargo'; }
 build_tools_identity() { fixture_build_tools_identity; }
@@ -37,101 +38,19 @@ assert_output_differs() {
 
 fixture=$(mktemp -d)
 trap 'rm -rf -- "$fixture"' EXIT
-printf '[workspace]\nmembers = ["crates/*"]\nresolver = "3"\n' >"$fixture/Cargo.toml"
-for package in auction-{web-public,web-admin,web-shared,contracts,time,jobs}; do
-	directory="$fixture/crates/$package"
-	mkdir -p "$directory/src"
-	printf '[package]\nname = "%s"\nversion = "0.0.0"\n' "$package" >"$directory/Cargo.toml"
-	touch "$directory/src/lib.rs"
-done
-for surface in public admin; do
-	printf '\n[dependencies]\nauction-web-shared = { path = "../auction-web-shared" }\n' \
-		>>"$fixture/crates/auction-web-$surface/Cargo.toml"
-done
-printf '\n[dependencies]\nauction-contracts = { path = "../auction-contracts" }\n' \
-	>>"$fixture/crates/auction-web-shared/Cargo.toml"
-printf '\n[dependencies]\ntime = { package = "auction-time", path = "../auction-time" }\n' \
-	>>"$fixture/crates/auction-contracts/Cargo.toml"
-
-metadata=$(cargo metadata --manifest-path "$fixture/Cargo.toml" --format-version 1 --no-deps --locked --offline)
-checker="$repository_root/ci/checks/web-build-inputs.pl"
-perl "$checker" crates/auction-web-shared crates/auction-contracts crates/auction-time <<<"$metadata"
-if diagnostic=$(perl "$checker" crates/auction-web-shared crates/auction-contracts crates/auction-jobs <<<"$metadata" 2>&1); then
-	fail '同时漏列传递依赖和多列无关成员时应失败'
-fi
-[[ "$diagnostic" == *'缺少工作区依赖：crates/auction-time'* &&
-	"$diagnostic" == *'多出工作区依赖：crates/auction-jobs'* ]] || fail "$diagnostic"
-
-cd "$fixture"
-fixture_path_fingerprint() { (cd "$fixture" && path_fingerprint "$@"); }
-public_fingerprint=$(web_inputs_fingerprint public)
-admin_fingerprint=$(web_inputs_fingerprint admin)
-shared_build_id=$(web_build_identity)
-
-printf '// 后端源码变化\n' >>crates/auction-jobs/src/lib.rs
-assert_output_same '无关 crate 进入了 Web 输入' "$public_fingerprint" web_inputs_fingerprint public
-assert_output_same '无关 crate 进入了 Web 输入' "$admin_fingerprint" web_inputs_fingerprint admin
-assert_output_same '无关 crate 进入了 Web 输入' "$shared_build_id" web_build_identity
-
-printf '// 时间库源码变化\n' >>crates/auction-time/src/lib.rs
-assert_output_differs '时间库变化应使两端指纹和共享构建号失效' "$public_fingerprint" web_inputs_fingerprint public
-assert_output_differs '时间库变化应使两端指纹和共享构建号失效' "$admin_fingerprint" web_inputs_fingerprint admin
-assert_output_differs '时间库变化应使两端指纹和共享构建号失效' "$shared_build_id" web_build_identity
-
-# 单端正例：surface 自己的源码变化必须进入该端指纹。只断言“对端不影响”时，闭集若
-# 静默丢掉 crates/auction-web-<surface> 也不会被发现。
-public_fingerprint=$(web_inputs_fingerprint public)
-admin_fingerprint=$(web_inputs_fingerprint admin)
-printf '// 公开端源码变化\n' >>crates/auction-web-public/src/lib.rs
-assert_output_differs 'public 源码变化应进入 public 指纹' "$public_fingerprint" web_inputs_fingerprint public
-assert_output_same 'public 源码变化不应进入 admin 指纹' "$admin_fingerprint" web_inputs_fingerprint admin
-admin_fingerprint=$(web_inputs_fingerprint admin)
-printf '// 管理端源码变化\n' >>crates/auction-web-admin/src/lib.rs
-assert_output_differs 'admin 源码变化应进入 admin 指纹' "$admin_fingerprint" web_inputs_fingerprint admin
-
-# 固定工具环境和 payload 完整性，让两种判定都以构建号和输入变化为准。
-verify_web_payload() { [[ $1 == "$surface" && $2 == "$stable_root" ]]; }
-dx_version=fixture
-rustc_version=fixture
-brotli_version=fixture
-build_environment=$(build_env_fingerprint)
-stable_root="$fixture/payload"
-mkdir "$stable_root"
-web_build_info="$stable_root/WEB-BUILD-INFO"
-for surface in public admin; do
-	AUCTION_BUILD_ID=$(web_build_identity)
-	source_identity=$(web_inputs_fingerprint "$surface")
-	web_build_fields >"$web_build_info"
-	web_payload_reusable || fail "$surface 回执匹配时应能复用"
-	web_build_inputs_unchanged || fail "$surface 输入一致时应通过构建结束复核"
-
-	other=$(web_other_surface "$surface")
-	printf '// 对端源码变化\n' >>"crates/auction-web-$other/src/lib.rs"
-	current_build_id=$(web_build_identity)
-	assert_output_same "$surface 单端指纹应保持原值，共享构建号应变化" \
-		"$source_identity" web_inputs_fingerprint "$surface"
-	[[ "$current_build_id" != "$AUCTION_BUILD_ID" ]] ||
-		fail "$surface 单端指纹应保持原值，共享构建号应变化"
-	if web_build_inputs_unchanged; then fail "$surface 构建号变化时复核应失败"; fi
-	AUCTION_BUILD_ID=$current_build_id
-	if web_payload_reusable; then fail "$surface 带旧构建号的回执应拒绝复用"; fi
-
-	web_build_fields >"$web_build_info"
-	sed '/^build_id=/d' "$web_build_info" >"$fixture/legacy-receipt"
-	mv -- "$fixture/legacy-receipt" "$web_build_info"
-	if web_payload_reusable; then fail "$surface 缺少构建号的旧回执应拒绝复用"; fi
-done
-
-# 补齐 Solid 指纹需要的路径；前面的 Dioxus 用例已经跑完，不会受这些文件影响。
-mkdir -p "$fixture/web/src" "$fixture/web/node_modules/pkg" "$fixture/web/.tmp"
+mkdir -p "$fixture/crates/auction-jobs/src" "$fixture/web/src" "$fixture/web/node_modules/pkg" "$fixture/web/.tmp"
 mkdir -p "$fixture/web/public/node_modules/.vite/cache" "$fixture/web/tooling/.tmp" "$fixture/web/public/.tmp"
 mkdir -p "$fixture/web/public/deep/node_modules/pkg" "$fixture/web/public/deep/.tmp"
-mkdir -p "$fixture/crates/auction-web-shared/style" "$fixture/crates/auction-web-shared/assets"
+mkdir -p "$fixture/web/shared/style" "$fixture/web/shared/assets"
 for surface in public admin; do
-	mkdir -p "$fixture/crates/auction-web-$surface/assets" "$fixture/crates/auction-web-$surface/i18n"
-	printf 'surface\n' >"$fixture/crates/auction-web-$surface/assets/asset.txt"
-	printf 'surface\n' >"$fixture/crates/auction-web-$surface/i18n/en.ftl"
+	mkdir -p "$fixture/web/$surface/assets" "$fixture/web/$surface/i18n"
+	printf 'surface\n' >"$fixture/web/$surface/assets/asset.txt"
+	printf 'surface\n' >"$fixture/web/$surface/i18n/en.ftl"
+	printf '%s page\n' "$surface" >"$fixture/web/$surface/page.tsx"
 done
+printf '[workspace]\nmembers = ["crates/*"]\nresolver = "3"\n' >"$fixture/Cargo.toml"
+printf '[package]\nname = "auction-jobs"\nversion = "0.0.0"\n' >"$fixture/crates/auction-jobs/Cargo.toml"
+touch "$fixture/crates/auction-jobs/src/lib.rs"
 printf 'package\n' >"$fixture/web/package.json"
 printf 'app\n' >"$fixture/web/src/app.ts"
 printf 'module\n' >"$fixture/web/node_modules/pkg/index.js"
@@ -141,8 +60,8 @@ printf 'nested scratch\n' >"$fixture/web/tooling/.tmp/scratch.js"
 printf 'surface scratch\n' >"$fixture/web/public/.tmp/scratch.js"
 printf 'deep nested module\n' >"$fixture/web/public/deep/node_modules/pkg/index.js"
 printf 'deep nested scratch\n' >"$fixture/web/public/deep/.tmp/scratch.js"
-printf 'style\n' >"$fixture/crates/auction-web-shared/style/base.css"
-printf 'asset\n' >"$fixture/crates/auction-web-shared/assets/shared.txt"
+printf 'style\n' >"$fixture/web/shared/style/base.css"
+printf 'asset\n' >"$fixture/web/shared/assets/shared.txt"
 printf 'lock\n' >"$fixture/mise.lock"
 mkdir -p "$fixture/ci/release" "$fixture/ci/tools" "$fixture/.cargo"
 printf 'bundle\n' >"$fixture/ci/release/web-bundle.sh"
@@ -153,6 +72,18 @@ printf 'rustup\n' >"$fixture/ci/tools/rustup.sh"
 printf 'cargo lock\n' >"$fixture/Cargo.lock"
 printf '[toolchain]\n' >"$fixture/rust-toolchain.toml"
 printf '[build]\n' >"$fixture/.cargo/config.toml"
+
+# 各指纹函数都在夹具工作区内重新加载身份脚本并计算。
+in_fixture() (
+	cd "$fixture"
+	source "$real_root/ci/release/build-identity.sh"
+	"$@"
+)
+public_inputs() { in_fixture web_inputs_fingerprint public; }
+admin_inputs() { in_fixture web_inputs_fingerprint admin; }
+native_inputs() { in_fixture build_inputs_fingerprint; }
+shared_build_id() { in_fixture web_build_identity; }
+fixture_path_fingerprint() { in_fixture path_fingerprint "$@"; }
 
 # path_fingerprint 的缺省口径不能变化；排除项必须同时从 scope 标记和目录遍历中消失。
 printf 'one\n' >>"$fixture/web/node_modules/pkg/index.js"
@@ -187,127 +118,66 @@ printf 'deep nested scratch changed\n' >>"$fixture/web/public/deep/.tmp/scratch.
 assert_output_same '--exclude-dir 应跳过任意层级的 node_modules 与 .tmp' "$excluded_nested" \
 	fixture_path_fingerprint "${web_input_excludes[@]}" web
 
-solid_inputs_fingerprint() (
-	export AUCTION_WEB_STACK=solid
-	cd "$fixture"
-	source "$repository_root/ci/release/build-identity.sh"
-	web_inputs_fingerprint public
-)
-solid_admin_inputs_fingerprint() (
-	export AUCTION_WEB_STACK=solid
-	cd "$fixture"
-	source "$repository_root/ci/release/build-identity.sh"
-	web_inputs_fingerprint admin
-)
-solid_build_inputs_fingerprint() (
-	export AUCTION_WEB_STACK=solid
-	cd "$fixture"
-	source "$repository_root/ci/release/build-identity.sh"
-	build_inputs_fingerprint
-)
-solid_build_id() (
-	export AUCTION_WEB_STACK=solid
-	cd "$fixture"
-	source "$repository_root/ci/release/build-identity.sh"
-	web_build_identity
-)
-env_fingerprint_for_stack() (
-	local stack=$1
-	export AUCTION_WEB_STACK=$stack
-	cd "$repository_root"
-	source "$repository_root/ci/release/build-identity.sh"
-	build_tools_identity() { fixture_build_tools_identity; }
-	cargo_config_fingerprint() { fixture_cargo_config_fingerprint; }
-	build_env_fingerprint
-)
+public_fingerprint=$(public_inputs)
+admin_fingerprint=$(admin_inputs)
+native_fingerprint=$(native_inputs)
+build_id=$(shared_build_id)
+[[ "$build_id" =~ ^[0-9a-f]{32}$ ]] || fail "共享构建号应为 32 位十六进制：$build_id"
 
-solid_inputs=$(solid_inputs_fingerprint)
-solid_admin_inputs=$(solid_admin_inputs_fingerprint)
-solid_build_inputs=$(solid_build_inputs_fingerprint)
-solid_build_id_value=$(solid_build_id)
+# 每组输入变化后重新取基线，让后续断言只衡量自己的那一次变化。
+refresh() {
+	public_fingerprint=$(public_inputs)
+	admin_fingerprint=$(admin_inputs)
+	native_fingerprint=$(native_inputs)
+	build_id=$(shared_build_id)
+}
 
-printf 'web source\n' >>"$fixture/web/src/app.ts"
-assert_output_differs 'web/** 变化应进入 Solid 指纹' "$solid_inputs" solid_inputs_fingerprint
-assert_output_differs 'web/** 变化应进入 Solid 指纹' "$solid_build_inputs" solid_build_inputs_fingerprint
-assert_output_differs 'web/** 变化应进入 Solid 指纹' "$solid_build_id_value" solid_build_id
-solid_inputs=$(solid_inputs_fingerprint)
-solid_build_inputs=$(solid_build_inputs_fingerprint)
-solid_build_id_value=$(solid_build_id)
+# 两端共同的输入：web/ 源码、共享样式与资源、锁与发布脚本都进入两端指纹、原生输入与共享构建号。
+assert_shared_input() {
+	local label=$1 target=$2 text=$3
+	printf '%s\n' "$text" >>"$fixture/$target"
+	assert_output_differs "$label 应进入 public 指纹" "$public_fingerprint" public_inputs
+	assert_output_differs "$label 应进入 admin 指纹" "$admin_fingerprint" admin_inputs
+	assert_output_differs "$label 应进入共享构建号" "$build_id" shared_build_id
+	refresh
+}
+assert_shared_input 'web/ 源码' web/src/app.ts 'web source'
+assert_shared_input '共享样式' web/shared/style/base.css 'shared style'
+assert_shared_input '共享资源' web/shared/assets/shared.txt 'shared asset'
+assert_shared_input 'mise.lock' mise.lock lock
+assert_shared_input 'Cargo.toml' Cargo.toml cargo
+assert_shared_input '发布脚本 web-bundle.sh' ci/release/web-bundle.sh bundle
+assert_shared_input '身份脚本 build-identity.sh' ci/release/build-identity.sh identity
+assert_shared_input '依赖树脚本' ci/release/web-dependency-tree.sh tree
 
-printf 'shared style\n' >>"$fixture/crates/auction-web-shared/style/base.css"
-assert_output_differs '共享样式变化应进入 Solid 指纹' "$solid_inputs" solid_inputs_fingerprint
-assert_output_differs '共享样式变化应进入 Solid 指纹' "$solid_build_inputs" solid_build_inputs_fingerprint
-assert_output_differs '共享样式变化应进入 Solid 指纹' "$solid_build_id_value" solid_build_id
-solid_inputs=$(solid_inputs_fingerprint)
-solid_build_inputs=$(solid_build_inputs_fingerprint)
-solid_build_id_value=$(solid_build_id)
+# 单端输入：本 surface 的页面、资源与译文进入本端指纹与共享构建号，不进入对端指纹。
+for surface in public admin; do
+	case "$surface" in
+	public) own=public_inputs other_inputs=admin_inputs ;;
+	admin) own=admin_inputs other_inputs=public_inputs ;;
+	esac
+	own_before=$($own)
+	other_before=$($other_inputs)
+	for target in page.tsx assets/asset.txt i18n/en.ftl; do
+		printf '%s change\n' "$target" >>"$fixture/web/$surface/$target"
+		assert_output_differs "$surface 的 $target 应进入 $surface 指纹" "$own_before" "$own"
+		assert_output_same "$surface 的 $target 不应进入对端指纹" "$other_before" "$other_inputs"
+		assert_output_differs "$surface 的 $target 应改变共享构建号" "$build_id" shared_build_id
+		own_before=$($own)
+		build_id=$(shared_build_id)
+	done
+	refresh
+done
 
-printf 'shared asset\n' >>"$fixture/crates/auction-web-shared/assets/shared.txt"
-assert_output_differs '共享资源变化应进入 Solid 指纹' "$solid_inputs" solid_inputs_fingerprint
-assert_output_differs '共享资源变化应进入 Solid 指纹' "$solid_build_inputs" solid_build_inputs_fingerprint
-assert_output_differs '共享资源变化应进入 Solid 指纹' "$solid_build_id_value" solid_build_id
-solid_inputs=$(solid_inputs_fingerprint)
-solid_build_inputs=$(solid_build_inputs_fingerprint)
-solid_build_id_value=$(solid_build_id)
-
-printf 'public asset\n' >>"$fixture/crates/auction-web-public/assets/asset.txt"
-assert_output_differs 'public 资源变化应进入 Solid 指纹' "$solid_inputs" solid_inputs_fingerprint
-assert_output_differs 'public 资源变化应进入 Solid 指纹' "$solid_build_inputs" solid_build_inputs_fingerprint
-assert_output_differs 'public 资源变化应进入 Solid 指纹' "$solid_build_id_value" solid_build_id
-solid_inputs=$(solid_inputs_fingerprint)
-solid_build_inputs=$(solid_build_inputs_fingerprint)
-solid_build_id_value=$(solid_build_id)
-
-printf 'public i18n\n' >>"$fixture/crates/auction-web-public/i18n/en.ftl"
-assert_output_differs 'public 译文变化应进入 Solid 指纹' "$solid_inputs" solid_inputs_fingerprint
-assert_output_differs 'public 译文变化应进入 Solid 指纹' "$solid_build_inputs" solid_build_inputs_fingerprint
-assert_output_differs 'public 译文变化应进入 Solid 指纹' "$solid_build_id_value" solid_build_id
-solid_inputs=$(solid_inputs_fingerprint)
-solid_build_inputs=$(solid_build_inputs_fingerprint)
-solid_build_id_value=$(solid_build_id)
-
-# Admin 的 assets/i18n 与 web/admin 只进入 admin 指纹；public 指纹不得被带偏。
-mkdir -p "$fixture/web/public" "$fixture/web/admin"
-printf 'public page\n' >"$fixture/web/public/page.tsx"
-printf 'admin page\n' >"$fixture/web/admin/page.tsx"
-solid_inputs=$(solid_inputs_fingerprint)
-solid_admin_inputs=$(solid_admin_inputs_fingerprint)
-solid_build_id_value=$(solid_build_id)
-printf 'admin page edit\n' >>"$fixture/web/admin/page.tsx"
-assert_output_differs 'web/admin 变化应进入 Solid admin 指纹' \
-	"$solid_admin_inputs" solid_admin_inputs_fingerprint
-assert_output_same 'web/admin 变化不应进入 Solid public 指纹' "$solid_inputs" solid_inputs_fingerprint
-assert_output_differs 'web/admin 变化应改变共享构建号' "$solid_build_id_value" solid_build_id
-solid_inputs=$(solid_inputs_fingerprint)
-solid_admin_inputs=$(solid_admin_inputs_fingerprint)
-solid_build_id_value=$(solid_build_id)
-
-printf 'admin asset\n' >>"$fixture/crates/auction-web-admin/assets/asset.txt"
-assert_output_differs 'admin 资源变化应进入 Solid admin 指纹' \
-	"$solid_admin_inputs" solid_admin_inputs_fingerprint
-assert_output_same 'admin 资源变化不应进入 Solid public 指纹' "$solid_inputs" solid_inputs_fingerprint
-assert_output_differs 'admin 资源变化应改变共享构建号' "$solid_build_id_value" solid_build_id
-solid_inputs=$(solid_inputs_fingerprint)
-solid_admin_inputs=$(solid_admin_inputs_fingerprint)
-solid_build_id_value=$(solid_build_id)
-
-printf 'admin i18n\n' >>"$fixture/crates/auction-web-admin/i18n/en.ftl"
-assert_output_differs 'admin 译文变化应进入 Solid admin 指纹' \
-	"$solid_admin_inputs" solid_admin_inputs_fingerprint
-assert_output_same 'admin 译文变化不应进入 Solid public 指纹' "$solid_inputs" solid_inputs_fingerprint
-assert_output_differs 'admin 译文变化应改变共享构建号' "$solid_build_id_value" solid_build_id
-solid_inputs=$(solid_inputs_fingerprint)
-solid_admin_inputs=$(solid_admin_inputs_fingerprint)
-solid_build_id_value=$(solid_build_id)
-
+# 与 Web 无关的 crate 只进入原生输入，不进入 Web 指纹与共享构建号。
 printf 'unrelated\n' >>"$fixture/crates/auction-jobs/src/lib.rs"
-assert_output_same '无关 crate 不应进入 Solid public 指纹' "$solid_inputs" solid_inputs_fingerprint
-assert_output_same '无关 crate 不应改变 Solid 构建号' "$solid_build_id_value" solid_build_id
-assert_output_differs '无关 crate 仍应进入原生构建输入' "$solid_build_inputs" solid_build_inputs_fingerprint
-solid_inputs=$(solid_inputs_fingerprint)
-solid_build_inputs=$(solid_build_inputs_fingerprint)
-solid_build_id_value=$(solid_build_id)
+assert_output_same '无关 crate 不应进入 public 指纹' "$public_fingerprint" public_inputs
+assert_output_same '无关 crate 不应进入 admin 指纹' "$admin_fingerprint" admin_inputs
+assert_output_same '无关 crate 不应改变共享构建号' "$build_id" shared_build_id
+assert_output_differs '无关 crate 仍应进入原生构建输入' "$native_fingerprint" native_inputs
+refresh
 
+# node_modules 与临时目录不属于发布输入。
 printf 'node_modules\n' >>"$fixture/web/node_modules/pkg/index.js"
 printf 'temp\n' >>"$fixture/web/.tmp/scratch.js"
 printf 'nested node_modules\n' >>"$fixture/web/public/node_modules/.vite/cache/index.js"
@@ -315,63 +185,72 @@ printf 'nested temp\n' >>"$fixture/web/tooling/.tmp/scratch.js"
 printf 'nested surface temp\n' >>"$fixture/web/public/.tmp/scratch.js"
 printf 'deep nested module\n' >>"$fixture/web/public/deep/node_modules/pkg/index.js"
 printf 'deep nested temp\n' >>"$fixture/web/public/deep/.tmp/scratch.js"
-assert_output_same 'Solid 指纹应排除 node_modules 与临时目录' "$solid_inputs" solid_inputs_fingerprint
-assert_output_same 'Solid 原生输入指纹应排除 node_modules 与临时目录' \
-	"$solid_build_inputs" solid_build_inputs_fingerprint
-assert_output_same 'Solid 构建号应排除 node_modules 与临时目录' "$solid_build_id_value" solid_build_id
+assert_output_same '指纹应排除 node_modules 与临时目录' "$public_fingerprint" public_inputs
+assert_output_same '原生输入指纹应排除 node_modules 与临时目录' "$native_fingerprint" native_inputs
+assert_output_same '共享构建号应排除 node_modules 与临时目录' "$build_id" shared_build_id
 
-printf 'lock\n' >>"$fixture/mise.lock"
-assert_output_differs 'mise.lock 变化应进入 Solid 指纹' "$solid_inputs" solid_inputs_fingerprint
-assert_output_differs 'mise.lock 变化应进入 Solid 指纹' "$solid_build_inputs" solid_build_inputs_fingerprint
-assert_output_differs 'mise.lock 变化应进入 Solid 指纹' "$solid_build_id_value" solid_build_id
-solid_inputs=$(solid_inputs_fingerprint)
-solid_build_inputs=$(solid_build_inputs_fingerprint)
-solid_build_id_value=$(solid_build_id)
-
-printf 'cargo\n' >>"$fixture/Cargo.toml"
-assert_output_differs 'Cargo.toml 变化应进入 Solid 指纹' "$solid_inputs" solid_inputs_fingerprint
-assert_output_differs 'Cargo.toml 变化应进入 Solid 指纹' "$solid_build_inputs" solid_build_inputs_fingerprint
-assert_output_differs 'Cargo.toml 变化应进入 Solid 指纹' "$solid_build_id_value" solid_build_id
-solid_inputs=$(solid_inputs_fingerprint)
-solid_build_inputs=$(solid_build_inputs_fingerprint)
-solid_build_id_value=$(solid_build_id)
-
-printf 'bundle\n' >>"$fixture/ci/release/web-bundle.sh"
-assert_output_differs '发布脚本变化应进入 Solid 指纹' "$solid_inputs" solid_inputs_fingerprint
-assert_output_differs '发布脚本变化应进入 Solid 指纹' "$solid_build_inputs" solid_build_inputs_fingerprint
-assert_output_differs '发布脚本变化应进入 Solid 指纹' "$solid_build_id_value" solid_build_id
-solid_inputs=$(solid_inputs_fingerprint)
-solid_build_inputs=$(solid_build_inputs_fingerprint)
-solid_build_id_value=$(solid_build_id)
-
-printf 'identity\n' >>"$fixture/ci/release/build-identity.sh"
-assert_output_differs '身份脚本变化应进入 Solid 指纹' "$solid_inputs" solid_inputs_fingerprint
-assert_output_differs '身份脚本变化应进入 Solid 指纹' "$solid_build_inputs" solid_build_inputs_fingerprint
-assert_output_differs '身份脚本变化应进入 Solid 指纹' "$solid_build_id_value" solid_build_id
-solid_inputs=$(solid_inputs_fingerprint)
-solid_build_inputs=$(solid_build_inputs_fingerprint)
-solid_build_id_value=$(solid_build_id)
-
-printf 'tree\n' >>"$fixture/ci/release/web-dependency-tree.sh"
-assert_output_differs '依赖树脚本变化应进入 Solid 指纹' "$solid_inputs" solid_inputs_fingerprint
-assert_output_differs '依赖树脚本变化应进入 Solid 指纹' "$solid_build_inputs" solid_build_inputs_fingerprint
-assert_output_differs '依赖树脚本变化应进入 Solid 指纹' "$solid_build_id_value" solid_build_id
-solid_inputs=$(solid_inputs_fingerprint)
-solid_build_inputs=$(solid_build_inputs_fingerprint)
-solid_build_id_value=$(solid_build_id)
-
-printf 'rustup\n' >>"$fixture/ci/tools/rustup.sh"
-# 工具配方只影响原生构建：Solid 页面由 bun/vite 产出，`web_inputs_fingerprint` 的 Solid 闭包
-# （ci/README「Solid 取 web/**…、mise.lock 和相关发布脚本」）不含 ci/tools/rustup.sh，
+# 工具配方只影响原生构建：Solid 页面由 bun/vite 产出，Web 指纹的闭包不含 ci/tools/rustup.sh，
 # 因此共享构建号保持原值；要求它变化会让改 rustup 引导脚本也强制重建页面 payload。
-assert_output_differs '工具配方变化应进入原生构建输入' "$solid_build_inputs" solid_build_inputs_fingerprint
-assert_output_same '工具配方变化不应改变 Solid Web 构建号' "$solid_build_id_value" solid_build_id
+printf 'rustup\n' >>"$fixture/ci/tools/rustup.sh"
+assert_output_differs '工具配方变化应进入原生构建输入' "$native_fingerprint" native_inputs
+assert_output_same '工具配方变化不应改变共享构建号' "$build_id" shared_build_id
+refresh
 
-default_env=$(build_env_fingerprint)
-explicit_dioxus_env=$(env_fingerprint_for_stack dioxus)
-solid_env=$(env_fingerprint_for_stack solid)
-[[ -n "$default_env" && "$explicit_dioxus_env" == "$default_env" ]] ||
-	fail '缺省与显式 dioxus 的环境身份应相同'
-[[ -n "$solid_env" && "$solid_env" != "$default_env" ]] || fail 'Solid 技术栈应进入环境指纹'
+# 复用回执：固定工具环境和 payload 完整性，让两种判定都以构建号和输入变化为准。
+cd "$fixture"
+repository_root=$fixture
+verify_web_payload() { [[ $1 == "$surface" && $2 == "$stable_root" ]]; }
+bun_version='bun fixture'
+brotli_version=fixture
+tree_sha256=$(printf '%064d' 3)
+mkdir -p "$fixture/web/node_modules"
+printf 'lock_sha256=%064d\nbun_version=bun fixture\ntree_sha256=%s\n' 1 "$tree_sha256" \
+	>"$fixture/web/node_modules/.auction-prepared"
+solid_dependencies_tree=$tree_sha256
+build_environment=$(build_env_fingerprint)
+stable_root="$fixture/payload"
+mkdir "$stable_root"
+web_build_info="$stable_root/WEB-BUILD-INFO"
+for surface in public admin; do
+	AUCTION_BUILD_ID=$(web_build_identity)
+	source_identity=$(web_inputs_fingerprint "$surface")
+	web_build_fields >"$web_build_info"
+	web_payload_reusable || fail "$surface 回执匹配时应能复用"
+	web_build_inputs_unchanged || fail "$surface 输入一致时应通过构建结束复核"
+
+	# 构建期间本 surface 的输入变化：回执复核必须失败，旧回执不得复用。
+	printf '%s edit during build\n' "$surface" >>"web/$surface/page.tsx"
+	if web_build_inputs_unchanged; then fail "$surface 构建期间自身输入变化时复核应失败"; fi
+	source_identity=$(web_inputs_fingerprint "$surface")
+	AUCTION_BUILD_ID=$(web_build_identity)
+	web_build_fields >"$web_build_info"
+
+	# 对端源码变化：本端指纹保持，共享构建号变化，回执必须随之失效。
+	other=$(web_other_surface "$surface")
+	printf '// 对端源码变化\n' >>"web/$other/page.tsx"
+	current_build_id=$(web_build_identity)
+	assert_output_same "$surface 单端指纹应保持原值，共享构建号应变化" \
+		"$source_identity" web_inputs_fingerprint "$surface"
+	[[ "$current_build_id" != "$AUCTION_BUILD_ID" ]] ||
+		fail "$surface 单端指纹应保持原值，共享构建号应变化"
+	if web_build_inputs_unchanged; then fail "$surface 构建号变化时复核应失败"; fi
+	AUCTION_BUILD_ID=$current_build_id
+	if web_payload_reusable; then fail "$surface 带旧构建号的回执应拒绝复用"; fi
+
+	web_build_fields >"$web_build_info"
+	sed '/^build_id=/d' "$web_build_info" >"$fixture/legacy-receipt"
+	mv -- "$fixture/legacy-receipt" "$web_build_info"
+	if web_payload_reusable; then fail "$surface 缺少构建号的旧回执应拒绝复用"; fi
+done
+
+# 构建期间重新准备出另一棵依赖树时，复核必须失败。
+AUCTION_BUILD_ID=$(web_build_identity)
+surface=public
+source_identity=$(web_inputs_fingerprint public)
+web_build_fields >"$web_build_info"
+web_build_inputs_unchanged || fail '安装树摘要一致时复核应通过'
+printf 'lock_sha256=%064d\nbun_version=bun fixture\ntree_sha256=%064d\n' 1 4 \
+	>"$fixture/web/node_modules/.auction-prepared"
+if web_build_inputs_unchanged; then fail '准备凭据的安装树摘要变化后复核应失败'; fi
 
 printf '%s\n' 'Web 构建输入回归检查通过'

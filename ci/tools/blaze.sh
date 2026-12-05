@@ -28,7 +28,7 @@ case "$operation" in
       case "$argument" in
         --release | -r | --profile | --profile=* | --target | --target=* | \
           --target-dir | --target-dir=* | --config | --config=*)
-          printf 'Blaze 本地入口不接受 %s；发布、WASM 与配置覆盖请使用原有入口。\n' "$argument" >&2
+          printf 'Blaze 本地入口不接受 %s；发布与配置覆盖请使用原有入口。\n' "$argument" >&2
           exit 2
           ;;
       esac

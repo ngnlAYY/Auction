@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC1091,SC2030,SC2031,SC2032,SC2034,SC2329
-# 验证双栈构建入口：未支持的组合在清理前失败、Solid 依赖预检、Dioxus 原路径，
-# 以及发布入口的 feature 选择、回执复用与正式发行拒绝。
+# 验证构建入口：Solid 依赖预检、稳定目录换入、构建回执、发布入口的复用与正式发行拒绝。
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -11,14 +10,14 @@ source ci/release/build-identity.sh
 source ci/release/web-bundle.sh
 
 fail() {
-	printf 'Web 双栈构建入口回归失败：%s\n' "$1" >&2
+	printf 'Web 构建入口回归失败：%s\n' "$1" >&2
 	exit 1
 }
 
 fixture=$(mktemp -d)
 trap 'rm -rf -- "$fixture"' EXIT
 
-# 比较有序工具名与提供方，防止混合构建漏工具，或改变缺省 Dioxus 指纹的输入顺序。
+# 比较有序工具名与提供方，防止漏工具，或改变工具身份的输入顺序。
 assert_build_tools() {
 	local expected=$1 name actual=''
 	# 数组由上面的 source 加载。
@@ -29,29 +28,15 @@ assert_build_tools() {
 	[[ "$actual" == "$expected"$'\n' && ${#build_tool_providers[@]} -eq ${#build_tool_names[@]} ]] ||
 		fail "发布工具集合不正确：$actual"
 }
+assert_build_tools $'sccache=sccache\nbun=bun'
 
-dioxus_tools=$'dx=cargo:dioxus-cli\nesbuild=http:esbuild\nsccache=sccache\nwasm-bindgen=github:wasm-bindgen/wasm-bindgen\nwasm-opt=github:WebAssembly/binaryen'
-assert_build_tools "$dioxus_tools"
-for solid_surface in public admin; do
-	sed "s/^web_solid_surfaces=.*/web_solid_surfaces=($solid_surface)/" \
-		ci/release/build-identity.sh >"$fixture/build-identity-$solid_surface.sh"
-	(
-		export AUCTION_WEB_STACK=solid
-		# shellcheck source=ci/release/build-identity.sh
-		source "$fixture/build-identity-$solid_surface.sh"
-		[[ $(web_surface_stack "$solid_surface") == solid ]] || fail "$solid_surface 应使用 Solid"
-		[[ $(web_stack_marker) != $'public=solid\nadmin=solid' ]] || fail '另一端应使用 Dioxus'
-		assert_build_tools "$dioxus_tools"$'\nbun=bun'
-	)
-done
-
-# 替身只提供纯 Solid 候选工作流安装的页面工具与 Rust 包装器。
+# 替身只提供候选工作流安装的页面工具与 Rust 包装器。
 mkdir -p "$fixture"/tools/{bun,sccache}/bin
 printf '#!/usr/bin/env bash\nprintf "bun fixture\\n"\n' >"$fixture/tools/bun/bin/bun"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$fixture/tools/sccache/bin/sccache"
 chmod +x "$fixture/tools/"*/bin/*
 (
-	export AUCTION_WEB_STACK=solid RUSTC_WRAPPER=sccache
+	export RUSTC_WRAPPER=sccache
 	source ci/release/build-identity.sh
 	mise() {
 		case "$*" in
@@ -60,38 +45,17 @@ chmod +x "$fixture/tools/"*/bin/*
 		*) return 1 ;;
 		esac
 	}
-	assert_build_tools $'sccache=sccache\nbun=bun'
-	configure_build_tools || fail '纯 Solid 应能使用 mise 的 sccache'
+	configure_build_tools || fail '应能使用 mise 的 sccache'
 	[[ "$RUSTC_WRAPPER" == "$fixture/tools/sccache/bin/sccache" && -n ${SCCACHE_SERVER_UDS-} ]] ||
-		fail '纯 Solid 未固定 sccache 路径及 daemon 身份'
+		fail '未固定 sccache 路径及 daemon 身份'
 )
 
-# 函数级闭集：两端都可以切换 Dioxus 与 Solid，未知 surface 或技术栈仍被拒绝。
-web_bundle_stack_supported public dioxus || fail 'public/dioxus 应受支持'
-web_bundle_stack_supported public solid || fail 'public/solid 应受支持'
-web_bundle_stack_supported admin dioxus || fail 'admin/dioxus 应受支持'
-web_bundle_stack_supported admin solid || fail 'admin/solid 应受支持'
-if web_bundle_stack_supported public other; then fail '未知技术栈应被拒绝'; fi
-
-# 发布 feature 由逐 surface 的实际组合得出；缺省必须与原有常量逐字符相同。
-default_features=$(bash -c 'source "$1/ci/release/build-identity.sh"
-	web_cargo_features public-api
-	web_cargo_features admin-api
-	web_cargo_features server' _ "$repository_root")
-[[ "$default_features" == $'auction-public-api/web-embed\nauction-admin-api/web-embed\nauction-server/web-embed' ]] ||
-	fail "缺省 cargo feature 与原有常量不一致：$default_features"
-solid_features=$(AUCTION_WEB_STACK=solid bash -c 'source "$1/ci/release/build-identity.sh"
-	web_cargo_features public-api
-	web_cargo_features admin-api
-	web_cargo_features server' _ "$repository_root")
-[[ "$solid_features" == $'auction-public-api/web-solid\nauction-admin-api/web-solid\nauction-server/web-embed,auction-server/web-solid-public,auction-server/web-solid-admin' ]] ||
-	fail "solid 组合的 cargo feature 不正确：$solid_features"
-[[ $(bash ci/release/release.sh web-feature public) == web-embed &&
-	$(bash ci/release/release.sh web-feature admin) == web-embed ]] ||
-	fail '缺省运行任务应选择 web-embed'
-[[ $(AUCTION_WEB_STACK=solid bash ci/release/release.sh web-feature public) == web-solid &&
-	$(AUCTION_WEB_STACK=solid bash ci/release/release.sh web-feature admin) == web-solid ]] ||
-	fail 'solid 运行任务应让 Public 与 Admin 都用 web-solid'
+# 函数级闭集：稳定目录与标题只认 public 与 admin，未知 surface 失败。
+[[ $(web_surface_root public "$repository_root") == "$repository_root/target/web/public" &&
+	$(web_surface_root admin "$repository_root") == "$repository_root/target/web/admin" ]] ||
+	fail 'Web 稳定目录应固定在 target/web/<surface>'
+if web_surface_root other "$repository_root" >/dev/null; then fail '未知 surface 的稳定目录应被拒绝'; fi
+if web_surface_title other >/dev/null; then fail '未知 surface 的页面标题应被拒绝'; fi
 
 # 只有 release.yml 的 tag push 是正式包；手动选择同一 tag 仍须带候选标记。
 formal_suffix=$(GITHUB_ACTIONS=true GITHUB_EVENT_NAME=push GITHUB_REF_TYPE=tag \
@@ -103,37 +67,28 @@ dispatch_suffix=$(GITHUB_ACTIONS=true GITHUB_EVENT_NAME=workflow_dispatch GITHUB
 	fail '无法判定手动候选包后缀'
 [[ "$dispatch_suffix" == -candidate ]] || fail "手动 tag 构建必须带候选后缀：$dispatch_suffix"
 
-# 原生制品的输入指纹必须随实际技术栈变化；缺省不扫描 web/，Solid 加入 web/ 与栈标记。
+# 原生制品的输入指纹覆盖 web/ 与发布脚本；显式 solid 是唯一放行的开关取值，不改变指纹。
 default_inputs=$(bash -c 'source "$1/ci/release/build-identity.sh"; build_inputs_fingerprint' _ "$repository_root") ||
-	fail '无法计算缺省原生输入指纹'
+	fail '无法计算原生输入指纹'
 solid_inputs=$(AUCTION_WEB_STACK=solid bash -c 'source "$1/ci/release/build-identity.sh"; build_inputs_fingerprint' _ "$repository_root") ||
-	fail '无法计算 Solid 原生输入指纹'
-[[ "$default_inputs" =~ ^[0-9a-f]{64}$ && "$solid_inputs" =~ ^[0-9a-f]{64}$ && "$default_inputs" != "$solid_inputs" ]] ||
-	fail '实际技术栈未进入原生输入指纹'
+	fail '无法计算显式 solid 的原生输入指纹'
+[[ "$default_inputs" =~ ^[0-9a-f]{64}$ && "$solid_inputs" == "$default_inputs" ]] ||
+	fail '显式 solid 不应改变原生输入指纹'
 
-# 未设置 stack 的既有单元测试仍须得到原来的 Dioxus 回执。
+# 构建回执记录 profile、bun 版本与安装树摘要。
 surface=public
-dx_version='dx fixture'
-rustc_version='rustc fixture'
 brotli_version='brotli fixture'
 source_identity='source fixture'
 build_environment='environment fixture'
 AUCTION_BUILD_ID=0123456789abcdef0123456789abcdef
-default_fields=$(web_build_fields)
-stack=dioxus
-explicit_fields=$(web_build_fields)
-[[ "$default_fields" == "$explicit_fields" ]] || fail '缺省与显式 dioxus 的回执应相同'
-[[ "$default_fields" == *$'profile=wasm-release'* && "$default_fields" != *'stack='* ]] ||
-	fail 'Dioxus 回执应保持原字段'
-stack=solid
 bun_version='bun fixture'
 solid_dependencies_tree=$(printf '%064d' 2)
 solid_fields=$(web_build_fields)
 [[ "$solid_fields" == *$'profile=solid-release'* && "$solid_fields" == *$'stack=solid'* &&
 	"$solid_fields" == *'bun_version=bun fixture'* &&
 	"$solid_fields" == *"dependencies_tree_sha256=$solid_dependencies_tree"* &&
-	"$solid_fields" != *'dx_version='* ]] ||
-	fail 'Solid 回执应记录实际技术栈、bun 版本与安装树摘要'
+	"$solid_fields" == *"build_id=$AUCTION_BUILD_ID"* ]] ||
+	fail '回执应记录 profile、bun 版本、安装树摘要与构建号'
 unset solid_dependencies_tree
 
 # 准备凭据里的安装树摘要必须被读取；缺失或非法时失败关闭，避免回执记为无约束。
@@ -240,11 +195,12 @@ fi
 [[ "$diagnostic" == *'node_modules/.bin/vite'* && "$diagnostic" == *'mise run web-prepare'* ]] ||
 	fail 'Vite 缺失时缺少准备命令提示'
 
-# 替身 dx 记录调用并生成满足现有 Dioxus 改写步骤的最小目录；身份与门禁函数用固定值隔离。
+# 替身 bun 记录调用并生成满足入口门禁的最小 Solid 产物；身份与门禁函数用固定值隔离。
 make_bundle_fixture() {
 	local directory=$1
 	mkdir -p "$directory/ci/release" "$directory/bin"
 	cp ci/release/build-identity.sh ci/release/web-bundle.sh "$directory/ci/release/"
+	make_prepared_web "$directory" || return 1
 	cat >>"$directory/ci/release/build-identity.sh" <<'FIXTURE'
 configure_build_tools() { :; }
 web_inputs_fingerprint() { printf '%064d\n' 0; }
@@ -263,18 +219,18 @@ show) printf '1700000000\n' ;;
 *) exit 2 ;;
 esac
 FIXTURE
-	cat >"$directory/bin/dx" <<'FIXTURE'
+	cat >"$directory/bin/bun" <<'FIXTURE'
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ ${1:-} == --version ]]; then
-	printf 'dx 0.7.0\n'
+	printf 'bun fixture\n'
 	exit 0
 fi
-printf '%s\n' "$*" >>"${DIOXUS_CALL_LOG:?}"
+printf '%s\n' "$*" >>"${BUN_CALL_LOG:?}"
 out=''
 while (($#)); do
 	case "$1" in
-	--out-dir)
+	--outDir)
 		out=$2
 		shift 2
 		;;
@@ -282,142 +238,61 @@ while (($#)); do
 	esac
 done
 [[ -n "$out" ]]
-root="$out/public"
-mkdir -p "$root/assets"
+mkdir -p "$out/assets"
 printf '%s\n' \
 	'<!doctype html>' \
 	'<html><head>' \
-	'<link rel="preload" as="script" href="/./assets/entry.js">' \
-	'<script type="module" src="/./assets/entry.js"></script>' \
-	'<link rel="stylesheet" href="/./assets/base-dxh123.css" type="text/css"><link rel="stylesheet" href="/./assets/public-dxh123.css" type="text/css"><link rel="stylesheet" href="/./assets/desktop-dxh123.css" type="text/css"><link rel="stylesheet" href="/./assets/mobile-dxh123.css" type="text/css"><link rel="stylesheet" href="/./assets/console-dxh123.css" type="text/css">' \
-	'</head><body></body></html>' >"$root/index.html"
-	printf 'entry\n' >"$root/assets/entry.js"
-	printf 'wasm\n' >"$root/assets/auction-web-public_bg01234567.wasm"
-	for name in base public desktop mobile console; do
-		printf 'body { color: black; }\n' >"$root/assets/$name-dxh123.css"
-	done
+	'<meta charset="utf-8">' \
+	'<title>Auction 公开站点</title>' \
+	'<link rel="icon" href="/favicon.ico">' \
+	'<script data-cfasync="false" type="module" crossorigin src="/assets/index-AbCd1234.js"></script>' \
+	'</head><body><div id="root"></div></body></html>' >"$out/index.html"
+printf 'entry\n' >"$out/assets/index-AbCd1234.js"
 FIXTURE
-	cat >"$directory/bin/wasm-opt" <<'FIXTURE'
-#!/usr/bin/env bash
-set -euo pipefail
-if [[ -n "${WASM_OPT_CALL_LOG:-}" ]]; then
-	printf '%s\n' "$*" >>"$WASM_OPT_CALL_LOG"
-fi
-if [[ "${WASM_OPT_FAIL:-0}" == 1 ]]; then
-	printf 'simulated wasm-opt failure\n' >&2
-	exit 1
-fi
-input=''
-output=''
-while (($#)); do
-	case "$1" in
-	-o)
-		output=$2
-		shift 2
-		;;
-	--*)
-		shift
-		;;
-	-*)
-		shift
-		;;
-	*)
-		input=$1
-		shift
-		;;
-	esac
-done
-[[ -n "$input" && -n "$output" ]]
-cp -- "$input" "$output"
-FIXTURE
-	chmod +x "$directory/bin/git" "$directory/bin/dx" "$directory/bin/wasm-opt"
+	chmod +x "$directory/bin/git" "$directory/bin/bun"
 }
 
-run_dioxus_fixture() {
-	local directory=$1 mode=$2 log=$1/calls.log
-	if [[ "$mode" == default ]]; then
-		(
-			unset AUCTION_WEB_STACK
-			FIXTURE_ROOT=$directory DIOXUS_CALL_LOG=$log PATH="$directory/bin:$PATH" \
-				bash "$directory/ci/release/web-bundle.sh" public
-		) >"$directory/stdout-$mode" 2>"$directory/stderr-$mode"
-	else
-		(
-			export AUCTION_WEB_STACK=dioxus
-			FIXTURE_ROOT=$directory DIOXUS_CALL_LOG=$log PATH="$directory/bin:$PATH" \
-				bash "$directory/ci/release/web-bundle.sh" public
-		) >"$directory/stdout-$mode" 2>"$directory/stderr-$mode"
-	fi
-}
-
-default_fixture=$fixture/default
-explicit_fixture=$fixture/explicit
-make_bundle_fixture "$default_fixture"
-make_bundle_fixture "$explicit_fixture"
-run_dioxus_fixture "$default_fixture" default
-run_dioxus_fixture "$explicit_fixture" explicit
-for directory in "$default_fixture" "$explicit_fixture"; do
-	grep -Fq -- 'bundle -p auction-web-public --platform web --profile wasm-release' "$directory/calls.log" ||
-		fail '缺省或显式 dioxus 应走原 dx bundle 路径'
-	[[ -f "$directory/target/dx/build/auction-web-public/web/WEB-BUILD-INFO" ]] ||
-		fail 'Dioxus 构建应写入稳定目录回执'
-	grep -Eq '^profile=wasm-release$' "$directory/target/dx/build/auction-web-public/web/WEB-BUILD-INFO" ||
-		fail 'Dioxus 回执 profile 不应改变'
-done
-sed -E -e "s|$default_fixture|<fixture>|g" -e 's/\.next\.[[:alnum:]]{6}( |$)/.next.<nonce>\1/g' \
-	"$default_fixture/calls.log" >"$fixture/default-calls"
-sed -E -e "s|$explicit_fixture|<fixture>|g" -e 's/\.next\.[[:alnum:]]{6}( |$)/.next.<nonce>\1/g' \
-	"$explicit_fixture/calls.log" >"$fixture/explicit-calls"
-cmp -s "$fixture/default-calls" "$fixture/explicit-calls" ||
-	fail '缺省与显式 dioxus 的 dx 调用应完全一致'
-
-wasm_opt_fail_fixture=$fixture/wasm-opt-fail
-make_bundle_fixture "$wasm_opt_fail_fixture"
-if (
-	unset AUCTION_WEB_STACK
-	FIXTURE_ROOT=$wasm_opt_fail_fixture \
-		DIOXUS_CALL_LOG=$wasm_opt_fail_fixture/calls.log \
-		WASM_OPT_FAIL=1 \
-		PATH="$wasm_opt_fail_fixture/bin:$PATH" \
-		bash "$wasm_opt_fail_fixture/ci/release/web-bundle.sh" public
-) >/dev/null 2>"$wasm_opt_fail_fixture/stderr"; then
-	fail 'wasm-opt 非零退出时不应静默放行未优化 WASM'
-fi
-grep -Fq 'wasm-opt 收缩失败' "$wasm_opt_fail_fixture/stderr" ||
-	fail 'wasm-opt 失败时缺少明确诊断'
-
-# 身份层把两端都标成 Solid，但让构建入口的闭集拒绝 admin:solid，验证它在清理前失败。
-unsupported=$fixture/unsupported
-make_bundle_fixture "$unsupported"
-sed -i 's/public:dioxus | public:solid | admin:dioxus | admin:solid/public:dioxus | public:solid | admin:dioxus/' \
-	"$unsupported/ci/release/web-bundle.sh"
-# 改写必须可验证：上游格式变化会让 sed 静默变成空操作，用例随即测错对象。
-grep -Fq 'public:dioxus | public:solid | admin:dioxus)' "$unsupported/ci/release/web-bundle.sh" ||
-	fail '未支持组合夹具的 sed 未生效'
-for surface in public admin; do
-	mkdir -p "$unsupported/target/web/$surface" \
-		"$unsupported/target/dx/build/auction-web-$surface/web"
-	printf '%s solid sentinel\n' "$surface" >"$unsupported/target/web/$surface/SENTINEL"
-	printf '%s dioxus sentinel\n' "$surface" \
-		>"$unsupported/target/dx/build/auction-web-$surface/web/SENTINEL"
-done
-if diagnostic=$(
+run_bundle_fixture() {
+	local directory=$1 label=$2
 	(
-		export AUCTION_WEB_STACK=solid
-		FIXTURE_ROOT=$unsupported PATH="$unsupported/bin:$PATH" \
-				bash "$unsupported/ci/release/web-bundle.sh" public
-	) 2>&1
-); then
-	fail '从 public 开始遇到构建入口拒绝的 admin=solid 应失败'
+		FIXTURE_ROOT=$directory BUN_CALL_LOG=$directory/calls.log PATH="$directory/bin:$PATH" \
+			bash "$directory/ci/release/web-bundle.sh" "${3:-public}"
+	) >"$directory/stdout-$label" 2>"$directory/stderr-$label"
+}
+
+bundle_fixture=$fixture/bundle
+make_bundle_fixture "$bundle_fixture"
+run_bundle_fixture "$bundle_fixture" first || fail "Solid 构建入口应成功：$(<"$bundle_fixture/stderr-first")"
+grep -Fq -- './node_modules/.bin/vite build --config public/vite.config.ts' "$bundle_fixture/calls.log" ||
+	fail 'Solid 构建应经 bun 调用 vite'
+bundle_info=$bundle_fixture/target/web/public/WEB-BUILD-INFO
+[[ -f "$bundle_info" ]] || fail 'Solid 构建应写入稳定目录回执'
+grep -Eq '^profile=solid-release$' "$bundle_info" && grep -Eq '^stack=solid$' "$bundle_info" ||
+	fail 'Solid 回执应记录 profile 与 stack'
+
+# 未知 surface 在任何构建与目录副作用之前失败。
+unknown_fixture=$fixture/unknown
+make_bundle_fixture "$unknown_fixture"
+if run_bundle_fixture "$unknown_fixture" unknown other; then
+	fail '未知 surface 应被拒绝'
 fi
-[[ "$diagnostic" == *'尚未支持的 Web 技术栈组合：admin=solid'* ]] ||
-	fail "未支持组合的诊断不明确：$diagnostic"
-for surface in public admin; do
-	[[ $(<"$unsupported/target/web/$surface/SENTINEL") == "$surface solid sentinel" &&
-		$(<"$unsupported/target/dx/build/auction-web-$surface/web/SENTINEL") == \
-			"$surface dioxus sentinel" ]] ||
-		fail "从 public 开始拒绝时清理了 $surface 稳定目录"
-done
+grep -Fq '未知 Web surface：other' "$unknown_fixture/stderr-unknown" || fail '未知 surface 缺少诊断'
+[[ ! -e "$unknown_fixture/target" && ! -e "$unknown_fixture/calls.log" ]] ||
+	fail '未知 surface 拒绝前已产生构建副作用'
+
+# 构建工具失败时不得发布半成品：旧稳定目录保持原样。
+failing_fixture=$fixture/bundle-failing
+make_bundle_fixture "$failing_fixture"
+mkdir -p "$failing_fixture/target/web/public"
+printf 'old payload\n' >"$failing_fixture/target/web/public/SENTINEL"
+printf '#!/usr/bin/env bash\n[[ ${1:-} == --version ]] && { printf "bun fixture\\n"; exit 0; }\nexit 1\n' \
+	>"$failing_fixture/bin/bun"
+if run_bundle_fixture "$failing_fixture" failing; then
+	fail 'vite 构建失败时入口应失败'
+fi
+grep -Fq 'Solid Web 构建失败' "$failing_fixture/stderr-failing" || fail 'vite 构建失败缺少诊断'
+[[ $(<"$failing_fixture/target/web/public/SENTINEL") == 'old payload' ]] ||
+	fail 'vite 构建失败时改动了旧稳定目录'
 
 # 稳定目录换入必须整体替换已有目标，而不是把候选目录塞进旧目录。
 install_fixture=$fixture/install
@@ -432,13 +307,13 @@ install_generated_directory "$install_fixture/next" "$install_fixture/current" |
 # 并发走真实构建入口，验证 surface 锁覆盖生成、复用判定和稳定目录换入。
 parallel_fixture=$fixture/install-parallel
 make_bundle_fixture "$parallel_fixture"
-run_dioxus_fixture "$parallel_fixture" default &
+run_bundle_fixture "$parallel_fixture" a &
 first_writer=$!
-run_dioxus_fixture "$parallel_fixture" explicit &
+run_bundle_fixture "$parallel_fixture" b &
 second_writer=$!
 wait "$first_writer" || fail '并发换入 A 失败'
 wait "$second_writer" || fail '并发换入 B 失败'
-parallel_root="$parallel_fixture/target/dx/build/auction-web-public/web"
+parallel_root="$parallel_fixture/target/web/public"
 [[ -f "$parallel_root/public/index.html" && -f "$parallel_root/WEB-BUILD-INFO" ]] ||
 	fail '并发换入留下不完整目标'
 if compgen -G "$parallel_root.previous.*" >/dev/null; then
@@ -533,7 +408,7 @@ fi
 if (
 	set +o pipefail
 	find() { printf '1\n'; return 42; }
-	web_payload_sizes_dioxus public "$find_fixture"
+	web_payload_sizes public "$find_fixture"
 ) >"$fixture/out" 2>"$fixture/diagnostic"; then
 	fail 'find 部分输出后失败时 payload 体积不应成功'
 fi
@@ -559,9 +434,9 @@ if ! (
 fi
 
 default_fingerprint=$(bash ci/release/release.sh source-fingerprint 2>/dev/null)
-[[ "$default_fingerprint" =~ ^[0-9a-f]{64}$ ]] || fail '缺省发布入口不应被 Solid 拒绝'
+[[ "$default_fingerprint" =~ ^[0-9a-f]{64}$ ]] || fail '发布入口应能给出源码指纹'
 
-# 正式发行 = release.yml 的 tag push；两端不全是 Solid（缺省 Dioxus）时必须在任何工具或目录副作用之前拒绝。
+# 正式发行 = release.yml 的 tag push；被设置且不是 solid 的 AUCTION_WEB_STACK 必须在任何工具或目录副作用之前拒绝。
 make_tagged_release_fixture() {
 	local directory=$1
 	mkdir -p "$directory/ci/release" "$directory/bin" \
@@ -580,7 +455,7 @@ fi
 printf '%s\n' "$*" >>"${CARGO_CALL_LOG:?}"
 exit 0
 FIXTURE
-	for tool in mktemp bun dx; do
+	for tool in mktemp bun; do
 		cat >"$directory/bin/$tool" <<'FIXTURE'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -588,7 +463,7 @@ printf '%s\n' "${0##*/}" >>"${TOOL_SENTINEL_LOG:?}"
 exit 1
 FIXTURE
 	done
-	chmod +x "$directory/bin/cargo" "$directory/bin/mktemp" "$directory/bin/bun" "$directory/bin/dx"
+	chmod +x "$directory/bin/cargo" "$directory/bin/mktemp" "$directory/bin/bun"
 	printf 'artifact sentinel\n' >"$directory/target/dist/artifacts/embedded/SENTINEL"
 	printf 'build sentinel\n' >"$directory/target/dist/build/embedded/SENTINEL"
 	printf 'schema=auction-web-build/1\nsurface=public\nbuild_id=0123456789abcdef0123456789abcdef\n' \
@@ -611,17 +486,17 @@ if diagnostic=$(
 	(
 		cd "$tagged"
 		GITHUB_ACTIONS=true GITHUB_EVENT_NAME=push GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v9.9.9 \
-			GITHUB_REPOSITORY=fixture/repo \
+			GITHUB_REPOSITORY=fixture/repo AUCTION_WEB_STACK=dioxus \
 			GITHUB_WORKFLOW_REF=fixture/repo/.github/workflows/release.yml@refs/tags/v9.9.9 \
 			CARGO_CALL_LOG="$tagged/calls.log" TOOL_SENTINEL_LOG="$tagged/tools.log" \
 			PATH="$tagged/bin:$PATH" bash ci/release/release.sh release-check --allow-dirty
 	) 2>&1
 ); then
-	fail '正式发行在缺省 Dioxus 下应被拒绝'
+	fail 'AUCTION_WEB_STACK=dioxus 下的正式发行应被拒绝'
 fi
-[[ "$diagnostic" == *'正式发行必须 Public 与 Admin 两端都使用 Solid'* ]] || fail "正式发行拒绝缺少明确诊断：$diagnostic"
+[[ "$diagnostic" == *'Dioxus 版页面已移除'* ]] || fail "正式发行拒绝缺少明确诊断：$diagnostic"
 [[ ! -e "$tagged/calls.log" ]] || fail '正式发行拒绝前已执行 cargo'
-[[ ! -e "$tagged/tools.log" ]] || fail '正式发行拒绝前已调用 mktemp、bun 或 dx'
+[[ ! -e "$tagged/tools.log" ]] || fail '正式发行拒绝前已调用 mktemp 或 bun'
 for sentinel in \
 	"$tagged/target/dist/artifacts/embedded/SENTINEL" \
 	"$tagged/target/dist/build/embedded/SENTINEL"; do
@@ -635,22 +510,22 @@ if diagnostic=$(
 	(
 		cd "$tagged"
 		GITHUB_ACTIONS=true GITHUB_EVENT_NAME=push GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v9.9.9 \
-			GITHUB_REPOSITORY=fixture/repo \
+			GITHUB_REPOSITORY=fixture/repo AUCTION_WEB_STACK=dioxus \
 			GITHUB_WORKFLOW_REF=fixture/repo/.github/workflows/release.yml@refs/tags/v9.9.9 \
 			CARGO_CALL_LOG="$tagged/calls.log" TOOL_SENTINEL_LOG="$tagged/tools.log" \
 			PATH="$tagged/bin:$PATH" bash ci/release/release.sh package --allow-dirty
 	) 2>&1
 ); then
-	fail '正式发行装包在缺省 Dioxus 下应被拒绝'
+	fail 'AUCTION_WEB_STACK=dioxus 下的正式发行装包应被拒绝'
 fi
-[[ "$diagnostic" == *'正式发行必须 Public 与 Admin 两端都使用 Solid'* ]] ||
+[[ "$diagnostic" == *'Dioxus 版页面已移除'* ]] ||
 	fail "正式发行装包拒绝缺少明确诊断：$diagnostic"
 [[ ! -e "$tagged/calls.log" ]] || fail '正式发行装包拒绝前已执行 cargo'
-[[ ! -e "$tagged/tools.log" ]] || fail '正式发行装包拒绝前已调用 mktemp、bun 或 dx'
+[[ ! -e "$tagged/tools.log" ]] || fail '正式发行装包拒绝前已调用 mktemp 或 bun'
 
 if (
 	cd "$tagged"
-	GITHUB_ACTIONS=true GITHUB_REF_TYPE=branch AUCTION_WEB_STACK=solid \
+	GITHUB_ACTIONS=true GITHUB_REF_TYPE=branch \
 		CARGO_CALL_LOG="$tagged/branch-calls.log" TOOL_SENTINEL_LOG="$tagged/branch-tools.log" \
 		PATH="$tagged/bin:$PATH" bash ci/release/release.sh run-web public
 ) >"$tagged/branch.out" 2>&1; then
@@ -659,11 +534,11 @@ else
 	fail "非 tag 触发不应被正式发行守卫拒绝：$(<"$tagged/branch.out")"
 fi
 grep -q '^run AUCTION_BUILD_ID=0123456789abcdef0123456789abcdef' "$tagged/branch-calls.log" ||
-	fail 'Solid 本地运行未注入页面构建号'
+	fail '本地运行未注入页面构建号'
 [[ ! -e "$tagged/branch-tools.log" ]] || fail '本地运行不应调用发布工具'
 [[ ! -e "$tagged/target/dist/tmp" ]] || fail '正式发行装包拒绝前创建了临时目录'
 
-# 原生复用身份必须包含两端实际技术栈：缺省回执在 solid 下判为不可复用并按 solid 重建。
+# 原生制品的复用以构建输入、feature、制品摘要与两端当前 payload 为准。
 make_reuse_release_fixture() {
 	local directory=$1
 	mkdir -p "$directory/ci/release" "$directory/bin"
@@ -695,9 +570,9 @@ source "$FIXTURE_ROOT/ci/release/build-identity.sh"
 root=$(web_surface_root "$1" "${FIXTURE_ROOT:?}")
 mkdir -p "$root/public"
 payload_sha=$(printf '%064d' 5)
-if [[ ( ${AUCTION_WEB_STACK:-dioxus} == solid || ${FIXTURE_CHANGED_PAYLOAD:-0} == 1 ) && "$1" == public ]]; then
+if [[ ${FIXTURE_CHANGED_PAYLOAD:-0} == 1 && "$1" == public ]]; then
 	payload_sha=$(printf '%064d' 6)
-elif [[ ( ${AUCTION_WEB_STACK:-dioxus} == solid || ${FIXTURE_CHANGED_PAYLOAD:-0} == 1 ) && "$1" == admin ]]; then
+elif [[ ${FIXTURE_CHANGED_PAYLOAD:-0} == 1 && "$1" == admin ]]; then
 	payload_sha=$(printf '%064d' 7)
 fi
 printf '%s\n' "$payload_sha" >"$root/PAYLOAD-SHA256"
@@ -736,11 +611,7 @@ for package in "${packages[@]}"; do
 	chmod +x "$target/release/$package"
 done
 FIXTURE
-	cat >"$directory/bin/dx" <<'FIXTURE'
-#!/usr/bin/env bash
-exit 0
-FIXTURE
-	chmod +x "$directory/bin/cargo" "$directory/bin/dx"
+	chmod +x "$directory/bin/cargo"
 	printf '[workspace.package]\nversion = "9.9.9"\n' >"$directory/Cargo.toml"
 	printf 'lock\n' >"$directory/Cargo.lock"
 	(
@@ -754,59 +625,50 @@ FIXTURE
 }
 
 run_release_fixture() {
-	local directory=$1 stack=$2 output=$3
-	if [[ "$stack" == default ]]; then
-		(
-			cd "$directory"
-			unset AUCTION_WEB_STACK
-			FIXTURE_ROOT=$directory CARGO_CALL_LOG="$directory/calls.log" \
-				WEB_BUNDLE_CALL_LOG="$directory/web-bundle.log" \
-				PATH="$directory/bin:$PATH" bash ci/release/release.sh build-embedded
-		) >"$output" 2>&1
-	else
-		(
-			cd "$directory"
-			export AUCTION_WEB_STACK=$stack
-			FIXTURE_ROOT=$directory CARGO_CALL_LOG="$directory/calls.log" \
-				WEB_BUNDLE_CALL_LOG="$directory/web-bundle.log" \
-				PATH="$directory/bin:$PATH" bash ci/release/release.sh build-embedded
-		) >"$output" 2>&1
-	fi
+	local directory=$1 output=$2
+	(
+		cd "$directory"
+		FIXTURE_ROOT=$directory CARGO_CALL_LOG="$directory/calls.log" \
+			WEB_BUNDLE_CALL_LOG="$directory/web-bundle.log" \
+			PATH="$directory/bin:$PATH" bash ci/release/release.sh build-embedded
+	) >"$output" 2>&1
 }
 
 reuse=$fixture/reuse
 make_reuse_release_fixture "$reuse"
-run_release_fixture "$reuse" default "$reuse/default.out" || fail '缺省发布构建替身应成功'
-cp "$reuse/target/dist/artifacts/embedded/BUILD-INFO" "$reuse/default-info"
-if grep -q '^web_stack_' "$reuse/default-info"; then
-	fail '缺省 BUILD-INFO 不应包含技术栈字段'
-fi
-expected_keys='schema variant source_commit source_worktree source_fingerprint cargo_lock_sha256 features build_inputs_sha256 build_env_sha256'
-actual_keys=$(sed -n 's/^\([^=]*\)=.*/\1/p' "$reuse/default-info" | tr '\n' ' ')
+run_release_fixture "$reuse" "$reuse/first.out" || fail '发布构建替身应成功'
+cp "$reuse/target/dist/artifacts/embedded/BUILD-INFO" "$reuse/first-info"
+expected_keys='schema variant source_commit source_worktree source_fingerprint cargo_lock_sha256 features web_stack_public web_stack_admin build_inputs_sha256 build_env_sha256'
+actual_keys=$(sed -n 's/^\([^=]*\)=.*/\1/p' "$reuse/first-info" | tr '\n' ' ')
 [[ "$actual_keys" == "$expected_keys " ]] ||
-	fail "缺省 BUILD-INFO 字段顺序发生变化：$actual_keys"
-[[ $(wc -l <"$reuse/calls.log") -eq 1 ]] || fail '缺省发布构建应只调用一次 cargo'
-run_release_fixture "$reuse" default "$reuse/reuse.out" || fail '缺省发布构建再次运行应成功'
-[[ $(<"$reuse/reuse.out") == *'复用'* ]] || fail '缺省发布构建输入未变时应复用'
-[[ $(wc -l <"$reuse/calls.log") -eq 1 ]] || fail '缺省复用不应重新调用 cargo'
-run_release_fixture "$reuse" solid "$reuse/solid.out" || fail 'Solid 候选构建应成功'
-[[ $(<"$reuse/solid.out") != *'复用'* ]] || fail '技术栈变化后不得复用缺省制品'
-[[ $(wc -l <"$reuse/calls.log") -eq 2 ]] || fail '技术栈变化后应重新编译'
-info="$reuse/target/dist/artifacts/embedded/BUILD-INFO"
-grep -qx 'web_stack_public=solid' "$info" || fail 'Solid 回执未记录 Public 技术栈'
-grep -qx 'web_stack_admin=solid' "$info" || fail 'Solid 回执未记录 Admin 技术栈'
-grep -qx 'features=auction-public-api/web-solid,auction-admin-api/web-solid' "$info" ||
-	fail 'Solid 回执未记录实际 feature'
+	fail "BUILD-INFO 字段顺序发生变化：$actual_keys"
+grep -qx 'web_stack_public=solid' "$reuse/first-info" || fail '回执未记录 Public 技术栈'
+grep -qx 'web_stack_admin=solid' "$reuse/first-info" || fail '回执未记录 Admin 技术栈'
+grep -qx 'features=auction-public-api/web-embed,auction-admin-api/web-embed' "$reuse/first-info" ||
+	fail '回执未记录实际 feature'
+[[ $(wc -l <"$reuse/calls.log") -eq 1 ]] || fail '发布构建应只调用一次 cargo'
+run_release_fixture "$reuse" "$reuse/reuse.out" || fail '发布构建再次运行应成功'
+[[ $(<"$reuse/reuse.out") == *'复用'* ]] || fail '构建输入未变时应复用'
+[[ $(wc -l <"$reuse/calls.log") -eq 1 ]] || fail '复用不应重新调用 cargo'
+# 回执声明的技术栈与当前不符（旧回执或被改写）时必须判为不可复用并重建。
+reuse_artifact=$reuse/target/dist/artifacts/embedded
+sed -i 's/^web_stack_admin=solid$/web_stack_admin=dioxus/' "$reuse_artifact/BUILD-INFO"
+# 同步摘要清单，让失败只能来自技术栈字段而不是校验和。
+(cd "$reuse_artifact" && sed -i "s/^[0-9a-f]\{64\}  BUILD-INFO$/$(sha256sum BUILD-INFO | cut -d' ' -f1)  BUILD-INFO/" SHA256SUMS)
+run_release_fixture "$reuse" "$reuse/stack-changed.out" || fail '技术栈回执被改写后的构建应成功'
+[[ $(<"$reuse/stack-changed.out") != *'复用'* && $(<"$reuse/stack-changed.out") == *'发布构建信息与当前构建输入不一致'* ]] ||
+	fail '技术栈回执不符时不得复用制品'
+[[ $(wc -l <"$reuse/calls.log") -eq 2 ]] || fail '技术栈回执不符时应重新编译'
 
-# 当前技术栈的稳定页面被改写成另一摘要后，原生回执仍匹配也不能复用；两端当前 payload 必须与制品一致。
+# 稳定页面被改写成另一摘要后，原生回执仍匹配也不能复用；两端当前 payload 必须与制品一致。
 mixed=$fixture/reuse-mixed
 make_reuse_release_fixture "$mixed"
-run_release_fixture "$mixed" default "$mixed/default.out" || fail '混合场景的缺省构建应成功'
-[[ $(wc -l <"$mixed/web-bundle.log") -eq 2 ]] || fail '缺省构建应生成两端页面'
-printf '%064d\n' 6 >"$mixed/target/dx/build/auction-web-public/web/PAYLOAD-SHA256"
-printf '%064d\n' 7 >"$mixed/target/dx/build/auction-web-admin/web/PAYLOAD-SHA256"
-FIXTURE_CHANGED_PAYLOAD=1 run_release_fixture "$mixed" default "$mixed/mixed-after.out" ||
-	fail '混合页面后的缺省构建应成功'
+run_release_fixture "$mixed" "$mixed/first.out" || fail '混合场景的首次构建应成功'
+[[ $(wc -l <"$mixed/web-bundle.log") -eq 2 ]] || fail '首次构建应生成两端页面'
+printf '%064d\n' 6 >"$mixed/target/web/public/PAYLOAD-SHA256"
+printf '%064d\n' 7 >"$mixed/target/web/admin/PAYLOAD-SHA256"
+FIXTURE_CHANGED_PAYLOAD=1 run_release_fixture "$mixed" "$mixed/mixed-after.out" ||
+	fail '混合页面后的构建应成功'
 [[ $(<"$mixed/mixed-after.out") != *'复用'* ]] || fail '混合页面摘要与制品不一致时不得复用'
 [[ $(wc -l <"$mixed/calls.log") -eq 2 ]] || fail '混合页面不一致时应重新编译'
 [[ $(wc -l <"$mixed/web-bundle.log") -eq 4 ]] || fail '混合页面不一致时应重新生成两端页面'
@@ -814,56 +676,38 @@ FIXTURE_CHANGED_PAYLOAD=1 run_release_fixture "$mixed" default "$mixed/mixed-aft
 # 稳定目录缺失时先重建页面，只有锁内确认恢复到相同摘要才可复用原生制品。
 missing=$fixture/reuse-missing
 make_reuse_release_fixture "$missing"
-run_release_fixture "$missing" default "$missing/default.out" || fail '缺失页面场景的缺省构建应成功'
-rm -rf "$missing/target/dx/build/auction-web-public/web"
-run_release_fixture "$missing" default "$missing/missing-after.out" || fail '缺失页面后的缺省构建应成功'
+run_release_fixture "$missing" "$missing/first.out" || fail '缺失页面场景的首次构建应成功'
+rm -rf "$missing/target/web/public"
+run_release_fixture "$missing" "$missing/missing-after.out" || fail '缺失页面后的构建应成功'
 [[ $(<"$missing/missing-after.out") == *'复用'* ]] || fail '重新生成相同摘要时应复用原生制品'
 [[ $(<"$missing/missing-after.out") == *'当前 Public 页面 payload 缺失或无效'* ]] ||
 	fail '稳定 Public 页面缺失时缺少重建诊断'
 [[ $(wc -l <"$missing/calls.log") -eq 1 ]] || fail '重新生成相同摘要时不应重新编译'
 [[ $(wc -l <"$missing/web-bundle.log") -eq 4 ]] || fail '稳定页面缺失时应重新生成两端页面'
 
-# Solid 的稳定 Public 目录缺失时也必须先重建并核对摘要。
-missing_solid=$fixture/reuse-missing-solid
-make_reuse_release_fixture "$missing_solid"
-run_release_fixture "$missing_solid" solid "$missing_solid/default.out" || fail 'Solid 缺失页面场景的首次构建应成功'
-rm -rf "$missing_solid/target/web/public"
-run_release_fixture "$missing_solid" solid "$missing_solid/missing-after.out" || fail 'Solid 缺失页面后的构建应成功'
-[[ $(<"$missing_solid/missing-after.out") == *'复用'* ]] || fail 'Solid 恢复相同 Public 摘要时应复用'
-[[ $(<"$missing_solid/missing-after.out") == *'当前 Public 页面 payload 缺失或无效'* ]] ||
-	fail 'Solid 稳定 Public 页面缺失时缺少重建诊断'
-[[ $(wc -l <"$missing_solid/calls.log") -eq 1 ]] || fail 'Solid 恢复相同 Public 摘要时不应重新编译'
-[[ $(wc -l <"$missing_solid/web-bundle.log") -eq 4 ]] || fail 'Solid 稳定页面缺失时应重新生成两端页面'
+# Admin 的稳定目录缺失时也必须先重建并核对摘要。
+missing_admin=$fixture/reuse-missing-admin
+make_reuse_release_fixture "$missing_admin"
+run_release_fixture "$missing_admin" "$missing_admin/first.out" || fail 'Admin 缺失页面场景的首次构建应成功'
+rm -rf "$missing_admin/target/web/admin"
+run_release_fixture "$missing_admin" "$missing_admin/missing-after.out" || fail 'Admin 缺失页面后的构建应成功'
+[[ $(<"$missing_admin/missing-after.out") == *'复用'* ]] || fail '恢复相同 Admin 摘要时应复用'
+[[ $(<"$missing_admin/missing-after.out") == *'当前 Admin 页面 payload 缺失或无效'* ]] ||
+	fail '稳定 Admin 页面缺失时缺少重建诊断'
+[[ $(wc -l <"$missing_admin/calls.log") -eq 1 ]] || fail '恢复相同 Admin 摘要时不应重新编译'
+[[ $(wc -l <"$missing_admin/web-bundle.log") -eq 4 ]] || fail 'Admin 页面缺失时应重新生成两端页面'
 
-# Solid 的稳定 Admin 目录缺失时也必须先重建并核对摘要。
-missing_solid_admin=$fixture/reuse-missing-solid-admin
-make_reuse_release_fixture "$missing_solid_admin"
-run_release_fixture "$missing_solid_admin" solid "$missing_solid_admin/default.out" ||
-	fail 'Solid Admin 缺失页面场景的首次构建应成功'
-rm -rf "$missing_solid_admin/target/web/admin"
-run_release_fixture "$missing_solid_admin" solid "$missing_solid_admin/missing-after.out" ||
-	fail 'Solid Admin 缺失页面后的构建应成功'
-[[ $(<"$missing_solid_admin/missing-after.out") == *'复用'* ]] || fail 'Solid 恢复相同 Admin 摘要时应复用'
-[[ $(<"$missing_solid_admin/missing-after.out") == *'当前 Admin 页面 payload 缺失或无效'* ]] ||
-	fail 'Solid 稳定 Admin 页面缺失时缺少重建诊断'
-[[ $(wc -l <"$missing_solid_admin/calls.log") -eq 1 ]] || fail 'Solid 恢复相同 Admin 摘要时不应重新编译'
-[[ $(wc -l <"$missing_solid_admin/web-bundle.log") -eq 4 ]] || fail 'Solid Admin 页面缺失时应重新生成两端页面'
-
-# 运行任务先取 feature，非法开关不能把缺值传给 cargo；Solid 还要注入页面构建号。
+# 运行任务：被设置且不是 solid 的开关不能启动 cargo；页面回执缺失时提示先构建；运行时注入页面构建号。
 run_fixture() {
-	local directory=$1 stack=$2 output=$3
+	local directory=$1 output=$2
+	shift 2
 	(
 		cd "$directory"
-		if [[ "$stack" == default ]]; then
-			unset AUCTION_WEB_STACK
-		else
-			export AUCTION_WEB_STACK=$stack
-		fi
-		FIXTURE_ROOT=$directory CARGO_CALL_LOG="$directory/run-calls.log" \
+		env "$@" FIXTURE_ROOT=$directory CARGO_CALL_LOG="$directory/run-calls.log" \
 			PATH="$directory/bin:$PATH" bash ci/release/release.sh run-web public
 	) >"$output" 2>&1
 }
-if run_fixture "$missing" invalid "$missing/invalid.out"; then
+if run_fixture "$missing" "$missing/invalid.out" AUCTION_WEB_STACK=dioxus; then
 	fail '非法 AUCTION_WEB_STACK 不应启动 cargo'
 fi
 [[ ! -e "$missing/run-calls.log" ]] || fail '非法 AUCTION_WEB_STACK 时已调用 cargo'
@@ -871,24 +715,23 @@ fi
 
 mkdir -p "$missing/target/web/public"
 rm -f "$missing/target/web/public/WEB-BUILD-INFO"
-if run_fixture "$missing" solid "$missing/no-info.out"; then
-	fail 'Solid 缺少 WEB-BUILD-INFO 时不应启动 cargo'
+if run_fixture "$missing" "$missing/no-info.out"; then
+	fail '缺少 WEB-BUILD-INFO 时不应启动 cargo'
 fi
 [[ ! -e "$missing/run-calls.log" ]] || fail '缺少 WEB-BUILD-INFO 时已调用 cargo'
 [[ $(<"$missing/no-info.out") == *'mise run web-build'* ]] || fail '缺少 WEB-BUILD-INFO 时缺少准备命令提示'
 
 printf 'schema=auction-web-build/1\nsurface=public\nbuild_id=0123456789abcdef0123456789abcdef\n' \
 	>"$missing/target/web/public/WEB-BUILD-INFO"
-run_fixture "$missing" solid "$missing/with-info.out" || fail 'Solid 本地运行应成功'
+run_fixture "$missing" "$missing/with-info.out" || fail '本地运行应成功'
+grep -qx 'run --locked -p auction-public-api --features web-embed' "$missing/run-calls.log" ||
+	fail '本地运行未带 web-embed'
 grep -q '^run AUCTION_BUILD_ID=0123456789abcdef0123456789abcdef' "$missing/run-calls.log" ||
-	fail 'Solid 本地运行未注入页面构建号'
+	fail '本地运行未注入页面构建号'
 : >"$missing/run-calls.log"
-run_fixture "$missing" default "$missing/with-default.out" || fail '缺省本地运行应成功'
-grep -q '^run --locked -p auction-public-api --features web-embed$' "$missing/run-calls.log" ||
-	fail '缺省本地运行未保持原 cargo 命令'
-if grep -q '^run AUCTION_BUILD_ID=[^ ]' "$missing/run-calls.log"; then
-	fail '缺省 Dioxus 本地运行不应注入页面构建号'
-fi
+run_fixture "$missing" "$missing/with-solid.out" AUCTION_WEB_STACK=solid || fail '显式 solid 的本地运行应成功'
+grep -q '^run AUCTION_BUILD_ID=0123456789abcdef0123456789abcdef' "$missing/run-calls.log" ||
+	fail '显式 solid 的本地运行未注入页面构建号'
 
 # 依赖清单先取得 bun.lock 摘要与 bun 版本；任一失败不能写出空值后继续。
 awk '/^write_dependencies\(\) \{/ { capture = 1 } capture { print } capture && /^}$/ { exit }' \
@@ -900,9 +743,6 @@ write_dependencies_case() {
 		source "$fixture/write-dependencies.sh"
 		embedded_artifact_root=$directory
 		read_build_info() { printf '%064d\n' 1; }
-		web_stack_uses_solid() { return 0; }
-		web_stack_uses_dioxus() { return 1; }
-		web_surface_stack() { printf 'solid\n'; }
 		first_version_line() {
 			if [[ "$version_empty" == true && "$*" == 'bun --version' ]]; then
 				return 0
@@ -955,4 +795,4 @@ for key in \
 		fail "体积预算缺少 $key"
 done
 
-printf '%s\n' 'Web 双栈构建入口回归检查通过'
+printf '%s\n' 'Web 构建入口回归检查通过'

@@ -12,30 +12,13 @@ source ci/release/build-identity.sh
 command_name=${1:-}
 source ci/release/web-stack.sh
 # 正式发行只由共享身份入口判断；必须在任何工具、临时目录或制品目录操作之前完成：
-# 正式发行（tag push）必须由 release.yml 调用且两端都是 Solid，否则整体拒绝。
+# 正式发行（tag push）必须由 release.yml 调用且 tag 等于工作区版本，否则整体拒绝。
 
 # 只打印信息的入口不参与正式发行构建判定；运行任务仍受守卫约束。
 case "$command_name" in
-web-feature | web-build-id | verify-web-size | source-fingerprint | verify-release-features) ;;
+web-build-id | verify-web-size | source-fingerprint | verify-release-features) ;;
 *) assert_formal_release_identity || exit 1 ;;
 esac
-# 本地运行任务按实际技术栈取当前包的 feature 名；这里不解析发布工具，也不产生任何制品。
-if [[ "$command_name" == web-feature ]]; then
-	case "${2:-}" in
-	public | admin) ;;
-	*)
-		printf '用法：ci/release/release.sh web-feature public|admin\n' >&2
-		exit 2
-		;;
-	esac
-	if [[ $# -ne 2 ]]; then
-		printf '用法：ci/release/release.sh web-feature public|admin\n' >&2
-		exit 2
-	fi
-	feature=$(web_cargo_features "$2-api") || exit 2
-	printf '%s\n' "${feature#auction-"$2"-api/}"
-	exit 0
-fi
 # 本地运行任务从稳定页面回执取构建号，避免 Solid 页面与服务端编译时的构建号不一致。
 if [[ "$command_name" == web-build-id ]]; then
 	case "${2:-}" in
@@ -50,14 +33,10 @@ if [[ "$command_name" == web-build-id ]]; then
 		exit 2
 	fi
 	surface=$2
-	stack=$(web_surface_stack "$surface") || exit 2
-	if [[ "$stack" == dioxus ]]; then
-		exit 0
-	fi
 	stable_root=$(web_surface_root "$surface" "$repository_root") || exit 2
 	web_build_info="$stable_root/WEB-BUILD-INFO"
 	if [[ ! -f "$web_build_info" || -L "$web_build_info" ]]; then
-		printf '%s 页面缺少 WEB-BUILD-INFO：请先运行 AUCTION_WEB_STACK=solid mise run web-build\n' \
+		printf '%s 页面缺少 WEB-BUILD-INFO：请先运行 mise run web-build\n' \
 			"$surface" >&2
 		exit 1
 	fi
@@ -72,7 +51,7 @@ if [[ "$command_name" == web-build-id ]]; then
 	printf '%s\n' "$build_id"
 	exit 0
 fi
-# 本地运行：先取 feature，失败时不把缺值传给 cargo；Solid 还要注入页面构建号。
+# 本地运行：内嵌页面并注入页面构建号，使 Solid 页面与服务端编译时的构建号一致。
 if [[ "$command_name" == run-web ]]; then
 	case "${2:-}" in
 	public | admin) ;;
@@ -86,14 +65,9 @@ if [[ "$command_name" == run-web ]]; then
 		exit 2
 	fi
 	surface=$2
-	feature=$(web_cargo_features "$surface-api") || exit 2
-	feature=${feature#auction-"$surface"-api/}
-	stack=$(web_surface_stack "$surface") || exit 2
-	if [[ "$stack" == solid ]]; then
-		build_id=$(bash ci/release/release.sh web-build-id "$surface") || exit 1
-		export AUCTION_BUILD_ID=$build_id
-	fi
-	exec cargo run --locked -p "auction-$surface-api" --features "$feature"
+	build_id=$(bash ci/release/release.sh web-build-id "$surface") || exit 1
+	export AUCTION_BUILD_ID=$build_id
+	exec cargo run --locked -p "auction-$surface-api" --features web-embed
 fi
 
 assert_release_features() {
@@ -108,10 +82,10 @@ assert_release_features() {
 
 # PostgreSQL 无条件编译，发布变体的 feature 只用于选择内嵌页面。
 api_only_features=''
-public_features=$(web_cargo_features public-api)
-admin_features=$(web_cargo_features admin-api)
+public_features=auction-public-api/web-embed
+admin_features=auction-admin-api/web-embed
 embedded_features="$public_features,$admin_features"
-single_features=$(web_cargo_features server)
+single_features=auction-server/web-embed
 assert_release_features "$api_only_features" "$embedded_features" "$single_features"
 if [[ "$command_name" == verify-release-features ]]; then
 	if [[ $# -ne 1 ]]; then
@@ -121,7 +95,7 @@ if [[ "$command_name" == verify-release-features ]]; then
 	exit 0
 fi
 
-# 只读的 payload 体积检查不需要 dx/rustc，也不解析发布工具；其余入口仍先确认工具齐全。
+# 只读的 payload 体积检查不需要 bun/rustc，也不解析发布工具；其余入口仍先确认工具齐全。
 if [[ "$command_name" != verify-web-size ]]; then
 	configure_build_tools
 fi
@@ -169,10 +143,6 @@ else
 	for required in cargo date diff find git gzip install sha256sum sort stat tar; do
 		require_command "$required"
 	done
-	# dx 只在仍有 Dioxus surface 时需要；纯 Solid 组合由 bun 承担页面构建。
-	if web_stack_uses_dioxus; then
-		require_command dx
-	fi
 fi
 
 worktree_state() {
@@ -188,7 +158,6 @@ worktree_state() {
 write_build_info() {
 	local destination=$1 variant=$2 features=$3
 	local commit state fingerprint lock_sha inputs_sha environment_sha
-	local -a stack_fields=()
 	commit=$(git rev-parse --verify 'HEAD^{commit}') || return 1
 	state=$(worktree_state) || return 1
 	fingerprint=$(source_fingerprint) || return 1
@@ -196,13 +165,6 @@ write_build_info() {
 	# printf 的成功不能覆盖命令替换的失败；所有身份读取成功后才写入回执。
 	inputs_sha=$(build_inputs_fingerprint) || return 1
 	environment_sha=$(build_env_fingerprint) || return 1
-	# 两端的实际技术栈是复用身份的一部分；缺省全 Dioxus 时不写字段，保持既有回执形状。
-	if web_stack_uses_solid; then
-		stack_fields=(
-			"web_stack_public=$(web_surface_stack public)"
-			"web_stack_admin=$(web_surface_stack admin)"
-		)
-	fi
 	printf '%s\n' \
 		'schema=auction-release-build/1' \
 		"variant=$variant" \
@@ -211,7 +173,8 @@ write_build_info() {
 		"source_fingerprint=$fingerprint" \
 		"cargo_lock_sha256=$lock_sha" \
 		"features=$features" \
-		"${stack_fields[@]}" \
+		web_stack_public=solid \
+		web_stack_admin=solid \
 		"build_inputs_sha256=$inputs_sha" \
 		"build_env_sha256=$environment_sha" \
 		>"$destination"
@@ -338,7 +301,7 @@ build_variant() (
 			"$api_only_public_root" "$api_only_admin_root" >&2
 		exit 1
 	fi
-	# 构建输入、锁图与 feature 全部一致时复用既有制品，避免重复 WASM 构建和 Fat LTO 链接。
+	# 构建输入、锁图与 feature 全部一致时复用既有制品，避免重复页面构建和 Fat LTO 链接。
 	if artifacts_reusable "$variant" "$artifact_directory" "$features" "${selected_binaries[@]}"; then
 		printf '%s 构建输入未变，复用：%s\n' "$variant" "$artifact_directory"
 		return 0
@@ -456,7 +419,7 @@ verify_surface_size_budget() {
 
 # 独立体积检查：不构建、不读取原生制品；成功时打印实测值，供刻意刷新基线时抄录。
 verify_web_size() {
-	local surface stable_root sizes stack
+	local surface stable_root sizes
 	for surface in public admin; do
 		stable_root=$(web_surface_root "$surface" "$repository_root") || return 1
 		verify_web_payload "$surface" "$stable_root" >/dev/null || return 1
@@ -466,14 +429,8 @@ verify_web_size() {
 			printf '无法测量 %s Web payload 体积：%s\n' "$surface" "$stable_root" >&2
 			return 1
 		fi
-		stack=$(web_surface_stack "$surface") || return 1
-		if [[ "$stack" == solid ]]; then
-			printf '%s payload 体积：initial_js=%s bytes payload=%s bytes\n' \
-				"$surface" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
-		else
-			printf '%s payload 体积：wasm=%s bytes payload=%s bytes\n' \
-				"$surface" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
-		fi
+		printf '%s payload 体积：initial_js=%s bytes payload=%s bytes\n' \
+			"$surface" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
 	done
 	printf 'Public/Admin Web payload 体积未超出硬上限。\n'
 }
@@ -506,11 +463,7 @@ verify_build_info() {
 	local features
 	features=$(read_build_info "$info" features) || return 1
 	assert_release_features "$features" || return 1
-	local current_lock current_inputs current_environment current_public_stack='' current_admin_stack=''
-	if web_stack_uses_solid; then
-		current_public_stack=$(web_surface_stack public) || return 1
-		current_admin_stack=$(web_surface_stack admin) || return 1
-	fi
+	local current_lock current_inputs current_environment
 	current_lock=$(sha256_file Cargo.lock) || return 1
 	current_inputs=$(build_inputs_fingerprint) || return 1
 	current_environment=$(build_env_fingerprint) || return 1
@@ -521,31 +474,9 @@ verify_build_info() {
 	$(read_build_info "$info" build_inputs_sha256) != "$current_inputs" ||
 	$(read_build_info "$info" cargo_lock_sha256) != "$current_lock" ||
 	$(read_build_info "$info" build_env_sha256) != "$current_environment" ||
-	$(read_build_info "$info" web_stack_public) != "$current_public_stack" ||
-	$(read_build_info "$info" web_stack_admin) != "$current_admin_stack" ]]; then
+	$(read_build_info "$info" web_stack_public) != solid ||
+	$(read_build_info "$info" web_stack_admin) != solid ]]; then
 		printf '发布构建信息与当前构建输入不一致，请重新构建：%s\n' "$root" >&2
-		return 1
-	fi
-}
-
-verify_dependency_boundaries() {
-	local worker_tree public_tree admin_tree public_features admin_features
-	public_features=$(web_cargo_features public-api) || return 1
-	admin_features=$(web_cargo_features admin-api) || return 1
-	# 依赖边界必须覆盖实际发布 feature，未内嵌页面的图会漏查条件依赖。
-	worker_tree=$(cargo tree --locked -e normal,build -p auction-worker --no-default-features)
-	public_tree=$(cargo tree --locked -e normal,build -p auction-public-api --no-default-features --features "$public_features")
-	admin_tree=$(cargo tree --locked -e normal,build -p auction-admin-api --no-default-features --features "$admin_features")
-	if grep -Eq 'auction-web-(public|admin|shared)' <<<"$worker_tree"; then
-		printf 'Worker 依赖图不得包含浏览器 crate\n' >&2
-		return 1
-	fi
-	if grep -Fq 'auction-web-admin' <<<"$public_tree"; then
-		printf 'Public 依赖图不得包含 Admin Web crate\n' >&2
-		return 1
-	fi
-	if grep -Fq 'auction-web-public' <<<"$admin_tree"; then
-		printf 'Admin 依赖图不得包含 Public Web crate\n' >&2
 		return 1
 	fi
 }
@@ -610,8 +541,7 @@ verify_artifacts() {
 		return 1
 	fi
 
-	verify_dependency_boundaries
-	printf 'API-only、双 surface 嵌入资源、缺失资源 503 标记与 Worker 依赖边界门禁通过。\n'
+	printf 'API-only、双 surface 嵌入资源与缺失资源 503 标记门禁通过。\n'
 }
 
 # 可选合并服务：在分体制品与资源隔离证明通过后，构建 auction-server 与独立 auction-cli。
@@ -659,14 +589,12 @@ write_dependencies() {
 	local public_web_sha admin_web_sha dependency_list bun_lock_sha bun_version cargo_lock_sha
 	public_web_sha=$(read_build_info "$embedded_artifact_root/WEB-PUBLIC-MANIFEST.v1" payload_sha256)
 	admin_web_sha=$(read_build_info "$embedded_artifact_root/WEB-ADMIN-MANIFEST.v1" payload_sha256)
-	if web_stack_uses_solid; then
-		# printf 的成功不能覆盖命令替换的失败；摘要和版本都先取到再写入依赖清单。
-		bun_lock_sha=$(sha256_file web/bun.lock) || return 1
-		bun_version=$(first_version_line bun --version) || return 1
-		if [[ -z "$bun_lock_sha" || -z "$bun_version" ]]; then
-			printf '无法读取 web/bun.lock 摘要或 bun 版本；请先运行 mise install\n' >&2
-			return 1
-		fi
+	# printf 的成功不能覆盖命令替换的失败；摘要和版本都先取到再写入依赖清单。
+	bun_lock_sha=$(sha256_file web/bun.lock) || return 1
+	bun_version=$(first_version_line bun --version) || return 1
+	if [[ -z "$bun_lock_sha" || -z "$bun_version" ]]; then
+		printf '无法读取 web/bun.lock 摘要或 bun 版本；请先运行 mise install\n' >&2
+		return 1
 	fi
 	# 摘要失败不能变成空字段：printf 本身的成功会掩盖命令替换的失败。
 	cargo_lock_sha=$(sha256_file Cargo.lock) || return 1
@@ -687,28 +615,18 @@ write_dependencies() {
 		printf -- "- Source fingerprint：\`%s\`\n" "$fingerprint"
 		printf -- "- SOURCE_DATE_EPOCH：\`%s\`\n" "$epoch"
 		printf -- "- Cargo.lock SHA-256：\`%s\`\n" "$cargo_lock_sha"
-		if web_stack_uses_solid; then
-			printf -- "- web/bun.lock SHA-256：\`%s\`\n" "$bun_lock_sha"
-		fi
+		printf -- "- web/bun.lock SHA-256：\`%s\`\n" "$bun_lock_sha"
 		printf -- "- Public Web payload SHA-256：\`%s\`\n" "$public_web_sha"
 		printf -- "- Admin Web payload SHA-256：\`%s\`\n" "$admin_web_sha"
 		printf -- "- 数据库发布档位：\`PostgreSQL full\`\n"
 		printf -- "- 浏览器交付：\`Public/Admin 独立 RustEmbed\`\n"
-		if web_stack_uses_solid; then
-			printf -- "- Web 技术栈：\`public=%s, admin=%s\`\n" \
-				"$(web_surface_stack public)" "$(web_surface_stack admin)"
-		fi
+		printf -- "- Web 技术栈：\`public=solid, admin=solid\`\n"
 		printf '\n'
 		printf '## 工具链\n\n'
 		printf -- "- \`%s\`\n" "$(first_version_line git --version)"
 		printf -- "- \`%s\`\n" "$(first_version_line rustc --version --verbose)"
 		printf -- "- \`%s\`\n" "$(first_version_line cargo --version --verbose)"
-		if web_stack_uses_dioxus; then
-			printf -- "- \`%s\`\n" "$(first_version_line dx --version)"
-		fi
-		if web_stack_uses_solid; then
-			printf -- "- \`%s\`\n" "$bun_version"
-		fi
+		printf -- "- \`%s\`\n" "$bun_version"
 		printf -- "- \`%s\`\n" "$(first_version_line tar --version)"
 		printf -- "- \`%s\`\n\n" "$(first_version_line gzip --version)"
 		printf '## Cargo 解析依赖\n\n'
@@ -947,7 +865,7 @@ verify_archive() {
 	)
 }
 
-# 双端 Solid 的包附 docs/WEB-STACK.v1 与页面导出树 web-assets/<surface>/：字节取自稳定目录，
+# 发布包附 docs/WEB-STACK.v1 与页面导出树 web-assets/<surface>/：字节取自稳定目录，
 # 路径集合与逐文件摘要必须等于已装入的 docs/WEB-*-SHA256（稳定目录陈旧时在此失败）。
 package_web_stack() {
 	local package_root=$1 scratch=$2 commit=$3 fingerprint=$4
@@ -975,7 +893,7 @@ package_web_stack() {
 	done
 	public_sha=$(web_stack_sha256_file "$embedded_artifact_root/WEB-PUBLIC-SHA256") || return 1
 	admin_sha=$(web_stack_sha256_file "$embedded_artifact_root/WEB-ADMIN-SHA256") || return 1
-	web_stack_render "$commit" "$fingerprint" "$(web_surface_stack public)" "$(web_surface_stack admin)" \
+	web_stack_render "$commit" "$fingerprint" solid solid \
 		"$public_sha" "$admin_sha" "$first_build_id" >"$scratch/WEB-STACK.v1" || return 1
 	install_release_file "$scratch/WEB-STACK.v1" docs/WEB-STACK.v1 644 "$package_root" || return 1
 	web_stack_verify_package "$package_root" "$commit" "$fingerprint"
@@ -1107,9 +1025,7 @@ package_release() (
 			"ops/deploy/systemd/auction-stack.service.example|systemd/auction-stack.service.example|644" \
 			"ops/deploy/tmpfiles/hv-auction.conf.example|tmpfiles/hv-auction.conf.example|644"
 	fi
-	if [[ $(web_surface_stack public) == solid && $(web_surface_stack admin) == solid ]]; then
-		package_web_stack "$package_root" "$temporary_root" "$commit" "$fingerprint"
-	fi
+	package_web_stack "$package_root" "$temporary_root" "$commit" "$fingerprint"
 	# 全部仓库文档（含 config/README.md）按安装映射重写；敏感示例的 .example 后缀也来自清单。
 	rewrite_packaged_doc_links "$package_root" "$commit"
 
@@ -1216,7 +1132,6 @@ usage() {
 		'      ci/release/release.sh build-single | verify-single' \
 		'      ci/release/release.sh verify-web-size | source-fingerprint' \
 		'      ci/release/release.sh verify-release-features' \
-		'      ci/release/release.sh web-feature public|admin' \
 		'      ci/release/release.sh web-build-id public|admin' \
 		'      ci/release/release.sh run-web public|admin' >&2
 }

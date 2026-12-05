@@ -2,18 +2,13 @@
 # release.sh 与 web-bundle.sh 共用的函数库，在仓库根目录 source：工具选择、构建身份指纹、
 # BUILD-INFO 读取及 Web payload 门禁。调用方自行决定何时冻结身份，两个入口对同一源码给出同一指纹。
 
-# 已支持 Solid 的 surface：选择 solid 时这些 surface 换用 TypeScript 产物，其余仍是 Dioxus。
-web_solid_surfaces=(public admin)
-
-# 技术栈开关只在这里解析一次；其余函数与后续消费点一律经 web_surface_stack 取逐 surface 的实际组合。
-web_stack_selection=${AUCTION_WEB_STACK-dioxus}
-case "$web_stack_selection" in
-dioxus | solid) ;;
-*)
-	printf 'AUCTION_WEB_STACK 的值无效：%s；可选值为 dioxus（缺省）或 solid。\n' "$web_stack_selection" >&2
+# Solid 是唯一的页面实现，发布链里没有技术栈选择。Dioxus 版页面已移除：环境里残留的
+# AUCTION_WEB_STACK 只有取值 solid 才放行，其余取值（含 dioxus 与空串）一律拒绝，免得旧习惯悄悄换来不同的产物。
+if [[ -n ${AUCTION_WEB_STACK+set} && ${AUCTION_WEB_STACK} != solid ]]; then
+	printf 'AUCTION_WEB_STACK 的值无效：%q；Dioxus 版页面已移除，页面只有 Solid 一种实现，请取消设置该变量或设为 solid。\n' \
+		"${AUCTION_WEB_STACK}" >&2
 	if [[ ${BASH_SOURCE[0]} == "$0" ]]; then exit 1; else return 1; fi
-	;;
-esac
+fi
 
 # 只有 release 工作流的 tag push 属于正式发行；手动触发即使选 tag 仍是候选。
 is_formal_release() {
@@ -36,8 +31,8 @@ workspace_version() {
   ' Cargo.toml
 }
 
-# 正式发行的完整身份断言：来源工作流、tag 与栈。非正式（候选、分支、本地）一律放行，只受候选规则约束；
-# 正式发行必须由 release.yml 的 tag push 调用、tag 等于工作区版本、两端都是 Solid。
+# 正式发行的完整身份断言：来源工作流与 tag。非正式（候选、分支、本地）一律放行，只受候选规则约束；
+# 正式发行必须由 release.yml 的 tag push 调用、tag 等于工作区版本。
 # release-build.yml 在安装工具前、release.sh 在任何工具与目录副作用前各调用一次；失败不产生副作用。
 # 可复用工作流里 GITHUB_EVENT_NAME、GITHUB_REF_TYPE 与 GITHUB_WORKFLOW_REF 是调用方（release.yml）的值。
 assert_formal_release_identity() {
@@ -48,10 +43,6 @@ assert_formal_release_identity() {
 	fi
 	if [[ -z ${GITHUB_REF_NAME-} || ${GITHUB_REF_NAME-} != "v$(workspace_version)" ]]; then
 		printf '正式发行 tag 必须等于工作区版本 v%s：%s\n' "$(workspace_version)" "${GITHUB_REF_NAME-}" >&2
-		return 1
-	fi
-	if [[ $(web_surface_stack public) != solid || $(web_surface_stack admin) != solid ]]; then
-		printf '正式发行必须 Public 与 Admin 两端都使用 Solid 页面；Dioxus 与单端 Solid 只允许本地构建与手动候选构建。\n' >&2
 		return 1
 	fi
 }
@@ -86,89 +77,13 @@ release_candidate_suffix() {
 	printf '%s' '-candidate'
 }
 
-web_surface_supports_solid() {
-	local surface=$1 candidate
-	for candidate in "${web_solid_surfaces[@]}"; do
-		[[ "$candidate" == "$surface" ]] && return 0
-	done
-	return 1
-}
-
-# 输出 surface 实际使用的技术栈；surface 闭集之外失败。
-web_surface_stack() {
-	local surface=$1
-	case "$surface" in
-	public | admin) ;;
-	*) return 2 ;;
-	esac
-	if [[ "$web_stack_selection" == solid ]] && web_surface_supports_solid "$surface"; then
-		printf 'solid\n'
-	else
-		printf 'dioxus\n'
-	fi
-}
-
-# 构建入口在开始构建时记录每个 surface 的实际技术栈。
-print_web_stack_selection() {
-	local surface stack
-	for surface in public admin; do
-		stack=$(web_surface_stack "$surface") || return 1
-		printf 'Web 技术栈：%s=%s\n' "$surface" "$stack"
-	done
-}
-
-web_stack_uses_solid() {
-	local surface
-	for surface in public admin; do
-		[[ $(web_surface_stack "$surface") == solid ]] && return 0
-	done
-	return 1
-}
-
-web_stack_uses_dioxus() {
-	local surface
-	for surface in public admin; do
-		[[ $(web_surface_stack "$surface") == dioxus ]] && return 0
-	done
-	return 1
-}
-
-# 两端的实际组合参与原生制品身份；默认全 Dioxus 时不加入，保持既有指纹逐字节不变。
-web_stack_marker() {
-	local surface stack
-	for surface in public admin; do
-		stack=$(web_surface_stack "$surface") || return 1
-		printf '%s=%s\n' "$surface" "$stack"
-	done
-}
-
 # 发布工具的闭集：二进制名与提供它的 mise 工具。全部由 mise 按 mise.toml 的固定版本安装，
-# 下载校验和记录在 mise.lock。原生 Rust 编译始终登记 sccache；页面工具按两端实际技术栈取并集。
-# 有 Dioxus 时沿用原有工具顺序，保持工具身份的输入顺序。
-build_dioxus_tool_names=(dx esbuild sccache wasm-bindgen wasm-opt)
-web_solid_tool_names=(bun)
-build_tool_names=()
-declare -gA build_dioxus_tool_providers=(
-	[dx]='cargo:dioxus-cli'
-	[esbuild]='http:esbuild'
+# 下载校验和记录在 mise.lock。原生 Rust 编译登记 sccache，页面构建登记 bun。
+build_tool_names=(sccache bun)
+declare -gA build_tool_providers=(
 	[sccache]='sccache'
-	[wasm-bindgen]='github:wasm-bindgen/wasm-bindgen'
-	[wasm-opt]='github:WebAssembly/binaryen'
+	[bun]='bun'
 )
-declare -gA build_tool_providers=()
-if web_stack_uses_dioxus; then
-	build_tool_names+=("${build_dioxus_tool_names[@]}")
-	for name in "${build_dioxus_tool_names[@]}"; do
-		build_tool_providers[$name]=${build_dioxus_tool_providers[$name]}
-	done
-else
-	build_tool_names+=(sccache)
-	build_tool_providers[sccache]=${build_dioxus_tool_providers[sccache]}
-fi
-if web_stack_uses_solid; then
-	build_tool_names+=("${web_solid_tool_names[@]}")
-	build_tool_providers[bun]='bun'
-fi
 
 # rust-toolchain.toml 的 channel：声明与实际编译器必须一致，发布入口据此失败关闭。
 rust_toolchain_channel() {
@@ -210,58 +125,47 @@ build_tool_path() {
 	printf '%s\n' "$path"
 }
 
-# 发布工具的字节身份：闭集内每个二进制的 SHA-256。同版本工具重装后字节变化也会改变身份。
-# 全 Dioxus 沿用原有流式实现；Solid 需要同时读取 bun 版本并以临时清单固定失败边界。
+# 发布工具的字节身份：闭集内每个二进制的 SHA-256，bun 另含版本。同版本工具重装后字节变化也会改变身份。
+# 先写入临时清单再哈希，固定失败边界：任一工具缺失或无法读取版本都不产生身份。
 build_tools_identity() (
 	set -o pipefail
 	local name path digest version file identity
-	if web_stack_uses_solid; then
-		file=$(mktemp) || {
-			printf '无法创建发布工具身份清单\n' >&2
-			return 1
-		}
-		trap 'rm -f -- "$file"' EXIT
-		{
-			printf 'auction-build-tools/2\0'
-			for name in "${build_tool_names[@]}"; do
-				path=$(build_tool_path "$name") || return 1
-				digest=$(sha256_file "$path") || return 1
-				if [[ "$name" == bun ]]; then
-					if ! version=$("$path" --version 2>/dev/null); then
-						printf '发布工具 bun 无法读取版本：%s\n' "$path" >&2
-						return 1
-					fi
-					version=${version%%$'\n'*}
-					if [[ -z "$version" ]]; then
-						printf '发布工具 bun 无法读取版本：%s\n' "$path" >&2
-						return 1
-					fi
-					printf '%s\0%s\0%s\0' "$name" "$version" "$digest"
-				else
-					printf '%s\0%s\0' "$name" "$digest"
-				fi
-			done
-		} >"$file" || return 1
-		identity=$(sha256sum "$file") || {
-			printf '无法生成发布工具身份摘要\n' >&2
-			return 1
-		}
-		identity=${identity%% *}
-		[[ "$identity" =~ ^[0-9a-f]{64}$ ]] || {
-			printf '发布工具身份摘要无效：%q\n' "$identity" >&2
-			return 1
-		}
-		printf '%s\n' "$identity"
-		return
-	fi
+	file=$(mktemp) || {
+		printf '无法创建发布工具身份清单\n' >&2
+		return 1
+	}
+	trap 'rm -f -- "$file"' EXIT
 	{
 		printf 'auction-build-tools/2\0'
 		for name in "${build_tool_names[@]}"; do
 			path=$(build_tool_path "$name") || return 1
 			digest=$(sha256_file "$path") || return 1
-			printf '%s\0%s\0' "$name" "$digest"
+			if [[ "$name" == bun ]]; then
+				if ! version=$("$path" --version 2>/dev/null); then
+					printf '发布工具 bun 无法读取版本：%s\n' "$path" >&2
+					return 1
+				fi
+				version=${version%%$'\n'*}
+				if [[ -z "$version" ]]; then
+					printf '发布工具 bun 无法读取版本：%s\n' "$path" >&2
+					return 1
+				fi
+				printf '%s\0%s\0%s\0' "$name" "$version" "$digest"
+			else
+				printf '%s\0%s\0' "$name" "$digest"
+			fi
 		done
-	} | sha256_stdin '发布工具身份'
+	} >"$file" || return 1
+	identity=$(sha256sum "$file") || {
+		printf '无法生成发布工具身份摘要\n' >&2
+		return 1
+	}
+	identity=${identity%% *}
+	[[ "$identity" =~ ^[0-9a-f]{64}$ ]] || {
+		printf '发布工具身份摘要无效：%q\n' "$identity" >&2
+		return 1
+	}
+	printf '%s\n' "$identity"
 )
 
 # tools 身份要 SHA-256 全部工具二进制（数百 MB），而一次发布进程内 build_env_fingerprint 会被
@@ -279,19 +183,14 @@ cached_build_tools_identity() {
 configure_build_tools() {
 	local tools_identity repository_identity name path tools_path='' uses_sccache=false
 	tools_identity=$(build_tools_identity) || return 1
-	# wasm-bindgen、wasm-opt、esbuild 与 bun 只取这里放到 PATH 前部的固定版本。
+	# bun 只取这里放到 PATH 前部的固定版本。
 	for name in "${build_tool_names[@]}"; do
 		path=$(build_tool_path "$name") || return 1
 		tools_path+="${path%/*}:"
 	done
 	export PATH="$tools_path$PATH" NO_DOWNLOADS=1
-	# 上面的 PATH 只固定 dx 等配套二进制；cargo/rustc 仍取自调用者的 PATH，这里核对实际编译器。
+	# 上面的 PATH 只固定 bun 与 sccache；cargo/rustc 仍取自调用者的 PATH，这里核对实际编译器。
 	assert_rust_toolchain || return 1
-	# dx 会优先使用自己数据目录里缓存过的 wasm-opt 与 esbuild，也会读取那里的用户级设置；把数据目录
-	# 指到 target 下的专用目录，让它只能取上面的固定版本。仍有 Dioxus surface 时都要这样做。
-	if web_stack_uses_dioxus; then
-		export DX_HOME="$PWD/target/dx-home"
-	fi
 	# 发布只接受环境变量启用的 sccache 并换成 mise 安装的固定版本；Cargo 文件中的两类包装器
 	# 不在发布工具闭集内，各自的环境入口均未指定时用空值显式覆盖。
 	if [[ -z ${RUSTC_WRAPPER+set} && -z ${CARGO_BUILD_RUSTC_WRAPPER+set} ]]; then
@@ -356,34 +255,18 @@ source_fingerprint() (
 )
 
 
-# 浏览器工作区路径依赖的闭包由 web-build-inputs 核对。依赖变化时，单端缓存与共享构建号一同失效。
-web_workspace_dependency_paths=(
-	crates/auction-web-shared
-	crates/auction-contracts
-	crates/auction-time
-)
-
-# 前后端共享的构建号：两个 Web surface 按实际技术栈取输入并集指纹的前 32 位十六进制。
+# 前后端共享的构建号：两个 Web surface 的输入并集指纹的前 32 位十六进制。
 # 它只随浏览器 payload 的输入变化，后端专属改动不改变构建号，因此部署后不会误报；
 # 值满足 1–64 位 URL/HTTP 头安全字符闭集。原生程序与浏览器必须用同一份来源计算。
 web_build_identity() {
-	local identity public_identity admin_identity stack_marker
-	if web_stack_uses_solid; then
-		public_identity=$(web_inputs_fingerprint public) || return 1
-		admin_identity=$(web_inputs_fingerprint admin) || return 1
-		stack_marker=$(web_stack_marker) || return 1
-		identity=$(printf 'auction-web-build-id/2\0%s\0public\0%s\0admin\0%s\0' \
-			"$stack_marker" "$public_identity" "$admin_identity" | sha256_stdin 'Web 构建号') || {
-			printf '无法生成 Web 构建号摘要\n' >&2
-			return 1
-		}
-	else
-		identity=$(path_fingerprint \
-			Cargo.toml Cargo.lock rust-toolchain.toml .cargo \
-			crates/auction-web-public crates/auction-web-admin \
-			"${web_workspace_dependency_paths[@]}" \
-			ci/release/web-bundle.sh ci/release/build-identity.sh "${tool_recipe_inputs[@]}") || return 1
-	fi
+	local identity public_identity admin_identity
+	public_identity=$(web_inputs_fingerprint public) || return 1
+	admin_identity=$(web_inputs_fingerprint admin) || return 1
+	identity=$(printf 'auction-web-build-id/2\0public\0%s\0admin\0%s\0' \
+		"$public_identity" "$admin_identity" | sha256_stdin 'Web 构建号') || {
+		printf '无法生成 Web 构建号摘要\n' >&2
+		return 1
+	}
 	if [[ ! "$identity" =~ ^[0-9a-f]{64}$ ]]; then
 		printf 'Web 构建号摘要无效：期望 64 位小写十六进制，实际为 %q\n' "$identity" >&2
 		return 1
@@ -426,15 +309,7 @@ sha256_stdin() {
 	printf '%s\n' "$identity"
 }
 
-# 两个 Web surface 的包名、页面标题与对端；闭集之外失败。
-web_surface_package() {
-	case "$1" in
-	public) printf 'auction-web-public\n' ;;
-	admin) printf 'auction-web-admin\n' ;;
-	*) return 2 ;;
-	esac
-}
-
+# 页面标题；闭集之外失败。
 web_surface_title() {
 	case "$1" in
 	public) printf 'Auction 公开站点\n' ;;
@@ -819,14 +694,12 @@ verify_solid_web_payload() (
 	done <"$assets_file"
 )
 
-# Web payload 完整门禁：入口与本 surface 标题、跨 surface 隔离、普通文件、内嵌标记、固定清单及按技术栈
-# 选择的一组资源。成功时输出 payload 哈希；web-bundle 的新建/复用与 release 的制品核对共用同一判定。
+# Web payload 完整门禁：入口与本 surface 标题、跨 surface 隔离、普通文件、内嵌标记、固定清单及
+# Solid 资源闭包。成功时输出 payload 哈希；web-bundle 的新建/复用与 release 的制品核对共用同一判定。
 verify_web_payload() (
 	local surface=$1 stable_root=$2
 	local root="$stable_root/public" other title other_title marker manifest marker_sha actual_sha file
-	local stack profile
-	stack=$(web_surface_stack "$surface") || return 2
-	if [[ "$stack" == solid ]]; then profile=solid-release; else profile=wasm-release; fi
+	local profile=solid-release
 	other=$(web_other_surface "$surface") || return 2
 	title=$(web_surface_title "$surface")
 	other_title=$(web_surface_title "$other")
@@ -899,60 +772,17 @@ verify_web_payload() (
 		return 1
 	fi
 
-	if [[ "$stack" == dioxus ]]; then
-		local wasm_count js_count
-		wasm_count=$(web_count_files "$root" -type f -name "auction-web-${surface}_bg*.wasm") || return 1
-		js_count=$(web_count_files "$root" -type f -name "auction-web-${surface}-*.js") || return 1
-		if [[ "$wasm_count" -ne 1 || "$js_count" -ne 1 ]]; then
-			printf '%s Web payload 必须且只能包含一组优化 JS/WASM：js=%s wasm=%s\n' \
-				"$surface" "$js_count" "$wasm_count" >&2
-			return 1
-		fi
-	else
-		verify_solid_web_payload "$surface" "$root" || return 1
-	fi
+	verify_solid_web_payload "$surface" "$root" || return 1
 	printf '%s\n' "$marker_sha"
 )
 
-# 稳定 Web payload 目录；按 surface 的实际技术栈选择，surface 闭集之外失败。
+# 稳定 Web payload 目录；surface 闭集之外失败。
 web_surface_root() {
-	local surface=$1 repository_root=$2 stack package
-	stack=$(web_surface_stack "$surface") || return 2
-	if [[ "$stack" == solid ]]; then
-		printf '%s/target/web/%s\n' "$repository_root" "$surface"
-	else
-		package=$(web_surface_package "$surface") || return 2
-		printf '%s/target/dx/build/%s/web\n' "$repository_root" "$package"
-	fi
-}
-
-# 发布构建使用的 cargo feature：分体 API 直接选择自己的内嵌实现；合并服务先内嵌，
-# 再按两端各自的实际技术栈追加 selector。缺省组合与改动前的常量逐字符相同。
-web_cargo_features() {
-	local target=$1 surface stack features
-	case "$target" in
-	public-api) surface='public' ;;
-	admin-api) surface='admin' ;;
-	server) ;;
+	local surface=$1 repository_root=$2
+	case "$surface" in
+	public | admin) printf '%s/target/web/%s\n' "$repository_root" "$surface" ;;
 	*) return 2 ;;
 	esac
-	if [[ "$target" == server ]]; then
-		features=auction-server/web-embed
-		for surface in public admin; do
-			stack=$(web_surface_stack "$surface") || return 2
-			if [[ "$stack" == solid ]]; then
-				features+=",auction-server/web-solid-$surface"
-			fi
-		done
-		printf '%s\n' "$features"
-		return 0
-	fi
-	stack=$(web_surface_stack "$surface") || return 2
-	if [[ "$stack" == solid ]]; then
-		printf 'auction-%s-api/web-solid\n' "$surface"
-	else
-		printf 'auction-%s-api/web-embed\n' "$surface"
-	fi
 }
 
 # Solid 首屏 JS：唯一入口模块脚本与入口文档声明的 modulepreload JS 原始字节合计，重复路径只算一次。
@@ -1003,21 +833,9 @@ web_payload_initial_js_bytes() (
 	printf '%s\n' "$total"
 )
 
-# Dioxus 仍分别统计 WASM 与未压缩 payload；枚举失败不得用部分结果完成预算核对。
-web_payload_sizes_dioxus() (
-	local surface=$1
-	local stable_root=$2
-	local root wasm_bytes payload_bytes
-	root="$stable_root/public"
-	[[ -d "$root" && ! -L "$root" ]] || return 1
-	wasm_bytes=$(web_find_sizes_sum "$root" -type f -name "auction-web-${surface}_bg*.wasm") || return 1
-	# 体积预算按原始表示统计；构建期 brotli 副本（*.br）只影响传输量，不计入 payload。
-	payload_bytes=$(web_find_sizes_sum "$root" -type f ! -name '*.br') || return 1
-	printf '%s %s\n' "$wasm_bytes" "$payload_bytes"
-)
-
-# Solid 体积：内嵌全部普通文件，首屏 JS 取入口模块与 modulepreload 的 JS。
-web_payload_sizes_solid() (
+# 单端 payload 体积：输出 `initial_js_bytes payload_bytes`。内嵌全部普通文件（构建期 brotli 副本只影响
+# 传输量，不计入 payload），首屏 JS 取入口模块与 modulepreload 的 JS；枚举失败不得用部分结果完成预算核对。
+web_payload_sizes() (
 	local surface=$1
 	local stable_root=$2
 	local root initial_js_bytes payload_bytes
@@ -1031,25 +849,13 @@ web_payload_sizes_solid() (
 	printf '%s %s\n' "$initial_js_bytes" "$payload_bytes"
 )
 
-# 单端 payload 体积：按实际技术栈测量可比字节数与内嵌的全部普通文件合计。
-# Dioxus 输出 `wasm_bytes payload_bytes`；Solid 输出 `initial_js_bytes payload_bytes`。
-web_payload_sizes() (
-	local stack
-	stack=$(web_surface_stack "$1") || return 2
-	if [[ "$stack" == dioxus ]]; then
-		web_payload_sizes_dioxus "$@"
-	else
-		web_payload_sizes_solid "$@"
-	fi
-)
-
 # 发布体积预算：超过 baseline + 万分比告警阈值只打印 WARN，超过硬上限失败关闭。
 # baseline 必须来自刻意复核的 payload，不能随构建自动刷新，否则体积回归永远不会被发现。
 verify_web_size_budget() {
 	local surface=$1 stable_root=$2 budget_file=$3
-	local schema warn_basis_points sizes first_bytes payload_bytes measured_bytes stack key_prefix
+	local schema warn_basis_points sizes first_bytes payload_bytes measured_bytes key_prefix
 	local metric baseline_key max_key baseline_bytes max_bytes warn_bytes failed=0
-	local -a metrics=()
+	local -a metrics=(payload initial_js)
 	local -A measured=()
 	if [[ ! -f "$budget_file" || -L "$budget_file" ]]; then
 		printf 'Web 体积预算文件缺失或不是普通文件：%s\n' "$budget_file" >&2
@@ -1068,31 +874,17 @@ verify_web_size_budget() {
 	fi
 	first_bytes=${BASH_REMATCH[1]}
 	payload_bytes=${BASH_REMATCH[2]}
-	stack=$(web_surface_stack "$surface") || return 2
-	if [[ "$stack" == dioxus ]]; then
-		key_prefix=$surface
-		metrics=(wasm payload)
-		measured[wasm]=$first_bytes
-		measured[payload]=$payload_bytes
-	else
-		key_prefix="solid_${surface}"
-		metrics=(payload initial_js)
-		measured[payload]=$payload_bytes
-		measured[initial_js]=$first_bytes
-	fi
+	key_prefix="solid_${surface}"
+	measured[payload]=$payload_bytes
+	measured[initial_js]=$first_bytes
 	for metric in "${metrics[@]}"; do
 		baseline_key="${key_prefix}_${metric}_baseline_bytes"
 		max_key="${key_prefix}_${metric}_max_bytes"
 		baseline_bytes=$(read_build_info "$budget_file" "$baseline_key")
 		max_bytes=$(read_build_info "$budget_file" "$max_key")
 		if [[ ! "$baseline_bytes" =~ ^[1-9][0-9]*$ || ! "$max_bytes" =~ ^[1-9][0-9]*$ ]]; then
-			if [[ "$stack" == solid ]]; then
-				printf 'Web 体积预算缺少有效的 %s/%s（Solid 键由实测加入）：%s\n' \
-					"$baseline_key" "$max_key" "$budget_file" >&2
-			else
-				printf 'Web 体积预算缺少有效的 %s/%s：%s\n' \
-					"$baseline_key" "$max_key" "$budget_file" >&2
-			fi
+			printf 'Web 体积预算缺少有效的 %s/%s：%s\n' \
+				"$baseline_key" "$max_key" "$budget_file" >&2
 			return 1
 		fi
 		if ((baseline_bytes > max_bytes)); then
@@ -1130,13 +922,10 @@ cargo_config_fingerprint() {
 # 原生制品与 Web payload 共用构建环境指纹；profile、工具包装器及目标参数变化都必须失效缓存。
 # 名称和值用 NUL 分隔后只输出摘要，避免分隔符歧义，也不把环境原文写进制品元数据。
 build_env_fingerprint() {
-	local name tools_identity rustc_identity rustc_report stack_marker='' env_names
+	local name tools_identity rustc_identity rustc_report env_names
 	# 同版本工具重装后字节也会改变；工具字节身份参与输入身份，避免复用旧工具生成的制品。
 	# 工具哈希很贵，进程内缓存（见 cached_build_tools_identity）。
 	tools_identity=$(cached_build_tools_identity) || return 1
-	if web_stack_uses_solid; then
-		stack_marker=$(web_stack_marker) || return 1
-	fi
 	# 编译器版本是构建环境的一部分：声明文件一致但实际 rustc 不同，不能把旧制品当作同一次构建。
 	rustc_report=$(rustc --version --verbose 2>/dev/null) || {
 		printf '无法读取 rustc 版本；发布构建需要固定的 Rust 工具链\n' >&2
@@ -1148,9 +937,6 @@ build_env_fingerprint() {
 		return 1
 	}
 	{
-		if [[ -n "$stack_marker" ]]; then
-			printf 'auction-web-stacks/1\0%s\0' "$stack_marker"
-		fi
 		printf 'auction-build-tools\0%s\0' "$tools_identity"
 		printf 'auction-rustc/1\0%s\0' "$rustc_identity"
 		cargo_config_fingerprint || return 1
@@ -1299,46 +1085,25 @@ web_input_excludes=(--exclude-dir web/node_modules --exclude-dir web/.tmp)
 
 # 应用发布与封存复用同一份输入范围；工具配方也属于产物身份。
 build_inputs_fingerprint() {
-	local identity stack_marker
-	if web_stack_uses_solid; then
-		stack_marker=$(web_stack_marker) || return 1
-		identity=$(path_fingerprint \
-			"${web_input_excludes[@]}" \
-			apps crates migrations web \
-			ops/config/examples \
-			ops/deploy/retention-policy.v2.json \
-			Cargo.toml Cargo.lock rust-toolchain.toml .cargo ci/release "${tool_recipe_inputs[@]}") || return 1
-		printf 'auction-web-stacks/1\0%s\0inputs\0%s\0' "$stack_marker" "$identity" |
-			sha256_stdin
-	else
-		path_fingerprint \
-			apps crates migrations \
-			ops/config/examples \
-			ops/deploy/retention-policy.v2.json \
-			Cargo.toml Cargo.lock rust-toolchain.toml .cargo ci/release "${tool_recipe_inputs[@]}"
-	fi
+	path_fingerprint \
+		"${web_input_excludes[@]}" \
+		apps crates migrations web \
+		ops/config/examples \
+		ops/deploy/retention-policy.v2.json \
+		Cargo.toml Cargo.lock rust-toolchain.toml .cargo ci/release "${tool_recipe_inputs[@]}"
 }
 
-# Web payload 与封存复用同一份输入范围，surface 严格闭集，范围按实际技术栈选择。
+# Web payload 与封存复用同一份输入范围，surface 严格闭集。共享样式、资源、译文与两端页面都在 web/ 下：
+# 本 surface 与共享部分进入指纹，对端目录排除，所以对端页面的改动不改变本端指纹（共享构建号仍随之变化）。
 web_inputs_fingerprint() {
-	local surface=$1 stack other identity
+	local surface=$1 other identity
 	case "$surface" in public | admin) ;; *) return 2 ;; esac
-	stack=$(web_surface_stack "$surface") || return 2
-	if [[ "$stack" == dioxus ]]; then
-		path_fingerprint \
-			Cargo.toml Cargo.lock rust-toolchain.toml .cargo \
-			"crates/auction-web-$surface" "${web_workspace_dependency_paths[@]}" \
-			ci/release/web-bundle.sh ci/release/build-identity.sh "${tool_recipe_inputs[@]}"
-		return
-	fi
 	other=$(web_other_surface "$surface") || return 2
 	identity=$(path_fingerprint \
 		"${web_input_excludes[@]}" \
 		--exclude "web/$other" \
 		Cargo.toml mise.lock web \
-		crates/auction-web-shared/style crates/auction-web-shared/assets \
-		"crates/auction-web-$surface/assets" "crates/auction-web-$surface/i18n" \
 		ci/release/web-bundle.sh ci/release/web-dependency-tree.sh ci/release/build-identity.sh) || return 1
-	printf 'auction-web-inputs/3\0surface=%s\0stack=%s\0fingerprint=%s\0' \
-		"$surface" "$stack" "$identity" | sha256_stdin
+	printf 'auction-web-inputs/3\0surface=%s\0fingerprint=%s\0' \
+		"$surface" "$identity" | sha256_stdin
 }

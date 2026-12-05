@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC1091,SC2030,SC2031,SC2034
-# 验证正式发行改为双 Solid：四类调用身份（正式 tag push、tag 手工候选、分支候选、只读查询）、
-# 正式身份断言的反例，以及 docs/WEB-STACK.v1 与页面导出树的装包、核对与拒绝。
+# 验证正式发行身份：四类调用身份（正式 tag push、tag 手工候选、分支候选、只读查询）、
+# 正式身份断言的反例、已移除的 AUCTION_WEB_STACK 守卫，以及 docs/WEB-STACK.v1 与页面导出树的装包、核对与拒绝。
 # 除只读的 source-fingerprint 外，全部在临时目录与环境变量夹具中运行：不联网、不构建、
 # 不连接任何账号；source-fingerprint 需要本机已运行 mise install 准备工具链。
 
@@ -15,7 +15,7 @@ unset AUCTION_WEB_STACK GITHUB_ACTIONS GITHUB_EVENT_NAME GITHUB_REF_TYPE GITHUB_
 	GITHUB_REPOSITORY GITHUB_WORKFLOW_REF
 
 fail() {
-	printf '正式发行双 Solid 回归失败：%s\n' "$1" >&2
+	printf '正式发行身份回归失败：%s\n' "$1" >&2
 	exit 1
 }
 
@@ -34,22 +34,24 @@ identity() {
 }
 
 # 一、四类调用身份。
-identity "${formal_env[@]}" AUCTION_WEB_STACK=solid >/dev/null || fail '正式 tag push 双 Solid 应通过身份断言'
+identity "${formal_env[@]}" >/dev/null || fail '正式 tag push 应通过身份断言'
+identity "${formal_env[@]}" AUCTION_WEB_STACK=solid >/dev/null || fail '正式 tag push 显式 solid 应通过身份断言'
 suffix=$(env "${formal_env[@]}" bash -c 'source ci/release/build-identity.sh; release_candidate_suffix')
 [[ -z $suffix ]] || fail "正式发行包不应带候选后缀：$suffix"
 
-output=$(identity "${formal_env[@]}" AUCTION_WEB_STACK=dioxus) && fail '正式发行 dioxus 应被拒绝'
-[[ $output == *'正式发行必须 Public 与 Admin 两端都使用 Solid'* ]] || fail "dioxus 拒绝缺少诊断：$output"
-output=$(identity "${formal_env[@]}") && fail '正式发行缺省栈应被拒绝'
-[[ $output == *'两端都使用 Solid'* ]] || fail "缺省栈拒绝缺少诊断：$output"
-
-# 单端 Solid：把 Admin 移出已支持清单，正式发行仍被拒绝。
-sed 's/^web_solid_surfaces=.*/web_solid_surfaces=(public)/' ci/release/build-identity.sh >"$fixture/single-end.sh"
-if output=$(env "${formal_env[@]}" AUCTION_WEB_STACK=solid bash -c \
-	'source "$1" && assert_formal_release_identity' _ "$fixture/single-end.sh" 2>&1); then
-	fail '正式发行单端 Solid 应被拒绝'
-fi
-[[ $output == *'两端都使用 Solid'* ]] || fail "单端 Solid 拒绝缺少诊断：$output"
+# AUCTION_WEB_STACK 守卫：Dioxus 版页面已移除，被设置且不是 solid 的取值（含空串与大小写变体）
+# 在加载身份脚本时就以中文错误拒绝；未设置或为 solid 照常加载。
+for invalid in dioxus '' Solid other; do
+	if output=$(env "AUCTION_WEB_STACK=$invalid" bash -c 'source ci/release/build-identity.sh && echo loaded' 2>&1); then
+		fail "AUCTION_WEB_STACK=$invalid 应在加载身份脚本时被拒绝"
+	fi
+	[[ $output == *'Dioxus 版页面已移除'* && $output != *loaded* ]] ||
+		fail "AUCTION_WEB_STACK=$invalid 拒绝缺少诊断或仍继续加载：$output"
+done
+output=$(env AUCTION_WEB_STACK=solid bash -c 'source ci/release/build-identity.sh && echo loaded' 2>&1) &&
+	[[ $output == loaded ]] || fail "AUCTION_WEB_STACK=solid 应照常加载：$output"
+output=$(bash -c 'source ci/release/build-identity.sh && echo loaded' 2>&1) &&
+	[[ $output == loaded ]] || fail "未设置 AUCTION_WEB_STACK 应照常加载：$output"
 
 # 调用来源与 tag：只有 release.yml 的 tag push、且 tag 等于工作区版本才是正式发行。
 output=$(identity "${formal_env[@]}" AUCTION_WEB_STACK=solid \
@@ -63,14 +65,12 @@ output=$(identity "${formal_env[@]}" AUCTION_WEB_STACK=solid GITHUB_REF_NAME=v0.
 	fail 'tag 与工作区版本不一致应被拒绝'
 [[ $output == *'tag 必须等于工作区版本'* ]] || fail "tag 拒绝缺少诊断：$output"
 
-# tag 手工候选：无正式身份，允许任一栈，带 -candidate。
-for stack in dioxus solid; do
-	candidate_env=(GITHUB_ACTIONS=true GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF_TYPE=tag
-		"GITHUB_REF_NAME=v$version" "AUCTION_WEB_STACK=$stack")
-	identity "${candidate_env[@]}" >/dev/null || fail "tag 手工候选（$stack）不应受正式断言约束"
-	suffix=$(env "${candidate_env[@]}" bash -c 'source ci/release/build-identity.sh; release_candidate_suffix')
-	[[ $suffix == -candidate ]] || fail "tag 手工候选（$stack）必须带 -candidate：$suffix"
-done
+# tag 手工候选：无正式身份，带 -candidate。
+candidate_env=(GITHUB_ACTIONS=true GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF_TYPE=tag
+	"GITHUB_REF_NAME=v$version")
+identity "${candidate_env[@]}" >/dev/null || fail 'tag 手工候选不应受正式断言约束'
+suffix=$(env "${candidate_env[@]}" bash -c 'source ci/release/build-identity.sh; release_candidate_suffix')
+[[ $suffix == -candidate ]] || fail "tag 手工候选必须带 -candidate：$suffix"
 # 分支候选：同样不是正式身份。
 branch_suffix=$(GITHUB_ACTIONS=true GITHUB_EVENT_NAME=push GITHUB_REF_TYPE=branch \
 	bash -c 'source ci/release/build-identity.sh; release_candidate_suffix')
@@ -80,7 +80,7 @@ branch_suffix=$(GITHUB_ACTIONS=true GITHUB_EVENT_NAME=push GITHUB_REF_TYPE=branc
 non_actions_env=(GITHUB_EVENT_NAME=push GITHUB_REF_TYPE=tag "GITHUB_REF_NAME=v$version"
 	GITHUB_REPOSITORY=fixture/repo
 	"GITHUB_WORKFLOW_REF=fixture/repo/.github/workflows/release.yml@refs/tags/v$version")
-identity "${non_actions_env[@]}" AUCTION_WEB_STACK=dioxus >/dev/null ||
+identity "${non_actions_env[@]}" >/dev/null ||
 	fail 'GITHUB_ACTIONS 缺失时不应套用正式发行断言'
 non_actions_suffix=$(env "${non_actions_env[@]}" bash -c \
 	'source ci/release/build-identity.sh; release_candidate_suffix')
@@ -123,7 +123,7 @@ printf 'lock\n' >"$release_fixture/Cargo.lock"
 printf 'schema=auction-web-build/1\nsurface=public\nbuild_id=0123456789abcdef0123456789abcdef\n' \
 	>"$release_fixture/target/web/public/WEB-BUILD-INFO"
 printf 'artifact sentinel\n' >"$release_fixture/target/dist/artifacts/embedded/SENTINEL"
-for tool in cargo mktemp bun dx; do
+for tool in cargo mktemp bun; do
 	printf '#!/usr/bin/env bash\nprintf "%%s\\n" "${0##*/}" >>"${TOOL_SENTINEL_LOG:?}"\nexit 1\n' >"$release_fixture/bin/$tool"
 	chmod +x "$release_fixture/bin/$tool"
 done
@@ -142,17 +142,18 @@ release_env=(GITHUB_ACTIONS=true GITHUB_EVENT_NAME=push GITHUB_REF_TYPE=tag GITH
 	"TOOL_SENTINEL_LOG=$release_fixture/tools.log" "PATH=$release_fixture/bin:$PATH")
 run_release() { (cd "$release_fixture" && env "$@" 2>&1); }
 assert_no_side_effects() {
-	[[ ! -e $release_fixture/tools.log ]] || fail "$1：拒绝前已调用 cargo、mktemp、bun 或 dx"
+	[[ ! -e $release_fixture/tools.log ]] || fail "$1：拒绝前已调用 cargo、mktemp 或 bun"
 	[[ ! -e $release_fixture/target/dist/tmp && ! -e $release_fixture/target/dist/.locks ]] ||
 		fail "$1：拒绝前已创建临时或锁目录"
 	[[ $(cat "$release_fixture/target/dist/artifacts/embedded/SENTINEL") == 'artifact sentinel' ]] ||
 		fail "$1：拒绝前改动了制品目录"
 }
+# 被设置且不是 solid 的 AUCTION_WEB_STACK 在任何工具与目录副作用之前被拒绝，正式与非正式环境一样。
 for command in 'release-check --allow-dirty' 'package --allow-dirty' build-embedded build-single; do
 	# shellcheck disable=SC2086
 	output=$(run_release "${release_env[@]}" AUCTION_WEB_STACK=dioxus bash ci/release/release.sh $command) &&
-		fail "正式发行 dioxus 下 $command 应被拒绝"
-	[[ $output == *'两端都使用 Solid'* ]] || fail "$command 拒绝缺少诊断：$output"
+		fail "AUCTION_WEB_STACK=dioxus 下 $command 应被拒绝"
+	[[ $output == *'Dioxus 版页面已移除'* ]] || fail "$command 拒绝缺少诊断：$output"
 	assert_no_side_effects "dioxus $command"
 done
 output=$(run_release "${release_env[@]}" AUCTION_WEB_STACK=solid \
@@ -160,40 +161,29 @@ output=$(run_release "${release_env[@]}" AUCTION_WEB_STACK=solid \
 	bash ci/release/release.sh package --allow-dirty) && fail '来源不是 release.yml 时装包应被拒绝'
 [[ $output == *'必须由 release.yml 的 tag push 调用'* ]] || fail "来源拒绝缺少诊断：$output"
 assert_no_side_effects '来源不是 release.yml'
-# 正式 + 双 Solid 通过身份守卫，随后才在后续步骤（工具与制品核对）失败，失败原因不是身份。
-output=$(run_release "${release_env[@]}" AUCTION_WEB_STACK=solid bash ci/release/release.sh package --allow-dirty) &&
+# 正式发行通过身份守卫，随后才在后续步骤（工具与制品核对）失败，失败原因不是身份。
+output=$(run_release "${release_env[@]}" bash ci/release/release.sh package --allow-dirty) &&
 	fail '夹具没有工具与构建制品，装包本应在身份守卫之后失败'
 # 只断言“不含身份短语”会被任何紧随其后的无关中止满足；这里要求工具解析阶段的诊断。该阶段的
 # 具体消息取决于本机工具链与夹具替身（工具未安装，或替身 mktemp 让身份清单无法创建），
 # 两者都以“发布工具”标明阶段。
 [[ $output == *'发布工具'* && $output != *'正式发行必须'* && $output != *'必须由 release.yml'* ]] ||
-	fail "正式双 Solid 应在工具解析阶段失败，而不是身份守卫：$output"
+	fail "正式发行应在工具解析阶段失败，而不是身份守卫：$output"
 
-# 只读入口对 Solid、dioxus 与正式环境照常运行，且不写制品。
+# 只读入口在正式环境下照常运行，且不写制品。
 # 夹具里的 mktemp 等替身会让指纹计算失败，这里换回真实工具。source-fingerprint 只读，但会
 # 走真实的 configure_build_tools，需要本机已运行 mise install；缺失时给出明确前置条件。
 rm -rf "$release_fixture/target/dist/tmp" "$release_fixture/target/dist/.locks" "$release_fixture/tools.log"
 real_path=$PATH
-for stack in dioxus solid; do
-	case $stack in
-	dioxus) expected_feature=web-embed ;;
-	solid) expected_feature=web-solid ;;
-	esac
-	feature=$(run_release "${release_env[@]}" "PATH=$real_path" AUCTION_WEB_STACK=$stack \
-		bash ci/release/release.sh web-feature public) ||
-		fail "只读入口 web-feature 在 $stack 正式环境下应可运行"
-	[[ $feature == "$expected_feature" ]] ||
-		fail "web-feature 在 $stack 下应为 $expected_feature，实际为 $feature"
-	# 指纹需要仓库自己的 mise 工具选择，直接在本仓库（只读）运行；未 mise install 时
-	# 明确说明前置条件，避免把“工具链缺失”误报成产品回归。
-	if ! env "${formal_env[@]}" AUCTION_WEB_STACK=$stack bash ci/release/release.sh source-fingerprint \
-		>/dev/null 2>"$fixture/source-fingerprint.err"; then
-		cat "$fixture/source-fingerprint.err" >&2
-		fail "只读入口 source-fingerprint 在 $stack 正式环境下应可运行；若本机尚未运行 mise install，请先准备固定工具链"
-	fi
-done
-output=$(run_release "${release_env[@]}" "PATH=$real_path" AUCTION_WEB_STACK=solid bash ci/release/release.sh web-build-id public) ||
-	fail 'web-build-id 在正式 Solid 环境下应可运行'
+# 指纹需要仓库自己的 mise 工具选择，直接在本仓库（只读）运行；未 mise install 时
+# 明确说明前置条件，避免把“工具链缺失”误报成产品回归。
+if ! env "${formal_env[@]}" bash ci/release/release.sh source-fingerprint \
+	>/dev/null 2>"$fixture/source-fingerprint.err"; then
+	cat "$fixture/source-fingerprint.err" >&2
+	fail "只读入口 source-fingerprint 在正式环境下应可运行；若本机尚未运行 mise install，请先准备固定工具链"
+fi
+output=$(run_release "${release_env[@]}" "PATH=$real_path" bash ci/release/release.sh web-build-id public) ||
+	fail 'web-build-id 在正式环境下应可运行'
 [[ $output == 0123456789abcdef0123456789abcdef ]] || fail "web-build-id 输出不符：$output"
 [[ ! -e $release_fixture/target/dist/tmp && ! -e $release_fixture/tools.log ]] || fail '只读入口不应写制品或调用工具'
 
@@ -249,8 +239,6 @@ setup_stable() {
 run_package_web_stack() {
 	local stable=$1 package=$2 scratch=$3
 	(
-		# 栈选择在 source 时解析一次，所以在子 shell 里以 solid 重新加载。
-		export AUCTION_WEB_STACK=solid
 		source ci/release/build-identity.sh
 		repository_root=$stable/repo
 		embedded_artifact_root=$stable/artifact
@@ -273,7 +261,7 @@ run_package_web_stack() {
 good=$fixture/stack-good
 setup_stable "$good"
 mkdir -p "$good/scratch" "$good/package"
-run_package_web_stack "$good" "$good/package" "$good/scratch" >/dev/null || fail '双 Solid 装包函数应成功'
+run_package_web_stack "$good" "$good/package" "$good/scratch" >/dev/null || fail '装包函数应成功'
 [[ $(<"$good/scratch/modes") == 644 ]] || fail '导出树与凭据必须以 0644 登记'
 for expected in docs/WEB-STACK.v1 web-assets/public/index.html web-assets/admin/assets/app-abc.js.br; do
 	grep -qx "$expected" "$good/scratch/targets" || fail "装包未登记 $expected"

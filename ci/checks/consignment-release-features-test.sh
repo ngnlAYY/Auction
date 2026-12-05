@@ -9,9 +9,9 @@ fail() {
 	exit 1
 }
 
-for stack in dioxus solid; do
-	AUCTION_WEB_STACK=$stack bash ci/release/release.sh verify-release-features
-done
+# 缺省与显式 solid（唯一放行的取值）两种环境。
+bash ci/release/release.sh verify-release-features
+AUCTION_WEB_STACK=solid bash ci/release/release.sh verify-release-features
 
 fixture=$(mktemp -d)
 trap 'rm -rf -- "$fixture"' EXIT
@@ -32,7 +32,7 @@ chmod +x "$fixture/bin/git" "$fixture/bin/mise"
 for assignment in api_only_features embedded_features single_features; do
 	case "$assignment" in
 	api_only_features) value=consignment-dev-preview ;;
-	embedded_features) value='auction-public-api/web-solid auction-cli/consignment-dev-preview' ;;
+	embedded_features) value='auction-public-api/web-embed auction-cli/consignment-dev-preview' ;;
 	single_features) value='auction-server/web-embed,auction-server/consignment-dev-preview' ;;
 	esac
 	sed "s|^$assignment=.*|$assignment='$value'|" ci/release/release.sh >"$fixture/ci/release/release.sh"
@@ -41,13 +41,9 @@ for assignment in api_only_features embedded_features single_features; do
 	grep -Fq -- "$assignment='$value'" "$fixture/ci/release/release.sh" ||
 		fail "$assignment 的预览 feature 未注入夹具 release.sh"
 	for ref in branch tag; do
-		case "$ref" in
-		branch) stack=solid ;;
-		tag) stack=dioxus ;;
-		esac
 		# 事件固定为手动触发（候选构建）：CI 的 push 运行会继承 GITHUB_EVENT_NAME=push，
 		# tag 用例随之被识别为正式发行，先被正式发行守卫拒绝，测不到预览 feature 的拒绝。
-		if output=$(PATH="$fixture/bin:$PATH" RELEASE_TEST_ROOT="$fixture" AUCTION_WEB_STACK="$stack" \
+		if output=$(PATH="$fixture/bin:$PATH" RELEASE_TEST_ROOT="$fixture" \
 			GITHUB_ACTIONS=true GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF_TYPE="$ref" \
 			bash "$fixture/ci/release/release.sh" release-check 2>&1); then
 			fail "$ref 中的 $assignment 接受了预览 feature"

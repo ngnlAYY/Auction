@@ -62,12 +62,12 @@ bash ci/checks/check.sh <检查项>...
 | 作业 | 触发 | 内容 |
 | --- | --- | --- |
 | `docs` | 所有分支 push / PR / 手动 | 策略门禁与格式（`ci/checks/check.sh all fmt`）；完整历史与 tag 用于 `published-migrations`；同一提交已有 PR 时跳过重复的分支 push。tag 推送只运行发布工作流，不重复普通 CI |
-| `verify` | push / PR / 手动，`docs` 通过后 | 经 mise 安装 bun 并执行 `mise run web-prepare` 后运行 `ci/checks/check.sh check dependency-versions lint wasm rustdoc web`（工具链 1.100.1） |
-| `test` | push / PR / 手动，`docs` 通过后 | 经 mise 安装 bun 并执行 `mise run web-prepare`；依次运行 `mise run test`、`mise run web-test` 与 `mise run test-wasm`（使用运行器自带的 Firefox 验证浏览器收包接线）。这些测试均不并入默认 `mise run verify`。测试构建以 `CARGO_PROFILE_DEV_DEBUG=0` 关闭调试信息，缩小构建缓存 |
+| `verify` | push / PR / 手动，`docs` 通过后 | 经 mise 安装 bun 并执行 `mise run web-prepare` 后运行 `ci/checks/check.sh check dependency-versions lint rustdoc web`（工具链 1.100.1） |
+| `test` | push / PR / 手动，`docs` 通过后 | 经 mise 安装 bun 并执行 `mise run web-prepare`；依次运行 `mise run test` 与 `mise run web-test`。这些测试均不并入默认 `mise run verify`。测试构建以 `CARGO_PROFILE_DEV_DEBUG=0` 关闭调试信息，缩小构建缓存 |
 | `test-db` | push / PR / 手动，`docs` 通过后，与 `test` 并行 | [ci/tools/test-postgres.sh](tools/test-postgres.sh)安装 PostgreSQL 18、关闭测试集群的 `fsync` 并建立维护角色，随后运行 `mise run test-db`（PostgreSQL 18 集成测试）与 `mise run test-db-compat`（迁移兼容声明验证）。同样不并入默认 `mise run verify`，构建同样关闭调试信息 |
 | `security-audit` | push / PR / 手动中 `docs` 通过后；每周一 04:17 UTC 独立调度 | `dependency-audit`（cargo-audit 由 mise 安装）与 `web-dependency-audit`（bun 由 mise 安装）相互独立执行；定时与手动运行另以完整历史执行 `release-dependency-audit`；非定时事件另执行 `dependency-unused`，见[ci/checks/README.md#每周依赖审计](checks/README.md#每周依赖审计) |
 | `msrv` | push / PR / 手动，`docs` 通过后 | `ci/checks/check.sh rust-version`：MSRV 等于固定工具链，编译已由 `verify` 覆盖，这里只核对版本声明；作业名是 `main` 的必需检查 |
-| `artifacts` | 仅手动（`workflow_dispatch`） | 调用可复用工作流 `.github/workflows/release-build.yml`，手动输入 `web_stack`（`dioxus` 缺省或 `solid`）：输入在 checkout 后先经 `ci/release/build-identity.sh` 校验，非法值、空串或大小写不符在任何工具安装与缓存恢复前失败；缓存键使用两端实际组合（如 `public-dioxus_admin-dioxus` 或 `public-solid_admin-solid`）。随后由 mise 安装发布工具，选择 `solid` 时另装 bun 并运行 `mise run web-prepare`，再以 `ci/release/release.sh release-check` 构建并校验完整发布包，上传 1 天候选包；在 tag 上手动触发仍是候选构建（包名带 `-candidate`），不取得正式发行身份。选择 `solid` 时候选 Actions artifact 名称带 `-solid`，缺省保持原名，候选包不可部署，默认分支推送不再运行 |
+| `artifacts` | 仅手动（`workflow_dispatch`） | 调用可复用工作流 `.github/workflows/release-build.yml`（不再有页面技术栈输入，页面只有 Solid 一种实现）：调用类别与来源在 checkout 后先经 `ci/release/build-identity.sh` 校验，不符时在任何工具安装与缓存恢复前失败。随后由 mise 安装发布工具（Rust、sccache、bun）并运行 `mise run web-prepare`，再以 `ci/release/release.sh release-check` 构建并校验完整发布包，上传 1 天候选包；在 tag 上手动触发仍是候选构建（包名带 `-candidate`），不取得正式发行身份。候选包不可部署，默认分支推送不再运行 |
 
 普通 CI 的 `test` 与版本发布的 `verify` 都在准备完 Web 依赖后运行 `mise run gate-self-test`。依赖与失败诊断见[门禁自测](checks/README.md#门禁自测)。
 
@@ -80,13 +80,13 @@ bash ci/checks/check.sh <检查项>...
 只由 `v<版本>` 形式的 tag 推送触发（tag 必须等于 `Cargo.toml` 的 workspace version）。流程：
 
 1. `guard`：校验 tag 名与工作区版本一致；完整 checkout 后确认 tag 提交是 `origin/main` 的祖先；运行 `published-migrations`，任何已发布迁移被改写或删除都拒绝发布。
-2. `verify`：启用 bun 并执行 `mise run web-prepare`，在 tag 上重跑 `ci/checks/check.sh all fmt check dependency-versions lint wasm rustdoc web`、`mise run test`、`mise run web-test`、PostgreSQL 18 `mise run test-db`、`mise run test-db-compat` 与 `mise run test-wasm`；测试入口与 PostgreSQL 18 准备方式均与 `ci.yml` 的 `test`、`test-db` 作业一致。
-3. `build`：复用 `.github/workflows/release-build.yml`，显式传入 `web_stack: solid` 与 `release_kind: formal`，执行与普通 CI 相同的发布构建、缓存与门禁并产出正式包。
+2. `verify`：启用 bun 并执行 `mise run web-prepare`，在 tag 上重跑 `ci/checks/check.sh all fmt check dependency-versions lint rustdoc web`、`mise run test`、`mise run web-test`、PostgreSQL 18 `mise run test-db` 与 `mise run test-db-compat`；测试入口与 PostgreSQL 18 准备方式均与 `ci.yml` 的 `test`、`test-db` 作业一致。
+3. `build`：复用 `.github/workflows/release-build.yml`，显式传入 `release_kind: formal`，执行与普通 CI 相同的发布构建、缓存与门禁并产出正式包。
 4. `publish`：复核正式包 SHA-256，用 `actions/attest-build-provenance` 生成绑定本仓库、本工作流、tag 与构建提交的 SLSA 来源证明，再用部署端同一脚本自检，最后 `gh release create --verify-tag` 创建 GitHub Release 并附带 `*.tar.gz`、`SHA256SUMS`、`DEPENDENCIES.md`。
 
 Release 资产永久保留；同一 tag 的发行一经创建不会覆盖（重复运行在 `gh release create` 前失败）。发布构建的候选 Actions artifact 仍只保留 1 天，正式资产只存在于 GitHub Release。
 
-缓存：Rust 编译缓存按作业与工具链隔离，PR 不写缓存；发布产物、`target/dx` 与 `target/web` 以源码身份指纹为键单独缓存，键再带实际技术栈（`dioxus` 或 `solid`），两种组合互不命中。mise 安装的工具在普通作业里按 `mise.toml` 与 `mise.lock` 的摘要缓存，每个作业用 `MISE_ENABLE_TOOLS` 只启用自己需要的工具；发布流程（`release.yml` 与 `release-build.yml`）不恢复 mise 缓存，下载的工具每次按锁文件校验和验证，`dx` 每次从源码编译。
+缓存：Rust 编译缓存按作业与工具链隔离，PR 不写缓存；发布产物与 `target/web` 以源码身份指纹为键单独缓存。mise 安装的工具在普通作业里按 `mise.toml` 与 `mise.lock` 的摘要缓存，每个作业用 `MISE_ENABLE_TOOLS` 只启用自己需要的工具；发布流程（`release.yml` 与 `release-build.yml`）不恢复 mise 缓存，下载的工具每次按锁文件校验和验证。
 
 发布构建开始前，使用与发布入口相同的 sccache（mise 安装的固定版本）和 daemon 地址执行 `sccache rustc -vV`。缓存服务启动失败（例如 GitHub 缓存存储返回 `503 ServerBusy`）时，步骤发出 warning 并清空 `RUSTC_WRAPPER`，由 rustc 直接完成后续构建；实际编译错误与发布门禁失败仍使作业失败。发布工具的解析在探测前执行，任一工具缺失直接终止。sccache 0.20.1 的 `SCCACHE_IGNORE_SERVER_IO_ERROR` 不覆盖启动失败，因此不能替代此探测。
 
@@ -98,7 +98,7 @@ bash ci/release/release.sh package [--single-binary] [--allow-dirty]         # �
 bash ci/release/release.sh build-api | build-embedded | verify-artifacts
 bash ci/release/release.sh build-single | verify-single
 bash ci/release/release.sh verify-web-size | source-fingerprint | verify-release-features
-bash ci/release/release.sh web-feature | web-build-id | run-web public|admin
+bash ci/release/release.sh web-build-id | run-web public|admin
 bash ci/release/verify-deployment-package.sh <*.tar.gz> [--tag <v版本>] [--receipt <路径>] [--offline]   # 部署前来源校验
 ```
 
@@ -109,23 +109,22 @@ bash ci/release/verify-deployment-package.sh <*.tar.gz> [--tag <v版本>] [--rec
 | 变体 | feature | 程序 | 用途 |
 | --- | --- | --- | --- |
 | API-only | （无） | Public、Admin | 不发布；证明未启用 `web-embed` 时二进制不含任何页面（资源目录固定为空，页面路由 503） |
-| embedded | 两端按实际技术栈取 `web-embed` 或 `web-solid` | Public、Admin、Worker、auction-cli | 分体部署发布包 |
-| single | `auction-server/web-embed`，再按两端实际技术栈追加 `web-solid-public`/`web-solid-admin` | auction-server、auction-cli | 合并部署发布包（`-single` 后缀） |
+| embedded | `auction-public-api/web-embed,auction-admin-api/web-embed` | Public、Admin、Worker、auction-cli | 分体部署发布包 |
+| single | `auction-server/web-embed` | auction-server、auction-cli | 合并部署发布包（`-single` 后缀） |
 
-feature、产物目录、工具、体积预算、构建回执与复用身份全部由 `ci/release/build-identity.sh` 的逐 surface 技术栈选择得出，cargo feature 由其中的 `web_cargo_features` 汇总。缺省与显式 `AUCTION_WEB_STACK=dioxus` 得到原来的 `auction-public-api/web-embed,auction-admin-api/web-embed` 与 `auction-server/web-embed`；`solid` 表示 Public 与 Admin 都用 Solid，因此 embedded 为 `auction-public-api/web-solid,auction-admin-api/web-solid`，single 为 `auction-server/web-embed,auction-server/web-solid-public,auction-server/web-solid-admin`。三种合法组合（API-only、Dioxus、Solid）都可用于本地构建与手动候选构建；正式发行只接受 Solid。
+页面只有 Solid 一种实现，发布链里没有技术栈选择：三种变体的 feature 在 `release.sh` 里是固定值（`web-embed` 内嵌 `target/web/<surface>/public` 的 Solid 产物），产物目录、工具、体积预算、构建回执与复用身份都据此固定。`AUCTION_WEB_STACK` 已不再是开关，只保留一道守卫：环境里该变量被设置且不是 `solid`（包括 `dioxus` 与空串）时，`ci/release/build-identity.sh` 在加载时以中文错误拒绝，说明 Dioxus 版页面已移除；未设置或为 `solid` 时照常。三种变体（API-only、embedded、single）都可用于本地构建与手动候选构建。
 
-**正式发行（`v<版本>` tag 触发的 Release）两端都使用 Solid 页面。** `release.yml` 的 tag push 以 `web_stack: solid`、`release_kind: formal` 调用 `release-build.yml`。发布脚本只把 `GITHUB_ACTIONS=true`、`GITHUB_EVENT_NAME=push`、`GITHUB_REF_TYPE=tag` 识别为正式发行，并要求由 `release.yml` 调用、tag 等于工作区版本、Public 与 Admin 都是 Solid；任一不符时在任何工具、临时目录、构建或装包步骤之前拒绝。`workflow_dispatch` 即使选择 tag 也属于候选构建，包名带 `-candidate`。`--allow-dirty` 不改变正式发行判定。
+**正式发行（`v<版本>` tag 触发的 Release）。** `release.yml` 的 tag push 以 `release_kind: formal` 调用 `release-build.yml`。发布脚本只把 `GITHUB_ACTIONS=true`、`GITHUB_EVENT_NAME=push`、`GITHUB_REF_TYPE=tag` 识别为正式发行，并要求由 `release.yml` 调用、tag 等于工作区版本；任一不符时在任何工具、临时目录、构建或装包步骤之前拒绝。`workflow_dispatch` 即使选择 tag 也属于候选构建，包名带 `-candidate`。`--allow-dirty` 不改变正式发行判定。
 
 ### 门禁
 
-- **页面 payload**：`ci/release/web-bundle.sh` 按 `AUCTION_WEB_STACK` 与每个 surface 的实际技术栈构建 Dioxus 或 Solid payload；默认与显式 `dioxus` 走原来的 `dx bundle` 路径。`verify_web_payload` 对 Dioxus 保持入口页标题（“Auction 公开站点” / “Auction 管理站点”）、跨端隔离、只含普通文件与唯一一组 JS/WASM、payload 清单与哈希的现有规则；Solid 分支要求 `profile=solid-release`，入口文档不得含注释与外部资源引用（内联样式的 `@import` 或带协议的 `url(...)`），非资源标签必须落在构建产出的结构闭集内（`!doctype`/`html`/`head`/`body`/`title`/`meta`/`style`/`div`/`p`/`noscript`/`a`，`meta` 不得带 `http-equiv`，`a` 的 `href` 不得是 `http(s):`、`//`、`javascript:`、`mailto:`、`data:`），且所有 `<script>`/`<link>` 必须整体匹配真实 Vite 产物固定的四种写法（属性顺序固定、大小写敏感、双引号、同行闭合），恰好一个模块入口，图标在 Dioxus 产物中至多一个、在 Solid 产物中恰好一个；引用资源必须存在于 payload，`assets/` 文件名带 Vite 风格的 8 位内容指纹，并沿用标题判定排除另一端入口。目录遍历或摘要生成失败即拒绝复用，不把失败留下的部分输出当作有效清单。
-- **体积预算**：两端 payload 的体积按[ci/release/web-size-budget.v1](release/web-size-budget.v1)的基线比较；Dioxus 统计 WASM 与总量，Solid 统计总量与入口首屏 JS；明显增长只告警，超过硬上限使发布失败。见[Web payload 体积预算](#web-payload-体积预算)。
+- **页面 payload**：`ci/release/web-bundle.sh` 构建 Solid payload。`verify_web_payload` 保持入口页标题（“Auction 公开站点” / “Auction 管理站点”）、跨端隔离、只含普通文件、payload 清单与哈希的规则，并要求 `profile=solid-release`；入口文档不得含注释与外部资源引用（内联样式的 `@import` 或带协议的 `url(...)`），非资源标签必须落在构建产出的结构闭集内（`!doctype`/`html`/`head`/`body`/`title`/`meta`/`style`/`div`/`p`/`noscript`/`a`，`meta` 不得带 `http-equiv`，`a` 的 `href` 不得是 `http(s):`、`//`、`javascript:`、`mailto:`、`data:`），且所有 `<script>`/`<link>` 必须整体匹配真实 Vite 产物固定的四种写法（属性顺序固定、大小写敏感、双引号、同行闭合），恰好一个模块入口，图标恰好一个；引用资源必须存在于 payload，`assets/` 文件名带 Vite 风格的 8 位内容指纹，并排除另一端入口的标题。目录遍历或摘要生成失败即拒绝复用，不把失败留下的部分输出当作有效清单。
+- **体积预算**：两端 payload 的体积按[ci/release/web-size-budget.v1](release/web-size-budget.v1)的基线比较；统计总量与入口首屏 JS；明显增长只告警，超过硬上限使发布失败。见[Web payload 体积预算](#web-payload-体积预算)。
 - **二进制标记**：Public 只含 Public payload 的标记与哈希，Admin 只含 Admin 的，Worker 与 auction-cli 不含任何页面标记；API-only 二进制含“资源缺失”提示而不含 payload。
-- **依赖边界**（`cargo tree`）：Worker 不依赖任何前端 crate；Public 不依赖 Admin 前端；Admin 不依赖 Public 前端；`auction-server` 不依赖 `auction-cli`。分体 API 的图按各自实际 feature 检查，合并服务按 `web_cargo_features server` 的结果检查。
 - **寄售预览制品门**：`release.sh` 的 `verify-release-features` 与构建入口均拒绝 `consignment-dev-preview`。正式发布与候选制品均使用 `release` profile，关闭 `debug_assertions`。未完成的寄售功能只在 `consignment-dev-preview` 与 `debug_assertions` 同时成立时可开启，因此上述制品即使误带预览 feature 也会拒绝 `[consignment].enabled=true`，验收无需执行各二进制读取预览身份。
-- **BUILD-INFO 与校验和**：每个制品目录记录源码身份、构建输入与环境指纹、feature 和文件摘要；工具链经发布工具的字节身份绑定。任一端为 Solid 时回执另记 `web_stack_public` / `web_stack_admin`，缺省全 Dioxus 的字段与顺序保持不变。复用判定比较这些指纹、锁文件、feature、两端技术栈和制品摘要；仅仓库提交或不在构建输入范围内的文档变化，不必重新编译。
+- **BUILD-INFO 与校验和**：每个制品目录记录源码身份、构建输入与环境指纹、feature 和文件摘要；工具链经发布工具的字节身份绑定。回执另记 `web_stack_public` / `web_stack_admin`（恒为 `solid`）。复用判定比较这些指纹、锁文件、feature、两端技术栈和制品摘要；仅仓库提交或不在构建输入范围内的文档变化，不必重新编译。
 - **已发布迁移**：发布 tag 中存在的 `migrations/postgres/*.up.sql` 必须在当前工作树逐字节不变；修改、重命名或删除已发布文件使 `published-migrations` 与发布工作流失败，只允许追加新编号。
-- **页面技术栈凭据与导出树**：[ci/release/web-stack.sh](release/web-stack.sh)负责生成并核对双端 Solid 包的 `docs/WEB-STACK.v1`（固定 8 字段：`schema=auction-web-stack/1`、`source_commit`、`source_fingerprint`、`public_stack`、`admin_stack`、`public_payload_sha256`、`admin_payload_sha256`、`build_id`）与页面导出树 `web-assets/{public,admin}/`（0644 普通文件，路径集合与逐文件 SHA-256 必须与 `docs/WEB-{PUBLIC,ADMIN}-SHA256` 及 `WEB-*-MANIFEST.v1` 一致，不含 `auction-web-manifest.v1` 或多余子树）。双端 Solid 装包要求两端 `build_id` 一致且稳定目录未陈旧。
+- **页面技术栈凭据与导出树**：[ci/release/web-stack.sh](release/web-stack.sh)负责生成并核对发布包的 `docs/WEB-STACK.v1`（固定 8 字段，两端都写 `solid`；格式不变，`auction-cli deploy` 据此校验：`schema=auction-web-stack/1`、`source_commit`、`source_fingerprint`、`public_stack`、`admin_stack`、`public_payload_sha256`、`admin_payload_sha256`、`build_id`）与页面导出树 `web-assets/{public,admin}/`（0644 普通文件，路径集合与逐文件 SHA-256 必须与 `docs/WEB-{PUBLIC,ADMIN}-SHA256` 及 `WEB-*-MANIFEST.v1` 一致，不含 `auction-web-manifest.v1` 或多余子树）。装包要求两端 `build_id` 一致且稳定目录未陈旧。
 - **装包**：文件白名单与权限固定（程序 755、文档 644、配置示例 640、敏感示例 600），禁止符号链接、日志与真实敏感文件名；归档确定性生成（固定排序、mtime、owner），解包复核后输出 `SHA256SUMS` 与 `DEPENDENCIES.md`。正式发布要求干净工作树（`--allow-dirty` 只用于本地证据，包名带 `-dirty`）。
 
 发布包名为 `auction-rust-<版本>-<提交前 12 位>[-single][-dirty][-candidate].tar.gz`；候选后缀只用于非正式构建，正式 GitHub Release 资产不带该后缀。内容见[ops/README.md#部署形态](../ops/README.md#部署形态)。仓库 Markdown 链接相对各文档目录；装包时按同一文件安装清单重定位全部已打包文档（含 `config/README.md`），保留标题锚点，并映射敏感模板的 `.toml.example` 文件名。已打包的目标使用包内相对链接；未打包的源码、其他变体模板和文档链接到本次源码提交的 GitHub 页面，需要联网浏览。
@@ -150,7 +149,7 @@ bash ci/release/verify-deployment-package.sh auction-rust-<版本>-<12位>.tar.g
 mise run verify-package auction-rust-<版本>-<12位>.tar.gz --tag v<版本>
 ```
 
-脚本失败关闭地核对：外层与包内 `SHA256SUMS`、归档成员无路径穿越/链接、`RELEASE-MANIFEST.v1` 与 `DEPENDENCIES.md` 的源码提交一致、工作树为 `clean`、包名不带 `-dirty`/`-candidate`/`-single` 后缀（本地、候选与合并制品不可部署）、清单声明的文件权限与包内实际权限一致、版本 `>= 0.1.9` 的双端 Solid 包（及自带该凭据的旧包）通过 `web-stack.sh` 核对 `docs/WEB-STACK.v1` 与 `web-assets/{public,admin}/`、构建提交可从指定发布 tag 到达，并通过 `gh attestation verify` 绑定 `release.yml` 工作流、tag 与提交的来源证明。传入 `--receipt <路径>` 时，全部核对通过后以 `0600` 原子写入验证回执（`schema=auction-package-verification/1`，不覆盖既有文件）；回执中的归档摘要取自已校验的外层 `SHA256SUMS`，归档在核对后被替换则失败。`--offline` 只跳过来源证明，输出明确警告，不能作为部署依据。
+脚本失败关闭地核对：外层与包内 `SHA256SUMS`、归档成员无路径穿越/链接、`RELEASE-MANIFEST.v1` 与 `DEPENDENCIES.md` 的源码提交一致、工作树为 `clean`、包名不带 `-dirty`/`-candidate`/`-single` 后缀（本地、候选与合并制品不可部署）、清单声明的文件权限与包内实际权限一致、版本 `>= 0.1.9` 的包（及自带该凭据的旧包）通过 `web-stack.sh` 核对 `docs/WEB-STACK.v1` 与 `web-assets/{public,admin}/`、构建提交可从指定发布 tag 到达，并通过 `gh attestation verify` 绑定 `release.yml` 工作流、tag 与提交的来源证明。传入 `--receipt <路径>` 时，全部核对通过后以 `0600` 原子写入验证回执（`schema=auction-package-verification/1`，不覆盖既有文件）；回执中的归档摘要取自已校验的外层 `SHA256SUMS`，归档在核对后被替换则失败。`--offline` 只跳过来源证明，输出明确警告，不能作为部署依据。
 
 普通 CI 的 1 天候选 Actions artifact 只用于构建核对；部署必须先下载 GitHub Release 资产并运行上方的来源校验脚本。`auction-cli deploy` 离线复核制品文件、清单、payload、profile 与 CLI 身份，但不查询 Release 所属关系或 GitHub attestation，不能替代来源校验；不含该命令的版本由部署人员手工执行脚本。
 
@@ -159,12 +158,10 @@ mise run verify-package auction-rust-<版本>-<12位>.tar.gz --tag v<版本>
 | profile | 设置 |
 | --- | --- |
 | `release`（后端） | 优化级别 3、fat LTO、单代码生成单元、unwind、溢出检查开启 |
-| `wasm-release`（前端） | 继承溢出检查，优化级别 z、panic 为 abort |
 | `dev` | `debug = "line-tables-only"`（需要完整调试信息时设 `CARGO_PROFILE_DEV_DEBUG=2`） |
 
 release 保持 `panic = "unwind"`，不启用增量或 `target-cpu=native`。
 `overflow-checks = true` 使整数溢出失败关闭，避免静默回绕。
-WASM 继承开启检查，保留 abort，由 `install_panic_hook` 显示错误横幅。
 `mise run verify` 不构建 release profile。
 
 ### Web payload：`ci/release/web-bundle.sh`
@@ -174,21 +171,17 @@ bash ci/release/web-bundle.sh public
 bash ci/release/web-bundle.sh admin
 ```
 
-入口先打印两端实际技术栈。`AUCTION_WEB_STACK` 缺省为 `dioxus`；`solid` 同时把 Public 与 Admin 切到 Solid。每次进入脚本都同时检查两端：不在支持清单里的组合会在任何清理或构建之前拒绝，即使本次只请求其中一个 surface，另一端的稳定目录也不受影响。
+构建阶段不联网。`mise run web-prepare` 在 `bun install --frozen-lockfile` 成功后把 `web/bun.lock` 的 SHA-256、bun 版本和已安装依赖树摘要写进 `web/node_modules/.auction-prepared`。构建阶段核对这份凭据、安装树内容与链接、可执行的 `web/node_modules/.bin/vite` 和当前工具版本。凭据缺失或校验不符时先运行 `mise run web-prepare`。随后用本地 Vite 按统一 `AUCTION_BUILD_ID` 构建到 `target/web/<surface>.next.*`，固定 `NODE_ENV=production`，并校验入口唯一模块脚本带 `data-cfasync="false"`。封存包括 `assets/` 与 `index.html` 的 brotli 副本（`*.br`）、`profile=solid-release` 的 `auction-web-manifest.v1`、统一权限与 mtime，以及记录 `stack=solid`、bun 版本、`dependencies_tree_sha256` 与构建号的 `WEB-BUILD-INFO`。新 payload 通过 `verify_web_payload` 后才换入稳定目录 `target/web/<surface>`。输入、依赖树摘要与构建号一致时直接复用。
 
-Dioxus 路径以 `wasm-release` profile 运行 `dx bundle`（工具由 mise 按固定版本提供），复制到稳定目录 `target/dx/build/<包名>/web/public`（后端 `web-embed` 从这里内嵌），写入 payload 清单与哈希。生成清单前依次完成五步处理：用 mise 锁定的 `wasm-opt` 显式执行 `-Oz --converge --strip-debug --strip-producers` 优化并强校验退出码（`dx` 内部调用失败时会静默放行未优化产物）；在入口 `index.html` 的脚本预加载之前声明带指纹的 WASM 预加载（`<link rel="preload" as="fetch" type="application/wasm" crossorigin>`），让 WASM 与加载器 JS 并行下载；给入口模块脚本加 `data-cfasync="false"`，让 Cloudflare Rocket Loader 不改写它（见[ops/README.md#cdncloudflare](../ops/README.md#cdncloudflare)）；把 dx 按源码路径排列的静态样式表改排为 base → surface → desktop → mobile → console（样式只由静态 head 声明，运行时不再插入第二份；同一 `@layer` 内同特异度的规则靠加载先后覆盖）；再为 `assets/` 下可压缩资源及 `index.html` 生成 brotli 副本（`*.br`，仅处理 `>= 1 KiB` 且压缩后小于原文件 90% 的文件）。找不到唯一的 WASM、唯一的脚本预加载锚点或唯一的模块脚本，或样式表不是恰好这五份且首尾相连时构建失败，不产出未完成改写的 payload。预压缩要求 PATH 中有 `brotli`（release 构建工作流已安装）。
-
-Solid 路径不联网。`mise run web-prepare` 在 `bun install --frozen-lockfile` 成功后把 `web/bun.lock` 的 SHA-256、bun 版本和已安装依赖树摘要写进 `web/node_modules/.auction-prepared`。构建阶段核对这份凭据、安装树内容与链接、可执行的 `web/node_modules/.bin/vite` 和当前工具版本。凭据缺失或校验不符时先运行 `mise run web-prepare`。随后用本地 Vite 按统一 `AUCTION_BUILD_ID` 构建到 `target/web/<surface>.next.*`，固定 `NODE_ENV=production`，并校验入口唯一模块脚本带 `data-cfasync="false"`。封存包括 `assets/` 与 `index.html` 的 brotli 副本（`*.br`）、`profile=solid-release` 的 `auction-web-manifest.v1`、统一权限与 mtime，以及记录 `stack=solid`、bun 版本、`dependencies_tree_sha256` 与构建号的 `WEB-BUILD-INFO`。新 payload 通过 `verify_web_payload` 后才换入稳定目录 `target/web/<surface>`。输入、技术栈、依赖树摘要与构建号一致时直接复用。
-
-两套技术栈都在持有同一 surface 锁时判定复用和替换稳定目录。旧目录先保存到以稳定目录路径加 `.previous.*` 命名的容器下。替换中断且稳定目录缺失时，下次同一 surface 构建先恢复已保存的旧目录，再清理暂存容器；进程被杀后遗留的 `.next.*` 候选目录也在同一把锁内、本轮候选目录创建之前回收。
+构建在持有同一 surface 锁时判定复用和替换稳定目录。旧目录先保存到以稳定目录路径加 `.previous.*` 命名的容器下。替换中断且稳定目录缺失时，下次同一 surface 构建先恢复已保存的旧目录，再清理暂存容器；进程被杀后遗留的 `.next.*` 候选目录也在同一把锁内、本轮候选目录创建之前回收。
 
 生成和复核文件摘要前均检查可发布路径，发现 `*.map` 或路径中有以点开头的段即报告文件并失败。自测见[Web 发布清单](checks/README.md#web-发布清单)。
 
-`WEB-BUILD-INFO` 记录单端输入指纹、构建环境指纹、构建工具版本与实际编译进 payload 的构建号（`build_id`）；Dioxus 记录 dx/rustc/brotli，Solid 记录 bun/brotli、`stack=solid` 与 `dependencies_tree_sha256`（取自 `web/node_modules/.auction-prepared` 的 `tree_sha256`）。复用要求回执全部字段匹配，且现有 payload 再次通过完整门禁。任一端的变更使共享构建号变化时，两端都要重建。缺少该字段的旧回执同样触发重建。构建结束后重新计算单端输入指纹、环境指纹与共享构建号，全部与构建前匹配才原子发布回执。
+`WEB-BUILD-INFO` 记录单端输入指纹、构建环境指纹、构建工具版本与实际编译进 payload 的构建号（`build_id`）；另记 bun/brotli 版本、`stack=solid` 与 `dependencies_tree_sha256`（取自 `web/node_modules/.auction-prepared` 的 `tree_sha256`）。复用要求回执全部字段匹配，且现有 payload 再次通过完整门禁。任一端的变更使共享构建号变化时，两端都要重建。缺少该字段的旧回执同样触发重建。构建结束后重新计算单端输入指纹、环境指纹与共享构建号，全部与构建前匹配才原子发布回执。
 
-发布入口 `ci/release/release.sh` 的 `build-api`、`build-embedded`、`build-single`、`verify-artifacts`、`verify-single`、`verify-web-size` 与 `release-check`/`package` 都接受三种组合：API-only、缺省 Dioxus、Solid（Public 与 Admin 都用 Solid）；正式发行守卫与候选包判定见[制品变体](#制品变体)。
+发布入口 `ci/release/release.sh` 的 `build-api`、`build-embedded`、`build-single`、`verify-artifacts`、`verify-single`、`verify-web-size` 与 `release-check`/`package` 都接受 API-only、embedded、single 三种变体；正式发行守卫与候选包判定见[制品变体](#制品变体)。
 
-`verify_web_payload` 对 Solid 的结构标签闭集、`<script>`/`<link>` 固定写法、图标与指纹校验以及首屏 JS 规则见[门禁](#门禁)。
+`verify_web_payload` 的结构标签闭集、`<script>`/`<link>` 固定写法、图标与指纹校验以及首屏 JS 规则见[门禁](#门禁)。
 
 ### Web payload 体积预算
 
@@ -197,25 +190,25 @@ bash ci/release/release.sh verify-web-size   # 只读既有 payload 与预算，
 mise run web-size                                # 同上
 ```
 
-[ci/release/web-size-budget.v1](release/web-size-budget.v1)是刻意维护的数据文件（`schema=auction-web-size-budget/1`）。Dioxus 的每个 surface 记录两对数字：
+[ci/release/web-size-budget.v1](release/web-size-budget.v1)是刻意维护的数据文件（`schema=auction-web-size-budget/1`）。每个 surface 记录两对数字：
 
-- `<surface>_wasm_baseline_bytes` / `<surface>_payload_baseline_bytes`：基线实测值。
-- `<surface>_wasm_max_bytes` / `<surface>_payload_max_bytes`：硬上限。
+- `solid_<surface>_payload_baseline_bytes` / `solid_<surface>_initial_js_baseline_bytes`：基线实测值。
+- `solid_<surface>_payload_max_bytes` / `solid_<surface>_initial_js_max_bytes`：硬上限。
 
-当前数值只记录在该数据文件中。体积按原始表示统计：构建期 brotli 副本（`*.br`）不计入 `wasm`/`payload`/`initial_js`，只影响实际传输量。Dioxus 的 `payload` 取 `target/dx/build/<包名>/web/public` 下全部普通文件（含内嵌标记 `auction-web-manifest.v1`）的字节合计，`wasm` 取其中唯一一组 `auction-web-<surface>_bg*.wasm`；Solid 的 `payload` 取 `target/web/<surface>/public` 下全部普通文件，`initial_js` 取入口模块脚本与入口文档声明的 `modulepreload` JS 原始字节合计（重复路径只算一次）。测量前的 payload 必须先通过完整门禁，测量失败（目录缺失、摘要或体积无法计算）同样失败关闭。Solid 使用 `solid_<surface>_payload_*` 与 `solid_<surface>_initial_js_*` 键。
+当前数值只记录在该数据文件中。体积按原始表示统计：构建期 brotli 副本（`*.br`）不计入 `payload`/`initial_js`，只影响实际传输量。`payload` 取 `target/web/<surface>/public` 下全部普通文件（含内嵌标记 `auction-web-manifest.v1`），`initial_js` 取入口模块脚本与入口文档声明的 `modulepreload` JS 原始字节合计（重复路径只算一次）。测量前的 payload 必须先通过完整门禁，测量失败（目录缺失、摘要或体积无法计算）同样失败关闭。
 
 判定：超过 `baseline × (1 + warn_growth_basis_points/10000)`（当前 `warn_growth_basis_points=500`，即 5%）只打印 `WARN`，发布继续；超过 `_max_bytes` 打印实测值、基线与上限并使命令失败。检查点在 `build-embedded`/`release-check`（Web payload 生成后、链接原生程序前）、`verify-artifacts`/`verify-single`（复用制品同样受限）与独立的 `verify-web-size`。该检查只读既有文件，不改变运行时行为，也不写入基线。
 
-刷新基线必须刻意进行：先确认体积增长来自有意的前端改动，运行 `mise run web-build`（或 `mise run build-release`）得到新 payload，再运行 `mise run web-size` 抄录对应技术栈输出的实测字节（Dioxus 为 `wasm=`/`payload=`，Solid 为 `initial_js=`/`payload=`），只更新对应 surface 的 baseline；按预期余量调整 `_max_bytes` 时不能低于 baseline。基线改动与引起增长的前端改动同批提交；预算失败应先排查体积回归，不得直接把上限抬到实测值以上来让发布通过。
+刷新基线必须刻意进行：先确认体积增长来自有意的前端改动，运行 `mise run web-build`（或 `mise run build-release`）得到新 payload，再运行 `mise run web-size` 抄录输出的实测字节（`initial_js=`/`payload=`），只更新对应 surface 的 baseline；按预期余量调整 `_max_bytes` 时不能低于 baseline。基线改动与引起增长的前端改动同批提交；预算失败应先排查体积回归，不得直接把上限抬到实测值以上来让发布通过。
 
 ### 构建身份：`ci/release/build-identity.sh`
 
-`ci/release/release.sh` 与 `ci/release/web-bundle.sh` 共用：选择发布工具（用 `mise which` 解析后放到 `PATH` 前部，并设置 `NO_DOWNLOADS=1` 与专用的 `DX_HOME`，见[ci/tools/README.md#发布构建如何取用工具](tools/README.md#发布构建如何取用工具)）、计算源码身份指纹（已跟踪与未忽略的新文件、删除与 mode 变化）、计算前后端共享构建号、读取 BUILD-INFO、校验 Web payload，以及只读的 payload 体积测量与预算判定。未通过环境变量指定时，显式清空 Cargo 配置中的两类 rustc 包装器；环境变量指定的 `sccache` 替换为 mise 安装的版本，其他显式包装器保留并计入构建环境指纹。
+`ci/release/release.sh` 与 `ci/release/web-bundle.sh` 共用：选择发布工具（用 `mise which` 解析后放到 `PATH` 前部，并设置 `NO_DOWNLOADS=1`，见[ci/tools/README.md#发布构建如何取用工具](tools/README.md#发布构建如何取用工具)）、计算源码身份指纹（已跟踪与未忽略的新文件、删除与 mode 变化）、计算前后端共享构建号、读取 BUILD-INFO、校验 Web payload，以及只读的 payload 体积测量与预算判定。未通过环境变量指定时，显式清空 Cargo 配置中的两类 rustc 包装器；环境变量指定的 `sccache` 替换为 mise 安装的版本，其他显式包装器保留并计入构建环境指纹。
 
 `configure_build_tools` 在把工具目录放到 `PATH` 前部之后，还要求实际 `rustc` 的版本等于 `rust-toolchain.toml` 的 `channel`：`PATH`、`RUSTUP_TOOLCHAIN` 或旧 shim 都可能让编译器偏离声明，此时失败关闭。`rustc --version --verbose` 的摘要写进构建环境指纹，编译器不同就不能把旧制品当作同一次构建复用。
 
-`AUCTION_WEB_STACK` 缺省为 `dioxus`，两端都使用 Dioxus。选择 `solid` 时两端都使用 Solid，非法取值在加载身份脚本时失败。发布工具闭集取两端实际技术栈的并集。原生 Rust 编译的 sccache 总在工具闭集内。任一 surface 为 Solid 时加入 mise 提供的 bun（版本与二进制摘要），任一 surface 为 Dioxus 时保留原有的工具顺序。`web_surface_root` 对 Dioxus 返回 `target/dx/build/auction-web-<surface>/web`，对 Solid 返回 `target/web/<surface>`，内嵌目录都是其下的 `public/`。`print_web_stack_selection` 输出 `public` 与 `admin` 的实际技术栈，供构建入口在开始时记录。
+发布工具闭集是 sccache（原生 Rust 编译）与 bun（页面构建，记入版本与二进制摘要）。`web_surface_root` 返回 `target/web/<surface>`，内嵌目录是其下的 `public/`。`AUCTION_WEB_STACK` 守卫见[制品变体](#制品变体)。
 
-`web_inputs_fingerprint` 按 surface 选择输入。Dioxus 覆盖本 surface 的 crate、浏览器 crate 的传递路径依赖、工作区构建配置与锁文件、Web 构建脚本和工具配方。Solid 取 `web/**`（排除另一端 `web/<对端>` 目录，并在 `web/` 范围内排除任意层级的 `node_modules` 与 `.tmp` 目录）、共享的 `crates/auction-web-shared/{style,assets}`、对应 surface 的 `assets/` 与 `i18n/`、根 `Cargo.toml`、`mise.lock` 和相关发布脚本。`path_fingerprint` 默认不排除任何路径；Solid 的 Web 与原生输入共用同一处 `--exclude-dir` 规则。Solid 的原生构建输入与环境指纹也纳入实际技术栈。缺省与显式 `dioxus` 的身份输出相同。发布脚本自身属于 Web 与原生指纹输入，修改其内容会更新构建号并使之前的页面及原生复用回执失效。`web_build_identity` 对两栈都取合并后输入身份的前 32 位十六进制。Dioxus 的两种指纹函数共用浏览器 crate 路径依赖清单，由[web-build-inputs 门禁](checks/README.md#web-输入依赖闭包)校验。Solid 的 TypeScript 源码由 `web/**` 输入范围覆盖，依赖方向由 `web` 的包边界检查约束。
+`web_inputs_fingerprint` 按 surface 取输入：`web/**`（共享样式、资源、译文与两端页面都在其下；排除另一端 `web/<对端>` 目录，并在 `web/` 范围内排除任意层级的 `node_modules` 与 `.tmp` 目录）、根 `Cargo.toml`、`mise.lock` 和相关发布脚本。`path_fingerprint` 默认不排除任何路径；Web 与原生输入共用同一处 `--exclude-dir` 规则。发布脚本自身属于 Web 与原生指纹输入，修改其内容会更新构建号并使之前的页面及原生复用回执失效。`web_build_identity` 取两端输入身份合并后的前 32 位十六进制。TypeScript 源码由 `web/**` 输入范围覆盖，依赖方向由 `web` 的包边界检查约束；构建输入与复用回执的回归见[Web 构建输入](checks/README.md#web-构建输入)。
 
 两个入口都在构建前把 `web_build_identity` 导出为 `AUCTION_BUILD_ID`。原生程序把它写进每个不可被共享缓存重放的 HTTP 响应的 `x-auction-build` 头与实时 WebSocket 首帧，浏览器把同一值编译进 payload 并与自身比较。检测到不同值时提示刷新，由用户决定何时重载。只改浏览器依赖闭包之外的后端源码、且未修改发布脚本等指纹输入时，构建号保持原值。

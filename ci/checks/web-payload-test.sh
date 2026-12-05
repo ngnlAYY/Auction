@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2030,SC2031,SC2032
-# 在临时目录验证发布清单生成前的文件筛查、Solid 门禁与栈相关身份。
+# 在临时目录验证发布清单生成前的文件筛查、Solid 门禁、体积预算与 AUCTION_WEB_STACK 守卫。
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -44,20 +44,6 @@ write_payload_marker() {
 		"$surface" "$profile" "$sha" >"$root/auction-web-manifest.v1"
 }
 
-make_dioxus_payload() {
-	local stable_root=$1
-	local root="$stable_root/public"
-	mkdir -p "$root/assets"
-	printf '<!doctype html><html><head><title>Auction 公开站点</title></head><body></body></html>\n' \
-		>"$root/index.html"
-	printf 'js\n' >"$root/assets/auction-web-public-entry.js"
-	printf 'wasm\n' >"$root/assets/auction-web-public_bg01234567.wasm"
-	# 额外的普通文件与压缩副本用于验证体积求和和 .br 排除，不参与 JS/WASM 唯一组判定。
-	printf 'extra payload\n' >"$root/assets/extra.txt"
-	printf 'compressed payload\n' >"$root/assets/extra.txt.br"
-	write_payload_marker "$root" "$stable_root" public wasm-release
-}
-
 make_solid_payload() {
 	local surface=$1 stable_root=$2 title
 	local root="$stable_root/public"
@@ -84,14 +70,8 @@ make_solid_payload() {
 	write_payload_marker "$root" "$stable_root" "$surface" solid-release
 }
 
-# Solid 用例必须在独立的 source 里切换技术栈；外层仍保持缺省 Dioxus。
 solid_verify() {
-	local surface=$1 stable_root=$2
-	(
-		export AUCTION_WEB_STACK=solid
-		source "$repository_root/ci/release/build-identity.sh"
-		verify_web_payload "$surface" "$stable_root"
-	)
+	verify_web_payload "$@"
 }
 
 expect_solid_failure() {
@@ -102,86 +82,10 @@ expect_solid_failure() {
 	[[ "$diagnostic" == *"$expected"* ]] || fail "Solid 诊断缺少「$expected」：$diagnostic"
 }
 
-dioxus_root="$fixture/dioxus"
-make_dioxus_payload "$dioxus_root"
-verify_web_payload public "$dioxus_root" >/dev/null || fail 'Dioxus payload 正例应通过'
-
-expected_payload_bytes=$(find "$dioxus_root/public" -type f ! -name '*.br' -printf '%s\n' |
-	awk '{ total += $1 } END { print total + 0 }')
-expected_wasm_bytes=$(find "$dioxus_root/public" -type f -name 'auction-web-public_bg*.wasm' -printf '%s\n' |
-	awk '{ total += $1 } END { print total + 0 }')
-read -r measured_wasm measured_payload <<<"$(web_payload_sizes public "$dioxus_root")"
-[[ "$measured_wasm" =~ ^[0-9]+$ ]] || fail "Dioxus WASM 体积应为数字，实际为 $measured_wasm"
-[[ "$measured_wasm" == "$expected_wasm_bytes" ]] || fail 'Dioxus WASM 体积应包含唯一组的 WASM 文件'
-[[ "$measured_payload" == "$expected_payload_bytes" ]] || fail 'Dioxus payload 体积应包含全部非 .br 普通文件'
-
-fixed_digest=$(printf 'd%.0s' {1..64})
-expected_tools_identity=$(
-	{
-		printf 'auction-build-tools/2\0'
-		for name in dx esbuild sccache wasm-bindgen wasm-opt; do
-			printf '%s\0%s\0' "$name" "$fixed_digest"
-		done
-	} | sha256sum | awk '{print $1}'
-)
-expected_checksums=$(cd "$dioxus_root/public" &&
-	find . -type f ! -name auction-web-manifest.v1 -print0 | LC_ALL=C sort -z | xargs -0 -r env sha256sum)
-tmp_sizes_default=$(
-	TMPDIR=/dev/null bash -c 'source "$1/ci/release/build-identity.sh"; web_payload_sizes public "$2"' \
-		_ "$repository_root" "$dioxus_root"
-)
-tmp_sizes_explicit=$(
-	TMPDIR=/dev/null AUCTION_WEB_STACK=dioxus bash -c 'source "$1/ci/release/build-identity.sh"; web_payload_sizes public "$2"' \
-		_ "$repository_root" "$dioxus_root"
-)
-[[ "$tmp_sizes_default" == "$expected_wasm_bytes $expected_payload_bytes" &&
-	"$tmp_sizes_explicit" == "$expected_wasm_bytes $expected_payload_bytes" ]] ||
-	fail 'TMPDIR=/dev/null 下 Dioxus 体积测量应成功并保持一致'
-
-tmp_tools_default=$(
-	TMPDIR=/dev/null bash -c 'source "$1/ci/release/build-identity.sh"; build_tool_path() { printf "/bin/true\\n"; }; sha256_file() { printf "%s\\n" "$DIGEST"; }; DIGEST=$2; build_tools_identity' \
-		_ "$repository_root" "$fixed_digest"
-)
-tmp_tools_explicit=$(
-	TMPDIR=/dev/null AUCTION_WEB_STACK=dioxus bash -c 'source "$1/ci/release/build-identity.sh"; build_tool_path() { printf "/bin/true\\n"; }; sha256_file() { printf "%s\\n" "$DIGEST"; }; DIGEST=$2; build_tools_identity' \
-		_ "$repository_root" "$fixed_digest"
-)
-[[ "$tmp_tools_default" == "$expected_tools_identity" &&
-	"$tmp_tools_explicit" == "$expected_tools_identity" ]] ||
-	fail 'TMPDIR=/dev/null 下 Dioxus 工具身份应成功并保持一致'
-
-tmp_checksums_default=$(
-	TMPDIR=/dev/null bash -c 'source "$1/ci/release/build-identity.sh"; web_payload_checksums "$2"' \
-		_ "$repository_root" "$dioxus_root/public"
-)
-tmp_checksums_explicit=$(
-	TMPDIR=/dev/null AUCTION_WEB_STACK=dioxus bash -c 'source "$1/ci/release/build-identity.sh"; web_payload_checksums "$2"' \
-		_ "$repository_root" "$dioxus_root/public"
-)
-[[ "$tmp_checksums_default" == "$expected_checksums" &&
-	"$tmp_checksums_explicit" == "$expected_checksums" ]] ||
-	fail 'TMPDIR=/dev/null 下 Dioxus payload 清单应成功并保持一致'
-
-[[ " ${build_tool_names[*]} " == ' dx esbuild sccache wasm-bindgen wasm-opt ' ]] ||
-	fail '全 Dioxus 时工具闭集顺序应保持不变'
-[[ -z ${build_tool_providers[bun]-} ]] || fail '全 Dioxus 时不应给 bun 登记提供者'
-if build_tool_path bun >"$fixture/out" 2>"$fixture/diagnostic"; then
-	fail '全 Dioxus 时 bun 不应属于工具闭集'
-fi
-
-dioxus_bad_profile="$fixture/dioxus-bad-profile"
-cp -a "$dioxus_root" "$dioxus_bad_profile"
-write_payload_marker "$dioxus_bad_profile/public" "$dioxus_bad_profile" public solid-release
-if verify_web_payload public "$dioxus_bad_profile" >"$fixture/out" 2>"$fixture/diagnostic"; then
-	fail 'Dioxus payload 的 profile 不对时应失败'
-fi
-[[ $(<"$fixture/diagnostic") == *'制品标记无效'* ]] || fail 'Dioxus 错误 profile 缺少诊断'
-
 solid_root="$fixture/solid"
 make_solid_payload public "$solid_root"
 solid_verify public "$solid_root" >/dev/null || fail 'Solid payload 正例应通过'
 solid_references=$(
-	export AUCTION_WEB_STACK=solid
 	source "$repository_root/ci/release/build-identity.sh"
 	web_entry_references "$solid_root/public/index.html"
 )
@@ -354,13 +258,14 @@ sed -i 's#crossorigin src="/assets/index-B2UikXgQ.js"#src="/assets/index-B2UikXg
 write_payload_marker "$attribute_order/public" "$attribute_order" public solid-release
 expect_solid_failure "$attribute_order" '不允许的资源标签'
 
-for invalid_stack in x ''; do
+# 守卫：Dioxus 版页面已移除，被设置且不是 solid 的 AUCTION_WEB_STACK 在 source 时就以可行动的中文诊断失败。
+for invalid_stack in x '' dioxus; do
 	if (export AUCTION_WEB_STACK="$invalid_stack"; source "$repository_root/ci/release/build-identity.sh") \
 		>"$fixture/out" 2>"$fixture/diagnostic"; then
 		fail "非法 AUCTION_WEB_STACK 应在 source 时失败：$invalid_stack"
 	fi
 	[[ $(<"$fixture/diagnostic") == *'AUCTION_WEB_STACK'* &&
-		$(<"$fixture/diagnostic") == *'dioxus'* &&
+		$(<"$fixture/diagnostic") == *'Dioxus 版页面已移除'* &&
 		$(<"$fixture/diagnostic") == *'solid'* ]] || fail '非法技术栈的值缺少可行动诊断'
 done
 
@@ -370,7 +275,6 @@ if (find() { return 1; }; web_write_find "$fixture/files" "$solid_root/public" -
 	fail 'find 失败时 web_write_find 不应成功'
 fi
 if (
-	export AUCTION_WEB_STACK=solid
 	source "$repository_root/ci/release/build-identity.sh"
 	grep() { return 2; }
 	web_payload_initial_js_bytes "$solid_root"
@@ -378,7 +282,6 @@ if (
 	fail '入口解析失败时首屏 JS 不应输出空结果'
 fi
 if (
-	export AUCTION_WEB_STACK=solid
 	source "$repository_root/ci/release/build-identity.sh"
 	allocation_marker="$fixture/mktemp-failed"
 	rm -f -- "$allocation_marker"
@@ -397,7 +300,6 @@ fi
 [[ $(<"$fixture/diagnostic") == *'无法创建 Web payload 搜索清单'* ]] ||
 	fail '清单分配失败时 verify_web_payload 缺少诊断'
 if (
-	export AUCTION_WEB_STACK=solid
 	source "$repository_root/ci/release/build-identity.sh"
 	find() { return 1; }
 	verify_solid_web_payload public "$solid_root/public"
@@ -407,7 +309,6 @@ fi
 [[ $(<"$fixture/diagnostic") == *'无法枚举站点图标'* ]] ||
 	fail 'assets 枚举失败时 Solid payload 校验缺少诊断'
 if (
-	export AUCTION_WEB_STACK=solid
 	source "$repository_root/ci/release/build-identity.sh"
 	find() {
 		local arg
@@ -423,7 +324,6 @@ fi
 [[ $(<"$fixture/diagnostic") == *'无法测量 Web payload 文件大小'* ]] ||
 	fail '体积枚举失败时缺少定点诊断'
 if (
-	export AUCTION_WEB_STACK=solid
 	source "$repository_root/ci/release/build-identity.sh"
 	find() {
 		local arg
@@ -448,7 +348,6 @@ if (find() { return 1; }; web_payload_tree_is_plain "$solid_root/public") >"$fix
 	fail '文件类型枚举失败时 web_payload_tree_is_plain 不应成功'
 fi
 if (
-	export AUCTION_WEB_STACK=solid
 	source "$repository_root/ci/release/build-identity.sh"
 	stat() { return 1; }
 	web_payload_initial_js_bytes "$solid_root"
@@ -460,7 +359,6 @@ fake_bun="$fixture/fake-bun"
 printf '#!/bin/sh\nexit 7\n' >"$fake_bun"
 chmod +x "$fake_bun"
 if (
-	export AUCTION_WEB_STACK=solid
 	source "$repository_root/ci/release/build-identity.sh"
 	build_tool_path() { printf '%s\n' "$fake_bun"; }
 	sha256_file() { printf '%s\n' deadbeef; }
@@ -471,10 +369,8 @@ fi
 [[ $(<"$fixture/diagnostic") == *'bun 无法读取版本'* ]] || fail 'bun 版本失败缺少诊断'
 
 if (
-	export AUCTION_WEB_STACK=solid
 	source "$repository_root/ci/release/build-identity.sh"
 	web_inputs_fingerprint() { printf 'a%.0s' {1..64}; }
-	web_stack_marker() { printf 'public=solid\nadmin=solid\n'; }
 	sha256sum() { return 1; }
 	web_build_identity
 ) >"$fixture/out" 2>"$fixture/diagnostic"; then
@@ -483,10 +379,8 @@ fi
 [[ ! -s "$fixture/out" ]] || fail '最终构建号摘要失败时不应输出内容'
 
 if (
-	export AUCTION_WEB_STACK=solid
 	source "$repository_root/ci/release/build-identity.sh"
 	web_inputs_fingerprint() { printf 'a%.0s' {1..64}; }
-	web_stack_marker() { printf 'public=solid\nadmin=solid\n'; }
 	sha256sum() { printf '%s\n' not-a-sha256; }
 	web_build_identity
 ) >"$fixture/out" 2>"$fixture/diagnostic"; then
@@ -495,19 +389,13 @@ fi
 [[ $(<"$fixture/diagnostic") == *'构建号摘要无效'* ]] || fail '最终构建号格式失败缺少诊断'
 
 (
-	export AUCTION_WEB_STACK=solid
 	source "$repository_root/ci/release/build-identity.sh"
-	[[ $(web_surface_stack public) == solid && $(web_surface_stack admin) == solid ]] ||
-		fail 'solid 应同时切换 Public 与 Admin'
 	[[ $(web_surface_root public "$repository_root") == "$repository_root/target/web/public" ]] ||
 		fail 'Solid public 目录应为 target/web/public'
 	[[ $(web_surface_root admin "$repository_root") == "$repository_root/target/web/admin" ]] ||
 		fail 'Solid admin 目录应为 target/web/admin'
 	[[ " ${build_tool_names[*]} " == *' bun '* ]] || fail 'Solid 工具闭集应包含 bun'
 	[[ ${build_tool_providers[bun]-} == bun ]] || fail 'Solid 工具提供者应登记 bun'
-	selection=$(print_web_stack_selection)
-	[[ "$selection" == *'public=solid'* && "$selection" == *'admin=solid'* ]] ||
-		fail '构建入口应打印两端实际技术栈'
 )
 
 admin_solid_root="$fixture/solid-admin"
@@ -515,7 +403,6 @@ make_solid_payload admin "$admin_solid_root"
 solid_verify admin "$admin_solid_root" >/dev/null || fail 'Admin Solid payload 正例应通过'
 
 solid_sizes=$(
-	export AUCTION_WEB_STACK=solid
 	source "$repository_root/ci/release/build-identity.sh"
 	web_payload_sizes public "$solid_root"
 )
@@ -527,7 +414,6 @@ expected_initial_js=$((
 [[ "$initial_js_bytes" == "$expected_initial_js" ]] || fail 'Solid 首屏 JS 应包含入口与 modulepreload'
 
 admin_solid_sizes=$(
-	export AUCTION_WEB_STACK=solid
 	source "$repository_root/ci/release/build-identity.sh"
 	web_payload_sizes admin "$admin_solid_root"
 )
@@ -547,32 +433,28 @@ printf '%s\n' \
 	"solid_admin_initial_js_baseline_bytes=$admin_initial_js_bytes" \
 	"solid_admin_initial_js_max_bytes=$admin_initial_js_bytes" >"$fixture/solid-budget"
 (
-	export AUCTION_WEB_STACK=solid
 	source "$repository_root/ci/release/build-identity.sh"
 	verify_web_size_budget public "$solid_root" "$fixture/solid-budget"
 ) || fail 'Solid 体积预算正例应通过'
 
 (
-	export AUCTION_WEB_STACK=solid
 	source "$repository_root/ci/release/build-identity.sh"
 	verify_web_size_budget admin "$admin_solid_root" "$fixture/solid-budget"
 ) || fail 'Admin Solid 体积预算正例应通过'
 
 sed '/^solid_public_initial_js_baseline_bytes=/d' "$fixture/solid-budget" >"$fixture/solid-budget-missing"
 if (
-	export AUCTION_WEB_STACK=solid
 	source "$repository_root/ci/release/build-identity.sh"
 	verify_web_size_budget public "$solid_root" "$fixture/solid-budget-missing"
 ) >"$fixture/out" 2>"$fixture/diagnostic"; then
 	fail 'Solid 预算缺少键时应失败'
 fi
-[[ $(<"$fixture/diagnostic") == *'solid_public_initial_js_baseline_bytes'* &&
-	$(<"$fixture/diagnostic") == *'Solid 键'* ]] || fail 'Solid 预算缺键诊断不明确'
+[[ $(<"$fixture/diagnostic") == *'solid_public_initial_js_baseline_bytes'* ]] ||
+	fail 'Solid 预算缺键诊断不明确'
 
 sed 's/^warn_growth_basis_points=.*/warn_growth_basis_points=-1/' \
 	"$fixture/solid-budget" >"$fixture/solid-budget-invalid"
 if (
-	export AUCTION_WEB_STACK=solid
 	source "$repository_root/ci/release/build-identity.sh"
 	verify_web_size_budget public "$solid_root" "$fixture/solid-budget-invalid"
 ) >"$fixture/out" 2>"$fixture/diagnostic"; then
@@ -586,7 +468,6 @@ sed -e "s/^solid_public_payload_baseline_bytes=.*/solid_public_payload_baseline_
 	-e "s/^solid_public_payload_max_bytes=.*/solid_public_payload_max_bytes=$over_budget/" \
 	"$fixture/solid-budget" >"$fixture/solid-budget-over"
 if (
-	export AUCTION_WEB_STACK=solid
 	source "$repository_root/ci/release/build-identity.sh"
 	verify_web_size_budget public "$solid_root" "$fixture/solid-budget-over"
 ) >"$fixture/out" 2>"$fixture/diagnostic"; then
