@@ -19,7 +19,7 @@ use axum::{
 use tokio::{net::TcpListener, sync::watch, task::JoinHandle};
 use url::Url;
 
-use lists::{end_pagination, list_overlay};
+use lists::{end_pagination, list_overlay, scripted_read_list};
 
 mod fixtures;
 mod lists;
@@ -89,6 +89,8 @@ struct MailState {
     hold: Option<watch::Receiver<()>>,
     /// 附 Credits 的 compose 暂存回放是否开启（见 `staged`）。
     stage_credits: bool,
+    /// 测试登记的 Read Mail 首页，按世界 `main`/`isekai` 区分（见 `lists`）。
+    read_lists: BTreeMap<String, String>,
 }
 
 /// 服务与状态的 owner；Drop 中止监听，测试不会遗留后台服务。
@@ -376,6 +378,9 @@ async fn handle(
     };
     let mid = query.get("mid").map(String::as_str);
     let mut state = state.lock().expect("test state poisoned");
+    if let Some(list) = scripted_read_list(&state, world, filter, page, mid) {
+        return Html(list).into_response();
+    }
     if filter == "sent" && mid.is_some_and(|mid| state.removed_sent.contains(mid)) {
         return Html(fixtures::MISSING_SENT).into_response();
     }

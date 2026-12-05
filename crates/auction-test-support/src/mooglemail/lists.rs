@@ -1,8 +1,32 @@
-//! 列表页的有状态改写：按替身状态移除行，或把已采集的末页改成真实的末页分页结构。
+//! 列表页的有状态改写：按替身状态移除行，或把已采集的末页改成真实的末页分页结构；以及测试登记的
+//! Read Mail 首页。
 
 use scraper::{Html as Document, Selector};
 
 use super::fixtures;
+use super::{MailDouble, MailState};
+
+impl MailDouble {
+    /// 登记一个世界（`main` 或 `isekai`）的 Read Mail 首页：页面由调用测试从已脱敏语料派生，
+    /// 替身按真实末页结构结束分页；供先在列表定位、再读详情的隔离重读测试使用。
+    pub fn script_read_list(&self, world: &str, page: String) {
+        self.state.lock().expect("test state poisoned").read_lists.insert(world.to_owned(), page);
+    }
+}
+
+/// 已登记的 Read Mail 首页；其他列表、分页与详情返回 `None`，交给语料回放。
+pub(super) fn scripted_read_list(
+    state: &MailState,
+    world: &str,
+    filter: &str,
+    page: usize,
+    mid: Option<&str>,
+) -> Option<String> {
+    if filter != "read" || page != 0 || mid.is_some() {
+        return None;
+    }
+    state.read_lists.get(world).map(|list| end_pagination(list.clone()))
+}
 
 /// 把指向未采集页的 Next 链接替换为真实末页的禁用结构；没有链接时原样返回。
 pub(super) fn end_pagination(html: String) -> String {

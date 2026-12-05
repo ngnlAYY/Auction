@@ -534,7 +534,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use auction_application::admin::AdminCredentialRuntimeOwnership;
-    use auction_application::core::ApplicationFuture;
+    use auction_application::core::{ApplicationError, ApplicationFuture};
     use auction_application::mail::{MailPollClaim, MailPollReadJournal, MailPollReadSummary};
     use auction_application::settlement::MailRuntimeBinding;
     use auction_time::Timestamp;
@@ -1013,6 +1013,118 @@ mod tests {
         assert_eq!(error.category, MoogleMailErrorCategory::CredentialUnavailable);
         let requests = server.requests.lock().expect("请求记录").clone();
         assert!(!requests.iter().any(|request| request.contains("mid=900002")));
+    }
+
+    /// 记录登记时已发出的详情 GET 数；可让登记失败，或预置一条更早的待读行。
+    struct RecordingJournal {
+        requests: Arc<Mutex<Vec<String>>>,
+        pending: Vec<MailPollReadSummary>,
+        stage_fails: bool,
+        detail_gets_at_stage: Mutex<Option<usize>>,
+    }
+
+    impl RecordingJournal {
+        fn new(
+            server: &FixtureServer,
+            pending: Vec<MailPollReadSummary>,
+            stage_fails: bool,
+        ) -> Self {
+            Self {
+                requests: Arc::clone(&server.requests),
+                pending,
+                stage_fails,
+                detail_gets_at_stage: Mutex::new(None),
+            }
+        }
+    }
+
+    impl MailPollReadJournal for RecordingJournal {
+        fn pending_reads(
+            &self,
+            _claim: MailPollClaim,
+            _world_id: String,
+            _limit: u16,
+        ) -> ApplicationFuture<'_, Vec<MailPollReadSummary>> {
+            let pending = self.pending.clone();
+            Box::pin(async move { Ok(pending) })
+        }
+
+        fn stage_reads(
+            &self,
+            _claim: MailPollClaim,
+            _world_id: String,
+            _summaries: Vec<MailPollReadSummary>,
+        ) -> ApplicationFuture<'_, ()> {
+            *self.detail_gets_at_stage.lock().expect("登记记录") =
+                Some(detail_gets(&self.requests));
+            let stage_fails = self.stage_fails;
+            Box::pin(async move {
+                if stage_fails {
+                    Err(ApplicationError::CapabilityUnavailable("fixture journal"))
+                } else {
+                    Ok(())
+                }
+            })
+        }
+    }
+
+    async fn claimed(
+        gateway: &MoogleMailGateway,
+        journal: &RecordingJournal,
+    ) -> Result<crate::clients::mooglemail::MoogleMailPage, MoogleMailError> {
+        gateway
+            .fetch_claimed(
+                MoogleMailWorld::Main,
+                10,
+                Some(Instant::now() + Duration::from_secs(3)),
+                journal,
+                &poll_claim(),
+                false,
+            )
+            .await
+    }
+
+    fn detail_gets(requests: &Mutex<Vec<String>>) -> usize {
+        requests.lock().expect("请求记录").iter().filter(|request| request.contains("mid=")).count()
+    }
+
+    /// 生产轮询入口：整窗登记先于首个详情 GET；登记失败零详情 GET；已有更早待读时只按待读 MID
+    /// 恢复，不登记也不读取列表里的新邮件。不变量 4、5：本地未记录待读定位不得先改变远端已读状态。
+    #[tokio::test]
+    async fn claimed_fetch_stages_before_detail_get_and_recovers_earlier_pending_first() {
+        let server = fixture_server(SINGLE_DETAIL).await;
+        let gateway = fixture_gateway(&server).await;
+        let journal = RecordingJournal::new(&server, Vec::new(), false);
+        let page = claimed(&gateway, &journal).await.expect("登记后读取窗口");
+        assert_eq!(page.next_cursor.as_deref(), Some("900004"));
+        assert_eq!(*journal.detail_gets_at_stage.lock().expect("登记记录"), Some(0));
+        assert_eq!(detail_gets(&server.requests), 1);
+
+        let server = fixture_server(SINGLE_DETAIL).await;
+        let gateway = fixture_gateway(&server).await;
+        let journal = RecordingJournal::new(&server, Vec::new(), true);
+        let error = claimed(&gateway, &journal).await.expect_err("登记失败不得读取详情");
+        assert_eq!(error.category, MoogleMailErrorCategory::PersistenceUnavailable);
+        assert_eq!(detail_gets(&server.requests), 0);
+
+        let server = fixture_server(SINGLE_DETAIL).await;
+        let gateway = fixture_gateway(&server).await;
+        let earlier = MailPollReadSummary {
+            external_mail_id: "900005".to_owned(),
+            world_id: "main".to_owned(),
+            sender: "FixtureSeller".to_owned(),
+            subject: "consign".to_owned(),
+            received_at: Timestamp::from_ymd_hms(2026, 11, 2, 3, 46, 0).expect("夹具时刻"),
+            list_world_marker: Some("main".to_owned()),
+            received_minute_raw: Some("2026-11-02 03:46".to_owned()),
+        };
+        let journal = RecordingJournal::new(&server, vec![earlier], false);
+        let page = claimed(&gateway, &journal).await.expect("按待读 MID 恢复");
+        assert_eq!(page.next_cursor.as_deref(), Some("900005"));
+        assert_eq!(*journal.detail_gets_at_stage.lock().expect("登记记录"), None);
+        let requests = server.requests.lock().expect("请求记录").clone();
+        assert!(requests.iter().any(|request| request.contains("mid=900005")));
+        assert!(!requests.iter().any(|request| request.contains("mid=900004")));
     }
 
     fn error(category: MoogleMailErrorCategory) -> MoogleMailError {
