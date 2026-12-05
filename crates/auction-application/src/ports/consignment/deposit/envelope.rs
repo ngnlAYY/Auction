@@ -44,19 +44,6 @@ pub enum EnvelopeDisposition {
     ReturnAcquired,
 }
 
-impl EnvelopeDisposition {
-    /// 稳定 wire 码；与统一回执处置闭集逐字一致。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Accepted => "accepted",
-            Self::ReturnDecided => "return_decided",
-            Self::ArchivedEmpty => "archived_empty",
-            Self::Quarantined => "quarantined",
-            Self::ReturnAcquired => "return_acquired",
-        }
-    }
-}
-
 /// 隔离引用。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QuarantineReference {

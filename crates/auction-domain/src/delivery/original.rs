@@ -101,14 +101,6 @@ impl PartialOrd for OriginalMailKey {
     }
 }
 
-impl std::hash::Hash for OriginalMailKey {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.authenticated_bot_uid.hash(state);
-        settlement_world_code(self.world).hash(state);
-        self.external_mid.hash(state);
-    }
-}
-
 fn valid_positive_i64_decimal(value: &str) -> bool {
     // 与 `auction-application` 的 `valid_external_positive_id` 同口径；领域不能依赖应用层。
     !value.starts_with('0')
@@ -176,6 +168,8 @@ mod tests {
         let isekai = OriginalMailKey::new("42", SettlementWorld::Isekai, "9")?;
         let main = OriginalMailKey::new("42", SettlementWorld::Main, "1")?;
         assert!(isekai < main);
+        // 同 UID 同世界的两封信靠 MID 分出先后，放进有序集合才不会被并成一封。
+        assert!(main < OriginalMailKey::new("42", SettlementWorld::Main, "2")?);
         Ok(())
     }
 }
