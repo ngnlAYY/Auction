@@ -24,7 +24,7 @@ use crate::worker::mail::poll as mail_poll;
 use crate::worker::{auction, forum, player_notifications, recovery, settlement as fulfillment};
 
 /// 无数据库时仅用于保持进程存活的启动骨架。
-/// 真实 Worker 必须使用下面的 `run_persistent_with_settlement_until_shutdown`；
+/// 真实 Worker 必须使用 [`PersistentWorker::run_with_consignment_until_shutdown`]；
 /// 该函数不执行任何任务，避免在没有持久化端口时误把内存等待器当成生产调度器。
 pub async fn run_until_shutdown(
     concurrency: u16,
@@ -42,21 +42,9 @@ pub async fn run_until_shutdown(
     Ok(())
 }
 
-/// 使用持久化轮次表和结算 workflow 运行 Worker。
-/// 结算通过 `SettlementCommandPort` 进入应用层，Worker 不复制结算计算。
-pub async fn run_persistent_with_settlement_until_shutdown<C, S>(
-    worker: PersistentWorker<C>,
-    shutdown: S,
-) -> Result<(), WorkerError>
-where
-    C: Clock + 'static,
-    S: std::future::Future<Output = ()>,
-{
-    worker.run_with_consignment_until_shutdown(None, shutdown).await
-}
-
 impl<C: Clock + 'static> PersistentWorker<C> {
-    /// 监管已经同步代次的一口价挂单任务，并与其他持久任务共用停止通知与排空截止。
+    /// 使用持久化轮次表和结算 workflow 运行 Worker；结算通过 `SettlementCommandPort` 进入应用层，
+    /// Worker 不复制结算计算。已经同步代次的一口价挂单任务与其他持久任务共用停止通知与排空截止。
     pub async fn run_with_consignment_until_shutdown(
         self,
         consignment: Option<ConsignmentWorker>,

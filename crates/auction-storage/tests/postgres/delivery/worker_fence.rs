@@ -1,6 +1,6 @@
 //! 发送围栏的确定结论经真实 Worker 运行时收口的贯通用例（PostgreSQL 18，运行账号）。
 //!
-//! 每条用例在同一次运行里走完：`auction_jobs::run_persistent_with_settlement_until_shutdown` 启动的
+//! 每条用例在同一次运行里走完：`PersistentWorker::run_with_consignment_until_shutdown` 启动的
 //! 投递循环从真实存储领取投递 → 只读准备（脚本传输）→ 真实发送围栏事务 → 存储层给出确定结论 →
 //! Worker 释放 claim、结束本轮并上报轮次结果与未持久化错误：
 //! - SQL 失败：收回运行账号对 Send 尝试表的 INSERT（42501），围栏回滚后返回 Faulted，Worker 记错误
@@ -422,7 +422,7 @@ async fn run_first_delivery_cycle(
     };
     tokio::time::timeout(
         StdDuration::from_secs(60),
-        auction_jobs::run_persistent_with_settlement_until_shutdown(worker, shutdown),
+        worker.run_with_consignment_until_shutdown(None, shutdown),
     )
     .await
     .expect("投递循环必须在预算内完成第一轮")

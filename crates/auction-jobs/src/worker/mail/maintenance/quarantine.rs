@@ -17,6 +17,7 @@ use auction_time::TimeDelta;
 use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
 
+use crate::worker::consignment::{commit_headroom, error_code};
 use crate::worker::loop_control::{LoopWait, run_wake_loop};
 
 const IDLE_POLL: Duration = Duration::from_secs(5);
@@ -76,8 +77,10 @@ pub async fn run(
                 tracing::error!("寄售隔离重检租约截止时间溢出");
                 return ControlFlow::Break(());
             };
-            let Some(deadline) = Instant::now().into_std().checked_add(runtime.lease_duration)
-            else {
+            // 与处置循环一致：远端重读预算从租约里扣出提交余量，读完后仍来得及在租约内追加观察。
+            let external_budget =
+                runtime.lease_duration.saturating_sub(commit_headroom(runtime.lease_duration));
+            let Some(deadline) = Instant::now().into_std().checked_add(external_budget) else {
                 tracing::error!("寄售隔离重检外部截止时间溢出");
                 return ControlFlow::Break(());
             };
@@ -118,10 +121,6 @@ pub async fn run(
         },
     )
     .await;
-}
-
-fn error_code(error: ConsignmentError) -> &'static str {
-    error.api_error().map_or("consignment_unavailable", |(_, code)| code)
 }
 
 #[cfg(test)]

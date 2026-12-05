@@ -100,9 +100,8 @@ pub(super) async fn complete(
     check_database(&database_url).await?;
     let output_dir = state.options.output_dir.clone();
     let initialize_and_start = state.policy.initialize_and_start;
-    // `spawn_blocking` continues after the request future is cancelled. Mark the operation
-    // unknown before handoff so another request cannot race a still-running publication, then
-    // release the gate: the blocking task owns the terminal status and shutdown signal.
+    // 请求 future 被取消后 `spawn_blocking` 仍会继续运行。交接前先把操作标为结果未知，
+    // 防止另一请求与仍在进行的发布竞争，然后释放闸门：终态与关闭信号由阻塞任务负责。
     operation.status = SetupStatus::OutcomeUnknown;
     drop(operation);
     let task_state = Arc::clone(&state);
@@ -154,8 +153,7 @@ pub(super) async fn complete(
         Ok(outcome) => outcome,
         Err(_) => {
             let mut operation = state.operation.lock().await;
-            // A blocking task that panicked after publishing must not downgrade a completed
-            // operation; otherwise its shutdown signal only needs to be sent once.
+            // 发布后才 panic 的阻塞任务不得把已完成的操作降级；其余情况只需发送一次关闭信号。
             if !matches!(operation.status, SetupStatus::Completed(_)) {
                 operation.status = SetupStatus::OutcomeUnknown;
             }

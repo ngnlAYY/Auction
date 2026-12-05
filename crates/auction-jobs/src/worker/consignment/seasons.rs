@@ -17,6 +17,7 @@ use auction_domain::consignment::{ConsignmentCalendar, FrozenSeason};
 use auction_observability::WorkerResult;
 use tokio::sync::{Notify, watch};
 
+use super::error_code;
 use crate::worker::loop_control::{round_outcome, run_wake_loop};
 
 const IDLE_POLL: Duration = Duration::from_secs(60);
@@ -182,8 +183,4 @@ pub async fn run(
         ControlFlow::Continue(round_outcome(round.worked, round.failed, false))
     })
     .await;
-}
-
-fn error_code(error: ConsignmentError) -> &'static str {
-    error.api_error().map_or("consignment_unavailable", |(_, code)| code)
 }

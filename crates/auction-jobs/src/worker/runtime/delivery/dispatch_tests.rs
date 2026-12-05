@@ -33,15 +33,12 @@ use auction_application::notification_metrics::{
 use auction_application::operations::{
     CriticalWriteKind, ExternalWriteActivity, ExternalWriteLifecycle,
 };
-use auction_application::runtime_switches::{
-    RuntimeSwitchEvent, RuntimeSwitchName, RuntimeSwitchOperation, RuntimeSwitchRead,
-    RuntimeSwitches,
-};
+use auction_application::runtime_switches::RuntimeSwitches;
 use auction_application::settlement::{
     InternalEvidenceFuture, InternalEvidenceLease, SettlementInternalEvidenceSnapshot,
 };
 use auction_observability::{WorkerLoop, WorkerResult};
-use auction_time::{TimeDelta, Timestamp};
+use auction_time::Timestamp;
 use tokio::time::Instant;
 use uuid::Uuid;
 
@@ -52,7 +49,8 @@ use crate::worker::PersistentWorker;
 use crate::worker::diagnostics;
 use crate::worker::runtime::DeliveryWorkerRuntimeConfig;
 use crate::worker::runtime::test_fixture::{
-    DrainEvent, PausedClock, RecordingMetrics, TestDrain, base_time, unavailable, worker,
+    DrainEvent, PausedClock, RecordingMetrics, TestDrain, base_time, install_pause, unavailable,
+    worker,
 };
 
 /// 时间线上的一次事件：持久化边界上的调用，或排空活动的登记与释放。续租、围栏与释放在
@@ -535,28 +533,7 @@ fn handoff_calls() -> Vec<(u64, Call)> {
 /// 当前进程观测到的 `external_access_paused=true`（带遥遥无期的期限），与生产读取同一事实。
 fn paused_switches() -> RuntimeSwitches {
     let switches = RuntimeSwitches::default();
-    let now = Timestamp::now();
-    switches
-        .install(
-            RuntimeSwitchRead {
-                database_time: now,
-                events: vec![RuntimeSwitchEvent {
-                    command_id: Uuid::new_v4(),
-                    name: RuntimeSwitchName::ExternalAccessPaused,
-                    revision: 1,
-                    operation: RuntimeSwitchOperation::Set,
-                    value: Some(serde_json::json!(true)),
-                    expires_at: Some(now + TimeDelta::seconds(3600)),
-                    expired_command_id: None,
-                    actor_id: "operator".to_owned(),
-                    entrypoint: "cli".to_owned(),
-                    reason: "maintenance".to_owned(),
-                    recorded_at: now,
-                }],
-            },
-            std::time::Instant::now(),
-        )
-        .expect("暂停快照通过校验");
+    install_pause(&switches, true);
     switches
 }
 

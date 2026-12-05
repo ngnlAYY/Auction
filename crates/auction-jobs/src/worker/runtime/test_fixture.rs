@@ -20,14 +20,18 @@ use auction_application::operations::{
     CriticalWriteKind, ExternalWriteActivity, ExternalWriteActivityFactory,
     ExternalWriteActivityPort, ExternalWriteLifecycle,
 };
-use auction_application::runtime_switches::RuntimeSwitches;
+use auction_application::runtime_switches::{
+    RuntimeSwitchEvent, RuntimeSwitchName, RuntimeSwitchOperation, RuntimeSwitchRead,
+    RuntimeSwitches,
+};
 use auction_application::scheduling::{
     ScheduledRoundBootstrap, ScheduledRoundClaim, ScheduledRoundSnapshot, ScheduledRoundStore,
 };
 use auction_observability::{
     WorkerLoop, WorkerPanicOwner, WorkerRecorder, WorkerResult, WorkerRetryKind,
 };
-use auction_time::Timestamp;
+use auction_time::{TimeDelta, Timestamp};
+use uuid::Uuid;
 
 use super::{
     AuctionWorkerRuntimeConfig, DeliveryWorkerRuntimeConfig, ForumWorkerRuntimeConfig,
@@ -439,6 +443,31 @@ impl ExternalWriteActivityPort for TestActivity {
     fn is_cancelled(&self) -> bool {
         self.state.closing.load(Ordering::SeqCst) && self.phase() != Phase::Critical
     }
+}
+
+/// 安装一份外部访问暂停快照：`paused` 为真时带一小时期限，与生产读取同一事实；为假时清空。
+pub(crate) fn install_pause(switches: &RuntimeSwitches, paused: bool) {
+    let now = Timestamp::now();
+    let events = if paused {
+        vec![RuntimeSwitchEvent {
+            command_id: Uuid::new_v4(),
+            name: RuntimeSwitchName::ExternalAccessPaused,
+            revision: 1,
+            operation: RuntimeSwitchOperation::Set,
+            value: Some(serde_json::json!(true)),
+            expires_at: Some(now + TimeDelta::seconds(3_600)),
+            expired_command_id: None,
+            actor_id: "operator".to_owned(),
+            entrypoint: "cli".to_owned(),
+            reason: "maintenance".to_owned(),
+            recorded_at: now,
+        }]
+    } else {
+        Vec::new()
+    };
+    switches
+        .install(RuntimeSwitchRead { database_time: now, events }, std::time::Instant::now())
+        .expect("测试暂停快照通过校验");
 }
 
 #[cfg(test)]

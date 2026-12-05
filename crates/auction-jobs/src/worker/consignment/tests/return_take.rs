@@ -10,13 +10,15 @@ use auction_application::consignment::{
     ConsumeReturn, DepositBusinessRejection, PostPermit, ReturnIntakeStore, ReturnService,
     StartReceipt, StartReturnTake, WriteStartOutcome,
 };
+use auction_application::operations::ExternalWriteLifecycle;
 use auction_domain::consignment::returns::ReturnLeg;
 use tokio::sync::{Notify, watch};
 use uuid::Uuid;
 
+use crate::worker::consignment::return_take::run_with_lifecycle;
 use crate::worker::consignment::{
     ClaimedTake, PreparedTake, ReturnTakeRuntime, ReturnTakeTransport, ReturnTakeWorkSource,
-    TakeExecution, TakeProof, TakeRound, run_return_takes,
+    TakeExecution, TakeProof, TakeRound,
 };
 
 const WORK: Uuid = Uuid::from_u128(0x71);
@@ -203,8 +205,12 @@ async fn unsigned_proof_is_kept_for_reconciliation_without_a_second_take() {
     let ledger = Arc::new(Ledger::default());
     ledger.unsigned.store(true, Ordering::SeqCst);
     let (drain, receiver) = watch::channel(false);
-    let task =
-        tokio::spawn(run_return_takes(executor(&ledger, Remote::Proven), receiver, |_, _| {}));
+    let task = tokio::spawn(run_with_lifecycle(
+        executor(&ledger, Remote::Proven),
+        receiver,
+        ExternalWriteLifecycle::default(),
+        |_, _| {},
+    ));
     idle_rounds().await;
     drain.send_replace(true);
     task.await.unwrap();
@@ -215,14 +221,22 @@ async fn unsigned_proof_is_kept_for_reconciliation_without_a_second_take() {
 async fn restart_after_a_crash_mid_take_never_takes_again() {
     let ledger = Arc::new(Ledger::default());
     let (_crashed_drain, receiver) = watch::channel(false);
-    let crashed =
-        tokio::spawn(run_return_takes(executor(&ledger, Remote::Crash), receiver, |_, _| {}));
+    let crashed = tokio::spawn(run_with_lifecycle(
+        executor(&ledger, Remote::Crash),
+        receiver,
+        ExternalWriteLifecycle::default(),
+        |_, _| {},
+    ));
     idle_rounds().await;
     crashed.abort();
     let _aborted = crashed.await;
     let (drain, receiver) = watch::channel(false);
-    let restarted =
-        tokio::spawn(run_return_takes(executor(&ledger, Remote::Proven), receiver, |_, _| {}));
+    let restarted = tokio::spawn(run_with_lifecycle(
+        executor(&ledger, Remote::Proven),
+        receiver,
+        ExternalWriteLifecycle::default(),
+        |_, _| {},
+    ));
     idle_rounds().await;
     drain.send_replace(true);
     restarted.await.unwrap();

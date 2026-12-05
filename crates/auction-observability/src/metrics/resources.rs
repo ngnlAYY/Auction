@@ -27,7 +27,7 @@ pub(super) struct ProcessResourceCollector {
 
 impl ProcessResourceCollector {
     pub(super) fn new() -> Result<Self, MetricsError> {
-        // SAFETY: sysconf reads a process-wide Linux constant; it does not access memory or mutate state.
+        // SAFETY：sysconf 读取进程级 Linux 常量，不访问内存也不改变状态。
         let tick_rate = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
         let user_hz = u64::try_from(tick_rate).ok().filter(|rate| *rate > 0).ok_or_else(|| {
             MetricsError::Registry(prometheus::Error::Msg(

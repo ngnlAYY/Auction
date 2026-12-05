@@ -90,8 +90,8 @@ where
         activate_request_hash,
         activated_at,
     };
-    let result = match delivery.activate_recovery(activation).await {
-        Ok(result) if result.delivery_id == delivery_id => result,
+    match delivery.activate_recovery(activation).await {
+        Ok(result) if result.delivery_id == delivery_id => {}
         Ok(_) => {
             return release_recovery_action(
                 store,
@@ -118,8 +118,7 @@ where
             )
             .await;
         }
-    };
-    let _ = result;
+    }
     let enqueued = match store
         .mark_action_enqueued(claim.clone(), activate_command_id, activate_request_hash)
         .await

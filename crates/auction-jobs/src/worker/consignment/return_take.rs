@@ -26,7 +26,7 @@ use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use super::commit_headroom;
+use super::{commit_headroom, error_code};
 use crate::worker::loop_control::{LoopWait, run_wake_loop};
 
 const IDLE_POLL: Duration = Duration::from_secs(5);
@@ -255,15 +255,6 @@ impl ReturnTakeRuntime {
     }
 }
 
-/// 运行 Take executor（无关键外写守卫版本，供独立测试调用）。
-pub async fn run(
-    runtime: Arc<ReturnTakeRuntime>,
-    drain: watch::Receiver<bool>,
-    observe: impl Fn(WorkerResult, Duration) + Send + Sync,
-) {
-    run_with_lifecycle(runtime, drain, ExternalWriteLifecycle::default(), observe).await;
-}
-
 /// 运行 Take executor，直到 drain 或 owner 离开，并在每次外写期间持关键排空守卫。
 pub async fn run_with_lifecycle(
     runtime: Arc<ReturnTakeRuntime>,
@@ -295,8 +286,4 @@ pub async fn run_with_lifecycle(
         },
     )
     .await;
-}
-
-fn error_code(error: ConsignmentError) -> &'static str {
-    error.api_error().map_or("consignment_unavailable", |(_, code)| code)
 }

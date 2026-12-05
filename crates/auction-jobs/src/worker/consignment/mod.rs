@@ -42,7 +42,7 @@ pub use collection::{
 pub use deposits::DispositionMaintenanceRuntime;
 pub use dispatch::{
     ConsignmentDispatchRuntime, DispatchExecution, DispatchLease, DispatchRound, DispatchTransport,
-    DispatchWork, DispatchWorkSource, PreparedDispatch, SentObservation, run as run_dispatch,
+    DispatchWork, DispatchWorkSource, PreparedDispatch, SentObservation,
 };
 pub use downstream_rounds::{
     DownstreamRoundRuntime, DownstreamRoundSource, PendingDownstreamRound,
@@ -60,11 +60,9 @@ pub use redispatch::{
 };
 pub use return_take::{
     ClaimedTake, PreparedTake, ReturnTakeRuntime, ReturnTakeTransport, ReturnTakeWorkSource,
-    TakeExecution, TakeProof, TakeRound, run as run_return_takes,
+    TakeExecution, TakeProof, TakeRound,
 };
-pub use rights_notice::{
-    NoticeDelivery, RightNoticeDeliverer, RightNoticeRuntime, run as run_right_notices,
-};
+pub use rights_notice::{NoticeDelivery, RightNoticeDeliverer, RightNoticeRuntime};
 pub use sanction::{SanctionExecutionRuntime, run as run_sanction_execution};
 pub use seasons::{SeasonCalendarRuntime, SeasonTaskRuntime, run as run_season_tasks};
 
@@ -318,122 +316,65 @@ impl ConsignmentWorker {
                     .await;
             }
         };
-        let disposition_loop = async {
-            if let Some(runtime) = disposition {
-                deposits::run_with_lifecycle(
-                    runtime,
-                    drain.clone(),
-                    write_lifecycle.clone(),
-                    |result, duration| {
-                        observe(ConsignmentLoop::Disposition, result, duration, 0);
-                    },
-                )
-                .await;
-            }
+        // 每条循环只在装配了运行时时启动；外写循环额外共享关键排空登记。
+        let observe = &observe;
+        let observe_as = |kind: ConsignmentLoop| {
+            move |result: WorkerResult, duration: Duration| observe(kind, result, duration, 0)
         };
-        let quarantine_loop = async {
-            if let Some(runtime) = quarantine {
-                run_quarantine(runtime, drain.clone(), |result, duration| {
-                    observe(ConsignmentLoop::Quarantine, result, duration, 0);
-                })
-                .await;
-            }
-        };
-        let seasons_loop = async {
-            if let Some(runtime) = seasons {
-                run_season_tasks(runtime, drain.clone(), |result, duration| {
-                    observe(ConsignmentLoop::Seasons, result, duration, 0);
-                })
-                .await;
-            }
-        };
-        let sanctions_loop = async {
-            if let Some(runtime) = sanctions {
-                run_sanction_execution(runtime, drain.clone(), |result, duration| {
-                    observe(ConsignmentLoop::Sanctions, result, duration, 0);
-                })
-                .await;
-            }
-        };
-        let right_notices_loop = async {
-            if let Some(runtime) = right_notices {
-                rights_notice::run_with_lifecycle(
-                    runtime,
-                    drain.clone(),
-                    write_lifecycle.clone(),
-                    |result, duration| {
-                        observe(ConsignmentLoop::RightNotices, result, duration, 0);
-                    },
-                )
-                .await;
-            }
-        };
-        let recovery_loop = async {
-            if let Some(runtime) = recovery {
-                run_recovery(runtime, drain.clone(), |result, duration| {
-                    observe(ConsignmentLoop::Recovery, result, duration, 0);
-                })
-                .await;
-            }
-        };
-        let dispatch_loop = async {
-            if let Some(runtime) = dispatch {
-                dispatch::run_with_lifecycle(
-                    runtime,
-                    drain.clone(),
-                    write_lifecycle.clone(),
-                    |result, duration| {
-                        observe(ConsignmentLoop::Dispatch, result, duration, 0);
-                    },
-                )
-                .await;
-            }
-        };
-        let redispatch_loop = async {
-            if let Some(runtime) = redispatch {
-                run_redispatch(runtime, drain.clone(), |result, duration| {
-                    observe(ConsignmentLoop::Redispatch, result, duration, 0);
-                })
-                .await;
-            }
-        };
-        let downstream_rounds_loop = async {
-            if let Some(runtime) = downstream_rounds {
-                run_downstream_rounds(runtime, drain.clone(), |result, duration| {
-                    observe(ConsignmentLoop::DownstreamRounds, result, duration, 0);
-                })
-                .await;
-            }
-        };
-        let return_takes_loop = async {
-            if let Some(runtime) = return_takes {
-                return_take::run_with_lifecycle(
-                    runtime,
-                    drain.clone(),
-                    write_lifecycle.clone(),
-                    |result, duration| {
-                        observe(ConsignmentLoop::ReturnTakes, result, duration, 0);
-                    },
-                )
-                .await;
-            }
-        };
-        let order_rechecks_loop = async {
-            if let Some(runtime) = order_rechecks {
-                run_order_rechecks(runtime, drain.clone(), |result, duration| {
-                    observe(ConsignmentLoop::OrderRechecks, result, duration, 0);
-                })
-                .await;
-            }
-        };
-        let collections_loop = async {
-            if let Some(runtime) = collections {
-                run_collections(runtime, drain.clone(), |result, duration| {
-                    observe(ConsignmentLoop::Collections, result, duration, 0);
-                })
-                .await;
-            }
-        };
+        let disposition_loop = optional(disposition.map(|runtime| {
+            let observe = observe_as(ConsignmentLoop::Disposition);
+            deposits::run_with_lifecycle(runtime, drain.clone(), write_lifecycle.clone(), observe)
+        }));
+        let quarantine_loop = optional(quarantine.map(|runtime| {
+            run_quarantine(runtime, drain.clone(), observe_as(ConsignmentLoop::Quarantine))
+        }));
+        let seasons_loop = optional(seasons.map(|runtime| {
+            run_season_tasks(runtime, drain.clone(), observe_as(ConsignmentLoop::Seasons))
+        }));
+        let sanctions_loop = optional(sanctions.map(|runtime| {
+            run_sanction_execution(runtime, drain.clone(), observe_as(ConsignmentLoop::Sanctions))
+        }));
+        let right_notices_loop = optional(right_notices.map(|runtime| {
+            let observe = observe_as(ConsignmentLoop::RightNotices);
+            rights_notice::run_with_lifecycle(
+                runtime,
+                drain.clone(),
+                write_lifecycle.clone(),
+                observe,
+            )
+        }));
+        let recovery_loop = optional(recovery.map(|runtime| {
+            run_recovery(runtime, drain.clone(), observe_as(ConsignmentLoop::Recovery))
+        }));
+        let dispatch_loop = optional(dispatch.map(|runtime| {
+            let observe = observe_as(ConsignmentLoop::Dispatch);
+            dispatch::run_with_lifecycle(runtime, drain.clone(), write_lifecycle.clone(), observe)
+        }));
+        let redispatch_loop = optional(redispatch.map(|runtime| {
+            run_redispatch(runtime, drain.clone(), observe_as(ConsignmentLoop::Redispatch))
+        }));
+        let downstream_rounds_loop = optional(downstream_rounds.map(|runtime| {
+            run_downstream_rounds(
+                runtime,
+                drain.clone(),
+                observe_as(ConsignmentLoop::DownstreamRounds),
+            )
+        }));
+        let return_takes_loop = optional(return_takes.map(|runtime| {
+            let observe = observe_as(ConsignmentLoop::ReturnTakes);
+            return_take::run_with_lifecycle(
+                runtime,
+                drain.clone(),
+                write_lifecycle.clone(),
+                observe,
+            )
+        }));
+        let order_rechecks_loop = optional(order_rechecks.map(|runtime| {
+            run_order_rechecks(runtime, drain.clone(), observe_as(ConsignmentLoop::OrderRechecks))
+        }));
+        let collections_loop = optional(collections.map(|runtime| {
+            run_collections(runtime, drain.clone(), observe_as(ConsignmentLoop::Collections))
+        }));
         tokio::join!(
             maintain,
             resolve_lookup,
@@ -462,6 +403,13 @@ fn next_scan_cursor(after: Option<ScanCursor>, next: Option<ScanCursor>) -> Opti
     })
 }
 
+/// 可选循环：未装配时立即完成。
+async fn optional(task: Option<impl Future<Output = ()>>) {
+    if let Some(task) = task {
+        task.await;
+    }
+}
+
 fn stopped(drain: &watch::Receiver<bool>) -> bool {
     *drain.borrow() || drain.has_changed().is_err()
 }
@@ -481,14 +429,14 @@ fn observe_iteration(
 }
 
 /// 从租约时长中减去的安全提交余量，确保外写或复核扫描在租约到期前收口提交。
-pub(super) fn commit_headroom(lease: Duration) -> Duration {
+pub(crate) fn commit_headroom(lease: Duration) -> Duration {
     if lease.is_zero() {
         return Duration::ZERO;
     }
     (lease / 6).clamp(Duration::from_secs(1), Duration::from_secs(10)).min(lease / 2)
 }
 
-fn error_code(error: ConsignmentError) -> &'static str {
+pub(crate) fn error_code(error: ConsignmentError) -> &'static str {
     match error {
         ConsignmentError::LeaseLost => "lease_lost",
         ConsignmentError::ConditionNotMet => "condition_not_met",

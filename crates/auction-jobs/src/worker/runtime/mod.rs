@@ -43,7 +43,7 @@ pub use error::WorkerError;
 pub use hot::{WorkerHotBaseline, WorkerHotGroup, WorkerHotRuntime};
 pub use model::PersistentWorker;
 pub use quota::WorkerConnectionQuota;
-pub use runner::{run_persistent_with_settlement_until_shutdown, run_until_shutdown};
+pub use runner::run_until_shutdown;
 
 pub(crate) use lifecycle::process_claim;
 pub(crate) use recovery_actions::process_recovery_action;

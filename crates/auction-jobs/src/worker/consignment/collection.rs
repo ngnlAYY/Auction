@@ -36,7 +36,7 @@ use auction_time::Timestamp;
 use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
 
-use super::stopped;
+use super::{error_code, stopped};
 
 /// 无进展时的轮询间隔：等待买家或受益人领取可能持续数天，有界轮询即可，不需要更密的远端读取。
 const IDLE_POLL: Duration = Duration::from_secs(300);
@@ -422,10 +422,6 @@ async fn wait(
         () = wakeup.notified(), if wakeable => false,
         () = tokio::time::sleep(delay) => false,
     }
-}
-
-fn error_code(error: ConsignmentError) -> &'static str {
-    error.api_error().map_or("consignment_unavailable", |(_, code)| code)
 }
 
 #[cfg(test)]

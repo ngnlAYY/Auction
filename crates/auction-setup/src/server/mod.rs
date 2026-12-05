@@ -142,7 +142,7 @@ fn create_setup_token_file(output_dir: &Path, token: &str) -> Result<PathBuf, &'
     let parent = output_dir.parent().ok_or("cannot locate setup output parent")?;
     let parent_metadata =
         fs::symlink_metadata(parent).map_err(|_| "cannot inspect setup output parent")?;
-    // SAFETY: geteuid only reads the effective UID of this setup process.
+    // SAFETY：geteuid 只读取本设置进程的有效 UID。
     let effective_uid = unsafe { libc::geteuid() };
     if !parent_metadata.file_type().is_dir()
         || parent_metadata.mode() & 0o022 != 0
@@ -216,7 +216,7 @@ fn remove_setup_token(token_file: &Path) -> io::Result<()> {
     let parent = directory.parent().ok_or_else(|| {
         io::Error::new(ErrorKind::InvalidInput, "setup token directory has no parent")
     })?;
-    // SAFETY: geteuid only reads the effective UID of this setup process.
+    // SAFETY：geteuid 只读取本设置进程的有效 UID。
     let effective_uid = unsafe { libc::geteuid() };
     let directory_metadata = fs::symlink_metadata(directory)?;
     let file_metadata = fs::symlink_metadata(token_file)?;
@@ -373,7 +373,7 @@ mod tests {
         let secret = "one-time-fixture-secret";
         let token_file = create_setup_token_file(&output_dir, secret).expect("secure token file");
         let token_directory = token_file.parent().expect("token directory");
-        // SAFETY: geteuid only reads the effective UID for these filesystem assertions.
+        // SAFETY：geteuid 只为这些文件系统断言读取有效 UID。
         let effective_uid = unsafe { libc::geteuid() };
         let directory_metadata = fs::symlink_metadata(token_directory).expect("directory metadata");
         let file_metadata = fs::symlink_metadata(&token_file).expect("file metadata");

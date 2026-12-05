@@ -27,6 +27,5 @@ pub use runtime::{
     MailPollSchedules, OperationsAlertRuntime, OperationsAlertRuntimeConfig, PersistentWorker,
     PlayerNotificationRuntime, PlayerNotificationRuntimeConfig, RecoveryHealthRuntime,
     RecoveryWorkerRuntimeConfig, WorkerConnectionQuota, WorkerError, WorkerHotBaseline,
-    WorkerHotGroup, WorkerHotRuntime, run_persistent_with_settlement_until_shutdown,
-    run_until_shutdown,
+    WorkerHotGroup, WorkerHotRuntime, run_until_shutdown,
 };

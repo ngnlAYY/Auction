@@ -14,6 +14,7 @@ use auction_application::consignment::{
     ScanCursor, ScanPage, StartAttempt, StartReceipt, WriteStartOutcome,
 };
 use auction_application::delivery::DeliverySendCredentialBinding;
+use auction_application::operations::ExternalWriteLifecycle;
 use auction_domain::SettlementWorld;
 use auction_domain::consignment::dispatch::{
     AttemptKey, DispatchRoundKey, FrozenDispatchIdentity, dispatch_ref, dispatch_round_id,
@@ -22,11 +23,12 @@ use auction_time::Timestamp;
 use tokio::sync::{Notify, watch};
 use uuid::Uuid;
 
+use crate::worker::consignment::dispatch::run_with_lifecycle;
 use crate::worker::consignment::{
     ConsignmentDispatchRuntime, DispatchExecution, DispatchLease, DispatchRound, DispatchTransport,
     DispatchWork, DispatchWorkSource, DownstreamRoundRuntime, DownstreamRoundSource,
     PendingDownstreamRound, PendingRedispatch, PreparedDispatch, RedispatchRuntime,
-    RedispatchWorkSource, SentObservation, run_dispatch, run_downstream_rounds, run_redispatch,
+    RedispatchWorkSource, SentObservation, run_downstream_rounds, run_redispatch,
 };
 
 const DELIVERY: Uuid = Uuid::from_u128(0xd1);
@@ -296,7 +298,12 @@ async fn dispatch_posts_once_and_only_after_the_durable_write_start() {
 async fn unknown_result_is_left_for_reconciliation_without_a_second_post() {
     let ledger = Arc::new(Ledger::default());
     let (drain, receiver) = watch::channel(false);
-    let task = tokio::spawn(run_dispatch(executor(&ledger, Remote::Unknown), receiver, |_, _| {}));
+    let task = tokio::spawn(run_with_lifecycle(
+        executor(&ledger, Remote::Unknown),
+        receiver,
+        ExternalWriteLifecycle::default(),
+        |_, _| {},
+    ));
     idle_rounds().await;
     drain.send_replace(true);
     task.await.unwrap();
@@ -307,15 +314,24 @@ async fn unknown_result_is_left_for_reconciliation_without_a_second_post() {
 async fn restart_after_a_crash_mid_post_never_posts_again() {
     let ledger = Arc::new(Ledger::default());
     let (_crashed_drain, receiver) = watch::channel(false);
-    let crashed = tokio::spawn(run_dispatch(executor(&ledger, Remote::Crash), receiver, |_, _| {}));
+    let crashed = tokio::spawn(run_with_lifecycle(
+        executor(&ledger, Remote::Crash),
+        receiver,
+        ExternalWriteLifecycle::default(),
+        |_, _| {},
+    ));
     idle_rounds().await;
     assert_eq!(ledger.events(), ["write_started", "post"]);
     crashed.abort();
     let _aborted = crashed.await;
 
     let (drain, receiver) = watch::channel(false);
-    let restarted =
-        tokio::spawn(run_dispatch(executor(&ledger, Remote::Proven), receiver, |_, _| {}));
+    let restarted = tokio::spawn(run_with_lifecycle(
+        executor(&ledger, Remote::Proven),
+        receiver,
+        ExternalWriteLifecycle::default(),
+        |_, _| {},
+    ));
     idle_rounds().await;
     drain.send_replace(true);
     restarted.await.unwrap();

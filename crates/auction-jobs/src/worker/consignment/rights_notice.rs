@@ -174,15 +174,6 @@ impl RightNoticeRuntime {
     }
 }
 
-/// 运行权利通知循环（无关键外写守卫版本，供独立测试调用）。
-pub async fn run(
-    runtime: Arc<RightNoticeRuntime>,
-    drain: watch::Receiver<bool>,
-    observe: impl Fn(WorkerResult, Duration) + Send + Sync,
-) {
-    run_with_lifecycle(runtime, drain, ExternalWriteLifecycle::default(), observe).await;
-}
-
 /// 运行权利通知循环，并为每次实际发信接入 `ExternalWriteLifecycle` 关键排空窗口。
 pub async fn run_with_lifecycle(
     runtime: Arc<RightNoticeRuntime>,

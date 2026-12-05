@@ -27,7 +27,6 @@ use super::next_scan_cursor;
 use crate::worker::loop_control::{round_outcome, run_wake_loop};
 
 const IDLE_POLL: Duration = Duration::from_secs(30);
-/// 单轮最多读取的待办数，之后让出调度。
 /// 每页读取的待办数；一次扫描按页走完全部待办。
 const PAGE_SIZE: u32 = 64;
 

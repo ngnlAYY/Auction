@@ -7,6 +7,7 @@ pub use task_error::{join_error_kind, task_error_kind};
 
 use std::{fmt, future::Future, io, time::Duration};
 
+use tokio::signal::unix::{SignalKind, signal};
 use tokio::task::{JoinError, JoinHandle};
 
 /// 与旧版进程合同一致的默认 drain 上限。
@@ -35,50 +36,30 @@ impl fmt::Display for TerminationSignal {
 }
 
 /// 进程持有的 SIGINT/SIGTERM 订阅。
-/// Unix 平台分别订阅两种信号，确保 systemd 的 SIGTERM 与本地 Ctrl-C 进入同一条生命周期；
-/// 其他平台使用 Tokio 的 Ctrl-C 抽象，并归类为 SIGINT。
+/// 分别订阅两种信号，确保 systemd 的 SIGTERM 与本地 Ctrl-C 进入同一条生命周期。
 pub struct TerminationSignals {
-    #[cfg(unix)]
     interrupt: tokio::signal::unix::Signal,
-    #[cfg(unix)]
     terminate: tokio::signal::unix::Signal,
 }
 
 impl TerminationSignals {
     /// 在启动依赖装配前订阅终止信号；订阅失败必须阻断启动，不能退回操作系统默认退出路径。
     pub fn subscribe() -> io::Result<Self> {
-        #[cfg(unix)]
-        {
-            use tokio::signal::unix::{SignalKind, signal};
-
-            Ok(Self {
-                interrupt: signal(SignalKind::interrupt())?,
-                terminate: signal(SignalKind::terminate())?,
-            })
-        }
-        #[cfg(not(unix))]
-        {
-            Ok(Self {})
-        }
+        Ok(Self {
+            interrupt: signal(SignalKind::interrupt())?,
+            terminate: signal(SignalKind::terminate())?,
+        })
     }
 
     /// 等待下一次终止信号；可连续调用以实现 drain 期间二次信号强制收口。
     pub async fn recv(&mut self) -> io::Result<TerminationSignal> {
-        cfg_select! {
-            unix => {
-                tokio::select! {
-                    value = self.interrupt.recv() => value
-                        .map(|()| TerminationSignal::Interrupt)
-                        .ok_or_else(signal_stream_closed),
-                    value = self.terminate.recv() => value
-                        .map(|()| TerminationSignal::Terminate)
-                        .ok_or_else(signal_stream_closed),
-                }
-            }
-            _ => {
-                tokio::signal::ctrl_c().await?;
-                Ok(TerminationSignal::Interrupt)
-            }
+        tokio::select! {
+            value = self.interrupt.recv() => value
+                .map(|()| TerminationSignal::Interrupt)
+                .ok_or_else(signal_stream_closed),
+            value = self.terminate.recv() => value
+                .map(|()| TerminationSignal::Terminate)
+                .ok_or_else(signal_stream_closed),
         }
     }
 }

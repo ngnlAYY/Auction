@@ -2,6 +2,13 @@
 
 use std::sync::Arc;
 
+use auction_application::operations::{
+    MAX_RECOVERY_SCAN_ENTRIES, WorkerEquipmentReadRequest, WorkerEquipmentReadResponse,
+    WorkerRecoveryForumPost, WorkerRecoveryInboundEntry, WorkerRecoveryScanRequest,
+    WorkerRecoveryScanResponse, WorkerRecoverySentEntry, WorkerRemoteReadError,
+    WorkerRemoteReadFuture, WorkerRemoteReadPort, WorkerSentLookupCandidate,
+    WorkerSentLookupRequest, WorkerSentLookupResponse,
+};
 use auction_domain::SettlementWorld;
 use auction_integrations::mooglemail::{
     MoogleMailError, MoogleMailErrorCategory, MoogleMailGateway, MoogleMailSentLookupRequest,
@@ -28,42 +35,30 @@ impl WorkerRemoteReads {
         mail: Option<MailControlRemoteReads>,
         forum: Option<Arc<dyn auction_application::forum::ForumTopicReader>>,
         switches: auction_application::runtime_switches::RuntimeSwitches,
-    ) -> Arc<dyn auction_application::operations::WorkerRemoteReadPort> {
+    ) -> Arc<dyn WorkerRemoteReadPort> {
         Arc::new(Self { mail, forum, switches })
     }
 
-    fn mail(
-        &self,
-    ) -> Result<&MailControlRemoteReads, auction_application::operations::WorkerRemoteReadError>
-    {
-        self.mail
-            .as_ref()
-            .ok_or(auction_application::operations::WorkerRemoteReadError::Unavailable)
+    fn mail(&self) -> Result<&MailControlRemoteReads, WorkerRemoteReadError> {
+        self.mail.as_ref().ok_or(WorkerRemoteReadError::Unavailable)
     }
 
     fn gateway(
         &self,
         world: MoogleMailWorld,
-    ) -> Result<&Arc<MoogleMailGateway>, auction_application::operations::WorkerRemoteReadError>
-    {
-        self.mail()?
-            .gateways
-            .get(&world)
-            .ok_or(auction_application::operations::WorkerRemoteReadError::Unavailable)
+    ) -> Result<&Arc<MoogleMailGateway>, WorkerRemoteReadError> {
+        self.mail()?.gateways.get(&world).ok_or(WorkerRemoteReadError::Unavailable)
     }
 }
 
-impl auction_application::operations::WorkerRemoteReadPort for WorkerRemoteReads {
+impl WorkerRemoteReadPort for WorkerRemoteReads {
     fn read_equipment(
         &self,
-        request: auction_application::operations::WorkerEquipmentReadRequest,
-    ) -> auction_application::operations::WorkerRemoteReadFuture<
-        '_,
-        auction_application::operations::WorkerEquipmentReadResponse,
-    > {
+        request: WorkerEquipmentReadRequest,
+    ) -> WorkerRemoteReadFuture<'_, WorkerEquipmentReadResponse> {
         Box::pin(async move {
             if self.switches.external_access_paused() {
-                return Err(auction_application::operations::WorkerRemoteReadError::Paused);
+                return Err(WorkerRemoteReadError::Paused);
             }
             let mail = self.mail()?;
             let snapshot = auction_application::admin::AdminIntakeSourceReader::read_url(
@@ -76,29 +71,26 @@ impl auction_application::operations::WorkerRemoteReadPort for WorkerRemoteReads
                 auction_application::core::ApplicationError::AdminIntake(error) => {
                     remote_read_intake_error(error)
                 }
-                _ => auction_application::operations::WorkerRemoteReadError::Unavailable,
+                _ => WorkerRemoteReadError::Unavailable,
             })?;
-            auction_application::operations::WorkerEquipmentReadResponse::from_snapshot(snapshot)
+            WorkerEquipmentReadResponse::from_snapshot(snapshot)
         })
     }
 
     fn lookup_sent(
         &self,
-        request: auction_application::operations::WorkerSentLookupRequest,
-    ) -> auction_application::operations::WorkerRemoteReadFuture<
-        '_,
-        auction_application::operations::WorkerSentLookupResponse,
-    > {
+        request: WorkerSentLookupRequest,
+    ) -> WorkerRemoteReadFuture<'_, WorkerSentLookupResponse> {
         Box::pin(async move {
             if self.switches.external_access_paused() {
-                return Err(auction_application::operations::WorkerRemoteReadError::Paused);
+                return Err(WorkerRemoteReadError::Paused);
             }
             if !request.validate() {
-                return Err(auction_application::operations::WorkerRemoteReadError::Invalid);
+                return Err(WorkerRemoteReadError::Invalid);
             }
             let requested_world = request.world.clone();
-            let world = MoogleMailWorld::parse(&request.world)
-                .ok_or(auction_application::operations::WorkerRemoteReadError::Invalid)?;
+            let world =
+                MoogleMailWorld::parse(&request.world).ok_or(WorkerRemoteReadError::Invalid)?;
             let mail = self.mail()?;
             let gateway = self.gateway(world)?;
             let report = gateway
@@ -113,15 +105,11 @@ impl auction_application::operations::WorkerRemoteReadPort for WorkerRemoteReads
                 })
                 .await
                 .map_err(|error| match error.category {
-                    MoogleMailErrorCategory::Configuration => {
-                        auction_application::operations::WorkerRemoteReadError::Invalid
-                    }
-                    MoogleMailErrorCategory::SentScanTimeout => {
-                        auction_application::operations::WorkerRemoteReadError::Timeout
-                    }
-                    _ => auction_application::operations::WorkerRemoteReadError::Unavailable,
+                    MoogleMailErrorCategory::Configuration => WorkerRemoteReadError::Invalid,
+                    MoogleMailErrorCategory::SentScanTimeout => WorkerRemoteReadError::Timeout,
+                    _ => WorkerRemoteReadError::Unavailable,
                 })?;
-            let response = auction_application::operations::WorkerSentLookupResponse {
+            let response = WorkerSentLookupResponse {
                 status: report.status.label().to_owned(),
                 scan_complete: report.scan_complete,
                 pages_scanned: u32::try_from(report.pages_scanned).unwrap_or(u32::MAX),
@@ -129,7 +117,7 @@ impl auction_application::operations::WorkerRemoteReadPort for WorkerRemoteReads
                 candidates: report
                     .candidates
                     .into_iter()
-                    .map(|candidate| auction_application::operations::WorkerSentLookupCandidate {
+                    .map(|candidate| WorkerSentLookupCandidate {
                         world: requested_world.clone(),
                         external_mail_id: candidate.external_mail_id,
                         recipient: candidate.recipient,
@@ -144,7 +132,7 @@ impl auction_application::operations::WorkerRemoteReadPort for WorkerRemoteReads
                     .collect(),
             };
             if !response.validate_for_world(&requested_world) {
-                return Err(auction_application::operations::WorkerRemoteReadError::Incompatible);
+                return Err(WorkerRemoteReadError::Incompatible);
             }
             Ok(response)
         })
@@ -155,20 +143,17 @@ impl auction_application::operations::WorkerRemoteReadPort for WorkerRemoteReads
     /// 只读取列表/详情与论坛主题，不执行 send、take、mark-read 或任何本地写入。
     fn recovery_scan(
         &self,
-        request: auction_application::operations::WorkerRecoveryScanRequest,
-    ) -> auction_application::operations::WorkerRemoteReadFuture<
-        '_,
-        auction_application::operations::WorkerRecoveryScanResponse,
-    > {
+        request: WorkerRecoveryScanRequest,
+    ) -> WorkerRemoteReadFuture<'_, WorkerRecoveryScanResponse> {
         Box::pin(async move {
             if !request.validate() {
-                return Err(auction_application::operations::WorkerRemoteReadError::Invalid);
+                return Err(WorkerRemoteReadError::Invalid);
             }
             if !self.switches.external_access_paused() {
-                return Err(auction_application::operations::WorkerRemoteReadError::NotPaused);
+                return Err(WorkerRemoteReadError::NotPaused);
             }
             let observed_at = Timestamp::now();
-            let mut response = auction_application::operations::WorkerRecoveryScanResponse {
+            let mut response = WorkerRecoveryScanResponse {
                 status: "complete".to_owned(),
                 observed_at,
                 paused: true,
@@ -182,7 +167,7 @@ impl auction_application::operations::WorkerRemoteReadPort for WorkerRemoteReads
                 forum: Vec::new(),
             };
             let maximum_pages = request.maximum_pages as usize;
-            let maximum_entries = auction_application::operations::MAX_RECOVERY_SCAN_ENTRIES;
+            let maximum_entries = MAX_RECOVERY_SCAN_ENTRIES;
 
             if request.include_sent {
                 for world_id in &request.sent_worlds {
@@ -217,7 +202,7 @@ impl auction_application::operations::WorkerRemoteReadPort for WorkerRemoteReads
                             let mut entries = scan.entries.into_iter();
                             let remaining = maximum_entries.saturating_sub(response.sent.len());
                             response.sent.extend(entries.by_ref().take(remaining).map(|entry| {
-                                auction_application::operations::WorkerRecoverySentEntry {
+                                WorkerRecoverySentEntry {
                                     world: world_id.clone(),
                                     external_mail_id: entry.external_mail_id,
                                     recipient: entry.recipient,
@@ -232,7 +217,7 @@ impl auction_application::operations::WorkerRemoteReadPort for WorkerRemoteReads
                         }
                         Err(error) => {
                             response.sent_complete = false;
-                            response.errors.push(sent_scan_error_code(&error));
+                            response.errors.push(scan_error_code("sent_scan", &error));
                         }
                     }
                 }
@@ -268,14 +253,12 @@ impl auction_application::operations::WorkerRemoteReadPort for WorkerRemoteReads
                             let remaining =
                                 maximum_entries.saturating_sub(response.read_mail.len());
                             response.read_mail.extend(entries.by_ref().take(remaining).map(
-                                |entry| {
-                                    auction_application::operations::WorkerRecoveryInboundEntry {
-                                        world: world_id.clone(),
-                                        external_mail_id: entry.external_mail_id,
-                                        sender: entry.sender,
-                                        subject: entry.subject,
-                                        received_at: entry.received_at,
-                                    }
+                                |entry| WorkerRecoveryInboundEntry {
+                                    world: world_id.clone(),
+                                    external_mail_id: entry.external_mail_id,
+                                    sender: entry.sender,
+                                    subject: entry.subject,
+                                    received_at: entry.received_at,
                                 },
                             ));
                             if entries.next().is_some() {
@@ -285,18 +268,14 @@ impl auction_application::operations::WorkerRemoteReadPort for WorkerRemoteReads
                         }
                         Err(error) => {
                             response.read_mail_complete = false;
-                            response.errors.push(read_mail_scan_error_code(&error));
+                            response.errors.push(scan_error_code("read_mail_scan", &error));
                         }
                     }
                 }
             }
 
+            // 请求校验已把 sent_details 限制在 MAX_RECOVERY_SENT_DETAILS 以内，远小于条目上限。
             for detail in &request.sent_details {
-                if response.sent_details.len() >= maximum_entries {
-                    response.sent_complete = false;
-                    response.errors.push("recovery_scan_truncated".to_owned());
-                    break;
-                }
                 if !self.switches.external_access_paused() {
                     response.sent_complete = false;
                     response.errors.push("external_access_resumed".to_owned());
@@ -315,24 +294,22 @@ impl auction_application::operations::WorkerRemoteReadPort for WorkerRemoteReads
                 };
                 match gateway.read_sent(world, &detail.external_mail_id, observed_at).await {
                     Ok(snapshot) => {
-                        response.sent_details.push(
-                            auction_application::operations::WorkerSentLookupCandidate {
-                                world: detail.world.clone(),
-                                external_mail_id: snapshot.external_mail_id,
-                                recipient: snapshot.recipient,
-                                subject: snapshot.subject,
-                                sent_at: Some(snapshot.sent_at),
-                                remaining_credits: snapshot.remaining_credits,
-                                cod_pending: snapshot.cod_pending,
-                                remaining_equipment_ids: snapshot.remaining_equipment_ids,
-                                collected: snapshot.collected,
-                                observed_at: snapshot.observed_at,
-                            },
-                        );
+                        response.sent_details.push(WorkerSentLookupCandidate {
+                            world: detail.world.clone(),
+                            external_mail_id: snapshot.external_mail_id,
+                            recipient: snapshot.recipient,
+                            subject: snapshot.subject,
+                            sent_at: Some(snapshot.sent_at),
+                            remaining_credits: snapshot.remaining_credits,
+                            cod_pending: snapshot.cod_pending,
+                            remaining_equipment_ids: snapshot.remaining_equipment_ids,
+                            collected: snapshot.collected,
+                            observed_at: snapshot.observed_at,
+                        });
                     }
                     Err(error) => {
                         response.sent_complete = false;
-                        response.errors.push(sent_detail_error_code(&error));
+                        response.errors.push(scan_error_code("sent_detail", &error));
                     }
                 }
             }
@@ -370,9 +347,6 @@ impl auction_application::operations::WorkerRemoteReadPort for WorkerRemoteReads
                                         response.errors.push("forum_scan_truncated".to_owned());
                                     }
                                     (Some(_), Some(_)) => {}
-                                    (None, None) => response
-                                        .errors
-                                        .push("forum_scan_incomplete_metadata".to_owned()),
                                     _ => response
                                         .errors
                                         .push("forum_scan_incomplete_metadata".to_owned()),
@@ -392,14 +366,12 @@ impl auction_application::operations::WorkerRemoteReadPort for WorkerRemoteReads
                                                 .push("recovery_scan_truncated".to_owned());
                                             break 'forum_targets;
                                         }
-                                        response.forum.push(
-                                            auction_application::operations::WorkerRecoveryForumPost {
-                                                world: target.world.clone(),
-                                                thread_id: target.thread_id.clone(),
-                                                post_id: post.post.id.clone(),
-                                                post_number: *post_number,
-                                            },
-                                        );
+                                        response.forum.push(WorkerRecoveryForumPost {
+                                            world: target.world.clone(),
+                                            thread_id: target.thread_id.clone(),
+                                            post_id: post.post.id.clone(),
+                                            post_number: *post_number,
+                                        });
                                     }
                                 }
                             }
@@ -418,30 +390,13 @@ impl auction_application::operations::WorkerRemoteReadPort for WorkerRemoteReads
                 }
             }
 
-            // 截断保护同时覆盖逐项入列和最终投影，避免每类结果集合无界增长。
-            if response.sent.len() > maximum_entries {
-                response.sent.truncate(maximum_entries);
-                response.sent_complete = false;
-            }
-            if response.read_mail.len() > maximum_entries {
-                response.read_mail.truncate(maximum_entries);
-                response.read_mail_complete = false;
-            }
-            if response.sent_details.len() > maximum_entries {
-                response.sent_details.truncate(maximum_entries);
-                response.sent_complete = false;
-            }
-            if response.forum.len() > maximum_entries {
-                response.forum.truncate(maximum_entries);
-                response.errors.push("recovery_scan_truncated".to_owned());
-            }
             response.paused = self.switches.external_access_paused();
             if !response.paused {
                 response.errors.push("external_access_resumed".to_owned());
             }
             response.errors.sort();
             response.errors.dedup();
-            // The response contract caps error codes at 16; preserve partial status and flag omitted detail.
+            // 响应契约最多 16 个错误码；超出时保留部分完成状态并标记有省略。
             if response.errors.len() > 16 {
                 response.errors.truncate(15);
                 response.errors.push("recovery_scan_truncated".to_owned());
@@ -454,54 +409,40 @@ impl auction_application::operations::WorkerRemoteReadPort for WorkerRemoteReads
                 response.status = "truncated".to_owned();
             }
             if !response.validate() {
-                return Err(auction_application::operations::WorkerRemoteReadError::Incompatible);
+                return Err(WorkerRemoteReadError::Incompatible);
             }
             Ok(response)
         })
     }
 }
 
-fn sent_scan_error_code(error: &MoogleMailError) -> String {
-    match error.category {
-        MoogleMailErrorCategory::Configuration => "sent_scan_configuration".to_owned(),
-        MoogleMailErrorCategory::SentScanTimeout => "sent_scan_timeout".to_owned(),
-        _ => "sent_scan_failed".to_owned(),
-    }
-}
-
-fn read_mail_scan_error_code(error: &MoogleMailError) -> String {
-    match error.category {
-        MoogleMailErrorCategory::Configuration => "read_mail_scan_configuration".to_owned(),
-        MoogleMailErrorCategory::SentScanTimeout => "read_mail_scan_timeout".to_owned(),
-        _ => "read_mail_scan_failed".to_owned(),
-    }
-}
-
-fn sent_detail_error_code(error: &MoogleMailError) -> String {
-    match error.category {
-        MoogleMailErrorCategory::Configuration => "sent_detail_configuration".to_owned(),
-        MoogleMailErrorCategory::SentScanTimeout => "sent_detail_timeout".to_owned(),
-        _ => "sent_detail_failed".to_owned(),
-    }
+/// 远端读取失败的稳定错误码：`{前缀}_configuration`、`{前缀}_timeout` 或 `{前缀}_failed`。
+fn scan_error_code(prefix: &str, error: &MoogleMailError) -> String {
+    let suffix = match error.category {
+        MoogleMailErrorCategory::Configuration => "configuration",
+        MoogleMailErrorCategory::SentScanTimeout => "timeout",
+        _ => "failed",
+    };
+    format!("{prefix}_{suffix}")
 }
 
 fn remote_read_intake_error(
     error: auction_application::admin::AdminIntakeError,
-) -> auction_application::operations::WorkerRemoteReadError {
+) -> WorkerRemoteReadError {
     match error {
         auction_application::admin::AdminIntakeError::ExternalAccessPaused => {
-            auction_application::operations::WorkerRemoteReadError::Paused
+            WorkerRemoteReadError::Paused
         }
         auction_application::admin::AdminIntakeError::InvalidCommand
         | auction_application::admin::AdminIntakeError::InvalidSource => {
-            auction_application::operations::WorkerRemoteReadError::Invalid
+            WorkerRemoteReadError::Invalid
         }
         auction_application::admin::AdminIntakeError::SourceUnavailable
         | auction_application::admin::AdminIntakeError::SourceUnconfigured
         | auction_application::admin::AdminIntakeError::KeyUnavailable
         | auction_application::admin::AdminIntakeError::CommandConflict
         | auction_application::admin::AdminIntakeError::StoredResultCorrupt => {
-            auction_application::operations::WorkerRemoteReadError::Unavailable
+            WorkerRemoteReadError::Unavailable
         }
     }
 }

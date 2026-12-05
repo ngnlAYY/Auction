@@ -14,15 +14,11 @@ use auction_application::lot_watch_pm::{
     LotWatchPmClaim, LotWatchPmClaimRequest, LotWatchPmWorkStore,
 };
 use auction_application::public::LotWatchFuture;
-use auction_application::runtime_switches::{
-    RuntimeSwitchEvent, RuntimeSwitchName, RuntimeSwitchOperation, RuntimeSwitchRead,
-    RuntimeSwitches,
-};
-use auction_time::{TimeDelta, Timestamp};
-use serde_json::json;
+use auction_application::runtime_switches::RuntimeSwitches;
 use uuid::Uuid;
 
 use super::LotWatchPmRuntime;
+use crate::worker::runtime::test_fixture::install_pause;
 
 /// 只统计领取次数的队列替身；始终没有待发工作，因此不会触发任何发送分支。
 #[derive(Default)]
@@ -84,29 +80,6 @@ impl ForumPmSender for UnreachableForum {
     }
 }
 
-fn install_pause(switches: &RuntimeSwitches, paused: bool) {
-    let now = Timestamp::now();
-    let events = if paused {
-        vec![RuntimeSwitchEvent {
-            command_id: Uuid::new_v4(),
-            name: RuntimeSwitchName::ExternalAccessPaused,
-            revision: 1,
-            operation: RuntimeSwitchOperation::Set,
-            value: Some(json!(true)),
-            expires_at: Some(now + TimeDelta::seconds(3_600)),
-            expired_command_id: None,
-            actor_id: "operator".to_owned(),
-            entrypoint: "cli".to_owned(),
-            reason: "restore drill".to_owned(),
-            recorded_at: now,
-        }]
-    } else {
-        Vec::new()
-    };
-    switches
-        .install(RuntimeSwitchRead { database_time: now, events }, std::time::Instant::now())
-        .expect("test switch snapshot is valid");
-}
 async fn advance_for(duration: Duration) {
     for _ in 0..duration.as_secs() {
         tokio::time::advance(Duration::from_secs(1)).await;

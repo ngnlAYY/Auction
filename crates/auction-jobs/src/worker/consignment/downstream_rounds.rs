@@ -7,6 +7,7 @@
 //!
 //! 日志只记错误码，不含身份或装备。
 
+use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,15 +19,12 @@ use auction_domain::consignment::dispatch::{
 };
 use auction_observability::WorkerResult;
 use tokio::sync::{Notify, watch};
-use tokio::time::Instant;
 use uuid::Uuid;
 
-use super::{next_scan_cursor, stopped};
+use super::next_scan_cursor;
+use crate::worker::loop_control::{round_outcome, run_wake_loop};
 
 const IDLE_POLL: Duration = Duration::from_secs(30);
-const BACKOFF_INITIAL: Duration = Duration::from_secs(1);
-const BACKOFF_MAXIMUM: Duration = Duration::from_secs(30);
-/// 单轮最多处理的待办数，之后让出调度。
 /// 每页读取的待办数；一次扫描按页走完全部待办。
 const PAGE_SIZE: u32 = 64;
 
@@ -120,46 +118,12 @@ impl DownstreamRoundRuntime {
 /// 运行下游首轮消费端，直到 drain 或 owner 离开。
 pub async fn run(
     runtime: Arc<DownstreamRoundRuntime>,
-    mut drain: watch::Receiver<bool>,
+    drain: watch::Receiver<bool>,
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
-    let mut backoff = BACKOFF_INITIAL;
-    while !stopped(&drain) {
-        let started_at = Instant::now();
+    run_wake_loop(drain, runtime.wakeup.as_ref(), IDLE_POLL, None, &observe, || async {
         let round = runtime.round().await;
-        observe(
-            if round.failed { WorkerResult::Error } else { WorkerResult::Success },
-            started_at.elapsed(),
-        );
-        let delay = if round.failed {
-            let delay = backoff;
-            backoff = backoff.saturating_mul(2).min(BACKOFF_MAXIMUM);
-            delay
-        } else if round.worked {
-            backoff = BACKOFF_INITIAL;
-            tokio::task::yield_now().await;
-            continue;
-        } else {
-            backoff = BACKOFF_INITIAL;
-            IDLE_POLL
-        };
-        if wait(&mut drain, runtime.wakeup.as_ref(), delay, !round.failed).await {
-            return;
-        }
-    }
-}
-
-/// 等待唤醒（失败退避时不接受唤醒）、超时或 drain；返回 true 表示应停止。
-async fn wait(
-    drain: &mut watch::Receiver<bool>,
-    wakeup: &Notify,
-    delay: Duration,
-    wakeable: bool,
-) -> bool {
-    tokio::select! {
-        biased;
-        changed = drain.changed() => changed.is_err() || *drain.borrow(),
-        () = wakeup.notified(), if wakeable => false,
-        () = tokio::time::sleep(delay) => false,
-    }
+        ControlFlow::Continue(round_outcome(round.worked, round.failed, false))
+    })
+    .await;
 }

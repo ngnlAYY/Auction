@@ -24,8 +24,8 @@ use auction_time::TimeDelta;
 use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
 
-use super::commit_headroom;
 use super::dispatch::SentObservation;
+use super::{commit_headroom, error_code};
 use crate::worker::loop_control::{LoopWait, run_wake_loop};
 
 const IDLE_POLL: Duration = Duration::from_secs(30);
@@ -178,10 +178,6 @@ pub async fn run(
         },
     )
     .await;
-}
-
-fn error_code(error: ConsignmentError) -> &'static str {
-    error.api_error().map_or("consignment_unavailable", |(_, code)| code)
 }
 
 #[cfg(test)]
