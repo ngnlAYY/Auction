@@ -331,3 +331,47 @@ fn verify_payload(header: &payload::PublicHeader, body: &[u8]) -> Result<(), Mai
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use auction_application::mail::MailDiagnosticError;
+
+    use super::{pack_prepared_ciphertext, unpack_prepared_ciphertext};
+
+    #[test]
+    fn prepared_ciphertext_round_trips_key_id_and_payload() {
+        let packed = pack_prepared_ciphertext("key-1", b"sealed")
+            .unwrap_or_else(|error| panic!("打包应成功: {error:?}"));
+        assert_eq!(&packed[..4], &5_u32.to_be_bytes());
+        let (key_id, ciphertext) = unpack_prepared_ciphertext(&packed)
+            .unwrap_or_else(|error| panic!("解包应成功: {error:?}"));
+        assert_eq!((key_id, ciphertext), ("key-1", &b"sealed"[..]));
+    }
+
+    #[test]
+    fn malformed_prepared_ciphertext_fails_closed() {
+        let mut bad_utf8 = 2_u32.to_be_bytes().to_vec();
+        bad_utf8.extend_from_slice(&[0xff, 0xfe, 1]);
+        let cases: [Vec<u8>; 7] = [
+            vec![],
+            vec![0, 0, 0],
+            // 声明的密钥 ID 长度超出实际数据
+            [9_u32.to_be_bytes().as_slice(), b"ab"].concat(),
+            // 空密钥 ID
+            [0_u32.to_be_bytes().as_slice(), b"x"].concat(),
+            // 缺少密文
+            [1_u32.to_be_bytes().as_slice(), b"k"].concat(),
+            bad_utf8,
+            u32::MAX.to_be_bytes().to_vec(),
+        ];
+        for case in cases {
+            assert!(
+                matches!(
+                    unpack_prepared_ciphertext(&case),
+                    Err(MailDiagnosticError::Authentication)
+                ),
+                "应失败关闭: {case:?}"
+            );
+        }
+    }
+}
