@@ -1,12 +1,9 @@
 //! 内存假实现的端口 trait 实现。
 
-use std::collections::BTreeSet;
 use std::future;
 
 use auction_domain::SettlementWorld;
-use auction_domain::consignment::deposit::{
-    EnvelopeDecision, ReleaseKind, ReservationState, format_token,
-};
+use auction_domain::consignment::deposit::{ReleaseKind, ReservationState, format_token};
 use auction_domain::consignment::{ListingState, SeasonState};
 use auction_domain::{CommandId, UserId};
 use auction_time::Duration;
@@ -14,13 +11,13 @@ use uuid::Uuid;
 
 use super::{
     FakeDepositStore, FakeObservation, LedgerReceipt, ReservationRecord, SellerRecord,
-    TerminalSlot, control::safe_items, reservation_receipt,
+    control::safe_items, reservation_receipt,
 };
 use crate::ports::consignment::deposit::{
-    AppendQuarantineObservationCommand, DepositOperation, EnvelopeDisposition, EnvelopeReceipt,
-    EnvelopeStore, ExpireReservationCommand, IssueReservationCommand, ObservationReceipt,
-    QuarantineReference, RecheckQuarantineCommand, RecheckReceipt, ReleaseQuarantineCommand,
-    ReleaseReceipt, ReservationReceipt, ReservationRetired, ReservationStore,
+    AppendQuarantineObservationCommand, DepositOperation, EnvelopeReceipt, EnvelopeStore,
+    ExpireReservationCommand, IssueReservationCommand, ObservationReceipt,
+    RecheckQuarantineCommand, RecheckReceipt, ReleaseQuarantineCommand, ReleaseReceipt,
+    ReservationReceipt, ReservationRetired, ReservationStore,
 };
 use crate::ports::consignment::{
     ConsignmentError, ConsignmentFuture, DepositBusinessRejection, ReservationInvalidation,
@@ -206,181 +203,12 @@ impl ReservationStore for FakeDepositStore {
 }
 
 impl EnvelopeStore for FakeDepositStore {
+    // 来信分类只规划命令，没有用例经过整封决定写端；其行为由存储 PG 测试覆盖。
     fn decide_envelope(
         &self,
-        command: crate::ports::consignment::DecideEnvelopeCommand,
+        _command: crate::ports::consignment::DecideEnvelopeCommand,
     ) -> ConsignmentFuture<'_, EnvelopeReceipt> {
-        let result = self.perform(
-            command.command_id,
-            DepositOperation::DecideEnvelope,
-            command.request_hash,
-            Self::replay_envelope,
-            |state| {
-                if let Some(existing) = state.terminals.get(&command.mail_key) {
-                    if existing.decision == command.decision {
-                        return Ok((
-                            LedgerReceipt::Envelope(existing.receipt.clone()),
-                            existing.receipt.clone(),
-                        ));
-                    }
-                    return Err(DepositBusinessRejection::DispositionConflict.into());
-                }
-                let decision_id = Uuid::from_u128(state.next_id);
-                state.next_id = state.next_id.saturating_add(1);
-                let receipt = match &command.decision {
-                    EnvelopeDecision::Quarantine(reason) => {
-                        let quarantine_id = Uuid::from_u128(state.next_id);
-                        state.next_id = state.next_id.saturating_add(1);
-                        state.quarantines.insert(
-                            quarantine_id,
-                            super::FakeQuarantine {
-                                quarantine_id,
-                                initial_decision_id: decision_id,
-                                mail_key: command.mail_key.clone(),
-                                version: 1,
-                                reason: *reason,
-                                active: true,
-                                observations: vec![FakeObservation {
-                                    observation_id: command.facts.observation.observation_id,
-                                    remote_observation_id: "first".to_owned(),
-                                    quarantine_version: 1,
-                                    observed_at: state.clock,
-                                    parser_version: command
-                                        .facts
-                                        .observation
-                                        .parser_version
-                                        .clone(),
-                                    digest: command.facts.observation.manifest_digest,
-                                    credits: command.facts.observation.credits,
-                                    cod: command.facts.observation.cod,
-                                    returnable: command.facts.observation.returnable,
-                                    takeable: command.facts.observation.takeable,
-                                    items: safe_items(&command.facts.observation),
-                                }],
-                                owner: None,
-                                released_at: None,
-                                release_receipt: None,
-                            },
-                        );
-                        let mut receipt = EnvelopeReceipt::new(
-                            command.command_id,
-                            EnvelopeDisposition::Quarantined,
-                            decision_id,
-                        );
-                        receipt.quarantine =
-                            Some(QuarantineReference { quarantine_id, version: 1 });
-                        receipt
-                    }
-                    EnvelopeDecision::Accept(items) => {
-                        // 与 `accept_items_in_tx` 一致：先整封复判（非空、上限、唯一键、状态、身份、
-                        // 预约代与截止、凭证引用），全部通过后才逐件推进；重复项不得二次推进版本。
-                        if items.is_empty() || items.len() > 20 {
-                            return Err(DepositBusinessRejection::EvidenceUnproven.into());
-                        }
-                        let mut ordinals = BTreeSet::new();
-                        let mut eids = BTreeSet::new();
-                        let mut listing_ids = BTreeSet::new();
-                        let mut reservation_ids = BTreeSet::new();
-                        for item in items {
-                            // 与 `c4_item_ordinal_ck` 同一上界：超界必须先按证据不足拒绝。
-                            if item.ordinal == 0
-                                || item.ordinal > 20
-                                || !ordinals.insert(item.ordinal)
-                                || !eids.insert(item.equipment.external_equipment_id().to_owned())
-                                || !listing_ids.insert(item.listing_id)
-                                || !reservation_ids.insert(item.reservation_id)
-                            {
-                                return Err(DepositBusinessRejection::EvidenceUnproven.into());
-                            }
-                            let listing = state
-                                .listings
-                                .get(&item.listing_id)
-                                .ok_or(DepositBusinessRejection::ListingNotActive)?;
-                            if listing.seller_user_id != item.seller_user_id
-                                || listing.canonical_eid != item.equipment.external_equipment_id()
-                            {
-                                return Err(DepositBusinessRejection::EvidenceUnproven.into());
-                            }
-                            if listing.state != ListingState::AwaitingDeposit {
-                                return Err(DepositBusinessRejection::ListingNotActive.into());
-                            }
-                            if listing.version != item.listing_version.value() {
-                                return Err(DepositBusinessRejection::StaleVersion.into());
-                            }
-                            let reservation = state
-                                .reservations
-                                .get(&item.reservation_id)
-                                .ok_or(DepositBusinessRejection::ListingNotActive)?;
-                            if reservation.state != ReservationState::Active
-                                || reservation.generation != item.reservation_generation
-                                || reservation.listing_id != item.listing_id
-                                || reservation.seller_user_id != item.seller_user_id
-                                || reservation.world_id != item.equipment.world_id()
-                                || reservation.canonical_eid
-                                    != item.equipment.external_equipment_id()
-                            {
-                                return Err(DepositBusinessRejection::EvidenceUnproven.into());
-                            }
-                            // 截止后首次处理不能倒签；锁后时刻等号即失效。
-                            if state.clock >= reservation.expires_at
-                                || item.credential_ref.is_none()
-                            {
-                                return Err(DepositBusinessRejection::EvidenceUnproven.into());
-                            }
-                        }
-                        let mut changes = Vec::new();
-                        for item in items {
-                            let Some(reservation) =
-                                state.reservations.get_mut(&item.reservation_id)
-                            else {
-                                return Err(ConsignmentError::Unavailable);
-                            };
-                            reservation.state = ReservationState::Consumed;
-                            state
-                                .claims
-                                .retain(|_, reservation_id| *reservation_id != item.reservation_id);
-                            let Some(listing) = state.listings.get_mut(&item.listing_id) else {
-                                return Err(ConsignmentError::Unavailable);
-                            };
-                            listing.state = ListingState::DepositAccepted;
-                            listing.version = listing.version.saturating_add(1);
-                            changes.push(crate::ports::consignment::ListingStateChange {
-                                listing_id: item.listing_id,
-                                listing_version: listing.version,
-                                state: listing.state,
-                            });
-                        }
-                        let mut receipt = EnvelopeReceipt::new(
-                            command.command_id,
-                            EnvelopeDisposition::Accepted,
-                            decision_id,
-                        );
-                        receipt.listing_changes = changes;
-                        receipt
-                    }
-                    // 退件接管走专用端口，本假实现不建模。
-                    EnvelopeDecision::AcquireReturn(_) => {
-                        return Err(DepositBusinessRejection::ActionNotAllowed.into());
-                    }
-                    EnvelopeDecision::Return(_) => EnvelopeReceipt::new(
-                        command.command_id,
-                        EnvelopeDisposition::ReturnDecided,
-                        decision_id,
-                    ),
-                    EnvelopeDecision::ArchiveEmpty => EnvelopeReceipt::new(
-                        command.command_id,
-                        EnvelopeDisposition::ArchivedEmpty,
-                        decision_id,
-                    ),
-                };
-                state.terminals.insert(
-                    command.mail_key.clone(),
-                    TerminalSlot { decision: command.decision.clone(), receipt: receipt.clone() },
-                );
-                Ok((LedgerReceipt::Envelope(receipt.clone()), receipt))
-            },
-        );
-        Box::pin(future::ready(result))
+        Box::pin(future::ready(Err(ConsignmentError::Unavailable)))
     }
 
     fn append_quarantine_observation(

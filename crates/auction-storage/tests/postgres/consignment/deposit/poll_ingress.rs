@@ -19,7 +19,7 @@ use auction_application::recovery::RecoveryWorkStore;
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::deposit::{
     EnvelopeCapabilities, EnvelopeItemKind, EnvelopeItemObservation, EnvelopeObservation,
-    LegacyReturnEvidence, LockedEnvelopeFacts, SenderIdentity,
+    EnvelopeRoute, LegacyReturnEvidence, LockedEnvelopeFacts, SenderIdentity, decide_envelope,
 };
 use auction_domain::{CommandId, EquipmentKey, SettlementWorld, UserId};
 use auction_time::{Duration, Timestamp};
@@ -307,12 +307,12 @@ fn poll_write(
     cursor_mid: &str,
 ) -> PollEnvelopeWrite {
     let now = Timestamp::now();
-    let command = DepositCommandService::prepare_decide_envelope(
-        facts(key.clone(), observation.clone(), now),
-        None,
-    )
-    .expect("纯构造决定")
-    .expect("应首次决定");
+    let facts = facts(key.clone(), observation.clone(), now);
+    let EnvelopeRoute::Consignment(decision) = decide_envelope(&facts) else {
+        panic!("应首次决定");
+    };
+    let command =
+        DepositCommandService::prepare_decide_envelope(facts, decision).expect("纯构造决定");
     let command_id = command.command_id;
     PollEnvelopeWrite {
         mail_key: key,

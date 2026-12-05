@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use auction_domain::CommandId;
 use auction_domain::UserId;
 use auction_domain::consignment::deposit::{
-    EnvelopeDecision, QuarantineReason, ReleaseKind, ReservationState, TokenText,
+    QuarantineReason, ReleaseKind, ReservationState, TokenText,
 };
 use auction_domain::consignment::{
     FrozenSeason, HeldOffMarketReason, ListingState, OriginalMailKey,
@@ -14,8 +14,8 @@ use auction_time::Timestamp;
 use uuid::Uuid;
 
 use crate::ports::consignment::{
-    AdminObservationItem, DepositOperation, EnvelopeReceipt, ObservationReceipt, ProofDisposition,
-    ProofReceipt, ReleaseReceipt, ReservationReceipt, ReservationRetired, StartReceipt,
+    AdminObservationItem, DepositOperation, ObservationReceipt, ProofDisposition, ProofReceipt,
+    ReleaseReceipt, ReservationReceipt, ReservationRetired, StartReceipt,
 };
 use crate::ports::core::RequestHash;
 
@@ -33,7 +33,6 @@ pub(crate) struct FakeCounters {
 pub(crate) enum LedgerReceipt {
     Reservation(ReservationReceipt),
     Retired(ReservationRetired),
-    Envelope(EnvelopeReceipt),
     Observation(ObservationReceipt),
     Release(ReleaseReceipt),
     Start(StartReceipt),
@@ -82,13 +81,6 @@ pub(crate) struct ReservationRecord {
     pub token: TokenText,
     pub expires_at: Timestamp,
     pub state: ReservationState,
-}
-
-/// 首次终局槽。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct TerminalSlot {
-    pub decision: EnvelopeDecision,
-    pub receipt: EnvelopeReceipt,
 }
 
 /// 隔离观察的安全投影。
@@ -151,7 +143,6 @@ pub(crate) struct FakeState {
     pub reservations: BTreeMap<Uuid, ReservationRecord>,
     pub claims: BTreeMap<(String, String), Uuid>,
     pub ledger: BTreeMap<CommandId, LedgerRecord>,
-    pub terminals: BTreeMap<OriginalMailKey, TerminalSlot>,
     pub quarantines: BTreeMap<Uuid, FakeQuarantine>,
     pub writes: BTreeMap<Uuid, WriteRecord>,
     pub next_id: u128,
@@ -180,7 +171,6 @@ impl Default for FakeState {
             reservations: BTreeMap::new(),
             claims: BTreeMap::new(),
             ledger: BTreeMap::new(),
-            terminals: BTreeMap::new(),
             quarantines: BTreeMap::new(),
             writes: BTreeMap::new(),
             next_id: 1,

@@ -5,24 +5,17 @@ use std::sync::Arc;
 use auction_domain::CommandId;
 use auction_domain::SettlementWorld;
 use auction_domain::UserId;
-use auction_domain::consignment::deposit::QuarantineReason;
-use auction_domain::consignment::deposit::{
-    EnvelopeCapabilities, EnvelopeItemKind, EnvelopeItemObservation, EnvelopeObservation,
-    LockedEnvelopeFacts, ReservationBinding, ReservationState, SenderIdentity,
-};
+use auction_domain::consignment::deposit::ReservationState;
 use auction_domain::consignment::{
-    CalendarVersion, FrozenSeason, ListingEquipmentIdentity, ListingState, ListingVersion,
-    OriginalMailKey,
+    CalendarVersion, FrozenSeason, ListingState, ListingVersion, OriginalMailKey,
 };
 use auction_time::Timestamp;
 use uuid::Uuid;
 
 use super::{DepositCommandService, StartDispositionWriteInput};
 use crate::ports::consignment::deposit::test_support::FakeDepositStore;
-use crate::ports::consignment::{
-    AdminDepositAction, AdminDepositQuery, DispositionAction, EnvelopeDisposition, WriteStart,
-};
-use crate::ports::consignment::{ConsignmentError, DepositBusinessRejection, DepositRead};
+use crate::ports::consignment::{AdminDepositAction, DispositionAction, WriteStart};
+use crate::ports::consignment::{ConsignmentError, DepositBusinessRejection};
 use crate::ports::test_support::block_on;
 
 const SELLER: u128 = 7;
@@ -114,93 +107,6 @@ fn same_id_replays_the_first_receipt_and_conflicts_on_another_request() {
     let first = issue(1).expect("首次签发");
     assert_eq!(issue(1), Ok(first));
     assert_eq!(issue(2), Err(ConsignmentError::CommandIdConflict));
-}
-
-#[test]
-fn unproven_take_capability_quarantines_without_consuming() {
-    let cases: [(u128, Option<bool>, bool); 3] =
-        [(0, Some(true), false), (1, Some(false), true), (2, None, true)];
-    for (index, takeable, take_ready) in cases {
-        let (fake, service) = setup();
-        let listing_id = Uuid::from_u128(LISTING);
-        seed_awaiting(&fake, listing_id);
-        let expires_at = Timestamp::UNIX_EPOCH + auction_time::Duration::hours(1);
-        let (reservation_id, _) =
-            fake.seed_reservation(SettlementWorld::Main, listing_id, seller(), "42", expires_at);
-        let facts = LockedEnvelopeFacts {
-            mail_key: Some(
-                OriginalMailKey::new("42", SettlementWorld::Main, &format!("{}", 700 + index))
-                    .expect("测试原信键"),
-            ),
-            observation: EnvelopeObservation {
-                observation_id: Uuid::from_u128(90 + index),
-                session_binding_digest: [1; 32],
-                manifest_digest: [2; 32],
-                parser_version: "p1".to_owned(),
-                subject_is_consign: true,
-                sender_identity: SenderIdentity::Verified,
-                list_detail_consistent: true,
-                asset_count: Some(1),
-                duplicate_raw_eid: false,
-                canonical_alias_ambiguous: false,
-                unknown_attachment: false,
-                credits: Some(0),
-                cod: Some(0),
-                returnable: true,
-                takeable,
-                system_rts: false,
-                legacy_auction_owner: None,
-                items: vec![EnvelopeItemObservation {
-                    ordinal: 1,
-                    kind: EnvelopeItemKind::Equipment,
-                    display_name: Some("Fake Gear".to_owned()),
-                    raw_eid: Some("42".to_owned()),
-                    canonical_eid: Some("42".to_owned()),
-                    amount: None,
-                    world: Some(SettlementWorld::Main),
-                    seller_user_id: Some(seller()),
-                    tradeable: true,
-                    history_ok: true,
-                    protected_ref: Some(Uuid::from_u128(900 + index)),
-                }],
-            },
-            reservations: vec![ReservationBinding {
-                reservation_id,
-                generation: 7,
-                listing_id,
-                listing_version: version(1),
-                seller_user_id: seller(),
-                equipment: ListingEquipmentIdentity::new("main", "42").expect("测试装备"),
-                expires_at,
-                state: ReservationState::Active,
-            }],
-            envelope_seller_user_id: Some(seller()),
-            capabilities: EnvelopeCapabilities { safe_original_return: true, take_ready },
-            read_failure: false,
-            already_decided: false,
-            now: Timestamp::UNIX_EPOCH,
-        };
-        let receipt = block_on(service.decide_envelope(facts)).expect("决定").expect("应持久隔离");
-        assert_eq!(receipt.disposition.as_str(), EnvelopeDisposition::Quarantined.as_str());
-        let quarantine_id = receipt.quarantine.expect("隔离引用").quarantine_id;
-        let detail =
-            block_on(fake.quarantine(AdminDepositQuery { quarantine_id, cursor: None, limit: 10 }))
-                .expect("隔离详情")
-                .expect("存在");
-        assert_eq!(detail.reason, QuarantineReason::TakeUnproven);
-        let snapshot = fake.snapshot();
-        assert_eq!(
-            snapshot.reservations.get(&reservation_id).expect("预约").state,
-            ReservationState::Active
-        );
-        assert_eq!(
-            snapshot.listings.get(&listing_id).expect("挂单").state,
-            ListingState::AwaitingDeposit
-        );
-        assert_eq!(snapshot.terminals.len(), 1);
-        assert_eq!(fake.counters().permits_issued, 0);
-        assert_eq!(fake.counters().posts_recorded, 0);
-    }
 }
 
 #[test]

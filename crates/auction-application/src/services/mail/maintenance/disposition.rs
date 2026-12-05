@@ -1508,7 +1508,6 @@ mod tests {
         assert_eq!(snapshot.quarantines.get(&quarantine_id).expect("隔离").observations.len(), 2);
         assert_eq!(snapshot.ledger.len(), 1);
         assert!(snapshot.writes.is_empty());
-        assert!(snapshot.terminals.is_empty());
         assert_eq!(fake.counters().permits_issued, 0);
         assert_eq!(fake.counters().posts_recorded, 0);
         assert_eq!(work.counts(), (1, 0, 0));
@@ -1634,7 +1633,6 @@ mod tests {
         assert_eq!(snapshot.settlement_owners, 1);
         assert_eq!(snapshot.recovery_owners, 0);
         assert!(snapshot.writes.is_empty());
-        assert!(snapshot.terminals.is_empty());
         assert_eq!(fake.counters().permits_issued, 0);
         assert_eq!(fake.counters().posts_recorded, 0);
         assert_eq!(work.counts(), (1, 0, 0));

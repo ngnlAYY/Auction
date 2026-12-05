@@ -12,8 +12,7 @@ mod processor;
 mod receipt;
 
 pub use consignment::{
-    ConsignmentMailInput, ConsignmentMailOutcome, ConsignmentMailPlan, ConsignmentMailService,
-    ConsignmentNotApplicable,
+    ConsignmentMailInput, ConsignmentMailPlan, ConsignmentMailService, ConsignmentNotApplicable,
 };
 pub use consignment_ingress::{
     ConsignmentIngressOutcome, ConsignmentIngressRequest, ConsignmentIngressService,

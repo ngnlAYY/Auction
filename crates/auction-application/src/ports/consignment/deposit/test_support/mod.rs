@@ -15,11 +15,9 @@ use std::sync::{Mutex, MutexGuard};
 use auction_domain::CommandId;
 use auction_domain::SettlementWorld;
 use auction_domain::UserId;
-use auction_domain::consignment::deposit::{
-    QuarantineReason, ReservationState, TokenText, format_token,
-};
+use auction_domain::consignment::deposit::QuarantineReason;
 use auction_domain::consignment::{
-    ListingState, ListingVersion, OriginalMailKey, SeasonState, season_state, settlement_world_code,
+    ListingState, ListingVersion, OriginalMailKey, SeasonState, season_state,
 };
 use auction_time::{Duration, Timestamp};
 use uuid::Uuid;
@@ -33,7 +31,7 @@ use crate::ports::core::RequestHash;
 
 pub(crate) use records::{
     FakeCounters, FakeObservation, FakeQuarantine, FakeState, LedgerReceipt, LedgerRecord,
-    ListingRecord, ReservationRecord, SellerRecord, TerminalSlot, WriteRecord,
+    ListingRecord, ReservationRecord, SellerRecord, WriteRecord,
 };
 
 /// 单一内存假实现；同时实现全部端口 trait。
@@ -133,63 +131,6 @@ impl FakeDepositStore {
             ("main".to_owned(), eid.to_owned()),
             Uuid::from_u128(listing_id.as_u128().saturating_add(1)),
         );
-    }
-
-    /// 种一条指定世界的有效预约并返回令牌；接受时必须与装备世界一致。
-    pub(crate) fn seed_reservation(
-        &self,
-        world: SettlementWorld,
-        listing_id: Uuid,
-        seller: UserId,
-        eid: &str,
-        expires_at: Timestamp,
-    ) -> (Uuid, TokenText) {
-        let mut state = self.lock();
-        let reservation_id = self.next_id(&mut state);
-        // 与真实签发同序：代次取该挂单现有最大值 +1，并立即退役仍在活动的旧预约。
-        // 固定代次会让同一挂单的两次种入产生 `generation` 并列，`max_by_key` 的取值随
-        // HashMap 迭代顺序变化，测试会读到不确定的令牌；未退役的旧预约还会让
-        // `active_reservation` 返回已被取代的令牌。
-        let generation = state
-            .reservations
-            .values()
-            .filter(|reservation| reservation.listing_id == listing_id)
-            .map(|reservation| reservation.generation)
-            .max()
-            // 首次种入沿用夹具固定的代次 7：邮件归一等测试的预约绑定按 7 构造；同一挂单
-            // 再次种入才取现有最大值 +1。
-            .unwrap_or(6)
-            .saturating_add(1);
-        let mut superseded = Vec::new();
-        for reservation in state.reservations.values_mut() {
-            if reservation.listing_id == listing_id && reservation.state == ReservationState::Active
-            {
-                reservation.state = ReservationState::Retired;
-                superseded.push(reservation.reservation_id);
-            }
-        }
-        state.claims.retain(|_, reservation_id| !superseded.contains(reservation_id));
-        // 令牌按预约身份派生：不同预约（含跨挂单）不共享同一码，避免替身掩盖串号。
-        let mut entropy = [0u8; 32];
-        entropy[..16].copy_from_slice(reservation_id.as_bytes());
-        entropy[16..24].copy_from_slice(&generation.to_be_bytes());
-        let token = format_token(entropy);
-        state.reservations.insert(
-            reservation_id,
-            ReservationRecord {
-                reservation_id,
-                generation,
-                listing_id,
-                seller_user_id: seller,
-                canonical_eid: eid.to_owned(),
-                world_id: settlement_world_code(world),
-                token: token.clone(),
-                expires_at,
-                state: ReservationState::Active,
-            },
-        );
-        state.claims.insert(("main".to_owned(), eid.to_owned()), reservation_id);
-        (reservation_id, token)
     }
 
     /// 种一个活动隔离并返回 ID。

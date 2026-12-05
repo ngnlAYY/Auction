@@ -5,8 +5,7 @@ use std::sync::Arc;
 use auction_domain::CommandId;
 use auction_domain::UserId;
 use auction_domain::consignment::deposit::{
-    EnvelopeObservation, EnvelopeRoute, LockedEnvelopeFacts, ReleaseKind, TrustedConsignmentRts,
-    decide_envelope_with_origin,
+    EnvelopeDecision, EnvelopeObservation, LockedEnvelopeFacts, ReleaseKind,
 };
 use auction_domain::consignment::{FrozenSeason, ListingVersion};
 use auction_time::Timestamp;
@@ -137,34 +136,14 @@ impl DepositCommandService {
         self.reservations.expire_reservation(command).await
     }
 
-    /// 首次整封决定。`Pending` 与旧拍卖 owner 不写寄售终局，调用方继续原路径。
-    pub async fn decide_envelope(
-        &self,
-        facts: LockedEnvelopeFacts,
-    ) -> Result<Option<crate::ports::consignment::EnvelopeReceipt>, ConsignmentError> {
-        let Some(command) = Self::prepare_decide_envelope(facts, None)? else {
-            return Ok(None);
-        };
-        let receipt = self.envelopes.decide_envelope(command).await?;
-        if receipt.validate_shape().is_err() {
-            return Err(ConsignmentError::OutcomeUnknown);
-        }
-        Ok(Some(receipt))
-    }
-
     /// 纯构造首次整封决定命令；规范编码与系统 UUIDv5 只在这里产生。
     ///
-    /// 旧拍卖 owner、临时读取失败与已有决定不生成命令，调用方按原路径或恢复处理。`origin` 是预读按
-    /// RTS 线索定位的寄售原轮，只用于把“疑似系统 RTS”改交退件接管；写端锁内复判来源（不变量 6）。
+    /// `decision` 是调用方对同一 `facts` 经领域整封决定得到的寄售决定（旧拍卖 owner、pending
+    /// 不构造命令）；写端在锁内按同一事实复判，命令决定与复判不符即失败关闭（不变量 6）。
     pub fn prepare_decide_envelope(
         facts: LockedEnvelopeFacts,
-        origin: Option<TrustedConsignmentRts>,
-    ) -> Result<Option<DecideEnvelopeCommand>, ConsignmentError> {
-        let route = decide_envelope_with_origin(&facts, origin);
-        let decision = match route {
-            EnvelopeRoute::LegacyAuction(_) | EnvelopeRoute::Pending(_) => return Ok(None),
-            EnvelopeRoute::Consignment(decision) => decision,
-        };
+        decision: EnvelopeDecision,
+    ) -> Result<DecideEnvelopeCommand, ConsignmentError> {
         let Some(mail_key) = facts.mail_key.clone() else {
             return Err(ConsignmentError::InvalidDepositRequest);
         };
@@ -178,19 +157,7 @@ impl DepositCommandService {
             decision,
         };
         command.request_hash = canonical_decide_envelope(&command).request_hash();
-        Ok(Some(command))
-    }
-
-    /// 提交一个已构造的整封决定命令；仅供 `plan` 之后需要恢复原动作的调用方使用。
-    pub async fn commit_decide_envelope(
-        &self,
-        command: DecideEnvelopeCommand,
-    ) -> Result<crate::ports::consignment::EnvelopeReceipt, ConsignmentError> {
-        let receipt = self.envelopes.decide_envelope(command).await?;
-        if receipt.validate_shape().is_err() {
-            return Err(ConsignmentError::OutcomeUnknown);
-        }
-        Ok(receipt)
+        Ok(command)
     }
 
     /// 追加一次隔离观察；同一远端观察重放不增版本。
