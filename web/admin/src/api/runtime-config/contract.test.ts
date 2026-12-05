@@ -43,6 +43,25 @@ const INVALID_RESPONSE = {
   error: { status: null, code: "invalid_response" },
 } as const;
 
+/** 全量 taxonomy 只留 config-validate 一份样本；“只请求 taxonomy”的两份响应由不带扩展的样本加上该子树得到。 */
+const TAXONOMY_ONLY: Readonly<Record<string, string>> = {
+  "runtime-config-taxonomy": "runtime-config-unextended",
+  "config-validate-taxonomy": "config-validate-default",
+};
+
+function projectionText(name: string): string {
+  const base = TAXONOMY_ONLY[name];
+  if (base === undefined) {
+    return adminFixtureText(name);
+  }
+  const projection = parseJsonObject(adminFixtureText(base), base);
+  jsonObjectAt(projection, "/data").equipment_taxonomy = valueAt(
+    parseJsonObject(adminFixtureText("config-validate"), "config-validate"),
+    "/data/equipment_taxonomy",
+  );
+  return JSON.stringify(projection);
+}
+
 const requests = createAdminRequestHarness();
 afterEach(() => {
   requests.cleanup();
@@ -105,7 +124,7 @@ test("运行配置读取投影要求编辑器同时请求两个扩展字段", as
     ["runtime-config-taxonomy", true, false],
     ["runtime-config-collection-threshold", false, true],
   ] as const) {
-    const projection = parseJsonObject(adminFixtureText(name), name);
+    const projection = parseJsonObject(projectionText(name), name);
     expectDecodedProjection(projection, name, taxonomy, threshold);
     // 同一份响应先通过扩展 DTO 解码，再由编辑器校验拒绝。
     jsonObjectAt(projection, "/data").worker_restart_state = workerRestartState();
@@ -128,7 +147,7 @@ test("运行配置预校验契约样本", async () => {
     ["config-validate-collection-threshold", false, true],
     ["config-validate", true, true],
   ] as const) {
-    const body = adminFixtureText(name);
+    const body = projectionText(name);
     const projection = parseJsonObject(body, name);
     const decoded = expectDecodedProjection(projection, name, taxonomy, threshold);
     const result = await validateWithBody(body);

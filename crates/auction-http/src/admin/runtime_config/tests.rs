@@ -20,6 +20,7 @@ use super::{
     RuntimeProjection, get, map_error, map_snapshot, runtime_projection, update, validate,
 };
 use crate::admin::auctions::command_test_support::{VALID_UUID, headers, state_with_runtime};
+use crate::server::contract_fixtures::{assert_http, response_json, wire_fixture};
 
 /// 直接调用 handler 的单测绕过了路由层；生产路由原先由 `strict_json` 提供的 JSON 媒体类型在这里补齐。
 fn json_headers() -> axum::http::HeaderMap {
@@ -332,15 +333,25 @@ async fn runtime_config_get_matches_browser_fixtures() {
     }
 }
 
+/// 全量 taxonomy 只留 `admin/config-validate` 一份样本；“只请求 taxonomy”的响应等于
+/// 不带扩展的样本加上该子树。
+fn with_taxonomy(name: &str) -> Value {
+    let mut expected = wire_fixture(name);
+    expected["data"]["equipment_taxonomy"] =
+        wire_fixture("admin/config-validate")["data"]["equipment_taxonomy"].clone();
+    expected
+}
+
 #[tokio::test]
 async fn runtime_config_read_contract_fixtures() {
-    use crate::server::contract_fixtures::assert_wire;
-
-    for (name, path) in [
-        ("admin/runtime-config-unextended", "/api/v1/admin/config"),
-        ("admin/runtime-config-taxonomy", "/api/v1/admin/config?include_equipment_taxonomy=true"),
+    for (expected, path) in [
+        (wire_fixture("admin/runtime-config-unextended"), "/api/v1/admin/config"),
         (
-            "admin/runtime-config-collection-threshold",
+            with_taxonomy("admin/runtime-config-unextended"),
+            "/api/v1/admin/config?include_equipment_taxonomy=true",
+        ),
+        (
+            wire_fixture("admin/runtime-config-collection-threshold"),
             "/api/v1/admin/config?include=fulfillment_collection_overdue_age_seconds",
         ),
     ] {
@@ -350,8 +361,8 @@ async fn runtime_config_read_contract_fixtures() {
         })));
         let response = get(state, headers(), path.parse().unwrap()).await;
         let (status, actual) = json_response(response).await;
-        assert_eq!(status, StatusCode::OK, "{name}");
-        assert_wire(name, actual);
+        assert_eq!(status, StatusCode::OK, "{path}");
+        assert_eq!(actual, expected, "{path}");
     }
 }
 
@@ -462,22 +473,20 @@ async fn worker_restart_state_is_an_opt_in_no_store_get_projection() {
 
 #[tokio::test]
 async fn runtime_config_validate_contract_fixtures() {
-    use crate::server::contract_fixtures::assert_http;
-
     let address = ConnectInfo("127.0.0.1:1234".parse().unwrap());
     let state = state_with_runtime(Some(Arc::new(RuntimeWithWorkerError {
         current: AdminRuntimeDocument::default(),
         worker_error: WORKER_FILE_HINT,
     })));
-    for (name, query) in [
-        ("admin/config-validate-default", ""),
-        ("admin/config-validate-taxonomy", "?include_equipment_taxonomy=true"),
+    for (expected, query) in [
+        (wire_fixture("admin/config-validate-default"), ""),
+        (with_taxonomy("admin/config-validate-default"), "?include_equipment_taxonomy=true"),
         (
-            "admin/config-validate-collection-threshold",
+            wire_fixture("admin/config-validate-collection-threshold"),
             "?include=fulfillment_collection_overdue_age_seconds",
         ),
         (
-            "admin/config-validate",
+            wire_fixture("admin/config-validate"),
             "?include_equipment_taxonomy=true&include=fulfillment_collection_overdue_age_seconds",
         ),
     ] {
@@ -489,7 +498,7 @@ async fn runtime_config_validate_contract_fixtures() {
             Body::from(r#"{"document":{"allow_manual_early_open":true}}"#),
         )
         .await;
-        assert_http(name, StatusCode::OK, response).await;
+        assert_eq!(response_json(StatusCode::OK, response).await, expected, "{query}");
     }
     let response = validate(
         state, address, json_headers(),
