@@ -6,16 +6,14 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use auction_application::admin::{AdminCredentialRuntimeOwnership, AdminCredentialRuntimeWriter};
 use auction_application::consignment::PostPermit;
-use auction_application::core::{ApplicationError, ApplicationFuture};
+use auction_application::core::ApplicationFuture;
 use auction_application::forum::{ForumTargetProfileEvidence, ForumTargetProfileReader};
 use auction_application::mail::MailDisplaySnapshot;
 use auction_application::mail::QuarantineMailLocator;
-use auction_application::mail::{MailPollClaim, MailPollReadJournal, MailPollReadSummary};
 use auction_application::settlement::{InternalEvidenceFuture, MailRuntimeBinding};
 use auction_domain::SettlementWorld;
 use auction_domain::consignment::EnvelopeItemKind;
@@ -191,67 +189,6 @@ async fn listed_server() -> MailDouble {
 
 const LISTED_MIDS: [&str; 7] =
     ["900001", "900002", "900004", "900005", "900006", "900010", "900011"];
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum JournalEvent {
-    Pending { requests_before: usize },
-    Stage { requests_before_get: usize },
-}
-
-struct RecordingJournal {
-    server: Arc<MailDouble>,
-    stage_fails: bool,
-    pending: Vec<MailPollReadSummary>,
-    events: Mutex<Vec<JournalEvent>>,
-}
-
-impl MailPollReadJournal for RecordingJournal {
-    fn pending_reads(
-        &self,
-        _claim: MailPollClaim,
-        _world_id: String,
-        _limit: u16,
-    ) -> ApplicationFuture<'_, Vec<MailPollReadSummary>> {
-        let requests_before = self.server.requests().len();
-        self.events.lock().expect("journal events").push(JournalEvent::Pending { requests_before });
-        let pending = self.pending.clone();
-        Box::pin(async move { Ok(pending) })
-    }
-
-    fn stage_reads(
-        &self,
-        _claim: MailPollClaim,
-        _world_id: String,
-        _summaries: Vec<MailPollReadSummary>,
-    ) -> ApplicationFuture<'_, ()> {
-        let requests_before_get = self.server.requests().len();
-        self.events
-            .lock()
-            .expect("journal events")
-            .push(JournalEvent::Stage { requests_before_get });
-        let stage_fails = self.stage_fails;
-        Box::pin(async move {
-            if stage_fails {
-                Err(ApplicationError::CapabilityUnavailable("fixture journal"))
-            } else {
-                Ok(())
-            }
-        })
-    }
-}
-
-fn poll_claim() -> MailPollClaim {
-    MailPollClaim {
-        mailbox_key: "fixture-mailbox".to_owned(),
-        worker_id: "fixture-worker".to_owned(),
-        claim_token: Uuid::new_v4(),
-        cursor_value: None,
-        state_version: 1,
-        paused: false,
-        attempt_count: 1,
-        lease_until: Timestamp::now() + auction_time::Duration::seconds(60),
-    }
-}
 
 struct NeverStores;
 
@@ -614,102 +551,6 @@ async fn allowlist_and_transient_failures_stay_pending() {
             "{fault:?}: {outcome:?}"
         );
     }
-}
-
-#[tokio::test]
-async fn consignment_read_stages_pending_before_detail_get() {
-    let server = Arc::new(MailDouble::start().await.expect("loopback"));
-    let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
-    let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
-    let journal = RecordingJournal {
-        server: Arc::clone(&server),
-        stage_fails: false,
-        pending: Vec::new(),
-        events: Mutex::new(Vec::new()),
-    };
-    let outcome = gateway
-        .read_consignment_envelope(
-            &row,
-            Instant::now() + Duration::from_secs(3),
-            &journal,
-            &poll_claim(),
-        )
-        .await;
-    assert!(matches!(outcome, ConsignmentReadOutcome::Observed(_)));
-    let events = journal.events.lock().expect("journal events");
-    assert!(
-        events.iter().any(|event| matches!(event, JournalEvent::Pending { requests_before: 0 }))
-    );
-    assert!(
-        events.iter().any(|event| matches!(event, JournalEvent::Stage { requests_before_get: 0 }))
-    );
-    assert!(server.requests().iter().any(|request| request.contains("mid=900001")));
-}
-
-#[tokio::test]
-async fn consignment_read_registration_failure_has_zero_gets() {
-    let server = Arc::new(MailDouble::start().await.expect("loopback"));
-    let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
-    let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
-    let journal = RecordingJournal {
-        server: Arc::clone(&server),
-        stage_fails: true,
-        pending: Vec::new(),
-        events: Mutex::new(Vec::new()),
-    };
-    let outcome = gateway
-        .read_consignment_envelope(
-            &row,
-            Instant::now() + Duration::from_secs(3),
-            &journal,
-            &poll_claim(),
-        )
-        .await;
-    assert!(matches!(
-        outcome,
-        ConsignmentReadOutcome::Pending(ConsignmentReadPending::TransientReadUnavailable)
-    ));
-    assert!(server.requests().is_empty());
-}
-
-#[tokio::test]
-async fn consignment_read_keeps_earlier_pending_mid_before_any_get() {
-    let server = Arc::new(MailDouble::start().await.expect("loopback"));
-    let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
-    let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
-    let journal = RecordingJournal {
-        server: Arc::clone(&server),
-        stage_fails: false,
-        pending: vec![MailPollReadSummary {
-            external_mail_id: "899999".to_owned(),
-            world_id: MoogleMailWorld::Main.as_str().to_owned(),
-            sender: "FixtureSeller".to_owned(),
-            subject: "consign".to_owned(),
-            received_at: Timestamp::now(),
-            list_world_marker: None,
-            received_minute_raw: None,
-        }],
-        events: Mutex::new(Vec::new()),
-    };
-    let outcome = gateway
-        .read_consignment_envelope(
-            &row,
-            Instant::now() + Duration::from_secs(3),
-            &journal,
-            &poll_claim(),
-        )
-        .await;
-    assert!(
-        matches!(
-            outcome,
-            ConsignmentReadOutcome::Pending(ConsignmentReadPending::TransientReadUnavailable)
-        ),
-        "实际结果 {outcome:?}"
-    );
-    assert!(server.requests().is_empty());
 }
 
 #[tokio::test]

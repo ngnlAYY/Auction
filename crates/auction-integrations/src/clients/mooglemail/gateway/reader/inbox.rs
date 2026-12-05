@@ -493,7 +493,7 @@ impl MoogleMailGateway {
 pub(crate) enum ConsignmentReadClassification {
     /// 保留原 pending 定位，稍后重读。
     Pending(super::consignment::ConsignmentReadPending),
-    /// 认证已成立但清单不明；交给上层形成可隔离观察。
+    /// 清单或身份不明的读取失败；现有调用方都保留 pending 重读，不形成观察。
     ObservedUnclear,
 }
 

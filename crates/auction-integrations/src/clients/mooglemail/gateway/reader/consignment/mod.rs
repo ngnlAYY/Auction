@@ -1,4 +1,5 @@
-//! 在原认证会话内读取寄售来信：绑定 Bot UID、完整玩家名、世界与凭据代际，产出可隔离观察。
+//! 寄售来信读取的结果闭集与绑定认证会话的观察（Bot UID、完整玩家名、世界与凭据代际），
+//! 以及同一会话内的处置写前准备。
 //!
 //! 读失败只有闭集分类；临时限流、战斗、allowlist 与无法建立 UID 保留 pending，
 //! 认证成功但清单不明则返回带未判标记的观察，绝不变成普通空信。
@@ -7,8 +8,6 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Instant;
 
-use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
-use auction_application::mail::{MailPollClaim, MailPollReadJournal, MailPollReadSummary};
 use auction_application::settlement::{InternalEvidenceError, MailAccountEvidenceBinding};
 use auction_domain::consignment::{LegacyAuctionOwner, SenderIdentity};
 use auction_time::Timestamp;
@@ -23,11 +22,9 @@ use crate::clients::mooglemail::gateway::MoogleMailGateway;
 use crate::clients::mooglemail::parser::{
     ConsignmentDetailObservation, ConsignmentListRow, FrozenMailManifest, MoogleMailActionState,
 };
-use crate::clients::mooglemail::protocol::valid_opaque_id;
 use crate::clients::mooglemail::transport::{
     DispositionAction, DispositionRequest, NotSentReason, manifest_matches,
 };
-use crate::safe_diagnostics;
 
 mod prepared;
 
@@ -170,129 +167,6 @@ impl BoundConsignmentObservation {
 }
 
 impl MoogleMailGateway {
-    /// 读取一封寄售来信的详情；列表行提供原始分钟与列表投影。
-    ///
-    /// 详情 GET 会改变远端已读状态，所以必须先在同一 `claim` 上登记待读窗口；
-    /// 无法登记或已有更早的其他待读邮件时零 GET，保留 pending 等待重读。
-    /// 不变量 4、5：本地未记录待读定位不得先改变远端状态。
-    pub async fn read_consignment_envelope(
-        &self,
-        row: &ConsignmentListRow,
-        deadline: Instant,
-        journal: &dyn MailPollReadJournal,
-        claim: &MailPollClaim,
-    ) -> ConsignmentReadOutcome {
-        if !valid_opaque_id(&row.external_mail_id)
-            || deadline <= Instant::now()
-            || !claim.validate()
-        {
-            return ConsignmentReadOutcome::Pending(
-                ConsignmentReadPending::TransientReadUnavailable,
-            );
-        }
-        let world = row.world;
-        // 只按持久待读前缀的顺序读取；若更早的待读不属于当前行，不能跳过它先读详情。
-        match journal.pending_reads(claim.clone(), world.as_str().to_owned(), 1).await {
-            Ok(pending)
-                if pending
-                    .first()
-                    .is_some_and(|first| first.external_mail_id != row.external_mail_id) =>
-            {
-                return ConsignmentReadOutcome::Pending(
-                    ConsignmentReadPending::TransientReadUnavailable,
-                );
-            }
-            Ok(_) => {}
-            Err(diagnostic_cause) => {
-                safe_diagnostics::warn(
-                    "mooglemail_read",
-                    "pending_consignment_reads",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(world.as_str()),
-                        ..Default::default()
-                    },
-                );
-                return ConsignmentReadOutcome::Pending(
-                    ConsignmentReadPending::TransientReadUnavailable,
-                );
-            }
-        }
-        let summary = MailPollReadSummary {
-            external_mail_id: row.external_mail_id.clone(),
-            world_id: world.as_str().to_owned(),
-            sender: row.sender.clone(),
-            subject: row.subject.clone(),
-            received_at: row.received_at,
-            list_world_marker: row.world_marker.map(|marker| marker.as_str().to_owned()),
-            received_minute_raw: Some(row.received_minute_raw.clone()),
-        };
-        if let Err(diagnostic_cause) =
-            journal.stage_reads(claim.clone(), world.as_str().to_owned(), vec![summary]).await
-        {
-            safe_diagnostics::warn(
-                "mooglemail_read",
-                "stage_consignment_read",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
-            );
-            return ConsignmentReadOutcome::Pending(
-                ConsignmentReadPending::TransientReadUnavailable,
-            );
-        }
-        let session =
-            match self.credentials.begin_exclusive(world, MoogleMailOperation::Detail).await {
-                Ok(session) => session,
-                Err(error) => return pending_from_error(error),
-            };
-        let binding = match self.read_identity_in_session(&session, world, deadline).await {
-            Ok(binding) => binding,
-            Err(InternalEvidenceError::Unavailable | InternalEvidenceError::Expired)
-            | Err(InternalEvidenceError::Revoked) => {
-                return ConsignmentReadOutcome::Pending(
-                    ConsignmentReadPending::TransientReadUnavailable,
-                );
-            }
-            Err(
-                InternalEvidenceError::Unsupported
-                | InternalEvidenceError::Unproven
-                | InternalEvidenceError::InvalidRequest,
-            ) => {
-                return ConsignmentReadOutcome::Pending(
-                    ConsignmentReadPending::AuthenticatedUidUnavailable,
-                );
-            }
-        };
-        let target = match self.client.detail(world, &row.external_mail_id) {
-            Ok(target) => target,
-            Err(error) => return pending_from_error(error),
-        };
-        let document = match self.client.get(&target, session.cookie()).await {
-            Ok(document) => document,
-            Err(error) => {
-                return match classify_consignment_read_error(error) {
-                    ConsignmentReadClassification::Pending(reason) => {
-                        ConsignmentReadOutcome::Pending(reason)
-                    }
-                    ConsignmentReadClassification::ObservedUnclear => {
-                        observed(binding, ConsignmentDetailObservation::unavailable(world, row))
-                    }
-                };
-            }
-        };
-        let observation =
-            crate::clients::mooglemail::parser::parse_consignment_detail(&document, world, row);
-        if !observation.sender.is_empty() && !self.allowed_sender(&observation.sender) {
-            return ConsignmentReadOutcome::Pending(ConsignmentReadPending::AllowlistDenied);
-        }
-        if session.check_internal_current(deadline).await.is_err() {
-            return ConsignmentReadOutcome::Pending(
-                ConsignmentReadPending::TransientReadUnavailable,
-            );
-        }
-        observed(binding, observation)
-    }
-
     /// 为一次已授权的寄售处置准备同一认证会话与写前清单。
     ///
     /// 不变量 4、5：本方法不发出 POST；调用方取得许可后只能把本值交给
@@ -445,20 +319,6 @@ fn map_disposition_read_error(error: crate::clients::mooglemail::MoogleMailError
 
 fn action_unavailable(_: crate::clients::mooglemail::MoogleMailError) -> NotSentReason {
     NotSentReason::ActionUnavailable
-}
-
-fn observed(
-    binding: MailAccountEvidenceBinding,
-    observation: ConsignmentDetailObservation,
-) -> ConsignmentReadOutcome {
-    let observed_at = Timestamp::now();
-    let remote_observation_id = remote_observation_id(&binding, &observation);
-    ConsignmentReadOutcome::Observed(Box::new(BoundConsignmentObservation {
-        observation,
-        binding,
-        remote_observation_id,
-        observed_at,
-    }))
 }
 
 pub(super) fn pending_from_error(

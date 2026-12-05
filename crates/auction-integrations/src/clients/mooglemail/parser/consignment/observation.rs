@@ -12,18 +12,10 @@ use auction_domain::consignment::{
 use sha2::{Digest, Sha256};
 
 use super::ConsignmentDetailObservation;
-use super::ConsignmentListRow;
 use super::FrozenMailAttachment;
 use super::FrozenMailManifest;
-use super::parse::unavailable_observation;
-use crate::clients::mooglemail::MoogleMailWorld;
 
 impl ConsignmentDetailObservation {
-    /// 已认证但清单无法读取时的受控观察；保留原定位并明确标记未知。
-    pub fn unavailable(world: MoogleMailWorld, row: &ConsignmentListRow) -> Self {
-        unavailable_observation(world, row)
-    }
-
     /// 页面主题是否走寄售协议；旧拍卖主题不改变。
     pub fn subject_is_consign(&self) -> bool {
         is_consign_subject(&self.subject)
