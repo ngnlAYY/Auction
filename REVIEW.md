@@ -44,7 +44,6 @@ Important 只用于会让生产行为出错、泄露秘密或阻断回滚的问�
   - i18n 键集合与占位变量、Markdown 相对链接、配置示例的“可选/必填”注释。
   - 已发布迁移不可变、迁移兼容登记格式、公开仓库脱敏。
   - systemd 模板、SQL 时钟、审计写入分类。
-  - Web 输入依赖闭包（`web-build-inputs`）与 Web 回调属性（`web-callback-props`）。
   - 各门禁的口径见 `ci/checks/README.md`。
 - **锁文件**：`Cargo.lock`、`mise.lock`、`web/bun.lock`。
 - **测试夹具**：`*/tests/fixtures/`、`crates/auction-http/tests/assets-fixture/`、`ci/fixtures/`、`crates/auction-test-support/src/hvdata/fixtures/` 是脱敏语料与契约样本，不审格式。只有当夹具被改来掩盖行为变化时才报（例如为了让过严的前端校验通过而改契约夹具）。

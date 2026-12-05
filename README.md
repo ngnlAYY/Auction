@@ -50,7 +50,7 @@ HentaiVerse 装备拍卖服务：后端与默认前端用 Rust 实现，玩家�
 mise install                 # 按 mise.toml 与 mise.lock 安装全部工具（首次会从源码编译 dx，较慢）
 mise tasks                   # 列出全部命令入口
 mise run web-prepare         # 安装 web/ 的 bun 依赖（verify 与 Solid 构建前执行）
-mise run verify              # 默认静态验证：策略门禁、fmt、check、dependency-versions、lint/clippy、wasm、rustdoc、web（不运行测试）
+mise run verify              # 默认静态验证：策略门禁、fmt、check、dependency-versions、lint/clippy、rustdoc、web（不运行测试）
 mise run test                # 行为变更：默认 feature 下的纯逻辑、单元与本地替身测试
 mise run test-db             # 显式 PG18 集成测试（隔离数据库与角色，不并入 verify）
 mise run web-test            # web/ 的行为测试

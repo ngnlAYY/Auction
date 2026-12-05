@@ -21,7 +21,7 @@ bash ci/checks/check.sh hot-fields
 bash ci/checks/hot-fields-test.sh
 ```
 
-应用层 `crates/auction-application/src/ports/admin/runtime_config/hot.rs` 的 `WORKER_HOT_FIELD_PATHS` 是热字段闭集。Rust Admin 的 `crates/auction-web-admin/src/surface/config/hot_fields.rs` 与 Solid Admin 的 `web/admin/src/surface/config/hot-fields.ts` 各自复制一份，检查先去掉注释，再逐个读取数组元素。三张表必须逐项同序，首个差异报告文件和项序号，展开项及其他无法核对的表达式报告文件、行号和列号。独立自测覆盖带注释的正例、TypeScript 增删、换序、改名、注释掉一项、展开项与非字面量，以及 Rust 镜像和应用层的漂移。
+应用层 `crates/auction-application/src/ports/admin/runtime_config/hot.rs` 的 `WORKER_HOT_FIELD_PATHS` 是热字段闭集。Admin 的 `web/admin/src/surface/config/hot-fields.ts` 复制一份，检查先去掉注释，再逐个读取数组元素。两张表必须逐项同序，首个差异报告文件和项序号，展开项及其他无法核对的表达式报告文件、行号和列号。独立自测覆盖带注释（含 Rust 的嵌套块注释）的正例、TypeScript 增删、换序、改名、注释掉一项、展开项与非字面量，以及应用层的漂移。
 
 ## 装备诊断闭集
 
@@ -30,7 +30,7 @@ bash ci/checks/check.sh equipment-contract
 bash ci/checks/equipment-contract-test.sh
 ```
 
-装备解析诊断原因由应用层闭集、迁移中的 SQL 约束与 Admin 两套实现共同维护。Rust Admin 解码 `crates/auction-web-admin/src/api/mail.rs`，Solid Admin 解码 `web/admin/src/api/mail-response.ts`；两边的诊断说明分别在 `crates/auction-web-admin/src/surface/mail/messages.rs` 与 `web/admin/src/surface/mail/messages.ts`，并共同引用 `crates/auction-web-admin/i18n` 中五种语言的译文键。门禁分别在两个 `parse/protocol_drift` 解码分支提取原因字符串并核对闭集，以原因码为键逐项比较两套文案映射，再检查五种语言的译文。独立自测覆盖 TypeScript 解码和文案缺项、两个原因互换译文键、单种语言缺失译文、原因枚举/反向映射/重复项、Rust Admin 诊断说明缺项、数据库诊断原因闭集，以及闭集约束被后续迁移删除或完全缺失。
+装备解析诊断原因由应用层闭集、迁移中的 SQL 约束与 Admin 实现共同维护。Admin 解码 `web/admin/src/api/mail-response.ts`，诊断说明在 `web/admin/src/surface/mail/messages.ts`，并引用 `web/admin/i18n` 中五种语言的译文键。门禁在 `parse/protocol_drift` 解码分支提取原因字符串并核对闭集，核对译文键由原因码机械派生（去掉 `equipment_` 前缀、下划线改连字符），再检查五种语言的译文。独立自测覆盖解码和文案缺项、两个原因互换译文键、单种语言缺失译文、原因枚举/反向映射/重复项、数据库诊断原因闭集，以及闭集约束被后续迁移删除或完全缺失。
 
 ## 公开仓库脱敏
 
@@ -72,13 +72,12 @@ bash ci/checks/published-migrations-test.sh
 ## Web 输入依赖闭包
 
 ```bash
-bash ci/checks/check.sh web-build-inputs
 bash ci/checks/web-build-inputs-test.sh
 ```
 
 `web-build-inputs` 从 `cargo metadata --format-version 1 --no-deps --locked --offline` 的结果读取依赖声明，以 `auction-web-public`、`auction-web-admin` 与 `auction-web-shared` 为入口，递归收集指向工作区成员的路径依赖。目标条件、可选 feature、构建和测试依赖的声明都计入。Dioxus 路径的 `web_inputs_fingerprint` 与 `web_build_identity` 共用一份清单，检查比较闭包与该清单，列出缺少与多出的依赖目录，有差异时退出 1。Solid 的 Web 与原生输入指纹覆盖 `web/**`，经 `--exclude-dir web/node_modules --exclude-dir web/.tmp` 排除安装与临时目录，TypeScript 的依赖方向由[Web 包边界](#web-包边界)检查。相关实现见[ci/checks/web-build-inputs.pl](web-build-inputs.pl)与[ci/release/build-identity.sh](../release/build-identity.sh)。
 
-Cargo 只需读取工作区清单，下载缓存为空时也可运行，因此该门禁纳入 `all`。独立的回归脚本使用临时工作区验证传递依赖、指纹、复用和构建结束复核。
+`check.sh` 不再运行该检查（浏览器 Rust crate 已删除，不再有入口）；独立的回归脚本使用临时工作区验证传递依赖、指纹、复用和构建结束复核。
 
 ## Web 发布清单
 
@@ -96,19 +95,6 @@ bash ci/checks/web-bundle-test.sh
 
 自测用替身 mise 验证双端 Solid 且 `RUSTC_WRAPPER=sccache` 时固定包装器路径及 daemon 身份，并核对双端 Dioxus 与两种混合组合的工具集合和顺序。另覆盖 `ci/release/web-bundle.sh` 的双栈分支：Public 与 Admin 都接受 Dioxus/Solid，未知 surface 与技术栈仍失败；从 Public 开始请求时，只要 Admin 的组合被构建入口拒绝也在清理任何稳定目录之前失败，两端哨兵都保持不变；`web/node_modules` 缺失、准备凭据缺失/摘要不符/bun 版本不符、`node_modules/.bin/vite` 缺失时分别失败并提示 `mise run web-prepare`，凭据相符的正例通过；缺省与显式 `dioxus` 得到相同回执并通过替身 `dx` 走原 `bundle` 路径；Solid 回执记录两端 `stack=solid`、两端 web-solid feature 与 `profile=solid-release`；稳定目录用精确目标整体替换，Public 或 Admin 任一端的稳定 payload 缺失或摘要变化都会触发两端重建；brotli 的枚举、临时清单、`stat`、压缩与副本写入失败都会传播；`ci/release/release.sh` 的构建类入口只在由 tag 触发的正式发行 CI 运行中选择非 Solid 时拒绝，本地与分支上的手动候选构建可用，只读入口仍可运行。
 
-## Web 回调属性
-
-```bash
-bash ci/checks/check.sh web-callback-props
-bash ci/checks/web-callback-props-test.sh
-```
-
-检查 `auction-web-shared`、`auction-web-public` 与 `auction-web-admin` 的 `src/`。带 `#[component]` 的函数参数和带 `#[derive(Props)]` 的结构体字段拒绝 `Option<EventHandler<…>>` 与 `Option<Callback<…>>`，含限定路径、跨行与省略类型参数的写法。属性识别支持 `r#component`、`r#Props` 及嵌套 `cfg_attr` 中直接声明的这些属性，检查覆盖各构型。结构体的 `where` 子句按配对方括号跳过数组约束。
-
-扫描源码声明并跳过注释、字符串和函数体，类型别名和宏展开需要人工审查。失败按文件和字段或参数的行号报告。
-
-Dioxus 0.7.10 从 `None` 更新可选回调时会复制临时 VNode 的句柄，下一次 diff 释放该句柄的所有者。可省略的回调用非可选类型和属性默认值，使 Dioxus 在原属性槽内更新闭包。相关上游实现位于 `dioxus-core-macro/src/props/mod.rs:694–715` 和 `dioxus-core/src/events.rs:555–556`。
-
 ## Web 包边界
 
 ```bash
@@ -122,7 +108,7 @@ bash ci/checks/web-boundaries-test.sh
 
 说明符只接受闭集：相对路径（`./`、`../` 开头，或表示目录入口的 `.`、`..`）；检查器写死的 `@auction/contracts/*` 与 `@auction/web-shared/*` 两个别名；`web/package.json` 的 `dependencies`/`devDependencies` 中登记的第三方包（含子路径）；以及测试文件里的 `node:`、`bun:` 与 `bun` 内置模块。裸 `.`/`..`、含反斜杠的说明符、绝对路径、`file:`/`http:` 等 URL、`#` 包内导入、未登记的 `@auction/…` 与未登记的裸包名都按越界处理。别名展开后先把目标规范化为仓库内路径，再由目标所属的包判定；不能按说明符前缀判断。`web/tsconfig.base.json` 的 `paths` 必须恰好是两个登记别名；`web/` 下其他 tsconfig（不含 `node_modules`）只要出现 `compilerOptions.paths` 这个键（包括空对象）就以退出码 2 报告“别名只能登记在 web/tsconfig.base.json”，`web/package.json` 的 `imports` 只用于核对、非空即失败。出现表外条目、同一别名多个候选或条件映射时，检查器同样以退出码 2 报告“别名登记与检查器不一致”。
 
-`web/` 之外的资产按归属放行：`crates/auction-web-shared/{assets,style}` 四个包都可引用，`crates/auction-web-public/{assets,i18n}` 只给 `public`，`crates/auction-web-admin/{assets,i18n}` 只给 `admin`。普通 `.css` 可直接引用；其他资产须带 `?raw` 或 `?url`，查询参数不改变目标路径的归属。Rust 源码、TypeScript 模块和 `web/` 之外的测试夹具不能借查询参数绕过。受检源码目录里出现任何符号链接（文件或目录）都以退出码 2 失败；判定通过的相对路径或别名目标如果在磁盘上存在，其 `realpath` 必须等于规范化后的词法路径，经过符号链接按越界（退出码 1）报告。
+资产按归属放行：`web/shared/{assets,style}` 四个包都可引用，`web/public/{assets,i18n}` 只给 `public`，`web/admin/{assets,i18n}` 只给 `admin`。普通 `.css` 可直接引用；其他资产须带 `?raw` 或 `?url`，查询参数不改变目标路径的归属。包的 `src` 之外的 TypeScript 模块与测试夹具不能借查询参数绕过。受检源码目录里出现任何符号链接（文件或目录）都以退出码 2 失败；判定通过的相对路径或别名目标如果在磁盘上存在，其 `realpath` 必须等于规范化后的词法路径，经过符号链接按越界（退出码 1）报告。
 
 动态导入只接受字符串字面量或无插值模板字面量；带插值或非字面量参数报错（无法静态判定）。唯一例外是[web/tooling/boundary-rules.ts](../../web/tooling/boundary-rules.ts)的 `VIRTUAL_MODULE_TEST_FILES` 点名的几个测试夹具里的非字面量 `import()`（Bun 测试插件的虚拟模块）；新增同类夹具要把完整路径加进这张清单；其他文件的非字面量 `import()` 与所有非字面量 `require()` 都报错，调用目标外面套任意层括号不影响 `require()` 识别。新增同类夹具必须修改检查器里的点名清单。四个包的源码目录都必须存在；源码目录缺失或读取失败、`package.json`/tsconfig 解析失败、配置不一致、实现模块加载失败或扫描结果为空都以退出码 2 失败。退出码 1 仅表示发现越界导入。`ci/checks/web-boundaries-test.sh` 用临时仓库覆盖允许、拒绝与退出码 2 用例；启用 TypeScript 解析器的整体用例在能运行解析器的环境中执行。
 
@@ -133,13 +119,13 @@ bash ci/checks/check.sh i18n
 bash ci/checks/i18n-test.sh
 ```
 
-逐个 surface 读取 `crates/auction-web-<surface>/i18n` 的五个 `.ftl`，再对 Rust 与 `web/` 两套实现运行下列检查。Public、Admin 与共享层的源码目录（两套实现各一）都必须存在，任一缺失、读取失败或没有受支持的源文件都以带目录名的诊断终止。三项源码检查共用一份先枚举、逐条核对 `rg` 退出码的清单，`web/shared/src` 与 `crates/auction-web-shared/src` 始终参与。
+逐个 surface 读取 `web/<surface>/i18n` 的五个 `.ftl`，再对 `web/` 运行下列检查。Public、Admin 与共享层的源码目录都必须存在，任一缺失、读取失败或没有受支持的源文件都以带目录名的诊断终止。三项源码检查共用一份先枚举、逐条核对 `rg` 退出码的清单，`web/shared/src` 始终参与。
 
 三个脚本各自调用同一个 TypeScript 解析入口。解析器用锚定的正则分段前进，建立注释、引号、模板插值与括号的跳转索引。重叠调用共用已分词的源码片段，实参保留各自的相对字符偏移。
 
-- 缺键：[ci/checks/i18n-referenced-keys.pl](i18n-referenced-keys.pl)要求字面量键调用 `t!("…")` 与 `t("…")`（单引号、双引号或无插值模板字面量）指向当前 surface 的键。TypeScript 先从词法上去掉注释，跳过字符串与模板字面量的正文；模板插值 `${…}` 里的代码仍继续扫描，再提取调用。`t` 可以来自导入、解构或函数参数。非字面量键与 Rust 的现口径一样跳过，由闭集映射与字符串字面量可达性兜底。共享层的测试夹具含有不属于任何 surface 的假键，因此共享层以 `--skip-tests` 调用：跳过 `*.test.ts(x)`、独立的 Rust `tests.rs` / `tests/` 测试模块，并只去掉 Rust 文件里顶层 `#[cfg(test)] mod … { … }` 自身的范围，保留模块之后的代码与原始行号；surface 自身的测试源码仍全部扫描。
-- 未引用键：[ci/checks/i18n-unused-keys.pl](i18n-unused-keys.pl)要求 `en.ftl` 的每个键在同一 surface 的 Rust 或 TypeScript 源码字符串字面量中可达；两套实现任一处引用即可，设置表单的 `{id}-help` 拼接规则照旧，且由此派生的每个 `{id}-help` 键都必须存在于 `en.ftl`。
-- 变量与参数：[ci/checks/i18n-placeholders.pl](i18n-placeholders.pl)先要求同一个键在五种语言里引用的变量集合完全相同（诊断带语言文件与行号），再核对字面量键调用传入的参数集合：少传与多传都报。变量只从 `{ $变量 }` 收集，`{"$USD"}` 是字符串字面量而不是变量。Rust 侧先按[ci/checks/I18nSource.pm](I18nSource.pm)的词法区间排除注释、字符与原始/普通字符串，注释或字面量里的 `t!(` 只是文本，不算调用。TypeScript 的完整形态只有 `t(键)` 与 `t(键, { 名字: 值, 简写名, … })`（允许尾逗号与换行）；对象里出现展开属性、计算属性名、第二实参不是对象字面量、第二实参为空或还有第三实参时，报“调用形态无法静态核对”并给出行号，不再跳过。
+- 缺键：[ci/checks/i18n-referenced-keys.pl](i18n-referenced-keys.pl)要求字面量键调用 `t("…")`（单引号、双引号或无插值模板字面量）指向当前 surface 的键。TypeScript 先从词法上去掉注释，跳过字符串与模板字面量的正文；模板插值 `${…}` 里的代码仍继续扫描，再提取调用。`t` 可以来自导入、解构或函数参数。非字面量键跳过，由闭集映射与字符串字面量可达性兜底。共享层的测试夹具含有不属于任何 surface 的假键，因此共享层以 `--skip-tests` 调用：跳过 `*.test.ts(x)`；surface 自身的测试源码仍全部扫描。
+- 未引用键：[ci/checks/i18n-unused-keys.pl](i18n-unused-keys.pl)要求 `en.ftl` 的每个键在同一 surface 的 TypeScript 源码字符串字面量中可达，设置表单的 `{id}-help` 拼接规则照旧，且由此派生的每个 `{id}-help` 键都必须存在于 `en.ftl`。
+- 变量与参数：[ci/checks/i18n-placeholders.pl](i18n-placeholders.pl)先要求同一个键在五种语言里引用的变量集合完全相同（诊断带语言文件与行号），再核对字面量键调用传入的参数集合：少传与多传都报。变量只从 `{ $变量 }` 收集，`{"$USD"}` 是字符串字面量而不是变量。TypeScript 的完整形态只有 `t(键)` 与 `t(键, { 名字: 值, 简写名, … })`（允许尾逗号与换行）；对象里出现展开属性、计算属性名、第二实参不是对象字面量、第二实参为空或还有第三实参时，报“调用形态无法静态核对”并给出行号，不再跳过。
 - 平铺子集：[ci/checks/i18n-flat-subset.pl](i18n-flat-subset.pl)要求每条消息是单行的 `键 = 文本`；占位只允许 `{ $变量 }` 与 `{"…"}`（含 `\\`、`\"`、`\uXXXX`、`\UXXXXXX` 转义）。续行、选择表达式、属性、术语定义与引用、消息引用、函数调用、裸右花括号和空正文（只含 U+FEFF 也算空，与加载器的 `trim()` 一致）按文件与行号报错；注释行与空行跳过。分行与加载器一致：LF、CRLF、裸 CR 都是换行，U+2028/U+2029 留在行内并报错。这份子集必须与[web/shared/src/ui/i18n/resource.ts](../../web/shared/src/ui/i18n/resource.ts)的加载器同步；扩展加载器语法时也要扩展本检查。两边共用[ci/checks/i18n-subset-samples.json](i18n-subset-samples.json)的边界样本，加载器一侧由 `web/shared/src/ui/i18n/resource-subset.test.ts` 读取。`ci/checks/i18n-test.sh` 在临时仓库骨架上运行真实的 `bash ci/checks/check.sh i18n`，覆盖共享层错误、缺失目录、枚举失败与各反例的文件行号。
 
 `ci/checks/i18n-test.sh` 用临时目录为上述每一项跑正例与反例，并核对诊断中的文件与行号。它还直接核对 TypeScript 解析的调用、字面量、字符坐标及畸形输入。改动检查器或 `check.sh` 的 `i18n` 项后运行该自测。`check.sh` 的 `i18n` 项接受 `AUCTION_I18N_ROOT` 指向另一份仓库根，默认使用当前仓库。自测用它把真实入口指向临时骨架。

@@ -1,6 +1,6 @@
 package I18nSource;
 
-# 三项源码检查共用这套 TypeScript 解析口径和 Rust 内联测试模块扫描。
+# 三项源码检查共用这套 TypeScript 解析口径。
 
 use strict;
 use warnings;
@@ -8,7 +8,7 @@ use utf8;
 
 use Exporter 'import';
 
-our @EXPORT_OK = qw(parse_typescript strip_rust_inline_tests rust_protected_ranges);
+our @EXPORT_OK = qw(parse_typescript);
 
 # 正则在原字符串上递增读取字符坐标。另存字节坐标，供之后的随机区间取片，
 # 避免用 UTF-8 字符下标定位时重新走过前缀。
@@ -762,109 +762,6 @@ sub parse_typescript {
     return { calls => \@calls, literals => [@literals, @dynamic_literals] };
 }
 
-# Rust 的空白字符集合固定；非 ASCII 标识符字符的合法性由编译器检查。
-my $rust_space = qr/[\x09-\x0d\x20\x{85}\x{200e}\x{200f}\x{2028}\x{2029}]/;
-my $rust_identifier_char = qr/[A-Za-z0-9_]|(?!$rust_space)[^\x00-\x7f]/;
-
-sub skip_rust_block_comment {
-    my ($source) = @_;
-    my $depth = 1;
-    while ($$source =~ m{\G[^/*]*+(/\*|\*/|[/*])}gc) {
-        if ($1 eq '/*') {
-            $depth++;
-        } elsif ($1 eq '*/') {
-            return 1 if --$depth == 0;
-        }
-    }
-    return;
-}
-
-sub skip_rust_trivia {
-    my ($source) = @_;
-    while ($$source =~ m{\G(?:$rust_space++|//[^\n]*+|(/\*))}gc) {
-        return if defined $1 && !skip_rust_block_comment($source);
-    }
-    return 1;
-}
-
-# 从左花括号之后扫描。Rust 的块注释可以嵌套，花括号出现在字符串和字符时不计入层级。
-sub rust_module_end {
-    my ($source) = @_;
-    my $depth = 1;
-    while ($$source =~ m~\G(?:
-            //[^\n]*+ | (/\*) | [bc]?r(\#*+)" | ([bc]?") | (') | ([{}])
-            | $rust_identifier_char++ | $rust_space++ | (?s:.)
-        )~xgc) {
-        my ($comment, $hashes, $quote, $apostrophe, $brace) = ($1, $2, $3, $4, $5);
-        if (defined $comment) {
-            return unless skip_rust_block_comment($source);
-        } elsif (defined $hashes) {
-            # 结束引号后的 # 数与开头相同。br"…" 的零个 # 也适用。
-            my $terminator = '"' . $hashes;
-            my $end = index($$source, $terminator, pos($$source));
-            return if $end < 0;
-            pos($$source) = $end + length($terminator);
-        } elsif (defined $quote) {
-            return unless $$source =~ /\G(?:[^"\\]++|\\(?s:.))*+"/gc;
-        } elsif (defined $apostrophe) {
-            if ($$source =~ /\G\\/gc) {
-                return unless $$source =~ /\G(?: ['"\\nrt0] | x[0-9A-Fa-f]{2} | u\{(?:[0-9A-Fa-f]_*+){1,6}\} )'/xgc;
-            } else {
-                # 没有紧跟的结束引号时，游标留在生命周期或标签的单引号之后。
-                $$source =~ /\G(?s:.)'/gc;
-            }
-        } elsif (defined $brace) {
-            $depth += $brace eq '{' ? 1 : -1;
-            return 1 if $depth == 0;
-        }
-    }
-    return;
-}
-
-sub strip_rust_inline_tests {
-    my ($source) = @_;
-    return strip_empty_rust($source) unless defined $source;
-    my $scan = $source;
-    my @removed;
-    while ($source =~ /^(#\[cfg\(test\)\][ \t]*\r?)$/mg) {
-        my $start = do { use bytes; pos($source) } - length($1);
-        pos($scan) = pos($source);
-        # 未闭合时保留整个候选模块及其后的源码，避免把其中的文字当成新的测试模块。
-        last unless skip_rust_trivia(\$scan);
-        next unless $scan =~ /\Gmod(?!$rust_identifier_char)/gc;
-        last unless skip_rust_trivia(\$scan);
-        next unless $scan =~ /\G(?:r#)?(?![0-9])$rust_identifier_char++/gc;
-        last unless skip_rust_trivia(\$scan);
-        # 外置模块以分号结束，只有左花括号才开始扫描模块体。
-        next unless $scan =~ /\G\{/gc;
-        last unless rust_module_end(\$scan);
-        push @removed, [$start, do { use bytes; pos($scan) }];
-        pos($source) = pos($scan);
-    }
-    return @removed ? blank_source_ranges(\$source, \@removed) : $source;
-}
-
-# Rust 源码里不是代码的字符区间 [起点, 终点)：行注释、可嵌套的块注释、原始/普通字符串与字符字面量。
-# 调用点落进这些区间时不能当成真实调用（注释里的示例、字符串里的文本）；区间只按字符坐标返回，
-# 未闭合的注释或字符串不产生区间，扫描口径保持失败关闭。
-my $rust_lexical_token = qr{
-    (?<line_comment> //[^\n]* )
-    | (?<block_comment> /\* (?: [^*/]++ | /(?!\*) | \*(?!/) | (?&block_comment) )* \*/ )
-    | (?<raw_string> (?:br|cr|r)(?<hashes>\#*)"(?:(?!"\k<hashes>)[\s\S])*"\k<hashes> )
-    | (?<string> (?:b|c)?"(?:\\.|[^"\\])*" )
-    | (?<char> (?:b|c)?'(?:\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^'\\\n])' )
-}xs;
-
-sub rust_protected_ranges {
-    my ($source) = @_;
-    return () unless defined $source;
-    my @ranges;
-    while ($source =~ /$rust_lexical_token/g) {
-        push @ranges, [$-[0], $+[0]];
-    }
-    return @ranges;
-}
-
 # 空文件的 readline 返回 undef。保留旧检查器的 Perl 诊断及其位置。
 sub parse_empty_typescript {
     my ($source) = @_;
@@ -874,13 +771,6 @@ sub parse_empty_typescript {
     while (0 < length $source) { last; }
 #line 413
     return parse_typescript(substr($source, 0));
-}
-
-sub strip_empty_rust {
-    my ($source) = @_;
-#line 732
-    $source =~ /^#\[cfg\(test\)\][ \t]*$/mg;
-    return $source;
 }
 
 1;

@@ -8,7 +8,7 @@
 
    ```bash
    mise run web-prepare       # 安装 web/ 依赖（verify 与 Solid 构建前执行）
-   mise run verify            # 策略门禁 + fmt + check + dependency-versions + clippy + wasm + rustdoc + web
+   mise run verify            # 策略门禁 + fmt + check + dependency-versions + clippy + rustdoc + web
    mise run test              # 行为变更：纯逻辑、单元与本地替身
    mise run web-test          # 涉及 web/：TypeScript + SolidJS 行为测试
    mise run test-db           # 涉及数据库：本机 PG18 临时集群，可用 AUCTION_TEST_DATABASE_URL 复用已有服务器

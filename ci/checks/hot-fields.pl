@@ -1,5 +1,5 @@
 #!/usr/bin/env perl
-# 核对应用层与 Admin 两套实现的热字段常量数组。
+# 核对应用层与 Admin 的热字段常量数组。
 use strict;
 use warnings;
 use utf8;
@@ -58,10 +58,7 @@ sub read_paths {
 
 my $owner = 'crates/auction-application/src/ports/admin/runtime_config/hot.rs';
 my @expected = read_paths($owner, 'WORKER_HOT_FIELD_PATHS');
-for my $mirror (
-    'crates/auction-web-admin/src/surface/config/hot_fields.rs',
-    'web/admin/src/surface/config/hot-fields.ts',
-) {
+for my $mirror ('web/admin/src/surface/config/hot-fields.ts') {
     my @actual = read_paths($mirror, 'HOT_FIELDS');
     my $last = $#expected > $#actual ? $#expected : $#actual;
     for my $index (0 .. $last) {

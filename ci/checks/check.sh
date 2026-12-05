@@ -545,15 +545,15 @@ check_i18n() {
 	root=${AUCTION_I18N_ROOT:-$PWD}
 	expected_locales=$(printf '%s\n' en.ftl ja.ftl ko.ftl zh-CN.ftl zh-TW.ftl)
 
-	# 源码清单只枚举一次；三项检查与两套实现都复用它。任一源码目录缺失、读取失败或意外为空都终止。
-	i18n_enumerate_files public_surface "Public " "$root/crates/auction-web-public/src" "$root/web/public/src" || return 1
-	i18n_enumerate_files admin_surface "Admin " "$root/crates/auction-web-admin/src" "$root/web/admin/src" || return 1
-	i18n_enumerate_files shared_sources "共享层" "$root/crates/auction-web-shared/src" "$root/web/shared/src" || return 1
+	# 源码清单只枚举一次；三项检查都复用它。任一源码目录缺失、读取失败或意外为空都终止。
+	i18n_enumerate_files public_surface "Public " "$root/web/public/src" || return 1
+	i18n_enumerate_files admin_surface "Admin " "$root/web/admin/src" || return 1
+	i18n_enumerate_files shared_sources "共享层" "$root/web/shared/src" || return 1
 	public_all=("${public_surface[@]}" "${shared_sources[@]}")
 	admin_all=("${admin_surface[@]}" "${shared_sources[@]}")
 
-	for surface in auction-web-public auction-web-admin; do
-		directory="$root/crates/$surface/i18n"
+	for surface in public admin; do
+		directory="$root/web/$surface/i18n"
 		base="$directory/en.ftl"
 		i18n_enumerate_ftl locale_files "$directory " "$directory" || return 1
 		actual_locales=$(
@@ -576,14 +576,14 @@ check_i18n() {
 		done
 	done
 
-	# 缺键：Rust 的 t! 与 TypeScript 的 t("…") 都必须指向本 surface 的译文。
+	# 缺键：TypeScript 的 t("…") 必须指向本 surface 的译文。
 	# 共享层被两端共用；它的测试夹具使用不属于任何 surface 的假键，只扫描生产源码。
-	printf '%s\0' "${public_surface[@]}" | perl ci/checks/i18n-referenced-keys.pl "$root/crates/auction-web-public/i18n/en.ftl" || return 1
-	printf '%s\0' "${shared_sources[@]}" | perl ci/checks/i18n-referenced-keys.pl "$root/crates/auction-web-public/i18n/en.ftl" --skip-tests || return 1
-	printf '%s\0' "${admin_surface[@]}" | perl ci/checks/i18n-referenced-keys.pl "$root/crates/auction-web-admin/i18n/en.ftl" || return 1
-	printf '%s\0' "${shared_sources[@]}" | perl ci/checks/i18n-referenced-keys.pl "$root/crates/auction-web-admin/i18n/en.ftl" --skip-tests || return 1
+	printf '%s\0' "${public_surface[@]}" | perl ci/checks/i18n-referenced-keys.pl "$root/web/public/i18n/en.ftl" || return 1
+	printf '%s\0' "${shared_sources[@]}" | perl ci/checks/i18n-referenced-keys.pl "$root/web/public/i18n/en.ftl" --skip-tests || return 1
+	printf '%s\0' "${admin_surface[@]}" | perl ci/checks/i18n-referenced-keys.pl "$root/web/admin/i18n/en.ftl" || return 1
+	printf '%s\0' "${shared_sources[@]}" | perl ci/checks/i18n-referenced-keys.pl "$root/web/admin/i18n/en.ftl" --skip-tests || return 1
 
-	i18n_enumerate_ftl flat_files "译文" "$root/crates/auction-web-public/i18n" "$root/crates/auction-web-admin/i18n" || return 1
+	i18n_enumerate_ftl flat_files "译文" "$root/web/public/i18n" "$root/web/admin/i18n" || return 1
 	dotted=$(rg -n '^[A-Za-z][A-Za-z0-9_-]*\.[A-Za-z0-9_.-]*[[:space:]]*=' "${flat_files[@]}") || dotted_status=$?
 	if [[ $dotted_status -gt 1 ]]; then
 		printf '%s\n' "i18n 译文枚举失败：无法读取平铺检查的译文清单" >&2
@@ -612,21 +612,21 @@ check_i18n() {
 	fi
 
 	# FTL 键必须在同一 surface 源码的字符串字面量中可达；动态拼接规则见脚本头部说明。
-	# 两套实现共用译文：键在 Rust 实现或 Solid 实现（web/<surface>、web/shared）任一处可达即可。
-	printf '%s\0' "${public_all[@]}" | perl ci/checks/i18n-unused-keys.pl "$root/crates/auction-web-public/i18n/en.ftl" || return 1
-	printf '%s\0' "${admin_all[@]}" | perl ci/checks/i18n-unused-keys.pl "$root/crates/auction-web-admin/i18n/en.ftl" || return 1
+	# 键在 Solid 实现（web/<surface>、web/shared）任一处可达即可。
+	printf '%s\0' "${public_all[@]}" | perl ci/checks/i18n-unused-keys.pl "$root/web/public/i18n/en.ftl" || return 1
+	printf '%s\0' "${admin_all[@]}" | perl ci/checks/i18n-unused-keys.pl "$root/web/admin/i18n/en.ftl" || return 1
 
 	# 译文变量与调用参数一致：五种语言引用同一组变量，字面量键调用须传入且只能传入这些变量。
 	printf '%s\0' "${public_all[@]}" | perl ci/checks/i18n-placeholders.pl \
-		"$root/crates/auction-web-public/i18n/en.ftl" "$root/crates/auction-web-public/i18n/ja.ftl" \
-		"$root/crates/auction-web-public/i18n/ko.ftl" "$root/crates/auction-web-public/i18n/zh-CN.ftl" \
-		"$root/crates/auction-web-public/i18n/zh-TW.ftl" || return 1
+		"$root/web/public/i18n/en.ftl" "$root/web/public/i18n/ja.ftl" \
+		"$root/web/public/i18n/ko.ftl" "$root/web/public/i18n/zh-CN.ftl" \
+		"$root/web/public/i18n/zh-TW.ftl" || return 1
 	printf '%s\0' "${admin_all[@]}" | perl ci/checks/i18n-placeholders.pl \
-		"$root/crates/auction-web-admin/i18n/en.ftl" "$root/crates/auction-web-admin/i18n/ja.ftl" \
-		"$root/crates/auction-web-admin/i18n/ko.ftl" "$root/crates/auction-web-admin/i18n/zh-CN.ftl" \
-		"$root/crates/auction-web-admin/i18n/zh-TW.ftl" || return 1
+		"$root/web/admin/i18n/en.ftl" "$root/web/admin/i18n/ja.ftl" \
+		"$root/web/admin/i18n/ko.ftl" "$root/web/admin/i18n/zh-CN.ftl" \
+		"$root/web/admin/i18n/zh-TW.ftl" || return 1
 
-	# TypeScript 加载器只接受平铺 Fluent 子集；两套实现共用译文，Rust 侧能解析的写法也要拦下。
+	# TypeScript 加载器只接受平铺 Fluent 子集。
 	perl ci/checks/i18n-flat-subset.pl "${flat_files[@]}" || return 1
 }
 
@@ -807,18 +807,6 @@ check_published_migrations() {
 	bash ci/checks/published-migrations.sh
 }
 
-check_web_build_inputs() (
-	source ci/release/build-identity.sh
-	cargo metadata --format-version 1 --no-deps --locked --offline |
-		perl ci/checks/web-build-inputs.pl "${web_workspace_dependency_paths[@]}"
-)
-
-# 回调的属性槽须能由 Dioxus 在原位置更新，避免复制会随临时节点释放的句柄。
-check_web_callback_props() {
-	rg --files --null crates/auction-web-{shared,public,admin}/src -g '*.rs' |
-		perl ci/checks/web-callback-props.pl
-}
-
 # web/ 的静态检查。依赖必须已由 mise run web-prepare 安装；门禁自身不安装依赖、不联网。
 # 工具必须是普通可执行文件，避免同名目录让 -x 误判为已安装。
 check_web() {
@@ -881,8 +869,6 @@ run_checks() {
 		port-coverage) check_port_coverage --uncovered ;;
 		migration-compatibility) check_migration_compatibility ;;
 		published-migrations) check_published_migrations ;;
-		web-build-inputs) check_web_build_inputs ;;
-		web-callback-props) check_web_callback_props ;;
 		web) check_web ;;
 		gate-self-test) run_gate_self_tests ;;
 		dependency-versions) check_dependency_versions ;;
@@ -893,21 +879,6 @@ run_checks() {
 		check) cargo check --locked --workspace --all-targets ;;
 		lint)
 			cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-			# `--all-features` 已含 `web-solid`；只启用 `web-embed` 才能覆盖 Dioxus 内嵌分支。
-			cargo clippy --locked -p auction-public-api -p auction-admin-api -p auction-server \
-				--all-targets --features web-embed -- -D warnings
-			;;
-		wasm)
-			# cfg(target_arch = "wasm32") 代码只在该目标下编译，宿主 lint 覆盖不到；两端分开调用以保留各自的 feature 图。
-			cargo clippy --locked --target wasm32-unknown-unknown \
-				-p auction-web-public -p auction-web-shared -p auction-contracts -- -D warnings
-			cargo clippy --locked --target wasm32-unknown-unknown -p auction-web-admin -- -D warnings
-			# 页面按 wasm-release 发布：只在该构型出现的 rustc 告警（如只被调试断言用到的变量）在上面的 dev 构型里看不到。
-			# build.warnings=deny 只把本仓库成员的告警升为错误，不改 RUSTFLAGS；两端分开调用的理由同上。
-			CARGO_BUILD_WARNINGS=deny cargo check --locked --profile wasm-release \
-				--target wasm32-unknown-unknown -p auction-web-public
-			CARGO_BUILD_WARNINGS=deny cargo check --locked --profile wasm-release \
-				--target wasm32-unknown-unknown -p auction-web-admin
 			;;
 		rustdoc)
 			# 文档注释里的符号链接、HTML 标签与代码块属性须能被 rustdoc 解析；失效链接是过期注释的信号。
@@ -917,8 +888,8 @@ run_checks() {
 		web-dependency-audit) check_web_dependency_audit ;;
 		release-dependency-audit) bash ci/checks/release-dependency-audit.sh ;;
 		dependency-unused) cargo machete ;;
-		all) run_checks repository rust-version public-redaction layout import-groups module-docs hot-fields config systemd-templates i18n equipment-contract ratchet audit-writes sql-clock test-module-paths work-item-ids markdown-links migration-compatibility published-migrations web-build-inputs web-callback-props ;;
-		rust) run_checks fmt check dependency-versions lint wasm rustdoc ;;
+		all) run_checks repository rust-version public-redaction layout import-groups module-docs hot-fields config systemd-templates i18n equipment-contract ratchet audit-writes sql-clock test-module-paths work-item-ids markdown-links migration-compatibility published-migrations ;;
+		rust) run_checks fmt check dependency-versions lint rustdoc ;;
 		*)
 			printf '未知静态检查：%s\n' "$check" >&2
 			return 2

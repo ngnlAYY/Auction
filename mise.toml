@@ -32,8 +32,8 @@ sccache = "0.20.1"
 # ---- 验证 ----
 
 [tasks.verify]
-description = "唯一默认验证入口：策略（含源码棘轮与文档链接）→ 格式 → 编译/Clippy/WASM → web 静态检查，不运行测试"
-run = "bash ci/checks/check.sh all fmt check dependency-versions lint wasm rustdoc web"
+description = "唯一默认验证入口：策略（含源码棘轮与文档链接）→ 格式 → 编译/Clippy → web 静态检查，不运行测试"
+run = "bash ci/checks/check.sh all fmt check dependency-versions lint rustdoc web"
 
 [tasks.fmt]
 description = "只检查 rustfmt 格式，不写文件"
@@ -46,10 +46,6 @@ run = "bash ci/checks/check.sh check"
 [tasks.lint]
 description = "以 all-features 跑 Clippy，警告即失败"
 run = "bash ci/checks/check.sh lint"
-
-[tasks.wasm-check]
-description = "以 wasm32 Clippy 检查 Public/Admin 浏览器目标及共享层，警告即失败；不产出发布 payload"
-run = "bash ci/checks/check.sh wasm"
 
 [tasks.web-prepare]
 description = "按 web/bun.lock 安装 web/ 依赖并写入构建凭据；这是唯一安装 Web 依赖的入口（依赖审计另行联网）"
@@ -89,18 +85,6 @@ run = "bash ci/checks/check.sh gate-self-test"
 [tasks.test]
 description = "纯逻辑、单元与本地替身测试；不连接数据库，数据库测试必须独立隔离"
 run = "cargo test --locked --workspace --all-targets"
-
-[tasks.test-wasm]
-description = "浏览器内的 WASM 收包接线测试，需要本机已安装 Firefox"
-run = '''
-#!/usr/bin/env bash
-set -euo pipefail
-CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER="$(mise which wasm-bindgen-test-runner)"
-GECKODRIVER="$(mise which geckodriver)"
-export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER GECKODRIVER
-cargo test --locked --target wasm32-unknown-unknown -p auction-web-shared --test transport_browser
-cargo test --locked --target wasm32-unknown-unknown -p auction-web-public --bin auction-web-public -- conditional_get_tests
-'''
 
 [tasks.test-db]
 description = "PostgreSQL 18 测试；设置 AUCTION_TEST_DATABASE_URL 时复用该服务器，否则用本机 PG18 二进制启动并清理临时集群"

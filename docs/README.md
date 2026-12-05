@@ -57,7 +57,7 @@
 
 基础设施：[crates/auction-config/README.md](../crates/auction-config/README.md) · [crates/auction-observability/README.md](../crates/auction-observability/README.md) · [crates/auction-process/README.md](../crates/auction-process/README.md) · [crates/auction-time/README.md](../crates/auction-time/README.md)
 
-前端与测试：[crates/auction-web-shared/README.md](../crates/auction-web-shared/README.md) · [crates/auction-web-public/README.md](../crates/auction-web-public/README.md)（[crates/auction-web-public/DESIGN.md](../crates/auction-web-public/DESIGN.md)） · [crates/auction-web-admin/README.md](../crates/auction-web-admin/README.md)（[crates/auction-web-admin/DESIGN.md](../crates/auction-web-admin/DESIGN.md)） · [web/README.md](../web/README.md) · [crates/auction-test-support/README.md](../crates/auction-test-support/README.md)
+前端与测试：[web/README.md](../web/README.md)（[web/public/DESIGN.md](../web/public/DESIGN.md)、[web/admin/DESIGN.md](../web/admin/DESIGN.md)） · [crates/auction-test-support/README.md](../crates/auction-test-support/README.md)
 
 ## 文档约定
 

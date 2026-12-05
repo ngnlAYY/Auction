@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# 用临时工作树验证装备诊断闭集门禁同时核对 Rust 与 TypeScript 的 Admin 实现。
+# 用临时工作树验证装备诊断闭集门禁核对 TypeScript 的 Admin 实现。
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -27,18 +27,12 @@ trap 'rm -rf -- "$fixture"' EXIT
 
 mkdir -p "$fixture/ci/checks" "$fixture/migrations/postgres" \
 	"$fixture/crates/auction-application/src/ports/mail/equipment_diagnostics" \
-	"$fixture/crates/auction-web-admin/src/api" \
-	"$fixture/crates/auction-web-admin/src/surface/mail" \
-	"$fixture/crates/auction-web-admin/i18n" \
-	"$fixture/web/admin/src/api" "$fixture/web/admin/src/surface/mail"
+	"$fixture/web/admin/src/api" "$fixture/web/admin/src/surface/mail" "$fixture/web/admin/i18n"
 cp ci/checks/equipment-contract.sh "$fixture/ci/checks/equipment-contract.sh"
 cp crates/auction-application/src/ports/mail/equipment_diagnostics/reason.rs \
 	"$fixture/crates/auction-application/src/ports/mail/equipment_diagnostics/reason.rs"
 cp migrations/postgres/*.up.sql "$fixture/migrations/postgres/"
-cp crates/auction-web-admin/src/api/mail.rs "$fixture/crates/auction-web-admin/src/api/mail.rs"
-cp crates/auction-web-admin/src/surface/mail/messages.rs \
-	"$fixture/crates/auction-web-admin/src/surface/mail/messages.rs"
-cp crates/auction-web-admin/i18n/*.ftl "$fixture/crates/auction-web-admin/i18n/"
+cp web/admin/i18n/*.ftl "$fixture/web/admin/i18n/"
 cp web/admin/src/api/mail-response.ts "$fixture/web/admin/src/api/mail-response.ts"
 cp web/admin/src/surface/mail/messages.ts "$fixture/web/admin/src/surface/mail/messages.ts"
 
@@ -67,8 +61,6 @@ check_decoder_comments() {
 	cp "$source" "$decoder"
 }
 
-check_decoder_comments crates/auction-web-admin/src/api/mail.rs 'Admin' \
-	'/* /* 内层注释 */ "equipment_kind_unknown" */'
 check_decoder_comments web/admin/src/api/mail-response.ts 'TypeScript Admin' \
 	'/* "equipment_kind_unknown" */'
 
@@ -107,7 +99,7 @@ fi
 	fail "TypeScript 译文键互换缺少明确诊断：$diagnostic"
 
 cp web/admin/src/surface/mail/messages.ts "$fixture/web/admin/src/surface/mail/messages.ts"
-sed_applied "$fixture/crates/auction-web-admin/i18n/en.ftl" \
+sed_applied "$fixture/web/admin/i18n/en.ftl" \
 	'admin-mail-detail-source-canonical-mismatch' 'en 缺少译文' \
 	'/^admin-mail-detail-source-canonical-mismatch =/d'
 if diagnostic=$(bash "$fixture/ci/checks/equipment-contract.sh" 2>&1); then
@@ -115,7 +107,7 @@ if diagnostic=$(bash "$fixture/ci/checks/equipment-contract.sh" 2>&1); then
 fi
 [[ "$diagnostic" == *'en 缺少诊断译文 admin-mail-detail-source-canonical-mismatch'* ]] ||
 	fail "译文缺失缺少明确诊断：$diagnostic"
-cp crates/auction-web-admin/i18n/en.ftl "$fixture/crates/auction-web-admin/i18n/en.ftl"
+cp web/admin/i18n/en.ftl "$fixture/web/admin/i18n/en.ftl"
 
 # 其余闭集分支：每条变异都必须命中并让门禁在对应分支失败，否则删除/改名一个分支后
 # 自测仍会绿。
@@ -144,19 +136,7 @@ fi
 [[ "$diagnostic" == *'含重复项'* ]] || fail "原因枚举重复缺少明确诊断：$diagnostic"
 cp "$reason" "$reason_fixture"
 
-messages_rs=crates/auction-web-admin/src/surface/mail/messages.rs
-messages_rs_fixture=$fixture/$messages_rs
-sed_applied "$messages_rs_fixture" \
-	'"equipment_canonical_mismatch" => t!("admin-mail-detail-source-canonical-mismatch")' \
-	'Rust Admin 诊断说明缺项' \
-	'/^[[:space:]]*"equipment_canonical_mismatch" => t!("admin-mail-detail-source-canonical-mismatch"),$/d'
-if diagnostic=$(bash "$fixture/ci/checks/equipment-contract.sh" 2>&1); then
-	fail 'Rust Admin 诊断说明缺项应失败'
-fi
-[[ "$diagnostic" == *'Admin 诊断说明'* ]] || fail "Rust Admin 诊断说明缺项缺少明确诊断：$diagnostic"
-cp "$messages_rs" "$messages_rs_fixture"
-
-ja=crates/auction-web-admin/i18n/ja.ftl
+ja=web/admin/i18n/ja.ftl
 sed_applied "$fixture/$ja" 'admin-mail-detail-source-canonical-mismatch' '日语缺少译文' \
 	'/^admin-mail-detail-source-canonical-mismatch =/d'
 if diagnostic=$(bash "$fixture/ci/checks/equipment-contract.sh" 2>&1); then

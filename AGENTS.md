@@ -20,8 +20,8 @@
 - HentaiVerse 装备拍卖系统：玩家经网站与论坛出价，经游戏内 MoogleMail 寄售装备、付款与收货。
 - `apps/` 下五个可部署程序：`auction-public-api`（Public 竞价站点）、`auction-admin-api`（Admin 后台与分体部署首次设置）、`auction-worker`（生命周期、结算履约、MoogleMail、论坛、告警等全部后台任务）、`auction-cli`（配置检查、部署编排、迁移、备份恢复与业务运维），以及可选的 `auction-server`（单主机上以子进程监管前三个角色）。
 - 工具与命令入口由[mise](https://mise.jdx.dev)管理：版本在 `mise.toml`、校验和在 `mise.lock`，一律取上游原始版本，不携带补丁；命令入口是 `mise run <任务>`。清单见[ci/tools/README.md](ci/tools/README.md)。
-- Rust 工作区，语言版次（edition）为 2024——这是 Rust 的版次编号，不是年份：工具链固定为 1.100.1（`rust-toolchain.toml`，mise 读取该文件），MSRV（`Cargo.toml` 的 `rust-version`）等于工具链版本，不为更旧的 Rust 保留兼容，新稳定的语言特性与标准库接口可以直接使用（`rust-version` 门禁核对两处一致）。后端用 axum 与 sqlx；前端默认是两个 Dioxus 0.7 CSR 单页应用，编译到 `wasm32-unknown-unknown`，由后端以 `web-embed` 内嵌；同一内嵌能力加 `web-solid` 时改嵌 Solid 产物。
-- 页面另有一套 TypeScript 7 + SolidJS 2.0 实现，放在 `web/`（bun 管理依赖），Public 与 Admin 都已通过各自的 `web-solid` 接入内嵌。构建由 `AUCTION_WEB_STACK` 选择技术栈：未设置或 `dioxus` 两端都使用 Rust 版，`solid` 两端都使用 Solid 版；正式发行（`v<版本>` tag）与部署两端都使用 Solid 版，Rust 版仍是本地构建与手动候选构建的缺省技术栈。
+- Rust 工作区，语言版次（edition）为 2024——这是 Rust 的版次编号，不是年份：工具链固定为 1.100.1（`rust-toolchain.toml`，mise 读取该文件），MSRV（`Cargo.toml` 的 `rust-version`）等于工具链版本，不为更旧的 Rust 保留兼容，新稳定的语言特性与标准库接口可以直接使用（`rust-version` 门禁核对两处一致）。后端用 axum 与 sqlx；前端是 `web/` 下两个 TypeScript 7 + SolidJS 2.0 单页应用（bun 管理依赖），由后端以 `web-embed` 内嵌其产物。
+- 页面由 `web/`（TypeScript 7 + SolidJS 2.0，bun 管理依赖）提供，Public 与 Admin 都经各自的 `web-embed` 接入内嵌。Rust/WASM（Dioxus）版页面已删除；已发布的 v0.1.0–v0.1.8 仍是 Dioxus 页面，线上回切旧壳的能力（`WebScriptPolicy::Dioxus`、`web_stack` 回执校验、`auction-cli` 的 `web materialize`/`web drill`）依赖已发布旧包里的产物，不依赖本仓库的 Dioxus 源码，按[ops/deploy/WEB-SWITCH-DRILL.md](ops/deploy/WEB-SWITCH-DRILL.md)执行。
 - 原生程序只支持 Linux x86_64，装配根在其他平台编译期报错；通用制品不使用 `target-cpu=native`。
 - PostgreSQL 18 是唯一数据库后端与唯一事实来源，没有独立缓存进程。未配置数据库时进程以运行期骨架模式启动，相关接口返回“能力不可用”；不存在“无数据库”的编译形态。
 - 普通启动从不隐式迁移。迁移只经 `auction-cli db migrate`、`auction-cli service start/restart`（停机门禁后）与合并部署首次初始化（网页明确确认后的专用空库）执行。
@@ -45,9 +45,7 @@
 | `auction-process` | 信号、有界排空、任务守卫、本机 readiness 探针；不读配置、不监听 |
 | `auction-test-support` | 只进 `dev-dependencies` 的回环外部服务替身与脱敏语料；不连接真实账号 |
 | `auction-time` | 各层与前端共用的 UTC 时刻、时长、文本格式与本地墙上时间换算；不含业务规则、不依赖内部 crate；已持久化的文本格式不得改动 |
-| `auction-web-public` / `auction-web-admin` | 各自的页面、路由、交互与译文；互不依赖，不导入任何后端 crate |
-| `auction-web-shared` | 两端通用、无业务偏向的浏览器能力与设计 token |
-| `web/*` | 页面的 TypeScript 实现：`web/contracts`、`web/shared`、`web/public`、`web/admin` 与四个浏览器相关的 Rust crate 一一对应；不导入后端代码，边界与规则见[web/README.md](web/README.md) |
+| `web/*` | 页面的 TypeScript 实现：`web/contracts`、`web/shared`、`web/public`、`web/admin`；不导入后端代码，边界与规则见[web/README.md](web/README.md) |
 | `apps/*` | 参数与配置加载、依赖注入、监听绑定、优雅关闭与退出码 |
 
 - 功能按“领域 → 用例/端口 → 存储/外部适配 → HTTP/Web/Worker”的顺序落地。
@@ -88,8 +86,8 @@
 - 使用结构化 tracing 字段；完整凭据、密码、Cookie 与密钥不得进入日志或错误信息。
 - DTO、数据库记录与领域聚合分离，在边界映射。
 - 只做需求相关的最小修改，不顺手重构或改名；新增 `pub` 接口前确认有调用方。
-- 命名：模块、文件、函数、变量、字段用 `snake_case`；类型、trait 与 Dioxus 组件用 `PascalCase`；常量用 `SCREAMING_SNAKE_CASE`；缩写按 Rust 风格（`HttpClient`、`ApiError`）。孤立的业务标识带上下文（`auction_id`、`lot_id`、`command_id`），避免含混的 `id`/`data`/`item`；类型已提供上下文的字段（如 `Auction.id`）与已发布的路径、事件名和字段按契约保留。新 URL 用小写连字符；JSON、TOML、SQL 名用 `snake_case`。
-- CSS 两空格缩进，类名用小写连字符与 BEM，选择器带 surface 前缀（如 `public-auction-catalog__name`、`admin-`）；颜色、字号、间距使用[crates/auction-web-shared/style/base.css](crates/auction-web-shared/style/base.css)与[crates/auction-web-shared/style/console.css](crates/auction-web-shared/style/console.css)的共享变量，surface 专属规则留在 `crates/auction-web-public/assets/`、`crates/auction-web-admin/assets/` 与 Solid 专属的 `web/public/src/styles/`（需在 `web/README.md` 登记差异）。
+- 命名：模块、文件、函数、变量、字段用 `snake_case`；类型与 trait 用 `PascalCase`；常量用 `SCREAMING_SNAKE_CASE`；缩写按 Rust 风格（`HttpClient`、`ApiError`）。孤立的业务标识带上下文（`auction_id`、`lot_id`、`command_id`），避免含混的 `id`/`data`/`item`；类型已提供上下文的字段（如 `Auction.id`）与已发布的路径、事件名和字段按契约保留。新 URL 用小写连字符；JSON、TOML、SQL 名用 `snake_case`。
+- CSS 两空格缩进，类名用小写连字符与 BEM，选择器带 surface 前缀（如 `public-auction-catalog__name`、`admin-`）；颜色、字号、间距使用[web/shared/style/base.css](web/shared/style/base.css)与[web/shared/style/console.css](web/shared/style/console.css)的共享变量，surface 专属规则留在 `web/public/assets/`、`web/admin/assets/` 与 Solid 专属的 `web/public/src/styles/`（需在 `web/README.md` 登记差异）。
 
 ## 注释与文档
 
@@ -120,25 +118,25 @@
 
 ## Web
 
-- Public/Admin 各有一套独立的 Dioxus CSR SPA，作为默认实现，各自拥有路由、译文与资源。不启用 SSR、hydration 或 fullstack；Rust 实现不引入 JavaScript 框架、TypeScript 或 npm 运行时依赖，`dx` 构建时使用的 esbuild 是唯一例外。
-- `web/` 是第二套实现（TypeScript + SolidJS，同样是纯客户端渲染），规则以[web/README.md](web/README.md)为准，运行期依赖限于该文件列出的几项。两套实现共用样式表（`crates/auction-web-shared/style/` 下的 `base.css`、`console.css`，以及各 surface 的 `assets/`）与译文（`i18n/*.ftl`）：改这些共用文件会同时影响两套实现，改完两边都要核对；Solid 专属样式规则放在 `web/public/src/styles/` 等各自目录并在 `web/README.md` 登记。Solid 版与 Rust 版有意不同的地方逐项登记在 `web/README.md` 的差异表里，没有登记的行为应保持一致。
-- 技术栈开关只有 `ci/release/build-identity.sh` 一个解析点：`AUCTION_WEB_STACK` 取 `dioxus`（缺省）或 `solid`，按已支持 Solid 的 surface 清单换算成每端的实际技术栈与 `web-embed`/`web-solid` feature，构建、运行、体积预算与发布回执都复用它。Public 与 Admin 都支持 Solid；非法取值在加载身份脚本时失败。
-- `mise run web-build` 用 `dx bundle` 以 `wasm-release` profile 构建默认的 Dioxus 产物，复制到稳定目录后由后端 `web-embed` 内嵌；Solid 产物由 `AUCTION_WEB_STACK=solid` 构建，由 `web-solid` 内嵌。未构建时后端仍可编译，页面路由返回 503。只有显式内嵌 feature（`web-embed` 或 `web-solid`）才内嵌资源，两者都未启用时使用固定空资源目录；Public 二进制不得包含 Admin 资源，反之亦然。
+- Public/Admin 各有一套独立的 SolidJS 纯客户端渲染 SPA（`web/public`、`web/admin`），各自拥有路由、译文与资源。不启用 SSR 或 hydration；运行期依赖限于 `web/README.md` 列出的几项。
+- `web/` 的规则以[web/README.md](web/README.md)为准。两个 surface 共用样式表（`web/shared/style/` 下的 `base.css`、`console.css`，以及各 surface 的 `assets/`）与译文（各 surface 的 `i18n/*.ftl`）；Solid 专属样式规则放在 `web/public/src/styles/` 等各自目录并在 `web/README.md` 登记。
+- 技术栈开关只有 `ci/release/build-identity.sh` 一个解析点：`AUCTION_WEB_STACK` 取 `dioxus`（缺省）或 `solid`，按已支持 Solid 的 surface 清单换算成每端的实际技术栈与 `web-embed` feature，构建、运行、体积预算与发布回执都复用它。Public 与 Admin 都支持 Solid；非法取值在加载身份脚本时失败。
+- `mise run web-build` 构建页面产物（Solid 产物写入 `target/web/<surface>/public`），由后端 `web-embed` 内嵌。未构建时后端仍可编译，页面路由返回 503。只有显式启用 `web-embed` 才内嵌资源，未启用时使用固定空资源目录；Public 二进制不得包含 Admin 资源，反之亦然。
 - 正式发行（`v<版本>` tag）两端都必须是 Solid 版页面：`release.yml` 的 tag push 显式传 `web_stack: solid` 与 `release_kind: formal`；发布脚本仅在 `GITHUB_ACTIONS=true`、`GITHUB_EVENT_NAME=push` 且 `GITHUB_REF_TYPE=tag` 时识别为正式发行，并要求由 `release.yml` 调用、tag 等于工作区版本、Public 与 Admin 都是 Solid，任一不符即在安装工具与任何副作用之前拒绝。手动触发的候选构建（含在 tag 上触发）可选择 `dioxus`（缺省）或 `solid`，包名带 `-candidate`，候选包不可部署。
 - 浏览器只消费 `auction-contracts` DTO；改变状态的动作携带 `command_id`，结果未知时只允许原样重试。不在浏览器重建业务状态机。
 - 浏览器支持口径（两套实现与共用样式都适用）：各主流浏览器多年来都支持的特性直接用；较新、主流浏览器已全部支持的特性（如 Popover API、`:has()`）先做特性检测（`@supports` 或接口存在性判断），不支持时退回现有的手写实现或保持原有外观；不引入 polyfill，不从第三方源加载脚本。时间换算沿用仓库现有实现，不使用 Temporal。
-- 所有界面文案走各自的 `i18n/*.ftl`：五种语言（en、zh-CN、zh-TW、ja、ko）键集合一致，键名用连字符、不含点号（`i18n` 门禁，同时检查两套实现的引用）。Public 默认 en，Admin 默认 zh-CN；偏好键 `hv.lang`、`hv.theme` 是固定契约。
-- 新增或删除页面时，同步前端 `Route` 枚举（Rust 版）或路由表（`web/*/src/surface/router/route.ts`）、[crates/auction-http/src/assets/routes.rs](crates/auction-http/src/assets/routes.rs)与[docs/contracts/routes.md](docs/contracts/routes.md)；只有一套实现提供的页面在契约里注明。
+- 所有界面文案走各自的 `i18n/*.ftl`：五种语言（en、zh-CN、zh-TW、ja、ko）键集合一致，键名用连字符、不含点号（`i18n` 门禁）。Public 默认 en，Admin 默认 zh-CN；偏好键 `hv.lang`、`hv.theme` 是固定契约。
+- 新增或删除页面时，同步前端路由表（`web/*/src/surface/router/route.ts`）、[crates/auction-http/src/assets/routes.rs](crates/auction-http/src/assets/routes.rs)与[docs/contracts/routes.md](docs/contracts/routes.md)。
 
 ## 验证范围
 
 默认门禁只做格式、编译与静态分析，不运行测试，提交前必须通过：
 
 ```bash
-mise run verify     # bash ci/checks/check.sh all fmt check dependency-versions lint wasm rustdoc web
+mise run verify     # bash ci/checks/check.sh all fmt check dependency-versions lint rustdoc web
 ```
 
-它覆盖四种编译配置：宿主默认 feature（`check`）、宿主全 feature（`lint`，另对 `auction-public-api`、`auction-admin-api`、`auction-server` 三服务额外以 `--features web-embed` 运行 Clippy 覆盖 Dioxus 内嵌分支，因为 `--all-features` 已包含 `web-solid`）、Public 与 Admin 两组 wasm32（`wasm`，dev 构型的 Clippy 加 `wasm-release` 构型的编译告警），外加 `rustdoc`。只跑单项时要注意：`cfg(target_arch = "wasm32")` 代码只会被 `wasm` 项检查。
+它覆盖三种编译配置：宿主默认 feature（`check`）、宿主全 feature（`lint`）与 `rustdoc`；`web/` 的类型检查、Biome 与包边界检查由 `web` 项运行。
 
 `web/` 的类型检查、Biome 与包边界检查随 `mise run verify`（以及 CI 的 `verify` 作业）运行；依赖先由 `mise run web-prepare` 安装，门禁自身不安装、不联网。行为测试用 `mise run web-test`，由 CI 的 `test` 作业运行但不并入 `mise run verify`。
 
@@ -149,7 +147,6 @@ mise run verify     # bash ci/checks/check.sh all fmt check dependency-versions 
 | `mise run gate-self-test` | 离线运行 `ci/checks/*-test.sh`，依赖与用法见[门禁自测](ci/checks/README.md#门禁自测) |
 | `mise run test` | 纯逻辑、单元与本地替身测试；不要求数据库，不连接真实外部账号 |
 | `mise run web-test` | `web/` 的 TypeScript + SolidJS 行为测试；不要求数据库，不连接应用或外部账号 |
-| `mise run test-wasm` | 浏览器里的收包接线测试。需要本机已安装 Firefox，测试不连接应用或外部账号 |
 | `mise run test-db` | 真实 PostgreSQL 18 上的锁、隔离级别、幂等与迁移语义；未设置 `AUCTION_TEST_DATABASE_URL` 时用本机 PG18 二进制启动临时集群 |
 | `mise run test-db-compat` | 只验证迁移兼容声明 |
 | `cargo test --locked -p auction-storage --features test-db --test postgres -- --ignored perf` | 数据库热点基准；改动热路径查询、索引或通知提交路径时运行 |
@@ -187,6 +184,4 @@ mise run verify     # bash ci/checks/check.sh all fmt check dependency-versions 
 - 批量改导入或模块名时，`cargo fix` 只看非测试构建，会删掉只被测试模块使用的父模块导入；完成后编译测试目标，并在测试模块补上显式导入。
 - `mise run web-build` 在构建前后各计算一次输入指纹，构建期间修改输入文件会以“Web 构建期间输入发生变化”失败；构建时不要并行编辑仓库。
 - 改 `mise.toml` 里的工具版本、构建选项或 `rust-toolchain.toml` 后，运行 `mise install` 与 `mise lock`，把 `mise.lock` 一并提交；升级 Rust 工具链时同时把 `Cargo.toml` 的 `rust-version` 改成同一版本：CI 按锁文件安装，`mise.lock` 还参与构建输入指纹，变化会让已有页面与发布制品失效。
-- Dioxus 0.7 的 `rsx!` 只认模板**第一个根节点**上的 `key`：写在嵌套节点上的 key 被忽略，写在 `if` / `match` 分支或内层 `rsx!` 里、而外层是循环的 key 只标识内层片段，外层仍按位置比较。调试构建没有任何告警，测试与 Clippy 都发现不了。列表项的 key 直接写在循环体的第一个节点上；需要按身份重建单个组件时用单元素的带 key 循环（如 `for id in [id] { Detail { key: "{id}", id } }`）。
-- 默认门禁的 Clippy 用 dev profile；`wasm` 项另以 `wasm-release` 对两个页面 crate 运行 `cargo check` 并拒绝 rustc 告警，只在发布构型出现的告警（它可能指向只在发布构建里失效的代码）会让门禁失败。这一步不链接、不运行 `dx` 与 `wasm-opt`：这些步骤的告警仍只出现在 `mise run web-build` 的输出里，出现 `warning` 时要查明原因。
 - 本机编译加速（sccache、mold 等）只配置在用户级 `~/.cargo/config.toml`，不改仓库 profile；发布脚本会清空 Cargo 配置中的 rustc 包装器，不影响发布构建身份。多个工作树并行构建时各用独立的 target 目录。

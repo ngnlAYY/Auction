@@ -149,42 +149,32 @@ die "$migration 缺少 parse/protocol_drift 原因闭集分支\n" unless defined
 my @sql_codes = $sql_codes =~ /'([^']+)'/g;
 equal_set('数据库诊断原因', \@codes, \@sql_codes);
 
-my $decoder = read_source('crates/auction-web-admin/src/api/mail.rs');
-my ($web_codes) = $decoder =~ /
-    \("protocol_drift",\s*Some\(detail\)\)\s+if\s+value\.stage\s*==\s*"parse"\s*
-    =>\s*matches!\(\s*detail,\s*(.*?)\s*\),
-/sx;
-die "Admin 缺少 parse/protocol_drift 原因闭集分支\n" unless defined $web_codes;
-my @web_codes = $web_codes =~ /"([^"]+)"/g;
-equal_set('Admin 诊断原因', \@codes, \@web_codes);
-
-my $messages = read_source('crates/auction-web-admin/src/surface/mail/messages.rs');
-my @translated = $messages =~ /"(equipment_[a-z_]+)"\s*=>\s*t!\("(admin-mail-detail-source-[a-z-]+)"\)/g;
-my %translations = translation_map('Admin 诊断说明', \@codes, @translated);
-
 my $typescript_decoder = read_source('web/admin/src/api/mail-response.ts');
 my ($typescript_web_codes) = $typescript_decoder =~ /
     if\s*\(\s*category\s*===\s*"protocol_drift"\s*&&\s*detailCode\s*!==\s*null\s*&&\s*stage\s*===\s*"parse"\s*\)\s*\{\s*
     return\s*\(\s*(.*?)\s*\);/sx;
 die "TypeScript Admin 缺少 parse/protocol_drift 原因闭集分支\n"
     unless defined $typescript_web_codes;
-# 与 Rust 的 matches! 分支采用同一口径：提取该分支中的原因字符串，再与应用层闭集比较。
+# 提取该分支中的原因字符串，再与应用层闭集比较。
 my @typescript_web_codes = $typescript_web_codes =~ /"([^"]+)"/g;
 equal_set('TypeScript Admin 诊断原因', \@codes, \@typescript_web_codes);
 
 my $typescript_messages = read_source('web/admin/src/surface/mail/messages.ts');
 my @typescript_translated = $typescript_messages =~
     /case\s+"(equipment_[a-z_]+)":\s*return\s+t\("(admin-mail-detail-source-[a-z-]+)"\);/g;
-my %typescript_translations = translation_map('TypeScript Admin 诊断说明', \@codes, @typescript_translated);
+my %translations = translation_map('TypeScript Admin 诊断说明', \@codes, @typescript_translated);
+# 译文键由原因机械派生（去掉 equipment_ 前缀、下划线改连字符），互换两个原因的键会被拦下。
 for my $code (@codes) {
-    my $expected = $translations{$code};
-    my $actual = $typescript_translations{$code};
-    die "TypeScript Admin 诊断译文与 Rust Admin 不一致：$code 应为 $expected，实际为 $actual\n"
+    (my $suffix = $code) =~ s/\Aequipment_//;
+    $suffix =~ tr/_/-/;
+    my $expected = "admin-mail-detail-source-$suffix";
+    my $actual = $translations{$code};
+    die "TypeScript Admin 诊断译文键与原因不对应：$code 应为 $expected，实际为 $actual\n"
         unless $expected eq $actual;
 }
 
 for my $locale (qw(en ja ko zh-CN zh-TW)) {
-    my $translation = read_source("crates/auction-web-admin/i18n/$locale.ftl");
+    my $translation = read_source("web/admin/i18n/$locale.ftl");
     for my $id (map { $translations{$_} } @codes) {
         die "$locale 缺少诊断译文 $id\n" unless $translation =~ /^\Q$id\E\s*=/m;
     }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# i18n 门禁回归：在最小仓库骨架上运行真实的 `check.sh i18n`，覆盖两套实现、共享层、
+# i18n 门禁回归：在最小仓库骨架上运行真实的 `check.sh i18n`，覆盖两个 surface、共享层、
 # 平铺子集与源码枚举失败；平铺分行边界与 TypeScript 加载器共用 ci/checks/i18n-subset-samples.json。
 
 set -euo pipefail
@@ -57,7 +57,7 @@ run_gate() {
 write_public_locales() {
 	local locale
 	for locale in en ja ko zh-CN zh-TW; do
-		cat >"$fixture/crates/auction-web-public/i18n/$locale.ftl" <<'FTL'
+		cat >"$fixture/web/public/i18n/$locale.ftl" <<'FTL'
 greet = Hello { $name }
 flat = Plain
 shape = Shaped
@@ -70,7 +70,7 @@ FTL
 write_admin_locales() {
 	local locale
 	for locale in en ja ko zh-CN zh-TW; do
-		cat >"$fixture/crates/auction-web-admin/i18n/$locale.ftl" <<'FTL'
+		cat >"$fixture/web/admin/i18n/$locale.ftl" <<'FTL'
 admin-label = Admin
 shared-only = Shared
 FTL
@@ -79,17 +79,12 @@ FTL
 
 reset_fixture() {
 	gate_env=()
-	rm -rf -- "$fixture/crates" "$fixture/web"
-	mkdir -p "$fixture/crates/auction-web-public/src" "$fixture/crates/auction-web-public/i18n"
-	mkdir -p "$fixture/crates/auction-web-admin/src" "$fixture/crates/auction-web-admin/i18n"
-	mkdir -p "$fixture/crates/auction-web-shared/src"
-	mkdir -p "$fixture/web/public/src" "$fixture/web/admin/src" "$fixture/web/shared/src"
+	rm -rf -- "$fixture/web"
+	mkdir -p "$fixture/web/public/src" "$fixture/web/public/i18n"
+	mkdir -p "$fixture/web/admin/src" "$fixture/web/admin/i18n" "$fixture/web/shared/src"
 	write_public_locales
 	write_admin_locales
-	printf '%s\n' 'pub fn marker() -> &'"'"'static str { "greet" }' >"$fixture/crates/auction-web-public/src/lib.rs"
-	printf '%s\n' 'pub fn label() -> &'"'"'static str { crate::t!("admin-label") }' >"$fixture/crates/auction-web-admin/src/lib.rs"
-	printf '%s\n' 'pub fn marker() -> &'"'"'static str { "shared-only" }' >"$fixture/crates/auction-web-shared/src/lib.rs"
-	printf '%s\n' 'export const marker = "admin";' >"$fixture/web/admin/src/app.ts"
+	printf '%s\n' 'export const marker = "admin-label";' >"$fixture/web/admin/src/app.ts"
 	cat >"$fixture/web/public/src/app.ts" <<'TS'
 const greeting = t("greet", { name: "Ada" });
 const flat = t("flat");
@@ -107,7 +102,7 @@ TS
 }
 
 reset_fixture
-run_gate '基线：两套实现与共享层共用译文' 0 'Fluent 平铺子集检查通过'
+run_gate '基线：两个 surface 与共享层' 0 'Fluent 平铺子集检查通过'
 
 reset_fixture
 cat >"$fixture/web/shared/src/shared.ts" <<'TS'
@@ -138,25 +133,6 @@ cat >"$fixture/web/shared/src/shared.ts" <<'TS'
 const label = `${ /* t("ghost") */ t("absent") }`;
 TS
 run_gate '模板插值里的调用与注释' 1 'web/shared/src/shared.ts:1: t("absent")' 'ghost'
-
-reset_fixture
-cat >"$fixture/crates/auction-web-public/src/lib.rs" <<'RUST'
-// 示例：t!("greet", extra: 1)
-const EXAMPLE: &str = "t!(\"greet\", extra: 1)";
-const RAW: &str = r#"t!("greet", extra: 1)"#;
-const RAW_WITH_INNER_QUOTE: &str = r#"let _ = "q"; t!("absent-in-raw")"#;
-fn real() -> String { t!("greet", name: "Ada") }
-fn raw_key() -> String { t!(r#"flat"#) }
-RUST
-run_gate 'Rust 注释与原始字符串里的 t! 不算调用且支持 r#"key"#' 0 'Fluent 平铺子集检查通过'
-
-reset_fixture
-printf '%s\n' 'fn bad() -> String { t!(r#"absent-raw-key"#) }' >"$fixture/crates/auction-web-public/src/lib.rs"
-run_gate 'Rust 原始字符串实参缺键仍被捕获' 1 'crates/auction-web-public/src/lib.rs:1: t!("absent-raw-key")'
-
-reset_fixture
-printf '%s\n' 'fn label() -> String { t!("greet", extra: 1) }' >"$fixture/crates/auction-web-public/src/lib.rs"
-run_gate 'Rust 多传参数' 1 "crates/auction-web-public/src/lib.rs:1: t!(\"greet\") 调用传入的参数与译文需要的变量不一致：多出 \$extra"
 
 reset_fixture
 printf '%s\n' 't("greet");' >"$fixture/web/public/src/bad.tsx"
@@ -203,75 +179,49 @@ printf '%s\n' 'const key = "greet";' 't(key);' >"$fixture/web/public/src/bad.tsx
 run_gate '动态键沿用跳过规则' 0 'Fluent 平铺子集检查通过'
 
 reset_fixture
-sed -i "1s/.*/greet = Hello { \$name } { \$other }/" "$fixture/crates/auction-web-public/i18n/ja.ftl"
-run_gate '其它语言多写变量' 1 "crates/auction-web-public/i18n/ja.ftl:1: greet 引用了英文译文没有的变量 \$other"
+sed -i "1s/.*/greet = Hello { \$name } { \$other }/" "$fixture/web/public/i18n/ja.ftl"
+run_gate '其它语言多写变量' 1 "web/public/i18n/ja.ftl:1: greet 引用了英文译文没有的变量 \$other"
 
 reset_fixture
-sed -i '1s/.*/greet = Hello/' "$fixture/crates/auction-web-public/i18n/ja.ftl"
-run_gate '其它语言少写变量' 1 "crates/auction-web-public/i18n/ja.ftl:1: greet 缺少英文译文使用的变量 \$name"
+sed -i '1s/.*/greet = Hello/' "$fixture/web/public/i18n/ja.ftl"
+run_gate '其它语言少写变量' 1 "web/public/i18n/ja.ftl:1: greet 缺少英文译文使用的变量 \$name"
 
 reset_fixture
-cat >"$fixture/crates/auction-web-shared/src/lib.rs" <<'RUST'
-fn before() { let _ = crate::t!("shared-only"); }
-#[cfg(test)]
-mod tests {
-    fn fixture() { /* /* } */ } */ let _ = r##"} "# }"##; let _ = '}'; let _ = crate::t!("fixture-only"); }
-}
-fn after() { let _ = crate::t!("after-missing"); }
-RUST
-run_gate '内联测试模块之后的生产代码仍被检查' 1 \
-	'crates/auction-web-shared/src/lib.rs:6: t!("after-missing")' 'fixture-only'
-
-reset_fixture
-cat >"$fixture/crates/auction-web-shared/src/lib.rs" <<'RUST'
-#[cfg(test)]
-mod external;
-fn after() { let _ = crate::t!("production-missing"); }
-#[cfg(test)]
-mod tests {
-    fn fixture() { let _ = crate::t!("fixture-only"); }
-}
-RUST
-printf '%s\n' '// 外置测试模块。' >"$fixture/crates/auction-web-shared/src/external.rs"
-run_gate '外置测试模块之后的生产代码仍被检查' 1 \
-	'crates/auction-web-shared/src/lib.rs:3: t!("production-missing")' 'fixture-only'
-
-reset_fixture
-perl -0pi -e 's/^shape = .*$/shape = first\n    second/m' "$fixture/crates/auction-web-public/i18n/en.ftl"
-run_gate '平铺子集续行' 1 'crates/auction-web-public/i18n/en.ftl:4: 续行'
+perl -0pi -e 's/^shape = .*$/shape = first\n    second/m' "$fixture/web/public/i18n/en.ftl"
+run_gate '平铺子集续行' 1 'web/public/i18n/en.ftl:4: 续行'
 
 reset_fixture
 perl -0pi -e 's/^shape = .*$/shape = { "value" ->\n    [one] one\n   *[other] other\n    }/m' \
-	"$fixture/crates/auction-web-public/i18n/en.ftl"
-run_gate '平铺子集选择表达式' 1 'crates/auction-web-public/i18n/en.ftl:3: 选择表达式'
-run_gate '平铺子集选择表达式后的续行' 1 'crates/auction-web-public/i18n/en.ftl:4: 续行'
+	"$fixture/web/public/i18n/en.ftl"
+run_gate '平铺子集选择表达式' 1 'web/public/i18n/en.ftl:3: 选择表达式'
+run_gate '平铺子集选择表达式后的续行' 1 'web/public/i18n/en.ftl:4: 续行'
 
 reset_fixture
-perl -0pi -e 's/^shape = .*$/shape = text\n    .label = Label/m' "$fixture/crates/auction-web-public/i18n/en.ftl"
-run_gate '平铺子集属性' 1 'crates/auction-web-public/i18n/en.ftl:4: 属性'
+perl -0pi -e 's/^shape = .*$/shape = text\n    .label = Label/m' "$fixture/web/public/i18n/en.ftl"
+run_gate '平铺子集属性' 1 'web/public/i18n/en.ftl:4: 属性'
 
 reset_fixture
-perl -0pi -e 's/^shape = .*$/shape = Shaped\n-brand = Name/m' "$fixture/crates/auction-web-public/i18n/en.ftl"
-run_gate '平铺子集术语定义' 1 'crates/auction-web-public/i18n/en.ftl:4: 术语定义'
+perl -0pi -e 's/^shape = .*$/shape = Shaped\n-brand = Name/m' "$fixture/web/public/i18n/en.ftl"
+run_gate '平铺子集术语定义' 1 'web/public/i18n/en.ftl:4: 术语定义'
 
 reset_fixture
-perl -0pi -e 's/^shape = .*$/shape = { -brand }/m' "$fixture/crates/auction-web-public/i18n/en.ftl"
-run_gate '平铺子集术语引用' 1 'crates/auction-web-public/i18n/en.ftl:3: 术语引用'
+perl -0pi -e 's/^shape = .*$/shape = { -brand }/m' "$fixture/web/public/i18n/en.ftl"
+run_gate '平铺子集术语引用' 1 'web/public/i18n/en.ftl:3: 术语引用'
 
 reset_fixture
-perl -0pi -e 's/^shape = .*$/shape = { other-key }/m' "$fixture/crates/auction-web-public/i18n/en.ftl"
-run_gate '平铺子集消息引用' 1 'crates/auction-web-public/i18n/en.ftl:3: 消息引用'
+perl -0pi -e 's/^shape = .*$/shape = { other-key }/m' "$fixture/web/public/i18n/en.ftl"
+run_gate '平铺子集消息引用' 1 'web/public/i18n/en.ftl:3: 消息引用'
 
 reset_fixture
-perl -0pi -e 's/^shape = .*$/shape = { NUMBER(\$value) }/m' "$fixture/crates/auction-web-public/i18n/en.ftl"
-run_gate '平铺子集函数调用' 1 'crates/auction-web-public/i18n/en.ftl:3: 函数调用'
+perl -0pi -e 's/^shape = .*$/shape = { NUMBER(\$value) }/m' "$fixture/web/public/i18n/en.ftl"
+run_gate '平铺子集函数调用' 1 'web/public/i18n/en.ftl:3: 函数调用'
 
 reset_fixture
-perl -0pi -e 'binmode ARGVOUT, ":encoding(UTF-8)"; s/^shape = .*$/shape = first\x{2028}second/m' "$fixture/crates/auction-web-public/i18n/en.ftl"
-run_gate '正文里的 U+2028' 1 'crates/auction-web-public/i18n/en.ftl:3: 正文包含 U+2028/U+2029'
+perl -0pi -e 'binmode ARGVOUT, ":encoding(UTF-8)"; s/^shape = .*$/shape = first\x{2028}second/m' "$fixture/web/public/i18n/en.ftl"
+run_gate '正文里的 U+2028' 1 'web/public/i18n/en.ftl:3: 正文包含 U+2028/U+2029'
 
 reset_fixture
-perl -0pi -e 's/\n/\r\n/g' "$fixture/crates/auction-web-public/i18n/en.ftl"
+perl -0pi -e 's/\n/\r\n/g' "$fixture/web/public/i18n/en.ftl"
 run_gate 'CRLF 分行与加载器一致' 0 'Fluent 平铺子集检查通过'
 
 reset_fixture
@@ -433,79 +383,6 @@ for my $sample (
         $parsed = parse_typescript($source);
     }
     is_deeply([$parsed, $stderr], [{ calls => $calls, literals => [] }, ''], "99 层模板插值 $middle 的解析结果与标准错误");
-}
-
-done_testing();
-PERL
-
-timeout 10 perl -Ici/checks <<'PERL' || fail 'Rust 内联测试模块掩蔽'
-use strict;
-use warnings;
-use utf8;
-use open qw(:std :encoding(UTF-8));
-use Test::More;
-use I18nSource qw(strip_rust_inline_tests);
-
-my $before = "// 前\nfn before() {}\n";
-my $after = "fn after() {} // \"#\n";
-my $hashes = '#' x 255;
-for my $sample (
-    ['普通字符串', q~let _ = "雪 } \"# // {";~],
-    ['字节字符串', q~let _ = b"} \"# // {";~],
-    ['零个井号的原始字符串', q~let _ = r"} // \";~],
-    ['单井号的原始字符串', q~let _ = r#"} " // # {"#;~],
-    ['多井号的原始字符串', q~let _ = r##"} "# // {"##;~],
-    ['255 个井号的原始字符串', 'let _ = r' . $hashes . q~"} "# // {"~ . $hashes . ';'],
-    ['零个井号的原始字节字符串', q~let _ = br"} // \";~],
-    ['单井号的原始字节字符串', q~let _ = br#"} " // # {"#;~],
-    ['多井号的原始字节字符串', q~let _ = br##"} "# // {"##;~],
-    ['C 字符串', q~let _ = c"} \"# // {";~],
-    ['零个井号的原始 C 字符串', q~let _ = cr"} // \";~],
-    ['单井号的原始 C 字符串', q~let _ = cr#"} " // # {"#;~],
-    ['多井号的原始 C 字符串', q~let _ = cr##"} "# // {"##;~],
-    ['普通字符', q~let _ = ('a', '}');~],
-    ['转义单引号', q~let _ = ('\'', '}');~],
-    ['转义的字节字符', q~let _ = (b'\'', b'}');~],
-    ['带下划线的 Unicode 字符转义', q~let _ = ('\u{7d______}', '}');~],
-    ['生命周期', q~let _: &'static _=&'}';~],
-    ['Unicode 生命周期', q~fn f<'Ᲊ>() {}~],
-    ['静态生命周期', q~let _: &'static str = "}";~],
-    ['循环标签', q~'a: loop { break 'a; }~],
-    ['右花括号字节字符', q~let _ = b'}';~],
-    ['Unicode 字符转义', q~let _ = '\u{7d}';~],
-    ['嵌套块注释', q~/* /* } "# // */ } "# // */~],
-) {
-    my ($name, $body) = @$sample;
-    my $module = "#[cfg(test)]\nmod tests {\n    fn fixture() { $body }\n}\n";
-    my $masked = $module =~ s/[^\r\n\x{2028}\x{2029}]/ /gr;
-    is(strip_rust_inline_tests($before . $module . $after), $before . $masked . $after, $name);
-}
-
-for my $sample (
-    ['模块头的行注释', "#[cfg(test)]\nmod// { }\r{\n tests // { }\r{\n{ // }\r}\n}\n"],
-    ['模块头的嵌套块注释', "#[cfg(test)]\nmod/* { /* } */ } */tests /* { } /* */ */ {}\n"],
-    ['CRLF 属性行', "#[cfg(test)] \t\r\nmod tests {}\n"],
-    ['原始标识符模块名', "#[cfg(test)]\nmod r#mod {}\n"],
-) {
-    my ($name, $module) = @$sample;
-    my $masked = $module =~ s/[^\r\n\x{2028}\x{2029}]/ /gr;
-    is(strip_rust_inline_tests($before . $module . $after), $before . $masked . $after, $name);
-}
-
-my $complete = "#[cfg(test)]\nmod complete {}\n";
-my $masked = $complete =~ s/[^\r\n\x{2028}\x{2029}]/ /gr;
-my $module_start = "#[cfg(test)]\nmod broken { ";
-for my $sample (
-    ['未闭合的原始字符串', $module_start . 'r#" }'],
-    ['未闭合的原始字节字符串', $module_start . 'br#" }'],
-    ['未闭合的普通字符串', $module_start . '" }'],
-    ['未闭合的嵌套块注释', $module_start . '/* /* } */'],
-    ['未闭合的模块花括号', $module_start],
-    ['测试属性后的未闭合块注释', "#[cfg(test)]\n/*"],
-) {
-    my ($name, $open) = @$sample;
-    my $tail = "$open\n#[cfg(test)]\nmod later {}\n";
-    is(strip_rust_inline_tests($complete . $tail), $masked . $tail, $name);
 }
 
 done_testing();
