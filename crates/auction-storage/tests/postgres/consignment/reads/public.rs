@@ -74,45 +74,40 @@ async fn assert_forced_hidden(fixture: &Fixture, listing: &Listing<'_>, reason: 
         .await;
 }
 
+/// 资格消失时公开读强制隐藏：关闭准入、旧纪元重开、卖家失效与生效中的黑名单。
 #[tokio::test]
-async fn postgres_public_admission_disabled_hides_listing() {
-    let fixture = Fixture::new().await;
-    let listing = eligible_listing(&fixture, 510).await;
-    fixture.sql("UPDATE public.consignment_lookup_control SET admitting = false").await;
-    assert_forced_hidden(&fixture, &listing, ListingReason::ServiceDisabled).await;
-}
-
-#[tokio::test]
-async fn postgres_public_old_epoch_stays_hidden_after_reopening() {
-    let fixture = Fixture::new().await;
-    let listing = eligible_listing(&fixture, 511).await;
-    fixture
-        .sql("UPDATE public.consignment_lookup_control SET admitting = true, enabled_epoch = 2")
-        .await;
-    assert_forced_hidden(&fixture, &listing, ListingReason::ServiceDisabled).await;
-}
-
-#[tokio::test]
-async fn postgres_public_inactive_seller_is_hidden() {
-    let fixture = Fixture::new().await;
-    let listing = eligible_listing(&fixture, 512).await;
-    fixture
-        .sql(&format!("UPDATE public.users SET status = 'blacklisted' WHERE id = '{SELLER}'"))
-        .await;
-    assert_forced_hidden(&fixture, &listing, ListingReason::SellerIneligible).await;
-}
-
-#[tokio::test]
-async fn postgres_public_active_blacklist_is_hidden() {
-    let fixture = Fixture::new().await;
-    let listing = eligible_listing(&fixture, 513).await;
-    fixture
-        .sql(&format!(
-            "INSERT INTO public.user_blacklist (user_id,public_reason,actor)
-        VALUES ('{SELLER}','Fake reason','Fake operator')"
-        ))
-        .await;
-    assert_forced_hidden(&fixture, &listing, ListingReason::SellerIneligible).await;
+async fn postgres_public_listing_is_hidden_when_admission_or_seller_eligibility_is_lost() {
+    for (id, sql, reason) in [
+        (
+            510,
+            "UPDATE public.consignment_lookup_control SET admitting = false".to_owned(),
+            ListingReason::ServiceDisabled,
+        ),
+        (
+            511,
+            "UPDATE public.consignment_lookup_control SET admitting = true, enabled_epoch = 2"
+                .to_owned(),
+            ListingReason::ServiceDisabled,
+        ),
+        (
+            512,
+            format!("UPDATE public.users SET status = 'blacklisted' WHERE id = '{SELLER}'"),
+            ListingReason::SellerIneligible,
+        ),
+        (
+            513,
+            format!(
+                "INSERT INTO public.user_blacklist (user_id,public_reason,actor)
+                 VALUES ('{SELLER}','Fake reason','Fake operator')"
+            ),
+            ListingReason::SellerIneligible,
+        ),
+    ] {
+        let fixture = Fixture::new().await;
+        let listing = eligible_listing(&fixture, id).await;
+        fixture.sql(&sql).await;
+        assert_forced_hidden(&fixture, &listing, reason).await;
+    }
 }
 
 #[tokio::test]

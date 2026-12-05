@@ -42,45 +42,9 @@ const TABLES: [&str; 29] = [
     "mail_disposition_proofs",
 ];
 
-const CRITICAL_CONSTRAINTS: [&str; 37] = [
-    "c4_season_world_season_uq",
-    "c4_session_identity_uq",
-    "c4_readiness_senders_ck",
-    "c4_original_pk",
-    "c4_link_mailbox_uq",
-    "c4_envelope_shape_ck",
-    "c4_observation_manifest_ck",
-    "c4_observation_derived_ck",
-    "c4_conflict_pk",
-    "c4_initial_decision_kind_ck",
-    "c4_quarantine_state_ck",
-    "c4_quarantine_responsibility_ck",
-    "c4_recheck_shape_ck",
-    "c4_final_kind_ck",
-    "c4_release_branch_ck",
-    "c4_handoff_key_uq",
-    "c4_res_generation_uq",
-    "c4_res_secret_shape_ck",
-    "c4_claim_holder_ck",
-    "c4_asset_identity_uq",
-    "c4_item_ordinal_uq",
-    "c4_item_reservation_uq",
-    "c4_position_item_uq",
-    "c4_position_state_ck",
-    "c4_generation_number_ck",
-    "c4_custody_event_state_ck",
-    "c4_control_kind_ck",
-    "c4_handoff_edge_source_ck",
-    "c7_handoff_edge_kinds_ck",
-    "c4_notice_business_uq",
-    "c4_work_shape_ck",
-    "c4_attempt_identity_uq",
-    "c4_start_identity_uq",
-    "c4_command_schema_version_ck",
-    "c4_command_typed_target_ck",
-    "consignment_command_receipt",
-    "c4_delivery_consignment_payload_ck",
-];
+/// constraints/ 的违反行未逐名覆盖的关键约束；其余 c4_ 命名约束的存在由该覆盖用例逐名证明。
+const CRITICAL_CONSTRAINTS: [&str; 4] =
+    ["c4_original_pk", "c4_conflict_pk", "c7_handoff_edge_kinds_ck", "consignment_command_receipt"];
 
 const FACTS: [&str; 21] = [
     "consignment_season_windows",
@@ -343,29 +307,6 @@ async fn postgres_consignment_deposit_constraints_and_append_only_triggers_are_e
     .await
     .expect("读取投影表上的只追加触发器");
     assert!(projection_mutation.is_empty(), "投影表不应有只追加触发器：{projection_mutation:?}");
-}
-
-#[tokio::test]
-async fn postgres_consignment_deposit_schema_accepts_the_valid_graph_and_extra_projections() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
-    let pool = runtime.postgres_pool();
-    seed_accepted(pool).await;
-    succeeds(pool, &additional_rows()).await;
-
-    let counts: (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
-        "SELECT
-            (SELECT count(*) FROM public.consignment_deposit_items),
-            (SELECT count(*) FROM public.consignment_custody_positions),
-            (SELECT count(*) FROM public.mail_quarantine_rechecks),
-            (SELECT count(*) FROM public.mail_original_links),
-            (SELECT count(*) FROM public.consignment_mail_readiness),
-            (SELECT count(*) FROM public.consignment_reservation_secrets)",
-    )
-    .fetch_one(pool)
-    .await
-    .expect("读取合法图计数");
-    assert_eq!(counts, (1, 1, 1, 1, 1, 1));
 }
 
 #[tokio::test]

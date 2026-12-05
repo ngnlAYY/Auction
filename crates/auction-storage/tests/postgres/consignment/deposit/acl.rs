@@ -1,4 +1,5 @@
-//! 000134 运行账号矩阵、函数 ACL 收口与重授权幂等。
+//! 000134 运行账号矩阵、模板库的函数 ACL 收口与重授权幂等；restore 后整条授权链的收口见
+//! runtime_privileges.rs。
 
 use std::collections::BTreeSet;
 
@@ -7,6 +8,7 @@ use sqlx::PgPool;
 
 use super::support::{fails, succeeds};
 use crate::support::TestDatabase;
+use crate::support::fixtures::{runtime_table_privileges, runtime_updatable_columns};
 
 const PROJECTIONS: &[(&str, &[&str])] = &[
     (
@@ -147,7 +149,6 @@ async fn assert_matrix(pool: &PgPool) {
 async fn postgres_consignment_deposit_runtime_acl_matches_the_declared_matrix() {
     let database = TestDatabase::create().await.expect("克隆模板库");
     let runtime = database.store().await.expect("以运行账号连接");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
     let pool = runtime.postgres_pool();
     assert_matrix(pool).await;
     let function_acl: (bool, bool, bool) = sqlx::query_as(
@@ -176,41 +177,6 @@ async fn postgres_consignment_deposit_runtime_acl_matches_the_declared_matrix() 
     .await
     .expect("读取 PUBLIC 函数执行权");
     assert_eq!(public_execute, 0);
-
-    succeeds(
-        owner.postgres_pool(),
-        "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM auction_runtime;
-         SELECT public.apply_auction_runtime_privileges();",
-    )
-    .await;
-    assert_matrix(pool).await;
-
-    succeeds(
-        owner.postgres_pool(),
-        "GRANT EXECUTE ON FUNCTION public.apply_auction_runtime_privileges() TO PUBLIC;
-         GRANT EXECUTE ON FUNCTION public.apply_auction_runtime_privileges() TO auction_runtime;
-         GRANT EXECUTE ON FUNCTION public.apply_auction_runtime_privileges_000132() TO PUBLIC;
-         GRANT EXECUTE ON FUNCTION public.apply_auction_runtime_privileges_000132() TO auction_runtime;
-         SELECT public.apply_auction_runtime_privileges();",
-    )
-    .await;
-    let restored: (bool, bool, i64) = sqlx::query_as(
-        "SELECT has_function_privilege('auction_runtime',
-                    'public.apply_auction_runtime_privileges()', 'EXECUTE'),
-                has_function_privilege('auction_runtime',
-                    'public.apply_auction_runtime_privileges_000132()', 'EXECUTE'),
-                (SELECT count(*)::bigint FROM pg_proc AS procedure
-                 CROSS JOIN LATERAL aclexplode(COALESCE(
-                     procedure.proacl, acldefault('f'::\"char\", procedure.proowner))) AS acl
-                 WHERE procedure.oid IN (
-                     'public.apply_auction_runtime_privileges()'::regprocedure,
-                     'public.apply_auction_runtime_privileges_000132()'::regprocedure)
-                   AND acl.grantee = 0 AND acl.privilege_type = 'EXECUTE')",
-    )
-    .fetch_one(pool)
-    .await
-    .expect("读取恢复后的函数 ACL");
-    assert_eq!(restored, (false, false, 0));
 }
 
 #[tokio::test]
@@ -315,41 +281,9 @@ async fn postgres_consignment_deposit_acl_keeps_existing_objects_unchanged_and_i
 async fn runtime_matrix(pool: &PgPool) -> BTreeSet<String> {
     let mut matrix = BTreeSet::new();
     for table in TABLES {
-        let (select, insert, update, delete, truncate, references, trigger): (
-            bool,
-            bool,
-            bool,
-            bool,
-            bool,
-            bool,
-            bool,
-        ) = sqlx::query_as(
-            "SELECT has_table_privilege('auction_runtime', $1, 'SELECT'),
-                    has_table_privilege('auction_runtime', $1, 'INSERT'),
-                    has_table_privilege('auction_runtime', $1, 'UPDATE'),
-                    has_table_privilege('auction_runtime', $1, 'DELETE'),
-                    has_table_privilege('auction_runtime', $1, 'TRUNCATE'),
-                    has_table_privilege('auction_runtime', $1, 'REFERENCES'),
-                    has_table_privilege('auction_runtime', $1, 'TRIGGER')",
-        )
-        .bind(format!("public.{table}"))
-        .fetch_one(pool)
-        .await
-        .expect("读取表权限");
-        matrix.insert(format!(
-            "table|{table}|{select}|{insert}|{update}|{delete}|{truncate}|{references}|{trigger}"
-        ));
-        let mut columns: Vec<String> = sqlx::query_scalar(
-            "SELECT attname::text FROM pg_attribute
-             WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped
-               AND has_column_privilege(attrelid, attname, 'UPDATE')
-             ORDER BY attname",
-        )
-        .bind(format!("public.{table}"))
-        .fetch_all(pool)
-        .await
-        .expect("读取列级更新权限");
-        columns.sort_unstable();
+        let flags = runtime_table_privileges(pool, table).await;
+        matrix.insert(format!("table|{table}|{flags:?}"));
+        let columns = runtime_updatable_columns(pool, table).await;
         matrix.insert(format!("columns|{table}|{}", columns.join(",")));
     }
     let sequences: Vec<(String, bool, bool, bool)> = sqlx::query_as(

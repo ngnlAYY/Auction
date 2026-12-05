@@ -61,16 +61,16 @@ async fn sale(pool: &PgPool, world: &'static str, sequence: i64) -> Sale {
     .await
 }
 
+/// 000131 建立的复合外键至今仍在：冲正行不得与 recovery/auction 处于不同世界。种子先于冲正，
+/// 迁移 131 本身不处理历史冲正，因此直接在已迁移的克隆库上验证。
 #[tokio::test]
 async fn postgres_migration_131_rejects_compensation_reversal_world_mismatch() {
-    let database = support::TestDatabase::create_empty().await.expect("新建空库");
+    let database = support::TestDatabase::create().await.expect("克隆模板库");
     let store = database.maintenance_store().await.expect("连接测试库 owner");
     let pool = store.postgres_pool();
-    postgres_migrate_to(pool, 130).await.expect("迁移到 000130");
     let recovery = sale(pool, "main", 7_700_001).await;
-    postgres_migrate_to(pool, 131).await.expect("迁移 000131");
 
-    let result = sqlx::query(
+    let error = sqlx::query(
         "INSERT INTO public.compensation_pool_reversals
             (id, recovery_id, world_id, auction_id, lot_id, rule_version, resolution,
              tax_amount, compensation_amount, tax_reversed, opening_balance, closing_balance,
@@ -82,8 +82,11 @@ async fn postgres_migration_131_rejects_compensation_reversal_world_mismatch() {
     .bind(recovery.auction_id)
     .bind(recovery.lot_id)
     .execute(pool)
-    .await;
-    assert!(result.is_err(), "复合外键必须拒绝与 recovery/auction 不同世界的冲正");
+    .await
+    .expect_err("复合外键必须拒绝与 recovery/auction 不同世界的冲正");
+    let error = error.as_database_error().expect("期望服务端 SQLSTATE");
+    assert_eq!(error.code().as_deref(), Some("23503"));
+    assert_eq!(error.constraint(), Some("compensation_pool_reversals_auction_world_fkey_000131"));
     store.postgres_pool().close().await;
 }
 

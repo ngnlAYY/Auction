@@ -48,14 +48,14 @@ async fn insert_failed_notification(pool: &sqlx::PgPool) -> (Uuid, i64) {
     (id, fencing_version)
 }
 
-#[tokio::test]
-async fn postgres_acknowledge_appends_disposition_and_is_visible_in_detail() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
-    let (delivery_id, fencing_version) = insert_failed_notification(store.postgres_pool()).await;
-    let command_id = Uuid::new_v4();
-    let reason = "historical failure handled outside the outbox";
-    let command = DeliveryAcknowledgementCommand {
+/// Admin 以 `reason` 确认 `delivery_id` 在 `fencing_version` 上的失败已处置。
+fn ack_command(
+    command_id: Uuid,
+    delivery_id: Uuid,
+    fencing_version: i64,
+    reason: &str,
+) -> DeliveryAcknowledgementCommand {
+    DeliveryAcknowledgementCommand {
         command_id,
         delivery_id,
         expected_fencing_version: fencing_version,
@@ -70,7 +70,17 @@ async fn postgres_acknowledge_appends_disposition_and_is_visible_in_detail() {
             "admin",
             reason,
         ),
-    };
+    }
+}
+
+#[tokio::test]
+async fn postgres_acknowledge_appends_disposition_and_is_visible_in_detail() {
+    let database = support::TestDatabase::create().await.expect("克隆模板库");
+    let store = database.store().await.expect("连接克隆测试数据库");
+    let (delivery_id, fencing_version) = insert_failed_notification(store.postgres_pool()).await;
+    let command_id = Uuid::new_v4();
+    let reason = "historical failure handled outside the outbox";
+    let command = ack_command(command_id, delivery_id, fencing_version, reason);
 
     let (_, _, blocker) = store.detail_with_guard(delivery_id).await.unwrap();
     assert_eq!(blocker, None);
@@ -113,22 +123,7 @@ async fn postgres_acknowledge_appends_disposition_and_is_visible_in_detail() {
     // 同一命令同参重放返回原结果；不同原因同命令 ID 必须冲突。
     let replay = store.acknowledge(command).await.expect("同参重放");
     assert_eq!(replay.kind, "operator_acknowledged");
-    let conflicting = DeliveryAcknowledgementCommand {
-        command_id,
-        delivery_id,
-        expected_fencing_version: fencing_version,
-        actor_source: DeliveryDispositionActorSource::Admin,
-        actor_id: "admin".to_owned(),
-        reason: "different reason".to_owned(),
-        operator_identity: None,
-        request_id: None,
-        request_hash: DeliveryAcknowledgementCommand::request_hash(
-            delivery_id,
-            fencing_version,
-            "admin",
-            "different reason",
-        ),
-    };
+    let conflicting = ack_command(command_id, delivery_id, fencing_version, "different reason");
     assert_matches!(
         store.acknowledge(conflicting).await,
         Err(auction_application::core::ApplicationError::DeliveryDisposition(
@@ -149,49 +144,7 @@ async fn postgres_acknowledge_appends_disposition_and_is_visible_in_detail() {
 }
 
 #[tokio::test]
-async fn postgres_acknowledge_rejects_funded_or_obligation_delivery() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接克隆测试数据库");
-    let (delivery_id, fencing_version) = insert_failed_notification(store.postgres_pool()).await;
-    // 追加非零 Credits 后不再具备确认资格；服务端必须从数据库重新读取，不信命令形状。
-    sqlx::query(
-        "UPDATE public.deliveries
-         SET payload = payload || '{\"credits\":1}'::jsonb
-         WHERE id = $1",
-    )
-    .bind(delivery_id)
-    .execute(store.postgres_pool())
-    .await
-    .expect("修改测试载荷");
-    let (_, _, blocker) = store.detail_with_guard(delivery_id).await.unwrap();
-    assert_eq!(blocker, Some(DeliveryAdminGuardBlocker::NotAcknowledgeable));
-    let reason = "must not be accepted";
-    let command = DeliveryAcknowledgementCommand {
-        command_id: Uuid::new_v4(),
-        delivery_id,
-        expected_fencing_version: fencing_version,
-        actor_source: DeliveryDispositionActorSource::Admin,
-        actor_id: "admin".to_owned(),
-        reason: reason.to_owned(),
-        operator_identity: None,
-        request_id: None,
-        request_hash: DeliveryAcknowledgementCommand::request_hash(
-            delivery_id,
-            fencing_version,
-            "admin",
-            reason,
-        ),
-    };
-    assert_matches!(
-        store.acknowledge(command).await,
-        Err(auction_application::core::ApplicationError::DeliveryDisposition(
-            DeliveryDispositionCommandError::NotAcknowledgeable
-        ))
-    );
-}
-
-#[tokio::test]
-async fn postgres_acknowledge_rejects_non_send_operation_and_consignment_disposition() {
+async fn postgres_acknowledge_rejects_funded_non_send_or_consignment_disposition() {
     let database = support::TestDatabase::create().await.expect("克隆模板库");
     let store = database.store().await.expect("连接克隆测试数据库");
     let decision = Uuid::new_v4();
@@ -203,7 +156,16 @@ async fn postgres_acknowledge_rejects_non_send_operation_and_consignment_disposi
              "decision_id":"{decision}","work_id":"{work}"}}"#
     );
 
+    // 非零 Credits 的投递不再具备确认资格；服务端必须从数据库重新读取，不信命令形状。
     for (origin_kind, origin_id, payload, is_consignment_disposition) in [
+        (
+            "mail_intake",
+            None,
+            r#"{"schema_version":1,"operation":"send","template":"register_key",
+                "credits":1,"cod":0,"attachment_ids":[]}"#
+                .to_owned(),
+            false,
+        ),
         (
             "mail_intake",
             None,
@@ -234,23 +196,8 @@ async fn postgres_acknowledge_rejects_non_send_operation_and_consignment_disposi
         .expect("更新测试投递");
         let (_, _, blocker) = store.detail_with_guard(delivery_id).await.unwrap();
         assert_eq!(blocker, Some(DeliveryAdminGuardBlocker::NotAcknowledgeable));
-        let reason = "must reject non-send or consignment_disposition";
-        let command = DeliveryAcknowledgementCommand {
-            command_id: Uuid::new_v4(),
-            delivery_id,
-            expected_fencing_version: fencing_version,
-            actor_source: DeliveryDispositionActorSource::Admin,
-            actor_id: "admin".to_owned(),
-            reason: reason.to_owned(),
-            operator_identity: None,
-            request_id: None,
-            request_hash: DeliveryAcknowledgementCommand::request_hash(
-                delivery_id,
-                fencing_version,
-                "admin",
-                reason,
-            ),
-        };
+        let command =
+            ack_command(Uuid::new_v4(), delivery_id, fencing_version, "must not be accepted");
         assert_matches!(
             store.acknowledge(command).await,
             Err(auction_application::core::ApplicationError::DeliveryDisposition(

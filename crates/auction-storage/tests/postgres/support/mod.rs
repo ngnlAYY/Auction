@@ -65,7 +65,7 @@ impl TestDatabase {
 
     /// 在一次性本机集群创建空库，供需要 superuser 的 DDL 回归使用。
     pub async fn create_empty_isolated() -> Result<Self, String> {
-        Self::create_inner(Arc::new(bootstrap(None).await?), true).await
+        Self::create_inner(Arc::new(bootstrap(None, false).await?), true).await
     }
 
     async fn create_inner(cluster: Arc<Cluster>, empty: bool) -> Result<Self, String> {
@@ -286,12 +286,13 @@ async fn shared_cluster() -> Result<Arc<Cluster>, String> {
     if let Some(cluster) = guard.upgrade() {
         return Ok(cluster);
     }
-    let cluster = Arc::new(bootstrap(env::var("AUCTION_TEST_DATABASE_URL").ok()).await?);
+    let cluster = Arc::new(bootstrap(env::var("AUCTION_TEST_DATABASE_URL").ok(), true).await?);
     *guard = Arc::downgrade(&cluster);
     Ok(cluster)
 }
 
-async fn bootstrap(external_url: Option<String>) -> Result<Cluster, String> {
+/// 启动或接入测试服务器并建立运行账号；`with_template` 为假时（一次性隔离集群只建空库）不准备模板库。
+async fn bootstrap(external_url: Option<String>, with_template: bool) -> Result<Cluster, String> {
     let (admin_url, server) = match external_url.as_deref().map(str::trim) {
         Some(url) if !url.is_empty() => (url.to_owned(), None),
         _ => {
@@ -357,9 +358,11 @@ async fn bootstrap(external_url: Option<String>) -> Result<Cluster, String> {
          END $$;",
     )
     .await?;
-    let statement = format!("CREATE DATABASE {}", quote_ident(&cluster.template));
-    run_sql(&cluster.admin_url, &statement).await?;
-    prepare_template(&cluster).await?;
+    if with_template {
+        let statement = format!("CREATE DATABASE {}", quote_ident(&cluster.template));
+        run_sql(&cluster.admin_url, &statement).await?;
+        prepare_template(&cluster).await?;
+    }
     // 只授予 auction_runtime 成员资格（默认 INHERIT），不带任何角色属性；外部服务器上要求维护角色
     // 创建一次性登录角色需要维护身份对 auction_runtime 的 ADMIN OPTION；上面已显式检查。
     // 维护角色只继承本次创建的临时登录角色，以便 FORCE 删除时终止它的连接。

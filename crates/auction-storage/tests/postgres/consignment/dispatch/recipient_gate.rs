@@ -3,7 +3,7 @@
 
 use auction_application::consignment::{ConsignmentError, DepositBusinessRejection, WriteStart};
 use auction_domain::consignment::dispatch::AttemptKey;
-use sqlx::PgPool;
+use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 use super::super::contracts::fixture::{CONTRACT, OBLIGATION_1};
@@ -141,39 +141,46 @@ async fn postgres_consignment_dispatch_write_start_rolls_back_with_its_order_eve
     assert_eq!(position, "committed");
 }
 
-/// 结算事务先锁受益用户、再锁履约行；起写按“受益用户 → 履约行”接线，两者交错只排队、不死锁。
+/// 结算顺序的事务先锁受益用户或寄售投递、再锁履约行；起写按“受益用户 → 投递 → 履约行”接线，在先锁
+/// 的那一行上排队，对方拿到履约行后提交，两边都完成、无 40P01。确定性交错：先持第一把锁，等起写进入
+/// 锁等待，再取履约行。
 #[tokio::test]
 async fn postgres_consignment_dispatch_write_start_lock_order_matches_settlement_and_never_deadlocks()
  {
-    let seeded = Seeded::purchased().await;
-    let pool = seeded.pool().clone();
-    let (attempt, token) = attempt_ready(&seeded).await;
+    for first_lock in ["users", "deliveries"] {
+        let seeded = Seeded::purchased().await;
+        let pool = seeded.pool().clone();
+        let (attempt, token) = attempt_ready(&seeded).await;
+        let row =
+            if first_lock == "users" { USER_2.to_owned() } else { seeded.delivery_id.to_string() };
 
-    let mut settlement = pool.begin().await.expect("结算事务");
-    sqlx::query("SELECT 1 FROM public.users WHERE id = $1::uuid FOR UPDATE")
-        .bind(USER_2)
+        let mut settlement = pool.begin().await.expect("结算顺序事务");
+        sqlx::query(AssertSqlSafe(format!(
+            "SELECT 1 FROM public.{first_lock} WHERE id = $1::uuid FOR UPDATE"
+        )))
+        .bind(row)
         .execute(&mut *settlement)
         .await
-        .expect("结算锁受益用户");
-    let service = seeded.service();
-    let write_start =
-        tokio::spawn(
-            async move { service.mark_write_started(attempt, token, Some(binding())).await },
-        );
-    assert!(lock_wait_observed(&pool).await, "起写没有进入受益用户行的锁等待");
-    sqlx::query(
-        "SELECT 1 FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1::uuid
-         FOR UPDATE",
-    )
-    .bind(OBLIGATION_1)
-    .execute(&mut *settlement)
-    .await
-    .expect("结算锁履约行（起写尚未持有它）");
-    settlement.commit().await.expect("结算提交");
+        .expect("先锁第一行");
+        let service = seeded.service();
+        let write_start = tokio::spawn(async move {
+            service.mark_write_started(attempt, token, Some(binding())).await
+        });
+        assert!(lock_wait_observed(&pool).await, "起写没有在 {first_lock} 行上进入锁等待");
+        sqlx::query(
+            "SELECT 1 FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1::uuid
+             FOR UPDATE",
+        )
+        .bind(OBLIGATION_1)
+        .execute(&mut *settlement)
+        .await
+        .expect("再锁履约行（起写尚未持有它）");
+        settlement.commit().await.expect("结算提交");
 
-    let started = write_start.await.expect("起写任务").expect("起写不得死锁");
-    assert!(matches!(started, WriteStart::FirstCommitted { .. }), "{started:?}");
-    assert_eq!(send_writes(&pool, seeded.delivery_id).await, (1, 1));
+        let started = write_start.await.expect("起写任务").expect("起写不得死锁");
+        assert!(matches!(started, WriteStart::FirstCommitted { .. }), "{first_lock}: {started:?}");
+        assert_eq!(send_writes(&pool, seeded.delivery_id).await, (1, 1), "{first_lock}");
+    }
 }
 
 /// 登记尝试（activate 等价点）同样核对受益人：改名后不登记尝试、不占 fence、零外写。
@@ -216,40 +223,4 @@ async fn postgres_consignment_dispatch_write_start_without_a_credential_is_not_a
     assert_eq!(error, ConsignmentError::Deposit(DepositBusinessRejection::ActionNotAllowed));
     assert_eq!(send_writes(pool, seeded.delivery_id).await, (0, 0));
     assert_eq!(delivery_status(pool, seeded.delivery_id).await, "claimed");
-}
-
-/// 按全局顺序先锁寄售投递、再锁履约行的事务，与起写（受益用户 → 投递 → 履约行）交错：起写在投递
-/// 行上排队，对方拿到履约行后提交，两边都完成、无 40P01。确定性交错：先持投递锁，等起写进入锁等待，
-/// 再取履约行。
-#[tokio::test]
-async fn postgres_consignment_dispatch_write_start_queues_on_the_delivery_before_the_fulfillment() {
-    let seeded = Seeded::purchased().await;
-    let pool = seeded.pool().clone();
-    let (attempt, token) = attempt_ready(&seeded).await;
-
-    let mut settlement = pool.begin().await.expect("结算顺序事务");
-    sqlx::query("SELECT 1 FROM public.deliveries WHERE id = $1 FOR UPDATE")
-        .bind(seeded.delivery_id)
-        .execute(&mut *settlement)
-        .await
-        .expect("先锁投递");
-    let service = seeded.service();
-    let write_start =
-        tokio::spawn(
-            async move { service.mark_write_started(attempt, token, Some(binding())).await },
-        );
-    assert!(lock_wait_observed(&pool).await, "起写没有进入受益用户行的锁等待");
-    sqlx::query(
-        "SELECT 1 FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1::uuid
-         FOR UPDATE",
-    )
-    .bind(OBLIGATION_1)
-    .execute(&mut *settlement)
-    .await
-    .expect("再锁履约行（起写尚未持有它）");
-    settlement.commit().await.expect("提交");
-
-    let started = write_start.await.expect("起写任务").expect("起写不得死锁");
-    assert!(matches!(started, WriteStart::FirstCommitted { .. }), "{started:?}");
-    assert_eq!(send_writes(&pool, seeded.delivery_id).await, (1, 1));
 }

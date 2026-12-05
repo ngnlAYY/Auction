@@ -52,6 +52,37 @@ async fn lot_exists(pool: &PgPool) -> bool {
         .expect("读取 lot")
 }
 
+/// 已签发预约并占用装备 42 的收件图（同一事务提交）。
+fn holding_reservation() -> String {
+    users_and_key()
+        + &listing_awaiting_deposit()
+        + &mail_session()
+        + &reservation_issued()
+        + &reservation_claim()
+}
+
+/// 装备 42 当前的占用预约。
+async fn claim_holder(pool: &PgPool) -> Option<String> {
+    sqlx::query_scalar(
+        "SELECT reservation_id::text FROM public.consignment_equipment_claims
+         WHERE world_id='main' AND canonical_eid='42'",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("读取占用")
+}
+
+/// 固定预约 `RESERVATION` 的状态。
+async fn reservation_state(pool: &PgPool) -> String {
+    sqlx::query_scalar(
+        "SELECT state FROM public.consignment_deposit_reservations WHERE id=$1::uuid",
+    )
+    .bind(RESERVATION)
+    .fetch_one(pool)
+    .await
+    .expect("读取预约状态")
+}
+
 fn lot_sql(auction: &str) -> String {
     format!(
         "INSERT INTO public.lots
@@ -446,15 +477,7 @@ async fn postgres_consignment_reservation_retirement_rejects_expire_for_another_
     let database = TestDatabase::create().await.expect("克隆模板库");
     let owner = database.maintenance_store().await.expect("以维护账号连接");
     let owner_pool = owner.postgres_pool();
-    succeeds(
-        owner_pool,
-        &(users_and_key()
-            + &listing_awaiting_deposit()
-            + &mail_session()
-            + &reservation_issued()
-            + &reservation_claim()),
-    )
-    .await;
+    succeeds(owner_pool, &holding_reservation()).await;
     succeeds(owner_pool, &second_listing()).await;
     succeeds(owner_pool, &second_reservation()).await;
     let auction = seed_auction(owner_pool, 20).await;
@@ -478,13 +501,7 @@ async fn postgres_consignment_reservation_retirement_rejects_expire_for_another_
     assert_eq!(count(pool, "consignment_commands").await, commands_before);
     assert_eq!(count(pool, "consignment_events").await, events_before);
     assert!(!lot_exists(pool).await, "无关命令不得为实物释放背书");
-    let holder: Option<String> = sqlx::query_scalar(
-        "SELECT reservation_id::text FROM public.consignment_equipment_claims
-         WHERE world_id='main' AND canonical_eid='42'",
-    )
-    .fetch_one(pool)
-    .await
-    .expect("读取占用");
+    let holder = claim_holder(pool).await;
     assert_eq!(holder.as_deref(), Some(RESERVATION));
 
     let owner = database.maintenance_store().await.expect("以维护账号连接");
@@ -504,13 +521,7 @@ async fn postgres_consignment_reservation_retirement_rejects_expire_for_another_
     )
     .await;
     assert!(!lot_exists(owner.postgres_pool()).await, "claim 复检也不得留下 lot");
-    let holder: Option<String> = sqlx::query_scalar(
-        "SELECT reservation_id::text FROM public.consignment_equipment_claims
-         WHERE world_id='main' AND canonical_eid='42'",
-    )
-    .fetch_one(owner.postgres_pool())
-    .await
-    .expect("读取占用");
+    let holder = claim_holder(owner.postgres_pool()).await;
     assert_eq!(holder.as_deref(), Some(RESERVATION));
 }
 
@@ -519,15 +530,7 @@ async fn postgres_consignment_reservation_retirement_rejects_reissue_as_cancella
     let database = TestDatabase::create().await.expect("克隆模板库");
     let runtime = database.store().await.expect("以运行账号连接");
     let pool = runtime.postgres_pool();
-    succeeds(
-        pool,
-        &(users_and_key()
-            + &listing_awaiting_deposit()
-            + &mail_session()
-            + &reservation_issued()
-            + &reservation_claim()),
-    )
-    .await;
+    succeeds(pool, &holding_reservation()).await;
     let auction = seed_auction(pool, 21).await;
     insert_equipment(pool, EQUIPMENT, "42").await;
 
@@ -567,13 +570,7 @@ async fn postgres_consignment_reservation_retirement_rejects_reissue_as_cancella
     )
     .await;
     assert!(!lot_exists(owner.postgres_pool()).await, "claim 复检也不得留下 lot");
-    let holder: Option<String> = sqlx::query_scalar(
-        "SELECT reservation_id::text FROM public.consignment_equipment_claims
-         WHERE world_id='main' AND canonical_eid='42'",
-    )
-    .fetch_one(owner.postgres_pool())
-    .await
-    .expect("读取占用");
+    let holder = claim_holder(owner.postgres_pool()).await;
     assert_eq!(holder.as_deref(), Some(RESERVATION));
 }
 
@@ -583,15 +580,7 @@ async fn postgres_consignment_reservation_retirement_accepts_expire_for_each_rea
         let database = TestDatabase::create().await.expect("克隆模板库");
         let runtime = database.store().await.expect("以运行账号连接");
         let pool = runtime.postgres_pool();
-        succeeds(
-            pool,
-            &(users_and_key()
-                + &listing_awaiting_deposit()
-                + &mail_session()
-                + &reservation_issued()
-                + &reservation_claim()),
-        )
-        .await;
+        succeeds(pool, &holding_reservation()).await;
         let auction = seed_auction(pool, 22).await;
         insert_equipment(pool, EQUIPMENT, "42").await;
         succeeds(
@@ -608,15 +597,7 @@ async fn postgres_consignment_reservation_retirement_rejects_expire_as_cancellat
     let database = TestDatabase::create().await.expect("克隆模板库");
     let runtime = database.store().await.expect("以运行账号连接");
     let pool = runtime.postgres_pool();
-    succeeds(
-        pool,
-        &(users_and_key()
-            + &listing_awaiting_deposit()
-            + &mail_session()
-            + &reservation_issued()
-            + &reservation_claim()),
-    )
-    .await;
+    succeeds(pool, &holding_reservation()).await;
     let auction = seed_auction(pool, 26).await;
     insert_equipment(pool, EQUIPMENT, "42").await;
     fails(
@@ -627,123 +608,58 @@ async fn postgres_consignment_reservation_retirement_rejects_expire_as_cancellat
     )
     .await;
     assert!(!lot_exists(pool).await, "卖家取消不能由 expire_reservation 单独背书");
-    let holder: Option<String> = sqlx::query_scalar(
-        "SELECT reservation_id::text FROM public.consignment_equipment_claims
-         WHERE world_id='main' AND canonical_eid='42'",
-    )
-    .fetch_one(pool)
-    .await
-    .expect("读取占用");
+    let holder = claim_holder(pool).await;
     assert_eq!(holder.as_deref(), Some(RESERVATION));
-    let state: String = sqlx::query_scalar(
-        "SELECT state FROM public.consignment_deposit_reservations WHERE id=$1::uuid",
-    )
-    .bind(RESERVATION)
-    .fetch_one(pool)
-    .await
-    .expect("读取预约状态");
+    let state = reservation_state(pool).await;
     assert_eq!(state, "active");
 }
 
+/// 关闭挂单的命令各自为取消/身份失效退休背书：v1 admin_delist、v2 止售与 v1 withdraw。
 #[tokio::test]
-async fn postgres_consignment_reservation_retirement_accepts_v1_admin_delist_cancellation() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
-    let pool = runtime.postgres_pool();
-    succeeds(
-        pool,
-        &(users_and_key()
-            + &listing_awaiting_deposit()
-            + &mail_session()
-            + &reservation_issued()
-            + &reservation_claim()),
-    )
-    .await;
-    let auction = seed_auction(pool, 27).await;
-    insert_equipment(pool, EQUIPMENT, "42").await;
-    succeeds(
-        pool,
-        &(admin_delist_command_and_listing_event()
-            + &release_claim(ADMIN_DELIST_COMMAND, "cancelled", &auction)),
-    )
-    .await;
-    assert!(lot_exists(pool).await, "v1 admin_delist 关闭应允许取消预约退休");
-}
-
-#[tokio::test]
-async fn postgres_consignment_reservation_retirement_accepts_v2_hold_set_cancellation() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
-    let pool = runtime.postgres_pool();
-    succeeds(
-        pool,
-        &(users_and_key()
-            + &listing_awaiting_deposit()
-            + &mail_session()
-            + &reservation_issued()
-            + &reservation_claim()),
-    )
-    .await;
-    succeeds(pool, &accepted_listing_for_hold()).await;
-    let auction = seed_auction(pool, 28).await;
-    insert_equipment(pool, EQUIPMENT, "42").await;
-    succeeds(
-        pool,
-        &(hold_set_command_and_listing_event()
-            + &release_claim(HOLD_COMMAND, "cancelled", &auction)),
-    )
-    .await;
-    assert!(lot_exists(pool).await, "v2 止售应允许取消预约退休");
-}
-
-#[tokio::test]
-async fn postgres_consignment_reservation_retirement_accepts_v1_admin_delist_identity_lost() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
-    let pool = runtime.postgres_pool();
-    succeeds(
-        pool,
-        &(users_and_key()
-            + &listing_awaiting_deposit()
-            + &mail_session()
-            + &reservation_issued()
-            + &reservation_claim()),
-    )
-    .await;
-    let auction = seed_auction(pool, 29).await;
-    insert_equipment(pool, EQUIPMENT, "42").await;
-    succeeds(
-        pool,
-        &(admin_delist_command_and_listing_event()
-            + &release_claim(ADMIN_DELIST_COMMAND, "identity_lost", &auction)),
-    )
-    .await;
-    assert!(lot_exists(pool).await, "v1 admin_delist 应允许身份失效预约退休");
-}
-
-#[tokio::test]
-async fn postgres_consignment_reservation_retirement_accepts_v1_withdraw_cancellation() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
-    let pool = runtime.postgres_pool();
-    succeeds(
-        pool,
-        &(users_and_key()
-            + &listing_awaiting_deposit()
-            + &mail_session()
-            + &reservation_issued()
-            + &reservation_claim()),
-    )
-    .await;
-    let auction = seed_auction(pool, 30).await;
-    insert_equipment(pool, EQUIPMENT, "42").await;
-    succeeds(
-        pool,
-        &(v1_withdraw_command_and_listing_event()
-            + &release_claim(V1_WITHDRAW_COMMAND, "cancelled", &auction)),
-    )
-    .await;
-    assert!(lot_exists(pool).await, "v1 withdraw 关闭应允许取消预约退休");
+async fn postgres_consignment_reservation_retirement_accepts_listing_closure_commands() {
+    let cases = [
+        (
+            "v1 admin_delist 关闭应允许取消预约退休",
+            None,
+            admin_delist_command_and_listing_event(),
+            ADMIN_DELIST_COMMAND,
+            "cancelled",
+        ),
+        (
+            "v2 止售应允许取消预约退休",
+            Some(accepted_listing_for_hold()),
+            hold_set_command_and_listing_event(),
+            HOLD_COMMAND,
+            "cancelled",
+        ),
+        (
+            "v1 admin_delist 应允许身份失效预约退休",
+            None,
+            admin_delist_command_and_listing_event(),
+            ADMIN_DELIST_COMMAND,
+            "identity_lost",
+        ),
+        (
+            "v1 withdraw 关闭应允许取消预约退休",
+            None,
+            v1_withdraw_command_and_listing_event(),
+            V1_WITHDRAW_COMMAND,
+            "cancelled",
+        ),
+    ];
+    for (label, setup, closure, command, reason) in cases {
+        let database = TestDatabase::create().await.expect("克隆模板库");
+        let runtime = database.store().await.expect("以运行账号连接");
+        let pool = runtime.postgres_pool();
+        succeeds(pool, &holding_reservation()).await;
+        if let Some(setup) = setup {
+            succeeds(pool, &setup).await;
+        }
+        let auction = seed_auction(pool, 27).await;
+        insert_equipment(pool, EQUIPMENT, "42").await;
+        succeeds(pool, &(closure + &release_claim(command, reason, &auction))).await;
+        assert!(lot_exists(pool).await, "{label}");
+    }
 }
 
 #[tokio::test]
@@ -751,16 +667,7 @@ async fn postgres_consignment_reservation_retirement_rejects_a_prior_transaction
     let database = TestDatabase::create().await.expect("克隆模板库");
     let runtime = database.store().await.expect("以运行账号连接");
     let pool = runtime.postgres_pool();
-    succeeds(
-        pool,
-        &(users_and_key()
-            + &listing_awaiting_deposit()
-            + &mail_session()
-            + &reservation_issued()
-            + &reservation_claim()
-            + &expire_reservation_command()),
-    )
-    .await;
+    succeeds(pool, &(holding_reservation() + &expire_reservation_command())).await;
     let auction = seed_auction(pool, 25).await;
     insert_equipment(pool, EQUIPMENT, "42").await;
     fails(
@@ -771,13 +678,7 @@ async fn postgres_consignment_reservation_retirement_rejects_a_prior_transaction
     )
     .await;
     assert!(!lot_exists(pool).await, "先前事务的命令不得为本次释放背书");
-    let holder: Option<String> = sqlx::query_scalar(
-        "SELECT reservation_id::text FROM public.consignment_equipment_claims
-         WHERE world_id='main' AND canonical_eid='42'",
-    )
-    .fetch_one(pool)
-    .await
-    .expect("读取占用");
+    let holder = claim_holder(pool).await;
     assert_eq!(holder.as_deref(), Some(RESERVATION));
 
     let owner = database.maintenance_store().await.expect("以维护账号连接");
@@ -803,15 +704,7 @@ async fn postgres_consignment_reservation_retirement_accepts_listing_commands() 
     let database = TestDatabase::create().await.expect("克隆模板库");
     let runtime = database.store().await.expect("以运行账号连接");
     let pool = runtime.postgres_pool();
-    succeeds(
-        pool,
-        &(users_and_key()
-            + &listing_awaiting_deposit()
-            + &mail_session()
-            + &reservation_issued()
-            + &reservation_claim()),
-    )
-    .await;
+    succeeds(pool, &holding_reservation()).await;
     let auction = seed_auction(pool, 23).await;
     insert_equipment(pool, EQUIPMENT, "42").await;
     succeeds(pool, &(withdraw_command() + &release_claim(WITHDRAW_COMMAND, "cancelled", &auction)))
@@ -821,15 +714,7 @@ async fn postgres_consignment_reservation_retirement_accepts_listing_commands() 
     let second = TestDatabase::create().await.expect("克隆第二个模板库");
     let runtime = second.store().await.expect("以运行账号连接");
     let pool = runtime.postgres_pool();
-    succeeds(
-        pool,
-        &(users_and_key()
-            + &listing_awaiting_deposit()
-            + &mail_session()
-            + &reservation_issued()
-            + &reservation_claim()),
-    )
-    .await;
+    succeeds(pool, &holding_reservation()).await;
     let auction = seed_auction(pool, 24).await;
     insert_equipment(pool, EQUIPMENT, "42").await;
     succeeds(
@@ -846,15 +731,7 @@ async fn postgres_consignment_reservation_reissue_requires_successor_generation(
     let database = TestDatabase::create().await.expect("克隆模板库");
     let runtime = database.store().await.expect("以运行账号连接");
     let pool = runtime.postgres_pool();
-    succeeds(
-        pool,
-        &(users_and_key()
-            + &listing_awaiting_deposit()
-            + &mail_session()
-            + &reservation_issued()
-            + &reservation_claim()),
-    )
-    .await;
+    succeeds(pool, &holding_reservation()).await;
     succeeds(
         pool,
         &format!(
@@ -874,13 +751,7 @@ async fn postgres_consignment_reservation_reissue_requires_successor_generation(
         ),
     )
     .await;
-    let holder: Option<String> = sqlx::query_scalar(
-        "SELECT reservation_id::text FROM public.consignment_equipment_claims
-         WHERE world_id='main' AND canonical_eid='42'",
-    )
-    .fetch_one(pool)
-    .await
-    .expect("读取占用");
+    let holder = claim_holder(pool).await;
     assert_eq!(holder.as_deref(), Some(REISSUE_SUCCESSOR));
 }
 
@@ -889,15 +760,7 @@ async fn postgres_consignment_reservation_reissue_rejects_wrong_successor_genera
     let database = TestDatabase::create().await.expect("克隆模板库");
     let owner = database.maintenance_store().await.expect("以维护账号连接");
     let pool = owner.postgres_pool();
-    succeeds(
-        pool,
-        &(users_and_key()
-            + &listing_awaiting_deposit()
-            + &mail_session()
-            + &reservation_issued()
-            + &reservation_claim()),
-    )
-    .await;
+    succeeds(pool, &holding_reservation()).await;
     let wrong_successor = successor_reservation()
         .replace(&format!("NULL, 2, 1, '{SESSION}'"), &format!("NULL, 3, 1, '{SESSION}'"));
     fails(
@@ -928,15 +791,7 @@ async fn postgres_consignment_reservation_reissue_rejects_mismatched_receipt() {
     let database = TestDatabase::create().await.expect("克隆模板库");
     let runtime = database.store().await.expect("以运行账号连接");
     let pool = runtime.postgres_pool();
-    succeeds(
-        pool,
-        &(users_and_key()
-            + &listing_awaiting_deposit()
-            + &mail_session()
-            + &reservation_issued()
-            + &reservation_claim()),
-    )
-    .await;
+    succeeds(pool, &holding_reservation()).await;
     fails(
         pool,
         &format!(
@@ -966,13 +821,7 @@ async fn postgres_consignment_reservation_reissue_rejects_mismatched_receipt() {
     .await
     .expect("读取后继预约");
     assert_eq!(successor, 0, "回执绑定失败不得留下后继预约");
-    let holder: Option<String> = sqlx::query_scalar(
-        "SELECT reservation_id::text FROM public.consignment_equipment_claims
-         WHERE world_id='main' AND canonical_eid='42'",
-    )
-    .fetch_one(pool)
-    .await
-    .expect("读取占用");
+    let holder = claim_holder(pool).await;
     assert_eq!(holder.as_deref(), Some(RESERVATION));
 }
 
@@ -982,14 +831,7 @@ async fn postgres_consignment_reservation_consumed_accepts_release_quarantine() 
     let runtime = database.store().await.expect("以运行账号连接");
     let pool = runtime.postgres_pool();
     seed_release_fixture(pool).await;
-    let consumed: String = sqlx::query_scalar(
-        "SELECT state FROM public.consignment_deposit_reservations WHERE id=$1::uuid",
-    )
-    .bind(RESERVATION)
-    .fetch_one(pool)
-    .await
-    .expect("读取预约状态");
-    assert_eq!(consumed, "consumed");
+    assert_eq!(reservation_state(pool).await, "consumed");
     assert_eq!(count(pool, "consignment_deposit_items").await, 1);
     let holder: Option<String> = sqlx::query_scalar(
         "SELECT position_id::text FROM public.consignment_equipment_claims
@@ -1001,113 +843,47 @@ async fn postgres_consignment_reservation_consumed_accepts_release_quarantine() 
     assert_eq!(holder.as_deref(), Some(POSITION));
 }
 
+/// 系统关闭事件为预约退休背书：409 强制终止、deposit_expired 系统到期与成功登记。
 #[tokio::test]
-async fn postgres_consignment_reservation_retirement_accepts_forced_rejection_system_closure() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
-    let pool = runtime.postgres_pool();
-    succeeds(
-        pool,
-        &(users_and_key()
-            + &listing_awaiting_deposit()
-            + &mail_session()
-            + &reservation_issued()
-            + &reservation_claim()),
-    )
-    .await;
-    succeeds(
-        pool,
-        &(v1_forced_rejection_command(FORCED_REJECT_COMMAND)
-            + &system_closure_event(
-                FORCED_REJECT_COMMAND,
-                "closed",
-                "closed",
-                "seller_ineligible",
-                ISSUED,
-            )
-            + &release_claim_only(FORCED_REJECT_COMMAND)),
-    )
-    .await;
-    let state: String = sqlx::query_scalar(
-        "SELECT state FROM public.consignment_deposit_reservations WHERE id=$1::uuid",
-    )
-    .bind(RESERVATION)
-    .fetch_one(pool)
-    .await
-    .expect("读取预约状态");
-    assert_eq!(state, "retired", "409 强制终止应允许系统关闭事件背书预约退休");
-}
-
-#[tokio::test]
-async fn postgres_consignment_reservation_retirement_accepts_deposit_expiry_system_closure() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
-    let pool = runtime.postgres_pool();
-    succeeds(
-        pool,
-        &(users_and_key()
-            + &listing_awaiting_deposit()
-            + &mail_session()
-            + &reservation_issued()
-            + &reservation_claim()),
-    )
-    .await;
-    succeeds(
-        pool,
-        &(v1_forced_rejection_command(FORCED_EXPIRY_COMMAND)
-            + &system_closure_event(
-                FORCED_EXPIRY_COMMAND,
-                "expired",
-                "expired",
-                "deposit_expired",
-                END,
-            )
-            + &release_claim_only(FORCED_EXPIRY_COMMAND)),
-    )
-    .await;
-    let state: String = sqlx::query_scalar(
-        "SELECT state FROM public.consignment_deposit_reservations WHERE id=$1::uuid",
-    )
-    .bind(RESERVATION)
-    .fetch_one(pool)
-    .await
-    .expect("读取预约状态");
-    assert_eq!(state, "retired", "deposit_expired 系统到期应允许预约退休");
-}
-
-#[tokio::test]
-async fn postgres_consignment_reservation_retirement_accepts_successful_register_system_closure() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let runtime = database.store().await.expect("以运行账号连接");
-    let pool = runtime.postgres_pool();
-    succeeds(
-        pool,
-        &(users_and_key()
-            + &listing_awaiting_deposit()
-            + &mail_session()
-            + &reservation_issued()
-            + &reservation_claim()),
-    )
-    .await;
-    succeeds(
-        pool,
-        &(new_registration()
-            + &system_closure_event(
-                NEW_REGISTER_COMMAND,
-                "closed",
-                "closed",
-                "seller_ineligible",
-                ISSUED,
-            )
-            + &release_claim_only(NEW_REGISTER_COMMAND)),
-    )
-    .await;
-    let state: String = sqlx::query_scalar(
-        "SELECT state FROM public.consignment_deposit_reservations WHERE id=$1::uuid",
-    )
-    .bind(RESERVATION)
-    .fetch_one(pool)
-    .await
-    .expect("读取预约状态");
-    assert_eq!(state, "retired", "成功登记应允许系统关闭事件背书旧挂单预约退休");
+async fn postgres_consignment_reservation_retirement_accepts_system_closures() {
+    let cases = [
+        (
+            "409 强制终止应允许系统关闭事件背书预约退休",
+            v1_forced_rejection_command(FORCED_REJECT_COMMAND),
+            FORCED_REJECT_COMMAND,
+            "closed",
+            "seller_ineligible",
+            ISSUED,
+        ),
+        (
+            "deposit_expired 系统到期应允许预约退休",
+            v1_forced_rejection_command(FORCED_EXPIRY_COMMAND),
+            FORCED_EXPIRY_COMMAND,
+            "expired",
+            "deposit_expired",
+            END,
+        ),
+        (
+            "成功登记应允许系统关闭事件背书旧挂单预约退休",
+            new_registration(),
+            NEW_REGISTER_COMMAND,
+            "closed",
+            "seller_ineligible",
+            ISSUED,
+        ),
+    ];
+    for (label, command_sql, command, status, reason, at) in cases {
+        let database = TestDatabase::create().await.expect("克隆模板库");
+        let runtime = database.store().await.expect("以运行账号连接");
+        let pool = runtime.postgres_pool();
+        succeeds(pool, &holding_reservation()).await;
+        succeeds(
+            pool,
+            &(command_sql
+                + &system_closure_event(command, status, status, reason, at)
+                + &release_claim_only(command)),
+        )
+        .await;
+        assert_eq!(reservation_state(pool).await, "retired", "{label}");
+    }
 }

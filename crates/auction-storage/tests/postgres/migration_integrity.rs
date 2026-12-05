@@ -125,54 +125,45 @@ async fn insert_alert_batch(
     batch_id
 }
 
+/// 身份不一致的 prepared delivery 使迁移 127 整体回滚；修正身份后在同一库重跑，pending、claimed
+/// 与终态批次原样保留。
 #[tokio::test]
-async fn postgres_migration_127_keeps_prepared_pending_and_claimed_batches_claimable() {
+async fn postgres_migration_127_rejects_identity_mismatch_and_keeps_prepared_batches_claimable() {
     let database = support::TestDatabase::create_empty().await.expect("创建未迁移测试库");
     let store = database.maintenance_store().await.expect("连接测试库 owner");
     let pool = store.postgres_pool();
     postgres_migrate_to(pool, 126).await.expect("迁移到 126");
 
-    let pending_batch = insert_alert_batch(pool, "pending", "prepared", true).await;
-    let claimed_batch = insert_alert_batch(pool, "claimed", "prepared", true).await;
-    let terminal_batch = insert_alert_batch(pool, "claimed", "succeeded", true).await;
-    postgres_migrate_to(pool, 127).await.expect("迁移 127 应接受原始 prepared 批次");
-
-    let pending_status: String =
-        sqlx::query_scalar("SELECT status FROM public.operations_alert_batches WHERE id = $1")
-            .bind(pending_batch)
-            .fetch_one(pool)
-            .await
-            .expect("读取 pending 批次");
-    assert_eq!(pending_status, "pending");
-    let claimed_status: String =
-        sqlx::query_scalar("SELECT status FROM public.operations_alert_batches WHERE id = $1")
-            .bind(claimed_batch)
-            .fetch_one(pool)
-            .await
-            .expect("读取 claimed 批次");
-    assert_eq!(claimed_status, "claimed");
-    let terminal_status: String =
-        sqlx::query_scalar("SELECT status FROM public.operations_alert_batches WHERE id = $1")
-            .bind(terminal_batch)
-            .fetch_one(pool)
-            .await
-            .expect("读取终态批次");
-    assert_eq!(terminal_status, "succeeded");
-    store.postgres_pool().close().await;
-}
-
-#[tokio::test]
-async fn postgres_migration_127_rejects_prepared_delivery_identity_mismatch() {
-    let database = support::TestDatabase::create_empty().await.expect("创建未迁移测试库");
-    let store = database.maintenance_store().await.expect("连接测试库 owner");
-    let pool = store.postgres_pool();
-    postgres_migrate_to(pool, 126).await.expect("迁移到 126");
-    insert_alert_batch(pool, "claimed", "prepared", false).await;
-
+    let claimed_batch = insert_alert_batch(pool, "claimed", "prepared", false).await;
     assert!(
         postgres_migrate_to(pool, 127).await.is_err(),
         "身份不一致的 prepared delivery 应阻止升级"
     );
+    sqlx::query(
+        "UPDATE public.deliveries
+         SET origin_id = 'operations_alert:' || $1::text
+         WHERE id = (SELECT delivery_id FROM public.operations_alert_batches WHERE id = $1)",
+    )
+    .bind(claimed_batch)
+    .execute(pool)
+    .await
+    .expect("修正 delivery 身份");
+
+    let pending_batch = insert_alert_batch(pool, "pending", "prepared", true).await;
+    let terminal_batch = insert_alert_batch(pool, "claimed", "succeeded", true).await;
+    postgres_migrate_to(pool, 127).await.expect("迁移 127 应接受原始 prepared 批次");
+
+    for (batch, expected) in
+        [(pending_batch, "pending"), (claimed_batch, "claimed"), (terminal_batch, "succeeded")]
+    {
+        let status: String =
+            sqlx::query_scalar("SELECT status FROM public.operations_alert_batches WHERE id = $1")
+                .bind(batch)
+                .fetch_one(pool)
+                .await
+                .expect("读取批次状态");
+        assert_eq!(status, expected);
+    }
     store.postgres_pool().close().await;
 }
 

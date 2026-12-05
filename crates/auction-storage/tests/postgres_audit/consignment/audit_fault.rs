@@ -98,13 +98,18 @@ async fn scalar(owner: &PgPool, sql: &'static str) -> i64 {
     sqlx::query_scalar(sql).fetch_one(owner).await.expect("读取计数")
 }
 
+/// 单表内容摘要的标量子查询；表名只来自 `pg_tables`。
+fn digest_sql(table: &str) -> String {
+    format!(
+        "(SELECT coalesce(md5(string_agg(t::text, '|' ORDER BY t::text)), '') FROM public.\"{table}\" AS t)"
+    )
+}
+
 async fn digest(owner: &PgPool, table: &str) -> String {
-    sqlx::query_scalar(AssertSqlSafe(format!(
-        "SELECT coalesce(md5(string_agg(t::text, '|' ORDER BY t::text)), '') FROM public.\"{table}\" AS t"
-    )))
-    .fetch_one(owner)
-    .await
-    .expect("读取内容摘要")
+    sqlx::query_scalar(AssertSqlSafe(format!("SELECT {}", digest_sql(table))))
+        .fetch_one(owner)
+        .await
+        .expect("读取内容摘要")
 }
 
 async fn digests(owner: &PgPool, tables: &[&str]) -> String {
@@ -124,10 +129,14 @@ async fn all_tables(owner: &PgPool) -> Vec<(String, String)> {
     .fetch_all(owner)
     .await
     .expect("读取表名");
-    let mut tables = Vec::with_capacity(names.len());
-    for name in names {
-        let content = digest(owner, &name).await;
-        tables.push((name, content));
-    }
+    // 一条语句取回全部表的摘要，避免逐表往返；结果按表名排序。
+    let union = names
+        .iter()
+        .map(|name| format!("SELECT '{name}'::text, {}", digest_sql(name)))
+        .collect::<Vec<_>>()
+        .join(" UNION ALL ");
+    let mut tables: Vec<(String, String)> =
+        sqlx::query_as(AssertSqlSafe(union)).fetch_all(owner).await.expect("读取全部表内容摘要");
+    tables.sort();
     tables
 }

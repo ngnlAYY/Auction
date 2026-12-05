@@ -1,5 +1,5 @@
 //! 多个用例共用的种子与观测夹具：冻结策略快照、运维告警策略、稳定标识、测试用户、场次回收、
-//! advisory 锁计数、单值计数查询与条件等待。
+//! advisory 锁计数、运行账号表权限、单值计数查询与条件等待。
 //!
 //! 冻结策略经生产模板 `AuctionPolicyTemplate::snapshot` 生成，夹具随生产快照形状演进，
 //! 不再各自手写可能过时的 JSON。
@@ -97,6 +97,40 @@ pub async fn advisory_lock_count(pool: &PgPool) -> i64 {
     .fetch_one(pool)
     .await
     .expect("读取 advisory lock 数")
+}
+
+/// 运行账号对 `public.<table>` 的 SELECT、INSERT、UPDATE、DELETE、TRUNCATE、REFERENCES、TRIGGER 权限。
+pub async fn runtime_table_privileges(
+    pool: &PgPool,
+    table: &str,
+) -> (bool, bool, bool, bool, bool, bool, bool) {
+    sqlx::query_as(
+        "SELECT has_table_privilege('auction_runtime', $1, 'SELECT'),
+                has_table_privilege('auction_runtime', $1, 'INSERT'),
+                has_table_privilege('auction_runtime', $1, 'UPDATE'),
+                has_table_privilege('auction_runtime', $1, 'DELETE'),
+                has_table_privilege('auction_runtime', $1, 'TRUNCATE'),
+                has_table_privilege('auction_runtime', $1, 'REFERENCES'),
+                has_table_privilege('auction_runtime', $1, 'TRIGGER')",
+    )
+    .bind(format!("public.{table}"))
+    .fetch_one(pool)
+    .await
+    .expect("读取表权限")
+}
+
+/// 运行账号可列级 UPDATE 的 `public.<table>` 列，按列名排序。
+pub async fn runtime_updatable_columns(pool: &PgPool, table: &str) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT attname::text FROM pg_attribute
+         WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped
+           AND has_column_privilege('auction_runtime', attrelid, attname, 'UPDATE')
+         ORDER BY attname",
+    )
+    .bind(format!("public.{table}"))
+    .fetch_all(pool)
+    .await
+    .expect("读取列级更新权限")
 }
 
 /// 执行一条返回单个计数的只读查询。

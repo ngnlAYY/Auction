@@ -1494,65 +1494,8 @@ async fn postgres_delivery_wakeup_is_published_after_commit() {
     store.postgres_pool().close().await;
 }
 
-/// 崩溃窗口：投递事务提交后、通知发出前进程崩溃不会丢失投递；
-/// 轮询扫描直接按持久状态领取，通知不是正确性的前提。
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn postgres_delivery_wakeup_crash_before_notify_falls_back_to_scan() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
-    let pool = store.postgres_pool();
-    let seed = "wakeup-crash-window";
-
-    // 模拟“提交成功但没有发送通知”：直接写入已提交的 pending 投递，全程不调用唤醒。
-    // 用 `manual` 来源隔离 lot/watch 资格退役逻辑，只验证 claim 不依赖通知。
-    let delivery_id = stable_id(seed, "delivery");
-    let payload = json!({
-        "schema_version": 1,
-        "operation": "send",
-        "world": "main",
-        "external_mail_id": "wakeup-crash",
-        "template": "outbid",
-        "result_code": null,
-        "user_key_user_id": null,
-        "credits": null,
-        "cod": null,
-        "attachment_ids": [],
-        "body": "outbid notice",
-    });
-    sqlx::query(
-        "INSERT INTO public.deliveries
-            (id, command_id, request_digest, origin_kind, origin_id, recipient, payload, status)
-         VALUES ($1, $2, $3, 'manual', $4, $5, $6, 'pending')",
-    )
-    .bind(delivery_id)
-    .bind(stable_id(seed, "command"))
-    .bind([7_u8; 32].as_slice())
-    .bind(seed)
-    .bind("wakeup-recipient")
-    .bind(&payload)
-    .execute(pool)
-    .await
-    .expect("写入已提交投递");
-
-    let now = Timestamp::now();
-    let claims = store
-        .claim_due(
-            "wakeup-scan".to_owned(),
-            now,
-            now + Duration::minutes(2),
-            StdDuration::from_secs(60),
-            DeliveryClaimExclusions::default(),
-            1,
-        )
-        .await
-        .expect("轮询领取");
-    assert_eq!(claims.len(), 1, "未发送通知时轮询仍必须领取已提交投递");
-    assert_eq!(claims[0].delivery_id, delivery_id);
-
-    store.postgres_pool().close().await;
-}
-
-/// 通知只是提示；同一批唤醒下并发领取不会重复处理同一条投递。
+/// 通知只是提示：投递事务提交后、通知发出前崩溃时，扫描仍按持久状态领取未发通知的投递；
+/// 同一批唤醒下并发领取不会重复处理同一条投递。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn postgres_delivery_wakeup_does_not_duplicate_claims() {
     let database = support::TestDatabase::create().await.expect("克隆模板库");
