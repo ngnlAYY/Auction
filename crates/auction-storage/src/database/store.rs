@@ -269,19 +269,6 @@ impl DatabaseStore {
         Arc::new(PostgresPoolMetricsSource::new(self.pool.clone()))
     }
 
-    /// 切换排队模式；`Direct` 只用于基准对照与回退验证，生产装配始终使用默认的 `Queued`。
-    #[cfg(feature = "test-db")]
-    pub fn with_bid_queue_mode(
-        mut self,
-        mode: crate::database::auction::competition::BidQueueMode,
-    ) -> Self {
-        let budget = self.bid_queue.wait_budget();
-        self.bid_queue = std::sync::Arc::new(
-            crate::database::auction::competition::AuctionBidQueue::new(mode, budget),
-        );
-        self
-    }
-
     /// 显式关闭当前适配器共享的连接池。
     /// 恢复工具在只读预检后必须先释放自身连接，再把空库交给 `pg_restore`；普通服务进程依靠装配根
     /// 生命周期关闭，不需要调用该方法。

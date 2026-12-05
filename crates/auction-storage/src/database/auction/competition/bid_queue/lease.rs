@@ -64,7 +64,7 @@ impl Drop for SessionUnlock {
     }
 }
 
-/// 排队凭证。未经过队列（lot 不存在或 `Direct` 模式）时为空凭证。
+/// 排队凭证。未经过队列（lot 不存在）时为空凭证。
 pub(crate) struct AuctionBidQueueLease {
     session: Option<SessionUnlock>,
     /// 队列句柄与场次 ID，用于回收空闲的进程内互斥量条目。

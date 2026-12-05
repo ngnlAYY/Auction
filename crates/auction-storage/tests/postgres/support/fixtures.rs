@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 
 use auction_application::auction::AuctionPolicyTemplate;
 use auction_application::operations::OperationsAlertPolicy;
-use auction_storage::DatabaseStore;
 use auction_time::Timestamp;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -67,24 +66,6 @@ pub async fn seed_user(pool: &PgPool, user_id: Uuid, username: &str) {
         .execute(pool)
         .await
         .expect("写入测试用户");
-}
-
-/// 把场次移出活动集合，允许同一世界创建下一轮场次。
-///
-/// draft 场次先删除 intake target；两条写入在同一事务里，延迟一致性触发器在提交时看到一致状态。
-pub async fn retire_auction(store: &DatabaseStore, auction_id: Uuid) {
-    let mut transaction = store.postgres_pool().begin().await.expect("开启回收事务");
-    sqlx::query("DELETE FROM public.auction_intake_targets WHERE auction_id = $1")
-        .bind(auction_id)
-        .execute(&mut *transaction)
-        .await
-        .expect("回收 intake target");
-    sqlx::query("UPDATE public.auctions SET status = 'settled' WHERE id = $1")
-        .bind(auction_id)
-        .execute(&mut *transaction)
-        .await
-        .expect("回收演练场次");
-    transaction.commit().await.expect("提交回收事务");
 }
 
 /// 当前数据库里仍被持有的会话级 advisory lock 数；每个测试独占克隆库，因此只统计本夹具。

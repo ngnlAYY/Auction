@@ -701,9 +701,9 @@ Worker 心跳的 `details.worker_cold_config` 为 `{"version":1,"sha256":"<64 �
 - **预算与错误**：进程内等待与跨实例等待共用一个 5 秒截止时间；用尽返回 `CompetitionTransactionError::QueueWaitTimeout`，HTTP 映射为既有的 `temporarily_unavailable`（503），不进入 `serialization_conflict` 重试。命令账本此时没有任何写入，客户端可用同一 `command_id` 原样重试。
 - **观测**：`auction_bid_queue_wait_seconds{stage}`（`in_process`/`cross_instance`）与 `auction_bid_queue_requests_total{outcome}`（`acquired`/`timed_out`/`canceled`/`failed`）。
 
-设计比较用的并发演练（`--ignored`，合成夹具）只用于确认“队列关闭时同场重叠写入会耗尽重试、开启后零耗尽，且等待方不占连接”，不是生产基线。代价是确定性的排队延迟，量级约为“(同场并发 − 1) × 单笔事务耗时”，随同场并发线性增长；排队预算固定 5 秒，等待不消耗数据库资源。若 Final 阶段 p99 超出 SLO，先用 SLI 快照采样确认是同场串行导致，再考虑按 lot 拆分队列或调整预算，而不是放宽隔离级别。
+排队的代价是确定性的排队延迟，量级约为“(同场并发 − 1) × 单笔事务耗时”，随同场并发线性增长；排队预算固定 5 秒，等待不消耗数据库资源。若 Final 阶段 p99 超出 SLO，先用 SLI 快照采样确认是同场串行导致，再考虑按 lot 拆分队列或调整预算，而不是放宽隔离级别。
 
-回归测试（`mise run test-db` 覆盖除演练外的全部条目；演练为显式入口）：
+回归测试（`mise run test-db` 覆盖下列全部条目）：
 
 - `postgres_bid_queue_serializes_cross_lot_across_instances`：两个独立连接池模拟两个 Public 实例，一个实例持锁时另一个实例的跨 lot 出价必须等待，放行后两笔都成功且会话锁归零。
 - `postgres_bid_queue_releases_after_rejected_command`：事务内被领域规则拒绝后锁归零，同场次随后仍能出价。
@@ -712,12 +712,6 @@ Worker 心跳的 `details.worker_cold_config` 为 `{"version":1,"sha256":"<64 �
 - `postgres_admin_lot_queue_serializes_same_auction_and_leaves_others_free`：同一 draft 场次两个 lot 的 Admin 修改互相等待（场次级而不是 lot 级），同瞬间另一世界的 Admin 修改必须立即完成。
 - `postgres_auction_queue_releases_lifecycle_when_canceled`：生命周期任务被取消后会话锁归零，同场次随后仍能提交迁移。
 - `postgres_admin_lot_queue_shares_auction_key_with_bids`：出价持门期间同场次 Admin 修改不得进入事务；门释放后按状态/版本门禁失败（不是继续等待）。
-- `postgres_bid_queue_drill_reports_latency_and_pool_usage` 与 `postgres_auction_queue_drill_reports_latency_and_pool_usage`（`--ignored`）：设计比较用的并发演练。
-
-```bash
-cargo test --locked -p auction-storage --features test-db --test postgres \
-  -- --ignored --nocapture postgres_auction_queue_drill
-```
 
 仍未覆盖：Admin 装备录入（`admin_auction_intake_item`）按 **世界** 的 intake target 解析场次，应用层拿到的是 world-scoped 聚合 ID，需要新增 world → auction 的排队入口后才能纳入；结算 owner（`SettlementTransactionRunner`）、恢复 relist 与调度 claim 仍按各自的租约/fencing 与行锁保护，不进本队列；提交侧 `pg_notify` 串行；队列预算与退避没有做成配置项。
 

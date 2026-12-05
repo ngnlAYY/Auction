@@ -55,19 +55,10 @@ const CROSS_INSTANCE_MAX_BACKOFF: Duration = Duration::from_millis(25);
 /// lot→auction 提示缓存的容量上限；超出后清空重建，缓存只影响排队键的选择。
 const LOT_AUCTION_HINT_CAPACITY: usize = 4_096;
 
-/// 排队模式；`Direct` 只用于基准对照与回退验证，生产始终使用 `Queued`。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BidQueueMode {
-    Queued,
-    Direct,
-}
-
 /// 一个进程内的场次写队列状态；由 `DatabaseStore` 的共享 `Arc` 持有，覆盖竞价、生命周期与
 /// Admin 场次写入的同一组按场次互斥量。
 #[derive(Debug)]
 pub(crate) struct AuctionBidQueue {
-    mode: BidQueueMode,
-    wait_budget: Duration,
     /// 场次 ID → 进程内互斥量。条目在场次用完且没有等待者时回收。
     gates: Mutex<HashMap<Uuid, Arc<AsyncMutex<()>>>>,
     /// lot → auction 的提示缓存。`lots.auction_id` 不可变，缓存只用于避免每笔出价都查一次；
@@ -105,35 +96,17 @@ impl Drop for LockAttemptConnection {
 
 impl Default for AuctionBidQueue {
     fn default() -> Self {
-        Self::new(BidQueueMode::Queued, BID_QUEUE_WAIT_BUDGET)
+        Self { gates: Mutex::new(HashMap::new()), lot_auctions: Mutex::new(HashMap::new()) }
     }
 }
 
 impl AuctionBidQueue {
-    pub(crate) fn new(mode: BidQueueMode, wait_budget: Duration) -> Self {
-        Self {
-            mode,
-            wait_budget,
-            gates: Mutex::new(HashMap::new()),
-            lot_auctions: Mutex::new(HashMap::new()),
-        }
-    }
-
-    /// 当前排队预算；装配时允许在保留预算的前提下重建模式。
-    #[cfg(feature = "test-db")]
-    pub(crate) fn wait_budget(&self) -> Duration {
-        self.wait_budget
-    }
-
     /// 取得同一场次的排队凭证；凭证存活期间该场次不会并发进入可写事务。
     pub(crate) async fn enqueue(
         self: &Arc<Self>,
         pool: &TrackedPool<Postgres>,
         lot_id: Uuid,
     ) -> Result<AuctionBidQueueLease, CompetitionTransactionError> {
-        if self.mode == BidQueueMode::Direct {
-            return Ok(AuctionBidQueueLease::unmanaged());
-        }
         let Some(auction_id) = self.auction_for_lot(pool, lot_id).await? else {
             // lot 不存在：不排队，由事务按既有 NotFound 语义失败，不猜测场次。
             return Ok(AuctionBidQueueLease::unmanaged());
@@ -150,10 +123,7 @@ impl AuctionBidQueue {
         pool: &TrackedPool<Postgres>,
         auction_id: Uuid,
     ) -> Result<AuctionBidQueueLease, CompetitionTransactionError> {
-        if self.mode == BidQueueMode::Direct {
-            return Ok(AuctionBidQueueLease::unmanaged());
-        }
-        let deadline = TokioInstant::now() + self.wait_budget;
+        let deadline = TokioInstant::now() + BID_QUEUE_WAIT_BUDGET;
 
         let gate = self.gate(auction_id);
         let started = Instant::now();

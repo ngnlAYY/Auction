@@ -10,14 +10,8 @@
 //! - 首次竞价触发 `lot_watch_leadership` 懒初始化时同样不因跨 lot 误报中止。
 
 use std::assert_matches;
+use std::sync::Arc;
 use std::time::Duration as StdDuration;
-use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-    },
-    time::Instant,
-};
 
 use auction_application::auction::{CompetitionCommandPort, PlaceBidCommand};
 use auction_application::core::ApplicationError;
@@ -25,7 +19,7 @@ use auction_application::core::CompetitionTransactionError;
 use auction_application::delivery::{DeliveryClaimExclusions, DeliveryWorkStore};
 use auction_application::lot_watch_reminders::LotWatchReminderStore;
 use auction_domain::{BidAmount, CommandId, LotId, UserId};
-use auction_storage::{BidQueueMode, DatabaseCompetitionCommands, DatabaseStore};
+use auction_storage::{DatabaseCompetitionCommands, DatabaseStore};
 use auction_time::{Duration, Timestamp};
 use serde_json::json;
 use sqlx::Row;
@@ -34,7 +28,7 @@ use uuid::Uuid;
 
 use crate::support;
 use crate::support::fixtures::{
-    advisory_lock_count, policy_snapshot, retire_auction, seed_user, stable_id, wait_for_condition,
+    advisory_lock_count, policy_snapshot, seed_user, stable_id, wait_for_condition,
 };
 
 /// 并发出价数量默认值；受测试夹具 16 连接池限制，环境变量只允许 2..=12。
@@ -56,15 +50,14 @@ fn env_i64(name: &str, fallback: i64) -> i64 {
 ///
 /// 领先周期行由迁移 000090 的 lot 触发器随 lot 创建事务一起写入，竞价不再懒初始化。
 async fn seed_round(store: &DatabaseStore, seed: &str, lots: usize) -> SeededRound {
-    seed_round_with_filler(store, seed, lots, 1, true).await
+    seed_round_with_filler(store, seed, lots, true).await
 }
 
-/// 同一形状的场次，可选场次序号与是否写入生产量级填充数据；多轮演练只在首轮填充。
+/// 同一形状的场次，可选是否写入生产量级填充数据。
 async fn seed_round_with_filler(
     store: &DatabaseStore,
     seed: &str,
     lots: usize,
-    sequence: i32,
     with_filler: bool,
 ) -> SeededRound {
     let pool = store.postgres_pool();
@@ -87,14 +80,13 @@ async fn seed_round_with_filler(
         "INSERT INTO public.auctions
             (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
              scheduled_end_at, effective_end_at, policy_snapshot)
-         VALUES ($1, 'main', $6, $2, 'final', $3, $3, $4, $4, $5)",
+         VALUES ($1, 'main', 1, $2, 'final', $3, $3, $4, $4, $5)",
     )
     .bind(auction_id)
     .bind(format!("{seed} auction"))
     .bind(opened)
     .bind(deadline)
     .bind(policy_snapshot(deadline, 50_000, BID_STEP))
-    .bind(sequence)
     .execute(pool)
     .await
     .expect("写入测试场次");
@@ -606,7 +598,7 @@ async fn postgres_bid_fact_counter_rejects_non_contiguous_facts() {
 async fn postgres_bid_fails_closed_when_frozen_policy_field_is_null() {
     let (_database, store) = support::TestDatabase::runtime().await;
     let commands = DatabaseCompetitionCommands::new(Arc::new(store.clone()));
-    let seeded = seed_round_with_filler(&store, "null-policy", 1, 1, false).await;
+    let seeded = seed_round_with_filler(&store, "null-policy", 1, false).await;
     let auction_id = stable_id("null-policy", "auction");
     let pool = store.postgres_pool();
     let fields = [
@@ -1110,45 +1102,6 @@ async fn postgres_lot_watch_outbox_does_not_override_newer_proxy_unwatch() {
     store.postgres_pool().close().await;
 }
 
-/// 多轮演练按本轮 lot 断言：同一数据库里还会有其它轮次的事实，不能再用全局计数。
-async fn assert_round_results(
-    store: &DatabaseStore,
-    label: &str,
-    concurrent: usize,
-    seeded: &SeededRound,
-) {
-    let pool = store.postgres_pool();
-    for (index, lot_id) in seeded.lots.iter().enumerate() {
-        let bids: i64 = sqlx::query_scalar("SELECT count(*) FROM public.bids WHERE lot_id = $1")
-            .bind(lot_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取竞价事实");
-        assert_eq!(bids, 1, "{label}: lot {index} 应恰有一条竞价事实");
-        let row = sqlx::query(
-            "SELECT current_price, leader_user_id, state_version FROM public.lots WHERE id = $1",
-        )
-        .bind(lot_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取 lot 最终状态");
-        let current_price: i64 = row.get("current_price");
-        let leader: Uuid = row.get("leader_user_id");
-        let state_version: i64 = row.get("state_version");
-        assert_eq!(current_price, BASE_PRICE + BID_STEP, "{label}: lot {index} 价格");
-        assert_eq!(leader, seeded.bidders[index], "{label}: lot {index} 领先者");
-        assert_eq!(state_version, 2, "{label}: lot {index} 状态版本只推进一次");
-    }
-    let notifications: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM public.lot_watch_notifications WHERE lot_id = ANY($1)",
-    )
-    .bind(&seeded.lots[..])
-    .fetch_one(pool)
-    .await
-    .expect("读取本轮提醒事实");
-    assert_eq!(notifications, i64::try_from(concurrent).expect("并发数"), "{label}: 提醒事实数");
-}
-
 /// 两个模拟 Public 实例共用一个数据库：同一场次的跨 lot 出价必须经会话 advisory lock 串行。
 ///
 /// 夹具用一条独立连接把 lot0 的行锁住，让实例一的出价停在事务内并持有队列凭证；此时实例二的
@@ -1305,127 +1258,6 @@ async fn postgres_bid_queue_releases_when_command_is_canceled() {
     commands.place_bid(retry).await.expect("取消后同一场次必须仍可出价");
 
     store.postgres_pool().close().await;
-}
-
-/// 六轮 Final 阶段负载演练：排队前后各测一次，输出分位延迟、失败分类与连接池峰值。
-///
-/// 显式运行：`cargo test -p auction-storage --features test-db --test postgres \
-/// -- --ignored --nocapture postgres_bid_queue_drill`
-#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
-#[ignore = "六轮负载演练：显式运行以测量排队前后的延迟与连接池占用"]
-async fn postgres_bid_queue_drill_reports_latency_and_pool_usage() {
-    const ROUNDS: usize = 6;
-    let concurrent = std::env::var("AUCTION_CROSSLOT_LOTS")
-        .ok()
-        .and_then(|value| value.parse::<usize>().ok())
-        .filter(|value| (2..=12).contains(value))
-        .unwrap_or(DEFAULT_CONCURRENT_BIDS);
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let mut filler_seeded = false;
-    // 同一世界的场次序号唯一，两个模式共用递增序号。
-    let mut auction_sequence = 0_i32;
-
-    for mode in [BidQueueMode::Direct, BidQueueMode::Queued] {
-        let store = database.store().await.expect("连接测试数据库").with_bid_queue_mode(mode);
-        let commands = Arc::new(DatabaseCompetitionCommands::new(Arc::new(store.clone())));
-        let pool = store.postgres_pool();
-        let mut latencies = Vec::new();
-        let mut conflicts = 0_usize;
-        let mut timeouts = 0_usize;
-        let mut other = 0_usize;
-        let mut accepted_total = 0_usize;
-        let peak = Arc::new(AtomicU64::new(0));
-
-        for round in 0..ROUNDS {
-            let seed = format!("drill-{mode:?}-{round}");
-            auction_sequence += 1;
-            let seeded =
-                seed_round_with_filler(&store, &seed, concurrent, auction_sequence, !filler_seeded)
-                    .await;
-            filler_seeded = true;
-            let barrier = Arc::new(Barrier::new(concurrent));
-            let sampler = {
-                let pool = pool.clone();
-                let peak = Arc::clone(&peak);
-                tokio::spawn(async move {
-                    loop {
-                        let tracked =
-                            u32::try_from(pool.num_idle()).unwrap_or(u32::MAX).min(pool.size());
-                        peak.fetch_max(u64::from(pool.size() - tracked), Ordering::Relaxed);
-                        tokio::time::sleep(StdDuration::from_millis(2)).await;
-                    }
-                })
-            };
-            let mut handles = Vec::with_capacity(concurrent);
-            for index in 0..concurrent {
-                let commands = Arc::clone(&commands);
-                let barrier = Arc::clone(&barrier);
-                let command =
-                    place_bid_command(&seed, index, seeded.lots[index], seeded.bidders[index]);
-                handles.push(tokio::spawn(async move {
-                    barrier.wait().await;
-                    let started = Instant::now();
-                    let result = commands.place_bid(command).await;
-                    (started.elapsed(), result)
-                }));
-            }
-            for handle in handles {
-                let (elapsed, result) = handle.await.expect("出价任务不得 panic");
-                latencies.push(elapsed);
-                match result {
-                    Ok(_) => accepted_total += 1,
-                    Err(ApplicationError::CompetitionTransaction(
-                        auction_application::core::CompetitionTransactionError::SerializationConflict,
-                    )) => conflicts += 1,
-                    Err(ApplicationError::CompetitionTransaction(
-                        auction_application::core::CompetitionTransactionError::QueueWaitTimeout,
-                    )) => timeouts += 1,
-                    Err(error) => {
-                        if other < 3 {
-                            println!("  轮 {round} 其它失败：{error:?}");
-                        }
-                        other += 1;
-                    }
-                }
-            }
-            sampler.abort();
-            // 对照组的 40001 会让部分 lot 没有事实，只对排队组断言完整结果。
-            if mode == BidQueueMode::Queued {
-                assert_round_results(&store, &seed, concurrent, &seeded).await;
-            }
-            // 每个世界同时只允许一个活动场次；本轮结束后把场次移出活动集合，
-            // 下一轮（含另一个模式的首轮）才能在同一世界再建 `final` 场次。
-            retire_auction(&store, stable_id(&seed, "auction")).await;
-        }
-
-        latencies.sort_unstable();
-        let percentile = |fraction: f64| {
-            if latencies.is_empty() {
-                return 0.0;
-            }
-            let index = ((latencies.len() as f64 - 1.0) * fraction).round() as usize;
-            latencies[index].as_secs_f64() * 1_000.0
-        };
-        println!(
-            "drill mode={mode:?} 轮数={ROUNDS} 并发={concurrent} 总数={} 成功={accepted_total} \
-             序列化耗尽={conflicts} 排队超时={timeouts} 其它失败={other}",
-            latencies.len()
-        );
-        println!(
-            "  p50={:.1}ms p95={:.1}ms p99={:.1}ms 连接池峰值={} （池上限 {}）",
-            percentile(0.50),
-            percentile(0.95),
-            percentile(0.99),
-            peak.load(Ordering::Relaxed),
-            pool.options().get_max_connections(),
-        );
-        if mode == BidQueueMode::Queued {
-            assert_eq!(conflicts, 0, "排队后不得再出现序列化耗尽");
-            assert_eq!(timeouts, 0, "排队预算内不得超时");
-            assert_eq!(other, 0, "排队后不得出现其它失败");
-        }
-        pool.close().await;
-    }
 }
 
 /// 事务内唤醒触发器已删除；投递入队事务提交后由处理进程单独发送唤醒，

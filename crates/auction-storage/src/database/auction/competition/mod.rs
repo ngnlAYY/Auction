@@ -30,8 +30,6 @@ pub(crate) use mapping::*;
 
 use after_commit::AfterCommit;
 pub(crate) use bid_queue::AuctionBidQueue;
-#[cfg(feature = "test-db")]
-pub use bid_queue::BidQueueMode;
 
 type PgTransaction = Transaction<'static, Postgres>;
 

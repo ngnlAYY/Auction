@@ -53,8 +53,6 @@ pub use migrations::{
     CompatibleSuffixViolation, MigrationCompatibilityEntry, check_compatible_suffix,
 };
 mod settlement;
-#[cfg(feature = "test-db")]
-pub use auction::competition::BidQueueMode;
 pub use auction::competition::PostgresCompetitionTransaction;
 pub use maintenance::bootstrap::{
     PostgresBootstrapResult, PostgresDatabaseBootstrap, PostgresDatabaseBootstrapError,

@@ -11,18 +11,11 @@
 //! - 同一 draft 场次的两个 lot 的 Admin 修改互相串行（不是按 lot 排队），而另一世界的 draft
 //!   场次不被牵连——队列不串行化无关场次；
 //! - 生命周期命令被取消后凭证必须归还：会话 advisory lock 归零，同场次随后可以继续迁移；
-//! - Admin 进入预览只向本拍卖流追加实时事件，迁移 000011 的历史发现流不再写入；
-//! - 六轮负载演练（`--ignored`）测量 `Direct`/`Queued` 两种模式下的延迟、冲突、超时与死锁数。
+//! - Admin 进入预览只向本拍卖流追加实时事件，迁移 000011 的历史发现流不再写入。
 
 use std::assert_matches;
+use std::sync::Arc;
 use std::time::Duration as StdDuration;
-use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-    },
-    time::Instant,
-};
 
 use auction_application::admin::{
     AdminLotAction, AdminLotUpdateCommand, AdminLotUpdatePort, AdminLotUpdateService,
@@ -35,7 +28,7 @@ use auction_application::auction::{
 use auction_application::core::{ApplicationError, CompetitionTransactionError, RequestHash};
 use auction_domain::{AuctionId, BidAmount, CommandId, LotId, UserId};
 use auction_storage::{
-    BidQueueMode, DatabaseAuctionLifecycleCommands, DatabaseCompetitionCommands, DatabaseStore,
+    DatabaseAuctionLifecycleCommands, DatabaseCompetitionCommands, DatabaseStore,
 };
 use auction_time::{Duration, Timestamp};
 use sqlx::PgPool;
@@ -45,11 +38,9 @@ use uuid::Uuid;
 use crate::support;
 use crate::support::doubles::SystemClock;
 use crate::support::fixtures::{
-    advisory_lock_count, policy_snapshot, retire_auction, seed_user, stable_id, wait_for_condition,
+    advisory_lock_count, policy_snapshot, seed_user, stable_id, wait_for_condition,
 };
 
-/// 并发写入数默认值；受夹具 16 连接池限制，环境变量只允许 2..=12。
-const DEFAULT_CONCURRENT_WRITES: usize = 8;
 const START_PRICE: i64 = 50_000;
 const BID_STEP: i64 = 1_000;
 
@@ -57,7 +48,6 @@ struct SeededAuction {
     auction_id: Uuid,
     lots: Vec<Uuid>,
     bidders: Vec<Uuid>,
-    lot_state_versions: Vec<i64>,
 }
 
 /// 写入一场指定状态（`live` 或 `draft`）的场次与若干 lot。
@@ -121,7 +111,6 @@ async fn seed_auction(
 
     let mut seeded_lots = Vec::with_capacity(lots);
     let mut bidders = Vec::with_capacity(lots);
-    let mut lot_state_versions = Vec::with_capacity(lots);
     for index in 0..lots {
         let bidder = stable_id(seed, &format!("bidder-{index}"));
         let equipment_id = stable_id(seed, &format!("equipment-{index}"));
@@ -180,12 +169,11 @@ async fn seed_auction(
             None
         };
 
-        let state_version: i64 = sqlx::query_scalar(
+        sqlx::query(
             "INSERT INTO public.lots
                 (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
                  effective_end_at, category_key, category_number, submission_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $6, $7, 'weapon', $4, $8)
-             RETURNING state_version",
+             VALUES ($1, $2, $3, $4, $5, $6, $6, $7, 'weapon', $4, $8)",
         )
         .bind(lot_id)
         .bind(auction_id)
@@ -195,16 +183,15 @@ async fn seed_auction(
         .bind(START_PRICE)
         .bind(deadline)
         .bind(submission_id)
-        .fetch_one(pool)
+        .execute(pool)
         .await
         .expect("写入测试 lot");
 
         seeded_lots.push(lot_id);
         bidders.push(bidder);
-        lot_state_versions.push(state_version);
     }
 
-    SeededAuction { auction_id, lots: seeded_lots, bidders, lot_state_versions }
+    SeededAuction { auction_id, lots: seeded_lots, bidders }
 }
 
 fn bid_command(seed: &str, round: usize, lot_id: Uuid, bidder_id: Uuid) -> PlaceBidCommand {
@@ -561,209 +548,6 @@ async fn postgres_preview_realtime_event_stays_on_the_auction_stream() {
     assert_eq!(discovery_head(pool).await, head_before, "历史发现流计数行不得推进");
 
     store.postgres_pool().close().await;
-}
-
-/// 负载演练：同一场次的 Final 并发出价 + Admin 最终阶段迁移，以及无关场次的 Admin lot 修改。
-///
-/// 显式运行：
-/// `cargo test -p auction-storage --features test-db --test postgres \
-///  -- --ignored --nocapture postgres_auction_queue_drill`
-#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
-#[ignore = "跟进演练：显式运行以测量生命周期/Admin 写入与 Final 出价的重叠"]
-async fn postgres_auction_queue_drill_reports_latency_and_pool_usage() {
-    const ROUNDS: usize = 6;
-    let concurrent = std::env::var("AUCTION_CROSSLOT_LOTS")
-        .ok()
-        .and_then(|value| value.parse::<usize>().ok())
-        .filter(|value| (2..=12).contains(value))
-        .unwrap_or(DEFAULT_CONCURRENT_WRITES);
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let mut auction_sequence = 0_i32;
-
-    for mode in [BidQueueMode::Direct, BidQueueMode::Queued] {
-        let store = database.store().await.expect("连接测试数据库").with_bid_queue_mode(mode);
-        let bids = Arc::new(DatabaseCompetitionCommands::new(Arc::new(store.clone())));
-        let lifecycle = Arc::new(lifecycle_commands(&store));
-        let admin = admin_lot_commands(&store).await;
-        let pool = store.postgres_pool();
-        let mut bid_latencies = Vec::new();
-        let mut lifecycle_latencies = Vec::new();
-        let mut admin_latencies = Vec::new();
-        let mut conflicts = 0_usize;
-        let mut timeouts = 0_usize;
-        let mut other = 0_usize;
-        let mut accepted_bids = 0_usize;
-        let mut accepted_lifecycle = 0_usize;
-        let deadlocks_before = deadlock_count(pool).await;
-        let peak = Arc::new(AtomicU64::new(0));
-
-        for round in 0..ROUNDS {
-            auction_sequence += 1;
-            let seed = format!("queue-drill-{mode:?}-{round}");
-            let live =
-                seed_auction(&store, &seed, "main", "live", auction_sequence, concurrent).await;
-            let draft = seed_auction(
-                &store,
-                &format!("{seed}-draft"),
-                "isekai",
-                "draft",
-                auction_sequence,
-                2,
-            )
-            .await;
-            let barrier = Arc::new(Barrier::new(concurrent + 3));
-            let sampler = {
-                let pool = pool.clone();
-                let peak = Arc::clone(&peak);
-                tokio::spawn(async move {
-                    loop {
-                        let tracked =
-                            u32::try_from(pool.num_idle()).unwrap_or(u32::MAX).min(pool.size());
-                        peak.fetch_max(u64::from(pool.size() - tracked), Ordering::Relaxed);
-                        tokio::time::sleep(StdDuration::from_millis(2)).await;
-                    }
-                })
-            };
-
-            let lifecycle_task = {
-                let lifecycle = Arc::clone(&lifecycle);
-                let barrier = Arc::clone(&barrier);
-                let command = final_phase_command(&seed, live.auction_id);
-                tokio::spawn(async move {
-                    barrier.wait().await;
-                    let started = Instant::now();
-                    let result = lifecycle.execute(command).await;
-                    (started.elapsed(), result)
-                })
-            };
-            let mut bid_tasks = Vec::with_capacity(concurrent);
-            for index in 0..concurrent {
-                let bids = Arc::clone(&bids);
-                let barrier = Arc::clone(&barrier);
-                let command = bid_command(&seed, index, live.lots[index], live.bidders[index]);
-                bid_tasks.push(tokio::spawn(async move {
-                    barrier.wait().await;
-                    let started = Instant::now();
-                    let result = bids.place_bid(command).await;
-                    (started.elapsed(), result)
-                }));
-            }
-            let mut admin_tasks = Vec::with_capacity(2);
-            for (index, lot_id) in draft.lots.iter().copied().enumerate() {
-                let admin = Arc::clone(&admin);
-                let barrier = Arc::clone(&barrier);
-                let command = admin_lot_command(
-                    &format!("{seed}-admin-{index}"),
-                    lot_id,
-                    draft.lot_state_versions[index],
-                    60_000 + i64::try_from(index).expect("index") * 1_000,
-                );
-                admin_tasks.push(tokio::spawn(async move {
-                    barrier.wait().await;
-                    let started = Instant::now();
-                    let result = admin.update(command).await;
-                    (started.elapsed(), result)
-                }));
-            }
-
-            let (elapsed, result) = lifecycle_task.await.expect("生命周期任务不得 panic");
-            lifecycle_latencies.push(elapsed);
-            match result {
-                Ok(_) => accepted_lifecycle += 1,
-                Err(ApplicationError::CompetitionTransaction(
-                    CompetitionTransactionError::SerializationConflict,
-                )) => conflicts += 1,
-                Err(ApplicationError::CompetitionTransaction(
-                    CompetitionTransactionError::QueueWaitTimeout,
-                )) => timeouts += 1,
-                Err(error) => {
-                    if other < 3 {
-                        println!("  轮 {round} 生命周期其它失败：{error:?}");
-                    }
-                    other += 1;
-                }
-            }
-            for task in bid_tasks {
-                let (elapsed, result) = task.await.expect("出价任务不得 panic");
-                bid_latencies.push(elapsed);
-                match result {
-                    Ok(_) => accepted_bids += 1,
-                    Err(ApplicationError::CompetitionTransaction(
-                        CompetitionTransactionError::SerializationConflict,
-                    )) => conflicts += 1,
-                    Err(ApplicationError::CompetitionTransaction(
-                        CompetitionTransactionError::QueueWaitTimeout,
-                    )) => timeouts += 1,
-                    Err(error) => {
-                        if other < 3 {
-                            println!("  轮 {round} 出价其它失败：{error:?}");
-                        }
-                        other += 1;
-                    }
-                }
-            }
-            for task in admin_tasks {
-                let (elapsed, result) = task.await.expect("Admin 任务不得 panic");
-                admin_latencies.push(elapsed);
-                if let Err(error) = result {
-                    if other < 3 {
-                        println!("  轮 {round} Admin 其它失败：{error:?}");
-                    }
-                    other += 1;
-                }
-            }
-            sampler.abort();
-            retire_auction(&store, live.auction_id).await;
-            retire_auction(&store, draft.auction_id).await;
-        }
-
-        let percentile = |values: &mut Vec<std::time::Duration>, fraction: f64| {
-            values.sort_unstable();
-            if values.is_empty() {
-                return 0.0;
-            }
-            let index = ((values.len() as f64 - 1.0) * fraction).round() as usize;
-            values[index].as_secs_f64() * 1_000.0
-        };
-        println!(
-            "跟进 drill mode={mode:?} 轮数={ROUNDS} 并发=出价 {concurrent} + 生命周期 1 + \
-             Admin 2 出价成功={accepted_bids} 生命周期成功={accepted_lifecycle} \
-             序列化/死锁耗尽={conflicts} 排队超时={timeouts} 其它失败={other}"
-        );
-        println!(
-            "  出价 p50={:.1}ms p95={:.1}ms p99={:.1}ms",
-            percentile(&mut bid_latencies, 0.50),
-            percentile(&mut bid_latencies, 0.95),
-            percentile(&mut bid_latencies, 0.99),
-        );
-        println!(
-            "  生命周期 p50={:.1}ms p95={:.1}ms p99={:.1}ms",
-            percentile(&mut lifecycle_latencies, 0.50),
-            percentile(&mut lifecycle_latencies, 0.95),
-            percentile(&mut lifecycle_latencies, 0.99),
-        );
-        println!(
-            "  Admin(无关场次) p50={:.1}ms p95={:.1}ms p99={:.1}ms",
-            percentile(&mut admin_latencies, 0.50),
-            percentile(&mut admin_latencies, 0.95),
-            percentile(&mut admin_latencies, 0.99),
-        );
-        println!(
-            "  死锁增量={} 连接池峰值={} （池上限 {}）",
-            deadlock_count(pool).await - deadlocks_before,
-            peak.load(Ordering::Relaxed),
-            pool.options().get_max_connections(),
-        );
-        if mode == BidQueueMode::Queued {
-            assert_eq!(conflicts, 0, "排队后不得再出现序列化/死锁耗尽");
-            assert_eq!(timeouts, 0, "排队预算内不得超时");
-            assert_eq!(other, 0, "排队后不得出现其它失败");
-            assert_eq!(accepted_lifecycle, ROUNDS, "每轮最终阶段迁移都必须成功");
-            assert_eq!(accepted_bids, ROUNDS * concurrent, "每轮每个 lot 的出价都必须成功");
-            assert_eq!(deadlock_count(pool).await, deadlocks_before, "排队后不得出现死锁");
-        }
-        pool.close().await;
-    }
 }
 
 /// 夹具自检：`Draft` 场次的 Admin 修改确实推进 `auctions.state_version`，且与出价共用同一
