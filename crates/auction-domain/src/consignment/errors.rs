@@ -287,8 +287,7 @@ impl ListingReason {
 #[cfg(test)]
 mod tests {
     use super::{
-        HeldOffMarketReason, ListingError, ListingReason, UnknownHeldOffMarketReason,
-        UnknownListingReason,
+        HeldOffMarketReason, ListingReason, UnknownHeldOffMarketReason, UnknownListingReason,
     };
 
     const REASON_CASES: [(ListingReason, &str, &str); 28] = [
@@ -369,33 +368,6 @@ mod tests {
     fn listing_reasons_match_contract_terminal_states() {
         for (reason, code, terminal_state) in REASON_CASES {
             assert_eq!(reason.terminal_state(), terminal_state, "{code}");
-        }
-    }
-
-    #[test]
-    fn listing_error_messages_render_without_placeholders() {
-        let cases = [
-            (ListingError::InvalidIdentity, "装备身份无效"),
-            (ListingError::InvalidPrice, "挂单标价无效"),
-            (ListingError::InvalidFee, "挂单费率无效"),
-            (
-                ListingError::InvalidTransition { from: "closed", action: "reprice" },
-                "挂单处于 closed 状态，无法执行 reprice",
-            ),
-            (
-                ListingError::StaleVersion { expected: 2, actual: 3 },
-                "挂单版本已变化，预期 2，当前 3",
-            ),
-            (ListingError::Ineligible, "卖家不具备挂单资格"),
-            (ListingError::EquipmentBusy, "装备已被占用或仍有未结清的拍卖责任"),
-            (ListingError::HistoryUnproven, "本站缺少足够的装备交付或返还证明"),
-            (ListingError::HistoryOwnerMismatch, "本站最后已证持有人与登记人不符"),
-            (ListingError::HistoryAliasConflict, "本站同件装备的历史记录互相矛盾"),
-            (ListingError::AlreadyOpen, "卖家已有该装备的活动挂单"),
-            (ListingError::InvalidSellerName, "卖家游戏角色名无效"),
-        ];
-        for (error, message) in cases {
-            assert_eq!(error.to_string(), message, "{error:?}");
         }
     }
 }

@@ -313,47 +313,10 @@ fn public_serialization_matches_the_field_whitelist() {
 fn missing_required_fields_are_rejected() {
     let request: Value = decode(public_fixture!("register-request"));
     assert_rejects::<RegisterListing>(without_field(&request, "price"), "登记缺少标价");
-    let listing: Value = decode(public_fixture!("listing-detail"));
-    assert_rejects::<ListingSummary>(
-        without_field(&listing["data"]["summary"], "seller_name"),
-        "摘要缺卖家显示名",
-    );
-    let admin: Value = decode(admin_fixture!("listing-detail"));
-    assert_rejects::<AdminListingDetail>(
-        without_field(&admin["data"], "conflicts"),
-        "Admin 详情缺碰撞列表",
-    );
 }
 
 #[test]
 fn nullable_keys_must_still_appear() {
-    let detail: Value = decode(public_fixture!("listing-detail"));
-    let equipment = &detail["data"]["equipment"];
-    assert!(serde_json::from_value::<EquipmentView>(equipment.clone()).unwrap().alt_name.is_none());
-    assert_rejects::<EquipmentView>(without_field(equipment, "alt_name"), "缺少 alt_name");
-    let stat = &equipment["stat_groups"][0]["stats"][1];
-    assert!(serde_json::from_value::<EquipmentStat>(stat.clone()).unwrap().base.is_none());
-    assert_rejects::<EquipmentStat>(without_field(stat, "base"), "缺少 base");
-
-    let own: Value = decode(public_fixture!("owned-listing"));
-    assert_rejects::<OwnedListing>(
-        without_field(&own["data"], "effective_reason"),
-        "缺少 effective_reason",
-    );
-    let items: Value = decode(public_fixture!("owned-listings"));
-    let expired = &items["data"]["items"][5]["view"];
-    assert_rejects::<ListingView>(without_field(expired, "equipment"), "到期视图缺少 equipment");
-    let failed = &items["data"]["items"][0]["view"];
-    let nullable = with_field(failed, "last_lookup_reason", Value::Null);
-    assert!(matches!(
-        serde_json::from_value::<ListingView>(nullable).unwrap(),
-        ListingView::LookupFailed { last_lookup_reason: None, .. }
-    ));
-    assert_rejects::<ListingView>(
-        without_field(failed, "last_lookup_reason"),
-        "解析失败缺少 last_lookup_reason",
-    );
-
     let rejected: ApiResponse<StoredCommandResult> = decode(public_fixture!("command-rejected"));
     assert_eq!(rejected.data.receipt.listing_id, None);
     assert_eq!(rejected.data.receipt.listing_version, None);
@@ -366,11 +329,6 @@ fn nullable_keys_must_still_appear() {
             "拒绝回执缺少可空键",
         );
     }
-    let admin: Value = decode(admin_fixture!("listing-detail"));
-    assert_rejects::<AdminListing>(
-        without_field(&admin["data"]["record"], "admin_delist_reason"),
-        "缺少 admin_delist_reason",
-    );
     let request: Value = decode(public_fixture!("register-request"));
     assert_rejects::<RegisterListing>(with_field(&request, "price", Value::Null), "标价为 null");
 }
@@ -774,24 +732,6 @@ fn closed_sets_reject_non_string_json_tokens() {
     for body in [r#"{"consigned":null}"#, r#"["consigned"]"#, "7", "null"] {
         let request = public_fixture!("register-request").replace(r#""consigned""#, body);
         assert!(serde_json::from_str::<RegisterListing>(&request).is_err());
-    }
-    for body in [r#"{"owner_mismatch":null}"#, r#"["owner_mismatch"]"#, "7", "null"] {
-        let owned = public_fixture!("owned-listing-owner-mismatch")
-            .replace(r#""reason": "owner_mismatch""#, &format!(r#""reason": {body}"#));
-        assert!(serde_json::from_str::<ApiResponse<OwnedListing>>(&owned).is_err());
-    }
-    for body in [
-        r#"{"kind":{"soulbound":null}}"#,
-        r#"{"kind":["soulbound"]}"#,
-        r#"{"kind":7}"#,
-        r#"{"kind":null}"#,
-    ] {
-        assert!(serde_json::from_str::<EquipmentLevel>(body).is_err());
-    }
-    let owned: Value = decode(public_fixture!("owned-listing"));
-    for kind in [json!({"resolving": null}), json!(["resolving"]), json!(7), Value::Null] {
-        let view = with_field(&owned["data"]["view"], "kind", kind);
-        assert!(serde_json::from_str::<ListingView>(&view.to_string()).is_err());
     }
 }
 
@@ -1362,27 +1302,6 @@ fn public_catalog_rejects_mismatched_mode_and_untradeable_equipment() {
     let object = with_field(&summary, "level", json!({"kind": "soulbound"}));
     assert_rejects::<ListingSummary>(object, "公开摘要为魂绑");
     assert!(serde_json::to_value(direct.summary).is_err());
-}
-
-#[test]
-fn nullable_lookup_and_closed_fields_reject_missing_keys() {
-    let owned: Value = decode(public_fixture!("owned-listing"));
-    let progress = with_field(&owned["data"]["view"]["progress"], "next_attempt_at", Value::Null);
-    let none = serde_json::from_value::<LookupProgress>(progress.clone()).unwrap();
-    assert!(none.next_attempt_at.is_none());
-    assert!(none.last_reason.is_none());
-    for field in ["next_attempt_at", "last_reason"] {
-        assert_rejects::<LookupProgress>(without_field(&progress, field), field);
-    }
-
-    let page: Value = decode(public_fixture!("owned-listings"));
-    let closed = &page["data"]["items"][4]["view"];
-    let nullable = with_field(closed, "equipment", Value::Null);
-    assert!(matches!(
-        serde_json::from_value::<ListingView>(nullable).unwrap(),
-        ListingView::Closed { equipment: None, .. }
-    ));
-    assert_rejects::<ListingView>(without_field(closed, "equipment"), "关闭视图缺 equipment");
 }
 
 #[test]

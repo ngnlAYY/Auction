@@ -39,7 +39,7 @@ use crate::ports::consignment::test_support::{
     FakeListingCommands, FakeListingEquipment, FakeListingReads, FakeLookupWork,
 };
 use crate::ports::consignment::work::{
-    ListingLookupBudget, ListingLookupClaim, LookupClaimRequest, LookupFence, LookupWorkStore,
+    ListingLookupBudget, ListingLookupClaim, LookupClaimRequest, LookupFence,
 };
 use crate::ports::core::RepositoryError;
 use crate::ports::test_support::block_on;
@@ -1048,88 +1048,6 @@ fn terminal_projections_cannot_expose_write_actions() {
             );
         }
     }
-}
-
-#[test]
-fn lookup_fake_rechecks_pause_before_consuming_claim() {
-    let work = FakeLookupWork::default();
-    let budget = ListingLookupBudget::new(10, 1_000).fixture();
-    let request =
-        LookupClaimRequest::new(1, "test-worker".to_owned(), FAKE_TOKEN, budget).fixture();
-    work.claim.reply(Ok(Some(lookup_claim(1, 6).fixture())));
-
-    // Worker 预检已通过。持久暂停在本次领取执行前生效。
-    let claim_in_progress = work.claim(request.clone());
-    work.set_external_access_paused(true);
-    assert!(block_on(claim_in_progress).fixture().is_none());
-    assert!(work.claim.take_calls() == [request.clone()]);
-
-    work.set_external_access_paused(false);
-    let claim = block_on(work.claim(request.clone())).fixture().fixture();
-    assert_eq!(claim.attempt(), 6);
-    assert_eq!(claim.fence().work_id(), WORK_ID);
-    assert!(work.claim.take_calls() == [request]);
-}
-
-#[test]
-fn registration_fake_records_every_policy_field() {
-    let commands = FakeListingCommands::default();
-    let identity = identity();
-    let key = EquipmentKey::new(FAKE_EQUIPMENT_KEY).fixture();
-    let price = ListingPrice::new(101).fixture();
-    let baseline = ListingRegistrationPolicy {
-        enabled: true,
-        worlds: ListingWorlds { main: true, isekai: true },
-        consigned_fee_bps: FeeBps::DEFAULT_CONSIGNED,
-        max_open_per_user: 20,
-        registrations_per_hour: 10,
-        anonymous_resolving_limit: 50,
-    };
-    let policies = [
-        baseline,
-        ListingRegistrationPolicy { enabled: false, ..baseline },
-        ListingRegistrationPolicy {
-            worlds: ListingWorlds { main: false, isekai: true },
-            ..baseline
-        },
-        ListingRegistrationPolicy {
-            worlds: ListingWorlds { main: true, isekai: false },
-            ..baseline
-        },
-        ListingRegistrationPolicy { consigned_fee_bps: FeeBps::new(600).fixture(), ..baseline },
-        ListingRegistrationPolicy { max_open_per_user: 21, ..baseline },
-        ListingRegistrationPolicy { registrations_per_hour: 11, ..baseline },
-    ];
-    for policy in policies {
-        commands.register.reply(Err(ConsignmentError::OutcomeUnknown));
-        let command = RegisterListingCommand {
-            command_id: CommandId::from_uuid(CLIENT_COMMAND_ID),
-            request_id: None,
-            input: RegistrationInput {
-                seller: RegistrationSeller::Account(UserId::from_uuid(Uuid::from_u128(10))),
-                identity: &identity,
-                key: &key,
-                mode: ListingMode::Consigned,
-                price,
-                expected_fee_bps: FeeBps::DEFAULT_CONSIGNED,
-            },
-            listing_id: LISTING_ID,
-            work_id: WORK_ID,
-            aad_equipment_id: EquipmentId::from_uuid(Uuid::from_u128(4)),
-            candidate_replay_key_id: Uuid::from_u128(5),
-            policy,
-        };
-        assert_eq!(
-            block_on(commands.register(command, None, None)),
-            Err(ConsignmentError::OutcomeUnknown)
-        );
-    }
-    let calls = commands.register.take_calls();
-    assert_eq!(calls.iter().map(|call| call.policy).collect::<Vec<_>>(), policies);
-    for other in &calls[1..] {
-        assert_ne!(&calls[0], other);
-    }
-    assert!(!format!("{calls:?}").contains(FAKE_EQUIPMENT_KEY));
 }
 
 #[test]

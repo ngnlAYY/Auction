@@ -441,32 +441,20 @@ mod tests {
                     change: ListingChange::Registered,
                 })
             );
-            assert_eq!(
-                transition_listing(
-                    None,
-                    trigger,
-                    NOW,
-                    ForcedTerminationFacts { service_disabled: true, ..Default::default() },
-                ),
-                Err(ListingError::InvalidTransition { from: "absent", action: "register" })
-            );
+            // 已知停用或卖家不合格时都不登记。
+            for facts in [
+                ForcedTerminationFacts { service_disabled: true, ..Default::default() },
+                ForcedTerminationFacts { seller_ineligible: true, ..Default::default() },
+            ] {
+                assert_eq!(
+                    transition_listing(None, trigger, NOW, facts),
+                    Err(ListingError::InvalidTransition { from: "absent", action: "register" }),
+                    "{mode:?}: {facts:?}"
+                );
+            }
             assert_eq!(
                 decide(None, trigger, Timestamp::MAX_UTC),
                 Err(ListingError::InvalidTransition { from: "absent", action: "set_deadline" })
-            );
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn registration_rejects_known_ineligible_sellers_in_both_modes() -> Result<(), ListingError> {
-        let price = ListingPrice::new(101)?;
-        let facts = ForcedTerminationFacts { seller_ineligible: true, ..Default::default() };
-        for mode in MODES {
-            assert_eq!(
-                transition_listing(None, ListingTrigger::Register { mode, price }, NOW, facts),
-                Err(ListingError::InvalidTransition { from: "absent", action: "register" }),
-                "{mode:?}"
             );
         }
         Ok(())
