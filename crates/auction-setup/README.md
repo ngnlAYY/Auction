@@ -2,7 +2,7 @@
 
 [docs/README.md](../../docs/README.md) · [ops/README.md#首次部署](../../ops/README.md#首次部署)
 
-PostgreSQL 首次部署的一次性设置服务：在没有任何配置时提供 Web 设置页（复用 Admin 浏览器资源的设置入口），收集数据库连接、Admin 凭据、Public/Admin origin 与端口、周排期与起拍价等，校验后原子生成三角色配置目录。实际设置页要求入口内嵌 Admin Web 资源（`web-embed`；启用 `web-solid` 时也蕴含该能力）。
+PostgreSQL 首次部署的一次性设置服务：在没有任何配置时提供 Web 设置页（复用 Admin 浏览器资源的设置入口），收集数据库连接、Admin 凭据、Public/Admin origin 与端口、周排期与起拍价等，校验后原子生成三角色配置目录。实际设置页要求入口内嵌 Admin Web 资源（`web-embed`）。
 
 ## 流程
 
@@ -25,7 +25,7 @@ PostgreSQL 首次部署的一次性设置服务：在没有任何配置时提供
 
 远程访问须显式提供精确的 HTTPS origin 与唯一受信代理 IP（`auction-server --allow-remote-setup --setup-origin … --setup-proxy-ip …`），只有来自该代理且证明为 HTTPS 的请求才被接受；完成后应立即撤除临时代理站点。
 
-首次设置页属于 Admin surface。`run_first_run` 与 `run_first_run_with_policy` 要求装配根显式传入 `WebScriptPolicy`，让设置页的 CSP 随 Admin 实际使用的前端技术栈（Dioxus 或 Solid）选择；门禁拒绝、框架错误与超时响应也经过同一个安全头出口。
+首次设置页属于 Admin surface。`run_first_run` 与 `run_first_run_with_policy` 要求装配根显式传入 `WebScriptPolicy`，让设置页的 CSP 随 Admin 实际使用的脚本策略（Solid，或回切旧页面时的 Dioxus）选择；门禁拒绝、框架错误与超时响应也经过同一个安全头出口。
 
 ## 源码结构
 

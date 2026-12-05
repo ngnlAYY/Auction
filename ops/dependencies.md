@@ -13,10 +13,9 @@
   2. 异步运行时：Tokio LTS 及其直接依赖。
   3. HTTP 栈：Axum 与 tungstenite 必须同批升级——`ci/checks/check.sh dependency-versions` 要求正常依赖图只有一个 tungstenite 版本，Axum 的 WebSocket 错误按版本 downcast。
   4. 数据库：sqlx 与 PostgreSQL 驱动。
-  5. 前端：Dioxus，以及[mise.toml](../mise.toml)里固定版本的 `dx`、`wasm-bindgen`、`wasm-opt` 与 `esbuild`（改版本后运行 `mise lock` 并一并提交 `mise.lock`）。
-  6. JS 依赖与工具：`web/package.json` 与[web/bun.lock](../web/bun.lock)固定的 `web/` 依赖，以及 `bun` 工具版本（改 `bun` 版本后运行 `mise lock` 并提交，再运行 `mise run web-prepare` 刷新安装凭据）。
-  7. GitHub Actions 固定提交。
-  8. PostgreSQL 18 小版本：不占用窗口，按[ops/hardening.md#postgresql-小版本升级](hardening.md#postgresql-小版本升级)另作停机安排。
+  5. JS 依赖与工具：`web/package.json` 与[web/bun.lock](../web/bun.lock)固定的 `web/` 依赖，以及 `bun` 工具版本（改 `bun` 版本后运行 `mise lock` 并提交，再运行 `mise run web-prepare` 刷新安装凭据）。
+  6. GitHub Actions 固定提交。
+  7. PostgreSQL 18 小版本：不占用窗口，按[ops/hardening.md#postgresql-小版本升级](hardening.md#postgresql-小版本升级)另作停机安排。
 - 每个依赖族单独 PR（分支 `chore/deps-<窗口 ID>-<族>`），不混入无关修复；同一窗口内按上述顺序合入，前一族未通过门禁不开始下一族。工具链升级必须同时核对 `rust-toolchain.toml`、CI 工具链版本、MSRV 作业与 `Cargo.lock`。
 
 ## Dependabot 只作提示

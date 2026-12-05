@@ -12,7 +12,7 @@
 | 配置字段与示例 | [ops/config/README.md](ops/config/README.md) |
 | 部署、备份、监控与运维手册 | [ops/README.md](ops/README.md) |
 | 本地重建与线上部署的代理操作流程（脱敏版技能） | [ops/skills/README.md](ops/skills/README.md) |
-| 页面的 TypeScript + SolidJS 实现：目录、命令、编码规则，以及它与 Rust 版有意不同的地方 | [web/README.md](web/README.md) |
+| 页面的 TypeScript + SolidJS 实现：目录、命令、编码规则与页面行为说明 | [web/README.md](web/README.md) |
 | 单个程序或 crate 的细节 | 各自的 `apps/*/README.md`、`crates/*/README.md` |
 
 ## 项目速览
@@ -21,7 +21,7 @@
 - `apps/` 下五个可部署程序：`auction-public-api`（Public 竞价站点）、`auction-admin-api`（Admin 后台与分体部署首次设置）、`auction-worker`（生命周期、结算履约、MoogleMail、论坛、告警等全部后台任务）、`auction-cli`（配置检查、部署编排、迁移、备份恢复与业务运维），以及可选的 `auction-server`（单主机上以子进程监管前三个角色）。
 - 工具与命令入口由[mise](https://mise.jdx.dev)管理：版本在 `mise.toml`、校验和在 `mise.lock`，一律取上游原始版本，不携带补丁；命令入口是 `mise run <任务>`。清单见[ci/tools/README.md](ci/tools/README.md)。
 - Rust 工作区，语言版次（edition）为 2024——这是 Rust 的版次编号，不是年份：工具链固定为 1.100.1（`rust-toolchain.toml`，mise 读取该文件），MSRV（`Cargo.toml` 的 `rust-version`）等于工具链版本，不为更旧的 Rust 保留兼容，新稳定的语言特性与标准库接口可以直接使用（`rust-version` 门禁核对两处一致）。后端用 axum 与 sqlx；前端是 `web/` 下两个 TypeScript 7 + SolidJS 2.0 单页应用（bun 管理依赖），由后端以 `web-embed` 内嵌其产物。
-- 页面由 `web/`（TypeScript 7 + SolidJS 2.0，bun 管理依赖）提供，Public 与 Admin 都经各自的 `web-embed` 接入内嵌。Rust/WASM（Dioxus）版页面已删除；已发布的 v0.1.0–v0.1.8 仍是 Dioxus 页面，线上回切旧壳的能力（`WebScriptPolicy::Dioxus`、`web_stack` 回执校验、`auction-cli` 的 `web materialize`/`web drill`）依赖已发布旧包里的产物，不依赖本仓库的 Dioxus 源码，按[ops/deploy/WEB-SWITCH-DRILL.md](ops/deploy/WEB-SWITCH-DRILL.md)执行。
+- 页面由 `web/`（TypeScript 7 + SolidJS 2.0，bun 管理依赖）提供，Public 与 Admin 都经各自的 `web-embed` 接入内嵌。线上已发布的 v0.1.0–v0.1.8 是 Dioxus 旧页面（首个 Solid 正式版是 0.1.9），保留的回切旧壳能力（`WebScriptPolicy::Dioxus`、`web_stack` 回执校验、`auction-cli` 的 `web materialize`/`web drill`）依赖已发布旧包里的产物，不依赖本仓库的 Dioxus 源码，按[ops/deploy/WEB-SWITCH-DRILL.md](ops/deploy/WEB-SWITCH-DRILL.md)执行。
 - 原生程序只支持 Linux x86_64，装配根在其他平台编译期报错；通用制品不使用 `target-cpu=native`。
 - PostgreSQL 18 是唯一数据库后端与唯一事实来源，没有独立缓存进程。未配置数据库时进程以运行期骨架模式启动，相关接口返回“能力不可用”；不存在“无数据库”的编译形态。
 - 普通启动从不隐式迁移。迁移只经 `auction-cli db migrate`、`auction-cli service start/restart`（停机门禁后）与合并部署首次初始化（网页明确确认后的专用空库）执行。
@@ -32,7 +32,7 @@
 
 | 模块 | 边界 |
 | --- | --- |
-| `auction-domain` | 纯领域规则；不导入 axum、dioxus、sqlx、reqwest，不读环境、不读系统时钟、不初始化日志、不访问外部服务 |
+| `auction-domain` | 纯领域规则；不导入 axum、sqlx、reqwest，不读环境、不读系统时钟、不初始化日志、不访问外部服务 |
 | `auction-application` | 用例、事务编排、应用错误与窄端口；不读进程配置、不监听、不直接执行 SQL 或外部调用 |
 | `auction-contracts` | 前后端共用的稳定 DTO；数据库记录不能直接成为浏览器 DTO |
 | `auction-storage` | 实现应用端口，拥有全部 SQL、连接池、事务与锁；业务决定留在内层 |
@@ -50,7 +50,7 @@
 
 - 功能按“领域 → 用例/端口 → 存储/外部适配 → HTTP/Web/Worker”的顺序落地。
 - 每个表、迁移、查询、事件、路由与配置字段只有一个 owner；历史格式经映射层兼容，不把旧命名传播到新领域。
-- 跨装配根的共享机制各有唯一 owner：HTTP listener 与连接服务、附加指标出口、tracing 收口、本机 readiness 探针、邮件模板刷新与投递载荷校验、构建号与循环退避、敏感缓冲清零（`auction_application::mail::zeroize_bytes`）、CLI 私有文件与子进程边界、时间类型与其文本格式（`auction-time`），以及双栈前端共享的 `wire`/`storage`/`timer`、时间本地化（`format_localized_time` / `formatLocalizedTimeForLanguage`）、弹窗焦点锁（`use_dialog_focus_trap`）、条件秒级节拍（`use_conditional_second_tick`）与 `@auction/web-shared/{text,net/transport,reactive/selector}`。归属与调用顺序见[docs/architecture.md#共享-helper-归属](docs/architecture.md#共享-helper-归属)。`apps/*` 不复制第二份实现。
+- 跨装配根的共享机制各有唯一 owner：HTTP listener 与连接服务、附加指标出口、tracing 收口、本机 readiness 探针、邮件模板刷新与投递载荷校验、构建号与循环退避、敏感缓冲清零（`auction_application::mail::zeroize_bytes`）、CLI 私有文件与子进程边界、时间类型与其文本格式（`auction-time`），以及 `web/shared` 提供的 `@auction/web-shared/{text,net/transport,reactive/selector}`、`platform/{a11y,clock,storage,timer}`（弹窗焦点锁 `useDialogFocusTrap`、条件秒级节拍 `useConditionalSecondTick`）与时间本地化 `formatLocalizedTimeForLanguage`。归属与调用顺序见[docs/architecture.md#共享-helper-归属](docs/architecture.md#共享-helper-归属)。`apps/*` 不复制第二份实现。
 
 ## 领域不变量
 
@@ -87,7 +87,7 @@
 - DTO、数据库记录与领域聚合分离，在边界映射。
 - 只做需求相关的最小修改，不顺手重构或改名；新增 `pub` 接口前确认有调用方。
 - 命名：模块、文件、函数、变量、字段用 `snake_case`；类型与 trait 用 `PascalCase`；常量用 `SCREAMING_SNAKE_CASE`；缩写按 Rust 风格（`HttpClient`、`ApiError`）。孤立的业务标识带上下文（`auction_id`、`lot_id`、`command_id`），避免含混的 `id`/`data`/`item`；类型已提供上下文的字段（如 `Auction.id`）与已发布的路径、事件名和字段按契约保留。新 URL 用小写连字符；JSON、TOML、SQL 名用 `snake_case`。
-- CSS 两空格缩进，类名用小写连字符与 BEM，选择器带 surface 前缀（如 `public-auction-catalog__name`、`admin-`）；颜色、字号、间距使用[web/shared/style/base.css](web/shared/style/base.css)与[web/shared/style/console.css](web/shared/style/console.css)的共享变量，surface 专属规则留在 `web/public/assets/`、`web/admin/assets/` 与 Solid 专属的 `web/public/src/styles/`（需在 `web/README.md` 登记差异）。
+- CSS 两空格缩进，类名用小写连字符与 BEM，选择器带 surface 前缀（如 `public-auction-catalog__name`、`admin-`）；颜色、字号、间距使用[web/shared/style/base.css](web/shared/style/base.css)与[web/shared/style/console.css](web/shared/style/console.css)的共享变量，surface 专属规则留在 `web/public/assets/`、`web/admin/assets/` 与应用专属的 `web/public/src/styles/`（需在 `web/README.md` 登记）。
 
 ## 注释与文档
 
@@ -119,12 +119,12 @@
 ## Web
 
 - Public/Admin 各有一套独立的 SolidJS 纯客户端渲染 SPA（`web/public`、`web/admin`），各自拥有路由、译文与资源。不启用 SSR 或 hydration；运行期依赖限于 `web/README.md` 列出的几项。
-- `web/` 的规则以[web/README.md](web/README.md)为准。两个 surface 共用样式表（`web/shared/style/` 下的 `base.css`、`console.css`，以及各 surface 的 `assets/`）与译文（各 surface 的 `i18n/*.ftl`）；Solid 专属样式规则放在 `web/public/src/styles/` 等各自目录并在 `web/README.md` 登记。
-- 技术栈开关只有 `ci/release/build-identity.sh` 一个解析点：`AUCTION_WEB_STACK` 取 `dioxus`（缺省）或 `solid`，按已支持 Solid 的 surface 清单换算成每端的实际技术栈与 `web-embed` feature，构建、运行、体积预算与发布回执都复用它。Public 与 Admin 都支持 Solid；非法取值在加载身份脚本时失败。
+- `web/` 的规则以[web/README.md](web/README.md)为准。两个 surface 共用样式表（`web/shared/style/` 下的 `base.css`、`console.css`，以及各 surface 的 `assets/`）与译文（各 surface 的 `i18n/*.ftl`）；应用专属样式规则放在 `web/public/src/styles/` 等各自目录并在 `web/README.md` 登记。
+- 页面只有 Solid 一种实现，没有技术栈开关：`AUCTION_WEB_STACK` 只保留一道守卫，环境里被设置且不是 `solid` 时 `ci/release/build-identity.sh` 在加载时以中文错误拒绝；构建、运行、体积预算与发布回执都复用该脚本，见[ci/README.md#制品变体](ci/README.md#制品变体)。
 - `mise run web-build` 构建页面产物（Solid 产物写入 `target/web/<surface>/public`），由后端 `web-embed` 内嵌。未构建时后端仍可编译，页面路由返回 503。只有显式启用 `web-embed` 才内嵌资源，未启用时使用固定空资源目录；Public 二进制不得包含 Admin 资源，反之亦然。
-- 正式发行（`v<版本>` tag）两端都必须是 Solid 版页面：`release.yml` 的 tag push 显式传 `web_stack: solid` 与 `release_kind: formal`；发布脚本仅在 `GITHUB_ACTIONS=true`、`GITHUB_EVENT_NAME=push` 且 `GITHUB_REF_TYPE=tag` 时识别为正式发行，并要求由 `release.yml` 调用、tag 等于工作区版本、Public 与 Admin 都是 Solid，任一不符即在安装工具与任何副作用之前拒绝。手动触发的候选构建（含在 tag 上触发）可选择 `dioxus`（缺省）或 `solid`，包名带 `-candidate`，候选包不可部署。
+- 正式发行（`v<版本>` tag）：`release.yml` 的 tag push 显式传 `release_kind: formal`；发布脚本仅在 `GITHUB_ACTIONS=true`、`GITHUB_EVENT_NAME=push` 且 `GITHUB_REF_TYPE=tag` 时识别为正式发行，并要求由 `release.yml` 调用、tag 等于工作区版本，任一不符即在安装工具与任何副作用之前拒绝。手动触发的候选构建（含在 tag 上触发）包名带 `-candidate`，候选包不可部署。
 - 浏览器只消费 `auction-contracts` DTO；改变状态的动作携带 `command_id`，结果未知时只允许原样重试。不在浏览器重建业务状态机。
-- 浏览器支持口径（两套实现与共用样式都适用）：各主流浏览器多年来都支持的特性直接用；较新、主流浏览器已全部支持的特性（如 Popover API、`:has()`）先做特性检测（`@supports` 或接口存在性判断），不支持时退回现有的手写实现或保持原有外观；不引入 polyfill，不从第三方源加载脚本。时间换算沿用仓库现有实现，不使用 Temporal。
+- 浏览器支持口径：各主流浏览器多年来都支持的特性直接用；较新、主流浏览器已全部支持的特性（如 Popover API、`:has()`）先做特性检测（`@supports` 或接口存在性判断），不支持时退回现有的手写实现或保持原有外观；不引入 polyfill，不从第三方源加载脚本。时间换算沿用仓库现有实现，不使用 Temporal。
 - 所有界面文案走各自的 `i18n/*.ftl`：五种语言（en、zh-CN、zh-TW、ja、ko）键集合一致，键名用连字符、不含点号（`i18n` 门禁）。Public 默认 en，Admin 默认 zh-CN；偏好键 `hv.lang`、`hv.theme` 是固定契约。
 - 新增或删除页面时，同步前端路由表（`web/*/src/surface/router/route.ts`）、[crates/auction-http/src/assets/routes.rs](crates/auction-http/src/assets/routes.rs)与[docs/contracts/routes.md](docs/contracts/routes.md)。
 
@@ -162,7 +162,7 @@ mise run verify     # bash ci/checks/check.sh all fmt check dependency-versions 
 - 不提交凭据、带密码的 URL、私有 TOML、`.keyenv`、本地环境文件、`target/`、临时制品或机器专属绝对路径。
 - 提交标题使用 `type(scope): summary`，如 `fix(storage): …`、`perf(web-public): …`，summary 用中文；正文说明保护的不变量与验证范围。按交付批次提交，每个批次是一个可独立审阅的提交。
 - `main` 受保护，只经 PR 合并：要求线性历史、分支与 `main` 同步、必需检查 `docs`/`verify`/`security-audit`/`msrv` 通过，且全部讨论串已解决；`test` 与 `test-db` 作业不是必需检查，但同样必须通过。自动审查提出的问题逐条核实：成立的修复后回复提交号，不成立的回复理由，然后解决讨论串。
-- 正式发布只在 `main` 上打 `v<workspace version>` tag 触发；部署只接受该 tag 产生的 GitHub Release 资产（两端 Solid 版页面），本地构建与手动候选制品（无论技术栈）不可部署。
+- 正式发布只在 `main` 上打 `v<workspace version>` tag 触发；部署只接受该 tag 产生的 GitHub Release 资产，本地构建与手动候选制品不可部署。
 
 功能交付顺序：
 

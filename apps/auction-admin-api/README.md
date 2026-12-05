@@ -2,7 +2,7 @@
 
 [docs/README.md](../../docs/README.md) · [docs/contracts/routes.md](../../docs/contracts/routes.md) · [web/README.md](../../web/README.md) · [ops/config/README.md](../../ops/config/README.md)
 
-管理后台的 HTTP 进程：Admin 会话、拍卖生命周期与排期、lot 修改与手工录入、凭据与用户管理、投递与恢复人工处置、规则发布、runtime 配置编辑、审计与仪表盘，并在启用内嵌 feature 的构建中同源提供 Admin 页面（`web-embed` 为 Dioxus，`web-solid` 为 Solid）；另外承担分体部署的首次设置入口。
+管理后台的 HTTP 进程：Admin 会话、拍卖生命周期与排期、lot 修改与手工录入、凭据与用户管理、投递与恢复人工处置、规则发布、runtime 配置编辑、审计与仪表盘，并在启用内嵌 feature 的构建中同源提供 Admin 页面（`web-embed`）；另外承担分体部署的首次设置入口。
 
 ## feature
 

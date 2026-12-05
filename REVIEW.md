@@ -20,7 +20,7 @@ Important 只用于会让生产行为出错、泄露秘密或阻断回滚的问�
 4. 前后端契约不一致：
    - 浏览器校验拒绝后端可能输出的合法形状。页面会失败关闭、整页报错，这是本仓库反复出现的回归。
    - 浏览器放过后端必然拒绝的命令。
-   - DTO 改了，但 Rust 版与 Solid 版页面中有一套没有跟进。
+   - DTO 改了，但 `web/contracts` 或页面没有跟进。
 5. 迁移与权限：新迁移实际不兼容旧版本，却登记为兼容；`auction_runtime` 获得 DDL、`TRUNCATE` 或多余权限；只追加表被授予 `UPDATE`/`DELETE`；破坏性数据库操作绕过 `auction-cli` 的确认、备份与回执。
 6. 会让部署失败的改动：首次设置或示例生成的配置被 loader 拒绝；发布包或部署校验所依赖的文件、权限或身份被破坏。
 7. 在 `auction-http`、`auction-jobs`、页面或 Worker 里另建一套状态机或业务规则，绕过领域与应用层 owner。
@@ -37,7 +37,7 @@ Important 只用于会让生产行为出错、泄露秘密或阻断回滚的问�
 
 ## 不要报告
 
-- **CI 已强制的内容**：`mise run verify`（rustfmt、带 `-D warnings` 的 Clippy，含 `unwrap_used`/`expect_used` 等 deny 规则、rustdoc、wasm32 检查、`web/` 的 tsc 与 Biome 和包边界），以及 `ci/checks/check.sh all` 的各项门禁：
+- **CI 已强制的内容**：`mise run verify`（rustfmt、带 `-D warnings` 的 Clippy，含 `unwrap_used`/`expect_used` 等 deny 规则、rustdoc、`web/` 的 tsc 与 Biome 和包边界），以及 `ci/checks/check.sh all` 的各项门禁：
   - 仓库契约（`repository`）、MSRV 与工具链版本一致（`rust-version`）、热字段镜像（`hot-fields`）、装备诊断闭集（`equipment-contract`）。
   - 源码布局、行数上限、导入分组、私有 glob、模块文档、测试树无 `#[path]`（`test-module-paths`）。
   - `Err(_)`/`map_err(|_| …)` 计数棘轮、已删除计划台账词表检查（`work-item-ids`）。
@@ -49,13 +49,13 @@ Important 只用于会让生产行为出错、泄露秘密或阻断回滚的问�
 - **测试夹具**：`*/tests/fixtures/`、`crates/auction-http/tests/assets-fixture/`、`ci/fixtures/`、`crates/auction-test-support/src/hvdata/fixtures/` 是脱敏语料与契约样本，不审格式。只有当夹具被改来掩盖行为变化时才报（例如为了让过严的前端校验通过而改契约夹具）。
 - **测试覆盖**：维护者的决定是只为核心部分写测试，即资产外写、金额资金、幂等、并发原子性、安全边界，各一正一反。非核心路径缺测试、拒绝码或显示映射缺反例，都不报。核心部分新增守卫却没有任何正反例时，最多报 Nit。
 - **平台与工具链**：原生程序只支持 Linux x86_64；MSRV 等于固定工具链（`rust-toolchain.toml`），可以直接用新稳定的语言特性与标准库接口。不报跨平台可移植性（Windows、macOS），也不报“旧 Rust 版本不兼容”。
-- **两套页面实现的差异**：已登记在 `web/README.md` 差异表中的不报；未登记的差异按第 4 条处理。
+- **页面的有意行为**：已登记在 `web/README.md` 页面行为表中的不报；与后端契约不一致的按第 4 条处理。
 - **浏览器支持**：不建议引入 polyfill、第三方脚本或 Temporal；较新特性按 AGENTS.md “Web” 一节先做特性检测。
 - **已经裁定、不再重复提出的方向**：
   - 论坛回帖按同名自动绑定网站用户：E-Hentai 论坛名与 HentaiVerse 角色名是同一命名空间，不算冒名风险。
   - 系统退件按发件人恰为 `MoogleMail` 认定来源（`SYSTEM_RETURN_SENDER`，精确比较）：MoogleMail 是游戏的系统账号，玩家不能以这个名字发信，所以义务 ID 能由公开的 auction/lot ID 推出也不构成伪造退件的风险。只有来源判定放宽（忽略大小写、去空白、前缀匹配等）时才重新提出。
   - 公开 lot 投影（列表、详情、补偿池 lot 明细）与论坛正文里的完整游戏链接含装备 key，这是公开契约（`crates/auction-integrations/src/equipment/game_link.rs`）；契约写明“不含装备 key”的接口（寄售、Admin 详情等）出现装备 key 仍按泄露报告。
-  - Dioxus 表面 CSP 的 `unsafe-eval`/`wasm-unsafe-eval`：取舍理由见 `docs/architecture.md` “安全边界”一节，升级 Dioxus 时才重新核对。
+  - 已发布旧版 Dioxus 页面（回切旧壳）所用 CSP 的 `unsafe-eval`/`wasm-unsafe-eval`：取舍理由见 `docs/architecture.md` “安全边界”一节。
   - realtime relay 的 250ms 轮询不改成 LISTEN/NOTIFY；竞价热路径不做多行批量化。
   - 已评估保留的依赖（`async-stream`、`base64`、`object_store`、`mime`、`hmac`、`subtle` 等），以及 `ci/checks/README.md` 写明不采用的 Clippy 规则。
   - 共享样式表里 `.public-*`/`.admin-*` 的根作用域写法；`admin.css`/Admin `mobile.css` 未分层的尾部规则移入 `@layer`。
@@ -90,16 +90,14 @@ Important 只用于会让生产行为出错、泄露秘密或阻断回滚的问�
 ### 契约同步
 
 - 路由、状态码、字段、事件、配置、迁移或制品有变化时，要同步对应文档：`docs/contracts/routes.md`、`docs/contracts/realtime.md`、`docs/contracts/database.md`、`ops/config/README.md`，以及模块 README。
-- 增删页面时，同步 Rust 版 `Route` 枚举、`web/*/src/surface/router/route.ts` 与 `crates/auction-http/src/assets/routes.rs`。
+- 增删页面时，同步 `web/*/src/surface/router/route.ts` 与 `crates/auction-http/src/assets/routes.rs`。
 
 ### 页面
 
 - 浏览器校验要逐项对照后端 owner（`auction-http` 的映射与校验，或 `auction-application` 端口的 `validate`），不得更严，也不得更松。
-- 不用 `innerHTML`、`dangerous_inner_html` 一类原始 HTML 注入；不可信 URL 进入 `href`/`src` 前校验协议与主机，Markdown 链接经 `safe_link_target`（Solid 版 `safeLinkTarget`）。
-- 两套实现同时改，或者把差异登记进 `web/README.md`。
+- 不用 `innerHTML` 一类原始 HTML 注入；不可信 URL 进入 `href`/`src` 前校验协议与主机，Markdown 链接经 `safeLinkTarget`。
 - 改变状态的动作携带 `command_id`；结果未知时只允许原样重试。
 - 五种语言（en、zh-CN、zh-TW、ja、ko）的译文含义一致。
-- Dioxus `rsx!` 的列表 `key` 写在循环体的第一个根节点上。这个问题门禁与测试都发现不了。
 
 ### 迁移
 

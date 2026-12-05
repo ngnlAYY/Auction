@@ -144,7 +144,7 @@ auction-cli --config-dir /etc/auction service stop       # 时段门禁 → 按 
 
 ## 升级
 
-**只部署 GitHub Release 资产。** 从 `main` 上 `v<版本>` tag 产生的 Release 下载 `*.tar.gz`、`SHA256SUMS` 与 `DEPENDENCIES.md`，部署前运行 `bash ci/release/verify-deployment-package.sh <归档> --tag <v版本>`（或 `mise run verify-package …`）核对摘要、包内清单、构建提交可从 tag 到达与来源证明。普通 CI 候选 artifact、本地 `mise run release-check` 产物、`-candidate`/`-dirty`/`-single` 包都不可部署；未通过校验的包不得安装、停止服务或迁移。正式发行两端都是 Solid 页面；Rust 版（Dioxus）页面只出现在本地与手动候选构建中，正式 tag push 上任一端不是 Solid 会直接拒绝。
+**只部署 GitHub Release 资产。** 从 `main` 上 `v<版本>` tag 产生的 Release 下载 `*.tar.gz`、`SHA256SUMS` 与 `DEPENDENCIES.md`，部署前运行 `bash ci/release/verify-deployment-package.sh <归档> --tag <v版本>`（或 `mise run verify-package …`）核对摘要、包内清单、构建提交可从 tag 到达与来源证明。普通 CI 候选 artifact、本地 `mise run release-check` 产物、`-candidate`/`-dirty`/`-single` 包都不可部署；未通过校验的包不得安装、停止服务或迁移。正式发行两端都是 Solid 页面；已发布的 v0.1.0–v0.1.8 是 Dioxus 旧页面，只能经冷回切旧壳（见[ops/deploy/WEB-SWITCH-DRILL.md](deploy/WEB-SWITCH-DRILL.md)）使用。
 
 分体部署用发布包内的 `auction-cli deploy` 完成严格预检、时段门禁、演练回执核对、磁盘空间与在途发送门禁、停机备份与新旧 CLI 校验、保留旧程序、逐个原子替换程序（中途失败时换回已替换的程序）、迁移与顺序启动、运行摘要复核并追加回执。含迁移的版本必须先用候选制品完成[迁移演练](deploy/MIGRATION-DRILL.md)并传入回执与外层 tarball 摘要。
 
@@ -213,7 +213,7 @@ Admin 的邮件 Cookie 在线校验（`POST /api/v1/admin/credentials/{credentia
 
 ### CDN（Cloudflare）
 
-Cloudflare 默认只按**文件扩展名**决定能否缓存：`.js`、`.css`、`.svg` 等在默认名单里，HTML、JSON、`.ftl` 以及冷回切旧壳或候选 Dioxus 构建才包含的 `.wasm` 不在，后者无论源站发什么缓存头都是 `cf-cache-status: DYNAMIC`。因此只靠默认行为时，所有可缓存 API JSON 与 `.ftl`（以及旧壳 `.wasm`）都会每次回源。后端已经为每个响应单独下发 `Cloudflare-CDN-Cache-Control`（默认 `no-store`，只有明确批准的响应才是可缓存指令），所以可以放心把缓存资格交给规则、把“存不存、存多久”交给源站。
+Cloudflare 默认只按**文件扩展名**决定能否缓存：`.js`、`.css`、`.svg` 等在默认名单里，HTML、JSON、`.ftl` 以及冷回切旧壳才包含的 `.wasm` 不在，后者无论源站发什么缓存头都是 `cf-cache-status: DYNAMIC`。因此只靠默认行为时，所有可缓存 API JSON 与 `.ftl`（以及旧壳 `.wasm`）都会每次回源。后端已经为每个响应单独下发 `Cloudflare-CDN-Cache-Control`（默认 `no-store`，只有明确批准的响应才是可缓存指令），所以可以放心把缓存资格交给规则、把“存不存、存多久”交给源站。
 
 在 Caching → Cache Rules 建两条规则（先匹配先生效，Admin 放前面）：
 
@@ -226,7 +226,7 @@ Cloudflare 默认只按**文件扩展名**决定能否缓存：`.js`、`.css`、
 
 | 响应 | 源站的 CDN 指令 | `cf-cache-status` |
 | --- | --- | --- |
-| `/assets/` 下文件名带内容指纹的资源（默认 Solid 为 `.js`、`.css`、`.ftl`、`.svg`；冷回切旧壳或 Dioxus 构建另含 `.wasm`） | `public, max-age=31536000, immutable` | 首次 `MISS`，之后 `HIT` |
+| `/assets/` 下文件名带内容指纹的资源（默认 Solid 为 `.js`、`.css`、`.ftl`、`.svg`；冷回切旧壳另含 `.wasm`） | `public, max-age=31536000, immutable` | 首次 `MISS`，之后 `HIT` |
 | 入口文档及稳定文件名的静态资源（包括 `/assets/` 下的原名文件） | `no-cache` | 每次向源站按内容 ETag 再验证，命中时为 `REVALIDATED` |
 | `/favicon.ico` | `public, max-age=86400` | `HIT`，过期后按内容 ETag 再验证 |
 | 白名单页面的尾斜杠重定向 | `no-cache` | 每次回源获取当前重定向 |
@@ -246,7 +246,7 @@ Cloudflare 默认只按**文件扩展名**决定能否缓存：`.js`、`.css`、
 其余设置：
 
 - **Rocket Loader：建议关闭**（Speed → Optimization → Content Optimization，或对 Public/Admin 主机名建 Configuration Rule）。它会把入口文档里的模块脚本改写成自己的类型、等自身加载器执行后才启动应用，对纯客户端渲染的单页应用（Solid 或旧壳 WASM）只增加一次往返和延迟；它与其他会注入内联脚本的功能还会被本站 CSP（不允许内联脚本）拦截。构建时 `ci/release/web-bundle.sh` 已给入口模块脚本加上 `data-cfasync="false"`，即使 zone 级开着 Rocket Loader 也不会改写应用脚本；关闭它只是省掉一次无用的 `rocket-loader.min.js` 注入。
-- **Early Hints：开启**（Speed → Optimization → Protocol Optimization）。入口文档带 `Link: rel=preload` 响应头，Cloudflare 记住后会在等待源站应答入口文档期间先发 103，浏览器提前取回首屏脚本、模块预加载、样式（或旧壳 WASM）。
+- **Early Hints：开启**（Speed → Optimization → Protocol Optimization）。入口文档带 `Link: rel=preload` 响应头，Cloudflare 记住后会在等待源站应答入口文档期间先发 103，浏览器提前取回首屏脚本、模块预加载、样式（回切旧壳时还有 WASM）。
 - **Tiered Cache：开启 Smart Tiered Cache**（Caching → Tiered Cache）。访问量小时单个节点很容易没有副本，开启后节点未命中先问上层节点而不是回源。
 - **Browser Cache TTL：Respect Existing Headers**；缓存键保持默认（包含查询串），不要启用忽略查询串。
 - **SSL/TLS：Full (strict)**。
@@ -467,7 +467,7 @@ COD 实收资金化诊断使用独立 target `auction::settlement::funding_diagn
 2. Worker 在领单和宣布就绪以前同步停用。由开转关会增加一次持久代次、关闭准入并清除登记心跳。重复以关闭配置重启会沿用该代次。旧代活动挂单立即有效关闭，在途结果失去提交资格，补扫随后提交清退并退休登记信封。关闭只停止新承诺：仍有存量时，处置维护与隔离重检两条寄售循环照常启动（派发、补寄、下游首轮、退件 Take、订单复核、收款确领推进与恢复循环同样照存量运行，见[Worker 装配](../apps/auction-worker/README.md#寄售市场)）；有存量却缺少 MoogleMail 读取器/传输或 Credential 数据密钥时启动失败。数据库不可用、同步结果未确认或 Worker 以无数据库骨架启动时，保留停用配置，待原数据库恢复后完成同步。
 3. 恢复只在当前制品允许的环境执行。仍须先停旧写角色，再切换共用配置、先启动 Worker。开启会沿用停用后的代次，旧挂单须重新登记。登记事务要求 Worker 有效心跳和 Public 本地封装、重放比较能力；配置了数据库且寄售激活时，Public 与 Admin 缺少当前 Credential 数据密钥即拒绝启动；未配置数据库的骨架模式不要求，v2 能力返回不可用。Worker 在存在寄售存量时缺 MoogleMail 读取器/传输或 Credential 数据密钥即启动失败。应以登记就绪状态确认准入。配置及预览限制见[寄售服务配置](config/README.md#寄售服务)。密钥更换见[装备数据密钥轮换](#装备数据密钥轮换)。
 
-Admin 的邮件隔离详情页为 `/consignment/deposits/{quarantine_id}`，提供隔离观察、重检、解除隔离与交给原 owner 的入口；运营止售与解除在挂单详情。两页目前只有 Solid 版提供，Rust 版没有对应页面。
+Admin 的邮件隔离详情页为 `/consignment/deposits/{quarantine_id}`，提供隔离观察、重检、解除隔离与交给原 owner 的入口；运营止售与解除在挂单详情。
 
 跨过迁移 `000134` 回退前，先按[寄售 000134 回退前的只读核对](deploy/RECOVERY.md#寄售-000134-回退前的只读核对)核对预约、隔离、起写未证明、季通知、季窗与 position 存量。
 
@@ -566,7 +566,7 @@ WAL：`archive_command` 调用 `wal archive` 压缩、age 加密并 fsync 到本
 | Public 启动失败：realtime consumer 已被占用 | 两个 Public 实例使用了相同的 `realtime.consumer_key` |
 | 浏览器写请求返回 `origin_forbidden` | `allowed_origins` 与浏览器访问的 origin 不完全一致（协议、主机、端口） |
 | 所有客户端被同一地址限流 | 反向代理地址未加入 `trusted_proxy_cidrs`，服务端把代理当作客户端 |
-| 页面返回 503 | 程序不是内嵌页面构建（`web-embed` 或 `web-solid`），或内嵌资源缺失 |
+| 页面返回 503 | 程序不是内嵌页面构建（`web-embed`），或内嵌资源缺失 |
 | 投递长时间停在 `manual_reconcile` | 结果未知，需在“投递队列”人工对账；不要直接改数据库。对账返回 `delivery_sent_sighted` 时说明 Sent 已有该结算义务的邮件，改用 `auction-cli settlement confirm-sent`；重试或释放返回 `settlement_obligation_ineligible` 时说明成交已撤销、该投递已不是义务的当前派发，或恢复流程已接管它被退回的邮件（重寄只归恢复流程），不要再尝试重新激活，按“结算恢复”页的结论核对 |
 | `deploy` 报“仍有 N 笔已越过 sending 围栏的投递在途” | 门禁只拒绝部署，不改队列或租约。等待这些 delivery/PM 完成（或在 Admin 核对后处置），必要时调大 `--send-gate-timeout-seconds`；不得用停机打断外部写入 |
 | `deploy` 报“制品内嵌 schema 版本低于数据库” | 这是回退方向：不要用 `deploy` 覆盖新版库；按[程序回退](deploy/RECOVERY.md#程序回退)核对 `(E,D]` 区间，含 `breaking` 时恢复升级前备份 |
@@ -575,7 +575,7 @@ WAL：`archive_command` 调用 `wal archive` 压缩、age 加密并 fsync 到本
 
 ### Panic 排障
 
-release 开启整数溢出检查，原生保留 `panic = "unwind"`；溢出会失败关闭并进入已有 panic 边界，但**不证明业务已回滚**，尤其不能据此重发外部写入。WASM 继承开启检查并保留 abort，现有 hook 展示静态错误横幅。先按 `auction::panic` target 定位线程与源码 `file`、`line`、`column`；`payload` 只显示静态字符串，格式化 String 或其他类型均为固定占位，顶层 join 日志只显示 `panic`、`cancelled` 或 `other`。不要求采集完整 payload、凭据或外部响应来排障。再查看 `auction_worker_task_panics_total{loop,owner}` 的增量，关联 `auction::diagnostics` 的 `phase=item_panic`、`safe_kind=task_panic`；该指标按闭集循环预置零值，进程重启归零，只覆盖工作项子任务的 join 收口，不是工作项尝试次数。
+release 开启整数溢出检查，原生保留 `panic = "unwind"`；溢出会失败关闭并进入已有 panic 边界，但**不证明业务已回滚**，尤其不能据此重发外部写入。先按 `auction::panic` target 定位线程与源码 `file`、`line`、`column`；`payload` 只显示静态字符串，格式化 String 或其他类型均为固定占位，顶层 join 日志只显示 `panic`、`cancelled` 或 `other`。不要求采集完整 payload、凭据或外部响应来排障。再查看 `auction_worker_task_panics_total{loop,owner}` 的增量，关联 `auction::diagnostics` 的 `phase=item_panic`、`safe_kind=task_panic`；该指标按闭集循环预置零值，进程重启归零，只覆盖工作项子任务的 join 收口，不是工作项尝试次数。
 
 | 工作项 | panic 后的现状 |
 | --- | --- |

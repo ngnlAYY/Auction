@@ -7,7 +7,7 @@
 3. 提交前运行：
 
    ```bash
-   mise run web-prepare       # 安装 web/ 依赖（verify 与 Solid 构建前执行）
+   mise run web-prepare       # 安装 web/ 依赖（verify 与页面构建前执行）
    mise run verify            # 策略门禁 + fmt + check + dependency-versions + clippy + rustdoc + web
    mise run test              # 行为变更：纯逻辑、单元与本地替身
    mise run web-test          # 涉及 web/：TypeScript + SolidJS 行为测试

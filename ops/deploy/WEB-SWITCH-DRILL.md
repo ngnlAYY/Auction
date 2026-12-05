@@ -10,7 +10,7 @@
 
 - 已用最终 tag 的外层 Release tarball 完成页面栈安装，`<web_root>/RECEIPT.v1` 记录该实物的 `tag`、`build_id` 与 `installed_at`。演练必须在 `installed_at` 之后开始，早于它的回执会被拒绝。
 - 执行人与审核人是两个人。浏览器使用全新配置文件（无缓存、无 Service Worker、无扩展），开发者工具勾选“停用缓存”**不得**开启：本演练要核对真实缓存行为。
-- 旧壳 build（Dioxus）与新版 build（Solid）的 build ID 与入口 HTML 摘要已按[回执模板](web-switch-drill-receipt.template.json)的 `surfaces` 记录。
+- 旧壳 build（已发布 v0.1.0–v0.1.8 的 Dioxus 旧页面）与新版 build（Solid）的 build ID 与入口 HTML 摘要已按[回执模板](web-switch-drill-receipt.template.json)的 `surfaces` 记录。
 
 ## 阶段与浏览器步骤
 

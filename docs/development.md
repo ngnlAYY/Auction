@@ -6,14 +6,14 @@
 
 | 项 | 要求 |
 | --- | --- |
-| 平台 | Linux x86_64（原生程序在其他平台编译期报错；浏览器包编译到 `wasm32-unknown-unknown`） |
-| Rust | 工具链固定在[rust-toolchain.toml](../rust-toolchain.toml)（1.100.1，含 clippy、rustfmt 与 wasm32 目标）；MSRV（`Cargo.toml` 的 `rust-version`）与工具链版本相同，不为更旧的版本保留兼容 |
+| 平台 | Linux x86_64（原生程序在其他平台编译期报错） |
+| Rust | 工具链固定在[rust-toolchain.toml](../rust-toolchain.toml)（1.100.1，含 clippy 与 rustfmt）；MSRV（`Cargo.toml` 的 `rust-version`）与工具链版本相同，不为更旧的版本保留兼容 |
 | 工具管理 | [mise](https://mise.jdx.dev) 2026.11.8 及以上：`mise install` 按[mise.toml](../mise.toml)与[mise.lock](../mise.lock)安装 Rust 之外的全部工具，并读取 `rust-toolchain.toml` 安装 Rust；清单见[ci/tools/README.md](../ci/tools/README.md) |
 | 系统命令 | `bash`、`git`、`perl`（策略门禁需要）、`brotli`（页面构建的预压缩） |
 | 数据库 | PostgreSQL 18（运行与运维命令需要；静态检查不需要） |
-| 页面构建 | `dx`（Dioxus CLI 0.7）、`wasm-bindgen`、`wasm-opt` 与 `esbuild`，随 `mise install` 安装；`dx` 首次从源码编译，需要 C 编译器、CMake、`pkg-config` 与 OpenSSL 开发文件 |
+| 页面构建 | `bun`，随 `mise install` 安装 |
 
-页面的 TypeScript + SolidJS 实现在 `web/` 下，用同样由 mise 安装的 bun 管理依赖。先运行 `mise run web-prepare` 安装依赖；`bun run typecheck`、`bun run lint` 与包边界检查（TypeScript 语法树）由 `mise run web-check` 运行，并包含在 `mise run verify` 中；行为测试用 `mise run web-test`，不并入默认门禁。完整命令与编码规则见[web/README.md](../web/README.md)。Public 与 Admin 都已通过各自的 `web-solid` 接入内嵌、手动候选构建与正式发行；正式发行两端都使用 Solid，本地构建缺省仍是 Rust 版。
+页面的 TypeScript + SolidJS 实现在 `web/` 下，用 bun 管理依赖。先运行 `mise run web-prepare` 安装依赖；`bun run typecheck`、`bun run lint` 与包边界检查（TypeScript 语法树）由 `mise run web-check` 运行，并包含在 `mise run verify` 中；行为测试用 `mise run web-test`，不并入默认门禁。完整命令与编码规则见[web/README.md](../web/README.md)。Public 与 Admin 的页面产物都经各自的 `web-embed` 内嵌。
 
 直接调用负责依赖解析的 Cargo 命令时加 `--locked`；mise 任务、CI 检查与发布构建已固定该参数。本地配置命令通过独立参数传递目录，包含空格的路径须在调用 `mise run` 时加引号。如需本机编译加速（sccache、mold 等），只在用户级 `~/.cargo/config.toml` 中配置，不改仓库 profile。
 
@@ -24,25 +24,23 @@
 ```bash
 mise install             # 安装或补齐全部工具
 mise tasks               # 列出全部入口
-mise run verify          # 默认验证：策略门禁 → fmt → check → 依赖版本 → clippy → wasm → rustdoc → web（不运行测试）
+mise run verify          # 默认验证：策略门禁 → fmt → check → 依赖版本 → clippy → rustdoc → web（不运行测试）
 mise run test            # 默认 feature 下的纯逻辑、单元与本地替身测试
 mise run test-db         # 显式 PG18 集成测试；未设置 AUCTION_TEST_DATABASE_URL 时启动本机临时集群
 mise run test-db-compat  # 只验证迁移 compatible 声明（真实 PG18，沿迁移链）
 mise run fmt             # 只检查格式
 mise run lint            # clippy -D warnings（all-features）
-mise run wasm-check      # wasm32 目标 Clippy 检查两个浏览器包（-D warnings）
 mise run web-prepare     # 按 web/bun.lock 安装 web/ 依赖（唯一安装 Web 依赖的入口）
 mise run web-check       # web/ 的类型检查、Biome 与包边界；已包含在 verify 中
 mise run web-test        # web/ 行为测试；不并入默认门禁
 mise run web-build       # 构建 Public/Admin 页面 payload（工具随 mise install 安装）
-AUCTION_WEB_STACK=solid mise run web-build  # 构建 Solid Public/Admin 页面 payload
 mise run web-size        # 只核对两端 Web payload 体积预算（不构建）
-mise run run-public      # 按 AUCTION_WEB_STACK（缺省 dioxus）选择 web-embed 或 web-solid
+mise run run-public      # 以 web-embed 内嵌页面启动 Public
 mise run run-admin
 mise run run-worker
 ```
 
-`mise run verify` 等价于 `bash ci/checks/check.sh all fmt check dependency-versions lint wasm rustdoc web`，各项含义见[ci/README.md](../ci/README.md)。它是纯静态入口：只读源码、配置示例与文档，不安装依赖、不运行 `mise run test`/`mise run test-db`/`mise run web-test`、不连接数据库、不启动服务、不访问网络（`ratchet`、`markdown-links` 等检查均离线）；运行前先 `mise run web-prepare` 准备 `web/node_modules`。`web-dependency-audit`（`bun audit`）不安装依赖，但需要联网读取公告源，不并入 `verify`。因此编译与门禁通过不等于行为已验证，提交前至少通过它。mise 任务中的 `db-migrate`、`db-grants`、`config-check` 等本地命令会实际连接数据库或读取真实配置，不属于静态门禁。
+`mise run verify` 等价于 `bash ci/checks/check.sh all fmt check dependency-versions lint rustdoc web`，各项含义见[ci/README.md](../ci/README.md)。它是纯静态入口：只读源码、配置示例与文档，不安装依赖、不运行 `mise run test`/`mise run test-db`/`mise run web-test`、不连接数据库、不启动服务、不访问网络（`ratchet`、`markdown-links` 等检查均离线）；运行前先 `mise run web-prepare` 准备 `web/node_modules`。`web-dependency-audit`（`bun audit`）不安装依赖，但需要联网读取公告源，不并入 `verify`。因此编译与门禁通过不等于行为已验证，提交前至少通过它。mise 任务中的 `db-migrate`、`db-grants`、`config-check` 等本地命令会实际连接数据库或读取真实配置，不属于静态门禁。
 
 ## 本地运行
 
@@ -100,7 +98,7 @@ AUCTION_CONFIG_FILE=$dir/admin.toml  mise run run-admin
 AUCTION_CONFIG_FILE=$dir/public.toml mise run run-public
 ```
 
-选择 Solid 时先 `mise run web-prepare`，再用 `AUCTION_WEB_STACK=solid mise run web-build` 生成 Public 与 Admin 页面；`run-public` 与 `run-admin` 按同一变量选择各自的 `web-solid`。不设置该变量时仍是 `dioxus`。
+需要页面时先 `mise run web-prepare`，再用 `mise run web-build` 生成 Public 与 Admin 页面；`run-public` 与 `run-admin` 以 `web-embed` 内嵌它们。
 
 默认 Public 监听 `127.0.0.1:8090`、Admin 监听 `127.0.0.1:8091`。未构建页面时页面路由返回 503，API 仍可用。Worker 默认不启用任何外部集成（MoogleMail、论坛、告警），本地开发无需外部凭据；联调 MoogleMail 时可在 `[worker.mooglemail]` 设置 `keyenv_file` 指向本地 `.keyenv`（只接受 `hv-ck-key1`、`hv-ck-key2` 两个键，Worker 使用 `hv-ck-key1`）。
 
@@ -111,16 +109,15 @@ AUCTION_CONFIG_FILE=$dir/public.toml mise run run-public
 以下步骤用于 Public、Admin、Worker 和 CLI 均已接入 `consignment-dev-preview` 的集成分支。
 
 1. 新建独立 PG18 集群和空库，仅监听回环地址，按[数据库准备](#1-准备数据库)及[分体部署](../ops/README.md#分体部署)创建运行账号和迁移 owner。按[准备配置](#2-准备配置)复制模板到临时私有目录，三个角色都引用该目录内同一份 `common.toml`。使用临时数据库凭据、Admin 凭据和装备数据密钥，核对运行账号与迁移 owner 都指向这个测试库。禁用邮件、论坛、告警等外部集成。
-2. 把公共配置中已有的 `[consignment].enabled` 改为 `true`，配置两个站点的回环监听和对应的 Origin。构建 Solid 页面和四个调试程序，显式给三个服务角色和 CLI 都启用 `consignment-dev-preview`。
+2. 把公共配置中已有的 `[consignment].enabled` 改为 `true`，配置两个站点的回环监听和对应的 Origin。构建页面和四个调试程序，显式给三个服务角色和 CLI 都启用 `consignment-dev-preview`。
 
 ```bash
 mise run web-prepare
-export AUCTION_WEB_STACK=solid
 mise run web-build
 AUCTION_BUILD_ID="$(bash ci/release/release.sh web-build-id public)"
 export AUCTION_BUILD_ID
 cargo build --locked -p auction-public-api -p auction-admin-api -p auction-worker -p auction-cli \
-  --features 'auction-public-api/web-solid,auction-admin-api/web-solid,auction-public-api/consignment-dev-preview,auction-admin-api/consignment-dev-preview,auction-worker/consignment-dev-preview,auction-cli/consignment-dev-preview'
+  --features 'auction-public-api/web-embed,auction-admin-api/web-embed,auction-public-api/consignment-dev-preview,auction-admin-api/consignment-dev-preview,auction-worker/consignment-dev-preview,auction-cli/consignment-dev-preview'
 target/debug/auction-cli --config-dir "$dir" config check --strict
 target/debug/auction-cli --config-dir "$dir" db migrate --owner-secrets "$owner_secrets" --no-systemd
 ```
@@ -138,7 +135,7 @@ AUCTION_CONFIG_FILE="$dir/admin.toml" target/debug/auction-admin-api
 AUCTION_CONFIG_FILE="$dir/public.toml" target/debug/auction-public-api
 ```
 
-Solid 预览的 18 个寄售页面只能经 `AUCTION_WEB_STACK=solid` 构建后访问：Public 共 12 个（`/consignment`、`/consignment/listings/<listing_id>`、`/consignment/new`、`/consignment/me`、`/consignment/me/<listing_id>`、`/consignment/me/<listing_id>/deposit-instructions`、`/consignment/me/<listing_id>/relist`、`/consignment/listings/<listing_id>/purchase`、`/consignment/orders`、`/consignment/orders/<contract_id>`、`/consignment/rights`、`/consignment/loss/<position_id>`），Admin 共 6 个（`/consignment`、`/consignment/listings/<listing_id>`、`/consignment/deposits/<quarantine_id>`、`/consignment/orders`、`/consignment/orders/<contract_id>`、`/consignment/positions/<position_id>/loss-case`）；明细见[web/README.md](../web/README.md)与[docs/contracts/routes.md#浏览器入口](contracts/routes.md#浏览器入口)。Rust 版没有对应寄售页面，同一地址会按未匹配路径回退。这里只说明访问方式，不要求启动服务。
+预览的 18 个寄售页面构建页面后即可访问：Public 共 12 个（`/consignment`、`/consignment/listings/<listing_id>`、`/consignment/new`、`/consignment/me`、`/consignment/me/<listing_id>`、`/consignment/me/<listing_id>/deposit-instructions`、`/consignment/me/<listing_id>/relist`、`/consignment/listings/<listing_id>/purchase`、`/consignment/orders`、`/consignment/orders/<contract_id>`、`/consignment/rights`、`/consignment/loss/<position_id>`），Admin 共 6 个（`/consignment`、`/consignment/listings/<listing_id>`、`/consignment/deposits/<quarantine_id>`、`/consignment/orders`、`/consignment/orders/<contract_id>`、`/consignment/positions/<position_id>/loss-case`）；明细见[web/README.md](../web/README.md)与[docs/contracts/routes.md#浏览器入口](contracts/routes.md#浏览器入口)。这里只说明访问方式，不要求启动服务。
 
 验收停用时先停止三个进程，再把公共开关改回 `false`，从 Worker 开始重新启动。预览数据库及其备份不得作为生产升级输入。
 
@@ -147,10 +144,10 @@ Solid 预览的 18 个寄售页面只能经 `AUCTION_WEB_STACK=solid` 构建后�
 源码结构、导入、注释、配置示例与棘轮规则以[AGENTS.md](../AGENTS.md)及[ci/checks/README.md](../ci/checks/README.md)为准，开发时对照以下检查边界：
 
 - **布局与导入**（`ci/checks/check.sh layout`、`import-groups`、`module-docs`）：`src/` 根目录只放薄 `lib.rs`/`main.rs`，按职责分子目录；非测试文件以 `//!` 开头；生产代码只用显式导入并按 `std → 外部 crate → 本 crate` 分组。
-- **依赖方向**：`domain ← application ← 适配器 ← apps`；`auction-time` 可被各层与前端直接依赖；Rust 前端的内部依赖只有 `auction-contracts`、`auction-web-shared` 与 `auction-time`，`web/` 的包边界见[web/README.md](../web/README.md)（由 `ci/checks/check.sh web` 核对）。
+- **依赖方向**：`domain ← application ← 适配器 ← apps`；`auction-time` 可被各层直接依赖；`web/` 的包边界见[web/README.md](../web/README.md)（由 `ci/checks/check.sh web` 核对）。
 - **命令与注释**：写操作带稳定 `command_id`、请求摘要与期望版本，同事务写事实、结果、审计与事件；文档与注释用中文，配置示例字段前须有含“可选”或“必填”的中文注释（`ci/checks/check.sh config`）。
-- **前端文案**（`ci/checks/check.sh i18n`）：同时检查 Rust（`crates/auction-web-*/src`）与 Solid（`web/*/src`）两套实现。五种语言（en、zh-CN、zh-TW、ja、ko）键集合与占位变量集合完全相等，键名用连字符、不含点号；代码引用的键须存在于 `en.ftl`，字面量键调用（`t!` 与 `t("…")`）必须传入与英文译文完全一致的变量集合（翻译失败时开发/测试构建 panic，发布构建退回显示消息 ID 并上报一次 `i18n_format` 信标）。
-- **闭集、棘轮与文档链接**（`equipment-contract`、`ratchet`、`markdown-links`）：装备诊断原因在 Rust、SQL 约束与两套 Admin 实现间一致；源码计数棘轮只减不增；相对链接、同页/跨页锚点与表格空行必须有效，口径见[ci/checks/README.md](../ci/checks/README.md)。
+- **前端文案**（`ci/checks/check.sh i18n`）：检查 `web/*/src` 的引用。五种语言（en、zh-CN、zh-TW、ja、ko）键集合与占位变量集合完全相等，键名用连字符、不含点号；代码引用的键须存在于 `en.ftl`，字面量键调用（`t!` 与 `t("…")`）必须传入与英文译文完全一致的变量集合（翻译失败时开发/测试构建 panic，发布构建退回显示消息 ID 并上报一次 `i18n_format` 信标）。
+- **闭集、棘轮与文档链接**（`equipment-contract`、`ratchet`、`markdown-links`）：装备诊断原因在 Rust、SQL 约束与 Admin 页面间一致；源码计数棘轮只减不增；相对链接、同页/跨页锚点与表格空行必须有效，口径见[ci/checks/README.md](../ci/checks/README.md)。
 
 ## 测试
 
@@ -159,7 +156,6 @@ Solid 预览的 18 个寄售页面只能经 `AUCTION_WEB_STACK=solid` 构建后�
 ```bash
 mise run test            # cargo test --locked --workspace --all-targets（默认 feature）
 mise run web-test        # web/ 行为测试（cd web && bun run test）
-mise run test-wasm       # Firefox 中的 WASM 收包接线测试
 mise run test-db         # 真实 PostgreSQL 18 集成测试
 mise run test-db-compat  # 只验证迁移 compatible 声明（真实 PG18，沿迁移链）
 ```
@@ -168,7 +164,6 @@ mise run test-db-compat  # 只验证迁移 compatible 声明（真实 PG18，沿
 
 `mise run test` 运行单元测试及无需数据库的集成测试（包括本地替身）；不运行文档测试，不要求 PostgreSQL，不连接真实游戏或论坛账号，也不得隐式启动数据库集群。可按改动所属 owner 缩小范围，例如 `cargo test --locked -p auction-domain --lib`；交付说明写出实际命令及未覆盖范围。
 
-`mise run test-wasm` 需要本机已安装 Firefox，由 mise 提供的 `wasm-bindgen-test-runner` 和 `geckodriver` 以无头模式运行。入口依次运行 `auction-web-shared` 的 `transport_browser` 集成测试和 `auction-web-public` 的 `api::conditional_get_tests` 模块。前者验证共享传输的状态、响应头与正文读取顺序，后者验证 Public 拍品详情的条件 GET 和缓存驱逐。Fetch 替身提供浏览器的 `Response`，不连接应用或外部账号。日常运行 `mise run test` 无需浏览器。
 
 `mise run test-db` 启用 `auction-storage` 的 `test-db` feature，断言涉及锁、隔离级别、幂等或迁移时必须在真实 PG18 上执行。`crates/auction-storage/src` 内另有少量以 `postgres_` 命名、标注 `#[ignore]` 的用例：它们只在事务内写连接私有临时表，设置了 `AUCTION_TEST_DATABASE_URL` 时由同一入口追加运行，未设置时明确跳过。设置 `AUCTION_TEST_DATABASE_URL` 时复用该 URL 所在服务器，只创建与删除夹具自己的模板库和测试库，不改写 URL 指向的库。该维护角色需要 `CREATEDB` 与 `CREATEROLE`（CI 显式授予，生产运行账号不授予）。外部数据包装器盘点回归使用一次性本机集群，因为 PostgreSQL 只允许 superuser 创建 foreign-data wrapper。这个用例及未设置 URL 时的整套测试依次从 `AUCTION_TEST_PG_BIN`、`PATH`、`/usr/lib/postgresql/18/bin` 查找 PG18 二进制。URL 只经环境传入，不写入文档、日志或提交的配置。该入口不得并入 `mise run verify` 或 `mise run test`：需要真实 PostgreSQL 语义的断言只能在这里运行，并保持独立数据库、独立角色与清理后的临时集群。
 
@@ -194,7 +189,7 @@ mise run test-db-compat  # 只验证迁移 compatible 声明（真实 PG18，沿
 
 ## 接口变更
 
-- 新增或修改路由：同步 `auction-http` 路由表、`auction-contracts` DTO、`web/contracts` DTO、两端前端与[docs/contracts/routes.md](contracts/routes.md)；新增或删除页面还要修改 Rust 版前端 `Route` 枚举、Solid 版路由表（`web/*/src/surface/router/route.ts`）与[crates/auction-http/src/assets/routes.rs](../crates/auction-http/src/assets/routes.rs)。
+- 新增或修改路由：同步 `auction-http` 路由表、`auction-contracts` DTO、`web/contracts` DTO、两端前端与[docs/contracts/routes.md](contracts/routes.md)；新增或删除页面还要修改路由表（`web/*/src/surface/router/route.ts`）与[crates/auction-http/src/assets/routes.rs](../crates/auction-http/src/assets/routes.rs)。
 - 新增实时事件：更新应用层事件注册表、两端浏览器解码器与[docs/contracts/realtime.md](contracts/realtime.md)。
 
 ## 文档

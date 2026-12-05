@@ -2,7 +2,7 @@
 
 [docs/README.md](../../docs/README.md) · [docs/contracts/routes.md](../../docs/contracts/routes.md) · [docs/contracts/realtime.md](../../docs/contracts/realtime.md)
 
-Public/Admin HTTP、WebSocket 与首次设置接口的稳定 DTO。后端（`auction-http`、`auction-setup`）与浏览器（`auction-web-public`、`auction-web-admin`）共用同一份类型，任何字段变化都会同时影响两端编译，因此本 crate 只依赖 `auction-time`、`serde`、`serde_json`、`uuid`，可编译到 `wasm32-unknown-unknown`。
+Public/Admin HTTP、WebSocket 与首次设置接口的稳定 DTO。后端（`auction-http`、`auction-setup`）使用这份类型；浏览器侧的 TypeScript 镜像在 `web/contracts`（见[web/README.md](../../web/README.md)），字段变化须同步两端。本 crate 只依赖 `auction-time`、`serde`、`serde_json`、`uuid`。
 
 DTO 只描述线上形状，不含业务规则；从应用投影到 DTO 的映射由 `auction-http` 负责。
 
@@ -38,7 +38,7 @@ DTO 只描述线上形状，不含业务规则；从应用投影到 DTO 的映�
 ## 变更规则
 
 - 已发布字段不得改名或改变语义；新增字段优先设为可选，并同时更新后端映射与两端页面。
-- 浏览器按闭集校验响应：Public 的路由专属 decoder 用 `auction-web-shared` 的 wire 谓词拒绝未知键，Admin 的严格镜像与带 `deny_unknown_fields` 的 DTO 同样拒绝额外字段；只有宽松解码的响应才忽略未知字段，新增字段不能依赖这一点。浏览器构建号不一致时只提示刷新，同一部署窗口内旧页面仍会读取新服务端：已发布路由的缺省响应多出一个键，按闭集解码的旧页面这次读取就会失败，直到刷新。
+- 浏览器按闭集校验响应：Public 的路由专属 decoder 用 `web/shared` 的 wire 谓词拒绝未知键，Admin 的严格镜像与带 `deny_unknown_fields` 的 DTO 同样拒绝额外字段；只有宽松解码的响应才忽略未知字段，新增字段不能依赖这一点。浏览器构建号不一致时只提示刷新，同一部署窗口内旧页面仍会读取新服务端：已发布路由的缺省响应多出一个键，按闭集解码的旧页面这次读取就会失败，直到刷新。
 - 响应新增字段的兼容方式：缺省响应保持原字段集合，新字段只在新页面显式请求时输出，即新增可选查询参数（如 `/api/v1/auctions/current` 的 `include=proxy_default_mode`、lot 目录的 `fields=summary`）或新版本路由（如 `/api/v2/auctions`）。浏览器 payload 与服务端在同一制品中发布，新页面可以在同一版本里依赖它；代价在回滚方向：回到不认识该参数或路由的旧服务端后，新页面的这次读取被拒绝（未登记的查询参数为 400 `invalid_query`），直到按构建号提示刷新。删除或改名响应字段、或让可选变为必填，都必须按破坏性变更处理。
 - 前后端构建号在同一部署窗口内由 `x-auction-build` 响应头与实时 WebSocket 首帧报告；构建号只用于提示刷新，不参与版本协商，也不放宽任何字段校验。
 - 新增或删除路由时同步更新[docs/contracts/routes.md](../../docs/contracts/routes.md)；实时事件的种类与负载变化同步更新[docs/contracts/realtime.md](../../docs/contracts/realtime.md)。
