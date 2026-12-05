@@ -832,18 +832,41 @@ check_web() {
 	return "$boundary_status"
 }
 
+# 互不依赖的检查并发执行：对每个参数在子 shell 里调用一次 $1，两路输出各自写入临时文件，按传入
+# 顺序回放到原来的流，任一失败则整体失败。失败项不中止其余各项，一次运行报出全部失败。
+run_concurrently() {
+	local runner=$1 failed=0 index item output
+	local -a pids=()
+	shift
+	output=$(mktemp -d)
+	for item in "$@"; do
+		("$runner" "$item") >"$output/${#pids[@]}.out" 2>"$output/${#pids[@]}.err" &
+		pids+=("$!")
+	done
+	for index in "${!pids[@]}"; do
+		wait "${pids[index]}" || failed=1
+		cat "$output/$index.out"
+		cat "$output/$index.err" >&2
+	done
+	rm -rf -- "$output"
+	return "$failed"
+}
+
+run_gate_self_test() {
+	local status=0
+	printf '运行门禁自测：%s\n' "$1"
+	bash "$1" || status=$?
+	if ((status != 0)); then
+		printf '门禁自测失败：%s（退出码 %s）\n' "$1" "$status" >&2
+	fi
+	return "$status"
+}
+
 run_gate_self_tests() (
-	local script status
 	# 发布入口自测自行构造 tag、分支和本地场景。
 	unset GITHUB_ACTIONS GITHUB_REF_TYPE
-	for script in ci/checks/*-test.sh; do
-		printf '运行门禁自测：%s\n' "$script"
-		bash "$script" || {
-			status=$?
-			printf '门禁自测失败：%s（退出码 %s）\n' "$script" "$status" >&2
-			return "$status"
-		}
-	done
+	# 各项自测只在自己的临时目录里写文件，互不依赖。
+	run_concurrently run_gate_self_test ci/checks/*-test.sh
 )
 
 # 本地 mise 任务与 CI 共用命令定义，避免编译参数在两处漂移。
@@ -888,7 +911,7 @@ run_checks() {
 		web-dependency-audit) check_web_dependency_audit ;;
 		release-dependency-audit) bash ci/checks/release-dependency-audit.sh ;;
 		dependency-unused) cargo machete ;;
-		all) run_checks repository rust-version public-redaction layout import-groups module-docs hot-fields config systemd-templates i18n equipment-contract ratchet audit-writes sql-clock test-module-paths work-item-ids markdown-links migration-compatibility published-migrations ;;
+		all) run_concurrently run_checks repository rust-version public-redaction layout import-groups module-docs hot-fields config systemd-templates i18n equipment-contract ratchet audit-writes sql-clock test-module-paths work-item-ids markdown-links migration-compatibility published-migrations ;;
 		rust) run_checks fmt check dependency-versions lint rustdoc ;;
 		*)
 			printf '未知静态检查：%s\n' "$check" >&2

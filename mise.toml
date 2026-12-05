@@ -69,7 +69,7 @@ run = "bash ci/checks/check.sh web"
 # ---- 测试 ----
 
 [tasks.gate-self-test]
-description = "离线依次运行 ci/checks 下的门禁自测"
+description = "离线并发运行 ci/checks 下的门禁自测"
 run = "bash ci/checks/check.sh gate-self-test"
 
 [tasks.test]

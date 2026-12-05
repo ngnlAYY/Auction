@@ -2,11 +2,11 @@
 
 [ci/README.md](../README.md) · [docs/development.md](../../docs/development.md)
 
-[ci/checks/check.sh](check.sh)是本地与 CI 的共同入口。`all` 包含仓库契约、MSRV 与工具链版本一致、公开仓库脱敏、目录布局、导入分组、模块说明注释、热字段镜像、配置示例、systemd 模板、翻译键、装备诊断闭集、源码计数棘轮、审计写入失败分类、SQL 时钟、模块层级、工作项编号与台账措辞、Markdown 链接、迁移兼容登记和已发布迁移不可变检查。`web` 项（`bun run typecheck`、`bun run lint` 与 `web/` 包边界）不在 `all`/`rust` 组内，由 `mise run verify` 末尾显式运行；运行前先 `mise run web-prepare` 安装 `web/node_modules`。`web-dependency-audit` 需要联网读取公告库，同样不并入 `all` 与 `mise run verify`。入口与构型见[ci/README.md#静态门禁cicheckschecksh](../README.md#静态门禁cicheckschecksh)。`mise run verify` 等价于 `bash ci/checks/check.sh all fmt check dependency-versions lint rustdoc web`：先运行 `all`，再依次执行格式、宿主默认 feature 编译、依赖版本、宿主全 feature Clippy、rustdoc 与 `web/` 静态检查，不运行行为测试。
+[ci/checks/check.sh](check.sh)是本地与 CI 的共同入口。`all` 包含仓库契约、MSRV 与工具链版本一致、公开仓库脱敏、目录布局、导入分组、模块说明注释、热字段镜像、配置示例、systemd 模板、翻译键、装备诊断闭集、源码计数棘轮、审计写入失败分类、SQL 时钟、模块层级、工作项编号与台账措辞、Markdown 链接、迁移兼容登记和已发布迁移不可变检查。`web` 项（`bun run typecheck`、`bun run lint` 与 `web/` 包边界）不在 `all`/`rust` 组内，由 `mise run verify` 末尾显式运行；运行前先 `mise run web-prepare` 安装 `web/node_modules`。`web-dependency-audit` 需要联网读取公告库，同样不并入 `all` 与 `mise run verify`。入口与构型见[ci/README.md#静态门禁cicheckschecksh](../README.md#静态门禁cicheckschecksh)。`mise run verify` 等价于 `bash ci/checks/check.sh all fmt check dependency-versions lint rustdoc web`：先运行 `all`（各项互不依赖，并发执行，输出按固定顺序回放，失败项不中止其余各项），再依次执行格式、宿主默认 feature 编译、依赖版本、宿主全 feature Clippy、rustdoc 与 `web/` 静态检查，不运行行为测试。
 
 ## 门禁自测
 
-`mise run gate-self-test`（等价于 `bash ci/checks/check.sh gate-self-test`）离线依次运行 `ci/checks/*-test.sh`，遇到失败即报告脚本名和退出码。`all` 与 `mise run verify` 仍只执行静态检查。运行前用 `mise run web-prepare` 准备 Web 依赖。自测使用可写的临时目录、Bash、Git、Perl、brotli、Rust、rg、Bun 和 mise 管理的发布工具（sccache、bun）。详见[发布工具说明](../tools/README.md#发布构建如何取用工具)。
+`mise run gate-self-test`（等价于 `bash ci/checks/check.sh gate-self-test`）离线并发运行 `ci/checks/*-test.sh`，输出按脚本名顺序回放；失败的脚本报告脚本名和退出码，其余脚本照常跑完。`all` 与 `mise run verify` 仍只执行静态检查。运行前用 `mise run web-prepare` 准备 Web 依赖。自测使用可写的临时目录、Bash、Git、Perl、brotli、Rust、rg、Bun 和 mise 管理的发布工具（sccache、bun）。详见[发布工具说明](../tools/README.md#发布构建如何取用工具)。
 
 全部 13 项 `*-test.sh` 中，7 项没有对应的 `check.sh` 门禁子命令（只经门禁自测运行）：以下三项只在本节列出，另外四项测试发布、构建输入与日历脚本的自测（`web-payload-test.sh`、`web-bundle-test.sh`、`web-build-inputs-test.sh` 与 `dependency-cadence-test.sh`）以及其余 6 项对应 `check.sh` 门禁的自测均随下文各章节列出：
 
