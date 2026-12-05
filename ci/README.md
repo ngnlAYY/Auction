@@ -69,7 +69,7 @@ bash ci/checks/check.sh <检查项>...
 | `msrv` | push / PR / 手动，`docs` 通过后 | `ci/checks/check.sh rust-version`：MSRV 等于固定工具链，编译已由 `verify` 覆盖，这里只核对版本声明；作业名是 `main` 的必需检查 |
 | `artifacts` | 仅手动（`workflow_dispatch`） | 调用可复用工作流 `.github/workflows/release-build.yml`（不再有页面技术栈输入，页面只有 Solid 一种实现）：调用类别与来源在 checkout 后先经 `ci/release/build-identity.sh` 校验，不符时在任何工具安装与缓存恢复前失败。随后由 mise 安装发布工具（Rust、sccache、bun）并运行 `mise run web-prepare`，再以 `ci/release/release.sh release-check` 构建并校验完整发布包，上传 1 天候选包；在 tag 上手动触发仍是候选构建（包名带 `-candidate`），不取得正式发行身份。候选包不可部署，默认分支推送不再运行 |
 
-普通 CI 的 `test` 与版本发布的 `verify` 都在准备完 Web 依赖后运行 `mise run gate-self-test`。依赖与失败诊断见[门禁自测](checks/README.md#门禁自测)。
+普通 CI 与版本发布的 `test` 作业都在准备完 Web 依赖后运行 `mise run gate-self-test`。依赖与失败诊断见[门禁自测](checks/README.md#门禁自测)。
 
 ### 依赖升级窗口提醒：`.github/workflows/dependency-cadence.yml`
 
@@ -80,8 +80,8 @@ bash ci/checks/check.sh <检查项>...
 只由 `v<版本>` 形式的 tag 推送触发（tag 必须等于 `Cargo.toml` 的 workspace version）。流程：
 
 1. `guard`：校验 tag 名与工作区版本一致；完整 checkout 后确认 tag 提交是 `origin/main` 的祖先；运行 `published-migrations`，任何已发布迁移被改写或删除都拒绝发布。
-2. `verify`：启用 bun 并执行 `mise run web-prepare`，在 tag 上重跑 `ci/checks/check.sh all fmt check dependency-versions lint rustdoc web`、`mise run test`、`mise run web-test`、PostgreSQL 18 `mise run test-db` 与 `mise run test-db-compat`；测试入口与 PostgreSQL 18 准备方式均与 `ci.yml` 的 `test`、`test-db` 作业一致。
-3. `build`：复用 `.github/workflows/release-build.yml`，显式传入 `release_kind: formal`，执行与普通 CI 相同的发布构建、缓存与门禁并产出正式包。
+2. `verify`、`test`、`test-db`：三个作业在 `guard` 通过后并行，在 tag 上重跑完整门禁。`verify` 运行 `ci/checks/check.sh all fmt check dependency-versions lint rustdoc web`；`test` 运行 `mise run gate-self-test`、`mise run test` 与 `mise run web-test`；`test-db` 按两个分片运行 PostgreSQL 18 的 `mise run test-db <分片>`，`rest` 片另运行 `mise run test-db-compat`。步骤、测试入口与 PostgreSQL 18 准备方式分别与 `ci.yml` 的同名作业一致。
+3. `build`：上述三个作业全部通过后，复用 `.github/workflows/release-build.yml`，显式传入 `release_kind: formal`，执行与普通 CI 相同的发布构建、缓存与门禁并产出正式包。
 4. `publish`：复核正式包 SHA-256，用 `actions/attest-build-provenance` 生成绑定本仓库、本工作流、tag 与构建提交的 SLSA 来源证明，再用部署端同一脚本自检，最后 `gh release create --verify-tag` 创建 GitHub Release 并附带 `*.tar.gz`、`SHA256SUMS`、`DEPENDENCIES.md`。
 
 Release 资产永久保留；同一 tag 的发行一经创建不会覆盖（重复运行在 `gh release create` 前失败）。发布构建的候选 Actions artifact 仍只保留 1 天，正式资产只存在于 GitHub Release。

@@ -72,20 +72,61 @@ jobs:
       - name: Check published migrations are unchanged
         run: bash ci/checks/published-migrations.sh
 
+  # 发布 tag 自带完整门禁，不依赖分支保护的历史运行记录。verify、test、test-db 三个作业并行，
+  # 步骤、测试入口与 PostgreSQL 18 准备方式分别与 ci.yml 的同名作业一致；全部通过后才构建。
   verify:
     needs: guard
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 45
     env:
-      # 仅静态检查与测试，不生成调试信息。
+      # 仅静态检查，不生成调试信息。
       CARGO_PROFILE_DEV_DEBUG: "0"
-      # 门禁自测经发布入口读取源码指纹，需要 sccache 与 bun。
-      MISE_ENABLE_TOOLS: rust,ripgrep,bun,sccache
+      # Cargo、策略门禁与 web/ 静态检查所需工具。
+      MISE_ENABLE_TOOLS: rust,ripgrep,bun
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # ci/checks/check.sh all 含 published-migrations，需要完整历史与 tag。
           fetch-depth: 0
+          persist-credentials: false
+      - name: Ensure patched rustup
+        run: bash ci/tools/rustup.sh
+      # 布局、配置和五语言门禁依赖 Perl，不依赖 runner 镜像预装。
+      - name: Install Perl
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends perl
+      # mise 按 mise.lock 安装 MISE_ENABLE_TOOLS 列出的工具；Rust 的版本、组件与目标取自 rust-toolchain.toml。
+      # 发布流程不恢复 mise 缓存：工具每次按锁文件重新下载并校验。
+      - name: Install tools with mise
+        uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+        with:
+          version: 2026.11.8
+          cache: false
+      - name: Prepare web dependencies
+        run: mise run web-prepare
+      - name: Restore Rust build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          prefix-key: v1-auction-release-verify
+          cache-workspace-crates: "true"
+          cache-on-failure: "true"
+          cache-bin: "false"
+      - name: Run repository, static and lint gates
+        run: bash ci/checks/check.sh all fmt check dependency-versions lint rustdoc web
+
+  test:
+    needs: guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # 测试构建不生成调试信息。
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      # 门禁自测使用 rg 与 bun，并经发布入口读取源码指纹，需要 sccache。
+      MISE_ENABLE_TOOLS: rust,ripgrep,bun,sccache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
           persist-credentials: false
       - name: Ensure patched rustup
         run: bash ci/tools/rustup.sh
@@ -111,23 +152,60 @@ jobs:
           cache-workspace-crates: "true"
           cache-on-failure: "true"
           cache-bin: "false"
-      # 发布 tag 自带完整门禁，不依赖分支保护的历史运行记录。
-      - name: Run repository, static and lint gates
-        run: bash ci/checks/check.sh all fmt check dependency-versions lint rustdoc web
-      # 与 ci.yml 的 test、test-db 作业保持同一组测试入口与 PostgreSQL 18 准备方式。
       - name: Run pure and double tests
         run: mise run test
       - name: Run web behavior tests
         run: mise run web-test
+
+  test-db:
+    needs: guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      # 一片失败不取消另一片：两片各自的失败用例都要报出来。
+      fail-fast: false
+      matrix:
+        part: [consignment, rest]
+    env:
+      # 测试构建不生成调试信息。
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      # 数据库测试只需要 Rust。
+      MISE_ENABLE_TOOLS: rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Ensure patched rustup
+        run: bash ci/tools/rustup.sh
+      # mise 按 mise.lock 安装 MISE_ENABLE_TOOLS 列出的工具；Rust 的版本、组件与目标取自 rust-toolchain.toml。
+      # 发布流程不恢复 mise 缓存：工具每次按锁文件重新下载并校验。
+      - name: Install tools with mise
+        uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+        with:
+          version: 2026.11.8
+          cache: false
+      # 两片共用一个缓存键，只由 rest 片保存：它另外构建 auction-cli 与 lib 测试目标，内容是超集。
+      - name: Restore Rust build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          prefix-key: v1-auction-release-verify
+          cache-workspace-crates: "true"
+          cache-on-failure: "true"
+          cache-bin: "false"
+          save-if: ${{ matrix.part == 'rest' }}
       - name: Install PostgreSQL 18 for integration tests
         run: bash ci/tools/test-postgres.sh
       - name: Run PostgreSQL 18 integration tests
-        run: mise run test-db
+        env:
+          PART: ${{ matrix.part }}
+        run: mise run test-db "$PART"
+      # 这组测试属于 rest 片；单独成步是为了失败时直接指名被证伪的 compatible 迁移。
       - name: Verify migration compatibility declarations
+        if: matrix.part == 'rest'
         run: mise run test-db-compat
 
   build:
-    needs: [guard, verify]
+    needs: [guard, verify, test, test-db]
     # 正式发行显式声明 formal；release-build.yml 与 release.sh 会再次断言来源、类别与 tag。
     uses: ./.github/workflows/release-build.yml
     with:
