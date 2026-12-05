@@ -1,4 +1,4 @@
-// 装备属性的展示排序与数值格式：基础值按 `String` 显示，roll 百分比四舍五入到一位小数。
+// 装备属性的展示排序与数值格式：基础值按最短十进制显示且不用科学计数法，roll 百分比四舍五入到一位小数。
 
 import type { PublicEquipmentStatResponse } from "@auction/contracts/dto/public/catalog/lot";
 import { compareText } from "@auction/web-shared/text";
@@ -23,17 +23,32 @@ export function statValueLabel(
   base: number | null | undefined,
   roll: number | null | undefined,
 ): string {
-  const rollLabel = roll == null ? null : `${String(roundTenthsAwayFromZero(roll))}%`;
+  const rollLabel = roll == null ? null : `${plainNumber(roundTenthsAwayFromZero(roll))}%`;
   if (base != null && rollLabel !== null) {
-    return `${value}(${String(base)}/${rollLabel})`;
+    return `${value}(${plainNumber(base)}/${rollLabel})`;
   }
   if (base != null) {
-    return `${value}(${String(base)})`;
+    return `${value}(${plainNumber(base)})`;
   }
   if (rollLabel !== null) {
     return `${value}(${rollLabel})`;
   }
   return value;
+}
+
+/** 最短十进制写法，不用科学计数法：`String` 在 0 < |x| < 1e-6 与 |x| ≥ 1e21 时给出指数形式，这里按位展开。 */
+function plainNumber(value: number): string {
+  const text = String(value);
+  const exponentAt = text.indexOf("e");
+  if (exponentAt < 0) {
+    return text;
+  }
+  const sign = text.startsWith("-") ? "-" : "";
+  const digits = text.slice(sign.length, exponentAt).replace(".", "");
+  const exponent = Number(text.slice(exponentAt + 1));
+  return exponent < 0
+    ? `${sign}0.${"0".repeat(-exponent - 1)}${digits}`
+    : `${sign}${digits}${"0".repeat(exponent + 1 - digits.length)}`;
 }
 
 /** 按绝对值四舍五入到十分位，恰好半时远离零。 */

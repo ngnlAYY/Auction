@@ -43,6 +43,7 @@ export interface PublicCommandIdentity {
   readonly userId: string;
 }
 
+/** 当前身份宿主的固定用户；发送与重试不得替换成新会话的用户。 */
 export const PublicCommandIdentityContext = createContext<PublicCommandIdentity>();
 
 /** 表单只冻结确认草稿；实际写入由外壳单独持有。 */

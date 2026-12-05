@@ -19,6 +19,13 @@ test("stat_values_carry_base_and_roll_percent_in_parentheses：属性值在括�
   expect(statValueLabel("+0.25", null, 90.0)).toBe("+0.25(90%)");
   // 没有 roll 的属性只显示数值，不出现空括号。
   expect(statValueLabel("+28.75", null, null)).toBe("+28.75");
+  // 极小或极大的数值按位展开，不出现科学计数法。
+  expect(statValueLabel("+1", 1e-7, null)).toBe("+1(0.0000001)");
+  expect(statValueLabel("+1", 1.5e-7, null)).toBe("+1(0.00000015)");
+  expect(statValueLabel("+1", 1e21, null)).toBe("+1(1000000000000000000000)");
+  expect(statValueLabel("+1", -1.2345e25, 1e21)).toBe(
+    "+1(-12345000000000000000000000/1000000000000000000000%)",
+  );
 });
 
 test.each([

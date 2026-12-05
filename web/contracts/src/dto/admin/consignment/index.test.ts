@@ -12,7 +12,7 @@ import { type AdminDelistListing, AdminDelistListingSchema, ListingAuctionConfli
 const DETAIL = "admin/consignment-listing-detail.json";
 const DELIST = "admin/consignment-delist-request.json";
 
-// 明显的模拟链接，仅用于验证写入和响应都拒绝运营说明中的装备路径。
+// 明显的模拟链接，仅用于验证下架请求拒绝运营说明中的装备路径。
 const EQUIPMENT_LINK = "https://example.invalid/EQUIP/42/0000000000";
 
 test("拍卖碰撞记录拒绝多余字段与缺失的检测时间", async () => {
