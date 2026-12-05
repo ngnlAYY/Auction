@@ -452,3 +452,312 @@ fn reply_delay_phase(phase: ForumReplyPhase) -> ReplyDelayPhase {
         ForumReplyPhase::Unknown => ReplyDelayPhase::Unknown,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    use auction_application::external_metrics::{ExternalMetricsEvent, ExternalMetricsObserver};
+    use auction_application::forum::ForumReplyPhase;
+    use auction_domain::{AuctionId, SettlementWorld};
+    use uuid::Uuid;
+
+    use super::ReplyDelayEstimator;
+
+    #[derive(Default)]
+    struct Recorder(Mutex<Vec<ExternalMetricsEvent>>);
+
+    impl ExternalMetricsObserver for Recorder {
+        fn observe(&self, event: ExternalMetricsEvent) {
+            self.0.lock().unwrap().push(event);
+        }
+    }
+
+    impl Recorder {
+        /// 取走已记录事件的简写：样本为 `世界/阶段/结果`，估计为 `下界/中点/上界` 毫秒。
+        fn take(&self) -> Vec<String> {
+            self.0
+                .lock()
+                .unwrap()
+                .drain(..)
+                .map(|event| match event {
+                    ExternalMetricsEvent::ForumReplyDelaySample {
+                        world, phase, outcome, ..
+                    } => {
+                        format!("{world:?}/{phase:?}/{outcome:?}")
+                    }
+                    ExternalMetricsEvent::ForumReplyDelayEstimate {
+                        lower,
+                        midpoint,
+                        upper,
+                        ..
+                    } => format!(
+                        "{}/{}/{}",
+                        lower.as_millis(),
+                        midpoint.as_millis(),
+                        upper.as_millis()
+                    ),
+                    other => panic!("意外事件: {other:?}"),
+                })
+                .collect()
+        }
+    }
+
+    struct Fixture {
+        recorder: Arc<Recorder>,
+        estimator: ReplyDelayEstimator,
+        origin: Instant,
+    }
+
+    fn fixture() -> Fixture {
+        let recorder = Arc::new(Recorder::default());
+        let estimator = ReplyDelayEstimator::new(recorder.clone());
+        Fixture { recorder, estimator, origin: Instant::now() }
+    }
+
+    fn auction(n: u128) -> AuctionId {
+        AuctionId::from_uuid(Uuid::from_u128(n))
+    }
+
+    fn ids(names: &[&str]) -> Vec<String> {
+        names.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    impl Fixture {
+        fn at(&self, ms: u64) -> Instant {
+            self.origin + Duration::from_millis(ms)
+        }
+
+        /// 一次完整扫描：[started, completed] 内可见 `posts`，随后在给定时刻确认导入。
+        fn scan(
+            &self,
+            auction_id: AuctionId,
+            window: (u64, u64),
+            posts: &[&str],
+            imports: &[(&str, u64)],
+        ) {
+            let guard = self.estimator.begin_scan(
+                auction_id,
+                SettlementWorld::Main,
+                ForumReplyPhase::Normal,
+                self.at(window.0),
+                self.at(window.1),
+                ids(posts),
+            );
+            for (post, confirmed) in imports {
+                self.estimator.observe_import(
+                    auction_id,
+                    SettlementWorld::Main,
+                    ForumReplyPhase::Normal,
+                    post,
+                    self.at(*confirmed),
+                );
+            }
+            guard.finish(true);
+        }
+    }
+
+    #[test]
+    fn new_reply_gets_an_interval_only_with_a_complete_baseline() {
+        let f = fixture();
+        let a = auction(1);
+        // 首次扫描没有基线：导入只记覆盖结果，不填零。
+        f.scan(a, (0, 10), &["p1", "p9"], &[("p1", 50)]);
+        assert_eq!(f.recorder.take(), ["Main/Normal/MissingBaseline"]);
+        // p2 在两次完整扫描之间出现：区间 [I-B, I-A]，中点取半宽。
+        // p9 已在上次扫描中可见，不是新回帖，不产生样本；p1 已确认导入过，同样跳过。
+        f.scan(a, (100, 120), &["p1", "p2", "p9"], &[("p1", 130), ("p2", 150), ("p9", 160)]);
+        assert_eq!(f.recorder.take(), ["30/90/150", "Main/Normal/Observed"]);
+    }
+
+    #[test]
+    fn imports_outside_the_scan_or_without_a_scan_are_coverage_gaps() {
+        let f = fixture();
+        let a = auction(2);
+        f.estimator.observe_import(
+            a,
+            SettlementWorld::Isekai,
+            ForumReplyPhase::Final,
+            "p1",
+            f.at(1),
+        );
+        assert_eq!(f.recorder.take(), ["Isekai/Final/MissingBaseline"]);
+        let guard = f.estimator.begin_scan(
+            a,
+            SettlementWorld::Isekai,
+            ForumReplyPhase::Unknown,
+            f.at(0),
+            f.at(5),
+            ids(&["p1"]),
+        );
+        // 扫描窗口外的帖子；同一帖在同窗口内只记录第一次确认。
+        f.estimator.observe_import(
+            a,
+            SettlementWorld::Isekai,
+            ForumReplyPhase::Unknown,
+            "zz",
+            f.at(6),
+        );
+        for _ in 0..2 {
+            f.estimator.observe_import(
+                a,
+                SettlementWorld::Isekai,
+                ForumReplyPhase::Unknown,
+                "p1",
+                f.at(7),
+            );
+        }
+        guard.finish(true);
+        assert_eq!(
+            f.recorder.take(),
+            ["Isekai/Unknown/CoverageUnknown", "Isekai/Unknown/MissingBaseline"]
+        );
+    }
+
+    #[test]
+    fn unfinished_scans_report_unknown_coverage_and_keep_no_baseline() {
+        let f = fixture();
+        let a = auction(3);
+        let begin = |window: (u64, u64)| {
+            f.estimator.begin_scan(
+                a,
+                SettlementWorld::Main,
+                ForumReplyPhase::Normal,
+                f.at(window.0),
+                f.at(window.1),
+                ids(&["p1"]),
+            )
+        };
+        let import = |ms| {
+            f.estimator.observe_import(
+                a,
+                SettlementWorld::Main,
+                ForumReplyPhase::Normal,
+                "p1",
+                f.at(ms),
+            );
+        };
+        // 以 false 收口与守卫提前释放（取消）等价：不是零延迟样本。
+        let guard = begin((0, 1));
+        import(2);
+        guard.finish(false);
+        assert_eq!(f.recorder.take(), ["Main/Normal/CoverageUnknown"]);
+        drop(begin((3, 4)));
+        // 新窗口顶替未收口窗口时，旧窗口按覆盖不完整收口；旧守卫的收口不影响新窗口。
+        let stale = begin((10, 11));
+        import(12);
+        let current = begin((20, 21));
+        assert_eq!(f.recorder.take(), ["Main/Normal/CoverageUnknown"]);
+        stale.finish(true);
+        import(22);
+        current.finish(true);
+        // 之前都没有完整基线，所以仍是 MissingBaseline。
+        assert_eq!(f.recorder.take(), ["Main/Normal/MissingBaseline"]);
+    }
+
+    #[test]
+    fn inconsistent_clocks_are_flagged_instead_of_clamped() {
+        let f = fixture();
+        let a = auction(4);
+        f.scan(a, (100, 110), &[], &[]);
+        // 确认时刻早于本次扫描完成：区间下界为负，不能取零。
+        f.scan(a, (200, 300), &["p1"], &[("p1", 250)]);
+        assert_eq!(f.recorder.take(), ["Main/Normal/ClockInvalid"]);
+    }
+
+    #[test]
+    fn candidate_and_post_id_limits_degrade_to_state_evicted() {
+        let f = fixture();
+        let a = auction(5);
+        let many: Vec<String> = (0..300).map(|n| format!("p{n}")).collect();
+        let refs: Vec<&str> = many.iter().map(String::as_str).collect();
+        f.scan(a, (0, 1), &[], &[]);
+        let guard = f.estimator.begin_scan(
+            a,
+            SettlementWorld::Main,
+            ForumReplyPhase::Normal,
+            f.at(10),
+            f.at(11),
+            many.clone(),
+        );
+        for post in &refs {
+            f.estimator.observe_import(
+                a,
+                SettlementWorld::Main,
+                ForumReplyPhase::Normal,
+                post,
+                f.at(20),
+            );
+        }
+        // 超过 256 个候选的部分各只告警一次。
+        f.estimator.observe_import(
+            a,
+            SettlementWorld::Main,
+            ForumReplyPhase::Normal,
+            "p299",
+            f.at(21),
+        );
+        guard.finish(true);
+        let events = f.recorder.take();
+        assert_eq!(events.iter().filter(|e| *e == "Main/Normal/Observed").count(), 256);
+        assert_eq!(events.iter().filter(|e| *e == "Main/Normal/StateEvicted").count(), 44);
+
+        // 单次扫描超过 4096 个帖子 ID：被截断，窗口外的帖子是 StateEvicted 而不是覆盖未知；
+        // 并且它作为下一次扫描的基线时整轮不采样。
+        let b = auction(6);
+        let huge: Vec<String> = (0..4097).map(|n| format!("h{n}")).collect();
+        let guard = f.estimator.begin_scan(
+            b,
+            SettlementWorld::Main,
+            ForumReplyPhase::Normal,
+            f.at(0),
+            f.at(1),
+            huge,
+        );
+        f.estimator.observe_import(
+            b,
+            SettlementWorld::Main,
+            ForumReplyPhase::Normal,
+            "h4096",
+            f.at(2),
+        );
+        guard.finish(true);
+        f.scan(b, (10, 11), &["h5000"], &[("h5000", 20)]);
+        assert_eq!(f.recorder.take(), ["Main/Normal/StateEvicted", "Main/Normal/StateEvicted"]);
+    }
+
+    #[test]
+    fn evicted_topics_and_full_seen_sets_never_fabricate_samples() {
+        let f = fixture();
+        // 超过 512 个主题基线：最久未触碰者被淘汰，下次完整扫描标 StateEvicted 而非 MissingBaseline。
+        for n in 0..=512 {
+            f.scan(auction(1000 + n), (0, 1), &[], &[]);
+        }
+        f.scan(auction(1000), (10, 11), &["p1"], &[("p1", 20)]);
+        f.scan(auction(1512), (10, 11), &["p1"], &[("p1", 20)]);
+        assert_eq!(
+            f.recorder.take(),
+            ["Main/Normal/StateEvicted", "9/14/20", "Main/Normal/Observed"]
+        );
+
+        // 已确认导入集合写满 4096 后溢出：之后该主题的新导入只能记 StateEvicted。
+        let c = auction(7);
+        for round in 0..17_u64 {
+            let names: Vec<String> = (0..256).map(|n| format!("r{round}-{n}")).collect();
+            let posts: Vec<&str> = names.iter().map(String::as_str).collect();
+            let imports: Vec<(&str, u64)> =
+                posts.iter().map(|post| (*post, round * 10 + 5)).collect();
+            f.scan(c, (round * 10, round * 10 + 1), &posts, &imports);
+        }
+        f.recorder.take();
+        f.estimator.observe_import(
+            c,
+            SettlementWorld::Main,
+            ForumReplyPhase::Normal,
+            "late",
+            f.at(999),
+        );
+        assert_eq!(f.recorder.take(), ["Main/Normal/StateEvicted"]);
+    }
+}
