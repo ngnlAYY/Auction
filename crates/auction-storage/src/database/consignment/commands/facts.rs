@@ -186,7 +186,8 @@ impl CommandWriter<'_, '_> {
             return Err(WriteError::invariant("consignment_listing_transition"));
         }
         // 不变量 2、3、6：写入锁定的旧版本；清退不另取命令锁，事件引用外层 ID。
-        update(self.tx.connection, current, projection, snapshot_id, now).await?;
+        let reason_code = projection.reason.map(ListingReason::as_str);
+        update(self.tx.connection, current, projection, snapshot_id, reason_code, now).await?;
         self.events.push(PendingEvent {
             listing_id: current.listing_id,
             projection,

@@ -170,7 +170,7 @@ async fn replay(
         Ok(Some(stored)) => stored,
         Ok(None) => return Err(WriteError::invariant("consignment_graph_incomplete")),
         Err(SourceLoadError::Execution(error)) => return Err(error.into()),
-        Err(SourceLoadError::Context(_)) => {
+        Err(SourceLoadError::Corrupt) => {
             return Err(WriteError::invariant("consignment_graph_corrupt"));
         }
     };

@@ -17,7 +17,6 @@ use super::primitives::{database_now, transition};
 use super::repository::DepositRepository;
 use super::season_end::end_season_positions;
 use super::take_season_close::{close_unstarted_take_work, has_sibling_unstarted_take};
-use crate::database::consignment::commands::DepositRejection;
 use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::close_resources;
 use crate::database::consignment::commands::errors::WriteError;
@@ -574,6 +573,6 @@ async fn reject<T, C>(
     rejection: DepositBusinessRejection,
     now: auction_time::Timestamp,
 ) -> Result<FirstOutcome<T, C>, WriteError> {
-    writer.finish_rejection(DepositRejection::Business(rejection), now).await?;
+    writer.finish_rejection(rejection, now).await?;
     Ok(FirstOutcome::Rejected(rejection))
 }

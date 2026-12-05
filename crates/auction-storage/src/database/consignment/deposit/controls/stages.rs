@@ -22,7 +22,6 @@ use super::children::{
     release_hold_group,
 };
 use crate::database::consignment::commands::DepositReceipt;
-use crate::database::consignment::commands::DepositRejection;
 use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::close_resources;
 use crate::database::consignment::commands::errors::WriteError;
@@ -510,6 +509,6 @@ async fn reject<T, C>(
     rejection: DepositBusinessRejection,
     now: auction_time::Timestamp,
 ) -> Result<FirstOutcome<T, C>, WriteError> {
-    writer.finish_rejection(DepositRejection::Business(rejection), now).await?;
+    writer.finish_rejection(rejection, now).await?;
     Ok(FirstOutcome::Rejected(rejection))
 }

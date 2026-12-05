@@ -350,7 +350,7 @@ async fn verify_in_tx(
     command: &VerifyRightCommand,
     key: LedgerKey,
 ) -> Persisted<RightVerified> {
-    if let Some(ledger::Arbitration::Replay { receipt, rotated_key_replay }) =
+    if let Some(ledger::Replay { receipt, rotated_key_replay }) =
         ledger::arbitrate_with_fallbacks(connection, &key, &command.previous_request_hashes).await?
     {
         if let Some(error) = receipt.rejection() {

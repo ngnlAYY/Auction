@@ -9,14 +9,15 @@ use auction_domain::consignment::HeldOffMarketReason;
 use auction_domain::consignment::deposit::PositionState;
 use auction_domain::consignment::recovery::{CurrentGeneration, RelistFacts, RelistMode};
 use auction_time::Timestamp;
-use sqlx::{PgConnection, Row};
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::relist::DispositionRow;
 use super::withdrawal::{WithdrawalPosition, current_generation, unknown_dispatch_open};
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::deposit::primitives::{
-    SeasonWindow, active_hold, quota_available, season_state, seller_eligibility, service_control,
+    active_hold, frozen_season_window, quota_available, season_state, seller_eligibility,
+    service_control,
 };
 
 /// 锁内读出的重列事实；读不出的事实取失败关闭的值，由领域判定留库。
@@ -31,7 +32,7 @@ pub(super) async fn relist_facts(
 ) -> Result<RelistFacts, WriteError> {
     let world = auction_domain::consignment::parse_settlement_world(&position.world_id)
         .ok_or_else(|| WriteError::invariant("consignment_relist_world"))?;
-    let window = season_window(connection, position.season_window_id).await?;
+    let window = frozen_season_window(connection, position.season_window_id).await?;
     let control = service_control(connection).await?;
     let seller =
         seller_eligibility(connection, UserId::from_uuid(disposition.seller_user_id)).await?;
@@ -100,27 +101,4 @@ pub(super) async fn unpaid_sale_sealed(
     .fetch_one(connection)
     .await?;
     Ok(kind == "cancelled_unpaid")
-}
-
-async fn season_window(
-    connection: &mut PgConnection,
-    id: Option<Uuid>,
-) -> Result<Option<SeasonWindow>, WriteError> {
-    let Some(id) = id else { return Ok(None) };
-    let row = sqlx::query(
-        "SELECT start_utc, end_utc, admission_cutoff_utc
-         FROM public.consignment_season_windows WHERE id = $1",
-    )
-    .bind(id)
-    .fetch_optional(connection)
-    .await?;
-    row.map(|row| {
-        Ok(SeasonWindow {
-            id,
-            start_utc: row.try_get("start_utc")?,
-            end_utc: row.try_get("end_utc")?,
-            admission_cutoff_utc: row.try_get("admission_cutoff_utc")?,
-        })
-    })
-    .transpose()
 }

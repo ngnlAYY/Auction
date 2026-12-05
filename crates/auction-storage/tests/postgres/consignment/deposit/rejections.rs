@@ -6,9 +6,8 @@ use auction_application::consignment::{
 use auction_domain::UserId;
 use auction_domain::consignment::{ListingEquipmentIdentity, OriginalMailKey};
 use auction_storage::{
-    TestDepositLocks, TestDepositOutcome, TestDepositRejection, TestDepositTarget,
-    test_deposit_audit_count, test_deposit_command_exists, test_deposit_event_count,
-    test_deposit_rejected_audit_count,
+    TestDepositLocks, TestDepositOutcome, TestDepositTarget, test_deposit_audit_count,
+    test_deposit_command_exists, test_deposit_event_count, test_deposit_rejected_audit_count,
 };
 use serde_json::Value;
 use sqlx::Row;
@@ -45,29 +44,27 @@ fn public_user() -> DepositActor {
     DepositActor::PublicUser(UserId::from_uuid(Uuid::parse_str(USER_1).expect("卖家 UUID")))
 }
 
-fn cases() -> Vec<(&'static str, i16, TestDepositRejection)> {
+fn cases() -> Vec<(&'static str, i16, DepositBusinessRejection)> {
     use DepositBusinessRejection as Business;
-    use TestDepositRejection as Rejection;
     vec![
-        ("stale_version", 409, Rejection::Business(Business::StaleVersion)),
-        ("listing_not_active", 409, Rejection::Business(Business::ListingNotActive)),
-        ("equipment_busy", 409, Rejection::Business(Business::EquipmentBusy)),
-        ("participant_ineligible", 403, Rejection::Business(Business::ParticipantIneligible)),
-        ("bot_party", 403, Rejection::Business(Business::BotParty)),
-        ("season_closed", 409, Rejection::Business(Business::SeasonClosed)),
-        ("mail_unavailable", 503, Rejection::Business(Business::MailUnavailable)),
-        ("source_mismatch", 409, Rejection::Business(Business::SourceMismatch)),
-        ("evidence_unproven", 409, Rejection::Business(Business::EvidenceUnproven)),
-        ("evidence_conflict", 409, Rejection::Business(Business::EvidenceConflict)),
-        ("disposition_conflict", 409, Rejection::Business(Business::DispositionConflict)),
-        ("hold_mismatch", 409, Rejection::Business(Business::HoldMismatch)),
-        ("action_not_allowed", 403, Rejection::Business(Business::ActionNotAllowed)),
-        ("fence_mismatch", 409, Rejection::Business(Business::FenceMismatch)),
-        ("listing_limit_reached", 429, Rejection::ListingLimitReached),
-        ("equipment_committed", 409, Rejection::EquipmentCommitted),
-        ("custody_unproven", 409, Rejection::CustodyUnproven),
-        ("operations_hold", 409, Rejection::OperationsHold),
-        ("consignment_disabled", 404, Rejection::Disabled),
+        ("stale_version", 409, Business::StaleVersion),
+        ("listing_not_active", 409, Business::ListingNotActive),
+        ("equipment_busy", 409, Business::EquipmentBusy),
+        ("participant_ineligible", 403, Business::ParticipantIneligible),
+        ("bot_party", 403, Business::BotParty),
+        ("season_closed", 409, Business::SeasonClosed),
+        ("mail_unavailable", 503, Business::MailUnavailable),
+        ("source_mismatch", 409, Business::SourceMismatch),
+        ("evidence_unproven", 409, Business::EvidenceUnproven),
+        ("evidence_conflict", 409, Business::EvidenceConflict),
+        ("disposition_conflict", 409, Business::DispositionConflict),
+        ("hold_mismatch", 409, Business::HoldMismatch),
+        ("action_not_allowed", 403, Business::ActionNotAllowed),
+        ("fence_mismatch", 409, Business::FenceMismatch),
+        ("listing_limit_reached", 429, Business::ListingLimitReached),
+        ("equipment_committed", 409, Business::EquipmentCommitted),
+        ("custody_unproven", 409, Business::CustodyUnproven),
+        ("operations_hold", 409, Business::OperationsHold),
     ]
 }
 

@@ -7,6 +7,7 @@
 //! 只在上一轮已被退件消费封闭、履约行仍指向上一轮投递（或从未衔接）且未满足时允许。
 
 use auction_application::consignment::{AuthorizeDispatch, DispatchOperation, RoundReceipt};
+use auction_application::core::lower_hex;
 use auction_domain::consignment::dispatch::{
     DispatchRoundKey, RoundOrigin, dispatch_round_id, next_round_number,
 };
@@ -15,7 +16,6 @@ use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use super::eligibility::obligation_dispatch_active;
-use super::first_dispatch::hex;
 use super::ledger::{
     Arbitration, LedgerCommand, Rejection, Step, TargetKind, arbitrate, insert_rejection,
     insert_success,
@@ -271,7 +271,7 @@ async fn prepared_delivery_matches(
         return Ok(false);
     };
     let digest: Option<String> = row.try_get("identity_digest")?;
-    Ok(digest.as_deref() == Some(hex(&command.frozen.identity_digest()).as_str()))
+    Ok(digest.as_deref() == Some(lower_hex(&command.frozen.identity_digest()).as_str()))
 }
 
 async fn finish(

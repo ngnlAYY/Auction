@@ -11,7 +11,6 @@ use auction_application::consignment::{
 use auction_application::core::RequestHash;
 use auction_domain::UserId;
 use sqlx::Row;
-use sqlx::postgres::PgRow;
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
@@ -20,7 +19,7 @@ use crate::database::DatabaseStore;
 use crate::database::consignment::commands::DepositReceipt;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::{
-    DepositTarget, StoredReceipt, actor_reference,
+    DEPOSIT_COMMAND_SELECT, DepositTarget, StoredReceipt, actor_reference, same_target,
 };
 
 /// 按原命令重放一条预约签发回执。
@@ -116,16 +115,8 @@ async fn replay_inner<T: DepositReceipt>(
     if !target.valid_for(operation) {
         return Err(WriteError::invariant("consignment_deposit_replay_target"));
     }
-    let row = sqlx::query(
-        "SELECT schema_version, actor_kind, actor_ref, operation, request_target,
-                request_digest, target_kind, target_id, target_bot_uid, target_world_id,
-                target_external_mid, target_season_id, target_calendar_version,
-                result_status, result_code, result_body
-         FROM public.consignment_commands WHERE command_id = $1",
-    )
-    .bind(command_id)
-    .fetch_optional(store.pool())
-    .await?;
+    let row =
+        sqlx::query(DEPOSIT_COMMAND_SELECT).bind(command_id).fetch_optional(store.pool()).await?;
     let Some(row) = row else {
         return Ok(None);
     };
@@ -158,33 +149,4 @@ async fn replay_inner<T: DepositReceipt>(
         return Err(ConsignmentError::Deposit(rejection).into());
     }
     Ok(Some(T::decode(&stored)?))
-}
-
-fn same_target(target: &DepositTarget, row: &PgRow) -> Result<bool, WriteError> {
-    Ok(match target {
-        DepositTarget::Listing(id)
-        | DepositTarget::Reservation(id)
-        | DepositTarget::Quarantine(id)
-        | DepositTarget::FinalDecision(id)
-        | DepositTarget::OriginalAttempt(id)
-        | DepositTarget::Position(id) => {
-            row.try_get::<Option<&str>, _>("target_kind")? == Some(target.kind())
-                && row.try_get::<Option<Uuid>, _>("target_id")? == Some(*id)
-        }
-        DepositTarget::MailKey(key) => {
-            row.try_get::<Option<&str>, _>("target_kind")? == Some("mail_key")
-                && row.try_get::<Option<&str>, _>("target_bot_uid")?
-                    == Some(key.authenticated_bot_uid())
-                && row.try_get::<Option<&str>, _>("target_world_id")?
-                    == Some(auction_domain::consignment::settlement_world_code(key.world()))
-                && row.try_get::<Option<&str>, _>("target_external_mid")?
-                    == Some(key.external_mid())
-        }
-        DepositTarget::Season { season_id, calendar_version } => {
-            row.try_get::<Option<&str>, _>("target_kind")? == Some("season")
-                && row.try_get::<Option<&str>, _>("target_season_id")? == Some(season_id)
-                && row.try_get::<Option<&[u8]>, _>("target_calendar_version")?
-                    == Some(calendar_version.as_slice())
-        }
-    })
 }

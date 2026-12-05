@@ -27,21 +27,19 @@ use auction_domain::consignment::dispatch::{
 };
 use auction_domain::consignment::{ConsignmentObligation, parse_settlement_world};
 use auction_time::Timestamp;
-use serde_json::{Value, json};
+use serde_json::Value;
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
-use super::first_dispatch::{hex, round_delivery_ids, send_payload};
+use super::first_dispatch::{insert_prepared, round_delivery_ids};
 use super::redispatch::{frozen_from_payload, load_payment};
 use crate::database::DatabaseStore;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::session::DepositTransaction;
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
-use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::purchase::FirstDispatchContent;
 use crate::database::consignment::scan::{cursor_binds, next_cursor};
-use crate::database::delivery::audit::{DeliveryAudit, PREPARE, append as append_delivery_audit};
 
 /// 义务本身已放行（`o` 为义务行）：`ready` 且前置履约已满足。
 macro_rules! obligation_ready {
@@ -382,52 +380,13 @@ async fn prepare_in_tx(
     if frozen.validate().is_err() || frozen.equipment_ids != equipment_ids {
         return Ok(None);
     }
-    insert_prepared(tx, &basis, &frozen, delivery_id, command_id).await?;
-    Ok(Some(PreparedDownstreamRound { key: basis.key, delivery_id, frozen }))
-}
-
-/// 写 `prepared` 投递（收件人即冻结权利人）与准备审计；载荷另带授权时原样给出的冻结段（与补寄同形）。
-async fn insert_prepared(
-    tx: &mut DepositTransaction<'_, '_>,
-    basis: &Basis,
-    frozen: &FrozenDispatchIdentity,
-    delivery_id: Uuid,
-    command_id: Uuid,
-) -> Result<(), WriteError> {
-    let mut payload = send_payload(frozen);
-    payload["frozen"] = json!({
-        "rights_holder_identity": frozen.rights_holder_identity,
-        "bot_uid": frozen.bot_uid,
-        "body_digest": hex(&frozen.body_digest),
-        "d0": frozen.d0,
-    });
-    sqlx::query(
-        "INSERT INTO public.deliveries
-            (id, command_id, request_digest, origin_kind, origin_id, recipient, payload, status)
-         VALUES ($1, $2, $3, 'settlement', $4, $5, $6, 'prepared')",
-    )
-    .bind(delivery_id)
-    .bind(command_id)
-    .bind(frozen.identity_digest().as_slice())
-    .bind(basis.key.obligation_id.to_string())
-    .bind(&basis.rights_holder_identity)
-    .bind(&payload)
-    .execute(tx.connection())
-    .await?;
-    let occurred_at = database_now(tx.connection()).await?;
-    append_delivery_audit(
+    insert_prepared(
         tx.tracked(),
-        DeliveryAudit {
-            occurred_at,
-            actor_type: "system",
-            actor_id: "consignment-dispatch",
-            action: PREPARE,
-            delivery_id,
-            request_id: None,
-            source: "system",
-            metadata: json!({ "origin_kind": "settlement", "status": "prepared" }),
-        },
+        basis.key.obligation_id,
+        &basis.rights_holder_identity,
+        &frozen,
+        (delivery_id, command_id),
     )
     .await?;
-    Ok(())
+    Ok(Some(PreparedDownstreamRound { key: basis.key, delivery_id, frozen }))
 }

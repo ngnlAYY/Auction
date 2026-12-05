@@ -22,13 +22,12 @@ use uuid::Uuid;
 
 use super::generation::{
     NewWithdrawal, bind_withdrawal, current_generation, lock_withdrawal_position,
-    position_season_window, unknown_dispatch_open,
+    unknown_dispatch_open,
 };
-use crate::database::consignment::commands::DepositRejection;
 use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::deposit::primitives::{
-    active_hold, active_withdrawal_intent, season_state, transition,
+    active_hold, active_withdrawal_intent, frozen_season_window, season_state, transition,
 };
 use crate::database::consignment::listings::projection::LockedListing;
 use crate::database::consignment::purchase::FirstDispatchContentSource;
@@ -87,7 +86,7 @@ pub(crate) async fn direct_withdrawal(
     let seller = command.seller_user_id.as_uuid();
     let world = parse_settlement_world(&position.world_id)
         .ok_or_else(|| WriteError::invariant("consignment_withdrawal_world"))?;
-    let window = position_season_window(writer.connection(), &position).await?;
+    let window = frozen_season_window(writer.connection(), position.season_window_id).await?;
     let season = season_state(world, window.as_ref(), now);
     let generation = current_generation(writer.connection(), &position).await?;
     // 不变量 6：已承诺的 position 只有在当前代 Sale 已封闭、原件在库时才可回库；否则装备仍被买方占用。
@@ -184,6 +183,6 @@ async fn reject(
     rejection: DepositBusinessRejection,
     now: Timestamp,
 ) -> Result<DirectWithdrawal, WriteError> {
-    writer.finish_rejection(DepositRejection::Business(rejection), now).await?;
+    writer.finish_rejection(rejection, now).await?;
     Ok(DirectWithdrawal::Rejected(rejection))
 }

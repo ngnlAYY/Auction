@@ -219,11 +219,14 @@ pub(in crate::database::consignment) async fn insert(
     Ok(())
 }
 
+/// 更新已锁定的挂单投影；`reason_code` 是原始原因码（v2 允许 `held_off_market` 原因），值由 000134
+/// 触发器与 CHECK 复核。
 pub(in crate::database::consignment) async fn update(
     connection: &mut PgConnection,
     current: &LockedListing,
     snapshot: ListingSnapshot,
     current_snapshot_id: Option<Uuid>,
+    reason_code: Option<&str>,
     now: Timestamp,
 ) -> Result<(), WriteError> {
     // 不变量 2、3、6：仅更新已经锁定的旧版本，版本连续性及冻结字段由触发器复核。
@@ -239,7 +242,7 @@ pub(in crate::database::consignment) async fn update(
     .bind(snapshot.state_version.value().cast_signed())
     .bind(snapshot.price.value())
     .bind(current_snapshot_id)
-    .bind(snapshot.reason.map(ListingReason::as_str))
+    .bind(reason_code)
     .bind(now)
     .bind(snapshot.expires_at)
     .execute(connection)

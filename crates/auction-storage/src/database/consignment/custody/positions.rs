@@ -20,7 +20,7 @@ use super::history::custody_acquired_proof_ref;
 use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::deposit::primitives::{
-    SeasonWindow, active_hold, active_withdrawal_intent, current_snapshot, quota_available,
+    active_hold, active_withdrawal_intent, current_snapshot, frozen_season_window, quota_available,
     season_state, seller_eligibility, service_control, transition,
 };
 use crate::database::consignment::listings::projection::{LockedListing, lock_listings};
@@ -155,7 +155,7 @@ pub(crate) async fn apply_take_custody_in_tx(
             return Err(rejection(DepositBusinessRejection::ActionNotAllowed));
         }
         let world = parse_world(&position.world_id)?;
-        let window = season_window(writer.connection(), position.season_window_id).await?;
+        let window = frozen_season_window(writer.connection(), position.season_window_id).await?;
         let season = season_state(world, window.as_ref(), now);
         let withdrawal_requested =
             active_withdrawal_intent(writer.connection(), position.position_id).await?.is_some();
@@ -412,27 +412,6 @@ async fn listing_projection(
 fn parse_world(value: &str) -> Result<SettlementWorld, WriteError> {
     auction_domain::consignment::parse_settlement_world(value)
         .ok_or_else(|| WriteError::invariant("consignment_custody_world"))
-}
-
-async fn season_window(
-    connection: &mut sqlx::PgConnection,
-    id: Option<Uuid>,
-) -> Result<Option<SeasonWindow>, WriteError> {
-    let Some(id) = id else { return Ok(None) };
-    let row = sqlx::query(
-        "SELECT season_id, start_utc, end_utc, admission_cutoff_utc, calendar_version
-         FROM public.consignment_season_windows WHERE id = $1",
-    )
-    .bind(id)
-    .fetch_optional(connection)
-    .await?;
-    let Some(row) = row else { return Ok(None) };
-    Ok(Some(SeasonWindow {
-        id,
-        start_utc: row.try_get("start_utc")?,
-        end_utc: row.try_get("end_utc")?,
-        admission_cutoff_utc: row.try_get("admission_cutoff_utc")?,
-    }))
 }
 
 fn rejection(error: DepositBusinessRejection) -> WriteError {

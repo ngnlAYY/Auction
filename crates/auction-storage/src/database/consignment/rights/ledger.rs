@@ -1,11 +1,11 @@
 //! 受限权利命令在全局命令账本里的仲裁与回执（actor `browser` / `right_holder`）。
 //!
 //! 不变量 1、3、8：同命令 ID 同请求返回首次回执，同 ID 不同 actor / 操作 / 目标 / 摘要是冲突；
-//! 首次回执（含 403 / 409 拒绝）与业务行同事务追加，只追加不改写。账本的 CHECK 由迁移 7M-2 追加
-//! 本模块使用的 actor、target 种类与回执形状（见交付报告的“交给集成人”），之前数据库拒绝，失败关闭。
+//! 首次回执（含 403 / 409 拒绝）与业务行同事务追加，只追加不改写。本模块使用的 actor、target 种类
+//! 与回执形状由迁移 000137 的账本 CHECK 约束，形状不符时数据库拒绝，失败关闭。
 
 use auction_application::consignment::RightsStoreError;
-use auction_application::core::RequestHash;
+use auction_application::core::{RequestHash, lower_hex};
 use auction_time::Timestamp;
 use serde_json::{Map, Value, json};
 use sqlx::{PgConnection, Row};
@@ -41,7 +41,7 @@ impl Subject {
 
     fn reference(self) -> String {
         match self {
-            Self::Browser(binding) => hex(&binding),
+            Self::Browser(binding) => lower_hex(&binding),
             Self::RightHolder(right_id) => right_id.to_string(),
         }
     }
@@ -111,10 +111,10 @@ fn corrupt() -> TxError {
     TxError::Store(RightsStoreError::Unavailable)
 }
 
-/// 账本仲裁结果。
-pub(super) enum Arbitration {
-    /// 命中首次回执；`rotated_key_replay` 表示当前密钥重放与旧密钥摘要匹配（密钥轮换后的同码重放）。
-    Replay { receipt: StoredReceipt, rotated_key_replay: bool },
+/// 账本命中首次回执；`rotated_key_replay` 表示当前密钥重放与旧密钥摘要匹配（密钥轮换后的同码重放）。
+pub(super) struct Replay {
+    pub(super) receipt: StoredReceipt,
+    pub(super) rotated_key_replay: bool,
 }
 
 /// 先于一切业务判断：同 ID 同请求返回原回执，不同请求冲突，没有则是首次执行。
@@ -122,10 +122,7 @@ pub(super) async fn arbitrate(
     connection: &mut PgConnection,
     key: &LedgerKey,
 ) -> Result<Option<StoredReceipt>, TxError> {
-    match arbitrate_with_fallbacks(connection, key, &[]).await? {
-        Some(Arbitration::Replay { receipt, .. }) => Ok(Some(receipt)),
-        None => Ok(None),
-    }
+    Ok(arbitrate_with_fallbacks(connection, key, &[]).await?.map(|replay| replay.receipt))
 }
 
 /// 同上，但对与旧数据密钥摘要匹配的核验重放标记为 `rotated_key_replay = true`，
@@ -134,7 +131,7 @@ pub(super) async fn arbitrate_with_fallbacks(
     connection: &mut PgConnection,
     key: &LedgerKey,
     fallbacks: &[RequestHash],
-) -> Result<Option<Arbitration>, TxError> {
+) -> Result<Option<Replay>, TxError> {
     let row = sqlx::query(
         "SELECT actor_kind, actor_ref, operation, request_target, request_digest,
                 result_body
@@ -163,7 +160,7 @@ pub(super) async fn arbitrate_with_fallbacks(
     if !current_same && !fallback_match {
         return Err(RightsStoreError::CommandIdConflict.into());
     }
-    Ok(Some(Arbitration::Replay {
+    Ok(Some(Replay {
         receipt: StoredReceipt { body: row.try_get("result_body")? },
         rotated_key_replay: !current_same && fallback_match,
     }))
@@ -279,12 +276,4 @@ pub(super) async fn record_rejection(
     let (status, code) = error.api_error();
     let receipt = body(key, "rejected", json!({ "code": code }));
     record(connection, key, status, code, receipt, now).await
-}
-
-fn hex(bytes: &[u8; 32]) -> String {
-    let mut text = String::with_capacity(64);
-    for byte in bytes {
-        text.push_str(&format!("{byte:02x}"));
-    }
-    text
 }

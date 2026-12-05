@@ -5,7 +5,6 @@ use auction_domain::consignment::deposit::DepositError;
 use serde_json::Value;
 
 use crate::database::consignment::commands::DepositReceipt;
-use crate::database::consignment::commands::DepositRejection;
 use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::StoredReceipt;
@@ -47,7 +46,7 @@ pub(super) async fn reject<T, C>(
     rejection: DepositBusinessRejection,
     now: auction_time::Timestamp,
 ) -> Result<FirstOutcome<T, C>, WriteError> {
-    writer.finish_rejection(DepositRejection::Business(rejection), now).await?;
+    writer.finish_rejection(rejection, now).await?;
     Ok(FirstOutcome::Rejected(rejection))
 }
 

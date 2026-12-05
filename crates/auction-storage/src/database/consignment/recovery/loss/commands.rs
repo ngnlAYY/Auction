@@ -23,7 +23,7 @@ use crate::database::consignment::commands::ledger::{
     DepositArbitration, DepositTarget, StoredReceipt,
 };
 use crate::database::consignment::commands::{
-    DepositReceipt, DepositRejection, DepositWriter, LockKeys, with_deposit_transaction,
+    DepositReceipt, DepositWriter, LockKeys, with_deposit_transaction,
 };
 use crate::database::consignment::deposit::decode_rejection;
 use crate::database::consignment::deposit::primitives::{database_now, pre_read_identity};
@@ -61,7 +61,7 @@ async fn reject<T>(
     rejection: DepositBusinessRejection,
     now: Timestamp,
 ) -> Result<Outcome<T>, WriteError> {
-    writer.finish_rejection(DepositRejection::Business(rejection), now).await?;
+    writer.finish_rejection(rejection, now).await?;
     Ok(Outcome::Rejected(rejection))
 }
 

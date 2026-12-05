@@ -18,30 +18,26 @@ use std::sync::Arc;
 use auction_application::consignment::{
     PreparedRedispatch, QueuedRedispatch, RedispatchPrepared, ScanCursor, ScanPage,
 };
+use auction_domain::SettlementWorld;
 use auction_domain::consignment::dispatch::{
     DispatchRoundKey, FrozenDispatchIdentity, dispatch_ref, dispatch_round_id,
 };
 use auction_domain::consignment::{ConsignmentObligation, ListingPrice, parse_settlement_world};
-use auction_domain::{
-    ConsignmentContractId, ConsignmentContractKind, SettlementAmount, SettlementId,
-    SettlementObligationKind, SettlementObligationState, SettlementWorld, UserId,
-};
 use auction_time::Timestamp;
-use serde_json::{Value, json};
+use serde_json::Value;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
-use super::eligibility::sale_redispatch_eligible;
-use super::first_dispatch::{hex, payload_matches, round_delivery_ids, send_payload};
+use super::eligibility::{sale_redispatch_eligible, sale_redispatch_eligible_sql};
+use super::first_dispatch::{insert_prepared, payload_matches, round_delivery_ids};
 use super::round::{latest_round, load_by_key};
 use crate::database::DatabaseStore;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::session::DepositTransaction;
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
-use crate::database::consignment::deposit::primitives::database_now;
+use crate::database::consignment::contracts::{SourceLoadError, load_obligation};
 use crate::database::consignment::purchase::{FirstDispatchContentSource, FirstDispatchRequest};
 use crate::database::consignment::scan::{cursor_binds, full_page_cursor, row_cursor};
-use crate::database::delivery::audit::{DeliveryAudit, PREPARE, append as append_delivery_audit};
 
 /// 补寄只放行未付 COD 原件腿（保守读法）。
 const UNPAID_ORIGINAL_KIND: &str = "winner_equipment_cod";
@@ -131,7 +127,7 @@ async fn queued_rows(
     limit: i64,
 ) -> Result<Vec<QueuedRow>, WriteError> {
     let (after_at, after_id) = cursor_binds(after);
-    let rows = sqlx::query(
+    let rows = sqlx::query(concat!(
         "SELECT resolution.dispatch_id, resolution.contract_id, resolution.evidence_id,
                 consumption.obligation_id, consumption.original_round, obligation.obligation_kind,
                 resolution.resolved_at AS scan_at, resolution.dispatch_id AS scan_id
@@ -147,45 +143,14 @@ async fn queued_rows(
            AND ($1::uuid IS NULL OR resolution.dispatch_id = $1)
            AND NOT EXISTS (SELECT 1 FROM public.consignment_dispatch_rounds AS opened
                            WHERE opened.round_id = resolution.dispatch_id)
-           AND EXISTS (
-               SELECT 1
-               FROM public.consignment_contracts AS contract
-               JOIN public.consignment_custody_positions AS position
-                 ON position.id = contract.position_id
-               JOIN public.consignment_listings AS listing
-                 ON listing.id = contract.listing_id
-               WHERE contract.contract_id = resolution.contract_id
-                 AND contract.kind = 'sale'
-                 AND position.current_generation = contract.generation
-                 AND position.state = 'committed'
-                 AND listing.state = 'sale_pending'
-                 AND NOT EXISTS (
-                     SELECT 1 FROM public.consignment_sale_closures AS closure
-                     WHERE closure.contract_id = contract.contract_id)
-                 AND NOT EXISTS (
-                     SELECT 1 FROM public.consignment_funded_sales AS funded
-                     WHERE funded.contract_id = contract.contract_id)
-                 AND NOT EXISTS (
-                     SELECT 1 FROM public.consignment_handoff_proofs AS handoff
-                     WHERE handoff.position_id = contract.position_id
-                       AND handoff.generation = contract.generation)
-                 AND NOT EXISTS (
-                     SELECT 1 FROM public.consignment_loss_facts AS loss
-                     WHERE loss.position_id = contract.position_id
-                       AND loss.generation = contract.generation)
-                 AND NOT EXISTS (
-                     SELECT 1 FROM public.consignment_return_dispositions AS disp
-                     WHERE disp.contract_id = contract.contract_id
-                       AND disp.leg = 'original'
-                       AND disp.buyer_right IN (
-                           'close_at_limit', 'terminate_unpaid', 'convert_to_refund',
-                           'close_old_season'))
-           )
+           AND ",
+        sale_redispatch_eligible_sql!("resolution.contract_id"),
+        "
            AND ($3::timestamptz IS NULL
                 OR (resolution.resolved_at, resolution.dispatch_id) > ($3::timestamptz, $4::uuid))
          ORDER BY resolution.resolved_at, resolution.dispatch_id
-         LIMIT $2",
-    )
+         LIMIT $2"
+    ))
     .bind(dispatch_id)
     .bind(limit)
     .bind(after_at)
@@ -327,64 +292,19 @@ fn unhex(text: &str) -> Option<[u8; 32]> {
     Some(bytes)
 }
 
-/// 渲染内容来源要求的义务（补寄的付款义务、下游首轮的交割 / 卖款 / 退款义务共用）；列与
-/// `contracts::source` 的义务映射同源，名称或数值损坏失败关闭。
+/// 渲染内容来源要求的义务（补寄的付款义务、下游首轮的交割 / 卖款 / 退款义务共用）；复用
+/// `contracts::source` 的义务映射，名称或数值损坏失败关闭。
 pub(super) async fn load_payment(
     connection: &mut PgConnection,
     obligation_id: Uuid,
 ) -> Result<ConsignmentObligation, WriteError> {
-    let row = sqlx::query(
-        "SELECT o.id, o.world_id, o.obligation_kind, o.business_state, o.state_version,
-                o.policy_version, o.recipient_user_id, o.recipient_game_identity, o.amount,
-                o.carrier_credit, o.prerequisite_obligation_id, o.contract_id, o.contract_kind,
-                o.custody_equipment_id
-         FROM public.settlement_obligations AS o WHERE o.id = $1",
-    )
-    .bind(obligation_id)
-    .fetch_one(connection)
-    .await?;
-    let corrupt = || WriteError::invariant("consignment_redispatch_obligation");
-    let name = |column: &str| row.try_get::<String, _>(column);
-    let world = SettlementWorld::from_name(&name("world_id")?).ok_or_else(corrupt)?;
-    let kind =
-        SettlementObligationKind::from_name(&name("obligation_kind")?).ok_or_else(corrupt)?;
-    let state =
-        SettlementObligationState::from_name(&name("business_state")?).ok_or_else(corrupt)?;
-    let contract_kind = row
-        .try_get::<Option<String>, _>("contract_kind")?
-        .as_deref()
-        .and_then(ConsignmentContractKind::parse)
-        .ok_or_else(corrupt)?;
-    let amount = SettlementAmount::new(row.try_get("amount")?).map_err(|error| {
-        tracing::warn!(%error, "补寄付款义务金额无效");
-        corrupt()
-    })?;
-    Ok(ConsignmentObligation {
-        id: SettlementId::from_uuid(row.try_get("id")?),
-        contract_id: ConsignmentContractId::from_uuid(
-            row.try_get::<Option<Uuid>, _>("contract_id")?.ok_or_else(corrupt)?,
-        ),
-        contract_kind,
-        world,
-        kind,
-        state,
-        state_version: u64::try_from(row.try_get::<i64, _>("state_version")?)?,
-        policy_version: u32::try_from(row.try_get::<i32, _>("policy_version")?)?,
-        recipient_user_id: row
-            .try_get::<Option<Uuid>, _>("recipient_user_id")?
-            .map(UserId::from_uuid),
-        recipient_game_identity: row
-            .try_get::<Option<String>, _>("recipient_game_identity")?
-            .unwrap_or_default(),
-        amount,
-        carrier_credit: u32::try_from(row.try_get::<i64, _>("carrier_credit")?)?,
-        custody_equipment_id: row
-            .try_get::<Option<Uuid>, _>("custody_equipment_id")?
-            .ok_or_else(corrupt)?,
-        prerequisite_id: row
-            .try_get::<Option<Uuid>, _>("prerequisite_obligation_id")?
-            .map(SettlementId::from_uuid),
-    })
+    match load_obligation(connection, obligation_id).await {
+        Ok(obligation) => Ok(obligation),
+        Err(SourceLoadError::Execution(error)) => Err(error.into()),
+        Err(SourceLoadError::Corrupt) => {
+            Err(WriteError::invariant("consignment_redispatch_obligation"))
+        }
+    }
 }
 
 /// 渲染出的新轮冻结身份与存储确定的基础一致，且 D0 不早于上一轮。
@@ -461,40 +381,12 @@ async fn prepare_in_tx(
     if !conforms(&frozen, &basis) {
         return Ok(None);
     }
-    let mut payload = send_payload(&frozen);
-    // 授权时须原样给出冻结身份：轮行建立前，投递载荷是新轮冻结身份的唯一持久来源。
-    payload["frozen"] = json!({
-        "rights_holder_identity": frozen.rights_holder_identity,
-        "bot_uid": frozen.bot_uid,
-        "body_digest": hex(&frozen.body_digest),
-        "d0": frozen.d0,
-    });
-    sqlx::query(
-        "INSERT INTO public.deliveries
-            (id, command_id, request_digest, origin_kind, origin_id, recipient, payload, status)
-         VALUES ($1, $2, $3, 'settlement', $4, $5, $6, 'prepared')",
-    )
-    .bind(delivery_id)
-    .bind(command_id)
-    .bind(frozen.identity_digest().as_slice())
-    .bind(basis.key.obligation_id.to_string())
-    .bind(&basis.rights_holder_identity)
-    .bind(&payload)
-    .execute(tx.connection())
-    .await?;
-    let occurred_at = database_now(tx.connection()).await?;
-    append_delivery_audit(
+    insert_prepared(
         tx.tracked(),
-        DeliveryAudit {
-            occurred_at,
-            actor_type: "system",
-            actor_id: "consignment-dispatch",
-            action: PREPARE,
-            delivery_id,
-            request_id: None,
-            source: "system",
-            metadata: json!({ "origin_kind": "settlement", "status": "prepared" }),
-        },
+        basis.key.obligation_id,
+        &basis.rights_holder_identity,
+        &frozen,
+        (delivery_id, command_id),
     )
     .await?;
     Ok(Some(RedispatchPrepared { delivery_id, frozen, replayed: false }))

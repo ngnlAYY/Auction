@@ -22,7 +22,6 @@ use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::contracts::graph::{
     WithdrawalChain, write_graph_in_conn, write_graph_with_chain,
 };
-use crate::database::consignment::deposit::primitives::SeasonWindow;
 use crate::database::consignment::dispatch::create_withdrawal_round_in_tx;
 use crate::database::consignment::purchase::FirstDispatchContentSource;
 use crate::database::consignment::rights::register_contract_rights_in_tx;
@@ -186,28 +185,6 @@ pub(in crate::database::consignment::recovery) async fn closure_proof_ref(
     .fetch_one(connection)
     .await?;
     Ok(format!("sale-closure:{kind}:{sale_contract_id}"))
-}
-
-/// position 冻结的季窗；没有季窗的 isekai 件由调用方按季态未知失败关闭。
-pub(in crate::database::consignment::recovery) async fn position_season_window(
-    connection: &mut PgConnection,
-    position: &WithdrawalPosition,
-) -> Result<Option<SeasonWindow>, WriteError> {
-    let Some(id) = position.season_window_id else { return Ok(None) };
-    let row = sqlx::query(
-        "SELECT start_utc, end_utc, admission_cutoff_utc
-         FROM public.consignment_season_windows WHERE id = $1",
-    )
-    .bind(id)
-    .fetch_optional(connection)
-    .await?;
-    let Some(row) = row else { return Ok(None) };
-    Ok(Some(SeasonWindow {
-        id,
-        start_utc: row.try_get("start_utc")?,
-        end_utc: row.try_get("end_utc")?,
-        admission_cutoff_utc: row.try_get("admission_cutoff_utc")?,
-    }))
 }
 
 /// 绑定一份 Withdrawal 所需的输入。

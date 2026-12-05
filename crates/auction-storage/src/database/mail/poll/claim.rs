@@ -176,7 +176,8 @@ pub(crate) async fn commit(
         &claim.mailbox_key,
         batch.next_cursor.as_deref(),
     )
-    .await?;
+    .await
+    .map_err(|error| storage_error_from(error, "完成 MoogleMail 待读前缀失败"))?;
 
     let cursor = batch.next_cursor.as_deref().or(claim.cursor_value.as_deref());
     // 入站写入及锁等待可能跨越租约截止；最后的 cursor CAS 必须使用实时数据库时间。

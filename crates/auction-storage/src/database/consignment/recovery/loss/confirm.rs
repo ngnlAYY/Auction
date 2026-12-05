@@ -10,8 +10,8 @@
 //!
 //! 管理员的私有 reason 写入审计 metadata（`loss_reason`），不进回执与 DTO。
 //!
-//! 本命令不改变任何订单阶段：Sale 与买家资金原样不动，故不写订单阶段事件（6E2）。写入的 `lost` 事件、
-//! 事实与案件由 000137 的触发器在同事务内核对；`lost` 释放占用走 7M-2 的守卫分支。
+//! 本命令不改变任何订单阶段：Sale 与买家资金原样不动，故不写订单阶段事件。写入的 `lost` 事件、
+//! 事实与案件由 000137 的触发器在同事务内核对；`lost` 释放占用走 000137 的守卫分支。
 
 use auction_application::consignment::{
     ConfirmPositionLossCommand, ConsignmentError, DepositBusinessRejection, PositionLossReceipt,
@@ -26,8 +26,8 @@ use uuid::Uuid;
 use super::case::{LossFactRef, OpenedLossCase, open_loss_case};
 use super::reconcile::{raise_reconcile_signal, record_reconcile};
 use super::routing::{LossPosition, lock_loss_position, proof_complete, routing_facts};
+use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::errors::WriteError;
-use crate::database::consignment::commands::{DepositRejection, DepositWriter};
 use crate::database::consignment::deposit::primitives::{database_now, lock_listing, transition};
 
 /// 同一事务内已落库的成功回执或确定拒绝。
@@ -41,7 +41,7 @@ async fn reject(
     rejection: DepositBusinessRejection,
     now: Timestamp,
 ) -> Result<ConfirmOutcome, WriteError> {
-    writer.finish_rejection(DepositRejection::Business(rejection), now).await?;
+    writer.finish_rejection(rejection, now).await?;
     Ok(ConfirmOutcome::Rejected(rejection))
 }
 
@@ -251,7 +251,7 @@ async fn mark_position_lost(
     Ok(version)
 }
 
-/// 释放实物占用；`last_fact_id` 是本事务的损失事实（7M-2 的 `lost` 分支核对）。
+/// 释放实物占用；`last_fact_id` 是本事务的损失事实（000137 的 `lost` 分支核对）。
 async fn release_claim(
     connection: &mut PgConnection,
     position: &LossPosition,

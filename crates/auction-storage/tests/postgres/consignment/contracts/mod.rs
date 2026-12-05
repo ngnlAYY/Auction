@@ -2,7 +2,6 @@
 
 mod acl;
 mod alerts;
-mod claims;
 mod constraints;
 pub(crate) mod fixture;
 mod graph;

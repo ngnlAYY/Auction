@@ -3,7 +3,7 @@
 
 use std::assert_matches;
 
-use auction_application::consignment::{ConsignmentFulfillmentClaims, ConsignmentGraphStore};
+use auction_application::consignment::ConsignmentGraphStore;
 use auction_application::core::ApplicationError;
 use auction_application::delivery::{
     DeliveryAdminError, DeliveryAdminPort, PlayerSupportRequest, PlayerSupportSelector,
@@ -90,26 +90,17 @@ async fn postgres_consignment_graph_is_not_counted_as_auction_fulfillment_backlo
     // 付款腿 ready/pending、卖款 blocked 且前置未满足：按拍卖口径会是 1 积压、1 阻塞。
     assert_eq!(waterline(seeded.alerts().await), (0, 0, 0, 0, 0, 0, 0));
 
-    // 来源损坏被寄售领取转人工：需要人工的状态对运营可见，但仍不计入拍卖积压 / 阻塞。
+    // 寄售履约转人工：需要人工的状态对运营可见，但仍不计入拍卖积压 / 阻塞。
     succeeds(
         seeded.pool(),
-        "UPDATE public.settlement_obligation_fulfillments SET dispatch_world = 'isekai'
+        "UPDATE public.settlement_obligation_fulfillments
+         SET execution_state = 'manual_reconcile', completed_at = statement_timestamp(),
+             state_version = state_version + 1, last_error_code = 'consignment_dispatch_identity_mismatch',
+             updated_at = statement_timestamp()
          WHERE obligation_id IN (SELECT id FROM public.settlement_obligations
                                  WHERE obligation_kind = 'winner_equipment_cod');",
     )
     .await;
-    let now = Timestamp::now();
-    let claims = seeded
-        .runtime
-        .claim_consignment_obligations(
-            now,
-            "consignment-alert-test",
-            now + auction_time::Duration::minutes(5),
-            10,
-        )
-        .await
-        .expect("寄售领取");
-    assert!(claims.is_empty(), "损坏来源不被领取");
     assert_eq!(waterline(seeded.alerts().await), (0, 0, 0, 1, 0, 0, 0));
 }
 

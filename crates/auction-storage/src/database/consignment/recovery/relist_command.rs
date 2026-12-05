@@ -26,20 +26,20 @@ use uuid::Uuid;
 
 use super::sale_withdrawal::{append_successor_generation, recall_to_custody};
 use super::withdrawal::{
-    WithdrawalPosition, current_generation, lock_withdrawal_position, position_season_window,
-    read_withdrawal_position, unknown_dispatch_open,
+    WithdrawalPosition, current_generation, lock_withdrawal_position, read_withdrawal_position,
+    unknown_dispatch_open,
 };
 use crate::database::consignment::commands::errors::{WriteError, invalid_projection};
 use crate::database::consignment::commands::ledger::{
     DepositArbitration, DepositTarget, StoredReceipt,
 };
 use crate::database::consignment::commands::{
-    DepositReceipt, DepositRejection, DepositWriter, LockKeys, with_deposit_transaction,
+    DepositReceipt, DepositWriter, LockKeys, with_deposit_transaction,
 };
 use crate::database::consignment::deposit::decode_rejection;
 use crate::database::consignment::deposit::primitives::{
-    active_hold, database_now, lock_listing, pre_read_identity, quota_available, season_state,
-    seller_eligibility, service_control, transition,
+    active_hold, database_now, frozen_season_window, lock_listing, pre_read_identity,
+    quota_available, season_state, seller_eligibility, service_control, transition,
 };
 use crate::database::consignment::deposit::replay::replay_relist;
 use crate::database::consignment::deposit::repository::DepositRepository;
@@ -230,7 +230,7 @@ async fn reject(
     rejection: DepositBusinessRejection,
     now: Timestamp,
 ) -> Result<RelistOutcome, WriteError> {
-    writer.finish_rejection(DepositRejection::Business(rejection), now).await?;
+    writer.finish_rejection(rejection, now).await?;
     Ok(RelistOutcome::Rejected(rejection))
 }
 
@@ -290,7 +290,7 @@ async fn assess_manual_relist(
 ) -> Result<ManualRelist, WriteError> {
     let world = parse_settlement_world(&position.world_id)
         .ok_or_else(|| WriteError::invariant("consignment_relist_world"))?;
-    let window = position_season_window(connection, position).await?;
+    let window = frozen_season_window(connection, position.season_window_id).await?;
     let season = season_state(world, window.as_ref(), now);
     let generation = current_generation(connection, position).await?;
     // 只有当前代是已封闭、原件在库的 Sale 才有“再售资格”；其余没有处置依据，一律禁止。

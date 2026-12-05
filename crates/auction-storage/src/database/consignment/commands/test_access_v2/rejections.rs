@@ -8,42 +8,11 @@ use auction_application::core::RequestHash;
 use super::super::errors::WriteError;
 use super::super::ledger::DepositArbitration;
 use super::super::session::{LockKeys, with_deposit_transaction};
-use super::super::writer_v2::DepositRejection;
 use super::TestDepositLocks;
 use super::TestDepositOutcome;
 use super::TestDepositTarget;
 use super::primitives::fixture_now;
 use crate::database::DatabaseStore;
-
-/// 应用层与存储内的确定拒绝闭集；测试逐变体经真实 CHECK 落库。
-#[derive(Debug, Clone, Copy)]
-pub enum TestDepositRejection {
-    /// 应用层的确定业务拒绝。
-    Business(DepositBusinessRejection),
-    /// 两世界活动额度已满。
-    ListingLimitReached,
-    /// 挂单已承诺给买家。
-    EquipmentCommitted,
-    /// 缺少可证明的代管。
-    CustodyUnproven,
-    /// 当前存在运营止售。
-    OperationsHold,
-    /// 新业务已关闭。
-    Disabled,
-}
-
-impl From<TestDepositRejection> for DepositRejection {
-    fn from(rejection: TestDepositRejection) -> Self {
-        match rejection {
-            TestDepositRejection::Business(rejection) => Self::Business(rejection),
-            TestDepositRejection::ListingLimitReached => Self::ListingLimitReached,
-            TestDepositRejection::EquipmentCommitted => Self::EquipmentCommitted,
-            TestDepositRejection::CustodyUnproven => Self::CustodyUnproven,
-            TestDepositRejection::OperationsHold => Self::OperationsHold,
-            TestDepositRejection::Disabled => Self::Disabled,
-        }
-    }
-}
 
 impl DatabaseStore {
     /// 首次写入或重放一条确定拒绝；只写安全回执与拒绝审计，不写业务事件。
@@ -54,7 +23,7 @@ impl DatabaseStore {
         operation: DepositOperation,
         target: TestDepositTarget,
         request_hash: [u8; 32],
-        rejection: TestDepositRejection,
+        rejection: DepositBusinessRejection,
     ) -> Result<TestDepositOutcome, ConsignmentError> {
         let keys = LockKeys {
             command_id: locks.command_id,
@@ -80,7 +49,7 @@ impl DatabaseStore {
                     }
                     DepositArbitration::First(writer) => {
                         let now = fixture_now()?;
-                        let stored = writer.finish_rejection(input.4.into(), now).await?;
+                        let stored = writer.finish_rejection(input.4, now).await?;
                         Ok(TestDepositOutcome::First(stored.into()))
                     }
                 }

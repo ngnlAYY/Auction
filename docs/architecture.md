@@ -74,7 +74,7 @@ auction-domain（纯领域规则）
 
 Public、Admin 与 Worker 三个装配根都装配 `DepositRepository` 与 `DepositCommandService`：用 Credential 域密钥环构造预约码加解密，按 `[consignment]` 的费率、预约有效期（`reservation_ttl_hours`）与每人开放额度构造 `DepositSettings`。配置了数据库且寄售激活时，Public 与 Admin 缺少当前 Credential 数据密钥即拒绝启动；未配置数据库的骨架模式不要求，v2 能力返回不可用。Worker 仅在同时具备 MoogleMail 读取器与 Credential 数据密钥时装配收件与处置服务；有寄售存量而缺任一项即启动失败。未激活时保留空端口。Public 提供 v2 状态、本人寄件指引、预约签发与代管件撤回；Admin 提供隔离详情、重检、解除隔离、运营止售与解除；Worker 提供收件、处置、重检与就绪心跳。见[寄售服务配置](../ops/config/README.md#寄售服务)。
 
-结算义务的来源由 `auction-domain::settlement::SettlementOrigin` 表达：`Auction`（拍卖、lot、来源命令与可选投稿）或 `Consignment`（合同 ID 与 `ConsignmentContractKind`：`Sale` / `Withdrawal`），恰一。寄售合同与义务图的构造和校验归 `auction-domain::consignment::contract`，图写入与寄售专用领取归 `auction-storage` 的 `consignment/contracts`；通用拍卖领取、案件识别与对账只认拍卖来源，寄售来源失败关闭或被排除。列与约束见[数据库契约](contracts/database.md#寄售市场)。
+结算义务的来源由 `auction-domain::settlement::SettlementOrigin` 表达：`Auction`（拍卖、lot、来源命令与可选投稿）或 `Consignment`（合同 ID 与 `ConsignmentContractKind`：`Sale` / `Withdrawal`），恰一。寄售合同与义务图的构造和校验归 `auction-domain::consignment::contract`，图写入归 `auction-storage` 的 `consignment/contracts`，寄售专用领取归同 crate 的 `consignment/dispatch`；通用拍卖领取、案件识别与对账只认拍卖来源，寄售来源失败关闭或被排除。列与约束见[数据库契约](contracts/database.md#寄售市场)。
 
 Worker 在启动时先同步停用代次。任务调度分为受暂停和持久许可约束的解析循环、在本地重新取证并清退的维护循环，以及两条寄售循环：处置维护（Take/Return）与隔离重检。寄售关闭但仍有存量时两条循环照常启动；是否启动、`has_consignment_work` 的检查范围与收件就绪心跳的节拍和续期见[Worker 装配](../apps/auction-worker/README.md#寄售市场)。
 

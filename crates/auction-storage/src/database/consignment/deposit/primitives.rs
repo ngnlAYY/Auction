@@ -269,6 +269,28 @@ pub(crate) async fn current_season(
     }))
 }
 
+/// position 冻结的季窗；没有季窗或季窗行缺失返回 `None`，由调用方按季态未知失败关闭。
+pub(crate) async fn frozen_season_window(
+    connection: &mut PgConnection,
+    id: Option<Uuid>,
+) -> Result<Option<SeasonWindow>, WriteError> {
+    let Some(id) = id else { return Ok(None) };
+    let row = sqlx::query(
+        "SELECT start_utc, end_utc, admission_cutoff_utc
+         FROM public.consignment_season_windows WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(connection)
+    .await?;
+    let Some(row) = row else { return Ok(None) };
+    Ok(Some(SeasonWindow {
+        id,
+        start_utc: row.try_get("start_utc")?,
+        end_utc: row.try_get("end_utc")?,
+        admission_cutoff_utc: row.try_get("admission_cutoff_utc")?,
+    }))
+}
+
 /// 由冻结界计算季态；界点无法判定时返回 `Unknown`。
 pub(crate) fn season_state(
     world: SettlementWorld,

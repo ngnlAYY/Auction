@@ -41,17 +41,7 @@ pub(super) async fn start_return_take(
     store: &DatabaseStore,
     command: StartReturnTake,
 ) -> Result<WriteStartOutcome, ConsignmentError> {
-    let mut pre =
-        store.pool().acquire().await.map_err(|error| WriteError::from(error).into_application())?;
-    let pre_read = pre_read_by_intake(&mut pre, command.intake_id)
-        .await
-        .map_err(WriteError::into_application)?;
-    drop(pre);
-    let Some((key, plan)) = pre_read else {
-        return Err(ConsignmentError::Deposit(
-            auction_application::consignment::DepositBusinessRejection::SourceMismatch,
-        ));
-    };
+    let (key, plan) = pre_read_by_intake(store, command.intake_id).await?;
     let (sellers, equipment) = (plan.sellers(), plan.equipment());
     let keys = LockKeys {
         command_id: command.command_id.as_uuid(),

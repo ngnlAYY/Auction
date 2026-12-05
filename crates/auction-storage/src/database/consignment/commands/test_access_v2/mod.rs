@@ -13,7 +13,6 @@ pub use queries::{
     test_deposit_audit_count, test_deposit_command_exists, test_deposit_event_count,
     test_deposit_listing_state, test_deposit_marker_exists, test_deposit_rejected_audit_count,
 };
-pub use rejections::TestDepositRejection;
 
 use auction_application::consignment::{
     DEPOSIT_SCHEMA_VERSION, DepositOperation, EnvelopeReceipt, ObservationReceipt,

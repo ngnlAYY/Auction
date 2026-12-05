@@ -455,14 +455,7 @@ pub(crate) async fn append_observation_port(
                         .execute(writer.connection())
                         .await?;
                         let rejection = DepositBusinessRejection::EvidenceConflict;
-                        writer
-                            .finish_rejection(
-                                crate::database::consignment::commands::DepositRejection::Business(
-                                    rejection,
-                                ),
-                                now,
-                            )
-                            .await?;
+                        writer.finish_rejection(rejection, now).await?;
                         return Ok(Outcome::Rejected(rejection));
                     }
                     let first_version = row

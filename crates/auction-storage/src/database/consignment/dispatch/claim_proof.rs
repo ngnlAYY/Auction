@@ -17,7 +17,7 @@ const SIGNED_CARRIER_PAYMENT_VALIDATORS: &[&str] = &[];
 /// 已签收的现金确领验证器版本；当前为空。
 const SIGNED_CASH_CLAIM_VALIDATORS: &[&str] = &[];
 
-/// 仅 `test-db` 构建认的已签收验证器版本（与退件消费的测试版本同名），供夹具走通正例；生产构建不含它。
+/// 仅 `test-db` 构建认的已签收验证器版本（退件消费共用），供夹具走通正例；生产构建不含它。
 #[cfg(feature = "test-db")]
 const TEST_SIGNED_OFF_VALIDATOR: &str = "test-signed-off-validator-v1";
 
@@ -56,7 +56,8 @@ pub(in crate::database) fn signed_versions(category: EvidenceCategory) -> Vec<&'
     list.to_vec()
 }
 
-fn signed(list: &[&str], version: &str) -> bool {
+/// 版本是否在给定签收清单内；`test-db` 构建另认测试版本。
+pub(in crate::database) fn signed(list: &[&str], version: &str) -> bool {
     #[cfg(feature = "test-db")]
     if version == TEST_SIGNED_OFF_VALIDATOR {
         return true;

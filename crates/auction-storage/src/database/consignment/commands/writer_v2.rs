@@ -15,7 +15,7 @@ use super::facts::{Audit, append_event_row, audit};
 use super::ledger::{Actor, DepositTarget, StoredReceipt};
 use super::receipts_v2::DepositReceipt;
 use super::session::DepositTransaction;
-use crate::database::consignment::listings::projection::LockedListing;
+use crate::database::consignment::listings::projection::{LockedListing, update};
 use crate::database::pool::TrackedTransaction;
 
 /// 一条 v2 命令暂存到内存、待账本行写入后统一追加的事件。
@@ -84,7 +84,7 @@ impl<'w, 'tx, 'conn> DepositWriter<'w, 'tx, 'conn> {
             return Err(WriteError::invariant("consignment_deposit_listing_transition"));
         }
         // 不变量 2、3、6：只更新锁定的旧版本；事件与回执由账本提交前统一复核。
-        update_v2(self.tx.connection(), current, projection, snapshot_id, reason_code, now).await?;
+        update(self.tx.connection(), current, projection, snapshot_id, reason_code, now).await?;
         self.events.push(DepositEvent {
             listing_id: current.listing_id,
             from_state: Some(current.snapshot.state),
@@ -185,23 +185,8 @@ impl<'w, 'tx, 'conn> DepositWriter<'w, 'tx, 'conn> {
         let body = receipt.body();
         let result = StoredReceipt { status: receipt.status(), code: "ok".into(), body };
         self.insert("ok", &result, now).await?;
+        self.append_events().await?;
         let command_id = self.tx.command_id;
-        for event in &self.events {
-            append_event_row(
-                self.tx.connection(),
-                command_id,
-                event.listing_id,
-                event.projection.state_version.value(),
-                event.actor,
-                event.event_kind,
-                event.from_state,
-                event.projection.state,
-                event.reason_code,
-                event.projection.price.value(),
-                event.now,
-            )
-            .await?;
-        }
         let mut metadata = json!({
             "command_id": command_id,
             "code": result.code,
@@ -235,13 +220,15 @@ impl<'w, 'tx, 'conn> DepositWriter<'w, 'tx, 'conn> {
     }
 
     /// 已仲裁的确定拒绝：只写安全回执与拒绝审计，不追加业务事件。
+    ///
+    /// 拒绝码须落在 `000134` 的结果码 CHECK 闭集内；新增业务拒绝时同步扩 CHECK。
     pub(crate) async fn finish_rejection(
         mut self,
-        rejection: DepositRejection,
+        rejection: DepositBusinessRejection,
         now: Timestamp,
     ) -> Result<StoredReceipt, WriteError> {
         let result = StoredReceipt {
-            status: rejection.status(),
+            status: rejection.status() as i16,
             code: rejection.code().into(),
             body: json!({
                 "schema_version": 2,
@@ -338,6 +325,12 @@ impl<'w, 'tx, 'conn> DepositWriter<'w, 'tx, 'conn> {
     ) -> Result<StoredReceipt, WriteError> {
         let result = StoredReceipt { status, code: "ok".into(), body };
         self.insert("ok", &result, now).await?;
+        self.append_events().await?;
+        Ok(result)
+    }
+
+    /// 追加本命令累积的业务事件；与回执同事务。
+    async fn append_events(&mut self) -> Result<(), WriteError> {
         let command_id = self.tx.command_id;
         for event in &self.events {
             append_event_row(
@@ -355,86 +348,8 @@ impl<'w, 'tx, 'conn> DepositWriter<'w, 'tx, 'conn> {
             )
             .await?;
         }
-        Ok(result)
+        Ok(())
     }
-}
-
-/// v2 可持久化的确定拒绝闭集；新增值必须同时扩 `000134` 的结果码 CHECK。
-#[derive(Debug, Clone, Copy)]
-#[allow(dead_code, reason = "部分变体只由 test-db 测试入口构造；落库形状已由 PG 测试覆盖")]
-pub(crate) enum DepositRejection {
-    /// 应用层的确定业务拒绝。
-    Business(DepositBusinessRejection),
-    /// 两世界活动额度已满。
-    ListingLimitReached,
-    /// 挂单已承诺给买家。
-    EquipmentCommitted,
-    /// 缺少可证明的代管。
-    CustodyUnproven,
-    /// 当前存在运营止售。
-    OperationsHold,
-    /// 新业务已关闭。
-    Disabled,
-}
-
-impl DepositRejection {
-    pub(crate) const fn code(self) -> &'static str {
-        match self {
-            Self::Business(rejection) => rejection.code(),
-            Self::ListingLimitReached => "listing_limit_reached",
-            Self::EquipmentCommitted => "equipment_committed",
-            Self::CustodyUnproven => "custody_unproven",
-            Self::OperationsHold => "operations_hold",
-            Self::Disabled => "consignment_disabled",
-        }
-    }
-
-    const fn status(self) -> i16 {
-        match self {
-            Self::Business(rejection) => rejection.status() as i16,
-            Self::ListingLimitReached => 429,
-            Self::EquipmentCommitted | Self::CustodyUnproven | Self::OperationsHold => 409,
-            Self::Disabled => 404,
-        }
-    }
-}
-
-impl From<DepositBusinessRejection> for DepositRejection {
-    fn from(rejection: DepositBusinessRejection) -> Self {
-        Self::Business(rejection)
-    }
-}
-
-/// v2 投影更新允许 `held_off_market` 的原始原因码；值仍由 000134 触发器与 CHECK 复核。
-async fn update_v2(
-    connection: &mut PgConnection,
-    current: &LockedListing,
-    projection: ListingSnapshot,
-    current_snapshot_id: Option<Uuid>,
-    reason_code: Option<&str>,
-    now: Timestamp,
-) -> Result<(), WriteError> {
-    let result = sqlx::query(
-        "UPDATE public.consignment_listings
-         SET state = $3, state_version = $4, price = $5, current_snapshot_id = $6,
-             reason_code = $7, updated_at = $8, expires_at = $9
-         WHERE id = $1 AND state_version = $2",
-    )
-    .bind(current.listing_id)
-    .bind(current.snapshot.state_version.value().cast_signed())
-    .bind(projection.state.as_str())
-    .bind(projection.state_version.value().cast_signed())
-    .bind(projection.price.value())
-    .bind(current_snapshot_id)
-    .bind(reason_code)
-    .bind(now)
-    .bind(projection.expires_at)
-    .execute(connection)
-    .await?;
-    if result.rows_affected() != 1 {
-        return Err(WriteError::invariant("consignment_locked_listing_version"));
-    }
-    Ok(())
 }
 
 const fn operation_action(operation: DepositOperation) -> &'static str {

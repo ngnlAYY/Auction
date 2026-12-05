@@ -9,9 +9,7 @@ use auction_application::consignment::{
     ConsignmentError, ConsignmentRtsLocator, DepositActor, DepositOperation, EnvelopePreflight,
     EnvelopeReceipt, MailReadinessGate, PollEnvelopeStore, PollEnvelopeWrite,
 };
-use auction_application::core::{
-    ApplicationError, ApplicationFuture, RepositoryError, TransactionFailure,
-};
+use auction_application::core::ApplicationFuture;
 use auction_domain::SettlementWorld;
 use auction_domain::UserId;
 use auction_domain::consignment::OriginalMailKey;
@@ -80,17 +78,15 @@ fn preflight_unavailable(error: sqlx::Error) -> ConsignmentError {
 }
 
 /// 待读前缀删除失败；如实保留 40001/40P01 重试语义，其余回滚后由下一轮重新领取。
-fn prefix_unavailable(error: ApplicationError) -> WriteError {
-    let is_conflict = error.is_serialization_conflict()
-        || matches!(
-            &error,
-            ApplicationError::Repository(RepositoryError::Failed(msg))
-                if msg.contains("sqlstate=40001 ") || msg.contains("sqlstate=40P01 ")
-        );
-    if is_conflict {
+fn prefix_unavailable(error: sqlx::Error) -> WriteError {
+    if is_serialization_conflict(&error) {
         return WriteError::RetryConflict;
     }
-    tracing::warn!(error = %error, "MoogleMail 待读前缀删除失败");
+    crate::database::log_discarded_sql_error(
+        &error,
+        "mail_poll_prefix",
+        "MoogleMail 待读前缀删除失败",
+    );
     ConsignmentError::Unavailable.into()
 }
 
@@ -157,7 +153,7 @@ pub(crate) async fn advance_prefix_in_tx(
         return Ok(());
     }
     let row = sqlx::query(
-        "SELECT cursor_value, claim_token, claim_owner, state_version,
+        "SELECT claim_token, claim_owner, state_version,
                 COALESCE(claim_expires_at > clock_timestamp(), false) AS lease_active
          FROM public.mail_poll_state WHERE mailbox_key = $1",
     )
@@ -168,7 +164,6 @@ pub(crate) async fn advance_prefix_in_tx(
     let Some(row) = row else {
         return Err(ConsignmentError::LeaseLost.into());
     };
-    let cursor: Option<String> = sqlx::Row::try_get(&row, "cursor_value").map_err(cas_decode)?;
     let token: Option<Uuid> = sqlx::Row::try_get(&row, "claim_token").map_err(cas_decode)?;
     let owner: Option<String> = sqlx::Row::try_get(&row, "claim_owner").map_err(cas_decode)?;
     let version: i64 = sqlx::Row::try_get(&row, "state_version").map_err(cas_decode)?;
@@ -180,7 +175,6 @@ pub(crate) async fn advance_prefix_in_tx(
     {
         return Err(ConsignmentError::LeaseLost.into());
     }
-    let _ = cursor;
     Err(ConsignmentError::Unavailable.into())
 }
 

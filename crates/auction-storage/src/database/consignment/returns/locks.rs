@@ -2,11 +2,13 @@
 //!
 //! 预读只用来决定取哪些会话锁，不具授权含义；锁内由各写端按同一事实重读重判。
 
+use auction_application::consignment::{ConsignmentError, DepositBusinessRejection};
 use auction_domain::consignment::ListingEquipmentIdentity;
 use auction_domain::consignment::OriginalMailKey;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
+use crate::DatabaseStore;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::mail::originals::identity::parse_world;
 use crate::database::mail::originals::invariant_decoding;
@@ -78,8 +80,20 @@ pub(crate) async fn pre_read_by_round_id(
     row.as_ref().map(plan_of).transpose()
 }
 
-/// 起写与消费：由接管行预读 K 与锁集合。
+/// 起写与消费：在独立连接上由接管行预读 K 与锁集合，事务开始前即释放；接管行不存在按来源不符拒绝。
 pub(super) async fn pre_read_by_intake(
+    store: &DatabaseStore,
+    intake_id: Uuid,
+) -> Result<(OriginalMailKey, LockPlan), ConsignmentError> {
+    let mut pre =
+        store.pool().acquire().await.map_err(|error| WriteError::from(error).into_application())?;
+    read_intake_lock_plan(&mut pre, intake_id)
+        .await
+        .map_err(WriteError::into_application)?
+        .ok_or(ConsignmentError::Deposit(DepositBusinessRejection::SourceMismatch))
+}
+
+async fn read_intake_lock_plan(
     connection: &mut PgConnection,
     intake_id: Uuid,
 ) -> Result<Option<(OriginalMailKey, LockPlan)>, WriteError> {

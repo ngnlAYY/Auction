@@ -10,21 +10,22 @@ use uuid::Uuid;
 
 use crate::database::consignment::commands::errors::WriteError;
 
-/// 核验 Sale 合同是否仍有资格排队或备好原件补寄新轮：要求 `sale` 合同、同代 `committed` 仓位、
+/// Sale 合同仍有资格排队或备好原件补寄新轮的 EXISTS 子句：要求 `sale` 合同、同代 `committed` 仓位、
 /// `sale_pending` 挂单，且无 Sale 封闭、无实收 funded、无同代确领/灭失及关闭型原件退回处置。
-pub(in crate::database::consignment) async fn sale_redispatch_eligible(
-    connection: &mut PgConnection,
-    contract_id: Uuid,
-) -> Result<bool, WriteError> {
-    let eligible: bool = sqlx::query_scalar(
-        "SELECT EXISTS (
+/// 参数是合同 ID 的 SQL 表达式。
+macro_rules! sale_redispatch_eligible_sql {
+    ($contract_id:literal) => {
+        concat!(
+            "EXISTS (
             SELECT 1
             FROM public.consignment_contracts AS contract
             JOIN public.consignment_custody_positions AS position
               ON position.id = contract.position_id
             JOIN public.consignment_listings AS listing
               ON listing.id = contract.listing_id
-            WHERE contract.contract_id = $1
+            WHERE contract.contract_id = ",
+            $contract_id,
+            "
               AND contract.kind = 'sale'
               AND position.current_generation = contract.generation
               AND position.state = 'committed'
@@ -50,11 +51,22 @@ pub(in crate::database::consignment) async fn sale_redispatch_eligible(
                     AND disposition.buyer_right IN (
                         'close_at_limit', 'terminate_unpaid', 'convert_to_refund',
                         'close_old_season'))
-        )",
-    )
-    .bind(contract_id)
-    .fetch_one(connection)
-    .await?;
+        )"
+        )
+    };
+}
+pub(super) use sale_redispatch_eligible_sql;
+
+/// 核验 Sale 合同是否仍有资格排队或备好原件补寄新轮（谓词见 `sale_redispatch_eligible_sql`）。
+pub(in crate::database::consignment) async fn sale_redispatch_eligible(
+    connection: &mut PgConnection,
+    contract_id: Uuid,
+) -> Result<bool, WriteError> {
+    let eligible: bool =
+        sqlx::query_scalar(concat!("SELECT ", sale_redispatch_eligible_sql!("$1")))
+            .bind(contract_id)
+            .fetch_one(connection)
+            .await?;
     Ok(eligible)
 }
 

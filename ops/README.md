@@ -479,8 +479,6 @@ Admin 的邮件隔离详情页为 `/consignment/deposits/{quarantine_id}`，提�
 
 凭据域数据密钥轮换后，轮换前签发、仍在 10 分钟有效期内的权利挑战会验证失败（挑战 MAC 使用当前凭据数据钥），持有人重新申请即可。凭据域的 `keys reencrypt --domain credential` 同时重封权利通知 outbox 中仍带密文的行（已发出或结果未知的通知同样重封，不会因此重发），`keys status` 把这些行计入旧钥引用，见[凭据域密钥轮换](keys/README.md)。
 
-寄售专用领取发现义务来源损坏时，把履约行转人工对账、不发送、不自动重试，`last_error_code` 为以下五个隔离码之一：`consignment_source_missing`（合同来源缺失）、`consignment_world_mismatch`（世界不符）、`consignment_amount_mismatch`（金额不符）、`consignment_recipient_mismatch`（收件人不符）、`consignment_source_invalid`（其他来源损坏）。按失败码核对合同与义务后处理。
-
 寄售派发与补寄只用数据库里 active 的持久邮件凭据起写。只配置敏感 TOML `mooglemail_cookie` 的会话没有持久凭据绑定，派发在准备阶段就不起写（日志 `dispatch_credential_unbound`），订单停在“已领取、未起写”，零 POST。开启寄售前须在 Admin“Cookie 池”页录入并启用对应世界的 `mail_cookie` 凭据。
 
 冻结身份带 Credits 的现金轮（isekai 付款载体 1 Credit + COD P+1、卖款 S、退款 P）与原件轮走同一派发路径。发信前三道门都在许可与 POST 之前：同一 MoogleMail 会话取得新鲜现金观察（绑定本次尝试与投递租约）、发信会话的认证 UID 必须等于成交冻结的资金 UID、余额在起写事务的账户锁下由拍卖通用现金门核对。现金缺口与拍卖同口径：账户转为冻结、不发许可、零 POST、不写起写回执，按既有流程补足并解冻后同一命令可重试。Sent 中剩余 Credits 与冻结值一致才算发出，不一致或无法证明按结果未知转人工、绝不重发。同一资金 UID 只要有一笔现金占用处于在途或结果未知，全部现金外发（含拍卖）都会暂停，直到核清。

@@ -10,6 +10,7 @@
 use auction_application::consignment::{
     AttemptReceipt, MarkWriteStarted, StartAttempt, StartReceipt, WriteStartOutcome,
 };
+use auction_application::core::lower_hex;
 use auction_application::settlement::MailRuntimeBinding;
 use auction_domain::CommandId;
 use auction_domain::consignment::dispatch::{
@@ -23,7 +24,6 @@ use uuid::Uuid;
 use super::cash_funding::{self, CashSend, WriteStartInput};
 use super::downstream_round::downstream_ready;
 use super::eligibility::{advance_position_in_transit, obligation_dispatch_active};
-use super::first_dispatch::hex;
 use super::ledger::{
     Arbitration, LedgerCommand, Rejection, Step, TargetKind, arbitrate, insert_rejection,
     insert_success,
@@ -154,7 +154,7 @@ pub(super) async fn start_attempt_in_tx(
     };
     let delivery_id = command.attempt.delivery_id;
     let delivery = load_delivery(connection, delivery_id, false).await?;
-    let identity_hex = hex(&command.frozen.identity_digest());
+    let identity_hex = lower_hex(&command.frozen.identity_digest());
     let Some(delivery) = delivery.filter(|delivery| {
         round.delivery_id == delivery_id
             && round.matches(&command.frozen)

@@ -209,7 +209,7 @@ pub(crate) async fn complete_prefix(
     transaction: &mut Transaction<'_, Postgres>,
     mailbox_key: &str,
     completed_cursor: Option<&str>,
-) -> Result<(), ApplicationError> {
+) -> Result<(), sqlx::Error> {
     // 队列只按最早前缀读取；cursor 来自最后完成项，不能删除未完成后缀。
     sqlx::query(
         "DELETE FROM public.mail_poll_pending_reads
@@ -220,7 +220,6 @@ pub(crate) async fn complete_prefix(
     .bind(mailbox_key)
     .bind(completed_cursor)
     .execute(&mut **transaction)
-    .await
-    .map_err(|error| storage_error_from(error, "完成 MoogleMail 待读前缀失败"))?;
+    .await?;
     Ok(())
 }

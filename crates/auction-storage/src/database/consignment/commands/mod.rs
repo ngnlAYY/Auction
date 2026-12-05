@@ -86,4 +86,4 @@ impl ListingCommandStore for DatabaseStore {
 pub(crate) use equipment_lease::EquipmentLease;
 pub(crate) use receipts_v2::DepositReceipt;
 pub(crate) use session::{LockKeys, with_deposit_transaction};
-pub(crate) use writer_v2::{DepositRejection, DepositWriter};
+pub(crate) use writer_v2::DepositWriter;

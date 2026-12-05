@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use crate::database::consignment::commands::errors::{WriteError, invalid_projection};
 use crate::database::consignment::deposit::primitives::{
-    SeasonWindow, active_hold, active_withdrawal_intent, mail_readiness, season_state,
+    active_hold, active_withdrawal_intent, frozen_season_window, mail_readiness, season_state,
     service_control,
 };
 use crate::database::consignment::eligibility::accounts::lock_seller_eligibility;
@@ -254,7 +254,9 @@ pub(super) async fn load_purchase(
     };
     let control = service_control(connection).await?;
     let world = listing.listing.world;
-    let window = season_window(connection, position.as_ref()).await?;
+    let window =
+        frozen_season_window(connection, position.as_ref().and_then(|row| row.season_window_id))
+            .await?;
     let (active_hold, withdrawal_intent) = match &position {
         Some(position) => (
             active_hold(connection, position.position_id).await?.is_some(),
@@ -368,32 +370,6 @@ fn strict_cash_boundary_required(funding: PurchaseFunding) -> PurchaseFunding {
         }
         other => other,
     }
-}
-
-/// position 冻结的季窗；没有季窗的 isekai 件季态未知（失败关闭）。
-async fn season_window(
-    connection: &mut PgConnection,
-    position: Option<&PositionRow>,
-) -> Result<Option<SeasonWindow>, WriteError> {
-    let Some(window_id) = position.and_then(|position| position.season_window_id) else {
-        return Ok(None);
-    };
-    let row = sqlx::query(
-        "SELECT id, start_utc, end_utc, admission_cutoff_utc
-         FROM public.consignment_season_windows WHERE id = $1",
-    )
-    .bind(window_id)
-    .fetch_optional(connection)
-    .await?;
-    row.map(|row| {
-        Ok(SeasonWindow {
-            id: row.try_get("id")?,
-            start_utc: row.try_get("start_utc")?,
-            end_utc: row.try_get("end_utc")?,
-            admission_cutoff_utc: row.try_get("admission_cutoff_utc")?,
-        })
-    })
-    .transpose()
 }
 
 /// 邮件主题冻结用的装备名；来自登记时的安全快照。

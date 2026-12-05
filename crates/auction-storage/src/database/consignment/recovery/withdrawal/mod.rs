@@ -11,7 +11,7 @@ mod intent_at_take;
 pub(crate) use direct::{DirectWithdrawal, direct_withdrawal, position_in_custody};
 pub(in crate::database::consignment::recovery) use generation::{
     NewWithdrawal, SealedPredecessor, WithdrawalPosition, bind_withdrawal_after_sale,
-    closure_proof_ref, current_generation, lock_withdrawal_position, position_season_window,
-    read_withdrawal_position, unknown_dispatch_open,
+    closure_proof_ref, current_generation, lock_withdrawal_position, read_withdrawal_position,
+    unknown_dispatch_open,
 };
 pub(crate) use intent_at_take::{TakenPosition, fulfill_intent_at_take};

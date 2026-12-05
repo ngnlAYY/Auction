@@ -251,33 +251,8 @@ async fn attempt<T, C>(
         &'tx mut CommandTransaction<'_>,
     ) -> BoxFuture<'tx, Result<T, WriteError>>,
 ) -> Result<T, WriteError> {
-    let mut connection = store.pool().acquire().await?;
-    // 标记必须早于发送第一条取锁 SQL。即使 future 取消、panic 或服务器结果未知，
-    // SQLx 也关闭这条物理连接。会话级 statement_timeout / lock_timeout 也要求
-    // 该连接不回池，此标记不可撤销，正常路径仍显式逐把释放锁。
-    connection.close_on_drop();
-    bounded(STATEMENT_BUDGET, async {
-        sqlx::query("SELECT set_config('statement_timeout', '5s', false), set_config('lock_timeout', '1s', false)")
-            .execute(&mut *connection)
-            .await?;
-        Ok(())
-    })
-    .await?;
-
-    let mut acquired = Vec::with_capacity(ordered.len());
-    let lock_deadline = Instant::now() + LOCK_BUDGET;
-    for &(namespace, key) in ordered {
-        match timeout_at(lock_deadline, take_lock(&mut connection, namespace, key)).await {
-            Ok(Ok(())) => acquired.push((namespace, key)),
-            Ok(Err(error)) => {
-                release_locks(&mut connection, acquired).await;
-                return Err(error.into());
-            }
-            // 尚未确认这一次取锁的结果，由已标记的连接关闭解除全部会话锁。
-            Err(Elapsed { .. }) => return Err(ConsignmentError::Unavailable.into()),
-        }
-    }
-
+    let mut connection = prepare_connection(store).await?;
+    let acquired = acquire_locks(&mut connection, ordered).await?;
     let result = transact(&mut connection, keys, input, operation).await;
     release_locks(&mut connection, acquired).await;
     result

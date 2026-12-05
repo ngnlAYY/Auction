@@ -6,6 +6,7 @@
 //! 首次起写必须经 `mark_write_started`。
 
 use auction_application::consignment::ConsignmentError;
+use auction_application::core::lower_hex;
 use auction_domain::consignment::dispatch::{
     DispatchRoundKey, FrozenDispatchIdentity, dispatch_ref, dispatch_round_id,
 };
@@ -45,11 +46,6 @@ pub(super) fn round_delivery_ids(round_id: Uuid) -> (Uuid, Uuid) {
     )
 }
 
-/// 小写十六进制；投递载荷里的冻结身份摘要用它表达。
-pub(super) fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 /// 轮投递的载荷：只含发送所需的冻结事实；身份摘要让起写前后能核对“同一封”。
 /// 首轮与补寄新轮共用同一形状（补寄另加 `frozen` 段，见 `redispatch`）。
 pub(super) fn send_payload(frozen: &FrozenDispatchIdentity) -> Value {
@@ -62,7 +58,7 @@ pub(super) fn send_payload(frozen: &FrozenDispatchIdentity) -> Value {
         "cod": frozen.cod,
         "equipment_ids": frozen.equipment_ids,
         "round_ref": frozen.round_ref,
-        "identity_digest": hex(&frozen.identity_digest()),
+        "identity_digest": lower_hex(&frozen.identity_digest()),
     })
 }
 
@@ -79,7 +75,7 @@ pub(super) fn payload_equipment_ids(payload: &Value) -> Option<Vec<String>> {
 /// 载荷冻结的身份摘要是否就是该冻结身份的摘要。
 pub(super) fn payload_matches(payload: &Value, frozen: &FrozenDispatchIdentity) -> bool {
     payload.get("identity_digest").and_then(Value::as_str)
-        == Some(hex(&frozen.identity_digest()).as_str())
+        == Some(lower_hex(&frozen.identity_digest()).as_str())
 }
 
 /// 在购买事务内建立首轮。调用方须已在同一事务写入合同义务图（`write_graph_in_conn`）。
@@ -170,6 +166,47 @@ pub(super) async fn insert_first_round(
     // 投递与履约行的衔接（既有 prepare 对同 ID、同摘要、同载荷的投递按 ON CONFLICT 采纳）归 executor 集成。
     insert_round(tx, &key, round_id, delivery_id, frozen, Authorization::first()).await?;
 
+    append_prepare_audit(tx, delivery_id).await?;
+    Ok(FirstRound { round_id, delivery_id, obligation_id: key.obligation_id })
+}
+
+/// 补寄新轮与下游首轮的 `prepared` 投递（收件人即冻结权利人）与准备审计；载荷另带授权时原样
+/// 给出的冻结段：轮行建立前，投递载荷是新轮冻结身份的唯一持久来源。
+pub(super) async fn insert_prepared(
+    tx: &mut TrackedTransaction<'_, Postgres>,
+    obligation_id: Uuid,
+    recipient: &str,
+    frozen: &FrozenDispatchIdentity,
+    (delivery_id, command_id): (Uuid, Uuid),
+) -> Result<(), WriteError> {
+    let mut payload = send_payload(frozen);
+    payload["frozen"] = json!({
+        "rights_holder_identity": frozen.rights_holder_identity,
+        "bot_uid": frozen.bot_uid,
+        "body_digest": lower_hex(&frozen.body_digest),
+        "d0": frozen.d0,
+    });
+    sqlx::query(
+        "INSERT INTO public.deliveries
+            (id, command_id, request_digest, origin_kind, origin_id, recipient, payload, status)
+         VALUES ($1, $2, $3, 'settlement', $4, $5, $6, 'prepared')",
+    )
+    .bind(delivery_id)
+    .bind(command_id)
+    .bind(frozen.identity_digest().as_slice())
+    .bind(obligation_id.to_string())
+    .bind(recipient)
+    .bind(&payload)
+    .execute(&mut **tx)
+    .await?;
+    append_prepare_audit(tx, delivery_id).await
+}
+
+/// 投递进入 `prepared` 的系统审计。
+async fn append_prepare_audit(
+    tx: &mut TrackedTransaction<'_, Postgres>,
+    delivery_id: Uuid,
+) -> Result<(), WriteError> {
     let occurred_at = database_now(tx).await?;
     append_delivery_audit(
         tx,
@@ -185,7 +222,7 @@ pub(super) async fn insert_first_round(
         },
     )
     .await?;
-    Ok(FirstRound { round_id, delivery_id, obligation_id: key.obligation_id })
+    Ok(())
 }
 
 fn invalid_request(error: auction_domain::consignment::dispatch::DispatchRuleError) -> WriteError {

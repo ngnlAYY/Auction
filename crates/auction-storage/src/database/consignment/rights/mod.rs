@@ -45,6 +45,7 @@ use auction_application::consignment::{
     RightChallengeCrypto, RightCryptoError, RightReceipt, RightVerified, RightsFuture, RightsStore,
     RightsStoreError, VerifyRightCommand,
 };
+use auction_application::core::lower_hex;
 use auction_domain::CommandId;
 use auction_domain::consignment::rights::{RightView, SessionDigest};
 use auction_time::Timestamp;
@@ -250,11 +251,7 @@ impl PgRightsStore {
 
 /// 锁键文本：命名空间、种类与 32 字节以内的原始标识的小写十六进制。
 pub(super) fn lock_key(kind: &str, material: &[u8]) -> String {
-    let mut key = format!("{LOCK_NAMESPACE}:{kind}:");
-    for byte in material {
-        key.push_str(&format!("{byte:02x}"));
-    }
-    key
+    format!("{LOCK_NAMESPACE}:{kind}:{}", lower_hex(material))
 }
 
 /// 全熵随机字节：由 v4 UUID 的 CSPRNG 取得，丢弃每个 UUID 里被版本与变体占用的两个字节。

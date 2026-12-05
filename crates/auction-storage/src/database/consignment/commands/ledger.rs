@@ -4,9 +4,10 @@ use auction_application::consignment::{
     ConsignmentError, DepositActor, DepositOperation, ListingCredentialError, ListingOperation,
     RegistrationRequestMac, WrappedRegistrationReplayKey,
 };
-use auction_application::core::RequestHash;
+use auction_application::core::{RequestHash, lower_hex};
 use auction_domain::consignment::OriginalMailKey;
 use serde_json::Value;
+use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
@@ -329,6 +330,44 @@ impl<'conn> CommandTransaction<'conn> {
     }
 }
 
+/// v2 账本按命令 ID 读出身份、目标与回执；仲裁与事务外重放共用。
+pub(crate) const DEPOSIT_COMMAND_SELECT: &str =
+    "SELECT schema_version, actor_kind, actor_ref, operation, request_target,
+            request_digest, target_kind, target_id, target_bot_uid, target_world_id,
+            target_external_mid, target_season_id, target_calendar_version,
+            result_status, result_code, result_body
+     FROM public.consignment_commands WHERE command_id = $1";
+
+/// 已存账本行的目标列是否与本次目标逐项一致。
+pub(crate) fn same_target(target: &DepositTarget, row: &PgRow) -> Result<bool, WriteError> {
+    Ok(match target {
+        DepositTarget::Listing(id)
+        | DepositTarget::Reservation(id)
+        | DepositTarget::Quarantine(id)
+        | DepositTarget::FinalDecision(id)
+        | DepositTarget::OriginalAttempt(id)
+        | DepositTarget::Position(id) => {
+            row.try_get::<Option<&str>, _>("target_kind")? == Some(target.kind())
+                && row.try_get::<Option<Uuid>, _>("target_id")? == Some(*id)
+        }
+        DepositTarget::MailKey(key) => {
+            row.try_get::<Option<&str>, _>("target_kind")? == Some("mail_key")
+                && row.try_get::<Option<&str>, _>("target_bot_uid")?
+                    == Some(key.authenticated_bot_uid())
+                && row.try_get::<Option<&str>, _>("target_world_id")?
+                    == Some(auction_domain::consignment::settlement_world_code(key.world()))
+                && row.try_get::<Option<&str>, _>("target_external_mid")?
+                    == Some(key.external_mid())
+        }
+        DepositTarget::Season { season_id, calendar_version } => {
+            row.try_get::<Option<&str>, _>("target_kind")? == Some("season")
+                && row.try_get::<Option<&str>, _>("target_season_id")? == Some(season_id)
+                && row.try_get::<Option<&[u8]>, _>("target_calendar_version")?
+                    == Some(calendar_version.as_slice())
+        }
+    })
+}
+
 /// v2 账本仲裁结果：已有回执原样重放，或授予仅限本事务的首次写入能力。
 pub(crate) enum DepositArbitration<'w, 'tx, 'conn> {
     /// 同命令 ID、同请求的首次回执。
@@ -350,16 +389,10 @@ impl<'tx, 'conn> DepositTransaction<'tx, 'conn> {
         if !target.valid_for(operation) {
             return Err(WriteError::invariant("consignment_deposit_command_target"));
         }
-        let row = sqlx::query(
-            "SELECT schema_version, actor_kind, actor_ref, operation, request_target,
-                    request_digest, target_kind, target_id, target_bot_uid, target_world_id,
-                    target_external_mid, target_season_id, target_calendar_version,
-                    result_status, result_code, result_body
-             FROM public.consignment_commands WHERE command_id = $1",
-        )
-        .bind(self.command_id)
-        .fetch_optional(self.connection())
-        .await?;
+        let row = sqlx::query(DEPOSIT_COMMAND_SELECT)
+            .bind(self.command_id)
+            .fetch_optional(self.connection())
+            .await?;
         let Some(row) = row else {
             return Ok(DepositArbitration::First(DepositWriter {
                 tx: self,
@@ -374,32 +407,7 @@ impl<'tx, 'conn> DepositTransaction<'tx, 'conn> {
         };
         let schema_version: i16 = row.try_get("schema_version")?;
         let digest: &[u8] = row.try_get("request_digest")?;
-        let same_target = match &target {
-            DepositTarget::Listing(id)
-            | DepositTarget::Reservation(id)
-            | DepositTarget::Quarantine(id)
-            | DepositTarget::FinalDecision(id)
-            | DepositTarget::OriginalAttempt(id)
-            | DepositTarget::Position(id) => {
-                row.try_get::<Option<&str>, _>("target_kind")? == Some(target.kind())
-                    && row.try_get::<Option<Uuid>, _>("target_id")? == Some(*id)
-            }
-            DepositTarget::MailKey(key) => {
-                row.try_get::<Option<&str>, _>("target_kind")? == Some("mail_key")
-                    && row.try_get::<Option<&str>, _>("target_bot_uid")?
-                        == Some(key.authenticated_bot_uid())
-                    && row.try_get::<Option<&str>, _>("target_world_id")?
-                        == Some(auction_domain::consignment::settlement_world_code(key.world()))
-                    && row.try_get::<Option<&str>, _>("target_external_mid")?
-                        == Some(key.external_mid())
-            }
-            DepositTarget::Season { season_id, calendar_version } => {
-                row.try_get::<Option<&str>, _>("target_kind")? == Some("season")
-                    && row.try_get::<Option<&str>, _>("target_season_id")? == Some(season_id)
-                    && row.try_get::<Option<&[u8]>, _>("target_calendar_version")?
-                        == Some(calendar_version.as_slice())
-            }
-        };
+        let same_target = same_target(&target, &row)?;
         let digest_matches =
             digest.len() == 32 && bool::from(digest.ct_eq(request_hash.as_bytes().as_slice()));
         if schema_version != 2
@@ -428,15 +436,6 @@ pub(crate) fn actor_reference(actor: &DepositActor) -> String {
         DepositActor::Browser { binding_digest } => lower_hex(binding_digest),
         DepositActor::RightHolder { right_id } => right_id.to_string(),
     }
-}
-
-/// 32 字节摘要的小写十六进制，与应用层规范编码的浏览器引用一致。
-fn lower_hex(bytes: &[u8; 32]) -> String {
-    let mut text = String::with_capacity(64);
-    for byte in bytes {
-        text.push_str(&format!("{byte:02x}"));
-    }
-    text
 }
 
 impl DepositTarget {

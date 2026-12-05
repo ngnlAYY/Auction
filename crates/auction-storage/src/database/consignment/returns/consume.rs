@@ -30,6 +30,7 @@ use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::session::DepositTransaction;
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
 use crate::database::consignment::deposit::primitives::database_now;
+use crate::database::consignment::dispatch::claim_proof::signed;
 use crate::database::consignment::reads::orders::record_order_stage_change_in_tx;
 use crate::database::mail::originals::identity::MailKeyColumns;
 use crate::database::mail::originals::invariant_decoding;
@@ -42,16 +43,8 @@ use crate::database::settlement::funding::lock_funding_worlds;
 /// 已签收的验证器版本。当前全部未签收：生产路径的消费恒被拒，签收是单独提交。
 const SIGNED_OFF_VALIDATORS: &[&str] = &[];
 
-/// 仅 `test-db` 构建认的已签收验证器版本，供测试夹具走通消费正例；生产构建不含它。
-#[cfg(feature = "test-db")]
-const TEST_SIGNED_OFF_VALIDATOR: &str = "test-signed-off-validator-v1";
-
 fn validator_status(version: &str) -> ProofValidatorStatus {
-    #[cfg(feature = "test-db")]
-    if version == TEST_SIGNED_OFF_VALIDATOR {
-        return ProofValidatorStatus::SignedOff;
-    }
-    if SIGNED_OFF_VALIDATORS.contains(&version) {
+    if signed(SIGNED_OFF_VALIDATORS, version) {
         ProofValidatorStatus::SignedOff
     } else {
         ProofValidatorStatus::Unsigned
@@ -63,17 +56,7 @@ pub(super) async fn consume_return(
     store: &DatabaseStore,
     command: ConsumeReturn,
 ) -> Result<ConsumeReceipt, ConsignmentError> {
-    let mut pre =
-        store.pool().acquire().await.map_err(|error| WriteError::from(error).into_application())?;
-    let pre_read = pre_read_by_intake(&mut pre, command.intake_id)
-        .await
-        .map_err(WriteError::into_application)?;
-    drop(pre);
-    let Some((key, plan)) = pre_read else {
-        return Err(ConsignmentError::Deposit(
-            auction_application::consignment::DepositBusinessRejection::SourceMismatch,
-        ));
-    };
+    let (key, plan) = pre_read_by_intake(store, command.intake_id).await?;
     let (sellers, equipment) = (plan.sellers(), plan.equipment());
     let keys = LockKeys {
         command_id: command.command_id.as_uuid(),
