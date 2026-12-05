@@ -181,6 +181,8 @@ async fn run_transaction(
                 // 准备产出的冻结身份与 claim 不符是适配器不变量损坏，不是业务门；事务尚未开始。
                 return Err(FenceStop::Faulted(SafeErrorKind::DEPENDENCY_MISMATCH));
             }
+            // 冲突后立即重试、不走 serializable_retry_backoff：提交预算是原单调截止与证据寿命的交集
+            // （无证据时调用方同样以截止包住整次围栏），退避只会消耗这份预算。
             for attempt in 0..3 {
                 if deadline.is_some_and(|limit| Instant::now() >= limit) {
                     // 尚未开始事务即耗尽提交预算；重试不能重建证据寿命。
