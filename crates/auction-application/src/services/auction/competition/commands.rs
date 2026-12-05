@@ -32,7 +32,7 @@ pub struct PlaceBidCommand {
 
 impl PlaceBidCommand {
     /// 按已发布的摘要格式计算幂等摘要：Go `encoding/json` 编码的 `{LotID,BidderID,Amount}`
-    /// 字段顺序，摘要已写入命令账本，字节兼容、不可修改；由 `tests/identity_vectors.rs` 的
+    /// 字段顺序，摘要已写入命令账本，字节兼容、不可修改；由 `tests/application/identity_vectors.rs` 的
     /// `competition_request_hashes_match_frozen_vectors` 固定（下两个命令同）。
     pub fn legacy_request_hash(
         lot_id: LotId,

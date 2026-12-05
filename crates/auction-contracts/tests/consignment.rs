@@ -109,6 +109,15 @@ fn public_read_fixtures_round_trip() {
         "owned-listing-owner-mismatch",
         public_fixture!("owned-listing-owner-mismatch"),
     );
+    // v1 本人列表与详情的过滤后样本仍由 web/contracts 的兼容测试使用，这里把它们与服务端 DTO 绑定。
+    round_trip::<ApiResponse<ListingPage<OwnedListing>>>(
+        "v1-owned-listings-filtered",
+        public_fixture!("v1-owned-listings-filtered"),
+    );
+    round_trip::<ApiResponse<OwnedListing>>(
+        "v1-owned-detail-closed",
+        public_fixture!("v1-owned-detail-closed"),
+    );
 }
 
 #[test]

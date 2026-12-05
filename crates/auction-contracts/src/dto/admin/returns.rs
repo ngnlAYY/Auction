@@ -10,7 +10,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::super::response::deserialize_required_option;
-use super::pagination::AdminPaginationResponse;
+use super::pagination::AdminStrictPaginationResponse;
 
 /// 案件状态闭集（`settlement_return_cases.status`）。
 pub const ADMIN_SETTLEMENT_RETURN_STATUSES: [&str; 10] = [
@@ -264,7 +264,7 @@ pub struct AdminSettlementReturnSummaryResponse {
 #[serde(deny_unknown_fields)]
 pub struct AdminSettlementReturnListResponse {
     pub returns: Vec<AdminSettlementReturnSummaryResponse>,
-    pub pagination: AdminPaginationResponse,
+    pub pagination: AdminStrictPaginationResponse,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Serialize)]
