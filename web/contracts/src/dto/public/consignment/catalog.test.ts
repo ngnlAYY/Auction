@@ -2,14 +2,8 @@
 
 import { expect, expectTypeOf, test } from "bun:test";
 
-import { decode } from "../../../wire";
-import {
-  type ListingDetail,
-  ListingDetailSchema,
-  type ListingSummary,
-  ListingSummaryPageSchema,
-  ListingSummarySchema,
-} from ".";
+import { decode, strictStruct } from "../../../wire";
+import { type ListingSummary, ListingSummarySchema } from ".";
 import {
   EquipmentLevelSchema,
   type EquipmentStat,
@@ -18,10 +12,17 @@ import {
   EquipmentStatSchema,
   type EquipmentView,
   EquipmentViewSchema,
+  listingPageSchema,
 } from "./catalog";
 import { readResponse } from "./consignment-fixture";
 
 const DETAIL = "public/consignment-listing-detail.json";
+// 公开详情夹具由摘要与装备快照两层组成，分别按在用的 schema 解码。
+const ListingDetailSchema = strictStruct({
+  summary: ListingSummarySchema,
+  equipment: EquipmentViewSchema,
+});
+const ListingSummaryPageSchema = listingPageSchema(ListingSummarySchema);
 
 async function readDetail() {
   return (await readResponse(DETAIL, ListingDetailSchema)).data;
@@ -166,7 +167,6 @@ test("装备等级按形态封闭，属性验类型及字节和数值边界", as
 });
 
 test("公开 DTO 类型精确限定公开字段", () => {
-  expectTypeOf<keyof ListingDetail>().toEqualTypeOf<"summary" | "equipment">();
   expectTypeOf<keyof ListingSummary>().toEqualTypeOf<
     | "listing_id"
     | "version"
@@ -207,48 +207,4 @@ test("装备属性及属性分组拒绝额外凭据字段", async () => {
   expect(decode(EquipmentStatGroupSchema, { ...group, equipment_url: "fixture-only" }).ok).toBe(
     false,
   );
-});
-
-test("公开详情的装备名称、分类和等级须与摘要一致", async () => {
-  const detail = await readDetail();
-  const summary = { ...detail.summary, level: { kind: "unassigned" } };
-  expect(decode(ListingDetailSchema, { ...detail, summary }).ok).toBe(false);
-  for (const [field, value] of [
-    ["name", "Fixture other name"],
-    ["category", "Fixture other category"],
-    ["level", { kind: "assigned", value: 43 }],
-    ["level", { kind: "unassigned" }],
-  ] as const) {
-    expect(
-      decode(ListingDetailSchema, { ...detail, equipment: { ...detail.equipment, [field]: value } })
-        .ok,
-      field,
-    ).toBe(false);
-  }
-});
-
-test("公开详情拒绝含秘密或额外字段的各层对象，也拒绝不可交易快照", async () => {
-  const detail = await readDetail();
-  const { summary, equipment } = detail;
-  for (const key of [
-    "equipment_url",
-    "game_equipment_url",
-    "key",
-    "seller_user_id",
-    "owner",
-    "__proto__",
-  ]) {
-    const extra = { [key]: "fixture-only" };
-    expect(decode(ListingDetailSchema, { ...detail, ...extra }).ok).toBe(false);
-    expect(decode(ListingDetailSchema, { equipment, summary: { ...summary, ...extra } }).ok).toBe(
-      false,
-    );
-    expect(decode(ListingDetailSchema, { summary, equipment: { ...equipment, ...extra } }).ok).toBe(
-      false,
-    );
-  }
-  expect(
-    decode(ListingDetailSchema, { summary, equipment: { ...equipment, tradeable: false } }).ok,
-  ).toBe(false);
-  expect(decode(ListingDetailSchema, { summary }).ok).toBe(false);
 });

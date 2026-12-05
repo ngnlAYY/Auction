@@ -1,7 +1,7 @@
 // 本人列表的有效态、分页与换号后的快照隔离。
 
 import { expect, test } from "bun:test";
-import type { ListingView } from "@auction/contracts/dto/public/consignment";
+import type { ListingViewV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
 
 import { buyerOrder } from "./order-fixture.test";
 import {
@@ -32,7 +32,7 @@ const STATES = [
   ["awaiting_deposit", "Awaiting equipment delivery"],
   ["closed", "Closed"],
   ["expired", "Expired"],
-] as const satisfies readonly (readonly [ListingView["kind"], string])[];
+] as const satisfies readonly (readonly [ListingViewV2["kind"], string])[];
 
 test("关闭后本人历史仍显示七种视图、各自的标题、安全名称或编号", async () => {
   const entries = STATES.map(([view], index) =>

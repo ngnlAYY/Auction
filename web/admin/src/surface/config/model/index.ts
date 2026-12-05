@@ -55,7 +55,6 @@ export {
   runtimeConfigFormSetBoolean,
   runtimeConfigFormSetInput,
   runtimeConfigFormSourceBoolean,
-  runtimeConfigFormSourceInput,
 } from "./inputs";
 export {
   MAX_DASHBOARD_MAILBOXES,

@@ -217,7 +217,7 @@ export function Blacklist(): JSX.Element {
 | `BTreeMap<String, T>`、`HashMap<String, T>` | `stringMap(T)` | `Readonly<Record<string, T>>` |
 | `serde_json::Value` | `jsonValue` | `unknown` |
 
-整数默认必须在 JavaScript 安全整数范围内。唯一例外是只用于展示的非负 `i64` 纳秒时长，目前用于 Public 补偿逐件明细、补偿流水 DTO 与 Admin 结算报告的 `leader_held_nanos`。`displayDurationNanos` 接受有限的非负整数 `number`，上界为 `2^63`（`i64::MAX` 解析后会舍入到该值）。展示精度差异见下方差异表。金额、计数、版本、身份、分页、排序和其他判定继续使用各自的原语。
+整数默认必须在 JavaScript 安全整数范围内。唯一例外是只用于展示的非负 `i64` 纳秒时长，目前用于 Public 补偿逐件明细与 Admin 结算报告的 `leader_held_nanos`。`displayDurationNanos` 接受有限的非负整数 `number`，上界为 `2^63`（`i64::MAX` 解析后会舍入到该值）。展示精度差异见下方差异表。金额、计数、版本、身份、分页、排序和其他判定继续使用各自的原语。
 
 映射字段不用 `v.record`：它会接受数组，并丢弃 `__proto__`、`constructor` 等键名。
 

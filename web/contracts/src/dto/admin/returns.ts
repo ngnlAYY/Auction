@@ -75,24 +75,8 @@ export const ADMIN_SETTLEMENT_RETURN_ACTIONS = [
   "retry_take",
 ] as const;
 
-/** `POST …/handle` 接受的动作：除重新核验外的全部动作；重新核验只走 `POST …/recheck`。 */
-export const ADMIN_SETTLEMENT_RETURN_HANDLE_ACTIONS = [
-  "reclaim_and_resend",
-  "reclaim_and_hold",
-  "resend_from_custody",
-  "close_inbox",
-  "acknowledge",
-  "retry_take",
-] as const;
-
 export const AdminSettlementReturnActionSchema = v.picklist(ADMIN_SETTLEMENT_RETURN_ACTIONS);
 export type AdminSettlementReturnAction = v.InferOutput<typeof AdminSettlementReturnActionSchema>;
-export const AdminSettlementReturnHandleActionSchema = v.picklist(
-  ADMIN_SETTLEMENT_RETURN_HANDLE_ACTIONS,
-);
-export type AdminSettlementReturnHandleAction = v.InferOutput<
-  typeof AdminSettlementReturnHandleActionSchema
->;
 
 /** 动作被拒绝的类型化原因闭集。 */
 export const ADMIN_SETTLEMENT_RETURN_BLOCKERS = [
@@ -333,25 +317,6 @@ export const AdminSettlementReturnDetailResponseSchema = strictStruct({
 
 export type AdminSettlementReturnDetailResponse = v.InferOutput<
   typeof AdminSettlementReturnDetailResponseSchema
->;
-
-/** `POST …/{return_id}/handle` 请求；recheck 只接受专用端点。 */
-export const AdminSettlementReturnHandleRequestSchema = strictStruct({
-  command_id: uuid,
-  expected_version: v.pipe(integer, v.minValue(1)),
-  action: v.picklist(ADMIN_SETTLEMENT_RETURN_HANDLE_ACTIONS),
-});
-export type AdminSettlementReturnHandleRequest = v.InferOutput<
-  typeof AdminSettlementReturnHandleRequestSchema
->;
-
-/** `POST …/{return_id}/recheck` 请求。 */
-export const AdminSettlementReturnRecheckRequestSchema = strictStruct({
-  command_id: uuid,
-  expected_version: v.pipe(integer, v.minValue(1)),
-});
-export type AdminSettlementReturnRecheckRequest = v.InferOutput<
-  typeof AdminSettlementReturnRecheckRequestSchema
 >;
 
 /** 命令结果；同一 `command_id` 原样重试返回首次提交时的结果。 */

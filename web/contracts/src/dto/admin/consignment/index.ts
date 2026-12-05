@@ -1,19 +1,15 @@
-// Admin 寄售列表、详情、拍卖碰撞与下架请求的线协议。
+// Admin 寄售的拍卖碰撞记录、运营说明筛查与下架请求的线协议；列表与详情见 `listing-v2.ts`。
 
 import * as v from "valibot";
 
-import { requiredNullable, strictStruct } from "../../../wire";
-import { listingPageSchema } from "../../public/consignment/catalog";
-import { OwnedListingSchema } from "../../public/consignment/owned";
+import { strictStruct } from "../../../wire";
 import {
   ConsignmentTimestampSchema,
   ConsignmentUuidSchema,
   consignmentTextSchema,
   ListingVersionSchema,
 } from "../../public/consignment/scalar";
-import { ActiveListingStateSchema } from "../../public/consignment/states";
 
-const MAX_AUCTION_CONFLICTS = 50;
 // 与 Rust `eq_ignore_ascii_case`、`is_ascii_alphanumeric` 同一口径：只折叠 ASCII 大小写。
 // `i` 标志的非 ASCII 折叠随 `u` 标志变化（`/s/iu` 认 ſ，`/s/i` 不认），显式 ASCII 类
 // 让筛查规则不依赖引擎的折叠细节。带 3 字节前缀的 46 字节凭据形态也在这里补齐。
@@ -41,27 +37,6 @@ export const DELIST_REASON = v.pipe(
   ),
 );
 
-/** 运营可见的挂单投影，不可借运营会话执行卖家操作。 */
-export const AdminListingSchema = v.pipe(
-  strictStruct({
-    listing: OwnedListingSchema,
-    // 免登录非寄售挂单没有站内账户。
-    seller_user_id: requiredNullable(ConsignmentUuidSchema),
-    seller_name: v.string(),
-    admin_delist_reason: requiredNullable(DELIST_REASON),
-    can_delist: v.boolean(),
-  }),
-  v.check(
-    ({ listing, can_delist }) =>
-      listing.allowed_actions.length === 0 &&
-      (!can_delist || v.is(ActiveListingStateSchema, listing.effective_state)),
-  ),
-);
-/** 运营列表和详情共用的单条记录。 */
-export type AdminListing = v.InferOutput<typeof AdminListingSchema>;
-
-/** 运营查询分页响应。 */
-export const AdminListingPageSchema = listingPageSchema(AdminListingSchema);
 /** 挂单与已提交拍卖 lot 的碰撞记录。 */
 export const ListingAuctionConflictSchema = strictStruct({
   lot_id: ConsignmentUuidSchema,
@@ -69,21 +44,6 @@ export const ListingAuctionConflictSchema = strictStruct({
 });
 /** 可供运营追溯的拍卖碰撞。 */
 export type ListingAuctionConflict = v.InferOutput<typeof ListingAuctionConflictSchema>;
-
-/** 详情接受至多 50 条最近碰撞。服务端保证 `detected_at DESC, lot_id DESC`，解码器不重排也不校验顺序。 */
-export const AdminListingDetailSchema = v.pipe(
-  strictStruct({
-    record: AdminListingSchema,
-    conflicts: v.pipe(v.array(ListingAuctionConflictSchema), v.maxLength(MAX_AUCTION_CONFLICTS)),
-    conflicts_truncated: v.boolean(),
-  }),
-  v.check(
-    ({ conflicts, conflicts_truncated }) =>
-      !conflicts_truncated || conflicts.length === MAX_AUCTION_CONFLICTS,
-  ),
-);
-/** Admin 挂单详情及安全碰撞投影。 */
-export type AdminListingDetail = v.InferOutput<typeof AdminListingDetailSchema>;
 
 /**
  * 不变量 1、6、7：下架绑定稳定命令、预期版本与私有说明。

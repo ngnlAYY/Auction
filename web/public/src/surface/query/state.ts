@@ -93,12 +93,6 @@ export function usePublicQueryState(): PublicQueryState {
   return result;
 }
 
-/** 把完整查询状态按既有序列化规则写回地址栏（只替换本 crate 管理的键）。
- * 返回是否真正写入；路由只发布成功写入的地址。 */
-export function writePublicQuery(query: PublicQueryWrite, mode: QueryWriteMode): boolean {
-  return persistQuery(query, mode, false) !== null;
-}
-
 /** 原地替换整份查询，供首页重置等同时清除非受管字段的导航使用。 */
 export function setPublicQuery(query: PublicQueryWrite, replace: boolean): boolean {
   return persistQuery(query, replace ? "replace" : "push", true) !== null;

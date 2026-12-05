@@ -10,10 +10,6 @@ export function runtimeConfigFormInput(form: RuntimeConfigForm, path: string): s
   return recordValue(form.inputEdits, path) ?? recordValue(form.inputs, path) ?? "";
 }
 
-export function runtimeConfigFormSourceInput(form: RuntimeConfigForm, path: string): string | null {
-  return recordValue(form.inputs, path);
-}
-
 export function runtimeConfigFormSetInput(
   form: RuntimeConfigForm,
   path: string,

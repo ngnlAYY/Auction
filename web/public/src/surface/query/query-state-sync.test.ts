@@ -9,12 +9,7 @@ import { auctionParameter } from "./auction";
 import { type PublicBoardQuery, publicBoardQueryDefault } from "./board";
 import { initialPublicLocation, readPublicQuery } from "./location";
 import { expectCurrentAddress, mountQueryStates } from "./query-state-fixture.test";
-import {
-  commitAuctionSelection,
-  setPublicQuery,
-  updatePublicQueryState,
-  writePublicQuery,
-} from "./state";
+import { commitAuctionSelection, setPublicQuery, updatePublicQueryState } from "./state";
 
 test("writing_from_one_query_state_refreshes_the_others：一个实例写回后其他实例读到新值", () => {
   const mounted = mountQueryStates();
@@ -173,7 +168,7 @@ test("从非法查询构造完整状态时，新的合法 ID 不会继承旧非�
   }
 });
 
-test.each(["set", "replace", "push", "writePublicQuery", "setPublicQuery"] as const)(
+test.each(["set", "replace", "push", "setPublicQuery"] as const)(
   "完整查询 %s 显式清除场次后，地址栏读回未指定场次",
   (entry) => {
     const mounted = mountQueryStates("/?auction=truncated&ref=x");
@@ -188,9 +183,6 @@ test.each(["set", "replace", "push", "writePublicQuery", "setPublicQuery"] as co
           break;
         case "push":
           mounted.first.push(cleared);
-          break;
-        case "writePublicQuery":
-          expect(writePublicQuery(cleared, "replace")).toBe(true);
           break;
         case "setPublicQuery":
           expect(setPublicQuery(cleared, true)).toBe(true);

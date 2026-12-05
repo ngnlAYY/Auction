@@ -4,9 +4,7 @@ import { expect, test } from "bun:test";
 import {
   AdminSettlementReturnCommandResponseSchema,
   AdminSettlementReturnDetailResponseSchema,
-  AdminSettlementReturnHandleRequestSchema,
   AdminSettlementReturnListResponseSchema,
-  AdminSettlementReturnRecheckRequestSchema,
   type AdminSettlementReturnSummaryResponse,
   AdminSettlementReturnSummaryResponseSchema,
 } from "@auction/contracts/dto/admin/returns";
@@ -41,42 +39,6 @@ const DEFAULT_FILTERS = {
 };
 const CLOSED_AT = "2026-11-16T02:00:00Z";
 
-test("handle_and_recheck_requests_have_separate_closed_shapes", () => {
-  const base = { command_id: CASE, expected_version: 2 };
-  expect(
-    decode(AdminSettlementReturnHandleRequestSchema, { ...base, action: "close_inbox" }).ok,
-  ).toBe(true);
-  expect(decode(AdminSettlementReturnHandleRequestSchema, { ...base, action: "recheck" }).ok).toBe(
-    false,
-  );
-  expect(decode(AdminSettlementReturnRecheckRequestSchema, base).ok).toBe(true);
-  expect(decode(AdminSettlementReturnRecheckRequestSchema, { ...base, action: "recheck" }).ok).toBe(
-    false,
-  );
-});
-
-test("return_command_requests_require_uuid_and_positive_safe_version", () => {
-  expect(
-    decode(AdminSettlementReturnHandleRequestSchema, {
-      command_id: "bad",
-      expected_version: 1,
-      action: "acknowledge",
-    }).ok,
-  ).toBe(false);
-  expect(
-    decode(AdminSettlementReturnHandleRequestSchema, {
-      command_id: CASE,
-      expected_version: 0,
-      action: "acknowledge",
-    }).ok,
-  ).toBe(false);
-  expect(
-    decode(AdminSettlementReturnRecheckRequestSchema, {
-      command_id: CASE,
-      expected_version: Number.MAX_SAFE_INTEGER + 1,
-    }).ok,
-  ).toBe(false);
-});
 const LIST_PATH = "/api/v1/admin/settlement-returns";
 
 test("list_url_accepts_only_contract_filters", async () => {

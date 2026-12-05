@@ -21,9 +21,6 @@ const AdminTracingDataSchema = strictStruct({
   last_error_code: v.string(),
 });
 
-/** 进程 tracing 安全摘要。 */
-export type AdminTracingData = v.InferOutput<typeof AdminTracingDataSchema>;
-
 /** 单个进程的健康安全投影。 */
 const AdminProcessDataSchema = strictStruct({
   service_name: v.string(),
@@ -62,18 +59,12 @@ const AdminRealtimeLagSchema = strictStruct({
   last_advanced_at: requiredNullable(v.string()),
 });
 
-/** Realtime dashboard 的 lag 条目。 */
-export type AdminRealtimeLag = v.InferOutput<typeof AdminRealtimeLagSchema>;
-
 /** Realtime 未解决失败的安全摘要。 */
 const AdminRealtimeFailureSchema = strictStruct({
   count: integer,
   oldest_at: requiredNullable(v.string()),
   latest_code: v.string(),
 });
-
-/** Realtime 未解决失败的安全摘要。 */
-export type AdminRealtimeFailure = v.InferOutput<typeof AdminRealtimeFailureSchema>;
 
 /** Realtime dashboard section 的数据。 */
 export const AdminRealtimeDataSchema = strictStruct({
@@ -140,17 +131,11 @@ const AdminExternalPollerSchema = strictStruct({
   next_poll_at: v.string(),
 });
 
-/** 外部账号分区中由既有 owner 投影的子列表状态；`unavailable` 不表示空列表。 */
-export type AdminExternalPoller = v.InferOutput<typeof AdminExternalPollerSchema>;
-
 /** 外部邮箱轮询列表。 */
 const AdminExternalPollerListSchema = strictStruct({
   status: v.string(),
   items: v.pipe(v.array(AdminExternalPollerSchema), v.readonly()),
 });
-
-/** 外部邮箱轮询列表。 */
-export type AdminExternalPollerList = v.InferOutput<typeof AdminExternalPollerListSchema>;
 
 /** 外部账号分区的邮件运行时摘要。 */
 const AdminExternalMailDataSchema = strictStruct({
@@ -165,9 +150,6 @@ const AdminExternalMailDataSchema = strictStruct({
   pollers: AdminExternalPollerListSchema,
 });
 
-/** 外部账号分区的邮件运行时摘要。 */
-export type AdminExternalMailData = v.InferOutput<typeof AdminExternalMailDataSchema>;
-
 /** 外部账号分区的论坛同步摘要。 */
 const AdminExternalForumDataSchema = strictStruct({
   last_request_at: requiredNullable(v.string()),
@@ -175,9 +157,6 @@ const AdminExternalForumDataSchema = strictStruct({
   last_failure_at: requiredNullable(v.string()),
   write_unknown_count: integer,
 });
-
-/** 外部账号分区的论坛同步摘要。 */
-export type AdminExternalForumData = v.InferOutput<typeof AdminExternalForumDataSchema>;
 
 /** 外部账号分区的维护状态。 */
 const AdminExternalMaintenanceDataSchema = strictStruct({
@@ -189,9 +168,6 @@ const AdminExternalMaintenanceDataSchema = strictStruct({
   running_age_seconds: requiredNullable(integer),
 });
 
-/** 外部账号分区的维护状态。 */
-export type AdminExternalMaintenanceData = v.InferOutput<typeof AdminExternalMaintenanceDataSchema>;
-
 /** 外部账号分区的一条凭据计数。 */
 const AdminExternalCredentialSchema = strictStruct({
   world: v.string(),
@@ -200,17 +176,11 @@ const AdminExternalCredentialSchema = strictStruct({
   invalid: integer,
 });
 
-/** 外部账号分区的一条凭据计数。 */
-export type AdminExternalCredential = v.InferOutput<typeof AdminExternalCredentialSchema>;
-
 /** 外部账号分区的凭据列表。 */
 const AdminExternalCredentialListSchema = strictStruct({
   status: v.string(),
   items: v.pipe(v.array(AdminExternalCredentialSchema), v.readonly()),
 });
-
-/** 外部账号分区的凭据列表。 */
-export type AdminExternalCredentialList = v.InferOutput<typeof AdminExternalCredentialListSchema>;
 
 /** 外部账号分区数据。 */
 export const AdminExternalAccountsDataSchema = strictStruct({
@@ -234,9 +204,6 @@ const AdminDeliveryWaterSchema = strictStruct({
   last_update_at: requiredNullable(v.string()),
 });
 
-/** 投递水位数据。 */
-export type AdminDeliveryWater = v.InferOutput<typeof AdminDeliveryWaterSchema>;
-
 /** 投递分区数据。 */
 export const AdminDeliveryDataSchema = strictStruct({
   observed_at: v.string(),
@@ -257,9 +224,6 @@ const AdminReconciliationWorldSchema = strictStruct({
   solvency_in_transit_count: integer,
   solvency_in_transit_credits: integer,
 });
-
-/** 单个 world 的资产对账差异摘要。 */
-export type AdminReconciliationWorld = v.InferOutput<typeof AdminReconciliationWorldSchema>;
 
 /** 资产对账分区数据。 */
 export const AdminReconciliationDataSchema = strictStruct({

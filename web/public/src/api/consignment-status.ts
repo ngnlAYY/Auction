@@ -14,7 +14,7 @@ import { type GenericSchema, string } from "valibot";
 
 const UTF8 = new TextDecoder("utf-8", { fatal: true });
 // 不变量 1：只有键完整（code/message/data/request_id）的错误外壳才能判定拒绝；
-// `data` 接受业务数据（ApiErrorResponseWithData），但键必须显式出现。
+// `data` 接受任意业务数据，但键必须显式出现。
 const ERROR_ENVELOPE = struct({
   code: string(),
   message: string(),

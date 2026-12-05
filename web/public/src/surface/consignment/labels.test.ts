@@ -8,10 +8,10 @@ import type {
   ListingMode,
   ListingReason,
   ListingState,
-  ListingView,
   LookupReason,
   StoredCommandCode,
 } from "@auction/contracts/dto/public/consignment";
+import type { ListingViewV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
 import {
   ListingModeSchema,
   ListingReasonSchema,
@@ -120,7 +120,7 @@ const VIEW_KEYS = {
   awaiting_deposit: "consignment-awaiting-deposit",
   closed: "consignment-closed",
   expired: "consignment-expired",
-} satisfies Record<ListingView["kind"], string>;
+} satisfies Partial<Record<ListingViewV2["kind"], string>>;
 
 const VIEW_KINDS = keysOf(VIEW_KEYS);
 const WRITE_CODES = Object.keys(WRITE_ERROR_KEYS);

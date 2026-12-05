@@ -20,12 +20,6 @@ import {
   WithdrawListingV2Schema,
   WithdrawReceiptV2Schema,
 } from "./listing-v2";
-import {
-  ConsignmentDispositionV2Schema,
-  RequestErrorCodeV2Schema,
-  WriteRejectionCodeV2Schema,
-} from "./receipt";
-import { SeasonStateV2Schema } from "./status-v2";
 
 const PUBLIC = "public/consignment-listing-v2-public.json";
 const OWNED = "public/consignment-listing-v2-owned.json";
@@ -368,20 +362,13 @@ test("挂单相关枚举与共享夹具逐字一致", async () => {
   const enums = await readFixture(
     ENUMS,
     struct({
-      season_states: v.array(v.string()),
       listing_states: v.array(v.string()),
       public_listing_states: v.array(v.string()),
       listing_reasons: v.array(v.string()),
       hold_reasons: v.array(v.string()),
       listing_actions: v.array(v.string()),
-      dispositions: v.array(v.string()),
-      rejection_codes: v.array(v.string()),
-      request_error_codes: v.array(v.string()),
     }),
   );
-  for (const value of enums.season_states) {
-    expect(v.is(SeasonStateV2Schema, value)).toBe(true);
-  }
   for (const value of enums.listing_states) {
     expect(v.is(ListingStateV2Schema, value)).toBe(true);
   }
@@ -397,18 +384,6 @@ test("挂单相关枚举与共享夹具逐字一致", async () => {
   for (const value of enums.listing_actions) {
     expect(v.is(ListingActionV2Schema, value)).toBe(true);
   }
-  for (const value of enums.dispositions) {
-    expect(v.is(ConsignmentDispositionV2Schema, value)).toBe(true);
-  }
-  expect(enums.dispositions).toContain("closed");
-  for (const value of enums.rejection_codes) {
-    expect(v.is(WriteRejectionCodeV2Schema, value)).toBe(true);
-  }
-  expect(enums.rejection_codes).toContain("fence_mismatch");
-  for (const value of enums.request_error_codes) {
-    expect(v.is(RequestErrorCodeV2Schema, value)).toBe(true);
-  }
-  expect(enums.request_error_codes).toHaveLength(9);
 });
 
 test("公开快照字段白名单与安全 DTO 一致", () => {

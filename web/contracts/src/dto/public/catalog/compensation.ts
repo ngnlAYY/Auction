@@ -27,27 +27,6 @@ export type PublicCompensationRoundResponse = v.InferOutput<
   typeof PublicCompensationRoundResponseSchema
 >;
 
-/** Public 补偿池账本 movement 的稳定响应；完整装备 URL 只允许进入 wire，调试输出必须脱敏。 */
-export const PublicCompensationMovementResponseSchema = struct({
-  sequence: int32,
-  lot_id: optionalNullable(v.string()),
-  lot_number: optionalNullable(int32),
-  equipment_name: optionalNullable(v.string()),
-  equipment_category: optionalNullable(v.string()),
-  game_equipment_url: optionalNullable(v.string()),
-  hold_ppm: optionalNullable(int32),
-  adjustment_ppm: optionalNullable(int32),
-  leader_held_nanos: optionalNullable(displayDurationNanos),
-  kind: v.string(),
-  amount: integer,
-  balance_after: integer,
-  created_at: v.string(),
-});
-
-export type PublicCompensationMovementResponse = v.InferOutput<
-  typeof PublicCompensationMovementResponseSchema
->;
-
 /** Public 补偿池批次列表响应；编号页与 cursor 页字段互斥。 */
 export const PublicCompensationResponseSchema = struct({
   /** 两个世界共用的补偿池（main Credits）当前余额。 */
@@ -64,18 +43,6 @@ export const PublicCompensationResponseSchema = struct({
 });
 
 export type PublicCompensationResponse = v.InferOutput<typeof PublicCompensationResponseSchema>;
-
-export const PublicCompensationMovementPageResponseSchema = struct({
-  round: PublicCompensationRoundResponseSchema,
-  movements: v.array(PublicCompensationMovementResponseSchema),
-  total: integer,
-  page: integer,
-  page_size: integer,
-});
-
-export type PublicCompensationMovementPageResponse = v.InferOutput<
-  typeof PublicCompensationMovementPageResponseSchema
->;
 
 /** 成交撤销后对补偿池的冲正。 */
 export const PublicCompensationLotReversalResponseSchema = struct({

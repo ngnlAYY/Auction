@@ -126,30 +126,3 @@ export const ListingSummarySchema = v.pipe(
 );
 /** 公开目录及详情共用的摘要。 */
 export type ListingSummary = v.InferOutput<typeof ListingSummarySchema>;
-
-/** 独立公开详情，摘要与可交易装备快照来自同一行。 */
-export const ListingDetailSchema = v.pipe(
-  strictStruct({
-    summary: ListingSummarySchema,
-    equipment: EquipmentViewSchema,
-  }),
-  v.check(({ summary, equipment }) => {
-    const { level } = summary;
-    const snapshotLevel = equipment.level;
-    return (
-      equipment.tradeable &&
-      summary.name === equipment.name &&
-      summary.category === equipment.category &&
-      level.kind === snapshotLevel.kind &&
-      (level.kind !== "assigned" ||
-        (snapshotLevel.kind === "assigned" && level.value === snapshotLevel.value))
-    );
-  }),
-);
-/** 公开摘要及安全详情。 */
-export type ListingDetail = v.InferOutput<typeof ListingDetailSchema>;
-
-/** 公开目录的分页响应数据。 */
-export const ListingSummaryPageSchema = listingPageSchema(ListingSummarySchema);
-/** 带准确总数的公开目录页。 */
-export type ListingSummaryPage = v.InferOutput<typeof ListingSummaryPageSchema>;

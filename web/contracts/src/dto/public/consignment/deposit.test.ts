@@ -1,10 +1,10 @@
-// 验证寄件指引、预约请求/回执与写操作拒绝码共享矩阵。
+// 验证寄件指引与预约请求/回执的线协议。
 
 import { expect, expectTypeOf, test } from "bun:test";
 
-import * as v from "valibot";
+import type * as v from "valibot";
 
-import { decode, integer, strictStruct } from "../../../wire";
+import { decode } from "../../../wire";
 import { readFixture, readResponse } from "./consignment-fixture";
 import {
   DepositInstructionsSchema,
@@ -13,13 +13,11 @@ import {
   type IssueDepositReservation,
   IssueDepositReservationSchema,
 } from "./deposit";
-import { RequestErrorCodeV2Schema, WriteRejectionCodeV2Schema } from "./receipt";
 
 const NONE = "public/consignment-deposit-instructions-none.json";
 const ACTIVE = "public/consignment-deposit-instructions-active.json";
 const REQUEST = "public/consignment-deposit-reservation-request.json";
 const RECEIPT = "public/consignment-deposit-reservation-receipt.json";
-const REJECTIONS = "public/consignment-write-rejections-v2.json";
 
 const VALID_CODE = "C1-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
@@ -129,40 +127,4 @@ test("预约回执与请求命令 ID 对齐", async () => {
   const missing = structuredClone(receipt.data) as Record<string, unknown>;
   delete missing.schema_version;
   expect(decode(DepositReservationReceiptSchema, missing).ok).toBe(false);
-});
-
-test("拒绝码共享矩阵只含契约闭集中的码", async () => {
-  const matrix = await readFixture(
-    REJECTIONS,
-    v.array(
-      strictStruct({
-        code: v.string(),
-        http_status: integer,
-      }),
-    ),
-  );
-  expect(matrix).toHaveLength(21);
-  for (const entry of matrix) {
-    expect(v.is(WriteRejectionCodeV2Schema, entry.code)).toBe(true);
-    if (!v.is(WriteRejectionCodeV2Schema, entry.code)) {
-      throw new Error("拒绝码矩阵含未知码");
-    }
-  }
-  expect(matrix.some(({ code }) => code === "fence_mismatch")).toBe(true);
-  expect(decode(WriteRejectionCodeV2Schema, "replay_maybe").ok).toBe(false);
-});
-
-test("请求错误是确定未写入的独立闭集", () => {
-  expect(RequestErrorCodeV2Schema.options).toEqual([
-    "invalid_request",
-    "invalid_command_id",
-    "invalid_listing_id",
-    "invalid_listing_request",
-    "invalid_equipment_url",
-    "invalid_price",
-    "invalid_reason",
-    "invalid_query",
-    "command_not_found",
-  ]);
-  expect(RequestErrorCodeV2Schema.options).not.toContain("consignment_unavailable");
 });

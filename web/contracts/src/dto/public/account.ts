@@ -232,13 +232,6 @@ export interface PublicSetSessionPreferenceRequest {
   expected_version: number;
 }
 
-/** Public 黑名单响应中的可公开原因。 */
-export const PublicAccountBlockedResponseSchema = struct({
-  public_reason: v.string(),
-});
-
-export type PublicAccountBlockedResponse = v.InferOutput<typeof PublicAccountBlockedResponseSchema>;
-
 /** Public 世界条目的稳定响应。 */
 export const WorldStatusResponseSchema = struct({
   enabled: v.boolean(),

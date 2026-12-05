@@ -1,7 +1,8 @@
 // 假传输驱动真实运营详情和会话命令宿主，验证只读与下架的完整流程。
 
 import { expect, test } from "bun:test";
-import type { ListingReason, ListingView } from "@auction/contracts/dto/public/consignment";
+import type { ListingReason } from "@auction/contracts/dto/public/consignment";
+import type { ListingViewV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { pageComponent } from "@auction/web-shared/router";
 import { Show } from "solid-js";
@@ -145,7 +146,7 @@ test("已记录与有效状态同时显示；乱序 lot 原样、50 条截断标
 const REASONS: readonly {
   readonly reason: ListingReason;
   readonly state: "rejected" | "expired" | "closed";
-  readonly view: ListingView;
+  readonly view: ListingViewV2;
   readonly text: string;
   readonly otherExpiry?: string;
 }[] = [

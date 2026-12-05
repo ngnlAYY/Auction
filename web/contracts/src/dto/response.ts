@@ -22,25 +22,6 @@ export type ApiResponse<T> = v.InferOutput<v.ObjectSchema<typeof ENVELOPE_ENTRIE
   data: T;
 };
 
-/** `service` 与 `version` 由装配根传入，避免探针误用本契约 crate 的进程身份与版本。 */
-export const HealthResponseSchema = struct({
-  service: v.string(),
-  status: v.string(),
-  version: v.string(),
-});
-
-export type HealthResponse = v.InferOutput<typeof HealthResponseSchema>;
-
-/** 与旧版 `/health/live`、`/health/ready` 保持一致的探针响应外壳；字段与成功外壳完全相同。 */
-export type HealthProbeResponse<T> = ApiResponse<T>;
-
-/** 进程存活探针数据。 */
-export const HealthLiveDataSchema = struct({
-  live: v.boolean(),
-});
-
-export type HealthLiveData = v.InferOutput<typeof HealthLiveDataSchema>;
-
 /** 进程就绪探针数据。 */
 export const HealthReadyDataSchema = struct({
   ready: v.boolean(),
@@ -80,26 +61,3 @@ export const ApiErrorResponseSchema = struct({
 });
 
 export type ApiErrorResponse = v.InferOutput<typeof ApiErrorResponseSchema>;
-
-/** 带数据的错误外壳的公共字段；与 `apiErrorResponseWithDataSchema` 同源。 */
-const ERROR_ENVELOPE_ENTRIES = {
-  ...ENVELOPE_ENTRIES,
-  request_id: optionalNullable(v.string()),
-} as const;
-
-/** 带稳定业务数据的错误响应，用于封禁原因等旧契约投影。 */
-export function apiErrorResponseWithDataSchema<const TSchema extends v.GenericSchema>(
-  dataSchema: TSchema,
-) {
-  return struct({
-    ...ERROR_ENVELOPE_ENTRIES,
-    data: dataSchema,
-  });
-}
-
-/** 带数据的错误外壳；公共字段由 entries 推导，`data` 由泛型给定。 */
-export type ApiErrorResponseWithData<T> = v.InferOutput<
-  v.ObjectSchema<typeof ERROR_ENVELOPE_ENTRIES, undefined>
-> & {
-  data: T;
-};

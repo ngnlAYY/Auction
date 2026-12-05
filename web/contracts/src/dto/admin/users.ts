@@ -84,13 +84,6 @@ export const AdminUserListItemResponseSchema = struct({
 
 export type AdminUserListItemResponse = v.InferOutput<typeof AdminUserListItemResponseSchema>;
 
-export const AdminUserListResponseSchema = struct({
-  users: v.pipe(v.array(AdminUserListItemResponseSchema), v.readonly()),
-  pagination: AdminPaginationResponseSchema,
-});
-
-export type AdminUserListResponse = v.InferOutput<typeof AdminUserListResponseSchema>;
-
 /** Admin 用户修改响应；生成 key 只在本次创建/重签响应中出现，调试输出必须脱敏。 */
 export const AdminUserMutationResponseSchema = struct({
   user: AdminUserResponseSchema,

@@ -3,7 +3,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { CurrentAuctionResponseSchema } from "@auction/contracts/dto/public/catalog/auction";
-import { PublicCompensationMovementPageResponseSchema } from "@auction/contracts/dto/public/catalog/compensation";
 import { PUBLIC_EXPECTED_USER_ID_HEADER } from "@auction/contracts/dto/public/commands";
 import type { TransportResponse } from "@auction/web-shared/net/transport";
 import { parseJson } from "@auction/web-shared/net/wire";
@@ -192,17 +191,6 @@ test("补偿池与逐件明细接受冲正；流水使用契约 DTO", () => {
     if (!page.ok) throw new Error(page.error);
     expect(page.value.lots[0]?.voided).toBe(voided);
   }
-  const movements = decodeSuccess(
-    fixtureResponse("compensation-movements"),
-    PublicCompensationMovementPageResponseSchema,
-    (value) => object(value) !== null,
-  );
-  expect(movements.ok && movements.value.movements.map((row) => row.kind)).toEqual([
-    "opening",
-    "tax",
-    "compensation",
-    "closing",
-  ]);
 });
 
 test("回放页保留服务端游标与重读要求", () => {

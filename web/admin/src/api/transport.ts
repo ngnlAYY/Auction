@@ -7,7 +7,6 @@ import {
   isResponseOk,
   sendGet as sharedSendGet,
   sendRequestWithTimeout as sharedSendRequestWithTimeout,
-  type TransportError,
   type TransportRequest,
   type TransportResponse,
   transportErrorCode,
@@ -64,7 +63,7 @@ export async function sendGet(
     return err("network_error");
   }
   if (!result.ok) {
-    return err(adminTransportErrorCode(result.error));
+    return err(transportErrorCode(result.error));
   }
   bindAdminSessionInvalidation(result.value, invalidate);
   return ok(result.value);
@@ -417,14 +416,9 @@ async function sendWithFailurePhase<E>(
     return ok(result.value);
   }
   if (built) {
-    return err(projectFailure(writeOutcomeUnknown(adminTransportErrorCode(result.error))));
+    return err(projectFailure(writeOutcomeUnknown(transportErrorCode(result.error))));
   }
-  return err(projectFailure(writeNotSent(buildFailure ?? adminTransportErrorCode(result.error))));
-}
-
-/** 传输层的结构化错误折回稳定 code。 */
-function adminTransportErrorCode(error: TransportError): string {
-  return transportErrorCode(error);
+  return err(projectFailure(writeNotSent(buildFailure ?? transportErrorCode(result.error))));
 }
 
 /** 宿主能力回调可能抛错；任何异常都按“不是当前会话”失败关闭，不带出发送路径。 */

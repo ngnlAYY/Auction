@@ -31,12 +31,6 @@ export const AdminMailPollingResponseSchema = strictStruct({
 
 export type AdminMailPollingResponse = v.InferOutput<typeof AdminMailPollingResponseSchema>;
 
-export const AdminMailStateResponseSchema = struct({
-  polling: AdminMailPollingResponseSchema,
-});
-
-export type AdminMailStateResponse = v.InferOutput<typeof AdminMailStateResponseSchema>;
-
 /** 邮件状态读取中的 `paused` 与 `state_version` 决定暂停或恢复及其预期版本；
  * 解析完整响应原文时必须传入。`polling` 对象本身是闭集（Rust `deny_unknown_fields`，
  * 新增字段需两端同版部署），只有外层状态信封是开放结构；因此字段策略只按路径拒绝已知

@@ -2,7 +2,7 @@
 
 import type {
   ConsignmentStatus,
-  ListingDetail,
+  EquipmentView,
   ListingSummary,
 } from "@auction/contracts/dto/public/consignment/catalog";
 import { createCell } from "@auction/web-shared/reactive/cell";
@@ -59,7 +59,10 @@ export function summary(listingId = LISTING_A): ListingSummary {
   };
 }
 
-export function detail(listingId = LISTING_A): ListingDetail {
+export function detail(listingId = LISTING_A): {
+  summary: ListingSummary;
+  equipment: EquipmentView;
+} {
   const listing = summary(listingId);
   return {
     summary: listing,

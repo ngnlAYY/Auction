@@ -2,12 +2,10 @@
 
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { PublicCompensationMovementPageResponseSchema } from "@auction/contracts/dto/public/catalog/compensation";
 import type { TransportResponse } from "@auction/web-shared/net/transport";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { err } from "@auction/web-shared/result";
 import { formatHeldDuration } from "@auction/web-shared/ui/format";
-import { decodeSuccess, object } from "..";
 import { decodeCompensationLots } from ".";
 
 function fixtureText(name: string): string {
@@ -61,23 +59,4 @@ test("逐件补偿明细接受长时长，金额继续按安全整数解码", ()
     .replace("9072000000000000", "0")
     .replace(/"buyer_amount": \d+/u, '"buyer_amount": 9007199254740992');
   expect(decodeCompensationLots(responseWithText(unsafeAmount))).toEqual(err("invalid_response"));
-});
-
-test("补偿流水的契约 DTO 保留长时长与无拍品行", () => {
-  const body = fixtureText("compensation-movements-long-hold");
-  const decode = (text: string) =>
-    decodeSuccess(
-      responseWithText(text),
-      PublicCompensationMovementPageResponseSchema,
-      (value) => object(value) !== null,
-    );
-  const page = decode(body);
-  if (!page.ok) throw new Error(page.error);
-  expect(page.value.movements.map((row) => row.leader_held_nanos)).toEqual([
-    null,
-    9_072_000_000_000_000,
-    9_072_000_000_000_000,
-    null,
-  ]);
-  expect(decode(body.replace("9072000000000000", "-1"))).toEqual(err("invalid_response"));
 });

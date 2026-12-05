@@ -4,14 +4,13 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import type {
-  ListingDisposition,
   ListingMode,
   ListingReason,
   ListingState,
-  ListingView,
   LookupReason,
   StoredCommandCode,
 } from "@auction/contracts/dto/public/consignment";
+import type { ListingViewV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
 import {
   ListingModeSchema,
   ListingReasonSchema,
@@ -22,7 +21,6 @@ import { type LocaleCode, SUPPORTED_LOCALES } from "@auction/web-shared/ui/i18n/
 import { buildBundle } from "@auction/web-shared/ui/i18n/resource";
 
 import {
-  listingDispositionKey,
   listingLookupReasonKey,
   listingModeKey,
   listingReasonKey,
@@ -100,14 +98,6 @@ const WRITE_ERROR_KEYS = {
   command_id_conflict: "consignment-command-conflict",
 } satisfies Record<StoredCommandCode, string | null> & Record<string, string | null>;
 
-const RECEIPT_KEYS = {
-  registered: null,
-  repriced: null,
-  unchanged: null,
-  closed: "consignment-closed",
-  rejected: "admin-audit-result-rejected",
-} satisfies Record<ListingDisposition, string | null>;
-
 const VIEW_KEYS = {
   resolving: "consignment-resolving",
   lookup_failed: "consignment-lookup-failed",
@@ -116,11 +106,10 @@ const VIEW_KEYS = {
   awaiting_deposit: "consignment-awaiting-deposit",
   closed: "consignment-closed",
   expired: "consignment-expired",
-} satisfies Record<ListingView["kind"], string>;
+} satisfies Partial<Record<ListingViewV2["kind"], string>>;
 
 const VIEW_KINDS = keysOf(VIEW_KEYS);
 const WRITE_CODES = Object.keys(WRITE_ERROR_KEYS);
-const DISPOSITIONS = keysOf(RECEIPT_KEYS);
 
 function keysOf<Key extends string>(record: Record<Key, unknown>): Key[] {
   return Object.keys(record).filter((key): key is Key => Object.hasOwn(record, key));
@@ -147,12 +136,6 @@ test("资格、终止、到期与最近一次解析失败各有区分文案", ()
   }
   for (const reason of LookupReasonSchema.options) {
     expect(listingLookupReasonKey(reason), reason).toBe(LOOKUP_REASON_KEYS[reason]);
-  }
-});
-
-test("写回执只使用符合处置语义的文案", () => {
-  for (const disposition of DISPOSITIONS) {
-    expect(listingDispositionKey(disposition), disposition).toBe(RECEIPT_KEYS[disposition]);
   }
 });
 
@@ -192,7 +175,6 @@ test("映射输出在本站五种 FTL 中各自存在", () => {
     ...VIEW_KINDS.map(listingViewKey),
     ...ListingReasonSchema.options.map(listingReasonKey),
     ...LookupReasonSchema.options.map(listingLookupReasonKey),
-    ...DISPOSITIONS.map(listingDispositionKey),
     ...WRITE_CODES.map(listingWriteErrorKey),
   ]);
   for (const { code } of SUPPORTED_LOCALES) {
