@@ -110,6 +110,3 @@ export const AdminDashboardResponseSchema = strictStruct({
   /** 资产对账与偿付能力报告投影；报告缺失时为 unknown section。 */
   reconciliation: AdminDashboardSectionResponseSchema,
 });
-
-/** Admin dashboard 聚合响应。 */
-export type AdminDashboardResponse = v.InferOutput<typeof AdminDashboardResponseSchema>;

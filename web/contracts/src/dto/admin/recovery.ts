@@ -34,10 +34,6 @@ export const AdminRecoveryConfirmationResponseSchema = strictStruct({
   recovery: AdminRecoveryConfirmationResultResponseSchema,
 });
 
-export type AdminRecoveryConfirmationResponse = v.InferOutput<
-  typeof AdminRecoveryConfirmationResponseSchema
->;
-
 /** Admin recovery action 的安全投影。 */
 export const AdminRecoveryActionResponseSchema = strictStruct({
   id: v.string(),

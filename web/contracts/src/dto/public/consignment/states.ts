@@ -13,8 +13,6 @@ export {
 
 /** 公开目录只承载已经核验的挂单。 */
 export const PublicListingStateSchema = v.picklist(["displayed", "awaiting_deposit"]);
-/** 公开目录可见状态。 */
-export type PublicListingState = v.InferOutput<typeof PublicListingStateSchema>;
 
 /** 可由卖家继续管理的已知状态集合。 */
 export const ActiveListingStateSchema = v.picklist([
@@ -106,8 +104,6 @@ export type LookupReason = v.InferOutput<typeof LookupReasonSchema>;
 
 /** 服务器允许本人执行的挂单动作。 */
 export const ListingActionSchema = v.picklist(["reprice", "withdraw"]);
-/** 本人挂单的允许动作。 */
-export type ListingAction = v.InferOutput<typeof ListingActionSchema>;
 
 /** 终态原因只能指向其固定的终态；与 `ListingReason::terminal_state` 同一张表。 */
 export function listingReasonTerminalState(reason: ListingReason): ListingState {

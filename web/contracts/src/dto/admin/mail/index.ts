@@ -12,7 +12,6 @@ import {
   uint32,
   unsignedInteger,
 } from "../../../wire";
-import type { AdminPaginationResponse } from "../pagination";
 import { AdminPaginationResponseSchema } from "../pagination";
 import { AdminMailPollingDiagnosticsResponseSchema } from "./progress";
 
@@ -76,9 +75,6 @@ export const AdminMailIntakeSummaryResponseSchema = struct({
 export type AdminMailIntakeSummaryResponse = v.InferOutput<
   typeof AdminMailIntakeSummaryResponseSchema
 >;
-
-/** Admin 邮件入站列表数字分页。 */
-export type AdminMailPaginationResponse = AdminPaginationResponse;
 
 export const AdminMailIntakeListResponseSchema = struct({
   intakes: v.pipe(v.array(AdminMailIntakeSummaryResponseSchema), v.readonly()),

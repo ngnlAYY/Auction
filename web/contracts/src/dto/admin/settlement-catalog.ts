@@ -2,7 +2,6 @@
 
 import * as v from "valibot";
 import { integer, strictStruct } from "../../wire";
-import type { AdminStrictPaginationResponse } from "./pagination";
 import { AdminStrictPaginationResponseSchema } from "./pagination";
 
 export const AdminSettlementCatalogEntryResponseSchema = strictStruct({
@@ -11,13 +10,6 @@ export const AdminSettlementCatalogEntryResponseSchema = strictStruct({
   sequence: integer,
   settled_at: v.string(),
 });
-
-export type AdminSettlementCatalogEntryResponse = v.InferOutput<
-  typeof AdminSettlementCatalogEntryResponseSchema
->;
-
-/** 结算报表选择目录的数字分页。 */
-export type AdminSettlementCatalogPaginationResponse = AdminStrictPaginationResponse;
 
 export const AdminSettlementCatalogResponseSchema = strictStruct({
   auctions: v.pipe(v.array(AdminSettlementCatalogEntryResponseSchema), v.readonly()),

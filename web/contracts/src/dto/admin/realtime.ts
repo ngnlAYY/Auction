@@ -16,8 +16,6 @@ export const AdminRealtimeEventResponseSchema = struct({
   created_at: v.string(),
 });
 
-export type AdminRealtimeEventResponse = v.InferOutput<typeof AdminRealtimeEventResponseSchema>;
-
 export const AdminRealtimeEventListResponseSchema = struct({
   events: v.array(AdminRealtimeEventResponseSchema),
   pagination: AdminPaginationResponseSchema,
@@ -35,8 +33,6 @@ export const AdminRealtimeLagResponseSchema = struct({
   latest_sequence: integer,
   lag: integer,
 });
-
-export type AdminRealtimeLagResponse = v.InferOutput<typeof AdminRealtimeLagResponseSchema>;
 
 export const AdminRealtimeLagListResponseSchema = struct({
   lags: v.array(AdminRealtimeLagResponseSchema),
@@ -70,10 +66,6 @@ export const AdminRealtimeFailurePaginationResponseSchema = struct({
   has_more: v.boolean(),
   total: integer,
 });
-
-export type AdminRealtimeFailurePaginationResponse = v.InferOutput<
-  typeof AdminRealtimeFailurePaginationResponseSchema
->;
 
 export const AdminRealtimeFailureListResponseSchema = struct({
   failures: v.array(AdminRealtimeFailureResponseSchema),
@@ -113,5 +105,3 @@ export type AdminRealtimeReplayEventResponse = v.InferOutput<
 export const AdminRealtimeReplayResponseSchema = struct({
   replay: AdminRealtimeReplayEventResponseSchema,
 });
-
-export type AdminRealtimeReplayResponse = v.InferOutput<typeof AdminRealtimeReplayResponseSchema>;

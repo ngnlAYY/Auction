@@ -34,16 +34,12 @@ export type PositionStateV2 = v.InferOutput<typeof PositionStateV2Schema>;
 
 /** 服务器允许 Admin 对挂单执行的动作。 */
 export const AdminListingActionV2Schema = v.picklist(["delist", "release_hold"]);
-/** Admin 挂单动作。 */
-export type AdminListingActionV2 = v.InferOutput<typeof AdminListingActionV2Schema>;
 
 /** 尚未解除的运营止售。 */
 export const AdminHoldV2Schema = strictStruct({
   hold_id: ConsignmentUuidSchema,
   set_at: ConsignmentTimestampSchema,
 });
-/** 有效止售。 */
-export type AdminHoldV2 = v.InferOutput<typeof AdminHoldV2Schema>;
 
 /** 挂单的代管 position 摘要，不含原信键、装备 key 或证明。 */
 export const AdminPositionV2Schema = strictStruct({

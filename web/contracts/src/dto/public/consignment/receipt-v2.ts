@@ -62,8 +62,6 @@ export const RejectedCommandV2Schema = v.pipe(
   // 确定拒绝只可能是 4xx，或确定写前登记过的可信 503。
   v.check(({ http_status }) => (http_status >= 400 && http_status < 500) || http_status === 503),
 );
-/** 已入账的确定拒绝。 */
-export type RejectedCommandV2 = v.InferOutput<typeof RejectedCommandV2Schema>;
 
 /** `GET /api/v2/me/consignment/commands/{command_id}` 的 data。 */
 export const OwnedCommandReceiptV2Schema = v.union([

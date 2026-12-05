@@ -2,7 +2,6 @@
 
 import * as v from "valibot";
 import { integer, optionalNullable, strictStruct, uint32, withDefault } from "../../wire";
-import type { AdminStrictPaginationResponse } from "./pagination";
 import { AdminStrictPaginationResponseSchema } from "./pagination";
 
 const ADMIN_DELIVERY_ORIGIN_KINDS = [
@@ -133,9 +132,6 @@ export const ADMIN_DELIVERY_LIST_FIELD_POLICY = {
   numbers: "integers",
 } as const;
 
-/** Admin delivery 的旧版页码信封。 */
-export type AdminDeliveryPaginationResponse = AdminStrictPaginationResponse;
-
 /** Admin 对账判失败可选的固定原因码；历史投递与已提交命令上的既有失败码保持原样。 */
 export const ADMIN_DELIVERY_RECONCILE_FAILURE_CODES: readonly [
   "verified_not_sent",
@@ -247,10 +243,6 @@ export const AdminDeliveryCredentialResponseSchema = strictStruct({
   credential_version: integer,
   runtime_generation: integer,
 });
-
-export type AdminDeliveryCredentialResponse = v.InferOutput<
-  typeof AdminDeliveryCredentialResponseSchema
->;
 
 /** 一次冻结外部动作尝试；`operation=send` 携带冻结内容摘要，`take` 携带目标 MID。 */
 export const AdminDeliveryAttemptResponseSchema = strictStruct({
@@ -556,10 +548,6 @@ export const AdminPlayerSupportUserResponseSchema = strictStruct({
   game_player_id: optionalNullable(v.string()),
 });
 
-export type AdminPlayerSupportUserResponse = v.InferOutput<
-  typeof AdminPlayerSupportUserResponseSchema
->;
-
 export const AdminPlayerSupportBidResponseSchema = strictStruct({
   bid_id: v.string(),
   lot_id: v.string(),
@@ -630,10 +618,6 @@ export const AdminPlayerSupportReferenceResponseSchema = strictStruct({
   kind: v.picklist(ADMIN_PLAYER_SUPPORT_REFERENCE_KINDS),
   id: v.string(),
 });
-
-export type AdminPlayerSupportReferenceResponse = v.InferOutput<
-  typeof AdminPlayerSupportReferenceResponseSchema
->;
 
 /** 玩家支持只读汇总；经 `ApiResponse` 包裹，所有分区最多 `MAX_PLAYER_SUPPORT_ROWS` 行。 */
 export const AdminPlayerSupportBundleResponseSchema = strictStruct({

@@ -2,7 +2,6 @@
 
 import * as v from "valibot";
 import { integer, optionalNullable, requiredNullable, strictStruct } from "../../wire";
-import type { AdminStrictPaginationResponse } from "./pagination";
 import { AdminStrictPaginationResponseSchema } from "./pagination";
 
 /** Admin 凭据导入请求；Cookie 与登录输入互斥，敏感字段只在本次请求内存在。 */
@@ -78,11 +77,6 @@ export const AdminCredentialCheckScopeResponseSchema = strictStruct({
   status: v.string(),
 });
 
-/** 一个范围的认证观测：status 仅为 valid/invalid/inconclusive。 */
-export type AdminCredentialCheckScopeResponse = v.InferOutput<
-  typeof AdminCredentialCheckScopeResponseSchema
->;
-
 /** 瞬时检查结果；不持久化、不改变凭据 active/disabled/invalid 状态。 */
 export const AdminCredentialCheckResponseSchema = strictStruct({
   credential_id: v.string(),
@@ -120,9 +114,6 @@ export type AdminCredentialResponse = v.InferOutput<typeof AdminCredentialRespon
 
 /** Admin 凭据列表分页。 */
 export const AdminCredentialPaginationResponseSchema = AdminStrictPaginationResponseSchema;
-
-/** Admin 凭据列表分页。 */
-export type AdminCredentialPaginationResponse = AdminStrictPaginationResponse;
 
 /** Admin 凭据列表响应。 */
 export const AdminCredentialListResponseSchema = strictStruct({

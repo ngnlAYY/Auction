@@ -41,8 +41,6 @@ export const PublicFulfillmentStatusSchema = v.picklist([
   "voided_relist_unavailable",
   "unknown",
 ]);
-/** 履约进度状态。 */
-export type PublicFulfillmentStatus = v.InferOutput<typeof PublicFulfillmentStatusSchema>;
 
 /** 履约进度所属的已结算场次。 */
 export const PublicFulfillmentAuctionResponseSchema = struct({
@@ -51,10 +49,6 @@ export const PublicFulfillmentAuctionResponseSchema = struct({
   /** 场次期号（`auctions.sequence`）。 */
   number: integer,
 });
-
-export type PublicFulfillmentAuctionResponse = v.InferOutput<
-  typeof PublicFulfillmentAuctionResponseSchema
->;
 
 /** 单件 lot 的公开履约状态。 */
 export const PublicFulfillmentLotResponseSchema = struct({

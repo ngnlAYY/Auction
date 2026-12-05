@@ -36,8 +36,6 @@ export const RuntimeSwitchAppliedDtoSchema = strictStruct({
   overridden: v.boolean(),
 });
 
-export type RuntimeSwitchAppliedDto = v.InferOutput<typeof RuntimeSwitchAppliedDtoSchema>;
-
 /** 本接口只证明 Admin 自身应用情况，不冒充其他角色确认。 */
 export const RuntimeSwitchListResponseSchema = strictStruct({
   /** 本次意图查询的数据库时间。 */
@@ -74,7 +72,3 @@ export const AdminExternalAccessPauseResponseSchema = strictStruct({
   /** 已接受（或原样重放）的最新事实。 */
   accepted: RuntimeSwitchIntentDtoSchema,
 });
-
-export type AdminExternalAccessPauseResponse = v.InferOutput<
-  typeof AdminExternalAccessPauseResponseSchema
->;

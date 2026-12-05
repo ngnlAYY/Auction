@@ -9,8 +9,6 @@ export const EquipmentQualityOptionDtoSchema = strictStruct({
   legacy: v.boolean(),
 });
 
-export type EquipmentQualityOptionDto = v.InferOutput<typeof EquipmentQualityOptionDtoSchema>;
-
 /** 已明确的完整基础名索引；护甲组合用于兼容旧精确规则，新种类候选使用独立 materials。 */
 export const EquipmentKindOptionDtoSchema = strictStruct({
   /** 历史基础名，例如 `Phase Robe`；其种类与部位分别在 material、slot 中表达。 */
@@ -54,8 +52,6 @@ export const EquipmentMaterialOptionDtoSchema = strictStruct({
   prefixes: v.pipe(v.array(v.string()), v.readonly()),
   suffixes: v.pipe(v.array(v.string()), v.readonly()),
 });
-
-export type EquipmentMaterialOptionDto = v.InferOutput<typeof EquipmentMaterialOptionDtoSchema>;
 
 /** 服务端统一词典的推荐候选；`revision` 标识词典内容版本。 */
 export const EquipmentTaxonomyDtoSchema = strictStruct({

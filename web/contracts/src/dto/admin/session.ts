@@ -14,5 +14,3 @@ export const AdminSessionResponseSchema = strictStruct({
   /** 读取与登录仅在 `include=server_time` 时输出。活动续期始终输出。 */
   server_time: optionalNullable(timestamp),
 });
-
-export type AdminSessionResponse = v.InferOutput<typeof AdminSessionResponseSchema>;

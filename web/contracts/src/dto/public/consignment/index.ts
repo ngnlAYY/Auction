@@ -11,14 +11,11 @@ export {
 export {
   type CommandReceipt,
   CommandReceiptSchema,
-  type ListingDisposition,
-  type ListingOperation,
   type RegisterListing,
   RegisterListingSchema,
   type RepriceListing,
   RepriceListingSchema,
   type StoredCommandCode,
-  type StoredCommandReceipt,
   type StoredCommandResult,
   StoredCommandResultSchema,
   type WithdrawListing,
@@ -33,12 +30,10 @@ export {
 } from "./direct";
 export type { LookupProgress } from "./owned";
 export type {
-  ListingAction,
   ListingMode,
   ListingReason,
   ListingState,
   ListingWorld,
   LookupReason,
-  PublicListingState,
 } from "./states";
 export { type ConsignmentStatus, ConsignmentStatusSchema } from "./status";

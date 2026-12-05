@@ -27,8 +27,6 @@ export const HealthReadyDataSchema = struct({
   ready: v.boolean(),
 });
 
-export type HealthReadyData = v.InferOutput<typeof HealthReadyDataSchema>;
-
 /** Public 持久化实时事件的安全信封；负载已由应用层事件注册表校验。
  * 不暴露数据库内部状态版本列或 origin 字段。 */
 export const PublicRealtimeEventResponseSchema = struct({
@@ -59,5 +57,3 @@ export const ApiErrorResponseSchema = struct({
   data: optionalNullable(jsonValue),
   request_id: optionalNullable(v.string()),
 });
-
-export type ApiErrorResponse = v.InferOutput<typeof ApiErrorResponseSchema>;

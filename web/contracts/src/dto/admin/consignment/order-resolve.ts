@@ -26,8 +26,6 @@ export const RecheckOrderRequestSchema = strictStruct({
   command_id: CommandUuidV4Schema,
   expected_version: OrderVersionV2Schema,
 });
-/** 复核请求。 */
-export type RecheckOrderRequest = v.InferOutput<typeof RecheckOrderRequestSchema>;
 
 /** Admin 订单处置；多余字段整体拒绝。 */
 export const ResolveOrderRequestSchema = strictStruct({
@@ -36,8 +34,6 @@ export const ResolveOrderRequestSchema = strictStruct({
   action: OrderResolveActionSchema,
   evidence_id: ConsignmentUuidSchema,
 });
-/** 处置请求。 */
-export type ResolveOrderRequest = v.InferOutput<typeof ResolveOrderRequestSchema>;
 
 /** recheck 的 202 回执：只有合同、版本与复核工作 ID。 */
 export const RecheckOrderReceiptSchema = strictStruct({
@@ -49,8 +45,6 @@ export const RecheckOrderReceiptSchema = strictStruct({
   contract_version: OrderVersionV2Schema,
   work_id: ConsignmentUuidSchema,
 });
-/** 复核回执。 */
-export type RecheckOrderReceipt = v.InferOutput<typeof RecheckOrderReceiptSchema>;
 
 /** 处置已记录（200）：动作不是补寄。 */
 export const ResolutionRecordedReceiptSchema = v.pipe(

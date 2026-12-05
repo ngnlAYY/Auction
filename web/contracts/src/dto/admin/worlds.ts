@@ -18,8 +18,6 @@ export const AdminWorldListResponseSchema = strictStruct({
   worlds: v.pipe(v.array(AdminWorldResponseSchema), v.readonly()),
 });
 
-export type AdminWorldListResponse = v.InferOutput<typeof AdminWorldListResponseSchema>;
-
 export interface AdminWorldSetEnabledRequest {
   /** 后端 `uuid::Uuid`，线上按 UUID 字符串发送。 */
   command_id: string;
@@ -38,5 +36,3 @@ export const ADMIN_WORLD_SET_ENABLED_RESPONSE_FIELD_POLICY = {
   uniqueKeys: "all",
   numbers: "integers",
 } as const;
-
-export type AdminWorldSetEnabledResponse = v.InferOutput<typeof AdminWorldSetEnabledResponseSchema>;

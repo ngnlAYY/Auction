@@ -11,7 +11,6 @@ import {
   strictStruct,
   struct,
 } from "../../wire";
-import type { AdminStrictPaginationResponse } from "./pagination";
 import { AdminStrictPaginationResponseSchema } from "./pagination";
 
 /** 结算投影与列表投影共用的拍卖身份字段；生命周期可空字段与列表扩展字段各自追加，
@@ -79,9 +78,6 @@ export const AdminAuctionResponseSchema = strictStruct({
 
 export type AdminAuctionResponse = v.InferOutput<typeof AdminAuctionResponseSchema>;
 
-/** Admin 拍卖列表数字分页。 */
-export type AdminAuctionPaginationResponse = AdminStrictPaginationResponse;
-
 /** Admin 拍卖列表响应；列表和 lot 数量来自同一 PostgreSQL 快照。 */
 export const AdminAuctionListResponseSchema = strictStruct({
   auctions: v.pipe(v.array(AdminAuctionResponseSchema), v.readonly()),
@@ -109,10 +105,6 @@ export type AdminSettlementSummaryResponse = v.InferOutput<
 export const AdminSettlementAdjustmentResponseSchema = struct({
   policy: optionalNullable(v.string()),
 });
-
-export type AdminSettlementAdjustmentResponse = v.InferOutput<
-  typeof AdminSettlementAdjustmentResponseSchema
->;
 
 /** 结算 lot 的共享字段：宽松与严格投影只在 `seller`/`winner` 的可空性与
  * `adjustment` 的 `policy` 缺省口径上不同，其余字段必须同源。 */

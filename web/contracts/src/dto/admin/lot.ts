@@ -48,8 +48,6 @@ export const AdminLotUpdateResponseSchema = strictStruct({
   lot: AdminLotResponseSchema,
 });
 
-export type AdminLotUpdateResponse = v.InferOutput<typeof AdminLotUpdateResponseSchema>;
-
 /** Admin lot 修改回执用于判定命令是否被接受；解析统一成功信封时必须传入。
  * `equipment_attributes` 是自由 JSON，不能整份要求整数词法，因此只列出具型整数字段。 */
 export const ADMIN_LOT_UPDATE_FIELD_POLICY = {
@@ -72,8 +70,6 @@ export const AdminLotListResponseSchema = strictStruct({
   lots: v.pipe(v.array(AdminLotResponseSchema), v.readonly()),
   pagination: AdminStrictPaginationResponseSchema,
 });
-
-export type AdminLotListResponse = v.InferOutput<typeof AdminLotListResponseSchema>;
 
 /** Admin lot 列表读取的字段策略；拍卖、lot 与分页的具型整数字段都必须按整数解析。
  * 列表中的 `auction.status` 决定是否开放修改，`lot.state_version` 决定草稿能否提交并作为

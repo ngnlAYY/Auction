@@ -286,10 +286,6 @@ export const AdminSettlementReturnBlockerResponseSchema = strictStruct({
   blocker: v.picklist(ADMIN_SETTLEMENT_RETURN_BLOCKERS),
 });
 
-export type AdminSettlementReturnBlockerResponse = v.InferOutput<
-  typeof AdminSettlementReturnBlockerResponseSchema
->;
-
 /** `GET /api/v1/admin/settlement-returns/{return_id}` 的详情；`allowed_actions` 与 `blockers`
  * 合起来恰好覆盖动作闭集，服务端在命令事务内仍会锁内复核。 */
 export const AdminSettlementReturnDetailResponseSchema = strictStruct({

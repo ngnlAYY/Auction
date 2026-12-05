@@ -10,10 +10,6 @@ export const AdminMailPollProgressFailureResponseSchema = strictStruct({
   occurred_at: v.string(),
 });
 
-export type AdminMailPollProgressFailureResponse = v.InferOutput<
-  typeof AdminMailPollProgressFailureResponseSchema
->;
-
 /** 进程内入站阶段；刷新时读取，不代表外部发送或附件动作完成。 */
 export const AdminMailPollProgressResponseSchema = strictStruct({
   mailbox_key: v.string(),

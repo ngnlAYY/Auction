@@ -54,10 +54,6 @@ export const PublicCompensationLotReversalResponseSchema = struct({
   reversed_at: v.string(),
 });
 
-export type PublicCompensationLotReversalResponse = v.InferOutput<
-  typeof PublicCompensationLotReversalResponseSchema
->;
-
 /** 单个已售 lot 的公开结算明细；完整装备 URL 只允许进入 wire，调试输出必须脱敏。 */
 export const PublicCompensationLotResponseSchema = struct({
   lot_id: v.string(),

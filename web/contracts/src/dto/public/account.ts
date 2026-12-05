@@ -26,15 +26,11 @@ export const PlaceBidResponseSchema = struct({
   bid: PlaceBidResultResponseSchema,
 });
 
-export type PlaceBidResponse = v.InferOutput<typeof PlaceBidResponseSchema>;
-
 /** 账户投影中的最小装备信息。 */
 export const PublicOwnedEquipmentResponseSchema = struct({
   name: v.string(),
   category: v.string(),
 });
-
-export type PublicOwnedEquipmentResponse = v.InferOutput<typeof PublicOwnedEquipmentResponseSchema>;
 
 export const PublicOwnedBidResponseSchema = struct({
   id: v.string(),
@@ -58,10 +54,6 @@ export const PublicOwnedProxyQuotaResponseSchema = struct({
   limit: integer,
 });
 
-export type PublicOwnedProxyQuotaResponse = v.InferOutput<
-  typeof PublicOwnedProxyQuotaResponseSchema
->;
-
 /** 账户代理授权的历史转换事实。 */
 export const PublicOwnedProxyTransitionResponseSchema = struct({
   transition_number: integer,
@@ -77,20 +69,12 @@ export const PublicOwnedProxyTransitionResponseSchema = struct({
   created_at: v.string(),
 });
 
-export type PublicOwnedProxyTransitionResponse = v.InferOutput<
-  typeof PublicOwnedProxyTransitionResponseSchema
->;
-
 /** 账户代理授权当前可执行能力。 */
 export const PublicOwnedProxyCapabilitiesResponseSchema = struct({
   can_lower: v.boolean(),
   waiting: v.boolean(),
   at_maximum: v.boolean(),
 });
-
-export type PublicOwnedProxyCapabilitiesResponse = v.InferOutput<
-  typeof PublicOwnedProxyCapabilitiesResponseSchema
->;
 
 /** 当前用户自己的代理授权投影。 */
 export const PublicOwnedProxyResponseSchema = struct({
@@ -127,10 +111,6 @@ export const PublicProxyCommandBidResponseSchema = struct({
   leading: v.boolean(),
 });
 
-export type PublicProxyCommandBidResponse = v.InferOutput<
-  typeof PublicProxyCommandBidResponseSchema
->;
-
 /** Public 代理命令成功后的授权投影。 */
 export const PublicProxyCommandAuthorizationResponseSchema = struct({
   authorization_id: v.string(),
@@ -154,8 +134,6 @@ export type PublicProxyCommandAuthorizationResponse = v.InferOutput<
 export const PublicProxyCommandResponseSchema = struct({
   authorization: PublicProxyCommandAuthorizationResponseSchema,
 });
-
-export type PublicProxyCommandResponse = v.InferOutput<typeof PublicProxyCommandResponseSchema>;
 
 /** 当前用户竞价与代理历史列表响应。 */
 export const PublicMyBidsResponseSchema = struct({
@@ -185,11 +163,6 @@ export const PublicRegistrationInfoResponseSchema = strictStruct({
 export type PublicRegistrationInfoResponse = v.InferOutput<
   typeof PublicRegistrationInfoResponseSchema
 >;
-
-/** Public 登录请求；原始 key 只在 HTTP 到应用端口的短路径中存在，调试输出必须脱敏。 */
-export interface PublicLoginRequest {
-  key: string;
-}
 
 /** Public 登录结果；两个截止字段同时为 null 表示可撤销的永久会话。 */
 export const PublicLoginResponseSchema = struct({
@@ -236,8 +209,6 @@ export interface PublicSetSessionPreferenceRequest {
 export const WorldStatusResponseSchema = struct({
   enabled: v.boolean(),
 });
-
-export type WorldStatusResponse = v.InferOutput<typeof WorldStatusResponseSchema>;
 
 /** Public 世界目录响应，保持已发布的以世界 ID 为 key 的 JSON 结构。 */
 export const WorldsResponseSchema = struct({

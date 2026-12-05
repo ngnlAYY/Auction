@@ -13,8 +13,6 @@ export const PublicLotWatchResponseSchema = struct({
   version: v.pipe(integer, v.minValue(1)),
 });
 
-export type PublicLotWatchResponse = v.InferOutput<typeof PublicLotWatchResponseSchema>;
-
 /** 指定拍卖内当前用户的完整标记集合。 */
 export const PublicLotWatchesResponseSchema = struct({
   user_id: v.string(),

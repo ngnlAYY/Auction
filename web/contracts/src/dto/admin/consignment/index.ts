@@ -42,8 +42,6 @@ export const ListingAuctionConflictSchema = strictStruct({
   lot_id: ConsignmentUuidSchema,
   detected_at: ConsignmentTimestampSchema,
 });
-/** 可供运营追溯的拍卖碰撞。 */
-export type ListingAuctionConflict = v.InferOutput<typeof ListingAuctionConflictSchema>;
 
 /**
  * 不变量 1、6、7：下架绑定稳定命令、预期版本与私有说明。

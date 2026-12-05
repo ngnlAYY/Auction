@@ -82,15 +82,11 @@ export const AdminUserListItemResponseSchema = struct({
   blacklist_history: v.pipe(v.array(AdminUserBlacklistHistoryResponseSchema), v.readonly()),
 });
 
-export type AdminUserListItemResponse = v.InferOutput<typeof AdminUserListItemResponseSchema>;
-
 /** Admin 用户修改响应；生成 key 只在本次创建/重签响应中出现，调试输出必须脱敏。 */
 export const AdminUserMutationResponseSchema = struct({
   user: AdminUserResponseSchema,
   generated_key: optionalNullable(v.string()),
 });
-
-export type AdminUserMutationResponse = v.InferOutput<typeof AdminUserMutationResponseSchema>;
 
 /** 用户写回执的旧 decoder 闭集镜像；`user` 的未知字段同样拒绝。 */
 const AdminStrictUserResponseSchema = strictStruct(AdminUserResponseEntries);

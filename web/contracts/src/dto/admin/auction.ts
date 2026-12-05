@@ -103,11 +103,6 @@ export const ADMIN_UPDATE_AUCTION_SCHEDULE_RESPONSE_FIELD_POLICY = {
   numbers: "integers",
 } as const;
 
-/** Admin 拍卖计划修改成功响应；返回列表同形投影以显式携带三项计划时间。 */
-export type AdminUpdateAuctionScheduleResponse = v.InferOutput<
-  typeof AdminUpdateAuctionScheduleResponseSchema
->;
-
 /** `source_kind` 缺省时沿用旧契约的 URL 来源；URL 与 canonical JSON 必须二选一。装备 key
  * 只在 HTTPS 请求和应用适配器的短生命周期内使用，绝不进入成功响应。
  * 完整来源 URL 同样包含装备 key；调试输出不能只遮蔽 canonical JSON 中的独立 key 字段。 */

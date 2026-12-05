@@ -63,9 +63,6 @@ export const WithdrawListingSchema = strictStruct({
 const LISTING_OPERATION = v.picklist(["register", "reprice", "withdraw", "admin_delist"]);
 const SUCCESSFUL_DISPOSITION = v.picklist(["registered", "repriced", "unchanged", "closed"]);
 
-/** 可通过 HTTP 获得回执的操作。 */
-export type ListingOperation = v.InferOutput<typeof LISTING_OPERATION>;
-
 const RECEIPT_FIELDS = {
   command_id: ConsignmentUuidSchema,
   operation: LISTING_OPERATION,
@@ -99,8 +96,6 @@ export const StoredCommandReceiptSchema = v.union([
   CommandReceiptSchema,
   strictStruct({ ...RECEIPT_FIELDS, disposition: v.literal("rejected") }),
 ]);
-/** 查命令账本所记录的首次回执。 */
-export type StoredCommandReceipt = v.InferOutput<typeof StoredCommandReceiptSchema>;
 
 // 结果码沿用 Rust 已明确可落账的闭集。
 const STORED_COMMAND_HTTP_STATUS = {
@@ -142,6 +137,3 @@ export const StoredCommandResultSchema = v.pipe(
 );
 /** 本人从命令账本查到的首次业务结果。 */
 export type StoredCommandResult = v.InferOutput<typeof StoredCommandResultSchema>;
-
-/** 写命令的成功处置及账本中的业务拒绝。 */
-export type ListingDisposition = StoredCommandReceipt["disposition"];

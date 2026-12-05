@@ -36,10 +36,6 @@ export const AdminMailTemplateListResponseSchema = strictStruct({
   templates: v.pipe(v.array(AdminMailTemplateDtoSchema), v.readonly()),
 });
 
-export type AdminMailTemplateListResponse = v.InferOutput<
-  typeof AdminMailTemplateListResponseSchema
->;
-
 /** 模板列表中的 `revision` 决定编辑与提交能否继续；解析完整响应原文时必须传入，
  * 拒绝重复键与小数、指数、`-0` 等非整数词法。 */
 export const ADMIN_MAIL_TEMPLATE_LIST_FIELD_POLICY = {
@@ -64,10 +60,6 @@ export const AdminMailTemplateUpdateResponseSchema = strictStruct({
   /** 修订后的模板状态。 */
   template: AdminMailTemplateDtoSchema,
 });
-
-export type AdminMailTemplateUpdateResponse = v.InferOutput<
-  typeof AdminMailTemplateUpdateResponseSchema
->;
 
 /** 模板保存/恢复回执用于判定写入是否被接受；解析原文时必须传入。
  * 回执里的具型数字只有修订号，因此可以整份拒绝小数、指数与 `-0`。 */

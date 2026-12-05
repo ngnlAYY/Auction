@@ -80,5 +80,3 @@ export type SetupResponse = v.InferOutput<typeof SetupResponseSchema>;
 export const SetupErrorResponseSchema = struct({
   code: v.string(),
 });
-
-export type SetupErrorResponse = v.InferOutput<typeof SetupErrorResponseSchema>;

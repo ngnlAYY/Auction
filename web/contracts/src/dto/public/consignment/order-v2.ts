@@ -67,7 +67,6 @@ export type OrderStateV2 = v.InferOutput<typeof OrderStateV2Schema>;
 export type DeliveryStageV2 = v.InferOutput<typeof DeliveryStageV2Schema>;
 export type PaymentStageV2 = v.InferOutput<typeof PaymentStageV2Schema>;
 export type LegStageV2 = v.InferOutput<typeof LegStageV2Schema>;
-export type OrderActionV2 = v.InferOutput<typeof OrderActionV2Schema>;
 
 /** 订单版本从 1 开始，必须能由浏览器精确表示。 */
 export const OrderVersionV2Schema = v.pipe(

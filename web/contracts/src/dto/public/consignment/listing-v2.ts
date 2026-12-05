@@ -162,8 +162,6 @@ export const ListingStampV2Schema = strictStruct({
   listing_version: ListingVersionSchema,
   state: ListingStateV2Schema,
 });
-/** 逐件 L。 */
-export type ListingStampV2 = v.InferOutput<typeof ListingStampV2Schema>;
 
 const TRADEABLE_EQUIPMENT = v.pipe(
   EquipmentViewSchema,

@@ -71,11 +71,6 @@ export const AdminAlertWebhookListResponseSchema = strictStruct({
   entries: v.pipe(v.array(AdminAlertWebhookEntryResponseSchema), v.readonly()),
 });
 
-/** 最近一页 webhook 投递安全投影。 */
-export type AdminAlertWebhookListResponse = v.InferOutput<
-  typeof AdminAlertWebhookListResponseSchema
->;
-
 /** 确认告警请求；`command_id`、`reason` 缺失或为 `null` 时按空串处理。 */
 export interface AdminAlertAcknowledgeRequest {
   command_id: string;
@@ -117,9 +112,6 @@ export const ADMIN_ALERT_COMMAND_RESPONSE_FIELD_POLICY = {
   uniqueKeys: "all",
   numbers: "integers",
 } as const;
-
-/** 告警确认/静默命令响应。 */
-export type AdminAlertCommandResponse = v.InferOutput<typeof AdminAlertCommandResponseSchema>;
 
 /** 导航待办计数：人工对账、待确认恢复、活动告警，以及按需输出的未结案结算退件。 */
 export const AdminPendingCountsResponseSchema = strictStruct({

@@ -23,8 +23,6 @@ export const QuarantineVersionSchema = v.pipe(
   v.minValue(1),
   v.maxValue(JSON_MAX_SAFE_INTEGER),
 );
-/** 隔离版本。 */
-export type QuarantineVersion = v.InferOutput<typeof QuarantineVersionSchema>;
 
 /** 隔离投影的持久态。 */
 export const QuarantineStateSchema = v.picklist(["active", "released"]);
@@ -51,8 +49,6 @@ export type QuarantineReason = v.InferOutput<typeof QuarantineReasonSchema>;
 
 /** Admin 在隔离详情上可执行的后续动作。 */
 export const QuarantineActionSchema = v.picklist(["recheck", "release"]);
-/** 隔离动作。 */
-export type QuarantineAction = v.InferOutput<typeof QuarantineActionSchema>;
 
 /** 脱敏清单中的附件种类。 */
 export const QuarantineObservationItemKindSchema = v.picklist([
@@ -101,8 +97,6 @@ export const QuarantineObservationItemSchema = v.pipe(
     return external_equipment_id === null && amount === null;
   }),
 );
-/** 脱敏观察项。 */
-export type QuarantineObservationItem = v.InferOutput<typeof QuarantineObservationItemSchema>;
 
 /** 一条追加观察的安全投影；原文只在受控证据中保存。 */
 export const QuarantineObservationSchema = v.pipe(
@@ -180,8 +174,6 @@ export const QuarantineReleaseOutcomeSchema = v.union([
   strictStruct(RELEASE_BRANCH_ENTRIES.auction_return_case),
   strictStruct(RELEASE_BRANCH_ENTRIES.auction_recovery_return),
 ]);
-/** 解除结果与 owner 引用。 */
-export type QuarantineReleaseOutcome = v.InferOutput<typeof QuarantineReleaseOutcomeSchema>;
 
 /** 已解除隔离的最终决定记录。 */
 export const QuarantineReleaseRecordSchema = strictStruct({
@@ -190,8 +182,6 @@ export const QuarantineReleaseRecordSchema = strictStruct({
   released_at: ConsignmentTimestampSchema,
   outcome: QuarantineReleaseOutcomeSchema,
 });
-/** 解除记录。 */
-export type QuarantineReleaseRecord = v.InferOutput<typeof QuarantineReleaseRecordSchema>;
 
 /** Admin 隔离详情。只返回安全投影，不含原证密文、正文、预约码或装备 key。 */
 export const QuarantineDetailSchema = v.pipe(
@@ -321,8 +311,6 @@ export const ConsignmentHoldReceiptSchema = v.pipe(
         state === "held_off_market"),
   ),
 );
-/** 止售回执。 */
-export type ConsignmentHoldReceipt = v.InferOutput<typeof ConsignmentHoldReceiptSchema>;
 
 /** Admin 下架 v2 的两种合法回执：未代管件关闭，代管件设置独立止售。 */
 export const ConsignmentDelistReceiptV2Schema = v.union([
@@ -346,15 +334,6 @@ export const ConsignmentDelistReceiptV2Schema = v.union([
     hold_id: ConsignmentUuidSchema,
   }),
 ]);
-/** Admin 下架回执。 */
-export type ConsignmentDelistReceiptV2 = v.InferOutput<typeof ConsignmentDelistReceiptV2Schema>;
-
-/** Admin 解除指定运营止售。不变量 1、6：稳定 UUIDv4、预期版本与原 hold。 */
-export interface ReleaseConsignmentHoldRequest {
-  command_id: string;
-  expected_version: number;
-  hold_id: string;
-}
 
 /** 解除止售请求的闭集线协议。 */
 export const ReleaseConsignmentHoldRequestSchema = strictStruct({

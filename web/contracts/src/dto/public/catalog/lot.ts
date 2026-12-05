@@ -44,10 +44,6 @@ export const PublicFinalRestrictionResponseSchema = struct({
   existing_slow_proxy_converted: v.boolean(),
 });
 
-export type PublicFinalRestrictionResponse = v.InferOutput<
-  typeof PublicFinalRestrictionResponseSchema
->;
-
 /** 公开装备 stat 的稳定 JSON 形状。 */
 export const PublicEquipmentStatResponseSchema = struct({
   value: v.string(),
@@ -80,8 +76,6 @@ export const PublicEquipmentResponseSchema = struct({
   category: v.string(),
   attributes: optionalNullable(jsonValue),
 });
-
-export type PublicEquipmentResponse = v.InferOutput<typeof PublicEquipmentResponseSchema>;
 
 /** 正式竞拍 lot 的公开契约。 */
 export const PublicLiveLotResponseSchema = struct({
@@ -133,27 +127,17 @@ export const PublicPreviewEquipmentResponseSchema = struct({
   category: optionalField(NONEMPTY_STRING),
 });
 
-export type PublicPreviewEquipmentResponse = v.InferOutput<
-  typeof PublicPreviewEquipmentResponseSchema
->;
-
 /** 预览 lot 详情沿用摘要字段，并附加完整公开装备投影。 */
 export const PublicPreviewLotDetailResponseSchema = struct({
   ...PublicPreviewLotResponseEntries,
   equipment: PublicPreviewEquipmentResponseSchema,
 });
 
-export type PublicPreviewLotDetailResponse = v.InferOutput<
-  typeof PublicPreviewLotDetailResponseSchema
->;
-
 /** lot 列表的无标签数组，保持旧 JSON 契约的 preview/live 形状。 */
 export const PublicLotListItemsResponseSchema = v.union([
   v.array(PublicPreviewLotResponseSchema),
   v.array(PublicLiveLotResponseSchema),
 ]);
-
-export type PublicLotListItemsResponse = v.InferOutput<typeof PublicLotListItemsResponseSchema>;
 
 /** lot 详情的无标签对象，保持旧 JSON 契约的 preview/live 形状。 */
 export const PublicLotDetailItemResponseSchema = v.union([

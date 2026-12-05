@@ -196,8 +196,9 @@ export function Blacklist(): JSX.Element {
 
 `web/contracts/src` 的目录结构与 `crates/auction-contracts/src` 相同。两边的字段名、可空性、默认值与取值集合必须保持一致；后端 DTO 变化时在同一个提交里同步。
 
-- 浏览器接收的 DTO：导出 `XxxSchema`（valibot）与 `type Xxx = v.InferOutput<typeof XxxSchema>`。
-- 浏览器发出的 DTO：只导出 `interface`。后端带 `skip_serializing_if` 的字段写成可选属性并在值缺失时省略，其余可空字段写成 `T | null` 并原样发送 `null`。
+- 类型按需导出：只在有调用方时才写类型别名或 `interface`。
+- 浏览器接收的 DTO：导出 `XxxSchema`（valibot）；需要类型时写 `type Xxx = v.InferOutput<typeof XxxSchema>`。
+- 浏览器发出的 DTO：只导出 `interface`，不为浏览器不发送的后端请求写镜像。后端带 `skip_serializing_if` 的字段写成可选属性并在值缺失时省略，其余可空字段写成 `T | null` 并原样发送 `null`。
 - 结构体用 `@auction/contracts/wire` 的 `struct({...})`；后端带 `deny_unknown_fields` 时用 `strictStruct({...})`。不直接用 `v.object`、`v.strictObject`：它们会把数组当成对象解码。
 - `flatten`：把被平铺结构体的字段表单独导出为 `XxxEntries`，在外层写 `struct({ ...XxxEntries, 其余字段 })`。`untagged` 枚举用 `v.union` 并保持声明顺序。
 

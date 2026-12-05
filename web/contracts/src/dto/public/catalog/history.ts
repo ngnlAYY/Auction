@@ -9,8 +9,6 @@ export const PublicDefeatedProxyResponseSchema = struct({
   maximum_amount: integer,
 });
 
-export type PublicDefeatedProxyResponse = v.InferOutput<typeof PublicDefeatedProxyResponseSchema>;
-
 /** Public 竞价日志条目的稳定响应。 */
 export const PublicBidLogEntryResponseSchema = struct({
   id: v.string(),
