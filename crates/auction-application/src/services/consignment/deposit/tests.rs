@@ -35,13 +35,7 @@ fn version(value: u64) -> ListingVersion {
 
 fn setup() -> (Arc<FakeDepositStore>, DepositCommandService) {
     let fake = Arc::new(FakeDepositStore::new());
-    let service = DepositCommandService::new(
-        fake.clone(),
-        fake.clone(),
-        fake.clone(),
-        fake.clone(),
-        fake.clone(),
-    );
+    let service = DepositCommandService::from_repository(fake.clone());
     (fake, service)
 }
 

@@ -397,13 +397,8 @@ async fn permit_with(
     expected_manifest_digest: [u8; 32],
 ) -> PostPermit {
     let stores = Arc::new(NeverStores);
-    let service = auction_application::consignment::DepositCommandService::new(
-        stores.clone(),
-        stores.clone(),
-        stores.clone(),
-        stores.clone(),
-        stores,
-    );
+    let service =
+        auction_application::consignment::DepositCommandService::from_repository(stores.clone());
     let input = auction_application::consignment::StartDispositionWriteInput {
         final_decision_id: Uuid::new_v4(),
         action: auction_application::consignment::DispositionAction::Take,

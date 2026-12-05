@@ -1216,13 +1216,7 @@ async fn postgres_disabled_service_continues_started_disposition() {
     assert!(runtime.has_consignment_work().await.expect("读取寄售存量"));
 
     let repository = Arc::new(repository(&database).await);
-    let commands = Arc::new(DepositCommandService::new(
-        repository.clone(),
-        repository.clone(),
-        repository.clone(),
-        repository.clone(),
-        repository.clone(),
-    ));
+    let commands = Arc::new(DepositCommandService::from_repository(repository.clone()));
     let transport = Arc::new(CountingTransport::default());
     let service = DispositionMaintenanceService::new(commands, repository, transport.clone());
     let now = auction_time::Timestamp::now();
@@ -1688,13 +1682,7 @@ async fn postgres_disposition_take_and_return_use_expected_observation_id() {
     .expect("写入冻结清单");
 
     let repo = Arc::new(repository(&database).await);
-    let commands = Arc::new(DepositCommandService::new(
-        repo.clone(),
-        repo.clone(),
-        repo.clone(),
-        repo.clone(),
-        repo.clone(),
-    ));
+    let commands = Arc::new(DepositCommandService::from_repository(repo.clone()));
     let service =
         DispositionMaintenanceService::new(commands, repo, Arc::new(ExpectedObservationTransport));
     let now = auction_time::Timestamp::now();
@@ -1781,13 +1769,7 @@ async fn postgres_disposition_take_and_return_use_expected_observation_id() {
     .await
     .expect("写入冻结清单");
     let ret_repo = Arc::new(repository(&ret_db).await);
-    let ret_commands = Arc::new(DepositCommandService::new(
-        ret_repo.clone(),
-        ret_repo.clone(),
-        ret_repo.clone(),
-        ret_repo.clone(),
-        ret_repo.clone(),
-    ));
+    let ret_commands = Arc::new(DepositCommandService::from_repository(ret_repo.clone()));
     let ret_service = DispositionMaintenanceService::new(
         ret_commands,
         ret_repo,

@@ -189,13 +189,7 @@ pub(super) async fn attach_loops(
         repository = repository.with_disposition_proof_verifier(verifier);
     }
     let repository = Arc::new(repository);
-    let commands = Arc::new(DepositCommandService::new(
-        repository.clone(),
-        repository.clone(),
-        repository.clone(),
-        repository.clone(),
-        repository.clone(),
-    ));
+    let commands = Arc::new(DepositCommandService::from_repository(repository.clone()));
     // 季窗与换季提醒同源；日历缺失/无效时只处理存量，不阻断 Worker 启动。
     let calendar = match config.auction.schedule_calendar() {
         Ok(Some(calendar)) if calendar.early_bird().is_some() => {

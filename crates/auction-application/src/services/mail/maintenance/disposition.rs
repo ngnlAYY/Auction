@@ -860,13 +860,7 @@ mod tests {
         DispositionMaintenanceService,
     ) {
         let fake = Arc::new(FakeDepositStore::new());
-        let commands = Arc::new(DepositCommandService::new(
-            fake.clone(),
-            fake.clone(),
-            fake.clone(),
-            fake.clone(),
-            fake.clone(),
-        ));
+        let commands = Arc::new(DepositCommandService::from_repository(fake.clone()));
         let work = Arc::new(TestWorkStore::new(claims));
         let transport = Arc::new(TestTransport::default());
         let service = DispositionMaintenanceService::new(commands, work.clone(), transport.clone());
@@ -1483,13 +1477,7 @@ mod tests {
             QuarantineReason::TakeUnproven,
             Uuid::from_u128(71),
         );
-        let commands = Arc::new(DepositCommandService::new(
-            fake.clone(),
-            fake.clone(),
-            fake.clone(),
-            fake.clone(),
-            fake.clone(),
-        ));
+        let commands = Arc::new(DepositCommandService::from_repository(fake.clone()));
         let work = Arc::new(TestQuarantineStore::new(Vec::new()));
         let reader = Arc::new(TestReader::new(replies));
         let service = QuarantineRecheckService::new(commands, work.clone(), reader.clone());
