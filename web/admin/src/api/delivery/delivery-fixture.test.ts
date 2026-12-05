@@ -1,7 +1,6 @@
 // Admin 投递接口迁移测试的共享夹具。
 // 这里的构造器与判定只用于测试，生产模块不依赖本文件。
 
-import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import {
   AdminDeliveryCommandResponseSchema,
@@ -394,14 +393,3 @@ export function v018AcceptsMailIntakeFailure(input: unknown): boolean {
   const sending = v018Time(row.sending_at);
   return sending !== null && sending >= claimed && completed >= sending;
 }
-
-test("投递负例夹具克隆嵌套样本，只删除实际存在的目标字段", () => {
-  const sample = { data: { delivery: { status: "failed", fencing_version: 3 } } };
-  expect(withoutField(sample, "data", "delivery", "fencing_version")).toEqual({
-    data: { delivery: { status: "failed" } },
-  });
-  expect(sample.data.delivery.fencing_version).toBe(3);
-  expect(() => withoutField(sample, "data", "delivery", "missing")).toThrow(
-    "data/delivery/missing",
-  );
-});

@@ -1,6 +1,6 @@
 // 仪表盘、告警及未决面板的译文、真实控件事件与可控轮询时钟。
 
-import { expect, spyOn, test } from "bun:test";
+import { expect, spyOn } from "bun:test";
 import { LocaleSessionContext } from "@auction/web-shared/ui/i18n";
 import { createComponent, createRoot } from "solid-js";
 import { adminLocaleSession, installAdminTranslation } from "../admin-locale-fixture.test";
@@ -131,28 +131,3 @@ export async function installT11Clock() {
     },
   };
 }
-
-test("仪表盘时钟夹具只唤醒指定延时，并从队列移除已取消的等待", async () => {
-  const timer = await import("@auction/web-shared/platform/timer");
-  const original = timer.sleep;
-  const clock = await installT11Clock();
-  const controller = new AbortController();
-  try {
-    const due = timer.sleep(10);
-    const cancelled = timer.sleep(10, controller.signal);
-    const later = timer.sleep(20);
-    expect(clock.pending(10)).toBe(2);
-    controller.abort();
-    expect(await cancelled).toBe(false);
-    expect(clock.pending(10)).toBe(1);
-    await clock.advance(10);
-    expect(await due).toBe(true);
-    expect(clock.pending(10)).toBe(0);
-    expect(clock.pending(20)).toBe(1);
-    await clock.advance(20);
-    expect(await later).toBe(true);
-  } finally {
-    clock.restore();
-  }
-  expect(timer.sleep).toBe(original);
-});

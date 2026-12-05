@@ -24,7 +24,7 @@ import {
   heldListing,
   LISTING_ID,
   success,
-} from "./fixtures";
+} from "./consignment-fixture";
 
 type Tree = Parameters<Parameters<typeof withAdminTree>[1]>[0];
 type View = Pick<Tree, "find">;

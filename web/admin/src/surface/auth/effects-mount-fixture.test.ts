@@ -1,6 +1,6 @@
 // 认证副作用测试的会话挂载与真实登录表单驱动。
 
-import { expect, test } from "bun:test";
+import { expect } from "bun:test";
 import { createRoot, flush } from "solid-js";
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import { createComponent, mountNode, required } from "../solid-dom-fixture";
@@ -184,19 +184,3 @@ export async function verifyBroadcastLogin(
     }
   }
 }
-
-test("会话挂载夹具卸载时取消待读请求并恢复全局属性", async () => {
-  const originalFetch = globalThis.fetch;
-  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
-  const stubs = transport();
-  const mounted = mountSession(stubs);
-  try {
-    await settleAuth();
-    expect(stubs.get.pendingCount()).toBe(1);
-  } finally {
-    mounted.dispose();
-  }
-  expect(stubs.get.cancelled).toBe(1);
-  expect(globalThis.fetch).toBe(originalFetch);
-  expect(Object.getOwnPropertyDescriptor(globalThis, "document")).toEqual(originalDocument);
-});

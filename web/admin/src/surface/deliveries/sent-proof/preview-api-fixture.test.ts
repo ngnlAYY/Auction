@@ -1,12 +1,10 @@
 // Rust 的预览替身位于 HTTP 入口之前；保留它接收到的投递、证据与交付顺序。
 
-import { expect, spyOn, test } from "bun:test";
+import { spyOn } from "bun:test";
 import { err, type Result } from "@auction/web-shared/result";
-import { createAdminRequestHarness } from "../../../api/api-request-fixture";
 import type { previewDeliverySentProof } from "../../../api/delivery";
 import { type AdminApiFailure, adminApiFailureClient } from "../../../api/failure";
 import { settle } from "../delivery-dom-fixture.test";
-import { requestAndPreview } from "./sent-proof-fixture";
 
 type Request = Parameters<typeof previewDeliverySentProof>;
 type Reply = Awaited<ReturnType<typeof previewDeliverySentProof>>;
@@ -58,34 +56,3 @@ export function deferredPreview() {
 export function stalePreview(): Result<never, AdminApiFailure> {
   return err(adminApiFailureClient("stale_delivery_state"));
 }
-
-test("预览夹具退出时结束未兑现的回执并恢复请求函数", async () => {
-  const api = await import("../../../api/delivery");
-  const original = api.previewDeliverySentProof;
-  const harness = createAdminRequestHarness();
-  try {
-    const { host } = harness.registerHost();
-    harness.installFetch([]);
-    const { request } = requestAndPreview("7000001", false, false);
-    const args: Request = [
-      host,
-      request.deliveryId,
-      request.evidenceReference,
-      request.evidence,
-      new AbortController().signal,
-    ];
-    const deferred = deferredPreview();
-    const pending: Promise<Reply>[] = [];
-    await withPreviewApi(
-      () => deferred.promise,
-      async (requests) => {
-        pending.push(api.previewDeliverySentProof(...args));
-        expect(requests).toEqual([args]);
-      },
-    );
-    expect(await pending[0]).toEqual({ ok: false, error: { status: null, code: "network_error" } });
-    expect(api.previewDeliverySentProof).toBe(original);
-  } finally {
-    harness.cleanup();
-  }
-});

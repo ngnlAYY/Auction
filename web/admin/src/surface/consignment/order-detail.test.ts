@@ -1,7 +1,6 @@
 // Admin 订单详情：处置面板宿主与反馈常驻外层 Detail，不随刷新卸载；证据列表无键碰撞且响应更新。
 
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 
 import {
   installFixtureFetch,
@@ -9,20 +8,15 @@ import {
   recordRequest,
   TEST_SESSION_BODY,
 } from "../../api/api-request-fixture";
+import { adminFixtureText } from "../../api/t11-contract-fixture.test";
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import { requireElement, withAdminTree } from "../settlement/settlement-tree-fixture.test";
 import { settle } from "../solid-dom-fixture";
-import { failure, success } from "./fixtures";
+import { failure, success } from "./consignment-fixture";
 
 type Tree = Parameters<Parameters<typeof withAdminTree>[1]>[0];
 
-const FIXTURES = new URL(
-  "../../../../../crates/auction-contracts/tests/fixtures/admin/",
-  import.meta.url,
-);
-const ORDER_JSON = JSON.parse(
-  readFileSync(new URL("consignment-order-v2.json", FIXTURES), "utf8"),
-) as {
+const ORDER_JSON = JSON.parse(adminFixtureText("consignment-order-v2")) as {
   data: Record<string, unknown> & { contract_id: string; version: number };
 };
 const CONTRACT = ORDER_JSON.data.contract_id;

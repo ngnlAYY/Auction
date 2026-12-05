@@ -1,21 +1,11 @@
 // 运行配置文档必需键的回归：样本直接读取 Admin 契约夹具。
 
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-
+import { adminFixtureText } from "../t11-contract-fixture.test";
 import { validRuntimeDocument } from "./document";
 import { createRuntimeConfigFixtures } from "./runtime-config-fixture";
 
-const FIXTURES = new URL(
-  "../../../../../crates/auction-contracts/tests/fixtures/admin/",
-  import.meta.url,
-);
-
-function fixtureText(name: string): string {
-  return readFileSync(new URL(`${name}.json`, FIXTURES), "utf8");
-}
-
-const { defaultDocument } = createRuntimeConfigFixtures(fixtureText);
+const { defaultDocument } = createRuntimeConfigFixtures(adminFixtureText);
 
 test("运行配置文档缺少必需键时返回失败", () => {
   const projection = defaultDocument();

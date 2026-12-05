@@ -1,4 +1,4 @@
-// 对照 Rust 场次排期与生命周期对话框的失败、重读和新命令时序。
+// 场次排期与生命周期对话框的失败、重读和新命令时序。
 
 import { expect, test } from "bun:test";
 import { withUtc } from "../auction-time-fixture.test";

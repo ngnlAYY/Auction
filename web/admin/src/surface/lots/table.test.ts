@@ -1,4 +1,4 @@
-// 对照 Rust 拍品列表窄屏排序的选项、方向及桌面表头 ARIA 语义。
+// 拍品列表窄屏排序的选项、方向及桌面表头 ARIA 语义。
 
 import { expect, test } from "bun:test";
 import { AdminAuctionResponseSchema } from "@auction/contracts/dto/admin/settlement";

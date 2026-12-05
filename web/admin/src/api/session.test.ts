@@ -1,7 +1,6 @@
 // Admin 会话读取的时间投影、401 判定与重试等待回归。
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { AdminSessionResponseSchema } from "@auction/contracts/dto/admin/session";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
@@ -15,15 +14,7 @@ import {
   registerAdminSessionHost,
 } from "./session";
 import { retryAfterMillis } from "./session-time";
-
-const fixtures = new URL(
-  "../../../../crates/auction-contracts/tests/fixtures/admin/",
-  import.meta.url,
-);
-
-function fixture(name: string): string {
-  return readFileSync(new URL(name, fixtures), "utf8");
-}
+import { adminFixtureText } from "./t11-contract-fixture.test";
 
 const hosts: AdminSessionHostRegistration[] = [];
 const restorers: Array<() => void> = [];
@@ -90,7 +81,7 @@ describe("Admin 会话接口", () => {
   });
 
   test("decodes_server_session_projection_with_server_time", async () => {
-    installResponse(new Response(fixture("session.json"), { status: 200 }));
+    installResponse(new Response(adminFixtureText("session"), { status: 200 }));
     const session = await fetchAdminSession(host().host, signal());
     expect(session.ok).toBe(true);
     if (!session.ok) throw new Error("会话样本读取失败");
@@ -102,7 +93,7 @@ describe("Admin 会话接口", () => {
   });
 
   test("timed_session_projection_rejects_missing_or_invalid_time_and_unknown_fields", async () => {
-    const parsed = parseJson(fixture("session.json"));
+    const parsed = parseJson(adminFixtureText("session"));
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) throw new Error("会话样本不是合法 JSON");
     const original = structuredClone(jsonObject(parsed.value, "会话样本"));
@@ -146,7 +137,7 @@ describe("Admin 会话接口", () => {
   });
 
   test("default_admin_session_fixture_keeps_the_published_fields", async () => {
-    const body = fixture("session-default.json");
+    const body = adminFixtureText("session-default");
     const parsed = parseJson(body);
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) throw new Error("缺省会话样本不是合法 JSON");
@@ -162,7 +153,7 @@ describe("Admin 会话接口", () => {
   });
 
   test("session_activity_contract_fixture", async () => {
-    const body = fixture("session-activity.json");
+    const body = adminFixtureText("session-activity");
     installBody(200, body);
     const session = await fetchAdminSession(host().host, signal());
     expect(session.ok).toBe(true);

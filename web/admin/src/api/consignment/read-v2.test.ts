@@ -1,24 +1,16 @@
 // 用 Rust 契约的共享 v2 夹具核对 Admin 列表与详情的解码。
 
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 
 import { createAdminRequestHarness } from "../api-request-fixture";
+import { adminFixtureText } from "../t11-contract-fixture.test";
 import { fetchAdminListingsV2, fetchAdminListingV2, LISTINGS_V2_URL } from "./read-v2";
 
-const FIXTURES = new URL(
-  "../../../../../crates/auction-contracts/tests/fixtures/admin/",
-  import.meta.url,
-);
 const SIGNAL = () => new AbortController().signal;
 const NO_FILTERS = { world: "", mode: "", state: "", sellerUserId: "" };
 
-function fixture(name: string): string {
-  return readFileSync(new URL(name, FIXTURES), "utf8");
-}
-
 test("共享夹具的 v2 列表解码，止售与动作清单原样保留", async () => {
-  const body = fixture("consignment-listings-v2.json");
+  const body = adminFixtureText("consignment-listings-v2");
   const { data } = JSON.parse(body) as { data: { page: number; page_size: number; total: number } };
   const harness = createAdminRequestHarness();
   try {
@@ -42,7 +34,7 @@ test("共享夹具的 v2 列表解码，止售与动作清单原样保留", asyn
 });
 
 test("共享夹具的 v2 详情解码；挂单身份不符判响应无效", async () => {
-  const body = fixture("consignment-listing-v2-detail.json");
+  const body = adminFixtureText("consignment-listing-v2-detail");
   const { data } = JSON.parse(body) as { data: { record: { listing: { listing_id: string } } } };
   const listingId = data.record.listing.listing_id;
   const harness = createAdminRequestHarness();

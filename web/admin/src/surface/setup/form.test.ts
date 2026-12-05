@@ -1,7 +1,6 @@
 // 首次部署配置表单的确认目标失效与结果未知反馈回归。
 
 import { afterEach, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { createRoot, For, flush, Show, untrack } from "solid-js";
@@ -9,14 +8,10 @@ import { installBrowserRequest } from "../../api/api-request-fixture";
 
 import { jsonObject } from "../../api/json-fixture";
 import { spyOnBrowserFetch } from "../../api/t1-request-fixture.test";
+import { adminFixtureText } from "../../api/t11-contract-fixture.test";
 import { installAdminTranslation } from "../admin-locale-fixture.test";
 import { createSetupDraft, type SetupDraft, setupDraftSet } from "./draft";
 import { ConfigurationForm } from "./form";
-
-const fixtures = new URL(
-  "../../../../../crates/auction-contracts/tests/fixtures/admin/",
-  import.meta.url,
-);
 
 const restorers: Array<() => void> = [];
 
@@ -213,10 +208,7 @@ async function waitFor(condition: () => boolean, label: string): Promise<void> {
 }
 
 test("setup_target_mismatch_clears_confirmation_and_allows_reconfirming：目标不一致时清除确认并允许重新确认", async () => {
-  const responseBody = readFileSync(
-    new URL("setup-confirm-target-mismatch.json", fixtures),
-    "utf8",
-  );
+  const responseBody = adminFixtureText("setup-confirm-target-mismatch");
   installTranslation();
   restorers.push(installBrowserRequest());
   const seen = installFetch(400, responseBody);

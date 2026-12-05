@@ -1,4 +1,4 @@
-// 对照 Rust 拍品编号和起拍价边界。
+// 拍品编号和起拍价边界。
 
 import { expect, test } from "bun:test";
 import { adminLotCodeFor, parseStartPrice } from "./presentation";

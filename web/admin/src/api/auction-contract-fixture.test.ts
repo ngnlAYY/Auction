@@ -1,7 +1,6 @@
 // 场次、拍品与录入接口测试共用的后端样本、解码和请求替身。
 
-import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { expect } from "bun:test";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
 import { parseJson } from "@auction/web-shared/net/wire";
@@ -15,10 +14,7 @@ import {
 } from "./api-request-fixture";
 import type { AdminSessionHost } from "./session";
 
-const FIXTURES = new URL(
-  "../../../../crates/auction-contracts/tests/fixtures/admin/",
-  import.meta.url,
-);
+export { adminFixtureText as fixtureText } from "./t11-contract-fixture.test";
 
 /** Rust 契约测试用的场次 ID。 */
 export const AUCTION_ID = "0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f1a2b";
@@ -26,11 +22,6 @@ export const AUCTION_ID = "0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f1a2b";
 export const LOT_ID = "0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f1a2c";
 /** 测试公开写入口所需的有效命令 ID。 */
 export const COMMAND_ID = "00000000-0000-4000-8000-000000000002";
-
-/** 直接读取 Rust 测试引用的生产契约样本。 */
-export function fixtureText(name: string): string {
-  return readFileSync(new URL(`${name}.json`, FIXTURES), "utf8");
-}
 
 /** 断言成功后取值，即使失败结果也含字段时也不会继续误测。 */
 export function success<T>(
@@ -128,12 +119,3 @@ export async function requestFixture<T>(
 export const SESSION_REPLY: Reply = { body: JSON.stringify(TEST_SESSION_BODY) };
 /** 写入前的会话复核请求。 */
 export const SESSION_REQUEST = ["GET", "/api/v1/admin/session?include=server_time"] as const;
-
-test("契约负例夹具仅移除指定嵌套字段，缺少目标字段时失败", () => {
-  const body = '{"code":"ok","data":{"id":"lot-1","version":2}}';
-  expect(parseJson(withoutField(body, "/data/version"))).toEqual({
-    ok: true,
-    value: { code: "ok", data: { id: "lot-1" } },
-  });
-  expect(() => withoutField(body, "/data/absent")).toThrow();
-});

@@ -82,6 +82,9 @@ test("shared_mail_check_preserves_per_world_inconclusive_results", () => {
   const result = mustSucceed(decodeCredentialCheck(check, credential));
   expect(result.checks).toHaveLength(2);
   expect(result.checks.map((check) => check.status)).toEqual(["inconclusive", "inconclusive"]);
+  const forum = { ...check, checks: [{ world: "shared", status: "inconclusive" }] };
+  const forumCredential = { ...credential, kind: "forum_cookie" };
+  expect(mustSucceed(decodeCredentialCheck(forum, forumCredential)).checks).toHaveLength(1);
 
   const checks = [payload.checks[0], { ...payload.checks[1], world: "main" }];
   const duplicate = mustSucceed(decode(AdminCredentialCheckResponseSchema, { ...payload, checks }));

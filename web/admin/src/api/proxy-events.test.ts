@@ -1,4 +1,4 @@
-// 对照 Rust 代理历史的页码和游标回执。
+// 代理历史的页码和游标回执。
 
 import { expect, test } from "bun:test";
 import { AdminProxyEventListResponseSchema } from "@auction/contracts/dto/admin/proxy";

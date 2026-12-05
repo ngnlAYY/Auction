@@ -1,7 +1,6 @@
 // 用 Rust 契约样本和内存传输验证各接口在实际入口应用整数词法。
 
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { err, type Result } from "@auction/web-shared/result";
 import { adminAuditFilterDefault, fetchAdminAudit } from "./audit";
@@ -28,11 +27,8 @@ import {
 } from "./runtime-switches";
 import { type AdminSessionHost, registerAdminSessionHost } from "./session";
 import { fetchAdminSettlement } from "./settlement";
+import { adminFixtureText } from "./t11-contract-fixture.test";
 
-const FIXTURES = new URL(
-  "../../../../crates/auction-contracts/tests/fixtures/admin/",
-  import.meta.url,
-);
 const COMMAND_ID = "00000000-0000-4000-8000-000000000007";
 const LOT_ID = "0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f1a2c";
 const AUCTION_ID = "0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f1a2b";
@@ -44,14 +40,10 @@ const INVALID_WRITE_RECEIPT = {
   responseStatus: null,
 } as const;
 const SESSION_PATH = "/api/v1/admin/session?include=server_time";
-const SESSION_BODY = adminContract("session");
+const SESSION_BODY = adminFixtureText("session");
 
 type Run<T> = (host: AdminSessionHost, signal: AbortSignal) => Promise<T>;
 type RecordedRequest = { readonly method: string; readonly url: string; readonly body: string };
-
-function adminContract(name: string): string {
-  return readFileSync(new URL(`${name}.json`, FIXTURES), "utf8");
-}
 
 function requireOk<T>(result: Result<T, unknown>): T {
   if (!result.ok) throw new Error(`样本应通过，实际错误 ${JSON.stringify(result.error)}`);
@@ -200,16 +192,6 @@ function writeFixture<T>(body: string, method: string, path: string, write: Run<
   });
 }
 
-test("审计页拒绝分页总数的小数词法", async () => {
-  await verifyRead(
-    adminContract("audit"),
-    "/data/total",
-    "/api/v1/admin/audit?page=1&page_size=50",
-    (host, signal) => fetchAdminAudit(host, 1, adminAuditFilterDefault(), 50, signal),
-    INVALID_RESPONSE,
-  );
-});
-
 test("录入准备按整数词法解析装备等级，允许浮点属性", () => {
   const body = '{"level":7,"stats":{"attack":{"value":"+7","base":7.0}}}';
   const prepare = (text: string) => prepareAdminIntakeOnce("json", "", text, 1000, "Player");
@@ -221,7 +203,7 @@ test("录入准备按整数词法解析装备等级，允许浮点属性", () =>
 
 test("录入命令回执拒绝拍品编号的小数词法", async () => {
   await verifyLexical(
-    adminContract("lot-intake-command"),
+    adminFixtureText("lot-intake-command"),
     "/data/lot_number",
     (text) =>
       writeFixture(text, "POST", "/api/v1/admin/worlds/main/auction-intake/items", (host, signal) =>
@@ -245,31 +227,11 @@ test("录入命令回执拒绝拍品编号的小数词法", async () => {
   );
 });
 
-test("代理历史拒绝数组行里版本的小数词法", async () => {
-  await verifyRead(
-    adminContract("proxy-events"),
-    "/data/proxy_events/0/state_version",
-    `/api/v1/admin/lots/${LOT_ID}/proxy-events?page=1&page_size=50`,
-    (host, signal) => fetchAdminProxyEvents(host, LOT_ID, 1, 50, signal),
-    INVALID_RESPONSE,
-  );
-});
-
-test("拍品列表拒绝决定编辑版本的小数词法", async () => {
-  await verifyRead(
-    adminContract("lots"),
-    "/data/lots/0/state_version",
-    `/api/v1/admin/auctions/${AUCTION_ID}/lots?page=1&page_size=50`,
-    (host, signal) => fetchAdminLots(host, AUCTION_ID, 1, 50, signal),
-    INVALID_RESPONSE,
-  );
-});
-
 test("拍品修改回执拒绝版本的小数词法", async () => {
   const lotId = "00000000-0000-4000-8000-000000000023";
   const prepare = prepareAdminLotUpdateOnce(1, "set_start_price", 2000);
   await verifyLexical(
-    adminContract("lot-update-command"),
+    adminFixtureText("lot-update-command"),
     "/data/lot/state_version",
     (text) =>
       writeFixture(text, "PATCH", `/api/v1/admin/lots/${lotId}`, (host, signal) =>
@@ -279,24 +241,117 @@ test("拍品修改回执拒绝版本的小数词法", async () => {
   );
 });
 
-test("邮件轮询状态拒绝暂停版本的小数词法", async () => {
-  await verifyRead(
-    adminContract("mail-diagnostics"),
-    "/data/polling/state_version",
-    "/api/v1/admin/mail?mailbox_key=main&include_diagnostics=true",
-    (host, signal) => fetchMailState(host, "main", signal),
-    INVALID_RESPONSE,
-  );
-});
-
 const RENAME_LIST_PATH = "/api/v1/admin/renames?page=1&page_size=50";
 
 function readRenames(host: AdminSessionHost, signal: AbortSignal) {
   return fetchAdminRenames(host, "all", "", 1, 50, signal);
 }
 
+const READ_CASES: ReadonlyArray<
+  readonly [string, string, string, Run<Result<unknown, unknown>>, unknown]
+> = [
+  [
+    "audit",
+    "/data/total",
+    "/api/v1/admin/audit?page=1&page_size=50",
+    (host, signal) => fetchAdminAudit(host, 1, adminAuditFilterDefault(), 50, signal),
+    INVALID_RESPONSE,
+  ],
+  [
+    "proxy-events",
+    "/data/proxy_events/0/state_version",
+    `/api/v1/admin/lots/${LOT_ID}/proxy-events?page=1&page_size=50`,
+    (host, signal) => fetchAdminProxyEvents(host, LOT_ID, 1, 50, signal),
+    INVALID_RESPONSE,
+  ],
+  [
+    "lots",
+    "/data/lots/0/state_version",
+    `/api/v1/admin/auctions/${AUCTION_ID}/lots?page=1&page_size=50`,
+    (host, signal) => fetchAdminLots(host, AUCTION_ID, 1, 50, signal),
+    INVALID_RESPONSE,
+  ],
+  [
+    "mail-diagnostics",
+    "/data/polling/state_version",
+    "/api/v1/admin/mail?mailbox_key=main&include_diagnostics=true",
+    (host, signal) => fetchMailState(host, "main", signal),
+    INVALID_RESPONSE,
+  ],
+  ...(["page", "page_size", "total"] as const).map(
+    (field) =>
+      [
+        "renames",
+        `/data/pagination/${field}`,
+        RENAME_LIST_PATH,
+        readRenames,
+        INVALID_RESPONSE,
+      ] as const,
+  ),
+  [
+    "rules",
+    "/data/revision",
+    "/api/v1/admin/rules?lang=en",
+    (host, signal) => fetchAdminRules(host, "rules", "en", signal),
+    { status: null, code: INVALID_RESPONSE },
+  ],
+  [
+    "settlement-report",
+    "/data/lots/0/leader_held_nanos",
+    `/api/v1/admin/auctions/${AUCTION_ID}/settlement-report`,
+    (host, signal) => fetchAdminSettlement(host, AUCTION_ID, signal),
+    INVALID_RESPONSE,
+  ],
+  [
+    "settlement-returns",
+    "/data/returns/0/case_version",
+    "/api/v1/admin/settlement-returns?page=1&page_size=50",
+    (host, signal) =>
+      fetchSettlementReturns(
+        host,
+        { openOnly: false, status: "", matchState: "", obligationKind: "", world: "" },
+        1n,
+        50,
+        signal,
+      ),
+    INVALID_RESPONSE,
+  ],
+  [
+    "settlement-return",
+    "/data/summary/case_version",
+    `/api/v1/admin/settlement-returns/${RETURN_ID}`,
+    (host, signal) => fetchSettlementReturn(host, RETURN_ID, signal),
+    INVALID_RESPONSE,
+  ],
+  [
+    "realtime-events",
+    "/data/events/0/schema_version",
+    "/api/v1/admin/realtime/events?page=1&page_size=50",
+    (host, signal) => fetchRealtimeEventPage(host, 1, "", "", 50, signal),
+    INVALID_RESPONSE,
+  ],
+  [
+    "realtime-lag",
+    "/data/lags/0/offset",
+    "/api/v1/admin/realtime/lag?page=1&page_size=50",
+    (host, signal) => fetchRealtimeLagPage(host, 1, "", "", 50, signal),
+    INVALID_RESPONSE,
+  ],
+  [
+    "realtime-failures",
+    "/data/pagination/total",
+    "/api/v1/admin/realtime/failures?page=1&page_size=1",
+    (host, signal) => fetchRealtimeFailurePage(host, 1, "", "", "", "", 1, signal),
+    INVALID_RESPONSE,
+  ],
+];
+
+test.each(READ_CASES)("%s 读取拒绝 %s 的小数词法", async (fixture, field, path, read, error) => {
+  await verifyRead(adminFixtureText(fixture), field, path, read, error);
+});
+
 test.each(["7.0", "7e0", "7"])("改名回滚按前置版本词法 %s 决定是否发送", async (version) => {
-  const list = adminContract("renames");
+  const list = adminFixtureText("renames");
   const page = requireOk(await readAdminFixture(list, RENAME_LIST_PATH, readRenames));
   const rename = page.renames[0];
   if (rename === undefined) throw new Error("样本缺少改名记录");
@@ -304,7 +359,7 @@ test.each(["7.0", "7e0", "7"])("改名回滚按前置版本词法 %s 决定是�
     .replace('"page_size": 50', '"page_size": 10')
     .replace('"user_state_version": 3', `"user_state_version": ${version}`);
   expect(history).toContain(`"user_state_version": ${version}`);
-  const receipt = adminContract("rename-revert-command").replace(
+  const receipt = adminFixtureText("rename-revert-command").replace(
     '"state_version": 4',
     '"state_version": 8',
   );
@@ -337,18 +392,8 @@ test.each(["7.0", "7e0", "7"])("改名回滚按前置版本词法 %s 决定是�
   });
 });
 
-test.each(["page", "page_size", "total"])("改名分页拒绝 %s 的小数词法", async (field) => {
-  await verifyRead(
-    adminContract("renames"),
-    `/data/pagination/${field}`,
-    RENAME_LIST_PATH,
-    readRenames,
-    INVALID_RESPONSE,
-  );
-});
-
 test("空改名页接受分页总数 0 并拒绝 -0", async () => {
-  const body = adminContract("renames-empty-page").replace('"total": 1', '"total": 0');
+  const body = adminFixtureText("renames-empty-page").replace('"total": 1', '"total": 0');
   const path = "/api/v1/admin/renames?page=2&page_size=1";
   const read = (host: AdminSessionHost, signal: AbortSignal) =>
     fetchAdminRenames(host, "all", "", 2, 1, signal);
@@ -358,18 +403,8 @@ test("空改名页接受分页总数 0 并拒绝 -0", async () => {
   expect(await readAdminFixture(negativeZero, path, read)).toEqual(err(INVALID_RESPONSE));
 });
 
-test("规则读取拒绝文档修订的小数词法", async () => {
-  await verifyRead(
-    adminContract("rules"),
-    "/data/revision",
-    "/api/v1/admin/rules?lang=en",
-    (host, signal) => fetchAdminRules(host, "rules", "en", signal),
-    { status: null, code: INVALID_RESPONSE },
-  );
-});
-
 test("规则发布回执拒绝文档修订的小数词法", async () => {
-  const body = adminContract("rules");
+  const body = adminFixtureText("rules");
   const prepare = prepareAdminRulesPublish(
     5,
     "en",
@@ -387,20 +422,10 @@ test("规则发布回执拒绝文档修订的小数词法", async () => {
   );
 });
 
-test("结算报告拒绝单件拍品领先纳秒的小数词法", async () => {
-  await verifyRead(
-    adminContract("settlement-report"),
-    "/data/lots/0/leader_held_nanos",
-    `/api/v1/admin/auctions/${AUCTION_ID}/settlement-report`,
-    (host, signal) => fetchAdminSettlement(host, AUCTION_ID, signal),
-    INVALID_RESPONSE,
-  );
-});
-
 test.each(["database_intent", "admin_applied"])(
   "运行时开关列表拒绝 %s 修订的小数词法",
   async (field) => {
-    const body = requireOk(parseJson(adminContract("runtime-switches")));
+    const body = requireOk(parseJson(adminFixtureText("runtime-switches")));
     setAt(body, "/data/admin_last_success_age_seconds", 0.5);
     await verifyRead(
       JSON.stringify(body),
@@ -423,7 +448,7 @@ test("运行时开关写回执拒绝已接受修订的小数词法", async () =>
     })(COMMAND_ID),
   );
   await verifyLexical(
-    adminContract("runtime-switch-command"),
+    adminFixtureText("runtime-switch-command"),
     "/data/accepted/revision",
     (text) =>
       writeFixture(
@@ -436,33 +461,6 @@ test("运行时开关写回执拒绝已接受修订的小数词法", async () =>
   );
 });
 
-test("退件列表拒绝案件版本的小数词法", async () => {
-  await verifyRead(
-    adminContract("settlement-returns"),
-    "/data/returns/0/case_version",
-    "/api/v1/admin/settlement-returns?page=1&page_size=50",
-    (host, signal) =>
-      fetchSettlementReturns(
-        host,
-        { openOnly: false, status: "", matchState: "", obligationKind: "", world: "" },
-        1n,
-        50,
-        signal,
-      ),
-    INVALID_RESPONSE,
-  );
-});
-
-test("退件详情拒绝摘要里案件版本的小数词法", async () => {
-  await verifyRead(
-    adminContract("settlement-return"),
-    "/data/summary/case_version",
-    `/api/v1/admin/settlement-returns/${RETURN_ID}`,
-    (host, signal) => fetchSettlementReturn(host, RETURN_ID, signal),
-    INVALID_RESPONSE,
-  );
-});
-
 test("退件处理回执拒绝案件版本的小数词法", async () => {
   const submission = prepareSettlementReturnActionOnce({
     returnId: RETURN_ID,
@@ -470,7 +468,7 @@ test("退件处理回执拒绝案件版本的小数词法", async () => {
     action: "acknowledge",
   });
   await verifyLexical(
-    adminContract("settlement-return-command"),
+    adminFixtureText("settlement-return-command"),
     "/data/case_version",
     (text) =>
       writeFixture(
@@ -484,8 +482,8 @@ test("退件处理回执拒绝案件版本的小数词法", async () => {
 });
 
 test("看板拒绝邮件轮询版本的小数词法", async () => {
-  const dashboard = requireOk(parseJson(adminContract("dashboard-collection-wait")));
-  const mail = requireOk(parseJson(adminContract("mail")));
+  const dashboard = requireOk(parseJson(adminFixtureText("dashboard-collection-wait")));
+  const mail = requireOk(parseJson(adminFixtureText("mail")));
   const poller = valueAt(mail, "/data/polling");
   const observedAt = valueAt(mail, "/data/polling/updated_at");
   setAt(dashboard, "/data/mail", {
@@ -502,39 +500,9 @@ test("看板拒绝邮件轮询版本的小数词法", async () => {
   );
 });
 
-test("实时事件列表拒绝事件版本的小数词法", async () => {
-  await verifyRead(
-    adminContract("realtime-events"),
-    "/data/events/0/schema_version",
-    "/api/v1/admin/realtime/events?page=1&page_size=50",
-    (host, signal) => fetchRealtimeEventPage(host, 1, "", "", 50, signal),
-    INVALID_RESPONSE,
-  );
-});
-
-test("实时滞后列表拒绝偏移的小数词法", async () => {
-  await verifyRead(
-    adminContract("realtime-lag"),
-    "/data/lags/0/offset",
-    "/api/v1/admin/realtime/lag?page=1&page_size=50",
-    (host, signal) => fetchRealtimeLagPage(host, 1, "", "", 50, signal),
-    INVALID_RESPONSE,
-  );
-});
-
-test("实时失败列表拒绝分页总数的小数词法", async () => {
-  await verifyRead(
-    adminContract("realtime-failures"),
-    "/data/pagination/total",
-    "/api/v1/admin/realtime/failures?page=1&page_size=1",
-    (host, signal) => fetchRealtimeFailurePage(host, 1, "", "", "", "", 1, signal),
-    INVALID_RESPONSE,
-  );
-});
-
 test("实时重放回执拒绝事件序号的小数词法", async () => {
-  const events = requireOk(parseJson(adminContract("realtime-events")));
-  const failures = requireOk(parseJson(adminContract("realtime-failures")));
+  const events = requireOk(parseJson(adminFixtureText("realtime-events")));
+  const failures = requireOk(parseJson(adminFixtureText("realtime-failures")));
   const failureId = valueAt(failures, "/data/failures/0/id");
   const originalEventId = valueAt(failures, "/data/failures/0/event_id");
   const streamKey = valueAt(failures, "/data/failures/0/stream_key");

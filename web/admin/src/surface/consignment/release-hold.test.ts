@@ -23,7 +23,7 @@ import {
   LISTING_ID,
   RELEASE_HOLD,
   success,
-} from "./fixtures";
+} from "./consignment-fixture";
 
 type Tree = Parameters<Parameters<typeof withAdminTree>[1]>[0];
 const SESSION = "/api/v1/admin/session";

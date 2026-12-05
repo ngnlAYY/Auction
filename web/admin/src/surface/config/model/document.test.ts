@@ -1,4 +1,4 @@
-// 对照 Rust 的编辑模型，核对原始 JSON、显式修复和缺省字段的回传。
+// 核对编辑模型对原始 JSON、显式修复和缺省字段的回传。
 
 import { expect, test } from "bun:test";
 import type { AdminJsonValue } from "@auction/contracts/dto/admin/rules";

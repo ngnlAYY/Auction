@@ -1,6 +1,5 @@
 // 配置页面需要的真实表单、回执区和文档入口共用 Admin 渲染夹具。
 
-import { expect, test } from "bun:test";
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import { createComponent, createElement, insert } from "../solid-dom-fixture";
 
@@ -80,13 +79,3 @@ export async function loadConfigFixture() {
     insert,
   };
 }
-
-test("配置渲染夹具可把内存节点插入它分配的各自容器", async () => {
-  const fixture = await loadConfigFixture();
-  const first = fixture.createRootElement();
-  const second = fixture.createRootElement();
-  const child = createElement("span");
-  fixture.insert(first, child);
-  expect(first.querySelector("span")).toBe(child);
-  expect(second.querySelector("span")).toBeNull();
-});

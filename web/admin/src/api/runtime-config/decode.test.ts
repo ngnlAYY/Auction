@@ -1,7 +1,6 @@
 // 运行配置文档的公开解码入口：投影、长值、负数边界与错误形状。
 
 import { afterEach, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { utf8ByteLength } from "@auction/web-shared/text";
 
 import {
@@ -9,6 +8,7 @@ import {
   createAdminRequestHarness,
   TEST_SESSION_BODY,
 } from "../api-request-fixture";
+import { adminFixtureText } from "../t11-contract-fixture.test";
 import { fetchAdminRuntimeConfig, validateAdminRuntimeConfig } from "./index";
 import {
   createRuntimeConfigFixtures,
@@ -17,22 +17,13 @@ import {
   valueAt,
 } from "./runtime-config-fixture";
 
-const FIXTURES = new URL(
-  "../../../../../crates/auction-contracts/tests/fixtures/admin/",
-  import.meta.url,
-);
-
-function fixtureText(name: string): string {
-  return readFileSync(new URL(`${name}.json`, FIXTURES), "utf8");
-}
-
 const {
   cloneProjection,
   defaultDocument,
   defaultProjection,
   runtimeProjection,
   workerRestartState,
-} = createRuntimeConfigFixtures(fixtureText);
+} = createRuntimeConfigFixtures(adminFixtureText);
 
 const EXTENDED_URL =
   "/api/v1/admin/config?include_equipment_taxonomy=true&include=fulfillment_collection_overdue_age_seconds&include_worker_restart_state=true";

@@ -1,7 +1,6 @@
 // Admin 运行配置读取入口、投影回退与 Worker 重启状态的回归。
 
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { AdminRuntimeConfigResponseWithWorkerRestartStateSchema } from "@auction/contracts/dto/admin/rules";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
@@ -16,6 +15,7 @@ import {
   setAt,
   TEST_SESSION_BODY,
 } from "../api-request-fixture";
+import { adminFixtureText } from "../t11-contract-fixture.test";
 import {
   fetchAdminRuntimeConfig,
   prepareAdminRuntimeConfigUpdateOnce,
@@ -24,15 +24,6 @@ import {
 } from "./index";
 import { createRuntimeConfigFixtures, removeAt } from "./runtime-config-fixture";
 
-const FIXTURES = new URL(
-  "../../../../../crates/auction-contracts/tests/fixtures/admin/",
-  import.meta.url,
-);
-
-function fixtureText(name: string): string {
-  return readFileSync(new URL(`${name}.json`, FIXTURES), "utf8");
-}
-
 const {
   cloneProjection,
   defaultDocument,
@@ -40,7 +31,7 @@ const {
   runtimeProjection,
   withWorkerState,
   workerRestartState,
-} = createRuntimeConfigFixtures(fixtureText);
+} = createRuntimeConfigFixtures(adminFixtureText);
 
 const BASE_URL =
   "/api/v1/admin/config?include_equipment_taxonomy=true&include=fulfillment_collection_overdue_age_seconds";

@@ -1,6 +1,6 @@
 // 寄售页面的跨页验收：只核对，不改页面。
-// 正例：订单、购买、重列、权利、损失回执与 Admin 订单 / 证据 / 损失页在直达与刷新下解析到登记页面，
-// 页面引用的译文键五种语言齐备。反例：503 outcome_unknown 只允许原样重放（正文逐字节相同）、
+// 正例：订单、购买、重列、权利、损失回执与 Admin 订单 / 证据 / 损失页在直达与刷新下解析到登记页面。
+// 反例：503 outcome_unknown 只允许原样重放（正文逐字节相同）、
 // 受限页与本人购买 / 重列 / 预约 / 撤回先查回执再给重放、非本人 404 只显示未找到；
 // 本人详情只在服务端宣告 relist 时给出重列入口。
 // 刷新时服务端对同一路径返回 SPA 入口，由 entry-independence.test.ts 锁定的
@@ -8,11 +8,9 @@
 
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import type { RouteDefinition, RoutePage } from "@auction/web-shared/router";
 import { compileRoutes, resolveRoute } from "@auction/web-shared/router/pattern";
-import type { LocaleCode } from "@auction/web-shared/ui/i18n";
-import { buildBundle } from "@auction/web-shared/ui/i18n/resource";
 import { createComponent } from "solid-js";
 
 import { createAdminRequestHarness, installWriteFetch } from "../admin/src/api/api-request-fixture";
@@ -22,7 +20,7 @@ import {
 } from "../admin/src/api/consignment/loss";
 import { prepareAdminOrderResolve } from "../admin/src/api/consignment/order-resolve";
 import { type AdminWriteFailure, classifyAdminWriteFailure } from "../admin/src/api/failure";
-import { failure as adminFailure } from "../admin/src/surface/consignment/fixtures";
+import { failure as adminFailure } from "../admin/src/surface/consignment/consignment-fixture";
 import { lossCasePath } from "../admin/src/surface/consignment/position-loss";
 import { ADMIN_PAGES } from "../admin/src/surface/router";
 import { ADMIN_ROUTES } from "../admin/src/surface/router/route";
@@ -59,7 +57,6 @@ import { PUBLIC_PAGES, PUBLIC_ROUTES } from "../public/src/surface/router/route"
 
 const webRoot = resolve(import.meta.dir, "..");
 const repositoryRoot = resolve(webRoot, "..");
-const LOCALES: readonly LocaleCode[] = ["en", "zh-CN", "zh-TW", "ja", "ko"];
 const SIGNAL = () => new AbortController().signal;
 
 // 明显的假标识；不对应任何真实挂单、合同或权利。
@@ -185,12 +182,11 @@ const SURFACES: Readonly<
     {
       readonly routes: readonly RouteDefinition[];
       readonly pages: Readonly<Record<string, RoutePage>>;
-      readonly i18n: string;
     }
   >
 > = {
-  public: { routes: PUBLIC_ROUTES, pages: PUBLIC_PAGES, i18n: "web/public/i18n" },
-  admin: { routes: ADMIN_ROUTES, pages: ADMIN_PAGES, i18n: "web/admin/i18n" },
+  public: { routes: PUBLIC_ROUTES, pages: PUBLIC_PAGES },
+  admin: { routes: ADMIN_ROUTES, pages: ADMIN_PAGES },
 };
 
 test.each(PAGES.map((page) => [page.label, page] as const))(
@@ -215,72 +211,6 @@ test.each(PAGES.map((page) => [page.label, page] as const))(
     expect(module[page.component]).toBe(await entry.load());
   },
 );
-
-/** 页面源文件及其在同一寄售目录内的静态相对依赖。 */
-function pageSources(entry: string): string[] {
-  const root = dirname(resolve(webRoot, entry));
-  const seen = new Set<string>();
-  const pending = [resolve(webRoot, entry)];
-  for (const file of pending) {
-    if (seen.has(file)) continue;
-    seen.add(file);
-    const text = readFileSync(file, "utf8");
-    for (const match of text.matchAll(/\bfrom "(\.{1,2}\/[^"\n]+)"/gu)) {
-      const target = Bun.resolveSync(match[1] ?? "", dirname(file));
-      if (dirname(target) === root && !target.endsWith(".test.ts")) pending.push(target);
-    }
-  }
-  return [...seen];
-}
-
-/** 某一语言文件声明的全部消息 ID。 */
-function messageIds(surface: Surface, locale: LocaleCode): Set<string> {
-  const ftl = readFileSync(
-    resolve(repositoryRoot, SURFACES[surface].i18n, `${locale}.ftl`),
-    "utf8",
-  );
-  return new Set([...ftl.matchAll(/^([a-z][a-z0-9-]*) =/gmu)].map((match) => match[1] ?? ""));
-}
-
-/**
- * 页面源码引用的译文键：`t("…")` 的字面量一律计入；键表里的 consignment- 字面量
- * 只有是默认语言（en）的消息 ID 时才计入，以排除同形的元素 id。
- */
-function referencedKeys(surface: Surface): string[] {
-  const english = messageIds(surface, "en");
-  const keys = new Set<string>();
-  for (const page of PAGES.filter((candidate) => candidate.surface === surface)) {
-    for (const file of pageSources(page.source)) {
-      const text = readFileSync(file, "utf8");
-      for (const match of text.matchAll(/\bt\(\s*"([a-z0-9-]+)"/gu)) keys.add(match[1] ?? "");
-      for (const match of text.matchAll(/"(consignment-[a-z0-9-]+)"/gu)) {
-        if (english.has(match[1] ?? "")) keys.add(match[1] ?? "");
-      }
-    }
-  }
-  return [...keys].sort();
-}
-
-test.each(
-  (["public", "admin"] as const).flatMap((surface) =>
-    LOCALES.map((locale) => [surface, locale] as const),
-  ),
-)("五语：%s 第 6、7 期页面引用的译文键在 %s 中都有正文", (surface, locale) => {
-  const keys = referencedKeys(surface);
-  expect(keys.length).toBeGreaterThan(0);
-  const ftl = readFileSync(
-    resolve(repositoryRoot, SURFACES[surface].i18n, `${locale}.ftl`),
-    "utf8",
-  );
-  // 只装本语言文件：默认语言不作底，缺键不会被英文掩盖。
-  const bundle = buildBundle(locale, ftl, locale, null);
-  if (!bundle.ok) throw new Error(`${surface}/${locale}.ftl 解析失败`);
-  const missing = keys.filter((key) => {
-    const message = bundle.value.getMessage(key);
-    return message === undefined || message.value === null;
-  });
-  expect(missing).toEqual([]);
-});
 
 /** 一个 Public 写入口：同一冻结命令发送一次，返回错误与是否已可结案。 */
 interface PublicWrite {

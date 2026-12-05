@@ -242,33 +242,25 @@ async function mounted(initial: string): Promise<AlignmentHarness> {
   };
 }
 
-test("auction_returning_first_waits_for_the_inflight_catalog：场次先返回时等待在途目录", async () => {
-  const harness = await mounted("preview");
-  onTestFinished(harness.dispose);
-  await harness.refresh();
-  await harness.reply("auction", "live");
-  expect(harness.lastFrame()).toEqual({ aligned: false, reading: true, exhausted: false });
+test.each([
+  ["auction", "lots"],
+  ["lots", "auction"],
+] as const)(
+  "first_reply_waits_for_the_other_inflight_read：%s 先返回时等待在途的 %s",
+  async (first, second) => {
+    const harness = await mounted("preview");
+    onTestFinished(harness.dispose);
+    await harness.refresh();
+    await harness.reply(first, "live");
+    expect(harness.lastFrame()).toEqual({ aligned: false, reading: true, exhausted: false });
 
-  await harness.reply("lots", "live");
+    await harness.reply(second, "live");
 
-  expect(harness.lastFrame()).toEqual({ aligned: true, reading: false, exhausted: false });
-  expect(harness.started()).toEqual([2, 2]);
-  expect(harness.frames().every((frame) => !frame.exhausted)).toBe(true);
-});
-
-test("catalog_returning_first_waits_for_the_inflight_auction：目录先返回时等待在途场次", async () => {
-  const harness = await mounted("preview");
-  onTestFinished(harness.dispose);
-  await harness.refresh();
-  await harness.reply("lots", "live");
-  expect(harness.lastFrame()).toEqual({ aligned: false, reading: true, exhausted: false });
-
-  await harness.reply("auction", "live");
-
-  expect(harness.lastFrame()).toEqual({ aligned: true, reading: false, exhausted: false });
-  expect(harness.started()).toEqual([2, 2]);
-  expect(harness.frames().every((frame) => !frame.exhausted)).toBe(true);
-});
+    expect(harness.lastFrame()).toEqual({ aligned: true, reading: false, exhausted: false });
+    expect(harness.started()).toEqual([2, 2]);
+    expect(harness.frames().every((frame) => !frame.exhausted)).toBe(true);
+  },
+);
 
 test("context_switch_during_the_reread_gets_one_reread_and_then_aligns：重读期间切换上下文只为新上下文再重读一次", async () => {
   const harness = await mounted("preview");

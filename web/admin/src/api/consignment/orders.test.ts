@@ -1,21 +1,13 @@
 // 用 Rust 契约的共享夹具核对运营订单列表、详情与证据分页的解码与身份核对。
 
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 
 import { createAdminRequestHarness } from "../api-request-fixture";
+import { adminFixtureText } from "../t11-contract-fixture.test";
 import { fetchAdminOrder, fetchAdminOrderEvidence, fetchAdminOrders, ORDERS_URL } from "./orders";
 
-const FIXTURES = new URL(
-  "../../../../../crates/auction-contracts/tests/fixtures/admin/",
-  import.meta.url,
-);
 const SIGNAL = () => new AbortController().signal;
 const NO_FILTERS = { world: "", state: "" };
-
-function fixture(name: string): string {
-  return readFileSync(new URL(name, FIXTURES), "utf8");
-}
 
 interface Envelope {
   code: string;
@@ -24,7 +16,7 @@ interface Envelope {
 }
 
 function orderEnvelope(): Envelope {
-  return JSON.parse(fixture("consignment-order-v2.json"));
+  return JSON.parse(adminFixtureText("consignment-order-v2"));
 }
 
 function pageBody(): string {
@@ -75,7 +67,7 @@ test("列表回显了筛选之外的世界，或详情返回别的合同，都�
 });
 
 test("订单证据分页解码，页码与页长必须原样回显", async () => {
-  const body = fixture("consignment-order-v2-evidence.json");
+  const body = adminFixtureText("consignment-order-v2-evidence");
   const { data } = JSON.parse(body) as { data: { page: number; page_size: number } };
   const harness = createAdminRequestHarness();
   try {

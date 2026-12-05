@@ -15,7 +15,7 @@ import {
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import { requireElement, withAdminTree } from "../settlement/settlement-tree-fixture.test";
 import { settle } from "../solid-dom-fixture";
-import { failure, success } from "./fixtures";
+import { failure, success } from "./consignment-fixture";
 
 type Tree = Parameters<Parameters<typeof withAdminTree>[1]>[0];
 

@@ -1,6 +1,5 @@
 // 运行配置的共享契约样本、线上信封和文档字段操作。
 
-import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import {
   type AdminJsonValue,
@@ -102,13 +101,3 @@ export function documentValue(document: unknown): AdminJsonValue {
 export function apiFailure(status: number, code: string, message: string): Response {
   return Response.json({ code, message, data: null, request_id: null }, { status });
 }
-
-test("配置读取夹具只在样本省略重启状态时补齐默认值", async () => {
-  const snapshot = defaultProjection();
-  const readState = async (response: Response) =>
-    valueAt(accepted(parseJson(await response.text())), "data.worker_restart_state");
-  expect(snapshot.data).not.toHaveProperty("worker_restart_state");
-  expect(await readState(configReadReply(snapshot))).toBe("unknown");
-  const explicit = { ...snapshot, data: { ...snapshot.data, worker_restart_state: "consistent" } };
-  expect(await readState(configReadReply(explicit))).toBe("consistent");
-});

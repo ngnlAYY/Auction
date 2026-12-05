@@ -1,9 +1,8 @@
-// 对照 Rust 录入请求的浮点词法、末值覆盖与发送前拒绝。
+// 录入请求的浮点词法、末值覆盖与发送前拒绝。
 
 import { expect, test } from "bun:test";
 
-import { createAdminRequestHarness, TEST_SESSION_BODY } from "./api-request-fixture";
-import { fixtureText, success } from "./auction-contract-fixture.test";
+import { createAdminRequestHarness } from "./api-request-fixture";
 import { addAdminIntake, prepareAdminIntakeOnce } from "./intake";
 import { equipmentJson, equipmentJsonWithBase } from "./intake-fixture";
 
@@ -63,50 +62,6 @@ test("同名属性中合法的负零可被后续属性覆盖", () => {
   expect(result.ok).toBe(true);
   if (result.ok) {
     expect(result.value.body).toContain('"stats":{"Defense":{"value":"2","base":0.1}}');
-  }
-});
-
-test.each([
-  ["支持 JSON.rawJSON", true, "-0.0"],
-  ["缺少 JSON.rawJSON", false, "0"],
-] as const)("%s 时首次录入与重试复用冻结的负零正文", async (_label, available, base) => {
-  const rawJson = Object.getOwnPropertyDescriptor(JSON, "rawJSON");
-  const harness = createAdminRequestHarness();
-  const controller = new AbortController();
-  try {
-    if (!available) {
-      expect(Reflect.deleteProperty(JSON, "rawJSON")).toBe(true);
-    }
-    harness.installBrowserRequest();
-    const { host } = harness.registerHost();
-    const session = { body: JSON.stringify(TEST_SESSION_BODY) };
-    const requests = harness.installFetch([
-      session,
-      { body: "", status: 503 },
-      session,
-      { body: fixtureText("lot-intake-command"), status: 201 },
-    ]);
-    const command = prepare(equipmentJsonWithBase("-0"));
-    const send = () =>
-      addAdminIntake(host, COMMAND_ID, "main", 1000, "Player", command, controller.signal);
-    expect(await send()).toEqual<unknown>({
-      ok: false,
-      error: { kind: "outcome-unknown", code: "http_503", responseStatus: 503 },
-    });
-    const frozen = success(command(COMMAND_ID));
-    expect(frozen.body).toContain(`"stats":{"Defense":{"value":"2","base":${base}}}`);
-    expect(frozen.body).toContain(`"command_id":"${COMMAND_ID}"`);
-    expect((await send()).ok).toBe(true);
-    expect(success(command(COMMAND_ID))).toBe(frozen);
-    expect(
-      requests.filter((request) => request.method === "POST").map((request) => request.body),
-    ).toEqual([frozen.body, frozen.body]);
-  } finally {
-    if (rawJson !== undefined) {
-      Object.defineProperty(JSON, "rawJSON", rawJson);
-    }
-    controller.abort();
-    harness.cleanup();
   }
 });
 

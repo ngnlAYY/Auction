@@ -1,6 +1,5 @@
 // 为投递与邮件组件装配路由、认证和请求替身，DOM 使用 Admin 共用实现。
 
-import { expect, test } from "bun:test";
 import { createRouter, RouterContext } from "@auction/web-shared/router";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
 import { LocaleSessionContext } from "@auction/web-shared/ui/i18n";
@@ -14,9 +13,7 @@ import { ADMIN_ROUTES } from "../router/route";
 import {
   createComponent,
   createElement,
-  createTextNode,
   insert,
-  insertNode,
   installTestDocument,
   TestDocument,
   type TestElement,
@@ -25,7 +22,7 @@ import {
 /** 推进响应式事务与内存请求的微任务。 */
 export { settle } from "../solid-dom-fixture";
 
-/** 投递与邮件测试加载已登记的真实组件。 */
+/** 投递与邮件测试加载真实组件。 */
 export const DELIVERY_RENDER = {
   queue: () =>
     loadRenderModule<typeof import("./page")>(
@@ -189,13 +186,3 @@ export async function withTestTimezone(
     else process.env.TZ = previous;
   }
 }
-
-test("投递文档夹具按完整可见文案查找按钮", () => {
-  const document = new DeliveryDocument();
-  const button = createElement("button");
-  insertNode(button, createTextNode("打开投递"));
-  insertNode(document.root, button);
-  expect(document.button("打开投递")).toBe(button);
-  expect(document.findButton("打开")).toBeNull();
-  expect(() => document.button("打开")).toThrow("找不到节点");
-});

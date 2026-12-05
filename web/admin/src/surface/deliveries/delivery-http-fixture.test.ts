@@ -1,6 +1,5 @@
 // 投递与邮件测试的内存 HTTP 对端，保留真实读取、CSRF 复核与回执解码路径。
 
-import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import {
   AdminDeliveryDetailWithActionsResponseSchema,
@@ -201,24 +200,3 @@ export function businessRequests(requests: readonly HttpRequest[]): string[] {
     .filter((request) => request.path !== "/api/v1/admin/session?include=server_time")
     .map((request) => `${request.method} ${request.path}`);
 }
-
-test("投递 HTTP 夹具保留正文和请求顺序，过滤会话复核视图", async () => {
-  const originalFetch = globalThis.fetch;
-  await withHttp(
-    () => jsonReply({ code: "ok" }, 202),
-    async (requests) => {
-      const session = await fetch("/api/v1/admin/session?include=server_time");
-      const path = "/fixture?kind=delivery";
-      const body = '{ "version": 1 }';
-      const response = await fetch(path, { method: "POST", body });
-      expect(session.status).toBe(200);
-      expect(response.status).toBe(202);
-      expect(requests).toEqual([
-        { method: "GET", path: "/api/v1/admin/session?include=server_time", body: "" },
-        { method: "POST", path, body },
-      ]);
-      expect(businessRequests(requests)).toEqual([`POST ${path}`]);
-    },
-  );
-  expect(globalThis.fetch).toBe(originalFetch);
-});

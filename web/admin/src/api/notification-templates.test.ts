@@ -1,7 +1,6 @@
 // 出站通知模板的正文检查、读响应自洽性与契约样本回归。
 
 import { afterEach, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import {
   ADMIN_MAIL_TEMPLATE_LIST_FIELD_POLICY,
   type AdminMailTemplateDto,
@@ -27,6 +26,7 @@ import {
   prepareMailTemplateAttemptOnce,
   submitMailTemplate,
 } from "./notification-templates";
+import { adminFixtureText } from "./t11-contract-fixture.test";
 
 const LIST_URL = "/api/v1/admin/mail-templates";
 const TEMPLATE_URL = "/api/v1/admin/mail-templates/settlement_seller_payout";
@@ -35,15 +35,6 @@ const COMMAND_ID = "00000000-0000-4000-8000-000000000002";
 const DEFAULT_BODY = "Item: {item_name}\nAmount: {amount} Credits\nReference: {reference}";
 const LIST_RESPONSE_SCHEMA = apiResponseSchema(AdminMailTemplateListResponseSchema);
 const UPDATE_RESPONSE_SCHEMA = apiResponseSchema(AdminMailTemplateUpdateResponseSchema);
-
-const FIXTURES = new URL(
-  "../../../../crates/auction-contracts/tests/fixtures/admin/",
-  import.meta.url,
-);
-
-function fixtureText(fixtureName: string): string {
-  return readFileSync(new URL(`${fixtureName}.json`, FIXTURES), "utf8");
-}
 
 const requests = createAdminRequestHarness();
 afterEach(() => {
@@ -210,7 +201,7 @@ test("响应里的模板条目必须自洽", async () => {
 });
 
 test("通知模板的读取与命令契约样本", async () => {
-  const listBody = fixtureText("mail-templates");
+  const listBody = adminFixtureText("mail-templates");
   const read = await readTemplatesBody(listBody);
   expect(read.result.ok).toBe(true);
   if (!read.result.ok) {
@@ -239,7 +230,7 @@ test("通知模板的读取与命令契约样本", async () => {
   if (!prepared.ok) {
     throw new Error("模板命令准备失败");
   }
-  const commandBody = fixtureText("mail-template-command");
+  const commandBody = adminFixtureText("mail-template-command");
   const accepted = await submitWithResponse(prepared.value, commandBody);
   expect(accepted.result.ok).toBe(true);
   if (!accepted.result.ok) {

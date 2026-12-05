@@ -1,8 +1,7 @@
 // 运行参数区块的闭集、选填赛季前字段与扩展投影回归。
 
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-
+import { adminFixtureText } from "../t11-contract-fixture.test";
 import { validOperations } from "./operations";
 import {
   createRuntimeConfigFixtures,
@@ -11,16 +10,7 @@ import {
   valueAt,
 } from "./runtime-config-fixture";
 
-const FIXTURES = new URL(
-  "../../../../../crates/auction-contracts/tests/fixtures/admin/",
-  import.meta.url,
-);
-
-function fixtureText(name: string): string {
-  return readFileSync(new URL(`${name}.json`, FIXTURES), "utf8");
-}
-
-const { defaultOperations } = createRuntimeConfigFixtures(fixtureText);
+const { defaultOperations } = createRuntimeConfigFixtures(adminFixtureText);
 
 function section(operations: Record<string, unknown>, path: string): Record<string, unknown> {
   return jsonObjectAt(operations, path);

@@ -325,49 +325,31 @@ test("目录第一页读取失败时保留错误，不把读取失败当成目�
   );
 });
 
-test("摘要返回 404 时沿用历史场次不存在错误，下次读取可以重新请求", async () => {
-  let summaryReads = 0;
-  await withHistoricalReads(
-    (path) => {
-      if (path === LOTS_PATH) return settledLots();
-      if (path === SETTLED_FIRST_PAGE) return settledPage([]);
-      if (path === SUMMARY_PATH) {
-        summaryReads += 1;
-        return summaryReads === 1 ? failure(404, "not_found") : summaryFixture();
-      }
-      throw new Error(`意外的场次深链请求 ${path}`);
-    },
-    async (read, paths) => {
-      const missing = await read();
-      expect(paths).toEqual([SETTLED_FIRST_PAGE, LOTS_PATH, SUMMARY_PATH]);
-      expect(missing).toEqual(err("拍卖目录中不存在目标拍卖"));
-      expect(await read()).toEqual(settledContext("main", 5, "2025-11-17T09:46:40Z"));
-      expect(paths).toEqual([SETTLED_FIRST_PAGE, LOTS_PATH, SUMMARY_PATH, SUMMARY_PATH]);
-    },
-  );
-});
-
 test.each([
-  ["storage_unavailable", "storage_unavailable"],
-  ["not_found", "invalid_response"],
-] as const)("摘要返回 503（错误码 %s）时按读取失败处理，重试重新请求摘要", async (code, error) => {
-  let summaryReads = 0;
-  await withHistoricalReads(
-    (path) => {
-      if (path === LOTS_PATH) return settledLots();
-      if (path === SETTLED_FIRST_PAGE) return settledPage([]);
-      if (path === SUMMARY_PATH) {
-        summaryReads += 1;
-        return summaryReads === 1 ? failure(503, code) : summaryFixture();
-      }
-      throw new Error(`意外的场次深链请求 ${path}`);
-    },
-    async (read, paths) => {
-      const failed = await read();
-      expect(paths).toEqual([SETTLED_FIRST_PAGE, LOTS_PATH, SUMMARY_PATH]);
-      expect(failed).toEqual(err(error));
-      expect(await read()).toEqual(settledContext("main", 5, "2025-11-17T09:46:40Z"));
-      expect(paths).toEqual([SETTLED_FIRST_PAGE, LOTS_PATH, SUMMARY_PATH, SUMMARY_PATH]);
-    },
-  );
-});
+  [404, "not_found", "拍卖目录中不存在目标拍卖"],
+  [503, "storage_unavailable", "storage_unavailable"],
+  [503, "not_found", "invalid_response"],
+] as const)(
+  "摘要返回 HTTP %i（错误码 %s）时报告 %s，下次读取重新请求摘要",
+  async (http, code, error) => {
+    let summaryReads = 0;
+    await withHistoricalReads(
+      (path) => {
+        if (path === LOTS_PATH) return settledLots();
+        if (path === SETTLED_FIRST_PAGE) return settledPage([]);
+        if (path === SUMMARY_PATH) {
+          summaryReads += 1;
+          return summaryReads === 1 ? failure(http, code) : summaryFixture();
+        }
+        throw new Error(`意外的场次深链请求 ${path}`);
+      },
+      async (read, paths) => {
+        const failed = await read();
+        expect(paths).toEqual([SETTLED_FIRST_PAGE, LOTS_PATH, SUMMARY_PATH]);
+        expect(failed).toEqual(err(error));
+        expect(await read()).toEqual(settledContext("main", 5, "2025-11-17T09:46:40Z"));
+        expect(paths).toEqual([SETTLED_FIRST_PAGE, LOTS_PATH, SUMMARY_PATH, SUMMARY_PATH]);
+      },
+    );
+  },
+);

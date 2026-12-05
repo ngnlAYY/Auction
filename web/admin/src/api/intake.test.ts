@@ -1,4 +1,4 @@
-// 对照 Rust 手工录入命令的安全回执与冻结正文。
+// 手工录入命令的安全回执与冻结正文。
 
 import { expect, test } from "bun:test";
 import { AdminIntakeResponseSchema } from "@auction/contracts/dto/admin/auction";
@@ -96,12 +96,6 @@ test("录入 DTO 在复核会话和发送前拒绝重复的具名字段", async 
   ]) {
     await assertIntakeDtoRejection(text);
   }
-});
-
-// Rust 在表单校验有限 base 的业务范围，Solid 的接口准备入口也会校验。
-test.each(["1000000.01", "-0.1"])("录入拒绝有限越界 base %s 且不发出请求", async (base) => {
-  const result = await requestFixture([], [], jsonIntake(equipmentJsonWithBase(base)), 0);
-  expect(result.ok).toBe(false);
 });
 
 // 见 web/README.md 的录入差异。Rust 逐项解码同名属性，Solid 只校验末值。

@@ -15,7 +15,7 @@ import {
   LISTINGS,
   SELLER_ID,
   success,
-} from "./fixtures";
+} from "./consignment-fixture";
 
 function loadList() {
   return loadRenderModule<typeof import("./list")>(`${import.meta.dir}/list.tsx`, "page");

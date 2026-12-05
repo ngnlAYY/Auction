@@ -1,7 +1,6 @@
 // 运行配置读取投影与预校验契约样本；负例从同一份样本删除必填字段派生。
 
 import { afterEach, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import {
   type AdminRuntimeConfigResponse,
   AdminRuntimeConfigResponseSchema,
@@ -19,6 +18,7 @@ import {
   type Reply,
   TEST_SESSION_BODY,
 } from "../api-request-fixture";
+import { adminFixtureText } from "../t11-contract-fixture.test";
 import { fetchAdminRuntimeConfig, validateAdminRuntimeConfig } from "./index";
 import {
   createRuntimeConfigFixtures,
@@ -27,16 +27,7 @@ import {
   valueAt,
 } from "./runtime-config-fixture";
 
-const FIXTURES = new URL(
-  "../../../../../crates/auction-contracts/tests/fixtures/admin/",
-  import.meta.url,
-);
-
-function fixtureText(name: string): string {
-  return readFileSync(new URL(`${name}.json`, FIXTURES), "utf8");
-}
-
-const { defaultDocument, workerRestartState } = createRuntimeConfigFixtures(fixtureText);
+const { defaultDocument, workerRestartState } = createRuntimeConfigFixtures(adminFixtureText);
 
 const EXTENDED_URL =
   "/api/v1/admin/config?include_equipment_taxonomy=true&include=fulfillment_collection_overdue_age_seconds&include_worker_restart_state=true";
@@ -114,7 +105,7 @@ test("运行配置读取投影要求编辑器同时请求两个扩展字段", as
     ["runtime-config-taxonomy", true, false],
     ["runtime-config-collection-threshold", false, true],
   ] as const) {
-    const projection = parseJsonObject(fixtureText(name), name);
+    const projection = parseJsonObject(adminFixtureText(name), name);
     expectDecodedProjection(projection, name, taxonomy, threshold);
     // 同一份响应先通过扩展 DTO 解码，再由编辑器校验拒绝。
     jsonObjectAt(projection, "/data").worker_restart_state = workerRestartState();
@@ -137,7 +128,7 @@ test("运行配置预校验契约样本", async () => {
     ["config-validate-collection-threshold", false, true],
     ["config-validate", true, true],
   ] as const) {
-    const body = fixtureText(name);
+    const body = adminFixtureText(name);
     const projection = parseJsonObject(body, name);
     const decoded = expectDecodedProjection(projection, name, taxonomy, threshold);
     const result = await validateWithBody(body);
@@ -161,10 +152,10 @@ test("运行配置预校验契约样本", async () => {
     ).toEqual(INVALID_RESPONSE);
   }
 
-  const body = fixtureText("config-validate-invalid");
+  const body = adminFixtureText("config-validate-invalid");
   expect(adminFailureFromBody(400, body).code).toBe("invalid_runtime_config");
   const invalid = parseJsonObject(
-    fixtureText("config-validate-invalid"),
+    adminFixtureText("config-validate-invalid"),
     "config-validate-invalid.json",
   );
   expect(removeAt(invalid, "/code")).toBe("invalid_runtime_config");

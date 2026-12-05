@@ -102,7 +102,7 @@ test("Setup 冷启动接入路由后仍停在 /setup", () => {
   }
 });
 
-test("return 参数跟随 Rust 的解析、路径边界与登录页拒绝规则", () => {
+test("return 参数的解析、路径边界与登录页拒绝规则", () => {
   const cases = [
     ["/login??return=%2Faudit", "/"],
     ["/login?return=%2Faudit%2F..%2Flogin%2F", "/"],

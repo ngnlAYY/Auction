@@ -1,4 +1,4 @@
-// 对照 Rust 改价、撤拍、冲突重读与未知结果原样重试。
+// 改价、撤拍、冲突重读与未知结果原样重试。
 
 import { expect, test } from "bun:test";
 import { err, ok } from "@auction/web-shared/result";

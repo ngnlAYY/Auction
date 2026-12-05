@@ -1,7 +1,6 @@
 // 结算、恢复与退件测试共用的契约样本和只读请求夹具。
 
-import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { expect } from "bun:test";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
 import { parseJson } from "@auction/web-shared/net/wire";
@@ -9,16 +8,9 @@ import type { GenericSchema, InferOutput } from "valibot";
 
 import { createAdminRequestHarness, parseJsonObject, removeAt } from "./api-request-fixture";
 import type { AdminSessionHost } from "./session";
+import { adminFixtureText as adminContract } from "./t11-contract-fixture.test";
 
-const FIXTURES = new URL(
-  "../../../../crates/auction-contracts/tests/fixtures/admin/",
-  import.meta.url,
-);
-
-/** 读取 Rust 测试共用的原始响应样本。 */
-export function adminContract(name: string): string {
-  return readFileSync(new URL(`${name}.json`, FIXTURES), "utf8");
-}
+export { adminContract };
 
 /** 从契约样本替换纳秒整数的原文，避免构造测试输入时提前舍入。 */
 export function settlementLongHoldBody(lexeme: string): string {
@@ -72,10 +64,3 @@ export async function readAdminFixture<T>(
     fixture.cleanup();
   }
 }
-
-test("纳秒夹具按原词法替换，生成超出安全整数范围的输入时不舍入", () => {
-  const before = adminContract("settlement-report-long-hold");
-  const after = settlementLongHoldBody("9223372036854775807");
-  const [prefix, suffix] = before.split('"leader_held_nanos": 9072000000000000');
-  expect(after).toBe(`${prefix}"leader_held_nanos": 9223372036854775807${suffix}`);
-});

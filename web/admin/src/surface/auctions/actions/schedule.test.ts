@@ -1,4 +1,4 @@
-// 对照 Rust 排期草稿的版本冻结、原始时间精度与清空行为。
+// 排期草稿的版本冻结、原始时间精度与清空行为。
 
 import { expect, spyOn, test } from "bun:test";
 import { AdminAuctionResponseSchema } from "@auction/contracts/dto/admin/settlement";

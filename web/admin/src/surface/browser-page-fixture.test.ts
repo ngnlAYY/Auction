@@ -1,6 +1,6 @@
 // 实时、审计与站点文档页面共用的内存浏览器，保留实际事件、请求和历史入口。
 
-import { expect, test } from "bun:test";
+import { expect } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
 import type { LocaleCode } from "@auction/web-shared/ui/i18n";
@@ -20,12 +20,10 @@ import { createAdminTranslator, installAdminTranslation } from "./admin-locale-f
 import { PendingCommandHostContext, usePendingCommandHost } from "./pending";
 import {
   createComponent,
-  createElement,
-  insertNode,
   installTestDocument,
   mountNode,
   settle,
-  TestDocument,
+  type TestDocument,
   TestElement,
   valueUpdates,
 } from "./solid-dom-fixture";
@@ -278,16 +276,3 @@ export function pendingRead({ method, signal }: PageRequest): Promise<Reply> {
     });
   });
 }
-
-test("页面夹具读取下拉框的实际选中项，包括默认首项和显式空选", () => {
-  const document = new TestDocument();
-  const select = createElement("select", { id: "status" });
-  insertNode(select, createElement("option", { value: "active" }));
-  insertNode(select, createElement("option", { value: "completed" }));
-  document.add(select);
-  expect(selectedOptions(document, "status")).toEqual(["active"]);
-  select.value = "completed";
-  expect(selectedOptions(document, "status")).toEqual(["completed"]);
-  select.value = "missing";
-  expect(selectedOptions(document, "status")).toEqual([]);
-});

@@ -86,34 +86,15 @@ test.each([
   }
 });
 
-test("能力矛盾的状态被拒绝", async () => {
-  const transport = fakeFetch(() => response({ ...status(false), registration_ready: true }));
-  try {
-    expect(await fetchConsignmentStatus(new AbortController().signal)).toEqual({
-      ok: false,
-      error: { kind: "invalid-response" },
-    });
-  } finally {
-    transport.restore();
-  }
-});
-
-test("HTTP 200 的状态缺少 enabled 时返回 invalid-response", async () => {
-  const transport = fakeFetch(() => response({ ...status(true), enabled: undefined }));
-  try {
-    expect(await fetchConsignmentStatus(new AbortController().signal)).toEqual({
-      ok: false,
-      error: { kind: "invalid-response" },
-    });
-  } finally {
-    transport.restore();
-  }
-});
-
-test("HTTP 200 的 read-only 状态缺少 registration_ready 时返回 invalid-response", async () => {
-  const transport = fakeFetch(() =>
-    response({ ...status(true, false), registration_ready: undefined }),
-  );
+test.each([
+  ["能力矛盾", { ...status(false), registration_ready: true }],
+  ["缺少 enabled", { ...status(true), enabled: undefined }],
+  [
+    "read-only 且缺少 registration_ready",
+    { ...status(true, false), registration_ready: undefined },
+  ],
+])("HTTP 200 的状态%s时返回 invalid-response", async (_label, body) => {
+  const transport = fakeFetch(() => response(body));
   try {
     expect(await fetchConsignmentStatus(new AbortController().signal)).toEqual({
       ok: false,

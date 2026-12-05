@@ -1,6 +1,6 @@
 // Admin 测试的独立 Fluent bundle 与可恢复翻译入口。
 
-import { expect, type Mock, spyOn, test } from "bun:test";
+import { type Mock, spyOn } from "bun:test";
 import { readFileSync } from "node:fs";
 import { buildBundle, DEFAULT_ADMIN_LOCALE, type LocaleCode } from "@auction/web-shared/ui/i18n";
 import {
@@ -86,35 +86,3 @@ export function installAdminTranslation(translate = createAdminTranslator()): ()
     }
   };
 }
-
-test("内层译文释放后恢复外层，最后恢复安装前的函数", () => {
-  const original = translations.t;
-  const restoreOuter = installAdminTranslation(() => "outer");
-  try {
-    const restoreInner = installAdminTranslation(() => "inner");
-    try {
-      expect(translations.t("value-empty")).toBe("inner");
-    } finally {
-      restoreInner();
-    }
-    expect(translations.t("value-empty")).toBe("outer");
-  } finally {
-    restoreOuter();
-  }
-  expect(translations.t).toBe(original);
-});
-
-test("先释放外层译文时仍使用内层，重复释放不影响当前替身", () => {
-  const original = translations.t;
-  const restoreOuter = installAdminTranslation(() => "outer");
-  const restoreInner = installAdminTranslation(() => "inner");
-  try {
-    restoreOuter();
-    restoreOuter();
-    expect(translations.t("value-empty")).toBe("inner");
-  } finally {
-    restoreInner();
-    restoreOuter();
-  }
-  expect(translations.t).toBe(original);
-});

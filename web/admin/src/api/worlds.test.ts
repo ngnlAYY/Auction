@@ -1,7 +1,6 @@
 // Admin 业务世界读取与启停命令的契约样本回归。
 
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import {
   AdminWorldListResponseSchema,
   AdminWorldSetEnabledResponseSchema,
@@ -13,21 +12,13 @@ import { installBrowserRequest } from "./api-request-fixture";
 import { jsonArray, jsonObject } from "./json-fixture";
 import { type AdminSession, registerAdminSessionHost } from "./session";
 import { spyOnBrowserFetch } from "./t1-request-fixture.test";
+import { adminFixtureText } from "./t11-contract-fixture.test";
 import {
   type AdminBusinessWorld,
   fetchAdminBusinessWorlds,
   prepareAdminBusinessWorldSetEnabledOnce,
   setAdminBusinessWorldEnabled,
 } from "./worlds";
-
-const fixtures = new URL(
-  "../../../../crates/auction-contracts/tests/fixtures/admin/",
-  import.meta.url,
-);
-
-function fixture(name: string): string {
-  return readFileSync(new URL(name, fixtures), "utf8");
-}
 
 const COMMAND_ID = "00000000-0000-4000-8000-000000000002";
 const CSRF_TOKEN = "csrf-token";
@@ -60,8 +51,8 @@ function signal(): AbortSignal {
 
 describe("Admin 业务世界接口", () => {
   test("world_contract_fixtures", async () => {
-    let listResponseBody = fixture("worlds.json");
-    let commandResponseBody = fixture("world-command.json");
+    let listResponseBody = adminFixtureText("worlds");
+    let commandResponseBody = adminFixtureText("world-command");
     const restoreRequest = installBrowserRequest();
     try {
       const requests: Array<{ url: string; method: string; body: string }> = [];
@@ -166,7 +157,7 @@ describe("Admin 业务世界接口", () => {
               ["PATCH", "/api/v1/admin/worlds/isekai"],
             ]);
           }
-          commandResponseBody = fixture("world-command.json");
+          commandResponseBody = adminFixtureText("world-command");
 
           const parsedCommand = parseJson(commandResponseBody);
           expect(parsedCommand.ok).toBe(true);

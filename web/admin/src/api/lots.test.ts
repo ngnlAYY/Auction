@@ -1,4 +1,4 @@
-// 对照 Rust 拍品目录与改价回执的契约测试。
+// 拍品目录与改价回执的契约测试。
 
 import { expect, test } from "bun:test";
 import {

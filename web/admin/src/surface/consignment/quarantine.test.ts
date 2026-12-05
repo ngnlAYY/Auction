@@ -22,8 +22,7 @@ import {
   TEST_SESSION_BODY,
 } from "../../api/api-request-fixture";
 import { prepareAdminHold, prepareAdminReleaseHold } from "../../api/consignment/quarantine";
-import { loadRenderModule } from "../../solid-render-fixture.test";
-import { ADMIN_RENDER_SOURCES, SHARED_RENDER_SOURCES } from "../../solid-render-sources-fixture";
+import { isRenderSource, loadRenderModule } from "../../solid-render-fixture.test";
 import { cleanupScope, preserveProperty } from "../../test-scope-fixture";
 import { adminFtl, installAdminTranslation } from "../admin-locale-fixture.test";
 import { PendingCommandHostContext, usePendingCommandHost } from "../pending";
@@ -41,10 +40,6 @@ const SHARED_NAMESPACE = "auction-admin-render";
 const ADMIN_ROOT = resolve(import.meta.dir, "../..");
 const RUNTIME = resolve(ADMIN_ROOT, "surface/solid-dom-fixture.ts");
 const PAGE = resolve(import.meta.dir, "quarantine.tsx");
-const SHARED_SOURCES = new Set([
-  ...ADMIN_RENDER_SOURCES.map((path) => resolve(ADMIN_ROOT, path)),
-  ...SHARED_RENDER_SOURCES.map((path) => resolve(ADMIN_ROOT, "../../shared/src", path)),
-]);
 const stripTypes = new Bun.Transpiler({ loader: "ts" });
 let rendererRegistered = false;
 
@@ -80,7 +75,7 @@ function registerRenderer(): void {
               return (
                 prefix +
                 JSON.stringify(
-                  SHARED_SOURCES.has(dependency) ? `${SHARED_NAMESPACE}:${dependency}` : dependency,
+                  isRenderSource(dependency) ? `${SHARED_NAMESPACE}:${dependency}` : dependency,
                 )
               );
             },

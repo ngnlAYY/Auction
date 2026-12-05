@@ -150,7 +150,7 @@ async function expectWriteBudget(
   }
 }
 
-test("shared 邮件检查使用 Rust 的 18 秒预算", async () => {
+test("shared 邮件检查使用 18 秒预算", async () => {
   await expectWriteBudget(
     (host, signal) => checkAdminCredential(host, credential("mail_cookie", "shared"), signal),
     18_000,
@@ -158,15 +158,18 @@ test("shared 邮件检查使用 Rust 的 18 秒预算", async () => {
   );
 });
 
-test("其他凭据检查沿用默认预算", async () => {
+test.each([
+  ["mail_cookie", "main"],
+  ["forum_cookie", "shared"],
+])("%s/%s 凭据检查沿用默认预算", async (kind, world) => {
   await expectWriteBudget(
-    (host, signal) => checkAdminCredential(host, credential("mail_cookie", "main"), signal),
+    (host, signal) => checkAdminCredential(host, credential(kind, world), signal),
     DEFAULT_REQUEST_TIMEOUT_MILLIS,
     `/api/v1/admin/credentials/${CREDENTIAL_ID}/check`,
   );
 });
 
-test("凭据导入使用 Rust 的 20 秒预算", async () => {
+test("凭据导入使用 20 秒预算", async () => {
   const prepared = prepareAdminCredentialCreate({
     command_id: COMMAND_ID,
     kind: "mail_cookie",

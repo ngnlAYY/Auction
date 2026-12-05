@@ -1,6 +1,6 @@
 // 配置卡片共用的真实 Provider、内存 HTTP 端点和测试路由。
 
-import { expect, test } from "bun:test";
+import { expect } from "bun:test";
 import { LocaleSessionContext } from "@auction/web-shared/ui/i18n/session";
 import { createRoot, type Element, useContext } from "solid-js";
 import {
@@ -164,14 +164,3 @@ export function getProvidedHost() {
     pending: required(useContext(PendingCommandHostContext), "未决宿主"),
   };
 }
-
-test("配置页的延迟回执夹具只允许对已发起的请求交付一次", async () => {
-  const fixture = deferredReply();
-  const response = new Response("fixture reply");
-  expect(() => fixture.respond(response)).toThrow();
-  const pending = fixture.wait();
-  expect(() => fixture.wait()).toThrow();
-  fixture.respond(response);
-  expect(await pending).toBe(response);
-  expect(() => fixture.respond(response)).toThrow();
-});

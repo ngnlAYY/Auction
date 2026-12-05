@@ -1,4 +1,4 @@
-// 对照 Rust 排期顺序与本地分钟文本的校验。
+// 排期顺序与本地分钟文本的校验。
 
 import { expect, test } from "bun:test";
 import { ok } from "@auction/web-shared/result";

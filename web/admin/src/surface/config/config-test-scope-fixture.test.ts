@@ -1,22 +1,11 @@
 // 配置用例隔离共享的译文入口，并在用例退出时恢复原实现。
 
-import { expect, test } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import type { LocaleCode } from "@auction/web-shared/ui/i18n";
 import type { LocaleSession, t } from "@auction/web-shared/ui/i18n/session";
-import {
-  type Context,
-  createComponent,
-  createContext,
-  createRoot,
-  type Element,
-  flush,
-  getObserver,
-  useContext,
-} from "solid-js";
+import { type Context, createComponent, type Element, getObserver } from "solid-js";
 import { cleanupScope } from "../../test-scope-fixture";
 import { createAdminTranslator, installAdminTranslation } from "../admin-locale-fixture.test";
-import { createElement, mountNode, TestDocument } from "../solid-dom-fixture";
 
 let releaseCurrent: (() => void) | null = null;
 let queue = Promise.resolve();
@@ -83,20 +72,3 @@ export function provide<T>(context: Context<T>, value: T, render: () => Element)
     },
   });
 }
-
-test("配置作用域夹具使子节点读取局部上下文，外部仍使用原值", () => {
-  const context = createContext("outer");
-  const document = new TestDocument();
-  createRoot((dispose) => {
-    try {
-      mountNode(document, () =>
-        provide(context, "inner", () => createElement("span", { id: useContext(context) })),
-      );
-      flush();
-      expect(document.querySelector("span")?.id).toBe("inner");
-      expect(useContext(context)).toBe("outer");
-    } finally {
-      dispose();
-    }
-  });
-});

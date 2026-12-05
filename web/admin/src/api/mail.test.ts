@@ -1,7 +1,6 @@
 // 将 Rust 邮件 API 的回执、入站解码与生产样本用例迁到同一层入口。
 
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import {
   AdminMailIntakeDetailResponseSchema,
   AdminMailIntakeListResponseSchema,
@@ -21,18 +20,15 @@ import {
   StrictMailStateSchema,
   validMailIntake,
 } from "./mail-response";
+import { adminFixtureText } from "./t11-contract-fixture.test";
 
 /** 三个筛选维度都为空的查询。 */
 const NO_FILTERS = { worldId: "", kind: "", status: "" };
 
-const FIXTURES = new URL(
-  "../../../../crates/auction-contracts/tests/fixtures/admin/",
-  import.meta.url,
-);
 const KINDS = ADMIN_MAIL_INTAKE_KIND_VALUES;
 
 function fixture(name: string): unknown {
-  return requiredValue(parseJson(readFileSync(new URL(`${name}.json`, FIXTURES), "utf8")));
+  return requiredValue(parseJson(adminFixtureText(name)));
 }
 
 function requiredValue<T>(result: { ok: true; value: T } | { ok: false }): T {

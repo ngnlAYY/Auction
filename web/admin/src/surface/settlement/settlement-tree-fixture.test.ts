@@ -1,6 +1,5 @@
 // 使用现有的 Admin JSX 内存运行时挂载结算与退件组件，并隔离浏览器与译文替身。
 
-import { expect, test } from "bun:test";
 import { RouterContext } from "@auction/web-shared/router/context";
 import { openRouter } from "@auction/web-shared/router/test-window";
 import { LocaleSessionContext } from "@auction/web-shared/ui/i18n/session";
@@ -14,9 +13,7 @@ import { adminLocaleSession, installAdminTranslation } from "../admin-locale-fix
 import { PendingCommandHostContext, usePendingCommandHost } from "../pending";
 import {
   createComponent,
-  createElement,
   findAll,
-  insertNode,
   installTestDocument,
   mountNode,
   settle,
@@ -116,12 +113,3 @@ export function cardLabels(root: TestElement): Set<string> {
   });
   return labels;
 }
-
-test("结算树夹具收集嵌套标签并合并重复标签", () => {
-  const card = createElement("div", { "data-label": "状态" });
-  const detail = createElement("span", { "data-label": "备注" });
-  insertNode(card, detail);
-  insertNode(detail, createElement("span", { "data-label": "状态" }));
-  insertNode(card, createElement("p"));
-  expect(cardLabels(card)).toEqual(new Set(["状态", "备注"]));
-});

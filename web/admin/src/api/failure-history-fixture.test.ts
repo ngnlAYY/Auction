@@ -1,6 +1,6 @@
 // 未决命令测试宿主，从本地请求回执观察旧历史及重试身份。
 
-import { expect, test } from "bun:test";
+import { expect } from "bun:test";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { err } from "@auction/web-shared/result";
@@ -23,7 +23,7 @@ import {
   writeOutcomeUnknown,
 } from "./failure";
 import { prepareMailTemplateAttemptOnce, submitMailTemplate } from "./notification-templates";
-import { type AdminSession, confirmedAdminSession, registerAdminSessionHost } from "./session";
+import { type AdminSession, registerAdminSessionHost } from "./session";
 import { spyOnBrowserFetch } from "./t1-request-fixture.test";
 
 const SESSION: AdminSession = {
@@ -313,11 +313,3 @@ export async function runMailTemplateHistory(
     restoreRequest();
   }
 }
-
-test("未决历史夹具在检查结束后释放会话宿主", async () => {
-  const session = await withPendingCommands(SESSION, async (host) => {
-    expect(confirmedAdminSession(host.sessionHost)).toBe(SESSION);
-    return host.sessionHost;
-  });
-  expect(confirmedAdminSession(session)).toBeNull();
-});

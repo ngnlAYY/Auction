@@ -1,6 +1,6 @@
 // 装配运行配置文档的会话草稿、页面挂载与读取入口。
 
-import { expect, test } from "bun:test";
+import { expect } from "bun:test";
 import { createRoot } from "solid-js";
 import type { WriteReply } from "../../api/api-request-fixture";
 import { cleanupScope } from "../../test-scope-fixture";
@@ -74,18 +74,3 @@ export function configDocumentPage(reply: WriteReply, rereadLabel?: string) {
     throw error;
   }
 }
-
-test("文档夹具的模拟重读每次推进同一个草稿的世代", () => {
-  createRoot((dispose) => {
-    try {
-      const draft = useConfigDraft();
-      expect(draft.refresh.peek()).toBe(0n);
-      refreshConfigDraft(draft);
-      expect(draft.refresh.peek()).toBe(1n);
-      refreshConfigDraft(draft);
-      expect(draft.refresh.peek()).toBe(2n);
-    } finally {
-      dispose();
-    }
-  });
-});

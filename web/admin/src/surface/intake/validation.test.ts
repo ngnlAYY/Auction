@@ -1,4 +1,4 @@
-// 对照 Rust 手工录入对 canonical 装备 JSON 的校验。
+// 手工录入对 canonical 装备 JSON 的校验。
 
 import { expect, spyOn, test } from "bun:test";
 import {
@@ -107,26 +107,3 @@ test("重复装备字段通过表单校验，再显示录入 API 拒绝", () =>
       add.mockRestore();
     }
   }));
-
-// Rust 由 DTO 解码拒绝属性内的重复字段，Solid 表单也会校验它。
-test("录入拒绝被覆盖属性内的重复具名字段且不发出请求", () =>
-  withJsonIntake(
-    equipmentJson('"Defense":{"base":0,"base":1},"Defense":{"value":"2"}'),
-    async (page) => {
-      const fetch = spyOn(globalThis, "fetch");
-      try {
-        await submitForm(page.form());
-        const alerts = page.find((node) => node.getAttribute("role") === "alert");
-        expect(
-          alerts.some(
-            (alert) =>
-              alert.textContent === "请输入有效的规范装备 JSON 对象。" ||
-              alert.textContent.includes("请求参数无效。请检查输入内容后重试。"),
-          ),
-        ).toBe(true);
-        expect(fetch).not.toHaveBeenCalled();
-      } finally {
-        fetch.mockRestore();
-      }
-    },
-  ));

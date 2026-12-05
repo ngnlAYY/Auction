@@ -1,4 +1,4 @@
-// 对照 Rust 生命周期动作、时钟与原因校验。
+// 生命周期动作、时钟与原因校验。
 
 import { expect, test } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";

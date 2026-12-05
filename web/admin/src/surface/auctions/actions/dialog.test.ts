@@ -1,4 +1,4 @@
-// 对照 Rust 提前进入最终阶段的确认文案。
+// 提前进入最终阶段的确认文案。
 
 import { expect, test } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";

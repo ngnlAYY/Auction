@@ -1,4 +1,4 @@
-// 对照 Rust 论坛同步状态、线程身份、链接和发布状态的回执检查。
+// 论坛同步状态、线程身份、链接和发布状态的回执检查。
 
 import { expect, test } from "bun:test";
 import {

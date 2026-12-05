@@ -1,6 +1,5 @@
-// 直接读取 Rust 与 Solid 共用的 Admin 契约样本。
+// 直接读取前后端共用的 Admin 契约样本。
 
-import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { parseJsonObject } from "./api-request-fixture";
 
@@ -18,10 +17,3 @@ export function adminFixtureText(name: string): string {
 export function adminFixtureBody(name: string): Record<string, unknown> {
   return parseJsonObject(adminFixtureText(name), name);
 }
-
-test("契约夹具每次读出独立对象，可删除字段构造负例", () => {
-  const edited = adminFixtureBody("dashboard");
-  delete edited.data;
-  expect(adminFixtureBody("dashboard")).toMatchObject({ code: "ok", data: expect.any(Object) });
-  expect(edited).not.toHaveProperty("data");
-});

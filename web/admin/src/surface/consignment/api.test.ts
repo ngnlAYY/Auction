@@ -16,7 +16,7 @@ import {
   SELLER_ID,
   SNAPSHOT,
   success,
-} from "./fixtures";
+} from "./consignment-fixture";
 
 const FILTERS = { world: "", mode: "", state: "", sellerUserId: "" };
 const SIGNAL = () => new AbortController().signal;

@@ -1,7 +1,6 @@
 // 运行时开关的原因边界与读取、暂停命令契约样本回归。
 
 import { afterEach, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import {
   AdminExternalAccessPauseResponseSchema,
   RuntimeSwitchListResponseSchema,
@@ -28,21 +27,13 @@ import {
   submitExternalAccessPause,
   validExternalAccessPauseReason,
 } from "./runtime-switches";
+import { adminFixtureText } from "./t11-contract-fixture.test";
 
 const READ_URL = "/api/v1/admin/runtime-switches";
 const COMMAND_URL = "/api/v1/admin/runtime-switches/external-access-paused";
 const SESSION_URL = "/api/v1/admin/session?include=server_time";
 const COMMAND_ID = "00000000-0000-4000-8000-000000000002";
 const INVALID_RESPONSE = { ok: false, error: "invalid_response" } as const;
-
-const FIXTURES = new URL(
-  "../../../../crates/auction-contracts/tests/fixtures/admin/",
-  import.meta.url,
-);
-
-function fixtureText(fixtureName: string): string {
-  return readFileSync(new URL(`${fixtureName}.json`, FIXTURES), "utf8");
-}
 
 const requests = createAdminRequestHarness();
 afterEach(() => {
@@ -120,7 +111,7 @@ test("暂停原因必须是非空、已归一化的单行文本", () => {
 });
 
 test("运行时开关读取与命令契约样本", async () => {
-  const body = fixtureText("runtime-switches");
+  const body = adminFixtureText("runtime-switches");
   const read = await readSwitches(body);
   expect(read.result.ok).toBe(true);
   if (!read.result.ok) {
@@ -143,7 +134,7 @@ test("运行时开关读取与命令契约样本", async () => {
   expect(missingIntentRead.result).toEqual(INVALID_RESPONSE);
   expect(requestLines(missingIntentRead.requests)).toEqual([["GET", READ_URL]]);
 
-  const duplicated = parseJsonObject(fixtureText("runtime-switches"), "runtime-switches.json");
+  const duplicated = parseJsonObject(adminFixtureText("runtime-switches"), "runtime-switches.json");
   const entries = databaseIntents(duplicated);
   expect(entries.length).toBeGreaterThan(0);
   const originalLength = entries.length;
@@ -156,7 +147,10 @@ test("运行时开关读取与命令契约样本", async () => {
   expect(duplicatedRead.result).toEqual(INVALID_RESPONSE);
   expect(requestLines(duplicatedRead.requests)).toEqual([["GET", READ_URL]]);
 
-  const missingPause = parseJsonObject(fixtureText("runtime-switches"), "runtime-switches.json");
+  const missingPause = parseJsonObject(
+    adminFixtureText("runtime-switches"),
+    "runtime-switches.json",
+  );
   const kept = databaseIntents(missingPause).filter(
     (entry) => jsonObject(entry, "database_intent 条目").name !== "external_access_paused",
   );
@@ -173,7 +167,7 @@ test("运行时开关读取与命令契约样本", async () => {
     expiresAt: null,
     reason: "resume regular polling",
   });
-  const commandBody = fixtureText("runtime-switch-command");
+  const commandBody = adminFixtureText("runtime-switch-command");
   const accepted = await submitWithResponse(prepared, commandBody);
   expect(accepted.result.ok).toBe(true);
   if (!accepted.result.ok) {
@@ -220,7 +214,7 @@ test("运行时开关读取与命令契约样本", async () => {
   ]);
 
   const invalid = parseJsonObject(
-    fixtureText("runtime-switch-command"),
+    adminFixtureText("runtime-switch-command"),
     "runtime-switch-command.json",
   );
   setAt(invalid, "/data/accepted/name", "metrics_sli_snapshot_enabled");
@@ -299,7 +293,7 @@ test("恢复外部访问拒绝修订号不符的成功回执", async () => {
     reason: "resume regular polling",
   });
   const body = parseJsonObject(
-    fixtureText("runtime-switch-command"),
+    adminFixtureText("runtime-switch-command"),
     "runtime-switch-command.json",
   );
   setAt(body, "/data/accepted/revision", 3);

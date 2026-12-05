@@ -1,6 +1,6 @@
 // 页面用例装配内存节点、独立中文译文与 Solid 挂载生命周期。
 
-import { expect, test } from "bun:test";
+import { expect } from "bun:test";
 import { createRoot, flush, untrack } from "solid-js";
 import { loadRenderModule } from "../solid-render-fixture.test";
 import { cleanupScope } from "../test-scope-fixture";
@@ -137,15 +137,3 @@ function containsText(node: unknown, text: string): boolean {
   }
   return node === text;
 }
-
-test("表单夹具把节点设为事件当前目标，并要求阻止默认提交", () => {
-  const form = new TestElement("form", {
-    onSubmit(event: Event) {
-      expect<unknown>(event.currentTarget).toBe(form);
-      expect(event.cancelable).toBe(true);
-      event.preventDefault();
-    },
-  });
-  submitForm(form);
-  expect(() => submitForm(new TestElement("form", { onSubmit() {} }))).toThrow();
-});

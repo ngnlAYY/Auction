@@ -11,6 +11,15 @@ import { createTaskScope } from "./tasks";
 
 const sleep = (milliseconds: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
+const gates: Array<() => void> = [];
+/** 任务体停在这里，直到测试放行；不靠固定睡眠等任务跑完。 */
+const gate = () => new Promise<void>((resolve) => gates.push(resolve));
+/** 先让待启动的任务登记，再放行全部任务并等它们的后续微任务跑完。 */
+const openGates = async () => {
+  await sleep(0);
+  for (const open of gates.splice(0)) open();
+  await sleep(0);
+};
 const settleResource = async () => {
   flush();
   await Promise.resolve();
@@ -101,7 +110,7 @@ test("createTaskResource：依赖变化取消旧任务并保留旧值，支持�
     const taskResource = createTaskResource(
       () => pageCell(),
       async (current, context) => {
-        await sleep(15);
+        await gate();
         log.push(`done:${current}:${context.alive()}`);
         return `page-${current}`;
       },
@@ -111,7 +120,7 @@ test("createTaskResource：依赖变化取消旧任务并保留旧值，支持�
   flush();
   expect(resource.state()).toBe("pending");
   expect(resource()).toBeUndefined();
-  await sleep(40);
+  await openGates();
   expect(resource.state()).toBe("ready");
   expect(resource.peek()).toBe("page-1");
 
@@ -121,14 +130,14 @@ test("createTaskResource：依赖变化取消旧任务并保留旧值，支持�
   expect(resource.peek()).toBe("page-1");
   page.set(3);
   await settleResource();
-  await sleep(50);
+  await openGates();
   expect(resource.peek()).toBe("page-3");
   expect(log).toContain("done:2:false");
 
   resource.restart();
   expect(resource.state()).toBe("pending");
   resource.cancel();
-  await sleep(40);
+  await openGates();
   expect(resource.state()).toBe("stopped");
   expect(resource.peek()).toBe("page-3");
   resource.clear();
@@ -137,7 +146,7 @@ test("createTaskResource：依赖变化取消旧任务并保留旧值，支持�
   page.set(9);
   flush();
   dispose();
-  await sleep(40);
+  await openGates();
   expect(resource.peek()).toBeUndefined();
 });
 
@@ -251,7 +260,7 @@ test("createTaskScope：宿主销毁后任务不再存活，新任务不执行",
   const result = createCell("none");
   const aborted: boolean[] = [];
   scope.spawn(async (context) => {
-    await sleep(15);
+    await gate();
     aborted.push(context.signal.aborted);
     if (!context.alive()) {
       return;
@@ -259,7 +268,7 @@ test("createTaskScope：宿主销毁后任务不再存活，新任务不执行",
     result.set("written");
   });
   dispose();
-  await sleep(40);
+  await openGates();
   expect(result.peek()).toBe("none");
   expect(aborted).toEqual([true]);
   expect(scope.alive()).toBe(false);
@@ -280,16 +289,16 @@ test("任务句柄：单独取消一个任务不影响同宿主的其他任务",
   });
   const seen: string[] = [];
   const first = scope.spawn(async (context) => {
-    await sleep(15);
+    await gate();
     seen.push(`first:${context.alive()}`);
   });
   scope.spawn(async (context) => {
-    await sleep(15);
+    await gate();
     seen.push(`second:${context.alive()}`);
   });
   first.cancel();
   expect(first.finished()).toBe(true);
-  await sleep(40);
+  await openGates();
   expect(seen.sort()).toEqual(["first:false", "second:true"]);
   dispose();
 });

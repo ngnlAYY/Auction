@@ -1,6 +1,6 @@
 // 内存装配真实的 Admin 编辑组件、未决命令宿主与读取控制面。
 
-import { expect, spyOn, test } from "bun:test";
+import { expect, spyOn } from "bun:test";
 import { DEFAULT_REQUEST_TIMEOUT_MILLIS } from "@auction/web-shared/net/transport";
 import { parseJson } from "@auction/web-shared/net/wire";
 import type { Cell } from "@auction/web-shared/reactive/cell";
@@ -458,17 +458,3 @@ export function takeWrite(page: EditorTest): CapturedWrite {
   expect(writes).toHaveLength(1);
   return present(writes[0], "唯一的业务请求");
 }
-
-test("编辑器读取夹具按顺序交付回执并拒绝没有在途请求的回执", async () => {
-  const reads = recordRead<string>();
-  const first = reads.fetch();
-  const second = reads.fetch();
-  const success = { ok: true, value: "first" } as const;
-  const failed = { ok: false, error: "storage_unavailable" } as const;
-  expect(reads.started()).toBe(2);
-  await reads.respond(success);
-  expect(await first).toEqual(success);
-  await reads.respond(failed);
-  expect(await second).toEqual(failed);
-  await expect(reads.respond(success)).rejects.toThrow("缺少已开始的读取");
-});

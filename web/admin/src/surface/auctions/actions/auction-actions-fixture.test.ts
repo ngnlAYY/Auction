@@ -1,6 +1,6 @@
 // 将 Rust 场次动作测试的草稿和列表读取装配到同一个 Solid 页面。
 
-import { expect, test } from "bun:test";
+import { expect } from "bun:test";
 import { AdminAuctionResponseSchema } from "@auction/contracts/dto/admin/settlement";
 import { decode } from "@auction/contracts/wire";
 import { createCell } from "@auction/web-shared/reactive/cell";
@@ -283,10 +283,3 @@ export function assertScheduleBody(
     body: `{"command_id":"${id}","preview_scheduled_at":"2099-04-01T${preview}Z","scheduled_open_at":"2099-04-01T${open}Z","scheduled_end_at":"2099-04-01T${end}Z","expected_state_version":${version}}`,
   });
 }
-
-test("场次快照供不同用例独立修改，原始快照保留兼容缺字段", () => {
-  const wire = auctionWire();
-  wire.state_version += 1;
-  expect(auctionWire()).toMatchObject({ id: AUCTION_ID, state_version: 7 });
-  expect(wire).not.toHaveProperty("lot_count");
-});

@@ -1,6 +1,6 @@
 // 通过配置 GET 装配实际字段与错误摘要，并保留表单的测试事件入口。
 
-import { expect, test } from "bun:test";
+import { expect } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { LocaleSessionContext } from "@auction/web-shared/ui/i18n/session";
 import { createRoot, flush } from "solid-js";
@@ -12,7 +12,7 @@ import {
   accepted,
   CONFIG_PROJECTION_QUERY,
   configReadReply,
-  defaultProjection,
+  type defaultProjection,
 } from "../config-projection-fixture.test";
 import { loadConfigFixture } from "../config-render-fixture.test";
 import { configLocaleSession, provide } from "../config-test-scope-fixture.test";
@@ -20,7 +20,6 @@ import {
   type RuntimeConfigForm,
   runtimeConfigFormEditedInput,
   runtimeConfigFormFromResponse,
-  runtimeConfigFormInput,
 } from "../model";
 import type { FieldIssue } from "../validation";
 
@@ -131,10 +130,3 @@ export function renderEditor(model: RuntimeConfigForm) {
     throw error;
   }
 }
-
-test("编辑器读取夹具以契约样本装配初值并恢复请求替身", async () => {
-  const original = globalThis.fetch;
-  const result = await readEditorForm(defaultProjection());
-  expect(runtimeConfigFormInput(result, "listener.mode")).toBe("tcp");
-  expect(globalThis.fetch).toBe(original);
-});

@@ -1,6 +1,5 @@
 // 页面夹具：真实路由、会话宿主与未决命令外壳，HTTP 由内存回执应答。
 
-import { expect, test } from "bun:test";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { createRouter, RouterContext } from "@auction/web-shared/router";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
@@ -152,16 +151,3 @@ export async function withT11AdminPage(
     harness.cleanup();
   }
 }
-
-test("仪表盘传输夹具记录原始请求并转交业务回执", async () => {
-  const endpoint = "/fixture?key=t11";
-  const fixture = installT11Fetch(() => ({ ...t11Reply({ seen: true }), status: 202 }));
-  try {
-    const response = await fetch(endpoint, { method: "POST", body: '{"value":1}' });
-    expect(response.status).toBe(202);
-    expect(await response.text()).toBe('{"code":"ok","message":"ok","data":{"seen":true}}');
-    expect(fixture.requests).toEqual([{ url: endpoint, method: "POST", body: '{"value":1}' }]);
-  } finally {
-    fixture.restore();
-  }
-});

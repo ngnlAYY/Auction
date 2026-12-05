@@ -1,4 +1,4 @@
-// 对照 Rust 场次列表、创建与排期回执的契约测试。
+// 场次列表、创建与排期回执的契约测试。
 
 import { expect, test } from "bun:test";
 import {

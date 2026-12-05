@@ -1,6 +1,6 @@
 // 告警页复现 Rust 的复发、未决重试、筛选与跨路由序列。
 
-import { expect, test } from "bun:test";
+import { expect } from "bun:test";
 import { jsonObjectAt, type RecordedRequest, type Reply } from "../../api/api-request-fixture";
 import { adminFixtureBody } from "../../api/t11-contract-fixture.test";
 import { loadRenderModule } from "../../solid-render-fixture.test";
@@ -11,7 +11,7 @@ import {
   withT11AdminPage,
 } from "../dashboard/t11-page-fixture.test";
 import { fireT11Event, oneT11Element, settleT11View } from "../dashboard/t11-solid-fixture.test";
-import { createTextNode, findAll, insertNode, TestElement } from "../solid-dom-fixture";
+import { findAll, TestElement } from "../solid-dom-fixture";
 
 const STALE: Reply = {
   status: 409,
@@ -232,13 +232,3 @@ export function reasonLiveRegions(tree: TestElement): TestElement[] {
     (element) => element.tag === "p" && element.getAttribute("aria-live") === "polite",
   );
 }
-
-test("告警夹具按文本叶节点计数，不把父元素汇总文本重复计入", () => {
-  const tree = new TestElement("section");
-  const child = new TestElement("p");
-  insertNode(tree, child);
-  insertNode(child, createTextNode("备注过长"));
-  expect(textStartingWith(tree, "备注")).toBe(1);
-  insertNode(child, createTextNode("备注已保存"));
-  expect(textStartingWith(tree, "备注")).toBe(2);
-});

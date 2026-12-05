@@ -1,6 +1,6 @@
 // 在同一挂载中装配 Rust 拍品编辑测试所用的真实行、草稿与列表读。
 
-import { expect, test } from "bun:test";
+import { expect } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { ok } from "@auction/web-shared/result";
@@ -223,19 +223,3 @@ export function assertLotRequest(
     body: `{"command_id":"${id}","expected_state_version":${version},"action":"${action}"${priceField}}`,
   });
 }
-
-test("拍品写入夹具区分撤拍时省略价格和传入 null", () => {
-  const command = {
-    command_id: "00000000-0000-4000-8000-000000000002",
-    expected_state_version: 7,
-    action: "withdraw",
-  };
-  const request = {
-    method: "PATCH",
-    path: `/api/v1/admin/lots/${LOT_ID}`,
-    body: JSON.stringify(command),
-  };
-  expect(() => assertLotRequest(request, 7, "withdraw", null)).not.toThrow();
-  const invalid = { ...request, body: JSON.stringify({ ...command, start_price: null }) };
-  expect(() => assertLotRequest(invalid, 7, "withdraw", null)).toThrow();
-});
