@@ -122,6 +122,13 @@ pub fn is_consign_subject(subject: &str) -> bool {
     subject.eq_ignore_ascii_case("consign")
 }
 
+/// 是否疑似系统 RTS 退件：发件人恰为 `MoogleMail`，主题以 `[RTS] ` 开头（ASCII 忽略大小写，
+/// 不 trim）。只是候选判定，邮件的 owner 归属仍由拍卖路由与 RTS 后缀证明决定。
+pub fn is_system_rts(sender: &str, subject: &str) -> bool {
+    sender == "MoogleMail"
+        && subject.get(..6).is_some_and(|prefix| prefix.eq_ignore_ascii_case("[RTS] "))
+}
+
 /// 逐行解析寄售正文，保留原引用顺序。
 ///
 /// 不变量 6、7：超限、自由文本、重复引用与未知版本全部失败关闭，不截断或猜测。

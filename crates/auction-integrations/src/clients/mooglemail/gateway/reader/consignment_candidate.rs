@@ -8,7 +8,7 @@ use std::time::Instant;
 use auction_application::settlement::{
     InternalEvidenceError, system_returned_settlement_obligation_id,
 };
-use auction_domain::consignment::is_consign_subject;
+use auction_domain::consignment::{is_consign_subject, is_system_rts};
 use auction_time::Timestamp;
 
 use super::super::MoogleMailCredentialSession;
@@ -155,11 +155,6 @@ fn map_identity_error(error: InternalEvidenceError) -> ConsignmentReadPending {
             ConsignmentReadPending::AuthenticatedUidUnavailable
         }
     }
-}
-
-fn is_system_rts(sender: &str, subject: &str) -> bool {
-    sender == "MoogleMail"
-        && subject.get(..6).is_some_and(|prefix| prefix.eq_ignore_ascii_case("[RTS] "))
 }
 
 #[cfg(test)]

@@ -12,7 +12,7 @@ use auction_domain::consignment::deposit::{
 };
 use auction_domain::consignment::{
     EnvelopeCapabilities, LegacyAuctionOwner, OriginalMailKey, ReservationBinding,
-    is_consign_subject,
+    is_consign_subject, is_system_rts,
 };
 use auction_time::Timestamp;
 
@@ -125,7 +125,8 @@ impl ConsignmentMailService {
                 ConsignmentNotApplicable::IdentifiableLegacySettlementReturn,
             ));
         }
-        let suspected_rts = observation.system_rts || is_system_rts_message(message);
+        let suspected_rts =
+            observation.system_rts || is_system_rts(&message.sender, &message.subject);
         if suspected_rts {
             // 不变量 6：列表主题与详情不一致时也只进共享隔离，不降级成普通寄件决定。
             observation.system_rts = true;
@@ -167,11 +168,6 @@ impl ConsignmentMailService {
             }
         }
     }
-}
-
-fn is_system_rts_message(message: &MailMessage) -> bool {
-    message.sender == "MoogleMail"
-        && message.subject.get(..6).is_some_and(|prefix| prefix.eq_ignore_ascii_case("[RTS] "))
 }
 
 #[cfg(test)]

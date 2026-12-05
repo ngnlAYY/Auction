@@ -7,7 +7,7 @@ use auction_application::settlement::{
 };
 use auction_domain::consignment::{
     EnvelopeItemKind, EnvelopeItemObservation, EnvelopeObservation, LegacyAuctionOwner,
-    LegacyReturnEvidence, SenderIdentity, is_consign_subject,
+    LegacyReturnEvidence, SenderIdentity, is_consign_subject, is_system_rts,
 };
 use sha2::{Digest, Sha256};
 
@@ -23,8 +23,7 @@ impl ConsignmentDetailObservation {
 
     /// 是否疑似系统 RTS；真正的 owner 归属由应用层先运行的拍卖路由决定。
     pub fn system_rts(&self) -> bool {
-        self.sender == "MoogleMail"
-            && self.subject.get(..6).is_some_and(|prefix| prefix.eq_ignore_ascii_case("[RTS] "))
+        is_system_rts(&self.sender, &self.subject)
     }
 
     /// 系统 RTS 上按旧退件路径同一口径拆出的义务、原收件人、正文摘要与派发引用。
