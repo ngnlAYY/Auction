@@ -1,5 +1,6 @@
 //! 寄售存量探针的恢复待办：挂单已终态、只剩未处置的退件消费或到期未提醒的
-//! 已售合同时，探针仍为真（关闭寄售时 Worker 仍须收口）。
+//! 已售合同时，探针仍为真（关闭寄售时 Worker 仍须收口），但不算需要邮件能力的存量
+//! （未装配邮件时 Worker 照常启动，由恢复循环收口）。
 //!
 //! 只测核心规则：安全边界（存量判定失败关闭，不把恢复待办当作空库）。
 
@@ -32,6 +33,7 @@ async fn postgres_consignment_lookup_probe_counts_unresolved_return_consumption(
     let pool = owner.postgres_pool();
     seed_consumed(pool, &store, Rts { n: 1 }).await;
     succeeds(pool, &(original_dispatch_sql() + &buyer_claimed_original_sql())).await;
+    assert!(store.has_consignment_mail_work().await.expect("探针"), "未收口的处置投递需要邮件");
     succeeds(pool, CLOSE_DISPOSITION_DELIVERIES).await;
     let reminders: Arc<dyn PaymentReminderStore> = store.clone();
     PaymentReminderService::new(reminders)
@@ -39,6 +41,7 @@ async fn postgres_consignment_lookup_probe_counts_unresolved_return_consumption(
         .await
         .expect("提醒决定");
     assert!(store.has_consignment_work().await.expect("探针"), "未处置的退件消费是存量");
+    assert!(!store.has_consignment_mail_work().await.expect("探针"), "退件消费只需数据库");
 }
 
 /// 已售合同付款期限已过、首派已证寄出、尚无提醒，挂单与 position 已经真实写序终结：探针为真。
@@ -52,4 +55,5 @@ async fn postgres_consignment_lookup_probe_counts_due_payment_reminder() {
     succeeds(pool, &(original_dispatch_sql() + &buyer_claimed_original_sql())).await;
     succeeds(pool, CLOSE_DISPOSITION_DELIVERIES).await;
     assert!(store.has_consignment_work().await.expect("探针"), "到期未提醒的已售合同是存量");
+    assert!(!store.has_consignment_mail_work().await.expect("探针"), "付款提醒只需数据库");
 }

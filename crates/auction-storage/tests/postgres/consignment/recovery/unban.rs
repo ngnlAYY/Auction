@@ -187,6 +187,7 @@ async fn postgres_consignment_lookup_probe_counts_pending_sanction_work() {
         .await
         .expect("提醒决定");
     assert!(env.store.has_consignment_work().await.expect("探针"), "只剩待执行处罚仍是存量");
+    assert!(!env.store.has_consignment_mail_work().await.expect("探针"), "处罚只需数据库");
 
     let outcome = env.store.execute_sanction_work(env.work()).await.expect("执行");
     assert!(matches!(outcome, SanctionWorkOutcome::Applied { .. }), "{outcome:?}");

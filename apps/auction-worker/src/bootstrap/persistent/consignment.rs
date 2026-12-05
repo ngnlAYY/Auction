@@ -119,9 +119,9 @@ async fn prepare(
 /// 寄售 Worker 启动后、任务运行前接入处罚执行、恢复处置、处置维护、隔离重检、季任务、权利通知、
 /// 派发 / 补寄 / 退件 Take 三个 executor、订单复核与收件就绪。
 ///
-/// 关闭只停止新承诺：只要存在存量，维护循环仍启动；有存量却没有 MoogleMail 读取器/处置传输时
-/// 启动失败，不能静默跳过。处罚执行与恢复处置只依赖数据库，总是接入；权利通知是否运行由持久
-/// 准入决定。
+/// 关闭只停止新承诺：只要存在存量，维护循环仍启动。处罚执行与恢复处置只依赖数据库，总是接入；
+/// 有需要邮件能力的存量却没有 MoogleMail 读取器/处置传输或凭据密钥环时启动失败，不能静默跳过。
+/// 权利通知是否运行由持久准入决定。
 pub(super) async fn attach_loops(
     config: &AppConfig,
     store: &Arc<DatabaseStore>,
@@ -150,13 +150,16 @@ pub(super) async fn attach_loops(
         },
         max_open_per_user: config.consignment.max_open_per_user(),
     }));
-    let has_work = store.has_consignment_work().await.context("读取寄售存量失败")?;
+    // 不变量 4、6：只有需要邮件能力的存量才要求邮件装配，处罚与恢复存量由上面两条数据库循环收口。
+    let has_mail_work = store.has_consignment_mail_work().await.context("读取寄售存量失败")?;
     // 没有邮件装配时也没有发信传输：权利通知不接入，挑战码在过期后由领取事务抑制。
     let Some(mail) = mail.filter(|mail| !mail.gateways.is_empty()) else {
-        if has_work {
-            anyhow::bail!("寄售仍有存量工作，但 MoogleMail 读取器/处置传输未装配");
-        }
-        return Ok(Some(worker.with_mail_readiness(mail_readiness)));
+        return start_without_mail(
+            worker,
+            has_mail_work,
+            "MoogleMail 读取器/处置传输未装配",
+            mail_readiness,
+        );
     };
     let key_domain = DataKeyDomain::Credential;
     let keyring = build_keyring(
@@ -166,10 +169,7 @@ pub(super) async fn attach_loops(
     )
     .context("装配寄售预约数据密钥环失败")?;
     let Some(keyring) = keyring else {
-        if has_work {
-            anyhow::bail!("寄售仍有存量工作，但未配置当前凭据数据密钥");
-        }
-        return Ok(Some(worker.with_mail_readiness(mail_readiness)));
+        return start_without_mail(worker, has_mail_work, "未配置当前凭据数据密钥", mail_readiness);
     };
     // 挑战码与 Public 发码同用凭据域密钥环（不变量 7），只在发信前一刻解封。
     let challenge_crypto: Arc<dyn RightChallengeCrypto> =
@@ -296,6 +296,20 @@ pub(super) async fn attach_loops(
             .with_collections(executors.collections)
             .with_mail_readiness(mail_readiness),
     ))
+}
+
+/// 缺邮件能力或凭据密钥环时的启动门：需要邮件能力的存量失败关闭；只剩处罚与恢复存量时照常启动，
+/// 由已接入的两条数据库循环收口。
+fn start_without_mail(
+    worker: ConsignmentWorker,
+    has_mail_work: bool,
+    missing: &str,
+    mail_readiness: Vec<MailEvidenceReadinessRuntime>,
+) -> anyhow::Result<Option<ConsignmentWorker>> {
+    if has_mail_work {
+        anyhow::bail!("寄售仍有需要邮件能力的存量工作，但{missing}");
+    }
+    Ok(Some(worker.with_mail_readiness(mail_readiness)))
 }
 
 fn lookup_runtime(
@@ -478,7 +492,7 @@ mod tests {
 
     use super::{
         ConsignmentPorts, LookupDatabaseReadiness, MissingLookupHandle, hvdata_lookup,
-        start_persistent,
+        start_persistent, start_without_mail,
     };
 
     const EPOCH: u64 = 7;
@@ -604,6 +618,29 @@ mod tests {
             })
             .await
             .unwrap();
+    }
+
+    /// 启动门：未装配邮件时，只剩数据库存量照常启动，有需要邮件能力的存量失败关闭。
+    #[tokio::test]
+    async fn missing_mail_starts_only_without_mail_stock() {
+        for (has_mail_work, starts) in [(false, true), (true, false)] {
+            let fixture = Fixture::new();
+            fixture.ports.sync_release.notify_one();
+            let config = consignment_test_config();
+            let switches = RuntimeSwitches::default();
+            fixture
+                .start(&config, &switches, async |worker| {
+                    let missing = "MoogleMail 读取器/处置传输未装配";
+                    let gated = start_without_mail(worker.unwrap(), has_mail_work, missing, vec![]);
+                    match gated {
+                        Ok(worker) => assert!(starts && worker.is_some()),
+                        Err(error) => assert!(!starts && format!("{error:#}").contains(missing)),
+                    }
+                    Ok(())
+                })
+                .await
+                .unwrap();
+        }
     }
 
     #[test]

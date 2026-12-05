@@ -37,67 +37,72 @@ struct ConsignmentLookupStore {
     reap_cursor: Mutex<Option<ReapCursor>>,
 }
 
+/// 需要 MoogleMail 读取器/传输与凭据域密钥环才能收口的寄售存量：挂单、预约、处置、重检、起写、
+/// position 与季通知。
+macro_rules! mail_stock {
+    () => {
+        "EXISTS (SELECT 1 FROM public.consignment_listings
+                 WHERE state NOT IN ('rejected', 'expired', 'closed'))
+         OR EXISTS (SELECT 1 FROM public.consignment_deposit_reservations
+                    WHERE state = 'active')
+         OR EXISTS (SELECT 1 FROM public.mail_disposition_work AS work
+                    JOIN public.deliveries AS delivery
+                      ON delivery.id = work.delivery_id
+                    WHERE delivery.status IN
+                          ('prepared', 'pending', 'claimed', 'sending'))
+         OR EXISTS (SELECT 1 FROM public.mail_quarantine_rechecks
+                    WHERE state IN ('queued', 'leased'))
+         OR EXISTS (SELECT 1 FROM public.mail_disposition_write_starts AS started
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM public.mail_disposition_proofs AS proof
+                        WHERE proof.work_id = started.work_id))
+         OR EXISTS (SELECT 1 FROM public.consignment_custody_positions
+                    WHERE state NOT IN ('handed_over', 'season_ended', 'lost'))
+         OR EXISTS (
+                SELECT 1 FROM public.consignment_season_notices AS notice
+                LEFT JOIN public.mail_disposition_work AS work
+                  ON work.notice_id = notice.id
+                WHERE work.id IS NULL
+                   OR EXISTS (
+                        SELECT 1 FROM public.deliveries AS delivery
+                        WHERE delivery.id = work.delivery_id
+                          AND delivery.status NOT IN
+                              ('succeeded', 'failed', 'manual_reconcile')))"
+    };
+}
+
+/// 只需数据库即可收口的寄售存量：待执行处罚的账号工作（与 `open_sanction_work` 同一判据），以及恢复
+/// 循环的两类待办（未处置的退件消费、到期未提醒的已售合同，判据与各自读口共用同一 SQL 片段）。
+macro_rules! database_stock {
+    () => {
+        concat!(
+            "EXISTS (SELECT 1 FROM public.consignment_account_work AS work
+                     WHERE work.state IN ('pending', 'claimed')
+                        OR (work.state = 'cancelled' AND NOT EXISTS (
+                             SELECT 1 FROM public.consignment_sanction_work_results AS result
+                             WHERE result.work_id = work.id))
+                        OR (work.state = 'completed' AND NOT EXISTS (
+                             SELECT 1 FROM public.consignment_sanction_effects AS effect
+                             WHERE effect.sanction_id = work.sanction_id)))
+             OR EXISTS (SELECT 1 ",
+            pending_resolution_source!(),
+            ")
+             OR EXISTS (SELECT 1 ",
+            due_reminder_source!(),
+            ")",
+        )
+    };
+}
+
 impl DatabaseStore {
     /// 寄售是否还有需要 Worker 继续处理的存量；关闭只停止新承诺，不停止原决定处置。
     pub async fn has_consignment_work(&self) -> Result<bool, ConsignmentError> {
-        let result: Result<bool, sqlx::Error> = async {
-            let mut tx = self.pool().begin_read_snapshot().await?;
-            set_read_only_limits(&mut tx).await.map_err(|(_, error)| error)?;
-            // 不变量 5、6：单一只读快照覆盖挂单、预约、处置、重检、起写、position、处罚工作、季通知，
-            // 以及恢复循环的两类待办（未处置的退件消费、到期未提醒的已售合同，判据与各自读口共用同一
-            // SQL 片段）；任何读失败都失败关闭，不能把错误当作空库。
-            let has_work = sqlx::query_scalar(concat!(
-                "SELECT
-                    EXISTS (SELECT 1 FROM public.consignment_listings
-                            WHERE state NOT IN ('rejected', 'expired', 'closed'))
-                 OR EXISTS (SELECT 1 FROM public.consignment_deposit_reservations
-                            WHERE state = 'active')
-                 OR EXISTS (SELECT 1 FROM public.mail_disposition_work AS work
-                            JOIN public.deliveries AS delivery
-                              ON delivery.id = work.delivery_id
-                            WHERE delivery.status IN
-                                  ('prepared', 'pending', 'claimed', 'sending'))
-                 OR EXISTS (SELECT 1 FROM public.mail_quarantine_rechecks
-                            WHERE state IN ('queued', 'leased'))
-                 OR EXISTS (SELECT 1 FROM public.mail_disposition_write_starts AS started
-                            WHERE NOT EXISTS (
-                                SELECT 1 FROM public.mail_disposition_proofs AS proof
-                                WHERE proof.work_id = started.work_id))
-                 OR EXISTS (SELECT 1 FROM public.consignment_custody_positions
-                            WHERE state NOT IN ('handed_over', 'season_ended', 'lost'))
-                 -- 待执行处罚的账号工作（与 `open_sanction_work` 同一判据）：关闭寄售后仍须收口。
-                 OR EXISTS (SELECT 1 FROM public.consignment_account_work AS work
-                            WHERE work.state IN ('pending', 'claimed')
-                               OR (work.state = 'cancelled' AND NOT EXISTS (
-                                    SELECT 1 FROM public.consignment_sanction_work_results AS result
-                                    WHERE result.work_id = work.id))
-                               OR (work.state = 'completed' AND NOT EXISTS (
-                                    SELECT 1 FROM public.consignment_sanction_effects AS effect
-                                    WHERE effect.sanction_id = work.sanction_id)))
-                 OR EXISTS (
-                        SELECT 1 FROM public.consignment_season_notices AS notice
-                        LEFT JOIN public.mail_disposition_work AS work
-                          ON work.notice_id = notice.id
-                        WHERE work.id IS NULL
-                           OR EXISTS (
-                                SELECT 1 FROM public.deliveries AS delivery
-                                WHERE delivery.id = work.delivery_id
-                                  AND delivery.status NOT IN
-                                      ('succeeded', 'failed', 'manual_reconcile')))
-                 OR EXISTS (SELECT 1 ",
-                pending_resolution_source!(),
-                ")
-                 OR EXISTS (SELECT 1 ",
-                due_reminder_source!(),
-                ")",
-            ))
-            .fetch_one(&mut *tx)
-            .await?;
-            tx.commit().await?;
-            Ok(has_work)
-        }
-        .await;
-        result.map_err(|error| WriteError::from(error).into_application())
+        probe_stock(self, concat!("SELECT ", mail_stock!(), " OR ", database_stock!())).await
+    }
+
+    /// 是否还有需要邮件能力才能收口的寄售存量；处罚与恢复待办只需数据库，不计入。
+    pub async fn has_consignment_mail_work(&self) -> Result<bool, ConsignmentError> {
+        probe_stock(self, concat!("SELECT ", mail_stock!())).await
     }
 
     /// 装配解析工作端口，回收的两个规范命令构造器由应用层提供。
@@ -206,6 +211,19 @@ impl ListingMaintenance for DatabaseStore {
                 .await
         })
     }
+}
+
+/// 在单一只读快照里读一次存量谓词（不变量 5、6）；任何读失败都失败关闭，不能把错误当作空库。
+async fn probe_stock(store: &DatabaseStore, sql: &'static str) -> Result<bool, ConsignmentError> {
+    let result: Result<bool, sqlx::Error> = async {
+        let mut tx = store.pool().begin_read_snapshot().await?;
+        set_read_only_limits(&mut tx).await.map_err(|(_, error)| error)?;
+        let has_work = sqlx::query_scalar(sql).fetch_one(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(has_work)
+    }
+    .await;
+    result.map_err(|error| WriteError::from(error).into_application())
 }
 
 /// 按单例与工作行锁串行化短操作。明确中止才重试，未知提交不得授予执行权。
