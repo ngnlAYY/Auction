@@ -223,11 +223,6 @@ jobs:
         env:
           PART: ${{ matrix.part }}
         run: mise run test-db "$PART"
-      # 迁移兼容声明单独成步：失败时直接指名被证伪的 compatible 迁移，
-      # 不与其它集成测试的失败混在一起。这组测试属于 rest 片，`mise run test-db rest` 已包含。
-      - name: Verify migration compatibility declarations
-        if: matrix.part == 'rest'
-        run: mise run test-db-compat
 
   security-audit:
     needs: docs

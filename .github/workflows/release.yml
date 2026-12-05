@@ -199,10 +199,6 @@ jobs:
         env:
           PART: ${{ matrix.part }}
         run: mise run test-db "$PART"
-      # 这组测试属于 rest 片；单独成步是为了失败时直接指名被证伪的 compatible 迁移。
-      - name: Verify migration compatibility declarations
-        if: matrix.part == 'rest'
-        run: mise run test-db-compat
 
   build:
     needs: [guard, verify, test, test-db]
