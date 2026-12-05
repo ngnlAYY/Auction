@@ -481,3 +481,48 @@ async fn mutation_rejects_invalid_body_and_path_before_use_cases() {
         assert_eq!(backend.take_calls(), vec![Call::ValidateUrl]);
     }
 }
+
+#[tokio::test]
+async fn mutation_body_size_and_media_errors_use_existing_wire_codes() {
+    let backend = Arc::new(Backend::default());
+    for enabled in [false, true] {
+        let app = router(setup(enabled, &backend));
+        for command in COMMANDS {
+            let mut bounded = command.input().to_string();
+            bounded.push_str(&" ".repeat(4096 - bounded.len()));
+            let mut req = command.request_with(&command.uri(), bounded.clone() + " ");
+            login(&mut req, SELLER);
+            send(&app, req).await.assert(413, "body_too_large");
+            for media in [None, Some("text/plain"), Some("application/problem+json")] {
+                let mut req = command.request();
+                req.headers_mut().remove(header::CONTENT_TYPE);
+                if let Some(media) = media {
+                    req.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static(media));
+                }
+                send(&app, req).await.assert(415, "unsupported_media_type");
+            }
+            assert!(backend.take_calls().is_empty());
+
+            let mut req = command.request_with(&command.uri(), bounded);
+            req.headers_mut().insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/json; charset=utf-8"),
+            );
+            login(&mut req, SELLER);
+            if !enabled && matches!(command, Command::Withdraw) {
+                set_outcome(&backend, WriteOutcome::Reject(Rejection::ListingNotActive));
+            }
+            let reply = send(&app, req).await;
+            match (enabled, command) {
+                (true, Command::Register) => reply.assert(202, "accepted"),
+                (false, Command::Register | Command::Reprice) => {
+                    reply.assert(404, "consignment_disabled");
+                }
+                (false, Command::Withdraw) => reply.assert(409, "listing_not_active"),
+                _ => reply.assert(200, "ok"),
+            }
+            assert!(!backend.take_calls().is_empty());
+            set_outcome(&backend, WriteOutcome::Accepted);
+        }
+    }
+}

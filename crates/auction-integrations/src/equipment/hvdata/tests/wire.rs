@@ -304,6 +304,21 @@ fn hvdata_alias_projects_null_and_absence_to_the_same_snapshot() {
 }
 
 #[test]
+fn hvdata_upgrade_tiers_allows_null_or_array_without_projection() {
+    let mut document = fixture();
+    let array = snapshot(as_wire(&document)).expect("魂绑样本的数组");
+    document["upgrade_tiers"] = Value::Null;
+    assert_eq!(snapshot(as_wire(&document)).expect("可交易样本的 null"), array);
+
+    document.as_object_mut().expect("对象").remove("upgrade_tiers");
+    assert_eq!(snapshot(as_wire(&document)).expect("未透传字段可省略"), array);
+    for invalid in [json!({}), json!("tier"), json!(42), json!(true)] {
+        document["upgrade_tiers"] = invalid;
+        rejects(as_wire(&document), Reason::SourceSchemaInvalid);
+    }
+}
+
+#[test]
 fn hvdata_owner_metadata_only_accepts_observed_types_without_projection() {
     let mut document = fixture();
     let null_metadata = snapshot(as_wire(&document)).expect("主世界样本的 null 形态");
