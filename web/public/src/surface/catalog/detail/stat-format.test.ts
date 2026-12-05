@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { ok } from "@auction/web-shared/result";
+import { formatOneDecimal } from "@auction/web-shared/text";
 import { decodeLotDetail } from "../../../api/decoder/lot";
 import { LOT_ID, lotDetailReceipt } from "../../commands/competition-fixture.test";
 
@@ -47,5 +48,5 @@ test.each([
   }
   const equipment = detail.value.lot.equipment;
   expect(statRows(equipment.stats)).toEqual([{ name: "Test", value: `+1(169.99/${roll}%)` }]);
-  expect((equipment.avg_roll ?? 1).toFixed(1)).toBe(average);
+  expect(formatOneDecimal(equipment.avg_roll ?? 1)).toBe(average);
 });

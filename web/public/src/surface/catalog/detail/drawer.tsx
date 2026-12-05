@@ -8,6 +8,7 @@ import { createRefMemo, createValueMemo } from "@auction/web-shared/reactive/mem
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, ok } from "@auction/web-shared/result";
 import { Link } from "@auction/web-shared/router";
+import { formatOneDecimal } from "@auction/web-shared/text";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -108,7 +109,7 @@ export function CatalogDetailDrawer(props: {
   const primary = createValueMemo(() => row().primaryAttributeInitials ?? t("value-empty"));
   const avgRoll = createValueMemo(() => {
     const value = row().avgRoll;
-    return value == null ? null : `${value.toFixed(1)}%`;
+    return value == null ? null : `${formatOneDecimal(value)}%`;
   });
   const level = createValueMemo(() => {
     const value = row().level;

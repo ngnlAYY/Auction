@@ -1,4 +1,4 @@
-// 与后端字符串语义对齐的文本原语：排序按 Unicode 码点，长度按 UTF-8 字节。
+// 与后端字符串语义对齐的文本原语：排序按 Unicode 码点，长度按 UTF-8 字节，一位小数按取偶舍入。
 // JS 的 `<`、`>` 与 `sort()` 按 UTF-16 码元比较，对 U+10000 以上的字符与后端的顺序相反；
 // `text.length` 是码元数，不是后端长度上限所用的字节数。
 
@@ -89,4 +89,20 @@ export function rustTrimStart(value: string): string {
     start += 1;
   }
   return value.slice(start);
+}
+
+/** 保留一位小数，恰好平分时取偶，与后端 `{:.1}` 的有限值输出逐字节一致。 */
+export function formatOneDecimal(value: number): string {
+  const magnitude = Math.abs(value);
+  // 二进制浮点里一位小数的恰好平分只出现在小数部分为 .25 或 .75 的值上：.75 时 toFixed
+  // 进到偶数，与取偶相同；.25 时 toFixed 进到奇数，取偶应舍去。整数部分直接取 trunc，
+  // 不乘 10，避免 2^49 以上的量级丢精度。
+  if (magnitude % 1 === 0.25) {
+    return `${value < 0 ? "-" : ""}${Math.trunc(magnitude)}.2`;
+  }
+  // toFixed 从 1e21 起改用指数写法；这一量级的 f64 都是整数，按十进制整数补一位小数。
+  if (magnitude >= 1e21 && magnitude !== Number.POSITIVE_INFINITY) {
+    return `${BigInt(value)}.0`;
+  }
+  return value.toFixed(1);
 }

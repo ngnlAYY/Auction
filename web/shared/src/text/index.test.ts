@@ -1,7 +1,7 @@
 // 文本原语：排序与后端的 UTF-8 字节序一致，长度按字节计。
 
 import { expect, test } from "bun:test";
-import { compareText, utf8ByteLength } from ".";
+import { compareText, formatOneDecimal, utf8ByteLength } from ".";
 
 const ENCODER = new TextEncoder();
 
@@ -52,4 +52,18 @@ test("U+10000 以上的字符排在 U+E000 之后，与 JS 的默认比较相反
 test("utf8ByteLength 按 UTF-8 字节计数", () => {
   expect(utf8ByteLength("")).toBe(0);
   expect(utf8ByteLength("a中\u{1F600}")).toBe(8);
+});
+
+test.each([
+  [12.25, "12.2"],
+  [12.75, "12.8"],
+  [-12.25, "-12.2"],
+  [-0.25, "-0.2"],
+  [97.45, "97.5"],
+  [0, "0.0"],
+  [-0, "0.0"],
+  [2 ** 51 - 0.75, "2251799813685247.2"],
+  [1e21, "1000000000000000000000.0"],
+])("formatOneDecimal(%p) 恰好平分时取偶，输出 %s", (value, expected) => {
+  expect(formatOneDecimal(value)).toBe(expected);
 });

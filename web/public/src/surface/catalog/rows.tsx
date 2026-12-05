@@ -2,6 +2,7 @@
 
 import type { PublicBidLogEntryResponse } from "@auction/contracts/dto/public/catalog/history";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
+import { formatOneDecimal } from "@auction/web-shared/text";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
 import { formatCreditAmount } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -216,7 +217,7 @@ export function CatalogEquipmentCells(props: { readonly row: CatalogRow }): JSX.
   );
   const primary = createValueMemo(() => props.row.primaryAttributeInitials ?? t("value-empty"));
   const averageRoll = createValueMemo(() =>
-    props.row.avgRoll === null ? null : `${props.row.avgRoll.toFixed(1)}%`,
+    props.row.avgRoll === null ? null : `${formatOneDecimal(props.row.avgRoll)}%`,
   );
   return (
     <>

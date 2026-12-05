@@ -9,7 +9,7 @@ import { createPageVisibility } from "@auction/web-shared/platform/visibility";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { err, type Result } from "@auction/web-shared/result";
-import { rustTrim } from "@auction/web-shared/text";
+import { formatOneDecimal, rustTrim } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -252,7 +252,7 @@ export function RuntimeSwitchCard(): JSX.Element {
             const pauseInfo = () => pauseState(data());
             const ageLabel = (): string => {
               const age = data().admin_last_success_age_seconds;
-              return age === null ? t("admin-switches-unconfirmed") : `${age.toFixed(1)} s`;
+              return age === null ? t("admin-switches-unconfirmed") : `${formatOneDecimal(age)} s`;
             };
             const stale = (): boolean => {
               const age = data().admin_last_success_age_seconds;
