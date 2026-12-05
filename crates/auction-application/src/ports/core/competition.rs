@@ -222,6 +222,8 @@ pub enum CommandInsert {
 }
 
 /// 竞价事务对象。实现必须在同一数据库事务中锁定快照并原子应用计划。
+///
+/// 锁前预判不提供默认实现：新适配器遗漏时编译失败，而不是静默失去实物锁门控（不变量 2）。
 pub trait CompetitionTransaction: Send {
     fn find_command(
         &mut self,
@@ -230,30 +232,23 @@ pub trait CompetitionTransaction: Send {
 
     /// 锁前门控：判断给定规范实物中是否至少一件正被寄售预约或 position 持有。
     ///
-    /// 只读查询，供拍卖准入在开启写事务前决定是否取得实物租约。默认返回 `false`，让
-    /// 不关心寄售的测试替身继续走既有 `run` 路径；生产适配器必须按
+    /// 只读查询，供拍卖准入在开启写事务前决定是否取得实物租约；生产适配器必须按
     /// `(world, 规范 EID)` 读取 `consignment_equipment_claims`。该预判不是授权：
     /// 锁内强占用检查、Serializable 与 lot 守卫仍然必须保留。
     fn any_equipment_held(
         &mut self,
         equipment: &[ListingEquipmentIdentity],
-    ) -> impl Future<Output = Result<bool, CompetitionTransactionError>> + Send {
-        let _ = equipment;
-        async { Ok(false) }
-    }
+    ) -> impl Future<Output = Result<bool, CompetitionTransactionError>> + Send;
 
     /// 锁前续办预判：同一 `(mailbox_key, external_mail_id)` 是否已有拍卖投稿。
     ///
     /// 既有投稿续办不以实物锁为前提，因此结果只用于选择既有 `run` 路径；
-    /// 默认 `false` 供测试替身使用，生产适配器只读查询 `auction_submissions`。
+    /// 生产适配器只读查询 `auction_submissions`。
     fn mail_auction_submission_exists(
         &mut self,
         mailbox_key: &str,
         external_mail_id: &str,
-    ) -> impl Future<Output = Result<bool, CompetitionTransactionError>> + Send {
-        let _ = (mailbox_key, external_mail_id);
-        async { Ok(false) }
-    }
+    ) -> impl Future<Output = Result<bool, CompetitionTransactionError>> + Send;
 
     fn insert_command(
         &mut self,
@@ -317,6 +312,9 @@ pub trait CompetitionTransaction: Send {
 }
 
 /// 事务 runner 端口。实现负责开始、提交/回滚和后端隔离级别映射。
+///
+/// 排队与实物锁入口不提供默认实现：新适配器遗漏时编译失败，而不是静默退化成直接 `run`
+/// （不变量 2）。
 pub trait TransactionRunner: Send + Sync {
     type Transaction: CompetitionTransaction;
 
@@ -333,8 +331,7 @@ pub trait TransactionRunner: Send + Sync {
     /// 同一拍卖的可写命令入口（只知道 lot）：在进入 Serializable 事务**之前**按场次排队。
     ///
     /// 排队只改变并发形状，不改变隔离级别、行锁、命令账本或写入顺序：进入事务后仍然是
-    /// Serializable + 显式行锁，同一 `command_id` 仍然只应用一次。默认实现直接执行，供不
-    /// 关心跨实例串行的测试替身与不写拍卖的可调用方使用；生产适配器必须让同一场次在
+    /// Serializable + 显式行锁，同一 `command_id` 仍然只应用一次。生产适配器必须让同一场次在
     /// 进程内与跨实例都互斥，否则 SSI 对同页 `lots` 更新的误报仍会耗尽重试。
     ///
     /// 调用方必须把每个会写 `lots`/`auctions` 的**场次级**竞价命令（出价、代理创建/降低、慢速
@@ -349,11 +346,7 @@ pub trait TransactionRunner: Send + Sync {
     where
         T: Send,
         E: TransactionFailure,
-        F: for<'a> Fn(&'a mut Self::Transaction) -> TransactionFuture<'a, T, E> + Send,
-    {
-        let _ = lot_id;
-        self.run(policy, operation)
-    }
+        F: for<'a> Fn(&'a mut Self::Transaction) -> TransactionFuture<'a, T, E> + Send;
 
     /// 同一拍卖的可写命令入口（已知场次 ID）：生命周期迁移与 Admin 排期修改走这里。
     ///
@@ -371,17 +364,12 @@ pub trait TransactionRunner: Send + Sync {
     where
         T: Send,
         E: TransactionFailure,
-        F: for<'a> Fn(&'a mut Self::Transaction) -> TransactionFuture<'a, T, E> + Send,
-    {
-        let _ = auction_id;
-        self.run(policy, operation)
-    }
+        F: for<'a> Fn(&'a mut Self::Transaction) -> TransactionFuture<'a, T, E> + Send;
 
     /// 拍卖与寄售共用的实物准入入口：先按预读的规范实物身份取得会话锁，再执行既有事务。
     ///
-    /// 锁只保护实际争用该实物的写入，不把全站竞价都改成拿装备锁。默认实现直接执行，供不
-    /// 关心实物仲裁的测试替身使用；生产适配器必须在开始 Serializable 快照之前取得全部实物
-    /// 锁，并持有到事务、提交与提交后处理结束。无法构造规范身份的装备不进入预读集合，调用方
+    /// 锁只保护实际争用该实物的写入，不把全站竞价都改成拿装备锁。生产适配器必须在开始
+    /// Serializable 快照之前取得全部实物锁，并持有到事务、提交与提交后处理结束。无法构造规范身份的装备不进入预读集合，调用方
     /// 仍按原有处理继续（与数据库守卫在别名为空时跳过一致）。
     fn run_with_equipment_locks<T, E, F>(
         &self,
@@ -392,11 +380,7 @@ pub trait TransactionRunner: Send + Sync {
     where
         T: Send,
         E: TransactionFailure,
-        F: for<'a> Fn(&'a mut Self::Transaction) -> TransactionFuture<'a, T, E> + Send,
-    {
-        let _ = equipment;
-        self.run(policy, operation)
-    }
+        F: for<'a> Fn(&'a mut Self::Transaction) -> TransactionFuture<'a, T, E> + Send;
 
     /// 按锁前门控结果选择既有 `run` 或带实物锁入口。
     ///

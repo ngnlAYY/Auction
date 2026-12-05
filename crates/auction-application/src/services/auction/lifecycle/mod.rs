@@ -282,6 +282,7 @@ mod tests {
     };
     use std::task::{Context, Poll, Waker};
 
+    use auction_domain::consignment::ListingEquipmentIdentity;
     use auction_domain::{
         Auction, AuctionId, AuctionStatus, CommandId, LotId, ProxyAuthorizationId, UserId,
     };
@@ -324,6 +325,34 @@ mod tests {
             unreachable!("生命周期仅走 run_in_auction_queue")
         }
 
+        async fn run_in_auction_lot_queue<T, E, F>(
+            &self,
+            _lot_id: LotId,
+            policy: TransactionPolicy,
+            operation: F,
+        ) -> Result<T, E>
+        where
+            T: Send,
+            E: TransactionFailure,
+            F: for<'a> Fn(&'a mut Self::Transaction) -> TransactionFuture<'a, T, E> + Send,
+        {
+            self.run(policy, operation).await
+        }
+
+        async fn run_with_equipment_locks<T, E, F>(
+            &self,
+            _equipment: &[ListingEquipmentIdentity],
+            policy: TransactionPolicy,
+            operation: F,
+        ) -> Result<T, E>
+        where
+            T: Send,
+            E: TransactionFailure,
+            F: for<'a> Fn(&'a mut Self::Transaction) -> TransactionFuture<'a, T, E> + Send,
+        {
+            self.run(policy, operation).await
+        }
+
         async fn run_in_auction_queue<T, E, F>(
             &self,
             _auction_id: AuctionId,
@@ -351,6 +380,21 @@ mod tests {
             _command_id: CommandId,
         ) -> Result<Option<StoredCommand>, CompetitionTransactionError> {
             Ok(None)
+        }
+
+        async fn any_equipment_held(
+            &mut self,
+            _equipment: &[ListingEquipmentIdentity],
+        ) -> Result<bool, CompetitionTransactionError> {
+            Ok(false)
+        }
+
+        async fn mail_auction_submission_exists(
+            &mut self,
+            _mailbox_key: &str,
+            _external_mail_id: &str,
+        ) -> Result<bool, CompetitionTransactionError> {
+            Ok(false)
         }
 
         async fn insert_command(

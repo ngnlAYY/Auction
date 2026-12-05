@@ -21,8 +21,9 @@ use auction_application::core::{
     SlowProxyExecutionContext, StoredCommand, TransactionFailure, TransactionFuture,
     TransactionPolicy, TransactionRunner,
 };
+use auction_domain::consignment::ListingEquipmentIdentity;
 use auction_domain::{
-    AuctionRules, AuctionStatus, BidAmount, BidMechanism, CommandId, CompetitionPlan,
+    AuctionId, AuctionRules, AuctionStatus, BidAmount, BidMechanism, CommandId, CompetitionPlan,
     DEFAULT_START_PRICE, LotBidState, LotId, ProxyAuthorization, ProxyAuthorizationId, ProxyMode,
     ProxyTerminalReason, ProxyTransitionKind, UserId,
 };
@@ -74,6 +75,48 @@ impl TransactionRunner for FakeRunner {
             result
         }
     }
+
+    fn run_in_auction_lot_queue<T, E, F>(
+        &self,
+        _lot_id: LotId,
+        policy: TransactionPolicy,
+        operation: F,
+    ) -> impl Future<Output = Result<T, E>> + Send
+    where
+        T: Send,
+        E: TransactionFailure,
+        F: for<'a> Fn(&'a mut Self::Transaction) -> TransactionFuture<'a, T, E> + Send,
+    {
+        self.run(policy, operation)
+    }
+
+    fn run_in_auction_queue<T, E, F>(
+        &self,
+        _auction_id: AuctionId,
+        policy: TransactionPolicy,
+        operation: F,
+    ) -> impl Future<Output = Result<T, E>> + Send
+    where
+        T: Send,
+        E: TransactionFailure,
+        F: for<'a> Fn(&'a mut Self::Transaction) -> TransactionFuture<'a, T, E> + Send,
+    {
+        self.run(policy, operation)
+    }
+
+    fn run_with_equipment_locks<T, E, F>(
+        &self,
+        _equipment: &[ListingEquipmentIdentity],
+        policy: TransactionPolicy,
+        operation: F,
+    ) -> impl Future<Output = Result<T, E>> + Send
+    where
+        T: Send,
+        E: TransactionFailure,
+        F: for<'a> Fn(&'a mut Self::Transaction) -> TransactionFuture<'a, T, E> + Send,
+    {
+        self.run(policy, operation)
+    }
 }
 
 impl CompetitionTransaction for FakeTransaction {
@@ -83,6 +126,21 @@ impl CompetitionTransaction for FakeTransaction {
     ) -> impl Future<Output = Result<Option<StoredCommand>, CompetitionTransactionError>> + Send
     {
         ready(Ok(self.staged.ledger.get(&command_id).cloned()))
+    }
+
+    fn any_equipment_held(
+        &mut self,
+        _equipment: &[ListingEquipmentIdentity],
+    ) -> impl Future<Output = Result<bool, CompetitionTransactionError>> + Send {
+        ready(Ok(false))
+    }
+
+    fn mail_auction_submission_exists(
+        &mut self,
+        _mailbox_key: &str,
+        _external_mail_id: &str,
+    ) -> impl Future<Output = Result<bool, CompetitionTransactionError>> + Send {
+        ready(Ok(false))
     }
 
     fn insert_command(
