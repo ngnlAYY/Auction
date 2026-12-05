@@ -7,9 +7,6 @@
 //!
 //! 投递替身与存储入队校验同一口径：入站处理器产出的寄出与退回命令都必须落在统一投递判定内。
 
-// 测试夹具的固定值失败即测试失败；不对测试装配伪造回退。
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 

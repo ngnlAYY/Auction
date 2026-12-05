@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 //! 通知目录一致性：文档目录、模板注册与指标闭集必须一一对应。
 //!
 //! 该测试只读取仓库内文档与编译期闭集，不连接数据库或外部服务。新增通知时如果漏写目录行、
@@ -11,7 +9,7 @@ use auction_application::admin::AdminRuntimeMailTemplatesConfig;
 use auction_application::mail::MailNotificationTemplate;
 use auction_application::notification_metrics::NotificationKind;
 
-const MAIL_FLOWS: &str = include_str!("../../../docs/guide/mail-flows.md");
+const MAIL_FLOWS: &str = include_str!("../../../../docs/guide/mail-flows.md");
 const START: &str = "<!-- notification-catalog:start -->";
 const END: &str = "<!-- notification-catalog:end -->";
 

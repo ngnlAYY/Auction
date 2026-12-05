@@ -5,9 +5,6 @@
 //!
 //! 只使用窄端口替身：不连接数据库、不访问 MoogleMail。
 
-// 测试夹具的固定值失败即测试失败；不对测试装配伪造回退。
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 

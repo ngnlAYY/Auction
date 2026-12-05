@@ -3,8 +3,6 @@
 //! 拒收原因漏登记或载荷越界时这里得到与生产相同的入队失败。另覆盖已接受投稿的领取命令同样
 //! 落在统一判定内。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 

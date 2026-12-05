@@ -137,7 +137,7 @@ Admin “结算退件”页（`/settlement-returns`）按案件列出全部退�
 
 ## 通知目录
 
-这是全部出站通知的唯一清单。新增或修改通知时必须同步本表、`auction_application::NotificationKind` 与 `AdminRuntimeMailTemplatesConfig`；`crates/auction-application/tests/notification_catalog.rs` 会核对三处一致。
+这是全部出站通知的唯一清单。新增或修改通知时必须同步本表、`auction_application::NotificationKind` 与 `AdminRuntimeMailTemplatesConfig`；`crates/auction-application/tests/application/notification_catalog.rs` 会核对三处一致。
 
 阅读约定：
 

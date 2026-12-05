@@ -1,8 +1,5 @@
 //! 论坛标色规则：匹配优先级、公开页分组与规则集合的闭集校验。
 
-// 集成测试目标只含测试代码，断言直接解包。
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use auction_application::forum::{
     EquipmentColorFacts, EquipmentColorRule, EquipmentGroup, equipment_color_decision,
     validate_equipment_color_rules,

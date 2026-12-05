@@ -4,12 +4,10 @@
 //! 这里固定 canonical bytes、fingerprint 与旧账本行使用的版本 1 请求摘要，防止仅由新代码自证。
 //! 版本 2 请求摘要按同一编码规则在仓库外独立计算后固定，编码漂移会让跨升级的同 ID 重试误判冲突。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use auction_application::admin::AdminRuntimeDocument;
 
 const OLD_RAW: &str = r#"{"operations":{"mail":{"managed":true}}}"#;
-const OLD_CANONICAL: &str = include_str!("fixtures/runtime_v1_mail.json");
+const OLD_CANONICAL: &str = include_str!("../fixtures/runtime_v1_mail.json");
 const OLD_FINGERPRINT: &str =
     "sha256:8edc3e29dbd91d612816b629dbcfa8c40fe429db446642c3fc1890b5b5c34ee7";
 const OLD_REQUEST_HASH: &str = "41f27ceb0ddd83475e1a06e24437fa6b5a1a407be9668c325af6e6f472c10f00";

@@ -4,9 +4,6 @@
 //! 丢弃暂存写入。替身不重建存储语义，只记录服务交给端口的写入，以断言服务在失败路径上
 //! 不写任何事实、在成功路径上按“前置冻结 → 主计划”的顺序原子提交（不变量 1、2、3）。
 
-// 测试夹具的固定值失败即测试失败；不对测试装配伪造回退。
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::assert_matches;
 use std::collections::HashMap;
 use std::future::ready;

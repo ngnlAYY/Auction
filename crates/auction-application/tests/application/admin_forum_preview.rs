@@ -1,8 +1,5 @@
 //! Admin 论坛预览结果的边界校验与调试输出脱敏。
 
-// 集成测试目标只含测试代码，断言直接解包。
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use auction_application::admin::{
     AdminForumBidPost, AdminForumCatalog, AdminForumCommand, AdminForumLot, AdminForumPost,
     AdminForumPreviewError, AdminForumPreviewResult, AdminForumWarning,
