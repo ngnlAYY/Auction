@@ -7,7 +7,6 @@
 mod calendar;
 mod clock;
 mod format;
-mod http_date;
 mod parse;
 #[cfg(test)]
 mod tests;
@@ -50,11 +49,6 @@ impl Timestamp {
         jiff::Timestamp::new(seconds, nanoseconds).ok().map(Self)
     }
 
-    /// 由 Unix 毫秒构造。
-    pub fn from_timestamp_millis(milliseconds: i64) -> Option<Self> {
-        jiff::Timestamp::from_millisecond(milliseconds).ok().map(Self)
-    }
-
     /// 由 Unix 微秒构造。
     pub fn from_timestamp_micros(microseconds: i64) -> Option<Self> {
         jiff::Timestamp::from_microsecond(microseconds).ok().map(Self)
@@ -85,12 +79,6 @@ impl Timestamp {
     /// Unix 秒，向下取整。
     pub fn timestamp(self) -> i64 {
         self.floor_parts().0
-    }
-
-    /// Unix 毫秒，向下取整。
-    pub fn timestamp_millis(self) -> i64 {
-        let (seconds, nanoseconds) = self.floor_parts();
-        seconds.saturating_mul(1_000).saturating_add(i64::from(nanoseconds / 1_000_000))
     }
 
     /// Unix 微秒，向下取整。

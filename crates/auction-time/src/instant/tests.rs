@@ -9,7 +9,7 @@ use super::SecondsFormat;
 use super::Timestamp;
 use crate::duration::Duration;
 
-/// (秒, 纳秒, 序列化, to_rfc3339, Display, Secs+Z, Millis+Z, Micros+偏移, 毫秒, 微秒, 秒内纳秒)
+/// (秒, 纳秒, 序列化, to_rfc3339, Display, Secs+Z, Millis+Z, Micros+偏移, 微秒, 秒内纳秒)
 type Golden = (
     i64,
     u32,
@@ -19,7 +19,6 @@ type Golden = (
     &'static str,
     &'static str,
     &'static str,
-    i64,
     i64,
     u32,
 );
@@ -36,7 +35,6 @@ const GOLDEN: [Golden; 9] = [
         "1970-01-01T00:00:00.000000+00:00",
         0,
         0,
-        0,
     ),
     (
         1_794_909_600,
@@ -47,7 +45,6 @@ const GOLDEN: [Golden; 9] = [
         "2026-11-17T10:00:00Z",
         "2026-11-17T10:00:00.000Z",
         "2026-11-17T10:00:00.000000+00:00",
-        1_794_909_600_000,
         1_794_909_600_000_000,
         0,
     ),
@@ -60,7 +57,6 @@ const GOLDEN: [Golden; 9] = [
         "2026-11-17T10:00:00Z",
         "2026-11-17T10:00:00.120Z",
         "2026-11-17T10:00:00.120000+00:00",
-        1_794_909_600_120,
         1_794_909_600_120_000,
         120_000_000,
     ),
@@ -73,7 +69,6 @@ const GOLDEN: [Golden; 9] = [
         "2026-11-17T10:00:00Z",
         "2026-11-17T10:00:00.123Z",
         "2026-11-17T10:00:00.123000+00:00",
-        1_794_909_600_123,
         1_794_909_600_123_000,
         123_000_000,
     ),
@@ -86,7 +81,6 @@ const GOLDEN: [Golden; 9] = [
         "2026-11-17T10:00:00Z",
         "2026-11-17T10:00:00.123Z",
         "2026-11-17T10:00:00.123450+00:00",
-        1_794_909_600_123,
         1_794_909_600_123_450,
         123_450_000,
     ),
@@ -99,7 +93,6 @@ const GOLDEN: [Golden; 9] = [
         "2026-11-17T10:00:00Z",
         "2026-11-17T10:00:00.123Z",
         "2026-11-17T10:00:00.123456+00:00",
-        1_794_909_600_123,
         1_794_909_600_123_456,
         123_456_789,
     ),
@@ -113,7 +106,6 @@ const GOLDEN: [Golden; 9] = [
         "1969-12-31T23:59:59.999Z",
         "1969-12-31T23:59:59.999999+00:00",
         -1,
-        -1,
         999_999_999,
     ),
     (
@@ -125,7 +117,6 @@ const GOLDEN: [Golden; 9] = [
         "0001-01-01T00:00:00Z",
         "0001-01-01T00:00:00.000Z",
         "0001-01-01T00:00:00.000000+00:00",
-        -62_135_596_800_000,
         -62_135_596_800_000_000,
         0,
     ),
@@ -139,7 +130,6 @@ const GOLDEN: [Golden; 9] = [
         "9999-12-30T21:59:59Z",
         "9999-12-30T21:59:59.999Z",
         "9999-12-30T21:59:59.999999+00:00",
-        253_402_207_199_999,
         253_402_207_199_999_999,
         999_999_999,
     ),
@@ -147,19 +137,8 @@ const GOLDEN: [Golden; 9] = [
 
 #[test]
 fn text_forms_are_byte_stable() {
-    for (
-        seconds,
-        nanoseconds,
-        json,
-        rfc3339,
-        display,
-        secs,
-        millis,
-        micros,
-        as_millis,
-        as_micros,
-        subsec,
-    ) in GOLDEN
+    for (seconds, nanoseconds, json, rfc3339, display, secs, millis, micros, as_micros, subsec) in
+        GOLDEN
     {
         let timestamp = Timestamp::from_timestamp(seconds, nanoseconds).unwrap();
         assert_eq!(serde_json::to_string(&timestamp).unwrap(), format!("\"{json}\""));
@@ -170,7 +149,6 @@ fn text_forms_are_byte_stable() {
         assert_eq!(timestamp.to_rfc3339_opts(SecondsFormat::Millis, true), millis);
         assert_eq!(timestamp.to_rfc3339_opts(SecondsFormat::Micros, false), micros);
         assert_eq!(timestamp.timestamp(), seconds);
-        assert_eq!(timestamp.timestamp_millis(), as_millis);
         assert_eq!(timestamp.timestamp_micros(), as_micros);
         assert_eq!(timestamp.timestamp_subsec_nanos(), subsec);
         // 序列化文本能原样读回同一时刻。
@@ -292,41 +270,4 @@ fn arithmetic_and_range_checks() {
     assert!(Timestamp::from_timestamp(0, 1_000_000_000).is_none());
     assert!(Timestamp::from_timestamp(0, u32::MAX).is_none());
     assert_eq!(Timestamp::default(), Timestamp::UNIX_EPOCH);
-}
-
-#[test]
-fn imf_fixdate_accepts_only_the_fixed_width_form_with_a_matching_weekday() {
-    let expected = Timestamp::from_timestamp(784_111_777, 0).unwrap();
-    assert_eq!(Timestamp::parse_from_imf_fixdate("Sun, 06 Nov 1994 08:49:37 GMT"), Some(expected));
-    for rejected in [
-        "",
-        "Mon, 06 Nov 1994 08:49:37 GMT",
-        "sun, 06 Nov 1994 08:49:37 GMT",
-        "Sun, 06 nov 1994 08:49:37 GMT",
-        "Sun, 6 Nov 1994 08:49:37 GMT",
-        "Sun, 06 Nov 1994 08:49:37 UTC",
-        "Sun, 06 Nov 1994 08:49:37 +0000",
-        "Sun, 06 Nov 1994 08:49:60 GMT",
-        "Sun, 06 Nov 1994 24:49:37 GMT",
-        "Sun, 31 Nov 1994 08:49:37 GMT",
-        "Sun, +6 Nov 1994 08:49:37 GMT",
-        "Sunday, 06-Nov-94 08:49:37 GMT",
-        "Sun Nov  6 08:49:37 1994",
-        "Sun, 06 Nov 1994 08:49:37 GMT ",
-        "Sun, 06 Nov 1994 08:49:37 GMＴ",
-    ] {
-        assert_eq!(Timestamp::parse_from_imf_fixdate(rejected), None, "{rejected:?}");
-    }
-}
-
-/// 服务端用 strftime 写出的 `Date`/`Last-Modified` 必须能被原样读回。
-#[test]
-fn imf_fixdate_round_trips_through_strftime() {
-    let mut seconds = -62_167_219_200_i64;
-    while seconds < 253_370_000_000 {
-        let instant = Timestamp::from_timestamp(seconds, 0).unwrap();
-        let text = instant.strftime("%a, %d %b %Y %H:%M:%S GMT").to_string();
-        assert_eq!(Timestamp::parse_from_imf_fixdate(&text), Some(instant), "{text}");
-        seconds += 86_400 * 37 + 3_661;
-    }
 }
