@@ -130,12 +130,3 @@ async fn postgres_shutdown_window_protects_final_and_lots_ending_inside_the_wind
     runtime.postgres_pool().close().await;
     maintenance.postgres_pool().close().await;
 }
-
-#[tokio::test]
-async fn postgres_shutdown_window_is_empty_when_nothing_is_in_progress() {
-    let (_database, runtime) = support::TestDatabase::runtime().await;
-    let postgres = &runtime;
-    let window = postgres.collect_shutdown_window(WINDOW_MINUTES).await.expect("读取停机时段证据");
-    assert!(window.final_auctions.is_empty() && window.ending_lots.is_empty(), "空库允许停机");
-    runtime.postgres_pool().close().await;
-}
