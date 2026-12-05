@@ -2,7 +2,6 @@
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use auction_application::admin::EquipmentKeySealerPort;
 use auction_application::consignment::{
@@ -17,15 +16,14 @@ use auction_application::public::{AdminLoginResult, AdminSessionIdentity, AdminS
 use auction_time::Timestamp;
 use axum::Router;
 use axum::body::{Body, to_bytes};
-use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode, header};
+use axum::http::{HeaderMap, Method, Request, StatusCode, header};
 use axum::response::Response;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::super::{AdminConsignmentState, mount};
-use crate::admin::ADMIN_CSRF_HEADER;
-use crate::middleware::security::{AdminHttpSecurity, HttpSecurityOptions};
+use super::sessions::{admin_headers, admin_security};
 use crate::server::contract_fixtures::admin_address;
 use crate::state::{AdminApiState, AdminPorts};
 
@@ -49,17 +47,7 @@ pub(super) fn body(reason: &str) -> Value {
 }
 
 pub(super) fn headers() -> HeaderMap {
-    HeaderMap::from_iter([
-        (header::ORIGIN, HeaderValue::from_static(ORIGIN)),
-        (header::CONTENT_TYPE, HeaderValue::from_static("application/json")),
-        (
-            header::COOKIE,
-            HeaderValue::from_static(
-                "auction_admin_session=session-placeholder; auction_admin_csrf=csrf-placeholder",
-            ),
-        ),
-        (ADMIN_CSRF_HEADER.parse().unwrap(), HeaderValue::from_static("csrf-placeholder")),
-    ])
+    admin_headers(true)
 }
 
 type WriteResult = Result<ListingCommandOutcome<ListingClosed>, ConsignmentError>;
@@ -213,24 +201,10 @@ impl Fixture {
     }
 
     pub(super) fn with_limit(enabled: bool, mutation_limit: u32) -> Self {
-        let security = AdminHttpSecurity::new(HttpSecurityOptions {
-            cookie_secure: true,
-            origins_enabled: true,
-            allowed_origins: &[ORIGIN.to_owned()],
-            login_limit: 10,
-            mutation_limit,
-            anonymous_read_limit: 10,
-            anonymous_read_concurrency: 2,
-            rate_limit_window: Duration::from_secs(60),
-            request_timeout: Duration::from_secs(15),
-            trusted_proxy_cidrs: &[],
-            trusted_unix_proxy: false,
-        })
-        .unwrap();
         let sessions = Arc::new(SessionPort::default());
         let admin = AdminApiState::new(
             AdminPorts { session: Some(sessions.clone()), ..Default::default() },
-            security,
+            admin_security(mutation_limit),
         );
         let command = Arc::new(CommandPort::default());
         let manage = Arc::new(ManageListingService::new(command.clone(), enabled));

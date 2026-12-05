@@ -1,37 +1,28 @@
 //! Admin 订单 recheck / resolve 处理器的进程内 HTTP 测试：认证先于业务、动作闭集、回执按处置分形、
 //! 确定拒绝的状态码、回执与请求不符按结果未知失败关闭。端口是内存假实现，不连数据库。
 
-use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use auction_application::consignment::{
-    ConsignmentError, ConsignmentFuture, DepositBusinessRejection, ManageListingService,
-    OrderAdminService, OrderAdminStore, OrderResolveAction, OrderResolveReceipt,
-    RecheckOrderCommand, RecheckOrderReceipt, ResolveOrderCommand,
+    ConsignmentError, ConsignmentFuture, DepositBusinessRejection, OrderAdminService,
+    OrderAdminStore, OrderResolveAction, OrderResolveReceipt, RecheckOrderCommand,
+    RecheckOrderReceipt, ResolveOrderCommand,
 };
-use auction_application::public::AdminSessionPort;
 use auction_domain::CommandId;
 use axum::Router;
-use axum::body::{Body, to_bytes};
-use axum::extract::ConnectInfo;
-use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode, header};
-use axum::response::Response;
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
 use serde_json::{Value, json};
-use tower::ServiceExt;
 use uuid::Uuid;
 
-use super::{AdminOrderWriteCapabilities, AdminOrderWriteState, mount_writes};
-use crate::admin::ADMIN_CSRF_HEADER;
-use crate::admin::consignment::AdminConsignmentState;
-use crate::admin::consignment::tests::sessions::PlaceholderSessions;
-use crate::middleware::security::{AdminHttpSecurity, HttpSecurityOptions};
-use crate::state::{AdminApiState, AdminPorts};
+use super::mount_writes;
+use crate::admin::consignment::tests::sessions::{
+    admin_request, json_body, placeholder_state, send,
+};
 
 const CONTRACT: Uuid = fixture_uuid(0x10);
 const EVIDENCE: Uuid = fixture_uuid(0x13);
 const COMMAND: Uuid = fixture_uuid(0x20);
-const ORIGIN: &str = "https://admin.example.invalid";
 
 const fn fixture_uuid(suffix: u128) -> Uuid {
     Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0000 + suffix)
@@ -114,75 +105,9 @@ impl OrderAdminStore for FakeOrders {
     }
 }
 
-#[derive(Clone)]
-struct TestState {
-    admin: AdminApiState,
-    writes: AdminOrderWriteCapabilities,
-}
-
-impl AdminConsignmentState for TestState {
-    fn admin_state(&self) -> &AdminApiState {
-        &self.admin
-    }
-
-    fn consignment_manage(&self) -> Option<&ManageListingService> {
-        None
-    }
-}
-
-impl AdminOrderWriteState for TestState {
-    fn order_writes(&self) -> &AdminOrderWriteCapabilities {
-        &self.writes
-    }
-}
-
 fn setup(port: &Arc<FakeOrders>) -> Router {
-    let security = AdminHttpSecurity::new(HttpSecurityOptions {
-        cookie_secure: true,
-        origins_enabled: true,
-        allowed_origins: &[ORIGIN.to_owned()],
-        login_limit: 10,
-        mutation_limit: 100,
-        anonymous_read_limit: 10,
-        anonymous_read_concurrency: 2,
-        rate_limit_window: Duration::from_secs(60),
-        request_timeout: Duration::from_secs(15),
-        trusted_proxy_cidrs: &[],
-        trusted_unix_proxy: false,
-    })
-    .expect("Admin 安全策略");
-    let session: Arc<dyn AdminSessionPort> = Arc::new(PlaceholderSessions);
-    let admin =
-        AdminApiState::new(AdminPorts { session: Some(session), ..Default::default() }, security);
     let service = Arc::new(OrderAdminService::new(port.clone()));
-    let state = TestState { admin, writes: AdminOrderWriteCapabilities { admin: Some(service) } };
-    mount_writes(Router::new()).with_state(state)
-}
-
-fn headers(authenticated: bool) -> HeaderMap {
-    let mut headers = HeaderMap::from_iter([
-        (header::ORIGIN, HeaderValue::from_static(ORIGIN)),
-        (header::CONTENT_TYPE, HeaderValue::from_static("application/json")),
-    ]);
-    // 未认证请求只缺会话 Cookie，CSRF 守卫照常通过，从而验证认证先于业务。
-    let cookie = if authenticated {
-        "auction_admin_session=session-placeholder; auction_admin_csrf=csrf-placeholder"
-    } else {
-        "auction_admin_csrf=csrf-placeholder"
-    };
-    headers.insert(header::COOKIE, HeaderValue::from_static(cookie));
-    headers.insert(
-        ADMIN_CSRF_HEADER.parse::<axum::http::HeaderName>().expect("CSRF 头"),
-        HeaderValue::from_static("csrf-placeholder"),
-    );
-    headers
-}
-
-fn request(method: Method, uri: &str, body: Body, authenticated: bool) -> Request<Body> {
-    let mut request = Request::builder().method(method).uri(uri).body(body).expect("HTTP 请求");
-    *request.headers_mut() = headers(authenticated);
-    request.extensions_mut().insert(ConnectInfo(SocketAddr::from(([192, 0, 2, 23], 3124))));
-    request
+    mount_writes(Router::new()).with_state(placeholder_state().with_order_writes(Some(service)))
 }
 
 fn path(operation: &str) -> String {
@@ -196,19 +121,8 @@ fn resolve_body(action: &str) -> Value {
     })
 }
 
-async fn send(app: &Router, request: Request<Body>) -> Response {
-    app.clone().oneshot(request).await.expect("HTTP 响应")
-}
-
-async fn json_body(response: Response, status: StatusCode) -> Value {
-    assert_eq!(response.status(), status);
-    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
-    let bytes = to_bytes(response.into_body(), 1 << 20).await.expect("HTTP 正文");
-    serde_json::from_slice(&bytes).expect("HTTP JSON")
-}
-
 fn post(operation: &str, body: &Value, authenticated: bool) -> Request<Body> {
-    request(Method::POST, &path(operation), Body::from(body.to_string()), authenticated)
+    admin_request(Method::POST, &path(operation), Body::from(body.to_string()), authenticated)
 }
 
 fn sorted_keys(reply: &Value) -> Vec<&str> {

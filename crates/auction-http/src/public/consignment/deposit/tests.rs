@@ -3,7 +3,6 @@
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use auction_application::consignment::{
     ActiveDepositInstructions, AdminDelistListingCommand, AdminDepositDetail, AdminDepositQuery,
@@ -23,7 +22,6 @@ use auction_application::consignment::{
     WriteStartOutcome,
 };
 use auction_application::core::RequestHash;
-use auction_application::public::PublicSessionPort;
 use auction_contracts::PUBLIC_EXPECTED_USER_ID_HEADER;
 use auction_domain::consignment::deposit::format_token;
 use auction_domain::consignment::{
@@ -40,12 +38,11 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use super::{DepositCapabilities, DepositState, mount};
+use super::mount;
 use crate::middleware::boundary::{HttpBoundary, enforce};
-use crate::middleware::security::{HttpSecurityOptions, PublicHttpSecurity};
-use crate::public::consignment::tests::sessions::TokenSessions;
-use crate::public::consignment::{ConsignmentCapabilities, ConsignmentState, mount as mount_v1};
-use crate::state::{PublicApiState, PublicPorts};
+use crate::public::consignment::tests::sessions::{TokenSessions, public_state};
+use crate::public::consignment::{ConsignmentCapabilities, mount as mount_v1};
+use crate::state::PublicApiState;
 
 const STATUS: &str = "/api/v2/consignment/status";
 const OWNED: &str = "/api/v2/me/consignment/listings";
@@ -571,50 +568,11 @@ impl ListingCommandStore for Backend {
     }
 }
 
-#[derive(Clone)]
-struct TestState {
-    base: PublicApiState,
-    deposit_caps: DepositCapabilities,
-    v1: ConsignmentCapabilities,
-}
-
-impl ConsignmentState for TestState {
-    fn public_state(&self) -> &PublicApiState {
-        &self.base
-    }
-
-    fn consignment(&self) -> &ConsignmentCapabilities {
-        &self.v1
-    }
-}
-
-impl DepositState for TestState {
-    fn deposit(&self) -> &DepositCapabilities {
-        &self.deposit_caps
-    }
-}
-
-fn setup(backend: &Arc<Backend>, enabled: bool) -> TestState {
-    let security = PublicHttpSecurity::new(HttpSecurityOptions {
-        cookie_secure: false,
-        origins_enabled: true,
-        allowed_origins: &[ORIGIN.to_owned()],
-        login_limit: 20,
-        mutation_limit: 100,
-        anonymous_read_limit: 100,
-        anonymous_read_concurrency: 4,
-        rate_limit_window: Duration::from_secs(60),
-        request_timeout: Duration::from_secs(5),
-        trusted_proxy_cidrs: &[],
-        trusted_unix_proxy: false,
-    })
-    .expect("安全策略");
-    let session: Arc<dyn PublicSessionPort> = Arc::new(TokenSessions {
+fn setup(backend: &Arc<Backend>, enabled: bool) -> PublicApiState {
+    let session = TokenSessions {
         username: "FixtureSeller",
         users: vec![("seller", SELLER), ("other", OTHER_SELLER)],
-    });
-    let base =
-        PublicApiState::new(PublicPorts { session: Some(session), ..Default::default() }, security);
+    };
     let service = Arc::new(DepositCommandService::new(
         backend.clone(),
         backend.clone(),
@@ -622,29 +580,23 @@ fn setup(backend: &Arc<Backend>, enabled: bool) -> TestState {
         backend.clone(),
         backend.clone(),
     ));
-    TestState {
-        base,
-        deposit_caps: DepositCapabilities {
-            enabled,
-            read: Some(backend.clone()),
-            commands: Some(service),
-        },
-        v1: ConsignmentCapabilities {
+    public_state(Some(Arc::new(session)), 100)
+        .with_deposit(enabled, Some(backend.clone()), Some(service))
+        .with_consignment(ConsignmentCapabilities {
             manage: Some(Arc::new(ManageListingService::new(backend.clone(), true))),
             ..ConsignmentCapabilities::default()
-        },
-    }
+        })
 }
 
-fn router(state: TestState) -> Router {
-    let gate = state.base.anonymous_read_gate();
+fn router(state: PublicApiState) -> Router {
+    let gate = state.anonymous_read_gate();
     let routes = mount_v1(mount(Router::new(), gate.clone()), gate);
     routes.with_state(state).layer(middleware::from_fn_with_state(HttpBoundary::default(), enforce))
 }
 
 /// 只挂 v2 路由，不套全局边界；用于证明 `no-store` 来自这些路由自身的中间件。
-fn v2_only_router(state: TestState) -> Router {
-    let gate = state.base.anonymous_read_gate();
+fn v2_only_router(state: PublicApiState) -> Router {
+    let gate = state.anonymous_read_gate();
     mount(Router::new(), gate).with_state(state)
 }
 

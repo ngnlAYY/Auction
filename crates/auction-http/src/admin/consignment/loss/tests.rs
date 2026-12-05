@@ -2,37 +2,29 @@
 //! 回执与读模型不带金额字段。端口是带版本与命令账本语义的内存假实现，不连数据库。
 
 use std::collections::HashMap;
-use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use auction_application::consignment::{
     AdminLossCaseRecord, AdminLossOutcomeRecord, ConfirmPositionLossCommand, ConsignmentError,
     ConsignmentFuture, DepositBusinessRejection, LossCaseAdmin, LossCaseAdminService,
-    LossCaseOutcomeReceipt, LossCaseState, LossProofReceipt, ManageListingService,
-    PositionLossConfirmService, PositionLossReceipt, PositionLossStore,
-    RecordLossCaseOutcomeCommand, RecordLossProofCommand,
+    LossCaseOutcomeReceipt, LossCaseState, LossProofReceipt, PositionLossConfirmService,
+    PositionLossReceipt, PositionLossStore, RecordLossCaseOutcomeCommand, RecordLossProofCommand,
 };
 use auction_application::core::RequestHash;
-use auction_application::public::AdminSessionPort;
 use auction_domain::CommandId;
 use auction_domain::consignment::ListingVersion;
 use auction_time::Timestamp;
 use axum::Router;
 use axum::body::{Body, to_bytes};
-use axum::extract::ConnectInfo;
-use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode, header};
-use axum::response::Response;
+use axum::http::{HeaderValue, Method, StatusCode, header};
 use serde_json::{Value, json};
-use tower::ServiceExt;
 use uuid::Uuid;
 
-use super::{AdminLossCapabilities, AdminLossState, mount};
+use super::mount;
 use crate::admin::ADMIN_CSRF_HEADER;
-use crate::admin::consignment::AdminConsignmentState;
-use crate::admin::consignment::tests::sessions::PlaceholderSessions;
-use crate::middleware::security::{AdminHttpSecurity, HttpSecurityOptions};
-use crate::state::{AdminApiState, AdminPorts};
+use crate::admin::consignment::tests::sessions::{
+    admin_request, json_body, placeholder_state, send,
+};
 
 const POSITION: Uuid = fixture_uuid(0x10);
 const MISSING: Uuid = fixture_uuid(0x11);
@@ -40,7 +32,6 @@ const CASE: Uuid = fixture_uuid(0x12);
 const BASIS: Uuid = fixture_uuid(0x13);
 const COMMAND: Uuid = fixture_uuid(0x20);
 const OTHER_COMMAND: Uuid = fixture_uuid(0x21);
-const ORIGIN: &str = "https://admin.example.invalid";
 const NOTE: &str = "运营夹具：复核中";
 
 const fn fixture_uuid(suffix: u128) -> Uuid {
@@ -182,83 +173,15 @@ impl LossCaseAdmin for FakeCases {
     }
 }
 
-#[derive(Clone)]
-struct TestState {
-    admin: AdminApiState,
-    loss: AdminLossCapabilities,
-}
-
-impl AdminConsignmentState for TestState {
-    fn admin_state(&self) -> &AdminApiState {
-        &self.admin
-    }
-
-    fn consignment_manage(&self) -> Option<&ManageListingService> {
-        None
-    }
-}
-
-impl AdminLossState for TestState {
-    fn loss(&self) -> &AdminLossCapabilities {
-        &self.loss
-    }
-}
-
 fn setup(port: &Arc<FakeCases>) -> Router {
     setup_with(port, &Arc::new(FakeConfirms::default()))
 }
 
 fn setup_with(port: &Arc<FakeCases>, confirms: &Arc<FakeConfirms>) -> Router {
-    let security = AdminHttpSecurity::new(HttpSecurityOptions {
-        cookie_secure: true,
-        origins_enabled: true,
-        allowed_origins: &[ORIGIN.to_owned()],
-        login_limit: 10,
-        mutation_limit: 100,
-        anonymous_read_limit: 10,
-        anonymous_read_concurrency: 2,
-        rate_limit_window: Duration::from_secs(60),
-        request_timeout: Duration::from_secs(15),
-        trusted_proxy_cidrs: &[],
-        trusted_unix_proxy: false,
-    })
-    .expect("Admin 安全策略");
-    let session: Arc<dyn AdminSessionPort> = Arc::new(PlaceholderSessions);
-    let admin =
-        AdminApiState::new(AdminPorts { session: Some(session), ..Default::default() }, security);
     let service = Arc::new(LossCaseAdminService::new(port.clone()));
     let confirm = Arc::new(PositionLossConfirmService::new(confirms.clone()));
-    let state = TestState {
-        admin,
-        loss: AdminLossCapabilities { cases: Some(service), confirm: Some(confirm) },
-    };
+    let state = placeholder_state().with_loss(Some(service)).with_loss_confirmation(Some(confirm));
     mount(Router::new()).with_state(state)
-}
-
-fn headers(authenticated: bool) -> HeaderMap {
-    let mut headers = HeaderMap::from_iter([
-        (header::ORIGIN, HeaderValue::from_static(ORIGIN)),
-        (header::CONTENT_TYPE, HeaderValue::from_static("application/json")),
-    ]);
-    // 未认证请求只缺会话 Cookie，CSRF 守卫照常通过，从而验证认证先于业务。
-    let cookie = if authenticated {
-        "auction_admin_session=session-placeholder; auction_admin_csrf=csrf-placeholder"
-    } else {
-        "auction_admin_csrf=csrf-placeholder"
-    };
-    headers.insert(header::COOKIE, HeaderValue::from_static(cookie));
-    headers.insert(
-        ADMIN_CSRF_HEADER.parse::<axum::http::HeaderName>().expect("CSRF 头"),
-        HeaderValue::from_static("csrf-placeholder"),
-    );
-    headers
-}
-
-fn request(method: Method, uri: &str, body: Body, authenticated: bool) -> Request<Body> {
-    let mut request = Request::builder().method(method).uri(uri).body(body).expect("HTTP 请求");
-    *request.headers_mut() = headers(authenticated);
-    request.extensions_mut().insert(ConnectInfo(SocketAddr::from(([192, 0, 2, 23], 3124))));
-    request
 }
 
 fn case_path(position: Uuid) -> String {
@@ -280,26 +203,15 @@ fn outcome_body(command: Uuid, expected_version: u64) -> Value {
     })
 }
 
-async fn send(app: &Router, request: Request<Body>) -> Response {
-    app.clone().oneshot(request).await.expect("HTTP 响应")
-}
-
-async fn json_body(response: Response, status: StatusCode) -> Value {
-    assert_eq!(response.status(), status);
-    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
-    let bytes = to_bytes(response.into_body(), 1 << 20).await.expect("HTTP 正文");
-    serde_json::from_slice(&bytes).expect("HTTP JSON")
-}
-
 #[tokio::test]
 async fn unauthenticated_requests_never_reach_the_case_port() {
     let port = Arc::new(FakeCases::new());
     let app = setup(&port);
-    let read = request(Method::GET, &case_path(POSITION), Body::empty(), false);
+    let read = admin_request(Method::GET, &case_path(POSITION), Body::empty(), false);
     let reply = json_body(send(&app, read).await, StatusCode::UNAUTHORIZED).await;
     assert_eq!(reply["code"], "unauthenticated");
     let body = Body::from(outcome_body(COMMAND, 1).to_string());
-    let write = request(Method::POST, &outcome_path(POSITION), body, false);
+    let write = admin_request(Method::POST, &outcome_path(POSITION), body, false);
     json_body(send(&app, write).await, StatusCode::UNAUTHORIZED).await;
     assert_eq!(port.calls(), 0);
 }
@@ -308,10 +220,10 @@ async fn unauthenticated_requests_never_reach_the_case_port() {
 async fn unknown_position_is_not_found_and_case_view_has_no_money_fields() {
     let port = Arc::new(FakeCases::new());
     let app = setup(&port);
-    let missing = request(Method::GET, &case_path(MISSING), Body::empty(), true);
+    let missing = admin_request(Method::GET, &case_path(MISSING), Body::empty(), true);
     json_body(send(&app, missing).await, StatusCode::NOT_FOUND).await;
 
-    let found = request(Method::GET, &case_path(POSITION), Body::empty(), true);
+    let found = admin_request(Method::GET, &case_path(POSITION), Body::empty(), true);
     let reply = json_body(send(&app, found).await, StatusCode::OK).await;
     let data = reply["data"].as_object().expect("案件对象");
     let mut keys: Vec<_> = data.keys().map(String::as_str).collect();
@@ -340,7 +252,7 @@ async fn unknown_position_is_not_found_and_case_view_has_no_money_fields() {
 async fn outcome_receipt_has_no_money_fields_and_replays_the_original() {
     let port = Arc::new(FakeCases::new());
     let app = setup(&port);
-    let first = request(
+    let first = admin_request(
         Method::POST,
         &outcome_path(POSITION),
         Body::from(outcome_body(COMMAND, 1).to_string()),
@@ -367,7 +279,7 @@ async fn outcome_receipt_has_no_money_fields_and_replays_the_original() {
     assert_eq!(data["disposition"], "case_outcome_recorded");
 
     // 同 ID 同请求重放：返回原回执，案件版本不再增长。
-    let replay = request(
+    let replay = admin_request(
         Method::POST,
         &outcome_path(POSITION),
         Body::from(outcome_body(COMMAND, 1).to_string()),
@@ -381,7 +293,7 @@ async fn outcome_receipt_has_no_money_fields_and_replays_the_original() {
     let mut changed = outcome_body(COMMAND, 1);
     changed["outcome"] = json!("closed");
     let conflict =
-        request(Method::POST, &outcome_path(POSITION), Body::from(changed.to_string()), true);
+        admin_request(Method::POST, &outcome_path(POSITION), Body::from(changed.to_string()), true);
     let error = json_body(send(&app, conflict).await, StatusCode::CONFLICT).await;
     assert_eq!(error["code"], "command_id_conflict");
     assert_eq!(port.version(), 2);
@@ -391,7 +303,7 @@ async fn outcome_receipt_has_no_money_fields_and_replays_the_original() {
 async fn stale_case_version_is_rejected_without_appending() {
     let port = Arc::new(FakeCases::new());
     let app = setup(&port);
-    let first = request(
+    let first = admin_request(
         Method::POST,
         &outcome_path(POSITION),
         Body::from(outcome_body(COMMAND, 1).to_string()),
@@ -399,7 +311,7 @@ async fn stale_case_version_is_rejected_without_appending() {
     );
     json_body(send(&app, first).await, StatusCode::OK).await;
     // 另一条新命令仍按版本 1 提交：案件已是版本 2。
-    let stale = request(
+    let stale = admin_request(
         Method::POST,
         &outcome_path(POSITION),
         Body::from(outcome_body(OTHER_COMMAND, 1).to_string()),
@@ -417,14 +329,14 @@ async fn money_fields_and_mismatched_receipts_never_succeed() {
     let mut body = outcome_body(COMMAND, 1);
     body["amount"] = json!(1);
     let rejected =
-        request(Method::POST, &outcome_path(POSITION), Body::from(body.to_string()), true);
+        admin_request(Method::POST, &outcome_path(POSITION), Body::from(body.to_string()), true);
     let reply = send(&app, rejected).await;
     assert_eq!(reply.status(), StatusCode::BAD_REQUEST);
     assert_eq!(port.calls(), 0);
 
     // 回执版本与请求加一不符：按结果未知失败关闭，只能原样重试。
     port.state.lock().expect("端口状态").corrupt_receipt = true;
-    let corrupt = request(
+    let corrupt = admin_request(
         Method::POST,
         &outcome_path(POSITION),
         Body::from(outcome_body(OTHER_COMMAND, 1).to_string()),
@@ -440,7 +352,7 @@ async fn money_fields_and_mismatched_receipts_never_succeed() {
         state.wrong_command = true;
     }
     let expected = port.version();
-    let wrong = request(
+    let wrong = admin_request(
         Method::POST,
         &outcome_path(POSITION),
         Body::from(outcome_body(fixture_uuid(0x22), expected).to_string()),
@@ -539,11 +451,11 @@ async fn confirm_loss_requires_a_session_and_replays_the_original_receipt() {
     let confirms = Arc::new(FakeConfirms::default());
     let app = setup_with(&Arc::new(FakeCases::new()), &confirms);
     let body = || Body::from(confirm_body(COMMAND, 3).to_string());
-    let anonymous = request(Method::POST, &confirm_path(POSITION), body(), false);
+    let anonymous = admin_request(Method::POST, &confirm_path(POSITION), body(), false);
     json_body(send(&app, anonymous).await, StatusCode::UNAUTHORIZED).await;
     assert_eq!(*confirms.calls.lock().expect("调用数"), 0);
 
-    let first = request(Method::POST, &confirm_path(POSITION), body(), true);
+    let first = admin_request(Method::POST, &confirm_path(POSITION), body(), true);
     let reply = json_body(send(&app, first).await, StatusCode::OK).await;
     let data = reply["data"].as_object().expect("回执对象");
     let mut keys: Vec<_> = data.keys().map(String::as_str).collect();
@@ -568,13 +480,13 @@ async fn confirm_loss_requires_a_session_and_replays_the_original_receipt() {
     assert_eq!(data["disposition"], "position_loss_recorded");
     assert!(!reply.to_string().contains(NOTE), "私有说明不得回显");
 
-    let replay = request(Method::POST, &confirm_path(POSITION), body(), true);
+    let replay = admin_request(Method::POST, &confirm_path(POSITION), body(), true);
     let again = json_body(send(&app, replay).await, StatusCode::OK).await;
     assert_eq!(again["data"], reply["data"]);
     assert_eq!(confirms.seen.lock().expect("账本").len(), 1);
 
     let changed = Body::from(confirm_body(COMMAND, 4).to_string());
-    let conflict = request(Method::POST, &confirm_path(POSITION), changed, true);
+    let conflict = admin_request(Method::POST, &confirm_path(POSITION), changed, true);
     let error = json_body(send(&app, conflict).await, StatusCode::CONFLICT).await;
     assert_eq!(error["code"], "command_id_conflict");
     assert_eq!(confirms.seen.lock().expect("账本").len(), 1);
@@ -604,10 +516,10 @@ async fn loss_proof_guards_reject_before_the_write_port() {
     let app = setup_with(&Arc::new(FakeCases::new()), &confirms);
     let body = || Body::from(proof_body(COMMAND, "fake-source").to_string());
 
-    let anonymous = request(Method::POST, &proof_path(POSITION), body(), false);
+    let anonymous = admin_request(Method::POST, &proof_path(POSITION), body(), false);
     json_body(send(&app, anonymous).await, StatusCode::UNAUTHORIZED).await;
 
-    let mut wrong_origin = request(Method::POST, &proof_path(POSITION), body(), true);
+    let mut wrong_origin = admin_request(Method::POST, &proof_path(POSITION), body(), true);
     wrong_origin
         .headers_mut()
         .insert(header::ORIGIN, HeaderValue::from_static("https://other.example.invalid"));
@@ -617,7 +529,7 @@ async fn loss_proof_guards_reject_before_the_write_port() {
     let error: Value = serde_json::from_slice(&bytes).expect("HTTP JSON");
     assert_eq!(error["code"], "origin_forbidden");
 
-    let mut no_csrf = request(Method::POST, &proof_path(POSITION), body(), true);
+    let mut no_csrf = admin_request(Method::POST, &proof_path(POSITION), body(), true);
     no_csrf.headers_mut().remove(ADMIN_CSRF_HEADER);
     let reply = send(&app, no_csrf).await;
     assert_eq!(reply.status(), StatusCode::FORBIDDEN);
@@ -627,7 +539,8 @@ async fn loss_proof_guards_reject_before_the_write_port() {
 
     let mut keyed = proof_body(COMMAND, "fake-source");
     keyed["observation_ref"] = json!("seen 0123456789");
-    let keyed = request(Method::POST, &proof_path(POSITION), Body::from(keyed.to_string()), true);
+    let keyed =
+        admin_request(Method::POST, &proof_path(POSITION), Body::from(keyed.to_string()), true);
     json_body(send(&app, keyed).await, StatusCode::BAD_REQUEST).await;
 
     assert_eq!(*confirms.proof_calls.lock().expect("调用数"), 0);
@@ -642,7 +555,7 @@ async fn loss_proof_replays_the_original_receipt_without_echoing_the_note() {
     let app = setup_with(&Arc::new(FakeCases::new()), &confirms);
     let send_proof = |source_kind: &'static str| {
         let body = Body::from(proof_body(COMMAND, source_kind).to_string());
-        request(Method::POST, &proof_path(POSITION), body, true)
+        admin_request(Method::POST, &proof_path(POSITION), body, true)
     };
 
     let reply = json_body(send(&app, send_proof("fake-source")).await, StatusCode::OK).await;

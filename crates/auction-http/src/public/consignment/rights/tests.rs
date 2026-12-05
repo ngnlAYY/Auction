@@ -4,7 +4,6 @@ use std::fmt;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use auction_application::consignment::{
     BrowserBinding, ChallengeAad, ChallengeIssued, ChallengeRightCommand, ClaimDisposition,
@@ -32,11 +31,10 @@ use tracing::subscriber::{Interest, NoSubscriber};
 use tracing::{Dispatch, Event, Metadata, Subscriber};
 use uuid::Uuid;
 
-use super::{RightsCapabilities, RightsState, mount};
+use super::mount;
 use crate::middleware::boundary::{HttpBoundary, enforce};
-use crate::middleware::security::{HttpSecurityOptions, PublicHttpSecurity};
+use crate::public::consignment::tests::sessions::public_state;
 use crate::public::consignment::{ConsignmentCapabilities, ConsignmentState};
-use crate::state::{PublicApiState, PublicPorts};
 
 const ORIGIN: &str = "https://fixture.invalid";
 const VALID_CODE: &str = "0123456789ABCDEFGHJKMNPQRS";
@@ -231,54 +229,12 @@ impl RightChallengeCrypto for FakeCrypto {
     }
 }
 
-#[derive(Clone)]
-struct TestState {
-    base: PublicApiState,
-    rights: RightsCapabilities,
-    consignment: ConsignmentCapabilities,
-}
-
-impl RightsState for TestState {
-    fn public_state(&self) -> &PublicApiState {
-        &self.base
-    }
-    fn rights(&self) -> &RightsCapabilities {
-        &self.rights
-    }
-}
-
-impl ConsignmentState for TestState {
-    fn public_state(&self) -> &PublicApiState {
-        &self.base
-    }
-    fn consignment(&self) -> &ConsignmentCapabilities {
-        &self.consignment
-    }
-}
-
 fn app(store: &Arc<FakeRights>) -> Router {
-    let security = PublicHttpSecurity::new(HttpSecurityOptions {
-        cookie_secure: false,
-        origins_enabled: true,
-        allowed_origins: &[ORIGIN.to_owned()],
-        login_limit: 20,
-        mutation_limit: 1000,
-        anonymous_read_limit: 100,
-        anonymous_read_concurrency: 4,
-        rate_limit_window: Duration::from_secs(60),
-        request_timeout: Duration::from_secs(5),
-        trusted_proxy_cidrs: &[],
-        trusted_unix_proxy: false,
-    })
-    .expect("安全策略");
-    let base = PublicApiState::new(PublicPorts::default(), security);
     let service = RightsService::new(store.clone(), Some(Arc::new(FakeCrypto)));
     // 寄售总开关保持关闭：软关闭只截止新承诺，权利路由必须继续可用。
-    let state = TestState {
-        base,
-        rights: RightsCapabilities { service: Some(Arc::new(service)) },
-        consignment: ConsignmentCapabilities::without_database(false, FeeBps::DEFAULT_CONSIGNED),
-    };
+    let state = public_state(None, 1000).with_rights(Some(Arc::new(service))).with_consignment(
+        ConsignmentCapabilities::without_database(false, FeeBps::DEFAULT_CONSIGNED),
+    );
     assert!(!ConsignmentState::consignment(&state).enabled);
     mount(Router::new())
         .with_state(state)

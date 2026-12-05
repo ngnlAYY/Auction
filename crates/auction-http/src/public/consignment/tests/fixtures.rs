@@ -3,7 +3,6 @@
 use std::future::pending;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use auction_application::admin::{AdminIntakeError, EquipmentKeySealerPort};
 use auction_application::consignment::{
@@ -38,10 +37,10 @@ use serde_json::Value;
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use super::sessions::public_state;
 use crate::middleware::boundary::{HttpBoundary, enforce};
-use crate::middleware::security::{HttpSecurityOptions, PublicHttpSecurity};
 use crate::public::consignment::{ConsignmentCapabilities, ConsignmentState, mount};
-use crate::state::{PublicApiState, PublicPorts};
+use crate::state::PublicApiState;
 
 pub(super) const LISTINGS: &str = "/api/v1/consignment/listings";
 pub(super) const COMMANDS: &str = "/api/v1/me/consignment/commands";
@@ -501,22 +500,8 @@ pub(super) fn configured(
     session: Option<Arc<Session>>,
     mutation_limit: u32,
 ) -> TestState {
-    let security = PublicHttpSecurity::new(HttpSecurityOptions {
-        cookie_secure: false,
-        origins_enabled: true,
-        allowed_origins: &[GOOD_ORIGIN.to_owned()],
-        login_limit: 20,
-        mutation_limit,
-        anonymous_read_limit: 100,
-        anonymous_read_concurrency: 4,
-        rate_limit_window: Duration::from_secs(60),
-        request_timeout: Duration::from_secs(5),
-        trusted_proxy_cidrs: &[],
-        trusted_unix_proxy: false,
-    })
-    .expect("安全策略");
     let session = session.map(|session| session as Arc<dyn PublicSessionPort>);
-    let base = PublicApiState::new(PublicPorts { session, ..Default::default() }, security);
+    let base = public_state(session, mutation_limit);
     let fee = FeeBps::DEFAULT_CONSIGNED;
     TestState {
         base,

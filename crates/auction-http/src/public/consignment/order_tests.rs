@@ -8,7 +8,6 @@ use std::collections::HashMap;
 use std::fmt;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use auction_application::consignment::{
     ConsignmentError, ConsignmentFuture, ListingReadPage, ListingWorld, OrderCore, OrderQuery,
@@ -17,7 +16,6 @@ use auction_application::consignment::{
     RepriceV2Store,
 };
 use auction_application::core::RequestHash;
-use auction_application::public::PublicSessionPort;
 use auction_contracts::PUBLIC_EXPECTED_USER_ID_HEADER;
 use auction_domain::consignment::purchase::PurchaseRejection;
 use auction_domain::consignment::{
@@ -40,13 +38,10 @@ use tracing::subscriber::{Interest, NoSubscriber};
 use tracing::{Dispatch, Event, Metadata, Subscriber};
 use uuid::Uuid;
 
-use super::orders::{OrderCapabilities, OrderReadState, mount as mount_orders};
-use super::purchase::{PurchaseCapabilities, PurchaseState, mount as mount_purchase};
-use super::{ConsignmentCapabilities, ConsignmentState};
+use super::orders::mount as mount_orders;
+use super::purchase::mount as mount_purchase;
 use crate::middleware::boundary::{HttpBoundary, enforce};
-use crate::middleware::security::{HttpSecurityOptions, PublicHttpSecurity};
-use crate::public::consignment::tests::sessions::TokenSessions;
-use crate::state::{PublicApiState, PublicPorts};
+use crate::public::consignment::tests::sessions::{TokenSessions, public_state};
 
 const ORIGIN: &str = "https://fixture.invalid";
 const BUYER: Uuid = fixture_uuid(0xb1);
@@ -233,75 +228,20 @@ impl RepriceV2Store for Purchases {
     }
 }
 
-#[derive(Clone)]
-struct TestState {
-    base: PublicApiState,
-    v1: ConsignmentCapabilities,
-    orders: OrderCapabilities,
-    purchase: PurchaseCapabilities,
-}
-
-impl ConsignmentState for TestState {
-    fn public_state(&self) -> &PublicApiState {
-        &self.base
-    }
-
-    fn consignment(&self) -> &ConsignmentCapabilities {
-        &self.v1
-    }
-}
-
-impl OrderReadState for TestState {
-    fn orders(&self) -> &OrderCapabilities {
-        &self.orders
-    }
-}
-
-impl PurchaseState for TestState {
-    fn purchase(&self) -> &PurchaseCapabilities {
-        &self.purchase
-    }
-}
-
 fn router(purchases: &Arc<Purchases>) -> Router {
     router_with(purchases, true)
 }
 
 fn router_with(purchases: &Arc<Purchases>, enabled: bool) -> Router {
-    let security = PublicHttpSecurity::new(HttpSecurityOptions {
-        cookie_secure: false,
-        origins_enabled: true,
-        allowed_origins: &[ORIGIN.to_owned()],
-        login_limit: 20,
-        mutation_limit: 100,
-        anonymous_read_limit: 100,
-        anonymous_read_concurrency: 4,
-        rate_limit_window: Duration::from_secs(60),
-        request_timeout: Duration::from_secs(5),
-        trusted_proxy_cidrs: &[],
-        trusted_unix_proxy: false,
-    })
-    .expect("安全策略");
-    let session: Arc<dyn PublicSessionPort> = Arc::new(TokenSessions {
+    let session = TokenSessions {
         username: "FixtureUser",
         users: vec![("buyer", BUYER), ("seller", SELLER), ("other", OTHER)],
-    });
-    let base =
-        PublicApiState::new(PublicPorts { session: Some(session), ..Default::default() }, security);
-    let state = TestState {
-        base,
-        v1: ConsignmentCapabilities::default(),
-        orders: OrderCapabilities { read: Some(Arc::new(Orders)) },
-        purchase: PurchaseCapabilities {
-            enabled,
-            commands: Some(Arc::new(PurchaseCommandService::new(
-                purchases.clone(),
-                purchases.clone(),
-            ))),
-            catalog: None,
-        },
     };
-    let gate = state.base.anonymous_read_gate();
+    let commands = PurchaseCommandService::new(purchases.clone(), purchases.clone());
+    let state = public_state(Some(Arc::new(session)), 100)
+        .with_orders(Some(Arc::new(Orders)))
+        .with_purchase(enabled, Some(Arc::new(commands)), None);
+    let gate = state.anonymous_read_gate();
     mount_purchase(mount_orders(Router::new()), gate)
         .with_state(state)
         .layer(middleware::from_fn_with_state(HttpBoundary::default(), enforce))

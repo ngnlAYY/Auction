@@ -1,9 +1,7 @@
 //! Admin v2 隔离与运营止售处理器的离线路由测试。
 
 use std::collections::HashMap;
-use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use auction_application::consignment::{
     AdminDepositAction, AdminDepositDetail, AdminDepositQuery, AdminListingDetailV2,
@@ -24,7 +22,6 @@ use auction_application::consignment::{
     WithdrawDepositReceipt, WriteStartOutcome,
 };
 use auction_application::core::RequestHash;
-use auction_application::public::AdminSessionPort;
 use auction_domain::consignment::deposit::EnvelopeItemKind;
 use auction_domain::consignment::deposit::QuarantineReason;
 use auction_domain::consignment::deposit::ReleaseKind;
@@ -34,21 +31,20 @@ use auction_domain::consignment::{
 use auction_domain::{CommandId, SettlementWorld, UserId};
 use auction_time::Timestamp;
 use axum::Router;
-use axum::body::{Body, to_bytes};
-use axum::extract::ConnectInfo;
-use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode, header};
+use axum::body::Body;
+use axum::http::{HeaderValue, Method, Request, StatusCode, header};
 use axum::response::Response;
 use serde_json::{Value, json};
-use tower::ServiceExt;
 use uuid::Uuid;
 
-use super::{AdminDepositCapabilities, AdminDepositState, mount};
+use super::mount;
 use crate::admin::ADMIN_CSRF_HEADER;
-use crate::admin::consignment::AdminConsignmentState;
+use crate::admin::consignment::AdminConsignmentCapabilities;
 use crate::admin::consignment::mount as mount_v1_admin;
-use crate::admin::consignment::tests::sessions::PlaceholderSessions;
-use crate::middleware::security::{AdminHttpSecurity, HttpSecurityOptions};
-use crate::state::{AdminApiState, AdminPorts};
+use crate::admin::consignment::tests::sessions::{
+    admin_request, json_body, placeholder_state, send,
+};
+use crate::state::AdminApiState;
 
 const DETAIL: &str = "/api/v2/admin/consignment/deposits";
 const LISTINGS: &str = "/api/v2/admin/consignment/listings";
@@ -62,7 +58,6 @@ const CLOSED: Uuid = fixture_uuid(0x57);
 const COMMAND: Uuid = fixture_uuid(0x60);
 const OTHER_COMMAND: Uuid = fixture_uuid(0x61);
 const HOLD: Uuid = fixture_uuid(0x70);
-const ORIGIN: &str = "https://admin.example.invalid";
 const REASON: &str = "运营夹具：重复记录";
 
 const fn fixture_uuid(suffix: u128) -> Uuid {
@@ -649,47 +644,7 @@ impl ListingCommandStore for Backend {
     }
 }
 
-#[derive(Clone)]
-struct TestState {
-    admin: AdminApiState,
-    deposit_caps: AdminDepositCapabilities,
-    manage: Arc<ManageListingService>,
-}
-
-impl AdminConsignmentState for TestState {
-    fn admin_state(&self) -> &AdminApiState {
-        &self.admin
-    }
-
-    fn consignment_manage(&self) -> Option<&ManageListingService> {
-        Some(self.manage.as_ref())
-    }
-}
-
-impl AdminDepositState for TestState {
-    fn deposit(&self) -> &AdminDepositCapabilities {
-        &self.deposit_caps
-    }
-}
-
-fn setup(backend: &Arc<Backend>, enabled: bool) -> TestState {
-    let security = AdminHttpSecurity::new(HttpSecurityOptions {
-        cookie_secure: true,
-        origins_enabled: true,
-        allowed_origins: &[ORIGIN.to_owned()],
-        login_limit: 10,
-        mutation_limit: 100,
-        anonymous_read_limit: 10,
-        anonymous_read_concurrency: 2,
-        rate_limit_window: Duration::from_secs(60),
-        request_timeout: Duration::from_secs(15),
-        trusted_proxy_cidrs: &[],
-        trusted_unix_proxy: false,
-    })
-    .expect("Admin 安全策略");
-    let session: Arc<dyn AdminSessionPort> = Arc::new(PlaceholderSessions);
-    let admin =
-        AdminApiState::new(AdminPorts { session: Some(session), ..Default::default() }, security);
+fn setup(backend: &Arc<Backend>, enabled: bool) -> AdminApiState {
     let service = Arc::new(DepositCommandService::new(
         backend.clone(),
         backend.clone(),
@@ -698,60 +653,27 @@ fn setup(backend: &Arc<Backend>, enabled: bool) -> TestState {
         backend.clone(),
     ));
     let manage = Arc::new(ManageListingService::new(backend.clone(), true));
-    TestState {
-        admin,
-        deposit_caps: AdminDepositCapabilities {
-            enabled,
-            read: Some(backend.clone()),
-            commands: Some(service),
-        },
-        manage,
-    }
+    placeholder_state()
+        .with_deposit(enabled, Some(backend.clone()), Some(service))
+        .with_consignment(AdminConsignmentCapabilities { manage: Some(manage) })
 }
 
-fn router(state: TestState) -> Router {
+fn router(state: AdminApiState) -> Router {
     mount_v1_admin(mount(Router::new())).with_state(state)
 }
 
-fn headers() -> HeaderMap {
-    HeaderMap::from_iter([
-        (header::ORIGIN, HeaderValue::from_static(ORIGIN)),
-        (header::CONTENT_TYPE, HeaderValue::from_static("application/json")),
-        (
-            header::COOKIE,
-            HeaderValue::from_static(
-                "auction_admin_session=session-placeholder; auction_admin_csrf=csrf-placeholder",
-            ),
-        ),
-        (ADMIN_CSRF_HEADER.parse().expect("CSRF 头"), HeaderValue::from_static("csrf-placeholder")),
-    ])
-}
-
-fn request(method: Method, uri: &str, body: Body) -> Request<Body> {
-    let mut request = Request::builder().method(method).uri(uri).body(body).expect("HTTP 请求");
-    *request.headers_mut() = headers();
-    request.extensions_mut().insert(ConnectInfo(SocketAddr::from(([192, 0, 2, 23], 3124))));
-    request
-}
-
 fn get(uri: &str) -> Request<Body> {
-    request(Method::GET, uri, Body::empty())
+    admin_request(Method::GET, uri, Body::empty(), true)
 }
 
 fn post(uri: &str, body: Value) -> Request<Body> {
-    request(Method::POST, uri, Body::from(body.to_string()))
+    admin_request(Method::POST, uri, Body::from(body.to_string()), true)
 }
 
-async fn send(app: &Router, request: Request<Body>) -> Response {
-    app.clone().oneshot(request).await.expect("HTTP 响应")
-}
-
+/// 隔离与止售响应除 `no-store` 外还不得带 `ETag`。
 async fn json(response: Response, status: StatusCode) -> Value {
-    assert_eq!(response.status(), status);
-    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     assert!(response.headers().get(header::ETAG).is_none());
-    let bytes = to_bytes(response.into_body(), 1 << 20).await.expect("HTTP 正文");
-    serde_json::from_slice(&bytes).expect("HTTP JSON")
+    json_body(response, status).await
 }
 
 async fn failure(response: Response, status: StatusCode, code: &str) -> Value {
