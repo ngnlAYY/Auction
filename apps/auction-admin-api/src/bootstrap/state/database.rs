@@ -222,8 +222,12 @@ pub(super) async fn configure_state(
             .map(|key| (key.id(), key.material())),
     )
     .map_err(|error| anyhow::Error::msg(error.to_string()))?;
-    // 不变量 7：与 Admin 凭据服务复用同一份密钥环；激活后缺失即拒绝启动，不回显密钥材料。
-    let deposit_crypto = reservation_crypto(activation, credential_keyring.clone())?;
+    // 不变量 7：与 Admin 凭据服务复用同一份密钥环；激活后缺失即拒绝启动，未激活时忽略密钥环，
+    // 不回显密钥材料。
+    let deposit_crypto = consignment_reservation_crypto(
+        activation == ConsignmentActivation::Enabled,
+        credential_keyring.clone(),
+    )?;
     let admin_credentials: Option<Arc<dyn AdminCredentialPort>> = match credential_keyring {
         Some(keyring) => {
             let sealer = Arc::new(CredentialSealer::new(Arc::clone(&keyring)));
@@ -439,15 +443,6 @@ fn configure_orders_and_loss(state: AdminApiState, store: &Arc<DatabaseStore>) -
         .with_loss(Some(Arc::new(LossCaseAdminService::new(store.clone()))))
 }
 
-/// 寄售激活时要求预约码所需的凭据域密钥环；未激活时忽略密钥环并返回 `None`。
-fn reservation_crypto(
-    activation: ConsignmentActivation,
-    keyring: Option<Arc<auction_integrations::Keyring>>,
-) -> anyhow::Result<Option<Arc<ConsignmentReservationCrypto>>> {
-    consignment_reservation_crypto(activation == ConsignmentActivation::Enabled, keyring)
-        .map_err(anyhow::Error::from)
-}
-
 /// 构造 Admin v2 收件端口；与 Public 使用同一份由配置得出的收件设置。
 fn configure_deposit(
     state: AdminApiState,
@@ -474,13 +469,7 @@ fn configure_deposit(
     // 与 Public / Worker 同一撤回件首轮内容来源，三处装配一致。
     let repository =
         Arc::new(repository.with_dispatch_content(Arc::new(FrozenFirstDispatchContent)));
-    let commands = Arc::new(DepositCommandService::new(
-        repository.clone(),
-        repository.clone(),
-        repository.clone(),
-        repository.clone(),
-        repository.clone(),
-    ));
+    let commands = Arc::new(DepositCommandService::from_repository(repository.clone()));
     // 灭失证据录入与灭失确认办结既有代管件，不随寄售开关关闭；与收件端口共用同一仓储与命令账本。
     let confirm = Arc::new(PositionLossConfirmService::new(repository.clone()));
     Ok(state

@@ -187,15 +187,6 @@ fn startup_credential_keyring(
     }
 }
 
-/// 寄售激活时用凭据域密钥环构造预约码加密器；未激活时不使用密钥，激活后缺失即拒绝启动。
-fn reservation_crypto(
-    activation: ConsignmentActivation,
-    keyring: Option<Arc<Keyring>>,
-) -> anyhow::Result<Option<Arc<ConsignmentReservationCrypto>>> {
-    let enabled = activation == ConsignmentActivation::Enabled;
-    consignment_reservation_crypto(enabled, keyring).map_err(anyhow::Error::from)
-}
-
 struct DepositAssembly {
     enabled: bool,
     read: Option<Arc<dyn DepositRead>>,
@@ -231,13 +222,7 @@ fn configure_deposit(
     // 撤回件首轮与购买首轮同一冻结内容来源：直接撤回与 Withdrawal 同提首轮。
     let repository =
         Arc::new(repository.with_dispatch_content(Arc::new(FrozenFirstDispatchContent)));
-    let commands = Arc::new(DepositCommandService::new(
-        repository.clone(),
-        repository.clone(),
-        repository.clone(),
-        repository.clone(),
-        repository.clone(),
-    ));
+    let commands = Arc::new(DepositCommandService::from_repository(repository.clone()));
     Ok(DepositAssembly { enabled, read: Some(repository), commands: Some(commands) })
 }
 
@@ -327,7 +312,10 @@ pub(super) async fn configure_state(
     // 不变量 7：凭据域密钥用于预约码信封与受限权利挑战码；配置了数据库且寄售激活时缺失或无效
     // 即启动失败，未激活时无效配置只告警，不回显密钥材料。
     let credential_keyring = startup_credential_keyring(config, activation)?;
-    let deposit_crypto = reservation_crypto(activation, credential_keyring.clone())?;
+    let deposit_crypto = consignment_reservation_crypto(
+        activation == ConsignmentActivation::Enabled,
+        credential_keyring.clone(),
+    )?;
 
     // 审计失败按类别向共享影子框架记样本；进程级安装一次。
     auction_storage::install_audit_shadow_recorder(metrics.shadow());

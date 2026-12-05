@@ -573,13 +573,7 @@ fn setup(backend: &Arc<Backend>, enabled: bool) -> PublicApiState {
         username: "FixtureSeller",
         users: vec![("seller", SELLER), ("other", OTHER_SELLER)],
     };
-    let service = Arc::new(DepositCommandService::new(
-        backend.clone(),
-        backend.clone(),
-        backend.clone(),
-        backend.clone(),
-        backend.clone(),
-    ));
+    let service = Arc::new(DepositCommandService::from_repository(backend.clone()));
     public_state(Some(Arc::new(session)), 100)
         .with_deposit(enabled, Some(backend.clone()), Some(service))
         .with_consignment(ConsignmentCapabilities {

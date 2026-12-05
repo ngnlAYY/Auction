@@ -59,6 +59,25 @@ impl DepositCommandService {
         Self { reservations, envelopes, dispositions, controls, seasons }
     }
 
+    /// 五个窄端口都由同一个仓储实现时的装配：同一仓储共享命令账本与事务边界。
+    pub fn from_repository<R>(repository: Arc<R>) -> Self
+    where
+        R: ReservationStore
+            + EnvelopeStore
+            + DispositionStore
+            + CustodyControlStore
+            + SeasonStore
+            + 'static,
+    {
+        Self::new(
+            repository.clone(),
+            repository.clone(),
+            repository.clone(),
+            repository.clone(),
+            repository,
+        )
+    }
+
     /// 本人签发或换发预约。新码与预约 ID 由存储在首次提交时生成。
     pub async fn issue_reservation(
         &self,

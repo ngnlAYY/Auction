@@ -645,13 +645,7 @@ impl ListingCommandStore for Backend {
 }
 
 fn setup(backend: &Arc<Backend>, enabled: bool) -> AdminApiState {
-    let service = Arc::new(DepositCommandService::new(
-        backend.clone(),
-        backend.clone(),
-        backend.clone(),
-        backend.clone(),
-        backend.clone(),
-    ));
+    let service = Arc::new(DepositCommandService::from_repository(backend.clone()));
     let manage = Arc::new(ManageListingService::new(backend.clone(), true));
     placeholder_state()
         .with_deposit(enabled, Some(backend.clone()), Some(service))
