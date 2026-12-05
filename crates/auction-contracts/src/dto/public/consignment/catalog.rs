@@ -1,22 +1,16 @@
-//! 寄售服务能力、分页、公开目录和可安全显示的装备快照。
+//! 寄售服务能力、分页和可安全显示的装备快照。
 
 use auction_time::Timestamp;
 use serde::Deserialize;
 use serde::Deserializer;
 use serde::de::Error;
-use uuid::Uuid;
 
 use crate::MAX_PUBLIC_PAGE_SIZE;
 use crate::dto::public::consignment::scalar::ListingFeeBps;
-use crate::dto::public::consignment::scalar::ListingPrice;
-use crate::dto::public::consignment::scalar::ListingVersion;
 use crate::dto::public::consignment::states::ListingMode;
 use crate::dto::public::consignment::states::ListingWorld;
-use crate::dto::public::consignment::states::PublicListingState;
 use crate::dto::public::consignment::wire::PRICE_MAX;
 use crate::dto::public::consignment::wire::SAFE_INTEGER_MAX;
-use crate::dto::public::consignment::wire::checked_text;
-use crate::dto::public::consignment::wire::equipment_id;
 use crate::dto::public::consignment::wire::integer;
 use crate::dto::public::consignment::wire::json_object;
 use crate::dto::public::consignment::wire::optional_text;
@@ -25,7 +19,6 @@ use crate::dto::public::consignment::wire::string_enum;
 use crate::dto::public::consignment::wire::text;
 use crate::dto::public::consignment::wire::timestamp;
 use crate::dto::public::consignment::wire::unavailable;
-use crate::dto::public::consignment::wire::uuid;
 
 const MAX_PAGE_OFFSET: i64 = 10_000;
 
@@ -103,80 +96,6 @@ impl<T> ListingPage<T> {
             return Err("寄售分页总数小于本页最后一条记录的位置");
         }
         Ok(())
-    }
-}
-
-json_object! {
-    ()
-    /// 公开条目白名单。只包含公开身份、装备摘要、标价、卖家显示名和时刻。
-    #[derive(Debug, Clone, PartialEq, Eq)]
-    pub struct ListingSummary {
-        #[serde(deserialize_with = "uuid")]
-        pub listing_id: Uuid,
-        pub version: ListingVersion,
-        pub mode: ListingMode,
-        pub state: PublicListingState,
-        pub world_id: ListingWorld,
-        #[serde(deserialize_with = "equipment_id")]
-        pub external_equipment_id: String,
-        #[serde(deserialize_with = "text::<512, _>")]
-        pub name: String,
-        #[serde(deserialize_with = "text::<128, _>")]
-        pub category: String,
-        pub level: EquipmentLevel,
-        pub price: ListingPrice,
-        #[serde(deserialize_with = "text::<128, _>")]
-        pub seller_name: String,
-        /// 卖家经站内账户登记；为否时卖家名是免登录登记的自填游戏名，未经验证。
-        pub seller_verified: bool,
-        #[serde(deserialize_with = "timestamp")]
-        pub updated_at: Timestamp,
-        #[serde(deserialize_with = "timestamp")]
-        pub expires_at: Timestamp,
-        #[serde(deserialize_with = "unavailable", serialize_with = "serialize_unavailable")]
-        pub purchasable: bool,
-    } => validate
-}
-
-impl ListingSummary {
-    fn validate(&self) -> Result<(), &'static str> {
-        if !matches!(
-            (self.mode, self.state),
-            (ListingMode::Direct, PublicListingState::Displayed)
-                | (ListingMode::Consigned, PublicListingState::AwaitingDeposit)
-        ) {
-            return Err("公开挂单的模式与状态不一致");
-        }
-        if matches!(self.level, EquipmentLevel::Soulbound {}) {
-            return Err("公开挂单不得展示灵魂绑定装备");
-        }
-        // 编码方向不受 `deserialize_with` 约束，仍须按与卖家名领域类型相同的单行口径校验。
-        if checked_text::<128>(&self.seller_name).is_err() {
-            return Err("公开挂单卖家名无效");
-        }
-        Ok(())
-    }
-}
-
-json_object! {
-    ()
-    /// 独立的公开详情，由目录摘要与安全快照组成。
-    #[derive(Debug, Clone, PartialEq)]
-    pub struct ListingDetail {
-        pub summary: ListingSummary,
-        pub equipment: EquipmentView,
-    } => validate
-}
-
-impl ListingDetail {
-    fn validate(&self) -> Result<(), &'static str> {
-        if self.summary.name != self.equipment.name
-            || self.summary.category != self.equipment.category
-            || self.summary.level != self.equipment.level
-        {
-            return Err("公开详情的装备摘要与快照不一致");
-        }
-        self.equipment.validate_tradeable()
     }
 }
 

@@ -3,8 +3,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use auction_contracts::AdminDelistListing;
-use auction_contracts::AdminListing;
-use auction_contracts::AdminListingDetail;
+use auction_contracts::AdminListingDetailV2;
+use auction_contracts::AdminListingPageV2;
+use auction_contracts::AdminListingV2;
 use auction_contracts::ApiResponse;
 use auction_contracts::CommandReceipt;
 use auction_contracts::ConsignmentStatus;
@@ -13,8 +14,8 @@ use auction_contracts::EquipmentLevel;
 use auction_contracts::EquipmentStat;
 use auction_contracts::EquipmentView;
 use auction_contracts::EquipmentViewSource;
-use auction_contracts::ListingAction;
-use auction_contracts::ListingDetail;
+use auction_contracts::ListingAuctionConflict;
+use auction_contracts::ListingDetailV2;
 use auction_contracts::ListingDisposition;
 use auction_contracts::ListingFeeBps;
 use auction_contracts::ListingMode;
@@ -24,14 +25,12 @@ use auction_contracts::ListingPrice;
 use auction_contracts::ListingPricingVersion;
 use auction_contracts::ListingReason;
 use auction_contracts::ListingState;
-use auction_contracts::ListingSummary;
+use auction_contracts::ListingSummaryV2;
 use auction_contracts::ListingVersion;
-use auction_contracts::ListingView;
 use auction_contracts::ListingWorld;
 use auction_contracts::LookupProgress;
 use auction_contracts::LookupReason;
-use auction_contracts::OwnedListing;
-use auction_contracts::PublicListingState;
+use auction_contracts::OwnedListingV2;
 use auction_contracts::RegisterListing;
 use auction_contracts::RepriceListing;
 use auction_contracts::StoredCommandCode;
@@ -85,6 +84,14 @@ fn without_field(object: &Value, field: &str) -> Value {
     changed
 }
 
+fn conflict() -> ListingAuctionConflict {
+    serde_json::from_value(json!({
+        "lot_id": "00000000-0000-4000-8000-000000000201",
+        "detected_at": "2026-11-20T18:15:00Z"
+    }))
+    .unwrap()
+}
+
 #[test]
 fn public_read_fixtures_round_trip() {
     for (name, fixture) in [
@@ -94,30 +101,6 @@ fn public_read_fixtures_round_trip() {
     ] {
         round_trip::<ApiResponse<ConsignmentStatus>>(name, fixture);
     }
-    round_trip::<ApiResponse<ListingPage<ListingSummary>>>("listings", public_fixture!("listings"));
-    round_trip::<ApiResponse<ListingDetail>>("listing-detail", public_fixture!("listing-detail"));
-    round_trip::<ApiResponse<ListingDetail>>(
-        "listing-detail-awaiting-deposit",
-        public_fixture!("listing-detail-awaiting-deposit"),
-    );
-    round_trip::<ApiResponse<ListingPage<OwnedListing>>>(
-        "owned-listings",
-        public_fixture!("owned-listings"),
-    );
-    round_trip::<ApiResponse<OwnedListing>>("owned-listing", public_fixture!("owned-listing"));
-    round_trip::<ApiResponse<OwnedListing>>(
-        "owned-listing-owner-mismatch",
-        public_fixture!("owned-listing-owner-mismatch"),
-    );
-    // v1 本人列表与详情的过滤后样本仍由 web/contracts 的兼容测试使用，这里把它们与服务端 DTO 绑定。
-    round_trip::<ApiResponse<ListingPage<OwnedListing>>>(
-        "v1-owned-listings-filtered",
-        public_fixture!("v1-owned-listings-filtered"),
-    );
-    round_trip::<ApiResponse<OwnedListing>>(
-        "v1-owned-detail-closed",
-        public_fixture!("v1-owned-detail-closed"),
-    );
 }
 
 #[test]
@@ -145,84 +128,10 @@ fn public_command_fixtures_round_trip() {
 
 #[test]
 fn admin_fixtures_round_trip() {
-    round_trip::<ApiResponse<ListingPage<AdminListing>>>(
-        "admin/listings",
-        admin_fixture!("listings"),
-    );
-    round_trip::<ApiResponse<AdminListingDetail>>(
-        "admin/listing-detail",
-        admin_fixture!("listing-detail"),
-    );
     round_trip::<AdminDelistListing>("admin/delist-request", admin_fixture!("delist-request"));
     round_trip::<ApiResponse<CommandReceipt>>(
         "admin/delist-receipt",
         admin_fixture!("delist-receipt"),
-    );
-}
-
-#[test]
-fn accepted_registration_resolves_without_equipment_snapshot() {
-    let registration: ApiResponse<CommandReceipt> = decode(public_fixture!("register-receipt"));
-    let owned: ApiResponse<OwnedListing> = decode(public_fixture!("owned-listing"));
-    assert_eq!(registration.code, "accepted");
-    assert_eq!(registration.data.disposition, ListingDisposition::Registered);
-    assert_eq!(registration.data.listing_id, Some(owned.data.listing_id));
-    assert_eq!(registration.data.listing_version, Some(owned.data.version));
-    assert_eq!(owned.data.stored_state, ListingState::Resolving);
-    assert_eq!(owned.data.effective_state, ListingState::Resolving);
-    assert_eq!(owned.data.allowed_actions, [ListingAction::Reprice, ListingAction::Withdraw]);
-    let ListingView::Resolving { progress } = &owned.data.view else {
-        panic!("首次读取应为解析中");
-    };
-    assert_eq!((progress.attempts, progress.max_attempts, progress.last_reason), (0, 6, None));
-    let wire = serde_json::to_value(&owned.data.view).unwrap();
-    assert!(wire.get("equipment").is_none());
-    assert_rejects::<ListingView>(with_field(&wire, "equipment", Value::Null), "解析中携带快照键");
-}
-
-#[test]
-fn owned_views_preserve_rejection_and_effective_closure() {
-    let page: ApiResponse<ListingPage<OwnedListing>> = decode(public_fixture!("owned-listings"));
-    let items = &page.data.items;
-    assert!(matches!(
-        items[0].view,
-        ListingView::LookupFailed {
-            reason: ListingReason::LookupExhausted,
-            last_lookup_reason: Some(LookupReason::SourceTimeout)
-        }
-    ));
-    let ListingView::Ineligible { equipment, reason } = &items[1].view else {
-        panic!("已解析的拒挂结果应带安全快照");
-    };
-    assert_eq!(*reason, ListingReason::NotTradeable);
-    assert_eq!(equipment.level, EquipmentLevel::Soulbound {});
-    assert!(!equipment.tradeable);
-    assert!(matches!(&items[2].view, ListingView::Displayed { .. }));
-    assert!(matches!(&items[3].view, ListingView::AwaitingDeposit { accepts_mail: false, .. }));
-    assert!(matches!(
-        &items[4].view,
-        ListingView::Closed { reason: ListingReason::AuctionLotCreated, equipment: Some(_) }
-    ));
-    assert_eq!(items[4].stored_state, ListingState::Displayed);
-    assert_eq!(items[4].effective_state, ListingState::Closed);
-    assert_eq!(items[4].version.get(), 2);
-    assert!(items[4].allowed_actions.is_empty());
-    assert!(matches!(
-        items[5].view,
-        ListingView::Expired { reason: ListingReason::LookupDeadline, equipment: None }
-    ));
-    let wire = serde_json::to_value(&items[4]).unwrap();
-    assert_rejects::<OwnedListing>(
-        with_field(&wire, "effective_state", json!("displayed")),
-        "有效态与视图不符",
-    );
-    assert_rejects::<OwnedListing>(
-        with_field(&wire, "effective_reason", Value::Null),
-        "终态缺原因",
-    );
-    assert_rejects::<OwnedListing>(
-        with_field(&wire, "allowed_actions", json!(["withdraw"])),
-        "有效终态给出卖家动作",
     );
 }
 
@@ -262,8 +171,8 @@ fn public_serialization_matches_the_field_whitelist() {
         }
     }
 
-    let detail: ApiResponse<ListingDetail> = decode(public_fixture!("listing-detail"));
-    let page: ApiResponse<ListingPage<ListingSummary>> = decode(public_fixture!("listings"));
+    let detail: ApiResponse<ListingDetailV2> = decode(public_fixture!("listing-v2-public"));
+    let page: ApiResponse<ListingPage<ListingSummaryV2>> = decode(public_fixture!("listings-v2"));
     let status: ApiResponse<ConsignmentStatus> = decode(public_fixture!("status"));
     let detail = serde_json::to_value(detail.data).unwrap();
     let page = serde_json::to_value(page.data).unwrap();
@@ -286,6 +195,9 @@ fn public_serialization_matches_the_field_whitelist() {
             "seller_verified",
             "updated_at",
             "expires_at",
+            "generation",
+            "effective_reason",
+            "allowed_actions",
             "purchasable",
         ],
     );
@@ -308,7 +220,7 @@ fn public_serialization_matches_the_field_whitelist() {
     for projection in [&detail, &page, &serde_json::to_value(status.data).unwrap()] {
         assert_no_private_keys(projection);
     }
-    assert_rejects::<ListingSummary>(
+    assert_rejects::<ListingSummaryV2>(
         with_field(&detail["summary"], "seller_user_id", Value::Null),
         "公开摘要附带内部 ID",
     );
@@ -362,13 +274,13 @@ fn unknown_enum_values_and_wrong_json_shapes_are_rejected() {
         "客户端指定 actor",
     );
 
-    let detail: Value = decode(public_fixture!("listing-detail"));
+    let detail: Value = decode(public_fixture!("listing-v2-public"));
     let summary = &detail["data"]["summary"];
-    assert_rejects::<ListingSummary>(
+    assert_rejects::<ListingSummaryV2>(
         with_field(summary, "state", json!("resolving")),
         "目录泄露私有状态",
     );
-    assert_rejects::<ListingSummary>(with_field(summary, "world_id", json!("other")), "未知世界");
+    assert_rejects::<ListingSummaryV2>(with_field(summary, "world_id", json!("other")), "未知世界");
     let equipment = &detail["data"]["equipment"];
     assert_rejects::<EquipmentView>(
         with_field(equipment, "source", json!("unknown")),
@@ -381,12 +293,6 @@ fn unknown_enum_values_and_wrong_json_shapes_are_rejected() {
     );
     assert_rejects::<EquipmentLevel>(json!(["assigned", 42]), "等级以数组代替对象");
 
-    let owned: Value = decode(public_fixture!("owned-listing"));
-    assert_rejects::<OwnedListing>(
-        with_field(&owned["data"], "allowed_actions", json!(["relist"])),
-        "未知卖家动作",
-    );
-    assert_rejects::<ListingView>(json!({"kind": "registered_only"}), "未知视图");
     assert_rejects::<ListingReason>(json!("upstream_raw_failure"), "未知原因");
     assert_rejects::<ListingOperation>(json!("auto_close"), "内部命令出现在 HTTP 回执");
     assert_rejects::<ListingDisposition>(json!("applied"), "未知回执处置");
@@ -489,14 +395,14 @@ fn price_fee_and_version_boundaries_are_strict() {
 #[test]
 fn pagination_keeps_empty_pages_and_offset_boundaries() {
     let empty = json!({"items": [], "total": 42, "page": 51, "page_size": 200});
-    let decoded: ListingPage<ListingSummary> = serde_json::from_value(empty.clone()).unwrap();
+    let decoded: ListingPage<ListingSummaryV2> = serde_json::from_value(empty.clone()).unwrap();
     assert!(decoded.items.is_empty());
     assert_eq!((decoded.total, decoded.page, decoded.page_size), (42, 51, 200));
     assert_eq!(
-        decode::<ApiResponse<ListingPage<ListingSummary>>>(public_fixture!("listings"))
+        decode::<ApiResponse<ListingPage<ListingSummaryV2>>>(public_fixture!("listings-v2"))
             .data
             .page_size,
-        37
+        20
     );
     for (field, value) in [
         ("page", json!(52)),
@@ -507,25 +413,32 @@ fn pagination_keeps_empty_pages_and_offset_boundaries() {
         ("total", json!(9_007_199_254_740_992_i64)),
         ("total", json!("42")),
     ] {
-        assert_rejects::<ListingPage<ListingSummary>>(with_field(&empty, field, value), "非法分页");
+        assert_rejects::<ListingPage<ListingSummaryV2>>(
+            with_field(&empty, field, value),
+            "非法分页",
+        );
     }
     let edge =
         json!({"items": [], "total": 9_007_199_254_740_991_i64, "page": 10001, "page_size": 1});
-    assert!(serde_json::from_value::<ListingPage<OwnedListing>>(edge).is_ok());
+    assert!(serde_json::from_value::<ListingPage<ListingSummaryV2>>(edge).is_ok());
 }
 
 #[test]
 fn pagination_requires_page_size_and_total_to_cover_returned_items() {
-    let fixture: Value = decode(public_fixture!("listings"));
-    let page = &fixture["data"];
-    for (field, value) in [("page_size", json!(1)), ("total", json!(0)), ("page", json!(2))] {
-        assert_rejects::<ListingPage<ListingSummary>>(with_field(page, field, value), field);
+    let fixture: Value = decode(public_fixture!("listings-v2"));
+    // 目录夹具只有一条；复制成两条，让页长、总数与页码都要覆盖本页的最后一条。
+    let mut page = fixture["data"].clone();
+    let item = page["items"][0].clone();
+    page["items"] = json!([item.clone(), item]);
+    page["total"] = json!(2);
+    for (field, value) in [("page_size", json!(1)), ("total", json!(1)), ("page", json!(2))] {
+        assert_rejects::<ListingPage<ListingSummaryV2>>(with_field(&page, field, value), field);
     }
 
-    let typed: ListingPage<ListingSummary> = serde_json::from_value(page.clone()).unwrap();
+    let typed: ListingPage<ListingSummaryV2> = serde_json::from_value(page.clone()).unwrap();
     for invalid in [
         ListingPage { page_size: 1, ..typed.clone() },
-        ListingPage { total: 0, ..typed.clone() },
+        ListingPage { total: 1, ..typed.clone() },
         ListingPage { page: 2, ..typed.clone() },
         ListingPage { page_size: 0, ..typed.clone() },
         ListingPage { page: i64::MAX, ..typed },
@@ -533,30 +446,27 @@ fn pagination_requires_page_size_and_total_to_cover_returned_items() {
         assert!(serde_json::to_value(invalid).is_err());
     }
 
-    let mut later = with_field(page, "page", json!(2));
-    later["total"] = json!(39);
-    let mut empty = with_field(page, "items", json!([]));
+    let mut later = with_field(&page, "page", json!(2));
+    later["total"] = json!(22);
+    let mut empty = with_field(&page, "items", json!([]));
     empty["page"] = json!(2);
-    let mut zero = with_field(page, "items", json!([]));
+    let mut zero = with_field(&page, "items", json!([]));
     zero["total"] = json!(0);
     for valid in [later, empty, zero] {
-        let decoded: ListingPage<ListingSummary> = serde_json::from_value(valid.clone()).unwrap();
+        let decoded: ListingPage<ListingSummaryV2> = serde_json::from_value(valid.clone()).unwrap();
         assert_eq!(serde_json::to_value(decoded).unwrap(), valid);
     }
 }
 
 #[test]
 fn identity_timestamp_and_equipment_boundaries_are_strict() {
-    let detail: Value = decode(public_fixture!("listing-detail"));
+    let detail: Value = decode(public_fixture!("listing-v2-public"));
     let summary = &detail["data"]["summary"];
-    assert_eq!(
-        decode::<ApiResponse<ListingDetail>>(public_fixture!("listing-detail"))
-            .data
-            .summary
-            .external_equipment_id
-            .len(),
-        32
-    );
+    let longest = "42424242424242424242424242424242";
+    let accepted: ListingSummaryV2 =
+        serde_json::from_value(with_field(summary, "external_equipment_id", json!(longest)))
+            .unwrap();
+    assert_eq!(accepted.external_equipment_id, longest);
     for id in [
         json!("0"),
         json!("042"),
@@ -564,7 +474,7 @@ fn identity_timestamp_and_equipment_boundaries_are_strict() {
         json!("123456789012345678901234567890123"),
         json!(42),
     ] {
-        assert_rejects::<ListingSummary>(
+        assert_rejects::<ListingSummaryV2>(
             with_field(summary, "external_equipment_id", id),
             "非规范装备编号",
         );
@@ -574,13 +484,13 @@ fn identity_timestamp_and_equipment_boundaries_are_strict() {
         "00000000-0000-4000-8000-00000000000A",
         "00000000000040008000000000000004",
     ] {
-        assert_rejects::<ListingSummary>(
+        assert_rejects::<ListingSummaryV2>(
             with_field(summary, "listing_id", json!(id)),
             "非规范 UUID",
         );
     }
     for instant in ["2026-11-20T10:10:00-08:00", "2026-11-20 18:10:00Z", "2026-02-30T18:10:00Z"] {
-        assert_rejects::<ListingSummary>(
+        assert_rejects::<ListingSummaryV2>(
             with_field(summary, "updated_at", json!(instant)),
             "非 RFC 3339 UTC 时刻",
         );
@@ -598,7 +508,7 @@ fn identity_timestamp_and_equipment_boundaries_are_strict() {
 }
 
 #[test]
-fn capabilities_and_admin_actions_fail_closed() {
+fn status_capabilities_fail_closed() {
     let status: Value = decode(public_fixture!("status"));
     let status = &status["data"];
     for (field, value) in [
@@ -616,21 +526,6 @@ fn capabilities_and_admin_actions_fail_closed() {
     let mut status: ConsignmentStatus = serde_json::from_value(status.clone()).unwrap();
     status.purchasable = true;
     assert!(serde_json::to_value(status).is_err());
-    let detail: Value = decode(public_fixture!("listing-detail"));
-    assert_rejects::<ListingSummary>(
-        with_field(&detail["data"]["summary"], "purchasable", json!(true)),
-        "目录声称可购买",
-    );
-    let owned: Value = decode(public_fixture!("owned-listings"));
-    assert_rejects::<ListingView>(
-        with_field(&owned["data"]["items"][3]["view"], "accepts_mail", json!(true)),
-        "待寄视图声称收件",
-    );
-    let admin: Value = decode(admin_fixture!("listings"));
-    let mut active = admin["data"]["items"][1].clone();
-    assert!(serde_json::from_value::<AdminListing>(active.clone()).unwrap().can_delist);
-    active["listing"]["allowed_actions"] = json!(["reprice"]);
-    assert_rejects::<AdminListing>(active, "Admin 获得卖家动作");
 }
 
 #[test]
@@ -728,11 +623,9 @@ fn closed_sets_reject_non_string_json_tokens() {
 
     check::<ListingMode>(r#""consigned""#, r#"{"consigned":null}"#);
     check::<ListingWorld>(r#""main""#, r#"{"main":null}"#);
-    check::<PublicListingState>(r#""displayed""#, r#"{"displayed":null}"#);
     check::<ListingState>(r#""resolving""#, r#"{"resolving":null}"#);
     check::<ListingReason>(r#""lookup_deadline""#, r#"{"lookup_deadline":null}"#);
     check::<LookupReason>(r#""source_timeout""#, r#"{"source_timeout":null}"#);
-    check::<ListingAction>(r#""reprice""#, r#"{"reprice":null}"#);
     check::<ListingOperation>(r#""register""#, r#"{"register":null}"#);
     check::<ListingDisposition>(r#""registered""#, r#"{"registered":null}"#);
     check::<StoredCommandCode>(r#""accepted""#, r#"{"accepted":null}"#);
@@ -851,15 +744,14 @@ fn delist_reason_cases_cover_the_request() {
 #[test]
 fn delist_reason_cases_cover_the_history_response() {
     let cases: Vec<(String, String, bool)> = decode(admin_fixture!("delist-reason-cases"));
-    let page_wire: Value = decode(admin_fixture!("listings"));
-    let mut page =
-        decode::<ApiResponse<ListingPage<AdminListing>>>(admin_fixture!("listings")).data;
+    let page_wire: Value = decode(admin_fixture!("listings-v2"));
+    let mut page = decode::<ApiResponse<AdminListingPageV2>>(admin_fixture!("listings-v2")).data;
 
     for (label, reason, accepted) in cases {
         let mut wire = page_wire["data"].clone();
         wire["items"][0]["admin_delist_reason"] = json!(reason);
         assert_eq!(
-            serde_json::from_value::<ListingPage<AdminListing>>(wire).is_ok(),
+            serde_json::from_value::<AdminListingPageV2>(wire).is_ok(),
             accepted,
             "历史：{label}"
         );
@@ -871,9 +763,10 @@ fn delist_reason_cases_cover_the_history_response() {
 #[test]
 fn operations_notes_reject_equipment_paths_and_hide_debug() {
     let request: Value = decode(admin_fixture!("delist-request"));
-    let page: Value = decode(admin_fixture!("listings"));
-    let record = &page["data"]["items"][0];
-    let safe: AdminListing = serde_json::from_value(record.clone()).unwrap();
+    let page: Value = decode(admin_fixture!("listings-v2"));
+    let record =
+        &with_field(&page["data"]["items"][0], "admin_delist_reason", json!("合成夹具下架说明"));
+    let safe: AdminListingV2 = serde_json::from_value(record.clone()).unwrap();
     let reason = safe.admin_delist_reason.as_deref().unwrap();
     let debug = format!("{safe:?}");
     assert!(debug.contains("[REDACTED]"));
@@ -888,7 +781,7 @@ fn operations_notes_reject_equipment_paths_and_hide_debug() {
         let request_json = with_field(&request, "reason", json!(&note));
         assert_rejects::<AdminDelistListing>(request_json, "下架说明包含装备链接");
         let record_json = with_field(record, "admin_delist_reason", json!(&note));
-        assert_rejects::<AdminListing>(record_json, "运营投影包含装备链接");
+        assert_rejects::<AdminListingV2>(record_json, "运营投影包含装备链接");
 
         let mut invalid = safe.clone();
         invalid.admin_delist_reason = Some(note.clone());
@@ -919,7 +812,7 @@ fn operations_notes_reject_equipment_paths_and_hide_debug() {
             with_field(&request, "reason", json!(&note)),
             "下架说明包含带前缀凭据令牌",
         );
-        assert_rejects::<AdminListing>(
+        assert_rejects::<AdminListingV2>(
             with_field(record, "admin_delist_reason", json!(&note)),
             "运营投影包含带前缀凭据令牌",
         );
@@ -936,7 +829,7 @@ fn operations_notes_reject_equipment_paths_and_hide_debug() {
 }
 
 #[test]
-fn unavailable_projections_and_admin_actions_cannot_be_serialized() {
+fn unavailable_status_projection_cannot_be_serialized() {
     let disabled: ApiResponse<ConsignmentStatus> = decode(public_fixture!("status-disabled"));
     let disabled = disabled.data;
     for (field, value) in [
@@ -961,289 +854,14 @@ fn unavailable_projections_and_admin_actions_cannot_be_serialized() {
     let mut false_claim = disabled;
     false_claim.accepts_mail = true;
     assert!(serde_json::to_value(false_claim).is_err());
-
-    let detail: ApiResponse<AdminListingDetail> = decode(admin_fixture!("listing-detail"));
-    let mut admin = detail.data.record;
-    let object = serde_json::to_value(&admin).unwrap();
-    assert_rejects::<AdminListing>(with_field(&object, "can_delist", json!(true)), "终态可以下架");
-    admin.can_delist = true;
-    assert!(serde_json::to_value(admin).is_err());
-
-    let page: ApiResponse<ListingPage<AdminListing>> = decode(admin_fixture!("listings"));
-    let mut active = page.data.items[1].clone();
-    active.listing.allowed_actions.push(ListingAction::Reprice);
-    assert!(serde_json::to_value(active).is_err());
-}
-
-#[test]
-fn owned_view_must_match_state_reason_actions_and_snapshot() {
-    let resolving: ApiResponse<OwnedListing> = decode(public_fixture!("owned-listing"));
-    let mut resolving = resolving.data;
-    let object = serde_json::to_value(&resolving).unwrap();
-    assert_rejects::<OwnedListing>(
-        with_field(&object, "stored_state", json!("closed")),
-        "持久终结后复活并提供卖家动作",
-    );
-    resolving.stored_state = ListingState::Closed;
-    assert!(serde_json::to_value(&resolving).is_err());
-    resolving.allowed_actions.clear();
-    assert!(serde_json::to_value(resolving).is_err());
-
-    let page: ApiResponse<ListingPage<OwnedListing>> = decode(public_fixture!("owned-listings"));
-    let mut closed = page.data.items[4].clone();
-    closed.allowed_actions.push(ListingAction::Withdraw);
-    assert!(serde_json::to_value(&closed).is_err());
-    closed.allowed_actions.clear();
-    closed.stored_state = ListingState::Closed;
-    let mut object = serde_json::to_value(&closed).unwrap();
-    object["effective_reason"] = json!("lookup_deadline");
-    object["view"]["reason"] = json!("lookup_deadline");
-    assert_rejects::<OwnedListing>(object, "关闭使用到期原因");
-    if let ListingView::Closed { reason, .. } = &mut closed.view {
-        *reason = ListingReason::LookupDeadline;
-    }
-    closed.effective_reason = Some(ListingReason::LookupDeadline);
-    assert!(serde_json::to_value(closed).is_err());
-
-    let mismatch: ApiResponse<OwnedListing> =
-        decode(public_fixture!("owned-listing-owner-mismatch"));
-    let mut ineligible = mismatch.data;
-    let object = serde_json::to_value(&ineligible).unwrap();
-    let view = &object["view"];
-    assert_rejects::<ListingView>(without_field(view, "equipment"), "已解析拒挂缺少快照");
-    assert_rejects::<ListingView>(
-        with_field(view, "reason", json!("credential_unavailable")),
-        "无法读取凭据却携带已解析快照",
-    );
-    let mut object = object;
-    object["effective_reason"] = json!("credential_unavailable");
-    object["view"]["reason"] = json!("credential_unavailable");
-    assert_rejects::<OwnedListing>(object, "已解析拒挂使用无快照的原因");
-    let ListingView::Ineligible { reason, equipment } = &mut ineligible.view else {
-        panic!("缺少有快照的拒挂夹具");
-    };
-    *reason = ListingReason::CredentialUnavailable;
-    ineligible.effective_reason = Some(*reason);
-    let equipment = serde_json::to_value(equipment).unwrap();
-    assert!(serde_json::to_value(ineligible).is_err());
-
-    let view = serde_json::to_value(&page.data.items[0].view).unwrap();
-    assert_rejects::<ListingView>(with_field(&view, "equipment", equipment), "解析失败附带快照");
-    assert_rejects::<ListingView>(
-        with_field(&view, "reason", json!("not_tradeable")),
-        "不可交易却无快照",
-    );
-
-    let displayed = serde_json::to_value(&page.data.items[2]).unwrap();
-    assert_rejects::<OwnedListing>(
-        with_field(&displayed, "stored_state", json!("resolving")),
-        "有效展示早于持久发布",
-    );
-    assert_rejects::<OwnedListing>(
-        with_field(&displayed, "stored_state", json!("awaiting_deposit")),
-        "非寄售持久态为待寄",
-    );
-}
-
-fn round_trip_owned_projection(expected: &Value) -> OwnedListing {
-    let listing: OwnedListing = serde_json::from_value(expected.clone()).unwrap();
-    assert_eq!(serde_json::to_value(&listing).unwrap(), *expected);
-    listing
-}
-
-#[test]
-fn persisted_direct_listing_reports_an_impossible_deposit_expiry() {
-    let page: Value = decode(public_fixture!("owned-listings"));
-    let admin: ApiResponse<AdminListingDetail> = decode(admin_fixture!("listing-detail"));
-    for (index, reason, wrong_reason) in [
-        (2, "display_expired", ListingReason::DepositExpired),
-        (3, "deposit_expired", ListingReason::DisplayExpired),
-    ] {
-        let mut wire = page["data"]["items"][index].clone();
-        wire["stored_state"] = json!("expired");
-        wire["effective_state"] = json!("expired");
-        wire["effective_reason"] = json!(reason);
-        wire["allowed_actions"] = json!([]);
-        wire["view"] = json!({
-            "kind": "expired", "reason": reason, "equipment": wire["view"]["equipment"],
-        });
-        let mut listing = round_trip_owned_projection(&wire);
-        let mut admin = admin.data.record.clone();
-        admin.listing = listing.clone();
-        let mut admin_wire = serde_json::to_value(&admin).unwrap();
-        assert_eq!(serde_json::from_value::<AdminListing>(admin_wire.clone()).unwrap(), admin);
-
-        wire["effective_reason"] = json!(wrong_reason);
-        wire["view"]["reason"] = json!(wrong_reason);
-        admin_wire["listing"] = wire.clone();
-        listing.effective_reason = Some(wrong_reason);
-        let ListingView::Expired { reason, .. } = &mut listing.view else {
-            panic!("缺少到期视图");
-        };
-        *reason = wrong_reason;
-        assert_rejects::<OwnedListing>(wire, "已落库的到期原因与挂单模式不符");
-        assert!(serde_json::to_value(&listing).is_err());
-        admin.listing = listing;
-        assert_rejects::<AdminListing>(admin_wire, "Admin 视图的到期原因与模式不符");
-        assert!(serde_json::to_value(admin).is_err());
-    }
-}
-
-#[test]
-fn effective_expiry_keeps_snapshot_of_a_published_listing() {
-    let page: Value = decode(public_fixture!("owned-listings"));
-    for (index, terminal, reason) in [
-        (2, "expired", "display_expired"),
-        (2, "closed", "auction_lot_created"),
-        (3, "expired", "deposit_expired"),
-        (3, "closed", "service_disabled"),
-    ] {
-        let mut wire = page["data"]["items"][index].clone();
-        wire["effective_state"] = json!(terminal);
-        wire["effective_reason"] = json!(reason);
-        wire["allowed_actions"] = json!([]);
-        wire["view"] = json!({
-            "kind": terminal, "reason": reason, "equipment": wire["view"]["equipment"],
-        });
-        let mut listing = round_trip_owned_projection(&wire);
-        let persisted = with_field(&wire, "stored_state", json!(terminal));
-        round_trip_owned_projection(&persisted);
-
-        let snapshot: EquipmentView =
-            serde_json::from_value(wire["view"]["equipment"].clone()).unwrap();
-        for level in [snapshot.level, EquipmentLevel::Soulbound {}] {
-            let snapshot = EquipmentView { tradeable: false, level, ..snapshot.clone() };
-            let mut invalid = wire.clone();
-            invalid["view"]["equipment"] = serde_json::to_value(&snapshot).unwrap();
-            assert_rejects::<OwnedListing>(invalid.clone(), "已发布挂单有效终结时快照不可交易");
-            if terminal == "expired" {
-                invalid["stored_state"] = json!("expired");
-                assert_rejects::<OwnedListing>(invalid, "已发布挂单落库到期后快照不可交易");
-            }
-
-            let mut invalid = listing.clone();
-            let (ListingView::Closed { equipment, .. } | ListingView::Expired { equipment, .. }) =
-                &mut invalid.view
-            else {
-                panic!("缺少关闭或到期视图");
-            };
-            *equipment = Some(snapshot);
-            assert!(serde_json::to_value(&invalid).is_err());
-            if terminal == "expired" {
-                invalid.stored_state = ListingState::Expired;
-                assert!(serde_json::to_value(&invalid).is_err());
-            }
-        }
-
-        wire["view"]["equipment"] = Value::Null;
-        let (ListingView::Closed { equipment, .. } | ListingView::Expired { equipment, .. }) =
-            &mut listing.view
-        else {
-            panic!("缺少关闭或到期视图");
-        };
-        *equipment = None;
-        assert_rejects::<OwnedListing>(wire.clone(), "已发布挂单有效终结时丢失快照");
-        assert!(serde_json::to_value(&listing).is_err());
-
-        if terminal == "expired" {
-            assert_rejects::<OwnedListing>(
-                with_field(&wire, "stored_state", json!("expired")),
-                "已发布挂单持久到期后丢失快照",
-            );
-            listing.stored_state = ListingState::Expired;
-            assert!(serde_json::to_value(&listing).is_err());
-        }
-    }
-
-    let direct: Value = decode(public_fixture!("owned-listing"));
-    for source in [&direct["data"], &page["data"]["items"][6]] {
-        for (terminal, reason) in [("expired", "lookup_deadline"), ("closed", "service_disabled")] {
-            let mut wire = source.clone();
-            wire["effective_state"] = json!(terminal);
-            wire["effective_reason"] = json!(reason);
-            wire["allowed_actions"] = json!([]);
-            wire["view"] = json!({"kind": terminal, "reason": reason, "equipment": null});
-            let mut listing = round_trip_owned_projection(&wire);
-            round_trip_owned_projection(&with_field(&wire, "stored_state", json!(terminal)));
-
-            let equipment = &page["data"]["items"][2]["view"]["equipment"];
-            wire["view"]["equipment"] = equipment.clone();
-            let (ListingView::Closed { equipment: snapshot, .. }
-            | ListingView::Expired { equipment: snapshot, .. }) = &mut listing.view
-            else {
-                panic!("缺少关闭或到期视图");
-            };
-            *snapshot = Some(serde_json::from_value(equipment.clone()).unwrap());
-            if terminal == "expired" {
-                assert_rejects::<OwnedListing>(
-                    with_field(&wire, "stored_state", json!("expired")),
-                    "解析到期落库后却带快照",
-                );
-            }
-            assert_rejects::<OwnedListing>(wire, "解析期终结却携带装备快照");
-            assert!(serde_json::to_value(&listing).is_err());
-        }
-    }
-}
-
-#[test]
-fn persisted_terminal_views_only_keep_tradeable_snapshots() {
-    let detail: ApiResponse<AdminListingDetail> = decode(admin_fixture!("listing-detail"));
-    let admin = detail.data.record;
-    let ListingView::Closed { equipment: Some(snapshot), reason } = &admin.listing.view else {
-        panic!("运营详情夹具须包含带快照的关闭视图");
-    };
-    let untradeable = EquipmentView { tradeable: false, ..snapshot.clone() };
-    let soulbound = EquipmentView { level: EquipmentLevel::Soulbound {}, ..untradeable.clone() };
-    let admin_wire = serde_json::to_value(&admin).unwrap();
-    for (state, reason, equipment, accepted, scenario) in [
-        (ListingState::Closed, *reason, None, true, "落库关闭无快照"),
-        (ListingState::Closed, *reason, Some(snapshot.clone()), true, "落库关闭带可交易快照"),
-        (ListingState::Closed, *reason, Some(soulbound), false, "落库关闭带灵魂绑定快照"),
-        (
-            ListingState::Expired,
-            ListingReason::DisplayExpired,
-            Some(untradeable),
-            false,
-            "落库到期带不可交易快照",
-        ),
-    ] {
-        let mut wire = admin_wire["listing"].clone();
-        wire["stored_state"] = json!(state);
-        wire["effective_state"] = json!(state);
-        wire["effective_reason"] = json!(reason);
-        wire["view"] = json!({"kind": state, "reason": reason, "equipment": equipment});
-        let owned_decodes = serde_json::from_value::<OwnedListing>(wire.clone()).is_ok();
-        let admin_decodes =
-            serde_json::from_value::<AdminListing>(with_field(&admin_wire, "listing", wire))
-                .is_ok();
-
-        let mut listing = admin.listing.clone();
-        listing.stored_state = state;
-        listing.effective_state = state;
-        listing.effective_reason = Some(reason);
-        listing.view = if state == ListingState::Closed {
-            ListingView::Closed { reason, equipment }
-        } else {
-            ListingView::Expired { reason, equipment }
-        };
-        let owned_encodes = serde_json::to_value(&listing).is_ok();
-        let record = AdminListing { listing, ..admin.clone() };
-        let admin_encodes = serde_json::to_value(&record).is_ok();
-        assert_eq!(
-            (owned_decodes, admin_decodes, owned_encodes, admin_encodes),
-            (accepted, accepted, accepted, accepted),
-            "本人解码、运营解码、本人编码、运营编码：{scenario}"
-        );
-    }
 }
 
 #[test]
 fn listing_detail_requires_snapshot_fields_to_match_the_summary() {
-    let fixture: Value = decode(public_fixture!("listing-detail"));
+    let fixture: Value = decode(public_fixture!("listing-v2-public"));
     let mut unassigned_summary = fixture["data"].clone();
     unassigned_summary["summary"]["level"] = json!({"kind": "unassigned"});
-    assert_rejects::<ListingDetail>(unassigned_summary, "摘要未分配等级而快照已分配");
+    assert_rejects::<ListingDetailV2>(unassigned_summary, "摘要未分配等级而快照已分配");
     for (field, replacement) in [
         ("name", json!("Fixture other name")),
         ("category", json!("Fixture other category")),
@@ -1252,76 +870,64 @@ fn listing_detail_requires_snapshot_fields_to_match_the_summary() {
     ] {
         let mut detail = fixture["data"].clone();
         detail["equipment"][field] = replacement;
-        assert_rejects::<ListingDetail>(detail, field);
+        assert_rejects::<ListingDetailV2>(detail, field);
     }
-    let detail = decode::<ApiResponse<ListingDetail>>(public_fixture!("listing-detail")).data;
+    let detail = decode::<ApiResponse<ListingDetailV2>>(public_fixture!("listing-v2-public")).data;
     let mut equipment = detail.equipment.clone();
     equipment.name = "Fixture other name".to_owned();
-    assert!(serde_json::to_value(ListingDetail { equipment, ..detail }).is_err());
-
-    let page: Value = decode(public_fixture!("owned-listings"));
-    for listing in [&page["data"]["items"][2], &page["data"]["items"][3]] {
-        for field in ["name", "category", "level"] {
-            let value = listing["view"]["equipment"][field].clone();
-            assert_rejects::<OwnedListing>(with_field(listing, field, value), field);
-        }
-    }
+    assert!(serde_json::to_value(ListingDetailV2 { equipment, ..detail }).is_err());
 }
 
 #[test]
 fn public_catalog_rejects_mismatched_mode_and_untradeable_equipment() {
-    let direct: ApiResponse<ListingDetail> = decode(public_fixture!("listing-detail"));
-    let mut direct = direct.data;
-    let summary = serde_json::to_value(&direct.summary).unwrap();
-    assert_rejects::<ListingSummary>(
-        with_field(&summary, "mode", json!("consigned")),
-        "寄售挂单作为已展示",
+    let detail: ApiResponse<ListingDetailV2> = decode(public_fixture!("listing-v2-public"));
+    let mut detail = detail.data;
+    let summary = serde_json::to_value(&detail.summary).unwrap();
+    assert_rejects::<ListingSummaryV2>(
+        with_field(&summary, "mode", json!("direct")),
+        "非寄售挂单作为已上架",
     );
-    let deposit: Value = decode(public_fixture!("listing-detail-awaiting-deposit"));
-    assert_rejects::<ListingSummary>(
-        with_field(&deposit["data"]["summary"], "mode", json!("direct")),
-        "非寄售挂单作为待寄",
-    );
-    direct.summary.mode = ListingMode::Consigned;
-    assert!(serde_json::to_value(&direct.summary).is_err());
-    direct.summary.mode = ListingMode::Direct;
+    let mut displayed = with_field(&summary, "state", json!("displayed"));
+    displayed["generation"] = Value::Null;
+    assert_rejects::<ListingSummaryV2>(displayed, "寄售挂单作为已展示");
+    detail.summary.mode = ListingMode::Direct;
+    assert!(serde_json::to_value(&detail.summary).is_err());
+    detail.summary.mode = ListingMode::Consigned;
 
-    let mut detail = serde_json::to_value(&direct).unwrap();
-    detail["equipment"]["tradeable"] = json!(false);
-    assert_rejects::<ListingDetail>(detail.clone(), "公开快照不可交易");
-    detail["equipment"]["level"] = json!({"kind": "soulbound"});
-    assert_rejects::<ListingDetail>(detail, "公开快照为魂绑");
-    direct.equipment.tradeable = false;
-    assert!(serde_json::to_value(&direct).is_err());
-
-    let page: ApiResponse<ListingPage<OwnedListing>> = decode(public_fixture!("owned-listings"));
-    let ListingView::Ineligible { equipment, .. } = &page.data.items[1].view else {
-        panic!("缺少魂绑夹具");
+    let mut wire = serde_json::to_value(&detail).unwrap();
+    wire["equipment"]["tradeable"] = json!(false);
+    assert_rejects::<ListingDetailV2>(wire.clone(), "公开快照不可交易");
+    wire["equipment"]["level"] = json!({"kind": "soulbound"});
+    assert_rejects::<ListingDetailV2>(wire, "公开快照为魂绑");
+    let soulbound = EquipmentView {
+        level: EquipmentLevel::Soulbound {},
+        tradeable: false,
+        ..detail.equipment.clone()
     };
-    let mut contradiction = equipment.clone();
-    contradiction.tradeable = true;
-    let object = serde_json::to_value(equipment).unwrap();
+    detail.equipment.tradeable = false;
+    assert!(serde_json::to_value(&detail).is_err());
+
+    // 魂绑快照可以出现在私有视图，但不得声明可交易。
+    let object = serde_json::to_value(&soulbound).unwrap();
+    assert!(serde_json::from_value::<EquipmentView>(object.clone()).is_ok());
     assert_rejects::<EquipmentView>(
         with_field(&object, "tradeable", json!(true)),
         "魂绑声明可交易",
     );
-    assert!(serde_json::to_value(contradiction).is_err());
-
-    direct.summary.level = EquipmentLevel::Soulbound {};
-    let object = with_field(&summary, "level", json!({"kind": "soulbound"}));
-    assert_rejects::<ListingSummary>(object, "公开摘要为魂绑");
-    assert!(serde_json::to_value(direct.summary).is_err());
+    assert!(serde_json::to_value(EquipmentView { tradeable: true, ..soulbound }).is_err());
 }
 
 #[test]
 fn progress_status_and_conflicts_enforce_protocol_limits() {
-    let owned: ApiResponse<OwnedListing> = decode(public_fixture!("owned-listing"));
-    let ListingView::Resolving { mut progress } = owned.data.view else {
-        panic!("缺少解析中夹具");
-    };
-    progress.attempts = 6;
-    let edge = serde_json::to_value(&progress).unwrap();
-    assert!(serde_json::from_value::<LookupProgress>(edge.clone()).is_ok());
+    let edge = json!({
+        "attempts": 6,
+        "max_attempts": 6,
+        "next_attempt_at": null,
+        "last_reason": null,
+        "paused": false,
+        "deadline_at": "2026-11-20T18:10:00Z"
+    });
+    let mut progress: LookupProgress = serde_json::from_value(edge.clone()).unwrap();
     for field in ["attempts", "max_attempts"] {
         assert_rejects::<LookupProgress>(with_field(&edge, field, json!(7)), field);
     }
@@ -1342,15 +948,15 @@ fn progress_status_and_conflicts_enforce_protocol_limits() {
     status.max_price = 1_000_000_001;
     assert!(serde_json::to_value(status).is_err());
 
-    let detail: ApiResponse<AdminListingDetail> = decode(admin_fixture!("listing-detail"));
-    let mut detail = detail.data;
-    let collision = detail.conflicts[0].clone();
+    let mut detail =
+        decode::<ApiResponse<AdminListingDetailV2>>(admin_fixture!("listing-v2-detail")).data;
+    let collision = conflict();
     detail.conflicts.resize(50, collision.clone());
     let edge = serde_json::to_value(&detail).unwrap();
-    assert!(serde_json::from_value::<AdminListingDetail>(edge.clone()).is_ok());
+    assert!(serde_json::from_value::<AdminListingDetailV2>(edge.clone()).is_ok());
     let mut over = edge;
     over["conflicts"].as_array_mut().unwrap().push(serde_json::to_value(&collision).unwrap());
-    assert_rejects::<AdminListingDetail>(over, "51 条碰撞");
+    assert_rejects::<AdminListingDetailV2>(over, "51 条碰撞");
     detail.conflicts.push(collision);
     assert!(serde_json::to_value(detail).is_err());
 }
@@ -1358,54 +964,59 @@ fn progress_status_and_conflicts_enforce_protocol_limits() {
 #[test]
 fn conflict_truncation_requires_exactly_fifty_records() {
     let mut detail =
-        decode::<ApiResponse<AdminListingDetail>>(admin_fixture!("listing-detail")).data;
-    detail.conflicts.truncate(1);
+        decode::<ApiResponse<AdminListingDetailV2>>(admin_fixture!("listing-v2-detail")).data;
+    detail.conflicts = vec![conflict()];
     let short = serde_json::to_value(&detail).unwrap();
-    assert_eq!(serde_json::from_value::<AdminListingDetail>(short.clone()).unwrap(), detail);
+    assert_eq!(serde_json::from_value::<AdminListingDetailV2>(short.clone()).unwrap(), detail);
     detail.conflicts_truncated = true;
-    assert_rejects::<AdminListingDetail>(
+    assert_rejects::<AdminListingDetailV2>(
         with_field(&short, "conflicts_truncated", json!(true)),
         "不足 50 条却标记截断",
     );
     assert!(serde_json::to_value(&detail).is_err());
 
-    detail.conflicts.resize(50, detail.conflicts[0].clone());
+    detail.conflicts.resize(50, conflict());
     for truncated in [false, true] {
         detail.conflicts_truncated = truncated;
         let wire = serde_json::to_value(&detail).unwrap();
-        assert_eq!(serde_json::from_value::<AdminListingDetail>(wire).unwrap(), detail);
+        assert_eq!(serde_json::from_value::<AdminListingDetailV2>(wire).unwrap(), detail);
     }
 }
 
 #[test]
 fn owned_quote_checks_direct_zero_fee_floor_and_conservation() {
-    let owned: ApiResponse<OwnedListing> = decode(public_fixture!("owned-listing"));
+    let owned: ApiResponse<OwnedListingV2> = decode(public_fixture!("listing-v2-owned"));
     let mut consigned = owned.data;
     assert_eq!((consigned.estimated_fee, consigned.estimated_seller_amount), (5, 96));
     let wire = serde_json::to_value(&consigned).unwrap();
-    assert_rejects::<OwnedListing>(
-        with_field(&wire, "mode", json!("direct")),
-        "非寄售带 500 bps 与手续费",
-    );
-    let mut direct = consigned.clone();
-    direct.mode = ListingMode::Direct;
-    assert!(serde_json::to_value(&direct).is_err());
-    direct.estimated_fee = 0;
-    direct.estimated_seller_amount = 101;
-    assert!(serde_json::to_value(&direct).is_err());
-    direct.fee_bps = ListingFeeBps::new(0).unwrap();
+    // 同一件装备改成展示中的非寄售挂单，状态与快照都合法，只剩报价决定结果。
+    let mut direct = wire.clone();
+    direct["mode"] = json!("direct");
+    direct["stored_state"] = json!("displayed");
+    direct["effective_state"] = json!("displayed");
+    direct["generation"] = Value::Null;
+    direct["position_id"] = Value::Null;
+    direct["view"]["kind"] = json!("displayed");
+    assert_rejects::<OwnedListingV2>(direct.clone(), "非寄售带 500 bps 与手续费");
+    direct["estimated_fee"] = json!(0);
+    direct["estimated_seller_amount"] = json!(101);
+    assert_rejects::<OwnedListingV2>(direct.clone(), "非寄售带 500 bps");
+    direct["fee_bps"] = json!(0);
+    let mut direct: OwnedListingV2 = serde_json::from_value(direct).unwrap();
     assert!(serde_json::to_value(&direct).is_ok());
+    direct.fee_bps = ListingFeeBps::new(500).unwrap();
+    assert!(serde_json::to_value(&direct).is_err());
 
     let mut wrong_rounding = wire.clone();
     wrong_rounding["estimated_fee"] = json!(6);
     wrong_rounding["estimated_seller_amount"] = json!(95);
-    assert_rejects::<OwnedListing>(wrong_rounding, "手续费向上取整为 6");
+    assert_rejects::<OwnedListingV2>(wrong_rounding, "手续费向上取整为 6");
     consigned.estimated_fee = 6;
     consigned.estimated_seller_amount = 95;
     assert!(serde_json::to_value(&consigned).is_err());
     consigned.estimated_fee = 5;
     assert!(serde_json::to_value(&consigned).is_err());
-    assert_rejects::<OwnedListing>(
+    assert_rejects::<OwnedListingV2>(
         with_field(&wire, "estimated_seller_amount", json!(95)),
         "到手金额与手续费不守恒",
     );
@@ -1417,7 +1028,7 @@ fn owned_quote_checks_direct_zero_fee_floor_and_conservation() {
         ("pricing_version", json!(2)),
         ("fee_bps", json!(10_000)),
     ] {
-        assert_rejects::<OwnedListing>(with_field(&wire, field, value), field);
+        assert_rejects::<OwnedListingV2>(with_field(&wire, field, value), field);
     }
     assert!(ListingPrice::new(1_000_000_001).is_none());
     assert!(ListingVersion::new(0).is_none());

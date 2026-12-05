@@ -1,4 +1,4 @@
-//! 寄售模式、世界、状态、私有原因和卖家动作的线协议闭集。
+//! 寄售模式、世界、状态与私有原因的线协议闭集。
 
 use crate::dto::public::consignment::wire::string_enum;
 
@@ -23,17 +23,7 @@ string_enum! {
 }
 
 string_enum! {
-    /// 公开目录可见的挂单状态。
-    pub enum PublicListingState {
-        /// 非寄售广告已展示。
-        Displayed => "displayed",
-        /// 寄售挂单等待装备。
-        AwaitingDeposit => "awaiting_deposit",
-    }
-}
-
-string_enum! {
-    /// 只有本人与 Admin 投影能读取的完整挂单状态。
+    /// v1 命令回执与免登录登记进度使用的完整挂单状态。
     pub enum ListingState {
         /// 解析中。
         Resolving => "resolving",
@@ -116,16 +106,6 @@ string_enum! {
     }
 }
 
-string_enum! {
-    /// 由服务端判定并随本人视图返回的卖家操作。
-    pub enum ListingAction {
-        /// 修改标价。
-        Reprice => "reprice",
-        /// 取消挂单。
-        Withdraw => "withdraw",
-    }
-}
-
 impl ListingState {
     /// 判断挂单状态是否仍处于解析或公开活动阶段。
     pub fn is_active(self) -> bool {
@@ -142,17 +122,7 @@ impl ListingState {
 }
 
 impl ListingReason {
-    // 到期原因保留前态，供已落库终态核对模式与快照。
-    pub(super) fn expiry_source_state(self) -> Option<ListingState> {
-        match self {
-            Self::LookupDeadline => Some(ListingState::Resolving),
-            Self::DisplayExpired => Some(ListingState::Displayed),
-            Self::DepositExpired => Some(ListingState::AwaitingDeposit),
-            _ => None,
-        }
-    }
-
-    // 与领域 ListingReason 的终态归类及合同的快照规则一致。
+    // 与领域 ListingReason 的终态归类一致。
     pub(super) fn terminal_state(self) -> ListingState {
         match self {
             Self::AuctionLotCreated
@@ -180,21 +150,5 @@ impl ListingReason {
             | Self::LookupExhausted
             | Self::CredentialUnavailable => ListingState::Rejected,
         }
-    }
-
-    pub(super) fn rejected_with_snapshot(self) -> bool {
-        matches!(
-            self,
-            Self::NotTradeable
-                | Self::OwnerMismatch
-                | Self::HistoryOwnerMismatch
-                | Self::HistoryAliasConflict
-                | Self::HistoryUnproven
-                | Self::EquipmentBusy
-        )
-    }
-
-    pub(super) fn is_forced_closure(self) -> bool {
-        matches!(self, Self::AuctionLotCreated | Self::SellerIneligible | Self::ServiceDisabled)
     }
 }

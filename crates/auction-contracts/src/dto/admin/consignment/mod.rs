@@ -20,86 +20,14 @@ use serde::de::Error;
 use uuid::Uuid;
 
 use crate::ListingVersion;
-use crate::OwnedListing;
 use crate::dto::public::consignment::wire::checked_text;
 use crate::dto::public::consignment::wire::json_object;
-use crate::dto::public::consignment::wire::optional_uuid;
 use crate::dto::public::consignment::wire::timestamp;
 use crate::dto::public::consignment::wire::uuid;
 use crate::dto::public::consignment::write::redact_error;
 use crate::dto::public::consignment::write::write_object;
 
 const MAX_DELIST_REASON_BYTES: usize = 256;
-const MAX_AUCTION_CONFLICTS: usize = 50;
-
-json_object! {
-    ()
-    /// Admin 列表记录。卖家内部标识和下架说明仅给运营会话。
-    /// 私有说明沿用下架请求的凭据筛查，调试输出统一隐去说明。
-    #[derive(Clone, PartialEq)]
-    pub struct AdminListing {
-        pub listing: OwnedListing,
-        /// 匿名非寄售挂单没有站内账户，为 `null`。
-        #[serde(deserialize_with = "optional_uuid")]
-        pub seller_user_id: Option<Uuid>,
-        pub seller_name: String,
-        #[serde(deserialize_with = "optional_delist_reason")]
-        pub admin_delist_reason: Option<String>,
-        pub can_delist: bool,
-    } => validate
-}
-
-impl AdminListing {
-    fn validate(&self) -> Result<(), &'static str> {
-        if !self.listing.allowed_actions.is_empty() {
-            return Err("Admin 挂单投影不得携带卖家操作");
-        }
-        if self.can_delist && !self.listing.effective_state.is_active() {
-            return Err("已终结的挂单不得提供 Admin 下架操作");
-        }
-        if let Some(reason) = &self.admin_delist_reason {
-            validate_delist_reason(reason)?;
-        }
-        Ok(())
-    }
-}
-
-impl fmt::Debug for AdminListing {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("AdminListing")
-            .field("listing", &self.listing)
-            .field("seller_user_id", &self.seller_user_id)
-            .field("seller_name", &self.seller_name)
-            .field("admin_delist_reason", &self.admin_delist_reason.as_ref().map(|_| "[REDACTED]"))
-            .field("can_delist", &self.can_delist)
-            .finish()
-    }
-}
-
-json_object! {
-    ()
-    /// Admin 详情及至多 50 条最近碰撞。
-    /// 服务端保证 `detected_at DESC, lot_id DESC`，解码器不重排也不校验顺序。
-    #[derive(Debug, Clone, PartialEq)]
-    pub struct AdminListingDetail {
-        pub record: AdminListing,
-        pub conflicts: Vec<ListingAuctionConflict>,
-        pub conflicts_truncated: bool,
-    } => validate
-}
-
-impl AdminListingDetail {
-    fn validate(&self) -> Result<(), &'static str> {
-        if self.conflicts.len() > MAX_AUCTION_CONFLICTS {
-            return Err("寄售详情的碰撞记录超出上限");
-        }
-        if self.conflicts_truncated && self.conflicts.len() != MAX_AUCTION_CONFLICTS {
-            return Err("标记截断时必须返回达到上限的碰撞记录");
-        }
-        Ok(())
-    }
-}
 
 json_object! {
     ()
