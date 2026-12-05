@@ -163,3 +163,224 @@ fn editor_select(control: scraper::ElementRef<'_>) -> Result<bool, ForumPmError>
         && default.attr("disabled").is_none()
         && options.all(|option| option.attr("selected").is_none()))
 }
+
+#[cfg(test)]
+mod tests {
+    use auction_application::forum::{ForumPmError, ForumPmMessage};
+    use url::Url;
+
+    use super::parse;
+
+    const ACTION: &str = "index.php?act=Msg&CODE=04&MID=123";
+
+    fn message() -> ForumPmMessage {
+        ForumPmMessage {
+            notification_id: uuid::Uuid::nil(),
+            recipient_forum_account_id: "100".into(),
+            title: "冻结主题".into(),
+            body: "frozen body".into(),
+        }
+    }
+
+    fn target() -> Url {
+        Url::parse("https://forums.e-hentai.org/index.php?act=Msg&CODE=04&MID=123").unwrap()
+    }
+
+    /// 以 `controls` 替换表单控件；其余结构与真实 compose 页同形。
+    fn page(form_attrs: &str, controls: &str) -> String {
+        format!(
+            r#"<div id="userlinks"><a href="index.php?showuser=1000001">me</a></div>
+            <form {form_attrs}>{controls}</form>"#
+        )
+    }
+
+    fn form_attrs(action: &str) -> String {
+        format!(r#"name="REPLIER" method="post" action="{action}""#)
+    }
+
+    const CONTROLS: [&str; 14] = [
+        r#"<input type="hidden" name="act" value="Msg">"#,
+        r#"<input type="hidden" name="CODE" value="04">"#,
+        r#"<input type="hidden" name="MODE" value="01">"#,
+        r#"<input type="hidden" name="post_key" value="pk">"#,
+        r#"<input type="hidden" name="auth_key" value="ak">"#,
+        r#"<input type="hidden" name="OID" value="">"#,
+        r#"<input type="hidden" name="removeattachid" value="0">"#,
+        r#"<input type="text" name="entered_name" value="Alice">"#,
+        r#"<select name="from_contact"><option value="-">-</option></select>"#,
+        r#"<input type="text" name="msg_title" value="">"#,
+        r#"<textarea name="Post">  </textarea>"#,
+        r#"<select name="ffont"><option value="0">f</option><option value="1">g</option></select>"#,
+        r#"<input type="checkbox" name="add_tracking" value="1">"#,
+        r#"<input type="submit" name="submit" value="Send Message">"#,
+    ];
+
+    fn controls_without(name: &str) -> String {
+        CONTROLS
+            .iter()
+            .filter(|control| !control.contains(&format!(r#"name="{name}""#)))
+            .copied()
+            .collect()
+    }
+
+    fn controls_with(name: &str, replacement: &str) -> String {
+        CONTROLS
+            .iter()
+            .map(
+                |control| {
+                    if control.contains(&format!(r#"name="{name}""#)) {
+                        replacement
+                    } else {
+                        control
+                    }
+                },
+            )
+            .collect()
+    }
+
+    fn run(page: &str) -> Result<(String, Vec<(String, String)>), ForumPmError> {
+        parse(page, &target(), &message()).map(|(sender, form)| (sender, form.values))
+    }
+
+    #[test]
+    fn valid_form_builds_frozen_values_and_drops_editor_fields() {
+        let (sender, values) = run(&page(&form_attrs(ACTION), &CONTROLS.concat())).unwrap();
+        assert_eq!(sender, "1000001");
+        let names: Vec<&str> = values.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "act",
+                "CODE",
+                "MODE",
+                "post_key",
+                "auth_key",
+                "OID",
+                "removeattachid",
+                "entered_name",
+                "from_contact",
+                "msg_title",
+                "Post",
+                "add_sent",
+                "submit"
+            ]
+        );
+        let value =
+            |wanted: &str| values.iter().find(|(name, _)| name == wanted).unwrap().1.as_str();
+        assert_eq!(value("entered_name"), "Alice");
+        assert_eq!(value("msg_title"), "冻结主题");
+        assert_eq!(value("Post"), "frozen body");
+        assert_eq!(value("from_contact"), "-");
+        assert_eq!(value("add_sent"), "yes");
+        // 无名编辑器按钮被忽略；省略 act 的 compose 动作同样可接受。
+        let controls =
+            format!("{}{}", CONTROLS.concat(), r#"<input type="button" name="" value="B">"#);
+        assert!(run(&page(&form_attrs("index.php?CODE=04"), &controls)).is_ok());
+    }
+
+    #[test]
+    fn form_shape_or_route_drift_is_protocol_error() {
+        let good = CONTROLS.concat();
+        let bad_forms = [
+            page(r#"name="REPLIER" method="get" action="index.php""#, &good),
+            page(&format!(r#"{} enctype="multipart/form-data""#, form_attrs(ACTION)), &good),
+            page(&format!(r#"{} target="_blank""#, form_attrs(ACTION)), &good),
+            page(r#"name="REPLIER" method="post""#, &good),
+            page(&form_attrs("index.php?act=Other"), &good),
+            page(&form_attrs("index.php?CODE=05"), &good),
+            page(&form_attrs("index.php?MID=12a"), &good),
+            page(&form_attrs("https://evil.example/index.php"), &good),
+            page(&form_attrs("index.php?extra=1"), &good),
+            page(r#"name="other" method="post" action="index.php""#, &good),
+            format!("{}{}", page(&form_attrs(ACTION), &good), page(&form_attrs(ACTION), &good)),
+            page(&form_attrs(ACTION), &good).replace("showuser=1000001", "showuser=x"),
+        ];
+        for source in bad_forms {
+            assert_eq!(run(&source).unwrap_err(), ForumPmError::Protocol, "{source}");
+        }
+    }
+
+    #[test]
+    fn control_and_field_drift_fail_closed() {
+        let attrs = form_attrs(ACTION);
+        let mut sources = vec![
+            controls_without("post_key"),
+            controls_without("msg_title"),
+            controls_without("from_contact"),
+            controls_without("Post"),
+            controls_without("submit"),
+            controls_with("act", r#"<input type="hidden" name="act" value="Other">"#),
+            controls_with("MODE", r#"<input type="hidden" name="MODE" value="02">"#),
+            controls_with("auth_key", r#"<input type="hidden" name="auth_key" value="">"#),
+            controls_with("OID", r#"<input type="hidden" name="OID" value="9">"#),
+            controls_with("msg_title", r#"<input type="text" name="msg_title" value="x">"#),
+            controls_with("Post", r#"<textarea name="Post">draft</textarea>"#),
+            controls_with("Post", r#"<input type="text" name="Post" value="">"#),
+            controls_with("submit", r#"<input type="submit" name="submit" value="Other">"#),
+            controls_with("submit", r#"<input type="hidden" name="submit" value="Send Message">"#),
+            controls_with(
+                "from_contact",
+                r#"<select name="from_contact"><option value="1">x</option></select>"#,
+            ),
+            controls_with(
+                "ffont",
+                r#"<select name="ffont" multiple><option value="0">f</option></select>"#,
+            ),
+            controls_with("ffont", r#"<select name="ffont"><option value="1">f</option></select>"#),
+            controls_with(
+                "ffont",
+                r#"<select name="ffont"><option value="0">f</option><option value="1" selected>g</option></select>"#,
+            ),
+            controls_with("ffont", r#"<select name="ffont"></select>"#),
+            controls_with("add_tracking", r#"<input type="text" name="add_tracking" value="1">"#),
+        ];
+        let good = CONTROLS.concat();
+        for extra in [
+            r#"<input type="hidden" name="evil" value="1">"#,
+            r#"<input type="hidden" name="act" value="Msg">"#,
+            r#"<input type="hidden" name="x" value="1" disabled>"#,
+            r#"<input type="submit" name="preview" value="p" formaction="/x">"#,
+            r#"<input type="submit" name="save" value="p" form="other">"#,
+            r#"<input type="button" name="" value="p" disabled>"#,
+            r#"<input type="submit" name="" value="p">"#,
+            r#"<input type="hidden" name="act
+x" value="1">"#,
+        ] {
+            sources.push(format!("{good}{extra}"));
+        }
+        for controls in sources {
+            assert_eq!(
+                run(&page(&attrs, &controls)).unwrap_err(),
+                ForumPmError::Protocol,
+                "{controls}"
+            );
+        }
+        // 字段数超过 24 个同样失败关闭。
+        let flood: String = (0..25)
+            .map(|index| format!(r#"<input type="hidden" name="f{index}" value="1">"#))
+            .collect();
+        assert_eq!(
+            run(&page(&attrs, &format!("{good}{flood}"))).unwrap_err(),
+            ForumPmError::Protocol
+        );
+    }
+
+    #[test]
+    fn recipient_name_must_be_present_printable_and_short() {
+        let long = "a".repeat(257);
+        for value in ["", "   ", "bad\u{7}name", long.as_str()] {
+            let replacement = format!(r#"<input type="text" name="entered_name" value="{value}">"#);
+            let controls = controls_with("entered_name", &replacement);
+            assert_eq!(
+                run(&page(&form_attrs(ACTION), &controls)).unwrap_err(),
+                ForumPmError::InvalidRecipient,
+                "{value:?}"
+            );
+        }
+        // 缺失姓名字段同样是收件人问题而非协议漂移。
+        assert_eq!(
+            run(&page(&form_attrs(ACTION), &controls_without("entered_name"))).unwrap_err(),
+            ForumPmError::InvalidRecipient
+        );
+    }
+}

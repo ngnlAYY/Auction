@@ -464,4 +464,338 @@ mod tests {
     fn fixed_post_form_rejects_conflicting_duplicate_offset_fields() {
         assert!(parse_edit_form(&edit_form_with_second_offset("20")).is_none());
     }
+
+    fn url(value: &str) -> Url {
+        Url::parse(value).unwrap()
+    }
+
+    fn first_form(html: &Html) -> scraper::ElementRef<'_> {
+        html.select(form_selector().unwrap()).next().unwrap()
+    }
+
+    fn new_topic_values(html: &str, board: i32) -> Option<Vec<(String, String)>> {
+        let document = Html::parse_document(html);
+        posting_form_values(
+            first_form(&document),
+            hidden_input_selector().unwrap(),
+            topic_title_selector().unwrap(),
+            post_body_selector().unwrap(),
+            board,
+        )
+    }
+
+    #[test]
+    fn new_topic_form_requires_identity_fields_and_rejects_existing_targets() {
+        let hidden = |fields: &[(&str, &str)]| -> String {
+            fields
+                .iter()
+                .map(|(name, value)| {
+                    format!(r#"<input type="hidden" name="{name}" value="{value}">"#)
+                })
+                .collect()
+        };
+        let base = [("act", "Post"), ("CODE", "01"), ("f", "4"), ("auth_key", "k")];
+        let page = |fields: &[(&str, &str)], inner: &str| {
+            format!("<form>{}{inner}</form>", hidden(fields))
+        };
+        let inner = r#"<input name="TopicTitle"><textarea name="Post"></textarea>"#;
+        let values = new_topic_values(&page(&base, inner), 4).unwrap();
+        assert_eq!(values.len(), 4);
+        // 缺标题/正文控件、板块不符、关键字段缺失或带既有目标别名都失败关闭。
+        assert!(
+            new_topic_values(&page(&base, r#"<textarea name="Post"></textarea>"#), 4).is_none()
+        );
+        assert!(new_topic_values(&page(&base, r#"<input name="TopicTitle">"#), 4).is_none());
+        assert!(new_topic_values(&page(&base, inner), 5).is_none());
+        for drop in 0..base.len() {
+            let mut fields = base.to_vec();
+            fields.remove(drop);
+            assert!(new_topic_values(&page(&fields, inner), 4).is_none(), "{drop}");
+        }
+        let mut empty_key = base.to_vec();
+        empty_key[3].1 = "";
+        assert!(new_topic_values(&page(&empty_key, inner), 4).is_none());
+        for alias in ["t", "showtopic", "p", "pid", "gopid"] {
+            let mut fields = base.to_vec();
+            fields.push((alias, "1"));
+            assert!(new_topic_values(&page(&fields, inner), 4).is_none(), "{alias}");
+        }
+        // 非法字段值（换行）与字段数超限同样拒绝。
+        let mut fields = base.to_vec();
+        fields.push(("x", "a\nb"));
+        assert!(new_topic_values(&page(&fields, inner), 4).is_none());
+        let flood: String = (0..MAXIMUM_FORM_FIELDS)
+            .map(|index| format!(r#"<input type="hidden" name="n{index}" value="1">"#))
+            .collect();
+        let source = format!("{}{flood}{inner}", page(&base, "").replace("</form>", ""));
+        assert!(new_topic_values(&source, 4).is_none());
+    }
+
+    #[test]
+    fn reply_form_rejects_any_post_alias_and_wrong_identity() {
+        let form = |extra: &str, code: &str, thread: &str| {
+            format!(
+                r#"<form><input type="hidden" name="act" value="Post">
+                <input type="hidden" name="CODE" value="{code}"><input type="hidden" name="f" value="4">
+                <input type="hidden" name="t" value="{thread}"><input type="hidden" name="auth_key" value="k">
+                {extra}<textarea name="Post"></textarea></form>"#
+            )
+        };
+        let parse = |html: &str, post: Option<&str>| {
+            let document = Html::parse_document(html);
+            fixed_post_form_values(
+                first_form(&document),
+                hidden_input_selector().unwrap(),
+                post_body_selector().unwrap(),
+                "03",
+                4,
+                "300433",
+                post,
+            )
+        };
+        assert!(parse(&form("", "03", "300433"), None).is_some());
+        assert!(parse(&form("", "09", "300433"), None).is_none());
+        assert!(parse(&form("", "03", "1"), None).is_none());
+        for alias in ["p", "pid", "gopid"] {
+            let extra = format!(r#"<input type="hidden" name="{alias}" value="1">"#);
+            assert!(parse(&form(&extra, "03", "300433"), None).is_none(), "{alias}");
+        }
+        // 编辑目标必须带匹配的 p 与 st=0。
+        let edit =
+            r#"<input type="hidden" name="p" value="9"><input type="hidden" name="st" value="0">"#;
+        assert!(parse(&form(edit, "03", "300433"), Some("9")).is_some());
+        assert!(parse(&form(edit, "03", "300433"), Some("8")).is_none());
+        assert!(
+            parse(&form(r#"<input type="hidden" name="p" value="9">"#, "03", "300433"), Some("9"))
+                .is_none()
+        );
+        // 缺正文控件时不构成发帖表单。
+        assert!(parse(&form("", "03", "300433").replace("name=\"Post\"", ""), None).is_none());
+    }
+
+    #[test]
+    fn topic_metadata_needs_both_valid_text_inputs_or_neither() {
+        let metadata = |inner: &str| {
+            let html = Html::parse_document(&format!("<form>{inner}</form>"));
+            fixed_post_metadata(first_form(&html))
+        };
+        assert_eq!(metadata("<textarea name='Post'></textarea>"), Ok(None));
+        assert_eq!(
+            metadata(r#"<input name="TopicTitle" value="Title"><input name="TopicDesc" value="">"#),
+            Ok(Some(ForumTopicMetadata {
+                title: Some("Title".into()),
+                description: Some(String::new())
+            }))
+        );
+        for inner in [
+            r#"<input name="TopicTitle" value="Title">"#,
+            r#"<input name="TopicDesc" value="d">"#,
+            r#"<input name="TopicTitle" value=" Title "><input name="TopicDesc" value="d">"#,
+            r#"<input name="TopicTitle" value="T"><input name="TopicDesc" value="d"><input name="TopicDesc" value="d">"#,
+            r#"<textarea name="TopicTitle">T</textarea><input name="TopicDesc" value="d">"#,
+            r#"<input name="TopicTitle"><input name="TopicDesc" value="d">"#,
+        ] {
+            assert_eq!(metadata(inner), Err(()), "{inner}");
+        }
+    }
+
+    #[test]
+    fn posting_actions_must_match_the_intended_target() {
+        let action = |query: &str| url(&format!("https://forums.e-hentai.org/index.php{query}"));
+        assert!(posting_action_matches_board(&action(""), 4));
+        assert!(posting_action_matches_board(&action("?f=4"), 4));
+        assert!(posting_action_matches_board(&action("?showforum=4"), 4));
+        assert!(!posting_action_matches_board(&action("?f=5"), 4));
+        assert!(!posting_action_matches_board(&action("?f=4&showforum=4"), 4));
+        let matches = |query: &str, post: Option<&str>| {
+            posting_action_matches_target(&action(query), 4, "7", post, "03")
+        };
+        assert!(matches("", None));
+        assert!(matches("?act=Post&CODE=03&f=4&t=7&do=reply_post", None));
+        assert!(matches("?showtopic=7", None));
+        for bad in
+            ["?act=x", "?CODE=09", "?t=8", "?p=1", "?do=edit_post", "?t=7&showtopic=7", "?f=9"]
+        {
+            assert!(!matches(bad, None), "{bad}");
+        }
+        assert!(!posting_action_matches_target(
+            &url("https://forums.e-hentai.org/other.php"),
+            4,
+            "7",
+            None,
+            "03"
+        ));
+        assert!(matches("?p=5&do=EDIT_POST", Some("5")));
+        assert!(matches("", Some("5")));
+        assert!(!matches("?p=6", Some("5")));
+        assert!(!matches("?p=5&pid=5", Some("5")));
+        assert!(!matches("?do=reply_post", Some("5")));
+        assert_eq!(optional_query_identity(&action("?a=1"), &["a", "b"]), Ok(Some("1".into())));
+        assert_eq!(optional_query_identity(&action("?c=1"), &["a", "b"]), Ok(None));
+        assert_eq!(optional_query_identity(&action("?a=1&b=2"), &["a", "b"]), Err(()));
+    }
+
+    #[test]
+    fn value_and_text_validators_fail_closed() {
+        let mut values = vec![("a".to_owned(), "1".to_owned()), ("b".to_owned(), "2".to_owned())];
+        set_form_value(&mut values, "a", "9".into());
+        assert_eq!(values, [("b".to_owned(), "2".to_owned()), ("a".to_owned(), "9".to_owned())]);
+        assert!(valid_form_field("name", "v"));
+        let long_value = "v".repeat(MAXIMUM_FORM_FIELD_BYTES + 1);
+        let long_name = "n".repeat(129);
+        for (name, value) in [
+            ("", "v"),
+            ("名", "v"),
+            ("a\u{7}", "v"),
+            ("a", "x\ny"),
+            ("a", "x\0"),
+            ("a", long_value.as_str()),
+            (long_name.as_str(), "v"),
+        ] {
+            assert!(!valid_form_field(name, value), "{name:?}");
+        }
+        assert!(valid_topic_title("Title"));
+        let long_title = "字".repeat(MAXIMUM_FORUM_TITLE_RUNES);
+        assert!(valid_topic_title(&long_title));
+        assert!(!valid_topic_title(&format!("{long_title}x")));
+        for title in ["", " x", "x ", "a\tb"] {
+            assert!(!valid_topic_title(title), "{title:?}");
+        }
+        assert!(valid_topic_description("a\tb"));
+        assert!(valid_topic_description(""));
+        for description in [" x", "a\nb", "a\u{0}"] {
+            assert!(!valid_topic_description(description));
+        }
+        assert!(!valid_topic_description(&"d".repeat(MAXIMUM_FORM_FIELD_BYTES + 1)));
+        let titles = |title: &str, others: &[&str]| {
+            valid_topic_titles(title, &others.iter().map(|v| (*v).to_owned()).collect::<Vec<_>>())
+        };
+        assert!(titles("A", &["B", "C"]));
+        assert!(!titles("A", &["A"]));
+        assert!(!titles("A", &["B", "B"]));
+        assert!(!titles("A", &[""]));
+        let many: Vec<String> =
+            (0..=MAX_FORUM_RECONCILIATION_TITLES).map(|i| format!("t{i}")).collect();
+        assert!(!valid_topic_titles("A", &many));
+        assert!(valid_topic_id("123") && valid_post_id("1"));
+        assert!(
+            !valid_topic_id("0")
+                && !valid_topic_id("01")
+                && !valid_topic_id("1x")
+                && !valid_post_id("")
+        );
+        assert_eq!(clean_line("  a \n b\t\tc "), "a b c");
+        assert_eq!(clean_line(" "), "");
+    }
+
+    #[test]
+    fn rendered_content_limits_are_enforced() {
+        let post = |body: &str| ForumRenderedPost { body: body.to_owned() };
+        assert!(valid_rendered_post(&post("line\r\n\ttab")));
+        for body in ["", "  \n", "a\u{7}", "a\u{0}"] {
+            assert!(!valid_rendered_post(&post(body)), "{body:?}");
+        }
+        assert!(!valid_rendered_post(&post(&"a".repeat(MAXIMUM_FORUM_BODY_BYTES + 1))));
+        assert!(valid_rendered_post(&post(&"a".repeat(MAXIMUM_FORUM_BODY_BYTES))));
+        let thread = |body: &str, pages: usize| ForumRenderedThread {
+            title: "Title".into(),
+            description: "desc".into(),
+            reconciliation_titles: vec!["Old".into()],
+            body: body.to_owned(),
+            catalog_continuation: (0..pages).map(|_| post("p")).collect(),
+        };
+        assert!(valid_rendered_thread(&thread("body", 1)));
+        assert!(!valid_rendered_thread(&thread("   ", 0)));
+        assert!(!valid_rendered_thread(&thread("a\u{1}", 0)));
+        assert!(!valid_rendered_thread(&thread(
+            "body",
+            auction_application::forum::MAX_FORUM_CATALOG_PAGES
+        )));
+        let mut bad = thread("body", 0);
+        bad.catalog_continuation.push(post(""));
+        assert!(!valid_rendered_thread(&bad));
+        let mut bad = thread("body", 0);
+        bad.title = " x".into();
+        assert!(!valid_rendered_thread(&bad));
+        let mut bad = thread("body", 0);
+        bad.description = "x\n".into();
+        assert!(!valid_rendered_thread(&bad));
+    }
+
+    #[test]
+    fn cookie_header_is_sensitive_and_revocable() {
+        let cookie = EhentaiCookie::from_bytes(b"ipb_member_id=1; ipb_pass_hash=x").unwrap();
+        assert!(valid_cookie(&cookie));
+        let header = cookie_header(&cookie, EhentaiOperation::CreateTopic).unwrap();
+        assert!(header.is_sensitive());
+        assert_eq!(header.to_str().unwrap(), cookie.as_str());
+        assert!(EhentaiCookie::from_bytes(b"").is_err());
+        assert!(EhentaiCookie::from_bytes(b"a\nb").is_err());
+        assert!(EhentaiCookie::from_bytes(&vec![b'a'; MAXIMUM_COOKIE_BYTES + 1]).is_err());
+    }
+
+    #[test]
+    fn session_expiry_needs_explicit_login_evidence() {
+        let expired = |status: StatusCode, location: Option<&str>, body: &str| {
+            let location = location.map(|value| HeaderValue::from_str(value).unwrap());
+            is_session_expired(status, location.as_ref(), body.as_bytes())
+        };
+        let ok = StatusCode::OK;
+        assert!(expired(StatusCode::UNAUTHORIZED, None, ""));
+        // Cloudflare 的 403 与普通页面都不作废 Cookie。
+        assert!(!expired(StatusCode::FORBIDDEN, None, "<html>blocked</html>"));
+        assert!(!expired(ok, None, "<p>hello</p>"));
+        for location in
+            ["/index.php?act=login", "https://forums.e-hentai.org/login", "login.php", "/login/"]
+        {
+            assert!(expired(StatusCode::FOUND, Some(location), ""), "{location}");
+        }
+        for location in [
+            "https://evil.example/login",
+            "https://evil.example/?act=login",
+            "/index.php?act=other",
+        ] {
+            assert!(!expired(StatusCode::FOUND, Some(location), ""), "{location}");
+        }
+        let login = r#"<form action="/index.php?act=login"><input name="PassWord"><input name="UserName"></form>"#;
+        // 字段名大小写不敏感。
+        assert!(expired(ok, None, login));
+        let by_name = r#"<form action="/x"><input name="username"><input name="password"></form>"#;
+        assert!(expired(ok, None, by_name));
+        let by_action = r#"<form action="/index.php?act=login"><input name="userpass"></form>"#;
+        assert!(expired(ok, None, by_action));
+        // 用户正文与签名里的登录表单不是会话证据；缺密码字段也不是。
+        assert!(!expired(ok, None, &format!(r#"<div class="postcolor">{by_name}</div>"#)));
+        assert!(!expired(ok, None, &format!(r#"<div class="signature">{by_name}</div>"#)));
+        assert!(!expired(
+            ok,
+            None,
+            r#"<form action="/index.php?act=login"><input name="username"></form>"#
+        ));
+    }
+
+    #[test]
+    fn origin_helpers_compare_scheme_host_and_port() {
+        let a = url("https://forums.e-hentai.org/x");
+        assert!(same_origin(&a, &url("https://forums.e-hentai.org:443/y")));
+        assert!(!same_origin(&a, &url("http://forums.e-hentai.org/x")));
+        assert!(!same_origin(&a, &url("https://forums.e-hentai.org:8443/x")));
+        assert!(!same_origin(&a, &url("https://other.example/x")));
+        assert_eq!(origin_of(&a).as_deref(), Some("https://forums.e-hentai.org"));
+        assert_eq!(
+            origin_of(&url("http://127.0.0.1:8080/x")).as_deref(),
+            Some("http://127.0.0.1:8080")
+        );
+        assert_eq!(origin_of(&url("data:text/plain,x")), None);
+        for loopback in ["http://localhost/", "http://127.0.0.1/", "http://[::1]/"] {
+            assert!(is_loopback_host(&url(loopback)), "{loopback}");
+        }
+        for other in ["http://127.0.0.2/", "http://example.com/", "http://[::2]/"] {
+            assert!(!is_loopback_host(&url(other)), "{other}");
+        }
+        assert!(body_looks_like_html(b"xx<HTML>"));
+        assert!(body_looks_like_html(b"<Form action"));
+        assert!(!body_looks_like_html(b"{\"json\":true}"));
+        assert!(!body_looks_like_html(b"<ht"));
+    }
 }

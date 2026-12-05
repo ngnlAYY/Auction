@@ -494,7 +494,251 @@ pub(crate) fn canonical_positive_eid(raw: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{take_cod_receipt_amount, valid_removed_attachment_receipt};
+    use auction_application::mail::MoogleMailboxReturnTakeIdentity;
+    use auction_domain::consignment::RemovedMarker;
+
+    use super::{
+        canonical_mail_body, canonical_mail_body_digest, canonical_positive_eid, is_reply_action,
+        parse_removed_attachment_markers, parse_terminal_empty_detail,
+        prove_returned_take_receipts, prove_take_identity_and_receipts, removed_marker_line,
+        take_cod_receipt_amount, valid_removed_attachment_receipt,
+    };
+    use crate::clients::mooglemail::MoogleMailWorld;
+    use crate::clients::mooglemail::parser::MoogleMailActionState;
+    use crate::clients::mooglemail::protocol::MoogleMailToken;
+
+    const TAKEN: &str = include_str!("../../../../../tests/fixtures/mooglemail/taken-3125358.html");
+
+    fn state(body: &str, cod: i64, attachment_count: usize) -> MoogleMailActionState {
+        MoogleMailActionState {
+            token: MoogleMailToken::new("0123456789abcdef").unwrap(),
+            recipient: "Bot".into(),
+            sender: "MoogleMail".into(),
+            subject: "Subject".into(),
+            body: body.into(),
+            equipment_ids: Vec::new(),
+            credits: 0,
+            cod,
+            attachment_count,
+            returnable: false,
+            claimable: false,
+        }
+    }
+
+    fn marker(name: &str, eid: Option<&str>) -> RemovedMarker {
+        RemovedMarker { name: name.into(), canonical_eid: eid.map(str::to_owned) }
+    }
+
+    #[test]
+    fn reply_action_is_a_closed_same_world_literal() {
+        let main = MoogleMailWorld::Main;
+        let good =
+            "document.location='https://hentaiverse.org/?s=Bazaar&ss=mm&reply=3125358&filter=new'";
+        assert!(is_reply_action(good, main));
+        assert!(is_reply_action(
+            &good.replace("hentaiverse.org/?", "hentaiverse.org/isekai/?"),
+            MoogleMailWorld::Isekai
+        ));
+        assert!(is_reply_action(&good.replace('=', " = ").replacen(" = ", "=", 1), main));
+        assert!(!is_reply_action(good, MoogleMailWorld::Isekai));
+        for bad in [
+            "alert(1)",
+            "document.location=\"https://hentaiverse.org/?s=Bazaar&ss=mm&reply=1&filter=new\"",
+            "document.location='http://hentaiverse.org/?s=Bazaar&ss=mm&reply=1&filter=new'",
+            "document.location='https://evil.example/?s=Bazaar&ss=mm&reply=1&filter=new'",
+            "document.location='https://hentaiverse.org:8443/?s=Bazaar&ss=mm&reply=1&filter=new'",
+            "document.location='https://u@hentaiverse.org/?s=Bazaar&ss=mm&reply=1&filter=new'",
+            "document.location='https://hentaiverse.org/?s=Bazaar&ss=mm&reply=1&filter=new#x'",
+            "document.location='https://hentaiverse.org/?s=Bazaar&ss=mm&reply=x&filter=new'",
+            "document.location='https://hentaiverse.org/?s=Bazaar&ss=mm&reply=&filter=new'",
+            "document.location='https://hentaiverse.org/?s=Bazaar&ss=mm&reply=1'",
+            "document.location='https://hentaiverse.org/?s=Bazaar&ss=mm&reply=1&filter=new&x=1'",
+            "document.location='https://hentaiverse.org/?s=Bazaar&ss=mm&reply=1&reply=2&filter=new'",
+            "document.location='https://hentaiverse.org/?s=Other&ss=mm&reply=1&filter=new'",
+            "document.location='not a url'",
+        ] {
+            assert!(!is_reply_action(bad, main), "{bad}");
+        }
+    }
+
+    #[test]
+    fn terminal_empty_detail_accepts_only_an_inert_reply_page() {
+        let world = MoogleMailWorld::Main;
+        // 空终态页没有资产状态脚本；真实已领取页保留它们，因此不是终态证明。
+        assert!(parse_terminal_empty_detail(TAKEN.as_bytes(), world).is_err());
+        let terminal = TAKEN
+            .replace("var attach_count = 0;\n", "")
+            .replace("var attach_cod = 0;\n", "")
+            .replace("var mail_state = 2;\n", "");
+        let (fields, body) = parse_terminal_empty_detail(terminal.as_bytes(), world).unwrap();
+        assert!(!fields.sender.is_empty() && !fields.recipient.is_empty());
+        assert!(body.contains("Removed attachment:"));
+        let inject = |html: &str| {
+            terminal.replacen(
+                "<div id=\"mmail_showbuttons\">",
+                &format!("{html}<div id=\"mmail_showbuttons\">"),
+                1,
+            )
+        };
+        let bad_pages = [
+            inject("<div onclick=\"alert(1)\">x</div>"),
+            inject("<div onclick=\"document.location='https://evil.example/'\">x</div>"),
+            inject("<div id=\"mmail_attachlist\"></div>"),
+            inject("<div onmouseover=\"equips.show(1)\"></div>"),
+            inject("<script>var attach_count = 1;</script>"),
+            inject(
+                "<div onclick=\"document.location='https://hentaiverse.org/?s=Bazaar&ss=mm&reply=1&filter=new'; mail_state=1\"></div>",
+            ),
+            inject("<a href=\"java&#10;script:attach_cod=1\">x</a>"),
+            terminal.replacen(
+                "<div id=\"mmail_right\">",
+                "<form id=\"other\"></form><div id=\"mmail_right\">",
+                1,
+            ),
+            terminal.replace("id=\"mmail_attachpanes\"", "id=\"x\""),
+            terminal.replace("id=\"mmail_outer\"", "id=\"x\""),
+            terminal.replace("</textarea>", "\u{7}</textarea>"),
+            String::new(),
+            "   ".to_owned(),
+        ];
+        for (index, page) in bad_pages.iter().enumerate() {
+            assert!(parse_terminal_empty_detail(page.as_bytes(), world).is_err(), "{index}");
+        }
+        assert!(parse_terminal_empty_detail(&[0xff, 0xfe], world).is_err());
+    }
+
+    #[test]
+    fn take_proof_requires_same_identity_and_exact_receipts() {
+        let world = MoogleMailWorld::Main;
+        let before = state("Hello\r\n", 500, 2);
+        let after = "Hello\n\nCoD Paid: 500 Credits\nRemoved attachment: A\nRemoved attachment: [0012] B  \n";
+        let prove = |before: &MoogleMailActionState, who: (&str, &str, &str), body: &str| {
+            prove_take_identity_and_receipts(before, who.0, who.1, who.2, body, world)
+        };
+        let who = ("Bot", "MoogleMail", "Subject");
+        assert!(prove(&before, who, after).is_ok());
+        assert!(prove(&before, ("Other", who.1, who.2), after).is_err());
+        assert!(prove(&before, (who.0, "Other", who.2), after).is_err());
+        assert!(prove(&before, (who.0, who.1, "Other"), after).is_err());
+        assert!(
+            prove(&before, who, "Changed\nRemoved attachment: A\nRemoved attachment: B").is_err()
+        );
+        assert!(prove(&before, who, &after.replace("500", "501")).is_err());
+        assert!(prove(&before, who, &after.replace("CoD Paid: 500 Credits\n", "")).is_err());
+        assert!(prove(&before, who, &after.replace("Removed attachment: A\n", "")).is_err());
+        // 无 COD 的邮件不得出现 COD 回执。
+        let free = state("Hello", 0, 1);
+        assert!(prove(&free, who, "Hello\nRemoved attachment: A").is_ok());
+        assert!(prove(&free, who, "Hello\nCoD Paid: 5 Credits\nRemoved attachment: A").is_err());
+    }
+
+    #[test]
+    fn returned_take_proof_rebuilds_the_original_body_from_digest() {
+        let original = "Payout attached.\n\nRef: 1";
+        let identity = |cod: i64, count: usize| MoogleMailboxReturnTakeIdentity {
+            sender: "MoogleMail".into(),
+            subject: "Subject".into(),
+            original_body_digest: canonical_mail_body_digest(original),
+            returned_from: "Seller".into(),
+            cod,
+            attachment_count: count,
+            expected_recipient: Some("Bot".into()),
+        };
+        let body = format!(
+            "{original}\n\nThis message was returned from Seller, kupo!\n\nRemoved attachment: X"
+        );
+        let after = |body: &str| state(body, 0, 0);
+        assert!(prove_returned_take_receipts(&after(&body), &identity(0, 1)));
+        assert!(prove_returned_take_receipts(&after(&body.replace('\n', "\r\n")), &identity(0, 1)));
+        assert!(!prove_returned_take_receipts(&after(&body), &identity(0, 2)));
+        assert!(!prove_returned_take_receipts(&after(&body), &identity(0, 0)));
+        assert!(!prove_returned_take_receipts(&after(&body), &identity(7, 1)));
+        let with_cod = body.replace("kupo!\n\n", "kupo!\n\nCoD Paid: 7 Credits\n");
+        assert!(prove_returned_take_receipts(&after(&with_cod), &identity(7, 1)));
+        assert!(!prove_returned_take_receipts(&after(&with_cod), &identity(0, 1)));
+        assert!(!prove_returned_take_receipts(
+            &after(&body.replace("Payout", "Forged")),
+            &identity(0, 1)
+        ));
+        assert!(!prove_returned_take_receipts(
+            &after(&body.replace("Seller", "Mallory")),
+            &identity(0, 1)
+        ));
+        assert!(!prove_returned_take_receipts(
+            &after("\n\nThis message was returned from Seller, kupo!\n\nRemoved attachment: X"),
+            &identity(0, 1)
+        ));
+        let mut wrong_identity = identity(0, 1);
+        wrong_identity.expected_recipient = None;
+        assert!(!prove_returned_take_receipts(&after(&body), &wrong_identity));
+        wrong_identity.expected_recipient = Some("Other".into());
+        assert!(!prove_returned_take_receipts(&after(&body), &wrong_identity));
+        // 页面仍挂着资产或可领取状态时不是领取完成。
+        let mut still = after(&body);
+        still.claimable = true;
+        assert!(!prove_returned_take_receipts(&still, &identity(0, 1)));
+        let mut still = after(&body);
+        still.credits = 1;
+        assert!(!prove_returned_take_receipts(&still, &identity(0, 1)));
+        let mut still = after(&body);
+        still.subject = "Other".into();
+        assert!(!prove_returned_take_receipts(&still, &identity(0, 1)));
+    }
+
+    #[test]
+    fn body_canonicalisation_and_digest_ignore_only_line_endings_and_tail() {
+        assert_eq!(canonical_mail_body("a\r\nb \t\n\n"), "a\nb");
+        assert_eq!(canonical_mail_body_digest("a\r\nb \n"), canonical_mail_body_digest("a\nb"));
+        assert_ne!(canonical_mail_body_digest("a\nb"), canonical_mail_body_digest("a\n b"));
+        assert_ne!(canonical_mail_body_digest("ab"), canonical_mail_body_digest("a b"));
+    }
+
+    #[test]
+    fn removed_markers_split_name_and_optional_eid() {
+        assert_eq!(removed_marker_line("Removed attachment: Sword"), Some(marker("Sword", None)));
+        assert_eq!(
+            removed_marker_line("  Removed attachment: [00123] Sword"),
+            Some(marker("Sword", Some("123")))
+        );
+        // 方括号不是合法 EID 时整段保留为名称。
+        assert_eq!(
+            removed_marker_line("Removed attachment: [abc] Sword"),
+            Some(marker("[abc] Sword", None))
+        );
+        assert_eq!(removed_marker_line("Removed attachment: [123]"), Some(marker("[123]", None)));
+        assert_eq!(removed_marker_line("Removed attachment: [123"), Some(marker("[123", None)));
+        for bad in [
+            "Removed attachment:",
+            "Removed attachment:   ",
+            "x Removed attachment: A",
+            "Removed attachment: A Removed attachment: B",
+            "nothing",
+        ] {
+            assert_eq!(removed_marker_line(bad), None, "{bad}");
+        }
+        let world = MoogleMailWorld::Main;
+        assert_eq!(
+            parse_removed_attachment_markers(
+                "body\nRemoved attachment: [7] A\nother\nRemoved attachment: B",
+                world
+            )
+            .unwrap(),
+            [marker("A", Some("7")), marker("B", None)]
+        );
+        assert!(parse_removed_attachment_markers("no markers", world).unwrap().is_empty());
+        assert!(parse_removed_attachment_markers("Removed attachment:\n", world).is_err());
+        assert!(parse_removed_attachment_markers("quote Removed attachment: A", world).is_err());
+    }
+
+    #[test]
+    fn positive_eids_are_decimal_without_leading_zeros() {
+        assert_eq!(canonical_positive_eid("0042").as_deref(), Some("42"));
+        let max = "9".repeat(32);
+        assert_eq!(canonical_positive_eid(&max).as_deref(), Some(max.as_str()));
+        for bad in ["", "0", "000", "-1", "1a", "+1", &"9".repeat(33)] {
+            assert_eq!(canonical_positive_eid(bad), None, "{bad}");
+        }
+    }
 
     #[test]
     fn single_attachment_receipt_matches_the_captured_page() {
