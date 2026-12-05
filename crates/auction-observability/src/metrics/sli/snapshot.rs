@@ -261,3 +261,192 @@ fn vector(name: &str, labels: &[&str]) -> Result<GaugeVec, MetricsError> {
     GaugeVec::new(Opts::new(name, "完整只读快照的窗口或当前值。"), labels)
         .map_err(MetricsError::Registry)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use auction_application::runtime_switches::RuntimeSwitches;
+    use auction_application::sli::{
+        SliBidCapacity, SliFlowWindow, SliOutbidMargin, SliPending, SliSnapshot, SliSnapshotError,
+    };
+    use auction_time::Timestamp;
+
+    use super::super::SliMetrics;
+    use crate::metrics::ProcessMetrics;
+
+    fn sample(text: &str, series: &str) -> Option<f64> {
+        text.lines()
+            .find_map(|line| line.strip_prefix(series)?.strip_prefix(' ')?.parse::<f64>().ok())
+    }
+
+    fn scrape(process: &ProcessMetrics) -> String {
+        String::from_utf8(process.encode().expect("编码指标")).expect("UTF-8 指标文本")
+    }
+
+    fn empty(observed_at: Timestamp) -> SliSnapshot {
+        SliSnapshot {
+            observed_at,
+            final_bids: Default::default(),
+            slow_pending: Default::default(),
+            windows: Default::default(),
+            outbid: Default::default(),
+        }
+    }
+
+    fn setup() -> (ProcessMetrics, SliMetrics) {
+        let process = ProcessMetrics::new(true, "auction-test", "worker", "0").unwrap();
+        let sli = SliMetrics::register(&process, RuntimeSwitches::default()).unwrap();
+        (process, sli)
+    }
+
+    #[test]
+    fn nothing_is_published_before_the_first_complete_snapshot() {
+        let (process, sli) = setup();
+        let text = scrape(&process);
+        assert_eq!(sample(&text, "auction_sli_snapshot_available"), Some(0.0));
+        assert_eq!(sample(&text, "auction_sli_snapshot_age_seconds"), Some(-1.0));
+        assert_eq!(sample(&text, "auction_sli_snapshot_enabled"), Some(0.0));
+        assert_eq!(sample(&text, "auction_sli_snapshot_last_success_timestamp_seconds"), Some(0.0));
+        assert_eq!(sample(&text, "auction_sli_flow_available{flow=\"register_key\"}"), Some(0.0));
+        assert!(!text.contains("auction_sli_pending{"), "没有快照时不得发布窗口数据");
+        // 失败只计入刷新结果，不制造快照。
+        sli.failed(SliSnapshotError::Busy, Instant::now());
+        sli.failed(SliSnapshotError::InvalidData, Instant::now());
+        let text = scrape(&process);
+        assert_eq!(
+            sample(&text, "auction_sli_snapshot_refreshes_total{outcome=\"busy\"}"),
+            Some(1.0)
+        );
+        assert_eq!(
+            sample(&text, "auction_sli_snapshot_refreshes_total{outcome=\"invalid_data\"}"),
+            Some(1.0)
+        );
+        assert_eq!(sample(&text, "auction_sli_snapshot_available"), Some(0.0));
+    }
+
+    #[test]
+    fn published_snapshot_maps_every_slot_and_suppresses_missing_values() {
+        let (process, sli) = setup();
+        let observed = Timestamp::now();
+        let mut snapshot = empty(observed);
+        snapshot.final_bids[0][1] = SliBidCapacity { per_second: 2.5, peak_per_second: 9 };
+        snapshot.slow_pending[1] = SliPending { count: 4, oldest_seconds: 12.5 };
+        snapshot.windows[0][0] = SliFlowWindow {
+            samples: 10,
+            p50: Some(1.5),
+            p95: Some(2.5),
+            p99: None,
+            unknown: 1,
+            incomplete: 2,
+            oldest_incomplete_seconds: Some(30.0),
+            incomplete_available: true,
+        };
+        // 覆盖不可用的窗口：不得把 incomplete 当作零发布。
+        snapshot.windows[1][1].samples = 3;
+        snapshot.outbid[0][0][1] = SliOutbidMargin {
+            samples: 5,
+            p01: Some(-1.0),
+            p05: Some(2.0),
+            non_positive: 1,
+            unknown: 2,
+        };
+        // 没有样本：只上报覆盖缺口，不发布分位。
+        snapshot.outbid[1][1][0] = SliOutbidMargin { unknown: 3, ..SliOutbidMargin::default() };
+        sli.publish(snapshot, Instant::now());
+        let text = scrape(&process);
+        let series = |name: &str| sample(&text, name);
+
+        assert_eq!(series("auction_sli_snapshot_available"), Some(1.0));
+        assert_eq!(
+            series("auction_sli_snapshot_last_success_timestamp_seconds"),
+            Some(observed.timestamp_micros() as f64 / 1_000_000.0)
+        );
+        assert!(series("auction_sli_snapshot_age_seconds").unwrap() >= 0.0);
+        assert_eq!(series("auction_sli_snapshot_refreshes_total{outcome=\"success\"}"), Some(1.0));
+        assert_eq!(series("auction_sli_flow_available{flow=\"slow_proxy_execution\"}"), Some(1.0));
+        assert_eq!(
+            series("auction_final_bid_commands_per_second{kind=\"proxy_create\",world=\"main\"}"),
+            Some(2.5)
+        );
+        assert_eq!(
+            series("auction_final_bid_peak_per_second{kind=\"proxy_create\",world=\"main\"}"),
+            Some(9.0)
+        );
+        assert_eq!(
+            series("auction_sli_pending{flow=\"slow_proxy_execution\",world=\"isekai\"}"),
+            Some(4.0)
+        );
+        assert_eq!(
+            series(
+                "auction_sli_oldest_pending_seconds{flow=\"slow_proxy_execution\",world=\"isekai\"}"
+            ),
+            Some(12.5)
+        );
+        let window = |name: &str, world: &str| {
+            series(&format!("auction_sli_window_{name}{{flow=\"register_key\",world=\"{world}\"}}"))
+        };
+        assert_eq!(window("samples", "main"), Some(10.0));
+        assert_eq!(window("unknown", "main"), Some(1.0));
+        assert_eq!(window("incomplete", "main"), Some(2.0));
+        assert_eq!(window("oldest_incomplete_seconds", "main"), Some(30.0));
+        assert_eq!(window("incomplete_available", "main"), Some(1.0));
+        let quantile = |quantile: &str| {
+            series(&format!(
+                "auction_sli_window_duration_seconds{{flow=\"register_key\",quantile=\"{quantile}\",world=\"main\"}}"
+            ))
+        };
+        assert_eq!(
+            (quantile("p50"), quantile("p95"), quantile("p99")),
+            (Some(1.5), Some(2.5), None)
+        );
+        let flow1 = |name: &str| {
+            series(&format!(
+                "auction_sli_window_{name}{{flow=\"settlement_first_payment_mail\",world=\"isekai\"}}"
+            ))
+        };
+        assert_eq!(flow1("samples"), Some(3.0));
+        assert_eq!(flow1("incomplete_available"), Some(0.0));
+        assert_eq!(flow1("incomplete"), None);
+        assert_eq!(flow1("oldest_incomplete_seconds"), None);
+        let outbid = |name: &str, world: &str, channel: &str, state: &str| {
+            series(&format!(
+                "auction_sli_outbid_{name}{{channel=\"{channel}\",deadline_state=\"{state}\",world=\"{world}\"}}"
+            ))
+        };
+        assert_eq!(outbid("samples", "main", "mm", "final"), Some(5.0));
+        assert_eq!(outbid("non_positive", "main", "mm", "final"), Some(1.0));
+        assert_eq!(outbid("unknown", "main", "mm", "final"), Some(2.0));
+        assert_eq!(
+            series(
+                "auction_sli_outbid_margin_seconds{channel=\"mm\",deadline_state=\"final\",quantile=\"p01\",world=\"main\"}"
+            ),
+            Some(-1.0)
+        );
+        assert_eq!(outbid("samples", "isekai", "pm", "provisional"), Some(0.0));
+        assert_eq!(outbid("unknown", "isekai", "pm", "provisional"), Some(3.0));
+        assert!(!text.contains("quantile=\"p05\",world=\"isekai\""));
+
+        // 新快照缺少分位与覆盖：旧序列被移除，而不是保留上一轮的值。
+        let mut next = empty(observed);
+        next.windows[0][0].samples = 1;
+        sli.publish(next, Instant::now());
+        let text = scrape(&process);
+        assert!(!text.contains("auction_sli_window_duration_seconds{flow=\"register_key\""));
+        assert!(!text.contains("auction_sli_window_incomplete{flow=\"register_key\""));
+        assert!(!text.contains("auction_sli_outbid_margin_seconds{"));
+        assert_eq!(
+            sample(&text, "auction_sli_snapshot_refreshes_total{outcome=\"success\"}"),
+            Some(2.0)
+        );
+    }
+
+    #[test]
+    fn disabled_exporter_ignores_publication() {
+        let process = ProcessMetrics::disabled();
+        let sli = SliMetrics::register(&process, RuntimeSwitches::default()).unwrap();
+        sli.publish(empty(Timestamp::now()), Instant::now());
+        sli.failed(SliSnapshotError::Timeout, Instant::now());
+        assert!(process.encode().is_err());
+    }
+}

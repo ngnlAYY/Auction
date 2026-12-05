@@ -129,3 +129,89 @@ impl Collector for RuntimeSwitchCollector {
         .collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use auction_application::runtime_switches::{RuntimeSwitchRead, RuntimeSwitches};
+    use auction_time::Timestamp;
+
+    use crate::metrics::ProcessMetrics;
+
+    fn sample(text: &str, series: &str) -> Option<f64> {
+        text.lines()
+            .find_map(|line| line.strip_prefix(series)?.strip_prefix(' ')?.parse::<f64>().ok())
+    }
+
+    fn scrape(process: &ProcessMetrics) -> String {
+        String::from_utf8(process.encode().expect("编码指标")).expect("UTF-8 指标文本")
+    }
+
+    #[test]
+    fn exports_only_switches_the_role_applies_with_their_effective_values() {
+        let process = ProcessMetrics::new(true, "auction-test", "worker", "0").unwrap();
+        let switches = RuntimeSwitches::default().with_sli_snapshot_baseline(true);
+        process.register_runtime_switch_metrics(switches).unwrap();
+        let text = scrape(&process);
+        let value = |name: &str| {
+            sample(
+                &text,
+                &format!(
+                    "auction_runtime_switch_effective_value{{role=\"worker\",switch=\"{name}\"}}"
+                ),
+            )
+        };
+        assert_eq!(value("metrics_sli_snapshot_enabled"), Some(1.0));
+        assert_eq!(value("mooglemail_poll_isolation_enabled"), Some(1.0));
+        assert_eq!(value("metrics_reject_forwarded_requests"), Some(1.0));
+        assert_eq!(value("external_access_paused"), Some(0.0));
+        assert!(value("readiness_audit_failure_mode").is_some());
+        assert!(value("disposition_read_mode").is_some());
+        // Worker 不消费就绪缓存：不展示该开关。
+        assert_eq!(value("readiness_cache_enabled"), None);
+        // 尚未成功刷新：年龄为 -1。
+        assert_eq!(
+            sample(&text, "auction_runtime_switch_snapshot_age_seconds{role=\"worker\"}"),
+            Some(-1.0)
+        );
+    }
+
+    #[test]
+    fn refresh_counters_track_the_snapshot_without_double_counting() {
+        let process = ProcessMetrics::new(true, "auction-test", "worker", "0").unwrap();
+        let switches = RuntimeSwitches::default();
+        process.register_runtime_switch_metrics(switches.clone()).unwrap();
+        switches
+            .install(
+                RuntimeSwitchRead { database_time: Timestamp::now(), events: Vec::new() },
+                Instant::now(),
+            )
+            .unwrap();
+        switches.refresh_failed();
+        switches.refresh_failed();
+        // 连续两次 scrape 同一状态，累计值只增长一次。
+        for _ in 0..2 {
+            let text = scrape(&process);
+            assert_eq!(
+                sample(&text, "auction_runtime_switch_refresh_successes_total{role=\"worker\"}"),
+                Some(1.0)
+            );
+            assert_eq!(
+                sample(&text, "auction_runtime_switch_refresh_failures_total{role=\"worker\"}"),
+                Some(2.0)
+            );
+            let age = sample(&text, "auction_runtime_switch_snapshot_age_seconds{role=\"worker\"}")
+                .unwrap();
+            assert!(age >= 0.0, "成功刷新后年龄非负: {age}");
+        }
+        switches.refresh_failed();
+        assert_eq!(
+            sample(
+                &scrape(&process),
+                "auction_runtime_switch_refresh_failures_total{role=\"worker\"}"
+            ),
+            Some(3.0)
+        );
+    }
+}
