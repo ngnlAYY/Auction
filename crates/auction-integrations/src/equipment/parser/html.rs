@@ -8,7 +8,7 @@ use scraper::{ElementRef, Html, Selector};
 
 use super::super::model::EquipmentStat;
 use super::stats::normalize_stat_value;
-use super::text::normalize_text;
+use crate::clients::mooglemail::normalize_text;
 use crate::html::static_selector;
 use crate::safe_diagnostics;
 
@@ -216,7 +216,7 @@ fn insert_stat(
 fn parse_main_stat(value: &str) -> Option<(String, String)> {
     let mut fields = value.splitn(2, char::is_whitespace);
     let raw_value = fields.next()?;
-    let name = normalize_text(fields.next()?.trim());
+    let name = normalize_text(fields.next()?.to_owned());
     let normalized = normalize_stat_value(raw_value)?;
     if !normalized.starts_with('+') || !valid_text(&name, 128) {
         return None;

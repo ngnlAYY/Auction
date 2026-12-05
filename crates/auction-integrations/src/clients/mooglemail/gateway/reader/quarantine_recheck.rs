@@ -92,9 +92,7 @@ impl MoogleMailGateway {
                 );
             }
             Ok(Err(error)) => {
-                if error.is_session_expired() {
-                    let _ = session.invalidate_current().await;
-                }
+                session.invalidate_if_expired(&error).await;
                 return match classify_consignment_read_error(error) {
                     ConsignmentReadClassification::Pending(reason) => {
                         ConsignmentReadOutcome::Pending(reason)
@@ -273,9 +271,7 @@ impl MoogleMailGateway {
             {
                 Ok(Ok(list)) if Instant::now() < deadline => list,
                 Ok(Err(error)) => {
-                    if error.is_session_expired() {
-                        let _ = session.invalidate_current().await;
-                    }
+                    session.invalidate_if_expired(&error).await;
                     return Err(pending_reason(error));
                 }
                 _ => return Err(ConsignmentReadPending::TransientReadUnavailable),
@@ -293,9 +289,7 @@ impl MoogleMailGateway {
             {
                 Ok(Ok(())) if Instant::now() < deadline => {}
                 Ok(Err(error)) => {
-                    if error.is_session_expired() {
-                        let _ = session.invalidate_current().await;
-                    }
+                    session.invalidate_if_expired(&error).await;
                     return Err(pending_reason(error));
                 }
                 _ => return Err(ConsignmentReadPending::TransientReadUnavailable),

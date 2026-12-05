@@ -296,8 +296,7 @@ impl MoogleMailGateway {
     /// 为一次已授权的寄售处置准备同一认证会话与写前清单。
     ///
     /// 不变量 4、5：本方法不发出 POST；调用方取得许可后只能把本值交给
-    /// [`MoogleMailDeliveryTransport::execute_consignment_disposition`](crate::clients::mooglemail::MoogleMailDeliveryTransport::execute_consignment_disposition)
-    /// 的消费方。
+    /// [`execute_prepared_consignment_disposition`](crate::clients::mooglemail::execute_prepared_consignment_disposition)。
     pub async fn prepare_consignment_disposition(
         self: &Arc<Self>,
         request: DispositionRequest,

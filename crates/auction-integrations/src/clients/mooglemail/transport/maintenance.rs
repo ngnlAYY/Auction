@@ -104,9 +104,7 @@ impl MoogleMailboxMaintenance for MoogleMailMaintenanceAdapter {
                     })
                 }
                 Err(error) => {
-                    if error.is_session_expired() {
-                        let _ = session.invalidate_current().await;
-                    }
+                    session.invalidate_if_expired(&error).await;
                     Err(maintenance_remote_error(error, "compose 读取失败"))
                 }
             }
@@ -170,9 +168,7 @@ impl MoogleMailboxMaintenance for MoogleMailMaintenanceAdapter {
                     })
                 }
                 Err(error) => {
-                    if error.is_session_expired() {
-                        let _ = session.invalidate_current().await;
-                    }
+                    session.invalidate_if_expired(&error).await;
                     Err(maintenance_remote_error(error, "Sent 列表读取失败"))
                 }
             }
@@ -190,9 +186,7 @@ impl MoogleMailboxMaintenance for MoogleMailMaintenanceAdapter {
                     Ok(entries.len())
                 }
                 Err(error) => {
-                    if error.is_session_expired() {
-                        let _ = session.invalidate_current().await;
-                    }
+                    session.invalidate_if_expired(&error).await;
                     Err(maintenance_remote_error(error, "Read Mail 列表读取失败"))
                 }
             }
@@ -233,9 +227,7 @@ impl MoogleMailboxMaintenance for MoogleMailMaintenanceAdapter {
                     })
                 }
                 Err(error) => {
-                    if error.is_session_expired() {
-                        let _ = session.invalidate_current().await;
-                    }
+                    session.invalidate_if_expired(&error).await;
                     Err(maintenance_remote_error(error, "收件箱详情读取失败"))
                 }
             }
@@ -265,9 +257,7 @@ impl MoogleMailboxMaintenance for MoogleMailMaintenanceAdapter {
                     })
                 }
                 Err(error) => {
-                    if error.is_session_expired() {
-                        let _ = session.invalidate_current().await;
-                    }
+                    session.invalidate_if_expired(&error).await;
                     Err(maintenance_remote_error(error, "结算退件详情读取失败"))
                 }
             }
@@ -305,9 +295,7 @@ impl MoogleMailboxMaintenance for MoogleMailMaintenanceAdapter {
                     })
                 }
                 Err(error) => {
-                    if error.is_session_expired() {
-                        let _ = session.invalidate_current().await;
-                    }
+                    session.invalidate_if_expired(&error).await;
                     Err(maintenance_remote_error(error, "Sent 详情读取失败"))
                 }
             }

@@ -38,6 +38,7 @@ pub use gateway::{
     MoogleMailSentLookupStatus, MoogleMailSentRecoveryScan, PreparedConsignmentDisposition,
 };
 pub use parser::MoogleMailSentReceipt;
+pub(crate) use parser::normalize_text;
 pub use parser::{
     CONSIGNMENT_PARSER_VERSION, ConsignmentAttachmentObservation, ConsignmentDetailObservation,
     ConsignmentListRow, FrozenMailAttachment, FrozenMailManifest, MoogleMailActionState,

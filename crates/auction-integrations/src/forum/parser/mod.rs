@@ -54,14 +54,6 @@ fn decimal_id_precedes(left: &str, right: &str) -> bool {
 }
 
 pub(super) fn parse_thread(posts: Vec<ParsedPost>) -> Result<AdminForumPreviewResult, ()> {
-    parse_thread_with_identity(posts, true)
-}
-
-/// 纯文本预览没有数字作者证明，只比较可选作者标签；该入口不得用于 Worker 远端导入。
-fn parse_thread_with_identity(
-    posts: Vec<ParsedPost>,
-    require_author_id: bool,
-) -> Result<AdminForumPreviewResult, ()> {
     let Some(catalog_post) = posts.first() else {
         return Err(());
     };
@@ -87,10 +79,8 @@ fn parse_thread_with_identity(
             // 只合并紧邻首帖、同作者且有匹配拍卖/楼层标记的目录；不按正文跳过用户命令。
             // Worker 导入前还必须核对持久化 post ID，预览解析本身不构成写入授权。
             if index >= MAX_FORUM_CATALOG_PAGES
-                || (require_author_id
-                    && (catalog_post.author_id.is_none()
-                        || post.author_id != catalog_post.author_id))
-                || (!require_author_id && post.author != catalog_post.author)
+                || catalog_post.author_id.is_none()
+                || post.author_id != catalog_post.author_id
             {
                 return Err(());
             }
@@ -148,4 +138,69 @@ fn parse_thread_with_identity(
     }
     results::sort_warnings(&mut result.warnings);
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ParsedPost, parse_thread};
+
+    fn post(id: &str, author: &str, text: &str) -> ParsedPost {
+        ParsedPost {
+            id: id.to_owned(),
+            author_id: Some(format!("{author}-uid")),
+            author: Some(author.to_owned()),
+            text: text.to_owned(),
+            edited: text.contains("This post has been edited by"),
+        }
+    }
+
+    #[test]
+    fn thread_parses_catalog_and_bid_commands() {
+        let result = parse_thread(vec![
+            post(
+                "6956800",
+                "cataloger",
+                "One-Handed\n[One01] Test rapier (seller: alice) — Start: 50k",
+            ),
+            post("6956801", "bidder", "One01 200k"),
+            post("6956802", "bidder", "One01 250k\nThis post has been edited by bidder"),
+        ])
+        .expect("完整目录与竞价行必须能形成预览");
+
+        assert_eq!(result.catalog_post_id, "6956800");
+        assert_eq!(result.catalog.lots.len(), 1);
+        assert_eq!(result.catalog.lots[0].code, "One01");
+        assert_eq!(result.posts.len(), 2);
+        assert_eq!(result.posts[0].commands.len(), 1);
+        assert_eq!(result.posts[0].commands[0].kind, "bid");
+        assert_eq!(result.posts[0].commands[0].amount, Some(200_000));
+        // 远端导入以稳定数字账号键作为命令主体。
+        assert_eq!(result.posts[0].commands[0].actor.as_deref(), Some("bidder-uid"));
+        // 编辑过的帖子不能创建竞价或命令。
+        assert!(result.posts[1].ignored);
+        assert!(result.posts[1].commands.is_empty());
+        assert!(result.warnings.iter().any(|warning| warning.code == "edited_post_ignored"));
+    }
+
+    #[test]
+    fn thread_reports_unknown_lot_without_creating_a_command() {
+        let result = parse_thread(vec![
+            post("1", "cataloger", "One-Handed\n[One01] Test rapier (seller: alice) — Start: 50k"),
+            post("2", "bidder", "Bad99 100k"),
+        ])
+        .expect("未知拍品代码属于可定位警告而非整页失败");
+        assert!(result.posts[0].commands.is_empty());
+        assert!(result.warnings.iter().any(|warning| warning.code == "unknown_lot"));
+    }
+
+    #[test]
+    fn thread_rejects_duplicate_catalog_codes_and_empty_threads() {
+        let duplicate = post(
+            "1",
+            "cataloger",
+            "One-Handed\n[One01] First (seller: alice) — Start: 50k\n[One01] Duplicate (seller: alice) — Start: 50k",
+        );
+        assert!(parse_thread(vec![duplicate]).is_err());
+        assert!(parse_thread(Vec::new()).is_err());
+    }
 }

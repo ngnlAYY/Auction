@@ -5,7 +5,6 @@ mod html;
 mod identity;
 mod page;
 mod stats;
-mod text;
 mod url;
 
 // 门面：装备解析失败沿用应用层的来源明细码闭集，equipment 各子模块统一经此别名引用。

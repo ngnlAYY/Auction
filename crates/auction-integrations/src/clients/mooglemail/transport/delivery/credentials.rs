@@ -36,9 +36,7 @@ impl MoogleMailDeliveryTransport {
                         Ok(PreparedMoogleMailCredentials { session, baseline: Some(baseline) })
                     }
                     Err(error) => {
-                        if error.is_session_expired() {
-                            let _ = session.invalidate_current().await;
-                        }
+                        session.invalidate_if_expired(&error).await;
                         Err(preparation_error(error))
                     }
                 }
@@ -58,9 +56,7 @@ impl MoogleMailDeliveryTransport {
                 }),
             }),
             Err(error) => {
-                if error.is_session_expired() {
-                    let _ = session.invalidate_current().await;
-                }
+                session.invalidate_if_expired(&error).await;
                 Err(preparation_error(error))
             }
         }

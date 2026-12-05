@@ -1,5 +1,5 @@
 all:#[path] 0
-all:use_super::* 73
+all:use_super::* 72
 all:let_=_error 0
 jobs:Err(_) 1
 jobs:map_err(|_|) 9

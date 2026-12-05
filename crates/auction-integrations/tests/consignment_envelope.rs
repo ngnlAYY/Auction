@@ -22,9 +22,9 @@ use auction_integrations::mooglemail::{
     CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION, CONSIGNMENT_PARSER_VERSION, ConsignmentReadOutcome,
     ConsignmentReadPending, DispositionAction, DispositionOutcome, DispositionRequest,
     DispositionTarget, ExpectedReturn, MoogleMailClient, MoogleMailClientConfig, MoogleMailCookie,
-    MoogleMailCredentialSet, MoogleMailDeliveryTransport, MoogleMailGateway,
-    MoogleMailGatewayConfig, MoogleMailParser, MoogleMailRuntimeCredential, MoogleMailWorld,
-    NotSentReason, SentUnprovenReason, parse_consignment_detail, parse_consignment_list_row,
+    MoogleMailCredentialSet, MoogleMailGateway, MoogleMailGatewayConfig, MoogleMailParser,
+    MoogleMailRuntimeCredential, MoogleMailWorld, NotSentReason, SentUnprovenReason,
+    execute_prepared_consignment_disposition, parse_consignment_detail, parse_consignment_list_row,
 };
 use auction_test_support::mooglemail::{Fault, MailDouble};
 use auction_time::Timestamp;
@@ -93,17 +93,6 @@ impl ForumTargetProfileReader for FixtureProfile {
     }
 }
 
-struct NoLoginKeys;
-
-impl auction_application::mail::MailLoginKeyReader for NoLoginKeys {
-    fn read(
-        &self,
-        _user_id: Uuid,
-    ) -> ApplicationFuture<'_, auction_application::mail::MailLoginKey> {
-        Box::pin(async { Err(ApplicationError::CapabilityUnavailable("login key")) })
-    }
-}
-
 fn client(server: &MailDouble) -> MoogleMailClient {
     MoogleMailClient::with_config(MoogleMailClientConfig {
         endpoint: server.endpoint(),
@@ -134,13 +123,11 @@ fn gateway(
     world: MoogleMailWorld,
     allowlist: &[&str],
     profile: Arc<FixtureProfile>,
-) -> (Arc<MoogleMailGateway>, MoogleMailDeliveryTransport) {
-    let client = client(server);
-    let credentials = credentials(world);
-    let gateway = Arc::new(
+) -> Arc<MoogleMailGateway> {
+    Arc::new(
         MoogleMailGateway::new(
-            Arc::new(client.clone()),
-            credentials.clone(),
+            Arc::new(client(server)),
+            credentials(world),
             MoogleMailGatewayConfig {
                 maximum_pages: 10,
                 sender_allowlist: allowlist.iter().map(|value| (*value).to_owned()).collect(),
@@ -150,9 +137,7 @@ fn gateway(
         )
         .expect("gateway")
         .with_forum_profile_reader(profile),
-    );
-    let transport = MoogleMailDeliveryTransport::new(client, credentials, Arc::new(NoLoginKeys));
-    (gateway, transport)
+    )
 }
 
 async fn observe(
@@ -523,7 +508,7 @@ async fn execute_take(mid: &str, before: &str, after: String) -> (MailDouble, Di
     let server = MailDouble::start().await.expect("loopback");
     server.script_take_mail(mid, before.to_owned(), after);
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let (gateway, transport) = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
+    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
     let observation = observe(&gateway, &behavior_row(mid)).await;
     let prepared = gateway
         .prepare_consignment_disposition(
@@ -533,7 +518,7 @@ async fn execute_take(mid: &str, before: &str, after: String) -> (MailDouble, Di
         .await
         .expect("处置准备");
     let permit = permit_for(&prepared).await;
-    let outcome = transport.execute_consignment_disposition(prepared, permit).await;
+    let outcome = execute_prepared_consignment_disposition(prepared, permit).await;
     (server, outcome)
 }
 
@@ -545,7 +530,7 @@ async fn execute_return(
     let server = MailDouble::start().await.expect("loopback");
     server.script_return_mail(mid, before.to_owned(), after);
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let (gateway, transport) = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
+    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
     let observation = observe(&gateway, &behavior_row(mid)).await;
     let target = target_for(&observation, 3);
     let expected = ExpectedReturn::new(observation.frozen_manifest().expect("冻结清单"));
@@ -557,7 +542,7 @@ async fn execute_return(
         .await
         .expect("处置准备");
     let permit = permit_for(&prepared).await;
-    let outcome = transport.execute_consignment_disposition(prepared, permit).await;
+    let outcome = execute_prepared_consignment_disposition(prepared, permit).await;
     (server, outcome)
 }
 
@@ -579,8 +564,7 @@ fn take_after_with_attachment() -> String {
 async fn authenticated_read_binds_uid_and_full_player_name() {
     let server = MailDouble::start().await.expect("loopback");
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let (gateway, _transport) =
-        gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
+    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
     let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
     let observation = observe(&gateway, &row).await;
     assert_eq!(observation.binding().authenticated_uid, BOT_UID);
@@ -599,8 +583,7 @@ async fn authenticated_read_binds_uid_and_full_player_name() {
 async fn allowlist_and_transient_failures_stay_pending() {
     let server = MailDouble::start().await.expect("loopback");
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let (denied, _) =
-        gateway(&server, MoogleMailWorld::Main, &["OtherSender"], Arc::clone(&profile));
+    let denied = gateway(&server, MoogleMailWorld::Main, &["OtherSender"], Arc::clone(&profile));
     let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
     assert!(matches!(
         read_envelope(&denied, &row).await,
@@ -614,7 +597,7 @@ async fn allowlist_and_transient_failures_stay_pending() {
     ] {
         let server = MailDouble::start().await.expect("loopback");
         server.set_fault(Some(fault));
-        let (gateway, _) = gateway(
+        let gateway = gateway(
             &server,
             MoogleMailWorld::Main,
             &["FixtureSeller"],
@@ -631,7 +614,7 @@ async fn allowlist_and_transient_failures_stay_pending() {
 async fn consignment_read_stages_pending_before_detail_get() {
     let server = Arc::new(MailDouble::start().await.expect("loopback"));
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let (gateway, _) = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
+    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
     let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
     let journal = RecordingJournal {
         server: Arc::clone(&server),
@@ -662,7 +645,7 @@ async fn consignment_read_stages_pending_before_detail_get() {
 async fn consignment_read_registration_failure_has_zero_gets() {
     let server = Arc::new(MailDouble::start().await.expect("loopback"));
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let (gateway, _) = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
+    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
     let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
     let journal = RecordingJournal {
         server: Arc::clone(&server),
@@ -689,7 +672,7 @@ async fn consignment_read_registration_failure_has_zero_gets() {
 async fn consignment_read_keeps_earlier_pending_mid_before_any_get() {
     let server = Arc::new(MailDouble::start().await.expect("loopback"));
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let (gateway, _) = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
+    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
     let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
     let journal = RecordingJournal {
         server: Arc::clone(&server),
@@ -728,8 +711,7 @@ async fn authenticated_but_unclear_manifest_is_observed_not_empty() {
     let server = MailDouble::start().await.expect("loopback");
     server.set_fault(Some(Fault::DetailProtocolDrift));
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let (gateway, _) =
-        gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], Arc::clone(&profile));
+    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], Arc::clone(&profile));
     let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
     let observation = observe(&gateway, &row).await;
     assert!(observation.observation().unknown_attachment);
@@ -743,7 +725,7 @@ async fn missing_authenticated_uid_stays_pending() {
     let server = MailDouble::start().await.expect("loopback");
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
     profile.set("9999999", BOT_NAME);
-    let (gateway, _) = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
+    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
     let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
     let outcome = read_envelope(&gateway, &row).await;
     assert!(
@@ -759,8 +741,7 @@ async fn missing_authenticated_uid_stays_pending() {
 async fn renamed_uid_is_verified_but_same_name_new_uid_is_quarantined() {
     let server = MailDouble::start().await.expect("loopback");
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let (gateway, _) =
-        gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], Arc::clone(&profile));
+    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], Arc::clone(&profile));
     let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
     let observation = observe(&gateway, &row).await;
     let mut renamed = observation.binding().clone();
@@ -795,8 +776,7 @@ async fn renamed_uid_is_verified_but_same_name_new_uid_is_quarantined() {
 async fn wrong_recipient_and_world_are_observed_with_unproven_flags() {
     let server = MailDouble::start().await.expect("loopback");
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let (gateway, _) =
-        gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], Arc::clone(&profile));
+    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], Arc::clone(&profile));
     let recipient_row = auction_integrations::mooglemail::ConsignmentListRow {
         external_mail_id: "900010".to_owned(),
         ..list_row(LIST_MAIN, MoogleMailWorld::Main, "900001")
@@ -820,7 +800,7 @@ async fn wrong_recipient_and_world_are_observed_with_unproven_flags() {
 async fn wrong_recipient_disposition_is_refused_without_post() {
     let server = MailDouble::start().await.expect("loopback");
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let (gateway, _) = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
+    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
     let row = auction_integrations::mooglemail::ConsignmentListRow {
         external_mail_id: "900010".to_owned(),
         ..list_row(LIST_MAIN, MoogleMailWorld::Main, "900001")
@@ -840,7 +820,7 @@ async fn wrong_recipient_disposition_is_refused_without_post() {
 async fn duplicate_alias_and_same_minute_reads_are_distinct_observations() {
     let server = MailDouble::start().await.expect("loopback");
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let (gateway, _) = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
+    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
     let base = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
     let duplicate = observe(
         &gateway,
@@ -878,7 +858,7 @@ async fn take_full_envelope_proves_and_posts_once() {
     let server = MailDouble::start().await.expect("loopback");
     server.script_take_mail("900001", DETAIL_SINGLE.to_owned(), DETAIL_TAKE_AFTER.to_owned());
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let (gateway, transport) = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
+    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
     let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
     let observation = observe(&gateway, &row).await;
     let target = target_for(&observation, 7);
@@ -890,7 +870,7 @@ async fn take_full_envelope_proves_and_posts_once() {
         .await
         .expect("处置准备");
     let permit = permit_for(&prepared).await;
-    let outcome = transport.execute_consignment_disposition(prepared, permit).await;
+    let outcome = execute_prepared_consignment_disposition(prepared, permit).await;
     let DispositionOutcome::Proven(proof) = outcome else {
         panic!("expected proven take, got {outcome:?}");
     };
@@ -942,7 +922,7 @@ async fn take_proof_digest_binds_after_page_digest() {
 async fn take_unknown_write_response_is_sent_unproven() {
     let server = MailDouble::start().await.expect("loopback");
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let (gateway, transport) = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
+    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
     let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
     let observation = observe(&gateway, &row).await;
     let prepared = gateway
@@ -955,115 +935,70 @@ async fn take_unknown_write_response_is_sent_unproven() {
     server.set_fault(Some(Fault::WriteResultUnknown));
     let permit = permit_for(&prepared).await;
     assert!(matches!(
-        transport.execute_consignment_disposition(prepared, permit).await,
+        execute_prepared_consignment_disposition(prepared, permit).await,
         DispositionOutcome::SentUnproven { reason: SentUnprovenReason::ProofUnproven, .. }
     ));
     assert_eq!(server.write_requests(), 1);
 }
 
 #[tokio::test]
-async fn take_missing_extra_or_duplicate_markers_stay_unproven() {
-    let variants = [
-        DETAIL_TAKE_AFTER.replace("Removed attachment: Fixture Blade", ""),
-        DETAIL_TAKE_AFTER.replace("</textarea>", "\nRemoved attachment: Fixture Shield</textarea>"),
-        DETAIL_TAKE_AFTER.replace(
-            "Removed attachment: Fixture Blade",
-            "Removed attachment: Fixture Blade\nRemoved attachment: Fixture Blade",
-        ),
-    ];
-    for after in variants {
-        let server = MailDouble::start().await.expect("loopback");
-        server.script_take_mail("900001", DETAIL_SINGLE.to_owned(), after);
-        let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-        let (gateway, transport) =
-            gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
-        let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
-        let observation = observe(&gateway, &row).await;
-        let prepared = gateway
-            .prepare_consignment_disposition(
-                DispositionRequest::Take(target_for(&observation, 3)),
-                Instant::now() + Duration::from_secs(3),
-            )
-            .await
-            .expect("处置准备");
-        let permit = permit_for(&prepared).await;
-        assert!(matches!(
-            transport.execute_consignment_disposition(prepared, permit).await,
-            DispositionOutcome::SentUnproven { reason: SentUnprovenReason::ProofUnproven, .. }
-        ));
-        assert_eq!(server.take_counts(), (1, 1));
-    }
-}
-
-#[tokio::test]
-async fn take_after_remaining_attachment_stays_unproven() {
-    let (server, outcome) =
-        execute_take("900001", DETAIL_SINGLE, take_after_with_attachment()).await;
-    assert!(matches!(
-        outcome,
-        DispositionOutcome::SentUnproven { reason: SentUnprovenReason::ProofUnproven, .. }
-    ));
-    assert_eq!(server.take_counts(), (1, 1));
-    assert_eq!(server.write_requests(), 1);
-}
-
-#[tokio::test]
-async fn take_after_body_or_identity_change_stays_unproven() {
+async fn take_after_page_mismatches_stay_unproven() {
+    let removed = "Removed attachment: Fixture Blade";
     let reservation = "C1-".to_owned() + &"A".repeat(43);
-    let changed_body =
-        DETAIL_TAKE_AFTER.replace(&reservation, &("C1-".to_owned() + &"B".repeat(43)));
-    let changed_identity =
-        DETAIL_TAKE_AFTER.replace("value=\"FixtureSeller\"", "value=\"OtherSeller\"");
-    for after in [changed_body, changed_identity] {
-        let (server, outcome) = execute_take("900001", DETAIL_SINGLE, after).await;
-        assert!(matches!(
-            outcome,
-            DispositionOutcome::SentUnproven { reason: SentUnprovenReason::ProofUnproven, .. }
-        ));
-        assert_eq!(server.take_counts(), (1, 1));
-        assert_eq!(server.write_requests(), 1);
+    let cases = [
+        ("missing_marker", "900001", DETAIL_SINGLE, DETAIL_TAKE_AFTER.replace(removed, "")),
+        (
+            "extra_marker",
+            "900001",
+            DETAIL_SINGLE,
+            DETAIL_TAKE_AFTER
+                .replace("</textarea>", "\nRemoved attachment: Fixture Shield</textarea>"),
+        ),
+        (
+            "duplicate_marker",
+            "900001",
+            DETAIL_SINGLE,
+            DETAIL_TAKE_AFTER.replace(removed, &format!("{removed}\n{removed}")),
+        ),
+        ("remaining_attachment", "900001", DETAIL_SINGLE, take_after_with_attachment()),
+        (
+            "changed_body",
+            "900001",
+            DETAIL_SINGLE,
+            DETAIL_TAKE_AFTER.replace(&reservation, &("C1-".to_owned() + &"B".repeat(43))),
+        ),
+        (
+            "changed_identity",
+            "900001",
+            DETAIL_SINGLE,
+            DETAIL_TAKE_AFTER.replace("value=\"FixtureSeller\"", "value=\"OtherSeller\""),
+        ),
+        (
+            "cash_direction_mismatch",
+            "900001",
+            DETAIL_SINGLE,
+            DETAIL_TAKE_AFTER.replace(removed, &format!("{removed}\nCoD Paid: 10 Credits")),
+        ),
+        (
+            "cod_amount_mismatch",
+            "900009",
+            DETAIL_COD,
+            DETAIL_TAKE_AFTER.replace(removed, &format!("{removed}\nCoD Paid: 999 Credits")),
+        ),
+        ("unparseable_after_page", "900001", DETAIL_SINGLE, DETAIL_MISSING.to_owned()),
+    ];
+    for (name, mid, before, after) in cases {
+        let (server, outcome) = execute_take(mid, before, after).await;
+        assert!(
+            matches!(
+                outcome,
+                DispositionOutcome::SentUnproven { reason: SentUnprovenReason::ProofUnproven, .. }
+            ),
+            "{name}: {outcome:?}"
+        );
+        assert_eq!(server.take_counts(), (1, 1), "{name}");
+        assert_eq!(server.write_requests(), 1, "{name}");
     }
-}
-
-#[tokio::test]
-async fn take_cash_receipt_direction_mismatch_stays_unproven() {
-    let after = DETAIL_TAKE_AFTER.replace(
-        "Removed attachment: Fixture Blade",
-        "Removed attachment: Fixture Blade\nCoD Paid: 10 Credits",
-    );
-    let (server, outcome) = execute_take("900001", DETAIL_SINGLE, after).await;
-    assert!(matches!(
-        outcome,
-        DispositionOutcome::SentUnproven { reason: SentUnprovenReason::ProofUnproven, .. }
-    ));
-    assert_eq!(server.take_counts(), (1, 1));
-    assert_eq!(server.write_requests(), 1);
-}
-
-#[tokio::test]
-async fn take_cod_receipt_amount_mismatch_stays_unproven() {
-    let after = DETAIL_TAKE_AFTER.replace(
-        "Removed attachment: Fixture Blade",
-        "Removed attachment: Fixture Blade\nCoD Paid: 999 Credits",
-    );
-    let (server, outcome) = execute_take("900009", DETAIL_COD, after).await;
-    assert!(matches!(
-        outcome,
-        DispositionOutcome::SentUnproven { reason: SentUnprovenReason::ProofUnproven, .. }
-    ));
-    assert_eq!(server.take_counts(), (1, 1));
-    assert_eq!(server.write_requests(), 1);
-}
-
-#[tokio::test]
-async fn take_unparseable_after_page_stays_unproven() {
-    let (server, outcome) = execute_take("900001", DETAIL_SINGLE, DETAIL_MISSING.to_owned()).await;
-    assert!(matches!(
-        outcome,
-        DispositionOutcome::SentUnproven { reason: SentUnprovenReason::ProofUnproven, .. }
-    ));
-    assert_eq!(server.take_counts(), (1, 1));
-    assert_eq!(server.write_requests(), 1);
 }
 
 #[tokio::test]
@@ -1075,7 +1010,7 @@ async fn take_same_name_without_unique_eid_stays_unproven() {
         DETAIL_TAKE_AFTER_SAME_NAME.to_owned(),
     );
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let (gateway, transport) = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
+    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
     let row = auction_integrations::mooglemail::ConsignmentListRow {
         external_mail_id: "900012".to_owned(),
         ..list_row(LIST_MAIN, MoogleMailWorld::Main, "900001")
@@ -1090,7 +1025,7 @@ async fn take_same_name_without_unique_eid_stays_unproven() {
         .expect("处置准备");
     let permit = permit_for(&prepared).await;
     assert!(matches!(
-        transport.execute_consignment_disposition(prepared, permit).await,
+        execute_prepared_consignment_disposition(prepared, permit).await,
         DispositionOutcome::SentUnproven { reason: SentUnprovenReason::ProofUnproven, .. }
     ));
     assert_eq!(server.take_counts(), (1, 1));
@@ -1101,7 +1036,7 @@ async fn take_manifest_change_before_post_has_zero_posts() {
     let server = MailDouble::start().await.expect("loopback");
     server.script_take_mail("900001", DETAIL_SINGLE.to_owned(), DETAIL_TAKE_AFTER.to_owned());
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let (gateway, transport) = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
+    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
     let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
     let observation = observe(&gateway, &row).await;
     let prepared = gateway
@@ -1118,7 +1053,7 @@ async fn take_manifest_change_before_post_has_zero_posts() {
     );
     let permit = permit_for(&prepared).await;
     assert!(matches!(
-        transport.execute_consignment_disposition(prepared, permit).await,
+        execute_prepared_consignment_disposition(prepared, permit).await,
         DispositionOutcome::NotSent { reason: NotSentReason::ManifestChanged }
     ));
     assert_eq!(server.take_counts(), (0, 0));
@@ -1130,7 +1065,7 @@ async fn return_receipt_proves_and_posts_once() {
     let server = MailDouble::start().await.expect("loopback");
     server.script_return_mail("900001", DETAIL_SINGLE.to_owned(), DETAIL_RETURN_RECEIPT.to_owned());
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let (gateway, transport) = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
+    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
     let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
     let observation = observe(&gateway, &row).await;
     let target = target_for(&observation, 11);
@@ -1143,7 +1078,7 @@ async fn return_receipt_proves_and_posts_once() {
         .await
         .expect("处置准备");
     let permit = permit_for(&prepared).await;
-    let outcome = transport.execute_consignment_disposition(prepared, permit).await;
+    let outcome = execute_prepared_consignment_disposition(prepared, permit).await;
     let DispositionOutcome::Proven(proof) = outcome else {
         panic!("expected proven return, got {outcome:?}");
     };
@@ -1159,7 +1094,7 @@ async fn return_manifest_change_before_post_has_zero_posts() {
     let server = MailDouble::start().await.expect("loopback");
     server.script_return_mail("900001", DETAIL_SINGLE.to_owned(), DETAIL_RETURN_RECEIPT.to_owned());
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let (gateway, transport) = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
+    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
     let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
     let observation = observe(&gateway, &row).await;
     let target = target_for(&observation, 13);
@@ -1178,7 +1113,7 @@ async fn return_manifest_change_before_post_has_zero_posts() {
     );
     let permit = permit_for(&prepared).await;
     assert!(matches!(
-        transport.execute_consignment_disposition(prepared, permit).await,
+        execute_prepared_consignment_disposition(prepared, permit).await,
         DispositionOutcome::NotSent { reason: NotSentReason::ManifestChanged }
     ));
     assert_eq!(server.return_counts(), (0, 0));
@@ -1206,8 +1141,7 @@ async fn identity_change_between_prepare_and_execute_has_zero_posts() {
     let server = MailDouble::start().await.expect("loopback");
     server.script_take_mail("900001", DETAIL_SINGLE.to_owned(), DETAIL_TAKE_AFTER.to_owned());
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let (gateway, transport) =
-        gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], Arc::clone(&profile));
+    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], Arc::clone(&profile));
     let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
     let observation = observe(&gateway, &row).await;
     let prepared = gateway
@@ -1220,39 +1154,8 @@ async fn identity_change_between_prepare_and_execute_has_zero_posts() {
     profile.set(BOT_UID, "OtherBot");
     let permit = permit_for(&prepared).await;
     assert!(matches!(
-        transport.execute_consignment_disposition(prepared, permit).await,
+        execute_prepared_consignment_disposition(prepared, permit).await,
         DispositionOutcome::NotSent { reason: NotSentReason::IdentityChanged }
-    ));
-    assert_eq!(server.take_counts(), (0, 0));
-    assert_eq!(server.write_requests(), 0);
-}
-
-#[tokio::test]
-async fn permit_from_another_work_is_rejected_without_post() {
-    let server = MailDouble::start().await.expect("loopback");
-    server.script_take_mail("900001", DETAIL_SINGLE.to_owned(), DETAIL_TAKE_AFTER.to_owned());
-    let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let (gateway, transport) = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
-    let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
-    let observation = observe(&gateway, &row).await;
-    let first = gateway
-        .prepare_consignment_disposition(
-            DispositionRequest::Take(target_for(&observation, 17)),
-            Instant::now() + Duration::from_secs(3),
-        )
-        .await
-        .expect("first preparation");
-    let permit = permit_with(
-        Uuid::new_v4(),
-        Uuid::new_v4(),
-        99,
-        first.session_binding_digest(),
-        first.request().target().frozen.manifest_digest,
-    )
-    .await;
-    assert!(matches!(
-        transport.execute_consignment_disposition(first, permit).await,
-        DispositionOutcome::NotSent { reason: NotSentReason::PermitMismatch }
     ));
     assert_eq!(server.take_counts(), (0, 0));
     assert_eq!(server.write_requests(), 0);
@@ -1263,7 +1166,7 @@ async fn permit_with_only_another_work_id_is_rejected_without_post() {
     let server = MailDouble::start().await.expect("loopback");
     server.script_take_mail("900001", DETAIL_SINGLE.to_owned(), DETAIL_TAKE_AFTER.to_owned());
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let (gateway, transport) = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
+    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
     let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
     let observation = observe(&gateway, &row).await;
     let prepared = gateway
@@ -1283,7 +1186,7 @@ async fn permit_with_only_another_work_id_is_rejected_without_post() {
     )
     .await;
     assert!(matches!(
-        transport.execute_consignment_disposition(prepared, permit).await,
+        execute_prepared_consignment_disposition(prepared, permit).await,
         DispositionOutcome::NotSent { reason: NotSentReason::PermitMismatch }
     ));
     assert_eq!(server.take_counts(), (0, 0));
@@ -1635,10 +1538,9 @@ async fn isekai_and_main_raw_html_decide_accept_return_quarantine() {
 
     let server = MailDouble::start().await.expect("loopback");
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let (main_gateway, _) =
+    let main_gateway =
         gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], Arc::clone(&profile));
-    let (isekai_gateway, _) =
-        gateway(&server, MoogleMailWorld::Isekai, &["FixtureSeller"], profile);
+    let isekai_gateway = gateway(&server, MoogleMailWorld::Isekai, &["FixtureSeller"], profile);
     let main_single =
         observe(&main_gateway, &list_row(LIST_MAIN, MoogleMailWorld::Main, "900001")).await;
     let main_unknown = observe(
@@ -1715,7 +1617,7 @@ async fn isekai_and_main_raw_html_decide_accept_return_quarantine() {
         let server = MailDouble::start().await.expect("loopback");
         server.script_take_mail("900001", detail, DETAIL_TAKE_AFTER.to_owned());
         let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-        let (gateway, _) = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
+        let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
         let observed =
             observe(&gateway, &list_row(LIST_MAIN, MoogleMailWorld::Main, "900001")).await;
         // 观察层直接断言“不可证明可取得”，而不是“可证明不可取得”（Some(false)）。
@@ -1734,8 +1636,6 @@ async fn take_proof_is_signed_at_digest_computation() {
     let server = MailDouble::start().await.expect("loopback");
     server.script_take_mail("900001", DETAIL_SINGLE.to_owned(), DETAIL_TAKE_AFTER.to_owned());
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let client = client(&server);
-    let credentials = credentials(MoogleMailWorld::Main);
     let ring = Arc::new(
         auction_application::consignment::DispositionProofKeyRing::new(
             auction_application::consignment::DispositionProofKey::from_material(
@@ -1748,8 +1648,8 @@ async fn take_proof_is_signed_at_digest_computation() {
     );
     let gateway = Arc::new(
         MoogleMailGateway::new(
-            Arc::new(client.clone()),
-            credentials.clone(),
+            Arc::new(client(&server)),
+            credentials(MoogleMailWorld::Main),
             MoogleMailGatewayConfig {
                 maximum_pages: 10,
                 sender_allowlist: vec!["FixtureSeller".to_owned()],
@@ -1779,8 +1679,7 @@ async fn take_proof_is_signed_at_digest_computation() {
         .await
         .expect("处置准备");
     let permit = permit_for(&prepared).await;
-    let transport = MoogleMailDeliveryTransport::new(client, credentials, Arc::new(NoLoginKeys));
-    let outcome = transport.execute_consignment_disposition(prepared, permit).await;
+    let outcome = execute_prepared_consignment_disposition(prepared, permit).await;
     let DispositionOutcome::Proven(proof) = outcome else {
         panic!("expected proven take, got {outcome:?}");
     };

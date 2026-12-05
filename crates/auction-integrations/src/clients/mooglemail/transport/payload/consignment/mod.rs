@@ -12,6 +12,7 @@ use auction_application::settlement::{ConsignmentSubjectKind, canonical_consignm
 use auction_domain::SettlementId;
 use uuid::Uuid;
 
+use super::{canonical_deadline, canonical_uuid, positive_amount};
 use crate::clients::mooglemail::forms::valid_body;
 use crate::clients::mooglemail::protocol::valid_line;
 
@@ -90,19 +91,4 @@ fn validated_variables(
         None => None,
     };
     Some(Variables { reference, contract, dispatch_ref, item_name, amount, payment_deadline })
-}
-
-fn canonical_uuid(value: &str) -> bool {
-    Uuid::parse_str(value).ok().is_some_and(|id| !id.is_nil() && id.to_string() == value)
-}
-
-fn positive_amount(value: &str) -> Option<i64> {
-    value.parse::<i64>().ok().filter(|amount| *amount > 0 && amount.to_string() == value)
-}
-
-/// 期限只接受规范 UTC 秒精度文本，避免把本地时区或可读日期当成冻结事实。
-fn canonical_deadline(value: &str) -> bool {
-    auction_time::Timestamp::parse_from_rfc3339(value).ok().is_some_and(|deadline| {
-        deadline.to_rfc3339_opts(auction_time::SecondsFormat::Secs, true) == value
-    })
 }

@@ -12,6 +12,7 @@ use auction_domain::{
 use serde::Deserialize;
 use uuid::Uuid;
 
+use super::{canonical_deadline, canonical_uuid, positive_amount, without_key};
 use crate::clients::mooglemail::MoogleMailWorld;
 use crate::clients::mooglemail::forms::valid_body;
 use crate::clients::mooglemail::protocol::valid_line;
@@ -81,7 +82,10 @@ fn decode_send_payload(
         || payload.credits < 0
         || payload.cod < 0
         || !valid_settlement_template(&payload.template)
-        || !valid_settlement_variables(&payload.template, &without_dispatch(&payload.variables))
+        || !valid_settlement_variables(
+            &payload.template,
+            &without_key(&payload.variables, "dispatch"),
+        )
         || !canonical_secret_references(&mut payload.equipment_secret_refs)
         || !valid_send_semantics(&payload)
         || payload.variables.get("reference").map(String::as_str) != Some(claim.origin_id.as_str())
@@ -214,18 +218,6 @@ fn valid_dispatch_reference(template: &str, obligation_id: &str, reference: &str
     })
 }
 
-/// 去掉派发引用后的变量；没有引用时借用原表。
-fn without_dispatch(
-    variables: &BTreeMap<String, String>,
-) -> std::borrow::Cow<'_, BTreeMap<String, String>> {
-    if !variables.contains_key("dispatch") {
-        return std::borrow::Cow::Borrowed(variables);
-    }
-    let mut filtered = variables.clone();
-    filtered.remove("dispatch");
-    std::borrow::Cow::Owned(filtered)
-}
-
 /// 升级前冻结的两变量金额邮件没有装备名，正文用中性文案替代而不改写已存载荷。
 const LEGACY_ITEM_NAME: &str = "your auction item";
 
@@ -251,11 +243,12 @@ const CREDIT_VARIABLES: &[&str] = &["amount", "item_name", "reference"];
 fn valid_settlement_variables(template: &str, variables: &BTreeMap<String, String>) -> bool {
     let reference = variables.get("reference").map(String::as_str);
     let valid_reference = reference.is_some_and(canonical_uuid);
-    let valid_amount = || variables.get("amount").is_some_and(|value| valid_positive_amount(value));
+    let valid_amount =
+        || variables.get("amount").is_some_and(|value| positive_amount(value).is_some());
     let valid_item_name =
         || variables.get("item_name").is_some_and(|value| valid_line(value, 512, false));
     let valid_optional_deadline =
-        || variables.get("payment_deadline").is_none_or(|value| valid_payment_deadline(value));
+        || variables.get("payment_deadline").is_none_or(|value| canonical_deadline(value));
     match template {
         "settlement_winner_equipment_cod" => {
             pricing::valid_winner_variables(variables)
@@ -289,22 +282,11 @@ fn valid_credit_variables(variables: &BTreeMap<String, String>, current: &[&str]
     }
     exact_variables(variables, current)
         && variables.get("item_name").is_some_and(|value| valid_line(value, 512, false))
-        && variables.get("payment_deadline").is_none_or(|value| valid_payment_deadline(value))
-}
-
-/// 正文期限只接受规范 UTC 秒精度文本，避免把本地时区或可读日期当成冻结事实。
-fn valid_payment_deadline(value: &str) -> bool {
-    auction_time::Timestamp::parse_from_rfc3339(value).ok().is_some_and(|deadline| {
-        deadline.to_rfc3339_opts(auction_time::SecondsFormat::Secs, true) == value
-    })
+        && variables.get("payment_deadline").is_none_or(|value| canonical_deadline(value))
 }
 
 fn exact_variables(variables: &BTreeMap<String, String>, names: &[&str]) -> bool {
     variables.len() == names.len() && names.iter().all(|name| variables.contains_key(*name))
-}
-
-fn valid_positive_amount(value: &str) -> bool {
-    value.parse::<i64>().ok().is_some_and(|amount| amount > 0 && amount.to_string() == value)
 }
 
 fn valid_send_semantics(payload: &SettlementSendWirePayload) -> bool {
@@ -347,10 +329,6 @@ fn canonical_secret_references(values: &mut [SettlementEquipmentSecretReference]
                 || values[index - 1].kind != reference.kind
                 || values[index - 1].id != reference.id)
     })
-}
-
-fn canonical_uuid(value: &str) -> bool {
-    Uuid::parse_str(value).ok().is_some_and(|id| !id.is_nil() && id.to_string() == value)
 }
 
 #[cfg(test)]

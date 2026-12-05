@@ -14,7 +14,6 @@ use crate::clients::mooglemail::gateway::PreparedConsignmentDisposition;
 use crate::clients::mooglemail::parser::{
     ConsignmentDetailObservation, FrozenMailAttachment, FrozenMailManifest, observe_take_receipt,
 };
-use crate::clients::mooglemail::transport::types::MoogleMailDeliveryTransport;
 use crate::clients::mooglemail::{MoogleMailErrorCategory, MoogleMailForm};
 
 /// 寄售处置验证器版本；真实成对样本签收前固定为未签收。
@@ -310,10 +309,10 @@ pub enum DispositionOutcome {
 ///
 /// ```compile_fail,E0061
 /// async fn without_permit(
-///     transport: auction_integrations::mooglemail::MoogleMailDeliveryTransport,
 ///     prepared: auction_integrations::mooglemail::PreparedConsignmentDisposition,
 /// ) {
-///     let _ = transport.execute_consignment_disposition(prepared).await;
+///     let _ = auction_integrations::mooglemail::execute_prepared_consignment_disposition(prepared)
+///         .await;
 /// }
 /// ```
 ///
@@ -471,17 +470,6 @@ pub async fn execute_prepared_consignment_disposition(
                 take: None,
             }))
         }
-    }
-}
-
-impl MoogleMailDeliveryTransport {
-    /// 兼容既有发送器入口；执行逻辑与 [`execute_prepared_consignment_disposition`] 相同。
-    pub async fn execute_consignment_disposition(
-        &self,
-        prepared: PreparedConsignmentDisposition,
-        permit: PostPermit,
-    ) -> DispositionOutcome {
-        execute_prepared_consignment_disposition(prepared, permit).await
     }
 }
 

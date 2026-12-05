@@ -35,6 +35,19 @@ struct MoogleMailCredentialCandidate {
 
 /// 维护的 compose 观察与资产写入共用同一把锁；只有 compose 页面观察属于后台维护，
 /// 发送与资产动作属于前台写入，不能被维护观察无限推迟。
+/// 不带持久 ID 的本地单 Cookie 候选。
+fn local_candidate(cookie: MoogleMailCookie) -> MoogleMailCredentialCandidate {
+    MoogleMailCredentialCandidate {
+        key: Uuid::new_v4(),
+        persistent_id: None,
+        state_version: None,
+        player_name: None,
+        world: None,
+        cookie,
+        operation_lock: Arc::new(OperationLock::new()),
+    }
+}
+
 fn operation_lock_class(operation: MoogleMailOperation) -> GateClass {
     match operation {
         MoogleMailOperation::Compose => GateClass::Background,
@@ -64,9 +77,14 @@ pub struct MoogleMailCredentialSet {
 }
 
 impl MoogleMailCredentialSet {
-    /// 由配置层显式 getter 建立单 Cookie 集合。
+    /// 测试与本地替身使用的无持久 ID 单 Cookie 集合。
     pub fn new(cookie: &str) -> Result<Self, MoogleMailError> {
-        Self::from_cookies(vec![MoogleMailCookie::new(cookie)?])
+        Self::from_candidates(
+            vec![local_candidate(MoogleMailCookie::new(cookie)?)],
+            None,
+            None,
+            false,
+        )
     }
 
     /// 从本地单 Cookie 建立由当前 Worker 独占的集合。
@@ -74,41 +92,7 @@ impl MoogleMailCredentialSet {
         cookie: MoogleMailCookie,
         ownership: Arc<dyn AdminCredentialRuntimeOwnership>,
     ) -> Result<Self, MoogleMailError> {
-        Self::from_candidates(
-            vec![MoogleMailCredentialCandidate {
-                key: Uuid::new_v4(),
-                persistent_id: None,
-                state_version: None,
-                player_name: None,
-                world: None,
-                cookie,
-                operation_lock: Arc::new(OperationLock::new()),
-            }],
-            None,
-            Some(ownership),
-            false,
-        )
-    }
-
-    /// 从不带持久 ID 的本地单 Cookie 建立集合。
-    pub fn from_cookies(cookies: Vec<MoogleMailCookie>) -> Result<Self, MoogleMailError> {
-        Self::from_candidates(
-            cookies
-                .into_iter()
-                .map(|cookie| MoogleMailCredentialCandidate {
-                    key: Uuid::new_v4(),
-                    persistent_id: None,
-                    state_version: None,
-                    player_name: None,
-                    world: None,
-                    cookie,
-                    operation_lock: Arc::new(OperationLock::new()),
-                })
-                .collect(),
-            None,
-            None,
-            false,
-        )
+        Self::from_candidates(vec![local_candidate(cookie)], None, Some(ownership), false)
     }
 
     /// 从当前凭据版本及预期名称建立集合；不据此创建任何远端身份证明。

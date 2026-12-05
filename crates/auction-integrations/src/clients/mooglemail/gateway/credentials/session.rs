@@ -13,6 +13,7 @@ use crate::clients::mooglemail::{
 use crate::clients::operation_lock::OperationLockGuard;
 use crate::clients::owner_probe::probe_owner;
 use crate::safe_diagnostics;
+use crate::safe_diagnostics::IntegrationDiagnostic;
 
 /// 一次逻辑 MoogleMail 操作的稳定凭据选择。
 pub(crate) struct MoogleMailCredentialSession {
@@ -165,15 +166,18 @@ impl MoogleMailCredentialSession {
     /// 内部只读流程已经得到明确 MM 登录失效；仅回写当前 MM 凭据，不触及论坛凭据。
     pub(crate) async fn invalidate_internal_current(&self) -> Result<(), MoogleMailError> {
         self.revoke_internal_owner();
-        self.invalidate_selected().await
+        self.invalidate_current().await
+    }
+
+    /// 错误确认登录失效时回写失效；回写失败已在内部告警，调用方保留原始错误。
+    pub(crate) async fn invalidate_if_expired(&self, error: &MoogleMailError) {
+        if error.is_session_expired() {
+            let _ = self.invalidate_current().await;
+        }
     }
 
     /// 远端确认登录失效后回写状态并从当前进程池移除当前候选。
     pub(crate) async fn invalidate_current(&self) -> Result<(), MoogleMailError> {
-        self.invalidate_selected().await
-    }
-
-    async fn invalidate_selected(&self) -> Result<(), MoogleMailError> {
         let current = &self.current;
         current.cookie.revoke();
         {
@@ -205,40 +209,30 @@ impl MoogleMailCredentialSession {
                 invalidator.mark_invalid(persistent_id, Timestamp::now()).await
             });
             let joined = persisted.await.map_err(|diagnostic_cause| {
-                safe_diagnostics::warn(
-                    "mooglemail_credentials",
-                    "join_revocation",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(self.world.as_str()),
-                        ..Default::default()
-                    },
-                );
-
-                operation_error(
-                    self.operation,
-                    self.world,
-                    MoogleMailErrorCategory::CredentialUnavailable,
-                )
+                self.revocation_failed("join_revocation", &diagnostic_cause)
             })?;
             joined.map_err(|diagnostic_cause| {
-                safe_diagnostics::warn(
-                    "mooglemail_credentials",
-                    "persist_revocation",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(self.world.as_str()),
-                        ..Default::default()
-                    },
-                );
-
-                operation_error(
-                    self.operation,
-                    self.world,
-                    MoogleMailErrorCategory::CredentialUnavailable,
-                )
+                self.revocation_failed("persist_revocation", &diagnostic_cause)
             })?;
         }
         Ok(())
+    }
+
+    /// 失效回写失败只记录安全投影，统一折叠为凭据不可用。
+    fn revocation_failed<E: IntegrationDiagnostic>(
+        &self,
+        phase: &'static str,
+        diagnostic_cause: &E,
+    ) -> MoogleMailError {
+        safe_diagnostics::warn(
+            "mooglemail_credentials",
+            phase,
+            safe_diagnostics::project(diagnostic_cause),
+            DiagnosticContext {
+                world: diagnostic_world(self.world.as_str()),
+                ..Default::default()
+            },
+        );
+        operation_error(self.operation, self.world, MoogleMailErrorCategory::CredentialUnavailable)
     }
 }
