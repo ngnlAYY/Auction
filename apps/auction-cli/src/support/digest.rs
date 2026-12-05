@@ -1,11 +1,13 @@
 //! SHA-256 摘要与十六进制判定：备份、部署、回执与运维证据共用的唯一实现。
 
-use std::{fs::File, io::Read, path::Path};
+use std::fs::File;
+use std::io::{Read, SeekFrom};
+use std::path::Path;
 
 use anyhow::Context;
 use auction_application::core::lower_hex;
 use sha2::{Digest, Sha256};
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 use crate::support::files;
 
@@ -52,6 +54,9 @@ pub(crate) async fn sha256_file(path: &Path) -> anyhow::Result<String> {
 /// 同一个描述符，避免目录项在两次打开之间被替换。
 pub(crate) async fn sha256_open_file(file: File) -> anyhow::Result<(String, u64)> {
     let mut file = tokio::fs::File::from_std(file);
+    // 调用方（如 `backup create`）此前可能经 `try_clone()` 把同一个内核打开文件描述读到 EOF；
+    // 必须先将偏移归零再计摘要，否则会读取 0 字节导致大小校验误判。
+    file.seek(SeekFrom::Start(0)).await.context("定位待摘要文件开头失败")?;
     let mut digest = Sha256::new();
     let mut buffer = vec![0_u8; BUFFER_BYTES];
     let mut total = 0_u64;
@@ -102,5 +107,29 @@ mod tests {
         assert!(!is_lower_hex(&"g".repeat(64), 64));
         assert!(!is_lower_hex("", 64));
         assert!(is_lower_hex("", 0));
+    }
+
+    #[tokio::test]
+    async fn sha256_open_file_rewinds_shared_offset_after_eof_read() {
+        use std::io::{Read as _, Seek};
+
+        let dir =
+            std::env::temp_dir().join(format!("auction-digest-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("创建临时目录");
+        let path = dir.join("payload.bin");
+        let payload = b"auction-backup-payload".to_vec();
+        std::fs::write(&path, &payload).expect("写入样本");
+
+        let mut reader = std::fs::File::open(&path).expect("打开样本");
+        let mut sink = Vec::new();
+        reader.read_to_end(&mut sink).expect("先读至 EOF");
+        assert_eq!(reader.stream_position().expect("位置"), payload.len() as u64);
+
+        let cloned = reader.try_clone().expect("复制描述符");
+        let (digest, total) = super::sha256_open_file(cloned).await.expect("摘要读取");
+        assert_eq!(digest, sha256_bytes(&payload));
+        assert_eq!(total, payload.len() as u64);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
