@@ -3,7 +3,10 @@
 import { describe, expect, test } from "bun:test";
 import type { RuntimeSwitchListResponse } from "@auction/contracts/dto/admin/runtime-switches";
 
-import { pauseRefreshMillis, pauseState } from "./runtime-switches-values";
+import { valueAt } from "../../api/api-request-fixture";
+import { prepareExternalAccessPauseOnce } from "../../api/runtime-switches";
+import { adminFixtureBody } from "../../api/t11-contract-fixture.test";
+import { formatTimestamp, pauseRefreshMillis, pauseState } from "./runtime-switches-values";
 
 function snapshot(
   operation: string,
@@ -76,6 +79,29 @@ describe("runtime switch values", () => {
     const until = "2023-11-14T22:13:20.010300Z";
     expect(pauseRefreshMillis(snapshot("set", until, databaseTime))).toBe(11);
     expect(pauseRefreshMillis(snapshot("set", until, until))).toBeNull();
+  });
+
+  test("frozen_pause_expiry_matches_the_server_timestamp_round_trip_vector", () => {
+    // 该整秒时刻由 Rust 契约测试解析再序列化逐字节核对；页面冻结的期限必须写出同一文本，
+    // 回执才能按字符串比对。
+    const text = valueAt(
+      adminFixtureBody("consignment-quarantine-active"),
+      "/data/observations/0/observed_at",
+    );
+    if (typeof text !== "string") {
+      throw new Error("样本缺少整秒时刻");
+    }
+    const frozen = formatTimestamp(BigInt(Date.parse(text)) * 1_000_000n, true);
+    expect(frozen).toBe(text);
+    const commandId = "00000000-0000-4000-8000-000000000002";
+    const prepared = prepareExternalAccessPauseOnce({
+      commandId,
+      expectedRevision: 0,
+      paused: true,
+      expiresAt: frozen,
+      reason: "drill",
+    })(commandId);
+    expect(prepared.ok && prepared.value.attempt.expiresAt).toBe(text);
   });
 
   test("indefinite_or_cleared_pause_never_schedules_expiry_refresh", () => {

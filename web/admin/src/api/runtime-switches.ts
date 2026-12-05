@@ -8,10 +8,12 @@ import {
   RuntimeSwitchListResponseSchema,
 } from "@auction/contracts/dto/admin/runtime-switches";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
+import { decode } from "@auction/contracts/wire";
+import { timestamp } from "@auction/contracts/wire/timestamp";
 import { isResponseOk } from "@auction/web-shared/net/transport";
 import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
-import { isRustWhitespace, rustTrim, rustTrimStart } from "@auction/web-shared/text";
+import { rustTrim } from "@auction/web-shared/text";
 
 import { parseRustUuid, rustUuidIsNil } from "./credentials/decode";
 import {
@@ -119,290 +121,15 @@ export function validExternalAccessPauseReason(value: string): boolean {
   return validSafeText(value, EXTERNAL_ACCESS_PAUSE_MAX_REASON_BYTES);
 }
 
-/** 宽松 RFC 3339 时刻的 UTC 秒与纳秒；与 `auction_time::Timestamp` 的反序列化一致。 */
-interface RustTimestamp {
-  readonly epochSecond: bigint;
-  readonly nanosecond: number;
-}
+/** 服务端 `Timestamp` 序列化的整秒 UTC 文本：四位年份、无小数、`Z` 结尾。 */
+const CANONICAL_EXPIRY_PATTERN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/u;
 
-// `auction_time::Timestamp` 的可表示范围（UTC 秒）。
-const TIMESTAMP_MIN_SECONDS = -377_705_023_201n;
-const TIMESTAMP_MAX_SECONDS = 253_402_207_200n;
-
-interface NumberToken {
-  readonly rest: string;
-  readonly value: number;
-}
-
-/** 把宽松 RFC 3339 期限规范化为 `Timestamp` 序列化使用的 UTC 文本；非法时为 `null`。 */
-function canonicalExternalAccessPauseExpiry(value: string | null): string | null {
-  if (value === null || typeof value !== "string") {
-    return null;
-  }
-  const parsed = parseRelaxedTimestamp(value);
-  return parsed === null ? null : formatTimestamp(parsed);
-}
-
-/** 按 `auction-time` 的宽松 RFC 3339 语法读取时刻；范围与字段校验在最后统一执行。 */
-function parseRelaxedTimestamp(text: string): RustTimestamp | null {
-  let rest = rustTrimStart(text);
-
-  let negativeYear = false;
-  let signedYear = false;
-  if (rest.startsWith("-")) {
-    negativeYear = true;
-    signedYear = true;
-    rest = rest.slice(1);
-  } else if (rest.startsWith("+")) {
-    signedYear = true;
-    rest = rest.slice(1);
-  }
-  const yearToken = readNumber(rest, 1, signedYear ? Number.POSITIVE_INFINITY : 4);
-  if (yearToken === null) {
-    return null;
-  }
-  const year = negativeYear ? -yearToken.value : yearToken.value;
-  if (year < -9_999 || year > 9_999) {
-    return null;
-  }
-
-  rest = rustTrimStart(yearToken.rest);
-  if (!rest.startsWith("-")) {
-    return null;
-  }
-  const monthToken = readNumber(rustTrimStart(rest.slice(1)), 1, 2);
-  if (monthToken === null || monthToken.value < 1 || monthToken.value > 12) {
-    return null;
-  }
-
-  rest = rustTrimStart(monthToken.rest);
-  if (!rest.startsWith("-")) {
-    return null;
-  }
-  const dayToken = readNumber(rustTrimStart(rest.slice(1)), 1, 2);
-  if (
-    dayToken === null ||
-    dayToken.value < 1 ||
-    dayToken.value > daysInMonth(year, monthToken.value)
-  ) {
-    return null;
-  }
-
-  const delimiter = dayToken.rest.charAt(0);
-  if (delimiter !== "T" && delimiter !== "t" && delimiter !== " ") {
-    return null;
-  }
-  rest = dayToken.rest.slice(1);
-
-  const hourToken = readNumber(rustTrimStart(rest), 1, 2);
-  if (hourToken === null || hourToken.value > 23) {
-    return null;
-  }
-  rest = rustTrimStart(hourToken.rest);
-  if (!rest.startsWith(":")) {
-    return null;
-  }
-  const minuteToken = readNumber(rustTrimStart(rest.slice(1)), 1, 2);
-  if (minuteToken === null || minuteToken.value > 59) {
-    return null;
-  }
-  rest = rustTrimStart(minuteToken.rest);
-  if (!rest.startsWith(":")) {
-    return null;
-  }
-  const secondToken = readNumber(rustTrimStart(rest.slice(1)), 1, 2);
-  if (secondToken === null || secondToken.value > 59) {
-    return null;
-  }
-  rest = secondToken.rest;
-
-  let nanosecond = 0;
-  if (rest.startsWith(".")) {
-    const fractionText = rest.slice(1);
-    const fraction = readNumber(fractionText, 1, 9);
-    if (fraction === null) {
-      return null;
-    }
-    const digits = fractionText.length - fraction.rest.length;
-    nanosecond = fraction.value * 10 ** (9 - digits);
-    rest = fraction.rest;
-    while (rest.length > 0 && isAsciiDigit(rest.charAt(0))) {
-      rest = rest.slice(1);
-    }
-  }
-
-  const offset = parseTimezoneOffset(rustTrimStart(rest));
-  if (offset === null || rustTrimStart(offset.rest) !== "") {
-    return null;
-  }
-
-  const localSeconds =
-    daysFromCivil(year, monthToken.value, dayToken.value) * 86_400 +
-    hourToken.value * 3_600 +
-    minuteToken.value * 60 +
-    secondToken.value;
-  const utcSeconds = BigInt(localSeconds - offset.seconds);
-  if (utcSeconds < TIMESTAMP_MIN_SECONDS || utcSeconds > TIMESTAMP_MAX_SECONDS) {
-    return null;
-  }
-  return { epochSecond: utcSeconds, nanosecond };
-}
-
-function parseTimezoneOffset(
-  text: string,
-): { readonly rest: string; readonly seconds: number } | null {
-  if (text.startsWith("Z") || text.startsWith("z")) {
-    return { rest: text.slice(1), seconds: 0 };
-  }
-  if (equalsAsciiIgnoreCase(text.slice(0, 3), "utc")) {
-    return { rest: text.slice(3), seconds: 0 };
-  }
-  const sign = text.charAt(0);
-  const negative = sign === "-" || sign === "\u2212";
-  if (sign !== "+" && !negative) {
-    return null;
-  }
-  const hours = readTwoDigitNumber(text.slice(1));
-  if (hours === null) {
-    return null;
-  }
-  let rest = hours.rest;
-  while (rest.length > 0 && (rest.startsWith(":") || isRustWhitespace(rest.charAt(0)))) {
-    rest = rest.slice(1);
-  }
-  const minutes = readTwoDigitNumber(rest);
-  if (minutes === null || minutes.value > 59) {
-    return null;
-  }
-  const seconds = hours.value * 3_600 + minutes.value * 60;
-  if (seconds >= 86_400) {
-    return null;
-  }
-  return { rest: minutes.rest, seconds: negative ? -seconds : seconds };
-}
-
-function readTwoDigitNumber(text: string): NumberToken | null {
-  if (text.length < 2) {
-    return null;
-  }
-  const first = text.charAt(0);
-  const second = text.charAt(1);
-  if (!isAsciiDigit(first) || !isAsciiDigit(second)) {
-    return null;
-  }
-  return { rest: text.slice(2), value: Number(first) * 10 + Number(second) };
-}
-
-function readNumber(text: string, min: number, max: number): NumberToken | null {
-  if (text.length < min) {
-    return null;
-  }
-  let value = 0;
-  let consumed = 0;
-  const limit = Math.min(text.length, max);
-  while (consumed < limit) {
-    const character = text.charAt(consumed);
-    if (!isAsciiDigit(character)) {
-      if (consumed < min) {
-        return null;
-      }
-      break;
-    }
-    const digit = character.charCodeAt(0) - 48;
-    if (value > (Number.MAX_SAFE_INTEGER - digit) / 10) {
-      return null;
-    }
-    value = value * 10 + digit;
-    consumed += 1;
-  }
-  if (consumed < min) {
-    return null;
-  }
-  return { rest: text.slice(consumed), value };
-}
-
-function isAsciiDigit(character: string): boolean {
-  return character >= "0" && character <= "9";
-}
-
-function equalsAsciiIgnoreCase(text: string, expected: string): boolean {
-  if (text.length !== expected.length) {
-    return false;
-  }
-  for (let index = 0; index < text.length; index += 1) {
-    let actual = text.charCodeAt(index);
-    if (actual >= 65 && actual <= 90) {
-      actual += 32;
-    }
-    if (actual !== expected.charCodeAt(index)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function isLeapYear(year: number): boolean {
-  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-}
-
-function daysInMonth(year: number, month: number): number {
-  if (month === 2) {
-    return isLeapYear(year) ? 29 : 28;
-  }
-  if (month === 4 || month === 6 || month === 9 || month === 11) {
-    return 30;
-  }
-  return 31;
-}
-
-function daysFromCivil(year: number, month: number, day: number): number {
-  const adjustedYear = year - (month <= 2 ? 1 : 0);
-  const era = Math.floor(adjustedYear / 400);
-  const yearOfEra = adjustedYear - era * 400;
-  const adjustedMonth = month + (month > 2 ? -3 : 9);
-  const dayOfYear = Math.floor((153 * adjustedMonth + 2) / 5) + day - 1;
-  const dayOfEra =
-    yearOfEra * 365 + Math.floor(yearOfEra / 4) - Math.floor(yearOfEra / 100) + dayOfYear;
-  return era * 146_097 + dayOfEra - 719_468;
-}
-
-/** 把 UTC 秒与纳秒写成 `Timestamp` 的 `SecondsFormat::AutoSi` + `Z` 形式。 */
-function formatTimestamp(value: RustTimestamp): string | null {
-  const epochSecond = Number(value.epochSecond);
-  if (!Number.isSafeInteger(epochSecond)) {
-    return null;
-  }
-  const date = new Date(epochSecond * 1_000);
-  if (!Number.isFinite(date.getTime())) {
-    return null;
-  }
-  const year = date.getUTCFullYear();
-  if (year < -9_999 || year > 9_999) {
-    return null;
-  }
-  const yearText = year < 0 ? `-${String(-year).padStart(4, "0")}` : String(year).padStart(4, "0");
-  return (
-    `${yearText}-${padTwo(date.getUTCMonth() + 1)}-${padTwo(date.getUTCDate())}` +
-    `T${padTwo(date.getUTCHours())}:${padTwo(date.getUTCMinutes())}:${padTwo(date.getUTCSeconds())}` +
-    `${fractionText(value.nanosecond)}Z`
-  );
-}
-
-function fractionText(nanosecond: number): string {
-  if (nanosecond === 0) {
-    return "";
-  }
-  if (nanosecond % 1_000_000 === 0) {
-    return `.${String(nanosecond / 1_000_000).padStart(3, "0")}`;
-  }
-  if (nanosecond % 1_000 === 0) {
-    return `.${String(nanosecond / 1_000).padStart(6, "0")}`;
-  }
-  return `.${String(nanosecond).padStart(9, "0")}`;
-}
-
-function padTwo(value: number): string {
-  return String(value).padStart(2, "0");
+/**
+ * 期限只接受规范整秒文本且必须是可表示的合法时刻。服务端按微秒入库、回执按同一序列化规则输出，
+ * 这种文本往返后逐字节不变，回执因此可以直接按字符串比对；其他写法冻结时就失败关闭。
+ */
+function canonicalPauseExpiry(value: string): boolean {
+  return CANONICAL_EXPIRY_PATTERN.test(value) && decode(timestamp, value).ok;
 }
 
 /** 已冻结的暂停尝试与首次执行时生成的正文。 */
@@ -418,14 +145,12 @@ export interface PreparedExternalAccessPause {
 export function prepareExternalAccessPauseOnce(
   attempt: ExternalAccessPauseAttempt,
 ): (commandId: string) => Result<PreparedExternalAccessPause, AdminWriteNotSent> {
-  // Rust 的 `Option<Timestamp>` 反序列化会校验并规范化为 UTC 文本；这里在冻结时完成同一转换。
-  const expiresAt = canonicalExternalAccessPauseExpiry(attempt.expiresAt);
-  const validExpiresAt = attempt.expiresAt === null || expiresAt !== null;
+  const validExpiresAt = attempt.expiresAt === null || canonicalPauseExpiry(attempt.expiresAt);
   const frozen = Object.freeze({
     commandId: attempt.commandId,
     expectedRevision: attempt.expectedRevision,
     paused: attempt.paused,
-    expiresAt,
+    expiresAt: attempt.expiresAt,
     reason: attempt.reason,
   });
   const prepare = prepareJsonCommandOnce((commandId) => {
@@ -491,16 +216,12 @@ export async function submitExternalAccessPause(
   const accepted = payload.value.data.accepted;
   const attempt = prepared.attempt;
   const expectedOperation = attempt.paused ? "set" : "clear";
-  const expiryMatches =
-    attempt.expiresAt === null
-      ? accepted.expires_at === null
-      : canonicalExternalAccessPauseExpiry(accepted.expires_at) === attempt.expiresAt;
-  // 账本重放也沿用接受时的修订与期限。错配保留未决命令供原样重试。
+  // 账本重放也沿用接受时的修订与期限。期限冻结时已是规范文本，按字符串比对；错配保留未决命令供原样重试。
   if (
     accepted.name !== "external_access_paused" ||
     accepted.operation !== expectedOperation ||
     accepted.revision !== attempt.expectedRevision + 1 ||
-    !expiryMatches ||
+    accepted.expires_at !== attempt.expiresAt ||
     accepted.value !== (attempt.paused ? true : null) ||
     accepted.reason !== rustTrim(attempt.reason) ||
     accepted.entrypoint !== "admin"

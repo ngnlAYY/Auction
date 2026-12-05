@@ -241,7 +241,7 @@ test("暂停回执逐字段核对冻结意图", async () => {
     name: "external_access_paused",
     operation: "set",
     revision: 8,
-    expires_at: "2026-11-20T01:00:00-05:00",
+    expires_at: "2026-11-20T06:00:00Z",
     value: true,
     reason: "演练",
     entrypoint: "admin",
@@ -264,6 +264,8 @@ test("暂停回执逐字段核对冻结意图", async () => {
     ["operation", "clear"],
     ["revision", 9],
     ["expires_at", "2026-11-20T06:00:01Z"],
+    // 同一时刻的非规范写法也不算回执相符：服务端只输出规范文本。
+    ["expires_at", "2026-11-20T01:00:00-05:00"],
     ["value", false],
     ["reason", "另一原因"],
     ["entrypoint", "cli"],
@@ -282,6 +284,31 @@ test("暂停回执逐字段核对冻结意图", async () => {
   const replay = await submit(intent);
   expect(replay.result).toEqual(first.result);
   expect(replay.requests[1]?.body).toBe(frozen);
+});
+
+test("暂停期限只冻结规范整秒文本，其他写法不发送", () => {
+  const attempt = (expiresAt: string): ExternalAccessPauseAttempt => ({
+    commandId: COMMAND_ID,
+    expectedRevision: 7,
+    paused: true,
+    expiresAt,
+    reason: "演练",
+  });
+  expect(prepareExternalAccessPauseOnce(attempt("2026-11-20T06:00:00Z"))(COMMAND_ID).ok).toBe(true);
+  for (const expiresAt of [
+    "2026-11-20T01:00:00-05:00",
+    "2026-11-20T06:00:00.110Z",
+    "2026-11-20t06:00:00z",
+    "2026-11-20 06:00:00Z",
+    "2026-02-30T06:00:00Z",
+    "2026-11-20T24:00:00Z",
+    "9999-12-31T00:00:00Z",
+  ]) {
+    expect(prepareExternalAccessPauseOnce(attempt(expiresAt))(COMMAND_ID), expiresAt).toEqual({
+      ok: false,
+      error: { kind: "not-sent", code: "invalid_request" },
+    });
+  }
 });
 
 test("恢复外部访问拒绝修订号不符的成功回执", async () => {
