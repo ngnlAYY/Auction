@@ -5,11 +5,6 @@ name: auction-release-build
 on:
   workflow_call:
     inputs:
-      web_stack:
-        description: 页面技术栈；正式发行必须是 solid，候选构建缺省 dioxus
-        required: false
-        type: string
-        default: dioxus
       release_kind:
         description: 调用方声明的构建类别：正式发行 formal，候选 candidate
         required: false
@@ -32,81 +27,46 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     outputs:
-      candidate-artifact: ${{ steps.web-stack.outputs.candidate_artifact }}
+      candidate-artifact: ${{ steps.identity.outputs.candidate_artifact }}
     env:
       # 私有库 runner 的内存有限，限制并发；不放宽 Fat LTO 或 CPU 基线。
       CARGO_BUILD_JOBS: "2"
-      # 技术栈只由调用方输入决定；正式发行由 release.yml 显式传 solid，候选缺省 dioxus。
-      AUCTION_WEB_STACK: ${{ inputs.web_stack }}
+      # 发布工具闭集：Rust 工具链、编译缓存与页面构建（Solid）所需的 bun。
+      MISE_ENABLE_TOOLS: rust,sccache,bun
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # 在任何工具安装与缓存恢复之前解析并校验输入；大小写错误、空串与不支持的组合都在这里失败。
-      - name: Resolve web stack selection
-        id: web-stack
+      # 在任何工具安装与缓存恢复之前校验调用身份；类别与来源不符时在这里失败，不产生副作用。
+      - name: Resolve release identity
+        id: identity
         env:
-          AUCTION_WEB_STACK: ${{ inputs.web_stack }}
           RELEASE_KIND: ${{ inputs.release_kind }}
         run: |
           source ci/release/build-identity.sh || exit 1
-          # 调用来源、类别与栈的断言必须先于工具安装：正式发行当且仅当声明 formal 且是 release.yml 的 tag push，
-          # 且两端都是 Solid；tag 上的手动候选没有正式身份，仍可构建，但带 -candidate 且不可部署。
+          # 调用来源与类别的断言必须先于工具安装：正式发行当且仅当声明 formal 且是 release.yml 的 tag push；
+          # tag 上的手动候选没有正式身份，仍可构建，但带 -candidate 且不可部署。
           assert_release_kind "$RELEASE_KIND" || exit 1
           assert_formal_release_identity || exit 1
-          public_stack=$(web_surface_stack public)
-          admin_stack=$(web_surface_stack admin)
-          stack_id="public-${public_stack}_admin-${admin_stack}"
-          tools='rust,sccache'
-          if web_stack_uses_dioxus; then
-            tools+=",cargo:dioxus-cli,github:wasm-bindgen/wasm-bindgen,github:WebAssembly/binaryen,http:esbuild"
-          fi
-          if web_stack_uses_solid; then
-            tools+=',bun'
-          fi
-          if web_stack_uses_solid; then
-            uses_solid=true
-            suffix=-solid
-          else
-            uses_solid=false
-            suffix=
-          fi
-          candidate_artifact="release-candidate-${GITHUB_SHA}-${GITHUB_RUN_ATTEMPT}${suffix}"
-          printf 'Web 技术栈：public=%s admin=%s；候选包 %s\n' \
-            "$public_stack" "$admin_stack" "$candidate_artifact"
-          {
-            printf 'public_stack=%s\n' "$public_stack"
-            printf 'admin_stack=%s\n' "$admin_stack"
-            printf 'stack_id=%s\n' "$stack_id"
-            printf 'uses_solid=%s\n' "$uses_solid"
-            printf 'candidate_artifact=%s\n' "$candidate_artifact"
-            printf 'MISE_ENABLE_TOOLS=%s\n' "$tools"
-          } >> "$GITHUB_ENV"
-          {
-            printf 'stack_id=%s\n' "$stack_id"
-            printf 'uses_solid=%s\n' "$uses_solid"
-            printf 'candidate_artifact=%s\n' "$candidate_artifact"
-            printf 'mise_tools=%s\n' "$tools"
-          } >> "$GITHUB_OUTPUT"
+          candidate_artifact="release-candidate-${GITHUB_SHA}-${GITHUB_RUN_ATTEMPT}"
+          printf '候选包 %s\n' "$candidate_artifact"
+          printf 'candidate_artifact=%s\n' "$candidate_artifact" >> "$GITHUB_OUTPUT"
       - name: Ensure patched rustup
         run: bash ci/tools/rustup.sh
-      # dx 由 mise 按上游发布包自带的 Cargo.lock 从源码构建，需要本机编译依赖；brotli 用于页面预压缩。
+      # brotli 用于页面预压缩。
       - name: Install native build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends cmake pkg-config libssl-dev build-essential brotli
+          sudo apt-get install --yes --no-install-recommends build-essential brotli
       # mise 按 mise.lock 安装发布工具；Rust 的版本、组件与目标取自 rust-toolchain.toml。
-      # 发布制品的作业不恢复 mise 缓存：下载的工具每次按锁文件校验和验证，dx 每次重新编译。
+      # 发布制品的作业不恢复 mise 缓存：下载的工具每次按锁文件校验和验证。
       - name: Install tools with mise
-        env:
-          MISE_ENABLE_TOOLS: ${{ steps.web-stack.outputs.mise_tools }}
         uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
         with:
           version: 2026.11.8
           cache: false
       # 依赖准备允许联网；构建阶段只校验凭据并调用已安装的本地工具。
       - name: Prepare web dependencies
-        if: steps.web-stack.outputs.uses_solid == 'true'
         run: mise run web-prepare
       # rust-cache v2.9.3；递归清理 target，仅保留编译缓存，不复用发布结论。
       - name: Restore release build cache
@@ -131,9 +91,8 @@ jobs:
               process.env.ACTIONS_RUNTIME_TOKEN || '');
             core.setOutput('v2',
               process.env.ACTIONS_CACHE_SERVICE_V2 || '');
-      # rust-cache 保存时会清掉 target 下的非 Cargo 目录，制品、dx 与 Solid 页面产物必须单独缓存。
-      # 键带实际技术栈与源码身份指纹，两种组合互不命中；命中即 BUILD-INFO 一致、直接跳过
-      # WASM 与 Fat LTO。前缀回退给只改文档/运维正文的提交复用上一次产物与增量目录，
+      # rust-cache 保存时会清掉 target 下的非 Cargo 目录，制品与 Solid 页面产物必须单独缓存。
+      # 键带源码身份指纹；命中即 BUILD-INFO 一致、直接跳过页面构建与 Fat LTO。前缀回退给只改文档/运维正文的提交复用上一次产物与增量目录，
       # 构建输入一致时 release.sh 仍会复用。
       - name: Compute release source fingerprint
         id: source
@@ -147,11 +106,10 @@ jobs:
         with:
           path: |
             target/dist/artifacts
-            target/dx
             target/web
-          key: release-artifacts-${{ steps.web-stack.outputs.stack_id }}-${{ steps.source.outputs.fingerprint }}
+          key: release-artifacts-solid-${{ steps.source.outputs.fingerprint }}
           restore-keys: |
-            release-artifacts-${{ steps.web-stack.outputs.stack_id }}-
+            release-artifacts-solid-
           fail-on-cache-miss: false
       # 复用唯一发布入口：API-only 对照、双端 Web、四程序、隔离和归档门禁。
       # sccache 只用本步骤注入的 V2 缓存上下文；缺失时使用本地缓存。
@@ -181,7 +139,7 @@ jobs:
       - name: Upload release candidate
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ steps.web-stack.outputs.candidate_artifact }}
+          name: ${{ steps.identity.outputs.candidate_artifact }}
           path: |
             target/dist/package/*.tar.gz
             target/dist/package/SHA256SUMS

@@ -24,26 +24,20 @@ mise run verify      # 运行某个入口
 
 - mise 的最低版本见 `mise.toml` 的 `min_version`。
 - `mise run <任务>` 总在这些工具的环境里执行，不要求 shell 先激活 mise。直接调用 `cargo`、`rg` 等命令时，先激活 mise（`mise activate`）或写成 `mise exec -- <命令>`。
-- 首次 `mise install` 会从源码编译三个 Cargo 工具（其中 `dx` 最慢），需要 C 编译器、CMake、`pkg-config` 与 OpenSSL 开发文件。
+- 首次 `mise install` 会从源码编译两个 Cargo 工具（`cargo-audit` 与 `cargo-machete`），需要 C 编译器、CMake、`pkg-config` 与 OpenSSL 开发文件。
 - 只支持 Linux x86_64，锁文件只记录这一个平台。
 - PostgreSQL 18、Perl、brotli、bash 与 git 由系统包提供，不经 mise。
-- `mise run test-wasm` 使用本机已安装的 Firefox。用例范围见[开发文档的测试入口](../../docs/development.md#测试)。
 
 ## 工具清单
 
 | 工具 | 来源 | 用途 |
 | --- | --- | --- |
-| Rust | rustup，按 `rust-toolchain.toml` | 编译、Clippy、rustfmt 与 wasm32 目标 |
+| Rust | rustup，按 `rust-toolchain.toml` | 编译、Clippy 与 rustfmt |
 | `rg`（ripgrep） | GitHub 发布包 | 策略门禁的文本检索 |
 | `sccache` | GitHub 发布包 | 发布构建的编译缓存 |
 | `cargo-audit` | crates.io 源码，按发布包自带的 `Cargo.lock` 构建 | `dependency-audit`（联网读取 RustSec） |
 | `cargo-machete` | 同上 | `dependency-unused` |
-| `dx`（dioxus-cli） | 同上；关闭默认 feature，启用 `disable-telemetry` 与 `no-downloads` | 页面构建 |
-| `wasm-bindgen`、`wasm-bindgen-test-runner` | 同一个 GitHub 发布包 | 分别供 `dx` 和 `mise run test-wasm` 使用。发布包版本必须与工作区 `Cargo.toml` 的 `wasm-bindgen` 依赖同步升级 |
-| `geckodriver` | GitHub 发布包 | `mise run test-wasm` 用它驱动本机 Firefox |
-| `wasm-opt`（binaryen） | GitHub 发布包 | `dx` 的配套工具 |
-| `esbuild` | npm 上的 `@esbuild/linux-x64` 原生二进制包 | `dx` 的配套工具，运行时不需要 Node |
-| `bun` | GitHub 发布包 | `web/` 下 TypeScript 实现的依赖安装、类型检查、Biome、测试与构建（依赖版本由 `web/bun.lock` 固定）；`mise run web-prepare` 安装依赖，`mise run verify` 的 `web` 项运行类型检查、Biome 与包边界，`mise run web-test` 运行行为测试；包边界由 `web/tooling/check-boundaries.ts` 使用 `web/` 的 TypeScript 编译器检查；`bun audit` 供 `web-dependency-audit` 审计 JS 依赖。Rust 版页面不经过 bun；Solid 发布构建直接调用本地 `web/node_modules/.bin/vite`，不自动安装依赖 |
+| `bun` | GitHub 发布包 | `web/` 下 TypeScript 实现的依赖安装、类型检查、Biome、测试与构建（依赖版本由 `web/bun.lock` 固定）；`mise run web-prepare` 安装依赖，`mise run verify` 的 `web` 项运行类型检查、Biome 与包边界，`mise run web-test` 运行行为测试；包边界由 `web/tooling/check-boundaries.ts` 使用 `web/` 的 TypeScript 编译器检查；`bun audit` 供 `web-dependency-audit` 审计 JS 依赖。发布构建直接调用本地 `web/node_modules/.bin/vite`，不自动安装依赖 |
 
 升级工具：改 `mise.toml` 里的版本，运行 `mise install` 与 `mise lock`，把两个文件一并提交。`mise.lock` 也记录 Rust 的版本、组件与目标，所以改 `rust-toolchain.toml` 后同样要重新 `mise lock`；CI 以 `--locked` 安装，锁文件与请求不一致时直接失败。升级 mise 自身时，同步 `mise.toml` 的 `min_version` 与工作流里 `jdx/mise-action` 的 `version`。
 
@@ -51,12 +45,12 @@ mise run verify      # 运行某个入口
 
 发布入口（`ci/release/release.sh`、`ci/release/web-bundle.sh`）经[ci/release/build-identity.sh](../release/build-identity.sh)选择工具：
 
-- 用 `mise which` 解析原生 Rust 编译工具 `sccache`。有 Dioxus 页面就解析 `dx`、`wasm-bindgen`、`wasm-opt`、`esbuild`，有 Solid 页面就解析 `bun`。每个路径都必须位于 `mise where` 返回的对应安装目录下。固定版本缺失时直接失败。
-- 把这些路径放到 `PATH` 前部并设置 `NO_DOWNLOADS=1`，`dx` 不会在构建时自行下载工具；同时把 `DX_HOME` 指到 `target/dx-home`，`dx` 因此不会改用它在用户目录里缓存过的旧工具，也不读取用户级 `dx` 设置。
+- 用 `mise which` 解析原生 Rust 编译工具 `sccache` 与页面构建工具 `bun`。每个路径都必须位于 `mise where` 返回的对应安装目录下。固定版本缺失时直接失败。
+- 把这些路径放到 `PATH` 前部并设置 `NO_DOWNLOADS=1`，构建过程不会自行下载工具。
 - 这些二进制的 SHA-256 构成工具身份，参与构建环境指纹；`mise.lock` 参与构建输入指纹。同版本工具重装后字节变化也会让已有制品失效。
 - `sccache` 只在环境变量显式设置 `RUSTC_WRAPPER=sccache` 时启用，并换成 mise 安装的版本；Cargo 配置文件里的包装器一律清空。
-- 任一 surface 使用 Solid 时，工具闭集加入 mise 提供的 `bun`（版本与二进制摘要），发布路径直接调用 `web/node_modules/.bin/vite`，不执行 `bun x` 或临时下载。依赖只能经 `mise run web-prepare` 安装；该任务把 `web/bun.lock` 的 SHA-256、bun 版本与已安装依赖树摘要（`tree_sha256`）写入 `web/node_modules/.auction-prepared`，`web-bundle.sh` 的 Solid 构建阶段核对该凭据并复核 `web/node_modules` 安装树，不联网。
-- `build-release`、`build-single`、`release-check`、`package`、`verify-artifacts`、`verify-single` 与 `run-public`/`run-admin` 都经同一份逐 surface 技术栈选择：构建与门禁任务用 `web_cargo_features` 得出 cargo feature，运行任务经 `release.sh run-web public|admin` 先得到 feature；Solid surface 还从 `WEB-BUILD-INFO` 读取 `build_id` 并以 `AUCTION_BUILD_ID` 传给编译。只有 `GITHUB_ACTIONS=true`、`GITHUB_EVENT_NAME=push`、`GITHUB_REF_TYPE=tag` 同时成立时才按正式发行守卫；任一端不为 Solid 时拒绝。
+- 工具闭集含 mise 提供的 `bun`（版本与二进制摘要），发布路径直接调用 `web/node_modules/.bin/vite`，不执行 `bun x` 或临时下载。依赖只能经 `mise run web-prepare` 安装；该任务把 `web/bun.lock` 的 SHA-256、bun 版本与已安装依赖树摘要（`tree_sha256`）写入 `web/node_modules/.auction-prepared`，`web-bundle.sh` 的构建阶段核对该凭据并复核 `web/node_modules` 安装树，不联网。
+- `build-release`、`build-single`、`release-check`、`package`、`verify-artifacts`、`verify-single` 与 `run-public`/`run-admin` 都使用固定的 `web-embed` feature；页面从 `WEB-BUILD-INFO` 读取 `build_id` 并以 `AUCTION_BUILD_ID` 传给编译。只有 `GITHUB_ACTIONS=true`、`GITHUB_EVENT_NAME=push`、`GITHUB_REF_TYPE=tag` 同时成立时才按正式发行守卫（须由 `release.yml` 调用且 tag 等于工作区版本）。环境里 `AUCTION_WEB_STACK` 被设置且不是 `solid` 时，身份脚本在加载时拒绝（Dioxus 版页面已移除）。
 
 ## 依赖审计的范围
 

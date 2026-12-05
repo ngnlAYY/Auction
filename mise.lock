@@ -37,60 +37,6 @@ version = "0.10.1"
 backend = "cargo:cargo-machete"
 specifiers = ["0.10.1"]
 
-[[tools."cargo:dioxus-cli"]]
-version = "0.7.11"
-backend = "cargo:dioxus-cli"
-specifiers = ["0.7.11"]
-
-[tools."cargo:dioxus-cli".options]
-bin = "dx"
-default-features = "false"
-features = "disable-telemetry no-downloads"
-
-[[tools."github:WebAssembly/binaryen"]]
-version = "133"
-backend = "github:WebAssembly/binaryen"
-specifiers = ["133"]
-
-[tools."github:WebAssembly/binaryen".options]
-version_prefix = "version_"
-
-[tools."github:WebAssembly/binaryen"."platforms.linux-x64"]
-checksum = "sha256:2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489"
-checksum_source = "mise-versions"
-url = "https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz"
-url_api = "https://api.github.com/repos/WebAssembly/binaryen/releases/assets/580050094"
-
-[[tools."github:mozilla/geckodriver"]]
-version = "0.37.1"
-backend = "github:mozilla/geckodriver"
-specifiers = ["0.37.1"]
-
-[tools."github:mozilla/geckodriver"."platforms.linux-x64"]
-checksum = "sha256:e815130ea95983e162ae91843b48d3a3ce991735635fce83a647afde21e09f7e"
-url = "https://github.com/mozilla/geckodriver/releases/download/v0.37.1/geckodriver-v0.37.1-linux64.tar.gz"
-url_api = "https://api.github.com/repos/mozilla/geckodriver/releases/assets/483347579"
-
-[[tools."github:wasm-bindgen/wasm-bindgen"]]
-version = "0.2.130"
-backend = "github:wasm-bindgen/wasm-bindgen"
-specifiers = ["0.2.130"]
-
-[tools."github:wasm-bindgen/wasm-bindgen"."platforms.linux-x64"]
-checksum = "sha256:9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f"
-url = "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/wasm-bindgen/wasm-bindgen/releases/assets/691140647"
-provenance = "github-attestations"
-
-[[tools."http:esbuild"]]
-version = "0.27.3"
-backend = "http:esbuild"
-specifiers = ["0.27.3"]
-
-[tools."http:esbuild"."platforms.linux-x64"]
-checksum = "sha256:066e20cdb882994160e18524a552b97e03648eb9aa0c7cdf5680a6493be65ab2"
-url = "https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.27.3.tgz"
-
 [[tools.ripgrep]]
 version = "16.0.0"
 backend = "aqua:BurntSushi/ripgrep"
@@ -110,7 +56,6 @@ specifiers = ["1.100.1"]
 [tools.rust.options]
 components = "clippy,rustfmt"
 profile = "minimal"
-targets = "wasm32-unknown-unknown"
 
 [[tools.sccache]]
 version = "0.20.1"

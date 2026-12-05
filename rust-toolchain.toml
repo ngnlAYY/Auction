@@ -5,5 +5,3 @@ channel = "1.100.1"
 components = ["clippy", "rustfmt"]
 # 可选：最小安装，额外组件由上项声明。
 profile = "minimal"
-# 必填：两个浏览器包的编译目标。
-targets = ["wasm32-unknown-unknown"]

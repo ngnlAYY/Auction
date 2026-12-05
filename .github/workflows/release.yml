@@ -79,8 +79,8 @@ jobs:
     env:
       # 仅静态检查与测试，不生成调试信息。
       CARGO_PROFILE_DEV_DEBUG: "0"
-      # 门禁自测经发布入口读取源码指纹，需要 Dioxus 发布工具。
-      MISE_ENABLE_TOOLS: rust,ripgrep,bun,sccache,cargo:dioxus-cli,github:wasm-bindgen/wasm-bindgen,github:mozilla/geckodriver,github:WebAssembly/binaryen,http:esbuild
+      # 门禁自测经发布入口读取源码指纹，需要 sccache 与 bun。
+      MISE_ENABLE_TOOLS: rust,ripgrep,bun,sccache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -92,7 +92,7 @@ jobs:
       - name: Install gate self-test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends perl brotli cmake pkg-config libssl-dev build-essential
+          sudo apt-get install --yes --no-install-recommends perl brotli build-essential
       # mise 按 mise.lock 安装 MISE_ENABLE_TOOLS 列出的工具；Rust 的版本、组件与目标取自 rust-toolchain.toml。
       # 发布流程不恢复 mise 缓存：工具每次按锁文件重新下载并校验。
       - name: Install tools with mise
@@ -113,7 +113,7 @@ jobs:
           cache-bin: "false"
       # 发布 tag 自带完整门禁，不依赖分支保护的历史运行记录。
       - name: Run repository, static and lint gates
-        run: bash ci/checks/check.sh all fmt check dependency-versions lint wasm rustdoc web
+        run: bash ci/checks/check.sh all fmt check dependency-versions lint rustdoc web
       # 与 ci.yml 的 test、test-db 作业保持同一组测试入口与 PostgreSQL 18 准备方式。
       - name: Run pure and double tests
         run: mise run test
@@ -125,15 +125,12 @@ jobs:
         run: mise run test-db
       - name: Verify migration compatibility declarations
         run: mise run test-db-compat
-      - name: Run browser transport tests
-        run: mise run test-wasm
 
   build:
     needs: [guard, verify]
-    # 正式发行显式传 solid：Public 与 Admin 都是 Solid 页面；release-build.yml 与 release.sh 会再次断言。
+    # 正式发行显式声明 formal；release-build.yml 与 release.sh 会再次断言来源、类别与 tag。
     uses: ./.github/workflows/release-build.yml
     with:
-      web_stack: solid
       release_kind: formal
 
   publish:

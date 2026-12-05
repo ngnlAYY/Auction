@@ -18,16 +18,6 @@ sccache = "0.20.1"
 # 依赖审计（读取 RustSec 公告）与未使用依赖检查。
 "cargo:cargo-audit" = "0.23.0"
 "cargo:cargo-machete" = "0.10.1"
-# 页面构建：Dioxus CLI 关闭遥测与自行下载，配套工具由下面三项按固定版本提供。
-"cargo:dioxus-cli" = { version = "0.7.11", default-features = false, features = ["disable-telemetry", "no-downloads"], bin = "dx" }
-# wasm-bindgen 必须与工作区 Cargo.toml 的同名依赖同步升级。
-"github:wasm-bindgen/wasm-bindgen" = "0.2.130"
-# 浏览器内的 wasm 测试（mise run test-wasm）经 WebDriver 驱动本机的 Firefox；浏览器本身不由 mise 管理。
-"github:mozilla/geckodriver" = "0.37.1"
-# binaryen 的发布 tag 形如 version_129，提供 wasm-opt。
-"github:WebAssembly/binaryen" = { version = "133", version_prefix = "version_" }
-# esbuild 直接取 npm 上的原生二进制包，运行时不需要 Node。
-"http:esbuild" = { version = "0.27.3", url = "https://registry.npmjs.org/@esbuild/{{ os() }}-{{ arch() }}/-/{{ os() }}-{{ arch() }}-{{ version }}.tgz", bin_path = "package/bin", version_list_url = "https://api.github.com/repos/evanw/esbuild/tags" }
 
 # ---- 验证 ----
 
@@ -114,7 +104,7 @@ run = "cd web && bun run test"
 # ---- 构建与发布 ----
 
 [tasks.web-build]
-description = "按 AUCTION_WEB_STACK 构建双端页面并生成固定 payload；输入未变时复用已有产物"
+description = "构建双端 Solid 页面并生成固定 payload；输入未变时复用已有产物"
 run = [
   "bash ci/release/web-bundle.sh public",
   "bash ci/release/web-bundle.sh admin",
@@ -125,11 +115,11 @@ description = "不包含浏览器资源的 API-only 对照制品"
 run = "bash ci/release/release.sh build-api"
 
 [tasks.build-release]
-description = "按实际技术栈构建双端页面与完整制品；源码身份未变时复用已有制品"
+description = "构建双端页面与完整制品；源码身份未变时复用已有制品"
 run = "bash ci/release/release.sh build-embedded"
 
 [tasks.build-single]
-description = "可选合并服务；按两端实际技术栈先保留分体制品与资源隔离证明，再构建并核对 auction-server 与独立 auction-cli"
+description = "可选合并服务；先保留分体制品与资源隔离证明，再构建并核对 auction-server 与独立 auction-cli"
 # 两项前置构建共用 target，必须依次执行；depends 会并行启动它们。
 run = [
   { task = "build-api" },
@@ -139,23 +129,23 @@ run = [
 ]
 
 [tasks.verify-artifacts]
-description = "核对 API-only/嵌入式制品、依赖边界与资源隔离；按两端实际技术栈"
+description = "核对 API-only/嵌入式制品与资源隔离"
 run = "bash ci/release/release.sh verify-artifacts"
 
 [tasks.verify-single]
-description = "核对已构建的合并制品、双 surface 标记与依赖边界；按两端实际技术栈"
+description = "核对已构建的合并制品、双 surface 标记与依赖边界"
 run = "bash ci/release/release.sh verify-single"
 
 [tasks.web-size]
-description = "按实际技术栈只核对两端 Web payload 体积预算，不构建、不读取原生制品"
+description = "只核对两端 Web payload 体积预算，不构建、不读取原生制品"
 run = "bash ci/release/release.sh verify-web-size"
 
 [tasks.release-check]
-description = "完整构建、制品门禁与候选装配；正式发行（发布 tag）两端都使用 Solid 页面。额外参数原样转发"
+description = "完整构建、制品门禁与候选装配；正式发行只在 release.yml 的发布 tag 上成立。额外参数原样转发"
 run = "bash ci/release/release.sh release-check"
 
 [tasks.package]
-description = "只装配已构建制品；正式发行要求两端 Solid 页面与干净工作树。额外参数原样转发"
+description = "只装配已构建制品；正式发行要求干净工作树。额外参数原样转发"
 run = "bash ci/release/release.sh package"
 
 [tasks.verify-package]
@@ -165,11 +155,11 @@ run = "bash ci/release/verify-deployment-package.sh"
 # ---- 本地运行 ----
 
 [tasks.run-public]
-description = "本地启动 Public，内嵌页面走 PostgreSQL；页面按 AUCTION_WEB_STACK 选择 Dioxus 或 Solid，Solid 使用当前页面构建号"
+description = "本地启动 Public，内嵌页面走 PostgreSQL，使用当前页面构建号（先运行 mise run web-build）"
 run = "bash ci/release/release.sh run-web public"
 
 [tasks.run-admin]
-description = "本地启动 Admin，内嵌页面走 PostgreSQL；按 AUCTION_WEB_STACK 选择 Dioxus 或 Solid，Solid 使用当前页面构建号"
+description = "本地启动 Admin，内嵌页面走 PostgreSQL，使用当前页面构建号（先运行 mise run web-build）"
 run = "bash ci/release/release.sh run-web admin"
 
 [tasks.run-worker]
