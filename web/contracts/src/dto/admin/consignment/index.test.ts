@@ -4,24 +4,22 @@ import { expect, expectTypeOf, test } from "bun:test";
 
 import * as v from "valibot";
 
-import { decode, struct } from "../../../wire";
+import { decode } from "../../../wire";
 import { CommandReceiptSchema } from "../../public/consignment";
 import { readFixture, readResponse } from "../../public/consignment/consignment-fixture";
 import { type AdminDelistListing, AdminDelistListingSchema, ListingAuctionConflictSchema } from ".";
 
-const DETAIL = "admin/consignment-listing-detail.json";
 const DELIST = "admin/consignment-delist-request.json";
 
 // 明显的模拟链接，仅用于验证下架请求拒绝运营说明中的装备路径。
 const EQUIPMENT_LINK = "https://example.invalid/EQUIP/42/0000000000";
 
-test("拍卖碰撞记录拒绝多余字段与缺失的检测时间", async () => {
-  const { data: detail } = await readResponse(
-    DETAIL,
-    struct({ conflicts: v.array(ListingAuctionConflictSchema) }),
-  );
-  const [conflict] = detail.conflicts;
-  if (!conflict) throw new Error("运营详情样本须有关联拍卖");
+test("拍卖碰撞记录拒绝多余字段与缺失的检测时间", () => {
+  const conflict = {
+    lot_id: "00000000-0000-4000-8000-00000000012e",
+    detected_at: "2026-11-20T18:11:01Z",
+  };
+  expect(decode(ListingAuctionConflictSchema, conflict)).toEqual({ ok: true, value: conflict });
   expect(
     decode(ListingAuctionConflictSchema, { ...conflict, equipment_url: "fixture-only" }).ok,
   ).toBe(false);

@@ -1,4 +1,4 @@
-// 寄售状态、原因与卖家动作的线协议闭集。
+// 寄售状态与原因的线协议闭集。
 
 import * as v from "valibot";
 
@@ -11,23 +11,17 @@ export {
   ListingWorldSchema,
 } from "./listing-options";
 
-/** 公开目录只承载已经核验的挂单。 */
-export const PublicListingStateSchema = v.picklist(["displayed", "awaiting_deposit"]);
-
 /** 可由卖家继续管理的已知状态集合。 */
-export const ActiveListingStateSchema = v.picklist([
-  "resolving",
-  ...PublicListingStateSchema.options,
-]);
+export const ActiveListingStateSchema = v.picklist(["resolving", "displayed", "awaiting_deposit"]);
 
-/** 本人与运营读取的完整状态。 */
+/** v1 完整挂单状态：命令回执、免登录登记进度与到期来源态共用。 */
 export const ListingStateSchema = v.picklist([
   ...ActiveListingStateSchema.options,
   "rejected",
   "expired",
   "closed",
 ]);
-/** 本人与运营读取的持久态或有效态。 */
+/** v1 挂单状态。 */
 export type ListingState = v.InferOutput<typeof ListingStateSchema>;
 
 /** 读侧可在落库前观察到的强制关闭原因。 */
@@ -101,9 +95,6 @@ export const LookupReasonSchema = v.picklist([
 ]);
 /** 读取进度与耗尽结果的暂时失败分类。 */
 export type LookupReason = v.InferOutput<typeof LookupReasonSchema>;
-
-/** 服务器允许本人执行的挂单动作。 */
-export const ListingActionSchema = v.picklist(["reprice", "withdraw"]);
 
 /** 终态原因只能指向其固定的终态；与 `ListingReason::terminal_state` 同一张表。 */
 export function listingReasonTerminalState(reason: ListingReason): ListingState {

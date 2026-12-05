@@ -1,12 +1,10 @@
 // Public 寄售契约入口，供目录、本人读写与未决命令查询使用。
 
-export {
-  type EquipmentLevel,
-  type EquipmentStat,
-  type EquipmentStatGroup,
-  type EquipmentView,
-  type ListingSummary,
-  ListingSummarySchema,
+export type {
+  EquipmentLevel,
+  EquipmentStat,
+  EquipmentStatGroup,
+  EquipmentView,
 } from "./catalog";
 export {
   type CommandReceipt,

@@ -20,7 +20,7 @@ const NON_TOKEN_CHARACTER = /[^0-9a-zA-Z_-]/;
 /** 本项目自身 `C1-`/`R1-`/`S1-` + 43 字节的 46 字节凭据形态，前缀可能与主体连成一段。 */
 const TOKEN_PREFIXES: readonly string[] = ["C1-", "R1-", "S1-"];
 
-/** 运营下架说明的凭据筛查；v1 与 v2 Admin 记录共用，规则与 `ListingDelistReason::new` 逐项相同。 */
+/** 运营下架说明的凭据筛查；下架请求、v2 Admin 记录与损失案件共用，规则与 `ListingDelistReason::new` 逐项相同。 */
 export const DELIST_REASON = v.pipe(
   consignmentTextSchema(256),
   v.check((reason) => !EQUIPMENT_LINK.test(reason)),

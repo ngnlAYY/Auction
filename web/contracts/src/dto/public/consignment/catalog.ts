@@ -1,19 +1,10 @@
-// 寄售列表分页、公开目录与可安全显示的装备快照。
+// 寄售列表分页与可安全显示的装备快照。
 
 import * as v from "valibot";
 
 import { float, requiredNullable, strictStruct, unsignedInteger } from "../../../wire";
 import { MAX_PUBLIC_PAGE_SIZE } from "../pagination";
-import { ListingModeSchema, ListingWorldSchema } from "./listing-options";
-import {
-  ConsignmentTimestampSchema,
-  ConsignmentUuidSchema,
-  consignmentTextSchema,
-  ExternalEquipmentIdSchema,
-  ListingPriceSchema,
-  ListingVersionSchema,
-} from "./scalar";
-import { listingStateMatchesMode, PublicListingStateSchema } from "./states";
+import { ConsignmentTimestampSchema, consignmentTextSchema } from "./scalar";
 
 // 兼容既有目录导入；首屏能力入口直接使用状态模块。
 export { type ConsignmentStatus, ConsignmentStatusSchema } from "./status";
@@ -53,8 +44,6 @@ export type EquipmentLevel = v.InferOutput<typeof EquipmentLevelSchema>;
 
 const EQUIPMENT_NAME = consignmentTextSchema(512);
 const CATEGORY_OR_STAT_NAME = consignmentTextSchema(128);
-/** 卖家显示名与领域 `ListingSellerName` 同一单行口径（字节上限 128）。 */
-const SELLER_NAME = consignmentTextSchema(128);
 const STAT_NUMBER = v.pipe(float, v.minValue(-1e9), v.maxValue(1e9));
 /** 与 Rust `EquipmentView::validate`、线上 `ListingEquipmentDetails::new` 一致的展示预算。 */
 const MAX_STAT_GROUPS = 128;
@@ -99,30 +88,3 @@ export const EquipmentViewSchema = v.pipe(
 );
 /** 供浏览器展示的装备白名单。 */
 export type EquipmentView = v.InferOutput<typeof EquipmentViewSchema>;
-
-/** 公开条目白名单。装备编号是字符串，卖家用游戏显示名标识。 */
-export const ListingSummarySchema = v.pipe(
-  strictStruct({
-    listing_id: ConsignmentUuidSchema,
-    version: ListingVersionSchema,
-    mode: ListingModeSchema,
-    state: PublicListingStateSchema,
-    world_id: ListingWorldSchema,
-    external_equipment_id: ExternalEquipmentIdSchema,
-    name: EQUIPMENT_NAME,
-    category: CATEGORY_OR_STAT_NAME,
-    level: EquipmentLevelSchema,
-    price: ListingPriceSchema,
-    seller_name: SELLER_NAME,
-    seller_verified: v.boolean(),
-    updated_at: ConsignmentTimestampSchema,
-    expires_at: ConsignmentTimestampSchema,
-    purchasable: v.literal(false),
-  }),
-  v.check(
-    (summary) =>
-      listingStateMatchesMode(summary.state, summary.mode) && summary.level.kind !== "soulbound",
-  ),
-);
-/** 公开目录及详情共用的摘要。 */
-export type ListingSummary = v.InferOutput<typeof ListingSummarySchema>;

@@ -11,6 +11,7 @@ import {
   ListingDetailV2Schema,
   ListingReasonV2Schema,
   ListingStateV2Schema,
+  type ListingSummaryV2,
   ListingSummaryV2Schema,
   ListingViewV2Schema,
   OwnedListingPageV2Schema,
@@ -101,6 +102,51 @@ test("公开购买能力保持布尔，并只在 available 上允许 purchase", 
       generation: null,
     }).ok,
   ).toBe(false);
+});
+
+test("公开摘要拒绝未知模式和状态、缺失字段及不合规标量", async () => {
+  const { data: detail } = await readResponse(PUBLIC, ListingDetailV2Schema);
+  const summary = record(structuredClone(detail.summary));
+  const { seller_name: _sellerName, ...missingSeller } = summary;
+  expect(decode(ListingSummaryV2Schema, missingSeller).ok).toBe(false);
+  expect(decode(ListingSummaryV2Schema, Object.values(summary)).ok).toBe(false);
+  for (const patch of [
+    { version: Number.MAX_SAFE_INTEGER },
+    { external_equipment_id: "42".repeat(16) },
+    { updated_at: "2024-02-29t18:10:00z" },
+    { updated_at: "2026-11-20T18:10:00.123456789+00:00" },
+  ]) {
+    expect(decode(ListingSummaryV2Schema, { ...summary, ...patch }).ok, JSON.stringify(patch)).toBe(
+      true,
+    );
+  }
+  for (const patch of [
+    { mode: "future_mode" },
+    { mode: null },
+    // available 只属于寄售件。
+    { mode: "direct" },
+    { state: "resolving" },
+    { world_id: "future_world" },
+    { price: "101" },
+    { price: 101.5 },
+    { price: 1_000_000_001 },
+    { version: Number.MAX_SAFE_INTEGER + 1 },
+    { external_equipment_id: "0" },
+    { external_equipment_id: "042" },
+    { external_equipment_id: "1".repeat(33) },
+    { external_equipment_id: "42\n" },
+    { external_equipment_id: 42 },
+    { listing_id: "00000000-0000-4000-8000-00000000000A" },
+    { updated_at: "2026-11-20T10:10:00-08:00" },
+    { updated_at: "2026-11-20 18:10:00Z" },
+    { updated_at: "2026-02-30T18:10:00Z" },
+    { updated_at: "2026-11-20T18:10:00Z\n" },
+    { purchasable: true },
+  ]) {
+    expect(decode(ListingSummaryV2Schema, { ...summary, ...patch }).ok, JSON.stringify(patch)).toBe(
+      false,
+    );
+  }
 });
 
 test("公开详情要求摘要与安全快照一致", async () => {
@@ -387,6 +433,26 @@ test("挂单相关枚举与共享夹具逐字一致", async () => {
 });
 
 test("公开快照字段白名单与安全 DTO 一致", () => {
+  expectTypeOf<keyof ListingSummaryV2>().toEqualTypeOf<
+    | "listing_id"
+    | "version"
+    | "mode"
+    | "state"
+    | "world_id"
+    | "external_equipment_id"
+    | "name"
+    | "category"
+    | "level"
+    | "price"
+    | "seller_name"
+    | "seller_verified"
+    | "updated_at"
+    | "expires_at"
+    | "generation"
+    | "effective_reason"
+    | "allowed_actions"
+    | "purchasable"
+  >();
   expect(Object.keys(record(EQUIPMENT)).sort()).toEqual(
     [
       "alt_name",
