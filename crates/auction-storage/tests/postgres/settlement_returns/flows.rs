@@ -33,6 +33,7 @@ use uuid::Uuid;
 use super::{evidence, insert_inbound, insert_sent_fulfillment};
 use crate::recovery_returns::{CodSale, insert_sale, settlement_minute};
 use crate::support;
+use crate::support::fixtures::assert_rejected;
 
 pub(super) const PAYOUT: i64 = 90;
 pub(super) const FUNDING_UID: &str = "7311";
@@ -913,9 +914,10 @@ async fn postgres_return_recheck_verified_assets_drive_take_and_detail() {
         "UPDATE public.settlement_return_verifications SET evidence = evidence WHERE return_mail_id = $1",
         "DELETE FROM public.settlement_return_verifications WHERE return_mail_id = $1",
     ] {
-        assert!(
-            sqlx::query(statement).bind(case).execute(pool).await.is_err(),
-            "核验事实只追加：{statement}"
+        assert_rejected(
+            sqlx::query(statement).bind(case).execute(pool).await,
+            "42501",
+            "settlement_return_verifications",
         );
     }
     let detail = store.settlement_return_detail(case).await.expect("改绑后详情");
@@ -981,14 +983,16 @@ async fn postgres_return_facts_are_append_only_and_runtime_accessible() {
             _ => returned.case,
         };
         let update = format!("UPDATE public.{table} SET {column} = {column} WHERE {column} = $1");
-        assert!(
-            sqlx::query(sqlx::AssertSqlSafe(update)).bind(id).execute(pool).await.is_err(),
-            "{table} UPDATE"
+        assert_rejected(
+            sqlx::query(sqlx::AssertSqlSafe(update)).bind(id).execute(pool).await,
+            "42501",
+            table,
         );
         let delete = format!("DELETE FROM public.{table} WHERE {column} = $1");
-        assert!(
-            sqlx::query(sqlx::AssertSqlSafe(delete)).bind(id).execute(pool).await.is_err(),
-            "{table} DELETE"
+        assert_rejected(
+            sqlx::query(sqlx::AssertSqlSafe(delete)).bind(id).execute(pool).await,
+            "42501",
+            table,
         );
     }
     // 开案、领回请求、Take 激活、领回证明各一条事件，版本连续。

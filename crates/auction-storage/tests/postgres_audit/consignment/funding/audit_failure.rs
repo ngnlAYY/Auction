@@ -10,7 +10,7 @@ use auction_application::consignment::{
 use auction_application::core::RequestHash;
 use auction_application::delivery::DeliverySendCredentialBinding;
 use auction_application::settlement::{
-    FundingCommitOutcome, FundingReconciliationReader, INTERNAL_EVIDENCE_PROTOCOL,
+    FundingCommitOutcome, FundingError, FundingReconciliationReader, INTERNAL_EVIDENCE_PROTOCOL,
     InternalEvidencePurpose, MailAccountEvidenceBinding, MailRuntimeBinding,
     SettlementInternalEvidenceSnapshot, VerifiedMainCashObservation,
 };
@@ -158,8 +158,8 @@ async fn postgres_audit_funding_reconcile_normal_and_freeze_roll_back_on_audit_f
     reject_audits(pool).await;
     let failed = reconcile_with(&store, pool, UID, preview.account_version, preview.digest).await;
     assert!(
-        !matches!(failed, Ok(FundingCommitOutcome::Committed(_))),
-        "审计失败时对账不得提交：{failed:?}"
+        matches!(failed, Ok(FundingCommitOutcome::RolledBack(FundingError::Storage))),
+        "审计失败时对账必须按存储故障回滚：{failed:?}"
     );
     assert_eq!(facts(pool).await, before, "审计失败必须整笔回滚对账");
     assert_eq!(audit_rows(pool).await, audits);
@@ -180,8 +180,8 @@ async fn postgres_audit_funding_reconcile_normal_and_freeze_roll_back_on_audit_f
         reconcile_with_cash(&store, pool, UID, preview2.account_version, preview2.digest, 0xe3, 10)
             .await;
     assert!(
-        !matches!(freeze_failed, Ok(FundingCommitOutcome::Committed(_))),
-        "审计失败时对账冻结不得提交：{freeze_failed:?}"
+        matches!(freeze_failed, Ok(FundingCommitOutcome::RolledBack(FundingError::Storage))),
+        "审计失败时对账冻结必须按存储故障回滚：{freeze_failed:?}"
     );
     assert_eq!(facts(pool).await, before_freeze, "审计失败不得留下冻结状态或命令");
     assert_eq!(audit_rows(pool).await, audits_before_freeze);
@@ -342,12 +342,10 @@ async fn postgres_audit_funding_check_cash_shortfall_freeze_rolls_back_on_audit_
     reject_audits(pool).await;
     let failed =
         service.mark_cash_write_started(attempt, token, Some(binding.clone()), &evidence).await;
-    assert!(
-        !matches!(
-            failed,
-            Err(ConsignmentError::Deposit(DepositBusinessRejection::ActionNotAllowed))
-        ),
-        "审计失败时缺口冻结必须按基础设施故障回滚而非放行确定拒绝：{failed:?}"
+    assert_eq!(
+        failed.expect_err("审计失败时缺口冻结不得放行起写"),
+        ConsignmentError::Unavailable,
+        "审计失败时缺口冻结必须按基础设施故障回滚而非放行确定拒绝"
     );
     assert_eq!(facts(pool).await, before, "审计失败不得留下冻结状态或命令");
     assert_eq!(audit_rows(pool).await, audits);

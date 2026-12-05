@@ -18,7 +18,10 @@ use auction_time::Timestamp;
 use uuid::Uuid;
 
 use crate::support;
-use crate::support::fixtures::{alert_policy, seed_user};
+use crate::support::fixtures::{alert_policy, assert_rejected, seed_user};
+
+/// 告警信号 kind/scope/source 闭集的数据库约束。
+const IDENTITY_CHECK: &str = "operations_alert_signals_identity_check";
 
 /// 插入一条 active signal；调用方给出合法或非法的闭集取值。
 async fn insert_signal(
@@ -145,7 +148,7 @@ async fn postgres_operations_alert_closed_sets_accept_new_kinds_and_reject_unkno
         "fulfillment",
     )
     .await;
-    assert!(take_unknown_auction.is_err(), "结果未知告警的作用域只能是原因闭集");
+    assert_rejected(take_unknown_auction, "23514", IDENTITY_CHECK);
 
     // 每个来源的 `source_unavailable` 都以来源名作 scope；对账报告缺失时该信号必须可写入，
     // 否则整轮扫描事务回滚（迁移 000110 补上 `reconciliation`）。
@@ -159,21 +162,22 @@ async fn postgres_operations_alert_closed_sets_accept_new_kinds_and_reject_unkno
     // 未登记种类与来源在数据库层失败关闭。
     let unknown_kind =
         insert_signal(&store, "unknown-kind", "disk_pressure", "auction", "lifecycle").await;
-    assert!(unknown_kind.is_err(), "未登记 kind 必须被拒绝");
+    assert_rejected(unknown_kind, "23514", IDENTITY_CHECK);
 
     let unknown_source =
         insert_signal(&store, "unknown-source", "mail_poll_stalled", "mail", "host").await;
-    assert!(unknown_source.is_err(), "未登记 source 必须被拒绝");
+    assert_rejected(unknown_source, "23514", IDENTITY_CHECK);
 
     // identity 闭集仍生效：来源与 scope 不匹配的新种类同样拒绝。
     let wrong_identity =
         insert_signal(&store, "wrong-identity", "mail_poll_stalled", "auction", "mail").await;
-    assert!(wrong_identity.is_err(), "identity 闭集必须拒绝错配来源/范围");
+    assert_rejected(wrong_identity, "23514", IDENTITY_CHECK);
 
+    // credential_invalid 只接受两种凭据种类 scope。
     let wrong_scope =
         insert_signal(&store, "wrong-scope", "credential_invalid", "credential", "credential")
             .await;
-    assert!(wrong_scope.is_err(), "credential_invalid 只接受两种凭据种类 scope");
+    assert_rejected(wrong_scope, "23514", IDENTITY_CHECK);
 
     store.postgres_pool().close().await;
 }

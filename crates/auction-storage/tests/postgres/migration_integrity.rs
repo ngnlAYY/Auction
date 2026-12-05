@@ -6,6 +6,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::fixtures::assert_rejected;
 
 async fn repeatable_read_issue(
     pool: sqlx::PgPool,
@@ -246,7 +247,7 @@ async fn postgres_migration_131_backfills_and_atomically_caps_split_funding_issu
     .bind(source_id)
     .execute(runtime_pool)
     .await;
-    assert!(direct_counter_update.is_err(), "运行账号不得直接改写累计发行额");
+    assert_rejected(direct_counter_update, "42501", "settlement_funding_sources");
     let direct_counter_insert = sqlx::query(
         "INSERT INTO public.settlement_funding_sources
             (id, uid, kind, source_key, amount, proof_digest, issued_amount)
@@ -257,7 +258,7 @@ async fn postgres_migration_131_backfills_and_atomically_caps_split_funding_issu
     .bind(Uuid::new_v4())
     .execute(runtime_pool)
     .await;
-    assert!(direct_counter_insert.is_err(), "运行账号不得在新来源上指定累计发行额");
+    assert_rejected(direct_counter_insert, "42501", "settlement_funding_sources");
     for amount in [25_i64, 25] {
         sqlx::query(
             "INSERT INTO public.settlement_funding_entries
@@ -294,14 +295,14 @@ async fn postgres_migration_131_backfills_and_atomically_caps_split_funding_issu
     .bind(source_id)
     .execute(runtime_pool)
     .await;
-    assert!(over_cap.is_err(), "累计发行超过来源额度必须失败");
+    assert_rejected(over_cap, "23514", "资金来源分录超过冻结额度");
 
     let amount_change =
         sqlx::query("UPDATE public.settlement_funding_sources SET amount = 101 WHERE id = $1")
             .bind(source_id)
             .execute(maintenance_pool)
             .await;
-    assert!(amount_change.is_err(), "已使用来源的 amount 不得改写");
+    assert_rejected(amount_change, "23514", "已使用的资金来源额度不可改写");
     let tracked: i64 = sqlx::query_scalar(
         "SELECT issued_amount FROM public.settlement_funding_sources WHERE id = $1",
     )
@@ -421,14 +422,20 @@ async fn postgres_migration_131_preserves_record_opening_quarantine_issues() {
     let source = Uuid::new_v4();
     let command = Uuid::new_v4();
     create_source(source, command, 60).execute(runtime_pool).await.expect("写入新开账来源");
-    assert!(
-        issue(source, command, proprietary, 1, [0x31; 32]).execute(runtime_pool).await.is_err()
+    assert_rejected(
+        issue(source, command, proprietary, 1, [0x31; 32]).execute(runtime_pool).await,
+        "23514",
+        "issue 来源必须匹配冻结结算与 record_only 责任事实",
     );
     issue(source, command, quarantine, 60, [0x31; 32])
         .execute(runtime_pool)
         .await
         .expect("新开账仍可记录非零隔离责任");
-    assert!(issue(source, command, quarantine, 1, [0x31; 32]).execute(runtime_pool).await.is_err());
+    assert_rejected(
+        issue(source, command, quarantine, 1, [0x31; 32]).execute(runtime_pool).await,
+        "23514",
+        "资金来源分录超过冻结额度",
+    );
     let issued: Vec<i64> = sqlx::query_scalar(
         "SELECT issued_amount FROM public.settlement_funding_sources WHERE uid = $1 ORDER BY amount",
     )

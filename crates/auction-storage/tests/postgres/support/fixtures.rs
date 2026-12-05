@@ -1,5 +1,5 @@
 //! 多个用例共用的种子与观测夹具：冻结策略快照、运维告警策略、稳定标识、测试用户、场次回收、
-//! advisory 锁计数、运行账号表权限、单值计数查询与条件等待。
+//! advisory 锁计数、运行账号表权限、单值计数查询、服务端拒绝断言与条件等待。
 //!
 //! 冻结策略经生产模板 `AuctionPolicyTemplate::snapshot` 生成，夹具随生产快照形状演进，
 //! 不再各自手写可能过时的 JSON。
@@ -136,6 +136,18 @@ pub async fn runtime_updatable_columns(pool: &PgPool, table: &str) -> Vec<String
 /// 执行一条返回单个计数的只读查询。
 pub async fn count(pool: &PgPool, sql: &'static str) -> i64 {
     sqlx::query_scalar(sql).fetch_one(pool).await.expect("读取计数")
+}
+
+/// 断言写入被服务端拒绝：核对 SQLSTATE，并要求报错原文含 `detail`（约束名、权限对象或触发器消息），
+/// 证明拦下它的正是目标规则，而不是夹具缺列或别的约束先失败。
+pub fn assert_rejected<T>(result: Result<T, sqlx::Error>, state: &str, detail: &str) {
+    let Err(error) = result else {
+        panic!("写入应被拒绝但已提交，期望 {state}：{detail}");
+    };
+    let database_error =
+        error.as_database_error().unwrap_or_else(|| panic!("期望服务端拒绝：{error}"));
+    assert_eq!(database_error.code().as_deref(), Some(state), "{database_error}");
+    assert!(database_error.message().contains(detail), "期望含“{detail}”：{database_error}");
 }
 
 /// 在预算内等待条件成立；超时返回 `false`，由调用方断言给出可读失败信息。

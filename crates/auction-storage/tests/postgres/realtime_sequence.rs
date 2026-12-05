@@ -10,7 +10,7 @@ use sqlx::{Connection, Row};
 use uuid::Uuid;
 
 use crate::support;
-use crate::support::fixtures::seed_user;
+use crate::support::fixtures::{assert_rejected, seed_user};
 
 async fn seed_stream(pool: &sqlx::PgPool, stream_key: &str) {
     sqlx::query("INSERT INTO public.realtime_streams (stream_key, next_sequence) VALUES ($1, 1)")
@@ -166,13 +166,15 @@ async fn postgres_deferred_sequence_only_assigns_once() {
     seed_stream(&pool, &stream_key).await;
     let event_id = insert_pending_event(&pool, &stream_key, "0 seconds").await;
 
+    // 同时分配序号，使拦下它的是“内容不可改写”分支，而不是“分配结果不能为空”。
     let content_rewrite = sqlx::query(
-        "UPDATE public.realtime_events SET kind = 'auction.settled' WHERE event_id = $1",
+        "UPDATE public.realtime_events SET kind = 'auction.settled', stream_sequence = 1
+         WHERE event_id = $1",
     )
     .bind(event_id)
     .execute(&pool)
     .await;
-    assert!(content_rewrite.is_err(), "事件内容不可改写");
+    assert_rejected(content_rewrite, "P0001", "事件内容不可改写");
 
     sqlx::query("UPDATE public.realtime_events SET stream_sequence = 1 WHERE event_id = $1")
         .bind(event_id)
@@ -184,7 +186,7 @@ async fn postgres_deferred_sequence_only_assigns_once() {
             .bind(event_id)
             .execute(&pool)
             .await;
-    assert!(reassign.is_err(), "已分配序号不得再次分配");
+    assert_rejected(reassign, "P0001", "只能分配一次");
 
     pool.close().await;
 }
