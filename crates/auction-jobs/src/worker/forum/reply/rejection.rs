@@ -279,3 +279,164 @@ fn legacy_amount(detail: &str, prefix: &str) -> Option<i64> {
     let amount = value.parse::<i64>().ok()?;
     (amount.to_string() == value).then_some(amount)
 }
+
+#[cfg(test)]
+mod tests {
+    use auction_application::core::{
+        ApplicationError, CommandLedgerError, CompetitionTransactionError,
+    };
+    use auction_domain::DomainError;
+
+    use super::{legacy_amount, rejection_code, rejection_message, warning_message};
+
+    #[test]
+    fn rejection_code_按错误族映射闭集分类() {
+        let domain = |e| rejection_code(&ApplicationError::Domain(e));
+        let competition = |e| rejection_code(&ApplicationError::CompetitionTransaction(e));
+        assert_eq!(domain(DomainError::AlreadyLeading), "already_leading");
+        assert_eq!(domain(DomainError::InvalidAmount { value: 1 }), "invalid_amount");
+        assert_eq!(domain(DomainError::AuctionClosed), "auction_closed");
+        assert_eq!(domain(DomainError::InvalidBidState("x")), "invalid_state");
+        assert_eq!(domain(DomainError::ActiveProxyExists), "active_proxy_exists");
+        assert_eq!(domain(DomainError::InvalidProxyMaximum), "invalid_proxy_maximum");
+        assert_eq!(domain(DomainError::ProxyAuthorizationNotActive), "proxy_not_active");
+        assert_eq!(domain(DomainError::ProxyMaximumNotLower), "proxy_maximum_not_lower");
+        assert_eq!(domain(DomainError::ProxyMaximumBelowBinding), "proxy_maximum_below_binding");
+        assert_eq!(
+            domain(DomainError::ProxyReentryMaximumNotHigher),
+            "proxy_reentry_maximum_not_higher"
+        );
+        assert_eq!(domain(DomainError::ProxyDisabled), "proxy_disabled");
+        assert_eq!(domain(DomainError::ProxyOutbidLimit), "proxy_outbid_limit");
+        assert_eq!(domain(DomainError::ProxySlowFinal), "proxy_slow_final");
+        assert_eq!(domain(DomainError::AmountOverflow), "command_rejected");
+        assert_eq!(competition(CompetitionTransactionError::NotFound), "lot_not_found");
+        assert_eq!(competition(CompetitionTransactionError::BidderIneligible), "bidder_ineligible");
+        assert_eq!(competition(CompetitionTransactionError::StaleState), "state_changed");
+        assert_eq!(competition(CompetitionTransactionError::InvalidState), "invalid_state");
+        assert_eq!(
+            competition(CompetitionTransactionError::CommandLedger(CommandLedgerError::Conflict)),
+            "command_conflict"
+        );
+        assert_eq!(
+            rejection_code(&ApplicationError::CommandLedger(CommandLedgerError::Conflict)),
+            "command_conflict"
+        );
+        assert_eq!(
+            rejection_code(&ApplicationError::CapabilityUnavailable("x")),
+            "capability_unavailable"
+        );
+    }
+
+    #[test]
+    fn rejection_message_已知码回显自身且未知码失败关闭() {
+        let codes = [
+            "already_leading",
+            "bid_too_low",
+            "start_unavailable",
+            "invalid_amount",
+            "auction_closed",
+            "lot_not_found",
+            "bidder_ineligible",
+            "state_changed",
+            "invalid_state",
+            "command_conflict",
+            "capability_unavailable",
+            "active_proxy_exists",
+            "invalid_proxy_maximum",
+            "proxy_not_active",
+            "proxy_maximum_not_lower",
+            "proxy_maximum_below_binding",
+            "proxy_reentry_maximum_not_higher",
+            "proxy_disabled",
+            "proxy_outbid_limit",
+            "proxy_slow_final",
+            "request_hash_failed",
+            "owner_result_invalid",
+            "notification_rejected",
+            "subscription_cap",
+            "subscription_failed",
+        ];
+        for code in codes {
+            let (got, text) = rejection_message(Some(code), Some("任意详情"));
+            assert_eq!(got, code);
+            assert!(!text.is_empty() && text.is_ascii());
+        }
+        // 未知新码不得借详情伪装成另一原因。
+        let fallback =
+            rejection_message(Some("brand_new"), Some("auction is past its effective deadline"));
+        assert_eq!(fallback.0, "command_rejected");
+    }
+
+    #[test]
+    fn rejection_message_旧通用分类按详情兼容且不回显详情() {
+        let cases = [
+            (None, "command_rejected"),
+            (Some("bidder is already leading the lot"), "already_leading"),
+            (Some("auction is past its effective deadline"), "auction_closed"),
+            (Some("proxy bidding is disabled for this auction"), "proxy_disabled"),
+            (Some("竞价投影不存在"), "lot_not_found"),
+            (Some("命令 ID 与已有请求负载冲突"), "command_conflict"),
+            (Some("bid amount is below the minimum of 1000"), "bid_too_low"),
+            (Some("bid amount is below the minimum of 0"), "command_rejected"),
+            (Some("bid amount is below the minimum of 01000"), "command_rejected"),
+            (Some("invalid amount: -5"), "invalid_amount"),
+            (Some("invalid amount: +5"), "command_rejected"),
+            (Some("invalid amount: abc"), "command_rejected"),
+            (Some("secret sql error"), "command_rejected"),
+        ];
+        for (detail, want) in cases {
+            for code in [None, Some("command_rejected")] {
+                let (got, text) = rejection_message(code, detail);
+                assert_eq!(got, want, "{detail:?}");
+                assert!(!text.contains("secret"));
+            }
+        }
+        // 明确的新分类优先于详情。
+        assert_eq!(
+            rejection_message(Some("bid_too_low"), Some("auction is past its effective deadline"))
+                .0,
+            "bid_too_low"
+        );
+    }
+
+    #[test]
+    fn legacy_amount_只接受规范_i64() {
+        assert_eq!(legacy_amount("n=12", "n="), Some(12));
+        assert_eq!(legacy_amount("n=-12", "n="), Some(-12));
+        for bad in ["n=012", "n=+1", "n=1.5", "n=", "n=99999999999999999999", "m=1"] {
+            assert_eq!(legacy_amount(bad, "n="), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn warning_message_已知码回显自身且未知码回退() {
+        let codes = [
+            "edited_post_ignored",
+            "invalid_command",
+            "missing_action",
+            "unknown_lot",
+            "invalid_action",
+            "extra_words",
+            "invalid_notify",
+            "invalid_catalog_row",
+            "invalid_start_price",
+            "identity_missing",
+            "identity_unavailable",
+            "identity_processing_pending",
+            "admin_command_not_supported",
+            "forum_pm_unavailable",
+            "mm_notification_unavailable",
+            "lot_mapping_missing",
+            "command_processing_pending",
+            "command_pending",
+        ];
+        for code in codes {
+            let (got, text) = warning_message(code);
+            assert_eq!(got, code);
+            assert!(!text.is_empty());
+        }
+        assert_eq!(warning_message("<script>").0, "forum_warning");
+        assert!(!warning_message("<script>").1.contains("script"));
+    }
+}
