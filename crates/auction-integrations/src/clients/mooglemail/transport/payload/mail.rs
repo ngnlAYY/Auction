@@ -362,6 +362,14 @@ mod consignment_payload_tests {
         assert!(decode_payload(&missing).is_err());
         assert!(decode_consignment_disposition_request(&missing).is_err());
 
+        // 形状合法但与冻结清单不等的 expected_return 同样拒绝，构造不出退回请求。
+        let mut other = manifest();
+        other["manifest_digest"] = json!("22".repeat(32));
+        let (payload, origin_id) = consignment_payload("return", Some(other));
+        let mismatched = claim("consignment_disposition", origin_id, payload);
+        assert!(decode_payload(&mismatched).is_err());
+        assert!(decode_consignment_disposition_request(&mismatched).is_err());
+
         let manifest = manifest();
         let (payload, origin_id) = consignment_payload("return", Some(manifest));
         let complete = claim("consignment_disposition", origin_id, payload);
