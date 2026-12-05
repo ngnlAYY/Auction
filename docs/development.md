@@ -160,6 +160,8 @@ mise run test-db         # 真实 PostgreSQL 18 集成测试
 mise run test-db-compat  # 只验证迁移 compatible 声明（真实 PG18，沿迁移链）
 ```
 
+`mise run test-db` 可带一个分片参数：`consignment` 只运行主套件里 `consignment::` 前缀下的用例，`rest` 跳过同一前缀并运行其余目标（审计套件、密钥轮换 CLI 用例与源码内的临时表用例）。两片合起来等于不带参数的全量，CI 用两个并行作业各跑一片；新模块自动落入 `rest`。
+
 门禁脚本的回归用例用 `mise run gate-self-test` 离线运行。工具与依赖准备见[门禁自测](../ci/checks/README.md#门禁自测)。
 
 `mise run test` 运行单元测试及无需数据库的集成测试（包括本地替身）；不运行文档测试，不要求 PostgreSQL，不连接真实游戏或论坛账号，也不得隐式启动数据库集群。可按改动所属 owner 缩小范围，例如 `cargo test --locked -p auction-domain --lib`；交付说明写出实际命令及未覆盖范围。

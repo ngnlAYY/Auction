@@ -181,10 +181,16 @@ jobs:
 
   test-db:
     # 与 test 并行：数据库集成测试耗时最长，独立成作业后不再排在纯逻辑测试之后。
+    # 主套件再按 `mise run test-db` 的两个分片分给两台 runner；分片口径只在 mise.toml 定义。
     needs: docs
     if: needs.docs.outputs.run-checks == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      # 一片失败不取消另一片：两片各自的失败用例都要报出来。
+      fail-fast: false
+      matrix:
+        part: [consignment, rest]
     env:
       # 与 test 作业同一口径：测试构建不生成调试信息。
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -202,6 +208,7 @@ jobs:
           version: 2026.11.8
           cache_key_prefix: mise-v1-checks
       # 与 verify 作业同一口径：非 PR 事件才写缓存，避免 merge-ref 键挤占仓库额度。
+      # 两片共用一个缓存键，只由 rest 片保存：它另外构建 auction-cli 与 lib 测试目标，内容是超集。
       - name: Restore Rust build cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
@@ -209,14 +216,17 @@ jobs:
           cache-workspace-crates: "true"
           cache-on-failure: "true"
           cache-bin: "false"
-          save-if: ${{ github.event_name != 'pull_request' }}
+          save-if: ${{ github.event_name != 'pull_request' && matrix.part == 'rest' }}
       - name: Install PostgreSQL 18 for integration tests
         run: bash ci/tools/test-postgres.sh
       - name: Run PostgreSQL 18 integration tests
-        run: mise run test-db
+        env:
+          PART: ${{ matrix.part }}
+        run: mise run test-db "$PART"
       # 迁移兼容声明单独成步：失败时直接指名被证伪的 compatible 迁移，
-      # 不与其它集成测试的失败混在一起。`mise run test-db` 已包含同一组测试。
+      # 不与其它集成测试的失败混在一起。这组测试属于 rest 片，`mise run test-db rest` 已包含。
       - name: Verify migration compatibility declarations
+        if: matrix.part == 'rest'
         run: mise run test-db-compat
 
   security-audit:
