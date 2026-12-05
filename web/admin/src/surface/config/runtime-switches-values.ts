@@ -1,6 +1,7 @@
 // 运行时开关卡片的值解析、时刻格式化与暂停期限计算；与卡片视图分离，便于逐函数核对。
 
 import type { RuntimeSwitchListResponse } from "@auction/contracts/dto/admin/runtime-switches";
+import { padTwo } from "@auction/contracts/wire/timestamp";
 import { t } from "@auction/web-shared/ui/i18n";
 
 import { EXTERNAL_ACCESS_PAUSE_MAX_REASON_BYTES } from "../../api/runtime-switches";
@@ -149,10 +150,6 @@ function fractionText(nanosecond: bigint): string {
     return `.${String(nanosecond / 1_000n).padStart(6, "0")}`;
   }
   return `.${String(nanosecond).padStart(9, "0")}`;
-}
-
-function padTwo(value: number): string {
-  return String(value).padStart(2, "0");
 }
 
 export function displayTimestamp(text: string | null): string {

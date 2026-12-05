@@ -1,5 +1,6 @@
 // Admin 正式开拍前预览、开拍与计划结束时间修改对话框。
 
+import { padTwo } from "@auction/contracts/wire/timestamp";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { ok, type Result, unreachable } from "@auction/web-shared/result";
@@ -436,10 +437,6 @@ function wireFraction(nanosecond: number): string {
     return `.${String(nanosecond / 1_000).padStart(6, "0")}`;
   }
   return `.${String(nanosecond).padStart(9, "0")}`;
-}
-
-function padTwo(value: number): string {
-  return String(value).padStart(2, "0");
 }
 
 /** 页级重试保留首次提交的版本、UTC 值和 command_id；只有已确认成功才清空原草稿。 */

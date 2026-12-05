@@ -2,6 +2,7 @@
 // 会话时刻保留完整纪元纳秒，截止比较与投影排序不能因提前截断而改变；
 // 只有求得服务端剩余时长后才向零截断为毫秒。
 
+import { daysFromCivil, daysInMonth } from "@auction/contracts/wire/timestamp";
 import { rustTrim } from "@auction/web-shared/text";
 
 /** `Retry-After` 为秒数或 IMF-fixdate；绝对日期以同一响应的 Date 为基准，缺 Date 时无法计算。 */
@@ -248,35 +249,6 @@ function asciiTwoDigits(text: string, index: number): number | null {
   const high = asciiDigit(text, index);
   const low = asciiDigit(text, index + 1);
   return high === null || low === null ? null : high * 10 + low;
-}
-
-function isLeapYear(year: number): boolean {
-  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-}
-
-function daysInMonth(year: number, month: number): number {
-  switch (month) {
-    case 2:
-      return isLeapYear(year) ? 29 : 28;
-    case 4:
-    case 6:
-    case 9:
-    case 11:
-      return 30;
-    default:
-      return 31;
-  }
-}
-
-function daysFromCivil(year: number, month: number, day: number): number {
-  const adjustedYear = year - (month <= 2 ? 1 : 0);
-  const era = Math.floor(adjustedYear / 400);
-  const yearOfEra = adjustedYear - era * 400;
-  const monthIndex = month + (month > 2 ? -3 : 9);
-  const dayOfYear = Math.floor((153 * monthIndex + 2) / 5) + day - 1;
-  const dayOfEra =
-    yearOfEra * 365 + Math.floor(yearOfEra / 4) - Math.floor(yearOfEra / 100) + dayOfYear;
-  return era * 146097 + dayOfEra - 719468;
 }
 
 function utcBoundMillis(

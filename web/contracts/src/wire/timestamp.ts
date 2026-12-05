@@ -90,11 +90,13 @@ function parseTwoDigitsAt(text: string, start: number): number {
   return d0 * 10 + d1;
 }
 
-function isLeapYear(year: number): boolean {
+/** 公历闰年。 */
+export function isLeapYear(year: number): boolean {
   return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
 }
 
-function daysInMonth(year: number, month: number): number {
+/** 公历某年某月的天数；`month` 取 1–12。 */
+export function daysInMonth(year: number, month: number): number {
   if (month === 2) {
     return isLeapYear(year) ? 29 : 28;
   }
@@ -104,7 +106,8 @@ function daysInMonth(year: number, month: number): number {
   return 31;
 }
 
-function daysFromCivil(year: number, month: number, day: number): number {
+/** 公历日期到 1970-01-01 起算的天数；与后端日期运算一致，不受宿主 Date 的两位年份规则影响。 */
+export function daysFromCivil(year: number, month: number, day: number): number {
   const adjustedYear = year - (month <= 2 ? 1 : 0);
   const era = Math.floor(adjustedYear / 400);
   const yearOfEra = adjustedYear - era * 400;
@@ -113,6 +116,11 @@ function daysFromCivil(year: number, month: number, day: number): number {
   const dayOfEra =
     yearOfEra * 365 + Math.floor(yearOfEra / 4) - Math.floor(yearOfEra / 100) + dayOfYear;
   return era * 146_097 + dayOfEra - 719_468;
+}
+
+/** RFC 3339 文本里月、日、时、分、秒的两位补零。 */
+export function padTwo(value: number): string {
+  return String(value).padStart(2, "0");
 }
 
 function parseTimezoneOffsetAt(text: string, start: number): boolean {

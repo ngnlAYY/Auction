@@ -9,6 +9,7 @@ import type {
 } from "@auction/contracts/dto/admin/audit";
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { integer, jsonValue, requiredNullable, struct } from "@auction/contracts/wire";
+import { padTwo } from "@auction/contracts/wire/timestamp";
 import type { TransportResponse } from "@auction/web-shared/net/transport";
 import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
@@ -321,10 +322,6 @@ function formatYear(year: number): string {
     return `+${String(year)}`;
   }
   return String(year).padStart(4, "0");
-}
-
-function padTwo(value: number): string {
-  return String(value).padStart(2, "0");
 }
 
 /** 与 Rust `SecondsFormat::AutoSi` 一致：小数秒只保留 0、3、6 或 9 位。 */

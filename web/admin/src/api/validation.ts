@@ -1,6 +1,7 @@
 // Admin 浏览器端的 wire 校验助手：字段存在性、稳定 code、文本/时间边界、原文数值边界与安全整数上限。
 // 这里的判断全部按 fail-closed 处理；页面只消费后端安全投影，不借此放宽服务端规则。
 
+import { daysFromCivil, daysInMonth, padTwo } from "@auction/contracts/wire/timestamp";
 import { JSON_MAX_SAFE_INTEGER } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
@@ -411,10 +412,6 @@ export function datetimeLocalValue(value: string): string | null {
   );
 }
 
-function padTwo(value: number): string {
-  return String(value).padStart(2, "0");
-}
-
 /** 年份至少四位；负年份与后端一样带符号。 */
 function padYear(year: number): string {
   return year < 0 ? `-${String(-year).padStart(4, "0")}` : String(year).padStart(4, "0");
@@ -423,30 +420,4 @@ function padYear(year: number): string {
 /** 本地分钟文本的年份按含符号总宽度补零；RFC 3339 年份另有格式，不复用这里的负年份宽度。 */
 function padLocalYear(year: number): string {
   return year < 0 ? `-${String(-year).padStart(3, "0")}` : String(year).padStart(4, "0");
-}
-
-function isLeapYear(year: number): boolean {
-  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-}
-
-function daysInMonth(year: number, month: number): number {
-  if (month === 2) {
-    return isLeapYear(year) ? 29 : 28;
-  }
-  if (month === 4 || month === 6 || month === 9 || month === 11) {
-    return 30;
-  }
-  return 31;
-}
-
-/** 公历日期到 1970-01-01 起算的天数；与后端日期运算一致，不受宿主 Date 的两位年份规则影响。 */
-function daysFromCivil(year: number, month: number, day: number): number {
-  const adjustedYear = year - (month <= 2 ? 1 : 0);
-  const era = Math.floor(adjustedYear / 400);
-  const yearOfEra = adjustedYear - era * 400;
-  const adjustedMonth = month + (month > 2 ? -3 : 9);
-  const dayOfYear = Math.floor((153 * adjustedMonth + 2) / 5) + day - 1;
-  const dayOfEra =
-    yearOfEra * 365 + Math.floor(yearOfEra / 4) - Math.floor(yearOfEra / 100) + dayOfYear;
-  return era * 146_097 + dayOfEra - 719_468;
 }
