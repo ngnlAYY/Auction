@@ -238,7 +238,7 @@ async function requestOrders<T>(
     return err({ status: 401, code: "unauthenticated" });
   }
   const result = sent.ok
-    ? decodeOrderResponse(sent.value, status, request.method, schema, integerPaths)
+    ? decodeOrderResponse(sent.value, status, schema, integerPaths)
     : err({
         status: sent.error.kind === "network" ? (sent.error.status ?? 0) : 0,
         code: transportErrorCode(sent.error),
@@ -261,10 +261,10 @@ async function requestOrders<T>(
   return result;
 }
 
+/** 读与写同一口径：GET 也要求顶层键与外壳完全一致，严格边界不随 HTTP 方法放宽。 */
 function decodeOrderResponse<T>(
   response: TransportResponse,
   status: 200 | 201,
-  method: Request["method"],
   schema: GenericSchema<unknown, T>,
   integerPaths: NonNullable<JsonFieldPolicy["integerPaths"]>,
 ): Result<T, ConsignmentOrderError> {
@@ -272,7 +272,7 @@ function decodeOrderResponse<T>(
   const json = response.json({ uniqueKeys: "all", integerPaths });
   if (!json.ok) return err(invalid);
   if (response.status === status) {
-    if (method !== "GET" && !jsonHasExactKeys(json.value, SUCCESS_KEYS)) return err(invalid);
+    if (!jsonHasExactKeys(json.value, SUCCESS_KEYS)) return err(invalid);
     const decoded = decode(apiResponseSchema(schema), json.value);
     return decoded.ok && decoded.value.code === (status === 201 ? "created" : "ok")
       ? ok(decoded.value.data)
@@ -280,7 +280,7 @@ function decodeOrderResponse<T>(
   }
   if (response.status < 400) return err(invalid);
   // 不变量 1：写入只有收到完整错误外壳，才可据状态码和协议码判定原命令。
-  if (method !== "GET" && !jsonHasExactKeys(json.value, ERROR_KEYS)) return err(invalid);
+  if (!jsonHasExactKeys(json.value, ERROR_KEYS)) return err(invalid);
   const decoded = decode(ApiErrorResponseSchema, json.value);
   if (!decoded.ok || decoded.value.data !== null) return err(invalid);
   const code = ERROR_CODES.has(decoded.value.code) ? decoded.value.code : "unknown_error";

@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { createComponent } from "solid-js";
 
-import { rightWriteRejected } from "../../api/consignment-rights";
+import { fetchCurrentRight, rightWriteRejected } from "../../api/consignment-rights";
 
 import {
   controlEvent,
@@ -210,6 +210,33 @@ test.each([
       expect(body(sent[1])).toEqual(first);
     } finally {
       page.dispose();
+      transport.restore();
+    }
+  },
+);
+
+test.each([
+  [
+    "成功外壳多出 request_id",
+    () =>
+      Response.json({ code: "ok", message: "ok", data: fixture("view").data, request_id: null }),
+    200,
+  ],
+  [
+    "错误外壳缺少 request_id",
+    () => Response.json({ code: "rights_unavailable", message: "", data: null }, { status: 503 }),
+    503,
+  ],
+] as const)(
+  "当前权利读取与写入同样要求外壳顶层键精确：%s 判响应无效",
+  async (_label, reply, status) => {
+    const transport = fakeFetch(reply);
+    try {
+      expect(await fetchCurrentRight(new AbortController().signal)).toEqual({
+        ok: false,
+        error: { status, code: "invalid_response" },
+      });
+    } finally {
       transport.restore();
     }
   },

@@ -176,6 +176,40 @@ test("非本人订单的 404 listing_not_found 原样传出，不当作空订单
   }
 });
 
+test.each([
+  [
+    "成功外壳多出 request_id",
+    () =>
+      json(
+        JSON.stringify({
+          ...JSON.parse(fixture("consignment-order-v2-buyer.json")),
+          request_id: null,
+        }),
+      ),
+    200,
+  ],
+  [
+    "错误外壳缺少 request_id",
+    () => json(JSON.stringify({ code: "listing_not_found", message: "", data: null }), 404),
+    404,
+  ],
+] as const)(
+  "本人订单读取与写入同样要求外壳顶层键精确：%s 判响应无效",
+  async (_label, reply, status) => {
+    const transport = fakeFetch(reply);
+    try {
+      const result = await fetchOwnedOrder(
+        ALICE.user_id,
+        "00000000-0000-4000-8000-000000000501",
+        SIGNAL(),
+      );
+      expect(result).toEqual({ ok: false, error: { status, code: "invalid_response" } });
+    } finally {
+      transport.restore();
+    }
+  },
+);
+
 test("下单收到 401 响应头后在读正文期间中止，仍补发延迟的 401 会话观测", async () => {
   const observed: string[] = [];
   const stop = registerPublicSessionCheckTrigger((reason) => {

@@ -146,12 +146,12 @@ async function requestRights<T>(
       code: transportErrorCode(sent.error),
     });
   }
-  return decodeRights(sent.value, body !== null, statuses, schema, integerPaths);
+  return decodeRights(sent.value, statuses, schema, integerPaths);
 }
 
+/** 读与写同一口径：GET 也要求顶层键与外壳完全一致，严格边界不随 HTTP 方法放宽。 */
 function decodeRights<T>(
   response: TransportResponse,
-  write: boolean,
   statuses: readonly number[],
   schema: GenericSchema<unknown, T>,
   integerPaths: NonNullable<JsonFieldPolicy["integerPaths"]>,
@@ -160,7 +160,7 @@ function decodeRights<T>(
   const json = response.json({ uniqueKeys: "all", integerPaths });
   if (!json.ok) return err(invalid);
   if (statuses.includes(response.status)) {
-    if (write && !jsonHasExactKeys(json.value, SUCCESS_KEYS)) return err(invalid);
+    if (!jsonHasExactKeys(json.value, SUCCESS_KEYS)) return err(invalid);
     const decoded = decode(apiResponseSchema(schema), json.value);
     const expected = response.status === 202 ? "accepted" : "ok";
     return decoded.ok && decoded.value.code === expected
@@ -169,7 +169,7 @@ function decodeRights<T>(
   }
   if (response.status < 400) return err(invalid);
   // 不变量 1：写入只有收到完整错误外壳，才可据状态码和协议码判定原命令。
-  if (write && !jsonHasExactKeys(json.value, ERROR_KEYS)) return err(invalid);
+  if (!jsonHasExactKeys(json.value, ERROR_KEYS)) return err(invalid);
   const decoded = decode(ApiErrorResponseSchema, json.value);
   if (!decoded.ok || decoded.value.data !== null) return err(invalid);
   const code = ERROR_CODES.has(decoded.value.code) ? decoded.value.code : "unknown_error";
