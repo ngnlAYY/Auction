@@ -136,6 +136,7 @@ export function login(input: LoginProps | string | null = null): JSX.Element {
           }
           // 原始 key 只用于这一次请求；成功或失败都不继续留在表单状态中。
           key.set("");
+          result.set(null);
           submitting.set(true);
           const returnPathValue = returnPath();
           tasks.spawn(async (context) => {
@@ -168,12 +169,7 @@ export function login(input: LoginProps | string | null = null): JSX.Element {
           maxlength="1024"
           aria-invalid={failed() ? "true" : "false"}
           aria-describedby={failed() ? "public-login-hint public-login-error" : "public-login-hint"}
-          placeholder={
-            submitting() || failed()
-              ? "••••••••••••••••••••••••••••••••"
-              : t("login-key-placeholder")
-          }
-          data-masked={submitting() || failed() ? "true" : "false"}
+          placeholder={t("login-key-placeholder")}
           disabled={submitting()}
           value={key()}
           onInput={(event) => {

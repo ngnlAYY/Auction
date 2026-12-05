@@ -4270,11 +4270,6 @@
   color: var(--color-text);
 }
 
-.public-account-login-form input[data-masked="true"]::placeholder {
-  color: var(--color-text);
-  opacity: 1;
-}
-
 .public-account-login-form button {
   min-block-size: var(--size-target);
   padding: var(--space-2) var(--space-3);

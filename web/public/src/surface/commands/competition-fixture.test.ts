@@ -204,6 +204,7 @@ export async function mountCompetition(
   const server = {
     identity: ALICE as PublicSession | null,
     nextLogin: ALICE,
+    login: null as (() => Response | Promise<Response>) | null,
     readSession: (): Response | Promise<Response> => success(server.identity),
     syncSession: (): Response | Promise<Response> => success(server.identity),
     logout: (): Response | Promise<Response> => {
@@ -259,6 +260,9 @@ export async function mountCompetition(
             return success({ ready: true });
           case "/api/v1/session":
             if (method === "POST") {
+              if (server.login !== null) {
+                return server.login();
+              }
               server.identity = server.nextLogin;
               return loginReceipt(server.nextLogin);
             }

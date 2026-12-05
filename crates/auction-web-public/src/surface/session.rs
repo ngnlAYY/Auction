@@ -106,6 +106,7 @@ pub(super) fn login() -> Element {
                     }
                     // 原始 key 只用于这一次请求；成功或失败都不继续留在表单状态中。
                     key.set(String::new());
+                    result.set(None);
                     submitting.set(true);
                     let return_path = return_path.clone();
                     commands.spawn(async move {
@@ -137,12 +138,7 @@ pub(super) fn login() -> Element {
                     maxlength: "1024",
                     aria_invalid: failed.to_string(),
                     aria_describedby: if failed { "public-login-hint public-login-error" } else { "public-login-hint" },
-                    placeholder: if submitting() || failed {
-                        "••••••••••••••••••••••••••••••••".to_owned()
-                    } else {
-                        t!("login-key-placeholder")
-                    },
-                    "data-masked": (submitting() || failed).to_string(),
+                    placeholder: t!("login-key-placeholder"),
                     disabled: submitting(),
                     value: "{key}",
                     onmounted: move |event| key_input.set(Some(event)),

@@ -1,8 +1,16 @@
 // 登录页注册名单的加载、失败与成功状态。
 
 import { expect, spyOn, test } from "bun:test";
+import { t } from "@auction/web-shared/ui/i18n";
 import { createRoot, flush } from "solid-js";
 
+import {
+  dispatch,
+  mountCompetition,
+  renderedText,
+  waitFor,
+} from "../commands/competition-fixture.test";
+import { reject } from "../shell/session-fixture";
 import { useRegistrationAccounts } from "./login";
 
 function registrationInfo(players: readonly string[]): Response {
@@ -67,5 +75,62 @@ test("成功空名单与加载及失败状态区分", async () => {
     expect(mounted.fetcher).toHaveBeenCalledTimes(1);
   } finally {
     mounted.dispose();
+  }
+});
+
+test("登录提交中和 Key 校验失败后输入框清空值且保持正常占位文本，不出现假密码圆点", async () => {
+  const page = await mountCompetition("main", false, { href: "/login" });
+  const keyInput = () => page.need((element) => element.attributes.id === "public-login-key");
+  const form = () =>
+    page.need((element) => element.attributes.class === "public-account-login-form");
+  const errorBox = () => page.find((element) => element.attributes.id === "public-login-error");
+
+  try {
+    await waitFor(
+      () => page.find((element) => element.attributes.id === "public-login-key") !== null,
+    );
+    expect(keyInput().attributes.placeholder).toBe(t("login-key-placeholder"));
+    expect(keyInput().attributes["data-masked"]).toBeUndefined();
+    expect(keyInput().attributes["aria-invalid"]).toBe("false");
+
+    // 1. 空 Key 本地校验失败。
+    dispatch(form(), "Submit");
+    await waitFor(() => errorBox() !== null);
+    expect(keyInput().attributes.value).toBe("");
+    expect(keyInput().attributes.placeholder).toBe(t("login-key-placeholder"));
+    expect(keyInput().attributes["data-masked"]).toBeUndefined();
+    expect(keyInput().attributes["aria-invalid"]).toBe("true");
+
+    // 2. 输入错误 Key 并在挂起中与 401 失败后依次校验输入框状态。
+    const pendingLogin = Promise.withResolvers<Response>();
+    page.server.login = () => pendingLogin.promise;
+    Object.assign(keyInput(), { value: "wrong-bidder-key" });
+    dispatch(keyInput(), "Input");
+    expect(errorBox()).toBeNull();
+    expect(keyInput().attributes["aria-invalid"]).toBe("false");
+
+    dispatch(form(), "Submit");
+    await waitFor(() => keyInput().attributes.disabled === true);
+    expect(keyInput().attributes.value).toBe("");
+    expect(keyInput().attributes.placeholder).toBe(t("login-key-placeholder"));
+    expect(keyInput().attributes["data-masked"]).toBeUndefined();
+    expect(errorBox()).toBeNull();
+
+    pendingLogin.resolve(reject("invalid_credentials", 401));
+    await waitFor(() => keyInput().attributes.disabled !== true && errorBox() !== null);
+    expect(keyInput().attributes.value).toBe("");
+    expect(keyInput().attributes.placeholder).toBe(t("login-key-placeholder"));
+    expect(keyInput().attributes["data-masked"]).toBeUndefined();
+    expect(keyInput().attributes["aria-invalid"]).toBe("true");
+    expect(renderedText(errorBox())).toContain(t("login-invalid-credentials"));
+
+    // 3. 重新输入后清掉失败标志。
+    Object.assign(keyInput(), { value: "retry" });
+    dispatch(keyInput(), "Input");
+    expect(keyInput().attributes.value).toBe("retry");
+    expect(keyInput().attributes["aria-invalid"]).toBe("false");
+    expect(errorBox()).toBeNull();
+  } finally {
+    page.dispose();
   }
 });
