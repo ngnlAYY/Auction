@@ -4,10 +4,17 @@
 //! `evidence` 写一次性证据文件，`trust` 是祖先目录信任的纯判定。
 
 use std::{
+    ffi::CString,
     fs::{self, File, OpenOptions},
-    io::Read,
-    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
-    path::Path,
+    io::{ErrorKind, Read},
+    os::{
+        fd::{AsRawFd, FromRawFd},
+        unix::{
+            ffi::OsStrExt,
+            fs::{MetadataExt, OpenOptionsExt},
+        },
+    },
+    path::{Component, Path, PathBuf},
 };
 
 use anyhow::Context;
@@ -32,28 +39,185 @@ pub(crate) fn effective_uid() -> u32 {
     unsafe { libc::geteuid() }
 }
 
-/// 创建或复核 owner-only 私有目录；已存在时必须是当前账号拥有、无 group/other 权限的目录。
+/// 创建或复核 owner-only 私有目录；先逐级核验已存在的最长祖先前缀，再在固定的父目录 fd 上逐级
+/// `mkdirat(..., 0o700)` 创建缺失段，已存在时必须是当前账号拥有、无 group/other 权限的目录。
 pub(crate) fn ensure_private_dir(path: &Path) -> anyhow::Result<()> {
-    if !path.is_absolute() {
-        anyhow::bail!("私有目录必须是绝对路径：{}", path.display());
-    }
-    match fs::DirBuilder::new().recursive(true).mode(0o700).create(path) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-        Err(error) => {
-            return Err(error).with_context(|| format!("创建私有目录失败：{}", path.display()));
-        }
-    }
-    let metadata = fs::symlink_metadata(path)
-        .with_context(|| format!("读取私有目录失败：{}", path.display()))?;
-    if !metadata.is_dir()
-        || metadata.file_type().is_symlink()
-        || metadata.uid() != effective_uid()
-        || metadata.mode() & 0o077 != 0
+    ensure_private_dir_pinned(path).map(|_| ())
+}
+
+/// [`ensure_private_dir`] 的固定描述符版本：返回已核验且固定的目标目录句柄。
+pub(crate) fn ensure_private_dir_pinned(path: &Path) -> anyhow::Result<File> {
+    if !path.is_absolute()
+        || path.components().any(|part| matches!(part, Component::ParentDir | Component::CurDir))
+        || path.file_name().is_none()
     {
-        anyhow::bail!("私有目录必须归当前账号所有且禁止 group/other 访问：{}", path.display());
+        anyhow::bail!("私有目录必须是带名称且不含 . 或 .. 的绝对路径：{}", path.display());
     }
-    Ok(())
+    let parts = path
+        .components()
+        .filter_map(|part| match part {
+            Component::Normal(name) => Some(name),
+            Component::RootDir
+            | Component::Prefix(_)
+            | Component::CurDir
+            | Component::ParentDir => None,
+        })
+        .collect::<Vec<_>>();
+    let euid = effective_uid();
+    let mut directory = open_root_trusted(path, "私有目录")?;
+    let mut prefix = PathBuf::from("/");
+    let mut creating = false;
+
+    for (index, component) in parts.iter().enumerate() {
+        let is_leaf = index + 1 == parts.len();
+        prefix.push(component);
+        let name = CString::new(component.as_bytes()).context("私有目录名称包含 NUL")?;
+        if !creating {
+            if let Some(next) = open_existing_dir_step(&directory, &name, &prefix, "私有目录")?
+            {
+                let metadata = next
+                    .metadata()
+                    .with_context(|| format!("读取私有目录元数据失败：{}", prefix.display()))?;
+                if is_leaf {
+                    if !metadata.is_dir() || metadata.uid() != euid || metadata.mode() & 0o077 != 0
+                    {
+                        anyhow::bail!(
+                            "私有目录必须归当前账号所有且禁止 group/other 访问：{}",
+                            prefix.display()
+                        );
+                    }
+                } else if let Some(problem) = ancestor_problem(Facts::of(&metadata), euid) {
+                    anyhow::bail!("私有目录祖先不可信（{problem}）：{}", prefix.display());
+                }
+                directory = next;
+                continue;
+            }
+            creating = true;
+        }
+
+        // SAFETY：directory 是已验证并固定的父目录描述符，name 是单个无 NUL 路径分量。
+        if unsafe { libc::mkdirat(directory.as_raw_fd(), name.as_ptr(), 0o700) } == 0 {
+            directory
+                .sync_all()
+                .with_context(|| format!("同步私有目录父目录失败：{}", prefix.display()))?;
+        } else {
+            let error = std::io::Error::last_os_error();
+            if error.kind() != ErrorKind::AlreadyExists {
+                return Err(error)
+                    .with_context(|| format!("创建私有目录失败：{}", prefix.display()));
+            }
+        }
+        let next = open_existing_dir_step(&directory, &name, &prefix, "私有目录")?
+            .with_context(|| format!("创建后无法固定私有目录：{}", prefix.display()))?;
+        let metadata = next
+            .metadata()
+            .with_context(|| format!("读取私有目录元数据失败：{}", prefix.display()))?;
+        if !metadata.is_dir() || metadata.uid() != euid || metadata.mode() & 0o077 != 0 {
+            anyhow::bail!(
+                "私有目录必须归当前账号所有且禁止 group/other 访问：{}",
+                prefix.display()
+            );
+        }
+        directory = next;
+    }
+
+    directory.sync_all().with_context(|| format!("同步私有目录失败：{}", path.display()))?;
+    Ok(directory)
+}
+
+/// 从根目录起逐级以 `O_NOFOLLOW` 打开并验证已存在的目录及其全部祖先。
+pub(crate) fn require_trusted_directory(path: &Path, what: &str) -> anyhow::Result<File> {
+    if !path.is_absolute()
+        || path.components().any(|part| matches!(part, Component::ParentDir | Component::CurDir))
+    {
+        anyhow::bail!("{what}必须是不含 . 或 .. 的绝对路径：{}", path.display());
+    }
+    let euid = effective_uid();
+    let mut directory = open_root_trusted(path, what)?;
+    let mut prefix = PathBuf::from("/");
+    for part in path.components() {
+        let Component::Normal(component) = part else {
+            continue;
+        };
+        prefix.push(component);
+        let name =
+            CString::new(component.as_bytes()).with_context(|| format!("{what}路径分量含 NUL"))?;
+        let Some(next) = open_existing_dir_step(&directory, &name, &prefix, what)? else {
+            return Err(std::io::Error::from(ErrorKind::NotFound))
+                .with_context(|| format!("{what}不存在：{}", prefix.display()));
+        };
+        let metadata = next
+            .metadata()
+            .with_context(|| format!("读取{what}元数据失败：{}", prefix.display()))?;
+        if let Some(problem) = ancestor_problem(Facts::of(&metadata), euid) {
+            anyhow::bail!("{what}祖先不可信（{problem}）：{}", prefix.display());
+        }
+        directory = next;
+    }
+    Ok(directory)
+}
+
+fn open_root_trusted(display: &Path, what: &str) -> anyhow::Result<File> {
+    let root = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open("/")
+        .context("打开文件系统根目录失败")?;
+    let facts = Facts::of(&root.metadata().context("读取文件系统根目录元数据失败")?);
+    if let Some(problem) = ancestor_problem(facts, effective_uid()) {
+        anyhow::bail!("{what}根祖先不可信（{problem}）：{}", display.display());
+    }
+    Ok(root)
+}
+
+fn open_existing_dir_step(
+    parent: &File,
+    name: &CString,
+    display: &Path,
+    what: &str,
+) -> anyhow::Result<Option<File>> {
+    // SAFETY：parent 是已固定的目录描述符，name 是单个无 NUL 路径分量。
+    let descriptor = unsafe {
+        libc::openat(
+            parent.as_raw_fd(),
+            name.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    if descriptor < 0 {
+        let error = std::io::Error::last_os_error();
+        if error.kind() == ErrorKind::NotFound {
+            return Ok(None);
+        }
+        return Err(error).with_context(|| format!("打开{what}失败：{}", display.display()));
+    }
+    // SAFETY：openat 成功返回的新描述符由本次调用独占拥有。
+    let next = unsafe { File::from_raw_fd(descriptor) };
+    let metadata =
+        next.metadata().with_context(|| format!("读取{what}元数据失败：{}", display.display()))?;
+    let mut entry = std::mem::MaybeUninit::<libc::stat>::zeroed();
+    // SAFETY：parent 与 name 均有效，entry 指向可写 stat 缓冲区。
+    if unsafe {
+        libc::fstatat(
+            parent.as_raw_fd(),
+            name.as_ptr(),
+            entry.as_mut_ptr(),
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    } != 0
+    {
+        return Err(std::io::Error::last_os_error())
+            .with_context(|| format!("复核{what}目录项失败：{}", display.display()));
+    }
+    // SAFETY：fstatat 返回成功后 entry 已初始化。
+    let entry = unsafe { entry.assume_init() };
+    if entry.st_dev != metadata.dev()
+        || entry.st_ino != metadata.ino()
+        || entry.st_mode & libc::S_IFMT != libc::S_IFDIR
+    {
+        anyhow::bail!("{what}目录项在固定时被替换：{}", display.display());
+    }
+    Ok(Some(next))
 }
 
 /// 以非阻塞方式取得进程级独占锁文件；文件描述符关闭即释放锁。

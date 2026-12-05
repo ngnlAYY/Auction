@@ -220,7 +220,7 @@ fn SummarySection(summary: SettlementReturnSummary) -> Element {
                 dd {
                     if let Some(delivery_id) = summary.delivery_id.clone() {
                         Link { to: Route::DeliveryDetail { delivery_id: delivery_id.clone() },
-                            TruncatedText { value: delivery_id, portal: true }
+                            TruncatedText { value: delivery_id, focusable: false, portal: true }
                         }
                     } else {
                         {empty()}
@@ -284,7 +284,7 @@ fn TakeSection(
                     dd {
                         if let Some(delivery_id) = take.delivery_id.clone() {
                             Link { to: Route::DeliveryDetail { delivery_id: delivery_id.clone() },
-                                TruncatedText { value: delivery_id, portal: true }
+                                TruncatedText { value: delivery_id, focusable: false, portal: true }
                             }
                         } else {
                             {empty()}
@@ -404,7 +404,11 @@ fn DispatchRow(dispatch: SettlementReturnDispatch, returned: bool, resend: bool)
             }
             td {
                 Link { to: Route::DeliveryDetail { delivery_id: dispatch.delivery_id.clone() },
-                    TruncatedText { value: dispatch.delivery_id.clone(), portal: true }
+                    TruncatedText {
+                        value: dispatch.delivery_id.clone(),
+                        focusable: false,
+                        portal: true,
+                    }
                 }
             }
             td { "{status}" }
@@ -425,7 +429,7 @@ fn DispatchRow(dispatch: SettlementReturnDispatch, returned: bool, resend: bool)
             td {
                 if let Some(case) = dispatch.authorized_by {
                     Link { to: Route::SettlementReturnDetail { return_id: case.clone() },
-                        TruncatedText { value: case, portal: true }
+                        TruncatedText { value: case, focusable: false, portal: true }
                     }
                 } else {
                     {empty()}
@@ -474,5 +478,209 @@ fn EventSection(events: Vec<SettlementReturnEvent>) -> Element {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::rc::Rc;
+
+    use auction_contracts::AdminSettlementReturnStatus;
+    use auction_web_shared::components::TooltipBrowserFixture;
+    use dioxus::core::{AttributeValue, ElementId, Mutation};
+    use dioxus::history::MemoryHistory;
+    use dioxus::prelude::*;
+    use serde_json::json;
+
+    use super::{DispatchSection, SummarySection, TakeSection};
+    use crate::api::{SettlementReturnDispatch, SettlementReturnSummary, SettlementReturnTake};
+    use crate::surface::auctions::editor::tests::init_i18n;
+
+    #[derive(Clone, PartialEq, Routable)]
+    enum TestRoute {
+        #[route("/")]
+        Host {},
+    }
+
+    #[derive(Clone, PartialEq)]
+    struct TestFixtures {
+        summary: SettlementReturnSummary,
+        take: Option<SettlementReturnTake>,
+        dispatches: Vec<SettlementReturnDispatch>,
+    }
+
+    #[component]
+    fn Host() -> Element {
+        let fixtures = use_context::<TestFixtures>();
+        rsx! {
+            SummarySection { summary: fixtures.summary.clone() }
+            TakeSection {
+                take: fixtures.take.clone(),
+                status: AdminSettlementReturnStatus::Held,
+                unknown_reason: None,
+            }
+            DispatchSection {
+                dispatches: fixtures.dispatches,
+                returned_delivery: None,
+                resend_dispatch_no: None,
+            }
+        }
+    }
+
+    #[test]
+    fn truncated_text_inside_return_detail_links_is_not_focusable() {
+        let delivery_summary = "00000000-0000-4000-8000-000000000001".to_owned();
+        let delivery_take = "00000000-0000-4000-8000-000000000002".to_owned();
+        let delivery_dispatch = "00000000-0000-4000-8000-000000000003".to_owned();
+        let authorized_case = "00000000-0000-4000-8000-000000000004".to_owned();
+        let non_link_return_id = "00000000-0000-4000-8000-000000000005".to_owned();
+
+        let summary: SettlementReturnSummary = serde_json::from_value(json!({
+            "return_id": non_link_return_id,
+            "case_version": 2,
+            "status": "held",
+            "match_state": "fulfillment_terminal",
+            "reason_code": "returned_assets_match",
+            "world_id": "main",
+            "external_mail_id": "42",
+            "received_at": "2026-11-16T01:02:03Z",
+            "obligation_id": "00000000-0000-4000-8000-000000000006",
+            "obligation_kind": "buyer_refund",
+            "auction_id": null,
+            "lot_id": null,
+            "delivery_id": delivery_summary,
+            "dispatch_no": 1,
+            "recipient": "PlayerOne",
+            "credits": 100,
+            "cod": 0,
+            "attachment_count": 1,
+            "plan": "resend",
+            "resend_limit": 2,
+            "resends_used": 0,
+            "asset_location": "returned_in_inbox",
+            "created_at": "2026-11-16T01:02:03Z",
+            "updated_at": "2026-11-16T01:03:03Z",
+            "closed_at": null
+        }))
+        .unwrap();
+        let take: Option<SettlementReturnTake> = Some(
+            serde_json::from_value(json!({
+                "execution_state": "succeeded",
+                "delivery_id": delivery_take,
+                "delivery_status": "succeeded",
+                "failure_code": null,
+                "proven_at": "2026-11-16T01:02:30Z"
+            }))
+            .unwrap(),
+        );
+        let dispatches: Vec<SettlementReturnDispatch> = vec![
+            serde_json::from_value(json!({
+                "dispatch_no": 2,
+                "delivery_id": delivery_dispatch,
+                "delivery_status": "sending",
+                "sending_at": "2026-11-16T01:02:40Z",
+                "completed_at": null,
+                "authorized_by": authorized_case
+            }))
+            .unwrap(),
+        ];
+
+        let browser = Rc::new(TooltipBrowserFixture::new());
+        let history = Rc::new(MemoryHistory::with_initial_path("/"));
+        let mut dom = VirtualDom::new(|| {
+            init_i18n();
+            rsx! { Router::<TestRoute> {} }
+        })
+        .with_root_context(history as Rc<dyn History>)
+        .with_root_context(browser.clone())
+        .with_root_context(TestFixtures { summary, take, dispatches });
+
+        let mut edits = dom.rebuild_to_vec().edits;
+        for _ in 0..3 {
+            dom.process_events();
+            edits.extend(dom.render_immediate_to_vec().edits);
+        }
+
+        // 先为每个截断组件注册宿主节点并触发 mouseenter，使其进入 truncated=true。
+        let mut by_value = HashMap::<String, ElementId>::new();
+        let mut trigger_ids = HashMap::<ElementId, String>::new();
+        for edit in &edits {
+            match edit {
+                Mutation::SetAttribute {
+                    id,
+                    name: "data-full-value",
+                    value: AttributeValue::Text(v),
+                    ..
+                } => {
+                    by_value.insert(v.clone(), *id);
+                }
+                Mutation::SetAttribute {
+                    id, name: "id", value: AttributeValue::Text(v), ..
+                } if v.ends_with("-trigger") => {
+                    trigger_ids.insert(*id, v.clone());
+                }
+                _ => {}
+            }
+        }
+        for value in [
+            &delivery_summary,
+            &delivery_take,
+            &delivery_dispatch,
+            &authorized_case,
+            &non_link_return_id,
+        ] {
+            let id = by_value[value];
+            let trigger_id = &trigger_ids[&id];
+            browser.add_focusable(trigger_id);
+            crate::surface::test_events::dispatch_mouse_event(&dom, id, "mouseenter");
+        }
+        for _ in 0..3 {
+            dom.process_events();
+            edits.extend(dom.render_immediate_to_vec().edits);
+        }
+
+        let mut tabindexes = HashMap::<ElementId, String>::new();
+        let mut roles = HashMap::<ElementId, String>::new();
+        for edit in edits {
+            match edit {
+                Mutation::SetAttribute {
+                    id,
+                    name: "tabindex",
+                    value: AttributeValue::Text(v),
+                    ..
+                } => {
+                    tabindexes.insert(id, v);
+                }
+                Mutation::SetAttribute {
+                    id,
+                    name: "tabindex",
+                    value: AttributeValue::None,
+                    ..
+                } => {
+                    tabindexes.remove(&id);
+                }
+                Mutation::SetAttribute {
+                    id, name: "role", value: AttributeValue::Text(v), ..
+                } => {
+                    roles.insert(id, v);
+                }
+                Mutation::SetAttribute {
+                    id, name: "role", value: AttributeValue::None, ..
+                } => {
+                    roles.remove(&id);
+                }
+                _ => {}
+            }
+        }
+
+        for link_value in [delivery_summary, delivery_take, delivery_dispatch, authorized_case] {
+            let id = by_value.get(&link_value).copied().expect("应渲染链接内截断文本");
+            assert_eq!(tabindexes.get(&id), None, "链接内截断文本不应可聚焦: {link_value}");
+            assert_eq!(roles.get(&id), None, "链接内截断文本不应有 button role: {link_value}");
+        }
+        let non_link_id = by_value.get(&non_link_return_id).copied().expect("应渲染非链接截断文本");
+        assert_eq!(tabindexes.get(&non_link_id).map(String::as_str), Some("0"));
+        assert_eq!(roles.get(&non_link_id).map(String::as_str), Some("button"));
     }
 }

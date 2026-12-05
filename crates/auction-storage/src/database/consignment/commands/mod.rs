@@ -17,6 +17,7 @@ pub(crate) mod session;
 mod snapshot;
 mod target;
 mod termination;
+pub(in crate::database::consignment) use termination::close_resources;
 #[cfg(feature = "test-db")]
 pub mod test_access_v2;
 mod withdraw;

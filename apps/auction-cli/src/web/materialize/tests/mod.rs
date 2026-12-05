@@ -36,6 +36,7 @@ impl TempRoot {
     fn new() -> Self {
         let root = std::env::temp_dir().join(format!("auction-web-{}", Uuid::new_v4()));
         fs::create_dir_all(&root).unwrap();
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
         Self(root)
     }
 }

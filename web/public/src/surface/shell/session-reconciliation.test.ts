@@ -256,3 +256,85 @@ test.each([false, true])(
     }
   },
 );
+
+test("在途会话读取失败期间，跨标签页确认退出会在 checkSession 早退与失败分支卸载旧账号", async () => {
+  const mounted = fixture(ALICE);
+  const failed = Promise.withResolvers<Response>();
+  try {
+    await settle();
+    expect(mounted.commandOwner()).toBe(ALICE.user_id);
+
+    mounted.server.read = () => failed.promise;
+    mounted.checkSession("authentication_failed");
+    await settle();
+    // 正在进行 reconcile 读取时触发 focus（refresh 早退分支），另一标签页已写 confirmed。
+    mounted.browser.storage.set("hv.public.session-logout-revision", "logout-rev-1");
+    mounted.browser.focus();
+    expect(mounted.commandOwner.peek()).toBeNull();
+    expect(mounted.session.peek()).toEqual(ok(null));
+
+    // 释放上一轮持有锁的在途读取，再以正常 read 验证后续对账与失败分支。
+    failed.resolve(reject("storage_unavailable", 503));
+    await settle();
+
+    // 另一场景：在途读取失败但未收到 storage 事件，失败分支仍核对最新 confirmed 与 primary。
+    mounted.server.read = () => success(ALICE);
+    mounted.checkSession("cookie_changed");
+    await settle();
+    expect(mounted.commandOwner()).toBe(ALICE.user_id);
+
+    const failSecond = Promise.withResolvers<Response>();
+    mounted.server.read = () => failSecond.promise;
+    mounted.checkSession("refresh");
+    await settle();
+    mounted.server.identity = null;
+    mounted.browser.storage.set("hv.public.session-logout-revision", "logout-rev-2");
+    mounted.browser.storage.set(PUBLIC_SESSION_CHANGE_STORAGE_KEY, "primary-rev-2");
+    mounted.server.read = () => success(null);
+    failSecond.resolve(reject("storage_unavailable", 503));
+    await settle();
+    expect(mounted.commandOwner()).toBeNull();
+    expect(mounted.session()).toEqual(ok(null));
+    expect(mounted.sessionEndedElsewhere()).toBe(false);
+  } finally {
+    failed.resolve(reject("storage_unavailable", 503));
+    mounted.dispose();
+  }
+});
+
+test("在途会话读取失败期间，另一标签页换号通知 cookie_changed 与主修订变更均触发重读", async () => {
+  const mounted = fixture(ALICE);
+  const inFlight = Promise.withResolvers<Response>();
+  try {
+    await settle();
+    mounted.server.read = () => inFlight.promise;
+    mounted.checkSession("authentication_failed");
+    await settle();
+
+    // 跨标签页换号并派发 cookie_changed，不能被 pending 中的 reconcile 跳过。
+    mounted.server.identity = BOB;
+    mounted.browser.storage.set(PUBLIC_SESSION_CHANGE_STORAGE_KEY, BOB.user_id);
+    mounted.server.read = () => success(BOB);
+    mounted.browser.notifySessionRevision();
+    inFlight.resolve(reject("storage_unavailable", 503));
+    await settle();
+    expect(mounted.commandOwner()).toBe(BOB.user_id);
+    expect(mounted.session()).toEqual(ok(BOB));
+
+    // 即使未收到 storage 事件，只要主修订在失败前已变，失败分支也必须重读新账号。
+    const second = Promise.withResolvers<Response>();
+    mounted.server.read = () => second.promise;
+    mounted.checkSession("refresh");
+    await settle();
+    mounted.server.identity = ALICE;
+    mounted.browser.storage.set(PUBLIC_SESSION_CHANGE_STORAGE_KEY, ALICE.user_id);
+    mounted.server.read = () => success(ALICE);
+    second.resolve(reject("storage_unavailable", 503));
+    await settle();
+    expect(mounted.commandOwner()).toBe(ALICE.user_id);
+    expect(mounted.session()).toEqual(ok(ALICE));
+  } finally {
+    inFlight.resolve(reject("storage_unavailable", 503));
+    mounted.dispose();
+  }
+});

@@ -14,11 +14,16 @@ type HmacSha256 = Hmac<Sha256>;
 /// 测试用挑战码密码适配器。
 pub(crate) struct FakeChallengeCrypto {
     key: [u8; 32],
+    previous: Vec<[u8; 32]>,
 }
 
 impl FakeChallengeCrypto {
     pub(crate) fn new() -> Self {
-        Self { key: [0x6b; 32] }
+        Self { key: [0x6b; 32], previous: Vec::new() }
+    }
+
+    pub(crate) fn rotated(key: [u8; 32], previous: Vec<[u8; 32]>) -> Self {
+        Self { key, previous }
     }
 
     fn aad_bytes(aad: &ChallengeAad) -> Vec<u8> {
@@ -112,5 +117,24 @@ impl RightChallengeCrypto for FakeChallengeCrypto {
         mac.update(&Self::aad_bytes(&aad));
         mac.update(code.as_bytes());
         Ok(mac.finalize().into_bytes().into())
+    }
+
+    fn previous_macs(
+        &self,
+        aad: ChallengeAad,
+        code: &ChallengeCode,
+    ) -> Result<Vec<[u8; 32]>, RightCryptoError> {
+        let aad = Self::aad_bytes(&aad);
+        self.previous
+            .iter()
+            .map(|previous| {
+                let Ok(mut mac) = HmacSha256::new_from_slice(previous) else {
+                    return Err(RightCryptoError);
+                };
+                mac.update(&aad);
+                mac.update(code.as_bytes());
+                Ok(mac.finalize().into_bytes().into())
+            })
+            .collect()
     }
 }

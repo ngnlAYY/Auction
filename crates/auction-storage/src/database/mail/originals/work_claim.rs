@@ -46,8 +46,8 @@ pub(crate) use disposition_claimable;
 /// `$1` 是租约时长（微秒，见 [`claim_lease_micros`]）。
 macro_rules! disposition_claim_columns {
     () => {
-        "w.id, w.decision_id, w.delivery_id, w.action, w.manifest_digest, d.payload,
-         d.fencing_version, d.attempt_count,
+        "w.id, w.decision_id, w.delivery_id, w.action, w.expected_observation_id,
+         w.manifest_digest, d.payload, d.fencing_version, d.attempt_count,
          (SELECT at FROM sql_clock) AS claimed_at,
          (SELECT at FROM sql_clock) + ($1 * interval '1 microsecond') AS lease_until"
     };
@@ -79,6 +79,7 @@ pub(crate) async fn claim_selected_in_tx(
     let work_id: Uuid = row.try_get("id")?;
     let decision_id: Uuid = row.try_get("decision_id")?;
     let delivery_id: Uuid = row.try_get("delivery_id")?;
+    let expected_observation_id: Uuid = row.try_get("expected_observation_id")?;
     let action = match row.try_get::<String, _>("action")?.as_str() {
         "take" => DispositionAction::Take,
         "return" => DispositionAction::Return,
@@ -173,5 +174,6 @@ pub(crate) async fn claim_selected_in_tx(
             .map_err(invariant_decoding("consignment_work_attempt"))?,
         lease_until,
         manifest,
+        expected_observation_id,
     })
 }

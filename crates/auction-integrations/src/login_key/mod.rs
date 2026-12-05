@@ -11,8 +11,9 @@ use auction_application::core::ApplicationFuture;
 use auction_application::core::diagnostics::DiagnosticContext;
 use auction_application::mail::{
     MailLoginKey, MailLoginKeyEnvelope, MailLoginKeyEnvelopeReader, MailLoginKeyIssue,
-    MailLoginKeyIssuer, MailLoginKeyReader, MailProcessingError,
+    MailLoginKeyIssuer, MailLoginKeyReader, MailProcessingError, zeroize_bytes,
 };
+use auction_domain::DataKeyDomain;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use ring::rand::{SecureRandom, SystemRandom};
 use uuid::Uuid;
@@ -32,6 +33,7 @@ pub enum LoginKeyCryptoError {
     Decryption,
     InvalidEnvelope,
     KeyMismatch,
+    WrongDomain,
     FingerprintMismatch,
     InvalidPlaintext,
 }
@@ -47,13 +49,23 @@ impl std::error::Error for LoginKeyCryptoError {}
 /// 为 Users owner 签发密文信封的登录 key issuer。
 pub struct MoogleMailLoginKeyIssuer {
     data_key: Arc<DataKey>,
+    domain: Option<DataKeyDomain>,
     random: SystemRandom,
 }
 
 impl MoogleMailLoginKeyIssuer {
     /// 使用敏感配置中的独立用户登录 key 数据密钥建立签发器。
     pub fn new(data_key: Arc<DataKey>) -> Self {
-        Self { data_key, random: SystemRandom::new() }
+        Self { data_key, domain: None, random: SystemRandom::new() }
+    }
+
+    /// 由用户登录域密钥环建立签发器；非 `UserLogin` 域在签发或封装时失败关闭。
+    pub fn from_keyring(keys: &Keyring) -> Self {
+        Self {
+            data_key: Arc::clone(keys.current()),
+            domain: Some(keys.domain()),
+            random: SystemRandom::new(),
+        }
     }
 
     fn issue_now(&self, user_id: Uuid) -> Result<MailLoginKeyIssue, ApplicationError> {
@@ -63,12 +75,15 @@ impl MoogleMailLoginKeyIssuer {
     }
 
     fn generate_admin_now(&self, user_id: Uuid) -> Result<AdminUserKeyIssue, ApplicationError> {
+        if self.domain.is_some_and(|domain| domain != DataKeyDomain::UserLogin) {
+            return Err(crypto_error(LoginKeyCryptoError::WrongDomain));
+        }
         if user_id.is_nil() {
             return Err(MailProcessingError::InvalidLoginKey.into());
         }
         let mut entropy = [0_u8; LOGIN_KEY_ENTROPY_BYTES];
         if let Err(diagnostic_cause) = self.random.fill(&mut entropy) {
-            entropy.fill(0);
+            zeroize_bytes(&mut entropy);
             safe_diagnostics::error(
                 "login_key",
                 "generate_entropy",
@@ -78,10 +93,10 @@ impl MoogleMailLoginKeyIssuer {
             return Err(crypto_error(LoginKeyCryptoError::RandomSource));
         }
         let encoded = URL_SAFE_NO_PAD.encode(entropy.as_slice());
-        entropy.fill(0);
+        zeroize_bytes(&mut entropy);
         let key = MailLoginKey::from_encoded(&encoded).map_err(ApplicationError::from);
         let mut encoded_bytes = encoded.into_bytes();
-        encoded_bytes.fill(0);
+        zeroize_bytes(&mut encoded_bytes);
         self.seal_admin_key_now(user_id, key?)
     }
 
@@ -90,6 +105,9 @@ impl MoogleMailLoginKeyIssuer {
         user_id: Uuid,
         key: MailLoginKey,
     ) -> Result<AdminUserKeyIssue, ApplicationError> {
+        if self.domain.is_some_and(|domain| domain != DataKeyDomain::UserLogin) {
+            return Err(crypto_error(LoginKeyCryptoError::WrongDomain));
+        }
         if user_id.is_nil() {
             return Err(MailProcessingError::InvalidLoginKey.into());
         }
@@ -184,6 +202,9 @@ where
         envelope: MailLoginKeyEnvelope,
         allow_admin_manual: bool,
     ) -> Result<MailLoginKey, ApplicationError> {
+        if self.keys.domain() != DataKeyDomain::UserLogin {
+            return Err(crypto_error(LoginKeyCryptoError::WrongDomain));
+        }
         if user_id.is_nil() {
             return Err(MailProcessingError::InvalidLoginKey.into());
         }
@@ -360,5 +381,47 @@ mod tests {
         let stale_reader =
             MoogleMailLoginKeyReader::new(Arc::new(StaticEnvelope(stale_envelope.clone())), single);
         assert!(AdminLoginKeyOpener::open(&stale_reader, user_id, stale_envelope).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn wrong_data_key_domain_fails_closed_for_issuer_and_reader() {
+        use auction_application::mail::MailLoginKeyReader;
+
+        let user_id = Uuid::new_v4();
+        let login_keyring =
+            Arc::new(Keyring::single(DataKeyDomain::UserLogin, data_key("user_login-2026-11", 7)));
+        let valid_issuer = MoogleMailLoginKeyIssuer::from_keyring(&login_keyring);
+        let issued =
+            AdminLoginKeyIssuer::generate(&valid_issuer, user_id).await.expect("同域签发成功");
+
+        for wrong_domain in
+            [DataKeyDomain::Equipment, DataKeyDomain::Credential, DataKeyDomain::MailDiagnostics]
+        {
+            let wrong_keyring =
+                Arc::new(Keyring::single(wrong_domain, data_key("user_login-2026-11", 7)));
+            let wrong_reader = MoogleMailLoginKeyReader::new(
+                Arc::new(StaticEnvelope(issued.envelope.clone())),
+                Arc::clone(&wrong_keyring),
+            );
+            assert!(
+                MailLoginKeyReader::read(&wrong_reader, user_id).await.is_err(),
+                "非 UserLogin 域不得解密登录 key: {wrong_domain:?}"
+            );
+            assert!(
+                AdminLoginKeyOpener::open(&wrong_reader, user_id, issued.envelope.clone())
+                    .await
+                    .is_err(),
+                "非 UserLogin 域不得打开登录 key: {wrong_domain:?}"
+            );
+
+            let wrong_issuer = MoogleMailLoginKeyIssuer::from_keyring(&wrong_keyring);
+            assert!(MailLoginKeyIssuer::issue(&wrong_issuer, user_id).await.is_err());
+            assert!(AdminLoginKeyIssuer::generate(&wrong_issuer, user_id).await.is_err());
+            let cloned_key = auction_application::mail::MailLoginKey::from_encoded(
+                &issued.key.with_encoded(str::to_owned),
+            )
+            .expect("有效登录 key");
+            assert!(AdminLoginKeyIssuer::seal(&wrong_issuer, user_id, cloned_key).await.is_err());
+        }
     }
 }

@@ -85,19 +85,22 @@ pub(super) fn DeliveryFilters(
         from_error.set(None);
         to_error.set(None);
     }));
+    let selected_category = draft().category;
     rsx! {
         div { class: "admin-delivery-filter",
             label { r#for: "delivery-status",
                 {t!("delivery-filter")}
                 select {
                     id: "delivery-status",
-                    value: status,
+                    value: status.clone(),
                     onchange: move |event| on_status_change.call(event.value()),
-                    option { value: "", {t!("delivery-all")} }
-                    for status in DELIVERY_STATUS_VALUES {
+                    option { value: "", selected: status.is_empty(), {t!("delivery-all")} }
+                    for option_status in DELIVERY_STATUS_VALUES {
+                        // 动态选项在 select 之后挂载，逐项标记 selected 以保持首帧选中与当前筛选一致。
                         option {
-                            value: status,
-                            {delivery_status_label(status)}
+                            value: option_status,
+                            selected: status == option_status,
+                            {delivery_status_label(option_status)}
                         }
                     }
                 }
@@ -160,11 +163,15 @@ pub(super) fn DeliveryFilters(
                     span { {t!("delivery-category")} }
                     select {
                         id: "delivery-category",
-                        value: "{draft().category}",
+                        value: "{selected_category}",
                         onchange: move |event| draft.write().category = event.value(),
-                        option { value: "", {t!("delivery-all")} }
+                        option { value: "", selected: selected_category.is_empty(), {t!("delivery-all")} }
                         for value in DELIVERY_CATEGORY_VALUES {
-                            option { value: value, {delivery_category_label(value)} }
+                            option {
+                                value: value,
+                                selected: selected_category == value,
+                                {delivery_category_label(value)}
+                            }
                         }
                     }
                 }
@@ -234,7 +241,30 @@ mod tests {
 
     use super::{DeliveryFilters, DeliveryFiltersDraft};
     use crate::surface::auctions::editor::tests::{mount_writer, writer_form};
-    use crate::surface::realtime::text_attributes;
+    use crate::surface::realtime::{selected_options, text_attributes};
+
+    #[test]
+    fn delivery_filters_mark_status_and_category_selected_on_initial_render() {
+        let (_page, edits) = mount_writer(|| {
+            rsx! {
+                DeliveryFilters {
+                    status: "failed",
+                    recipient: "",
+                    reference: "",
+                    template: "",
+                    category: "settlement",
+                    world: "",
+                    created_from: "",
+                    created_to: "",
+                    on_status_change: |_| {},
+                    on_filters_change: |_| {},
+                }
+            }
+        });
+        let mut selected = selected_options(&edits);
+        selected.sort_unstable();
+        assert_eq!(selected, ["failed", "settlement"]);
+    }
 
     #[test]
     fn invalid_delivery_time_blocks_submit_and_unedited_prefill_keeps_precision() {

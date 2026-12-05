@@ -100,6 +100,18 @@ async fn postgres_consignment_order_resolve_refund_converts_once_through_the_fun
         .await
         .expect_err("同 ID 异请求");
     assert!(matches!(other, ConsignmentError::CommandIdConflict));
+    // `[ST-P1-21]`：即使新请求指向不存在的合同，也必须先仲裁账本返回 CommandIdConflict，而非 404。
+    let missing_conflict = service
+        .resolve(resolve_input(
+            1,
+            Uuid::from_u128(0x99),
+            1,
+            OrderResolveAction::RefundLost,
+            proof(),
+        ))
+        .await
+        .expect_err("同 ID 指向不存在合同也必须报命令冲突");
+    assert!(matches!(missing_conflict, ConsignmentError::CommandIdConflict));
     // 另一条命令想再退一次：已有退款处置，确定拒绝，资金不再变化。
     let second = service
         .resolve(resolve_input(2, contract(), 1, OrderResolveAction::RefundLost, proof()))

@@ -43,7 +43,8 @@ pub(crate) async fn set_admin_business_world_enabled(
     enabled: bool,
     expected_policy_revision: i64,
 ) -> Result<AdminBusinessWorld, AdminWriteFailure> {
-    if !matches!(world_id.as_str(), "main" | "isekai")
+    if command_id.is_nil()
+        || !matches!(world_id.as_str(), "main" | "isekai")
         || expected_policy_revision <= 0
         || expected_policy_revision > MAX_JSON_SAFE_INTEGER
     {
@@ -179,5 +180,25 @@ mod tests {
             decode(admin_fixture!("world-command"), "/data/world", "enabled");
         let world = decode_world(command.data.world).expect("世界命令回执");
         assert_eq!((world.id.as_str(), world.enabled, world.policy_revision), ("isekai", false, 2));
+    }
+
+    #[test]
+    fn world_command_rejects_nil_command_id_before_sending() {
+        use std::future::Future;
+        use std::pin::pin;
+        use std::task::{Context, Poll, Waker};
+
+        use uuid::Uuid;
+
+        use super::set_admin_business_world_enabled;
+        use crate::api::AdminWriteFailure;
+
+        let mut future =
+            pin!(set_admin_business_world_enabled(Uuid::nil(), "main".to_owned(), true, 1));
+        let Poll::Ready(result) = future.as_mut().poll(&mut Context::from_waker(Waker::noop()))
+        else {
+            panic!("nil command_id 应立即失败");
+        };
+        assert_eq!(result, Err(AdminWriteFailure::not_sent("invalid_request")));
     }
 }

@@ -99,7 +99,8 @@ sends AS (
                AND bound.fencing_version = candidate.fencing_version)
 ),
 returns AS (
-    SELECT LEAST(consumed.recorded_at, inbound.received_at + interval '3 minutes') AS cutoff,
+    SELECT consumed.return_mail_id,
+           LEAST(consumed.recorded_at, inbound.received_at + interval '3 minutes') AS cutoff,
            inbound.id = recovery.return_mail_id AS current_return
     FROM public.settlement_recoveries AS recovery
     JOIN public.settlement_recovery_return_consumptions AS consumed
@@ -111,15 +112,50 @@ returns AS (
     system_settlement_return_source!(),
     r#"
 ),
+possible_sends AS (
+    SELECT sends.sending_at, sends.frozen, sends.mid
+    FROM sends
+    WHERE NOT sends.unsent
+),
+ordered_returns AS (
+    SELECT returns.return_mail_id,
+           returns.cutoff,
+           returns.current_return,
+           lag(returns.cutoff) OVER (ORDER BY returns.cutoff, returns.return_mail_id)
+               AS previous_cutoff
+    FROM returns
+),
+interval_counts AS (
+    SELECT return_row.return_mail_id, count(send_row.sending_at) AS send_count
+    FROM ordered_returns AS return_row
+    LEFT JOIN possible_sends AS send_row
+      ON send_row.sending_at IS NOT NULL
+     AND (return_row.previous_cutoff IS NULL
+          OR send_row.sending_at >= return_row.previous_cutoff)
+     AND send_row.sending_at < return_row.cutoff
+    GROUP BY return_row.return_mail_id
+),
 facts AS (
     SELECT
         (SELECT count(*) FROM returns WHERE returns.current_return) AS current_returns,
         (SELECT count(*) FROM returns) AS return_count,
-        (SELECT count(*) FROM sends WHERE NOT sends.unsent) AS send_count,
-        (SELECT count(*) FROM sends
-         WHERE NOT sends.unsent AND (NOT sends.frozen OR sends.mid IS NULL)) AS sends_without_mid,
-        (SELECT count(DISTINCT sends.mid) FROM sends
-         WHERE NOT sends.unsent AND sends.mid IS NOT NULL) AS distinct_mids,
+        (SELECT count(*) FROM possible_sends) AS send_count,
+        EXISTS (SELECT 1 FROM possible_sends WHERE sending_at IS NULL)
+            AS sends_with_null_sending_at,
+        (EXISTS (SELECT 1 FROM interval_counts WHERE send_count <> 1)
+         OR EXISTS (
+             SELECT 1 FROM possible_sends AS send_row
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM ordered_returns AS return_row
+                 WHERE (return_row.previous_cutoff IS NULL
+                        OR send_row.sending_at >= return_row.previous_cutoff)
+                   AND send_row.sending_at < return_row.cutoff
+             )
+         )) AS interval_mismatch,
+        (SELECT count(*) FROM possible_sends
+         WHERE NOT frozen OR mid IS NULL) AS sends_without_mid,
+        (SELECT count(DISTINCT mid) FROM possible_sends
+         WHERE mid IS NOT NULL) AS distinct_mids,
         EXISTS (
             SELECT 1
             FROM sends
@@ -127,7 +163,8 @@ facts AS (
             WHERE returns.current_return AND sends.sending_at >= returns.cutoff
         ) AS send_after_return,
         COALESCE(
-            (SELECT min(sends.sending_at) FROM sends) < (SELECT min(returns.cutoff) FROM returns),
+            (SELECT min(possible_sends.sending_at) FROM possible_sends)
+                < (SELECT min(returns.cutoff) FROM returns),
             false) AS first_send_before_return,
         EXISTS (
             SELECT 1
@@ -142,18 +179,25 @@ SELECT CASE
            WHEN current_returns <> 1 THEN 'return_not_current'
            WHEN in_flight THEN 'send_in_flight'
            WHEN send_count = return_count AND first_send_before_return
+                AND NOT sends_with_null_sending_at
+                AND NOT interval_mismatch
                 AND NOT send_after_return THEN NULL
            WHEN sends_without_mid = 0 AND distinct_mids = send_count
                 AND send_count = return_count AND first_send_before_return THEN NULL
            WHEN send_count > return_count AND sends_without_mid = 0 THEN 'sends_exceed_returns'
            WHEN send_count > return_count THEN 'send_without_sent_mid'
            WHEN send_count < return_count OR NOT first_send_before_return
+                OR sends_with_null_sending_at
+                OR (NOT send_after_return AND interval_mismatch)
                THEN 'send_records_incomplete'
            ELSE 'send_after_return'
        END AS blocker,
        CASE
            WHEN current_returns = 1 AND NOT in_flight AND send_count = return_count
-                AND first_send_before_return AND NOT send_after_return THEN 'count'
+                AND first_send_before_return
+                AND NOT sends_with_null_sending_at
+                AND NOT interval_mismatch
+                AND NOT send_after_return THEN 'count'
            WHEN current_returns = 1 AND NOT in_flight AND sends_without_mid = 0
                 AND distinct_mids = send_count AND send_count = return_count
                 AND first_send_before_return THEN 'sent_mid'

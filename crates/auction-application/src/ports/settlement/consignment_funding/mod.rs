@@ -15,7 +15,8 @@ mod tests;
 
 pub use cash::{CashLeg, CashPhase, CashReceipt, SettleCash};
 pub use certify::{
-    CertifyCod, CertifyReceipt, CodLeg, DispatchFreeze, FreshCashObservation, ReceiptKey,
+    CertifyCod, CertifyReceipt, CodLeg, DispatchFreeze, FreshCashBinding, FreshCashObservation,
+    ReceiptKey,
 };
 pub use opening::{AttributionReceipt, RegisterOpeningAttribution};
 pub use preflight::{ConsignmentFundingPreflight, FundingPreflightFact, FundingUnavailable};

@@ -11,8 +11,15 @@ ExecStart=/usr/local/bin/node_exporter --web.listen-address=127.0.0.1:9100
 Restart=on-failure
 RestartSec=5s
 NoNewPrivileges=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
 # 保留主机挂载视图，避免私有 mount namespace 改变文件系统观测。
 RestrictAddressFamilies=AF_UNIX AF_INET
+CapabilityBoundingSet=
+MemoryMax=128M
+TasksMax=64
+LimitCORE=0
 
 [Install]
 WantedBy=multi-user.target

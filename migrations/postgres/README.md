@@ -49,7 +49,7 @@ VALUES (76, 'breaking');
 
 ## 索引
 
-当前 head 为 `000153`，与[ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json)的 `database_schema_version` 一致；新增迁移必须同时推进这两处。
+当前 head 为 `000154`，与[ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json)的 `database_schema_version` 一致；新增迁移必须同时推进这两处。
 
 | 版本 | 主题 |
 | --- | --- |
@@ -206,3 +206,5 @@ VALUES (76, 'breaking');
 | 000151 | `snapshot_invalid`/`filter_rejected` 诊断必须带字符串 `detail_code`，补齐 000056 的 JSON null 分支；`NOT VALID` 只约束新写入；登记 breaking |
 | 000152 | 账户挂单的 `withdraw` 命令事件要求 `actor_ref` 等于卖家账户 ID；匿名挂单同名门不变；登记 breaking |
 | 000153 | 审计收口：资金返还绑定同一份退件领回证明与原派发 `returned_delivery` 来源；运行账号入口补撤 schema 级 `PUBLIC` 默认 ACL；opening 份额只能被同 UID 实收消费；寄售合同发行必须来自同合同收据；处罚构成项绑定买家/周期/规则；付款履约转 recovery 失败码时重跑闭账归属；登记 breaking |
+| 000154 | 审计 P0 收口：`consignment_work_closures` 主键扩为 `(work_id, position_id)` 并核验工作与仓位同属同一决定；`c7_guard_order_resolution` 补全 Sale 活跃与同代未封闭校验；`consignment_dispatch_attempts` 新增原件/载体腿代次与封闭守卫；登记 breaking |
+| 000155 | 审计 P1 收口：`recovery_payment_return_attributable_000123` 补齐 `sent_mid` 归属分支；`c7_check_command_loss_fact` 放行同 `position_id` 与摘要的异 `command_id` 合法重放复用既有 `consignment_loss_proofs` 行；对 12 张只追加命令/资金分录与收据表撤回 `auction_runtime` `UPDATE`/`DELETE` 并补行级与语句级只追加触发器（`credential_admin_commands` 仅放行父 `credential_keys` 删除触发的 `ON DELETE SET NULL`），授权入口再包装 `000153`；登记 breaking |

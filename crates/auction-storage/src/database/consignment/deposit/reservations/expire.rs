@@ -80,9 +80,10 @@ pub(crate) async fn expire_stage(
     else {
         return reject(writer, DepositBusinessRejection::ListingNotActive, now).await;
     };
-    // 季末关闭可先于 Worker 退休到期预约；终态挂单只推进预约与持有，不再伪造
-    // 挂单版本或事件（不变量 2、6）。
-    if current.snapshot.state == ListingState::AwaitingDeposit {
+    // 季末关闭或挂单到期可先于 Worker 退休到期预约；终态或已过期的挂单不再伪造版本或事件
+    // （不变量 2、6；[ST-P1-17b]）。
+    if current.snapshot.state == ListingState::AwaitingDeposit && now < current.snapshot.expires_at
+    {
         let projection = next_version(current_snapshot(&current))?;
         writer
             .stage_listing_update(

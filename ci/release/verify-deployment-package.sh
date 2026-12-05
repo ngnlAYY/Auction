@@ -312,18 +312,6 @@ if [[ -n $tag ]]; then
 	[[ $tag =~ ^v[0-9] ]] || fail "不是发布 tag：$tag"
 	printf '%s\n' "${release_tags[@]}" | grep -Fxq -- "$tag" ||
 		fail "本地不存在发布 tag：$tag"
-	remote_tag=$(git -C "$repository_root" ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}" 2>/dev/null) ||
-		fail "无法读取远程发布 tag：$tag"
-	remote_tag_object=$(printf '%s\n' "$remote_tag" | awk -v ref="refs/tags/$tag" '$2 == ref { print $1 }')
-	remote_commit=$(printf '%s\n' "$remote_tag" | awk -v ref="refs/tags/$tag^{}" '$2 == ref { print $1 }')
-	[[ -n $remote_tag_object ]] || fail "GitHub 仓库缺少发布 tag：$tag"
-	if [[ -z $remote_commit ]]; then remote_commit=$remote_tag_object; fi
-	local_tag_object=$(git -C "$repository_root" rev-parse --verify "$tag^{tag}" 2>/dev/null ||
-		git -C "$repository_root" rev-parse --verify "$tag^{commit}" 2>/dev/null) ||
-		fail "无法解析本地发布 tag：$tag"
-	[[ $local_tag_object == "$remote_tag_object" ]] || fail "本地发布 tag 与远程不一致：$tag"
-	git -C "$repository_root" merge-base --is-ancestor "$commit" "$remote_commit" ||
-		fail "构建提交 $commit 不能从远程发布 tag $tag 到达"
 	git -C "$repository_root" merge-base --is-ancestor "$commit" "$tag" ||
 		fail "构建提交 $commit 不能从发布 tag $tag 到达"
 else
@@ -340,6 +328,20 @@ else
 		fail "构建提交 $commit 可从 ${#matching_tags[@]} 个发布 tag 到达；必须显式指定 --tag"
 	tag=${matching_tags[0]}
 	[[ -n $tag ]] || fail "构建提交 $commit 不能从任何发布 tag 到达"
+fi
+if [[ $offline != true ]]; then
+	remote_tag=$(git -C "$repository_root" ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}" 2>/dev/null) ||
+		fail "无法读取远程发布 tag：$tag"
+	remote_tag_object=$(printf '%s\n' "$remote_tag" | awk -v ref="refs/tags/$tag" '$2 == ref { print $1 }')
+	remote_commit=$(printf '%s\n' "$remote_tag" | awk -v ref="refs/tags/$tag^{}" '$2 == ref { print $1 }')
+	[[ -n $remote_tag_object ]] || fail "GitHub 仓库缺少发布 tag：$tag"
+	if [[ -z $remote_commit ]]; then remote_commit=$remote_tag_object; fi
+	local_tag_object=$(git -C "$repository_root" rev-parse --verify "$tag^{tag}" 2>/dev/null ||
+		git -C "$repository_root" rev-parse --verify "$tag^{commit}" 2>/dev/null) ||
+		fail "无法解析本地发布 tag：$tag"
+	[[ $local_tag_object == "$remote_tag_object" ]] || fail "本地发布 tag 与远程不一致：$tag"
+	git -C "$repository_root" merge-base --is-ancestor "$commit" "$remote_commit" ||
+		fail "构建提交 $commit 不能从远程发布 tag $tag 到达"
 fi
 
 # 发布 tag 与归档版本由发布工作流绑定；不一致时页面技术栈阈值与回执来源会指向错误的发行。

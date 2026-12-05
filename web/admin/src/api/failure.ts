@@ -295,18 +295,24 @@ function normalizeHttpCode(
   // 只允许完整的 413 契约信封证明正文在入口处被拒绝；非契约 413 的来源不可证。
   // 服务端只提供协议码，不能自行提供浏览器的未发送标记或端点标记。
   const expectedStatus = rejectionStatus(endpoint, code);
-  if (!validHttpProtocolCode(code) || (expectedStatus !== null && expectedStatus !== status)) {
+  if (
+    !validHttpProtocolCode(code, endpoint) ||
+    (expectedStatus !== null && expectedStatus !== status)
+  ) {
     return `http_${status}`;
   }
   return code;
 }
 
-/** 远端回执不可携带浏览器内部的阶段标记或构造失败码。 */
-export function validHttpProtocolCode(code: string): boolean {
+/** 远端回执不可携带浏览器内部的阶段标记或构造失败码；寄售写端点允许合约 400 `invalid_request`。 */
+export function validHttpProtocolCode(
+  code: string,
+  endpoint: AdminWriteEndpoint | null = null,
+): boolean {
   return (
     !code.startsWith(NOT_SENT_PREFIX) &&
     !code.startsWith(WRITE_ENDPOINT_PREFIX) &&
-    code !== "invalid_request"
+    (code !== "invalid_request" || endpoint === "consignment-delist")
   );
 }
 

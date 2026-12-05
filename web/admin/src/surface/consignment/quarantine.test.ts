@@ -568,3 +568,80 @@ for (const [label, mismatch] of [
     }
   });
 }
+
+test("解除隔离遇 409 season_closed 确定结案并释放隔离操作，不卡死为 outcome_unknown", async () => {
+  await withPage(
+    (request) => {
+      if (
+        pathOf(request).startsWith(`/api/v2/admin/consignment/deposits/${ID}`) &&
+        request.method === "GET"
+      ) {
+        return success(detail());
+      }
+      if (pathOf(request) === "/api/v1/admin/session") return SESSION_RESPONSE;
+      if (request.method === "POST" && pathOf(request).endsWith("/release-quarantine")) {
+        return {
+          status: 409,
+          body: JSON.stringify({
+            code: "season_closed",
+            message: "",
+            data: null,
+            request_id: null,
+          }),
+        };
+      }
+      throw new Error(`未预期的隔离页请求 ${request.method} ${request.url}`);
+    },
+    async (tree, mount) => {
+      mount();
+      await settle();
+
+      const form = tree.find((node) => node.tag === "form");
+      if (form === null) throw new Error("缺少解除隔离表单");
+      form.submit();
+      await settle();
+
+      expect(tree.find((node) => node.textContent.includes("Closed at season end"))).not.toBeNull();
+      expect(findButton(tree, "原样重试")).toBeNull();
+      expect(findButton(tree, "Release quarantine")?.disabled).toBe(false);
+    },
+  );
+});
+
+test("解除隔离遇 400 invalid_request 在首次提交时确定结案并显示请求无效提示", async () => {
+  await withPage(
+    (request) => {
+      if (
+        pathOf(request).startsWith(`/api/v2/admin/consignment/deposits/${ID}`) &&
+        request.method === "GET"
+      ) {
+        return success(detail());
+      }
+      if (pathOf(request) === "/api/v1/admin/session") return SESSION_RESPONSE;
+      if (request.method === "POST" && pathOf(request).endsWith("/release-quarantine")) {
+        return {
+          status: 400,
+          body: JSON.stringify({
+            code: "invalid_request",
+            message: "",
+            data: null,
+            request_id: null,
+          }),
+        };
+      }
+      throw new Error(`未预期的隔离页请求 ${request.method} ${request.url}`);
+    },
+    async (tree, mount) => {
+      mount();
+      await settle();
+
+      const form = tree.find((node) => node.tag === "form");
+      if (form === null) throw new Error("缺少解除隔离表单");
+      form.submit();
+      await settle();
+
+      expect(findButton(tree, "原样重试")).toBeNull();
+      expect(findButton(tree, "Release quarantine")?.disabled).toBe(false);
+    },
+  );
+});

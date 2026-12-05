@@ -1,5 +1,6 @@
 //! Worker 投递的领取、发送围栏与传输端口。
 
+use std::fmt;
 use std::sync::Arc;
 
 use auction_time::Timestamp;
@@ -11,8 +12,8 @@ use crate::ports::core::ApplicationFuture;
 use crate::ports::core::RequestHash;
 
 /// payload 是已经由业务 owner 持久化的无密文 JSON；传输适配器不得从 claim 外寻找凭据，也
-/// 不得把 Cookie、密钥或完整响应写入日志。
-#[derive(Debug, Clone, PartialEq)]
+/// 不得把 Cookie、密钥或完整响应写入日志。`Debug` 隐去收件人游戏身份与租约 `lease_token`。
+#[derive(Clone, PartialEq)]
 pub struct DeliveryWorkClaim {
     pub delivery_id: Uuid,
     pub command_id: Uuid,
@@ -31,13 +32,45 @@ pub struct DeliveryWorkClaim {
     pub created_at: Timestamp,
 }
 
+impl fmt::Debug for DeliveryWorkClaim {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("DeliveryWorkClaim")
+            .field("delivery_id", &self.delivery_id)
+            .field("command_id", &self.command_id)
+            .field("request_hash", &self.request_hash)
+            .field("origin_kind", &self.origin_kind)
+            .field("origin_id", &self.origin_id)
+            .field("recipient", &"[REDACTED]")
+            .field("payload", &self.payload)
+            .field("lease_token", &"[REDACTED]")
+            .field("lease_until", &self.lease_until)
+            .field("fencing_version", &self.fencing_version)
+            .field("attempt_count", &self.attempt_count)
+            .field("worker_id", &self.worker_id)
+            .field("claimed_at", &self.claimed_at)
+            .field("created_at", &self.created_at)
+            .finish()
+    }
+}
+
 /// 当前 delivery 领取轮次中暂不再领取的 MoogleMail 收件人。
 /// 玩家名称只在对应 world 内比较，避免主世界的失败误跳过 Isekai 同名玩家。该值不进入
-/// 持久状态；下一轮 Worker 仍会重新判断尚未处理的 delivery。
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// 持久状态；下一轮 Worker 仍会重新判断尚未处理的 delivery。`Debug` 隐去收件人名。
+#[derive(Clone, PartialEq, Eq)]
 pub struct DeliveryRecipientExclusion {
     pub world: String,
     pub recipient: String,
+}
+
+impl fmt::Debug for DeliveryRecipientExclusion {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("DeliveryRecipientExclusion")
+            .field("world", &self.world)
+            .field("recipient", &"[REDACTED]")
+            .finish()
+    }
 }
 
 /// 当前领取轮次的暂时排除项；不修改 delivery 权威状态或冻结负载。
@@ -376,4 +409,51 @@ pub trait DeliveryWorkStore: Send + Sync {
         error: DeliveryTransportError,
         completed_at: Timestamp,
     ) -> ApplicationFuture<'_, ()>;
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_time::Timestamp;
+    use serde_json::json;
+    use uuid::Uuid;
+
+    use super::{DeliveryClaimExclusions, DeliveryRecipientExclusion, DeliveryWorkClaim};
+    use crate::ports::core::RequestHash;
+
+    #[test]
+    fn delivery_claim_and_exclusion_debug_redact_recipient_and_lease_token() {
+        let now = Timestamp::from_ymd_hms(2026, 11, 1, 0, 0, 0).expect("固定时间");
+        let lease_token = Uuid::from_u128(0xdead_beef_cafe_babe_0123_4567_89ab_cdef);
+        let claim = DeliveryWorkClaim {
+            delivery_id: Uuid::from_u128(1),
+            command_id: Uuid::from_u128(2),
+            request_hash: RequestHash::new([7; 32]),
+            origin_kind: "settlement".to_owned(),
+            origin_id: "3".to_owned(),
+            recipient: "SecretBuyerIdentity".to_owned(),
+            payload: json!({"operation": "send"}),
+            lease_token,
+            lease_until: now,
+            fencing_version: 1,
+            attempt_count: 1,
+            worker_id: "worker-1".to_owned(),
+            claimed_at: now,
+            created_at: now,
+        };
+        let claim_debug = format!("{claim:?}");
+        assert!(!claim_debug.contains("SecretBuyerIdentity"));
+        assert!(!claim_debug.contains(&lease_token.to_string()));
+        assert!(claim_debug.contains("[REDACTED]"));
+
+        let exclusions = DeliveryClaimExclusions {
+            recipients: vec![DeliveryRecipientExclusion {
+                world: "main".to_owned(),
+                recipient: "SecretExcludedIdentity".to_owned(),
+            }],
+            ..DeliveryClaimExclusions::default()
+        };
+        let exclusions_debug = format!("{exclusions:?}");
+        assert!(!exclusions_debug.contains("SecretExcludedIdentity"));
+        assert!(exclusions_debug.contains("[REDACTED]"));
+    }
 }

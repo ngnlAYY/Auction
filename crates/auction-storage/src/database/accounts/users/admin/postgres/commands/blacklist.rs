@@ -44,10 +44,20 @@ async fn ensure_recovery_blacklist_postgres_once(
         .begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
         .await
         .map_err(map_storage_error)?;
-    lock_command(&mut transaction, command.command_id).await?;
+    let result = ensure_recovery_blacklist_in_tx(&mut transaction, command).await?;
+    transaction.commit().await.map_err(map_storage_error)?;
+    Ok(result)
+}
+
+/// 在调用方已持有的 Serializable 事务内执行 recovery 买家拉黑；调用方负责事务启停及冲突重试。
+pub(crate) async fn ensure_recovery_blacklist_in_tx(
+    transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
+    command: &RecoveryBuyerBlacklistCommand,
+) -> Result<RecoveryBuyerBlacklistResult, ApplicationError> {
+    lock_command(transaction, command.command_id).await?;
 
     if let Some(result) = load_command_postgres_tx(
-        &mut transaction,
+        transaction,
         command.command_id,
         AdminUserCommandKind::Blacklist,
         command.request_hash,
@@ -59,9 +69,7 @@ async fn ensure_recovery_blacklist_postgres_once(
         {
             return Err(admin_error(AdminUserError::StoredResultCorrupt));
         }
-        let result = recovery_blacklist_result(command, result.user)?;
-        transaction.commit().await.map_err(map_storage_error)?;
-        return Ok(result);
+        return recovery_blacklist_result(command, result.user);
     }
 
     // actor 一律取命令自带值：应用层已保证理由与 actor 成对（拍卖 auction-recovery、寄售
@@ -69,13 +77,13 @@ async fn ensure_recovery_blacklist_postgres_once(
     // recovery 与人工拉黑共用完整副作用；即使用户已是 blacklisted，也要修复仍存活的
     // 代理授权和公开会话，再为 recovery 命令保存独立 proof。
     freeze_blacklist_proxies_postgres(
-        &mut transaction,
+        transaction,
         command.command_id,
         command.buyer_user_id,
         command.occurred_at,
     )
     .await?;
-    let before = load_user_postgres_tx(&mut transaction, command.buyer_user_id).await?;
+    let before = load_user_postgres_tx(transaction, command.buyer_user_id).await?;
     // recovery 时间来自历史 claim；快照副作用不能早于用户已有状态，账本/审计仍保留原命令时间。
     let side_effect_at = command.occurred_at.max(before.created_at).max(before.updated_at);
     if before.status == AdminUserStatus::Active {
@@ -87,7 +95,7 @@ async fn ensure_recovery_blacklist_postgres_once(
         )
         .bind(side_effect_at)
         .bind(command.buyer_user_id)
-        .execute(&mut *transaction)
+        .execute(&mut **transaction)
         .await
         .map_err(map_admin_write_error)?;
         sqlx::query(
@@ -104,7 +112,7 @@ async fn ensure_recovery_blacklist_postgres_once(
         .bind(&command.public_reason)
         .bind(&command.actor_id)
         .bind(side_effect_at)
-        .execute(&mut *transaction)
+        .execute(&mut **transaction)
         .await
         .map_err(map_admin_write_error)?;
         sqlx::query(
@@ -117,7 +125,7 @@ async fn ensure_recovery_blacklist_postgres_once(
         .bind(&command.public_reason)
         .bind(&command.actor_id)
         .bind(side_effect_at)
-        .execute(&mut *transaction)
+        .execute(&mut **transaction)
         .await
         .map_err(map_admin_write_error)?;
     } else if before.status == AdminUserStatus::Blacklisted {
@@ -136,7 +144,7 @@ async fn ensure_recovery_blacklist_postgres_once(
         .bind(&command.public_reason)
         .bind(&command.actor_id)
         .bind(side_effect_at)
-        .execute(&mut *transaction)
+        .execute(&mut **transaction)
         .await
         .map_err(map_admin_write_error)?;
         sqlx::query(
@@ -149,20 +157,19 @@ async fn ensure_recovery_blacklist_postgres_once(
         .bind(&command.public_reason)
         .bind(&command.actor_id)
         .bind(side_effect_at)
-        .execute(&mut *transaction)
+        .execute(&mut **transaction)
         .await
         .map_err(map_admin_write_error)?;
     }
-    revoke_public_sessions_postgres(&mut transaction, command.buyer_user_id, side_effect_at)
-        .await?;
+    revoke_public_sessions_postgres(transaction, command.buyer_user_id, side_effect_at).await?;
 
-    let user = load_user_postgres_tx(&mut transaction, command.buyer_user_id).await?;
+    let user = load_user_postgres_tx(transaction, command.buyer_user_id).await?;
     if user.status != AdminUserStatus::Blacklisted {
         return Err(admin_error(AdminUserError::StoredResultCorrupt));
     }
     let command_result = AdminUserCommandResult { user: user.clone(), response_envelope: None };
     insert_command_postgres(
-        &mut transaction,
+        transaction,
         command.command_id,
         AdminUserCommandKind::Blacklist,
         command.request_hash,
@@ -172,7 +179,7 @@ async fn ensure_recovery_blacklist_postgres_once(
     )
     .await?;
     insert_audit_postgres(
-        &mut transaction,
+        transaction,
         command.command_id,
         AdminUserCommandKind::Blacklist,
         command.buyer_user_id,
@@ -182,9 +189,7 @@ async fn ensure_recovery_blacklist_postgres_once(
         command.occurred_at,
     )
     .await?;
-    let result = recovery_blacklist_result(command, user)?;
-    transaction.commit().await.map_err(map_storage_error)?;
-    Ok(result)
+    recovery_blacklist_result(command, user)
 }
 
 /// 在 Users 拉黑事务内冻结有效代理并清理慢速调度；这里不锁公开会话。

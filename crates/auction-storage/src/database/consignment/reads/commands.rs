@@ -139,7 +139,7 @@ pub(super) async fn owned_command(
     let found: Option<(i16, String, Json<Receipt>)> = sqlx::query_as(
         "SELECT result_status, result_code, result_body FROM public.consignment_commands
          WHERE command_id = $1 AND actor_kind = 'public_user' AND actor_ref = $2
-           AND operation IN ('register', 'reprice', 'withdraw')",
+           AND operation IN ('register', 'reprice', 'withdraw') AND schema_version = 1",
     )
     .bind(command_id.as_uuid())
     .bind(seller.to_string())
@@ -156,7 +156,8 @@ pub(super) async fn anonymous_command(
 ) -> Result<Option<OwnedListingCommandReceipt>, ConsignmentError> {
     let found: Option<(i16, String, Json<Receipt>)> = sqlx::query_as(
         "SELECT result_status, result_code, result_body FROM public.consignment_commands
-         WHERE command_id = $1 AND actor_kind = 'anonymous' AND operation = 'register'",
+         WHERE command_id = $1 AND actor_kind = 'anonymous' AND operation = 'register'
+           AND schema_version = 1",
     )
     .bind(command_id.as_uuid())
     .fetch_optional(store.pool())

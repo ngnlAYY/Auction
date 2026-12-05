@@ -16,8 +16,37 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::layout::{ENTRY_FILE, EntryPointer, MAX_ENTRY_BYTES, Stack, Surface, validate_build_id};
-use super::verify::{BuildFacts, reject_conflicts, require_real_directory, verify_build_dir};
+use super::verify::{
+    BuildFacts, reject_conflicts, require_real_directory, require_trusted_web_root,
+    verify_build_dir,
+};
 use crate::support::files;
+
+/// 切换端选择：单端或双端同切（用于 Solid `B1 -> B2` 升级时保持两端 `build_id` 一致）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum SwitchSurface {
+    Public,
+    Admin,
+    All,
+}
+
+impl SwitchSurface {
+    pub(super) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Public => "public",
+            Self::Admin => "admin",
+            Self::All => "all",
+        }
+    }
+
+    pub(super) const fn surfaces(self) -> &'static [Surface] {
+        match self {
+            Self::Public => &[Surface::Public],
+            Self::Admin => &[Surface::Admin],
+            Self::All => &[Surface::Public, Surface::Admin],
+        }
+    }
+}
 
 /// 切换目标：`old` 是物化的旧 Dioxus 壳，`new` 是 Solid 制品。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -78,9 +107,9 @@ fn publish_pointer(
             .open(&temporary)
             .context("创建入口指针临时文件失败")?;
         file.write_all(pointer.render().as_bytes()).context("写入入口指针失败")?;
+        // 先在已打开句柄上设置权限再 fsync，避免路径级 set_permissions 窗口并确保权限落盘。
+        file.set_permissions(fs::Permissions::from_mode(0o644)).context("设置入口指针权限失败")?;
         file.sync_all().context("同步入口指针失败")?;
-        fs::set_permissions(&temporary, fs::Permissions::from_mode(0o644))
-            .context("设置入口指针权限失败")?;
         let target = surface_root.join(ENTRY_FILE);
         if replace {
             fs::rename(&temporary, target).context("替换入口指针失败")?;
@@ -173,16 +202,22 @@ pub(super) fn init_pointer(
     publish_pointer(surface_root, &pointer_for(surface, &facts, &facts)?, false)
 }
 
-/// 规划把入口切到 `build_id`：只核对、不写任何文件，返回将要换入的指针。`to` 只是对目标栈的断言
+/// 单端切换的核对计划：保留切换前指针以便双端写入失败时回滚。
+pub(super) struct SwitchPlan {
+    pub(super) previous: EntryPointer,
+    pub(super) next: EntryPointer,
+}
+
+/// 规划把入口切到 `build_id`：只核对、不写任何文件，返回切换前后的指针。`to` 只是对目标栈的断言
 /// （`old` 必须是 dioxus，`new` 必须是 solid），防止把构建号敲错后换到另一种栈。
-pub(super) fn plan_switch(
+pub(super) fn plan_switch_with_previous(
     web_root: &Path,
     surface: Surface,
     to: SwitchTarget,
     build_id: &str,
-) -> anyhow::Result<EntryPointer> {
+) -> anyhow::Result<SwitchPlan> {
     validate_build_id(build_id)?;
-    require_real_directory(web_root)?;
+    require_trusted_web_root(web_root)?;
     let surface_root = web_root.join(surface.as_str());
     require_real_directory(&surface_root)?;
     let current = read_pointer(&surface_root, surface)?
@@ -205,12 +240,23 @@ pub(super) fn plan_switch(
             pointer_for(surface, &target, &independent)?
         }
     };
-    Ok(next)
+    Ok(SwitchPlan { previous: current, next })
+}
+
+/// 规划把入口切到 `build_id`：只核对、不写任何文件，返回将要换入的指针。
+#[cfg(test)]
+pub(super) fn plan_switch(
+    web_root: &Path,
+    surface: Surface,
+    to: SwitchTarget,
+    build_id: &str,
+) -> anyhow::Result<EntryPointer> {
+    Ok(plan_switch_with_previous(web_root, surface, to, build_id)?.next)
 }
 
 /// 只读状态：每个 surface 的指针与各 build 的核对结果；不写任何文件。
 pub(super) fn status(web_root: &Path) -> anyhow::Result<Value> {
-    require_real_directory(web_root)?;
+    require_trusted_web_root(web_root)?;
     let mut surfaces = serde_json::Map::new();
     for surface in [Surface::Public, Surface::Admin] {
         let surface_root = web_root.join(surface.as_str());

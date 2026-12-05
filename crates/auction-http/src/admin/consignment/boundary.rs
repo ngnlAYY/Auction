@@ -145,3 +145,26 @@ pub(super) fn json_error(
     body.request_id = request_id(headers);
     (status, Json(body)).into_response()
 }
+
+#[cfg(test)]
+mod tests {
+    use auction_application::consignment::ConsignmentError;
+    use serde::Serialize;
+
+    use super::{ok, receipt_ok};
+
+    struct BrokenDto;
+
+    impl Serialize for BrokenDto {
+        fn serialize<S: serde::Serializer>(&self, _serializer: S) -> Result<S::Ok, S::Error> {
+            Err(serde::ser::Error::custom("broken dto"))
+        }
+    }
+
+    #[test]
+    fn receipt_ok_maps_post_commit_serialization_failure_to_outcome_unknown() {
+        assert!(matches!(ok("read", BrokenDto), Err(ConsignmentError::Unavailable)));
+        assert!(matches!(receipt_ok("write", BrokenDto), Err(ConsignmentError::OutcomeUnknown)));
+        assert!(receipt_ok("write", "ok").is_ok());
+    }
+}

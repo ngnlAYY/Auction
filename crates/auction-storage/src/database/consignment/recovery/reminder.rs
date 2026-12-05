@@ -6,9 +6,8 @@
 //! 逾期本身不处罚，本写端也不改任何合同、挂单或资金行。
 
 use auction_application::consignment::{
-    ConsignmentError, DepositBusinessRejection, RecoveryOperation, RemindContract, ReminderOutcome,
-    ReminderReceipt, ScanCursor, ScanPage, payment_reminder_delivery_command,
-    payment_reminder_delivery_id,
+    ConsignmentError, RecoveryOperation, RemindContract, ReminderOutcome, ReminderReceipt,
+    ScanCursor, ScanPage, payment_reminder_delivery_command, payment_reminder_delivery_id,
 };
 use auction_application::notification_metrics::NotificationRecorder;
 use auction_domain::CommandId;
@@ -59,11 +58,18 @@ async fn contract_facts(
                         WHERE round.contract_id = sale.contract_id) AS shipment_proven,
                 EXISTS (SELECT 1 FROM public.consignment_funded_sales AS funded
                         WHERE funded.contract_id = sale.contract_id) AS paid,
-                EXISTS (SELECT 1 FROM public.consignment_return_dispositions AS disposition
-                        WHERE disposition.contract_id = sale.contract_id
-                          AND disposition.buyer_right IN (
-                              'close_at_limit', 'terminate_unpaid', 'convert_to_refund',
-                              'terminate_carrier_leg_only', 'close_old_season')) AS cancelled
+                (
+                    EXISTS (SELECT 1 FROM public.consignment_return_dispositions AS disposition
+                            WHERE disposition.contract_id = sale.contract_id
+                              AND disposition.buyer_right IN (
+                                  'close_at_limit', 'terminate_unpaid', 'convert_to_refund',
+                                  'terminate_carrier_leg_only', 'close_old_season'))
+                    OR EXISTS (SELECT 1 FROM public.consignment_sale_closures AS closure
+                               WHERE closure.contract_id = sale.contract_id)
+                    OR EXISTS (SELECT 1 FROM public.consignment_custody_positions AS position
+                               WHERE position.id = contract.position_id
+                                 AND position.state IN ('season_ended', 'lost'))
+                ) AS cancelled
          FROM public.consignment_sales AS sale
          JOIN public.consignment_contracts AS contract ON contract.contract_id = sale.contract_id
          WHERE sale.contract_id = $1",
@@ -118,22 +124,26 @@ pub(super) async fn remind(
     let plan =
         pre_read(&mut pre, command.contract_id).await.map_err(WriteError::into_application)?;
     drop(pre);
-    let Some((buyer, equipment)) = plan else {
-        return Err(ConsignmentError::Deposit(DepositBusinessRejection::SourceMismatch));
-    };
-    let (sellers, equipment) = (vec![buyer], vec![equipment]);
+    // 预读为空仍以空业务锁集入事务，先经 `arbitrate()` 仲裁命令账本（[ST-P1-21]）。
+    let (sellers, equipment) = plan.map_or_else(
+        || (Vec::new(), Vec::new()),
+        |(buyer, equipment)| (vec![buyer], vec![equipment]),
+    );
     let keys = LockKeys {
         command_id: command.command_id.as_uuid(),
         sellers: &sellers,
         equipment: &equipment,
     };
-    let (locked_sellers, locked_equipment) = (sellers.clone(), equipment.clone());
     let notifications = std::sync::Arc::clone(&store.notification_metrics);
     let step = with_deposit_transaction(store, keys, &[], &command, |command, tx| {
-        let (sellers, equipment) = (locked_sellers.clone(), locked_equipment.clone());
         let notifications = std::sync::Arc::clone(&notifications);
         Box::pin(async move {
-            tx.ensure_lock_set(&sellers, &equipment, &[])?;
+            let current = pre_read(tx.connection(), command.contract_id).await?;
+            let (current_sellers, current_equipment) = current.map_or_else(
+                || (Vec::new(), Vec::new()),
+                |(buyer, equipment)| (vec![buyer], vec![equipment]),
+            );
+            tx.ensure_lock_set(&current_sellers, &current_equipment, &[])?;
             remind_in_tx(tx, command, notifications.as_ref()).await
         })
     })
@@ -398,10 +408,18 @@ pub(crate) async fn pre_dispatch_in(
 macro_rules! due_reminder_source {
     () => {
         "FROM public.consignment_sales AS sale
+         JOIN public.consignment_contracts AS contract
+           ON contract.contract_id = sale.contract_id
+         JOIN public.consignment_custody_positions AS position
+           ON position.id = contract.position_id
          WHERE sale.payment_deadline_at <= clock_timestamp()
            AND NOT EXISTS (
                SELECT 1 FROM public.consignment_payment_reminders AS reminder
                WHERE reminder.contract_id = sale.contract_id)
+           AND NOT EXISTS (
+               SELECT 1 FROM public.consignment_sale_closures AS closure
+               WHERE closure.contract_id = sale.contract_id)
+           AND position.state NOT IN ('season_ended', 'lost')
            AND EXISTS (
                SELECT 1 FROM public.consignment_dispatch_rounds AS round
                JOIN public.delivery_sent_bindings AS sent ON sent.delivery_id = round.delivery_id

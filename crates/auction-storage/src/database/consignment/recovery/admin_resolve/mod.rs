@@ -15,9 +15,9 @@ mod refund;
 mod unpaid;
 
 use auction_application::consignment::{
-    ConsignmentError, ConsignmentFuture, DepositBusinessRejection, ListingBusinessRejection,
-    OrderAdminOperation, OrderAdminStore, OrderResolveAction, OrderResolveReceipt,
-    RecheckOrderCommand, RecheckOrderReceipt, ResolveOrderCommand,
+    ConsignmentError, ConsignmentFuture, DepositBusinessRejection, OrderAdminOperation,
+    OrderAdminStore, OrderResolveAction, OrderResolveReceipt, RecheckOrderCommand,
+    RecheckOrderReceipt, ResolveOrderCommand,
 };
 use auction_application::settlement::FundingError;
 use auction_domain::CommandId;
@@ -36,7 +36,7 @@ use crate::database::consignment::commands::session::DepositTransaction;
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::dispatch::lock_order::{
-    ContractLockIdentity, pre_read_by_contract,
+    ContractLockIdentity, pre_read_by_contract, read_by_contract,
 };
 use crate::database::consignment::reads::orders::record_order_stage_change_in_tx;
 use crate::database::consignment::returns::funding_error;
@@ -111,17 +111,12 @@ fn resolve_receipt(command_id: Uuid, body: &Value) -> Result<OrderResolveReceipt
     }
 }
 
-/// 预读合同的锁键身份；合同不存在没有可锁的实物，也没有可挂靠的账本目标，按 404 报告且不入账。
+/// 预读合同的锁键身份；合同不存在时返回空锁集，仍入事务仲裁命令账本以避免吞掉 CommandIdConflict（[ST-P1-21]）。
 async fn lock_identity(
     store: &DatabaseStore,
     contract_id: Uuid,
 ) -> Result<ContractLockIdentity, ConsignmentError> {
-    let identity =
-        pre_read_by_contract(store, contract_id).await.map_err(WriteError::into_application)?;
-    if identity.sellers.is_empty() {
-        return Err(ListingBusinessRejection::ListingNotFound.into());
-    }
-    Ok(identity)
+    pre_read_by_contract(store, contract_id).await.map_err(WriteError::into_application)
 }
 
 fn keys<'a>(command_id: CommandId, identity: &'a ContractLockIdentity) -> LockKeys<'a> {
@@ -266,6 +261,8 @@ async fn resolve_in_tx(
     tx: &mut DepositTransaction<'_, '_>,
 ) -> Result<Flow<OrderResolveReceipt>, WriteError> {
     let (command, identity) = request;
+    let current = read_by_contract(tx.connection(), command.contract_id).await?;
+    tx.ensure_lock_set(&current.sellers, &current.equipment, &[])?;
     if command.action == OrderResolveAction::RedispatchOriginal {
         return redispatch::redispatch_in_tx(request, tx).await;
     }
@@ -299,7 +296,14 @@ impl OrderAdminStore for DatabaseStore {
                 keys(request.0.command_id, &request.1),
                 &[],
                 &request,
-                |request, tx| Box::pin(recheck::recheck_in_tx(request, tx)),
+                |request, tx| {
+                    Box::pin(async move {
+                        let current =
+                            read_by_contract(tx.connection(), request.0.contract_id).await?;
+                        tx.ensure_lock_set(&current.sellers, &current.equipment, &[])?;
+                        recheck::recheck_in_tx(request, tx).await
+                    })
+                },
             )
             .await
             .map_err(WriteError::into_application)?

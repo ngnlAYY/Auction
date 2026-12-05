@@ -13,12 +13,12 @@ use auction_application::mail::{
     MailNotificationTemplate,
 };
 use auction_application::operations::{
-    MAX_OPERATIONS_ALERT_WEBHOOK_ATTEMPTS, OperationsAlertCollectionOverdueRead,
-    OperationsAlertDispatchErrorCode, OperationsAlertError, OperationsAlertObserveCommand,
-    OperationsAlertPolicy, OperationsAlertSource, OperationsAlertSourceReader,
-    OperationsAlertStore, OperationsAlertTarget, OperationsAlertWebhookClaimRequest,
-    OperationsAlertWebhookFinish, OperationsAlertWebhookOutcome, OperationsAlertWebhookSender,
-    evaluate_snapshot, request_hash,
+    CriticalWriteKind, ExternalWriteLifecycle, MAX_OPERATIONS_ALERT_WEBHOOK_ATTEMPTS,
+    OperationsAlertCollectionOverdueRead, OperationsAlertDispatchErrorCode, OperationsAlertError,
+    OperationsAlertObserveCommand, OperationsAlertPolicy, OperationsAlertSource,
+    OperationsAlertSourceReader, OperationsAlertStore, OperationsAlertTarget,
+    OperationsAlertWebhookClaimRequest, OperationsAlertWebhookFinish,
+    OperationsAlertWebhookOutcome, OperationsAlertWebhookSender, evaluate_snapshot, request_hash,
 };
 use auction_domain::CommandId;
 use auction_time::{TimeDelta, Timestamp};
@@ -171,13 +171,17 @@ impl OperationsAlertRuntime {
     pub async fn dispatch(&self, now: Timestamp) -> Result<(), ApplicationError> {
         // MoogleMail 内部入队先执行；webhook 是外部 I/O，不能拖慢本地通知通道。
         let mail_result = self.dispatch_mail(now).await;
-        let webhook_result =
-            if self.webhook.is_some() { self.dispatch_webhook(now).await } else { Ok(()) };
+        let webhook_result = if self.webhook.is_some() {
+            self.dispatch_webhook_with_lifecycle(now, &ExternalWriteLifecycle::default()).await
+        } else {
+            Ok(())
+        };
         mail_result?;
         webhook_result
     }
 
-    async fn dispatch_mail(&self, now: Timestamp) -> Result<(), ApplicationError> {
+    /// 领取并把告警批次入队至普通投递（只写本地数据库，不直接发外部请求）。
+    pub async fn dispatch_mail(&self, now: Timestamp) -> Result<(), ApplicationError> {
         let (Some(delivery), Some(target)) = (&self.delivery, &self.target) else {
             return Ok(());
         };
@@ -226,8 +230,13 @@ impl OperationsAlertRuntime {
         Ok(())
     }
 
-    /// 领取并发送一条独立 webhook；发送结果未知时只持久化 manual_reconcile。
-    async fn dispatch_webhook(&self, now: Timestamp) -> Result<(), ApplicationError> {
+    /// 领取并发送一条独立 webhook；发送期间持关键外写守卫以防停机 0ms 强杀，发送结果未知时
+    /// 立即持久化 `manual_reconcile`。
+    pub async fn dispatch_webhook_with_lifecycle(
+        &self,
+        now: Timestamp,
+        lifecycle: &ExternalWriteLifecycle,
+    ) -> Result<(), ApplicationError> {
         let Some(webhook) = &self.webhook else {
             return Ok(());
         };
@@ -243,6 +252,11 @@ impl OperationsAlertRuntime {
         else {
             return Ok(());
         };
+        // 外发 POST 前进入关键写周期：停机先赢时未发出任何请求，留待租约到期恢复。
+        let activity = lifecycle.activity(CriticalWriteKind::DeliverySend);
+        if !activity.enter_critical() {
+            return Ok(());
+        }
         let mut outcome = match tokio::time::timeout(
             self.config.dispatch_timeout,
             webhook.sender.send(dispatch.payload.clone(), dispatch.command_id),
@@ -281,7 +295,9 @@ impl OperationsAlertRuntime {
         };
         self.store
             .finish_webhook(dispatch, OperationsAlertWebhookFinish { outcome, next_webhook_at })
-            .await
+            .await?;
+        activity.complete();
+        Ok(())
     }
 
     async fn fail_claim(
@@ -399,5 +415,241 @@ mod tests {
             let command = alert_mail_command(&claim, &target);
             assert_eq!(command.shape().check(), Ok(()), "{world_id}");
         }
+    }
+
+    #[tokio::test]
+    async fn webhook_dispatch_enters_critical_before_send_and_completes_after_finish() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use std::sync::{Arc, Mutex};
+        use std::task::{Context, Poll};
+        use std::time::Duration;
+
+        use auction_application::core::ApplicationFuture;
+        use auction_application::operations::{
+            CriticalWriteKind, ExternalWriteActivity, ExternalWriteActivityFactory,
+            ExternalWriteActivityPort, ExternalWriteLifecycle,
+            OperationsAlertCollectionOverdueRead, OperationsAlertDispatchErrorCode,
+            OperationsAlertHealth, OperationsAlertHostObserveCommand, OperationsAlertKind,
+            OperationsAlertObserveCommand, OperationsAlertPolicy, OperationsAlertRuntimeStatus,
+            OperationsAlertSnapshot, OperationsAlertSourceReader, OperationsAlertStore,
+            OperationsAlertWebhookClaimRequest, OperationsAlertWebhookDispatch,
+            OperationsAlertWebhookFinish, OperationsAlertWebhookOutcome,
+            OperationsAlertWebhookSender,
+        };
+
+        struct DummySource;
+        impl OperationsAlertSourceReader for DummySource {
+            fn snapshot(
+                &self,
+                _: Timestamp,
+                _: OperationsAlertCollectionOverdueRead,
+            ) -> ApplicationFuture<'_, OperationsAlertSnapshot> {
+                unreachable!()
+            }
+        }
+
+        struct FakeAlertStore {
+            finished: Mutex<Vec<OperationsAlertWebhookOutcome>>,
+        }
+
+        impl OperationsAlertStore for FakeAlertStore {
+            fn observe(&self, _: OperationsAlertObserveCommand) -> ApplicationFuture<'_, ()> {
+                unreachable!()
+            }
+            fn observe_host(
+                &self,
+                _: OperationsAlertHostObserveCommand,
+            ) -> ApplicationFuture<'_, ()> {
+                unreachable!()
+            }
+            fn publish_runtime_status(
+                &self,
+                _: OperationsAlertRuntimeStatus,
+            ) -> ApplicationFuture<'_, ()> {
+                unreachable!()
+            }
+            fn health(&self) -> ApplicationFuture<'_, OperationsAlertHealth> {
+                unreachable!()
+            }
+            fn claim_due_batch(
+                &self,
+                _: auction_application::operations::OperationsAlertClaimRequest,
+            ) -> ApplicationFuture<
+                '_,
+                Option<auction_application::operations::OperationsAlertBatchClaim>,
+            > {
+                Box::pin(async { Ok(None) })
+            }
+            fn mark_enqueued(
+                &self,
+                _: auction_application::operations::OperationsAlertBatchClaim,
+                _: Duration,
+            ) -> ApplicationFuture<'_, ()> {
+                unreachable!()
+            }
+            fn mark_claim_failed(
+                &self,
+                _: auction_application::operations::OperationsAlertBatchClaim,
+                _: OperationsAlertDispatchErrorCode,
+                _: Duration,
+            ) -> ApplicationFuture<'_, ()> {
+                unreachable!()
+            }
+            fn list_enqueued(
+                &self,
+                _: u16,
+            ) -> ApplicationFuture<
+                '_,
+                Vec<auction_application::operations::OperationsAlertEnqueuedBatch>,
+            > {
+                unreachable!()
+            }
+            fn mark_terminal(
+                &self,
+                _: auction_application::operations::OperationsAlertEnqueuedBatch,
+                _: auction_application::operations::OperationsAlertDeliveryStatus,
+                _: Timestamp,
+            ) -> ApplicationFuture<'_, ()> {
+                unreachable!()
+            }
+            fn claim_due_webhook(
+                &self,
+                _: OperationsAlertWebhookClaimRequest,
+            ) -> ApplicationFuture<'_, Option<OperationsAlertWebhookDispatch>> {
+                Box::pin(async {
+                    Ok(Some(OperationsAlertWebhookDispatch {
+                        delivery_id: Uuid::from_u128(1),
+                        command_id: Uuid::from_u128(2),
+                        claim_token: Uuid::from_u128(3),
+                        claim_fencing: 1,
+                        attempt_count: 1,
+                        kind: OperationsAlertKind::ServiceMissing,
+                        payload: serde_json::json!({"ok": true}),
+                    }))
+                })
+            }
+            fn finish_webhook(
+                &self,
+                _: OperationsAlertWebhookDispatch,
+                finish: OperationsAlertWebhookFinish,
+            ) -> ApplicationFuture<'_, ()> {
+                self.finished.lock().expect("锁").push(finish.outcome);
+                Box::pin(async { Ok(()) })
+            }
+        }
+
+        struct HangingSender(AtomicUsize);
+        impl OperationsAlertWebhookSender for HangingSender {
+            fn send(
+                &self,
+                _: serde_json::Value,
+                _: Uuid,
+            ) -> ApplicationFuture<'_, OperationsAlertWebhookOutcome> {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async {
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    Ok(OperationsAlertWebhookOutcome::Succeeded)
+                })
+            }
+        }
+
+        struct GatePort {
+            allow: Arc<AtomicBool>,
+            entered: Arc<AtomicUsize>,
+            completed: Arc<AtomicUsize>,
+        }
+        impl ExternalWriteActivityPort for GatePort {
+            fn enter_critical(&self) -> bool {
+                if self.allow.load(Ordering::SeqCst) {
+                    self.entered.fetch_add(1, Ordering::SeqCst);
+                    true
+                } else {
+                    false
+                }
+            }
+            fn complete(&self) {
+                self.completed.fetch_add(1, Ordering::SeqCst);
+            }
+            fn poll_cancelled(&self, _: &mut Context<'_>) -> Poll<()> {
+                Poll::Pending
+            }
+            fn is_cancelled(&self) -> bool {
+                false
+            }
+        }
+        struct GateFactory(Arc<GatePort>);
+        impl ExternalWriteActivityFactory for GateFactory {
+            fn activity(&self, _: CriticalWriteKind) -> ExternalWriteActivity {
+                ExternalWriteActivity::new(self.0.clone())
+            }
+        }
+
+        let store = Arc::new(FakeAlertStore { finished: Mutex::default() });
+        let sender = Arc::new(HangingSender(AtomicUsize::new(0)));
+        let runtime = super::OperationsAlertRuntime::new(
+            Arc::new(DummySource),
+            store.clone(),
+            None,
+            OperationsAlertPolicy {
+                source_timeout: Duration::from_secs(1),
+                batch_window: Duration::from_secs(120),
+                cooldown: Duration::from_secs(1_800),
+                claim_lease: Duration::from_secs(5),
+                retry_delay: Duration::from_secs(300),
+                max_signals_per_scan: 64,
+                max_batch_items: 20,
+                max_body_bytes: 4_096,
+                delivery_pending_count_threshold: 1,
+                delivery_pending_age_threshold: Duration::from_secs(900),
+                delivery_manual_reconcile_count_threshold: 1,
+                fulfillment_backlog_count_threshold: 1,
+                fulfillment_backlog_age_threshold: Duration::from_secs(900),
+                fulfillment_collection_overdue_age_threshold: Duration::from_secs(259_200),
+                recovery_overdue_count_threshold: 1,
+                recovery_overdue_age_threshold: Duration::from_secs(900),
+            },
+            None,
+            Some(super::OperationsAlertWebhookRuntime {
+                sender: sender.clone(),
+                template: r#"{"kind":"{kind}"}"#.to_owned(),
+            }),
+            super::OperationsAlertRuntimeConfig {
+                poll_interval: Duration::from_secs(1),
+                jitter: Duration::ZERO,
+                scan_timeout: Duration::from_secs(1),
+                dispatch_timeout: Duration::from_millis(40),
+                reconcile_timeout: Duration::from_secs(1),
+                reconcile_limit: 10,
+            },
+        )
+        .expect("构造 runtime");
+
+        let port = Arc::new(GatePort {
+            allow: Arc::new(AtomicBool::new(false)),
+            entered: Arc::new(AtomicUsize::new(0)),
+            completed: Arc::new(AtomicUsize::new(0)),
+        });
+        let lifecycle = ExternalWriteLifecycle::new(Arc::new(GateFactory(port.clone())));
+        // 反例：停机先赢使 enter_critical 返回 false，不发任何 webhook 请求。
+        runtime
+            .dispatch_webhook_with_lifecycle(Timestamp::now(), &lifecycle)
+            .await
+            .expect("停机让出");
+        assert_eq!(sender.0.load(Ordering::SeqCst), 0);
+        assert_eq!(port.entered.load(Ordering::SeqCst), 0);
+
+        // 正例：enter_critical 放行，发送超时转 Unknown 并在 finish_webhook 落库后才 complete。
+        port.allow.store(true, Ordering::SeqCst);
+        runtime
+            .dispatch_webhook_with_lifecycle(Timestamp::now(), &lifecycle)
+            .await
+            .expect("Unknown 落库");
+        assert_eq!(sender.0.load(Ordering::SeqCst), 1);
+        assert_eq!(port.entered.load(Ordering::SeqCst), 1);
+        assert_eq!(port.completed.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            store.finished.lock().expect("锁").as_slice(),
+            &[OperationsAlertWebhookOutcome::Unknown]
+        );
     }
 }

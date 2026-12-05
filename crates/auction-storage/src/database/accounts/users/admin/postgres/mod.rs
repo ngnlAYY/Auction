@@ -5,6 +5,7 @@ mod mapping;
 mod reads;
 
 pub(super) use commands::{
-    create_postgres, ensure_recovery_blacklist_postgres, mutate_postgres, revert_postgres,
+    create_postgres, ensure_recovery_blacklist_in_tx, ensure_recovery_blacklist_postgres,
+    mutate_postgres, revert_postgres,
 };
 pub(super) use reads::{find_command_postgres, list_postgres};

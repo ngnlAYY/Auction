@@ -615,6 +615,8 @@ function quarantineErrorMessage(code: string): string {
       return t("consignment-quarantine-outcome-unknown");
     case "command_id_conflict":
       return t("consignment-command-conflict");
+    case "season_closed":
+      return t("consignment-season-closed");
     default:
       return consignmentErrorMessage(code);
   }

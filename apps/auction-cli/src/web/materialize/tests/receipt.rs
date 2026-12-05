@@ -11,8 +11,8 @@ use axum::http::HeaderMap;
 
 use super::super::install::install_build;
 use super::super::layout::{Stack, Surface};
-use super::super::pointer::{SwitchTarget, init_pointer};
-use super::super::receipt::{BinaryRecord, PackageRecord, render, write};
+use super::super::pointer::{SwitchSurface, SwitchTarget, init_pointer, read_pointer};
+use super::super::receipt::{BinaryRecord, PackageRecord, PendingPointers, render, write};
 use super::super::verify::DIOXUS_CONTENT_SECURITY_POLICY;
 use super::{Files, TempRoot, build_of_surface, old_files, overwrite, switch};
 use crate::cli::SwitchArgs;
@@ -82,7 +82,7 @@ fn accepted(receipt: &[u8], role: Role, own: &str, build: &str) -> bool {
 }
 
 fn receipt_bytes(root: &TempRoot) -> Vec<u8> {
-    let value = render(&package(), &root.0, None, Timestamp::now()).unwrap();
+    let value = render(&package(), &root.0, PendingPointers::default(), Timestamp::now()).unwrap();
     write(&root.0, &value).unwrap();
     fs::read(root.0.join("RECEIPT.v1")).unwrap()
 }
@@ -93,12 +93,16 @@ fn receipt_bytes(root: &TempRoot) -> Vec<u8> {
 fn switch_keeps_installed_at_and_refreshes_issued_at() {
     let root = mounted_root();
     let installed = package().installed_at;
-    write(&root.0, &render(&package(), &root.0, None, Timestamp::now()).unwrap()).unwrap();
+    write(
+        &root.0,
+        &render(&package(), &root.0, PendingPointers::default(), Timestamp::now()).unwrap(),
+    )
+    .unwrap();
     let mut issued = Vec::new();
     for (to, build) in [(SwitchTarget::Old, "legacy-1"), (SwitchTarget::New, BUILD)] {
         std::thread::sleep(std::time::Duration::from_millis(5));
         super::super::switch(&SwitchArgs {
-            surface: Surface::Public,
+            surface: SwitchSurface::Public,
             to,
             build_id: build.to_owned(),
             web_root: root.0.clone(),
@@ -183,7 +187,7 @@ fn receipt_is_not_written_for_a_mixed_or_legacy_less_root() {
     )
     .unwrap();
     switch(&root.0, Surface::Admin, SwitchTarget::New, "solid-9").unwrap();
-    assert!(render(&package(), &root.0, None, Timestamp::now()).is_err());
+    assert!(render(&package(), &root.0, PendingPointers::default(), Timestamp::now()).is_err());
 
     // 缺旧壳：不写回执（没有回切记录，启用校验本也会拒绝）。
     let root = TempRoot::new();
@@ -192,5 +196,140 @@ fn receipt_is_not_written_for_a_mixed_or_legacy_less_root() {
             .unwrap();
         init_pointer(&root.0.join(surface.as_str()), surface, BUILD).unwrap();
     }
-    assert!(render(&package(), &root.0, None, Timestamp::now()).is_err());
+    assert!(render(&package(), &root.0, PendingPointers::default(), Timestamp::now()).is_err());
+}
+
+#[test]
+fn solid_b1_to_b2_upgrade_requires_both_surfaces_and_updates_atomically() {
+    let root = mounted_root();
+    write(
+        &root.0,
+        &render(&package(), &root.0, PendingPointers::default(), Timestamp::now()).unwrap(),
+    )
+    .unwrap();
+
+    // 模拟 B2 新包安装（仅新增 build 目录，入口指针仍指向 B1）。
+    let next_build = "solid-3";
+    let b2_files: Files = vec![
+        ("index.html".into(), b"<html>solid b2</html>".to_vec()),
+        ("assets/index-2.js".into(), b"solid-js-b2".to_vec()),
+    ];
+    for surface in [Surface::Public, Surface::Admin] {
+        install_build(&root.0, &build_of_surface(surface, next_build, Stack::Solid, &b2_files))
+            .unwrap();
+    }
+    let before_receipt = fs::read(root.0.join("RECEIPT.v1")).unwrap();
+
+    // 仅切单端时双端 independent_build_id 不一致，必须失败且不改指针或回执。
+    assert!(
+        super::super::switch(&SwitchArgs {
+            surface: SwitchSurface::Public,
+            to: SwitchTarget::New,
+            build_id: next_build.to_owned(),
+            web_root: root.0.clone(),
+        })
+        .is_err()
+    );
+    assert_eq!(
+        read_pointer(&root.0.join("public"), Surface::Public)
+            .unwrap()
+            .unwrap()
+            .independent_build_id,
+        BUILD
+    );
+    assert_eq!(
+        read_pointer(&root.0.join("admin"), Surface::Admin).unwrap().unwrap().independent_build_id,
+        BUILD
+    );
+    assert_eq!(fs::read(root.0.join("RECEIPT.v1")).unwrap(), before_receipt);
+
+    // 若只有一端存在 B2，--surface all 在校验阶段失败，双端指针与回执均不变。
+    install_build(
+        &root.0,
+        &build_of_surface(Surface::Public, "solid-only-public", Stack::Solid, &b2_files),
+    )
+    .unwrap();
+    assert!(
+        super::super::switch(&SwitchArgs {
+            surface: SwitchSurface::All,
+            to: SwitchTarget::New,
+            build_id: "solid-only-public".to_owned(),
+            web_root: root.0.clone(),
+        })
+        .is_err()
+    );
+    assert_eq!(
+        read_pointer(&root.0.join("public"), Surface::Public)
+            .unwrap()
+            .unwrap()
+            .independent_build_id,
+        BUILD
+    );
+    assert_eq!(fs::read(root.0.join("RECEIPT.v1")).unwrap(), before_receipt);
+
+    // 双端同切（--surface all）将双端指针与 RECEIPT.v1 一起推进到 B2，并兼容启用校验。
+    super::super::switch(&SwitchArgs {
+        surface: SwitchSurface::All,
+        to: SwitchTarget::New,
+        build_id: next_build.to_owned(),
+        web_root: root.0.clone(),
+    })
+    .unwrap();
+    for surface in [Surface::Public, Surface::Admin] {
+        let pointer = read_pointer(&root.0.join(surface.as_str()), surface).unwrap().unwrap();
+        assert_eq!((pointer.build_id.as_str(), pointer.stack), (next_build, Stack::Solid));
+        assert_eq!(pointer.independent_build_id, next_build);
+    }
+    let updated_receipt = fs::read(root.0.join("RECEIPT.v1")).unwrap();
+    assert!(accepted(&updated_receipt, Role::Public, &"2".repeat(64), next_build));
+    assert!(accepted(&updated_receipt, Role::Admin, &"3".repeat(64), next_build));
+    assert!(accepted(&updated_receipt, Role::Worker, &"4".repeat(64), next_build));
+
+    // 双端回切旧壳再同切新版同样可逆。
+    super::super::switch(&SwitchArgs {
+        surface: SwitchSurface::All,
+        to: SwitchTarget::Old,
+        build_id: "legacy-1".to_owned(),
+        web_root: root.0.clone(),
+    })
+    .unwrap();
+    let rolled_back_receipt = fs::read(root.0.join("RECEIPT.v1")).unwrap();
+    assert!(accepted(&rolled_back_receipt, Role::Public, &"2".repeat(64), next_build));
+    assert_eq!(
+        read_pointer(&root.0.join("public"), Surface::Public).unwrap().unwrap().stack,
+        Stack::Dioxus
+    );
+    assert_eq!(
+        read_pointer(&root.0.join("admin"), Surface::Admin).unwrap().unwrap().stack,
+        Stack::Dioxus
+    );
+}
+
+#[test]
+fn pointer_and_receipt_are_published_with_0644_and_untrusted_web_root_is_rejected() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = mounted_root();
+    receipt_bytes(&root);
+    let receipt_mode =
+        fs::metadata(root.0.join("RECEIPT.v1")).unwrap().permissions().mode() & 0o777;
+    let entry_mode =
+        fs::metadata(root.0.join("public/ENTRY.v1")).unwrap().permissions().mode() & 0o777;
+    assert_eq!(receipt_mode, 0o644);
+    assert_eq!(entry_mode, 0o644);
+
+    let parent = TempRoot::new();
+    let link = parent.0.join("web-link");
+    std::os::unix::fs::symlink(&root.0, &link).unwrap();
+    assert!(super::super::pointer::status(&link).is_err());
+    assert!(
+        super::super::switch(&SwitchArgs {
+            surface: SwitchSurface::Public,
+            to: SwitchTarget::Old,
+            build_id: "legacy-1".to_owned(),
+            web_root: link,
+        })
+        .is_err()
+    );
+    assert!(super::super::pointer::status(&root.0.join("..").join("missing")).is_err());
 }

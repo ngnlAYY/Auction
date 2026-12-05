@@ -56,15 +56,35 @@ struct SurfaceRecord {
     legacy: BuildFacts,
 }
 
-/// 即将换入、尚未写盘的入口指针：用它替换对应 surface 磁盘上的当前指针来推导回执，
-/// 使 `switch` 能按“先拒绝、后放行”的顺序写盘。
-pub(super) type PendingPointer<'a> = Option<(Surface, &'a EntryPointer)>;
+/// 即将换入、尚未写盘的入口指针：支持单端或双端同时替换磁盘上的当前指针来推导回执，
+/// 使 `switch` 能按“先校验双端一致性、再按序落盘”的顺序执行。
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct PendingPointers<'a> {
+    pub(super) public: Option<&'a EntryPointer>,
+    pub(super) admin: Option<&'a EntryPointer>,
+}
+
+impl<'a> PendingPointers<'a> {
+    pub(super) fn set(&mut self, surface: Surface, pointer: &'a EntryPointer) {
+        match surface {
+            Surface::Public => self.public = Some(pointer),
+            Surface::Admin => self.admin = Some(pointer),
+        }
+    }
+
+    fn get(self, surface: Surface) -> Option<&'a EntryPointer> {
+        match surface {
+            Surface::Public => self.public,
+            Surface::Admin => self.admin,
+        }
+    }
+}
 
 /// 从两端的入口指针与旧壳 build 推导回执；两端 Solid build 必须是同一个 `build_id`。
 pub(super) fn render(
     package: &PackageRecord,
     web_root: &Path,
-    pending: PendingPointer<'_>,
+    pending: PendingPointers<'_>,
     issued_at: Timestamp,
 ) -> anyhow::Result<Value> {
     let public = surface_record(web_root, Surface::Public, pending)?;
@@ -104,12 +124,12 @@ fn surface_json(record: &SurfaceRecord) -> Value {
 fn surface_record(
     web_root: &Path,
     surface: Surface,
-    pending: PendingPointer<'_>,
+    pending: PendingPointers<'_>,
 ) -> anyhow::Result<SurfaceRecord> {
     let surface_root = web_root.join(surface.as_str());
-    let pointer = match pending {
-        Some((target, pointer)) if target == surface => pointer.clone(),
-        _ => read_pointer(&surface_root, surface)?
+    let pointer = match pending.get(surface) {
+        Some(pointer) => pointer.clone(),
+        None => read_pointer(&surface_root, surface)?
             .with_context(|| format!("{} 没有入口指针", surface.as_str()))?,
     };
     let mut legacy: Vec<BuildFacts> = builds_of(&surface_root, surface)?
@@ -129,9 +149,14 @@ fn surface_record(
 
 /// 同目录临时文件 + fsync + rename：服务读到的要么是旧回执，要么是完整的新回执。
 pub(super) fn write(web_root: &Path, receipt: &Value) -> anyhow::Result<()> {
-    let temporary = web_root.join(format!(".{RECEIPT_FILE}.tmp-{}", Uuid::new_v4()));
     let mut text = serde_json::to_string_pretty(receipt).context("序列化页面栈回执失败")?;
     text.push('\n');
+    write_bytes(web_root, text.as_bytes())
+}
+
+/// 以同目录临时文件 + fsync + rename 原子替换回执原始字节（用于正常写出与失败回滚）。
+pub(super) fn write_bytes(web_root: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+    let temporary = web_root.join(format!(".{RECEIPT_FILE}.tmp-{}", Uuid::new_v4()));
     let result = (|| -> anyhow::Result<()> {
         let mut file = OpenOptions::new()
             .write(true)
@@ -139,10 +164,10 @@ pub(super) fn write(web_root: &Path, receipt: &Value) -> anyhow::Result<()> {
             .mode(0o644)
             .open(&temporary)
             .context("创建回执临时文件失败")?;
-        file.write_all(text.as_bytes()).context("写入回执失败")?;
+        file.write_all(bytes).context("写入回执失败")?;
+        // 先在已打开句柄上设置权限再 fsync，确保权限变更与内容一起在 rename 前落盘。
+        file.set_permissions(fs::Permissions::from_mode(0o644)).context("设置回执权限失败")?;
         file.sync_all().context("同步回执失败")?;
-        fs::set_permissions(&temporary, fs::Permissions::from_mode(0o644))
-            .context("设置回执权限失败")?;
         fs::rename(&temporary, web_root.join(RECEIPT_FILE)).context("替换回执失败")
     })();
     if let Err(error) = result {
@@ -155,8 +180,8 @@ pub(super) fn write(web_root: &Path, receipt: &Value) -> anyhow::Result<()> {
     files::sync_directory(web_root, "挂载根目录")
 }
 
-/// 读回已有回执里的包事实；没有回执返回 `None`，存在但无法解析则失败（不静默重建）。
-pub(super) fn read_package(web_root: &Path) -> anyhow::Result<Option<PackageRecord>> {
+/// 读回已有回执原始字节；文件不存在返回 `None`。
+pub(super) fn read_raw(web_root: &Path) -> anyhow::Result<Option<Vec<u8>>> {
     let path = web_root.join(RECEIPT_FILE);
     match fs::symlink_metadata(&path) {
         Ok(_) => {}
@@ -165,7 +190,14 @@ pub(super) fn read_package(web_root: &Path) -> anyhow::Result<Option<PackageReco
             return Err(error).with_context(|| format!("读取回执失败：{}", path.display()));
         }
     }
-    let bytes = files::read_bounded(&path, MAX_RECEIPT_BYTES)?;
+    files::read_bounded(&path, MAX_RECEIPT_BYTES).map(Some)
+}
+
+/// 读回已有回执里的包事实；没有回执返回 `None`，存在但无法解析则失败（不静默重建）。
+pub(super) fn read_package(web_root: &Path) -> anyhow::Result<Option<PackageRecord>> {
+    let Some(bytes) = read_raw(web_root)? else {
+        return Ok(None);
+    };
     let package = serde_json::from_slice(&bytes).context("已有的页面栈回执无法解析")?;
     Ok(Some(package))
 }

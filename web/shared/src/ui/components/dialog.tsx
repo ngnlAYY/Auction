@@ -31,7 +31,7 @@ export function Dialog(props: DialogProps): JSX.Element {
       role="presentation"
       onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
-        if (event.key !== "Escape") {
+        if (event.key !== "Escape" || event.isComposing) {
           return;
         }
         event.preventDefault();

@@ -962,6 +962,28 @@ fn operations_notes_reject_equipment_paths_and_hide_debug() {
             .is_ok()
         );
     }
+
+    for prefix in ["C1-", "R1-", "S1-"] {
+        let token = format!("{prefix}{}", "A".repeat(43));
+        let note = format!("凭据误贴 {token}");
+        assert_rejects::<AdminDelistListing>(
+            with_field(&request, "reason", json!(&note)),
+            "下架说明包含带前缀凭据令牌",
+        );
+        assert_rejects::<AdminListing>(
+            with_field(record, "admin_delist_reason", json!(&note)),
+            "运营投影包含带前缀凭据令牌",
+        );
+    }
+    let unrelated = format!("XY-{}", "A".repeat(43));
+    assert!(
+        serde_json::from_value::<AdminDelistListing>(with_field(
+            &request,
+            "reason",
+            json!(unrelated)
+        ))
+        .is_ok()
+    );
 }
 
 #[test]

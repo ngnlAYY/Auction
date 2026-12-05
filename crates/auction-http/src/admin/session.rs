@@ -34,15 +34,18 @@ pub(crate) async fn login_admin_session(
     let Some(session) = state.session() else {
         return session_unavailable();
     };
-    let Some((actor, secret)) = read_admin_basic_auth(&headers) else {
+    let Some((actor, mut secret)) = read_admin_basic_auth(&headers) else {
         state.security().login_failed();
         return api_error(StatusCode::UNAUTHORIZED, "invalid_credentials", "登录凭据无效")
             .into_response();
     };
-    // 先确定响应投影，再创建会话和轮换 Cookie。
+    // 先确定响应投影，再创建会话和轮换 Cookie；早退前必须清零明文口令缓冲。
     let include_server_time = match session_projection(&uri) {
         Ok(include) => include,
-        Err(response) => return *response,
+        Err(response) => {
+            auction_application::mail::zeroize_bytes(&mut secret);
+            return *response;
+        }
     };
     let now = Timestamp::now();
     match session.login(actor, secret, now).await {

@@ -639,7 +639,10 @@ pub(super) fn router(state: TestState) -> Router {
 }
 
 pub(super) fn router_with_boundary(state: TestState, boundary: HttpBoundary) -> Router {
-    mount(Router::new()).with_state(state).layer(middleware::from_fn_with_state(boundary, enforce))
+    let gate = state.base.anonymous_read_gate();
+    mount(Router::new(), gate)
+        .with_state(state)
+        .layer(middleware::from_fn_with_state(boundary, enforce))
 }
 
 pub(super) fn get(uri: &str) -> Request<Body> {

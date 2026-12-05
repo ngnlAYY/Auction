@@ -467,6 +467,23 @@ async function projectForFile(snapshot: Snapshot, file: string) {
   return snapshot.getProjects().find((candidate) => candidate.rootFiles.includes(file));
 }
 
+const POST_TIMEOUT_GRACE_MS = 2_000;
+
+async function settleWithin(promise: Promise<unknown>, timeoutMs: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const settled = await Promise.race([
+    promise.then(
+      () => true,
+      () => true,
+    ),
+    new Promise<false>((resolve) => {
+      timer = setTimeout(() => resolve(false), timeoutMs);
+    }),
+  ]);
+  clearTimeout(timer);
+  return settled;
+}
+
 export async function runBoundaryCheck(repositoryRoot: string): Promise<0 | 1 | 2> {
   diagnostics.length = 0;
   let api: API | undefined;
@@ -543,9 +560,11 @@ export async function runBoundaryCheck(repositoryRoot: string): Promise<0 | 1 | 
     failure = errorMessage(error);
   }
   if (timedOut) {
-    // 工作中的解析调用可能仍在使用快照：先等它响应 timedOut 退出，再释放资源。
-    // 清理不能脱离本次结果，否则清理失败会在调用方退出后才出现。
-    await workPromise.catch(() => undefined);
+    // 工作中的解析调用可能仍在使用快照：只等待有限宽限期让它响应 timedOut 退出，
+    // 若底层解析器本身卡死则不再无限挂起，并接管未决拒绝避免未处理异常。
+    if (!(await settleWithin(workPromise, POST_TIMEOUT_GRACE_MS))) {
+      void workPromise.catch(() => undefined);
+    }
   }
   const cleanupPromise = cleanup();
   if (!timedOut) {
@@ -555,8 +574,9 @@ export async function runBoundaryCheck(repositoryRoot: string): Promise<0 | 1 | 
       failure ??= errorMessage(error);
       void cleanupPromise.catch(() => undefined);
     }
-  } else {
-    await cleanupPromise;
+  } else if (!(await settleWithin(cleanupPromise, POST_TIMEOUT_GRACE_MS))) {
+    failure ??= "释放 TypeScript 解析器超时";
+    void cleanupPromise.catch(() => undefined);
   }
   clearTimeout(watchdog);
   for (const diagnostic of diagnostics) {

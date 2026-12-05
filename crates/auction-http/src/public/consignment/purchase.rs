@@ -36,7 +36,8 @@ use super::response::{self, RouteResult};
 use crate::errors::api_error;
 use crate::mapping::{equipment_level, equipment_view, wire_code};
 use crate::middleware::method_strict;
-use crate::middleware::{boundary, response_cache};
+use crate::middleware::security::AnonymousReadGate;
+use crate::middleware::{boundary, read_gate, response_cache};
 
 /// 购买与公开 v2 目录的已装配能力。端口缺失时保留无数据库骨架语义。
 #[derive(Clone, Default)]
@@ -55,13 +56,17 @@ pub(crate) trait PurchaseState: ConsignmentState {
     fn purchase(&self) -> &PurchaseCapabilities;
 }
 
-/// 把公开 v2 目录接入目录短缓存与强 ETag，购买命令继续保持无缓存边界。
-pub(crate) fn mount<S: PurchaseState>(router: Router<S>) -> Router<S> {
+/// 把公开 v2 目录接入目录短缓存、强 ETag 与匿名读闸门，购买命令继续保持无缓存边界。
+pub(crate) fn mount<S: PurchaseState>(
+    router: Router<S>,
+    anonymous_read_gate: AnonymousReadGate,
+) -> Router<S> {
     let public_reads = Router::new()
         .route("/api/v2/consignment/listings", method_strict::get(list_catalog::<S>))
         .route("/api/v2/consignment/listings/{listing_id}", method_strict::get(catalog_detail::<S>))
         .route_layer(middleware::from_fn(boundary::normalize_api_rejection))
-        .route_layer(middleware::from_fn(response_cache::public_catalog));
+        .route_layer(middleware::from_fn(response_cache::public_catalog))
+        .route_layer(middleware::from_fn_with_state(anonymous_read_gate, read_gate::enforce));
     let mutations = Router::new()
         .route(
             "/api/v2/consignment/listings/{listing_id}/purchase",

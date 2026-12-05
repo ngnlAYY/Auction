@@ -4,7 +4,7 @@ import type { DirectListingProgress, ListingMode } from "@auction/contracts/dto/
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
-import { utf8ByteLength } from "@auction/web-shared/text";
+import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { formatCreditAmount, formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
@@ -25,7 +25,9 @@ const MAX_SELLER_GAME_NAME_BYTES = 128;
 
 /** 本地只拦截明显无效的名称；规范与凭据形状由服务端裁定。 */
 function sellerGameName(text: string): string | null {
-  return text !== "" && text === text.trim() && utf8ByteLength(text) <= MAX_SELLER_GAME_NAME_BYTES
+  return text !== "" &&
+    text === rustTrim(text) &&
+    utf8ByteLength(text) <= MAX_SELLER_GAME_NAME_BYTES
     ? text
     : null;
 }

@@ -13,7 +13,7 @@ use crate::database::settlement::funding;
 
 pub(super) async fn reconcile(
     pool: &crate::database::TrackedPool<Postgres>,
-    now: Timestamp,
+    _now: Timestamp,
     grace_micros: i64,
     notifications: &dyn auction_application::notification_metrics::NotificationRecorder,
 ) -> Result<(), auction_application::core::RepositoryError> {
@@ -23,14 +23,13 @@ pub(super) async fn reconcile(
     // 寄售轮起写后的结果未知由寄售派发路径（已起写、无终局证据 → 未知派发）承担。
     let candidates = sqlx::query_scalar::<_, Uuid>(concat!(
         "SELECT id FROM public.deliveries AS deliveries WHERE status='sending'
-         AND lease_expires_at+($2::bigint*interval '1 microsecond')<=$1
+         AND lease_expires_at+($1::bigint*interval '1 microsecond')<=clock_timestamp()
          AND ",
         delivery_generic_origin_guard!(),
         " AND ",
         delivery_not_consignment_round_guard!(),
-        " ORDER BY lease_expires_at,id LIMIT $3"
+        " ORDER BY lease_expires_at,id LIMIT $2"
     ))
-    .bind(now)
     .bind(grace_micros)
     .bind(EXPIRED_SENDING_RECONCILE_LIMIT)
     .fetch_all(pool)
@@ -42,7 +41,7 @@ pub(super) async fn reconcile(
             auction_observability::DatabaseTransactionOwner::DeliveryOutcome,
             crate::database::SERIALIZABLE_ATTEMPTS,
             OutcomeError::retryable,
-            || expire_one(pool, id, now, grace_micros, notifications),
+            || expire_one(pool, id, grace_micros, notifications),
         )
         .await
         .map_err(|_| mapping::repository_error("过期delivery资金隔离未确定完成"))?;
@@ -53,7 +52,6 @@ pub(super) async fn reconcile(
 async fn expire_one(
     pool: &crate::database::TrackedPool<Postgres>,
     id: Uuid,
-    now: Timestamp,
     grace_micros: i64,
     notifications: &dyn auction_application::notification_metrics::NotificationRecorder,
 ) -> Result<(), OutcomeError> {
@@ -66,24 +64,23 @@ async fn expire_one(
     // 过期只改变本次结果与 CAS fence，不能重置自动维护的跨尝试重排预算。
     // 同一来源排除在锁内 UPDATE 再执行一次：候选扫描与逐条回收之间可能有新行或旧 Worker
     // 推进 fence（不变量 4，寄售 owner 的起写许可只发一次）。
-    let row=sqlx::query(concat!(
+    let row = sqlx::query(concat!(
         "WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at)
          UPDATE public.deliveries AS deliveries SET status='manual_reconcile',lease_token=NULL,lease_expires_at=NULL,
-         completed_at=$2,external_reference=NULL,failure_code='lease_expired_outcome_unknown',
+         completed_at=(SELECT at FROM sql_clock),external_reference=NULL,failure_code='lease_expired_outcome_unknown',
          result_metadata='{\"outcome_unknown\":true,\"reason\":\"sending_lease_expired\"}'::jsonb
              || CASE WHEN result_metadata ? 'sweep_retries'
                  THEN jsonb_build_object('sweep_retries',result_metadata->'sweep_retries')
                  ELSE '{}'::jsonb END,
          fencing_version=fencing_version+1,updated_at=(SELECT at FROM sql_clock)
          WHERE id=$1 AND status='sending'
-         AND lease_expires_at+($3::bigint*interval '1 microsecond')<=$2
-         AND lease_expires_at+($3::bigint*interval '1 microsecond')<=(SELECT at FROM sql_clock)
+         AND lease_expires_at+($2::bigint*interval '1 microsecond')<=(SELECT at FROM sql_clock)
          AND ",
         delivery_generic_origin_guard!(),
         " AND ",
         delivery_not_consignment_round_guard!(),
-        " RETURNING command_id,fencing_version,attempt_count,payload,created_at,origin_kind"
-    )).bind(id).bind(now).bind(grace_micros).fetch_optional(&mut *tx).await?;
+        " RETURNING command_id,fencing_version,attempt_count,payload,created_at,origin_kind,completed_at"
+    )).bind(id).bind(grace_micros).fetch_optional(&mut *tx).await?;
     if let Some(row) = row {
         if let Some(account) = account {
             funding::finish_funded_delivery(
@@ -99,6 +96,7 @@ async fn expire_one(
         let payload: serde_json::Value = row.try_get("payload")?;
         let origin_kind: String = row.try_get("origin_kind")?;
         let created_at: Timestamp = row.try_get("created_at")?;
+        let completed_at: Timestamp = row.try_get("completed_at")?;
         if let Some(kind) =
             auction_application::notification_metrics::NotificationKind::from_delivery(
                 &origin_kind,
@@ -114,13 +112,13 @@ async fn expire_one(
                 kind,
                 auction_application::notification_metrics::NotificationFailure::LeaseExpiredOutcomeUnknown,
             );
-            if let Ok(latency) = (now - created_at).to_std() {
+            if let Ok(latency) = (completed_at - created_at).to_std() {
                 notifications.observe_delivery_latency(kind, latency);
             }
         }
         let request_id = command_id.to_string();
         append_delivery_audit(&mut tx,DeliveryAudit {
-            occurred_at:now,actor_type:"worker",actor_id:"delivery-worker",action:RECONCILE_EXPIRED_SENDING,
+            occurred_at:completed_at,actor_type:"worker",actor_id:"delivery-worker",action:RECONCILE_EXPIRED_SENDING,
             delivery_id:id,request_id:Some(&request_id),source:"worker",
             metadata:serde_json::json!({"status":"manual_reconcile","failure_code":"lease_expired_outcome_unknown",
                 "fencing_version":row.try_get::<i64,_>("fencing_version")?,"attempt_count":row.try_get::<i32,_>("attempt_count")?}),

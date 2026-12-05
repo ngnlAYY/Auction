@@ -245,20 +245,60 @@ async fn advance_relist_postgres_once_locked(
         relist_recovery(&mut transaction, &recovery, &lot, preview_event_id, action, now).await?;
     if relist.auction_id.is_none() && relist.lot_id.is_none() {
         let next_state_version = if let Some(blocking_code) = relist.blocking_code {
-            block_recovery_relist(
+            let next_state_version = block_recovery_relist(
                 &mut transaction,
                 &recovery,
                 relist.resolution,
                 blocking_code,
                 now,
             )
-            .await?
+            .await?;
+            insert_worker_recovery_audit(
+                &mut transaction,
+                recovery.id,
+                "auction.recovery.relist_blocked",
+                now,
+                json!({
+                    "origin_command_id": command_id.as_uuid(),
+                    "previous_stage": recovery.stage,
+                    "next_stage": "relist_pending",
+                    "previous_state_version": recovery.state_version,
+                    "state_version": next_state_version,
+                    "resolution": relist.resolution,
+                    "blocking_code": blocking_code,
+                }),
+            )
+            .await?;
+            next_state_version
         } else {
             let retry_at = now.checked_add_signed(retry_after).ok_or_else(|| {
                 RecoveryCommandError::Failed("recovery relist 重试时间溢出".to_owned())
             })?;
-            defer_recovery_relist(&mut transaction, &recovery, relist.resolution, retry_at, now)
-                .await?
+            let next_state_version = defer_recovery_relist(
+                &mut transaction,
+                &recovery,
+                relist.resolution,
+                retry_at,
+                now,
+            )
+            .await?;
+            insert_worker_recovery_audit(
+                &mut transaction,
+                recovery.id,
+                "auction.recovery.relist_deferred",
+                now,
+                json!({
+                    "origin_command_id": command_id.as_uuid(),
+                    "previous_stage": recovery.stage,
+                    "next_stage": "relist_pending",
+                    "previous_state_version": recovery.state_version,
+                    "state_version": next_state_version,
+                    "resolution": relist.resolution,
+                    "next_attempt_at": retry_at,
+                }),
+            )
+            .await?;
+            next_state_version
         };
         transaction.commit().await.map_err(map_sql_error)?;
         return Ok(Some(RecoveryResolutionAdvance {

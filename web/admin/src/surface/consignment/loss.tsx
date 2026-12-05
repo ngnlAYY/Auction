@@ -13,6 +13,7 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { Link, type RoutePageProps } from "@auction/web-shared/router";
+import { rustTrim } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -91,7 +92,7 @@ function LossCase(props: { readonly untrackedId: string }): JSX.Element {
     const current = projection();
     if (current === null || !canSubmit()) return;
     // 不变量 1、6、7：先校验依据与说明；提交后正文只保留在会话宿主固定的命令里。
-    const basis = basisId.peek().trim();
+    const basis = rustTrim(basisId.peek());
     if (!is(ConsignmentUuidSchema, basis)) {
       problem.set("basis");
       return;

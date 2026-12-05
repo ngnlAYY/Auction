@@ -12,8 +12,7 @@ use auction_time::Timestamp;
 use sqlx::Postgres;
 use uuid::Uuid;
 
-use super::mapping::map_storage_error;
-use super::return_case_intake::consume_return_for_mail_in_tx;
+use super::return_case_intake::{ReturnCaseIntakeError, consume_return_for_mail_in_tx};
 
 /// 入站退件来源可证明的 SQL 谓词（别名 `inbound` 为 `public.inbound_mail`）：持久化的发件人恰为
 /// 系统 `MoogleMail`，主题按 ASCII 不区分大小写等于 `[RTS] ` + 证据义务 ID 的 canonical 结算主题。
@@ -60,8 +59,22 @@ pub(crate) async fn consume_return_postgres(
     pool: &crate::database::TrackedPool<Postgres>,
     now: Timestamp,
 ) -> Result<Option<SettlementReturnConsumption>, auction_application::core::RepositoryError> {
-    let mut transaction =
-        pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await.map_err(map_storage_error)?;
+    crate::database::retry_conflicts(
+        pool,
+        auction_observability::DatabaseTransactionOwner::Fulfillment,
+        crate::database::SERIALIZABLE_ATTEMPTS,
+        ReturnCaseIntakeError::retryable,
+        || consume_return_postgres_once(pool, now),
+    )
+    .await
+    .map_err(ReturnCaseIntakeError::into_repository)
+}
+
+async fn consume_return_postgres_once(
+    pool: &crate::database::TrackedPool<Postgres>,
+    now: Timestamp,
+) -> Result<Option<SettlementReturnConsumption>, ReturnCaseIntakeError> {
+    let mut transaction = pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
     let Some(candidate) = sqlx::query(concat!(
         r#"SELECT inbound.id AS return_mail_id
            FROM public.inbound_mail AS inbound
@@ -91,15 +104,13 @@ pub(crate) async fn consume_return_postgres(
     ))
     .bind(now)
     .fetch_optional(&mut *transaction)
-    .await
-    .map_err(map_storage_error)?
+    .await?
     else {
-        transaction.commit().await.map_err(map_storage_error)?;
+        transaction.commit().await?;
         return Ok(None);
     };
-    let return_mail_id: Uuid =
-        sqlx::Row::try_get(&candidate, "return_mail_id").map_err(map_storage_error)?;
+    let return_mail_id: Uuid = sqlx::Row::try_get(&candidate, "return_mail_id")?;
     let consumption = consume_return_for_mail_in_tx(&mut transaction, return_mail_id, now).await?;
-    transaction.commit().await.map_err(map_storage_error)?;
+    transaction.commit().await?;
     Ok(Some(consumption))
 }

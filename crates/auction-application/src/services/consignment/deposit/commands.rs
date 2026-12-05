@@ -147,7 +147,7 @@ impl DepositCommandService {
         };
         let receipt = self.envelopes.decide_envelope(command).await?;
         if receipt.validate_shape().is_err() {
-            return Err(ConsignmentError::Unavailable);
+            return Err(ConsignmentError::OutcomeUnknown);
         }
         Ok(Some(receipt))
     }
@@ -188,7 +188,7 @@ impl DepositCommandService {
     ) -> Result<crate::ports::consignment::EnvelopeReceipt, ConsignmentError> {
         let receipt = self.envelopes.decide_envelope(command).await?;
         if receipt.validate_shape().is_err() {
-            return Err(ConsignmentError::Unavailable);
+            return Err(ConsignmentError::OutcomeUnknown);
         }
         Ok(receipt)
     }
@@ -269,7 +269,7 @@ impl DepositCommandService {
         command.request_hash = canonical_release_quarantine(&command).request_hash();
         let receipt = self.envelopes.release_quarantine(command).await?;
         if receipt.validate_shape().is_err() {
-            return Err(ConsignmentError::Unavailable);
+            return Err(ConsignmentError::OutcomeUnknown);
         }
         Ok(receipt)
     }
@@ -307,7 +307,7 @@ impl DepositCommandService {
         command.request_hash = canonical_release_quarantine(&command).request_hash();
         let receipt = self.envelopes.release_quarantine(command).await?;
         if receipt.validate_shape().is_err() {
-            return Err(ConsignmentError::Unavailable);
+            return Err(ConsignmentError::OutcomeUnknown);
         }
         Ok(receipt)
     }
@@ -360,7 +360,7 @@ impl DepositCommandService {
                     receipt.fence,
                 ) != expected
                 {
-                    return Err(ConsignmentError::Unavailable);
+                    return Err(ConsignmentError::OutcomeUnknown);
                 }
                 let permit = PostPermit::new(receipt.work_id, delivery_id, receipt.fence);
                 WriteStart::FirstCommitted { receipt, permit }
@@ -419,7 +419,7 @@ impl DepositCommandService {
         command.request_hash = canonical_withdraw(&command).request_hash();
         let receipt = self.controls.request_withdrawal(command).await?;
         if receipt.validate_shape().is_err() {
-            return Err(ConsignmentError::Unavailable);
+            return Err(ConsignmentError::OutcomeUnknown);
         }
         Ok(receipt)
     }

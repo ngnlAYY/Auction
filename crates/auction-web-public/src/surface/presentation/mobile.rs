@@ -72,11 +72,16 @@ pub(crate) fn CategoryFilter(
             select {
                 id: "public-catalog-category",
                 name: "category",
-                value: active,
+                value: active.clone(),
                 onchange: move |event| on_change.call(event.value()),
-                option { value: "all", {t!("filter-all")}, " ({counts[0]})" }
+                option { value: "all", selected: active == "all", {t!("filter-all")}, " ({counts[0]})" }
                 for (index, (category, _, _)) in EQUIPMENT_CATEGORY_CODES.into_iter().enumerate() {
-                    option { value: category, {catalog_category_label(category)}, " ({counts[index + 1]})" }
+                    // 动态选项在 select 之后挂载，逐项标记 selected 以保持首帧选中与当前筛选一致。
+                    option {
+                        value: category,
+                        selected: active == category,
+                        {catalog_category_label(category)}, " ({counts[index + 1]})"
+                    }
                 }
             }
         }
@@ -92,11 +97,15 @@ pub(crate) fn EquipmentGroupFilter(active: String, on_change: EventHandler<Strin
             select {
                 id: "public-catalog-equipment-group",
                 name: "equipment_group",
-                value: active,
+                value: active.clone(),
                 onchange: move |event| on_change.call(event.value()),
-                option { value: "all", {t!("filter-all")} }
+                option { value: "all", selected: active == "all", {t!("filter-all")} }
                 for equipment_group in ["rare", "fusion"] {
-                    option { value: equipment_group, {equipment_group_label(equipment_group)} }
+                    option {
+                        value: equipment_group,
+                        selected: active == equipment_group,
+                        {equipment_group_label(equipment_group)}
+                    }
                 }
             }
         }
@@ -124,5 +133,52 @@ pub(crate) fn HistoryApply() -> Element {
             class: "public-history-filter-actions__apply public-mobile",
             {t!("history-filter-apply")}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dioxus::dioxus_core::{AttributeValue, Mutation};
+    use dioxus::prelude::*;
+
+    use super::{CategoryFilter, EquipmentGroupFilter};
+    use crate::surface::page_test_contexts;
+
+    fn selected_values(edits: &[Mutation]) -> Vec<&str> {
+        edits
+            .iter()
+            .filter_map(|edit| match edit {
+                Mutation::SetAttribute { id, name: "value", value: AttributeValue::Text(value), .. }
+                    if edits.iter().any(|other| matches!(
+                        other,
+                        Mutation::SetAttribute { id: option_id, name: "selected", value: AttributeValue::Bool(true), .. }
+                            if option_id == id
+                    )) =>
+                {
+                    Some(value.as_str())
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn mobile_pickers_mark_the_active_dynamic_options_selected_on_initial_render() {
+        let mut dom = VirtualDom::new(|| {
+            page_test_contexts();
+            rsx! {
+                CategoryFilter {
+                    active: "one".to_owned(),
+                    counts: [10, 3, 2, 1, 1, 1, 1, 1],
+                    on_change: |_| {},
+                }
+                EquipmentGroupFilter {
+                    active: "fusion".to_owned(),
+                    on_change: |_| {},
+                }
+            }
+        });
+        let initial = dom.rebuild_to_vec();
+        assert_eq!(selected_values(&initial.edits), ["one", "fusion"]);
     }
 }

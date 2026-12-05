@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use clap::{Args, Subcommand};
 use url::Url;
 
-use crate::web::materialize::{Surface, SwitchTarget};
+use crate::web::materialize::{Surface, SwitchSurface, SwitchTarget};
 
 /// `auction-cli web`：页面静态挂载的物化、安装、切换与状态。命令不连接数据库、不停服务。
 #[derive(Debug, Subcommand)]
@@ -16,7 +16,7 @@ pub(crate) enum WebCommand {
     MaterializeLegacy(MaterializeLegacyArgs),
     /// 把新版正式包的页面导出树装成只读 build；首次安装时建立入口指针。
     Install(InstallArgs),
-    /// 原子切换某个 surface 的入口指针；切换后须重启 Public/Admin 才生效。
+    /// 原子切换单端或双端入口指针并重写回执；切换后须重启 Public/Admin 才生效。
     Switch(SwitchArgs),
     /// 只读：各 surface 的入口指针与各 build 的逐文件核对结果。
     Status(StatusArgs),
@@ -68,8 +68,9 @@ pub(crate) struct InstallArgs {
 
 #[derive(Debug, Args)]
 pub(crate) struct SwitchArgs {
+    /// 目标端：单端（public/admin）或双端同切（all，用于 Solid 跨版本升级）。
     #[arg(long, value_enum)]
-    pub(crate) surface: Surface,
+    pub(crate) surface: SwitchSurface,
     /// 目标栈断言：old 必须是物化的 Dioxus build，new 必须是 Solid build。
     #[arg(long, value_enum)]
     pub(crate) to: SwitchTarget,

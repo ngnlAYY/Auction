@@ -155,17 +155,25 @@ function decode(
   if (!isResponseOk(response.status)) {
     return err({ code: decodeErrorCode(response), status });
   }
-  const result = decodeIdentitySuccess(response, PublicSessionPreferenceResponseSchema, (value) => {
-    const envelope = object(value);
-    return (
-      envelope !== null &&
-      jsonHasExactKeys(envelope, ["user_id", "duration_seconds", "version", "expires_at"]) &&
-      // 已知差异：JSON.parse 已把 `1.0000000000000001` 舍入成 1，JS 无法还原原始写法；
-      // 后端只输出整数版本，这里仍按安全整数失败关闭。
-      (int(envelope.version) ?? 0) > 0 &&
-      (envelope.duration_seconds === null || int(envelope.duration_seconds) !== null)
-    );
-  });
+  const result = decodeIdentitySuccess(
+    response,
+    PublicSessionPreferenceResponseSchema,
+    (value) => {
+      const envelope = object(value);
+      return (
+        envelope !== null &&
+        jsonHasExactKeys(envelope, ["user_id", "duration_seconds", "version", "expires_at"]) &&
+        (int(envelope.version) ?? 0) > 0 &&
+        (envelope.duration_seconds === null || int(envelope.duration_seconds) !== null)
+      );
+    },
+    {
+      integerPaths: [
+        ["data", "duration_seconds"],
+        ["data", "version"],
+      ],
+    },
+  );
   if (
     !result.ok ||
     !validUuid(result.value.user_id) ||

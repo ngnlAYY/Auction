@@ -115,6 +115,8 @@ pub struct DispositionWorkClaim {
     pub lease_until: Timestamp,
     /// 写前冻结清单。
     pub manifest: DispositionManifest,
+    /// 创建处置工作时锁定的预期观察 ID（真实写入 `mail_envelope_observations` 的记录）。
+    pub expected_observation_id: Uuid,
 }
 
 impl DispositionWorkClaim {
@@ -125,6 +127,7 @@ impl DispositionWorkClaim {
             && !self.delivery_id.is_nil()
             && !self.attempt_id.is_nil()
             && !self.claim_token.is_nil()
+            && !self.expected_observation_id.is_nil()
             && self.fence > 0
             && self.attempt_count > 0
             && self.lease_until.timestamp_nanos_opt().is_some()
@@ -304,6 +307,8 @@ pub struct ConsignmentDispositionRequest {
     pub fence: u64,
     /// 冻结清单。
     pub manifest: DispositionManifest,
+    /// 处置工作关联的预期观察 ID。
+    pub expected_observation_id: Uuid,
 }
 
 impl fmt::Debug for ConsignmentDispositionRequest {
@@ -317,6 +322,7 @@ impl fmt::Debug for ConsignmentDispositionRequest {
             .field("attempt_id", &self.attempt_id)
             .field("fence", &self.fence)
             .field("manifest", &self.manifest)
+            .field("expected_observation_id", &self.expected_observation_id)
             .finish()
     }
 }

@@ -9,12 +9,13 @@
 //!   矛盾事实失败关闭，转人工对账（[`SanctionWorkOutcome::Inconsistent`]），不补写、不重复执行。
 //! - 8：效果与结果只追加；处罚与账号工作投影只前进一步。
 
-use auction_application::admin::{RecoveryBuyerBlacklistCommand, RecoveryBuyerBlacklister};
+use auction_application::admin::RecoveryBuyerBlacklistCommand;
 use auction_application::consignment::{
     ConsignmentError, ConsignmentFuture, ConsignmentSanctionAccountWork, RecoveryOperation,
     SanctionWorkOutcome, SanctionWorkRef, SanctionWorkStore, ScanCursor, ScanPage,
     apply_sanction_command, consignment_sanction_blacklist_command,
 };
+use auction_application::core::TransactionFailure;
 use auction_domain::consignment::recovery::{
     SanctionExecution, SanctionExecutionFacts, SanctionWorkState, UserStatusFact,
     decide_sanction_execution,
@@ -34,7 +35,7 @@ use crate::database::consignment::recovery::ledger::{
     Arbitration, LedgerCommand, Step, Target, arbitrate, insert_success,
 };
 use crate::database::consignment::scan::{cursor_binds, page_of};
-use crate::database::pool::TrackedConnection;
+use crate::database::pool::{TrackedConnection, TrackedTransaction};
 
 /// 每个阶段遇到序列化冲突时的有界重试次数；阶段本身幂等。
 const PHASE_ATTEMPTS: usize = 3;
@@ -184,11 +185,9 @@ async fn advance_work(
     .bind(to)
     .execute(&mut *conn)
     .await?;
-    if moved.rows_affected() == 1 {
-        Ok(())
-    } else {
-        Err(WriteError::invariant("consignment_sanction_work_transition"))
-    }
+    (moved.rows_affected() == 1)
+        .then_some(())
+        .ok_or_else(|| WriteError::invariant("consignment_sanction_work_transition"))
 }
 
 async fn advance_sanction(
@@ -204,11 +203,9 @@ async fn advance_sanction(
     .bind(to)
     .execute(&mut *conn)
     .await?;
-    if moved.rows_affected() == 1 {
-        Ok(())
-    } else {
-        Err(WriteError::invariant("consignment_sanction_transition"))
-    }
+    (moved.rows_affected() == 1)
+        .then_some(())
+        .ok_or_else(|| WriteError::invariant("consignment_sanction_transition"))
 }
 
 /// 追加效果与结果行；与上面的投影前进必须在同一事务（延迟触发器在提交前核对一致）。
@@ -410,6 +407,8 @@ async fn finish_apply(
 struct BuyerLocked {
     connection: TrackedConnection<Postgres>,
     key: (i32, i32),
+    /// 回滚失败后连接状态未知，必须立即中止后续操作并直接丢弃关闭连接。
+    tainted: bool,
 }
 
 impl BuyerLocked {
@@ -428,23 +427,37 @@ impl BuyerLocked {
             .bind(key.1)
             .execute(&mut *connection)
             .await?;
-        Ok(Self { connection, key })
+        Ok(Self { connection, key, tainted: false })
     }
 
-    /// 顶层 Serializable 事务；序列化冲突整阶段有界重试，其他失败回滚后原样返回。
+    /// 顶层 Serializable 事务；复用已持有 `USER` 会话锁的同一连接，序列化冲突整阶段有界重试，
+    /// 回滚失败立即标记连接污染并中止。
     async fn phase<T>(
         &mut self,
-        operation: impl for<'c> Fn(&'c mut PgConnection) -> BoxFuture<'c, Result<T, WriteError>>,
+        operation: impl for<'tx, 'conn> Fn(
+            &'tx mut TrackedTransaction<'conn, Postgres>,
+        ) -> BoxFuture<'tx, Result<T, WriteError>>,
     ) -> Result<T, WriteError> {
+        if self.tainted {
+            return Err(ConsignmentError::Unavailable.into());
+        }
         let mut attempt = 1;
         loop {
-            let mut tx = self.connection.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
+            let mut tx = TrackedTransaction::borrowed(
+                self.connection.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?,
+            );
             let result = operation(&mut tx).await;
             let result = match result {
                 Ok(value) => tx.commit().await.map(|()| value).map_err(WriteError::from),
                 Err(error) => {
                     if let Err(rollback) = tx.rollback().await {
-                        tracing::warn!(error = %rollback, "无法确认处罚执行事务已回滚，连接将关闭");
+                        crate::database::log_discarded_sql_error(
+                            &rollback,
+                            "consignment_sanction_rollback",
+                            "无法确认处罚执行事务已回滚，连接将关闭",
+                        );
+                        self.tainted = true;
+                        return Err(ConsignmentError::Unavailable.into());
                     }
                     Err(error)
                 }
@@ -457,6 +470,9 @@ impl BuyerLocked {
     }
 
     async fn release(mut self) {
+        if self.tainted {
+            return;
+        }
         let released = sqlx::query_scalar::<_, bool>("SELECT pg_advisory_unlock($1, $2)")
             .bind(self.key.0)
             .bind(self.key.1)
@@ -477,36 +493,43 @@ impl DatabaseStore {
         let mut locked = BuyerLocked::acquire(self, work.buyer_user_id)
             .await
             .map_err(WriteError::into_application)?;
-        let outcome = self.run_sanction_phases(&mut locked, work, at).await;
+        let outcome = run_sanction_phases(&mut locked, work, at).await;
         locked.release().await;
         outcome.map_err(WriteError::into_application)
     }
+}
 
-    async fn run_sanction_phases(
-        &self,
-        locked: &mut BuyerLocked,
-        work: SanctionWorkRef,
-        at: Option<Timestamp>,
-    ) -> Result<SanctionWorkOutcome, WriteError> {
-        let planned = locked.phase(|conn| Box::pin(plan(conn, work, at))).await?;
-        let (command, user_status) = match planned {
-            Plan::Done(outcome) => return Ok(outcome),
-            Plan::Blacklist { command, user_status } => (command, user_status),
-        };
-        let expected_command_id = command.command_id;
-        // 账号命令自带幂等：同一处罚的重放返回原回执。外部不可见的写在买家锁内完成后才追加效果；
-        // 失败时工作停在 claimed，下一轮重入（命令已提交则第一阶段直接登记效果）。
-        let result = self.ensure_buyer_blacklisted(*command).await.map_err(|error| {
-            tracing::warn!(%error, "寄售处罚账号拉黑命令失败，工作保留待重入");
-            WriteError::from(ConsignmentError::Unavailable)
-        })?;
-        if result.command_id != expected_command_id || result.buyer_user_id != work.buyer_user_id {
-            return Ok(SanctionWorkOutcome::Inconsistent);
-        }
-        locked
-            .phase(|conn| Box::pin(finish_apply(conn, work, user_status, expected_command_id, at)))
-            .await
+async fn run_sanction_phases(
+    locked: &mut BuyerLocked,
+    work: SanctionWorkRef,
+    at: Option<Timestamp>,
+) -> Result<SanctionWorkOutcome, WriteError> {
+    let planned = locked.phase(|tx| Box::pin(plan(tx, work, at))).await?;
+    let (command, user_status) = match planned {
+        Plan::Done(outcome) => return Ok(outcome),
+        Plan::Blacklist { command, user_status } => (command, user_status),
+    };
+    let expected_command_id = command.command_id;
+    // 账号命令自带幂等：复用同一 `BuyerLocked` 连接执行拉黑，消除持 `USER` 锁向同池借第 2 连接的死锁（[ST-P1-12]）。
+    let result = locked
+        .phase(|tx| {
+            let command = command.clone();
+            Box::pin(async move {
+                DatabaseStore::ensure_recovery_blacklist_in_tx(tx, &command).await.map_err(|e| {
+                    if e.is_serialization_conflict() {
+                        WriteError::RetryConflict
+                    } else {
+                        tracing::warn!(error = %e, "寄售处罚账号拉黑命令失败，工作保留待重入");
+                        ConsignmentError::Unavailable.into()
+                    }
+                })
+            })
+        })
+        .await?;
+    if result.command_id != expected_command_id || result.buyer_user_id != work.buyer_user_id {
+        return Ok(SanctionWorkOutcome::Inconsistent);
     }
+    locked.phase(|tx| Box::pin(finish_apply(tx, work, user_status, expected_command_id, at))).await
 }
 
 #[cfg(feature = "test-db")]

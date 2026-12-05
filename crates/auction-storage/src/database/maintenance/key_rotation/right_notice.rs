@@ -5,6 +5,7 @@
 //! 与发码时的封装输入一致，所以重封不改变 AAD。已清空密文的行（无秘密的通知种类）不在扫描范围内。
 
 use auction_application::consignment::ChallengeAad;
+use auction_application::mail::zeroize_bytes;
 use sqlx::Row;
 use sqlx::postgres::PgRow;
 use uuid::Uuid;
@@ -59,12 +60,12 @@ pub(super) fn envelope_bytes(
 fn split_payload(mut payload: Vec<u8>) -> Result<(Vec<u8>, String), KeyRotationError> {
     let split = payload.len().checked_sub(FINGERPRINT_LEN).filter(|split| *split > 0);
     let Some(split) = split else {
-        payload.fill(0);
+        zeroize_bytes(&mut payload);
         return Err(KeyRotationError::Read);
     };
     let fingerprint = String::from_utf8(payload.split_off(split));
     let Ok(fingerprint) = fingerprint else {
-        payload.fill(0);
+        zeroize_bytes(&mut payload);
         return Err(KeyRotationError::Read);
     };
     Ok((payload, fingerprint))

@@ -9,10 +9,12 @@ use auction_application::settlement::{
 use auction_domain::SettlementWorld;
 use auction_domain::consignment::dispatch::EvidenceCategory;
 use auction_domain::consignment::funding::{CodReceiptSplit, FundingMode};
+use auction_domain::consignment::{ListingPrice, ListingQuote, parse_settlement_world};
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
+use super::contract_allocations::parse_mode;
 use super::opening_slice::rule;
 use crate::database::TrackedTransaction as Transaction;
 use crate::database::consignment::dispatch::claim_proof::category_signed;
@@ -357,20 +359,27 @@ pub(super) async fn remote_payment(
     }
 }
 
-/// 已存在的实收：任一业务键（实收业务键、付款义务、付款 delivery）命中即是同一经济实收。
+/// 已存在的实收：任一业务键（实收业务键、付款义务、付款 delivery）命中即是同一经济实收，
+/// 并连带冻结的合同、Sale 报价与原派发尝试，供跨命令重放核对与还原 `TransitPlan`。
 #[derive(Debug)]
 pub(super) struct ExistingReceipt {
     pub(super) source_id: Uuid,
-    contract_id: Uuid,
+    pub(super) contract_id: Uuid,
     payment_obligation_id: Uuid,
     delivery_id: Uuid,
     receipt_key_id: Uuid,
     gross: i64,
     pub(super) opening_included: i64,
+    pub(super) world: SettlementWorld,
+    pub(super) mode: FundingMode,
+    pub(super) price: ListingPrice,
+    pub(super) quote: ListingQuote,
+    pub(super) attempt_id: Uuid,
 }
 
 impl ExistingReceipt {
-    /// 相容才是重放：同合同、同义务、同 delivery、同实收业务键、同毛额与同已含份额。
+    /// 相容才是重放：同合同、同义务、同 delivery、同实收业务键、同毛额与同已含份额，
+    /// 且世界、模式、标价与冻结报价（`fee` / `seller_amount`）逐项一致。
     pub(super) fn is_replay_of(&self, command: &CertifyCod, key_id: Uuid, included: i64) -> bool {
         self.contract_id == command.contract_id
             && self.payment_obligation_id == command.payment_obligation_id
@@ -378,6 +387,10 @@ impl ExistingReceipt {
             && self.receipt_key_id == key_id
             && self.gross == command.gross
             && self.opening_included == included
+            && self.world == command.world
+            && self.mode == command.mode
+            && self.price == command.price
+            && self.quote == command.quote
     }
 
     /// 由已存收据还原拆分，供重放回执复算过渡计划。
@@ -386,17 +399,27 @@ impl ExistingReceipt {
     }
 }
 
-/// 查找同一经济实收的既有收据；命中多行（不同业务键各占一行）说明历史冲突，失败关闭。
+/// 查找同一经济实收的既有收据及冻结合同/Sale/尝试；命中多行（不同业务键各占一行）说明历史冲突，失败关闭。
 pub(super) async fn existing_receipt(
     tx: &mut Transaction<'_, Postgres>,
     command: &CertifyCod,
     key_id: Uuid,
 ) -> Result<Option<ExistingReceipt>, FundingError> {
     let rows = sqlx::query(
-        r#"SELECT source_id, contract_id, payment_obligation_id, delivery_id, receipt_key_id,
-                  gross, opening_included
-           FROM public.consignment_cod_receipts
-           WHERE receipt_key_id = $1 OR payment_obligation_id = $2 OR delivery_id = $3
+        r#"SELECT receipt.source_id, receipt.contract_id, receipt.payment_obligation_id,
+                  receipt.delivery_id, receipt.receipt_key_id, receipt.gross,
+                  receipt.opening_included, contract.world_id, sale.funding_mode,
+                  sale.price, sale.fee, sale.seller_amount, attempt.attempt_id
+           FROM public.consignment_cod_receipts AS receipt
+           JOIN public.consignment_contracts AS contract
+             ON contract.contract_id = receipt.contract_id
+           JOIN public.consignment_sales AS sale
+             ON sale.contract_id = receipt.contract_id
+           JOIN public.consignment_dispatch_attempts AS attempt
+             ON attempt.delivery_id = receipt.delivery_id AND attempt.fence = receipt.sent_fence
+           WHERE receipt.receipt_key_id = $1
+              OR receipt.payment_obligation_id = $2
+              OR receipt.delivery_id = $3
            LIMIT 2"#,
     )
     .bind(key_id)
@@ -407,15 +430,33 @@ pub(super) async fn existing_receipt(
     .map_err(storage)?;
     match rows.as_slice() {
         [] => Ok(None),
-        [row] => Ok(Some(ExistingReceipt {
-            source_id: row.try_get("source_id").map_err(storage)?,
-            contract_id: row.try_get("contract_id").map_err(storage)?,
-            payment_obligation_id: row.try_get("payment_obligation_id").map_err(storage)?,
-            delivery_id: row.try_get("delivery_id").map_err(storage)?,
-            receipt_key_id: row.try_get("receipt_key_id").map_err(storage)?,
-            gross: row.try_get("gross").map_err(storage)?,
-            opening_included: row.try_get("opening_included").map_err(storage)?,
-        })),
+        [row] => {
+            let world_raw: String = row.try_get("world_id").map_err(storage)?;
+            let world = parse_settlement_world(&world_raw).ok_or(FundingError::Conflict)?;
+            let mode_raw: String = row.try_get("funding_mode").map_err(storage)?;
+            let mode = parse_mode(&mode_raw)?;
+            let Ok(price) = ListingPrice::new(row.try_get("price").map_err(storage)?) else {
+                return Err(FundingError::Conflict);
+            };
+            let quote = ListingQuote {
+                fee: row.try_get("fee").map_err(storage)?,
+                seller_amount: row.try_get("seller_amount").map_err(storage)?,
+            };
+            Ok(Some(ExistingReceipt {
+                source_id: row.try_get("source_id").map_err(storage)?,
+                contract_id: row.try_get("contract_id").map_err(storage)?,
+                payment_obligation_id: row.try_get("payment_obligation_id").map_err(storage)?,
+                delivery_id: row.try_get("delivery_id").map_err(storage)?,
+                receipt_key_id: row.try_get("receipt_key_id").map_err(storage)?,
+                gross: row.try_get("gross").map_err(storage)?,
+                opening_included: row.try_get("opening_included").map_err(storage)?,
+                world,
+                mode,
+                price,
+                quote,
+                attempt_id: row.try_get("attempt_id").map_err(storage)?,
+            }))
+        }
         _ => Err(FundingError::Conflict),
     }
 }

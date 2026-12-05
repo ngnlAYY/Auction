@@ -150,9 +150,9 @@ where
         write.validate()?;
 
         let command_id = command.command_id;
-        let actor_id = command.actor_id;
-        let request_id = command.request_id;
-        let world_id = command.world_id;
+        let actor_id = std::mem::take(&mut command.actor_id);
+        let request_id = command.request_id.take();
+        let world_id = std::mem::take(&mut command.world_id);
         let result = self
             .repository
             .run_with_equipment_gate(

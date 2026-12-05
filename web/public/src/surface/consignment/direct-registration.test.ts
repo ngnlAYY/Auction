@@ -273,3 +273,29 @@ test("首次决定的拒绝刷新后仍可见，开始新登记时清除", async
     transport.restore();
   }
 });
+
+test("sellerGameName 遵循 rustTrim：不吞 \\uFEFF 零宽字符（WS-13）", async () => {
+  const writes: string[] = [];
+  const transport = fakeFetch((request) => {
+    const { pathname } = request.url;
+    if (pathname === STATUS_PATH) return response(status(true));
+    if (isWrite(request)) {
+      writes.push(String(request.init?.body));
+      return acceptedReceipt(receipt(String(requestBody(request).command_id)));
+    }
+    return failure(404, "not_found");
+  });
+  const page = await mountPrivate(NEW, null, memory());
+  try {
+    await settle();
+    fill(page, "direct");
+    fillName(page, "\uFEFFFakeSeller");
+    submitRegistration(page);
+    await settle();
+    expect(writes).toHaveLength(1);
+    expect(JSON.parse(writes[0] ?? "").seller_game_name).toBe("\uFEFFFakeSeller");
+  } finally {
+    page.dispose();
+    transport.restore();
+  }
+});

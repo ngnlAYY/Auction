@@ -43,7 +43,16 @@ impl RightsService {
         let Ok(code) = parse_challenge_code(&input.code) else {
             return Err(RightsStoreError::ChallengeInvalid);
         };
-        let mac = self.crypto()?.mac(request_aad(input.challenge_id), &code)?;
+        let crypto = self.crypto()?;
+        let aad = request_aad(input.challenge_id);
+        let mac = crypto.mac(aad, &code)?;
+        let previous_request_hashes = crypto
+            .previous_macs(aad, &code)?
+            .into_iter()
+            .map(|previous_mac| {
+                canonical_verify(input.browser, input.challenge_id, &previous_mac).request_hash()
+            })
+            .collect();
         self.store()
             .verify(VerifyRightCommand {
                 command_id,
@@ -52,6 +61,7 @@ impl RightsService {
                 code,
                 request_hash: canonical_verify(input.browser, input.challenge_id, &mac)
                     .request_hash(),
+                previous_request_hashes,
             })
             .await
     }

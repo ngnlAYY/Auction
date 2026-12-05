@@ -138,7 +138,11 @@ impl PgRightNoticeStore {
             }
             Err(error) => {
                 if let Err(rollback) = tx.rollback().await {
-                    tracing::warn!(error = %rollback, "无法确认权利通知事务已回滚，连接将关闭");
+                    crate::database::log_discarded_sql_error(
+                        &rollback,
+                        "consignment_right_notice_rollback",
+                        "无法确认权利通知事务已回滚，连接将关闭",
+                    );
                 }
                 Err(error)
             }
@@ -307,6 +311,13 @@ impl PgRightNoticeStore {
         let (Some(kind), Some(world), Some((aad, sealed))) =
             (kind_from_code(&kind_code), world_from_code(&world_code), verified)
         else {
+            // 已有上一持有人领取令牌时说明可能已经外发；过期或重领校验失败必须落 `'unknown'`
+            // 转人工对账，禁止误写为 `'suppressed'`（[ST-P1-16]）。
+            if previous_token.is_some() {
+                insert_result(connection, work_id, &kind_code, "unknown", now).await?;
+                tracing::warn!(kind = "right_notice", "权利通知重领校验不过，已落未知转人工对账");
+                return Ok(Step::Suppressed);
+            }
             insert_result(connection, work_id, &kind_code, "suppressed", now).await?;
             tracing::warn!(kind = "right_notice", "权利通知校验不过，已抑制");
             return Ok(Step::Suppressed);

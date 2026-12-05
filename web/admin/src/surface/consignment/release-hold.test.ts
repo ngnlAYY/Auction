@@ -1,6 +1,8 @@
 // 假传输驱动真实运营详情，验证解除止售绑定 hold_id 与预期版本，回执不符只能原样重放。
 
 import { expect, test } from "bun:test";
+import { createCell } from "@auction/web-shared/reactive/cell";
+import { Show } from "solid-js";
 
 import {
   installFixtureFetch,
@@ -166,3 +168,58 @@ for (const [label, version, holdId] of [
     });
   });
 }
+
+test("准备解除止售期间禁用取消按钮；刷新或卸载后不再提交命令", async () => {
+  for (const scenario of ["refresh", "unmount"] as const) {
+    await withAdminTree(DETAIL_PAGE, async (tree) => {
+      const { detailPage } = await loadRenderModule<typeof import("./detail")>(
+        `${import.meta.dir}/detail.tsx`,
+        "detailPage",
+      );
+      tree.requests.installBrowserRequest();
+      const posts: string[] = [];
+      const restore = installFixtureFetch(async (input, init) => {
+        const request = recordRequest(input, init);
+        switch (path(request)) {
+          case DETAIL:
+            return reply(JSON.parse(success(adminDetail(heldListing())).body));
+          case SESSION:
+            return Response.json(TEST_SESSION_BODY);
+          case RELEASE_HOLD:
+            posts.push(request.body);
+            return reply(JSON.parse(success(holdReleasedReceipt(commandId(request.body))).body));
+          default:
+            throw new Error(`未预期的内存请求 ${path(request)}`);
+        }
+      });
+      const mounted = createCell(true);
+      try {
+        tree.mount(() =>
+          Show({
+            get when() {
+              return mounted();
+            },
+            get children() {
+              return detailPage({ params: { listing_id: LISTING_ID }, query: {} });
+            },
+          }),
+        );
+        await settle();
+        confirmRelease(tree);
+
+        const cancel = requireElement(button(tree, "取消"), "解除止售取消按钮");
+        expect(cancel.disabled).toBe(true);
+
+        if (scenario === "refresh") {
+          requireElement(button(tree, "刷新记录"), "刷新记录").click();
+        } else {
+          mounted.set(false);
+        }
+        await settle();
+        expect(posts).toHaveLength(0);
+      } finally {
+        restore();
+      }
+    });
+  }
+});

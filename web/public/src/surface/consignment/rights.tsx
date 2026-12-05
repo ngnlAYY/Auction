@@ -89,12 +89,14 @@ const ERROR_KEYS: Readonly<Record<string, string>> = {
   command_not_sent: "command-not-sent",
 };
 
-function loadClaim(): ClaimRecord | null {
+function loadClaim(): ClaimRecord | "corrupt" | null {
   const raw = getSessionItem(CLAIM_KEY);
-  if (raw === null || raw === "null" || raw.length > 512) return null;
+  if (raw === null || raw === "null") return null;
+  if (raw.length > 512) return "corrupt";
   const json = parseJson(raw, { uniqueKeys: "all" });
   const record = json.ok ? decode(CLAIM_RECORD, json.value) : null;
-  return record?.ok === true ? record.value : null;
+  // 无法证明损坏记录已结案时失败关闭，保留原存储值并阻止分配新命令 ID。
+  return record?.ok === true ? record.value : "corrupt";
 }
 
 /** 内存中冻结的一次写尝试：结果未知时只重放同一份闭包，不重新读取输入。 */
@@ -107,12 +109,14 @@ interface Attempt {
 /** 受限权利页：找回、核验、当前权利与续办。 */
 export function RightsPage(): JSX.Element {
   const tasks = createTaskScope();
+  const storedClaim = loadClaim();
   const challengeId = createCell<string | null>(null);
   const view = createCell<RightView | null>(null);
   const attempt = createCell<Attempt | null>(null);
-  const claim = createCell<ClaimRecord | null>(loadClaim());
+  const claim = createCell<ClaimRecord | null>(storedClaim === "corrupt" ? null : storedClaim);
+  const claimCorrupt = createCell(storedClaim === "corrupt");
   const busy = createCell(false);
-  const error = createCell<RightsError | null>(null);
+  const error = createCell<RightsError | null>(storedClaim === "corrupt" ? STORAGE_FAILURE : null);
   const notice = createCell<string | null>(null);
   const locator = createCell("");
   const identity = createCell("");
@@ -135,7 +139,7 @@ export function RightsPage(): JSX.Element {
     notice.set("consignment-right-session-ended");
   };
 
-  function run(next: Attempt) {
+  function run(next: Attempt, replay = false) {
     busy.set(true);
     error.set(null);
     tasks.spawn(async (context) => {
@@ -145,13 +149,14 @@ export function RightsPage(): JSX.Element {
       if (result.ok) {
         attempt.set(null);
         notice.set(null);
+        error.set(claimCorrupt.peek() ? STORAGE_FAILURE : null);
         result.value();
       } else if (result.error.status === 401) {
         // 会话失效一律回到验权；不保留会重放旧会话的尝试。
         backToVerify();
       } else {
-        // 结果未知只保留原尝试；已确认被拒则结案。
-        attempt.set(rightWriteRejected(next.kind, result.error) ? null : next);
+        // 结果未知或重放遇守卫拒绝只保留原尝试；首次已确认被拒才结案。
+        attempt.set(rightWriteRejected(next.kind, result.error, replay) ? null : next);
         if (next.kind === "verify" && result.error.code === "challenge_invalid") {
           challengeId.set(null);
         }
@@ -210,7 +215,7 @@ export function RightsPage(): JSX.Element {
       if (result.ok) {
         view.set(result.value);
         challengeId.set(null);
-        error.set(null);
+        error.set(claimCorrupt.peek() ? STORAGE_FAILURE : null);
         notice.set(null);
         checkClaim();
       } else if (result.error.status === 401) backToVerify();
@@ -218,7 +223,7 @@ export function RightsPage(): JSX.Element {
     });
   }
 
-  function sendClaim(record: ClaimRecord) {
+  function sendClaim(record: ClaimRecord, replay: boolean) {
     busy.set(true);
     error.set(null);
     tasks.spawn(async (context) => {
@@ -235,7 +240,10 @@ export function RightsPage(): JSX.Element {
       if (result.ok) finishClaim(result.value.disposition);
       else if (result.error.status === 401) backToVerify();
       else {
-        if (rightWriteRejected("claim", result.error) && setSessionItem(CLAIM_KEY, "null")) {
+        if (
+          rightWriteRejected("claim", result.error, replay) &&
+          setSessionItem(CLAIM_KEY, "null")
+        ) {
           claim.set(null);
         }
         error.set(result.error);
@@ -245,6 +253,7 @@ export function RightsPage(): JSX.Element {
 
   const accepted = (id: string) => () => challengeId.set(id);
   const locate = () => {
+    if (busy.peek() || attempt.peek() !== null) return;
     const command = {
       command_id: createUuidV4(),
       game_identity: identity.peek(),
@@ -260,6 +269,7 @@ export function RightsPage(): JSX.Element {
     });
   };
   const challenge = () => {
+    if (busy.peek() || attempt.peek() !== null) return;
     const command = { command_id: createUuidV4(), right_locator: locator.peek() };
     wipe();
     run({
@@ -271,6 +281,7 @@ export function RightsPage(): JSX.Element {
     });
   };
   const verify = () => {
+    if (busy.peek() || attempt.peek() !== null) return;
     const id = challengeId.peek();
     if (id === null) return;
     const command = { command_id: createUuidV4(), challenge_id: id, code: code.peek() };
@@ -285,12 +296,25 @@ export function RightsPage(): JSX.Element {
   };
   const submitClaim = (current: RightView, action: RightAction) => {
     const existing = claim.peek();
+    // 单槽约束：存在任意权利的未决记录或损坏存储时，定位/切换其他权利也不能覆盖原槽。
     if (
       busy.peek() ||
-      (existing !== null && existing.right_id === current.right_id) ||
+      claimCorrupt.peek() ||
+      existing !== null ||
       !current.allowed_actions.includes(action)
-    )
+    ) {
       return;
+    }
+    const stored = loadClaim();
+    if (stored !== null) {
+      if (stored === "corrupt") {
+        claimCorrupt.set(true);
+        error.set(STORAGE_FAILURE);
+      } else {
+        claim.set(stored);
+      }
+      return;
+    }
     const record = decode(CLAIM_RECORD, {
       command_id: createUuidV4(),
       right_id: current.right_id,
@@ -304,11 +328,11 @@ export function RightsPage(): JSX.Element {
       return;
     }
     claim.set(record.value);
-    sendClaim(record.value);
+    sendClaim(record.value, false);
   };
   const retry = () => {
     const held = attempt.peek();
-    if (held !== null && !busy.peek()) run(held);
+    if (held !== null && !busy.peek()) run(held, true);
   };
 
   return (
@@ -447,19 +471,22 @@ export function RightsPage(): JSX.Element {
                   disabled={busy()}
                   onClick={() => {
                     const record = claimForView();
-                    if (record !== null) sendClaim(record);
+                    if (record !== null) sendClaim(record, true);
                   }}
                 >
                   {t("session-duration-retry")}
                 </button>
               </div>
             </Show>
+            <Show when={claim() !== null && claimForView() === null}>
+              <p role="status">{t("consignment-pending")}</p>
+            </Show>
             <div class="public-consignment-account__actions">
               <For each={current().allowed_actions} keyed={(action) => action}>
                 {(action) => (
                   <button
                     type="button"
-                    disabled={busy() || claimForView() !== null}
+                    disabled={busy() || claimCorrupt() || claim() !== null}
                     onClick={() => submitClaim(current(), action())}
                   >
                     {t(ACTION_KEYS[action()])}

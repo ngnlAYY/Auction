@@ -533,3 +533,161 @@ async fn postgres_fence_lock_timeout_rolls_back_as_fault_not_deferral() {
     maintenance.postgres_pool().close().await;
     store.postgres_pool().close().await;
 }
+
+/// `[ST-P0-1]` 入站退件投递（`operation = "return"`）不带 expectation 时必须允许进入 `sending`，
+/// 而无 expectation 的 `"send"` 与 `"take"` 必须被围栏拒绝（`DEPENDENCY_MISMATCH`）。
+#[tokio::test]
+async fn postgres_return_delivery_enters_sending_without_expectation_and_send_or_take_are_rejected()
+{
+    let database = support::TestDatabase::create().await.expect("克隆模板库");
+    let store = database.store().await.expect("以运行账号连接");
+    let pool = store.postgres_pool();
+
+    let insert_op =
+        |origin_kind: &'static str, operation: &'static str, recipient: &'static str| async move {
+            let delivery_id = Uuid::new_v4();
+            let payload = json!({
+                "schema_version": 1,
+                "operation": operation,
+                "world": "main",
+                "external_mail_id": delivery_id.to_string(),
+                "template": "manual_notice",
+                "result_code": "test",
+                "user_key_user_id": null,
+                "credits": 0,
+                "cod": 0,
+                "attachment_ids": [],
+                "body": "Frozen body",
+            });
+            sqlx::query(
+                "INSERT INTO public.deliveries
+                (id, command_id, request_digest, origin_kind, origin_id, recipient, payload, status)
+             VALUES ($1, $2, decode(repeat('33', 32), 'hex'), $3, $4, $5, $6, 'pending')",
+            )
+            .bind(delivery_id)
+            .bind(Uuid::new_v4())
+            .bind(origin_kind)
+            .bind(format!("fence:{delivery_id}"))
+            .bind(recipient)
+            .bind(&payload)
+            .execute(pool)
+            .await
+            .expect("写入测试投递");
+            delivery_id
+        };
+
+    let return_id = insert_op("mail_intake", "return", "Return Player").await;
+    let inbound_id = Uuid::new_v4();
+    let now = Timestamp::now();
+    sqlx::query(
+        "INSERT INTO public.inbound_mail
+            (id, mailbox_key, external_mail_id, world_id, mail_kind, content_digest,
+             received_at, status, decision_code, decision_metadata, processed_at)
+         VALUES ($1, 'fence-mailbox', $2, 'main', 'unknown', decode(repeat('44', 32), 'hex'),
+                 $3, 'rejected', 'rejected_return',
+                 jsonb_build_object('delivery_ids', jsonb_build_array($4::text)), $3)",
+    )
+    .bind(inbound_id)
+    .bind(return_id.to_string())
+    .bind(now)
+    .bind(return_id)
+    .execute(pool)
+    .await
+    .expect("写入入站邮件");
+    sqlx::query(
+        "INSERT INTO public.mail_commands
+            (command_id, request_digest, mail_id, result_payload)
+         VALUES ($1, decode(repeat('44', 32), 'hex'), $2,
+                 jsonb_build_object('mail_id', $2, 'status', 'rejected',
+                                    'decision_code', 'rejected_return'))",
+    )
+    .bind(Uuid::new_v4())
+    .bind(inbound_id)
+    .execute(pool)
+    .await
+    .expect("写入入站命令");
+
+    let send_id = insert_op("manual", "send", "Send Player").await;
+    let take_id = insert_op("manual", "take", "Take Player").await;
+
+    let claims = claim_due(&store).await;
+    let return_claim = claim_for(&claims, return_id);
+    let send_claim = claim_for(&claims, send_id);
+    let take_claim = claim_for(&claims, take_id);
+
+    let return_outcome = store
+        .start_sending_authorized(return_claim, Timestamp::now(), None, None)
+        .await
+        .expect("return 投递围栏必须确定完成");
+    assert_eq!(
+        return_outcome,
+        DeliveryFenceOutcome::Sending,
+        "operation = return 必须进入 sending"
+    );
+    assert_eq!(delivery_row(pool, return_id).await.0, "sending");
+
+    let send_outcome = store
+        .start_sending_authorized(send_claim, Timestamp::now(), None, None)
+        .await
+        .expect("无 expectation 的 send 必须确定拒绝");
+    assert_eq!(
+        send_outcome,
+        DeliveryFenceOutcome::Faulted(SafeErrorKind::DEPENDENCY_MISMATCH),
+        "无 expectation 的 send 必须被拒绝"
+    );
+    assert_eq!(delivery_row(pool, send_id).await.0, "claimed");
+
+    let take_outcome = store
+        .start_sending_authorized(take_claim, Timestamp::now(), None, None)
+        .await
+        .expect("无 expectation 的 take 必须确定拒绝");
+    assert_eq!(
+        take_outcome,
+        DeliveryFenceOutcome::Faulted(SafeErrorKind::DEPENDENCY_MISMATCH),
+        "无 expectation 的 take 必须被拒绝"
+    );
+    assert_eq!(delivery_row(pool, take_id).await.0, "claimed");
+
+    store.postgres_pool().close().await;
+}
+
+#[tokio::test]
+async fn postgres_sent_proof_replay_ignores_sweep_retries_metadata() {
+    let database = support::TestDatabase::create().await.expect("克隆模板库");
+    let store = database.store().await.expect("连接克隆测试数据库");
+    let pool = store.postgres_pool();
+    let delivery_id = insert_send(pool, "Sweep Replay Player").await;
+    sqlx::query(
+        "UPDATE public.deliveries SET result_metadata = '{\"sweep_retries\": 2}'::jsonb WHERE id = $1",
+    )
+    .bind(delivery_id)
+    .execute(pool)
+    .await
+    .expect("预置 sweep_retries 字段");
+
+    let claim = claim_for(&claim_due(&store).await, delivery_id);
+    let expectation = fence(&store, &claim).await;
+    let result = sent_result(&claim, &expectation, "1099");
+
+    store
+        .succeed(claim.clone(), result.clone(), Timestamp::now())
+        .await
+        .expect("首次 Sent 收口应成功并保留 sweep_retries");
+    let stored_meta: serde_json::Value =
+        sqlx::query_scalar("SELECT result_metadata FROM public.deliveries WHERE id = $1")
+            .bind(delivery_id)
+            .fetch_one(pool)
+            .await
+            .expect("读取 result_metadata");
+    assert_eq!(stored_meta["sweep_retries"], 2);
+    assert_eq!(audits(pool, delivery_id, "delivery.succeed").await, 1);
+
+    // 结果元数据不带 sweep_retries 的原样重放必须识别为同一成功事实。
+    store
+        .succeed(claim, result, Timestamp::now())
+        .await
+        .expect("含动态合并字段 sweep_retries 时重放仍应幂等成功");
+    assert_eq!(audits(pool, delivery_id, "delivery.succeed").await, 1, "重放不得追加成功审计");
+
+    store.postgres_pool().close().await;
+}

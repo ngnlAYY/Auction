@@ -180,3 +180,43 @@ fn debug_output_omits_recipient_subject_and_code() {
     assert!(!rendered.contains("Fixture notice"));
     assert!(!rendered.contains(FAKE_CODE));
 }
+
+#[tokio::test]
+async fn send_plain_notice_until_enforces_lease_deadline_for_prepare_and_send() {
+    use tokio::time::Instant;
+
+    let server = MailDouble::start().await.expect("loopback server");
+    let mail_transport = transport(&server, Duration::from_secs(5));
+    for newer in NEWER_THAN_CAPTURED {
+        server.remove_sent(newer);
+    }
+    server.reveal_sent_on_write("3125305");
+    server.set_fault(Some(Fault::WriteSucceeded));
+
+    // 正例：充足截止内正常完成并证明发送。
+    let ok = mail_transport
+        .send_plain_notice_until(
+            captured_zero_asset_mail(),
+            Instant::now() + Duration::from_secs(5),
+        )
+        .await;
+    assert_eq!(ok, PlainNoticeOutcome::Sent);
+    assert_eq!(server.write_requests(), 1);
+
+    // 反例 1：准备阶段即已到期，未发任何 POST，返回可重试未发送。
+    let expired_before_prepare = mail_transport
+        .send_plain_notice_until(mail(), Instant::now() - Duration::from_millis(1))
+        .await;
+    assert_eq!(expired_before_prepare, PlainNoticeOutcome::NotSent { retryable: true });
+    assert_eq!(server.write_requests(), 1, "未开始写不得增加 POST");
+
+    // 反例 2：写 POST 慢于总截止，触发发送阶段总超时，按 Unknown 收口且不重发。
+    let slow_server = MailDouble::start().await.expect("slow loopback server");
+    let slow_transport = transport(&slow_server, Duration::from_secs(5));
+    slow_server.set_fault(Some(Fault::SlowWriteSucceeded(Duration::from_secs(3))));
+    let timed_out = slow_transport
+        .send_plain_notice_until(mail(), Instant::now() + Duration::from_secs(1))
+        .await;
+    assert_eq!(timed_out, PlainNoticeOutcome::Unknown);
+    assert_eq!(slow_server.write_requests(), 1, "发送超时后按 Unknown 收口且绝不重发");
+}

@@ -81,35 +81,38 @@ pub(super) async fn lock_notice_auction(
 pub(super) async fn persist_sending(
     tx: &mut Transaction<'_, Postgres>,
     claim: &DeliveryWorkClaim,
-    started_at: Timestamp,
+    _started_at: Timestamp,
     evidence: Option<&SettlementInternalEvidenceSnapshot>,
     expectation: Option<&DeliveryPreparedExpectation>,
 ) -> Result<(), FenceError> {
     // 寄售处置投递与寄售轮投递不得进入通用 sending：其起写许可只发一次，未知结果只转人工核对（不变量 4）。
-    let changed = sqlx::query(concat!(
+    let sending_at = sqlx::query_scalar::<_, Timestamp>(concat!(
         "WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at)
-         UPDATE public.deliveries AS deliveries SET status='sending',sending_at=$2,updated_at=(SELECT at FROM sql_clock) WHERE id=$1 AND status='claimed' AND lease_token=$3 AND fencing_version=$4 AND lease_expires_at>$2 AND lease_expires_at>(SELECT at FROM sql_clock) AND ",
+         UPDATE public.deliveries AS deliveries SET status='sending',sending_at=(SELECT at FROM sql_clock),updated_at=(SELECT at FROM sql_clock) WHERE id=$1 AND status='claimed' AND lease_token=$2 AND fencing_version=$3 AND lease_expires_at>(SELECT at FROM sql_clock) AND ",
         delivery_completion_gate!("(SELECT at FROM sql_clock)"),
         " AND ",
         delivery_generic_origin_guard!(),
         " AND ",
-        delivery_not_consignment_round_guard!()
-    )).bind(claim.delivery_id).bind(started_at).bind(claim.lease_token).bind(claim.fencing_version)
-        .execute(&mut **tx).await?;
-    if changed.rows_affected() != 1 {
-        return Err(FenceError::Rejected);
-    }
+        delivery_not_consignment_round_guard!(),
+        " RETURNING sending_at"
+    ))
+    .bind(claim.delivery_id)
+    .bind(claim.lease_token)
+    .bind(claim.fencing_version)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(FenceError::Rejected)?;
     let request_id = claim.command_id.to_string();
     let mut metadata =
         worker_state_metadata("sending", claim.fencing_version, claim.attempt_count, None);
     match expectation {
         Some(DeliveryPreparedExpectation::Send(expectation)) => {
-            super::super::attempts::freeze(tx, claim, started_at, expectation).await?;
+            super::super::attempts::freeze(tx, claim, sending_at, expectation).await?;
             metadata["send_expectation"] =
                 serde_json::to_value(expectation.as_ref()).map_err(|_| encoding_fault())?;
         }
         Some(DeliveryPreparedExpectation::Take(expectation)) => {
-            super::super::take_attempts::freeze(tx, claim, started_at, expectation).await?;
+            super::super::take_attempts::freeze(tx, claim, sending_at, expectation).await?;
             metadata["take_expectation"] =
                 serde_json::to_value(expectation.as_ref()).map_err(|_| encoding_fault())?;
         }
@@ -132,7 +135,7 @@ pub(super) async fn persist_sending(
     append_delivery_audit(
         tx,
         DeliveryAudit {
-            occurred_at: started_at,
+            occurred_at: sending_at,
             actor_type: "worker",
             actor_id: "delivery-worker",
             action: START_SENDING,

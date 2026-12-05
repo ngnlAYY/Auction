@@ -50,6 +50,20 @@ test("Admin 记录拒绝卖家动作、止售与动作不一致、处分代不�
   ]) {
     expect(decode(AdminListingV2Schema, invalid).ok).toBe(false);
   }
+  expect(
+    decode(AdminListingV2Schema, {
+      ...held,
+      listing: {
+        ...held.listing,
+        generation: null,
+        effective_reason: "review",
+        view: { ...held.listing.view, reason: "review" },
+      },
+      hold: null,
+      position: { ...held.position, state: "awaiting_take", generation: null },
+      admin_actions: ["delist"],
+    }).ok,
+  ).toBe(true);
 });
 
 test("Admin 详情碰撞上限与截断标记一致", async () => {

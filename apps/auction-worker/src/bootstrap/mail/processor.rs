@@ -87,8 +87,7 @@ pub(super) fn build_processor_and_delivery(
     )
     .map_err(|error| anyhow::Error::msg(error.to_string()))?
     .context("MoogleMail 业务处理需要 user_login_data_key")?;
-    let key_issuer =
-        Arc::new(MoogleMailLoginKeyIssuer::new(Arc::clone(user_login_keyring.current())));
+    let key_issuer = Arc::new(MoogleMailLoginKeyIssuer::from_keyring(&user_login_keyring));
     let users = Arc::new(MailUserService::new(Arc::clone(store), key_issuer));
     let login_keys: Arc<dyn MailLoginKeyReader> =
         Arc::new(MoogleMailLoginKeyReader::new(Arc::clone(store), user_login_keyring));

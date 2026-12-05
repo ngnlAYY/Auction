@@ -238,6 +238,11 @@ async fn postgres_consignment_returns_acquire_with_other_decision_parameters_con
         let error = service.acquire(facts).await.expect_err("异决定参数不得当作重放");
         assert!(matches!(error, ConsignmentError::CommandIdConflict), "得到 {error:?}");
     }
+    // `[ST-P1-21]`：同一 command_id 指向不存在的派发轮时仍须先仲裁账本返回 CommandIdConflict。
+    let mut missing_round = Rts { n: 1 }.facts(OBLIGATION_3);
+    missing_round.original_round = 99;
+    let missing_err = service.acquire(missing_round).await.expect_err("异请求指向不存在轮仍应冲突");
+    assert!(matches!(missing_err, ConsignmentError::CommandIdConflict), "得到 {missing_err:?}");
     assert_eq!(footprint(pool).await, before);
 
     // 原请求仍可重放。

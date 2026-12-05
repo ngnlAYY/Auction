@@ -9,6 +9,7 @@ use auction_application::consignment::{
     ListingMaintenanceService, LookupWorkStore, ResolveListingService, ScanCursor,
 };
 use auction_application::core::Clock;
+use auction_application::operations::ExternalWriteLifecycle;
 use auction_domain::valid_text;
 use auction_observability::WorkerResult;
 use tokio::sync::{Notify, watch};
@@ -35,7 +36,8 @@ mod tests;
 pub use super::mail::{QuarantineRecheckRuntime, run_quarantine};
 pub use collection::{
     COLLECTION_PAGE_SIZE, CollectionObservation, CollectionObserver, CollectionRead,
-    CollectionRound, CollectionRuntime, CollectionSource, run as run_collections,
+    CollectionRound, CollectionRuntime, CollectionSource, PreparedFreshCash,
+    run as run_collections,
 };
 pub use deposits::DispositionMaintenanceRuntime;
 pub use dispatch::{
@@ -123,6 +125,7 @@ pub struct ConsignmentWorker {
     return_takes: Option<Arc<ReturnTakeRuntime>>,
     order_rechecks: Option<Arc<OrderRecheckRuntime>>,
     collections: Option<Arc<CollectionRuntime>>,
+    write_lifecycle: ExternalWriteLifecycle,
 }
 
 impl ConsignmentWorker {
@@ -167,7 +170,19 @@ impl ConsignmentWorker {
             return_takes: None,
             order_rechecks: None,
             collections: None,
+            write_lifecycle: ExternalWriteLifecycle::default(),
         }))
+    }
+
+    /// 注入进程级关键外写生命周期，使 4 条寄售外写循环在停机时获得完整关键排空窗口。
+    pub fn with_write_lifecycle(mut self, write_lifecycle: ExternalWriteLifecycle) -> Self {
+        self.write_lifecycle = write_lifecycle;
+        self
+    }
+
+    /// 是否已显式装配关键外写生命周期。
+    pub(crate) fn has_write_lifecycle(&self) -> bool {
+        self.write_lifecycle.enabled()
     }
 
     /// 注入已装配且就绪的收件读取器；未注入的世界不会写收件就绪。
@@ -280,6 +295,7 @@ impl ConsignmentWorker {
             return_takes,
             order_rechecks,
             collections,
+            write_lifecycle,
         } = self;
         let epoch = admission.service_epoch;
         // 权利通知按持久准入开关：关闭寄售后不再向外发码（未发的码随挑战过期在领取时被抑制）。
@@ -304,9 +320,14 @@ impl ConsignmentWorker {
         };
         let disposition_loop = async {
             if let Some(runtime) = disposition {
-                deposits::run(runtime, drain.clone(), |result, duration| {
-                    observe(ConsignmentLoop::Disposition, result, duration, 0);
-                })
+                deposits::run_with_lifecycle(
+                    runtime,
+                    drain.clone(),
+                    write_lifecycle.clone(),
+                    |result, duration| {
+                        observe(ConsignmentLoop::Disposition, result, duration, 0);
+                    },
+                )
                 .await;
             }
         };
@@ -336,9 +357,14 @@ impl ConsignmentWorker {
         };
         let right_notices_loop = async {
             if let Some(runtime) = right_notices {
-                run_right_notices(runtime, drain.clone(), |result, duration| {
-                    observe(ConsignmentLoop::RightNotices, result, duration, 0);
-                })
+                rights_notice::run_with_lifecycle(
+                    runtime,
+                    drain.clone(),
+                    write_lifecycle.clone(),
+                    |result, duration| {
+                        observe(ConsignmentLoop::RightNotices, result, duration, 0);
+                    },
+                )
                 .await;
             }
         };
@@ -352,9 +378,14 @@ impl ConsignmentWorker {
         };
         let dispatch_loop = async {
             if let Some(runtime) = dispatch {
-                run_dispatch(runtime, drain.clone(), |result, duration| {
-                    observe(ConsignmentLoop::Dispatch, result, duration, 0);
-                })
+                dispatch::run_with_lifecycle(
+                    runtime,
+                    drain.clone(),
+                    write_lifecycle.clone(),
+                    |result, duration| {
+                        observe(ConsignmentLoop::Dispatch, result, duration, 0);
+                    },
+                )
                 .await;
             }
         };
@@ -376,9 +407,14 @@ impl ConsignmentWorker {
         };
         let return_takes_loop = async {
             if let Some(runtime) = return_takes {
-                run_return_takes(runtime, drain.clone(), |result, duration| {
-                    observe(ConsignmentLoop::ReturnTakes, result, duration, 0);
-                })
+                return_take::run_with_lifecycle(
+                    runtime,
+                    drain.clone(),
+                    write_lifecycle.clone(),
+                    |result, duration| {
+                        observe(ConsignmentLoop::ReturnTakes, result, duration, 0);
+                    },
+                )
                 .await;
             }
         };
@@ -442,6 +478,14 @@ fn observe_iteration(
     started_at: Instant,
 ) {
     observe(loop_kind, result, started_at.elapsed());
+}
+
+/// 从租约时长中减去的安全提交余量，确保外写或复核扫描在租约到期前收口提交。
+pub(super) fn commit_headroom(lease: Duration) -> Duration {
+    if lease.is_zero() {
+        return Duration::ZERO;
+    }
+    (lease / 6).clamp(Duration::from_secs(1), Duration::from_secs(10)).min(lease / 2)
 }
 
 fn error_code(error: ConsignmentError) -> &'static str {

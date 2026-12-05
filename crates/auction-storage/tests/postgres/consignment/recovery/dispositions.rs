@@ -6,13 +6,17 @@
 use std::sync::Arc;
 
 use auction_application::consignment::{
-    AutoRelistSetting, ConsignmentError, ReturnDispositionService, ReturnDispositionStore,
+    AutoRelistSetting, ConsignmentError, ResolveReturn, ReturnDispositionService,
+    ReturnDispositionStore,
 };
+use auction_application::core::RequestHash;
+use auction_domain::CommandId;
 use auction_domain::consignment::recovery::{
     BuyerRightEffect, ListingEffect, RefundEffect, RelistEligibility,
 };
 use auction_storage::DatabaseStore;
 use sqlx::PgPool;
+use uuid::Uuid;
 
 use super::super::contracts::fixture::CONTRACT;
 use super::super::returns::fixture::{
@@ -78,6 +82,25 @@ async fn postgres_consignment_recovery_resolve_return_records_one_disposition_pe
     // 反例：同一消费换了冻结配置是异请求，不得另造处置，也不得改写已冻结的开关。
     let conflict = service.resolve(pending[0], SETTING_ON).await.expect_err("异请求必须冲突");
     assert!(matches!(conflict, ConsignmentError::CommandIdConflict));
+    // `[ST-P1-21]`：同一 command_id 指向不存在的消费与接管，也必须先仲裁账本返回 CommandIdConflict。
+    let committed_cmd: Uuid =
+        sqlx::query_scalar("SELECT command_id FROM public.consignment_return_dispositions LIMIT 1")
+            .fetch_one(pool)
+            .await
+            .expect("已提交处置命令 ID");
+    let missing_conflict = ReturnDispositionStore::resolve_return(
+        store.as_ref(),
+        ResolveReturn {
+            command_id: CommandId::from_uuid(committed_cmd),
+            request_hash: RequestHash::new([0x33; 32]),
+            consumption_id: Uuid::new_v4(),
+            intake_id: Uuid::new_v4(),
+            auto_relist: SETTING_ON,
+        },
+    )
+    .await
+    .expect_err("同 ID 指向不存在消费也必须报命令冲突");
+    assert!(matches!(missing_conflict, ConsignmentError::CommandIdConflict));
     assert_eq!(count(pool, "SELECT count(*) FROM public.consignment_return_dispositions").await, 1);
     assert_eq!(
         count(

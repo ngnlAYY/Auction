@@ -182,7 +182,7 @@ export function History(): JSX.Element {
               onSortChange={(sort) =>
                 updatePublicQueryPairs(
                   queryStateSignal,
-                  ["history_sort"],
+                  ["history_sort", "page"],
                   sort === "closed_desc" ? [] : [["history_sort", sort]],
                   "push",
                 )

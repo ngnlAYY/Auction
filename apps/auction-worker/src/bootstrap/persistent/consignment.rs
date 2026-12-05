@@ -179,7 +179,7 @@ pub(super) async fn attach_loops(
     // 挑战码与 Public 发码同用凭据域密钥环（不变量 7），只在发信前一刻解封。
     let challenge_crypto: Arc<dyn RightChallengeCrypto> =
         Arc::new(ConsignmentRightChallengeCrypto::new(Arc::clone(&keyring)));
-    let sealer = ConsignmentSecretSealer::new(Arc::clone(keyring.current()));
+    let sealer = ConsignmentSecretSealer::from_keyring(&keyring);
     let opener = ConsignmentSecretOpener::new(keyring);
     let crypto: Arc<dyn auction_application::consignment::ReservationSecretCrypto> =
         Arc::new(ConsignmentReservationCrypto::new(sealer, opener));
@@ -243,6 +243,9 @@ pub(super) async fn attach_loops(
     let disposition =
         DispositionMaintenanceService::new(commands.clone(), repository.clone(), transport.clone());
     let quarantine = QuarantineRecheckService::new(commands, repository, reader);
+    // 不变量 4、5：[J3]/[J4] 此处装配的 `lease_duration` 传给处置、权利通知与 3 个外写 executor
+    // 派生 `lease_until - commit_headroom` 截止；`disposition`/`right_notices`/`dispatch`/
+    // `return_takes` 四条循环统一在 `ConsignmentWorker::run` 内经 `ExternalWriteLifecycle` 进入关键外写区。
     let lease_duration =
         std::time::Duration::from_secs(config.worker.mooglemail.lease_duration_seconds);
     let paused = {

@@ -1,5 +1,7 @@
 //! Worker 推进 recovery 的工作项、结果与存储端口。
 
+use std::fmt;
+
 use auction_domain::{CommandId, SettlementId};
 use auction_time::{Duration, Timestamp};
 use uuid::Uuid;
@@ -54,7 +56,8 @@ pub struct RecoveryReturnAdvance {
 /// Users owner 在同一读取投影中给出的 active 状态；prepare/activation 前必须为 true，已经
 /// enqueued 的 action 观察结果时不再用它回滚外部事实。`recipient_state_version` 用于校验
 /// 这份 Users 安全投影确实来自有效的用户事实。
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// `Debug` 隐去 `recipient` 与 `claim_token`。
+#[derive(Clone, PartialEq, Eq)]
 pub struct RecoveryActionClaim {
     pub action_id: SettlementId,
     pub recovery_id: SettlementId,
@@ -85,6 +88,38 @@ pub struct RecoveryActionClaim {
     pub worker_id: String,
     pub claimed_at: Timestamp,
     pub created_at: Timestamp,
+}
+
+impl fmt::Debug for RecoveryActionClaim {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("RecoveryActionClaim")
+            .field("action_id", &self.action_id)
+            .field("recovery_id", &self.recovery_id)
+            .field("kind", &self.kind)
+            .field("world_id", &self.world_id)
+            .field("buyer_user_id", &self.buyer_user_id)
+            .field("recipient", &self.recipient.as_ref().map(|_| "[REDACTED]"))
+            .field("recipient_eligible", &self.recipient_eligible)
+            .field("recipient_state_version", &self.recipient_state_version)
+            .field("payment_reference", &self.payment_reference)
+            .field("source_external_mail_id", &self.source_external_mail_id)
+            .field("expected_credits", &self.expected_credits)
+            .field("expected_cod", &self.expected_cod)
+            .field("expected_attachment_ids", &self.expected_attachment_ids)
+            .field("reason", &self.reason)
+            .field("execution_state", &self.execution_state)
+            .field("delivery_id", &self.delivery_id)
+            .field("state_version", &self.state_version)
+            .field("claim_token", &"[REDACTED]")
+            .field("lease_until", &self.lease_until)
+            .field("fencing_version", &self.fencing_version)
+            .field("retry_count", &self.retry_count)
+            .field("worker_id", &self.worker_id)
+            .field("claimed_at", &self.claimed_at)
+            .field("created_at", &self.created_at)
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -206,4 +241,53 @@ pub trait RecoveryResolutionStore: Send + Sync {
         &self,
         now: Timestamp,
     ) -> ApplicationFuture<'_, Option<RecoveryResolutionAdvance>>;
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_domain::SettlementId;
+    use auction_time::Timestamp;
+    use uuid::Uuid;
+
+    use super::RecoveryActionClaim;
+
+    #[test]
+    fn recovery_action_claim_debug_redacts_recipient_and_claim_token() {
+        let now = Timestamp::from_ymd_hms(2026, 11, 1, 0, 0, 0).expect("固定时间");
+        let claim_token = Uuid::from_u128(0x0102_0304_0506_0708_090a_0b0c_0d0e_0f10);
+        let claim = RecoveryActionClaim {
+            action_id: SettlementId::from_uuid(Uuid::from_u128(1)),
+            recovery_id: SettlementId::from_uuid(Uuid::from_u128(2)),
+            kind: "payment_reminder".to_owned(),
+            world_id: "main".to_owned(),
+            buyer_user_id: Uuid::from_u128(3),
+            recipient: Some("SecretBuyerName".to_owned()),
+            recipient_eligible: true,
+            recipient_state_version: 1,
+            payment_reference: "ref-1".to_owned(),
+            source_external_mail_id: None,
+            expected_credits: 0,
+            expected_cod: 0,
+            expected_attachment_ids: Vec::new(),
+            reason: None,
+            execution_state: "pending".to_owned(),
+            delivery_id: None,
+            prepare_command_id: None,
+            prepare_request_hash: None,
+            activate_command_id: None,
+            activate_request_hash: None,
+            state_version: 1,
+            claim_token,
+            lease_until: now,
+            fencing_version: 1,
+            retry_count: 0,
+            worker_id: "worker-1".to_owned(),
+            claimed_at: now,
+            created_at: now,
+        };
+        let text = format!("{claim:?}");
+        assert!(!text.contains("SecretBuyerName"));
+        assert!(!text.contains(&claim_token.to_string()));
+        assert!(text.contains("[REDACTED]"));
+    }
 }

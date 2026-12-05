@@ -19,6 +19,7 @@ use super::session::CommandTransaction;
 use super::target::{existing, lock_seller, lock_target, now};
 use super::termination::{forced_facts, stage_closure};
 use crate::database::DatabaseStore;
+use crate::database::consignment::eligibility::claims::cancel_active_reservations;
 use crate::database::consignment::eligibility::lots::{
     INSERT_OBSERVED_COLLISION_SQL, observed_collision_is_unassociated,
 };
@@ -79,6 +80,15 @@ async fn execute(
     match transition_listing(Some(current.snapshot), ListingTrigger::AutoClose, now, facts) {
         Ok(ListingTransition::Changed { listing, change }) => {
             let collision = stage_closure(&mut writer, &current, listing, change, now).await?;
+            if current.snapshot.state == ListingState::AwaitingDeposit {
+                cancel_active_reservations(
+                    writer.connection(),
+                    listing_id,
+                    cmd.command_id.as_uuid(),
+                    now,
+                )
+                .await?;
+            }
             writer
                 .finish_with_collisions(
                     Decision::Changed { listing_id, operation: ChangedOperation::AutoClose },

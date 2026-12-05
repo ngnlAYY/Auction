@@ -1,7 +1,7 @@
 //! MoogleMail Sent 详情及正文/附件一致性解析。
 
 use auction_application::core::diagnostics::{DiagnosticContext, SafeErrorKind, diagnostic_world};
-use auction_application::mail::mail_recipient_is_list_projection;
+use auction_application::mail::{mail_recipient_is_list_projection, zeroize_bytes};
 use auction_time::Timestamp;
 use scraper::Html;
 
@@ -247,5 +247,5 @@ impl MoogleMailParser {
 
 fn clear_sent_body(body: &mut String) {
     let mut bytes = std::mem::take(body).into_bytes();
-    bytes.fill(0);
+    zeroize_bytes(&mut bytes);
 }

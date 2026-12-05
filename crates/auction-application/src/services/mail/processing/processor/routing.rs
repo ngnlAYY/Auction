@@ -119,13 +119,16 @@ where
             }
             // 被拒收或过期的结算邮件只由系统发件人 `MoogleMail` 以 `[RTS] ` + 原 canonical
             // 主题退回。义务 ID 可由公开 ID 推出，不能证明来源：无前缀的结算主题与玩家自拟的
-            // 同名主题都按未知邮件处理（不变量 6）。
-            subject => match system_returned_settlement_obligation_id(&message.sender, subject) {
-                Some(obligation_id) => LegacyMessageRoute::Decision(
-                    self.process_settlement_return(message, obligation_id)?,
-                ),
-                None => LegacyMessageRoute::Unknown(message),
-            },
+            // 同名主题都按未知邮件处理（不变量 6）。须传原始 `&message.subject`，否则小写化
+            // 会掩盖非规范大写 UUID。
+            _ => {
+                match system_returned_settlement_obligation_id(&message.sender, &message.subject) {
+                    Some(obligation_id) => LegacyMessageRoute::Decision(
+                        self.process_settlement_return(message, obligation_id)?,
+                    ),
+                    None => LegacyMessageRoute::Unknown(message),
+                }
+            }
         })
     }
 
@@ -603,7 +606,7 @@ mod tests {
     #[test]
     fn identified_system_return_stays_on_legacy_route() {
         let service = service();
-        let obligation = Uuid::from_u128(77);
+        let obligation = Uuid::from_u128(0x0f3c_2a1b_4d5e_6f70_8192_a3b4_c5d6_e7f8);
         let route = run(service.route(
             message(&format!("[RTS] Auction buyer refund [{obligation}]"), "MoogleMail"),
             true,
@@ -611,6 +614,20 @@ mod tests {
         let decision = legacy_attempt(route).result.expect("系统退件决定");
         assert_eq!(decision.mail_kind, "delivery");
         assert_eq!(decision.decision_code, "settlement_recovery_returned");
+    }
+
+    #[test]
+    fn uppercase_uuid_system_return_is_rejected_by_legacy_route() {
+        let service = service();
+        let obligation = Uuid::from_u128(0x0f3c_2a1b_4d5e_6f70_8192_a3b4_c5d6_e7f8);
+        let upper_subject =
+            format!("[RTS] Auction buyer refund [{}]", obligation.to_string().to_ascii_uppercase());
+        match run(service.route(message(&upper_subject, "MoogleMail"), true)) {
+            MailProcessingRoute::ConsignmentCandidate => {}
+            MailProcessingRoute::Legacy(_) => {
+                panic!("大写 hex UUID 不得通过系统结算退件来源认证")
+            }
+        }
     }
 
     #[test]

@@ -283,3 +283,49 @@ test.each(VERSION_CONFLICT_CASES)(
     }
   },
 );
+
+test("consignment-delist 覆盖 season_closed: 409 与写前 400/413/415 外壳码", async () => {
+  const seasonClosed = await writeFailureFromReply(
+    409,
+    errorBody("season_closed"),
+    "consignment-delist",
+  );
+  expect(classifyAdminWriteFailure(seasonClosed)).toBe("replay_checked");
+  expect(adminWriteFailureDisplayCode(seasonClosed)).toBe("season_closed");
+  await runHistoryCase(seasonClosed, { display: "season_closed", scope: "replay_checked" });
+
+  const badSeasonClosed = await writeFailureFromReply(
+    400,
+    errorBody("season_closed"),
+    "consignment-delist",
+  );
+  expect(classifyAdminWriteFailure(badSeasonClosed)).toBe("unknown");
+  expect(adminWriteFailureDisplayCode(badSeasonClosed)).toBe("http_400");
+
+  for (const [status, code] of [
+    [400, "invalid_request_id"],
+    [400, "invalid_query"],
+    [400, "invalid_json"],
+    [400, "invalid_command_id"],
+    [400, "invalid_listing_id"],
+    [400, "invalid_listing_request"],
+    [400, "invalid_request"],
+    [400, "invalid_reason"],
+    [413, "body_too_large"],
+    [415, "unsupported_media_type"],
+  ] as const) {
+    const failure = await writeFailureFromReply(status, errorBody(code), "consignment-delist");
+    expect(classifyAdminWriteFailure(failure), code).toBe("this_attempt");
+    expect(adminWriteFailureDisplayCode(failure), code).toBe(code);
+    await runHistoryCase(failure, { display: code, scope: "this_attempt" });
+  }
+
+  // 非寄售写端点仍拒绝 HTTP invalid_request。
+  const nonConsignment = await writeFailureFromReply(
+    400,
+    errorBody("invalid_request"),
+    "mail-template",
+  );
+  expect(classifyAdminWriteFailure(nonConsignment)).toBe("unknown");
+  expect(adminWriteFailureDisplayCode(nonConsignment)).toBe("http_400");
+});

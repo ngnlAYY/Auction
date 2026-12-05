@@ -291,7 +291,7 @@ v1 回执的 `deploy` 段是平铺字段（`artifact_directory`、`package`、`s
 - `verify`：核对新版正式包、外层 tarball 摘要与 `ci/release/verify-deployment-package.sh --receipt` 写出的验证回执的绑定。
 - `install`：核对通过后把正式包的页面导出树装成只读 build，首次安装时建立入口指针；回执按 `--install-dir` 登记各程序的服务路径与摘要，并写入 `installed_at`。
 - `materialize-legacy`：从旧正式二进制的回环源站按旧包清单逐文件取回旧 Dioxus 壳，全部核对通过才安装，不改指针。
-- `switch --surface <surface> --to old|new --build-id <id>`：两边 build 逐文件复核后原子替换入口指针并重写回执；回切旧壳只改默认入口，独立入口始终是 Solid。服务只在启动时读取挂载与回执，切换后须重启 Public 与 Admin。
+- `switch --surface public|admin|all --to old|new --build-id <id>`：两边 build 逐文件复核后原子替换入口指针并重写回执；Solid 跨版本升级（`B1 -> B2`）须使用 `--surface all` 校验双端目标 `independent_build_id` 一致后再同切双端指针与 `RECEIPT.v1`；回切旧壳只改默认入口，独立入口始终是 Solid。服务只在启动时读取挂载与回执，切换后须重启 Public 与 Admin。
 - `status`：只读输出各 surface 的入口指针与各 build 的逐文件核对结果。
 - `drill-verify`：按 `RECEIPT.v1` 核对冷回切演练回执，浏览器步骤与签收见[页面栈冷回切演练](../../ops/deploy/WEB-SWITCH-DRILL.md)。
 

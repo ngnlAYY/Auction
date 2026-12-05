@@ -57,7 +57,7 @@ while (my $path = <STDIN>) {
         my $token = qr{
             (?<line_comment> //[^\n]* )
             | (?<block_comment> /\* (?: [^*/]++ | /(?!\*) | \*(?!/) | (?&block_comment) )* \*/ )
-            | (?<raw_string> (?:br|cr|r)(?<hashes>\#*)"(?<raw_body>.*?)\k<hashes>" )
+            | (?<raw_string> (?:br|cr|r)(?<hashes>\#*)"(?<raw_body>.*?)"\k<hashes> )
             | (?<string> (?:b|c)?"(?<plain_body>(?:\\.|[^"\\])*)" )
             | (?<char> (?:b|c)?'(?:\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^'\\\n])' )
         }xs;

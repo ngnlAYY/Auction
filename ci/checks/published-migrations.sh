@@ -25,12 +25,29 @@ mapfile -t release_tags < <(
 	printf '%s\n' "$tag_list" | sed 's|^refs/tags/||' |
 		grep -E '^v[0-9]' | LC_ALL=C sort || true
 )
+failures=0
+# 迁移目录只允许顶层 *.up.sql（与 README.md），拒绝 .sql/.down.sql 等会被 sqlx::migrate! 纳入的非规范条目。
+shopt -s nullglob dotglob
+for path in migrations/postgres/*; do
+	base=${path##*/}
+	if [[ $base == README.md && -f $path && ! -L $path ]]; then
+		continue
+	fi
+	if [[ ! -f $path || -L $path || $path != *.up.sql ]]; then
+		printf '迁移目录只允许 *.up.sql（与 README.md），发现非法条目：%s\n' "$path" >&2
+		failures=1
+	fi
+done
+shopt -u nullglob dotglob
+
 if [[ ${#release_tags[@]} -eq 0 ]]; then
+	if [[ $failures -ne 0 ]]; then
+		exit 1
+	fi
 	printf '%s\n' '没有发布 tag（v<版本>）；仅有未发布的迁移，检查通过。'
 	exit 0
 fi
 
-failures=0
 checked=0
 # 已发布迁移的编号上界与路径集合：新增文件只能追加在最大编号之后。
 max_published=0
@@ -56,7 +73,12 @@ for tag in "${release_tags[@]}"; do
 			failures=1
 			continue
 		fi
-		[[ -z $path || $path != *.up.sql ]] && continue
+		[[ -z $path || $path == migrations/postgres/README.md ]] && continue
+		if [[ $path != migrations/postgres/*.up.sql || $path == migrations/postgres/*/* ]]; then
+			printf '%s: 发布 tag 的迁移目录含非 *.up.sql 条目：%s\n' "$tag" "$path" >&2
+			failures=1
+			continue
+		fi
 		base=${path##*/}
 		if [[ $base =~ ^([0-9]+)_ ]]; then
 			version=$((10#${BASH_REMATCH[1]}))

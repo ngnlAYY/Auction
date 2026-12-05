@@ -71,7 +71,7 @@ pub(super) async fn subscribe_notify_postgres(
     .fetch_one(&mut *transaction)
     .await
     .map_err(|error| storage_error_from(error, "读取论坛帖订阅数量失败"))?;
-    if in_post >= MAX_SUBSCRIPTIONS_PER_POST {
+    if in_post > MAX_SUBSCRIPTIONS_PER_POST {
         transaction
             .rollback()
             .await

@@ -21,6 +21,7 @@ use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::eligibility::claims::hold_reservation;
 use crate::database::consignment::eligibility::history::read_listing_history;
+use crate::database::consignment::eligibility::lots::listing_collision;
 
 pub(crate) struct IssueChildren {
     reservation_id: Uuid,
@@ -48,10 +49,12 @@ pub(crate) async fn issue_stage(
     mut writer: DepositWriter<'_, '_, '_>,
     now: auction_time::Timestamp,
 ) -> Result<FirstOutcome<ReservationReceipt, IssueChildren>, WriteError> {
-    let seller = seller_eligibility(writer.connection(), command.seller_user_id).await?;
-    if !eligible(seller.as_ref()) {
+    let Some(seller) = seller_eligibility(writer.connection(), command.seller_user_id)
+        .await?
+        .filter(|seller| eligible(Some(seller)))
+    else {
         return reject(writer, DepositBusinessRejection::ParticipantIneligible, now).await;
-    }
+    };
     let Some(current) =
         super::super::primitives::lock_listing(writer.connection(), command.listing_id).await?
     else {
@@ -64,6 +67,12 @@ pub(crate) async fn issue_stage(
         return reject(writer, DepositBusinessRejection::StaleVersion, now).await;
     }
     if current.snapshot.state != ListingState::AwaitingDeposit {
+        return reject(writer, DepositBusinessRejection::ListingNotActive, now).await;
+    }
+    if seller.blacklist_count != current.blacklist_count_at_register {
+        return reject(writer, DepositBusinessRejection::ListingNotActive, now).await;
+    }
+    if listing_collision(writer.connection(), command.listing_id).await? != Some(false) {
         return reject(writer, DepositBusinessRejection::ListingNotActive, now).await;
     }
     let Some(control) = service_control(writer.connection()).await? else {

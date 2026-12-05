@@ -83,6 +83,11 @@ impl Keyring {
         self.current.id()
     }
 
+    /// 借用旧数据密钥列表（仅用于解密与轮换重放核对）。
+    pub fn previous(&self) -> &[Arc<DataKey>] {
+        &self.previous
+    }
+
     /// 按信封中的 key ID 解析解密密钥；未知 ID 失败关闭。
     pub fn resolve(&self, key_id: &str) -> Result<&Arc<DataKey>, KeyringError> {
         if self.current.id() == key_id {

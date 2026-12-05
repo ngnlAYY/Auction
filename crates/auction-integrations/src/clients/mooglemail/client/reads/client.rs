@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Instant;
 
 use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
+use auction_application::mail::zeroize_bytes;
 use auction_time::Timestamp;
 use tokio::sync::{RwLock, watch};
 use tokio::time;
@@ -261,7 +262,7 @@ impl MoogleMailClient {
                                         },
                                     );
 
-                                    body.0.fill(0);
+                                    zeroize_bytes(&mut body.0);
                                     return Err(read_unavailable(target.world));
                                 }
                             }

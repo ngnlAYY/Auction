@@ -135,19 +135,25 @@ pub(crate) async fn lock_equipment_occupants(
     identity: &ListingEquipmentIdentity,
     as_of: Timestamp,
 ) -> Result<Vec<EquipmentOccupant>, sqlx::Error> {
-    // 不变量 2、6：只清退持锁 EID 上已逻辑失效的行，未核验的其他卖家占用不阻止登记。
+    // 不变量 2、6：只清退持锁 EID 上已逻辑失效的寄售前挂单；在库/在途代管态、未终结交易及
+    // 未释放强占用仅阻断新挂单，不走 v1 清退，也不再复用目录可见谓词。
     let occupants = sqlx::query_as::<
         Postgres,
         (Uuid, Option<Uuid>, Option<String>, bool, Option<String>),
     >(concat!(
-        "SELECT l.id, l.seller_user_id, lower(l.seller_game_name), ",
-        listing_sql!(stored_published),
-        ", ",
+        "SELECT l.id,
+                CASE WHEN l.state IN ('resolving', 'displayed', 'awaiting_deposit', 'available', 'sale_pending', 'withdrawal_pending')
+                     THEN l.seller_user_id ELSE NULL::uuid END,
+                CASE WHEN l.state IN ('resolving', 'displayed', 'awaiting_deposit', 'available', 'sale_pending', 'withdrawal_pending')
+                     THEN lower(l.seller_game_name) ELSE NULL::text END, ",
+        listing_sql!(write_occupied),
+        ", CASE WHEN l.state IN ('resolving', 'displayed', 'awaiting_deposit') THEN ",
         listing_sql!(forced_reason, "$3"),
-        " FROM public.consignment_listings l",
+        " ELSE NULL::text END
+         FROM public.consignment_listings l",
         listing_sql!(eligibility_joins),
         "WHERE l.world_id = $1 AND l.external_equipment_id = $2 AND ",
-        listing_sql!(stored_active),
+        listing_sql!(write_occupant_filter),
         " ORDER BY l.id FOR UPDATE OF l"
     ))
     .bind(identity.world_id())

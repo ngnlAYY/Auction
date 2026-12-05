@@ -12,7 +12,9 @@ use super::delivery;
 use super::delivery::cycle::run_delivery_cycle;
 use super::error::WorkerError;
 use super::model::PersistentWorker;
-use super::operations::{OperationsAlertLoopAction, run_operations_alert_loop};
+use super::operations::{
+    OperationsAlertLoopAction, OperationsAlertLoopDeps, run_operations_alert_loop,
+};
 use super::scheduling::{
     bind_worker_metric_modes, drain_delivery_tasks, drain_worker_tasks, poll_delay,
 };
@@ -135,7 +137,12 @@ async fn run_persistent<C: Clock + 'static>(
     let mut consignment_tasks = JoinSet::new();
     if let Some(consignment) = consignment {
         let metrics = Arc::clone(&worker.metrics);
-        // 不变量 5、6：保留任务所有权，排空时等解析完成提交或按原围栏让出。
+        let consignment = if consignment.has_write_lifecycle() {
+            consignment
+        } else {
+            consignment.with_write_lifecycle(worker.write_lifecycle.clone())
+        };
+        // 不变量 5、6：保留任务所有权，排空时等解析完成提交或按原围栏让出；关键外写走 `write_lifecycle`。
         consignment_tasks.spawn(consignment.run(
             drain_sender.subscribe(),
             move |kind, result, duration, failed| {
@@ -184,18 +191,27 @@ async fn run_persistent<C: Clock + 'static>(
         };
         for action in actions.iter().copied() {
             let diagnostic_loop = action.loop_kind();
-            let diagnostic_task = operations_alert_tasks.spawn(run_background(
-                worker.write_lifecycle.clone(),
-                run_operations_alert_loop(
-                    Arc::clone(runtime),
-                    Arc::clone(&worker.clock),
-                    Arc::clone(&worker.metrics),
-                    action,
-                    worker.control.clone(),
-                    worker.bulk_quota.clone(),
-                    drain_sender.subscribe(),
-                ),
-            ));
+            let loop_future = run_operations_alert_loop(
+                action,
+                OperationsAlertLoopDeps {
+                    runtime: Arc::clone(runtime),
+                    clock: Arc::clone(&worker.clock),
+                    metrics: Arc::clone(&worker.metrics),
+                    control: worker.control.clone(),
+                    bulk_quota: worker.bulk_quota.clone(),
+                    lifecycle: worker.write_lifecycle.clone(),
+                    shutdown: drain_sender.subscribe(),
+                },
+            );
+            // `Dispatch` 含外部 webhook 发送，不能被 `run_background` 0ms 强杀；
+            // 扫描与对账只写数据库，继续由 `run_background` 快速取消。
+            let diagnostic_task = match action {
+                OperationsAlertLoopAction::Dispatch => operations_alert_tasks.spawn(loop_future),
+                OperationsAlertLoopAction::Scan | OperationsAlertLoopAction::Reconcile => {
+                    operations_alert_tasks
+                        .spawn(run_background(worker.write_lifecycle.clone(), loop_future))
+                }
+            };
             diagnostic_task_loops.insert(diagnostic_task.id(), diagnostic_loop);
         }
     }

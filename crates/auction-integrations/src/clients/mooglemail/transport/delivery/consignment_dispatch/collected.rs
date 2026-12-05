@@ -15,6 +15,7 @@
 
 use std::fmt;
 
+use auction_application::delivery::DeliverySendCredentialBinding;
 use auction_time::Timestamp;
 use sha2::{Digest, Sha256};
 
@@ -50,6 +51,8 @@ pub struct ConsignmentCollectionTarget {
     pub cod: i64,
     /// 冻结附件（按文本升序）。
     pub equipment_ids: Vec<String>,
+    /// 起写事务冻结的发信凭据绑定；只读观察前须与当前会话凭据一致。
+    pub credential: Option<DeliverySendCredentialBinding>,
 }
 
 impl fmt::Debug for ConsignmentCollectionTarget {
@@ -74,6 +77,8 @@ pub enum ConsignmentCollection {
     },
     /// 身份相符、仍有剩余资产。
     Pending,
+    /// 当前会话凭据或账号归属与冻结发送绑定不符：未读取 Sent 详情，按待确认等待。
+    CredentialMismatch,
     /// 读取失败、会话失效或身份不符：无法确定。
     Unavailable,
 }
@@ -97,6 +102,14 @@ impl MoogleMailDeliveryTransport {
                     return ConsignmentCollection::Unavailable;
                 }
             };
+        if session.observation_credential_binding() != target.credential {
+            tracing::warn!(
+                world = world.as_str(),
+                code = "collection_credential_mismatch",
+                "寄售领取观察当前会话凭据与冻结绑定不符，不读取 Sent 详情"
+            );
+            return ConsignmentCollection::CredentialMismatch;
+        }
         let entry = MoogleMailSentListEntry {
             external_mail_id: target.sent_mid.clone(),
             recipient: target.recipient.clone(),
@@ -105,7 +118,18 @@ impl MoogleMailDeliveryTransport {
         };
         match self.sender.inspect_sent(session.cookie(), world, &entry, Timestamp::now()).await {
             Ok(observation) => match session.check_current().await {
-                Ok(()) => classify(target, &observation),
+                Ok(()) => {
+                    if session.observation_credential_binding() != target.credential {
+                        tracing::warn!(
+                            world = world.as_str(),
+                            code = "collection_credential_mismatch",
+                            "寄售领取观察完成后会话凭据已变化，不采信本次读取"
+                        );
+                        ConsignmentCollection::CredentialMismatch
+                    } else {
+                        classify(target, &observation)
+                    }
+                }
                 Err(error) => {
                     tracing::warn!(
                         world = world.as_str(),
@@ -275,6 +299,7 @@ mod tests {
             credits: 0,
             cod: 100,
             equipment_ids: vec!["42".to_owned()],
+            credential: None,
         }
     }
 

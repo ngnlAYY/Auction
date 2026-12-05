@@ -304,3 +304,82 @@ async fn preclaim_background_cleanup_is_cancelled_by_shutdown_close() {
         .expect("关闭必须唤醒后台清理");
     assert!(result.is_none(), "未进入关键段的后台清理必须被取消");
 }
+
+#[derive(Default)]
+struct WarningCapture(Mutex<Vec<String>>);
+
+impl WarningCapture {
+    fn warnings(&self) -> Vec<String> {
+        self.0.lock().expect("capture lock").clone()
+    }
+}
+
+struct MessageVisitor<'a>(&'a mut String);
+
+impl tracing::field::Visit for MessageVisitor<'_> {
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        if field.name() == "message" {
+            use std::fmt::Write;
+            let _ = write!(self.0, "{value:?}");
+        }
+    }
+}
+
+struct CaptureSubscriber(Arc<WarningCapture>);
+
+impl tracing::Subscriber for CaptureSubscriber {
+    fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
+        *metadata.level() <= tracing::Level::WARN
+    }
+
+    fn new_span(&self, _span: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+
+    fn record(&self, _span: &tracing::span::Id, _values: &tracing::span::Record<'_>) {}
+
+    fn record_follows_from(&self, _span: &tracing::span::Id, _follows: &tracing::span::Id) {}
+
+    fn event(&self, event: &tracing::Event<'_>) {
+        if *event.metadata().level() == tracing::Level::WARN {
+            let mut message = String::new();
+            event.record(&mut MessageVisitor(&mut message));
+            self.0.0.lock().expect("capture lock").push(message);
+        }
+    }
+
+    fn enter(&self, _span: &tracing::span::Id) {}
+
+    fn exit(&self, _span: &tracing::span::Id) {}
+}
+
+#[test]
+fn unconfirmed_warning_logs_only_when_activity_drops_without_complete() {
+    let capture = Arc::new(WarningCapture::default());
+    let metrics = Arc::new(RecordingShutdown::default());
+    let shutdown = WorkerShutdown::new(
+        ShutdownSettings { drain_timeout_seconds: 1, critical_write_timeout_seconds: 1 },
+        metrics,
+    );
+    tracing::subscriber::with_default(CaptureSubscriber(Arc::clone(&capture)), || {
+        let completed = shutdown.lifecycle.activity(CriticalWriteKind::DeliverySend);
+        assert!(completed.enter_critical());
+        completed.complete();
+        drop(completed);
+        assert!(
+            capture.warnings().is_empty(),
+            "显式 complete 后不得输出未确认结果 WARN：{:?}",
+            capture.warnings()
+        );
+
+        let unconfirmed = shutdown.lifecycle.activity(CriticalWriteKind::DeliverySend);
+        assert!(unconfirmed.enter_critical());
+        drop(unconfirmed);
+        let warnings = capture.warnings();
+        assert_eq!(warnings.len(), 1);
+        assert!(
+            warnings[0].contains("外部写入活动未确认本地结果"),
+            "未收口退出必须输出未确认结果 WARN：{warnings:?}"
+        );
+    });
+}

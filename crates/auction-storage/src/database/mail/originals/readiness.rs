@@ -183,13 +183,17 @@ fn valid_bot_uid(value: &str) -> bool {
         && value.as_bytes()[0] != b'0'
 }
 
-fn unavailable(error: impl std::fmt::Display) -> ConsignmentError {
-    tracing::warn!(error = %error, "寄售收件就绪写入失败");
+fn unavailable(error: sqlx::Error) -> ConsignmentError {
+    crate::database::log_discarded_sql_error(&error, "mail_readiness", "寄售收件就绪写入失败");
     ConsignmentError::Unavailable
 }
 
 fn outcome_unknown(error: sqlx::Error) -> ConsignmentError {
-    tracing::warn!(error = %error, "寄售收件就绪提交结果未知");
+    crate::database::log_discarded_sql_error(
+        &error,
+        "mail_readiness_commit",
+        "寄售收件就绪提交结果未知",
+    );
     ConsignmentError::OutcomeUnknown
 }
 

@@ -15,6 +15,7 @@ use auction_application::consignment::{
     ClaimedRightNotice, RightNoticeDisposition, RightNoticeLease, RightNoticeStoreError,
     RightNoticeWorkStore,
 };
+use auction_application::operations::{CriticalWriteKind, ExternalWriteLifecycle};
 use auction_observability::WorkerResult;
 use tokio::sync::{Notify, watch};
 
@@ -70,55 +71,69 @@ struct Round {
     retry: bool,
 }
 
-/// 单条工作的处置：继续处理、退避后重试或本轮错误。
+/// 单条工作的处置：继续处理、退避后重试、本轮错误或停机让出。
 enum ProcessOutcome {
     Done,
     Retry,
     Failed,
+    Aborted,
 }
 
 impl RightNoticeRuntime {
     /// 处理到没有可领工作、遇到可重试失败或达到单轮上限。
-    async fn round(&self) -> Round {
+    async fn round(&self, lifecycle: &ExternalWriteLifecycle) -> (Round, bool) {
         let mut round = Round { worked: false, failed: false, retry: false };
         for _ in 0..MAX_PER_ROUND {
             // 暂停在每次领取前复核：领取后才发信，暂停期间不产生新的外部写（不变量 4）。
             if (self.paused)() {
-                return round;
+                return (round, false);
             }
             let claimed = match self.store.claim_next(LEASE).await {
                 Ok(Some(claimed)) => claimed,
-                Ok(None) => return round,
+                Ok(None) => return (round, false),
                 Err(error) => {
                     tracing::warn!(code = store_code(error), "权利通知领取失败");
                     round.failed = true;
-                    return round;
+                    return (round, false);
                 }
             };
             round.worked = true;
-            match self.process(claimed).await {
+            match self.process(claimed, lifecycle).await {
                 ProcessOutcome::Done => {}
                 ProcessOutcome::Retry => {
                     round.retry = true;
-                    return round;
+                    return (round, false);
                 }
                 ProcessOutcome::Failed => {
                     round.failed = true;
-                    return round;
+                    return (round, false);
+                }
+                ProcessOutcome::Aborted => {
+                    return (round, true);
                 }
             }
         }
-        round
+        (round, false)
     }
 
-    /// 处理一条已领取的工作；返回需要退避的重试或错误。
-    async fn process(&self, claimed: ClaimedRightNotice) -> ProcessOutcome {
+    /// 处理一条已领取的工作；返回需要退避的重试、错误或停机让出。
+    async fn process(
+        &self,
+        claimed: ClaimedRightNotice,
+        lifecycle: &ExternalWriteLifecycle,
+    ) -> ProcessOutcome {
         let lease = claimed.lease;
         if claimed.reclaimed {
             // 上一持有者可能已经发出：只记未知，不重发（不变量 4）。
             return self.finish(lease, RightNoticeDisposition::Unknown).await;
         }
-        match self.deliverer.deliver(&claimed).await {
+        let activity = lifecycle.activity(CriticalWriteKind::DeliverySend);
+        if !activity.enter_critical() {
+            // 停机先赢：未发起任何外部发信，尽量释放租约并停止本轮。
+            let _ = self.store.release(lease).await;
+            return ProcessOutcome::Aborted;
+        }
+        let outcome = match self.deliverer.deliver(&claimed).await {
             NoticeDelivery::Sent => self.finish(lease, RightNoticeDisposition::Sent).await,
             NoticeDelivery::Unknown => self.finish(lease, RightNoticeDisposition::Unknown).await,
             NoticeDelivery::NotSent { retryable: false } => {
@@ -132,7 +147,11 @@ impl RightNoticeRuntime {
                     ProcessOutcome::Failed
                 }
             },
+        };
+        if matches!(outcome, ProcessOutcome::Done | ProcessOutcome::Retry) {
+            activity.complete();
         }
+        outcome
     }
 
     async fn finish(
@@ -143,9 +162,9 @@ impl RightNoticeRuntime {
         match self.store.complete(lease, disposition).await {
             Ok(()) => ProcessOutcome::Done,
             Err(RightNoticeStoreError::LeaseLost) => {
-                // 他人已重新领取或已有结果：本持有者放弃，结果以数据库为准。
+                // 他人已重新领取或租约已失效：本轮结果未落库，必须上报错误退出（不变量 5）。
                 tracing::warn!(code = "lease_lost", "权利通知租约已失效，放弃写入");
-                ProcessOutcome::Done
+                ProcessOutcome::Failed
             }
             Err(error) => {
                 tracing::warn!(code = store_code(error), "权利通知结果写入失败");
@@ -155,14 +174,27 @@ impl RightNoticeRuntime {
     }
 }
 
-/// 运行权利通知循环，直到 drain 或 owner 离开。
+/// 运行权利通知循环（无关键外写守卫版本，供独立测试调用）。
 pub async fn run(
     runtime: Arc<RightNoticeRuntime>,
     drain: watch::Receiver<bool>,
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
+    run_with_lifecycle(runtime, drain, ExternalWriteLifecycle::default(), observe).await;
+}
+
+/// 运行权利通知循环，并为每次实际发信接入 `ExternalWriteLifecycle` 关键排空窗口。
+pub async fn run_with_lifecycle(
+    runtime: Arc<RightNoticeRuntime>,
+    drain: watch::Receiver<bool>,
+    lifecycle: ExternalWriteLifecycle,
+    observe: impl Fn(WorkerResult, Duration) + Send + Sync,
+) {
     run_wake_loop(drain, runtime.wakeup.as_ref(), IDLE_POLL, None, &observe, || async {
-        let round = runtime.round().await;
+        let (round, aborted) = runtime.round(&lifecycle).await;
+        if aborted {
+            return ControlFlow::Break(());
+        }
         // 可重试的明确未发出与持久化错误共用指数退避，但前者不污染错误指标。
         ControlFlow::Continue(round_outcome(round.worked, round.failed, round.retry))
     })
@@ -278,7 +310,7 @@ mod tests {
             wakeup: Arc::new(Notify::new()),
             paused: Arc::new(|| false),
         };
-        runtime.round().await;
+        runtime.round(&auction_application::operations::ExternalWriteLifecycle::default()).await;
         let results = store.results.lock().expect("锁").clone();
         (deliverer.calls.load(Ordering::SeqCst), results)
     }
@@ -302,5 +334,59 @@ mod tests {
         let (calls, results) = run_once(notice(true), NoticeDelivery::Sent).await;
         assert_eq!(calls, 0);
         assert_eq!(results, vec![RightNoticeDisposition::Unknown]);
+    }
+
+    #[tokio::test]
+    async fn lease_lost_on_complete_maps_to_failed_round_not_success() {
+        use std::sync::atomic::AtomicBool;
+
+        use auction_application::consignment::RightNoticeStoreError;
+        use auction_application::operations::ExternalWriteLifecycle;
+
+        use crate::worker::loop_control::round_outcome;
+
+        struct LeaseLostStore {
+            pending: Mutex<Option<ClaimedRightNotice>>,
+            released: AtomicBool,
+        }
+
+        impl RightNoticeWorkStore for LeaseLostStore {
+            fn claim_next(&self, _: Duration) -> RightNoticeFuture<'_, Option<ClaimedRightNotice>> {
+                Box::pin(async move { Ok(self.pending.lock().expect("锁").take()) })
+            }
+
+            fn complete(
+                &self,
+                _: RightNoticeLease,
+                _: RightNoticeDisposition,
+            ) -> RightNoticeFuture<'_, ()> {
+                Box::pin(async move { Err(RightNoticeStoreError::LeaseLost) })
+            }
+
+            fn release(&self, _: RightNoticeLease) -> RightNoticeFuture<'_, ()> {
+                self.released.store(true, Ordering::SeqCst);
+                Box::pin(async move { Ok(()) })
+            }
+        }
+
+        let store = Arc::new(LeaseLostStore {
+            pending: Mutex::new(Some(notice(false))),
+            released: AtomicBool::new(false),
+        });
+        let deliverer = Arc::new(CountingDeliverer {
+            calls: AtomicUsize::new(0),
+            outcome: NoticeDelivery::Sent,
+        });
+        let runtime = RightNoticeRuntime {
+            store,
+            deliverer,
+            wakeup: Arc::new(Notify::new()),
+            paused: Arc::new(|| false),
+        };
+        let (round, aborted) = runtime.round(&ExternalWriteLifecycle::default()).await;
+        assert!(!aborted);
+        assert!(round.failed, "LeaseLost 必须标记为失败轮次");
+        let (worker_result, _) = round_outcome(round.worked, round.failed, round.retry);
+        assert_eq!(worker_result, auction_observability::WorkerResult::Error);
     }
 }

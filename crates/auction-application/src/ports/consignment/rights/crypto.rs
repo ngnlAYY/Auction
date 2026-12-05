@@ -7,6 +7,7 @@
 use std::fmt;
 
 use auction_domain::consignment::rights::ChallengeCode;
+use auction_domain::valid_key_id;
 use uuid::Uuid;
 
 /// 挑战 MAC 与密文共同绑定的 AAD。
@@ -42,11 +43,7 @@ impl SealedChallengeSecret {
         fingerprint: String,
     ) -> Result<Self, RightCryptoError> {
         if ciphertext.is_empty()
-            || encryption_key_id.is_empty()
-            || encryption_key_id.len() > 64
-            || !encryption_key_id
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+            || !valid_key_id(&encryption_key_id)
             || fingerprint.len() != 64
             || !fingerprint
                 .bytes()
@@ -113,4 +110,44 @@ pub trait RightChallengeCrypto: Send + Sync {
 
     /// 对码计算 HMAC-SHA256。调用方在常量时间内比较，不得用 `==`。
     fn mac(&self, aad: ChallengeAad, code: &ChallengeCode) -> Result<[u8; 32], RightCryptoError>;
+
+    /// 对码按保留的旧数据密钥计算 HMAC-SHA256，供核验重放区分“轮换后同码重放”与“换码冲突”。
+    fn previous_macs(
+        &self,
+        _aad: ChallengeAad,
+        _code: &ChallengeCode,
+    ) -> Result<Vec<[u8; 32]>, RightCryptoError> {
+        Ok(Vec::new())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RightCryptoError, SealedChallengeSecret};
+
+    #[test]
+    fn sealed_challenge_secret_validates_key_id_with_domain_rule() {
+        let fingerprint = "a".repeat(64);
+        assert!(
+            SealedChallengeSecret::new(
+                vec![1, 2, 3],
+                [0; 12],
+                "k1.2026_11-a".to_owned(),
+                fingerprint.clone()
+            )
+            .is_ok()
+        );
+        for bad_key_id in ["", "-bad", ".bad", "_bad", &"k".repeat(65), "bad key"] {
+            assert_eq!(
+                SealedChallengeSecret::new(
+                    vec![1, 2, 3],
+                    [0; 12],
+                    bad_key_id.to_owned(),
+                    fingerprint.clone()
+                ),
+                Err(RightCryptoError),
+                "{bad_key_id}"
+            );
+        }
+    }
 }

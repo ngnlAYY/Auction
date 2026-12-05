@@ -19,6 +19,7 @@ use super::{Resolved, record_resolution, resolve_receipt};
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::session::DepositTransaction;
 use crate::database::consignment::deposit::primitives::database_now;
+use crate::database::consignment::dispatch::eligibility::sale_redispatch_eligible;
 use crate::database::consignment::dispatch::lock_order::ContractLockIdentity;
 
 /// 轮号上限，与 `c6_round_number_ck` 一致。
@@ -94,10 +95,12 @@ pub(super) async fn redispatch_in_tx(
     .bind(closed.obligation_id)
     .fetch_one(&mut *connection)
     .await?;
-    // 只能紧接被封闭的那一轮开新轮：已有更新的轮说明补寄已发生或被别的路径开过。
+    // 只能紧接被封闭的那一轮开新轮：已有更新的轮说明补寄已发生或被别的路径开过；
+    // 且 Sale 必须仍处活跃可补寄态（未封闭、未实收、未确领、未灭失且同代在售）。
     if closed.obligation_kind != UNPAID_ORIGINAL_KIND
         || latest != Some(closed.round)
         || closed.round >= MAX_ROUND
+        || !sale_redispatch_eligible(connection, command.contract_id).await?
     {
         return insert_rejection(connection, &ledger, DepositBusinessRejection::ActionNotAllowed)
             .await;

@@ -10,7 +10,8 @@ use uuid::Uuid;
 
 use super::super::support::{self, USER_1};
 use super::helpers::{
-    client_command, command_service, hash, issue_command, repository, seed_listing, seed_mail_ready,
+    client_command, command_service, hash, issue_command, repository, seed_listing,
+    seed_listing_at, seed_mail_ready,
 };
 use crate::support::TestDatabase;
 
@@ -523,4 +524,52 @@ async fn postgres_deposit_without_reservation_crypto_still_withdraws_but_cannot_
         .await
         .expect("无密码实现时撤回照常");
     assert_eq!(receipt.state, ListingState::Closed);
+}
+
+/// `[ST-P1-17b]`：寄售前挂单已到 `expires_at` 后，v2 撤回与 Admin 止售在写前必须返回
+/// `ListingNotActive`，不得因尝试写过期挂单而撞数据库触发器落成 `Unavailable`。
+#[tokio::test]
+async fn postgres_deposit_expired_pre_custody_withdrawal_and_hold_reject_cleanly() {
+    let database = TestDatabase::create().await.expect("克隆模板库");
+    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let pool = maintenance.postgres_pool();
+    let now: auction_time::Timestamp =
+        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
+    let created = now.checked_add_signed(auction_time::Duration::hours(-2)).expect("两小时前");
+    let expired = now.checked_add_signed(auction_time::Duration::minutes(-1)).expect("一分钟前");
+    seed_listing_at(pool, listing_id(), auction_domain::SettlementWorld::Main, created, expired)
+        .await;
+    seed_mail_ready(pool).await;
+
+    let repository = repository(&database).await;
+    let service = command_service(&repository);
+    let version = auction_domain::consignment::ListingVersion::new(2).expect("版本");
+
+    let withdraw_err = repository
+        .request_withdrawal(auction_application::consignment::WithdrawDepositCommand {
+            command_id: client_command(171),
+            seller_user_id: auction_domain::UserId::from_uuid(
+                Uuid::parse_str(super::helpers::USER).expect("固定用户"),
+            ),
+            listing_id: listing_id(),
+            expected_version: version,
+            request_hash: hash(0x71),
+            request_id: None,
+        })
+        .await
+        .expect_err("过期挂单撤回必须返回业务拒绝");
+    assert_eq!(withdraw_err, ConsignmentError::Deposit(DepositBusinessRejection::ListingNotActive));
+
+    let hold_err = service
+        .set_operations_hold(
+            "fake-admin".to_owned(),
+            client_command(172),
+            listing_id(),
+            version,
+            ListingDelistReason::new("expired hold".to_owned()).expect("说明"),
+            None,
+        )
+        .await
+        .expect_err("过期挂单止售必须返回业务拒绝");
+    assert_eq!(hold_err, ConsignmentError::Deposit(DepositBusinessRejection::ListingNotActive));
 }

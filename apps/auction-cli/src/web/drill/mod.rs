@@ -63,6 +63,10 @@ pub(crate) fn requirements_from_web_root(
     receipt_sha256: &str,
     now: Timestamp,
 ) -> anyhow::Result<Requirements> {
+    if web_root.file_name().is_none() {
+        anyhow::bail!("--web-root 必须是带名称的绝对路径：{}", web_root.display());
+    }
+    files::require_trusted_directory(web_root, "--web-root")?;
     let bytes = files::read_bounded(&web_root.join(RECEIPT_FILE), MAX_WEB_RECEIPT_BYTES)
         .context("读取页面栈回执失败")?;
     let facts: WebStackReceiptFacts =

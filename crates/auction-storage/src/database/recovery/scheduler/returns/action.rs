@@ -8,10 +8,32 @@ use crate::database::recovery::scheduler::mapping::map_storage_error;
 use crate::database::recovery::scheduler::repository_error;
 use crate::database::recovery::scheduler::returns::model::RecoveryActionInsert;
 
+/// 退件写入恢复动作时的内部错误：保留 `sqlx::Error` 供外层 `retry_conflicts` 重试序列化冲突与死锁。
+#[derive(Debug, thiserror::Error)]
+pub(super) enum RecoveryActionError {
+    #[error(transparent)]
+    Sqlx(#[from] sqlx::Error),
+    #[error(transparent)]
+    Repo(#[from] auction_application::core::RepositoryError),
+}
+
+impl RecoveryActionError {
+    pub(super) fn retryable(&self) -> bool {
+        matches!(self, Self::Sqlx(error) if crate::database::observed_serialization_conflict(error))
+    }
+
+    pub(super) fn into_repository(self) -> auction_application::core::RepositoryError {
+        match self {
+            Self::Sqlx(error) => map_storage_error(error),
+            Self::Repo(error) => error,
+        }
+    }
+}
+
 pub(super) async fn insert_recovery_action(
     transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
     spec: RecoveryActionInsert<'_>,
-) -> Result<(), auction_application::core::RepositoryError> {
+) -> Result<(), RecoveryActionError> {
     let action_id = deterministic_uuid(
         CommandId::from_uuid(spec.recovery_id),
         &format!("recovery-action:{}", spec.kind),
@@ -72,8 +94,7 @@ pub(super) async fn insert_recovery_action(
         .bind(spec.reason)
         .bind(spec.now)
         .execute(&mut **transaction)
-        .await
-        .map_err(map_storage_error)?;
+        .await?;
 
     let row = sqlx::query(
         r#"SELECT id, ordinal, source_mail_id, expected_credits, expected_cod,
@@ -85,15 +106,13 @@ pub(super) async fn insert_recovery_action(
     .bind(spec.recovery_id)
     .bind(spec.kind)
     .fetch_one(&mut **transaction)
-    .await
-    .map_err(map_storage_error)?;
-    let stored_id: Uuid = row.try_get("id").map_err(map_storage_error)?;
-    let stored_ordinal: i32 = row.try_get("ordinal").map_err(map_storage_error)?;
-    let stored_source: Option<Uuid> = row.try_get("source_mail_id").map_err(map_storage_error)?;
-    let stored_credits: i64 = row.try_get("expected_credits").map_err(map_storage_error)?;
-    let stored_cod: i64 = row.try_get("expected_cod").map_err(map_storage_error)?;
-    let stored_attachments: Vec<String> =
-        row.try_get("expected_attachment_ids").map_err(map_storage_error)?;
+    .await?;
+    let stored_id: Uuid = row.try_get("id")?;
+    let stored_ordinal: i32 = row.try_get("ordinal")?;
+    let stored_source: Option<Uuid> = row.try_get("source_mail_id")?;
+    let stored_credits: i64 = row.try_get("expected_credits")?;
+    let stored_cod: i64 = row.try_get("expected_cod")?;
+    let stored_attachments: Vec<String> = row.try_get("expected_attachment_ids")?;
     if stored_id != action_id
         || stored_ordinal != spec.ordinal
         || stored_source != spec.source_mail_id
@@ -101,7 +120,7 @@ pub(super) async fn insert_recovery_action(
         || stored_cod != spec.expected_cod
         || stored_attachments != spec.expected_attachment_ids
     {
-        return Err(repository_error("recovery action 证据内容冲突"));
+        return Err(repository_error("recovery action 证据内容冲突").into());
     }
     Ok(())
 }

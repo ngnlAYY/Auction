@@ -347,8 +347,7 @@ async fn release_to_return_case(
         plan.return_mail_id.ok_or_else(|| conflict(DepositBusinessRejection::EvidenceUnproven))?;
     let handoff =
         handoff_return_case_in_tx(writer.tracked(), return_mail_id, command.observation_id, now)
-            .await
-            .map_err(WriteError::Application)?;
+            .await?;
     let quarantine = load_quarantine(writer.connection(), command.quarantine_id)
         .await?
         .ok_or_else(|| conflict(DepositBusinessRejection::ListingNotActive))?;
@@ -401,8 +400,7 @@ async fn release_to_recovery(
         command.observation_id,
         now,
     )
-    .await
-    .map_err(WriteError::Application)?;
+    .await?;
     let quarantine = load_quarantine(writer.connection(), command.quarantine_id)
         .await?
         .ok_or_else(|| conflict(DepositBusinessRejection::ListingNotActive))?;

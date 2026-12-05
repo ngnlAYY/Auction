@@ -422,4 +422,54 @@ cp "$(dirname "$archive")/DEPENDENCIES.md" "$(dirname "$archive")/SHA256SUMS" "$
 if output=$(verify_package "$candidate_archive" v0.1.9); then fail '候选制品应不可部署'; fi
 [[ $output == *'拒绝部署候选制品'* ]] || fail "候选拒绝缺少诊断：$output"
 
+# 省略 --tag 自动推导唯一 tag 时：--offline 跳过远端比对，非 --offline 同样校验 origin tag。
+single_origin=$fixture/single-origin.git
+single_work=$fixture/single-work
+git init -q --bare "$single_origin"
+git clone --branch main -q "$origin" "$single_work"
+git -C "$single_work" tag -d v0.1.8 >/dev/null
+git -C "$single_work" remote set-url origin "$single_origin"
+git -C "$single_work" push -q origin refs/tags/v0.1.9 HEAD:refs/heads/main
+
+output=$(bash ci/release/verify-deployment-package.sh "$archive" --offline --repo "$single_work" \
+	--receipt "$fixture/auto-tag-offline.v1" 2>&1) ||
+	fail "省略 --tag 的离线校验应自动推导唯一 tag：$output"
+grep -qx 'tag=v0.1.9' "$fixture/auto-tag-offline.v1" || fail '离线自动推导 tag 回执不符'
+grep -qx 'provenance=skipped' "$fixture/auto-tag-offline.v1" || fail '离线自动推导 provenance 不符'
+
+stub_bin=$fixture/stub-bin
+mkdir -p "$stub_bin"
+cat >"$stub_bin/gh" <<'EOF'
+#!/usr/bin/env bash
+[[ ${1:-} == attestation && ${2:-} == verify ]] || exit 1
+exit 0
+EOF
+chmod 0755 "$stub_bin/gh"
+
+output=$(PATH="$stub_bin:$PATH" bash ci/release/verify-deployment-package.sh "$archive" \
+	--repo "$single_work" --release-repo fixture/repo --receipt "$fixture/auto-tag-online.v1" 2>&1) ||
+	fail "省略 --tag 的在线校验在远端 tag 一致时应通过：$output"
+grep -qx 'tag=v0.1.9' "$fixture/auto-tag-online.v1" || fail '在线自动推导 tag 回执不符'
+grep -qx 'provenance=verified' "$fixture/auto-tag-online.v1" || fail '在线自动推导 provenance 不符'
+
+# 远端 tag 指向不同提交时，即使省略 --tag 也必须在在线模式被拒绝。
+(
+	cd "$single_work"
+	git config user.email fixture@example.invalid
+	git config user.name fixture
+	printf 'y\n' >other
+	git add other
+	git commit -qm other
+	git tag -f v0.1.9
+	git push -qf origin refs/tags/v0.1.9
+	git reset -q --hard "$commit"
+	git tag -f v0.1.9 "$commit"
+)
+if output=$(PATH="$stub_bin:$PATH" bash ci/release/verify-deployment-package.sh "$archive" \
+	--repo "$single_work" --release-repo fixture/repo 2>&1); then
+	fail '省略 --tag 时远端 tag 与本地不一致应拒绝'
+fi
+[[ $output == *'本地发布 tag 与远程不一致：v0.1.9'* ]] ||
+	fail "省略 --tag 远端不一致缺少诊断：$output"
+
 printf '正式发行双 Solid 自测通过\n'

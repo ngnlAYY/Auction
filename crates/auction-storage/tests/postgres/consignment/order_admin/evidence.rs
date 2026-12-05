@@ -5,7 +5,18 @@
 //! 复用第一个 position 的夹具文本，把全部业务 ID、MID 与装备号映射为另一组（`other`），所以每条语句都通过同一套守卫。
 //! `refund_season` 用 isekai 的整条合同夹具（`funding/cod_fixture`：存入、购买、付款认证、季末），只激活 isekai 邮件凭据。
 
-use auction_application::consignment::{DepositBusinessRejection, OrderResolveAction};
+use std::sync::Arc;
+
+use auction_application::consignment::{
+    DepositBusinessRejection, OrderResolveAction, ReservationSecretAad, ReservationSecretCrypto,
+    ReservationSecretCryptoError, SealedReservationSecret, SeasonCloseCommand, SeasonCloseTarget,
+    SeasonStore, SeasonTaskStore,
+};
+use auction_application::core::RequestHash;
+use auction_domain::consignment::deposit::{TokenText, format_token, parse_token};
+use auction_domain::consignment::{CalendarVersion, FeeBps, FrozenSeason, ListingPrice};
+use auction_domain::{CommandId, SettlementWorld};
+use auction_storage::{DepositRepository, DepositSettings};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -474,4 +485,232 @@ async fn postgres_consignment_order_resolve_refund_returned_refuses_when_the_ori
     assert_eq!(funds(pool).await, (0, 96, 5), "零资金变化");
     assert_eq!((closures(pool).await, resolutions(pool).await), (0, 0));
     assert_eq!(order_events(pool).await, events);
+}
+
+struct SeasonTestCrypto;
+
+impl ReservationSecretCrypto for SeasonTestCrypto {
+    fn seal(
+        &self,
+        token: &TokenText,
+        _aad: ReservationSecretAad,
+    ) -> Result<SealedReservationSecret, ReservationSecretCryptoError> {
+        SealedReservationSecret::new(
+            token.as_str().as_bytes().to_vec(),
+            [7_u8; 12],
+            "test-key".to_owned(),
+            "a".repeat(64),
+        )
+    }
+
+    fn open(
+        &self,
+        sealed: &SealedReservationSecret,
+        _aad: ReservationSecretAad,
+    ) -> Result<TokenText, ReservationSecretCryptoError> {
+        let text =
+            std::str::from_utf8(sealed.ciphertext()).map_err(|_| ReservationSecretCryptoError)?;
+        let token = parse_token(text).map_err(|_| ReservationSecretCryptoError)?;
+        Ok(format_token(*token.as_bytes()))
+    }
+}
+
+fn season_repo(store: auction_storage::DatabaseStore) -> DepositRepository {
+    DepositRepository::new(
+        store,
+        Arc::new(SeasonTestCrypto),
+        DepositSettings::new(
+            FeeBps::new(500).expect("费率"),
+            ListingPrice::new(ListingPrice::MIN).expect("下限"),
+            ListingPrice::new(ListingPrice::MAX).expect("上限"),
+            24,
+            100,
+        ),
+    )
+}
+
+async fn load_frozen_season(pool: &PgPool) -> FrozenSeason {
+    let (season_id, start_utc, end_utc, admission_cutoff_utc, calendar, preclose_days): (
+        String,
+        auction_time::Timestamp,
+        auction_time::Timestamp,
+        auction_time::Timestamp,
+        Vec<u8>,
+        i16,
+    ) = sqlx::query_as(
+        "SELECT season_id, start_utc, end_utc, admission_cutoff_utc, calendar_version, preclose_days
+         FROM public.consignment_season_windows WHERE id = $1::uuid",
+    )
+    .bind(WINDOW)
+    .fetch_one(pool)
+    .await
+    .expect("读取季窗");
+    FrozenSeason {
+        world: SettlementWorld::Isekai,
+        season_id,
+        start_utc,
+        end_utc,
+        admission_cutoff_utc,
+        calendar_version: CalendarVersion::from_bytes(calendar.try_into().expect("日历摘要")),
+        preclose_days: u8::try_from(preclose_days).expect("预停天数"),
+    }
+}
+
+fn season_close_cmd(
+    seed: u128,
+    season: FrozenSeason,
+    target: SeasonCloseTarget,
+) -> SeasonCloseCommand {
+    SeasonCloseCommand {
+        command_id: CommandId::from_uuid(Uuid::from_u128(
+            0x7e90_0000_0000_5000_8000_0000_0000_0000 + seed,
+        )),
+        season,
+        target,
+        request_hash: RequestHash::new([0x99; 32]),
+    }
+}
+
+/// `[ST-P0-5]` Isekai `committed` 与 `in_transit` 仓位经 `World` 及定向 `Listing`/`Position` 关季时
+/// 必须成功进入 `season_ended`、`sale_pending` 挂单保持 `sale_pending`（无 503）、
+/// `season_close_pending` 关前为真关后为假，且随后 Admin `RefundSeason` 成功退款。
+#[tokio::test]
+async fn postgres_isekai_season_close_ends_committed_and_in_transit_keeps_sale_pending_and_refunds()
+{
+    // 1. World 关季处理 committed 仓位 -> season_close_pending 关前真关后假 -> RefundSeason 成功。
+    let (database, pool) = isekai_paid_sale().await;
+    let runtime = database.store().await.expect("运行账号");
+    let repo = season_repo(runtime.clone());
+    let season = load_frozen_season(&pool).await;
+    assert!(
+        repo.season_close_pending(&season).await.expect("关前待关闭检查"),
+        "关季前应为 pending"
+    );
+
+    repo.close_season(season_close_cmd(
+        1,
+        season.clone(),
+        SeasonCloseTarget::World(SettlementWorld::Isekai),
+    ))
+    .await
+    .expect("World 关季必须终结 committed 仓位且不撞 sale_pending 503");
+    let pos_state: String = sqlx::query_scalar(
+        "SELECT state FROM public.consignment_custody_positions WHERE id = $1::uuid",
+    )
+    .bind(POSITION)
+    .fetch_one(&pool)
+    .await
+    .expect("读取仓位");
+    assert_eq!(pos_state, "season_ended");
+    let lst_state: String =
+        sqlx::query_scalar("SELECT state FROM public.consignment_listings WHERE id = $1::uuid")
+            .bind(LISTING)
+            .fetch_one(&pool)
+            .await
+            .expect("读取挂单");
+    assert_eq!(lst_state, "sale_pending", "sale_pending 挂单必须保持 sale_pending");
+    assert!(
+        !repo.season_close_pending(&season).await.expect("关后待关闭检查"),
+        "关季后应不再 pending"
+    );
+
+    let admin = service(runtime);
+    admin
+        .resolve(resolve_input(
+            1,
+            contract(),
+            current_version(&pool).await,
+            OrderResolveAction::RefundSeason,
+            Uuid::parse_str(POSITION).expect("position"),
+        ))
+        .await
+        .expect("关季后 RefundSeason 必须成功");
+    assert_eq!(funds(&pool).await, (101, 0, 0));
+
+    // 2. 定向 Listing 与 Position 关季处理 in_transit 仓位，sale_pending 保持不变。
+    for (seed, target) in [
+        (2_u128, SeasonCloseTarget::Listing(Uuid::parse_str(LISTING).expect("挂单"))),
+        (3_u128, SeasonCloseTarget::Position(Uuid::parse_str(POSITION).expect("仓位"))),
+    ] {
+        let (db2, pool2) = isekai_paid_sale().await;
+        let handoff_delivery = Uuid::new_v4();
+        let handoff_cmd = Uuid::new_v4();
+        let handoff_round = Uuid::new_v4();
+        let attempt_id = Uuid::new_v4();
+        succeeds(
+            &pool2,
+            &format!(
+                "INSERT INTO public.deliveries
+                    (id, command_id, request_digest, origin_kind, origin_id, recipient, payload,
+                     status, lease_token, lease_expires_at, fencing_version, attempt_count,
+                     sending_at, created_at, updated_at)
+                 VALUES ('{handoff_delivery}', '{handoff_cmd}', decode(repeat('c2', 32), 'hex'),
+                         'settlement', '{OBLIGATION_4}', 'FakeSellerTwo', '{{}}'::jsonb, 'sending',
+                         '{attempt_id}', clock_timestamp() + interval '5 minutes', 1, 1,
+                         '{PURCHASED_AT}', '{PURCHASED_AT}', '{PURCHASED_AT}');
+                 INSERT INTO public.delivery_send_attempts
+                    (delivery_id, fencing_version, command_id, request_digest, world_id,
+                     sending_at, expectation)
+                 VALUES ('{handoff_delivery}', 1, '{handoff_cmd}', decode(repeat('c2', 32), 'hex'),
+                         'isekai', '{PURCHASED_AT}',
+                         jsonb_build_object(
+                             'world_id', 'isekai',
+                             'recipient', 'FakeSellerTwo',
+                             'subject', 'fake subject',
+                             'body_digest', to_jsonb(array_fill(0, ARRAY[32])),
+                             'credits', 0,
+                             'cod', 0,
+                             'equipment_ids', '[]'::jsonb,
+                             'credential', NULL
+                         ));
+                 INSERT INTO public.consignment_dispatch_rounds
+                    (contract_id, obligation_id, round, round_id, delivery_id,
+                     rights_holder_identity, bot_uid, world_id, subject, template, body_digest,
+                     round_ref, d0, credits, cod, prior_round, authorized_by_intake,
+                     authorized_by_consumption)
+                 VALUES ('{CONTRACT}', '{OBLIGATION_4}', 1, '{handoff_round}',
+                         '{handoff_delivery}', 'FakeSellerTwo', '12345', 'isekai', 'fake subject',
+                         'consignment_equipment_handoff', decode(repeat('d2', 32), 'hex'),
+                         '{handoff_round}', '{PURCHASED_AT}', 0, 0, NULL, NULL, NULL);
+                 INSERT INTO public.consignment_dispatch_attempts
+                    (delivery_id, fence, attempt_id, contract_id, obligation_id, round, leg,
+                     started_at)
+                 VALUES ('{handoff_delivery}', 1, '{attempt_id}', '{CONTRACT}', '{OBLIGATION_4}',
+                         1, 'original', clock_timestamp());
+                 UPDATE public.consignment_custody_positions
+                 SET state = 'in_transit', version = 4, updated_at = clock_timestamp()
+                 WHERE id = '{POSITION}';
+                 INSERT INTO public.consignment_custody_events
+                    (position_id, version, command_id, event_kind, from_state, to_state, proof_id,
+                     listing_id, listing_version, occurred_at)
+                 VALUES ('{POSITION}', 4, '{PURCHASE_COMMAND}', 'in_transit', 'committed', 'in_transit',
+                         NULL, '{LISTING}', 6, clock_timestamp());"
+            ),
+        )
+        .await;
+        let runtime2 = db2.store().await.expect("运行账号");
+        let repo2 = season_repo(runtime2);
+        let season2 = load_frozen_season(&pool2).await;
+        assert!(repo2.season_close_pending(&season2).await.expect("in_transit 关前 pending"));
+        repo2
+            .close_season(season_close_cmd(seed, season2.clone(), target))
+            .await
+            .expect("定向关季必须终结 in_transit 仓位");
+        let pos2: String = sqlx::query_scalar(
+            "SELECT state FROM public.consignment_custody_positions WHERE id = $1::uuid",
+        )
+        .bind(POSITION)
+        .fetch_one(&pool2)
+        .await
+        .expect("读取仓位");
+        assert_eq!(pos2, "season_ended");
+        let lst2: String =
+            sqlx::query_scalar("SELECT state FROM public.consignment_listings WHERE id = $1::uuid")
+                .bind(LISTING)
+                .fetch_one(&pool2)
+                .await
+                .expect("读取挂单");
+        assert_eq!(lst2, "sale_pending");
+        assert!(!repo2.season_close_pending(&season2).await.expect("关后不再 pending"));
+    }
 }

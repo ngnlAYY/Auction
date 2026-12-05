@@ -32,14 +32,15 @@ use self::install::{InstallFile, Installed, NewBuild, ensure_surface_root, insta
 use self::layout::{Stack, validate_build_id};
 use self::package::verify_package;
 use self::payload::PayloadList;
-use self::receipt::{BinaryRecord, PackageRecord};
+use self::pointer::SwitchPlan;
+use self::receipt::{BinaryRecord, PackageRecord, PendingPointers};
 use crate::app::{print_json, progress};
 use crate::cli::{InstallArgs, MaterializeLegacyArgs, SwitchArgs, VerifyArgs, WebCommand};
 use crate::deploy::artifact::{self, WebStackIdentity};
 use crate::support::files;
 
 pub(crate) use self::layout::Surface;
-pub(crate) use self::pointer::SwitchTarget;
+pub(crate) use self::pointer::{SwitchSurface, SwitchTarget};
 
 /// 页面摘要清单自身的读取上限。
 const MAX_LIST_BYTES: u64 = 4 << 20;
@@ -107,6 +108,7 @@ async fn materialize(
     list: &PayloadList,
     policy: WebFetchPolicy,
 ) -> anyhow::Result<Installed> {
+    verify::require_trusted_web_root(web_root)?;
     validate_build_id(old_build_id)?;
     let client = WebFetchClient::new(origin, policy)?;
     let files: Vec<InstallFile> = fetch::fetch_all(&client, list).await?;
@@ -145,6 +147,7 @@ fn install_new(args: &InstallArgs) -> anyhow::Result<()> {
     if !args.install_dir.is_absolute() {
         anyhow::bail!("--install-dir 必须是绝对路径");
     }
+    verify::require_trusted_web_root(&args.web_root)?;
     let verified = verify_package(&args.package, Timestamp::now())?;
     let identity =
         verified.artifact.web_stack.as_ref().context("发布包没有页面凭据 docs/WEB-STACK.v1")?;
@@ -192,7 +195,12 @@ fn install_new(args: &InstallArgs) -> anyhow::Result<()> {
         archive_sha256: verified.archive_sha256.clone(),
         binaries: binaries_of(&verified.artifact, &args.install_dir),
     };
-    let receipt = match receipt::render(&package, &args.web_root, None, Timestamp::now()) {
+    let receipt = match receipt::render(
+        &package,
+        &args.web_root,
+        PendingPointers::default(),
+        Timestamp::now(),
+    ) {
         Ok(value) => {
             receipt::write(&args.web_root, &value)?;
             json!({ "written": true })
@@ -223,38 +231,125 @@ fn binaries_of(
     binaries
 }
 
-/// 切换入口指针并重写回执。写盘顺序保证回执从不声称“Solid 入口”而指针实际在旧壳：
-/// 回切旧壳先写回执（启用校验随即拒绝）再换指针，换入 Solid 先换指针再写回执。
+/// 切换入口指针并重写回执。支持单端或双端原子同切（`--surface all`，解决 Solid `B1 -> B2` 升级死锁）：
+/// 写盘前先核对双端目标 `independent_build_id` 一致性，写盘顺序保证回执从不声称“Solid 入口”而指针实际在旧壳：
+/// 回切旧壳先写回执（启用校验随即拒绝）再换指针，换入 Solid 先换指针再写回执；多端写入或回执落盘失败时回滚已换指针。
 fn switch(args: &SwitchArgs) -> anyhow::Result<()> {
-    let surface_root = args.web_root.join(args.surface.as_str());
-    let next = pointer::plan_switch(&args.web_root, args.surface, args.to, &args.build_id)?;
+    verify::require_trusted_web_root(&args.web_root)?;
+    let targets = args.surface.surfaces();
+    let mut planned = Vec::with_capacity(targets.len());
+    for &surface in targets {
+        let plan =
+            pointer::plan_switch_with_previous(&args.web_root, surface, args.to, &args.build_id)?;
+        planned.push((surface, plan));
+    }
+    if let [(_, first), (_, second)] = planned.as_slice()
+        && first.next.independent_build_id != second.next.independent_build_id
+    {
+        anyhow::bail!("Public 与 Admin 的目标 Solid build 不是同一个 build_id，拒绝切换");
+    }
+    let mut pending = PendingPointers::default();
+    for (surface, plan) in &planned {
+        pending.set(*surface, &plan.next);
+    }
+    let previous_receipt = receipt::read_raw(&args.web_root)?;
     let receipt = match receipt::read_package(&args.web_root)? {
-        Some(package) => Some(receipt::render(
-            &package,
-            &args.web_root,
-            Some((args.surface, &next)),
-            Timestamp::now(),
-        )?),
+        Some(package) => {
+            Some(receipt::render(&package, &args.web_root, pending, Timestamp::now())?)
+        }
         None => None,
     };
     let write_receipt =
         || receipt.as_ref().map_or(Ok(()), |value| receipt::write(&args.web_root, value));
+
     match args.to {
         SwitchTarget::Old => {
             write_receipt()?;
-            pointer::write_pointer(&surface_root, &next)?;
+            if let Err(error) = write_planned_pointers(&args.web_root, &planned) {
+                return Err(rollback_receipt(&args.web_root, previous_receipt.as_deref(), error));
+            }
         }
         SwitchTarget::New => {
-            pointer::write_pointer(&surface_root, &next)?;
-            write_receipt()?;
+            write_planned_pointers(&args.web_root, &planned)?;
+            if let Err(error) = write_receipt() {
+                return Err(rollback_pointers(&args.web_root, &planned, error));
+            }
         }
     }
     progress("入口指针已原子替换；Public/Admin 须重启后生效");
-    print_json(&json!({
-        "surface": args.surface.as_str(),
-        "build_id": next.build_id,
-        "stack": next.stack.as_str(),
-        "independent_build_id": next.independent_build_id,
-        "receipt_rewritten": receipt.is_some(),
-    }))
+    let (_, primary) = &planned[0];
+    if planned.len() == 1 {
+        print_json(&json!({
+            "surface": args.surface.as_str(),
+            "build_id": primary.next.build_id,
+            "stack": primary.next.stack.as_str(),
+            "independent_build_id": primary.next.independent_build_id,
+            "receipt_rewritten": receipt.is_some(),
+        }))
+    } else {
+        let surfaces: serde_json::Map<String, serde_json::Value> = planned
+            .iter()
+            .map(|(surface, plan)| {
+                (
+                    surface.as_str().to_owned(),
+                    json!({
+                        "build_id": plan.next.build_id,
+                        "stack": plan.next.stack.as_str(),
+                        "independent_build_id": plan.next.independent_build_id,
+                    }),
+                )
+            })
+            .collect();
+        print_json(&json!({
+            "surface": args.surface.as_str(),
+            "build_id": primary.next.build_id,
+            "stack": primary.next.stack.as_str(),
+            "independent_build_id": primary.next.independent_build_id,
+            "surfaces": surfaces,
+            "receipt_rewritten": receipt.is_some(),
+        }))
+    }
+}
+
+fn write_planned_pointers(
+    web_root: &Path,
+    planned: &[(Surface, SwitchPlan)],
+) -> anyhow::Result<()> {
+    for (index, (surface, plan)) in planned.iter().enumerate() {
+        let surface_root = web_root.join(surface.as_str());
+        if let Err(error) = pointer::write_pointer(&surface_root, &plan.next) {
+            return Err(rollback_pointers(web_root, &planned[..index], error));
+        }
+    }
+    Ok(())
+}
+
+fn rollback_pointers(
+    web_root: &Path,
+    written: &[(Surface, SwitchPlan)],
+    cause: anyhow::Error,
+) -> anyhow::Error {
+    let mut error = cause;
+    for (surface, plan) in written.iter().rev() {
+        let surface_root = web_root.join(surface.as_str());
+        if let Err(rollback_error) = pointer::write_pointer(&surface_root, &plan.previous) {
+            error = error
+                .context(format!("且回滚 {} 入口指针失败：{rollback_error:#}", surface.as_str()));
+        }
+    }
+    error
+}
+
+fn rollback_receipt(
+    web_root: &Path,
+    previous_receipt: Option<&[u8]>,
+    cause: anyhow::Error,
+) -> anyhow::Error {
+    let Some(bytes) = previous_receipt else {
+        return cause;
+    };
+    match receipt::write_bytes(web_root, bytes) {
+        Ok(()) => cause,
+        Err(rollback_error) => cause.context(format!("且回滚页面栈回执失败：{rollback_error:#}")),
+    }
 }

@@ -318,7 +318,7 @@ async fn retire_pending(
          WHERE pending.lot_id = lot.id AND auction.id = lot.auction_id
            AND pending.status = 'pending'
            AND (
-               auction.status <> 'live'
+               auction.status NOT IN ('live', 'final')
                OR lot.effective_end_at IS NULL
                OR lot.effective_end_at <= $1
            )

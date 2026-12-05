@@ -398,6 +398,7 @@ mod contract_tests {
                 validate_acknowledgement(DeliveryAcknowledgementFacts {
                     status: "failed",
                     origin_kind: "mail_intake",
+                    operation: Some("send"),
                     credits: Some(0),
                     cod: Some(0),
                     equipment_count: 0,

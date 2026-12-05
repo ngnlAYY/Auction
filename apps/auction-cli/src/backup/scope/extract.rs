@@ -2,11 +2,10 @@
 
 use std::{
     collections::BTreeSet,
-    ffi::CString,
     fs::{self, File, OpenOptions},
-    io::Write,
+    io::{Seek, SeekFrom, Write},
     os::{
-        fd::{AsRawFd, FromRawFd},
+        fd::AsRawFd,
         unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     },
     path::{Path, PathBuf},
@@ -17,7 +16,7 @@ use anyhow::Context;
 use auction_time::Timestamp;
 use tokio::process::Command;
 
-use super::{bundle, collect::SourceKind};
+use super::{bundle, collect::SourceKind, temporary::create_unlinked_private_temp};
 use crate::{
     app::{print_json, progress},
     support::{digest::sha256_reader, files},
@@ -49,7 +48,7 @@ pub(crate) async fn run(options: Options<'_>) -> anyhow::Result<()> {
     let scope =
         verified.scope.as_ref().context("该恢复点没有备份范围 sidecar；不能凭空生成范围证据")?;
     let output_dir = prepare_output(options.output_dir)?;
-    let mut plaintext = StagingFile::create(&output_dir)?;
+    let plaintext = StagingFile::create(&output_dir)?;
     decrypt_to_file(options.identity, &scope.bundle_path, &plaintext.file).await?;
     let (actual, plaintext_bytes) =
         sha256_reader(plaintext.open_read()?).context("读取范围明文暂存失败")?;
@@ -58,8 +57,8 @@ pub(crate) async fn run(options: Options<'_>) -> anyhow::Result<()> {
     }
     progress("已验证范围密文；开始逐文件校验");
     // 第一遍只验证打包结构与摘要，避免把不完整的恢复材料写进输出目录。
-    let checked =
-        bundle::read(plaintext.open_read()?, |_, _, _| Ok(())).context("校验范围打包文件失败")?;
+    let checked = bundle::read(plaintext.open_read()?, &output_dir, |_, _, _| Ok(()))
+        .context("校验范围打包文件失败")?;
     if plaintext_bytes != scope.sidecar.plaintext_bytes
         || checked.bytes != scope.sidecar.plaintext_bytes
         || checked.sha256 != scope.sidecar.plaintext_sha256
@@ -79,10 +78,12 @@ pub(crate) async fn run(options: Options<'_>) -> anyhow::Result<()> {
     // 第二遍写入：输出目录在开始时为空，每个文件都以 create_new/0600 新建；失败可能留下
     // 部分证据，不自动删除，但错误会提示重试前清空。
     let mut writer = Extractor::new(options.output_dir.to_owned());
-    bundle::read(plaintext.open_read()?, |kind, path, chunk| writer.write(kind, path, chunk))
-        .with_context(|| cleanup_hint(options.output_dir))?;
+    bundle::read(plaintext.open_read()?, &output_dir, |kind, path, chunk| {
+        writer.write(kind, path, chunk)
+    })
+    .with_context(|| cleanup_hint(options.output_dir))?;
     let written = writer.finish().with_context(|| cleanup_hint(options.output_dir))?;
-    plaintext.remove()?;
+    drop(plaintext);
     let payload = serde_json::json!({
         "format": RECEIPT_FORMAT,
         "extracted_at": Timestamp::now(),
@@ -116,11 +117,9 @@ pub(crate) async fn run(options: Options<'_>) -> anyhow::Result<()> {
 
 fn prepare_output(output_dir: &Path) -> anyhow::Result<File> {
     super::collect::validate_absolute(output_dir)?;
-    files::ensure_private_dir(output_dir)?;
-    // 与来源目录共用祖先信任口径：逐级打开并复核，只有当前账号或 root 拥有的祖先（root 的
-    // sticky 目录除外）才不会被他人改名或替换，随后的路径式写入因此仍落在受控目录树里。
-    // 叶子目录的类型、符号链接与权限也在这里一并复核。
-    let directory = super::collect::open_directory(output_dir).context("固定范围输出目录失败")?;
+    // 先逐级核验已存在的最长祖先前缀（无符号链接、O_NOFOLLOW、属主可信、禁 group/other 写），
+    // 再在固定的父目录描述符上逐级 mkdirat(..., 0o700) 创建缺失段。
+    let directory = files::ensure_private_dir_pinned(output_dir).context("固定范围输出目录失败")?;
     let metadata = directory.metadata().context("读取范围输出目录元数据失败")?;
     if !metadata.is_dir()
         || metadata.uid() != files::effective_uid()
@@ -139,89 +138,18 @@ fn prepare_output(output_dir: &Path) -> anyhow::Result<File> {
 }
 
 struct StagingFile {
-    directory: File,
-    name: CString,
     file: File,
-    identity: (u64, u64),
 }
 
 impl StagingFile {
     fn create(directory: &File) -> anyhow::Result<Self> {
-        let name = format!(".scope.plaintext.{}.partial", uuid::Uuid::new_v4());
-        let name = CString::new(name).context("范围明文暂存名含 NUL")?;
-        // SAFETY: pinned output directory and a generated single path component.
-        let descriptor = unsafe {
-            libc::openat(
-                directory.as_raw_fd(),
-                name.as_ptr(),
-                libc::O_RDWR | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-                0o600,
-            )
-        };
-        if descriptor < 0 {
-            return Err(std::io::Error::last_os_error()).context("创建范围明文暂存失败");
-        }
-        // SAFETY: openat returned a fresh descriptor owned by this call.
-        let file = unsafe { File::from_raw_fd(descriptor) };
-        let metadata = file.metadata().context("读取范围明文暂存元数据失败")?;
-        if !metadata.is_file()
-            || metadata.uid() != files::effective_uid()
-            || metadata.mode() & 0o077 != 0
-            || metadata.nlink() != 1
-        {
-            anyhow::bail!("范围明文暂存文件不符合私有文件策略");
-        }
-        Ok(Self {
-            directory: directory.try_clone().context("复制范围输出目录句柄失败")?,
-            name,
-            identity: (metadata.dev(), metadata.ino()),
-            file,
-        })
+        let file = create_unlinked_private_temp(directory, ".scope.plaintext.", "范围明文暂存")?;
+        Ok(Self { file })
     }
 
     fn open_read(&self) -> anyhow::Result<File> {
-        // SAFETY: pinned parent and this invocation's component name.
-        let descriptor = unsafe {
-            libc::openat(
-                self.directory.as_raw_fd(),
-                self.name.as_ptr(),
-                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-            )
-        };
-        if descriptor < 0 {
-            return Err(std::io::Error::last_os_error()).context("打开范围明文暂存失败");
-        }
-        // SAFETY: openat returned a fresh descriptor owned by this call.
-        let file = unsafe { File::from_raw_fd(descriptor) };
-        let metadata = file.metadata().context("读取范围明文暂存元数据失败")?;
-        if !metadata.is_file()
-            || metadata.uid() != files::effective_uid()
-            || metadata.mode() & 0o077 != 0
-            || metadata.nlink() != 1
-            || (metadata.dev(), metadata.ino()) != self.identity
-        {
-            anyhow::bail!("范围明文暂存文件身份或权限发生变化");
-        }
-        Ok(file)
-    }
-
-    fn remove(&mut self) -> anyhow::Result<()> {
-        let current = self.open_read()?;
-        drop(current);
-        // SAFETY: only unlink this invocation's name within its pinned directory.
-        if unsafe { libc::unlinkat(self.directory.as_raw_fd(), self.name.as_ptr(), 0) } != 0 {
-            return Err(std::io::Error::last_os_error()).context("删除范围明文暂存失败");
-        }
-        self.directory.sync_all().context("同步范围输出目录失败")
-    }
-}
-
-impl Drop for StagingFile {
-    fn drop(&mut self) {
-        if self.open_read().is_ok() {
-            // SAFETY: cleanup is scoped to this invocation's verified inode and pinned directory.
-            unsafe { libc::unlinkat(self.directory.as_raw_fd(), self.name.as_ptr(), 0) };
-        }
+        (&self.file).seek(SeekFrom::Start(0)).context("定位范围明文暂存失败")?;
+        self.file.try_clone().context("复制范围明文暂存句柄失败")
     }
 }
 
@@ -354,10 +282,29 @@ mod tests {
     use std::{
         fs,
         io::{Read, Write},
-        os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+        os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+        path::{Path, PathBuf},
     };
 
-    use super::StagingFile;
+    use super::{StagingFile, prepare_output};
+
+    struct TempRoot(PathBuf);
+
+    impl TempRoot {
+        fn new() -> Self {
+            let root = std::env::temp_dir()
+                .join(format!("auction-scope-extract-{}", uuid::Uuid::new_v4()));
+            fs::DirBuilder::new().mode(0o700).create(&root).expect("建立测试根目录");
+            Self(root)
+        }
+    }
+
+    impl Drop for TempRoot {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700));
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
 
     #[test]
     fn staging_files_are_unique_and_cleanup_is_invocation_scoped() {
@@ -371,11 +318,16 @@ mod tests {
             .expect("固定测试目录");
         let mut first = StagingFile::create(&directory).expect("首个暂存文件");
         let mut second = StagingFile::create(&directory).expect("第二个暂存文件");
-        assert_ne!(first.name.as_bytes(), second.name.as_bytes());
+        // 创建并打开后已立即 unlink，磁盘上不得出现可见临时文件名。
+        assert_eq!(fs::read_dir(&directory_path).expect("枚举测试目录").count(), 0);
+        assert_ne!(
+            first.file.metadata().expect("首个元数据").ino(),
+            second.file.metadata().expect("第二个元数据").ino()
+        );
         first.file.write_all(b"first invocation").expect("写入首个暂存文件");
         second.file.write_all(b"second invocation").expect("写入第二个暂存文件");
 
-        first.remove().expect("只删除首个暂存文件");
+        drop(first);
         let mut remaining = Vec::new();
         second
             .open_read()
@@ -384,9 +336,68 @@ mod tests {
             .expect("读取第二个暂存");
         assert_eq!(remaining, b"second invocation");
 
-        drop(first);
         drop(second);
         drop(directory);
         fs::remove_dir_all(directory_path).expect("清理测试目录");
+    }
+
+    #[test]
+    fn prepare_output_creates_nested_0700_directories_under_trusted_prefix() {
+        let root = TempRoot::new();
+        let nested = root.0.join("level-1").join("level-2").join("out");
+        let handle = prepare_output(&nested).expect("应创建多层 0700 输出目录");
+        let metadata = handle.metadata().expect("读取输出目录元数据");
+        assert!(metadata.is_dir());
+        assert_eq!(metadata.mode() & 0o777, 0o700);
+        assert_eq!(fs::metadata(root.0.join("level-1")).expect("中间目录").mode() & 0o777, 0o700);
+        // 已存在的空 0700 目录同样可复核通过。
+        prepare_output(&nested).expect("已存在的空私有目录应通过");
+    }
+
+    #[test]
+    fn prepare_output_rejects_untrusted_or_symlink_ancestors_without_creating_directories() {
+        let root = TempRoot::new();
+
+        // 1. 相对路径与含 `..` 的路径必须在触盘前拒绝。
+        assert!(prepare_output(Path::new("relative/out")).is_err());
+        assert!(prepare_output(&root.0.join("missing").join("..").join("out")).is_err());
+        assert!(!root.0.join("missing").exists());
+
+        // 2. 符号链接祖先：即使指向合法 0700 目录也不得在其下创建任何子目录。
+        let target = root.0.join("real-target");
+        fs::DirBuilder::new().mode(0o700).create(&target).expect("建立真实目录");
+        let link = root.0.join("link-ancestor");
+        std::os::unix::fs::symlink(&target, &link).expect("建立符号链接");
+        assert!(prepare_output(&link.join("nested")).is_err());
+        assert!(!target.join("nested").exists(), "不得穿过符号链接建目录");
+
+        // 3. 悬空符号链接祖先同样不得继续。
+        let dangling = root.0.join("dangling");
+        std::os::unix::fs::symlink(root.0.join("nonexistent"), &dangling).expect("建立悬空链接");
+        assert!(prepare_output(&dangling.join("nested")).is_err());
+
+        // 4. group 可写祖先必须拒绝且不建子目录。
+        let shared = root.0.join("group-writable");
+        fs::DirBuilder::new().mode(0o700).create(&shared).expect("建立共享目录");
+        fs::set_permissions(&shared, fs::Permissions::from_mode(0o770)).expect("放开 group 写");
+        assert!(prepare_output(&shared.join("nested")).is_err());
+        assert!(!shared.join("nested").exists(), "不可信祖先下不得创建目录");
+
+        // 5. 普通文件作为祖先或目标拒绝。
+        let file = root.0.join("regular-file");
+        fs::write(&file, b"x").expect("写入普通文件");
+        assert!(prepare_output(&file).is_err());
+        assert!(prepare_output(&file.join("nested")).is_err());
+
+        // 6. 已存在但允许 group 读、或非空的输出目录拒绝。
+        let open_leaf = root.0.join("open-leaf");
+        fs::DirBuilder::new().mode(0o750).create(&open_leaf).expect("建立开放目录");
+        fs::set_permissions(&open_leaf, fs::Permissions::from_mode(0o750)).expect("设置 0750");
+        assert!(prepare_output(&open_leaf).is_err());
+
+        let non_empty = root.0.join("non-empty");
+        fs::DirBuilder::new().mode(0o700).create(&non_empty).expect("建立非空目录");
+        fs::write(non_empty.join("existing"), b"data").expect("写入已有文件");
+        assert!(prepare_output(&non_empty).is_err());
     }
 }

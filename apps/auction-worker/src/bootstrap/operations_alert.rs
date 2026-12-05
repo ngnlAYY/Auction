@@ -56,9 +56,16 @@ pub(super) async fn configure_operations_alert(
     };
     let claim_lease = std::time::Duration::from_secs(alert_config.claim_lease_seconds);
     let source_timeout = std::time::Duration::from_secs(alert_config.source_timeout_seconds);
+    // 为 webhook 领取与 `finish_webhook(Unknown)` 预留至少 5s 收口余量（若租约本身大于 5s）。
+    let dispatch_reserve = if claim_lease > std::time::Duration::from_secs(5) {
+        source_timeout.max(std::time::Duration::from_secs(5))
+    } else {
+        source_timeout
+    };
     let dispatch_timeout = claim_lease
-        .checked_sub(source_timeout)
-        .context("operations alert 的投递超时必须小于领取租约")?;
+        .checked_sub(dispatch_reserve)
+        .filter(|duration| !duration.is_zero())
+        .context("operations alert 的投递超时必须小于领取租约并预留收口余量")?;
     let policy = alert_config.policy();
     let runtime = auction_jobs::OperationsAlertRuntime::new(
         source,
@@ -127,5 +134,19 @@ mod tests {
         );
         assert!(unavailable.contains("客户端无法创建"), "{unavailable}");
         assert!(!unavailable.contains("地址无效"), "{unavailable}");
+    }
+
+    #[test]
+    fn dispatch_timeout_reserves_at_least_five_seconds_finish_headroom() {
+        let claim_lease = std::time::Duration::from_secs(60);
+        let source_timeout = std::time::Duration::from_secs(1);
+        let reserve = if claim_lease > std::time::Duration::from_secs(5) {
+            source_timeout.max(std::time::Duration::from_secs(5))
+        } else {
+            source_timeout
+        };
+        let dispatch_timeout = claim_lease.checked_sub(reserve).expect("headroom");
+        assert_eq!(dispatch_timeout, std::time::Duration::from_secs(55));
+        assert!(claim_lease - dispatch_timeout >= std::time::Duration::from_secs(5));
     }
 }

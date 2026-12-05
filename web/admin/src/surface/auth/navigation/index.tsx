@@ -90,7 +90,7 @@ type AdminNavName =
   | "AboutContent"
   | "Audit";
 
-/** 子页面归属的侧栏分区：lot 列表属于拍卖场次，投递详情属于投递队列，退件案件属于结算退件。 */
+/** 子页面归属的侧栏分区：lot 列表属于拍卖场次，寄售子页面归属寄售市场，投递详情属于投递队列，退件案件属于结算退件。 */
 function navTarget(route: RouteMatch): string | null {
   if (route.kind === "not-found") {
     return null;
@@ -99,6 +99,10 @@ function navTarget(route: RouteMatch): string | null {
     case "AuctionLots":
       return "Auctions";
     case "ConsignmentListing":
+    case "ConsignmentQuarantine":
+    case "ConsignmentOrders":
+    case "ConsignmentOrderDetail":
+    case "ConsignmentLoss":
       return "Consignment";
     case "DeliveryDetail":
       return "Deliveries";

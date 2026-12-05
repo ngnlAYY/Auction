@@ -7,7 +7,7 @@ use auction_application::delivery::{DeliverySendCredentialBinding, DeliveryTakeE
 use auction_application::delivery::{
     DeliverySendResult, DeliveryTransportError, DeliveryWorkClaim,
 };
-use auction_application::settlement::InternalEvidenceError;
+use auction_application::settlement::{InternalEvidenceError, SYSTEM_RETURN_SENDER};
 use serde_json::json;
 
 use crate::clients::mooglemail::gateway::MoogleMailCredentialSession;
@@ -144,7 +144,7 @@ impl MoogleMailDeliveryTransport {
             .map_err(safe_diagnostics::warn_map("mooglemail_take", "parse_preflight", || {
                 preflight_unproven(operation)
             }))?;
-        let preflight_proven = state.sender().eq_ignore_ascii_case(&claim.recipient)
+        let preflight_proven = sender_matches_claim(claim, state.sender())
             && match operation {
                 MoogleMailOperation::ReturnMessage => state.returnable && expected.is_none(),
                 MoogleMailOperation::Take => {
@@ -205,5 +205,68 @@ impl MoogleMailDeliveryTransport {
             ),
             result_metadata,
         })
+    }
+}
+
+/// 系统退件动作要求发件人精确相等，防止大小写变体绕过；普通入站仍按游戏角色大小写无关核对。
+fn sender_matches_claim(claim: &DeliveryWorkClaim, parsed_sender: &str) -> bool {
+    if claim.origin_kind == "settlement_return_action" || claim.recipient == SYSTEM_RETURN_SENDER {
+        parsed_sender == claim.recipient
+    } else {
+        parsed_sender.eq_ignore_ascii_case(&claim.recipient)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_application::core::RequestHash;
+    use auction_application::delivery::DeliveryWorkClaim;
+    use auction_application::settlement::SYSTEM_RETURN_SENDER;
+    use auction_time::Timestamp;
+    use serde_json::json;
+    use uuid::Uuid;
+
+    use super::sender_matches_claim;
+
+    fn claim(origin_kind: &str, recipient: &str) -> DeliveryWorkClaim {
+        let now = Timestamp::now();
+        DeliveryWorkClaim {
+            delivery_id: Uuid::from_u128(1),
+            command_id: Uuid::from_u128(2),
+            request_hash: RequestHash::new([7; 32]),
+            origin_kind: origin_kind.to_owned(),
+            origin_id: "origin:1".to_owned(),
+            recipient: recipient.to_owned(),
+            payload: json!({}),
+            lease_token: Uuid::from_u128(3),
+            lease_until: now,
+            fencing_version: 1,
+            attempt_count: 0,
+            worker_id: "fixture-worker".to_owned(),
+            claimed_at: now,
+            created_at: now,
+        }
+    }
+
+    #[test]
+    fn settlement_return_and_system_sender_require_exact_case_match() {
+        let return_claim = claim("settlement_return_action", SYSTEM_RETURN_SENDER);
+        assert!(sender_matches_claim(&return_claim, SYSTEM_RETURN_SENDER));
+        assert!(!sender_matches_claim(&return_claim, &SYSTEM_RETURN_SENDER.to_ascii_lowercase()));
+
+        let custom_return_claim = claim("settlement_return_action", "PlayerOne");
+        assert!(sender_matches_claim(&custom_return_claim, "PlayerOne"));
+        assert!(!sender_matches_claim(&custom_return_claim, "playerone"));
+
+        let intake_system_claim = claim("mail_intake", SYSTEM_RETURN_SENDER);
+        assert!(sender_matches_claim(&intake_system_claim, SYSTEM_RETURN_SENDER));
+        assert!(!sender_matches_claim(
+            &intake_system_claim,
+            &SYSTEM_RETURN_SENDER.to_ascii_lowercase()
+        ));
+
+        let normal_intake_claim = claim("mail_intake", "Alice");
+        assert!(sender_matches_claim(&normal_intake_claim, "Alice"));
+        assert!(sender_matches_claim(&normal_intake_claim, "alice"));
     }
 }

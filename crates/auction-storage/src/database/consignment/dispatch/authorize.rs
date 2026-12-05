@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
+use super::eligibility::obligation_dispatch_active;
 use super::first_dispatch::hex;
 use super::ledger::{
     Arbitration, LedgerCommand, Rejection, Step, TargetKind, arbitrate, insert_rejection,
@@ -80,6 +81,11 @@ pub(super) async fn authorize_in_tx(
     .await?;
     if owner != Some(command.key.contract_id) {
         return insert_rejection(connection, &ledger, Rejection::SourceMismatch).await;
+    }
+    if !obligation_dispatch_active(connection, command.key.contract_id, command.key.obligation_id)
+        .await?
+    {
+        return insert_rejection(connection, &ledger, Rejection::ActionNotAllowed).await;
     }
     if let Some(existing) = load_by_round_id(connection, round_id).await? {
         // 购买事务已建立的首轮：冻结身份与投递一致才确认，不另建、不改写。

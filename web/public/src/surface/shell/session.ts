@@ -102,15 +102,6 @@ export function createPublicShellSession(refreshGeneration: Cell<number>) {
     return true;
   };
   const checkSession = (reason: SessionRefreshReason): void => {
-    if (
-      (reason === "refresh" || reason === "cookie_changed") &&
-      readKind.peek() !== reason &&
-      resource.state() === "pending"
-    ) {
-      // 当前进行中的权威读取已经承担此次对账。写 Cookie 失败可能在结果交付前就发出
-      // 后续信号；若此时重启，会丢弃该确定性失败并被第二次可能成功的 GET 覆盖。
-      return;
-    }
     if (reason === "authentication_failed") {
       // 停止使用未经复核的会话提交新命令，冻结命令仍归最后确认的账号。
       clearSession();
@@ -121,6 +112,10 @@ export function createPublicShellSession(refreshGeneration: Cell<number>) {
     const revisions = publicSessionRevisions();
     if (consumeConfirmedLogout(revisions.confirmed)) {
       resource.clear();
+    }
+    if (reason === "refresh" && readKind.peek() !== "refresh" && resource.state() === "pending") {
+      // 当前进行中的权威读取已经承担此次对账；早退前已消费最新确认退出修订。
+      return;
     }
     restart(reason === "refresh" || reason === "cookie_changed" ? reason : "reconcile");
   };
@@ -179,8 +174,12 @@ export function createPublicShellSession(refreshGeneration: Cell<number>) {
       return;
     }
     const { kind, result, revisions, previousUser } = observation;
-    // 只丢弃旧修订的成功结果；本轮失败（含 Cookie 同步失败）仍要显示，不能替换成第二次可能成功的读取。
-    if (result.ok && revisions.primary !== publicSessionPrimaryRevision()) {
+    const expectedPrimary =
+      observation.expectedPrimary !== undefined ? observation.expectedPrimary : revisions.primary;
+    // 即使本轮读回失败，也要先消费最新确认退出与外部主修订变更，避免旧账号继续存活。
+    const latestRevisions = publicSessionRevisions();
+    consumeConfirmedLogout(latestRevisions.confirmed);
+    if (expectedPrimary !== publicSessionPrimaryRevision()) {
       restart("cookie_changed");
       return;
     }
@@ -197,7 +196,6 @@ export function createPublicShellSession(refreshGeneration: Cell<number>) {
     ) {
       rebaseLotWatches(cacheRebase.userId, cacheRebase.fromRevision, cacheRebase.toRevision);
     }
-    consumeConfirmedLogout(revisions.confirmed);
     // 这轮对账即使读取失败也消耗未知退出提示；下次例行复核仍能报告真正的非本地结束。
     localLogoutUnknown = false;
     consumed = {

@@ -300,15 +300,25 @@ fn system_return_body_facts_are_recorded_without_the_body() {
 #[test]
 fn system_returned_equipment_delivery_matches_case_variants() {
     let service = service();
-    let upper_id = OBLIGATION_ID.to_ascii_uppercase();
     for subject in [
         format!("[RTS] Auction equipment delivery [{OBLIGATION_ID}]"),
-        format!("[rts] AUCTION EQUIPMENT DELIVERY [{upper_id}]"),
+        format!("[rts] AUCTION EQUIPMENT DELIVERY [{OBLIGATION_ID}]"),
     ] {
         let decision = process(&service, returned_mail("MoogleMail", &subject)).expect("退件证据");
         assert_settlement_return(&decision);
     }
     assert!(service.deliveries.operations().is_empty());
+
+    // 基名与 `[RTS]` 前缀允许大小写变体，但 UUID 必须保持规范小写。
+    let upper_id = OBLIGATION_ID.to_ascii_uppercase();
+    let upper_subject = format!("[rts] AUCTION EQUIPMENT DELIVERY [{upper_id}]");
+    let decision = process(&service, returned_mail("MoogleMail", &upper_subject))
+        .expect("大写 UUID 退件按未知邮件收口");
+    assert_eq!(
+        (decision.mail_kind.as_str(), decision.status.as_str(), decision.decision_code.as_str()),
+        ("unknown", "rejected", "unknown_assets_rejected")
+    );
+    assert_eq!(service.deliveries.operations(), [MailDeliveryOperation::Return]);
 }
 
 #[test]

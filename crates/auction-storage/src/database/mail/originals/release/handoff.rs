@@ -9,8 +9,10 @@ use crate::database::TrackedTransaction;
 use crate::database::consignment::commands::errors::WriteError;
 #[cfg(feature = "test-db")]
 use crate::database::consignment::deposit::repository::DepositRepository;
-use crate::database::recovery::scheduler::RecoveryHandoff;
-use crate::database::settlement::fulfillment::consume_return_for_mail_in_tx;
+use crate::database::recovery::scheduler::{RecoveryHandoff, RecoveryHandoffError};
+use crate::database::settlement::fulfillment::{
+    ReturnCaseIntakeError, consume_return_for_mail_in_tx,
+};
 
 /// 交还原拍卖退件案件：复用旧消费者的事务内写入链，返回可空义务与原证据引用。
 pub(crate) async fn handoff_return_case_in_tx(
@@ -18,16 +20,18 @@ pub(crate) async fn handoff_return_case_in_tx(
     return_mail_id: Uuid,
     observation_id: Uuid,
     now: Timestamp,
-) -> Result<ReturnCaseHandoff, ConsignmentError> {
-    if !observation_matches_inbound(transaction, observation_id, return_mail_id)
-        .await
-        .map_err(WriteError::into_application)?
-    {
-        return Err(ConsignmentError::Unavailable);
+) -> Result<ReturnCaseHandoff, WriteError> {
+    if !observation_matches_inbound(transaction, observation_id, return_mail_id).await? {
+        return Err(WriteError::Application(ConsignmentError::Unavailable));
     }
     let consumption = consume_return_for_mail_in_tx(transaction, return_mail_id, now)
         .await
-        .map_err(ConsignmentError::from)?;
+        .map_err(|error| match error {
+            ReturnCaseIntakeError::Sqlx(error) => WriteError::from(error),
+            ReturnCaseIntakeError::Rejected(error) => {
+                WriteError::Application(ConsignmentError::from(error))
+            }
+        })?;
     Ok(ReturnCaseHandoff {
         obligation_id: consumption.obligation_id,
         return_evidence_id: return_mail_id,
@@ -42,7 +46,7 @@ pub(crate) async fn handoff_recovery_return_in_tx(
     obligation_id: Uuid,
     observation_id: Uuid,
     now: Timestamp,
-) -> Result<RecoveryHandoff, ConsignmentError> {
+) -> Result<RecoveryHandoff, WriteError> {
     crate::database::recovery::scheduler::handoff_recovery_return_in_tx(
         transaction,
         return_mail_id,
@@ -52,7 +56,12 @@ pub(crate) async fn handoff_recovery_return_in_tx(
         now,
     )
     .await
-    .map_err(ConsignmentError::from)
+    .map_err(|error| match error {
+        RecoveryHandoffError::Sqlx(error) => WriteError::from(error),
+        RecoveryHandoffError::Rejected(error) => {
+            WriteError::Application(ConsignmentError::from(error))
+        }
+    })
 }
 
 /// 隔离解除引用的观察必须与退件入站邮件同世界、同 MID；若旧链路已建立 K 映射，认证 Bot 也必须

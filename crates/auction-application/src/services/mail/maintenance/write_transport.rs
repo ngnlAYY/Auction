@@ -153,13 +153,30 @@ impl fmt::Debug for ConsignmentDispositionProof {
 }
 
 /// 已签收、可交给证明写端的包装；只能由 `ConsignmentDispositionProof::into_signed` 构造。
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// `Debug` 只展示非秘密 `signature_key_id`，隐去 HMAC 标签。
+#[derive(Clone, PartialEq, Eq)]
 pub struct SignedConsignmentProof {
     action: DispositionAction,
     observation_id: Uuid,
     validator_version: String,
     proof_digest: [u8; 32],
     signature: Option<DispositionProofSignature>,
+}
+
+impl fmt::Debug for SignedConsignmentProof {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("SignedConsignmentProof")
+            .field("action", &self.action)
+            .field("observation_id", &self.observation_id)
+            .field("validator_version", &self.validator_version)
+            .field("proof_digest", &self.proof_digest)
+            .field(
+                "signature_key_id",
+                &self.signature.as_ref().map(DispositionProofSignature::key_id),
+            )
+            .finish()
+    }
 }
 
 impl SignedConsignmentProof {
@@ -212,5 +229,29 @@ mod tests {
         let signed = disposition_proof_observation_id([9; 32], true);
         assert_ne!(unsigned, signed);
         assert_eq!(signed, disposition_proof_observation_id([9; 32], true));
+    }
+
+    #[test]
+    fn signed_consignment_proof_debug_redacts_hmac_mac() {
+        use uuid::Uuid;
+
+        use super::ConsignmentDispositionProof;
+        use crate::ports::consignment::{DispositionAction, DispositionProofSignature};
+
+        let mac = [137_u8; 32];
+        let proof = ConsignmentDispositionProof::from_adapter(
+            DispositionAction::Take,
+            Uuid::from_u128(1),
+            "validator-v1".to_owned(),
+            [7; 32],
+            Some(DispositionProofSignature::new("proof-key-1".to_owned(), mac)),
+            true,
+        )
+        .expect("有效证明")
+        .into_signed()
+        .expect("已签收证明");
+        let text = format!("{proof:?}");
+        assert!(text.contains("proof-key-1"));
+        assert!(!text.contains("137, 137, 137"));
     }
 }

@@ -24,6 +24,7 @@ use super::children::{
 use crate::database::consignment::commands::DepositReceipt;
 use crate::database::consignment::commands::DepositRejection;
 use crate::database::consignment::commands::DepositWriter;
+use crate::database::consignment::commands::close_resources;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::StoredReceipt;
 use crate::database::consignment::eligibility::claims::cancel_active_reservations;
@@ -218,6 +219,9 @@ pub(super) async fn withdrawal_stage(
             ) {
                 return reject(writer, DepositBusinessRejection::ActionNotAllowed, now).await;
             }
+            if now >= current.snapshot.expires_at {
+                return reject(writer, DepositBusinessRejection::ListingNotActive, now).await;
+            }
             let projection = transition(
                 current.snapshot,
                 ListingState::Closed,
@@ -265,7 +269,8 @@ pub(super) async fn withdrawal_children(
                 .await
         }
         WithdrawalChildren::Close { listing_id, command_id, now } => {
-            cancel_active_reservations(connection, listing_id, command_id, now).await
+            cancel_active_reservations(connection, listing_id, command_id, now).await?;
+            close_resources(connection, listing_id, now).await
         }
         WithdrawalChildren::Direct => Ok(()),
     }
@@ -300,6 +305,9 @@ pub(super) async fn hold_stage(
     }
     match current.snapshot.state {
         ListingState::Resolving | ListingState::Displayed | ListingState::AwaitingDeposit => {
+            if now >= current.snapshot.expires_at {
+                return reject(writer, DepositBusinessRejection::ListingNotActive, now).await;
+            }
             let projection = transition(
                 current.snapshot,
                 ListingState::Closed,
@@ -396,7 +404,8 @@ pub(super) async fn hold_children(
             insert_hold_controls(connection, &positions, hold_id, command_id, &actor_ref, now).await
         }
         HoldChildren::Close { listing_id, command_id, now } => {
-            cancel_active_reservations(connection, listing_id, command_id, now).await
+            cancel_active_reservations(connection, listing_id, command_id, now).await?;
+            close_resources(connection, listing_id, now).await
         }
     }
 }

@@ -211,7 +211,11 @@ impl PgRightsStore {
             }
             Err(error) => {
                 if let Err(rollback) = tx.rollback().await {
-                    tracing::warn!(error = %rollback, "无法确认受限权利事务已回滚，连接将关闭");
+                    crate::database::log_discarded_sql_error(
+                        &rollback,
+                        "consignment_rights_rollback",
+                        "无法确认受限权利事务已回滚，连接将关闭",
+                    );
                 }
                 Err(error)
             }

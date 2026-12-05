@@ -72,9 +72,34 @@ macro_rules! listing_sql {
     (stored_active) => {
         "l.state IN ('resolving', 'displayed', 'awaiting_deposit', 'available')"
     };
-    // 已核验发布的持久状态。
+    // 已核验发布的持久状态，仅用于目录与公开详情可见性（与写侧实物占用解耦）。
     (stored_published) => {
         "l.state IN ('displayed', 'awaiting_deposit')"
+    };
+    // 写侧同件实物占用谓词（[ST-P1-7]）：覆盖已发布、在途代管挂单、四个在库代管仓位状态，
+    // 以及尚未释放的 consignment_equipment_claims 强占用，防止匿名直挂冒用 Bot 名劫持在管装备。
+    (write_occupied) => {
+        "(l.state IN ('displayed', 'awaiting_deposit', 'available', 'sale_pending', 'withdrawal_pending')
+          OR EXISTS (
+              SELECT 1 FROM public.consignment_custody_positions p
+              WHERE p.listing_id = l.id
+                AND p.state IN ('in_custody', 'committed', 'in_transit', 'reconcile')
+          )
+          OR EXISTS (
+              SELECT 1 FROM public.consignment_equipment_claims ec
+              LEFT JOIN public.consignment_deposit_reservations r ON r.id = ec.reservation_id
+              LEFT JOIN public.consignment_custody_positions p ON p.id = ec.position_id
+              WHERE ec.world_id = l.world_id
+                AND ec.canonical_eid = l.external_equipment_id
+                AND (
+                    (ec.reservation_id IS NOT NULL AND r.listing_id = l.id)
+                    OR (ec.position_id IS NOT NULL AND p.listing_id = l.id)
+                )
+          ))"
+    };
+    // 写侧占用过滤：仅纳入仍在解析中的挂单或满足 write_occupied 的同件占位记录。
+    (write_occupant_filter) => {
+        concat!("(l.state = 'resolving' OR ", listing_sql!(write_occupied), ")")
     };
     // 为带别名 l 的挂单补齐卖家 s 与准入单例 c。账户挂单的 s 由外键保证存在；匿名挂单的 s
     // 是自填名 lower 等值的本站账户（lower 唯一索引保证至多一个），可以为空。

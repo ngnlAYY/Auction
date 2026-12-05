@@ -1,6 +1,7 @@
 //! 详情页解析的字段、附件与终态证明辅助。
 
 use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
+use auction_application::mail::zeroize_bytes;
 use auction_domain::consignment::RemovedMarker;
 use scraper::{ElementRef, Html, Selector};
 use sha2::{Digest, Sha256};
@@ -372,7 +373,7 @@ pub(crate) fn canonical_mail_body_digest(body: &str) -> [u8; 32] {
     let mut output = [0_u8; 32];
     output.copy_from_slice(&digest);
     let mut bytes = std::mem::take(&mut canonical).into_bytes();
-    bytes.fill(0);
+    zeroize_bytes(&mut bytes);
     output
 }
 

@@ -1,5 +1,7 @@
 //! 派发尝试：唯一键、确定性 ID 与冻结身份。
 
+use std::fmt;
+
 use auction_time::Timestamp;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -38,7 +40,8 @@ pub fn collection_attempt_id(key: &AttemptKey) -> Uuid {
 }
 
 /// 首次 POST 前冻结的派发身份；起写后任何字段都不得再变。
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// `Debug` 隐去权利人身份与认证 Bot UID，避免经 `DispatchWorkClaim` / `DispatchSendRequest` 落日志。
+#[derive(Clone, PartialEq, Eq)]
 pub struct FrozenDispatchIdentity {
     /// 原权利人身份。
     pub rights_holder_identity: String,
@@ -110,5 +113,53 @@ impl FrozenDispatchIdentity {
             part(&mut hash, id);
         }
         hash.finalize().into()
+    }
+}
+
+impl fmt::Debug for FrozenDispatchIdentity {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("FrozenDispatchIdentity")
+            .field("rights_holder_identity", &"[REDACTED]")
+            .field("bot_uid", &"[REDACTED]")
+            .field("world", &self.world)
+            .field("subject", &self.subject)
+            .field("template", &self.template)
+            .field("body_digest", &self.body_digest)
+            .field("round_ref", &self.round_ref)
+            .field("d0", &self.d0)
+            .field("credits", &self.credits)
+            .field("cod", &self.cod)
+            .field("equipment_ids", &self.equipment_ids)
+            .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_time::Timestamp;
+
+    use super::FrozenDispatchIdentity;
+    use crate::SettlementWorld;
+
+    #[test]
+    fn debug_redacts_rights_holder_and_bot_uid() {
+        let identity = FrozenDispatchIdentity {
+            rights_holder_identity: "SecretHolderName".to_owned(),
+            bot_uid: "987654321".to_owned(),
+            world: SettlementWorld::Main,
+            subject: "[consign] ref".to_owned(),
+            template: "consignment_dispatch".to_owned(),
+            body_digest: [3; 32],
+            round_ref: "round-1".to_owned(),
+            d0: Timestamp::from_ymd_hms(2026, 11, 1, 0, 0, 0).expect("固定时间戳"),
+            credits: 0,
+            cod: 100,
+            equipment_ids: vec!["42".to_owned()],
+        };
+        let text = format!("{identity:?}");
+        assert!(!text.contains("SecretHolderName"));
+        assert!(!text.contains("987654321"));
+        assert!(text.contains("[REDACTED]"));
     }
 }

@@ -11,26 +11,31 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use auction_application::admin::{AdminCredentialRuntimeOwnership, AdminCredentialRuntimeWriter};
 use auction_application::consignment::{
     AttemptReceipt, AuthorizeDispatch, ConsignmentFuture, DispatchService, DispatchStore,
     EvidenceReceipt, MarkWriteStarted, PostPermit, RecordEvidence, RoundReceipt, StartAttempt,
     StartReceipt, WriteStart, WriteStartOutcome,
 };
 use auction_application::core::{ApplicationError, ApplicationFuture};
+use auction_application::delivery::DeliverySendCredentialBinding;
 use auction_application::mail::{MailLoginKey, MailLoginKeyReader};
+use auction_application::settlement::MailRuntimeBinding;
 use auction_domain::consignment::dispatch::AttemptKey;
 use auction_test_support::mooglemail::{Fault, MailDouble};
 use auction_time::Timestamp;
 use uuid::Uuid;
 
 use super::{
-    CONSIGNMENT_DISPATCH_SENT_VALIDATOR_VERSION, ConsignmentDispatchMail,
-    ConsignmentDispatchOutcome, ConsignmentDispatchRecheck, ConsignmentDispatchRecheckTarget,
+    CONSIGNMENT_DISPATCH_SENT_VALIDATOR_VERSION, ConsignmentCollection,
+    ConsignmentCollectionTarget, ConsignmentDispatchMail, ConsignmentDispatchOutcome,
+    ConsignmentDispatchRecheck, ConsignmentDispatchRecheckTarget,
 };
 use crate::clients::mooglemail::parser::canonical_mail_body_digest;
 use crate::clients::mooglemail::{
-    MoogleMailClient, MoogleMailClientConfig, MoogleMailCredentialSet, MoogleMailDeliveryTransport,
-    MoogleMailMessageFields, MoogleMailSendRequest, MoogleMailWorld,
+    MoogleMailClient, MoogleMailClientConfig, MoogleMailCookie, MoogleMailCredentialSet,
+    MoogleMailDeliveryTransport, MoogleMailMessageFields, MoogleMailRuntimeCredential,
+    MoogleMailSendRequest, MoogleMailWorld,
 };
 
 const COOKIE: &str = "ipb_member_id=fixture; ipb_pass_hash=fixture";
@@ -304,6 +309,7 @@ fn recheck_target(body_digest: [u8; 32]) -> ConsignmentDispatchRecheckTarget {
         credits: mail.credits,
         cod: mail.cod,
         equipment_ids: mail.equipment_ids,
+        credential: None,
     }
 }
 
@@ -414,4 +420,191 @@ fn credits_alone_changes_the_request_and_evidence_digests() {
     assert_ne!(left, right, "请求摘要必须含 Credits");
     let evidence = |digest| super::evidence_digest(MoogleMailWorld::Main, "3125364", digest);
     assert_ne!(evidence(&left), evidence(&right), "证据摘要必须含 Credits");
+}
+
+#[tokio::test]
+async fn dispatch_budgets_stay_below_60s_lease_and_deadline_bounds_prepare_and_send() {
+    use tokio::time::Instant;
+
+    assert!(super::PREPARE_BUDGET < Duration::from_secs(60));
+    assert!(super::LEASE_BUDGET - super::COMMIT_HEADROOM < Duration::from_secs(60));
+
+    let server = MailDouble::start().await.expect("loopback server");
+    let mail_transport = transport(&server, Duration::from_secs(5));
+
+    // 反例 1：准备前已达租约截止，直接返回 None，零写入。
+    assert!(
+        mail_transport
+            .prepare_consignment_dispatch_until(
+                captured_mail(),
+                Instant::now() - Duration::from_millis(1)
+            )
+            .await
+            .is_none()
+    );
+    assert_eq!(server.write_requests(), 0);
+
+    // 反例 2：准备完成但发送前截止已到期，持许可也不写入并按 Unknown 收口。
+    let expire_before_send = Instant::now() + Duration::from_millis(800);
+    let prepared = mail_transport
+        .prepare_consignment_dispatch_until(captured_mail(), expire_before_send)
+        .await
+        .expect("准备成功");
+    tokio::time::sleep_until(expire_before_send + Duration::from_millis(20)).await;
+    let outcome =
+        mail_transport.execute_consignment_dispatch(prepared, permit(DELIVERY, 1).await).await;
+    assert_eq!(outcome, ConsignmentDispatchOutcome::Unknown);
+    assert_eq!(server.write_requests(), 0, "截止已过不再发起 POST");
+
+    // 反例 3：发送超时按 Unknown 收口且只写一次。
+    let slow_server = MailDouble::start().await.expect("slow loopback server");
+    let slow_transport = transport(&slow_server, Duration::from_secs(5));
+    let prepared = slow_transport
+        .prepare_consignment_dispatch_until(
+            captured_mail(),
+            Instant::now() + Duration::from_secs(1),
+        )
+        .await
+        .expect("准备成功");
+    slow_server.set_fault(Some(Fault::SlowWriteSucceeded(Duration::from_secs(3))));
+    let timed_out =
+        slow_transport.execute_consignment_dispatch(prepared, permit(DELIVERY, 1).await).await;
+    assert_eq!(timed_out, ConsignmentDispatchOutcome::Unknown);
+    assert_eq!(slow_server.write_requests(), 1);
+}
+
+struct NoInvalidation;
+
+impl AdminCredentialRuntimeWriter for NoInvalidation {
+    fn mark_invalid(&self, _credential_id: Uuid, _now: Timestamp) -> ApplicationFuture<'_, ()> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+struct StaticOwnership(i64);
+
+impl AdminCredentialRuntimeOwnership for StaticOwnership {
+    fn check(&self) -> ApplicationFuture<'_, ()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn is_valid(&self) -> bool {
+        true
+    }
+
+    fn mail_runtime_binding(&self) -> Option<MailRuntimeBinding> {
+        Some(MailRuntimeBinding { generation: self.0 })
+    }
+
+    fn revoke_internal_use(&self) {}
+}
+
+fn persistent_transport(
+    server: &MailDouble,
+    credential_id: Uuid,
+    state_version: i64,
+    runtime_generation: i64,
+) -> MoogleMailDeliveryTransport {
+    let client = MoogleMailClient::with_config(MoogleMailClientConfig {
+        endpoint: server.endpoint(),
+        maximum_response_bytes: 8 * 1024 * 1024,
+        minimum_request_interval: Duration::from_millis(1),
+        request_timeout: Duration::from_secs(5),
+    })
+    .expect("loopback client");
+    server.set_captured_pages_complete(true);
+    let credentials = MoogleMailCredentialSet::from_runtime_credentials(
+        vec![MoogleMailRuntimeCredential {
+            credential_id,
+            state_version,
+            world: None,
+            player_name: None,
+            cookie: MoogleMailCookie::new(COOKIE).expect("fixture cookie"),
+        }],
+        Arc::new(NoInvalidation),
+        Some(Arc::new(StaticOwnership(runtime_generation))),
+    )
+    .expect("runtime credential set");
+    MoogleMailDeliveryTransport::new(client, credentials, Arc::new(NoLoginKeys))
+}
+
+#[tokio::test]
+async fn recheck_and_collection_reject_mismatched_credential_before_reading_sent() {
+    let server = MailDouble::start().await.expect("loopback server");
+    let credential_id = Uuid::from_u128(0xc001);
+    let transport = persistent_transport(&server, credential_id, 3, 7);
+    let mail = captured_mail();
+    let expected = DeliverySendCredentialBinding {
+        credential_id,
+        credential_version: 3,
+        runtime_generation: 7,
+    };
+
+    let mismatch_cases = [
+        None,
+        Some(DeliverySendCredentialBinding {
+            credential_id: Uuid::from_u128(0xc002),
+            ..expected.clone()
+        }),
+        Some(DeliverySendCredentialBinding { credential_version: 4, ..expected.clone() }),
+        Some(DeliverySendCredentialBinding { runtime_generation: 8, ..expected.clone() }),
+    ];
+
+    for credential in mismatch_cases {
+        let recheck_target = ConsignmentDispatchRecheckTarget {
+            credential: credential.clone(),
+            ..recheck_target(canonical_mail_body_digest(&mail.body))
+        };
+        assert_eq!(
+            transport.recheck_consignment_dispatch(&recheck_target).await,
+            ConsignmentDispatchRecheck::CredentialMismatch,
+            "凭据不符必须显式归类为 CredentialMismatch 而非 NotFound"
+        );
+        let collection_target = ConsignmentCollectionTarget {
+            world: mail.world,
+            sent_mid: "3125305".to_owned(),
+            sending_at: Timestamp::parse_from_rfc3339("2000-01-01T00:00:00Z").expect("时刻"),
+            recipient: mail.recipient.clone(),
+            subject: mail.subject.clone(),
+            body_digest: canonical_mail_body_digest(&mail.body),
+            credits: mail.credits,
+            cod: mail.cod,
+            equipment_ids: mail.equipment_ids.clone(),
+            credential,
+        };
+        assert_eq!(
+            transport.observe_consignment_collection(&collection_target).await,
+            ConsignmentCollection::CredentialMismatch,
+            "凭据不符必须在读取 Sent 详情前归类为 CredentialMismatch"
+        );
+    }
+    assert_eq!(server.read_requests(), 0, "凭据不符不得向 Sent 箱发任何读取请求");
+
+    let matched_recheck = ConsignmentDispatchRecheckTarget {
+        credential: Some(expected.clone()),
+        ..recheck_target(canonical_mail_body_digest(&mail.body))
+    };
+    assert!(matches!(
+        transport.recheck_consignment_dispatch(&matched_recheck).await,
+        ConsignmentDispatchRecheck::Found(_)
+    ));
+
+    let cash = cash_mail(49_000);
+    let matched_collection = ConsignmentCollectionTarget {
+        world: cash.world,
+        sent_mid: "3125364".to_owned(),
+        sending_at: Timestamp::parse_from_rfc3339("2000-01-01T00:00:00Z").expect("时刻"),
+        recipient: cash.recipient.clone(),
+        subject: cash.subject.clone(),
+        body_digest: canonical_mail_body_digest(&cash.body),
+        credits: 49_000,
+        cod: 0,
+        equipment_ids: Vec::new(),
+        credential: Some(expected),
+    };
+    assert_eq!(
+        transport.observe_consignment_collection(&matched_collection).await,
+        ConsignmentCollection::Pending,
+        "凭据相符时可正常读取未领取的 Sent 详情"
+    );
 }

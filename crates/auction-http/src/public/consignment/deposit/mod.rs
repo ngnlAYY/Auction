@@ -28,7 +28,8 @@ use axum::middleware;
 use serde::de::DeserializeOwned;
 
 use crate::middleware::method_strict;
-use crate::middleware::{boundary, response_cache};
+use crate::middleware::security::AnonymousReadGate;
+use crate::middleware::{boundary, read_gate, response_cache};
 use crate::public::consignment::ConsignmentState;
 use crate::public::consignment::input;
 use crate::public::consignment::response::{self, RouteError, RouteResult};
@@ -55,12 +56,16 @@ pub(crate) trait DepositState: ConsignmentState {
     fn deposit(&self) -> &DepositCapabilities;
 }
 
-/// 公开 v2 状态走目录短缓存与强 ETag，其余私有读取与命令保持无缓存边界。
-pub(crate) fn mount<S: DepositState>(router: Router<S>) -> Router<S> {
+/// 公开 v2 状态走目录短缓存、强 ETag 与匿名读闸门，其余私有读取与命令保持无缓存边界。
+pub(crate) fn mount<S: DepositState>(
+    router: Router<S>,
+    anonymous_read_gate: AnonymousReadGate,
+) -> Router<S> {
     let public_status = Router::new()
         .route("/api/v2/consignment/status", method_strict::get(status::<S>))
         .route_layer(middleware::from_fn(boundary::normalize_api_rejection))
-        .route_layer(middleware::from_fn(response_cache::public_catalog));
+        .route_layer(middleware::from_fn(response_cache::public_catalog))
+        .route_layer(middleware::from_fn_with_state(anonymous_read_gate, read_gate::enforce));
     let private_routes = Router::new()
         .route("/api/v2/me/consignment/listings", method_strict::get(listings::list_owned::<S>))
         .route(
@@ -199,7 +204,7 @@ async fn withdraw<S: DepositState>(
         receipt @ WithdrawReceiptV2::WithdrawalAccepted { .. } => {
             response::accepted("撤回已受理", receipt)
         }
-        receipt @ WithdrawReceiptV2::Closed { .. } => response::loaded(receipt),
+        receipt @ WithdrawReceiptV2::Closed { .. } => response::applied("挂单已取消", receipt),
     }
 }
 

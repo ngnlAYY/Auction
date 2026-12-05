@@ -33,11 +33,9 @@ pub(super) async fn acquire_return(
         .await
         .map_err(WriteError::into_application)?;
     drop(pre);
-    // 没有这一轮的持久事实：来源不明，零工作、继续隔离。
-    let Some(plan) = plan else {
-        return Err(ConsignmentError::Deposit(DepositBusinessRejection::EvidenceUnproven));
-    };
-    let (sellers, equipment) = (plan.sellers(), plan.equipment());
+    // 预读为空仍带空业务锁集与 K 锁进入事务，先经 `arbitrate()` 仲裁命令账本（[ST-P1-21]）。
+    let (sellers, equipment) =
+        plan.map_or_else(|| (Vec::new(), Vec::new()), |plan| (plan.sellers(), plan.equipment()));
     let keys = LockKeys {
         command_id: command.command_id.as_uuid(),
         sellers: &sellers,
@@ -46,9 +44,19 @@ pub(super) async fn acquire_return(
     let key = facts.k.clone();
     let mail_keys = [key.clone()];
     let transaction = with_deposit_transaction(store, keys, &mail_keys, &command, |command, tx| {
-        let (sellers, equipment, key) = (sellers.clone(), equipment.clone(), key.clone());
+        let key = key.clone();
         Box::pin(async move {
-            tx.ensure_lock_set(&sellers, &equipment, std::slice::from_ref(&key))?;
+            let current = pre_read_by_round(
+                tx.connection(),
+                command.facts.obligation_id,
+                command.facts.original_round,
+            )
+            .await?;
+            let (current_sellers, current_equipment) = current.map_or_else(
+                || (Vec::new(), Vec::new()),
+                |plan| (plan.sellers(), plan.equipment()),
+            );
+            tx.ensure_lock_set(&current_sellers, &current_equipment, std::slice::from_ref(&key))?;
             let ledger = LedgerCommand {
                 command_id: command.command_id.as_uuid(),
                 operation: ReturnOperation::AcquireReturn,

@@ -1,11 +1,13 @@
 //! scope/account必须在业务锁之前取得，账户不存在也锁scope防启用竞态。
 
 use auction_application::settlement::FundingError;
+use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
 use super::diagnostics::{TARGET, reject};
 use crate::database::TrackedTransaction as Transaction;
+use crate::database::operations::audit_health::AuditWriteResult as _;
 use crate::database::settlement::funding::{evidence_error, invalid, storage};
 
 /// 仅本owner可构造的早锁令牌；不得跨事务缓存或在提交后复用。
@@ -215,18 +217,67 @@ pub async fn check_funding_cash(
     .map_err(storage)
     .map_err(|error| reject("funding_cash_query_failed", "cash_gate", error))?;
     if observed_credits < local {
-        sqlx::query(
+        let version: i64 = sqlx::query_scalar(
             r#"UPDATE public.settlement_funding_accounts
                SET status='frozen',
                    state_version=state_version+1,
                    updated_at=clock_timestamp()
-               WHERE uid=$1"#,
+               WHERE uid=$1
+               RETURNING state_version"#,
         )
         .bind(account.uid())
-        .execute(&mut **tx)
+        .fetch_one(&mut **tx)
         .await
         .map_err(storage)
         .map_err(|error| reject("funding_cash_freeze_failed", "cash_gate", error))?;
+        let event_id = Uuid::new_v4();
+        let details = serde_json::json!({
+            "event_id": event_id,
+            "uid": account.uid(),
+            "account_status": "frozen",
+            "account_version": version,
+            "observed_credits": observed_credits,
+            "allocated_local": local,
+            "reason": "cash_shortfall",
+        });
+        let digest = Sha256::digest(serde_json::to_vec(&details).map_err(invalid)?);
+        let result_json = serde_json::json!({
+            "uid": account.uid(),
+            "account_status": "frozen",
+            "account_version": version,
+            "observed_credits": observed_credits,
+            "allocated_local": local,
+        });
+        sqlx::query(
+            r#"INSERT INTO public.settlement_funding_commands
+                   (command_id, uid, action, target_id, request_digest, result, "authorization")
+               VALUES ($1, $2, 'cash_shortfall_freeze', $1, $3, $4, $5)"#,
+        )
+        .bind(event_id)
+        .bind(account.uid())
+        .bind(digest.as_slice())
+        .bind(result_json)
+        .bind(&details)
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)
+        .map_err(|error| reject("funding_cash_freeze_event_failed", "cash_gate", error))?;
+        sqlx::query(
+            r#"INSERT INTO public.audit_records
+                   (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id,
+                    result, source, metadata)
+               VALUES ($1, clock_timestamp(), 'system', 'auction-funding',
+                       'auction.funding.cash_shortfall_frozen', 'funding_account', $2,
+                       'success', 'worker', $3)"#,
+        )
+        .bind(event_id)
+        .bind(account.uid())
+        .bind(&details)
+        .execute(&mut **tx)
+        .await
+        .record_audit_failure()
+        .map_err(storage)
+        .map_err(|error| reject("funding_cash_freeze_audit_failed", "cash_gate", error))?;
         tracing::warn!(
             target: TARGET,
             safe_kind = "funding_cash_shortfall",

@@ -544,3 +544,39 @@ fn secrets_never_appear_in_debug_output() {
     );
     assert!(input.code.contains(code_text.as_str()), "对照：显式字段才含明文");
 }
+
+/// `[C-15]`：数据密钥轮换后经过 `RightsService::verify` 同命令重放，仍返回 403 `ChallengeInvalid`
+/// 而非 `409 CommandIdConflict`；换码重放则仍报 `CommandIdConflict`。
+#[test]
+fn verify_replay_after_key_rotation_fails_closed_as_invalid_not_conflict() {
+    let h = harness();
+    let (_, locator) =
+        h.store.seed_right("Alice", SettlementWorld::Main, RightKind::ClaimEquipment, facts());
+    let issued = h.challenge(1, locator.as_str()).expect("发码");
+    let code = h.store.open_notice_code(&h.store.notices()[0]).expect("解封");
+    let first = h.verify(2, issued.challenge_id, &code).expect("首次核验");
+    let first_text = format_session_token(&first.session_token);
+
+    let rotated_crypto: Arc<dyn RightChallengeCrypto> =
+        Arc::new(FakeChallengeCrypto::rotated([0x7c; 32], vec![[0x6b; 32]]));
+    let rotated_service = RightsService::new(h.store, Some(rotated_crypto));
+    let same_replay = block_on(rotated_service.verify(VerifyRightInput {
+        command_id: cmd(2),
+        browser: browser(1),
+        challenge_id: issued.challenge_id,
+        code: format_challenge_code(&code).as_str().to_owned(),
+    }));
+    assert_eq!(same_replay.map(|_| ()), Err(RightsStoreError::ChallengeInvalid));
+    assert!(
+        block_on(rotated_service.current(first_text.as_str(), browser(1))).expect("读").is_some(),
+        "失败的轮换重放不得销毁既有会话"
+    );
+
+    let changed_replay = block_on(rotated_service.verify(VerifyRightInput {
+        command_id: cmd(2),
+        browser: browser(1),
+        challenge_id: issued.challenge_id,
+        code: format_challenge_code(&ChallengeCode::from_entropy([0xfe; 16])).as_str().to_owned(),
+    }));
+    assert_eq!(changed_replay.map(|_| ()), Err(RightsStoreError::CommandIdConflict));
+}

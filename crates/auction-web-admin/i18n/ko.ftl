@@ -2368,6 +2368,7 @@ consignment-loss-proof-last-known = 마지막 확인 위치
 consignment-loss-proof-submit = 멸실 증거 등록
 consignment-loss-proof-invalid = 증거 입력이 올바르지 않습니다. 비어 있거나 앞뒤에 공백이 있으면 안 되며, 장비 링크나 key를 포함할 수 없습니다.
 consignment-loss-proof-recorded = 멸실 증거를 확보했습니다:
+consignment-loss-proof-reset = 멸실 증거 재등록
 consignment-loss-confirm-reason = 확정 설명(비공개)
 consignment-loss-confirm-submit = 멸실 확정
 consignment-evidence-kind-closure = Sale 종결 사실

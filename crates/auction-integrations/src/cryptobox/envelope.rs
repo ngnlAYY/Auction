@@ -3,6 +3,7 @@
 //! AAD 拼接、密钥环解析与错误映射留在各适配器。已存信封依赖这里的字节格式（指纹域、nonce
 //! 长度、追加标签），改变计算结果只能另立新的信封版本。
 
+use auction_application::mail::zeroize_bytes;
 use ring::aead;
 use ring::hmac;
 use ring::rand::{SecureRandom, SystemRandom};
@@ -99,7 +100,7 @@ impl OpenedSecret {
 
 impl Drop for OpenedSecret {
     fn drop(&mut self) {
-        self.0.fill(0);
+        zeroize_bytes(&mut self.0);
     }
 }
 
@@ -147,7 +148,7 @@ fn seal_with_nonce(
         }))
     {
         // 加密失败时缓冲仍是明文，返回前清零。
-        ciphertext.fill(0);
+        zeroize_bytes(&mut ciphertext);
         return Err(error);
     }
     Ok(SealedSecret { ciphertext, nonce, fingerprint: fingerprint(data_key, purpose, plaintext) })
@@ -179,7 +180,7 @@ pub(crate) fn open_secret(
         }))?
         .len();
     // 截短前清理认证标签所在的尾部，移交的缓冲只含明文。
-    plaintext.0[length..].fill(0);
+    zeroize_bytes(&mut plaintext.0[length..]);
     plaintext.0.truncate(length);
     let actual_fingerprint = fingerprint(data_key, purpose, plaintext.as_bytes());
     if !bool::from(actual_fingerprint.as_bytes().ct_eq(expected_fingerprint.as_bytes())) {

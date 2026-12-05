@@ -3,7 +3,7 @@
 //! 本服务不读取远端、不持有正文或装备 key；首次决定和游标推进都在
 //! [`PollEnvelopeStore`] 的同一顶层事务中完成。旧路由必须已在调用方先行。
 
-use std::fmt::Display;
+use std::fmt::{self, Display};
 use std::sync::Arc;
 
 use auction_domain::consignment::OriginalMailKey;
@@ -32,7 +32,8 @@ fn invalid_candidate<E: Display>(error: E) -> ConsignmentError {
 }
 
 /// 已认证的寄售候选；字段与网关/Worker 两态消息的安全投影一致。
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// `Debug` 隐去发件人、原始主题、认证账号绑定及退件证据里的身份/主题原文。
+#[derive(Clone, PartialEq, Eq)]
 pub struct ConsignmentMailCandidate {
     /// 收件世界。
     pub world_id: String,
@@ -62,6 +63,29 @@ pub struct ConsignmentMailCandidate {
     pub raw_count: Option<u32>,
     /// 系统 RTS 的旧退件证据。
     pub legacy_evidence: LegacyReturnEvidence,
+}
+
+impl fmt::Debug for ConsignmentMailCandidate {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ConsignmentMailCandidate")
+            .field("world_id", &self.world_id)
+            .field("external_mail_id", &self.external_mail_id)
+            .field("sender", &"[REDACTED]")
+            .field("subject", &"[REDACTED]")
+            .field("received_minute_raw", &self.received_minute_raw)
+            .field("received_at", &self.received_at)
+            .field("observation", &self.observation)
+            .field("binding_credential_id", &self.binding.credential_id)
+            .field("binding_world", &self.binding.world)
+            .field("remote_observation_id", &self.remote_observation_id)
+            .field("observed_at", &self.observed_at)
+            .field("subject_digest", &self.subject_digest)
+            .field("body_digest", &self.body_digest)
+            .field("raw_count", &self.raw_count)
+            .field("legacy_obligation_id", &self.legacy_evidence.obligation_id)
+            .finish()
+    }
 }
 
 /// 发件人未证明时分类输入使用的占位值；不会写入任何持久事实。
@@ -267,5 +291,88 @@ impl ConsignmentIngressService {
                 Ok(ConsignmentIngressOutcome::Committed(receipt))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_domain::SettlementWorld;
+    use auction_domain::consignment::deposit::{
+        EnvelopeObservation, LegacyReturnEvidence, SenderIdentity,
+    };
+    use auction_time::Timestamp;
+    use uuid::Uuid;
+
+    use super::ConsignmentMailCandidate;
+    use crate::ports::settlement::{
+        INTERNAL_EVIDENCE_PROTOCOL, MailAccountEvidenceBinding, MailRuntimeBinding,
+    };
+
+    #[test]
+    fn candidate_debug_redacts_sender_subject_and_account_identity() {
+        let now = Timestamp::from_ymd_hms(2026, 11, 1, 12, 0, 0).expect("固定时间");
+        let candidate = ConsignmentMailCandidate {
+            world_id: "main".to_owned(),
+            external_mail_id: "9001".to_owned(),
+            sender: "SecretSellerPlayer".to_owned(),
+            subject: "C1-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".to_owned(),
+            received_minute_raw: "2026-11-01 12:00".to_owned(),
+            received_at: now,
+            observation: EnvelopeObservation {
+                observation_id: Uuid::from_u128(1),
+                session_binding_digest: [1; 32],
+                manifest_digest: [2; 32],
+                parser_version: "v1".to_owned(),
+                subject_is_consign: true,
+                sender_identity: SenderIdentity::Verified,
+                list_detail_consistent: true,
+                asset_count: Some(1),
+                duplicate_raw_eid: false,
+                canonical_alias_ambiguous: false,
+                unknown_attachment: false,
+                credits: Some(0),
+                cod: Some(0),
+                returnable: true,
+                takeable: Some(true),
+                system_rts: false,
+                legacy_auction_owner: None,
+                items: Vec::new(),
+            },
+            binding: MailAccountEvidenceBinding {
+                credential_id: Uuid::from_u128(2),
+                credential_version: 1,
+                runtime: MailRuntimeBinding { generation: 1 },
+                authenticated_uid: "99887766".to_owned(),
+                player_name: "BotPlayerSecret".to_owned(),
+                world: SettlementWorld::Main,
+                observed_at: now,
+                protocol_version: INTERNAL_EVIDENCE_PROTOCOL,
+                digest: [3; 32],
+            },
+            remote_observation_id: Uuid::from_u128(3),
+            observed_at: now,
+            subject_digest: [4; 32],
+            body_digest: [5; 32],
+            raw_count: Some(1),
+            legacy_evidence: LegacyReturnEvidence {
+                obligation_id: Some(Uuid::from_u128(4)),
+                subject: Some("[RTS] SecretSubject".to_owned()),
+                returned_from: Some("ReturnedFromSecret".to_owned()),
+                body_digest: Some([6; 32]),
+                dispatch_reference: None,
+            },
+        };
+        let text = format!("{candidate:?}");
+        for secret in [
+            "SecretSellerPlayer",
+            "C1-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "99887766",
+            "BotPlayerSecret",
+            "SecretSubject",
+            "ReturnedFromSecret",
+        ] {
+            assert!(!text.contains(secret), "{secret} leaked in {text}");
+        }
+        assert!(text.contains("[REDACTED]"));
     }
 }

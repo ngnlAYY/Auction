@@ -100,6 +100,8 @@ async fn acknowledge_transaction(
 
     let row = sqlx::query(
         r#"SELECT origin_kind, status, fencing_version,
+                  CASE WHEN jsonb_typeof(payload -> 'operation') = 'string'
+                       THEN payload ->> 'operation' END AS operation,
                   CASE WHEN payload ? 'credits'
                        THEN CASE WHEN payload ->> 'credits' ~ '^-?[0-9]{1,18}$'
                                  THEN (payload ->> 'credits')::bigint END
@@ -130,6 +132,7 @@ async fn acknowledge_transaction(
     }
     let origin_kind: String = row.try_get("origin_kind")?;
     let status: String = row.try_get("status")?;
+    let operation: Option<String> = row.try_get("operation")?;
     let acknowledged = sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS (
              SELECT 1 FROM public.delivery_dispositions
@@ -146,6 +149,7 @@ async fn acknowledge_transaction(
     validate_acknowledgement(DeliveryAcknowledgementFacts {
         status: &status,
         origin_kind: &origin_kind,
+        operation: operation.as_deref(),
         credits: row.try_get("credits")?,
         cod: row.try_get("cod")?,
         equipment_count: row

@@ -180,12 +180,23 @@ const REJECTION_RULES = buildRejectionRules();
 
 // 寄售仅由 Solid 提供，裁定单独维护，不进入跨栈样本。
 const CONSIGNMENT_DELIST_REJECTIONS = new Map<string, { status: number; scope: Rejection }>([
+  // 写前外壳、路径与请求解码拒绝发生在任何命令账本写入之前，只裁定本次尝试。
+  ["invalid_request_id", { status: 400, scope: "this_attempt" }],
+  ["invalid_query", { status: 400, scope: "this_attempt" }],
+  ["invalid_json", { status: 400, scope: "this_attempt" }],
+  ["invalid_command_id", { status: 400, scope: "this_attempt" }],
+  ["invalid_listing_id", { status: 400, scope: "this_attempt" }],
+  ["invalid_listing_request", { status: 400, scope: "this_attempt" }],
+  ["invalid_request", { status: 400, scope: "this_attempt" }],
   ["invalid_reason", { status: 400, scope: "this_attempt" }],
+  ["body_too_large", { status: 413, scope: "this_attempt" }],
+  ["unsupported_media_type", { status: 415, scope: "this_attempt" }],
   // 关闭门在任何存储写入前拒绝本次尝试。
   ["consignment_disabled", { status: 404, scope: "this_attempt" }],
   ["listing_not_found", { status: 404, scope: "replay_checked" }],
   ["stale_version", { status: 409, scope: "replay_checked" }],
   ["listing_not_active", { status: 409, scope: "replay_checked" }],
+  ["season_closed", { status: 409, scope: "replay_checked" }],
   ["command_id_conflict", { status: 409, scope: "replay_checked" }],
   // 订单处置：确定拒绝只占该次命令 ID，不留任何资金或状态痕迹，可凭回执核对。
   ["opposite_payment_open", { status: 409, scope: "replay_checked" }],

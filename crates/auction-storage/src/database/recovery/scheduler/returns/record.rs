@@ -10,10 +10,11 @@ use sqlx::{Postgres, Row};
 use uuid::Uuid;
 
 use crate::database::operations::audit_health::AuditWriteResult as _;
-use crate::database::recovery::scheduler::mapping::map_storage_error;
 use crate::database::recovery::scheduler::mapping::valid_external_reference;
 use crate::database::recovery::scheduler::repository_error;
-use crate::database::recovery::scheduler::returns::action::insert_recovery_action;
+use crate::database::recovery::scheduler::returns::action::{
+    RecoveryActionError, insert_recovery_action,
+};
 use crate::database::recovery::scheduler::returns::mapping::map_recovery_return_row;
 use crate::database::recovery::scheduler::returns::model::RecoveryActionInsert;
 use crate::database::recovery::scheduler::returns::validation::expected_recovery_return;
@@ -26,8 +27,22 @@ pub(crate) async fn record_return_postgres(
     pool: &crate::database::TrackedPool<Postgres>,
     now: Timestamp,
 ) -> Result<Option<RecoveryReturnAdvance>, auction_application::core::RepositoryError> {
-    let mut transaction =
-        pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await.map_err(map_storage_error)?;
+    crate::database::retry_conflicts(
+        pool,
+        auction_observability::DatabaseTransactionOwner::Recovery,
+        crate::database::SERIALIZABLE_ATTEMPTS,
+        RecoveryActionError::retryable,
+        || record_return_postgres_once(pool, now),
+    )
+    .await
+    .map_err(RecoveryActionError::into_repository)
+}
+
+async fn record_return_postgres_once(
+    pool: &crate::database::TrackedPool<Postgres>,
+    now: Timestamp,
+) -> Result<Option<RecoveryReturnAdvance>, RecoveryActionError> {
+    let mut transaction = pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
 
     // 只消费来源可证明为系统 `[RTS]` 的退件：义务 ID 可由公开 ID 推出，旧的无前缀兼容入口留下
     // 的记录由结算退件消费方隔离，不计次数、不改变恢复状态（不变量 6）。两边分区互斥。
@@ -82,6 +97,12 @@ pub(crate) async fn record_return_postgres(
                  FROM public.settlement_return_evidence AS evidence
                  WHERE evidence.return_mail_id = inbound.id
              )
+             AND NOT EXISTS (
+                 SELECT 1
+                 FROM public.settlement_obligation_fulfillments AS fulfillment
+                 WHERE fulfillment.obligation_id = obligation.id
+                   AND fulfillment.execution_state = 'satisfied'
+             )
              AND ((
                  inbound.decision_code = 'settlement_recovery_returned'
                  AND "#,
@@ -98,12 +119,11 @@ pub(crate) async fn record_return_postgres(
     ))
     .bind(now)
     .fetch_optional(&mut *transaction)
-    .await
-    .map_err(map_storage_error)?
+    .await?
     .map(map_recovery_return_row)
     .transpose()?
     else {
-        transaction.commit().await.map_err(map_storage_error)?;
+        transaction.commit().await?;
         return Ok(None);
     };
 
@@ -126,7 +146,7 @@ pub(crate) async fn record_return_postgres(
         || row.payment_obligation_id.is_nil()
         || row.equipment_obligation_id.is_some_and(|value| value.is_nil())
     {
-        return Err(repository_error("recovery 退回邮件持久化事实无效"));
+        return Err(repository_error("recovery 退回邮件持久化事实无效").into());
     }
 
     // 证据与结算退件消费方共用同一严格模型：邮件处理器按系统后缀追加的正文事实照常解析，未知键、
@@ -134,7 +154,7 @@ pub(crate) async fn record_return_postgres(
     let evidence = recovery_return_evidence(&row.return_metadata)
         .ok_or_else(|| repository_error("recovery 退回邮件 metadata 不是严格的证据对象"))?;
     if evidence.obligation_id != row.returned_obligation_id {
-        return Err(repository_error("recovery 退回邮件 obligation 引用冲突"));
+        return Err(repository_error("recovery 退回邮件 obligation 引用冲突").into());
     }
 
     // 查询已证明发件人与 `[RTS]` 主题；这里再把主题绑定到义务种类的 canonical 主题，主题与种类
@@ -159,7 +179,7 @@ pub(crate) async fn record_return_postgres(
         (!received_in_window || !content_matches).then(|| "evidence_mismatch".to_owned());
 
     if !(1..=10).contains(&row.cod_return_limit) {
-        return Err(repository_error("recovery COD 退回上限无效"));
+        return Err(repository_error("recovery COD 退回上限无效").into());
     }
     let next_return_count = row
         .cod_return_count
@@ -175,8 +195,7 @@ pub(crate) async fn record_return_postgres(
     .bind(row.recovery_id)
     .bind(now)
     .execute(&mut *transaction)
-    .await
-    .map_err(map_storage_error)?;
+    .await?;
     let updated = sqlx::query(
         r#"UPDATE public.settlement_recoveries
            SET return_mail_id = $1,
@@ -208,8 +227,7 @@ pub(crate) async fn record_return_postgres(
     .bind(row.recovery_id)
     .bind(row.state_version)
     .fetch_optional(&mut *transaction)
-    .await
-    .map_err(map_storage_error)?
+    .await?
     .ok_or_else(|| repository_error("recovery 退回邮件记录 fence 已失效"))?;
 
     if let Some(blocking_code) = &blocking_code {
@@ -236,8 +254,7 @@ pub(crate) async fn record_return_postgres(
         }))
         .execute(&mut *transaction)
         .await
-        .record_audit_failure()
-        .map_err(map_storage_error)?;
+        .record_audit_failure()?;
     }
 
     let mut action_kinds = Vec::new();
@@ -288,10 +305,10 @@ pub(crate) async fn record_return_postgres(
         }
     }
 
-    let recovery_id: Uuid = updated.try_get("id").map_err(map_storage_error)?;
-    let stage: String = updated.try_get("stage").map_err(map_storage_error)?;
-    let state_version: i64 = updated.try_get("state_version").map_err(map_storage_error)?;
-    transaction.commit().await.map_err(map_storage_error)?;
+    let recovery_id: Uuid = updated.try_get("id")?;
+    let stage: String = updated.try_get("stage")?;
+    let state_version: i64 = updated.try_get("state_version")?;
+    transaction.commit().await?;
     Ok(Some(RecoveryReturnAdvance {
         recovery_id: auction_domain::SettlementId::from_uuid(recovery_id),
         return_mail_id: row.return_mail_id,

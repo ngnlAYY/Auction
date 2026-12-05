@@ -8,15 +8,34 @@ use auction_storage::DatabaseStore;
 use axum::{
     Json,
     extract::{FromRequest, Request, State},
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    response::{IntoResponse, Response},
 };
 use subtle::ConstantTimeEq;
 use tokio::sync::MutexGuard;
 
 use super::{
-    FirstRunState, SetupDatabaseTarget, SetupFailure, SetupOperation, SetupResult, SetupStatus,
-    access, remove_setup_token,
+    FirstRunState, SetupDatabaseTarget, SetupOperation, SetupResult, SetupStatus, access,
+    remove_setup_token,
 };
+
+pub(super) struct SetupFailure {
+    status: StatusCode,
+    code: &'static str,
+    retry_after: Option<u64>,
+}
+
+impl IntoResponse for SetupFailure {
+    fn into_response(self) -> Response {
+        let mut response = error(self.status, self.code).into_response();
+        if let Some(retry_after) = self.retry_after
+            && let Ok(value) = HeaderValue::from_str(&retry_after.max(1).to_string())
+        {
+            response.headers_mut().insert(header::RETRY_AFTER, value);
+        }
+        response
+    }
+}
 /// 仅验证部署码和操作状态，不接收配置、不连接数据库，也不消费令牌或建立全局已验证状态。
 pub(super) async fn verify(
     State(state): State<Arc<FirstRunState>>,
@@ -38,7 +57,7 @@ pub(super) async fn validate(
     let _operation = begin_operation(&state)?;
     let Json(request) = Json::<SetupRequest>::from_request(request, &())
         .await
-        .map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_input"))?;
+        .map_err(|_| fail(StatusCode::BAD_REQUEST, "invalid_input"))?;
     let options = config(&state, request);
     options.validate().map_err(config_error)?;
     check_database(&database_url(&options.database)?).await?;
@@ -64,7 +83,7 @@ pub(super) async fn complete(
     };
     let Json(request) = Json::<SetupRequest>::from_request(request, &())
         .await
-        .map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_input"))?;
+        .map_err(|_| fail(StatusCode::BAD_REQUEST, "invalid_input"))?;
     if state.policy.initialize_and_start {
         require_confirmed_target(&request, confirmed_target.as_deref())?;
     }
@@ -73,7 +92,7 @@ pub(super) async fn complete(
     let database_url = database_url(&options.database)?;
     let confirmed_database = if state.policy.initialize_and_start {
         let target = SetupDatabaseTarget::from_database_url(&database_url)
-            .ok_or_else(|| error(StatusCode::BAD_REQUEST, "invalid_input"))?;
+            .ok_or_else(|| fail(StatusCode::BAD_REQUEST, "invalid_input"))?;
         Some(target)
     } else {
         None
@@ -145,7 +164,7 @@ pub(super) async fn complete(
             if let Some(sender) = sender {
                 let _ = sender.send(());
             }
-            return Err(error(StatusCode::INTERNAL_SERVER_ERROR, "setup_outcome_unknown"));
+            return Err(fail(StatusCode::INTERNAL_SERVER_ERROR, "setup_outcome_unknown"));
         }
     };
     match outcome {
@@ -181,7 +200,7 @@ fn require_confirmed_target(
         .append_pair("name", &database.name)
         .finish();
     if !request.confirm_initialize || confirmed_target != Some(target.as_str()) {
-        return Err(error(StatusCode::BAD_REQUEST, "setup_confirmation_required"));
+        return Err(fail(StatusCode::BAD_REQUEST, "setup_confirmation_required"));
     }
     Ok(())
 }
@@ -189,26 +208,28 @@ fn require_confirmed_target(
 /// 三个接口先独立鉴权再获取同一非阻塞门禁；锁覆盖数据库等待、目录发布、终态与完成通知。
 fn begin_operation(state: &FirstRunState) -> Result<MutexGuard<'_, SetupOperation>, SetupFailure> {
     let operation =
-        state.operation.try_lock().map_err(|_| error(StatusCode::CONFLICT, "setup_busy"))?;
+        state.operation.try_lock().map_err(|_| fail(StatusCode::CONFLICT, "setup_busy"))?;
     match operation.status {
         SetupStatus::Pending => Ok(operation),
-        SetupStatus::Completed(_) => Err(error(StatusCode::CONFLICT, "setup_completed")),
+        SetupStatus::Completed(_) => Err(fail(StatusCode::CONFLICT, "setup_completed")),
         SetupStatus::OutcomeUnknown => {
-            Err(error(StatusCode::INTERNAL_SERVER_ERROR, "setup_outcome_unknown"))
+            Err(fail(StatusCode::INTERNAL_SERVER_ERROR, "setup_outcome_unknown"))
         }
     }
 }
 
-fn authorize(
-    state: &FirstRunState,
-    headers: &HeaderMap,
-) -> Result<(), (StatusCode, Json<SetupErrorResponse>)> {
+fn authorize(state: &FirstRunState, headers: &HeaderMap) -> Result<(), SetupFailure> {
+    if let Some(retry_after) = state.defense.backoff_remaining() {
+        return Err(rate_limited_failure(retry_after));
+    }
     let provided = access::single_header(headers, "x-setup-token").ok().flatten().unwrap_or("");
     if provided.len() != state.token.len()
         || !bool::from(provided.as_bytes().ct_eq(state.token.as_bytes()))
     {
-        return Err(error(StatusCode::FORBIDDEN, "setup_auth"));
+        state.defense.record_auth_failure();
+        return Err(fail(StatusCode::FORBIDDEN, "setup_auth"));
     }
+    state.defense.record_auth_success();
     Ok(())
 }
 
@@ -253,7 +274,7 @@ pub(super) fn config(state: &FirstRunState, request: SetupRequest) -> FirstRunCo
 }
 
 pub(super) fn database_url(database: &PostgresConnectionConfig) -> Result<String, SetupFailure> {
-    database.connection_url().map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_input"))
+    database.connection_url().map_err(|_| fail(StatusCode::BAD_REQUEST, "invalid_input"))
 }
 
 pub(super) async fn check_database(database_url: &str) -> Result<(), SetupFailure> {
@@ -274,20 +295,37 @@ pub(super) async fn check_database(database_url: &str) -> Result<(), SetupFailur
             store.postgres_pool().close().await;
             Ok(())
         }
-        _ => Err(error(StatusCode::SERVICE_UNAVAILABLE, "database_unavailable")),
+        _ => Err(fail(StatusCode::SERVICE_UNAVAILABLE, "database_unavailable")),
     }
 }
 
-pub(super) fn config_error(error_value: FirstRunError) -> (StatusCode, Json<SetupErrorResponse>) {
-    match error_value {
-        FirstRunError::InvalidInput => error(StatusCode::BAD_REQUEST, "invalid_input"),
-        FirstRunError::InvalidConfig => error(StatusCode::BAD_REQUEST, "configuration_invalid"),
-        FirstRunError::AlreadyExists => error(StatusCode::CONFLICT, "setup_locked"),
-        FirstRunError::Io => error(StatusCode::INTERNAL_SERVER_ERROR, "setup_io"),
+pub(super) fn config_error(error_value: FirstRunError) -> SetupFailure {
+    let (status, code) = match error_value {
+        FirstRunError::InvalidInput => (StatusCode::BAD_REQUEST, "invalid_input"),
+        FirstRunError::InvalidConfig => (StatusCode::BAD_REQUEST, "configuration_invalid"),
+        FirstRunError::AlreadyExists => (StatusCode::CONFLICT, "setup_locked"),
+        FirstRunError::Io => (StatusCode::INTERNAL_SERVER_ERROR, "setup_io"),
         FirstRunError::OutcomeUnknown => {
-            error(StatusCode::INTERNAL_SERVER_ERROR, "setup_outcome_unknown")
+            (StatusCode::INTERNAL_SERVER_ERROR, "setup_outcome_unknown")
         }
+    };
+    fail(status, code)
+}
+
+pub(super) fn fail(status: StatusCode, code: &'static str) -> SetupFailure {
+    SetupFailure { status, code, retry_after: None }
+}
+
+fn rate_limited_failure(retry_after: u64) -> SetupFailure {
+    SetupFailure {
+        status: StatusCode::TOO_MANY_REQUESTS,
+        code: "rate_limited",
+        retry_after: Some(retry_after),
     }
+}
+
+pub(super) fn rate_limited(retry_after: u64) -> Response {
+    rate_limited_failure(retry_after).into_response()
 }
 
 pub(super) fn error(

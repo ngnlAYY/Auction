@@ -21,7 +21,14 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
 RestrictAddressFamilies=AF_UNIX AF_INET
+CapabilityBoundingSet=
+MemoryMax=512M
+TasksMax=256
+LimitCORE=0
 
 [Install]
 WantedBy=multi-user.target

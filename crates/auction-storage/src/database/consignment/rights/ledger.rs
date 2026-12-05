@@ -5,6 +5,7 @@
 //! 本模块使用的 actor、target 种类与回执形状（见交付报告的“交给集成人”），之前数据库拒绝，失败关闭。
 
 use auction_application::consignment::RightsStoreError;
+use auction_application::core::RequestHash;
 use auction_time::Timestamp;
 use serde_json::{Map, Value, json};
 use sqlx::{PgConnection, Row};
@@ -110,11 +111,30 @@ fn corrupt() -> TxError {
     TxError::Store(RightsStoreError::Unavailable)
 }
 
+/// 账本仲裁结果。
+pub(super) enum Arbitration {
+    /// 命中首次回执；`rotated_key_replay` 表示当前密钥重放与旧密钥摘要匹配（密钥轮换后的同码重放）。
+    Replay { receipt: StoredReceipt, rotated_key_replay: bool },
+}
+
 /// 先于一切业务判断：同 ID 同请求返回原回执，不同请求冲突，没有则是首次执行。
 pub(super) async fn arbitrate(
     connection: &mut PgConnection,
     key: &LedgerKey,
 ) -> Result<Option<StoredReceipt>, TxError> {
+    match arbitrate_with_fallbacks(connection, key, &[]).await? {
+        Some(Arbitration::Replay { receipt, .. }) => Ok(Some(receipt)),
+        None => Ok(None),
+    }
+}
+
+/// 同上，但对与旧数据密钥摘要匹配的核验重放标记为 `rotated_key_replay = true`，
+/// 使存储层能按既有 `403 challenge_invalid` 语义失败关闭而不是误返回 `409 command_id_conflict`。
+pub(super) async fn arbitrate_with_fallbacks(
+    connection: &mut PgConnection,
+    key: &LedgerKey,
+    fallbacks: &[RequestHash],
+) -> Result<Option<Arbitration>, TxError> {
     let row = sqlx::query(
         "SELECT actor_kind, actor_ref, operation, request_target, request_digest,
                 result_body
@@ -127,16 +147,26 @@ pub(super) async fn arbitrate(
         return Ok(None);
     };
     let digest: &[u8] = row.try_get("request_digest")?;
-    let same = row.try_get::<&str, _>("actor_kind")? == key.subject.actor_kind()
+    let identity_same = row.try_get::<&str, _>("actor_kind")? == key.subject.actor_kind()
         && row.try_get::<&str, _>("actor_ref")? == key.subject.reference()
         && row.try_get::<&str, _>("operation")? == key.operation
         && row.try_get::<&str, _>("request_target")? == key.subject.reference()
-        && digest.len() == 32
-        && bool::from(digest.ct_eq(key.request_digest.as_slice()));
-    if !same {
+        && digest.len() == 32;
+    if !identity_same {
         return Err(RightsStoreError::CommandIdConflict.into());
     }
-    Ok(Some(StoredReceipt { body: row.try_get("result_body")? }))
+    let current_same = bool::from(digest.ct_eq(key.request_digest.as_slice()));
+    let fallback_match = fallbacks
+        .iter()
+        .fold(0_u8, |acc, fallback| acc | digest.ct_eq(fallback.as_bytes().as_slice()).unwrap_u8())
+        == 1;
+    if !current_same && !fallback_match {
+        return Err(RightsStoreError::CommandIdConflict.into());
+    }
+    Ok(Some(Arbitration::Replay {
+        receipt: StoredReceipt { body: row.try_get("result_body")? },
+        rotated_key_replay: !current_same && fallback_match,
+    }))
 }
 
 /// 回执公共头：schema 2、命令 ID、操作名与处置；`extra` 追加业务字段。

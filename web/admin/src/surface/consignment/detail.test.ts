@@ -2,7 +2,9 @@
 
 import { expect, test } from "bun:test";
 import type { ListingReason, ListingView } from "@auction/contracts/dto/public/consignment";
+import { createCell } from "@auction/web-shared/reactive/cell";
 import { pageComponent } from "@auction/web-shared/router";
+import { Show } from "solid-js";
 
 import {
   installFixtureFetch,
@@ -782,3 +784,55 @@ for (const [code, message] of [
     });
   });
 }
+
+test("准备下架期间刷新或卸载后，不再提交已冻结的下架命令", async () => {
+  for (const scenario of ["refresh", "unmount"] as const) {
+    await withAdminTree(DETAIL_PAGE, async (tree) => {
+      const { detailPage } = await loadDetail();
+      tree.requests.installBrowserRequest();
+      const posts: string[] = [];
+      const restore = installFixtureFetch(async (input, init) => {
+        const request = recordRequest(input, init);
+        switch (address(request)) {
+          case DETAIL:
+            return emit(success(adminDetail(adminListing())));
+          case SESSION:
+            return Response.json(TEST_SESSION_BODY);
+          case DELIST:
+            posts.push(request.body);
+            return receiptFor(request.body);
+          default:
+            throw new Error(`未预期请求 ${address(request)}`);
+        }
+      });
+      const mounted = createCell(true);
+      try {
+        tree.mount(() =>
+          Show({
+            get when() {
+              return mounted();
+            },
+            get children() {
+              return detailPage({ params: { listing_id: LISTING_ID }, query: {} });
+            },
+          }),
+        );
+        await settle();
+        confirm(tree);
+
+        const cancel = requireElement(findButton(tree, "取消"), "下架取消按钮");
+        expect(cancel.disabled).toBe(true);
+
+        if (scenario === "refresh") {
+          requireElement(findButton(tree, "刷新记录"), "刷新记录").click();
+        } else {
+          mounted.set(false);
+        }
+        await settle();
+        expect(posts).toHaveLength(0);
+      } finally {
+        restore();
+      }
+    });
+  }
+});

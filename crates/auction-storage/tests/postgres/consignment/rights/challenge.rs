@@ -2,12 +2,18 @@
 //! 密钥轮换后失败关闭。
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
-use auction_application::consignment::{RightNoticeKind, RightsStore, RightsStoreError};
-use auction_domain::consignment::rights::ChallengeCode;
+use auction_application::consignment::{
+    RightChallengeCrypto, RightNoticeKind, RightsService, RightsStore, RightsStoreError,
+    VerifyRightInput,
+};
+use auction_domain::consignment::rights::{ChallengeCode, format_challenge_code};
 use uuid::Uuid;
 
-use super::fixture::{IDENTITY, Rig, challenge_command, locate_command, verify_command};
+use super::fixture::{
+    IDENTITY, Rig, TestCrypto, challenge_command, locate_command, verify_command,
+};
 
 const IP: &str = "198.51.100.7";
 
@@ -285,4 +291,58 @@ async fn postgres_consignment_rights_every_port_notice_kind_is_accepted_by_the_d
     for kind in RightNoticeKind::ALL {
         assert!(definition.contains(&format!("'{}'", kind.as_str())), "{kind:?}: {definition}");
     }
+}
+
+/// `[C-15]`：经真实 `RightsService::verify` 在密钥轮换后同命令重放，携带保留旧密钥摘要匹配既有账本，
+/// 返回 `403 ChallengeInvalid`（不误返 `409 CommandIdConflict`、不轮换令牌）；换码重放仍返 `CommandIdConflict`。
+#[tokio::test]
+async fn postgres_consignment_rights_service_verify_replay_after_rotation_returns_challenge_invalid_instead_of_conflict()
+ {
+    let rig = Rig::new().await;
+    let right = rig.seed_right(1, "claim_payment", &["claim_payment"]).await;
+    let issued =
+        rig.store.challenge(challenge_command(Uuid::new_v4(), 7, IP, &right)).await.expect("发码");
+    let code = rig.open_code(issued.challenge_id).await;
+    let store_v1: Arc<dyn RightsStore> = Arc::clone(&rig.store) as _;
+    let crypto_v1: Arc<dyn RightChallengeCrypto> = Arc::clone(&rig.crypto) as _;
+    let service_v1 = RightsService::new(store_v1, Some(crypto_v1));
+    let command_id = Uuid::new_v4();
+    service_v1
+        .verify(VerifyRightInput {
+            command_id,
+            browser: super::fixture::browser(7),
+            challenge_id: issued.challenge_id,
+            code: format_challenge_code(&code).as_str().to_owned(),
+        })
+        .await
+        .expect("首次核验");
+
+    let tokens = "SELECT count(*) FROM public.consignment_right_session_tokens";
+    let before = rig.count(tokens).await;
+
+    let rotated_crypto_concrete = TestCrypto::with_previous(2, vec![1]);
+    let rotated_store = Arc::new(rig.store_with(Some(Arc::clone(&rotated_crypto_concrete))));
+    let rotated_crypto: Arc<dyn RightChallengeCrypto> = rotated_crypto_concrete;
+    let service_v2 = RightsService::new(rotated_store, Some(rotated_crypto));
+
+    let same_replay = service_v2
+        .verify(VerifyRightInput {
+            command_id,
+            browser: super::fixture::browser(7),
+            challenge_id: issued.challenge_id,
+            code: format_challenge_code(&code).as_str().to_owned(),
+        })
+        .await;
+    assert_eq!(same_replay.err(), Some(RightsStoreError::ChallengeInvalid));
+    assert_eq!(rig.count(tokens).await, before, "轮换后被拒重放不得换发新令牌");
+
+    let changed_replay = service_v2
+        .verify(VerifyRightInput {
+            command_id,
+            browser: super::fixture::browser(7),
+            challenge_id: issued.challenge_id,
+            code: format_challenge_code(&wrong_code()).as_str().to_owned(),
+        })
+        .await;
+    assert_eq!(changed_replay.err(), Some(RightsStoreError::CommandIdConflict));
 }

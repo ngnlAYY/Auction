@@ -150,7 +150,7 @@ async fn persist(
 async fn persist_once(
     pool: &crate::database::TrackedPool<Postgres>,
     claim: &DeliveryWorkClaim,
-    completed_at: Timestamp,
+    _completed_at: Timestamp,
     terminal: &Terminal<'_>,
 ) -> Result<(), OutcomeError> {
     let mut tx = pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
@@ -233,12 +233,14 @@ async fn persist_once(
         {
             return Err(OutcomeError::Rejected);
         }
-        // 提交应答丢失后的同一事实重放允许成功，但不重新扣资金或追加成功审计。
+        // 提交应答丢失后的同一事实重放允许成功，但不重新扣资金或追加成功审计；
+        // 重放比对忽略自动维护动态合并的 `sweep_retries` 字段。
         let repeated: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM public.deliveries
              WHERE id=$1 AND status='succeeded' AND fencing_version=$2
                AND command_id=$3 AND request_digest=$4 AND origin_kind=$5 AND origin_id=$6
-               AND recipient=$7 AND payload=$8 AND external_reference=$9 AND result_metadata=$10)",
+               AND recipient=$7 AND payload=$8 AND external_reference=$9
+               AND (result_metadata - 'sweep_retries') = ($10::jsonb - 'sweep_retries'))",
         )
         .bind(claim.delivery_id)
         .bind(claim.fencing_version)
@@ -258,23 +260,23 @@ async fn persist_once(
         }
     }
     // 传输结果替换旧证明，但必须保留自动维护已消费的重排预算及其原始 JSON 类型。
-    let updated = sqlx::query(
+    let completed_at = sqlx::query_scalar::<_, Timestamp>(
         "WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at)
          UPDATE public.deliveries SET status=$2,lease_token=NULL,lease_expires_at=NULL,
-         completed_at=$3,external_reference=$4,failure_code=$5,
-         result_metadata=$6::jsonb || CASE WHEN result_metadata ? 'sweep_retries'
+         completed_at=(SELECT at FROM sql_clock),external_reference=$3,failure_code=$4,
+         result_metadata=$5::jsonb || CASE WHEN result_metadata ? 'sweep_retries'
              THEN jsonb_build_object('sweep_retries',result_metadata->'sweep_retries')
              ELSE '{}'::jsonb END,
          updated_at=(SELECT at FROM sql_clock)
-         WHERE id=$1 AND status=$15 AND lease_token=$7 AND fencing_version=$8
-         AND lease_expires_at>$3 AND lease_expires_at>(SELECT at FROM sql_clock)
-         AND command_id=$9 AND request_digest=$10 AND origin_kind=$11 AND origin_id=$12
-         AND recipient=$13 AND payload=$14
-         AND (NOT $16 OR (sending_at IS NULL AND external_reference IS NULL))",
+         WHERE id=$1 AND status=$14 AND lease_token=$6 AND fencing_version=$7
+         AND lease_expires_at>(SELECT at FROM sql_clock)
+         AND command_id=$8 AND request_digest=$9 AND origin_kind=$10 AND origin_id=$11
+         AND recipient=$12 AND payload=$13
+         AND (NOT $15 OR (sending_at IS NULL AND external_reference IS NULL))
+         RETURNING completed_at",
     )
     .bind(claim.delivery_id)
     .bind(terminal.status)
-    .bind(completed_at)
     .bind(terminal.reference)
     .bind(terminal.failure)
     .bind(terminal.metadata)
@@ -288,11 +290,9 @@ async fn persist_once(
     .bind(&claim.payload)
     .bind(if terminal.preparation_rejected { "claimed" } else { "sending" })
     .bind(terminal.preparation_rejected)
-    .execute(&mut *tx)
-    .await?;
-    if updated.rows_affected() != 1 {
-        return Err(OutcomeError::Rejected);
-    }
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(OutcomeError::Rejected)?;
     if !terminal.preparation_rejected
         && let Some(account) = account
     {

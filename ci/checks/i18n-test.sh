@@ -144,9 +144,15 @@ cat >"$fixture/crates/auction-web-public/src/lib.rs" <<'RUST'
 // 示例：t!("greet", extra: 1)
 const EXAMPLE: &str = "t!(\"greet\", extra: 1)";
 const RAW: &str = r#"t!("greet", extra: 1)"#;
+const RAW_WITH_INNER_QUOTE: &str = r#"let _ = "q"; t!("absent-in-raw")"#;
 fn real() -> String { t!("greet", name: "Ada") }
+fn raw_key() -> String { t!(r#"flat"#) }
 RUST
-run_gate 'Rust 注释与字面量里的 t! 不算调用' 0 'Fluent 平铺子集检查通过'
+run_gate 'Rust 注释与原始字符串里的 t! 不算调用且支持 r#"key"#' 0 'Fluent 平铺子集检查通过'
+
+reset_fixture
+printf '%s\n' 'fn bad() -> String { t!(r#"absent-raw-key"#) }' >"$fixture/crates/auction-web-public/src/lib.rs"
+run_gate 'Rust 原始字符串实参缺键仍被捕获' 1 'crates/auction-web-public/src/lib.rs:1: t!("absent-raw-key")'
 
 reset_fixture
 printf '%s\n' 'fn label() -> String { t!("greet", extra: 1) }' >"$fixture/crates/auction-web-public/src/lib.rs"

@@ -5,7 +5,7 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { Dialog } from "@auction/web-shared/ui/components/dialog";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { Show } from "solid-js";
+import { onCleanup, Show } from "solid-js";
 
 import { delistReasonError } from "../../api/consignment/delist";
 import { prepareAdminHold } from "../../api/consignment/quarantine";
@@ -24,9 +24,14 @@ export function DelistAction(props: {
   readonly record: AdminListingV2;
   readonly commands: PendingCommands;
   readonly currentRead: () => boolean;
+  readonly readGeneration?: () => bigint | null;
   readonly onFeedback: (feedback: DelistFeedback | null) => void;
 }): JSX.Element {
   const host = useAdminSessionHost();
+  let alive = true;
+  onCleanup(() => {
+    alive = false;
+  });
   const entity = () => `consignment:${props.record.listing.listing_id}`;
   const expectedVersion = createCell<number | null>(null);
   const preparing = createCell(false);
@@ -52,7 +57,15 @@ export function DelistAction(props: {
     event.preventDefault();
     const version = expectedVersion.peek();
     const listingId = props.record.listing.listing_id;
-    if (!canSubmit() || version === null || version !== props.record.listing.version) return;
+    const generation = props.readGeneration?.() ?? null;
+    if (
+      !canSubmit() ||
+      version === null ||
+      version !== props.record.listing.version ||
+      (props.readGeneration !== undefined && generation === null)
+    ) {
+      return;
+    }
     const explanation = reason.peek();
     const problem = delistReasonError(explanation);
     error.set(problem);
@@ -65,8 +78,21 @@ export function DelistAction(props: {
     props.onFeedback(null);
     try {
       const operation = await prepareAdminHold(host, listingId, version, explanation);
-      // 准备期间操作员可能已经取消确认；取消后不得再提交这条已冻结的意图。
-      if (!props.currentRead() || expectedVersion.peek() !== version) return;
+      // 准备期间组件可能已卸载、取消确认、切换读取世代或版本：旧确认不得再发命令。
+      if (
+        !alive ||
+        !props.currentRead() ||
+        (props.readGeneration !== undefined && props.readGeneration() !== generation) ||
+        expectedVersion.peek() !== version ||
+        props.record.listing.listing_id !== listingId ||
+        props.record.listing.version !== version ||
+        !props.record.admin_actions.includes("delist") ||
+        !adminSessionWritesAllowed(host) ||
+        commands.contains(target) ||
+        commands.anyBusy()
+      ) {
+        return;
+      }
       // 不变量 1、6、7：确认绑定原版本，提交后私有说明只保留在会话宿主固定的命令里。
       const submitted = commands.submit(
         target,
@@ -81,7 +107,7 @@ export function DelistAction(props: {
       );
       if (submitted) cancel();
     } finally {
-      preparing.set(false);
+      if (alive) preparing.set(false);
     }
   };
 

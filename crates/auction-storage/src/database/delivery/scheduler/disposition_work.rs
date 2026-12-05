@@ -7,9 +7,15 @@ use auction_application::mail::{
     DispositionWorkClaim, DispositionWorkStore, SignedConsignmentProof,
 };
 use auction_time::Timestamp;
+use sqlx::{PgConnection, Postgres};
+use uuid::Uuid;
 
+use crate::database::TrackedTransaction;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::deposit::repository::DepositRepository;
+use crate::database::delivery::audit::{
+    DeliveryAudit, OUTCOME_UNKNOWN, SUCCEED, append as append_delivery_audit, worker_state_metadata,
+};
 use crate::database::mail::originals::invariant;
 use crate::database::mail::originals::work_claim::{
     claim_lease_micros, claim_selected_in_tx, disposition_claim_columns, disposition_claimable,
@@ -164,7 +170,13 @@ async fn release_for_retry(
              payload = payload || jsonb_build_object('retry_at', to_char($4 AT TIME ZONE 'UTC',
                  'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'))
          WHERE id = $1 AND status = 'claimed' AND lease_token = $2 AND fencing_version = $3
-           AND lease_expires_at > (SELECT at FROM sql_clock)",
+           AND lease_expires_at > (SELECT at FROM sql_clock)
+           AND origin_kind = 'consignment_disposition'
+           AND NOT EXISTS (
+               SELECT 1 FROM public.mail_disposition_write_starts AS s
+               JOIN public.mail_disposition_work AS w ON w.id = s.work_id
+               WHERE w.delivery_id = deliveries.id
+           )",
     )
     .bind(claim.delivery_id)
     .bind(claim.claim_token)
@@ -196,35 +208,121 @@ async fn record_observation(
     Ok(())
 }
 
+async fn lock_and_check_current(
+    connection: &mut PgConnection,
+    claim: &DispositionWorkClaim,
+) -> Result<(), WriteError> {
+    let current: Option<bool> = sqlx::query_scalar(
+        "SELECT status = 'claimed' AND lease_token = $2
+                AND fencing_version = $3 AND lease_expires_at > clock_timestamp()
+         FROM public.deliveries
+         WHERE id = $1
+         FOR UPDATE",
+    )
+    .bind(claim.delivery_id)
+    .bind(claim.claim_token)
+    .bind(i64::try_from(claim.fence)?)
+    .fetch_optional(connection)
+    .await?;
+    if current != Some(true) {
+        return Err(WriteError::Application(ConsignmentError::LeaseLost));
+    }
+    Ok(())
+}
+
+async fn append_disposition_audit(
+    tx: &mut TrackedTransaction<'_, Postgres>,
+    claim: &DispositionWorkClaim,
+    occurred_at: Timestamp,
+    status: &str,
+    action: &'static str,
+    failure_code: Option<&str>,
+    observation_id: Option<Uuid>,
+) -> Result<(), WriteError> {
+    let mut metadata = worker_state_metadata(
+        status,
+        i64::try_from(claim.fence)?,
+        claim.attempt_count,
+        failure_code,
+    );
+    if let Some(object) = metadata.as_object_mut() {
+        object.insert("work_id".to_owned(), claim.work_id.to_string().into());
+        object.insert("action".to_owned(), claim.action.as_str().into());
+        if let Some(observation_id) = observation_id {
+            object.insert("observation_id".to_owned(), observation_id.to_string().into());
+        }
+    }
+    append_delivery_audit(
+        tx,
+        DeliveryAudit {
+            occurred_at,
+            actor_type: "worker",
+            actor_id: "delivery-worker",
+            action,
+            delivery_id: claim.delivery_id,
+            request_id: None,
+            source: "worker",
+            metadata,
+        },
+    )
+    .await?;
+    Ok(())
+}
+
 async fn reconcile(
     repository: &DepositRepository,
     claim: &DispositionWorkClaim,
     reason: DispositionReconcileReason,
     evidence: Option<DispositionObservationEvidence>,
 ) -> Result<(), WriteError> {
+    let mut tx = repository.store().pool().begin().await?;
+    lock_and_check_current(&mut tx, claim).await?;
     if let Some(evidence) = evidence {
-        record_observation(repository, claim, evidence).await?;
-    } else {
-        check_current(repository, claim).await?;
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM public.mail_envelope_observations WHERE id = $1)",
+        )
+        .bind(evidence.observation_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !exists {
+            // 观测缺失不得阻断人工核对落库（不变量 4、6）：记告警后继续把投递置为 manual_reconcile。
+            tracing::warn!(
+                work_id = %claim.work_id,
+                delivery_id = %claim.delivery_id,
+                observation_id = %evidence.observation_id,
+                reason = reason.as_str(),
+                "寄售处置核对时未找到观察记录，仍继续转人工核对"
+            );
+        }
     }
-    let updated = sqlx::query(
+    let completed_at = sqlx::query_scalar::<_, Timestamp>(
         "WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at)
          UPDATE public.deliveries
          SET status = 'manual_reconcile', lease_token = NULL, lease_expires_at = NULL,
              failure_code = $4, completed_at = (SELECT at FROM sql_clock),
              updated_at = (SELECT at FROM sql_clock)
          WHERE id = $1 AND status = 'claimed' AND lease_token = $2 AND fencing_version = $3
-           AND lease_expires_at > (SELECT at FROM sql_clock)",
+           AND lease_expires_at > (SELECT at FROM sql_clock)
+         RETURNING completed_at",
     )
     .bind(claim.delivery_id)
     .bind(claim.claim_token)
     .bind(i64::try_from(claim.fence)?)
     .bind(reason.as_str())
-    .execute(repository.store().pool())
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(WriteError::Application(ConsignmentError::LeaseLost))?;
+    append_disposition_audit(
+        &mut tx,
+        claim,
+        completed_at,
+        "manual_reconcile",
+        OUTCOME_UNKNOWN,
+        Some(reason.as_str()),
+        evidence.map(|item| item.observation_id),
+    )
     .await?;
-    if updated.rows_affected() != 1 {
-        return Err(WriteError::Application(ConsignmentError::LeaseLost));
-    }
+    tx.commit().await?;
     Ok(())
 }
 
@@ -233,7 +331,8 @@ async fn complete(
     claim: &DispositionWorkClaim,
     proof: &SignedConsignmentProof,
 ) -> Result<(), WriteError> {
-    check_current(repository, claim).await?;
+    let mut tx = repository.store().pool().begin().await?;
+    lock_and_check_current(&mut tx, claim).await?;
     let conclusion = match proof.action() {
         DispositionAction::Take => "take_proven",
         DispositionAction::Return => "return_proven",
@@ -251,28 +350,38 @@ async fn complete(
     .bind(proof.observation_id())
     .bind(proof.proof_digest().as_slice())
     .bind(conclusion)
-    .fetch_one(repository.store().pool())
+    .fetch_one(&mut *tx)
     .await?;
     if !valid {
         return Err(invariant("consignment_work_proof_missing"));
     }
-    let updated = sqlx::query(
+    let completed_at = sqlx::query_scalar::<_, Timestamp>(
         "WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at)
          UPDATE public.deliveries
          SET status = 'succeeded', lease_token = NULL, lease_expires_at = NULL,
              external_reference = $4, completed_at = (SELECT at FROM sql_clock),
              updated_at = (SELECT at FROM sql_clock)
          WHERE id = $1 AND status = 'claimed' AND lease_token = $2 AND fencing_version = $3
-           AND lease_expires_at > (SELECT at FROM sql_clock)",
+           AND lease_expires_at > (SELECT at FROM sql_clock)
+         RETURNING completed_at",
     )
     .bind(claim.delivery_id)
     .bind(claim.claim_token)
     .bind(i64::try_from(claim.fence)?)
     .bind(lower_hex(proof.proof_digest().as_slice()))
-    .execute(repository.store().pool())
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(WriteError::Application(ConsignmentError::LeaseLost))?;
+    append_disposition_audit(
+        &mut tx,
+        claim,
+        completed_at,
+        "succeeded",
+        SUCCEED,
+        None,
+        Some(proof.observation_id()),
+    )
     .await?;
-    if updated.rows_affected() != 1 {
-        return Err(WriteError::Application(ConsignmentError::LeaseLost));
-    }
+    tx.commit().await?;
     Ok(())
 }

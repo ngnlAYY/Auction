@@ -4,6 +4,8 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { createComponent } from "solid-js";
 
+import { rightWriteRejected } from "../../api/consignment-rights";
+
 import {
   controlEvent,
   failure,
@@ -212,3 +214,130 @@ test.each([
     }
   },
 );
+
+test("rightWriteRejected 在重放期间禁止将守卫拒绝与未发送误判结案", () => {
+  const guardErrors = [
+    { status: 429, code: "rate_limited" },
+    { status: 403, code: "origin_forbidden" },
+    { status: 413, code: "body_too_large" },
+    { status: 415, code: "unsupported_media_type" },
+    { status: 400, code: "invalid_request" },
+    { status: 0, code: "command_not_sent" },
+  ] as const;
+  for (const op of ["locate", "challenge", "verify", "claim"] as const) {
+    for (const error of guardErrors) {
+      expect(rightWriteRejected(op, error, false), `${op} 首次 ${error.code}`).toBe(true);
+      expect(rightWriteRejected(op, error, true), `${op} 重放 ${error.code}`).toBe(false);
+    }
+  }
+  expect(rightWriteRejected("claim", { status: 401, code: "unauthenticated" }, false)).toBe(true);
+  expect(rightWriteRejected("claim", { status: 401, code: "unauthenticated" }, true)).toBe(false);
+  expect(rightWriteRejected("claim", { status: 409, code: "stale_version" }, true)).toBe(true);
+});
+
+test("续办重放遇 429 rate_limited 时保留 CLAIM_KEY 与原 command_id", async () => {
+  let calls = 0;
+  const transport = server((request) => {
+    calls += 1;
+    if (calls === 1) return failure(503, "outcome_unknown");
+    if (calls === 2) return failure(429, "rate_limited");
+    return accepted({
+      command_id: body(request).command_id,
+      right_id: (fixture("claim-receipt").data as { right_id: string }).right_id,
+      disposition: "claim_accepted",
+    });
+  });
+  const page = await openPage();
+  try {
+    await verified(page);
+    controlEvent(page.button("Claim payment"), "onClick");
+    await settle();
+    const first = body(posts(transport.requests, "/current/claim")[0]);
+    const saved = page.storage.get(CLAIM_KEY);
+    expect(saved).toBeTruthy();
+
+    // 首次重试（重放）遇到 429 rate_limited：不能销毁 CLAIM_KEY。
+    controlEvent(page.button("Retry original request"), "onClick");
+    await settle();
+    expect(page.storage.get(CLAIM_KEY)).toBe(saved);
+    expect(page.button("Claim payment")?.attributes.disabled).toBe(true);
+
+    // 再次重试仍用同一个 command_id。
+    controlEvent(page.button("Retry original request"), "onClick");
+    await settle();
+    const claims = posts(transport.requests, "/current/claim");
+    expect(claims).toHaveLength(3);
+    expect(body(claims[2])).toEqual(first);
+    expect(page.storage.get(CLAIM_KEY)).toBe("null");
+  } finally {
+    page.dispose();
+    transport.restore();
+  }
+});
+
+test("损坏存储与切换另一权利均不得覆盖已占用的未决续办槽", async () => {
+  const viewData = fixture("view").data as Record<string, unknown>;
+  const otherRightId = "99999999-9999-4999-8999-999999999999";
+  const pendingForRightA = JSON.stringify({
+    command_id: "11111111-1111-4111-8111-111111111111",
+    right_id: viewData.right_id,
+    expected_version: 2,
+    action: "claim_payment",
+  });
+  const { RightsPage } = await loadPages();
+
+  // 1. 损坏存储：预置坏 JSON 挂载。
+  const corruptStorage = new Map<string, string>([[CLAIM_KEY, "{broken-json"]]);
+  const transport1 = server(() => {
+    throw new Error("损坏存储不得发出续办请求");
+  });
+  const page1 = await mountPage(
+    "/consignment/rights",
+    () => createComponent(RightsPage, {}),
+    null,
+    corruptStorage,
+  );
+  try {
+    await verified(page1);
+    expect(page1.button("Claim payment")?.attributes.disabled).toBe(true);
+    controlEvent(page1.button("Claim payment"), "onClick");
+    await settle();
+    expect(posts(transport1.requests, "/current/claim")).toHaveLength(0);
+    expect(page1.storage.get(CLAIM_KEY)).toBe("{broken-json");
+  } finally {
+    page1.dispose();
+    transport1.restore();
+  }
+
+  // 2. 切换至另一权利（right_id 不同）：不得覆盖原权利的未决槽。
+  const switchStorage = new Map<string, string>([[CLAIM_KEY, pendingForRightA]]);
+  const transport2 = fakeFetch((request) => {
+    switch (request.url.pathname.slice(RIGHTS.length)) {
+      case "/challenges":
+        return accepted(fixture("challenge-accepted").data);
+      case "/verify":
+        return response({ ...(fixture("verified").data as object), right_id: otherRightId });
+      case "/current":
+        return response({ ...viewData, right_id: otherRightId });
+      default:
+        throw new Error(`不应发起 ${request.url.pathname}`);
+    }
+  });
+  const page2 = await mountPage(
+    "/consignment/rights",
+    () => createComponent(RightsPage, {}),
+    null,
+    switchStorage,
+  );
+  try {
+    await verified(page2);
+    expect(page2.button("Claim payment")?.attributes.disabled).toBe(true);
+    controlEvent(page2.button("Claim payment"), "onClick");
+    await settle();
+    expect(posts(transport2.requests, "/current/claim")).toHaveLength(0);
+    expect(page2.storage.get(CLAIM_KEY)).toBe(pendingForRightA);
+  } finally {
+    page2.dispose();
+    transport2.restore();
+  }
+});

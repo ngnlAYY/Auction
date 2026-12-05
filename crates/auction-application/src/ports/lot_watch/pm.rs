@@ -1,5 +1,7 @@
 //! 装备 PM 独立队列端口；发送与只读核对的持久授权不可互换。
 
+use std::fmt;
+
 use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -50,8 +52,8 @@ pub fn forum_pm_digest(
     })
 }
 
-/// 持久领取证明，不能只凭队列 ID 完成发送。
-#[derive(Debug, Clone)]
+/// 持久领取证明，不能只凭队列 ID 完成发送；`Debug` 隐去租约 `token`、消息内容、摘要与发送者。
+#[derive(Clone)]
 pub struct LotWatchPmClaim {
     pub message: ForumPmMessage,
     pub lot_id: Uuid,
@@ -62,6 +64,21 @@ pub struct LotWatchPmClaim {
     pub fence: i64,
     pub sender: Option<String>,
     pub reconcile: bool,
+}
+
+impl fmt::Debug for LotWatchPmClaim {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("LotWatchPmClaim")
+            .field("notification_id", &self.message.notification_id)
+            .field("lot_id", &self.lot_id)
+            .field("world", &self.world)
+            .field("token", &"[REDACTED]")
+            .field("fence", &self.fence)
+            .field("sender", &self.sender.as_ref().map(|_| "[REDACTED]"))
+            .field("reconcile", &self.reconcile)
+            .finish_non_exhaustive()
+    }
 }
 
 /// 每次领取最多一项；时间以数据库为准。
@@ -126,4 +143,44 @@ pub trait LotWatchPmOperations: Send + Sync {
         &self,
         command: RequestLotWatchPmReconcile,
     ) -> LotWatchFuture<'_, LotWatchPmSnapshot>;
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_domain::SettlementWorld;
+    use uuid::Uuid;
+
+    use super::LotWatchPmClaim;
+    use crate::ports::forum::ForumPmMessage;
+
+    #[test]
+    fn lot_watch_pm_claim_debug_redacts_token_sender_and_message_content() {
+        let token = Uuid::from_u128(0x1111_2222_3333_4444_5555_6666_7777_8888);
+        let claim = LotWatchPmClaim {
+            message: ForumPmMessage {
+                notification_id: Uuid::from_u128(1),
+                recipient_forum_account_id: "987654321".to_owned(),
+                title: "SecretTitle".to_owned(),
+                body: "SecretBodyContent".to_owned(),
+            },
+            lot_id: Uuid::from_u128(2),
+            world: SettlementWorld::Main,
+            digest: vec![42, 43, 44],
+            token,
+            fence: 1,
+            sender: Some("SecretSenderId".to_owned()),
+            reconcile: false,
+        };
+        let text = format!("{claim:?}");
+        for secret in [
+            token.to_string().as_str(),
+            "987654321",
+            "SecretTitle",
+            "SecretBodyContent",
+            "SecretSenderId",
+        ] {
+            assert!(!text.contains(secret), "{secret} leaked in {text}");
+        }
+        assert!(text.contains("[REDACTED]"));
+    }
 }

@@ -1401,6 +1401,12 @@ mod tests {
             observed("assets_changed"),
             "发件人"
         );
+        let wrong_case = present("mooglemail", 90, &["4401"]);
+        assert_eq!(
+            recover_return_take(return_take(), wrong_case, session.clone()),
+            observed("assets_changed"),
+            "非精确大小写系统发件人必须拒绝"
+        );
         let mut other_version = original_session();
         other_version.credential_version = 4;
         assert!(recover_return_take(return_take(), taken(), Some(other_version)).is_empty());

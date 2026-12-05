@@ -12,8 +12,9 @@ use auction_application::consignment::{
     SealedReservationSecret,
 };
 use auction_application::core::lower_hex;
+use auction_application::mail::zeroize_bytes;
 use auction_domain::consignment::{DepositError, TokenText, format_token, parse_token};
-use auction_domain::valid_text;
+use auction_domain::{DataKeyDomain, valid_text};
 use ring::aead;
 use ring::hmac;
 use ring::rand::{SecureRandom, SystemRandom};
@@ -153,13 +154,23 @@ pub enum ConsignmentSecretError {
 /// 新信封写入器；只持有当前数据钥。
 pub struct ConsignmentSecretSealer {
     data_key: Arc<DataKey>,
+    domain: Option<DataKeyDomain>,
     random: SystemRandom,
 }
 
 impl ConsignmentSecretSealer {
     /// 建立写入器；装配层应传入凭据域当前数据钥。
     pub fn new(data_key: Arc<DataKey>) -> Self {
-        Self { data_key, random: SystemRandom::new() }
+        Self { data_key, domain: None, random: SystemRandom::new() }
+    }
+
+    /// 由凭据域密钥环建立写入器；非 `Credential` 域在封装时失败关闭。
+    pub fn from_keyring(keys: &Keyring) -> Self {
+        Self {
+            data_key: Arc::clone(keys.current()),
+            domain: Some(keys.domain()),
+            random: SystemRandom::new(),
+        }
     }
 
     /// 封装备预约码；AAD 绑定预约、代次与卖家。
@@ -199,6 +210,9 @@ impl ConsignmentSecretSealer {
         fingerprint_domain: &[u8],
         plaintext: &[u8],
     ) -> Result<ConsignmentSecretEnvelope, ConsignmentSecretError> {
+        if self.domain.is_some_and(|domain| domain != DataKeyDomain::Credential) {
+            return Err(ConsignmentSecretError::WrongDomain);
+        }
         let key = self.data_key.aead_key().map_err(encryption_failure)?;
         let mut nonce = [0_u8; NONCE_LENGTH];
         self.random.fill(&mut nonce).map_err(random_source_failure)?;
@@ -211,7 +225,7 @@ impl ConsignmentSecretSealer {
         ) {
             Ok(tag) => tag,
             Err(error) => {
-                ciphertext.fill(0);
+                zeroize_bytes(&mut ciphertext);
                 return Err(encryption_failure(error));
             }
         };
@@ -283,7 +297,7 @@ impl ConsignmentSecretOpener {
         fingerprint_domain: &[u8],
         envelope: &ConsignmentSecretEnvelope,
     ) -> Result<SensitiveBytes, ConsignmentSecretError> {
-        if self.keys.domain() != auction_domain::DataKeyDomain::Credential {
+        if self.keys.domain() != DataKeyDomain::Credential {
             return Err(ConsignmentSecretError::WrongDomain);
         }
         let data_key = self.keys.resolve(envelope.encryption_key_id()).map_err(|error| {
@@ -382,11 +396,15 @@ pub enum ConsignmentReservationCryptoConfigError {
         "寄售已启用，但缺少 credential 数据密钥；请在 secrets.toml 配置 credential_data_key_id 与 credential_data_key"
     )]
     MissingCredentialKey,
+    /// 密钥环域不是寄售秘密使用的凭据域。
+    #[error("寄售已启用，但数据密钥环域不是 credential")]
+    WrongDomain,
 }
 
 /// 按寄售是否激活与已加载的凭据域密钥环构造预约码加密器。
 ///
 /// 未激活时不要求密钥并返回 `None`；激活且缺少密钥环返回固定错误，调用方必须拒绝启动。
+/// 密钥环域不是 `Credential` 时同样返回错误，失败关闭。
 /// 该判定只读取已加载的密钥环，不回显密钥 ID 或材料。
 pub fn consignment_reservation_crypto(
     enabled: bool,
@@ -396,8 +414,11 @@ pub fn consignment_reservation_crypto(
         return Ok(None);
     }
     let keyring = keyring.ok_or(ConsignmentReservationCryptoConfigError::MissingCredentialKey)?;
+    if keyring.domain() != DataKeyDomain::Credential {
+        return Err(ConsignmentReservationCryptoConfigError::WrongDomain);
+    }
     Ok(Some(Arc::new(ConsignmentReservationCrypto::new(
-        ConsignmentSecretSealer::new(Arc::clone(keyring.current())),
+        ConsignmentSecretSealer::from_keyring(&keyring),
         ConsignmentSecretOpener::new(keyring),
     ))))
 }
@@ -429,7 +450,7 @@ impl SensitiveBytes {
 
 impl Drop for SensitiveBytes {
     fn drop(&mut self) {
-        self.0.fill(0);
+        zeroize_bytes(&mut self.0);
     }
 }
 
@@ -715,5 +736,36 @@ mod tests {
     #[test]
     fn inactive_reservation_crypto_does_not_require_a_key() {
         assert!(consignment_reservation_crypto(false, None).expect("未激活时不要求密钥").is_none());
+    }
+
+    #[test]
+    fn wrong_data_key_domain_fails_closed_for_sealer_and_constructor() {
+        let key = Arc::new(
+            DataKey::from_base64("fixture-wrong-domain-key", &BASE64.encode([8_u8; 32]))
+                .expect("固定数据钥"),
+        );
+        let token = auction_domain::consignment::format_token([4_u8; 32]);
+        for wrong_domain in
+            [DataKeyDomain::Equipment, DataKeyDomain::UserLogin, DataKeyDomain::MailDiagnostics]
+        {
+            let keyring = Arc::new(Keyring::single(wrong_domain, Arc::clone(&key)));
+            let sealer = ConsignmentSecretSealer::from_keyring(&keyring);
+            assert_eq!(
+                sealer.seal_reservation(Uuid::from_u128(1), 1, Uuid::from_u128(2), &token),
+                Err(ConsignmentSecretError::WrongDomain)
+            );
+            assert_eq!(
+                sealer.seal_evidence(
+                    Uuid::from_u128(3),
+                    MailEvidencePurpose::Manifest,
+                    "fixture-owner",
+                    b"fixture",
+                ),
+                Err(ConsignmentSecretError::WrongDomain)
+            );
+            let error = consignment_reservation_crypto(true, Some(keyring))
+                .expect_err("非凭据域密钥环必须拒绝构造预约加密器");
+            assert_eq!(error, ConsignmentReservationCryptoConfigError::WrongDomain);
+        }
     }
 }

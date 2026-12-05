@@ -111,7 +111,7 @@ WebSocket 每帧是一个 JSON 对象；HTTP 回放的 `events` 数组元素形�
 
 ## WebSocket：`/api/v1/ws`
 
-- 查询参数只能是 `auction_id=<UUID>`；其他参数（包括 `scope`）返回 400 `invalid_query`。
+- 查询参数只允许 `auction_id=<UUID>`（必填）与可选的 `independent_build=1`（Solid 页面能力声明；其他取值或其余参数包括 `scope` 返回 400 `invalid_query`）。
 - **必须已登录**（会话 Cookie），并通过 origin allowlist 与连接尝试限流；匿名连接返回 401。已结算或不存在的拍卖返回 404。
 - 容量：每进程最多 1024 条连接、每用户 8 条；超限返回 429（`realtime_busy`）。
 - HTTP/1.1 使用 `GET` Upgrade，HTTP/2 使用扩展 `CONNECT`。

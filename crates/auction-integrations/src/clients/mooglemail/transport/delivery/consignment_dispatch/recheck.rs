@@ -9,6 +9,7 @@
 
 use std::fmt;
 
+use auction_application::delivery::DeliverySendCredentialBinding;
 use auction_application::mail::mail_recipient_is_list_projection;
 use auction_time::Timestamp;
 
@@ -44,6 +45,8 @@ pub struct ConsignmentDispatchRecheckTarget {
     pub cod: i64,
     /// 冻结附件（按文本升序）。
     pub equipment_ids: Vec<String>,
+    /// 起写事务冻结的发信凭据绑定；只读复核前须与当前会话凭据一致。
+    pub credential: Option<DeliverySendCredentialBinding>,
 }
 
 impl fmt::Debug for ConsignmentDispatchRecheckTarget {
@@ -63,6 +66,8 @@ pub enum ConsignmentDispatchRecheck {
     Found(ConsignmentDispatchSent),
     /// 列表已覆盖到 `sending_at`，没有相符的邮件。
     NotFound,
+    /// 当前会话凭据或账号归属与冻结发送绑定不符：未读取 Sent 箱，交待确认处理。
+    CredentialMismatch,
     /// 读取失败、列表未覆盖、候选过多或多封相符：无法确定。
     Unavailable,
 }
@@ -85,9 +90,28 @@ impl MoogleMailDeliveryTransport {
                 return ConsignmentDispatchRecheck::Unavailable;
             }
         };
+        if session.observation_credential_binding() != target.credential {
+            tracing::warn!(
+                world = world.as_str(),
+                code = "recheck_credential_mismatch",
+                "寄售派发复核当前会话凭据与冻结绑定不符，不读取 Sent 箱"
+            );
+            return ConsignmentDispatchRecheck::CredentialMismatch;
+        }
         match self.find_dispatch_sent(session.cookie(), target).await {
             Ok(outcome) => match session.check_current().await {
-                Ok(()) => outcome,
+                Ok(()) => {
+                    if session.observation_credential_binding() != target.credential {
+                        tracing::warn!(
+                            world = world.as_str(),
+                            code = "recheck_credential_mismatch",
+                            "寄售派发复核完成后会话凭据已变化，不采信本次读取"
+                        );
+                        ConsignmentDispatchRecheck::CredentialMismatch
+                    } else {
+                        outcome
+                    }
+                }
                 Err(error) => {
                     tracing::warn!(
                         world = world.as_str(),
@@ -244,6 +268,7 @@ mod tests {
             credits: 0,
             cod: 100,
             equipment_ids: vec!["42".to_owned()],
+            credential: None,
         }
     }
 

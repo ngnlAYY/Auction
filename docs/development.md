@@ -138,7 +138,7 @@ AUCTION_CONFIG_FILE="$dir/admin.toml" target/debug/auction-admin-api
 AUCTION_CONFIG_FILE="$dir/public.toml" target/debug/auction-public-api
 ```
 
-Solid 预览的两个新页面只能经 `AUCTION_WEB_STACK=solid` 构建后访问：Public 用 `/consignment/me/<listing_id>/deposit-instructions` 打开本人寄件指引（未上架或非寄售挂单会按页面状态显示），Admin 用 `/consignment/deposits/<quarantine_id>` 打开邮件隔离详情。Rust 版没有对应页面，同一地址会按未匹配路径回退。这里只说明访问方式，不要求启动服务。
+Solid 预览的 18 个寄售页面只能经 `AUCTION_WEB_STACK=solid` 构建后访问：Public 共 12 个（`/consignment`、`/consignment/listings/<listing_id>`、`/consignment/new`、`/consignment/me`、`/consignment/me/<listing_id>`、`/consignment/me/<listing_id>/deposit-instructions`、`/consignment/me/<listing_id>/relist`、`/consignment/listings/<listing_id>/purchase`、`/consignment/orders`、`/consignment/orders/<contract_id>`、`/consignment/rights`、`/consignment/loss/<position_id>`），Admin 共 6 个（`/consignment`、`/consignment/listings/<listing_id>`、`/consignment/deposits/<quarantine_id>`、`/consignment/orders`、`/consignment/orders/<contract_id>`、`/consignment/positions/<position_id>/loss-case`）；明细见[web/README.md](../web/README.md)与[docs/contracts/routes.md#浏览器入口](contracts/routes.md#浏览器入口)。Rust 版没有对应寄售页面，同一地址会按未匹配路径回退。这里只说明访问方式，不要求启动服务。
 
 验收停用时先停止三个进程，再把公共开关改回 `false`，从 Worker 开始重新启动。预览数据库及其备份不得作为生产升级输入。
 

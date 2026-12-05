@@ -4,10 +4,12 @@
 use auction_application::recovery::RecoveryCommandError;
 use auction_domain::legacy_natural_key_uuid;
 use auction_time::Timestamp;
+use serde_json::json;
 use sqlx::Postgres;
 use uuid::Uuid;
 
 use crate::database::TrackedTransaction as Transaction;
+use crate::database::recovery::commands::confirm::insert_worker_recovery_audit;
 use crate::database::recovery::commands::mapping::{map_reversal_error, map_sql_error};
 use crate::database::recovery::commands::superseded::{
     SupersedingActor, retire_superseded_dispatch,
@@ -43,10 +45,7 @@ pub(super) async fn return_to_seller(
         cod_return_count,
         cod_return_limit,
     } = context;
-    // 收口会冲正补偿池；先锁池，再写入经外键引用 worlds 的义务，与结算锁顺序一致。
-    crate::database::settlement::compensation_reversal::lock_pool(transaction)
-        .await
-        .map_err(map_reversal_error)?;
+    // 补偿池、世界、拍卖与恢复行已由调用方按全局锁序持有；这里只创建退出义务与收口履约。
     let obligation_id = legacy_natural_key_uuid(
         "auction.recovery.cod-return.seller-return.v1",
         &[recovery_id.as_bytes()],
@@ -118,10 +117,26 @@ pub(super) async fn return_to_seller(
     )
     .await?;
 
-    for (obligation, failure_code) in [
+    let mut fulfillment_updates = [
         (payment_obligation_id, "cod_returned_three_times"),
         (seller_payout_obligation_id, "equipment_returned_to_seller"),
-    ] {
+    ];
+    fulfillment_updates.sort_by_key(|(obligation, _)| *obligation);
+    let ordered_obligations: Vec<Uuid> =
+        fulfillment_updates.iter().map(|(obligation, _)| *obligation).collect();
+    sqlx::query(
+        "SELECT obligation_id
+         FROM public.settlement_obligation_fulfillments
+         WHERE obligation_id = ANY($1)
+         ORDER BY obligation_id
+         FOR UPDATE",
+    )
+    .bind(&ordered_obligations)
+    .execute(&mut **transaction)
+    .await
+    .map_err(map_sql_error)?;
+
+    for (obligation, failure_code) in fulfillment_updates {
         let updated = sqlx::query_scalar::<_, Uuid>(
             r#"UPDATE public.settlement_obligation_fulfillments
                SET execution_state = 'failed',
@@ -244,6 +259,23 @@ pub(super) async fn return_to_seller(
     )
     .await
     .map_err(map_reversal_error)?;
+    insert_worker_recovery_audit(
+        transaction,
+        recovery_id,
+        "auction.recovery.cod_returned_to_seller",
+        now,
+        json!({
+            "previous_stage": "reclaiming",
+            "next_stage": "completed",
+            "previous_state_version": state_version,
+            "state_version": next_state_version,
+            "resolution": "returned_after_three_cod_returns",
+            "withdrawn_return_obligation_id": obligation_id,
+            "cod_return_count": cod_return_count,
+            "cod_return_limit": cod_return_limit,
+        }),
+    )
+    .await?;
 
     Ok((
         "completed".to_owned(),

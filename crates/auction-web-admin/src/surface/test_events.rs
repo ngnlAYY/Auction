@@ -33,6 +33,10 @@ pub(super) fn dispatch_click_event(dom: &VirtualDom, target: ElementId) {
     dispatch(dom, target, "click", Box::new(ClickEvent), true);
 }
 
+pub(super) fn dispatch_mouse_event(dom: &VirtualDom, target: ElementId, name: &str) {
+    dispatch(dom, target, name, Box::new(ClickEvent), false);
+}
+
 fn dispatch(
     dom: &VirtualDom,
     target: ElementId,

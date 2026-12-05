@@ -135,11 +135,10 @@ function decode(
       return (
         envelope !== null &&
         jsonHasExactKeys(envelope, RESPONSE_KEYS) &&
-        // 已知差异：JSON.parse 已把 `1.0000000000000001` 舍入成 1，JS 无法还原原始写法；
-        // 后端只输出整数版本，这里仍按安全整数失败关闭。
         (int(envelope.version) ?? 0) > 0
       );
     },
+    { integerPaths: [["data", "version"]] },
   );
   if (
     !result.ok ||

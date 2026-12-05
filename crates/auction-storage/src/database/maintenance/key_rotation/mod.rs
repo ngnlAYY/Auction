@@ -3,6 +3,7 @@
 use std::fmt;
 
 use auction_application::consignment::ChallengeAad;
+use auction_application::mail::zeroize_bytes;
 use auction_domain::DataKeyDomain;
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row};
@@ -232,8 +233,8 @@ impl StoredKeyEnvelope {
 
     /// 读取后清理信封缓冲，避免长期驻留。
     pub fn clear(&mut self) {
-        self.ciphertext.fill(0);
-        self.nonce.fill(0);
+        zeroize_bytes(&mut self.ciphertext);
+        zeroize_bytes(&mut self.nonce);
         self.fingerprint.clear();
     }
 }
@@ -267,8 +268,8 @@ pub struct RotatedKeyEnvelope {
 
 impl Drop for RotatedKeyEnvelope {
     fn drop(&mut self) {
-        self.ciphertext.fill(0);
-        self.nonce.fill(0);
+        zeroize_bytes(&mut self.ciphertext);
+        zeroize_bytes(&mut self.nonce);
         self.fingerprint.clear();
     }
 }

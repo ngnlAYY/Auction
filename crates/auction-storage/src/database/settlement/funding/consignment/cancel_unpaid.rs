@@ -95,7 +95,9 @@ pub(crate) async fn cancel_unpaid_in_tx(
     }
 }
 
-/// “买家从未付款”的资金侧证明：没有 funded 投影、收款收据、本合同的资金分录，付款义务未满足。
+/// “买家从未付款”的资金侧证明：没有 funded 投影、收款收据、本合同非载体用途的资金分录，
+/// 付款义务未满足。载体发信占用的 `carrier` / `carrier_writeoff` 分录是 Bot 载体资金流转，
+/// 不代表买家付款（保护 Isekai 未付退件可正常取消）。
 async fn ensure_never_paid(
     tx: &mut Transaction<'_, Postgres>,
     contract_id: Uuid,
@@ -107,7 +109,8 @@ async fn ensure_never_paid(
                  SELECT 1 FROM public.settlement_funding_entries AS entry
                  JOIN public.settlement_funding_allocations AS allocation
                    ON allocation.id IN (entry.debit_id, entry.credit_id)
-                 WHERE allocation.consignment_contract_id = $1)
+                 WHERE allocation.consignment_contract_id = $1
+                   AND allocation.purpose NOT IN ('carrier', 'carrier_writeoff'))
              OR EXISTS (
                  SELECT 1 FROM public.settlement_obligations AS obligation
                  JOIN public.settlement_obligation_fulfillments AS fulfillment

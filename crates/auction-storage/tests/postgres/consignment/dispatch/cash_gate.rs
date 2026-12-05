@@ -32,7 +32,7 @@ use super::carrier_funding::{
     BALANCE, Carrier, Mode, OWN, UID, carrier, cash_evidence, ledger, own, send_writes,
 };
 use super::cash_rounds::{
-    allocation, frozen, insert_round, release_for_dispatch, sent, start_round,
+    allocation, claim_delivery, frozen, insert_round, release_for_dispatch, sent, start_round,
 };
 use super::fixture::{CONTENT, at, binding, uuid, work_store};
 use super::worker_chain::{Chain, delivery_facts};
@@ -278,7 +278,18 @@ async fn postgres_consignment_dispatch_credits_on_a_non_cash_obligation_fail_clo
     let delivery = insert_round(pool, &key, &handoff, "FakeSellerTwo", None).await;
     let before = ledger(pool).await;
 
-    let (_attempt, started) = start_round(&seeded, key, handoff, delivery, binding()).await;
+    let token = Uuid::new_v4();
+    claim_delivery(pool, delivery, token).await;
+    let attempt = AttemptKey { delivery_id: delivery, fence: 1 };
+    let service = seeded.service();
+    let attempt_denied = service.start_attempt(key, attempt, token, handoff).await;
+    assert_eq!(
+        attempt_denied.expect_err("未就绪下游义务登记尝试应拒绝"),
+        ConsignmentError::Deposit(DepositBusinessRejection::ActionNotAllowed)
+    );
+    let evidence =
+        cash_evidence(pool, attempt, token, &binding(), UID, Some(BALANCE), Timestamp::now()).await;
+    let started = service.mark_cash_write_started(attempt, token, Some(binding()), &evidence).await;
 
     assert!(started.is_err(), "{started:?}");
     assert_eq!(send_writes(pool, delivery).await, (0, 0, 0), "零许可、零起写账本");

@@ -493,3 +493,44 @@ async fn postgres_register_rejects_unavailable_database_world_even_when_config_a
     }
     assert!(f.crypto.seals.lock().unwrap().is_empty());
 }
+
+/// `[ST-P1-7]`：解耦目录可见与写侧占用；在库/代管态及未释放强占用（含 `available`）必须阻断
+/// 匿名直挂冒用 Bot 名劫持在管装备，同时不影响公开目录谓词。
+#[tokio::test]
+async fn postgres_register_blocks_anonymous_impersonation_on_custody_and_claims() {
+    let database = crate::support::TestDatabase::create().await.expect("克隆模板库");
+    let owner = database.maintenance_store().await.expect("维护连接");
+    let runtime = database.store().await.expect("运行账号");
+    super::super::contracts::fixture::seed_main_custody(owner.postgres_pool()).await;
+    sqlx::query(
+        "UPDATE public.consignment_lookup_control
+         SET admitting = true, enabled_epoch = 1,
+             worker_ready_until = statement_timestamp() + interval '1 hour'
+         WHERE id = 1",
+    )
+    .execute(owner.postgres_pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE public.consignment_replay_keys
+         SET wrapped_key = decode(repeat('c3', 48), 'hex'),
+             nonce = decode(repeat('d4', 12), 'hex')
+         WHERE write_current",
+    )
+    .execute(owner.postgres_pool())
+    .await
+    .unwrap();
+
+    let crypto = Crypto::default();
+    let bot_name = ListingSellerName::new("FakeBotName").unwrap();
+    let key = EquipmentKey::new(FAKE_KEY).unwrap();
+    let g = gear("main", "42");
+    let mut cmd = register(new_id(), new_id(), &g, &key, SELLER, ListingMode::Direct);
+    cmd.input.seller = RegistrationSeller::GameName(&bot_name);
+
+    assert_eq!(
+        runtime.register(cmd, Some(&crypto), Some(&crypto)).await.unwrap().into_result(),
+        Err(Rejection::EquipmentBusy.into())
+    );
+    assert!(crypto.seals.lock().unwrap().is_empty(), "被写侧占用拦截不得封包或建挂单");
+}

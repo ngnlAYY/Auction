@@ -42,16 +42,25 @@ export type RelistReceipt = RelistReceiptV2;
 
 const GUARD_REJECTIONS: Readonly<Record<string, number>> = {
   invalid_expected_user_id: 400,
+  invalid_listing_id: 400,
+  invalid_command_id: 400,
+  invalid_listing_request: 400,
+  invalid_query: 400,
+  invalid_request: 400,
   unauthenticated: 401,
+  origin_forbidden: 403,
   session_changed: 409,
+  body_too_large: 413,
+  unsupported_media_type: 415,
   rate_limited: 429,
 };
 // 重列的拒绝码；只有这些状态码与协议码的组合能证明首次写入被拒绝。
+// `consignment_disabled` 在后端先只读重放账本、未命中才返 404，因此重放也证明原命令未生效。
 const RELIST_REJECTIONS: Readonly<Record<string, number>> = {
   ...GUARD_REJECTIONS,
-  invalid_request: 400,
   participant_ineligible: 403,
   action_not_allowed: 403,
+  consignment_disabled: 404,
   command_id_conflict: 409,
   stale_version: 409,
   listing_not_active: 409,
@@ -64,7 +73,6 @@ const RELIST_REJECTIONS: Readonly<Record<string, number>> = {
 };
 const ERROR_CODES = new Set([
   ...Object.keys(RELIST_REJECTIONS),
-  "consignment_disabled",
   "consignment_unavailable",
   "listing_not_found",
   "outcome_unknown",

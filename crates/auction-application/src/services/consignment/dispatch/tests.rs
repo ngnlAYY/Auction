@@ -118,6 +118,39 @@ fn write_start_command_identity_follows_the_fence_and_the_digest_follows_the_cla
 }
 
 #[test]
+fn record_evidence_digest_ignores_wall_clock_and_tracks_evidence_fields() {
+    use auction_domain::consignment::dispatch::EvidenceCategory;
+
+    let attempt = AttemptKey { delivery_id: id(50), fence: 1 };
+    let first = encoding::record_evidence(&encoding::EvidenceFacts {
+        attempt: &attempt,
+        category: EvidenceCategory::SentBinding,
+        remote_observation_id: "3125344",
+        validator_version: "v1",
+        evidence_digest: &[0x22; 32],
+    });
+    let reobserved = encoding::record_evidence(&encoding::EvidenceFacts {
+        attempt: &attempt,
+        category: EvidenceCategory::SentBinding,
+        remote_observation_id: "3125344",
+        validator_version: "v1",
+        evidence_digest: &[0x22; 32],
+    });
+    assert_eq!(first, reobserved);
+
+    // 同一 `(attempt, category, remote_observation_id)` 若证据摘要变化仍须冲突。
+    let changed = encoding::record_evidence(&encoding::EvidenceFacts {
+        attempt: &attempt,
+        category: EvidenceCategory::SentBinding,
+        remote_observation_id: "3125344",
+        validator_version: "v1",
+        evidence_digest: &[0x33; 32],
+    });
+    assert_eq!(changed.0, first.0);
+    assert_ne!(changed.1, first.1);
+}
+
+#[test]
 fn write_start_digest_binds_the_credential_but_keeps_the_command_identity() {
     let attempt = AttemptKey { delivery_id: id(50), fence: 1 };
     let binding = |version: i64| DeliverySendCredentialBinding {

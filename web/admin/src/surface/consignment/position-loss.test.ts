@@ -2,6 +2,7 @@
 // 未知写只能原样重送，版本落后不自动重试。
 
 import { expect, test } from "bun:test";
+import { pageComponent } from "@auction/web-shared/router";
 
 import {
   installFixtureFetch,
@@ -10,6 +11,9 @@ import {
   TEST_SESSION_BODY,
 } from "../../api/api-request-fixture";
 import { loadRenderModule } from "../../solid-render-fixture.test";
+import { cleanupScope, preserveProperty } from "../../test-scope-fixture";
+import { sessionBody } from "../auth/effects-session-fixture";
+import { withLayout } from "../auth/session-render-fixture.test";
 import { requireElement, withAdminTree } from "../settlement/settlement-tree-fixture.test";
 import { settle } from "../solid-dom-fixture";
 import {
@@ -234,5 +238,84 @@ test("确认遇 stale_version：提示重读，不自动重试也不给原样重
     expect(button(tree, "原样重试")).toBeNull();
     expect(present(tree, "挂单已变化，请刷新后确认")).toBe(true);
     expect(tree.router.currentLocationString()).toBe(DETAIL_PAGE);
+  });
+});
+
+test("已录入证据在空闲期可点击重新录入返回证据表单，未决期间禁用重置", async () => {
+  await withEntry("in_custody", [failure(503, "outcome_unknown")], async (tree, server) => {
+    submitProof(tree);
+    await settle();
+    expect(present(tree, PROOF)).toBe(true);
+    const reset = requireElement(button(tree, "重新录入灭失证据"), "重新录入灭失证据");
+    expect(reset.disabled).toBe(false);
+    reset.click();
+    await settle();
+    expect(present(tree, PROOF)).toBe(false);
+    expect(button(tree, "录入灭失证据")).not.toBeNull();
+
+    submitProof(tree);
+    await settle();
+    expect(server.proofs).toHaveLength(2);
+    submitConfirm(tree);
+    await settle();
+    expect(requireElement(button(tree, "重新录入灭失证据"), "未决时的重置").disabled).toBe(true);
+  });
+});
+
+test("录入证据期间离开详情页后由外壳交付证据编号回执", async () => {
+  const { detailPage } = await loadRenderModule<typeof import("./detail")>(
+    `${import.meta.dir}/detail.tsx`,
+    "detailPage",
+  );
+  const { ADMIN_PAGES } = await loadRenderModule<typeof import("../router")>(
+    new URL("../router/index.tsx", import.meta.url).pathname,
+    "NotFoundPage",
+  );
+  await withLayout(DETAIL_PAGE, async ({ document, stubs, router }) => {
+    const scope = cleanupScope();
+    const deferredProof = Promise.withResolvers<Response>();
+    try {
+      scope.defer(preserveProperty(ADMIN_PAGES, "ConsignmentListing"));
+      Object.defineProperty(ADMIN_PAGES, "ConsignmentListing", {
+        value: pageComponent(detailPage),
+      });
+      const session = sessionBody();
+      if (session.kind !== "response") throw new Error("缺少认证会话回执");
+      const shellFetch = globalThis.fetch;
+      scope.defer(
+        installFixtureFetch(async (input, init) => {
+          const request = recordRequest(input, init);
+          switch (new URL(request.url, "https://auction.test").pathname) {
+            case DETAIL:
+              return reply(success(adminDetail(listing("in_custody"))));
+            case SESSION:
+              return new Response(session.body, { status: session.status });
+            case PROOFS: {
+              const id = commandId(request.body);
+              void deferredProof;
+              return deferredProof.promise.then(() => reply(success(proofReceipt(id))));
+            }
+            default:
+              return shellFetch(input, init);
+          }
+        }),
+      );
+      stubs.get.finish(session);
+      await settle();
+
+      submitProof(document);
+      await settle();
+      // 在证明提交未返回前导航离开详情页。
+      router.push("/consignment");
+      await settle();
+      expect(router.currentLocationString()).toBe("/consignment");
+
+      deferredProof.resolve(new Response("ok"));
+      await settle();
+      expect(present(document, `已取得灭失证据： ${PROOF}`)).toBe(true);
+    } finally {
+      deferredProof.resolve(reply(success(proofReceipt("00000000-0000-4000-8000-000000000099"))));
+      scope.dispose();
+    }
   });
 });

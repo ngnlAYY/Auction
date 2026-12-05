@@ -13,6 +13,7 @@ import {
   purchaseConsignmentListing,
   purchaseWriteRejected,
 } from "./consignment-orders";
+import { registerPublicSessionCheckTrigger } from "./session";
 
 const FIXTURES = new URL(
   "../../../../crates/auction-contracts/tests/fixtures/public/",
@@ -143,6 +144,43 @@ test("非本人订单的 404 listing_not_found 原样传出，不当作空订单
     );
     expect(result).toEqual({ ok: false, error: { status: 404, code: "listing_not_found" } });
   } finally {
+    transport.restore();
+  }
+});
+
+test("下单收到 401 响应头后在读正文期间中止，仍补发延迟的 401 会话观测", async () => {
+  const observed: string[] = [];
+  const stop = registerPublicSessionCheckTrigger((reason) => {
+    observed.push(reason);
+  });
+  const controller = new AbortController();
+  const transport = fakeFetch(
+    () =>
+      new Response(
+        new ReadableStream({
+          start(stream) {
+            stream.enqueue(new Uint8Array([1]));
+          },
+          pull(stream) {
+            controller.abort();
+            stream.error(new Error("aborted"));
+          },
+        }),
+        { status: 401, headers: { "content-type": "application/json" } },
+      ),
+  );
+  try {
+    const result = await purchaseConsignmentListing(
+      ALICE.user_id,
+      LISTING,
+      request(),
+      controller.signal,
+      () => {},
+    );
+    expect(result).toEqual({ ok: false, error: { status: 0, code: "network_error" } });
+    expect(observed).toEqual(["authentication_failed"]);
+  } finally {
+    stop();
     transport.restore();
   }
 });

@@ -97,8 +97,8 @@ async fn load_current_return_take(
     lease: ReturnTakeLease,
 ) -> Result<Option<ReturnTakeClaim>, WriteError> {
     let row = sqlx::query(
-        "SELECT w.id, w.decision_id, w.delivery_id, w.manifest_digest, d.payload,
-                d.attempt_count, d.lease_expires_at
+        "SELECT w.id, w.decision_id, w.delivery_id, w.expected_observation_id, w.manifest_digest,
+                d.payload, d.attempt_count, d.lease_expires_at
          FROM public.consignment_return_intakes AS intake
          JOIN public.mail_disposition_work AS w
            ON w.id = intake.take_work_id AND w.delivery_id = intake.take_delivery_id
@@ -135,6 +135,7 @@ async fn load_current_return_take(
             .map_err(invariant_decoding("consignment_work_attempt"))?,
         lease_until: row.try_get("lease_expires_at")?,
         manifest: manifest_from_payload(&payload, manifest_digest)?,
+        expected_observation_id: row.try_get("expected_observation_id")?,
     };
     Ok(Some(ReturnTakeClaim { intake_id: lease.intake_id, work }))
 }

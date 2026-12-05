@@ -106,6 +106,7 @@ pub fn recovery_confirmation_requires_blacklist(
 pub fn allowed_recovery_commands(entry: &RecoveryReportEntry) -> Vec<String> {
     if entry.stage != "reclaiming"
         || entry.blocking_code.is_some()
+        || entry.send_attribution_blocker.is_some()
         // 人工对账中的投递必须先由 Admin 处理；确认事务在任何证据校验之前就拒绝。
         || entry.manual_reconcile_delivery_id.is_some()
         // 收口只接受收回投递产生的取回证明；其他非空证明同样不可确认。
@@ -322,5 +323,9 @@ mod tests {
         let mut manual = entry("isekai", 1, 3, take());
         manual.manual_reconcile_delivery_id = Some(SettlementId::from_uuid(Uuid::from_u128(9)));
         assert!(allowed_recovery_commands(&manual).is_empty());
+
+        let mut attribution_blocked = entry("isekai", 1, 3, take());
+        attribution_blocked.send_attribution_blocker = Some("send_after_return".to_owned());
+        assert!(allowed_recovery_commands(&attribution_blocked).is_empty());
     }
 }

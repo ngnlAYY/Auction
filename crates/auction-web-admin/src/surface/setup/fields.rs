@@ -32,6 +32,8 @@ pub(super) fn SetupInput(
         p { id: help_id, class: "admin-setup__hint", {t!(&format!("{id}-help"))} }
     };
 
+    let current_value = draft.read().value(field).to_owned();
+
     rsx! {
         div { class: "admin-setup__field",
             label { r#for: id, {t!(id)} }
@@ -44,14 +46,19 @@ pub(super) fn SetupInput(
                     disabled: busy,
                     aria_invalid: invalid.to_string(),
                     aria_describedby: description,
-                    value: draft.read().value(field).to_owned(),
+                    value: current_value,
                     oninput: move |event| {
                         if busy { return; }
                         draft.write().set(field, event.value());
                         issues.write().retain(|issue| !field.related(issue.field));
                     },
                     for (value, label) in SetupField::WEEKDAYS {
-                        option { value, {t!(label)} }
+                        // 动态选项在 select 之后挂载，逐项标记 selected 以保持首帧选中与草稿一致。
+                        option {
+                            value,
+                            selected: current_value == value,
+                            {t!(label)}
+                        }
                     }
                 }
             } else {
@@ -72,7 +79,7 @@ pub(super) fn SetupInput(
                     maxlength: field.maximum_bytes().map(|maximum| maximum as i64),
                     aria_invalid: invalid.to_string(),
                     aria_describedby: description,
-                    value: draft.read().value(field).to_owned(),
+                    value: current_value,
                     oninput: move |event| {
                         if busy { return; }
                         let value = event.value();
@@ -172,5 +179,36 @@ pub(super) fn SetupErrors(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dioxus::prelude::*;
+
+    use super::super::draft::{SetupDraft, SetupField};
+    use super::SetupInput;
+    use crate::surface::realtime::{TestPage, selected_options};
+
+    #[test]
+    fn weekday_select_marks_the_current_option_selected_on_initial_render() {
+        let (_page, edits) = TestPage::mount(
+            || {
+                let mut initial = SetupDraft::default();
+                initial.set(SetupField::ScheduleOpenDay, "Wednesday".to_owned());
+                let draft = use_signal(|| initial);
+                let issues = use_signal(Vec::new);
+                rsx! {
+                    SetupInput {
+                        field: SetupField::ScheduleOpenDay,
+                        draft,
+                        issues,
+                        busy: false,
+                    }
+                }
+            },
+            "",
+        );
+        assert_eq!(selected_options(&edits), ["Wednesday"]);
     }
 }

@@ -8,7 +8,7 @@ use auction_application::mail::{
     MailDiagnosticContext, MailDiagnosticOutcome, MailDiagnosticRecorder, MailDiagnosticStage,
     MailEquipmentDiagnosticCategory, MailEquipmentDiagnosticContext,
     MailEquipmentDiagnosticSnapshot, MailEquipmentDiagnosticStage, MailEquipmentEvidenceStatus,
-    MailEquipmentObservation, PreparedMailEvidence,
+    MailEquipmentObservation, PreparedMailEvidence, zeroize_bytes,
 };
 
 use super::{DiagnosticReporter, EquipmentSourceAdapter};
@@ -26,7 +26,7 @@ pub(super) fn prepare_observation(
 ) -> MailEquipmentObservation {
     let Some(recorder) = adapter.diagnostics.as_ref() else {
         if let Some(bytes) = body.as_mut() {
-            bytes.fill(0);
+            zeroize_bytes(bytes);
         }
         return MailEquipmentObservation {
             context,
@@ -43,7 +43,7 @@ pub(super) fn prepare_observation(
     let prepared =
         recorder.prepare_response(diagnostic_context(&context, stage), status, body.as_deref());
     if let Some(bytes) = body.as_mut() {
-        bytes.fill(0);
+        zeroize_bytes(bytes);
     }
     match prepared {
         Ok(prepared) => MailEquipmentObservation {

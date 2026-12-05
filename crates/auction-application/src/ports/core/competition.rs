@@ -214,6 +214,7 @@ pub type TransactionFuture<'a, T, E> = Pin<Box<dyn Future<Output = Result<T, E>>
 ///
 /// `Inserted` 表示本事务新写入账本；`Duplicate` 表示同一命令已由并发事务提交，调用方
 /// 必须按账本结果重放，绝不能再次应用计划（否则同一命令会写两遍事实）。
+#[must_use]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CommandInsert {
     Inserted,

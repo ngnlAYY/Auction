@@ -199,6 +199,8 @@ pub struct VerifyRightCommand {
     pub code: ChallengeCode,
     /// 规范摘要，不含码明文。
     pub request_hash: RequestHash,
+    /// 使用保留旧密钥派生的候选请求摘要；仅用于核验重放区分“密钥轮换后同码重放(403)”与“换码冲突(409)”。
+    pub previous_request_hashes: Vec<RequestHash>,
 }
 
 /// 续办命令。

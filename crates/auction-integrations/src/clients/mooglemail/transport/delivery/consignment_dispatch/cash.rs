@@ -6,8 +6,6 @@
 //! （与拍卖现金发送同一实现）在账户锁下与该 UID 的全部未支出占用比较，本模块不复制第二份规则。证据绑定本次
 //! 尝试、投递租约与冻结身份摘要，起写事务据此拒绝挪用。日志只记世界、投递与固定分类码。
 
-use std::time::Instant;
-
 use auction_application::core::RequestHash;
 use auction_application::core::diagnostics::DiagnosticContext;
 use auction_application::settlement::{
@@ -16,9 +14,10 @@ use auction_application::settlement::{
 };
 use auction_domain::consignment::dispatch::{AttemptKey, dispatch_attempt_id};
 use auction_time::Timestamp;
+use tokio::time::Instant;
 use uuid::Uuid;
 
-use super::{ConsignmentDispatchMail, PREPARE_BUDGET};
+use super::ConsignmentDispatchMail;
 use crate::clients::mooglemail::MoogleMailWorld;
 use crate::clients::mooglemail::gateway::MoogleMailCredentialSession;
 use crate::clients::mooglemail::transport::types::MoogleMailDeliveryTransport;
@@ -74,11 +73,12 @@ impl CashBinding {
 }
 
 impl MoogleMailDeliveryTransport {
-    /// 在派发准备的同一独占会话里读取资金证据并核对（见模块说明）；不满足返回 `None`，不写远端。
+    /// 在派发准备的同一独占会话里读取资金证据并核对（见模块说明）；不满足或超时返回 `None`，不写远端。
     pub(super) async fn consignment_cash_evidence(
         &self,
         session: &MoogleMailCredentialSession,
         cash: &CashBinding,
+        deadline: Instant,
     ) -> Option<SettlementInternalEvidenceSnapshot> {
         let context = DiagnosticContext {
             world: Some(cash.world.into()),
@@ -100,16 +100,30 @@ impl MoogleMailDeliveryTransport {
             world: cash.world.into(),
             equipment: None,
             observe_main_cash: cash.observe_main_cash,
-            deadline: internal_evidence_deadline(Instant::now() + PREPARE_BUDGET),
+            deadline: internal_evidence_deadline(deadline.into_std()),
         };
-        let snapshot = match gateway.read_internal_evidence_in_session(session, &request).await {
-            Ok(snapshot) => snapshot,
-            Err(error) => {
+        let snapshot = match tokio::time::timeout_at(
+            deadline,
+            gateway.read_internal_evidence_in_session(session, &request),
+        )
+        .await
+        {
+            Ok(Ok(snapshot)) => snapshot,
+            Ok(Err(error)) => {
                 safe_diagnostics::warn(
                     "mooglemail_send",
                     "read_consignment_cash_evidence",
                     safe_diagnostics::project(&error),
                     context,
+                );
+                return None;
+            }
+            Err(elapsed) => {
+                tracing::warn!(
+                    world = cash.world.as_str(),
+                    code = "cash_evidence_timeout",
+                    error = %elapsed,
+                    "寄售现金轮同会话资金证据读取超时，不发送"
                 );
                 return None;
             }

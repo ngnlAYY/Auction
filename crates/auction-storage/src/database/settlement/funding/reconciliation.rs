@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row};
 
 use crate::database::TrackedTransaction as Transaction;
+use crate::database::operations::audit_health::AuditWriteResult as _;
 use crate::database::settlement::funding::account::{LockedFundingAccount, lock_funding_account};
 use crate::database::settlement::funding::consignment::blockers::ensure_opening_allowed;
 use crate::database::settlement::funding::ledger::{allocation, issue, source};
@@ -194,6 +195,21 @@ async fn apply(
             "evidence_digest": evidence.digest
         });
         record_result(tx, command, &result, authorization).await?;
+        append_audit(
+            tx,
+            command,
+            "auction.funding.reconciliation_frozen",
+            serde_json::json!({
+                "command_id": command.command_id,
+                "account_version": version,
+                "account_status": "frozen",
+                "reason": "cash_shortfall",
+                "observed_credits": cash.credits,
+                "allocated_local": preview.allocated_local,
+                "evidence_digest": evidence.digest,
+            }),
+        )
+        .await?;
         return Ok(result);
     }
     if !preview.blockers.is_empty() {
@@ -295,6 +311,24 @@ async fn apply(
         }
     });
     record_result(tx, command, &result, authorization).await?;
+    append_audit(
+        tx,
+        command,
+        "auction.funding.reconciled",
+        serde_json::json!({
+            "command_id": command.command_id,
+            "opened": account.is_none(),
+            "source_id": source_id,
+            "account_version": version,
+            "account_status": "ready",
+            "allocated_credits": amount,
+            "isolated_liabilities": preview.isolated_liabilities,
+            "proprietary_credits": command.proprietary_credits,
+            "compensation_credits": command.compensation_credits,
+            "evidence_digest": evidence.digest,
+        }),
+    )
+    .await?;
     Ok(result)
 }
 
@@ -321,6 +355,35 @@ async fn record_result(
     .bind(authorization)
     .execute(&mut **tx)
     .await
+    .map_err(storage)?;
+    Ok(())
+}
+
+/// 与资金对账命令同事务追加不可变审计记录（不变量 3、8），写入失败时经审计健康计入故障并整笔回滚。
+async fn append_audit(
+    tx: &mut Transaction<'_, Postgres>,
+    command: &FundingReconciliationCommand,
+    action: &str,
+    metadata: serde_json::Value,
+) -> Result<(), FundingError> {
+    let metadata =
+        auction_application::core::cli_audit_metadata(command.operator_identity.as_ref(), metadata);
+    sqlx::query(
+        r#"INSERT INTO public.audit_records
+               (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result,
+                source, metadata)
+           VALUES ($1, clock_timestamp(), 'admin', $2, $3, 'funding_account', $4, 'success',
+                   $6, $5)"#,
+    )
+    .bind(command.command_id)
+    .bind(&command.actor)
+    .bind(action)
+    .bind(&command.expected_uid)
+    .bind(metadata)
+    .bind(if command.operator_identity.is_some() { "cli" } else { "admin" })
+    .execute(&mut **tx)
+    .await
+    .record_audit_failure()
     .map_err(storage)?;
     Ok(())
 }

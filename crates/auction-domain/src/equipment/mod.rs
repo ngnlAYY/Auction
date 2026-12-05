@@ -47,10 +47,14 @@ impl EquipmentKey {
         Ok(callback(bytes))
     }
 
-    /// 尽力清零并丢弃内部 key。
+    /// 尽力清零并丢弃内部 key；使用 volatile 写与编译器屏障避免清零在 Drop 前后被优化消除。
     pub fn clear(&mut self) {
         if let Some(bytes) = &mut self.bytes {
-            bytes.fill(0);
+            for byte in bytes {
+                // SAFETY: `byte` 是可变借用的已初始化字节，清零发生在置空之前。
+                unsafe { core::ptr::write_volatile(byte, 0) };
+            }
+            core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
         }
         self.bytes = None;
     }

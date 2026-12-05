@@ -71,6 +71,11 @@ pub(super) async fn claim_postgres(
     store.pool().observe_transaction(
         auction_observability::DatabaseTransactionOwner::DeliveryClaim,
         async {
+    let Some(lease_micros) =
+        lease_until.signed_duration_since(now).num_microseconds().filter(|value| *value > 0)
+    else {
+        return Err(repository_error("delivery claim 租约时间无效"));
+    };
     let pool = store.pool();
     let intervals = serde_json::to_value(store.delivery_send_intervals())
         .map_err(|_| repository_error("delivery 发送间隔无法序列化"))?;
@@ -107,7 +112,7 @@ pub(super) async fn claim_postgres(
                    )
                    OR (
                        status = 'claimed'
-                       AND lease_expires_at <= $1
+                       AND lease_expires_at <= (SELECT at FROM sql_clock)
                        AND (
                            origin_kind <> 'operations_alert'
                            OR EXISTS (
@@ -128,30 +133,30 @@ pub(super) async fn claim_postgres(
         r#"
              AND NOT EXISTS (
                  SELECT 1
-                 FROM unnest($3::text[], $4::text[]) AS excluded(world, recipient)
+                 FROM unnest($2::text[], $3::text[]) AS excluded(world, recipient)
                  WHERE lower(deliveries.payload_world) = excluded.world
                    AND lower(deliveries.recipient) = excluded.recipient
              )
              AND NOT EXISTS (
                  SELECT 1
-                 FROM unnest($5::text[]) AS excluded(world)
+                 FROM unnest($4::text[]) AS excluded(world)
                  WHERE lower(deliveries.payload_world) = excluded.world
              )
              AND NOT EXISTS (
                  SELECT 1
-                 FROM unnest($6::text[]) AS excluded(world)
+                 FROM unnest($5::text[]) AS excluded(world)
                  WHERE deliveries.payload_operation = 'send'
                    AND lower(deliveries.payload_world) = excluded.world
              )
              AND NOT EXISTS (
                  SELECT 1
-                 FROM unnest($10::text[]) AS excluded(world)
+                 FROM unnest($9::text[]) AS excluded(world)
                  WHERE deliveries.origin_kind = 'settlement_return_action'
                    AND lower(deliveries.payload_world) = excluded.world
              )
              AND NOT EXISTS (
                  SELECT 1
-                 FROM unnest($8::text[], $9::text[]) AS suppressed(origin_kind, template)
+                 FROM unnest($7::text[], $8::text[]) AS suppressed(origin_kind, template)
                  WHERE suppressed.origin_kind = deliveries.origin_kind
                    AND deliveries.payload_operation = 'send'
                    AND (
@@ -162,7 +167,7 @@ pub(super) async fn claim_postgres(
              AND NOT EXISTS (
                  SELECT 1 FROM public.delivery_send_cadence AS cadence
                  WHERE cadence.category = public.delivery_send_category(deliveries.origin_kind, deliveries.payload)
-                   AND cadence.last_started_at + (($7 ->> (cadence.category || '_seconds'))::bigint * interval '1 second') > $1
+                   AND cadence.last_started_at + (($6 ->> (cadence.category || '_seconds'))::bigint * interval '1 second') > (SELECT at FROM sql_clock)
              )
            ORDER BY CASE public.delivery_send_category(deliveries.origin_kind, deliveries.payload)
                       WHEN 'operations' THEN 0
@@ -180,10 +185,9 @@ pub(super) async fn claim_postgres(
                       )
                     END ASC NULLS LAST,
                     deliveries.created_at, deliveries.id
-           LIMIT $2
+           LIMIT $1
            FOR UPDATE SKIP LOCKED"#
     ))
-    .bind(now)
     .bind(i64::from(limit))
     .bind(excluded_worlds)
     .bind(excluded_names)
@@ -214,15 +218,15 @@ pub(super) async fn claim_postgres(
         let attempt_count_db = i32::try_from(attempt_count)
             .map_err(|_| repository_error("delivery 尝试次数超出数据库范围"))?;
         // 自动领取只清理上次结果证明；维护重排次数属于跨尝试预算，不能随领取归零。
-        let updated = sqlx::query(concat!(
+        let (claimed_at, actual_lease_until): (Timestamp, Timestamp) = sqlx::query_as(concat!(
             r#"WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at)
                UPDATE public.deliveries AS deliveries
                SET status = 'claimed',
                    lease_token = $2,
-                   lease_expires_at = $3,
+                   lease_expires_at = (SELECT at FROM sql_clock) + ($3::bigint * interval '1 microsecond'),
                    fencing_version = $4,
                    attempt_count = $5,
-                   claimed_at = $6,
+                   claimed_at = (SELECT at FROM sql_clock),
                    sending_at = NULL,
                    completed_at = NULL,
                    external_reference = NULL,
@@ -230,7 +234,7 @@ pub(super) async fn claim_postgres(
                    result_metadata = CASE WHEN result_metadata ? 'sweep_retries'
                        THEN jsonb_build_object('sweep_retries', result_metadata -> 'sweep_retries')
                        ELSE '{}'::jsonb END,
-                   updated_at = CURRENT_TIMESTAMP
+                   updated_at = (SELECT at FROM sql_clock)
                WHERE id = $1
                  AND (
                        (
@@ -247,7 +251,7 @@ pub(super) async fn claim_postgres(
                        )
                        OR (
                            status = 'claimed'
-                           AND lease_expires_at <= $6
+                           AND lease_expires_at <= (SELECT at FROM sql_clock)
                            AND (
                                origin_kind <> 'operations_alert'
                                OR EXISTS (
@@ -264,26 +268,24 @@ pub(super) async fn claim_postgres(
             " AND ",
             delivery_generic_origin_guard!(),
             " AND ",
-            delivery_not_consignment_round_guard!()
+            delivery_not_consignment_round_guard!(),
+            " RETURNING claimed_at, lease_expires_at"
         ))
         .bind(delivery_id)
         .bind(lease_token)
-        .bind(lease_until)
+        .bind(lease_micros)
         .bind(fencing_version)
         .bind(attempt_count_db)
-        .bind(now)
-        .execute(&mut *transaction)
+        .fetch_optional(&mut *transaction)
         .await
-        .map_err(map_storage_error)?;
-        if updated.rows_affected() != 1 {
-            return Err(repository_error("delivery 领取时状态已变化"));
-        }
+        .map_err(map_storage_error)?
+        .ok_or_else(|| repository_error("delivery 领取时状态已变化"))?;
         let command_id: Uuid = row.try_get("command_id").map_err(map_storage_error)?;
         let request_id = command_id.to_string();
         append_delivery_audit(
             &mut transaction,
             DeliveryAudit {
-                occurred_at: now,
+                occurred_at: claimed_at,
                 actor_type: "worker",
                 actor_id: "delivery-worker",
                 action: CLAIM,
@@ -299,9 +301,9 @@ pub(super) async fn claim_postgres(
             &row,
             worker_id,
             lease_token,
-            lease_until,
+            actual_lease_until,
             fencing_version,
-            now,
+            claimed_at,
             attempt_count,
         )?);
     }

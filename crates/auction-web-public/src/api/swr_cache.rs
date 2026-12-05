@@ -108,6 +108,12 @@ pub(super) struct RetryAfterWindow {
     pub(super) error: RefCell<String>,
 }
 
+/// 记住 `Retry-After` 时限的结果；`stored` 为 `false` 表示沿用更长的旧窗口，不得用新错误码覆写。
+pub(super) struct RememberedRetryAfter {
+    pub(super) window: Rc<RetryAfterWindow>,
+    pub(super) stored: bool,
+}
+
 struct Entry {
     value: Rc<dyn Any>,
     etag: Option<String>,
@@ -424,7 +430,7 @@ pub(super) fn remember_retry_after(
     status: u16,
     delay: u64,
     now: u64,
-) -> Rc<RetryAfterWindow> {
+) -> RememberedRetryAfter {
     let not_before = now.saturating_add(delay);
     let window = Rc::new(RetryAfterWindow {
         not_before,
@@ -433,13 +439,15 @@ pub(super) fn remember_retry_after(
     });
     STORE.with_borrow_mut(|store| {
         store.retry_after.retain(|_, prior| prior.not_before > now);
-        // 响应头先于正文发布时限。取消旧请求、完成命令或收到较短等待时间都不能提前发这条 GET。
+        // 响应头先于正文发布时限。取消旧请求、完成命令或收到较短等待时间都不能提前发这条 GET；
+        // 沿用更早的更长窗口时保持原窗口的 status 与 error 配对，不允许调用方覆写 prior.error。
         if let Some(prior) = store.retry_after.get(url)
             && prior.not_before > not_before
         {
-            return prior.clone();
+            return RememberedRetryAfter { window: prior.clone(), stored: false };
         }
         if not_before > now
+            && !store.retry_after.contains_key(url)
             && store.retry_after.len() >= MAX_RETRY_AFTER_ENTRIES
             && let Some(expired) = store
                 .retry_after
@@ -449,10 +457,13 @@ pub(super) fn remember_retry_after(
         {
             store.retry_after.remove(&expired);
         }
-        if not_before > now {
+        let stored = if not_before > now {
             store.retry_after.insert(url.to_owned(), window.clone());
-        }
-        window.clone()
+            true
+        } else {
+            false
+        };
+        RememberedRetryAfter { window, stored }
     })
 }
 
@@ -1530,5 +1541,35 @@ mod tests {
             Ok("authenticated")
         );
         assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn shorter_retry_after_reuses_longer_window_without_marking_stored() {
+        reset();
+        let url = "/api/v1/auctions/00000000-0000-0000-0000-000000000012/lots?page=1";
+        let first = super::remember_retry_after(url, 429, 30_000, 1_000);
+        assert!(first.stored);
+        first.window.error.replace("rate_limited".to_owned());
+
+        // 更短的窗口返回 stored = false 并保留原窗口对象与错误配对。
+        let shorter = super::remember_retry_after(url, 503, 5_000, 2_000);
+        assert!(!shorter.stored);
+        assert!(Rc::ptr_eq(&shorter.window, &first.window));
+        assert_eq!(shorter.window.status, 429);
+        assert_eq!(shorter.window.not_before, 31_000);
+        assert_eq!(&*shorter.window.error.borrow(), "rate_limited");
+
+        // 零延迟不写入存储。
+        let zero = super::remember_retry_after("/api/v1/lots/zero", 429, 0, 2_000);
+        assert!(!zero.stored);
+        assert!(super::public_read_retry_after("/api/v1/lots/zero", 2_000).is_none());
+
+        // 更长的窗口会替换旧条目并返回 stored = true。
+        let longer = super::remember_retry_after(url, 503, 40_000, 2_000);
+        assert!(longer.stored);
+        assert!(!Rc::ptr_eq(&longer.window, &first.window));
+        assert_eq!(longer.window.status, 503);
+        assert_eq!(longer.window.not_before, 42_000);
+        assert_eq!(&*first.window.error.borrow(), "rate_limited");
     }
 }

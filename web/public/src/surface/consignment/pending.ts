@@ -322,8 +322,7 @@ export function useConsignmentPending(
       const rejected =
         !result.ok &&
         (record.operation === "issue_reservation" || record.operation === "withdraw_deposit"
-          ? depositWriteRejected(record.operation, result.error) &&
-            (!retry || result.error.code !== "command_not_sent")
+          ? depositWriteRejected(record.operation, result.error, retry)
           : !retry && consignmentWriteRejected(record.operation, result.error));
       const canDisplay = canApply(result);
       if (rejected) {
@@ -332,10 +331,10 @@ export function useConsignmentPending(
       } else if (canDisplay) {
         if (result.ok) finish(record, result);
         else {
-          // v2 结果未知时开放重送入口；重送前仍先查原回执，404 才真正重送（见 retry）。
+          // v2 结果未知或重放本身被非终结拒绝拦截时保留重送入口；重送前仍先查原回执，404 才真正重送。
           if (
             (record.operation === "issue_reservation" || record.operation === "withdraw_deposit") &&
-            commandErrorOutcomeUncertain(result.error)
+            (retry || commandErrorOutcomeUncertain(result.error))
           ) {
             missing.set(true);
           }

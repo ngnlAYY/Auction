@@ -204,3 +204,50 @@ test("未知写：保留原命令 ID 与原正文，只能原样重试", async (
     }
   });
 });
+
+test("依据 ID 输入遵循 rustTrim：不吞 \\uFEFF 且阻止发送（WS-13）", async () => {
+  await withCase(async (tree, mount) => {
+    tree.requests.installBrowserRequest();
+    const posts: string[] = [];
+    const restore = installFixtureFetch(async (input, init) => {
+      const request = recordRequest(input, init);
+      switch (path(request)) {
+        case CASE_PATH:
+          return reply(success(lossCase(1)));
+        case SESSION:
+          return Response.json(TEST_SESSION_BODY);
+        case OUTCOMES:
+          posts.push(request.body);
+          return reply(success(receipt(commandId(request.body))));
+        default:
+          throw new Error("未预期的内存请求");
+      }
+    });
+    try {
+      mount();
+      await settle();
+      requireElement(
+        tree.find((node) => node.getAttribute("id") === "loss-basis"),
+        "原因输入框",
+      ).input(`\uFEFF${BASIS}`);
+      requireElement(
+        tree.find((node) => node.getAttribute("id") === "loss-note"),
+        "备注输入框",
+      ).input(NOTE);
+      requireElement(
+        tree.find((node) => node.tag === "form"),
+        "人工结果表单",
+      ).submit();
+      await settle();
+      expect(posts).toHaveLength(0);
+      expect(
+        requireElement(
+          tree.find((node) => node.getAttribute("id") === "loss-basis"),
+          "原因输入框",
+        ).getAttribute("aria-invalid"),
+      ).toBe("true");
+    } finally {
+      restore();
+    }
+  });
+});

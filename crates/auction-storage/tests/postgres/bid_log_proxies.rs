@@ -13,11 +13,11 @@
 use std::sync::Arc;
 
 use auction_application::auction::{
-    CompetitionCommandPort, CreateProxyCommand, PlaceBidCommand, PublicAccountPageRequest,
-    PublicAccountReader, PublicBidLogCursor, PublicBidLogEntry, PublicBidLogListRequest,
-    PublicBidLogReader, PublicDefeatedProxy, PublicMyBidsRequest,
+    CompetitionCommandPort, CreateProxyCommand, LowerProxyCommand, PlaceBidCommand,
+    PublicAccountPageRequest, PublicAccountReader, PublicBidLogCursor, PublicBidLogEntry,
+    PublicBidLogListRequest, PublicBidLogReader, PublicDefeatedProxy, PublicMyBidsRequest,
 };
-use auction_domain::{BidAmount, CommandId, LotId, ProxyMode, UserId};
+use auction_domain::{BidAmount, CommandId, LotId, ProxyAuthorizationId, ProxyMode, UserId};
 use auction_storage::{DatabaseCompetitionCommands, DatabaseStore};
 use auction_time::{Duration, Timestamp};
 use serde_json::Value;
@@ -474,6 +474,142 @@ async fn postgres_proxy_history_uses_legacy_time_boundary_without_creation_bid()
     page.proxies.sort_unstable_by_key(|proxy| proxy.usage_number);
     assert_eq!(page.proxies[0].bid.as_ref().map(|bid| bid.amount), Some(START_PRICE));
     assert_eq!(page.proxies[1].bid.as_ref().map(|bid| bid.id), Some(bid_id));
+
+    service.postgres_pool().close().await;
+    admin.postgres_pool().close().await;
+}
+
+/// 历史超 1B 活动代理在持久化加载后可降额至 1B 上限内并可幂等重放，但降成仍超 1B 的目标额必须被拒。
+#[tokio::test]
+async fn postgres_persisted_over_cap_proxy_can_lower_within_cap() {
+    let database = support::TestDatabase::create().await.expect("克隆模板库");
+    let admin = database.maintenance_store().await.expect("以维护账号连接");
+    let service = database.store().await.expect("以运行账号连接");
+    let Seeded { lot_id, players, .. } = seed(&admin).await;
+    let [actor, rival, ..] = players;
+    let pool = admin.postgres_pool();
+    let created_at = Timestamp::now() - Duration::minutes(10);
+    let authorization_id = stable_id(SEED, "over-cap-auth");
+    let creation_command_id = stable_id(SEED, "over-cap-create");
+    let bid_id = stable_id(SEED, "over-cap-bid");
+    let deadline = Timestamp::now() + Duration::hours(2);
+
+    let mut tx = pool.begin().await.expect("开启历史夹具事务");
+    sqlx::query(
+        "INSERT INTO public.auction_commands
+            (command_id, command_kind, aggregate_id, request_hash, result_code, created_at)
+         VALUES ($1, 'place_proxy', $2, $3, 'accepted', $4)",
+    )
+    .bind(creation_command_id)
+    .bind(lot_id)
+    .bind([9_u8; 32].as_slice())
+    .bind(created_at)
+    .execute(&mut *tx)
+    .await
+    .expect("写入超 1B 代理创建账本");
+    sqlx::query(
+        "INSERT INTO public.bid_proxy_authorizations
+            (authorization_id, lot_id, user_id, authorization_sequence, usage_number,
+             maximum_amount, mode, status, state_version, creation_command_id, created_at,
+             updated_at)
+         VALUES ($1, $2, $3, 1, 1, 1500000000, 'slow', 'active', 1, $4, $5, $5)",
+    )
+    .bind(authorization_id)
+    .bind(lot_id)
+    .bind(actor)
+    .bind(creation_command_id)
+    .bind(created_at)
+    .execute(&mut *tx)
+    .await
+    .expect("写入超 1B 活动代理");
+    sqlx::query(
+        "INSERT INTO public.bid_proxy_authorization_transitions
+            (authorization_id, transition_number, transition_kind, origin_command_id,
+             new_maximum_amount, new_mode, new_status, resulting_state_version, created_at)
+         VALUES ($1, 1, 'created', $2, 1500000000, 'slow', 'active', 1, $3)",
+    )
+    .bind(authorization_id)
+    .bind(creation_command_id)
+    .bind(created_at)
+    .execute(&mut *tx)
+    .await
+    .expect("写入超 1B 代理创建转换");
+    sqlx::query(
+        "INSERT INTO public.bids
+            (id, command_id, fact_index, lot_id, bidder_user_id, amount, mechanism,
+             effective_end_at, accepted_state_version, created_at)
+         VALUES ($1, $2, 1, $3, $4, 900000000, 'proxy', $5, 1, $6)",
+    )
+    .bind(bid_id)
+    .bind(creation_command_id)
+    .bind(lot_id)
+    .bind(actor)
+    .bind(deadline)
+    .bind(created_at)
+    .execute(&mut *tx)
+    .await
+    .expect("写入初始代理出价");
+    sqlx::query(
+        "UPDATE public.lots
+         SET current_price = 900000000,
+             leader_user_id = $2,
+             leader_proxy_last = true,
+             leader_since = $3,
+             last_proxy_sequence = 1,
+             state_version = 1
+         WHERE id = $1",
+    )
+    .bind(lot_id)
+    .bind(actor)
+    .bind(created_at)
+    .execute(&mut *tx)
+    .await
+    .expect("更新 lot 领先状态");
+    tx.commit().await.expect("提交超 1B 代理夹具");
+
+    let commands = DatabaseCompetitionCommands::new(Arc::new(service.clone()));
+    let lot = LotId::from_uuid(lot_id);
+    let bidder = UserId::from_uuid(actor);
+    let auth = ProxyAuthorizationId::from_uuid(authorization_id);
+
+    // 1. 目标额仍超 1B 必须被拒。
+    let bad_target = BidAmount::new(1_200_000_000).unwrap();
+    let rejected = commands
+        .lower_proxy(LowerProxyCommand {
+            command_id: CommandId::from_uuid(stable_id(SEED, "over-cap-lower-bad")),
+            lot_id: lot,
+            bidder_id: bidder,
+            authorization_id: auth,
+            new_maximum: bad_target,
+            request_hash: LowerProxyCommand::legacy_request_hash(lot, bidder, auth, bad_target)
+                .unwrap(),
+            request_id: None,
+        })
+        .await;
+    assert!(rejected.is_err(), "降额目标超过 1B 必须被拒");
+
+    // 2. 降额到 1B 上限内可以加载持久化代理、提交并重放。
+    let good_target = BidAmount::new(950_000_000).unwrap();
+    let lower_cmd = LowerProxyCommand {
+        command_id: CommandId::from_uuid(stable_id(SEED, "over-cap-lower-ok")),
+        lot_id: lot,
+        bidder_id: bidder,
+        authorization_id: auth,
+        new_maximum: good_target,
+        request_hash: LowerProxyCommand::legacy_request_hash(lot, bidder, auth, good_target)
+            .unwrap(),
+        request_id: None,
+    };
+    let lowered = commands.lower_proxy(lower_cmd.clone()).await.expect("降额至 1B 内");
+    assert_eq!(lowered.plan.proxy_states[0].maximum_amount, good_target);
+    let replayed = commands.lower_proxy(lower_cmd).await.expect("重放降额");
+    assert_eq!(replayed.plan.proxy_transitions, lowered.plan.proxy_transitions);
+
+    // 3. 竞对普通出价超过 950M 时，持久化代理可由 950M 正常比较并耗尽。
+    commands
+        .place_bid(place_bid("over-cap-rival-bid", lot_id, rival, 980_000_000))
+        .await
+        .expect("竞对出价");
 
     service.postgres_pool().close().await;
     admin.postgres_pool().close().await;

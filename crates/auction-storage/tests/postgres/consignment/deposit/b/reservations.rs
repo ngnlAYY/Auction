@@ -12,8 +12,8 @@ use uuid::Uuid;
 
 use super::helpers::{
     USER, client_command, command_service, expire_command, hash, issue_command, repository,
-    repository_with_settings, seed_active_reservation, seed_listing, seed_listing_eid_at,
-    seed_mail_ready, worker_command,
+    repository_with_settings, seed_active_reservation, seed_listing, seed_listing_at,
+    seed_listing_eid_at, seed_mail_ready, worker_command,
 };
 use crate::support::TestDatabase;
 
@@ -456,4 +456,66 @@ async fn postgres_deposit_reprice_keeps_code_and_reissue_retires_old_secret() {
     .await
     .expect("读取预约代");
     assert_eq!(generations, vec![1, 2]);
+}
+
+/// `[ST-P1-17b]`：挂单本身已过 `expires_at` 时，预约到期仍可安全退休并释放强占用，
+/// 不再伪造挂单事件；`issue_reservation` 锁挂单后复核 `blacklist_count` 变化与 lot 碰撞。
+#[tokio::test]
+async fn postgres_deposit_expire_skips_expired_listing_and_issue_checks_blacklist_count() {
+    let database = TestDatabase::create().await.expect("克隆模板库");
+    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let pool = maintenance.postgres_pool();
+    let now: auction_time::Timestamp =
+        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
+    let issued = now.checked_add_signed(auction_time::Duration::hours(-2)).expect("两小时前");
+    let expired = now.checked_add_signed(auction_time::Duration::hours(-1)).expect("一小时前");
+    seed_listing_at(pool, listing_id(), auction_domain::SettlementWorld::Main, issued, expired)
+        .await;
+    seed_mail_ready(pool).await;
+    let reservation_id = Uuid::new_v4();
+    seed_active_reservation(pool, listing_id(), reservation_id, 1, issued, expired).await;
+
+    // 挂单截止已早于数据库当前时钟；expire_reservation 不得再去写挂单版本或事件。
+    let repository = repository(&database).await;
+    let receipt = repository
+        .expire_reservation(expire_command(worker_command(91), reservation_id, 1, expired))
+        .await
+        .expect("挂单已过期时预约退休仍应成功");
+    assert_eq!(receipt.reservation_id, reservation_id);
+    let listing_version: i64 =
+        sqlx::query_scalar("SELECT state_version FROM public.consignment_listings WHERE id = $1")
+            .bind(listing_id())
+            .fetch_one(pool)
+            .await
+            .expect("挂单版本");
+    assert_eq!(listing_version, 2, "过期挂单不得再新增版本");
+
+    // 另一未过期挂单：卖家发生历史拉黑（即使之后解禁、当前 active），签发预约必须复核
+    // blacklist_count_at_register 并拒绝为 ListingNotActive。
+    let fresh_listing = Uuid::new_v4();
+    let future = now.checked_add_signed(auction_time::Duration::days(1)).expect("一天后");
+    seed_listing_eid_at(
+        pool,
+        fresh_listing,
+        auction_domain::SettlementWorld::Main,
+        now,
+        future,
+        "43",
+    )
+    .await;
+    sqlx::query(
+        "INSERT INTO public.user_blacklist_history
+            (id, user_id, public_reason, actor, blacklisted_at)
+         VALUES (gen_random_uuid(), $1, 'fixture', 'fixture-admin', clock_timestamp())",
+    )
+    .bind(Uuid::parse_str(USER).expect("固定用户"))
+    .execute(pool)
+    .await
+    .expect("追加历史拉黑");
+
+    let denied = repository
+        .issue_reservation(issue_command(client_command(92), fresh_listing, 2, 0xc2))
+        .await
+        .expect_err("blacklist_count 变化后不得签发预约");
+    assert_eq!(denied, ConsignmentError::Deposit(DepositBusinessRejection::ListingNotActive));
 }

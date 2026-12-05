@@ -116,8 +116,9 @@ json_object! {
 write_object! {
     /// 下架请求。不变量 1、6、7：携带稳定 ID、预期版本及私有说明。
     /// 说明只进 Admin 私有视图。与应用层一致，在全文按 ASCII 大小写无关匹配
-    /// `/equip/`、`/equip?`、`key=`，并拒绝独立的 10 位十六进制片段和
-    /// 恰为 43 个 ASCII 字母、数字、连字符或下划线的片段。
+    /// `/equip/`、`/equip?`、`key=`，并拒绝独立的 10 位十六进制片段、
+    /// 恰为 43 个 ASCII 字母、数字、连字符或下划线的片段，以及 `C1-`/`R1-`/`S1-` 开头的
+    /// 46 字符凭据令牌形态。
     #[derive(Clone, PartialEq, Eq)]
     pub struct AdminDelistListing {
         pub command_id: Uuid => ("uuid", "必须为规范小写的非零 UUID"),
@@ -154,9 +155,13 @@ fn validate_delist_reason(reason: &str) -> Result<(), &'static str> {
     }
     if contains_equipment_link(reason)
         || reason.split(|ch: char| !ch.is_ascii_alphanumeric()).any(is_equipment_key)
-        || reason
-            .split(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_')))
-            .any(|token| token.len() == 43)
+        || reason.split(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'))).any(
+            |token| {
+                token.len() == 43
+                    || (token.len() == 46
+                        && ["C1-", "R1-", "S1-"].iter().any(|prefix| token.starts_with(prefix)))
+            },
+        )
     {
         return Err("运营下架说明不得包含装备链接或已知凭据形态");
     }

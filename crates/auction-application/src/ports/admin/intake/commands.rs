@@ -42,15 +42,18 @@ impl fmt::Debug for AdminIntakeCommand {
     }
 }
 
+impl Drop for AdminIntakeCommand {
+    fn drop(&mut self) {
+        self.clear_source_secret();
+    }
+}
+
 impl AdminIntakeCommand {
     /// 清零并释放内嵌装备 key 的来源数据；来源读取完成或命令生命周期结束时调用。
     pub fn clear_source_secret(&mut self) {
-        if let Some(mut url) = self.equipment_url.take() {
-            // SAFETY: 字符串独占且已初始化；volatile 写避免清零被优化掉。
-            for byte in unsafe { url.as_bytes_mut() } {
-                unsafe { std::ptr::write_volatile(byte, 0) };
-            }
-            std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+        if let Some(url) = self.equipment_url.take() {
+            let mut bytes = url.into_bytes();
+            crate::ports::mail::zeroize_bytes(&mut bytes);
         }
         if let Some(equipment) = self.equipment.as_mut() {
             equipment.clear_secret();
@@ -208,5 +211,23 @@ mod tests {
         // 不同 key 或不同起拍价仍是另一条命令。
         assert_ne!(hash("https://example.invalid/equip/123/0a1b2c3d4f", 1_000), canonical);
         assert_ne!(hash("https://example.invalid/equip/123/0a1b2c3d4e", 1_001), canonical);
+    }
+
+    #[test]
+    fn dropping_command_clears_source_secret_fields() {
+        let mut command = AdminIntakeCommand {
+            command_id: Uuid::new_v4().into(),
+            world_id: "main".to_owned(),
+            source_kind: None,
+            equipment_url: Some("https://example.invalid/equip/123/0123456789".to_owned()),
+            equipment: None,
+            start_price: 100,
+            player_id: "Player".to_owned(),
+            actor_id: "operator".to_owned(),
+            request_id: None,
+        };
+        command.clear_source_secret();
+        assert!(command.equipment_url.is_none());
+        drop(command);
     }
 }

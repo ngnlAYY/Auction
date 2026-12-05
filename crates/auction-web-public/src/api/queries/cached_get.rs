@@ -147,14 +147,14 @@ where
                     if let Some(retry_at) = retry_at
                         && let Some(delay) = requested_retry_delay(status, header, date)
                     {
-                        let window = swr_cache::remember_retry_after(
+                        let remembered = swr_cache::remember_retry_after(
                             &request_url,
                             status,
                             delay,
                             retry_now(),
                         );
-                        retry_at.set(Some(window.not_before));
-                        observed = Some(window);
+                        retry_at.set(Some(remembered.window.not_before));
+                        observed = Some(remembered);
                     }
                 })
                 .await;
@@ -171,8 +171,11 @@ where
                     };
                 }
             };
-            if let Some(window) = observed {
-                window.error.replace(failure.1.clone());
+            // 只补记本次响应自己写入的窗口；沿用更早的旧窗口时保持它原有的状态/错误配对。
+            if let Some(remembered) = observed
+                && remembered.stored
+            {
+                remembered.window.error.replace(failure.1.clone());
             }
             transport_failure_outcome(failure.0, failure.1)
         },
@@ -206,13 +209,19 @@ pub(super) fn retry_now() -> u64 {
 mod tests {
     use std::cell::Cell;
     use std::future::ready;
+    use std::rc::Rc;
 
+    use dioxus::dioxus_core::NoOpMutations;
+    use dioxus::prelude::*;
     use futures_util::FutureExt;
 
-    use super::{failure_outcome, transport_failure_outcome};
+    use super::{cached_public_read_with_retry, failure_outcome, transport_failure_outcome};
+    use crate::api::TransportError;
+    use crate::api::clock::ConditionalGetFailure;
     use crate::api::swr_cache::{
-        FetchOutcome, LIVE_TTL_MILLIS, get_or_fetch, observe_response_status,
+        self, FetchOutcome, LIVE_TTL_MILLIS, get_or_fetch, observe_response_status,
     };
+    use crate::surface::PageReadFixture;
 
     fn assert_missing_snapshot_cannot_fall_back(
         url: &str,
@@ -315,5 +324,86 @@ mod tests {
                 FetchOutcome::Transport("interrupted")
             ));
         }
+    }
+
+    type OutcomeSlot = Rc<std::cell::RefCell<Option<Result<(), String>>>>;
+
+    #[test]
+    fn shorter_retry_after_response_does_not_overwrite_existing_window_error() {
+        let url = "/api/v1/auctions/00000000-0000-0000-0000-000000000013/lots?page=1";
+        let prior = Rc::new(std::cell::RefCell::new(None::<Rc<swr_cache::RetryAfterWindow>>));
+        let result: OutcomeSlot = Rc::new(std::cell::RefCell::new(None));
+        let blocked_result: OutcomeSlot = Rc::new(std::cell::RefCell::new(None));
+        let wire = PageReadFixture::new({
+            let prior = Rc::clone(&prior);
+            move |(req_url, _etag): (String, Option<String>)| {
+                // 在本次响应头到达前模拟另一请求先发布更长的 429 窗口，使本次 503 仅复用而不覆写。
+                let remembered = swr_cache::remember_retry_after(&req_url, 429, 30_000, 2_000);
+                assert!(remembered.stored);
+                remembered.window.error.replace("rate_limited".to_owned());
+                *prior.borrow_mut() = Some(remembered.window);
+                ConditionalGetFailure {
+                    status: Some(503),
+                    retry_after: Some("5"),
+                    date: None,
+                    transport: TransportError::Timeout,
+                    read_body: None,
+                }
+            }
+        });
+        let now = PageReadFixture::new(|()| 2_000_u64);
+        let result_slot = Rc::clone(&result);
+        let blocked_slot = Rc::clone(&blocked_result);
+        let mut dom = VirtualDom::new_with_props(
+            move |slots: (OutcomeSlot, OutcomeSlot)| {
+                let (result_slot, blocked_slot) = slots;
+                use_future(move || {
+                    let result_slot = Rc::clone(&result_slot);
+                    let blocked_slot = Rc::clone(&blocked_slot);
+                    async move {
+                        let retry_at = Cell::new(None);
+                        let outcome = cached_public_read_with_retry(
+                            url,
+                            LIVE_TTL_MILLIS,
+                            |_| async { Ok(()) },
+                            Some(&retry_at),
+                            || true,
+                        )
+                        .await
+                        .expect("应返回首次读取结果")
+                        .map(|_| ());
+                        assert_eq!(retry_at.get(), Some(32_000));
+                        *result_slot.borrow_mut() = Some(outcome);
+
+                        let blocked = cached_public_read_with_retry(
+                            url,
+                            LIVE_TTL_MILLIS,
+                            |_| async { Ok(()) },
+                            Some(&retry_at),
+                            || true,
+                        )
+                        .await
+                        .expect("应返回限流窗口内的阻断结果")
+                        .map(|_| ());
+                        *blocked_slot.borrow_mut() = Some(blocked);
+                    }
+                });
+                rsx! {}
+            },
+            (result_slot, blocked_slot),
+        )
+        .with_root_context(wire)
+        .with_root_context(now);
+        dom.rebuild_in_place();
+        for _ in 0..8 {
+            dom.process_events();
+            dom.render_immediate(&mut NoOpMutations);
+        }
+        assert_eq!(result.borrow().as_ref().unwrap(), &Err("request_timeout".to_owned()));
+        assert_eq!(blocked_result.borrow().as_ref().unwrap(), &Err("rate_limited".to_owned()));
+        let prior = prior.borrow();
+        let prior = prior.as_ref().expect("应已记录更长的 429 窗口");
+        assert_eq!(&*prior.error.borrow(), "rate_limited");
+        assert_eq!(prior.status, 429);
     }
 }

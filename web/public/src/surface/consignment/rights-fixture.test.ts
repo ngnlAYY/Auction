@@ -2,6 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { SecondTickerContext, useSecondTicker } from "@auction/web-shared/platform/clock";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { ok } from "@auction/web-shared/result";
 import { createRouter, RouterContext } from "@auction/web-shared/router";
@@ -123,6 +124,8 @@ export async function mountPage(
   const installed = installFakeWindow(initialUrl);
   Object.assign(installed.fake, {
     isSecureContext: false,
+    setInterval: globalThis.setInterval.bind(globalThis),
+    clearInterval: globalThis.clearInterval.bind(globalThis),
     sessionStorage: {
       getItem: (key: string) => storage.get(key) ?? null,
       setItem: (key: string, value: string) => storage.set(key, value),
@@ -160,7 +163,12 @@ export async function mountPage(
                   return createComponent(PublicCommandOwnerContext, {
                     value: owner,
                     get children() {
-                      return render();
+                      return createComponent(SecondTickerContext, {
+                        value: useSecondTicker(),
+                        get children() {
+                          return render();
+                        },
+                      });
                     },
                   });
                 },

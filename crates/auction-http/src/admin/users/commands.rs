@@ -6,7 +6,7 @@ use auction_application::admin::{
     AdminRenameRevertCommand, AdminUserCreateCommand, AdminUserKeyMode, AdminUserMutationAction,
     AdminUserMutationCommand,
 };
-use auction_application::mail::MailLoginKey;
+use auction_application::mail::{MailLoginKey, zeroize_bytes};
 use auction_contracts::{
     AdminRenameRevertRequest, AdminUserCreateRequest, AdminUserMutationRequest,
     AdminUserMutationResponse, ApiResponse,
@@ -61,7 +61,7 @@ pub(crate) async fn create(
             };
             let result = MailLoginKey::from_admin_manual(&encoded).ok();
             let mut bytes = encoded.into_bytes();
-            bytes.fill(0);
+            zeroize_bytes(&mut bytes);
             match result {
                 Some(key) => Some(key),
                 None => return boundary::invalid_user_command(),

@@ -5,16 +5,16 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration as StdDuration, Instant};
 
 use auction_application::consignment::{
-    ApplyMailProofCommand, ConsignmentFuture, DepositCommandService, DispositionAction,
-    DispositionStore, EnvelopeStore, MailProofKind, StartDispositionWriteCommand,
-    WriteStartOutcome,
+    ApplyMailProofCommand, ConsignmentError, ConsignmentFuture, DepositCommandService,
+    DispositionAction, DispositionStore, EnvelopeStore, MailProofKind,
+    StartDispositionWriteCommand, WriteStartOutcome,
 };
 use auction_application::core::RequestHash;
 use auction_application::mail::{
     ConsignmentDispositionExecution, ConsignmentDispositionProof, ConsignmentDispositionRequest,
     ConsignmentDispositionTransport, ConsignmentNotSent, DispositionMaintenanceService,
-    DispositionReconcileReason, DispositionRetryReason, DispositionRound, DispositionRoundRequest,
-    DispositionWorkStore, PreparedDisposition,
+    DispositionObservationEvidence, DispositionReconcileReason, DispositionRetryReason,
+    DispositionRound, DispositionRoundRequest, DispositionWorkStore, PreparedDisposition,
 };
 use auction_domain::CommandId;
 use sqlx::AssertSqlSafe;
@@ -1599,4 +1599,352 @@ async fn postgres_previous_key_signature_is_accepted_and_replays_once() {
             .await
             .expect("读取 position");
     assert_eq!(position, ("in_custody".to_owned(), 2));
+}
+
+struct ExpectedObservationPrepared {
+    observation_id: Uuid,
+    request: ConsignmentDispositionRequest,
+}
+
+impl PreparedDisposition for ExpectedObservationPrepared {
+    fn session_binding_digest(&self) -> [u8; 32] {
+        [0x33; 32]
+    }
+
+    fn observed_manifest_digest(&self) -> [u8; 32] {
+        self.request.manifest.manifest_digest
+    }
+
+    fn observation_id(&self) -> Uuid {
+        self.observation_id
+    }
+
+    fn into_execution_handle(self: Box<Self>) -> Option<Box<dyn std::any::Any + Send>> {
+        Some(self)
+    }
+}
+
+struct ExpectedObservationTransport;
+
+impl ConsignmentDispositionTransport for ExpectedObservationTransport {
+    fn prepare(
+        &self,
+        request: ConsignmentDispositionRequest,
+        _deadline: Instant,
+    ) -> ConsignmentFuture<'_, Result<Box<dyn PreparedDisposition>, ConsignmentNotSent>> {
+        Box::pin(async move {
+            Ok(Ok(Box::new(ExpectedObservationPrepared {
+                observation_id: request.expected_observation_id,
+                request,
+            }) as Box<dyn PreparedDisposition>))
+        })
+    }
+
+    fn execute(
+        &self,
+        prepared: Box<dyn PreparedDisposition>,
+        _permit: auction_application::consignment::PostPermit,
+        _deadline: Instant,
+    ) -> ConsignmentFuture<'_, ConsignmentDispositionExecution> {
+        Box::pin(async move {
+            let prepared = prepared
+                .into_execution_handle()
+                .and_then(|handle| handle.downcast::<ExpectedObservationPrepared>().ok())
+                .expect("句柄");
+            let digest = [0xbe; 32];
+            let validator_version = "validator-test";
+            let signature = super::envelopes::proof_key_ring()
+                .sign(&auction_application::consignment::DispositionProofTuple {
+                    work_id: prepared.request.work_id,
+                    decision_id: prepared.request.final_decision_id,
+                    delivery_id: prepared.request.delivery_id,
+                    fence: prepared.request.fence,
+                    attempt_id: prepared.request.attempt_id,
+                    action: prepared.request.action,
+                    validator_version,
+                    proof_digest: digest,
+                })
+                .expect("签名");
+            Ok(ConsignmentDispositionExecution::Proven(
+                ConsignmentDispositionProof::from_adapter(
+                    prepared.request.action,
+                    prepared.observation_id,
+                    validator_version.to_owned(),
+                    digest,
+                    Some(signature),
+                    true,
+                )
+                .expect("证明形状"),
+            ))
+        })
+    }
+}
+
+fn test_expected_manifest_json() -> serde_json::Value {
+    serde_json::json!({
+        "world": "main",
+        "external_mail_id": "555",
+        "sender": "FakeSellerOne",
+        "recipient": "FakeBot",
+        "subject": "consign",
+        "body_digest": vec![0x67_u8; 32],
+        "credits": 0,
+        "cod": 0,
+        "received_minute_raw": "2026-01-01T03:00",
+        "received_at": "2026-01-01T03:00:00Z",
+        "attachments": [{"ordinal": 1, "name": "Fake Gear", "canonical_eid": "42"}],
+        "manifest_digest": vec![0x68_u8; 32],
+    })
+}
+
+/// `[ST-P0-2]` Take 与 Return 经 `DispositionMaintenanceService` 传递真实 `expected_observation_id`，
+/// 均能通过 `evidence_sufficient` 并完成 `apply_take_custody_in_tx` / `return_proven` 收口。
+#[tokio::test]
+async fn postgres_disposition_take_and_return_use_expected_observation_id() {
+    // 1. Take 路径
+    let database = TestDatabase::create().await.expect("克隆模板库");
+    let runtime = database.store().await.expect("运行账号");
+    let pool = runtime.postgres_pool();
+    succeeds(pool, &accepted_envelope()).await;
+    control(pool).await;
+    succeeds(pool, &super::envelopes::readiness()).await;
+    let owner = database.maintenance_store().await.expect("维护账号");
+    sqlx::query(
+        "UPDATE public.deliveries
+         SET payload = payload || jsonb_build_object('expected_manifest', $2)
+         WHERE id = $1",
+    )
+    .bind(Uuid::parse_str(DELIVERY).expect("投递"))
+    .bind(test_expected_manifest_json())
+    .execute(owner.postgres_pool())
+    .await
+    .expect("写入冻结清单");
+
+    let repo = Arc::new(repository(&database).await);
+    let commands = Arc::new(DepositCommandService::new(
+        repo.clone(),
+        repo.clone(),
+        repo.clone(),
+        repo.clone(),
+        repo.clone(),
+    ));
+    let service =
+        DispositionMaintenanceService::new(commands, repo, Arc::new(ExpectedObservationTransport));
+    let now = auction_time::Timestamp::now();
+    let round = service
+        .run_once(DispositionRoundRequest {
+            worker_id: "take-expected-obs".to_owned(),
+            now,
+            lease_until: now + auction_time::Duration::minutes(2),
+            deadline: Instant::now() + StdDuration::from_secs(60),
+        })
+        .await
+        .expect("Take 维护执行");
+    assert_eq!(
+        round,
+        DispositionRound::Applied,
+        "Take 必须使用真实 expected_observation_id 完成入库"
+    );
+    let position: (String, i64) =
+        sqlx::query_as("SELECT state, version FROM public.consignment_custody_positions")
+            .fetch_one(pool)
+            .await
+            .expect("读取 position");
+    assert_eq!(position, ("in_custody".to_owned(), 2));
+    let take_proof: (String, Uuid) = sqlx::query_as(
+        "SELECT conclusion, observation_id FROM public.mail_disposition_proofs WHERE work_id = $1",
+    )
+    .bind(Uuid::parse_str(WORK).expect("工作"))
+    .fetch_one(pool)
+    .await
+    .expect("读取 Take 证明");
+    assert_eq!(take_proof, ("take_proven".to_owned(), Uuid::parse_str(OBSERVATION).expect("观察")));
+
+    // 2. Return 路径
+    let ret_db = TestDatabase::create().await.expect("克隆模板库");
+    let ret_runtime = ret_db.store().await.expect("运行账号");
+    let ret_pool = ret_runtime.postgres_pool();
+    let return_fixture = users_and_key()
+        + &listing_awaiting_deposit().replace("2026-01-02T00:00:00Z", "2099-01-01T00:00:00Z")
+        + &mail_session()
+        + &reservation_issued().replace("2026-01-01T12:00:00Z", "2099-01-01T00:00:00Z")
+        + &observation_and_asset()
+        + &super::support::decide_command()
+        + &format!(
+            "INSERT INTO public.mail_initial_decisions
+                (bot_uid, world_id, external_mid, id, observation_id, command_id, kind,
+                 quarantine_id, decided_at)
+             VALUES ('12345', 'main', '555', '86000000-0000-0000-0000-000000000002',
+                     '{OBSERVATION}', '{DECIDE}', 'return_decided', NULL, '{ACCEPTED}');
+             INSERT INTO public.mail_final_dispositions
+                (bot_uid, world_id, external_mid, id, kind, source_observation_id, command_id,
+                 decided_at)
+             VALUES ('12345', 'main', '555', '{DECISION}', 'return_decided',
+                     '{OBSERVATION}', '{DECIDE}', '{ACCEPTED}');
+             INSERT INTO public.deliveries
+                (id, command_id, request_digest, origin_kind, origin_id, recipient, payload,
+                 status, fencing_version, attempt_count, created_at, updated_at)
+             VALUES ('{DELIVERY}', '8b000000-0000-0000-0000-0000000000c1',
+                     decode(repeat('69', 32), 'hex'), 'consignment_disposition',
+                     'consignment:{DECISION}:{WORK}', 'FakeBot',
+                     '{{\"schema_version\":2,\"operation\":\"return\",\"world\":\"main\",\
+                       \"external_mail_id\":\"555\",\"mail_key\":\
+                       {{\"bot_uid\":\"12345\",\"world_id\":\"main\",\"external_mid\":\"555\"}},\
+                       \"decision_id\":\"{DECISION}\",\"work_id\":\"{WORK}\"}}'::jsonb,
+                     'prepared', 0, 0, '{ACCEPTED}', '{ACCEPTED}');
+             INSERT INTO public.mail_disposition_work
+                (id, bot_uid, world_id, external_mid, decision_id, notice_id, action,
+                 delivery_id, expected_observation_id, manifest_digest, created_at)
+             VALUES ('{WORK}', '12345', 'main', '555', '{DECISION}', NULL, 'return',
+                     '{DELIVERY}', '{OBSERVATION}', decode(repeat('68', 32), 'hex'),
+                     '{ACCEPTED}');"
+        );
+    must_succeed(ret_pool, &return_fixture).await;
+    control(ret_pool).await;
+    must_succeed(ret_pool, &super::envelopes::readiness()).await;
+    let ret_owner = ret_db.maintenance_store().await.expect("维护账号");
+    sqlx::query(
+        "UPDATE public.deliveries
+         SET payload = payload || jsonb_build_object('expected_manifest', $2)
+         WHERE id = $1",
+    )
+    .bind(Uuid::parse_str(DELIVERY).expect("投递"))
+    .bind(test_expected_manifest_json())
+    .execute(ret_owner.postgres_pool())
+    .await
+    .expect("写入冻结清单");
+    let ret_repo = Arc::new(repository(&ret_db).await);
+    let ret_commands = Arc::new(DepositCommandService::new(
+        ret_repo.clone(),
+        ret_repo.clone(),
+        ret_repo.clone(),
+        ret_repo.clone(),
+        ret_repo.clone(),
+    ));
+    let ret_service = DispositionMaintenanceService::new(
+        ret_commands,
+        ret_repo,
+        Arc::new(ExpectedObservationTransport),
+    );
+    let ret_round = ret_service
+        .run_once(DispositionRoundRequest {
+            worker_id: "return-expected-obs".to_owned(),
+            now,
+            lease_until: now + auction_time::Duration::minutes(2),
+            deadline: Instant::now() + StdDuration::from_secs(60),
+        })
+        .await
+        .expect("Return 维护执行");
+    assert_eq!(
+        ret_round,
+        DispositionRound::Applied,
+        "Return 必须使用真实 expected_observation_id 收口"
+    );
+    let return_proof: (String, Uuid) = sqlx::query_as(
+        "SELECT conclusion, observation_id FROM public.mail_disposition_proofs WHERE work_id = $1",
+    )
+    .bind(Uuid::parse_str(WORK).expect("工作"))
+    .fetch_one(ret_pool)
+    .await
+    .expect("读取 Return 证明");
+    assert_eq!(
+        return_proof,
+        ("return_proven".to_owned(), Uuid::parse_str(OBSERVATION).expect("观察"))
+    );
+}
+
+/// `[ST-P0-2]` 传不存在的 `observation_id` 调用 `reconcile` 仍必须完成 `manual_reconcile`，
+/// 且之后 `claim_due` 不得再重领该工作；已起写工作被 `release_for_retry` 拒绝释放。
+#[tokio::test]
+async fn postgres_reconcile_missing_observation_completes_and_started_work_cannot_release() {
+    let database = TestDatabase::create().await.expect("克隆模板库");
+    let runtime = database.store().await.expect("运行账号");
+    let pool = runtime.postgres_pool();
+    succeeds(pool, &accepted_envelope()).await;
+    control(pool).await;
+    succeeds(pool, &super::envelopes::readiness()).await;
+    let owner = database.maintenance_store().await.expect("维护账号");
+    sqlx::query(
+        "UPDATE public.deliveries
+         SET payload = payload || jsonb_build_object('expected_manifest', $2)
+         WHERE id = $1",
+    )
+    .bind(Uuid::parse_str(DELIVERY).expect("投递"))
+    .bind(test_expected_manifest_json())
+    .execute(owner.postgres_pool())
+    .await
+    .expect("写入冻结清单");
+
+    let repo = repository(&database).await;
+    let now = auction_time::Timestamp::now();
+    let claim = repo
+        .claim_due("worker-reconcile".to_owned(), now, now + auction_time::Duration::minutes(2))
+        .await
+        .expect("领取")
+        .expect("应领到工作");
+
+    // 1. 已起写后，release_for_retry 必须拒绝释放（P2 守卫）。
+    repo.start_disposition_write(StartDispositionWriteCommand {
+        command_id: command("start-before-release"),
+        request_hash: RequestHash::new([66; 32]),
+        final_decision_id: claim.final_decision_id,
+        action: claim.action,
+        delivery_id: claim.delivery_id,
+        fence: claim.fence,
+        work_id: claim.work_id,
+        attempt_id: claim.attempt_id,
+        claim_token: claim.claim_token,
+        session_binding_digest: [0x33; 32],
+        expected_manifest_digest: claim.manifest.manifest_digest,
+    })
+    .await
+    .expect("首次起写");
+    let release_err = repo
+        .release_for_retry(
+            &claim,
+            DispositionRetryReason::TemporaryUnavailable,
+            now + auction_time::Duration::seconds(30),
+        )
+        .await
+        .expect_err("已起写工作不得再释放回 prepared");
+    assert_eq!(release_err, ConsignmentError::LeaseLost);
+    let status_after_release: String =
+        sqlx::query_scalar("SELECT status FROM public.deliveries WHERE id = $1")
+            .bind(claim.delivery_id)
+            .fetch_one(pool)
+            .await
+            .expect("读取投递状态");
+    assert_eq!(status_after_release, "claimed");
+
+    // 2. 传入不存在的 observation_id 调 reconcile，仍须转入 manual_reconcile 且不再被重领。
+    repo.reconcile(
+        &claim,
+        DispositionReconcileReason::AlreadyCommitted,
+        Some(DispositionObservationEvidence {
+            observation_id: Uuid::new_v4(),
+            manifest_digest: claim.manifest.manifest_digest,
+            session_binding_digest: [0x33; 32],
+        }),
+    )
+    .await
+    .expect("观察缺失不得阻断 manual_reconcile");
+    let delivery_state: (String, Option<String>) =
+        sqlx::query_as("SELECT status, failure_code FROM public.deliveries WHERE id = $1")
+            .bind(claim.delivery_id)
+            .fetch_one(pool)
+            .await
+            .expect("读取投递终态");
+    assert_eq!(
+        delivery_state,
+        ("manual_reconcile".to_owned(), Some("already_committed".to_owned()))
+    );
+    let reclaimed = repo
+        .claim_due(
+            "worker-reclaim".to_owned(),
+            now + auction_time::Duration::minutes(5),
+            now + auction_time::Duration::minutes(7),
+        )
+        .await
+        .expect("再次领取");
+    assert_eq!(reclaimed, None, "已转 manual_reconcile 的工作不得再被领取");
 }

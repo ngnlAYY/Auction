@@ -23,7 +23,7 @@ use axum::response::Response;
 use axum::{Router, middleware};
 
 use super::AdminConsignmentState;
-use super::boundary::{accepted, deposit_error as error, disabled, ok};
+use super::boundary::{accepted, deposit_error as error, disabled, ok, receipt_ok};
 use super::input::{
     delist_request, deposit_detail_query, deposit_path, deposit_target, deposit_write,
 };
@@ -216,7 +216,7 @@ async fn release<S: AdminDepositState>(
             input.command_id,
             input.proposed_kind,
         )
-        .and_then(|receipt| ok("隔离已解除", receipt)),
+        .and_then(|receipt| receipt_ok("隔离已解除", receipt)),
         Ok(Err(failure)) => Err(failure),
         Err(elapsed) => Err(timeout_error(elapsed)),
     };
@@ -275,10 +275,10 @@ async fn delist<S: AdminDepositState>(
         let result = match tokio::time::timeout(WRITE_TIMEOUT, command).await {
             Ok(Ok(Some(receipt))) => match mapping::delist_receipt_dto(receipt, listing_id) {
                 Ok(receipt @ ConsignmentDelistReceiptV2::Closed { .. }) => {
-                    ok("挂单已下架", receipt)
+                    receipt_ok("挂单已下架", receipt)
                 }
                 Ok(receipt @ ConsignmentDelistReceiptV2::HoldSet { .. }) => {
-                    ok("运营止售已设置", receipt)
+                    receipt_ok("运营止售已设置", receipt)
                 }
                 Err(failure) => Err(failure),
             },
@@ -298,9 +298,11 @@ async fn delist<S: AdminDepositState>(
     );
     let result = match tokio::time::timeout(WRITE_TIMEOUT, command).await {
         Ok(Ok(receipt)) => match mapping::delist_receipt_dto(receipt, listing_id) {
-            Ok(receipt @ ConsignmentDelistReceiptV2::Closed { .. }) => ok("挂单已下架", receipt),
+            Ok(receipt @ ConsignmentDelistReceiptV2::Closed { .. }) => {
+                receipt_ok("挂单已下架", receipt)
+            }
             Ok(receipt @ ConsignmentDelistReceiptV2::HoldSet { .. }) => {
-                ok("运营止售已设置", receipt)
+                receipt_ok("运营止售已设置", receipt)
             }
             Err(failure) => Err(failure),
         },
@@ -348,9 +350,8 @@ async fn release_hold<S: AdminDepositState>(
         request_id(&headers),
     );
     let result = match tokio::time::timeout(WRITE_TIMEOUT, chain).await {
-        Ok(Ok(receipt)) => {
-            mapping::hold_dto(receipt, listing_id).and_then(|receipt| ok("运营止售已解除", receipt))
-        }
+        Ok(Ok(receipt)) => mapping::hold_dto(receipt, listing_id)
+            .and_then(|receipt| receipt_ok("运营止售已解除", receipt)),
         Ok(Err(failure)) => Err(failure),
         Err(elapsed) => Err(timeout_error(elapsed)),
     };

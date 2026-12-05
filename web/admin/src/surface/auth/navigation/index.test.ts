@@ -73,6 +73,18 @@ test("detail_routes_highlight_their_parent_section：详情路由高亮父分区
   const ret = await linksFor(route("SettlementReturnDetail", { return_id: "case" }));
   expect(ret.find((link) => link.href === "/settlement-returns")?.current).toBe("page");
   expect(ret.find((link) => link.href === "/deliveries")?.current).toBe("false");
+
+  for (const [name, params] of [
+    ["ConsignmentListing", { listing_id: "listing" }],
+    ["ConsignmentQuarantine", { quarantine_id: "quarantine" }],
+    ["ConsignmentOrders", {}],
+    ["ConsignmentOrderDetail", { contract_id: "contract" }],
+    ["ConsignmentLoss", { position_id: "position" }],
+  ] as const) {
+    const consignment = await linksFor(route(name, params));
+    expect(consignment.find((link) => link.href === "/consignment")?.current, name).toBe("page");
+    expect(consignment.find((link) => link.href === "/auctions")?.current, name).toBe("false");
+  }
 });
 
 test("top_level_routes_highlight_themselves：顶级路由高亮自身", async () => {

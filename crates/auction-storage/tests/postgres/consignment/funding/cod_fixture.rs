@@ -235,6 +235,7 @@ pub fn cash(credits: i64) -> FreshCashObservation {
         credits,
         observed_at: now - Duration::seconds(5),
         expires_at: now + Duration::seconds(60),
+        binding: None,
     }
 }
 

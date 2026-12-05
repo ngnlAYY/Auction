@@ -55,12 +55,22 @@ impl WorkerRemoteReadError {
 pub type WorkerRemoteReadFuture<'a, T> =
     Pin<Box<dyn Future<Output = Result<T, WorkerRemoteReadError>> + Send + 'a>>;
 
-/// Admin 装备 URL 读取请求；只描述世界与目标链接。
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Admin 装备 URL 读取请求；只描述世界与目标链接。`Debug` 隐去含 10 位装备 key 的链接。
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkerEquipmentReadRequest {
     pub world_id: String,
     pub equipment_url: String,
+}
+
+impl std::fmt::Debug for WorkerEquipmentReadRequest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("WorkerEquipmentReadRequest")
+            .field("world_id", &self.world_id)
+            .field("equipment_url", &"[REDACTED]")
+            .finish()
+    }
 }
 
 impl WorkerEquipmentReadRequest {
@@ -575,6 +585,7 @@ mod tests {
             world_id: "main".to_owned(),
             equipment_url: "https://hentaiverse.org/equip/300753957/0123456789".to_owned(),
         };
+        assert!(!format!("{valid:?}").contains("0123456789"));
         assert!(valid.validate());
         assert!(!WorkerEquipmentReadRequest { world_id: "shared".to_owned(), ..valid }.validate());
         assert!(

@@ -14,7 +14,8 @@ use crate::ports::consignment::errors::ConsignmentFuture;
 use crate::ports::consignment::scan::{ScanCursor, ScanPage};
 
 /// 一项已领取的寄售派发工作：寄售义务的履约 claim 与该义务的当前轮。
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// `Debug` 隐去租约 `claim_token`，避免通过日志泄露领取令牌。
+#[derive(Clone, PartialEq, Eq)]
 pub struct DispatchWorkClaim {
     /// 被派发的寄售义务。
     pub obligation_id: Uuid,
@@ -26,6 +27,19 @@ pub struct DispatchWorkClaim {
     pub key: DispatchRoundKey,
     /// 轮上冻结的派发身份。
     pub frozen: FrozenDispatchIdentity,
+}
+
+impl std::fmt::Debug for DispatchWorkClaim {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("DispatchWorkClaim")
+            .field("obligation_id", &self.obligation_id)
+            .field("claim_token", &"[REDACTED]")
+            .field("claim_fencing", &self.claim_fencing)
+            .field("key", &self.key)
+            .field("frozen", &self.frozen)
+            .finish()
+    }
 }
 
 /// 发送一封已衔接轮投递所需的冻结事实（只读）。

@@ -161,10 +161,12 @@ fn succeeded_outcome(
     else {
         return Ok(manual_outcome("recovery_outcome_unknown"));
     };
+    if observed_at > claim.lease_until {
+        return Err(repository_error("recovery action 观察时租约已过期").into());
+    }
     if !proven
         || expected_reference.is_some_and(|expected| reference != expected)
         || observed_at < claim.claimed_at
-        || observed_at > claim.lease_until
     {
         return Ok(manual_outcome("recovery_outcome_unknown"));
     }

@@ -259,7 +259,7 @@ async fn seed_listing_window(
              pricing_version, fee_bps, state_version, service_epoch, blacklist_count_at_register,
              blacklist_baseline_ids, created_at, updated_at, expires_at)
          VALUES ('{listing}', '{USER}', '{world_code}', '{eid}', '{mode}', 'resolving', 101,
-                 1, {fee_bps}, 1, 1, 0, ARRAY[]::uuid[], {created_sql}, transaction_timestamp(),
+                 1, {fee_bps}, 1, 1, 0, ARRAY[]::uuid[], {created_sql}, {created_sql},
                  {expires_sql});
          INSERT INTO public.consignment_commands
             (command_id, actor_kind, actor_ref, operation, request_target, request_digest,
@@ -269,12 +269,12 @@ async fn seed_listing_window(
                  '{{\"command_id\":\"{REGISTER}\",\"operation\":\"register\",
                     \"listing_id\":\"{listing}\",\"listing_version\":1,
                     \"state\":\"resolving\",\"disposition\":\"registered\",\"price\":101}}',
-                 transaction_timestamp());
+                 {created_sql});
          INSERT INTO public.consignment_events
             (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
              to_state, reason_code, price, occurred_at)
          VALUES ('{listing}', 1, '{REGISTER}', 'public_user', 'registered', NULL,
-                 'resolving', NULL, 101, transaction_timestamp());
+                 'resolving', NULL, 101, {created_sql});
          INSERT INTO public.consignment_snapshots
             (id, listing_id, generation, adapter, observed_at, digest, world_id,
              external_equipment_id, name, category, alt_name, level_kind, level_number,
@@ -291,15 +291,15 @@ async fn seed_listing_window(
                     \"listing_id\":\"{listing}\",\"listing_version\":2,
                     \"state\":\"{published}\",\"disposition\":\"published\",\"price\":101,
                     \"expires_at\":\"{expires_text}\",\"reason_code\":null}}',
-                 transaction_timestamp());
+                 {created_sql});
          INSERT INTO public.consignment_events
             (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
              to_state, reason_code, price, occurred_at)
          VALUES ('{listing}', 2, '{PUBLISH}', 'worker', 'published', 'resolving',
-                 '{published}', NULL, 101, transaction_timestamp());
+                 '{published}', NULL, 101, {created_sql});
          UPDATE public.consignment_listings
          SET state='{published}', state_version=2, current_snapshot_id='{snapshot}',
-             updated_at=transaction_timestamp(), expires_at={expires_sql}
+             updated_at={created_sql}, expires_at={expires_sql}
          WHERE id='{listing}';"
     )
     .replace(REGISTER, &register_id.to_string())

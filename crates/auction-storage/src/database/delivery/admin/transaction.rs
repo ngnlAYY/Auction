@@ -40,11 +40,23 @@ impl DeliveryAdminTransactionError {
         crate::database::observed_serialization_conflict(error)
     }
 
-    /// 在离开存储层时只暴露稳定的 Delivery Admin 错误分类；SQL 错误丢弃前先记录安全投影。
+    /// 在离开存储层时只暴露稳定的 Delivery Admin 错误分类；SQL 错误丢弃前先记录安全投影，
+    /// 确定性资金错误按语义映射（不再一律返 503）。
     pub(super) fn into_delivery_error(self) -> DeliveryAdminError {
+        use auction_application::settlement::FundingError;
+
         match self {
             Self::Sqlx(error) => super::map_storage_error(error),
-            Self::Funding(_) => DeliveryAdminError::Unavailable,
+            Self::Funding(FundingError::Invalid) => DeliveryAdminError::Invalid,
+            Self::Funding(FundingError::Conflict) => DeliveryAdminError::CommandConflict,
+            Self::Funding(FundingError::Unproven | FundingError::Unsupported) => {
+                DeliveryAdminError::StoredResultCorrupt
+            }
+            Self::Funding(
+                FundingError::Unavailable
+                | FundingError::SerializationConflict
+                | FundingError::Storage,
+            ) => DeliveryAdminError::Unavailable,
             Self::Business(error) => error,
         }
     }
@@ -107,4 +119,40 @@ impl PostgresDeliveryAdminTransaction {
 /// 返回与旧版一致的两段重试等待：第一次 10ms，第二次 20ms。
 pub(super) async fn wait_before_retry(attempt: usize) {
     tokio::time::sleep(Duration::from_millis(10 * (attempt as u64 + 1))).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_application::delivery::DeliveryAdminError;
+    use auction_application::settlement::FundingError;
+
+    use super::DeliveryAdminTransactionError;
+
+    #[test]
+    fn deterministic_funding_errors_map_without_503() {
+        assert_eq!(
+            DeliveryAdminTransactionError::Funding(FundingError::Invalid).into_delivery_error(),
+            DeliveryAdminError::Invalid
+        );
+        assert_eq!(
+            DeliveryAdminTransactionError::Funding(FundingError::Conflict).into_delivery_error(),
+            DeliveryAdminError::CommandConflict
+        );
+        assert_eq!(
+            DeliveryAdminTransactionError::Funding(FundingError::Unproven).into_delivery_error(),
+            DeliveryAdminError::StoredResultCorrupt
+        );
+        assert_eq!(
+            DeliveryAdminTransactionError::Funding(FundingError::Unsupported).into_delivery_error(),
+            DeliveryAdminError::StoredResultCorrupt
+        );
+        for transient in
+            [FundingError::Unavailable, FundingError::SerializationConflict, FundingError::Storage]
+        {
+            assert_eq!(
+                DeliveryAdminTransactionError::Funding(transient).into_delivery_error(),
+                DeliveryAdminError::Unavailable
+            );
+        }
+    }
 }

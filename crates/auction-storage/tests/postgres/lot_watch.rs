@@ -534,10 +534,16 @@ async fn postgres_lot_watch_mail_reminder_fence_starts_sending_before_the_deadli
     let (status, failure, sending_at, fencing) = mail_state(&store, delivery_id).await;
     assert_eq!(status, "sending");
     assert!(failure.is_none());
+    let updated_at: Timestamp =
+        sqlx::query_scalar("SELECT updated_at FROM public.deliveries WHERE id = $1")
+            .bind(delivery_id)
+            .fetch_one(store.postgres_pool())
+            .await
+            .expect("读取投递更新时间");
     assert_eq!(
-        sending_at.map(auction_time::Timestamp::timestamp_micros),
-        Some(started_at.timestamp_micros()),
-        "sending_at 必须是围栏传入的开始时刻"
+        sending_at,
+        Some(updated_at),
+        "sending_at 必须由数据库单次物化 clock_timestamp() 写入并与 updated_at 一致"
     );
     assert_eq!(fencing, claims[0].fencing_version);
     assert_eq!(
@@ -1330,5 +1336,123 @@ async fn postgres_lot_watch_poison_event_release_keeps_error_and_capped_backoff(
     assert_eq!(row.get::<Option<String>, _>("lease_owner"), None);
     let delay = row.get::<f64, _>("delay_seconds");
     assert!((50.0..=60.0).contains(&delay), "退避应封顶 60 秒：{delay}");
+    store.postgres_pool().close().await;
+}
+
+/// `[ST-P1-15]` 回归：场次处于 `final` 阶段时，未到截止时间的待定被超提醒不得被预检退役或事件处理退役；
+/// 直到场次离开 `live`/`final`（如 `settled`）后才随 `lot_closed` 退役。
+#[tokio::test]
+async fn postgres_lot_watch_final_phase_keeps_pending_notifications() {
+    let database = support::TestDatabase::create().await.expect("克隆模板库");
+    let store = database.store().await.expect("连接克隆测试数据库");
+    let pool = store.postgres_pool();
+    let deadline = Timestamp::now() + Duration::minutes(15);
+    let seed = "final-phase-pending";
+    let fixture = seed_watch(&store, seed, "main", "mm", deadline).await;
+    let watcher = Uuid::new_v5(&Uuid::NAMESPACE_OID, format!("{seed}-watcher").as_bytes());
+    let bid_id = Uuid::new_v5(&Uuid::NAMESPACE_OID, format!("{seed}-bid").as_bytes());
+    let pending_id = Uuid::new_v5(&Uuid::NAMESPACE_OID, format!("{seed}-pending").as_bytes());
+
+    sqlx::query(
+        "UPDATE public.auctions SET status = 'final'
+         WHERE id = (SELECT auction_id FROM public.lots WHERE id = $1)",
+    )
+    .bind(fixture.lot_id)
+    .execute(pool)
+    .await
+    .expect("将场次置为 final");
+    sqlx::query(
+        "WITH inserted_authorization AS (
+            INSERT INTO public.bid_proxy_authorizations
+                (authorization_id, lot_id, user_id, authorization_sequence, usage_number,
+                 maximum_amount, mode, status, state_version, creation_command_id, created_at,
+                 updated_at)
+            VALUES ($1, $2, $3, 1, 1, 500000, 'slow', 'active', 1, $4,
+                    clock_timestamp(), clock_timestamp())
+            RETURNING authorization_id, creation_command_id, maximum_amount, mode, created_at
+         )
+         INSERT INTO public.bid_proxy_authorization_transitions
+            (authorization_id, transition_number, transition_kind, origin_command_id,
+             new_maximum_amount, new_mode, new_status, resulting_state_version, created_at)
+         SELECT authorization_id, 1, 'created', creation_command_id, maximum_amount, mode,
+                'active', 1, created_at
+         FROM inserted_authorization",
+    )
+    .bind(Uuid::new_v4())
+    .bind(fixture.lot_id)
+    .bind(watcher)
+    .bind(Uuid::new_v5(&Uuid::NAMESPACE_OID, format!("{seed}-command").as_bytes()))
+    .execute(pool)
+    .await
+    .expect("写入有效 slow 代理");
+    sqlx::query(
+        "INSERT INTO public.lot_watch_pending_notifications
+            (id, user_id, lot_id, leadership_cycle, displaced_bid_id, watch_version,
+             preference_version, channel, recipient, amount, status, created_at)
+         VALUES ($1, $2, $3, 1, $4, 1, 1, 'mm', $5, 120000, 'pending', now())",
+    )
+    .bind(pending_id)
+    .bind(watcher)
+    .bind(fixture.lot_id)
+    .bind(bid_id)
+    .bind(format!("{seed}-w"))
+    .execute(pool)
+    .await
+    .expect("写入待定被超提醒");
+    sqlx::query(
+        "INSERT INTO public.lot_watch_events
+            (event_id, event_kind, lot_id, user_id, bid_id, state_version, occurred_at,
+             next_attempt_at, status)
+         VALUES ($1, 'bid_accepted', $2, $3, $4, 3, clock_timestamp(), clock_timestamp(), 'pending')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(fixture.lot_id)
+    .bind(Uuid::new_v5(&Uuid::NAMESPACE_OID, format!("{seed}-leader").as_bytes()))
+    .bind(bid_id)
+    .execute(pool)
+    .await
+    .expect("写入标记事件驱动 resolve_pending");
+
+    let now = Timestamp::now();
+    let grace = std::time::Duration::from_secs(60);
+    store.begin_claim_cycle(now, grace).await.expect("final 阶段运行投递预检");
+    store.process_due(WORKER.to_owned(), 60, 10).await.expect("final 阶段运行 resolve_pending");
+
+    let status_in_final: String = sqlx::query_scalar(
+        "SELECT status FROM public.lot_watch_pending_notifications WHERE id = $1",
+    )
+    .bind(pending_id)
+    .fetch_one(pool)
+    .await
+    .expect("读取 final 阶段待定提醒");
+    assert_eq!(status_in_final, "pending", "final 阶段不得把待定被超提醒退役");
+
+    let mut tx = pool.begin().await.expect("开启结拍事务");
+    sqlx::query("UPDATE public.lots SET status = 'sold' WHERE id = $1")
+        .bind(fixture.lot_id)
+        .execute(&mut *tx)
+        .await
+        .expect("将 lot 置为 sold");
+    sqlx::query(
+        "UPDATE public.auctions SET status = 'settled'
+         WHERE id = (SELECT auction_id FROM public.lots WHERE id = $1)",
+    )
+    .bind(fixture.lot_id)
+    .execute(&mut *tx)
+    .await
+    .expect("将场次置为 settled");
+    tx.commit().await.expect("提交结拍状态");
+    store.begin_claim_cycle(Timestamp::now(), grace).await.expect("settled 阶段运行投递预检");
+
+    let (status_settled, reason_settled): (String, Option<String>) = sqlx::query_as(
+        "SELECT status, resolution_reason FROM public.lot_watch_pending_notifications
+         WHERE id = $1",
+    )
+    .bind(pending_id)
+    .fetch_one(pool)
+    .await
+    .expect("读取 settled 阶段待定提醒");
+    assert_eq!(status_settled, "retired");
+    assert_eq!(reason_settled.as_deref(), Some("lot_closed"));
     store.postgres_pool().close().await;
 }

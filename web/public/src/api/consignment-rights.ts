@@ -37,10 +37,20 @@ const ERROR_KEYS = ["code", "message", "data", "request_id"];
 const SUCCESS_KEYS = ["code", "message", "data"];
 const VERSION_PATHS = [["data", "right_version"]] as const;
 
-// 只有本路由认可的状态码与协议码组合，才能证明首次写入已被拒绝（不变量 1、6）。
-const COMMON_REJECTIONS: Readonly<Record<string, number>> = {
+// 前置守卫与输入解码在查账本之前拒绝本次请求：重放期间不能据此否定原提交（不变量 1、6）。
+const PRE_LEDGER_COMMON_REJECTIONS: Readonly<Record<string, number>> = {
   invalid_request: 400,
+  origin_forbidden: 403,
+  body_too_large: 413,
+  unsupported_media_type: 415,
   rate_limited: 429,
+};
+const GUARD_REJECTIONS: Readonly<Record<string, number>> = {
+  ...PRE_LEDGER_COMMON_REJECTIONS,
+  unauthenticated: 401,
+};
+const COMMON_REJECTIONS: Readonly<Record<string, number>> = {
+  ...PRE_LEDGER_COMMON_REJECTIONS,
   command_id_conflict: 409,
 };
 /** 权利写操作的种类。 */
@@ -70,9 +80,18 @@ const ERROR_CODES = new Set([
 /** 只暴露 HTTP 状态与安全分类；不回显服务端说明正文。 */
 export type RightsError = CommandError;
 
-/** 不变量 1、6：本地未发送或完整外壳中的可信拒绝才可结束首次提交；其余只许原样重放。 */
-export function rightWriteRejected(operation: RightWrite, error: RightsError): boolean {
-  return commandNotSent(error) || REJECTIONS[operation][error.code] === error.status;
+/**
+ * 不变量 1、6：本地未发送或首次提交在完整外壳中的可信拒绝才可结案；
+ * 重放期间的前置守卫拒绝（429/401/403/413/415/command_not_sent 等）未查账本，保留原命令。
+ */
+export function rightWriteRejected(
+  operation: RightWrite,
+  error: RightsError,
+  replay = false,
+): boolean {
+  if (commandNotSent(error)) return !replay;
+  if (replay && GUARD_REJECTIONS[error.code] === error.status) return false;
+  return REJECTIONS[operation][error.code] === error.status;
 }
 
 interface Reply<T> {

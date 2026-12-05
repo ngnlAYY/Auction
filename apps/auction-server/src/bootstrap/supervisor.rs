@@ -124,81 +124,209 @@ fn ensure_running(children: &mut [RoleChild]) -> anyhow::Result<()> {
 }
 
 async fn stop(children: &mut [RoleChild], signals: &mut TerminationSignals) -> anyhow::Result<()> {
-    // 三角色反序关闭共享由 RolePlan 派生的预算；默认 45 + 45 + 105 = 195 秒。
-    let budget: Duration = children.iter().map(|child| child.drain_budget).sum();
-    let deadline = Instant::now() + budget;
-    let mut failed_status = None;
-    let mut graceful_error = None;
-    let graceful = async {
-        for child in children.iter_mut().rev() {
-            let status = if let Some(status) = child.process.try_wait()? {
-                status
-            } else {
-                if let Some(pid) = child.process.id() {
-                    // SAFETY：只向仍由 Child 持有且未 wait 回收的 PID 发送终止信号。
-                    if unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) } != 0 {
-                        let error = std::io::Error::last_os_error();
-                        // 子进程可能在 try_wait 与 kill 之间自行退出；随后 wait 会回收真实状态。
-                        if error.raw_os_error() != Some(libc::ESRCH) {
-                            return Err(error);
-                        }
+    // 按反序（Public -> Admin -> Worker）为每个角色分配独立 `drain_budget`：前序角色卡死时只强杀
+    // 该卡死角色进程组并立即继续，确保后续角色（尤其是 Worker）获得完整优雅排空窗口。
+    let mut failed_status: Option<(&'static str, std::process::ExitStatus)> = None;
+    let mut timed_out_roles: Vec<String> = Vec::new();
+    let mut graceful_error: Option<std::io::Error> = None;
+    let mut reap_error: Option<anyhow::Error> = None;
+    let mut interrupted = false;
+
+    for index in (0..children.len()).rev() {
+        let role_name = children[index].name;
+        let role_budget = children[index].drain_budget;
+        let role_deadline = Instant::now() + role_budget;
+        let outcome = wait_single_role(&mut children[index], role_deadline, signals).await;
+        match outcome {
+            RoleStopOutcome::Exited(status) => {
+                if !status.success() && failed_status.is_none() {
+                    failed_status = Some((role_name, status));
+                }
+            }
+            RoleStopOutcome::TimedOut(elapsed) => {
+                timed_out_roles.push(format!("{role_name}（{elapsed}）"));
+                if let Err(error) = force_kill_and_reap(&mut children[index]).await
+                    && reap_error.is_none()
+                {
+                    reap_error = Some(error);
+                }
+            }
+            RoleStopOutcome::IoError(error) => {
+                if graceful_error.is_none() {
+                    graceful_error = Some(error);
+                }
+                if let Err(reap) = force_kill_and_reap(&mut children[index]).await
+                    && reap_error.is_none()
+                {
+                    reap_error = Some(reap);
+                }
+            }
+            RoleStopOutcome::Interrupted => {
+                interrupted = true;
+                for remaining in (0..=index).rev() {
+                    if let Err(reap) = force_kill_and_reap(&mut children[remaining]).await
+                        && reap_error.is_none()
+                    {
+                        reap_error = Some(reap);
                     }
                 }
-                child.process.wait().await?
-            };
-            // 一项 drain 失败仍须回收其余角色；全部 wait 后才把失败传播给 supervisor。
-            if !status.success() && failed_status.is_none() {
-                failed_status = Some((child.name, status));
+                break;
             }
         }
-        Ok::<_, std::io::Error>(())
-    };
-    let complete = tokio::select! {
-        biased;
-        _ = signals.recv() => false,
-        result = timeout_at(deadline, graceful) => match result {
-            Ok(Ok(())) => Instant::now() < deadline,
-            Ok(Err(error)) => {
-                graceful_error = Some(error);
-                false
-            }
-            _ => false,
-        },
-    };
-    if !complete {
-        for child in children.iter_mut().rev() {
-            if let Some(pid) = child.process.id() {
-                // 每个角色在 spawn 前创建独立进程组；先停止整组，避免孤儿工作进程继续持有锁。
-                // SAFETY：pid 来自尚未回收的 Child，且其进程组由本 supervisor 创建。
-                unsafe {
-                    libc::kill(-(pid as libc::pid_t), libc::SIGKILL);
-                }
-            }
-            let _ = child.process.start_kill();
-        }
-        let mut reap_error = None;
-        for child in children.iter_mut().rev() {
-            let result = tokio::time::timeout(Duration::from_secs(5), child.process.wait())
-                .await
-                .context("强制回收角色超时；继承的所有权锁会保留到进程退出")
-                .and_then(|result| result.context("回收被强制停止的角色失败"));
-            // 单个 wait 失败也必须继续等待其他角色，不能把剩余 Child 留给运行时兜底回收。
-            if let Err(error) = result
-                && reap_error.is_none()
-            {
-                reap_error = Some(error);
-            }
-        }
-        if let Some(error) = reap_error {
-            return Err(error);
-        }
-        if let Some(error) = graceful_error {
-            return Err(anyhow::Error::from(error).context("server 排空失败；已强制回收角色"));
-        }
-        bail!("server 关闭被强制中止或超出排空预算");
+    }
+
+    if let Some(error) = reap_error {
+        return Err(error);
+    }
+    if let Some(error) = graceful_error {
+        return Err(anyhow::Error::from(error).context("server 排空失败；已强制回收角色"));
+    }
+    if interrupted {
+        bail!("server 关闭收到二次终止信号，已强制中止");
+    }
+    if !timed_out_roles.is_empty() {
+        bail!("以下角色超出各自排空预算并被强制回收：{}", timed_out_roles.join("、"));
     }
     if let Some((role, status)) = failed_status {
         bail!("角色 {role} 在关闭期间以失败状态退出：{status}");
     }
     Ok(())
+}
+
+enum RoleStopOutcome {
+    Exited(std::process::ExitStatus),
+    TimedOut(tokio::time::error::Elapsed),
+    IoError(std::io::Error),
+    Interrupted,
+}
+
+async fn wait_single_role(
+    child: &mut RoleChild,
+    deadline: Instant,
+    signals: &mut TerminationSignals,
+) -> RoleStopOutcome {
+    match child.process.try_wait() {
+        Ok(Some(status)) => return RoleStopOutcome::Exited(status),
+        Ok(None) => {}
+        Err(error) => return RoleStopOutcome::IoError(error),
+    }
+    if let Some(pid) = child.process.id() {
+        // SAFETY：只向仍由 Child 持有且未 wait 回收的 PID 发送终止信号。
+        if unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) } != 0 {
+            let error = std::io::Error::last_os_error();
+            // 子进程可能在 try_wait 与 kill 之间自行退出；随后 wait 会回收真实状态。
+            if error.raw_os_error() != Some(libc::ESRCH) {
+                return RoleStopOutcome::IoError(error);
+            }
+        }
+    }
+    tokio::select! {
+        biased;
+        _ = signals.recv() => RoleStopOutcome::Interrupted,
+        result = timeout_at(deadline, child.process.wait()) => match result {
+            Ok(Ok(status)) => RoleStopOutcome::Exited(status),
+            Ok(Err(error)) => RoleStopOutcome::IoError(error),
+            Err(elapsed) => RoleStopOutcome::TimedOut(elapsed),
+        },
+    }
+}
+
+async fn force_kill_and_reap(child: &mut RoleChild) -> anyhow::Result<()> {
+    if let Some(pid) = child.process.id() {
+        // 每个角色在 spawn 前创建独立进程组；只强杀该角色整组，避免波及其他仍在排空的角色。
+        // SAFETY：pid 来自尚未回收的 Child，且其进程组由本 supervisor 创建。
+        unsafe {
+            libc::kill(-(pid as libc::pid_t), libc::SIGKILL);
+        }
+    }
+    let _ = child.process.start_kill();
+    tokio::time::timeout(Duration::from_secs(5), child.process.wait())
+        .await
+        .context("强制回收角色超时；继承的所有权锁会保留到进程退出")?
+        .context("回收被强制停止的角色失败")?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Stdio;
+    use std::time::Duration;
+
+    use auction_process::TerminationSignals;
+    use tokio::process::Command;
+
+    use super::{RoleChild, stop};
+
+    async fn spawn_script(tag: &str, script: &str) -> tokio::process::Child {
+        let ready =
+            std::env::temp_dir().join(format!("auction-server-sup-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_file(&ready);
+        let mut command = Command::new("sh");
+        command.arg("-c").arg(script).arg("sh").arg(&ready).stdin(Stdio::null()).kill_on_drop(true);
+        // SAFETY：pre_exec 只调用 async-signal-safe 的 setpgid。
+        unsafe {
+            command.pre_exec(|| {
+                if libc::setpgid(0, 0) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let child = command.spawn().expect("spawn test shell");
+        for _ in 0..500 {
+            if ready.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        let _ = std::fs::remove_file(&ready);
+        child
+    }
+
+    #[tokio::test]
+    async fn hung_public_role_is_killed_on_its_own_budget_preserving_worker_drain() {
+        let mut signals = TerminationSignals::subscribe().expect("termination signals");
+        // Worker 收到 SIGTERM 后延迟 200ms 才退出（长于 Public 的 80ms 预算），证明 Worker 独享自己的预算。
+        let worker = spawn_script(
+            "hung-worker",
+            "trap 'sleep 0.2; exit 0' TERM; : > \"$1\"; while true; do sleep 0.05; done",
+        )
+        .await;
+        // Public 忽略 SIGTERM 彻底卡死，必须在自身 80ms 预算到期时被强杀。
+        let public = spawn_script(
+            "hung-public",
+            "trap '' TERM; : > \"$1\"; while true; do sleep 0.05; done",
+        )
+        .await;
+        let mut children = vec![
+            RoleChild { name: "worker", process: worker, drain_budget: Duration::from_secs(2) },
+            RoleChild { name: "public", process: public, drain_budget: Duration::from_millis(80) },
+        ];
+
+        let err = stop(&mut children, &mut signals).await.expect_err("超时强杀 public 应返回错误");
+        let message = format!("{err:#}");
+        assert!(message.contains("public"), "错误应指明超时角色：{message}");
+        assert!(!message.contains("worker"), "worker 应已优雅退出：{message}");
+    }
+
+    #[tokio::test]
+    async fn all_roles_exiting_within_their_own_budgets_succeed() {
+        let mut signals = TerminationSignals::subscribe().expect("termination signals");
+        let worker = spawn_script(
+            "ok-worker",
+            "trap 'exit 0' TERM; : > \"$1\"; while true; do sleep 0.05; done",
+        )
+        .await;
+        let public = spawn_script(
+            "ok-public",
+            "trap 'exit 0' TERM; : > \"$1\"; while true; do sleep 0.05; done",
+        )
+        .await;
+        let mut children = vec![
+            RoleChild { name: "worker", process: worker, drain_budget: Duration::from_secs(2) },
+            RoleChild { name: "public", process: public, drain_budget: Duration::from_secs(2) },
+        ];
+
+        stop(&mut children, &mut signals).await.expect("双角色均应优雅退出");
+    }
 }

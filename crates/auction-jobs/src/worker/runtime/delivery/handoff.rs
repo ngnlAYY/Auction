@@ -356,6 +356,28 @@ pub(super) async fn release_unstarted_delivery<C: Clock>(
     worker_result: WorkerResult,
     unpersisted_cause: Option<SafeErrorKind>,
 ) -> DeliveryTaskResult {
+    release_unstarted_delivery_with_activity(
+        store,
+        clock,
+        config,
+        claim,
+        worker_result,
+        unpersisted_cause,
+        None,
+    )
+    .await
+}
+
+/// 尚未 poll 外部写入时尽力释放，并在确定未起写且安全释放后正常收口关键写活动。
+pub(super) async fn release_unstarted_delivery_with_activity<C: Clock>(
+    store: &dyn DeliveryWorkStore,
+    clock: &C,
+    config: DeliveryWorkerRuntimeConfig,
+    claim: &DeliveryWorkClaim,
+    worker_result: WorkerResult,
+    unpersisted_cause: Option<SafeErrorKind>,
+    activity: Option<&ExternalWriteActivity>,
+) -> DeliveryTaskResult {
     let released =
         tokio::time::timeout(config.finalize_timeout, store.release(claim.clone(), clock.now()))
             .await;
@@ -363,6 +385,9 @@ pub(super) async fn release_unstarted_delivery<C: Clock>(
         Ok(Ok(())) => {
             if let Some(kind) = unpersisted_cause {
                 diagnostics::unpersisted(kind);
+            }
+            if let Some(activity) = activity {
+                activity.complete();
             }
             worker_result
         }

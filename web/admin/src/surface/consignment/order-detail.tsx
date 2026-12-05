@@ -18,7 +18,8 @@ import { For, Match, Show, Switch, untrack } from "solid-js";
 
 import { fetchAdminOrder, fetchAdminOrderEvidence } from "../../api/consignment/orders";
 import { useAdminSessionHost } from "../auth/shell";
-import { advanceCommandReload, createCommandReload } from "../pending/sources";
+import { PendingCommandPanel } from "../pending/panel";
+import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
 import { adminWorldLabel } from "../presentation";
 import { isRecoveryEvidence, RecoveryEvidenceFields } from "./evidence-recovery";
 import {
@@ -29,7 +30,7 @@ import {
   stageKey,
 } from "./order-labels";
 import { consignmentErrorMessage } from "./presentation";
-import { OrderResolvePanel } from "./resolve";
+import { OrderResolvePanel, type ResolveFeedback, ResolveFeedbackPanel } from "./resolve";
 
 const EVIDENCE_PAGE_SIZE = 20;
 
@@ -46,6 +47,10 @@ function Detail(props: { readonly contractId: string }): JSX.Element {
   const host = useAdminSessionHost();
   const contractId = untrack(() => props.contractId);
   const refresh = createCommandReload();
+  const entity = `order:${contractId}`;
+  // 宿主、反馈与未决面板留在外层常驻 Detail，避免刷新重读期间 <Match when={order()}> 卸载销毁回执与拒绝原因。
+  const commands = usePendingCommands(refresh, (candidate) => candidate === entity);
+  const feedback = createCell<ResolveFeedback | null>(null);
   const read = createTaskResource(
     () => refresh(),
     async (generation, context) => ({
@@ -79,6 +84,8 @@ function Detail(props: { readonly contractId: string }): JSX.Element {
           </button>
         </Show>
       </div>
+      <Show when={feedback()}>{(notice) => <ResolveFeedbackPanel feedback={notice()} />}</Show>
+      <PendingCommandPanel owner={commands} />
       <Switch
         fallback={<AsyncState kind="loading" title={t("dashboard-legacy-loading")} detail="" />}
       >
@@ -102,6 +109,8 @@ function Detail(props: { readonly contractId: string }): JSX.Element {
                 version={current().version}
                 sale={current().kind === "sale"}
                 refresh={refresh}
+                commands={commands}
+                feedback={feedback}
               />
               <Evidence contractId={contractId} generation={refresh} />
             </>
@@ -250,8 +259,8 @@ function Evidence(props: {
                 fallback={<AsyncState kind="empty" title={t("admin-auctions-empty")} detail="" />}
               >
                 <ul class="admin-consignment-detail__evidence-list">
-                  <For each={ready().items} keyed={(entry) => evidenceItemKey(entry)}>
-                    {(item) => <EvidenceItem item={item()} />}
+                  <For each={keyedEvidenceItems(ready().items)} keyed={(entry) => entry.key}>
+                    {(entry) => <EvidenceItem item={entry().item} />}
                   </For>
                 </ul>
               </Show>
@@ -299,7 +308,20 @@ function EvidenceItem(props: { readonly item: OrderEvidenceItemV2 }): JSX.Elemen
   );
 }
 
-/** 证据行的稳定键；同类重复条目没有独立 ID，按种类与判别字段区分。 */
+/** 为本页证据条目分配无碰撞稳定键；重复的基础键按出现序号区分。 */
+function keyedEvidenceItems(
+  items: readonly OrderEvidenceItemV2[],
+): readonly { readonly key: string; readonly item: OrderEvidenceItemV2 }[] {
+  const seen = new Map<string, number>();
+  return items.map((item) => {
+    const base = evidenceItemKey(item);
+    const count = seen.get(base) ?? 0;
+    seen.set(base, count + 1);
+    return { key: count === 0 ? base : `${base}#${count}`, item };
+  });
+}
+
+/** 证据行的基础稳定键；同类重复条目没有独立 ID，按种类与判别字段区分。 */
 function evidenceItemKey(item: OrderEvidenceItemV2): string {
   switch (item.kind) {
     case "round":
@@ -309,13 +331,13 @@ function evidenceItemKey(item: OrderEvidenceItemV2): string {
     case "return_take":
       return `return_take:${item.intake_id}:${item.work_id}`;
     case "observation":
-      return `observation:${item.observation_id}`;
+      return `observation:${item.observation_id}:${item.category}:${item.observed_at}`;
     case "cash_use":
-      return `cash_use:${item.purpose}`;
+      return `cash_use:${item.purpose}:${item.state}:${item.amount}`;
     case "blocker":
-      return `blocker:${item.blocker}`;
+      return `blocker:${item.blocker}:${item.since}`;
     case "closure":
-      return `closure:${item.closure_kind}`;
+      return `closure:${item.closure_kind}:${item.closed_at}`;
     case "resolution":
       return `resolution:${item.resolution_id}`;
     case "recheck":
@@ -326,79 +348,96 @@ function evidenceItemKey(item: OrderEvidenceItemV2): string {
 }
 
 function EvidenceFields(props: { readonly item: OrderEvidenceItemV2 }): JSX.Element {
-  const item = props.item;
-  if (isRecoveryEvidence(item)) return <RecoveryEvidenceFields item={item} />;
-  switch (item.kind) {
-    case "round":
-      return (
-        <>
-          <Field label={t("consignment-evidence-field-round")}>{item.round_number}</Field>
-          <Field label={t("consignment-evidence-field-leg")}>{t(evidenceKeys.leg(item.leg))}</Field>
-          <Field label={t("consignment-order-stage-delivery")}>
-            {t(stageKey(item.delivery_stage))}
-          </Field>
-          <Time value={item.created_at} />
-        </>
-      );
-    case "attempt":
-      return (
-        <>
-          <Field label={t("consignment-evidence-field-fence")}>{item.fence}</Field>
-          <Field label={t("consignment-evidence-field-write-started")}>
-            {item.write_started ? t("consignment-evidence-yes") : t("consignment-evidence-no")}
-          </Field>
-          <Field label={t("consignment-order-stage-delivery")}>
-            {t(stageKey(item.delivery_stage))}
-          </Field>
-        </>
-      );
-    case "return_take":
-      return (
-        <>
-          <Field label={t("consignment-evidence-field-take-state")}>
-            {t(evidenceKeys.take(item.state))}
-          </Field>
-          <Show when={item.fence}>
-            {(fence) => <Field label={t("consignment-evidence-field-fence")}>{fence()}</Field>}
-          </Show>
-        </>
-      );
-    case "observation":
-      return (
-        <>
-          <Field label={t("consignment-evidence-field-category")}>
-            {t(evidenceKeys.category(item.category))}
-          </Field>
-          <Field label={t("consignment-evidence-field-conclusion")}>
-            {t(evidenceKeys.conclusion(item.conclusion))}
-          </Field>
-          <Field label={t("consignment-evidence-field-digest")}>{item.digest.slice(0, 12)}</Field>
-          <Time value={item.observed_at} />
-        </>
-      );
-    case "cash_use":
-      return (
-        <>
-          <Field label={t("consignment-evidence-field-purpose")}>
-            {t(evidenceKeys.purpose(item.purpose))}
-          </Field>
-          <Field label={t("consignment-order-stage-payout")}>{t(stageKey(item.state))}</Field>
-          <Field label={t("consignment-evidence-field-amount")}>
-            {formatCreditAmountFull(item.amount)}
-          </Field>
-        </>
-      );
-    case "blocker":
-      return (
-        <>
-          <Field label={t("consignment-evidence-field-blocker")}>
-            {t(evidenceKeys.blocker(item.blocker))}
-          </Field>
-          <Field label={t("consignment-evidence-field-resolved")}>
-            {item.resolved ? t("consignment-evidence-yes") : t("consignment-evidence-no")}
-          </Field>
-          <Time value={item.since} />
-        </>
-      );
-  }
+  return (
+    <Switch>
+      <Match when={isRecoveryEvidence(props.item) ? props.item : null}>
+        {(recovery) => <RecoveryEvidenceFields item={recovery()} />}
+      </Match>
+      <Match when={props.item.kind === "round" ? props.item : null}>
+        {(round) => (
+          <>
+            <Field label={t("consignment-evidence-field-round")}>{round().round_number}</Field>
+            <Field label={t("consignment-evidence-field-leg")}>
+              {t(evidenceKeys.leg(round().leg))}
+            </Field>
+            <Field label={t("consignment-order-stage-delivery")}>
+              {t(stageKey(round().delivery_stage))}
+            </Field>
+            <Time value={round().created_at} />
+          </>
+        )}
+      </Match>
+      <Match when={props.item.kind === "attempt" ? props.item : null}>
+        {(attempt) => (
+          <>
+            <Field label={t("consignment-evidence-field-fence")}>{attempt().fence}</Field>
+            <Field label={t("consignment-evidence-field-write-started")}>
+              {attempt().write_started
+                ? t("consignment-evidence-yes")
+                : t("consignment-evidence-no")}
+            </Field>
+            <Field label={t("consignment-order-stage-delivery")}>
+              {t(stageKey(attempt().delivery_stage))}
+            </Field>
+          </>
+        )}
+      </Match>
+      <Match when={props.item.kind === "return_take" ? props.item : null}>
+        {(returnTake) => (
+          <>
+            <Field label={t("consignment-evidence-field-take-state")}>
+              {t(evidenceKeys.take(returnTake().state))}
+            </Field>
+            <Show when={returnTake().fence}>
+              {(fence) => <Field label={t("consignment-evidence-field-fence")}>{fence()}</Field>}
+            </Show>
+          </>
+        )}
+      </Match>
+      <Match when={props.item.kind === "observation" ? props.item : null}>
+        {(observation) => (
+          <>
+            <Field label={t("consignment-evidence-field-category")}>
+              {t(evidenceKeys.category(observation().category))}
+            </Field>
+            <Field label={t("consignment-evidence-field-conclusion")}>
+              {t(evidenceKeys.conclusion(observation().conclusion))}
+            </Field>
+            <Field label={t("consignment-evidence-field-digest")}>
+              {observation().digest.slice(0, 12)}
+            </Field>
+            <Time value={observation().observed_at} />
+          </>
+        )}
+      </Match>
+      <Match when={props.item.kind === "cash_use" ? props.item : null}>
+        {(cashUse) => (
+          <>
+            <Field label={t("consignment-evidence-field-purpose")}>
+              {t(evidenceKeys.purpose(cashUse().purpose))}
+            </Field>
+            <Field label={t("consignment-order-stage-payout")}>
+              {t(stageKey(cashUse().state))}
+            </Field>
+            <Field label={t("consignment-evidence-field-amount")}>
+              {formatCreditAmountFull(cashUse().amount)}
+            </Field>
+          </>
+        )}
+      </Match>
+      <Match when={props.item.kind === "blocker" ? props.item : null}>
+        {(blocker) => (
+          <>
+            <Field label={t("consignment-evidence-field-blocker")}>
+              {t(evidenceKeys.blocker(blocker().blocker))}
+            </Field>
+            <Field label={t("consignment-evidence-field-resolved")}>
+              {blocker().resolved ? t("consignment-evidence-yes") : t("consignment-evidence-no")}
+            </Field>
+            <Time value={blocker().since} />
+          </>
+        )}
+      </Match>
+    </Switch>
+  );
 }

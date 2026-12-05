@@ -160,8 +160,8 @@ impl ForumWriteProgress {
     }
 }
 
-/// 论坛同步任务的安全 claim。
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// 论坛同步任务的安全 claim；`Debug` 隐去租约 `claim_token`。
+#[derive(Clone, PartialEq, Eq)]
 pub struct ForumSyncClaim {
     pub auction_id: AuctionId,
     pub claim_token: Uuid,
@@ -174,6 +174,23 @@ pub struct ForumSyncClaim {
     pub existing_thread_id: Option<String>,
     /// 领取前的稳定失败码；过期 `publishing` 租约由存储适配器合成为 `write_unknown`。
     pub previous_failure_code: Option<String>,
+}
+
+impl fmt::Debug for ForumSyncClaim {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ForumSyncClaim")
+            .field("auction_id", &self.auction_id)
+            .field("claim_token", &"[REDACTED]")
+            .field("claim_fencing", &self.claim_fencing)
+            .field("worker_id", &self.worker_id)
+            .field("claimed_at", &self.claimed_at)
+            .field("lease_until", &self.lease_until)
+            .field("source_revision", &self.source_revision)
+            .field("existing_thread_id", &self.existing_thread_id)
+            .field("previous_failure_code", &self.previous_failure_code)
+            .finish()
+    }
 }
 
 /// 论坛目录中当前领先事实的可证明来源。
@@ -533,4 +550,33 @@ pub struct ForumSystemLogEntry {
     pub code: String,
     pub message: String,
     pub ignored: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_domain::AuctionId;
+    use auction_time::Timestamp;
+    use uuid::Uuid;
+
+    use super::ForumSyncClaim;
+
+    #[test]
+    fn forum_sync_claim_debug_redacts_claim_token() {
+        let now = Timestamp::from_ymd_hms(2026, 11, 1, 0, 0, 0).expect("固定时间");
+        let claim_token = Uuid::from_u128(0xaaaa_bbbb_cccc_dddd_eeee_ffff_0000_1111);
+        let claim = ForumSyncClaim {
+            auction_id: AuctionId::from_uuid(Uuid::from_u128(1)),
+            claim_token,
+            claim_fencing: 2,
+            worker_id: "worker-1".to_owned(),
+            claimed_at: now,
+            lease_until: now,
+            source_revision: 5,
+            existing_thread_id: None,
+            previous_failure_code: None,
+        };
+        let text = format!("{claim:?}");
+        assert!(!text.contains(&claim_token.to_string()));
+        assert!(text.contains("[REDACTED]"));
+    }
 }

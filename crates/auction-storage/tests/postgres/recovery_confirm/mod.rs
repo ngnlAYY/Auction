@@ -34,6 +34,7 @@ use auction_application::operations::{
     AuditFailureMode, DispositionReadMode, OperationsAlertCollectionOverdueRead,
     OperationsAlertSourceReader,
 };
+use auction_application::recovery::RecoveryResolutionStore;
 use auction_application::recovery::{
     RecoveryCommandError, RecoveryCommandRepository, RecoveryConfirmationAction,
     RecoveryConfirmationCommand,
@@ -368,6 +369,308 @@ async fn postgres_resolution_gates_claims_but_keeps_recovered_refunds() {
     assert!(claimed.contains(&recovered.refund), "equipment_recovered 后的退款必须照常领取");
     assert!(!claimed.contains(&handoff), "装备已收回重列，交付不能再领取");
     assert!(!claimed.contains(&recovered.seller));
+
+    store.postgres_pool().close().await;
+}
+
+/// `[ST-P1-10]` 回归：action 完成不得清空 `send_unattributed`/`evidence_mismatch` 等非动作阻断码，
+/// 且在 recovery 已 `completed` 或 `resolution` 非空时必须失败关闭。
+#[tokio::test]
+async fn postgres_action_completion_rejects_completed_recovery_and_preserves_non_action_block() {
+    use auction_application::recovery::RecoveryWorkStore;
+
+    let database = support::TestDatabase::create().await.expect("克隆模板库");
+    let store = database.store().await.expect("以运行账号连接");
+    let pool = store.postgres_pool();
+
+    // 1) 领取 action 后并发出现 blocking_code = 'send_unattributed'：满足动作不得擦除该阻断码。
+    let unattributed = insert_reclaiming_sale(
+        pool,
+        SaleSpec {
+            world: "main",
+            sequence: 7_500_101,
+            cod_return_count: 3,
+            cod_return_limit: 3,
+            blacklist_satisfied: false,
+        },
+    )
+    .await;
+    let action_one = Uuid::new_v4();
+    let raw_future_retry = Timestamp::now() + Duration::hours(1);
+    let future_retry = raw_future_retry.with_nanosecond(0).expect("截断到整秒精度");
+    sqlx::query(
+        "INSERT INTO public.settlement_recovery_actions
+            (id, recovery_id, kind, ordinal, execution_state, state_version, reason,
+             created_at, updated_at)
+         VALUES ($1, $2, 'buyer_blacklist', 2, 'pending', 1, 'COD returned repeatedly',
+                 clock_timestamp(), clock_timestamp())",
+    )
+    .bind(action_one)
+    .bind(unattributed.recovery_id)
+    .execute(pool)
+    .await
+    .expect("写入待完成 buyer_blacklist action");
+
+    let claim_now = Timestamp::now();
+    let claim_one = RecoveryWorkStore::claim_due_action(
+        &store,
+        "action-resolution-test".to_owned(),
+        claim_now,
+        claim_now + Duration::minutes(2),
+    )
+    .await
+    .expect("领取 action")
+    .expect("应领取到 buyer_blacklist");
+    assert_eq!(claim_one.action_id.as_uuid(), action_one);
+
+    sqlx::query(
+        "UPDATE public.settlement_recoveries
+         SET blocking_code = 'send_unattributed', next_attempt_at = $2
+         WHERE id = $1",
+    )
+    .bind(unattributed.recovery_id)
+    .bind(future_retry)
+    .execute(pool)
+    .await
+    .expect("设置非动作阻断码");
+
+    RecoveryWorkStore::mark_action_satisfied(
+        &store,
+        claim_one,
+        "users_blacklist_applied".to_owned(),
+        "blacklist_ref_1".to_owned(),
+        [0x5a_u8; 32],
+        Timestamp::now(),
+    )
+    .await
+    .expect("reclaiming 下完成 action 应成功");
+
+    let (blocking_after, next_after): (Option<String>, Option<Timestamp>) = sqlx::query_as(
+        "SELECT blocking_code, next_attempt_at FROM public.settlement_recoveries WHERE id = $1",
+    )
+    .bind(unattributed.recovery_id)
+    .fetch_one(pool)
+    .await
+    .expect("读取 recovery 阻断状态");
+    assert_eq!(blocking_after.as_deref(), Some("send_unattributed"), "非动作阻断码不得被抹掉");
+    assert_eq!(next_after, Some(future_retry), "非动作重试时间不得被清空");
+
+    // 2) recovery 已 completed / resolution 非空时，完成 action 必须失败关闭。
+    let completed = insert_reclaiming_sale(
+        pool,
+        SaleSpec {
+            world: "main",
+            sequence: 7_500_102,
+            cod_return_count: 3,
+            cod_return_limit: 3,
+            blacklist_satisfied: false,
+        },
+    )
+    .await;
+    let action_two = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO public.settlement_recovery_actions
+            (id, recovery_id, kind, ordinal, execution_state, state_version, reason,
+             created_at, updated_at)
+         VALUES ($1, $2, 'buyer_blacklist', 2, 'pending', 1, 'COD returned repeatedly',
+                 clock_timestamp(), clock_timestamp())",
+    )
+    .bind(action_two)
+    .bind(completed.recovery_id)
+    .execute(pool)
+    .await
+    .expect("写入第二个待完成 action");
+
+    let claim_now = Timestamp::now();
+    let claim_two = RecoveryWorkStore::claim_due_action(
+        &store,
+        "action-resolution-test".to_owned(),
+        claim_now,
+        claim_now + Duration::minutes(2),
+    )
+    .await
+    .expect("领取第二个 action")
+    .expect("应领取到第二个 buyer_blacklist");
+    assert_eq!(claim_two.action_id.as_uuid(), action_two);
+
+    let completed_now = Timestamp::now();
+    sqlx::query(
+        "UPDATE public.settlement_recoveries
+         SET stage = 'completed', resolution = 'reclaimed',
+             relisted_auction_id = auction_id, relisted_lot_id = lot_id,
+             blocking_code = NULL, completed_at = $2, updated_at = $2
+         WHERE id = $1",
+    )
+    .bind(completed.recovery_id)
+    .bind(completed_now)
+    .execute(pool)
+    .await
+    .expect("将 recovery 置为已终结");
+
+    let err = RecoveryWorkStore::mark_action_satisfied(
+        &store,
+        claim_two,
+        "users_blacklist_applied".to_owned(),
+        "blacklist_ref_2".to_owned(),
+        [0x5b_u8; 32],
+        Timestamp::now(),
+    )
+    .await
+    .expect_err("recovery 已终结时不得再完成 action");
+    assert!(!err.to_string().is_empty());
+
+    let action_state: String = sqlx::query_scalar(
+        "SELECT execution_state FROM public.settlement_recovery_actions WHERE id = $1",
+    )
+    .bind(action_two)
+    .fetch_one(pool)
+    .await
+    .expect("读取第二个 action 状态");
+    assert_eq!(action_state, "pending", "失败关闭必须回滚 action 变更");
+
+    store.postgres_pool().close().await;
+}
+
+/// `[ST-P2-8]`：`confirm/relist.rs` 在延迟与阻断分支同样写入 `audit_records`。
+#[tokio::test]
+async fn postgres_advance_due_relist_writes_audit_records_when_deferred_or_blocked() {
+    let database = support::TestDatabase::create().await.expect("克隆模板库");
+    let store = database.store().await.expect("以运行账号连接");
+    let pool = store.postgres_pool();
+
+    // 1. 无可用草稿场次：defer 分支写入 auction.recovery.relist_deferred。
+    let deferred_sale = insert_reclaiming_sale(
+        pool,
+        SaleSpec {
+            world: "main",
+            sequence: 7_550_001,
+            cod_return_count: 1,
+            cod_return_limit: 3,
+            blacklist_satisfied: true,
+        },
+    )
+    .await;
+    store
+        .confirm_recovery(confirmation(&deferred_sale, RecoveryConfirmationAction::Reclaimed))
+        .await
+        .expect("确认进入 relist_pending");
+
+    let deferred = store
+        .advance_due_relist(Timestamp::now() + Duration::minutes(2), Duration::minutes(5))
+        .await
+        .expect("延迟重挂")
+        .expect("应领取 relist_pending");
+    assert!(!deferred.completed);
+    assert_eq!(deferred.stage, "relist_pending");
+    let deferred_audits: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM public.audit_records
+         WHERE entity_type = 'settlement_recovery' AND entity_id = $1
+           AND action = 'auction.recovery.relist_deferred'",
+    )
+    .bind(deferred_sale.recovery_id.to_string())
+    .fetch_one(pool)
+    .await
+    .expect("读取 relist_deferred 审计");
+    assert_eq!(deferred_audits, 1);
+
+    // 2. 异世界旧赛季不可重挂：block 分支写入 auction.recovery.relist_blocked。
+    let blocked_sale = insert_reclaiming_sale(
+        pool,
+        SaleSpec {
+            world: "isekai",
+            sequence: 7_550_002,
+            cod_return_count: 0,
+            cod_return_limit: 3,
+            blacklist_satisfied: false,
+        },
+    )
+    .await;
+    store
+        .confirm_recovery(confirmation(&blocked_sale, RecoveryConfirmationAction::Cancelled))
+        .await
+        .expect("isekai 确认进入 relist_pending");
+    // 为 isekai 装备插入已结束的季窗或通过已存在被取消/不可重挂状态触发 block：
+    // 先把原 lot 置为来自已过期季窗，使 relist_recovery 判定为 relist_blocked。
+    sqlx::query(
+        "UPDATE public.settlement_recoveries
+         SET next_attempt_at = NULL
+         WHERE id = $1",
+    )
+    .bind(blocked_sale.recovery_id)
+    .execute(pool)
+    .await
+    .expect("准备 blocked 候选");
+    // 将另一条 main recovery 设为被 strong claim 阻塞前，先把 deferred_sale 的 next_attempt_at 推后以免队头抢占。
+    sqlx::query(
+        "UPDATE public.settlement_recoveries
+         SET next_attempt_at = clock_timestamp() + interval '1 day'
+         WHERE id = $1",
+    )
+    .bind(deferred_sale.recovery_id)
+    .execute(pool)
+    .await
+    .expect("推后已延迟记录");
+    // 写入带有已开启收件窗口的后续赛季边界场次，触发 relist_season_closed 永久阻断。
+    let draft_auction = Uuid::new_v4();
+    let boundary_open = Timestamp::now() + Duration::days(1);
+    let boundary_end = boundary_open + Duration::days(1);
+    let boundary_preview = boundary_open - Duration::hours(23);
+    let boundary_policy = serde_json::json!({
+        "schema_version": 5,
+        "bidding_version": 2,
+        "start_price": 100,
+        "bid_increment_ppm": 100_000,
+        "minimum_increment": 100,
+        "soft_close_window_seconds": 900,
+        "soft_close_extension_seconds": 900,
+        "proxy_enabled": true,
+        "proxy_default_mode": "fast",
+        "proxy_slow_interval_seconds": 600,
+        "proxy_max_outbid_uses": 3,
+        "final_phase_lead_seconds": 900,
+        "scheduled_end_at": boundary_end,
+        "settlement": {"version": 1, "mode": "hold_curve_v1", "anchors": []},
+        "recovery": {"version": 1, "payment_timeout_seconds": 604_800, "mode": "remind_v1"},
+    });
+    let boundary_sql = format!(
+        "BEGIN;
+         INSERT INTO public.auctions
+            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
+             scheduled_end_at, effective_end_at, intake_opens_at, policy_snapshot)
+         VALUES ('{draft_auction}', 'isekai', 7550003, 'Blocked Season Boundary', 'draft',
+                 '{open}', '{preview}', '{end}', '{end}',
+                 clock_timestamp() - interval '1 minute', '{policy}'::jsonb);
+         INSERT INTO public.auction_intake_targets (world_id, auction_id, target_status)
+         VALUES ('isekai', '{draft_auction}', 'draft')
+         ON CONFLICT (world_id) DO UPDATE
+             SET auction_id = EXCLUDED.auction_id, target_status = EXCLUDED.target_status;
+         COMMIT;",
+        open = boundary_open.to_rfc3339(),
+        preview = boundary_preview.to_rfc3339(),
+        end = boundary_end.to_rfc3339(),
+        policy = boundary_policy,
+    );
+    sqlx::raw_sql(sqlx::AssertSqlSafe(boundary_sql))
+        .execute(pool)
+        .await
+        .expect("写入 isekai 赛季边界场次");
+
+    let blocked = store
+        .advance_due_relist(Timestamp::now() + Duration::minutes(2), Duration::minutes(5))
+        .await
+        .expect("阻断重挂")
+        .expect("应领取 blocked 候选");
+    assert!(!blocked.completed);
+    let blocked_audits: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM public.audit_records
+         WHERE entity_type = 'settlement_recovery' AND entity_id = $1
+           AND action = 'auction.recovery.relist_blocked'",
+    )
+    .bind(blocked_sale.recovery_id.to_string())
+    .fetch_one(pool)
+    .await
+    .expect("读取 relist_blocked 审计");
+    assert_eq!(blocked_audits, 1);
 
     store.postgres_pool().close().await;
 }

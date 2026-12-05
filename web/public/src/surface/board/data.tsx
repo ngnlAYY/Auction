@@ -462,6 +462,9 @@ export function AuctionData(props: AuctionDataProps): JSX.Element {
             );
           }}
           onLevelChange={(levels) => {
+            if (!routeStillOnBoard()) {
+              return;
+            }
             const maxLevel = levels.maxLevel === null ? null : String(levels.maxLevel);
             const includeUnleveled = String(levels.includeUnleveled);
             const query = queryStateSignal.peek();

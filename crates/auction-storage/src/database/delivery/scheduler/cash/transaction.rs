@@ -18,6 +18,8 @@ pub(in crate::database::delivery::scheduler) enum FenceError {
     Sqlx(sqlx::Error),
     Funding(FundingError),
     Evidence(MailEvidenceTransactionError),
+    /// 提醒事实读取遇到序列化冲突，可在事务边界重跑。
+    RetryConflict,
     /// 业务门确定未满足：竞价警告失效、发送节奏未到期、claim 已失效或与持久行不符、资金门不放行等。
     Rejected,
     /// 不属于业务门的确定故障：提交预算耗尽、编码失败或持久不变量损坏；回滚后按所带分类保留错误信号。
@@ -40,10 +42,8 @@ impl From<super::super::reminder_gate::GateError> for FenceError {
         use crate::database::consignment::commands::errors::WriteError;
         match error {
             GateError::Sqlx(error) => Self::Sqlx(error),
-            // 提醒事实读取遇到序列化冲突或持久失配：回滚后带分类返回，不写 sending。
-            GateError::Storage(WriteError::RetryConflict) => {
-                Self::Fault(SafeErrorKind::REPOSITORY_SERIALIZATION_CONFLICT)
-            }
+            // 提醒事实读取遇到序列化冲突透传至重试边界；持久失配回滚后带分类返回，不写 sending。
+            GateError::Storage(WriteError::RetryConflict) => Self::RetryConflict,
             GateError::Storage(_) => Self::Fault(SafeErrorKind::REPOSITORY_FAILED),
         }
     }
@@ -57,7 +57,7 @@ impl FenceError {
     fn retryable(&self) -> bool {
         match self {
             Self::Sqlx(error) => crate::database::observed_serialization_conflict(error),
-            Self::Funding(FundingError::SerializationConflict) => true,
+            Self::Funding(FundingError::SerializationConflict) | Self::RetryConflict => true,
             Self::Evidence(error) => error.is_serialization_conflict(),
             _ => false,
         }
@@ -106,6 +106,7 @@ impl FenceError {
                 );
                 Some(kind)
             }
+            Self::RetryConflict => Some(SafeErrorKind::REPOSITORY_SERIALIZATION_CONFLICT),
             Self::Fault(kind) => Some(*kind),
         }
     }
@@ -168,10 +169,11 @@ async fn run_transaction(
                     super::super::take_attempts::matches_claim(claim, expectation)
                 }
                 None => {
+                    // 无冻结身份只允许无 operation 或入站退件（"return"）；"send" 与 "take" 必须带对应 expectation（不变量 4、6）。
                     super::super::attempts::matches_claim(claim, None)
                         && matches!(
                             claim.payload.get("operation").and_then(serde_json::Value::as_str),
-                            None | Some("send")
+                            None | Some("return")
                         )
                 }
             };

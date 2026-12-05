@@ -77,13 +77,20 @@ fn held_off_market_may_lack_a_generation_but_available_may_not() {
     available["generation"] = Value::Null;
     rejects::<OwnedListingV2>(available, "没有处分代的 available");
 
-    // 本人视图不带 position 状态，只有运营止售可无代；其余原因的 held 必须有代。
+    // 本人视图不带 position 状态，运营止售与解除止售后的复核可无代；其余原因的 held 必须有代。
+    let mut review: Value =
+        decode::<Value>(public_fixture!("listing-v2-held-accepted"))["data"].clone();
+    review["effective_reason"] = json!("review");
+    review["view"]["reason"] = json!("review");
+    review["allowed_actions"] = json!([]);
+    serde_json::from_value::<OwnedListingV2>(review).expect("复核的已接受件可无处分代");
+
     let mut quota: Value =
         decode::<Value>(public_fixture!("listing-v2-held-accepted"))["data"].clone();
     quota["effective_reason"] = json!("quota_blocked");
     quota["view"]["reason"] = json!("quota_blocked");
     quota["allowed_actions"] = json!(["withdraw", "relist"]);
-    rejects::<OwnedListingV2>(quota, "没有处分代的非运营止售 held");
+    rejects::<OwnedListingV2>(quota, "没有处分代的非运营止售/复核 held");
 }
 
 #[test]
@@ -115,7 +122,17 @@ fn admin_record_rejects_inconsistent_hold_and_actions() {
     awaiting_take["listing"]["generation"] = Value::Null;
     awaiting_take["position"]["generation"] = Value::Null;
     awaiting_take["position"]["state"] = json!("awaiting_take");
-    serde_json::from_value::<AdminListingV2>(awaiting_take).expect("等待取得的 held 可无处分代");
+    serde_json::from_value::<AdminListingV2>(awaiting_take.clone())
+        .expect("等待取得的 held 可无处分代");
+
+    // awaiting_take 下解除止售进入 review + generation=None 同样合法，且无 hold 时不得开放 release_hold。
+    let mut awaiting_take_review = awaiting_take;
+    awaiting_take_review["listing"]["effective_reason"] = json!("review");
+    awaiting_take_review["listing"]["view"]["reason"] = json!("review");
+    awaiting_take_review["hold"] = Value::Null;
+    awaiting_take_review["admin_actions"] = json!(["delist"]);
+    serde_json::from_value::<AdminListingV2>(awaiting_take_review)
+        .expect("等待取得的 review held 可无处分代");
 
     let mut both = record.clone();
     both["admin_actions"] = json!(["delist", "release_hold"]);

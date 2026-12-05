@@ -4,6 +4,8 @@
 //! 存储层按固定锁序读取并投影成本结构；本模块只做纯判定，不访问数据库、不写日志。
 //! 阻断项文案是 CLI 与运维契约，不能被静默改写。
 
+use std::fmt;
+
 use auction_time::Timestamp;
 use serde::Deserialize;
 use uuid::Uuid;
@@ -52,7 +54,7 @@ pub struct SentResultMetadata {
 }
 
 /// 待确认投递的冻结事实。
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Deserialize)]
 pub struct SentDelivery {
     pub id: Uuid,
     pub status: String,
@@ -78,6 +80,19 @@ pub struct SentDelivery {
     pub payload: Option<SentPayload>,
 }
 
+impl fmt::Debug for SentDelivery {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SentDelivery")
+            .field("id", &self.id)
+            .field("status", &self.status)
+            .field("fencing_version", &self.fencing_version)
+            .field("origin_kind", &self.origin_kind)
+            .field("lease_token", &self.lease_token.as_ref().map(|_| "[REDACTED]"))
+            .field("recipient", &"[REDACTED]")
+            .finish_non_exhaustive()
+    }
+}
+
 /// 宽松投影冻结载荷：形状不符时返回 `None`，准入判定据此给出闭集阻断项。
 fn settlement_payload<'de, D>(deserializer: D) -> Result<Option<SentPayload>, D::Error>
 where
@@ -88,7 +103,7 @@ where
 }
 
 /// 原结算义务的冻结身份与金额。
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Deserialize)]
 pub struct SentObligation {
     pub id: Uuid,
     pub lot_id: Uuid,
@@ -104,8 +119,21 @@ pub struct SentObligation {
     pub prerequisite_obligation_id: Option<Uuid>,
 }
 
+impl fmt::Debug for SentObligation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SentObligation")
+            .field("id", &self.id)
+            .field("obligation_kind", &self.obligation_kind)
+            .field(
+                "recipient_game_identity",
+                &self.recipient_game_identity.as_ref().map(|_| "[REDACTED]"),
+            )
+            .finish_non_exhaustive()
+    }
+}
+
 /// 原义务的履约状态；两种准入只接受各自的状态组合。
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Deserialize)]
 pub struct SentFulfillment {
     pub execution_state: String,
     pub last_error_code: Option<String>,
@@ -124,14 +152,33 @@ pub struct SentFulfillment {
     pub activate_request_digest: Option<String>,
 }
 
+impl fmt::Debug for SentFulfillment {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SentFulfillment")
+            .field("execution_state", &self.execution_state)
+            .field("delivery_id", &self.delivery_id)
+            .field("claim_token", &self.claim_token.as_ref().map(|_| "[REDACTED]"))
+            .finish_non_exhaustive()
+    }
+}
+
 /// 恢复 case 的并存处置。
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Deserialize)]
 pub struct SentRecovery {
     pub stage: Option<String>,
     pub resolution: Option<String>,
     pub blocking_code: Option<String>,
     pub manual_reconcile_delivery_id: Option<Uuid>,
     pub claim_token: Option<String>,
+}
+
+impl fmt::Debug for SentRecovery {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SentRecovery")
+            .field("stage", &self.stage)
+            .field("claim_token", &self.claim_token.as_ref().map(|_| "[REDACTED]"))
+            .finish_non_exhaustive()
+    }
 }
 
 /// Admin 失败对账命令的结果 fence；只用于确认“失败结论之后投递再无变化”。
@@ -145,7 +192,7 @@ pub struct SentAdminFailure {
 }
 
 /// 卖方现金的未知占用及其原始收款 lot。
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Deserialize)]
 pub struct SentFundingAllocation {
     pub id: Uuid,
     pub uid: String,
@@ -157,13 +204,34 @@ pub struct SentFundingAllocation {
     pub amount: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+impl fmt::Debug for SentFundingAllocation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SentFundingAllocation")
+            .field("id", &self.id)
+            .field("uid", &"[REDACTED]")
+            .field("purpose", &self.purpose)
+            .field("state", &self.state)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Deserialize)]
 pub struct SentFundingLot {
     pub lot_id: Uuid,
     pub uid: String,
     pub source_kind: String,
     pub disposition: String,
     pub payment_obligation_id: Option<Uuid>,
+}
+
+impl fmt::Debug for SentFundingLot {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SentFundingLot")
+            .field("lot_id", &self.lot_id)
+            .field("uid", &"[REDACTED]")
+            .field("source_kind", &self.source_kind)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -199,14 +267,23 @@ pub struct SentCredential {
 }
 
 /// 资金账户的最小投影。
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Deserialize)]
 pub struct SentFundingAccount {
     pub uid: String,
     pub status: String,
 }
 
+impl fmt::Debug for SentFundingAccount {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SentFundingAccount")
+            .field("uid", &"[REDACTED]")
+            .field("status", &self.status)
+            .finish()
+    }
+}
+
 /// 已按锁序读取的人工 Sent 准入快照。
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Deserialize)]
 pub struct SentAdmissionSnapshot {
     pub delivery: SentDelivery,
     pub obligation: Option<SentObligation>,
@@ -230,6 +307,22 @@ pub struct SentAdmissionSnapshot {
     /// 存储层从本次所选的 Worker 观察提取，不能由请求填入。
     #[serde(skip)]
     pub observed_attachments: SentObservedAttachments,
+}
+
+impl fmt::Debug for SentAdmissionSnapshot {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SentAdmissionSnapshot")
+            .field("delivery", &self.delivery)
+            .field("obligation", &self.obligation)
+            .field("fulfillment", &self.fulfillment)
+            .field("recovery", &self.recovery)
+            .field("funding_allocation", &self.funding_allocation)
+            .field("funding_lot", &self.funding_lot)
+            .field("accounts", &self.accounts)
+            .field("player_name", &self.player_name.as_ref().map(|_| "[REDACTED]"))
+            .field("expectation", &self.expectation.as_ref().map(|_| "[REDACTED]"))
+            .finish_non_exhaustive()
+    }
 }
 
 /// 准入阻断项闭集。
@@ -496,5 +589,142 @@ impl SentAdmissionSnapshot {
             }
             _ => false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+
+    use super::{
+        SentAdmissionSnapshot, SentDelivery, SentFulfillment, SentFundingAccount,
+        SentFundingAllocation, SentFundingLot, SentObligation, SentRecovery, SentResultMetadata,
+    };
+    use crate::ports::delivery::{DeliverySendExpectation, SentObservedAttachments};
+
+    #[test]
+    fn sent_admission_snapshot_debug_redacts_identities_uids_and_tokens() {
+        let snapshot = SentAdmissionSnapshot {
+            delivery: SentDelivery {
+                id: Uuid::from_u128(1),
+                status: "failed".to_owned(),
+                failure_code: None,
+                fencing_version: 1,
+                origin_kind: "settlement".to_owned(),
+                external_reference: None,
+                lease_token: Some("lease-token-secret".to_owned()),
+                lease_expires_at: None,
+                recipient: "SecretRecipient".to_owned(),
+                command_id: Uuid::from_u128(2),
+                request_digest: None,
+                activation_command_id: None,
+                activation_request_digest: None,
+                sending_at: None,
+                completed_at: None,
+                activated_at: None,
+                result_metadata: SentResultMetadata {
+                    write_started: None,
+                    retired: None,
+                    resolution: None,
+                },
+                payload: None,
+            },
+            obligation: Some(SentObligation {
+                id: Uuid::from_u128(3),
+                lot_id: Uuid::from_u128(4),
+                auction_id: Uuid::from_u128(5),
+                equipment_id: Uuid::from_u128(6),
+                world_id: "main".to_owned(),
+                obligation_kind: "seller_payout".to_owned(),
+                business_state: "pending".to_owned(),
+                amount: 100,
+                carrier_credit: 0,
+                recipient_user_id: None,
+                recipient_game_identity: Some("SecretObligationIdentity".to_owned()),
+                prerequisite_obligation_id: None,
+            }),
+            fulfillment: Some(SentFulfillment {
+                execution_state: "enqueued".to_owned(),
+                last_error_code: None,
+                delivery_id: Some(Uuid::from_u128(1)),
+                delivery_operation: "send".to_owned(),
+                dispatch_world: "main".to_owned(),
+                claim_token: Some("fulfillment-claim-secret".to_owned()),
+                claim_expires_at: None,
+                proof_kind: None,
+                proof_reference: None,
+                proof_digest: None,
+                proof_observed_at: None,
+                prepare_command_id: None,
+                prepare_request_digest: None,
+                activate_command_id: None,
+                activate_request_digest: None,
+            }),
+            recovery: Some(SentRecovery {
+                stage: None,
+                resolution: None,
+                blocking_code: None,
+                manual_reconcile_delivery_id: None,
+                claim_token: Some("recovery-claim-secret".to_owned()),
+            }),
+            admin_failure: None,
+            funding_allocation: Some(SentFundingAllocation {
+                id: Uuid::from_u128(7),
+                uid: "111222333".to_owned(),
+                lot_id: Uuid::from_u128(4),
+                obligation_id: Uuid::from_u128(3),
+                delivery_id: Uuid::from_u128(1),
+                purpose: "seller".to_owned(),
+                state: "unknown".to_owned(),
+                amount: 100,
+            }),
+            funding_lot: Some(SentFundingLot {
+                lot_id: Uuid::from_u128(4),
+                uid: "444555666".to_owned(),
+                source_kind: "collected".to_owned(),
+                disposition: "seller".to_owned(),
+                payment_obligation_id: None,
+            }),
+            lot: None,
+            equipment: None,
+            settlement: None,
+            credential: None,
+            accounts: vec![SentFundingAccount {
+                uid: "777888999".to_owned(),
+                status: "ready".to_owned(),
+            }],
+            player_name: Some("SecretPlayerAccountName".to_owned()),
+            cash_reservation: false,
+            prior_unbound: false,
+            conflict: false,
+            sending_fencing_version: 1,
+            expectation: Some(DeliverySendExpectation {
+                world_id: "main".to_owned(),
+                recipient: "SecretExpectationRecipient".to_owned(),
+                subject: "Settlement".to_owned(),
+                body_digest: [9; 32],
+                credits: 100,
+                cod: 0,
+                equipment_ids: Vec::new(),
+                credential: None,
+            }),
+            observed_attachments: SentObservedAttachments::default(),
+        };
+        let text = format!("{snapshot:?}");
+        for secret in [
+            "lease-token-secret",
+            "SecretRecipient",
+            "SecretObligationIdentity",
+            "fulfillment-claim-secret",
+            "recovery-claim-secret",
+            "111222333",
+            "444555666",
+            "777888999",
+            "SecretPlayerAccountName",
+            "SecretExpectationRecipient",
+        ] {
+            assert!(!text.contains(secret), "{secret} leaked in {text}");
+        }
+        assert!(text.contains("[REDACTED]"));
     }
 }

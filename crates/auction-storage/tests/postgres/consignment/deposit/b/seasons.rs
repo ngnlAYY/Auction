@@ -447,3 +447,151 @@ async fn postgres_season_close_world_scope_uses_registration_time_and_world() {
     assert!(states.contains(&(new_season, "awaiting_deposit".to_owned())));
     assert!(states.contains(&(main, "awaiting_deposit".to_owned())));
 }
+
+/// `[ST-P1-17]`：旧季关闭处于 `resolving` 的挂单时，必须同步撤销其解析工作并退休登记凭证。
+#[tokio::test]
+async fn postgres_season_close_resolving_listing_cancels_lookup_and_retires_secret() {
+    let database = TestDatabase::create().await.expect("克隆模板库");
+    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let pool = maintenance.postgres_pool();
+    let season = seed_season(pool).await;
+    let resolving_listing = Uuid::new_v4();
+    let register_cmd = Uuid::new_v4();
+    let replay_key = Uuid::new_v4();
+    let user_id = Uuid::parse_str(USER_1).expect("固定用户");
+    let work_id = Uuid::new_v4();
+    let aad_id = Uuid::new_v4();
+    let created =
+        season.end.checked_add_signed(auction_time::Duration::hours(-2)).expect("两小时前");
+    let expires =
+        auction_time::Timestamp::parse_from_rfc3339("2099-01-01T00:00:00Z").expect("远期");
+
+    let mut tx = pool.begin().await.expect("开启事务");
+    sqlx::query(
+        "INSERT INTO public.users (id, username, public_key_hash)
+         VALUES ($1, 'FakeSellerOne', decode(repeat('11', 32), 'hex'))
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await
+    .expect("准备卖家");
+    sqlx::query(
+        "INSERT INTO public.consignment_replay_keys
+            (id, write_current, wrapped_key, nonce, encryption_key_id, created_at, updated_at)
+         VALUES ($1, true, decode(repeat('13', 48), 'hex'), decode(repeat('14', 12), 'hex'),
+                 'fake-data-key', $2, $2)",
+    )
+    .bind(replay_key)
+    .bind(created)
+    .execute(&mut *tx)
+    .await
+    .expect("准备 replay key");
+    sqlx::query(
+        "INSERT INTO public.consignment_listings
+            (id, seller_user_id, world_id, external_equipment_id, mode, state, price,
+             pricing_version, fee_bps, state_version, service_epoch, blacklist_count_at_register,
+             blacklist_baseline_ids, created_at, updated_at, expires_at)
+         VALUES ($1, $2, 'isekai', '44', 'consigned', 'resolving', 101, 1, 500, 1, 1, 0,
+                 ARRAY[]::uuid[], $3, $3, $4)",
+    )
+    .bind(resolving_listing)
+    .bind(user_id)
+    .bind(created)
+    .bind(expires)
+    .execute(&mut *tx)
+    .await
+    .expect("插入 resolving 挂单");
+    sqlx::query(
+        "INSERT INTO public.consignment_commands
+            (command_id, actor_kind, actor_ref, operation, request_target, request_digest,
+             replay_key_id, listing_id, result_status, result_code, result_body, created_at)
+         VALUES ($1, 'public_user', $2, 'register', 'new', decode(repeat('15', 32), 'hex'),
+                 $3, $4, 202, 'accepted',
+                 jsonb_build_object(
+                     'command_id', $1::text,
+                     'operation', 'register',
+                     'listing_id', $4::text,
+                     'listing_version', 1,
+                     'state', 'resolving',
+                     'disposition', 'registered',
+                     'price', 101
+                 ),
+                 $5)",
+    )
+    .bind(register_cmd)
+    .bind(USER_1)
+    .bind(replay_key)
+    .bind(resolving_listing)
+    .bind(created)
+    .execute(&mut *tx)
+    .await
+    .expect("插入登记命令");
+    sqlx::query(
+        "INSERT INTO public.consignment_events
+            (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
+             to_state, reason_code, price, occurred_at)
+         VALUES ($1, 1, $2, 'public_user', 'registered', NULL, 'resolving', NULL, 101, $3)",
+    )
+    .bind(resolving_listing)
+    .bind(register_cmd)
+    .bind(created)
+    .execute(&mut *tx)
+    .await
+    .expect("插入登记事件");
+    sqlx::query(
+        "INSERT INTO public.consignment_lookup_work
+            (id, listing_id, generation, state, attempt_count, fence, next_attempt_at,
+             created_at, updated_at)
+         VALUES ($1, $2, 1, 'queued', 0, 0, $3, $3, $3)",
+    )
+    .bind(work_id)
+    .bind(resolving_listing)
+    .bind(created)
+    .execute(&mut *tx)
+    .await
+    .expect("插入解析工作");
+    sqlx::query(
+        "INSERT INTO public.consignment_registration_secrets
+            (listing_id, aad_equipment_id, ciphertext, nonce, encryption_key_id, fingerprint,
+             created_at, updated_at, retired_at)
+         VALUES ($1, $2, decode(repeat('aa', 28), 'hex'), decode(repeat('bb', 12), 'hex'),
+                 'fake-key', repeat('cc', 32), $3, $3, NULL)",
+    )
+    .bind(resolving_listing)
+    .bind(aad_id)
+    .bind(created)
+    .execute(&mut *tx)
+    .await
+    .expect("插入登记凭证");
+    tx.commit().await.expect("提交夹具事务");
+
+    let repository = repository(&database).await;
+    let receipt = repository
+        .close_season(season_command(
+            worker_command(78).as_uuid(),
+            &season,
+            SeasonCloseTarget::World(SettlementWorld::Isekai),
+        ))
+        .await
+        .expect("关闭旧季");
+    assert_eq!(receipt.closed_listing_ids, vec![resolving_listing]);
+
+    let work_state: String =
+        sqlx::query_scalar("SELECT state FROM public.consignment_lookup_work WHERE id = $1")
+            .bind(work_id)
+            .fetch_one(pool)
+            .await
+            .expect("读取解析工作");
+    assert_eq!(work_state, "cancelled");
+
+    let secret_retired: (bool, bool) = sqlx::query_as(
+        "SELECT ciphertext IS NULL, retired_at IS NOT NULL
+         FROM public.consignment_registration_secrets WHERE listing_id = $1",
+    )
+    .bind(resolving_listing)
+    .fetch_one(pool)
+    .await
+    .expect("读取登记凭证");
+    assert_eq!(secret_retired, (true, true));
+}

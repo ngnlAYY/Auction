@@ -193,3 +193,73 @@ async fn postgres_acknowledge_rejects_funded_or_obligation_delivery() {
         ))
     );
 }
+
+#[tokio::test]
+async fn postgres_acknowledge_rejects_non_send_operation_and_consignment_disposition() {
+    let database = support::TestDatabase::create().await.expect("克隆模板库");
+    let store = database.store().await.expect("连接克隆测试数据库");
+    let decision = Uuid::new_v4();
+    let work = Uuid::new_v4();
+    let consignment_origin_id = format!("consignment:{decision}:{work}");
+    let consignment_payload = format!(
+        r#"{{"schema_version":2,"operation":"take","world":"main","external_mail_id":"555",
+             "mail_key":{{"bot_uid":"12345","world_id":"main","external_mid":"555"}},
+             "decision_id":"{decision}","work_id":"{work}"}}"#
+    );
+
+    for (origin_kind, origin_id, payload, is_consignment_disposition) in [
+        (
+            "mail_intake",
+            None,
+            r#"{"schema_version":1,"operation":"return","credits":0,"cod":0,"attachment_ids":[]}"#
+                .to_owned(),
+            false,
+        ),
+        ("consignment_disposition", Some(consignment_origin_id), consignment_payload, true),
+    ] {
+        let (delivery_id, fencing_version) =
+            insert_failed_notification(store.postgres_pool()).await;
+        sqlx::query(
+            "UPDATE public.deliveries
+             SET origin_kind = $2,
+                 origin_id = COALESCE($3, origin_id),
+                 payload = $4::jsonb,
+                 sending_at = CASE WHEN $5 THEN NULL ELSE sending_at END,
+                 failure_code = CASE WHEN $5 THEN 'season_ended' ELSE failure_code END
+             WHERE id = $1",
+        )
+        .bind(delivery_id)
+        .bind(origin_kind)
+        .bind(origin_id.as_deref())
+        .bind(&payload)
+        .bind(is_consignment_disposition)
+        .execute(store.postgres_pool())
+        .await
+        .expect("更新测试投递");
+        let (_, _, blocker) = store.detail_with_guard(delivery_id).await.unwrap();
+        assert_eq!(blocker, Some(DeliveryAdminGuardBlocker::NotAcknowledgeable));
+        let reason = "must reject non-send or consignment_disposition";
+        let command = DeliveryAcknowledgementCommand {
+            command_id: Uuid::new_v4(),
+            delivery_id,
+            expected_fencing_version: fencing_version,
+            actor_source: DeliveryDispositionActorSource::Admin,
+            actor_id: "admin".to_owned(),
+            reason: reason.to_owned(),
+            operator_identity: None,
+            request_id: None,
+            request_hash: DeliveryAcknowledgementCommand::request_hash(
+                delivery_id,
+                fencing_version,
+                "admin",
+                reason,
+            ),
+        };
+        assert_matches!(
+            store.acknowledge(command).await,
+            Err(auction_application::core::ApplicationError::DeliveryDisposition(
+                DeliveryDispositionCommandError::NotAcknowledgeable
+            ))
+        );
+    }
+}

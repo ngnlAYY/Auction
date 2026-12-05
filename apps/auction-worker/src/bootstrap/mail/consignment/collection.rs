@@ -15,7 +15,7 @@ use auction_application::consignment::{
 };
 use auction_application::core::Clock;
 use auction_application::settlement::{
-    FreshCashObservation, InternalEvidencePurpose, InternalEvidenceRequest,
+    FreshCashBinding, FreshCashObservation, InternalEvidencePurpose, InternalEvidenceRequest,
     SettlementInternalEvidenceReader, SettlementInternalEvidenceSnapshot,
     internal_evidence_deadline,
 };
@@ -26,7 +26,7 @@ use auction_integrations::mooglemail::{
     ConsignmentCollectionTarget, MoogleMailDeliveryTransport, MoogleMailWorld,
 };
 use auction_jobs::consignment::{
-    CollectionObservation, CollectionObserver, CollectionRead, CollectionSource,
+    CollectionObservation, CollectionObserver, CollectionRead, CollectionSource, PreparedFreshCash,
 };
 use auction_storage::CollectedRoundRepository;
 use auction_time::Timestamp;
@@ -106,6 +106,11 @@ fn cash_observation(
         credits: cash.credits,
         observed_at: cash.observed_at,
         expires_at: snapshot.expires_at,
+        binding: Some(FreshCashBinding {
+            runtime_generation: snapshot.identity.runtime.generation,
+            credential_id: snapshot.identity.credential_id,
+            credential_version: snapshot.identity.credential_version,
+        }),
     })
 }
 
@@ -138,6 +143,7 @@ impl CollectionObserver for MoogleMailCollectionObserver {
                 credits: expectation.credits,
                 cod: expectation.cod,
                 equipment_ids: expectation.equipment_ids.clone(),
+                credential: expectation.credential.clone(),
             };
             Ok(match self.transport.observe_consignment_collection(&target).await {
                 // 版本必须就是本观察端口声明的版本：循环据声明的版本判签收并记入证据。
@@ -151,6 +157,13 @@ impl CollectionObserver for MoogleMailCollectionObserver {
                     })
                 }
                 ConsignmentCollection::Pending => CollectionRead::Pending,
+                ConsignmentCollection::CredentialMismatch => {
+                    tracing::warn!(
+                        code = "collection_credential_mismatch",
+                        "收款确领观察当前会话凭据与冻结发送绑定不符，等待"
+                    );
+                    CollectionRead::Unavailable
+                }
                 ConsignmentCollection::Collected { .. } | ConsignmentCollection::Unavailable => {
                     CollectionRead::Unavailable
                 }
@@ -162,21 +175,21 @@ impl CollectionObserver for MoogleMailCollectionObserver {
         &'a self,
         item: &'a PendingCollection,
         uid: &'a str,
-    ) -> ConsignmentFuture<'a, Option<FreshCashObservation>> {
+    ) -> ConsignmentFuture<'a, Option<PreparedFreshCash>> {
         Box::pin(async move {
             Ok(read_fresh_main_cash(self.evidence.as_ref(), item, uid, self.clock.as_ref()).await)
         })
     }
 }
 
-/// 严格现金认证的现金观察读取：只读，任一环节失败都返回 `None` 等待（不变量 6）。
+/// 严格现金认证的现金观察读取：只读并保留内部证据会话，由上层在认证前校验当前性并持提交守卫。
 /// 有效性在读取完成时用注入的 [`Clock`] 判定，不能与观察时刻分属不同时间源。
 async fn read_fresh_main_cash(
     evidence: &dyn SettlementInternalEvidenceReader,
     item: &PendingCollection,
     uid: &str,
     clock: &dyn Clock,
-) -> Option<FreshCashObservation> {
+) -> Option<PreparedFreshCash> {
     let Some(identity) = CashRequestIdentity::for_item(item) else {
         tracing::warn!(code = "collection_cash_fence_invalid", "收款认证的尝试围栏越界，等待");
         return None;
@@ -189,7 +202,6 @@ async fn read_fresh_main_cash(
         observe_main_cash: true,
         deadline: internal_evidence_deadline(Instant::now() + CASH_EVIDENCE_BUDGET),
     };
-    // 会话随 `prepared` 在本作用域结束时释放；只读，不取提交守卫。
     let prepared = match evidence.prepare_internal_evidence(request).await {
         Ok(prepared) => prepared,
         Err(error) => {
@@ -201,21 +213,26 @@ async fn read_fresh_main_cash(
         tracing::warn!(code = error.safe_kind(), "收款认证的现金证据已不当前，等待");
         return None;
     }
-    let observation = cash_observation(prepared.snapshot(), uid, &identity, clock.now());
-    if observation.is_none() {
+    let Some(observation) = cash_observation(prepared.snapshot(), uid, &identity, clock.now())
+    else {
         tracing::warn!(code = "collection_cash_rejected", "收款认证的现金证据不符，等待");
-    }
-    observation
+        return None;
+    };
+    Some(PreparedFreshCash { observation, evidence: Some(prepared) })
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
+    use std::sync::{Arc, Mutex};
     use std::time::Instant;
 
+    use auction_application::admin::{
+        AdminCredentialRuntimeOwnership, AdminCredentialRuntimeWriter,
+    };
     use auction_application::consignment::{CollectionLeg, PendingCollection};
-    use auction_application::core::Clock;
-    use auction_application::delivery::DeliverySendExpectation;
+    use auction_application::core::{ApplicationError, ApplicationFuture, Clock};
+    use auction_application::delivery::{DeliverySendCredentialBinding, DeliverySendExpectation};
+    use auction_application::mail::{MailLoginKey, MailLoginKeyReader};
     use auction_application::settlement::{
         INTERNAL_EVIDENCE_PROTOCOL, InternalEvidenceError, InternalEvidenceFuture,
         InternalEvidenceLease, InternalEvidencePurpose, InternalEvidenceRequest,
@@ -227,10 +244,18 @@ mod tests {
     use auction_domain::consignment::dispatch::{
         AttemptKey, DispatchRoundKey, collection_attempt_id,
     };
+    use auction_integrations::mooglemail::{
+        MoogleMailClient, MoogleMailClientConfig, MoogleMailCookie, MoogleMailCredentialSet,
+        MoogleMailDeliveryTransport, MoogleMailRuntimeCredential,
+    };
+    use auction_jobs::consignment::{CollectionObserver, CollectionRead};
+    use auction_test_support::mooglemail::MailDouble;
     use auction_time::{Duration, Timestamp};
     use uuid::Uuid;
 
-    use super::{CashRequestIdentity, cash_observation, read_fresh_main_cash};
+    use super::{
+        CashRequestIdentity, MoogleMailCollectionObserver, cash_observation, read_fresh_main_cash,
+    };
 
     const RECEIPT_UID: &str = "7001";
 
@@ -309,6 +334,10 @@ mod tests {
         assert_eq!(observation.credits, 1_000);
         assert_eq!(observation.observed_at, observed);
         assert_eq!(observation.expires_at, good.expires_at);
+        let binding = observation.binding.expect("必须携带运行时与凭据版本绑定");
+        assert_eq!(binding.runtime_generation, good.identity.runtime.generation);
+        assert_eq!(binding.credential_id, good.identity.credential_id);
+        assert_eq!(binding.credential_version, good.identity.credential_version);
 
         let other_purpose = CashRequestIdentity {
             purpose: InternalEvidencePurpose::ConsignmentCollection {
@@ -434,8 +463,10 @@ mod tests {
     async fn fresh_cash_request_is_bound_to_the_attempt() {
         let evidence = FakeEvidence { mode: Mode::Good, requests: Mutex::new(Vec::new()) };
         let item = pending();
-        let observation = read_fresh_main_cash(&evidence, &item, RECEIPT_UID, &TestClock).await;
-        let observation = observation.expect("同 UID 现金观察");
+        let prepared = read_fresh_main_cash(&evidence, &item, RECEIPT_UID, &TestClock).await;
+        let prepared = prepared.expect("同 UID 现金观察");
+        assert!(prepared.evidence.is_some(), "必须保留内部证据会话供上层取提交守卫");
+        let observation = prepared.observation;
         assert_eq!(observation.uid, RECEIPT_UID);
         assert_eq!(observation.credits, 1_000);
 
@@ -459,10 +490,107 @@ mod tests {
     async fn fresh_cash_failures_wait() {
         for mode in [Mode::PrepareFails, Mode::CheckFails, Mode::NoCash] {
             let evidence = FakeEvidence { mode, requests: Mutex::new(Vec::new()) };
-            assert_eq!(
-                read_fresh_main_cash(&evidence, &pending(), RECEIPT_UID, &TestClock).await,
-                None
+            assert!(
+                read_fresh_main_cash(&evidence, &pending(), RECEIPT_UID, &TestClock)
+                    .await
+                    .is_none()
             );
         }
+    }
+
+    struct NoLoginKeys;
+
+    impl MailLoginKeyReader for NoLoginKeys {
+        fn read(&self, _user_id: Uuid) -> ApplicationFuture<'_, MailLoginKey> {
+            Box::pin(async { Err(ApplicationError::CapabilityUnavailable("login key")) })
+        }
+    }
+
+    struct NoInvalidation;
+
+    impl AdminCredentialRuntimeWriter for NoInvalidation {
+        fn mark_invalid(&self, _credential_id: Uuid, _now: Timestamp) -> ApplicationFuture<'_, ()> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    struct StaticOwnership(i64);
+
+    impl AdminCredentialRuntimeOwnership for StaticOwnership {
+        fn check(&self) -> ApplicationFuture<'_, ()> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn is_valid(&self) -> bool {
+            true
+        }
+
+        fn mail_runtime_binding(&self) -> Option<MailRuntimeBinding> {
+            Some(MailRuntimeBinding { generation: self.0 })
+        }
+
+        fn revoke_internal_use(&self) {}
+    }
+
+    #[tokio::test]
+    async fn collection_observer_forwards_credential_binding_and_rejects_mismatch() {
+        let server = MailDouble::start().await.expect("loopback server");
+        let client = MoogleMailClient::with_config(MoogleMailClientConfig {
+            endpoint: server.endpoint(),
+            maximum_response_bytes: 8 * 1024 * 1024,
+            minimum_request_interval: std::time::Duration::from_millis(1),
+            request_timeout: std::time::Duration::from_secs(5),
+        })
+        .expect("loopback client");
+        let active_credential = Uuid::from_u128(0xc001);
+        let credentials = MoogleMailCredentialSet::from_runtime_credentials(
+            vec![MoogleMailRuntimeCredential {
+                credential_id: active_credential,
+                state_version: 3,
+                world: None,
+                player_name: None,
+                cookie: MoogleMailCookie::new("ipb_member_id=fixture; ipb_pass_hash=fixture")
+                    .expect("fixture cookie"),
+            }],
+            Arc::new(NoInvalidation),
+            Some(Arc::new(StaticOwnership(7))),
+        )
+        .expect("runtime credential set");
+        let transport =
+            Arc::new(MoogleMailDeliveryTransport::new(client, credentials, Arc::new(NoLoginKeys)));
+        let observer = MoogleMailCollectionObserver {
+            transport,
+            clock: Arc::new(TestClock),
+            evidence: Arc::new(FakeEvidence { mode: Mode::Good, requests: Mutex::new(Vec::new()) }),
+        };
+
+        let mut item = pending();
+        item.sent_mid = "3125364".to_owned();
+        item.expectation = DeliverySendExpectation {
+            world_id: "main".to_owned(),
+            recipient: "Rqk dncjhgp".to_owned(),
+            subject: "Auction seller payout [7b999a37-fbb3-50b1-997a-be6650b10a8f]".to_owned(),
+            body_digest: [
+                124, 75, 50, 137, 15, 112, 209, 7, 226, 163, 172, 144, 115, 234, 172, 243, 35, 159,
+                85, 70, 17, 104, 60, 40, 92, 15, 126, 63, 232, 100, 247, 110,
+            ],
+            credits: 49_000,
+            cod: 0,
+            equipment_ids: Vec::new(),
+            credential: Some(DeliverySendCredentialBinding {
+                credential_id: Uuid::from_u128(0xc002),
+                credential_version: 3,
+                runtime_generation: 7,
+            }),
+        };
+        assert_eq!(observer.observe(&item).await.expect("观察返回"), CollectionRead::Unavailable);
+        assert_eq!(server.read_requests(), 0, "凭据不符时不得读取 Sent 详情");
+
+        item.expectation.credential = Some(DeliverySendCredentialBinding {
+            credential_id: active_credential,
+            credential_version: 3,
+            runtime_generation: 7,
+        });
+        assert_eq!(observer.observe(&item).await.expect("观察返回"), CollectionRead::Pending);
     }
 }

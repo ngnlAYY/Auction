@@ -77,12 +77,23 @@ impl RightKindV2 {
 }
 
 write_object! {
-    /// 按游戏身份找回定位符指引。不变量 1、6：稳定 UUIDv4 与严格角色名。
-    #[derive(Debug, Clone, PartialEq, Eq)]
+    /// 按游戏身份找回定位符指引。不变量 1、6：稳定 UUIDv4 与严格角色名；`Debug` 隐去玩家游戏身份。
+    #[derive(Clone, PartialEq, Eq)]
     pub struct LocateRightRequest {
         pub command_id: Uuid => ("command_uuid", "必须为规范小写的非零 UUIDv4"),
         pub game_identity: String => ("game_identity_text", "必须为规范游戏角色名"),
         pub world: ListingWorld => ("serde::Deserialize::deserialize", "必须为已知世界"),
+    }
+}
+
+impl std::fmt::Debug for LocateRightRequest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("LocateRightRequest")
+            .field("command_id", &self.command_id)
+            .field("game_identity", &"[REDACTED]")
+            .field("world", &self.world)
+            .finish()
     }
 }
 

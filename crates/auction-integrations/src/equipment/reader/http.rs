@@ -15,7 +15,7 @@ use std::{
 
 use auction_application::core::diagnostics::DiagnosticContext;
 use auction_application::external_metrics::MailRequestCategory;
-use auction_application::mail::MailEquipmentDiagnosticCategory;
+use auction_application::mail::{MailEquipmentDiagnosticCategory, zeroize_bytes};
 use reqwest::RequestBuilder;
 use tokio::time::{Instant, sleep_until};
 use url::Url;
@@ -55,7 +55,7 @@ pub(super) struct EquipmentFetchFailure {
 impl Drop for EquipmentFetchFailure {
     fn drop(&mut self) {
         if let Some(body) = self.body.as_mut() {
-            body.fill(0);
+            zeroize_bytes(body);
         }
     }
 }
@@ -68,7 +68,7 @@ pub(super) struct EquipmentFetchSuccess {
 
 impl Drop for EquipmentFetchSuccess {
     fn drop(&mut self) {
-        self.body.fill(0);
+        zeroize_bytes(&mut self.body);
     }
 }
 
@@ -76,7 +76,7 @@ pub(super) struct SensitiveResponseBody(pub(super) Vec<u8>);
 
 impl Drop for SensitiveResponseBody {
     fn drop(&mut self) {
-        self.0.fill(0);
+        zeroize_bytes(&mut self.0);
     }
 }
 

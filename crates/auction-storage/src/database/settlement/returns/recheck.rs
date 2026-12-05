@@ -19,7 +19,9 @@ use uuid::Uuid;
 use super::cases::{CaseEvent, CaseTransition, load_case, transition};
 use super::errors::ReturnTransactionError;
 use crate::database::repository_error;
-use crate::database::settlement::fulfillment::{hold_for_manual_reconcile, lock_obligation};
+use crate::database::settlement::fulfillment::{
+    ReturnCaseIntakeError, hold_for_manual_reconcile, lock_obligation, lock_obligation_record,
+};
 
 /// 领取一项待核验案件；租约到期前其他 Worker 不会重复领取。
 pub(super) async fn claim_recheck_postgres(
@@ -105,7 +107,7 @@ async fn record_once(
     let snapshot = load_case(&mut tx, claim.return_mail_id, false)
         .await?
         .ok_or_else(|| repository_error("结算退件案件不存在"))?;
-    let fresh = match outcome {
+    let observed_input = match outcome {
         SettlementReturnRecheckOutcome::Observed(observation) => {
             let obligation_id =
                 system_returned_settlement_obligation_id(&observation.sender, &observation.subject);
@@ -124,31 +126,13 @@ async fn record_once(
                     metadata["dispatch_reference"] = json!(reference);
                 }
             }
-            // 核验只能证实原证据义务；读到的主题指向别的义务时不改绑。
-            let locked = match (obligation_id, snapshot.obligation_id) {
-                (Some(observed), Some(recorded)) if observed == recorded => lock_obligation(
-                    &mut tx,
-                    recorded,
-                    settlement_return_dispatch_request(&metadata),
-                )
-                .await?
-                .into_auction(),
-                _ => None,
-            };
-            let received_at: Timestamp =
-                sqlx::query_scalar("SELECT received_at FROM public.inbound_mail WHERE id = $1")
-                    .bind(claim.return_mail_id)
-                    .fetch_one(&mut *tx)
-                    .await?;
-            let facts = SettlementReturnFacts {
-                sender: Some(observation.sender.clone()),
-                subject: Some(observation.subject.clone()),
-                return_world: snapshot.world_id.clone(),
-                received_at,
-                metadata: metadata.clone(),
-                obligation: locked.as_ref().map(|locked| locked.facts.clone()),
-            };
-            Some((facts.classify(), locked, metadata))
+            // 按全局锁序先锁义务（不含履约）、再锁案件、最后锁履约，消除与处理命令的交叉死锁。
+            if let (Some(observed), Some(recorded)) = (obligation_id, snapshot.obligation_id)
+                && observed == recorded
+            {
+                lock_obligation_record(&mut tx, recorded).await.map_err(map_intake_error)?;
+            }
+            Some((observation, obligation_id, metadata))
         }
         SettlementReturnRecheckOutcome::NotFound { .. } => None,
     };
@@ -169,6 +153,37 @@ async fn record_once(
     {
         return Err(repository_error("结算退件核验领取已失效").into());
     }
+    let fresh = match observed_input {
+        Some((observation, obligation_id, metadata)) => {
+            // 核验只能证实原证据义务；读到的主题指向别的义务时不改绑。
+            let locked = match (obligation_id, case.obligation_id) {
+                (Some(observed), Some(recorded)) if observed == recorded => lock_obligation(
+                    &mut tx,
+                    recorded,
+                    settlement_return_dispatch_request(&metadata),
+                )
+                .await
+                .map_err(map_intake_error)?
+                .into_auction(),
+                _ => None,
+            };
+            let received_at: Timestamp =
+                sqlx::query_scalar("SELECT received_at FROM public.inbound_mail WHERE id = $1")
+                    .bind(claim.return_mail_id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            let facts = SettlementReturnFacts {
+                sender: Some(observation.sender.clone()),
+                subject: Some(observation.subject.clone()),
+                return_world: case.world_id.clone(),
+                received_at,
+                metadata: metadata.clone(),
+                obligation: locked.as_ref().map(|locked| locked.facts.clone()),
+            };
+            Some((facts.classify(), locked, metadata))
+        }
+        None => None,
+    };
     // 核验事实以本次推进后的案件版本为键，先于案件推进写入：改绑引用它时外键已能成立。
     let verified_version =
         case.case_version.checked_add(1).ok_or_else(|| repository_error("结算退件案件版本溢出"))?;
@@ -187,7 +202,8 @@ async fn record_once(
                     decision,
                     observed_at,
                 )
-                .await?;
+                .await
+                .map_err(map_intake_error)?;
             }
             record_verification(
                 &mut tx,
@@ -287,4 +303,11 @@ async fn record_verification(
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+fn map_intake_error(error: ReturnCaseIntakeError) -> ReturnTransactionError {
+    match error {
+        ReturnCaseIntakeError::Sqlx(error) => ReturnTransactionError::Sqlx(error),
+        ReturnCaseIntakeError::Rejected(error) => ReturnTransactionError::Repository(error),
+    }
 }

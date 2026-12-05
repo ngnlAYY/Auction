@@ -6,6 +6,7 @@ mod account_notices;
 mod admin_projection;
 mod category_projection;
 mod disposition;
+mod disposition_work;
 mod evidence_rejections;
 mod fence;
 mod mail_commit_wakeup;

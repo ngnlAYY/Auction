@@ -16,7 +16,7 @@ import { err, ok, type Result } from "@auction/web-shared/result";
 import type { GenericSchema } from "valibot";
 
 import { sendRequest } from "./clock";
-import { COMMAND_NOT_SENT, type CommandError } from "./commands";
+import { COMMAND_NOT_SENT, type CommandError, commandNotSent } from "./commands";
 import { observePublicSessionFailure } from "./session";
 import { publicSessionIdentityRevision } from "./session/revision";
 
@@ -27,14 +27,20 @@ const SUCCESS_KEYS = ["code", "message", "data"];
 
 const GUARD_REJECTIONS: Readonly<Record<string, number>> = {
   invalid_expected_user_id: 400,
+  invalid_listing_id: 400,
+  invalid_command_id: 400,
+  invalid_listing_request: 400,
+  invalid_request: 400,
   unauthenticated: 401,
+  origin_forbidden: 403,
   session_changed: 409,
+  body_too_large: 413,
+  unsupported_media_type: 415,
   rate_limited: 429,
 };
 
 const RESERVATION_REJECTIONS: Readonly<Record<string, number>> = {
   ...GUARD_REJECTIONS,
-  invalid_request: 400,
   consignment_disabled: 404,
   participant_ineligible: 403,
   bot_party: 403,
@@ -50,7 +56,6 @@ const RESERVATION_REJECTIONS: Readonly<Record<string, number>> = {
 
 const WITHDRAW_REJECTIONS: Readonly<Record<string, number>> = {
   ...GUARD_REJECTIONS,
-  invalid_request: 400,
   participant_ineligible: 403,
   bot_party: 403,
   action_not_allowed: 403,
@@ -324,12 +329,17 @@ export async function withdrawDepositListing(
     : ok(receipt);
 }
 
-/** 只有完整外壳中的可信拒绝才能结束首次提交；其余保留原命令。 */
+/**
+ * 不变量 1、6：只有本地未发送或首次提交的完整外壳可信拒绝才可结束命令；
+ * 重放时前置守卫拒绝（429/401/409/403/413/415/command_not_sent 等）未查账本，保留原命令。
+ */
 export function depositWriteRejected(
   operation: "issue_reservation" | "withdraw_deposit",
   error: ConsignmentDepositError,
+  replay = false,
 ): boolean {
-  if (error.code === "command_not_sent") return true;
+  if (commandNotSent(error)) return !replay;
+  if (replay && GUARD_REJECTIONS[error.code] === error.status) return false;
   const table = operation === "issue_reservation" ? RESERVATION_REJECTIONS : WITHDRAW_REJECTIONS;
   return table[error.code] === error.status;
 }

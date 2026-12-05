@@ -63,7 +63,7 @@ pub(super) async fn stage_closure(
 }
 
 /// 主动关闭与系统清退共用已锁单例下的工作撤销及凭证退休。
-pub(super) async fn close_resources(
+pub(in crate::database::consignment) async fn close_resources(
     conn: &mut PgConnection,
     listing_id: Uuid,
     now: Timestamp,

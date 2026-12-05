@@ -1,6 +1,6 @@
 //! 退件接管：按 RTS 的 K 建唯一 intake 的判定。
 
-use auction_time::Timestamp;
+use auction_time::{Duration, Timestamp};
 use uuid::Uuid;
 
 use super::leg::ReturnLeg;
@@ -245,12 +245,16 @@ pub fn decide_acquire_return(facts: &LockedAcquireFacts) -> AcquirePlan {
 }
 
 /// RTS 自身不能就是被退回的原信；世界、Bot 与时间先后也必须自洽。
+///
+/// 列表时间仅精确到 UTC 分钟，同一分钟内发送后即时触发的系统 `[RTS]` 会携带该分钟起点，
+/// 因此把 `origin.sent_at` 向下对齐到分钟起点后再比较（与 Sent 列表匹配围栏同口径）。
 fn origin_self_consistent(origin: &RtsOrigin, k: &OriginalMailKey, returned_at: Timestamp) -> bool {
+    let sent_minute = origin.sent_at.duration_trunc(Duration::minutes(1)).unwrap_or(origin.sent_at);
     origin.original_round != 0
         && origin.sent_mid != k.external_mid()
         && origin.world == k.world()
         && origin.bot_uid == k.authenticated_bot_uid()
-        && returned_at >= origin.sent_at
+        && returned_at >= sent_minute
 }
 
 #[cfg(test)]
@@ -312,6 +316,39 @@ mod tests {
         assert_eq!(
             decide_acquire_return(&locked(KFinalDisposition::None, None)),
             AcquirePlan::Quarantine(AcquireQuarantine::OriginUnknown)
+        );
+    }
+
+    /// 同分钟即时 `[RTS]`：列表退件时间精确到分钟起点，不能因发送发生在同一分钟的后续秒而被误判早于原信。
+    #[test]
+    fn same_minute_immediate_rts_is_accepted() {
+        let mut facts = locked(KFinalDisposition::None, None);
+        let returned_at = Timestamp::from_ymd_hms(2026, 11, 4, 12, 34, 0).expect("分钟起点");
+        let sent_at = Timestamp::from_ymd_hms(2026, 11, 4, 12, 34, 45).expect("同分钟后续秒");
+        let digest = [0x55; 32];
+        facts.rts_returned_at = returned_at;
+        facts.observed_manifest_digest = Some(digest);
+        facts.origin = Some(super::RtsOrigin {
+            contract_id: Uuid::from_u128(10),
+            obligation_id: Uuid::from_u128(11),
+            original_round: 1,
+            original_attempt: AttemptKey { delivery_id: Uuid::from_u128(12), fence: 1 },
+            bot_uid: "12345".to_owned(),
+            world: SettlementWorld::Main,
+            sent_mid: "599".to_owned(),
+            sent_at,
+            leg: ReturnLeg::CashRefund,
+            frozen_manifest_digest: digest,
+            session_id: Uuid::from_u128(13),
+        });
+        assert!(matches!(decide_acquire_return(&facts), AcquirePlan::Acquire(_)));
+
+        // 严格早于发送所在分钟的退件仍必须拒绝为 OriginContradiction。
+        let earlier = Timestamp::from_ymd_hms(2026, 11, 4, 12, 33, 0).expect("前一分钟");
+        facts.rts_returned_at = earlier;
+        assert_eq!(
+            decide_acquire_return(&facts),
+            AcquirePlan::Quarantine(AcquireQuarantine::OriginContradiction)
         );
     }
 }

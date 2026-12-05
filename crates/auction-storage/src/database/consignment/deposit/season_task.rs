@@ -249,16 +249,43 @@ impl SeasonTaskStore for DepositRepository {
             let pending: bool = sqlx::query_scalar(
                 "SELECT EXISTS (
                     SELECT 1
-                    FROM public.consignment_listings AS listing
-                    JOIN public.consignment_season_windows AS season_window
-                      ON season_window.world_id = listing.world_id
+                    FROM public.consignment_season_windows AS season_window
                     WHERE season_window.world_id = 'isekai'
                       AND season_window.season_id = $1
                       AND season_window.end_utc <= clock_timestamp()
-                      AND listing.created_at < season_window.end_utc
-                      AND listing.state IN (
-                          'resolving', 'displayed', 'awaiting_deposit', 'deposit_accepted',
-                          'available', 'held_off_market', 'withdrawal_pending'))",
+                      AND (
+                          EXISTS (
+                              SELECT 1 FROM public.consignment_listings AS listing
+                              WHERE listing.world_id = season_window.world_id
+                                AND listing.created_at < season_window.end_utc
+                                AND listing.state IN (
+                                    'resolving', 'displayed', 'awaiting_deposit',
+                                    'deposit_accepted', 'available', 'held_off_market',
+                                    'withdrawal_pending')
+                          )
+                          OR EXISTS (
+                              SELECT 1 FROM public.consignment_custody_positions AS position
+                              WHERE position.season_window_id = season_window.id
+                                AND position.state IN (
+                                    'in_custody', 'committed', 'in_transit', 'reconcile')
+                          )
+                          OR EXISTS (
+                              SELECT 1
+                              FROM public.consignment_custody_positions AS position
+                              JOIN public.consignment_deposit_items AS item
+                                ON item.id = position.item_id
+                              JOIN public.mail_disposition_work AS work
+                                ON work.decision_id = item.decision_id AND work.action = 'take'
+                              JOIN public.deliveries AS delivery ON delivery.id = work.delivery_id
+                              WHERE position.season_window_id = season_window.id
+                                AND position.state = 'awaiting_take'
+                                AND delivery.status IN ('prepared', 'claimed')
+                                AND NOT EXISTS (
+                                    SELECT 1 FROM public.mail_disposition_write_starts AS started
+                                    WHERE started.work_id = work.id
+                                )
+                          )
+                      ))",
             )
             .bind(&season.season_id)
             .fetch_one(self.store().pool())

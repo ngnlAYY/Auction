@@ -108,15 +108,18 @@ pub struct DispositionProofKey {
 }
 
 impl DispositionProofKey {
-    /// 由非秘密 key ID 与 32 字节标准 Base64 材料装配。
+    /// 由非秘密 key ID 与 32 字节标准 Base64 材料装配；解析与复制后的临时缓冲均做防优化清零。
     pub fn from_base64(id: &str, encoded: &str) -> Result<Self, DispositionProofSignatureError> {
         if !valid_key_id(id) {
             return Err(DispositionProofSignatureError::InvalidKeyId);
         }
-        let decoded = BASE64.decode(encoded).map_err(invalid_key_material)?;
-        let material = <[u8; DISPOSITION_PROOF_SIGNATURE_BYTES]>::try_from(decoded.as_slice())
-            .map_err(invalid_key_material)?;
-        Ok(Self::from_material(id, material))
+        let mut decoded = BASE64.decode(encoded).map_err(invalid_key_material)?;
+        let result = <[u8; DISPOSITION_PROOF_SIGNATURE_BYTES]>::try_from(decoded.as_slice());
+        crate::mail::zeroize_bytes(&mut decoded);
+        let mut material = result.map_err(invalid_key_material)?;
+        let key = Self::from_material(id, material);
+        crate::mail::zeroize_bytes(&mut material);
+        Ok(key)
     }
 
     /// 由非秘密 key ID 与固定长度材料装配。
@@ -127,6 +130,12 @@ impl DispositionProofKey {
     /// 非秘密 key ID。
     pub fn id(&self) -> &str {
         &self.id
+    }
+}
+
+impl Drop for DispositionProofKey {
+    fn drop(&mut self) {
+        crate::mail::zeroize_bytes(&mut self.material);
     }
 }
 
@@ -241,10 +250,21 @@ impl fmt::Debug for DispositionProofKeyRing {
 }
 
 /// 适配器产出的签名；与 `proof_digest` 一起进入证明投影。
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// `Debug` 只展示非秘密 `key_id`，隐去 32 字节 HMAC 标签。
+#[derive(Clone, PartialEq, Eq)]
 pub struct DispositionProofSignature {
     key_id: String,
     mac: [u8; DISPOSITION_PROOF_SIGNATURE_BYTES],
+}
+
+impl fmt::Debug for DispositionProofSignature {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("DispositionProofSignature")
+            .field("key_id", &self.key_id)
+            .field("mac", &"[REDACTED]")
+            .finish()
+    }
 }
 
 impl DispositionProofSignature {
@@ -419,5 +439,10 @@ mod tests {
         let text = format!("{ring:?}");
         assert!(text.contains(key_id()));
         assert!(!text.contains(&BASE64.encode([7_u8; 32])));
+        let signature = ring.sign(&tuple([8; 32])).expect("签名");
+        let sig_text = format!("{signature:?}");
+        assert!(sig_text.contains(key_id()));
+        assert!(sig_text.contains("[REDACTED]"));
+        assert!(!sig_text.contains(&format!("{:?}", signature.mac())));
     }
 }

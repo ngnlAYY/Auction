@@ -13,6 +13,7 @@ use serde_json::Value;
 use sqlx::Row;
 use uuid::Uuid;
 
+use super::downstream_round::downstream_ready;
 use super::first_dispatch::{payload_equipment_ids, payload_matches};
 use super::round::load_by_delivery;
 use crate::database::DatabaseStore;
@@ -29,6 +30,9 @@ impl DatabaseStore {
         let Some(round) = load_by_delivery(&mut transaction, delivery_id).await? else {
             return Ok(None);
         };
+        if !downstream_ready(&mut transaction, round.key.obligation_id).await? {
+            return Ok(None);
+        }
         // 装备名取挂单登记时的安全快照（与购买冻结首轮内容时同一来源）。
         let row = sqlx::query(
             "SELECT delivery.recipient, delivery.payload,

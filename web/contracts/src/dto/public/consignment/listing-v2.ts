@@ -323,9 +323,11 @@ function generationMatches(
   if (state === "available" || state === "sale_pending" || state === "withdrawal_pending") {
     return generation !== null;
   }
-  // 本人视图不带 position 状态：目前只有对已接受、尚未取得的件设运营止售才会在没有处分代时
-  // 进入 held_off_market，其余原因必须有代；Admin 视图再按 position 核对。
-  if (state === "held_off_market") return generation !== null || reason === "operations_hold";
+  // 本人视图不带 position 状态：对已接受、尚未取得的件设运营止售或解除后转入复核都会在没有
+  // 处分代时进入 held_off_market，其余原因必须有代；Admin 视图再按 position 核对。
+  if (state === "held_off_market") {
+    return generation !== null || reason === "operations_hold" || reason === "review";
+  }
   return true;
 }
 

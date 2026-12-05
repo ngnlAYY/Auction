@@ -165,8 +165,8 @@ impl Clone for MailLoginKeyEnvelope {
 
 impl Drop for MailLoginKeyEnvelope {
     fn drop(&mut self) {
-        self.ciphertext.fill(0);
-        self.nonce.fill(0);
+        zeroize_bytes(&mut self.ciphertext);
+        zeroize_bytes(&mut self.nonce);
         self.encryption_key_id.clear();
         self.fingerprint.clear();
     }

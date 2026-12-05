@@ -16,6 +16,7 @@ use auction_application::consignment::PostPermit;
 use auction_application::delivery::DeliverySendCredentialBinding;
 use auction_application::settlement::SettlementInternalEvidenceSnapshot;
 use sha2::{Digest, Sha256};
+use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::credentials::PreparedMoogleMailCredentials;
@@ -43,8 +44,12 @@ pub use recheck::{ConsignmentDispatchRecheck, ConsignmentDispatchRecheckTarget};
 /// v2 起证据摘要包含 Credits（v1 只核对 COD 与附件，从未发出过现金轮）。
 pub const CONSIGNMENT_DISPATCH_SENT_VALIDATOR_VERSION: &str = "consignment_dispatch_sent_v2";
 
-/// 写前准备（排队取得独占会话、compose 预检与 Sent 基线）的总预算；超出时尚未写入，按不可发处理。
-const PREPARE_BUDGET: Duration = Duration::from_secs(120);
+/// 寄售派发租约时长上限（与默认 60s MoogleMail 租约对齐）。
+const LEASE_BUDGET: Duration = Duration::from_secs(60);
+/// 租约到期前保留的提交余量（`TOTAL_BUDGET = 50s < 60s`）。
+const COMMIT_HEADROOM: Duration = Duration::from_secs(10);
+/// 写前准备（排队取得独占会话、compose 预检、Sent 基线与现金证据）的单阶段上限，必须小于 60s 租约。
+const PREPARE_BUDGET: Duration = Duration::from_secs(25);
 
 /// 一封待发的寄售付款邮件；`Debug` 只输出世界、投递与 fence。
 pub struct ConsignmentDispatchMail {
@@ -92,6 +97,7 @@ impl fmt::Debug for ConsignmentDispatchMail {
 pub struct PreparedConsignmentDispatch {
     delivery_id: Uuid,
     fence: u64,
+    deadline: Instant,
     request: MoogleMailSendRequest,
     credentials: PreparedMoogleMailCredentials,
     credential: Option<DeliverySendCredentialBinding>,
@@ -144,10 +150,20 @@ pub enum ConsignmentDispatchOutcome {
 
 impl MoogleMailDeliveryTransport {
     /// 起写前只读准备：校验内容、取得独占会话、compose 干净预检与写前 Sent 基线。不写远端；
-    /// 内容无效、凭据不可用、账号忙或准备失败 / 超时返回 `None`。
+    /// 内容无效、凭据不可用、账号忙或准备失败 / 超时返回 `None`，并受低于 60s 租约的总预算约束。
     pub async fn prepare_consignment_dispatch(
         &self,
         mail: ConsignmentDispatchMail,
+    ) -> Option<PreparedConsignmentDispatch> {
+        let total_budget = LEASE_BUDGET.saturating_sub(COMMIT_HEADROOM);
+        self.prepare_consignment_dispatch_until(mail, Instant::now() + total_budget).await
+    }
+
+    /// 在指定单调截止内完成写前只读准备，并将同一截止传递至后续执行阶段。
+    pub async fn prepare_consignment_dispatch_until(
+        &self,
+        mail: ConsignmentDispatchMail,
+        deadline: Instant,
     ) -> Option<PreparedConsignmentDispatch> {
         let world = mail.world;
         let cash = cash::CashBinding::from_mail(&mail);
@@ -185,27 +201,40 @@ impl MoogleMailDeliveryTransport {
         if !self.credentials.available(world) || !self.client.permits_write(world) {
             return None;
         }
-        let credentials =
-            match tokio::time::timeout(PREPARE_BUDGET, self.prepare_credentials(world)).await {
-                Ok(Ok(credentials)) => credentials,
-                Ok(Err(error)) => {
-                    tracing::warn!(
-                        world = world.as_str(),
-                        code = error.failure_code.as_str(),
-                        "寄售派发写前准备失败，未发出"
-                    );
-                    return None;
-                }
-                Err(elapsed) => {
-                    tracing::warn!(
-                        world = world.as_str(),
-                        code = "prepare_timeout",
-                        error = %elapsed,
-                        "寄售派发写前准备超时，未发出"
-                    );
-                    return None;
-                }
-            };
+        if Instant::now() >= deadline {
+            tracing::warn!(
+                world = world.as_str(),
+                code = "prepare_timeout",
+                "寄售派发写前准备前已达租约截止，未发出"
+            );
+            return None;
+        }
+        let prepare_deadline = deadline.min(Instant::now() + PREPARE_BUDGET);
+        let credentials = match tokio::time::timeout_at(
+            prepare_deadline,
+            self.prepare_credentials(world),
+        )
+        .await
+        {
+            Ok(Ok(credentials)) => credentials,
+            Ok(Err(error)) => {
+                tracing::warn!(
+                    world = world.as_str(),
+                    code = error.failure_code.as_str(),
+                    "寄售派发写前准备失败，未发出"
+                );
+                return None;
+            }
+            Err(elapsed) => {
+                tracing::warn!(
+                    world = world.as_str(),
+                    code = "prepare_timeout",
+                    error = %elapsed,
+                    "寄售派发写前准备超时，未发出"
+                );
+                return None;
+            }
+        };
         // 配置 Cookie 没有持久凭据身份（`Unsupported`）时绑定为空；起写锁验要求 active 凭据，调用方
         // 见到空绑定即不起写。其余绑定失败同样按空处理，不在此猜测。
         let credential = credentials.session.internal_credential_binding(world).ok().map(
@@ -217,12 +246,23 @@ impl MoogleMailDeliveryTransport {
         );
         // 现金轮：同一独占会话里取新鲜资金证据并核对认证 UID；任何不满足都在写前失败关闭，丢弃即释放会话。
         let cash_evidence = match cash {
-            Some(cash) => Some(self.consignment_cash_evidence(&credentials.session, &cash).await?),
+            Some(cash) => {
+                Some(self.consignment_cash_evidence(&credentials.session, &cash, deadline).await?)
+            }
             None => None,
         };
+        if Instant::now() >= deadline {
+            tracing::warn!(
+                world = world.as_str(),
+                code = "prepare_timeout",
+                "寄售派发写前准备后已达租约截止，未发出"
+            );
+            return None;
+        }
         Some(PreparedConsignmentDispatch {
             delivery_id: mail.delivery_id,
             fence: mail.fence,
+            deadline,
             request,
             credentials,
             credential,
@@ -239,6 +279,7 @@ impl MoogleMailDeliveryTransport {
         let PreparedConsignmentDispatch {
             delivery_id,
             fence,
+            deadline,
             request,
             mut credentials,
             credential: prepared_credential,
@@ -272,9 +313,22 @@ impl MoogleMailDeliveryTransport {
             );
             return ConsignmentDispatchOutcome::Unknown;
         }
+        if Instant::now() >= deadline {
+            tracing::warn!(
+                world = world.as_str(),
+                code = "send_deadline_expired",
+                "寄售派发达到租约截止，停止写入并转人工核对"
+            );
+            return ConsignmentDispatchOutcome::Unknown;
+        }
         let digest = request_digest(&request);
-        match self.send_with_credentials(&mut credentials, request).await {
-            Ok(MoogleMailSendOutcome::Sent(receipt))
+        match tokio::time::timeout_at(
+            deadline,
+            self.send_with_credentials(&mut credentials, request),
+        )
+        .await
+        {
+            Ok(Ok(MoogleMailSendOutcome::Sent(receipt)))
                 if valid_decimal_id(&receipt.external_mail_id) =>
             {
                 let evidence_digest = evidence_digest(world, &receipt.external_mail_id, &digest);
@@ -284,7 +338,7 @@ impl MoogleMailDeliveryTransport {
                     evidence_digest,
                 })
             }
-            Ok(_) => {
+            Ok(Ok(_)) => {
                 tracing::warn!(
                     world = world.as_str(),
                     code = "send_unproven",
@@ -292,12 +346,21 @@ impl MoogleMailDeliveryTransport {
                 );
                 ConsignmentDispatchOutcome::Unknown
             }
-            Err(error) => {
+            Ok(Err(error)) => {
                 tracing::warn!(
                     world = world.as_str(),
                     code = error.category.as_str(),
                     write_started = error.write_started(),
                     "寄售派发写入失败或结果无法证明"
+                );
+                ConsignmentDispatchOutcome::Unknown
+            }
+            Err(elapsed) => {
+                tracing::warn!(
+                    world = world.as_str(),
+                    code = "send_timeout",
+                    error = %elapsed,
+                    "寄售派发发送超时，结果未知"
                 );
                 ConsignmentDispatchOutcome::Unknown
             }

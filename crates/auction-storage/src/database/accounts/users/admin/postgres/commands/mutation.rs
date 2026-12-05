@@ -90,10 +90,12 @@ pub(super) async fn mutate_in_transaction(
     if write.action == AdminUserMutationAction::SetForumAccountId {
         let forum_account_id =
             write.forum_account_id.as_deref().ok_or(AdminUserError::InvalidRequest)?;
-        lock_forum_identity_ownership_postgres(&mut transaction, write.user_id, forum_account_id)
-            .await?;
+        lock_forum_account_advisory_postgres(&mut transaction, forum_account_id).await?;
     }
     let before = load_user_postgres_tx(&mut transaction, write.user_id).await?;
+    if write.action == AdminUserMutationAction::SetForumAccountId {
+        lock_forum_identities_postgres(&mut transaction, write.user_id).await?;
+    }
     if before.state_version != write.expected_state_version {
         return Err(admin_error(AdminUserError::VersionConflict {
             current_version: before.state_version,
@@ -329,17 +331,33 @@ pub(super) async fn lock_forum_identity_ownership_postgres(
     user_id: Uuid,
     forum_account_id: &str,
 ) -> Result<(), ApplicationError> {
-    // 与论坛 resolver 共用 showuser advisory lock，并先锁映射再锁 Users 行，保持相同锁序。
+    lock_forum_account_advisory_postgres(transaction, forum_account_id).await?;
+    lock_forum_identities_postgres(transaction, user_id).await
+}
+
+async fn lock_forum_account_advisory_postgres(
+    transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
+    forum_account_id: &str,
+) -> Result<(), ApplicationError> {
+    // 与论坛 resolver 共用 showuser advisory lock，并统一在锁 users 之前获取。
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
         .bind(forum_account_id)
         .execute(&mut **transaction)
         .await
         .map_err(map_storage_error)?;
+    Ok(())
+}
+
+async fn lock_forum_identities_postgres(
+    transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
+    user_id: Uuid,
+) -> Result<(), ApplicationError> {
+    // 遵循全局锁序：先锁 users，再按 id 升序锁 forum_bidder_identities。
     sqlx::query(
         "SELECT id
          FROM public.forum_bidder_identities
          WHERE user_id = $1
-         ORDER BY world_id, provider
+         ORDER BY id
          FOR UPDATE",
     )
     .bind(user_id)

@@ -8,11 +8,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use auction_application::consignment::{
     CollectionCursor, CollectionPage, ConsignmentFuture, DispatchService, PendingCollection,
 };
-use auction_application::settlement::FreshCashObservation;
 use auction_domain::consignment::dispatch::EvidenceCategory;
 use auction_jobs::consignment::{
     COLLECTION_PAGE_SIZE, CollectionObservation, CollectionObserver, CollectionRead,
-    CollectionRound, CollectionRuntime, CollectionSource,
+    CollectionRound, CollectionRuntime, CollectionSource, PreparedFreshCash,
 };
 use auction_storage::{CollectedRoundRepository, DatabaseStore};
 use auction_time::Timestamp;
@@ -110,8 +109,8 @@ impl CollectionObserver for Collector {
         &'a self,
         _item: &'a PendingCollection,
         _uid: &'a str,
-    ) -> ConsignmentFuture<'a, Option<FreshCashObservation>> {
-        Box::pin(async move { Ok(Some(cash(BALANCE))) })
+    ) -> ConsignmentFuture<'a, Option<PreparedFreshCash>> {
+        Box::pin(async move { Ok(Some(PreparedFreshCash::from_observation(cash(BALANCE)))) })
     }
 }
 

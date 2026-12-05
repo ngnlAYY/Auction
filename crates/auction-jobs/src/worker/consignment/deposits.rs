@@ -12,11 +12,13 @@ use auction_application::core::Clock;
 use auction_application::mail::{
     DispositionMaintenanceService, DispositionRound, DispositionRoundRequest,
 };
+use auction_application::operations::{CriticalWriteKind, ExternalWriteLifecycle};
 use auction_observability::WorkerResult;
 use auction_time::TimeDelta;
 use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
 
+use super::commit_headroom;
 use crate::worker::loop_control::{LoopWait, run_wake_loop};
 
 const IDLE_POLL: Duration = Duration::from_secs(5);
@@ -54,10 +56,21 @@ pub struct DispositionMaintenanceRuntime {
     pub paused: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
-/// 运行处置执行循环，直到 drain 或 owner 离开。
-pub async fn run(
+/// 运行处置执行循环（无关键外写守卫版本，供独立测试调用）。
+#[cfg(test)]
+pub(super) async fn run(
     runtime: Arc<DispositionMaintenanceRuntime>,
     drain: watch::Receiver<bool>,
+    observe: impl Fn(WorkerResult, Duration) + Send + Sync,
+) {
+    run_with_lifecycle(runtime, drain, ExternalWriteLifecycle::default(), observe).await;
+}
+
+/// 运行处置执行循环，接入 `ExternalWriteLifecycle` 并从租约减去提交余量派生 `deadline`。
+pub async fn run_with_lifecycle(
+    runtime: Arc<DispositionMaintenanceRuntime>,
+    drain: watch::Receiver<bool>,
+    lifecycle: ExternalWriteLifecycle,
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
     run_wake_loop(
@@ -76,11 +89,16 @@ pub async fn run(
                 tracing::error!("寄售处置租约截止时间溢出");
                 return ControlFlow::Break(());
             };
-            let Some(deadline) = Instant::now().into_std().checked_add(runtime.lease_duration)
-            else {
+            let external_budget =
+                runtime.lease_duration.saturating_sub(commit_headroom(runtime.lease_duration));
+            let Some(deadline) = Instant::now().into_std().checked_add(external_budget) else {
                 tracing::error!("寄售处置外部截止时间溢出");
                 return ControlFlow::Break(());
             };
+            let activity = lifecycle.activity(CriticalWriteKind::DeliveryTake);
+            if !activity.enter_critical() {
+                return ControlFlow::Break(());
+            }
             let result = runtime
                 .service
                 .run_once(DispositionRoundRequest {
@@ -90,6 +108,9 @@ pub async fn run(
                     deadline,
                 })
                 .await;
+            if result.is_ok() {
+                activity.complete();
+            }
             let outcome = match result {
                 Ok(DispositionRound::Applied) => {
                     tracing::info!("寄售处置证明已应用");
@@ -347,5 +368,120 @@ mod tests {
         drain.send_replace(true);
         wakeup.notify_one();
         task.await.expect("循环任务");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn run_with_lifecycle_reserves_commit_headroom_and_respects_critical_gate() {
+        use std::sync::atomic::AtomicBool;
+        use std::task::{Context, Poll};
+
+        use auction_application::operations::{
+            CriticalWriteKind, ExternalWriteActivity, ExternalWriteActivityFactory,
+            ExternalWriteActivityPort, ExternalWriteLifecycle,
+        };
+
+        struct RecordedRequest {
+            deadline: std::time::Instant,
+            now: std::time::Instant,
+        }
+
+        struct CapturingRound {
+            recorded: Mutex<Vec<RecordedRequest>>,
+        }
+
+        impl DispositionRoundRunner for CapturingRound {
+            fn run_once<'a>(
+                &'a self,
+                request: DispositionRoundRequest,
+            ) -> ConsignmentFuture<'a, DispositionRound> {
+                self.recorded.lock().expect("锁").push(RecordedRequest {
+                    deadline: request.deadline,
+                    now: tokio::time::Instant::now().into_std(),
+                });
+                Box::pin(async { Ok(DispositionRound::Idle) })
+            }
+        }
+
+        struct GatePort {
+            allow: Arc<AtomicBool>,
+            entered: Arc<AtomicUsize>,
+            completed: Arc<AtomicUsize>,
+        }
+
+        impl ExternalWriteActivityPort for GatePort {
+            fn enter_critical(&self) -> bool {
+                if self.allow.load(Ordering::SeqCst) {
+                    self.entered.fetch_add(1, Ordering::SeqCst);
+                    true
+                } else {
+                    false
+                }
+            }
+            fn complete(&self) {
+                self.completed.fetch_add(1, Ordering::SeqCst);
+            }
+            fn poll_cancelled(&self, _: &mut Context<'_>) -> Poll<()> {
+                Poll::Pending
+            }
+            fn is_cancelled(&self) -> bool {
+                false
+            }
+        }
+
+        struct GateFactory(Arc<GatePort>);
+
+        impl ExternalWriteActivityFactory for GateFactory {
+            fn activity(&self, _: CriticalWriteKind) -> ExternalWriteActivity {
+                ExternalWriteActivity::new(self.0.clone())
+            }
+        }
+
+        let service = Arc::new(CapturingRound { recorded: Mutex::default() });
+        let runtime = Arc::new(DispositionMaintenanceRuntime {
+            service: service.clone(),
+            clock: Arc::new(PausedClock::new(auction_time::Timestamp::UNIX_EPOCH)),
+            worker_id: "w1".to_owned(),
+            lease_duration: Duration::from_secs(60),
+            wakeup: Arc::new(Notify::new()),
+            paused: Arc::new(|| false),
+        });
+        let port = Arc::new(GatePort {
+            allow: Arc::new(AtomicBool::new(true)),
+            entered: Arc::new(AtomicUsize::new(0)),
+            completed: Arc::new(AtomicUsize::new(0)),
+        });
+        let lifecycle = ExternalWriteLifecycle::new(Arc::new(GateFactory(port.clone())));
+        let (drain, receiver) = watch::channel(false);
+        let task = tokio::spawn(super::run_with_lifecycle(
+            runtime,
+            receiver,
+            lifecycle.clone(),
+            |_, _| {},
+        ));
+        settle().await;
+        assert_eq!(port.entered.load(Ordering::SeqCst), 1);
+        assert_eq!(port.completed.load(Ordering::SeqCst), 1);
+        let budget = {
+            let recorded = service.recorded.lock().expect("锁");
+            recorded[0].deadline.saturating_duration_since(recorded[0].now)
+        };
+        assert!(budget < Duration::from_secs(60), "必须减去提交余量，实际 budget={budget:?}");
+        assert!(budget >= Duration::from_secs(49));
+        drain.send_replace(true);
+        task.await.expect("循环任务");
+
+        // 反例：enter_critical 拒绝时不发起 run_once。
+        port.allow.store(false, Ordering::SeqCst);
+        let (_drain2, receiver2) = watch::channel(false);
+        let runtime2 = Arc::new(DispositionMaintenanceRuntime {
+            service: service.clone(),
+            clock: Arc::new(PausedClock::new(auction_time::Timestamp::UNIX_EPOCH)),
+            worker_id: "w1".to_owned(),
+            lease_duration: Duration::from_secs(60),
+            wakeup: Arc::new(Notify::new()),
+            paused: Arc::new(|| false),
+        });
+        super::run_with_lifecycle(runtime2, receiver2, lifecycle, |_, _| {}).await;
+        assert_eq!(service.recorded.lock().expect("锁").len(), 1);
     }
 }

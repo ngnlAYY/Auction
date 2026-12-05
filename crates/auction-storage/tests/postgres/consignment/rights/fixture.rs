@@ -27,25 +27,34 @@ pub(super) const IDENTITY: &str = "FakeSellerTwo";
 /// 测试时钟起点：2026-01-03T01:00:00Z。
 const CLOCK_START: i64 = 1_767_402_000;
 
-/// 测试密码适配器：以单字节“密钥”区分两把钥，模拟轮换。
+/// 测试密码适配器：以单字节“密钥”区分当前钥与保留旧钥，模拟密钥轮换。
 pub(super) struct TestCrypto {
     key: u8,
+    previous: Vec<u8>,
 }
 
 impl TestCrypto {
     pub(super) fn new(key: u8) -> Arc<Self> {
-        Arc::new(Self { key })
+        Arc::new(Self { key, previous: Vec::new() })
     }
 
-    fn material(&self, label: &[u8], aad: ChallengeAad) -> Sha256 {
+    pub(super) fn with_previous(key: u8, previous: Vec<u8>) -> Arc<Self> {
+        Arc::new(Self { key, previous })
+    }
+
+    fn material_for(key: u8, label: &[u8], aad: ChallengeAad) -> Sha256 {
         let mut hash = Sha256::new();
         hash.update(label);
-        hash.update([self.key]);
+        hash.update([key]);
         hash.update(aad.challenge_id.as_bytes());
         hash.update(aad.right_id.map_or([0; 16], |id| *id.as_bytes()));
         hash.update(aad.identity_digest);
         hash.update(aad.right_version.to_be_bytes());
         hash
+    }
+
+    fn material(&self, label: &[u8], aad: ChallengeAad) -> Sha256 {
+        Self::material_for(self.key, label, aad)
     }
 
     fn fingerprint(&self, code: &ChallengeCode) -> String {
@@ -97,6 +106,22 @@ impl RightChallengeCrypto for TestCrypto {
         let mut hash = self.material(b"mac", aad);
         hash.update(code.as_bytes());
         Ok(hash.finalize().into())
+    }
+
+    fn previous_macs(
+        &self,
+        aad: ChallengeAad,
+        code: &ChallengeCode,
+    ) -> Result<Vec<[u8; 32]>, RightCryptoError> {
+        Ok(self
+            .previous
+            .iter()
+            .map(|&previous| {
+                let mut hash = Self::material_for(previous, b"mac", aad);
+                hash.update(code.as_bytes());
+                hash.finalize().into()
+            })
+            .collect())
     }
 }
 
@@ -297,5 +322,6 @@ pub(super) fn verify_command(
         challenge_id,
         code,
         request_hash: request_hash(id),
+        previous_request_hashes: Vec::new(),
     }
 }

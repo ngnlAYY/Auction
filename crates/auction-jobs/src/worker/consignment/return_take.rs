@@ -20,10 +20,13 @@ use auction_application::consignment::{
     ConsignmentError, ConsignmentFuture, ConsumeReturnInput, DepositBusinessRejection, PostPermit,
     ReturnService, StartTakeInput, WriteStart,
 };
+use auction_application::operations::{CriticalWriteKind, ExternalWriteLifecycle};
 use auction_observability::WorkerResult;
 use tokio::sync::{Notify, watch};
+use tokio::time::Instant;
 use uuid::Uuid;
 
+use super::commit_headroom;
 use crate::worker::loop_control::{LoopWait, run_wake_loop};
 
 const IDLE_POLL: Duration = Duration::from_secs(5);
@@ -90,6 +93,15 @@ pub trait ReturnTakeTransport: Send + Sync {
     /// 起写前的只读准备；`None` 表示当前不可执行，本轮不起写。
     fn prepare<'a>(&'a self, take: &'a ClaimedTake) -> ConsignmentFuture<'a, Option<PreparedTake>>;
 
+    /// 在指定外部截止前完成只读准备，确保外层读取与清单重读受租约预算约束；默认委托 [`ReturnTakeTransport::prepare`]。
+    fn prepare_until<'a>(
+        &'a self,
+        take: &'a ClaimedTake,
+        _deadline: std::time::Instant,
+    ) -> ConsignmentFuture<'a, Option<PreparedTake>> {
+        self.prepare(take)
+    }
+
     /// 以一次性许可执行唯一一次 Take 并读证明；许可以值移入，结果不明一律 `Unknown`。
     fn execute(
         &self,
@@ -134,14 +146,48 @@ pub struct ReturnTakeRuntime {
 }
 
 impl ReturnTakeRuntime {
-    /// 处理一项 Take 工作。只有本次起写首次提交时才 Take，且只 Take 一次。
+    /// 处理一项 Take 工作（无关键外写守卫版本，供独立测试调用）。
     pub async fn run_once(&self) -> Result<TakeRound, ConsignmentError> {
+        self.run_once_with_lifecycle(&ExternalWriteLifecycle::default()).await
+    }
+
+    /// 处理一项 Take 工作：从租约时长减去安全提交余量派生截止，并在 `start_take` 围栏前接入
+    /// `ExternalWriteLifecycle::enter_critical()`。只有本次起写首次提交时才 Take，且只 Take 一次。
+    pub async fn run_once_with_lifecycle(
+        &self,
+        lifecycle: &ExternalWriteLifecycle,
+    ) -> Result<TakeRound, ConsignmentError> {
         let Some(take) = self.work.claim_next(&self.worker_id, self.lease_duration).await? else {
             return Ok(TakeRound::Idle);
         };
-        let Some(prepared) = self.transport.prepare(&take).await? else {
-            return Ok(TakeRound::Deferred);
+        let budget = self.lease_duration.saturating_sub(commit_headroom(self.lease_duration));
+        let deadline = Instant::now() + budget;
+        let prepared = match tokio::time::timeout_at(
+            deadline,
+            self.transport.prepare_until(&take, deadline.into_std()),
+        )
+        .await
+        {
+            Ok(Ok(Some(prepared))) => prepared,
+            Ok(Ok(None)) => return Ok(TakeRound::Deferred),
+            Ok(Err(error)) => return Err(error),
+            Err(elapsed) => {
+                tracing::warn!(
+                    code = "take_prepare_timeout",
+                    error = %elapsed,
+                    "退件 Take 写前准备达到租约预算上限，延后重试"
+                );
+                return Ok(TakeRound::Deferred);
+            }
         };
+        if Instant::now() >= deadline {
+            return Ok(TakeRound::Deferred);
+        }
+        // 起写围栏前登记关键外写守卫：停机先赢时不发起 `start_take`，零 Take 让出。
+        let activity = lifecycle.activity(CriticalWriteKind::DeliveryTake);
+        if !activity.enter_critical() {
+            return Ok(TakeRound::Deferred);
+        }
         let started = self
             .service
             .start_take(StartTakeInput {
@@ -157,12 +203,29 @@ impl ReturnTakeRuntime {
             .await?;
         let permit = match started {
             WriteStart::FirstCommitted { permit, .. } => permit,
-            WriteStart::AlreadyCommitted(_) => return Ok(TakeRound::Closed),
+            WriteStart::AlreadyCommitted(_) => {
+                activity.complete();
+                return Ok(TakeRound::Closed);
+            }
         };
-        let proof = match self.transport.execute(prepared, permit).await? {
+        let execution =
+            match tokio::time::timeout_at(deadline, self.transport.execute(prepared, permit)).await
+            {
+                Ok(result) => result?,
+                Err(elapsed) => {
+                    tracing::warn!(
+                        code = "take_execute_timeout",
+                        error = %elapsed,
+                        "退件 Take 执行达到租约截止，结果未知"
+                    );
+                    TakeExecution::Unknown
+                }
+            };
+        let proof = match execution {
             TakeExecution::Proven(proof) => proof,
             TakeExecution::Unknown => {
                 tracing::warn!(code = "take_write_unknown", "退件 Take 结果未知，转人工核对");
+                activity.complete();
                 return Ok(TakeRound::Unknown);
             }
         };
@@ -178,9 +241,13 @@ impl ReturnTakeRuntime {
             })
             .await;
         match consumed {
-            Ok(_) => Ok(TakeRound::Consumed),
+            Ok(_) => {
+                activity.complete();
+                Ok(TakeRound::Consumed)
+            }
             Err(ConsignmentError::Deposit(DepositBusinessRejection::EvidenceUnproven)) => {
                 tracing::warn!(code = "evidence_unproven", "退件 Take 证明未获证，保留核对");
+                activity.complete();
                 Ok(TakeRound::Unproven)
             }
             Err(error) => Err(error),
@@ -188,10 +255,20 @@ impl ReturnTakeRuntime {
     }
 }
 
-/// 运行 Take executor，直到 drain 或 owner 离开。
+/// 运行 Take executor（无关键外写守卫版本，供独立测试调用）。
 pub async fn run(
     runtime: Arc<ReturnTakeRuntime>,
     drain: watch::Receiver<bool>,
+    observe: impl Fn(WorkerResult, Duration) + Send + Sync,
+) {
+    run_with_lifecycle(runtime, drain, ExternalWriteLifecycle::default(), observe).await;
+}
+
+/// 运行 Take executor，直到 drain 或 owner 离开，并在每次外写期间持关键排空守卫。
+pub async fn run_with_lifecycle(
+    runtime: Arc<ReturnTakeRuntime>,
+    drain: watch::Receiver<bool>,
+    lifecycle: ExternalWriteLifecycle,
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
     run_wake_loop(
@@ -201,7 +278,7 @@ pub async fn run(
         Some(runtime.paused.as_ref()),
         &observe,
         || async {
-            let outcome = match runtime.run_once().await {
+            let outcome = match runtime.run_once_with_lifecycle(&lifecycle).await {
                 Ok(TakeRound::Consumed | TakeRound::Unproven | TakeRound::Unknown) => {
                     (WorkerResult::Success, LoopWait::Immediate)
                 }

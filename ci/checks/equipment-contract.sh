@@ -109,8 +109,21 @@ equal_set('原因枚举', \@variants, \@declared);
 equal_set('原因反向映射', \@variants, \@reverse);
 
 # 按迁移文件名顺序跟踪同名约束的 ADD/DROP：最后一次操作必须是 ADD，否则闭集已不在库上生效。
+# 同时拒绝迁移目录中的非 *.up.sql 文件（如 .sql/.down.sql），避免绕过本检查却被 sqlx::migrate! 纳入。
+opendir my $migrations_dir, 'migrations/postgres' or die "无法读取 migrations/postgres: $!\n";
+my @migration_paths;
+for my $name (sort readdir $migrations_dir) {
+    next if $name eq '.' || $name eq '..';
+    my $path = "migrations/postgres/$name";
+    next if $name eq 'README.md' && -f $path && !-l $path;
+    die "迁移目录只允许 *.up.sql（与 README.md），发现非法条目：$path\n"
+        if -d $path || -l $path || !-f $path || $name !~ /\A[0-9]{6}_[a-z][a-z0-9_]*\.up\.sql\z/;
+    push @migration_paths, $path;
+}
+closedir $migrations_dir;
+
 my ($constraint, $migration, $dropped_at);
-for my $path (sort glob 'migrations/postgres/*.up.sql') {
+for my $path (@migration_paths) {
     my $source = read_source($path);
     while ($source =~ /
         ADD\s+CONSTRAINT\s+inbound_mail_equipment_diagnostic_check\s+CHECK\s*\((.*?)\);

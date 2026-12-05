@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use crate::errors::{ApplicationError, SessionError};
 use crate::ports::core::ApplicationFuture;
+use crate::ports::mail::zeroize_bytes;
 use crate::ports::public::{
     AdminLoginResult, AdminSessionConfig, AdminSessionIdentity, AdminSessionPort,
     AdminSessionRecord, AdminSessionStore, PublicLoginAuthenticator, PublicLoginIdentity,
@@ -43,18 +44,21 @@ impl PublicSessionService {
 impl PublicSessionPort for PublicSessionService {
     fn inspect(
         &self,
-        raw_token: String,
+        mut raw_token: String,
         now: Timestamp,
     ) -> ApplicationFuture<'_, PublicSessionIdentity> {
         Box::pin(async move {
-            let token_hash = hash_token(&raw_token)?;
+            let token_hash = hash_and_zeroize_token(&mut raw_token)?;
             self.store.inspect_public(token_hash, now).await
         })
     }
 
-    fn login(&self, key: Vec<u8>, now: Timestamp) -> ApplicationFuture<'_, PublicLoginResult> {
+    fn login(&self, mut key: Vec<u8>, now: Timestamp) -> ApplicationFuture<'_, PublicLoginResult> {
         Box::pin(async move {
-            validate_login_key(&key)?;
+            if let Err(error) = validate_login_key(&key) {
+                zeroize_bytes(&mut key);
+                return Err(error);
+            }
             let login = self.authenticator.authenticate(key).await?;
             validate_login_identity(&login)?;
             if !login.active {
@@ -66,8 +70,8 @@ impl PublicSessionPort for PublicSessionService {
                 return Err(SessionError::InvalidIdentity.into());
             }
 
-            let (token, token_hash) = generate_token();
-            let stored = self
+            let (mut token, token_hash) = generate_token();
+            let stored = match self
                 .store
                 .create_public(
                     PublicSessionRecord {
@@ -78,7 +82,14 @@ impl PublicSessionPort for PublicSessionService {
                     },
                     self.config.max_public_sessions,
                 )
-                .await?;
+                .await
+            {
+                Ok(stored) => stored,
+                Err(error) => {
+                    zeroize_string(&mut token);
+                    return Err(error);
+                }
+            };
             if stored.user_id != login.user_id
                 || stored.username != login.username
                 || stored.expires_at.is_some() != stored.absolute_expires_at.is_some()
@@ -93,6 +104,7 @@ impl PublicSessionPort for PublicSessionService {
                     .zip(stored.absolute_expires_at)
                     .is_some_and(|(expires_at, absolute)| expires_at > absolute)
             {
+                zeroize_string(&mut token);
                 return Err(SessionError::InvalidIdentity.into());
             }
             Ok(PublicLoginResult { token, identity: stored })
@@ -101,41 +113,41 @@ impl PublicSessionPort for PublicSessionService {
 
     fn current(
         &self,
-        raw_token: String,
+        mut raw_token: String,
         now: Timestamp,
     ) -> ApplicationFuture<'_, PublicSessionIdentity> {
         Box::pin(async move {
-            let token_hash = hash_token(&raw_token)?;
+            let token_hash = hash_and_zeroize_token(&mut raw_token)?;
             self.store.touch_public(token_hash, now).await
         })
     }
 
-    fn logout(&self, raw_token: String, now: Timestamp) -> ApplicationFuture<'_, ()> {
+    fn logout(&self, mut raw_token: String, now: Timestamp) -> ApplicationFuture<'_, ()> {
         Box::pin(async move {
-            let token_hash = hash_token(&raw_token)?;
+            let token_hash = hash_and_zeroize_token(&mut raw_token)?;
             self.store.revoke_public(token_hash, now).await
         })
     }
 
     fn get_preference(
         &self,
-        raw_token: String,
+        mut raw_token: String,
         now: Timestamp,
     ) -> ApplicationFuture<'_, PublicSessionPreferenceResult> {
         Box::pin(async move {
-            let token_hash = hash_token(&raw_token)?;
+            let token_hash = hash_and_zeroize_token(&mut raw_token)?;
             self.store.get_public_preference(token_hash, now).await
         })
     }
 
     fn set_preference(
         &self,
-        raw_token: String,
+        mut raw_token: String,
         command: SetPublicSessionPreferenceCommand,
         now: Timestamp,
     ) -> ApplicationFuture<'_, PublicSessionPreferenceResult> {
         Box::pin(async move {
-            let token_hash = hash_token(&raw_token)?;
+            let token_hash = hash_and_zeroize_token(&mut raw_token)?;
             command.validate()?;
             self.store.set_public_preference(token_hash, command, now).await
         })
@@ -153,6 +165,12 @@ pub struct AdminSessionService {
     config: AdminSessionConfig,
 }
 
+impl Drop for AdminSessionService {
+    fn drop(&mut self) {
+        zeroize_bytes(&mut self.secret_hash);
+    }
+}
+
 impl AdminSessionService {
     /// 创建服务前永久撤销既有 Admin 会话；失败阻断启动，重启后必须重新登录。
     /// 不能只依赖确定性凭据摘要：配置从 A 改为 B 再改回 A 时，旧 token 也不能复活。
@@ -160,39 +178,54 @@ impl AdminSessionService {
     pub async fn new(
         store: Arc<dyn AdminSessionStore>,
         actor: String,
-        secret: Vec<u8>,
+        mut secret: Vec<u8>,
         config: AdminSessionConfig,
         now: Timestamp,
     ) -> Result<Self, ApplicationError> {
-        config.validate()?;
-        validate_admin_actor(&actor)?;
-        validate_admin_secret(&secret)?;
-        let secret_hash: [u8; 32] = Sha256::digest(secret).into();
+        let validation = (|| {
+            config.validate()?;
+            validate_admin_actor(&actor)?;
+            validate_admin_secret(&secret)?;
+            Ok::<_, ApplicationError>(())
+        })();
+        if let Err(error) = validation {
+            zeroize_bytes(&mut secret);
+            return Err(error);
+        }
+        let mut secret_hash: [u8; 32] = Sha256::digest(&secret).into();
+        zeroize_bytes(&mut secret);
         let mut token_digest = Hmac::<Sha256>::new_from_slice(&secret_hash)
-            .map_err(|_| SessionError::InvalidConfiguration)?;
+            .map_err(|_| SessionError::InvalidConfiguration)
+            .inspect_err(|_| zeroize_bytes(&mut secret_hash))?;
         token_digest.update(b"auction.admin-session.token.v2\0");
         token_digest.update(&(actor.len() as u64).to_be_bytes());
         token_digest.update(actor.as_bytes());
-        store.revoke_all_admin(now).await?;
+        if let Err(error) = store.revoke_all_admin(now).await {
+            zeroize_bytes(&mut secret_hash);
+            return Err(error);
+        }
         Ok(Self { store, expected_actor: actor, secret_hash, token_digest, config })
     }
 
     /// 使用标准 HMAC 绑定随机 token 摘要；数据库仍只接收固定 32 字节，不接收凭据校验值。
-    fn scoped_token_hash(&self, token_hash: [u8; 32]) -> [u8; 32] {
+    fn scoped_token_hash(&self, mut token_hash: [u8; 32]) -> [u8; 32] {
         let mut digest = self.token_digest.clone();
         digest.update(&token_hash);
+        zeroize_bytes(&mut token_hash);
         digest.finalize().into_bytes().into()
     }
 
     async fn authenticate_session(
         &self,
-        raw_token: &str,
-        raw_csrf_token: &str,
+        mut raw_token: String,
+        mut raw_csrf_token: String,
         now: Timestamp,
         renew: bool,
     ) -> Result<AdminSessionIdentity, ApplicationError> {
-        let token_hash = self.scoped_token_hash(hash_token(raw_token)?);
-        let csrf_hash = hash_token(raw_csrf_token)?;
+        let token_result = hash_and_zeroize_token(&mut raw_token);
+        let csrf_result = hash_and_zeroize_token(&mut raw_csrf_token);
+        let token_hash = self.scoped_token_hash(token_result?);
+        let csrf_hash = csrf_result?;
         let identity = if renew {
             let next_expires_at = next_session_expiration(now, self.config.idle_ttl)?;
             self.store.touch_admin(token_hash, csrf_hash, now, next_expires_at).await?
@@ -210,27 +243,43 @@ impl AdminSessionPort for AdminSessionService {
     fn login(
         &self,
         actor: String,
-        secret: Vec<u8>,
+        mut secret: Vec<u8>,
         now: Timestamp,
     ) -> ApplicationFuture<'_, AdminLoginResult> {
         Box::pin(async move {
-            validate_admin_actor(&actor)?;
-            if !is_valid_admin_secret(&secret) {
-                return Err(SessionError::InvalidCredentials.into());
-            }
-            let presented_hash = Sha256::digest(&secret);
-            if actor != self.expected_actor
-                || presented_hash.as_slice().ct_eq(&self.secret_hash).unwrap_u8() != 1
-            {
-                return Err(SessionError::InvalidCredentials.into());
-            }
+            let check = (|| {
+                validate_admin_actor(&actor)?;
+                if !is_valid_admin_secret(&secret) {
+                    return Err(SessionError::InvalidCredentials.into());
+                }
+                let mut presented_hash: [u8; 32] = Sha256::digest(&secret).into();
+                let matched = actor == self.expected_actor
+                    && presented_hash.ct_eq(&self.secret_hash).unwrap_u8() == 1;
+                zeroize_bytes(&mut presented_hash);
+                if !matched {
+                    return Err(SessionError::InvalidCredentials.into());
+                }
+                Ok::<_, ApplicationError>(())
+            })();
+            zeroize_bytes(&mut secret);
+            check?;
 
-            let (token, token_hash) = generate_token();
+            let (mut token, token_hash) = generate_token();
             let token_hash = self.scoped_token_hash(token_hash);
-            let (csrf_token, csrf_hash) = generate_token();
-            let (expires_at, absolute_expires_at) =
-                session_expiration_window(now, self.config.idle_ttl, self.config.absolute_ttl)?;
-            let identity = self
+            let (mut csrf_token, csrf_hash) = generate_token();
+            let (expires_at, absolute_expires_at) = match session_expiration_window(
+                now,
+                self.config.idle_ttl,
+                self.config.absolute_ttl,
+            ) {
+                Ok(window) => window,
+                Err(error) => {
+                    zeroize_string(&mut token);
+                    zeroize_string(&mut csrf_token);
+                    return Err(error);
+                }
+            };
+            let identity = match self
                 .store
                 .create_admin(AdminSessionRecord {
                     token_hash,
@@ -240,11 +289,21 @@ impl AdminSessionPort for AdminSessionService {
                     expires_at,
                     absolute_expires_at,
                 })
-                .await?;
+                .await
+            {
+                Ok(identity) => identity,
+                Err(error) => {
+                    zeroize_string(&mut token);
+                    zeroize_string(&mut csrf_token);
+                    return Err(error);
+                }
+            };
             if identity.actor != actor
                 || identity.expires_at != expires_at
                 || identity.absolute_expires_at != absolute_expires_at
             {
+                zeroize_string(&mut token);
+                zeroize_string(&mut csrf_token);
                 return Err(SessionError::InvalidIdentity.into());
             }
             Ok(AdminLoginResult { token, csrf_token, identity })
@@ -258,7 +317,7 @@ impl AdminSessionPort for AdminSessionService {
         now: Timestamp,
     ) -> ApplicationFuture<'_, AdminSessionIdentity> {
         Box::pin(
-            async move { self.authenticate_session(&raw_token, &raw_csrf_token, now, false).await },
+            async move { self.authenticate_session(raw_token, raw_csrf_token, now, false).await },
         )
     }
 
@@ -269,13 +328,13 @@ impl AdminSessionPort for AdminSessionService {
         now: Timestamp,
     ) -> ApplicationFuture<'_, AdminSessionIdentity> {
         Box::pin(
-            async move { self.authenticate_session(&raw_token, &raw_csrf_token, now, true).await },
+            async move { self.authenticate_session(raw_token, raw_csrf_token, now, true).await },
         )
     }
 
-    fn logout(&self, raw_token: String, now: Timestamp) -> ApplicationFuture<'_, ()> {
+    fn logout(&self, mut raw_token: String, now: Timestamp) -> ApplicationFuture<'_, ()> {
         Box::pin(async move {
-            let token_hash = self.scoped_token_hash(hash_token(&raw_token)?);
+            let token_hash = self.scoped_token_hash(hash_and_zeroize_token(&mut raw_token)?);
             self.store.revoke_admin(token_hash, now).await
         })
     }
@@ -348,7 +407,20 @@ fn generate_token() -> (String, [u8; 32]) {
     bytes[..16].copy_from_slice(first.as_bytes());
     bytes[16..].copy_from_slice(second.as_bytes());
     let token = URL_SAFE_NO_PAD.encode(bytes);
-    (token, Sha256::digest(bytes).into())
+    let hash: [u8; 32] = Sha256::digest(bytes).into();
+    zeroize_bytes(&mut bytes);
+    (token, hash)
+}
+
+fn zeroize_string(value: &mut String) {
+    let mut bytes = std::mem::take(value).into_bytes();
+    zeroize_bytes(&mut bytes);
+}
+
+fn hash_and_zeroize_token(raw_token: &mut String) -> Result<[u8; 32], ApplicationError> {
+    let result = hash_token(raw_token);
+    zeroize_string(raw_token);
+    result
 }
 
 fn hash_token(raw_token: &str) -> Result<[u8; 32], ApplicationError> {
@@ -359,11 +431,15 @@ fn hash_token(raw_token: &str) -> Result<[u8; 32], ApplicationError> {
     let mut decoded = [0_u8; 32];
     let decoded_len = URL_SAFE_NO_PAD
         .decode_slice(raw_token, &mut decoded)
+        .inspect_err(|_| zeroize_bytes(&mut decoded))
         .map_err(|_| SessionError::Unauthenticated)?;
     if decoded_len != decoded.len() {
+        zeroize_bytes(&mut decoded);
         return Err(SessionError::Unauthenticated.into());
     }
-    Ok(Sha256::digest(decoded).into())
+    let hash: [u8; 32] = Sha256::digest(decoded).into();
+    zeroize_bytes(&mut decoded);
+    Ok(hash)
 }
 
 #[cfg(test)]

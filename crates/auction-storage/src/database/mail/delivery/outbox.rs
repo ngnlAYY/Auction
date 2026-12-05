@@ -8,11 +8,19 @@ use auction_time::Timestamp;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::errors::{MailDeliveryTransactionError, map_storage_error};
+use super::errors::MailDeliveryTransactionError;
 use crate::database::delivery::audit::{
     CREATE, DeliveryAudit, PREPARE, append as append_delivery_audit,
 };
 use crate::database::repository_error;
+
+fn is_retryable(error: &MailDeliveryTransactionError) -> bool {
+    matches!(
+        error,
+        MailDeliveryTransactionError::Sqlx(sqlx)
+            if crate::database::observed_serialization_conflict(sqlx)
+    )
+}
 
 pub(super) async fn enqueue_postgres(
     pool: &crate::database::TrackedPool<sqlx::Postgres>,
@@ -41,36 +49,49 @@ async fn insert_postgres(
     } else {
         auction_observability::DatabaseTransactionOwner::DeliveryOutcome
     };
-    pool.observe_transaction(owner, async {
-        // 入站录入在 Serializable 快照内读取相反意图，处置事务也必须参与 SSI：
-        // 单独 SELECT FOR UPDATE 无法刷新等待方已建快照。40001 由邮件有界重试重跑整次事务。
-        // 恢复 Take 同理：结算退件 Take 的激活事务在取得 world 锁前已建快照，只有恢复 Take
-        // 也参与 SSI，先提交的恢复 Take 才会让后到的激活冲突重跑、看到同邮件意图而转人工；
-        // 恢复侧的 40001 按准备失败释放动作，稍后以同一命令重试（不变量 1、2）。
-        let begin = if matches!(
-            command.origin,
-            MailDeliveryOrigin::MailIntake | MailDeliveryOrigin::SettlementRecoveryAction
-        ) && command.operation != MailDeliveryOperation::Send
-        {
-            pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
-        } else {
-            pool.begin()
-        };
-        let mut transaction = begin.await.map_err(map_storage_error)?;
-        let (result, created) =
-            enqueue_in_transaction_with_created(&mut transaction, command, prepared_status, None)
-                .await
-                .map_err(MailDeliveryTransactionError::into_repository)?;
-        transaction.commit().await.map_err(map_storage_error)?;
-        if created && let Some(kind) = notification_kind(command) {
-            notifications.observe_stage(
-                kind,
-                auction_application::notification_metrics::NotificationStage::Created,
-            );
-        }
-        Ok(result)
-    })
+    let (result, created) = crate::database::retry_conflicts(
+        pool,
+        owner,
+        crate::database::SERIALIZABLE_ATTEMPTS,
+        is_retryable,
+        || insert_postgres_once(pool, command, prepared_status),
+    )
     .await
+    .map_err(MailDeliveryTransactionError::into_repository)?;
+    if created && let Some(kind) = notification_kind(command) {
+        notifications.observe_stage(
+            kind,
+            auction_application::notification_metrics::NotificationStage::Created,
+        );
+    }
+    Ok(result)
+}
+
+async fn insert_postgres_once(
+    pool: &crate::database::TrackedPool<sqlx::Postgres>,
+    command: &MailDeliveryCommand,
+    prepared_status: Option<&str>,
+) -> Result<(MailDeliveryResult, bool), MailDeliveryTransactionError> {
+    // 入站录入在 Serializable 快照内读取相反意图，处置事务也必须参与 SSI：
+    // 单独 SELECT FOR UPDATE 无法刷新等待方已建快照。40001 由邮件有界重试重跑整次事务。
+    // 恢复 Take 同理：结算退件 Take 的激活事务在取得 world 锁前已建快照，只有恢复 Take
+    // 也参与 SSI，先提交的恢复 Take 才会让后到的激活冲突重跑、看到同邮件意图而转人工；
+    // 恢复侧的 40001 按准备失败释放动作，稍后以同一命令重试（不变量 1、2）。
+    let begin = if matches!(
+        command.origin,
+        MailDeliveryOrigin::MailIntake | MailDeliveryOrigin::SettlementRecoveryAction
+    ) && command.operation != MailDeliveryOperation::Send
+    {
+        pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
+    } else {
+        pool.begin()
+    };
+    let mut transaction = begin.await?;
+    let (result, created) =
+        enqueue_in_transaction_with_created(&mut transaction, command, prepared_status, None)
+            .await?;
+    transaction.commit().await?;
+    Ok((result, created))
 }
 
 /// 由调用方持有权威业务事务；delivery SQL 与审计仍只有本 owner 写入。
@@ -262,64 +283,66 @@ pub(super) async fn enqueue_within_limit_postgres(
         let result = enqueue_postgres(pool, command, notifications).await?;
         return Ok(MailNoticeEnqueue::Enqueued(result));
     }
-    pool.observe_transaction(
+    let (outcome, stage) = crate::database::retry_conflicts(
+        pool,
         auction_observability::DatabaseTransactionOwner::DeliveryOutcome,
-        async {
-            let mut transaction = pool
-                .begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
-                .await
-                .map_err(map_storage_error)?;
-            let exists: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM public.deliveries WHERE command_id = $1)",
-            )
-            .bind(command.command_id.as_uuid())
-            .fetch_one(&mut *transaction)
-            .await
-            .map_err(map_storage_error)?;
-            if !exists {
-                let templates = limit
-                    .templates
-                    .iter()
-                    .map(|template| (*template).to_owned())
-                    .collect::<Vec<_>>();
-                let count: i64 = sqlx::query_scalar(
-                    "SELECT count(*) FROM public.deliveries
-                     WHERE lower(recipient) = lower($1)
-                       AND created_at >= $2
-                       AND payload_template = ANY($3)",
-                )
-                .bind(&command.recipient)
-                .bind(limit.since)
-                .bind(&templates)
-                .fetch_one(&mut *transaction)
-                .await
-                .map_err(map_storage_error)?;
-                if count >= i64::from(limit.maximum) {
-                    transaction.commit().await.map_err(map_storage_error)?;
-                    if let Some(kind) = notification_kind(command) {
-                        notifications.observe_stage(
-                            kind,
-                            auction_application::notification_metrics::NotificationStage::Suppressed,
-                        );
-                    }
-                    return Ok(MailNoticeEnqueue::Suppressed);
-                }
-            }
-            let (result, created) =
-                enqueue_in_transaction_with_created(&mut transaction, command, None, None)
-                    .await
-                    .map_err(MailDeliveryTransactionError::into_repository)?;
-            transaction.commit().await.map_err(map_storage_error)?;
-            if created && let Some(kind) = notification_kind(command) {
-                notifications.observe_stage(
-                    kind,
-                    auction_application::notification_metrics::NotificationStage::Created,
-                );
-            }
-            Ok(MailNoticeEnqueue::Enqueued(result))
-        },
+        crate::database::SERIALIZABLE_ATTEMPTS,
+        is_retryable,
+        || enqueue_within_limit_once(pool, command, limit),
     )
     .await
+    .map_err(MailDeliveryTransactionError::into_repository)?;
+    if let Some(stage) = stage
+        && let Some(kind) = notification_kind(command)
+    {
+        notifications.observe_stage(kind, stage);
+    }
+    Ok(outcome)
+}
+
+async fn enqueue_within_limit_once(
+    pool: &crate::database::TrackedPool<sqlx::Postgres>,
+    command: &MailDeliveryCommand,
+    limit: auction_application::mail::MailNoticeLimit,
+) -> Result<
+    (
+        auction_application::mail::MailNoticeEnqueue,
+        Option<auction_application::notification_metrics::NotificationStage>,
+    ),
+    MailDeliveryTransactionError,
+> {
+    use auction_application::mail::MailNoticeEnqueue;
+    use auction_application::notification_metrics::NotificationStage;
+
+    let mut transaction = pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await?;
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM public.deliveries WHERE command_id = $1)")
+            .bind(command.command_id.as_uuid())
+            .fetch_one(&mut *transaction)
+            .await?;
+    if !exists {
+        let templates =
+            limit.templates.iter().map(|template| (*template).to_owned()).collect::<Vec<_>>();
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM public.deliveries
+             WHERE lower(recipient) = lower($1)
+               AND created_at >= $2
+               AND payload_template = ANY($3)",
+        )
+        .bind(&command.recipient)
+        .bind(limit.since)
+        .bind(&templates)
+        .fetch_one(&mut *transaction)
+        .await?;
+        if count >= i64::from(limit.maximum) {
+            transaction.commit().await?;
+            return Ok((MailNoticeEnqueue::Suppressed, Some(NotificationStage::Suppressed)));
+        }
+    }
+    let (result, created) =
+        enqueue_in_transaction_with_created(&mut transaction, command, None, None).await?;
+    transaction.commit().await?;
+    Ok((MailNoticeEnqueue::Enqueued(result), created.then_some(NotificationStage::Created)))
 }
 
 /// 由已校验命令识别通知种类；Return/Take 不是通知。

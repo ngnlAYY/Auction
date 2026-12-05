@@ -9,10 +9,19 @@ impl ProxyTransition {
         if self.authorization_id.is_nil() || self.command_id.is_nil() || self.state_version == 0 {
             return Err(DomainError::InvalidBidState("代理转换缺少有效身份或版本"));
         }
-        // 新追加事实的代理上限受竞价上限约束；旧上限是已持久化事实，只要求可信持久化层的
-        // 网格（与 `previous_maximum` 的校验一致）：历史授权可能早于 1B 上限，降低到上限内
-        // 仍须能重放。
-        if !self.new_maximum.is_valid_bid_input()
+        // 仅新建与降额的 `new_maximum` 属于新输入，受 1B 竞价上限约束；终结/升快模式沿用
+        // 既有上限，以及 `old_maximum` 均属于已持久化上限，只要求信用网格对齐（不变量 6、10），
+        // 确保历史超 1B 代理可降额、转 FinalFast、终止与账本重放。
+        let new_maximum_valid = match self.kind {
+            ProxyTransitionKind::Created | ProxyTransitionKind::Lowered => {
+                self.new_maximum.is_valid_bid_input()
+            }
+            ProxyTransitionKind::FinalFast
+            | ProxyTransitionKind::Exhausted
+            | ProxyTransitionKind::Frozen
+            | ProxyTransitionKind::Closed => self.new_maximum.is_credit_grid_aligned(),
+        };
+        if !new_maximum_valid
             || self.old_maximum.is_some_and(|amount| !amount.is_credit_grid_aligned())
         {
             return Err(DomainError::InvalidProxyMaximum);

@@ -16,11 +16,24 @@ pub(crate) async fn decode_my_bids(response: Response) -> Result<PublicMyBidsRes
     decode_success(response, valid_my_bids).await
 }
 
+#[cfg(test)]
+pub(crate) fn decode_my_bids_text(body: Option<&str>) -> Result<PublicMyBidsResponse, String> {
+    super::decode_success_text(body, valid_my_bids)
+}
+
 pub(crate) async fn decode_my_proxy(
     response: Response,
     lot_id: &str,
 ) -> Result<PublicMyProxyResponse, String> {
     decode_success(response, |value| valid_my_proxy(value, lot_id)).await
+}
+
+#[cfg(test)]
+pub(crate) fn decode_my_proxy_text(
+    body: Option<&str>,
+    lot_id: &str,
+) -> Result<PublicMyProxyResponse, String> {
+    super::decode_success_text(body, |value| valid_my_proxy(value, lot_id))
 }
 
 fn valid_my_bids(value: &Value) -> bool {

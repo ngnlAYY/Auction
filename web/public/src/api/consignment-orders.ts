@@ -220,7 +220,13 @@ async function requestOrders<T>(
     },
   );
   if (!dispatched) return err(COMMAND_NOT_SENT);
-  if (signal.aborted) return err({ status: 0, code: "network_error" });
+  if (signal.aborted) {
+    // 已收到的 401 是权威证据，即使调用方随后取消也必须补发这次观察。
+    if (deferUnauthorized && unauthorized) {
+      observePublicSessionFailure(401, "unauthenticated", userId);
+    }
+    return err({ status: 0, code: "network_error" });
+  }
   if (unauthorized && request.method === "GET") {
     return err({ status: 401, code: "unauthenticated" });
   }

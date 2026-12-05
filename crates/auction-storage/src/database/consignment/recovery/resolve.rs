@@ -8,8 +8,8 @@
 //! 未付收回处置是这两项的 owner；退款与本金的回补已由退件消费事务完成。
 
 use auction_application::consignment::{
-    ConsignmentError, DepositBusinessRejection, PendingResolution, RecoveryOperation,
-    ResolveReceipt, ResolveReturn, ScanCursor, ScanPage,
+    ConsignmentError, PendingResolution, RecoveryOperation, ResolveReceipt, ResolveReturn,
+    ScanCursor, ScanPage,
 };
 use auction_domain::consignment::recovery::{
     BuyerRightEffect, DeliveryClosure, ListingEffect, PrincipalEffect, RecoveryDomainError,
@@ -145,19 +145,21 @@ async fn resolve_return_with(
         .await
         .map_err(WriteError::into_application)?;
     drop(pre);
-    let Some(plan) = plan else {
-        return Err(ConsignmentError::Deposit(DepositBusinessRejection::SourceMismatch));
-    };
+    // 预读为空仍以空业务锁集入事务，先经 `arbitrate()` 仲裁命令账本（[ST-P1-21]）。
+    let (sellers, equipment) =
+        plan.map_or_else(|| (Vec::new(), Vec::new()), |plan| (plan.sellers, plan.equipment));
     let keys = LockKeys {
         command_id: command.command_id.as_uuid(),
-        sellers: &plan.sellers,
-        equipment: &plan.equipment,
+        sellers: &sellers,
+        equipment: &equipment,
     };
-    let (sellers, equipment) = (plan.sellers.clone(), plan.equipment.clone());
     let step = with_deposit_transaction(store, keys, &[], &command, |command, tx| {
-        let (sellers, equipment) = (sellers.clone(), equipment.clone());
         Box::pin(async move {
-            tx.ensure_lock_set(&sellers, &equipment, &[])?;
+            let current =
+                pre_read(tx.connection(), command.consumption_id, command.intake_id).await?;
+            let (current_sellers, current_equipment) = current
+                .map_or_else(|| (Vec::new(), Vec::new()), |plan| (plan.sellers, plan.equipment));
+            tx.ensure_lock_set(&current_sellers, &current_equipment, &[])?;
             resolve_in_tx(tx, command, decide).await
         })
     })

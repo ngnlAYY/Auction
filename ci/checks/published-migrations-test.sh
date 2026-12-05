@@ -23,7 +23,7 @@ fixture=$(mktemp -d)
 trap 'rm -rf -- "$fixture"' EXIT
 repo=$fixture/repo
 mkdir -p "$repo/ci/checks" "$repo/migrations/postgres"
-cp ci/checks/published-migrations.sh "$repo/ci/checks/"
+cp ci/checks/published-migrations.sh ci/checks/check.sh ci/checks/migration-compatibility.pl "$repo/ci/checks/"
 
 git_isolated -C "$repo" init -q
 git_isolated -C "$repo" config user.name 'fixture'
@@ -119,6 +119,35 @@ printf 'rewritten\n' >>"$repo/migrations/postgres/000002_second.up.sql"
 if output=$(run); then fail 'annotated tag 的已发布迁移改写应失败'; fi
 [[ $output == *'已发布迁移被修改'* ]] || fail "annotated tag 改写拒绝缺少诊断：$output"
 git_isolated -C "$repo" checkout -q -- migrations/postgres/000002_second.up.sql
+
+# 迁移目录正反例：允许 README.md 与 *.up.sql，拒绝 .sql/.down.sql 与子目录（含 check.sh migration-compatibility）。
+printf '# migrations\n' >"$repo/migrations/postgres/README.md"
+output=$(run) || fail "包含 README.md 时应通过：$output"
+output=$( (cd "$repo" && bash ci/checks/check.sh migration-compatibility 2>&1) ) ||
+	fail "包含 README.md 时 migration-compatibility 应通过：$output"
+
+for illegal in \
+	"$repo/migrations/postgres/000004_plain.sql" \
+	"$repo/migrations/postgres/000004_plain.down.sql"; do
+	printf 'SELECT 1;\n' >"$illegal"
+	if output=$(run); then fail "非法迁移文件 $illegal 应被 published-migrations 拒绝"; fi
+	[[ $output == *'迁移目录只允许 *.up.sql'* ]] || fail "非法迁移文件缺少诊断：$output"
+	if output=$( (cd "$repo" && bash ci/checks/check.sh migration-compatibility 2>&1) ); then
+		fail "非法迁移文件 $illegal 应被 migration-compatibility 拒绝"
+	fi
+	[[ $output == *'迁移文件名不符合 NNNNNN_<snake_case>.up.sql'* ]] ||
+		fail "migration-compatibility 非法文件缺少诊断：$output"
+	rm -f "$illegal"
+done
+
+mkdir -p "$repo/migrations/postgres/nested"
+printf 'SELECT 1;\n' >"$repo/migrations/postgres/nested/000004_nested.up.sql"
+if output=$(run); then fail '迁移子目录应被 published-migrations 拒绝'; fi
+[[ $output == *'迁移目录只允许 *.up.sql'* ]] || fail "迁移子目录缺少诊断：$output"
+if output=$( (cd "$repo" && bash ci/checks/check.sh migration-compatibility 2>&1) ); then
+	fail '迁移子目录应被 migration-compatibility 拒绝'
+fi
+rm -rf "$repo/migrations/postgres/nested"
 
 # 浅克隆守卫：缺失历史不能被当成“没有发布 tag”而通过。
 shallow=$fixture/shallow

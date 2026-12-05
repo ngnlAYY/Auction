@@ -152,14 +152,15 @@ pub(super) async fn exclude_conflicts(
     // 投递，全部内部履约与装备损失都判冲突。生成方只给价格明细形状的 COD、已写装备名的载体写
     // 期限，旧三变量 COD 或缺装备名的载体带期限仍判冲突。
     // 只缓存固定 SQL 文本，冲突事实仍在当前事务重新读取。
+    // 寄售处置（`consignment_disposition`, `schema_version=2`）与寄售 `settlement`（无 `schema_version`）
+    // 走各自闭集分支核对身份与目标装备；非寄售 `settlement` 仍要求 `schema_version=1`。
     static OUTGOING_QUERY: LazyLock<String> = LazyLock::new(|| {
         r#"SELECT EXISTS(
                SELECT 1
                FROM public.deliveries d
                WHERE d.id IS DISTINCT FROM $3
                  AND (
-                   d.payload->'schema_version' IS DISTINCT FROM '1'::jsonb
-                   OR d.payload_world IS NULL
+                   d.payload_world IS NULL
                    OR d.payload_world NOT IN ('main','isekai')
                    OR EXISTS(
                        SELECT 1
@@ -186,8 +187,202 @@ pub(super) async fn exclude_conflicts(
                    )
                    OR (
                      NOT (d.id=ANY($4))
+                     AND NOT (
+                       d.origin_kind='consignment_disposition'
+                       AND d.payload->'schema_version'='2'::jsonb
+                       AND d.payload_operation IN ('take','return')
+                       AND d.payload_template=('consignment_'||d.payload_operation)
+                       AND d.payload->'credits'='0'::jsonb
+                       AND d.payload->'cod'='0'::jsonb
+                       AND d.payload->'attachment_ids'='[]'::jsonb
+                       AND d.payload->'result_code'='null'::jsonb
+                       AND d.payload->'user_key_user_id'='null'::jsonb
+                       AND d.payload->'body'='""'::jsonb
+                       AND (
+                           NOT (d.payload ? 'retry_at')
+                           OR jsonb_typeof(d.payload->'retry_at')='string'
+                       )
+                       AND (d.payload - 'retry_at')=jsonb_build_object(
+                           'schema_version',2,
+                           'operation',d.payload->'operation',
+                           'world',d.payload->'world',
+                           'external_mail_id',d.payload->'external_mail_id',
+                           'mail_key',d.payload->'mail_key',
+                           'decision_id',d.payload->'decision_id',
+                           'work_id',d.payload->'work_id',
+                           'template',d.payload->'template',
+                           'result_code',d.payload->'result_code',
+                           'body',d.payload->'body',
+                           'user_key_user_id',d.payload->'user_key_user_id',
+                           'credits',d.payload->'credits',
+                           'cod',d.payload->'cod',
+                           'attachment_ids',d.payload->'attachment_ids',
+                           'expected_manifest',d.payload->'expected_manifest',
+                           'expected_return',d.payload->'expected_return'
+                       )
+                       AND jsonb_typeof(d.payload->'expected_manifest')='object'
+                       AND jsonb_typeof(d.payload->'expected_manifest'->'attachments')='array'
+                       AND (
+                           (d.payload_operation='take' AND d.payload->'expected_return'='null'::jsonb)
+                           OR (
+                               d.payload_operation='return'
+                               AND jsonb_typeof(d.payload->'expected_return')='object'
+                               AND jsonb_typeof(d.payload->'expected_return'->'items')='array'
+                           )
+                       )
+                       AND EXISTS(
+                           SELECT 1
+                           FROM public.mail_disposition_work w
+                           WHERE w.delivery_id=d.id
+                             AND d.origin_id=('consignment:'||w.decision_id::text||':'||w.id::text)
+                             AND w.world_id=d.payload_world
+                             AND w.action=d.payload_operation
+                             AND d.payload->>'decision_id'=w.decision_id::text
+                             AND d.payload->>'work_id'=w.id::text
+                             AND d.payload->>'external_mail_id'=w.external_mid
+                             AND d.payload->'mail_key'=jsonb_build_object(
+                                 'bot_uid',w.bot_uid,
+                                 'world_id',w.world_id,
+                                 'external_mid',w.external_mid
+                             )
+                       )
+                       AND NOT EXISTS(
+                           SELECT 1
+                           FROM jsonb_array_elements(d.payload->'expected_manifest'->'attachments') att
+                           WHERE jsonb_typeof(att->'canonical_eid') IS DISTINCT FROM 'string'
+                              OR (
+                                  d.payload_world=$2
+                                  AND ltrim(att->>'canonical_eid','0')=ltrim($1,'0')
+                              )
+                       )
+                       AND (
+                           d.payload_operation='take'
+                           OR NOT EXISTS(
+                               SELECT 1
+                               FROM jsonb_array_elements(d.payload->'expected_return'->'items') ret
+                               WHERE jsonb_typeof(ret->'canonical_eid') IS DISTINCT FROM 'string'
+                                  OR (
+                                      d.payload_world=$2
+                                      AND ltrim(ret->>'canonical_eid','0')=ltrim($1,'0')
+                                  )
+                           )
+                       )
+                     )
+                     AND NOT (
+                       d.origin_kind='settlement'
+                       AND COALESCE(
+                           d.origin_id ~
+                               '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                           AND d.origin_id<>'00000000-0000-0000-0000-000000000000',
+                           false
+                       )
+                       AND NOT (d.payload ? 'schema_version')
+                       AND d.payload_operation='send'
+                       AND COALESCE(
+                           d.payload_template IN (
+                               'consignment_equipment_cod',
+                               'consignment_payment_carrier',
+                               'consignment_equipment_handoff',
+                               'consignment_seller_payout',
+                               'consignment_buyer_refund',
+                               'consignment_equipment_withdrawal'
+                           ),
+                           false
+                       )
+                       AND (d.payload - 'frozen')=jsonb_build_object(
+                           'operation',d.payload->'operation',
+                           'world',d.payload->'world',
+                           'template',d.payload->'template',
+                           'subject',d.payload->'subject',
+                           'credits',d.payload->'credits',
+                           'cod',d.payload->'cod',
+                           'equipment_ids',d.payload->'equipment_ids',
+                           'round_ref',d.payload->'round_ref',
+                           'identity_digest',d.payload->'identity_digest'
+                       )
+                       AND jsonb_typeof(d.payload->'subject')='string'
+                       AND jsonb_typeof(d.payload->'round_ref')='string'
+                       AND d.payload->>'round_ref' ~
+                           '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                       AND jsonb_typeof(d.payload->'identity_digest')='string'
+                       AND d.payload->>'identity_digest' ~ '^[0-9a-f]{64}$'
+                       AND (
+                           NOT (d.payload ? 'frozen')
+                           OR (
+                               d.payload->'frozen'=jsonb_build_object(
+                                   'rights_holder_identity',
+                                   d.payload->'frozen'->'rights_holder_identity',
+                                   'bot_uid',d.payload->'frozen'->'bot_uid',
+                                   'body_digest',d.payload->'frozen'->'body_digest',
+                                   'd0',d.payload->'frozen'->'d0'
+                               )
+                               AND jsonb_typeof(d.payload->'frozen'->'rights_holder_identity')='string'
+                               AND jsonb_typeof(d.payload->'frozen'->'bot_uid')='string'
+                               AND jsonb_typeof(d.payload->'frozen'->'body_digest')='string'
+                               AND jsonb_typeof(d.payload->'frozen'->'d0')='string'
+                           )
+                       )
+                       AND COALESCE(
+                           jsonb_typeof(d.payload->'credits')='number'
+                           AND d.payload->>'credits' ~ '^[0-9]+$'
+                           AND d.payload->'credits'<='9223372036854775807'::jsonb,
+                           false
+                       )
+                       AND COALESCE(
+                           jsonb_typeof(d.payload->'cod')='number'
+                           AND d.payload->>'cod' ~ '^[0-9]+$'
+                           AND d.payload->'cod'<='9223372036854775807'::jsonb,
+                           false
+                       )
+                       AND jsonb_typeof(d.payload->'equipment_ids')='array'
+                       AND jsonb_array_length(d.payload->'equipment_ids')=CASE
+                           WHEN d.payload_template IN (
+                               'consignment_equipment_cod',
+                               'consignment_equipment_handoff',
+                               'consignment_equipment_withdrawal'
+                           ) THEN 1
+                           ELSE 0 END
+                       AND NOT EXISTS(
+                           SELECT 1
+                           FROM jsonb_array_elements(d.payload->'equipment_ids') eid
+                           WHERE jsonb_typeof(eid) IS DISTINCT FROM 'string'
+                              OR (d.payload_world=$2 AND ltrim(eid #>> '{}','0')=ltrim($1,'0'))
+                       )
+                       AND EXISTS(
+                           SELECT 1
+                           FROM public.settlement_obligations co
+                           JOIN public.consignment_contracts cc ON cc.contract_id=co.contract_id
+                           JOIN public.settlement_obligation_fulfillments cof
+                             ON cof.obligation_id=co.id
+                           WHERE d.origin_id=co.id::text
+                             AND co.contract_id IS NOT NULL
+                             AND cof.dispatch_world=d.payload_world
+                             AND d.payload_template=CASE co.obligation_kind
+                                 WHEN 'winner_equipment_cod' THEN 'consignment_equipment_cod'
+                                 WHEN 'winner_payment_carrier_cod' THEN 'consignment_payment_carrier'
+                                 WHEN 'winner_equipment_handoff' THEN 'consignment_equipment_handoff'
+                                 WHEN 'seller_payout' THEN 'consignment_seller_payout'
+                                 WHEN 'buyer_refund' THEN 'consignment_buyer_refund'
+                                 WHEN 'withdrawn_return' THEN 'consignment_equipment_withdrawal'
+                                 ELSE '' END
+                             AND (
+                                 jsonb_array_length(d.payload->'equipment_ids')=0
+                                 OR d.payload->'equipment_ids'->>0=cc.canonical_eid
+                             )
+                             AND NOT (
+                                 cc.world_id=$2
+                                 AND ltrim(cc.canonical_eid,'0')=ltrim($1,'0')
+                                 AND co.obligation_kind IN (
+                                     'winner_equipment_cod',
+                                     'winner_equipment_handoff',
+                                     'withdrawn_return'
+                                 )
+                             )
+                       )
+                     )
                      AND (
                        d.origin_kind IS DISTINCT FROM 'settlement'
+                       OR d.payload->'schema_version' IS DISTINCT FROM '1'::jsonb
                        OR NOT COALESCE(
                            d.origin_id ~
                                '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'

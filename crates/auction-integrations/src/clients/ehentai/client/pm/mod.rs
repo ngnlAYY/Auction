@@ -4,6 +4,7 @@ use auction_application::core::diagnostics::DiagnosticContext;
 use auction_application::forum::{
     ForumPmError, ForumPmFuture, ForumPmMessage, ForumPmReceipt, PreparedForumPm,
 };
+use auction_application::mail::zeroize_bytes;
 use reqwest::{StatusCode, header};
 use url::Url;
 
@@ -307,7 +308,7 @@ impl EhentaiClient {
             String::from_utf8(std::mem::take(&mut body.0)).map_err(|error| {
                 let diagnostic = safe_diagnostics::project(&error);
                 let mut bytes = error.into_bytes();
-                bytes.fill(0);
+                zeroize_bytes(&mut bytes);
                 safe_diagnostics::warn(
                     "forum_pm",
                     "decode_response",

@@ -373,7 +373,8 @@ fn router_with(purchases: &Arc<Purchases>, enabled: bool) -> Router {
             catalog: None,
         },
     };
-    mount_purchase(mount_orders(Router::new()))
+    let gate = state.base.anonymous_read_gate();
+    mount_purchase(mount_orders(Router::new()), gate)
         .with_state(state)
         .layer(middleware::from_fn_with_state(HttpBoundary::default(), enforce))
 }

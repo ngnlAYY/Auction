@@ -350,16 +350,20 @@ async fn verify_in_tx(
     command: &VerifyRightCommand,
     key: LedgerKey,
 ) -> Persisted<RightVerified> {
-    if let Some(receipt) = ledger::arbitrate(connection, &key).await? {
+    if let Some(ledger::Arbitration::Replay { receipt, rotated_key_replay }) =
+        ledger::arbitrate_with_fallbacks(connection, &key, &command.previous_request_hashes).await?
+    {
         if let Some(error) = receipt.rejection() {
             return Ok(Err(error));
         }
-        // 同命令恢复同次授予：先用当前密钥重算码的 MAC 并与挑战行比对（密钥轮换后即不符，失败关闭、
-        // 不换发令牌，不写账本），再只换令牌、沿用原截止；旧令牌即刻失效。
+        // 同命令恢复同次授予：先用当前密钥重算码的 MAC 并与挑战行比对；若匹配保留旧密钥摘要，
+        // 一律按挑战无效失败关闭、不换发令牌，不写账本，也不误报命令冲突。
         let crypto = store.crypto()?;
         let challenge_id = receipt.uuid("challenge_id")?;
         let challenge = load_challenge(connection, challenge_id).await?;
-        if !code_matches(crypto, challenge_id, challenge.as_ref(), &command.code)? {
+        if rotated_key_replay
+            || !code_matches(crypto, challenge_id, challenge.as_ref(), &command.code)?
+        {
             return Ok(Err(RightsStoreError::ChallengeInvalid));
         }
         let issued = session::rotate(connection, challenge_id, command.browser, now).await?;

@@ -175,6 +175,30 @@ fi
 [[ "$diagnostic" == *'数据库诊断原因'* ]] || fail "数据库诊断原因缺项缺少明确诊断：$diagnostic"
 cp "$sql" "$fixture/$sql"
 
+# 迁移目录正反例：允许 README.md，拒绝 .sql/.down.sql 与子目录绕过 *.up.sql 扫描。
+printf '# migrations\n' >"$fixture/migrations/postgres/README.md"
+bash "$fixture/ci/checks/equipment-contract.sh" || fail '包含 README.md 的正例应通过'
+
+for illegal in \
+	"$fixture/migrations/postgres/000999_drop.sql" \
+	"$fixture/migrations/postgres/000999_drop.down.sql"; do
+	printf 'ALTER TABLE public.inbound_mail DROP CONSTRAINT inbound_mail_equipment_diagnostic_check;\n' >"$illegal"
+	if diagnostic=$(bash "$fixture/ci/checks/equipment-contract.sh" 2>&1); then
+		fail "非 *.up.sql 迁移 $illegal 应被拒绝"
+	fi
+	[[ "$diagnostic" == *'迁移目录只允许 *.up.sql'* ]] ||
+		fail "非 *.up.sql 拒绝缺少诊断：$diagnostic"
+	rm -f "$illegal"
+done
+
+mkdir -p "$fixture/migrations/postgres/nested"
+if diagnostic=$(bash "$fixture/ci/checks/equipment-contract.sh" 2>&1); then
+	fail '迁移目录子目录应被拒绝'
+fi
+[[ "$diagnostic" == *'迁移目录只允许 *.up.sql'* ]] ||
+	fail "迁移子目录拒绝缺少诊断：$diagnostic"
+rm -rf "$fixture/migrations/postgres/nested"
+
 # 后续迁移删除闭集约束：已发布的库上不再有该 CHECK。
 drop=migrations/postgres/000999_drop_equipment_check.up.sql
 printf 'ALTER TABLE public.inbound_mail DROP CONSTRAINT inbound_mail_equipment_diagnostic_check;\n' \

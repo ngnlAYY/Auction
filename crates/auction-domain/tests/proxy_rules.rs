@@ -700,3 +700,77 @@ fn freezing_and_closing_end_the_proxy_and_clear_its_schedule() {
         );
     }
 }
+
+#[test]
+fn persisted_over_cap_proxy_supports_lower_final_and_termination_while_new_cap_holds() {
+    let lot_id = LotId::new();
+    let actor = UserId::new();
+    let rival = UserId::new();
+    let over_cap = BidAmount::new(1_500_000_000).expect("超 1B 网格金额");
+    let persisted = ProxyAuthorization {
+        id: ProxyAuthorizationId::new(),
+        lot_id,
+        user_id: actor,
+        creation_command_id: CommandId::new(),
+        authorization_sequence: 1,
+        usage_number: 1,
+        maximum_amount: over_cap,
+        mode: ProxyMode::Slow,
+        status: ProxyStatus::Active,
+        state_version: 1,
+    };
+    assert_eq!(persisted.validate(), Ok(()));
+
+    // 1. 历史超 1B 慢速代理仍可转 FinalFast。
+    let state = lot_state(lot_id, Some(900_000_000), Some(actor));
+    let final_plan =
+        must(CompetitionPlan::plan(rules(2), state, Some(persisted), final_proxy(persisted.id, 0)));
+    assert_eq!(
+        transitions(&final_plan),
+        vec![(persisted.id, ProxyTransitionKind::FinalFast, None)]
+    );
+    assert_eq!(final_plan.proxy_states[0].maximum_amount, over_cap);
+
+    // 2. 历史超 1B 代理可降额到 1B 上限内，但不能降成仍超 1B 的新目标额。
+    let valid_lower = must(CompetitionPlan::plan(
+        rules(2),
+        state,
+        Some(persisted),
+        lower(&persisted, 950_000_000),
+    ));
+    assert_eq!(transitions(&valid_lower), vec![(persisted.id, ProxyTransitionKind::Lowered, None)]);
+    assert_eq!(valid_lower.proxy_states[0].maximum_amount, BidAmount::new(950_000_000).unwrap());
+    assert_eq!(
+        CompetitionPlan::plan(rules(2), state, Some(persisted), lower(&persisted, 1_200_000_000)),
+        Err(DomainError::InvalidProxyMaximum)
+    );
+
+    // 3. 历史超 1B 代理仍可正常耗尽/冻结/关闭，且新建代理依然严格受 1B 上限拦截。
+    let close_plan = must(CompetitionPlan::plan(
+        rules(2),
+        state,
+        Some(persisted),
+        CompetitionTrigger::CloseProxy {
+            command_id: CommandId::new(),
+            authorization_id: persisted.id,
+            now: Timestamp::UNIX_EPOCH,
+        },
+    ));
+    assert_eq!(
+        transitions(&close_plan),
+        vec![(
+            persisted.id,
+            ProxyTransitionKind::Closed,
+            Some(ProxyTerminalReason::CompetitionClosed)
+        )]
+    );
+    assert_eq!(
+        CompetitionPlan::plan(
+            rules(2),
+            lot_state(lot_id, Some(120_000), Some(rival)),
+            None,
+            Create::new(actor, 1_500_000_000).trigger(ProxyAuthorizationId::new()),
+        ),
+        Err(DomainError::InvalidProxyMaximum)
+    );
+}

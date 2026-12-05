@@ -12,10 +12,11 @@ use auction_web_shared::wire::json_keys_only;
 use gloo_net::http::Response;
 use serde_json::{Map, Value};
 
+use super::bid_log::valid_bid_log_page;
 use super::{
-    account_nonempty, bool_value, decode_success, decode_success_text, forum_post_url, game_url,
-    int, nonempty, nonnegative, object, optional_nonnegative, optional_time, positive,
-    positive_page_size, proxy_mode, raw_nonempty_str, revision, string, time, world,
+    account_nonempty, bool_value, decode_success, decode_success_text, game_url, int, nonempty,
+    nonnegative, object, optional_nonnegative, optional_time, positive, positive_page_size,
+    proxy_mode, raw_nonempty_str, revision, string, time, world,
 };
 /// 解码世界目录；世界 ID 是动态 key，但每个 value 的字段闭集固定。
 pub(crate) async fn decode_worlds(response: Response) -> Result<WorldsResponse, String> {
@@ -70,11 +71,16 @@ pub(crate) async fn decode_auction_list_v2(
     decode_success(response, |value| valid_auction_list(value, world, status, true)).await
 }
 
-/// 解码按编号分页且顺序稳定的公开竞价事实。
+/// 解码按编号分页且顺序稳定的公开竞价事实，并绑定请求的场次、拍品（如指定）与分页参数。
 pub(crate) async fn decode_bid_log_page(
     response: Response,
+    auction_id: &str,
+    lot_id: Option<&str>,
+    page: i64,
+    page_size: i64,
 ) -> Result<PublicBidLogListResponse, String> {
-    decode_success(response, valid_bid_log_page).await
+    decode_success(response, |value| valid_bid_log_page(value, auction_id, lot_id, page, page_size))
+        .await
 }
 
 /// 解码价格历史编号页；cursor 形状不能混入当前 WebUI 的编号页请求。
@@ -249,106 +255,6 @@ fn valid_auction_summary(
         .and_then(|(sold, unsold)| sold.checked_add(unsold))
         .zip(int(value.get("lot_count")))
         .is_some_and(|(closed, total)| closed <= total)
-}
-
-fn valid_bid_log_page(value: &Value) -> bool {
-    let Some(value) = object(value) else { return false };
-    json_keys_only(value, &["bids", "page", "page_size", "total"], &[])
-        && valid_numbered_page(value)
-        && value
-            .get("bids")
-            .and_then(Value::as_array)
-            .is_some_and(|bids| valid_ordered_bid_log(bids))
-}
-
-fn valid_ordered_bid_log(values: &[Value]) -> bool {
-    let mut previous = None;
-    for value in values {
-        let Some(current) = bid_log_order_key(value) else { return false };
-        if previous.is_some_and(|previous| previous <= current) {
-            return false;
-        }
-        previous = Some(current);
-    }
-    true
-}
-
-fn bid_log_order_key(value: &Value) -> Option<(Timestamp, &str, i64, i64, &str)> {
-    let value = object(value)?;
-    let bid_id = string(value.get("id"))?;
-    let lot_id = string(value.get("lot_id"))?;
-    let state_version = int(value.get("accepted_state_version"))?;
-    let fact_index = int(value.get("fact_index"))?;
-    if !json_keys_only(
-        value,
-        &[
-            "id",
-            "auction_id",
-            "lot_id",
-            "lot_number",
-            "amount",
-            "equipment_name",
-            "equipment_category",
-            "bidder_name",
-            "valid",
-            "accepted_state_version",
-            "fact_index",
-            "mechanism",
-            "created_at",
-        ],
-        &["source", "source_post_number", "source_post_url", "defeated_proxy"],
-    ) || !valid_uuid(bid_id)
-        || !valid_uuid(string(value.get("auction_id")).unwrap_or_default())
-        || !valid_uuid(lot_id)
-        || !positive(value.get("lot_number"))
-        || !positive(value.get("amount"))
-        || !nonempty(value.get("equipment_name"))
-        || !nonempty(value.get("equipment_category"))
-        || !nonempty(value.get("bidder_name"))
-        || bool_value(value.get("valid")).is_none()
-        || state_version <= 0
-        || fact_index <= 0
-        || !matches!(string(value.get("mechanism")), Some("ordinary" | "proxy"))
-        || !valid_bid_log_source(value)
-        || !valid_bid_log_defeated_proxy(value)
-    {
-        return None;
-    }
-    // Public 时间省略小数尾零，排序须使用保留纳秒精度的时刻。
-    let created_at = Timestamp::parse_from_rfc3339(string(value.get("created_at"))?).ok()?;
-    Some((created_at, lot_id, state_version, fact_index, bid_id))
-}
-
-/// 落败代理只随代理竞争的那一条胜者代理事实下发，且不会是胜者本人。
-fn valid_bid_log_defeated_proxy(value: &Map<String, Value>) -> bool {
-    let Some(defeated) = value.get("defeated_proxy") else { return true };
-    let Some(defeated) = object(defeated) else { return false };
-    json_keys_only(defeated, &["bidder_name", "maximum_amount"], &[])
-        && nonempty(defeated.get("bidder_name"))
-        && positive(defeated.get("maximum_amount"))
-        && string(value.get("mechanism")) == Some("proxy")
-        && int(value.get("fact_index")) == Some(1)
-        && string(defeated.get("bidder_name")) != string(value.get("bidder_name"))
-}
-
-fn valid_bid_log_source(value: &Map<String, Value>) -> bool {
-    match (
-        string(value.get("mechanism")),
-        string(value.get("source")),
-        int(value.get("source_post_number")),
-        string(value.get("source_post_url")),
-    ) {
-        (Some("proxy"), Some("proxy"), None, None) => true,
-        (Some("ordinary"), Some("forum"), Some(post_number), Some(url)) => {
-            post_number >= 3 && forum_post_url(url)
-        }
-        // 兼容尚未增加链接字段的同版本旧响应；新服务会交付可点击的真实帖子 URL。
-        (Some("ordinary"), Some("forum"), Some(post_number), None) => post_number >= 3,
-        (Some("ordinary"), Some("forum"), None, None) | (Some("ordinary"), None, None, None) => {
-            true
-        }
-        _ => false,
-    }
 }
 
 fn valid_price_history_page(value: &Value) -> bool {
@@ -599,10 +505,10 @@ fn valid_numbered_page(value: &Map<String, Value>) -> bool {
 mod tests {
     use serde_json::{Value, json};
 
-    use super::{
-        bid_log_order_key, decode_settled_auction_summary, valid_current_auction_response,
-        valid_ordered_bid_log, valid_worlds,
-    };
+    use super::super::bid_log::{bid_log_order_key, valid_bid_log_page, valid_ordered_bid_log};
+    use super::{decode_settled_auction_summary, valid_current_auction_response, valid_worlds};
+
+    const BID_LOG_AUCTION_ID: &str = "6f1c2a5e-1b2c-4d3e-8f4a-000000000002";
 
     #[test]
     fn settled_auction_summary_decodes_the_backend_fixture_and_rejects_invalid_projections() {
@@ -730,8 +636,18 @@ mod tests {
             earlier_bid["created_at"] = json!(format!("2026-11-14T12:57:{earlier}"));
             earlier_bid["accepted_state_version"] = json!(12);
 
-            assert!(valid_ordered_bid_log(&[later_bid.clone(), earlier_bid.clone()]), "{later}");
-            assert!(!valid_ordered_bid_log(&[earlier_bid, later_bid]), "{earlier}");
+            assert!(
+                valid_ordered_bid_log(
+                    &[later_bid.clone(), earlier_bid.clone()],
+                    BID_LOG_AUCTION_ID,
+                    None
+                ),
+                "{later}"
+            );
+            assert!(
+                !valid_ordered_bid_log(&[earlier_bid, later_bid], BID_LOG_AUCTION_ID, None),
+                "{earlier}"
+            );
         }
     }
 
@@ -750,17 +666,27 @@ mod tests {
         ] {
             let mut higher_bid = long_time.clone();
             higher_bid[key] = higher;
-            assert!(valid_ordered_bid_log(&[higher_bid.clone(), short_time.clone()]), "{key}");
-            assert!(!valid_ordered_bid_log(&[short_time.clone(), higher_bid]), "{key}");
+            assert!(
+                valid_ordered_bid_log(
+                    &[higher_bid.clone(), short_time.clone()],
+                    BID_LOG_AUCTION_ID,
+                    None
+                ),
+                "{key}"
+            );
+            assert!(
+                !valid_ordered_bid_log(&[short_time.clone(), higher_bid], BID_LOG_AUCTION_ID, None),
+                "{key}"
+            );
         }
-        assert!(!valid_ordered_bid_log(&[short_time, long_time]));
+        assert!(!valid_ordered_bid_log(&[short_time, long_time], BID_LOG_AUCTION_ID, None));
     }
 
     #[test]
     fn bid_log_rejects_an_unparseable_timestamp_even_on_a_single_row() {
         let mut bid = proxy_bid(None);
         bid["created_at"] = json!("2026-11-31T12:57:00Z");
-        assert!(!valid_ordered_bid_log(&[bid]));
+        assert!(!valid_ordered_bid_log(&[bid], BID_LOG_AUCTION_ID, None));
     }
 
     /// 落败代理只有出价人与正的上限两个键，不带模式；只能挂在新建代理命令的第 1 条代理事实上，
@@ -768,8 +694,11 @@ mod tests {
     #[test]
     fn bid_log_entry_accepts_a_defeated_proxy_only_on_the_winning_proxy_fact() {
         let defeated = json!({ "bidder_name": "challenger", "maximum_amount": 15_000_000 });
-        assert!(bid_log_order_key(&proxy_bid(None)).is_some());
-        assert!(bid_log_order_key(&proxy_bid(Some(defeated.clone()))).is_some());
+        assert!(bid_log_order_key(&proxy_bid(None), BID_LOG_AUCTION_ID, None).is_some());
+        assert!(
+            bid_log_order_key(&proxy_bid(Some(defeated.clone())), BID_LOG_AUCTION_ID, None)
+                .is_some()
+        );
         for invalid in [
             Value::Null,
             json!({ "bidder_name": "challenger" }),
@@ -778,17 +707,45 @@ mod tests {
             json!({ "bidder_name": "challenger", "maximum_amount": 15_000_000, "mode": "slow" }),
             json!({ "bidder_name": "winner", "maximum_amount": 15_000_000 }),
         ] {
-            assert!(bid_log_order_key(&proxy_bid(Some(invalid.clone()))).is_none(), "{invalid}");
+            assert!(
+                bid_log_order_key(&proxy_bid(Some(invalid.clone())), BID_LOG_AUCTION_ID, None)
+                    .is_none(),
+                "{invalid}"
+            );
         }
         let mut second_fact = proxy_bid(Some(defeated.clone()));
         second_fact["fact_index"] = json!(2);
-        assert!(bid_log_order_key(&second_fact).is_none(), "只随第 1 条事实返回");
+        assert!(
+            bid_log_order_key(&second_fact, BID_LOG_AUCTION_ID, None).is_none(),
+            "只随第 1 条事实返回"
+        );
         let mut ordinary = proxy_bid(Some(defeated));
         ordinary["mechanism"] = json!("ordinary");
         if let Some(fields) = ordinary.as_object_mut() {
             fields.remove("source");
         }
-        assert!(bid_log_order_key(&ordinary).is_none(), "普通出价不带落败代理");
+        assert!(
+            bid_log_order_key(&ordinary, BID_LOG_AUCTION_ID, None).is_none(),
+            "普通出价不带落败代理"
+        );
+    }
+
+    #[test]
+    fn bid_log_page_binds_requested_auction_lot_and_pagination() {
+        let lot_id = "6f1c2a5e-1b2c-4d3e-8f4a-000000000003";
+        let other_uuid = "6f1c2a5e-1b2c-4d3e-8f4a-000000000099";
+        let valid_page = json!({
+            "bids": [proxy_bid(None)],
+            "page": 2,
+            "page_size": 20,
+            "total": 21,
+        });
+        assert!(valid_bid_log_page(&valid_page, BID_LOG_AUCTION_ID, None, 2, 20));
+        assert!(valid_bid_log_page(&valid_page, BID_LOG_AUCTION_ID, Some(lot_id), 2, 20));
+        assert!(!valid_bid_log_page(&valid_page, other_uuid, None, 2, 20));
+        assert!(!valid_bid_log_page(&valid_page, BID_LOG_AUCTION_ID, Some(other_uuid), 2, 20));
+        assert!(!valid_bid_log_page(&valid_page, BID_LOG_AUCTION_ID, None, 1, 20));
+        assert!(!valid_bid_log_page(&valid_page, BID_LOG_AUCTION_ID, None, 2, 50));
     }
 
     #[test]
@@ -857,11 +814,16 @@ mod tests {
         let included = include_str!(
             "../../../../auction-contracts/tests/fixtures/public/bid-log-defeated-proxy.json"
         );
-        let page: PublicBidLogListResponse =
-            decode_success_text(Some(default), super::valid_bid_log_page).expect("缺省竞价日志");
+        let fixture_auction_id = "0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f1a2b";
+        let page: PublicBidLogListResponse = decode_success_text(Some(default), |value| {
+            valid_bid_log_page(value, fixture_auction_id, None, 1, 20)
+        })
+        .expect("缺省竞价日志");
         assert!(page.bids.iter().all(|bid| bid.defeated_proxy.is_none()));
-        let page: PublicBidLogListResponse =
-            decode_success_text(Some(included), super::valid_bid_log_page).expect("Final 竞价日志");
+        let page: PublicBidLogListResponse = decode_success_text(Some(included), |value| {
+            valid_bid_log_page(value, fixture_auction_id, None, 1, 20)
+        })
+        .expect("Final 竞价日志");
         assert_eq!(page.bids[0].accepted_state_version, 14);
         assert_eq!(page.bids[1].accepted_state_version, 13);
         assert_ne!(page.bids[0].created_at, page.bids[1].created_at);
@@ -1101,10 +1063,9 @@ mod tests {
             serde_json::from_str(log).expect("竞价游标 DTO");
         assert_eq!(log_wire.data.cursor.as_deref(), Some("start"));
         assert!(
-            decode_success_text::<PublicBidLogListResponse, _>(
-                Some(log),
-                super::valid_bid_log_page
-            )
+            decode_success_text::<PublicBidLogListResponse, _>(Some(log), |value| {
+                valid_bid_log_page(value, "0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f1a2b", None, 1, 20)
+            })
             .is_err()
         );
 

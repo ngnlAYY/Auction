@@ -10,6 +10,7 @@ use auction_application::consignment::{
     ChallengeAad, RightChallengeCrypto, RightCryptoError, SealedChallengeSecret,
 };
 use auction_application::core::lower_hex;
+use auction_application::mail::zeroize_bytes;
 use auction_domain::DataKeyDomain;
 use auction_domain::consignment::rights::{CHALLENGE_CODE_ENTROPY_BYTES, ChallengeCode};
 use ring::aead;
@@ -69,7 +70,7 @@ impl RightChallengeCrypto for ConsignmentRightChallengeCrypto {
         let tag = match tag {
             Ok(tag) => tag,
             Err(error) => {
-                ciphertext.fill(0);
+                zeroize_bytes(&mut ciphertext);
                 return Err(error);
             }
         };
@@ -104,12 +105,12 @@ impl RightChallengeCrypto for ConsignmentRightChallengeCrypto {
             .and_then(|plaintext| {
                 <[u8; CHALLENGE_CODE_ENTROPY_BYTES]>::try_from(&*plaintext).map_err(unavailable)
             });
-        buffer.fill(0);
+        zeroize_bytes(&mut buffer);
         let mut entropy = opened?;
         let actual = fingerprint(data_key, &entropy);
         let matches = bool::from(actual.as_bytes().ct_eq(sealed.fingerprint().as_bytes()));
         let code = ChallengeCode::from_entropy(entropy);
-        entropy.fill(0);
+        zeroize_bytes(&mut entropy);
         if !matches {
             return Err(RightCryptoError);
         }
@@ -119,13 +120,37 @@ impl RightChallengeCrypto for ConsignmentRightChallengeCrypto {
     /// MAC 用当前数据钥；轮换只会让轮换前签发、仍在 10 分钟有效期内的挑战验证失败。
     fn mac(&self, aad: ChallengeAad, code: &ChallengeCode) -> Result<[u8; 32], RightCryptoError> {
         self.require_credential_domain()?;
-        let key = hmac::Key::new(hmac::HMAC_SHA256, self.keys.current().material());
-        let mut context = hmac::Context::with_key(&key);
-        context.update(MAC_DOMAIN);
-        context.update(&aad_bytes(&aad));
-        context.update(code.as_bytes());
-        context.sign().as_ref().try_into().map_err(unavailable)
+        let aad = aad_bytes(&aad);
+        mac_with_key(self.keys.current().material(), &aad, code)
     }
+
+    /// 用保留的旧凭据数据钥计算同域 MAC，使服务层重放请求能区分“轮换后同码重放”与“换码冲突”。
+    fn previous_macs(
+        &self,
+        aad: ChallengeAad,
+        code: &ChallengeCode,
+    ) -> Result<Vec<[u8; 32]>, RightCryptoError> {
+        self.require_credential_domain()?;
+        let aad = aad_bytes(&aad);
+        self.keys
+            .previous()
+            .iter()
+            .map(|data_key| mac_with_key(data_key.material(), &aad, code))
+            .collect()
+    }
+}
+
+fn mac_with_key(
+    secret: &[u8],
+    aad: &[u8],
+    code: &ChallengeCode,
+) -> Result<[u8; 32], RightCryptoError> {
+    let key = hmac::Key::new(hmac::HMAC_SHA256, secret);
+    let mut context = hmac::Context::with_key(&key);
+    context.update(MAC_DOMAIN);
+    context.update(aad);
+    context.update(code.as_bytes());
+    context.sign().as_ref().try_into().map_err(unavailable)
 }
 
 impl fmt::Debug for ConsignmentRightChallengeCrypto {
@@ -327,7 +352,9 @@ mod tests {
     fn rotated_keyring_still_opens_old_envelopes() {
         let code = ChallengeCode::from_entropy([0x42; 16]);
         let old = data_key("fixture-right-key", 7);
-        let sealed = crypto().seal(&code, aad()).expect("封装挑战码");
+        let old_crypto = crypto();
+        let sealed = old_crypto.seal(&code, aad()).expect("封装挑战码");
+        let old_mac = old_crypto.mac(aad(), &code).expect("旧 MAC");
         let rotated = ConsignmentRightChallengeCrypto::new(Arc::new(
             Keyring::new(DataKeyDomain::Credential, data_key("fixture-new-key", 9), vec![old])
                 .expect("轮换密钥环"),
@@ -336,6 +363,8 @@ mod tests {
             rotated.open(&sealed, aad()).expect("旧信封仍可解封").as_bytes(),
             code.as_bytes()
         );
+        assert_ne!(rotated.mac(aad(), &code).expect("新 MAC"), old_mac);
+        assert_eq!(rotated.previous_macs(aad(), &code).expect("旧 MAC 列表"), vec![old_mac]);
     }
 
     #[test]

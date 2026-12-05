@@ -34,7 +34,6 @@ impl DispatchService {
             attempt: &input.attempt,
             category: input.category,
             remote_observation_id: &input.remote_observation_id,
-            observed_at: input.observed_at,
             validator_version: &input.validator_version,
             evidence_digest: &input.evidence_digest,
         });

@@ -101,12 +101,18 @@ impl Error {
         }
     }
 
-    /// SQL 错误对外统一为依赖不可用，丢弃前记录安全投影。
+    /// SQL 错误与暂不可用资金错误对外统一为依赖不可用，确定性资金拒绝映为依赖不匹配；丢弃前记录安全投影。
     fn application(self) -> ApplicationError {
         match self {
             Self::Application(error) => error,
             Self::Json(error) => ApplicationError::Serialization(error),
-            Self::Rejected => ApplicationError::FulfillmentDependencyMismatch,
+            Self::Rejected
+            | Self::Funding(
+                FundingError::Invalid
+                | FundingError::Conflict
+                | FundingError::Unproven
+                | FundingError::Unsupported,
+            ) => ApplicationError::FulfillmentDependencyMismatch,
             Self::Sql(error) => {
                 crate::database::log_discarded_sql_error(
                     &error,
@@ -115,7 +121,11 @@ impl Error {
                 );
                 ApplicationError::FulfillmentDependencyUnavailable
             }
-            Self::Funding(_) => ApplicationError::FulfillmentDependencyUnavailable,
+            Self::Funding(
+                FundingError::Unavailable
+                | FundingError::SerializationConflict
+                | FundingError::Storage,
+            ) => ApplicationError::FulfillmentDependencyUnavailable,
         }
     }
 }
@@ -194,5 +204,44 @@ impl DeliverySentConfirmationPort for DatabaseStore {
             .await
             .map_err(Error::application)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_application::core::ApplicationError;
+    use auction_application::settlement::FundingError;
+
+    use super::Error;
+
+    #[test]
+    fn deterministic_funding_errors_map_to_dependency_mismatch() {
+        for err in [
+            FundingError::Invalid,
+            FundingError::Conflict,
+            FundingError::Unproven,
+            FundingError::Unsupported,
+        ] {
+            let label = format!("{err:?}");
+            assert!(
+                matches!(
+                    Error::from(err).application(),
+                    ApplicationError::FulfillmentDependencyMismatch
+                ),
+                "{label} 必须映为 FulfillmentDependencyMismatch"
+            );
+        }
+        for err in
+            [FundingError::Unavailable, FundingError::SerializationConflict, FundingError::Storage]
+        {
+            let label = format!("{err:?}");
+            assert!(
+                matches!(
+                    Error::from(err).application(),
+                    ApplicationError::FulfillmentDependencyUnavailable
+                ),
+                "{label} 必须映为 FulfillmentDependencyUnavailable"
+            );
+        }
     }
 }

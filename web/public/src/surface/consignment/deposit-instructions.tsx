@@ -2,6 +2,7 @@
 
 import type { DepositInstructions } from "@auction/contracts/dto/public/consignment/deposit";
 import type { OwnedListingV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
+import { useConditionalSecondTick } from "@auction/web-shared/platform/clock";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { Link, type RoutePageProps } from "@auction/web-shared/router";
@@ -9,7 +10,8 @@ import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { Match, Show, Switch } from "solid-js";
+import { createEffect, Match, Show, Switch } from "solid-js";
+import { estimatedNow } from "../../api/clock";
 import { fetchDepositInstructions } from "../../api/consignment-deposit";
 import { fetchOwnedConsignmentListingV2 } from "../../api/consignment-owned-v2";
 import { type ConsignmentPrivateError, validConsignmentUuid } from "../../api/consignment-private";
@@ -107,14 +109,20 @@ function Instructions(props: {
     () => props.canUse() && (loaded() !== null || relevantPending()),
     () => {
       if (!props.canUse()) return;
-      read.clear();
       read.restart();
       if (relevantPending() && !pending.missing()) pending.check();
     },
   );
   const submitReservation = () => {
     const current = loaded();
-    if (current === null || pending.blocked() || !props.canUse()) return;
+    if (
+      current === null ||
+      !current.listing.allowed_actions.includes("issue_reservation") ||
+      pending.blocked() ||
+      !props.canUse()
+    ) {
+      return;
+    }
     feedback.set(null);
     copy.set(null);
     pending.submit({
@@ -138,6 +146,7 @@ function Instructions(props: {
             <section class="public-consignment-account__detail">
               <InstructionBody
                 instructions={current().instructions}
+                canIssue={current().listing.allowed_actions.includes("issue_reservation")}
                 disabled={!props.canUse() || pending.blocked()}
                 copy={copy}
                 onIssue={submitReservation}
@@ -156,6 +165,7 @@ function Instructions(props: {
 
 function InstructionBody(props: {
   readonly instructions: DepositInstructions;
+  readonly canIssue: boolean;
   readonly disabled: boolean;
   readonly copy: Cell<CopyStatus>;
   readonly onIssue: () => void;
@@ -182,14 +192,17 @@ function InstructionBody(props: {
       <Match when={props.instructions.state === "none"}>
         <h2>{t("consignment-deposit-none")}</h2>
         <p>{t("consignment-deposit-not-sent")}</p>
-        <button type="button" disabled={props.disabled} onClick={props.onIssue}>
-          {t("consignment-deposit-issue")}
-        </button>
+        <Show when={props.canIssue}>
+          <button type="button" disabled={props.disabled} onClick={props.onIssue}>
+            {t("consignment-deposit-issue")}
+          </button>
+        </Show>
       </Match>
       <Match when={active()}>
         {(current) => (
           <ActiveInstructions
             instructions={current()}
+            canIssue={props.canIssue}
             disabled={props.disabled}
             copy={props.copy}
             onCopyCode={() => void writeClipboard("code", "copied")}
@@ -206,6 +219,7 @@ function InstructionBody(props: {
 
 function ActiveInstructions(props: {
   readonly instructions: Extract<DepositInstructions, { state: "active" }>;
+  readonly canIssue: boolean;
   readonly disabled: boolean;
   readonly copy: Cell<CopyStatus>;
   readonly onCopyCode: () => void;
@@ -214,7 +228,21 @@ function ActiveInstructions(props: {
   readonly onIssue: () => void;
   readonly onRefresh: () => void;
 }): JSX.Element {
-  const expired = () => Date.parse(props.instructions.expires_at) <= Date.now();
+  const expiresAt = () => Date.parse(props.instructions.expires_at);
+  const expired = createCell(!Number.isFinite(expiresAt()) || expiresAt() <= estimatedNow());
+  const tick = useConditionalSecondTick(() => !expired());
+  createEffect(
+    () => {
+      tick();
+      const deadline = expiresAt();
+      return !Number.isFinite(deadline) || deadline <= estimatedNow();
+    },
+    (isExpired) => {
+      if (expired.peek() !== isExpired) {
+        expired.set(isExpired);
+      }
+    },
+  );
   return (
     <>
       <h2>{t("consignment-deposit-active-title")}</h2>
@@ -268,9 +296,11 @@ function ActiveInstructions(props: {
           <button type="button" disabled={props.disabled} onClick={props.onCopySubject}>
             {t("consignment-deposit-copy-subject")}
           </button>
-          <button type="button" disabled={props.disabled} onClick={props.onIssue}>
-            {t("consignment-deposit-reissue")}
-          </button>
+          <Show when={props.canIssue}>
+            <button type="button" disabled={props.disabled} onClick={props.onIssue}>
+              {t("consignment-deposit-reissue")}
+            </button>
+          </Show>
           <button type="button" onClick={props.onRefresh}>
             {t("consignment-deposit-refresh")}
           </button>

@@ -12,10 +12,9 @@ use crate::ports::auction::{
     AuctionLifecycleEffect, AuctionLifecyclePlan, AuctionLifecyclePolicy, AuctionLifecycleResult,
     AuctionLifecycleSnapshot, AuctionLifecycleTransaction, AuctionPolicyTemplate,
 };
-use crate::ports::core::ApplicationFuture;
 use crate::ports::core::{
-    CommandLedgerError, CompetitionTransaction, CompetitionTransactionError, StoredCommand,
-    TransactionPolicy, TransactionRunner,
+    ApplicationFuture, CommandInsert, CommandLedgerError, CompetitionTransaction,
+    CompetitionTransactionError, StoredCommand, TransactionPolicy, TransactionRunner,
 };
 
 mod plan;
@@ -75,55 +74,8 @@ where
                 let successor_policy = self.successor_policy.clone();
                 let schedule_calendar = self.schedule_calendar.clone();
                 Box::pin(async move {
-                    let command_kind = command.action.command_kind();
                     if let Some(stored) = transaction.find_command(command.command_id).await? {
-                        if !stored.matches_request(
-                            command_kind,
-                            command.auction_id.as_uuid(),
-                            command.request_hash,
-                        ) {
-                            return Err(CommandLedgerError::Conflict.into());
-                        }
-                        if stored.result_code != "accepted" {
-                            return Err(CompetitionTransactionError::Failed(
-                                "生命周期命令账本结果分类不支持重放".to_owned(),
-                            )
-                            .into());
-                        }
-                        let mut replayed: AuctionLifecycleResult =
-                            serde_json::from_slice(&stored.result_payload)?;
-                        if replayed.command_id != command.command_id
-                            || replayed.auction_id != command.auction_id
-                        {
-                            return Err(CompetitionTransactionError::Failed(
-                                "生命周期命令账本结果聚合不一致".to_owned(),
-                            )
-                            .into());
-                        }
-                        if let Some(snapshot) = replayed.auction.as_ref()
-                            && (snapshot.id != replayed.auction_id
-                                || snapshot.status != replayed.status
-                                || snapshot.state_version != replayed.state_version
-                                || snapshot.updated_at != replayed.updated_at)
-                        {
-                            return Err(CompetitionTransactionError::Failed(
-                                "生命周期命令账本完整快照不一致".to_owned(),
-                            )
-                            .into());
-                        }
-                        if replayed.auction.is_none()
-                            && let Some(context) = transaction
-                                .load_lifecycle_context_for_update(command.auction_id)
-                                .await?
-                            && context.auction.status == replayed.status
-                            && context.auction.state_version == replayed.state_version
-                            && context.auction.updated_at == replayed.updated_at
-                        {
-                            // 只在数据库仍停留于旧最小结果对应版本时补出精确快照；状态已继续推进时
-                            // 宁可保留 `None` 让 HTTP 失败关闭，也不把当前状态伪装成历史幂等结果。
-                            replayed.auction = Some(snapshot_from_context(&context));
-                        }
-                        return Ok(replayed);
+                        return replay_stored_lifecycle(transaction, &command, stored).await;
                     }
 
                     let context = transaction
@@ -154,7 +106,13 @@ where
                         result_code: "accepted".to_owned(),
                         result_payload: serde_json::to_vec(&result)?,
                     };
-                    transaction.insert_command(stored).await?;
+                    match transaction.insert_command(stored).await? {
+                        CommandInsert::Inserted => {}
+                        // 并发同 ID 已提交：本事务尚未写入任何生命周期事实，按账本结果重放并跳过后续写操作。
+                        CommandInsert::Duplicate(stored) => {
+                            return replay_stored_lifecycle(transaction, &command, stored).await;
+                        }
+                    }
                     let write_summary = transaction.apply_lifecycle_plan(&command, &plan).await?;
                     transaction
                         .append_lifecycle_record(&command, &context, &plan, &result, write_summary)
@@ -164,6 +122,56 @@ where
             })
             .await
     }
+}
+
+async fn replay_stored_lifecycle<T>(
+    transaction: &mut T,
+    command: &AuctionLifecycleCommand,
+    stored: StoredCommand,
+) -> Result<AuctionLifecycleResult, ApplicationError>
+where
+    T: CompetitionTransaction + AuctionLifecycleTransaction,
+{
+    let command_kind = command.action.command_kind();
+    if !stored.matches_request(command_kind, command.auction_id.as_uuid(), command.request_hash) {
+        return Err(CommandLedgerError::Conflict.into());
+    }
+    if stored.result_code != "accepted" {
+        return Err(CompetitionTransactionError::Failed(
+            "生命周期命令账本结果分类不支持重放".to_owned(),
+        )
+        .into());
+    }
+    let mut replayed: AuctionLifecycleResult = serde_json::from_slice(&stored.result_payload)?;
+    if replayed.command_id != command.command_id || replayed.auction_id != command.auction_id {
+        return Err(CompetitionTransactionError::Failed(
+            "生命周期命令账本结果聚合不一致".to_owned(),
+        )
+        .into());
+    }
+    if let Some(snapshot) = replayed.auction.as_ref()
+        && (snapshot.id != replayed.auction_id
+            || snapshot.status != replayed.status
+            || snapshot.state_version != replayed.state_version
+            || snapshot.updated_at != replayed.updated_at)
+    {
+        return Err(CompetitionTransactionError::Failed(
+            "生命周期命令账本完整快照不一致".to_owned(),
+        )
+        .into());
+    }
+    if replayed.auction.is_none()
+        && let Some(context) =
+            transaction.load_lifecycle_context_for_update(command.auction_id).await?
+        && context.auction.status == replayed.status
+        && context.auction.state_version == replayed.state_version
+        && context.auction.updated_at == replayed.updated_at
+    {
+        // 只在数据库仍停留于旧最小结果对应版本时补出精确快照；状态已继续推进时
+        // 宁可保留 `None` 让 HTTP 失败关闭，也不把当前状态伪装成历史幂等结果。
+        replayed.auction = Some(snapshot_from_context(&context));
+    }
+    Ok(replayed)
 }
 
 fn lifecycle_result(
@@ -261,5 +269,272 @@ where
         command: AuctionLifecycleCommand,
     ) -> ApplicationFuture<'_, AuctionLifecycleResult> {
         Box::pin(async move { AuctionLifecycleService::execute(self, command).await })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::future::Future;
+    use std::pin::pin;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use std::task::{Context, Poll, Waker};
+
+    use auction_domain::{
+        Auction, AuctionId, AuctionStatus, CommandId, LotId, ProxyAuthorizationId, UserId,
+    };
+    use auction_time::{Duration, Timestamp};
+    use uuid::Uuid;
+
+    use super::AuctionLifecycleService;
+    use crate::ports::auction::{
+        AuctionLifecycleAction, AuctionLifecycleActor, AuctionLifecycleActorType,
+        AuctionLifecycleCommand, AuctionLifecycleContext, AuctionLifecyclePlan,
+        AuctionLifecyclePolicy, AuctionLifecycleResult, AuctionLifecycleTransaction,
+        AuctionLifecycleWriteSummary, AuctionPolicyTemplate,
+    };
+    use crate::ports::core::{
+        CommandInsert, CompetitionSnapshot, CompetitionTransaction, CompetitionTransactionError,
+        ProxyUsageContext, RequestHash, SlowProxyExecutionContext, StoredCommand,
+        TransactionFailure, TransactionFuture, TransactionPolicy, TransactionRunner,
+    };
+
+    #[derive(Default)]
+    struct DuplicateInsertRunner {
+        apply_calls: AtomicUsize,
+        append_calls: AtomicUsize,
+    }
+
+    struct DuplicateInsertTx<'a> {
+        runner: &'a DuplicateInsertRunner,
+        now: Timestamp,
+    }
+
+    impl TransactionRunner for DuplicateInsertRunner {
+        type Transaction = DuplicateInsertTx<'static>;
+
+        async fn run<T, E, F>(&self, _policy: TransactionPolicy, _operation: F) -> Result<T, E>
+        where
+            T: Send,
+            E: TransactionFailure,
+            F: for<'a> Fn(&'a mut Self::Transaction) -> TransactionFuture<'a, T, E> + Send,
+        {
+            unreachable!("生命周期仅走 run_in_auction_queue")
+        }
+
+        async fn run_in_auction_queue<T, E, F>(
+            &self,
+            _auction_id: AuctionId,
+            _policy: TransactionPolicy,
+            operation: F,
+        ) -> Result<T, E>
+        where
+            T: Send,
+            E: TransactionFailure,
+            F: for<'a> Fn(&'a mut Self::Transaction) -> TransactionFuture<'a, T, E> + Send,
+        {
+            // SAFETY: 仅内存单线程测试同步 poll；tx 在 operation 返回前结束使用。
+            let runner: &'static DuplicateInsertRunner = unsafe { &*(self as *const Self) };
+            let mut tx = DuplicateInsertTx {
+                runner,
+                now: Timestamp::from_ymd_hms(2026, 11, 2, 12, 0, 0).expect("固定时间"),
+            };
+            operation(&mut tx).await
+        }
+    }
+
+    impl CompetitionTransaction for DuplicateInsertTx<'_> {
+        async fn find_command(
+            &mut self,
+            _command_id: CommandId,
+        ) -> Result<Option<StoredCommand>, CompetitionTransactionError> {
+            Ok(None)
+        }
+
+        async fn insert_command(
+            &mut self,
+            mut command: StoredCommand,
+        ) -> Result<CommandInsert, CompetitionTransactionError> {
+            let mut result: AuctionLifecycleResult =
+                serde_json::from_slice(&command.result_payload).expect("可解码结果");
+            result.state_version = 99;
+            if let Some(snapshot) = result.auction.as_mut() {
+                snapshot.state_version = 99;
+            }
+            command.result_payload = serde_json::to_vec(&result).expect("可编码结果");
+            Ok(CommandInsert::Duplicate(command))
+        }
+
+        async fn current_time(&mut self) -> Result<Timestamp, CompetitionTransactionError> {
+            Ok(self.now)
+        }
+
+        async fn load_for_update(
+            &mut self,
+            _lot_id: LotId,
+        ) -> Result<CompetitionSnapshot, CompetitionTransactionError> {
+            unreachable!()
+        }
+
+        async fn participant_is_eligible_for_update(
+            &mut self,
+            _user_id: UserId,
+        ) -> Result<bool, CompetitionTransactionError> {
+            unreachable!()
+        }
+
+        async fn proxy_usage_context(
+            &mut self,
+            _lot_id: LotId,
+            _user_id: UserId,
+        ) -> Result<ProxyUsageContext, CompetitionTransactionError> {
+            unreachable!()
+        }
+
+        async fn proxy_transition_history(
+            &mut self,
+            _authorization_id: ProxyAuthorizationId,
+        ) -> Result<
+            Vec<crate::ports::core::CompetitionProxyTransitionRecord>,
+            CompetitionTransactionError,
+        > {
+            unreachable!()
+        }
+
+        async fn proxy_quota_limit(
+            &mut self,
+            _lot_id: LotId,
+        ) -> Result<u32, CompetitionTransactionError> {
+            unreachable!()
+        }
+
+        async fn apply_plan(
+            &mut self,
+            _plan: &auction_domain::CompetitionPlan,
+            _audit: Option<crate::ports::core::CompetitionCommandAuditContext>,
+            _occurred_at: Timestamp,
+        ) -> Result<(), CompetitionTransactionError> {
+            unreachable!()
+        }
+
+        async fn apply_slow_proxy_plan(
+            &mut self,
+            _plan: &auction_domain::CompetitionPlan,
+            _context: SlowProxyExecutionContext,
+        ) -> Result<(), CompetitionTransactionError> {
+            unreachable!()
+        }
+    }
+
+    impl AuctionLifecycleTransaction for DuplicateInsertTx<'_> {
+        async fn load_lifecycle_context_for_update(
+            &mut self,
+            auction_id: AuctionId,
+        ) -> Result<Option<AuctionLifecycleContext>, CompetitionTransactionError> {
+            let earlier = self.now.checked_sub_signed(Duration::hours(1)).expect("时间");
+            let later = self.now.checked_add_signed(Duration::hours(1)).expect("时间");
+            Ok(Some(AuctionLifecycleContext {
+                auction: Auction {
+                    id: auction_id,
+                    title: "Fixture Auction".to_owned(),
+                    status: AuctionStatus::Draft,
+                    cancelled_at: None,
+                    cancelled_reason: None,
+                    cancelled_by: None,
+                    state_version: 1,
+                    created_at: earlier,
+                    updated_at: earlier,
+                    scheduled_end_at: None,
+                    effective_end_at: None,
+                },
+                world_id: "main".to_owned(),
+                world_enabled: true,
+                sequence: 1,
+                preview_scheduled_at: earlier,
+                scheduled_open_at: later,
+                preview_opened_at: None,
+                preview_manual_open: false,
+                preview_revision: 1,
+                opened_at: None,
+                final_phase_at: None,
+                settled_at: None,
+                policy_scheduled_end_at: later,
+                policy_final_phase_lead: Duration::minutes(10),
+                scheduled_round_local_week: None,
+                schedule_source: None,
+            }))
+        }
+
+        async fn list_final_lot_ids_for_update(
+            &mut self,
+            _auction_id: AuctionId,
+        ) -> Result<Vec<LotId>, CompetitionTransactionError> {
+            Ok(Vec::new())
+        }
+
+        async fn load_final_lot_for_update(
+            &mut self,
+            _lot_id: LotId,
+        ) -> Result<CompetitionSnapshot, CompetitionTransactionError> {
+            unreachable!()
+        }
+
+        async fn apply_lifecycle_plan(
+            &mut self,
+            _command: &AuctionLifecycleCommand,
+            _plan: &AuctionLifecyclePlan,
+        ) -> Result<AuctionLifecycleWriteSummary, CompetitionTransactionError> {
+            self.runner.apply_calls.fetch_add(1, Ordering::SeqCst);
+            Ok(AuctionLifecycleWriteSummary::default())
+        }
+
+        async fn append_lifecycle_record(
+            &mut self,
+            _command: &AuctionLifecycleCommand,
+            _context: &AuctionLifecycleContext,
+            _plan: &AuctionLifecyclePlan,
+            _result: &AuctionLifecycleResult,
+            _write_summary: AuctionLifecycleWriteSummary,
+        ) -> Result<(), CompetitionTransactionError> {
+            self.runner.append_calls.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn duplicate_insert_replays_stored_result_without_applying_plan() {
+        let runner = Arc::new(DuplicateInsertRunner::default());
+        let service = AuctionLifecycleService::new(
+            Arc::clone(&runner),
+            AuctionLifecyclePolicy::default(),
+            AuctionPolicyTemplate::default(),
+        );
+        let command_id = CommandId::from_uuid(Uuid::from_u128(10));
+        let auction_id = AuctionId::from_uuid(Uuid::from_u128(20));
+        let command = AuctionLifecycleCommand {
+            command_id,
+            auction_id,
+            action: AuctionLifecycleAction::Preview,
+            expected_state_version: Some(1),
+            reason: None,
+            actor: AuctionLifecycleActor {
+                actor_type: AuctionLifecycleActorType::Admin,
+                actor_id: "operator".to_owned(),
+            },
+            request_id: None,
+            request_hash: RequestHash::new([5; 32]),
+        };
+
+        let mut future = pin!(service.execute(command));
+        let mut context = Context::from_waker(Waker::noop());
+        let result = match future.as_mut().poll(&mut context) {
+            Poll::Ready(result) => result.expect("重复命令应重放已存结果"),
+            Poll::Pending => panic!("测试 runner 必须立即就绪"),
+        };
+        assert_eq!(result.state_version, 99);
+        assert_eq!(runner.apply_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(runner.append_calls.load(Ordering::SeqCst), 0);
     }
 }

@@ -218,8 +218,11 @@ pub(crate) async fn allocate_deferred_sequences_after_commit(
     {
         Ok(Ok(_assigned)) => {}
         Ok(Err(error)) => {
+            let sqlx_kind = crate::database::sql_error_kind(&error);
+            let sqlstate = crate::database::sql_error_sqlstate(&error);
             tracing::warn!(
-                error = %error,
+                sqlx_kind,
+                sqlstate = %sqlstate,
                 "deferred realtime sequence allocation failed; relay will retry"
             );
         }

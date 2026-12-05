@@ -360,7 +360,7 @@ mod tests {
                         equipment_category: "weapon".to_owned(),
                         equipment_level: None,
                         start_price: command.start_price,
-                        seller_player_id: command.player_id,
+                        seller_player_id: command.player_id.clone(),
                     })
                 })
             }

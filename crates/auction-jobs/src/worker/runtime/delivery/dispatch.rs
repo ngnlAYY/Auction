@@ -17,6 +17,7 @@ use auction_observability::WorkerResult;
 
 use super::handoff::{
     DeliveryHandoff, confirm_delivery_handoff, prepare_delivery, release_unstarted_delivery,
+    release_unstarted_delivery_with_activity,
 };
 use super::lease::DeliveryLease;
 use super::notification;
@@ -164,7 +165,11 @@ where
     .await;
     if !matches!(handoff, DeliveryHandoff::Sending) {
         drop(prepared);
-        if activity.is_cancelled() || (activity.enabled() && control.is_draining()) {
+        let unstarted_safe =
+            matches!(handoff, DeliveryHandoff::Deferred | DeliveryHandoff::Faulted(_));
+        if !unstarted_safe
+            && (activity.is_cancelled() || (activity.enabled() && control.is_draining()))
+        {
             return DeliveryTaskResult::completed(WorkerResult::Canceled);
         }
         let (worker_result, unpersisted_cause) = match handoff {
@@ -199,13 +204,19 @@ where
                 (WorkerResult::Error, Some(SafeErrorKind::DEPENDENCY_UNAVAILABLE))
             }
         };
-        return release_unstarted_delivery(
+        if unstarted_safe && activity.enabled() && control.is_draining() {
+            // 确定未起写且已安全回滚：排空期间不改 claim 状态，但正常收口活动，避免误报未确认结果。
+            activity.complete();
+            return DeliveryTaskResult::completed(WorkerResult::Canceled);
+        }
+        return release_unstarted_delivery_with_activity(
             delivery_store.as_ref(),
             clock.as_ref(),
             config,
             &claim,
             worker_result,
             unpersisted_cause,
+            unstarted_safe.then_some(activity),
         )
         .await;
     }

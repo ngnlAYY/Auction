@@ -255,6 +255,8 @@ fn a_drill_older_than_the_web_root_receipt_installed_at_is_rejected() {
     let web_root =
         std::env::temp_dir().join(format!("web-switch-drill-root-{}", std::process::id()));
     std::fs::create_dir_all(&web_root).expect("建挂载根");
+    std::fs::set_permissions(&web_root, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+        .expect("设挂载根权限");
     let _root_guard = TempDir(web_root.clone());
     let run = |installed_at: &str| {
         let deployed = json!({
@@ -295,4 +297,28 @@ fn policy_constants_match_the_real_security_headers() {
         apply_browser_security_headers(&mut headers, false, policy);
         assert_eq!(headers[header::CONTENT_SECURITY_POLICY], expected);
     }
+}
+
+#[test]
+fn requirements_from_web_root_rejects_relative_parent_dir_and_symlink_roots() {
+    let root = std::env::temp_dir().join(format!("web-switch-drill-trust-{}", std::process::id()));
+    std::fs::create_dir_all(&root).expect("建测试根");
+    std::fs::set_permissions(&root, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+        .expect("设测试根权限");
+    let _guard = TempDir(root.clone());
+    let real = root.join("real");
+    std::fs::create_dir(&real).expect("建真实挂载根");
+    std::fs::set_permissions(&real, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+        .expect("设真实挂载根权限");
+    std::fs::write(real.join("RECEIPT.v1"), b"{}").expect("写占位回执");
+    let link = root.join("link");
+    std::os::unix::fs::symlink(&real, &link).expect("建符号链接");
+
+    let digest = "a".repeat(64);
+    let now = at("2026-11-24T12:00:00Z");
+    assert!(
+        requirements_from_web_root(std::path::Path::new("relative/web"), &digest, now).is_err()
+    );
+    assert!(requirements_from_web_root(&real.join("..").join("real"), &digest, now).is_err());
+    assert!(requirements_from_web_root(&link, &digest, now).is_err());
 }

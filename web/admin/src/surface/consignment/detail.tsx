@@ -131,12 +131,14 @@ function Detail(props: { readonly listingId: string }): JSX.Element {
                 record={current().record}
                 commands={commands}
                 currentRead={() => projection() !== null}
+                readGeneration={() => (projection() !== null ? refresh() : null)}
                 onFeedback={(result) => feedback.set(result)}
               />
               <ReleaseHoldAction
                 record={current().record}
                 commands={commands}
                 currentRead={() => projection() !== null}
+                readGeneration={() => (projection() !== null ? refresh() : null)}
                 onFeedback={(result) => feedback.set(result)}
               />
               <Show when={current().record.position}>
@@ -149,6 +151,7 @@ function Detail(props: { readonly listingId: string }): JSX.Element {
                     currentRead={() => projection() !== null}
                     onFeedback={(result) => feedback.set(result)}
                     onConfirmed={(positionId) => {
+                      lossProof.set(null);
                       if (mounted) router.push(lossCasePath(positionId));
                     }}
                   />

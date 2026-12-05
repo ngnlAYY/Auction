@@ -8,6 +8,7 @@ use auction_application::admin::{
     AdminCredentialKind, AdminCredentialOpener, AdminCredentialRuntimeOwnership,
     AdminCredentialRuntimeReader, AdminCredentialWorld,
 };
+use auction_application::mail::zeroize_bytes;
 use auction_application::settlement::SettlementInternalEvidenceReader;
 use auction_config::AppConfig;
 use auction_integrations::{
@@ -47,7 +48,7 @@ pub(super) async fn build(
     ) as Arc<dyn AdminCredentialRuntimeOwnership>;
     let mut secret = opener.open(record.kind, record.id, &record.scope, &record.envelope)?;
     let cookie = std::str::from_utf8(&secret).map(str::to_owned);
-    secret.fill(0);
+    zeroize_bytes(&mut secret);
     let shared =
         record.scope == AdminCredentialWorld::Shared.scope(AdminCredentialKind::MailCookie);
     let mail_credentials = MoogleMailCredentialSet::from_runtime_credentials(
@@ -78,7 +79,7 @@ pub(super) async fn build(
     ) as Arc<dyn AdminCredentialRuntimeOwnership>;
     let mut secret = opener.open(record.kind, record.id, &record.scope, &record.envelope)?;
     let cookie = EhentaiCookie::from_bytes(&secret);
-    secret.fill(0);
+    zeroize_bytes(&mut secret);
     let forum_credentials = EhentaiCredentialSet::from_owned_runtime_cookies(
         vec![(record.id, record.scope, cookie?)],
         store,

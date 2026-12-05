@@ -20,7 +20,7 @@ use auction_time::{Duration, Timestamp};
 
 use super::super::super::contracts::fixture::CONTRACT;
 use super::super::super::deposit::support::{
-    CREDENTIAL, LISTING, POSITION, REPLAY, USER_1, succeeds,
+    CREDENTIAL, LISTING, POSITION, REPLAY, USER_1, fails, succeeds,
 };
 use super::super::super::ledger136::fixture::original_dispatch_sql;
 use super::fixture::FakeContent;
@@ -340,4 +340,118 @@ async fn postgres_sale_withdrawal_generation_dispatches_to_first_write() {
     assert!(matches!(started, WriteStart::FirstCommitted { .. }), "{started:?}");
     assert_eq!(world.position().await, ("in_transit".to_owned(), Some(2), 6));
     assert_eq!(world.count("delivery_send_attempts").await, 1, "恰一次 POST 许可");
+}
+
+/// `[ST-P0-3]` Gen-1 已封闭且 Gen-2 已推进至 `in_transit` 时，Gen-1 起写被应用层拒绝（`ActionNotAllowed`），
+/// 且直接向 `consignment_dispatch_attempts` 插入 Gen-1 原件尝试也被数据库触发器
+/// `c8_dispatch_attempt_active_000154` 拦截（不得靠 `in_transit` 跳过代次检查）。
+#[tokio::test]
+async fn postgres_sale_gen1_write_start_and_attempt_insert_rejected_when_gen2_in_transit() {
+    let world = World::sold(Closure::CancelledUnpaid).await;
+    world.deposit.request_withdrawal(withdraw(6, 6, 0x37)).await.expect("撤回建 Gen-2");
+    succeeds(
+        &world.owner,
+        &format!(
+            "UPDATE public.credential_keys SET scope = 'mooglemail:main' WHERE id = '{CREDENTIAL}';
+             INSERT INTO public.mail_runtime_generation (scope, generation, activated_at)
+             VALUES ('mail_cookie', 1, clock_timestamp()) ON CONFLICT (scope) DO NOTHING;"
+        ),
+    )
+    .await;
+    let store = world.deposit.store().clone();
+    let now = Timestamp::now();
+    let work = DispatchWorkRepository::new(store.clone(), Arc::new(FakeContent))
+        .claim_dispatch_work(now, now + Duration::minutes(5))
+        .await
+        .expect("领取")
+        .expect("Gen-2 撤回轮可领取");
+    let (delivery, token, fence) = store
+        .test_lease_dispatch_round(
+            work.obligation_id,
+            work.claim_token,
+            work.claim_fencing,
+            dispatch_round_id(&work.key),
+        )
+        .await
+        .expect("衔接")
+        .expect("取得 Gen-2 投递租约");
+    let gen2_attempt = AttemptKey { delivery_id: delivery, fence };
+    let service = DispatchService::new(Arc::new(store));
+    service.start_attempt(work.key, gen2_attempt, token, work.frozen).await.expect("登记 Gen-2");
+    let binding = DeliverySendCredentialBinding {
+        credential_id: id(CREDENTIAL),
+        credential_version: 1,
+        runtime_generation: 1,
+    };
+    service
+        .mark_write_started(gen2_attempt, token, Some(binding.clone()))
+        .await
+        .expect("Gen-2 起写");
+    assert_eq!(world.position().await, ("in_transit".to_owned(), Some(2), 6));
+
+    // 在 Gen-1 上补入已授权且被领取的投递，验证 Gen-1 起写与直接 INSERT consignment_dispatch_attempts 均被拒。
+    let gen1_ob: uuid::Uuid = sqlx::query_scalar(
+        "SELECT id FROM public.settlement_obligations
+         WHERE contract_id = $1::uuid AND obligation_kind = 'winner_equipment_cod'",
+    )
+    .bind(CONTRACT)
+    .fetch_one(&world.owner)
+    .await
+    .expect("读取 Gen-1 义务");
+    let gen1_delivery = uuid::Uuid::new_v4();
+    let gen1_round = uuid::Uuid::new_v4();
+    let gen1_token = uuid::Uuid::new_v4();
+    succeeds(
+        &world.owner,
+        &format!(
+            "INSERT INTO public.deliveries
+                (id, command_id, request_digest, origin_kind, origin_id, recipient, payload,
+                 status, lease_token, lease_expires_at, fencing_version, attempt_count,
+                 created_at, updated_at)
+             VALUES ('{gen1_delivery}', '{gen1_delivery}', decode(repeat('c1', 32), 'hex'),
+                     'settlement', '{gen1_ob}', 'FakeSellerTwo', '{{}}'::jsonb, 'claimed',
+                     '{gen1_token}', clock_timestamp() + interval '5 minutes', 1, 1,
+                     clock_timestamp(), clock_timestamp());
+             INSERT INTO public.consignment_dispatch_rounds
+                (contract_id, obligation_id, round, round_id, delivery_id,
+                 rights_holder_identity, bot_uid, world_id, subject, template, body_digest,
+                 round_ref, d0, credits, cod, prior_round, authorized_by_intake,
+                 authorized_by_consumption)
+             VALUES ('{CONTRACT}', '{gen1_ob}', 1, '{gen1_round}', '{gen1_delivery}',
+                     'FakeSellerTwo', '12345', 'main', 'fake subject', 'consignment_cod',
+                     decode(repeat('d1', 32), 'hex'), '{gen1_round}',
+                     timestamptz '2026-01-01T04:00:00Z', 0, 101, NULL, NULL, NULL);"
+        ),
+    )
+    .await;
+    let gen1_attempt = AttemptKey { delivery_id: gen1_delivery, fence: 1 };
+    let err = service
+        .mark_write_started(gen1_attempt, gen1_token, Some(binding))
+        .await
+        .expect_err("Gen-2 在途时 Gen-1 起写必须被拒");
+    assert_eq!(err, ConsignmentError::Deposit(DepositBusinessRejection::ActionNotAllowed));
+
+    let direct_attempt = uuid::Uuid::new_v4();
+    let direct_sql = format!(
+        "INSERT INTO public.delivery_send_attempts
+            (delivery_id, fencing_version, command_id, request_digest, world_id, sending_at,
+             expectation)
+         SELECT id, 1, command_id, request_digest, 'main', clock_timestamp(),
+                jsonb_build_object(
+                    'world_id', 'main',
+                    'recipient', 'FakeSellerTwo',
+                    'subject', 'fake subject',
+                    'body_digest', to_jsonb(array_fill(0, ARRAY[32])),
+                    'credits', 0,
+                    'cod', 101,
+                    'equipment_ids', '[]'::jsonb,
+                    'credential', NULL
+                )
+         FROM public.deliveries WHERE id = '{gen1_delivery}';
+         INSERT INTO public.consignment_dispatch_attempts
+            (delivery_id, fence, attempt_id, contract_id, obligation_id, round, leg, started_at)
+         VALUES ('{gen1_delivery}', 1, '{direct_attempt}', '{CONTRACT}', '{gen1_ob}',
+                 1, 'original', clock_timestamp());"
+    );
+    fails(&world.owner, &direct_sql, "23514", Some("c8_dispatch_attempt_generation")).await;
 }

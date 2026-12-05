@@ -53,7 +53,7 @@ description: 更新 Auction 本地隔离环境的 Public/Admin：冻结源码、
 
 1. `git worktree add --detach <本轮目录>/worktree <commit>`，再用 `source-file-sha256.json` 逐文件证明内容一致。worktree 会把部分文件权限规范成 0664，所以构建指纹会与冻结值不同；把 worktree 的构建指纹写进 plan，由 `install.py` 断言。
 2. 发布工具由 mise 安装在用户级数据目录，各 worktree 共用，不需要在 worktree 里重装；主仓库的 `mise.toml` 已受信任时 worktree 自动沿用。冻结提交的 `mise.lock` 与本机已装版本不一致时，先在 worktree 里执行 `mise install`。
-3. 在 worktree 中执行 `CARGO_BUILD_JOBS=2 mise run verify && CARGO_BUILD_JOBS=2 mise run release-check`。release profile 约 15 分钟，全程约 25–35 分钟；Fat LTO 内存占用大，不要提高并发。
+3. 在 worktree 中执行 `mise run web-prepare && CARGO_BUILD_JOBS=2 mise run verify && CARGO_BUILD_JOBS=2 mise run release-check`。release profile 约 15 分钟，全程约 25–35 分钟；Fat LTO 内存占用大，不要提高并发。
 4. 产物：`target/dist/artifacts/embedded/`（本地安装用）与 `target/dist/package/auction-rust-<版本>-<短提交>-candidate.tar.gz`。核对 `release package 检查通过` 行中的 commit、`state=clean` 与指纹。
 5. 运行 `make_plan.py` 前设置 `REBUILD_REPO=<worktree>`，使 plan 的 `repository_root` 指向 worktree、`isolated_source_snapshot=true`。
 
@@ -62,12 +62,13 @@ description: 更新 Auction 本地隔离环境的 Public/Admin：冻结源码、
 ## 3. 切换
 
 1. 用候选 CLI 跑严格配置预检：`<候选>/bin/auction-cli --config-dir config config check --strict`，通过后才停止旧服务。
-2. 有待执行迁移时：
+2. 有待执行迁移时，在停服务后、安装与迁移前完成只读保护：
    - 用匹配当前 schema 的**旧 CLI** `backup create --database <本地库> --output …` 建立恢复点，再用新、旧 CLI 各 `backup verify --database … --manifest …` 一次；
    - 核对目标库精确为 `<本地 PG>/<本地库>`、Public/Admin 已停止且没有其他数据库会话；
-   - 执行 `cutover.py migrate`（用刚安装的 CLI 与 `config/owner.secret.toml`），回执必须是 `guard=managed`。
-3. 迁移前后运行 `db_snapshot.py`：SQLx checksum、表集合、行数与既有字段摘要只允许出现本轮预期的变化；新增的可空列不算改写既有数据。
-4. `install.py` 原子安装四个程序（Worker 与旧 server 保持 0600），之后只启动 Admin 与 Public。
+   - 运行 `db_snapshot.py before` 记录迁移前快照。
+3. 执行 `install.py` 原子安装四个程序（Worker 与旧 server 保持 0600）。
+4. 有待执行迁移时，执行 `cutover.py migrate`（用刚安装的 CLI 与 `config/owner.secret.toml`），回执必须是 `guard=managed`；再运行 `db_snapshot.py after`：SQLx checksum、表集合、行数与既有字段摘要只允许出现本轮预期的变化；新增的可空列不算改写既有数据。
+5. 之后只启动 Admin 与 Public。
 
 ## 4. 验收与记录
 

@@ -158,6 +158,7 @@ fn acknowledge_blocker(
     validate_acknowledgement(DeliveryAcknowledgementFacts {
         status: &delivery.status,
         origin_kind: &delivery.origin_kind,
+        operation: payload.get("operation").and_then(Value::as_str),
         credits: amount(payload.get("credits")),
         cod: amount(payload.get("cod")),
         equipment_count,

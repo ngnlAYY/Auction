@@ -29,7 +29,10 @@ pub(super) fn AdminAuctionForumStatus(auctions: Vec<AdminAuction>) -> Element {
                 value: auction_id,
                 onchange: move |event| selected.set(event.value()),
                 for auction in auctions {
-                    option { value: auction.id,
+                    // 动态选项在 select 之后挂载，逐项标记 selected 以保持首帧选中与目标场次一致。
+                    option {
+                        value: auction.id.clone(),
+                        selected: auction.id == auction_id,
                         {t!("admin-auctions-row-heading", number: auction.sequence, world: admin_world_label(&auction.world_id))}
                     }
                 }
@@ -160,5 +163,54 @@ fn forum_content_details(thread: &PublicForumResponse) -> Element {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dioxus::prelude::*;
+
+    use super::AdminAuctionForumStatus;
+    use crate::api::AdminAuction;
+    use crate::surface::realtime::{TestPage, selected_options};
+
+    fn sample_auction(id: &str, sequence: i64) -> AdminAuction {
+        AdminAuction {
+            id: id.to_owned(),
+            world_id: "main".to_owned(),
+            sequence,
+            status: "live".to_owned(),
+            preview_scheduled_at: "2026-11-18T11:30:00Z".to_owned(),
+            scheduled_open_at: "2026-11-18T12:00:00Z".to_owned(),
+            preview_opened_at: None,
+            preview_manual_open: false,
+            preview_revision: 0,
+            opened_at: Some("2026-11-18T12:00:00Z".to_owned()),
+            final_phase_at: None,
+            settled_at: None,
+            cancelled_at: None,
+            cancelled_reason: None,
+            cancelled_by: None,
+            state_version: 1,
+            scheduled_ends_at: None,
+            lot_count: None,
+            created_at: "2026-11-18T11:00:00Z".to_owned(),
+            updated_at: "2026-11-18T12:00:00Z".to_owned(),
+        }
+    }
+
+    #[test]
+    fn forum_auction_select_marks_initial_option_selected() {
+        let (_page, edits) = TestPage::mount(
+            || {
+                let auctions = vec![
+                    sample_auction("00000000-0000-0000-0000-000000000001", 10),
+                    sample_auction("00000000-0000-0000-0000-000000000002", 11),
+                ];
+                rsx! { AdminAuctionForumStatus { auctions } }
+            },
+            "",
+        );
+        assert_eq!(selected_options(&edits), ["00000000-0000-0000-0000-000000000001"]);
     }
 }

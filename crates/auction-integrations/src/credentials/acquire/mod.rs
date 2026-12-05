@@ -11,6 +11,7 @@ use auction_application::admin::{
 };
 use auction_application::core::ApplicationError;
 use auction_application::core::ApplicationFuture;
+use auction_application::mail::zeroize_bytes;
 use reqwest::{Client, header, redirect::Policy};
 use ring::hmac;
 use tokio::sync::{Semaphore, SemaphorePermit};
@@ -233,7 +234,7 @@ struct SecretBuffer(Vec<u8>);
 
 impl Drop for SecretBuffer {
     fn drop(&mut self) {
-        self.0.fill(0);
+        zeroize_bytes(&mut self.0);
     }
 }
 

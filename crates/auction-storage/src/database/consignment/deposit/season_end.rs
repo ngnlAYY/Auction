@@ -6,7 +6,7 @@ use uuid::Uuid;
 use crate::database::consignment::commands::DepositWriter;
 use crate::database::consignment::commands::errors::WriteError;
 
-/// 把该季窗内 `in_custody` 与 `reconcile` 的 position 终结为 `season_ended`。
+/// 把该季窗内 `in_custody`、`committed`、`in_transit` 与 `reconcile` 的 position 终结为 `season_ended`。
 ///
 /// 保护的不变量：3、6、8、10。position 更新、代管事件与占用释放同事务；季末等号即失效，
 /// 调用方已拒绝未到季末的命令，000135 触发器再按事务时钟复核季窗已结束；终态事件无邮件证明，
@@ -29,7 +29,7 @@ pub(super) async fn end_season_positions(
          FROM public.consignment_custody_positions position
          JOIN public.consignment_listings listing ON listing.id = position.listing_id
          WHERE position.season_window_id = $1
-           AND position.state IN ('in_custody', 'reconcile')
+           AND position.state IN ('in_custody', 'committed', 'in_transit', 'reconcile')
            AND ($2::uuid IS NULL OR position.listing_id = $2)
            AND ($3::uuid IS NULL OR position.id = $3)
          ORDER BY position.id

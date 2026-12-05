@@ -311,8 +311,10 @@ pub fn validate_disposition_reason(
 pub struct DeliveryAcknowledgementFacts<'a> {
     /// 投递当前状态；只有 `failed` 可确认。
     pub status: &'a str,
-    /// 投递来源种类；结算、恢复与结算退件 Take 来源不允许。
+    /// 投递来源种类；结算、恢复、结算退件 Take 与寄售处置来源不允许。
     pub origin_kind: &'a str,
+    /// 冻结载荷中的操作类型；只有 `"send"` 可确认，排除入站退件与 Take 等资产动作。
+    pub operation: Option<&'a str>,
     /// 冻结载荷中的 Credits 附件金额；`None` 表示无法精确读取（保守拒绝）。
     pub credits: Option<i64>,
     /// 冻结载荷中的 COD 金额；`None` 表示无法精确读取（保守拒绝）。
@@ -331,9 +333,13 @@ pub fn validate_acknowledgement(
     facts: DeliveryAcknowledgementFacts<'_>,
 ) -> Result<(), DeliveryDispositionError> {
     if facts.status != "failed"
+        || facts.operation != Some("send")
         || matches!(
             facts.origin_kind,
-            "settlement" | "settlement_recovery_action" | "settlement_return_action"
+            "settlement"
+                | "settlement_recovery_action"
+                | "settlement_return_action"
+                | "consignment_disposition"
         )
         || facts.has_fulfillment_obligation
         || facts.equipment_count != 0

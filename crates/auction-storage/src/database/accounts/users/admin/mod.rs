@@ -20,6 +20,19 @@ use uuid::Uuid;
 
 use crate::database::DatabaseStore;
 
+impl DatabaseStore {
+    /// 在调用方已持有的 Serializable 事务与买家锁内执行寄售处罚拉黑，复用同一连接避免池自死锁。
+    pub(crate) async fn ensure_recovery_blacklist_in_tx(
+        transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
+        command: &RecoveryBuyerBlacklistCommand,
+    ) -> Result<RecoveryBuyerBlacklistResult, ApplicationError> {
+        if !command.validate() {
+            return Err(admin_error(AdminUserError::InvalidRequest));
+        }
+        postgres::ensure_recovery_blacklist_in_tx(transaction, command).await
+    }
+}
+
 impl AdminUserStore for DatabaseStore {
     fn list(&self, request: AdminUserListRequest) -> ApplicationFuture<'_, AdminUserPage> {
         Box::pin(async move {

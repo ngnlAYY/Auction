@@ -16,7 +16,10 @@ use super::distribution::{
     distribute, resolve_targets, write_fee_earned, write_funded_sale, write_principal_fact,
 };
 use super::freeze::verify_freeze;
-use super::fresh_cash::verify_fresh_cash;
+use super::fresh_cash::{
+    check_cash_runtime_generation, lock_cash_credentials, verify_fresh_cash,
+    verify_fresh_cash_window,
+};
 use super::opening_slice::{SliceRow, borrow_plan, insert_uses, load_slices, rule};
 use super::order_stage::record_stage_change;
 use super::receipt::{
@@ -28,6 +31,7 @@ use super::record_only::check_mode;
 use super::transaction::run_serializable;
 use crate::DatabaseStore;
 use crate::database::TrackedTransaction as Transaction;
+use crate::database::accounts::credentials::lock_mail_runtime_generation_row;
 use crate::database::settlement::funding::account::lock_funding_account;
 use crate::database::settlement::funding::ledger::{complete, replay, source};
 use crate::database::settlement::funding::{lock_funding_worlds, storage};
@@ -56,8 +60,11 @@ async fn certify_in_tx(
     tx: &mut Transaction<'_, Postgres>,
     command: &CertifyCod,
 ) -> Result<CertifyReceipt, FundingError> {
-    // 锁序：funding worlds → UID 账户 → obligations → allocations（opening 原余额、
-    // 过渡与目标用途）→ deliveries → fulfillments；与现金腿、退款与阻断路径同序，不会成环。
+    // 锁序：mail_runtime_generation → funding worlds → UID 账户 → credential_keys →
+    // obligations → allocations（opening 原余额、过渡与目标用途）→ deliveries → fulfillments；
+    // 与拍卖内部履约、现金腿、退款与阻断路径同序，不会成环。
+    lock_mail_runtime_generation_row(tx).await.map_err(storage)?;
+    check_cash_runtime_generation(tx, command).await?;
     lock_funding_worlds(tx).await?;
     let account =
         lock_funding_account(tx, &command.receipt.uid).await?.ok_or(FundingError::Unavailable)?;
@@ -65,7 +72,7 @@ async fn certify_in_tx(
     if replay(tx, &account, &command.mutation, ACTION, command.payment_obligation_id).await? {
         let existing =
             existing_receipt(tx, command, key_id).await?.ok_or(FundingError::Conflict)?;
-        return receipt_of(command, &existing, true);
+        return receipt_of(&existing, true);
     }
     // 不变量 6：已按未付取消封闭的 Sale 不再接受实收认证（与 c7_sale_closure_paid 相反方向的守卫）。
     // 确定拒绝、零收据零 funded 零分录；钱若已实收，留作该 UID 的未归属实收，由既有现金对账转人工。
@@ -77,15 +84,15 @@ async fn certify_in_tx(
         return Err(FundingError::Unavailable);
     }
     check_mode(&account, command.mode)?;
-    let obligations = lock_obligations(tx, command).await?;
 
     let slices = attributed_slices(tx, command, key_id).await?;
     let included: i64 = slices.iter().map(SliceRow::amount).sum();
     if let Some(existing) = existing_receipt(tx, command, key_id).await? {
-        // 同一经济实收：相容者读原结果并只登记本命令；异合同、异拆分或异额进冲突。
+        // 同一经济实收：相容者读原结果并只登记本命令；异合同、异拆分、异额、异报价、异世界/模式或冻结条件不符进冲突。
         if !existing.is_replay_of(command, key_id, included) {
             return Err(FundingError::Conflict);
         }
+        verify_freeze(tx, command, existing.attempt_id).await?;
         record_replayed_command(
             tx,
             &command.receipt.uid,
@@ -94,10 +101,14 @@ async fn certify_in_tx(
             command.payment_obligation_id,
         )
         .await?;
-        let receipt = receipt_of(command, &existing, true)?;
+        let receipt = receipt_of(&existing, true)?;
         append_receipt(tx, command, &receipt).await?;
         return Ok(receipt);
     }
+
+    let cash_binding = command.cash.as_ref().and_then(|cash| cash.binding);
+    lock_cash_credentials(tx, account.uid(), command.mode, cash_binding).await?;
+    let obligations = lock_obligations(tx, command).await?;
 
     let split = CodReceiptSplit::new(command.gross, included).map_err(rule)?;
     let plan = plan_cod_funding(command.world, command.mode, command.price, command.quote, split)
@@ -135,6 +146,8 @@ async fn certify_in_tx(
     release_downstream(tx, command, &facts, &obligations).await?;
     // 不变量 3：订单阶段事件与权利刷新同实收认证同事务，两者读自同一事务内已写入的资金事实。
     record_stage_change(tx, command.contract_id).await?;
+    // 提交前再次以数据库时钟核验新鲜现金窗口，防止长事务持锁超期。
+    verify_fresh_cash_window(tx, &account, command).await?;
     complete(tx, &account, &command.mutation, ACTION, command.payment_obligation_id).await?;
     let receipt = CertifyReceipt {
         contract_id: command.contract_id,
@@ -206,17 +219,14 @@ async fn attributed_slices(
     }
 }
 
-/// 已存收据还原的回执；计划由命令与已存拆分复算，重放不产生任何新写入。
-fn receipt_of(
-    command: &CertifyCod,
-    existing: &ExistingReceipt,
-    replayed: bool,
-) -> Result<CertifyReceipt, FundingError> {
+/// 已存收据还原的回执；计划由已存收据与冻结合同/Sale 记录复算，重放不产生任何新写入。
+fn receipt_of(existing: &ExistingReceipt, replayed: bool) -> Result<CertifyReceipt, FundingError> {
     let split = existing.split()?;
-    let plan = plan_cod_funding(command.world, command.mode, command.price, command.quote, split)
-        .map_err(rule)?;
+    let plan =
+        plan_cod_funding(existing.world, existing.mode, existing.price, existing.quote, split)
+            .map_err(rule)?;
     Ok(CertifyReceipt {
-        contract_id: command.contract_id,
+        contract_id: existing.contract_id,
         receipt_source_id: existing.source_id,
         split,
         plan,

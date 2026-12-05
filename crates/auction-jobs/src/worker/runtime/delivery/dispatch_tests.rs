@@ -1103,3 +1103,37 @@ async fn drain_after_sending_fence_persists_outcome_before_releasing_activity() 
         );
     }
 }
+
+#[tokio::test(start_paused = true)]
+async fn deferred_and_faulted_fences_complete_activity_cleanly_while_unconfirmed_releases_unpersisted()
+ {
+    for (label, fence, expected_release) in [
+        ("Deferred 正常延期", Fence::Deferred, DrainEvent::Released { persisted: true }),
+        (
+            "Faulted 确定回滚",
+            Fence::Faulted(SafeErrorKind::REPOSITORY_FAILED),
+            DrainEvent::Released { persisted: true },
+        ),
+        ("Unconfirmed 提交未知", Fence::Unknown, DrainEvent::Released { persisted: false }),
+    ] {
+        let store = OutboxStore::new(&["main"], Renewal::Healthy, fence);
+        let drain = observed_drain(&store);
+        let transport = ScriptedTransport::new(Preparation::Ready, Some(Duration::ZERO));
+        let (worker, _metrics) = delivery_worker(&store, &transport, drain.lifecycle());
+
+        run_delivery_cycle(&worker).await.unwrap();
+
+        assert_eq!(
+            store.calls(),
+            vec![
+                (0, Call::Renew),
+                (0, Call::Renew),
+                (0, ENTERED),
+                (0, Call::Fence),
+                (0, Call::Release),
+                (0, Call::Drain(expected_release)),
+            ],
+            "{label}"
+        );
+    }
+}

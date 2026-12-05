@@ -4,6 +4,7 @@
 import type { OrderResolveAction } from "@auction/contracts/dto/admin/consignment/order-resolve";
 import { ConsignmentUuidSchema } from "@auction/contracts/dto/public/consignment/scalar";
 import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
+import { rustTrim } from "@auction/web-shared/text";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Show, untrack } from "solid-js";
@@ -16,6 +17,7 @@ import {
 } from "../../api/consignment/order-resolve";
 import { adminSessionWritesAllowed } from "../../api/session";
 import { useAdminSessionHost } from "../auth/shell";
+import type { PendingCommands } from "../pending";
 import { PendingCommandPanel } from "../pending/panel";
 import { advanceCommandReload, usePendingCommands } from "../pending/sources";
 import { RESOLVE_ACTION_KEYS } from "./order-labels";
@@ -31,7 +33,8 @@ const RESOLVE_FORM_ACTIONS = [
   "redispatch_original",
 ] as const satisfies readonly OrderResolveAction[];
 
-type Feedback =
+/** 订单处置或复核的结果反馈；由常驻外层持有，避免详情刷新卸载时丢失。 */
+export type ResolveFeedback =
   | { readonly kind: "error"; readonly code: string }
   | { readonly kind: "resolved"; readonly receipt: ResolveReceipt }
   | { readonly kind: "rechecked"; readonly workId: string };
@@ -60,12 +63,17 @@ export function OrderResolvePanel(props: {
   readonly version: number;
   readonly sale: boolean;
   readonly refresh: Cell<bigint>;
+  readonly commands?: PendingCommands;
+  readonly feedback?: Cell<ResolveFeedback | null>;
 }): JSX.Element {
   const host = useAdminSessionHost();
   const contractId = untrack(() => props.contractId);
   const entity = `order:${contractId}`;
-  const commands = usePendingCommands(props.refresh, (candidate) => candidate === entity);
-  const feedback = createCell<Feedback | null>(null);
+  const ownsHost = untrack(() => props.commands === undefined);
+  const commands =
+    untrack(() => props.commands) ??
+    usePendingCommands(props.refresh, (candidate) => candidate === entity);
+  const feedback = untrack(() => props.feedback) ?? createCell<ResolveFeedback | null>(null);
   const preparing = createCell(false);
   const action = createCell<(typeof RESOLVE_FORM_ACTIONS)[number]>("refund_returned");
   const evidenceId = createCell("");
@@ -101,7 +109,7 @@ export function OrderResolvePanel(props: {
     event.preventDefault();
     if (!canSubmit()) return;
     // 不变量 1、6：先校验证据 ID；提交后正文只保留在会话宿主固定的命令里。
-    const evidence = evidenceId.peek().trim();
+    const evidence = rustTrim(evidenceId.peek());
     if (!is(ConsignmentUuidSchema, evidence)) {
       invalidEvidence.set(true);
       return;
@@ -136,8 +144,12 @@ export function OrderResolvePanel(props: {
     <section class="admin-consignment-actions" aria-labelledby="admin-resolve-title">
       <h2 id="admin-resolve-title">{t("consignment-resolve-title")}</h2>
       <p>{t("consignment-resolve-no-money")}</p>
-      <Show when={feedback()}>{(notice) => <FeedbackPanel feedback={notice()} />}</Show>
-      <PendingCommandPanel owner={commands} />
+      <Show when={ownsHost ? feedback() : null}>
+        {(notice) => <ResolveFeedbackPanel feedback={notice()} />}
+      </Show>
+      <Show when={ownsHost}>
+        <PendingCommandPanel owner={commands} />
+      </Show>
       <button type="button" disabled={!canSubmit()} onClick={recheck}>
         {t("consignment-resolve-recheck")}
       </button>
@@ -184,11 +196,11 @@ export function OrderResolvePanel(props: {
 }
 
 /** 反馈在 JSX 表达式（跟踪作用域）里读取，随 feedback 更新；不在 Match 条件里直接读响应式值。 */
-function FeedbackPanel(props: { readonly feedback: Feedback }): JSX.Element {
+export function ResolveFeedbackPanel(props: { readonly feedback: ResolveFeedback }): JSX.Element {
   return <>{renderFeedback(props.feedback)}</>;
 }
 
-function renderFeedback(feedback: Feedback): JSX.Element {
+function renderFeedback(feedback: ResolveFeedback): JSX.Element {
   switch (feedback.kind) {
     case "error":
       return (

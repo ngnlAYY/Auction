@@ -51,9 +51,10 @@ fn safe_return_path(value: Option<&str>) -> String {
     if !value.starts_with('/')
         || value.starts_with("//")
         || value.starts_with("/login?")
+        || value.starts_with("/login/")
         || value == "/login"
         || value.contains(['\\', '#'])
-        || value.bytes().any(|byte| byte.is_ascii_control())
+        || value.chars().any(char::is_control)
     {
         return "/".to_owned();
     }
@@ -233,7 +234,11 @@ mod tests {
             "/\\example.test/",
             "/bidlog?name=a\nb",
             "/bidlog?name=a\u{7f}",
+            "/bidlog?name=a\u{0085}b",
             "/me#login-duration",
+            "/login",
+            "/login/",
+            "/login/callback",
             "/login?return_to=%2Fme",
         ] {
             let (mut dom, history, controls) = mounted_return("/", "/");

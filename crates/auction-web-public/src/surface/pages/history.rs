@@ -130,14 +130,17 @@ pub(crate) fn AuctionList() -> Element {
                         value: selected_world.clone(),
                         aria_invalid: world_invalid.to_string(),
                         aria_describedby: world_invalid.then_some("public-auction-rounds-world-error"),
-                        onchange: move |event| {
-                            let value = event.value();
-                            let pairs = (value != "all").then(|| ("world".to_owned(), value))
-                                .into_iter().collect::<Vec<_>>();
-                            if page_pathname() != AUCTIONS_PATH || !commit_public_query_pairs(
-                                query_state_signal, &["world", "auction", "type", "page"], &pairs, QueryWriteMode::Push,
-                            ) {
-                                restore_select_value(&event, &selected_world);
+                        onchange: {
+                            let selected_world = selected_world.clone();
+                            move |event| {
+                                let value = event.value();
+                                let pairs = (value != "all").then(|| ("world".to_owned(), value))
+                                    .into_iter().collect::<Vec<_>>();
+                                if page_pathname() != AUCTIONS_PATH || !commit_public_query_pairs(
+                                    query_state_signal, &["world", "auction", "type", "page"], &pairs, QueryWriteMode::Push,
+                                ) {
+                                    restore_select_value(&event, &selected_world);
+                                }
                             }
                         },
                         if world_filter.read().unknown() {
@@ -145,9 +148,13 @@ pub(crate) fn AuctionList() -> Element {
                                 {world_filter.read().value().to_owned()}
                             }
                         }
-                        option { value: "all", {t!("auction-history-world-all")} }
+                        option { value: "all", selected: selected_world == "all", {t!("auction-history-world-all")} }
                         for world in world_options {
-                            option { value: world, {world_label(&world)} }
+                            option {
+                                value: world.clone(),
+                                selected: selected_world == world,
+                                {world_label(&world)}
+                            }
                         }
                     }
                 }
@@ -374,6 +381,7 @@ mod tests {
     use std::future::ready;
     use std::rc::Rc;
 
+    use dioxus::dioxus_core::{AttributeValue, Mutation};
     use dioxus::prelude::*;
 
     use super::{AuctionList, ListFilter, use_auction_list_read};
@@ -539,5 +547,21 @@ mod tests {
         dom.in_runtime(|| shell.set(1));
         dom.process_events();
         assert_eq!(&*control.requests.borrow(), &["live", "live", "live"]);
+    }
+
+    #[test]
+    fn auction_list_marks_the_active_world_option_selected_on_initial_render() {
+        let browser = PageBrowserFixture::new("/auctions", "world=isekai");
+        let mut dom = VirtualDom::new(auction_list).with_root_context(browser);
+        let initial = dom.rebuild_to_vec();
+        assert!(initial.edits.iter().any(|edit| matches!(
+            edit,
+            Mutation::SetAttribute { id, name: "value", value: AttributeValue::Text(value), .. }
+                if value == "isekai" && initial.edits.iter().any(|other| matches!(
+                    other,
+                    Mutation::SetAttribute { id: option_id, name: "selected", value: AttributeValue::Bool(true), .. }
+                        if option_id == id
+                ))
+        )));
     }
 }

@@ -24,11 +24,16 @@ pub(super) fn incoming_window_rows(
     // 发件人/标题字符串（含大正文摘要），在长列表上放大临时内存。
     let anchor = cursor.and_then(auction_application::mail::numeric_mail_scan_id);
     // 同分钟内远端不保证 MID 顺序，MID 更小的行后面仍可能跟着更新的邮件：
-    // 因此只在精确命中游标行时停止，其余更小 MID 只跳过，不能把后续行一并丢弃。
+    // 命中游标行后仍须扫完游标所在分钟，直到严格更早分钟才停止，避免漏掉同分钟后续更大 MID。
     let mut window = VecDeque::with_capacity(limit.min(rows.len()));
+    let mut cursor_observed_at = None;
     for summary in rows {
-        if cursor.is_some_and(|value| value == summary.external_mail_id) {
+        if cursor_observed_at.is_some_and(|cursor_at| summary.received_at < cursor_at) {
             break;
+        }
+        if cursor.is_some_and(|value| value == summary.external_mail_id) {
+            cursor_observed_at = Some(summary.received_at);
+            continue;
         }
         if anchor.is_some_and(|anchor| {
             auction_application::mail::numeric_mail_scan_id(&summary.external_mail_id)
@@ -161,6 +166,16 @@ mod tests {
     }
 
     #[test]
+    fn window_keeps_same_minute_newer_mid_after_cursor() {
+        let rows = vec![summary("106", 9), summary("103", 9), summary("104", 9), summary("102", 8)];
+        let window = incoming_window_rows(&rows, Some("103"), 10);
+        assert_eq!(
+            window.iter().map(|summary| summary.external_mail_id.as_str()).collect::<Vec<_>>(),
+            vec!["106", "104"]
+        );
+    }
+
+    #[test]
     fn new_mail_ids_exclude_cursor_and_older_rows() {
         let ids = new_mail_ids(&rows(), Some("100"));
         assert_eq!(ids, HashSet::from(["105".to_owned(), "104".to_owned(), "103".to_owned()]));
@@ -175,8 +190,13 @@ mod tests {
         );
         let mut seen = Vec::new();
         for summary in rows() {
+            let had_anchor = scan.anchor_found();
             match scan.observe(&summary.external_mail_id, summary.received_at) {
-                Ok(auction_application::mail::MailPrefixPage::Continue) => seen.push(summary),
+                Ok(auction_application::mail::MailPrefixPage::Continue) => {
+                    if !had_anchor && !scan.anchor_found() {
+                        seen.push(summary);
+                    }
+                }
                 Ok(auction_application::mail::MailPrefixPage::Done) => {
                     assert!(scan.anchor_found());
                     break;

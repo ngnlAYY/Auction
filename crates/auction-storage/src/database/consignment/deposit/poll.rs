@@ -4,13 +4,14 @@
 //! Serializable 事务中写入；已有决定只推进前缀，不重写首次证据；前缀 CAS 失败整体回滚。
 
 use std::collections::BTreeSet;
-use std::fmt::Display;
 
 use auction_application::consignment::{
     ConsignmentError, ConsignmentRtsLocator, DepositActor, DepositOperation, EnvelopePreflight,
     EnvelopeReceipt, MailReadinessGate, PollEnvelopeStore, PollEnvelopeWrite,
 };
-use auction_application::core::ApplicationFuture;
+use auction_application::core::{
+    ApplicationError, ApplicationFuture, RepositoryError, TransactionFailure,
+};
 use auction_domain::SettlementWorld;
 use auction_domain::UserId;
 use auction_domain::consignment::OriginalMailKey;
@@ -22,6 +23,7 @@ use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use crate::database::DatabaseStore;
+use crate::database::backend::is_serialization_conflict;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::{
     DepositArbitration, DepositTarget, StoredReceipt,
@@ -59,40 +61,35 @@ pub(crate) struct PrefixClaim<'a> {
     pub(crate) next_poll_at: Timestamp,
 }
 
-/// 前缀 CAS 的失败闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PrefixCasError {
-    /// 租约、owner 或版本已失效。
-    LeaseLost,
-    /// 锁内游标已不是领取时的值。
-    StalePrefix,
-    /// 新游标为空或没有前进。
-    NonAdvancing,
-}
-
-impl PrefixCasError {
-    /// 映射到应用安全错误；前缀竞争需要重新领取，不能伪造成功。
-    pub(crate) fn into_application(self) -> ConsignmentError {
-        match self {
-            Self::LeaseLost => ConsignmentError::LeaseLost,
-            Self::StalePrefix | Self::NonAdvancing => ConsignmentError::Unavailable,
-        }
+fn cas_decode(error: sqlx::Error) -> WriteError {
+    if is_serialization_conflict(&error) {
+        return WriteError::RetryConflict;
     }
-}
-
-fn cas_decode<E: Display>(error: E) -> PrefixCasError {
-    tracing::warn!(error = %error, "MoogleMail 前缀 CAS 读取失败");
-    PrefixCasError::StalePrefix
+    crate::database::log_discarded_sql_error(
+        &error,
+        "mail_poll_cas",
+        "MoogleMail 前缀 CAS 读取失败",
+    );
+    ConsignmentError::Unavailable.into()
 }
 
 /// 预读失败一律失败关闭；日志只保留数据库安全错误，不输出邮件内容。
-fn preflight_unavailable<E: Display>(error: E) -> ConsignmentError {
-    tracing::warn!(error = %error, "寄售 poll 预读失败");
+fn preflight_unavailable(error: sqlx::Error) -> ConsignmentError {
+    crate::database::log_discarded_sql_error(&error, "mail_poll_preflight", "寄售 poll 预读失败");
     ConsignmentError::Unavailable
 }
 
-/// 待读前缀删除失败；调用方必须整体回滚，由下一轮重新领取。
-fn prefix_unavailable<E: Display>(error: E) -> WriteError {
+/// 待读前缀删除失败；如实保留 40001/40P01 重试语义，其余回滚后由下一轮重新领取。
+fn prefix_unavailable(error: ApplicationError) -> WriteError {
+    let is_conflict = error.is_serialization_conflict()
+        || matches!(
+            &error,
+            ApplicationError::Repository(RepositoryError::Failed(msg))
+                if msg.contains("sqlstate=40001 ") || msg.contains("sqlstate=40P01 ")
+        );
+    if is_conflict {
+        return WriteError::RetryConflict;
+    }
     tracing::warn!(error = %error, "MoogleMail 待读前缀删除失败");
     ConsignmentError::Unavailable.into()
 }
@@ -103,12 +100,12 @@ fn prefix_unavailable<E: Display>(error: E) -> WriteError {
 pub(crate) async fn advance_prefix_in_tx(
     connection: &mut PgConnection,
     claim: &PrefixClaim<'_>,
-) -> Result<(), PrefixCasError> {
-    if claim.next_cursor.is_empty() || claim.next_cursor != claim.next_cursor.trim() {
-        return Err(PrefixCasError::NonAdvancing);
-    }
-    if claim.expected_cursor.is_some_and(|value| value == claim.next_cursor) {
-        return Err(PrefixCasError::NonAdvancing);
+) -> Result<(), WriteError> {
+    if claim.next_cursor.is_empty()
+        || claim.next_cursor != claim.next_cursor.trim()
+        || claim.expected_cursor.is_some_and(|value| value == claim.next_cursor)
+    {
+        return Err(ConsignmentError::Unavailable.into());
     }
     let updated = sqlx::query(
         "WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at)
@@ -169,7 +166,7 @@ pub(crate) async fn advance_prefix_in_tx(
     .await
     .map_err(cas_decode)?;
     let Some(row) = row else {
-        return Err(PrefixCasError::LeaseLost);
+        return Err(ConsignmentError::LeaseLost.into());
     };
     let cursor: Option<String> = sqlx::Row::try_get(&row, "cursor_value").map_err(cas_decode)?;
     let token: Option<Uuid> = sqlx::Row::try_get(&row, "claim_token").map_err(cas_decode)?;
@@ -181,12 +178,10 @@ pub(crate) async fn advance_prefix_in_tx(
         || version != claim.state_version
         || !lease_active
     {
-        return Err(PrefixCasError::LeaseLost);
+        return Err(ConsignmentError::LeaseLost.into());
     }
-    if cursor.as_deref() != claim.expected_cursor {
-        return Err(PrefixCasError::StalePrefix);
-    }
-    Err(PrefixCasError::NonAdvancing)
+    let _ = cursor;
+    Err(ConsignmentError::Unavailable.into())
 }
 
 impl MailReadinessGate for DatabaseStore {
@@ -237,9 +232,8 @@ async fn read_envelope_binding(
     world: SettlementWorld,
     sender: Option<&str>,
     eids: &BTreeSet<String>,
-) -> Result<EnvelopeBinding, ConsignmentError> {
-    let seller_user_id =
-        seller_by_name(connection, sender).await.map_err(WriteError::into_application)?;
+) -> Result<EnvelopeBinding, WriteError> {
+    let seller_user_id = seller_by_name(connection, sender).await?;
     let mut reservations = Vec::new();
     let mut seasons = BTreeSet::new();
     if let Some(seller) = seller_user_id
@@ -260,19 +254,17 @@ async fn read_envelope_binding(
         .bind(seller.as_uuid())
         .bind(&eids)
         .fetch_all(&mut *connection)
-        .await
-        .map_err(preflight_unavailable)?;
+        .await?;
         for row in rows {
-            let season: Option<Uuid> =
-                row.try_get("season_window_id").map_err(preflight_unavailable)?;
+            let season: Option<Uuid> = row.try_get("season_window_id")?;
             if let Some(season) = season {
                 seasons.insert(season);
             }
-            reservations.push(reservation_binding(&row).map_err(WriteError::into_application)?);
+            reservations.push(reservation_binding(&row)?);
         }
     }
     if seasons.len() > 1 {
-        return Err(ConsignmentError::Unavailable);
+        return Err(ConsignmentError::Unavailable.into());
     }
     Ok(EnvelopeBinding {
         seller_user_id,
@@ -321,7 +313,8 @@ impl PollEnvelopeStore for DatabaseStore {
                 sender.as_deref(),
                 &canonical_eids(&observation),
             )
-            .await?;
+            .await
+            .map_err(WriteError::into_application)?;
             let existing_decision = read_existing_decision(&mut connection, &key)
                 .await
                 .map_err(WriteError::into_application)?;
@@ -395,8 +388,7 @@ impl PollEnvelopeStore for DatabaseStore {
                                 raw.sender.as_deref(),
                                 &canonical_eids(&command.facts.observation),
                             )
-                            .await
-                            .map_err(WriteError::from)?;
+                            .await?;
                             let expected_reservations = command
                                 .facts
                                 .reservations
@@ -520,7 +512,6 @@ async fn advance_poll_prefix(
         },
     )
     .await
-    .map_err(|error| WriteError::from(error.into_application()))
 }
 
 /// 按 K 读取首次决定的持久回执；只解码账本，不重新分类信封。
@@ -595,6 +586,6 @@ impl crate::database::consignment::deposit::repository::DepositRepository {
             },
         )
         .await
-        .map_err(|error| format!("{error:?}"))
+        .map_err(|error| format!("{:?}", error.into_application()))
     }
 }

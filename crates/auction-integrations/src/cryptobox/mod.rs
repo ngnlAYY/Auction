@@ -4,6 +4,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use auction_application::mail::zeroize_bytes;
 use auction_domain::{DataKeyDomain, EquipmentId, EquipmentKey, EquipmentKeyEnvelope};
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use ring::{aead, hmac, rand::SystemRandom};
@@ -81,7 +82,7 @@ impl DataKey {
             .decode_slice(encoded, &mut material)
             .is_ok_and(|length| length == DATA_KEY_LENGTH)
         {
-            material.fill(0);
+            zeroize_bytes(&mut material);
             return Err(EquipmentKeySealerError::InvalidDataKey);
         }
         let key = hmac::Key::new(hmac::HMAC_SHA256, &material);
@@ -113,7 +114,7 @@ impl DataKey {
 
 impl Drop for DataKey {
     fn drop(&mut self) {
-        self.material.fill(0);
+        zeroize_bytes(&mut self.material);
     }
 }
 

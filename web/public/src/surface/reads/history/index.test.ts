@@ -249,12 +249,12 @@ test("成交历史分组、排序、翻页各自修改地址键并保持查询�
     sort({ currentTarget: sortSelect });
     await settleRead();
     expect(mounted.location.search).toBe(
-      `?${raw}&page=3&page_size=10&history_group=buyer&history_sort=price_desc`,
+      `?${raw}&page_size=10&history_group=buyer&history_sort=price_desc`,
     );
 
     const tableItem = mounted.elements.find(({ tag }) => tag === For)?.children[0];
     if (typeof tableItem !== "function") throw new Error("未挂载成交列表");
-    tableItem(() => ({ key: "test", page: { rows: [], page: 3, page_size: 10, total: 40 } }));
+    tableItem(() => ({ key: "test", page: { rows: [], page: 1, page_size: 10, total: 40 } }));
     const next = mounted.elements.find(({ tag }) => tag === PriceHistoryTable)?.props.onPageChange;
     if (typeof next !== "function") throw new Error("未挂载成交分页");
     next(4);
@@ -264,7 +264,7 @@ test("成交历史分组、排序、翻页各自修改地址键并保持查询�
     );
     expect(requests).toEqual([
       "?name=Robe&buyer=+&sort=closed_desc&page=3&page_size=10",
-      "?name=Robe&buyer=+&sort=price_desc&page=3&page_size=10",
+      "?name=Robe&buyer=+&sort=price_desc&page=1&page_size=10",
       "?name=Robe&buyer=+&sort=price_desc&page=4&page_size=10",
     ]);
   } finally {
@@ -527,6 +527,19 @@ test("没有任何筛选条件时默认不发起查询并展示引导态，应�
     table(() => ({ key: "first", page }));
     const rendered = mounted.elements.find(({ tag }) => tag === PriceHistoryTable)?.props;
     expect(rendered).toMatchObject({ grouping: "flat", currentPage: 1, page: { total: 1 } });
+
+    // 处于第 3 页时切换排序，必须清空 page 回到第 1 页。
+    mounted.router.push("/history?name=Legendary+Staff&page=3");
+    await settleRead();
+    mounted.run(renderPage);
+    const pagedControls = mounted.elements.findLast(
+      ({ tag }) => tag === HistoryResultControls,
+    )?.props;
+    if (typeof pagedControls?.onSortChange !== "function") throw new Error("未装配排序回调");
+    pagedControls.onSortChange("price_desc");
+    await settleRead();
+    expect(mounted.location.searchParams.get("history_sort")).toBe("price_desc");
+    expect(mounted.location.searchParams.get("page")).toBeNull();
   } finally {
     mounted.dispose();
     fetcher.mockRestore();

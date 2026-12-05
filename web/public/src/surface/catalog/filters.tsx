@@ -4,7 +4,7 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { createEffect, For, Show } from "solid-js";
+import { createEffect, For, onCleanup, Show } from "solid-js";
 import type { CatalogLevelFilter } from "../../api/model";
 import { catalogLevelFilterParse } from "../../api/model";
 import { WorldTabs } from "../board/world";
@@ -27,8 +27,11 @@ export function CatalogGroupFilters(props: {
   const invalid = createCell(
     !catalogLevelFilterParse(props.maxLevel ?? "", props.includeUnleveled).ok,
   );
-  // 复选框切换在同一任务内先触发输入框失焦：失焦提交延后到微任务，由 change 取消。
+  // 复选框切换在同一任务内先触发输入框失焦：失焦提交延后到微任务，由 change 取消；卸载同样作废。
   let blurApplyToken = 0;
+  onCleanup(() => {
+    blurApplyToken += 1;
+  });
   // 只在 URL 条件改变时恢复草稿；同条件后台刷新不能打断正在输入的等级。
   const levelDependency = createValueMemo(() => [props.maxLevel, props.includeUnleveled] as const);
   createEffect(levelDependency, ([maximumValue, includeValue]) => {

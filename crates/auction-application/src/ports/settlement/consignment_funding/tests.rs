@@ -66,6 +66,7 @@ fn certify(
             credits: 1_000,
             observed_at: Timestamp::default(),
             expires_at: Timestamp::default(),
+            binding: None,
         }),
         attribution_id: attribution,
     }

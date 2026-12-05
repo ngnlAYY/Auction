@@ -56,6 +56,14 @@ pub struct DispatchFreeze {
     pub equipment_ids: Vec<String>,
 }
 
+/// 严格现金观察所属的运行代次与主动凭据版本绑定。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FreshCashBinding {
+    pub runtime_generation: i64,
+    pub credential_id: Uuid,
+    pub credential_version: i64,
+}
+
 /// 严格现金模式下 Worker 在 Sent 收款后新观察到的 Main 现金；`record_only` 不带。
 /// 存储在 UID 账户锁内以数据库时钟复验新鲜度，并核对余额仍覆盖全部现有占用加本笔新发行。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,6 +73,8 @@ pub struct FreshCashObservation {
     pub credits: i64,
     pub observed_at: Timestamp,
     pub expires_at: Timestamp,
+    /// 可选运行时凭据绑定；Worker 生产路径填 `Some`，测试可留 `None`。
+    pub binding: Option<FreshCashBinding>,
 }
 
 /// 认证一笔 COD 实收；键 = 原付款义务 + 原 delivery。

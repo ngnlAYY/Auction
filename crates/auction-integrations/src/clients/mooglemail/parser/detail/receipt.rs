@@ -9,6 +9,7 @@
 //! 不变量 6：回执块必须位于正文末尾（只含回执行与空行）、与原正文至少隔一个空行；格式不符记为 [`MoogleMailSentReceipt::Malformed`]，
 //! 只影响寄售领取判定，绝不让原有 Sent 解析失败。正文中间出现回执样式的行不算回执（原正文摘要比对自然失败）。
 
+use auction_application::mail::zeroize_bytes;
 use sha2::{Digest, Sha256};
 
 use crate::clients::mooglemail::parser::{
@@ -24,7 +25,7 @@ pub(crate) fn split_sent_receipt(body: &str) -> (MoogleMailSentReceipt, bool) {
     let returned_notice = canonical.contains(RETURNED_SUFFIX_PREFIX);
     let receipt = split_canonical(&canonical);
     let mut bytes = std::mem::take(&mut canonical).into_bytes();
-    bytes.fill(0);
+    zeroize_bytes(&mut bytes);
     (receipt, returned_notice)
 }
 

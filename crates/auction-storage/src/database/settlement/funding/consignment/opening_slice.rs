@@ -122,7 +122,7 @@ async fn register_in_tx(
         return Ok(receipt);
     }
     for slice in &command.slices {
-        // 份额必须来自本 UID 的 opening 发行分录；边界取该 opening 来源的建立时刻。
+        // 份额必须来自本 UID 的 opening 发行分录且对应隔离/自有余额；边界取该 opening 来源的建立时刻。
         let inserted = sqlx::query(
             r#"INSERT INTO public.consignment_opening_slices
                    (id, uid, receipt_key_id, boundary_at, opening_source_id,
@@ -131,8 +131,12 @@ async fn register_in_tx(
                       entry.credit_id, $3, $4, $5
                FROM public.settlement_funding_entries AS entry
                JOIN public.settlement_funding_sources AS source ON source.id = entry.source_id
+               JOIN public.settlement_funding_allocations AS allocation
+                 ON allocation.id = entry.credit_id
                WHERE entry.id = $6 AND entry.uid = $7 AND entry.kind = 'issue'
                  AND entry.credit_id IS NOT NULL
+                 AND allocation.uid = entry.uid
+                 AND allocation.purpose IN ('quarantine', 'proprietary')
                  AND source.kind IN ('reconciliation', 'record_opening')"#,
         )
         .bind(slice_id(key_id, slice))

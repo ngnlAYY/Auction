@@ -539,3 +539,175 @@ async fn postgres_auto_close_uses_registration_blacklist_baseline_not_business_t
             .unwrap();
     assert_eq!(work_state, "cancelled");
 }
+
+/// `[ST-P1-17]`：自动关闭 `awaiting_deposit` 挂单时必须同步取消有效预约并释放实物强占用。
+#[tokio::test]
+async fn postgres_auto_close_awaiting_deposit_cancels_active_reservations_and_releases_claim() {
+    let f = Fixture::new().await;
+    let g = gear("main", "479");
+    let listing_id = new_id();
+    let work_id = f.registered(listing_id, &g, SELLER, ListingMode::Consigned).await;
+    let fence = f.grant(listing_id, work_id, 1, 30).await;
+    f.store
+        .apply_lookup(apply(
+            new_internal_command_id(),
+            fence,
+            observation(&g, &f.key, "FakeWriteSeller", true),
+            1,
+        ))
+        .await
+        .unwrap()
+        .into_result()
+        .unwrap();
+
+    // 植入一条与该 awaiting_deposit 挂单绑定的 active 预约及实物强占用，模拟签发后发生 lot 碰撞。
+    let reservation_id = new_id();
+    let issue_cmd = new_id();
+    let cred_id = new_id();
+    let sess_id = new_id();
+    let mut tx = f.pool().begin().await.unwrap();
+    let now: Timestamp =
+        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(&mut *tx).await.unwrap();
+    let expires = now + auction_time::Duration::hours(24);
+    sqlx::query(
+        "INSERT INTO public.credential_keys
+            (id, credential_kind, scope, label, ciphertext, nonce, encryption_key_id,
+             fingerprint, status, state_version, created_at, updated_at)
+         VALUES ($1, 'mail_cookie', 'main', 'fake-auto-close', decode('11', 'hex'),
+                 decode(repeat('22', 12), 'hex'), 'fake-data-key', repeat('f', 64),
+                 'active', 1, $2, $2)",
+    )
+    .bind(cred_id)
+    .bind(now)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO public.mail_evidence_sessions
+            (id, bot_uid, world_id, player_name, credential_id, credential_version,
+             runtime_generation, observed_at, protocol_version, binding_digest)
+         VALUES ($1, '12345', 'main', 'FakeBot', $2, 1, 1, $3,
+                 'hv_uid_forum_profile_armory_v1', decode(repeat('33', 32), 'hex'))",
+    )
+    .bind(sess_id)
+    .bind(cred_id)
+    .bind(now)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO public.consignment_commands
+            (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
+             request_digest, target_kind, target_id, listing_id, result_status, result_code,
+             result_body, created_at)
+         VALUES ($1, 2, 'public_user', $2, 'issue_reservation', $3, decode(repeat('22', 32), 'hex'),
+                 'listing', $4, $4, 201, 'ok',
+                 jsonb_build_object(
+                     'schema_version', 2,
+                     'operation', 'issue_reservation',
+                     'disposition', 'reservation_issued',
+                     'command_id', $1::text,
+                     'listing_id', $3,
+                     'listing_version', 3,
+                     'state', 'awaiting_deposit',
+                     'reservation_id', $6::text,
+                     'expires_at', '2099-01-01T00:00:00Z'
+                 ),
+                 $5)",
+    )
+    .bind(issue_cmd)
+    .bind(SELLER.to_string())
+    .bind(listing_id.to_string())
+    .bind(listing_id)
+    .bind(now)
+    .bind(reservation_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO public.consignment_events
+            (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
+             to_state, reason_code, price, occurred_at)
+         VALUES ($1, 3, $2, 'public_user', 'reservation_issued', 'awaiting_deposit',
+                 'awaiting_deposit', NULL,
+                 (SELECT price FROM public.consignment_listings WHERE id = $1), $3)",
+    )
+    .bind(listing_id)
+    .bind(issue_cmd)
+    .bind(now)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE public.consignment_listings SET state_version = 3, updated_at = $2 WHERE id = $1",
+    )
+    .bind(listing_id)
+    .bind(now)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO public.consignment_deposit_reservations
+            (id, listing_id, seller_user_id, verified_sender, bot_uid, world_id, canonical_eid,
+             generation, service_epoch, session_id, token_digest, state, issued_at, expires_at,
+             last_command_id)
+         VALUES ($1, $2, $3, 'FakeWriteSeller', '12345', 'main', '479', 1, 1, $7,
+                 decode(repeat('55', 32), 'hex'), 'active', $4, $5, $6)",
+    )
+    .bind(reservation_id)
+    .bind(listing_id)
+    .bind(SELLER)
+    .bind(now)
+    .bind(expires)
+    .bind(issue_cmd)
+    .bind(sess_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO public.consignment_equipment_claims
+            (world_id, canonical_eid, revision, reservation_id, position_id, changed_at,
+             last_fact_id)
+         VALUES ('main', '479', 1, $1, NULL, $2, $1)",
+    )
+    .bind(reservation_id)
+    .bind(now)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let fact_id = new_id();
+    sqlx::query(
+        "INSERT INTO public.user_blacklist_history
+            (id, user_id, public_reason, actor, blacklisted_at)
+         VALUES ($1, $2, 'auto-close fixture', 'fixture-admin', clock_timestamp())",
+    )
+    .bind(fact_id)
+    .bind(SELLER)
+    .execute(f.pool())
+    .await
+    .unwrap();
+    let cmd =
+        auto(new_internal_command_id(), listing_id, AutoCloseEvidence::SellerIneligible(fact_id));
+    let outcome = f.store.auto_close(cmd).await.unwrap().into_result().unwrap();
+    assert!(matches!(outcome, ListingAutoCloseEffect::Terminated(_)));
+
+    let res_state: String = sqlx::query_scalar(
+        "SELECT state FROM public.consignment_deposit_reservations WHERE id = $1",
+    )
+    .bind(reservation_id)
+    .fetch_one(f.pool())
+    .await
+    .unwrap();
+    assert_eq!(res_state, "retired");
+
+    let claim_holder: Option<Uuid> = sqlx::query_scalar(
+        "SELECT reservation_id FROM public.consignment_equipment_claims
+         WHERE world_id = 'main' AND canonical_eid = '479'",
+    )
+    .fetch_one(f.pool())
+    .await
+    .unwrap();
+    assert_eq!(claim_holder, None);
+}

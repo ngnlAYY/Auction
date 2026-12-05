@@ -5,6 +5,7 @@ import type { OrderEvidenceItemV2 } from "@auction/contracts/dto/admin/consignme
 import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
+import { Match, Switch } from "solid-js";
 
 import { evidenceKeys } from "./order-labels";
 
@@ -25,37 +26,41 @@ function Field(props: { readonly label: string; readonly children: JSX.Element }
 
 /** 恢复段条目的字段；ID 只作为核对线索显示。 */
 export function RecoveryEvidenceFields(props: { readonly item: RecoveryItem }): JSX.Element {
-  const item = props.item;
-  switch (item.kind) {
-    case "closure":
-      return (
-        <>
-          <Field label={t("consignment-evidence-field-closure")}>
-            {t(evidenceKeys.closure(item.closure_kind))}
-          </Field>
-          <Time value={item.closed_at} />
-        </>
-      );
-    case "resolution":
-      return (
-        <>
-          <Field label={t("consignment-evidence-field-action")}>
-            {t(evidenceKeys.action(item.action))}
-          </Field>
-          <Field label={t("consignment-evidence-field-evidence-id")}>
-            <code>{item.evidence_id}</code>
-          </Field>
-          <Time value={item.resolved_at} />
-        </>
-      );
-    case "recheck":
-      return (
-        <>
-          <Field label={t("consignment-evidence-field-work-id")}>
-            <code>{item.work_id}</code>
-          </Field>
-          <Time value={item.requested_at} />
-        </>
-      );
-  }
+  return (
+    <Switch>
+      <Match when={props.item.kind === "closure" ? props.item : null}>
+        {(closure) => (
+          <>
+            <Field label={t("consignment-evidence-field-closure")}>
+              {t(evidenceKeys.closure(closure().closure_kind))}
+            </Field>
+            <Time value={closure().closed_at} />
+          </>
+        )}
+      </Match>
+      <Match when={props.item.kind === "resolution" ? props.item : null}>
+        {(resolution) => (
+          <>
+            <Field label={t("consignment-evidence-field-action")}>
+              {t(evidenceKeys.action(resolution().action))}
+            </Field>
+            <Field label={t("consignment-evidence-field-evidence-id")}>
+              <code>{resolution().evidence_id}</code>
+            </Field>
+            <Time value={resolution().resolved_at} />
+          </>
+        )}
+      </Match>
+      <Match when={props.item.kind === "recheck" ? props.item : null}>
+        {(recheck) => (
+          <>
+            <Field label={t("consignment-evidence-field-work-id")}>
+              <code>{recheck().work_id}</code>
+            </Field>
+            <Time value={recheck().requested_at} />
+          </>
+        )}
+      </Match>
+    </Switch>
+  );
 }

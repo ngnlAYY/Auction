@@ -84,11 +84,6 @@ pub(crate) fn page() -> Element {
         }
     };
     let current = query_state();
-    let mut scope_query = query.clone();
-    let mut status_query = query.clone();
-    let mut match_query = query.clone();
-    let mut kind_query = query.clone();
-    let mut world_query = query;
 
     rsx! {
         section { class: "admin-settlement-returns", aria_labelledby: "settlement-returns-title",
@@ -114,86 +109,110 @@ pub(crate) fn page() -> Element {
                     }
                 }
             }
-            div { class: "admin-settlement-returns__filters",
-                label {
-                    {t!("settlement-return-filter-scope")}
-                    select {
-                        value: if current.all { "all" } else { "open" },
-                        onchange: move |event| {
-                            push_filter(&mut scope_query, |next| next.all = event.value() == "all");
-                        },
-                        option { value: "open", {t!("settlement-return-scope-open")} }
-                        option { value: "all", {t!("settlement-return-scope-all")} }
-                    }
+            {returns_filter_bar(current, query)}
+            {content}
+        }
+    }
+}
+
+fn returns_filter_bar(current: ReturnsQuery, query: QueryState<ReturnsQuery>) -> Element {
+    let mut scope_query = query.clone();
+    let mut status_query = query.clone();
+    let mut match_query = query.clone();
+    let mut kind_query = query.clone();
+    let mut world_query = query;
+    rsx! {
+        div { class: "admin-settlement-returns__filters",
+            label {
+                {t!("settlement-return-filter-scope")}
+                select {
+                    value: if current.all { "all" } else { "open" },
+                    onchange: move |event| {
+                        push_filter(&mut scope_query, |next| next.all = event.value() == "all");
+                    },
+                    option { value: "open", {t!("settlement-return-scope-open")} }
+                    option { value: "all", {t!("settlement-return-scope-all")} }
                 }
-                label {
-                    {t!("settlement-return-filter-status")}
-                    select {
-                        value: current.status.clone(),
-                        onchange: move |event| {
-                            push_filter(&mut status_query, |next| {
-                                next.status =
-                                    closed_choice(&ADMIN_SETTLEMENT_RETURN_STATUSES, &event.value());
-                            });
-                        },
-                        option { value: "", {t!("settlement-return-filter-any")} }
-                        for status in ADMIN_SETTLEMENT_RETURN_STATUSES {
-                            option { value: status, {label(status_key, status)} }
+            }
+            label {
+                {t!("settlement-return-filter-status")}
+                select {
+                    value: current.status.clone(),
+                    onchange: move |event| {
+                        push_filter(&mut status_query, |next| {
+                            next.status =
+                                closed_choice(&ADMIN_SETTLEMENT_RETURN_STATUSES, &event.value());
+                        });
+                    },
+                    option { value: "", selected: current.status.is_empty(), {t!("settlement-return-filter-any")} }
+                    for status in ADMIN_SETTLEMENT_RETURN_STATUSES {
+                        // 动态选项在 select 之后挂载，逐项标记 selected 以保持首帧选中与地址栏筛选一致。
+                        option {
+                            value: status,
+                            selected: current.status == status,
+                            {label(status_key, status)}
                         }
-                    }
-                }
-                label {
-                    {t!("settlement-return-filter-match")}
-                    select {
-                        value: current.match_state.clone(),
-                        onchange: move |event| {
-                            push_filter(&mut match_query, |next| {
-                                next.match_state = closed_choice(
-                                    &ADMIN_SETTLEMENT_RETURN_MATCH_STATES,
-                                    &event.value(),
-                                );
-                            });
-                        },
-                        option { value: "", {t!("settlement-return-filter-any")} }
-                        for state in ADMIN_SETTLEMENT_RETURN_MATCH_STATES {
-                            option { value: state, {label(match_key, state)} }
-                        }
-                    }
-                }
-                label {
-                    {t!("settlement-return-filter-kind")}
-                    select {
-                        value: current.obligation_kind.clone(),
-                        onchange: move |event| {
-                            push_filter(&mut kind_query, |next| {
-                                next.obligation_kind = closed_choice(
-                                    &ADMIN_SETTLEMENT_RETURN_OBLIGATION_KINDS,
-                                    &event.value(),
-                                );
-                            });
-                        },
-                        option { value: "", {t!("settlement-return-filter-any")} }
-                        for kind in ADMIN_SETTLEMENT_RETURN_OBLIGATION_KINDS {
-                            option { value: kind, {label(kind_key, kind)} }
-                        }
-                    }
-                }
-                label {
-                    {t!("settlement-return-filter-world")}
-                    select {
-                        value: current.world,
-                        onchange: move |event| {
-                            push_filter(&mut world_query, |next| {
-                                next.world = closed_choice(&["main", "isekai"], &event.value());
-                            });
-                        },
-                        option { value: "", {t!("settlement-return-filter-any")} }
-                        option { value: "main", {admin_world_label("main")} }
-                        option { value: "isekai", {admin_world_label("isekai")} }
                     }
                 }
             }
-            {content}
+            label {
+                {t!("settlement-return-filter-match")}
+                select {
+                    value: current.match_state.clone(),
+                    onchange: move |event| {
+                        push_filter(&mut match_query, |next| {
+                            next.match_state = closed_choice(
+                                &ADMIN_SETTLEMENT_RETURN_MATCH_STATES,
+                                &event.value(),
+                            );
+                        });
+                    },
+                    option { value: "", selected: current.match_state.is_empty(), {t!("settlement-return-filter-any")} }
+                    for state in ADMIN_SETTLEMENT_RETURN_MATCH_STATES {
+                        option {
+                            value: state,
+                            selected: current.match_state == state,
+                            {label(match_key, state)}
+                        }
+                    }
+                }
+            }
+            label {
+                {t!("settlement-return-filter-kind")}
+                select {
+                    value: current.obligation_kind.clone(),
+                    onchange: move |event| {
+                        push_filter(&mut kind_query, |next| {
+                            next.obligation_kind = closed_choice(
+                                &ADMIN_SETTLEMENT_RETURN_OBLIGATION_KINDS,
+                                &event.value(),
+                            );
+                        });
+                    },
+                    option { value: "", selected: current.obligation_kind.is_empty(), {t!("settlement-return-filter-any")} }
+                    for kind in ADMIN_SETTLEMENT_RETURN_OBLIGATION_KINDS {
+                        option {
+                            value: kind,
+                            selected: current.obligation_kind == kind,
+                            {label(kind_key, kind)}
+                        }
+                    }
+                }
+            }
+            label {
+                {t!("settlement-return-filter-world")}
+                select {
+                    value: current.world,
+                    onchange: move |event| {
+                        push_filter(&mut world_query, |next| {
+                            next.world = closed_choice(&["main", "isekai"], &event.value());
+                        });
+                    },
+                    option { value: "", {t!("settlement-return-filter-any")} }
+                    option { value: "main", {admin_world_label("main")} }
+                    option { value: "isekai", {admin_world_label("isekai")} }
+                }
+            }
         }
     }
 }
@@ -321,7 +340,31 @@ fn status_badge<T: ReturnEnum + ?Sized>(status: &T) -> &'static str {
 mod tests {
     use auction_contracts::ADMIN_SETTLEMENT_RETURN_STATUSES;
 
-    use super::{closed_choice, status_badge};
+    use super::{ReturnsQuery, closed_choice, returns_filter_bar, status_badge};
+    use crate::surface::query::use_returns_query_state;
+    use crate::surface::realtime::{TestPage, selected_options};
+
+    #[test]
+    fn returns_filters_mark_dynamic_options_selected_on_initial_render() {
+        let (_page, edits) = TestPage::mount(
+            || {
+                let query = use_returns_query_state();
+                let current = ReturnsQuery {
+                    all: false,
+                    status: "held".to_owned(),
+                    match_state: "unbound".to_owned(),
+                    obligation_kind: "buyer_refund".to_owned(),
+                    world: String::new(),
+                    page: 1,
+                };
+                returns_filter_bar(current, query)
+            },
+            "",
+        );
+        let mut selected = selected_options(&edits);
+        selected.sort_unstable();
+        assert_eq!(selected, ["buyer_refund", "held", "unbound"]);
+    }
 
     /// 筛选下拉框只接受闭集取值，其余回到不限。
     #[test]

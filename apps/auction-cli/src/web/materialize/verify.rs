@@ -16,6 +16,17 @@ use super::layout::{
 use crate::support::digest::sha256_bytes;
 use crate::support::files;
 
+pub(super) const MAX_DIRECTORY_DEPTH: usize = 64;
+
+/// `--web-root` 必须是不含 `..`、带名称且从根目录起全部祖先可信（非符号链接、归 root 或
+/// 当前账号、禁止 group/other 写入）的绝对路径。
+pub(super) fn require_trusted_web_root(web_root: &Path) -> anyhow::Result<()> {
+    if web_root.file_name().is_none() {
+        anyhow::bail!("--web-root 必须是带名称的绝对路径：{}", web_root.display());
+    }
+    files::require_trusted_directory(web_root, "--web-root")?;
+    Ok(())
+}
 /// 单个取回文件的字节必须等于清单摘要。
 pub(super) fn verify_file(path: &str, expected_sha256: &str, bytes: &[u8]) -> anyhow::Result<()> {
     if sha256_bytes(bytes) != expected_sha256 {
@@ -84,7 +95,7 @@ pub(super) fn verify_build_dir(
     let files_root = build_root.join(FILES_DIR);
     require_real_directory(&files_root)?;
     let mut on_disk = Vec::new();
-    walk(&files_root, "", &mut on_disk)?;
+    walk(&files_root, "", 0, &mut on_disk)?;
     if let Some(extra) = on_disk.iter().find(|path| !listed.contains(path.as_str())) {
         anyhow::bail!("build 目录存在清单外的文件：{extra}");
     }
@@ -134,8 +145,16 @@ pub(super) fn require_real_directory(path: &Path) -> anyhow::Result<()> {
     }
 }
 
-/// 递归列出 `files/` 下的普通文件；符号链接与特殊文件直接失败。
-fn walk(directory: &Path, prefix: &str, found: &mut Vec<String>) -> anyhow::Result<()> {
+/// 递归列出 `files/` 下的普通文件；符号链接、特殊文件与过深目录直接失败。
+fn walk(
+    directory: &Path,
+    prefix: &str,
+    depth: usize,
+    found: &mut Vec<String>,
+) -> anyhow::Result<()> {
+    if depth > MAX_DIRECTORY_DEPTH {
+        anyhow::bail!("build 目录深度超过 {MAX_DIRECTORY_DEPTH} 上限：{prefix}");
+    }
     let entries = fs::read_dir(directory)
         .with_context(|| format!("读取目录失败：{}", directory.display()))?;
     for entry in entries {
@@ -145,7 +164,11 @@ fn walk(directory: &Path, prefix: &str, found: &mut Vec<String>) -> anyhow::Resu
         let relative = if prefix.is_empty() { name.to_owned() } else { format!("{prefix}/{name}") };
         let file_type = entry.file_type().context("读取文件类型失败")?;
         if file_type.is_dir() {
-            walk(&entry.path(), &relative, found)?;
+            let child_depth = depth + 1;
+            if child_depth > MAX_DIRECTORY_DEPTH {
+                anyhow::bail!("build 目录深度超过 {MAX_DIRECTORY_DEPTH} 上限：{relative}");
+            }
+            walk(&entry.path(), &relative, child_depth, found)?;
         } else if file_type.is_file() {
             if found.len() >= MAX_FILES {
                 anyhow::bail!("build 目录文件数超过上限");
@@ -156,4 +179,80 @@ fn walk(directory: &Path, prefix: &str, found: &mut Vec<String>) -> anyhow::Resu
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+
+    use uuid::Uuid;
+
+    use super::{MAX_DIRECTORY_DEPTH, require_trusted_web_root, walk};
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!("auction-web-verify-{}", Uuid::new_v4()));
+            fs::create_dir(&path).expect("建立测试目录");
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755))
+                .expect("设置测试目录权限");
+            Self(path)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700));
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn walk_enforces_maximum_directory_depth() {
+        let root = TempDir::new();
+        let mut cursor = root.0.clone();
+        for depth in 1..=MAX_DIRECTORY_DEPTH {
+            cursor.push(format!("d{depth}"));
+            fs::create_dir(&cursor).expect("建立嵌套目录");
+        }
+        fs::write(cursor.join("index.html"), b"ok").expect("写入边界文件");
+
+        let mut found = Vec::new();
+        walk(&root.0, "", 0, &mut found).expect("恰达深度上限应通过");
+        assert_eq!(found.len(), 1);
+
+        let too_deep = cursor.join("too-deep");
+        fs::create_dir(&too_deep).expect("建立超深目录");
+        let mut rejected = Vec::new();
+        let error = walk(&root.0, "", 0, &mut rejected).expect_err("超过深度上限必须拒绝");
+        assert!(format!("{error:#}").contains("深度超过"), "{error:#}");
+    }
+
+    #[test]
+    fn require_trusted_web_root_accepts_trusted_absolute_dir_and_rejects_unsafe_paths() {
+        let root = TempDir::new();
+        let trusted = root.0.join("mount");
+        fs::create_dir(&trusted).expect("建立受信任目录");
+        fs::set_permissions(&trusted, fs::Permissions::from_mode(0o755))
+            .expect("设置受信任目录权限");
+        require_trusted_web_root(&trusted).expect("受信任绝对路径应通过");
+
+        assert!(require_trusted_web_root(Path::new("/")).is_err());
+        assert!(require_trusted_web_root(Path::new("relative/web")).is_err());
+        assert!(require_trusted_web_root(&trusted.join("..").join("mount")).is_err());
+
+        let symlink = root.0.join("link-root");
+        std::os::unix::fs::symlink(&trusted, &symlink).expect("建立符号链接");
+        assert!(require_trusted_web_root(&symlink).is_err());
+
+        let writable = root.0.join("writable-ancestor");
+        fs::create_dir(&writable).expect("建立可写祖先");
+        fs::set_permissions(&writable, fs::Permissions::from_mode(0o775)).expect("设置 0775");
+        let child = writable.join("mount");
+        fs::create_dir(&child).expect("建立子目录");
+        assert!(require_trusted_web_root(&child).is_err());
+    }
 }

@@ -22,24 +22,85 @@ use super::first_dispatch::{payload_equipment_ids, payload_matches};
 use super::round::load_by_delivery;
 use crate::database::DatabaseStore;
 use crate::database::consignment::commands::errors::WriteError;
+use crate::database::mail::originals::work_claim::claim_lease_micros;
 use crate::database::settlement::fulfillment::manual_reconcile_in_transaction;
 
 /// 一次最多锁定的候选数；只领取其中第一个可领的，其余在提交时释放留给下一次。
 const CANDIDATES: i64 = 16;
 
-/// 可领取的寄售派发义务谓词（`$1` 为当前时刻）；别名 `o` 义务、`f` 履约行、`prerequisite`
+/// 可领取的寄售派发义务谓词（要求外层物化 `sql_clock`）；别名 `o` 义务、`f` 履约行、`prerequisite`
 /// 前置履约行、`d` 最新轮的投递。
 macro_rules! dispatchable {
     () => {
         "o.contract_id IS NOT NULL
     AND o.business_state = 'ready'
     AND f.execution_state IN ('pending', 'prepared', 'enqueued')
-    AND ((f.claim_token IS NULL AND (f.next_attempt_at IS NULL OR f.next_attempt_at <= $1))
-         OR f.claim_expires_at <= $1)
+    AND ((f.claim_token IS NULL AND (f.next_attempt_at IS NULL OR f.next_attempt_at <= (SELECT at FROM sql_clock)))
+         OR f.claim_expires_at <= (SELECT at FROM sql_clock))
     AND (o.prerequisite_obligation_id IS NULL OR prerequisite.execution_state = 'satisfied')
     AND (d.status IN ('prepared', 'pending')
-         OR (d.status = 'claimed' AND d.lease_expires_at <= $1))
-    AND ((f.delivery_id IS NULL AND f.execution_state = 'pending') OR f.delivery_id = d.id)"
+         OR (d.status = 'claimed' AND d.lease_expires_at <= (SELECT at FROM sql_clock)))
+    AND ((f.delivery_id IS NULL AND f.execution_state = 'pending') OR f.delivery_id = d.id)
+    AND (
+        o.obligation_kind = 'buyer_refund'
+        OR NOT EXISTS (
+            SELECT 1 FROM public.consignment_funded_sales AS funded
+            WHERE funded.contract_id = o.contract_id
+              AND funded.disposition = 'refund_converted')
+    )
+    AND NOT EXISTS (
+        SELECT 1 FROM public.consignment_sale_closures AS closure
+        WHERE closure.contract_id = o.contract_id
+          AND closure.closure_kind = 'cancelled_unpaid')
+    AND (
+        o.obligation_kind IN ('buyer_refund', 'seller_payout')
+        OR EXISTS (
+            SELECT 1
+            FROM public.consignment_contracts AS contract
+            JOIN public.consignment_custody_positions AS position
+              ON position.id = contract.position_id
+            WHERE contract.contract_id = o.contract_id
+              AND position.current_generation = contract.generation
+              AND position.state NOT IN ('lost', 'season_ended')
+              AND NOT EXISTS (
+                  SELECT 1 FROM public.consignment_handoff_proofs AS handoff
+                  WHERE handoff.position_id = contract.position_id
+                    AND handoff.generation = contract.generation)
+              AND NOT EXISTS (
+                  SELECT 1 FROM public.consignment_loss_facts AS loss
+                  WHERE loss.position_id = contract.position_id
+                    AND loss.generation = contract.generation)
+              AND (
+                  (o.obligation_kind = 'withdrawn_return' AND contract.kind = 'withdrawal')
+                  OR (
+                      o.obligation_kind IN (
+                          'winner_equipment_cod',
+                          'winner_equipment_handoff',
+                          'winner_payment_carrier_cod'
+                      )
+                      AND contract.kind = 'sale'
+                      AND NOT EXISTS (
+                          SELECT 1 FROM public.consignment_sale_closures AS closure
+                          WHERE closure.contract_id = contract.contract_id)
+                      AND (
+                          o.obligation_kind <> 'winner_equipment_cod'
+                          OR (
+                              NOT EXISTS (
+                                  SELECT 1 FROM public.consignment_funded_sales AS funded
+                                  WHERE funded.contract_id = contract.contract_id)
+                              AND NOT EXISTS (
+                                  SELECT 1 FROM public.consignment_return_dispositions AS disp
+                                  WHERE disp.contract_id = contract.contract_id
+                                    AND disp.leg = 'original'
+                                    AND disp.buyer_right IN (
+                                        'close_at_limit', 'terminate_unpaid',
+                                        'convert_to_refund', 'close_old_season'))
+                          )
+                      )
+                  )
+              )
+        )
+    )"
     };
 }
 
@@ -66,10 +127,13 @@ impl DatabaseStore {
         now: Timestamp,
         lease_until: Timestamp,
     ) -> Result<Option<DispatchWorkClaim>, WriteError> {
+        let lease_micros = claim_lease_micros("consignment-dispatch", now, lease_until)?;
         let mut transaction = self.pool().begin().await?;
         // 先按创建顺序截取有界候选，再按 UUID 锁义务；被他人锁住的候选直接跳过。
+        // 统一使用单次物化 `clock_timestamp()`，与 `lease.rs`/`attempt.rs` 租约判据同源（[ST-P1-13]）。
         let obligation_ids = sqlx::query_scalar::<_, Uuid>(concat!(
-            "WITH candidates AS MATERIALIZED (
+            "WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at),
+                  candidates AS MATERIALIZED (
                  SELECT o.id FROM ",
             dispatch_sources!(),
             "
@@ -77,32 +141,31 @@ impl DatabaseStore {
             dispatchable!(),
             "
                  ORDER BY o.created_at, o.id
-                 LIMIT $2
+                 LIMIT $1
              )
              SELECT o.id FROM public.settlement_obligations AS o
              JOIN candidates ON candidates.id = o.id
              WHERE o.business_state = 'ready' AND o.contract_id IS NOT NULL
              ORDER BY o.id FOR UPDATE OF o SKIP LOCKED"
         ))
-        .bind(now)
         .bind(CANDIDATES)
         .fetch_all(&mut *transaction)
         .await?;
 
         // 再锁履约行（先义务后履约，与拍卖领取同锁序）；锁后用同一谓词复核。
         let rows = sqlx::query(concat!(
-            "SELECT f.obligation_id, f.execution_state, f.claim_fencing, f.state_version,
+            "WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at)
+             SELECT f.obligation_id, f.execution_state, f.claim_fencing, f.state_version,
                     d.id AS delivery_id, d.payload
              FROM ",
             dispatch_sources!(),
             "
-             WHERE o.id = ANY($2) AND ",
+             WHERE o.id = ANY($1) AND ",
             dispatchable!(),
             "
              ORDER BY f.obligation_id
              FOR UPDATE OF f SKIP LOCKED"
         ))
-        .bind(now)
         .bind(&obligation_ids)
         .fetch_all(&mut *transaction)
         .await?;
@@ -124,19 +187,20 @@ impl DatabaseStore {
             let claim_token = Uuid::new_v4();
             // 条件更新：只接管空闲或已过期的 claim；并发领取者在行锁后看到新 claim 即放弃。
             let updated = sqlx::query(
-                "UPDATE public.settlement_obligation_fulfillments
-                 SET claim_token = $2, claimed_at = $3, claim_expires_at = $4, claim_fencing = $5,
-                     state_version = state_version + 1, next_attempt_at = NULL,
-                     updated_at = statement_timestamp()
+                "WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at)
+                 UPDATE public.settlement_obligation_fulfillments
+                 SET claim_token = $2, claimed_at = (SELECT at FROM sql_clock),
+                     claim_expires_at = (SELECT at FROM sql_clock) + ($3 * interval '1 microsecond'),
+                     claim_fencing = $4, state_version = state_version + 1, next_attempt_at = NULL,
+                     updated_at = (SELECT at FROM sql_clock)
                  WHERE obligation_id = $1
                    AND execution_state IN ('pending', 'prepared', 'enqueued')
-                   AND ((claim_token IS NULL AND (next_attempt_at IS NULL OR next_attempt_at <= $3))
-                        OR claim_expires_at <= $3)",
+                   AND ((claim_token IS NULL AND (next_attempt_at IS NULL OR next_attempt_at <= (SELECT at FROM sql_clock)))
+                        OR claim_expires_at <= (SELECT at FROM sql_clock))",
             )
             .bind(obligation_id)
             .bind(claim_token)
-            .bind(now)
-            .bind(lease_until)
+            .bind(lease_micros)
             .bind(claim_fencing)
             .execute(&mut *transaction)
             .await?;

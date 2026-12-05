@@ -26,6 +26,9 @@ use crate::database::consignment::deposit::primitives::{
 use crate::database::consignment::eligibility::accounts::lock_seller_eligibility;
 use crate::database::consignment::listings::projection::anonymous_seller_lock_key;
 use crate::database::consignment::refusal::buyer_sanction_pending;
+use crate::database::settlement::funding::consignment::preflight::{
+    has_main_mail_readiness, read_active_bot_preflight_in_conn, read_uid_preflight_in_conn,
+};
 
 /// 锁内读出的挂单行。
 pub(super) struct ListingRow {
@@ -262,7 +265,30 @@ pub(super) async fn load_purchase(
     let buyer_sanction_pending =
         buyer_sanction_pending(connection, UserId::from_uuid(buyer_user_id)).await?;
     let funding = match preflight {
-        Ok(fact) => strict_cash_boundary_required(purchase_funding(fact)),
+        Ok(fact) => match strict_cash_boundary_required(purchase_funding(fact)) {
+            PurchaseFunding::Ready(pre_freeze) => {
+                // 在已开启的 SERIALIZABLE 事务内同连接重读冻结，避免购前只读预检与写入不可变
+                // `consignment_sales` 之间发生账户冻结、阻断、凭据停用或边界变化（不变量 2、10）。
+                let map_funding_err = |error: FundingError| -> WriteError {
+                    if matches!(error, FundingError::SerializationConflict) {
+                        WriteError::RetryConflict
+                    } else {
+                        tracing::warn!(%error, "寄售购买事务内资金复检失败");
+                        ConsignmentError::Unavailable.into()
+                    }
+                };
+                let has_readiness =
+                    has_main_mail_readiness(connection).await.map_err(map_funding_err)?;
+                let fresh_fact = if has_readiness {
+                    read_active_bot_preflight_in_conn(connection).await
+                } else {
+                    read_uid_preflight_in_conn(connection, &pre_freeze.uid).await
+                }
+                .map_err(map_funding_err)?;
+                strict_cash_boundary_required(purchase_funding(&fresh_fact))
+            }
+            PurchaseFunding::Unavailable => PurchaseFunding::Unavailable,
+        },
         // 预检读取失败不是确定的业务拒绝：不写回执，调用方以同命令 ID 原样重试。
         Err(error) => {
             tracing::warn!(%error, "寄售购买资金预检读取失败");

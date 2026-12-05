@@ -9,10 +9,10 @@ use std::{
     sync::Arc,
 };
 
-use auction_contracts::{SetupErrorResponse, SetupResponse};
+use auction_contracts::SetupResponse;
 use auction_http::WebScriptPolicy;
 use auction_storage::postgres_connect_options;
-use axum::{Json, Router, extract::DefaultBodyLimit, http::StatusCode, routing::post};
+use axum::{Json, Router, extract::DefaultBodyLimit, routing::post};
 use rust_embed::RustEmbed;
 use tokio::{
     net::TcpListener,
@@ -71,14 +71,16 @@ struct FirstRunState {
     token: String,
     token_file: PathBuf,
     policy: Arc<FirstRunPolicy>,
+    defense: Arc<access::SetupDefense>,
     operation: Mutex<SetupOperation>,
 }
 
-/// 门禁中间件与处理 handler 共享同一份只读策略；脚本 CSP 由装配根按 surface 显式选择。
+/// 门禁中间件与处理 handler 共享同一份只读策略和限流防线；脚本 CSP 由装配根按 surface 显式选择。
 #[derive(Clone)]
 struct SetupBoundary {
     policy: Arc<FirstRunPolicy>,
     web_script_policy: WebScriptPolicy,
+    defense: Arc<access::SetupDefense>,
 }
 
 /// 首次设置路由的唯一装配入口；测试与运行期共用，避免测试绕过门禁或策略接线。
@@ -86,7 +88,11 @@ fn first_run_router<A: RustEmbed + 'static>(
     state: Arc<FirstRunState>,
     web_script_policy: WebScriptPolicy,
 ) -> Router {
-    let boundary = SetupBoundary { policy: Arc::clone(&state.policy), web_script_policy };
+    let boundary = SetupBoundary {
+        policy: Arc::clone(&state.policy),
+        web_script_policy,
+        defense: Arc::clone(&state.defense),
+    };
     Router::new()
         .route("/api/v1/setup/verify", post(verify))
         .route("/api/v1/setup/validate", post(validate))
@@ -112,8 +118,7 @@ enum SetupStatus {
     OutcomeUnknown,
 }
 
-type SetupFailure = (StatusCode, Json<SetupErrorResponse>);
-type SetupResult = Result<Json<SetupResponse>, SetupFailure>;
+type SetupResult = Result<Json<SetupResponse>, handlers::SetupFailure>;
 
 /// 启动仅绑定 127.0.0.1 的初始化进程；完成写入后退出，不自动进入正式 Admin 模式。
 /// `web_script_policy` 由装配根按设置页实际使用的前端技术栈显式给出。
@@ -255,12 +260,14 @@ pub async fn run_first_run_with_policy<A: RustEmbed + 'static>(
         TcpListener::bind(policy.listen).await.map_err(|_| "cannot bind setup listener")?;
     let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     let token_file = create_setup_token_file(&options.output_dir, &token)?;
+    let mut token_guard = SetupTokenGuard(Some(token_file.clone()));
     let (shutdown_sender, shutdown_receiver) = oneshot::channel();
     let state = Arc::new(FirstRunState {
         options,
         token,
         token_file,
         policy: Arc::clone(&policy),
+        defense: Arc::new(access::SetupDefense::default()),
         operation: Mutex::new(SetupOperation {
             status: SetupStatus::Pending,
             shutdown: Some(shutdown_sender),
@@ -288,10 +295,28 @@ pub async fn run_first_run_with_policy<A: RustEmbed + 'static>(
         SetupStatus::Completed(target)
             if matches!(reason, lifecycle::ShutdownReason::Completed) =>
         {
+            token_guard.disarm();
             Ok(FirstRunOutcome::Completed { confirmed_database: target.take() })
         }
         SetupStatus::OutcomeUnknown => Ok(FirstRunOutcome::OutcomeUnknown),
         _ => Ok(FirstRunOutcome::Interrupted),
+    }
+}
+
+/// 异常退出、取消或未完成收口时自动清理一次性设置令牌文件及其私有目录。
+struct SetupTokenGuard(Option<PathBuf>);
+
+impl SetupTokenGuard {
+    fn disarm(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for SetupTokenGuard {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = remove_setup_token(&path);
+        }
     }
 }
 
@@ -318,8 +343,8 @@ mod tests {
 
     use super::{
         FirstRunPolicy, FirstRunServerOptions, FirstRunState, SetupOperation, SetupStatus,
-        complete, create_setup_token_file, first_run_router, remove_setup_token,
-        write_setup_banner,
+        access::SetupDefense, complete, create_setup_token_file, first_run_router,
+        remove_setup_token, write_setup_banner,
     };
 
     const DATABASE_TARGET: &str = "host=%3A%3A1&port=5432&name=%E6%8B%8D%E5%8D%96+%26+%25";
@@ -454,7 +479,7 @@ mod tests {
             token: "fixture-token".to_owned(),
             token_file: std::env::temp_dir().join("auction-setup-fixture-token/token"),
             policy: Arc::new(FirstRunPolicy::default()),
-
+            defense: Arc::new(SetupDefense::default()),
             operation: Mutex::new(SetupOperation { status: SetupStatus::Pending, shutdown: None }),
         })
     }
@@ -710,6 +735,7 @@ mod tests {
             token_file: std::env::temp_dir().join("auction-setup-fixture-token/token"),
 
             policy: Arc::new(FirstRunPolicy { initialize_and_start, ..FirstRunPolicy::default() }),
+            defense: Arc::new(SetupDefense::default()),
             operation: Mutex::new(SetupOperation { status: SetupStatus::Pending, shutdown: None }),
         })
     }
@@ -818,5 +844,98 @@ mod tests {
             assert_eq!(actual.as_ref(), body.trim_end().as_bytes());
             assert!(!state.options.output_dir.exists());
         }
+    }
+
+    #[test]
+    fn setup_token_guard_cleans_up_on_abnormal_drop_and_skips_when_disarmed() {
+        let root =
+            std::env::temp_dir().join(format!("auction-setup-guard-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&root).unwrap();
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        let output_dir = root.join("config");
+        let token_file = create_setup_token_file(&output_dir, "fixture-token").unwrap();
+        assert!(token_file.exists());
+        let token_dir = token_file.parent().unwrap().to_path_buf();
+
+        {
+            let _guard = super::SetupTokenGuard(Some(token_file.clone()));
+        }
+        assert!(!token_file.exists(), "异常退出/Drop 必须清理 setup token 文件");
+        assert!(!token_dir.exists(), "异常退出/Drop 必须清理 setup token 私有目录");
+
+        let token_file_kept = create_setup_token_file(&output_dir, "fixture-token-2").unwrap();
+        {
+            let mut guard = super::SetupTokenGuard(Some(token_file_kept.clone()));
+            guard.disarm();
+        }
+        assert!(token_file_kept.exists(), "显式解除守卫后不重复删除");
+        remove_setup_token(&token_file_kept).unwrap();
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn setup_endpoints_enforce_source_rate_limit_and_failure_backoff_without_leaking_token() {
+        // 1. 正常 setup 请求（verify + validate）不被限流误伤。
+        let normal_state = setup_state();
+        let ok_verify =
+            setup_response(Arc::clone(&normal_state), WebScriptPolicy::Solid, "127.0.0.1:8091")
+                .await;
+        assert_eq!(response_status(&ok_verify), StatusCode::OK.as_u16());
+
+        // 2. 连续 5 次错误令牌触发全局失败退避，第 6 次（跨 endpoint 且不泄漏 token）返回 429。
+        let backoff_state = setup_state();
+        for attempt in 0..5 {
+            let path = if attempt % 2 == 0 { "verify" } else { "validate" };
+            let request = format!(
+                "POST /api/v1/setup/{path} HTTP/1.1\r\nhost: 127.0.0.1:8091\r\nx-setup-token: wrong-token\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+            );
+            let response = raw_setup_response::<NoAssets>(
+                Arc::clone(&backoff_state),
+                WebScriptPolicy::Solid,
+                &request,
+            )
+            .await;
+            assert_eq!(response_status(&response), StatusCode::FORBIDDEN.as_u16());
+            assert!(!response.contains("fixture-token"));
+        }
+        for path in ["verify", "validate", "complete"] {
+            let request = format!(
+                "POST /api/v1/setup/{path} HTTP/1.1\r\nhost: 127.0.0.1:8091\r\nx-setup-token: fixture-token\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+            );
+            let limited = raw_setup_response::<NoAssets>(
+                Arc::clone(&backoff_state),
+                WebScriptPolicy::Solid,
+                &request,
+            )
+            .await;
+            assert_eq!(response_status(&limited), StatusCode::TOO_MANY_REQUESTS.as_u16(), "{path}");
+            assert!(response_header(&limited, "retry-after").is_some(), "{path}");
+            assert_eq!(response_header(&limited, "cache-control"), Some("no-store"));
+            assert!(!limited.contains("fixture-token"));
+        }
+        // 页面读取不受 API 失败退避阻断。
+        let page = raw_setup_response::<SolidSetupAssets>(
+            Arc::clone(&backoff_state),
+            WebScriptPolicy::Solid,
+            SETUP_PAGE_REQUEST,
+        )
+        .await;
+        assert_eq!(response_status(&page), StatusCode::OK.as_u16());
+
+        // 3. 单来源超出窗口配额（30 次）后返回 429 与 Retry-After。
+        let quota_state = setup_state();
+        for _ in 0..30 {
+            let ok =
+                setup_response(Arc::clone(&quota_state), WebScriptPolicy::Solid, "127.0.0.1:8091")
+                    .await;
+            assert_eq!(response_status(&ok), StatusCode::OK.as_u16());
+        }
+        let limited =
+            setup_response(Arc::clone(&quota_state), WebScriptPolicy::Solid, "127.0.0.1:8091")
+                .await;
+        assert_eq!(response_status(&limited), StatusCode::TOO_MANY_REQUESTS.as_u16());
+        assert!(response_header(&limited, "retry-after").is_some());
+        assert!(limited.contains(r#""code":"rate_limited""#));
+        assert!(!limited.contains("fixture-token"));
     }
 }

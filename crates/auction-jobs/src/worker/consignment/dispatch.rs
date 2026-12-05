@@ -20,6 +20,7 @@ use auction_application::consignment::{
     WriteStart,
 };
 use auction_application::delivery::DeliverySendCredentialBinding;
+use auction_application::operations::{CriticalWriteKind, ExternalWriteLifecycle};
 use auction_application::settlement::SettlementInternalEvidenceSnapshot;
 use auction_domain::consignment::dispatch::{
     AttemptKey, DispatchRoundKey, EvidenceCategory, FrozenDispatchIdentity,
@@ -27,8 +28,10 @@ use auction_domain::consignment::dispatch::{
 use auction_observability::WorkerResult;
 use auction_time::Timestamp;
 use tokio::sync::{Notify, watch};
+use tokio::time::Instant;
 use uuid::Uuid;
 
+use super::commit_headroom;
 use crate::worker::loop_control::{LoopWait, run_wake_loop};
 
 const IDLE_POLL: Duration = Duration::from_secs(5);
@@ -165,11 +168,22 @@ pub struct ConsignmentDispatchRuntime {
 }
 
 impl ConsignmentDispatchRuntime {
-    /// 处理一项工作。只有本次起写首次提交时才 POST，且只 POST 一次。
+    /// 处理一项工作（无关键外写守卫版本，供独立测试调用）。
     pub async fn run_once(&self) -> Result<DispatchRound, ConsignmentError> {
+        self.run_once_with_lifecycle(&ExternalWriteLifecycle::default()).await
+    }
+
+    /// 处理一项工作：从租约时长减去安全提交余量派生截止，并在起写围栏前接入
+    /// `ExternalWriteLifecycle::enter_critical()`。只有本次起写首次提交时才 POST，且只 POST 一次。
+    pub async fn run_once_with_lifecycle(
+        &self,
+        lifecycle: &ExternalWriteLifecycle,
+    ) -> Result<DispatchRound, ConsignmentError> {
         let Some(work) = self.work.claim_next(&self.worker_id, self.lease_duration).await? else {
             return Ok(DispatchRound::Idle);
         };
+        let budget = self.lease_duration.saturating_sub(commit_headroom(self.lease_duration));
+        let deadline = Instant::now() + budget;
         let (attempt, claim_token) = match self.work.lease_round(&work).await? {
             DispatchLease::Leased { attempt, claim_token } => (attempt, claim_token),
             DispatchLease::Busy => return Ok(DispatchRound::Deferred),
@@ -179,12 +193,37 @@ impl ConsignmentDispatchRuntime {
                 return Ok(DispatchRound::Closed);
             }
         };
-        let Some(prepared) = self.transport.prepare(&work, attempt, claim_token).await? else {
-            // 尚未起写：租约到期后可由任一 executor 重新领取，不产生任何外写。
-            return Ok(DispatchRound::Deferred);
+        let prepared = match tokio::time::timeout_at(
+            deadline,
+            self.transport.prepare(&work, attempt, claim_token),
+        )
+        .await
+        {
+            Ok(Ok(Some(prepared))) => prepared,
+            Ok(Ok(None)) => {
+                // 尚未起写：租约到期后可由任一 executor 重新领取，不产生任何外写。
+                return Ok(DispatchRound::Deferred);
+            }
+            Ok(Err(error)) => return Err(error),
+            Err(elapsed) => {
+                tracing::warn!(
+                    code = "dispatch_prepare_timeout",
+                    error = %elapsed,
+                    "寄售派发写前准备达到租约预算上限，延后重试"
+                );
+                return Ok(DispatchRound::Deferred);
+            }
         };
+        if Instant::now() >= deadline {
+            return Ok(DispatchRound::Deferred);
+        }
         self.service.start_attempt(work.key, attempt, claim_token, work.frozen.clone()).await?;
         let credential = Some(prepared.credential.clone());
+        // 起写围栏前登记关键外写守卫：停机先赢时不进入 sending 围栏，零外写让出。
+        let activity = lifecycle.activity(CriticalWriteKind::DeliverySend);
+        if !activity.enter_critical() {
+            return Ok(DispatchRound::Deferred);
+        }
         // 现金腿把同会话资金证据借给起写事务核对；证据只决定首次提交，不进摘要（不变量 4、6）。
         let started = match &prepared.cash_evidence {
             Some(evidence) => {
@@ -196,9 +235,26 @@ impl ConsignmentDispatchRuntime {
         };
         let permit = match started {
             WriteStart::FirstCommitted { permit, .. } => permit,
-            WriteStart::AlreadyCommitted(_) => return Ok(DispatchRound::Closed),
+            WriteStart::AlreadyCommitted(_) => {
+                activity.complete();
+                return Ok(DispatchRound::Closed);
+            }
         };
-        match self.transport.execute(prepared, permit).await? {
+        let executed =
+            match tokio::time::timeout_at(deadline, self.transport.execute(prepared, permit)).await
+            {
+                Ok(result) => result?,
+                Err(elapsed) => {
+                    // 许可已提交：超时按未知处理，绝不重发（不变量 4）。
+                    tracing::warn!(
+                        code = "dispatch_execute_timeout",
+                        error = %elapsed,
+                        "寄售派发发送达到租约截止，结果未知"
+                    );
+                    DispatchExecution::Unknown
+                }
+            };
+        let round = match executed {
             DispatchExecution::Proven(sent) => {
                 self.service
                     .record_evidence(RecordEvidenceInput {
@@ -215,20 +271,32 @@ impl ConsignmentDispatchRuntime {
                         // 由人工核对按 Sent 箱补证。
                         tracing::warn!(code = error_code(*error), "寄售派发已证发出但证据未落库");
                     })?;
-                Ok(DispatchRound::Sent)
+                DispatchRound::Sent
             }
             DispatchExecution::Unknown => {
                 tracing::warn!(code = "dispatch_write_unknown", "寄售派发结果未知，转人工核对");
-                Ok(DispatchRound::Unknown)
+                DispatchRound::Unknown
             }
-        }
+        };
+        activity.complete();
+        Ok(round)
     }
 }
 
-/// 运行派发 executor，直到 drain 或 owner 离开。
+/// 运行派发 executor（无关键外写守卫版本，供独立测试调用）。
 pub async fn run(
     runtime: Arc<ConsignmentDispatchRuntime>,
     drain: watch::Receiver<bool>,
+    observe: impl Fn(WorkerResult, Duration) + Send + Sync,
+) {
+    run_with_lifecycle(runtime, drain, ExternalWriteLifecycle::default(), observe).await;
+}
+
+/// 运行派发 executor，直到 drain 或 owner 离开，并在每次外写期间持关键排空守卫。
+pub async fn run_with_lifecycle(
+    runtime: Arc<ConsignmentDispatchRuntime>,
+    drain: watch::Receiver<bool>,
+    lifecycle: ExternalWriteLifecycle,
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
     run_wake_loop(
@@ -238,7 +306,7 @@ pub async fn run(
         Some(runtime.paused.as_ref()),
         &observe,
         || async {
-            let outcome = match runtime.run_once().await {
+            let outcome = match runtime.run_once_with_lifecycle(&lifecycle).await {
                 Ok(DispatchRound::Sent | DispatchRound::Unknown) => {
                     (WorkerResult::Success, LoopWait::Immediate)
                 }

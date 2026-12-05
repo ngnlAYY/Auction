@@ -1,6 +1,6 @@
 //! 固定用途派生、完整头部 AAD 和带清理守卫的 AES-GCM 边界。
 
-use auction_application::mail::MailDiagnosticError;
+use auction_application::mail::{MailDiagnosticError, zeroize_bytes};
 use ring::{
     aead, hmac,
     rand::{SecureRandom, SystemRandom},
@@ -83,7 +83,7 @@ pub fn open(
             || MailDiagnosticError::Authentication,
         ))?;
     let length = opened.len();
-    plain.0[length..].fill(0);
+    zeroize_bytes(&mut plain.0[length..]);
     plain.0.truncate(length);
     Ok(plain)
 }

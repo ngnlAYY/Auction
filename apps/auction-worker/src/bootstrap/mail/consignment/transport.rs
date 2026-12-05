@@ -9,7 +9,7 @@ use auction_application::consignment::{ConsignmentError, ConsignmentFuture, Post
 use auction_application::mail::{
     ConsignmentDispositionExecution, ConsignmentDispositionProof, ConsignmentDispositionRequest,
     ConsignmentDispositionTransport, ConsignmentNotSent, ConsignmentNotSentReason,
-    ConsignmentSentUnprovenReason, PreparedDisposition, disposition_proof_observation_id,
+    ConsignmentSentUnprovenReason, PreparedDisposition,
 };
 use auction_integrations::mooglemail::{
     DispositionAction as IntegrationAction, DispositionOutcome, DispositionRequest,
@@ -44,6 +44,7 @@ impl ConsignmentDispositionTransport for MoogleMailConsignmentTransport {
             let Some(integration) = integration_request(&request) else {
                 return Ok(Err(not_sent(ConsignmentNotSentReason::RequestInvalid)));
             };
+            let observation_id = request.expected_observation_id;
             let prepared =
                 match gateway.prepare_consignment_disposition(integration, deadline).await {
                     Ok(prepared) => prepared,
@@ -52,10 +53,7 @@ impl ConsignmentDispositionTransport for MoogleMailConsignmentTransport {
             let prepared: Box<dyn PreparedDisposition> = Box::new(WorkerPreparedDisposition {
                 observed_manifest_digest: prepared.observed_manifest_digest(),
                 prepared,
-                observation_id: disposition_proof_observation_id(
-                    request.manifest.manifest_digest,
-                    false,
-                ),
+                observation_id,
             });
             Ok(Ok(prepared))
         })
@@ -72,8 +70,9 @@ impl ConsignmentDispositionTransport for MoogleMailConsignmentTransport {
                 .into_execution_handle()
                 .and_then(|handle| handle.downcast::<WorkerPreparedDisposition>().ok())
                 .ok_or(ConsignmentError::InvalidDepositRequest)?;
+            let observation_id = prepared.observation_id;
             let outcome = execute_prepared_consignment_disposition(prepared.prepared, permit).await;
-            Ok(execution_result(outcome))
+            Ok(execution_result(outcome, observation_id))
         })
     }
 }
@@ -100,11 +99,11 @@ impl MoogleMailConsignmentTransport {
         if prepared.prepared.request().action() != IntegrationAction::Take {
             return TakeExecution::Unknown;
         }
+        let observation_id = prepared.observation_id;
         match execute_prepared_consignment_disposition(prepared.prepared, permit).await {
             DispositionOutcome::Proven(proof) if proof.action() == IntegrationAction::Take => {
-                let signed = proof.clone().into_signed().is_some();
                 TakeExecution::Proven(TakeProof {
-                    observation_id: disposition_proof_observation_id(proof.proof_digest(), signed),
+                    observation_id,
                     validator_version: proof.validator_version().to_owned(),
                     proof_digest: proof.proof_digest(),
                 })
@@ -204,7 +203,10 @@ fn not_sent(reason: ConsignmentNotSentReason) -> ConsignmentNotSent {
     ConsignmentNotSent { reason, observed_manifest_digest: None }
 }
 
-fn execution_result(outcome: DispositionOutcome) -> ConsignmentDispositionExecution {
+fn execution_result(
+    outcome: DispositionOutcome,
+    observation_id: uuid::Uuid,
+) -> ConsignmentDispositionExecution {
     match outcome {
         DispositionOutcome::NotSent { reason } => ConsignmentDispositionExecution::NotSent {
             reason: map_not_sent_reason(reason),
@@ -234,7 +236,7 @@ fn execution_result(outcome: DispositionOutcome) -> ConsignmentDispositionExecut
             };
             match ConsignmentDispositionProof::from_adapter(
                 action,
-                disposition_proof_observation_id(proof.proof_digest(), signed),
+                observation_id,
                 proof.validator_version().to_owned(),
                 proof.proof_digest(),
                 proof.signature().cloned(),

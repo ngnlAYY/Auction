@@ -152,6 +152,22 @@ impl FakeRightsStore {
         }
     }
 
+    fn replay_verify(
+        state: &State,
+        command: &VerifyRightCommand,
+    ) -> Result<Option<(Stored, bool)>, RightsStoreError> {
+        match state.ledger.get(&command.command_id) {
+            None => Ok(None),
+            Some((stored, result)) if *stored == command.request_hash => Ok(Some((*result, false))),
+            Some((stored, result))
+                if command.previous_request_hashes.iter().any(|prev| prev == stored) =>
+            {
+                Ok(Some((*result, true)))
+            }
+            Some(_) => Err(RightsStoreError::CommandIdConflict),
+        }
+    }
+
     fn spend_budget(
         state: &mut State,
         browser: BrowserBinding,
@@ -293,9 +309,12 @@ impl FakeRightsStore {
         let crypto = self.crypto()?;
         let mut state = self.lock();
         let now = state.clock;
-        if let Some(Stored::Verified { right_id, version, expires_at, session }) =
-            Self::replay(&state, command.command_id, command.request_hash)?
+        if let Some((Stored::Verified { right_id, version, expires_at, session }, rotated_replay)) =
+            Self::replay_verify(&state, &command)?
         {
+            if rotated_replay {
+                return Err(RightsStoreError::ChallengeInvalid);
+            }
             // 重放仍按当前密钥复核原挑战码；密钥轮换或码被替换时失败关闭，不旋转会话。
             let invalid = RightsStoreError::ChallengeInvalid;
             let (aad, stored_mac) = {

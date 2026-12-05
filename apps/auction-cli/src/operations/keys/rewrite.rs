@@ -293,10 +293,7 @@ async fn reseal(
                 .await
                 .ok()
                 .context("新登录信封验证失败")?;
-            anyhow::ensure!(
-                login_key_bytes(&issue.key) == login_key_bytes(&verified),
-                "登录 key 重加密后明文不一致"
-            );
+            anyhow::ensure!(login_keys_match(&issue.key, &verified), "登录 key 重加密后明文不一致");
             Ok(auction_storage::RotatedKeyEnvelope {
                 ciphertext: issue.envelope.ciphertext().to_vec(),
                 nonce: issue.envelope.nonce().to_vec(),
@@ -477,8 +474,8 @@ fn parse_evidence_purpose(value: &str) -> anyhow::Result<MailEvidencePurpose> {
     }
 }
 
-fn login_key_bytes(key: &MailLoginKey) -> Vec<u8> {
-    key.with_encoded(|encoded| encoded.as_bytes().to_vec())
+fn login_keys_match(left: &MailLoginKey, right: &MailLoginKey) -> bool {
+    left.with_encoded(|expected| right.with_encoded(|actual| expected == actual))
 }
 
 #[cfg(test)]
@@ -486,6 +483,7 @@ mod tests {
     use std::sync::Arc;
 
     use auction_application::consignment::{ChallengeAad, RightChallengeCrypto};
+    use auction_application::mail::MailLoginKey;
     use auction_config::DataKeyDomain;
     use auction_domain::consignment::rights::ChallengeCode;
     use auction_integrations::{
@@ -497,6 +495,7 @@ mod tests {
 
     use super::ConsignmentSecretRow;
     use super::DomainOutcome;
+    use super::login_keys_match;
     use super::parse_evidence_purpose;
     use super::reseal_consignment_secret;
     use super::reseal_right_notice;
@@ -737,5 +736,14 @@ mod tests {
             assert!(!text.contains(OLD_KEY_ID));
             assert!(!text.contains(CURRENT_KEY_ID));
         }
+    }
+
+    #[test]
+    fn login_keys_match_compares_encoded_slices_without_heap_copies() {
+        let same_a = MailLoginKey::from_admin_manual(&"a".repeat(32)).expect("合法手工登录 key");
+        let same_b = MailLoginKey::from_admin_manual(&"a".repeat(32)).expect("合法手工登录 key");
+        let different = MailLoginKey::from_admin_manual(&"b".repeat(32)).expect("合法手工登录 key");
+        assert!(login_keys_match(&same_a, &same_b));
+        assert!(!login_keys_match(&same_a, &different));
     }
 }

@@ -3,6 +3,8 @@
 import { expect, test } from "bun:test";
 import { createComponent } from "solid-js";
 
+import { relistRejected } from "../../api/consignment-relist";
+
 import {
   ALICE,
   DETAIL,
@@ -211,5 +213,88 @@ test("200 回执的 command_id 不符按 invalid_response：记录保留，不�
   } finally {
     page.dispose();
     transport.restore();
+  }
+});
+
+test("relistRejected 正确区分 404 consignment_disabled 与写前外壳码的首次和重放", () => {
+  expect(relistRejected({ status: 404, code: "consignment_disabled" }, false)).toBe(true);
+  expect(relistRejected({ status: 404, code: "consignment_disabled" }, true)).toBe(true);
+
+  for (const code of [
+    "invalid_listing_id",
+    "invalid_command_id",
+    "invalid_listing_request",
+    "origin_forbidden",
+    "body_too_large",
+    "unsupported_media_type",
+  ] as const) {
+    const status =
+      code === "origin_forbidden"
+        ? 403
+        : code === "body_too_large"
+          ? 413
+          : code === "unsupported_media_type"
+            ? 415
+            : 400;
+    expect(relistRejected({ status, code }, false), `首次 ${code}`).toBe(true);
+    expect(relistRejected({ status, code }, true), `重放 ${code}`).toBe(false);
+  }
+});
+
+test("重列软关闭返回 404 consignment_disabled 时结案并清理未决槽（首次与重放）", async () => {
+  for (const replayScenario of [false, true] as const) {
+    let writes = 0;
+    const transport = fakeFetch((request) => {
+      if (request.url.pathname.startsWith(RECEIPTS)) return failure(404, "command_not_found");
+      if (!isWrite(request)) return response(recovered(["relist"]));
+      writes += 1;
+      if (replayScenario && writes === 1) return failure(503, "outcome_unknown");
+      return failure(404, "consignment_disabled");
+    });
+    const page = await openRelist();
+    try {
+      await settle();
+      controlEvent(page.button(RELIST), "onClick");
+      await settle();
+      if (replayScenario) {
+        expect(page.storage.get(PENDING_KEY)).not.toBe("null");
+        controlEvent(page.button(RETRY), "onClick");
+        await settle();
+      }
+      expect(page.storage.get(PENDING_KEY)).toBe("null");
+      expect(page.button(RETRY)).toBeNull();
+      expect(page.text()).toContain("The consignment market is disabled.");
+    } finally {
+      page.dispose();
+      transport.restore();
+    }
+  }
+});
+
+test("重放遇写前 400 invalid_listing_request 保留原未决命令，首次提交则立即结案", async () => {
+  const { page, transport, first } = await afterUnknown(() =>
+    failure(400, "invalid_listing_request"),
+  );
+  try {
+    expect(JSON.parse(page.storage.get(PENDING_KEY) ?? "null").command_id).toBe(first.command_id);
+    expect(page.button(RETRY)).not.toBeNull();
+  } finally {
+    page.dispose();
+    transport.restore();
+  }
+
+  const transportFirst = fakeFetch((request) =>
+    isWrite(request) ? failure(400, "invalid_listing_request") : response(recovered(["relist"])),
+  );
+  const firstPage = await openRelist();
+  try {
+    await settle();
+    controlEvent(firstPage.button(RELIST), "onClick");
+    await settle();
+    expect(firstPage.storage.get(PENDING_KEY)).toBe("null");
+    expect(firstPage.button(RETRY)).toBeNull();
+  } finally {
+    firstPage.dispose();
+    transportFirst.restore();
   }
 });

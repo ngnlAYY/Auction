@@ -10,7 +10,7 @@ use auction_domain::consignment::dispatch::{DispatchRoundKey, dispatch_round_id}
 use uuid::Uuid;
 
 use super::super::contracts::fixture::{CONTRACT, OBLIGATION_1};
-use super::super::deposit::support::succeeds;
+use super::super::deposit::support::{fails, succeeds};
 use super::super::ledger136::fixture::{PRICE, PURCHASED_AT, seed_purchased};
 use super::super::returns::fixture::{
     Rts, SIGNED_VALIDATOR, consume_input, seed_original_started, service as return_service,
@@ -202,4 +202,72 @@ async fn postgres_consignment_order_recheck_queues_one_durable_work_item_without
     )
     .await;
     assert_eq!(events, 0, "recheck 不追加订单阶段事件");
+}
+
+/// `[ST-P0-3]` 已 `cancelled_unpaid` 封闭的 Sale 不得再排队补寄，且数据库触发器
+/// `c7_resolution_redispatch_active` 兜底拒绝直接插入。
+#[tokio::test]
+async fn postgres_consignment_order_redispatch_rejects_cancelled_unpaid_sale_and_guard_enforces_active()
+ {
+    let database = TestDatabase::create().await.expect("克隆模板库");
+    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let pool = owner.postgres_pool();
+    let returns = Arc::new(database.store().await.expect("以运行账号连接"));
+    let rts = Rts { n: 1 };
+    let (receipt, claim) = seed_original_started(pool, &returns, rts).await;
+    return_service(&returns)
+        .consume(consume_input(&receipt, rts, claim, SIGNED_VALIDATOR, 0xa7))
+        .await
+        .expect("消费封闭上一轮");
+    // 封闭该 Sale（cancelled_unpaid）。
+    succeeds(
+        pool,
+        &format!(
+            "INSERT INTO public.consignment_sale_closures
+                (contract_id, closure_kind, basis_ref, closed_at)
+             VALUES ('{CONTRACT}', 'cancelled_unpaid', 'unpaid-recovery:test',
+                     '{PURCHASED_AT}');"
+        ),
+    )
+    .await;
+    let service = service(database.store().await.expect("运行账号"));
+    let error = service
+        .resolve(resolve_input(
+            10,
+            contract(),
+            current_version(pool).await,
+            OrderResolveAction::RedispatchOriginal,
+            receipt.intake_id,
+        ))
+        .await
+        .expect_err("已取消 Sale 不得排队补寄");
+    assert_eq!(rejection(&error), Some(DepositBusinessRejection::ActionNotAllowed));
+    assert_eq!(count(pool, "SELECT count(*) FROM public.consignment_order_resolutions").await, 0);
+
+    // 绕过应用层直接插入补寄处置，也必须被 000154 升级后的触发器 c7_resolution_redispatch_active 拦截。
+    let direct_cmd = super::command(11).as_uuid();
+    let intake = receipt.intake_id;
+    let dispatch_id = dispatch_round_id(&DispatchRoundKey {
+        contract_id: contract(),
+        obligation_id: Uuid::parse_str(OBLIGATION_1).expect("义务"),
+        round: 2,
+    });
+    let sql = format!(
+        "INSERT INTO public.consignment_commands
+            (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
+             request_digest, target_kind, target_id, listing_id, result_status, result_code,
+             result_body, created_at)
+         VALUES ('{direct_cmd}', 2, 'admin', '{ADMIN}', 'resolve', '{CONTRACT}',
+                 decode(repeat('e8', 32), 'hex'), 'contract', '{CONTRACT}', NULL, 202, 'ok',
+                 '{{\"schema_version\":2,\"operation\":\"resolve\",\"disposition\":\"redispatch_queued\",\
+                    \"command_id\":\"{direct_cmd}\",\"contract_id\":\"{CONTRACT}\",\"contract_version\":1,\
+                    \"action\":\"redispatch_original\",\"dispatch_id\":\"{dispatch_id}\"}}',
+                 '{PURCHASED_AT}');
+         INSERT INTO public.consignment_order_resolutions
+            (resolution_id, contract_id, action, evidence_id, dispatch_id, contract_version,
+             resolved_by, command_id, resolved_at)
+         VALUES ('7e300000-0000-4000-8000-000000000099', '{CONTRACT}', 'redispatch_original',
+                 '{intake}', '{dispatch_id}', 1, '{ADMIN}', '{direct_cmd}', '{PURCHASED_AT}');"
+    );
+    fails(pool, &sql, "23514", Some("c7_resolution_redispatch_active")).await;
 }

@@ -19,6 +19,29 @@ use crate::database::operations::audit_health::AuditWriteResult as _;
 use crate::database::repository_error;
 use crate::database::settlement::returns::open_case;
 
+/// 退件建案/履约入账事务的内部错误：保留底层 `sqlx::Error`，确保序列化冲突与死锁
+/// 能透传给外层 `retry_conflicts` 重试边界，而不是被提前压成普通存储失败。
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum ReturnCaseIntakeError {
+    #[error(transparent)]
+    Sqlx(#[from] sqlx::Error),
+    #[error("{0}")]
+    Rejected(#[from] auction_application::core::RepositoryError),
+}
+
+impl ReturnCaseIntakeError {
+    pub(crate) fn retryable(&self) -> bool {
+        matches!(self, Self::Sqlx(error) if crate::database::observed_serialization_conflict(error))
+    }
+
+    pub(crate) fn into_repository(self) -> auction_application::core::RepositoryError {
+        match self {
+            Self::Sqlx(error) => map_storage_error(error),
+            Self::Rejected(error) => error,
+        }
+    }
+}
+
 /// 退件转人工对账写入履约的稳定原因码。
 const RETURNED_FAILURE_CODE: &str = "settlement_mail_returned";
 
@@ -30,7 +53,7 @@ pub(crate) async fn consume_return_for_mail_in_tx(
     transaction: &mut Transaction<'_, Postgres>,
     return_mail_id: Uuid,
     now: Timestamp,
-) -> Result<SettlementReturnConsumption, auction_application::core::RepositoryError> {
+) -> Result<SettlementReturnConsumption, ReturnCaseIntakeError> {
     let Some(row) = sqlx::query(concat!(
         r#"SELECT inbound.world_id AS return_world_id,
                   inbound.received_at AS return_received_at,
@@ -61,46 +84,43 @@ pub(crate) async fn consume_return_for_mail_in_tx(
     ))
     .bind(return_mail_id)
     .fetch_optional(&mut **transaction)
-    .await
-    .map_err(map_storage_error)?
+    .await?
     else {
-        return Err(repository_error("结算退件引用的入站邮件不存在"));
+        return Err(repository_error("结算退件引用的入站邮件不存在").into());
     };
-    let recovery_consumed: bool = row.try_get("recovery_consumed").map_err(map_storage_error)?;
+    let recovery_consumed: bool = row.try_get("recovery_consumed")?;
     if recovery_consumed {
-        return Err(repository_error("结算退件已由恢复流程消费"));
+        return Err(repository_error("结算退件已由恢复流程消费").into());
     }
-    let recovery_handoff: bool = row.try_get("recovery_handoff").map_err(map_storage_error)?;
+    let recovery_handoff: bool = row.try_get("recovery_handoff")?;
     if recovery_handoff {
-        return Err(repository_error("结算退件已交给恢复流程"));
+        return Err(repository_error("结算退件已交给恢复流程").into());
     }
     // 与恢复消费者共用同一分区谓词：系统 RTS 且绑定恢复付款/交割义务的退件只能由恢复消费。
-    let recovery_owned: bool = row.try_get("recovery_owned").map_err(map_storage_error)?;
+    let recovery_owned: bool = row.try_get("recovery_owned")?;
     if recovery_owned {
-        return Err(repository_error("结算退件属于恢复流程"));
+        return Err(repository_error("结算退件属于恢复流程").into());
     }
-    let case_consumed: bool = row.try_get("case_consumed").map_err(map_storage_error)?;
+    let case_consumed: bool = row.try_get("case_consumed")?;
     if case_consumed {
         return existing_consumption(transaction, return_mail_id).await;
     }
-    let mail_kind: String = row.try_get("mail_kind").map_err(map_storage_error)?;
-    let status: String = row.try_get("status").map_err(map_storage_error)?;
-    let decision_code: String = row.try_get("decision_code").map_err(map_storage_error)?;
-    let return_received_at: Timestamp =
-        row.try_get("return_received_at").map_err(map_storage_error)?;
+    let mail_kind: String = row.try_get("mail_kind")?;
+    let status: String = row.try_get("status")?;
+    let decision_code: String = row.try_get("decision_code")?;
+    let return_received_at: Timestamp = row.try_get("return_received_at")?;
     if mail_kind != "delivery"
         || status != "accepted"
         || decision_code != "settlement_recovery_returned"
         || return_received_at > now
     {
-        return Err(repository_error("入站邮件不是可消费的结算退件"));
+        return Err(repository_error("入站邮件不是可消费的结算退件").into());
     }
     // 证据义务 ID 只按主键查找：损坏或不存在的引用都按“无义务”交给判定，不在 SQL 里强转报错。
     let evidence_obligation = row
-        .try_get::<Option<String>, _>("evidence_obligation_id")
-        .map_err(map_storage_error)?
+        .try_get::<Option<String>, _>("evidence_obligation_id")?
         .and_then(|value| Uuid::parse_str(&value).ok());
-    let metadata: serde_json::Value = row.try_get("return_metadata").map_err(map_storage_error)?;
+    let metadata: serde_json::Value = row.try_get("return_metadata")?;
     let request = settlement_return_dispatch_request(&metadata);
     let locked = match evidence_obligation {
         Some(obligation_id) => match lock_obligation(transaction, obligation_id, request).await? {
@@ -108,16 +128,16 @@ pub(crate) async fn consume_return_for_mail_in_tx(
             ObligationLookup::Missing => None,
             // 纵深防御：寄售义务不归拍卖 owner，不写证据、不建案件、不交接；邮件留在共享隔离。
             ObligationLookup::Consignment => {
-                return Err(repository_error("结算退件绑定的是寄售义务，不属于拍卖"));
+                return Err(repository_error("结算退件绑定的是寄售义务，不属于拍卖").into());
             }
         },
         None => None,
     };
     let obligation_id = locked.as_ref().map(|locked| locked.facts.id);
     let facts = SettlementReturnFacts {
-        sender: row.try_get("return_sender").map_err(map_storage_error)?,
-        subject: row.try_get("return_subject").map_err(map_storage_error)?,
-        return_world: row.try_get("return_world_id").map_err(map_storage_error)?,
+        sender: row.try_get("return_sender")?,
+        subject: row.try_get("return_subject")?,
+        return_world: row.try_get("return_world_id")?,
         received_at: return_received_at,
         metadata,
         obligation: locked.as_ref().map(|locked| locked.facts.clone()),
@@ -148,13 +168,11 @@ pub(crate) async fn consume_return_for_mail_in_tx(
     .bind(previous_state.as_deref())
     .bind(now)
     .execute(&mut **transaction)
-    .await
-    .map_err(map_storage_error)?;
-    let world_id: String = row.try_get("return_world_id").map_err(map_storage_error)?;
+    .await?;
+    let world_id: String = row.try_get("return_world_id")?;
     // 案件以证据唯一：同事务建立，未绑定的记录同样建案隔离，等待核对或重新核验。
     open_case(transaction, return_mail_id, &world_id, obligation_id, bound_delivery, decision, now)
-        .await
-        .map_err(map_storage_error)?;
+        .await?;
     if decision.matched == SettlementReturnMatch::ManualReconcile {
         let locked = locked.as_ref().ok_or_else(|| repository_error("结算退件绑定的义务已失效"))?;
         hold_for_manual_reconcile(transaction, locked, return_mail_id, decision, now).await?;
@@ -172,15 +190,14 @@ pub(crate) async fn consume_return_for_mail_in_tx(
 async fn existing_consumption(
     transaction: &mut Transaction<'_, Postgres>,
     return_mail_id: Uuid,
-) -> Result<SettlementReturnConsumption, auction_application::core::RepositoryError> {
+) -> Result<SettlementReturnConsumption, ReturnCaseIntakeError> {
     let row = sqlx::query(
         "SELECT match_state, reason_code, obligation_id, delivery_id, recorded_at
          FROM public.settlement_return_evidence WHERE return_mail_id = $1",
     )
     .bind(return_mail_id)
     .fetch_one(&mut **transaction)
-    .await
-    .map_err(map_storage_error)?;
+    .await?;
     let case_exists: bool = sqlx::query_scalar(
         "SELECT EXISTS (
              SELECT 1 FROM public.settlement_return_cases WHERE return_mail_id = $1
@@ -188,23 +205,22 @@ async fn existing_consumption(
     )
     .bind(return_mail_id)
     .fetch_one(&mut **transaction)
-    .await
-    .map_err(map_storage_error)?;
+    .await?;
     if !case_exists {
-        return Err(repository_error("结算退件证据缺少原案件"));
+        return Err(repository_error("结算退件证据缺少原案件").into());
     }
-    let match_state: String = row.try_get("match_state").map_err(map_storage_error)?;
-    let reason_code: String = row.try_get("reason_code").map_err(map_storage_error)?;
+    let match_state: String = row.try_get("match_state")?;
+    let reason_code: String = row.try_get("reason_code")?;
     let matched = SettlementReturnMatch::from_name(&match_state)
         .ok_or_else(|| repository_error("结算退件证据分类无效"))?;
     let reason = SettlementReturnReason::from_name(&reason_code)
         .ok_or_else(|| repository_error("结算退件证据原因无效"))?;
     Ok(SettlementReturnConsumption {
         return_mail_id,
-        obligation_id: row.try_get("obligation_id").map_err(map_storage_error)?,
-        delivery_id: row.try_get("delivery_id").map_err(map_storage_error)?,
+        obligation_id: row.try_get("obligation_id")?,
+        delivery_id: row.try_get("delivery_id")?,
         decision: SettlementReturnDecision { matched, reason },
-        recorded_at: row.try_get("recorded_at").map_err(map_storage_error)?,
+        recorded_at: row.try_get("recorded_at")?,
     })
 }
 
@@ -231,13 +247,26 @@ impl ObligationLookup {
     }
 }
 
+/// 单独先锁义务行，供需要按 `settlement_obligations -> settlement_return_cases ->
+/// settlement_obligation_fulfillments` 全局锁序先锁案件再锁履约的调用方使用。
+pub(crate) async fn lock_obligation_record(
+    transaction: &mut Transaction<'_, Postgres>,
+    obligation_id: Uuid,
+) -> Result<(), ReturnCaseIntakeError> {
+    sqlx::query("SELECT id FROM public.settlement_obligations WHERE id = $1 FOR UPDATE")
+        .bind(obligation_id)
+        .fetch_optional(&mut **transaction)
+        .await?;
+    Ok(())
+}
+
 /// 按义务 → 履约的既有锁序锁定行，再按证据请求解析原派发的发送事实。只认来源为该义务的结算
 /// 投递；寄售义务单独返回 `Consignment`，不会被拍卖退件案件绑定、建案或改写履约（不变量 6）。
 pub(crate) async fn lock_obligation(
     transaction: &mut Transaction<'_, Postgres>,
     obligation_id: Uuid,
     request: SettlementReturnDispatchRequest,
-) -> Result<ObligationLookup, auction_application::core::RepositoryError> {
+) -> Result<ObligationLookup, ReturnCaseIntakeError> {
     let Some(obligation) = sqlx::query(
         r#"SELECT obligation.obligation_kind, obligation.amount, obligation.carrier_credit,
                   obligation.contract_id IS NOT NULL AS consignment,
@@ -249,12 +278,11 @@ pub(crate) async fn lock_obligation(
     )
     .bind(obligation_id)
     .fetch_optional(&mut **transaction)
-    .await
-    .map_err(map_storage_error)?
+    .await?
     else {
         return Ok(ObligationLookup::Missing);
     };
-    if obligation.try_get::<bool, _>("consignment").map_err(map_storage_error)? {
+    if obligation.try_get::<bool, _>("consignment")? {
         return Ok(ObligationLookup::Consignment);
     }
     let fulfillment = sqlx::query(
@@ -266,44 +294,32 @@ pub(crate) async fn lock_obligation(
     )
     .bind(obligation_id)
     .fetch_optional(&mut **transaction)
-    .await
-    .map_err(map_storage_error)?;
+    .await?;
     let current_delivery: Option<Uuid> = fulfillment
         .as_ref()
         .map(|row| row.try_get::<Option<Uuid>, _>("delivery_id"))
-        .transpose()
-        .map_err(map_storage_error)?
+        .transpose()?
         .flatten();
-    let current_dispatch: Option<i32> = fulfillment
-        .as_ref()
-        .map(|row| row.try_get("dispatch_no"))
-        .transpose()
-        .map_err(map_storage_error)?;
+    let current_dispatch: Option<i32> =
+        fulfillment.as_ref().map(|row| row.try_get("dispatch_no")).transpose()?;
     let (delivery, dispatch_lookup) =
         resolve_dispatch(transaction, obligation_id, request, current_delivery, current_dispatch)
             .await?;
     Ok(ObligationLookup::Auction(Box::new(LockedObligation {
         facts: SettlementReturnObligation {
             id: obligation_id,
-            kind: obligation.try_get("obligation_kind").map_err(map_storage_error)?,
-            amount: obligation.try_get("amount").map_err(map_storage_error)?,
-            carrier_credit: obligation.try_get("carrier_credit").map_err(map_storage_error)?,
-            external_equipment_id: obligation
-                .try_get("external_equipment_id")
-                .map_err(map_storage_error)?,
+            kind: obligation.try_get("obligation_kind")?,
+            amount: obligation.try_get("amount")?,
+            carrier_credit: obligation.try_get("carrier_credit")?,
+            external_equipment_id: obligation.try_get("external_equipment_id")?,
             execution_state: fulfillment
                 .as_ref()
                 .map(|row| row.try_get("execution_state"))
-                .transpose()
-                .map_err(map_storage_error)?,
+                .transpose()?,
             delivery,
             dispatch_lookup,
         },
-        state_version: fulfillment
-            .as_ref()
-            .map(|row| row.try_get("state_version"))
-            .transpose()
-            .map_err(map_storage_error)?,
+        state_version: fulfillment.as_ref().map(|row| row.try_get("state_version")).transpose()?,
     })))
 }
 
@@ -315,10 +331,8 @@ async fn resolve_dispatch(
     request: SettlementReturnDispatchRequest,
     current_delivery: Option<Uuid>,
     current_dispatch: Option<i32>,
-) -> Result<
-    (Option<SettlementReturnDelivery>, SettlementReturnDispatchLookup),
-    auction_application::core::RepositoryError,
-> {
+) -> Result<(Option<SettlementReturnDelivery>, SettlementReturnDispatchLookup), ReturnCaseIntakeError>
+{
     let dispatch_no = match request {
         SettlementReturnDispatchRequest::First => FIRST_DISPATCH_NO,
         SettlementReturnDispatchRequest::Resend(reference) => reference.dispatch_no,
@@ -336,8 +350,7 @@ async fn resolve_dispatch(
     .bind(obligation_id)
     .bind(dispatch_no)
     .fetch_optional(&mut **transaction)
-    .await
-    .map_err(map_storage_error)?;
+    .await?;
     let candidate = match recorded {
         Some(delivery_id) => Some(delivery_id),
         None if dispatch_no == 1 => {
@@ -347,8 +360,7 @@ async fn resolve_dispatch(
             )
             .bind(obligation_id)
             .fetch_one(&mut **transaction)
-            .await
-            .map_err(map_storage_error)?;
+            .await?;
             // 只登记了后续派发却缺首寄历史：无引用的退件不能默认绑定任何一次派发。
             if any_recorded {
                 return Ok((None, SettlementReturnDispatchLookup::Ambiguous));
@@ -381,29 +393,27 @@ async fn resolve_dispatch(
     .bind(delivery_id)
     .bind(obligation_id.to_string())
     .fetch_optional(&mut **transaction)
-    .await
-    .map_err(map_storage_error)?
+    .await?
     else {
         return Ok((None, SettlementReturnDispatchLookup::Missing));
     };
-    let body_digests: Vec<[u8; 32]> = serde_json::from_value(
-        row.try_get::<serde_json::Value, _>("body_digests").map_err(map_storage_error)?,
-    )
-    .ok()
-    .ok_or_else(|| repository_error("结算退件原派发的发送摘要无效"))?;
+    let body_digests: Vec<[u8; 32]> =
+        serde_json::from_value(row.try_get::<serde_json::Value, _>("body_digests")?)
+            .ok()
+            .ok_or_else(|| repository_error("结算退件原派发的发送摘要无效"))?;
     let delivery = SettlementReturnDelivery {
         id: delivery_id,
-        world: row.try_get("payload_world").map_err(map_storage_error)?,
-        operation: row.try_get("payload_operation").map_err(map_storage_error)?,
-        sending_at: row.try_get("sending_at").map_err(map_storage_error)?,
+        world: row.try_get("payload_world")?,
+        operation: row.try_get("payload_operation")?,
+        sending_at: row.try_get("sending_at")?,
         dispatch_no: u32::try_from(dispatch_no)
             .ok()
             .ok_or_else(|| repository_error("结算退件派发编号超出范围"))?,
         current: current_delivery == Some(delivery_id),
-        recipient: row.try_get("recipient").map_err(map_storage_error)?,
+        recipient: row.try_get("recipient")?,
         body_digests,
     };
-    let lookup = if row.try_get::<bool, _>("already_returned").map_err(map_storage_error)? {
+    let lookup = if row.try_get::<bool, _>("already_returned")? {
         SettlementReturnDispatchLookup::AlreadyReturned
     } else {
         SettlementReturnDispatchLookup::Unique
@@ -419,7 +429,7 @@ pub(crate) async fn hold_for_manual_reconcile(
     return_mail_id: Uuid,
     decision: SettlementReturnDecision,
     now: Timestamp,
-) -> Result<(), auction_application::core::RepositoryError> {
+) -> Result<(), ReturnCaseIntakeError> {
     let state = locked.facts.execution_state.as_deref();
     let updated = sqlx::query(
         r#"UPDATE public.settlement_obligation_fulfillments
@@ -443,10 +453,9 @@ pub(crate) async fn hold_for_manual_reconcile(
     .bind(RETURNED_FAILURE_CODE)
     .bind(now)
     .execute(&mut **transaction)
-    .await
-    .map_err(map_storage_error)?;
+    .await?;
     if updated.rows_affected() != 1 {
-        return Err(repository_error("结算退件对应的履约状态已变化"));
+        return Err(repository_error("结算退件对应的履约状态已变化").into());
     }
     sqlx::query(
         r#"INSERT INTO public.audit_records
@@ -469,7 +478,6 @@ pub(crate) async fn hold_for_manual_reconcile(
     }))
     .execute(&mut **transaction)
     .await
-    .record_audit_failure()
-    .map_err(map_storage_error)?;
+    .record_audit_failure()?;
     Ok(())
 }

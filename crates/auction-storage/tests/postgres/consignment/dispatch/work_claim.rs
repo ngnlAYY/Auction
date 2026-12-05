@@ -131,3 +131,73 @@ async fn postgres_consignment_dispatch_claim_gives_one_round_to_one_claimer_and_
     .expect("寄售履约行");
     assert_eq!(token, Some(work.claim_token));
 }
+
+/// `[ST-P1-13]`：领取只以单次物化的 PG `clock_timestamp()` + 租约时长判断和写入租约，
+/// 不受调用方陈旧或偏移墙钟参数影响；`[ST-P1-14]`：未付取消 / `lost` / `season_ended` 不被领取。
+#[tokio::test]
+async fn postgres_consignment_dispatch_claim_uses_db_clock_and_excludes_closed_or_lost_legs() {
+    let seeded = Seeded::purchased().await;
+    let pool = seeded.pool();
+
+    // 人为写入一条在数据库时钟视角已经过期的 claim。
+    sqlx::query(
+        "UPDATE public.settlement_obligation_fulfillments
+         SET claim_token = $2, claimed_at = clock_timestamp() - interval '10 minutes',
+             claim_expires_at = clock_timestamp() - interval '1 second',
+             claim_fencing = 1, state_version = state_version + 1
+         WHERE obligation_id = $1::uuid",
+    )
+    .bind(OBLIGATION_1)
+    .bind(Uuid::new_v4())
+    .execute(pool)
+    .await
+    .expect("植入过期 claim");
+
+    // 即使调用方传入远早于数据库时钟的 `now`，仅取租约时长并按 PG clock_timestamp() 判过期并重领。
+    let stale_caller_now = Timestamp::from_timestamp(1_000_000, 0).expect("时间");
+    let reclaimed = work_store(&seeded.runtime, CONTENT)
+        .claim_dispatch_work(stale_caller_now, stale_caller_now + Duration::minutes(5))
+        .await
+        .expect("寄售派发领取")
+        .expect("过期 claim 在 DB 时钟下应被领取");
+    assert_eq!(reclaimed.obligation_id, uuid(OBLIGATION_1));
+
+    let in_window: bool = sqlx::query_scalar(
+        "SELECT claim_expires_at > clock_timestamp() + interval '4 minutes'
+            AND claim_expires_at <= clock_timestamp() + interval '6 minutes'
+         FROM public.settlement_obligation_fulfillments
+         WHERE obligation_id = $1",
+    )
+    .bind(reclaimed.obligation_id)
+    .fetch_one(pool)
+    .await
+    .expect("校验 PG 时钟租约窗口");
+    assert!(in_window, "租约截止必须以 PG clock_timestamp() + 5m 计算");
+
+    // 反例（[ST-P1-14]）：Sale 封闭为 cancelled_unpaid 后即使履约租约过期也不再被领取。
+    succeeds(
+        pool,
+        &format!(
+            "UPDATE public.settlement_obligation_fulfillments
+             SET claimed_at = clock_timestamp() - interval '10 minutes',
+                 claim_expires_at = clock_timestamp() - interval '1 second'
+             WHERE obligation_id = '{OBLIGATION_1}';
+             INSERT INTO public.consignment_sale_closures
+                (contract_id, closure_kind, basis_ref, closed_at)
+             SELECT contract_id, 'cancelled_unpaid', 'unpaid-recovery:work-claim',
+                    transaction_timestamp()
+             FROM public.consignment_contracts
+             LIMIT 1;"
+        ),
+    )
+    .await;
+    let now = Timestamp::now();
+    assert!(
+        work_store(&seeded.runtime, CONTENT)
+            .claim_dispatch_work(now, now + Duration::minutes(5))
+            .await
+            .expect("寄售派发领取")
+            .is_none(),
+        "cancelled_unpaid 封闭后原件腿不得再被领取"
+    );
+}

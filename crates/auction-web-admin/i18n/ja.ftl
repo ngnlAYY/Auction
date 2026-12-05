@@ -2368,6 +2368,7 @@ consignment-loss-proof-last-known = 最後に確認された位置
 consignment-loss-proof-submit = 滅失証拠を登録
 consignment-loss-proof-invalid = 証拠の入力が不正です。空欄や前後の空白は使えず、装備リンクや key を含めることもできません。
 consignment-loss-proof-recorded = 滅失証拠を取得しました：
+consignment-loss-proof-reset = 滅失証拠を再登録
 consignment-loss-confirm-reason = 確定の説明（非公開）
 consignment-loss-confirm-submit = 滅失を確定
 consignment-evidence-kind-closure = Sale クローズ事実

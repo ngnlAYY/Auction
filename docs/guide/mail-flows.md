@@ -192,13 +192,13 @@ PM 渠道没有独立 outbox：`lot_watch_pm` 的 `created`、`suppressed`（`re
 
 ## 普通投递载荷口径
 
-入站处理、恢复动作、运维告警、出价被超提醒、卖方汇总与换季提醒写入 `deliveries` 的普通（非结算）投递，在入队校验、发送前解码与内部履约的资产冲突排除三处使用同一判定（`auction-application` 的 `MailDeliveryShape`），任一处都不单独放宽或收紧：
+入站处理、恢复动作、运维告警、出价被超提醒、卖方汇总、换季提醒、寄售通知与寄售处置写入 `deliveries` 的普通（非结算）投递，在入队校验、发送前解码与内部履约的资产冲突排除三处使用同一判定（`auction-application` 的 `MailDeliveryShape`），任一处都不单独放宽或收紧：
 
-- 来源 × 操作：入站邮件（`mail_intake`）可 Send、Return、Take；恢复动作（`settlement_recovery_action`）只 Send 付款提醒与 Take 退件，结算退件动作（`settlement_return_action`，`origin_id` 为 `settlement_return:<案件 ID>`）只 Take，两者 Take 的附件按字符串严格升序；运维告警、出价被超提醒、卖方汇总与换季提醒只 Send。闭集外的组合三处都拒绝。
-- UUID：`origin_id` 与邮件 ID 中的 UUID（恢复记录、告警批次、由命令 ID 派生的邮件 ID）一律是小写连字符规范形式且非 nil；大写、无连字符、花括号与 urn 写法都拒绝。
-- 附件装备 ID：1–32 位十进制、不全为零且不重复，最多 1000 件。入站邮件业务 envelope 的校验复用同一附件判定，附件越界的邮件在入站处理开始时即按无效 envelope 拒绝，不会等到入队才失败。
+- 来源 × 操作：入站邮件（`mail_intake`）可 Send、Return、Take；恢复动作（`settlement_recovery_action`）只 Send 付款提醒与 Take 退件，结算退件动作（`settlement_return_action`，`origin_id` 为 `settlement_return:<案件 ID>`）只 Take，两者 Take 的附件按字符串严格升序；运维告警、出价被超提醒、卖方汇总、换季提醒与寄售通知（`consignment_notice`）只 Send；寄售处置（`consignment_disposition`）只 Take 与 Return（由寄售专用链在一次性起写许可下执行，通用投递循环按来源排除）。闭集外的组合三处都拒绝。
+- UUID 与来源标识：`origin_id` 与邮件 ID 中的 UUID（恢复记录、告警批次、由命令 ID 派生的邮件 ID、寄售通知与寄售处置）一律是小写连字符规范形式且非 nil；大写、无连字符、花括号与 urn 写法都拒绝。`consignment_notice` 要求 `origin_id` 为 `consignment_notice:<通知 UUID>` 且 `external_mail_id` 为 `consignment-notice:<通知 UUID>`；`consignment_disposition` 要求 `origin_id` 为 `consignment:<决定 UUID>:<工作 UUID>`。
+- 附件装备 ID：1–32 位十进制、不全为零且不重复，最多 1000 件。`consignment_disposition` 的 Take 与 Return 均须至少携带 1 件合法附件。入站邮件业务 envelope 的校验复用同一附件判定，附件越界的邮件在入站处理开始时即按无效 envelope 拒绝，不会等到入队才失败。
 - `external_mail_id`：不超过 256 字节的规范单行文本；资金预览、入库闭合等需要正整数的路径另外要求无前导零的正整数。
-- Send 不携带资产，模板字段按通知模板表核对；Return 与 Take 不携带模板、结果码、登录 key 引用或正文，入站邮件的 Return/Take 也不带金额。
+- Send 不携带资产，模板字段按通知模板表核对（`consignment_notice` 支持仅限 `isekai` 的 `consignment_season_notice` 与双世界 `consignment_payment_reminder`，均须带冻结正文）；Return 与 Take 不携带模板、结果码、登录 key 引用或正文，入站邮件的 Return/Take 与 `consignment_disposition` 的 Take 均不带金额（`credits=0`、`cod=0`）。
 
 入队拒绝越界命令；发送前解码把越界载荷判为无效载荷；资产冲突排除无法证明越界载荷与目标装备无关，按冲突失败关闭。
 

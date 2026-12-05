@@ -212,7 +212,10 @@ export function sendPreparedJsonWrite(
       if (decoded === null) {
         return writeOutcomeUnknown("network_error");
       }
-      if (decoded.kind === "invalid-envelope" || !validHttpProtocolCode(decoded.protocolCode)) {
+      if (
+        decoded.kind === "invalid-envelope" ||
+        !validHttpProtocolCode(decoded.protocolCode, endpoint)
+      ) {
         return writeOutcomeUnknown(`http_${decoded.status}`, decoded.status);
       }
       const receipt = Object.freeze<VerifiedWriteReceipt>({ [VERIFIED_WRITE_RECEIPT_BRAND]: true });

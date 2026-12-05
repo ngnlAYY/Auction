@@ -214,7 +214,10 @@ fn public_feature_routes(
             method_strict::get_head(public_handlers::countdown::get),
         )
         .route_layer(middleware::from_fn(response_cache::short_lived))
-        .route_layer(middleware::from_fn_with_state(anonymous_read_gate, read_gate::enforce));
+        .route_layer(middleware::from_fn_with_state(
+            anonymous_read_gate.clone(),
+            read_gate::enforce,
+        ));
     let no_store_routes = Router::<PublicApiState>::new()
         .route("/api/v1/browser-errors", post(browser_errors::public))
         .route(
@@ -269,13 +272,14 @@ fn public_feature_routes(
                 .connect(public_handlers::realtime::websocket)
                 .strict_methods("CONNECT, GET"),
         );
-    // 不变量 1、6、7：写入口保留寄售自身的守卫、严格解码和原命令仲裁。
+    // 不变量 1、6、7：写入口保留寄售自身的守卫、严格解码和原命令仲裁；匿名读路由统一受读闸门约束。
     let router = public_handlers::consignment::mount(
         router.merge(routes.route_layer(middleware::from_fn(boundary::normalize_api_rejection))),
+        anonymous_read_gate.clone(),
     );
-    let router = public_handlers::consignment::deposit::mount(router);
+    let router = public_handlers::consignment::deposit::mount(router, anonymous_read_gate.clone());
     // 不变量 1、4、6、7：购买、订单与本人回执沿用寄售守卫；权利路由不经 private_identity。
-    let router = public_handlers::consignment::purchase::mount(router);
+    let router = public_handlers::consignment::purchase::mount(router, anonymous_read_gate);
     let router = public_handlers::consignment::orders::mount(router);
     let router = public_handlers::consignment::recovery::mount(router);
     let router = public_handlers::consignment::command_receipts::mount(router);
@@ -775,6 +779,78 @@ mod tests {
             consignment_json(StatusCode::SERVICE_UNAVAILABLE, response).await["code"],
             "consignment_unavailable",
         );
+    }
+
+    #[tokio::test]
+    async fn anonymous_consignment_get_routes_enforce_read_gate_without_blocking_writes() {
+        let state = public_state_with_session();
+        let gate = state.anonymous_read_gate();
+        let mut permits = Vec::new();
+        while let Some(permit) = gate.try_acquire() {
+            permits.push(permit);
+        }
+        let app =
+            public_router::<NoAssets>("fixture", state.http_boundary(), gate).with_state(state);
+        let id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+        for path in [
+            "/api/v1/consignment/status".to_owned(),
+            "/api/v1/consignment/listings".to_owned(),
+            format!("/api/v1/consignment/listings/{id}"),
+            format!("/api/v1/consignment/direct-commands/{id}"),
+            "/api/v2/consignment/status".to_owned(),
+            "/api/v2/consignment/listings".to_owned(),
+            format!("/api/v2/consignment/listings/{id}"),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(Request::builder().uri(&path).body(Body::empty()).expect("匿名读请求"))
+                .await
+                .expect("匿名读响应");
+            assert_eq!(
+                consignment_json(StatusCode::TOO_MANY_REQUESTS, response).await["code"],
+                "read_busy",
+                "path={path}"
+            );
+        }
+
+        // 反例：同路径的 POST 写入口与私有读取不受匿名读闸门阻塞。
+        let mut post = Request::builder()
+            .method(axum::http::Method::POST)
+            .uri("/api/v1/consignment/listings")
+            .body(Body::empty())
+            .expect("寄售写请求");
+        post.extensions_mut().insert(axum::extract::ConnectInfo(std::net::SocketAddr::from((
+            [192, 0, 2, 21],
+            3000,
+        ))));
+        let post_response = app.clone().oneshot(post).await.expect("寄售写响应");
+        assert_ne!(post_response.status(), StatusCode::TOO_MANY_REQUESTS);
+
+        let owned_response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/me/consignment/listings")
+                    .header(header::COOKIE, "auction_public_session=fixture-token")
+                    .body(Body::empty())
+                    .expect("私有读请求"),
+            )
+            .await
+            .expect("私有读响应");
+        assert_ne!(owned_response.status(), StatusCode::TOO_MANY_REQUESTS);
+
+        // 归还许可后匿名读恢复放行。
+        drop(permits);
+        let recovered = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/consignment/status")
+                    .body(Body::empty())
+                    .expect("恢复请求"),
+            )
+            .await
+            .expect("恢复响应");
+        assert_eq!(recovered.status(), StatusCode::OK);
     }
 
     /// Admin v2 隔离详情必须接入总路由，未登录时沿用既有认证拒绝而不是 404。

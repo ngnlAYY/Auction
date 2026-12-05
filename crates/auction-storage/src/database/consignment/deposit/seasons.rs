@@ -16,9 +16,10 @@ use super::outcome::{FirstOutcome, PortOutcome, conflict, replay};
 use super::primitives::{database_now, transition};
 use super::repository::DepositRepository;
 use super::season_end::end_season_positions;
-use super::take_season_close::close_unstarted_take_work;
+use super::take_season_close::{close_unstarted_take_work, has_sibling_unstarted_take};
 use crate::database::consignment::commands::DepositRejection;
 use crate::database::consignment::commands::DepositWriter;
+use crate::database::consignment::commands::close_resources;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::{DepositArbitration, DepositTarget};
 use crate::database::consignment::commands::session::{LockKeys, with_deposit_transaction};
@@ -259,6 +260,9 @@ async fn close_stage(
     if now < window.end_utc {
         return reject(writer, DepositBusinessRejection::ActionNotAllowed, now).await;
     }
+    if has_sibling_unstarted_take(writer.connection(), command, window.id).await? {
+        return reject(writer, DepositBusinessRejection::ActionNotAllowed, now).await;
+    }
     let listing_ids = close_targets(writer.connection(), command, &window).await?;
     let listings: Vec<LockedListing> = if listing_ids.is_empty() {
         Vec::new()
@@ -267,7 +271,10 @@ async fn close_stage(
     };
     let mut closed = Vec::new();
     for listing in &listings {
-        if !listing.snapshot.state.is_active() {
+        // sale_pending 挂单不直接关单；仅持仓终结为 season_ended，后续由退款/退回处置收口。
+        if !listing.snapshot.state.is_active()
+            || listing.snapshot.state == ListingState::SalePending
+        {
             continue;
         }
         let projection =
@@ -282,6 +289,12 @@ async fn close_stage(
                 now,
             )
             .await?;
+        if matches!(
+            listing.snapshot.state,
+            ListingState::Resolving | ListingState::Displayed | ListingState::AwaitingDeposit
+        ) {
+            close_resources(writer.connection(), listing.listing_id, now).await?;
+        }
         closed.push(listing.listing_id);
     }
     end_season_positions(&mut writer, command, window.id, now).await?;
@@ -310,7 +323,9 @@ async fn close_lock_keys(
                      'available', 'held_off_market', 'withdrawal_pending')
                     OR EXISTS (SELECT 1 FROM public.consignment_custody_positions position
                                WHERE position.listing_id = consignment_listings.id
-                                 AND position.state IN ('in_custody', 'reconcile')))
+                                 AND position.state IN (
+                                     'awaiting_take', 'in_custody', 'committed', 'in_transit',
+                                     'reconcile')))
                  ORDER BY id",
             )
             .bind(auction_domain::consignment::settlement_world_code(world))
@@ -432,17 +447,29 @@ async fn close_targets(
             if world != SettlementWorld::Isekai {
                 return Err(conflict(DepositBusinessRejection::SourceMismatch));
             }
-            // 裁定：关上该 isekai 世界里登记时刻早于冻结季末的全部非终态挂单；
+            // 裁定：关上该 isekai 世界里登记时刻早于冻结季末的全部非终态挂单，并同步纳入
+            // 本季窗中仍处于五态之一的仓位所属挂单（含 sale_pending，先锁挂单再终结仓位）；
             // 登记于季末及以后的新季挂单不受迟跑任务影响。
             sqlx::query_scalar(
                 "SELECT id FROM public.consignment_listings
-                 WHERE world_id = 'isekai' AND created_at < $1
-                   AND state IN (
-                       'resolving', 'displayed', 'awaiting_deposit', 'deposit_accepted',
-                       'available', 'held_off_market', 'withdrawal_pending')
+                 WHERE world_id = 'isekai'
+                   AND (
+                       (created_at < $1
+                        AND state IN (
+                            'resolving', 'displayed', 'awaiting_deposit', 'deposit_accepted',
+                            'available', 'held_off_market', 'withdrawal_pending'))
+                       OR EXISTS (
+                           SELECT 1 FROM public.consignment_custody_positions AS position
+                           WHERE position.listing_id = consignment_listings.id
+                             AND position.season_window_id = $2
+                             AND position.state IN (
+                                 'awaiting_take', 'in_custody', 'committed', 'in_transit',
+                                 'reconcile'))
+                   )
                  ORDER BY id",
             )
             .bind(window.end_utc)
+            .bind(window.id)
             .fetch_all(&mut *connection)
             .await?
         }

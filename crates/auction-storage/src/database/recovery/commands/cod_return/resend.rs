@@ -94,6 +94,7 @@ pub(super) async fn resend_cod(
            WHERE fulfillment.obligation_id = $1
              AND delivery.origin_kind = 'settlement'
              AND delivery.origin_id = fulfillment.obligation_id::text
+             AND fulfillment.execution_state IN ('enqueued', 'manual_reconcile')
              AND (delivery.status IN ('succeeded', 'manual_reconcile')
                   OR (delivery.status IN ('pending', 'claimed') AND delivery.sending_at IS NULL))
              AND recovery.stage = 'reclaiming' AND recovery.state_version = $3
@@ -128,6 +129,13 @@ pub(super) async fn resend_cod(
                updated_at = $2
            WHERE delivery.id = $1
              AND delivery.fencing_version = $3
+             AND EXISTS (
+                 SELECT 1
+                 FROM public.settlement_obligation_fulfillments AS fulfillment
+                 WHERE fulfillment.obligation_id = $4
+                   AND fulfillment.delivery_id = delivery.id
+                   AND fulfillment.execution_state IN ('enqueued', 'manual_reconcile')
+             )
              AND (delivery.status IN ('succeeded', 'manual_reconcile')
                   OR (delivery.status IN ('pending', 'claimed') AND delivery.sending_at IS NULL))
            RETURNING delivery.id"#,
@@ -135,6 +143,7 @@ pub(super) async fn resend_cod(
     .bind(delivery_id)
     .bind(now)
     .bind(previous_fencing)
+    .bind(payment_obligation_id)
     .fetch_optional(&mut **transaction)
     .await
     .map_err(map_sql_error)?
@@ -169,14 +178,9 @@ pub(super) async fn resend_cod(
                retry_count = 0,
                next_attempt_at = $2,
                last_error_code = NULL,
-               proof_kind = NULL,
-               proof_reference = NULL,
-               proof_digest = NULL,
-               proof_observed_at = NULL,
-               completed_at = NULL,
                updated_at = $2
            WHERE obligation_id = $1
-             AND execution_state IN ('enqueued', 'manual_reconcile', 'satisfied')
+             AND execution_state IN ('enqueued', 'manual_reconcile')
            RETURNING obligation_id"#,
     )
     .bind(payment_obligation_id)

@@ -11,9 +11,9 @@ use auction_storage::{DatabaseStore, apply_runtime_privileges};
 
 use crate::support;
 
-/// 迁移以触发器保护的只追加表（抽样覆盖竞价、审计、结算、资金、投递证明、开关事实、通知模板修订
-/// 与结算退件证据）。
-const APPEND_ONLY_TABLES: [&str; 11] = [
+/// 迁移以触发器保护的只追加表（抽样覆盖竞价、审计、结算、资金、投递证明、开关事实、通知模板修订、
+/// 结算退件证据以及 000155 收口的 12 张只追加命令/资金分录与收据表）。
+const APPEND_ONLY_TABLES: [&str; 23] = [
     "audit_records",
     "bids",
     "auction_settlements",
@@ -25,19 +25,34 @@ const APPEND_ONLY_TABLES: [&str; 11] = [
     "mail_template_events",
     "settlement_return_evidence",
     "user_blacklist_history",
+    "credential_admin_commands",
+    "delivery_admin_commands",
+    "forum_sync_admin_commands",
+    "mail_admin_commands",
+    "mail_commands",
+    "rules_admin_commands",
+    "settlement_funding_commands",
+    "settlement_internal_commands",
+    "settlement_recovery_commands",
+    "user_mail_commands",
+    "settlement_funding_entries",
+    "settlement_funding_receipts",
 ];
 
 const INSUFFICIENT_PRIVILEGE: &str = "42501";
 
-/// 授权链上的全部入口：公开入口与 `000117`、`000122`、`000132`、`000134`、`000135` 逐版改名得到的前驱；
-/// 都必须只允许 owner 执行。
-const RUNTIME_PRIVILEGE_FUNCTIONS: [&str; 6] = [
+/// 授权链上的全部入口：公开入口与逐版改名得到的前驱；都必须只允许 owner 执行。
+const RUNTIME_PRIVILEGE_FUNCTIONS: [&str; 10] = [
     "public.apply_auction_runtime_privileges()",
     "public.apply_auction_runtime_privileges_000117()",
     "public.apply_auction_runtime_privileges_000122()",
     "public.apply_auction_runtime_privileges_000132()",
     "public.apply_auction_runtime_privileges_000134()",
     "public.apply_auction_runtime_privileges_000135()",
+    "public.apply_auction_runtime_privileges_000136()",
+    "public.apply_auction_runtime_privileges_000137()",
+    "public.apply_auction_runtime_privileges_000143()",
+    "public.apply_auction_runtime_privileges_000153()",
 ];
 
 /// 执行一条语句并返回数据库错误码；成功返回 `None`。
@@ -240,5 +255,140 @@ async fn postgres_runtime_privileges_replay_keeps_funding_source_write_limits() 
     );
 
     runtime.postgres_pool().close().await;
+    maintenance.postgres_pool().close().await;
+}
+
+#[tokio::test]
+async fn postgres_000155_append_only_triggers_reject_owner_mutation_and_allow_credential_delete() {
+    let database = support::TestDatabase::create().await.expect("克隆模板库");
+    let maintenance = database.maintenance_store().await.expect("以维护账号连接");
+
+    // 即使作为表 owner，12 张新增只追加表的 TRUNCATE（含 CASCADE）也会被语句级触发器（55000）拒绝。
+    for table in &APPEND_ONLY_TABLES[11..] {
+        let statement = format!("TRUNCATE public.{table} CASCADE");
+        assert_eq!(
+            sqlstate(&maintenance, &statement).await.as_deref(),
+            Some("55000"),
+            "{statement}"
+        );
+    }
+
+    // 构造父 credential_keys 与子 credential_admin_commands，验证直接 UPDATE/DELETE 被拒绝，
+    // 但删除父 credential_keys 引发的 ON DELETE SET NULL 外键动作可以正常执行。
+    let key_id = uuid::Uuid::new_v4();
+    let command_id = uuid::Uuid::new_v4();
+    let digest = vec![7u8; 32];
+    sqlx::query(
+        "INSERT INTO public.credential_keys (
+             id, credential_kind, scope, label, ciphertext, nonce, encryption_key_id, fingerprint
+         ) VALUES ($1, 'mail_cookie', 'default', 'test-label', $2, $3, 'k1', 'fp-1')",
+    )
+    .bind(key_id)
+    .bind(&[1u8, 2, 3][..])
+    .bind(&[4u8; 12][..])
+    .execute(maintenance.postgres_pool())
+    .await
+    .expect("插入测试 credential_keys");
+
+    sqlx::query(
+        "INSERT INTO public.credential_admin_commands (
+             command_id, command_kind, request_digest, credential_id, result_payload
+         ) VALUES ($1, 'import', $2, $3, '{}'::jsonb)",
+    )
+    .bind(command_id)
+    .bind(&digest)
+    .bind(key_id)
+    .execute(maintenance.postgres_pool())
+    .await
+    .expect("插入测试 credential_admin_commands");
+
+    assert_eq!(
+        sqlstate(
+            &maintenance,
+            &format!("UPDATE public.credential_admin_commands SET credential_id = NULL WHERE command_id = '{command_id}'")
+        )
+        .await
+        .as_deref(),
+        Some("55000")
+    );
+    assert_eq!(
+        sqlstate(
+            &maintenance,
+            &format!(
+                "DELETE FROM public.credential_admin_commands WHERE command_id = '{command_id}'"
+            )
+        )
+        .await
+        .as_deref(),
+        Some("55000")
+    );
+
+    // 删除父 credential_keys，验证 ON DELETE SET NULL 合法通过且子行 credential_id 置为 NULL。
+    sqlx::query("DELETE FROM public.credential_keys WHERE id = $1")
+        .bind(key_id)
+        .execute(maintenance.postgres_pool())
+        .await
+        .expect("删除父 credential_keys 应触发 ON DELETE SET NULL 并被放行");
+
+    let after_credential_id: Option<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT credential_id FROM public.credential_admin_commands WHERE command_id = $1",
+    )
+    .bind(command_id)
+    .fetch_one(maintenance.postgres_pool())
+    .await
+    .expect("查询置空后的 credential_id");
+    assert_eq!(after_credential_id, None);
+
+    // 置空后的子行依然禁止直接 UPDATE/DELETE。
+    assert_eq!(
+        sqlstate(
+            &maintenance,
+            &format!("UPDATE public.credential_admin_commands SET command_kind = 'import' WHERE command_id = '{command_id}'")
+        )
+        .await
+        .as_deref(),
+        Some("55000")
+    );
+
+    maintenance.postgres_pool().close().await;
+}
+
+#[tokio::test]
+async fn postgres_000155_append_only_and_frozen_tables_reject_owner_truncate() {
+    let database = support::TestDatabase::create().await.expect("克隆模板库");
+    let maintenance = database.maintenance_store().await.expect("以维护账号连接");
+
+    let protected_tables = [
+        "auction_settlements",
+        "audit_records",
+        "bid_proxy_authorization_transitions",
+        "bids",
+        "compensation_ledger",
+        "compensation_pool_reversals",
+        "delivery_dispositions",
+        "delivery_external_quarantines",
+        "delivery_send_attempts",
+        "delivery_sent_bindings",
+        "delivery_sent_confirmations",
+        "delivery_take_attempts",
+        "lot_settlements",
+        "operations_alert_acknowledgements",
+        "realtime_events",
+        "settlement_equipment_losses",
+        "settlement_legacy_bot_seller_claims",
+        "settlement_legacy_self_reconciliations",
+        "settlement_pools",
+        "settlement_recovery_return_consumptions",
+        "user_blacklist_history",
+    ];
+    for table in protected_tables {
+        let statement = format!("TRUNCATE public.{table} CASCADE");
+        assert_eq!(
+            sqlstate(&maintenance, &statement).await.as_deref(),
+            Some("55000"),
+            "{statement} 即使以 owner 执行也必须被 BEFORE TRUNCATE 触发器拒绝"
+        );
+    }
+
     maintenance.postgres_pool().close().await;
 }

@@ -14,6 +14,7 @@ pub(crate) use auction_contracts::{
     AdminCredentialDeleteResponse as AdminCredentialDeleteResult,
     AdminCredentialResponse as AdminCredential,
 };
+use auction_time::Timestamp;
 use gloo_net::http::{Method, Request};
 use uuid::Uuid;
 
@@ -351,6 +352,21 @@ fn decode_credential_list(
     }) {
         return Err("credential_filter");
     }
+    // `created_at` 降序，同一时刻按 `id` 降序；乱序或拼接错位会导致分页重复或遗漏。
+    for pair in credentials.windows(2) {
+        let [current, next] = pair else { continue };
+        let (Ok(current_created), Ok(next_created)) = (
+            Timestamp::parse_from_rfc3339(&current.created_at),
+            Timestamp::parse_from_rfc3339(&next.created_at),
+        ) else {
+            return Err("credential_order");
+        };
+        if current_created < next_created
+            || (current_created == next_created && current.id <= next.id)
+        {
+            return Err("credential_order");
+        }
+    }
     Ok(AdminCredentialListResponse {
         credentials,
         pagination: data.pagination,
@@ -397,6 +413,26 @@ fn decode_credential(value: AdminCredential) -> Result<AdminCredential, &'static
         || !valid_admin_time(&value.created_at)
         || value.rotated_at.as_deref().is_some_and(|time| !valid_admin_time(time))
         || !valid_admin_time(&value.updated_at)
+    {
+        return Err("credential");
+    }
+    let Ok(created_at) = Timestamp::parse_from_rfc3339(&value.created_at) else {
+        return Err("credential");
+    };
+    let Ok(updated_at) = Timestamp::parse_from_rfc3339(&value.updated_at) else {
+        return Err("credential");
+    };
+    let rotated_at = match value.rotated_at.as_deref() {
+        Some(time) => {
+            let Ok(rotated) = Timestamp::parse_from_rfc3339(time) else {
+                return Err("credential");
+            };
+            Some(rotated)
+        }
+        None => None,
+    };
+    if updated_at < created_at
+        || rotated_at.is_some_and(|rotated| rotated < created_at || rotated > updated_at)
     {
         return Err("credential");
     }
@@ -723,5 +759,75 @@ mod tests {
                 .expect("删除回执");
         assert_eq!(result.state_version, 6);
         assert!(result.restart_required);
+    }
+
+    #[test]
+    fn credential_rejects_inverted_timeline_and_preserves_subsecond_ordering() {
+        use auction_contracts::{AdminCredentialListResponse, AdminStrictPaginationResponse};
+
+        use super::{decode_credential, decode_credential_list};
+
+        let mut invalid_updated: AdminCredential =
+            serde_json::from_value(credential_document()).unwrap();
+        invalid_updated.created_at = "2026-11-18T00:00:02Z".to_owned();
+        invalid_updated.updated_at = "2026-11-18T00:00:01Z".to_owned();
+        assert_eq!(decode_credential(invalid_updated), Err("credential"));
+
+        for rotated in ["2026-11-17T23:59:59Z", "2026-11-18T00:00:03Z"] {
+            let mut invalid_rotated: AdminCredential =
+                serde_json::from_value(credential_document()).unwrap();
+            invalid_rotated.created_at = "2026-11-18T00:00:00Z".to_owned();
+            invalid_rotated.rotated_at = Some(rotated.to_owned());
+            invalid_rotated.updated_at = "2026-11-18T00:00:02Z".to_owned();
+            assert_eq!(decode_credential(invalid_rotated), Err("credential"), "{rotated}");
+        }
+
+        let mut valid_timeline: AdminCredential =
+            serde_json::from_value(credential_document()).unwrap();
+        valid_timeline.created_at = "2026-11-18T00:00:00Z".to_owned();
+        valid_timeline.rotated_at = Some("2026-11-18T00:00:01Z".to_owned());
+        valid_timeline.updated_at = "2026-11-18T00:00:02Z".to_owned();
+        assert!(decode_credential(valid_timeline).is_ok());
+
+        let make_row = |id: &str, created_at: &str| {
+            let mut row: AdminCredential = serde_json::from_value(credential_document()).unwrap();
+            row.id = id.to_owned();
+            row.created_at = created_at.to_owned();
+            row.updated_at = created_at.to_owned();
+            row
+        };
+        let list = |rows: Vec<AdminCredential>| AdminCredentialListResponse {
+            credentials: rows,
+            pagination: AdminStrictPaginationResponse { page: 1, page_size: 20, total: 2 },
+            restart_required: true,
+        };
+
+        let newer = make_row("11111111-1111-4111-8111-111111111111", "2026-11-18T00:00:00.200000Z");
+        let older = make_row("22222222-2222-4222-8222-222222222222", "2026-11-18T00:00:00.100000Z");
+        assert!(
+            decode_credential_list(list(vec![newer.clone(), older.clone()]), "", "", "", 1, 20)
+                .is_ok()
+        );
+        assert_eq!(
+            decode_credential_list(list(vec![older, newer]), "", "", "", 1, 20).unwrap_err(),
+            "credential_order"
+        );
+
+        let high_id = make_row("bbbbbbbb-1111-4111-8111-111111111111", OBSERVED_AT);
+        let low_id = make_row("aaaaaaaa-1111-4111-8111-111111111111", OBSERVED_AT);
+        assert!(
+            decode_credential_list(list(vec![high_id.clone(), low_id.clone()]), "", "", "", 1, 20)
+                .is_ok()
+        );
+        assert_eq!(
+            decode_credential_list(list(vec![low_id, high_id.clone()]), "", "", "", 1, 20)
+                .unwrap_err(),
+            "credential_order"
+        );
+        assert_eq!(
+            decode_credential_list(list(vec![high_id.clone(), high_id]), "", "", "", 1, 20)
+                .unwrap_err(),
+            "credential_order"
+        );
     }
 }

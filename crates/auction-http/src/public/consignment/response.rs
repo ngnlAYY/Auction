@@ -111,3 +111,32 @@ fn success<T: Serialize>(
     let Ok(bytes) = serde_json::to_vec(&response) else { return Err(failure.into()) };
     Ok((status, [(header::CONTENT_TYPE, "application/json")], bytes).into_response())
 }
+
+#[cfg(test)]
+mod tests {
+    use auction_application::consignment::ConsignmentError;
+    use serde::Serialize;
+
+    use super::{RouteError, applied, loaded};
+
+    struct BrokenDto;
+
+    impl Serialize for BrokenDto {
+        fn serialize<S: serde::Serializer>(&self, _serializer: S) -> Result<S::Ok, S::Error> {
+            Err(serde::ser::Error::custom("broken dto"))
+        }
+    }
+
+    #[test]
+    fn applied_maps_post_commit_serialization_failure_to_outcome_unknown() {
+        assert!(matches!(
+            loaded(BrokenDto),
+            Err(RouteError::Consignment(ConsignmentError::Unavailable))
+        ));
+        assert!(matches!(
+            applied("挂单已取消", BrokenDto),
+            Err(RouteError::Consignment(ConsignmentError::OutcomeUnknown))
+        ));
+        assert!(applied("挂单已取消", "ok").is_ok());
+    }
+}

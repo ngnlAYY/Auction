@@ -20,8 +20,11 @@ use auction_application::consignment::{
 use auction_application::core::Clock;
 use auction_domain::consignment::dispatch::{AttemptKey, EvidenceCategory};
 use auction_observability::WorkerResult;
+use auction_time::TimeDelta;
 use tokio::sync::{Notify, watch};
+use tokio::time::Instant;
 
+use super::commit_headroom;
 use super::dispatch::SentObservation;
 use crate::worker::loop_control::{LoopWait, run_wake_loop};
 
@@ -80,8 +83,35 @@ impl OrderRecheckRuntime {
         else {
             return Ok(RecheckRound::Idle);
         };
-        for attempt in &claim.dispatch_attempts {
-            self.recheck_dispatch(attempt).await;
+        let headroom = commit_headroom(self.lease_duration);
+        let headroom_td = TimeDelta::from_std(headroom).ok().unwrap_or(TimeDelta::ZERO);
+        let wall_deadline = claim.lease_until.checked_sub_signed(headroom_td).unwrap_or(now);
+        let remaining_budget = (claim.lease_until - self.clock.now())
+            .to_std()
+            .ok()
+            .and_then(|remaining| remaining.checked_sub(headroom))
+            .unwrap_or(Duration::ZERO);
+        if !remaining_budget.is_zero() {
+            let mono_deadline = Instant::now() + remaining_budget;
+            for attempt in &claim.dispatch_attempts {
+                if Instant::now() >= mono_deadline || self.clock.now() >= wall_deadline {
+                    tracing::warn!(
+                        code = "recheck_lease_budget_exhausted",
+                        "订单复核达到租约安全余量边界，提前收口提交"
+                    );
+                    break;
+                }
+                if tokio::time::timeout_at(mono_deadline, self.recheck_dispatch(attempt))
+                    .await
+                    .is_err()
+                {
+                    tracing::warn!(
+                        code = "recheck_attempt_timeout",
+                        "订单复核单条查证达到租约安全余量边界，提前收口提交"
+                    );
+                    break;
+                }
+            }
         }
         match self.store.complete_order_recheck(claim.lease).await {
             Ok(outcome) => Ok(RecheckRound::Completed(outcome)),
@@ -152,4 +182,170 @@ pub async fn run(
 
 fn error_code(error: ConsignmentError) -> &'static str {
     error.api_error().map_or("consignment_unavailable", |(_, code)| code)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use auction_application::consignment::{
+        AttemptReceipt, AuthorizeDispatch, ConsignmentFuture, DispatchService, DispatchStore,
+        EvidenceReceipt, MarkWriteStarted, OrderRecheckClaim, OrderRecheckLease,
+        OrderRecheckOutcome, OrderRecheckWorkStore, RecheckDispatchAttempt, RecordEvidence,
+        RoundReceipt, StartAttempt, WriteStartOutcome,
+    };
+    use auction_application::core::Clock;
+    use auction_application::delivery::{DeliverySendCredentialBinding, DeliverySendExpectation};
+    use auction_domain::SettlementWorld;
+    use auction_time::Timestamp;
+    use tokio::sync::Notify;
+    use uuid::Uuid;
+
+    use super::{DispatchSentReader, OrderRecheckRuntime, RecheckRound, SentObservation};
+
+    struct SteppingClock(Mutex<Timestamp>);
+
+    impl Clock for SteppingClock {
+        fn now(&self) -> Timestamp {
+            *self.0.lock().expect("时钟锁")
+        }
+    }
+
+    struct SingleClaimStore {
+        lease_until: Timestamp,
+        attempts: Vec<RecheckDispatchAttempt>,
+        completed: AtomicBool,
+    }
+
+    impl OrderRecheckWorkStore for SingleClaimStore {
+        fn claim_due_order_recheck(
+            &self,
+            _: String,
+            _: Timestamp,
+            _: Timestamp,
+        ) -> ConsignmentFuture<'_, Option<OrderRecheckClaim>> {
+            Box::pin(async move {
+                Ok(Some(OrderRecheckClaim {
+                    lease: OrderRecheckLease {
+                        work_id: Uuid::from_u128(1),
+                        claim_token: Uuid::from_u128(2),
+                        fence: 1,
+                    },
+                    contract_id: Uuid::from_u128(3),
+                    contract_version: 1,
+                    lease_until: self.lease_until,
+                    dispatch_attempts: self.attempts.clone(),
+                    return_takes: Vec::new(),
+                }))
+            })
+        }
+
+        fn complete_order_recheck(
+            &self,
+            _: OrderRecheckLease,
+        ) -> ConsignmentFuture<'_, OrderRecheckOutcome> {
+            self.completed.store(true, Ordering::SeqCst);
+            Box::pin(async move { Ok(OrderRecheckOutcome::StillUnknown) })
+        }
+    }
+
+    struct UnusedDispatchStore;
+
+    impl DispatchStore for UnusedDispatchStore {
+        fn authorize_dispatch(&self, _: AuthorizeDispatch) -> ConsignmentFuture<'_, RoundReceipt> {
+            unreachable!()
+        }
+        fn start_attempt(&self, _: StartAttempt) -> ConsignmentFuture<'_, AttemptReceipt> {
+            unreachable!()
+        }
+        fn mark_write_started(
+            &self,
+            _: MarkWriteStarted,
+        ) -> ConsignmentFuture<'_, WriteStartOutcome> {
+            unreachable!()
+        }
+        fn record_evidence(&self, _: RecordEvidence) -> ConsignmentFuture<'_, EvidenceReceipt> {
+            unreachable!()
+        }
+    }
+
+    struct AdvancingReader {
+        calls: AtomicUsize,
+        clock: Arc<SteppingClock>,
+        step: auction_time::TimeDelta,
+    }
+
+    impl DispatchSentReader for AdvancingReader {
+        fn find_sent<'a>(
+            &'a self,
+            _: &'a RecheckDispatchAttempt,
+        ) -> ConsignmentFuture<'a, Option<SentObservation>> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            *self.clock.0.lock().expect("时钟锁") = self.clock.now() + self.step;
+            Box::pin(async move { Ok(None) })
+        }
+    }
+
+    fn attempt(index: u128) -> RecheckDispatchAttempt {
+        RecheckDispatchAttempt {
+            attempt_id: Uuid::from_u128(0x200 + index),
+            round_id: Uuid::from_u128(0x400 + index),
+            obligation_id: Uuid::from_u128(index),
+            round: 1,
+            leg: "original".to_owned(),
+            delivery_id: Uuid::from_u128(0x100 + index),
+            fence: 1,
+            bot_uid: "100".to_owned(),
+            world: SettlementWorld::Main,
+            expectation: DeliverySendExpectation {
+                world_id: "main".to_owned(),
+                recipient: "Buyer".to_owned(),
+                subject: "Subj".to_owned(),
+                body_digest: [1; 32],
+                credits: 0,
+                cod: 0,
+                equipment_ids: Vec::new(),
+                credential: Some(DeliverySendCredentialBinding {
+                    credential_id: Uuid::from_u128(0x300),
+                    credential_version: 1,
+                    runtime_generation: 1,
+                }),
+            },
+            sending_at: Timestamp::UNIX_EPOCH,
+            started_at: Timestamp::UNIX_EPOCH,
+        }
+    }
+
+    #[tokio::test]
+    async fn recheck_stops_scanning_when_lease_commit_headroom_reached_and_completes() {
+        let start = Timestamp::parse_from_rfc3339("2026-12-01T00:00:00Z").unwrap();
+        let clock = Arc::new(SteppingClock(Mutex::new(start)));
+        // 租约 60s（余量 10s，安全截止 +50s）；每条耗时 30s，扫第 2 条后即超过 50s，第 3 条不再扫且正常提交。
+        let store = Arc::new(SingleClaimStore {
+            lease_until: start + auction_time::TimeDelta::seconds(60),
+            attempts: vec![attempt(1), attempt(2), attempt(3)],
+            completed: AtomicBool::new(false),
+        });
+        let reader = Arc::new(AdvancingReader {
+            calls: AtomicUsize::new(0),
+            clock: clock.clone(),
+            step: auction_time::TimeDelta::seconds(30),
+        });
+        let runtime = OrderRecheckRuntime {
+            store: store.clone(),
+            reader: reader.clone(),
+            service: Arc::new(DispatchService::new(Arc::new(UnusedDispatchStore))),
+            clock,
+            worker_id: "w1".to_owned(),
+            lease_duration: Duration::from_secs(60),
+            wakeup: Arc::new(Notify::new()),
+            paused: Arc::new(|| false),
+        };
+        let round = runtime.run_once().await.expect("完成");
+        assert_eq!(round, RecheckRound::Completed(OrderRecheckOutcome::StillUnknown));
+        assert_eq!(reader.calls.load(Ordering::SeqCst), 2, "超出安全余量后停止继续扫描");
+        assert!(store.completed.load(Ordering::SeqCst), "必须在租约余量内收口完成");
+    }
 }

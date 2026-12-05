@@ -116,3 +116,107 @@ async fn postgres_forum_lot_targets_carry_authoritative_start_prices() {
     store.postgres_pool().close().await;
     admin.postgres_pool().close().await;
 }
+
+/// `P2` 回归：同一帖子允许满额 8 条 `notify` 订阅，第 9 条才因 `post_limit` 被拒绝。
+#[tokio::test]
+async fn postgres_forum_notify_allows_eight_per_post_and_rejects_ninth() {
+    use auction_application::forum::{ForumBidCommandRecord, NotifySubscription};
+    use auction_domain::{SettlementWorld, UserId};
+    use uuid::Uuid;
+
+    let database = support::TestDatabase::create().await.expect("克隆模板库");
+    let store = database.store().await.expect("以运行账号连接");
+    let admin = database.maintenance_store().await.expect("以维护账号连接");
+    let pool = admin.postgres_pool();
+    let now = Timestamp::now();
+    let deadline = now + Duration::hours(6);
+    let auction_id = stable_id("forum-notify-limit", "auction");
+    sqlx::query(
+        "INSERT INTO public.auctions
+            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
+             scheduled_end_at, effective_end_at, policy_snapshot)
+         VALUES ($1, 'main', 1, 'forum notify cap', 'live', $2, $2 - interval '1 hour', $3, $3, $4)",
+    )
+    .bind(auction_id)
+    .bind(now - Duration::hours(1))
+    .bind(deadline)
+    .bind(policy_snapshot(deadline, 50_000, 30_000))
+    .execute(pool)
+    .await
+    .expect("写入 live 场次");
+
+    let watcher = stable_id("forum-notify-limit", "watcher");
+    seed_user(pool, watcher, "ForumNotifyWatcher").await;
+    let mut lots = Vec::with_capacity(9);
+    for index in 0..9_usize {
+        let equipment_id = stable_id("forum-notify-limit", &format!("eq-{index}"));
+        sqlx::query(
+            "INSERT INTO public.equipment
+                (id, world_id, external_equipment_id, name, category, attributes, collected_at)
+             VALUES ($1, 'main', $2, $3, 'One-Handed', '{}', $4)",
+        )
+        .bind(equipment_id)
+        .bind(format!("{}", 42_000 + index))
+        .bind(format!("Notify Equipment {index}"))
+        .bind(now - Duration::days(1))
+        .execute(pool)
+        .await
+        .expect("写入装备");
+        let lot_id = stable_id("forum-notify-limit", &format!("lot-{index}"));
+        sqlx::query(
+            "INSERT INTO public.lots
+                (id, auction_id, equipment_id, lot_number, status, start_price, current_price,
+                 effective_end_at, category_key, category_number)
+             VALUES ($1, $2, $3, $4, 'live', 50000, 50000, $5, 'One-Handed', $4)",
+        )
+        .bind(lot_id)
+        .bind(auction_id)
+        .bind(equipment_id)
+        .bind(i32::try_from(index + 1).unwrap())
+        .bind(deadline)
+        .execute(pool)
+        .await
+        .expect("写入 lot");
+        lots.push((LotId::from_uuid(lot_id), format!("One0{}", index + 1)));
+    }
+
+    let post_id = "9001".to_owned();
+    for (index, (lot_id, lot_code)) in lots.into_iter().enumerate() {
+        let command_id = Uuid::new_v4();
+        let start = store
+            .begin_command(ForumBidCommandRecord {
+                command_id,
+                auction_id: AuctionId::from_uuid(auction_id),
+                world: SettlementWorld::Main,
+                thread_id: "301".to_owned(),
+                post_id: post_id.clone(),
+                post_number: 3,
+                line_number: i32::try_from(index + 1).unwrap(),
+                lot_code: lot_code.clone(),
+                actor: "ForumNotifyWatcher".to_owned(),
+                command_kind: "notify".to_owned(),
+                amount: 0,
+            })
+            .await
+            .expect("登记论坛 notify 命令");
+        let result = store
+            .subscribe_notify(
+                start.command_id,
+                AuctionId::from_uuid(auction_id),
+                lot_id,
+                UserId::from_uuid(watcher),
+                post_id.clone(),
+                lot_code,
+            )
+            .await
+            .expect("执行论坛 notify 订阅");
+        if index < 8 {
+            assert_eq!(result, NotifySubscription::Subscribed, "第 {} 条应允许订阅", index + 1);
+        } else {
+            assert_eq!(result, NotifySubscription::Capped("post_limit"), "第 9 条应拒绝");
+        }
+    }
+
+    store.postgres_pool().close().await;
+    admin.postgres_pool().close().await;
+}

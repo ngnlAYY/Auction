@@ -6,7 +6,7 @@ use auction_domain::CommandId;
 use sqlx::Row;
 use uuid::Uuid;
 
-use super::mapping::{map_storage_error, parse_mail_command, valid_identity};
+use super::mapping::{MailUserTxError, map_storage_error, parse_mail_command, valid_identity};
 use crate::database::storage_error;
 
 /// 只选择签发所需的候选 UUID；最终身份由注册写事务重新核对。
@@ -79,16 +79,14 @@ pub(super) async fn load_mail_command_tx(
     command_id: CommandId,
     kind: MailUserCommandKind,
     request_hash: RequestHash,
-) -> Result<Option<MailUserResult>, ApplicationError> {
+) -> Result<Option<MailUserResult>, MailUserTxError> {
     let row = sqlx::query(
         "SELECT command_kind, request_hash, user_id, result_code
          FROM public.user_mail_commands
-         WHERE command_id = $1
-         FOR UPDATE",
+         WHERE command_id = $1",
     )
     .bind(command_id.as_uuid())
     .fetch_optional(&mut **transaction)
-    .await
-    .map_err(map_storage_error)?;
-    row.map(|row| parse_mail_command(&row, kind, request_hash)).transpose()
+    .await?;
+    row.map(|row| parse_mail_command(&row, kind, request_hash)).transpose().map_err(Into::into)
 }

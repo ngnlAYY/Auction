@@ -91,9 +91,12 @@ pub fn seller_actions(facts: &ActionFacts) -> Vec<SellerAction> {
         ListingState::AwaitingDeposit => {
             vec![SellerAction::Reprice, SellerAction::Withdraw, SellerAction::IssueReservation]
         }
-        // 已登记意愿后再次撤回只是原样重放，不再宣告。
+        // 尚未取得（或核对中）已登记意愿后再次撤回只是原样重放，不再宣告；一旦进入 InCustody
+        // （如 isekai 预停后完成精确 Take 入库），卖家仍须经 Withdraw 直接取回装备。
         ListingState::DepositAccepted | ListingState::Available | ListingState::HeldOffMarket
-            if custody_actionable(facts) && !facts.withdrawal_intent_registered =>
+            if custody_actionable(facts)
+                && (facts.position == Some(PositionState::InCustody)
+                    || !facts.withdrawal_intent_registered) =>
         {
             vec![SellerAction::Withdraw]
         }
@@ -101,11 +104,12 @@ pub fn seller_actions(facts: &ActionFacts) -> Vec<SellerAction> {
     };
     // 重列只针对在库下架件；资格本身由读侧按写端判据给出，这里不再重建条件。决定 24：运营止售原因的件
     // 不宣告重列（DTO 校验同口径）；有效数据里该原因必有有效止售，写端同样拒绝。畸形行若同时带有效止售，
-    // 写端仍会拒绝，读侧也不宣告。
+    // 写端仍会拒绝，读侧也不宣告；AwaitingTake 尚未取得实物同样不得放行重列。
     if facts.relist_allowed
         && facts.effective_state == ListingState::HeldOffMarket
         && !facts.active_hold
         && facts.held_reason != Some(HeldOffMarketReason::OperationsHold)
+        && facts.position != Some(PositionState::AwaitingTake)
     {
         actions.push(SellerAction::Relist);
     }
@@ -193,14 +197,38 @@ mod tests {
 
     #[test]
     fn registered_intent_and_terminal_positions_close_the_withdraw_offer() {
-        let mut intent = facts(ListingState::Available, Some(PositionState::InCustody));
-        intent.withdrawal_intent_registered = true;
-        assert!(seller_actions(&intent).is_empty());
+        // 未取得（AwaitingTake）且已登记意愿时不再重复宣告撤回；终态仓位同样不宣告。
+        let mut awaiting_intent =
+            facts(ListingState::DepositAccepted, Some(PositionState::AwaitingTake));
+        awaiting_intent.withdrawal_intent_registered = true;
+        assert!(seller_actions(&awaiting_intent).is_empty());
         for position in [None, Some(PositionState::HandedOver), Some(PositionState::Lost)] {
             let custody = facts(ListingState::Available, position);
             assert!(seller_actions(&custody).is_empty(), "{position:?}");
             assert!(admin_actions(&custody).is_empty(), "{position:?}");
         }
+    }
+
+    #[test]
+    fn in_custody_after_registered_intent_still_allows_withdraw() {
+        // isekai 预停登记撤回意愿后完成精确 Take 入库（DepositAccepted + InCustody），卖家仍可直接取物。
+        for state in
+            [ListingState::DepositAccepted, ListingState::Available, ListingState::HeldOffMarket]
+        {
+            let mut in_custody = facts(state, Some(PositionState::InCustody));
+            in_custody.withdrawal_intent_registered = true;
+            assert_eq!(seller_actions(&in_custody), vec![SellerAction::Withdraw], "{state:?}");
+        }
+    }
+
+    #[test]
+    fn awaiting_take_review_never_offers_relist_or_repeat_withdraw() {
+        let mut review = facts(ListingState::HeldOffMarket, Some(PositionState::AwaitingTake));
+        review.held_reason = Some(HeldOffMarketReason::Review);
+        review.relist_allowed = true;
+        assert!(!seller_actions(&review).contains(&SellerAction::Relist));
+        review.withdrawal_intent_registered = true;
+        assert!(seller_actions(&review).is_empty());
     }
 
     #[test]

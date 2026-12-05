@@ -496,3 +496,28 @@ test.each(["empty", "live", "preview", "preview-error"] as const)(
     }
   },
 );
+
+test("离开看板路由后迟到的等级提交不会回写 URL", async () => {
+  const page = await mountCompetition("main", false, {
+    href: "/?max_level=300",
+    readDirectory: (url) => liveDirectory(url, 1),
+  });
+  try {
+    await waitFor(
+      () =>
+        page.find((element) => element.getAttribute("id") === "public-catalog-max-level") !== null,
+    );
+    const input = page.need((element) => element.getAttribute("id") === "public-catalog-max-level");
+    Object.assign(input, { value: "400" });
+    dispatch(input, "Input");
+    dispatch(input, "Blur");
+    // 失焦已排队微任务，立即导航离开看板后再等微任务运行：不得把 max_level=400 写到新路由地址。
+    page.go("/rules");
+    await Promise.resolve();
+    await settle();
+    expect(page.location.pathname).toBe("/rules");
+    expect(page.location.search).toBe("");
+  } finally {
+    page.dispose();
+  }
+});

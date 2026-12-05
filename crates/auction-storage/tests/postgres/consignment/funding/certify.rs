@@ -142,11 +142,44 @@ async fn postgres_consignment_funding_certify_cod_splits_gross_between_opening_a
 
 #[tokio::test]
 async fn postgres_consignment_funding_certify_cod_rolls_back_whole_receipt_on_any_defect() {
-    // 错 allocation：份额落在补偿用途上，拍卖补偿余额不能借用。
+    // 错 allocation：登记份额阶段即拒绝落在补偿用途上；即使库内已有历史份额指向补偿用途，
+    // certify_cod 的 borrow_plan 仍二次拒绝，拍卖补偿余额不能借用。
     let env = Env::new(Shape::STRICT).await;
-    let sealed = env.seal(COMPENSATION_ENTRY, 60).await;
-    env.assert_rejected(certify(2, Some(sealed)), |e| matches!(e, FundingError::Unproven)).await;
-    assert_eq!(allocation_amount(env.pool(), "compensation", false).await, 100);
+    assert!(matches!(
+        env.store
+            .test_register_opening_attribution(register(1, &[(COMPENSATION_ENTRY, 0, 60)]))
+            .await,
+        Err(FundingError::Unproven)
+    ));
+    let comp_env = Env::new(Shape::STRICT).await;
+    let mut key_bytes = b"auction.consignment.receipt-key.v1\0".to_vec();
+    for field in
+        [super::cod_fixture::UID, "main", super::super::ledger136::fixture::PAY_MID, "original"]
+    {
+        key_bytes.extend_from_slice(&u64::try_from(field.len()).expect("长度").to_be_bytes());
+        key_bytes.extend_from_slice(field.as_bytes());
+    }
+    let key_id = Uuid::new_v5(&Uuid::NAMESPACE_URL, &key_bytes);
+    sqlx::query(
+        "INSERT INTO public.consignment_opening_slices
+            (id, uid, receipt_key_id, boundary_at, opening_source_id, opening_issue_entry_id,
+             original_allocation_id, amount_from, amount_to, basis)
+         VALUES ($1, $2, $3, '2026-01-02T00:00:00Z', $4::uuid, $5::uuid, $6::uuid, 0, 60,
+                 'test_legacy_comp')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(super::cod_fixture::UID)
+    .bind(key_id)
+    .bind(super::cod_fixture::OPENING_SOURCE)
+    .bind(COMPENSATION_ENTRY)
+    .bind(super::cod_fixture::COMPENSATION)
+    .execute(comp_env.pool())
+    .await
+    .expect("直接写入历史补偿份额");
+    comp_env
+        .assert_rejected(certify(2, Some(key_id)), |e| matches!(e, FundingError::Unproven))
+        .await;
+    assert_eq!(allocation_amount(comp_env.pool(), "compensation", false).await, 100);
 
     // 已花余额：登记后原隔离余额被花掉一部分，不足以借出 A。
     let env = Env::new(Shape::STRICT).await;

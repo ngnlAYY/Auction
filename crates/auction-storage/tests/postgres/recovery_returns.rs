@@ -19,12 +19,18 @@ use std::assert_matches;
 use std::sync::Arc;
 use std::time::Duration as StdDuration;
 
+use auction_application::consignment::ReservationSecretCryptoError;
 use auction_application::delivery::{
     DeliveryClaimExclusions, DeliveryFenceOutcome, DeliveryPreparedExpectation,
     DeliverySendExpectation, DeliveryWorkClaim, DeliveryWorkStore,
 };
 use auction_application::recovery::{RecoveryResolutionStore, RecoveryWorkStore};
-use auction_storage::DatabaseStore;
+use auction_domain::consignment::FeeBps;
+use auction_domain::consignment::deposit::TokenText;
+use auction_storage::{
+    DatabaseStore, DepositRepository, DepositSettings, ReservationSecretAad,
+    ReservationSecretCrypto, SealedReservationSecret,
+};
 use auction_time::{Duration, Timestamp};
 use serde_json::json;
 use sqlx::PgPool;
@@ -1080,6 +1086,826 @@ async fn postgres_delivery_worker_never_sends_a_cod_whose_return_recovery_owns()
         claim_deliveries(&store).await.iter().all(|claim| claim.delivery_id != owned_delivery),
         "退件到达之后原 COD 不再被领取"
     );
+
+    store.postgres_pool().close().await;
+}
+
+/// `[ST-P1-3]` 回归：已付款（`satisfied`）的 COD 履约不得被自动重发清空付款证明或重开，
+/// 且 `record_due_return` 必须过滤掉履约已 `satisfied` 的退件。
+#[tokio::test]
+async fn postgres_cod_resend_and_record_skip_satisfied_fulfillments() {
+    let database = support::TestDatabase::create().await.expect("克隆模板库");
+    let store = database.store().await.expect("连接克隆测试数据库");
+    let pool = store.postgres_pool();
+
+    let recovery_id = insert_reclaimed_cod(pool, 7_400_201, 1).await;
+    let (payment_obligation, _) = payment_of(pool, recovery_id).await;
+    let proof_digest = [0xab_u8; 32];
+    let raw_observed_at = Timestamp::now() - Duration::minutes(15);
+    let observed_at =
+        raw_observed_at.with_nanosecond(0).expect("截断到整秒精度以匹配 PostgreSQL timestamptz");
+    sqlx::query(
+        "UPDATE public.settlement_obligation_fulfillments
+         SET execution_state = 'satisfied',
+             proof_kind = 'mooglemail_sent_collected',
+             proof_reference = '777888',
+             proof_digest = $2,
+             proof_observed_at = $3,
+             completed_at = $3
+         WHERE obligation_id = $1",
+    )
+    .bind(payment_obligation)
+    .bind(proof_digest.as_slice())
+    .bind(observed_at)
+    .execute(pool)
+    .await
+    .expect("构造已付款的 COD 履约");
+
+    assert!(
+        store.advance_due_cod_return(Timestamp::now()).await.is_err(),
+        "satisfied 履约不得被重发清空付款证明"
+    );
+    #[derive(sqlx::FromRow)]
+    struct ProofColumns {
+        execution_state: String,
+        proof_kind: Option<String>,
+        proof_reference: Option<String>,
+        proof_digest: Option<Vec<u8>>,
+        proof_observed_at: Option<Timestamp>,
+        completed_at: Option<Timestamp>,
+    }
+    let row: ProofColumns = sqlx::query_as(
+        "SELECT execution_state, proof_kind, proof_reference, proof_digest,
+                proof_observed_at, completed_at
+         FROM public.settlement_obligation_fulfillments
+         WHERE obligation_id = $1",
+    )
+    .bind(payment_obligation)
+    .fetch_one(pool)
+    .await
+    .expect("读取付款履约证明列");
+    assert_eq!(row.execution_state, "satisfied");
+    assert_eq!(row.proof_kind.as_deref(), Some("mooglemail_sent_collected"));
+    assert_eq!(row.proof_reference.as_deref(), Some("777888"));
+    assert_eq!(row.proof_digest.as_deref(), Some(proof_digest.as_slice()));
+    assert_eq!(row.proof_observed_at, Some(observed_at));
+    assert_eq!(row.completed_at, Some(observed_at));
+
+    // 对照：履约已 satisfied 时，`record_due_return` 不应消费并重开该退件。
+    let at = Timestamp::now() - Duration::minutes(10);
+    let sale = insert_sale(pool, 7_400_202, at, 1).await;
+    insert_awaiting_recovery(pool, &sale, at).await;
+    sqlx::query(
+        "INSERT INTO public.settlement_obligation_fulfillments
+            (obligation_id, execution_state, state_version, dispatch_world, delivery_operation,
+             proof_kind, proof_reference, proof_digest, proof_observed_at, completed_at,
+             created_at, updated_at)
+         VALUES ($1, 'satisfied', 2, 'main', 'send', 'mooglemail_sent_collected', '777889',
+                 $2, $3, $3, $3, $3)",
+    )
+    .bind(sale.payment_obligation)
+    .bind(proof_digest.as_slice())
+    .bind(at)
+    .execute(pool)
+    .await
+    .expect("写入 satisfied 付款履约");
+    insert_return_mail(pool, &sale, "889202", at + Duration::minutes(2)).await;
+
+    let recorded = store.record_due_return(Timestamp::now()).await.expect("过滤查询不得报错");
+    assert!(recorded.is_none(), "已 satisfied 的义务退件不得进入 reclaiming");
+
+    store.postgres_pool().close().await;
+}
+
+/// `[ST-P1-13]` 回归：`observe_action` 在 `observed_at > claim.lease_until` 时必须返回错误，
+/// 不能降级为 `manual_reconcile` 并按成功返回。
+#[tokio::test]
+async fn postgres_recovery_action_observe_rejects_expired_lease_with_error() {
+    use auction_application::core::RequestHash;
+    use auction_domain::CommandId;
+
+    let database = support::TestDatabase::create().await.expect("克隆模板库");
+    let store = database.store().await.expect("连接克隆测试数据库");
+    let pool = store.postgres_pool();
+
+    let at = Timestamp::now() - Duration::minutes(20);
+    let sale = insert_sale(pool, 7_400_203, at, 1).await;
+    let recovery_id = insert_awaiting_recovery(pool, &sale, at).await;
+    let source_mail_id = insert_return_mail(pool, &sale, "880203", at + Duration::minutes(2)).await;
+    let action_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO public.settlement_recovery_actions
+            (id, recovery_id, kind, ordinal, execution_state, state_version, source_mail_id,
+             expected_credits, expected_cod, expected_attachment_ids, created_at, updated_at)
+         VALUES ($1, $2, 'reclaim_equipment_take', 1, 'pending', 1, $3, 0, 0, $4, $5, $5)",
+    )
+    .bind(action_id)
+    .bind(recovery_id)
+    .bind(source_mail_id)
+    .bind(vec![sale.external_equipment_id.clone()])
+    .bind(at)
+    .execute(pool)
+    .await
+    .expect("写入待领取恢复回收动作");
+
+    let claim_now = Timestamp::now();
+    let claim_until = claim_now + Duration::minutes(2);
+    let claimed = RecoveryWorkStore::claim_due_action(
+        &store,
+        "recovery-observe-expiry".to_owned(),
+        claim_now,
+        claim_until,
+    )
+    .await
+    .expect("领取恢复动作")
+    .expect("应领取到 reclaim_equipment_take");
+
+    let delivery_id = Uuid::new_v4();
+    let prepare_cmd = CommandId::new();
+    let prepare_hash = RequestHash::from_canonical_bytes(b"recovery-observe-expiry-prepare");
+    let activate_cmd = CommandId::new();
+    let activate_hash = RequestHash::from_canonical_bytes(b"recovery-observe-expiry-activate");
+    let result_metadata = json!({
+        "operation": "take",
+        "external_mail_id": "880203",
+        "proof": "action_removed_or_success_page",
+        "expected_credits": 0,
+        "expected_cod": 0,
+        "expected_attachment_ids": [sale.external_equipment_id],
+    });
+    sqlx::query(
+        "INSERT INTO public.deliveries
+            (id, command_id, request_digest, origin_kind, origin_id, recipient, payload,
+             status, fencing_version, attempt_count, claimed_at, sending_at, completed_at,
+             external_reference, result_metadata, activation_command_id,
+             activation_request_digest, activated_at, created_at, updated_at)
+         VALUES ($1, $2, $3, 'settlement_recovery_action', $4, $5,
+                 '{\"schema_version\":1,\"operation\":\"take\",\"world\":\"main\",\"external_mail_id\":\"880203\",\"expected_credits\":0,\"expected_cod\":0}'::jsonb,
+                 'succeeded', 2, 1, $6, $6, $6, 'mooglemail:main:take:880203',
+                 $7, $8, $9, $6, $6, $6)",
+    )
+    .bind(delivery_id)
+    .bind(prepare_cmd.as_uuid())
+    .bind(prepare_hash.as_bytes().as_slice())
+    .bind(format!("recovery:{recovery_id}"))
+    .bind(format!("recovery-return-{}", sale.winner_user_id))
+    .bind(at)
+    .bind(&result_metadata)
+    .bind(activate_cmd.as_uuid())
+    .bind(activate_hash.as_bytes().as_slice())
+    .execute(pool)
+    .await
+    .expect("写入已成功的回收投递");
+
+    let prepared = RecoveryWorkStore::link_action_preparation(
+        &store,
+        claimed,
+        delivery_id,
+        prepare_cmd,
+        prepare_hash,
+    )
+    .await
+    .expect("关联 prepare");
+    let enqueued =
+        RecoveryWorkStore::mark_action_enqueued(&store, prepared, activate_cmd, activate_hash)
+            .await
+            .expect("激活 action");
+
+    let error = RecoveryWorkStore::observe_action(
+        &store,
+        enqueued.clone(),
+        enqueued.lease_until + Duration::seconds(1),
+    )
+    .await
+    .expect_err("租约过期后的观察必须返回 Err，不得降级为 manual_reconcile");
+    assert!(!error.to_string().is_empty());
+
+    let state: String = sqlx::query_scalar(
+        "SELECT execution_state FROM public.settlement_recovery_actions WHERE id = $1",
+    )
+    .bind(action_id)
+    .fetch_one(pool)
+    .await
+    .expect("读取 action 状态");
+    assert_eq!(state, "enqueued", "过期观察不得改写为 manual_reconcile");
+
+    store.postgres_pool().close().await;
+}
+
+struct NoCryptoHandoff;
+
+impl ReservationSecretCrypto for NoCryptoHandoff {
+    fn seal(
+        &self,
+        _token: &TokenText,
+        _aad: ReservationSecretAad,
+    ) -> Result<SealedReservationSecret, ReservationSecretCryptoError> {
+        Err(ReservationSecretCryptoError)
+    }
+
+    fn open(
+        &self,
+        _sealed: &SealedReservationSecret,
+        _aad: ReservationSecretAad,
+    ) -> Result<TokenText, ReservationSecretCryptoError> {
+        Err(ReservationSecretCryptoError)
+    }
+}
+
+fn handoff_repo(store: DatabaseStore) -> DepositRepository {
+    DepositRepository::new(
+        store,
+        Arc::new(NoCryptoHandoff),
+        DepositSettings::with_standard_price_bounds(FeeBps::new(500).expect("费率"), 24, 100)
+            .expect("价格上下界"),
+    )
+}
+
+async fn seed_quarantined_rts_observation(
+    pool: &PgPool,
+    session_id: Uuid,
+    external_mid: &str,
+    at: Timestamp,
+) -> Uuid {
+    let initial_obs = Uuid::new_v4();
+    let decide_cmd = Uuid::new_v5(
+        &Uuid::NAMESPACE_OID,
+        format!("recovery-returns-decide-{external_mid}").as_bytes(),
+    );
+    let initial_decision = Uuid::new_v4();
+    let quarantine_id = Uuid::new_v4();
+    let obs_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO public.mail_originals
+            (bot_uid, world_id, external_mid, first_session_id, received_minute_raw,
+             received_timezone, first_seen_at, season_window_id)
+         VALUES ('12345', 'main', $1, $2, '2026-01-01T03:00', 'UTC', $3, NULL)",
+    )
+    .bind(external_mid)
+    .bind(session_id)
+    .bind(at)
+    .execute(pool)
+    .await
+    .expect("写入原信");
+    let derived = json!({
+        "subject_is_consign": false,
+        "sender_identity": "verified",
+        "list_detail_consistent": true,
+        "duplicate_raw_eid": false,
+        "canonical_alias_ambiguous": false,
+        "unknown_attachment": false,
+        "system_rts": true,
+        "legacy_auction_owner": "winner_equipment_cod",
+        "received_minute_raw": "2026-01-01T03:00",
+        "asset_count": 0,
+        "items": [],
+    });
+    sqlx::query(
+        "INSERT INTO public.mail_envelope_observations
+            (id, bot_uid, world_id, external_mid, remote_observation_id, session_id,
+             mailbox_key, quarantine_id, quarantine_version, observed_at, parser_version,
+             evidence_ref, subject_digest, body_digest, manifest_digest, sender, recipient,
+             returnable, takeable, credits, cod, raw_count, manifest, derived_facts,
+             season_window_id)
+         VALUES ($1, '12345', 'main', $2, $3, $4, 'main-mailbox', NULL, NULL, $5, 'parser-v1',
+                 NULL, decode(repeat('66', 32), 'hex'), decode(repeat('67', 32), 'hex'),
+                 decode(repeat('68', 32), 'hex'), 'MoogleMail', 'FakeBot', false, true, 0, 0,
+                 NULL, '[]'::jsonb, $6, NULL)",
+    )
+    .bind(initial_obs)
+    .bind(external_mid)
+    .bind(format!("obs-init-{external_mid}"))
+    .bind(session_id)
+    .bind(at)
+    .bind(&derived)
+    .execute(pool)
+    .await
+    .expect("写入初始观察");
+    sqlx::query(
+        "INSERT INTO public.consignment_commands
+            (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
+             request_digest, target_kind, target_bot_uid, target_world_id, target_external_mid,
+             listing_id, result_status, result_code, result_body, created_at)
+         VALUES ($1, 2, 'worker', 'fake-worker', 'decide_envelope', $2,
+                 decode(repeat('70', 32), 'hex'), 'mail_key', '12345', 'main', $3, NULL,
+                 200, 'ok',
+                 jsonb_build_object(
+                     'schema_version', 2,
+                     'operation', 'decide_envelope',
+                     'disposition', 'quarantined',
+                     'command_id', $1,
+                     'decision_id', $5,
+                     'quarantine', jsonb_build_object('quarantine_id', $6, 'version', 1),
+                     'listing_changes', '[]'::jsonb
+                 ),
+                 $4)",
+    )
+    .bind(decide_cmd)
+    .bind(format!("12345|main|{external_mid}"))
+    .bind(external_mid)
+    .bind(at)
+    .bind(initial_decision)
+    .bind(quarantine_id)
+    .execute(pool)
+    .await
+    .expect("写入 decide 命令");
+    let mut tx = pool.begin().await.expect("开启延迟外键事务");
+    sqlx::query(
+        "INSERT INTO public.mail_initial_decisions
+            (bot_uid, world_id, external_mid, id, observation_id, command_id, kind,
+             quarantine_id, decided_at)
+         VALUES ('12345', 'main', $1, $2, $3, $4, 'quarantined', $5, $6)",
+    )
+    .bind(external_mid)
+    .bind(initial_decision)
+    .bind(initial_obs)
+    .bind(decide_cmd)
+    .bind(quarantine_id)
+    .bind(at)
+    .execute(&mut *tx)
+    .await
+    .expect("写入初始隔离决定");
+    sqlx::query(
+        "INSERT INTO public.mail_quarantines
+            (id, bot_uid, world_id, external_mid, initial_decision_id, version, state,
+             reread_locator, responsibility_code, created_at, updated_at)
+         VALUES ($1, '12345', 'main', $2, $3, 1, 'active', '{\"v\":1}',
+                 'duplicate_raw_eid', $4, $4)",
+    )
+    .bind(quarantine_id)
+    .bind(external_mid)
+    .bind(initial_decision)
+    .bind(at)
+    .execute(&mut *tx)
+    .await
+    .expect("写入隔离行");
+    tx.commit().await.expect("提交隔离决定与隔离行");
+    sqlx::query(
+        "INSERT INTO public.mail_envelope_observations
+            (id, bot_uid, world_id, external_mid, remote_observation_id, session_id,
+             mailbox_key, quarantine_id, quarantine_version, observed_at, parser_version,
+             evidence_ref, subject_digest, body_digest, manifest_digest, sender, recipient,
+             returnable, takeable, credits, cod, raw_count, manifest, derived_facts,
+             season_window_id)
+         VALUES ($1, '12345', 'main', $2, $3, $4, 'main-mailbox', $5, 1, $6, 'parser-v1',
+                 NULL, decode(repeat('66', 32), 'hex'), decode(repeat('67', 32), 'hex'),
+                 decode(repeat('68', 32), 'hex'), 'MoogleMail', 'FakeBot', false, true, 0, 0,
+                 NULL, '[]'::jsonb, $7, NULL)",
+    )
+    .bind(obs_id)
+    .bind(external_mid)
+    .bind(format!("obs-q-{external_mid}"))
+    .bind(session_id)
+    .bind(quarantine_id)
+    .bind(at)
+    .bind(&derived)
+    .execute(pool)
+    .await
+    .expect("写入隔离观察");
+    obs_id
+}
+
+/// `[ST-P2-3]`：已消费的交接记录不得阻断主世界第 2/3 轮 COD 退件交接；并发未消费重复交接仍被拒绝。
+#[tokio::test]
+async fn postgres_handoff_allows_round_two_and_three_after_consumption_and_rejects_unconsumed_duplicate()
+ {
+    let database = support::TestDatabase::create().await.expect("克隆模板库");
+    let store = database.store().await.expect("连接测试库");
+    let pool = store.postgres_pool();
+    let repo = handoff_repo(store.clone());
+
+    let (minute, settled_at) = settlement_minute();
+    let sale = insert_sale(pool, 7_210_001, settled_at, 1).await;
+    let recovery_id = insert_awaiting_recovery(pool, &sale, settled_at).await;
+
+    let credential_id = Uuid::new_v4();
+    let session_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO public.credential_keys
+            (id, credential_kind, scope, label, ciphertext, nonce, encryption_key_id,
+             fingerprint, status, state_version, created_at, updated_at)
+         VALUES ($1, 'mail_cookie', 'main', 'fake-main', decode('21', 'hex'),
+                 decode(repeat('22', 12), 'hex'), 'fake-data-key', repeat('a', 64),
+                 'active', 1, $2, $2)",
+    )
+    .bind(credential_id)
+    .bind(settled_at)
+    .execute(pool)
+    .await
+    .expect("写入主世界邮件凭据");
+    sqlx::query(
+        "INSERT INTO public.mail_evidence_sessions
+            (id, bot_uid, world_id, player_name, credential_id, credential_version,
+             runtime_generation, observed_at, protocol_version, binding_digest)
+         VALUES ($1, '12345', 'main', 'FakeBot', $2, 1, 1, $3, 'v1', decode(repeat('33', 32), 'hex'))",
+    )
+    .bind(session_id)
+    .bind(credential_id)
+    .bind(settled_at)
+    .execute(pool)
+    .await
+    .expect("写入证据会话");
+
+    let mail_1 = insert_return_mail(pool, &sale, "9901", minute + Duration::minutes(10)).await;
+    let obs_1 = seed_quarantined_rts_observation(pool, session_id, "9901", settled_at).await;
+    let mail_2 = insert_return_mail(pool, &sale, "9902", minute + Duration::minutes(20)).await;
+    let obs_2 = seed_quarantined_rts_observation(pool, session_id, "9902", settled_at).await;
+    let mail_3 = insert_return_mail(pool, &sale, "9903", minute + Duration::minutes(30)).await;
+    let obs_3 = seed_quarantined_rts_observation(pool, session_id, "9903", settled_at).await;
+
+    // 第 1 轮交接成功。
+    repo.test_handoff_recovery_return(mail_1, recovery_id, sale.payment_obligation, obs_1)
+        .await
+        .expect("第 1 轮退件交接应成功");
+
+    // 第 1 轮尚未消费时，并发/重复交接第 2 封退件必须被拒绝。
+    let dup_err = repo
+        .test_handoff_recovery_return(mail_2, recovery_id, sale.payment_obligation, obs_2)
+        .await
+        .expect_err("存在未消费交接时不得再接管另一封退件");
+    assert!(dup_err.contains("恢复记录已接管另一封退件"), "实际错误：{dup_err}");
+
+    // 第 1 轮被消费并重寄后（return_mail_id 清空），第 2 轮可正常交接。
+    sqlx::query(
+        "INSERT INTO public.settlement_recovery_return_consumptions
+            (return_mail_id, recovery_id, recorded_at) VALUES ($1, $2, clock_timestamp())",
+    )
+    .bind(mail_1)
+    .bind(recovery_id)
+    .execute(pool)
+    .await
+    .expect("消费第 1 轮退件");
+    sqlx::query(
+        "UPDATE public.settlement_recoveries
+         SET cod_return_count = 1, return_mail_id = NULL, updated_at = clock_timestamp()
+         WHERE id = $1",
+    )
+    .bind(recovery_id)
+    .execute(pool)
+    .await
+    .expect("模拟第 1 轮重寄清空当前退件指针");
+
+    repo.test_handoff_recovery_return(mail_2, recovery_id, sale.payment_obligation, obs_2)
+        .await
+        .expect("第 1 轮已消费后第 2 轮退件应可正常交接");
+
+    // 第 2 轮消费并重寄后，第 3 轮同样可正常交接。
+    sqlx::query(
+        "INSERT INTO public.settlement_recovery_return_consumptions
+            (return_mail_id, recovery_id, recorded_at) VALUES ($1, $2, clock_timestamp())",
+    )
+    .bind(mail_2)
+    .bind(recovery_id)
+    .execute(pool)
+    .await
+    .expect("消费第 2 轮退件");
+    sqlx::query(
+        "UPDATE public.settlement_recoveries
+         SET cod_return_count = 2, return_mail_id = NULL, updated_at = clock_timestamp()
+         WHERE id = $1",
+    )
+    .bind(recovery_id)
+    .execute(pool)
+    .await
+    .expect("模拟第 2 轮重寄清空当前退件指针");
+
+    repo.test_handoff_recovery_return(mail_3, recovery_id, sale.payment_obligation, obs_3)
+        .await
+        .expect("第 2 轮已消费后第 3 轮退件应可正常交接");
+
+    let handoffs: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM public.settlement_recovery_return_handoffs WHERE recovery_id = $1",
+    )
+    .bind(recovery_id)
+    .fetch_one(pool)
+    .await
+    .expect("读取交接数");
+    assert_eq!(handoffs, 3);
+
+    store.postgres_pool().close().await;
+}
+
+/// `[ST-P2-8]`：`cod_return/seller.rs` 退回卖家收口同事务写入 `audit_records`。
+#[tokio::test]
+async fn postgres_cod_return_to_seller_writes_recovery_audit() {
+    let database = support::TestDatabase::create().await.expect("克隆模板库");
+    let store = database.store().await.expect("连接测试库");
+    let pool = store.postgres_pool();
+
+    let recovery_id = insert_reclaimed_cod(pool, 7_220_001, 1).await;
+    sqlx::query(
+        "UPDATE public.settlement_recoveries
+         SET cod_return_count = 3, cod_return_limit = 3
+         WHERE id = $1",
+    )
+    .bind(recovery_id)
+    .execute(pool)
+    .await
+    .expect("置为达到退回上限");
+    sqlx::query(
+        "INSERT INTO public.settlement_recovery_actions
+            (id, recovery_id, kind, ordinal, execution_state, state_version,
+             proof_kind, proof_reference, proof_digest, proof_observed_at, reason,
+             created_at, updated_at, completed_at)
+         VALUES ($1, $2, 'buyer_blacklist', 2, 'satisfied', 2,
+                 'users_blacklist_applied', 'bl-ref', decode(repeat('f2', 32), 'hex'),
+                 clock_timestamp(), 'COD returned repeatedly', clock_timestamp(),
+                 clock_timestamp(), clock_timestamp())",
+    )
+    .bind(Uuid::new_v4())
+    .bind(recovery_id)
+    .execute(pool)
+    .await
+    .expect("写入已满足拉黑动作");
+    let (auction_id, lot_id, seller_payout_obligation_id): (Uuid, Uuid, Uuid) = sqlx::query_as(
+        "SELECT auction_id, lot_id, seller_payout_obligation_id
+         FROM public.settlement_recoveries WHERE id = $1",
+    )
+    .bind(recovery_id)
+    .fetch_one(pool)
+    .await
+    .expect("读取场次、lot 与卖家义务");
+    sqlx::query(
+        "INSERT INTO public.settlement_obligation_fulfillments
+            (obligation_id, execution_state, dispatch_world, delivery_operation, dormant,
+             created_at, updated_at)
+         VALUES ($1, 'pending', 'main', 'send', false, clock_timestamp(), clock_timestamp())",
+    )
+    .bind(seller_payout_obligation_id)
+    .execute(pool)
+    .await
+    .expect("写入卖家义务待发履约");
+    let settle_cmd = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO public.auction_commands
+            (command_id, command_kind, aggregate_id, request_hash, result_code)
+         VALUES ($1, 'recovery-return-settlement', $2, decode(repeat('55', 32), 'hex'), 'accepted')",
+    )
+    .bind(settle_cmd)
+    .bind(auction_id)
+    .execute(pool)
+    .await
+    .expect("写入结算命令");
+    sqlx::query(
+        "INSERT INTO public.auction_settlements
+            (auction_id, command_id, policy_version, policy_mode, pool_enabled,
+             opening_pool_balance, closing_pool_balance, settled_at)
+         VALUES ($1, $2, 0, 'legacy_zero_v0', false, 0, 0, clock_timestamp())",
+    )
+    .bind(auction_id)
+    .bind(settle_cmd)
+    .execute(pool)
+    .await
+    .expect("写入场次结算事实");
+    sqlx::query(
+        "INSERT INTO public.lot_settlements
+            (lot_id, end_price, listed_price, buyer_amount, seller_amount, tax_amount,
+             compensation_amount, hold_ppm, adjustment_ppm)
+         VALUES ($1, 100, 100, 100, 100, 0, 0, 0, 0)",
+    )
+    .bind(lot_id)
+    .execute(pool)
+    .await
+    .expect("写入 lot 结算事实");
+
+    let advance = store
+        .advance_due_cod_return(Timestamp::now())
+        .await
+        .expect("推进退回卖家")
+        .expect("应领取到达上限记录");
+    assert_eq!(advance.resolution.as_deref(), Some("returned_after_three_cod_returns"));
+    assert!(advance.completed);
+
+    let (action, actor_id, source, meta): (String, String, String, serde_json::Value) =
+        sqlx::query_as(
+            "SELECT action, actor_id, source, metadata
+             FROM public.audit_records
+             WHERE entity_type = 'settlement_recovery' AND entity_id = $1
+               AND action = 'auction.recovery.cod_returned_to_seller'",
+        )
+        .bind(recovery_id.to_string())
+        .fetch_one(pool)
+        .await
+        .expect("读取退回卖家审计");
+    assert_eq!(action, "auction.recovery.cod_returned_to_seller");
+    assert_eq!(actor_id, "recovery-worker");
+    assert_eq!(source, "worker");
+    assert_eq!(meta["next_stage"], "completed");
+    assert_eq!(meta["resolution"], "returned_after_three_cod_returns");
+
+    store.postgres_pool().close().await;
+}
+
+/// `[ST-P2-8]`：`recovery/scheduler/advance.rs` 全部阶段推进分支同事务写入 `audit_records`。
+#[tokio::test]
+async fn postgres_advance_due_recovery_writes_audit_records_for_all_transitions() {
+    let database = support::TestDatabase::create().await.expect("克隆模板库");
+    let store = database.store().await.expect("连接测试库");
+    let pool = store.postgres_pool();
+
+    // 1. awaiting_payment -> payment_overdue（已有付款发送证明且逾期）。
+    let (_, settled_at) = settlement_minute();
+    let sale = insert_sale(pool, 7_230_001, settled_at, 1).await;
+    let recovery_id = insert_awaiting_recovery(pool, &sale, settled_at).await;
+    let payment_delivery_id = Uuid::new_v4();
+    let payment_cmd_id = Uuid::new_v4();
+    let expectation = json!({
+        "world_id": "main",
+        "recipient": "Winner",
+        "subject": "payment",
+        "body_digest": vec![0_u8; 32],
+        "credits": 0,
+        "cod": 0,
+        "equipment_ids": [],
+        "credential": null,
+    });
+    let result_metadata = json!({
+        "operation": "send",
+        "proof": "sent_exact_payload_v1",
+        "sent_verified": true,
+        "external_reference_proven": true,
+        "sending_fencing_version": 1,
+        "send_expectation": expectation,
+    });
+    sqlx::query(
+        "INSERT INTO public.deliveries
+            (id, command_id, request_digest, origin_kind, origin_id, recipient, payload, status,
+             fencing_version, attempt_count, claimed_at, sending_at, completed_at,
+             external_reference, result_metadata, created_at, updated_at)
+         VALUES ($1, $2, decode(repeat('41', 32), 'hex'), 'settlement', $3,
+                 'Winner', '{}'::jsonb, 'succeeded', 1, 1, $4, $4, $4,
+                 'mooglemail:main:send:7230001', $5, $4, $4)",
+    )
+    .bind(payment_delivery_id)
+    .bind(payment_cmd_id)
+    .bind(sale.payment_obligation.to_string())
+    .bind(settled_at)
+    .bind(&result_metadata)
+    .execute(pool)
+    .await
+    .expect("写入已证实发送的付款投递");
+    sqlx::query(
+        "INSERT INTO public.delivery_send_attempts
+            (delivery_id, fencing_version, command_id, request_digest, world_id, sending_at,
+             expectation)
+         VALUES ($1, 1, $2, decode(repeat('41', 32), 'hex'), 'main', $3, $4)",
+    )
+    .bind(payment_delivery_id)
+    .bind(payment_cmd_id)
+    .bind(settled_at)
+    .bind(&expectation)
+    .execute(pool)
+    .await
+    .expect("写入付款发送尝试");
+    sqlx::query(
+        "INSERT INTO public.delivery_sent_bindings
+            (world_id, external_mail_id, delivery_id, fencing_version,
+             expectation_fencing_version)
+         VALUES ('main', '7230001', $1, 1, 1)",
+    )
+    .bind(payment_delivery_id)
+    .execute(pool)
+    .await
+    .expect("写入付款已发送绑定");
+    sqlx::query(
+        "INSERT INTO public.settlement_obligation_fulfillments
+            (obligation_id, execution_state, delivery_id, dispatch_world, delivery_operation)
+         VALUES ($1, 'enqueued', $2, 'main', 'send')",
+    )
+    .bind(sale.payment_obligation)
+    .bind(payment_delivery_id)
+    .execute(pool)
+    .await
+    .expect("写入付款履约");
+
+    let overdue_now = settled_at + Duration::days(8);
+    let overdue = store
+        .advance_due_case(overdue_now)
+        .await
+        .expect("推进到 payment_overdue")
+        .expect("应推进逾期 recovery");
+    assert_eq!(overdue.stage, "payment_overdue");
+    let overdue_audit: (String, serde_json::Value) = sqlx::query_as(
+        "SELECT action, metadata FROM public.audit_records
+         WHERE entity_type = 'settlement_recovery' AND entity_id = $1
+           AND action = 'recovery.payment_overdue'",
+    )
+    .bind(recovery_id.to_string())
+    .fetch_one(pool)
+    .await
+    .expect("读取 payment_overdue 审计");
+    assert_eq!(overdue_audit.0, "recovery.payment_overdue");
+    assert_eq!(overdue_audit.1["next_stage"], "payment_overdue");
+
+    // 2. isekai payment_overdue -> delivering_equipment -> completed。
+    let isekai_sale = insert_sale(pool, 7_230_002, settled_at, 1).await;
+    let isekai_pay = Uuid::new_v4();
+    let isekai_equip = Uuid::new_v4();
+    for (ob_id, kind, amount, carrier, prereq) in [
+        (isekai_pay, "winner_payment_carrier_cod", 100_i64, 1_i64, None),
+        (isekai_equip, "winner_equipment_handoff", 0_i64, 0_i64, Some(isekai_pay)),
+    ] {
+        sqlx::query(
+            "INSERT INTO public.settlement_obligations
+                (id, auction_id, lot_id, world_id, origin_command_id, policy_version,
+                 obligation_kind, business_state, recipient_user_id, amount, carrier_credit,
+                 equipment_id, prerequisite_obligation_id)
+             SELECT $1, auction_id, lot_id, 'isekai', origin_command_id, 1, $2, 'ready',
+                    recipient_user_id, $3, $4, equipment_id, $5
+             FROM public.settlement_obligations WHERE id = $6",
+        )
+        .bind(ob_id)
+        .bind(kind)
+        .bind(amount)
+        .bind(carrier)
+        .bind(prereq)
+        .bind(isekai_sale.payment_obligation)
+        .execute(pool)
+        .await
+        .expect("写入 isekai 义务");
+    }
+    let isekai_recovery = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO public.settlement_recoveries
+            (id, auction_id, lot_id, world_id, equipment_id, winner_user_id,
+             payment_obligation_id, equipment_obligation_id, seller_payout_obligation_id,
+             buyer_refund_obligation_id, policy_version, payment_deadline_at, stage,
+             state_version, cod_return_count, cod_return_limit, created_at, updated_at)
+         VALUES ($1, $2, $3, 'isekai', $4, $5, $6, $7, $8, $9, 1, $10 + interval '7 days',
+                 'payment_overdue', 2, 0, 3, $10, $10)",
+    )
+    .bind(isekai_recovery)
+    .bind(isekai_sale.auction_id)
+    .bind(isekai_sale.lot_id)
+    .bind(isekai_sale.equipment_id)
+    .bind(isekai_sale.winner_user_id)
+    .bind(isekai_pay)
+    .bind(isekai_equip)
+    .bind(isekai_sale.seller_obligation)
+    .bind(isekai_sale.refund_obligation)
+    .bind(settled_at)
+    .execute(pool)
+    .await
+    .expect("写入 isekai recovery");
+    sqlx::query(
+        "INSERT INTO public.settlement_obligation_fulfillments
+            (obligation_id, execution_state, dispatch_world, delivery_operation, proof_kind,
+             proof_reference, proof_digest, proof_observed_at, completed_at)
+         VALUES ($1, 'satisfied', 'isekai', 'send', 'mooglemail_sent_collected', '7230002',
+                 decode(repeat('51', 32), 'hex'), $2, $2)",
+    )
+    .bind(isekai_pay)
+    .bind(settled_at + Duration::minutes(5))
+    .execute(pool)
+    .await
+    .expect("满足 isekai 付款履约");
+
+    let delivering = store
+        .advance_due_case(settled_at + Duration::minutes(10))
+        .await
+        .expect("推进到 delivering_equipment")
+        .expect("应领取 isekai recovery");
+    assert_eq!(delivering.stage, "delivering_equipment");
+    let deliver_audit: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM public.audit_records
+         WHERE entity_type = 'settlement_recovery' AND entity_id = $1
+           AND action = 'recovery.delivering_equipment'",
+    )
+    .bind(isekai_recovery.to_string())
+    .fetch_one(pool)
+    .await
+    .expect("读取 delivering_equipment 审计");
+    assert_eq!(deliver_audit, 1);
+
+    sqlx::query(
+        "INSERT INTO public.settlement_obligation_fulfillments
+            (obligation_id, execution_state, dispatch_world, delivery_operation, proof_kind,
+             proof_reference, proof_digest, proof_observed_at, completed_at)
+         VALUES ($1, 'satisfied', 'isekai', 'send', 'mooglemail_sent_collected', '7230003',
+                 decode(repeat('52', 32), 'hex'), $2, $2)",
+    )
+    .bind(isekai_equip)
+    .bind(settled_at + Duration::minutes(15))
+    .execute(pool)
+    .await
+    .expect("满足 isekai 交割履约");
+
+    let completed = store
+        .advance_due_case(settled_at + Duration::minutes(20))
+        .await
+        .expect("推进到 completed")
+        .expect("应领取 isekai recovery 完成");
+    assert!(completed.completed);
+    let completed_audit: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM public.audit_records
+         WHERE entity_type = 'settlement_recovery' AND entity_id = $1
+           AND action = 'recovery.completed'",
+    )
+    .bind(isekai_recovery.to_string())
+    .fetch_one(pool)
+    .await
+    .expect("读取 completed 审计");
+    assert_eq!(completed_audit, 1);
 
     store.postgres_pool().close().await;
 }

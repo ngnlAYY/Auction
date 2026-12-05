@@ -8,6 +8,8 @@
 use std::fmt;
 use std::time::Duration;
 
+use tokio::time::Instant;
+
 use crate::clients::mooglemail::forms::valid_body;
 use crate::clients::mooglemail::protocol::valid_line;
 use crate::clients::mooglemail::transport::types::MoogleMailDeliveryTransport;
@@ -19,8 +21,12 @@ use crate::clients::mooglemail::{
 #[cfg(test)]
 mod tests;
 
-/// 写前准备（排队取得独占会话、compose 预检与 Sent 基线）的总预算。超出时尚未发出任何写请求，
-/// 按可重试的未发出处理；写入阶段不设外层截止，避免取消把已开始的写入误当成未发送。
+/// 权利通知领取租约时长（与 `rights_notice::LEASE` 保持一致）。
+const LEASE_BUDGET: Duration = Duration::from_secs(300);
+/// 租约截止前预留的本地结果提交余量，确保准备与发信总耗时严格小于 300s 租约。
+const COMMIT_HEADROOM: Duration = Duration::from_secs(30);
+/// 写前准备（排队取得独占会话、compose 预检与 Sent 基线）的独立预算上限。超出时尚未发出任何写请求，
+/// 按可重试的未发出处理。
 const PREPARE_BUDGET: Duration = Duration::from_secs(120);
 
 /// 一封零资产纯文本通知；`Debug` 只输出世界。
@@ -59,10 +65,20 @@ pub enum PlainNoticeOutcome {
 }
 
 impl MoogleMailDeliveryTransport {
-    /// 发送一封零资产纯文本通知，只写一次、不重试。
+    /// 发送一封零资产纯文本通知，只写一次、不重试，并以租约减去提交余量约束总超时（`< 300s`）。
     ///
     /// 与 delivery 共用凭据集合的独占锁与发送器状态，因此不会与投递、处置或维护的 compose 写入重叠。
     pub async fn send_plain_notice(&self, mail: PlainNoticeMail) -> PlainNoticeOutcome {
+        let total_budget = LEASE_BUDGET.saturating_sub(COMMIT_HEADROOM);
+        self.send_plain_notice_until(mail, Instant::now() + total_budget).await
+    }
+
+    /// 在给定单调截止前完成写前准备与发送，超出准备截止返回可重试未发送，超出发送截止返回未知。
+    pub async fn send_plain_notice_until(
+        &self,
+        mail: PlainNoticeMail,
+        deadline: Instant,
+    ) -> PlainNoticeOutcome {
         let world = mail.world;
         let request = MoogleMailSendRequest {
             world,
@@ -91,29 +107,63 @@ impl MoogleMailDeliveryTransport {
         if !self.credentials.available(world) || !self.client.permits_write(world) {
             return PlainNoticeOutcome::NotSent { retryable: true };
         }
-        let mut prepared =
-            match tokio::time::timeout(PREPARE_BUDGET, self.prepare_credentials(world)).await {
-                Ok(Ok(prepared)) => prepared,
-                Ok(Err(error)) => {
-                    tracing::warn!(
-                        world = world.as_str(),
-                        code = error.failure_code.as_str(),
-                        "纯文本通知写前准备失败，未发出"
-                    );
-                    return PlainNoticeOutcome::NotSent { retryable: true };
-                }
-                Err(elapsed) => {
-                    tracing::warn!(
-                        world = world.as_str(),
-                        code = "prepare_timeout",
-                        error = %elapsed,
-                        "纯文本通知写前准备超时，未发出"
-                    );
-                    return PlainNoticeOutcome::NotSent { retryable: true };
-                }
-            };
-        let result = self.send_with_credentials(&mut prepared, request).await;
-        plain_notice_outcome(world, result)
+        if Instant::now() >= deadline {
+            tracing::warn!(
+                world = world.as_str(),
+                code = "prepare_timeout",
+                "纯文本通知写前准备前已达租约截止，未发出"
+            );
+            return PlainNoticeOutcome::NotSent { retryable: true };
+        }
+        let prepare_deadline = deadline.min(Instant::now() + PREPARE_BUDGET);
+        let mut prepared = match tokio::time::timeout_at(
+            prepare_deadline,
+            self.prepare_credentials(world),
+        )
+        .await
+        {
+            Ok(Ok(prepared)) => prepared,
+            Ok(Err(error)) => {
+                tracing::warn!(
+                    world = world.as_str(),
+                    code = error.failure_code.as_str(),
+                    "纯文本通知写前准备失败，未发出"
+                );
+                return PlainNoticeOutcome::NotSent { retryable: true };
+            }
+            Err(elapsed) => {
+                tracing::warn!(
+                    world = world.as_str(),
+                    code = "prepare_timeout",
+                    error = %elapsed,
+                    "纯文本通知写前准备超时，未发出"
+                );
+                return PlainNoticeOutcome::NotSent { retryable: true };
+            }
+        };
+        if Instant::now() >= deadline {
+            tracing::warn!(
+                world = world.as_str(),
+                code = "prepare_timeout",
+                "纯文本通知写前准备后已达租约截止，未发出"
+            );
+            return PlainNoticeOutcome::NotSent { retryable: true };
+        }
+        match tokio::time::timeout_at(deadline, self.send_with_credentials(&mut prepared, request))
+            .await
+        {
+            Ok(result) => plain_notice_outcome(world, result),
+            Err(elapsed) => {
+                // 写入已进入发送阶段：结果未知，绝不重试重发（不变量 4）。
+                tracing::warn!(
+                    world = world.as_str(),
+                    code = "send_timeout",
+                    error = %elapsed,
+                    "纯文本通知发送超时，结果未知"
+                );
+                PlainNoticeOutcome::Unknown
+            }
+        }
     }
 }
 

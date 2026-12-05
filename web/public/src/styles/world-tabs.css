@@ -11,8 +11,10 @@
   margin-block-end: var(--space-3);
 }
 
-.public-world-toolbar:not(:has(> .public-world-filter)) {
-  display: none;
+@supports selector(:has(*)) {
+  .public-world-toolbar:not(:has(> .public-world-filter)) {
+    display: none;
+  }
 }
 
 .public-world-toolbar > .public-world-filter {

@@ -74,7 +74,9 @@ impl ProxyAuthorization {
             || self.authorization_sequence == 0
             || self.usage_number == 0
             || self.state_version == 0
-            || !self.maximum_amount.is_valid_bid_input()
+            // 快照校验面向已持久化活动代理：历史超 1B 授权只要求信用网格对齐，
+            // 新建与降额目标上限仍分别由 `new` / `lower` 的 `is_valid_bid_input` 约束（不变量 6、10）。
+            || !self.maximum_amount.is_credit_grid_aligned()
         {
             return Err(DomainError::InvalidBidState("代理授权快照缺少有效身份或版本"));
         }

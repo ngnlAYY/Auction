@@ -16,7 +16,6 @@ use tokio::time::{Instant, sleep, timeout, timeout_at};
 
 use super::session::equipment_lock_key;
 use crate::database::TrackedConnection;
-use crate::database::auction::competition::map_sql_error;
 use crate::database::pool::TrackedPool;
 
 /// 与寄售命令会话锁相同的取锁预算；预算内未取得就按暂时不可用返回。
@@ -58,11 +57,9 @@ impl EquipmentLockSession {
                     .bind(key)
                     .fetch_one(&mut **connection)
                     .await
-                    .map_err(map_sql_error)?;
+                    .map_err(Some)?;
                 if !unlocked {
-                    return Err(CompetitionTransactionError::Failed(
-                        "实物会话锁释放结果不明".to_owned(),
-                    ));
+                    return Err(None);
                 }
             }
             Ok(())
@@ -73,8 +70,16 @@ impl EquipmentLockSession {
                 // 全部确认释放后连接才可回池。
                 self.connection = None;
             }
-            Ok(Err(error)) => {
-                tracing::warn!(%error, "实物会话锁释放结果不明，连接将关闭");
+            Ok(Err(Some(error))) => {
+                crate::database::log_discarded_sql_error(
+                    &error,
+                    "equipment_lease_unlock",
+                    "实物会话锁释放结果不明，连接将关闭",
+                );
+                self.close();
+            }
+            Ok(Err(None)) => {
+                tracing::warn!("实物会话锁释放结果不明，连接将关闭");
                 self.close();
             }
             Err(Elapsed { .. }) => self.close(),

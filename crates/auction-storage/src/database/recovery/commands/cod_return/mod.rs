@@ -24,8 +24,8 @@ use super::binding::{
     SEND_UNATTRIBUTED_CODE, SendAttribution, block_unattributed_recovery,
     defer_unattributed_recheck, release_attributed_recovery, send_attribution,
 };
-use super::mapping::is_conflict;
-use super::mapping::map_sql_error;
+use super::mapping::{is_conflict, map_reversal_error, map_sql_error};
+use super::scope::{lock_auction, lock_world};
 
 pub(in crate::database::recovery::commands) async fn advance_cod_return_postgres(
     pool: &crate::database::TrackedPool<Postgres>,
@@ -49,18 +49,12 @@ async fn advance_cod_return_postgres_once(
     let mut transaction =
         pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await.map_err(map_sql_error)?;
 
-    let Some(candidate) = sqlx::query(
+    let Some(candidate_scope) = sqlx::query(
         r#"SELECT recovery.id,
                   recovery.auction_id,
-                  recovery.lot_id,
-                  recovery.equipment_id,
-                  recovery.payment_obligation_id,
-                  recovery.seller_payout_obligation_id,
+                  recovery.world_id,
                   recovery.cod_return_count,
-                  recovery.cod_return_limit,
-                  recovery.policy_version,
-                  recovery.state_version,
-                  recovery.blocking_code IS NOT NULL AS blocked
+                  recovery.cod_return_limit
            FROM public.settlement_recoveries AS recovery
            WHERE recovery.stage = 'reclaiming'
              AND recovery.world_id = 'main'
@@ -87,11 +81,87 @@ async fn advance_cod_return_postgres_once(
                  )
              )
            ORDER BY recovery.blocking_code IS NOT NULL, recovery.updated_at, recovery.id
-           LIMIT 1
-           FOR UPDATE OF recovery SKIP LOCKED"#,
+           LIMIT 1"#,
     )
     .bind(now)
     .bind(SEND_UNATTRIBUTED_CODE)
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(map_sql_error)?
+    else {
+        transaction.commit().await.map_err(map_sql_error)?;
+        return Ok(None);
+    };
+
+    let candidate_id: Uuid = candidate_scope.try_get("id").map_err(map_sql_error)?;
+    let candidate_auction_id: Uuid =
+        candidate_scope.try_get("auction_id").map_err(map_sql_error)?;
+    let candidate_world_id: String = candidate_scope.try_get("world_id").map_err(map_sql_error)?;
+    let candidate_return_count: i32 =
+        candidate_scope.try_get("cod_return_count").map_err(map_sql_error)?;
+    let candidate_return_limit: i32 =
+        candidate_scope.try_get("cod_return_limit").map_err(map_sql_error)?;
+    if !(1..=10).contains(&candidate_return_limit)
+        || candidate_return_count > candidate_return_limit
+    {
+        return Err(RecoveryCommandError::InvalidStoredResult);
+    }
+
+    // 与确认命令一致的全局锁序：先锁补偿池（需要退回卖家冲正时）、世界、拍卖，最后锁恢复记录本身。
+    let pool_locked = if candidate_return_count >= candidate_return_limit {
+        crate::database::settlement::compensation_reversal::lock_pool(&mut transaction)
+            .await
+            .map_err(map_reversal_error)?;
+        true
+    } else {
+        false
+    };
+    lock_world(&mut transaction, &candidate_world_id).await?;
+    let _ = lock_auction(&mut transaction, candidate_auction_id).await?;
+
+    let Some(candidate) = sqlx::query(
+        r#"SELECT recovery.id,
+                  recovery.auction_id,
+                  recovery.lot_id,
+                  recovery.equipment_id,
+                  recovery.payment_obligation_id,
+                  recovery.seller_payout_obligation_id,
+                  recovery.cod_return_count,
+                  recovery.cod_return_limit,
+                  recovery.policy_version,
+                  recovery.state_version,
+                  recovery.blocking_code IS NOT NULL AS blocked
+           FROM public.settlement_recoveries AS recovery
+           WHERE recovery.id = $3
+             AND recovery.stage = 'reclaiming'
+             AND recovery.world_id = 'main'
+             AND (recovery.blocking_code IS NULL
+                  OR (recovery.blocking_code = $2
+                      AND (recovery.next_attempt_at IS NULL OR recovery.next_attempt_at <= $1)))
+             AND recovery.custody_proof_kind IS NOT NULL
+             AND recovery.cod_return_count BETWEEN 1 AND recovery.cod_return_limit
+             AND EXISTS (
+                 SELECT 1
+                 FROM public.settlement_recovery_actions AS reclaim
+                 WHERE reclaim.recovery_id = recovery.id
+                   AND reclaim.kind = 'reclaim_equipment_take'
+                   AND reclaim.execution_state = 'satisfied'
+             )
+             AND (
+                 recovery.cod_return_count < recovery.cod_return_limit
+                 OR EXISTS (
+                     SELECT 1
+                     FROM public.settlement_recovery_actions AS blacklist
+                     WHERE blacklist.recovery_id = recovery.id
+                       AND blacklist.kind = 'buyer_blacklist'
+                       AND blacklist.execution_state = 'satisfied'
+                 )
+             )
+           FOR UPDATE OF recovery"#,
+    )
+    .bind(now)
+    .bind(SEND_UNATTRIBUTED_CODE)
+    .bind(candidate_id)
     .fetch_optional(&mut *transaction)
     .await
     .map_err(map_sql_error)?
@@ -111,6 +181,9 @@ async fn advance_cod_return_postgres_once(
     let cod_return_limit: i32 = candidate.try_get("cod_return_limit").map_err(map_sql_error)?;
     if !(1..=10).contains(&cod_return_limit) || cod_return_count > cod_return_limit {
         return Err(RecoveryCommandError::InvalidStoredResult);
+    }
+    if cod_return_count >= cod_return_limit && !pool_locked {
+        return Err(RecoveryCommandError::StaleState);
     }
     let policy_version: i32 = candidate.try_get("policy_version").map_err(map_sql_error)?;
     let auction_id: Uuid = candidate.try_get("auction_id").map_err(map_sql_error)?;

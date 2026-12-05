@@ -31,6 +31,7 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
+use super::eligibility::sale_redispatch_eligible;
 use super::first_dispatch::{hex, payload_matches, round_delivery_ids, send_payload};
 use super::round::{latest_round, load_by_key};
 use crate::database::DatabaseStore;
@@ -146,6 +147,40 @@ async fn queued_rows(
            AND ($1::uuid IS NULL OR resolution.dispatch_id = $1)
            AND NOT EXISTS (SELECT 1 FROM public.consignment_dispatch_rounds AS opened
                            WHERE opened.round_id = resolution.dispatch_id)
+           AND EXISTS (
+               SELECT 1
+               FROM public.consignment_contracts AS contract
+               JOIN public.consignment_custody_positions AS position
+                 ON position.id = contract.position_id
+               JOIN public.consignment_listings AS listing
+                 ON listing.id = contract.listing_id
+               WHERE contract.contract_id = resolution.contract_id
+                 AND contract.kind = 'sale'
+                 AND position.current_generation = contract.generation
+                 AND position.state = 'committed'
+                 AND listing.state = 'sale_pending'
+                 AND NOT EXISTS (
+                     SELECT 1 FROM public.consignment_sale_closures AS closure
+                     WHERE closure.contract_id = contract.contract_id)
+                 AND NOT EXISTS (
+                     SELECT 1 FROM public.consignment_funded_sales AS funded
+                     WHERE funded.contract_id = contract.contract_id)
+                 AND NOT EXISTS (
+                     SELECT 1 FROM public.consignment_handoff_proofs AS handoff
+                     WHERE handoff.position_id = contract.position_id
+                       AND handoff.generation = contract.generation)
+                 AND NOT EXISTS (
+                     SELECT 1 FROM public.consignment_loss_facts AS loss
+                     WHERE loss.position_id = contract.position_id
+                       AND loss.generation = contract.generation)
+                 AND NOT EXISTS (
+                     SELECT 1 FROM public.consignment_return_dispositions AS disp
+                     WHERE disp.contract_id = contract.contract_id
+                       AND disp.leg = 'original'
+                       AND disp.buyer_right IN (
+                           'close_at_limit', 'terminate_unpaid', 'convert_to_refund',
+                           'close_old_season'))
+           )
            AND ($3::timestamptz IS NULL
                 OR (resolution.resolved_at, resolution.dispatch_id) > ($3::timestamptz, $4::uuid))
          ORDER BY resolution.resolved_at, resolution.dispatch_id
@@ -188,6 +223,9 @@ async fn basis_of(
         return Ok(None);
     }
     if latest_round(&mut *connection, row.contract_id, row.obligation_id).await? != Some(original) {
+        return Ok(None);
+    }
+    if !sale_redispatch_eligible(&mut *connection, row.contract_id).await? {
         return Ok(None);
     }
     let prior_key = DispatchRoundKey { round: original, ..key };

@@ -11,13 +11,13 @@ pub use deposit::{
 pub use rights::ConsignmentRightChallengeCrypto;
 
 use std::fmt;
-use std::hint::black_box;
 
 use auction_application::consignment::{
     ListingCredentialError, ListingEquipmentKeyOpener, ListingRegistrationSecret,
     RegistrationInput, RegistrationReplayCrypto, RegistrationRequestMac, RegistrationSeller,
     WrappedRegistrationReplayKey,
 };
+use auction_application::mail::zeroize_bytes;
 use auction_domain::{DataKeyDomain, EquipmentKey};
 use ring::aead;
 use ring::hmac;
@@ -175,14 +175,9 @@ impl fmt::Debug for LogicalReplayKey {
     }
 }
 
-fn clear(bytes: &mut [u8]) {
-    bytes.fill(0);
-    black_box(bytes);
-}
-
 impl Drop for LogicalReplayKey {
     fn drop(&mut self) {
-        clear(&mut self.0);
+        zeroize_bytes(&mut self.0);
     }
 }
 
@@ -213,7 +208,7 @@ fn seal_replay_key(
         )
         .map_err(unavailable);
     let ciphertext = tag.map(|tag| [buffer.as_slice(), tag.as_ref()].concat());
-    clear(&mut buffer);
+    zeroize_bytes(&mut buffer);
     ciphertext
 }
 
@@ -239,7 +234,7 @@ fn open_replay_key(
             logical_key.0.copy_from_slice(plaintext);
             Ok(logical_key)
         });
-    clear(&mut buffer);
+    zeroize_bytes(&mut buffer);
     result
 }
 

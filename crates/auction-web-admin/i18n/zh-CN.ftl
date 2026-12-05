@@ -2369,6 +2369,7 @@ consignment-loss-proof-last-known = 最后确定位置
 consignment-loss-proof-submit = 录入灭失证据
 consignment-loss-proof-invalid = 证据字段不符合要求：不得为空、首尾不得有空白，且不得包含装备链接或 key。
 consignment-loss-proof-recorded = 已取得灭失证据：
+consignment-loss-proof-reset = 重新录入灭失证据
 consignment-loss-confirm-reason = 确认说明（私有）
 consignment-loss-confirm-submit = 确认灭失
 consignment-evidence-kind-closure = Sale 封闭事实

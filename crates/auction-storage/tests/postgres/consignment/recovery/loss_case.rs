@@ -5,10 +5,14 @@
 //! （账本对新操作的放开归 7M-2，本文件只验证原语本身）。
 
 use auction_application::consignment::{
-    ConsignmentError, DepositBusinessRejection, ListingDelistReason, LossCaseOutcome, loss_proof_id,
+    ConsignmentError, DepositBusinessRejection, ListingDelistReason, LossCaseOutcome,
+    PositionLossConfirmService, RecordLossProofInput, loss_proof_id,
 };
 use auction_domain::CommandId;
-use auction_storage::{DatabaseStore, OpenedLossCase, TestLossProof};
+use auction_domain::consignment::{FeeBps, ListingPrice};
+use auction_storage::{
+    DatabaseStore, DepositRepository, DepositSettings, OpenedLossCase, TestLossProof,
+};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -487,4 +491,70 @@ async fn postgres_consignment_loss_outcome_same_version_concurrent_appends_commi
     assert_eq!(rejection(loser), DepositBusinessRejection::StaleVersion);
     assert_eq!(count(pool, "consignment_loss_case_outcomes").await, 2);
     assert_eq!(count(pool, "consignment_loss_receipts").await, 2);
+}
+
+/// `[ST-P1-18]`：`RecordLossProof` 经完整服务命令异 `command_id` 重放可幂等复用既有证据行，
+/// 伪造不存在或他人的 `proof_id` 仍被 `c7_check_command_loss_fact` 拒绝。
+#[tokio::test]
+async fn postgres_consignment_record_loss_proof_cross_command_replay_and_forged_proof_rejected() {
+    let database = TestDatabase::create().await.expect("克隆模板库");
+    let owner = database.maintenance_store().await.expect("以维护账号连接");
+    let pool = owner.postgres_pool();
+    seed(pool).await;
+    let settings = DepositSettings::new(
+        FeeBps::new(500).expect("测试费率"),
+        ListingPrice::new(ListingPrice::MIN).expect("测试下限"),
+        ListingPrice::new(ListingPrice::MAX).expect("测试上限"),
+        24,
+        100,
+    );
+    let repository = DepositRepository::without_reservation_crypto(
+        database.store().await.expect("以运行账号连接"),
+        settings,
+    );
+    let service = PositionLossConfirmService::new(std::sync::Arc::new(repository));
+
+    let make_input = |command_id| RecordLossProofInput {
+        admin_actor: "fake-admin".to_owned(),
+        command_id,
+        position_id: uuid(POSITION),
+        source_kind: "fake-source".to_owned(),
+        observation_ref: "fake-observation-replay".to_owned(),
+        last_known_ref: "fake-last-known".to_owned(),
+        private_note: "fake proof note".to_owned(),
+        request_id: None,
+    };
+
+    let first_cmd = CommandId::from_uuid(Uuid::new_v4());
+    let first = service.record_proof(make_input(first_cmd)).await.expect("首次录入灭失证据");
+    assert_eq!(count(pool, "consignment_loss_proofs").await, 1);
+
+    let second_cmd = CommandId::from_uuid(Uuid::new_v4());
+    let second =
+        service.record_proof(make_input(second_cmd)).await.expect("异 command_id 合法重放应成功");
+    assert_eq!(second.proof_id, first.proof_id);
+    assert_eq!(count(pool, "consignment_loss_proofs").await, 1);
+
+    // 反例：直接在命令账本插入伪造的 proof_id，必须仍被 c7_check_command_loss_fact 拒绝。
+    let forged_cmd = Uuid::new_v4();
+    let forged_proof = Uuid::new_v4();
+    let forged = sqlx::query(
+        "INSERT INTO public.consignment_commands
+            (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
+             request_digest, target_kind, target_id, result_status, result_code, result_body,
+             created_at)
+         VALUES ($1, 2, 'admin', 'fake-admin', 'record_position_loss_proof', $2, $3,
+                 'position', $4, 200, 'ok', $5, transaction_timestamp())",
+    )
+    .bind(forged_cmd)
+    .bind(POSITION)
+    .bind(&[0x55_u8; 32][..])
+    .bind(uuid(POSITION))
+    .bind(serde_json::json!({
+        "proof_id": forged_proof,
+        "proof_digest": "ab".repeat(32),
+    }))
+    .execute(pool)
+    .await;
+    assert!(forged.is_err(), "伪造 proof_id 必须被数据库触发器拒绝");
 }

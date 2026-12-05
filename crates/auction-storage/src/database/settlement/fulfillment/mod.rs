@@ -40,7 +40,8 @@ pub(crate) use recovery_closure::{
 mod return_case_intake;
 mod returns;
 pub(crate) use return_case_intake::{
-    consume_return_for_mail_in_tx, hold_for_manual_reconcile, lock_obligation,
+    ReturnCaseIntakeError, consume_return_for_mail_in_tx, hold_for_manual_reconcile,
+    lock_obligation, lock_obligation_record,
 };
 pub(crate) use returns::{consume_return_postgres, system_settlement_return_source};
 mod sent_lookup;

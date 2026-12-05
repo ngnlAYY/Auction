@@ -849,8 +849,12 @@ async fn malformed_secret_query_never_appears_in_an_error_response() {
 
 #[tokio::test]
 async fn mounted_routes_set_cache_headers_before_the_global_boundary() {
+    use crate::public::consignment::ConsignmentState;
+
     let backend = Arc::new(Backend::default());
-    let app = mount(axum::Router::new()).with_state(setup(true, &backend));
+    let state = setup(true, &backend);
+    let gate = state.public_state().anonymous_read_gate();
+    let app = mount(axum::Router::new(), gate).with_state(state);
     for uri in [STATUS, LISTINGS] {
         let response = app.clone().oneshot(get(uri)).await.expect("公开读响应");
         assert_eq!(

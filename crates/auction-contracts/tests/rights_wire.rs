@@ -69,6 +69,8 @@ fn rights_view_rejects_actions_foreign_to_its_kind() {
 
 #[test]
 fn rights_secrets_are_redacted_from_debug_and_decode_errors() {
+    let locate: LocateRightRequest = serde_json::from_str(fixture!("locate-request")).unwrap();
+    assert!(!format!("{locate:?}").contains(&locate.game_identity));
     let locator = format!("R1-{}", "Q".repeat(43));
     let request: ChallengeRightRequest = serde_json::from_value(json!({
         "command_id": "00000000-0000-4000-8000-000000000502",

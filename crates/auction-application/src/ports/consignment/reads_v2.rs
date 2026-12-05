@@ -206,14 +206,16 @@ impl PrivateListingV2 {
             PrivateListingViewV2::Available(_)
             | PrivateListingViewV2::SalePending(_)
             | PrivateListingViewV2::WithdrawalPending(_) => generation.is_some(),
-            // 只有 position 处于 awaiting_take 且原因为运营止售（已接受未取得，对其设止售）时
+            // position 处于 awaiting_take 且原因为运营止售或解除止售后的复核（已接受未取得）时
             // 可没有处分代，与本人 DTO 同口径。
             PrivateListingViewV2::HeldOffMarket { reason, .. } => {
                 (generation.is_some()
-                    || (*reason == HeldOffMarketReason::OperationsHold
-                        && custody
-                            .position
-                            .is_some_and(|position| position.state == PositionState::AwaitingTake)))
+                    || (matches!(
+                        *reason,
+                        HeldOffMarketReason::OperationsHold | HeldOffMarketReason::Review
+                    ) && custody
+                        .position
+                        .is_some_and(|position| position.state == PositionState::AwaitingTake)))
                     && (*reason != HeldOffMarketReason::OperationsHold || custody.hold.is_some())
             }
         };
@@ -380,13 +382,16 @@ mod tests {
         .validated()
     }
 
-    /// 不变量 6：只有 position 处于 awaiting_take 的在库下架件可以没有处分代，其余失败关闭。
+    /// 不变量 6：只有 position 处于 awaiting_take 且原因为运营止售或复核的在库下架件可以没有处分代，其余失败关闭。
     #[test]
     fn held_off_market_without_generation_requires_an_awaiting_take_position() {
         let operations = HeldOffMarketReason::OperationsHold;
         assert!(held(operations, PositionState::AwaitingTake, None).is_ok());
         assert!(held(operations, PositionState::InCustody, None).is_err());
         assert!(held(operations, PositionState::InCustody, Some(1)).is_ok());
+        assert!(held(HeldOffMarketReason::Review, PositionState::AwaitingTake, None).is_ok());
+        assert!(held(HeldOffMarketReason::Review, PositionState::InCustody, None).is_err());
+        assert!(held(HeldOffMarketReason::Review, PositionState::InCustody, Some(1)).is_ok());
         assert!(
             held(HeldOffMarketReason::QuotaBlocked, PositionState::AwaitingTake, None).is_err()
         );

@@ -200,6 +200,19 @@ function parseApiError(response: TransportResponse): PublicSessionApiError {
   return { status, code, publicReason };
 }
 
+const IDENTITY_ROOT_KEYS = ["code", "message", "data"] as const;
+
+function mergeIdentityPolicy(policy?: JsonFieldPolicy): JsonFieldPolicy {
+  if (policy === undefined) {
+    return { uniqueRootKeys: IDENTITY_ROOT_KEYS };
+  }
+  const uniqueRootKeys =
+    policy.uniqueRootKeys === undefined
+      ? IDENTITY_ROOT_KEYS
+      : [...new Set([...IDENTITY_ROOT_KEYS, ...policy.uniqueRootKeys])];
+  return { ...policy, uniqueRootKeys };
+}
+
 /** 能证明当前归属的响应必须是约定的 200 / ok，再按路由严格解码投影。 */
 export function decodeIdentitySuccess<TSchema extends v.GenericSchema>(
   response: TransportResponse,
@@ -207,7 +220,7 @@ export function decodeIdentitySuccess<TSchema extends v.GenericSchema>(
   validate: (value: unknown) => boolean,
   policy?: JsonFieldPolicy,
 ): Result<v.InferOutput<TSchema>, string> {
-  const payload = response.json(policy);
+  const payload = response.json(mergeIdentityPolicy(policy));
   if (response.status !== 200 || !payload.ok || object(payload.value)?.code !== "ok") {
     reportBrowserError("dto_decode");
     return err("invalid_response");
@@ -259,6 +272,7 @@ export function invalidateCookieSync(): void {
 interface SessionObservation {
   readonly result: Result<PublicSession | null, string>;
   readonly revisions: SessionRevisions;
+  readonly expectedPrimary?: string | null;
   readonly identityRevision: number | null;
   readonly watchCacheRebase?: {
     readonly userId: string;
@@ -278,6 +292,7 @@ export async function fetchPublicSession(
   const queuedIdentityRevision = publicSessionIdentityRevision();
   const locked = await withCookieLock(async (lockSignal): Promise<SessionObservation> => {
     const revisions = publicSessionRevisions();
+    let expectedPrimary = revisions.primary;
     let identityRevision = publicSessionIdentityRevision();
     let watchCacheRebase: SessionObservation["watchCacheRebase"] = null;
     const publish = (session: PublicSession | null, cookieWritten: boolean): void => {
@@ -308,12 +323,15 @@ export async function fetchPublicSession(
         current.value,
         lockSignal,
         publish,
-        (fromRevision, toRevision) => {
+        (fromRevision, toRevision, beforePrimary) => {
           watchCacheRebase = { userId, fromRevision, toRevision };
+          if (beforePrimary === revisions.primary) {
+            expectedPrimary = publicSessionPrimaryRevision();
+          }
         },
       );
     }
-    return { result, revisions, identityRevision, watchCacheRebase };
+    return { result, revisions, expectedPrimary, identityRevision, watchCacheRebase };
   }, signal);
   if (signal.aborted) {
     return { result: err("network_error"), revisions: queuedRevisions, identityRevision: null };
@@ -353,7 +371,11 @@ async function synchronizePublicCookie(
   current: PublicSession,
   signal: AbortSignal,
   publish: (session: PublicSession | null, cookieWritten: boolean) => void,
-  onReschedule: (fromRevision: string | null, toRevision: string | null) => void,
+  onReschedule: (
+    fromRevision: string | null,
+    toRevision: string | null,
+    beforePrimary: string | null,
+  ) => void,
 ): Promise<Result<PublicSession | null, string>> {
   const response = await sendRequest(
     () =>
@@ -365,13 +387,13 @@ async function synchronizePublicCookie(
   );
   if (signal.aborted) {
     if (mayHaveChangedCookie(response)) {
-      rescheduleCookieSync(onReschedule);
+      rescheduleCookieSync(onReschedule, true);
     }
     return err("network_error");
   }
   if (!response.ok) {
     if (mayHaveChangedCookie(response)) {
-      rescheduleCookieSync(onReschedule);
+      rescheduleCookieSync(onReschedule, false);
     }
     return err(transportErrorCode(response.error));
   }
@@ -382,13 +404,13 @@ async function synchronizePublicCookie(
     }
     // 409 正文损坏同样不能证明 Cookie 未变，按可能需要重新核对处理。
     if (mayHaveChangedCookie(response)) {
-      rescheduleCookieSync(onReschedule);
+      rescheduleCookieSync(onReschedule, false);
     }
     return synchronized;
   }
   const identity = synchronized.value;
   if (identity === null || identity.user_id !== current.user_id) {
-    rescheduleCookieSync(onReschedule);
+    rescheduleCookieSync(onReschedule, false);
     return err("invalid_response");
   }
   record(identity);
@@ -397,13 +419,21 @@ async function synchronizePublicCookie(
 }
 
 function rescheduleCookieSync(
-  onReschedule: (fromRevision: string | null, toRevision: string | null) => void,
+  onReschedule: (
+    fromRevision: string | null,
+    toRevision: string | null,
+    beforePrimary: string | null,
+  ) => void,
+  notifyCurrentShell: boolean,
 ): void {
   invalidate();
+  const beforePrimary = publicSessionPrimaryRevision();
   const fromRevision = publicWatchCacheRevision();
   markPublicSessionChange();
-  onReschedule(fromRevision, publicWatchCacheRevision());
-  requestPublicSessionCheck("cookie_changed");
+  onReschedule(fromRevision, publicWatchCacheRevision(), beforePrimary);
+  if (notifyCurrentShell) {
+    requestPublicSessionCheck("cookie_changed");
+  }
 }
 
 function mayHaveChangedCookie(response: Result<TransportResponse, TransportError>): boolean {

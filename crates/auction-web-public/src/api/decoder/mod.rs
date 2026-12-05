@@ -20,6 +20,7 @@ pub(crate) use auction_web_shared::wire::json_keys_only;
 use auction_time::Timestamp;
 
 mod account;
+mod bid_log;
 mod build_hello;
 mod catalog;
 mod fulfillment;
@@ -28,6 +29,8 @@ mod lot;
 mod realtime;
 
 pub(crate) use account::{decode_my_bids, decode_my_proxy};
+#[cfg(test)]
+pub(crate) use account::{decode_my_bids_text, decode_my_proxy_text};
 #[cfg(target_arch = "wasm32")]
 pub(crate) use build_hello::decode_build_hello;
 pub(crate) use catalog::{

@@ -11,7 +11,6 @@ use auction_domain::consignment::dispatch::{
     dispatch_attempt_id, dispatch_round_id,
 };
 use auction_domain::consignment::funding::FundingMode;
-use auction_time::Timestamp;
 use uuid::Uuid;
 
 use crate::ports::consignment::{
@@ -62,11 +61,6 @@ impl Encoding {
 
     fn digest(&mut self, value: &[u8; 32]) {
         self.bytes.extend_from_slice(value);
-    }
-
-    fn timestamp(&mut self, value: Timestamp) {
-        self.bytes.extend_from_slice(&value.timestamp().to_be_bytes());
-        self.bytes.extend_from_slice(&value.timestamp_subsec_nanos().to_be_bytes());
     }
 
     fn request_hash(&self) -> RequestHash {
@@ -172,12 +166,12 @@ pub(super) fn mark_write_started(
     )
 }
 
-/// `record_evidence` 的输入；证据身份是尝试加类别加远端观察，其余事实全部进摘要。
+/// `record_evidence` 的输入；证据身份是尝试加类别加远端观察，其余确定性事实进摘要。
+/// 墙钟 `observed_at` 不构成证据内容，不进入幂等摘要（不变量 1）。
 pub(super) struct EvidenceFacts<'a> {
     pub(super) attempt: &'a AttemptKey,
     pub(super) category: EvidenceCategory,
     pub(super) remote_observation_id: &'a str,
-    pub(super) observed_at: Timestamp,
     pub(super) validator_version: &'a str,
     pub(super) evidence_digest: &'a [u8; 32],
 }
@@ -188,7 +182,6 @@ pub(super) fn record_evidence(facts: &EvidenceFacts<'_>) -> (CommandId, RequestH
     let mut encoding = Encoding::new(DispatchOperation::RecordEvidence, attempt_id);
     encoding.text(facts.category.as_str());
     encoding.text(facts.remote_observation_id);
-    encoding.timestamp(facts.observed_at);
     encoding.text(facts.validator_version);
     encoding.digest(facts.evidence_digest);
     let mut key = attempt_id.as_bytes().to_vec();

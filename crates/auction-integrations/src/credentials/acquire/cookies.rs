@@ -7,6 +7,7 @@ use auction_application::admin::{
     MAX_ADMIN_CREDENTIAL_SECRET_BYTES,
 };
 use auction_application::core::ApplicationError;
+use auction_application::mail::zeroize_bytes;
 use reqwest::header::{self, HeaderMap, HeaderValue};
 use url::Url;
 
@@ -155,7 +156,7 @@ impl LoginCookies {
         let mut value = self.render(field_count);
         let text = String::from_utf8(std::mem::take(&mut value.0)).map_err(|error| {
             let mut bytes = error.into_bytes();
-            bytes.fill(0);
+            zeroize_bytes(&mut bytes);
             unavailable()
         })?;
         AdminCredentialSecret::new(text).map_err(safe_diagnostics::warn_map(

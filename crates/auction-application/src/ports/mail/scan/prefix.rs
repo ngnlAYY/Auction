@@ -10,9 +10,9 @@ use super::plan::{MailScanAnchor, MailScanReason, MailScanWatermark};
 /// 单行观测的推进结果。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MailPrefixPage {
-    /// 尚未到达锚点，需要继续读取下一页。
+    /// 尚未跨越锚点所在分钟，需要继续读取后续行与下一页。
     Continue,
-    /// 锚点已找到；本页剩余行仍会校验，随后可停止。
+    /// 已在锚点之后见到严格更早的分钟；本页剩余行仍会校验，随后可停止翻页。
     Done,
 }
 
@@ -33,6 +33,8 @@ pub enum MailPrefixOutcome {
 pub struct MailPrefixScan {
     pub(super) anchor: MailScanAnchor,
     pub(super) anchor_value: u128,
+    pub(super) anchor_observed_at: Option<Timestamp>,
+    pub(super) older_seen: bool,
     pub(super) previous_at: Option<Timestamp>,
     pub(super) seen: HashSet<String>,
     pub(super) newest: Option<MailScanWatermark>,
@@ -47,6 +49,8 @@ impl MailPrefixScan {
         Self {
             anchor,
             anchor_value,
+            anchor_observed_at: None,
+            older_seen: false,
             previous_at: None,
             seen: HashSet::new(),
             newest: None,
@@ -93,7 +97,11 @@ impl MailPrefixScan {
             if value > self.anchor_value {
                 return Err(MailScanReason::PageDiscontinuity);
             }
-            return Ok(MailPrefixPage::Done);
+            if self.anchor_observed_at.is_some_and(|anchor_at| observed_at < anchor_at) {
+                self.older_seen = true;
+                return Ok(MailPrefixPage::Done);
+            }
+            return Ok(MailPrefixPage::Continue);
         }
         if value > self.anchor_value {
             let observed = MailScanWatermark { mail_id: mail_id.to_owned(), observed_at };
@@ -112,25 +120,31 @@ impl MailPrefixScan {
                 return Err(MailScanReason::AnchorChanged);
             }
             self.found_anchor = true;
-            return Ok(MailPrefixPage::Done);
+            self.anchor_observed_at = Some(observed_at);
+            // 同分钟可能跨页边界，必须见到严格更早分钟才返回 `Done`。
+            return Ok(MailPrefixPage::Continue);
         }
         // 已经读到比锚点更旧的邮件却从未看到锚点行：前缀缺口不能猜测补齐。
         Err(MailScanReason::AnchorMissing)
     }
 
-    /// 页数耗尽或列表结束时收尾；未找到锚点一律回退。
+    /// 页数耗尽或列表结束时收尾；未找到锚点或页数上限内未跨过锚点分钟一律回退。
     pub fn finish(self, page_limit_reached: bool, list_complete: bool) -> MailPrefixOutcome {
         if !self.anchor.validate() {
             return MailPrefixOutcome::Fallback(MailScanReason::InvalidMid);
         }
+        if page_limit_reached && (!self.found_anchor || !self.older_seen) {
+            return MailPrefixOutcome::Fallback(MailScanReason::PageLimit);
+        }
         if !self.found_anchor {
-            return MailPrefixOutcome::Fallback(if page_limit_reached {
-                MailScanReason::PageLimit
-            } else if list_complete {
+            return MailPrefixOutcome::Fallback(if list_complete {
                 MailScanReason::AnchorMissing
             } else {
                 MailScanReason::ReadUnavailable
             });
+        }
+        if !self.older_seen && !list_complete {
+            return MailPrefixOutcome::Fallback(MailScanReason::ReadUnavailable);
         }
         MailPrefixOutcome::Complete { newest: self.newest }
     }

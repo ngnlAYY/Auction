@@ -118,12 +118,15 @@ pub(super) fn load(directory: &Path) -> anyhow::Result<Vec<RolePlan>> {
         {
             bail!("三角色必须共用同一 runtime_config_file（或全部省略），且装备规则快照一致");
         }
-        // 全部省略仍保留能力缺失语义；装备信封的三角色消费者不得持有不同密钥。
+        // 全部省略仍保留能力缺失语义；装备与凭据信封的三角色消费者不得持有不同密钥。
         if plan.config.equipment_data_key_id() != worker.equipment_data_key_id()
             || plan.config.equipment_data_key() != worker.equipment_data_key()
             || !same_retired_keys(&plan.config, worker, auction_config::DataKeyDomain::Equipment)
         {
             bail!("Public、Admin 与 Worker 必须使用相同的 equipment 数据密钥环");
+        }
+        if !same_credential_keyring(&plan.config, worker) {
+            bail!("Public、Admin 与 Worker 必须使用相同的 credential 数据密钥环");
         }
         if auction_storage::strict_deployment_database_identity(
             plan.config.database_url().context("缺少数据库配置")?,
@@ -264,6 +267,15 @@ pub(super) async fn ensure_available(plans: &[RolePlan]) -> anyhow::Result<()> {
     Ok(())
 }
 
+fn same_credential_keyring(
+    left: &auction_config::AppConfig,
+    right: &auction_config::AppConfig,
+) -> bool {
+    left.credential_data_key_id() == right.credential_data_key_id()
+        && left.credential_data_key() == right.credential_data_key()
+        && same_retired_keys(left, right, auction_config::DataKeyDomain::Credential)
+}
+
 /// 旧密钥材料与保留期必须逐项一致，否则两个角色会按不同密钥环解释同一信封。
 fn same_retired_keys(
     left: &auction_config::AppConfig,
@@ -325,5 +337,48 @@ mod consignment_tests {
         let config = AppConfig::load_from_path(Role::Public, directory.join("public.toml"));
         fs::remove_dir_all(directory).unwrap();
         config.unwrap()
+    }
+
+    #[test]
+    fn credential_keyring_mismatch_between_public_and_worker_is_rejected() {
+        let dir = std::env::temp_dir()
+            .join(format!("auction-server-cred-keyring-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("common.toml"), "").unwrap();
+        fs::write(
+            dir.join("secrets_a.toml"),
+            "credential_data_key_id = 'cred-a'\ncredential_data_key = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("secrets_b.toml"),
+            "credential_data_key_id = 'cred-b'\ncredential_data_key = 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB='\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("worker.toml"),
+            "common_file = 'common.toml'\nsecrets_file = 'secrets_a.toml'\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("public_same.toml"),
+            "common_file = 'common.toml'\nsecrets_file = 'secrets_a.toml'\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("public_diff.toml"),
+            "common_file = 'common.toml'\nsecrets_file = 'secrets_b.toml'\n",
+        )
+        .unwrap();
+        let worker = AppConfig::load_from_path(Role::Worker, dir.join("worker.toml")).unwrap();
+        let public_same =
+            AppConfig::load_from_path(Role::Public, dir.join("public_same.toml")).unwrap();
+        let public_diff =
+            AppConfig::load_from_path(Role::Public, dir.join("public_diff.toml")).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+
+        assert!(super::same_credential_keyring(&public_same, &worker));
+        assert!(!super::same_credential_keyring(&public_diff, &worker));
     }
 }

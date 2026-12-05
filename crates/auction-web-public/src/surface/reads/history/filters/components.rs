@@ -50,13 +50,13 @@ pub(in crate::surface::reads::history) fn PriceHistoryFilters(
                     select {
                         id: HistoryField::World.focus_id(),
                         name: "world",
-                        value: world,
+                        value: world.clone(),
                         aria_labelledby: "public-history-world-label",
                         aria_invalid: world_error.is_some().to_string(),
                         aria_describedby: world_error.as_ref().map(|_| "public-history-world-error"),
                         onchange: move |event| form.edit(HistoryField::World, |draft| draft.world = event.value()),
                         onblur: move |_| form.blur(HistoryField::World),
-                        option { value: "all", {t!("auction-history-world-all")} }
+                        option { value: "all", selected: world == "all", {t!("auction-history-world-all")} }
                         if world != "all" && !world_options.contains(&world) {
                             option { value: world.clone(), disabled: true, selected: true,
                                 if matches!(world.as_str(), "main" | "isekai") {
@@ -67,7 +67,12 @@ pub(in crate::surface::reads::history) fn PriceHistoryFilters(
                             }
                         }
                         for option_world in world_options {
-                            option { value: option_world, {world_label(&option_world)} }
+                            // 动态选项在 select 之后挂载，逐项标记 selected 以保持首帧选中与筛选值一致。
+                            option {
+                                value: option_world.clone(),
+                                selected: world == option_world,
+                                {world_label(&option_world)}
+                            }
                         }
                     }
                     FieldError { id: "public-history-world-error".to_owned(), error: world_error.clone() }
@@ -212,6 +217,7 @@ fn HistoryDateFilter(
     let error_id = format!("public-history-{field_name}-error");
     let from = field == HistoryField::From;
     let date = if from { form.draft.read().from.clone() } else { form.draft.read().to.clone() };
+    let selected_month = date.month;
     rsx! {
         fieldset { class: "public-history-filter-cell",
             legend { {label} }
@@ -222,16 +228,17 @@ fn HistoryDateFilter(
                     aria_describedby: error.as_ref().map(|_| error_id.clone()),
                     aria_label: month_label,
                     aria_invalid: error.is_some().to_string(),
-                    value: date.month,
+                    value: selected_month.clone(),
                     onchange: move |event| form.edit(field, |draft| {
                         let date = if from { &mut draft.from } else { &mut draft.to };
                         date.month = event.value();
                     }),
                     onblur: move |_| form.blur(field),
-                    option { value: "", {t!("history-filter-month")} }
+                    option { value: "", selected: selected_month.is_empty(), {t!("history-filter-month")} }
                     for month_number in 1..=12 {
                         option {
                             value: format!("{month_number:02}"),
+                            selected: selected_month == format!("{month_number:02}"),
                             {history_month_label(month_number)}
                         }
                     }
@@ -353,6 +360,7 @@ fn HistoryPlayerFilter(form: HistoryForm, field: HistoryField, label: String) ->
 
 #[cfg(test)]
 mod tests {
+    use dioxus::dioxus_core::{AttributeValue, Mutation};
     use dioxus::prelude::*;
 
     use super::super::state::use_history_form;
@@ -382,5 +390,41 @@ mod tests {
             "public-history-world-error",
             "Select a world or All worlds.",
         );
+    }
+
+    fn filters_with_settings() -> Element {
+        page_test_contexts();
+        let state = use_page_query();
+        let mut form = use_history_form(state);
+        use_hook(move || form.settings_open.set(true));
+        rsx! {
+            PriceHistoryFilters { form, world_options: vec!["main".to_owned(), "isekai".to_owned()], active_filter_count: 1 }
+        }
+    }
+
+    #[test]
+    fn history_filters_mark_world_and_month_options_selected_on_initial_render() {
+        let browser =
+            PageBrowserFixture::new("/history", "world=isekai&from=2026-03-01&to=2026-11-30");
+        let mut dom = VirtualDom::new(filters_with_settings).with_root_context(browser);
+        let initial = dom.rebuild_to_vec();
+        let mut selected: Vec<&str> = initial
+            .edits
+            .iter()
+            .filter_map(|edit| match edit {
+                Mutation::SetAttribute { id, name: "value", value: AttributeValue::Text(value), .. }
+                    if initial.edits.iter().any(|other| matches!(
+                        other,
+                        Mutation::SetAttribute { id: option_id, name: "selected", value: AttributeValue::Bool(true), .. }
+                            if option_id == id
+                    )) =>
+                {
+                    Some(value.as_str())
+                }
+                _ => None,
+            })
+            .collect();
+        selected.sort_unstable();
+        assert_eq!(selected, ["03", "11", "isekai"]);
     }
 }

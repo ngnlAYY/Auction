@@ -31,7 +31,8 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 # 共享根由 tmpfiles.d 独立预建；Worker 停止只回收自己的子目录。
 RuntimeDirectory=hv-auction/worker
 RuntimeDirectoryMode=0750
-ReadWritePaths=/run/hv-auction/worker /var/lib/auction
+# 仅放行控制套接口与可选的邮件诊断归档目录；不暴露整个 /var/lib/auction（避开备份、WAL 暂存与部署状态目录）。
+ReadWritePaths=/run/hv-auction/worker -/var/lib/auction/mail-diagnostics
 LimitNOFILE=65536
 # --- 主机加固：资源上限与沙箱 ---
 # Worker 承载邮件/论坛解析与结算履约，上限按单机约 1.9 GB 内存取值；

@@ -8,12 +8,14 @@
 //! 身份连续性只认“当前用户名与冻结身份逐字相同”。改名后冻结名可能已属于别人，站内改名记录不能
 //! 证明游戏内同一角色，所以改名一律判未证：保留权利、不授权任何发送，转人工核对（失败关闭）。
 
+use std::fmt;
+
 use auction_domain::consignment::rights::{RightRole, right_id};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 /// 一次授权请求：义务与调用方持有的冻结收件人（认领时读出的受益人 UUID 与收件名）。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct EntitlementRequest {
     /// 要履约的义务。
     pub obligation_id: Uuid,
@@ -21,6 +23,17 @@ pub struct EntitlementRequest {
     pub beneficiary_user_id: Option<Uuid>,
     /// 认领 / 派发里冻结的收件游戏身份。
     pub frozen_recipient: String,
+}
+
+impl fmt::Debug for EntitlementRequest {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("EntitlementRequest")
+            .field("obligation_id", &self.obligation_id)
+            .field("beneficiary_user_id", &self.beneficiary_user_id)
+            .field("frozen_recipient", &"[REDACTED]")
+            .finish()
+    }
 }
 
 /// 保留权利、不予授权的原因（只含固定分类，不含任何身份文本）。
@@ -167,4 +180,23 @@ pub async fn authorize_entitlement_recipient_in_tx(
         return Ok(Retain(IdentityContinuityUnproven));
     }
     Ok(Authorized)
+}
+
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+
+    use super::EntitlementRequest;
+
+    #[test]
+    fn entitlement_request_debug_redacts_frozen_recipient() {
+        let request = EntitlementRequest {
+            obligation_id: Uuid::nil(),
+            beneficiary_user_id: Some(Uuid::nil()),
+            frozen_recipient: "SecretPlayerName".to_owned(),
+        };
+        let rendered = format!("{request:?}");
+        assert!(!rendered.contains("SecretPlayerName"), "{rendered}");
+        assert!(rendered.contains("[REDACTED]"), "{rendered}");
+    }
 }

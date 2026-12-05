@@ -79,9 +79,10 @@ impl PurchaseRepository {
             sellers: &users,
             equipment: &equipment,
         };
-        // 资金预检在开事务、取会话锁之前读：它经连接池另取连接，持锁时再取会等待池、有耗尽连接池的死锁风险。
-        // 预检只读、不取资金锁，买后条件变化本就只保留权利；读取失败留到锁内真正需要事实时才失败，
-        // 使同命令 ID 的重放与命令冲突不受预检可用性影响。
+        // 购前预检先在开事务、取会话锁之前读，避免持锁期间再向连接池借连接引发池死锁；
+        // 真正冻结写入 `consignment_sales` 前，会在已开启的 `SERIALIZABLE` 事务内同连接重读
+        // 资金状态与边界（见 `facts::load_purchase`），阻止预检与成交之间的状态漂移写入不可变合同。
+        // 读取失败留到锁内真正需要事实时才失败，使同命令 ID 的重放与命令冲突不受预检可用性影响。
         let funding = match identity
             .as_ref()
             .and_then(|identity| parse_settlement_world(identity.equipment.world_id()))

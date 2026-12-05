@@ -175,22 +175,7 @@ pub(crate) async fn pause_external_access(
                 error.diagnostic_kind(),
                 DiagnosticContext::default(),
             );
-            match error {
-                RuntimeSwitchError::Invalid | RuntimeSwitchError::UnsafeRelaxation => {
-                    invalid_pause("暂停命令无效或期限已过")
-                }
-                RuntimeSwitchError::Conflict => pause_error(
-                    StatusCode::CONFLICT,
-                    "runtime_switch_conflict",
-                    "版本已变化或命令 ID 参数不一致；刷新后用新命令重试",
-                ),
-                RuntimeSwitchError::OutcomeUnknown => outcome_unknown(),
-                RuntimeSwitchError::Corrupt | RuntimeSwitchError::Unavailable => pause_error(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "storage_unavailable",
-                    "运行时开关存储不可用",
-                ),
-            }
+            write_error(error)
         }
         Err(cause) => {
             diagnostics::warn(
@@ -259,6 +244,30 @@ fn intent_dto(event: &RuntimeSwitchEvent) -> RuntimeSwitchIntentDto {
         actor_id: Some(event.actor_id.clone()),
         entrypoint: Some(event.entrypoint.clone()),
         reason: Some(event.reason.clone()),
+    }
+}
+
+fn write_error(error: RuntimeSwitchError) -> Response {
+    match error {
+        RuntimeSwitchError::Invalid | RuntimeSwitchError::UnsafeRelaxation => {
+            invalid_pause("暂停命令无效或期限已过")
+        }
+        RuntimeSwitchError::Conflict => pause_error(
+            StatusCode::CONFLICT,
+            "runtime_switch_conflict",
+            "版本已变化或命令 ID 参数不一致；刷新后用新命令重试",
+        ),
+        RuntimeSwitchError::OutcomeUnknown => outcome_unknown(),
+        RuntimeSwitchError::Corrupt => pause_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            "运行时开关存储记录损坏",
+        ),
+        RuntimeSwitchError::Unavailable => pause_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "storage_unavailable",
+            "运行时开关存储不可用",
+        ),
     }
 }
 
@@ -474,5 +483,17 @@ mod tests {
         )
         .await;
         assert_http("admin/error-runtime-switch-conflict", StatusCode::CONFLICT, response).await;
+    }
+
+    #[test]
+    fn corrupt_switch_error_maps_to_500_while_unavailable_stays_503() {
+        assert_eq!(
+            write_error(RuntimeSwitchError::Corrupt).status(),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
+        assert_eq!(
+            write_error(RuntimeSwitchError::Unavailable).status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
     }
 }

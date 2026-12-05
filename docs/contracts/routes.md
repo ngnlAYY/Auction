@@ -233,7 +233,7 @@ Public/Admin 的 `/metrics` 默认拒绝任意来源携带 `Forwarded`、任何 
 | 方法 | 路径 | 会话 | 说明 |
 | --- | --- | --- | --- |
 | GET | `/api/v1/events` | — | `auction_id`（必填）、`after`、`page_size`（1–200，默认 100）：单场持久化事件回放 |
-| GET（Upgrade）/ CONNECT | `/api/v1/ws` | ✓ | `auction_id`（唯一参数）：单场 WebSocket 推送 |
+| GET（Upgrade）/ CONNECT | `/api/v1/ws` | ✓ | `auction_id`（必填）与可选 `independent_build=1`（Solid 页面能力声明）：单场 WebSocket 推送 |
 
 协议细节见[docs/contracts/realtime.md](realtime.md)。
 
@@ -252,7 +252,7 @@ Public/Admin 的 `/metrics` 默认拒绝任意来源携带 `Forwarded`、任何 
 | GET | `/api/v1/admin/alerts/webhooks` | 最近 webhook 投递安全投影（`limit` 1–100，默认 50）。返回状态、kind/source/scope、尝试次数、下次尝试/发送/完成时间与失败码。`manual_reconcile` 条目在发送租约到期后保留 `sending_at`，显式记录未知结果时该字段为 `null`。两种情况均返回 `completed_at` 与 `failure_code: "outcome_unknown"`，且 `next_attempt_at` 为 `null`。响应不含冻结 JSON、收件人或凭据 |
 | POST | `/api/v1/admin/alerts/{alert_id}/acknowledge` | 确认告警并追加操作者事实，详见[告警处置](#告警处置) |
 | POST | `/api/v1/admin/alerts/{alert_id}/silence` | 在 `silence_seconds`（60–604800）内抑制重复通知，详见[告警处置](#告警处置) |
-| GET | `/api/v1/admin/pending-counts` | 导航待办数：`delivery_manual_reconcile`（不含运维告警投递与结算退件 Take 投递 `settlement_return_action`，后者归所属案件，计入 `settlement_returns`）、`recovery_confirmation`（reclaiming 且证据齐全、恰好一个候选结果；需要拉黑的确认须已完成拉黑——main `reclaimed` 始终需要，isekai `cancelled` 只在退回次数达到冻结上限时需要）、`active_alerts`。查询参数只有可选的 `include`，且只接受 `settlement_returns`：带它时追加未结案结算退件案件数 `settlement_returns`（`closed_at` 为空的案件，含隔离、待重新核验与 Take 结果未知，与两类退件告警合计同一口径，不要求存在义务），Admin 页面始终携带；不带时保持已发布的三字段集合，已打开的旧页面照常解码。其他取值（含空值、大小写不同与逗号列表）为 400 `invalid_query`（附加字段无效），重复出现或其他查询键为 400 `invalid_query`（告警查询参数无效）；回滚到不认识该参数的服务端后，新页面的导航待办数这次读取失败、不显示徽标，按构建号提示刷新后恢复 |
+| GET | `/api/v1/admin/pending-counts` | 导航待办数：`delivery_manual_reconcile`（不含运维告警投递与结算退件 Take 投递 `settlement_return_action`，后者归所属案件，计入 `settlement_returns`）、`recovery_confirmation`（reclaiming 且证据齐全、恰好一个候选结果；需要拉黑的确认须已完成拉黑——main `reclaimed` 始终需要，isekai `cancelled` 只在退回次数达到冻结上限时需要）、`active_alerts`。查询参数只有可选的 `include`，且只接受 `settlement_returns`：带它时追加未结案结算退件案件数 `settlement_returns`（`closed_at` 为空的案件，含隔离、待重新核验与 Take 结果未知，与三类退件告警合计同一口径，不要求存在义务），Admin 页面始终携带；不带时保持已发布的三字段集合，已打开的旧页面照常解码。其他取值（含空值、大小写不同与逗号列表）为 400 `invalid_query`（附加字段无效），重复出现或其他查询键为 400 `invalid_query`（告警查询参数无效）；回滚到不认识该参数的服务端后，新页面的导航待办数这次读取失败、不显示徽标，按构建号提示刷新后恢复 |
 | GET | `/api/v1/admin/worlds` | 业务世界及启用状态 |
 | PATCH | `/api/v1/admin/worlds/{world_id}` | 启用/停用业务世界（即时生效） |
 | GET / POST | `/api/v1/admin/auctions` | 场次列表（`world_id`、`status`、`page`、`page_size`）/ 新建场次。新建的 `auction_id` 须为规范小写、RFC 4122 变体的 v1–v5 UUID，`sequence` 须为 1–9,007,199,254,740,991；不合规为 `400 invalid_auction_command` |
@@ -370,7 +370,7 @@ GET 的既有 `restart_required` 仍为 `false`；PUT 和预校验沿用既有�
 
 `GET /api/v1/admin/runtime-switches` 使用既有 Admin 限流与会话守卫，仅返回读取投影。成功为 200，返回 `database_time`、`database_intent`（名称、revision、最新动作/值/期限、actor_id、entrypoint、reason）、`admin_last_success_age_seconds`（从未成功为 null）及 `admin_applied`（名称、revision、TOML 基线、实际值、是否覆盖）。数据库意图是本次限时一秒查询，Admin 实际值来自后台五秒刷新快照，二者可能暂时不同；接口不证明 Public/Worker 已应用。无效认证沿用 401，限流沿用 429，缺少能力或读取失败为 503。认证后的成功与存储失败均带 `Cache-Control: no-store`。页面继续使用 `/config`，没有新增 SPA 路由。
 
-`POST /api/v1/admin/runtime-switches/external-access-paused` 是 Admin 唯一的开关写入口，其余开关仍只能经 CLI 修改。要求 Admin 会话与 CSRF，严格 JSON、4 KiB 上限、不接受查询参数。请求体 `{command_id, expected_revision, paused, expires_at, reason}`：`paused=true` 为暂停，必须带绝对 UTC `expires_at` 且不晚于服务端当前时间 7 天（容忍 5 分钟时钟偏差，期限按请求原值写入、不夹紧）；`paused=false` 为恢复（clear），`expires_at` 必须为空；`reason` 为必填单行文本。命令以 `entrypoint=admin`、会话身份为 actor 写入同一开关账本（审计来源 `admin`）：同 `command_id` 同参数重放返回原事实，参数不同或 `expected_revision` 过期为 409 `runtime_switch_conflict`，形状、期限或原因无效为 422 `invalid_runtime_switch`，5 秒内未确认或账本报告结果未知为 503 `outcome_unknown`（只能用原命令 ID 与原参数重试，期限不得按重试时刻重算），存储不可用为 503 `storage_unavailable`。成功为 200，`data.accepted` 为已接受事实的意图投影；各角色约 5 秒内刷新生效，接口不证明 Worker 已应用。
+`POST /api/v1/admin/runtime-switches/external-access-paused` 是 Admin 唯一的开关写入口，其余开关仍只能经 CLI 修改。要求 Admin 会话与 CSRF，严格 JSON、4 KiB 上限、不接受查询参数。请求体 `{command_id, expected_revision, paused, expires_at, reason}`：`paused=true` 为暂停，必须带绝对 UTC `expires_at` 且不晚于服务端当前时间 7 天（容忍 5 分钟时钟偏差，期限按请求原值写入、不夹紧）；`paused=false` 为恢复（clear），`expires_at` 必须为空；`reason` 为必填单行文本。命令以 `entrypoint=admin`、会话身份为 actor 写入同一开关账本（审计来源 `admin`）：同 `command_id` 同参数重放返回原事实，参数不同或 `expected_revision` 过期为 409 `runtime_switch_conflict`，形状、期限或原因无效为 422 `invalid_runtime_switch`，5 秒内未确认或账本报告结果未知为 503 `outcome_unknown`（只能用原命令 ID 与原参数重试，期限不得按重试时刻重算），存储不可用为 503 `storage_unavailable`，存储记录损坏为 500 `internal_error`。成功为 200，`data.accepted` 为已接受事实的意图投影；各角色约 5 秒内刷新生效，接口不证明 Worker 已应用。
 
 ### 出站通知模板
 
@@ -378,7 +378,7 @@ GET 的既有 `restart_required` 仍为 `false`；PUT 和预校验沿用既有�
 
 `GET /api/v1/admin/mail-templates` 使用既有 Admin 限流与会话守卫。成功为 200，`data.templates` 按固定顺序给出每个模板键一项：`key`、`body`（运营保存的正文；没有或已恢复默认时是内置默认正文）、`default_body`、`customized`（最新修订是否为运营正文）、`usable`（运营正文是否满足现行占位符规则；为 false 时实际发信使用内置默认正文）、`revision`（从未修订为 0）、`updated_by`、`updated_at`、`required_placeholders` 与 `allowed_placeholders`（不含花括号）。端口未注入为 503 `feature_unavailable`，读取失败或 2 秒内未返回为 503 `storage_unavailable`。
 
-`PUT /api/v1/admin/mail-templates/{template_key}` 要求 Admin 会话与 CSRF，严格 JSON、96 KiB 上限、不接受查询参数。请求体 `{command_id, expected_revision, body}`：`body` 为字符串时保存该正文，为 `null` 时恢复内置默认正文；`expected_revision` 是读取到的 `revision`。命令以会话身份为 actor 写入模板修订账本并同事务追加审计（动作 `mail_template.set` / `mail_template.reset`，审计只记模板键与版本，不复制正文）：同 `command_id` 同参数重放返回原结果；参数不同或 `expected_revision` 过期为 409 `mail_template_conflict`；模板键不在闭集内为 404 `mail_template_not_found`；命令形状无效，或正文为空、首尾有空白、超过 64 KiB、含控制字符、使用未登记占位符、缺少必需占位符、不满足该模板的专属要求，为 422 `invalid_mail_template`；5 秒内未确认或账本报告结果未知为 503 `outcome_unknown`（只能用原命令 ID 与原参数重试）；存储不可用为 503 `storage_unavailable`。成功为 200，`data.template` 为修订后的模板状态；各角色约 5 秒内刷新生效，接口不证明 Public 或 Worker 已应用。修改只影响之后创建或渲染的通知，不改写已冻结或已发出的正文。
+`PUT /api/v1/admin/mail-templates/{template_key}` 要求 Admin 会话与 CSRF，严格 JSON、96 KiB 上限、不接受查询参数。请求体 `{command_id, expected_revision, body}`：`body` 为字符串时保存该正文，为 `null` 时恢复内置默认正文；`expected_revision` 是读取到的 `revision`。命令以会话身份为 actor 写入模板修订账本并同事务追加审计（动作 `mail_template.set` / `mail_template.reset`，审计只记模板键与版本，不复制正文）：同 `command_id` 同参数重放返回原结果；参数不同或 `expected_revision` 过期为 409 `mail_template_conflict`；模板键不在闭集内为 404 `mail_template_not_found`；命令形状无效，或正文为空、首尾有空白、超过 64 KiB、含控制字符、使用未登记占位符、缺少必需占位符、不满足该模板的专属要求，为 422 `invalid_mail_template`；5 秒内未确认或账本报告结果未知为 503 `outcome_unknown`（只能用原命令 ID 与原参数重试）；存储不可用为 503 `storage_unavailable`；存储记录损坏或已提交模板键无法映射为 500 `internal_error`。成功为 200，`data.template` 为修订后的模板状态；各角色约 5 秒内刷新生效，接口不证明 Public 或 Worker 已应用。修改只影响之后创建或渲染的通知，不改写已冻结或已发出的正文。
 
 ## 寄售市场
 

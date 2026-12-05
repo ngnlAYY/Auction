@@ -11,10 +11,8 @@
 //! ```
 
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::File,
     io::{BufRead, BufReader, Read, Seek, SeekFrom, Write},
-    os::unix::fs::OpenOptionsExt,
-    path::PathBuf,
 };
 
 use anyhow::Context;
@@ -24,6 +22,7 @@ use sha2::{Digest, Sha256};
 use super::collect::{
     Artifact, MAX_FILE_BYTES, MAX_RELATIVE_BYTES, SourceKind, open_verified, validate_relative,
 };
+use super::temporary::create_unlinked_private_temp;
 
 pub(crate) const FORMAT: &str = "auction-backup-scope-bundle.v1";
 const MAX_HEADER_BYTES: usize = 4096;
@@ -129,8 +128,12 @@ pub(crate) fn write<W: Write>(inner: W, artifacts: &[Artifact]) -> anyhow::Resul
     Ok(WriteDigest { sha256, bytes, entries })
 }
 
-/// 读取并验证整个打包文件；内容以分块回调交给调用方，不在这里落盘。
-pub(crate) fn read<R: Read, F>(inner: R, mut sink: F) -> anyhow::Result<ReadDigest>
+/// 读取并验证整个打包文件；暂存文件在受控 `0700` 目录内打开后立即 unlink，内容以分块回调交给调用方。
+pub(crate) fn read<R: Read, F>(
+    inner: R,
+    spool_dir: &File,
+    mut sink: F,
+) -> anyhow::Result<ReadDigest>
 where
     F: FnMut(&SourceKind, &str, &[u8]) -> anyhow::Result<()>,
 {
@@ -146,7 +149,7 @@ where
     }
     let mut entries = Vec::<EntryDigest>::new();
     let mut staged = Vec::new();
-    let mut spool = RecordSpool::new()?;
+    let mut spool = RecordSpool::new(spool_dir)?;
     let mut spool_bytes = 0_u64;
     let mut buffer = vec![0_u8; CHUNK];
     loop {
@@ -213,35 +216,14 @@ where
 }
 
 struct RecordSpool {
-    path: PathBuf,
     file: File,
 }
 
 impl RecordSpool {
-    fn new() -> anyhow::Result<Self> {
-        for _ in 0..8 {
-            let path = std::env::temp_dir()
-                .join(format!(".auction-scope-bundle-{}.partial", uuid::Uuid::new_v4()));
-            match OpenOptions::new()
-                .read(true)
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-                .open(&path)
-            {
-                Ok(file) => return Ok(Self { path, file }),
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(error) => return Err(error).context("创建范围记录暂存文件失败"),
-            }
-        }
-        anyhow::bail!("无法分配唯一的范围记录暂存文件名")
-    }
-}
-
-impl Drop for RecordSpool {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+    fn new(spool_dir: &File) -> anyhow::Result<Self> {
+        let file =
+            create_unlinked_private_temp(spool_dir, ".auction-scope-bundle-", "范围记录暂存")?;
+        Ok(Self { file })
     }
 }
 
@@ -362,15 +344,15 @@ impl<R: Read> Read for HashingReader<R> {
 #[cfg(test)]
 mod tests {
     use std::{
-        fs,
+        fs::{self, File},
         io::Cursor,
-        os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+        os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
         path::PathBuf,
     };
 
     use sha2::Digest;
 
-    use super::{FORMAT, read, write};
+    use super::{FORMAT, RecordSpool, read, write};
     use crate::backup::scope::collect::{Plan, SourceSpec, collect};
 
     struct TempTree(PathBuf);
@@ -381,6 +363,14 @@ mod tests {
                 .join(format!("auction-scope-{label}-{}", uuid::Uuid::new_v4()));
             fs::DirBuilder::new().recursive(true).mode(0o700).create(&path).expect("目录");
             Self(path)
+        }
+
+        fn open_dir(&self) -> File {
+            fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+                .open(&self.0)
+                .expect("打开测试目录")
         }
 
         fn file(&self, name: &str, content: &[u8]) -> PathBuf {
@@ -427,11 +417,15 @@ mod tests {
     #[test]
     fn roundtrip_preserves_entries_and_digests() {
         let tree = TempTree::new("roundtrip");
+        let spool_tree = TempTree::new("roundtrip-spool");
+        let spool_dir = spool_tree.open_dir();
         tree.file("b.json", b"{\"second\":true}");
         tree.file("nested/a.json", b"{\"first\":true}");
         let bytes = bundle(&tree);
         let mut extracted = Vec::new();
-        let digest = read(Cursor::new(&bytes), |kind, path, chunk| {
+        let digest = read(Cursor::new(&bytes), &spool_dir, |kind, path, chunk| {
+            // 暂存文件在打开后已立即 unlink，读取与回调期间磁盘上不得出现可见临时文件。
+            assert_eq!(fs::read_dir(&spool_tree.0).expect("枚举暂存目录").count(), 0);
             if !chunk.is_empty() {
                 extracted.push((format!("{}:{path}", kind.slug()), chunk.to_vec()));
             }
@@ -458,47 +452,70 @@ mod tests {
     }
 
     #[test]
+    fn spool_leaves_no_visible_filename_and_requires_private_dir() {
+        let spool_tree = TempTree::new("spool-visible");
+        let spool_dir = spool_tree.open_dir();
+        let mut spool = RecordSpool::new(&spool_dir).expect("创建匿名暂存");
+        assert_eq!(fs::read_dir(&spool_tree.0).expect("枚举暂存目录").count(), 0);
+        std::io::Write::write_all(&mut spool.file, b"secret-data").expect("写入");
+        std::io::Seek::seek(&mut spool.file, std::io::SeekFrom::Start(0)).expect("定位");
+        let mut content = Vec::new();
+        std::io::Read::read_to_end(&mut spool.file, &mut content).expect("读取");
+        assert_eq!(content, b"secret-data");
+        drop(spool);
+
+        fs::set_permissions(&spool_tree.0, fs::Permissions::from_mode(0o755)).expect("放宽权限");
+        assert!(RecordSpool::new(&spool_dir).is_err());
+    }
+
+    #[test]
     fn tampered_content_is_rejected() {
         let tree = TempTree::new("tamper");
+        let spool_dir = tree.open_dir();
         tree.file("x.json", b"secret-value");
         let mut bytes = bundle(&tree);
         let index =
             bytes.windows(b"secret-value".len()).position(|w| w == b"secret-value").unwrap();
         bytes[index] = b'S';
-        assert!(read(Cursor::new(&bytes), |_, _, _| Ok(())).is_err());
+        assert!(read(Cursor::new(&bytes), &spool_dir, |_, _, _| Ok(())).is_err());
     }
 
     #[test]
     fn tampered_header_is_rejected() {
         let tree = TempTree::new("header");
+        let spool_dir = tree.open_dir();
         tree.file("x.json", b"abc");
         let bytes = bundle(&tree);
         let text = String::from_utf8(bytes).unwrap();
         let patched = text.replace("x.json", "y.json");
-        assert!(read(Cursor::new(patched.into_bytes()), |_, _, _| Ok(())).is_err());
+        assert!(read(Cursor::new(patched.into_bytes()), &spool_dir, |_, _, _| Ok(())).is_err());
     }
 
     #[test]
     fn truncated_and_trailing_bundles_are_rejected() {
         let tree = TempTree::new("truncate");
+        let spool_dir = tree.open_dir();
         tree.file("x.json", b"abc");
         let bytes = bundle(&tree);
         for broken in [&bytes[..bytes.len() - 4], bytes.as_slice()] {
             let mut input = broken.to_vec();
             input.push(b'x');
-            assert!(read(Cursor::new(input), |_, _, _| Ok(())).is_err());
+            assert!(read(Cursor::new(input), &spool_dir, |_, _, _| Ok(())).is_err());
         }
-        assert!(read(Cursor::new(&bytes[..bytes.len() - 8]), |_, _, _| Ok(())).is_err());
+        assert!(
+            read(Cursor::new(&bytes[..bytes.len() - 8]), &spool_dir, |_, _, _| Ok(())).is_err()
+        );
     }
 
     #[test]
     fn unknown_format_is_rejected() {
         let tree = TempTree::new("format");
+        let spool_dir = tree.open_dir();
         tree.file("x.json", b"abc");
         let bytes = bundle(&tree);
         let text =
             String::from_utf8(bytes).unwrap().replace(FORMAT, "auction-backup-scope-bundle.v2");
-        assert!(read(Cursor::new(text.into_bytes()), |_, _, _| Ok(())).is_err());
+        assert!(read(Cursor::new(text.into_bytes()), &spool_dir, |_, _, _| Ok(())).is_err());
     }
 
     #[test]

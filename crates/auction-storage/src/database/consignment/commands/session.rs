@@ -357,22 +357,51 @@ async fn take_lock(
 }
 
 async fn release_locks(connection: &mut TrackedConnection<Postgres>, acquired: Vec<(i32, i32)>) {
-    let result = bounded(STATEMENT_BUDGET, async {
+    let result = timeout(STATEMENT_BUDGET, async {
         for (namespace, key) in acquired.into_iter().rev() {
             let released: bool = sqlx::query_scalar("SELECT pg_advisory_unlock($1, $2)")
                 .bind(namespace)
                 .bind(key)
                 .fetch_one(&mut **connection)
-                .await?;
+                .await
+                .map_err(Some)?;
             if !released {
-                return Err(WriteError::invariant("consignment_advisory_unlock"));
+                return Err(None);
             }
         }
         Ok(())
     })
     .await;
-    if let Err(error) = result {
-        tracing::warn!(%error, "无法确认寄售会话锁已解除，连接将关闭");
+    match result {
+        Ok(Ok(())) => {}
+        Ok(Err(Some(error))) => {
+            crate::database::log_discarded_sql_error(
+                &error,
+                "consignment_session_unlock",
+                "无法确认寄售会话锁已解除，连接将关闭",
+            );
+        }
+        Ok(Err(None)) | Err(Elapsed { .. }) => {
+            tracing::warn!("无法确认寄售会话锁已解除，连接将关闭");
+        }
+    }
+}
+
+async fn log_rollback_failure(
+    rollback: impl std::future::Future<Output = Result<(), sqlx::Error>>,
+    kind: &'static str,
+    context: &'static str,
+) -> bool {
+    match timeout(STATEMENT_BUDGET, rollback).await {
+        Ok(Ok(())) => true,
+        Ok(Err(rollback_error)) => {
+            crate::database::log_discarded_sql_error(&rollback_error, kind, context);
+            false
+        }
+        Err(Elapsed { .. }) => {
+            tracing::warn!("{context}");
+            false
+        }
     }
 }
 
@@ -422,10 +451,13 @@ async fn transact_deposit<T, C>(
         }
         Err(error) => {
             // 不变量 3、8：仅确认回滚后才允许重试。失败时连接已标记关闭。
-            if let Err(rollback_error) =
-                bounded(STATEMENT_BUDGET, async { Ok(tracked.rollback().await?) }).await
+            if !log_rollback_failure(
+                tracked.rollback(),
+                "consignment_v2_rollback",
+                "无法确认寄售 v2 事务已回滚，连接将关闭",
+            )
+            .await
             {
-                tracing::warn!(error = %rollback_error, "无法确认寄售 v2 事务已回滚，连接将关闭");
                 return Err(ConsignmentError::Unavailable.into());
             }
             Err(error)
@@ -470,10 +502,13 @@ async fn transact<T, C>(
         }
         Err(error) => {
             // 不变量 3、8：仅确认回滚后才允许重试。失败时连接已标记关闭。
-            if let Err(rollback_error) =
-                bounded(STATEMENT_BUDGET, async { Ok(tx.rollback().await?) }).await
+            if !log_rollback_failure(
+                tx.rollback(),
+                "consignment_rollback",
+                "无法确认寄售事务已回滚，连接将关闭",
+            )
+            .await
             {
-                tracing::warn!(error = %rollback_error, "无法确认寄售事务已回滚，连接将关闭");
                 return Err(ConsignmentError::Unavailable.into());
             }
             Err(error)

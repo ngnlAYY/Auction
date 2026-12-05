@@ -3,6 +3,7 @@
 //! 密码端口已归 `auction-application`；存储只生成 32 字节随机量并计算 SHA-256 摘要，
 //! 不读取环境变量，也不把明文码写进日志、错误、回执或普通投递。
 
+use auction_application::mail::zeroize_bytes;
 use auction_domain::consignment::deposit::{
     ReservationToken, TokenDigest, TokenText, format_token, token_digest,
 };
@@ -23,5 +24,6 @@ pub(super) fn generate_reservation_token() -> IssuedReservationToken {
     entropy[16..].copy_from_slice(Uuid::new_v4().as_bytes());
     let text = format_token(entropy);
     let digest = token_digest(&ReservationToken::from_entropy(entropy));
+    zeroize_bytes(&mut entropy);
     IssuedReservationToken { text, digest }
 }

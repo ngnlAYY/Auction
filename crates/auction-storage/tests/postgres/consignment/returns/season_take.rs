@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use auction_application::consignment::{
-    ReservationSecretAad, ReservationSecretCrypto, ReservationSecretCryptoError,
-    SealedReservationSecret, SeasonCloseCommand, SeasonCloseTarget,
+    ConsignmentError, DepositBusinessRejection, ReservationSecretAad, ReservationSecretCrypto,
+    ReservationSecretCryptoError, SealedReservationSecret, SeasonCloseCommand, SeasonCloseTarget,
 };
 use auction_application::core::{ApplicationError, RequestHash};
 use auction_application::delivery::{
@@ -519,4 +519,282 @@ async fn postgres_consignment_season_take_close_delivery_stays_readable_by_admin
         .await
         .expect("恢复形状");
     }
+}
+
+/// `[ST-P0-4]` 多件（2 件）同封 Isekai 寄售：定向 `Listing` 或 `Position` 关闭其中 1 件被
+/// `ActionNotAllowed` 拒绝且同封完整无损；`World` 关季则全部仓位收口为 `season_ended` 并只取消一次共用投递。
+#[tokio::test]
+async fn postgres_consignment_season_take_close_closes_multi_item_envelope_and_rejects_partial_target()
+ {
+    const LISTING_2: &str = "20000000-0000-0000-0000-0000000000b2";
+    const SNAPSHOT_2: &str = "30000000-0000-0000-0000-0000000000b2";
+    const REGISTER_2: &str = "40000000-0000-4000-8000-0000000000b2";
+    const PUBLISH_2: &str = "41000000-0000-5000-8000-0000000000b2";
+    const RESERVATION_2: &str = "60000000-0000-4000-8000-0000000000b2";
+    const ISSUE_2: &str = "50000000-0000-4000-8000-0000000000b2";
+    const ASSET_2: &str = "83000000-0000-0000-0000-000000000002";
+    const ITEM_2: &str = "89000000-0000-0000-0000-000000000002";
+    const POSITION_2: &str = "8a000000-0000-0000-0000-000000000002";
+    let database = TestDatabase::create().await.expect("克隆模板库");
+    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let pool = maintenance.postgres_pool();
+
+    let now: auction_time::Timestamp =
+        sqlx::query_scalar("SELECT clock_timestamp()").fetch_one(pool).await.expect("数据库时钟");
+    let window = Window {
+        start: now.checked_add_signed(auction_time::Duration::days(-10)).expect("十日前"),
+        end: now.checked_add_signed(auction_time::Duration::hours(-1)).expect("一小时前"),
+        cutoff: now.checked_add_signed(auction_time::Duration::days(-2)).expect("两日前"),
+    };
+    sqlx::query(
+        "INSERT INTO public.consignment_season_windows
+            (id, season_id, world_id, timezone, start_utc, end_utc, admission_cutoff_utc,
+             calendar_version, preclose_days)
+         VALUES ($1::uuid, $2, 'isekai', 'UTC', $3, $4, $5, $6, 3)",
+    )
+    .bind(WINDOW)
+    .bind(SEASON)
+    .bind(window.start)
+    .bind(window.end)
+    .bind(window.cutoff)
+    .bind([0x79_u8; 32].as_slice())
+    .execute(pool)
+    .await
+    .expect("写入季窗");
+
+    use super::super::deposit::support::{
+        ASSET, DECIDE, ENVELOPE, ISSUED, ITEM, LATER, LISTING, OBSERVATION, REGISTER, REPLAY,
+        SESSION, START, USER_1, accept_listing, consume_reservation, custody_event, decide_command,
+        delivery_and_work, initial_and_final, item_position_claim, listing_awaiting_deposit,
+        mail_session, observation_and_asset, reservation_issued, users_and_key,
+    };
+    let listing_2_sql = format!(
+        "INSERT INTO public.consignment_listings
+            (id, seller_user_id, world_id, external_equipment_id, mode, state, price,
+             pricing_version, fee_bps, state_version, service_epoch, blacklist_count_at_register,
+             blacklist_baseline_ids, created_at, updated_at, expires_at)
+         VALUES ('{LISTING_2}', '{USER_1}', 'isekai', '43', 'consigned', 'resolving', 101,
+                 1, 500, 1, 1, 0, ARRAY[]::uuid[], '{START}', '{START}', '2026-01-02T00:00:00Z');
+         INSERT INTO public.consignment_commands
+            (command_id, actor_kind, actor_ref, operation, request_target, request_digest,
+             replay_key_id, listing_id, result_status, result_code, result_body, created_at)
+         VALUES ('{REGISTER_2}', 'public_user', '{USER_1}', 'register', 'new',
+                 decode(repeat('41', 32), 'hex'), '{REPLAY}', '{LISTING_2}', 202, 'accepted',
+                 '{{\"command_id\":\"{REGISTER_2}\",\"operation\":\"register\",
+                    \"listing_id\":\"{LISTING_2}\",\"listing_version\":1,
+                    \"state\":\"resolving\",\"disposition\":\"registered\",\"price\":101}}',
+                 '{START}');
+         INSERT INTO public.consignment_events
+            (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
+             to_state, reason_code, price, occurred_at)
+         VALUES ('{LISTING_2}', 1, '{REGISTER_2}', 'public_user', 'registered', NULL,
+                 'resolving', NULL, 101, '{START}');
+         INSERT INTO public.consignment_snapshots
+            (id, listing_id, generation, adapter, observed_at, digest, world_id,
+             external_equipment_id, name, category, alt_name, level_kind, level_number,
+             tradeable, owner_name, stat_groups)
+         VALUES ('{SNAPSHOT_2}', '{LISTING_2}', 1, 'hvdata-equip-v1', '{LATER}',
+                 decode(repeat('42', 32), 'hex'), 'isekai', '43', 'Fake Gear Two', 'Weapon',
+                 NULL, 'assigned', 100, true, 'FakeSellerOne', '[]'::jsonb);
+         INSERT INTO public.consignment_commands
+            (command_id, actor_kind, actor_ref, operation, request_target, request_digest,
+             replay_key_id, listing_id, result_status, result_code, result_body, created_at)
+         VALUES ('{PUBLISH_2}', 'worker', 'fake-worker', 'apply_lookup', '{LISTING_2}',
+                 decode(repeat('43', 32), 'hex'), NULL, '{LISTING_2}', 200, 'ok',
+                 '{{\"command_id\":\"{PUBLISH_2}\",\"operation\":\"apply_lookup\",
+                    \"listing_id\":\"{LISTING_2}\",\"listing_version\":2,
+                    \"state\":\"awaiting_deposit\",\"disposition\":\"published\",\"price\":101,
+                    \"expires_at\":\"2026-01-02T00:00:00Z\",\"reason_code\":null}}', '{LATER}');
+         INSERT INTO public.consignment_events
+            (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
+             to_state, reason_code, price, occurred_at)
+         VALUES ('{LISTING_2}', 2, '{PUBLISH_2}', 'worker', 'published', 'resolving',
+                 'awaiting_deposit', NULL, 101, '{LATER}');
+         UPDATE public.consignment_listings
+         SET state='awaiting_deposit', state_version=2, current_snapshot_id='{SNAPSHOT_2}',
+             updated_at='{LATER}'
+         WHERE id='{LISTING_2}';
+         INSERT INTO public.consignment_commands
+            (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
+             request_digest, target_kind, target_id, listing_id, result_status, result_code,
+             result_body, created_at)
+         VALUES ('{ISSUE_2}', 2, 'public_user', '{USER_1}', 'issue_reservation', '{LISTING_2}',
+                 decode(repeat('51', 32), 'hex'), 'listing', '{LISTING_2}', '{LISTING_2}', 201,
+                 'ok', '{{\"schema_version\":2,\"operation\":\"issue_reservation\",
+                    \"disposition\":\"reservation_issued\",\"command_id\":\"{ISSUE_2}\",
+                    \"listing_id\":\"{LISTING_2}\",\"listing_version\":3,
+                    \"state\":\"awaiting_deposit\",\"reservation_id\":\"{RESERVATION_2}\",
+                    \"expires_at\":\"2026-01-01T12:00:00Z\"}}', '{ISSUED}');
+         INSERT INTO public.consignment_events
+            (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
+             to_state, reason_code, price, occurred_at)
+         VALUES ('{LISTING_2}', 3, '{ISSUE_2}', 'public_user', 'reservation_issued',
+                 'awaiting_deposit', 'awaiting_deposit', NULL, 101, '{ISSUED}');
+         UPDATE public.consignment_listings SET state_version=3, updated_at='{ISSUED}'
+         WHERE id='{LISTING_2}';
+         INSERT INTO public.consignment_deposit_reservations
+            (id, listing_id, seller_user_id, verified_sender, bot_uid, world_id, canonical_eid,
+             season_window_id, generation, service_epoch, session_id, token_digest, issued_at,
+             expires_at, state, last_command_id, retired_at, reason)
+         VALUES ('{RESERVATION_2}', '{LISTING_2}', '{USER_1}', 'FakeSellerOne', '12345', 'isekai',
+                 '43', '{WINDOW}', 1, 1, '{SESSION}', decode(repeat('61', 32), 'hex'),
+                 '{ISSUED}', '2026-01-01T12:00:00Z', 'active', '{ISSUE_2}', NULL, NULL);
+         UPDATE public.consignment_deposit_reservations
+         SET state='consumed', last_command_id='{DECIDE}'
+         WHERE id='{RESERVATION_2}';
+         INSERT INTO public.consignment_custody_assets
+            (equipment_id, world_id, canonical_eid, season_id, first_observation_id,
+             auction_equipment_id)
+         VALUES ('{ASSET_2}', 'isekai', '43', NULL, '{OBSERVATION}', NULL);
+         INSERT INTO public.consignment_deposit_items
+            (id, bot_uid, world_id, external_mid, decision_id, ordinal, canonical_eid,
+             reservation_id, listing_id, seller_user_id, equipment_id,
+             accepted_listing_version, accepted_price, credential_ref, observation_id)
+         VALUES ('{ITEM_2}', '12345', 'isekai', '555', '{DECISION}', 2, '43',
+                 '{RESERVATION_2}', '{LISTING_2}', '{USER_1}', '{ASSET_2}', 4, 101,
+                 '{ENVELOPE}', '{OBSERVATION}');
+         INSERT INTO public.consignment_custody_positions
+            (id, item_id, listing_id, seller_user_id, equipment_id, world_id, canonical_eid,
+             season_window_id, state, version, current_generation, updated_at)
+         VALUES ('{POSITION_2}', '{ITEM_2}', '{LISTING_2}', '{USER_1}', '{ASSET_2}', 'isekai',
+                 '43', '{WINDOW}', 'awaiting_take', 1, NULL, '{ACCEPTED}');
+         INSERT INTO public.consignment_equipment_claims
+            (world_id, canonical_eid, revision, reservation_id, position_id, changed_at,
+             last_fact_id)
+         VALUES ('isekai', '43', 1, NULL, '{POSITION_2}', '{ACCEPTED}', '{POSITION_2}');
+         INSERT INTO public.consignment_custody_events
+            (position_id, version, command_id, event_kind, from_state, to_state, proof_id,
+             listing_id, listing_version, occurred_at)
+         VALUES ('{POSITION_2}', 1, '{DECIDE}', 'accepted', NULL, 'awaiting_take', NULL,
+                 '{LISTING_2}', 4, '{ACCEPTED}');
+         INSERT INTO public.consignment_events
+            (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
+             to_state, reason_code, price, occurred_at)
+         VALUES ('{LISTING_2}', 4, '{DECIDE}', 'worker', 'deposit_accepted',
+                 'awaiting_deposit', 'deposit_accepted', NULL, 101, '{ACCEPTED}');
+         UPDATE public.consignment_listings
+         SET state='deposit_accepted', state_version=4, updated_at='{ACCEPTED}'
+         WHERE id='{LISTING_2}';"
+    );
+    let base_sql = (users_and_key()
+        + &mail_session()
+        + &listing_awaiting_deposit()
+        + &reservation_issued()
+        + &observation_and_asset()
+        + &decide_command()
+        + &initial_and_final()
+        + &item_position_claim()
+        + &consume_reservation()
+        + &accept_listing()
+        + &delivery_and_work()
+        + &custody_event())
+    .replace("'main'", "'isekai'")
+    .replace("\"world\":\"main\"", "\"world\":\"isekai\"")
+    .replace("\"world_id\":\"main\"", "\"world_id\":\"isekai\"")
+    .replace("|main|", "|isekai|")
+    .replace(
+        " 'isekai', '42',\n                 NULL, 'awaiting_take'",
+        &format!(" 'isekai', '42',\n                 '{WINDOW}', 'awaiting_take'"),
+    )
+    .replace(
+        &format!("'2026-01-01T12:00:00Z', '{ACCEPTED}', NULL, '{REGISTER}'"),
+        &format!("'2026-01-01T12:00:00Z', '{ACCEPTED}', '{WINDOW}', '{REGISTER}'"),
+    )
+    .replace("true, true, 0, 0, 1,", "true, true, 0, 0, 2,")
+    .replace(
+        "\"protected_ref\":\"83000000-0000-0000-0000-000000000001\"}]'::jsonb",
+        "\"protected_ref\":\"83000000-0000-0000-0000-000000000001\"},\n                   {\"ordinal\":2,\"kind\":\"equipment\",\"name\":\"Fake Gear Two\",\n                    \"raw_eid\":\"43\",\"canonical_eid\":\"43\",\n                    \"protected_ref\":\"83000000-0000-0000-0000-000000000002\"}]'::jsonb",
+    )
+    .replace("\"asset_count\":1,", "\"asset_count\":2,")
+    .replace(
+        "\"history_ok\":true}]}'::jsonb",
+        "\"history_ok\":true},{\"ordinal\":2,\"world\":\"isekai\",\"tradeable\":true,\"history_ok\":true}]}'::jsonb",
+    )
+    .replace(
+        "NULL);\n         INSERT INTO public.consignment_custody_assets",
+        &format!("'{WINDOW}');\n         INSERT INTO public.consignment_custody_assets"),
+    )
+    .replace(
+        &format!("'{ACCEPTED}', NULL);\n         INSERT INTO public.mail_envelope_observations"),
+        &format!("'{ACCEPTED}', '{WINDOW}');\n         INSERT INTO public.mail_envelope_observations"),
+    )
+    .replace(
+        "\"listing_version\":4,\"state\":\"deposit_accepted\"}]",
+        &format!(
+            "\"listing_version\":4,\"state\":\"deposit_accepted\"}},{{\"listing_id\":\"{LISTING_2}\",\"listing_version\":4,\"state\":\"deposit_accepted\"}}]"
+        ),
+    );
+    assert!(base_sql.contains(LISTING_2), "decide_command 替换必须命中");
+    let _ = (ASSET, ITEM);
+    // 确保 observation 与 reservation_1 也绑定 season_window_id，且 raw_count=2 与 2 件匹配。
+    let full_sql = format!("{base_sql}\n{listing_2_sql}");
+    // 用单事务执行，以让 DEFERRABLE INITIALLY DEFERRED 约束在 2 件全部插入后统一通过。
+    succeeds(pool, &full_sql).await;
+
+    let repository = repository(&database).await;
+
+    // 1. 反例：定向 Listing(LISTING) 关 1 件，必须拒绝 ActionNotAllowed 且同封完整无损。
+    let mut partial_listing = close_command(101, &window);
+    partial_listing.target = SeasonCloseTarget::Listing(Uuid::parse_str(LISTING).expect("挂单"));
+    let err = repository
+        .test_close_season_at(partial_listing, window.end)
+        .await
+        .expect_err("多件同封定向关单个 Listing 必须拒绝");
+    assert_eq!(err, ConsignmentError::Deposit(DepositBusinessRejection::ActionNotAllowed));
+    assert_eq!(count(pool, CLOSURES, WORK).await, 0);
+    assert_eq!(delivery(pool).await, ("prepared".to_owned(), 0));
+    let listing_1_state: String =
+        sqlx::query_scalar("SELECT state FROM public.consignment_listings WHERE id = $1::uuid")
+            .bind(LISTING)
+            .fetch_one(pool)
+            .await
+            .expect("读取挂单1");
+    assert_eq!(listing_1_state, "deposit_accepted", "拒绝前不得改挂单状态");
+
+    // 2. 反例：定向 Position(POSITION_2) 关 1 件，也必须拒绝 ActionNotAllowed。
+    let mut partial_pos = close_command(102, &window);
+    partial_pos.target = SeasonCloseTarget::Position(Uuid::parse_str(POSITION_2).expect("仓位2"));
+    let err = repository
+        .test_close_season_at(partial_pos, window.end)
+        .await
+        .expect_err("多件同封定向关单个 Position 必须拒绝");
+    assert_eq!(err, ConsignmentError::Deposit(DepositBusinessRejection::ActionNotAllowed));
+    assert_eq!(count(pool, CLOSURES, WORK).await, 0);
+
+    // 3. 正例：World 关季必须把同封两件全部收口为 season_ended，只取消一次共用投递与只写一次处置。
+    repository
+        .test_close_season_at(close_command(103, &window), window.end)
+        .await
+        .expect("多件同封 World 关季必须成功");
+    let states: Vec<String> = sqlx::query_scalar(
+        "SELECT state FROM public.consignment_custody_positions
+         WHERE id IN ($1::uuid, $2::uuid) ORDER BY id",
+    )
+    .bind(POSITION)
+    .bind(POSITION_2)
+    .fetch_all(pool)
+    .await
+    .expect("读取两仓位状态");
+    assert_eq!(states, vec!["season_ended".to_owned(), "season_ended".to_owned()]);
+    assert_eq!(count(pool, CLOSURES, WORK).await, 2, "同封两仓位各写一条关闭记录");
+    assert_eq!(delivery(pool).await, ("failed".to_owned(), 1));
+    let disp_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM public.delivery_dispositions
+         WHERE delivery_id = $1::uuid AND kind = 'season_closed'",
+    )
+    .bind(DELIVERY)
+    .fetch_one(pool)
+    .await
+    .expect("读取处置数");
+    assert_eq!(disp_count, 1, "共用投递只追加一次 season_closed 处置");
+    let claims_held: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM public.consignment_equipment_claims
+         WHERE position_id IN ($1::uuid, $2::uuid)",
+    )
+    .bind(POSITION)
+    .bind(POSITION_2)
+    .fetch_one(pool)
+    .await
+    .expect("读取未释放占用数");
+    assert_eq!(claims_held, 0, "两件实物占用都必须释放");
 }

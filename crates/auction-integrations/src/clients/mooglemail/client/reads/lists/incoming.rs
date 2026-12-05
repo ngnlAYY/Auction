@@ -160,7 +160,7 @@ impl MoogleMailClient {
         let mut issue = None;
         let mut pages_scanned = 0;
         let mut list_complete = false;
-        let mut anchor_found = false;
+        let mut older_seen = false;
         let mut bytes = ListBytes::default();
         let mut plan = SegmentPlan::new(maximum_pages, INCOMING_SCAN_SEGMENT_PAGES);
         'segments: while let Some(pages) = plan.next_segment() {
@@ -195,17 +195,17 @@ impl MoogleMailClient {
                 let parsed = self.diagnose_parse(&target, &document, parsed).await?;
                 let mut retained_summaries = 0;
                 for (index, summary) in parsed.summaries.iter().enumerate() {
+                    let had_anchor = scan.anchor_found();
                     match scan.observe(&summary.external_mail_id, summary.received_at) {
                         Ok(auction_application::mail::MailPrefixPage::Continue) => {
-                            retained_summaries = index + 1;
-                        }
-                        // 锚点行之后仍要校验本页剩余行（重复、顺序与更大的 MID）；前缀只到锚点为止，
-                        // 因此保留数固定在锚点位置，页结束后再停止翻页。
-                        Ok(auction_application::mail::MailPrefixPage::Done) => {
-                            if !anchor_found {
-                                anchor_found = true;
+                            if !had_anchor {
                                 retained_summaries = index + 1;
                             }
+                        }
+                        // 锚点之后出现严格更早分钟时，本页剩余行仍要校验（重复、顺序与更大的 MID）；
+                        // 保留数在命中锚点行时已经定界，页结束后再停止翻页。
+                        Ok(auction_application::mail::MailPrefixPage::Done) => {
+                            older_seen = true;
                         }
                         Err(reason) => {
                             issue = Some(reason);
@@ -239,7 +239,7 @@ impl MoogleMailClient {
                     world,
                 )?;
                 pages_scanned += 1;
-                if anchor_found || issue.is_some() {
+                if older_seen || issue.is_some() {
                     break 'segments;
                 }
 
@@ -251,7 +251,7 @@ impl MoogleMailClient {
             drop(segment);
         }
         self.check_read_round(cookie, round).await?;
-        let page_limit = !anchor_found && !list_complete && issue.is_none();
+        let page_limit = !older_seen && !list_complete && issue.is_none();
         let outcome = if let Some(reason) = issue {
             auction_application::mail::MailPrefixOutcome::Fallback(reason)
         } else {
@@ -279,5 +279,125 @@ impl MoogleMailClient {
             pages_scanned,
             _bytes: bytes,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use auction_application::mail::{MailScanAnchor, MailScanReason};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    use crate::clients::mooglemail::{
+        MoogleMailClient, MoogleMailClientConfig, MoogleMailCookie, MoogleMailWorld,
+    };
+
+    fn read_page_html(rows: &[(&str, &str)], next_page: Option<usize>) -> String {
+        let mut body = String::from(
+            "<!DOCTYPE html><html><body><div id=\"world_readout\"><div>Persistent</div></div>\
+             <div id=\"mmail_outer\"><table id=\"mmail_list\">\
+             <tr><th>From</th><th>Subject</th><th>Sent</th><th>Read</th></tr>",
+        );
+        for (mid, minute) in rows {
+            body.push_str(&format!(
+                "<tr onclick=\"document.location='https://hentaiverse.org/?s=Bazaar&amp;ss=mm&amp;filter=read&amp;mid={mid}'\">\
+                 <td>Alice</td><td>auction</td><td>{minute}</td><td>{minute}</td></tr>"
+            ));
+        }
+        body.push_str("</table><div id=\"mmail_pager\"><div><span>&lt; Prev</span></div>");
+        if let Some(next) = next_page {
+            body.push_str(&format!(
+                "<div><a href=\"https://hentaiverse.org/?s=Bazaar&amp;ss=mm&amp;filter=read&amp;page={next}\">Next &gt;</a></div>"
+            ));
+        } else {
+            body.push_str("<div><span>Next &gt;</span></div>");
+        }
+        body.push_str("</div></div></body></html>");
+        body
+    }
+
+    async fn serve_pages(page0: String, page1: String) -> url::Url {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        tokio::spawn(async move {
+            for _ in 0..4 {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let p0 = page0.clone();
+                let p1 = page1.clone();
+                tokio::spawn(async move {
+                    let mut buf = [0_u8; 2048];
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let body = if req.contains("page=1") { p1 } else { p0 };
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = socket.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+        format!("http://{addr}").parse().expect("url")
+    }
+
+    #[tokio::test]
+    async fn incoming_prefix_continues_past_page_boundary_for_same_minute_anchor() {
+        let page0 = read_page_html(
+            &[("3123876", "2026-10-30 01:46"), ("3123875", "2026-10-30 01:46")],
+            Some(1),
+        );
+        let cookie = MoogleMailCookie::new("ipb_member_id=fixture; ipb_pass_hash=fixture")
+            .expect("fixture cookie");
+        let anchor = MailScanAnchor::from_cursor("3123875").expect("anchor");
+
+        // 正例：下一页首行同分钟且 MID <= 锚点、次行严格更早分钟，跨页扫完并成功收敛。
+        let ok_page1 = read_page_html(
+            &[("3123874", "2026-10-30 01:46"), ("3123873", "2026-10-30 01:45")],
+            None,
+        );
+        let endpoint = serve_pages(page0.clone(), ok_page1).await;
+        let client = MoogleMailClient::with_config(MoogleMailClientConfig {
+            endpoint,
+            maximum_response_bytes: 8 * 1024 * 1024,
+            minimum_request_interval: Duration::from_millis(1),
+            request_timeout: Duration::from_secs(5),
+        })
+        .expect("client");
+        let round = client.read_round(&cookie, MoogleMailWorld::Main, true).expect("round");
+        let prefix = client
+            .observe_incoming_prefix(&cookie, &round, 4, true, &anchor)
+            .await
+            .expect("prefix ok");
+        assert!(prefix.anchor_found);
+        assert_eq!(prefix.pages_scanned, 2);
+        assert_eq!(prefix.issue, None);
+        assert_eq!(
+            prefix.summaries.iter().map(|s| s.external_mail_id.as_str()).collect::<Vec<_>>(),
+            vec!["3123876", "3123875"]
+        );
+
+        // 反例：第 0 页末尾同分钟命中锚点、第 1 页紧跟同分钟更大 MID 时必须继续翻页并捕获断层回退。
+        let bad_page1 = read_page_html(&[("3123878", "2026-10-30 01:46")], None);
+        let endpoint = serve_pages(page0, bad_page1).await;
+        let client = MoogleMailClient::with_config(MoogleMailClientConfig {
+            endpoint,
+            maximum_response_bytes: 8 * 1024 * 1024,
+            minimum_request_interval: Duration::from_millis(1),
+            request_timeout: Duration::from_secs(5),
+        })
+        .expect("client");
+        let round = client.read_round(&cookie, MoogleMailWorld::Main, true).expect("round");
+        let prefix = client
+            .observe_incoming_prefix(&cookie, &round, 4, true, &anchor)
+            .await
+            .expect("prefix fallback");
+        assert!(!prefix.anchor_found);
+        assert_eq!(prefix.issue, Some(MailScanReason::PageDiscontinuity));
+        assert!(prefix.summaries.is_empty());
     }
 }

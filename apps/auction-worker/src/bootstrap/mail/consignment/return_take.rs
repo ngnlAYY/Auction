@@ -29,55 +29,117 @@ pub struct MoogleMailReturnTakeTransport {
     pub deadline: Duration,
 }
 
-impl ReturnTakeTransport for MoogleMailReturnTakeTransport {
-    fn prepare<'a>(&'a self, take: &'a ClaimedTake) -> ConsignmentFuture<'a, Option<PreparedTake>> {
-        Box::pin(async move {
-            let lease = ReturnTakeLease {
-                intake_id: take.intake_id,
-                attempt_id: take.attempt_id,
-                fence: take.fence,
-                claim_token: take.claim_token,
-            };
-            let Some(claim) = self.store.load_current_return_take(lease).await? else {
-                return Ok(None);
-            };
-            if !matches_take(&claim, take) {
+impl MoogleMailReturnTakeTransport {
+    async fn prepare_with_deadline(
+        &self,
+        take: &ClaimedTake,
+        deadline: Option<Instant>,
+    ) -> Result<Option<PreparedTake>, auction_application::consignment::ConsignmentError> {
+        let Some(deadline) = deadline else {
+            return Ok(None);
+        };
+        if self.deadline.is_zero() || Instant::now() >= deadline {
+            return Ok(None);
+        }
+        let tokio_deadline = tokio::time::Instant::from_std(deadline);
+        let lease = ReturnTakeLease {
+            intake_id: take.intake_id,
+            attempt_id: take.attempt_id,
+            fence: take.fence,
+            claim_token: take.claim_token,
+        };
+        let claim = match tokio::time::timeout_at(
+            tokio_deadline,
+            self.store.load_current_return_take(lease),
+        )
+        .await
+        {
+            Ok(Ok(Some(claim))) => claim,
+            Ok(Ok(None)) => return Ok(None),
+            Ok(Err(error)) => return Err(error),
+            Err(elapsed) => {
                 tracing::warn!(
-                    code = "return_take_claim_mismatch",
-                    "退件 Take 当前领取与工作不符，不起写"
+                    code = "return_take_prepare_timeout",
+                    error = %elapsed,
+                    "退件 Take 重读当前领取达到预算截止，不起写"
                 );
                 return Ok(None);
             }
-            let Some(deadline) = Instant::now().checked_add(self.deadline) else {
-                return Ok(None);
-            };
-            let expected = claim.work.manifest.manifest_digest;
-            let request = ConsignmentDispositionRequest {
-                action: claim.work.action,
-                final_decision_id: claim.work.final_decision_id,
-                work_id: claim.work.work_id,
-                delivery_id: claim.work.delivery_id,
-                attempt_id: claim.work.attempt_id,
-                fence: claim.work.fence,
-                manifest: claim.work.manifest,
-            };
-            let prepared = match self.disposition.prepare(request, deadline).await? {
-                Ok(prepared) => prepared,
-                Err(not_sent) => {
-                    tracing::warn!(reason = ?not_sent.reason, "退件 Take 写前准备未成，不起写");
-                    return Ok(None);
-                }
-            };
-            // 同一会话重读到的清单必须就是冻结清单，否则原信已变，不 Take（交恢复路径核对）。
-            if prepared.observed_manifest_digest() != expected {
-                tracing::warn!(code = "manifest_changed", "退件原信清单已变，不起写");
+        };
+        if Instant::now() >= deadline {
+            return Ok(None);
+        }
+        if !matches_take(&claim, take) {
+            tracing::warn!(
+                code = "return_take_claim_mismatch",
+                "退件 Take 当前领取与工作不符，不起写"
+            );
+            return Ok(None);
+        }
+        let expected = claim.work.manifest.manifest_digest;
+        let request = ConsignmentDispositionRequest {
+            action: claim.work.action,
+            final_decision_id: claim.work.final_decision_id,
+            work_id: claim.work.work_id,
+            delivery_id: claim.work.delivery_id,
+            attempt_id: claim.work.attempt_id,
+            fence: claim.work.fence,
+            manifest: claim.work.manifest,
+            expected_observation_id: claim.work.expected_observation_id,
+        };
+        let prepared = match tokio::time::timeout_at(
+            tokio_deadline,
+            self.disposition.prepare(request, deadline),
+        )
+        .await
+        {
+            Ok(Ok(Ok(prepared))) => prepared,
+            Ok(Ok(Err(not_sent))) => {
+                tracing::warn!(reason = ?not_sent.reason, "退件 Take 写前准备未成，不起写");
                 return Ok(None);
             }
-            Ok(Some(PreparedTake {
-                session_binding_digest: prepared.session_binding_digest(),
-                expected_manifest_digest: expected,
-                handle: Box::new(prepared),
-            }))
+            Ok(Err(error)) => return Err(error),
+            Err(elapsed) => {
+                tracing::warn!(
+                    code = "return_take_prepare_timeout",
+                    error = %elapsed,
+                    "退件 Take 写前准备达到预算截止，不起写"
+                );
+                return Ok(None);
+            }
+        };
+        if Instant::now() >= deadline {
+            return Ok(None);
+        }
+        // 同一会话重读到的清单必须就是冻结清单，否则原信已变，不 Take（交恢复路径核对）。
+        if prepared.observed_manifest_digest() != expected {
+            tracing::warn!(code = "manifest_changed", "退件原信清单已变，不起写");
+            return Ok(None);
+        }
+        Ok(Some(PreparedTake {
+            session_binding_digest: prepared.session_binding_digest(),
+            expected_manifest_digest: expected,
+            handle: Box::new(prepared),
+        }))
+    }
+}
+
+impl ReturnTakeTransport for MoogleMailReturnTakeTransport {
+    fn prepare<'a>(&'a self, take: &'a ClaimedTake) -> ConsignmentFuture<'a, Option<PreparedTake>> {
+        Box::pin(async move {
+            self.prepare_with_deadline(take, Instant::now().checked_add(self.deadline)).await
+        })
+    }
+
+    fn prepare_until<'a>(
+        &'a self,
+        take: &'a ClaimedTake,
+        outer_deadline: Instant,
+    ) -> ConsignmentFuture<'a, Option<PreparedTake>> {
+        Box::pin(async move {
+            let deadline =
+                Instant::now().checked_add(self.deadline).map(|local| local.min(outer_deadline));
+            self.prepare_with_deadline(take, deadline).await
         })
     }
 
@@ -106,4 +168,131 @@ fn matches_take(claim: &ReturnTakeClaim, take: &ClaimedTake) -> bool {
         && claim.work.attempt_id == take.attempt_id
         && claim.work.fence == take.fence
         && claim.work.claim_token == take.claim_token
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    use auction_application::consignment::{ConsignmentFuture, DispositionAction};
+    use auction_application::mail::{
+        DispositionManifest, DispositionManifestAttachment, DispositionWorkClaim, ReturnTakeClaim,
+        ReturnTakeLease, ReturnTakeWorkStore,
+    };
+    use auction_domain::SettlementWorld;
+    use auction_jobs::consignment::{ClaimedTake, ReturnTakeTransport};
+    use auction_time::Timestamp;
+    use uuid::Uuid;
+
+    use super::MoogleMailReturnTakeTransport;
+    use crate::bootstrap::mail::consignment::transport::MoogleMailConsignmentTransport;
+
+    enum StoreMode {
+        Hanging,
+        SlowThenValid(Duration),
+    }
+
+    struct ScriptedStore(StoreMode);
+
+    impl ReturnTakeWorkStore for ScriptedStore {
+        fn claim_due_return_take(
+            &self,
+            _worker_id: String,
+            _now: Timestamp,
+            _lease_until: Timestamp,
+        ) -> ConsignmentFuture<'_, Option<ReturnTakeClaim>> {
+            Box::pin(async { Ok(None) })
+        }
+
+        fn load_current_return_take(
+            &self,
+            lease: ReturnTakeLease,
+        ) -> ConsignmentFuture<'_, Option<ReturnTakeClaim>> {
+            Box::pin(async move {
+                match self.0 {
+                    StoreMode::Hanging => std::future::pending().await,
+                    StoreMode::SlowThenValid(delay) => {
+                        tokio::time::sleep(delay).await;
+                        Ok(Some(ReturnTakeClaim {
+                            intake_id: lease.intake_id,
+                            work: DispositionWorkClaim {
+                                action: DispositionAction::Take,
+                                final_decision_id: Uuid::from_u128(0x10),
+                                work_id: Uuid::from_u128(0x20),
+                                delivery_id: Uuid::from_u128(0x30),
+                                attempt_id: lease.attempt_id,
+                                fence: lease.fence,
+                                claim_token: lease.claim_token,
+                                attempt_count: 1,
+                                lease_until: Timestamp::now(),
+                                expected_observation_id: Uuid::from_u128(0x40),
+                                manifest: DispositionManifest {
+                                    world: SettlementWorld::Main,
+                                    external_mail_id: "3125305".to_owned(),
+                                    sender: "MoogleMail".to_owned(),
+                                    recipient: "Bot".to_owned(),
+                                    subject: "Return".to_owned(),
+                                    body_digest: [1; 32],
+                                    credits: 0,
+                                    cod: 0,
+                                    received_minute_raw: "2026-01-01 00:00".to_owned(),
+                                    received_at: Timestamp::now(),
+                                    attachments: vec![DispositionManifestAttachment {
+                                        ordinal: 1,
+                                        name: "Item".to_owned(),
+                                        canonical_eid: Some("42".to_owned()),
+                                    }],
+                                    manifest_digest: [2; 32],
+                                },
+                            },
+                        }))
+                    }
+                }
+            })
+        }
+    }
+
+    fn claimed_take() -> ClaimedTake {
+        ClaimedTake {
+            intake_id: Uuid::from_u128(0x01),
+            work_id: Uuid::from_u128(0x20),
+            delivery_id: Uuid::from_u128(0x30),
+            attempt_id: Uuid::from_u128(0x50),
+            fence: 1,
+            claim_token: Uuid::from_u128(0x60),
+        }
+    }
+
+    #[tokio::test]
+    async fn return_take_prepare_and_prepare_until_respect_deadline_and_bound_store_reads() {
+        let hanging = MoogleMailReturnTakeTransport {
+            store: Arc::new(ScriptedStore(StoreMode::Hanging)),
+            disposition: Arc::new(MoogleMailConsignmentTransport::new(HashMap::new())),
+            deadline: Duration::from_secs(5),
+        };
+        let started = Instant::now();
+        let outer_deadline = started + Duration::from_millis(40);
+        assert!(
+            hanging
+                .prepare_until(&claimed_take(), outer_deadline)
+                .await
+                .expect("超时按不可用处理")
+                .is_none()
+        );
+        assert!(started.elapsed() < Duration::from_secs(1), "外层传入 deadline 必须截断存储读取");
+
+        let slow = MoogleMailReturnTakeTransport {
+            store: Arc::new(ScriptedStore(StoreMode::SlowThenValid(Duration::from_millis(60)))),
+            disposition: Arc::new(MoogleMailConsignmentTransport::new(HashMap::new())),
+            deadline: Duration::from_millis(40),
+        };
+        let started = Instant::now();
+        assert!(
+            slow.prepare(&claimed_take()).await.expect("超时按不可用处理").is_none(),
+            "自身 deadline 也必须截断超时的存储读取"
+        );
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
 }

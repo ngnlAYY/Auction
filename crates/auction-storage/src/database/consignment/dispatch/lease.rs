@@ -7,17 +7,25 @@
 //! 租约时不抢占（并发领取者只得到 `Busy`），已起写或已终结的投递不再发出租约。租约与 fence
 //! 持久在投递行，起写仍只经 `mark_write_started`；本操作不产生任何外部写入许可。
 
+use std::time::Duration;
+
 use auction_application::consignment::ConsignmentError;
+use auction_domain::consignment::ListingEquipmentIdentity;
 use auction_domain::legacy_natural_key_uuid;
 use sqlx::{PgConnection, Row};
+use tokio::time::error::Elapsed;
+use tokio::time::timeout;
 use uuid::Uuid;
 
 use super::attempt::authorize_round_recipient;
-use super::lock_order::lock_listing_and_position;
+use super::downstream_round::downstream_ready;
+use super::eligibility::obligation_dispatch_active;
+use super::lock_order::{ContractLockIdentity, lock_listing_and_position, read_by_contract};
 use super::round::load_by_round_id;
 use crate::database::DatabaseStore;
 use crate::database::consignment::commands::errors::WriteError;
-use crate::database::consignment::commands::session::{LockKeys, with_command_transaction};
+use crate::database::consignment::commands::session::DepositTransaction;
+use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::reads::orders::record_order_stage_change_in_tx;
 
@@ -60,19 +68,56 @@ pub enum RoundLease {
 impl DatabaseStore {
     /// 把寄售义务的履约行衔接到轮投递并领取该投递（W-5 executor 的存储侧）。
     ///
-    /// 一个顶层 Serializable 事务；序列化冲突有界重试。命令锁键取轮 ID，使同一轮的并发领取者
-    /// 先在会话锁上排队。
+    /// 一个顶层 Serializable 事务；在命令锁之后与购买、起写同序取得卖家与规范实物会话锁（[ST-P1-11]），
+    /// 序列化冲突有界重试。
     pub async fn lease_dispatch_round(
         &self,
         request: &RoundLeaseRequest,
     ) -> Result<RoundLease, ConsignmentError> {
-        let keys = LockKeys { command_id: request.round_id, sellers: &[], equipment: &[] };
-        with_command_transaction(self, keys, request, |request, tx| {
-            Box::pin(lease_in_tx(request, tx.connection()))
+        let identity = pre_read_by_round(self, request.round_id)
+            .await
+            .map_err(WriteError::into_application)?;
+        let keys = LockKeys {
+            command_id: request.round_id,
+            sellers: &identity.sellers,
+            equipment: &identity.equipment,
+        };
+        with_deposit_transaction(self, keys, &[], request, |request, tx| {
+            Box::pin(lease_in_tx(request, tx))
         })
         .await
         .map_err(WriteError::into_application)
     }
+}
+
+/// 锁外预读：按派发轮 ID 取所属合同的卖家与规范实物身份（轮尚不存在时返回空锁集）。
+async fn pre_read_by_round(
+    store: &DatabaseStore,
+    round_id: Uuid,
+) -> Result<ContractLockIdentity, WriteError> {
+    let read = async {
+        let row: Option<(Uuid, String, String)> = sqlx::query_as(
+            "SELECT contract.seller_user_id, contract.world_id, contract.canonical_eid
+             FROM public.consignment_dispatch_rounds AS round
+             JOIN public.consignment_contracts AS contract ON contract.contract_id = round.contract_id
+             WHERE round.round_id = $1",
+        )
+        .bind(round_id)
+        .fetch_optional(store.pool())
+        .await?;
+        let Some((seller, world_id, canonical_eid)) = row else {
+            return Ok(ContractLockIdentity { sellers: Vec::new(), equipment: Vec::new() });
+        };
+        let equipment =
+            ListingEquipmentIdentity::new(&world_id, &canonical_eid).map_err(|error| {
+                tracing::warn!(%error, "寄售轮合同实物身份无效");
+                WriteError::invariant("consignment_dispatch_contract_identity")
+            })?;
+        Ok(ContractLockIdentity { sellers: vec![seller], equipment: vec![equipment] })
+    };
+    timeout(Duration::from_secs(5), read)
+        .await
+        .map_err(|Elapsed { .. }| ConsignmentError::Unavailable)?
 }
 
 /// 锁下读到的履约行。
@@ -98,17 +143,28 @@ struct Delivery {
 
 async fn lease_in_tx(
     request: &RoundLeaseRequest,
-    connection: &mut PgConnection,
+    tx: &mut DepositTransaction<'_, '_>,
 ) -> Result<RoundLease, WriteError> {
-    let Some(round) = load_by_round_id(&mut *connection, request.round_id).await? else {
+    let Some(round) = load_by_round_id(tx.connection(), request.round_id).await? else {
+        tx.ensure_lock_set(&[], &[], &[])?;
         return Ok(RoundLease::Rejected);
     };
+    let current = read_by_contract(tx.connection(), round.key.contract_id).await?;
+    tx.ensure_lock_set(&current.sellers, &current.equipment, &[])?;
+    let connection = tx.connection();
     if round.key.obligation_id != request.obligation_id {
         return Ok(RoundLease::Rejected);
     }
     // 锁序与起写一致：挂单 → position → 受益用户 → 投递 → 履约行 → 判定；之后在已持有的行锁下
     // 重读投递与履约行的状态。
     if !lock_listing_and_position(&mut *connection, round.key.contract_id).await?
+        || !obligation_dispatch_active(
+            &mut *connection,
+            round.key.contract_id,
+            round.key.obligation_id,
+        )
+        .await?
+        || !downstream_ready(&mut *connection, round.key.obligation_id).await?
         || authorize_round_recipient(&mut *connection, request.obligation_id, round.delivery_id)
             .await?
             .is_some()

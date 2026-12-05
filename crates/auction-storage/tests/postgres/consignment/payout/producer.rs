@@ -97,7 +97,7 @@ async fn postgres_consignment_payout_prerequisite_missing_blocks_round_and_write
     assert_eq!(order.business_state("seller_payout").await, "blocked");
     assert_eq!(order.produce_rounds().await, 0, "未确领原件不建卖款轮");
 
-    // 硬造的卖款轮：义务仍 blocked，起写复核失败关闭。
+    // 硬造的卖款轮：义务仍 blocked，登记尝试与起写复核均失败关闭（[ST-P1-14]）。
     let seller_amount: i64 =
         order.scalar("SELECT seller_amount FROM public.consignment_sales".to_owned()).await;
     let key = DispatchRoundKey {
@@ -113,7 +113,11 @@ async fn postgres_consignment_payout_prerequisite_missing_blocks_round_and_write
     let token = Uuid::new_v4();
     claim_delivery(order.pool(), delivery, token).await;
     let forged = AttemptKey { delivery_id: delivery, fence: 1 };
-    order.service.start_attempt(key, forged, token, seller).await.expect("登记尝试");
+    let attempt_denied = order.service.start_attempt(key, forged, token, seller).await;
+    assert_eq!(
+        attempt_denied.expect_err("卖款未放行，登记尝试应被拒绝"),
+        ConsignmentError::Deposit(DepositBusinessRejection::ActionNotAllowed)
+    );
     let before = send_writes(&order).await;
     let evidence = cash_evidence(
         order.pool(),

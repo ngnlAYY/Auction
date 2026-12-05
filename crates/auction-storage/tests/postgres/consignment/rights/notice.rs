@@ -147,3 +147,46 @@ async fn postgres_consignment_notice_outbox_holds_no_plaintext_code() {
     let opened = rig.crypto.open(&claimed.secret.sealed, claimed.secret.aad).expect("解封");
     assert_eq!(opened.as_bytes(), code.as_bytes());
 }
+
+/// `[ST-P1-16]`：已有前任持有人未完成/未释放时，挑战过期重领必须落 `'unknown'` 转人工对账，
+/// 禁止误写成 `'suppressed'`；相反，从未被领走过的过期通知才可安全抑制为 `'suppressed'`。
+#[tokio::test]
+async fn postgres_consignment_notice_expired_reclaim_records_unknown_not_suppressed() {
+    let rig = Rig::new().await;
+    issue(&rig).await;
+    let notices = rig.notice_store();
+    let first = notices.claim_next(LEASE).await.expect("领取").expect("有一条待发");
+    assert!(!first.reclaimed);
+
+    // 租约与挑战同时过期：上一持有人可能已经外发，重领校验不过必须写 unknown，不得写 suppressed。
+    rig.advance_minutes(60 * 24 * 30);
+    assert!(notices.claim_next(LEASE).await.expect("重领").is_none());
+    assert_eq!(
+        rig.count(
+            "SELECT count(*) FROM public.consignment_right_notice_results WHERE result = 'unknown'"
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        rig.count(
+            "SELECT count(*) FROM public.consignment_right_notice_results WHERE result = 'suppressed'"
+        )
+        .await,
+        0
+    );
+
+    // 对照（反例）：从未领取过的另一条通知挑战过期，则正常落 suppressed。
+    let fresh_rig = Rig::new().await;
+    issue(&fresh_rig).await;
+    fresh_rig.advance_minutes(60 * 24 * 30);
+    assert!(fresh_rig.notice_store().claim_next(LEASE).await.expect("领取").is_none());
+    assert_eq!(
+        fresh_rig
+            .count(
+                "SELECT count(*) FROM public.consignment_right_notice_results WHERE result = 'suppressed'"
+            )
+            .await,
+        1
+    );
+}

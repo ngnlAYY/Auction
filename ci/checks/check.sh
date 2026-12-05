@@ -307,7 +307,7 @@ check_systemd_templates() {
 	# 避免新增 unit 或复制模板时悄悄丢掉这些指令。
 	status=0
 	failures=$(
-		for file in ops/deploy/systemd/*.service.example; do
+		for file in ops/deploy/systemd/*.service.example ops/monitoring/*.service.example; do
 			awk -v file="$file" '
         BEGIN { section = ""; bad = 0 }
         /^[[:space:]]*\[/ { section = $0; next }
@@ -344,17 +344,20 @@ check_systemd_templates() {
 	fi
 
 	# 沙箱基线：与方法无关的加固项必须逐字保留；这些值就是安全边界，不接受等价变体。
+	# node-exporter 需保留主机挂载视图，不启用 PrivateTmp/ProtectSystem/ProtectHome。
 	status=0
 	failures=$(
-		for file in ops/deploy/systemd/*.service.example; do
-			awk -v file="$file" '
+		for file in ops/deploy/systemd/*.service.example ops/monitoring/*.service.example; do
+			awk -v file="$file" -v host_mount_view="$([[ $file == */node-exporter.service.example ]] && echo 1 || echo 0)" '
         BEGIN {
           section = ""
           bad = 0
           required["NoNewPrivileges"] = "true"
-          required["PrivateTmp"] = "true"
-          required["ProtectSystem"] = "strict"
-          required["ProtectHome"] = "true"
+          if (!host_mount_view) {
+            required["PrivateTmp"] = "true"
+            required["ProtectSystem"] = "strict"
+            required["ProtectHome"] = "true"
+          }
           required["RestrictSUIDSGID"] = "true"
           required["LockPersonality"] = "true"
           required["SystemCallArchitectures"] = "native"
@@ -792,7 +795,12 @@ check_port_coverage() {
 }
 
 check_migration_compatibility() {
-	perl ci/checks/migration-compatibility.pl migrations/postgres/*.up.sql
+	local files=()
+	mapfile -d '' -t files < <(
+		find migrations/postgres -mindepth 1 ! \( -path 'migrations/postgres/README.md' -type f \) -print0 |
+			LC_ALL=C sort -z
+	)
+	perl ci/checks/migration-compatibility.pl "${files[@]}"
 }
 
 check_published_migrations() {

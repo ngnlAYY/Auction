@@ -435,7 +435,8 @@ impl MailboxMaintenanceService {
                     .await;
             }
             MoogleMailboxReturnTake::Present { assets, claimable }
-                if assets.sender.eq_ignore_ascii_case(&candidate.recipient)
+                if assets.sender == crate::ports::settlement::SYSTEM_RETURN_SENDER
+                    && candidate.recipient == crate::ports::settlement::SYSTEM_RETURN_SENDER
                     && return_take_assets_match(candidate, &assets) =>
             {
                 if candidate.sweep_retries < MAX_SWEEP_RETRIES {

@@ -1,6 +1,7 @@
 //! Public/Admin Cookie、Basic Auth 和 CSRF 头的安全解析与生成。
 
 use auction_application::core::diagnostics::DiagnosticContext;
+use auction_application::mail::zeroize_bytes;
 use auction_time::Timestamp;
 use axum::http::{HeaderMap, HeaderValue, header};
 use base64::Engine;
@@ -27,10 +28,19 @@ pub(crate) fn read_admin_basic_auth(headers: &HeaderMap) -> Option<(String, Vec<
         return None;
     }
     let mut decoded = STANDARD.decode(encoded).ok()?;
-    let separator = decoded.iter().position(|byte| *byte == b':')?;
-    let actor = std::str::from_utf8(&decoded[..separator]).ok()?.to_owned();
-    // 密码原位前移并复用解码缓冲区，避免再分配第二个秘密缓冲区。
-    drop(decoded.drain(..=separator));
+    let Some(separator) = decoded.iter().position(|byte| *byte == b':') else {
+        zeroize_bytes(&mut decoded);
+        return None;
+    };
+    let Ok(actor) = std::str::from_utf8(&decoded[..separator]).map(str::to_owned) else {
+        zeroize_bytes(&mut decoded);
+        return None;
+    };
+    // 密码原位前移并清零尾部旧字节，既不额外分配也不在缓冲区残余明文。
+    let secret_len = decoded.len() - (separator + 1);
+    decoded.copy_within(separator + 1.., 0);
+    zeroize_bytes(&mut decoded[secret_len..]);
+    decoded.truncate(secret_len);
     Some((actor, decoded))
 }
 
@@ -163,4 +173,43 @@ pub(crate) fn public_session_cookie(
             DiagnosticContext::default(),
         );
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::{HeaderMap, HeaderValue, header};
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
+
+    use super::read_admin_basic_auth;
+
+    #[test]
+    fn basic_auth_parses_valid_credentials_and_rejects_malformed_inputs() {
+        let mut valid = HeaderMap::new();
+        let encoded = STANDARD.encode("admin:secret-pass");
+        valid.insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_str(&format!("Basic {encoded}")).unwrap(),
+        );
+        assert_eq!(
+            read_admin_basic_auth(&valid),
+            Some(("admin".to_owned(), b"secret-pass".to_vec()))
+        );
+
+        let mut no_colon = HeaderMap::new();
+        let encoded = STANDARD.encode("secret-without-separator");
+        no_colon.insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_str(&format!("Basic {encoded}")).unwrap(),
+        );
+        assert_eq!(read_admin_basic_auth(&no_colon), None);
+
+        let mut bad_utf8 = HeaderMap::new();
+        let encoded = STANDARD.encode(b"\xff\xfe:secret-pass");
+        bad_utf8.insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_str(&format!("Basic {encoded}")).unwrap(),
+        );
+        assert_eq!(read_admin_basic_auth(&bad_utf8), None);
+    }
 }

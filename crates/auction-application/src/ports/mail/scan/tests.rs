@@ -79,13 +79,16 @@ fn prefix_stops_at_anchor_and_keeps_early_stop_target_known() {
     assert_eq!(scan.observe("103", at(9)).unwrap(), MailPrefixPage::Continue);
     assert_eq!(scan.observe("102", at(8)).unwrap(), MailPrefixPage::Continue);
     assert_eq!(scan.observe("101", at(7)).unwrap(), MailPrefixPage::Continue);
-    assert_eq!(scan.observe("100", at(6)).unwrap(), MailPrefixPage::Done);
+    // 刚命中锚点时尚未跨过该分钟，继续保持 Continue。
+    assert_eq!(scan.observe("100", at(6)).unwrap(), MailPrefixPage::Continue);
     assert!(scan.anchor_found());
+    // 见到严格更早分钟才算可停页。
+    assert_eq!(scan.observe("99", at(5)).unwrap(), MailPrefixPage::Done);
     let outcome = scan.finish(false, false);
     assert_eq!(
         outcome,
         MailPrefixOutcome::Complete { newest: Some(watermark("103", 9)) },
-        "最高 MID 是前缀首行，且遇到已知锚点即停"
+        "最高 MID 是前缀首行，且跨过锚点分钟即可停页"
     );
 }
 
@@ -93,9 +96,10 @@ fn prefix_stops_at_anchor_and_keeps_early_stop_target_known() {
 fn prefix_page_after_anchor_stays_complete() {
     let mut scan = MailPrefixScan::new(MailScanAnchor::from_cursor("100").unwrap());
     assert_eq!(scan.observe("102", at(9)).unwrap(), MailPrefixPage::Continue);
-    assert_eq!(scan.observe("100", at(8)).unwrap(), MailPrefixPage::Done);
-    // 同一页锚点之后的更旧行仍须通过顺序与重复校验，但不改变结论。
-    assert_eq!(scan.observe("99", at(7)).unwrap(), MailPrefixPage::Done);
+    assert_eq!(scan.observe("100", at(8)).unwrap(), MailPrefixPage::Continue);
+    // 同一页锚点之后的更旧行：同分钟仍需继续扫描下一页，更早分钟返回 Done。
+    assert_eq!(scan.observe("99", at(8)).unwrap(), MailPrefixPage::Continue);
+    assert_eq!(scan.observe("98", at(7)).unwrap(), MailPrefixPage::Done);
     assert_eq!(
         scan.finish(false, false),
         MailPrefixOutcome::Complete { newest: Some(watermark("102", 9)) }
@@ -105,7 +109,7 @@ fn prefix_page_after_anchor_stays_complete() {
 #[test]
 fn newer_mid_after_anchor_is_not_a_complete_prefix() {
     let mut scan = MailPrefixScan::new(MailScanAnchor::from_cursor("100").unwrap());
-    assert_eq!(scan.observe("100", at(8)).unwrap(), MailPrefixPage::Done);
+    assert_eq!(scan.observe("100", at(8)).unwrap(), MailPrefixPage::Continue);
     // 同一分钟并列时远端不保证 MID 顺序：更大的 MID 出现在锚点之后，更新的邮件不再
     // 全部位于锚点之前，必须回退完整扫描而不是给出完整前缀。
     assert_eq!(scan.observe("101", at(8)), Err(MailScanReason::PageDiscontinuity));
@@ -115,8 +119,18 @@ fn newer_mid_after_anchor_is_not_a_complete_prefix() {
 fn prefix_without_new_rows_keeps_previous_watermark() {
     let anchor = watermark("100", 6).anchor();
     let mut scan = MailPrefixScan::new(anchor);
-    assert_eq!(scan.observe("100", at(6)).unwrap(), MailPrefixPage::Done);
-    assert_eq!(scan.finish(false, false), MailPrefixOutcome::Complete { newest: None });
+    assert_eq!(scan.observe("100", at(6)).unwrap(), MailPrefixPage::Continue);
+    // 列表读到末页时，即便没有更早分钟行也算完整前缀。
+    assert_eq!(scan.finish(false, true), MailPrefixOutcome::Complete { newest: None });
+}
+
+#[test]
+fn same_minute_anchor_at_page_limit_falls_back_to_page_limit() {
+    // 命中锚点但页数耗尽仍未见到严格更早分钟时，下一页可能藏有同分钟更大 MID，必须回退 PageLimit。
+    let mut scan = MailPrefixScan::new(MailScanAnchor::from_cursor("100").unwrap());
+    assert_eq!(scan.observe("103", at(8)).unwrap(), MailPrefixPage::Continue);
+    assert_eq!(scan.observe("100", at(8)).unwrap(), MailPrefixPage::Continue);
+    assert_eq!(scan.finish(true, false), MailPrefixOutcome::Fallback(MailScanReason::PageLimit));
 }
 
 #[test]

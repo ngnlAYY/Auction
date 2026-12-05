@@ -7,7 +7,6 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use auction_time::Timestamp;
-use uuid::Uuid;
 
 use super::frozen_manifest::{
     ConsignmentDispositionRequest, ConsignmentNotSent, ConsignmentNotSentReason,
@@ -265,7 +264,7 @@ impl DispositionMaintenanceService {
                 // 起写已提交后许可已按值消费；即使确定未发出也不能再取得第二份许可。
                 let evidence = observed_manifest_digest.map(|manifest_digest| {
                     DispositionObservationEvidence {
-                        observation_id: local_evidence_id(&claim, manifest_digest),
+                        observation_id: claim.expected_observation_id,
                         manifest_digest,
                         session_binding_digest,
                     }
@@ -284,14 +283,28 @@ impl DispositionMaintenanceService {
                     session_binding_digest,
                 };
                 let Some(signed) = proof.into_signed() else {
-                    self.work.record_observation(&claim, evidence).await?;
+                    if let Err(error) = self.work.record_observation(&claim, evidence).await {
+                        tracing::warn!(
+                            code = error
+                                .api_error()
+                                .map_or("consignment_unavailable", |(_, code)| code),
+                            "记录未签收处置观察失败，继续转人工核对"
+                        );
+                    }
                     self.work
                         .reconcile(&claim, DispositionReconcileReason::ProofUnsigned, None)
                         .await?;
                     return Ok(DispositionRound::Reconciled);
                 };
                 if signed.action() != claim.action {
-                    self.work.record_observation(&claim, evidence).await?;
+                    if let Err(error) = self.work.record_observation(&claim, evidence).await {
+                        tracing::warn!(
+                            code = error
+                                .api_error()
+                                .map_or("consignment_unavailable", |(_, code)| code),
+                            "记录动作不符处置观察失败，继续转人工核对"
+                        );
+                    }
                     self.work
                         .reconcile(&claim, DispositionReconcileReason::ProofUnproven, None)
                         .await?;
@@ -369,7 +382,7 @@ impl DispositionMaintenanceService {
         }
         let evidence = not_sent.observed_manifest_digest.map(|manifest_digest| {
             DispositionObservationEvidence {
-                observation_id: local_evidence_id(claim, manifest_digest),
+                observation_id: claim.expected_observation_id,
                 manifest_digest,
                 session_binding_digest: [0; 32],
             }
@@ -388,6 +401,7 @@ fn disposition_request(claim: &DispositionWorkClaim) -> ConsignmentDispositionRe
         attempt_id: claim.attempt_id,
         fence: claim.fence,
         manifest: claim.manifest.clone(),
+        expected_observation_id: claim.expected_observation_id,
     }
 }
 
@@ -397,15 +411,6 @@ fn evidence_from_prepared(prepared: &dyn PreparedDisposition) -> DispositionObse
         manifest_digest: prepared.observed_manifest_digest(),
         session_binding_digest: prepared.session_binding_digest(),
     }
-}
-
-fn local_evidence_id(claim: &DispositionWorkClaim, manifest_digest: [u8; 32]) -> Uuid {
-    let mut bytes = Vec::with_capacity(64);
-    bytes.extend_from_slice(b"auction/consignment/disposition-evidence/v1\0");
-    bytes.extend_from_slice(claim.work_id.as_bytes());
-    bytes.extend_from_slice(&claim.fence.to_be_bytes());
-    bytes.extend_from_slice(&manifest_digest);
-    Uuid::new_v5(&Uuid::NAMESPACE_URL, &bytes)
 }
 
 fn proof_kind(action: DispositionAction) -> MailProofKind {
@@ -528,6 +533,7 @@ mod tests {
             attempt_count: 1,
             lease_until: lease_until(),
             manifest: manifest(),
+            expected_observation_id: Uuid::from_u128(13),
         }
     }
 

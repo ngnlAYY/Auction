@@ -2369,6 +2369,7 @@ consignment-loss-proof-last-known = Last known location
 consignment-loss-proof-submit = Record loss evidence
 consignment-loss-proof-invalid = Invalid evidence fields: they must not be empty, start or end with whitespace, or contain an equipment link or key.
 consignment-loss-proof-recorded = Loss evidence recorded:
+consignment-loss-proof-reset = Re-record loss evidence
 consignment-loss-confirm-reason = Confirmation note (private)
 consignment-loss-confirm-submit = Confirm loss
 consignment-evidence-kind-closure = Sale closure

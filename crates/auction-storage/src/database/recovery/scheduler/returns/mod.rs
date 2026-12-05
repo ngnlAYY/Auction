@@ -8,4 +8,4 @@ mod model;
 pub(in crate::database::recovery::scheduler) mod record;
 mod validation;
 
-pub(crate) use handoff::{RecoveryHandoff, handoff_recovery_return_in_tx};
+pub(crate) use handoff::{RecoveryHandoff, RecoveryHandoffError, handoff_recovery_return_in_tx};

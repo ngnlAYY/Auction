@@ -4822,88 +4822,6 @@
   white-space: nowrap;
 }
 
-/* ===== 打印样式（@media print） ===== */
-/* 规则页 / 黑名单 / 补偿流水是典型存证打印场景：隐藏壳层导航、头部控件（世界切换 /
- * 连接状态 / 语言）与操作按钮（重试、补偿展开、分页器——分页器由 base.css 统一隐藏）；
- * 浅色纸面配色与弹窗隐藏由 base.css 打印分节统一承担。
- * 宽表容器放开横向滚动避免裁切，表格单元格允许折行以适配纸面宽度；
- * 规则页外部链接打印时附显 URL，便于纸面溯源。 */
-
-@media print {
-  .public-mobile,
-  .public-account-navigation,
-  .public-shell__nav,
-  .public-shell__nav-toggle,
-  .public-shell__connection,
-  .public-shell__preferences,
-  .public-state-retry,
-  .public-compensation-expand,
-  .public-catalog-columns__toggle,
-  .public-catalog-columns {
-    display: none;
-  }
-
-  /* 横向滚动容器两轴都放开：任一轴不是 visible 会让 visible 计算成 auto，容器仍会裁切。
-     黑名单容器的卡片规则写在后面且是 overflow: hidden，这里用 body 前缀提权，保证打印声明生效。 */
-  body .public-blacklist-table-wrap,
-  body .public-auction-rounds__table {
-    overflow: visible;
-  }
-
-  /* 存证表格单元格打印时允许折行，避免 nowrap 撑出纸面。 */
-  .public-blacklist-table th,
-  .public-blacklist-table td,
-  .public-compensation-table th,
-  .public-compensation-table td,
-  .public-compensation-movement-table th,
-  .public-compensation-movement-table td,
-  .public-auction-rounds__table th,
-  .public-auction-rounds__table td {
-    white-space: normal;
-  }
-
-  /* 其余宽表同样放开容器与折行：历史、账户、出价记录、履约与目录打印时不静默裁切。 */
-  body .public-history-table-wrap,
-  body .public-account-table-wrap,
-  body .public-auction-bid-log-table-wrap,
-  body .public-fulfillment__table-wrap,
-  body .public-auction-catalog {
-    overflow: visible;
-  }
-
-  .public-history-table th,
-  .public-history-table td,
-  .public-account-table th,
-  .public-account-table td,
-  .public-auction-bid-log-table th,
-  .public-auction-bid-log-table td,
-  .public-fulfillment__table th,
-  .public-fulfillment__table td,
-  .public-auction-catalog__table th,
-  .public-auction-catalog__table td {
-    white-space: normal;
-  }
-
-  /* 目录表头与单元格原本定高并省略号截断；纸面按内容撑高并显示全文。 */
-  .public-auction-catalog__table th,
-  .public-auction-catalog__table tbody td {
-    block-size: auto;
-  }
-
-  .public-auction-catalog__table tbody td {
-    overflow: visible;
-    text-overflow: clip;
-  }
-
-  /* 规则页外部链接附显 URL（内部锚链接不附显，避免噪音）。 */
-  .public-rules-page__document a[href^="http"]::after {
-    content: " (" attr(href) ")";
-    color: var(--color-text-muted);
-    font-size: var(--text-sm);
-    overflow-wrap: anywhere;
-  }
-}
-
 /* 装备标记留在既有动作列；长错误换行，不改变表格列宽或引入横向滚动。 */
 .public-lot-watch {
   display: inline-flex;
@@ -5417,37 +5335,39 @@
  * 列表、拍品详情抽屉与补偿池展开行里的分页条都不在页面末尾，不标记，保持普通文档流。
  * 这些规则要压过各页面在 surface、desktop、mobile 三层里对自身布局（display、内外边距）的声明，
  * 逐层重写既冗长又容易漏掉某一页，所以集中写在层外。
- * 不支持 :has() 的浏览器保持分页条原来的文档流位置。
+ * 不支持 :has() 的浏览器保持分页条原来的文档流位置；仅限 screen 媒体，避免打印分页被弹性列布局破坏。
  */
-@supports selector(:has(*)) {
-  /* 内容区纵向弹性，分页条自己贴到最下面，内容区不再另留底部空白。 */
-  .public-console .console-main:has(.ui-pager--page) {
-    display: flex;
-    flex-direction: column;
-    padding-block-end: 0;
-  }
+@media screen {
+  @supports selector(:has(*)) {
+    /* 内容区纵向弹性，分页条自己贴到最下面，内容区不再另留底部空白。 */
+    .public-console .console-main:has(.ui-pager--page) {
+      display: flex;
+      flex-direction: column;
+      padding-block-end: 0;
+    }
 
-  /* 内容区到分页条之间的每一层祖先：纵向弹性并撑满剩余高度。 */
-  .public-console .console-main :has(.ui-pager--page) {
-    display: flex;
-    flex: 1 0 auto;
-    flex-direction: column;
-  }
+    /* 内容区到分页条之间的每一层祖先：纵向弹性并撑满剩余高度。 */
+    .public-console .console-main :has(.ui-pager--page) {
+      display: flex;
+      flex: 1 0 auto;
+      flex-direction: column;
+    }
 
-  .public-console .console-main .ui-pager--page {
-    position: sticky;
-    inset-block-end: 0;
-    z-index: 2;
-    flex: none;
-    margin-block-start: auto;
-    padding-block: var(--space-2) max(var(--space-2), env(safe-area-inset-bottom, 0px));
-    border-block-start: var(--border-width) solid var(--color-border);
-    background: var(--color-bg);
-  }
+    .public-console .console-main .ui-pager--page {
+      position: sticky;
+      inset-block-end: 0;
+      z-index: 2;
+      flex: none;
+      margin-block-start: auto;
+      padding-block: var(--space-2) max(var(--space-2), env(safe-area-inset-bottom, 0px));
+      border-block-start: var(--border-width) solid var(--color-border);
+      background: var(--color-bg);
+    }
 
-  /* 空的纠偏提示区不参与弹性布局，免得容器的 gap 把分页条从最下面顶起；有内容时恢复为普通条目。 */
-  .public-console .console-main .ui-pager--page + .ui-pager__error:empty {
-    position: absolute;
+    /* 空的纠偏提示区不参与弹性布局，免得容器的 gap 把分页条从最下面顶起；有内容时恢复为普通条目。 */
+    .public-console .console-main .ui-pager--page + .ui-pager__error:empty {
+      position: absolute;
+    }
   }
 }
 
@@ -5515,5 +5435,91 @@
 
   .public-console .ui-pager--numbered .ui-pager__select option::checkmark {
     color: var(--color-accent);
+  }
+}
+
+/* ===== 打印样式（@media print，未分层） ===== */
+/* 规则页 / 黑名单 / 补偿流水是典型存证打印场景：隐藏壳层导航、头部控件（世界切换 /
+ * 连接状态 / 语言）与操作按钮（重试、补偿展开、分页器——分页器由 base.css 统一隐藏）；
+ * 浅色纸面配色与弹窗隐藏由 base.css 打印分节统一承担。
+ * 宽表容器放开横向滚动避免裁切，表格单元格允许折行以适配纸面宽度；
+ * 规则页外部链接打印时附显 URL，便于纸面溯源。
+ * 位于所有 @layer 之后且不分层，避免 @layer surface 中的无媒体限定规则
+ * （如 .public-auction-catalog__table thead th / tbody td）覆写打印断行与溢出处方。 */
+
+@media print {
+  .public-mobile,
+  .public-account-navigation,
+  .public-shell__nav,
+  .public-shell__nav-toggle,
+  .public-shell__connection,
+  .public-shell__preferences,
+  .public-state-retry,
+  .public-compensation-expand,
+  .public-catalog-columns__toggle,
+  .public-catalog-columns {
+    display: none;
+  }
+
+  /* 横向滚动容器两轴都放开：任一轴不是 visible 会让 visible 计算成 auto，容器仍会裁切。 */
+  body .public-blacklist-table-wrap,
+  body .public-auction-rounds__table {
+    overflow: visible;
+  }
+
+  /* 存证表格单元格打印时允许折行，避免 nowrap 撑出纸面。 */
+  .public-blacklist-table th,
+  .public-blacklist-table td,
+  .public-compensation-table th,
+  .public-compensation-table td,
+  .public-compensation-movement-table th,
+  .public-compensation-movement-table td,
+  .public-auction-rounds__table th,
+  .public-auction-rounds__table td {
+    white-space: normal;
+  }
+
+  /* 其余宽表同样放开容器与折行：历史、账户、出价记录、履约与目录打印时不静默裁切。 */
+  body .public-history-table-wrap,
+  body .public-account-table-wrap,
+  body .public-auction-bid-log-table-wrap,
+  body .public-fulfillment__table-wrap,
+  body .public-auction-catalog {
+    overflow: visible;
+  }
+
+  .public-history-table th,
+  .public-history-table td,
+  .public-account-table th,
+  .public-account-table td,
+  .public-auction-bid-log-table th,
+  .public-auction-bid-log-table td,
+  .public-fulfillment__table th,
+  .public-fulfillment__table td,
+  .public-auction-catalog__table thead th,
+  .public-auction-catalog__table th,
+  .public-auction-catalog__table tbody td,
+  .public-auction-catalog__table td {
+    white-space: normal;
+  }
+
+  /* 目录表头与单元格原本定高并省略号截断；纸面按内容撑高并显示全文。 */
+  .public-auction-catalog__table thead th,
+  .public-auction-catalog__table th,
+  .public-auction-catalog__table tbody td {
+    block-size: auto;
+  }
+
+  .public-auction-catalog__table tbody td {
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  /* 规则页外部链接附显 URL（内部锚链接不附显，避免噪音）。 */
+  .public-rules-page__document a[href^="http"]::after {
+    content: " (" attr(href) ")";
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+    overflow-wrap: anywhere;
   }
 }

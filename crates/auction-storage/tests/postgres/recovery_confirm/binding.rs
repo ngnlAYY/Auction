@@ -557,3 +557,33 @@ async fn postgres_equipment_recovered_rejects_unattributable_sends() {
 
     store.postgres_pool().close().await;
 }
+
+/// `[ST-P1-9]` 回归：总发送数等于总退件数但跨区间分配失衡，或存在 `sending_at IS NULL` 的
+/// 可能外达发送时，Rust 谓词必须在确认前按 `SendUnattributed` 拒绝，不能放行到 COMMIT 触发 `23514`。
+#[tokio::test]
+async fn postgres_voiding_confirmation_enforces_interval_counts_and_non_null_sending_at() {
+    let database = support::TestDatabase::create().await.expect("克隆模板库");
+    let store = database.store().await.expect("以运行账号连接");
+    let pool = store.postgres_pool();
+    let action = RecoveryConfirmationAction::Reclaimed;
+
+    // 用例 1：2 次退件（+15m、+31m 截止），2 次发送全挤在第一区间（+5m、+10m），第二区间 0 次发送。
+    let skewed_intervals = voidable_sale(&store, "main", 7_900_501).await;
+    let at = created_at(pool, skewed_intervals.recovery_id).await;
+    add_consumed_return(pool, &skewed_intervals, "660501", at + Duration::minutes(15)).await;
+    insert_attempt(pool, skewed_intervals.payment_delivery, 1, at + Duration::minutes(5)).await;
+    freeze_current_attempt(pool, skewed_intervals.payment_delivery, 2, at + Duration::minutes(10))
+        .await;
+    assert_rejected(&store, &skewed_intervals, action).await;
+
+    // 用例 2：2 次退件（+15m、+31m 截止），1 次带时间发送 + 1 次无 sending_at 的旧 Sent 绑定，总数为 2。
+    let null_sending_at = voidable_sale(&store, "main", 7_900_502).await;
+    let at = created_at(pool, null_sending_at.recovery_id).await;
+    add_consumed_return(pool, &null_sending_at, "660502", at + Duration::minutes(15)).await;
+    freeze_current_attempt(pool, null_sending_at.payment_delivery, 2, at + Duration::minutes(20))
+        .await;
+    bind_legacy_sent(pool, null_sending_at.payment_delivery, 1, "660503").await;
+    assert_rejected(&store, &null_sending_at, action).await;
+
+    store.postgres_pool().close().await;
+}

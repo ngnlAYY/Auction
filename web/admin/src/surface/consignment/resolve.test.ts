@@ -208,3 +208,40 @@ test("表单动作是 wire 闭集的子集，且每个动作都能组成合法�
     }
   });
 });
+
+test("证据 ID 输入遵循 rustTrim：不吞 \\uFEFF 且阻止发送（WS-13）", async () => {
+  await withPanel(async (tree, mount) => {
+    tree.requests.installBrowserRequest();
+    const posts: string[] = [];
+    const restore = installFixtureFetch(async (input, init) => {
+      const request = recordRequest(input, init);
+      switch (path(request)) {
+        case SESSION:
+          return Response.json(TEST_SESSION_BODY);
+        case RESOLVE:
+          posts.push(request.body);
+          return reply(success(receipt(commandId(request.body))));
+        default:
+          throw new Error("未预期的内存请求");
+      }
+    });
+    try {
+      mount();
+      await settle();
+      const input = requireElement(
+        tree.find((node) => node.getAttribute("id") === "resolve-evidence"),
+        "证据 ID 输入",
+      );
+      input.input(`\uFEFF${EVIDENCE}`);
+      requireElement(
+        tree.find((node) => node.tag === "form"),
+        "订单处置表单",
+      ).submit();
+      await settle();
+      expect(posts).toHaveLength(0);
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+    } finally {
+      restore();
+    }
+  });
+});

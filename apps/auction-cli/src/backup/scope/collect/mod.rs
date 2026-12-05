@@ -20,8 +20,11 @@ use self::path_validation::validate_component;
 use crate::support::digest::sha256_bytes;
 use crate::support::files::{Facts, FileIdentity, Kind};
 
-// 解包输出目录与来源目录共用同一祖先信任口径。
+// 收集来源目录的逐级固定入口。
+#[cfg(test)]
 pub(crate) use self::directory::open_directory;
+#[cfg(not(test))]
+use self::directory::open_directory;
 
 mod directory;
 mod path_validation;
@@ -427,14 +430,14 @@ pub(crate) fn open_verified(artifact: &Artifact) -> anyhow::Result<File> {
     Ok(file)
 }
 
-/// 允许的绝对路径：无 `..`、无控制字符，且最后一段是正常名称。
+/// 允许的绝对路径：无 `.` 与 `..`、无控制字符，且最后一段是正常名称。
 pub(crate) fn validate_absolute(input: &Path) -> anyhow::Result<()> {
     if !input.is_absolute()
-        || input.components().any(|part| matches!(part, Component::ParentDir))
+        || input.components().any(|part| matches!(part, Component::ParentDir | Component::CurDir))
         || input.to_string_lossy().chars().any(char::is_control)
         || input.file_name().is_none()
     {
-        anyhow::bail!("备份范围来源必须是带名称的绝对路径：{}", input.display());
+        anyhow::bail!("备份范围来源必须是带名称且不含 . 或 .. 的绝对路径：{}", input.display());
     }
     Ok(())
 }

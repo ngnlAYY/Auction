@@ -40,6 +40,10 @@ pub(super) async fn execute_transaction(
     // 已提交的原命令先重放；新的人工命令不能改写已有资金绑定的出站责任。资金锁必须先于
     // delivery→fulfillment/recovery 读取，已绑定资金时立即失败关闭，避免反序取锁。
     // 该判定在领域守卫中重复一次，便于同一闭集阻断项覆盖所有调用路径。
+    // 遵循全局锁序：先锁 worlds，再锁资金 scope/账户，最后才取投递与履约锁。
+    crate::database::settlement::funding::lock_funding_worlds(transaction.transaction_mut()?)
+        .await
+        .map_err(DeliveryAdminTransactionError::Funding)?;
     let funded = crate::database::settlement::funding::lock_funded_delivery_account(
         transaction.transaction_mut()?,
         command.delivery_id,

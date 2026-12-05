@@ -16,6 +16,36 @@ use uuid::Uuid;
 use crate::database::operations::audit_health::AuditWriteResult as _;
 use crate::database::storage_error;
 
+pub(super) enum MailUserTxError {
+    Sqlx(sqlx::Error),
+    App(ApplicationError),
+}
+
+impl MailUserTxError {
+    pub(super) fn retryable(&self) -> bool {
+        matches!(self, Self::Sqlx(error) if crate::database::observed_serialization_conflict(error))
+    }
+
+    pub(super) fn into_app(self) -> ApplicationError {
+        match self {
+            Self::Sqlx(error) => map_storage_error(error),
+            Self::App(error) => error,
+        }
+    }
+}
+
+impl From<sqlx::Error> for MailUserTxError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Sqlx(error)
+    }
+}
+
+impl From<ApplicationError> for MailUserTxError {
+    fn from(error: ApplicationError) -> Self {
+        Self::App(error)
+    }
+}
+
 pub(super) struct RegistrationUser {
     pub(super) id: Uuid,
     pub(super) username: String,
@@ -39,18 +69,19 @@ pub(super) fn registration_user(row: &PgRow) -> Result<RegistrationUser, Applica
 pub(super) async fn forum_only_identity(
     transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
     user_id: Uuid,
-) -> Result<bool, ApplicationError> {
-    sqlx::query_scalar(
-        "SELECT EXISTS (
-             SELECT 1
-             FROM public.forum_bidder_identities
-             WHERE user_id = $1 AND registration_state = 'forum_only'
-         )",
+) -> Result<bool, sqlx::Error> {
+    // 已持有 users 行锁，按 id 升序锁定待升级映射避免多行更新互锁。
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id
+         FROM public.forum_bidder_identities
+         WHERE user_id = $1 AND registration_state = 'forum_only'
+         ORDER BY id
+         FOR UPDATE",
     )
     .bind(user_id)
-    .fetch_one(&mut **transaction)
-    .await
-    .map_err(map_storage_error)
+    .fetch_all(&mut **transaction)
+    .await?;
+    Ok(!ids.is_empty())
 }
 
 pub(super) async fn persist_user_mail_result(
@@ -61,7 +92,7 @@ pub(super) async fn persist_user_mail_result(
     result: MailUserResult,
     now: Timestamp,
     action: &str,
-) -> Result<(), ApplicationError> {
+) -> Result<(), MailUserTxError> {
     result.validate(kind).map_err(ApplicationError::from)?;
     let result_code = result.code.as_str();
     sqlx::query(
@@ -77,8 +108,7 @@ pub(super) async fn persist_user_mail_result(
     .bind(json!({ "result_code": result_code }))
     .bind(now)
     .execute(&mut **transaction)
-    .await
-    .map_err(map_storage_error)?;
+    .await?;
 
     let entity_id = result.user_id.map_or_else(|| command_id.to_string(), |id| id.to_string());
     let audit_result = match result.code {
@@ -108,8 +138,7 @@ pub(super) async fn persist_user_mail_result(
     .bind(json!({ "command_kind": kind.as_str(), "result_code": result_code }))
     .execute(&mut **transaction)
     .await
-    .record_audit_failure()
-    .map_err(map_storage_error)?;
+    .record_audit_failure()?;
     Ok(())
 }
 
@@ -163,8 +192,8 @@ fn parse_result_code(
 pub(super) async fn lock_command(
     transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
     command_id: CommandId,
-) -> Result<(), ApplicationError> {
-    crate::database::lock_command_id(transaction, command_id).await.map_err(map_storage_error)
+) -> Result<(), sqlx::Error> {
+    crate::database::lock_command_id(transaction, command_id).await
 }
 
 pub(super) fn validate_register_write(

@@ -253,7 +253,15 @@ pub(super) async fn complete_action_in_transaction(
                            THEN recovery.custody_proof_observed_at
                        ELSE $4
                    END,
-                   blocking_code = remaining.blocking_code,
+                   blocking_code = CASE
+                       WHEN recovery.blocking_code IN (
+                           'send_unattributed',
+                           'evidence_mismatch',
+                           'relist_season_closed',
+                           'relist_equipment_held'
+                       ) THEN recovery.blocking_code
+                       ELSE remaining.blocking_code
+                   END,
                    manual_reconcile_delivery_id = remaining.manual_reconcile_delivery_id,
                    state_version = recovery.state_version + 1,
                    updated_at = statement_timestamp()
@@ -274,6 +282,8 @@ pub(super) async fn complete_action_in_transaction(
                WHERE action.id = $5
                  AND action.recovery_id = recovery.id
                  AND action.execution_state = 'satisfied'
+                 AND recovery.stage <> 'completed'
+                 AND recovery.resolution IS NULL
                RETURNING recovery.state_version"#,
         )
         .bind(proof_kind)
@@ -297,6 +307,8 @@ pub(super) async fn complete_action_in_transaction(
                FROM public.settlement_recovery_actions AS action
                WHERE action.id = $3
                  AND action.recovery_id = recovery.id
+                 AND recovery.stage <> 'completed'
+                 AND recovery.resolution IS NULL
                  AND action.execution_state = CASE
                        WHEN $2::boolean THEN 'manual_reconcile'
                        ELSE 'failed'

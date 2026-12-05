@@ -249,7 +249,10 @@ fn store_error(failure: MailTemplateStoreError) -> Response {
             "outcome_unknown",
             "提交结果未知；请用原命令 ID 与原参数重试",
         ),
-        MailTemplateStoreError::Corrupt | MailTemplateStoreError::Unavailable => {
+        MailTemplateStoreError::Corrupt => {
+            error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "邮件模板存储记录损坏")
+        }
+        MailTemplateStoreError::Unavailable => {
             error(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "邮件模板存储不可用")
         }
     }
@@ -436,5 +439,13 @@ mod tests {
             super::store_error(MailTemplateStoreError::Conflict),
         )
         .await;
+        assert_eq!(
+            super::store_error(MailTemplateStoreError::Corrupt).status(),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
+        assert_eq!(
+            super::store_error(MailTemplateStoreError::Unavailable).status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
     }
 }

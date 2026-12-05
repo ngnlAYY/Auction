@@ -241,3 +241,306 @@ async fn open_consignment_runs_all_executors_and_rechecks() {
     assert!(sources.redispatch.load(Ordering::Relaxed) >= 1);
     assert!(sources.rechecks.load(Ordering::Relaxed) >= 1);
 }
+
+#[tokio::test]
+async fn dispatch_and_return_take_enforce_critical_gate_and_lease_deadline() {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::task::{Context, Poll};
+
+    use auction_application::consignment::StartReceipt;
+    use auction_application::delivery::DeliverySendCredentialBinding;
+    use auction_application::operations::{
+        CriticalWriteKind, ExternalWriteActivity, ExternalWriteActivityFactory,
+        ExternalWriteActivityPort, ExternalWriteLifecycle,
+    };
+    use auction_domain::SettlementWorld;
+    use auction_domain::consignment::dispatch::{DispatchRoundKey, FrozenDispatchIdentity};
+    use auction_domain::consignment::returns::ReturnLeg;
+
+    use crate::worker::consignment::{ClaimedTake, TakeProof, TakeRound};
+
+    struct GatePort {
+        allow: Arc<AtomicBool>,
+        entered: Arc<AtomicUsize>,
+        completed: Arc<AtomicUsize>,
+    }
+    impl ExternalWriteActivityPort for GatePort {
+        fn enter_critical(&self) -> bool {
+            if self.allow.load(Ordering::SeqCst) {
+                self.entered.fetch_add(1, Ordering::SeqCst);
+                true
+            } else {
+                false
+            }
+        }
+        fn complete(&self) {
+            self.completed.fetch_add(1, Ordering::SeqCst);
+        }
+        fn poll_cancelled(&self, _: &mut Context<'_>) -> Poll<()> {
+            Poll::Pending
+        }
+        fn is_cancelled(&self) -> bool {
+            false
+        }
+    }
+    struct GateFactory(Arc<GatePort>);
+    impl ExternalWriteActivityFactory for GateFactory {
+        fn activity(&self, _: CriticalWriteKind) -> ExternalWriteActivity {
+            ExternalWriteActivity::new(self.0.clone())
+        }
+    }
+
+    struct OneDispatchSource;
+    impl DispatchWorkSource for OneDispatchSource {
+        fn claim_next<'a>(
+            &'a self,
+            _: &'a str,
+            _: Duration,
+        ) -> ConsignmentFuture<'a, Option<DispatchWork>> {
+            Box::pin(async {
+                Ok(Some(DispatchWork {
+                    obligation_id: Uuid::from_u128(1),
+                    claim_token: Uuid::from_u128(2),
+                    claim_fencing: 1,
+                    key: DispatchRoundKey {
+                        contract_id: Uuid::from_u128(3),
+                        obligation_id: Uuid::from_u128(1),
+                        round: 1,
+                    },
+                    frozen: FrozenDispatchIdentity {
+                        rights_holder_identity: "Buyer".to_owned(),
+                        bot_uid: "100".to_owned(),
+                        world: SettlementWorld::Main,
+                        subject: "S".to_owned(),
+                        template: "t".to_owned(),
+                        body_digest: [1; 32],
+                        round_ref: "round-1".to_owned(),
+                        d0: Timestamp::UNIX_EPOCH,
+                        credits: 0,
+                        cod: 0,
+                        equipment_ids: Vec::new(),
+                    },
+                }))
+            })
+        }
+        fn lease_round<'a>(&'a self, _: &'a DispatchWork) -> ConsignmentFuture<'a, DispatchLease> {
+            Box::pin(async {
+                Ok(DispatchLease::Leased {
+                    attempt: AttemptKey { delivery_id: Uuid::from_u128(4), fence: 1 },
+                    claim_token: Uuid::from_u128(5),
+                })
+            })
+        }
+    }
+
+    struct SlowDispatchTransport {
+        prepare_delay: Duration,
+        execute_calls: AtomicUsize,
+    }
+    impl DispatchTransport for SlowDispatchTransport {
+        fn prepare<'a>(
+            &'a self,
+            _: &'a DispatchWork,
+            _: AttemptKey,
+            _: Uuid,
+        ) -> ConsignmentFuture<'a, Option<PreparedDispatch>> {
+            let delay = self.prepare_delay;
+            Box::pin(async move {
+                tokio::time::sleep(delay).await;
+                Ok(Some(PreparedDispatch {
+                    credential: DeliverySendCredentialBinding {
+                        credential_id: Uuid::from_u128(6),
+                        credential_version: 1,
+                        runtime_generation: 1,
+                    },
+                    cash_evidence: None,
+                    handle: Box::new(()),
+                }))
+            })
+        }
+        fn execute(
+            &self,
+            _: PreparedDispatch,
+            _: PostPermit,
+        ) -> ConsignmentFuture<'_, DispatchExecution> {
+            self.execute_calls.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { Ok(DispatchExecution::Unknown) })
+        }
+    }
+
+    struct FirstDispatchStore;
+    impl DispatchStore for FirstDispatchStore {
+        fn authorize_dispatch(&self, _: AuthorizeDispatch) -> ConsignmentFuture<'_, RoundReceipt> {
+            unreachable!()
+        }
+        fn start_attempt(&self, cmd: StartAttempt) -> ConsignmentFuture<'_, AttemptReceipt> {
+            Box::pin(async move {
+                Ok(AttemptReceipt {
+                    command_id: cmd.command_id,
+                    attempt_id: Uuid::nil(),
+                    replayed: false,
+                })
+            })
+        }
+        fn mark_write_started(
+            &self,
+            cmd: MarkWriteStarted,
+        ) -> ConsignmentFuture<'_, WriteStartOutcome> {
+            let r = StartReceipt::started(
+                cmd.command_id,
+                Uuid::nil(),
+                cmd.attempt.delivery_id,
+                Uuid::nil(),
+                cmd.attempt.fence,
+            );
+            Box::pin(async move { Ok(WriteStartOutcome::FirstCommitted(r)) })
+        }
+        fn record_evidence(&self, _: RecordEvidence) -> ConsignmentFuture<'_, EvidenceReceipt> {
+            unreachable!()
+        }
+    }
+
+    let port = Arc::new(GatePort {
+        allow: Arc::new(AtomicBool::new(false)),
+        entered: Arc::new(AtomicUsize::new(0)),
+        completed: Arc::new(AtomicUsize::new(0)),
+    });
+    let lifecycle = ExternalWriteLifecycle::new(Arc::new(GateFactory(port.clone())));
+
+    // 1. 派发准备超出租约扣余量预算时 Deferred 且零起写。
+    let slow_transport = Arc::new(SlowDispatchTransport {
+        prepare_delay: Duration::from_millis(80),
+        execute_calls: AtomicUsize::new(0),
+    });
+    let dispatch_rt = ConsignmentDispatchRuntime {
+        work: Arc::new(OneDispatchSource),
+        service: Arc::new(DispatchService::new(Arc::new(FirstDispatchStore))),
+        transport: slow_transport.clone(),
+        worker_id: "w1".to_owned(),
+        lease_duration: Duration::from_millis(40),
+        wakeup: Arc::new(Notify::new()),
+        paused: Arc::new(|| false),
+    };
+    let round = dispatch_rt.run_once_with_lifecycle(&lifecycle).await.expect("ok");
+    assert_eq!(round, crate::worker::consignment::DispatchRound::Deferred);
+    assert_eq!(slow_transport.execute_calls.load(Ordering::SeqCst), 0);
+
+    // 2. 派发在停机 enter_critical 返回 false 时不进围栏；放行后进入关键写并在结束时 complete。
+    let fast_transport = Arc::new(SlowDispatchTransport {
+        prepare_delay: Duration::ZERO,
+        execute_calls: AtomicUsize::new(0),
+    });
+    let dispatch_fast = ConsignmentDispatchRuntime {
+        transport: fast_transport.clone(),
+        lease_duration: Duration::from_secs(5),
+        ..dispatch_rt
+    };
+    let gated = dispatch_fast.run_once_with_lifecycle(&lifecycle).await.expect("ok");
+    assert_eq!(gated, crate::worker::consignment::DispatchRound::Deferred);
+    assert_eq!(fast_transport.execute_calls.load(Ordering::SeqCst), 0);
+
+    port.allow.store(true, Ordering::SeqCst);
+    let sent = dispatch_fast.run_once_with_lifecycle(&lifecycle).await.expect("ok");
+    assert_eq!(sent, crate::worker::consignment::DispatchRound::Unknown);
+    assert_eq!(fast_transport.execute_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(port.entered.load(Ordering::SeqCst), 1);
+    assert_eq!(port.completed.load(Ordering::SeqCst), 1);
+
+    // 3. ReturnTake 同理受 enter_critical 与租约扣余量约束。
+    struct OneTakeSource;
+    impl ReturnTakeWorkSource for OneTakeSource {
+        fn claim_next<'a>(
+            &'a self,
+            _: &'a str,
+            _: Duration,
+        ) -> ConsignmentFuture<'a, Option<ClaimedTake>> {
+            Box::pin(async {
+                Ok(Some(ClaimedTake {
+                    intake_id: Uuid::from_u128(10),
+                    work_id: Uuid::from_u128(11),
+                    delivery_id: Uuid::from_u128(12),
+                    attempt_id: Uuid::from_u128(13),
+                    fence: 1,
+                    claim_token: Uuid::from_u128(14),
+                }))
+            })
+        }
+    }
+    struct FastTakeTransport(AtomicUsize);
+    impl ReturnTakeTransport for FastTakeTransport {
+        fn prepare<'a>(
+            &'a self,
+            _: &'a ClaimedTake,
+        ) -> ConsignmentFuture<'a, Option<PreparedTake>> {
+            Box::pin(async {
+                Ok(Some(PreparedTake {
+                    session_binding_digest: [0; 32],
+                    expected_manifest_digest: [0; 32],
+                    handle: Box::new(()),
+                }))
+            })
+        }
+        fn execute(&self, _: PreparedTake, _: PostPermit) -> ConsignmentFuture<'_, TakeExecution> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async {
+                Ok(TakeExecution::Proven(TakeProof {
+                    observation_id: Uuid::from_u128(15),
+                    validator_version: "v1".to_owned(),
+                    proof_digest: [0; 32],
+                }))
+            })
+        }
+    }
+    struct FirstReturnStore(Mutex<Vec<&'static str>>);
+    impl ReturnIntakeStore for FirstReturnStore {
+        fn acquire_return(&self, _: AcquireReturn) -> ConsignmentFuture<'_, AcquireReceipt> {
+            unreachable!()
+        }
+        fn start_return_take(
+            &self,
+            cmd: StartReturnTake,
+        ) -> ConsignmentFuture<'_, WriteStartOutcome> {
+            let r = StartReceipt::started(
+                cmd.command_id,
+                Uuid::nil(),
+                cmd.work_id,
+                cmd.attempt_id,
+                cmd.fence,
+            );
+            Box::pin(async move { Ok(WriteStartOutcome::FirstCommitted(r)) })
+        }
+        fn consume_return(&self, cmd: ConsumeReturn) -> ConsignmentFuture<'_, ConsumeReceipt> {
+            self.0.lock().expect("锁").push("consumed");
+            Box::pin(async move {
+                Ok(ConsumeReceipt {
+                    command_id: cmd.command_id,
+                    intake_id: cmd.intake_id,
+                    proof_id: Uuid::nil(),
+                    leg: ReturnLeg::Original,
+                    replayed: false,
+                })
+            })
+        }
+    }
+
+    let take_transport = Arc::new(FastTakeTransport(AtomicUsize::new(0)));
+    let take_rt = ReturnTakeRuntime {
+        work: Arc::new(OneTakeSource),
+        service: Arc::new(ReturnService::new(Arc::new(FirstReturnStore(Mutex::default())))),
+        transport: take_transport.clone(),
+        worker_id: "w1".to_owned(),
+        lease_duration: Duration::from_secs(5),
+        wakeup: Arc::new(Notify::new()),
+        paused: Arc::new(|| false),
+    };
+    port.allow.store(false, Ordering::SeqCst);
+    assert_eq!(take_rt.run_once_with_lifecycle(&lifecycle).await.expect("ok"), TakeRound::Deferred);
+    assert_eq!(take_transport.0.load(Ordering::SeqCst), 0);
+
+    port.allow.store(true, Ordering::SeqCst);
+    assert_eq!(take_rt.run_once_with_lifecycle(&lifecycle).await.expect("ok"), TakeRound::Consumed);
+    assert_eq!(take_transport.0.load(Ordering::SeqCst), 1);
+    assert_eq!(port.entered.load(Ordering::SeqCst), 2);
+    assert_eq!(port.completed.load(Ordering::SeqCst), 2);
+}

@@ -441,9 +441,25 @@ test("本人 v2 列表含代管态，服务端只宣告可执行的动作", asyn
   ]);
 });
 
-test("对已接受件设止售后没有处分代，available 仍必须有处分代", async () => {
+test("对已接受件设止售或解除转复核后没有处分代，其余原因与 available 仍须有代", async () => {
   const { data: held } = await readResponse(HELD_ACCEPTED, OwnedListingV2Schema);
   expect(held).toMatchObject({ effective_state: "held_off_market", generation: null });
+  if (held.view.kind !== "held_off_market") throw new Error("夹具须为 held_off_market");
+  expect(
+    decode(OwnedListingV2Schema, {
+      ...held,
+      effective_reason: "review",
+      allowed_actions: [],
+      view: { ...held.view, reason: "review" },
+    }).ok,
+  ).toBe(true);
+  expect(
+    decode(OwnedListingV2Schema, {
+      ...held,
+      effective_reason: "quota_blocked",
+      view: { ...held.view, reason: "quota_blocked" },
+    }).ok,
+  ).toBe(false);
   const { data: page } = await readResponse(PAGE_V2, OwnedListingPageV2Schema);
   const available = page.items[0];
   if (!available) throw new Error("夹具须有 available 项");

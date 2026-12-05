@@ -149,6 +149,7 @@ async fn insert_prepared_via_release(
             }],
             manifest_digest: [2; 32],
         },
+        expected_observation_id: Uuid::new_v4(),
     };
     repository
         .release_for_retry(

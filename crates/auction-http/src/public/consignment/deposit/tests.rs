@@ -713,13 +713,15 @@ fn setup(backend: &Arc<Backend>, enabled: bool) -> TestState {
 }
 
 fn router(state: TestState) -> Router {
-    let routes = mount_v1(mount(Router::new()));
+    let gate = state.base.anonymous_read_gate();
+    let routes = mount_v1(mount(Router::new(), gate.clone()), gate);
     routes.with_state(state).layer(middleware::from_fn_with_state(HttpBoundary::default(), enforce))
 }
 
 /// 只挂 v2 路由，不套全局边界；用于证明 `no-store` 来自这些路由自身的中间件。
 fn v2_only_router(state: TestState) -> Router {
-    mount(Router::new()).with_state(state)
+    let gate = state.base.anonymous_read_gate();
+    mount(Router::new(), gate).with_state(state)
 }
 
 fn request(method: Method, uri: &str, body: Body, user: Option<Uuid>) -> Request<Body> {

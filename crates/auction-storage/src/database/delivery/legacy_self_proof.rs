@@ -50,14 +50,16 @@ pub(crate) const TRUSTED_DELIVERY_PREDICATE: &str = concat!(
 "#
 );
 
-/// `settlement_obligations` 的整行快照比较；排除列与原整行差值一致。
+/// `settlement_obligations` 的整行快照比较；排除列与原整行差值一致，
+/// 并剥离迁移 `000135` 新增的寄售合同列（`contract_id`、`contract_kind`、`custody_equipment_id`），
+/// 避免升级前的历史自寄快照因缺这三个键而恒判不相等。
 pub(crate) const TRUSTED_OBLIGATION_EQUALITY: &str = r#"
     ((to_jsonb(o) || jsonb_build_object(
         'created_at',coalesce(to_jsonb(o.created_at AT TIME ZONE 'UTC'),'null'::jsonb)))
-     -'state_version'-'updated_at'-'business_state')=
+     -'state_version'-'updated_at'-'business_state'-'contract_id'-'contract_kind'-'custody_equipment_id')=
     ((r.original_snapshot->'obligation' || jsonb_build_object(
         'created_at',coalesce(to_jsonb((r.original_snapshot#>>'{obligation,created_at}')::timestamptz AT TIME ZONE 'UTC'),'null'::jsonb)))
-     -'state_version'-'updated_at'-'business_state')
+     -'state_version'-'updated_at'-'business_state'-'contract_id'-'contract_kind'-'custody_equipment_id')
 "#;
 
 pub(crate) async fn legacy_self_uid(

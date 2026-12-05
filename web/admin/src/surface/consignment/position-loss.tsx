@@ -21,7 +21,7 @@ import { delistReasonError } from "../../api/consignment/delist";
 import { prepareAdminConfirmLoss, prepareAdminLossProof } from "../../api/consignment/loss";
 import { adminSessionWritesAllowed } from "../../api/session";
 import { useAdminSessionHost } from "../auth/shell";
-import type { PendingCommands } from "../pending";
+import { commandDeliveryReported, type PendingCommands } from "../pending";
 import type { DelistFeedback } from "./actions";
 import { consignmentErrorMessage } from "./presentation";
 
@@ -146,12 +146,20 @@ function LossForms(props: Parameters<typeof PositionLossEntry>[0]): JSX.Element 
     const feedback = props.onFeedback;
     const store = props.proof;
     try {
-      // 不变量 1：命令 ID 由会话宿主分配，结果未知时以原 ID 与原正文重送。
-      const submitted = commands.submit(
+      // 不变量 1：命令 ID 由会话宿主分配，结果未知时以原 ID 与原正文重送；离开页面时由外壳交付证据编号。
+      const submitted = commands.submitWithReceipt(
         target,
         t("consignment-loss-proof-submit"),
         prepareAdminLossProof(host, positionId, input),
-        (receipt) => store.set(receipt),
+        (receipt, sourceAlive) => {
+          if (sourceAlive) {
+            store.set(receipt);
+          }
+          return commandDeliveryReported(sourceAlive, () => ({
+            kind: "text",
+            text: `${t("consignment-loss-proof-recorded")} ${receipt.proof_id}`,
+          }));
+        },
         (code) => {
           if (!commands.contains(target)) feedback({ kind: "error", code });
         },
@@ -268,6 +276,19 @@ function LossForms(props: Parameters<typeof PositionLossEntry>[0]): JSX.Element 
             <p role="status">
               {t("consignment-loss-proof-recorded")} <code>{evidence().proof_id}</code>
             </p>
+            <button
+              type="button"
+              disabled={!canSubmit()}
+              onClick={() => {
+                if (!canSubmit()) return;
+                props.proof.set(null);
+                reason.set("");
+                problem.set(null);
+                props.onFeedback(null);
+              }}
+            >
+              {t("consignment-loss-proof-reset")}
+            </button>
             <label for="loss-confirm-reason">{t("consignment-loss-confirm-reason")}</label>
             <textarea
               id="loss-confirm-reason"

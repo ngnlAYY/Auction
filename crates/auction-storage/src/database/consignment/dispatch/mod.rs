@@ -15,6 +15,7 @@ mod claim;
 pub(in crate::database) mod claim_proof;
 mod collected_rounds;
 mod downstream_round;
+pub(in crate::database::consignment) mod eligibility;
 mod evidence;
 mod first_dispatch;
 mod handoff;

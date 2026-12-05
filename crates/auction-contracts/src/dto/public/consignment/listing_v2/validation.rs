@@ -284,9 +284,14 @@ impl OwnedListingV2 {
             ListingStateV2::Available
             | ListingStateV2::SalePending
             | ListingStateV2::WithdrawalPending => Some(true),
-            // 本人视图不带 position 状态：目前只有对已接受、尚未取得的件设运营止售才会在没有
-            // 处分代时进入 held_off_market，其余原因必须有代；Admin 视图再按 position 核对。
-            ListingStateV2::HeldOffMarket if reason == Some(ListingReasonV2::OperationsHold) => {
+            // 本人视图不带 position 状态：对已接受、尚未取得的件设运营止售或解除后转入复核
+            // 都会在没有处分代时进入 held_off_market，其余原因必须有代；Admin 视图再按 position 核对。
+            ListingStateV2::HeldOffMarket
+                if matches!(
+                    reason,
+                    Some(ListingReasonV2::OperationsHold | ListingReasonV2::Review)
+                ) =>
+            {
                 None
             }
             ListingStateV2::HeldOffMarket => Some(true),
