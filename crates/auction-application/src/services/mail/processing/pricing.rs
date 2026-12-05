@@ -470,7 +470,7 @@ fn parse_ascii_amount_digits(value: &str) -> Option<i128> {
 mod tests {
     use auction_domain::EquipmentKey;
 
-    use super::resolve_start_price_plan;
+    use super::{parse_start_price_amount, resolve_start_price_plan};
     use crate::ports::mail::{
         EquipmentRejectionReason, MailEquipmentAttachment, MailNotificationFields,
         MailNotificationTemplate,
@@ -525,6 +525,177 @@ mod tests {
                 }),
                 "{reason:?} 不在拒收说明的结果码闭集内"
             );
+        }
+    }
+
+    fn attachment(id: &str, key: &str) -> MailEquipmentAttachment {
+        MailEquipmentAttachment {
+            external_equipment_id: id.to_owned(),
+            key: EquipmentKey::new(key).expect("固定装备 key"),
+        }
+    }
+
+    const FIRST: &str = "https://hentaiverse.org/equip/900000001/0123456789";
+    const SECOND: &str = "https://hentaiverse.org/isekai/equip/900000002/abcdef0123";
+
+    fn plan(
+        body: &str,
+        default_price: i64,
+    ) -> Result<Vec<i64>, (EquipmentRejectionReason, &'static str)> {
+        let attachments =
+            [attachment("900000001", "0123456789"), attachment("900000002", "abcdef0123")];
+        resolve_start_price_plan(body, &attachments, default_price)
+            .map_err(|failure| (failure.reason, failure.detail_code))
+    }
+
+    #[test]
+    fn start_price_directives_resolve_to_per_attachment_prices() {
+        let default = 50_000;
+        let cases: [(String, [i64; 2]); 14] = [
+            (String::new(), [default; 2]),
+            ("starting soon, starter pack".to_owned(), [default; 2]),
+            ("# start 5k\n  # start nonsense".to_owned(), [default; 2]),
+            ("start 5k".to_owned(), [5_000; 2]),
+            ("START 1,234".to_owned(), [1_234; 2]),
+            ("start 1.5k".to_owned(), [1_500; 2]),
+            ("note\r\nstart 2m\r\n".to_owned(), [2_000_000; 2]),
+            ("start 1000000000".to_owned(), [1_000_000_000; 2]),
+            (format!("{FIRST} start 5k"), [5_000, default]),
+            (format!("{FIRST} start 5k\n{SECOND} start 7k"), [5_000, 7_000]),
+            (format!("{SECOND} START 7k # 备注\nAttachment: {FIRST}"), [default, 7_000]),
+            (format!("<{SECOND}>. start 9k"), [default, 9_000]),
+            (format!("{SECOND}?ref=1 start 9k"), [default, 9_000]),
+            (
+                "https://hentaiverse.org/equip/900000002/ABCDEF0123 start 3k".to_owned(),
+                [default, 3_000],
+            ),
+        ];
+        for (body, expected) in cases {
+            assert_eq!(plan(&body, default), Ok(expected.to_vec()), "{body}");
+        }
+    }
+
+    #[test]
+    fn malformed_start_price_directives_fail_closed_with_detail_codes() {
+        use EquipmentRejectionReason::{
+            StartPriceAttachmentNotFound, StartPriceDuplicate, StartPriceIdentityMismatch,
+            StartPriceInvalid,
+        };
+        let cases: [(String, i64, (EquipmentRejectionReason, &str)); 24] = [
+            ("start 5k".to_owned(), 0, (StartPriceInvalid, "invalid_default_price")),
+            (String::new(), 1_000_000_001, (StartPriceInvalid, "invalid_default_price")),
+            ("start abc".to_owned(), 5, (StartPriceInvalid, "invalid_amount")),
+            ("start 0".to_owned(), 5, (StartPriceInvalid, "invalid_amount")),
+            ("start 1.5".to_owned(), 5, (StartPriceInvalid, "invalid_amount")),
+            ("start 1,23".to_owned(), 5, (StartPriceInvalid, "invalid_amount")),
+            ("start 1000000001".to_owned(), 5, (StartPriceInvalid, "invalid_amount")),
+            ("start 99999999999999999999999".to_owned(), 5, (StartPriceInvalid, "invalid_amount")),
+            ("start".to_owned(), 5, (StartPriceInvalid, "invalid_amount")),
+            ("start5k".to_owned(), 5, (StartPriceInvalid, "invalid_amount")),
+            ("start=5k".to_owned(), 5, (StartPriceInvalid, "invalid_amount")),
+            ("start 5k 6k".to_owned(), 5, (StartPriceInvalid, "invalid_field_count")),
+            ("note start 5k".to_owned(), 5, (StartPriceInvalid, "invalid_field_count")),
+            ("start 5k\nstart 6k".to_owned(), 5, (StartPriceInvalid, "mixed_pricing_directives")),
+            (
+                format!("{FIRST} start 5k\nstart 6k"),
+                5,
+                (StartPriceInvalid, "mixed_pricing_directives"),
+            ),
+            (format!("{FIRST} start 5k\nstart=7"), 5, (StartPriceInvalid, "invalid_amount")),
+            (format!("{FIRST} start"), 5, (StartPriceInvalid, "invalid_amount")),
+            (format!("{FIRST} start 0"), 5, (StartPriceInvalid, "invalid_amount")),
+            (
+                "https://x/equip/abc/0123456789 start 5k".to_owned(),
+                5,
+                (StartPriceInvalid, "invalid_equipment_reference"),
+            ),
+            (
+                "https://x/equip/900000001/012345678 start 5k".to_owned(),
+                5,
+                (StartPriceInvalid, "invalid_equipment_reference"),
+            ),
+            (
+                "https://x/equip/900000009/0123456789 start 5k".to_owned(),
+                5,
+                (StartPriceAttachmentNotFound, "attachment_not_found"),
+            ),
+            (
+                "https://x/equip/900000001/abcdef0123 start 5k".to_owned(),
+                5,
+                (StartPriceIdentityMismatch, "identity_mismatch"),
+            ),
+            (
+                format!("{FIRST} start 5k\n{FIRST} start 6k"),
+                5,
+                (StartPriceDuplicate, "duplicate_attachment"),
+            ),
+            (format!("{FIRST} start 5k\n{SECOND} start"), 5, (StartPriceInvalid, "invalid_amount")),
+        ];
+        for (body, default, expected) in cases {
+            assert_eq!(plan(&body, default), Err(expected), "{body}");
+        }
+    }
+
+    #[test]
+    fn attachments_must_be_present_with_unique_decimal_ids() {
+        let key = |id: &str| attachment(id, "0123456789");
+        let run = |attachments: &[MailEquipmentAttachment]| {
+            resolve_start_price_plan("start 5k", attachments, 5)
+                .map_err(|failure| (failure.reason, failure.detail_code, failure.attachment_count))
+        };
+        assert_eq!(
+            run(&[]),
+            Err((EquipmentRejectionReason::StartPriceInvalid, "invalid_attachment_count", 0))
+        );
+        for ids in [["abc", "1"], ["1", "1"], ["", "2"]] {
+            let attachments = ids.map(key);
+            assert_eq!(
+                run(&attachments),
+                Err((EquipmentRejectionReason::StartPriceInvalid, "invalid_attachment_id", 2)),
+                "{ids:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn amount_parser_accepts_grouped_and_suffixed_integers_only() {
+        let accepted = [
+            ("5", 5),
+            ("1,000", 1_000),
+            ("12,345,678", 12_345_678),
+            ("5k", 5_000),
+            ("1.5K", 1_500),
+            ("0.001m", 1_000),
+            ("1,234.5k", 1_234_500),
+            ("1000000000", 1_000_000_000),
+            ("1000m", 1_000_000_000),
+        ];
+        for (value, expected) in accepted {
+            assert_eq!(parse_start_price_amount(value), Some(expected), "{value}");
+        }
+        for value in [
+            "",
+            "0",
+            "-5",
+            "+5",
+            "1.5",
+            "5.k",
+            ".5k",
+            "1.2.3k",
+            "1.2345k",
+            "1,00",
+            ",100",
+            "1,0000",
+            "1,,000",
+            "٣",
+            "5kk",
+            "k",
+            "1000000001",
+            "1001m",
+            "1.001m1",
+            &"9".repeat(33),
+        ] {
+            assert_eq!(parse_start_price_amount(value), None, "{value}");
         }
     }
 }

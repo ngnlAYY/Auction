@@ -455,7 +455,22 @@ pub(super) fn validate_bot_players(players: &[String]) -> Result<(), AdminRuntim
 
 #[cfg(test)]
 mod tests {
-    use super::validate_unix_path;
+    use super::{
+        valid_allowlist_host, valid_allowlist_path_prefix, valid_fingerprint, valid_http_url,
+        valid_listener_group, valid_origin, valid_unknown_category, validate_bot_players,
+        validate_business_config, validate_dashboard_mailboxes, validate_equipment_source,
+        validate_listener, validate_security, validate_session, validate_tracing,
+        validate_unix_path,
+    };
+    use crate::ports::admin::runtime_config::{
+        business::{AdminRuntimeEquipmentFilterConfig, AdminRuntimeWorldsConfig},
+        document::{
+            AdminRuntimeDashboardMailbox, AdminRuntimeDocument, AdminRuntimeEquipmentSourceConfig,
+            AdminRuntimeListenMode, AdminRuntimeListenerConfig, AdminRuntimeSecurityConfig,
+            AdminRuntimeSessionConfig, AdminRuntimeTracingConfig,
+        },
+        errors::AdminRuntimeConfigError,
+    };
 
     /// 监听器按配置原样绑定；尾随斜杠会让父目录检查通过而启动失败，必须在保存时拒绝。
     #[test]
@@ -463,6 +478,374 @@ mod tests {
         assert!(validate_unix_path("/run/auction/api.sock", "socket_path").is_ok());
         for value in ["/run/auction/", "/run/auction//api.sock", "run/api.sock", "/run/../api"] {
             assert!(validate_unix_path(value, "socket_path").is_err(), "{value}");
+        }
+    }
+
+    type Mutation<C> = (&'static str, fn(&mut C));
+    type Check<C> = fn(&C) -> Result<(), AdminRuntimeConfigError>;
+
+    /// 默认值必须合法；每个变异都要被拒绝并返回 InvalidDocument（失败关闭）。
+    fn assert_rejects<C: Default>(validate: Check<C>, mutations: &[Mutation<C>]) {
+        assert_eq!(validate(&C::default()), Ok(()));
+        for (name, mutate) in mutations {
+            let mut config = C::default();
+            mutate(&mut config);
+            assert!(
+                matches!(validate(&config), Err(AdminRuntimeConfigError::InvalidDocument(_))),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn listener_modes_require_their_own_fields() {
+        assert_rejects::<AdminRuntimeListenerConfig>(
+            validate_listener,
+            &[
+                ("TCP 地址非 socket 地址", |c| c.address = "localhost".to_owned()),
+                ("TCP 不得带 group", |c| c.group = "g".to_owned()),
+                ("TCP 不得带 socket", |c| c.socket_path = "/run/a/s.sock".to_owned()),
+                ("控制字符地址", |c| c.address = "127.0.0.1:1\n".to_owned()),
+                ("超长 group 文本", |c| c.group = "g".repeat(129)),
+                ("Unix 缺 group", |c| c.mode = AdminRuntimeListenMode::Unix),
+            ],
+        );
+        let unix = |directory: &str, socket: &str, group: &str, address: &str| {
+            validate_listener(&AdminRuntimeListenerConfig {
+                address: address.to_owned(),
+                group: group.to_owned(),
+                mode: AdminRuntimeListenMode::Unix,
+                runtime_directory: directory.to_owned(),
+                socket_path: socket.to_owned(),
+            })
+            .is_ok()
+        };
+        assert!(unix("/run/hv", "/run/hv/api.sock", "hv-auction", ""));
+        assert!(!unix("/run/hv", "/run/hv/api.sock", "hv-auction", "127.0.0.1:1"));
+        assert!(!unix("/run/hv", "/run/other/api.sock", "hv-auction", ""));
+        assert!(!unix("/run/hv", "/run/hv/api.sock", "-bad", ""));
+        let long = format!("/run/hv/{}", "s".repeat(100));
+        assert!(!unix("/run/hv", &long, "hv", ""));
+    }
+
+    #[test]
+    fn dashboard_mailboxes_are_closed_over_worlds_and_unique() {
+        let mailbox = |world: &str, key: &str| AdminRuntimeDashboardMailbox {
+            world_id: world.to_owned(),
+            mailbox_key: key.to_owned(),
+        };
+        assert!(validate_dashboard_mailboxes(&[]).is_ok());
+        assert!(
+            validate_dashboard_mailboxes(&[mailbox("main", "a"), mailbox("isekai", "b")]).is_ok()
+        );
+        for bad in [
+            vec![mailbox("other", "a")],
+            vec![mailbox("main", "")],
+            vec![mailbox("main", "a"), mailbox("main", "b")],
+            vec![mailbox("main", "a"), mailbox("isekai", "a")],
+            vec![mailbox("main", "a"), mailbox("isekai", "b"), mailbox("main", "c")],
+        ] {
+            assert!(validate_dashboard_mailboxes(&bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn equipment_source_bounds_and_allowlist_formats_fail_closed() {
+        assert_rejects::<AdminRuntimeEquipmentSourceConfig>(
+            validate_equipment_source,
+            &[
+                ("响应过小", |c| c.maximum_response_bytes = (64 << 10) - 1),
+                ("响应过大", |c| c.maximum_response_bytes = (8 << 20) + 1),
+                ("间隔为零", |c| c.minimum_request_interval_millis = 0),
+                ("间隔过大", |c| c.minimum_request_interval_millis = 60_001),
+                ("超时为零", |c| c.request_timeout_seconds = 0),
+                ("超时过大", |c| c.request_timeout_seconds = 31),
+                ("启用却无主机", |c| c.allowed_hosts.clear()),
+                ("启用却无路径", |c| c.allowed_path_prefixes.clear()),
+                ("主机过多", |c| {
+                    c.allowed_hosts = (0..17).map(|i| format!("h{i}.org")).collect();
+                }),
+                ("主机重复", |c| c.allowed_hosts.push("hentaiverse.org".to_owned())),
+                ("主机含大写", |c| c.allowed_hosts = vec!["HentaiVerse.org".to_owned()]),
+                ("路径重复", |c| c.allowed_path_prefixes.push("/equip/".to_owned())),
+                ("路径无尾斜杠", |c| c.allowed_path_prefixes = vec!["/equip".to_owned()]),
+            ],
+        );
+        let disabled = AdminRuntimeEquipmentSourceConfig {
+            allowlist_enabled: false,
+            allowed_hosts: Vec::new(),
+            allowed_path_prefixes: Vec::new(),
+            ..AdminRuntimeEquipmentSourceConfig::default()
+        };
+        assert!(validate_equipment_source(&disabled).is_ok());
+
+        for host in ["hentaiverse.org", "a-b.example.com", "x"] {
+            assert!(valid_allowlist_host(host), "{host}");
+        }
+        for host in [
+            "",
+            "Example.com",
+            "1.2.3.4",
+            "::1",
+            "a..b",
+            "-a.com",
+            "a-.com",
+            "a_b.com",
+            "a b.com",
+            "a.com:80",
+            "a/b.com",
+            &"a".repeat(64),
+            &format!("{}.com", "a.".repeat(130)),
+        ] {
+            assert!(!valid_allowlist_host(host), "{host}");
+        }
+        for prefix in ["/", "/equip/", "/isekai/equip/"] {
+            assert!(valid_allowlist_path_prefix(prefix), "{prefix}");
+        }
+        for prefix in [
+            "", "equip/", "/equip", "/a//b/", "/a/./b/", "/a/../", "/a?b/", "/a#/", "/a%2f/",
+            "/a\\b/", " /a/", "/a\t/",
+        ] {
+            assert!(!valid_allowlist_path_prefix(prefix), "{prefix:?}");
+        }
+    }
+
+    #[test]
+    fn security_session_and_tracing_bounds_fail_closed() {
+        assert_rejects::<AdminRuntimeSecurityConfig>(
+            validate_security,
+            &[
+                ("登录限速为零", |c| c.login_rate_limit = 0),
+                ("登录限速过大", |c| c.login_rate_limit = 10_001),
+                ("变更限速为零", |c| c.mutation_rate_limit = 0),
+                ("变更限速过大", |c| c.mutation_rate_limit = 10_001),
+                ("窗口为零", |c| c.rate_limit_window_seconds = 0),
+                ("窗口过大", |c| c.rate_limit_window_seconds = 3601),
+                ("超时为零", |c| c.request_timeout_seconds = 0),
+                ("超时过大", |c| c.request_timeout_seconds = 121),
+                ("origin 过多", |c| {
+                    c.allowed_origins = (0..17).map(|i| format!("https://h{i}.org")).collect();
+                }),
+                ("origin 带路径", |c| c.allowed_origins = vec!["https://a.org/x".to_owned()]),
+                ("origin 默认端口", |c| {
+                    c.allowed_origins = vec!["https://a.org:443".to_owned()];
+                }),
+                ("origin 重复", |c| c.allowed_origins = vec!["https://a.org".to_owned(); 2]),
+                ("代理网段过多", |c| {
+                    c.trusted_proxy_cidrs = vec!["10.0.0.0/8".to_owned(); 65];
+                }),
+                ("代理网段非法", |c| c.trusted_proxy_cidrs = vec!["nope".to_owned()]),
+                ("代理网段全网", |c| c.trusted_proxy_cidrs = vec!["0.0.0.0/0".to_owned()]),
+                ("代理网段非规范", |c| {
+                    c.trusted_proxy_cidrs = vec!["10.0.0.1/8".to_owned()];
+                }),
+                ("代理网段重复", |c| {
+                    c.trusted_proxy_cidrs = vec!["10.0.0.0/8".to_owned(); 2];
+                }),
+            ],
+        );
+        let mut accepted = AdminRuntimeSecurityConfig {
+            allowed_origins: vec!["https://a.org".to_owned(), "http://127.0.0.1:8080".to_owned()],
+            trusted_proxy_cidrs: vec!["10.0.0.0/8".to_owned()],
+            ..AdminRuntimeSecurityConfig::default()
+        };
+        assert_eq!(validate_security(&accepted), Ok(()));
+        // 关闭 origin allowlist 后不再检查 origin 条目。
+        accepted.allowed_origins_enabled = false;
+        accepted.allowed_origins = vec!["junk".to_owned()];
+        assert_eq!(validate_security(&accepted), Ok(()));
+
+        assert_rejects::<AdminRuntimeSessionConfig>(
+            validate_session,
+            &[
+                ("空闲过短", |c| c.idle_ttl_seconds = 59),
+                ("空闲过长", |c| c.idle_ttl_seconds = 86_401),
+                ("绝对小于空闲", |c| c.absolute_ttl_seconds = 899),
+                ("绝对过长", |c| c.absolute_ttl_seconds = 2_592_001),
+                ("并发为零", |c| c.max_public_sessions = 0),
+                ("并发过多", |c| c.max_public_sessions = 101),
+            ],
+        );
+        assert_rejects::<AdminRuntimeTracingConfig>(
+            validate_tracing,
+            &[
+                ("批次等待为零", |c| c.batch_timeout_seconds = 0),
+                ("导出超时过大", |c| c.export_timeout_seconds = 31),
+                ("关闭超时为零", |c| c.shutdown_timeout_seconds = 0),
+                ("批量为零", |c| c.max_export_batch_size = 0),
+                ("队列过大", |c| c.queue_capacity = 4097),
+                ("批量大于队列", |c| {
+                    c.max_export_batch_size = 300;
+                    c.queue_capacity = 200;
+                }),
+                ("采样过大", |c| c.sample_ratio_ppm = 1_000_001),
+                ("启用但端点为空", |c| c.enabled = true),
+                ("关闭但端点非法", |c| c.endpoint = "ftp://x".to_owned()),
+            ],
+        );
+        let tracing = AdminRuntimeTracingConfig {
+            enabled: true,
+            endpoint: "https://otel.example.com:4318/v1/traces".to_owned(),
+            ..AdminRuntimeTracingConfig::default()
+        };
+        assert_eq!(validate_tracing(&tracing), Ok(()));
+    }
+
+    #[test]
+    fn endpoint_and_origin_syntax_are_strict() {
+        for url in ["http://a.org", "https://a.org:4318/v1/traces", "http://127.0.0.1:80/x"] {
+            assert!(valid_http_url(url), "{url}");
+        }
+        for url in [
+            "ftp://a.org",
+            "https://",
+            "https://a.org?x=1",
+            "https://a.org#f",
+            "https://u@a.org",
+            "https://a.org:/x",
+            "https://a.org/a b",
+            "https://a.org:0/",
+            "a.org",
+            &format!("https://a.org/{}", "p".repeat(2048)),
+        ] {
+            assert!(!valid_http_url(url), "{url}");
+        }
+        for origin in [
+            "https://a.org",
+            "http://a.org:8080",
+            "https://[::1]:8443",
+            "http://127.0.0.1",
+            "https://a.org/",
+        ] {
+            assert!(valid_origin(origin), "{origin}");
+        }
+        for origin in [
+            "",
+            "a.org",
+            "ftp://a.org",
+            "https://",
+            "https://a.org/path",
+            "https://a.org?x",
+            "https://u@a.org",
+            "https://[::1",
+            "https://[zz]:1",
+            "https://a.org:",
+            "https://a.org:99999",
+            "http://a.org:80",
+            "https://A.org",
+            " https://a.org",
+            "https://a.org:1:2",
+        ] {
+            assert!(!valid_origin(origin), "{origin:?}");
+        }
+    }
+
+    #[test]
+    fn small_predicates_accept_only_their_closed_sets() {
+        for group in ["g", "hv-auction", "a.b_c", &"a".repeat(64)] {
+            assert!(valid_listener_group(group), "{group}");
+        }
+        for group in ["", "-a", ".a", "a b", "a/b", &"a".repeat(65)] {
+            assert!(!valid_listener_group(group), "{group}");
+        }
+        let digest = format!("sha256:{}", "ab01".repeat(16));
+        assert!(valid_fingerprint(&digest));
+        for bad in [
+            digest.to_uppercase(),
+            digest.replace("sha256", "sha512"),
+            digest[..70].to_owned(),
+            format!("{digest}0"),
+            digest.replace("ab01", "zz01"),
+        ] {
+            assert!(!valid_fingerprint(&bad), "{bad}");
+        }
+        for category in [
+            "current_unavailable",
+            "current_corrupt",
+            "replace_unknown",
+            "result_corrupt",
+            "file_conflict",
+        ] {
+            assert!(valid_unknown_category(category));
+        }
+        assert!(!valid_unknown_category("") && !valid_unknown_category("other"));
+    }
+
+    #[test]
+    fn bot_players_must_be_unique_trimmed_single_line_names() {
+        let names =
+            |values: &[&str]| values.iter().map(|value| (*value).to_owned()).collect::<Vec<_>>();
+        assert!(validate_bot_players(&[]).is_ok());
+        assert!(validate_bot_players(&names(&["Bot A", "Bot B"])).is_ok());
+        let many: Vec<String> = (0..17).map(|i| format!("bot{i}")).collect();
+        assert!(validate_bot_players(&many[..16]).is_ok());
+        for bad in [
+            many,
+            names(&[""]),
+            names(&[" a"]),
+            names(&["a "]),
+            names(&["a\nb"]),
+            names(&[&"x".repeat(65)]),
+            names(&["Bot", "bot"]),
+        ] {
+            assert!(validate_bot_players(&bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn business_sections_must_come_together_and_stay_in_bounds() {
+        let mut document = AdminRuntimeDocument::default();
+        assert_eq!(validate_business_config(&document), Ok(()));
+        document.worlds = Some(AdminRuntimeWorldsConfig::default());
+        assert!(validate_business_config(&document).is_err());
+        document.equipment_filter = Some(AdminRuntimeEquipmentFilterConfig::default());
+        assert_eq!(validate_business_config(&document), Ok(()));
+        document.worlds = None;
+        assert!(validate_business_config(&document).is_err());
+
+        let with_worlds = |mutate: fn(&mut AdminRuntimeWorldsConfig)| {
+            let mut worlds = AdminRuntimeWorldsConfig::default();
+            mutate(&mut worlds);
+            let document = AdminRuntimeDocument {
+                worlds: Some(worlds),
+                equipment_filter: Some(AdminRuntimeEquipmentFilterConfig::default()),
+                ..AdminRuntimeDocument::default()
+            };
+            validate_business_config(&document).is_ok()
+        };
+        assert!(with_worlds(|w| w.main.sender_allowlist = vec!["Sender".to_owned()]));
+        assert!(!with_worlds(|w| {
+            w.main.enabled = false;
+            w.isekai.enabled = false;
+        }));
+        assert!(!with_worlds(|w| w.main.sender_allowlist = vec!["a".to_owned(), "a".to_owned()]));
+        assert!(!with_worlds(|w| w.isekai.sender_allowlist = vec![String::new()]));
+        assert!(!with_worlds(|w| {
+            w.isekai.sender_allowlist = (0..1001).map(|i| format!("s{i}")).collect();
+        }));
+
+        let with_filter = |mutate: fn(&mut AdminRuntimeEquipmentFilterConfig)| {
+            let mut filter = AdminRuntimeEquipmentFilterConfig::default();
+            mutate(&mut filter);
+            let document = AdminRuntimeDocument {
+                worlds: Some(AdminRuntimeWorldsConfig::default()),
+                equipment_filter: Some(filter),
+                ..AdminRuntimeDocument::default()
+            };
+            validate_business_config(&document)
+        };
+        assert!(with_filter(|f| f.level.max = 50).is_ok());
+        for failing in [
+            with_filter(|f| {
+                f.level.min = 10;
+                f.level.max = 5;
+            }),
+            with_filter(|f| f.level.max = 1001),
+            with_filter(|f| f.prefixes = (0..257).map(|i| format!("p{i}")).collect()),
+            with_filter(|f| f.suffixes = vec!["a".to_owned(), "a".to_owned()]),
+            with_filter(|f| f.categories = vec!["tab\t".to_owned()]),
+        ] {
+            assert!(matches!(failing, Err(AdminRuntimeConfigError::InvalidDocument(_))));
         }
     }
 }
