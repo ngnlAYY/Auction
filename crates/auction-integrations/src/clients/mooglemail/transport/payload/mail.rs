@@ -16,9 +16,7 @@ use crate::clients::mooglemail::transport::{
     CONSIGNMENT_DISPOSITION_SCHEMA_VERSION, MAIL_DELIVERY_SCHEMA_VERSION, MailDeliveryPayload,
     invalid_payload,
 };
-use crate::clients::mooglemail::transport::{
-    DispositionRequest, DispositionTarget, ExpectedReturn,
-};
+use crate::clients::mooglemail::transport::{DispositionRequest, DispositionTarget};
 use crate::safe_diagnostics;
 
 /// 通知类投递的 `origin_kind` 闭集，取自应用层的投递来源闭集：解码、发送分派与投递可用性闸门
@@ -139,21 +137,19 @@ pub fn decode_consignment_disposition_request(
         claim.delivery_id,
         payload.attempt_id.ok_or_else(invalid_payload)?,
         fence,
-        frozen.clone(),
+        frozen,
     )
     .ok_or_else(invalid_payload)?;
     match MailDeliveryOperation::from_name(&payload.operation) {
         Some(MailDeliveryOperation::Take) => Ok(DispositionRequest::Take(target)),
         Some(MailDeliveryOperation::Return) => {
+            // 线上 expected_return 必须与冻结清单逐项相等，不等即拒绝；只校验，不另带进请求。
             let expected = payload.expected_return.as_ref().ok_or_else(invalid_payload)?;
             let expected = frozen_manifest(world, &payload, expected)?;
-            if expected != frozen {
+            if expected != target.frozen {
                 return Err(invalid_payload());
             }
-            Ok(DispositionRequest::Return {
-                target: Box::new(target),
-                expected_return: ExpectedReturn::new(expected),
-            })
+            Ok(DispositionRequest::Return(target))
         }
         _ => Err(invalid_payload()),
     }
@@ -373,7 +369,7 @@ mod consignment_payload_tests {
         let request =
             decode_consignment_disposition_request(&complete).expect("complete return decodes");
         assert_eq!(request.action(), DispositionAction::Return);
-        assert!(matches!(request, DispositionRequest::Return { .. }));
+        assert!(matches!(request, DispositionRequest::Return(_)));
     }
 
     #[test]

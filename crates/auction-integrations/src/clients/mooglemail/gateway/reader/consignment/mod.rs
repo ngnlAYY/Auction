@@ -264,12 +264,6 @@ fn preflight_action(
             if !observation.returnable {
                 return Err(NotSentReason::ActionUnavailable);
             }
-            let Some(expected) = request.expected_return() else {
-                return Err(NotSentReason::RequestInvalid);
-            };
-            if expected.frozen() != &request.target().frozen {
-                return Err(NotSentReason::ManifestChanged);
-            }
         }
     }
     Ok(())

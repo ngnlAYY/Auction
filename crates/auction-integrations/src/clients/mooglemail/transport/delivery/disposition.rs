@@ -76,50 +76,20 @@ impl DispositionTarget {
     }
 }
 
-/// Return 必须携带的写前清单；类型上不可省略。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ExpectedReturn(FrozenMailManifest);
-
-impl ExpectedReturn {
-    /// 用同一冻结清单构造；调用方不能只给邮件 ID。
-    pub fn new(frozen: FrozenMailManifest) -> Self {
-        Self(frozen)
-    }
-
-    /// 借用清单。
-    pub fn frozen(&self) -> &FrozenMailManifest {
-        &self.0
-    }
-}
-
-/// 已授权的处置请求；Return 分支必须携带 `ExpectedReturn`。
-///
-/// ```compile_fail,E0063
-/// fn missing(target: auction_integrations::mooglemail::DispositionTarget) {
-///     let _ = auction_integrations::mooglemail::DispositionRequest::Return {
-///         target: Box::new(target),
-///     };
-/// }
-/// ```
+/// 已授权的处置请求；两种动作都以目标内的同一份写前冻结清单为准。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DispositionRequest {
     /// 领取。
     Take(DispositionTarget),
     /// 原样退回。
-    Return {
-        /// 目标清单。
-        target: Box<DispositionTarget>,
-        /// 必填的写前退回证明。
-        expected_return: ExpectedReturn,
-    },
+    Return(DispositionTarget),
 }
 
 impl DispositionRequest {
     /// 目标。
     pub fn target(&self) -> &DispositionTarget {
         match self {
-            Self::Take(target) => target,
-            Self::Return { target, .. } => target,
+            Self::Take(target) | Self::Return(target) => target,
         }
     }
 
@@ -127,19 +97,11 @@ impl DispositionRequest {
     pub const fn action(&self) -> DispositionAction {
         match self {
             Self::Take(_) => DispositionAction::Take,
-            Self::Return { .. } => DispositionAction::Return,
+            Self::Return(_) => DispositionAction::Return,
         }
     }
 
-    /// Return 的写前证明。
-    pub fn expected_return(&self) -> Option<&ExpectedReturn> {
-        match self {
-            Self::Take(_) => None,
-            Self::Return { expected_return, .. } => Some(expected_return),
-        }
-    }
-
-    /// 构造后自检；Return 的 `expected_return` 必须与目标清单逐项相等。
+    /// 构造后自检。
     pub fn validate(&self) -> bool {
         let target = self.target();
         !target.final_decision_id.is_nil()
@@ -152,7 +114,6 @@ impl DispositionRequest {
             && !target.frozen.subject.is_empty()
             && target.frozen.credits <= i64::MAX as u64
             && target.frozen.cod <= i64::MAX as u64
-            && self.expected_return().is_none_or(|expected| expected.frozen() == &target.frozen)
     }
 }
 

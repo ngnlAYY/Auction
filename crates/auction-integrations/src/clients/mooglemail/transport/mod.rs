@@ -12,9 +12,9 @@ pub use delivery::{
     CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION, ConsignmentCollection, ConsignmentCollectionTarget,
     ConsignmentDispatchMail, ConsignmentDispatchOutcome, ConsignmentDispatchRecheck,
     ConsignmentDispatchRecheckTarget, ConsignmentDispatchSent, DispositionAction,
-    DispositionOutcome, DispositionProof, DispositionRequest, DispositionTarget, ExpectedReturn,
-    NotSentReason, PlainNoticeMail, PlainNoticeOutcome, PreparedConsignmentDispatch,
-    SentUnprovenReason, SignedProof, execute_prepared_consignment_disposition,
+    DispositionOutcome, DispositionProof, DispositionRequest, DispositionTarget, NotSentReason,
+    PlainNoticeMail, PlainNoticeOutcome, PreparedConsignmentDispatch, SentUnprovenReason,
+    SignedProof, execute_prepared_consignment_disposition,
 };
 pub(crate) use outcomes::*;
 pub(crate) use payload::*;

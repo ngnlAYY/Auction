@@ -13,7 +13,7 @@ use auction_application::mail::{
 };
 use auction_integrations::mooglemail::{
     DispositionAction as IntegrationAction, DispositionOutcome, DispositionRequest,
-    DispositionTarget, ExpectedReturn, FrozenMailAttachment, FrozenMailManifest, MoogleMailGateway,
+    DispositionTarget, FrozenMailAttachment, FrozenMailManifest, MoogleMailGateway,
     MoogleMailWorld, PreparedConsignmentDisposition, execute_prepared_consignment_disposition,
 };
 use auction_jobs::consignment::{TakeExecution, TakeProof};
@@ -170,16 +170,15 @@ fn integration_request(request: &ConsignmentDispositionRequest) -> Option<Dispos
         request.delivery_id,
         request.attempt_id,
         request.fence,
-        frozen.clone(),
+        frozen,
     )?;
     Some(match request.action {
         auction_application::consignment::DispositionAction::Take => {
             DispositionRequest::Take(target)
         }
-        auction_application::consignment::DispositionAction::Return => DispositionRequest::Return {
-            target: Box::new(target),
-            expected_return: ExpectedReturn::new(frozen),
-        },
+        auction_application::consignment::DispositionAction::Return => {
+            DispositionRequest::Return(target)
+        }
     })
 }
 

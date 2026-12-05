@@ -20,11 +20,11 @@ use auction_domain::consignment::EnvelopeItemKind;
 use auction_integrations::mooglemail::{
     CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION, CONSIGNMENT_PARSER_VERSION, ConsignmentReadOutcome,
     ConsignmentReadPending, DispositionAction, DispositionOutcome, DispositionRequest,
-    DispositionTarget, ExpectedReturn, FrozenMailManifest, MoogleMailClient,
-    MoogleMailClientConfig, MoogleMailCookie, MoogleMailCredentialSet, MoogleMailGateway,
-    MoogleMailGatewayConfig, MoogleMailParser, MoogleMailRuntimeCredential, MoogleMailWorld,
-    NotSentReason, SentUnprovenReason, execute_prepared_consignment_disposition,
-    parse_consignment_detail, parse_consignment_list_row,
+    DispositionTarget, FrozenMailManifest, MoogleMailClient, MoogleMailClientConfig,
+    MoogleMailCookie, MoogleMailCredentialSet, MoogleMailGateway, MoogleMailGatewayConfig,
+    MoogleMailParser, MoogleMailRuntimeCredential, MoogleMailWorld, NotSentReason,
+    SentUnprovenReason, execute_prepared_consignment_disposition, parse_consignment_detail,
+    parse_consignment_list_row,
 };
 use auction_test_support::mooglemail::{Fault, MailDouble};
 use auction_time::Timestamp;
@@ -475,12 +475,10 @@ async fn execute_return(
     server.script_return_mail(mid, before.to_owned(), after);
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
     let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
-    let frozen = frozen_manifest(before, mid);
-    let target = target_for(frozen.clone(), 3);
-    let expected = ExpectedReturn::new(frozen);
+    let target = target_for(frozen_manifest(before, mid), 3);
     let prepared = gateway
         .prepare_consignment_disposition(
-            DispositionRequest::Return { target: Box::new(target), expected_return: expected },
+            DispositionRequest::Return(target),
             Instant::now() + Duration::from_secs(3),
         )
         .await
@@ -867,12 +865,10 @@ async fn return_receipt_proves_and_posts_once() {
     server.script_return_mail("900001", DETAIL_SINGLE.to_owned(), DETAIL_RETURN_RECEIPT.to_owned());
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
     let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
-    let frozen = frozen_manifest(DETAIL_SINGLE, "900001");
-    let target = target_for(frozen.clone(), 11);
-    let expected = ExpectedReturn::new(frozen);
+    let target = target_for(frozen_manifest(DETAIL_SINGLE, "900001"), 11);
     let prepared = gateway
         .prepare_consignment_disposition(
-            DispositionRequest::Return { target: Box::new(target), expected_return: expected },
+            DispositionRequest::Return(target),
             Instant::now() + Duration::from_secs(3),
         )
         .await
@@ -895,12 +891,10 @@ async fn return_manifest_change_before_post_has_zero_posts() {
     server.script_return_mail("900001", DETAIL_SINGLE.to_owned(), DETAIL_RETURN_RECEIPT.to_owned());
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
     let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
-    let frozen = frozen_manifest(DETAIL_SINGLE, "900001");
-    let target = target_for(frozen.clone(), 13);
-    let expected = ExpectedReturn::new(frozen);
+    let target = target_for(frozen_manifest(DETAIL_SINGLE, "900001"), 13);
     let prepared = gateway
         .prepare_consignment_disposition(
-            DispositionRequest::Return { target: Box::new(target), expected_return: expected },
+            DispositionRequest::Return(target),
             Instant::now() + Duration::from_secs(3),
         )
         .await

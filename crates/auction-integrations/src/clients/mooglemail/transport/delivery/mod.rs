@@ -43,8 +43,8 @@ pub use consignment_dispatch::{
 pub(crate) use disposition::manifest_matches;
 pub use disposition::{
     CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION, DispositionAction, DispositionOutcome,
-    DispositionProof, DispositionRequest, DispositionTarget, ExpectedReturn, NotSentReason,
-    SentUnprovenReason, SignedProof, execute_prepared_consignment_disposition,
+    DispositionProof, DispositionRequest, DispositionTarget, NotSentReason, SentUnprovenReason,
+    SignedProof, execute_prepared_consignment_disposition,
 };
 pub use notice::{PlainNoticeMail, PlainNoticeOutcome};
 
