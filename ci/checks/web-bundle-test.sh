@@ -436,7 +436,8 @@ fi
 default_fingerprint=$(bash ci/release/release.sh source-fingerprint 2>/dev/null)
 [[ "$default_fingerprint" =~ ^[0-9a-f]{64}$ ]] || fail '发布入口应能给出源码指纹'
 
-# 正式发行 = release.yml 的 tag push；被设置且不是 solid 的 AUCTION_WEB_STACK 必须在任何工具或目录副作用之前拒绝。
+# 带 v9.9.9 tag 的替身仓库：非 tag 触发的 run-web 不受正式发行守卫拒绝，注入页面构建号且不调用发布工具。
+# AUCTION_WEB_STACK 守卫的用例在 release-formal-test.sh。
 make_tagged_release_fixture() {
 	local directory=$1
 	mkdir -p "$directory/ci/release" "$directory/bin" \

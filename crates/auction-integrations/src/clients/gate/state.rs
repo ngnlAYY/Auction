@@ -143,7 +143,7 @@ impl PriorityGateState {
 
 #[cfg(test)]
 mod tests {
-
+    use std::assert_matches;
     use std::time::{Duration, Instant};
 
     use super::{GateClass, GatePoll, LOW_PRIORITY_FLOOR_AFTER, PriorityGateState};
@@ -172,6 +172,39 @@ mod tests {
     }
 
     #[test]
+    fn gate_serves_background_after_floor() {
+        let now = Instant::now();
+        let interval = Duration::from_millis(100);
+        let mut gate = PriorityGateState::new(now, interval, LOW_PRIORITY_FLOOR_AFTER);
+        let background = gate.register(GateClass::Background);
+        let mut grants = Vec::new();
+        let mut at = now;
+        // 连续三次前台授予；后台一直排队。
+        for _ in 0..3 {
+            let foreground = gate.register(GateClass::Foreground);
+            match gate.poll(foreground, at) {
+                GatePoll::Granted => grants.push(GateClass::Foreground),
+                other => panic!("unexpected {other:?}"),
+            }
+            at += interval;
+        }
+        // 保底把第四个令牌留给仍在等待的后台，前台不能再插队。
+        let extra_foreground = gate.register(GateClass::Foreground);
+        assert_matches!(gate.poll(extra_foreground, at), GatePoll::WaitUntil(_));
+        assert_eq!(gate.poll(background, at), GatePoll::Granted);
+        grants.push(GateClass::Background);
+        assert_eq!(
+            grants,
+            vec![
+                GateClass::Foreground,
+                GateClass::Foreground,
+                GateClass::Foreground,
+                GateClass::Background
+            ]
+        );
+    }
+
+    #[test]
     fn gate_floor_does_not_preempt_when_no_background_is_waiting() {
         let now = Instant::now();
         let interval = Duration::from_millis(10);
@@ -186,6 +219,18 @@ mod tests {
         let foreground = gate.register(GateClass::Foreground);
         assert_eq!(gate.poll(foreground, at), GatePoll::WaitUntil(at + interval));
         assert_eq!(gate.poll(background, at), GatePoll::Granted);
+    }
+
+    #[test]
+    fn gate_floor_zero_never_preempts_foreground() {
+        let now = Instant::now();
+        let interval = Duration::from_millis(10);
+        let mut gate = PriorityGateState::new(now, interval, 0);
+        let background = gate.register(GateClass::Background);
+        let foreground = gate.register(GateClass::Foreground);
+        // 不设保底时后台没有插队权，前台仍按队列顺序先取得令牌。
+        assert_eq!(gate.poll(foreground, now), GatePoll::Granted);
+        assert_eq!(gate.poll(background, now + interval), GatePoll::Granted);
     }
 
     #[test]

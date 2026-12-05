@@ -33,8 +33,6 @@ struct MoogleMailCredentialCandidate {
     operation_lock: Arc<OperationLock>,
 }
 
-/// 维护的 compose 观察与资产写入共用同一把锁；只有 compose 页面观察属于后台维护，
-/// 发送与资产动作属于前台写入，不能被维护观察无限推迟。
 /// 不带持久 ID 的本地单 Cookie 候选。
 fn local_candidate(cookie: MoogleMailCookie) -> MoogleMailCredentialCandidate {
     MoogleMailCredentialCandidate {
@@ -48,6 +46,8 @@ fn local_candidate(cookie: MoogleMailCookie) -> MoogleMailCredentialCandidate {
     }
 }
 
+/// 维护的 compose 观察与资产写入共用同一把锁；只有 compose 页面观察属于后台维护，
+/// 发送与资产动作属于前台写入，不能被维护观察无限推迟。
 fn operation_lock_class(operation: MoogleMailOperation) -> GateClass {
     match operation {
         MoogleMailOperation::Compose => GateClass::Background,

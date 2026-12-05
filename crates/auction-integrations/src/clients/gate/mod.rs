@@ -92,7 +92,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
-    use super::{GateClass, PriorityGate};
+    use super::{GateClass, GatePoll, PriorityGate};
 
     #[tokio::test]
     async fn cancelled_waiter_releases_its_ticket() {
@@ -119,5 +119,23 @@ mod tests {
         gate.wait(GateClass::Foreground).await.expect("slot after cancellation");
         // 取消的票据不能额外占用一个完整间隔。
         assert!(started.elapsed() < interval * 3);
+    }
+
+    #[test]
+    fn foreground_registration_precedes_queued_background_work() {
+        let gate = PriorityGate::new(Duration::from_millis(50));
+        let now = Instant::now();
+        // 后登记的前台写入排在先登记的后台只读请求之前，但仍不越过当前时间槽。
+        let background = gate.with_state(|state| state.register(GateClass::Background));
+        let foreground = gate.with_state(|state| state.register(GateClass::Foreground));
+        assert_eq!(gate.with_state(|state| state.poll(foreground, now)), GatePoll::Granted);
+        assert_eq!(
+            gate.with_state(|state| state.poll(background, now)),
+            GatePoll::WaitUntil(now + gate.interval())
+        );
+        assert_eq!(
+            gate.with_state(|state| state.poll(background, now + gate.interval())),
+            GatePoll::Granted
+        );
     }
 }

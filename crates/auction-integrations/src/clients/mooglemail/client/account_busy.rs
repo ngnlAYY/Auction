@@ -158,6 +158,29 @@ mod tests {
     }
 
     #[test]
+    fn backoff_escalates_one_two_five_ten_minutes_and_caps() {
+        let breaker = MoogleMailAccountBusy::default();
+        let start = Instant::now();
+        let schedule = [60u64, 120, 300, 600, 600];
+
+        for (index, seconds) in schedule.into_iter().enumerate() {
+            let observed_at = start + Duration::from_secs(index as u64 * 1000);
+            busy(&breaker, MAIN, observed_at);
+            assert!(
+                !breaker.permits_write(MAIN, observed_at + Duration::from_secs(seconds - 1)),
+                "第 {} 次忙碌在退避结束前不得放行写入",
+                index + 1
+            );
+            assert!(
+                breaker.permits_write(MAIN, observed_at + Duration::from_secs(seconds)),
+                "第 {} 次忙碌在 {} 秒后应恢复写入",
+                index + 1,
+                seconds
+            );
+        }
+    }
+
+    #[test]
     fn repeated_busy_does_not_rearm_the_probe_immediately() {
         let breaker = MoogleMailAccountBusy::default();
         let now = Instant::now();
@@ -176,6 +199,24 @@ mod tests {
         assert!(breaker.permits_read(MAIN, now + Duration::from_secs(124)));
         busy(&breaker, MAIN, now + Duration::from_secs(125));
         assert!(!breaker.permits_read(MAIN, now + Duration::from_secs(126)));
+    }
+
+    #[test]
+    fn success_ends_the_busy_period_and_resets_the_schedule() {
+        let breaker = MoogleMailAccountBusy::default();
+        let now = Instant::now();
+        busy(&breaker, MAIN, now);
+        busy(&breaker, MAIN, now + Duration::from_secs(1));
+        assert!(!breaker.permits_write(MAIN, now + Duration::from_secs(2)));
+
+        breaker.record_success(MAIN, breaker.generation(MAIN));
+        assert!(breaker.permits_write(MAIN, now + Duration::from_secs(2)));
+        assert!(breaker.permits_read(MAIN, now + Duration::from_secs(2)));
+
+        // 忙碌期结束后重新从 1 分钟档起步。
+        busy(&breaker, MAIN, now + Duration::from_secs(3));
+        assert!(!breaker.permits_write(MAIN, now + Duration::from_secs(62)));
+        assert!(breaker.permits_write(MAIN, now + Duration::from_secs(63)));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2030,SC2031,SC2032
-# 在临时目录验证发布清单生成前的文件筛查、Solid 门禁、体积预算与 AUCTION_WEB_STACK 守卫。
+# 在临时目录验证发布清单生成前的文件筛查、Solid 门禁与体积预算；AUCTION_WEB_STACK 守卫见 release-formal-test.sh。
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."

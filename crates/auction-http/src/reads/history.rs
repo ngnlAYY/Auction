@@ -284,7 +284,8 @@ fn price_history_entry_matches_request(
         && request.closed_before.is_none_or(|before| entry.closed_at < before)
         && request.minimum_price.is_none_or(|minimum| entry.price >= minimum)
         && request.maximum_price.is_none_or(|maximum| entry.price <= maximum)
-        // 与存储层 `lower(...)` 筛选同口径做 Unicode 大小写折叠，避免非 ASCII 名被误判为不匹配。
+        // Unicode 小写后比较：旧的 ASCII 折叠判相等的输入这里同样相等，不比它更严；与存储层
+        // PostgreSQL `lower(...)` 在上下文相关映射（如词尾 Σ、İ）上仍可能不同。
         && request
             .buyer
             .as_ref()
