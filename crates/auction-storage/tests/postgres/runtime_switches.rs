@@ -4,8 +4,9 @@ use std::sync::Arc;
 
 use auction_application::operations::AuditFailureMode;
 use auction_application::runtime_switches::{
-    RuntimeSwitchEvent, RuntimeSwitchName, RuntimeSwitchOperation, RuntimeSwitchRefreshService,
-    RuntimeSwitchRole, RuntimeSwitchStore, RuntimeSwitches,
+    RuntimeSwitchCommand, RuntimeSwitchError, RuntimeSwitchEvent, RuntimeSwitchName,
+    RuntimeSwitchOperation, RuntimeSwitchRefreshService, RuntimeSwitchRole, RuntimeSwitchStore,
+    RuntimeSwitches,
 };
 use auction_storage::DatabaseStore;
 use auction_time::Timestamp;
@@ -107,6 +108,42 @@ async fn postgres_runtime_switch_worker_expiry_appends_one_fact_and_audit() {
     .await
     .expect("读取追加事实与审计计数");
     assert_eq!(counts, (2, 1));
+    store.postgres_pool().close().await;
+}
+
+/// 不变量 1：同一命令 ID 原样重试返回首次接收的事实且不再追加；同 ID 换了请求内容则冲突。
+#[tokio::test]
+async fn postgres_runtime_switch_same_command_replays_and_another_request_conflicts() {
+    let (_database, store) = support::TestDatabase::runtime().await;
+    let pause = expired_pause();
+    insert_event(&store, &pause).await.expect("录入已到期设置");
+    let command = RuntimeSwitchCommand {
+        command_id: Uuid::new_v4(),
+        name: pause.name,
+        expected_revision: pause.revision,
+        operation: RuntimeSwitchOperation::Expire,
+        value: None,
+        expires_at: None,
+        expired_command_id: Some(pause.command_id),
+        actor_id: "runtime-switch-expirer".to_owned(),
+        operator_identity: None,
+        entrypoint: "system".to_owned(),
+        reason: "override expired".to_owned(),
+    };
+    let accepted = store.write(command.clone()).await.expect("首次收口");
+    let replayed = store.write(command.clone()).await.expect("原样重试");
+    assert_eq!(replayed, accepted);
+    let altered = RuntimeSwitchCommand { reason: "another request".to_owned(), ..command };
+    assert!(matches!(store.write(altered).await, Err(RuntimeSwitchError::Conflict)));
+
+    let facts: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM public.runtime_switch_events WHERE switch_name = $1",
+    )
+    .bind(pause.name.label())
+    .fetch_one(store.postgres_pool())
+    .await
+    .expect("读取追加事实计数");
+    assert_eq!(facts, 2, "重放与冲突都不得追加事实");
     store.postgres_pool().close().await;
 }
 
