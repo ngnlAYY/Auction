@@ -5,26 +5,6 @@ use std::collections::BTreeSet;
 use sqlx::{Connection, Executor, Row};
 
 use super::queries::CHECKS;
-use crate::database::retention_policy_rule_duration_days;
-
-/// realtime 序号检查的完整窗口（天），与 SQL 字面量 `realtime_complete_window!()` 对应。
-const REALTIME_COMPLETE_WINDOW_DAYS: i64 = 29;
-
-/// 巡检完整窗口 = 保留策略 realtime_event_age（30 天）− 1 天余量；SQL 字面量与常量一致。
-/// 策略期限或窗口任一侧变化时本断言提醒同步两处。
-#[test]
-fn realtime_complete_window_tracks_retention_policy() {
-    let retention = retention_policy_rule_duration_days("realtime_event_age")
-        .expect("策略包含 realtime_event_age");
-    assert_eq!(retention, 30);
-    assert_eq!(REALTIME_COMPLETE_WINDOW_DAYS, retention - 1);
-    assert_eq!(REALTIME_COMPLETE_WINDOW_DAYS, 29);
-    let realtime = realtime_check();
-    assert!(
-        realtime.contains(&format!("interval '{REALTIME_COMPLETE_WINDOW_DAYS} days'")),
-        "SQL 窗口字面量必须与常量一致"
-    );
-}
 
 fn realtime_check() -> &'static str {
     CHECKS

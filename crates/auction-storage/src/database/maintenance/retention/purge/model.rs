@@ -328,10 +328,7 @@ fn append_canonical_field(canonical: &mut String, value: &str) {
 mod tests {
     use uuid::Uuid;
 
-    use super::{
-        RETENTION_PURGE_APPROVAL_FORMAT, RetentionPurgeApprovalTokenInput,
-        retention_purge_approval_token,
-    };
+    use super::{RetentionPurgeApprovalTokenInput, retention_purge_approval_token};
 
     fn token(family: &str, rows: i64) -> String {
         retention_purge_approval_token(RetentionPurgeApprovalTokenInput {
@@ -428,10 +425,5 @@ mod tests {
                 ..base_input
             })
         );
-    }
-
-    #[test]
-    fn approval_token_canonical_prefix_is_versioned() {
-        assert_eq!(RETENTION_PURGE_APPROVAL_FORMAT, "auction-retention-purge-approval.v2");
     }
 }

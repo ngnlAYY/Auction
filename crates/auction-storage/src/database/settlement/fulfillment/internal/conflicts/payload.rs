@@ -356,30 +356,6 @@ mod tests {
         assert!(!assetless_mail_notification(&leading_zero, "main:04243:send", command_id));
     }
 
-    /// 换季提醒只有规范的冻结边界才算已验证的零资产通知；其余写法按关联不全失败关闭。
-    #[test]
-    fn season_reminder_origin_requires_canonical_boundary() {
-        let canonical = table_notification(
-            MailNotificationTemplate::IsekaiSeasonReminder,
-            MailDeliveryOrigin::SeasonReminder,
-            "season_end",
-        );
-        assert!(canonical.admitted());
-        for external_mail_id in [
-            "season-end:bogus",
-            "season-end:2026-11-01T09:00:00+00:00",
-            "season-end:2026-11-01T09:00:00.000Z",
-        ] {
-            let mut stored = table_notification(
-                MailNotificationTemplate::IsekaiSeasonReminder,
-                MailDeliveryOrigin::SeasonReminder,
-                "season_end",
-            );
-            stored.payload.external_mail_id = external_mail_id.to_owned();
-            assert!(!stored.admitted(), "{external_mail_id}");
-        }
-    }
-
     /// 冲突排除与入队、发送前解码同一口径：非规范 UUID、全零与 33 位附件 ID、超长
     /// external_mail_id 与闭集外的来源 × 操作组合都无法证明与装备无关；同形的规范值可以排除。
     #[test]

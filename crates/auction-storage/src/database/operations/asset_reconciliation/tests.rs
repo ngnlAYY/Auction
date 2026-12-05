@@ -17,6 +17,37 @@ const RETURN_TEMP_TABLES: &str = "
     );
 ";
 
+/// 偿付查询引用的影子表；两个偿付忽略测试共用，各自只插入关心的数据。
+const SOLVENCY_TEMP_TABLES: &str = "
+    CREATE TEMP TABLE settlement_obligations (
+        id uuid, world_id text, obligation_kind text, business_state text, amount bigint,
+        contract_id uuid
+    );
+    CREATE TEMP TABLE settlement_obligation_fulfillments (
+        obligation_id uuid, execution_state text, dispatch_world text, delivery_id uuid,
+        delivery_operation text, last_error_code text
+    );
+    CREATE TEMP TABLE deliveries (
+        id uuid, status text, payload_operation text, payload_world text,
+        completed_at timestamptz, fencing_version bigint
+    );
+    CREATE TEMP TABLE settlement_recoveries (
+        id uuid, equipment_id uuid, resolution text, stage text, relisted_lot_id uuid,
+        payment_obligation_id uuid, equipment_obligation_id uuid,
+        seller_payout_obligation_id uuid
+    );
+    CREATE TEMP TABLE delivery_dispositions (
+        delivery_id uuid, fencing_version bigint, kind text, settlement_recovery_id uuid
+    );
+    CREATE TEMP TABLE settlement_funding_allocations (
+        delivery_id uuid, obligation_id uuid, state text
+    );
+    CREATE TEMP TABLE settlement_recovery_health (
+        world_id text, balance_credits bigint, balance_observed_at timestamptz,
+        balance_status text, evidence_status text
+    );
+";
+
 fn world(verdict: &str) -> SolvencyWorldReport {
     SolvencyWorldReport {
         custody_count: 0,
@@ -259,35 +290,9 @@ async fn postgres_solvency_query_decodes_numeric_sum_as_i64()
     let url = std::env::var("AUCTION_TEST_DATABASE_URL")?;
     let mut connection = sqlx::PgConnection::connect(&url).await?;
     let mut tx = connection.begin().await?;
+    tx.execute(SOLVENCY_TEMP_TABLES).await?;
     tx.execute(
-        "CREATE TEMP TABLE settlement_obligations (
-            id uuid, world_id text, obligation_kind text, business_state text, amount bigint,
-            contract_id uuid
-         );
-         CREATE TEMP TABLE settlement_obligation_fulfillments (
-            obligation_id uuid, execution_state text, dispatch_world text, delivery_id uuid,
-            delivery_operation text, last_error_code text
-         );
-         CREATE TEMP TABLE deliveries (
-            id uuid, status text, payload_operation text, payload_world text,
-            completed_at timestamptz, fencing_version bigint
-         );
-         CREATE TEMP TABLE settlement_recoveries (
-            id uuid, equipment_id uuid, resolution text, stage text, relisted_lot_id uuid,
-            payment_obligation_id uuid, equipment_obligation_id uuid,
-            seller_payout_obligation_id uuid
-         );
-         CREATE TEMP TABLE delivery_dispositions (
-            delivery_id uuid, fencing_version bigint, kind text, settlement_recovery_id uuid
-         );
-         CREATE TEMP TABLE settlement_funding_allocations (
-            delivery_id uuid, obligation_id uuid, state text
-         );
-         CREATE TEMP TABLE settlement_recovery_health (
-            world_id text, balance_credits bigint, balance_observed_at timestamptz,
-            balance_status text, evidence_status text
-         );
-         INSERT INTO pg_temp.settlement_obligations VALUES
+        "INSERT INTO pg_temp.settlement_obligations VALUES
             ('00000000-0000-0000-0000-000000000001','main','seller_payout','ready',100),
             ('00000000-0000-0000-0000-000000000002','isekai','seller_payout','ready',400),
             ('00000000-0000-0000-0000-000000000003','isekai','buyer_refund','contingent',250),
@@ -382,35 +387,9 @@ async fn postgres_solvency_in_transit_aligns_with_balance_observation()
     let mut connection = sqlx::PgConnection::connect(&url).await?;
     let mut tx = connection.begin().await?;
     // 同一事务内 now() 不变：余额观察时刻固定为 now() - 1 小时，103 与之恰好相等。
+    tx.execute(SOLVENCY_TEMP_TABLES).await?;
     tx.execute(
-        "CREATE TEMP TABLE settlement_obligations (
-            id uuid, world_id text, obligation_kind text, business_state text, amount bigint,
-            contract_id uuid
-         );
-         CREATE TEMP TABLE settlement_obligation_fulfillments (
-            obligation_id uuid, execution_state text, dispatch_world text, delivery_id uuid,
-            delivery_operation text, last_error_code text
-         );
-         CREATE TEMP TABLE deliveries (
-            id uuid, status text, payload_operation text, payload_world text,
-            completed_at timestamptz, fencing_version bigint
-         );
-         CREATE TEMP TABLE settlement_recoveries (
-            id uuid, equipment_id uuid, resolution text, stage text, relisted_lot_id uuid,
-            payment_obligation_id uuid, equipment_obligation_id uuid,
-            seller_payout_obligation_id uuid
-         );
-         CREATE TEMP TABLE delivery_dispositions (
-            delivery_id uuid, fencing_version bigint, kind text, settlement_recovery_id uuid
-         );
-         CREATE TEMP TABLE settlement_funding_allocations (
-            delivery_id uuid, obligation_id uuid, state text
-         );
-         CREATE TEMP TABLE settlement_recovery_health (
-            world_id text, balance_credits bigint, balance_observed_at timestamptz,
-            balance_status text, evidence_status text
-         );
-         INSERT INTO pg_temp.settlement_obligations VALUES
+        "INSERT INTO pg_temp.settlement_obligations VALUES
             ('00000000-0000-0000-0000-000000000101','main','seller_payout','ready',1000),
             ('00000000-0000-0000-0000-000000000102','main','seller_payout','ready',2000),
             ('00000000-0000-0000-0000-000000000103','main','seller_payout','ready',3000),

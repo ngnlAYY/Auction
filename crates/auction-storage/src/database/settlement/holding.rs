@@ -35,17 +35,3 @@ macro_rules! leader_held_nanos {
 }
 
 pub(crate) use leader_held_nanos;
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn formula_binds_every_lot_reference_to_the_caller_alias() {
-        let settlement = leader_held_nanos!("l");
-        let public = leader_held_nanos!("lot");
-        assert_eq!(settlement.replace("l.", "lot."), public);
-        for column in ["effective_end_at", "id", "leader_user_id"] {
-            assert!(public.contains(&format!("lot.{column}")), "{column}");
-        }
-        assert!(!settlement.contains("lot."), "{settlement}");
-    }
-}

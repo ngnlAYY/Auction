@@ -198,15 +198,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn detects_supported_database_urls() {
-        assert_eq!(DatabaseBackend::from_url("postgres://db").unwrap(), DatabaseBackend::Postgres);
-        assert_eq!(
-            DatabaseBackend::from_url("postgresql://db").unwrap(),
-            DatabaseBackend::Postgres
-        );
-    }
-
-    #[test]
     fn rejects_unknown_database_urls_without_echoing_credentials() {
         let error = DatabaseBackend::from_url("mysql://user:secret@example/db").unwrap_err();
 

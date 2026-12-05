@@ -210,7 +210,7 @@ SELECT *, count(*) OVER () AS violation_count FROM violations
 ORDER BY entity_key, reason LIMIT $1
 "#;
 
-/// 序号完整窗口：29 天 = 保留策略 realtime_event_age（30 天）− 1 天余量，单测断言二者关联。
+/// 序号完整窗口：29 天 = 保留策略 realtime_event_age（30 天）− 1 天余量；改动该策略期限时同步此处。
 /// 保留清理只删除 `created_at <= 演练快照 − 30 天` 的事件，快照不晚于巡检时刻，所以晚于
 /// “巡检时刻 − 30 天”创建的事件必然保留；1 天余量覆盖跨越边界的长事务与提交后补号先后。
 /// 窗口外的空号可能是合法清理，不再报告。

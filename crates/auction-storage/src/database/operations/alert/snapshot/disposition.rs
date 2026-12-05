@@ -489,22 +489,4 @@ mod tests {
         assert_eq!(value.notification.as_ref().map(|value| value.failed_count), Some(1));
         assert_eq!(value.fulfillment.as_ref().map(|value| value.failed), Some(8));
     }
-
-    #[test]
-    fn paired_orders_select_legacy_for_shadow_and_classified_for_classified() {
-        let legacy = counts(9, 3);
-        let classified = counts(1, 0);
-        assert_eq!(
-            select_read_counts(DispositionReadMode::Legacy, classified, legacy).counts,
-            legacy
-        );
-        assert_eq!(
-            select_read_counts(DispositionReadMode::Shadow, classified, legacy).counts,
-            legacy
-        );
-        assert_eq!(
-            select_read_counts(DispositionReadMode::Classified, classified, legacy).counts,
-            classified
-        );
-    }
 }

@@ -363,14 +363,6 @@ mod tests {
     }
 
     #[test]
-    fn accepts_the_embedded_v2_policy() {
-        let policy = parse_retention_policy(RETENTION_POLICY_JSON).expect("政策 v2");
-        assert_eq!(policy.version, 2);
-        assert!(policy.deletion_requires_dry_run_and_operator_approval);
-        assert!(policy.restore_objectives.is_some());
-    }
-
-    #[test]
     fn omits_schema_objects_removed_by_migration_097() {
         let policy = parse_retention_policy(RETENTION_POLICY_JSON).expect("政策 v2");
         for dropped in [

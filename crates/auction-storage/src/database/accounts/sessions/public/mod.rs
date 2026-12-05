@@ -287,27 +287,19 @@ mod tests {
     use super::evictions_required;
 
     #[test]
-    fn evicts_nothing_below_the_limit() {
-        assert_eq!(evictions_required(0, 10), 0);
-        assert_eq!(evictions_required(9, 10), 0);
-        assert_eq!(evictions_required(1, 100), 0);
-    }
-
-    #[test]
-    fn frees_one_slot_when_exactly_full() {
-        assert_eq!(evictions_required(10, 10), 1);
-        assert_eq!(evictions_required(1, 1), 1);
-    }
-
-    #[test]
-    fn frees_every_excess_slot_plus_the_new_session() {
-        assert_eq!(evictions_required(13, 10), 4);
-        assert_eq!(evictions_required(200, 100), 101);
-    }
-
-    #[test]
-    fn invalid_zero_limit_never_evicts() {
-        // 上限为 0 由配置校验拒绝；存储层不为此腾位，也不越权注销任何会话。
-        assert_eq!(evictions_required(3, 0), 0);
+    fn evictions_free_exactly_one_slot_for_the_new_session() {
+        for (active, limit, expected) in [
+            (0, 10, 0),
+            (9, 10, 0),
+            (1, 100, 0),
+            (10, 10, 1),
+            (1, 1, 1),
+            (13, 10, 4),
+            (200, 100, 101),
+            // 上限为 0 由配置校验拒绝；存储层不为此腾位，也不越权注销任何会话。
+            (3, 0, 0),
+        ] {
+            assert_eq!(evictions_required(active, limit), expected, "{active}/{limit}");
+        }
     }
 }

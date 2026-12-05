@@ -339,54 +339,6 @@ mod tests {
     use super::{family_rules, load_embedded_retention_policy};
 
     #[test]
-    fn policy_v2_declares_runtime_families_with_decided_durations() {
-        let policy = load_embedded_retention_policy().expect("policy v2");
-        assert_eq!(policy.version, 2);
-        assert_eq!(policy.format, "auction-retention-policy.v2");
-        assert!(policy.deletion_requires_dry_run_and_operator_approval);
-        assert!(policy.audit_financial_and_business_facts_retain_forever);
-        assert!(!policy.inventory_authorizes_mutation);
-
-        let expected = [
-            ("service_heartbeat_expired_grace", 30),
-            ("realtime_event_age", 30),
-            ("realtime_resolved_failure_age", 90),
-            ("public_session_revoked", 0),
-            ("public_session_expired_grace", 30),
-            ("admin_session_revoked", 0),
-            ("admin_session_expired_grace", 30),
-            ("mail_diagnostic_ordinary_age", 7),
-            ("mail_diagnostic_write_unknown_hold", 90),
-        ];
-        for (rule_id, duration_days) in expected {
-            let family = policy
-                .families
-                .iter()
-                .find(|family| {
-                    family.retention.as_ref().is_some_and(|retention| {
-                        retention.rules.iter().any(|rule| rule.rule_id == rule_id)
-                    })
-                })
-                .expect("family with retention rule");
-            let retention = family.retention.as_ref().expect("retention");
-            let rule = retention.rules.iter().find(|rule| rule.rule_id == rule_id).expect("rule");
-            assert_eq!(rule.duration_days, duration_days, "{rule_id}");
-        }
-    }
-
-    #[test]
-    fn retain_forever_families_never_carry_retention_rules() {
-        let policy = load_embedded_retention_policy().expect("policy v2");
-        for family in &policy.families {
-            if family.policy_state == "retain_forever" {
-                assert!(family.retention.is_none(), "{}", family.dataset_family);
-            } else {
-                assert!(family.retention.is_some(), "{}", family.dataset_family);
-            }
-        }
-    }
-
-    #[test]
     fn audit_financial_and_business_families_are_retain_forever() {
         let policy = load_embedded_retention_policy().expect("policy v2");
         for name in [

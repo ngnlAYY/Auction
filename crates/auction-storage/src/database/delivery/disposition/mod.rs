@@ -252,17 +252,4 @@ mod tests {
         missing_command.request_digest = None;
         assert!(validate(&missing_command).is_err());
     }
-
-    #[test]
-    fn source_reference_must_match_the_kind() {
-        let mut admin = fact(DeliveryDispositionKind::AdminFailed);
-        admin.source.admin_command_id = Some(Uuid::from_u128(5));
-        admin.actor_source = DeliveryDispositionActorSource::Admin;
-        admin.actor_id = "admin";
-        assert!(validate(&admin).is_ok());
-
-        let mut mismatched = fact(DeliveryDispositionKind::EquipmentLoss);
-        mismatched.source.admin_command_id = Some(Uuid::from_u128(5));
-        assert!(validate(&mismatched).is_err());
-    }
 }

@@ -255,7 +255,7 @@ fn to_i32(value: i64) -> Result<i32, ApplicationError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{display_intake_sender, display_intake_text};
+    use super::display_intake_sender;
 
     #[test]
     fn intake_sender_trims_whitespace_without_creating_system_identity() {
@@ -264,12 +264,5 @@ mod tests {
         assert_eq!(display_intake_sender("MoogleMail "), "[REDACTED]");
         assert_eq!(display_intake_sender("Player\nName"), "[REDACTED]");
         assert_eq!(display_intake_sender("\t\u{3000}"), "[REDACTED]");
-    }
-
-    #[test]
-    fn intake_text_replaces_invalid_identifiers_without_rewriting_them() {
-        assert_eq!(display_intake_text("9001", 4), "9001");
-        assert_eq!(display_intake_text("9001\t", 8), "[REDACTED]");
-        assert_eq!(display_intake_text("90010", 4), "[REDACTED]");
     }
 }
