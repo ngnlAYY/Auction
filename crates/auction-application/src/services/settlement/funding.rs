@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Instant};
 use auction_domain::SettlementWorld;
 
 use crate::errors::diagnostics::{
-    DiagnosticContext, DiagnosticError, DiagnosticLevel, diagnostic_id, record_error,
+    DiagnosticContext, DiagnosticError, DiagnosticLevel, SafeErrorKind, diagnostic_id, record_error,
 };
 use crate::ports::settlement::{
     FundingCashGateProvider, FundingCommitOutcome, FundingError, FundingPreview,
@@ -63,45 +63,13 @@ impl FundingReconciliationService {
                 deadline,
             })
             .await
-            .map_err(|error| {
-                record_error(
-                    DiagnosticLevel::Warn,
-                    error.diagnostic_kind(),
-                    "funding",
-                    "execute_funding",
-                    DiagnosticContext {
-                        command_id: diagnostic_id(&command.command_id),
-                        ..Default::default()
-                    },
-                );
-                FundingError::Unproven
-            })?;
+            .map_err(|error| unproven(error.diagnostic_kind(), "execute_funding", &command))?;
         prepared.check_current().await.map_err(|error| {
-            record_error(
-                DiagnosticLevel::Warn,
-                error.diagnostic_kind(),
-                "funding",
-                "validate_evidence_freshness",
-                DiagnosticContext {
-                    command_id: diagnostic_id(&command.command_id),
-                    ..Default::default()
-                },
-            );
-            FundingError::Unproven
+            unproven(error.diagnostic_kind(), "validate_evidence_freshness", &command)
         })?;
-        let commit = prepared.begin_commit().map_err(|error| {
-            record_error(
-                DiagnosticLevel::Warn,
-                error.diagnostic_kind(),
-                "funding",
-                "acquire_commit_guard",
-                DiagnosticContext {
-                    command_id: diagnostic_id(&command.command_id),
-                    ..Default::default()
-                },
-            );
-            FundingError::Unproven
-        })?;
+        let commit = prepared
+            .begin_commit()
+            .map_err(|error| unproven(error.diagnostic_kind(), "acquire_commit_guard", &command))?;
         match self.writer.reconcile_funding(&command, commit.snapshot(), gate).await {
             Ok(FundingCommitOutcome::Committed(result)) => {
                 commit.confirm_committed();
@@ -127,4 +95,20 @@ impl FundingReconciliationService {
             }
         }
     }
+}
+
+/// 证据未能证明可提交时按警告记下阶段与命令 ID，并统一失败关闭为 `Unproven`。
+fn unproven(
+    safe_kind: SafeErrorKind,
+    phase: &'static str,
+    command: &FundingReconciliationCommand,
+) -> FundingError {
+    record_error(
+        DiagnosticLevel::Warn,
+        safe_kind,
+        "funding",
+        phase,
+        DiagnosticContext { command_id: diagnostic_id(&command.command_id), ..Default::default() },
+    );
+    FundingError::Unproven
 }

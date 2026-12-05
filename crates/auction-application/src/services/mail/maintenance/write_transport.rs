@@ -14,22 +14,6 @@ use crate::ports::consignment::{
     ConsignmentError, ConsignmentFuture, DispositionAction, DispositionProofSignature, PostPermit,
 };
 
-/// 处置证明未暴露独立观察 UUID 时，以证明摘要与签收状态派生稳定观察身份。
-///
-/// 同一证明内容与同一签收状态重放得到同一 ID；不同证明内容或不同签收状态不能复用原观察
-/// 身份。`signed` 必须原样取自 `DispositionProof::into_signed().is_some()`，不能用页面文本
-/// 或适配器自己的判断代替。集成适配器必须在该关系成立后使用本函数或真实观察 ID。
-pub fn disposition_proof_observation_id(proof_digest: [u8; 32], signed: bool) -> Uuid {
-    let mut bytes = Vec::with_capacity(80);
-    bytes.extend_from_slice(b"auction/consignment/disposition-proof-observation/v1\0");
-    bytes.extend_from_slice(&proof_digest);
-    match signed {
-        true => bytes.extend_from_slice(b"\0signed"),
-        false => bytes.extend_from_slice(b"\0unsigned"),
-    }
-    Uuid::new_v5(&Uuid::NAMESPACE_URL, &bytes)
-}
-
 /// 已准备但尚未起写的 处置会话；只暴露起写与证据绑定需要的安全摘要。
 pub trait PreparedDisposition: Send {
     /// 认证会话绑定摘要。
@@ -213,24 +197,6 @@ impl SignedConsignmentProof {
 
 #[cfg(test)]
 mod tests {
-    use super::disposition_proof_observation_id;
-
-    #[test]
-    fn proof_observation_id_is_stable_and_content_bound() {
-        let unsigned = disposition_proof_observation_id([9; 32], false);
-        assert_eq!(unsigned, disposition_proof_observation_id([9; 32], false));
-        assert_ne!(unsigned, disposition_proof_observation_id([10; 32], false));
-        assert!(!unsigned.is_nil());
-    }
-
-    #[test]
-    fn proof_observation_id_separates_signed_and_unsigned_proofs() {
-        let unsigned = disposition_proof_observation_id([9; 32], false);
-        let signed = disposition_proof_observation_id([9; 32], true);
-        assert_ne!(unsigned, signed);
-        assert_eq!(signed, disposition_proof_observation_id([9; 32], true));
-    }
-
     #[test]
     fn signed_consignment_proof_debug_redacts_hmac_mac() {
         use uuid::Uuid;

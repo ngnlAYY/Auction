@@ -5,7 +5,7 @@ use std::sync::Arc;
 use auction_domain::CommandId;
 use uuid::Uuid;
 
-use super::resolve::{Stream, system_id};
+use super::resolve::{stream, system_id};
 use crate::ports::consignment::{
     ConsignmentError, PaymentReminderStore, RecoveryOperation, RemindContract, ReminderReceipt,
     ScanCursor, ScanPage,
@@ -16,7 +16,7 @@ use crate::ports::core::RequestHash;
 const PAYMENT_REMINDER_KIND: &str = "payment_reminder";
 
 fn remind_command(contract_id: Uuid) -> (CommandId, RequestHash) {
-    let mut stream = Stream::new(RecoveryOperation::Remind, contract_id);
+    let mut stream = stream(RecoveryOperation::Remind, contract_id);
     stream.text(PAYMENT_REMINDER_KIND);
     let mut key = contract_id.as_bytes().to_vec();
     key.extend_from_slice(&(PAYMENT_REMINDER_KIND.len() as u64).to_be_bytes());

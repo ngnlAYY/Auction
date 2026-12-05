@@ -30,7 +30,6 @@ pub enum FundingUnavailable {
     BoundaryUnproven,
     OpeningBlocked,
     GlobalRecordOnlyConflict,
-    EvidenceCapabilityMissing,
 }
 
 /// 只读预检：不取资金锁；认证 Bot UID 由装配注入，不由调用方传入。

@@ -1,8 +1,6 @@
 //! 购买用例的核心测试：规范编码黄金向量、摘要对每个字段敏感、客户端校验先于存储、资金预检映射。
 
-use std::future::Future;
 use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll, Waker};
 
 use auction_domain::consignment::purchase::{PurchaseFunding, PurchaseInput, RepriceInput};
 use auction_domain::consignment::{
@@ -20,17 +18,7 @@ use crate::ports::consignment::{
     RepriceV2Store,
 };
 use crate::ports::settlement::consignment_funding::{FundingPreflightFact, FundingUnavailable};
-
-fn run<T>(future: impl Future<Output = T>) -> T {
-    let mut future = std::pin::pin!(future);
-    let mut cx = Context::from_waker(Waker::noop());
-    for _ in 0..4 {
-        if let Poll::Ready(result) = future.as_mut().poll(&mut cx) {
-            return result;
-        }
-    }
-    panic!("内存假实现未在预期轮数内完成")
-}
+use crate::ports::test_support::block_on;
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
@@ -184,7 +172,7 @@ fn service() -> (Arc<Recorder>, PurchaseCommandService) {
 fn purchase_hands_canonical_hash_to_store_and_ignores_request_id() {
     let (recorder, service) = service();
     for request_id in [None, Some("req-1".to_owned())] {
-        run(service.purchase(buyer(), client_command_id(), purchase_input(), request_id))
+        block_on(service.purchase(buyer(), client_command_id(), purchase_input(), request_id))
             .expect("购买应转交存储");
     }
     let sent = recorder.purchases.lock().expect("锁");
@@ -200,13 +188,18 @@ fn invalid_client_inputs_never_reach_the_store() {
     // 非 UUIDv4（后台派生的 v5、nil）的命令 ID 不得占用账本。
     for bad in [Uuid::nil(), Uuid::new_v5(&Uuid::NAMESPACE_URL, b"system")] {
         assert_eq!(
-            run(service.purchase(buyer(), CommandId::from_uuid(bad), purchase_input(), None)),
+            block_on(service.purchase(buyer(), CommandId::from_uuid(bad), purchase_input(), None)),
             Err(ConsignmentError::InvalidCommandId)
         );
     }
     assert!(
-        run(service.purchase(buyer(), client_command_id(), purchase_input(), Some(String::new())))
-            .is_err()
+        block_on(service.purchase(
+            buyer(),
+            client_command_id(),
+            purchase_input(),
+            Some(String::new())
+        ))
+        .is_err()
     );
     let reprice = RepriceInput {
         seller_user_id: buyer(),
@@ -215,7 +208,7 @@ fn invalid_client_inputs_never_reach_the_store() {
         price: price(120),
     };
     assert_eq!(
-        run(service.reprice(CommandId::from_uuid(Uuid::nil()), reprice, None)),
+        block_on(service.reprice(CommandId::from_uuid(Uuid::nil()), reprice, None)),
         Err(ConsignmentError::InvalidCommandId)
     );
     assert!(recorder.purchases.lock().expect("锁").is_empty());
@@ -240,11 +233,7 @@ fn funding_freeze_exists_only_for_ready_preflight() {
         ("42", FundingAccountingMode::RecordOnly, boundary_at)
     );
     // 反例：任一不可用原因都不得冻结，也不得放行购买。
-    for reason in [
-        FundingUnavailable::AccountMissing,
-        FundingUnavailable::OpeningBlocked,
-        FundingUnavailable::EvidenceCapabilityMissing,
-    ] {
+    for reason in [FundingUnavailable::AccountMissing, FundingUnavailable::OpeningBlocked] {
         let blocked = FundingPreflightFact::Unavailable(reason);
         assert_eq!(purchase_funding(&blocked), PurchaseFunding::Unavailable);
     }

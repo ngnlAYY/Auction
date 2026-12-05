@@ -27,11 +27,12 @@ use crate::ports::consignment::{
     LookupRetryAfter, LookupTransientReason, StoredListingDecision, UnrecordedListingRejection,
 };
 use crate::ports::core::{Clock, TransactionFuture};
+use crate::ports::test_support::block_on;
 use crate::services::consignment::encoding::{
     lookup_command_identity, lookup_reap_exhausted_identity,
 };
 use crate::services::consignment::tests::{
-    FAKE_KEY, LISTING_ID, WORK_ID, identity, price, run, time, version,
+    FAKE_KEY, LISTING_ID, WORK_ID, identity, price, time, version,
 };
 use crate::services::consignment::{ListingLookupRound, ResolveListingService};
 
@@ -75,7 +76,7 @@ impl ResolutionFixture {
     }
 
     fn run(&self) -> Result<ListingLookupRound, ConsignmentError> {
-        run(self.service().run_once(request(), pending()))
+        block_on(self.service().run_once(request(), pending()))
     }
 
     fn prepare_dispatch(&self, dispatch: LookupDispatch) {
@@ -199,7 +200,7 @@ fn changed(state: ListingState, reason: Option<ListingReason>) -> ListingLookupE
 fn paused_round_never_claims_or_opens() {
     let fixture = ResolutionFixture::default();
     let service = fixture.service_with(fixture.equipment.clone(), || true, 2);
-    assert_eq!(run(service.run_once(request(), pending())), Ok(ListingLookupRound::Paused));
+    assert_eq!(block_on(service.run_once(request(), pending())), Ok(ListingLookupRound::Paused));
     assert!(fixture.work.claim.take_calls().is_empty());
     assert!(fixture.work.permit_status.take_calls().is_empty());
     assert!(fixture.equipment.open.take_calls().is_empty());
@@ -233,7 +234,7 @@ fn idle_round_uses_latest_persistent_permit_bound_and_handles_new_pause() {
         move || calls.fetch_add(1, Ordering::Relaxed) > 0,
         2,
     );
-    assert_eq!(run(service.run_once(request(), pending())), Ok(ListingLookupRound::Paused));
+    assert_eq!(block_on(service.run_once(request(), pending())), Ok(ListingLookupRound::Paused));
     assert_eq!(fixture.work.claim.take_calls().len(), 1);
     assert!(fixture.work.permit_status.take_calls().is_empty());
     assert!(fixture.equipment.open.take_calls().is_empty());
@@ -279,7 +280,7 @@ fn dispatch_denial_pause_epoch_and_deadline_never_send() {
         fixture.prepare_dispatch(dispatch);
         fixture.work.abandon.reply(Ok(LookupLeaseUpdate::Applied(())));
         let service = fixture.service_with(fixture.equipment.clone(), || false, now);
-        assert_eq!(run(service.run_once(request(), pending())), Ok(expected));
+        assert_eq!(block_on(service.run_once(request(), pending())), Ok(expected));
     }
     let paused_calls = AtomicUsize::new(0);
     let service = fixture.service_with(
@@ -289,7 +290,7 @@ fn dispatch_denial_pause_epoch_and_deadline_never_send() {
     );
     fixture.prepare_dispatch(LookupDispatch::Allowed { deadline: time(7) });
     fixture.work.abandon.reply(Ok(LookupLeaseUpdate::Lost));
-    assert_eq!(run(service.run_once(request(), pending())), Ok(ListingLookupRound::Paused));
+    assert_eq!(block_on(service.run_once(request(), pending())), Ok(ListingLookupRound::Paused));
     let paused_after_confirm = AtomicUsize::new(0);
     let service = fixture.service_with(
         fixture.equipment.clone(),
@@ -298,7 +299,7 @@ fn dispatch_denial_pause_epoch_and_deadline_never_send() {
     );
     fixture.prepare_dispatch(LookupDispatch::Allowed { deadline: time(7) });
     fixture.work.abandon.reply(Ok(LookupLeaseUpdate::Applied(())));
-    assert_eq!(run(service.run_once(request(), pending())), Ok(ListingLookupRound::Paused));
+    assert_eq!(block_on(service.run_once(request(), pending())), Ok(ListingLookupRound::Paused));
 
     fixture.work.claim.reply(Ok(Some(claim(4, credential()))));
     assert_eq!(fixture.run(), Ok(ListingLookupRound::LeaseLost));
@@ -311,7 +312,7 @@ fn dispatch_denial_pause_epoch_and_deadline_never_send() {
     .unwrap();
     fixture.work.claim.reply(Ok(Some(claim(3, credential()))));
     assert_eq!(
-        run(fixture.service().run_once(wrong_token, pending())),
+        block_on(fixture.service().run_once(wrong_token, pending())),
         Ok(ListingLookupRound::LeaseLost)
     );
     assert_eq!(fixture.work.abandon.take_calls(), [(fence(), LookupAbandonment::NotSent); 6]);
@@ -602,14 +603,14 @@ fn shutdown_before_send_or_in_flight_uses_the_correct_permit_fence() {
         fixture.service_with(Arc::new(PendingEquipment(fixture.equipment.clone())), || false, 2);
     fixture.prepare_dispatch(LookupDispatch::Allowed { deadline: time(7) });
     fixture.work.abandon.reply(Ok(LookupLeaseUpdate::Applied(())));
-    assert_eq!(run(service.run_once(request(), ready(()))), Ok(ListingLookupRound::Cancelled));
+    assert_eq!(block_on(service.run_once(request(), ready(()))), Ok(ListingLookupRound::Cancelled));
     fixture.assert_no_network_or_apply();
 
     fixture.prepare_dispatch(LookupDispatch::Allowed { deadline: time(7) });
     fixture.equipment.lookup.reply(Ok(snapshot(3, "测试持有人", true)));
     fixture.work.abandon.reply(Ok(LookupLeaseUpdate::Applied(())));
     assert_eq!(
-        run(service.run_once(request(), on_second_poll())),
+        block_on(service.run_once(request(), on_second_poll())),
         Ok(ListingLookupRound::Cancelled)
     );
     assert_eq!(fixture.equipment.lookup.take_calls(), [(identity(), time(7))]);

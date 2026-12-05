@@ -5,13 +5,13 @@
 use auction_domain::CommandId;
 use uuid::Uuid;
 
-use super::resolve::{Stream, system_id};
+use super::resolve::{stream, system_id};
 use crate::ports::consignment::RecoveryOperation;
 use crate::ports::core::RequestHash;
 
 /// `deliver_right_notice`：账本目标是通知工作，摘要含通知种类。
 pub fn deliver_right_notice_command(work_id: Uuid, notice_kind: &str) -> (CommandId, RequestHash) {
-    let mut stream = Stream::new(RecoveryOperation::DeliverRightNotice, work_id);
+    let mut stream = stream(RecoveryOperation::DeliverRightNotice, work_id);
     stream.text(notice_kind);
     let mut key = work_id.as_bytes().to_vec();
     key.extend_from_slice(&(notice_kind.len() as u64).to_be_bytes());

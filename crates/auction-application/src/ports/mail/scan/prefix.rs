@@ -39,7 +39,6 @@ pub struct MailPrefixScan {
     pub(super) seen: HashSet<String>,
     pub(super) newest: Option<MailScanWatermark>,
     pub(super) found_anchor: bool,
-    pub(super) rows: usize,
 }
 
 impl MailPrefixScan {
@@ -55,13 +54,7 @@ impl MailPrefixScan {
             seen: HashSet::new(),
             newest: None,
             found_anchor: false,
-            rows: 0,
         }
-    }
-
-    /// 已观察行数；只用于预算与指标，不参与裁决。
-    pub fn rows(&self) -> usize {
-        self.rows
     }
 
     /// 是否已读到锚点行；调用方据此在本页结束后停止翻页。
@@ -89,7 +82,6 @@ impl MailPrefixScan {
             return Err(MailScanReason::OrderViolation);
         }
         self.previous_at = Some(observed_at);
-        self.rows += 1;
 
         if self.found_anchor {
             // 锚点之后只允许更旧的 MID：同分钟并列时远端不保证 MID 顺序，更大的 MID 出现在

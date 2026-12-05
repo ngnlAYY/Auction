@@ -81,16 +81,7 @@ where
                         ) {
                             return Err(crate::ports::core::CommandLedgerError::Conflict.into());
                         }
-                        if stored.result_code != "accepted" {
-                            return Err(crate::ports::core::CompetitionTransactionError::Failed(
-                                "慢速代理命令账本结果分类不支持重放".to_owned(),
-                            )
-                            .into());
-                        }
-                        let replayed: CompetitionPlan =
-                            serde_json::from_slice(&stored.result_payload)?;
-                        slow_replay::validate(&command, &replayed)?;
-                        return Ok(replayed);
+                        return replay_slow_proxy(&command, &stored);
                     }
 
                     let snapshot = match transaction.load_for_update(lot_id).await {
@@ -163,18 +154,7 @@ where
                         CommandInsert::Inserted => {}
                         // 并发同 ID 已提交：返回账本里已经应用的同一计划，不重复推进。
                         CommandInsert::Duplicate(stored) => {
-                            if stored.result_code != "accepted" {
-                                return Err(
-                                    crate::ports::core::CompetitionTransactionError::Failed(
-                                        "慢速代理命令账本结果分类不支持重放".to_owned(),
-                                    )
-                                    .into(),
-                                );
-                            }
-                            let replayed: CompetitionPlan =
-                                serde_json::from_slice(&stored.result_payload)?;
-                            slow_replay::validate(&command, &replayed)?;
-                            return Ok(replayed);
+                            return replay_slow_proxy(&command, &stored);
                         }
                     }
                     transaction
@@ -351,6 +331,22 @@ where
             })
             .await
     }
+}
+
+/// 慢速代理同 ID 命中账本（先查命中或并发插入撞上）时只重放已接受的原计划，并核对它仍属于本命令。
+fn replay_slow_proxy(
+    command: &ExecuteSlowProxyCommand,
+    stored: &StoredCommand,
+) -> Result<CompetitionPlan, ApplicationError> {
+    if stored.result_code != "accepted" {
+        return Err(crate::ports::core::CompetitionTransactionError::Failed(
+            "慢速代理命令账本结果分类不支持重放".to_owned(),
+        )
+        .into());
+    }
+    let replayed: CompetitionPlan = serde_json::from_slice(&stored.result_payload)?;
+    slow_replay::validate(command, &replayed)?;
+    Ok(replayed)
 }
 
 fn map_slow_proxy_planning_error(error: DomainError) -> ApplicationError {

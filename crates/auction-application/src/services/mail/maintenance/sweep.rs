@@ -387,18 +387,7 @@ mod tests {
         MoogleMailboxSweepPosition, MoogleMailboxUnprovenSend,
     };
     use crate::ports::operations::ExternalWriteActivity;
-
-    fn block_on<F: std::future::Future>(future: F) -> F::Output {
-        let waker = std::task::Waker::noop();
-        let mut context = std::task::Context::from_waker(waker);
-        let mut future = Box::pin(future);
-        loop {
-            match future.as_mut().poll(&mut context) {
-                std::task::Poll::Ready(value) => return value,
-                std::task::Poll::Pending => std::thread::yield_now(),
-            }
-        }
-    }
+    use crate::ports::test_support::block_on;
 
     struct NoopClock;
     impl Clock for NoopClock {

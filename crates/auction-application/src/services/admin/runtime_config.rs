@@ -439,6 +439,7 @@ mod tests {
         AdminRuntimeSnapshot, AdminRuntimeStoredCommand, AdminRuntimeUpdateCommand,
     };
     use crate::ports::core::{ApplicationFuture, Clock, RequestHash};
+    use crate::ports::test_support::block_on;
 
     #[test]
     fn worker_restart_state_requires_complete_comparable_evidence() {
@@ -780,19 +781,6 @@ mod tests {
 
     fn is_conflict(error: &ApplicationError) -> bool {
         matches!(error, ApplicationError::AdminRuntime(AdminRuntimeConfigError::CommandConflict))
-    }
-
-    /// 只轮询立即就绪的内存端口，不引入额外异步运行时依赖。
-    fn block_on<F: std::future::Future>(future: F) -> F::Output {
-        let waker = std::task::Waker::noop();
-        let mut context = std::task::Context::from_waker(waker);
-        let mut future = Box::pin(future);
-        loop {
-            match future.as_mut().poll(&mut context) {
-                std::task::Poll::Ready(value) => return value,
-                std::task::Poll::Pending => std::hint::spin_loop(),
-            }
-        }
     }
 
     #[test]

@@ -9,57 +9,20 @@ use auction_domain::CommandId;
 use uuid::Uuid;
 
 use crate::ports::consignment::{
-    AutoRelistSetting, ConsignmentError, DepositActor, PendingResolution, RecoveryOperation,
-    ResolveReceipt, ResolveReturn, ReturnDispositionStore, ScanCursor, ScanPage,
+    AutoRelistSetting, ConsignmentError, PendingResolution, RecoveryOperation, ResolveReceipt,
+    ResolveReturn, ReturnDispositionStore, ScanCursor, ScanPage,
 };
 use crate::ports::core::RequestHash;
-use crate::services::consignment::deposit::encoding::COMMAND_PREFIX_V2;
+use crate::services::consignment::deposit::encoding::{CommandEncoding, named_system_command_id};
 
-/// 规范字节构建器：`prefix || text(operation) || text(actor 类型) || text(服务引用) || target || inputs`。
-pub(super) struct Stream {
-    bytes: Vec<u8>,
-}
-
-impl Stream {
-    /// 写入前缀、操作、worker actor 与目标 UUID。
-    pub(super) fn new(operation: RecoveryOperation, target: Uuid) -> Self {
-        let mut stream = Self { bytes: COMMAND_PREFIX_V2.to_vec() };
-        stream.text(operation.as_str());
-        stream.text(operation.actor_kind());
-        stream.text(DepositActor::DEPOSIT_SERVICE_REF);
-        stream.uuid(target);
-        stream
-    }
-
-    pub(super) fn u64(&mut self, value: u64) {
-        self.bytes.extend_from_slice(&value.to_be_bytes());
-    }
-
-    pub(super) fn uuid(&mut self, value: Uuid) {
-        self.bytes.extend_from_slice(value.as_bytes());
-    }
-
-    pub(super) fn text(&mut self, value: &str) {
-        self.u64(value.len() as u64);
-        self.bytes.extend_from_slice(value.as_bytes());
-    }
-
-    pub(super) fn digest(&mut self, value: &[u8; 32]) {
-        self.bytes.extend_from_slice(value);
-    }
-
-    pub(super) fn request_hash(&self) -> RequestHash {
-        RequestHash::from_canonical_bytes(&self.bytes)
-    }
+/// 规范字节头部：`prefix || text(operation) || text(actor 类型) || text(服务引用) || target`。
+pub(super) fn stream(operation: RecoveryOperation, target: Uuid) -> CommandEncoding {
+    CommandEncoding::service(operation.as_str(), operation.actor_kind(), target)
 }
 
 /// 系统命令身份：`UUIDv5(NAMESPACE_URL, prefix || text(operation) || 业务键)`。
 pub(super) fn system_id(operation: RecoveryOperation, business_key: &[u8]) -> CommandId {
-    let mut input = COMMAND_PREFIX_V2.to_vec();
-    input.extend_from_slice(&(operation.as_str().len() as u64).to_be_bytes());
-    input.extend_from_slice(operation.as_str().as_bytes());
-    input.extend_from_slice(business_key);
-    CommandId::from_uuid(Uuid::new_v5(&Uuid::NAMESPACE_URL, &input))
+    named_system_command_id(operation.as_str(), business_key)
 }
 
 /// `resolve_return`：业务键为消费 ID（每个消费只处置一次）；摘要含接管与冻结的自动重列配置。
@@ -68,10 +31,10 @@ fn resolve_command(
     intake_id: Uuid,
     setting: AutoRelistSetting,
 ) -> (CommandId, RequestHash) {
-    let mut stream = Stream::new(RecoveryOperation::ResolveReturn, intake_id);
+    let mut stream = stream(RecoveryOperation::ResolveReturn, intake_id);
     stream.uuid(consumption_id);
     stream.u64(u64::from(setting.enabled));
-    stream.digest(&setting.config_digest);
+    stream.bytes(&setting.config_digest);
     (system_id(RecoveryOperation::ResolveReturn, consumption_id.as_bytes()), stream.request_hash())
 }
 

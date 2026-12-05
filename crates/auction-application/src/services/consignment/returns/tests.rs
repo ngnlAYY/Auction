@@ -1,8 +1,6 @@
 //! 退件接管应用服务的核心测试：POST 许可只在首次提交时铸造；命令身份只由业务键决定。
 
-use std::future::Future;
 use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll, Waker};
 
 use auction_domain::CommandId;
 use auction_domain::SettlementWorld;
@@ -17,14 +15,7 @@ use crate::ports::consignment::{
     AcquireReceipt, AcquireReturn, ConsignmentError, ConsignmentFuture, ConsumeReceipt,
     ConsumeReturn, ReturnIntakeStore, StartReceipt, StartReturnTake, WriteStart, WriteStartOutcome,
 };
-
-/// 假端口的 future 立即就绪，不需要运行时。
-fn run<T>(future: impl Future<Output = T>) -> T {
-    match std::pin::pin!(future).poll(&mut Context::from_waker(Waker::noop())) {
-        Poll::Ready(value) => value,
-        Poll::Pending => panic!("假实现的 future 必须立即就绪"),
-    }
-}
+use crate::ports::test_support::block_on;
 
 /// 只回放预置起写结果、并记录收到的命令的假端口。
 struct ScriptedStore {
@@ -109,7 +100,7 @@ fn facts(mid: &str) -> ReturnIntakeFacts {
 fn permit_is_minted_only_for_the_first_committed_start() {
     let first = ReturnService::new(ScriptedStore::new(true));
     let WriteStart::FirstCommitted { permit, .. } =
-        run(first.start_take(input(1))).expect("首次提交")
+        block_on(first.start_take(input(1))).expect("首次提交")
     else {
         panic!("首次提交必须携带许可");
     };
@@ -120,7 +111,7 @@ fn permit_is_minted_only_for_the_first_committed_start() {
     // 已有成功起写的工作：新 fence、新命令 ID 与重放都只得“已提交”，没有许可。
     let already = ReturnService::new(ScriptedStore::new(false));
     assert!(matches!(
-        run(already.start_take(input(2))).expect("已提交"),
+        block_on(already.start_take(input(2))).expect("已提交"),
         WriteStart::AlreadyCommitted(_)
     ));
 }
@@ -129,8 +120,8 @@ fn permit_is_minted_only_for_the_first_committed_start() {
 fn start_command_id_follows_the_fence_and_acquire_id_only_the_mail_key() {
     let store = ScriptedStore::new(true);
     let service = ReturnService::new(store.clone());
-    run(service.start_take(input(1))).expect("起写");
-    run(service.start_take(input(2))).expect("起写");
+    block_on(service.start_take(input(1))).expect("起写");
+    block_on(service.start_take(input(2))).expect("起写");
     let ids: Vec<_> =
         store.started.lock().expect("记录锁").iter().map(|command| command.command_id).collect();
     assert_ne!(ids[0], ids[1], "过租后的新 fence 必须是新命令 ID，旧 fence 的拒绝不占它");
@@ -139,7 +130,7 @@ fn start_command_id_follows_the_fence_and_acquire_id_only_the_mail_key() {
     let mut other_observation = facts("557");
     other_observation.rts_observation_id = Uuid::from_u128(99);
     for candidate in [facts("557"), other_observation, facts("558")] {
-        let _ = run(service.acquire(candidate));
+        let _ = block_on(service.acquire(candidate));
     }
     let acquired = store.acquired.lock().expect("记录锁").clone();
     assert_eq!(acquired[0], acquired[1]);

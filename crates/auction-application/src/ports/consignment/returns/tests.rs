@@ -1,8 +1,5 @@
 //! 退件接管端口回归（核心：Take 起写许可只发一次、接管判定失败关闭、消费只一次），用内存假实现。
 
-use std::future::Future;
-use std::task::{Context, Poll, Waker};
-
 use auction_domain::CommandId;
 use auction_domain::SettlementWorld;
 use auction_domain::consignment::OriginalMailKey;
@@ -21,13 +18,7 @@ use crate::ports::consignment::deposit::{PostPermit, WriteStart, WriteStartOutco
 use crate::ports::consignment::errors::ConsignmentError;
 use crate::ports::consignment::errors::DepositBusinessRejection;
 use crate::ports::core::RequestHash;
-
-fn run<T>(future: impl Future<Output = T>) -> T {
-    match std::pin::pin!(future).poll(&mut Context::from_waker(Waker::noop())) {
-        Poll::Ready(value) => value,
-        Poll::Pending => panic!("假实现的 future 必须立即就绪"),
-    }
-}
+use crate::ports::test_support::block_on;
 
 fn id(byte: u8) -> Uuid {
     Uuid::from_bytes([byte; 16])
@@ -64,7 +55,7 @@ fn acquire(
     command: u8,
 ) -> Result<AcquireReceipt, ConsignmentError> {
     fake.seed_sent_at(id(2), at(1));
-    run(fake.acquire_return(AcquireReturn {
+    block_on(fake.acquire_return(AcquireReturn {
         command_id: CommandId::from_uuid(id(command)),
         request_hash: RequestHash::new([command; 32]),
         facts: intake_facts(mid, leg),
@@ -90,7 +81,7 @@ fn start(
 ) -> Result<WriteStartOutcome, ConsignmentError> {
     let command_id =
         start_return_take_command_id(receipt.intake_id, receipt.work_id, id(attempt), fence);
-    run(fake.start_return_take(StartReturnTake {
+    block_on(fake.start_return_take(StartReturnTake {
         command_id,
         request_hash: RequestHash::new([attempt; 32]),
         intake_id: receipt.intake_id,
@@ -179,7 +170,7 @@ fn acquire_is_unique_per_k_and_per_leg_and_fails_closed_on_contradictions() {
     assert!(acquire(&fake, "202", ReturnLeg::Carrier, 13).is_err());
     fake.seed_sent_at(id(2), at(9));
     assert!(
-        run(fake.acquire_return(AcquireReturn {
+        block_on(fake.acquire_return(AcquireReturn {
             command_id: CommandId::from_uuid(id(14)),
             request_hash: RequestHash::new([14; 32]),
             facts: intake_facts("203", ReturnLeg::Carrier),
@@ -195,7 +186,7 @@ fn consume(
     command: u8,
     observation: u8,
 ) -> Result<super::ConsumeReceipt, ConsignmentError> {
-    run(fake.consume_return(ConsumeReturn {
+    block_on(fake.consume_return(ConsumeReturn {
         command_id: CommandId::from_uuid(id(command)),
         request_hash: RequestHash::new([command; 32]),
         intake_id: receipt.intake_id,
@@ -304,7 +295,7 @@ fn an_unsigned_validator_or_a_wrong_command_reference_never_consumes() {
             proof_digest: [3; 32],
         };
         mutate(&mut request);
-        run(fake.consume_return(request))
+        block_on(fake.consume_return(request))
     };
     let conflict = ConsignmentError::Deposit(DepositBusinessRejection::EvidenceConflict);
     assert_eq!(with(37, |c| c.fence = 2).unwrap_err(), conflict);

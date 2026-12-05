@@ -6,7 +6,7 @@
 use auction_domain::CommandId;
 use uuid::Uuid;
 
-use super::resolve::{Stream, system_id};
+use super::resolve::{stream, system_id};
 use crate::ports::consignment::RecoveryOperation;
 use crate::ports::core::RequestHash;
 
@@ -16,7 +16,7 @@ pub fn open_sanction_command(
     cycle_id: Uuid,
     sanction_id: Uuid,
 ) -> (CommandId, RequestHash) {
-    let mut stream = Stream::new(RecoveryOperation::OpenSanction, cycle_id);
+    let mut stream = stream(RecoveryOperation::OpenSanction, cycle_id);
     stream.uuid(buyer_user_id);
     stream.uuid(sanction_id);
     (system_id(RecoveryOperation::OpenSanction, cycle_id.as_bytes()), stream.request_hash())
@@ -24,14 +24,14 @@ pub fn open_sanction_command(
 
 /// `apply_sanction`：业务键为处罚 ID（`(buyer, cycle)` 唯一对应的处罚）；账本目标是处罚，摘要含被处罚买家。
 pub fn apply_sanction_command(sanction_id: Uuid, buyer_user_id: Uuid) -> (CommandId, RequestHash) {
-    let mut stream = Stream::new(RecoveryOperation::ApplySanction, sanction_id);
+    let mut stream = stream(RecoveryOperation::ApplySanction, sanction_id);
     stream.uuid(buyer_user_id);
     (system_id(RecoveryOperation::ApplySanction, sanction_id.as_bytes()), stream.request_hash())
 }
 
 /// `reset_cycle`：业务键为原账号解禁事实（解禁命令 ID）；账本目标是买家，摘要含解禁事实。
 pub fn reset_cycle_command(buyer_user_id: Uuid, unban_fact_id: Uuid) -> (CommandId, RequestHash) {
-    let mut stream = Stream::new(RecoveryOperation::ResetCycle, buyer_user_id);
+    let mut stream = stream(RecoveryOperation::ResetCycle, buyer_user_id);
     stream.uuid(unban_fact_id);
     (system_id(RecoveryOperation::ResetCycle, unban_fact_id.as_bytes()), stream.request_hash())
 }

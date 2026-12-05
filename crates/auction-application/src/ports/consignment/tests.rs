@@ -1,7 +1,5 @@
 //! 寄售端口值对象、互斥结果、安全映射及进程内测试替身回归。
 
-use std::future::Future;
-use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use auction_domain::consignment::{
@@ -44,6 +42,7 @@ use crate::ports::consignment::work::{
     ListingLookupBudget, ListingLookupClaim, LookupClaimRequest, LookupFence, LookupWorkStore,
 };
 use crate::ports::core::RepositoryError;
+use crate::ports::test_support::block_on;
 
 const WORK_ID: Uuid = Uuid::from_u128(12);
 const LISTING_ID: Uuid = Uuid::from_u128(13);
@@ -1051,13 +1050,6 @@ fn terminal_projections_cannot_expose_write_actions() {
     }
 }
 
-fn finish<F: Future>(future: F) -> F::Output {
-    match std::pin::pin!(future).poll(&mut Context::from_waker(Waker::noop())) {
-        Poll::Ready(output) => output,
-        Poll::Pending => panic!("脚本端口必须立即返回"),
-    }
-}
-
 #[test]
 fn lookup_fake_rechecks_pause_before_consuming_claim() {
     let work = FakeLookupWork::default();
@@ -1069,11 +1061,11 @@ fn lookup_fake_rechecks_pause_before_consuming_claim() {
     // Worker 预检已通过。持久暂停在本次领取执行前生效。
     let claim_in_progress = work.claim(request.clone());
     work.set_external_access_paused(true);
-    assert!(finish(claim_in_progress).fixture().is_none());
+    assert!(block_on(claim_in_progress).fixture().is_none());
     assert!(work.claim.take_calls() == [request.clone()]);
 
     work.set_external_access_paused(false);
-    let claim = finish(work.claim(request.clone())).fixture().fixture();
+    let claim = block_on(work.claim(request.clone())).fixture().fixture();
     assert_eq!(claim.attempt(), 6);
     assert_eq!(claim.fence().work_id(), WORK_ID);
     assert!(work.claim.take_calls() == [request]);
@@ -1128,7 +1120,7 @@ fn registration_fake_records_every_policy_field() {
             policy,
         };
         assert_eq!(
-            finish(commands.register(command, None, None)),
+            block_on(commands.register(command, None, None)),
             Err(ConsignmentError::OutcomeUnknown)
         );
     }
@@ -1183,10 +1175,10 @@ fn scripted_ports_report_calls_and_preserve_unknown_outcomes() {
         ListingRegistered::new(LISTING_ID, price).fixture(),
     ))));
     assert_eq!(
-        finish(commands.register(registration(), Some(&equipment), Some(&equipment))),
+        block_on(commands.register(registration(), Some(&equipment), Some(&equipment))),
         Err(ConsignmentError::OutcomeUnknown)
     );
-    let replayed = finish(commands.register(registration(), None, Some(&equipment))).fixture();
+    let replayed = block_on(commands.register(registration(), None, Some(&equipment))).fixture();
     assert_eq!(
         replayed,
         ListingCommandOutcome::Replayed(StoredListingDecision::Accepted(
@@ -1203,17 +1195,17 @@ fn scripted_ports_report_calls_and_preserve_unknown_outcomes() {
     assert!(!format!("{calls:?}").contains(FAKE_EQUIPMENT_KEY));
     assert!(!format!("{:?}", registration()).contains(FAKE_EQUIPMENT_KEY));
     reads.owned_command.reply(Ok(None));
-    assert_eq!(finish(reads.owned_command(seller_user_id, command_id)), Ok(None));
+    assert_eq!(block_on(reads.owned_command(seller_user_id, command_id)), Ok(None));
     assert_eq!(reads.owned_command.take_calls(), vec![(seller_user_id, command_id)]);
     equipment.lookup.reply(Err(ListingEquipmentLookupError::SourceTimeout));
     assert_eq!(
-        finish(equipment.lookup(&reference.identity, &reference.key, now())),
+        block_on(equipment.lookup(&reference.identity, &reference.key, now())),
         Err(ListingEquipmentLookupError::SourceTimeout)
     );
     assert_eq!(equipment.lookup.take_calls(), vec![(identity(), now())]);
     work.sync_admission.reply(Ok(ListingAdmission { service_epoch: 2, admitting: false }));
     assert_eq!(
-        finish(work.sync_admission(false)),
+        block_on(work.sync_admission(false)),
         Ok(ListingAdmission { service_epoch: 2, admitting: false })
     );
     assert_eq!(work.sync_admission.take_calls(), vec![false]);

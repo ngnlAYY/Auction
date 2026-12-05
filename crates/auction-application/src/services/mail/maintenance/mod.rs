@@ -35,7 +35,7 @@ pub use quarantine_recheck::{
 pub use return_take::{ReturnTakeClaim, ReturnTakeLease, ReturnTakeWorkStore};
 pub use write_transport::{
     ConsignmentDispositionExecution, ConsignmentDispositionProof, ConsignmentDispositionTransport,
-    PreparedDisposition, SignedConsignmentProof, disposition_proof_observation_id,
+    PreparedDisposition, SignedConsignmentProof,
 };
 
 use std::sync::Arc;

@@ -20,3 +20,5 @@ pub mod recovery;
 pub mod runtime_switches;
 pub mod scheduling;
 pub mod settlement;
+#[cfg(test)]
+pub(crate) mod test_support;

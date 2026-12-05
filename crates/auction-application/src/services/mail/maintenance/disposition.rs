@@ -431,10 +431,8 @@ fn proof_matches(action: DispositionAction, disposition: ReceiptDisposition) -> 
 #[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
-    use std::future::Future;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
-    use std::task::{Context, Poll, Waker};
     use std::time::{Duration as StdDuration, Instant};
 
     use auction_domain::SettlementWorld;
@@ -470,18 +468,8 @@ mod tests {
         ConsignmentError, ConsignmentFuture, DispositionAction, ObservationReceipt, PostPermit,
         ProofDisposition,
     };
+    use crate::ports::test_support::block_on;
     use crate::services::consignment::DepositCommandService;
-
-    fn run<T>(future: impl Future<Output = T>) -> T {
-        let mut future = std::pin::pin!(future);
-        let mut context = Context::from_waker(Waker::noop());
-        for _ in 0..64 {
-            if let Poll::Ready(result) = future.as_mut().poll(&mut context) {
-                return result;
-            }
-        }
-        panic!("内存端口未在预期轮数内完成");
-    }
 
     fn now() -> Timestamp {
         Timestamp::UNIX_EPOCH
@@ -894,7 +882,7 @@ mod tests {
             .push_execute(ExecuteReply::Proven { action: DispositionAction::Take, signed: true });
         fake.set_next_proof_disposition(ProofDisposition::TakeProven);
 
-        assert_eq!(run(service.run_once(request())).expect("执行"), DispositionRound::Applied);
+        assert_eq!(block_on(service.run_once(request())).expect("执行"), DispositionRound::Applied);
         assert_eq!(transport.prepare_calls.load(Ordering::Relaxed), 1);
         assert_eq!(transport.execute_calls.load(Ordering::Relaxed), 1);
         assert_eq!(transport.posts.load(Ordering::Relaxed), 1);
@@ -916,13 +904,19 @@ mod tests {
         transport
             .push_execute(ExecuteReply::Proven { action: DispositionAction::Take, signed: true });
         fake.set_next_proof_disposition(ProofDisposition::TakeProven);
-        assert_eq!(run(service.run_once(request())).expect("首次执行"), DispositionRound::Applied);
+        assert_eq!(
+            block_on(service.run_once(request())).expect("首次执行"),
+            DispositionRound::Applied
+        );
 
         work.push(claim(Uuid::from_u128(1), 8, Uuid::from_u128(3)));
         transport.push_prepare(prepared(21));
         transport
             .push_execute(ExecuteReply::Proven { action: DispositionAction::Take, signed: true });
-        assert_eq!(run(service.run_once(request())).expect("重放",), DispositionRound::Reconciled);
+        assert_eq!(
+            block_on(service.run_once(request())).expect("重放",),
+            DispositionRound::Reconciled
+        );
         assert_eq!(transport.execute_calls.load(Ordering::Relaxed), 1);
         assert_eq!(transport.posts.load(Ordering::Relaxed), 1);
         assert_eq!(fake.counters().permits_issued, 1);
@@ -938,7 +932,10 @@ mod tests {
         transport
             .push_execute(ExecuteReply::Proven { action: DispositionAction::Take, signed: true });
         fake.set_next_proof_disposition(ProofDisposition::TakeProven);
-        assert_eq!(run(service.run_once(request())).expect("首次执行"), DispositionRound::Applied);
+        assert_eq!(
+            block_on(service.run_once(request())).expect("首次执行"),
+            DispositionRound::Applied
+        );
         assert_eq!(fake.counters().permits_issued, 1);
         assert_eq!(transport.posts.load(Ordering::Relaxed), 1);
         assert_eq!(transport.execute_calls.load(Ordering::Relaxed), 1);
@@ -946,7 +943,7 @@ mod tests {
         work.push(replay);
         transport.push_prepare(prepared(21));
         assert_eq!(
-            run(service.run_once(request())).expect("同 fence 精确重放"),
+            block_on(service.run_once(request())).expect("同 fence 精确重放"),
             DispositionRound::Reconciled
         );
         assert_eq!(fake.counters().permits_issued, 1);
@@ -966,7 +963,7 @@ mod tests {
         transport
             .push_execute(ExecuteReply::Proven { action: DispositionAction::Take, signed: true });
         assert_eq!(
-            run(service.run_once(request())).expect("起写未知",),
+            block_on(service.run_once(request())).expect("起写未知",),
             DispositionRound::Reconciled
         );
         assert_eq!(transport.execute_calls.load(Ordering::Relaxed), 0);
@@ -977,7 +974,10 @@ mod tests {
         transport.push_prepare(prepared(21));
         transport
             .push_execute(ExecuteReply::Proven { action: DispositionAction::Take, signed: true });
-        assert_eq!(run(service.run_once(request())).expect("重试"), DispositionRound::Reconciled);
+        assert_eq!(
+            block_on(service.run_once(request())).expect("重试"),
+            DispositionRound::Reconciled
+        );
         assert_eq!(transport.execute_calls.load(Ordering::Relaxed), 0);
         assert_eq!(transport.posts.load(Ordering::Relaxed), 0);
         assert_eq!(fake.counters().permits_issued, 1);
@@ -993,7 +993,7 @@ mod tests {
         transport
             .push_execute(ExecuteReply::Proven { action: DispositionAction::Take, signed: true });
         assert_eq!(
-            run(service.run_once(request())).expect("起写失败"),
+            block_on(service.run_once(request())).expect("起写失败"),
             DispositionRound::Reconciled
         );
         assert!(fake.snapshot().writes.is_empty());
@@ -1013,7 +1013,7 @@ mod tests {
             .push_execute(ExecuteReply::Proven { action: DispositionAction::Take, signed: false });
         fake.set_next_proof_disposition(ProofDisposition::TakeProven);
         assert_eq!(
-            run(service.run_once(request())).expect("未签收证明"),
+            block_on(service.run_once(request())).expect("未签收证明"),
             DispositionRound::Reconciled
         );
         assert_eq!(transport.posts.load(Ordering::Relaxed), 1);
@@ -1032,14 +1032,17 @@ mod tests {
         transport.push_prepare(prepared(20));
         transport.push_execute(ExecuteReply::Unproven(ConsignmentSentUnprovenReason::WriteUnknown));
         assert_eq!(
-            run(service.run_once(request())).expect("写后未知"),
+            block_on(service.run_once(request())).expect("写后未知"),
             DispositionRound::Reconciled
         );
         assert_eq!(transport.posts.load(Ordering::Relaxed), 1);
         assert_eq!(fake.snapshot().ledger.len(), 1);
         assert_eq!(work.counts().completed, 0);
         assert_eq!(work.counts().reconciled, 1);
-        assert_eq!(run(service.run_once(request())).expect("不得重发"), DispositionRound::Idle);
+        assert_eq!(
+            block_on(service.run_once(request())).expect("不得重发"),
+            DispositionRound::Idle
+        );
         assert_eq!(transport.posts.load(Ordering::Relaxed), 1);
     }
 
@@ -1052,7 +1055,7 @@ mod tests {
             observed_manifest_digest: Some([8; 32]),
         }));
         assert_eq!(
-            run(service.run_once(request())).expect("清单变化"),
+            block_on(service.run_once(request())).expect("清单变化"),
             DispositionRound::Reconciled
         );
         assert_eq!(fake.snapshot().ledger.len(), 0);
@@ -1072,7 +1075,7 @@ mod tests {
             observed_manifest_digest: [8; 32],
         });
         assert_eq!(
-            run(service.run_once(request())).expect("准备摘要变化"),
+            block_on(service.run_once(request())).expect("准备摘要变化"),
             DispositionRound::Reconciled
         );
         assert_eq!(transport.prepare_calls.load(Ordering::Relaxed), 1);
@@ -1095,7 +1098,7 @@ mod tests {
             observed_manifest_digest: Some([8; 32]),
         }));
         assert_eq!(
-            run(service.run_once(request())).expect("写前清单变化"),
+            block_on(service.run_once(request())).expect("写前清单变化"),
             DispositionRound::Reconciled
         );
         assert_eq!(transport.execute_calls.load(Ordering::Relaxed), 1);
@@ -1115,7 +1118,7 @@ mod tests {
         transport
             .push_execute(ExecuteReply::Proven { action: DispositionAction::Take, signed: true });
         assert_eq!(
-            run(service.run_once(request())).expect("租约接管"),
+            block_on(service.run_once(request())).expect("租约接管"),
             DispositionRound::LeaseLost
         );
         assert!(fake.snapshot().ledger.is_empty());
@@ -1131,7 +1134,7 @@ mod tests {
         expired.lease_until = now();
         let (fake, _work, transport, service) = setup(vec![expired]);
         assert_eq!(
-            run(service.run_once(request_at(now()))).expect("租约等号即过期"),
+            block_on(service.run_once(request_at(now()))).expect("租约等号即过期"),
             DispositionRound::LeaseLost
         );
         assert_eq!(transport.prepare_calls.load(Ordering::Relaxed), 0);
@@ -1150,7 +1153,10 @@ mod tests {
             reason: ConsignmentNotSentReason::TemporaryUnavailable,
             observed_manifest_digest: None,
         }));
-        assert_eq!(run(service.run_once(request())).expect("临时失败"), DispositionRound::Retried);
+        assert_eq!(
+            block_on(service.run_once(request())).expect("临时失败"),
+            DispositionRound::Retried
+        );
         assert!(fake.snapshot().ledger.is_empty());
         assert_eq!(fake.counters().permits_issued, 0);
         assert_eq!(work.counts().retried, 1);
@@ -1165,11 +1171,14 @@ mod tests {
             reason: ConsignmentNotSentReason::TemporaryUnavailable,
             observed_manifest_digest: None,
         }));
-        assert_eq!(run(service.run_once(request())).expect("临时失败"), DispositionRound::Retried);
+        assert_eq!(
+            block_on(service.run_once(request())).expect("临时失败"),
+            DispositionRound::Retried
+        );
         assert_eq!(transport.prepare_calls.load(Ordering::Relaxed), 1);
 
         assert_eq!(
-            run(service.run_once(request_at(now() + auction_time::Duration::seconds(4))))
+            block_on(service.run_once(request_at(now() + auction_time::Duration::seconds(4))))
                 .expect("未到重试时刻"),
             DispositionRound::Idle
         );
@@ -1180,7 +1189,7 @@ mod tests {
             .push_execute(ExecuteReply::Proven { action: DispositionAction::Take, signed: true });
         fake.set_next_proof_disposition(ProofDisposition::TakeProven);
         assert_eq!(
-            run(service.run_once(request_at(now() + auction_time::Duration::seconds(5))))
+            block_on(service.run_once(request_at(now() + auction_time::Duration::seconds(5))))
                 .expect("重试到期"),
             DispositionRound::Applied
         );
@@ -1201,7 +1210,7 @@ mod tests {
         transport
             .push_execute(ExecuteReply::Proven { action: DispositionAction::Return, signed: true });
         fake.set_next_proof_disposition(ProofDisposition::ReturnProven);
-        assert_eq!(run(service.run_once(request())).expect("退回"), DispositionRound::Applied);
+        assert_eq!(block_on(service.run_once(request())).expect("退回"), DispositionRound::Applied);
         assert_eq!(work.counts().completed, 1);
         assert_eq!(fake.snapshot().ledger.len(), 2);
     }
@@ -1492,7 +1501,7 @@ mod tests {
         let (fake, work, _reader, service, quarantine_id) =
             quarantine_setup([Ok(reobservation("r1", [6; 32]))]);
         work.push(quarantine_claim(quarantine_id, 1, Uuid::from_u128(76), 1));
-        let result = run(service.run_once(request())).expect("重检");
+        let result = block_on(service.run_once(request())).expect("重检");
         assert!(matches!(result, QuarantineRecheckRound::Appended { quarantine_version: 2, .. }));
         let snapshot = fake.snapshot();
         assert_eq!(snapshot.quarantines.get(&quarantine_id).expect("隔离").version, 2);
@@ -1512,9 +1521,9 @@ mod tests {
             Ok(reobservation("same", [6; 32])),
         ]);
         work.push(quarantine_claim(quarantine_id, 1, Uuid::from_u128(80), 1));
-        run(service.run_once(request())).expect("首次观察");
+        block_on(service.run_once(request())).expect("首次观察");
         work.push(quarantine_claim(quarantine_id, 2, Uuid::from_u128(81), 2));
-        run(service.run_once(request())).expect("同观察重放");
+        block_on(service.run_once(request())).expect("同观察重放");
         let snapshot = fake.snapshot();
         assert_eq!(snapshot.quarantines.get(&quarantine_id).expect("隔离").version, 2);
         assert_eq!(snapshot.quarantines.get(&quarantine_id).expect("隔离").observations.len(), 2);
@@ -1528,10 +1537,10 @@ mod tests {
             Ok(reobservation("same", [7; 32])),
         ]);
         work.push(quarantine_claim(quarantine_id, 1, Uuid::from_u128(82), 1));
-        run(service.run_once(request())).expect("首次观察");
+        block_on(service.run_once(request())).expect("首次观察");
         work.push(quarantine_claim(quarantine_id, 2, Uuid::from_u128(83), 2));
         assert_eq!(
-            run(service.run_once(request())).expect("冲突观察"),
+            block_on(service.run_once(request())).expect("冲突观察"),
             QuarantineRecheckRound::Reconciled
         );
         let snapshot = fake.snapshot();
@@ -1550,7 +1559,7 @@ mod tests {
         reader.set_takeover(work.clone());
         work.push(quarantine_claim(quarantine_id, 1, Uuid::from_u128(84), 1));
         assert_eq!(
-            run(service.run_once(request())).expect("重检接管"),
+            block_on(service.run_once(request())).expect("重检接管"),
             QuarantineRecheckRound::LeaseLost
         );
         let snapshot = fake.snapshot();
@@ -1565,7 +1574,7 @@ mod tests {
             quarantine_setup([Err(QuarantineRecheckReadError::TemporaryUnavailable)]);
         work.push(quarantine_claim(quarantine_id, 1, Uuid::from_u128(85), 1));
         assert_eq!(
-            run(service.run_once(request())).expect("临时读取失败"),
+            block_on(service.run_once(request())).expect("临时读取失败"),
             QuarantineRecheckRound::Retried
         );
         assert!(fake.snapshot().ledger.is_empty());
@@ -1580,20 +1589,20 @@ mod tests {
         ]);
         work.push(quarantine_claim(quarantine_id, 1, Uuid::from_u128(85), 1));
         assert_eq!(
-            run(service.run_once(request())).expect("临时读取失败"),
+            block_on(service.run_once(request())).expect("临时读取失败"),
             QuarantineRecheckRound::Retried
         );
         assert_eq!(reader.calls.load(Ordering::Relaxed), 1);
 
         assert_eq!(
-            run(service.run_once(request_at(now() + auction_time::Duration::seconds(4))))
+            block_on(service.run_once(request_at(now() + auction_time::Duration::seconds(4))))
                 .expect("未到重试时刻"),
             QuarantineRecheckRound::Idle
         );
         assert_eq!(reader.calls.load(Ordering::Relaxed), 1);
 
         assert!(matches!(
-            run(service.run_once(request_at(now() + auction_time::Duration::seconds(5))))
+            block_on(service.run_once(request_at(now() + auction_time::Duration::seconds(5))))
                 .expect("重试到期"),
             QuarantineRecheckRound::Appended { .. }
         ));
@@ -1610,7 +1619,7 @@ mod tests {
         let (fake, work, _reader, service, quarantine_id) = quarantine_setup([Ok(observed)]);
         work.push(quarantine_claim(quarantine_id, 1, Uuid::from_u128(86), 1));
         assert!(matches!(
-            run(service.run_once(request())).expect("追加旧 owner 观察并交接"),
+            block_on(service.run_once(request())).expect("追加旧 owner 观察并交接"),
             QuarantineRecheckRound::Appended { quarantine_version: 2, .. }
         ));
         let snapshot = fake.snapshot();

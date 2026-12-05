@@ -5,7 +5,7 @@ use std::sync::Arc;
 use auction_domain::CommandId;
 use uuid::Uuid;
 
-use super::resolve::{Stream, system_id};
+use super::resolve::{stream, system_id};
 use crate::ports::consignment::{
     AutoRelist, AutoRelistReceipt, AutoRelistStore, ConsignmentError, PendingAutoRelist,
     RecoveryOperation, ScanCursor, ScanPage,
@@ -14,7 +14,7 @@ use crate::ports::core::RequestHash;
 
 /// `auto_relist`：业务键为未付收回处置 ID；摘要含处置与目标挂单。额度上限是运行参数，不进摘要。
 fn relist_command(disposition_id: Uuid, listing_id: Uuid) -> (CommandId, RequestHash) {
-    let mut stream = Stream::new(RecoveryOperation::AutoRelist, listing_id);
+    let mut stream = stream(RecoveryOperation::AutoRelist, listing_id);
     stream.uuid(disposition_id);
     (system_id(RecoveryOperation::AutoRelist, disposition_id.as_bytes()), stream.request_hash())
 }

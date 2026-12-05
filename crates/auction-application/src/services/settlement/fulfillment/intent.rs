@@ -59,8 +59,10 @@ pub(super) fn build_delivery_intent(
         world: claim.world.as_str(),
         recipient: claim.recipient.clone(),
         template: "",
-        reference: String::new(),
-        item_name: String::new(),
+        reference: claim.obligation_id.to_string(),
+        // 每种邮件都写明是哪件装备（付款请求、货款、退款、寄回）；名称只取自同一 claim 快照，
+        // 金额仍只来自冻结义务。
+        item_name: claim.equipment_name.clone(),
         credits: 0,
         cod: 0,
         equipment_id: None,
@@ -82,8 +84,6 @@ pub(super) fn build_delivery_intent(
     match claim.kind {
         SettlementObligationKind::WinnerEquipmentCod => {
             intent.template = "settlement_winner_equipment_cod";
-            intent.reference = claim.obligation_id.to_string();
-            intent.item_name = claim.equipment_name.clone();
             intent.cod = claim.amount;
             intent.equipment_id = Some(claim.equipment_id.as_uuid());
             // 已准备/派发的旧任务继续使用原三变量载荷，避免升级后同一 command_id 摘要冲突。
@@ -116,9 +116,6 @@ pub(super) fn build_delivery_intent(
         }
         SettlementObligationKind::WinnerPaymentCarrierCod => {
             intent.template = "settlement_payment_carrier";
-            intent.reference = claim.obligation_id.to_string();
-            // 载体邮件必须让买家认出是哪件装备的付款请求；名称只取自同一 claim 快照。
-            intent.item_name = claim.equipment_name.clone();
             intent.credits = i64::from(claim.carrier_credit);
             intent.cod = claim
                 .amount
@@ -127,22 +124,14 @@ pub(super) fn build_delivery_intent(
         }
         SettlementObligationKind::WinnerEquipmentHandoff => {
             intent.template = "settlement_equipment_handoff";
-            intent.reference = claim.obligation_id.to_string();
-            intent.item_name = claim.equipment_name.clone();
             intent.equipment_id = Some(claim.equipment_id.as_uuid());
         }
         SettlementObligationKind::SellerPayout => {
             intent.template = "settlement_seller_payout";
-            intent.reference = claim.obligation_id.to_string();
-            // 卖方货款写明是哪件装备的成交结果；不重算金额或政策。
-            intent.item_name = claim.equipment_name.clone();
             intent.credits = claim.amount;
         }
         SettlementObligationKind::BuyerRefund => {
             intent.template = "settlement_buyer_refund";
-            intent.reference = claim.obligation_id.to_string();
-            // 退款写明原装备；金额仍只来自冻结义务。
-            intent.item_name = claim.equipment_name.clone();
             intent.credits = claim.amount;
         }
         SettlementObligationKind::UnsoldReturn | SettlementObligationKind::WithdrawnReturn => {
@@ -158,8 +147,6 @@ pub(super) fn build_delivery_intent(
                 return Err(repository_error("装备返还来源缺少可执行身份"));
             }
             intent.template = "settlement_equipment_handoff";
-            intent.reference = claim.obligation_id.to_string();
-            intent.item_name = claim.equipment_name.clone();
             intent.equipment_id = Some(claim.equipment_id.as_uuid());
         }
     }

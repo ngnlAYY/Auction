@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::ports::consignment::DepositActor;
 use crate::ports::core::RequestHash;
-use crate::services::consignment::deposit::encoding::COMMAND_PREFIX_V2;
+use crate::services::consignment::deposit::encoding::{CommandEncoding, CommandTarget};
 
 /// 购买的操作码。
 pub const PURCHASE_OPERATION: &str = "purchase";
@@ -50,18 +50,13 @@ fn canonical(
     expected_version: ListingVersion,
     price: ListingPrice,
 ) -> Vec<u8> {
-    let mut bytes = COMMAND_PREFIX_V2.to_vec();
-    write_text(&mut bytes, operation);
-    write_text(&mut bytes, DepositActor::PublicUser(actor).kind());
-    bytes.extend_from_slice(actor.as_uuid().as_bytes());
-    bytes.extend_from_slice(listing_id.as_bytes());
-    bytes.extend_from_slice(&expected_version.value().to_be_bytes());
+    let mut encoding = CommandEncoding::with_operation(
+        operation,
+        &DepositActor::PublicUser(actor),
+        CommandTarget::Listing(listing_id),
+    );
+    encoding.u64(expected_version.value());
     // 价格已由 `ListingPrice` 限定在 1..=10^9，按 u64 大端编码。
-    bytes.extend_from_slice(&price.value().unsigned_abs().to_be_bytes());
-    bytes
-}
-
-fn write_text(output: &mut Vec<u8>, value: &str) {
-    output.extend_from_slice(&(value.len() as u64).to_be_bytes());
-    output.extend_from_slice(value.as_bytes());
+    encoding.u64(price.value().unsigned_abs());
+    encoding.into_bytes()
 }

@@ -1,8 +1,6 @@
 //! 寄售用例与内存假实现的行为测试。
 
-use std::future::Future;
 use std::sync::Arc;
-use std::task::{Context, Poll, Waker};
 
 use auction_domain::CommandId;
 use auction_domain::SettlementWorld;
@@ -32,6 +30,7 @@ use crate::ports::consignment::{
 use crate::ports::consignment::{
     ConsignmentError, DepositBusinessRejection, DepositRead, EnvelopeStore, ReservationStore,
 };
+use crate::ports::test_support::block_on;
 
 const SELLER: u128 = 7;
 const LISTING: u128 = 1;
@@ -42,17 +41,6 @@ fn recheck_fence() -> QuarantineRecheckFence {
         claim_token: Uuid::from_u128(0x52),
         fence: 1,
     }
-}
-
-fn run<T>(future: impl Future<Output = T>) -> T {
-    let mut future = std::pin::pin!(future);
-    let mut cx = Context::from_waker(Waker::noop());
-    for _ in 0..4 {
-        if let Poll::Ready(result) = future.as_mut().poll(&mut cx) {
-            return result;
-        }
-    }
-    panic!("内存假实现未在预期轮数内完成")
 }
 
 fn seller() -> UserId {
@@ -128,7 +116,7 @@ fn same_id_and_request_replays_the_first_receipt() {
     let (fake, service) = setup();
     seed_awaiting(&fake, Uuid::from_u128(LISTING));
     let command_id = client_id(1);
-    let first = run(service.issue_reservation(
+    let first = block_on(service.issue_reservation(
         seller(),
         command_id,
         Uuid::from_u128(LISTING),
@@ -136,7 +124,7 @@ fn same_id_and_request_replays_the_first_receipt() {
         None,
     ))
     .expect("首次签发");
-    let replay = run(service.issue_reservation(
+    let replay = block_on(service.issue_reservation(
         seller(),
         command_id,
         Uuid::from_u128(LISTING),
@@ -183,9 +171,11 @@ fn quarantine_first_receipt_is_permanent_and_observations_are_append_only() {
         already_decided: false,
         now: Timestamp::UNIX_EPOCH,
     };
-    let first = run(service.decide_envelope(facts.clone())).expect("首次决定").expect("应持久隔离");
+    let first =
+        block_on(service.decide_envelope(facts.clone())).expect("首次决定").expect("应持久隔离");
     assert_eq!(first.disposition.as_str(), EnvelopeDisposition::Quarantined.as_str());
-    let replay = run(service.decide_envelope(facts)).expect("首回执重放").expect("应返回原隔离");
+    let replay =
+        block_on(service.decide_envelope(facts)).expect("首回执重放").expect("应返回原隔离");
     assert_eq!(first, replay);
     assert_eq!(fake.snapshot().quarantines.len(), 1);
     let quarantine_id = first.quarantine.expect("隔离引用").quarantine_id;
@@ -195,7 +185,7 @@ fn quarantine_first_receipt_is_permanent_and_observations_are_append_only() {
         parser_version: "p2".to_owned(),
         ..observation
     };
-    let appended = run(service.append_quarantine_observation(
+    let appended = block_on(service.append_quarantine_observation(
         quarantine_id,
         "obs-1".to_owned(),
         Timestamp::UNIX_EPOCH,
@@ -205,7 +195,7 @@ fn quarantine_first_receipt_is_permanent_and_observations_are_append_only() {
     ))
     .expect("追加观察");
     assert_eq!(appended.quarantine_version, 2);
-    let replay = run(service.append_quarantine_observation(
+    let replay = block_on(service.append_quarantine_observation(
         quarantine_id,
         "obs-1".to_owned(),
         Timestamp::UNIX_EPOCH,
@@ -215,9 +205,10 @@ fn quarantine_first_receipt_is_permanent_and_observations_are_append_only() {
     ))
     .expect("同观察重放");
     assert_eq!(appended, replay);
-    let detail = run(fake.quarantine(AdminDepositQuery { quarantine_id, cursor: None, limit: 10 }))
-        .expect("隔离详情")
-        .expect("存在");
+    let detail =
+        block_on(fake.quarantine(AdminDepositQuery { quarantine_id, cursor: None, limit: 10 }))
+            .expect("隔离详情")
+            .expect("存在");
     assert_eq!(detail.observations.len(), 2);
     assert_eq!(detail.version, 2);
 }
@@ -286,11 +277,11 @@ fn unproven_take_capability_quarantines_without_consuming() {
             already_decided: false,
             now: Timestamp::UNIX_EPOCH,
         };
-        let receipt = run(service.decide_envelope(facts)).expect("决定").expect("应持久隔离");
+        let receipt = block_on(service.decide_envelope(facts)).expect("决定").expect("应持久隔离");
         assert_eq!(receipt.disposition.as_str(), EnvelopeDisposition::Quarantined.as_str());
         let quarantine_id = receipt.quarantine.expect("隔离引用").quarantine_id;
         let detail =
-            run(fake.quarantine(AdminDepositQuery { quarantine_id, cursor: None, limit: 10 }))
+            block_on(fake.quarantine(AdminDepositQuery { quarantine_id, cursor: None, limit: 10 }))
                 .expect("隔离详情")
                 .expect("存在");
         assert_eq!(detail.reason, QuarantineReason::TakeUnproven);
@@ -314,7 +305,7 @@ fn same_id_with_a_different_request_is_a_conflict() {
     let (fake, service) = setup();
     seed_awaiting(&fake, Uuid::from_u128(LISTING));
     let command_id = client_id(2);
-    run(service.issue_reservation(
+    block_on(service.issue_reservation(
         seller(),
         command_id,
         Uuid::from_u128(LISTING),
@@ -322,7 +313,7 @@ fn same_id_with_a_different_request_is_a_conflict() {
         None,
     ))
     .expect("首次签发");
-    let conflict = run(service.issue_reservation(
+    let conflict = block_on(service.issue_reservation(
         seller(),
         command_id,
         Uuid::from_u128(LISTING),
@@ -337,12 +328,12 @@ fn reissue_rotates_the_token_but_reprice_preserves_it() {
     let (fake, service) = setup();
     let listing_id = Uuid::from_u128(LISTING);
     seed_awaiting(&fake, listing_id);
-    run(service.issue_reservation(seller(), client_id(3), listing_id, version(1), None))
+    block_on(service.issue_reservation(seller(), client_id(3), listing_id, version(1), None))
         .expect("首次签发");
     let first_token = fake.active_token(listing_id).expect("首个令牌");
     fake.reprice_listing(listing_id, 101);
     assert_eq!(fake.active_token(listing_id), Some(first_token.clone()));
-    run(service.issue_reservation(seller(), client_id(4), listing_id, version(3), None))
+    block_on(service.issue_reservation(seller(), client_id(4), listing_id, version(3), None))
         .expect("换发");
     let second_token = fake.active_token(listing_id).expect("第二个令牌");
     assert_ne!(first_token, second_token);
@@ -364,7 +355,7 @@ fn disposition_write_issues_exactly_one_permit_per_work() {
     let decision = Uuid::from_u128(8);
     let delivery = Uuid::from_u128(9);
     let work = Uuid::from_u128(10);
-    let first = run(service.start_disposition_write(StartDispositionWriteInput {
+    let first = block_on(service.start_disposition_write(StartDispositionWriteInput {
         final_decision_id: decision,
         action: DispositionAction::Take,
         delivery_id: delivery,
@@ -380,7 +371,7 @@ fn disposition_write_issues_exactly_one_permit_per_work() {
         panic!("首次必须携带许可");
     };
     assert!(fake.record_post(permit));
-    let replay = run(service.start_disposition_write(StartDispositionWriteInput {
+    let replay = block_on(service.start_disposition_write(StartDispositionWriteInput {
         final_decision_id: decision,
         action: DispositionAction::Take,
         delivery_id: delivery,
@@ -396,7 +387,7 @@ fn disposition_write_issues_exactly_one_permit_per_work() {
         WriteStart::AlreadyCommitted(receipt) => assert_eq!(receipt, first_receipt),
         WriteStart::FirstCommitted { .. } => panic!("重放不得再发许可"),
     }
-    let new_fence = run(service.start_disposition_write(StartDispositionWriteInput {
+    let new_fence = block_on(service.start_disposition_write(StartDispositionWriteInput {
         final_decision_id: decision,
         action: DispositionAction::Take,
         delivery_id: delivery,
@@ -414,7 +405,7 @@ fn disposition_write_issues_exactly_one_permit_per_work() {
     assert_eq!(counters.posts_recorded, 1);
 
     fake.lose_next_response();
-    let lost = run(service.start_disposition_write(StartDispositionWriteInput {
+    let lost = block_on(service.start_disposition_write(StartDispositionWriteInput {
         final_decision_id: decision,
         action: DispositionAction::Take,
         delivery_id: delivery,
@@ -427,7 +418,7 @@ fn disposition_write_issues_exactly_one_permit_per_work() {
     }));
     assert!(matches!(lost, Err(ConsignmentError::OutcomeUnknown)));
     let before_retry = fake.counters().permits_issued;
-    let retried = run(service.start_disposition_write(StartDispositionWriteInput {
+    let retried = block_on(service.start_disposition_write(StartDispositionWriteInput {
         final_decision_id: decision,
         action: DispositionAction::Take,
         delivery_id: delivery,
@@ -451,7 +442,7 @@ fn quarantine_release_race_has_at_most_one_owner() {
     let observation = Uuid::from_u128(3);
     let (quarantine, released_observation) =
         fake.seed_releasable_quarantine(key, QuarantineReason::ReturnUnproven, observation);
-    let first = run(service.release_quarantine_admin(ReleaseQuarantineAdminInput {
+    let first = block_on(service.release_quarantine_admin(ReleaseQuarantineAdminInput {
         admin_actor: "admin-1".to_owned(),
         command_id: client_id(10),
         quarantine_id: quarantine,
@@ -463,7 +454,7 @@ fn quarantine_release_race_has_at_most_one_owner() {
     .expect("交还原案");
     assert_eq!(first.decision_kind, ReleaseKind::AuctionReturnCase);
     assert_eq!(fake.counters().settlement_owners, 1);
-    let conflict = run(service.release_quarantine_admin(ReleaseQuarantineAdminInput {
+    let conflict = block_on(service.release_quarantine_admin(ReleaseQuarantineAdminInput {
         admin_actor: "admin-1".to_owned(),
         command_id: client_id(11),
         quarantine_id: quarantine,
@@ -485,7 +476,7 @@ fn quarantine_release_race_has_at_most_one_owner() {
         observation,
     );
     fake.seed_existing_owner(quarantine, ReleaseKind::AuctionReturnCase);
-    let conflict = run(service.release_quarantine_admin(ReleaseQuarantineAdminInput {
+    let conflict = block_on(service.release_quarantine_admin(ReleaseQuarantineAdminInput {
         admin_actor: "admin-1".to_owned(),
         command_id: client_id(12),
         quarantine_id: quarantine,
@@ -504,7 +495,7 @@ fn lost_response_and_failed_commit_keep_the_ledger_consistent() {
     let (fake, service) = setup();
     seed_awaiting(&fake, Uuid::from_u128(LISTING));
     fake.lose_next_response();
-    let lost = run(service.issue_reservation(
+    let lost = block_on(service.issue_reservation(
         seller(),
         client_id(20),
         Uuid::from_u128(LISTING),
@@ -512,7 +503,7 @@ fn lost_response_and_failed_commit_keep_the_ledger_consistent() {
         None,
     ));
     assert_eq!(lost, Err(ConsignmentError::OutcomeUnknown));
-    let first = run(service.issue_reservation(
+    let first = block_on(service.issue_reservation(
         seller(),
         client_id(20),
         Uuid::from_u128(LISTING),
@@ -525,7 +516,7 @@ fn lost_response_and_failed_commit_keep_the_ledger_consistent() {
     let (fake, service) = setup();
     seed_awaiting(&fake, Uuid::from_u128(LISTING));
     fake.fail_next_commit();
-    let failed = run(service.issue_reservation(
+    let failed = block_on(service.issue_reservation(
         seller(),
         client_id(21),
         Uuid::from_u128(LISTING),
@@ -558,21 +549,22 @@ fn identity_allowlist_and_two_seasons_are_replaceable() {
     fake.set_clock(clock);
     fake.set_seasons(Some(season(clock)), Some(season(clock)));
     let at_cutoff =
-        run(service.issue_reservation(seller(), client_id(30), listing_id, version(1), None));
+        block_on(service.issue_reservation(seller(), client_id(30), listing_id, version(1), None));
     assert_eq!(at_cutoff, Err(ConsignmentError::Deposit(DepositBusinessRejection::SeasonClosed)));
     fake.advance_clock(auction_time::Duration::nanoseconds(-1));
-    run(service.issue_reservation(seller(), client_id(31), listing_id, version(1), None))
+    block_on(service.issue_reservation(seller(), client_id(31), listing_id, version(1), None))
         .expect("截止前可签发");
     fake.set_allowlist(false);
     let unavailable =
-        run(service.issue_reservation(seller(), client_id(32), listing_id, version(2), None));
+        block_on(service.issue_reservation(seller(), client_id(32), listing_id, version(2), None));
     assert_eq!(
         unavailable,
         Err(ConsignmentError::Deposit(DepositBusinessRejection::MailUnavailable))
     );
     fake.set_allowlist(true);
     fake.set_bot_party(true);
-    let bot = run(service.issue_reservation(seller(), client_id(33), listing_id, version(2), None));
+    let bot =
+        block_on(service.issue_reservation(seller(), client_id(33), listing_id, version(2), None));
     assert_eq!(bot, Err(ConsignmentError::Deposit(DepositBusinessRejection::BotParty)));
     let snapshot = fake.snapshot();
     assert_eq!(snapshot.authenticated_uid.as_deref(), Some("43"));
@@ -589,13 +581,13 @@ fn controls_reads_proofs_and_seasons_use_the_same_ledger() {
     let listing_id = Uuid::from_u128(LISTING);
     fake.seed_listing(listing_id, seller(), "42", ListingState::Available, 3, 101);
     let withdrawn =
-        run(service.request_withdrawal(seller(), client_id(40), listing_id, version(3), None))
+        block_on(service.request_withdrawal(seller(), client_id(40), listing_id, version(3), None))
             .expect("登记意愿");
     assert_eq!(withdrawn.state, ListingState::WithdrawalPending);
 
     let held_listing = Uuid::from_u128(2);
     fake.seed_listing(held_listing, seller(), "43", ListingState::Available, 1, 101);
-    let hold = run(service.set_operations_hold(
+    let hold = block_on(service.set_operations_hold(
         "admin-1".to_owned(),
         client_id(41),
         held_listing,
@@ -604,7 +596,7 @@ fn controls_reads_proofs_and_seasons_use_the_same_ledger() {
         None,
     ))
     .expect("设置止售");
-    let released = run(service.release_operations_hold(
+    let released = block_on(service.release_operations_hold(
         "admin-1".to_owned(),
         client_id(42),
         held_listing,
@@ -628,7 +620,7 @@ fn controls_reads_proofs_and_seasons_use_the_same_ledger() {
         Timestamp::UNIX_EPOCH + auction_time::Duration::hours(1),
     );
     assert_eq!(
-        run(fake.instructions(seller(), held_listing)).expect("读取指引"),
+        block_on(fake.instructions(seller(), held_listing)).expect("读取指引"),
         Some(OwnedDepositInstructions::None)
     );
 
@@ -642,13 +634,13 @@ fn controls_reads_proofs_and_seasons_use_the_same_ledger() {
         Timestamp::UNIX_EPOCH + auction_time::Duration::hours(1),
     );
     let instructions =
-        run(fake.instructions(seller(), deposit_listing)).expect("读取指引").expect("本人");
+        block_on(fake.instructions(seller(), deposit_listing)).expect("读取指引").expect("本人");
     let OwnedDepositInstructions::Active(active) = instructions else {
         panic!("应有有效指引");
     };
     assert_eq!(active.body, token);
 
-    let status = run(fake.status()).expect("状态");
+    let status = block_on(fake.status()).expect("状态");
     assert_eq!(status.fee_bps, FeeBps::DEFAULT_CONSIGNED);
     assert!(!status.purchasable);
     assert_eq!(status.worlds.main.season_state, SeasonState::NotSeasonal);
@@ -656,7 +648,7 @@ fn controls_reads_proofs_and_seasons_use_the_same_ledger() {
     let key = OriginalMailKey::new("42", SettlementWorld::Main, "200").expect("原信键");
     let observation = Uuid::from_u128(30);
     let quarantine = fake.seed_quarantine(key, QuarantineReason::ReturnUnproven, observation);
-    let detail = run(fake.quarantine(AdminDepositQuery {
+    let detail = block_on(fake.quarantine(AdminDepositQuery {
         quarantine_id: quarantine,
         cursor: None,
         limit: 10,
@@ -671,7 +663,7 @@ fn controls_reads_proofs_and_seasons_use_the_same_ledger() {
     assert_eq!(detail.observations[0].returnable, Some(true));
 
     fake.set_next_proof_disposition(ProofDisposition::TakeProven);
-    let proof = run(service.apply_mail_proof(ApplyMailProofInput {
+    let proof = block_on(service.apply_mail_proof(ApplyMailProofInput {
         original_attempt_id: Uuid::from_u128(50),
         proof_kind: MailProofKind::ExactTake,
         final_decision_id: Uuid::from_u128(51),
@@ -688,7 +680,7 @@ fn controls_reads_proofs_and_seasons_use_the_same_ledger() {
     assert_eq!(proof.disposition.as_str(), ProofDisposition::TakeProven.as_str());
 
     let season = season(Timestamp::UNIX_EPOCH + auction_time::Duration::hours(2));
-    let notice = run(service.queue_season_notice(
+    let notice = block_on(service.queue_season_notice(
         season.clone(),
         Uuid::from_u128(60),
         seller(),
@@ -697,9 +689,12 @@ fn controls_reads_proofs_and_seasons_use_the_same_ledger() {
     .expect("通知");
     assert_eq!(notice.disposition.as_str(), "notice_queued");
     fake.set_clock(season.end_utc);
-    let closed = run(service
-        .close_season(season, crate::ports::consignment::SeasonCloseTarget::Listing(held_listing)))
-    .expect("关闭季");
+    let closed =
+        block_on(service.close_season(
+            season,
+            crate::ports::consignment::SeasonCloseTarget::Listing(held_listing),
+        ))
+        .expect("关闭季");
     assert_eq!(closed.closed_listing_ids, vec![held_listing]);
     assert_eq!(
         fake.snapshot().listings.get(&held_listing).map(|listing| listing.state),
@@ -727,7 +722,7 @@ fn admin_delist_closes_unmanaged_holds_managed_and_replays_the_first_receipt() {
         "42",
         Timestamp::UNIX_EPOCH + auction_time::Duration::hours(1),
     );
-    let first = run(service.set_operations_hold(
+    let first = block_on(service.set_operations_hold(
         "admin-1".to_owned(),
         client_id(90),
         unmanaged,
@@ -747,7 +742,7 @@ fn admin_delist_closes_unmanaged_holds_managed_and_replays_the_first_receipt() {
     assert!(snapshot.reservations.values().all(|reservation| {
         reservation.listing_id != unmanaged || reservation.state == ReservationState::Retired
     }));
-    let replay = run(service.set_operations_hold(
+    let replay = block_on(service.set_operations_hold(
         "admin-1".to_owned(),
         client_id(90),
         unmanaged,
@@ -765,7 +760,7 @@ fn admin_delist_closes_unmanaged_holds_managed_and_replays_the_first_receipt() {
     {
         let listing_id = Uuid::from_u128(20 + offset as u128);
         fake.seed_listing(listing_id, seller(), "50", state, 1, 100);
-        let hold = run(service.set_operations_hold(
+        let hold = block_on(service.set_operations_hold(
             "admin-1".to_owned(),
             client_id(91 + offset as u128),
             listing_id,
@@ -785,7 +780,7 @@ fn admin_delist_closes_unmanaged_holds_managed_and_replays_the_first_receipt() {
         let listing_id = Uuid::from_u128(30 + offset as u128);
         fake.seed_listing(listing_id, seller(), "60", state, 1, 100);
         assert_eq!(
-            run(service.set_operations_hold(
+            block_on(service.set_operations_hold(
                 "admin-1".to_owned(),
                 client_id(95 + offset as u128),
                 listing_id,
@@ -804,10 +799,10 @@ fn expiry_and_unmanaged_withdrawal_follow_deposit_edges() {
     let listing_id = Uuid::from_u128(LISTING);
     fake.seed_listing(listing_id, seller(), "42", ListingState::AwaitingDeposit, 1, 101);
     let issued =
-        run(service.issue_reservation(seller(), client_id(70), listing_id, version(1), None))
+        block_on(service.issue_reservation(seller(), client_id(70), listing_id, version(1), None))
             .expect("签发");
     fake.set_clock(issued.expires_at);
-    let retired = run(<FakeDepositStore as ReservationStore>::expire_reservation(
+    let retired = block_on(<FakeDepositStore as ReservationStore>::expire_reservation(
         &fake,
         crate::ports::consignment::ExpireReservationCommand {
             command_id: CommandId::from_uuid(Uuid::from_u128(71)),
@@ -825,7 +820,7 @@ fn expiry_and_unmanaged_withdrawal_follow_deposit_edges() {
     let unmanaged = Uuid::from_u128(3);
     fake.seed_listing(unmanaged, seller(), "44", ListingState::Displayed, 1, 101);
     let closed =
-        run(service.request_withdrawal(seller(), client_id(72), unmanaged, version(1), None))
+        block_on(service.request_withdrawal(seller(), client_id(72), unmanaged, version(1), None))
             .expect("未代管关闭");
     assert_eq!(
         closed.disposition.as_str(),
@@ -855,9 +850,9 @@ fn expiry_and_unmanaged_withdrawal_follow_deposit_edges() {
         recheck: None,
     };
     let first =
-        run(<FakeDepositStore as EnvelopeStore>::release_quarantine(&fake, command.clone()))
+        block_on(<FakeDepositStore as EnvelopeStore>::release_quarantine(&fake, command.clone()))
             .expect("首次解除");
-    let replay = run(<FakeDepositStore as EnvelopeStore>::release_quarantine(&fake, command))
+    let replay = block_on(<FakeDepositStore as EnvelopeStore>::release_quarantine(&fake, command))
         .expect("同 ID 重放");
     assert_eq!(first, replay);
 
@@ -884,7 +879,7 @@ fn expiry_and_season_boundaries_are_exact_and_notices_deduplicate() {
     let listing_id = Uuid::from_u128(LISTING);
     seed_awaiting(&fake, listing_id);
     let issued =
-        run(service.issue_reservation(seller(), client_id(100), listing_id, version(1), None))
+        block_on(service.issue_reservation(seller(), client_id(100), listing_id, version(1), None))
             .expect("签发");
     fake.set_clock(
         issued
@@ -893,7 +888,7 @@ fn expiry_and_season_boundaries_are_exact_and_notices_deduplicate() {
             .expect("前一微秒"),
     );
     assert_eq!(
-        run(service.expire_reservation(
+        block_on(service.expire_reservation(
             issued.reservation_id,
             1,
             crate::ports::consignment::ReservationInvalidation::Expired {
@@ -903,7 +898,7 @@ fn expiry_and_season_boundaries_are_exact_and_notices_deduplicate() {
         Err(ConsignmentError::Deposit(DepositBusinessRejection::ActionNotAllowed))
     );
     fake.set_clock(issued.expires_at);
-    run(service.expire_reservation(
+    block_on(service.expire_reservation(
         issued.reservation_id,
         1,
         crate::ports::consignment::ReservationInvalidation::Expired {
@@ -922,28 +917,28 @@ fn expiry_and_season_boundaries_are_exact_and_notices_deduplicate() {
             .expect("前一微秒"),
     );
     assert_eq!(
-        run(service.close_season(
+        block_on(service.close_season(
             season.clone(),
             crate::ports::consignment::SeasonCloseTarget::Listing(close_listing),
         )),
         Err(ConsignmentError::Deposit(DepositBusinessRejection::ActionNotAllowed))
     );
     fake.set_clock(season.end_utc);
-    run(service.close_season(
+    block_on(service.close_season(
         season.clone(),
         crate::ports::consignment::SeasonCloseTarget::Listing(close_listing),
     ))
     .expect("季末等号关闭");
 
     let position = Uuid::from_u128(60);
-    let first = run(service.queue_season_notice(
+    let first = block_on(service.queue_season_notice(
         season.clone(),
         position,
         seller(),
         SeasonNoticeKind::PrecloseWithdrawal,
     ))
     .expect("首次通知");
-    let second = run(service.queue_season_notice(
+    let second = block_on(service.queue_season_notice(
         season,
         position,
         seller(),
@@ -960,9 +955,9 @@ fn fake_expire_reservation_rejects_cancelled_invalidation() {
     let listing_id = Uuid::from_u128(LISTING);
     seed_awaiting(&fake, listing_id);
     let issued =
-        run(service.issue_reservation(seller(), client_id(110), listing_id, version(1), None))
+        block_on(service.issue_reservation(seller(), client_id(110), listing_id, version(1), None))
             .expect("签发");
-    let error = run(service.expire_reservation(
+    let error = block_on(service.expire_reservation(
         issued.reservation_id,
         1,
         crate::ports::consignment::ReservationInvalidation::Cancelled {

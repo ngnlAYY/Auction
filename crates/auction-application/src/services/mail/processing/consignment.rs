@@ -236,9 +236,8 @@ fn is_system_rts_message(message: &MailMessage) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::future::Future;
+
     use std::sync::Arc;
-    use std::task::{Context, Poll, Waker};
 
     use auction_domain::SettlementWorld;
     use auction_domain::UserId;
@@ -259,20 +258,10 @@ mod tests {
     use crate::ports::consignment::deposit::test_support::FakeDepositStore;
     use crate::ports::consignment::{EnvelopeReceipt, ReceiptDisposition};
     use crate::ports::mail::MailMessage;
+    use crate::ports::test_support::block_on;
     use crate::services::consignment::DepositCommandService;
 
     const SELLER_UUID: u128 = 7;
-
-    fn run<T>(future: impl Future<Output = T>) -> T {
-        let mut future = std::pin::pin!(future);
-        let mut context = Context::from_waker(Waker::noop());
-        for _ in 0..64 {
-            if let Poll::Ready(result) = future.as_mut().poll(&mut context) {
-                return result;
-            }
-        }
-        panic!("内存端口未在预期轮数内完成");
-    }
 
     fn now() -> Timestamp {
         Timestamp::UNIX_EPOCH
@@ -413,7 +402,7 @@ mod tests {
             let mut accept_observation = observation(world);
             accept_observation.asset_count = Some(1);
             accept_observation.items = vec![equipment(world, &eid, 1)];
-            let accepted = run(service.classify(ConsignmentMailInput {
+            let accepted = block_on(service.classify(ConsignmentMailInput {
                 message: &message(world, "consign", "Seller"),
                 mail_key: Some(key(world, &(base + 100).to_string())),
                 observation: accept_observation,
@@ -459,7 +448,7 @@ mod tests {
             let mut return_observation = observation(world);
             return_observation.asset_count = Some(1);
             return_observation.items = vec![equipment(world, &(base + 99).to_string(), 1)];
-            let returned = run(service.classify(ConsignmentMailInput {
+            let returned = block_on(service.classify(ConsignmentMailInput {
                 message: &message(world, "consign", "Seller"),
                 mail_key: Some(key(world, &(base + 101).to_string())),
                 observation: return_observation,
@@ -484,7 +473,7 @@ mod tests {
             assert_eq!(fake.counters().permits_issued, 0);
             assert_eq!(fake.counters().posts_recorded, 0);
 
-            let empty = run(service.classify(ConsignmentMailInput {
+            let empty = block_on(service.classify(ConsignmentMailInput {
                 message: &message(world, "consign", "Seller"),
                 mail_key: Some(key(world, &(base + 102).to_string())),
                 observation: observation(world),
@@ -509,7 +498,7 @@ mod tests {
             quarantined_observation.asset_count = Some(1);
             quarantined_observation.duplicate_raw_eid = true;
             quarantined_observation.items = vec![equipment(world, &(base + 44).to_string(), 1)];
-            let quarantined = run(service.classify(ConsignmentMailInput {
+            let quarantined = block_on(service.classify(ConsignmentMailInput {
                 message: &message(world, "consign", "Seller"),
                 mail_key: Some(key(world, &(base + 103).to_string())),
                 observation: quarantined_observation,
@@ -532,7 +521,7 @@ mod tests {
             );
 
             let ledger_before = fake.snapshot().ledger.len();
-            let pending = run(service.classify(ConsignmentMailInput {
+            let pending = block_on(service.classify(ConsignmentMailInput {
                 message: &message(world, "consign", "Seller"),
                 mail_key: Some(key(world, &(base + 104).to_string())),
                 observation: observation(world),
@@ -550,7 +539,7 @@ mod tests {
             );
             assert_eq!(fake.snapshot().ledger.len(), ledger_before);
 
-            let missing = run(service.classify(ConsignmentMailInput {
+            let missing = block_on(service.classify(ConsignmentMailInput {
                 message: &message(world, "consign", "Seller"),
                 mail_key: None,
                 observation: observation(world),
@@ -576,7 +565,7 @@ mod tests {
     fn e1_legacy_direct_continuation_and_identified_refund_never_write_consignment() {
         let (fake, service) = setup();
         let world = SettlementWorld::Main;
-        let continuation = run(service.classify(ConsignmentMailInput {
+        let continuation = block_on(service.classify(ConsignmentMailInput {
             message: &message(world, "auction", "Seller"),
             mail_key: None,
             observation: EnvelopeObservation { subject_is_consign: false, ..observation(world) },
@@ -594,7 +583,7 @@ mod tests {
         );
 
         let refund = format!("[RTS] Auction buyer refund [{}]", Uuid::from_u128(77));
-        let identified = run(service.classify(ConsignmentMailInput {
+        let identified = block_on(service.classify(ConsignmentMailInput {
             message: &message(world, &refund, "MoogleMail"),
             // 旧退款即使无法唯一映射 Bot UID，也不得进入寄售入口。
             mail_key: None,
@@ -618,7 +607,7 @@ mod tests {
             )
         );
 
-        let legacy_owner = run(service.classify(ConsignmentMailInput {
+        let legacy_owner = block_on(service.classify(ConsignmentMailInput {
             message: &message(world, "consign", "Seller"),
             mail_key: Some(key(world, "106")),
             observation: EnvelopeObservation {
@@ -651,7 +640,7 @@ mod tests {
         let (fake, service) = setup();
         let world = SettlementWorld::Main;
         let refund = format!("[RTS] Auction buyer refund [{}]", Uuid::from_u128(78));
-        let outcome = run(service.classify(ConsignmentMailInput {
+        let outcome = block_on(service.classify(ConsignmentMailInput {
             message: &message(world, &refund, "MoogleMail"),
             mail_key: Some(key(world, "110")),
             observation: EnvelopeObservation {
@@ -693,7 +682,7 @@ mod tests {
             let (fake, service) = setup();
             let world = SettlementWorld::Main;
             let mid = (107_u128 + u128::try_from(index).expect("测试索引")).to_string();
-            let outcome = run(service.classify(ConsignmentMailInput {
+            let outcome = block_on(service.classify(ConsignmentMailInput {
                 message: &message(world, subject, "MoogleMail"),
                 mail_key: Some(key(world, &mid)),
                 observation: EnvelopeObservation {
@@ -736,7 +725,7 @@ mod tests {
             observed.asset_count = Some(1);
             observed.takeable = takeable;
             observed.items = vec![equipment(world, "42", 1)];
-            let outcome = run(service.classify(ConsignmentMailInput {
+            let outcome = block_on(service.classify(ConsignmentMailInput {
                 message: &message(world, "consign", "Seller"),
                 mail_key: Some(key(world, "108")),
                 observation: observed,
@@ -790,11 +779,11 @@ mod tests {
             existing_decision: None,
             now: now(),
         };
-        let first = run(service.classify(make_input())).expect("首次隔离");
+        let first = block_on(service.classify(make_input())).expect("首次隔离");
         let ConsignmentMailOutcome::Decided(first_receipt) = first else {
             panic!("应隔离");
         };
-        let replay = run(service.classify(make_input())).expect("首回执重放");
+        let replay = block_on(service.classify(make_input())).expect("首回执重放");
         assert_eq!(replay, ConsignmentMailOutcome::Decided(first_receipt.clone()));
         assert_eq!(fake.snapshot().ledger.len(), 1);
         assert_eq!(fake.snapshot().terminals.len(), 1);
@@ -805,15 +794,16 @@ mod tests {
             items: vec![equipment(world, "42", 1)],
             ..observed.clone()
         };
-        let conflicting =
-            run(service.classify(ConsignmentMailInput { observation: changed, ..make_input() }))
-                .expect("同 K 新证据");
+        let conflicting = block_on(
+            service.classify(ConsignmentMailInput { observation: changed, ..make_input() }),
+        )
+        .expect("同 K 新证据");
         assert_eq!(conflicting, ConsignmentMailOutcome::Pending(PendingReason::ExistingDecision));
         assert_eq!(fake.snapshot().ledger.len(), 1);
         assert_eq!(fake.snapshot().terminals.len(), 1);
         assert_eq!(fake.snapshot().quarantines.len(), 1);
 
-        let recovered = run(service.classify(ConsignmentMailInput {
+        let recovered = block_on(service.classify(ConsignmentMailInput {
             existing_decision: Some(first_receipt.clone()),
             ..make_input()
         }))
@@ -833,7 +823,7 @@ mod tests {
         observed.unknown_attachment = true;
         observed.items = vec![equipment(world, "42", 1)];
         let mail = message(world, "consign", "Seller");
-        let first = run(service.classify(ConsignmentMailInput {
+        let first = block_on(service.classify(ConsignmentMailInput {
             message: &mail,
             mail_key: Some(key(world, "111")),
             observation: observed.clone(),
@@ -850,7 +840,7 @@ mod tests {
         };
 
         let changed = EnvelopeObservation { unknown_attachment: false, ..observed };
-        let pending = run(service.classify(ConsignmentMailInput {
+        let pending = block_on(service.classify(ConsignmentMailInput {
             message: &mail,
             mail_key: Some(key(world, "111")),
             observation: changed.clone(),
@@ -864,7 +854,7 @@ mod tests {
         .expect("同 K 新证据");
         assert_eq!(pending, ConsignmentMailOutcome::Pending(PendingReason::ExistingDecision));
 
-        let recovered = run(service.classify(ConsignmentMailInput {
+        let recovered = block_on(service.classify(ConsignmentMailInput {
             message: &mail,
             mail_key: Some(key(world, "111")),
             observation: changed,

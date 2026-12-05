@@ -20,16 +20,7 @@ use crate::ports::consignment::rights::test_support::{FakeChallengeCrypto, FakeR
 use crate::ports::consignment::{
     BrowserBinding, ClaimDisposition, RightChallengeCrypto, RightsStoreError,
 };
-
-fn block_on<F: std::future::Future>(future: F) -> F::Output {
-    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
-    let mut future = Box::pin(future);
-    loop {
-        if let std::task::Poll::Ready(value) = future.as_mut().poll(&mut context) {
-            return value;
-        }
-    }
-}
+use crate::ports::test_support::block_on;
 
 fn cmd(seed: u8) -> Uuid {
     uuid::Builder::from_random_bytes([seed; 16]).into_uuid()

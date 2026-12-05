@@ -19,67 +19,16 @@ use crate::ports::consignment::{
 use crate::ports::core::RequestHash;
 use crate::ports::delivery::DeliverySendCredentialBinding;
 use crate::ports::settlement::CodLeg;
-use crate::services::consignment::deposit::encoding::COMMAND_PREFIX_V2;
+use crate::services::consignment::deposit::encoding::{CommandEncoding, named_system_command_id};
 
-/// 规范字节构建器。
-struct Encoding {
-    bytes: Vec<u8>,
-}
-
-impl Encoding {
-    /// 写入前缀、操作、固定的 Worker 服务身份与目标 UUID。
-    fn new(operation: DispatchOperation, target: Uuid) -> Self {
-        Self::named(operation.as_str(), target)
-    }
-
-    /// 同 [`Encoding::new`]，操作名不在派发闭集里（如资金 owner 的 `certify_cod`）。
-    fn named(operation: &str, target: Uuid) -> Self {
-        let mut encoding = Self { bytes: COMMAND_PREFIX_V2.to_vec() };
-        encoding.text(operation);
-        encoding.text(DepositActor::Worker.kind());
-        encoding.text(DepositActor::DEPOSIT_SERVICE_REF);
-        encoding.uuid(target);
-        encoding
-    }
-
-    fn u64(&mut self, value: u64) {
-        self.bytes.extend_from_slice(&value.to_be_bytes());
-    }
-
-    fn i64(&mut self, value: i64) {
-        self.bytes.extend_from_slice(&value.to_be_bytes());
-    }
-
-    fn uuid(&mut self, value: Uuid) {
-        self.bytes.extend_from_slice(value.as_bytes());
-    }
-
-    fn text(&mut self, value: &str) {
-        self.u64(value.len() as u64);
-        self.bytes.extend_from_slice(value.as_bytes());
-    }
-
-    fn digest(&mut self, value: &[u8; 32]) {
-        self.bytes.extend_from_slice(value);
-    }
-
-    fn request_hash(&self) -> RequestHash {
-        RequestHash::from_canonical_bytes(&self.bytes)
-    }
+/// Worker 服务身份的头部，目标为派发闭集内的操作。
+fn worker_encoding(operation: DispatchOperation, target: Uuid) -> CommandEncoding {
+    CommandEncoding::service(operation.as_str(), DepositActor::Worker.kind(), target)
 }
 
 /// 系统命令身份：`UUIDv5(NAMESPACE_URL, prefix || text(operation) || 业务键)`。
 fn command_id(operation: DispatchOperation, business_key: &[u8]) -> CommandId {
-    named_command_id(operation.as_str(), business_key)
-}
-
-/// 同 [`command_id`]，操作名不在派发闭集里。
-fn named_command_id(operation: &str, business_key: &[u8]) -> CommandId {
-    let mut input = COMMAND_PREFIX_V2.to_vec();
-    input.extend_from_slice(&(operation.len() as u64).to_be_bytes());
-    input.extend_from_slice(operation.as_bytes());
-    input.extend_from_slice(business_key);
-    CommandId::from_uuid(Uuid::new_v5(&Uuid::NAMESPACE_URL, &input))
+    named_system_command_id(operation.as_str(), business_key)
 }
 
 fn round_key_bytes(key: &DispatchRoundKey) -> Vec<u8> {
@@ -103,19 +52,19 @@ pub(super) fn authorize(
     frozen: &FrozenDispatchIdentity,
 ) -> (CommandId, RequestHash) {
     let round_id = dispatch_round_id(key);
-    let mut encoding = Encoding::new(DispatchOperation::AuthorizeDispatch, round_id);
+    let mut encoding = worker_encoding(DispatchOperation::AuthorizeDispatch, round_id);
     encoding.uuid(key.contract_id);
     encoding.uuid(key.obligation_id);
     encoding.u64(u64::from(key.round));
     match origin {
-        RoundOrigin::First => encoding.bytes.push(0),
+        RoundOrigin::First => encoding.bytes(&[0]),
         RoundOrigin::Redispatch { closed_by_return_intake } => {
-            encoding.bytes.push(1);
+            encoding.bytes(&[1]);
             encoding.uuid(*closed_by_return_intake);
         }
     }
     encoding.uuid(delivery_id);
-    encoding.digest(&frozen.identity_digest());
+    encoding.bytes(&frozen.identity_digest());
     (
         command_id(DispatchOperation::AuthorizeDispatch, &round_key_bytes(key)),
         encoding.request_hash(),
@@ -129,11 +78,11 @@ pub(super) fn start_attempt(
     claim_token: Uuid,
     frozen: &FrozenDispatchIdentity,
 ) -> (CommandId, RequestHash) {
-    let mut encoding = Encoding::new(DispatchOperation::StartAttempt, round_id);
+    let mut encoding = worker_encoding(DispatchOperation::StartAttempt, round_id);
     encoding.uuid(attempt.delivery_id);
     encoding.u64(attempt.fence);
     encoding.uuid(claim_token);
-    encoding.digest(&frozen.identity_digest());
+    encoding.bytes(&frozen.identity_digest());
     (
         command_id(DispatchOperation::StartAttempt, &attempt_key_bytes(attempt)),
         encoding.request_hash(),
@@ -147,14 +96,14 @@ pub(super) fn mark_write_started(
     credential: Option<&DeliverySendCredentialBinding>,
 ) -> (CommandId, RequestHash) {
     let attempt_id = dispatch_attempt_id(attempt);
-    let mut encoding = Encoding::new(DispatchOperation::MarkWriteStarted, attempt_id);
+    let mut encoding = worker_encoding(DispatchOperation::MarkWriteStarted, attempt_id);
     encoding.uuid(attempt.delivery_id);
     encoding.u64(attempt.fence);
     encoding.uuid(claim_token);
     match credential {
-        None => encoding.bytes.push(0),
+        None => encoding.bytes(&[0]),
         Some(binding) => {
-            encoding.bytes.push(1);
+            encoding.bytes(&[1]);
             encoding.uuid(binding.credential_id);
             encoding.i64(binding.credential_version);
             encoding.i64(binding.runtime_generation);
@@ -179,11 +128,11 @@ pub(super) struct EvidenceFacts<'a> {
 /// `record_evidence`：业务键为尝试 ID、类别与远端观察身份。
 pub(super) fn record_evidence(facts: &EvidenceFacts<'_>) -> (CommandId, RequestHash) {
     let attempt_id = dispatch_attempt_id(facts.attempt);
-    let mut encoding = Encoding::new(DispatchOperation::RecordEvidence, attempt_id);
+    let mut encoding = worker_encoding(DispatchOperation::RecordEvidence, attempt_id);
     encoding.text(facts.category.as_str());
     encoding.text(facts.remote_observation_id);
     encoding.text(facts.validator_version);
-    encoding.digest(facts.evidence_digest);
+    encoding.bytes(facts.evidence_digest);
     let mut key = attempt_id.as_bytes().to_vec();
     key.extend_from_slice(&(facts.category.as_str().len() as u64).to_be_bytes());
     key.extend_from_slice(facts.category.as_str().as_bytes());
@@ -200,14 +149,14 @@ pub(super) fn prove_handoff(
     remote_observation_id: &str,
     evidence_digest: &[u8; 32],
 ) -> (CommandId, RequestHash) {
-    let mut encoding = Encoding::new(DispatchOperation::ProveHandoff, key.obligation_id);
+    let mut encoding = worker_encoding(DispatchOperation::ProveHandoff, key.obligation_id);
     encoding.uuid(key.contract_id);
     encoding.uuid(key.obligation_id);
     encoding.u64(u64::from(key.round));
     encoding.uuid(attempt.delivery_id);
     encoding.u64(attempt.fence);
     encoding.text(remote_observation_id);
-    encoding.digest(evidence_digest);
+    encoding.bytes(evidence_digest);
     (command_id(DispatchOperation::ProveHandoff, &round_key_bytes(key)), encoding.request_hash())
 }
 
@@ -222,7 +171,11 @@ pub(super) fn certify_cod(
     facts: &CertifyCodFacts,
     evidence: &CollectedEvidence,
 ) -> (CommandId, RequestHash) {
-    let mut encoding = Encoding::named(CERTIFY_COD, facts.payment_obligation_id);
+    let mut encoding = CommandEncoding::service(
+        CERTIFY_COD,
+        DepositActor::Worker.kind(),
+        facts.payment_obligation_id,
+    );
     encoding.uuid(facts.contract_id);
     encoding.uuid(facts.payment_obligation_id);
     encoding.uuid(facts.original_delivery_id);
@@ -241,16 +194,16 @@ pub(super) fn certify_cod(
     encoding.i64(facts.quote.fee);
     encoding.i64(facts.quote.seller_amount);
     encoding.i64(facts.gross);
-    encoding.digest(&facts.freeze.prepare_digest);
-    encoding.digest(&facts.freeze.activation_digest);
-    encoding.digest(&facts.freeze.body_digest);
+    encoding.bytes(&facts.freeze.prepare_digest);
+    encoding.bytes(&facts.freeze.activation_digest);
+    encoding.bytes(&facts.freeze.body_digest);
     encoding.u64(facts.freeze.equipment_ids.len() as u64);
     for equipment_id in &facts.freeze.equipment_ids {
         encoding.text(equipment_id);
     }
     encoding.text(&evidence.remote_observation_id);
-    encoding.digest(&evidence.evidence_digest);
+    encoding.bytes(&evidence.evidence_digest);
     let mut key = facts.payment_obligation_id.as_bytes().to_vec();
     key.extend_from_slice(facts.original_delivery_id.as_bytes());
-    (named_command_id(CERTIFY_COD, &key), encoding.request_hash())
+    (named_system_command_id(CERTIFY_COD, &key), encoding.request_hash())
 }

@@ -189,11 +189,6 @@ impl DispositionProofKeyRing {
         Self::new(current, previous)
     }
 
-    /// 当前写入密钥的 key ID。
-    pub fn current_key_id(&self) -> &str {
-        self.current.id()
-    }
-
     /// 用当前密钥签名；返回 key ID 与 32 字节 HMAC 标签。
     pub fn sign(
         &self,

@@ -128,6 +128,17 @@ impl CommandEncoding {
         encoding
     }
 
+    /// 服务命令头部；与 [`Self::with_operation`] 对 `Worker`/`System` 写出的字节相同，供操作名或
+    /// actor 类型不在拍卖闭集内的派发、退件接管与恢复流复用。
+    pub fn service(operation: &str, actor_kind: &str, target: Uuid) -> Self {
+        let mut encoding = Self { bytes: COMMAND_PREFIX_V2.to_vec() };
+        encoding.text(operation);
+        encoding.text(actor_kind);
+        encoding.text(DepositActor::DEPOSIT_SERVICE_REF);
+        encoding.uuid(target);
+        encoding
+    }
+
     /// 追加原始字节。
     pub fn bytes(&mut self, value: &[u8]) {
         self.bytes.extend_from_slice(value);
@@ -135,6 +146,11 @@ impl CommandEncoding {
 
     /// 追加 u64 大端。
     pub fn u64(&mut self, value: u64) {
+        self.bytes(&value.to_be_bytes());
+    }
+
+    /// 追加 i64 大端。
+    pub fn i64(&mut self, value: i64) {
         self.bytes(&value.to_be_bytes());
     }
 
@@ -183,23 +199,31 @@ impl CommandEncoding {
     pub fn request_hash(&self) -> RequestHash {
         RequestHash::from_canonical_bytes(&self.bytes)
     }
+
+    /// 取出规范字节。
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.bytes
+    }
 }
 
 /// 系统命令身份：`UUIDv5(NAMESPACE_URL, prefix || text(operation) || business_key)`。
 pub fn system_command_id(operation: DepositOperation, business_key: &[u8]) -> CommandId {
+    named_system_command_id(operation.as_str(), business_key)
+}
+
+/// 同 [`system_command_id`]，操作名不在拍卖 `DepositOperation` 闭集内（派发、退件接管与恢复）。
+pub fn named_system_command_id(operation: &str, business_key: &[u8]) -> CommandId {
     let mut input = COMMAND_PREFIX_V2.to_vec();
-    write_text(&mut input, operation.as_str());
+    write_text(&mut input, operation);
     input.extend_from_slice(business_key);
     CommandId::from_uuid(Uuid::new_v5(&Uuid::NAMESPACE_URL, &input))
 }
 
 /// 原信键业务键，与 `text(bot_uid),text(world),text(mid)` 相同。
 pub fn mail_key_business_key(key: &OriginalMailKey) -> Vec<u8> {
-    let mut output = Vec::new();
-    write_text(&mut output, key.authenticated_bot_uid());
-    write_text(&mut output, auction_domain::consignment::settlement_world_code(key.world()));
-    write_text(&mut output, key.external_mid());
-    output
+    let mut output = CommandEncoding { bytes: Vec::new() };
+    output.mail_key(key);
+    output.bytes
 }
 
 pub(super) fn expire_business_key(
@@ -259,10 +283,10 @@ pub(super) fn season_notice_business_key(
 }
 
 pub(super) fn season_close_business_key(season_id: &str, target: SeasonCloseTarget) -> Vec<u8> {
-    let mut output = Vec::new();
-    write_text(&mut output, season_id);
-    write_season_close_target(&mut output, target);
-    output
+    let mut key = CommandEncoding { bytes: Vec::new() };
+    key.text(season_id);
+    encode_season_close_target(&mut key, target);
+    key.bytes
 }
 
 pub(super) fn canonical_issue_reservation(command: &IssueReservationCommand) -> CommandEncoding {
@@ -571,18 +595,6 @@ fn write_invalidation_fact(output: &mut Vec<u8>, invalidation: ReservationInvali
 fn write_text(output: &mut Vec<u8>, value: &str) {
     output.extend_from_slice(&(value.len() as u64).to_be_bytes());
     output.extend_from_slice(value.as_bytes());
-}
-
-fn write_season_close_target(output: &mut Vec<u8>, target: SeasonCloseTarget) {
-    write_text(output, target.kind());
-    match target {
-        SeasonCloseTarget::World(world) => {
-            write_text(output, auction_domain::consignment::settlement_world_code(world));
-        }
-        SeasonCloseTarget::Listing(id) | SeasonCloseTarget::Position(id) => {
-            output.extend_from_slice(id.as_bytes());
-        }
-    }
 }
 
 #[cfg(test)]

@@ -254,7 +254,6 @@ pub trait MailEquipmentReader: Send + Sync {
 
 #[cfg(test)]
 mod tests {
-    use std::future::Future;
 
     use auction_domain::EquipmentKey;
     use auction_time::Timestamp;
@@ -267,6 +266,7 @@ mod tests {
         MailEquipmentDiagnosticStage, MailEquipmentEvidenceStatus, MailEquipmentObservation,
         MailProcessingError,
     };
+    use crate::ports::test_support::block_on;
 
     fn message(attachment_ids: &[&str]) -> MailMessage {
         MailMessage {
@@ -318,16 +318,6 @@ mod tests {
             "前导零别名指向同一实物，必须按规范身份去重"
         );
         assert_eq!(message(&[]).validate(), Ok(()), "没有附件的普通邮件不受影响");
-    }
-
-    /// 只轮询立即就绪的默认留存 future，不引入额外异步运行时依赖。
-    fn block_on<F: Future>(future: F) -> F::Output {
-        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
-        let mut future = Box::pin(future);
-        match future.as_mut().poll(&mut context) {
-            std::task::Poll::Ready(value) => value,
-            std::task::Poll::Pending => panic!("默认留存的 future 不应挂起"),
-        }
     }
 
     struct DiagnosticOnlyReader;

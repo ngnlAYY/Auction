@@ -14,7 +14,7 @@ pub use maintenance::{
     MailboxMaintenanceService, PreparedDisposition, QuarantineMailLocator, QuarantineRecheckClaim,
     QuarantineRecheckReadError, QuarantineRecheckReader, QuarantineRecheckRound,
     QuarantineRecheckService, QuarantineRecheckStore, QuarantineReobservation, ReturnTakeClaim,
-    ReturnTakeLease, ReturnTakeWorkStore, SignedConsignmentProof, disposition_proof_observation_id,
+    ReturnTakeLease, ReturnTakeWorkStore, SignedConsignmentProof,
 };
 pub use processing::{
     ConsignmentIngressOutcome, ConsignmentIngressRequest, ConsignmentIngressService,

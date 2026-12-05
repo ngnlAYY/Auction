@@ -20,9 +20,10 @@ use crate::ports::consignment::{
     RepriceListingCommand, StoredListingDecision, UnrecordedListingRejection,
     WithdrawListingCommand,
 };
+use crate::ports::test_support::block_on;
 use crate::services::consignment::tests::{
     FAKE_KEY, FAKE_URL, INVALID_CLIENT_COMMAND_IDS, LISTING_ID, SELLER_ID, command_id, identity,
-    price, run, seller,
+    price, seller,
 };
 use crate::services::consignment::{
     AnonymousRegisterListingInput, RegisterListingInput, RegisterListingService,
@@ -193,7 +194,7 @@ fn register_preserves_request_id_and_mac_input_across_replay() {
         fixture.url_ok();
         fixture.store.0.register.reply(Ok(outcome));
         assert_eq!(
-            run(service.register(
+            block_on(service.register(
                 &seller(),
                 RegisterListingInput { command_id, mode, expected_fee_bps: fee, ..input() },
                 request_id.map(str::to_owned),
@@ -225,7 +226,7 @@ fn register_requires_v4_command_id_before_store() {
     fixture.store.0.register.reply(Ok(ListingCommandOutcome::Accepted(receipt)));
     for uuid in INVALID_CLIENT_COMMAND_IDS {
         fixture.url_ok();
-        let result = run(service.register(
+        let result = block_on(service.register(
             &seller(),
             RegisterListingInput { command_id: CommandId::from_uuid(uuid), ..input() },
             None,
@@ -237,7 +238,7 @@ fn register_requires_v4_command_id_before_store() {
     assert_eq!(fixture.uuid_calls.load(Ordering::Relaxed), 0);
 
     fixture.url_ok();
-    assert_eq!(run(service.register(&seller(), input(), None)), Ok(receipt));
+    assert_eq!(block_on(service.register(&seller(), input(), None)), Ok(receipt));
     let [call] = fixture.store.0.register.take_calls().try_into().unwrap();
     assert_eq!(call.command_id, command_id());
 }
@@ -251,7 +252,7 @@ fn register_rejects_invalid_request_ids_before_store() {
         let receipt = ListingRegistered::new(LISTING_ID, price(101)).unwrap();
         fixture.store.0.register.reply(Ok(ListingCommandOutcome::Accepted(receipt)));
         assert_eq!(
-            run(service.register(&seller(), input(), Some(invalid.clone()))),
+            block_on(service.register(&seller(), input(), Some(invalid.clone()))),
             Err(ConsignmentError::InvalidListingRequest),
             "登记请求号 {invalid:?}"
         );
@@ -269,7 +270,7 @@ fn register_passes_mismatched_expected_fee_to_store() {
         fixture.url_ok();
         // 让替身按首次登记策略核对实际收到的费率。
         fixture.store.0.register.reply(Ok(ListingCommandOutcome::Accepted(receipt)));
-        let result = run(fixture.service(true, true).register(
+        let result = block_on(fixture.service(true, true).register(
             &seller(),
             RegisterListingInput { mode, expected_fee_bps: i64::from(expected_fee_bps), ..input() },
             None,
@@ -292,7 +293,7 @@ fn register_unsupported_artifact_closes_first_admission_in_store() {
     ] {
         fixture.url_ok();
         fixture.store.0.register.reply(Ok(outcome));
-        assert_eq!(run(service.register(&seller(), input(), None)), expected);
+        assert_eq!(block_on(service.register(&seller(), input(), None)), expected);
         let [call] = fixture.store.0.register.take_calls().try_into().unwrap();
         assert_eq!(call.policy, policy(false));
     }
@@ -302,7 +303,7 @@ fn register_unsupported_artifact_closes_first_admission_in_store() {
 fn register_stops_on_bad_url_before_credential_work() {
     let fixture = RegistrationFixture::new();
     fixture.equipment.url.reply(Err(ConsignmentError::InvalidEquipmentUrl));
-    let result = run(fixture.service(true, true).register(
+    let result = block_on(fixture.service(true, true).register(
         &seller(),
         RegisterListingInput { price: 0, ..input() },
         None,
@@ -331,13 +332,13 @@ fn register_stops_on_invalid_price_fee_or_identity() {
         ),
     ] {
         fixture.url_ok();
-        assert_eq!(run(service.register(&seller(), input, None)), Err(error));
+        assert_eq!(block_on(service.register(&seller(), input, None)), Err(error));
     }
     let mut invalid_seller = seller();
     invalid_seller.user_id = Uuid::nil();
     fixture.url_ok();
     assert_eq!(
-        run(service.register(&invalid_seller, input(), None)),
+        block_on(service.register(&invalid_seller, input(), None)),
         Err(ConsignmentError::InvalidListingRequest)
     );
     assert_eq!(fixture.equipment.url.take_calls().len(), 4);
@@ -366,7 +367,10 @@ fn check_registration_arbitration(
     let receipt = ListingRegistered::new(LISTING_ID, price(101)).unwrap();
     fixture.url_ok();
     fixture.store.0.register.reply(Ok(ListingCommandOutcome::Accepted(receipt)));
-    assert_eq!(run(fixture.service(true, true).register(&seller(), input(), None)), Ok(receipt));
+    assert_eq!(
+        block_on(fixture.service(true, true).register(&seller(), input(), None)),
+        Ok(receipt)
+    );
     assert_eq!(fixture.store.0.register.take_calls().len(), 1);
 
     for (policy, fresh_id, fresh_result) in [
@@ -395,7 +399,7 @@ fn check_registration_arbitration(
             fixture.store.0.register.reply(reply);
             let command_id = input.command_id;
             let expected_price = price(input.price);
-            let result = run(service.register(&seller(), input, None));
+            let result = block_on(service.register(&seller(), input, None));
             assert_eq!(result.map_err(|error| error.api_error().unwrap()), expected);
             let [call] = fixture.store.0.register.take_calls().try_into().unwrap();
             assert_eq!(call.policy, policy);
@@ -413,7 +417,7 @@ fn register_maps_missing_credential_capability_to_service_unavailable() {
         let service = fixture.service_with(policy(true), true, sealer, replay_crypto);
         fixture.url_ok();
         fixture.store.0.register.reply(Ok(ListingCommandOutcome::Accepted(receipt)));
-        let result = run(service.register(&seller(), input(), None));
+        let result = block_on(service.register(&seller(), input(), None));
         assert_eq!(result.unwrap_err().api_error(), Some((503, "consignment_unavailable")));
         let [call] = fixture.store.0.register.take_calls().try_into().unwrap();
         assert_eq!((call.sealer, call.replay_crypto), (sealer, replay_crypto));
@@ -432,7 +436,7 @@ fn register_replays_original_receipt_without_local_credential_capabilities() {
             .0
             .register
             .reply(Ok(ListingCommandOutcome::Replayed(StoredListingDecision::Accepted(receipt))));
-        let result = run(service.register(&seller(), input(), None));
+        let result = block_on(service.register(&seller(), input(), None));
         assert_eq!(result, Ok(receipt));
         let [call] = fixture.store.0.register.take_calls().try_into().unwrap();
         assert_eq!((call.sealer, call.replay_crypto), (sealer, replay_crypto));
@@ -465,7 +469,7 @@ fn register_rejects_each_nil_candidate_before_store() {
         // 若坏候选抵达替身，预置回执让测试直接报告越界调用。
         let receipt = ListingRegistered::new(LISTING_ID, price(101)).unwrap();
         fixture.store.0.register.reply(Ok(ListingCommandOutcome::Accepted(receipt)));
-        let result = run(service.register(&seller(), input(), None));
+        let result = block_on(service.register(&seller(), input(), None));
         (result, fixture.store.0.register.take_calls().len())
     });
     assert_eq!(results, [(Err(ConsignmentError::Unavailable), 0); 4]);
@@ -500,7 +504,7 @@ fn register_maps_first_and_replayed_rejections() {
             fixture.url_ok();
             fixture.store.0.register.reply(Ok(outcome));
             assert_eq!(
-                run(service.register(&seller(), input(), None))
+                block_on(service.register(&seller(), input(), None))
                     .err()
                     .and_then(ConsignmentError::api_error),
                 Some(expected)
@@ -516,7 +520,7 @@ fn register_maps_first_and_replayed_rejections() {
             ListingCommandRejection::Unrecorded(rejection),
         )));
         assert_eq!(
-            run(service.register(&seller(), input(), None))
+            block_on(service.register(&seller(), input(), None))
                 .err()
                 .and_then(ConsignmentError::api_error),
             Some(expected)
@@ -532,7 +536,7 @@ fn register_preserves_safe_port_failure_without_retry() {
     for error in [ConsignmentError::Unavailable, ConsignmentError::OutcomeUnknown] {
         fixture.url_ok();
         fixture.store.0.register.reply(Err(error));
-        assert_eq!(run(service.register(&seller(), input(), None)), Err(error));
+        assert_eq!(block_on(service.register(&seller(), input(), None)), Err(error));
     }
     assert_eq!(fixture.store.0.register.take_calls().len(), 2);
 }
@@ -550,7 +554,7 @@ fn anonymous_register_fixes_direct_mode_zero_fee_and_passes_the_game_name() {
         equipment_url: FAKE_URL,
         price: 101,
     };
-    assert_eq!(run(service.register_anonymous(input, None)), Ok(receipt));
+    assert_eq!(block_on(service.register_anonymous(input, None)), Ok(receipt));
     let [call] = fixture.store.0.register.take_calls().try_into().unwrap();
     assert_eq!(call.seller_user_id, None);
     assert_eq!(call.seller_game_name.as_deref(), Some("Alice Zero"));
@@ -571,7 +575,7 @@ fn anonymous_register_rejects_an_invalid_game_name_before_the_store() {
             equipment_url: FAKE_URL,
             price: 101,
         };
-        let result = run(service.register_anonymous(input, None));
+        let result = block_on(service.register_anonymous(input, None));
         assert_eq!(result, Err(ConsignmentError::InvalidListingRequest), "{name:?}");
     }
     assert!(fixture.store.0.register.take_calls().is_empty());

@@ -12,8 +12,9 @@ use crate::ports::consignment::{
     ListingAutoCloseEffect, ListingCommandOutcome, ListingCommandRejection, ListingMaintenancePage,
     StoredListingDecision, UnrecordedListingRejection,
 };
+use crate::ports::test_support::block_on;
 use crate::services::consignment::encoding::auto_close_command;
-use crate::services::consignment::tests::{LISTING_ID, price, run, time, version};
+use crate::services::consignment::tests::{LISTING_ID, price, time, version};
 use crate::services::consignment::{ListingMaintenanceProgress, ListingMaintenanceService};
 
 fn candidate(evidence: AutoCloseEvidence) -> AutoCloseCandidate {
@@ -76,11 +77,11 @@ fn sweep_advances_persistent_pages_and_preserves_auto_close_identity() {
         ListingCommandRejection::Unrecorded(UnrecordedListingRejection::ConditionNotMet),
     )));
     assert_eq!(
-        run(service.sweep_page()),
+        block_on(service.sweep_page()),
         Ok(ListingMaintenanceProgress { scanned: 50, processed: 3, failed: 0, has_more: true })
     );
     assert_eq!(
-        run(service.sweep_page()),
+        block_on(service.sweep_page()),
         Ok(ListingMaintenanceProgress { scanned: 4, processed: 3, failed: 0, has_more: false })
     );
     let calls = commands.auto_close.take_calls();
@@ -128,7 +129,7 @@ fn sweep_empty_and_invalid_pages_do_not_issue_commands() {
         scan_after: None,
     }));
     assert_eq!(
-        run(service.sweep_page()),
+        block_on(service.sweep_page()),
         Ok(ListingMaintenanceProgress { scanned: 0, processed: 0, failed: 0, has_more: false })
     );
     work.scan_candidates.reply(Ok(ListingMaintenancePage {
@@ -137,7 +138,7 @@ fn sweep_empty_and_invalid_pages_do_not_issue_commands() {
         scan_after: Some(LISTING_ID),
     }));
     assert_eq!(
-        run(service.sweep_page()),
+        block_on(service.sweep_page()),
         Ok(ListingMaintenanceProgress { scanned: 50, processed: 0, failed: 0, has_more: true })
     );
     work.scan_candidates.reply(Ok(ListingMaintenancePage {
@@ -145,13 +146,13 @@ fn sweep_empty_and_invalid_pages_do_not_issue_commands() {
         candidates: vec![],
         scan_after: None,
     }));
-    assert_eq!(run(service.sweep_page()), Err(ConsignmentError::Unavailable));
+    assert_eq!(block_on(service.sweep_page()), Err(ConsignmentError::Unavailable));
     work.scan_candidates.reply(Ok(ListingMaintenancePage {
         scanned: 0,
         candidates: vec![candidate(AutoCloseEvidence::ServiceDisabled(2))],
         scan_after: None,
     }));
-    assert_eq!(run(service.sweep_page()), Err(ConsignmentError::Unavailable));
+    assert_eq!(block_on(service.sweep_page()), Err(ConsignmentError::Unavailable));
     assert!(commands.auto_close.take_calls().is_empty());
 }
 
@@ -173,7 +174,7 @@ fn sweep_counts_command_failures_and_continues_with_later_listings() {
         .auto_close
         .reply(Ok(ListingCommandOutcome::Accepted(ListingAutoCloseEffect::Unchanged)));
     assert_eq!(
-        run(service.sweep_page()),
+        block_on(service.sweep_page()),
         Ok(ListingMaintenanceProgress { scanned: 1, processed: 1, failed: 0, has_more: true })
     );
     work.scan_candidates.reply(Ok(ListingMaintenancePage {
@@ -192,7 +193,7 @@ fn sweep_counts_command_failures_and_continues_with_later_listings() {
         .auto_close
         .reply(Ok(ListingCommandOutcome::Accepted(ListingAutoCloseEffect::Unchanged)));
     assert_eq!(
-        run(service.sweep_page()),
+        block_on(service.sweep_page()),
         Ok(ListingMaintenanceProgress { scanned: 4, processed: 2, failed: 2, has_more: false })
     );
     let calls = commands.auto_close.take_calls();
@@ -203,7 +204,7 @@ fn sweep_counts_command_failures_and_continues_with_later_listings() {
     assert_eq!(calls[0], calls[1]);
 
     work.scan_candidates.reply(Err(ConsignmentError::Unavailable));
-    assert_eq!(run(service.sweep_page()), Err(ConsignmentError::Unavailable));
+    assert_eq!(block_on(service.sweep_page()), Err(ConsignmentError::Unavailable));
     assert!(commands.auto_close.take_calls().is_empty());
     assert_eq!(work.scan_candidates.take_calls().len(), 3);
 }
@@ -213,22 +214,25 @@ fn sync_admission_requires_capability_and_a_committed_matching_epoch() {
     let work = Arc::new(FakeLookupWork::default());
     let service =
         ListingMaintenanceService::new(work.clone(), Arc::new(FakeListingCommands::default()));
-    assert_eq!(run(service.sync_admission(true, false)), Err(ConsignmentError::Disabled));
+    assert_eq!(block_on(service.sync_admission(true, false)), Err(ConsignmentError::Disabled));
     assert!(work.sync_admission.take_calls().is_empty());
 
     for (enabled, epoch) in [(false, 7), (false, 7), (true, 7)] {
         let admission = ListingAdmission { service_epoch: epoch, admitting: enabled };
         work.sync_admission.reply(Ok(admission));
-        assert_eq!(run(service.sync_admission(enabled, enabled)), Ok(admission));
+        assert_eq!(block_on(service.sync_admission(enabled, enabled)), Ok(admission));
     }
     work.sync_admission.reply(Err(ConsignmentError::Unavailable));
-    assert_eq!(run(service.sync_admission(false, false)), Err(ConsignmentError::Unavailable));
+    assert_eq!(block_on(service.sync_admission(false, false)), Err(ConsignmentError::Unavailable));
     for bad in [
         ListingAdmission { service_epoch: 7, admitting: true },
         ListingAdmission { service_epoch: 0, admitting: false },
     ] {
         work.sync_admission.reply(Ok(bad));
-        assert_eq!(run(service.sync_admission(false, false)), Err(ConsignmentError::Unavailable));
+        assert_eq!(
+            block_on(service.sync_admission(false, false)),
+            Err(ConsignmentError::Unavailable)
+        );
     }
     assert_eq!(work.sync_admission.take_calls(), [false, false, true, false, false, false]);
     assert!(work.scan_candidates.take_calls().is_empty());

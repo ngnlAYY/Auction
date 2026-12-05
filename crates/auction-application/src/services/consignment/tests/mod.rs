@@ -1,8 +1,5 @@
 //! 用 2P 替身检查寄售用例的编排和失败边界。
 
-use std::future::Future;
-use std::task::{Context, Poll, Waker};
-
 use auction_domain::CommandId;
 use auction_domain::consignment::{ListingEquipmentIdentity, ListingPrice, ListingVersion};
 use auction_time::Timestamp;
@@ -27,17 +24,6 @@ const INVALID_CLIENT_COMMAND_IDS: [Uuid; 4] = [
 
 const FAKE_KEY: &str = "face00face";
 const FAKE_URL: &str = "https://example.invalid/equip/42/face00face";
-
-fn run<T>(future: impl Future<Output = T>) -> T {
-    let mut future = std::pin::pin!(future);
-    let mut cx = Context::from_waker(Waker::noop());
-    for _ in 0..4 {
-        if let Poll::Ready(result) = future.as_mut().poll(&mut cx) {
-            return result;
-        }
-    }
-    panic!("进程内替身未在预期轮数内完成")
-}
 
 fn command_id() -> CommandId {
     CommandId::from_uuid(uuid::uuid!("00000000-0000-4000-8000-000000000045"))

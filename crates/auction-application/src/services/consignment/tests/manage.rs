@@ -14,10 +14,11 @@ use crate::ports::consignment::{
     ListingCommandRejection, ListingPriceDisposition, ListingPriceReceipt, StoredListingDecision,
     UnrecordedListingRejection,
 };
+use crate::ports::test_support::block_on;
 use crate::services::consignment::ManageListingService;
 use crate::services::consignment::tests::{
-    FAKE_URL, INVALID_CLIENT_COMMAND_IDS, LISTING_ID, SELLER_ID, admin, command_id, price, run,
-    seller, version,
+    FAKE_URL, INVALID_CLIENT_COMMAND_IDS, LISTING_ID, SELLER_ID, admin, command_id, price, seller,
+    version,
 };
 
 #[test]
@@ -52,7 +53,7 @@ fn reprice_and_withdraw_bind_the_same_authenticated_seller_but_distinct_operatio
     }
     store.reprice.reply(Ok(ListingCommandOutcome::Accepted(unchanged)));
     assert_eq!(
-        run(open.reprice(
+        block_on(open.reprice(
             &seller,
             command_id(),
             LISTING_ID,
@@ -63,7 +64,7 @@ fn reprice_and_withdraw_bind_the_same_authenticated_seller_but_distinct_operatio
         Ok(repriced)
     );
     assert_eq!(
-        run(closed.reprice(
+        block_on(closed.reprice(
             &seller,
             command_id(),
             LISTING_ID,
@@ -73,9 +74,15 @@ fn reprice_and_withdraw_bind_the_same_authenticated_seller_but_distinct_operatio
         )),
         Ok(repriced)
     );
-    assert_eq!(run(closed.reprice(&seller, command_id(), LISTING_ID, 2, 101, None)), Ok(repriced));
+    assert_eq!(
+        block_on(closed.reprice(&seller, command_id(), LISTING_ID, 2, 101, None)),
+        Ok(repriced)
+    );
     let new_command_id = CommandId::from_uuid(Uuid::new_v4());
-    assert_eq!(run(open.reprice(&seller, new_command_id, LISTING_ID, 3, 101, None)), Ok(unchanged));
+    assert_eq!(
+        block_on(open.reprice(&seller, new_command_id, LISTING_ID, 3, 101, None)),
+        Ok(unchanged)
+    );
     let [first, replay, without_request_id, same_price] =
         store.reprice.take_calls().try_into().unwrap();
     assert_eq!(first.request_id.as_deref(), Some(first_request_id.as_str()));
@@ -107,12 +114,18 @@ fn reprice_and_withdraw_bind_the_same_authenticated_seller_but_distinct_operatio
             .reply(Ok(ListingCommandOutcome::Replayed(StoredListingDecision::Accepted(receipt))));
     }
     assert_eq!(
-        run(open.withdraw(&seller, command_id(), LISTING_ID, 2, Some(first_request_id.clone()))),
+        block_on(open.withdraw(
+            &seller,
+            command_id(),
+            LISTING_ID,
+            2,
+            Some(first_request_id.clone())
+        )),
         Ok(receipt)
     );
     for request_id in [Some(replay_request_id.to_owned()), None] {
         assert_eq!(
-            run(closed.withdraw(&seller, command_id(), LISTING_ID, 2, request_id)),
+            block_on(closed.withdraw(&seller, command_id(), LISTING_ID, 2, request_id)),
             Ok(receipt)
         );
     }
@@ -163,7 +176,7 @@ fn delist_binds_authenticated_actor_and_validated_reason() {
         };
         store.admin_delist.reply(Ok(outcome));
         assert_eq!(
-            run(service.admin_delist(
+            block_on(service.admin_delist(
                 &admin,
                 command_id(),
                 LISTING_ID,
@@ -201,10 +214,10 @@ fn manage_requires_v4_command_ids_before_store() {
     let service = ManageListingService::new(store.clone(), true);
     let seller = seller();
     let admin = admin();
-    let reprice = |id| run(service.reprice(&seller, id, LISTING_ID, 2, 101, None));
-    let withdraw = |id| run(service.withdraw(&seller, id, LISTING_ID, 2, None));
+    let reprice = |id| block_on(service.reprice(&seller, id, LISTING_ID, 2, 101, None));
+    let withdraw = |id| block_on(service.withdraw(&seller, id, LISTING_ID, 2, None));
     let delist =
-        |id| run(service.admin_delist(&admin, id, LISTING_ID, 2, "运营测试".to_owned(), None));
+        |id| block_on(service.admin_delist(&admin, id, LISTING_ID, 2, "运营测试".to_owned(), None));
     let repriced = ListingPriceReceipt::new(
         LISTING_ID,
         version(3),
@@ -266,17 +279,24 @@ fn manage_rejects_invalid_request_ids_before_writes() {
         store.admin_delist.reply(Ok(ListingCommandOutcome::Accepted(closed)));
         let request_id = Some(invalid.clone());
         assert_eq!(
-            run(service.reprice(&seller, command_id(), LISTING_ID, 2, 101, request_id.clone())),
+            block_on(service.reprice(
+                &seller,
+                command_id(),
+                LISTING_ID,
+                2,
+                101,
+                request_id.clone()
+            )),
             Err(ConsignmentError::InvalidListingRequest),
             "改价请求号 {invalid:?}"
         );
         assert_eq!(
-            run(service.withdraw(&seller, command_id(), LISTING_ID, 2, request_id.clone())),
+            block_on(service.withdraw(&seller, command_id(), LISTING_ID, 2, request_id.clone())),
             Err(ConsignmentError::InvalidListingRequest),
             "取消请求号 {invalid:?}"
         );
         assert_eq!(
-            run(service.admin_delist(
+            block_on(service.admin_delist(
                 &admin,
                 command_id(),
                 LISTING_ID,
@@ -301,16 +321,16 @@ fn manage_maps_each_authorization_version_and_command_rejection() {
     let admin = admin();
     check_rejections(
         |outcome| store.reprice.reply(outcome),
-        || run(service.reprice(&seller, command_id(), LISTING_ID, 2, 101, None)),
+        || block_on(service.reprice(&seller, command_id(), LISTING_ID, 2, 101, None)),
     );
     check_rejections(
         |outcome| store.withdraw.reply(outcome),
-        || run(service.withdraw(&seller, command_id(), LISTING_ID, 2, None)),
+        || block_on(service.withdraw(&seller, command_id(), LISTING_ID, 2, None)),
     );
     check_rejections(
         |outcome| store.admin_delist.reply(outcome),
         || {
-            run(service.admin_delist(
+            block_on(service.admin_delist(
                 &admin,
                 command_id(),
                 LISTING_ID,
@@ -332,7 +352,7 @@ fn manage_maps_each_authorization_version_and_command_rejection() {
     ] {
         store.reprice.reply(outcome);
         assert_eq!(
-            run(service.reprice(&seller, command_id(), LISTING_ID, 2, 101, None)),
+            block_on(service.reprice(&seller, command_id(), LISTING_ID, 2, 101, None)),
             Err(expected)
         );
     }
@@ -375,31 +395,38 @@ fn manage_rejects_invalid_inputs_before_writes() {
     let seller = seller();
     let admin = admin();
     assert_eq!(
-        run(service.reprice(&seller, command_id(), LISTING_ID, 2, 0, None)),
+        block_on(service.reprice(&seller, command_id(), LISTING_ID, 2, 0, None)),
         Err(ConsignmentError::InvalidPrice)
     );
     assert_eq!(
-        run(service.withdraw(&seller, command_id(), LISTING_ID, 0, None)),
+        block_on(service.withdraw(&seller, command_id(), LISTING_ID, 0, None)),
         Err(ConsignmentError::InvalidListingRequest)
     );
     assert_eq!(
-        run(service.withdraw(&seller, command_id(), Uuid::nil(), 2, None)),
+        block_on(service.withdraw(&seller, command_id(), Uuid::nil(), 2, None)),
         Err(ConsignmentError::InvalidListingId)
     );
     assert_eq!(
-        run(service.withdraw(&seller, CommandId::from_uuid(Uuid::nil()), LISTING_ID, 2, None)),
+        block_on(service.withdraw(&seller, CommandId::from_uuid(Uuid::nil()), LISTING_ID, 2, None)),
         Err(ConsignmentError::InvalidCommandId)
     );
     for input in ["", "多行\n说明", FAKE_URL] {
         assert_eq!(
-            run(service.admin_delist(&admin, command_id(), LISTING_ID, 2, input.to_owned(), None)),
+            block_on(service.admin_delist(
+                &admin,
+                command_id(),
+                LISTING_ID,
+                2,
+                input.to_owned(),
+                None
+            )),
             Err(ConsignmentError::InvalidReason)
         );
     }
     let mut invalid_admin = admin;
     invalid_admin.actor.clear();
     assert_eq!(
-        run(service.admin_delist(
+        block_on(service.admin_delist(
             &invalid_admin,
             command_id(),
             LISTING_ID,
@@ -412,7 +439,7 @@ fn manage_rejects_invalid_inputs_before_writes() {
     let mut invalid_seller = seller;
     invalid_seller.user_id = Uuid::nil();
     assert_eq!(
-        run(service.withdraw(&invalid_seller, command_id(), LISTING_ID, 2, None)),
+        block_on(service.withdraw(&invalid_seller, command_id(), LISTING_ID, 2, None)),
         Err(ConsignmentError::InvalidListingRequest)
     );
     assert!(store.reprice.take_calls().is_empty());
@@ -441,7 +468,7 @@ fn reprice_hash_binds_target_version_and_price() {
     ] {
         store.reprice.reply(Ok(ListingCommandOutcome::Accepted(receipt)));
         assert_eq!(
-            run(service.reprice(&seller, command_id(), target, version, amount, None)),
+            block_on(service.reprice(&seller, command_id(), target, version, amount, None)),
             Ok(receipt)
         );
     }

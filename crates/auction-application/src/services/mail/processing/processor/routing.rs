@@ -405,10 +405,8 @@ where
 
 #[cfg(test)]
 mod tests {
-    use std::future::Future;
-    use std::pin::pin;
+
     use std::sync::Arc;
-    use std::task::{Context, Poll, Waker};
 
     use auction_time::Timestamp;
     use uuid::Uuid;
@@ -426,6 +424,7 @@ mod tests {
         MailReplyPolicySource, MailUserPort, MailUserRebindCommand, MailUserRegisterCommand,
         MailUserRekeyCommand, MailUserResult, SubmissionReceiptFacts,
     };
+    use crate::ports::test_support::block_on;
 
     struct UnusedEquipment;
 
@@ -547,17 +546,6 @@ mod tests {
         FixedClock,
     >;
 
-    fn run<T>(future: impl Future<Output = T>) -> T {
-        let mut future = pin!(future);
-        let mut context = Context::from_waker(Waker::noop());
-        for _ in 0..64 {
-            if let Poll::Ready(result) = future.as_mut().poll(&mut context) {
-                return result;
-            }
-        }
-        panic!("内存端口未在预期轮数内完成");
-    }
-
     fn service() -> Service {
         MailProcessorService::new(
             vec!["main".to_owned()],
@@ -607,7 +595,7 @@ mod tests {
     fn identified_system_return_stays_on_legacy_route() {
         let service = service();
         let obligation = Uuid::from_u128(0x0f3c_2a1b_4d5e_6f70_8192_a3b4_c5d6_e7f8);
-        let route = run(service.route(
+        let route = block_on(service.route(
             message(&format!("[RTS] Auction buyer refund [{obligation}]"), "MoogleMail"),
             true,
         ));
@@ -622,7 +610,7 @@ mod tests {
         let obligation = Uuid::from_u128(0x0f3c_2a1b_4d5e_6f70_8192_a3b4_c5d6_e7f8);
         let upper_subject =
             format!("[RTS] Auction buyer refund [{}]", obligation.to_string().to_ascii_uppercase());
-        match run(service.route(message(&upper_subject, "MoogleMail"), true)) {
+        match block_on(service.route(message(&upper_subject, "MoogleMail"), true)) {
             MailProcessingRoute::ConsignmentCandidate => {}
             MailProcessingRoute::Legacy(_) => {
                 panic!("大写 hex UUID 不得通过系统结算退件来源认证")
@@ -633,7 +621,7 @@ mod tests {
     #[test]
     fn exact_auction_subject_stays_on_legacy_route() {
         let service = service();
-        let route = run(service.route(message("auction", "FakeSeller"), true));
+        let route = block_on(service.route(message("auction", "FakeSeller"), true));
         let decision = legacy_attempt(route).result.expect("拍卖主题决定");
         assert_eq!(decision.mail_kind, "equipment");
         assert_eq!(decision.decision_code, "auction_no_attachments");
@@ -642,7 +630,7 @@ mod tests {
     #[test]
     fn unknown_with_candidate_returns_consignment_candidate() {
         let service = service();
-        match run(service.route(message("consign", "FakeSeller"), true)) {
+        match block_on(service.route(message("consign", "FakeSeller"), true)) {
             MailProcessingRoute::ConsignmentCandidate => {}
             MailProcessingRoute::Legacy(_) => panic!("旧路由无法归属时必须返回候选"),
         }
@@ -651,7 +639,7 @@ mod tests {
     #[test]
     fn unknown_without_candidate_keeps_process_unknown_result() {
         let service = service();
-        let route = run(service.route(message("unrelated", "FakeSeller"), false));
+        let route = block_on(service.route(message("unrelated", "FakeSeller"), false));
         let decision = legacy_attempt(route).result.expect("未知邮件决定");
         assert_eq!(decision.mail_kind, "unknown");
         assert_eq!(decision.decision_code, "archived");

@@ -342,6 +342,7 @@ mod tests {
         SettlementFulfillmentSentEvidence, SettlementFulfillmentState, SettlementFulfillmentStore,
         SettlementInternalEvidenceSnapshot, canonical_settlement_fulfillment_subject,
     };
+    use crate::ports::test_support::block_on;
     use crate::services::settlement::SettlementFulfillmentService;
 
     const MAIL_ID: &str = "700001";
@@ -594,19 +595,6 @@ mod tests {
             completed_at: sent_at,
         });
         claim
-    }
-
-    /// 只轮询立即就绪的假端口，不引入额外异步运行时依赖。
-    fn block_on<F: std::future::Future>(future: F) -> F::Output {
-        let waker = std::task::Waker::noop();
-        let mut context = std::task::Context::from_waker(waker);
-        let mut future = Box::pin(future);
-        loop {
-            match future.as_mut().poll(&mut context) {
-                std::task::Poll::Ready(value) => return value,
-                std::task::Poll::Pending => std::hint::spin_loop(),
-            }
-        }
     }
 
     /// 执行一次 enqueued 对账，返回持久化延期的间隔与原因码。

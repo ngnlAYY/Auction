@@ -1,9 +1,7 @@
 //! 派发用例的核心行为：许可只发一次、命令 ID 与摘要的稳定性。
 
-use std::future::Future;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::task::{Context, Poll, Waker};
 
 use auction_domain::CommandId;
 use auction_domain::consignment::dispatch::AttemptKey;
@@ -17,17 +15,7 @@ use crate::ports::consignment::{
     WriteStart, WriteStartOutcome,
 };
 use crate::ports::delivery::DeliverySendCredentialBinding;
-
-fn run<T>(future: impl Future<Output = T>) -> T {
-    let mut future = std::pin::pin!(future);
-    let mut cx = Context::from_waker(Waker::noop());
-    for _ in 0..4 {
-        if let Poll::Ready(result) = future.as_mut().poll(&mut cx) {
-            return result;
-        }
-    }
-    panic!("测试存储未在预期轮数内完成")
-}
+use crate::ports::test_support::block_on;
 
 /// 按脚本依次返回起写结果的存储；其余端口方法不会被这些测试调用。
 struct ScriptedStore {
@@ -80,13 +68,13 @@ fn only_the_first_committed_write_start_carries_a_post_permit() {
         WriteStartOutcome::AlreadyCommitted(receipt(id(50), 1)),
     ]);
     // 正例：首次提交携带绑定该投递与 fence 的许可。
-    let first = run(service.mark_write_started(attempt, id(60), None)).expect("首次起写");
+    let first = block_on(service.mark_write_started(attempt, id(60), None)).expect("首次起写");
     let WriteStart::FirstCommitted { permit, .. } = first else {
         panic!("首次提交必须带许可");
     };
     assert_eq!((permit.delivery_id(), permit.fence()), (id(50), 1));
     // 反例：已提交的重放与新 fence 都只得到“已提交”，没有许可可取。
-    let again = run(service.mark_write_started(attempt, id(60), None)).expect("重放起写");
+    let again = block_on(service.mark_write_started(attempt, id(60), None)).expect("重放起写");
     assert!(matches!(again, WriteStart::AlreadyCommitted(_)));
 }
 
@@ -96,7 +84,8 @@ fn a_first_commit_receipt_for_another_delivery_or_fence_yields_no_permit() {
     for wrong in [receipt(id(51), 2), receipt(id(50), 1)] {
         let service = service(vec![WriteStartOutcome::FirstCommitted(wrong)]);
         assert_eq!(
-            run(service.mark_write_started(attempt, id(60), None)).expect_err("回执对不上请求"),
+            block_on(service.mark_write_started(attempt, id(60), None))
+                .expect_err("回执对不上请求"),
             ConsignmentError::Unavailable
         );
     }

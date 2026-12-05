@@ -26,24 +26,6 @@ struct PricingToken<'a> {
     is_line_end: bool,
 }
 
-fn pricing_failure(
-    reason: EquipmentRejectionReason,
-    detail_code: &'static str,
-    body: &str,
-    token_count: usize,
-    field_index: Option<usize>,
-    attachment_count: usize,
-) -> PricingFailure {
-    PricingFailure {
-        reason,
-        detail_code,
-        body_bytes: body.len(),
-        token_count,
-        field_index,
-        attachment_count,
-    }
-}
-
 /// 解析拍卖邮件中的兼容起拍价指令。
 /// 未填写明确起拍价的附件使用邮件配置默认价；统一 `start amount` 仍可覆盖全部附件，逐件
 /// `URL start amount` 指令允许夹在网页说明中并可跨行提取。空行、显式 `#` 注释和普通说明
@@ -57,41 +39,31 @@ pub(super) fn resolve_start_price_plan(
     let tokens = collect_pricing_tokens(body);
     // 正文已受 64 KiB 边界限制，诊断记录完整分词数量，而不是首次超限时的数量下界。
     let token_count = tokens.len();
+    let fail = |reason, detail_code, field_index| PricingFailure {
+        reason,
+        detail_code,
+        body_bytes: body.len(),
+        token_count,
+        field_index,
+        attachment_count,
+    };
+    let invalid = |detail_code, field_index| {
+        fail(EquipmentRejectionReason::StartPriceInvalid, detail_code, field_index)
+    };
 
     // 无效默认价按拒收说明处理；上限与合法出价一致，避免持久化无法被任何出价命中的拍品。
     if !(1..=MAX_BID_AMOUNT).contains(&default_price) {
-        return Err(pricing_failure(
-            EquipmentRejectionReason::StartPriceInvalid,
-            "invalid_default_price",
-            body,
-            token_count,
-            None,
-            attachment_count,
-        ));
+        return Err(invalid("invalid_default_price", None));
     }
     if attachments.is_empty() {
-        return Err(pricing_failure(
-            EquipmentRejectionReason::StartPriceInvalid,
-            "invalid_attachment_count",
-            body,
-            token_count,
-            None,
-            attachment_count,
-        ));
+        return Err(invalid("invalid_attachment_count", None));
     }
     let mut index_by_id = HashMap::with_capacity(attachments.len());
     for (index, attachment) in attachments.iter().enumerate() {
         if !decimal_identity(&attachment.external_equipment_id)
             || index_by_id.insert(attachment.external_equipment_id.as_str(), index).is_some()
         {
-            return Err(pricing_failure(
-                EquipmentRejectionReason::StartPriceInvalid,
-                "invalid_attachment_id",
-                body,
-                token_count,
-                None,
-                attachment_count,
-            ));
+            return Err(invalid("invalid_attachment_id", None));
         }
     }
     let mut prices = vec![default_price; attachments.len()];
@@ -115,14 +87,7 @@ pub(super) fn resolve_start_price_plan(
                 && !amount.value.contains("/equip/")
                 && !is_explicit_start_token(&tokens, index + 2)
         }) else {
-            return Err(pricing_failure(
-                EquipmentRejectionReason::StartPriceInvalid,
-                "invalid_amount",
-                body,
-                token_count,
-                Some(tokens[index + 1].index + 1),
-                attachment_count,
-            ));
+            return Err(invalid("invalid_amount", Some(tokens[index + 1].index + 1)));
         };
         consumed[index] = true;
         consumed[index + 1] = true;
@@ -138,14 +103,7 @@ pub(super) fn resolve_start_price_plan(
                 } else {
                     "invalid_amount"
                 };
-                return Err(pricing_failure(
-                    EquipmentRejectionReason::StartPriceInvalid,
-                    detail_code,
-                    body,
-                    token_count,
-                    Some(token.index),
-                    attachment_count,
-                ));
+                return Err(invalid(detail_code, Some(token.index)));
             }
         }
     }
@@ -170,37 +128,14 @@ pub(super) fn resolve_start_price_plan(
                 None
             };
             if let Some(detail_code) = detail_code {
-                return Err(pricing_failure(
-                    EquipmentRejectionReason::StartPriceInvalid,
-                    detail_code,
-                    body,
-                    token_count,
-                    Some(token.index),
-                    attachment_count,
-                ));
+                return Err(invalid(detail_code, Some(token.index)));
             }
             let amount = tokens
                 .get(index + 1)
                 .filter(|amount| !token.is_line_end && !amount.is_line_start)
-                .ok_or_else(|| {
-                    pricing_failure(
-                        EquipmentRejectionReason::StartPriceInvalid,
-                        "invalid_amount",
-                        body,
-                        token_count,
-                        Some(token.index + 1),
-                        attachment_count,
-                    )
-                })?;
+                .ok_or_else(|| invalid("invalid_amount", Some(token.index + 1)))?;
             if !amount.is_line_end {
-                return Err(pricing_failure(
-                    EquipmentRejectionReason::StartPriceInvalid,
-                    "invalid_field_count",
-                    body,
-                    token_count,
-                    Some(amount.index + 1),
-                    attachment_count,
-                ));
+                return Err(invalid("invalid_field_count", Some(amount.index + 1)));
             }
             fields.extend([token.value, amount.value]);
             field_indices.extend([token.index, amount.index]);
@@ -208,16 +143,8 @@ pub(super) fn resolve_start_price_plan(
         (fields, field_indices)
     };
     if fields.len() == 2 && fields[0].eq_ignore_ascii_case("start") {
-        let price = parse_start_price_amount(fields[1]).ok_or_else(|| {
-            pricing_failure(
-                EquipmentRejectionReason::StartPriceInvalid,
-                "invalid_amount",
-                body,
-                token_count,
-                Some(field_indices[1]),
-                attachment_count,
-            )
-        })?;
+        let price = parse_start_price_amount(fields[1])
+            .ok_or_else(|| invalid("invalid_amount", Some(field_indices[1])))?;
         prices.fill(price);
         return Ok(prices);
     }
@@ -225,47 +152,26 @@ pub(super) fn resolve_start_price_plan(
     if !remainder.is_empty() {
         let detail_code =
             if fields.len() == 2 { "expected_start_keyword" } else { "invalid_field_count" };
-        return Err(pricing_failure(
-            EquipmentRejectionReason::StartPriceInvalid,
+        return Err(invalid(
             detail_code,
-            body,
-            token_count,
             Some(field_indices[fields.len().saturating_sub(remainder.len())]),
-            attachment_count,
         ));
     }
 
     let mut seen = vec![false; attachments.len()];
     for (index, directive) in directives.iter().enumerate() {
         if !directive[1].eq_ignore_ascii_case("start") {
-            return Err(pricing_failure(
-                EquipmentRejectionReason::StartPriceInvalid,
-                "expected_start_keyword",
-                body,
-                token_count,
-                Some(field_indices[index * 3 + 1]),
-                attachment_count,
-            ));
+            return Err(invalid("expected_start_keyword", Some(field_indices[index * 3 + 1])));
         }
         let (equipment_id, equipment_key) = parse_start_equipment_reference(directive[0])
             .ok_or_else(|| {
-                pricing_failure(
-                    EquipmentRejectionReason::StartPriceInvalid,
-                    "invalid_equipment_reference",
-                    body,
-                    token_count,
-                    Some(field_indices[index * 3]),
-                    attachment_count,
-                )
+                invalid("invalid_equipment_reference", Some(field_indices[index * 3]))
             })?;
         let target = *index_by_id.get(equipment_id).ok_or_else(|| {
-            pricing_failure(
+            fail(
                 EquipmentRejectionReason::StartPriceAttachmentNotFound,
                 "attachment_not_found",
-                body,
-                token_count,
                 Some(field_indices[index * 3]),
-                attachment_count,
             )
         })?;
         let matched = attachments[target]
@@ -273,35 +179,21 @@ pub(super) fn resolve_start_price_plan(
             .with_bytes(|key| key.eq_ignore_ascii_case(equipment_key.as_bytes()))
             .unwrap_or(false);
         if !matched {
-            return Err(pricing_failure(
+            return Err(fail(
                 EquipmentRejectionReason::StartPriceIdentityMismatch,
                 "identity_mismatch",
-                body,
-                token_count,
                 Some(field_indices[index * 3]),
-                attachment_count,
             ));
         }
         if seen[target] {
-            return Err(pricing_failure(
+            return Err(fail(
                 EquipmentRejectionReason::StartPriceDuplicate,
                 "duplicate_attachment",
-                body,
-                token_count,
                 Some(field_indices[index * 3]),
-                attachment_count,
             ));
         }
-        prices[target] = parse_start_price_amount(directive[2]).ok_or_else(|| {
-            pricing_failure(
-                EquipmentRejectionReason::StartPriceInvalid,
-                "invalid_amount",
-                body,
-                token_count,
-                Some(field_indices[index * 3 + 2]),
-                attachment_count,
-            )
-        })?;
+        prices[target] = parse_start_price_amount(directive[2])
+            .ok_or_else(|| invalid("invalid_amount", Some(field_indices[index * 3 + 2])))?;
         seen[target] = true;
     }
     Ok(prices)
