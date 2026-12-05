@@ -164,7 +164,8 @@ export async function relistConsignmentListing(
   const result = sent.ok
     ? decodeRelist(sent.value)
     : err({
-        // 响应头已到但正文断流时没有可信错误外壳：状态归一为未知，命令结果保持不确定。
+        // 响应头已到但正文断流时没有可信错误外壳，命令结果保持不确定。重列页按状态 0 显示
+        // “结果未知”提示（commandErrorOutcomeUncertain），因此状态归零，不保留已到达的状态。
         status: 0,
         code: transportErrorCode(sent.error),
       });
