@@ -27,7 +27,7 @@ pub(super) async fn apply_open_plan_postgres(
     // 生命周期上下文已经按 world → round → auction 加锁；这里继续锁住同一录入目标，
     // 让并发装备录入要么先进入本期 Preview，要么在切换完成后进入下一期 Draft。
     let intake_target = {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         sqlx::query(
             "SELECT world_id, target_status, state_version
              FROM public.auction_intake_targets
@@ -47,7 +47,7 @@ pub(super) async fn apply_open_plan_postgres(
         return Err(CompetitionTransactionError::InvalidState);
     }
     let lot_rows = {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         sqlx::query(
             "SELECT id, status, submission_id
              FROM public.lots
@@ -81,7 +81,7 @@ pub(super) async fn apply_open_plan_postgres(
         return Err(CompetitionTransactionError::InvalidState);
     }
     let activated = {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         // 新存储以 NULL 表示尚无领先者；旧版起拍价哨兵只在竞价与公开读取防腐层归一化，
         // 避免把持久化占位误当成已经存在的竞价事实。
         sqlx::query(
@@ -104,7 +104,7 @@ pub(super) async fn apply_open_plan_postgres(
     }
 
     let updated = {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         sqlx::query(
             "UPDATE public.auctions
              SET status = 'live',
@@ -135,7 +135,7 @@ pub(super) async fn apply_open_plan_postgres(
     super::successor::insert_successor_postgres(transaction, auction, "live", &world_id, successor)
         .await?;
     {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         let moved = sqlx::query(
             "UPDATE public.auction_intake_targets
              SET auction_id = $1, target_status = 'draft',

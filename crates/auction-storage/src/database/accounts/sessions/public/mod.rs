@@ -19,11 +19,7 @@ mod preference;
 /// Public 会话自己的 SQL 失败映射：保留 40001/40P01 的独立可重试分类（事务 runner 依赖它），
 /// 其余错误按会话语境记录，不再借用竞价事务的错误文本与 `Conflict` 分类。
 fn map_session_sql_error(error: sqlx::Error) -> ApplicationError {
-    if crate::database::observed_serialization_conflict(&error) {
-        return auction_application::core::CompetitionTransactionError::SerializationConflict
-            .into();
-    }
-    storage_error_from(error, "Public 会话存储操作失败")
+    crate::database::retryable_storage_error(error, "Public 会话存储操作失败")
 }
 
 pub(super) use preference::{
@@ -49,7 +45,7 @@ async fn create_locked(
     record: PublicSessionRecord,
     max_public_sessions: u32,
 ) -> Result<PublicSessionIdentity, ApplicationError> {
-    let transaction = transaction.transaction_mut()?;
+    let transaction = transaction.transaction_mut();
 
     let user = sqlx::query(
         "SELECT id AS user_id, username, state_version,

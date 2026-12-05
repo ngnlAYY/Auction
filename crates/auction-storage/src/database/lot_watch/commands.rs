@@ -85,7 +85,7 @@ impl LotWatchTransaction for PostgresCompetitionTransaction {
             ) SELECT lot.auction_id, lot.status AS lot_status, a.status, a.enabled
             FROM public.lots lot JOIN locked_auction a ON a.id = lot.auction_id
             WHERE lot.id = $1 FOR UPDATE OF lot")
-            .bind(lot_id).fetch_optional(&mut **self.transaction_mut()?).await.map_err(sql_error)?
+            .bind(lot_id).fetch_optional(&mut **self.transaction_mut()).await.map_err(sql_error)?
             .ok_or(LotWatchError::NotFound)?;
         // 先在同一锁序下重放账本，拍卖后来隐藏不能让已接受命令失去原响应。
         // 新命令的公开可见性由 write_watch 在这些锁仍持有时复核。
@@ -103,7 +103,7 @@ impl LotWatchTransaction for PostgresCompetitionTransaction {
         &mut self,
         command: &SetLotWatchCommand,
     ) -> Result<LotWatch, LotWatchError> {
-        let transaction = self.transaction_mut()?;
+        let transaction = self.transaction_mut();
         let visible: bool = sqlx::query_scalar("SELECT EXISTS (
             SELECT 1 FROM public.lots lot JOIN public.auctions a ON a.id = lot.auction_id
             JOIN public.worlds w ON w.id = a.world_id WHERE lot.id = $1

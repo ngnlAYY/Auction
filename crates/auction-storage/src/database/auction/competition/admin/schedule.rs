@@ -70,7 +70,7 @@ async fn load_admin_auction_schedule_inner(
     auction_id: AuctionId,
 ) -> Result<Option<AdminAuctionScheduleSnapshot>, CompetitionTransactionError> {
     let row = {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         sqlx::query(concat!(
             r#"WITH target_auction AS MATERIALIZED (
                    SELECT auction.id, auction.world_id
@@ -169,7 +169,7 @@ async fn update_admin_auction_schedule_inner(
     let previous_scheduled_open_at = snapshot.summary.auction.scheduled_open_at;
     let previous_scheduled_end_at = snapshot.policy_scheduled_end_at;
     let row = {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         sqlx::query(
             r#"UPDATE public.auctions
                SET preview_scheduled_at = $2,
@@ -215,7 +215,7 @@ async fn update_admin_auction_schedule_inner(
     let stored_updated_at: Timestamp = row.try_get("updated_at").map_err(map_sql_error)?;
 
     let round_row = {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         sqlx::query(
             r#"UPDATE public.scheduled_rounds
                SET preview_due_at = $2,
@@ -311,7 +311,7 @@ async fn append_admin_auction_schedule_record_inner(
         "changed": changed,
         "state_version": result.auction.state_version,
     });
-    let transaction = transaction.transaction_mut()?;
+    let transaction = transaction.transaction_mut();
     sqlx::query(
         r#"INSERT INTO public.audit_records
             (id, actor_type, actor_id, action, entity_type, entity_id, result, request_id, source, metadata)

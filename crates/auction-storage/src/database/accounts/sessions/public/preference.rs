@@ -83,7 +83,7 @@ async fn set_locked(
          FOR UPDATE",
     )
     .bind(command.user_id)
-    .fetch_optional(&mut **transaction.transaction_mut()?)
+    .fetch_optional(&mut **transaction.transaction_mut())
     .await
     .map_err(map_sql_error)?
     .ok_or(SessionError::Unauthenticated)?;
@@ -98,7 +98,7 @@ async fn set_locked(
     .bind(token_hash.as_slice())
     .bind(command.user_id)
     .bind(now)
-    .fetch_optional(&mut **transaction.transaction_mut()?)
+    .fetch_optional(&mut **transaction.transaction_mut())
     .await
     .map_err(map_sql_error)?
     .ok_or(SessionError::Unauthenticated)?;
@@ -137,7 +137,7 @@ async fn set_locked(
     .bind(preference.duration_seconds)
     .bind(preference.version)
     .bind(command.expected_version)
-    .execute(&mut **transaction.transaction_mut()?)
+    .execute(&mut **transaction.transaction_mut())
     .await
     .map_err(map_sql_error)?
     .rows_affected();
@@ -158,7 +158,7 @@ async fn set_locked(
     .bind(command.user_id)
     .bind(expires_at)
     .bind(now)
-    .fetch_optional(&mut **transaction.transaction_mut()?)
+    .fetch_optional(&mut **transaction.transaction_mut())
     .await
     .map_err(map_sql_error)?
     .ok_or(SessionError::Unauthenticated)?;
@@ -249,7 +249,7 @@ async fn append_audit(
         "expires_at": result.identity.expires_at,
         "absolute_expires_at": result.identity.absolute_expires_at,
     }))
-    .execute(&mut **transaction.transaction_mut()?)
+    .execute(&mut **transaction.transaction_mut())
     .await
     .record_audit_failure()
     .map_err(map_sql_error)?;

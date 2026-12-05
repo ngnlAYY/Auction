@@ -27,6 +27,38 @@ impl AdminProxyEventReader for DatabaseStore {
     }
 }
 
+/// 列表与计数共用的账本连接与 lot 过滤；`$1` 是 lot ID。
+macro_rules! admin_proxy_events_scope_sql {
+    () => {
+        "
+         FROM public.auction_commands AS command
+         JOIN public.bid_proxy_authorization_transitions AS transition
+           ON transition.origin_command_id = command.command_id
+          AND (
+              (command.command_kind IN ('create_proxy', 'create_proxy_authorization')
+                  AND transition.transition_kind = 'created')
+              OR (command.command_kind IN ('lower_proxy', 'lower_proxy_authorization')
+                  AND transition.transition_kind = 'lowered')
+              OR (command.command_kind = 'freeze_proxy_authorization'
+                  AND transition.transition_kind = 'frozen')
+          )
+         JOIN public.bid_proxy_authorizations AS proxy_authorization
+           ON proxy_authorization.authorization_id = transition.authorization_id
+          AND proxy_authorization.lot_id = command.aggregate_id
+         JOIN public.users AS users ON users.id = proxy_authorization.user_id
+         WHERE command.aggregate_id = $1
+           AND (
+              (command.command_kind IN ('create_proxy', 'lower_proxy')
+                  AND command.result_code = 'accepted')
+              OR (command.command_kind = 'freeze_proxy_authorization'
+                  AND command.result_code = 'accepted')
+              OR (command.command_kind IN (
+                      'create_proxy_authorization', 'lower_proxy_authorization'
+                  ) AND command.result_code = 'OK')
+           )"
+    };
+}
+
 async fn list_postgres(
     store: &crate::database::DatabaseStore,
     request: AdminProxyEventListRequest,
@@ -68,7 +100,7 @@ async fn list_postgres(
     } else {
         request.limit
     };
-    let rows = sqlx::query(
+    let rows = sqlx::query(concat!(
         "SELECT
             command.command_id,
             proxy_authorization.authorization_id,
@@ -81,40 +113,17 @@ async fn list_postgres(
             transition.new_maximum_amount AS maximum_amount,
             transition.new_status AS status,
             transition.resulting_state_version AS state_version,
-            command.created_at
-         FROM public.auction_commands AS command
-         JOIN public.bid_proxy_authorization_transitions AS transition
-           ON transition.origin_command_id = command.command_id
-          AND (
-              (command.command_kind IN ('create_proxy', 'create_proxy_authorization')
-                  AND transition.transition_kind = 'created')
-              OR (command.command_kind IN ('lower_proxy', 'lower_proxy_authorization')
-                  AND transition.transition_kind = 'lowered')
-              OR (command.command_kind = 'freeze_proxy_authorization'
-                  AND transition.transition_kind = 'frozen')
-          )
-         JOIN public.bid_proxy_authorizations AS proxy_authorization
-           ON proxy_authorization.authorization_id = transition.authorization_id
-          AND proxy_authorization.lot_id = command.aggregate_id
-         JOIN public.users AS users ON users.id = proxy_authorization.user_id
-         WHERE command.aggregate_id = $1
-           AND (
-              (command.command_kind IN ('create_proxy', 'lower_proxy')
-                  AND command.result_code = 'accepted')
-              OR (command.command_kind = 'freeze_proxy_authorization'
-                  AND command.result_code = 'accepted')
-              OR (command.command_kind IN (
-                      'create_proxy_authorization', 'lower_proxy_authorization'
-                  ) AND command.result_code = 'OK')
-           )
+            command.created_at",
+        admin_proxy_events_scope_sql!(),
+        "
            AND (
                $4::timestamptz IS NULL
                OR command.created_at < $4
                OR (command.created_at = $4 AND command.command_id < $5::uuid)
            )
          ORDER BY command.created_at DESC, command.command_id DESC
-         LIMIT $2 OFFSET $3",
-    )
+         LIMIT $2 OFFSET $3"
+    ))
     .bind(request.lot_id.as_uuid())
     .bind(query_limit)
     // 游标页从 keyset 边界继续，再叠加 OFFSET 会永久吞掉边界之后的条目；只按 limit 分页。
@@ -183,38 +192,11 @@ async fn list_postgres(
     let total = if request.cursor.is_some() {
         UNKNOWN_ADMIN_PROXY_EVENT_TOTAL
     } else {
-        sqlx::query_scalar(
-            "SELECT count(*)
-             FROM public.auction_commands AS command
-             JOIN public.bid_proxy_authorization_transitions AS transition
-               ON transition.origin_command_id = command.command_id
-              AND (
-                  (command.command_kind IN ('create_proxy', 'create_proxy_authorization')
-                      AND transition.transition_kind = 'created')
-                  OR (command.command_kind IN ('lower_proxy', 'lower_proxy_authorization')
-                      AND transition.transition_kind = 'lowered')
-                  OR (command.command_kind = 'freeze_proxy_authorization'
-                      AND transition.transition_kind = 'frozen')
-              )
-             JOIN public.bid_proxy_authorizations AS proxy_authorization
-               ON proxy_authorization.authorization_id = transition.authorization_id
-              AND proxy_authorization.lot_id = command.aggregate_id
-             JOIN public.users AS users ON users.id = proxy_authorization.user_id
-             WHERE command.aggregate_id = $1
-               AND (
-                  (command.command_kind IN ('create_proxy', 'lower_proxy')
-                      AND command.result_code = 'accepted')
-                  OR (command.command_kind = 'freeze_proxy_authorization'
-                      AND command.result_code = 'accepted')
-                  OR (command.command_kind IN (
-                          'create_proxy_authorization', 'lower_proxy_authorization'
-                      ) AND command.result_code = 'OK')
-               )",
-        )
-        .bind(request.lot_id.as_uuid())
-        .fetch_one(&mut *transaction)
-        .await
-        .map_err(|error| storage_error_from(error, "读取 Admin 代理历史总数失败"))?
+        sqlx::query_scalar(concat!("SELECT count(*)", admin_proxy_events_scope_sql!()))
+            .bind(request.lot_id.as_uuid())
+            .fetch_one(&mut *transaction)
+            .await
+            .map_err(|error| storage_error_from(error, "读取 Admin 代理历史总数失败"))?
     };
 
     transaction

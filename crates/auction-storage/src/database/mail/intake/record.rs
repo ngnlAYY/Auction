@@ -17,7 +17,7 @@ pub(super) async fn append_mail_auction_record_inner(
     record: MailAuctionIntakeRecord,
 ) -> Result<(), CompetitionTransactionError> {
     record.result.validate().map_err(|_| failed("MoogleMail 拍卖审计结果无效"))?;
-    let transaction = transaction.transaction_mut()?;
+    let transaction = transaction.transaction_mut();
     let metadata = json!({
         "command_id": record.command_id.as_uuid(),
         "auction_id": record.result.auction_id,

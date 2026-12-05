@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::mapping::invalid;
 use crate::database::PostgresCompetitionTransaction;
-use crate::database::settlement::mapping::{map_competition_error, map_sql_error};
+use crate::database::settlement::mapping::map_sql_error;
 use crate::database::settlement::{SETTLEMENT_BATCH_SIZE, execute_settlement_batch};
 
 /// 已校验的补偿池账本条目；ID、序号和余额在任何写入前全部算好。
@@ -36,7 +36,7 @@ pub(super) async fn close_settlement_lots(
         .map(|line| if line.end_price.value() == 0 { "unsold" } else { "sold" })
         .collect();
     let end_prices: Vec<i64> = plan.lines.iter().map(|line| line.end_price.value()).collect();
-    let transaction = transaction.transaction_mut().map_err(map_competition_error)?;
+    let transaction = transaction.transaction_mut();
     // 结算快照已按 lot_number 锁定全部 lot，单条语句不改变锁序；任一行的状态、领先者或价格
     // 与计划不符都会使更新行数小于明细数，整笔事务失败，计划中的重复 lot 同样无法凑足行数。
     let updated = sqlx::query(
@@ -100,7 +100,7 @@ pub(super) async fn insert_lot_settlements(
 ) -> Result<(), SettlementTransactionError> {
     // 每批最多 2560 个参数；有界批量减少持有结算锁期间的往返，不拆分原 Serializable 事务。
     for lines in plan.lines.chunks(SETTLEMENT_BATCH_SIZE) {
-        let transaction = transaction.transaction_mut().map_err(map_competition_error)?;
+        let transaction = transaction.transaction_mut();
         let mut query = sqlx::QueryBuilder::<sqlx::Postgres>::new(
             r#"INSERT INTO public.lot_settlements
                    (lot_id, end_price, listed_price, buyer_amount, seller_amount,
@@ -134,7 +134,7 @@ pub(super) async fn insert_compensation_ledger(
     let entries = compensation_ledger_entries(command_id, plan)?;
     // 每批最多 2048 个参数；auction_id 仍取自同事务命令账本，缺失账本时由 NOT NULL 约束拒绝。
     for entries in entries.chunks(SETTLEMENT_BATCH_SIZE) {
-        let transaction = transaction.transaction_mut().map_err(map_competition_error)?;
+        let transaction = transaction.transaction_mut();
         let mut query = sqlx::QueryBuilder::<sqlx::Postgres>::new(
             r#"INSERT INTO public.compensation_ledger
                    (id, auction_id, lot_id, entry_sequence, movement_kind, amount, balance_after,

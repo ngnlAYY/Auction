@@ -8,6 +8,16 @@ use super::super::super::DatabaseStore;
 use crate::database::storage_error;
 use crate::database::storage_error_from;
 
+/// 首楼加续页的目录总页数；超出存储列范围时失败关闭。
+fn catalog_page_count(topic: &ForumReplyTopic) -> Result<i32, ApplicationError> {
+    topic
+        .catalog_continuation
+        .len()
+        .checked_add(1)
+        .and_then(|pages| i32::try_from(pages).ok())
+        .ok_or_else(|| storage_error("论坛目录页数超出存储范围"))
+}
+
 pub(super) async fn record_fixed_posts_update_postgres(
     store: &DatabaseStore,
     topic: &ForumReplyTopic,
@@ -17,12 +27,7 @@ pub(super) async fn record_fixed_posts_update_postgres(
     updated_at: Timestamp,
     next_scan_at: Timestamp,
 ) -> Result<(), ApplicationError> {
-    let catalog_page_count = topic
-        .catalog_continuation
-        .len()
-        .checked_add(1)
-        .and_then(|pages| i32::try_from(pages).ok())
-        .ok_or_else(|| storage_error("论坛目录页数超出存储范围"))?;
+    let catalog_page_count = catalog_page_count(topic)?;
     let mut transaction = store
         .pool()
         .begin()
@@ -99,12 +104,7 @@ pub(super) async fn record_fixed_posts_progress_postgres(
     processed_through_post_number: i32,
     updated_at: Timestamp,
 ) -> Result<(), ApplicationError> {
-    let catalog_page_count = topic
-        .catalog_continuation
-        .len()
-        .checked_add(1)
-        .and_then(|pages| i32::try_from(pages).ok())
-        .ok_or_else(|| storage_error("论坛目录页数超出存储范围"))?;
+    let catalog_page_count = catalog_page_count(topic)?;
     let mut transaction = store
         .pool()
         .begin()
@@ -168,12 +168,7 @@ pub(super) async fn finish_topic_scan_postgres(
     scanned_at: Timestamp,
     next_scan_at: Timestamp,
 ) -> Result<(), ApplicationError> {
-    let catalog_page_count = topic
-        .catalog_continuation
-        .len()
-        .checked_add(1)
-        .and_then(|pages| i32::try_from(pages).ok())
-        .ok_or_else(|| storage_error("论坛目录页数超出存储范围"))?;
+    let catalog_page_count = catalog_page_count(topic)?;
     let mut transaction = store
         .pool()
         .begin()
@@ -289,12 +284,7 @@ pub(super) async fn fail_topic_scan_postgres(
     retry_at: Timestamp,
     failure_code: &str,
 ) -> Result<(), ApplicationError> {
-    let catalog_page_count = topic
-        .catalog_continuation
-        .len()
-        .checked_add(1)
-        .and_then(|pages| i32::try_from(pages).ok())
-        .ok_or_else(|| storage_error("论坛目录页数超出存储范围"))?;
+    let catalog_page_count = catalog_page_count(topic)?;
     let result = sqlx::query(
         "UPDATE public.auction_forum_sync
          SET content_next_scan_at = $3,

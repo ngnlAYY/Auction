@@ -76,7 +76,7 @@ where
 
 impl LotWatchPreferenceTransaction for PostgresCompetitionTransaction {
     async fn forum_pm_available(&mut self, user_id: Uuid) -> Result<bool, LotWatchError> {
-        forum_pm_available(&mut **self.transaction_mut()?, user_id).await
+        forum_pm_available(&mut **self.transaction_mut(), user_id).await
     }
 
     async fn lock_preference(
@@ -84,7 +84,7 @@ impl LotWatchPreferenceTransaction for PostgresCompetitionTransaction {
         user_id: Uuid,
     ) -> Result<LotWatchPreference, LotWatchError> {
         let row = sqlx::query("SELECT id, lot_watch_channel, lot_watch_channel_version FROM public.users WHERE id = $1 FOR UPDATE")
-            .bind(user_id).fetch_optional(&mut **self.transaction_mut()?).await.map_err(sql_error)?.ok_or(LotWatchError::Unavailable)?;
+            .bind(user_id).fetch_optional(&mut **self.transaction_mut()).await.map_err(sql_error)?.ok_or(LotWatchError::Unavailable)?;
         map(&row)
     }
     async fn write_preference(
@@ -93,7 +93,7 @@ impl LotWatchPreferenceTransaction for PostgresCompetitionTransaction {
         next: i64,
     ) -> Result<(), LotWatchError> {
         use crate::database::operations::audit_health::AuditWriteResult as _;
-        let tx = self.transaction_mut()?;
+        let tx = self.transaction_mut();
         let changed = sqlx::query("UPDATE public.users SET lot_watch_channel = $2, lot_watch_channel_version = $3 WHERE id = $1 AND lot_watch_channel_version = $4")
             .bind(command.user_id).bind(&command.channel).bind(next).bind(command.expected_version).execute(&mut **tx).await.map_err(sql_error)?.rows_affected();
         if changed != 1 {

@@ -43,7 +43,7 @@ impl PostgresCompetitionTransaction {
         validate_proxy_closure_plans(command_id, plan, &proxy_closure_plans)?;
 
         let auction_state_version = {
-            let transaction = self.transaction_mut().map_err(map_competition_error)?;
+            let transaction = self.transaction_mut();
             let row = sqlx::query(
                 r#"SELECT state_version
                    FROM public.auctions
@@ -62,7 +62,7 @@ impl PostgresCompetitionTransaction {
         };
         // 两个世界共用一个以 main Credits 计的补偿池；各世界结算在这一行上串行。
         let current_pool_version = {
-            let transaction = self.transaction_mut().map_err(map_competition_error)?;
+            let transaction = self.transaction_mut();
             let row = sqlx::query(
                 r#"SELECT balance, state_version
                    FROM public.compensation_pool
@@ -92,7 +92,7 @@ impl PostgresCompetitionTransaction {
         close_settlement_lots(self, auction_id, plan, occurred_at).await?;
 
         {
-            let transaction = self.transaction_mut().map_err(map_competition_error)?;
+            let transaction = self.transaction_mut();
             if plan.compensation_pool_enabled {
                 let result = sqlx::query(
                     r#"UPDATE public.compensation_pool
@@ -155,7 +155,7 @@ impl PostgresCompetitionTransaction {
             auction_state_version.checked_add(1).ok_or_else(|| invalid("拍卖状态版本溢出"))?;
 
         {
-            let transaction = self.transaction_mut().map_err(map_competition_error)?;
+            let transaction = self.transaction_mut();
             let result = sqlx::query(
                 r#"UPDATE public.auctions
                    SET status = 'settled', settled_at = $4,

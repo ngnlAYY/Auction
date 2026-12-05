@@ -25,7 +25,7 @@ pub(super) async fn insert_withdrawn_return_obligation_inner(
         1,
     );
     {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         sqlx::query(
             "INSERT INTO public.settlement_obligations
                 (id, auction_id, lot_id, world_id, origin_command_id, policy_version,

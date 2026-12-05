@@ -17,7 +17,7 @@ pub(super) async fn any_equipment_held(
     if equipment.is_empty() {
         return Ok(false);
     }
-    let transaction = transaction.transaction_mut()?;
+    let transaction = transaction.transaction_mut();
     let schema_available: bool =
         sqlx::query_scalar("SELECT to_regclass('public.consignment_equipment_claims') IS NOT NULL")
             .fetch_one(&mut **transaction)
@@ -57,7 +57,7 @@ pub(super) async fn mail_auction_submission_exists(
     mailbox_key: &str,
     external_mail_id: &str,
 ) -> Result<bool, CompetitionTransactionError> {
-    let transaction = transaction.transaction_mut()?;
+    let transaction = transaction.transaction_mut();
     sqlx::query_scalar(
         "SELECT EXISTS (
              SELECT 1

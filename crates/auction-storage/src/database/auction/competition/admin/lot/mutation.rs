@@ -16,7 +16,7 @@ pub(super) async fn update_admin_lot_inner(
     // 邮件来源时间或时钟回拨可能令既有更新时间领先本机；修改必须保持时间单调，否则撤拍后的安全
     // 投影会因 updated_at < created_at 被拒绝并回滚整笔事务。
     let updated = {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         // 这里的 lot 只可能是 draft 场次的 pending 行，不会有成交领先者；current_price 保持
         // NULL 才是“无领先者”，写成起拍价会让定时一致性巡检报最新出价投影不匹配。
         sqlx::query(

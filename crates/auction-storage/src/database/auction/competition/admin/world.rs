@@ -56,7 +56,7 @@ async fn load_world_for_update_inner(
     transaction: &mut PostgresCompetitionTransaction,
     world_id: &str,
 ) -> Result<Option<WorldSnapshot>, CompetitionTransactionError> {
-    let transaction = transaction.transaction_mut()?;
+    let transaction = transaction.transaction_mut();
     let row = sqlx::query(
         "SELECT id, enabled, availability, policy_revision
          FROM public.worlds
@@ -76,7 +76,7 @@ async fn has_world_deactivation_blocker_inner(
     transaction: &mut PostgresCompetitionTransaction,
     world_id: &str,
 ) -> Result<bool, CompetitionTransactionError> {
-    let transaction = transaction.transaction_mut()?;
+    let transaction = transaction.transaction_mut();
     sqlx::query_scalar::<_, bool>(
         r#"SELECT EXISTS (
                SELECT 1
@@ -106,7 +106,7 @@ async fn update_world_enabled_inner(
     enabled: bool,
     expected_policy_revision: i64,
 ) -> Result<WorldSnapshot, CompetitionTransactionError> {
-    let transaction = transaction.transaction_mut()?;
+    let transaction = transaction.transaction_mut();
     let row = sqlx::query(
         "UPDATE public.worlds
          SET enabled = $2,
@@ -142,7 +142,7 @@ async fn append_admin_world_record_inner(
         "policy_revision": result.policy_revision,
         "changed": changed,
     });
-    let transaction = transaction.transaction_mut()?;
+    let transaction = transaction.transaction_mut();
     sqlx::query(
         r#"INSERT INTO public.audit_records
             (id, actor_type, actor_id, action, entity_type, entity_id, result, request_id, source, metadata)

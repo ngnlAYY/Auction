@@ -4,7 +4,7 @@ use auction_domain::DataKeyDomain;
 use sqlx::{PgPool, Row};
 
 use super::KeyRotationError;
-use super::read_failed;
+use super::errors::read_failed;
 
 /// 列出该域实际出现的 key ID 与信封数量；用于核对旧密钥是否仍被引用。
 pub async fn stored_key_ids(

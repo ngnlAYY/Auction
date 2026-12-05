@@ -21,7 +21,7 @@ pub(in crate::database::auction::competition) async fn insert_audit_for_public_c
     let record = crate::database::auction::competition_audit::competition_command_audit_record(
         plan, context,
     )?;
-    let database = transaction.transaction_mut()?;
+    let database = transaction.transaction_mut();
     sqlx::query(
         r#"INSERT INTO public.audit_records
             (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result,
@@ -64,7 +64,7 @@ pub(in crate::database::auction::competition) async fn insert_audit_for_bid(
         "mechanism": bid.mechanism.as_str(),
         "state_version": bid.state_version,
     });
-    let transaction = transaction.transaction_mut()?;
+    let transaction = transaction.transaction_mut();
     sqlx::query(
         r#"INSERT INTO public.audit_records
             (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result, request_id, source, metadata)
@@ -98,7 +98,7 @@ pub(in crate::database::auction::competition) async fn insert_audit_for_proxy_ch
             "transition_kind": transition.kind.as_str(),
             "state_version": transition.state_version,
         });
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         sqlx::query(
             r#"INSERT INTO public.audit_records
                 (id, actor_type, actor_id, action, entity_type, entity_id, result, request_id, source, metadata)
@@ -134,7 +134,7 @@ pub(in crate::database::auction::competition) async fn insert_audit_for_slow_pro
     if let Some(next_due_at) = plan.final_lot.slow_due_at {
         metadata["next_due_at"] = json!(next_due_at);
     }
-    let transaction = transaction.transaction_mut()?;
+    let transaction = transaction.transaction_mut();
     sqlx::query(
         r#"INSERT INTO public.audit_records
             (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result,

@@ -38,7 +38,7 @@ type PgTransaction = Transaction<'static, Postgres>;
 /// PostgreSQL 竞价事务的唯一实现；事务对象拥有 SQLx 连接，回调结束后 runner 仍能提交或回滚。
 /// 回调不能自取独立连接，也不能把命令账本和竞价写入拆成两个事务。
 pub struct PostgresCompetitionTransaction {
-    transaction: Option<PgTransaction>,
+    transaction: PgTransaction,
     /// 已写入待定序号事件（`stream_sequence IS NULL`）的 stream key；提交后补号。
     /// 同一命令的多条竞价事实属于同一场次，因此只在 key 变化时追加。
     deferred_stream_keys: Vec<String>,
@@ -59,7 +59,7 @@ pub struct PostgresCompetitionTransaction {
 impl PostgresCompetitionTransaction {
     pub(crate) fn new(transaction: PgTransaction) -> Self {
         Self {
-            transaction: Some(transaction),
+            transaction,
             deferred_stream_keys: Vec::new(),
             lot_watch_events: Vec::new(),
             loaded_auction_id: None,
@@ -121,19 +121,12 @@ impl PostgresCompetitionTransaction {
         self.loaded_auction_id = Some(auction_id);
     }
 
-    pub(crate) async fn commit(mut self) -> Result<(), sqlx::Error> {
-        match self.transaction.take() {
-            Some(transaction) => transaction.commit().await,
-            None => Ok(()),
-        }
+    pub(crate) async fn commit(self) -> Result<(), sqlx::Error> {
+        self.transaction.commit().await
     }
 
-    pub(crate) fn transaction_mut(
-        &mut self,
-    ) -> Result<&mut PgTransaction, CompetitionTransactionError> {
-        self.transaction
-            .as_mut()
-            .ok_or_else(|| CompetitionTransactionError::Failed("竞价事务已经结束".to_owned()))
+    pub(crate) fn transaction_mut(&mut self) -> &mut PgTransaction {
+        &mut self.transaction
     }
 }
 

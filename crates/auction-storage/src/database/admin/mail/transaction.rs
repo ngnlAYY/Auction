@@ -18,27 +18,20 @@ use crate::database::auction::competition::begin_statement;
 use crate::database::operations::audit_health::AuditWriteResult;
 
 pub struct PostgresMailTransaction {
-    transaction: Option<Transaction<'static, Postgres>>,
+    transaction: Transaction<'static, Postgres>,
 }
 
 impl PostgresMailTransaction {
     fn new(transaction: Transaction<'static, Postgres>) -> Self {
-        Self { transaction: Some(transaction) }
+        Self { transaction }
     }
 
-    async fn commit(mut self) -> Result<(), AdminMailTransactionError> {
-        match self.transaction.take() {
-            Some(transaction) => transaction.commit().await.map_err(map_sql_error),
-            None => Ok(()),
-        }
+    async fn commit(self) -> Result<(), AdminMailTransactionError> {
+        self.transaction.commit().await.map_err(map_sql_error)
     }
 
-    fn transaction_mut(
-        &mut self,
-    ) -> Result<&mut Transaction<'static, Postgres>, AdminMailTransactionError> {
-        self.transaction
-            .as_mut()
-            .ok_or_else(|| AdminMailTransactionError::Failed("邮件 Admin 事务已经结束".to_owned()))
+    fn transaction_mut(&mut self) -> &mut Transaction<'static, Postgres> {
+        &mut self.transaction
     }
 }
 
@@ -131,7 +124,7 @@ impl AdminMailTransaction for PostgresMailTransaction {
                  FROM public.mail_admin_commands WHERE command_id = $1",
             )
             .bind(command_id.as_uuid())
-            .fetch_optional(&mut **self.transaction_mut()?)
+            .fetch_optional(&mut **self.transaction_mut())
             .await
             .map_err(map_sql_error)?;
             let Some(row) = row else {
@@ -179,7 +172,7 @@ impl AdminMailTransaction for PostgresMailTransaction {
             .bind(command.request_hash.as_bytes().as_slice())
             .bind(command.mailbox_key)
             .bind(Json(result_payload))
-            .execute(&mut **self.transaction_mut()?)
+            .execute(&mut **self.transaction_mut())
             .await
             .map_err(map_sql_error)?;
             Ok(())
@@ -205,7 +198,7 @@ impl AdminMailTransaction for PostgresMailTransaction {
             .bind(updated_at)
             .bind(&command.mailbox_key)
             .bind(command.expected_state_version)
-            .fetch_optional(&mut **self.transaction_mut()?)
+            .fetch_optional(&mut **self.transaction_mut())
             .await
             .map_err(map_sql_error)?;
             let Some(row) = row else {
@@ -213,7 +206,7 @@ impl AdminMailTransaction for PostgresMailTransaction {
                     "SELECT state_version FROM public.mail_poll_state WHERE mailbox_key = $1",
                 )
                 .bind(&command.mailbox_key)
-                .fetch_optional(&mut **self.transaction_mut()?)
+                .fetch_optional(&mut **self.transaction_mut())
                 .await
                 .map_err(map_sql_error)?;
                 return match current {
@@ -248,7 +241,7 @@ impl AdminMailTransaction for PostgresMailTransaction {
                 )
                 .bind(&command.mailbox_key)
                 .bind(triggered_at)
-                .fetch_optional(&mut **self.transaction_mut()?)
+                .fetch_optional(&mut **self.transaction_mut())
                 .await
                 .map_err(map_sql_error)?
             } else {
@@ -267,7 +260,7 @@ impl AdminMailTransaction for PostgresMailTransaction {
                 .bind(triggered_at)
                 .bind(&command.mailbox_key)
                 .bind(command.expected_state_version)
-                .fetch_optional(&mut **self.transaction_mut()?)
+                .fetch_optional(&mut **self.transaction_mut())
                 .await
                 .map_err(map_sql_error)?
             };
@@ -276,7 +269,7 @@ impl AdminMailTransaction for PostgresMailTransaction {
                     "SELECT state_version FROM public.mail_poll_state WHERE mailbox_key = $1",
                 )
                 .bind(&command.mailbox_key)
-                .fetch_optional(&mut **self.transaction_mut()?)
+                .fetch_optional(&mut **self.transaction_mut())
                 .await
                 .map_err(map_sql_error)?;
                 return match current {
@@ -314,7 +307,7 @@ impl AdminMailTransaction for PostgresMailTransaction {
             .bind(command.mailbox_key)
             .bind(command.request_id)
             .bind(Json(metadata))
-            .execute(&mut **self.transaction_mut()?)
+            .execute(&mut **self.transaction_mut())
             .await
             .record_audit_failure()
             .map_err(map_sql_error)?;
@@ -346,7 +339,7 @@ impl AdminMailTransaction for PostgresMailTransaction {
             .bind(command.mailbox_key)
             .bind(command.request_id)
             .bind(Json(metadata))
-            .execute(&mut **self.transaction_mut()?)
+            .execute(&mut **self.transaction_mut())
             .await
             .record_audit_failure()
             .map_err(map_sql_error)?;

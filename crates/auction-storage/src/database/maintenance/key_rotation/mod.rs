@@ -7,51 +7,21 @@ use auction_application::mail::zeroize_bytes;
 use auction_domain::DataKeyDomain;
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row};
-use thiserror::Error;
 use uuid::Uuid;
 
+use self::errors::{audit_failed, read_failed, replace_failed};
 use crate::database::operations::audit_health::AuditWriteResult as _;
 
 mod admin_commands;
+mod errors;
 mod right_notice;
 mod stored_keys;
 pub use admin_commands::{replace_admin_command_key_envelope, scan_admin_command_key_envelopes};
+pub use errors::KeyRotationError;
 pub use stored_keys::stored_key_ids;
 
 /// 单页扫描上限；离线维护命令逐页推进，避免一次性持有全部密文。
 pub const KEY_ROTATION_PAGE_SIZE: i64 = 200;
-
-/// 信封存储操作的安全分类。数据库错误详情可能含行内容，禁止跨此边界传播。
-#[derive(Debug, Error)]
-pub enum KeyRotationError {
-    /// 无法读取待处理信封或引用。
-    #[error("读取密钥信封失败")]
-    Read,
-    /// 写回失败，最后一次写入结果可能未知。
-    #[error("替换密钥信封失败")]
-    Replace,
-    /// 未确认写回，且当前行不是已退休或已换到目标钥的记录。
-    #[error("密钥信封已并发变更，请重新扫描")]
-    Conflict,
-    /// 审计追加失败。
-    #[error("追加密钥轮换审计失败")]
-    Audit,
-    /// 该域没有数据库信封。
-    #[error("该数据密钥域不支持数据库轮换")]
-    UnsupportedDomain,
-}
-
-fn read_failed(_error: sqlx::Error) -> KeyRotationError {
-    KeyRotationError::Read
-}
-
-fn replace_failed(_error: sqlx::Error) -> KeyRotationError {
-    KeyRotationError::Replace
-}
-
-fn audit_failed(_error: sqlx::Error) -> KeyRotationError {
-    KeyRotationError::Audit
-}
 
 /// 信封来源。装备域的顺序同时用于跨表分页。
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

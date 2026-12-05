@@ -16,7 +16,7 @@ pub(super) async fn load_submission_receipt(
     if submission_id.is_nil() {
         return Err(failed("MoogleMail 回执投稿身份无效"));
     }
-    let transaction = transaction.transaction_mut()?;
+    let transaction = transaction.transaction_mut();
     let rows = sqlx::query(
         "SELECT auction.sequence, auction.status, equipment.name,
                 lot.category_key, lot.category_number, lot.start_price

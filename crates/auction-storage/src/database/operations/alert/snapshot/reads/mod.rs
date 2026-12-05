@@ -26,21 +26,19 @@ pub(crate) async fn snapshot_postgres(
     // 每个 source 独立读取；单个 owner 的查询失败只生成该 source 的 unavailable signal，
     // 不让一个损坏的履约/恢复投影掩盖 process 或 delivery 的告警。
     let heartbeat_store = store.clone();
-    let process = process_snapshot(&heartbeat_store).await.ok();
-    let delivery = delivery_snapshot(store.pool(), now).await.ok();
+    let process = available("process", process_snapshot(&heartbeat_store).await);
+    let delivery = available("delivery", delivery_snapshot(store.pool(), now).await);
     // 长期未领取清单只随履约水位存在：履约读取失败时两者一起缺席。
     let (fulfillment, collection_overdue_items) =
-        fulfillment_snapshot(store.pool(), now, collection)
-            .await
-            .ok()
+        available("fulfillment", fulfillment_snapshot(store.pool(), now, collection).await)
             .map_or((None, Vec::new()), |(fulfillment, items)| (Some(fulfillment), items));
-    let recovery = recovery_snapshot(store.pool(), now).await.ok();
-    let mail = mail_snapshot(store.pool(), now).await.ok();
-    let credential = credential_snapshot(store.pool()).await.ok();
-    let lifecycle = lifecycle_snapshot(store.pool(), now).await.ok();
-    let forum = forum_snapshot(store.pool(), now).await.ok();
-    let notification = notification_snapshot(store.pool(), now).await.ok();
-    let reconciliation = reconciliation_snapshot(store, now).await.ok();
+    let recovery = available("recovery", recovery_snapshot(store.pool(), now).await);
+    let mail = available("mail", mail_snapshot(store.pool(), now).await);
+    let credential = available("credential", credential_snapshot(store.pool()).await);
+    let lifecycle = available("lifecycle", lifecycle_snapshot(store.pool(), now).await);
+    let forum = available("forum", forum_snapshot(store.pool(), now).await);
+    let notification = available("notification", notification_snapshot(store.pool(), now).await);
+    let reconciliation = available("reconciliation", reconciliation_snapshot(store, now).await);
     Ok(OperationsAlertSnapshot {
         process,
         delivery,
@@ -54,6 +52,11 @@ pub(crate) async fn snapshot_postgres(
         notification,
         reconciliation,
     })
+}
+
+/// 来源读取失败只让该来源缺席；丢弃前记录应用错误（已是 SQL 安全投影），供排查来源不可用。
+fn available<T>(source: &'static str, result: Result<T, ApplicationError>) -> Option<T> {
+    result.inspect_err(|error| tracing::warn!(source, %error, "运维告警来源读取失败")).ok()
 }
 
 /// 已处置终态的统一判据：当前 fence 上已有解除异常终态的追加处置事实。

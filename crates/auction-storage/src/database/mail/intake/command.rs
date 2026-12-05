@@ -27,7 +27,7 @@ pub(super) async fn add_mail_auction_intake_inner(
     {
         return Err(failed("MoogleMail 拍卖入站写入计划无效"));
     }
-    let transaction = transaction.transaction_mut()?;
+    let transaction = transaction.transaction_mut();
     sqlx::query(
         r#"INSERT INTO public.auction_commands
             (command_id, command_kind, aggregate_id, request_hash, result_code, result_payload)

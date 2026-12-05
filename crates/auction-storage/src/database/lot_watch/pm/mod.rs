@@ -18,6 +18,7 @@ fn sql_error(error: sqlx::Error) -> LotWatchError {
     if crate::database::observed_serialization_conflict(&error) {
         auction_application::core::CompetitionTransactionError::SerializationConflict.into()
     } else {
+        crate::database::log_discarded_sql_error(&error, "lot_watch_pm", "论坛私信持久化 SQL 失败");
         LotWatchError::Unavailable
     }
 }

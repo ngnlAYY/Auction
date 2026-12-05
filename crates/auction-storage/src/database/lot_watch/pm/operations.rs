@@ -83,11 +83,11 @@ impl LotWatchPmOperations for DatabaseStore {
                     }
                     // 新命令需要当前聚合行；已提交命令的重放则由上方的稳定账本结果满足。
                     let row = sqlx::query("SELECT q.notification_id,n.lot_id,q.status,q.fencing_version,q.sender_forum_account_id,q.failure_code,q.sending_at,q.completed_at,q.reconcile_requested_at FROM public.lot_watch_pm_deliveries q JOIN public.lot_watch_notifications n ON n.id=q.notification_id WHERE q.notification_id=$1 FOR UPDATE OF q")
-                        .bind(command.notification_id).fetch_optional(&mut **transaction.transaction_mut()?).await.map_err(sql_error)?.ok_or(LotWatchError::NotFound)?;
+                        .bind(command.notification_id).fetch_optional(&mut **transaction.transaction_mut()).await.map_err(sql_error)?.ok_or(LotWatchError::NotFound)?;
                     let current = snapshot(&row)?;
                     if current.fencing_version != command.expected_fencing_version || current.status != "manual_reconcile" { return Err(LotWatchError::Conflict); }
                     let next = current.fencing_version.checked_add(1).ok_or(LotWatchError::Unavailable)?;
-                    let tx = transaction.transaction_mut()?;
+                    let tx = transaction.transaction_mut();
                     let changed = sqlx::query("WITH sql_clock AS MATERIALIZED (SELECT clock_timestamp() AS at)
                         UPDATE public.lot_watch_pm_deliveries SET fencing_version=$2,reconcile_requested_at=(SELECT at FROM sql_clock),
                         lease_token=NULL,lease_expires_at=NULL,lease_kind=NULL,worker_id=NULL,updated_at=(SELECT at FROM sql_clock)

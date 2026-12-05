@@ -16,7 +16,7 @@ pub(in crate::database::auction::competition) async fn insert_bid(
 ) -> Result<(), CompetitionTransactionError> {
     let event_id = crate::database::lot_watch::bid_event(bid);
     {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         sqlx::query(
             r#"INSERT INTO public.bids
                 (id, command_id, fact_index, lot_id, bidder_user_id, amount, mechanism,
@@ -59,7 +59,7 @@ pub(in crate::database::auction::competition) async fn update_lot(
     // 再由原领先者的代理反超，最终领先不变也要从本次事实重开连续区间，与追加式 bid 重建一致。
     let leadership_interrupted =
         plan.public_bids.iter().any(|bid| Some(bid.bidder_id) != plan.final_lot.leader_id);
-    let transaction = transaction.transaction_mut()?;
+    let transaction = transaction.transaction_mut();
     let result = sqlx::query(
         r#"UPDATE public.lots
          SET current_price = $2, leader_user_id = $3,

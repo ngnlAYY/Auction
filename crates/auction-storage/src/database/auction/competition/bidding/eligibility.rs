@@ -13,7 +13,7 @@ impl PostgresCompetitionTransaction {
         user_id: UserId,
     ) -> Result<bool, CompetitionTransactionError> {
         let status = {
-            let transaction = self.transaction_mut()?;
+            let transaction = self.transaction_mut();
             sqlx::query_scalar::<_, String>(
                 "SELECT status FROM public.users WHERE id = $1 FOR UPDATE",
             )
@@ -26,7 +26,7 @@ impl PostgresCompetitionTransaction {
             return Ok(false);
         };
         let blacklist_active = {
-            let transaction = self.transaction_mut()?;
+            let transaction = self.transaction_mut();
             sqlx::query_scalar::<_, bool>(
                 "SELECT revoked_at IS NULL
                  FROM public.user_blacklist

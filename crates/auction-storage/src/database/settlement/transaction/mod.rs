@@ -29,7 +29,7 @@ impl PostgresCompetitionTransaction {
         let payload: Value = serde_json::from_slice(&command.result_payload)
             .map_err(|_| invalid("结算命令结果不是 JSON 对象"))?;
         let inserted = {
-            let transaction = self.transaction_mut().map_err(map_competition_error)?;
+            let transaction = self.transaction_mut();
             sqlx::query(
                 r#"INSERT INTO public.auction_commands
                        (command_id, command_kind, aggregate_id, request_hash, result_code,
@@ -64,7 +64,7 @@ impl PostgresCompetitionTransaction {
         auction_id: AuctionId,
     ) -> Result<SettlementSnapshot, SettlementTransactionError> {
         let auction_row = {
-            let transaction = self.transaction_mut().map_err(map_competition_error)?;
+            let transaction = self.transaction_mut();
             let query = r#"SELECT
                        a.world_id,
                        a.status,
@@ -117,7 +117,7 @@ impl PostgresCompetitionTransaction {
         )?;
 
         let rows = {
-            let transaction = self.transaction_mut().map_err(map_competition_error)?;
+            let transaction = self.transaction_mut();
             let query = concat!(
                 r#"SELECT
                        l.id,

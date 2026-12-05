@@ -58,6 +58,19 @@ pub(crate) fn storage_error_from(
     auction_application::core::RepositoryError::Failed(sql_error_context(&error, context)).into()
 }
 
+/// 同 [`storage_error_from`]，但保留 40001/40P01 的可重试分类：`retry_conflicts` 依据
+/// `ApplicationError::is_serialization_conflict` 判断是否重跑，不能压成不可重试的仓库失败。
+pub(crate) fn retryable_storage_error(
+    error: sqlx::Error,
+    context: &'static str,
+) -> auction_application::core::ApplicationError {
+    if observed_serialization_conflict(&error) {
+        return auction_application::core::CompetitionTransactionError::SerializationConflict
+            .into();
+    }
+    storage_error_from(error, context)
+}
+
 /// 读取路径的固定分类：`RowNotFound` 与其余失败各自投影，变体与重试分类不变。
 pub(crate) fn storage_failure(
     error: &sqlx::Error,

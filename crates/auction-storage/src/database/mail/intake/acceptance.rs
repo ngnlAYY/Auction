@@ -17,7 +17,7 @@ pub(super) async fn load_accepted(
     lookup: MailAuctionIntakeLookup,
 ) -> Result<Option<MailAuctionAcceptance>, CompetitionTransactionError> {
     lookup.validate().map_err(|_| failed("MoogleMail 接受决定查询无效"))?;
-    let transaction = transaction.transaction_mut()?;
+    let transaction = transaction.transaction_mut();
     let row = sqlx::query(
         "SELECT command.command_kind, command.aggregate_id, command.request_hash,
                 command.result_code, command.result_payload,

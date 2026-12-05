@@ -11,7 +11,7 @@ use sqlx::postgres::PgRow;
 use uuid::Uuid;
 
 use super::KeyRotationError;
-use super::read_failed;
+use super::errors::read_failed;
 
 /// 指纹十六进制文本的字节数，位于 `sealed_payload` 末尾。
 const FINGERPRINT_LEN: usize = 64;

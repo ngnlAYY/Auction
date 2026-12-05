@@ -30,7 +30,7 @@ impl AdminAuctionCreateTransaction for PostgresCompetitionTransaction {
     ) -> impl Future<Output = Result<(), CompetitionTransactionError>> + Send {
         async move {
             // 先完成原 world → intake target 锁前缀，应用层再读取数据库时间校验预览窗口。
-            let transaction = self.transaction_mut()?;
+            let transaction = self.transaction_mut();
             let world_enabled = sqlx::query_scalar::<_, bool>(
                 "SELECT enabled FROM public.worlds WHERE id = $1 FOR UPDATE",
             )
@@ -94,7 +94,7 @@ async fn create_admin_auction_inner(
         .map_err(|error| invalid_state(&format!("拍卖策略规则无效：{error}")))?;
     let policy_snapshot = policy.snapshot(command.scheduled_end_at);
     let row = {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         sqlx::query(
             r#"INSERT INTO public.auctions
                 (id, world_id, sequence, title, status, preview_scheduled_at,
@@ -129,7 +129,7 @@ async fn create_admin_auction_inner(
     let updated_at: Timestamp = row.try_get("updated_at").map_err(map_sql_error)?;
 
     {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         sqlx::query(
             "INSERT INTO public.auction_intake_targets
                 (world_id, auction_id, target_status, state_version, updated_at)
@@ -210,7 +210,7 @@ async fn append_admin_auction_created_record_inner(
         "state_version": result.auction.state_version,
     });
     let stream_key = format!("auction:{}", result.auction.id.as_uuid());
-    let transaction = transaction.transaction_mut()?;
+    let transaction = transaction.transaction_mut();
     sqlx::query(
         r#"INSERT INTO public.audit_records
             (id, actor_type, actor_id, action, entity_type, entity_id, result, request_id, source, metadata)

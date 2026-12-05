@@ -18,7 +18,7 @@ pub(super) async fn load_lifecycle_context_postgres(
     auction_id: AuctionId,
 ) -> Result<Option<AuctionLifecycleContext>, CompetitionTransactionError> {
     let row = {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         sqlx::query(
             r#"WITH target_auction AS MATERIALIZED (
                    SELECT auction.id, auction.world_id

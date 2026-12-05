@@ -27,7 +27,7 @@ pub(super) async fn insert_successor_postgres(
     // SQL 列与 JSON 必须来自同一新模板，不能从前驱复制旧经济规则。
     let rules = successor.policy.auction_rules().map_err(|_| invalid_state("后继拍卖策略无效"))?;
     let successor_row = {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         sqlx::query(
             r#"INSERT INTO public.auctions
                 (id, world_id, sequence, title, status, preview_scheduled_at,
@@ -93,7 +93,7 @@ pub(super) async fn insert_successor_postgres(
         return Ok(());
     }
 
-    let transaction = transaction.transaction_mut()?;
+    let transaction = transaction.transaction_mut();
     sqlx::query(
         "INSERT INTO public.scheduled_rounds
             (id, world_id, local_week, auction_id, status, preview_due_at,

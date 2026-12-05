@@ -25,7 +25,7 @@ pub(super) async fn apply_early_settlement_plan_postgres(
     // 不放宽 auctions 的结束时间 shape：原始计划留在 policy_snapshot，
     // 当前列表示人工决定后的权威截止时间。
     let updated = {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         sqlx::query(
             "UPDATE public.auctions
              SET status = 'final', final_phase_at = COALESCE(final_phase_at, $5),

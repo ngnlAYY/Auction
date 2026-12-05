@@ -19,7 +19,7 @@ pub(super) async fn apply_cancel_plan_postgres(
     successor: Option<&AuctionPreviewSuccessorPlan>,
 ) -> Result<u64, CompetitionTransactionError> {
     let (previous_status, world_id): (String, String) = {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         let row =
             sqlx::query("SELECT status, world_id FROM public.auctions WHERE id = $1 FOR UPDATE")
                 .bind(auction.id.as_uuid())
@@ -39,7 +39,7 @@ pub(super) async fn apply_cancel_plan_postgres(
         return Err(invalid_state("取消计划与下一期草稿计划不一致"));
     }
     let intake_target = {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         sqlx::query(
             "SELECT auction_id, target_status, state_version
              FROM public.auction_intake_targets
@@ -62,7 +62,7 @@ pub(super) async fn apply_cancel_plan_postgres(
         return Err(CompetitionTransactionError::InvalidState);
     }
     let lot_rows = {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         sqlx::query(
             "SELECT l.id, l.status, l.state_version, l.equipment_id, l.submission_id,
                     s.seller,
@@ -112,7 +112,7 @@ pub(super) async fn apply_cancel_plan_postgres(
         }
 
         let withdrawn = {
-            let transaction = transaction.transaction_mut()?;
+            let transaction = transaction.transaction_mut();
             sqlx::query(
                 "UPDATE public.lots
                  SET status = 'withdrawn', slow_authorization_id = NULL, slow_due_at = NULL,
@@ -148,7 +148,7 @@ pub(super) async fn apply_cancel_plan_postgres(
     }
 
     {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         let round_updated = sqlx::query(
             "UPDATE public.scheduled_rounds
              SET status = 'missed', auction_id = NULL,
@@ -205,7 +205,7 @@ pub(super) async fn apply_cancel_plan_postgres(
                 successor,
             )
             .await?;
-            let transaction = transaction.transaction_mut()?;
+            let transaction = transaction.transaction_mut();
             let moved = sqlx::query(
                 "UPDATE public.auction_intake_targets
                  SET auction_id = $1, target_status = 'draft',
@@ -226,7 +226,7 @@ pub(super) async fn apply_cancel_plan_postgres(
             }
         }
         None => {
-            let transaction = transaction.transaction_mut()?;
+            let transaction = transaction.transaction_mut();
             let deleted = sqlx::query(
                 "DELETE FROM public.auction_intake_targets
                  WHERE world_id = $1 AND auction_id = $2 AND target_status = 'draft'
@@ -263,7 +263,7 @@ async fn insert_cancellation_return_obligation_postgres(
         &format!("settlement-obligation:{lot_id}:withdrawn_return"),
         1,
     );
-    let transaction = transaction.transaction_mut()?;
+    let transaction = transaction.transaction_mut();
     sqlx::query(
         "INSERT INTO public.settlement_obligations
             (id, auction_id, lot_id, world_id, origin_command_id, policy_version,

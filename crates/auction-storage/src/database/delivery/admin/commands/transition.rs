@@ -50,7 +50,7 @@ pub(super) async fn apply_delivery_action(
     .bind(&decision.result_metadata)
     .bind(decision.transition.expected_status)
     .bind(current.fencing_version)
-    .execute(transaction.connection()?)
+    .execute(transaction.connection())
     .await
     .map_err(DeliveryAdminTransactionError::Sqlx)?;
     if result.rows_affected() != 1 {

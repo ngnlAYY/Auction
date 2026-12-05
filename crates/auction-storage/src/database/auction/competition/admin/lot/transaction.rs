@@ -72,7 +72,7 @@ impl AdminLotUpdateTransaction for PostgresCompetitionTransaction {
                 .checked_add(1)
                 .ok_or_else(|| invalid_state("Admin lot 预览修订溢出"))?;
             let row = {
-                let transaction = self.transaction_mut()?;
+                let transaction = self.transaction_mut();
                 sqlx::query(
                     "UPDATE public.auctions
                      SET preview_revision = $1,

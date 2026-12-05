@@ -30,7 +30,7 @@ pub(super) async fn reset_settlement_fulfillment(
     )
     .bind(delivery_id)
     .bind(locked_state)
-    .execute(transaction.connection()?)
+    .execute(transaction.connection())
     .await
     .map_err(DeliveryAdminTransactionError::Sqlx)?;
     require_updated_fulfillment(updated.rows_affected())
@@ -72,7 +72,7 @@ pub(super) async fn update_settlement_fulfillment(
     .bind(proof_digest.as_ref().map(<[u8; 32]>::as_slice))
     .bind(completed_at)
     .bind(locked_state)
-    .execute(transaction.connection()?)
+    .execute(transaction.connection())
     .await
     .map_err(DeliveryAdminTransactionError::Sqlx)?;
     require_updated_fulfillment(updated.rows_affected())

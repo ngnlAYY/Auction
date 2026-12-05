@@ -5,10 +5,57 @@ use auction_application::admin::{AdminAuditListRequest, AdminAuditPage};
 use auction_application::core::ApplicationError;
 use auction_time::Timestamp;
 use serde_json::Value;
-use sqlx::{Row, types::Json};
+use sqlx::postgres::PgArguments;
+use sqlx::query::Query;
+use sqlx::{Postgres, Row, types::Json};
 
 use crate::database::storage_error;
 use crate::database::storage_error_from;
+
+/// 三种查询共用的 `$1..$9` 过滤条件；空字符串与缺省同样视为不过滤。
+macro_rules! audit_filter_sql {
+    () => {
+        "
+             FROM public.audit_records
+             WHERE ($1::text IS NULL OR actor_id = $1)
+               AND ($2::text IS NULL OR actor_type = $2)
+               AND ($3::text IS NULL OR action = $3)
+               AND ($4::text IS NULL
+                    OR (strpos($4, ':') > 0
+                        AND entity_type = split_part($4, ':', 1)
+                        AND entity_id = substr($4, strpos($4, ':') + 1)))
+               AND ($5::text IS NULL OR source = $5)
+               AND ($6::text IS NULL OR result = $6)
+               AND ($7::text IS NULL OR request_id = $7)
+               AND ($8::timestamptz IS NULL OR occurred_at >= $8)
+               AND ($9::timestamptz IS NULL OR occurred_at <= $9)"
+    };
+}
+
+macro_rules! audit_columns_sql {
+    () => {
+        "SELECT id, occurred_at, actor_type, actor_id, action, entity_type, entity_id,
+                result, request_id, source, metadata"
+    };
+}
+
+/// 按 `audit_filter_sql!` 的参数序号绑定前 9 个过滤值。
+fn filtered<'q>(
+    query: Query<'q, Postgres, PgArguments>,
+    request: &'q AdminAuditListRequest,
+) -> Query<'q, Postgres, PgArguments> {
+    let text = |value: &'q Option<String>| value.as_deref().filter(|value| !value.is_empty());
+    query
+        .bind(text(&request.actor))
+        .bind(text(&request.actor_type))
+        .bind(text(&request.action))
+        .bind(text(&request.entity))
+        .bind(text(&request.source))
+        .bind(text(&request.result))
+        .bind(text(&request.request_id))
+        .bind(request.occurred_from)
+        .bind(request.occurred_to)
+}
 
 pub(super) async fn list_postgres(
     store: &crate::database::DatabaseStore,
@@ -20,71 +67,21 @@ pub(super) async fn list_postgres(
         .await
         .map_err(|error| storage_error_from(error, "开启 Admin 审计读取事务失败"))?;
 
-    let offset = request.offset();
-    let actor = request.actor.as_deref().filter(|value| !value.is_empty());
-    let actor_type = request.actor_type.as_deref().filter(|value| !value.is_empty());
-    let action = request.action.as_deref().filter(|value| !value.is_empty());
-    let entity = request.entity.as_deref().filter(|value| !value.is_empty());
-    let source = request.source.as_deref().filter(|value| !value.is_empty());
-    let result = request.result.as_deref().filter(|value| !value.is_empty());
-    let request_id = request.request_id.as_deref().filter(|value| !value.is_empty());
-    let (rows, total, has_more) = if let Some(offset) = offset {
-        let total: i64 = sqlx::query_scalar(
-            "SELECT count(*)
-             FROM public.audit_records
-             WHERE ($1::text IS NULL OR actor_id = $1)
-               AND ($2::text IS NULL OR actor_type = $2)
-               AND ($3::text IS NULL OR action = $3)
-               AND ($4::text IS NULL
-                    OR (strpos($4, ':') > 0
-                        AND entity_type = split_part($4, ':', 1)
-                        AND entity_id = substr($4, strpos($4, ':') + 1)))
-               AND ($5::text IS NULL OR source = $5)
-               AND ($6::text IS NULL OR result = $6)
-               AND ($7::text IS NULL OR request_id = $7)
-               AND ($8::timestamptz IS NULL OR occurred_at >= $8)
-               AND ($9::timestamptz IS NULL OR occurred_at <= $9)",
+    let (rows, total, has_more) = if let Some(offset) = request.offset() {
+        let total: i64 =
+            filtered(sqlx::query(concat!("SELECT count(*) ", audit_filter_sql!())), &request)
+                .fetch_one(&mut *transaction)
+                .await
+                .and_then(|row| row.try_get(0))
+                .map_err(|error| storage_error_from(error, "统计 Admin 审计记录失败"))?;
+        let rows = filtered(
+            sqlx::query(concat!(
+                audit_columns_sql!(),
+                audit_filter_sql!(),
+                " ORDER BY occurred_at DESC, id DESC LIMIT $10 OFFSET $11"
+            )),
+            &request,
         )
-        .bind(actor)
-        .bind(actor_type)
-        .bind(action)
-        .bind(entity)
-        .bind(source)
-        .bind(result)
-        .bind(request_id)
-        .bind(request.occurred_from)
-        .bind(request.occurred_to)
-        .fetch_one(&mut *transaction)
-        .await
-        .map_err(|error| storage_error_from(error, "统计 Admin 审计记录失败"))?;
-        let rows = sqlx::query(
-            "SELECT id, occurred_at, actor_type, actor_id, action, entity_type, entity_id,
-                    result, request_id, source, metadata
-             FROM public.audit_records
-             WHERE ($1::text IS NULL OR actor_id = $1)
-               AND ($2::text IS NULL OR actor_type = $2)
-               AND ($3::text IS NULL OR action = $3)
-               AND ($4::text IS NULL
-                    OR (strpos($4, ':') > 0
-                        AND entity_type = split_part($4, ':', 1)
-                        AND entity_id = substr($4, strpos($4, ':') + 1)))
-               AND ($5::text IS NULL OR source = $5)
-               AND ($6::text IS NULL OR result = $6)
-               AND ($7::text IS NULL OR request_id = $7)
-               AND ($8::timestamptz IS NULL OR occurred_at >= $8)
-               AND ($9::timestamptz IS NULL OR occurred_at <= $9)
-             ORDER BY occurred_at DESC, id DESC
-             LIMIT $10 OFFSET $11",
-        )
-        .bind(actor)
-        .bind(actor_type)
-        .bind(action)
-        .bind(entity)
-        .bind(source)
-        .bind(result)
-        .bind(request_id)
-        .bind(request.occurred_from)
-        .bind(request.occurred_to)
         .bind(request.page_size)
         .bind(offset)
         .fetch_all(&mut *transaction)
@@ -98,37 +95,19 @@ pub(super) async fn list_postgres(
             .ok_or_else(|| storage_error("Admin 审计 keyset 页大小溢出"))?;
         let cursor_time = request.cursor.map(|cursor| cursor.occurred_at);
         let cursor_id = request.cursor.map(|cursor| cursor.id);
-        let rows = sqlx::query(
-            "SELECT id, occurred_at, actor_type, actor_id, action, entity_type, entity_id,
-                    result, request_id, source, metadata
-             FROM public.audit_records
-             WHERE ($1::text IS NULL OR actor_id = $1)
-               AND ($2::text IS NULL OR actor_type = $2)
-               AND ($3::text IS NULL OR action = $3)
-               AND ($4::text IS NULL
-                    OR (strpos($4, ':') > 0
-                        AND entity_type = split_part($4, ':', 1)
-                        AND entity_id = substr($4, strpos($4, ':') + 1)))
-               AND ($5::text IS NULL OR source = $5)
-               AND ($6::text IS NULL OR result = $6)
-               AND ($7::text IS NULL OR request_id = $7)
-               AND ($8::timestamptz IS NULL OR occurred_at >= $8)
-               AND ($9::timestamptz IS NULL OR occurred_at <= $9)
+        let rows = filtered(
+            sqlx::query(concat!(
+                audit_columns_sql!(),
+                audit_filter_sql!(),
+                "
                AND ($10::timestamptz IS NULL
                     OR occurred_at < $10
                     OR (occurred_at = $10 AND id < $11::uuid))
              ORDER BY occurred_at DESC, id DESC
-             LIMIT $12",
+             LIMIT $12"
+            )),
+            &request,
         )
-        .bind(actor)
-        .bind(actor_type)
-        .bind(action)
-        .bind(entity)
-        .bind(source)
-        .bind(result)
-        .bind(request_id)
-        .bind(request.occurred_from)
-        .bind(request.occurred_to)
         .bind(cursor_time)
         .bind(cursor_id)
         .bind(query_limit)

@@ -16,7 +16,7 @@ pub(super) async fn load_admin_lot_update_inner(
     lot_id: LotId,
 ) -> Result<Option<AdminLotUpdateSnapshot>, CompetitionTransactionError> {
     let scope = {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         sqlx::query(
             "SELECT a.id AS auction_id, a.world_id
              FROM public.lots AS l
@@ -35,7 +35,7 @@ pub(super) async fn load_admin_lot_update_inner(
     let world_id: String = scope.try_get("world_id").map_err(map_sql_error)?;
 
     {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         // 这里只验证 world 存在并保持 world → auction → lot 的锁序；用 FOR KEY SHARE 即可，
         // FOR UPDATE 会与竞价快照的 FOR SHARE OF world 冲突，把草稿场次的改价/撤拍阻塞到
         // 同 world 进行中场次的所有出价结束。
@@ -60,7 +60,7 @@ pub(super) async fn load_admin_lot_update_inner(
     }
 
     let row = {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         sqlx::query(
             "SELECT
                 a.status AS auction_status, a.state_version AS auction_state_version,

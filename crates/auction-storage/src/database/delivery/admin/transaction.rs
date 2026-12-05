@@ -64,7 +64,7 @@ impl DeliveryAdminTransactionError {
 
 /// 一个已设置为 SERIALIZABLE 的完整 PostgreSQL 事务。
 pub(super) struct PostgresDeliveryAdminTransaction {
-    transaction: Option<Transaction<'static, Postgres>>,
+    transaction: Transaction<'static, Postgres>,
 }
 
 impl PostgresDeliveryAdminTransaction {
@@ -76,43 +76,27 @@ impl PostgresDeliveryAdminTransaction {
             .begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
             .await
             .map_err(DeliveryAdminTransactionError::Sqlx)?;
-        Ok(Self { transaction: Some(transaction) })
+        Ok(Self { transaction })
     }
 
     /// 返回底层事务，供资金、恢复、审计等 owner 在同一事务内读写。
-    pub(super) fn transaction_mut(
-        &mut self,
-    ) -> Result<&mut Transaction<'static, Postgres>, DeliveryAdminTransactionError> {
-        self.transaction
-            .as_mut()
-            .ok_or(DeliveryAdminTransactionError::Business(DeliveryAdminError::Unavailable))
+    pub(super) fn transaction_mut(&mut self) -> &mut Transaction<'static, Postgres> {
+        &mut self.transaction
     }
 
     /// 返回底层连接，供 SQLx 查询使用；不会创建第二个事务。
-    pub(super) fn connection(
-        &mut self,
-    ) -> Result<&mut PgConnection, DeliveryAdminTransactionError> {
-        Ok(&mut **self.transaction_mut()?)
+    pub(super) fn connection(&mut self) -> &mut PgConnection {
+        &mut self.transaction
     }
 
     /// 提交完整事务；commit 的 SQLx source 继续交给最外层重试分类。
-    pub(super) async fn commit(mut self) -> Result<(), DeliveryAdminTransactionError> {
-        match self.transaction.take() {
-            Some(transaction) => {
-                transaction.commit().await.map_err(DeliveryAdminTransactionError::Sqlx)
-            }
-            None => Ok(()),
-        }
+    pub(super) async fn commit(self) -> Result<(), DeliveryAdminTransactionError> {
+        self.transaction.commit().await.map_err(DeliveryAdminTransactionError::Sqlx)
     }
 
     /// 回滚竞态事务；回滚失败同样不能丢掉 SQLx source。
-    pub(super) async fn rollback(mut self) -> Result<(), DeliveryAdminTransactionError> {
-        match self.transaction.take() {
-            Some(transaction) => {
-                transaction.rollback().await.map_err(DeliveryAdminTransactionError::Sqlx)
-            }
-            None => Ok(()),
-        }
+    pub(super) async fn rollback(self) -> Result<(), DeliveryAdminTransactionError> {
+        self.transaction.rollback().await.map_err(DeliveryAdminTransactionError::Sqlx)
     }
 }
 

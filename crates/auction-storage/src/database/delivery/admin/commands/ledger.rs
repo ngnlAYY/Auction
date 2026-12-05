@@ -17,7 +17,7 @@ pub(super) async fn lock_command(
     transaction: &mut PostgresDeliveryAdminTransaction,
     command_id: Uuid,
 ) -> Result<(), DeliveryAdminTransactionError> {
-    crate::database::lock_command_id(transaction.connection()?, command_id)
+    crate::database::lock_command_id(transaction.connection(), command_id)
         .await
         .map_err(DeliveryAdminTransactionError::Sqlx)
 }
@@ -44,7 +44,7 @@ pub(super) async fn existing_command(
          FROM public.delivery_admin_commands WHERE command_id = $1",
     )
     .bind(command.command_id)
-    .fetch_optional(transaction.connection()?)
+    .fetch_optional(transaction.connection())
     .await
     .map_err(DeliveryAdminTransactionError::Sqlx)?
     else {

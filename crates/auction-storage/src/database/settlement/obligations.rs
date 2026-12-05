@@ -18,7 +18,7 @@ use crate::database::PostgresCompetitionTransaction;
 use crate::database::operations::audit_health::AuditWriteResult;
 use crate::database::realtime::SequencedEvent;
 use crate::database::realtime::append_sequenced_event;
-use crate::database::settlement::mapping::{map_competition_error, map_sql_error};
+use crate::database::settlement::mapping::map_sql_error;
 use crate::database::settlement::{SETTLEMENT_BATCH_SIZE, execute_settlement_batch};
 
 /// 已完成数据库整数换算的义务行，写入前一次性校验全部版本。
@@ -46,7 +46,7 @@ pub(super) async fn insert_obligations(
         .collect::<Result<Vec<_>, SettlementTransactionError>>()?;
     // 前置义务外键为 DEFERRABLE，批内顺序不影响校验；履约行在同批义务写入后插入，满足即时外键。
     for rows in rows.chunks(SETTLEMENT_BATCH_SIZE) {
-        let transaction = transaction.transaction_mut().map_err(map_competition_error)?;
+        let transaction = transaction.transaction_mut();
         let mut query = sqlx::QueryBuilder::<sqlx::Postgres>::new(
             r#"INSERT INTO public.settlement_obligations
                    (id, auction_id, lot_id, world_id, origin_command_id, policy_version,
@@ -146,7 +146,7 @@ pub(super) async fn insert_recoveries(
     let policy_version = i32_version(recovery_policy.version, "恢复策略版本")?;
     let rows = recovery_rows(auction_id, plan)?;
     for rows in rows.chunks(SETTLEMENT_BATCH_SIZE) {
-        let transaction = transaction.transaction_mut().map_err(map_competition_error)?;
+        let transaction = transaction.transaction_mut();
         let mut query = sqlx::QueryBuilder::<sqlx::Postgres>::new(
             r#"INSERT INTO public.settlement_recoveries
                    (id, auction_id, lot_id, world_id, equipment_id, winner_user_id,
@@ -265,7 +265,7 @@ pub(super) async fn insert_settlement_audit(
         let count = obligation_kind_counts.entry(obligation.kind.as_str()).or_insert(0_usize);
         *count = count.checked_add(1).ok_or_else(|| invalid("结算审计义务数量溢出"))?;
     }
-    let transaction = transaction.transaction_mut().map_err(map_competition_error)?;
+    let transaction = transaction.transaction_mut();
     sqlx::query(
         r#"INSERT INTO public.audit_records
                (id, occurred_at, actor_type, actor_id, action, entity_type, entity_id, result,
@@ -309,7 +309,7 @@ pub(super) async fn insert_settlement_realtime(
     occurred_at: Timestamp,
 ) -> Result<(), SettlementTransactionError> {
     let stream_key = format!("auction:{auction_id}");
-    let transaction = transaction.transaction_mut().map_err(map_competition_error)?;
+    let transaction = transaction.transaction_mut();
     // 计数是不取行锁的普通读取，与流计数行互不依赖；放在取号之前不改变本事务的行锁集合
     // 与先后，只缩短流计数行的持锁时间。
     let counts = sqlx::query(

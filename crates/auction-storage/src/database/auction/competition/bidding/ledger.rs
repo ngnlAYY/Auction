@@ -24,7 +24,7 @@ impl PostgresCompetitionTransaction {
         command_id: auction_domain::CommandId,
     ) -> Result<Option<StoredCommand>, CompetitionTransactionError> {
         let row = {
-            let transaction = self.transaction_mut()?;
+            let transaction = self.transaction_mut();
             sqlx::query(
                 r#"SELECT command_kind, aggregate_id, request_hash, result_code, result_payload
                    FROM public.auction_commands
@@ -44,7 +44,7 @@ impl PostgresCompetitionTransaction {
         command_id: auction_domain::CommandId,
     ) -> Result<Option<StoredCommand>, CompetitionTransactionError> {
         let row = {
-            let transaction = self.transaction_mut()?;
+            let transaction = self.transaction_mut();
             sqlx::query(
                 r#"SELECT command_kind, aggregate_id, request_hash, result_code, result_payload
                    FROM public.auction_commands
@@ -93,7 +93,7 @@ impl PostgresCompetitionTransaction {
         let payload: Value =
             serde_json::from_slice(&command.result_payload).map_err(|_| invalid_record())?;
         let inserted = {
-            let transaction = self.transaction_mut()?;
+            let transaction = self.transaction_mut();
             sqlx::query(
                 r#"INSERT INTO public.auction_commands
                     (command_id, command_kind, aggregate_id, request_hash, result_code, result_payload)

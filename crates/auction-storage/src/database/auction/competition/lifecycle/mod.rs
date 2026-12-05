@@ -44,7 +44,7 @@ impl AuctionLifecycleTransaction for PostgresCompetitionTransaction {
     ) -> impl Future<Output = Result<Vec<LotId>, CompetitionTransactionError>> + Send {
         async move {
             let rows = {
-                let transaction = self.transaction_mut()?;
+                let transaction = self.transaction_mut();
                 sqlx::query(
                     "SELECT id FROM public.lots
                      WHERE auction_id = $1 AND status = 'live'

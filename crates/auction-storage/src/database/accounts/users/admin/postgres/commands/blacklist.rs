@@ -98,68 +98,26 @@ pub(crate) async fn ensure_recovery_blacklist_in_tx(
         .execute(&mut **transaction)
         .await
         .map_err(map_admin_write_error)?;
-        sqlx::query(
-            "INSERT INTO public.user_blacklist
-                (user_id, public_reason, actor, created_at, revoked_at)
-             VALUES ($1, $2, $3, $4, NULL)
-             ON CONFLICT (user_id) DO UPDATE
-             SET public_reason = EXCLUDED.public_reason,
-                 actor = EXCLUDED.actor,
-                 created_at = EXCLUDED.created_at,
-                 revoked_at = NULL",
+        write_blacklist(
+            transaction,
+            (command.command_id, command.buyer_user_id),
+            &command.public_reason,
+            &command.actor_id,
+            side_effect_at,
+            false,
         )
-        .bind(command.buyer_user_id)
-        .bind(&command.public_reason)
-        .bind(&command.actor_id)
-        .bind(side_effect_at)
-        .execute(&mut **transaction)
-        .await
-        .map_err(map_admin_write_error)?;
-        sqlx::query(
-            "INSERT INTO public.user_blacklist_history
-                (id, user_id, public_reason, actor, blacklisted_at)
-             VALUES ($1, $2, $3, $4, $5)",
-        )
-        .bind(command.command_id)
-        .bind(command.buyer_user_id)
-        .bind(&command.public_reason)
-        .bind(&command.actor_id)
-        .bind(side_effect_at)
-        .execute(&mut **transaction)
-        .await
-        .map_err(map_admin_write_error)?;
+        .await?;
     } else if before.status == AdminUserStatus::Blacklisted {
         // 重申黑名单会修复当前投影并追加一条独立命令历史；既有历史事实不改写。
-        sqlx::query(
-            "INSERT INTO public.user_blacklist
-                (user_id, public_reason, actor, created_at, revoked_at)
-             VALUES ($1, $2, $3, $4, NULL)
-             ON CONFLICT (user_id) DO UPDATE
-             SET public_reason = EXCLUDED.public_reason,
-                 actor = EXCLUDED.actor,
-                 created_at = GREATEST(user_blacklist.created_at, EXCLUDED.created_at),
-                 revoked_at = NULL",
+        write_blacklist(
+            transaction,
+            (command.command_id, command.buyer_user_id),
+            &command.public_reason,
+            &command.actor_id,
+            side_effect_at,
+            true,
         )
-        .bind(command.buyer_user_id)
-        .bind(&command.public_reason)
-        .bind(&command.actor_id)
-        .bind(side_effect_at)
-        .execute(&mut **transaction)
-        .await
-        .map_err(map_admin_write_error)?;
-        sqlx::query(
-            "INSERT INTO public.user_blacklist_history
-                (id, user_id, public_reason, actor, blacklisted_at)
-             VALUES ($1, $2, $3, $4, $5)",
-        )
-        .bind(command.command_id)
-        .bind(command.buyer_user_id)
-        .bind(&command.public_reason)
-        .bind(&command.actor_id)
-        .bind(side_effect_at)
-        .execute(&mut **transaction)
-        .await
-        .map_err(map_admin_write_error)?;
+        .await?;
     }
     revoke_public_sessions_postgres(transaction, command.buyer_user_id, side_effect_at).await?;
 
@@ -352,6 +310,62 @@ pub(super) async fn freeze_blacklist_proxies_postgres(
         .await
         .map_err(map_storage_error)?;
     }
+    Ok(())
+}
+
+macro_rules! blacklist_upsert_sql {
+    ($created_at:literal) => {
+        concat!(
+            "INSERT INTO public.user_blacklist
+                (user_id, public_reason, actor, created_at, revoked_at)
+             VALUES ($1, $2, $3, $4, NULL)
+             ON CONFLICT (user_id) DO UPDATE
+             SET public_reason = EXCLUDED.public_reason,
+                 actor = EXCLUDED.actor,
+                 created_at = ",
+            $created_at,
+            ",
+                 revoked_at = NULL"
+        )
+    };
+}
+
+/// 写入当前黑名单投影并追加一条命令历史；历史只追加，既有事实不改写（不变量 8）。
+/// `reaffirm` 为重申已拉黑用户：投影创建时间取新旧较晚者，不回退。
+pub(super) async fn write_blacklist(
+    transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
+    (history_id, user_id): (Uuid, Uuid),
+    reason: &str,
+    actor: &str,
+    at: Timestamp,
+    reaffirm: bool,
+) -> Result<(), ApplicationError> {
+    let upsert = if reaffirm {
+        blacklist_upsert_sql!("GREATEST(user_blacklist.created_at, EXCLUDED.created_at)")
+    } else {
+        blacklist_upsert_sql!("EXCLUDED.created_at")
+    };
+    sqlx::query(upsert)
+        .bind(user_id)
+        .bind(reason)
+        .bind(actor)
+        .bind(at)
+        .execute(&mut **transaction)
+        .await
+        .map_err(map_admin_write_error)?;
+    sqlx::query(
+        "INSERT INTO public.user_blacklist_history
+            (id, user_id, public_reason, actor, blacklisted_at)
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(history_id)
+    .bind(user_id)
+    .bind(reason)
+    .bind(actor)
+    .bind(at)
+    .execute(&mut **transaction)
+    .await
+    .map_err(map_admin_write_error)?;
     Ok(())
 }
 

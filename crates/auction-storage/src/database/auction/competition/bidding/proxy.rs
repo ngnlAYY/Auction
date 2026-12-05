@@ -42,7 +42,7 @@ pub(in crate::database::auction::competition) async fn apply_proxy_changes(
             .checked_sub(1)
             .ok_or_else(|| invalid_state("代理快照缺少前一版本"))?;
         let reason = terminal_reasons.get(&state.id).copied().flatten();
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         let result = sqlx::query(
             r#"UPDATE public.bid_proxy_authorizations
              SET maximum_amount = $2, mode = $3, status = $4, terminal_reason = $5,
@@ -75,7 +75,7 @@ pub(in crate::database::auction::competition) async fn apply_proxy_changes(
         let event_id =
             crate::database::lot_watch::proxy_event(state.id.as_uuid(), state.lot_id.as_uuid());
         {
-            let transaction = transaction.transaction_mut()?;
+            let transaction = transaction.transaction_mut();
             sqlx::query(
                 r#"INSERT INTO public.bid_proxy_authorizations
                     (authorization_id, lot_id, user_id, authorization_sequence, usage_number,
@@ -114,7 +114,7 @@ pub(in crate::database::auction::competition) async fn apply_proxy_changes(
     }
 
     for transition in &plan.proxy_transitions {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         sqlx::query(
             r#"INSERT INTO public.bid_proxy_authorization_transitions
                 (authorization_id, transition_number, transition_kind, origin_command_id,

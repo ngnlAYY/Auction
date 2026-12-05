@@ -10,11 +10,11 @@ use uuid::Uuid;
 
 use crate::database::PostgresCompetitionTransaction;
 use crate::database::settlement::mapping::invalid;
+use crate::database::settlement::mapping::map_sql_error;
 use crate::database::settlement::mapping::parse_obligation_kind;
 use crate::database::settlement::mapping::parse_settlement_mode;
 use crate::database::settlement::mapping::positive_u64;
 use crate::database::settlement::mapping::settlement_amount;
-use crate::database::settlement::mapping::{map_competition_error, map_sql_error};
 
 impl PostgresCompetitionTransaction {
     pub(super) async fn load_persisted_settlement(
@@ -28,7 +28,7 @@ impl PostgresCompetitionTransaction {
         // `load_for_update` 开头以 `FOR UPDATE OF a, p` 锁住场次与补偿池；对这两张表再加行锁
         // 不增加保护，反而需要运行账号没有的 UPDATE 权限（42501）。这里只做普通快照读取。
         let summary = {
-            let transaction = self.transaction_mut().map_err(map_competition_error)?;
+            let transaction = self.transaction_mut();
             let query = r#"SELECT command_id, policy_version, policy_mode, pool_enabled,
                           opening_pool_balance, closing_pool_balance, opening_pool_version,
                           closing_pool_version, tax_total, discount_demand, compensation_total,
@@ -78,7 +78,7 @@ impl PostgresCompetitionTransaction {
         )?;
 
         let line_rows = {
-            let transaction = self.transaction_mut().map_err(map_competition_error)?;
+            let transaction = self.transaction_mut();
             let query = r#"SELECT settlement.lot_id, settlement.end_price, settlement.listed_price,
                           settlement.buyer_amount, settlement.seller_amount,
                           settlement.tax_amount, settlement.compensation_amount,
@@ -149,7 +149,7 @@ impl PostgresCompetitionTransaction {
         }
 
         let obligation_rows = {
-            let transaction = self.transaction_mut().map_err(map_competition_error)?;
+            let transaction = self.transaction_mut();
             sqlx::query(
                 r#"SELECT obligation_kind, COUNT(*)::bigint AS obligation_count
                    FROM public.settlement_obligations

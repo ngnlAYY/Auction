@@ -3,7 +3,6 @@
 use auction_application::admin::{
     AdminUser, AdminUserCommandKind, AdminUserCommandResult, AdminUserError, AdminUserStatus,
 };
-use auction_application::core::CompetitionTransactionError;
 use auction_application::core::{ApplicationError, RequestHash};
 use auction_time::Timestamp;
 use serde_json::{Value, json};
@@ -166,11 +165,5 @@ pub(super) fn map_admin_write_error(error: sqlx::Error) -> ApplicationError {
 }
 
 pub(super) fn map_storage_error(error: sqlx::Error) -> ApplicationError {
-    match &error {
-        _ if crate::database::observed_serialization_conflict(&error) => {
-            // 不把可重试冲突降成字符串；事务 owner 负责保留原命令并执行有界重试。
-            CompetitionTransactionError::SerializationConflict.into()
-        }
-        _ => crate::database::storage_error_from(error, "Admin Users 存储操作失败"),
-    }
+    crate::database::retryable_storage_error(error, "Admin Users 存储操作失败")
 }

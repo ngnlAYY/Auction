@@ -5,17 +5,7 @@ use auction_application::public::{AdminSessionIdentity, AdminSessionRecord};
 use auction_time::Timestamp;
 
 use crate::database::DatabaseStore;
-use crate::database::storage_error_from;
-
-/// 保留可重试冲突分类：`retry_conflicts` 依据 `ApplicationError::is_serialization_conflict`
-/// 判断是否重跑，裸 `storage_error_from` 会把 40001/40P01 压成不可重试的仓库失败。
-fn session_storage_error(error: sqlx::Error, context: &'static str) -> ApplicationError {
-    if crate::database::observed_serialization_conflict(&error) {
-        return auction_application::core::CompetitionTransactionError::SerializationConflict
-            .into();
-    }
-    storage_error_from(error, context)
-}
+use crate::database::{retryable_storage_error, storage_error_from};
 
 /// 启动时的单语句原子撤销不依赖 actor；更换账号、口令或回退配置都不能复活旧会话。
 pub(super) async fn revoke_all_postgres(
@@ -50,7 +40,7 @@ pub(super) async fn create_postgres(
                 .pool()
                 .begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE")
                 .await
-                .map_err(|error| session_storage_error(error, "开始 Admin 会话事务失败"))?;
+                .map_err(|error| retryable_storage_error(error, "开始 Admin 会话事务失败"))?;
             // 同一 actor 只允许一个未撤销会话；先锁定已有行，再在本事务中轮换旧 token。
             sqlx::query(
                 "SELECT actor
@@ -61,7 +51,7 @@ pub(super) async fn create_postgres(
             .bind(&record.actor)
             .fetch_optional(&mut *transaction)
             .await
-            .map_err(|error| session_storage_error(error, "锁定 Admin 会话主体失败"))?;
+            .map_err(|error| retryable_storage_error(error, "锁定 Admin 会话主体失败"))?;
             sqlx::query(
                 "UPDATE public.admin_sessions
          SET revoked_at = GREATEST(created_at, $1)
@@ -71,7 +61,7 @@ pub(super) async fn create_postgres(
             .bind(&record.actor)
             .execute(&mut *transaction)
             .await
-            .map_err(|error| session_storage_error(error, "轮换旧 Admin 会话失败"))?;
+            .map_err(|error| retryable_storage_error(error, "轮换旧 Admin 会话失败"))?;
             sqlx::query(
                 "INSERT INTO public.admin_sessions
             (token_hash, actor, csrf_hash, created_at, last_activity_at, expires_at, absolute_expires_at)
@@ -85,11 +75,11 @@ pub(super) async fn create_postgres(
             .bind(record.absolute_expires_at)
             .execute(&mut *transaction)
             .await
-            .map_err(|error| session_storage_error(error, "创建 Admin 会话失败"))?;
+            .map_err(|error| retryable_storage_error(error, "创建 Admin 会话失败"))?;
             transaction
                 .commit()
                 .await
-                .map_err(|error| session_storage_error(error, "提交 Admin 会话事务失败"))?;
+                .map_err(|error| retryable_storage_error(error, "提交 Admin 会话事务失败"))?;
             Ok(AdminSessionIdentity {
                 actor: record.actor.clone(),
                 expires_at: record.expires_at,

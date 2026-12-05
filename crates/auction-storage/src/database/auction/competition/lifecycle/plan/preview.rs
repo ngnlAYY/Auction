@@ -21,7 +21,7 @@ pub(super) async fn apply_preview_plan_postgres(
     let previous_version = previous_lifecycle_version(auction)?;
     let next_version = i64_version(auction.state_version, "预览状态版本")?;
     let scope = {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         sqlx::query(
             "SELECT a.world_id, a.predecessor_auction_id, world.enabled
              FROM public.auctions AS a
@@ -45,7 +45,7 @@ pub(super) async fn apply_preview_plan_postgres(
         scope.try_get::<Option<Uuid>, _>("predecessor_auction_id").map_err(map_sql_error)?
     {
         let predecessor = {
-            let transaction = transaction.transaction_mut()?;
+            let transaction = transaction.transaction_mut();
             sqlx::query("SELECT world_id, status FROM public.auctions WHERE id = $1 FOR UPDATE")
                 .bind(predecessor_id)
                 .fetch_optional(&mut **transaction)
@@ -65,7 +65,7 @@ pub(super) async fn apply_preview_plan_postgres(
     }
 
     let intake_target = {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         sqlx::query(
             "SELECT auction_id, target_status, state_version
              FROM public.auction_intake_targets
@@ -90,7 +90,7 @@ pub(super) async fn apply_preview_plan_postgres(
 
     // Preview 仍接收当期装备；空目录依然要在状态写入前拒绝，避免生成无法开放的活跃场次。
     let pending_count: i64 = {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         sqlx::query_scalar(
             "SELECT COUNT(*)::bigint FROM public.lots
              WHERE auction_id = $1 AND status = 'pending'",
@@ -105,7 +105,7 @@ pub(super) async fn apply_preview_plan_postgres(
     }
 
     let preview_revision = {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         sqlx::query_scalar::<_, i64>(
             "UPDATE public.auctions
              SET status = 'preview',
@@ -134,7 +134,7 @@ pub(super) async fn apply_preview_plan_postgres(
     }
 
     let materialized = {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         sqlx::query(
             "INSERT INTO public.auction_preview_items
                 (auction_id, equipment_id, display_order, start_price, source_revision, collected_at)
@@ -157,7 +157,7 @@ pub(super) async fn apply_preview_plan_postgres(
     }
 
     {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         let retained = sqlx::query(
             "UPDATE public.auction_intake_targets
              SET target_status = 'preview', state_version = state_version + 1, updated_at = $1

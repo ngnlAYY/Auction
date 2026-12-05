@@ -18,27 +18,20 @@ use crate::database::{DatabaseStore, TrackedTransaction as Transaction};
 
 /// Admin 规则发布使用的 PostgreSQL 事务对象。
 pub struct PostgresRulesTransaction {
-    transaction: Option<Transaction<'static, Postgres>>,
+    transaction: Transaction<'static, Postgres>,
 }
 
 impl PostgresRulesTransaction {
     fn new(transaction: Transaction<'static, Postgres>) -> Self {
-        Self { transaction: Some(transaction) }
+        Self { transaction }
     }
 
-    async fn commit(mut self) -> Result<(), AdminRulesTransactionError> {
-        match self.transaction.take() {
-            Some(transaction) => transaction.commit().await.map_err(map_sql_error),
-            None => Ok(()),
-        }
+    async fn commit(self) -> Result<(), AdminRulesTransactionError> {
+        self.transaction.commit().await.map_err(map_sql_error)
     }
 
-    fn transaction_mut(
-        &mut self,
-    ) -> Result<&mut Transaction<'static, Postgres>, AdminRulesTransactionError> {
-        self.transaction
-            .as_mut()
-            .ok_or_else(|| AdminRulesTransactionError::Failed("规则事务已经结束".to_owned()))
+    fn transaction_mut(&mut self) -> &mut Transaction<'static, Postgres> {
+        &mut self.transaction
     }
 }
 
@@ -133,7 +126,7 @@ impl AdminRulesTransaction for PostgresRulesTransaction {
                  FROM public.rules_admin_commands WHERE command_id = $1",
             )
             .bind(command_id.as_uuid())
-            .fetch_optional(&mut **self.transaction_mut()?)
+            .fetch_optional(&mut **self.transaction_mut())
             .await
             .map_err(map_sql_error)?;
             let Some(row) = row else {
@@ -184,7 +177,7 @@ impl AdminRulesTransaction for PostgresRulesTransaction {
             .bind(command.kind.as_str())
             .bind(command.locale)
             .bind(result_payload)
-            .execute(&mut **self.transaction_mut()?)
+            .execute(&mut **self.transaction_mut())
             .await
             .map_err(map_sql_error)?;
             Ok(())
@@ -225,7 +218,7 @@ impl AdminRulesTransaction for PostgresRulesTransaction {
                 .bind(published_at)
                 .bind(command.expected_revision)
                 .bind(command.kind.as_str())
-                .fetch_optional(&mut **self.transaction_mut()?)
+                .fetch_optional(&mut **self.transaction_mut())
                 .await
                 .map_err(map_sql_error)?;
             let Some(row) = row else {
@@ -234,7 +227,7 @@ impl AdminRulesTransaction for PostgresRulesTransaction {
                 )
                 .bind(command.kind.as_str())
                 .bind(&command.locale)
-                .fetch_optional(&mut **self.transaction_mut()?)
+                .fetch_optional(&mut **self.transaction_mut())
                 .await
                 .map_err(map_sql_error)?
                 .unwrap_or(0);
@@ -280,7 +273,7 @@ impl AdminRulesTransaction for PostgresRulesTransaction {
             .bind(metadata)
             .bind(action)
             .bind(entity_type)
-            .execute(&mut **self.transaction_mut()?)
+            .execute(&mut **self.transaction_mut())
             .await
             .record_audit_failure()
             .map_err(map_sql_error)?;

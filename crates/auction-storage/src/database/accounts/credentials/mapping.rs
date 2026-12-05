@@ -202,11 +202,7 @@ pub(super) fn map_delete_error(error: sqlx::Error) -> ApplicationError {
 }
 
 pub(super) fn map_storage_error(error: sqlx::Error) -> ApplicationError {
-    if crate::database::observed_serialization_conflict(&error) {
-        return auction_application::core::CompetitionTransactionError::SerializationConflict
-            .into();
-    }
-    crate::database::storage_error_from(error, "Admin 凭据存储操作失败")
+    crate::database::retryable_storage_error(error, "Admin 凭据存储操作失败")
 }
 
 pub(super) fn validate_import_write(

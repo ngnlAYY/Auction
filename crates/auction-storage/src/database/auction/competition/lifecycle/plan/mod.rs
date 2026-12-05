@@ -38,7 +38,7 @@ pub(super) async fn apply_lifecycle_plan_postgres(
                AND lease_owner IS NOT NULL AND lease_until > clock_timestamp())",
         )
         .bind(command.auction_id.as_uuid())
-        .fetch_one(&mut **transaction.transaction_mut()?)
+        .fetch_one(&mut **transaction.transaction_mut())
         .await
         .map_err(map_sql_error)?;
         if leased {
@@ -106,7 +106,7 @@ async fn complete_schedule_phase_postgres(
 ) -> Result<(), CompetitionTransactionError> {
     use auction_application::scheduling::ScheduledRoundPhase;
 
-    let transaction = transaction.transaction_mut()?;
+    let transaction = transaction.transaction_mut();
     let row = sqlx::query(
         "SELECT id, status, preview_completed_at, open_completed_at, final_completed_at
          FROM public.scheduled_rounds WHERE auction_id = $1 FOR UPDATE",

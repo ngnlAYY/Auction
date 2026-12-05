@@ -26,7 +26,7 @@ pub(in crate::database::auction::competition) async fn insert_realtime_event(
                 Some(auction_id) => auction_id,
                 // 兜底路径（例如未来新增的调用方），不改变场次归属的权威来源。
                 None => {
-                    let transaction = transaction.transaction_mut()?;
+                    let transaction = transaction.transaction_mut();
                     sqlx::query_scalar("SELECT auction_id FROM public.lots WHERE id = $1")
                         .bind(bid.lot_id.as_uuid())
                         .fetch_one(&mut **transaction)
@@ -50,7 +50,7 @@ pub(in crate::database::auction::competition) async fn insert_realtime_event(
         "mechanism": bid.mechanism.as_str(),
     });
     {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         sqlx::query(
             r#"INSERT INTO public.realtime_events
                 (event_id, stream_key, stream_sequence, kind, schema_version, public_payload,

@@ -17,7 +17,7 @@ pub(super) async fn add_admin_intake_inner(
     write: AdminIntakeWrite,
 ) -> Result<AdminIntakeResult, CompetitionTransactionError> {
     write.validate().map_err(|_| failed("Admin 装备录入写入计划无效"))?;
-    let transaction = transaction.transaction_mut()?;
+    let transaction = transaction.transaction_mut();
 
     // 投稿表以 source_command_id 引用账本，因此先写入事务内的占位记录，再在全部事实
     // 成功后回填 accepted 结果；事务回滚时占位记录也会消失。

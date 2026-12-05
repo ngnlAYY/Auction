@@ -21,7 +21,7 @@ impl PostgresCompetitionTransaction {
         &mut self,
     ) -> Result<Timestamp, CompetitionTransactionError> {
         sqlx::query_scalar("SELECT clock_timestamp()")
-            .fetch_one(&mut **self.transaction_mut()?)
+            .fetch_one(&mut **self.transaction_mut())
             .await
             .map_err(map_sql_error)
     }
@@ -48,7 +48,7 @@ impl PostgresCompetitionTransaction {
         require_unexpired: bool,
     ) -> Result<CompetitionSnapshot, CompetitionTransactionError> {
         let row = {
-            let transaction = self.transaction_mut()?;
+            let transaction = self.transaction_mut();
             // 竞价只读世界启停和拍卖生命周期，共享锁允许不同 lot 同时通过门禁，仍阻止
             // 管理/生命周期更新；lot 保持排他锁，锁顺序仍是 world → auction → lot。
             sqlx::query(concat!(
@@ -147,7 +147,7 @@ impl PostgresCompetitionTransaction {
         lot_id: LotId,
     ) -> Result<CompetitionSnapshot, CompetitionTransactionError> {
         let row = {
-            let transaction = self.transaction_mut()?;
+            let transaction = self.transaction_mut();
             sqlx::query(concat!(
                 r#"SELECT
                     a.id AS auction_id,
@@ -249,7 +249,7 @@ impl PostgresCompetitionTransaction {
             slow_due_at: row.try_get("slow_due_at").map_err(map_sql_error)?,
         };
         let active_proxy = {
-            let transaction = self.transaction_mut()?;
+            let transaction = self.transaction_mut();
             let row = sqlx::query(
                 r#"SELECT authorization_id, lot_id, user_id, creation_command_id,
                     authorization_sequence, usage_number, maximum_amount, mode, status, state_version
@@ -278,7 +278,7 @@ impl PostgresCompetitionTransaction {
         user_id: UserId,
     ) -> Result<ProxyUsageContext, CompetitionTransactionError> {
         let rows = {
-            let transaction = self.transaction_mut()?;
+            let transaction = self.transaction_mut();
             sqlx::query(
                 "SELECT authorization_id, lot_id, user_id, creation_command_id,
                         authorization_sequence, usage_number, maximum_amount, mode, status,
@@ -324,7 +324,7 @@ impl PostgresCompetitionTransaction {
              ORDER BY transition_number",
         )
         .bind(authorization_id.as_uuid())
-        .fetch_all(&mut **self.transaction_mut()?)
+        .fetch_all(&mut **self.transaction_mut())
         .await
         .map_err(map_sql_error)?;
 
@@ -362,7 +362,7 @@ impl PostgresCompetitionTransaction {
              WHERE l.id = $1",
         )
         .bind(lot_id.as_uuid())
-        .fetch_optional(&mut **self.transaction_mut()?)
+        .fetch_optional(&mut **self.transaction_mut())
         .await
         .map_err(map_sql_error)?
         .ok_or(CompetitionTransactionError::NotFound)?;

@@ -28,7 +28,7 @@ pub(super) async fn append_admin_lot_record_inner(
         "changed": changed,
         "preview_revision": preview_revision,
     });
-    let transaction = transaction.transaction_mut()?;
+    let transaction = transaction.transaction_mut();
     sqlx::query(
         "INSERT INTO public.audit_records
             (id, actor_type, actor_id, action, entity_type, entity_id, result, request_id, source, metadata)

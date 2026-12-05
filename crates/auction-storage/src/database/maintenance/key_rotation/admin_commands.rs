@@ -8,8 +8,8 @@ use super::KeyEnvelopeSource;
 use super::KeyRotationError;
 use super::RotatedKeyEnvelope;
 use super::StoredKeyEnvelope;
-use super::read_failed;
-use super::replace_failed;
+use super::errors::read_failed;
+use super::errors::replace_failed;
 
 /// 读取一页仍引用非当前 key ID 的 Admin 命令响应信封；与登录 key 信封共用 `UserLogin` 域。
 pub async fn scan_admin_command_key_envelopes(

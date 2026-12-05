@@ -41,11 +41,11 @@ pub(super) async fn execute_transaction(
     // delivery→fulfillment/recovery 读取，已绑定资金时立即失败关闭，避免反序取锁。
     // 该判定在领域守卫中重复一次，便于同一闭集阻断项覆盖所有调用路径。
     // 遵循全局锁序：先锁 worlds，再锁资金 scope/账户，最后才取投递与履约锁。
-    crate::database::settlement::funding::lock_funding_worlds(transaction.transaction_mut()?)
+    crate::database::settlement::funding::lock_funding_worlds(transaction.transaction_mut())
         .await
         .map_err(DeliveryAdminTransactionError::Funding)?;
     let funded = crate::database::settlement::funding::lock_funded_delivery_account(
-        transaction.transaction_mut()?,
+        transaction.transaction_mut(),
         command.delivery_id,
     )
     .await
@@ -61,7 +61,7 @@ pub(super) async fn execute_transaction(
     // 资金绑定给出明确业务错误（不变量 2、4、6）。
     let settlement_eligible = if reactivates {
         match crate::database::settlement::fulfillment::lock_settlement_delivery_eligibility(
-            transaction.transaction_mut()?,
+            transaction.transaction_mut(),
             command.delivery_id,
         )
         .await
@@ -86,7 +86,7 @@ pub(super) async fn execute_transaction(
     );
     if retries_delivery {
         crate::database::recovery::commands::lock_recovery_delivery_retry_scope(
-            transaction.transaction_mut()?,
+            transaction.transaction_mut(),
             command.delivery_id,
         )
         .await
@@ -95,14 +95,14 @@ pub(super) async fn execute_transaction(
 
     // watch 重试不能倒取 lot 锁，更不能通过人工 release 恢复已经取消的领先周期。
     crate::database::lot_watch::lock_delivery_lot(
-        transaction.transaction_mut()?,
+        transaction.transaction_mut(),
         command.delivery_id,
     )
     .await
     .map_err(DeliveryAdminTransactionError::Sqlx)?;
     if retries_delivery {
         crate::database::recovery::commands::lock_recovery_delivery_retry_actions(
-            transaction.transaction_mut()?,
+            transaction.transaction_mut(),
             command.delivery_id,
         )
         .await
@@ -121,7 +121,7 @@ pub(super) async fn execute_transaction(
            FOR UPDATE"#,
     )
     .bind(command.delivery_id)
-    .fetch_optional(transaction.connection()?)
+    .fetch_optional(transaction.connection())
     .await
     .map_err(DeliveryAdminTransactionError::Sqlx)?
     .ok_or(DeliveryAdminError::NotFound)?;
@@ -135,7 +135,7 @@ pub(super) async fn execute_transaction(
     }
     // 旧投递已由追加修复事实永久退役；当前 fulfillment 指针复建后也不能把它当作普通孤儿重发。
     // 原成功命令已在上方重放；这里只拒绝新动作，因此不依赖用于放行的 trusted 证明匹配。
-    let retired = permanently_retired(transaction.transaction_mut()?, &current)
+    let retired = permanently_retired(transaction.transaction_mut(), &current)
         .await
         .map_err(DeliveryAdminTransactionError::Sqlx)?;
     // Worker 从 Sent 为当前人工核对或仍可更正的失败投递记录目击。重试可能重复寄出现金或装备，
@@ -146,7 +146,7 @@ pub(super) async fn execute_transaction(
     let lot_eligible = if reactivates {
         Some(
             crate::database::lot_watch::delivery_eligible(
-                transaction.transaction_mut()?,
+                transaction.transaction_mut(),
                 command.delivery_id,
             )
             .await
@@ -156,17 +156,17 @@ pub(super) async fn execute_transaction(
         None
     };
     let mail_handed_over = reactivates
-        && mail_handed_over(transaction.transaction_mut()?, command.delivery_id)
+        && mail_handed_over(transaction.transaction_mut(), command.delivery_id)
             .await
             .map_err(DeliveryAdminTransactionError::Sqlx)?;
     let payload: serde_json::Value =
         row.try_get("payload").map_err(DeliveryAdminTransactionError::Sqlx)?;
     let recipient_renamed = reactivates
-        && key_recipient_renamed(transaction.transaction_mut()?, &current, &payload, true)
+        && key_recipient_renamed(transaction.transaction_mut(), &current, &payload, true)
             .await
             .map_err(DeliveryAdminTransactionError::Sqlx)?;
     let (recovery_retry_eligible, recovery_retry) = if retries_delivery {
-        let retry = reset_after_delivery_retry(transaction.transaction_mut()?, command.delivery_id)
+        let retry = reset_after_delivery_retry(transaction.transaction_mut(), command.delivery_id)
             .await
             .map_err(DeliveryAdminTransactionError::Sqlx)?;
         (retry.eligible(), Some(retry))
@@ -176,7 +176,7 @@ pub(super) async fn execute_transaction(
     let fulfillment_state = if command.action == DeliveryAdminAction::Release {
         None
     } else {
-        settlement_fulfillment_state(transaction.transaction_mut()?, command.delivery_id, true)
+        settlement_fulfillment_state(transaction.transaction_mut(), command.delivery_id, true)
             .await
             .map_err(DeliveryAdminTransactionError::Sqlx)?
     };
@@ -216,7 +216,7 @@ pub(super) async fn execute_transaction(
             .await?;
         // Recovery owner 在同一命令事务中恢复投影；失败则连 delivery 重试一并回滚。
         if !retry
-            .apply(transaction.transaction_mut()?, command.delivery_id)
+            .apply(transaction.transaction_mut(), command.delivery_id)
             .await
             .map_err(DeliveryAdminTransactionError::Sqlx)?
         {
@@ -262,7 +262,7 @@ pub(super) async fn execute_transaction(
            FOR UPDATE"#,
     )
     .bind(command.delivery_id)
-    .fetch_one(transaction.connection()?)
+    .fetch_one(transaction.connection())
     .await
     .map_err(DeliveryAdminTransactionError::Sqlx)?;
     let (payload, snapshot) =
@@ -286,7 +286,7 @@ pub(super) async fn execute_transaction(
     .bind(command.request_hash.as_bytes().as_slice())
     .bind(command.delivery_id)
     .bind(payload)
-    .execute(transaction.connection()?)
+    .execute(transaction.connection())
     .await
     .map_err(DeliveryAdminTransactionError::Sqlx)?;
     if inserted.rows_affected() != 1 {
@@ -303,7 +303,7 @@ pub(super) async fn execute_transaction(
         DeliveryAdminAction::ReconcileFailed => (ADMIN_RECONCILE, "reconcile_failed"),
     };
     append_delivery_audit(
-        transaction.transaction_mut()?,
+        transaction.transaction_mut(),
         DeliveryAudit {
             occurred_at: result.snapshot.updated_at,
             actor_type: "admin",
@@ -326,7 +326,7 @@ pub(super) async fn execute_transaction(
         // Admin 判失败本身就是该 fence 上的处置事实：读侧按它停止计失败，
         // 重试会推进 fence 从而自动重新计入。原命令账本与审计保持不变。
         crate::database::delivery::disposition::append(
-            transaction.transaction_mut()?,
+            transaction.transaction_mut(),
             crate::database::delivery::disposition::DeliveryDispositionFact {
                 delivery_id: command.delivery_id,
                 fencing_version: result.snapshot.fencing_version,

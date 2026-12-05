@@ -22,7 +22,7 @@ pub(super) async fn apply_final_plan_postgres(
     // 名义与有效截止必须同步收紧：保留 effective >= scheduled 不变量，原始计划留在不可变
     // policy_snapshot 中供审计追溯。
     let updated = {
-        let transaction = transaction.transaction_mut()?;
+        let transaction = transaction.transaction_mut();
         sqlx::query(
             "UPDATE public.auctions
              SET status = 'final', final_phase_at = $1,
@@ -97,7 +97,7 @@ pub(super) async fn clamp_live_lot_deadlines_postgres(
     effective_end_at: Timestamp,
     updated_at: Timestamp,
 ) -> Result<(), CompetitionTransactionError> {
-    let transaction = transaction.transaction_mut()?;
+    let transaction = transaction.transaction_mut();
     sqlx::query(
         "UPDATE public.lots
          SET effective_end_at = $1, state_version = state_version + 1, updated_at = $2

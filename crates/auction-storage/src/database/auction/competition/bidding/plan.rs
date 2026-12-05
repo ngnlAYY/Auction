@@ -1,7 +1,5 @@
 //! PostgreSQL 竞价计划的事务编排。
 
-use std::sync::Arc;
-
 use auction_application::core::{
     CompetitionCommandAuditContext, CompetitionTransactionError, SlowProxyExecutionContext,
 };
@@ -37,19 +35,7 @@ impl PostgresCompetitionTransaction {
         update_lot(self, plan, occurred_at).await?;
         // 普通出价也可能在本次事务内耗尽/击败慢速代理；不能把 pending
         // 提醒只留给提交后的 outbox，否则“同一事务入队”不成立。
-        let notifications = Arc::clone(&self.notifications);
-        let public_base_url = self.public_base_url.clone();
-        let mail_templates = Arc::clone(&self.mail_templates);
-        let pending_wakeup = crate::database::lot_watch::resolve_pending(
-            self.transaction_mut()?,
-            plan.final_lot.lot_id.as_uuid(),
-            occurred_at,
-            notifications.as_ref(),
-            public_base_url.as_deref(),
-            mail_templates.as_ref(),
-        )
-        .await?;
-        self.delivery_wakeup |= pending_wakeup;
+        self.resolve_pending_for(plan, occurred_at).await?;
         if let Some(audit) = audit {
             insert_audit_for_public_command(self, plan, audit).await?;
         }
@@ -94,19 +80,26 @@ impl PostgresCompetitionTransaction {
         update_lot(self, plan, occurred_at).await?;
         // 慢代理计划不产生 `bid_accepted` outbox 事件；反超成功要作废待定提醒，
         // 到期/Final 耗尽要在同一事务入队。resolve_pending 同时覆盖两种结果。
-        let notifications = Arc::clone(&self.notifications);
-        let public_base_url = self.public_base_url.clone();
-        let mail_templates = Arc::clone(&self.mail_templates);
+        self.resolve_pending_for(plan, occurred_at).await?;
+        insert_audit_for_slow_proxy(self, plan, context).await
+    }
+
+    /// 在本事务内解析该 lot 的待定提醒；入队时记下提交后的 delivery 唤醒。
+    async fn resolve_pending_for(
+        &mut self,
+        plan: &CompetitionPlan,
+        occurred_at: Timestamp,
+    ) -> Result<(), CompetitionTransactionError> {
         let pending_wakeup = crate::database::lot_watch::resolve_pending(
-            self.transaction_mut()?,
+            &mut self.transaction,
             plan.final_lot.lot_id.as_uuid(),
             occurred_at,
-            notifications.as_ref(),
-            public_base_url.as_deref(),
-            mail_templates.as_ref(),
+            self.notifications.as_ref(),
+            self.public_base_url.as_deref(),
+            self.mail_templates.as_ref(),
         )
         .await?;
         self.delivery_wakeup |= pending_wakeup;
-        insert_audit_for_slow_proxy(self, plan, context).await
+        Ok(())
     }
 }

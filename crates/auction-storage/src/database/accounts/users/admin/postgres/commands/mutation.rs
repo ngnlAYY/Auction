@@ -11,7 +11,9 @@ use auction_application::core::{TransactionFailure, TransactionPolicy};
 use uuid::Uuid;
 
 use super::super::reads::{load_command_postgres_tx, load_user_postgres_tx};
-use super::blacklist::{freeze_blacklist_proxies_postgres, revoke_public_sessions_postgres};
+use super::blacklist::{
+    freeze_blacklist_proxies_postgres, revoke_public_sessions_postgres, write_blacklist,
+};
 use super::unblacklist::{
     buyer_has_refusal_cycle, ensure_no_refusal_cycle, reset_buyer_cycle, unblacklist_postgres_once,
 };
@@ -249,34 +251,15 @@ async fn apply_mutation_postgres(
             .execute(&mut **transaction)
             .await
             .map_err(map_storage_error)?;
-            sqlx::query(
-                "INSERT INTO public.user_blacklist
-                    (user_id, public_reason, actor, created_at, revoked_at)
-                 VALUES ($1, $2, $3, $4, NULL)
-                 ON CONFLICT (user_id) DO UPDATE
-                 SET public_reason = EXCLUDED.public_reason, actor = EXCLUDED.actor, created_at = EXCLUDED.created_at,
-                     revoked_at = NULL",
+            write_blacklist(
+                transaction,
+                (write.command_id, id),
+                reason,
+                &write.actor_id,
+                now,
+                false,
             )
-            .bind(id)
-            .bind(reason)
-            .bind(&write.actor_id)
-            .bind(now)
-            .execute(&mut **transaction)
-            .await
-            .map_err(map_admin_write_error)?;
-            sqlx::query(
-                "INSERT INTO public.user_blacklist_history
-                    (id, user_id, public_reason, actor, blacklisted_at)
-                 VALUES ($1, $2, $3, $4, $5)",
-            )
-            .bind(write.command_id)
-            .bind(id)
-            .bind(reason)
-            .bind(&write.actor_id)
-            .bind(now)
-            .execute(&mut **transaction)
-            .await
-            .map_err(map_admin_write_error)?;
+            .await?;
         }
         AdminUserMutationAction::Unblacklist => {
             if before.status != AdminUserStatus::Blacklisted {
