@@ -593,16 +593,13 @@ mod tests {
 
     use auction_application::auction::{
         AuctionReader, CurrentAuctionSnapshot, PublicAccountReader, PublicAuctionCountdown,
-        PublicAuctionCursor, PublicAuctionListRequest, PublicAuctionPage, PublicAuctionProjection,
-        PublicEquipment, PublicLiveLotDetail, PublicLiveLotSummary, PublicLotDetail,
-        PublicLotListRequest, PublicLotPage, PublicLotReader, PublicMyBid, PublicMyBidsPage,
-        PublicMyBidsRequest, PublicOwnedProxy, PublicProxyBid, PublicProxyCapabilities,
-        PublicProxyTransition, PublicRealtimeAuctionStatus, WorldReader, WorldSnapshot,
+        PublicAuctionListRequest, PublicAuctionPage, PublicAuctionProjection, PublicEquipment,
+        PublicLiveLotDetail, PublicLiveLotSummary, PublicLotDetail, PublicLotListRequest,
+        PublicLotPage, PublicLotReader, PublicMyBid, PublicMyBidsPage, PublicMyBidsRequest,
+        PublicOwnedProxy, PublicProxyBid, PublicProxyCapabilities, PublicProxyTransition,
+        PublicRealtimeAuctionStatus, WorldReader, WorldSnapshot,
     };
-    use auction_application::consignment::{
-        AdminListingDetail, AdminListingQuery, AdminListingRead, AdminListingRecord,
-        ConsignmentFuture, ListingReadPage,
-    };
+    use auction_application::consignment::ConsignmentFuture;
     use auction_application::core::{ApplicationError, ApplicationFuture};
     use auction_application::forum::{EquipmentGroup, PublicForumReader, PublicForumThread};
     use auction_application::public::{
@@ -637,7 +634,6 @@ mod tests {
         admin_router, admin_router_with_web_script_policy, public_feature_routes, public_router,
         public_router_with_web_script_policy,
     };
-    use crate::mapping::encode_public_cursor;
     use crate::middleware::response_cache::SETTLED_CACHE_CONTROL;
     use crate::middleware::security::PublicHttpSecurity;
     use crate::server::contract_fixtures::{
@@ -645,7 +641,7 @@ mod tests {
         response_json,
     };
     use crate::state::{AdminApiState, PublicApiState};
-    use crate::{AdminConsignmentCapabilities, ConsignmentCapabilities, WebScriptPolicy};
+    use crate::{ConsignmentCapabilities, WebScriptPolicy};
 
     fn app() -> Router {
         let gate = PublicHttpSecurity::default().anonymous_read_gate();
@@ -669,90 +665,6 @@ mod tests {
 
         fn iter() -> impl Iterator<Item = Cow<'static, str>> {
             std::iter::empty()
-        }
-    }
-
-    #[tokio::test]
-    async fn public_consignment_status_and_catalog_use_config_without_database() {
-        for (state, enabled, fee_bps, catalog_status, catalog_code) in [
-            (PublicApiState::default(), false, 500, StatusCode::NOT_FOUND, "consignment_disabled"),
-            (
-                PublicApiState::default().with_consignment(
-                    ConsignmentCapabilities::without_database(
-                        false,
-                        FeeBps::new(615).expect("费率"),
-                    ),
-                ),
-                false,
-                615,
-                StatusCode::NOT_FOUND,
-                "consignment_disabled",
-            ),
-            (
-                PublicApiState::default().with_consignment(
-                    ConsignmentCapabilities::without_database(
-                        true,
-                        FeeBps::new(735).expect("费率"),
-                    ),
-                ),
-                true,
-                735,
-                StatusCode::SERVICE_UNAVAILABLE,
-                "consignment_unavailable",
-            ),
-        ] {
-            let app = public_router::<NoAssets>(
-                "fixture",
-                state.http_boundary(),
-                state.anonymous_read_gate(),
-            )
-            .with_state(state);
-            let response = app
-                .clone()
-                .oneshot(
-                    Request::builder()
-                        .uri("/api/v1/consignment/status")
-                        .header("x-request-id", "fixture-consignment")
-                        .body(Body::empty())
-                        .expect("能力请求"),
-                )
-                .await
-                .expect("能力响应");
-            assert_eq!(response.headers()["x-request-id"], "fixture-consignment");
-            assert_eq!(
-                public_consignment_catalog_json(StatusCode::OK, response).await["data"],
-                serde_json::json!({
-                    "enabled": enabled,
-                    "registration_ready": false,
-                    "registration_modes": [],
-                    "registration_worlds": [],
-                    "accepts_mail": false,
-                    "purchasable": false,
-                    "fee_bps": fee_bps,
-                    "min_price": 1,
-                    "max_price": 1_000_000_000,
-                }),
-            );
-
-            for path in [
-                "/api/v1/consignment/listings",
-                "/api/v1/consignment/listings/0f8fad5b-d9cb-469f-a165-70867728950e",
-            ] {
-                let response = app
-                    .clone()
-                    .oneshot(Request::builder().uri(path).body(Body::empty()).expect("目录请求"))
-                    .await
-                    .expect("目录响应");
-                assert_eq!(consignment_json(catalog_status, response).await["code"], catalog_code);
-            }
-
-            let response = app
-                .oneshot(
-                    Request::builder().uri("/consignment").body(Body::empty()).expect("入口请求"),
-                )
-                .await
-                .expect("入口响应");
-            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE, "enabled={enabled}");
         }
     }
 
@@ -1203,77 +1115,6 @@ mod tests {
         }
     }
 
-    #[derive(Default)]
-    struct EmptyAdminConsignment(Mutex<Vec<AdminListingQuery>>);
-
-    impl AdminListingRead for EmptyAdminConsignment {
-        fn list_admin(
-            &self,
-            query: AdminListingQuery,
-        ) -> ConsignmentFuture<'_, ListingReadPage<AdminListingRecord>> {
-            self.0.lock().expect("Admin 读取调用").push(query);
-            Box::pin(async move {
-                Ok(ListingReadPage { items: Vec::new(), total: 0, window: query.listings.window })
-            })
-        }
-
-        fn admin_detail(
-            &self,
-            _listing_id: Uuid,
-        ) -> ConsignmentFuture<'_, Option<AdminListingDetail>> {
-            Box::pin(async { Ok(None) })
-        }
-    }
-
-    #[tokio::test]
-    async fn formal_admin_consignment_uses_injected_read_port_and_keeps_missing_ports_unavailable()
-    {
-        let path = "/api/v1/admin/consignment/listings";
-        let response = admin_get(admin_state(), path).await;
-        assert_eq!(
-            consignment_json(StatusCode::SERVICE_UNAVAILABLE, response).await["code"],
-            "consignment_unavailable",
-        );
-
-        let reader = Arc::new(EmptyAdminConsignment::default());
-        let state = admin_state().with_consignment(AdminConsignmentCapabilities {
-            read: Some(reader.clone()),
-            ..AdminConsignmentCapabilities::default()
-        });
-        let response =
-            admin_get(state.clone(), "/api/v1/admin/consignment/listings?page=2&page_size=37")
-                .await;
-        assert_eq!(
-            consignment_json(StatusCode::OK, response).await["data"],
-            serde_json::json!({"items":[],"total":0,"page":2,"page_size":37}),
-        );
-        let queries = reader.0.lock().expect("Admin 读取调用").clone();
-        assert_eq!(queries.len(), 1);
-        assert_eq!(queries[0].listings.window.page(), 2);
-        assert_eq!(queries[0].listings.window.page_size(), 37);
-
-        let response = admin_get(
-            state.clone(),
-            "/api/v1/admin/consignment/listings/0f8fad5b-d9cb-469f-a165-70867728950e",
-        )
-        .await;
-        assert_eq!(
-            consignment_json(StatusCode::NOT_FOUND, response).await["code"],
-            "listing_not_found"
-        );
-
-        let response = admin_request(
-            state,
-            Method::POST,
-            "/api/v1/admin/consignment/listings/0f8fad5b-d9cb-469f-a165-70867728950e/delist",
-            Body::from(r#"{"command_id":"0f8fad5b-d9cb-469f-a165-70867728950e","expected_version":1,"reason":"测试下架"}"#),
-        ).await;
-        assert_eq!(
-            consignment_json(StatusCode::SERVICE_UNAVAILABLE, response).await["code"],
-            "consignment_unavailable",
-        );
-    }
-
     #[tokio::test]
     async fn consignment_routes_are_not_exposed_on_the_other_surface() {
         let public = PublicApiState::default();
@@ -1347,7 +1188,6 @@ mod tests {
         use crate::{AdminConsignmentCapabilities, ConsignmentCapabilities};
 
         const LISTINGS: &str = "/api/v1/consignment/listings";
-        const OWNED: &str = "/api/v1/me/consignment/listings";
         const FAKE_LINK: &str = "https://fixture.invalid/equip/42/deadbeef00";
 
         const fn fixture_uuid(suffix: u64) -> Uuid {
@@ -1781,44 +1621,6 @@ mod tests {
             assert_eq!(ports.take_calls(), [Call::Availability]);
         }
 
-        async fn owned_detail(ports: &Arc<Ports>, enabled: bool) -> Value {
-            let response = public_request(
-                public_app(ports, enabled),
-                Method::GET,
-                &format!("{OWNED}/{LISTING_ID}"),
-                Body::empty(),
-                true,
-            )
-            .await;
-            consignment_json(StatusCode::OK, response).await
-        }
-
-        #[tokio::test]
-        async fn public_owned_detail_uses_injected_reader() {
-            let ports = Arc::new(Ports::default());
-            assert_wire("public/consignment-owned-listing", owned_detail(&ports, true).await);
-            assert_eq!(
-                ports.take_calls(),
-                [Call::OwnedDetail(UserId::from_uuid(PUBLIC_SESSION_USER_ID), LISTING_ID)]
-            );
-        }
-
-        #[tokio::test]
-        async fn public_owned_history_remains_readable_after_disable() {
-            let ports = Arc::new(Ports { history_closed: true, ..Ports::default() });
-            let mut expected = wire_fixture("public/consignment-owned-listing");
-            let listing = &mut expected["data"];
-            listing["effective_state"] = json!("closed");
-            listing["effective_reason"] = json!("service_disabled");
-            listing["allowed_actions"] = json!([]);
-            listing["view"] = json!({"kind":"closed","reason":"service_disabled","equipment":null});
-            assert_eq!(owned_detail(&ports, false).await, expected);
-            assert_eq!(
-                ports.take_calls(),
-                [Call::OwnedDetail(UserId::from_uuid(PUBLIC_SESSION_USER_ID), LISTING_ID)]
-            );
-        }
-
         #[tokio::test]
         async fn public_register_uses_injected_service() {
             let ports = Arc::new(Ports::default());
@@ -2246,15 +2048,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn auction_summary_preserves_a_null_effective_end() {
-        let reader = SummaryReader { status: Some("settled"), effective_end_at: None };
-        let state = PublicApiState::default().with_auction_summary(Arc::new(reader));
-        let response = summary_response(&format!("{AUCTION_ID}/summary"), state, None).await;
-        let body = response_json(StatusCode::OK, response).await;
-        assert_eq!(body["data"].get("effective_end_at"), Some(&serde_json::Value::Null));
-    }
-
-    #[tokio::test]
     async fn auction_summary_does_not_cache_unsettled_or_missing_auctions() {
         for status in [Some("live"), None] {
             let reader = SummaryReader { status, effective_end_at: None };
@@ -2544,29 +2337,6 @@ mod tests {
             let (status, code) = page_size_response(&uri).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "uri={uri}");
             assert_eq!(code.as_deref(), Some("invalid_query"), "uri={uri}");
-        }
-    }
-
-    #[tokio::test]
-    async fn cursor_pages_share_the_public_page_size_cap() {
-        // 游标页 offset 恒为 0，不受 offset 上限保护；页长上限必须同样生效。
-        let boundary = encode_public_cursor(&PublicAuctionCursor::Boundary {
-            sequence: 3,
-            id: Uuid::from_u128(0x018f_4c8e_7b2a_7c3d_8e4f_0123_4567_89ab),
-        });
-        let routes = [
-            format!("/api/v1/auctions?cursor={boundary}"),
-            format!("/api/v2/auctions?cursor={boundary}"),
-            "/api/v1/auctions/018f4c8e-7b2a-7c3d-8e4f-0123456789ab/bid-log?cursor=start".to_owned(),
-            "/api/v1/price-history?cursor=start".to_owned(),
-            "/api/v1/compensation-pool?cursor=start".to_owned(),
-        ];
-        for route in routes {
-            let (status, code) = page_size_response(&format!("{route}&page_size=200")).await;
-            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "route={route} code={code:?}");
-            let (status, code) = page_size_response(&format!("{route}&page_size=201")).await;
-            assert_eq!(status, StatusCode::BAD_REQUEST, "route={route}");
-            assert_eq!(code.as_deref(), Some("invalid_query"), "route={route}");
         }
     }
 

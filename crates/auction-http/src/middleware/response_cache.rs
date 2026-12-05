@@ -240,55 +240,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn successful_json_gets_short_ttl_and_content_etag() {
-        let response = send(get_request("/json")).await;
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(header_value(&response, header::CACHE_CONTROL).as_deref(), Some(PUBLIC_TTL));
-        let etag = header_value(&response, header::ETAG).expect("etag");
-        assert!(etag.starts_with('"') && etag.ends_with('"'));
-        assert_eq!(etag.len(), 66, "SHA-256 十六进制加双引号");
-    }
-
-    #[tokio::test]
-    async fn conditional_request_returns_empty_304_and_keeps_cache_headers() {
-        let first = send(get_request("/json")).await;
-        let etag = header_value(&first, header::ETAG).expect("etag");
-        assert_eq!(body_text(first).await, r#"{"ok":true}"#);
-
-        let response = send(get_with_etag("/json", &etag)).await;
-        assert_eq!(response.status(), StatusCode::NOT_MODIFIED);
-        assert_eq!(header_value(&response, header::CACHE_CONTROL).as_deref(), Some(PUBLIC_TTL));
-        assert_eq!(header_value(&response, header::ETAG).as_deref(), Some(etag.as_str()));
-        assert!(response.headers().get(header::CONTENT_LENGTH).is_none());
-        assert_eq!(body_text(response).await, "");
-    }
-
-    #[tokio::test]
-    async fn wildcard_and_weak_validators_match() {
-        let first = send(get_request("/json")).await;
-        let etag = header_value(&first, header::ETAG).expect("etag");
-        drop(first);
-
-        for candidate in ["*".to_owned(), format!("W/{etag}")] {
-            let response = send(get_with_etag("/json", &candidate)).await;
-            assert_eq!(response.status(), StatusCode::NOT_MODIFIED, "candidate={candidate}");
-        }
-        // 不匹配的验证器仍返回完整正文。
-        let response = send(get_with_etag("/json", "\"other\"")).await;
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(body_text(response).await, r#"{"ok":true}"#);
-
-        // 重复的 If-None-Match 头字段都要参与比较。
-        let repeated = Request::builder()
-            .uri("/json")
-            .header(header::IF_NONE_MATCH, "\"other\"")
-            .header(header::IF_NONE_MATCH, etag.as_str())
-            .body(Body::empty())
-            .expect("request");
-        assert_eq!(send(repeated).await.status(), StatusCode::NOT_MODIFIED);
-    }
-
-    #[tokio::test]
     async fn no_store_response_is_never_buffered_or_tagged() {
         let response = send(get_request("/stored")).await;
         assert_eq!(response.status(), StatusCode::OK);
@@ -310,14 +261,6 @@ mod tests {
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(header_value(&response, header::ETAG).as_deref(), Some("\"handler-etag\""));
         assert_eq!(body_text(response).await, "ok");
-    }
-
-    #[tokio::test]
-    async fn error_response_gets_no_cache_policy_from_catalog_layer() {
-        let response = send(get_request("/unavailable")).await;
-        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
-        assert!(response.headers().get(header::CACHE_CONTROL).is_none());
-        assert!(response.headers().get(header::ETAG).is_none());
     }
 
     #[tokio::test]

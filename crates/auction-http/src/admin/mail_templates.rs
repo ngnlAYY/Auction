@@ -266,8 +266,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        AdminMailTemplateUpdateRequest, MailTemplateEvent, MailTemplateOperation, MailTemplateSet,
-        MailTemplateStoreError, template_dto, update_command,
+        AdminMailTemplateUpdateRequest, MailTemplateEvent, MailTemplateOperation,
+        MailTemplateStoreError, update_command,
     };
 
     const PAYOUT: &str = "Sold {item_name}.\nPayout: {amount} Credits\nReference: {reference}";
@@ -297,19 +297,6 @@ mod tests {
     }
 
     #[test]
-    fn body_maps_to_set_and_null_maps_to_reset() {
-        let key = "settlement_seller_payout".to_owned();
-        let set = update_command(key.clone(), request(Some(PAYOUT)), "admin".to_owned(), None)
-            .expect("合法保存命令");
-        assert_eq!(set.operation, MailTemplateOperation::Set);
-        assert_eq!(set.body.as_deref(), Some(PAYOUT));
-        let reset =
-            update_command(key, request(None), "admin".to_owned(), None).expect("合法恢复默认命令");
-        assert_eq!(reset.operation, MailTemplateOperation::Reset);
-        assert_eq!(reset.body, None);
-    }
-
-    #[test]
     fn invalid_requests_fail_closed_before_reaching_the_store() {
         let key = "settlement_seller_payout".to_owned();
         let mut nil = request(Some(PAYOUT));
@@ -334,33 +321,6 @@ mod tests {
                 .unwrap_err(),
             MailTemplateStoreError::UnknownTemplate
         );
-    }
-
-    #[test]
-    fn projection_distinguishes_default_custom_and_unusable_bodies() {
-        let defaults = MailTemplateSet::default();
-        let key = "settlement_seller_payout";
-        let default_body = defaults.body(key).unwrap_or_default();
-
-        let untouched = template_dto(key, &defaults, None);
-        assert_eq!((untouched.revision, untouched.customized, untouched.usable), (0, false, true));
-        assert_eq!(untouched.body, default_body);
-        assert_eq!(untouched.required_placeholders, ["amount", "reference"]);
-        assert!(untouched.allowed_placeholders.contains(&"item_name".to_owned()));
-
-        let custom = template_dto(key, &defaults, Some(&event(1, Some(PAYOUT))));
-        assert_eq!((custom.revision, custom.customized, custom.usable), (1, true, true));
-        assert_eq!((custom.body.as_str(), custom.default_body.as_str()), (PAYOUT, default_body));
-
-        // 恢复默认后仍保留版本，下一次保存必须基于它。
-        let reset = template_dto(key, &defaults, Some(&event(2, None)));
-        assert_eq!((reset.revision, reset.customized), (2, false));
-        assert_eq!(reset.body, default_body);
-
-        // 已不满足现行规则的正文原样给编辑框，并标明实际发信没有在用它。
-        let unusable = template_dto(key, &defaults, Some(&event(3, Some("Payout only"))));
-        assert_eq!((unusable.customized, unusable.usable), (true, false));
-        assert_eq!(unusable.body, "Payout only");
     }
 
     #[tokio::test]

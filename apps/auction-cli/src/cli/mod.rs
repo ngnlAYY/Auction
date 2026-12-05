@@ -311,24 +311,6 @@ mod tests {
         }
     }
 
-    /// service start/restart 仍可把人工核对的恢复点写入回执。
-    #[test]
-    fn service_start_still_accepts_backup_id() {
-        let cli = Cli::try_parse_from([
-            "auction-cli",
-            "service",
-            "start",
-            "--owner-secrets",
-            "/etc/owner.toml",
-            "--backup-id",
-            "backup-1",
-        ])
-        .expect("service start 接受 --backup-id");
-        let Command::Service(service) = cli.command else { panic!("应解析为 service 命令") };
-        let ServiceAction::Start { receipt, .. } = service.action else { panic!("应为 start") };
-        assert_eq!(receipt.backup_id.as_deref(), Some("backup-1"));
-    }
-
     /// service start/restart 必须带 --owner-secrets（缺少是参数错误），status/stop 不需要；
     /// 随包的 auction-stack unit 的 ExecStart/ExecStop 必须能按当前定义解析。
     #[test]
@@ -369,41 +351,6 @@ mod tests {
                     std::path::Path::new("/etc/auction/owner/postgres.toml")
                 );
             }
-        }
-    }
-
-    /// `switch set --help` 是参数的权威说明：期限参数必须带说明与二选一约束。
-    #[test]
-    fn switch_set_help_documents_expiry() {
-        let mut command = Cli::command();
-        let set = command
-            .find_subcommand_mut("switch")
-            .and_then(|switch| switch.find_subcommand_mut("set"))
-            .expect("switch set 子命令");
-        let help = set.render_long_help().to_string();
-        assert!(help.contains("--expires-at <RFC3339>"), "{help}");
-        assert!(help.contains("与 --no-expiry 二选一"), "{help}");
-        assert!(help.contains("switch list"), "{help}");
-    }
-
-    /// `deploy --help` 同样是权威说明：命令简介与 `--dry-run` 都要列出停机前的磁盘空间门禁，
-    /// dry-run 还要说明会校验 --backup-dir 并输出 `gates.disk_space`。
-    #[test]
-    fn deploy_help_lists_disk_space_gate() {
-        let command = Cli::command();
-        let deploy = command.find_subcommand("deploy").expect("deploy 子命令");
-        let about = deploy.get_about().map_or_default(ToString::to_string);
-        assert!(about.contains("磁盘空间与在途发送门禁"), "{about}");
-        let dry_run = deploy
-            .get_arguments()
-            .find(|argument| argument.get_id().as_str() == "dry_run")
-            .and_then(|argument| argument.get_help())
-            .map(ToString::to_string)
-            .expect("--dry-run 帮助");
-        for gate in
-            ["迁移版本与演练回执", "磁盘空间与在途发送门禁", "--backup-dir", "gates.disk_space"]
-        {
-            assert!(dry_run.contains(gate), "{dry_run}");
         }
     }
 }

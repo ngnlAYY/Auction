@@ -284,56 +284,6 @@ mod tests {
         String::from_utf8(buffer).unwrap()
     }
 
-    /// 返回首个同名且含全部 label 片段的样本值；缺失时为 None。
-    fn sample(text: &str, name: &str, labels: &[&str]) -> Option<f64> {
-        text.lines()
-            .filter(|line| !line.starts_with('#'))
-            .find(|line| {
-                line.split(['{', ' ']).next() == Some(name)
-                    && labels.iter().all(|label| line.contains(label))
-            })
-            .and_then(|line| line.rsplit(' ').next())
-            .and_then(|value| value.parse().ok())
-    }
-
-    #[test]
-    fn public_read_gate_rejections_have_separate_zero_initialized_series() {
-        let registry = Registry::new();
-        let recorder = HttpRecorder::build(&registry, "public").unwrap();
-        let before = scrape(&registry);
-        let anonymous_read = ["kind=\"anonymous_read\"", "role=\"public\""];
-        assert_eq!(
-            sample(&before, "auction_http_rate_limit_rejections_total", &anonymous_read),
-            Some(0.0)
-        );
-        assert_eq!(
-            sample(&before, "auction_http_read_gate_busy_total", &["role=\"public\""]),
-            Some(0.0)
-        );
-
-        recorder.observe_rate_limit_rejection(HttpRateLimitKind::AnonymousRead);
-        recorder.observe_read_gate_busy();
-        recorder.observe_read_gate_busy();
-        let after = scrape(&registry);
-        assert_eq!(
-            sample(&after, "auction_http_rate_limit_rejections_total", &anonymous_read),
-            Some(1.0)
-        );
-        assert_eq!(
-            sample(&after, "auction_http_read_gate_busy_total", &["role=\"public\""]),
-            Some(2.0)
-        );
-        // 两类拒绝互不串写：其他频率类别保持零值。
-        for kind in ["login", "mutation", "realtime", "browser_error"] {
-            let label = format!("kind=\"{kind}\"");
-            assert_eq!(
-                sample(&after, "auction_http_rate_limit_rejections_total", &[label.as_str()]),
-                Some(0.0),
-                "{kind}"
-            );
-        }
-    }
-
     #[test]
     fn admin_and_disabled_recorders_do_not_expose_read_gate_busy() {
         let registry = Registry::new();

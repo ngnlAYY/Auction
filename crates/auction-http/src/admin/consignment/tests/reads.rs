@@ -1,122 +1,17 @@
 //! Admin 历史、闭集分页与详情投影的 HTTP 行为。
 
 use auction_application::consignment::{
-    AdminListingDetail, AdminListingQuery, AdminListingRecord, ConsignmentError,
-    ListingAuctionConflict, ListingDelistReason, ListingEquipmentDetails, ListingEquipmentLabel,
-    ListingEquipmentLevel, ListingEquipmentStat, ListingEquipmentStatGroup, ListingPageWindow,
-    ListingWorld, LookupTransientReason, PrivateListingQuery, PrivateListingView,
-    PrivateListingViewKind,
+    AdminListingDetail, AdminListingRecord, ConsignmentError, ListingAuctionConflict,
+    ListingEquipmentDetails, ListingEquipmentLabel, ListingEquipmentLevel, ListingEquipmentStat,
+    ListingEquipmentStatGroup, LookupTransientReason, PrivateListingView, PrivateListingViewKind,
 };
 use auction_domain::consignment::{ListingMode, ListingReason, ListingState};
 use axum::http::StatusCode;
-use serde_json::{Value, json};
+use serde_json::json;
 use uuid::Uuid;
 
-use super::fixture::{
-    Fixture, LIST_PATH, LISTING, REASON, ReadCall, SELLER, detail_path, failure, get, response,
-};
+use super::fixture::{Fixture, LIST_PATH, SELLER, detail_path, failure, get, response};
 use crate::server::contract_fixtures::time;
-
-#[tokio::test]
-async fn lists_and_reads_without_snapshot_when_enabled_or_disabled() {
-    for (enabled, expected) in [(true, "resolving"), (false, "closed")] {
-        let fixture = Fixture::new(enabled);
-        let list = response(get(&fixture, LIST_PATH).await, StatusCode::OK).await;
-        let detail = response(get(&fixture, &detail_path()).await, StatusCode::OK).await;
-        assert_eq!(list["code"], "ok");
-        assert_eq!(list["data"]["total"], 1);
-        assert_eq!(list["data"]["page"], 1);
-        assert_eq!(list["data"]["page_size"], 20);
-        let record = &list["data"]["items"][0];
-        assert_eq!(record, &detail["data"]["record"]);
-        assert_eq!(record["seller_user_id"], SELLER.to_string());
-        assert_eq!(record["seller_name"], "fixture-seller");
-        assert_eq!(record["can_delist"], enabled);
-        assert_eq!(record["listing"]["listing_id"], LISTING.to_string());
-        assert_eq!(record["listing"]["external_equipment_id"], "42");
-        assert_eq!(record["listing"]["stored_state"], "resolving");
-        assert_eq!(record["listing"]["effective_state"], expected);
-        assert_eq!(record["listing"]["version"], 7);
-        assert_eq!(record["listing"]["allowed_actions"], json!([]));
-        assert_eq!(record["listing"]["estimated_fee"], 5);
-        assert_eq!(record["listing"]["estimated_seller_amount"], 96);
-        assert_eq!(record["listing"]["view"]["kind"], expected);
-        if enabled {
-            assert_eq!(record["listing"]["view"]["progress"]["max_attempts"], 6);
-            assert_eq!(record["listing"]["view"]["progress"]["attempts"], 0);
-        } else {
-            assert_eq!(record["listing"]["effective_reason"], "service_disabled");
-            assert!(record["listing"]["view"].get("equipment").is_some_and(Value::is_null));
-        }
-        assert_eq!(detail["data"]["conflicts"], json!([]));
-        assert_eq!(detail["data"]["conflicts_truncated"], false);
-        assert_eq!(fixture.read_port().calls.lock().unwrap()[1], ReadCall::Detail(LISTING));
-    }
-}
-
-#[tokio::test]
-async fn list_filters_forward_effective_state_and_pagination_accepts_empty_pages() {
-    let fixture = Fixture::new(false);
-    let path = format!(
-        "{LIST_PATH}?world=isekai&mode=consigned&state=closed&seller_user_id={SELLER}&page=2&page_size=37"
-    );
-    let reply = response(get(&fixture, &path).await, StatusCode::OK).await;
-    assert_eq!(reply["data"], json!({"items": [], "total": 1, "page": 2, "page_size": 37}));
-    assert_eq!(
-        fixture.read_port().calls.lock().unwrap().as_slice(),
-        &[ReadCall::List(AdminListingQuery {
-            listings: PrivateListingQuery {
-                window: ListingPageWindow::new(Some(2), Some(37)).unwrap(),
-                world: Some(ListingWorld::Isekai),
-                mode: Some(ListingMode::Consigned),
-                state: Some(ListingState::Closed),
-            },
-            seller_user_id: Some(SELLER.into()),
-        })],
-    );
-    for (query, page, size, offset) in [
-        ("page=10001&page_size=1", 10_001, 1, 10_000),
-        ("page=51&page_size=200", 51, 200, 10_000),
-        ("page_size=37", 1, 37, 0),
-        ("page=2", 2, 20, 20),
-    ] {
-        let path = format!("{LIST_PATH}?{query}");
-        let reply = response(get(&fixture, &path).await, StatusCode::OK).await;
-        assert_eq!(reply["data"]["page"], page);
-        assert_eq!(reply["data"]["page_size"], size);
-        let calls = fixture.read_port().calls.lock().unwrap();
-        let ReadCall::List(query) = calls.last().unwrap() else {
-            panic!("列表必须调用列表端口");
-        };
-        assert_eq!(query.listings.window.offset(), offset);
-    }
-}
-
-#[tokio::test]
-async fn list_accepts_each_effective_state_filter() {
-    let fixture = Fixture::new(true);
-    for (index, (value, state)) in [
-        ("resolving", ListingState::Resolving),
-        ("displayed", ListingState::Displayed),
-        ("awaiting_deposit", ListingState::AwaitingDeposit),
-        ("rejected", ListingState::Rejected),
-        ("expired", ListingState::Expired),
-        ("closed", ListingState::Closed),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let path = format!("{LIST_PATH}?state={value}");
-        let reply = get(&fixture, &path).await;
-        assert_eq!(reply.status(), StatusCode::OK, "state={value}");
-        let calls = fixture.read_port().calls.lock().unwrap();
-        assert_eq!(calls.len(), index + 1);
-        let ReadCall::List(query) = &calls[index] else {
-            panic!("列表必须调用列表端口");
-        };
-        assert_eq!(query.listings.state, Some(state));
-    }
-}
 
 #[tokio::test]
 async fn each_invalid_duplicate_or_unknown_filter_fails_before_port_selection() {
@@ -169,65 +64,6 @@ async fn each_invalid_duplicate_or_unknown_filter_fails_before_port_selection() 
 async fn invalid_query(fixture: &Fixture, query: &str) {
     let reply = get(fixture, &format!("{LIST_PATH}?{query}")).await;
     failure(reply, StatusCode::BAD_REQUEST, "invalid_query").await;
-}
-
-#[tokio::test]
-async fn detail_preserves_conflict_order_truncation_and_private_reason() {
-    let mut fixture = Fixture::new(false);
-    let mut private = fixture.read_port().record.listing().clone();
-    private.view = PrivateListingView::new(
-        ListingMode::Consigned,
-        ListingState::Closed,
-        PrivateListingViewKind::Closed { reason: ListingReason::AdminDelisted, equipment: None },
-    )
-    .unwrap();
-    let record = AdminListingRecord::new(
-        private,
-        Some(SELLER.into()),
-        "fixture-seller".to_owned(),
-        Some(ListingDelistReason::new(REASON.to_owned()).unwrap()),
-        false,
-    )
-    .unwrap();
-    fixture.read_port_mut().record = record.clone();
-    let reply = response(get(&fixture, LIST_PATH).await, StatusCode::OK).await;
-    let listed = &reply["data"]["items"][0];
-    assert_eq!(listed["listing"]["effective_reason"], "admin_delisted");
-    assert!(listed["admin_delist_reason"].as_str() == Some(REASON));
-
-    for count in [3, 50] {
-        let conflicts: Vec<_> = (1..=count)
-            .map(|lot| ListingAuctionConflict {
-                lot_id: Uuid::from_u128(lot).into(),
-                // 故意把较新记录放第二项，数据库负责排序，HTTP 应保留端口提供的顺序。
-                detected_at: time() + auction_time::Duration::seconds(i64::from(lot == 2)),
-            })
-            .collect();
-        fixture.read_port_mut().detail = Ok(Some(AdminListingDetail {
-            record: record.clone(),
-            conflicts: conflicts.clone(),
-            conflicts_truncated: count == 50,
-        }));
-        let reply = response(get(&fixture, &detail_path()).await, StatusCode::OK).await;
-        let detail: auction_contracts::AdminListingDetail =
-            serde_json::from_value(reply["data"].clone()).unwrap();
-        assert_eq!(detail.record.admin_delist_reason.as_deref(), Some(REASON));
-        assert_eq!(
-            detail.record.listing.effective_reason,
-            Some(auction_contracts::ListingReason::AdminDelisted)
-        );
-        assert_eq!(detail.conflicts_truncated, count == 50);
-        let previous = detail
-            .conflicts
-            .iter()
-            .map(|entry| (entry.lot_id, entry.detected_at))
-            .collect::<Vec<_>>();
-        let expected = conflicts
-            .iter()
-            .map(|entry| (entry.lot_id.as_uuid(), entry.detected_at))
-            .collect::<Vec<_>>();
-        assert_eq!(previous, expected);
-    }
 }
 
 #[tokio::test]

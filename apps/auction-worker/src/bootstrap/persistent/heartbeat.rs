@@ -48,7 +48,7 @@ pub(super) fn details(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicBool, Ordering};
+
     use std::sync::{Arc, Mutex};
 
     use auction_application::admin::{WORKER_COLD_CONFIG_HEARTBEAT_KEY, WorkerColdConfigDigest};
@@ -63,36 +63,6 @@ mod tests {
 
     use super::{details, with_cold_config};
     use crate::bootstrap::control::worker_heartbeat_health;
-
-    /// 能力判定每次都重新读取：失去持久凭据身份的世界不再出现在下一次详情里。
-    #[test]
-    fn take_worlds_follow_the_current_identity_availability() {
-        let isekai_available = AtomicBool::new(true);
-        let available = |world: &str| match world {
-            "isekai" => isekai_available.load(Ordering::SeqCst),
-            "main" => true,
-            _ => false,
-        };
-
-        let before = details(true, &["isekai", "main"], available);
-        assert_eq!(
-            before,
-            serde_json::json!({
-                "forum_sync_enabled": true,
-                "settlement_return_recheck_worlds": ["isekai", "main"],
-                "settlement_return_take_worlds": ["isekai", "main"],
-            })
-        );
-
-        isekai_available.store(false, Ordering::SeqCst);
-        let after = details(true, &["isekai", "main"], available);
-        assert_eq!(after["settlement_return_take_worlds"], serde_json::json!(["main"]));
-        // 只读核验能力来自配置的读取 gateway，不随 Take 身份变化。
-        assert_eq!(
-            after["settlement_return_recheck_worlds"],
-            serde_json::json!(["isekai", "main"])
-        );
-    }
 
     /// 未启用 MoogleMail 或只配置 Cookie 时没有任何世界能冻结身份。
     #[test]

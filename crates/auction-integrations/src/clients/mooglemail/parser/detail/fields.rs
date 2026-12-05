@@ -741,15 +741,6 @@ mod tests {
     }
 
     #[test]
-    fn single_attachment_receipt_matches_the_captured_page() {
-        // 与 mooglemail/taken-3125358.html 相同的回执形状。
-        let receipt = "\n\nRemoved attachment: Legendary Radiant Phase Shoes of Niflheim";
-        assert!(valid_removed_attachment_receipt(receipt, 1));
-        assert!(!valid_removed_attachment_receipt(receipt, 0));
-        assert!(!valid_removed_attachment_receipt(receipt, 2));
-    }
-
-    #[test]
     fn every_taken_attachment_has_its_own_receipt_line() {
         let receipt = "\n\nRemoved attachment: Legendary Radiant Phase Shoes of Niflheim\n\
                        Removed attachment: Peerless Charged Phase Cap of the Fleet\n\

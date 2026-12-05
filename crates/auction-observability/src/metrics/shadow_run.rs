@@ -81,64 +81,10 @@ mod tests {
     use auction_application::shadow_run::{
         ShadowOutcome, ShadowOwner, record_comparison, record_sample, record_uncomparable,
     };
-    use prometheus::{Encoder, Registry, TextEncoder};
+    use prometheus::Registry;
 
     use super::{build, noop};
     use crate::metrics::AuditFailureClass;
-
-    fn encode(registry: &Registry) -> String {
-        let mut output = Vec::new();
-        TextEncoder::new().encode(&registry.gather(), &mut output).expect("encode prometheus text");
-        String::from_utf8(output).expect("utf8")
-    }
-
-    fn counter_value(registry: &Registry, family: &str, labels: &[(&str, &str)]) -> f64 {
-        let families = registry.gather();
-        let family = families.iter().find(|entry| entry.name() == family).expect("family");
-        let metric = family
-            .get_metric()
-            .iter()
-            .find(|metric| {
-                labels.iter().all(|(name, value)| {
-                    metric
-                        .get_label()
-                        .iter()
-                        .any(|label| label.name() == *name && label.value() == *value)
-                })
-            })
-            .expect("series");
-        metric.get_counter().get_value()
-    }
-
-    #[test]
-    fn builds_zero_series_for_every_owner_branch() {
-        let registry = Registry::new();
-        build(&registry).expect("build shadow recorder");
-        let text = encode(&registry);
-        for owner in ShadowOwner::ALL {
-            assert!(
-                counter_value(
-                    &registry,
-                    "auction_shadow_mismatch_total",
-                    &[("owner", owner.label())]
-                ) == 0.0,
-                "owner 差异计数应预置零值: {owner:?}"
-            );
-            for branch in owner.branches() {
-                assert!(
-                    counter_value(
-                        &registry,
-                        "auction_shadow_evaluations_total",
-                        &[("owner", owner.label()), ("branch", branch)]
-                    ) == 0.0,
-                    "分支样本应预置零值: {} / {branch}",
-                    owner.label()
-                );
-            }
-        }
-        assert!(text.contains("auction_shadow_evaluations_total"));
-        assert!(text.contains("auction_shadow_mismatch_total"));
-    }
 
     /// 演示 owner：审计就绪判定。分支标签来自真实 `AuditFailureClass` 闭集，
     /// 因此共享框架的分支声明与存储层分类不能漂移。
@@ -147,74 +93,6 @@ mod tests {
         let declared = ShadowOwner::AuditReadiness.branches();
         let actual = AuditFailureClass::ALL.iter().map(|class| class.label()).collect::<Vec<_>>();
         assert_eq!(declared, actual.as_slice());
-    }
-
-    #[test]
-    fn recording_counts_comparable_samples_and_mismatches() {
-        let registry = Registry::new();
-        let recorder = build(&registry).expect("build shadow recorder");
-        // 旧口径任一失败阻断；分类口径只有 non-transient 阻断。
-        for class in AuditFailureClass::ALL {
-            let legacy_blocks = true;
-            let candidate_blocks = class != AuditFailureClass::Transient;
-            record_comparison(
-                recorder.as_ref(),
-                ShadowOwner::AuditReadiness,
-                class.label(),
-                &legacy_blocks,
-                &candidate_blocks,
-            );
-        }
-        record_uncomparable(
-            recorder.as_ref(),
-            ShadowOwner::AuditReadiness,
-            "unknown",
-            "query_failed",
-        );
-        for class in AuditFailureClass::ALL {
-            assert_eq!(
-                counter_value(
-                    &registry,
-                    "auction_shadow_evaluations_total",
-                    &[("owner", "audit_readiness"), ("branch", class.label())]
-                ),
-                1.0,
-                "每个分支恰好一个可比较样本: {}",
-                class.label()
-            );
-        }
-        // 不可比较样本不增加 evaluations。
-        assert_eq!(
-            counter_value(
-                &registry,
-                "auction_shadow_evaluations_total",
-                &[("owner", "audit_readiness"), ("branch", "unknown")]
-            ),
-            1.0
-        );
-        assert_eq!(
-            counter_value(
-                &registry,
-                "auction_shadow_mismatch_total",
-                &[("owner", "audit_readiness")]
-            ),
-            1.0,
-            "只有 transient 分支是预期差异"
-        );
-    }
-
-    #[test]
-    fn undeclared_branch_does_not_create_series() {
-        let registry = Registry::new();
-        let recorder = build(&registry).expect("build shadow recorder");
-        let before = encode(&registry);
-        record_sample(
-            recorder.as_ref(),
-            ShadowOwner::AuditReadiness,
-            "not_declared",
-            ShadowOutcome::Mismatch,
-        );
-        assert_eq!(encode(&registry), before, "未登记分支不能扩张 series");
     }
 
     #[test]

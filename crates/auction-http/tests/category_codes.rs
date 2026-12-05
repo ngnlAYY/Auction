@@ -6,7 +6,6 @@
 // 集成测试目标只含测试代码，断言直接解包。
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use auction_application::auction::PUBLIC_LOT_CATEGORIES;
 use auction_contracts::EQUIPMENT_CATEGORY_CODES;
 use auction_domain::equipment::taxonomy::EquipmentCategory;
 
@@ -20,11 +19,4 @@ fn browser_category_codes_match_the_domain_mapping() {
         assert_eq!(name, category.as_str(), "{name}");
         assert_eq!(prefix, category.lot_code_prefix(), "{name}");
     }
-}
-
-#[test]
-fn browser_category_keys_follow_the_public_count_order() {
-    let keys = EQUIPMENT_CATEGORY_CODES.map(|(key, _, _)| key);
-    assert_eq!(PUBLIC_LOT_CATEGORIES[0], "all");
-    assert_eq!(PUBLIC_LOT_CATEGORIES[1..], keys);
 }

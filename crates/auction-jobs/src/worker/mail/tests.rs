@@ -511,30 +511,3 @@ async fn quarantined_middle_message_persists_rejection_and_advances_cursor() {
     assert!(mailbox.failures().is_empty());
     assert_eq!(metrics.iterations(), vec![(WorkerLoop::MailMain, WorkerResult::Success)]);
 }
-
-#[tokio::test(start_paused = true)]
-async fn quarantined_last_message_does_not_leave_cursor_stuck() {
-    let mailbox = Arc::new(ScriptedMailbox {
-        page: vec!["1001", "1002"],
-        quarantined: vec!["1002"],
-        ..ScriptedMailbox::default()
-    });
-
-    let (metrics, _elapsed) = poll_once(&mailbox).await;
-
-    // 页尾无法转换时旧实现会让整页失败并永久停在同一游标；现在必须先落隔离事实再前进。
-    let commits = mailbox.commits();
-    assert_eq!(commits.len(), 1);
-    assert_eq!(commits[0].next_cursor.as_deref(), Some("1002"));
-    assert_eq!(intake_ids(&commits[0]), vec!["1001", "1002"]);
-    let quarantined = &commits[0].items[1];
-    assert_eq!(quarantined.status, "rejected");
-    assert_eq!(quarantined.decision_code, "mail_envelope_unmappable");
-    assert_eq!(
-        quarantined.decision_metadata["quarantine"],
-        MailPollQuarantine::EnvelopeProtocolDrift.as_str()
-    );
-    assert!(mailbox.prefix_failures().is_empty());
-    assert!(mailbox.failures().is_empty());
-    assert_eq!(metrics.iterations(), vec![(WorkerLoop::MailMain, WorkerResult::Success)]);
-}

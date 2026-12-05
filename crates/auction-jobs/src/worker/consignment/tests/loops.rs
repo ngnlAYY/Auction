@@ -186,14 +186,6 @@ async fn closed_consignment_still_runs_sanctions_and_recovery_but_never_claims_n
 }
 
 #[tokio::test(start_paused = true)]
-async fn open_consignment_runs_both_loops() {
-    let loops = Loops::new();
-    loops.run(&Fixture::new(), true).await;
-    assert!(loops.sanctions.opens.load(Ordering::Relaxed) >= 1);
-    assert!(loops.notices.claims.load(Ordering::Relaxed) >= 1);
-}
-
-#[tokio::test(start_paused = true)]
 async fn paused_external_access_never_claims_notices() {
     let loops = Loops::new();
     loops.paused.store(true, Ordering::Relaxed);

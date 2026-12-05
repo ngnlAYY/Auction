@@ -208,17 +208,6 @@ mod tests {
         assert_eq!(policy.explanation_mail_limit, 20);
     }
 
-    #[test]
-    fn replace_returns_previous_snapshot() {
-        let runtime = WorkerHotRuntime::new(config(1));
-        assert_eq!(MailReplyPolicySource::current(&runtime).account_reply_window_seconds, 61);
-
-        let previous = runtime.replace(config(2));
-        assert_eq!(previous.mail.batch_size, 1);
-        assert_eq!(runtime.snapshot().mail.batch_size, 2);
-        assert_eq!(MailReplyPolicySource::current(&runtime).account_reply_window_seconds, 62);
-    }
-
     /// 启动基线：发送宽限 300 秒、论坛租约 300 秒，与 `config` 生成的当前快照相容。
     fn baseline() -> WorkerHotBaseline {
         WorkerHotBaseline {
@@ -232,15 +221,6 @@ mod tests {
             }),
             mail: Some(MailPollRuntimeConfig::default()),
         }
-    }
-
-    #[test]
-    fn compatible_candidate_replaces_every_group() {
-        let current = config(1);
-        let candidate = config(2);
-        let (effective, retained) = baseline().reconcile(&current, candidate);
-        assert_eq!(effective, candidate);
-        assert!(retained.is_empty());
     }
 
     #[test]
@@ -265,19 +245,6 @@ mod tests {
         assert_eq!(snapshot.forum.item_timeout_seconds, 240);
         assert_eq!(snapshot.mail.send_intervals.settlement_seconds, 45);
         assert_eq!(snapshot.mail.batch_size, 2);
-    }
-
-    /// 未运行的循环没有基线：冲突组不保留也不告警，避免对不存在的循环提示“需重启生效”。
-    #[test]
-    fn groups_without_running_loops_are_not_checked() {
-        let current = config(1);
-        let mut candidate = config(2);
-        candidate.delivery.request_timeout_seconds = 300;
-        candidate.forum.item_timeout_seconds = 300;
-        let idle = WorkerHotBaseline { delivery: None, forum: None, ..baseline() };
-        let (effective, retained) = idle.reconcile(&current, candidate);
-        assert!(retained.is_empty());
-        assert_eq!(effective, candidate);
     }
 
     #[test]

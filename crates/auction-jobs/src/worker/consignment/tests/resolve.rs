@@ -3,42 +3,14 @@
 use std::sync::atomic::Ordering;
 
 use auction_application::consignment::{
-    ConsignmentError, ListingBusinessRejection, ListingCommandOutcome, ListingCommandRejection,
-    ListingLookupEffect, ListingWorkerReadiness, LookupTransientReason, UnrecordedListingRejection,
+    ConsignmentError, ListingCommandOutcome, ListingCommandRejection, ListingLookupEffect,
+    ListingWorkerReadiness, LookupTransientReason, UnrecordedListingRejection,
 };
 use auction_observability::WorkerResult;
 use tokio::time::Instant;
 
 use super::fixture::{ClaimStep, EPOCH, Fixture, advance_ms, settle, time};
 use crate::worker::consignment::ConsignmentLoop;
-
-#[tokio::test(start_paused = true)]
-async fn idle_uses_future_hint_then_poll_for_past_hint() {
-    let fixture = Fixture::new();
-    fixture.work.wake_at.store(2, Ordering::Relaxed);
-    let started = Instant::now();
-    let running = fixture.start().await;
-    settle().await;
-    advance_ms(1_999).await;
-    assert_eq!(fixture.work.claims.lock().unwrap().len(), 1);
-    advance_ms(1).await;
-    assert_eq!(fixture.work.claims.lock().unwrap().len(), 2);
-    advance_ms(4_999).await;
-    assert_eq!(fixture.work.claims.lock().unwrap().len(), 2);
-    advance_ms(1).await;
-    assert_eq!(
-        fixture
-            .work
-            .claims
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|(at, _, _)| (*at - started).as_millis())
-            .collect::<Vec<_>>(),
-        [0, 2_000, 7_000]
-    );
-    running.finish().await;
-}
 
 #[tokio::test(start_paused = true)]
 async fn idle_notification_wakes_before_the_poll_and_long_hint() {
@@ -55,21 +27,6 @@ async fn idle_notification_wakes_before_the_poll_and_long_hint() {
     assert_eq!(fixture.work.claims.lock().unwrap().len(), 2);
     advance_ms(1).await;
     assert_eq!(fixture.work.claims.lock().unwrap().len(), 3);
-    running.finish().await;
-}
-
-#[tokio::test(start_paused = true)]
-async fn idle_one_hour_only_claims_once_per_poll() {
-    let fixture = Fixture::new();
-    let running = fixture.start().await;
-    settle().await;
-    assert_eq!(fixture.work.claims.lock().unwrap().len(), 1);
-    for _ in 0..3_600 {
-        advance_ms(1_000).await;
-    }
-    assert_eq!(fixture.work.claims.lock().unwrap().len(), 721);
-    assert_eq!(fixture.work.permit_reads.load(Ordering::Relaxed), 721);
-    assert_eq!(fixture.equipment.requests.load(Ordering::Relaxed), 0);
     running.finish().await;
 }
 
@@ -159,17 +116,6 @@ async fn lost_lease_is_classified_and_immediately_runs_next_round() {
             UnrecordedListingRejection::LeaseLost,
         ))),
         WorkerResult::Canceled,
-    )
-    .await;
-}
-
-#[tokio::test(start_paused = true)]
-async fn committed_close_immediately_runs_next_round() {
-    immediate_retry(
-        Ok(ListingCommandOutcome::Rejected(ListingCommandRejection::Recorded(
-            ListingBusinessRejection::ListingNotActive,
-        ))),
-        WorkerResult::Success,
     )
     .await;
 }

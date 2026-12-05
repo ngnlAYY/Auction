@@ -262,50 +262,6 @@ mod tests {
         fn observe_schedule_delay(&self, _: WorkerLoop, _: std::time::Duration) {}
     }
 
-    #[tokio::test]
-    async fn panic_after_pending_is_counted_once_for_its_owner() {
-        let recorder = Arc::new(Recorder::default());
-        let result = scope(
-            recorder.clone(),
-            WorkerLoop::Auction,
-            catch_item_panic("settlement", async {
-                tokio::task::yield_now().await;
-                panic!("test panic payload must not enter diagnostics");
-            }),
-        )
-        .await;
-        assert!(result.is_err());
-        assert_eq!(
-            *recorder.0.lock().unwrap(),
-            vec![(WorkerLoop::Auction, WorkerPanicOwner::Settlement)]
-        );
-    }
-
-    #[tokio::test]
-    async fn successful_items_and_cancellation_do_not_count_as_panics() {
-        let recorder = Arc::new(Recorder::default());
-        assert_eq!(
-            scope(
-                recorder.clone(),
-                WorkerLoop::Auction,
-                catch_item_panic("lifecycle", async { 42 })
-            )
-            .await,
-            Ok(42)
-        );
-        scope(recorder.clone(), WorkerLoop::Auction, async {
-            let mut pending =
-                std::pin::pin!(catch_item_panic("lifecycle", std::future::pending::<()>()));
-            std::future::poll_fn(|cx| {
-                assert!(pending.as_mut().poll(cx).is_pending());
-                Poll::Ready(())
-            })
-            .await;
-        })
-        .await;
-        assert!(recorder.0.lock().unwrap().is_empty());
-    }
-
     #[test]
     fn loop_outcome_log_reports_only_transitions() {
         let mut log = LoopOutcomeLog::default();

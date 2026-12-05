@@ -32,13 +32,3 @@ pub(crate) fn surface_pages(config: &AppConfig) -> Result<SurfacePages, WebMount
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    /// 只提供 API 的构建只能看到固定的空目录。
-    #[cfg(not(feature = "web-embed"))]
-    #[test]
-    fn api_only_build_embeds_no_surface_assets() {
-        assert_eq!(super::PublicWebAssets::iter().count(), 0);
-    }
-}

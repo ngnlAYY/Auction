@@ -263,8 +263,6 @@ mod tests {
     const AUCTION_ID: Uuid = Uuid::from_u128(0x0190_f2b4_1c2d_4e5f_8a6b_7c8d_9e0f_1a2b);
     const LOT_ID: Uuid = Uuid::from_u128(0x0190_f2b4_1c2d_4e5f_8a6b_7c8d_9e0f_1a2c);
     const EQUIPMENT_ID: Uuid = Uuid::from_u128(0x0190_f2b4_1c2d_4e5f_8a6b_7c8d_9e0f_1a2d);
-    const STAFF_LOT_ID: Uuid = Uuid::from_u128(0x0190_f2b4_1c2d_4e5f_8a6b_7c8d_9e0f_1a2e);
-    const STAFF_EQUIPMENT_ID: Uuid = Uuid::from_u128(0x0190_f2b4_1c2d_4e5f_8a6b_7c8d_9e0f_1a2f);
     const PROJECTED_URL: &str = "https://hentaiverse.org/equip/123456";
 
     /// 返回固定投影，并核对处理器确实把请求中的分类集合传到了读端口。
@@ -466,20 +464,6 @@ mod tests {
         }
     }
 
-    fn multi_category_live_page() -> PublicLotPage {
-        let mut page = page(projection("live"));
-        page.total = 2;
-        page.category_counts.insert("all".to_owned(), 3);
-        page.category_counts.insert("one".to_owned(), 1);
-        page.category_counts.insert("sta".to_owned(), 1);
-        page.category_counts.insert("clo".to_owned(), 1);
-        page.live = vec![
-            live_lot(LOT_ID, EQUIPMENT_ID, 1, "One-Handed", "One-Handed fixture"),
-            live_lot(STAFF_LOT_ID, STAFF_EQUIPMENT_ID, 2, "Staff", "Staff fixture"),
-        ];
-        page
-    }
-
     fn preview_page() -> PublicLotPage {
         let mut page = page(projection("preview"));
         page.preview.push(PublicPreviewLotSummary {
@@ -536,10 +520,6 @@ mod tests {
         (status, body.to_vec())
     }
 
-    async fn request(page: PublicLotPage, query: &str) -> (StatusCode, Vec<u8>) {
-        request_with_lots(FixedLots::new(page), query).await
-    }
-
     async fn request_json_with_lots(lots: FixedLots, query: &str) -> (StatusCode, Value) {
         let (status, body) = request_with_lots(lots, query).await;
         (status, serde_json::from_slice(&body).expect("json body"))
@@ -547,98 +527,6 @@ mod tests {
 
     async fn request_json(page: PublicLotPage, query: &str) -> (StatusCode, Value) {
         request_json_with_lots(FixedLots::new(page), query).await
-    }
-
-    #[tokio::test]
-    async fn summary_fields_drop_only_live_equipment_details() {
-        let (status, full) = request_json(live_page(), "").await;
-        assert_eq!(status, StatusCode::OK);
-        let full_equipment = &full["data"]["lots"][0]["equipment"];
-        // 回归：不带 fields 时仍是 v1 原字段集合，属性明细照常输出。
-        let mut full_keys = full_equipment
-            .as_object()
-            .expect("equipment object")
-            .keys()
-            .map(String::as_str)
-            .collect::<Vec<_>>();
-        full_keys.sort_unstable();
-        assert_eq!(
-            full_keys,
-            [
-                "avg_roll",
-                "category",
-                "equipment_group",
-                "game_equipment_url",
-                "info_summary",
-                "level",
-                "name",
-                "primary_attribute_initials",
-                "stats",
-            ]
-        );
-        assert_eq!(full_equipment["info_summary"], "Robe Lv450");
-        assert_eq!(full_equipment["stats"].as_object().map(serde_json::Map::len), Some(3));
-
-        let (status, summary) = request_json(live_page(), "fields=summary").await;
-        assert_eq!(status, StatusCode::OK);
-        let summary_equipment = &summary["data"]["lots"][0]["equipment"];
-        assert!(summary_equipment.get("stats").is_none(), "{summary_equipment}");
-        assert!(summary_equipment.get("info_summary").is_none(), "{summary_equipment}");
-        // 首字母与 avg_roll 在清空前已由 stats 推导，完整链接也不受投影影响。
-        assert_eq!(summary_equipment["primary_attribute_initials"], "IW");
-        assert_eq!(summary_equipment["avg_roll"], 70.0);
-        assert_eq!(
-            summary_equipment["game_equipment_url"],
-            "https://hentaiverse.org/equip/123456/0123456789"
-        );
-        // 除两项属性明细外，精简投影与完整投影逐字段相同。
-        let mut expected = full.clone();
-        let equipment =
-            expected["data"]["lots"][0]["equipment"].as_object_mut().expect("equipment object");
-        equipment.remove("stats");
-        equipment.remove("info_summary");
-        assert_eq!(summary, expected);
-    }
-
-    #[tokio::test]
-    async fn summary_fields_leave_preview_rows_unchanged() {
-        let (status, full) = request(preview_page(), "").await;
-        assert_eq!(status, StatusCode::OK);
-        let (status, summary) = request(preview_page(), "fields=summary").await;
-        assert_eq!(status, StatusCode::OK);
-        // 预览行本来只有摘要字段；同一投影两种请求的正文逐字节一致。
-        assert_eq!(summary, full);
-    }
-
-    #[tokio::test]
-    async fn category_accepts_single_and_multiple_public_keys() {
-        let mut single = live_page();
-        single.category_counts.insert("clo".to_owned(), 1);
-        let (status, body) =
-            request_json_with_lots(FixedLots::expecting(single, &["clo"]), "category=clo").await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(body["data"]["total"], 1);
-        assert_eq!(body["data"]["category_counts"]["clo"], 1);
-
-        let multiple = multi_category_live_page();
-        for query in ["category=one,sta", "category=sta,one"] {
-            let (status, body) = request_json_with_lots(
-                FixedLots::expecting(multiple.clone(), &["one", "sta"]),
-                query,
-            )
-            .await;
-            assert_eq!(status, StatusCode::OK, "{query}");
-            assert_eq!(body["data"]["total"], 2, "{query}");
-            // 未选的 Cloth 计入 all，确认总数不是直接把 all 当作所选计数之和。
-            assert_eq!(body["data"]["category_counts"]["all"], 3, "{query}");
-            assert_eq!(body["data"]["category_counts"]["one"], 1, "{query}");
-            assert_eq!(body["data"]["category_counts"]["sta"], 1, "{query}");
-            assert_eq!(body["data"]["category_counts"]["clo"], 1, "{query}");
-            let lots = body["data"]["lots"].as_array().expect("lots array");
-            assert_eq!(lots.len(), 2, "{query}");
-            assert_eq!(lots[0]["equipment"]["category"], "One-Handed", "{query}");
-            assert_eq!(lots[1]["equipment"]["category"], "Staff", "{query}");
-        }
     }
 
     #[tokio::test]

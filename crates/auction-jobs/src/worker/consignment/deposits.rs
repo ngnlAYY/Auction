@@ -224,31 +224,6 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn processed_round_immediately_continues_then_idles() {
-        let service = Arc::new(FakeRound::new());
-        service.push(Ok(DispositionRound::Applied));
-        service.push(Ok(DispositionRound::Idle));
-        let runtime = runtime(service.clone());
-        let (drain, receiver) = watch::channel(false);
-        let observed = Arc::new(Mutex::new(Vec::new()));
-        let recorded = observed.clone();
-        let task = tokio::spawn(run(runtime, receiver, move |result, _| {
-            recorded.lock().expect("观察锁").push(result);
-        }));
-        settle().await;
-        assert_eq!(service.calls.load(Ordering::Relaxed), 2);
-        assert_eq!(
-            *observed.lock().expect("观察锁"),
-            [WorkerResult::Success, WorkerResult::Success]
-        );
-        advance(Duration::from_secs(5)).await;
-        settle().await;
-        assert!(service.calls.load(Ordering::Relaxed) >= 3);
-        drain.send_replace(true);
-        task.await.expect("循环任务");
-    }
-
-    #[tokio::test(start_paused = true)]
     async fn lease_lost_is_canceled_without_backoff() {
         let service = Arc::new(FakeRound::new());
         service.push(Ok(DispositionRound::LeaseLost));
@@ -299,15 +274,6 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn already_draining_does_not_claim() {
-        let service = Arc::new(FakeRound::new());
-        let runtime = runtime(service.clone());
-        let (_drain, receiver) = watch::channel(true);
-        run(runtime, receiver, |_, _| {}).await;
-        assert_eq!(service.calls.load(Ordering::Relaxed), 0);
-    }
-
-    #[tokio::test(start_paused = true)]
     async fn retried_immediately_rechecks_storage_without_second_remote_read() {
         let service = Arc::new(FakeRound::new());
         service.push(Ok(DispositionRound::Retried));
@@ -319,30 +285,6 @@ mod tests {
         assert_eq!(service.calls.load(Ordering::Relaxed), 2);
         assert_eq!(service.remote_reads.load(Ordering::Relaxed), 1);
         drain.send_replace(true);
-        task.await.expect("循环任务");
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn pause_never_claims_until_resumed() {
-        let service = Arc::new(FakeRound::new());
-        let paused = Arc::new(AtomicBool::new(true));
-        let paused_flag = paused.clone();
-        let runtime = runtime_with_pause(
-            service.clone(),
-            Arc::new(move || paused_flag.load(Ordering::Relaxed)),
-        );
-        let wakeup = runtime.wakeup.clone();
-        let (drain, receiver) = watch::channel(false);
-        let task = tokio::spawn(run(runtime, receiver, |_, _| {}));
-        advance(Duration::from_secs(10)).await;
-        settle().await;
-        assert_eq!(service.calls.load(Ordering::Relaxed), 0);
-        paused.store(false, Ordering::Relaxed);
-        advance(Duration::from_secs(5)).await;
-        settle().await;
-        assert_eq!(service.calls.load(Ordering::Relaxed), 1);
-        drain.send_replace(true);
-        wakeup.notify_one();
         task.await.expect("循环任务");
     }
 

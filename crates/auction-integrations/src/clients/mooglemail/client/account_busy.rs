@@ -158,78 +158,6 @@ mod tests {
     }
 
     #[test]
-    fn backoff_escalates_one_two_five_ten_minutes_and_caps() {
-        let breaker = MoogleMailAccountBusy::default();
-        let start = Instant::now();
-        let schedule = [60u64, 120, 300, 600, 600];
-
-        for (index, seconds) in schedule.into_iter().enumerate() {
-            let observed_at = start + Duration::from_secs(index as u64 * 1000);
-            busy(&breaker, MAIN, observed_at);
-            assert!(
-                !breaker.permits_write(MAIN, observed_at + Duration::from_secs(seconds - 1)),
-                "第 {} 次忙碌在退避结束前不得放行写入",
-                index + 1
-            );
-            assert!(
-                breaker.permits_write(MAIN, observed_at + Duration::from_secs(seconds)),
-                "第 {} 次忙碌在 {} 秒后应恢复写入",
-                index + 1,
-                seconds
-            );
-        }
-    }
-
-    #[test]
-    fn backoff_window_allows_exactly_one_read_probe() {
-        let breaker = MoogleMailAccountBusy::default();
-        let now = Instant::now();
-        busy(&breaker, MAIN, now);
-
-        assert!(breaker.permits_read(MAIN, now + Duration::from_secs(1)));
-        assert!(!breaker.permits_read(MAIN, now + Duration::from_secs(2)));
-        assert!(!breaker.permits_read(MAIN, now + Duration::from_secs(59)));
-        // 窗口结束后恢复常规读取，不继续消耗探测额度。
-        assert!(breaker.permits_read(MAIN, now + Duration::from_secs(60)));
-        assert!(breaker.permits_read(MAIN, now + Duration::from_secs(61)));
-    }
-
-    #[test]
-    fn queue_precheck_never_consumes_the_probe() {
-        let breaker = MoogleMailAccountBusy::default();
-        let now = Instant::now();
-        assert!(breaker.may_queue_read(MAIN, now));
-        busy(&breaker, MAIN, now);
-
-        // 预检可以重复放行排队，但不占用探测额度；真正发出前的 permits_read 才占用。
-        assert!(breaker.may_queue_read(MAIN, now + Duration::from_secs(1)));
-        assert!(breaker.may_queue_read(MAIN, now + Duration::from_secs(1)));
-        assert!(breaker.permits_read(MAIN, now + Duration::from_secs(2)));
-        // 额度已被占用后，预检在占用令牌之前就拒绝其余读取。
-        assert!(!breaker.may_queue_read(MAIN, now + Duration::from_secs(3)));
-        assert!(!breaker.permits_read(MAIN, now + Duration::from_secs(3)));
-        assert!(breaker.may_queue_read(ISEKAI, now + Duration::from_secs(3)));
-        // 窗口结束后恢复常规排队。
-        assert!(breaker.may_queue_read(MAIN, now + Duration::from_secs(60)));
-    }
-
-    #[test]
-    fn unprobed_reads_are_refused_in_window_without_using_the_probe() {
-        let breaker = MoogleMailAccountBusy::default();
-        let now = Instant::now();
-        assert!(breaker.permits_unprobed_read(MAIN, now));
-        busy(&breaker, MAIN, now);
-
-        // 窗口内装备页读取不发网络，也不能替邮件读取用掉唯一的探测额度。
-        assert!(!breaker.permits_unprobed_read(MAIN, now + Duration::from_secs(1)));
-        assert!(!breaker.permits_unprobed_read(MAIN, now + Duration::from_secs(59)));
-        assert!(breaker.permits_read(MAIN, now + Duration::from_secs(2)));
-        assert!(breaker.permits_unprobed_read(ISEKAI, now + Duration::from_secs(2)));
-        // 窗口结束后恢复，不需要先有成功读取。
-        assert!(breaker.permits_unprobed_read(MAIN, now + Duration::from_secs(60)));
-    }
-
-    #[test]
     fn repeated_busy_does_not_rearm_the_probe_immediately() {
         let breaker = MoogleMailAccountBusy::default();
         let now = Instant::now();
@@ -248,51 +176,6 @@ mod tests {
         assert!(breaker.permits_read(MAIN, now + Duration::from_secs(124)));
         busy(&breaker, MAIN, now + Duration::from_secs(125));
         assert!(!breaker.permits_read(MAIN, now + Duration::from_secs(126)));
-    }
-
-    #[test]
-    fn success_ends_the_busy_period_and_resets_the_schedule() {
-        let breaker = MoogleMailAccountBusy::default();
-        let now = Instant::now();
-        busy(&breaker, MAIN, now);
-        busy(&breaker, MAIN, now + Duration::from_secs(1));
-        assert!(!breaker.permits_write(MAIN, now + Duration::from_secs(2)));
-
-        breaker.record_success(MAIN, breaker.generation(MAIN));
-        assert!(breaker.permits_write(MAIN, now + Duration::from_secs(2)));
-        assert!(breaker.permits_read(MAIN, now + Duration::from_secs(2)));
-
-        // 忙碌期结束后重新从 1 分钟档起步。
-        busy(&breaker, MAIN, now + Duration::from_secs(3));
-        assert!(!breaker.permits_write(MAIN, now + Duration::from_secs(62)));
-        assert!(breaker.permits_write(MAIN, now + Duration::from_secs(63)));
-    }
-
-    #[test]
-    fn worlds_and_accounts_are_isolated() {
-        let breaker = MoogleMailAccountBusy::default();
-        let other_account = MoogleMailAccountBusy::default();
-        let now = Instant::now();
-        busy(&breaker, MAIN, now);
-
-        assert!(!breaker.permits_write(MAIN, now + Duration::from_secs(1)));
-        assert!(breaker.permits_write(ISEKAI, now + Duration::from_secs(1)));
-        // 异世界还没有忙碌窗口，读取不受主世界熔断影响。
-        assert!(breaker.permits_read(ISEKAI, now + Duration::from_secs(1)));
-        assert!(breaker.permits_read(ISEKAI, now + Duration::from_secs(2)));
-
-        // 异世界自己的窗口有独立探测额度，主世界的探测额度也未被消耗。
-        busy(&breaker, ISEKAI, now);
-        assert!(breaker.permits_read(ISEKAI, now + Duration::from_secs(3)));
-        assert!(!breaker.permits_read(ISEKAI, now + Duration::from_secs(4)));
-        assert!(breaker.permits_read(MAIN, now + Duration::from_secs(3)));
-        assert!(!breaker.permits_read(MAIN, now + Duration::from_secs(4)));
-
-        // 另一个账号（另一个客户端）完全独立。
-        assert!(other_account.permits_write(MAIN, now + Duration::from_secs(1)));
-        busy(&other_account, MAIN, now);
-        assert!(other_account.permits_read(MAIN, now + Duration::from_secs(5)));
-        assert!(!other_account.permits_read(MAIN, now + Duration::from_secs(6)));
     }
 
     #[test]

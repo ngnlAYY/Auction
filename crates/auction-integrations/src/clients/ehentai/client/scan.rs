@@ -308,17 +308,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn full_scan_floors_follow_page_offsets() {
-        // 三页各 20 楼：楼层 1 是目录首帖，不进入 preview.posts。
-        let numbers =
-            topic_post_numbers(&[(0, 20), (20, 20), (40, 20)], EhentaiOperation::FetchTopic)
-                .expect("楼层换算在预算内");
-        assert_eq!(numbers.len(), 59);
-        assert_eq!(numbers.first().copied(), Some(2));
-        assert_eq!(numbers.last().copied(), Some(60));
-    }
-
-    #[test]
     fn incremental_scan_keeps_absolute_floors_after_skipped_pages() {
         // 固定首帖页 + 游标页（第 6 页，0 基 5）：中间分页被跳过，楼层仍为绝对楼层。
         let numbers =

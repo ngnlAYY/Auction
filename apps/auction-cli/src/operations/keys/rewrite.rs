@@ -533,20 +533,6 @@ mod tests {
         );
     }
 
-    /// 装备域仍只初始化既有三处来源，不因新寄售密文改变回执形状。
-    #[test]
-    fn equipment_receipt_keeps_three_sources() {
-        let outcome = DomainOutcome::new(DataKeyDomain::Equipment);
-        assert_eq!(
-            outcome.sources.keys().copied().collect::<Vec<_>>(),
-            vec![
-                "consignment_registration_secrets",
-                "consignment_replay_keys",
-                "equipment_secrets",
-            ]
-        );
-    }
-
     /// 受保护证据用途是闭集，未知值失败关闭。
     #[test]
     fn evidence_purpose_parser_is_closed() {

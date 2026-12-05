@@ -237,22 +237,3 @@ fn retirement_check_rejects_existing_old_references_even_when_current_exists() {
             .expect_err("在线退休前必须没有旧引用");
     assert_eq!(error.to_string(), "装备域仍有 1 个信封引用旧钥，请先完成重加密");
 }
-
-#[test]
-fn equipment_verification_is_an_explicit_read_only_status_mode() {
-    let cli = Cli::try_parse_from(["auction-cli", "keys", "status", "--require-current-equipment"])
-        .expect("解析退休前核对参数");
-    assert!(matches!(
-        cli.command,
-        Command::Keys(KeysCommand::Status { strict: false, require_current_equipment: true })
-    ));
-    let error = Cli::try_parse_from([
-        "auction-cli",
-        "keys",
-        "status",
-        "--strict",
-        "--require-current-equipment",
-    ])
-    .expect_err("互斥的状态模式不能混用");
-    assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
-}

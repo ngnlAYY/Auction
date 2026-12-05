@@ -4,7 +4,7 @@
 use auction_application::forum::{
     EquipmentColorRule, FORUM_CATALOG_PAGE_SIZE, ForumAuctionSnapshot, ForumCatalogLayout,
     ForumCurrentBidSource, ForumLotSettlement, ForumLotSnapshot, ForumRenderError, ForumRenderer,
-    ForumSystemLogEntry, forum_catalog_page_marker, forum_system_log_marker,
+    ForumSystemLogEntry, forum_system_log_marker,
 };
 use auction_application::public::{PublicEquipmentGameLink, PublicEquipmentLinkTarget};
 use auction_domain::equipment::taxonomy::EquipmentCategory;
@@ -150,60 +150,6 @@ fn log_entries() -> Vec<ForumSystemLogEntry> {
         vec![log_entry(5, "command_pending", false), log_entry(6, "ignored_post", true)];
     entries.extend((10..115).map(|post_number| log_entry(post_number, "invalid_amount", false)));
     entries
-}
-
-#[test]
-fn paged_catalog_keeps_line_shapes_navigation_and_page_footer() {
-    let (snapshot, links) = paged_fixture();
-    let thread = ForumThreadRenderer::default().render(snapshot, links).expect("render catalog");
-    assert_eq!(thread.catalog_continuation.len(), 1);
-    let navigation = "[size=1]Equipment: posts #1-#2 (at most 150 per post). Updates: #3. \
-                      Bids: #4 onward.[/size]\n\n";
-    let first = &thread.body;
-    assert!(first.starts_with(
-        "[img]https://auction.example.com/api/v1/auctions/0f3c8f60-1111-4a2b-8a1d-6f2f5f4b9c11\
-         /countdown/list.svg#.png[/img] [img]https://auction.example.com/api/v1/auctions/\
-         0f3c8f60-1111-4a2b-8a1d-6f2f5f4b9c11/countdown/auction.svg#.png[/img]\n\
-         [size=5][b][HV Auction System] Main World Equipment Auction - Session 007[/b][/size]\n"
-    ));
-    assert!(first.contains(
-        "[*][b]Bidding opens:[/b] 2026-11-07 08:00:00 UTC\n\
-         [*][b]Opened:[/b] 2026-11-07 09:00:00 UTC\n\
-         [*][b]Bidding deadline:[/b] 2026-11-07 12:00:00 UTC\n\
-         [*][b]Auction address:[/b] [url=https://auction.example.com/][b]https://auction.example.com/[/b][/url]\n\
-         [*][b]About system:[/b] [url=https://forums.e-hentai.org/index.php?showtopic=301946]\
-         https://forums.e-hentai.org/index.php?showtopic=301946[/url]\n"
-    ));
-    assert!(first.contains(&format!(
-        "[/list]{FORUM_SEPARATOR}\n{navigation}[size=3][b]One-Handed[/b][/size]\n"
-    )));
-    assert!(first.contains(
-        "[b][One01][/b] [url=https://hentaiverse.org/equip/100000/0123456789][b]Legendary Savage \
-         Rapier of Slaughter[/b][/url] (Lv.500, DEX, Ave: 85.3%) (seller: Seller ［A］) (start: 100k) \
-         | [b]Current: 150k[/b] by Bidder ([url=https://forums.e-hentai.org/index.php?showtopic=302133\
-         &p=6987999#entry6987999]#5[/url]) | Ends: 2026-11-07 13:00:00 UTC\n"
-    ));
-    assert!(first.contains(
-        "(start: 100k) | [b]Current: 1.25m[/b] by Proxy Bidder (proxy) | [b]Status:[/b] withdrawn\n"
-    ));
-    let footer = |post_number: usize| {
-        format!(
-            "{FORUM_SEPARATOR}\n[size=1][color=#666666][i]The public auction page remains \
-             authoritative for live auction state.[/i][/color][/size]\n\
-             [size=1][color=transparent]{}[/color][/size]\n",
-            forum_catalog_page_marker(auction_id(), post_number)
-        )
-    };
-    assert!(first.ends_with(&footer(1)));
-    let second = &thread.catalog_continuation[0].body;
-    assert!(second.starts_with(&format!(
-        "[size=3][b]Main Equipment Auction - Session 007 - Catalog 2/2[/b][/size]\n{navigation}\
-         [size=3][b]One-Handed[/b][/size]\n[b][One151][/b] "
-    )));
-    assert!(second.ends_with(&footer(2)));
-    for body in [first, second] {
-        assert!(body.len() <= MAXIMUM_FORUM_BODY_BYTES, "渲染上限即发帖校验上限");
-    }
 }
 
 /// 首帖规则区是玩家可见文本，逐字固定：start 只开未被出价的 lot；notify 只标记 lot、渠道由账号

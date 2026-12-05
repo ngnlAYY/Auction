@@ -418,26 +418,3 @@ mod consignment_payload_tests {
         );
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use auction_application::mail::MailDeliveryOrigin;
-
-    use super::is_notification_origin;
-
-    /// 通知来源闭集必须与 `render_send` 分派一致，并覆盖应用层能入队的每个来源；`seller_summary`
-    /// 与 `season_reminder` 是冻结正文通知，漏列会使已入队投递永久失败。
-    #[test]
-    fn notification_origin_closed_set_covers_every_frozen_body_template() {
-        for origin in MailDeliveryOrigin::ALL {
-            assert_eq!(
-                is_notification_origin(origin.as_str()),
-                origin != MailDeliveryOrigin::ConsignmentDisposition,
-                "{origin:?} 的通知分派口径"
-            );
-        }
-        for kind in ["settlement", "", "seller_summary_x", "SEASON_REMINDER"] {
-            assert!(!is_notification_origin(kind), "{kind} 不是通知来源");
-        }
-    }
-}

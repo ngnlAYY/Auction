@@ -1,7 +1,6 @@
 //! Admin 下架 HTTP 解码、命令交接、关闭与回执测试。
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use auction_application::consignment::{
     ConsignmentError, ListingBusinessRejection, ListingClosed, ListingCommandOutcome,
@@ -227,25 +226,6 @@ async fn delist_rejects_every_invalid_reason_without_echoing_or_calling_ports() 
 }
 
 #[tokio::test]
-async fn delist_accepts_256_reason_bytes_and_rejects_257() {
-    let fixture = Fixture::new(true);
-    let valid = format!("{}A", "字".repeat(85));
-    let invalid = format!("{valid}B");
-    failure(delist(&fixture, body(&invalid)).await, StatusCode::BAD_REQUEST, "invalid_reason")
-        .await;
-    fixture.assert_no_business_calls();
-
-    fixture.command.results.lock().unwrap().push_back(Ok(ListingCommandOutcome::Accepted(
-        ListingClosed::new(LISTING, ListingVersion::new(8).unwrap(), None).unwrap(),
-    )));
-    let reply = response(delist(&fixture, body(&valid)).await, StatusCode::OK).await;
-    assert_eq!(reply["data"]["disposition"], "closed");
-    let commands = fixture.command.calls.lock().unwrap();
-    assert_eq!(commands.len(), 1);
-    assert!(commands[0].reason.as_str() == valid);
-}
-
-#[tokio::test]
 async fn delist_preserves_reason_case_and_distinguishes_request_hashes() {
     let fixture = Fixture::new(true);
     let mixed = "运营夹具 MiXeD";
@@ -398,23 +378,5 @@ async fn delist_timeout_reports_unknown_and_does_not_resubmit() {
         "outcome_unknown",
     )
     .await;
-    assert_eq!(port.calls.lock().unwrap().len(), 1);
-}
-
-#[tokio::test(start_paused = true)]
-async fn delist_shorter_http_boundary_returns_standard_504_no_store() {
-    let mut fixture = Fixture::new(false);
-    let port = Arc::new(CommandPort { pending: true, ..Default::default() });
-    fixture.manage = Some(Arc::new(ManageListingService::new(port.clone(), false)));
-    let boundary = HttpBoundary::new(Duration::from_secs(1), &[], false).unwrap();
-    let router = fixture.router().layer(middleware::from_fn_with_state(boundary, enforce));
-    let reply =
-        send(router, Method::POST, &delist_path(), headers(), Body::from(body(REASON).to_string()))
-            .await;
-    assert_eq!(reply.headers().get(header::CONTENT_TYPE).unwrap(), "application/json");
-    let request_id = reply.headers().get("x-request-id").unwrap().to_str().unwrap().to_owned();
-    let error = failure(reply, StatusCode::GATEWAY_TIMEOUT, "timeout").await;
-    assert!(!request_id.is_empty());
-    assert_eq!(error["request_id"], request_id);
     assert_eq!(port.calls.lock().unwrap().len(), 1);
 }

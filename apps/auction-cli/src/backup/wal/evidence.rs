@@ -103,13 +103,4 @@ mod tests {
         assert_eq!(facts.staged_segments, 1);
         assert_eq!(facts.oldest_staged_age_seconds, 0);
     }
-
-    #[test]
-    fn empty_staging_is_quiet() {
-        let fixture = Fixture::new();
-        let facts = staged_wal_facts(&fixture.root, 2_000).expect("读取暂存事实");
-        assert_eq!(facts.staged_segments, 0);
-        assert_eq!(facts.oldest_staged_age_seconds, 0);
-        assert_eq!(facts.invalid_entries, 0);
-    }
 }

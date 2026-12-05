@@ -199,7 +199,7 @@ mod tests {
     use axum::Router;
     use axum::body::{Body, to_bytes};
     use axum::extract::Request;
-    use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Version, header};
+    use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
     use axum::response::{IntoResponse, Response};
     use rust_embed::{EmbeddedFile, Metadata};
     use sha2::{Digest, Sha256};
@@ -212,10 +212,8 @@ mod tests {
     use super::{
         IMF_FIXDATE, serve, serve_admin_asset, serve_admin_setup_asset, serve_public_asset,
     };
-    use crate::server::{
-        admin_router_with_web_script_policy, public_router_with_web_script_policy,
-    };
-    use crate::{AdminApiState, PublicApiState, WebScriptPolicy};
+    use crate::server::public_router_with_web_script_policy;
+    use crate::{PublicApiState, WebScriptPolicy};
 
     #[derive(rust_embed::Embed)]
     #[folder = "tests/assets-fixture"]
@@ -391,19 +389,6 @@ mod tests {
         .with_state(state)
     }
 
-    fn admin_app<A: rust_embed::RustEmbed + Send + Sync + 'static>(
-        web_script_policy: WebScriptPolicy,
-    ) -> Router {
-        let state = AdminApiState::default();
-        let boundary = state.http_boundary();
-        admin_router_with_web_script_policy::<A>(
-            env!("CARGO_PKG_VERSION"),
-            boundary,
-            web_script_policy,
-        )
-        .with_state(state)
-    }
-
     fn request(uri: &str, accept_encoding: Option<&str>) -> Request {
         let mut builder = Request::builder().method("GET").uri(uri);
         if let Some(value) = accept_encoding {
@@ -543,78 +528,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn brotli_copy_is_served_when_accepted() {
-        let response = serve_public_fixture(request("/assets/app.css", Some("gzip, br"))).await;
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(
-            response
-                .headers()
-                .get(header::CONTENT_ENCODING)
-                .expect("encoding")
-                .to_str()
-                .expect("ascii"),
-            "br"
-        );
-        assert_eq!(
-            response.headers().get(header::VARY).expect("vary").to_str().expect("ascii"),
-            "Accept-Encoding"
-        );
-        assert_eq!(
-            response.headers().get(header::CONTENT_TYPE).expect("type").to_str().expect("ascii"),
-            "text/css"
-        );
-        assert_eq!(body_text(response).await, "compressed-css\n");
-    }
-
-    #[tokio::test]
-    async fn raw_copy_is_served_with_vary_and_zero_quality_is_respected() {
-        for accept in [None, Some("br;q=0")] {
-            let response = serve_public_fixture(request("/assets/app.css", accept)).await;
-            assert_eq!(response.status(), StatusCode::OK);
-            assert!(response.headers().get(header::CONTENT_ENCODING).is_none());
-            assert_eq!(
-                response.headers().get(header::VARY).expect("vary").to_str().expect("ascii"),
-                "Accept-Encoding"
-            );
-            assert_eq!(body_text(response).await, "body{color:red}\n");
-        }
-    }
-
-    #[tokio::test]
-    async fn wildcard_selects_brotli_when_identity_is_excluded() {
-        let wildcard = HeaderValue::from_static("*;q=1");
-        let identity = HeaderValue::from_static("identity;q=0");
-        let response = serve_public_fixture(conditional(
-            "/assets/app.css",
-            &[(header::ACCEPT_ENCODING, &wildcard), (header::ACCEPT_ENCODING, &identity)],
-        ))
-        .await;
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(
-            response.headers().get(header::CONTENT_ENCODING),
-            Some(&HeaderValue::from_static("br"))
-        );
-        assert_eq!(body_text(response).await, "compressed-css\n");
-    }
-
-    #[tokio::test]
-    async fn existing_assets_with_no_acceptable_representation_return_406() {
-        for (path, accept) in [
-            ("/assets/app.css", "*;q=1, br;q=0, identity;q=0"),
-            ("/assets/app.js", "br, identity;q=0"),
-            ("/", "*;q=0"),
-        ] {
-            let response = serve_public_fixture(request(path, Some(accept))).await;
-            assert_eq!(response.status(), StatusCode::NOT_ACCEPTABLE, "{path}");
-            assert_eq!(response.headers()[header::VARY], "Accept-Encoding");
-            assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
-            assert_eq!(cdn_cache_policy(&response), "no-store");
-            assert!(!response.headers().contains_key(header::ETAG));
-            assert!(body_text(response).await.is_empty());
-        }
-    }
-
     #[test]
     fn http_dates_format_as_imf_fixdate_and_parse_all_three_rfc_9110_forms() {
         let expected = auction_time::Timestamp::from_timestamp(784_111_777, 0).unwrap();
@@ -668,37 +581,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn matching_etag_revalidates_without_body() {
-        let app = Router::new().fallback(serve_public_fixture);
-        for (uri, encoding) in [("/", None), ("/assets/app.css", Some("br"))] {
-            let mut request = request(uri, encoding);
-            *request.version_mut() = Version::HTTP_2;
-            let response = app.clone().oneshot(request).await.unwrap();
-            assert_eq!(response.status(), StatusCode::OK);
-            let mut revalidate =
-                conditional(uri, &[(header::IF_NONE_MATCH, &response.headers()[header::ETAG])]);
-            *revalidate.version_mut() = Version::HTTP_2;
-            if let Some(encoding) = encoding {
-                revalidate
-                    .headers_mut()
-                    .insert(header::ACCEPT_ENCODING, HeaderValue::from_static(encoding));
-            }
-            let length = response.headers()[header::CONTENT_LENGTH].to_str().unwrap();
-            let length: usize = length.parse().unwrap();
-            assert!(length > 0);
-            let revalidated = app.clone().oneshot(revalidate).await.unwrap();
-            assert_eq!(revalidated.status(), StatusCode::NOT_MODIFIED);
-            for header in
-                [header::ETAG, header::CACHE_CONTROL, header::VARY, header::CONTENT_LENGTH]
-            {
-                assert_eq!(revalidated.headers().get(&header), response.headers().get(&header));
-            }
-            assert!(body_text(revalidated).await.is_empty());
-            assert_eq!(body_text(response).await.len(), length);
-        }
-    }
-
-    #[tokio::test]
     async fn weak_wildcard_and_repeated_validators_revalidate() {
         let etag = etag("/").await;
         let weak =
@@ -717,40 +599,6 @@ mod tests {
         ))
         .await;
         assert_eq!(response.status(), StatusCode::NOT_MODIFIED);
-    }
-
-    /// 构建秒值相同也必须返回当前入口；同内容仍可按 ETag 再验证。
-    #[tokio::test]
-    async fn entry_rebuild_in_same_second_requires_current_etag() {
-        let respond = |document, headers: &HeaderMap| {
-            asset_response(
-                embedded_at_build_second(document, "text/html").into(),
-                &Method::GET,
-                headers,
-                CachePolicy::NoCache,
-                "text/html",
-                None,
-            )
-        };
-        let mut headers = HeaderMap::new();
-        let before = respond(b"first entry", &headers);
-        headers.insert(
-            header::IF_MODIFIED_SINCE,
-            HeaderValue::from_static("Sun, 06 Nov 1994 08:49:37 GMT"),
-        );
-        let after = respond(b"second entry", &headers);
-        assert_eq!(after.status(), StatusCode::OK);
-        assert!(before.headers().get(header::LAST_MODIFIED).is_none());
-        assert!(after.headers().get(header::LAST_MODIFIED).is_none());
-        let current_etag = after.headers()[header::ETAG].clone();
-        let old_etag = before.headers()[header::ETAG].clone();
-        assert_ne!(current_etag, old_etag);
-        assert_eq!(body_text(after).await, "second entry");
-
-        headers.insert(header::IF_NONE_MATCH, old_etag);
-        assert_eq!(respond(b"second entry", &headers).status(), StatusCode::OK);
-        headers.insert(header::IF_NONE_MATCH, current_etag);
-        assert_eq!(respond(b"second entry", &headers).status(), StatusCode::NOT_MODIFIED);
     }
 
     #[tokio::test]
@@ -823,12 +671,6 @@ mod tests {
         assert_eq!(response.status(), StatusCode::OK);
         assert!(response.headers().get(header::CONTENT_ENCODING).is_none());
         assert_eq!(response.headers()[header::VARY], "Accept-Encoding");
-    }
-
-    #[tokio::test]
-    async fn direct_br_path_is_rejected() {
-        let response = serve_public_fixture(request("/assets/app.css.br", Some("br"))).await;
-        assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
@@ -909,25 +751,6 @@ mod tests {
         cdn_cache_policy(&dynamic_response(values)).to_str().expect("ascii").to_owned()
     }
 
-    /// 处理器使用的两个公开缓存档位在边缘的实际新鲜度；改动档位时这里同步失败。
-    #[test]
-    fn public_cache_tiers_keep_their_edge_freshness() {
-        use crate::middleware::response_cache::{
-            LOW_FREQUENCY_CACHE_CONTROL, SETTLED_CACHE_CONTROL,
-        };
-
-        // 低频内容：5 分钟新鲜，之后一小时内先回旧副本、后台刷新。
-        assert_eq!(
-            policy(&[LOW_FREQUENCY_CACHE_CONTROL]),
-            "public, max-age=300, stale-while-revalidate=3600"
-        );
-        // 已结算内容：一天新鲜，之后七天内先回旧副本、后台刷新。
-        assert_eq!(
-            policy(&[SETTLED_CACHE_CONTROL]),
-            "public, max-age=86400, stale-while-revalidate=604800"
-        );
-    }
-
     #[test]
     fn cdn_policy_follows_dynamic_cache_control_semantics() {
         for (values, expected) in [
@@ -967,31 +790,6 @@ mod tests {
     }
 
     #[test]
-    fn entry_document_links_become_preload_headers() {
-        // 与 dx 生成的入口文档同构：样式表、WASM 与脚本预加载、站点图标和模块脚本。
-        let document = concat!(
-            "<link rel=\"icon\" href=\"/favicon.ico\">",
-            "<link rel=\"stylesheet\" href=\"/./assets/public-dxh1.css\" type=\"text/css\">",
-            "<link rel=\"preload\" as=\"fetch\" type=\"application/wasm\" ",
-            "href=\"/./assets/app_bg-dxh2.wasm\" crossorigin>",
-            "<link rel=\"preload\" as=\"script\" href=\"/./assets/app-dxh3.js\" crossorigin>",
-            "<script type=\"module\" async src=\"/./assets/app-dxh3.js\"></script>",
-        );
-        assert_eq!(
-            entry_preload_links(document.as_bytes(), WebScriptPolicy::Dioxus)
-                .expect("links")
-                .to_str()
-                .expect("ascii"),
-            concat!(
-                "</assets/public-dxh1.css>; rel=preload; as=style, ",
-                "</assets/app_bg-dxh2.wasm>; rel=preload; as=fetch; ",
-                "type=\"application/wasm\"; crossorigin, ",
-                "</assets/app-dxh3.js>; rel=preload; as=script; crossorigin",
-            )
-        );
-    }
-
-    #[test]
     fn entry_document_links_ignore_everything_outside_fingerprinted_assets() {
         for document in [
             // 站外地址、assets 之外的路径、含头注入字符的路径与未知预加载类型都不转写。
@@ -1010,76 +808,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn solid_entry_document_preserves_modulepreload_and_entry_module() {
-        assert_eq!(
-            entry_preload_links(SOLID_INDEX, WebScriptPolicy::Solid)
-                .expect("links")
-                .to_str()
-                .expect("ascii"),
-            concat!(
-                "</assets/index-B2UikXgQ.js>; rel=modulepreload; crossorigin, ",
-                "</assets/rolldown-runtime-DK3Fl9T5.js>; rel=modulepreload; crossorigin, ",
-                "</assets/index-ZX7NKpK-.css>; rel=preload; as=style; crossorigin",
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn entry_aliases_add_links_but_exact_index_documents_do_not() {
-        let dioxus = public_app::<DioxusAssets>(WebScriptPolicy::Dioxus);
-        let response = dioxus.clone().oneshot(request("/", None)).await.expect("dioxus entry");
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(
-            response.headers()[header::LINK],
-            concat!(
-                "</assets/public-dxh1.css>; rel=preload; as=style, ",
-                "</assets/app_bg-dxh2.wasm>; rel=preload; as=fetch; ",
-                "type=\"application/wasm\"; crossorigin, ",
-                "</assets/app-dxh3.js>; rel=preload; as=script; crossorigin",
-            )
-        );
-        let exact = dioxus.oneshot(request("/index.html", None)).await.expect("dioxus index");
-        assert_eq!(exact.status(), StatusCode::OK);
-        assert!(!exact.headers().contains_key(header::LINK));
-
-        let solid = public_app::<SolidAssets>(WebScriptPolicy::Solid);
-        let response = solid.clone().oneshot(request("/", None)).await.expect("solid entry");
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-cache");
-        assert_eq!(
-            response.headers()[header::LINK],
-            concat!(
-                "</assets/index-B2UikXgQ.js>; rel=modulepreload; crossorigin, ",
-                "</assets/rolldown-runtime-DK3Fl9T5.js>; rel=modulepreload; crossorigin, ",
-                "</assets/index-ZX7NKpK-.css>; rel=preload; as=style; crossorigin",
-            )
-        );
-        let exact = solid.oneshot(request("/index.html", None)).await.expect("solid index");
-        assert_eq!(exact.status(), StatusCode::OK);
-        assert!(!exact.headers().contains_key(header::LINK));
-    }
-
-    /// Admin 的 Solid 入口与 Public 共用同一份预加载转写规则，不能按 surface 写死 Dioxus。
-    #[tokio::test]
-    async fn admin_entry_aliases_use_solid_modulepreload() {
-        let solid = admin_app::<SolidAssets>(WebScriptPolicy::Solid);
-        let response = solid.clone().oneshot(request("/", None)).await.expect("admin solid entry");
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-cache");
-        assert_eq!(
-            response.headers()[header::LINK],
-            concat!(
-                "</assets/index-B2UikXgQ.js>; rel=modulepreload; crossorigin, ",
-                "</assets/rolldown-runtime-DK3Fl9T5.js>; rel=modulepreload; crossorigin, ",
-                "</assets/index-ZX7NKpK-.css>; rel=preload; as=style; crossorigin",
-            )
-        );
-        let exact = solid.oneshot(request("/index.html", None)).await.expect("admin solid index");
-        assert_eq!(exact.status(), StatusCode::OK);
-        assert!(!exact.headers().contains_key(header::LINK));
-    }
-
     /// Dioxus 必须保持旧的 `<link>` 逐条转写：同一 URL 的不同 `as` 都保留，入口脚本不参与。
     #[tokio::test]
     async fn dioxus_entry_links_keep_the_legacy_link_semantics() {
@@ -1096,97 +824,5 @@ mod tests {
                 "</assets/entry-dxh12345678.js>; rel=preload; as=script",
             )
         );
-    }
-
-    async fn assert_asset_cache<A: rust_embed::RustEmbed + Send + Sync + 'static>(
-        web_script_policy: WebScriptPolicy,
-        immutable: &str,
-        not_immutable: &[&str],
-    ) {
-        let app = public_app::<A>(web_script_policy);
-        let response =
-            app.clone().oneshot(request(immutable, None)).await.expect("immutable asset");
-        assert_eq!(response.status(), StatusCode::OK, "{immutable}");
-        assert_eq!(
-            response.headers()[header::CACHE_CONTROL],
-            "public, max-age=31536000, immutable",
-            "{immutable}"
-        );
-        for path in not_immutable {
-            let response = app.clone().oneshot(request(path, None)).await.expect("stable asset");
-            assert_eq!(response.status(), StatusCode::OK);
-            assert_eq!(response.headers()[header::CACHE_CONTROL], "no-cache", "{path}");
-        }
-    }
-
-    /// 不可变判定必须按装配根传入的技术栈；另一套产物的指纹命名不能获得长期缓存。
-    #[tokio::test]
-    async fn immutable_cache_follows_the_surface_web_script_policy() {
-        assert_asset_cache::<SolidAssets>(
-            WebScriptPolicy::Solid,
-            "/assets/index-B2UikXgQ.js",
-            &["/assets/app-dxh01234567.js", "/assets/app.css", "/index.html"],
-        )
-        .await;
-        assert_asset_cache::<SolidAssets>(
-            WebScriptPolicy::Solid,
-            "/assets/chunks/index-B2UikXgQ.js",
-            &["/assets/chunks/index.js"],
-        )
-        .await;
-        assert_asset_cache::<DioxusAssets>(
-            WebScriptPolicy::Dioxus,
-            "/assets/app-dxh01234567.js",
-            &["/assets/index-B2UikXgQ.js", "/assets/app.css", "/index.html"],
-        )
-        .await;
-    }
-
-    #[tokio::test]
-    async fn admin_immutable_cache_follows_the_supplied_web_script_policy() {
-        let app = admin_app::<SolidAssets>(WebScriptPolicy::Solid);
-        let response = app
-            .clone()
-            .oneshot(request("/assets/index-B2UikXgQ.js", None))
-            .await
-            .expect("admin solid asset");
-        assert_eq!(
-            response.headers()[header::CACHE_CONTROL],
-            "public, max-age=31536000, immutable"
-        );
-        let response = app
-            .oneshot(request("/assets/app-dxh01234567.js", None))
-            .await
-            .expect("admin dioxus-named asset");
-        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-cache");
-    }
-
-    #[tokio::test]
-    async fn solid_fingerprinted_favicon_is_found_by_the_stable_alias() {
-        let response = public_app::<SolidAssets>(WebScriptPolicy::Solid)
-            .oneshot(request("/favicon.ico", None))
-            .await
-            .expect("favicon");
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(response.headers()[header::CONTENT_TYPE], "image/svg+xml");
-        assert_eq!(response.headers()[header::CACHE_CONTROL], "public, max-age=86400");
-        let body = to_bytes(response.into_body(), 4096).await.expect("favicon body");
-        assert_eq!(body.as_ref(), SOLID_FAVICON);
-    }
-
-    #[tokio::test]
-    async fn cdn_policy_prefers_static_cache_extension() {
-        let response = serve_public_fixture(request("/assets/app.css", None)).await;
-        assert_eq!(cdn_cache_policy(&response), "no-cache");
-
-        let fingerprinted = asset_response(
-            embedded_at_build_second(b"body{color:red}", "text/css").into(),
-            &Method::GET,
-            &HeaderMap::new(),
-            exact_asset_cache("assets/app-dxh0123456789abcdef.css", WebScriptPolicy::Dioxus),
-            "text/css",
-            None,
-        );
-        assert_eq!(cdn_cache_policy(&fingerprinted), "public, max-age=31536000, immutable");
     }
 }

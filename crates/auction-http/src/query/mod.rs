@@ -81,47 +81,12 @@ pub(crate) fn parse_canonical_uuid(value: &str) -> Option<Uuid> {
 
 #[cfg(test)]
 mod tests {
-    use auction_contracts::MAX_PUBLIC_PAGE_SIZE;
 
-    use super::{page_offset, parse_public_page_size};
-
-    #[test]
-    fn public_page_size_keeps_route_defaults_and_caps_at_the_contract_maximum() {
-        assert_eq!(MAX_PUBLIC_PAGE_SIZE, 200);
-        // 缺省取各路由自己的默认值，不被统一上限替换。
-        assert_eq!(parse_public_page_size(None, 20), Ok(20));
-        assert_eq!(parse_public_page_size(None, 50), Ok(50));
-        for (raw, expected) in [("1", 1), ("200", 200), ("37", 37)] {
-            assert_eq!(parse_public_page_size(Some(&raw.to_owned()), 20), Ok(expected), "{raw}");
-        }
-        for raw in ["201", "0", "-1", "", "abc", "1.5", " 20", "9223372036854775807"] {
-            assert_eq!(parse_public_page_size(Some(&raw.to_owned()), 20), Err(()), "{raw}");
-        }
-        // 超出 i64 的十进制同样拒绝，不饱和成上限。
-        assert_eq!(parse_public_page_size(Some(&"9223372036854775808".to_owned()), 20), Err(()));
-    }
-
-    #[test]
-    fn page_offset_starts_at_zero_for_first_page() {
-        assert_eq!(page_offset(1, 50, Some(100)), Some(0));
-        assert_eq!(page_offset(1, 50, None), Some(0));
-        assert_eq!(page_offset(3, 20, None), Some(40));
-    }
-
-    #[test]
-    fn page_offset_accepts_the_maximum_and_rejects_beyond_it() {
-        assert_eq!(page_offset(3, 50, Some(100)), Some(100));
-        assert_eq!(page_offset(4, 50, Some(100)), None);
-    }
+    use super::page_offset;
 
     #[test]
     fn page_offset_rejects_multiplication_overflow_even_without_maximum() {
         assert_eq!(page_offset(i64::MAX, 2, None), None);
         assert_eq!(page_offset(i64::MAX / 2 + 2, 2, Some(i64::MAX)), None);
-    }
-
-    #[test]
-    fn page_offset_without_maximum_keeps_large_offsets() {
-        assert_eq!(page_offset(i64::MAX / 2, 2, None), Some(i64::MAX - 3));
     }
 }

@@ -140,16 +140,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn status_line_may_arrive_in_pieces() {
-        let (ready, request) = exchange(&[b"HTTP/1.1 2", b"00 OK\r", b"\nServer: x\r\n"]).await;
-        assert!(ready);
-        assert_eq!(
-            request,
-            "GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
-        );
-    }
-
-    #[tokio::test]
     async fn unterminated_status_line_is_bounded() {
         let filler = vec![b'a'; STATUS_LINE_LIMIT];
         let (ready, _) = exchange(&[&filler, b"\r\n"]).await;

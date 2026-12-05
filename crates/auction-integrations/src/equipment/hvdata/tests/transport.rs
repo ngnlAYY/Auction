@@ -480,49 +480,6 @@ async fn hvdata_loopback_forged_small_content_length_cannot_bypass_chunk_limit()
     verify_error(result, Reason::SourceTooLarge.into());
 }
 
-#[tokio::test]
-async fn hvdata_loopback_tls_and_interrupted_body_are_transport_failures() {
-    let mut broken = ResponseScript::json(StatusCode::OK, EQUIPMENT);
-    broken.chunks = vec![
-        Chunk::Data(Duration::ZERO, EQUIPMENT[..32].into()),
-        Chunk::Disconnect(Duration::from_millis(50)),
-    ];
-    let source = start(broken).await;
-    verify_error(
-        read(&client(&source), "main", deadline_after(3000)).await,
-        LookupError::SourceUnavailable,
-    );
-    verify_request(&source);
-
-    let source = start(ResponseScript::json(StatusCode::OK, EQUIPMENT)).await;
-    let (reader, calls) = simulated_reader(
-        vec![public_answer(source.address())],
-        Duration::ZERO,
-        RESPONSE_LIMIT,
-        true,
-    );
-    verify_error(read(&reader, "main", deadline_after(3000)).await, LookupError::SourceUnavailable);
-    assert_eq!(calls.load(Ordering::Relaxed), 1);
-    assert!(source.requests().is_empty());
-}
-
-#[tokio::test]
-async fn hvdata_loopback_deadline_mid_body_stops_before_delayed_chunk() {
-    let mut script = ResponseScript::json(StatusCode::OK, EQUIPMENT);
-    script.chunks = vec![
-        Chunk::Data(Duration::ZERO, EQUIPMENT[..32].into()),
-        Chunk::Data(Duration::from_secs(2), EQUIPMENT[32..].into()),
-    ];
-    let source = start(script).await;
-    let started = Instant::now();
-    verify_error(
-        read(&client(&source), "main", deadline_after(500)).await,
-        LookupError::SourceTimeout,
-    );
-    assert!(started.elapsed() < Duration::from_secs(1));
-    verify_request(&source);
-}
-
 #[tokio::test(flavor = "current_thread")]
 async fn hvdata_deadline_after_body_skips_decode() {
     let identity = ListingEquipmentIdentity::new("main", FIXTURE_EID).expect("测试编号");

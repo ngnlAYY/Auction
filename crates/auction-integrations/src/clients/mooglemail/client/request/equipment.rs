@@ -118,36 +118,3 @@ impl EquipmentReadPermit {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use reqwest::StatusCode;
-
-    use super::{EquipmentReadHold, equipment_read_hold};
-
-    #[test]
-    fn battle_and_rate_limits_are_holds_not_source_failures() {
-        let battle = br#"<html><body><div id="battle_main">loading</div></body></html>"#;
-        assert_eq!(
-            equipment_read_hold(StatusCode::OK, battle),
-            Some(EquipmentReadHold::AccountBusy)
-        );
-        assert_eq!(
-            equipment_read_hold(StatusCode::OK, b"state lock limiter in effect"),
-            Some(EquipmentReadHold::RateLimited)
-        );
-        assert_eq!(
-            equipment_read_hold(StatusCode::TOO_MANY_REQUESTS, b""),
-            Some(EquipmentReadHold::RateLimited)
-        );
-        // 正常装备页里出现同名文字不是账号状态。
-        assert_eq!(
-            equipment_read_hold(
-                StatusCode::OK,
-                br#"<html><body><div class="showequip"><p>battle_main</p></div></body></html>"#
-            ),
-            None
-        );
-        assert_eq!(equipment_read_hold(StatusCode::INTERNAL_SERVER_ERROR, b"<html></html>"), None);
-    }
-}

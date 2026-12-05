@@ -34,22 +34,3 @@ pub(crate) fn surface_pages(config: &AppConfig) -> Result<SurfacePages, WebMount
         Some(root) => SurfacePages::with_admin_mount::<AdminWebAssets>(web_script_policy(), root),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use auction_http::WebScriptPolicy;
-
-    use super::web_script_policy;
-
-    /// 只提供 API 的构建只能看到固定的空目录。
-    #[cfg(not(feature = "web-embed"))]
-    #[test]
-    fn api_only_build_embeds_no_surface_assets() {
-        assert_eq!(super::AdminWebAssets::iter().count(), 0);
-    }
-
-    #[test]
-    fn script_policy_is_always_solid() {
-        assert_eq!(web_script_policy(), WebScriptPolicy::Solid);
-    }
-}

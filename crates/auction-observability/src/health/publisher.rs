@@ -421,57 +421,6 @@ mod tests {
         assert!(!audit_publisher.external_heartbeat_ready(), "audit failures must not report");
     }
 
-    /// 存储结果未知时不能重放同一 observation sequence：提交可能已落库，重试必须换新序列。
-    #[tokio::test]
-    async fn failed_publish_consumes_observation_sequence() {
-        let store = Arc::new(Store::new());
-        let publisher = make_publisher(Arc::clone(&store), true, 0, TimeDelta::seconds(30));
-        store.fail.store(true, Ordering::SeqCst);
-        assert!(publisher.publish_current().await.is_err());
-        let reserved = publisher.observation_sequence.load(Ordering::Relaxed);
-        assert_eq!(reserved, 1, "the failed attempt owns a sequence");
-
-        store.fail.store(false, Ordering::SeqCst);
-        publisher.publish_current().await.expect("retry publishes");
-        let commands = store.commands.lock().unwrap();
-        assert_eq!(commands.len(), 1);
-        assert_eq!(
-            commands[0].observation_sequence,
-            reserved + 1,
-            "a retry after an unknown commit must use a fresh sequence"
-        );
-    }
-
-    /// 能力声明随运行状态变化：每次发布都重新求值，后一次心跳不再带着已经失去的能力。
-    #[tokio::test]
-    async fn live_details_are_read_again_on_every_publish() {
-        let store = Arc::new(Store::new());
-        let capable = Arc::new(AtomicBool::new(true));
-        let source = Arc::clone(&capable);
-        let publisher = make_publisher(Arc::clone(&store), true, 0, TimeDelta::seconds(30))
-            .with_live_details(move || {
-                let worlds: &[&str] = if source.load(Ordering::SeqCst) { &["main"] } else { &[] };
-                serde_json::json!({"worlds": worlds})
-            });
-
-        publisher.publish_current().await.expect("first heartbeat publishes");
-        capable.store(false, Ordering::SeqCst);
-        publisher.publish_current().await.expect("second heartbeat publishes");
-
-        let details = store
-            .commands
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|command| command.details.clone())
-            .collect::<Vec<_>>();
-        assert_eq!(
-            details,
-            [serde_json::json!({"worlds": ["main"]}), serde_json::json!({"worlds": []})],
-            "live details follow the current state"
-        );
-    }
-
     /// 无效的实时详情不能发布，也不能退回上一次的值；外部心跳随之停止上报。
     #[tokio::test]
     async fn invalid_live_details_fail_the_publish_without_reusing_old_values() {

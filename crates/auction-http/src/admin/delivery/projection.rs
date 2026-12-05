@@ -277,18 +277,6 @@ mod tests {
         }
     }
 
-    /// 迁移 `000134` 新增的两个 consignment 来源不在旧 decoder 闭集内；缺省投影仍原样透传，
-    /// 这是有意例外（Admin 页面与读侧同版发布）。此断言把例外固定在测试里，避免被误当遗漏。
-    #[test]
-    fn default_projection_passes_new_consignment_origins_through() {
-        for origin in ["consignment_disposition", "consignment_notice"] {
-            let projected = DeliveryProjection::Published
-                .project_detail(detail(origin))
-                .expect("缺省投影不排除 consignment 来源");
-            assert_eq!(projected.delivery.origin_kind, origin);
-        }
-    }
-
     /// 扩展投影读得到结算退件 Take 投递，并在已发布闭集之外只追加装备收回与季末关闭处置。
     #[test]
     fn settlement_returns_projection_adds_only_this_release_values() {

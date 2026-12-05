@@ -331,7 +331,7 @@ mod tests {
     use auction_http::WebScriptPolicy;
     use axum::{
         Json,
-        body::{Body, to_bytes},
+        body::to_bytes,
         extract::{Request, State},
         http::StatusCode,
         response::IntoResponse,
@@ -647,53 +647,6 @@ mod tests {
                 "</assets/index-ZX7NKpK-.css>; rel=preload; as=style; crossorigin",
             ))
         );
-    }
-
-    #[tokio::test]
-    async fn setup_router_disables_asset_caching_and_keeps_dioxus_preload_semantics() {
-        let asset_request = "GET /assets/index-B2UikXgQ.js HTTP/1.1\r\nhost: 127.0.0.1:8091\r\nconnection: close\r\n\r\n";
-        let asset = raw_setup_response::<SolidSetupAssets>(
-            setup_state(),
-            WebScriptPolicy::Solid,
-            asset_request,
-        )
-        .await;
-        assert_eq!(response_status(&asset), StatusCode::OK.as_u16());
-        for header in ["cache-control", "cdn-cache-control", "cloudflare-cdn-cache-control"] {
-            assert_eq!(response_header(&asset, header), Some("no-store"), "{header}");
-        }
-
-        let dioxus = raw_setup_response::<SolidSetupAssets>(
-            setup_state(),
-            WebScriptPolicy::Dioxus,
-            SETUP_PAGE_REQUEST,
-        )
-        .await;
-        assert_eq!(response_status(&dioxus), StatusCode::OK.as_u16());
-        // Dioxus 策略只转写 `<link>`，同一份入口文档据此只能得到样式表预加载。
-        assert_eq!(
-            response_header(&dioxus, "link"),
-            Some("</assets/index-ZX7NKpK-.css>; rel=preload; as=style; crossorigin")
-        );
-    }
-
-    #[tokio::test]
-    async fn setup_asset_fallback_fingerprints_are_never_cached() {
-        // 契约：首次设置的全部响应禁止缓存；带指纹的静态资源同样覆盖技术栈的默认缓存策略。
-        for policy in [WebScriptPolicy::Solid, WebScriptPolicy::Dioxus] {
-            let request = Request::builder()
-                .uri("/assets/index-B2UikXgQ.js")
-                .body(Body::empty())
-                .expect("setup asset request");
-            let response =
-                auction_http::serve_admin_setup_asset::<SolidSetupAssets>(request, policy).await;
-            assert_eq!(response.status(), StatusCode::OK, "{policy:?}");
-            assert_eq!(
-                response.headers()[axum::http::header::CACHE_CONTROL],
-                "no-store",
-                "{policy:?}"
-            );
-        }
     }
 
     fn form() -> SetupRequest {

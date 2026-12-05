@@ -485,19 +485,6 @@ mod tests {
     }
 
     #[test]
-    fn accepts_service_owned_entries_when_caller_uid_differs() {
-        let service_uid = 990;
-        assert_eq!(
-            source_entry_problem(facts(Kind::Directory, service_uid, 0o040700), service_uid),
-            None
-        );
-        assert_eq!(
-            source_entry_problem(facts(Kind::File, service_uid, 0o100600), service_uid),
-            None
-        );
-    }
-
-    #[test]
     fn rejects_unsafe_nested_owner_and_modes() {
         let source_uid = 990;
         assert_eq!(

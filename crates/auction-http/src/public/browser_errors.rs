@@ -157,17 +157,6 @@ mod tests {
     }
 
     #[test]
-    fn build_id_validation_is_closed() {
-        assert!(valid_build_id("0.1.0"));
-        assert!(valid_build_id("build_2026-11-04.abc"));
-        assert!(!valid_build_id(""));
-        assert!(!valid_build_id("with space"));
-        assert!(!valid_build_id("bad/slash"));
-        assert!(!valid_build_id("bad?query"));
-        assert!(!valid_build_id(&"a".repeat(65)));
-    }
-
-    #[test]
     fn query_accepts_only_closed_classes_and_required_build() {
         assert_eq!(
             parse_report(

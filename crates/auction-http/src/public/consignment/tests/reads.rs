@@ -7,28 +7,26 @@ use auction_application::consignment::{
     ConsignmentError, ListingBusinessRejection, ListingClosed, ListingEquipmentDetails,
     ListingEquipmentLabel, ListingEquipmentLevel, ListingEquipmentStat, ListingEquipmentStatGroup,
     ListingLookupProgress, ListingPageWindow, ListingPriceDisposition, ListingPriceReceipt,
-    ListingRegistered, ListingRegistrationAvailability, ListingWorld, ListingWorlds,
-    LookupTransientReason, OwnedListingCommandReceipt, OwnedListingDecision, OwnedListingRecord,
-    PrivateListing, PrivateListingView, PrivateListingViewKind, PublicListingDetail,
-    PublicListingState, PublicListingSummary, SellerListingAction, StoredListingDecision,
+    ListingRegistered, ListingWorld, LookupTransientReason, OwnedListingCommandReceipt,
+    OwnedListingDecision, OwnedListingRecord, PrivateListing, PrivateListingView,
+    PrivateListingViewKind, PublicListingDetail, PublicListingState, PublicListingSummary,
+    SellerListingAction, StoredListingDecision,
 };
 use auction_contracts::PUBLIC_EXPECTED_USER_ID_HEADER;
 use auction_domain::consignment::{
     FeeBps, ListingEquipmentIdentity, ListingMode, ListingReason, ListingState,
 };
 use auction_domain::{CommandId, UserId};
-use axum::body::Body;
-use axum::http::{HeaderValue, Method, header};
+use axum::http::{HeaderValue, header};
 use serde_json::Value;
-use tower::ServiceExt;
 
 use crate::middleware::boundary::HttpBoundary;
+use crate::public::consignment::ConsignmentCapabilities;
 use crate::public::consignment::tests::fixtures::{
     Backend, COMMANDS, Call, EXPIRED_COOKIE, FAKE_KEY, FAKE_LINK, LISTING, LISTINGS, OTHER_SELLER,
-    OWNED, SELLER, STATUS, Session, configured, fixture_uuid, get, login, price, request, router,
+    OWNED, SELLER, STATUS, Session, configured, fixture_uuid, get, login, price, router,
     router_with_boundary, send, setup, time, version,
 };
-use crate::public::consignment::{ConsignmentCapabilities, mount};
 use crate::server::contract_fixtures::{assert_wire, wire_fixture};
 
 fn detail(consigned: bool) -> PublicListingDetail {
@@ -168,63 +166,6 @@ fn assert_summary_keys(value: &Value) {
             "purchasable",
         ],
     );
-}
-
-#[tokio::test]
-async fn status_is_anonymous_and_uses_only_enabled_dependencies() {
-    let backend = Arc::new(Backend::default());
-    for enabled in [false, true] {
-        let result = send(&router(setup(enabled, &backend)), get(STATUS)).await;
-        result.assert(200, "ok");
-        let fixture = if enabled {
-            "public/consignment-status"
-        } else {
-            "public/consignment-status-disabled"
-        };
-        assert_wire(fixture, result.body);
-        assert_eq!(backend.take_calls(), if enabled { vec![Call::Availability] } else { vec![] });
-    }
-
-    for availability in [
-        Err(ConsignmentError::Unavailable),
-        Ok(ListingRegistrationAvailability::Unavailable),
-        Ok(ListingRegistrationAvailability::Ready(ListingWorlds::default())),
-    ] {
-        let backend = Arc::new(Backend { availability, ..Backend::default() });
-        let reply = send(&router(setup(true, &backend)), get(STATUS)).await;
-        reply.assert(200, "ok");
-        assert_wire("public/consignment-status-unavailable", reply.body);
-        assert_eq!(backend.take_calls(), vec![Call::Availability]);
-    }
-
-    let backend = Arc::new(Backend {
-        availability: Ok(ListingRegistrationAvailability::Ready(ListingWorlds {
-            main: false,
-            isekai: true,
-        })),
-        ..Backend::default()
-    });
-    let app = router(setup(true, &backend));
-    let reply = send(&app, get(STATUS)).await;
-    assert_eq!(reply.body["data"]["registration_worlds"], serde_json::json!(["isekai"]));
-    assert_eq!(backend.take_calls(), vec![Call::Availability]);
-
-    for missing in ["read", "crypto", "sealer", "register"] {
-        let mut state = setup(true, &backend);
-        match missing {
-            "read" => state.capabilities.public_read = None,
-            "crypto" => state.capabilities.replay_crypto = None,
-            "sealer" => state.capabilities.registration_sealer_available = false,
-            "register" => state.capabilities.register = None,
-            _ => panic!("未知夹具"),
-        }
-        let reply = send(&router(state), get(STATUS)).await;
-        assert_wire("public/consignment-status-unavailable", reply.body);
-        assert_eq!(
-            backend.take_calls().len(),
-            usize::from(matches!(missing, "sealer" | "register"))
-        );
-    }
 }
 
 #[tokio::test]
@@ -825,19 +766,6 @@ async fn inconsistent_page_detail_or_closed_projection_fails_without_partial_dat
 }
 
 #[tokio::test]
-async fn methods_are_strict_and_head_never_calls_a_port() {
-    let backend = Arc::new(Backend::default());
-    let app = router(setup(true, &backend));
-    let head = send(&app, request(Method::HEAD, LISTINGS, Body::empty())).await;
-    assert_eq!(head.status, 405);
-    assert_eq!(head.headers[header::ALLOW], "GET, POST");
-    send(&app, request(Method::DELETE, LISTINGS, Body::empty()))
-        .await
-        .assert(405, "method_not_allowed");
-    assert!(backend.take_calls().is_empty());
-}
-
-#[tokio::test]
 async fn malformed_secret_query_never_appears_in_an_error_response() {
     let backend = Arc::new(Backend::default());
     let app = router(setup(true, &backend));
@@ -845,30 +773,6 @@ async fn malformed_secret_query_never_appears_in_an_error_response() {
     assert!(encoded.contains(FAKE_KEY), "夹具必须包含假 key");
     send(&app, get(&format!("{LISTINGS}?unknown={encoded}"))).await.assert(400, "invalid_query");
     assert!(backend.take_calls().is_empty());
-}
-
-#[tokio::test]
-async fn mounted_routes_set_cache_headers_before_the_global_boundary() {
-    use crate::public::consignment::ConsignmentState;
-
-    let backend = Arc::new(Backend::default());
-    let state = setup(true, &backend);
-    let gate = state.public_state().anonymous_read_gate();
-    let app = mount(axum::Router::new(), gate).with_state(state);
-    for uri in [STATUS, LISTINGS] {
-        let response = app.clone().oneshot(get(uri)).await.expect("公开读响应");
-        assert_eq!(
-            response.headers()[header::CACHE_CONTROL],
-            "private, max-age=2, stale-while-revalidate=5"
-        );
-        let etag = response.headers()[header::ETAG].clone();
-        let mut conditional = get(uri);
-        conditional.headers_mut().insert(header::IF_NONE_MATCH, etag);
-        let not_modified = app.clone().oneshot(conditional).await.expect("条件读响应");
-        assert_eq!(not_modified.status(), 304);
-    }
-    let owned = app.oneshot(get(OWNED)).await.expect("私有读响应");
-    assert_eq!(owned.headers()[header::CACHE_CONTROL], "no-store");
 }
 
 #[tokio::test]

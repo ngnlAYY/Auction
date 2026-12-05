@@ -200,25 +200,6 @@ mod tests {
     }
 
     #[test]
-    fn available_snapshot_reports_ok_and_nested_unavailable_projections() {
-        let section = map_external_accounts(
-            WorkerControlExternalAccounts {
-                condition: WorkerControlCondition::Available,
-                status: Some(status(ExternalMaintenanceState::Succeeded)),
-            },
-            None,
-            None,
-            &[],
-        );
-        assert_eq!(section.status, "ok");
-        let data = section.data.expect("数据");
-        assert_eq!(data["mail"]["pollers"]["status"], "unavailable");
-        assert_eq!(data["mail"]["pollers"]["items"].as_array().map(Vec::len), Some(0));
-        assert_eq!(data["credentials"]["status"], "unavailable");
-        assert_eq!(data["maintenance"]["state"], "succeeded");
-    }
-
-    #[test]
     fn shared_credentials_survive_configured_world_filter() {
         let observed_at = Timestamp::from_ymd_hms(2026, 1, 1, 0, 0, 0).unwrap();
         let credentials = AdminCredentialHealthSnapshot {

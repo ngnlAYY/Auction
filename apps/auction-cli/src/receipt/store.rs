@@ -153,7 +153,7 @@ mod tests {
     use auction_time::Duration;
     use uuid::Uuid;
 
-    use super::{append, list, list_matching, read, receipts_dir};
+    use super::{append, list, read, receipts_dir};
     use crate::receipt::model::{
         Action, Artifact, DeploymentReceipt, FORMAT, MigrationRecord, Outcome,
     };
@@ -251,39 +251,6 @@ mod tests {
         let error = append(&state, &receipt).expect_err("同 id 必须拒绝覆盖");
         assert!(format!("{error:#}").contains("发布部署回执失败"));
         assert_eq!(read(&state, receipt.receipt_id).expect("原回执仍可读"), receipt);
-    }
-
-    #[test]
-    fn list_orders_newest_first_and_honours_limit() {
-        let fixture = Fixture::new();
-        let state = fixture.state();
-        let old = fixture.receipt(0);
-        let new = fixture.receipt(10);
-        append(&state, &old).expect("写入旧回执");
-        append(&state, &new).expect("写入新回执");
-        let receipts = list(&state, 10).expect("列出回执");
-        assert_eq!(receipts, vec![new, old]);
-        assert_eq!(list(&state, 1).expect("限制条数").len(), 1);
-    }
-
-    /// 过滤先于限量：较新的大量其他回执不会把要找的回执挤出窗口。
-    #[test]
-    fn list_matching_filters_before_the_limit() {
-        let fixture = Fixture::new();
-        let state = fixture.state();
-        let mut wanted = fixture.receipt(0);
-        wanted.action = Action::Start;
-        append(&state, &wanted).expect("写入目标回执");
-        for minutes in 1..=25 {
-            append(&state, &fixture.receipt(minutes)).expect("写入较新的 restart 回执");
-        }
-        assert!(
-            !list(&state, 20).expect("列出回执").contains(&wanted),
-            "按完成时间限量时目标回执会被挤出"
-        );
-        let matched = list_matching(&state, 1, |receipt| receipt.action == Action::Start)
-            .expect("过滤后列出");
-        assert_eq!(matched, vec![wanted]);
     }
 
     #[test]

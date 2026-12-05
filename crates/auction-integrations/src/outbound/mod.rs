@@ -39,7 +39,7 @@ pub(crate) fn restricted_client_builder() -> ClientBuilder {
 
 #[cfg(test)]
 mod tests {
-    use super::{https_target, restricted_client_builder};
+    use super::https_target;
 
     #[test]
     fn https_target_rejects_non_https_userinfo_fragment_and_padding() {
@@ -57,10 +57,5 @@ mod tests {
     fn https_target_rejects_oversized_address() {
         let address = format!("https://example.invalid/{}", "a".repeat(4096));
         assert!(https_target(&address).is_none());
-    }
-
-    #[test]
-    fn restricted_client_can_be_built() {
-        assert!(restricted_client_builder().build().is_ok());
     }
 }

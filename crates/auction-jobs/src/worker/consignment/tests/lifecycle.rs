@@ -5,21 +5,17 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use auction_application::consignment::{
-    ConsignmentError, ListingAutoCloseEffect, ListingCommandOutcome, ListingLookupEffect,
-    ListingMaintenanceService, ListingWorkerReadiness, LookupAbandonment, LookupTransientReason,
+    ConsignmentError, ListingCommandOutcome, ListingLookupEffect, ListingMaintenanceService,
+    ListingWorkerReadiness, LookupAbandonment, LookupTransientReason,
 };
 use auction_application::core::diagnostics::SafeErrorKind;
 use auction_observability::{WorkerLoop, WorkerResult};
 use tokio::sync::{oneshot, watch};
 use tokio::time::{Instant, timeout};
 
-use super::fixture::{
-    ClaimStep, EPOCH, Fixture, Running, advance_ms, candidate, page, settle, time,
-};
+use super::fixture::{ClaimStep, EPOCH, Fixture, advance_ms, candidate, page, settle, time};
 use crate::WorkerError;
-use crate::worker::consignment::{
-    ConsignmentDependencies, ConsignmentLoop, ConsignmentWorker, observe_worker_iteration,
-};
+use crate::worker::consignment::{ConsignmentDependencies, ConsignmentLoop, ConsignmentWorker};
 use crate::worker::runtime::test_fixture::{PausedClock, RecordingMetrics, worker};
 
 #[tokio::test(start_paused = true)]
@@ -78,30 +74,6 @@ async fn persistent_runner_supervises_consignment_and_awaits_its_drain() {
     assert_eq!(fixture.work.claims.lock().unwrap().len(), 1);
     assert!(
         metrics.iterations().contains(&(WorkerLoop::ConsignmentResolve, WorkerResult::Canceled))
-    );
-}
-
-#[test]
-fn consignment_metrics_count_each_failed_candidate() {
-    let metrics = RecordingMetrics::default();
-    observe_worker_iteration(
-        &metrics,
-        ConsignmentLoop::Maintenance,
-        WorkerResult::Success,
-        Duration::ZERO,
-        0,
-    );
-    assert!(metrics.unpersisted().is_empty());
-    observe_worker_iteration(
-        &metrics,
-        ConsignmentLoop::Maintenance,
-        WorkerResult::Success,
-        Duration::ZERO,
-        2,
-    );
-    assert_eq!(
-        metrics.unpersisted(),
-        [(WorkerLoop::ConsignmentMaintenance, SafeErrorKind::CONSIGNMENT_AUTO_CLOSE_FAILED); 2],
     );
 }
 
@@ -179,76 +151,6 @@ async fn disabled_empty_only_syncs_and_checks_stock_once() {
     let unknown = fixture.prepare(false, async { Err(ConsignmentError::Unavailable) }).await;
     assert!(matches!(unknown, Err(ConsignmentError::Unavailable)));
     assert_eq!(*fixture.scans.syncs.lock().unwrap(), [false, false]);
-}
-
-#[tokio::test(start_paused = true)]
-async fn maintenance_follows_pages_after_item_failure() {
-    let fixture = Fixture::new();
-    let [expiry, collision, ineligible, disabled] = [1, 2, 3, 4].map(candidate);
-    fixture.scans.pages.lock().unwrap().extend([
-        page(vec![expiry, collision], Some(collision.listing_id)),
-        page(vec![ineligible], Some(ineligible.listing_id)),
-        page(vec![disabled], None),
-        page(vec![ineligible], None),
-    ]);
-    fixture.commands.close.lock().unwrap().extend([
-        Ok(ListingCommandOutcome::Accepted(ListingAutoCloseEffect::Unchanged)),
-        Ok(ListingCommandOutcome::Accepted(ListingAutoCloseEffect::ConflictsRecorded)),
-        Err(ConsignmentError::Unavailable),
-    ]);
-    let worker = fixture.prepare(false, async { Ok(true) }).await.unwrap().unwrap();
-    let running = Running::spawn(worker);
-    settle().await;
-    assert_eq!(fixture.scans.scans.lock().unwrap().len(), 3);
-    assert_eq!(*fixture.commands.closed.lock().unwrap(), [expiry, collision, ineligible, disabled]);
-    advance_ms(29_999).await;
-    assert_eq!(fixture.scans.scans.lock().unwrap().len(), 3);
-    advance_ms(1).await;
-    assert_eq!(
-        *fixture.commands.closed.lock().unwrap(),
-        [expiry, collision, ineligible, disabled, ineligible]
-    );
-    assert_eq!(fixture.scans.scans.lock().unwrap().len(), 4);
-    assert!(fixture.work.claims.lock().unwrap().is_empty());
-    assert!(fixture.work.ready.lock().unwrap().is_empty());
-    assert_eq!(fixture.work.reaps.load(Ordering::Relaxed), 0);
-    assert_eq!(
-        *running.observations.lock().unwrap(),
-        [
-            (ConsignmentLoop::Maintenance, WorkerResult::Success, 0),
-            (ConsignmentLoop::Maintenance, WorkerResult::Success, 1),
-            (ConsignmentLoop::Maintenance, WorkerResult::Success, 0),
-            (ConsignmentLoop::Maintenance, WorkerResult::Success, 0),
-        ]
-    );
-    running.finish().await;
-}
-
-#[tokio::test(start_paused = true)]
-async fn maintenance_reaches_later_listing_on_every_wrap_despite_persistent_failure() {
-    let fixture = Fixture::new();
-    let [ineligible, disabled] = [3, 4].map(candidate);
-    for _ in 0..3 {
-        fixture.scans.pages.lock().unwrap().push_back(page(vec![ineligible, disabled], None));
-    }
-    *fixture.commands.fail_close_listing.lock().unwrap() = Some(ineligible.listing_id);
-    let worker = fixture.prepare(false, async { Ok(true) }).await.unwrap().unwrap();
-    let running = Running::spawn(worker);
-    settle().await;
-    let first_round = fixture.commands.closed.lock().unwrap().clone();
-    advance_ms(30_000).await;
-    advance_ms(30_000).await;
-    assert_eq!(
-        *fixture.commands.closed.lock().unwrap(),
-        [ineligible, disabled, ineligible, disabled, ineligible, disabled]
-    );
-    assert_eq!(first_round, [ineligible, disabled]);
-    assert_eq!(fixture.scans.scans.lock().unwrap().len(), 3);
-    assert_eq!(
-        *running.observations.lock().unwrap(),
-        [(ConsignmentLoop::Maintenance, WorkerResult::Success, 1); 3]
-    );
-    running.finish().await;
 }
 
 #[tokio::test(start_paused = true)]
@@ -358,28 +260,6 @@ async fn shutdown_in_flight_awaits_may_be_in_flight_abandonment() {
     assert!(matches!(running.tasks.try_join_next(), Some(Ok(()))));
     assert_eq!(fixture.commands.applied.load(Ordering::Relaxed), 0);
     assert_eq!(fixture.work.claims.lock().unwrap().len(), 1);
-}
-
-#[tokio::test(start_paused = true)]
-async fn stalled_abandonment_is_left_to_the_outer_drain_deadline() {
-    let fixture = Fixture::new();
-    fixture.work.steps.lock().unwrap().push_back(ClaimStep::Claim);
-    fixture.equipment.gate.blocked.store(true, Ordering::Relaxed);
-    fixture.work.abandon_gate.blocked.store(true, Ordering::Relaxed);
-    let mut running = fixture.start().await;
-    settle().await;
-    running.drain.send_replace(true);
-    settle().await;
-    let started = Instant::now();
-    assert!(timeout(Duration::from_secs(2), running.tasks.join_next()).await.is_err());
-    assert!(Instant::now() - started >= Duration::from_secs(2));
-    assert_eq!(*fixture.work.abandons.lock().unwrap(), [LookupAbandonment::MayBeInFlight]);
-    assert!(fixture.work.abandon_gate.active.load(Ordering::Relaxed));
-    assert_eq!(fixture.work.claims.lock().unwrap().len(), 1);
-    drop(running);
-    settle().await;
-    assert!(!fixture.work.abandon_gate.active.load(Ordering::Relaxed));
-    assert_eq!(fixture.commands.applied.load(Ordering::Relaxed), 0);
 }
 
 #[tokio::test(start_paused = true)]

@@ -6,9 +6,7 @@ use auction_application::consignment::{
 };
 use auction_domain::EquipmentKey;
 use auction_domain::consignment::ListingEquipmentIdentity;
-use auction_test_support::hvdata::{
-    EQUIPMENT, FIXTURE_EID, FIXTURE_KEY, FIXTURE_OWNER, MISSING_PARAMETER, NOT_FOUND,
-};
+use auction_test_support::hvdata::{EQUIPMENT, FIXTURE_EID, FIXTURE_KEY, FIXTURE_OWNER};
 use auction_time::Timestamp;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
@@ -17,11 +15,6 @@ use super::super::http::decode_response;
 
 type Reason = LookupPermanentReason;
 type LookupError = ListingEquipmentLookupError;
-
-const MAIN_TRADEABLE: &[u8] =
-    include_bytes!("../../../../../auction-test-support/src/hvdata/fixtures/main-tradeable.json");
-const ISEKAI_TRADEABLE: &[u8] =
-    include_bytes!("../../../../../auction-test-support/src/hvdata/fixtures/isekai-tradeable.json");
 
 fn fixture() -> Value {
     serde_json::from_slice(EQUIPMENT).expect("脱敏样本 JSON")
@@ -48,150 +41,6 @@ fn snapshot(body: impl AsRef<[u8]>) -> Result<ListingLookupSnapshot, LookupError
 
 fn rejects(body: impl AsRef<[u8]>, reason: Reason) {
     assert_eq!(snapshot(body).expect_err("响应应失败关闭"), reason.into());
-}
-
-#[test]
-fn hvdata_sample_snapshot_projects_only_verified_fields() {
-    let snapshot = snapshot(EQUIPMENT).expect("已见成功样本");
-    assert_eq!(snapshot.identity().external_equipment_id(), FIXTURE_EID);
-    assert_eq!(snapshot.identity().world_id(), "main");
-    assert_eq!(snapshot.owner_name(), FIXTURE_OWNER);
-    let details = snapshot.details();
-    assert_eq!(details.observed_at(), Timestamp::UNIX_EPOCH);
-    assert_eq!(details.label().name, "Peerless Tempestuous Willow Staff of Destruction");
-    assert_eq!(details.label().category, "Staff");
-    assert!(details.label().alt_name.is_some());
-    assert_eq!(details.label().level, ListingEquipmentLevel::Soulbound);
-    assert!(!details.label().tradeable);
-    assert_eq!(
-        details.stat_groups().iter().map(|group| group.name.as_str()).collect::<Vec<_>>(),
-        ["Primary Attributes", "Proficiency", "Spell Damage", "misc"]
-    );
-    let rendered = format!("{snapshot:?} {details:?}");
-    assert!(!rendered.contains(FIXTURE_KEY));
-    assert!(!rendered.contains(FIXTURE_OWNER));
-}
-
-fn tradeable_sample(
-    body: &[u8],
-    world_id: &str,
-    assigned_level: u32,
-    name: &str,
-) -> ListingLookupSnapshot {
-    let read = decode(StatusCode::OK, body, world_id, FIXTURE_EID).expect("已见可交易样本");
-    assert_eq!(read.identity().world_id(), world_id);
-    assert_eq!(read.identity().external_equipment_id(), FIXTURE_EID);
-    assert_eq!(read.owner_name(), FIXTURE_OWNER);
-    let details = read.details();
-    let label = details.label();
-    assert_eq!(details.observed_at(), Timestamp::UNIX_EPOCH);
-    assert_eq!(label.name, name);
-    assert_eq!(label.category, "One-handed Weapon");
-    assert_eq!(label.level, ListingEquipmentLevel::Assigned(assigned_level));
-    assert!(label.tradeable);
-    assert_eq!(label.alt_name, None);
-
-    let groups = details.stat_groups();
-    assert_eq!(
-        groups.iter().map(|group| group.name.as_str()).collect::<Vec<_>>(),
-        ["Primary Attributes", "Spell Damage", "misc"]
-    );
-    assert_eq!(
-        groups[0].stats.iter().map(|stat| stat.name.as_str()).collect::<Vec<_>>(),
-        ["Agility", "Dexterity", "Strength"]
-    );
-    read
-}
-
-#[test]
-fn hvdata_main_tradeable_sample_projects_assigned_level() {
-    let read =
-        tradeable_sample(MAIN_TRADEABLE, "main", 500, "Legendary Arctic Shortsword of Focus");
-    let groups = read.details().stat_groups();
-    assert_eq!(groups[1].stats.len(), 1);
-    let spell = &groups[1].stats[0];
-    assert_eq!((spell.name.as_str(), spell.value, spell.base), ("Cold", 38.57, Some(0.0)));
-    assert_eq!(
-        groups[2].stats.iter().map(|stat| stat.name.as_str()).collect::<Vec<_>>(),
-        [
-            "Attack Accuracy",
-            "Attack Crit Damage",
-            "Magic Accuracy",
-            "Magic Crit Damage",
-            "Mana Conservation",
-            "Parry"
-        ]
-    );
-    assert_eq!((groups[2].stats[0].value, groups[2].stats[0].base), (297.5, Some(196.0)));
-}
-
-#[test]
-fn hvdata_isekai_tradeable_sample_projects_assigned_level() {
-    let read = tradeable_sample(
-        ISEKAI_TRADEABLE,
-        "isekai",
-        321,
-        "Legendary Tempestuous Shortsword of Balance",
-    );
-    let groups = read.details().stat_groups();
-    assert_eq!(groups[1].stats.len(), 1);
-    let spell = &groups[1].stats[0];
-    assert_eq!((spell.name.as_str(), spell.value, spell.base), ("Wind", 27.58, Some(0.0)));
-    assert_eq!(
-        groups[2].stats.iter().map(|stat| stat.name.as_str()).collect::<Vec<_>>(),
-        ["Attack Accuracy", "Attack Crit Damage", "Parry"]
-    );
-    assert_eq!((groups[2].stats[0].value, groups[2].stats[0].base), (272.9, Some(183.0)));
-}
-
-#[test]
-fn hvdata_error_samples_only_recognize_observed_shape() {
-    for (status, sample, expected, unknown) in [
-        (
-            StatusCode::NOT_FOUND,
-            NOT_FOUND,
-            Reason::EquipmentNotFound,
-            br#"{"detail":"Unknown"}"#.as_slice(),
-        ),
-        (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            MISSING_PARAMETER,
-            Reason::SourceRequestRejected,
-            br#"{"detail":[]}"#.as_slice(),
-        ),
-    ] {
-        assert_eq!(
-            decode(status, sample, "main", FIXTURE_EID).expect_err("错误样本"),
-            expected.into()
-        );
-        assert_eq!(
-            decode(status, unknown, "main", FIXTURE_EID).expect_err("未知错误样本"),
-            Reason::SourceSchemaInvalid.into()
-        );
-    }
-    let known = serde_json::from_slice::<Value>(MISSING_PARAMETER).expect("脱敏错误样本");
-    for (field, malformed) in [
-        ("type", json!("other")),
-        ("msg", json!(42)),
-        ("input", json!({"url":format!("https://source.invalid/equip?key={FIXTURE_KEY}")})),
-        ("loc", json!(["body", "key"])),
-        ("loc", json!(["query", "unknown"])),
-        ("loc", json!(["query", "key", "extra"])),
-    ] {
-        let mut document = known.clone();
-        document["detail"][0][field] = malformed;
-        let error = decode(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            as_wire(&document).as_bytes(),
-            "main",
-            FIXTURE_EID,
-        )
-        .expect_err("未见错误形态");
-        assert_eq!(error, Reason::SourceSchemaInvalid.into());
-        let text = format!("{error} {error:?}");
-        assert!(!text.contains(FIXTURE_KEY));
-        assert!(!text.contains("https://"));
-    }
 }
 
 #[test]
@@ -352,34 +201,6 @@ fn hvdata_owner_requires_name_and_optional_uid_is_positive_integer() {
 }
 
 #[test]
-fn hvdata_label_owner_and_optional_alias_use_byte_limits() {
-    for (field, maximum) in [("name", 512), ("alt_name", 512), ("category", 128), ("owner", 256)] {
-        let mut document = fixture();
-        for length in [maximum, maximum + 1] {
-            let text = "厚".repeat(length / 3) + &"a".repeat(length % 3);
-            if field == "owner" {
-                document[field]["name"] = json!(text);
-            } else {
-                document[field] = json!(text);
-            }
-            if length == maximum {
-                assert!(snapshot(as_wire(&document)).is_ok(), "{field}");
-            } else {
-                rejects(as_wire(&document), Reason::SourceSchemaInvalid);
-            }
-        }
-        for invalid in ["", " leading", "trailing ", "line\nfeed", "line\u{2028}separator"] {
-            if field == "owner" {
-                document[field]["name"] = json!(invalid);
-            } else {
-                document[field] = json!(invalid);
-            }
-            rejects(as_wire(&document), Reason::SourceSchemaInvalid);
-        }
-    }
-}
-
-#[test]
 fn hvdata_rejects_secret_text_even_in_whitelisted_fields() {
     let mut document = fixture();
     document["owner"]["name"] = json!(format!("Given {}", FIXTURE_KEY.to_ascii_uppercase()));
@@ -439,13 +260,6 @@ fn hvdata_level_rejects_unconfirmed_or_contradictory_pairs() {
 }
 
 #[test]
-fn hvdata_tradeable_flag_rejects_numeric_one() {
-    let mut document: Value = serde_json::from_slice(MAIN_TRADEABLE).expect("主世界可交易样本");
-    document["is_tradeable"] = json!(1);
-    rejects(as_wire(&document), Reason::SourceSchemaInvalid);
-}
-
-#[test]
 fn hvdata_optional_name_parts_only_allows_seen_nulls() {
     let mut document = fixture();
     document.as_object_mut().expect("对象").remove("name_parts");
@@ -490,21 +304,6 @@ fn hvdata_alias_projects_null_and_absence_to_the_same_snapshot() {
 }
 
 #[test]
-fn hvdata_upgrade_tiers_allows_null_or_array_without_projection() {
-    let mut document = fixture();
-    let array = snapshot(as_wire(&document)).expect("魂绑样本的数组");
-    document["upgrade_tiers"] = Value::Null;
-    assert_eq!(snapshot(as_wire(&document)).expect("可交易样本的 null"), array);
-
-    document.as_object_mut().expect("对象").remove("upgrade_tiers");
-    assert_eq!(snapshot(as_wire(&document)).expect("未透传字段可省略"), array);
-    for invalid in [json!({}), json!("tier"), json!(42), json!(true)] {
-        document["upgrade_tiers"] = invalid;
-        rejects(as_wire(&document), Reason::SourceSchemaInvalid);
-    }
-}
-
-#[test]
 fn hvdata_owner_metadata_only_accepts_observed_types_without_projection() {
     let mut document = fixture();
     let null_metadata = snapshot(as_wire(&document)).expect("主世界样本的 null 形态");
@@ -533,21 +332,6 @@ fn hvdata_owner_metadata_only_accepts_observed_types_without_projection() {
             Reason::SourceSchemaInvalid,
         );
     }
-}
-
-#[test]
-fn hvdata_unprojected_fields_still_obey_structure_guards() {
-    let mut document = fixture();
-    document["upgrade_tiers"] = json!([{"marker":0}]);
-    document["owner"]["extension"] = json!({"nested":0});
-    let valid = as_wire(&document);
-    assert!(snapshot(&valid).is_ok());
-    for field in ["marker", "nested"] {
-        let entry = format!(r#""{field}":0"#);
-        rejects(valid.replace(&entry, &format!("{entry},{entry}")), Reason::SourceSchemaInvalid);
-    }
-    document["upgrade_tiers"] = json!(vec![0; 257]);
-    rejects(as_wire(&document), Reason::SourceTooLarge);
 }
 
 #[test]

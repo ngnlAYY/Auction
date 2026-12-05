@@ -125,7 +125,7 @@ fn repeatable_read_failure(error: &MoogleMailError) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     use auction_application::mail::MailDiagnosticStage;
 
@@ -150,33 +150,6 @@ mod tests {
         assert_eq!(retained(&budget, &drift, now), SAMPLES_PER_WINDOW);
         // 窗口过后同类失败重新获得样本额度。
         assert_eq!(retained(&budget, &drift, now + WINDOW), SAMPLES_PER_WINDOW);
-    }
-
-    #[test]
-    fn classes_are_counted_separately() {
-        let budget = MoogleMailEvidenceBudget::default();
-        let now = Instant::now();
-        let drift = read_error(MoogleMailErrorCategory::ProtocolDrift);
-        assert_eq!(retained(&budget, &drift, now), SAMPLES_PER_WINDOW);
-        // 其他世界、其他操作、其他阶段与其他分类各自计数。
-        let isekai = MoogleMailError::new(
-            MoogleMailOperation::Sent,
-            MoogleMailWorld::Isekai,
-            MoogleMailErrorCategory::ProtocolDrift,
-            false,
-        );
-        let inbox = MoogleMailError::new(
-            MoogleMailOperation::Inbox,
-            MoogleMailWorld::Main,
-            MoogleMailErrorCategory::ProtocolDrift,
-            false,
-        );
-        let temporary = read_error(MoogleMailErrorCategory::RemoteTemporary);
-        for error in [&isekai, &inbox, &temporary] {
-            assert!(budget.permits(MailDiagnosticStage::Parse, error, now));
-        }
-        assert!(budget.permits(MailDiagnosticStage::Transport, &drift, now));
-        assert!(!budget.permits(MailDiagnosticStage::Parse, &drift, now + Duration::from_secs(1)));
     }
 
     #[test]

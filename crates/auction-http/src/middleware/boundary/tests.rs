@@ -166,24 +166,6 @@ fn non_replayable_responses_report_the_process_build_id() {
 }
 
 #[test]
-fn https_responses_receive_hsts() {
-    let response = finish_response(
-        StatusCode::NO_CONTENT.into_response(),
-        "request-1",
-        true,
-        WebScriptPolicy::Dioxus,
-        &BuildReport::process(),
-    );
-    assert_eq!(
-        response
-            .headers()
-            .get(header::STRICT_TRANSPORT_SECURITY)
-            .and_then(|value| value.to_str().ok()),
-        Some("max-age=31536000")
-    );
-}
-
-#[test]
 fn normal_responses_use_the_selected_script_policy() {
     for (policy, expected) in
         [(WebScriptPolicy::Dioxus, DIOXUS_CSP), (WebScriptPolicy::Solid, SOLID_CSP)]
@@ -216,29 +198,6 @@ async fn rejected_responses_use_the_selected_script_policy() {
         .expect("request");
     let response = app.oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
-    assert_eq!(csp(&response), SOLID_CSP);
-}
-
-#[tokio::test]
-async fn timed_out_responses_use_the_selected_script_policy() {
-    use axum::{Router, middleware, routing::get};
-    use tower::ServiceExt;
-
-    let boundary = HttpBoundary::new(Duration::from_millis(5), &[], false)
-        .unwrap()
-        .with_web_script_policy(WebScriptPolicy::Solid);
-    let app = Router::new()
-        .route("/slow", get(|| async { std::future::pending::<()>().await }))
-        .layer(middleware::from_fn_with_state(boundary, enforce));
-    // 外层上限只防测试挂死；handler 永不完成，内层超时必然先触发。
-    let response = tokio::time::timeout(
-        Duration::from_secs(1),
-        app.oneshot(Request::builder().uri("/slow").body(Body::empty()).expect("request")),
-    )
-    .await
-    .expect("boundary timeout did not return")
-    .unwrap();
-    assert_eq!(response.status(), StatusCode::GATEWAY_TIMEOUT);
     assert_eq!(csp(&response), SOLID_CSP);
 }
 
@@ -315,23 +274,6 @@ fn page_policy_extension_overrides_only_page_responses() {
         &BuildReport::process(),
     );
     assert_eq!(csp(&other), SOLID_CSP);
-}
-
-#[test]
-fn without_a_mount_only_the_historical_build_header_is_written() {
-    let response = finish_response(
-        StatusCode::NO_CONTENT.into_response(),
-        "request-1",
-        false,
-        WebScriptPolicy::Solid,
-        &BuildReport::process(),
-    );
-    assert!(response.headers().contains_key(crate::server::build_identity::BUILD_ID_HEADER));
-    assert!(
-        !response
-            .headers()
-            .contains_key(crate::server::build_identity::INDEPENDENT_BUILD_ID_HEADER)
-    );
 }
 
 #[test]

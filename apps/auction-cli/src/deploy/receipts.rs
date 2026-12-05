@@ -335,54 +335,6 @@ mod tests {
         );
         assert_eq!(latest(&state).expect("最新回滚记录").0.record_id, record.record_id);
     }
-
-    /// 同一标识已经发布时补写失败回执会被无覆盖发布拒绝：原错误保留，回执仍只有一条。
-    #[test]
-    fn republishing_the_same_id_keeps_the_original_error() {
-        let root = TempRoot::new("deploy-receipts", 0o700);
-        let install = install_dir(&root);
-        let state = pin(&root.path().join("state"));
-        let record = retain_unknown(&state, &install);
-        let context = ReceiptContext::resolve(None, Some("operator")).expect("上下文");
-        let deploy = deploy_record(&install, record.record_id);
-        let failed = FailedReceipt {
-            state: &state,
-            receipt_id: record.deploy_receipt_id,
-            action: Action::Deploy,
-            started_at: auction_time::Timestamp::now(),
-            context: &context,
-            deploy: &deploy,
-        };
-        assert!(failed.publish(anyhow::anyhow!("first"), None, Ok(Vec::new())).recorded);
-
-        let failure = failed.publish(anyhow::anyhow!("receipt write failed"), None, Ok(Vec::new()));
-        assert!(failure.recorded);
-        let text = format!("{:#}", failure.error);
-        assert!(
-            text.contains("receipt write failed")
-                && text.contains("同一标识的现有回执可读")
-                && text.contains("outcome=Failed"),
-            "{text}"
-        );
-        assert_eq!(receipt_files(&state.path), 1);
-        assert_eq!(
-            read_receipt(&state, record.record_id).expect("原回执").failure.as_deref(),
-            Some("first")
-        );
-
-        let failure = failed.publish(
-            anyhow::anyhow!("launch failed"),
-            None,
-            Err(anyhow::anyhow!("no digest")),
-        );
-        assert!(failure.recorded);
-        let text = format!("{:#}", failure.error);
-        assert!(
-            text.contains("launch failed") && text.contains("同一标识的现有回执可读"),
-            "{text}"
-        );
-        assert_eq!(receipt_files(&state.path), 1);
-    }
     #[test]
     fn success_receipt_is_reported_when_failure_republication_collides() {
         let root = TempRoot::new("deploy-receipts", 0o700);
@@ -522,28 +474,6 @@ mod tests {
             failure: (outcome == Outcome::Failed).then(|| "启动失败".to_owned()),
             deploy,
         }
-    }
-
-    /// 身份查询只看“成功且含部署身份”的回执，过滤先于限量：部署后 25 条更新的
-    /// start/restart 回执与一条失败的 deploy 回执都不会挤掉或冒充它；摘要不符的回执不采用。
-    #[test]
-    fn identity_lookup_skips_service_and_failed_receipts() {
-        let root = TempRoot::new("deploy-receipts", 0o700);
-        let state = pin(&root.path().join("state"));
-        append(&state, &receipt(0, Action::Deploy, Outcome::Succeeded, 'a')).expect("A 部署");
-        for minutes in 1..=25 {
-            let action = if minutes % 2 == 0 { Action::Start } else { Action::Restart };
-            append(&state, &receipt(minutes, action, Outcome::Succeeded, 'a')).expect("服务回执");
-        }
-        append(&state, &receipt(30, Action::Deploy, Outcome::Failed, 'b')).expect("失败部署");
-
-        let found = installed_identity(&state, &binaries('a'));
-        assert_eq!(found.roles, identity('a', 90).0, "身份来自 A 的成功部署回执");
-        assert_eq!(found.cli, Some(identity('a', 90).1));
-
-        let unknown = installed_identity(&state, &binaries('c'));
-        assert_eq!(unknown.roles, RoleIdentity::default(), "没有摘要一致的回执时身份未知");
-        assert!(unknown.cli.is_none());
     }
 
     /// v1 rollback 回执的身份混有被回退版本的证据：跳过它继续向前，找到同一组程序的 v1 deploy

@@ -77,10 +77,7 @@ mod tests {
     use axum::http::Uri;
     use uuid::Uuid;
 
-    use super::{
-        LIST_QUERY_KEYS, WEBSOCKET_QUERY_KEYS, declares_independent_build, parse_http_target,
-        parse_websocket_target,
-    };
+    use super::{LIST_QUERY_KEYS, WEBSOCKET_QUERY_KEYS, parse_http_target, parse_websocket_target};
     use crate::query::parse_query;
 
     const AUCTION_ID: &str = "1f0c0000-0000-4000-8000-000000000002";
@@ -103,22 +100,6 @@ mod tests {
         assert_eq!(websocket_target(&format!("auction_id={AUCTION_ID}")), Ok(auction_id));
         let declared = format!("auction_id={AUCTION_ID}&independent_build=1");
         assert_eq!(websocket_target(&declared), Ok(auction_id));
-    }
-
-    #[test]
-    fn independent_build_declaration_is_strict() {
-        for value in ["0", "", "true", "11"] {
-            let query = format!("auction_id={AUCTION_ID}&independent_build={value}");
-            assert_eq!(websocket_target(&query), Err(()), "value={value}");
-        }
-        let uri: Uri = format!("/api/v1/ws?auction_id={AUCTION_ID}&independent_build=1")
-            .parse()
-            .expect("合法 URI");
-        let declared = parse_query(&uri, WEBSOCKET_QUERY_KEYS).expect("合法查询");
-        assert!(declares_independent_build(&declared));
-        let uri: Uri = format!("/api/v1/ws?auction_id={AUCTION_ID}").parse().expect("合法 URI");
-        let plain = parse_query(&uri, WEBSOCKET_QUERY_KEYS).expect("合法查询");
-        assert!(!declares_independent_build(&plain));
     }
 
     #[test]

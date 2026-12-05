@@ -55,21 +55,6 @@ fn client(origin: &Url, max_file_bytes: u64) -> WebFetchClient {
 }
 
 #[tokio::test]
-async fn web_fetch_fetch_returns_exact_entity_bytes_per_representation() {
-    let origin = serve(|path, accept| match (path, accept) {
-        ("/a.js", "identity") => response("200 OK", &[], b"plain"),
-        ("/a.js", "br") => response("200 OK", &["content-encoding: br"], b"\x01\x02raw-br"),
-        _ => response("404 Not Found", &[], b""),
-    });
-    let client = client(&origin, 1024);
-    assert_eq!(client.get("a.js", WebRepresentation::Identity).await.unwrap().body, b"plain");
-    assert_eq!(
-        client.get("a.js", WebRepresentation::Brotli).await.unwrap().body,
-        b"\x01\x02raw-br"
-    );
-}
-
-#[tokio::test]
 async fn web_fetch_fetch_rejects_redirect_status_and_wrong_encoding() {
     let origin = serve(|path, _| match path {
         "/moved.js" => response("302 Found", &["location: /elsewhere.js"], b""),

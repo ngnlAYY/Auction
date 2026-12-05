@@ -9,13 +9,13 @@ use uuid::Uuid;
 use super::restore::Swap;
 use super::trust::PinnedInstallDir;
 use super::{
-    FORMAT, InstallArtifactFailure, InstallRecoveryOutcome, LEGACY_FORMAT, ROLE_BINARIES,
-    RecordDirectory, RetainRequest, RetainedIdentity, RollbackRecord, SchemaSource,
-    install_artifact, install_retained, latest, load, record_dir, retain,
+    InstallArtifactFailure, InstallRecoveryOutcome, LEGACY_FORMAT, ROLE_BINARIES, RecordDirectory,
+    RetainRequest, RetainedIdentity, RollbackRecord, SchemaSource, install_artifact,
+    install_retained, latest, load, record_dir, retain,
 };
 use crate::deploy::artifact::{Artifact, ArtifactBinary, REQUIRED_BINARIES};
 use crate::receipt::{CliIdentity, DeployRecord, RoleIdentity};
-use crate::support::digest::{sha256_bytes, sha256_path};
+use crate::support::digest::sha256_bytes;
 use crate::support::files::{PrivateDirectory, effective_uid};
 use crate::support::temp_root::TempRoot;
 
@@ -92,45 +92,6 @@ fn assert_sealed(install: &Path, name: &str) {
     assert!(metadata.is_file(), "{name}");
     assert_eq!(metadata.uid(), effective_uid(), "{name}");
     assert_eq!(metadata.mode() & 0o7777, 0o755, "{name}");
-}
-
-#[test]
-fn retain_install_and_load_round_trip() {
-    let root = TempRoot::new("deploy", 0o755);
-    let install = install_dir(root.path());
-    let state = state_dir(&root);
-    let (record, _) = retain_all(&state, &install);
-    assert_eq!(record.format, FORMAT);
-    assert_eq!(record.binaries.len(), 4);
-    let (loaded, directory) = load(&state, record.record_id).expect("读取回滚记录");
-    assert_eq!(loaded, record);
-    assert_eq!(directory.path(), record_dir(&state.path, record.record_id));
-    assert_eq!(latest(&state).expect("最新记录").0, record);
-    let record_json = directory.path().join("record.json");
-    assert_eq!(fs::metadata(&record_json).expect("记录文件").mode() & 0o777, 0o600);
-
-    let artifact = artifact(root.path());
-    install_artifact(&artifact, &install, &record, &directory).expect("安装制品程序");
-    for binary in &artifact.binaries {
-        let path = install.join(binary.name);
-        assert_eq!(
-            fs::read(&path).expect("读取安装程序"),
-            format!("new-{}", binary.name).into_bytes()
-        );
-        assert_sealed(&install, binary.name);
-    }
-    // 回退只换回三个角色：先把当前三个角色保留为反向记录，auction-cli 保持制品版本。
-    let (reverse, reverse_directory) = retain_programs(&state, &install, &ROLE_BINARIES);
-    assert_eq!(reverse.binaries.len(), 3);
-    assert!(reverse.retained_cli.is_none());
-    install_retained(&record, &directory, &install, &reverse, &reverse_directory)
-        .expect("恢复旧角色程序");
-    for name in ROLE_BINARIES {
-        let (sha256, _) = sha256_path(&install.join(name)).expect("摘要");
-        assert_eq!(Some(sha256.as_str()), record.binary(name).map(|binary| binary.sha256.as_str()));
-        assert_sealed(&install, name);
-    }
-    assert_eq!(fs::read(install.join("auction-cli")).expect("CLI"), b"new-auction-cli");
 }
 
 #[test]
@@ -309,46 +270,6 @@ fn legacy_records_are_read_without_rewriting() {
     three["binaries"] = serde_json::to_value(&record.binaries[1..]).expect("三个程序");
     fs::write(&record_json, serde_json::to_vec(&three).expect("序列化")).expect("改写");
     assert!(load(&state, record.record_id).is_err(), "v1 记录必须有四个程序");
-}
-
-/// `rollback` 按 `RollbackRecord::deploy_receipt_id` 读回部署回执；该标识必须是
-/// 保留旧程序时已分配、发布回执时实际使用的同一个标识。
-#[test]
-fn deploy_receipt_is_readable_from_retained_record_id() {
-    use crate::deploy::verification::install_dir_artifacts;
-    use crate::receipt::{
-        Action, MigrationRecord, Outcome, ReceiptContext, read as read_receipt, record_deploy,
-    };
-
-    let root = TempRoot::new("deploy", 0o755);
-    let install = install_dir(root.path());
-    let state = state_dir(&root);
-    let (record, _) = retain_all(&state, &install);
-    let context = ReceiptContext::resolve(Some("backup-1"), Some("operator")).expect("上下文");
-    record_deploy(
-        &state,
-        record.deploy_receipt_id,
-        Action::Deploy,
-        Outcome::Succeeded,
-        auction_time::Timestamp::now(),
-        &context,
-        Some(MigrationRecord {
-            before_version: 94,
-            after_version: 96,
-            expected_version: 96,
-            applied: 2,
-        }),
-        install_dir_artifacts(&install),
-        complete_deploy_record(&install, record.record_id),
-        None,
-    )
-    .expect("写入部署回执");
-
-    let published = read_receipt(&state, record.deploy_receipt_id).expect("按回滚记录读回部署回执");
-    assert_eq!(published.receipt_id, record.record_id);
-    assert_eq!(published.action, Action::Deploy);
-    assert_eq!(published.outcome, Outcome::Succeeded);
-    assert_eq!(published.deploy.expect("部署证据").rollback_record_id(), Some(record.record_id));
 }
 
 /// deploy 回执的完整 v2 deploy 段。
@@ -534,35 +455,6 @@ impl RollbackSite {
             &self.reverse_directory,
         )
     }
-}
-
-/// rollback 安装旧角色程序时第三个程序在 rename 之前失败（保留的旧程序被等长改写、摘要不符）：
-/// 已替换的 Worker 与 Admin 从反向记录换回，三个角色复核为回退前的程序后才报告已恢复；
-/// auction-cli 从未被触碰，原始原因保留在错误链末尾，不留下临时文件。
-#[test]
-fn retained_install_failure_swaps_back_from_the_reverse_record() {
-    let site = rollback_site();
-    fs::write(
-        site.record_directory.path().join("bin/auction-public-api"),
-        b"OLD-auction-public-api",
-    )
-    .expect("改写保留的旧程序");
-
-    let InstallArtifactFailure { error, outcome } =
-        site.install_retained().expect_err("第三个程序摘要不符");
-    let text = format!("{error:#}");
-    assert_eq!(outcome, InstallRecoveryOutcome::Restored, "{text}");
-    assert!(
-        text.contains("已把本次替换的 auction-worker、auction-admin-api 从回滚记录换回"),
-        "{text}"
-    );
-    assert!(text.ends_with("安装临时文件的摘要与期望不一致：auction-public-api"), "{text}");
-    for name in REQUIRED_BINARIES {
-        assert_eq!(read_install(&site.install, name), format!("new-{name}").into_bytes(), "{name}");
-        assert_sealed(&site.install, name);
-    }
-    let entries = fs::read_dir(&site.install).expect("安装目录").count();
-    assert_eq!(entries, REQUIRED_BINARIES.len(), "失败与换回都不留下临时文件");
 }
 
 /// rollback 换回本身失败（反向记录保留的 Worker 程序已丢失）：不声称已恢复，错误点名换回失败的

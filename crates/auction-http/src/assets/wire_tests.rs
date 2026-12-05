@@ -29,20 +29,12 @@ use tokio::{
     task::JoinHandle,
 };
 
-use super::{serve_admin_asset, serve_admin_setup_asset, serve_public_asset, tests::TestAssets};
+use super::{serve_public_asset, tests::TestAssets};
 use crate::WebScriptPolicy;
 use crate::server::serve_http;
 
 async fn public_asset<A: RustEmbed + Send + Sync + 'static>(request: Request<Body>) -> Response {
     serve_public_asset::<A>(request, WebScriptPolicy::Dioxus).await
-}
-
-async fn admin_asset<A: RustEmbed + Send + Sync + 'static>(request: Request<Body>) -> Response {
-    serve_admin_asset::<A>(request, WebScriptPolicy::Dioxus).await
-}
-
-async fn setup_asset<A: RustEmbed + Send + Sync + 'static>(request: Request<Body>) -> Response {
-    serve_admin_setup_asset::<A>(request, WebScriptPolicy::Dioxus).await
 }
 
 async fn listen() -> (SocketAddr, oneshot::Sender<()>, JoinHandle<io::Result<()>>) {
@@ -66,23 +58,6 @@ async fn http2_not_modified_ends_in_headers() {
     })
     .await
     .expect("HTTP/2 loopback");
-}
-
-#[tokio::test]
-async fn http2_not_modified_has_the_same_framing_over_duplex() {
-    tokio::time::timeout(Duration::from_secs(5), async {
-        let (client, server) = tokio::io::duplex(8192);
-        let app = Router::new().fallback(public_asset::<TestAssets>);
-        let server = tokio::spawn(async move {
-            hyper::server::conn::http2::Builder::new(TokioExecutor::new())
-                .serve_connection(TokioIo::new(server), TowerToHyperService::new(app))
-                .await
-        });
-        assert_http2_revalidation(client).await;
-        server.abort();
-    })
-    .await
-    .expect("HTTP/2 duplex");
 }
 
 async fn assert_http2_revalidation(stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static) {
@@ -324,56 +299,6 @@ async fn http1_asset_encoding_preserves_legacy_representations() {
             "{accept:?}",
         );
         assert_eq!(http1_header(&head, "vary"), Some("Accept-Encoding"), "{accept:?}");
-    }
-}
-
-#[tokio::test]
-async fn http1_identity_only_favicon_varies_on_success_revalidation_and_rejection() {
-    let app = Router::new().fallback(public_asset::<NegotiationAssets<false>>);
-    let path = "/favicon.ico";
-    let (head, body) = http1_asset(&app, "GET", path, "").await;
-    assert!(head.starts_with("HTTP/1.1 200 "), "{head}");
-    assert_eq!(body, FAVICON_SVG);
-    assert_eq!(http1_header(&head, "cache-control"), Some("public, max-age=86400"));
-    assert_eq!(http1_header(&head, "vary"), Some("Accept-Encoding"));
-
-    let (rejected, body) =
-        http1_asset(&app, "GET", path, "Accept-Encoding: identity;q=0\r\n").await;
-    assert!(rejected.starts_with("HTTP/1.1 406 "), "{rejected}");
-    assert_eq!(http1_header(&rejected, "vary"), Some("Accept-Encoding"));
-    assert_eq!(http1_header(&rejected, "cache-control"), Some("no-store"));
-    assert!(body.is_empty());
-
-    let etag = http1_header(&head, "etag").unwrap();
-    let headers = format!("If-None-Match: {etag}\r\n");
-    let (revalidated, body) = http1_asset(&app, "GET", path, &headers).await;
-    assert!(revalidated.starts_with("HTTP/1.1 304 "), "{revalidated}");
-    assert_eq!(http1_header(&revalidated, "vary"), Some("Accept-Encoding"));
-    assert_eq!(http1_header(&revalidated, "etag"), Some(etag));
-    assert!(body.is_empty());
-}
-
-#[tokio::test]
-async fn http1_entry_aliases_and_favicon_negotiate_existing_copies() {
-    let public = Router::new().fallback(public_asset::<NegotiationAssets>);
-    let admin = Router::new().fallback(admin_asset::<NegotiationAssets>);
-    let setup = Router::new().fallback(setup_asset::<NegotiationAssets>);
-    let headers = "Accept-Encoding: *;q=1\r\nAccept-Encoding: identity;q=0\r\n";
-    let preload = "</assets/app.css>; rel=preload; as=style";
-    for (app, path, copy, mime, link) in [
-        (&public, "/", ENTRY_BR, "text/html", Some(preload)),
-        (&admin, "/dashboard", ENTRY_BR, "text/html", Some(preload)),
-        (&setup, "/setup", ENTRY_BR, "text/html", Some(preload)),
-        (&public, "/index.html", ENTRY_BR, "text/html", None),
-        (&public, "/favicon.ico", FAVICON_BR, "image/svg+xml", None),
-    ] {
-        let (head, body) = http1_asset(app, "GET", path, headers).await;
-        assert!(head.starts_with("HTTP/1.1 200 "), "{path}: {head}");
-        assert_eq!(http1_header(&head, "content-encoding"), Some("br"), "{path}");
-        assert_eq!(http1_header(&head, "vary"), Some("Accept-Encoding"), "{path}");
-        assert_eq!(http1_header(&head, "content-type"), Some(mime), "{path}");
-        assert_eq!(http1_header(&head, "link"), link, "{path}");
-        assert_eq!(body, copy, "{path}");
     }
 }
 

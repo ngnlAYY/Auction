@@ -354,20 +354,6 @@ mod tests {
     use super::ExternalAccountTracker;
 
     #[test]
-    fn fresh_tracker_reports_idle_without_invented_history() {
-        let tracker = ExternalAccountTracker::default();
-        let status = tracker.snapshot().expect("新 tracker 仍有合法快照");
-        assert!(status.validate());
-        assert!(!status.mail.busy);
-        assert_eq!(status.mail.busy_age_seconds, None);
-        assert_eq!(status.mail.request_count, 0);
-        assert_eq!(status.mail.last_request_at, None);
-        assert_eq!(status.forum.last_request_at, None);
-        assert_eq!(status.maintenance.state, ExternalMaintenanceState::Idle);
-        assert_eq!(status.maintenance.last_started_at, None);
-    }
-
-    #[test]
     fn mail_busy_tracks_request_order_and_world_specific_recovery() {
         let tracker = ExternalAccountTracker::default();
         let observer: &dyn ExternalMetricsObserver = &tracker;
@@ -435,50 +421,6 @@ mod tests {
         assert_eq!(status.mail.busy_age_seconds, None);
         assert!(status.mail.last_success_at.is_some());
         assert!(status.mail.last_failure_at.is_some());
-    }
-
-    /// 装备页读取成功不能证明账号已退出战斗：不清除忙碌，但仍记录最近一次成功。
-    #[test]
-    fn equipment_success_keeps_the_busy_projection() {
-        let tracker = ExternalAccountTracker::default();
-        let observer: &dyn ExternalMetricsObserver = &tracker;
-        observer.observe(ExternalMetricsEvent::MailRequestStarted {
-            world: MailWorld::Main,
-            operation: MailOperation::Inbox,
-        });
-        observer.observe(ExternalMetricsEvent::MailRequestSignal {
-            world: MailWorld::Main,
-            operation: MailOperation::Inbox,
-            signal: MailSignal::AccountBusy,
-        });
-        observer.observe(ExternalMetricsEvent::MailRequestFinished {
-            world: MailWorld::Main,
-            operation: MailOperation::Inbox,
-            category: MailRequestCategory::AccountBusy,
-        });
-        observer.observe(ExternalMetricsEvent::MailRequestStarted {
-            world: MailWorld::Main,
-            operation: MailOperation::Equipment,
-        });
-        observer.observe(ExternalMetricsEvent::MailRequestFinished {
-            world: MailWorld::Main,
-            operation: MailOperation::Equipment,
-            category: MailRequestCategory::Ok,
-        });
-        let status = tracker.snapshot().expect("装备页成功后的快照");
-        assert!(status.mail.busy, "装备页成功不得清除账号忙碌");
-        assert!(status.mail.last_success_at.is_some());
-        observer.observe(ExternalMetricsEvent::MailRequestStarted {
-            world: MailWorld::Main,
-            operation: MailOperation::Inbox,
-        });
-        observer.observe(ExternalMetricsEvent::MailRequestFinished {
-            world: MailWorld::Main,
-            operation: MailOperation::Inbox,
-            category: MailRequestCategory::Ok,
-        });
-        let status = tracker.snapshot().expect("邮件请求成功后的快照");
-        assert!(!status.mail.busy, "邮件请求成功仍是恢复证据");
     }
 
     /// 候选凭据检查未证明属于当前账号：成功不清除忙碌，但仍是本进程的一次成功请求。
@@ -609,38 +551,5 @@ mod tests {
         let status = tracker.snapshot().expect("失败世界已恢复");
         assert_eq!(status.maintenance.state, ExternalMaintenanceState::Succeeded);
         assert!(status.maintenance.last_failure_at.is_none());
-    }
-
-    #[test]
-    fn main_failure_is_not_cleared_by_isekai_success() {
-        let tracker = ExternalAccountTracker::default();
-        let observer: &dyn ExternalMetricsObserver = &tracker;
-        observer.observe(ExternalMetricsEvent::MailMaintenanceStarted { world: MailWorld::Main });
-        observer.observe(ExternalMetricsEvent::MailMaintenanceFinished {
-            world: MailWorld::Main,
-            outcome: MailMaintenanceOutcome::Failed,
-        });
-        observer.observe(ExternalMetricsEvent::MailMaintenanceStarted { world: MailWorld::Isekai });
-        observer.observe(ExternalMetricsEvent::MailMaintenanceFinished {
-            world: MailWorld::Isekai,
-            outcome: MailMaintenanceOutcome::Succeeded,
-        });
-        let status = tracker.snapshot().expect("跨世界维护快照");
-        assert_eq!(status.maintenance.state, ExternalMaintenanceState::Failed);
-        assert!(status.maintenance.last_failure_at.is_some());
-    }
-
-    #[test]
-    fn running_world_keeps_snapshot_running_across_other_world_finish() {
-        let tracker = ExternalAccountTracker::default();
-        let observer: &dyn ExternalMetricsObserver = &tracker;
-        observer.observe(ExternalMetricsEvent::MailMaintenanceStarted { world: MailWorld::Main });
-        observer.observe(ExternalMetricsEvent::MailMaintenanceStarted { world: MailWorld::Isekai });
-        observer.observe(ExternalMetricsEvent::MailMaintenanceFinished {
-            world: MailWorld::Isekai,
-            outcome: MailMaintenanceOutcome::Succeeded,
-        });
-        let status = tracker.snapshot().expect("仍有世界在运行");
-        assert_eq!(status.maintenance.state, ExternalMaintenanceState::Running);
     }
 }

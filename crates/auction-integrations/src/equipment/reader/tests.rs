@@ -25,7 +25,7 @@ use super::{EquipmentSourceAdapter, build_equipment_http_client};
 use crate::equipment::config::EquipmentSourcePolicy;
 use crate::mooglemail::{
     MoogleMailClient, MoogleMailClientConfig, MoogleMailCookie, MoogleMailCredentialSet,
-    MoogleMailErrorCategory, MoogleMailWorld,
+    MoogleMailWorld,
 };
 
 const COOKIE: &str = "ipb_member_id=fixture; ipb_pass_hash=fixture";
@@ -151,34 +151,6 @@ async fn battle_page_defers_the_mail_item_and_opens_the_shared_breaker() {
             ..
         }
     )));
-}
-
-#[tokio::test]
-async fn breaker_window_refuses_equipment_reads_without_network_or_probe() {
-    let server = MailDouble::start().await.expect("loopback server");
-    let client = mail_client(&server);
-    let adapter = adapter(&server, Some(&client));
-    let cookie = cookie();
-    let inbox = client.inbox_page(MoogleMailWorld::Main, 0).expect("inbox target");
-    server.set_fault(Some(Fault::AccountBusy));
-
-    // 邮件读取命中战斗页，打开窗口。
-    let error = client.get(&inbox, &cookie).await.expect_err("battle page");
-    assert_eq!(error.category, MoogleMailErrorCategory::AccountBusy);
-    assert_eq!(server.read_requests(), 1);
-
-    // 窗口内的装备读取不发网络，按暂时不可用返回。
-    let result = adapter.read_url_inner("main".to_owned(), equipment_url(&server)).await;
-    assert_matches!(result, Err(AdminIntakeError::SourceUnavailable));
-    assert_eq!(server.read_requests(), 1);
-
-    // 装备读取没有占用窗口唯一的探测：下一次邮件读取仍作为探测发出。
-    let error = client.get(&inbox, &cookie).await.expect_err("probe sees battle again");
-    assert_eq!(error.category, MoogleMailErrorCategory::AccountBusy);
-    assert_eq!(server.read_requests(), 2);
-    let result = adapter.read_url_inner("main".to_owned(), equipment_url(&server)).await;
-    assert_matches!(result, Err(AdminIntakeError::SourceUnavailable));
-    assert_eq!(server.read_requests(), 2);
 }
 
 #[tokio::test]

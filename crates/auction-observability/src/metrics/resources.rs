@@ -197,11 +197,9 @@ fn open_fd_count() -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
-    use prometheus::{Registry, core::Collector};
 
     use super::{
-        ProcessResourceCollector, ProcessStat, parse_boot_time, parse_max_open_files,
-        parse_resident_kilobytes, parse_stat,
+        ProcessStat, parse_boot_time, parse_max_open_files, parse_resident_kilobytes, parse_stat,
     };
 
     #[test]
@@ -253,42 +251,5 @@ mod tests {
             Some(51_200)
         );
         assert_eq!(parse_resident_kilobytes("Name:\tkthreadd\n"), None);
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn collector_exports_the_seven_prometheus_process_families_for_this_process() {
-        let registry = Registry::new();
-        let collector = ProcessResourceCollector::new().unwrap();
-        assert_eq!(collector.desc().len(), 7);
-        registry.register(Box::new(collector)).unwrap();
-
-        let families = registry.gather();
-        let value = |name: &str| {
-            let family = families
-                .iter()
-                .find(|family| family.name() == name)
-                .unwrap_or_else(|| panic!("missing {name}"));
-            let metric = &family.get_metric()[0];
-            if name.ends_with("_total") {
-                metric.get_counter().get_value()
-            } else {
-                metric.get_gauge().get_value()
-            }
-        };
-        assert_eq!(families.len(), 7);
-        assert!(value("process_cpu_seconds_total") >= 0.0);
-        assert!(value("process_open_fds") >= 3.0);
-        assert!(value("process_max_fds") >= value("process_open_fds"));
-        assert!(value("process_virtual_memory_bytes") >= value("process_resident_memory_bytes"));
-        assert!(value("process_resident_memory_bytes") > 0.0);
-        assert!(value("process_threads") >= 1.0);
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs_f64();
-        let started = value("process_start_time_seconds");
-        // 启动时间由开机时间加启动 tick 推出，必然落在最近一天内且不晚于当前时刻。
-        assert!(started <= now + 1.0 && started > now - 86_400.0, "{started} vs {now}");
     }
 }

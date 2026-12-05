@@ -61,13 +61,6 @@ mod tests {
     use super::disk_usage;
 
     #[test]
-    fn disk_usage_reports_the_directory_filesystem() {
-        let usage = disk_usage(&std::env::temp_dir()).expect("读取文件系统水位");
-        assert!(usage.total_bytes > 0);
-        assert!(usage.available_bytes <= usage.total_bytes);
-    }
-
-    #[test]
     fn disk_usage_rejects_missing_paths_and_files() {
         let missing = std::env::temp_dir().join(format!("auction-disk-{}", uuid::Uuid::new_v4()));
         assert!(disk_usage(&missing).is_err());

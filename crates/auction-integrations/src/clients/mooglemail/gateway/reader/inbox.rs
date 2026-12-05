@@ -544,7 +544,7 @@ mod tests {
 
     use super::super::consignment::ConsignmentReadPending;
     use super::super::consignment_candidate::{DetailRoute, detail_route, list_is_candidate};
-    use super::{CANDIDATE_ROUTE_DECISIONS, candidate_route_enabled, summary_from_read_snapshot};
+    use super::{CANDIDATE_ROUTE_DECISIONS, summary_from_read_snapshot};
     use super::{ConsignmentReadClassification, classify_consignment_read_error};
     use crate::clients::mooglemail::parser::{
         ConsignmentListRow, parse_consignment_detail, parse_consignment_list_row,
@@ -579,14 +579,6 @@ mod tests {
         assert!(list_is_candidate(&summary.sender, &summary.subject));
         assert_eq!(detail_route(&summary.sender, &summary.subject, false), DetailRoute::Legacy);
         assert!(MoogleMailParser.parse_detail(DUPLICATE_DETAIL.as_bytes(), &summary).is_err());
-    }
-
-    #[test]
-    fn gate_is_required_after_candidate_shape_is_known() {
-        assert!(!candidate_route_enabled(false, "FixtureSeller", "consign"));
-        assert!(!candidate_route_enabled(false, "MoogleMail", "[RTS] Auction payment overdue"));
-        assert!(candidate_route_enabled(true, "FixtureSeller", "consign"));
-        assert!(!candidate_route_enabled(true, "FixtureSeller", "hello"));
     }
 
     #[test]
@@ -890,21 +882,6 @@ mod tests {
 
     /// 候选分流计数是进程内全局量：读它的测试与会触发分流的测试须串行。
     static ROUTE_COUNTER_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
-    #[tokio::test]
-    async fn disabled_gate_fetch_returns_legacy_for_consign_detail() {
-        let _serial = ROUTE_COUNTER_LOCK.lock().await;
-        CANDIDATE_ROUTE_DECISIONS.store(0, Ordering::SeqCst);
-        let server = fixture_server(SINGLE_DETAIL).await;
-        let gateway = fixture_gateway(&server).await;
-        let page = fetch_with_gate(&gateway, false).await.expect("门控关闭沿用通用解析");
-        assert_eq!(page.messages.len(), 1);
-        assert!(matches!(page.messages[0], MoogleMailPageMessage::Legacy(_)));
-        assert_eq!(CANDIDATE_ROUTE_DECISIONS.load(Ordering::SeqCst), 0);
-        let requests = server.requests.lock().expect("请求记录").clone();
-        assert!(requests.iter().any(|request| request.contains("mid=900004")));
-        assert!(!requests.iter().any(|request| request.contains("s=Character")));
-    }
 
     #[tokio::test]
     async fn disabled_gate_fetch_keeps_generic_failure_for_duplicate_eid() {

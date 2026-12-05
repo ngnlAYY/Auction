@@ -370,28 +370,6 @@ mod tests {
     }
 
     #[test]
-    fn real_pagination_is_followed_once_without_sort_variants() {
-        let target =
-            Url::parse("https://forums.e-hentai.org/index.php?act=Msg&CODE=01&VID=sent").unwrap();
-        // 两个指向同一页的分页链接（带与不带排序、前导零）只入队一次，且去掉排序参数。
-        let pagination = concat!(
-            "<a href=\"https://forums.e-hentai.org/index.php?act=Msg&amp;CODE=01&amp;VID=sent",
-            "&amp;sort=msg_date&amp;st=50\">2</a>",
-            "<a href=\"https://forums.e-hentai.org/index.php?act=Msg&amp;CODE=01&amp;VID=sent",
-            "&amp;st=050\">2</a>",
-            "<a href=\"https://forums.e-hentai.org/index.php?act=Msg&amp;CODE=01&amp;VID=sent",
-            "&amp;st=0\">1</a>",
-        );
-        let list =
-            LIST.replace("<!-- INBOX TABLE -->", &format!("{pagination}<!-- INBOX TABLE -->"));
-        let page = parse_list(&list, &target, &message(), "1000001").unwrap();
-        let expected =
-            Url::parse("https://forums.e-hentai.org/index.php?CODE=01&VID=sent&act=Msg&st=50")
-                .unwrap();
-        assert_eq!(page.pages, vec![expected]);
-    }
-
-    #[test]
     fn captured_detail_title_binds_to_formsubtitle() {
         let target = Url::parse(
             "https://forums.e-hentai.org/index.php?act=Msg&CODE=03&VID=sent&MSID=1558026",

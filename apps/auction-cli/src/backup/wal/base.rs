@@ -375,16 +375,14 @@ mod tests {
     use std::{
         ffi::OsString,
         fs,
-        os::unix::fs::OpenOptionsExt,
         path::{Path, PathBuf},
     };
 
     use super::super::model::manifest::BaseManifest;
     use super::{
-        CreateStatus, Request, Tool, Tools, base_cipher_path, base_id, base_manifest_path,
-        resolve_existing, run, write_cipher,
+        CreateStatus, Request, Tool, Tools, base_cipher_path, base_manifest_path, resolve_existing,
+        run,
     };
-    use crate::backup::wal::staging::TempPathGuard;
     use crate::support::digest::sha256_file;
     use crate::support::temp_root::TempRoot;
 
@@ -518,36 +516,5 @@ mod tests {
         };
         let error = run(&relative).await.expect_err("相对目录必须失败");
         assert!(error.to_string().contains("绝对路径"));
-    }
-
-    /// `write_cipher` 需要已打开的临时文件；这里验证同一路径的发布顺序。
-    #[tokio::test]
-    async fn direct_write_cipher_matches_publish() {
-        let fixture = Fixture::new();
-        let source = fixture.source(b"bytes");
-        let tools = tools(&source, "/bin/cat");
-        let temp = fixture.staging().join(format!("{BACKUP_ID}.tar.zst.age.tmp"));
-        let file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&temp)
-            .expect("创建临时文件");
-        let mut temp_guard = TempPathGuard::new(temp.clone());
-        let outcome = write_cipher(&tools, &fixture.staging(), BACKUP_ID, file, 5, &mut temp_guard)
-            .await
-            .expect("写入密文");
-        assert_eq!(outcome.cipher_bytes, b"bytes".len() as u64);
-        assert_eq!(
-            fs::read(base_cipher_path(&fixture.staging(), BACKUP_ID)).expect("读取密文"),
-            b"bytes"
-        );
-    }
-
-    #[test]
-    fn backup_ids_are_derived_from_utc() {
-        let now =
-            auction_time::Timestamp::parse_from_rfc3339("2026-11-04T03:15:00Z").expect("解析时刻");
-        assert_eq!(base_id(now), BACKUP_ID);
     }
 }

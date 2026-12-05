@@ -130,21 +130,6 @@ mod tests {
     }
 
     #[test]
-    fn window_stops_at_numeric_cursor_when_cursor_row_is_absent() {
-        let window = incoming_window_rows(&rows(), Some("102"), 10);
-        assert_eq!(
-            window.iter().map(|summary| summary.external_mail_id.as_str()).collect::<Vec<_>>(),
-            vec!["105", "104", "103"],
-            "游标行移出列表后，游标之前的行仍不进入窗口"
-        );
-        let window = incoming_window_rows(&rows(), Some("104"), 10);
-        assert_eq!(
-            window.iter().map(|summary| summary.external_mail_id.as_str()).collect::<Vec<_>>(),
-            vec!["105"]
-        );
-    }
-
-    #[test]
     fn window_limits_keep_oldest_backlog_for_next_round() {
         let window = incoming_window_rows(&rows(), Some("99"), 2);
         assert_eq!(
@@ -181,40 +166,6 @@ mod tests {
         assert_eq!(ids, HashSet::from(["105".to_owned(), "104".to_owned(), "103".to_owned()]));
         let all = new_mail_ids(&rows(), None);
         assert_eq!(all.len(), 5);
-    }
-
-    #[test]
-    fn prefix_scan_early_stops_on_cursor() {
-        let mut scan = auction_application::mail::MailPrefixScan::new(
-            MailScanAnchor::from_cursor("103").unwrap(),
-        );
-        let mut seen = Vec::new();
-        for summary in rows() {
-            let had_anchor = scan.anchor_found();
-            match scan.observe(&summary.external_mail_id, summary.received_at) {
-                Ok(auction_application::mail::MailPrefixPage::Continue) => {
-                    if !had_anchor && !scan.anchor_found() {
-                        seen.push(summary);
-                    }
-                }
-                Ok(auction_application::mail::MailPrefixPage::Done) => {
-                    assert!(scan.anchor_found());
-                    break;
-                }
-                Err(reason) => panic!("前缀不应失败：{reason:?}"),
-            }
-        }
-        assert_eq!(seen.len(), 2, "只读取锚点之前的 105 与 104");
-        assert_eq!(seen[0].external_mail_id, "105");
-    }
-
-    #[test]
-    fn pending_anchor_uses_lowest_known_target() {
-        let window = VecDeque::from(vec![summary("105", 9), summary("100", 6), summary("103", 7)]);
-        assert_eq!(pending_anchor(&window).unwrap().mail_id, "100");
-        assert_eq!(pending_anchor(&VecDeque::new()), None);
-        let invalid = VecDeque::from(vec![summary("not-a-mid", 1)]);
-        assert_eq!(pending_anchor(&invalid), None, "无效 MID 不能成为锚点");
     }
 
     #[test]

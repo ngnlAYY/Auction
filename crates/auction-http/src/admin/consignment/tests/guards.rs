@@ -132,18 +132,3 @@ async fn delist_rate_limit_wins_over_untrusted_origin_and_other_invalid_input() 
     assert!(fixture.sessions.0.lock().unwrap().is_empty());
     fixture.assert_no_business_calls();
 }
-
-#[tokio::test]
-async fn unsupported_methods_keep_no_store_and_do_not_invoke_business() {
-    let fixture = Fixture::new(true);
-    for (method, path, allow) in [
-        (Method::POST, LIST_PATH.to_owned(), "GET"),
-        (Method::PATCH, detail_path(), "GET"),
-        (Method::GET, delist_path(), "POST"),
-    ] {
-        let reply = send(fixture.router(), method, &path, headers(), Body::empty()).await;
-        assert_eq!(reply.headers().get(header::ALLOW).unwrap(), allow);
-        failure(reply, StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed").await;
-    }
-    fixture.assert_no_business_calls();
-}

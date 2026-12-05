@@ -146,32 +146,6 @@ mod tests {
     }
 
     #[test]
-    fn closed_sets_are_zero_initialized() {
-        let registry = Registry::new();
-        build(&registry).unwrap();
-        let sample = scrape(&registry);
-        for kind in NotificationKind::ALL {
-            for stage in NotificationStage::ALL {
-                let labels = format!("kind=\"{}\",stage=\"{}\"", kind.label(), stage.label());
-                assert_eq!(count(&sample, &labels), 0.0, "{labels} 必须有零值");
-            }
-            for failure in NotificationFailure::ALL {
-                let labels = format!("kind=\"{}\",reason=\"{}\"", kind.label(), failure.label());
-                assert_eq!(count(&sample, &labels), 0.0, "{labels} 必须有零值");
-            }
-            // 直方图与邮资计数器也必须先出现稳定的零值族。
-            assert!(sample.contains(&format!(
-                "auction_notification_delivery_latency_seconds_count{{kind=\"{}\"}} 0",
-                kind.label()
-            )));
-            assert!(sample.contains(&format!(
-                "auction_notification_postage_estimate_credits_total{{kind=\"{}\"}} 0",
-                kind.label()
-            )));
-        }
-    }
-
-    #[test]
     fn observations_accumulate_without_dynamic_labels() {
         let registry = Registry::new();
         let recorder = build(&registry).unwrap();

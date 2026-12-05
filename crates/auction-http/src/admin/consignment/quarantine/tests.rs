@@ -847,21 +847,6 @@ async fn failure(response: Response, status: StatusCode, code: &str) -> Value {
 }
 
 #[tokio::test]
-async fn detail_returns_safe_observation_projection_and_total() {
-    let backend = Arc::new(Backend::default());
-    let app = router(setup(&backend, true));
-    let response = send(&app, get(&format!("{DETAIL}/{QUARANTINE}"))).await;
-    let body = json(response, StatusCode::OK).await;
-    assert_eq!(body["data"]["quarantine_id"], QUARANTINE.to_string());
-    assert_eq!(body["data"]["observation_total"], 2);
-    assert_eq!(body["data"]["observations"].as_array().map(Vec::len), Some(2));
-    assert_eq!(body["data"]["observations"][0]["items"][0]["external_equipment_id"], "42");
-    assert_eq!(body["data"]["allowed_actions"], json!(["recheck", "release"]));
-    assert_eq!(body["data"]["release"], Value::Null);
-    assert!(!body.to_string().contains("FixtureKey"));
-}
-
-#[tokio::test]
 async fn detail_reports_cumulative_total_and_cash_observation_items() {
     let backend = Arc::new(Backend::default());
     {

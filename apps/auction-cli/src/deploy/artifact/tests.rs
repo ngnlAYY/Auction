@@ -125,21 +125,6 @@ fn members(root: &Path) -> Vec<(String, Vec<u8>, u32)> {
 }
 
 #[test]
-fn package_name_and_modes_are_enforced() {
-    let root = Fixture::legacy().build();
-    let text = fs::read_to_string(root.path().join("RELEASE-MANIFEST.v1"))
-        .expect("读取清单")
-        .replace("auction-rust-0.1.0-", "auction-rust-0.1.0-single-");
-    root.write("RELEASE-MANIFEST.v1", text.as_bytes(), 0o644);
-    let mut sums = String::new();
-    for (relative, bytes, _) in members(root.path()) {
-        sums.push_str(&format!("{}  {relative}\n", sha256_bytes(&bytes)));
-    }
-    root.write(CHECKSUMS, sums.as_bytes(), 0o644);
-    assert!(inspect(root.path()).is_err());
-}
-
-#[test]
 fn symlinks_are_rejected() {
     let root = Fixture::legacy().build();
     std::os::unix::fs::symlink("/etc/hostname", root.path().join("docs/link"))

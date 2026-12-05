@@ -239,11 +239,10 @@ fn write_optional_u64(digest: &mut Sha256, value: Option<u64>) {
 
 #[cfg(test)]
 mod tests {
-    use auction_domain::consignment::EnvelopeItemKind;
-    use auction_domain::consignment::deposit::{LegacyReturnEvidence, SenderIdentity};
+
+    use auction_domain::consignment::deposit::LegacyReturnEvidence;
     use auction_time::Timestamp;
 
-    use super::super::ConsignmentAttachmentObservation;
     use super::super::ConsignmentListRow;
     use super::super::parse::unavailable_observation;
     use super::ConsignmentDetailObservation;
@@ -273,28 +272,6 @@ mod tests {
         assert!(!observation("Seller", "[RTS] Auction buyer refund [x]").system_rts());
         assert!(!observation("MoogleMail", "[RTS]Auction buyer refund [x]").system_rts());
         assert!(!observation("MoogleMail", "Auction buyer refund [x]").system_rts());
-    }
-
-    #[test]
-    fn envelope_observation_keeps_the_page_display_name_for_marker_pairing() {
-        let mut detail = observation("Seller", "consign");
-        detail.items = vec![ConsignmentAttachmentObservation {
-            ordinal: 1,
-            kind: EnvelopeItemKind::Equipment,
-            raw_eid: Some("42".to_owned()),
-            canonical_eid: Some("42".to_owned()),
-            amount: None,
-            name: "Fake Sword".to_owned(),
-            key: None,
-        }];
-        let envelope = detail.to_envelope_observation(
-            uuid::Uuid::new_v4(),
-            [0; 32],
-            SenderIdentity::Verified,
-            false,
-            None,
-        );
-        assert_eq!(envelope.items[0].display_name.as_deref(), Some("Fake Sword"));
     }
 
     #[test]

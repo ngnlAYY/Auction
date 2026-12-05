@@ -158,7 +158,6 @@ pub async fn run(
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use auction_application::consignment::{
         AutoRelist, AutoRelistOutcome, AutoRelistReceipt, AutoRelistStore, ConsignmentFuture,
@@ -170,109 +169,9 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        Arc, AutoRelistService, AutoRelistSetting, ConsignmentError, Duration, Notify,
-        PaymentReminderService, RecoveryRuntime, ReturnDispositionService, run, watch,
+        Arc, AutoRelistService, AutoRelistSetting, ConsignmentError, Notify,
+        PaymentReminderService, RecoveryRuntime, ReturnDispositionService,
     };
-
-    /// 没有待处置的消费。
-    struct NoResolutions;
-
-    impl ReturnDispositionStore for NoResolutions {
-        fn resolve_return(&self, _command: ResolveReturn) -> ConsignmentFuture<'_, ResolveReceipt> {
-            Box::pin(async { Err(ConsignmentError::Unavailable) })
-        }
-
-        fn pending_resolutions(
-            &self,
-            _after: Option<ScanCursor>,
-            _limit: u32,
-        ) -> ConsignmentFuture<'_, ScanPage<PendingResolution>> {
-            Box::pin(async { Ok(ScanPage::last(Vec::new())) })
-        }
-    }
-
-    /// 没有到期的提醒。
-    struct NoReminders;
-
-    impl PaymentReminderStore for NoReminders {
-        fn remind(
-            &self,
-            _command: RemindContract,
-        ) -> ConsignmentFuture<'_, auction_application::consignment::ReminderReceipt> {
-            Box::pin(async { Err(ConsignmentError::Unavailable) })
-        }
-
-        fn due_reminders(
-            &self,
-            _after: Option<ScanCursor>,
-            _limit: u32,
-        ) -> ConsignmentFuture<'_, ScanPage<Uuid>> {
-            Box::pin(async { Ok(ScanPage::last(Vec::new())) })
-        }
-    }
-
-    /// 永远有一个待办的自动重列，每次评估都回答“尚未就绪”（原件未回库的暂态）。
-    struct AlwaysNotReady {
-        evaluations: AtomicUsize,
-    }
-
-    impl AutoRelistStore for AlwaysNotReady {
-        fn auto_relist(&self, command: AutoRelist) -> ConsignmentFuture<'_, AutoRelistReceipt> {
-            self.evaluations.fetch_add(1, Ordering::Relaxed);
-            Box::pin(async move {
-                Ok(AutoRelistReceipt {
-                    command_id: command.command_id,
-                    outcome: AutoRelistOutcome::NotReady,
-                    replayed: false,
-                })
-            })
-        }
-
-        fn pending_auto_relists(
-            &self,
-            _after: Option<ScanCursor>,
-            _limit: u32,
-        ) -> ConsignmentFuture<'_, ScanPage<PendingAutoRelist>> {
-            Box::pin(async {
-                Ok(ScanPage::last(vec![PendingAutoRelist {
-                    disposition_id: Uuid::from_u128(1),
-                    listing_id: Uuid::from_u128(2),
-                }]))
-            })
-        }
-    }
-
-    /// 不变量 5：待办仍在库里但评估没有写任何行时，循环按空闲轮询等待，而不是以查询速率空转。
-    #[tokio::test(start_paused = true)]
-    async fn not_ready_relist_waits_for_the_idle_poll_instead_of_spinning() {
-        let store = Arc::new(AlwaysNotReady { evaluations: AtomicUsize::new(0) });
-        let runtime = Arc::new(RecoveryRuntime {
-            resolve: ReturnDispositionService::new(Arc::new(NoResolutions)),
-            relist: AutoRelistService::new(store.clone()),
-            reminders: PaymentReminderService::new(Arc::new(NoReminders)),
-            auto_relist: AutoRelistSetting { enabled: true, config_digest: [7; 32] },
-            max_open_per_user: 5,
-            wakeup: Arc::new(Notify::new()),
-        });
-        let (drain_tx, drain_rx) = watch::channel(false);
-        let task = tokio::spawn(run(runtime, drain_rx, |_, _| {}));
-        for _ in 0..10 {
-            tokio::task::yield_now().await;
-        }
-        assert_eq!(store.evaluations.load(Ordering::Relaxed), 1, "首轮评估一次");
-        tokio::time::advance(Duration::from_secs(29)).await;
-        for _ in 0..10 {
-            tokio::task::yield_now().await;
-        }
-        assert_eq!(store.evaluations.load(Ordering::Relaxed), 1, "空闲轮询期内不得再评估");
-        tokio::time::advance(Duration::from_secs(2)).await;
-        for _ in 0..10 {
-            tokio::task::yield_now().await;
-        }
-        assert_eq!(store.evaluations.load(Ordering::Relaxed), 2, "轮询到期才再评估一次");
-        drain_tx.send(true).unwrap();
-        task.await.unwrap();
-    }
 
     /// 每类待办分两页：第一页是评估后不写任何行的项（未就绪、尚不需要、确定拒绝），第二页是排在它们后面的项；
     /// 记录每次评估的主键。

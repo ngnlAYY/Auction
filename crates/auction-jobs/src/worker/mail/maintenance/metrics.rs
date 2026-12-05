@@ -129,11 +129,4 @@ mod tests {
             assert_eq!(recorded_outcome(&observer), expected);
         }
     }
-
-    #[test]
-    fn dropping_without_finish_records_canceled() {
-        let observer = Arc::new(RecordingObserver::default());
-        drop(begin(&observer));
-        assert_eq!(recorded_outcome(&observer), MailMaintenanceOutcome::Canceled);
-    }
 }

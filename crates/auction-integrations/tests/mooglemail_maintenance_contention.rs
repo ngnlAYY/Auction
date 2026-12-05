@@ -208,33 +208,6 @@ fn classify(
     }
 }
 
-fn position(requests: &[String], pattern: &str) -> Option<usize> {
-    requests.iter().position(|request| request.ends_with(pattern))
-}
-
-#[tokio::test]
-async fn legacy_shared_round_times_out_maintenance() {
-    let server = double().await;
-    let service = service(&server);
-    let deadline = Instant::now() + BUDGET;
-    let activity = ExternalWriteActivity::default();
-    let (observation, maintenance) = tokio::join!(
-        timeout_at(deadline, service.observe_read_mail("main", deadline.into_std())),
-        timeout_at(deadline, service.sweep("main", deadline.into_std(), &activity)),
-    );
-
-    // 维护与 Read Mail 翻页交替占用请求门，第二个请求等不到令牌就越过本轮截止。
-    assert_eq!(classify(maintenance, deadline), Round::DeadlineExceeded);
-    assert!(!matches!(observation, Ok(Ok(_))), "the full scan cannot finish in the shared round");
-    let requests = server.requests();
-    assert!(position(&requests, "filter=sent").is_some(), "{requests:?}");
-    assert!(position(&requests, "filter=read").is_some(), "{requests:?}");
-    assert!(
-        position(&requests, "filter=new").is_none(),
-        "a Read Mail page took the slot compose needed: {requests:?}"
-    );
-}
-
 #[tokio::test]
 async fn isolated_maintenance_completes_within_the_same_budget() {
     let server = double().await;

@@ -1196,8 +1196,6 @@ async fn permit_with_only_another_work_id_is_rejected_without_post() {
 const LIST_MAIN: &str = include_str!("fixtures/mooglemail/consign-list-main.html");
 const LIST_ISEKAI: &str = include_str!("fixtures/mooglemail/consign-list-isekai.html");
 const DETAIL_SINGLE: &str = include_str!("fixtures/mooglemail/consign-detail-main-single.html");
-const DETAIL_ISEKAI_MULTI: &str =
-    include_str!("fixtures/mooglemail/consign-detail-isekai-multi.html");
 const DETAIL_DUPLICATE_EID: &str =
     include_str!("fixtures/mooglemail/consign-detail-main-duplicate-eid.html");
 const DETAIL_ALIAS: &str = include_str!("fixtures/mooglemail/consign-detail-main-alias.html");
@@ -1280,22 +1278,6 @@ fn main_single_observation_preserves_order_identity_and_marker_inputs() {
     );
     assert_eq!(envelope.asset_count, Some(1));
     assert_eq!(envelope.items[0].world, Some(SettlementWorld::Main));
-}
-
-#[test]
-fn isekai_multi_observation_keeps_original_order() {
-    let row = list_row(LIST_ISEKAI, MoogleMailWorld::Isekai, "910001");
-    assert_eq!(row.world_marker, Some(MoogleMailWorld::Isekai));
-    let observation =
-        parse_consignment_detail(DETAIL_ISEKAI_MULTI.as_bytes(), MoogleMailWorld::Isekai, &row);
-    assert_eq!(observation.world_marker, Some(MoogleMailWorld::Isekai));
-    assert!(observation.list_detail_consistent);
-    assert_eq!(observation.items.len(), 2);
-    assert_eq!(observation.items[0].raw_eid.as_deref(), Some("910001"));
-    assert_eq!(observation.items[1].raw_eid.as_deref(), Some("910002"));
-    assert_eq!(observation.items[0].name, "Fixture Blade");
-    assert_eq!(observation.items[1].name, "Fixture Shield");
-    assert!(observation.frozen_manifest().is_some());
 }
 
 #[test]

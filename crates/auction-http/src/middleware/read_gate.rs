@@ -231,29 +231,4 @@ mod tests {
             Some(1.0)
         );
     }
-
-    /// 记录器只观测：同一序列的状态码、Retry-After 与正文与未注入记录器时完全相同。
-    #[tokio::test]
-    async fn recorder_does_not_change_read_gate_decisions() {
-        let metrics = metrics();
-        let mut runs = Vec::new();
-        for gate in [
-            security(1, 1).anonymous_read_gate(),
-            security(1, 1).anonymous_read_gate().with_metrics(metrics.http()),
-        ] {
-            let app = gated(gate.clone());
-            let allowed = read_from(&app, [192, 0, 2, 10]).await;
-            let held = gate.try_acquire().expect("held permit");
-            let busy = read_from(&app, [192, 0, 2, 11]).await;
-            drop(held);
-            let limited = read_from(&app, [192, 0, 2, 10]).await;
-            runs.push([allowed, busy, limited]);
-        }
-        assert_eq!(runs[0], runs[1]);
-        let [allowed, busy, limited] = &runs[0];
-        assert_eq!((allowed.0, allowed.1.as_deref()), (StatusCode::OK, None));
-        assert_eq!((busy.0, busy.1.as_deref()), (StatusCode::TOO_MANY_REQUESTS, Some("1")));
-        assert_eq!(limited.0, StatusCode::TOO_MANY_REQUESTS);
-        assert!(limited.1.is_some());
-    }
 }

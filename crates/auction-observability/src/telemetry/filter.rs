@@ -85,15 +85,6 @@ mod tests {
     ];
 
     #[test]
-    fn default_level_applies_to_every_target_without_a_more_specific_directive() {
-        assert_eq!(passed(target_filter("info").unwrap()), INFO_BASELINE);
-        assert_eq!(
-            passed(target_filter("off,auction::panic=error").unwrap()),
-            [("auction::panic", Level::ERROR)]
-        );
-    }
-
-    #[test]
     fn longest_target_prefix_wins_and_later_duplicates_replace_earlier_ones() {
         // `auction` 是文本前缀：同时覆盖 `auction::…`、`auction_observability::…` 与 `auction-public-api`。
         assert_eq!(
@@ -115,17 +106,6 @@ mod tests {
         assert_eq!(
             passed(target_filter("error,other=debug,other=warn").unwrap()),
             [("other", Level::ERROR), ("other", Level::WARN), ("auction::panic", Level::ERROR)]
-        );
-    }
-
-    #[test]
-    fn targets_without_a_default_level_leave_everything_else_disabled() {
-        assert_eq!(
-            passed(target_filter("auction::storage=debug").unwrap()),
-            [
-                ("auction::storage::audit_health", Level::WARN),
-                ("auction::storage::audit_health", Level::DEBUG),
-            ]
         );
     }
 

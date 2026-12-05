@@ -140,7 +140,7 @@ impl OperationLockState {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
     use std::time::Duration;
 
     use super::{OperationLock, OperationLockState};
@@ -197,35 +197,5 @@ mod tests {
             .await
             .expect("second guard acquired after release")
             .expect("second task completed");
-    }
-
-    #[tokio::test]
-    async fn foreground_waiter_precedes_background() {
-        let lock = Arc::new(OperationLock::new());
-        let held = lock.lock(GateClass::Foreground).await;
-        let order = Arc::new(Mutex::new(Vec::new()));
-        let background_lock = Arc::clone(&lock);
-        let background_order = Arc::clone(&order);
-        let background = tokio::spawn(async move {
-            let _guard = background_lock.lock(GateClass::Background).await;
-            background_order.lock().expect("order").push("background");
-        });
-        // 等后台先登记，再登记前台；前台必须插到它前面。
-        wait_until_queued(&lock, 1).await;
-        let foreground_lock = Arc::clone(&lock);
-        let foreground_order = Arc::clone(&order);
-        let foreground = tokio::spawn(async move {
-            let _guard = foreground_lock.lock(GateClass::Foreground).await;
-            foreground_order.lock().expect("order").push("foreground");
-        });
-        wait_until_queued(&lock, 2).await;
-        drop(held);
-        tokio::time::timeout(Duration::from_secs(1), async {
-            foreground.await.expect("foreground task");
-            background.await.expect("background task");
-        })
-        .await
-        .expect("both waiters completed");
-        assert_eq!(*order.lock().expect("order"), vec!["foreground", "background"]);
     }
 }

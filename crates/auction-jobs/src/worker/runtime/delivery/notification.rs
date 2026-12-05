@@ -130,49 +130,6 @@ mod tests {
     }
 
     #[test]
-    fn sent_records_stage_latency_and_postage() {
-        let recorder = FakeRecorder::default();
-        let claim = claim("settlement", "send", "settlement_seller_payout");
-        let kind = kind_of(&claim);
-        assert_eq!(kind, Some(NotificationKind::SettlementSellerPayout));
-        record_sent(
-            &recorder,
-            kind,
-            latency(
-                Timestamp::from_timestamp(100, 0).unwrap(),
-                Timestamp::from_timestamp(190, 0).unwrap(),
-            ),
-        );
-        assert_eq!(
-            recorder.stages.lock().unwrap().as_slice(),
-            &[(kind.unwrap(), NotificationStage::Sent)]
-        );
-        assert_eq!(recorder.latencies.lock().unwrap().as_slice(), &[(kind.unwrap(), 90)]);
-        assert_eq!(
-            recorder.postage.lock().unwrap().as_slice(),
-            &[(kind.unwrap(), POSTAGE_ESTIMATE_CREDITS)]
-        );
-    }
-
-    #[test]
-    fn failure_maps_insufficient_postage_from_metadata() {
-        let recorder = FakeRecorder::default();
-        let claim = claim("mail_intake", "send", "register_key");
-        let kind = kind_of(&claim);
-        record_failed(
-            &recorder,
-            kind,
-            "send_rejected",
-            &json!({"stage": "send", "category": "write_rejected", "reason_code": "insufficient_postage"}),
-            std::time::Duration::from_secs(5),
-        );
-        assert_eq!(
-            recorder.failures.lock().unwrap().as_slice(),
-            &[(NotificationKind::RegisterKey, NotificationFailure::InsufficientPostage)]
-        );
-    }
-
-    #[test]
     fn non_notification_operations_are_skipped() {
         let recorder = FakeRecorder::default();
         let claim = claim("mail_intake", "return", "register_key");

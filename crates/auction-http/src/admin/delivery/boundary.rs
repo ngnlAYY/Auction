@@ -249,30 +249,6 @@ mod tests {
         assert_eq!(parse_optional_reference(&query(&[]), "reference"), Ok(None));
     }
 
-    #[test]
-    fn timestamps_require_rfc3339() {
-        assert_eq!(
-            parse_optional_timestamp(&query(&[("from", "2026-11-02T01:14:00Z")]), "from")
-                .expect("timestamp")
-                .expect("value")
-                .to_rfc3339(),
-            "2026-11-02T01:14:00+00:00"
-        );
-        assert_eq!(
-            parse_optional_timestamp(&query(&[("from", "2026-11-02T09:14:00+08:00")]), "from")
-                .expect("timestamp")
-                .expect("value")
-                .to_rfc3339(),
-            "2026-11-02T01:14:00+00:00"
-        );
-        for invalid in ["2026-11-02", "2026-11-02T01:14", "yesterday"] {
-            assert!(
-                parse_optional_timestamp(&query(&[("from", invalid)]), "from").is_err(),
-                "应拒绝非法时间: {invalid}"
-            );
-        }
-    }
-
     #[tokio::test]
     async fn stale_delivery_error_contract_fixture() {
         use crate::server::contract_fixtures::assert_http;

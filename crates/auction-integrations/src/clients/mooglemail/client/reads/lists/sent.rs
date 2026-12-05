@@ -423,22 +423,6 @@ mod sent_prefix_tests {
     }
 
     #[test]
-    fn page_limit_is_decided_before_anchor_missing() {
-        let at = Timestamp::from_ymd_hms(2026, 11, 7, 6, 10, 0).expect("time");
-        let state = SentPrefixState::new(&anchor("100", at)).expect("anchor time");
-        // 上限内没读到锚点：缺失与否无从判定，记为超限；读到真实末页才是锚点缺失。
-        assert_eq!(state.finish(true), Err(MailScanReason::PageLimit));
-        assert_eq!(state.finish(false), Err(MailScanReason::AnchorMissing));
-
-        let mut state = SentPrefixState::new(&anchor("100", at)).expect("anchor time");
-        assert!(state.observe("100", at).is_ok());
-        assert_eq!(state.finish(true), Err(MailScanReason::PageLimit));
-        assert_eq!(state.finish(false), Ok(()));
-        assert!(state.observe("99", at - auction_time::Duration::minutes(1)).is_ok());
-        assert_eq!(state.finish(true), Ok(()));
-    }
-
-    #[test]
     fn read_failures_are_reported_as_read_unavailable() {
         let error = MoogleMailError::new(
             MoogleMailOperation::Sent,

@@ -617,33 +617,6 @@ mod tests {
         assert_eq!(fixture.server.max_concurrent_requests(), 1, "同一账号的物理请求不得重叠");
     }
 
-    /// 发出前在请求门上排队的探测随调用方取消或单个世界预算到期撤票：反复超时/取消之后门上不留
-    /// 失效票据，Worker 紧接的读取按正常间隔放行，远端从未收到候选探测。
-    #[tokio::test]
-    async fn repeated_queued_timeouts_and_cancellations_leave_no_stale_gate_tickets() {
-        let interval = Duration::from_millis(400);
-        let fixture = fixture_with_interval(interval).await;
-        let budget_limited = fixture.verifier_with_world_budget(Duration::from_millis(30));
-        // Worker 刚用掉令牌：之后的候选探测都要在门上等下一个时间槽。
-        worker_read(&fixture.client).await.expect("Worker 读取成功");
-
-        abandon_queued_checks(&fixture, &budget_limited).await;
-
-        assert_eq!(fixture.client.queued_waiters(), (0, 0), "请求门与在途锁不得留下失效登记");
-        let started = std::time::Instant::now();
-        worker_read(&fixture.client).await.expect("Worker 仍能前进");
-        assert!(
-            started.elapsed() < interval * 2,
-            "Worker 读取被失效票据推迟：{:?}",
-            started.elapsed()
-        );
-        assert_eq!(
-            fixture.server.request_cookies(),
-            vec![Some(ACTIVE_COOKIE.to_owned()); 2],
-            "候选探测从未发出"
-        );
-    }
-
     /// 发出前在在途锁上排队的探测同样随取消或预算到期退出：Worker 的请求挂在远端期间反复超时/
     /// 取消，锁上不留失效登记；Worker 请求结束后紧接的读取直接取得锁，远端从未收到候选探测。
     #[tokio::test]

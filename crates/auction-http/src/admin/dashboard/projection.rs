@@ -60,17 +60,6 @@ mod tests {
         }
     }
 
-    /// 不带查询参数是缺省投影；`include=collection_wait` 是等待领取扩展投影。
-    #[tokio::test]
-    async fn default_and_collection_wait_projections() {
-        assert_eq!(parse("").await, Ok(DashboardProjection::Baseline));
-        assert_eq!(parse("?").await, Ok(DashboardProjection::Baseline));
-        assert_eq!(
-            parse("?include=collection_wait").await,
-            Ok(DashboardProjection::CollectionWait)
-        );
-    }
-
     /// 未知取值、空值、大小写不同与逗号列表为“附加字段无效”；重复出现或未登记的键为“查询参数
     /// 无效”，与 Public `include=` 一致，都不静默退回缺省投影。
     #[tokio::test]

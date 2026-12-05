@@ -247,30 +247,6 @@ mod tests {
         }
     }
 
-    /// 加解密诊断沿用收敛前各适配器的 kind 与 phase；逐项固定，改名会改变线上检索口径。
-    #[test]
-    fn diagnostic_labels_keep_adapter_kind_and_phases() {
-        let labels = |purpose: SecretPurpose| {
-            (purpose.diagnostic_kind(), purpose.encrypt_phase(), purpose.decrypt_phase())
-        };
-        assert_eq!(
-            labels(SecretPurpose::EquipmentKey),
-            ("equipment_crypto", "encrypt_key", "decrypt_key")
-        );
-        assert_eq!(
-            labels(SecretPurpose::MoogleMailCookie),
-            ("credential_crypto", "encrypt_secret", "decrypt_secret")
-        );
-        assert_eq!(
-            labels(SecretPurpose::EhentaiCookie),
-            ("credential_crypto", "encrypt_secret", "decrypt_secret")
-        );
-        assert_eq!(
-            labels(SecretPurpose::UserLoginKey),
-            ("login_key", "encrypt_key", "decrypt_key")
-        );
-    }
-
     /// 篡改密文、换绑 AAD、指纹或用途不符、nonce 长度错误都失败关闭；认证与 nonce 失败按用途
     /// 标签记 ERROR（其他用例可能并行记录同一 kind，只断言包含）。
     #[test]

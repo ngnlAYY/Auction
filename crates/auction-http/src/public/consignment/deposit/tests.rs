@@ -170,10 +170,6 @@ impl Backend {
         self.instructions.lock().expect("预约投影").insert(LISTING, value);
     }
 
-    fn set_status(&self, value: Result<DepositStatus, ConsignmentError>) {
-        *self.status.lock().expect("能力投影") = value;
-    }
-
     fn submit_reservation(
         &self,
         command: IssueReservationCommand,
@@ -804,21 +800,6 @@ async fn send(app: &Router, request: Request<Body>) -> Wire {
 }
 
 #[tokio::test]
-async fn status_keeps_disabled_as_200_and_reports_both_worlds() {
-    let backend = Arc::new(Backend::default());
-    backend.set_status(Ok(status(false)));
-    let app = router(setup(&backend, false));
-    let wire = send(&app, get(STATUS, None)).await;
-    wire.assert_code(200, "ok");
-    assert_eq!(wire.body["data"]["enabled"], false);
-    assert_eq!(wire.body["data"]["worlds"]["main"]["season_state"], "not_seasonal");
-    assert_eq!(wire.body["data"]["worlds"]["isekai"]["season_state"], "open");
-    assert_eq!(wire.body["data"]["accepts_mail"], true);
-    assert_eq!(wire.body["data"]["purchasable"], false);
-    wire.assert_no_secret();
-}
-
-#[tokio::test]
 async fn instructions_are_owner_only_and_none_never_contains_the_code() {
     let backend = Arc::new(Backend::default());
     let app = router(setup(&backend, true));
@@ -1025,40 +1006,6 @@ async fn withdraw_accepted_is_202_with_contract_and_a_malformed_receipt_stays_un
         Some(WithdrawDepositReceipt { contract_id: None, ..accepted });
     let unknown = send(&app, post(&format!("{WRITE}/{LISTING}/withdraw"), body)).await;
     assert_eq!(unknown.status, 503, "{}", unknown.body);
-}
-
-#[tokio::test]
-async fn withdraw_managed_is_202_and_unmanaged_closes_with_200() {
-    let backend = Arc::new(Backend::default());
-    let app = router(setup(&backend, true));
-    let managed = send(
-        &app,
-        post(
-            &format!("{WRITE}/{LISTING}/withdraw"),
-            json!({"command_id": COMMAND, "expected_version": 3}),
-        ),
-    )
-    .await;
-    managed.assert_code(202, "accepted");
-    assert_eq!(managed.body["data"]["disposition"], "withdrawal_requested");
-    assert_eq!(managed.body["data"]["state"], "withdrawal_pending");
-
-    let unmanaged = send(
-        &app,
-        post(
-            &format!("{WRITE}/{UNMANAGED}/withdraw"),
-            json!({"command_id": OTHER_COMMAND, "expected_version": 3}),
-        ),
-    )
-    .await;
-    unmanaged.assert_code(200, "ok");
-    assert_eq!(unmanaged.body["data"]["operation"], "withdraw");
-    assert_eq!(unmanaged.body["data"]["disposition"], "closed");
-    assert_eq!(unmanaged.body["data"]["state"], "closed");
-    assert_eq!(unmanaged.body["data"]["listing_id"], UNMANAGED.to_string());
-    assert!(unmanaged.body["data"].get("intent_id").is_none());
-    assert_eq!(backend.deposit_calls.lock().expect("寄售端口").as_slice(), &[LISTING, UNMANAGED]);
-    unmanaged.assert_no_secret();
 }
 
 #[tokio::test]

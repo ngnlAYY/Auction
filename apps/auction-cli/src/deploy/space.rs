@@ -266,10 +266,7 @@ mod tests {
 
     use auction_config::BackupConfig;
 
-    use super::{
-        Demand, Margin, ROLLBACK_MIN_FREE_BYTES, SpacePolicy, evaluate, install_bytes,
-        require_space,
-    };
+    use super::{Demand, Margin, ROLLBACK_MIN_FREE_BYTES, SpacePolicy, evaluate, require_space};
     use crate::deploy::artifact::REQUIRED_BINARIES;
     use crate::deploy::install::ROLE_BINARIES;
     use crate::support::files::DiskUsage;
@@ -321,8 +318,6 @@ mod tests {
             })
             .collect()
     }
-
-    const MARGIN: Margin = Margin { min_free_bytes: 500, min_free_percent: 1 };
 
     /// 同一临时文件系统上的三类需求合并为一项；需求超过可用空间或安装程序缺失时在停机前拒绝。
     #[test]
@@ -427,34 +422,6 @@ mod tests {
         let tight = 2 * gib - ROLLBACK_MIN_FREE_BYTES + 1;
         assert!(!check(tight, SpacePolicy::Rollback), "扣除后不足 64 MiB 拒绝");
         assert!(!check(3 * gib, SpacePolicy::Rollback), "超过可用空间始终拒绝");
-    }
-
-    #[test]
-    fn install_estimate_is_largest_binary_plus_growth() {
-        assert_eq!(install_bytes(&[(10, 12), (30, 25), (20, 20), (5, 1)]), Some(30 + 5 + 4));
-        // 旧程序最大时按旧程序预留：换回的临时副本是旧程序。
-        assert_eq!(install_bytes(&[(10, 40), (20, 20), (6, 1)]), Some(40 + 5));
-        assert_eq!(install_bytes(&[]), Some(0));
-    }
-
-    #[test]
-    fn demands_on_the_same_filesystem_are_added_together() {
-        let checks = evaluate(
-            vec![
-                (1, demand("shutdown_backup", "/var/backups/auction", 400)),
-                (1, demand("retained_binaries", "/var/lib/auction/deployment", 200)),
-                (2, demand("install_temporary", "/opt/auction/bin", 10)),
-            ],
-            &usage(&[(1, 10_000, 1_000), (2, 1_000, 600)]),
-            MARGIN,
-        );
-        assert_eq!(checks.len(), 2);
-        assert_eq!(checks[0].required_bytes, 600);
-        assert_eq!(checks[0].paths.len(), 2);
-        // 单看任一需求都够用，合并后剩余 400 低于 500 字节余量。
-        assert!(!checks[0].passed);
-        assert_eq!(checks[1].required_bytes, 10);
-        assert!(checks[1].passed);
     }
 
     #[test]

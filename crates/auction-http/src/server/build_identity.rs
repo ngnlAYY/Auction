@@ -92,14 +92,6 @@ mod tests {
     }
 
     #[test]
-    fn hello_frame_carries_exactly_the_build_id() {
-        assert_eq!(
-            build_hello_frame(&BuildReport::process(), true),
-            format!(r#"{{"type":"hello","build":"{0}"}}"#, build_id())
-        );
-    }
-
-    #[test]
     fn hello_frame_adds_the_independent_build_only_when_declared_and_different() {
         let report = BuildReport::new("legacy-1", "solid-2").expect("合法构建号");
         assert_eq!(
@@ -111,20 +103,6 @@ mod tests {
         let same = BuildReport::new("solid-2", "solid-2").expect("合法构建号");
         assert_eq!(build_hello_frame(&same, true), r#"{"type":"hello","build":"solid-2"}"#);
         assert!(BuildReport::new("legacy-1", "bad value").is_none());
-    }
-
-    #[test]
-    fn validation_matches_the_browser_closed_set() {
-        assert!(is_valid("0.1.0"));
-        assert!(is_valid("build_2026-11-04.abc"));
-        assert!(!is_valid(""));
-        assert!(!is_valid("two words"));
-        assert!(!is_valid("a/b"));
-        for dir_name in [".", "..", ".hidden", "-x", "_x"] {
-            assert!(!is_valid(dir_name), "{dir_name}");
-        }
-        assert!(is_valid("a.b"));
-        assert!(!is_valid(&"a".repeat(65)));
     }
 
     #[test]

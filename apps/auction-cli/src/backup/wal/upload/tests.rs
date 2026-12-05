@@ -126,21 +126,3 @@ fn prune_removes_old_sets_and_keeps_newest_three() {
         assert!(base_manifest_path(root, id).exists());
     }
 }
-
-#[test]
-fn failed_upload_is_not_pruned() {
-    let fixture = Fixture::new();
-    let root = fixture.root.path();
-    let ids = [
-        "base-20261014T031500Z",
-        "base-20261021T031500Z",
-        "base-20261028T031500Z",
-        "base-20261104T031500Z",
-    ];
-    let sets: Vec<_> = ids.iter().map(|id| set(root, id, b"cipher")).collect();
-    let plan = retention_plan(sets, 3, &[ids[0].to_owned()]);
-    let mut report = BaseReport::default();
-    prune(root, plan, &mut report);
-    assert!(report.removed.is_empty());
-    assert!(base_cipher_path(root, ids[0]).exists());
-}

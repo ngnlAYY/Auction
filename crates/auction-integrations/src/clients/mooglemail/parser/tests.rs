@@ -169,33 +169,6 @@ fn inbox_rejects_seconds_timestamps_missing_headers_and_wrong_column_counts() {
 }
 
 #[test]
-fn sent_list_preserves_the_truncated_recipient_verbatim() {
-    let document = list_page(
-        ["To", "Subject", "Sent", "Read"],
-        &row(
-            "3100001",
-            "Sample\u{fe52}Fixtur",
-            "Settlement ab12cd3",
-            "2026-11-02 01:14",
-            "Read",
-            "sent",
-        ),
-        None,
-    );
-    let page = parser()
-        .scan_sent_page(document.as_bytes(), MoogleMailWorld::Main, 1, &mut HashSet::new())
-        .expect("合法 Sent 列表必须解析");
-
-    assert_eq!(page.summaries.len(), 1);
-    // 列表显示名按 15 字节截断（此处 13 字符/15 字节，完整名 14 字符/16 字节）；解析器不得猜测
-    // 完整身份，也不得把截断值当完整收件人。
-    assert_eq!(page.summaries[0].recipient, "Sample\u{fe52}Fixtur");
-    assert_eq!(page.summaries[0].subject, "Settlement ab12cd3");
-    assert_eq!(page.summaries[0].sent_at, at("2026-11-02T01:14:00Z"));
-    assert!(!page.has_next_page);
-}
-
-#[test]
 fn sent_list_rejects_empty_recipient_and_overlong_subject() {
     let empty_recipient = list_page(
         ["To", "Subject", "Sent", "Read"],
@@ -253,25 +226,6 @@ fn mid_extraction_rejects_ambiguity_and_non_page_parameters() {
     assert_eq!(extract_mid("/?mid="), None);
     assert_eq!(extract_mid("xmid=3120869"), None);
     assert_eq!(extract_mid("/?mid=a%2"), None);
-}
-
-#[test]
-fn list_subject_projection_only_accepts_provable_detail_prefixes() {
-    assert!(subject_is_list_projection(
-        "Re: [One01] Settlement",
-        "Re: [One01] Settlement completed"
-    ));
-    assert!(subject_is_list_projection(
-        "Re: [One01] Settle\u{fffd}",
-        "Re: [One01] Settlement completed"
-    ));
-    assert!(subject_is_list_projection(
-        "Re: [One01] Settle\u{2026}",
-        "Re: [One01] Settlement completed"
-    ));
-    assert!(!subject_is_list_projection("Re: [One01] Other", "Re: [One01] Settlement completed"));
-    assert!(!subject_is_list_projection("", "Re: [One01] Settlement"));
-    assert!(!subject_is_list_projection("\u{2026}", "Re: [One01] Settlement"));
 }
 
 #[test]

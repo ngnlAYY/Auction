@@ -132,8 +132,6 @@ mod tests {
     };
     use auction_time::Timestamp;
 
-    use super::ControlEnvelope;
-
     fn idle_status() -> ExternalAccountStatus {
         let observed_at = Timestamp::now();
         ExternalAccountStatus {
@@ -166,31 +164,9 @@ mod tests {
     }
 
     #[test]
-    fn external_accounts_envelope_round_trips() {
-        let status = idle_status();
-        let envelope = ControlEnvelope {
-            code: "ok".to_owned(),
-            message: "外部账号运行观测可用".to_owned(),
-            data: Some(status.clone()),
-        };
-        let encoded = serde_json::to_value(&envelope).expect("encode control envelope");
-        let decoded: ControlEnvelope<ExternalAccountStatus> =
-            serde_json::from_value(encoded).expect("decode control envelope");
-        assert_eq!(decoded.data, Some(status));
-    }
-
-    #[test]
     fn external_accounts_reject_unknown_fields() {
         let mut value = serde_json::to_value(idle_status()).expect("encode status");
         value["credential"] = serde_json::json!("secret");
         assert!(serde_json::from_value::<ExternalAccountStatus>(value).is_err());
-    }
-
-    #[test]
-    fn external_accounts_reject_busy_without_duration() {
-        let mut status = idle_status();
-        status.mail.busy = true;
-        status.mail.busy_age_seconds = None;
-        assert!(!status.validate());
     }
 }

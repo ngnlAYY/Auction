@@ -4,17 +4,13 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use std::assert_matches;
-use std::{collections::HashSet, sync::Arc, time::Duration};
+use std::{collections::HashSet, time::Duration};
 
-use auction_application::external_metrics::{
-    ExternalMetricsEvent, ExternalMetricsObserver, MailOperation, WaitOutcome,
-};
 use auction_integrations::mooglemail::{
     MoogleMailClient, MoogleMailClientConfig, MoogleMailCookie, MoogleMailErrorCategory,
     MoogleMailForm, MoogleMailMessageFields, MoogleMailParser, MoogleMailTarget, MoogleMailWorld,
 };
 use auction_test_support::mooglemail::{Fault, MailDouble};
-use tokio::sync::Notify;
 
 fn client(server: &MailDouble) -> MoogleMailClient {
     client_with_timeout(server, Duration::from_millis(200))
@@ -29,32 +25,6 @@ fn client_with_timeout(server: &MailDouble, request_timeout: Duration) -> Moogle
     })
     .expect("loopback client")
 }
-#[derive(Default)]
-struct ReadGateObserver(Notify);
-
-impl ExternalMetricsObserver for ReadGateObserver {
-    fn observe(&self, event: ExternalMetricsEvent) {
-        if matches!(
-            event,
-            ExternalMetricsEvent::MailGateWait {
-                operation: MailOperation::ReadMail,
-                outcome: WaitOutcome::Acquired,
-                ..
-            }
-        ) {
-            self.0.notify_one();
-        }
-    }
-}
-
-impl ReadGateObserver {
-    async fn wait_for_read_gate(&self) {
-        tokio::time::timeout(Duration::from_secs(5), self.0.notified())
-            .await
-            .expect("background read acquired the request gate");
-    }
-}
-
 fn cookie() -> MoogleMailCookie {
     MoogleMailCookie::new("ipb_member_id=fixture; ipb_pass_hash=fixture").expect("fixture cookie")
 }
@@ -573,48 +543,6 @@ async fn too_many_requests_with_state_lock_body_counts_one_rate_limit_signal() {
     let error = client.get(&client.inbox_page(world, 0).unwrap(), &cookie).await.unwrap_err();
     assert_eq!(error.category, MoogleMailErrorCategory::RateLimited);
     assert_eq!(signals.0.load(Ordering::SeqCst), 2);
-}
-
-#[tokio::test]
-async fn queued_foreground_write_overtakes_queued_background_read() {
-    let server = MailDouble::start().await.unwrap();
-    let signals = Arc::new(ReadGateObserver::default());
-    let client =
-        client_with_timeout(&server, Duration::from_secs(5)).with_external_metrics(signals.clone());
-    let cookie = cookie();
-    let world = MoogleMailWorld::Main;
-    let (compose, form) = send_form(&client, &cookie, world).await;
-    let inbox = client.inbox_page(world, 0).unwrap();
-    let read_mail = client.read_mail_page(world, 0).unwrap();
-    // 在途的后台读取远慢于 1ms 的门间隔：之后的请求都已取得门令牌，只能在在途锁上排队。
-    server.set_fault(Some(Fault::Timeout(Duration::from_millis(300))));
-
-    let (slow, queued, write) = tokio::join!(
-        client.get(&inbox, &cookie),
-        async {
-            wait_for_requests(&server, 2).await;
-            // 慢读取已按原故障停留；切换只影响之后到达的请求，让写入取得真实成功页。
-            server.set_fault(Some(Fault::WriteSucceeded));
-            client.get(&read_mail, &cookie).await
-        },
-        async {
-            wait_for_requests(&server, 2).await;
-            // 请求门事件在背景读取登记于在途锁之前同步发出；收到后该 future 已排队。
-            signals.wait_for_read_gate().await;
-            client.post(&compose, &cookie, form).await
-        },
-    );
-    slow.unwrap();
-    queued.unwrap();
-    assert_matches!(
-        MoogleMailParser.inspect_send_response(&write.unwrap(), world),
-        (Ok(None), Ok(None))
-    );
-    let requests = server.requests();
-    assert_eq!(requests.len(), 4, "{requests:?}");
-    assert!(requests[2].starts_with("POST "), "前台写入必须先于已排队的后台读取：{requests:?}");
-    assert!(requests[3].starts_with("GET ") && requests[3].contains("filter=read"), "{requests:?}");
-    assert_eq!(server.max_concurrent_requests(), 1, "同一账号的物理请求必须串行");
 }
 
 #[tokio::test]

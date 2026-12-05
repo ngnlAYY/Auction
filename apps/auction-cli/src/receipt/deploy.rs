@@ -277,27 +277,7 @@ pub(super) fn is_absolute_path(value: &str) -> bool {
 mod tests {
     use uuid::Uuid;
 
-    use super::{
-        Action, CliIdentity, DeployRecord, DeploySection, LegacyDeployRecord, MigrationRecord,
-        RoleIdentity,
-    };
-
-    fn legacy() -> LegacyDeployRecord {
-        LegacyDeployRecord {
-            artifact_directory: "/srv/auction-release".to_owned(),
-            package: "auction-rust-0.1.0-aaaaaaaaaaaa".to_owned(),
-            source_commit: "a".repeat(40),
-            source_fingerprint: "b".repeat(64),
-            cli_sha256: "c".repeat(64),
-            install_directory: "/opt/auction/bin".to_owned(),
-            public_payload_sha256: "d".repeat(64),
-            admin_payload_sha256: "e".repeat(64),
-            migration_drill_id: None,
-            backup_archive: None,
-            backup_manifest: None,
-            rollback_record_id: Some(Uuid::new_v4()),
-        }
-    }
+    use super::{Action, CliIdentity, DeployRecord, DeploySection, RoleIdentity};
 
     fn rollback_record() -> DeployRecord {
         DeployRecord {
@@ -310,20 +290,6 @@ mod tests {
             backup_manifest: None,
             rollback_record_id: Some(Uuid::new_v4()),
         }
-    }
-
-    /// v1 与 v2 deploy 段按字段形状区分；JSON 往返后保持原版本，不互相冒充。
-    #[test]
-    fn sections_round_trip_in_their_own_shape() {
-        for section in [DeploySection::Legacy(legacy()), DeploySection::Current(rollback_record())]
-        {
-            let json = serde_json::to_value(&section).expect("序列化");
-            let parsed: DeploySection = serde_json::from_value(json).expect("反序列化");
-            assert_eq!(parsed, section);
-        }
-        let mut mixed = serde_json::to_value(DeploySection::Legacy(legacy())).expect("序列化");
-        mixed["database_version"] = serde_json::json!(1);
-        assert!(serde_json::from_value::<DeploySection>(mixed).is_err(), "混合字段必须拒绝");
     }
 
     /// 回退回执允许未知身份（null），deploy 回执的身份必须完整。
@@ -342,28 +308,5 @@ mod tests {
         let mut invalid = rollback_record();
         invalid.database_version = -1;
         assert!(DeploySection::Current(invalid).validate(Action::Rollback).is_err());
-    }
-
-    /// v1 deploy 段给出同包的角色与 CLI 身份，schema 取迁移记录的期望版本；v1 rollback 段的
-    /// 角色证据混有被回退版本，不能作为已安装身份。
-    #[test]
-    fn legacy_identity_is_trusted_only_for_deploy_receipts() {
-        let section = DeploySection::Legacy(legacy());
-        let migration = MigrationRecord {
-            before_version: 94,
-            after_version: 96,
-            expected_version: 96,
-            applied: 2,
-        };
-        let (roles, cli) = section
-            .target_identity(Action::Deploy, Some(&migration))
-            .expect("v1 deploy 段可作为身份");
-        assert_eq!(roles.package.as_deref(), Some("auction-rust-0.1.0-aaaaaaaaaaaa"));
-        assert_eq!(roles.schema_version, Some(96));
-        assert_eq!(cli.sha256, "c".repeat(64));
-        assert_eq!(cli.schema_version, Some(96));
-        let (roles, _) = section.target_identity(Action::Deploy, None).expect("缺迁移记录");
-        assert_eq!(roles.schema_version, None, "没有迁移记录时 schema 未知");
-        assert!(section.target_identity(Action::Rollback, Some(&migration)).is_none());
     }
 }

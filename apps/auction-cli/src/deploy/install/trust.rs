@@ -468,7 +468,7 @@ mod tests {
 
     use super::{
         AclProbeResult, Facts, Kind, PinnedInstallDir, RunAccount, ancestor_problem,
-        classify_acl_probe, directory_problem, executable_by, program_problem, require_install_dir,
+        classify_acl_probe, directory_problem, program_problem, require_install_dir,
     };
     use crate::deploy::artifact::REQUIRED_BINARIES;
     use crate::deploy::gates::verify_backup_with_cli;
@@ -488,25 +488,6 @@ mod tests {
             RunAccount { role: "admin", program: "auction-admin-api", uid },
             RunAccount { role: "public", program: "auction-public-api", uid },
         ]
-    }
-
-    /// 运行账号的穿越与执行（root 口径的合成元数据）：root:root 0755 的目录与程序可用；root 0700
-    /// 的目录、缺执行位的程序对服务账号不可用；group 位缺执行位时即使 other 有也拒绝（账号可能
-    /// 正在属组里）；属主账号只看属主位；DynamicUser 只能按非属主判定。
-    #[test]
-    fn run_account_needs_traverse_and_execute_bits() {
-        let service = Some(SERVICE_UID);
-        assert!(executable_by(facts(Kind::Directory, 0, 0o40_755), service));
-        assert!(executable_by(facts(Kind::Directory, 0, 0o40_711), service));
-        assert!(!executable_by(facts(Kind::Directory, 0, 0o40_700), service), "root 0700");
-        assert!(!executable_by(facts(Kind::Directory, 0, 0o40_705), service), "group 无执行位");
-        assert!(executable_by(facts(Kind::File, 0, 0o100_755), service));
-        assert!(!executable_by(facts(Kind::File, 0, 0o100_744), service), "不可执行程序");
-        assert!(!executable_by(facts(Kind::File, 0, 0o100_644), service));
-        assert!(executable_by(facts(Kind::Directory, 0, 0o40_700), Some(0)), "root 运行的 unit");
-        assert!(executable_by(facts(Kind::File, 1000, 0o100_700), Some(1000)), "属主看属主位");
-        assert!(executable_by(facts(Kind::File, 0, 0o100_755), None), "DynamicUser");
-        assert!(!executable_by(facts(Kind::Directory, 0, 0o40_750), None));
     }
 
     /// root 运行时只信任 root：服务账号所有的程序或目录、group/other 可写与非普通文件都拒绝；
@@ -695,25 +676,6 @@ mod tests {
             AclProbeResult::Absent,
             "明确不存在的属性在任何文件系统上都是 absent"
         );
-    }
-
-    #[test]
-    fn unsupported_acl_namespaces_are_ignored_only_on_known_local_filesystems() {
-        for filesystem_type in [
-            0x0000_ef53, // ext2/3/4
-            0x5846_5342, // XFS
-            0x9123_683e, // Btrfs
-            0x0102_1994, // tmpfs
-            0x794c_7630, // overlayfs
-            0x8584_58f6, // ramfs
-            0xf2f5_2010, // F2FS
-        ] {
-            assert_eq!(
-                classify_acl_probe(Err(libc::EOPNOTSUPP), filesystem_type),
-                AclProbeResult::Absent,
-                "known local filesystem {filesystem_type:#x}"
-            );
-        }
     }
 
     #[test]

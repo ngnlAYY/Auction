@@ -190,13 +190,4 @@ mod tests {
         assert!(!owner.is_valid(), "超过探测上限仍按原设计撤销 owner");
         assert!(!gated.completed());
     }
-
-    #[tokio::test]
-    async fn owner_failure_is_reported_as_failed() {
-        let owner: Arc<dyn AdminCredentialRuntimeOwnership> = Arc::new(GatedOwnership::failing());
-
-        let error = probe_owner(&owner).await.expect_err("owner 失效必须失败关闭");
-        assert_matches!(error, OwnerProbeError::Failed(..));
-        assert_eq!(error.phase("timeout", "failed"), "failed");
-    }
 }

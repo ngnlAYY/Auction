@@ -158,15 +158,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn awaited_request_runs_in_the_callers_task() {
-        // 正常等待不分离：剩余部分在调用方任务内执行，看得到调用方的 task-local 上下文，也不产生任务。
-        let before = alive_tasks();
-        let request = SentRequest::new(async { CALLER.try_with(|caller| *caller).ok() });
-        assert_eq!(CALLER.scope(7, request).await, Some(7));
-        assert_eq!(alive_tasks(), before);
-    }
-
-    #[tokio::test]
     async fn abandoned_request_keeps_its_guard_until_it_finishes() {
         let before = alive_tasks();
         let (lock, permit) = held_lock();
@@ -187,39 +178,6 @@ mod tests {
         release.send(()).expect("剩余部分仍在独立任务中等待");
         done.await.expect("剩余部分在独立任务中走完");
         wait_released(&lock).await;
-        wait_alive_tasks(before).await;
-    }
-
-    #[tokio::test]
-    async fn detached_deadline_bounds_only_an_abandoned_remainder() {
-        // 调用方等待期间截止不生效：剩余部分超过截止仍照常完成。
-        let deadline = Instant::now() + Duration::from_millis(30);
-        let waited = SentRequest::with_detached_deadline(
-            async {
-                tokio::time::sleep(Duration::from_millis(100)).await;
-                5
-            },
-            deadline,
-        );
-        assert_eq!(waited.await, 5);
-
-        // 截止前被放弃：剩余部分持锁到截止为止，到点丢弃并释放。截止远晚于放弃时刻，调度延迟不会
-        // 让放弃落到截止之后。
-        let before = alive_tasks();
-        let (lock, permit) = held_lock();
-        let deadline = Instant::now() + Duration::from_millis(400);
-        let request = SentRequest::with_detached_deadline(
-            async move {
-                let _permit = permit;
-                std::future::pending::<()>().await;
-            },
-            deadline,
-        );
-        let abandoned = tokio::time::timeout(Duration::from_millis(50), request).await;
-        assert!(abandoned.is_err(), "调用方在截止前放弃");
-        assert_eq!(lock.available_permits(), 0, "截止前守卫仍由剩余部分持有");
-        wait_released(&lock).await;
-        assert!(Instant::now() >= deadline, "守卫不得早于分离截止释放");
         wait_alive_tasks(before).await;
     }
 

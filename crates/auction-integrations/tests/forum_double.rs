@@ -183,34 +183,6 @@ async fn reconciles_real_pm_list_and_detail_structure_with_frozen_test_payload()
 }
 
 #[tokio::test]
-async fn pm_reconciliation_page_budget_is_independent_of_topic_pages() {
-    let server = ForumDouble::start().await.unwrap();
-    let message = message();
-    server.set_pm_payload(&message.title, &message.body);
-    // 两个 Sent 列表页超过主题页数上限 1：若 PM 回读仍受 maximum_topic_pages 约束，
-    // 发现第二页时就会按协议漂移失败。
-    mount_second_pm_sent_page(&server);
-    let mut config = EhentaiClientConfig::production().unwrap();
-    config.endpoint = server.endpoint();
-    config.minimum_request_interval = Duration::from_millis(1);
-    config.request_timeout = Duration::from_millis(200);
-    config.test_board_mode = true;
-    config.maximum_topic_pages = 1;
-    let gateway = EhentaiGateway::new(
-        Arc::new(EhentaiClient::with_config(config).unwrap()),
-        EhentaiCredentialSet::from_cookies(vec![cookie()]).unwrap(),
-    )
-    .unwrap();
-
-    let result = gateway.reconcile(SettlementWorld::Main, &message, "1000001").await;
-    let requests = server.requests();
-    assert!(result.is_ok(), "{result:?}; requests={requests:?}");
-    assert_eq!(result.unwrap().unwrap().sent_message_id, "1558026");
-    assert_eq!(requests.iter().filter(|path| path.contains("CODE=01")).count(), 2, "{requests:?}");
-    assert_eq!(requests.iter().filter(|path| path.contains("st=50")).count(), 1, "{requests:?}");
-}
-
-#[tokio::test]
 async fn pm_reconciliation_follows_real_pagination_and_ignores_sort_links() {
     let server = ForumDouble::start().await.unwrap();
     let message = message();

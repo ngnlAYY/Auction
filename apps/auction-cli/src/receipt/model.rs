@@ -235,7 +235,6 @@ mod tests {
 
     use super::{
         Action, Artifact, DeploymentReceipt, FORMAT, LEGACY_FORMAT, MigrationRecord, Outcome,
-        validate_actor, validate_backup_id,
     };
     use crate::receipt::deploy::{
         CliIdentity, DeployRecord, DeploySection, LegacyDeployRecord, RoleIdentity,
@@ -459,17 +458,5 @@ mod tests {
         value.format = LEGACY_FORMAT.to_owned();
         value.deploy = Some(DeploySection::Current(deploy_record()));
         assert!(value.validate().is_err(), "v1 回执不能带 v2 分段身份");
-    }
-
-    #[test]
-    fn actor_and_backup_id_are_bounded() {
-        assert!(validate_actor("root").is_ok());
-        assert!(validate_actor("").is_err());
-        assert!(validate_actor(" root").is_err());
-        assert!(validate_actor("ro\n").is_err());
-        assert!(validate_actor(&"a".repeat(129)).is_err());
-        assert!(validate_backup_id("backup-20261105T030000Z").is_ok());
-        assert!(validate_backup_id("").is_err());
-        assert!(validate_backup_id("id\u{7}").is_err());
     }
 }

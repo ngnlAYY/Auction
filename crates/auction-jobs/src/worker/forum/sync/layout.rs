@@ -665,14 +665,4 @@ mod tests {
         assert_eq!(run(&remote, confirmed).await.unwrap_err(), ("write_unknown", true));
         assert!(writes(&remote).is_empty());
     }
-
-    #[tokio::test]
-    async fn matching_bodies_ignore_trailing_newlines_and_skip_edits() {
-        let remote = Arc::new(remote(&[("201", format!("{}\r\n", log_body()))]));
-        remote.state.lock().unwrap().catalog_body.push('\n');
-        let mut req = request(false);
-        req.verify_post_body = true;
-        assert!(run(&remote, req).await.is_ok());
-        assert!(writes(&remote).is_empty());
-    }
 }

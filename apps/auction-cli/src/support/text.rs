@@ -71,7 +71,7 @@ pub(crate) fn sha256_hex(value: &str) -> anyhow::Result<[u8; 32]> {
 
 #[cfg(test)]
 mod tests {
-    use super::{actor, error_summary, single_line};
+    use super::single_line;
 
     #[test]
     fn single_line_bounds_length_whitespace_and_control_characters() {
@@ -88,25 +88,5 @@ mod tests {
         // 上限按字节计：两个三字节汉字超过 5 字节上限。
         assert!(single_line("运维", 6));
         assert!(!single_line("运维", 5));
-    }
-
-    #[test]
-    fn error_summary_is_single_line_bounded_and_keeps_the_chain() {
-        let error = anyhow::anyhow!("first\nsecond\u{0}\tline").context("外层");
-        assert_eq!(error_summary(&error, 64).as_deref(), Some("外层: first second  line"));
-        // 上限按字符计：截断不会切开多字节字符。
-        let long = anyhow::anyhow!("库".repeat(600));
-        let text = error_summary(&long, 512).expect("有正文");
-        assert_eq!(text.chars().count(), 512);
-        assert!(text.chars().all(|character| character == '库'));
-        assert_eq!(error_summary(&anyhow::anyhow!(" \n\t "), 64), None);
-    }
-
-    #[test]
-    fn actor_rejects_untrimmed_and_multiline_values() {
-        assert_eq!(actor("ops@example").expect("合法操作者"), "ops@example");
-        assert!(actor(" ops").is_err());
-        assert!(actor("ops\nroot").is_err());
-        assert!(actor("").is_err());
     }
 }

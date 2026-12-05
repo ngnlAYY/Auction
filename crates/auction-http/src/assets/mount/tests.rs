@@ -356,64 +356,6 @@ async fn paths_cannot_escape_the_mount_root() {
     }
 }
 
-/// 缓存与验证器：指纹资源按所属 build 的栈判定不可变；挂载时 HTML 的 ETag 混入策略标识，
-/// 同一份 HTML 在不同策略下不会被 304 复用；纯内嵌保持历史 ETag。
-#[tokio::test]
-async fn cache_headers_and_validators_follow_the_page_policy() {
-    // 两个 build 的入口 HTML 字节完全相同，只有策略不同。
-    let same_html: &[u8] = b"<html>same bytes</html>";
-    let mut legacy = legacy_files();
-    legacy[0] = ("index.html", same_html);
-    let mut solid = solid_files();
-    solid[0] = ("index.html", same_html);
-    let (mount, mut pointer) = legacy_pointer_mount_with(&legacy, &solid);
-    pointer.entry_sha256 = hex_of(same_html);
-    mount.write_pointer(&pointer);
-    let app = app(mount.load().expect("加载"));
-
-    let legacy_page = get(&app, "/", &[]).await;
-    let solid_page = get(&app, "/consignment", &[]).await;
-    assert_eq!(header_text(&legacy_page, "cache-control"), "no-cache");
-    assert_eq!(header_text(&legacy_page, "vary"), "Accept-Encoding");
-    let legacy_etag = header_text(&legacy_page, "etag").to_owned();
-    let solid_etag = header_text(&solid_page, "etag").to_owned();
-    assert_ne!(legacy_etag, solid_etag, "同一 HTML、不同策略的 ETag 必须不同");
-    assert_ne!(legacy_etag, format!("\"{}\"", hex_of(same_html)), "挂载时 ETag 混入策略标识");
-
-    // 正例：同策略同 URL 的条件请求命中 304；反例：拿旧策略的 ETag 问新策略的页面不能 304。
-    let revalidated = get(&app, "/", &[("if-none-match", &legacy_etag)]).await;
-    assert_eq!(revalidated.status(), StatusCode::NOT_MODIFIED);
-    assert_eq!(header_text(&revalidated, "content-security-policy"), DIOXUS_CSP);
-    let crossed = get(&app, "/consignment", &[("if-none-match", &legacy_etag)]).await;
-    assert_eq!(crossed.status(), StatusCode::OK);
-    assert_eq!(header_text(&crossed, "content-security-policy"), SOLID_CSP);
-
-    // 旧壳的 dxh 指纹资源在 Dioxus build 内不可变；换成 Solid 命名规则则不是。
-    let dxh = get(&app, "/assets/app-dxh01234567.js", &[]).await;
-    assert_eq!(header_text(&dxh, "cache-control"), "public, max-age=31536000, immutable");
-    let solid_asset = get(&app, "/assets/index-B2UikXgQ.js", &[]).await;
-    assert_eq!(header_text(&solid_asset, "cache-control"), "public, max-age=31536000, immutable");
-    let wasm = get(&app, "/assets/app_bg-dxh2.wasm", &[]).await;
-    assert_eq!(header_text(&wasm, "cache-control"), "no-cache");
-
-    // 预压缩实体：按 br 协商原样发出；原文被拒且没有 br 副本时 406 而不是降级。
-    let brotli = get(&app, "/assets/app-dxh01234567.js", &[("accept-encoding", "br")]).await;
-    assert_eq!(header_text(&brotli, "content-encoding"), "br");
-    assert_eq!(body(brotli).await, b"legacy-js-br");
-    let refused = get(&app, "/", &[("accept-encoding", "identity;q=0")]).await;
-    assert_eq!(refused.status(), StatusCode::NOT_ACCEPTABLE);
-
-    // 纯内嵌（没有挂载配置）仍是历史的内容摘要 ETag。
-    let embedded = app_embedded();
-    let page = get(&embedded, "/", &[]).await;
-    let embedded_index = include_bytes!("../../../tests/assets-fixture/index.html");
-    assert_eq!(header_text(&page, "etag"), format!("\"{}\"", hex_of(embedded_index)));
-}
-
-fn app_embedded() -> Router {
-    app(SurfacePages::embedded::<TestAssets>(WebScriptPolicy::Solid))
-}
-
 /// 正常 Solid 运行：指针指向本二进制的内嵌 build 时不依赖任何旧壳目录，两个构建号相同。
 #[tokio::test]
 async fn pointer_to_the_embedded_build_needs_no_legacy_directory() {

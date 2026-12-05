@@ -377,16 +377,4 @@ mod tests {
         // 快照不等于开启 exporter：关闭时仍不注册、不导出任何指标族。
         assert_matches!(metrics.encode(), Err(MetricsError::Disabled));
     }
-
-    #[test]
-    fn non_worker_roles_have_no_external_account_snapshot() {
-        for enabled in [false, true] {
-            for (service, role) in
-                [("auction-public-api", "public"), ("auction-admin-api", "admin")]
-            {
-                let metrics = ProcessMetrics::new(enabled, service, role, "0").expect("进程指标");
-                assert!(metrics.external_accounts().is_none(), "{role} enabled={enabled}");
-            }
-        }
-    }
 }

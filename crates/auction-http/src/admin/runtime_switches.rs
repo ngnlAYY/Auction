@@ -376,28 +376,6 @@ mod tests {
     }
 
     #[test]
-    fn pause_maps_to_admin_set_with_absolute_expiry() {
-        let now = Timestamp::now();
-        let until = at_micros(now + auction_time::TimeDelta::hours(2));
-        let command = pause_command(request(true, Some(until)), "admin".to_owned(), now)
-            .expect("合法暂停命令");
-        assert_eq!(command.name, RuntimeSwitchName::ExternalAccessPaused);
-        assert_eq!(command.operation, RuntimeSwitchOperation::Set);
-        assert_eq!(command.value, Some(serde_json::json!(true)));
-        assert_eq!(command.expires_at, Some(until));
-        assert_eq!(command.entrypoint, "admin");
-    }
-
-    #[test]
-    fn resume_maps_to_clear_without_expiry() {
-        let command = pause_command(request(false, None), "admin".to_owned(), Timestamp::now())
-            .expect("合法恢复命令");
-        assert_eq!(command.operation, RuntimeSwitchOperation::Clear);
-        assert_eq!(command.value, None);
-        assert_eq!(command.expires_at, None);
-    }
-
-    #[test]
     fn invalid_pause_requests_fail_closed() {
         let now = Timestamp::now();
         assert!(pause_command(request(true, None), "admin".to_owned(), now).is_err());

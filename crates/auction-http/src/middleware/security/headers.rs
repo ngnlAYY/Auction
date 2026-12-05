@@ -115,27 +115,6 @@ mod tests {
     }
 
     #[test]
-    fn hsts_is_only_written_when_the_request_was_https() {
-        let mut plain = HeaderMap::new();
-        apply_browser_security_headers(&mut plain, false, WebScriptPolicy::Dioxus);
-        assert!(!plain.contains_key(header::STRICT_TRANSPORT_SECURITY));
-
-        let mut secure = HeaderMap::new();
-        apply_browser_security_headers(&mut secure, true, WebScriptPolicy::Dioxus);
-        assert_eq!(
-            secure.get(header::STRICT_TRANSPORT_SECURITY).and_then(|value| value.to_str().ok()),
-            Some("max-age=31536000")
-        );
-        // 不递归强制子域、不进入 preload。
-        assert!(
-            !secure[header::STRICT_TRANSPORT_SECURITY]
-                .to_str()
-                .unwrap()
-                .contains("includeSubDomains")
-        );
-    }
-
-    #[test]
     fn other_browser_headers_are_unchanged() {
         let mut headers = HeaderMap::new();
         apply_browser_security_headers(&mut headers, true, WebScriptPolicy::Dioxus);

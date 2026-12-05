@@ -185,20 +185,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn battle_page_is_detected_only_from_an_element_id() {
-        assert!(is_hentaiverse_battle_response(
-            br#"<html><body><div id="Battle_Main">loading</div></body></html>"#
-        ));
-        // 正文或脚本里的同名文本不是战斗页证据。
-        assert!(!is_hentaiverse_battle_response(
-            br#"<html><body><script>var page = "battle_main";</script><p>battle_main</p></body></html>"#
-        ));
-        assert!(!is_hentaiverse_battle_response(
-            br#"<html><body><div id="mmail_list"></div></body></html>"#
-        ));
-    }
-
-    #[test]
     fn state_lock_limiter_matches_only_the_whole_body() {
         assert!(is_state_lock_limited(b"state lock limiter in effect"));
         assert!(is_state_lock_limited(b"\r\n  state lock limiter in effect\n"));

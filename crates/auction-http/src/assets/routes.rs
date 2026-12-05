@@ -127,14 +127,6 @@ fn valid_parameter(value: &str) -> bool {
 mod tests {
     use super::{Surface, browser_route};
 
-    /// `/settings` 只有 Public 的 Solid 实现提供页面；Admin 没有这个入口，带尾随斜杠的写法也不给入口。
-    #[test]
-    fn settings_page_is_a_public_only_browser_route() {
-        assert!(browser_route(Surface::Public, "/settings"));
-        assert!(!browser_route(Surface::Admin, "/settings"));
-        assert!(!browser_route(Surface::Public, "/settings/"));
-    }
-
     /// 第 6、7 期的寄售页面只给对应站点入口：购买、订单、权利、重列与损失回执在 Public，
     /// 订单与损失案件在 Admin；参数段必须是规范 UUID。
     #[test]

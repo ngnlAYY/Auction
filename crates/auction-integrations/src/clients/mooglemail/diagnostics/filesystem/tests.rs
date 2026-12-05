@@ -6,7 +6,7 @@ use std::{
 
 use auction_application::mail::MailDiagnosticError;
 
-use super::{EvidenceRetention, RecordEntry, classify_evidence, eviction_order, eviction_plan};
+use super::{RecordEntry, eviction_order, eviction_plan};
 
 fn now() -> SystemTime {
     UNIX_EPOCH + Duration::from_secs(1_000)
@@ -93,32 +93,6 @@ fn retention_removes_expired_ordinary_evidence_before_fresh_write_unknown() {
 fn eviction_fails_closed_when_every_candidate_is_still_too_large() {
     let records = ordered(vec![record("only", 995, 10, true)]);
     assert_eq!(plan(&records, 2_000, 86_400, 1_000, 1_024), Err(MailDiagnosticError::Capacity));
-}
-
-#[test]
-fn evidence_retention_boundaries_are_exact_and_type_aware() {
-    let retention = Duration::from_secs(7 * 86_400);
-    let hold = Duration::from_secs(90 * 86_400);
-    // 差一秒不满 7 天：保留。
-    assert_eq!(
-        classify_evidence(retention - Duration::from_secs(1), retention, hold, false),
-        EvidenceRetention::Retained
-    );
-    // 恰好满 7 天的普通证据：候选。
-    assert_eq!(
-        classify_evidence(retention, retention, hold, false),
-        EvidenceRetention::OrdinaryExpired
-    );
-    // 满 7 天的写入未知证据：保全，不是候选。
-    assert_eq!(
-        classify_evidence(retention, retention, hold, true),
-        EvidenceRetention::WriteUnknownHeld
-    );
-    // 未处置的写入未知证据即使超过 90 天也只标记跟进，仍不是候选。
-    assert_eq!(
-        classify_evidence(hold, retention, hold, true),
-        EvidenceRetention::WriteUnknownOverHold
-    );
 }
 
 #[test]

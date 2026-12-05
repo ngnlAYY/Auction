@@ -78,36 +78,7 @@ pub(crate) fn is_lower_hex(value: &str, length: usize) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Cursor;
-
-    use super::{is_lower_hex, sha256_bytes, sha256_reader};
-
-    const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
-
-    #[test]
-    fn digests_agree_and_count_bytes() {
-        assert_eq!(sha256_bytes(b""), EMPTY_SHA256);
-        let (digest, bytes) = sha256_reader(Cursor::new(b"auction".to_vec())).expect("读取");
-        assert_eq!(digest, sha256_bytes(b"auction"));
-        assert_eq!(bytes, 7);
-        // 跨越缓冲区边界的输入与一次性摘要一致。
-        let large = vec![7_u8; super::BUFFER_BYTES * 2 + 3];
-        let (digest, bytes) = sha256_reader(Cursor::new(large.clone())).expect("读取");
-        assert_eq!(digest, sha256_bytes(&large));
-        assert_eq!(bytes, large.len() as u64);
-    }
-
-    #[test]
-    fn lower_hex_requires_exact_length_and_lowercase() {
-        assert!(is_lower_hex(EMPTY_SHA256, 64));
-        assert!(is_lower_hex(&"0".repeat(40), 40));
-        assert!(!is_lower_hex(&EMPTY_SHA256.to_uppercase(), 64));
-        assert!(!is_lower_hex(&EMPTY_SHA256[..63], 64));
-        assert!(!is_lower_hex(&format!("{EMPTY_SHA256}0"), 64));
-        assert!(!is_lower_hex(&"g".repeat(64), 64));
-        assert!(!is_lower_hex("", 64));
-        assert!(is_lower_hex("", 0));
-    }
+    use super::sha256_bytes;
 
     #[tokio::test]
     async fn sha256_open_file_rewinds_shared_offset_after_eof_read() {

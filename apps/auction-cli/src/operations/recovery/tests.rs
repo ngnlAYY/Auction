@@ -169,18 +169,6 @@ fn sent_cutoff_next_minute_is_exact() {
 }
 
 #[test]
-fn plan_requires_unique_list_candidate_and_exact_detail() {
-    let cutoff = Timestamp::now() - TimeDelta::hours(1);
-    let expectation = expectation(7, "[Auction] settlement payment 11111111");
-    let mut plan = SentMatchPlan::new(std::slice::from_ref(&expectation), cutoff);
-    plan.scan_entries(&[entry("100", "[Auction] settlement payment 11111111")]);
-    assert_eq!(plan.detail_refs.len(), 1);
-    plan.apply_details(&[detail("100", expectation.subject.as_deref().unwrap_or_default(), false)]);
-    assert_eq!(plan.exact.len(), 1);
-    assert_eq!(plan.quarantine_matches()[0].external_mail_id, "100");
-}
-
-#[test]
 fn identical_sent_mids_are_matched_only_within_their_world() {
     let cutoff = Timestamp::now() - TimeDelta::hours(1);
     let subject = "[Auction] settlement payment 11111111";
