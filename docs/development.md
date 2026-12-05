@@ -172,7 +172,7 @@ mise run test-db-compat  # 只验证迁移 compatible 声明（真实 PG18，沿
 
 `mise run test-db` 启用 `auction-storage` 的 `test-db` feature，断言涉及锁、隔离级别、幂等或迁移时必须在真实 PG18 上执行。`crates/auction-storage/src` 内另有少量以 `postgres_` 命名、标注 `#[ignore]` 的用例：它们只在事务内写连接私有临时表，设置了 `AUCTION_TEST_DATABASE_URL` 时由同一入口追加运行，未设置时明确跳过。设置 `AUCTION_TEST_DATABASE_URL` 时复用该 URL 所在服务器，只创建与删除夹具自己的模板库和测试库，不改写 URL 指向的库。该维护角色需要 `CREATEDB` 与 `CREATEROLE`（CI 显式授予，生产运行账号不授予）。外部数据包装器盘点回归使用一次性本机集群，因为 PostgreSQL 只允许 superuser 创建 foreign-data wrapper。这个用例及未设置 URL 时的整套测试依次从 `AUCTION_TEST_PG_BIN`、`PATH`、`/usr/lib/postgresql/18/bin` 查找 PG18 二进制。URL 只经环境传入，不写入文档、日志或提交的配置。该入口不得并入 `mise run verify` 或 `mise run test`：需要真实 PostgreSQL 语义的断言只能在这里运行，并保持独立数据库、独立角色与清理后的临时集群。
 
-夹具先在空库上执行全部内嵌迁移得到模板库，再按测试 `CREATE DATABASE ... TEMPLATE` 克隆；析构时 `DROP DATABASE ... WITH (FORCE)`，临时集群在最后一个测试释放句柄后停止并删除数据目录。`postgres_` 前缀是数据库测试的命名选择契约。夹具另建只属于 `auction_runtime` 的临时登录角色，`TestDatabase::store()` 默认以它连接，用于证明最小权限下事务可以提交；`maintenance_store()` 只用于迁移、DDL 夹具与必须越过运行账号权限的断言读取，以维护账号驱动被测端口会掩盖运行账号缺权。
+夹具先在空库上执行全部内嵌迁移得到模板库，再按测试 `CREATE DATABASE ... TEMPLATE` 克隆（服务器 `fsync` 关闭时用 `FILE_COPY` 策略，临时集群与 CI 测试集群都属于这种情况；否则保持默认策略）；析构时 `DROP DATABASE ... WITH (FORCE)`，临时集群在最后一个测试释放句柄后停止并删除数据目录。`postgres_` 前缀是数据库测试的命名选择契约。夹具另建只属于 `auction_runtime` 的临时登录角色，`TestDatabase::store()` 默认以它连接，用于证明最小权限下事务可以提交；`maintenance_store()` 只用于迁移、DDL 夹具与必须越过运行账号权限的断言读取，以维护账号驱动被测端口会掩盖运行账号缺权。
 
 并行复用同一外部 PG18 测试服务器时，各进程使用同一维护数据库。夹具在该库持有会话级 advisory lock，串行化运行角色初始化和失败清理。非 superuser 维护账号继承夹具新建的临时登录角色，以便结束该角色的测试连接。清理时随临时角色一起撤销该成员资格。
 

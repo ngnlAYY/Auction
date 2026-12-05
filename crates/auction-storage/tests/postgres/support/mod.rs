@@ -71,8 +71,12 @@ impl TestDatabase {
         let name = unique_name("auction_test_db_");
         let source = if empty { "template0" } else { cluster.template.as_str() };
         // 标识符只由本模块生成的 ASCII 名称构成，仍统一加引号避免大小写与保留字歧义。
-        let statement =
-            format!("CREATE DATABASE {} TEMPLATE {}", quote_ident(&name), quote_ident(source));
+        let statement = format!(
+            "CREATE DATABASE {} TEMPLATE {}{}",
+            quote_ident(&name),
+            quote_ident(source),
+            cluster.clone_strategy
+        );
         run_sql(&cluster.admin_url, &statement).await?;
         Ok(Self { cluster, name })
     }
@@ -113,6 +117,8 @@ struct Cluster {
     /// 具备建库/删库权限的维护连接；同时作为克隆库 URL 的基址。
     admin_url: String,
     template: String,
+    /// 追加在 `CREATE DATABASE ... TEMPLATE` 之后的克隆策略子句，取值见 [`clone_strategy`]。
+    clone_strategy: &'static str,
     /// 继承 `auction_runtime` 的一次性登录角色名与随机密码，只供 `TestDatabase::store` 使用。
     service_role: String,
     service_password: String,
@@ -315,9 +321,11 @@ async fn bootstrap(external_url: Option<String>) -> Result<Cluster, String> {
     .fetch_one(&mut connection)
     .await
     .map_err(|error| format!("检查运行角色失败：{error}"))?;
+    let clone_strategy = clone_strategy(&mut connection).await?;
     let mut cluster = Cluster {
         admin_url,
         template: unique_name("auction_test_tmpl_"),
+        clone_strategy,
         service_role: unique_name("auction_test_svc_"),
         service_password: uuid::Uuid::new_v4().simple().to_string(),
         drop_runtime_role_on_bootstrap_failure: false,
@@ -365,6 +373,19 @@ async fn bootstrap(external_url: Option<String>) -> Result<Cluster, String> {
     cluster.drop_runtime_role_on_bootstrap_failure = false;
     drop(connection);
     Ok(cluster)
+}
+
+/// 按服务器的耐久性设置选择克隆策略。
+///
+/// `fsync=off`（本夹具的临时集群与 CI 的测试集群）时用 `FILE_COPY`：模板文件直接复制，不经共享
+/// 缓冲区，每个用例结束时 `DROP DATABASE` 强制的检查点也就几乎没有脏页可写。`fsync` 开启时
+/// `FILE_COPY` 前后的两次检查点都要真实刷盘，远慢于默认的 `WAL_LOG`，因此保持默认策略。
+async fn clone_strategy(connection: &mut PgConnection) -> Result<&'static str, String> {
+    let fsync: String = sqlx::query_scalar("SELECT current_setting('fsync')")
+        .fetch_one(connection)
+        .await
+        .map_err(|error| format!("读取 PostgreSQL fsync 设置失败：{error}"))?;
+    Ok(if fsync == "off" { " STRATEGY = FILE_COPY" } else { "" })
 }
 
 /// 空模板库执行全部内嵌迁移，并核对内嵌最高版本确已应用。

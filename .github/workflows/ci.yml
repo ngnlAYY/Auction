@@ -184,40 +184,52 @@ jobs:
           cache-on-failure: "true"
           cache-bin: "false"
           save-if: ${{ github.event_name != 'pull_request' }}
-      - name: Install PostgreSQL 18 for integration tests
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends postgresql-common
-          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install --yes --no-install-recommends postgresql-18
-          # 运行器可能已有系统 PostgreSQL；18 集群因此未必占用 5432，且 systemd
-          # 在部分 runner 上不可用。没有 18 集群时先创建，再按实际端口建立连接串。
-          if ! pg_lsclusters -h | awk '$1 == 18 { found = 1 } END { exit !found }'; then
-            sudo pg_createcluster 18 main --start
-          fi
-          sudo pg_ctlcluster 18 main start || true
-          sudo pg_lsclusters
-          port="$(pg_lsclusters -h | awk '$1 == 18 { print $3; exit }')"
-          test -n "$port"
-          # 集群启动可能失败（例如已在运行或配置损坏）；显式探测端口就绪，不把失败留到测试阶段。
-          pg_isready -h 127.0.0.1 -p "$port"
-          # 测试夹具会在该维护连接上创建 auction_runtime 角色与模板库；
-          # 生产运行账号本身没有 DDL，这两个属性只属于 CI 测试维护角色。
-          sudo -u postgres psql -p "$port" -v ON_ERROR_STOP=1 -c "CREATE ROLE auction_test LOGIN CREATEDB CREATEROLE PASSWORD 'auction_test';"
-          sudo -u postgres createdb -p "$port" -O auction_test auction_test
-          echo "AUCTION_TEST_DATABASE_URL=postgresql://auction_test:auction_test@127.0.0.1:$port/auction_test" >> "$GITHUB_ENV"
       - name: Run pure and double tests
         run: mise run test
       - name: Run web behavior tests
         run: mise run web-test
+      - name: Run browser transport tests
+        run: mise run test-wasm
+
+  test-db:
+    # 与 test 并行：数据库集成测试耗时最长，独立成作业后不再排在纯逻辑测试之后。
+    needs: docs
+    if: needs.docs.outputs.run-checks == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # 与 test 作业同一口径：测试构建不生成调试信息。
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      # 数据库测试只需要 Rust；与 docs 作业共用 mise 缓存。
+      MISE_ENABLE_TOOLS: rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Ensure patched rustup
+        run: bash ci/tools/rustup.sh
+      - name: Install tools with mise
+        uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+        with:
+          version: 2026.11.8
+          cache_key_prefix: mise-v1-checks
+      # 与 verify 作业同一口径：非 PR 事件才写缓存，避免 merge-ref 键挤占仓库额度。
+      - name: Restore Rust build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          prefix-key: v1-auction-test-db
+          cache-workspace-crates: "true"
+          cache-on-failure: "true"
+          cache-bin: "false"
+          save-if: ${{ github.event_name != 'pull_request' }}
+      - name: Install PostgreSQL 18 for integration tests
+        run: bash ci/tools/test-postgres.sh
       - name: Run PostgreSQL 18 integration tests
         run: mise run test-db
       # 迁移兼容声明单独成步：失败时直接指名被证伪的 compatible 迁移，
       # 不与其它集成测试的失败混在一起。`mise run test-db` 已包含同一组测试。
       - name: Verify migration compatibility declarations
         run: mise run test-db-compat
-      - name: Run browser transport tests
-        run: mise run test-wasm
 
   security-audit:
     needs: docs

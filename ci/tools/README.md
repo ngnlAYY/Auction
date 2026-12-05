@@ -10,6 +10,7 @@
 | [mise.lock](../../mise.lock) | 各工具在 Linux x86_64 上的下载地址与校验和，由 `mise lock` 生成，不手工编辑 |
 | [rust-toolchain.toml](../../rust-toolchain.toml) | Rust 的版本、组件与编译目标；mise 读取该文件，不在 `mise.toml` 重复 |
 | [ci/tools/rustup.sh](rustup.sh) | 安装满足证书修复基线的 rustup |
+| [ci/tools/test-postgres.sh](test-postgres.sh) | CI 运行器上的 PostgreSQL 18 测试集群：安装、关闭 `fsync`、建维护角色并导出 `AUCTION_TEST_DATABASE_URL`；本地测试不使用 |
 | [ci/tools/blaze.sh](blaze.sh) | 本地 Blaze 编译试验入口（`mise run blaze`） |
 
 ## 安装与使用
