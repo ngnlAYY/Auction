@@ -83,7 +83,9 @@ mod tests {
     use axum::http::StatusCode;
     use uuid::Uuid;
 
-    use crate::server::contract_fixtures::{AdminFixturePorts, admin_get, assert_http, time};
+    use crate::server::contract_fixtures::{
+        AdminPorts, admin_get, admin_state_with, assert_http, time,
+    };
 
     struct FixtureUsers;
 
@@ -187,8 +189,10 @@ mod tests {
 
     #[tokio::test]
     async fn user_list_contract_fixtures() {
-        let state =
-            AdminFixturePorts { users: Some(Arc::new(FixtureUsers)), ..Default::default() }.state();
+        let state = admin_state_with(AdminPorts {
+            admin_users: Some(Arc::new(FixtureUsers)),
+            ..Default::default()
+        });
         for (name, url) in [
             ("admin/users", "/api/v1/admin/users"),
             ("admin/users-blacklisted", "/api/v1/admin/users?status=blacklisted"),
@@ -203,8 +207,10 @@ mod tests {
 
         use crate::server::contract_fixtures::admin_request;
 
-        let state =
-            AdminFixturePorts { users: Some(Arc::new(FixtureUsers)), ..Default::default() }.state();
+        let state = admin_state_with(AdminPorts {
+            admin_users: Some(Arc::new(FixtureUsers)),
+            ..Default::default()
+        });
         let body =
             json!({"command_id":"00000000-0000-4000-8000-000000000007","expected_state_version":3});
         let response = admin_request(

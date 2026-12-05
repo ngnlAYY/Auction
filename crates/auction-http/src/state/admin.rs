@@ -35,55 +35,61 @@ use crate::admin::consignment::{AdminConsignmentCapabilities, AdminConsignmentSt
 use crate::middleware::HttpBoundary;
 use crate::middleware::security::AdminHttpSecurity;
 
+/// Admin surface 构造时注入的应用端口；未给出的端口为 `None`，对应 handler 返回依赖不可用。
+#[derive(Clone, Default)]
+pub struct AdminPorts {
+    pub session: Option<Arc<dyn AdminSessionPort>>,
+    pub lifecycle: Option<Arc<dyn AuctionLifecycleCommandPort>>,
+    pub auction_create: Option<Arc<dyn AdminAuctionCreatePort>>,
+    pub admin_audit: Option<Arc<dyn AdminAuditPort>>,
+    pub health: Option<Arc<dyn HealthReader>>,
+    pub admin_intake: Option<Arc<dyn AdminIntakePort>>,
+    pub admin_mail: Option<Arc<dyn AdminMailPort>>,
+    pub admin_rules: Option<Arc<dyn AdminRulesPort>>,
+    pub admin_runtime: Option<Arc<dyn AdminRuntimeConfigPort>>,
+    pub admin_credentials: Option<Arc<dyn AdminCredentialPort>>,
+    pub admin_renames: Option<Arc<dyn AdminRenameReader>>,
+    pub admin_users: Option<Arc<dyn AdminUserPort>>,
+    pub recovery_commands: Option<Arc<dyn RecoveryCommandPort>>,
+    pub settlement_report: Option<Arc<dyn SettlementReportReader>>,
+    pub recovery_report: Option<Arc<dyn RecoveryReportReader>>,
+    pub admin_auctions: Option<Arc<dyn AdminAuctionReader>>,
+    pub admin_lots: Option<Arc<dyn AdminLotReader>>,
+    pub admin_lot_update: Option<Arc<dyn AdminLotUpdatePort>>,
+    pub admin_proxy_events: Option<Arc<dyn AdminProxyEventReader>>,
+    pub delivery_admin: Option<Arc<dyn DeliveryAdminPort>>,
+    pub operations_alert: Option<Arc<dyn OperationsAlertStore>>,
+    pub operations_alert_source: Option<Arc<dyn OperationsAlertSourceReader>>,
+    pub credential_health: Option<Arc<dyn AdminCredentialHealthReader>>,
+    pub realtime_admin: Option<Arc<dyn RealtimeAdminPort>>,
+    pub worker_control: Option<Arc<dyn WorkerControlPort>>,
+}
+
 /// Admin surface 可使用的应用端口集合。
 /// 管理命令、查询和会话按 owner 显式分离；缺失端口时只报告依赖不可用，不构造假数据。
 #[derive(Clone, Default)]
 pub struct AdminApiState {
+    ports: AdminPorts,
     runtime_switches: Option<(
         Arc<dyn auction_application::runtime_switches::RuntimeSwitchStore>,
         auction_application::runtime_switches::RuntimeSwitches,
     )>,
     mail_templates: Option<Arc<dyn auction_application::mail_templates::MailTemplateStore>>,
-    session: Option<Arc<dyn AdminSessionPort>>,
     consignment: AdminConsignmentCapabilities,
     deposit: AdminDepositCapabilities,
     orders: AdminOrderCapabilities,
     order_writes: AdminOrderWriteCapabilities,
     loss: AdminLossCapabilities,
-    lifecycle: Option<Arc<dyn AuctionLifecycleCommandPort>>,
-    auction_create: Option<Arc<dyn AdminAuctionCreatePort>>,
     auction_schedule: Option<Arc<dyn AdminAuctionSchedulePort>>,
-    admin_audit: Option<Arc<dyn AdminAuditPort>>,
-    health: Option<Arc<dyn HealthReader>>,
-    admin_intake: Option<Arc<dyn AdminIntakePort>>,
     forum_reader: Option<Arc<dyn PublicForumReader>>,
-    admin_mail: Option<Arc<dyn AdminMailPort>>,
-    admin_rules: Option<Arc<dyn AdminRulesPort>>,
-    admin_runtime: Option<Arc<dyn AdminRuntimeConfigPort>>,
-    admin_credentials: Option<Arc<dyn AdminCredentialPort>>,
     credential_check: Option<Arc<dyn AdminCredentialCheckPort>>,
-    admin_renames: Option<Arc<dyn AdminRenameReader>>,
-    admin_users: Option<Arc<dyn AdminUserPort>>,
     admin_worlds: Option<Arc<dyn AdminWorldPort>>,
-    recovery_commands: Option<Arc<dyn RecoveryCommandPort>>,
-    settlement_report: Option<Arc<dyn SettlementReportReader>>,
     settlement_catalog: Option<Arc<dyn SettlementCatalogReader>>,
     settlement_returns: Option<Arc<dyn SettlementReturnAdminPort>>,
-    recovery_report: Option<Arc<dyn RecoveryReportReader>>,
-    admin_auctions: Option<Arc<dyn AdminAuctionReader>>,
-    admin_lots: Option<Arc<dyn AdminLotReader>>,
-    admin_lot_update: Option<Arc<dyn AdminLotUpdatePort>>,
-    admin_proxy_events: Option<Arc<dyn AdminProxyEventReader>>,
-    delivery_admin: Option<Arc<dyn DeliveryAdminPort>>,
     delivery_disposition: Option<Arc<dyn auction_application::delivery::DeliveryDispositionPort>>,
     delivery_sent_proof: Option<Arc<auction_application::admin::DeliverySentProofService>>,
-    operations_alert: Option<Arc<dyn OperationsAlertStore>>,
-    operations_alert_source: Option<Arc<dyn OperationsAlertSourceReader>>,
     operations_alert_console: Option<Arc<dyn OperationsAlertConsole>>,
     operations_alert_policy: Option<OperationsAlertPolicy>,
-    credential_health: Option<Arc<dyn AdminCredentialHealthReader>>,
-    realtime_admin: Option<Arc<dyn RealtimeAdminPort>>,
-    worker_control: Option<Arc<dyn WorkerControlPort>>,
     // 启动配置投影只读共享，避免每次提取 State 都复制列表及邮箱标识。
     dashboard_worlds: Arc<[AdminCredentialWorld]>,
     dashboard_mailbox_keys: Arc<[String]>,
@@ -128,86 +134,9 @@ impl AdminApiState {
         self.mail_templates.as_ref()
     }
 
-    /// 建立 Admin state。具体会话和生命周期存储由 Admin 装配根传入。
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        session: Option<Arc<dyn AdminSessionPort>>,
-        lifecycle: Option<Arc<dyn AuctionLifecycleCommandPort>>,
-        auction_create: Option<Arc<dyn AdminAuctionCreatePort>>,
-        admin_audit: Option<Arc<dyn AdminAuditPort>>,
-        health: Option<Arc<dyn HealthReader>>,
-        admin_intake: Option<Arc<dyn AdminIntakePort>>,
-        admin_mail: Option<Arc<dyn AdminMailPort>>,
-        admin_rules: Option<Arc<dyn AdminRulesPort>>,
-        admin_runtime: Option<Arc<dyn AdminRuntimeConfigPort>>,
-        admin_credentials: Option<Arc<dyn AdminCredentialPort>>,
-        admin_renames: Option<Arc<dyn AdminRenameReader>>,
-        admin_users: Option<Arc<dyn AdminUserPort>>,
-        recovery_commands: Option<Arc<dyn RecoveryCommandPort>>,
-        settlement_report: Option<Arc<dyn SettlementReportReader>>,
-        recovery_report: Option<Arc<dyn RecoveryReportReader>>,
-        admin_auctions: Option<Arc<dyn AdminAuctionReader>>,
-        admin_lots: Option<Arc<dyn AdminLotReader>>,
-        admin_lot_update: Option<Arc<dyn AdminLotUpdatePort>>,
-        admin_proxy_events: Option<Arc<dyn AdminProxyEventReader>>,
-        delivery_admin: Option<Arc<dyn DeliveryAdminPort>>,
-        operations_alert: Option<Arc<dyn OperationsAlertStore>>,
-        operations_alert_source: Option<Arc<dyn OperationsAlertSourceReader>>,
-        credential_health: Option<Arc<dyn AdminCredentialHealthReader>>,
-        realtime_admin: Option<Arc<dyn RealtimeAdminPort>>,
-        worker_control: Option<Arc<dyn WorkerControlPort>>,
-        security: AdminHttpSecurity,
-    ) -> Self {
-        Self {
-            runtime_switches: None,
-            mail_templates: None,
-            session,
-            consignment: AdminConsignmentCapabilities::default(),
-            deposit: AdminDepositCapabilities::default(),
-            orders: AdminOrderCapabilities::default(),
-            order_writes: AdminOrderWriteCapabilities::default(),
-            loss: AdminLossCapabilities::default(),
-            lifecycle,
-            auction_create,
-            auction_schedule: None,
-            admin_audit,
-            health,
-            admin_intake,
-            forum_reader: None,
-            admin_mail,
-            admin_rules,
-            admin_runtime,
-            admin_credentials,
-            credential_check: None,
-            admin_renames,
-            admin_users,
-            admin_worlds: None,
-            recovery_commands,
-            settlement_report,
-            settlement_catalog: None,
-            settlement_returns: None,
-            recovery_report,
-            admin_auctions,
-            admin_lots,
-            admin_lot_update,
-            admin_proxy_events,
-            delivery_admin,
-            delivery_disposition: None,
-            delivery_sent_proof: None,
-            operations_alert,
-            operations_alert_source,
-            operations_alert_console: None,
-            operations_alert_policy: None,
-            credential_health,
-            realtime_admin,
-            worker_control,
-            dashboard_worlds: Arc::default(),
-            dashboard_mailbox_keys: Arc::default(),
-            metrics: None,
-            runtime_switch_snapshot: None,
-            readiness: None,
-            security,
-        }
+    /// 建立 Admin state。具体会话和生命周期存储由 Admin 装配根经 [`AdminPorts`] 传入。
+    pub fn new(ports: AdminPorts, security: AdminHttpSecurity) -> Self {
+        Self { ports, security, ..Self::default() }
     }
 
     /// 注入寄售历史读取与下架仲裁能力，停用时仍允许读取历史和重放原命令。
@@ -346,15 +275,15 @@ impl AdminApiState {
     }
 
     pub(crate) fn session(&self) -> Option<&dyn AdminSessionPort> {
-        self.session.as_deref()
+        self.ports.session.as_deref()
     }
 
     pub(crate) fn lifecycle(&self) -> Option<&dyn AuctionLifecycleCommandPort> {
-        self.lifecycle.as_deref()
+        self.ports.lifecycle.as_deref()
     }
 
     pub(crate) fn auction_create(&self) -> Option<&dyn AdminAuctionCreatePort> {
-        self.auction_create.as_deref()
+        self.ports.auction_create.as_deref()
     }
 
     pub(crate) fn auction_schedule(&self) -> Option<&dyn AdminAuctionSchedulePort> {
@@ -362,11 +291,11 @@ impl AdminApiState {
     }
 
     pub(crate) fn admin_audit(&self) -> Option<&dyn AdminAuditPort> {
-        self.admin_audit.as_deref()
+        self.ports.admin_audit.as_deref()
     }
 
     pub(crate) fn health(&self) -> Option<&dyn HealthReader> {
-        self.health.as_deref()
+        self.ports.health.as_deref()
     }
 
     pub(crate) fn metrics(&self) -> Option<&ProcessMetrics> {
@@ -378,31 +307,31 @@ impl AdminApiState {
     }
 
     pub(crate) fn admin_intake(&self) -> Option<&dyn AdminIntakePort> {
-        self.admin_intake.as_deref()
+        self.ports.admin_intake.as_deref()
     }
 
     pub(crate) fn admin_mail(&self) -> Option<&dyn AdminMailPort> {
-        self.admin_mail.as_deref()
+        self.ports.admin_mail.as_deref()
     }
 
     pub(crate) fn admin_rules(&self) -> Option<&dyn AdminRulesPort> {
-        self.admin_rules.as_deref()
+        self.ports.admin_rules.as_deref()
     }
 
     pub(crate) fn admin_runtime(&self) -> Option<&dyn AdminRuntimeConfigPort> {
-        self.admin_runtime.as_deref()
+        self.ports.admin_runtime.as_deref()
     }
 
     pub(crate) fn admin_credentials(&self) -> Option<&dyn AdminCredentialPort> {
-        self.admin_credentials.as_deref()
+        self.ports.admin_credentials.as_deref()
     }
 
     pub(crate) fn admin_renames(&self) -> Option<&dyn AdminRenameReader> {
-        self.admin_renames.as_deref()
+        self.ports.admin_renames.as_deref()
     }
 
     pub(crate) fn admin_users(&self) -> Option<&dyn AdminUserPort> {
-        self.admin_users.as_deref()
+        self.ports.admin_users.as_deref()
     }
 
     pub(crate) fn admin_worlds(&self) -> Option<&dyn AdminWorldPort> {
@@ -410,11 +339,11 @@ impl AdminApiState {
     }
 
     pub(crate) fn recovery_commands(&self) -> Option<&dyn RecoveryCommandPort> {
-        self.recovery_commands.as_deref()
+        self.ports.recovery_commands.as_deref()
     }
 
     pub(crate) fn settlement_report(&self) -> Option<&dyn SettlementReportReader> {
-        self.settlement_report.as_deref()
+        self.ports.settlement_report.as_deref()
     }
 
     pub(crate) fn settlement_catalog(&self) -> Option<&dyn SettlementCatalogReader> {
@@ -426,27 +355,27 @@ impl AdminApiState {
     }
 
     pub(crate) fn recovery_report(&self) -> Option<&dyn RecoveryReportReader> {
-        self.recovery_report.as_deref()
+        self.ports.recovery_report.as_deref()
     }
 
     pub(crate) fn admin_auctions(&self) -> Option<&dyn AdminAuctionReader> {
-        self.admin_auctions.as_deref()
+        self.ports.admin_auctions.as_deref()
     }
 
     pub(crate) fn admin_lots(&self) -> Option<&dyn AdminLotReader> {
-        self.admin_lots.as_deref()
+        self.ports.admin_lots.as_deref()
     }
 
     pub(crate) fn admin_lot_update(&self) -> Option<&dyn AdminLotUpdatePort> {
-        self.admin_lot_update.as_deref()
+        self.ports.admin_lot_update.as_deref()
     }
 
     pub(crate) fn admin_proxy_events(&self) -> Option<&dyn AdminProxyEventReader> {
-        self.admin_proxy_events.as_deref()
+        self.ports.admin_proxy_events.as_deref()
     }
 
     pub(crate) fn delivery_admin(&self) -> Option<&dyn DeliveryAdminPort> {
-        self.delivery_admin.as_deref()
+        self.ports.delivery_admin.as_deref()
     }
 
     /// 注入统一处置端口；未注入时确认已处置路由明确返回能力不可用。
@@ -480,11 +409,11 @@ impl AdminApiState {
     }
 
     pub(crate) fn operations_alert(&self) -> Option<&dyn OperationsAlertStore> {
-        self.operations_alert.as_deref()
+        self.ports.operations_alert.as_deref()
     }
 
     pub(crate) fn operations_alert_source(&self) -> Option<&dyn OperationsAlertSourceReader> {
-        self.operations_alert_source.as_deref()
+        self.ports.operations_alert_source.as_deref()
     }
 
     /// 注入告警台读写端口；未注入时告警台明确报告存储不可用。
@@ -511,7 +440,7 @@ impl AdminApiState {
     }
 
     pub(crate) fn credential_health(&self) -> Option<&dyn AdminCredentialHealthReader> {
-        self.credential_health.as_deref()
+        self.ports.credential_health.as_deref()
     }
 
     pub(crate) fn dashboard_worlds(&self) -> &[AdminCredentialWorld] {
@@ -523,11 +452,11 @@ impl AdminApiState {
     }
 
     pub(crate) fn realtime_admin(&self) -> Option<&dyn RealtimeAdminPort> {
-        self.realtime_admin.as_deref()
+        self.ports.realtime_admin.as_deref()
     }
 
     pub(crate) fn worker_control(&self) -> Option<&dyn WorkerControlPort> {
-        self.worker_control.as_deref()
+        self.ports.worker_control.as_deref()
     }
 
     pub(crate) fn security(&self) -> &AdminHttpSecurity {

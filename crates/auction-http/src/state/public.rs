@@ -34,31 +34,37 @@ use crate::public::consignment::rights::{RightsCapabilities, RightsState};
 use crate::public::consignment::{ConsignmentCapabilities, ConsignmentState};
 use crate::realtime_hub::{RealtimeHub, RealtimeSubscriptionError};
 
+/// Public surface 构造时注入的应用端口；未给出的端口为 `None`，对应 handler 返回依赖不可用。
+#[derive(Clone, Default)]
+pub struct PublicPorts {
+    pub worlds: Option<Arc<dyn WorldReader>>,
+    pub rules: Option<Arc<dyn PublicRulesReader>>,
+    pub blacklist: Option<Arc<dyn PublicBlacklistReader>>,
+    pub compensation: Option<Arc<dyn PublicCompensationReader>>,
+    pub forum: Option<Arc<dyn PublicForumReader>>,
+    pub auctions: Option<Arc<dyn AuctionReader>>,
+    pub lots: Option<Arc<dyn PublicLotReader>>,
+    pub equipment_links: Option<Arc<dyn PublicEquipmentLinkResolver>>,
+    pub bid_log: Option<Arc<dyn PublicBidLogReader>>,
+    pub price_history: Option<Arc<dyn PublicPriceHistoryReader>>,
+    pub realtime: Option<Arc<dyn PublicRealtimeReader>>,
+    pub account: Option<Arc<dyn PublicAccountReader>>,
+    pub commands: Option<Arc<dyn CompetitionCommandPort>>,
+    pub session: Option<Arc<dyn PublicSessionPort>>,
+}
+
 /// Public surface 可使用的应用端口集合。
 /// 端口缺失时 handler 返回明确的依赖不可用，而不是构造示例数据或 panic；这样未配置数据库的
 /// 启动骨架仍可运行健康检查，配置了数据库时才暴露真实查询。
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct PublicApiState {
-    worlds: Option<Arc<dyn WorldReader>>,
-    rules: Option<Arc<dyn PublicRulesReader>>,
-    blacklist: Option<Arc<dyn PublicBlacklistReader>>,
-    compensation: Option<Arc<dyn PublicCompensationReader>>,
+    ports: PublicPorts,
     fulfillment: Option<Arc<dyn PublicFulfillmentReader>>,
-    forum: Option<Arc<dyn PublicForumReader>>,
-    auctions: Option<Arc<dyn AuctionReader>>,
     auction_summary: Option<Arc<dyn PublicAuctionSummaryReader>>,
-    lots: Option<Arc<dyn PublicLotReader>>,
-    equipment_links: Option<Arc<dyn PublicEquipmentLinkResolver>>,
-    bid_log: Option<Arc<dyn PublicBidLogReader>>,
-    price_history: Option<Arc<dyn PublicPriceHistoryReader>>,
-    realtime: Option<Arc<dyn PublicRealtimeReader>>,
-    account: Option<Arc<dyn PublicAccountReader>>,
-    session: Option<Arc<dyn PublicSessionPort>>,
     registration_info: Option<Arc<PublicRegistrationInfoResponse>>,
     security: PublicHttpSecurity,
     watches: Option<Arc<dyn auction_application::public::LotWatchPort>>,
     watch_preference: Option<Arc<dyn auction_application::public::LotWatchPreferencePort>>,
-    commands: Option<Arc<dyn CompetitionCommandPort>>,
     consignment: ConsignmentCapabilities,
     deposit: DepositCapabilities,
     purchase: PurchaseCapabilities,
@@ -73,100 +79,10 @@ pub struct PublicApiState {
     realtime_shutdown: watch::Sender<bool>,
 }
 
-impl Default for PublicApiState {
-    fn default() -> Self {
-        Self {
-            worlds: None,
-            rules: None,
-            blacklist: None,
-            compensation: None,
-            fulfillment: None,
-            forum: None,
-            auctions: None,
-            auction_summary: None,
-            lots: None,
-            equipment_links: None,
-            bid_log: None,
-            price_history: None,
-            realtime: None,
-            account: None,
-            session: None,
-            registration_info: None,
-            security: PublicHttpSecurity::default(),
-            watches: None,
-            watch_preference: None,
-            commands: None,
-            consignment: ConsignmentCapabilities::default(),
-            deposit: DepositCapabilities::default(),
-            purchase: PurchaseCapabilities::default(),
-            orders: OrderCapabilities::default(),
-            rights: RightsCapabilities::default(),
-            recovery: RecoveryCapabilities::default(),
-            command_receipts: CommandReceiptCapabilities::default(),
-            metrics: None,
-            runtime_switch_snapshot: None,
-            readiness: None,
-            realtime_hub: None,
-            realtime_shutdown: watch::channel(false).0,
-        }
-    }
-}
-
 impl PublicApiState {
-    /// 建立 Public state。所有具体存储实现由装配根传入。
-    // Public 各只读端口保持显式分离，避免用一个跨层大结构体绕过模块 owner。
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        worlds: Option<Arc<dyn WorldReader>>,
-        rules: Option<Arc<dyn PublicRulesReader>>,
-        blacklist: Option<Arc<dyn PublicBlacklistReader>>,
-        compensation: Option<Arc<dyn PublicCompensationReader>>,
-        forum: Option<Arc<dyn PublicForumReader>>,
-        auctions: Option<Arc<dyn AuctionReader>>,
-        lots: Option<Arc<dyn PublicLotReader>>,
-        equipment_links: Option<Arc<dyn PublicEquipmentLinkResolver>>,
-        bid_log: Option<Arc<dyn PublicBidLogReader>>,
-        price_history: Option<Arc<dyn PublicPriceHistoryReader>>,
-        realtime: Option<Arc<dyn PublicRealtimeReader>>,
-        account: Option<Arc<dyn PublicAccountReader>>,
-        commands: Option<Arc<dyn CompetitionCommandPort>>,
-        session: Option<Arc<dyn PublicSessionPort>>,
-        security: PublicHttpSecurity,
-    ) -> Self {
-        Self {
-            worlds,
-            rules,
-            blacklist,
-            compensation,
-            fulfillment: None,
-            forum,
-            auctions,
-            auction_summary: None,
-            lots,
-            equipment_links,
-            bid_log,
-            price_history,
-            realtime,
-            account,
-            session,
-            registration_info: None,
-            security,
-            watches: None,
-            watch_preference: None,
-            commands,
-            consignment: ConsignmentCapabilities::default(),
-            deposit: DepositCapabilities::default(),
-            purchase: PurchaseCapabilities::default(),
-            orders: OrderCapabilities::default(),
-            rights: RightsCapabilities::default(),
-            recovery: RecoveryCapabilities::default(),
-            command_receipts: CommandReceiptCapabilities::default(),
-            metrics: None,
-            runtime_switch_snapshot: None,
-            readiness: None,
-            realtime_hub: None,
-            realtime_shutdown: watch::channel(false).0,
-        }
+    /// 建立 Public state。所有具体存储实现由装配根经 [`PublicPorts`] 传入。
+    pub fn new(ports: PublicPorts, security: PublicHttpSecurity) -> Self {
+        Self { ports, security, ..Self::default() }
     }
 
     /// 注入寄售的启动配置与可选端口，停用时保留本人历史查询和原命令仲裁。
@@ -330,11 +246,11 @@ impl PublicApiState {
     }
 
     pub(crate) fn worlds(&self) -> Option<&dyn WorldReader> {
-        self.worlds.as_deref()
+        self.ports.worlds.as_deref()
     }
 
     pub(crate) fn auctions(&self) -> Option<&dyn AuctionReader> {
-        self.auctions.as_deref()
+        self.ports.auctions.as_deref()
     }
 
     pub(crate) fn auction_summary(&self) -> Option<&dyn PublicAuctionSummaryReader> {
@@ -342,15 +258,15 @@ impl PublicApiState {
     }
 
     pub(crate) fn rules(&self) -> Option<&dyn PublicRulesReader> {
-        self.rules.as_deref()
+        self.ports.rules.as_deref()
     }
 
     pub(crate) fn blacklist(&self) -> Option<&dyn PublicBlacklistReader> {
-        self.blacklist.as_deref()
+        self.ports.blacklist.as_deref()
     }
 
     pub(crate) fn compensation(&self) -> Option<&dyn PublicCompensationReader> {
-        self.compensation.as_deref()
+        self.ports.compensation.as_deref()
     }
 
     pub(crate) fn fulfillment(&self) -> Option<&dyn PublicFulfillmentReader> {
@@ -358,44 +274,44 @@ impl PublicApiState {
     }
 
     pub(crate) fn forum(&self) -> Option<&dyn PublicForumReader> {
-        self.forum.as_deref()
+        self.ports.forum.as_deref()
     }
 
     pub(crate) fn lots(&self) -> Option<&dyn PublicLotReader> {
-        self.lots.as_deref()
+        self.ports.lots.as_deref()
     }
 
     pub(crate) fn equipment_links(&self) -> Option<&dyn PublicEquipmentLinkResolver> {
-        self.equipment_links.as_deref()
+        self.ports.equipment_links.as_deref()
     }
 
     pub(crate) fn bid_log(&self) -> Option<&dyn PublicBidLogReader> {
-        self.bid_log.as_deref()
+        self.ports.bid_log.as_deref()
     }
 
     pub(crate) fn price_history(&self) -> Option<&dyn PublicPriceHistoryReader> {
-        self.price_history.as_deref()
+        self.ports.price_history.as_deref()
     }
 
     pub(crate) fn realtime(&self) -> Option<&dyn PublicRealtimeReader> {
-        self.realtime.as_deref()
+        self.ports.realtime.as_deref()
     }
 
     pub(crate) fn account(&self) -> Option<&dyn PublicAccountReader> {
-        self.account.as_deref()
+        self.ports.account.as_deref()
     }
 
     pub(crate) fn session(&self) -> Option<&dyn PublicSessionPort> {
-        self.session.as_deref()
+        self.ports.session.as_deref()
     }
 
     /// 将同一会话服务交给长连接；连接只读复核，不持有整个 HTTP state。
     pub(crate) fn session_handle(&self) -> Option<Arc<dyn PublicSessionPort>> {
-        self.session.clone()
+        self.ports.session.clone()
     }
 
     pub(crate) fn commands(&self) -> Option<&dyn CompetitionCommandPort> {
-        self.commands.as_deref()
+        self.ports.commands.as_deref()
     }
 
     pub(crate) fn security(&self) -> &PublicHttpSecurity {

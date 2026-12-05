@@ -41,7 +41,7 @@ use uuid::Uuid;
 use crate::middleware::boundary::{HttpBoundary, enforce};
 use crate::middleware::security::{HttpSecurityOptions, PublicHttpSecurity};
 use crate::public::consignment::{ConsignmentCapabilities, ConsignmentState, mount};
-use crate::state::PublicApiState;
+use crate::state::{PublicApiState, PublicPorts};
 
 pub(super) const LISTINGS: &str = "/api/v1/consignment/listings";
 pub(super) const COMMANDS: &str = "/api/v1/me/consignment/commands";
@@ -516,10 +516,7 @@ pub(super) fn configured(
     })
     .expect("安全策略");
     let session = session.map(|session| session as Arc<dyn PublicSessionPort>);
-    let base = PublicApiState::new(
-        None, None, None, None, None, None, None, None, None, None, None, None, None, session,
-        security,
-    );
+    let base = PublicApiState::new(PublicPorts { session, ..Default::default() }, security);
     let fee = FeeBps::DEFAULT_CONSIGNED;
     TestState {
         base,

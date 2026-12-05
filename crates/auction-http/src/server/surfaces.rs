@@ -640,7 +640,7 @@ mod tests {
         AUCTION_ID, admin_address, admin_get, admin_request, admin_state, assert_http,
         response_json,
     };
-    use crate::state::{AdminApiState, PublicApiState};
+    use crate::state::{AdminApiState, PublicApiState, PublicPorts};
     use crate::{ConsignmentCapabilities, WebScriptPolicy};
 
     fn app() -> Router {
@@ -1555,20 +1555,10 @@ mod tests {
         let auction_id = Uuid::from_u128(0x018f_4c8e_7b2a_7c3d_8e4f_0123_4567_89ab);
         for web_script_policy in [WebScriptPolicy::Dioxus, WebScriptPolicy::Solid] {
             let state = PublicApiState::new(
-                None,
-                None,
-                None,
-                None,
-                None,
-                Some(Arc::new(CountdownAuctions(auction_id))),
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
+                PublicPorts {
+                    auctions: Some(Arc::new(CountdownAuctions(auction_id))),
+                    ..Default::default()
+                },
                 PublicHttpSecurity::default(),
             );
             let gate = state.anonymous_read_gate();
@@ -1896,20 +1886,7 @@ mod tests {
 
     fn public_state_with_session() -> PublicApiState {
         PublicApiState::new(
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(Arc::new(AnyCookieSession)),
+            PublicPorts { session: Some(Arc::new(AnyCookieSession)), ..Default::default() },
             PublicHttpSecurity::default(),
         )
     }
@@ -2172,20 +2149,14 @@ mod tests {
         for alternate in [false, true] {
             let port = Arc::new(PublicContent { alternate });
             let state = PublicApiState::new(
-                Some(port.clone()),
-                Some(port.clone()),
-                Some(port.clone()),
-                None,
-                Some(port.clone()),
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                Some(Arc::new(AnyCookieSession)),
+                PublicPorts {
+                    worlds: Some(port.clone()),
+                    rules: Some(port.clone()),
+                    blacklist: Some(port.clone()),
+                    forum: Some(port.clone()),
+                    session: Some(Arc::new(AnyCookieSession)),
+                    ..Default::default()
+                },
                 PublicHttpSecurity::default(),
             )
             .with_registration_info(if alternate {
@@ -2479,20 +2450,13 @@ mod tests {
         for alternate in [false, true] {
             let port = Arc::new(PublicContent { alternate });
             let state = PublicApiState::new(
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                Some(port.clone()),
-                None,
-                None,
-                None,
-                Some(port.clone()),
-                Some(port),
-                None,
-                Some(Arc::new(AnyCookieSession)),
+                PublicPorts {
+                    lots: Some(port.clone()),
+                    realtime: Some(port.clone()),
+                    account: Some(port),
+                    session: Some(Arc::new(AnyCookieSession)),
+                    ..Default::default()
+                },
                 PublicHttpSecurity::default(),
             );
             let app =
@@ -2530,20 +2494,7 @@ mod tests {
         use axum::http::Method;
 
         let state = PublicApiState::new(
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(Arc::new(AnyCookieSession)),
+            PublicPorts { session: Some(Arc::new(AnyCookieSession)), ..Default::default() },
             PublicHttpSecurity::default(),
         );
         let app =

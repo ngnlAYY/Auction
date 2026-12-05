@@ -344,7 +344,7 @@ mod tests {
     use uuid::Uuid;
 
     use crate::server::contract_fixtures::{
-        AUCTION_ID, AdminFixturePorts, admin_get, assert_http, time,
+        AUCTION_ID, AdminPorts, admin_get, admin_state_with, assert_http, time,
     };
 
     struct FixtureSettlementReport(SettlementReport);
@@ -443,11 +443,10 @@ mod tests {
             ("admin/settlement-report-unsold", report),
             ("admin/settlement-report-long-hold", long_hold_report),
         ] {
-            let state = AdminFixturePorts {
+            let state = admin_state_with(AdminPorts {
                 settlement_report: Some(Arc::new(FixtureSettlementReport(report))),
                 ..Default::default()
-            }
-            .state();
+            });
             assert_http(name, StatusCode::OK, admin_get(state, &url).await).await;
         }
     }

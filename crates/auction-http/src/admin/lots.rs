@@ -173,7 +173,8 @@ mod tests {
 
     use super::{AdminLotListRequest, AdminLotPage, AdminLotSummary, StatusCode};
     use crate::server::contract_fixtures::{
-        AUCTION_ID, AdminFixturePorts, admin_get, admin_request, assert_http, draft_auction, time,
+        AUCTION_ID, AdminPorts, admin_get, admin_request, admin_state_with, assert_http,
+        draft_auction, time,
     };
 
     const LOT_ID: Uuid = Uuid::from_u128(0x4000_8000_0000_0000_0023);
@@ -253,12 +254,11 @@ mod tests {
 
     #[tokio::test]
     async fn lot_contract_fixtures() {
-        let state = AdminFixturePorts {
-            lots: Some(Arc::new(Lots)),
-            lot_update: Some(Arc::new(Lots)),
+        let state = admin_state_with(AdminPorts {
+            admin_lots: Some(Arc::new(Lots)),
+            admin_lot_update: Some(Arc::new(Lots)),
             ..Default::default()
-        }
-        .state();
+        });
         for (name, query) in [("admin/lots", ""), ("admin/lots-empty-page", "?page=2&page_size=1")]
         {
             let path = format!("/api/v1/admin/auctions/{AUCTION_ID}/lots{query}");

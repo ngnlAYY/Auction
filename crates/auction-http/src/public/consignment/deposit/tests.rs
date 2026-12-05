@@ -45,7 +45,7 @@ use crate::middleware::boundary::{HttpBoundary, enforce};
 use crate::middleware::security::{HttpSecurityOptions, PublicHttpSecurity};
 use crate::public::consignment::tests::sessions::TokenSessions;
 use crate::public::consignment::{ConsignmentCapabilities, ConsignmentState, mount as mount_v1};
-use crate::state::PublicApiState;
+use crate::state::{PublicApiState, PublicPorts};
 
 const STATUS: &str = "/api/v2/consignment/status";
 const OWNED: &str = "/api/v2/me/consignment/listings";
@@ -613,23 +613,8 @@ fn setup(backend: &Arc<Backend>, enabled: bool) -> TestState {
         username: "FixtureSeller",
         users: vec![("seller", SELLER), ("other", OTHER_SELLER)],
     });
-    let base = PublicApiState::new(
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(session),
-        security,
-    );
+    let base =
+        PublicApiState::new(PublicPorts { session: Some(session), ..Default::default() }, security);
     let service = Arc::new(DepositCommandService::new(
         backend.clone(),
         backend.clone(),

@@ -324,7 +324,7 @@ mod tests {
         use tower::ServiceExt;
         use uuid::Uuid;
 
-        use crate::{AdminApiState, AdminHttpSecurity, admin_router};
+        use crate::{AdminApiState, AdminHttpSecurity, AdminPorts, admin_router};
 
         struct NoAssets;
 
@@ -437,31 +437,7 @@ mod tests {
             let delivery_id = Uuid::from_u128(7);
             let ports = Arc::new(ConfirmPorts { delivery_id, current_fence: 5 });
             let state = AdminApiState::new(
-                Some(ports.clone()),
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
+                AdminPorts { session: Some(ports.clone()), ..Default::default() },
                 AdminHttpSecurity::default(),
             )
             .with_delivery_sent_proof(Arc::new(DeliverySentProofService::new(

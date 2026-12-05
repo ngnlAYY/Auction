@@ -32,7 +32,7 @@ use crate::middleware::security::{HttpSecurityOptions, PublicHttpSecurity};
 use crate::public::consignment::recovery::{self, RecoveryCapabilities, RecoveryState};
 use crate::public::consignment::tests::sessions::TokenSessions;
 use crate::public::consignment::{ConsignmentCapabilities, ConsignmentState};
-use crate::state::PublicApiState;
+use crate::state::{PublicApiState, PublicPorts};
 
 const ORIGIN: &str = "https://fixture.invalid";
 const SELLER: Uuid = fixture_uuid(0xa1);
@@ -171,23 +171,8 @@ fn router(ledger: &Arc<Ledger>) -> Router {
         username: "FixtureUser",
         users: vec![("seller", SELLER), ("other", OTHER)],
     });
-    let base = PublicApiState::new(
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(session),
-        security,
-    );
+    let base =
+        PublicApiState::new(PublicPorts { session: Some(session), ..Default::default() }, security);
     let state = TestState {
         base,
         v1: ConsignmentCapabilities::default(),

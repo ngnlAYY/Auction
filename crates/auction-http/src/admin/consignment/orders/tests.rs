@@ -26,7 +26,7 @@ use crate::admin::ADMIN_CSRF_HEADER;
 use crate::admin::consignment::AdminConsignmentState;
 use crate::admin::consignment::tests::sessions::PlaceholderSessions;
 use crate::middleware::security::{AdminHttpSecurity, HttpSecurityOptions};
-use crate::state::AdminApiState;
+use crate::state::{AdminApiState, AdminPorts};
 
 const CONTRACT: Uuid = fixture_uuid(0x10);
 const EVIDENCE: Uuid = fixture_uuid(0x13);
@@ -152,34 +152,8 @@ fn setup(port: &Arc<FakeOrders>) -> Router {
     })
     .expect("Admin 安全策略");
     let session: Arc<dyn AdminSessionPort> = Arc::new(PlaceholderSessions);
-    let admin = AdminApiState::new(
-        Some(session),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        security,
-    );
+    let admin =
+        AdminApiState::new(AdminPorts { session: Some(session), ..Default::default() }, security);
     let service = Arc::new(OrderAdminService::new(port.clone()));
     let state = TestState { admin, writes: AdminOrderWriteCapabilities { admin: Some(service) } };
     mount_writes(Router::new()).with_state(state)

@@ -258,7 +258,7 @@ mod tests {
     use super::{list_lots, lot_detail};
     use crate::middleware::security::PublicHttpSecurity;
     use crate::server::contract_fixtures::{assert_http, assert_wire};
-    use crate::state::PublicApiState;
+    use crate::state::{PublicApiState, PublicPorts};
 
     const AUCTION_ID: Uuid = Uuid::from_u128(0x0190_f2b4_1c2d_4e5f_8a6b_7c8d_9e0f_1a2b);
     const LOT_ID: Uuid = Uuid::from_u128(0x0190_f2b4_1c2d_4e5f_8a6b_7c8d_9e0f_1a2c);
@@ -487,20 +487,11 @@ mod tests {
 
     fn state(lots: FixedLots) -> PublicApiState {
         PublicApiState::new(
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(Arc::new(lots)),
-            Some(Arc::new(KeyedLinks)),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            PublicPorts {
+                lots: Some(Arc::new(lots)),
+                equipment_links: Some(Arc::new(KeyedLinks)),
+                ..Default::default()
+            },
             PublicHttpSecurity::default(),
         )
     }

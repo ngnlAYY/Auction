@@ -240,7 +240,7 @@ mod tests {
     use super::{current_auction, list_auctions, list_auctions_v2};
     use crate::middleware::security::PublicHttpSecurity;
     use crate::server::contract_fixtures::{assert_http, assert_wire};
-    use crate::state::PublicApiState;
+    use crate::state::{PublicApiState, PublicPorts};
 
     const AUCTION_ID: Uuid = Uuid::from_u128(0x0190_f2b4_1c2d_4e5f_8a6b_7c8d_9e0f_1a2b);
 
@@ -330,20 +330,7 @@ mod tests {
 
     fn state(auction: Option<CurrentAuctionSnapshot>) -> PublicApiState {
         PublicApiState::new(
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(Arc::new(FixedCurrent(auction))),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            PublicPorts { auctions: Some(Arc::new(FixedCurrent(auction))), ..Default::default() },
             PublicHttpSecurity::default(),
         )
     }

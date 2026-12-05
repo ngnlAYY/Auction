@@ -333,7 +333,7 @@ mod tests {
         use uuid::Uuid;
 
         use crate::server::contract_fixtures::{
-            AUCTION_ID, AdminFixturePorts, admin_request, assert_http,
+            AUCTION_ID, AdminPorts, admin_request, admin_state_with, assert_http,
         };
 
         struct Intake;
@@ -366,8 +366,10 @@ mod tests {
             }
         }
 
-        let state =
-            AdminFixturePorts { intake: Some(Arc::new(Intake)), ..Default::default() }.state();
+        let state = admin_state_with(AdminPorts {
+            admin_intake: Some(Arc::new(Intake)),
+            ..Default::default()
+        });
         let input = json!({
             "command_id": VALID_UUID,
             "equipment_url": "https://hentaiverse.org/equip/123/0000000000",

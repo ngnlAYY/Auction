@@ -125,7 +125,9 @@ mod tests {
     use auction_application::core::ApplicationFuture;
 
     use super::{AdminRenameListRequest, AdminRenameRecord, StatusCode, Uuid};
-    use crate::server::contract_fixtures::{AdminFixturePorts, admin_get, assert_http, time};
+    use crate::server::contract_fixtures::{
+        AdminPorts, admin_get, admin_state_with, assert_http, time,
+    };
 
     struct Renames;
 
@@ -155,8 +157,10 @@ mod tests {
 
     #[tokio::test]
     async fn rename_list_contract_fixtures() {
-        let state =
-            AdminFixturePorts { renames: Some(Arc::new(Renames)), ..Default::default() }.state();
+        let state = admin_state_with(AdminPorts {
+            admin_renames: Some(Arc::new(Renames)),
+            ..Default::default()
+        });
         for (name, path) in [
             ("admin/renames", "/api/v1/admin/renames"),
             ("admin/renames-empty-page", "/api/v1/admin/renames?name=Previous&page=2&page_size=1"),

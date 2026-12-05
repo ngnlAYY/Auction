@@ -36,7 +36,7 @@ use super::{RightsCapabilities, RightsState, mount};
 use crate::middleware::boundary::{HttpBoundary, enforce};
 use crate::middleware::security::{HttpSecurityOptions, PublicHttpSecurity};
 use crate::public::consignment::{ConsignmentCapabilities, ConsignmentState};
-use crate::state::PublicApiState;
+use crate::state::{PublicApiState, PublicPorts};
 
 const ORIGIN: &str = "https://fixture.invalid";
 const VALID_CODE: &str = "0123456789ABCDEFGHJKMNPQRS";
@@ -271,10 +271,7 @@ fn app(store: &Arc<FakeRights>) -> Router {
         trusted_unix_proxy: false,
     })
     .expect("安全策略");
-    let base = PublicApiState::new(
-        None, None, None, None, None, None, None, None, None, None, None, None, None, None,
-        security,
-    );
+    let base = PublicApiState::new(PublicPorts::default(), security);
     let service = RightsService::new(store.clone(), Some(Arc::new(FakeCrypto)));
     // 寄售总开关保持关闭：软关闭只截止新承诺，权利路由必须继续可用。
     let state = TestState {

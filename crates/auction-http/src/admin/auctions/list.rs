@@ -114,7 +114,7 @@ mod tests {
 
     use super::{AdminAuctionListRequest, StatusCode};
     use crate::server::contract_fixtures::{
-        AdminFixturePorts, admin_get, admin_request, assert_http, draft_auction,
+        AdminPorts, admin_get, admin_request, admin_state_with, assert_http, draft_auction,
     };
 
     struct Auctions;
@@ -196,12 +196,11 @@ mod tests {
 
     #[tokio::test]
     async fn auction_contract_fixtures() {
-        let state = AdminFixturePorts {
-            auctions: Some(Arc::new(Auctions)),
+        let state = admin_state_with(AdminPorts {
+            admin_auctions: Some(Arc::new(Auctions)),
             auction_create: Some(Arc::new(Auctions)),
             ..Default::default()
-        }
-        .state();
+        });
         for (name, path) in [
             ("admin/auctions", "/api/v1/admin/auctions"),
             (

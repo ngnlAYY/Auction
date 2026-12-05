@@ -292,7 +292,7 @@ mod tests {
     use uuid::Uuid;
 
     use crate::server::contract_fixtures::{
-        AdminFixturePorts, admin_get, response_json, time, wire_fixture,
+        AdminPorts, admin_get, admin_state_with, response_json, time, wire_fixture,
     };
 
     const COLLECTION_THRESHOLD: Duration = Duration::from_secs(120);
@@ -429,12 +429,11 @@ mod tests {
                 CountWithItems(COLLECTION_THRESHOLD),
             ),
         ] {
-            let state = AdminFixturePorts {
+            let state = admin_state_with(AdminPorts {
                 health: Some(Arc::new(MissingHeartbeats)),
-                alert_source: Some(Arc::new(FixtureOperations(collection))),
+                operations_alert_source: Some(Arc::new(FixtureOperations(collection))),
                 ..Default::default()
-            }
-            .state()
+            })
             .with_operations_alert_policy(alert_policy());
             let started = Timestamp::now().trunc_subsecs(6);
             let actual = response_json(StatusCode::OK, admin_get(state, url).await).await;

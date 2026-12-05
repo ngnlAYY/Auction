@@ -32,7 +32,9 @@ use auction_application::realtime::{
 };
 use auction_application::sessions::PublicSessionService;
 use auction_config::{AppConfig, ConsignmentActivation, ConsignmentConfig, DataKeyDomain};
-use auction_http::{ConsignmentCapabilities, PublicApiState, RealtimeHub, RealtimeHubSink};
+use auction_http::{
+    ConsignmentCapabilities, PublicApiState, PublicPorts, RealtimeHub, RealtimeHubSink,
+};
 use auction_integrations::{
     ConsignmentReservationCrypto, EquipmentGameLinkResolver, EquipmentKeyOpener,
     EquipmentKeySealer, HentaiVerseListingUrlValidator, Keyring, KeyringError, build_keyring,
@@ -304,11 +306,8 @@ pub(super) async fn configure_state(
     let security = config::configure_security(config)?;
     let Some(database_url) = config.database_url() else {
         // 骨架模式（未配置数据库）不构造收件端口，也就不要求凭据域密钥：v2 能力返回不可用。
-        let state = PublicApiState::new(
-            None, None, None, None, None, None, None, None, None, None, None, None, None, None,
-            security,
-        )
-        .with_runtime_switch_snapshot(switches);
+        let state = PublicApiState::new(PublicPorts::default(), security)
+            .with_runtime_switch_snapshot(switches);
         let consignment =
             configure_consignment::<DatabaseStore>(&config.consignment, activation, None, None)?;
         let deposit = configure_deposit(&config.consignment, activation, None, None)?;
@@ -467,20 +466,22 @@ pub(super) async fn configure_state(
         .with_runtime_switches(switches.clone()),
     );
     let state = PublicApiState::new(
-        Some(worlds),
-        Some(rules),
-        Some(blacklist),
-        Some(compensation),
-        Some(forum),
-        Some(auctions),
-        Some(lots),
-        equipment_links,
-        Some(bid_log),
-        Some(price_history),
-        Some(realtime),
-        Some(account),
-        Some(commands),
-        Some(session),
+        PublicPorts {
+            worlds: Some(worlds),
+            rules: Some(rules),
+            blacklist: Some(blacklist),
+            compensation: Some(compensation),
+            forum: Some(forum),
+            auctions: Some(auctions),
+            lots: Some(lots),
+            equipment_links,
+            bid_log: Some(bid_log),
+            price_history: Some(price_history),
+            realtime: Some(realtime),
+            account: Some(account),
+            commands: Some(commands),
+            session: Some(session),
+        },
         security,
     )
     .with_fulfillment(fulfillment)
@@ -613,7 +614,7 @@ mod tests {
     use auction_config::{AppConfig, ConsignmentActivation, DataKeyDomain, Role};
     use auction_domain::consignment::{ListingPrice, ListingState};
     use auction_domain::{CommandId, UserId};
-    use auction_http::PublicApiState;
+    use auction_http::{PublicApiState, PublicPorts};
     use auction_integrations::{
         EquipmentKeyOpener, HentaiVerseListingUrlValidator, Keyring, build_keyring,
     };
@@ -835,20 +836,7 @@ mod tests {
         keyring: Option<Arc<Keyring>>,
     ) -> Router {
         let state = PublicApiState::new(
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(Arc::new(Session)),
+            PublicPorts { session: Some(Arc::new(Session)), ..Default::default() },
             configure_security(config).unwrap(),
         );
         let credentials = ConsignmentCredentials::from_keyring(keyring);

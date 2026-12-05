@@ -402,7 +402,7 @@ mod tests {
     };
     use crate::middleware::security::PublicHttpSecurity;
     use crate::server::contract_fixtures::{assert_http, assert_wire, response_json};
-    use crate::state::PublicApiState;
+    use crate::state::{PublicApiState, PublicPorts};
 
     const AUCTION_ID: Uuid = Uuid::from_u128(0x0190_f2b4_1c2d_4e5f_8a6b_7c8d_9e0f_1a2b);
     const LOT_ID: Uuid = Uuid::from_u128(0x0190_f2b4_1c2d_4e5f_8a6b_7c8d_9e0f_1a2c);
@@ -495,20 +495,10 @@ mod tests {
 
     async fn request_bid_log(query: &str, final_phase: bool) -> (StatusCode, Value) {
         let state = PublicApiState::new(
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(Arc::new(FixedBidLog { final_phase })),
-            None,
-            None,
-            None,
-            None,
-            None,
+            PublicPorts {
+                bid_log: Some(Arc::new(FixedBidLog { final_phase })),
+                ..Default::default()
+            },
             PublicHttpSecurity::default(),
         );
         let app = Router::new()
@@ -688,20 +678,7 @@ mod tests {
         }
 
         let state = PublicApiState::new(
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(Arc::new(FixedPriceHistory)),
-            None,
-            None,
-            None,
-            None,
+            PublicPorts { price_history: Some(Arc::new(FixedPriceHistory)), ..Default::default() },
             PublicHttpSecurity::default(),
         );
         for (name, uri) in [
@@ -843,20 +820,7 @@ mod tests {
     #[tokio::test]
     async fn price_history_query_validation_and_entry_filter_consistency() {
         let state = PublicApiState::new(
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(Arc::new(FixedPriceHistory)),
-            None,
-            None,
-            None,
-            None,
+            PublicPorts { price_history: Some(Arc::new(FixedPriceHistory)), ..Default::default() },
             PublicHttpSecurity::default(),
         );
         let call = |query: String| {

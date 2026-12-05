@@ -32,7 +32,7 @@ use crate::admin::ADMIN_CSRF_HEADER;
 use crate::admin::consignment::AdminConsignmentState;
 use crate::admin::consignment::tests::sessions::PlaceholderSessions;
 use crate::middleware::security::{AdminHttpSecurity, HttpSecurityOptions};
-use crate::state::AdminApiState;
+use crate::state::{AdminApiState, AdminPorts};
 
 const POSITION: Uuid = fixture_uuid(0x10);
 const MISSING: Uuid = fixture_uuid(0x11);
@@ -224,34 +224,8 @@ fn setup_with(port: &Arc<FakeCases>, confirms: &Arc<FakeConfirms>) -> Router {
     })
     .expect("Admin 安全策略");
     let session: Arc<dyn AdminSessionPort> = Arc::new(PlaceholderSessions);
-    let admin = AdminApiState::new(
-        Some(session),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        security,
-    );
+    let admin =
+        AdminApiState::new(AdminPorts { session: Some(session), ..Default::default() }, security);
     let service = Arc::new(LossCaseAdminService::new(port.clone()));
     let confirm = Arc::new(PositionLossConfirmService::new(confirms.clone()));
     let state = TestState {

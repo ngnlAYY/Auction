@@ -387,14 +387,13 @@ mod tests {
         use axum::http::StatusCode;
 
         use crate::server::contract_fixtures::{
-            AdminFixturePorts, admin_get, assert_wire, response_json,
+            AdminPorts, admin_get, admin_state_with, assert_wire, response_json,
         };
 
-        let state = AdminFixturePorts {
+        let state = admin_state_with(AdminPorts {
             recovery_report: Some(Arc::new(RecoveryReader)),
             ..Default::default()
-        }
-        .state();
+        });
         let id = Uuid::from_u128(0x4000_8000_0000_0000_0002);
         let path = format!("/api/v1/admin/auctions/{id}/recovery-report");
         let baseline = response_json(StatusCode::OK, admin_get(state.clone(), &path).await).await;

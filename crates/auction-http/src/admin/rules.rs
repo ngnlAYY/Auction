@@ -344,7 +344,9 @@ mod tests {
     use axum::http::StatusCode;
 
     use super::map_error;
-    use crate::server::contract_fixtures::{AdminFixturePorts, admin_get, assert_http, time};
+    use crate::server::contract_fixtures::{
+        AdminPorts, admin_get, admin_state_with, assert_http, time,
+    };
 
     #[tokio::test]
     async fn unsupported_publication_locale_keeps_the_invalid_locale_response() {
@@ -398,9 +400,10 @@ mod tests {
 
     #[tokio::test]
     async fn admin_rules_and_about_contract_fixtures() {
-        let state =
-            AdminFixturePorts { rules: Some(Arc::new(FixtureDocuments)), ..Default::default() }
-                .state();
+        let state = admin_state_with(AdminPorts {
+            admin_rules: Some(Arc::new(FixtureDocuments)),
+            ..Default::default()
+        });
         for (name, url) in [
             ("admin/rules", "/api/v1/admin/rules"),
             ("admin/rules-legacy-locale", "/api/v1/admin/rules?lang=fr"),

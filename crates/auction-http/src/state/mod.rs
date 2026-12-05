@@ -9,8 +9,8 @@ use crate::middleware::HttpBoundary;
 mod admin;
 mod public;
 
-pub use admin::AdminApiState;
-pub use public::PublicApiState;
+pub use admin::{AdminApiState, AdminPorts};
+pub use public::{PublicApiState, PublicPorts};
 
 pub(super) fn http_boundary(
     boundary: HttpBoundary,

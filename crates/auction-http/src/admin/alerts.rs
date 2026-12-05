@@ -413,7 +413,7 @@ mod tests {
     use tower::ServiceExt;
 
     use super::{acknowledge_command, pending_counts_projection, silence_command};
-    use crate::{AdminApiState, AdminHttpSecurity, admin_router};
+    use crate::{AdminApiState, AdminHttpSecurity, AdminPorts, admin_router};
 
     struct NoAssets;
 
@@ -565,31 +565,7 @@ mod tests {
 
     fn test_router() -> Router {
         let state = AdminApiState::new(
-            Some(Arc::new(AlertTestPorts)),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            AdminPorts { session: Some(Arc::new(AlertTestPorts)), ..Default::default() },
             AdminHttpSecurity::default(),
         )
         .with_operations_alert_console(Some(Arc::new(AlertTestPorts)));

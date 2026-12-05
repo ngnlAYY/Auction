@@ -30,7 +30,7 @@ use auction_application::recovery::{
 use auction_application::sessions::AdminSessionService;
 use auction_application::settlement::SettlementReportReader;
 use auction_config::{AppConfig, ConsignmentActivation, TomlRuntimeFileStore};
-use auction_http::{AdminApiState, AdminConsignmentCapabilities};
+use auction_http::{AdminApiState, AdminConsignmentCapabilities, AdminPorts};
 use auction_integrations::{
     ConsignmentReservationCrypto, CredentialSealer, CredentialVerifier, EquipmentKeySealer,
     MoogleMailLoginKeyIssuer, MoogleMailLoginKeyReader, build_keyring,
@@ -351,31 +351,33 @@ pub(super) async fn configure_state(
     let recovery_commands: Arc<dyn RecoveryCommandPort> =
         Arc::new(RecoveryCommandService::new(recovery_command_store));
     let state = AdminApiState::new(
-        Some(session),
-        Some(lifecycle),
-        Some(auction_create),
-        Some(admin_audit),
-        Some(health),
-        admin_intake,
-        Some(admin_mail),
-        Some(admin_rules),
-        admin_runtime,
-        admin_credentials,
-        Some(admin_renames),
-        admin_users,
-        Some(recovery_commands),
-        Some(settlement_report),
-        Some(recovery_report),
-        Some(admin_auctions),
-        Some(admin_lots),
-        Some(admin_lot_update),
-        Some(admin_proxy_events),
-        Some(delivery_admin),
-        Some(operations_alert),
-        Some(operations_alert_source),
-        Some(credential_health),
-        Some(realtime_admin),
-        worker_control,
+        AdminPorts {
+            session: Some(session),
+            lifecycle: Some(lifecycle),
+            auction_create: Some(auction_create),
+            admin_audit: Some(admin_audit),
+            health: Some(health),
+            admin_intake,
+            admin_mail: Some(admin_mail),
+            admin_rules: Some(admin_rules),
+            admin_runtime,
+            admin_credentials,
+            admin_renames: Some(admin_renames),
+            admin_users,
+            recovery_commands: Some(recovery_commands),
+            settlement_report: Some(settlement_report),
+            recovery_report: Some(recovery_report),
+            admin_auctions: Some(admin_auctions),
+            admin_lots: Some(admin_lots),
+            admin_lot_update: Some(admin_lot_update),
+            admin_proxy_events: Some(admin_proxy_events),
+            delivery_admin: Some(delivery_admin),
+            operations_alert: Some(operations_alert),
+            operations_alert_source: Some(operations_alert_source),
+            credential_health: Some(credential_health),
+            realtime_admin: Some(realtime_admin),
+            worker_control,
+        },
         security,
     )
     .with_operations_alert_console(Some(operations_alert_console))
@@ -531,7 +533,7 @@ mod tests {
     use auction_application::public::{AdminLoginResult, AdminSessionIdentity, AdminSessionPort};
     use auction_config::{AppConfig, Role};
     use auction_domain::consignment::ListingVersion;
-    use auction_http::AdminApiState;
+    use auction_http::{AdminApiState, AdminPorts};
     use auction_time::Timestamp;
     use axum::Router;
     use axum::body::{Body, to_bytes};
@@ -574,31 +576,7 @@ mod tests {
 
     fn session_state(config: &AppConfig) -> AdminApiState {
         AdminApiState::new(
-            Some(Arc::new(Session)),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            AdminPorts { session: Some(Arc::new(Session)), ..Default::default() },
             configure_security(config).unwrap(),
         )
     }

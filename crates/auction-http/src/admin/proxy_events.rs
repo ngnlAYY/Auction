@@ -190,7 +190,9 @@ mod tests {
     use uuid::Uuid;
 
     use crate::mapping::encode_admin_proxy_event_cursor;
-    use crate::server::contract_fixtures::{AdminFixturePorts, admin_get, assert_http, time};
+    use crate::server::contract_fixtures::{
+        AdminPorts, admin_get, admin_state_with, assert_http, time,
+    };
 
     const LOT_ID: Uuid = Uuid::from_u128(0x0190_f2b4_1c2d_4e5f_8a6b_7c8d_9e0f_1a2c);
 
@@ -246,11 +248,10 @@ mod tests {
             ("admin/proxy-events-final", &path, true),
             ("admin/proxy-events-cursor", &cursor_path, false),
         ] {
-            let state = AdminFixturePorts {
-                proxy_events: Some(Arc::new(FixtureProxyEvents { finalized })),
+            let state = admin_state_with(AdminPorts {
+                admin_proxy_events: Some(Arc::new(FixtureProxyEvents { finalized })),
                 ..Default::default()
-            }
-            .state();
+            });
             assert_http(name, StatusCode::OK, admin_get(state, url).await).await;
         }
     }

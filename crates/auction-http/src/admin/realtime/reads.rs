@@ -265,7 +265,7 @@ mod tests {
     use uuid::Uuid;
 
     use crate::server::contract_fixtures::{
-        AUCTION_ID, AdminFixturePorts, admin_get, assert_http, time,
+        AUCTION_ID, AdminPorts, admin_get, admin_state_with, assert_http, time,
     };
 
     const EVENT_ID: Uuid = Uuid::from_u128(0x4000_8000_0000_0000_0026);
@@ -353,9 +353,10 @@ mod tests {
 
     #[tokio::test]
     async fn realtime_operations_contract_fixtures() {
-        let state =
-            AdminFixturePorts { realtime: Some(Arc::new(FixtureRealtime)), ..Default::default() }
-                .state();
+        let state = admin_state_with(AdminPorts {
+            realtime_admin: Some(Arc::new(FixtureRealtime)),
+            ..Default::default()
+        });
         for (name, url) in [
             ("admin/realtime-events", "/api/v1/admin/realtime/events"),
             ("admin/realtime-lag", "/api/v1/admin/realtime/lag"),

@@ -11,7 +11,7 @@ Public 与 Admin 两个 HTTP 表面的适配器：路由表、请求边界、会
 | `public_router_with_pages(version, boundary, anonymous_read_gate, pages)` / `admin_router_with_pages(version, boundary, pages)` | 构建两个表面的 axum `Router`，并由装配根传入构造好的 `SurfacePages`（纯内嵌或带 `[web].mount_root` 静态挂载）；安全头的 surface 默认策略与构建号报告均取自 `pages`，匿名读闸门句柄取自 `PublicApiState::anonymous_read_gate` |
 | `SurfacePages` / `WebMountError` | 页面构建集合与静态挂载加载错误；支持纯内嵌（`SurfacePages::embedded`）及磁盘静态挂载（`SurfacePages::with_public_mount`/`SurfacePages::with_admin_mount`），挂载校验失败由装配根终止启动 |
 | `WebScriptPolicy::{Dioxus, Solid}` | 闭集脚本策略：Solid 为 `script-src 'self'`；Dioxus 只服务回切到的已发布旧页面（v0.1.0–v0.1.8），为 `script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'`；两者都保留 `style-src 'self' 'unsafe-inline'` |
-| `PublicApiState` / `AdminApiState` | 端口集合（`Option<Arc<dyn …>>`），以 builder 追加可选能力（含 Public `with_command_receipts`、Admin `with_order_writes` 等） |
+| `PublicApiState` / `AdminApiState` | 端口集合（`Option<Arc<dyn …>>`）：`new` 接收命名字段的 `PublicPorts` / `AdminPorts`（未给出的端口为 `None`），再以 builder 追加可选能力（含 Public `with_command_receipts`、Admin `with_order_writes` 等） |
 | `PublicHttpSecurity` / `AdminHttpSecurity` | origin、Cookie、限流、可信代理与请求超时策略，启动时校验 |
 | `HttpListener` / `serve_http` / `UnixHttpListener` | TCP/Unix 已绑定 listener 与连接服务（5 秒请求头读取超时、优雅关闭）；Unix 变体只在 Linux 编译。Worker control socket 也用 `UnixHttpListener` 绑定，实例锁与 peer 过滤、路由见[crates/auction-jobs/README.md](../auction-jobs/README.md) |
 | `spawn_metrics_listener` | 三角色附加指标出口；只持有同一 `ProcessMetrics` 与 `RuntimeSwitches`，绑定/服务失败只降级采集 |

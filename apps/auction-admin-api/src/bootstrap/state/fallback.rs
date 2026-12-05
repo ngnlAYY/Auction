@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use auction_application::operations::WorkerControlPort;
 use auction_config::{AppConfig, ConsignmentActivation};
-use auction_http::{AdminApiState, AdminConsignmentCapabilities, AdminHttpSecurity};
+use auction_http::{AdminApiState, AdminHttpSecurity, AdminPorts};
 
 use super::super::config;
 
@@ -16,38 +16,10 @@ pub(super) fn empty_state(
     worker_control: Option<Arc<dyn WorkerControlPort>>,
     switches: auction_application::runtime_switches::RuntimeSwitches,
 ) -> AdminApiState {
-    AdminApiState::new(
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        worker_control,
-        security,
-    )
-    .with_dashboard_worlds(config::configured_dashboard_worlds(config))
-    .with_operations_alert_policy(config.worker.operations_alert.policy())
-    .with_dashboard_mailbox_keys(config::configured_dashboard_mailbox_keys(config))
-    .with_runtime_switch_snapshot(switches)
-    .with_consignment(AdminConsignmentCapabilities::default())
-    .with_deposit(activation == ConsignmentActivation::Enabled, None, None)
+    AdminApiState::new(AdminPorts { worker_control, ..Default::default() }, security)
+        .with_dashboard_worlds(config::configured_dashboard_worlds(config))
+        .with_operations_alert_policy(config.worker.operations_alert.policy())
+        .with_dashboard_mailbox_keys(config::configured_dashboard_mailbox_keys(config))
+        .with_runtime_switch_snapshot(switches)
+        .with_deposit(activation == ConsignmentActivation::Enabled, None, None)
 }

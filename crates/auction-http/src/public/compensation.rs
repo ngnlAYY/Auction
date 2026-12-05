@@ -521,7 +521,7 @@ mod tests {
     use super::{lots, map_reader_error, movements, pool};
     use crate::middleware::security::PublicHttpSecurity;
     use crate::server::contract_fixtures::assert_http;
-    use crate::state::PublicApiState;
+    use crate::state::{PublicApiState, PublicPorts};
 
     #[test]
     fn reader_failures_collapse_to_storage_unavailable() {
@@ -704,20 +704,11 @@ mod tests {
 
     fn state(voided: bool, held_nanos: i64) -> State<PublicApiState> {
         State(PublicApiState::new(
-            None,
-            None,
-            None,
-            Some(Arc::new(FixtureCompensation { voided, held_nanos })),
-            None,
-            None,
-            None,
-            Some(Arc::new(FixtureEquipmentLinks)),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            PublicPorts {
+                compensation: Some(Arc::new(FixtureCompensation { voided, held_nanos })),
+                equipment_links: Some(Arc::new(FixtureEquipmentLinks)),
+                ..Default::default()
+            },
             PublicHttpSecurity::default(),
         ))
     }

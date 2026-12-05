@@ -354,8 +354,8 @@ mod tests {
     use super::*;
     use crate::admin::delivery::sent_proof_preview;
     use crate::server::contract_fixtures::{
-        AdminFixturePorts, admin_address, admin_get, admin_headers, admin_state, assert_http,
-        response_json, wire_fixture,
+        AdminPorts, admin_address, admin_get, admin_headers, admin_state, admin_state_with,
+        assert_http, response_json, wire_fixture,
     };
 
     fn time() -> auction_time::Timestamp {
@@ -1108,11 +1108,10 @@ mod tests {
     }
 
     fn fixture_delivery_state(detail: FixtureDeliveryDetail) -> crate::state::AdminApiState {
-        AdminFixturePorts {
-            deliveries: Some(Arc::new(FixtureDeliveries { detail: Some(detail) })),
+        admin_state_with(AdminPorts {
+            delivery_admin: Some(Arc::new(FixtureDeliveries { detail: Some(detail) })),
             ..Default::default()
-        }
-        .state()
+        })
     }
 
     impl auction_application::delivery::DeliveryAdminPort for FixtureDeliveries {
@@ -1324,11 +1323,10 @@ mod tests {
                 json!({"action": "failed", "failure_code": "verified_not_sent"}),
             ),
         ] {
-            let state = AdminFixturePorts {
-                deliveries: Some(Arc::new(FixtureDeliveries::default())),
+            let state = admin_state_with(AdminPorts {
+                delivery_admin: Some(Arc::new(FixtureDeliveries::default())),
                 ..Default::default()
-            }
-            .state();
+            });
             let path = format!("/api/v1/admin/deliveries/{delivery_id}/{route}");
             let mut body = input;
             body["command_id"] = json!(Uuid::from_u128(0x4000_8000_0000_0000_0006));
@@ -1351,11 +1349,10 @@ mod tests {
     async fn delivery_read_contract_fixtures() {
         use crate::admin::delivery::{detail, list, player_support};
 
-        let state = AdminFixturePorts {
-            deliveries: Some(Arc::new(FixtureDeliveries::default())),
+        let state = admin_state_with(AdminPorts {
+            delivery_admin: Some(Arc::new(FixtureDeliveries::default())),
             ..Default::default()
-        }
-        .state();
+        });
         for (name, uri) in [
             ("admin/deliveries", "/api/v1/admin/deliveries"),
             (

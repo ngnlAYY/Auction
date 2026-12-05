@@ -278,7 +278,7 @@ mod tests {
     use uuid::Uuid;
 
     use crate::server::contract_fixtures::{
-        AUCTION_ID, AdminFixturePorts, admin_get, assert_http, time,
+        AUCTION_ID, AdminPorts, admin_get, admin_state_with, assert_http, time,
     };
 
     struct FixtureAudit;
@@ -316,8 +316,10 @@ mod tests {
 
     #[tokio::test]
     async fn audit_contract_fixtures() {
-        let state =
-            AdminFixturePorts { audit: Some(Arc::new(FixtureAudit)), ..Default::default() }.state();
+        let state = admin_state_with(AdminPorts {
+            admin_audit: Some(Arc::new(FixtureAudit)),
+            ..Default::default()
+        });
         for (name, url) in [
             ("admin/audit", "/api/v1/admin/audit?page=1"),
             ("admin/audit-cursor", "/api/v1/admin/audit?page_size=1"),

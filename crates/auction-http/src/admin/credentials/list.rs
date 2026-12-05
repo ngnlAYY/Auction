@@ -106,7 +106,9 @@ mod tests {
     use axum::http::StatusCode;
     use uuid::Uuid;
 
-    use crate::server::contract_fixtures::{AdminFixturePorts, admin_get, assert_http, time};
+    use crate::server::contract_fixtures::{
+        AdminPorts, admin_get, admin_state_with, assert_http, time,
+    };
 
     struct FixtureCredentials;
 
@@ -198,11 +200,10 @@ mod tests {
 
     #[tokio::test]
     async fn credentials_contract_fixtures() {
-        let state = AdminFixturePorts {
-            credentials: Some(Arc::new(FixtureCredentials)),
+        let state = admin_state_with(AdminPorts {
+            admin_credentials: Some(Arc::new(FixtureCredentials)),
             ..Default::default()
-        }
-        .state();
+        });
         for (name, url) in [
             ("admin/credentials", "/api/v1/admin/credentials"),
             ("admin/credentials-forum", "/api/v1/admin/credentials?kind=forum_cookie"),
@@ -217,11 +218,10 @@ mod tests {
 
         use crate::server::contract_fixtures::admin_request;
 
-        let state = AdminFixturePorts {
-            credentials: Some(Arc::new(FixtureCredentials)),
+        let state = admin_state_with(AdminPorts {
+            admin_credentials: Some(Arc::new(FixtureCredentials)),
             ..Default::default()
-        }
-        .state();
+        });
         let credential_id = "00000000-0000-4000-8000-000000000025";
         for (name, method, body) in [
             (

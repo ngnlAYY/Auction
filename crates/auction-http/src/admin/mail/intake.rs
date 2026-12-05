@@ -288,7 +288,9 @@ mod tests {
     use uuid::Uuid;
 
     use super::{map_detail, map_summary};
-    use crate::server::contract_fixtures::{AdminFixturePorts, admin_get, assert_http, time};
+    use crate::server::contract_fixtures::{
+        AdminPorts, admin_get, admin_state_with, assert_http, time,
+    };
 
     #[test]
     fn admin_mail_list_and_detail_serialize_only_safe_subjects() {
@@ -476,14 +478,13 @@ mod tests {
             ..registration.clone()
         };
         let detail_url = format!("/api/v1/admin/mail/intake/{}", rekey.id);
-        let state = AdminFixturePorts {
-            mail: Some(Arc::new(FixtureIntakes {
+        let state = admin_state_with(AdminPorts {
+            admin_mail: Some(Arc::new(FixtureIntakes {
                 items: vec![rekey.clone(), registration],
                 details: vec![intake_detail_without_message(rekey)],
             })),
             ..Default::default()
-        }
-        .state();
+        });
         polling_contract_fixtures(state.clone()).await;
         for (name, url) in [
             ("admin/mail-intake", "/api/v1/admin/mail/intake?page_size=50"),
@@ -552,11 +553,10 @@ mod tests {
                 intake_detail_without_message(summary.clone())
             })
             .collect();
-        let state = AdminFixturePorts {
-            mail: Some(Arc::new(FixtureIntakes { items, details })),
+        let state = admin_state_with(AdminPorts {
+            admin_mail: Some(Arc::new(FixtureIntakes { items, details })),
             ..Default::default()
-        }
-        .state();
+        });
         let list = admin_get(state.clone(), "/api/v1/admin/mail/intake?page_size=20").await;
         assert_http("admin/mail-intake-legacy", StatusCode::OK, list).await;
 

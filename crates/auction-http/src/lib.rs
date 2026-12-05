@@ -36,7 +36,7 @@ pub use server::{
 };
 #[cfg(test)]
 pub use server::{admin_router, public_router};
-pub use state::{AdminApiState, PublicApiState};
+pub use state::{AdminApiState, AdminPorts, PublicApiState, PublicPorts};
 
 #[cfg(target_os = "linux")]
 pub use server::{UnixHttpListener, UnixListenerOptions};

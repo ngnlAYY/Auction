@@ -156,19 +156,8 @@ pub(crate) mod contract_fixtures {
     use std::path::Path;
     use std::sync::Arc;
 
-    use auction_application::admin::{
-        AdminAuctionCreatePort, AdminAuctionReader, AdminAuditPort, AdminCredentialPort,
-        AdminIntakePort, AdminLotReader, AdminLotUpdatePort, AdminMailPort, AdminProxyEventReader,
-        AdminRenameReader, AdminRulesPort, AdminUserPort,
-    };
     use auction_application::core::{ApplicationError, ApplicationFuture};
-    use auction_application::delivery::DeliveryAdminPort;
-    use auction_application::operations::OperationsAlertSourceReader;
     use auction_application::public::{AdminLoginResult, AdminSessionIdentity, AdminSessionPort};
-    use auction_application::realtime::RealtimeAdminPort;
-    use auction_application::recovery::RecoveryReportReader;
-    use auction_application::settlement::SettlementReportReader;
-    use auction_observability::HealthReader;
     use auction_time::{Duration, Timestamp};
     use axum::body::{Body, to_bytes};
     use axum::extract::ConnectInfo;
@@ -182,6 +171,7 @@ pub(crate) mod contract_fixtures {
     use super::admin_router;
     use crate::middleware::boundary::HttpBoundary;
     use crate::state::AdminApiState;
+    pub(crate) use crate::state::AdminPorts;
 
     /// 固定生产序列化的完整字段集合，供浏览器共用。
     pub(crate) fn assert_wire(name: &str, actual: impl Serialize) {
@@ -307,62 +297,15 @@ pub(crate) mod contract_fixtures {
     }
 
     pub(crate) fn admin_state() -> AdminApiState {
-        AdminFixturePorts::default().state()
+        admin_state_with(AdminPorts::default())
     }
 
-    #[derive(Default)]
-    pub(crate) struct AdminFixturePorts {
-        pub(crate) audit: Option<Arc<dyn AdminAuditPort>>,
-        pub(crate) auctions: Option<Arc<dyn AdminAuctionReader>>,
-        pub(crate) auction_create: Option<Arc<dyn AdminAuctionCreatePort>>,
-        pub(crate) lot_update: Option<Arc<dyn AdminLotUpdatePort>>,
-        pub(crate) intake: Option<Arc<dyn AdminIntakePort>>,
-        pub(crate) lots: Option<Arc<dyn AdminLotReader>>,
-        pub(crate) renames: Option<Arc<dyn AdminRenameReader>>,
-        pub(crate) recovery_report: Option<Arc<dyn RecoveryReportReader>>,
-        pub(crate) health: Option<Arc<dyn HealthReader>>,
-        pub(crate) mail: Option<Arc<dyn AdminMailPort>>,
-        pub(crate) rules: Option<Arc<dyn AdminRulesPort>>,
-        pub(crate) credentials: Option<Arc<dyn AdminCredentialPort>>,
-        pub(crate) users: Option<Arc<dyn AdminUserPort>>,
-        pub(crate) settlement_report: Option<Arc<dyn SettlementReportReader>>,
-        pub(crate) proxy_events: Option<Arc<dyn AdminProxyEventReader>>,
-        pub(crate) deliveries: Option<Arc<dyn DeliveryAdminPort>>,
-        pub(crate) alert_source: Option<Arc<dyn OperationsAlertSourceReader>>,
-        pub(crate) realtime: Option<Arc<dyn RealtimeAdminPort>>,
-    }
-
-    impl AdminFixturePorts {
-        pub(crate) fn state(self) -> AdminApiState {
-            AdminApiState::new(
-                Some(Arc::new(FixtureAdminSession)),
-                None,
-                self.auction_create,
-                self.audit,
-                self.health,
-                self.intake,
-                self.mail,
-                self.rules,
-                None,
-                self.credentials,
-                self.renames,
-                self.users,
-                None,
-                self.settlement_report,
-                self.recovery_report,
-                self.auctions,
-                self.lots,
-                self.lot_update,
-                self.proxy_events,
-                self.deliveries,
-                None,
-                self.alert_source,
-                None,
-                self.realtime,
-                None,
-                crate::AdminHttpSecurity::default(),
-            )
-        }
+    /// 以样本会话与默认安全策略装配 Admin state；`ports.session` 总被样本会话覆盖。
+    pub(crate) fn admin_state_with(ports: AdminPorts) -> AdminApiState {
+        AdminApiState::new(
+            AdminPorts { session: Some(Arc::new(FixtureAdminSession)), ..ports },
+            crate::AdminHttpSecurity::default(),
+        )
     }
 
     struct NoAssets;

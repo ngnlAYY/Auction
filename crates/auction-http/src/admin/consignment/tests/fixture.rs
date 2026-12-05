@@ -27,7 +27,7 @@ use super::super::{AdminConsignmentState, mount};
 use crate::admin::ADMIN_CSRF_HEADER;
 use crate::middleware::security::{AdminHttpSecurity, HttpSecurityOptions};
 use crate::server::contract_fixtures::admin_address;
-use crate::state::AdminApiState;
+use crate::state::{AdminApiState, AdminPorts};
 
 pub(super) const LIST_PATH: &str = "/api/v1/admin/consignment/listings";
 pub(super) const LISTING: Uuid = Uuid::from_u128(0xcafe);
@@ -229,31 +229,7 @@ impl Fixture {
         .unwrap();
         let sessions = Arc::new(SessionPort::default());
         let admin = AdminApiState::new(
-            Some(sessions.clone()),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            AdminPorts { session: Some(sessions.clone()), ..Default::default() },
             security,
         );
         let command = Arc::new(CommandPort::default());

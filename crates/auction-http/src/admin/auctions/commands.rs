@@ -131,8 +131,8 @@ pub(crate) mod tests {
     use serde_json::json;
 
     use super::create;
-    use crate::AdminApiState;
     use crate::admin::{ADMIN_CSRF_COOKIE, ADMIN_CSRF_HEADER, ADMIN_SESSION_COOKIE};
+    use crate::{AdminApiState, AdminPorts};
 
     pub(crate) const VALID_UUID: &str = "5b1c2a9e-1f0d-4c6b-9a7e-3d2f1e0c9b8a";
     const V7_UUID: &str = "01976b9c-af94-7b04-89fa-5b49708c9faa";
@@ -188,31 +188,11 @@ pub(crate) mod tests {
     ) -> State<AdminApiState> {
         // 提供已认证会话和测试指定的端口，其他业务能力保持未装配。
         State(AdminApiState::new(
-            Some(Arc::new(Session)),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            runtime,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            AdminPorts {
+                session: Some(Arc::new(Session)),
+                admin_runtime: runtime,
+                ..Default::default()
+            },
             Default::default(),
         ))
     }

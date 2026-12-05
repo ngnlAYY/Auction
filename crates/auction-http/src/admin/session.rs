@@ -220,7 +220,7 @@ mod tests {
     use crate::middleware::security::{AdminHttpSecurity, HttpSecurityOptions};
     use crate::server::admin_router;
     use crate::session::no_store_headers;
-    use crate::state::AdminApiState;
+    use crate::state::{AdminApiState, AdminPorts};
 
     const SESSION: &str = "/api/v1/admin/session";
     const SESSION_WITH_SERVER_TIME: &str = "/api/v1/admin/session?include=server_time";
@@ -346,31 +346,7 @@ mod tests {
         })
         .unwrap();
         let state = AdminApiState::new(
-            Some(sessions),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            AdminPorts { session: Some(sessions), ..Default::default() },
             security,
         )
         .with_admin_worlds(Arc::new(EmptyWorlds));
