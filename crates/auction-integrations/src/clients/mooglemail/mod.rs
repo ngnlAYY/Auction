@@ -62,9 +62,9 @@ pub use transport::{
     ConsignmentCollection, ConsignmentCollectionTarget, ConsignmentDispatchMail,
     ConsignmentDispatchOutcome, ConsignmentDispatchRecheck, ConsignmentDispatchRecheckTarget,
     ConsignmentDispatchSent, DownstreamDispatchFacts, FirstDispatchFacts,
-    PreparedConsignmentDispatch, RenderedDispatchMail, WithdrawalDispatchFacts,
-    render_downstream_dispatch, render_first_dispatch, render_frozen_dispatch,
-    render_withdrawal_dispatch,
+    FrozenFirstDispatchContent, PreparedConsignmentDispatch, RenderedDispatchMail,
+    WithdrawalDispatchFacts, render_downstream_dispatch, render_first_dispatch,
+    render_frozen_dispatch, render_withdrawal_dispatch,
 };
 pub use transport::{
     CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION, DispositionAction, DispositionOutcome,

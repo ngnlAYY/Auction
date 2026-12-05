@@ -21,6 +21,7 @@ use auction_application::runtime_switches::RuntimeSwitches;
 use auction_application::settlement::SettlementInternalEvidenceReader;
 use auction_config::{AppConfig, DataKeyDomain};
 use auction_domain::consignment::ConsignmentCalendar;
+use auction_integrations::mooglemail::FrozenFirstDispatchContent;
 use auction_integrations::{
     ConsignmentReservationCrypto, ConsignmentRightChallengeCrypto, ConsignmentSecretOpener,
     ConsignmentSecretSealer, EquipmentKeyOpener, HvDataEquipmentReader, Keyring, build_keyring,
@@ -36,9 +37,8 @@ use auction_storage::{DatabaseStore, DepositRepository, DepositSettings, PgRight
 use crate::bootstrap::SystemClock;
 use crate::bootstrap::mail::MailControlRemoteReads;
 use crate::bootstrap::mail::consignment::{
-    ExecutorInputs, FrozenFirstDispatchContent, MoogleMailConsignmentTransport,
-    MoogleMailRightNoticeTransport, SealedNoticeDeliverer, WorkerConsignmentRecheckReader,
-    executor_runtimes,
+    ExecutorInputs, MoogleMailConsignmentTransport, MoogleMailRightNoticeTransport,
+    SealedNoticeDeliverer, WorkerConsignmentRecheckReader, executor_runtimes,
 };
 
 #[cfg(test)]

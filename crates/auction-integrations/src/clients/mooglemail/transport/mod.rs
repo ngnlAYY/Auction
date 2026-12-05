@@ -19,9 +19,10 @@ pub use delivery::{
 pub(crate) use outcomes::*;
 pub(crate) use payload::*;
 pub use payload::{
-    DownstreamDispatchFacts, FirstDispatchFacts, RenderedDispatchMail, WithdrawalDispatchFacts,
-    decode_consignment_disposition_request, render_consignment_send, render_downstream_dispatch,
-    render_first_dispatch, render_frozen_dispatch, render_withdrawal_dispatch,
+    DownstreamDispatchFacts, FirstDispatchFacts, FrozenFirstDispatchContent, RenderedDispatchMail,
+    WithdrawalDispatchFacts, decode_consignment_disposition_request, render_consignment_send,
+    render_downstream_dispatch, render_first_dispatch, render_frozen_dispatch,
+    render_withdrawal_dispatch,
 };
 pub(crate) use types::*;
 pub use types::{

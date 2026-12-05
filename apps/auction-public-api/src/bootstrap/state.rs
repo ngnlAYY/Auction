@@ -35,6 +35,7 @@ use auction_config::{AppConfig, ConsignmentActivation, ConsignmentConfig, DataKe
 use auction_http::{
     ConsignmentCapabilities, PublicApiState, PublicPorts, RealtimeHub, RealtimeHubSink,
 };
+use auction_integrations::mooglemail::FrozenFirstDispatchContent;
 use auction_integrations::{
     ConsignmentReservationCrypto, EquipmentGameLinkResolver, EquipmentKeyOpener,
     EquipmentKeySealer, HentaiVerseListingUrlValidator, Keyring, KeyringError, build_keyring,
@@ -53,7 +54,6 @@ use uuid::Uuid;
 
 use super::config;
 use super::consignment_v2;
-use super::first_dispatch;
 
 struct PublicRealtimeRelayHealth {
     healthy: AtomicBool,
@@ -228,7 +228,9 @@ fn configure_deposit(
         None if enabled => anyhow::bail!("寄售已启用，但预约码加密能力不可用"),
         None => DepositRepository::without_reservation_crypto((*store).clone(), settings),
     };
-    let repository = first_dispatch::with_withdrawal_content(repository);
+    // 撤回件首轮与购买首轮同一冻结内容来源：直接撤回与 Withdrawal 同提首轮。
+    let repository =
+        Arc::new(repository.with_dispatch_content(Arc::new(FrozenFirstDispatchContent)));
     let commands = Arc::new(DepositCommandService::new(
         repository.clone(),
         repository.clone(),

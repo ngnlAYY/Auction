@@ -31,6 +31,7 @@ use auction_application::sessions::AdminSessionService;
 use auction_application::settlement::SettlementReportReader;
 use auction_config::{AppConfig, ConsignmentActivation, TomlRuntimeFileStore};
 use auction_http::{AdminApiState, AdminConsignmentCapabilities, AdminPorts};
+use auction_integrations::mooglemail::FrozenFirstDispatchContent;
 use auction_integrations::{
     ConsignmentReservationCrypto, CredentialSealer, CredentialVerifier, EquipmentKeySealer,
     MoogleMailLoginKeyIssuer, MoogleMailLoginKeyReader, build_keyring,
@@ -49,7 +50,6 @@ use auction_time::Timestamp;
 use uuid::Uuid;
 
 use super::super::config;
-use super::super::first_dispatch;
 
 #[derive(Clone, Copy)]
 struct SystemClock;
@@ -472,7 +472,8 @@ fn configure_deposit(
         None => DepositRepository::without_reservation_crypto((*store).clone(), settings),
     };
     // 与 Public / Worker 同一撤回件首轮内容来源，三处装配一致。
-    let repository = first_dispatch::with_withdrawal_content(repository);
+    let repository =
+        Arc::new(repository.with_dispatch_content(Arc::new(FrozenFirstDispatchContent)));
     let commands = Arc::new(DepositCommandService::new(
         repository.clone(),
         repository.clone(),

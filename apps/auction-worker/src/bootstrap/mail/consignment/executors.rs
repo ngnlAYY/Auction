@@ -11,7 +11,7 @@ use std::time::Duration;
 use auction_application::consignment::{DispatchService, DispatchWorkStore, ReturnService};
 use auction_application::core::Clock;
 use auction_application::settlement::SettlementInternalEvidenceReader;
-use auction_integrations::mooglemail::MoogleMailDeliveryTransport;
+use auction_integrations::mooglemail::{FrozenFirstDispatchContent, MoogleMailDeliveryTransport};
 use auction_jobs::consignment::{
     COLLECTION_PAGE_SIZE, CollectionRuntime, ConsignmentDispatchRuntime, DownstreamRoundRuntime,
     OrderRecheckRuntime, RedispatchRuntime, ReturnTakeRuntime,
@@ -21,7 +21,6 @@ use auction_storage::{
 };
 
 use super::collection::{MoogleMailCollectionObserver, StoreCollections};
-use super::content::FrozenFirstDispatchContent;
 use super::dispatch::MoogleMailDispatchTransport;
 use super::recheck::MoogleMailDispatchSentReader;
 use super::return_take::MoogleMailReturnTakeTransport;

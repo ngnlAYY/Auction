@@ -5,6 +5,7 @@
 
 mod collection;
 mod commands;
+mod content;
 mod store;
 mod work;
 
@@ -15,6 +16,10 @@ pub use collection::{
 pub use commands::{
     AttemptReceipt, AuthorizeDispatch, DispatchOperation, EvidenceReceipt, HandoffReceipt,
     MarkWriteStarted, ProveHandoff, RecordEvidence, RoundReceipt, StartAttempt,
+};
+pub use content::{
+    DownstreamDispatchContentSource, DownstreamDispatchRequest, FirstDispatchContent,
+    FirstDispatchContentSource, FirstDispatchRequest, WithdrawalDispatchRequest,
 };
 pub use store::DispatchStore;
 pub use work::{

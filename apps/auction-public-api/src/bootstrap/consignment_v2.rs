@@ -11,13 +11,12 @@ use auction_application::consignment::{
 };
 use auction_config::{AppConfig, ConsignmentActivation};
 use auction_http::PublicApiState;
+use auction_integrations::mooglemail::FrozenFirstDispatchContent;
 use auction_integrations::{ConsignmentRightChallengeCrypto, Keyring};
 use auction_storage::{
     ActiveBotFundingPreflight, DatabaseStore, DepositRepository, DepositSettings, PgRightsStore,
     PurchaseRepository,
 };
-
-use super::first_dispatch::FrozenFirstDispatchContent;
 
 /// 把购买、订单读取、公开 v2 目录、卖家重列与损失回执、受限权利注入 Public 状态。
 ///

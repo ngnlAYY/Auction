@@ -20,6 +20,9 @@
 use std::sync::Arc;
 
 use auction_application::consignment::{ConsignmentError, ScanCursor, ScanPage};
+pub use auction_application::consignment::{
+    DownstreamDispatchContentSource, DownstreamDispatchRequest,
+};
 use auction_domain::SettlementObligationKind;
 use auction_domain::SettlementWorld;
 use auction_domain::consignment::dispatch::{
@@ -38,7 +41,6 @@ use crate::database::DatabaseStore;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::session::DepositTransaction;
 use crate::database::consignment::commands::{LockKeys, with_deposit_transaction};
-use crate::database::consignment::purchase::FirstDispatchContent;
 use crate::database::consignment::scan::{cursor_binds, next_cursor};
 
 /// 义务本身已放行（`o` 为义务行）：`ready` 且前置履约已满足。
@@ -70,31 +72,6 @@ macro_rules! downstream_kinds {
     () => {
         "('winner_equipment_handoff', 'seller_payout', 'buyer_refund')"
     };
-}
-
-/// 冻结下游首轮内容所需的合同事实；不含装备 key、URL 或任何凭据。
-#[derive(Debug, Clone, Copy)]
-pub struct DownstreamDispatchRequest<'a> {
-    /// 派发世界（交割腿为原件所在世界，卖款与退款为 main）。
-    pub world: SettlementWorld,
-    /// 轮引用，即首轮 ID 的小写带连字符 UUID。
-    pub round_ref: &'a str,
-    /// 装备显示名，来自登记时的安全快照。
-    pub item_name: &'a str,
-    /// 规范装备编号。
-    pub canonical_eid: &'a str,
-    /// 本轮义务（原件交割、卖款或退款）。
-    pub obligation: &'a ConsignmentObligation,
-}
-
-/// 由装配根实现：渲染冻结模板得出下游首轮内容。同步、无 I/O；不可得时返回 `Unavailable`，不建投递。
-pub trait DownstreamDispatchContentSource: Send + Sync {
-    /// 交割模板 `consignment_equipment_handoff`、卖款 `consignment_seller_payout`、退款
-    /// `consignment_buyer_refund`。
-    fn downstream_content(
-        &self,
-        request: &DownstreamDispatchRequest<'_>,
-    ) -> Result<FirstDispatchContent, ConsignmentError>;
 }
 
 /// 已备好首轮投递、待授权建轮的下游义务。

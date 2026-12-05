@@ -16,11 +16,13 @@ use super::{canonical_deadline, canonical_uuid, positive_amount};
 use crate::clients::mooglemail::forms::valid_body;
 use crate::clients::mooglemail::protocol::valid_line;
 
+mod content_source;
 mod dispatch_mail;
 mod templates;
 #[cfg(test)]
 mod vectors_test;
 
+pub use content_source::FrozenFirstDispatchContent;
 pub use dispatch_mail::{
     DownstreamDispatchFacts, FirstDispatchFacts, RenderedDispatchMail, WithdrawalDispatchFacts,
     render_downstream_dispatch, render_first_dispatch, render_frozen_dispatch,
