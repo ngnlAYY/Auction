@@ -4,7 +4,7 @@
 use auction_application::consignment::{
     DecideEnvelopeCommand, DepositActor, EnvelopeStore, ReleaseQuarantineCommand, ReleaseReceipt,
 };
-use auction_application::core::RequestHash;
+use auction_application::core::{ApplicationError, RepositoryError, RequestHash};
 use auction_application::recovery::RecoveryWorkStore;
 use auction_application::settlement::SettlementReturnReason;
 use auction_domain::SettlementWorld;
@@ -585,6 +585,17 @@ async fn release_retry(
         }
     }
     Err(last_error.expect("至少尝试一次"))
+}
+
+/// 与隔离解除并发的旧消费者允许失败的闭集：有界重试用尽后的序列化冲突或死锁
+/// （`40001`/`40P01`，见存储层 SQL 错误投影里的 `sqlstate=`）。其余错误都是真实缺陷，带原错误 panic。
+fn expect_race_conflict(error: ApplicationError) {
+    let allowed = matches!(
+        &error,
+        ApplicationError::Repository(RepositoryError::Failed(message))
+            if message.contains("sqlstate=40001") || message.contains("sqlstate=40P01")
+    );
+    assert!(allowed, "并发的旧消费者只允许因序列化冲突或死锁回滚：{error:?}");
 }
 
 pub(in crate::consignment) async fn assert_return_case_written(
@@ -1428,7 +1439,7 @@ async fn postgres_original_case_release_race_rolls_back_or_commits_once() {
     let admin_receipt = admin_result.expect("Admin 解除成功");
     let automatic_receipt = automatic_result.expect("自动复判成功");
     if let Err(error) = consumer_result {
-        eprintln!("旧消费者在竞争中回滚：{error}");
+        expect_race_conflict(error);
     }
     assert_eq!(admin_receipt.release_id, automatic_receipt.release_id);
     assert_eq!(admin_receipt.decision_id, automatic_receipt.decision_id);
@@ -1518,10 +1529,11 @@ async fn postgres_recovery_release_race_rolls_back_or_commits_once() {
         runtime.record_due_return(Timestamp::now()),
     );
     let receipt = release_result.expect("恢复交接成功");
-    let mut consumed = match first_consumer {
-        Ok(Some(advance)) => Some(advance),
-        Ok(None) | Err(_) => None,
-    };
+    // 旧恢复消费者可能被解除事务的行锁跳过（`Ok(None)`）或因冲突回滚；只有这两种情况重试。
+    let mut consumed = first_consumer.unwrap_or_else(|error| {
+        expect_race_conflict(error);
+        None
+    });
     if consumed.is_none() {
         for _ in 0..3 {
             match runtime.record_due_return(Timestamp::now()).await {
@@ -1529,10 +1541,10 @@ async fn postgres_recovery_release_race_rolls_back_or_commits_once() {
                     consumed = Some(advance);
                     break;
                 }
-                Ok(None) | Err(_) => {
-                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-                }
+                Ok(None) => {}
+                Err(error) => expect_race_conflict(error),
             }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
     }
     let advance = consumed.expect("交接后旧恢复必须消费");
