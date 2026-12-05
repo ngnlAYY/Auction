@@ -123,3 +123,95 @@ pub struct CertifyReceipt {
     pub plan: TransitPlan,
     pub replayed: bool,
 }
+
+#[cfg(test)]
+mod tests {
+    use auction_domain::SettlementWorld;
+    use auction_domain::consignment::funding::FundingMode;
+    use auction_domain::consignment::{FeeBps, ListingPrice, quote_v1};
+    use auction_time::Timestamp;
+    use uuid::Uuid;
+
+    use super::{CertifyCod, CodLeg, DispatchFreeze, FreshCashObservation, ReceiptKey};
+    use crate::ports::settlement::{FundingError, FundingMutation};
+
+    fn certify(
+        world: SettlementWorld,
+        leg: CodLeg,
+        mode: FundingMode,
+        cash_uid: Option<&str>,
+    ) -> CertifyCod {
+        let price = ListingPrice::new(101).unwrap();
+        CertifyCod {
+            mutation: FundingMutation {
+                command_id: Uuid::from_bytes([1; 16]),
+                request_digest: [2; 32],
+            },
+            contract_id: Uuid::from_bytes([3; 16]),
+            payment_obligation_id: Uuid::from_bytes([4; 16]),
+            original_delivery_id: Uuid::from_bytes([5; 16]),
+            receipt: ReceiptKey {
+                uid: "uid-a".to_owned(),
+                payment_mail_id: "mail-1".to_owned(),
+                leg,
+            },
+            world,
+            mode,
+            price,
+            quote: quote_v1(price, FeeBps::DEFAULT_CONSIGNED),
+            gross: price.value(),
+            freeze: DispatchFreeze {
+                prepare_digest: [1; 32],
+                activation_digest: [2; 32],
+                body_digest: [3; 32],
+                equipment_ids: Vec::new(),
+            },
+            cash: cash_uid.map(|uid| FreshCashObservation {
+                uid: uid.to_owned(),
+                credits: 1_000,
+                observed_at: Timestamp::default(),
+                expires_at: Timestamp::default(),
+                binding: None,
+            }),
+            attribution_id: None,
+        }
+    }
+
+    /// 只有 main 配原件腿、isekai 配载体腿通过；交叉组合会把载体金额记到原件收据上，失败关闭。
+    #[test]
+    fn leg_must_be_the_receiving_leg_of_its_world() {
+        for (world, leg, accepted) in [
+            (SettlementWorld::Main, CodLeg::Original, true),
+            (SettlementWorld::Isekai, CodLeg::Carrier, true),
+            (SettlementWorld::Main, CodLeg::Carrier, false),
+            (SettlementWorld::Isekai, CodLeg::Original, false),
+        ] {
+            let result = certify(world, leg, FundingMode::StrictCash, Some("uid-a")).check_leg();
+            assert_eq!(matches!(result, Ok(())), accepted, "{world:?} + {leg:?}：{result:?}");
+            assert!(
+                accepted || matches!(result, Err(FundingError::Invalid)),
+                "{world:?} + {leg:?}"
+            );
+        }
+    }
+
+    /// 严格现金必须带本 UID 的观察，record_only 必须不带；其余组合失败关闭。
+    #[test]
+    fn cash_observation_must_match_the_funding_mode() {
+        for (mode, cash_uid, accepted) in [
+            (FundingMode::StrictCash, Some("uid-a"), true),
+            (FundingMode::RecordOnly, None, true),
+            (FundingMode::StrictCash, None, false),
+            (FundingMode::StrictCash, Some("uid-b"), false),
+            (FundingMode::RecordOnly, Some("uid-a"), false),
+        ] {
+            let result =
+                certify(SettlementWorld::Main, CodLeg::Original, mode, cash_uid).check_cash();
+            assert_eq!(matches!(result, Ok(())), accepted, "{mode:?} + {cash_uid:?}：{result:?}");
+            assert!(
+                accepted || matches!(result, Err(FundingError::Invalid)),
+                "{mode:?} + {cash_uid:?}"
+            );
+        }
+    }
+}

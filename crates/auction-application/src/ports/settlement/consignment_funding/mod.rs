@@ -8,10 +8,6 @@ mod certify;
 mod opening;
 mod preflight;
 mod returns;
-#[cfg(test)]
-mod test_support;
-#[cfg(test)]
-mod tests;
 
 pub use cash::{CashLeg, CashPhase, CashReceipt, SettleCash};
 pub use certify::{

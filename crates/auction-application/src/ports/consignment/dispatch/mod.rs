@@ -6,10 +6,6 @@
 mod collection;
 mod commands;
 mod store;
-#[cfg(test)]
-mod test_support;
-#[cfg(test)]
-mod tests;
 mod work;
 
 pub use collection::{

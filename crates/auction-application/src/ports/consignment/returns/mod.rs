@@ -6,10 +6,6 @@
 
 mod commands;
 mod store;
-#[cfg(test)]
-mod test_support;
-#[cfg(test)]
-mod tests;
 
 pub use commands::{
     AcquireReceipt, AcquireReturn, ConsumeReceipt, ConsumeReturn, ReturnOperation, StartReturnTake,

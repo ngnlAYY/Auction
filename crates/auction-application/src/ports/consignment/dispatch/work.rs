@@ -145,3 +145,64 @@ pub trait DispatchWorkStore: Send + Sync {
         dispatch_id: Uuid,
     ) -> ConsignmentFuture<'_, Option<RedispatchPrepared>>;
 }
+
+#[cfg(test)]
+mod tests {
+    use auction_domain::SettlementWorld;
+    use auction_domain::consignment::dispatch::{
+        DispatchRoundKey, FrozenDispatchIdentity, dispatch_ref,
+    };
+    use auction_time::Timestamp;
+    use uuid::Uuid;
+
+    use super::{DispatchSendRequest, DispatchWorkClaim};
+
+    #[test]
+    fn dispatch_work_and_send_request_debug_redact_sensitive_fields() {
+        let key = DispatchRoundKey {
+            contract_id: Uuid::from_u128(1),
+            obligation_id: Uuid::from_u128(2),
+            round: 1,
+        };
+        let identity = FrozenDispatchIdentity {
+            rights_holder_identity: "SecretSellerName".to_owned(),
+            bot_uid: "777888999".to_owned(),
+            world: SettlementWorld::Main,
+            subject: "[consign] x".to_owned(),
+            template: "original".to_owned(),
+            body_digest: [7; 32],
+            round_ref: dispatch_ref(&key),
+            d0: Timestamp::from_ymd_hms(2026, 11, 1, 0, 0, 0).unwrap(),
+            credits: 0,
+            cod: 101,
+            equipment_ids: vec!["900".to_owned()],
+        };
+        let claim_token = Uuid::from_u128(0x1122_3344_5566_7788_99aa_bbcc_ddee_ff00);
+        let claim = DispatchWorkClaim {
+            obligation_id: key.obligation_id,
+            claim_token,
+            claim_fencing: 3,
+            key,
+            frozen: identity.clone(),
+        };
+        let claim_debug = format!("{claim:?}");
+        assert!(!claim_debug.contains(&claim_token.to_string()));
+        assert!(!claim_debug.contains("SecretSellerName"));
+        assert!(!claim_debug.contains("777888999"));
+
+        let request = DispatchSendRequest {
+            delivery_id: Uuid::from_u128(50),
+            key,
+            recipient: "SecretRecipientPlayer".to_owned(),
+            frozen: identity,
+            item_name: "Safe Item".to_owned(),
+            funding_uid: Some("666555444".to_owned()),
+            funding_mode: None,
+        };
+        let request_debug = format!("{request:?}");
+        assert!(!request_debug.contains("SecretRecipientPlayer"));
+        assert!(!request_debug.contains("666555444"));
+        assert!(!request_debug.contains("SecretSellerName"));
+        assert!(!request_debug.contains("777888999"));
+    }
+}
