@@ -1,8 +1,6 @@
 // 寄件指引页：none/active、复制、过期刷新、签发重放与结果未知。
 
 import { expect, jest, onTestFinished, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
 import { SecondTickerContext, useSecondTicker } from "@auction/web-shared/platform/clock";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { ok } from "@auction/web-shared/result";
@@ -10,8 +8,8 @@ import { createRouter, RouterContext } from "@auction/web-shared/router";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
 import { buildBundle } from "@auction/web-shared/ui/i18n/resource";
 import { createLocaleSession, LocaleSessionContext } from "@auction/web-shared/ui/i18n/session";
-import { transform } from "@solidjs/compiler";
 import { children, createComponent, createEffect, createRoot, flush } from "solid-js";
+import { solidRenderer } from "../../../../tooling/test-solid-render";
 import { depositWriteRejected } from "../../api/consignment-deposit";
 import { publicSessionPrimaryRevision } from "../../api/session/revision";
 import { findElement, type TestElement } from "../catalog/command-scope-fixture.test";
@@ -39,9 +37,11 @@ const INSTRUCTIONS = `/api/v2/me/consignment/listings/${LISTING_A}/deposit-instr
 const RESERVATIONS = `/api/v2/me/consignment/listings/${LISTING_A}/deposit-reservations`;
 const CODE = `C1-${"A".repeat(43)}`;
 const RESERVATION = "00000000-0000-4000-8000-0000000000b1";
-const NAMESPACE = "public-consignment-deposit-render";
-const SOURCES = new Set(
-  [
+const load = solidRenderer({
+  namespace: "public-consignment-deposit-render",
+  root: import.meta.dir,
+  runtime: import.meta.path,
+  sources: [
     "./deposit-instructions.tsx",
     "./private-page.tsx",
     "./pending-view.tsx",
@@ -51,49 +51,8 @@ const SOURCES = new Set(
     "../../../../shared/src/ui/components/async-state.tsx",
     "../../../../shared/src/ui/components/dialog.tsx",
     "../../../../shared/src/ui/components/time.tsx",
-  ].map((path) => resolve(import.meta.dir, path)),
-);
-const stripTypes = new Bun.Transpiler({ loader: "ts" });
-let rendererRegistered = false;
-
-function registerRenderer(): void {
-  if (rendererRegistered) return;
-  Bun.plugin({
-    name: NAMESPACE,
-    setup(build) {
-      build.onResolve({ filter: /.*/u, namespace: NAMESPACE }, ({ path }) => ({
-        path,
-        namespace: NAMESPACE,
-      }));
-      build.onLoad({ filter: /.*/u, namespace: NAMESPACE }, ({ path }) => {
-        if (!SOURCES.has(path)) throw new Error(`未登记寄件指引测试组件 ${path}`);
-        const source = readFileSync(path, "utf8").replace(/^import "[^"\n]+\.css";$/gmu, "");
-        const code = path.endsWith(".tsx")
-          ? transform(source, {
-              filename: path,
-              generate: "universal",
-              moduleName: import.meta.path,
-            }).code
-          : source;
-        const contents = stripTypes
-          .transformSync(code)
-          .replace(/(\bfrom |\bimport\()"([^"\n]+)"/gu, (_match, prefix, specifier) => {
-            const dependency = Bun.resolveSync(specifier, dirname(path));
-            return `${prefix}${JSON.stringify(SOURCES.has(dependency) ? `${NAMESPACE}:${dependency}` : dependency)}`;
-          });
-        return { contents, loader: "js" };
-      });
-    },
-  });
-  rendererRegistered = true;
-}
-
-async function loadPage(): Promise<typeof import("./deposit-instructions")> {
-  const path = resolve(import.meta.dir, "deposit-instructions.tsx");
-  if (!SOURCES.has(path)) throw new Error("寄件指引页未登记");
-  registerRenderer();
-  return import(`${NAMESPACE}:${path}`) as Promise<typeof import("./deposit-instructions")>;
-}
+  ],
+});
 
 export { createEffect as effect, createMemo as memo } from "solid-js";
 export {
@@ -170,7 +129,9 @@ async function mount(storage = new Map<string, string>()): Promise<Harness> {
       clear: () => session.set(undefined),
       confirmation: () => confirmation(),
     });
-    const pageModule = await loadPage();
+    const pageModule: typeof import("./deposit-instructions") = await load(
+      "./deposit-instructions.tsx",
+    );
     const page = createRoot((dispose) => {
       const { DepositInstructionsPage } = pageModule;
       const locale = createLocaleSession(bundle.value, "en");

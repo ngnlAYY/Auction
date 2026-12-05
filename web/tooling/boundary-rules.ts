@@ -28,17 +28,13 @@ export const REGISTERED_ALIASES: readonly RegisteredAlias[] = [
 // 这几个测试文件用 Bun 插件加载运行期虚拟模块，模块名由 ${NAMESPACE}:… 拼接而成。
 // 只点名放行它们的非字面量 import()；新增同类夹具必须把完整路径加进这张清单。
 const VIRTUAL_MODULE_TEST_FILES: ReadonlySet<string> = new Set([
-  "web/public/src/surface/shell/navigation-fixture.test.ts",
-  "web/public/src/surface/catalog/command-scope-fixture.test.ts",
-  "web/public/src/surface/consignment/render-fixture.test.ts",
-  "web/public/src/surface/reads/bid-log/page-tree-fixture.test.ts",
-  "web/public/src/surface/consignment/private-fixture.test.ts",
-  "web/public/src/surface/consignment/deposit-instructions.test.ts",
-  "web/public/src/surface/consignment/rights-fixture.test.ts",
-  "web/public/src/surface/consignment/purchase-confirm.test.ts",
   "web/admin/src/solid-render-fixture.test.ts",
   "web/admin/src/surface/consignment/quarantine.test.ts",
 ]);
+
+// 测试文件可导入的 web/tooling 测试辅助，按不带扩展名的仓库相对路径点名；
+// 生产源码仍一律不得导入 web/tooling。
+const TEST_TOOLING_MODULES: ReadonlySet<string> = new Set(["web/tooling/test-solid-render"]);
 
 export interface SpecifierInput {
   readonly sourceFile: string;
@@ -198,6 +194,7 @@ function targetDecision(
   target: string,
   specifier: string,
   relativeSpecifier: boolean,
+  testFile: boolean,
   repositoryRoot: string,
 ): SpecifierDecision {
   const webRoot = resolve(repositoryRoot, "web");
@@ -225,6 +222,9 @@ function targetDecision(
     return { kind: "ok" };
   }
   if (isInside(target, resolve(webRoot, "tooling"))) {
+    if (testFile && TEST_TOOLING_MODULES.has(normalizeRepositoryPath(target, repositoryRoot))) {
+      return { kind: "ok" };
+    }
     return { kind: "violation", reason: `不允许导入 web/tooling 的源码：${specifier}` };
   }
   if (isInside(target, webRoot)) {
@@ -287,6 +287,7 @@ export function classifySpecifier(input: SpecifierInput): SpecifierDecision {
       resolve(dirname(sourceFile), pathPart),
       input.specifier,
       true,
+      isTestFile(sourceFile, repositoryRoot),
       repositoryRoot,
     );
   }
@@ -296,7 +297,14 @@ export function classifySpecifier(input: SpecifierInput): SpecifierDecision {
     if (target === undefined) {
       return { kind: "violation", reason: `未登记的 @auction 包名：${pathPart}` };
     }
-    return targetDecision(sourcePackage, target, input.specifier, false, repositoryRoot);
+    return targetDecision(
+      sourcePackage,
+      target,
+      input.specifier,
+      false,
+      isTestFile(sourceFile, repositoryRoot),
+      repositoryRoot,
+    );
   }
 
   if (pathPart.startsWith("@")) {

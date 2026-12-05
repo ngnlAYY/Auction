@@ -14,7 +14,7 @@ Public 与 Admin 两个浏览器应用的 TypeScript 源码、构建配置与编
 | `web/shared` | `@auction/web-shared/…` | 两端通用、无业务偏向的浏览器能力：响应式内核、传输、存储、定时、路由、i18n 装配与通用组件 | 不出现业务键名、业务路由与业务文案 |
 | `web/public` | 包内相对路径 | Public 应用的入口、API 封装、页面、交互与译文装配 | 不导入 `web/admin`；跨包只用登记的别名 |
 | `web/admin` | 包内相对路径 | Admin 应用的入口、API 封装、页面、交互与译文装配 | 不导入 `web/public`；跨包只用登记的别名 |
-| `web/tooling` | 包内相对路径 | 构建配置、构建期类型声明与包边界检查脚本 | 不进入浏览器产物 |
+| `web/tooling` | 包内相对路径 | 构建配置、构建期类型声明、包边界检查脚本与测试用 Solid 渲染辅助 | 不进入浏览器产物 |
 
 - 包内用相对路径导入，跨包只能用[web/tooling/boundary-rules.ts](tooling/boundary-rules.ts)里登记的别名；`web/contracts` 与 `web/shared` 互不反向依赖页面包。
 - 每个包的源码都在自己的 `src/` 下。目录名按职责命名，不用 `common`、`helpers`、`shared`、`misc`、`utils`。
@@ -38,9 +38,9 @@ Public 与 Admin 两个浏览器应用的 TypeScript 源码、构建配置与编
 | `bun run dev:public` | 启动 Public 开发服务器；`/favicon.ico` 由仅对 `serve` 生效的插件映射到共享 SVG |
 | `bun run dev:admin` | 启动 Admin 开发服务器；`/favicon.ico` 同样映射到共享 SVG |
 
-包边界由 `web/tooling/check-boundaries.ts` 用 TypeScript 编译器解析语法树检查，规则见上文目录表：`contracts` 不导入其他三个包，`shared` 只可导入 `contracts` 与自身，`public`/`admin` 互不导入且只能再导入 `contracts` 与 `shared`，四个包都不导入 `web/tooling/**`、`web/` 里四个包之外的源码，以及仓库里 `web/` 之外的源码。说明符只接受闭集：相对路径（`./`、`../` 开头，或表示目录入口的 `.`、`..`）（含反斜杠的路径违规）、[web/tooling/boundary-rules.ts](tooling/boundary-rules.ts)中登记的 `@auction/contracts/*` 与 `@auction/web-shared/*` 两个别名、`web/package.json` 的 `dependencies`/`devDependencies` 中登记的第三方包（含子路径），以及测试文件里的 `node:`/`bun:` 内置模块。跨包只能用登记的别名，相对路径跨包同样违规；别名只允许登记在 `web/tsconfig.base.json`，其他 tsconfig 出现 `paths`（包括空对象）或基配置的别名表与检查器不一致时，检查器以退出码 2 失败；`web/package.json` 的 `imports` 只用于核对。
+包边界由 `web/tooling/check-boundaries.ts` 用 TypeScript 编译器解析语法树检查，规则见上文目录表：`contracts` 不导入其他三个包，`shared` 只可导入 `contracts` 与自身，`public`/`admin` 互不导入且只能再导入 `contracts` 与 `shared`，四个包都不导入 `web/tooling/**`（例外：测试文件可导入[web/tooling/boundary-rules.ts](tooling/boundary-rules.ts)的 `TEST_TOOLING_MODULES` 点名的测试辅助）、`web/` 里四个包之外的源码，以及仓库里 `web/` 之外的源码。说明符只接受闭集：相对路径（`./`、`../` 开头，或表示目录入口的 `.`、`..`）（含反斜杠的路径违规）、[web/tooling/boundary-rules.ts](tooling/boundary-rules.ts)中登记的 `@auction/contracts/*` 与 `@auction/web-shared/*` 两个别名、`web/package.json` 的 `dependencies`/`devDependencies` 中登记的第三方包（含子路径），以及测试文件里的 `node:`/`bun:` 内置模块。跨包只能用登记的别名，相对路径跨包同样违规；别名只允许登记在 `web/tsconfig.base.json`，其他 tsconfig 出现 `paths`（包括空对象）或基配置的别名表与检查器不一致时，检查器以退出码 2 失败；`web/package.json` 的 `imports` 只用于核对。
 
-资产按归属放行：`web/shared/{assets,style}` 四个包都可引用，`web/public/{assets,i18n}` 只给 `public`，`web/admin/{assets,i18n}` 只给 `admin`。普通 `.css` 可直接引用，其他资产须带 `?raw` 或 `?url`；查询参数不改变目标路径的归属。受检源码目录不允许符号链接；允许目标在磁盘上存在时，其真实路径必须等于规范化后的词法路径，经过符号链接即违规。动态 `import()` 只接受字符串字面量或无插值模板字面量，带插值或非字面量参数报错；只有[web/tooling/boundary-rules.ts](tooling/boundary-rules.ts)的 `VIRTUAL_MODULE_TEST_FILES` 点名的测试夹具里的非字面量 `import()` 例外（`${NAMESPACE}:…` 虚拟模块；新增同类夹具要加进这张清单），其他文件与所有非字面量 `require()` 都报错；括号包裹的 `require` 仍按 `require` 识别。检查器退出码 1 表示发现越界，2 表示工具、配置、读取或解析失败；纯规则测试用 `bun test tooling/check-boundaries.test.ts`（在 `web/` 下），回归用例用仓库根的 `bash ci/checks/web-boundaries-test.sh` 运行。
+资产按归属放行：`web/shared/{assets,style}` 四个包都可引用，`web/public/{assets,i18n}` 只给 `public`，`web/admin/{assets,i18n}` 只给 `admin`。普通 `.css` 可直接引用，其他资产须带 `?raw` 或 `?url`；查询参数不改变目标路径的归属。受检源码目录不允许符号链接；允许目标在磁盘上存在时，其真实路径必须等于规范化后的词法路径，经过符号链接即违规。动态 `import()` 只接受字符串字面量或无插值模板字面量，带插值或非字面量参数报错；只有[web/tooling/boundary-rules.ts](tooling/boundary-rules.ts)的 `VIRTUAL_MODULE_TEST_FILES` 点名的测试夹具里的非字面量 `import()` 例外（`${NAMESPACE}:…` 虚拟模块；新增同类夹具优先经[web/tooling/test-solid-render.ts](tooling/test-solid-render.ts)加载，只给出源码名单与独立命名空间，不再进这张清单），其他文件与所有非字面量 `require()` 都报错；括号包裹的 `require` 仍按 `require` 识别。检查器退出码 1 表示发现越界，2 表示工具、配置、读取或解析失败；纯规则测试用 `bun test tooling/check-boundaries.test.ts`（在 `web/` 下），回归用例用仓库根的 `bash ci/checks/web-boundaries-test.sh` 运行。
 
 除 `test` 外，脚本用 bun 直接执行 `node_modules/.bin/` 下的 `tsc`、`biome` 与 `vite`；本地工具缺失时立即以“找不到模块”失败，不经 `bun x` 临时解析或下载，也不额外要求 Node。`bunfig.toml` 的 `install.auto = "disable"` 关闭自动安装，工具或其传递依赖缺失时都不会联网补装。
 

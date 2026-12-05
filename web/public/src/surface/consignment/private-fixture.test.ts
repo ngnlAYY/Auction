@@ -1,7 +1,5 @@
 // 登记与本人挂单测试：真实 Solid 懒加载、受控身份、浏览器存储和脱敏 HTTP 夹具。
 
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
 import { PUBLIC_EXPECTED_USER_ID_HEADER } from "@auction/contracts/dto/public/commands";
 import type { CommandReceipt } from "@auction/contracts/dto/public/consignment";
 import type {
@@ -14,9 +12,9 @@ import { createRouter, RouterContext } from "@auction/web-shared/router";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
 import { buildBundle } from "@auction/web-shared/ui/i18n/resource";
 import { createLocaleSession, LocaleSessionContext } from "@auction/web-shared/ui/i18n/session";
-import { transform } from "@solidjs/compiler";
 import { children, createComponent, createEffect, createRoot, flush } from "solid-js";
 
+import { solidRenderer } from "../../../../tooling/test-solid-render";
 import { findElement, type TestElement } from "../catalog/command-scope-fixture.test";
 import {
   PublicCommandOwnerContext,
@@ -231,9 +229,11 @@ export function pageData(url: URL, items: OwnedListingV2[], total = items.length
   };
 }
 
-const NAMESPACE = "private-consignment-render";
-const SOURCES = new Set(
-  [
+const load = solidRenderer({
+  namespace: "private-consignment-render",
+  root: import.meta.dir,
+  runtime: import.meta.path,
+  sources: [
     "./registration.tsx",
     "./registration-controls.tsx",
     "./direct-registration.tsx",
@@ -254,32 +254,7 @@ const SOURCES = new Set(
     "../../../../shared/src/ui/components/time.tsx",
     "../../../../shared/src/ui/components/pager/index.tsx",
     "../../../../shared/src/ui/components/pager/size.tsx",
-  ].map((path) => resolve(import.meta.dir, path)),
-);
-const stripTypes = new Bun.Transpiler({ loader: "ts" });
-Bun.plugin({
-  name: NAMESPACE,
-  setup(build) {
-    build.onResolve({ filter: /.*/u, namespace: NAMESPACE }, ({ path }) => ({
-      path,
-      namespace: NAMESPACE,
-    }));
-    build.onLoad({ filter: /.*/u, namespace: NAMESPACE }, ({ path }) => {
-      if (!SOURCES.has(path)) throw new Error("未登记的本人挂单测试组件");
-      const source = readFileSync(path, "utf8").replace(/^import "[^"\n]+\.css";$/gmu, "");
-      const code = path.endsWith(".tsx")
-        ? transform(source, { filename: path, generate: "universal", moduleName: import.meta.path })
-            .code
-        : source;
-      const contents = stripTypes
-        .transformSync(code)
-        .replace(/(\bfrom |\bimport\()"([^"\n]+)"/gu, (_match, prefix, specifier) => {
-          const dependency = Bun.resolveSync(specifier, dirname(path));
-          return `${prefix}${JSON.stringify(SOURCES.has(dependency) ? `${NAMESPACE}:${dependency}` : dependency)}`;
-        });
-      return { contents, loader: "js" };
-    });
-  },
+  ],
 });
 
 export function memory() {
@@ -301,13 +276,10 @@ export async function mountPrivate(
   storage = memory(),
   shell?: Pick<ReturnType<typeof createPublicShellSession>, "session" | "commandOwner">,
 ) {
-  const routeModule = `${NAMESPACE}:${resolve(import.meta.dir, "../router/route.ts")}`;
-  const outletModule = `${NAMESPACE}:${resolve(import.meta.dir, "../../../../shared/src/router/outlet.tsx")}`;
-  const { PUBLIC_ROUTES, PUBLIC_PAGES }: typeof import("../router/route") = await import(
-    routeModule
-  );
-  const { RouteOutlet }: typeof import("@auction/web-shared/router/outlet") = await import(
-    outletModule
+  const { PUBLIC_ROUTES, PUBLIC_PAGES }: typeof import("../router/route") =
+    await load("../router/route.ts");
+  const { RouteOutlet }: typeof import("@auction/web-shared/router/outlet") = await load(
+    "../../../../shared/src/router/outlet.tsx",
   );
   // 先完成测试模块的初始加载，路由出口仍经生产加载器挂载页面。
   await Promise.all(

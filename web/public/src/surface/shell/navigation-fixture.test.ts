@@ -1,12 +1,9 @@
 // 用 Solid 编译实际外壳与页面，DOM 替身只记录已挂载元素、动态属性及事件。
 
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
 import { ThemeStateContext, useThemeEffects } from "@auction/web-shared/platform/theme";
 import { createRouter, RouterContext } from "@auction/web-shared/router";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
 import { type LocaleSession, LocaleSessionContext } from "@auction/web-shared/ui/i18n";
-import { transform } from "@solidjs/compiler";
 import { ref as browserRef } from "@solidjs/web";
 import {
   children,
@@ -16,6 +13,7 @@ import {
   flush,
   createComponent as mount,
 } from "solid-js";
+import { solidRenderer } from "../../../../tooling/test-solid-render";
 import {
   findElement,
   createComponent as mountTestComponent,
@@ -40,9 +38,11 @@ export function createComponent<P extends object>(
     : mountTestComponent(component, props);
 }
 
-const NAMESPACE = "public-shell-test";
-const SOURCES = new Set(
-  [
+const load = solidRenderer({
+  namespace: "public-shell-test",
+  root: import.meta.dir,
+  runtime: import.meta.path,
+  sources: [
     "./index.tsx",
     "./providers.tsx",
     "./view.tsx",
@@ -106,36 +106,7 @@ const SOURCES = new Set(
     "../../../../shared/src/ui/components/pager/size.tsx",
     "../../../../shared/src/ui/components/truncated-text/index.tsx",
     "../../../../shared/src/ui/i18n/index.tsx",
-  ].map((path) => resolve(import.meta.dir, path)),
-);
-const stripTypes = new Bun.Transpiler({ loader: "ts" });
-
-Bun.plugin({
-  name: NAMESPACE,
-  setup(build) {
-    build.onResolve({ filter: /.*/u, namespace: NAMESPACE }, ({ path }) => ({
-      path,
-      namespace: NAMESPACE,
-    }));
-    build.onLoad({ filter: /.*/u, namespace: NAMESPACE }, ({ path }) => {
-      if (!SOURCES.has(path)) {
-        throw new Error(`外壳测试未登记源码 ${path}`);
-      }
-      const source = readFileSync(path, "utf8");
-      const code = path.endsWith(".tsx")
-        ? transform(source, { filename: path, generate: "universal", moduleName: import.meta.path })
-            .code
-        : source;
-      const contents = stripTypes
-        .transformSync(code)
-        .replace(/(\bfrom |\bimport\()"([^"\n]+)"/gu, (_matched, prefix, specifier) => {
-          const dependency = Bun.resolveSync(specifier, dirname(path));
-          const target = SOURCES.has(dependency) ? `${NAMESPACE}:${dependency}` : dependency;
-          return `${prefix}${JSON.stringify(target)}`;
-        });
-      return { contents, loader: "js" };
-    });
-  },
+  ],
 });
 
 export class DomElement extends TestElement {
@@ -182,10 +153,6 @@ export function spread(element: DomElement, sources: readonly Record<string, unk
   );
 }
 
-const shellModule = `${NAMESPACE}:${resolve(import.meta.dir, "index.tsx")}`;
-const appModule = `${NAMESPACE}:${resolve(import.meta.dir, "../router/index.tsx")}`;
-const routeModule = `${NAMESPACE}:${resolve(import.meta.dir, "../router/route.ts")}`;
-
 /** 控制首次详情分块的交付，独立于其他用例已加载的模块和路由缓存。 */
 export function deferLotPage() {
   return deferPublicPage("LotDetail");
@@ -193,7 +160,7 @@ export function deferLotPage() {
 
 /** 控制指定分块的首次交付，后续加载沿用原页面。 */
 export async function deferPublicPage(name: "LotDetail" | "AuctionIndex") {
-  const { PUBLIC_PAGES }: typeof import("../router/route") = await import(routeModule);
+  const { PUBLIC_PAGES }: typeof import("../router/route") = await load("../router/route.ts");
   const page = PUBLIC_PAGES[name];
   if (page?.kind !== "lazy") throw new Error(`页面必须经按需路由加载：${name}`);
   const started = Promise.withResolvers<void>();
@@ -283,8 +250,7 @@ export async function mountPublicPagerForDiagnostics(
   props: PublicPagerProps,
   locale?: LocaleSession,
 ) {
-  const pagerModule = `${NAMESPACE}:${resolve(import.meta.dir, "../pagination/index.tsx")}`;
-  const { PublicPager }: typeof import("../pagination") = await import(pagerModule);
+  const { PublicPager }: typeof import("../pagination") = await load("../pagination/index.tsx");
   const previous = pagerDiagnostics;
   pagerDiagnostics = true;
   let disposeRoot = () => {};
@@ -323,7 +289,7 @@ export async function mountPublicApp(
   storage: ReadonlyMap<string, string> = new Map(),
   rejectHistoryWrites = false,
 ) {
-  const { App }: typeof import("../router") = await import(appModule);
+  const { App }: typeof import("../router") = await load("../router/index.tsx");
   const installed = installNavigationWindow(initialUrl);
   installed.fake.rejectWrites(rejectHistoryWrites);
   for (const [key, value] of storage) installed.storage.set(key, value);
@@ -357,7 +323,7 @@ export async function mountPublicApp(
 
 /** 实际 PublicShell 及其 RouteOutlet 共用同一窗口替身和路由。 */
 export async function mountNavigation(initialUrl: string) {
-  const { PublicShell }: typeof import(".") = await import(shellModule);
+  const { PublicShell }: typeof import(".") = await load("index.tsx");
   const installed = installNavigationWindow(initialUrl);
   const initial = initialPublicLocation();
   const mounted = createRoot((dispose) => {

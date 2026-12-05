@@ -132,6 +132,16 @@ describe("包方向与目标归属", () => {
     );
   });
 
+  test("只有测试文件可导入点名的 web/tooling 测试辅助", () => {
+    const helper = "../../../../tooling/test-solid-render";
+    const fixture = "web/public/src/surface/shell/navigation-fixture.test.ts";
+    expect(decide(helper, fixture).kind).toBe("ok");
+    expect(expectViolation(helper, "web/public/src/surface/shell/index.tsx")).toContain(
+      "web/tooling",
+    );
+    expect(expectViolation("../../../../tooling/test-runtime", fixture)).toContain("web/tooling");
+  });
+
   test("资产按归属放行", () => {
     expect(decide("../../shared/style/base.css").kind).toBe("ok");
     expect(decide("../../public/i18n/en.ftl?raw").kind).toBe("ok");
@@ -159,13 +169,13 @@ describe("包方向与目标归属", () => {
   test("测试虚拟模块例外按完整文件路径点名", () => {
     expect(
       isNamedVirtualModuleFile(
-        resolve(repositoryRoot, "web/public/src/surface/shell/navigation-fixture.test.ts"),
+        resolve(repositoryRoot, "web/admin/src/solid-render-fixture.test.ts"),
         repositoryRoot,
       ),
     ).toBe(true);
     expect(
       isNamedVirtualModuleFile(
-        resolve(repositoryRoot, "web/public/src/surface/catalog/command-scope-fixture.test.ts"),
+        resolve(repositoryRoot, "web/admin/src/surface/consignment/quarantine.test.ts"),
         repositoryRoot,
       ),
     ).toBe(true);

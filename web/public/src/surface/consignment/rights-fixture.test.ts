@@ -1,7 +1,5 @@
 // 权利、重列、损失回执、购买确认、本人详情与寄件指引页的测试夹具：独立的 Solid 编译与挂载，不经生产路由表。
 
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
 import { SecondTickerContext, useSecondTicker } from "@auction/web-shared/platform/clock";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { ok } from "@auction/web-shared/result";
@@ -9,9 +7,9 @@ import { createRouter, RouterContext } from "@auction/web-shared/router";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
 import { buildBundle } from "@auction/web-shared/ui/i18n/resource";
 import { createLocaleSession, LocaleSessionContext } from "@auction/web-shared/ui/i18n/session";
-import { transform } from "@solidjs/compiler";
 import { children, createComponent, createEffect, createRoot, type Element, flush } from "solid-js";
 
+import { solidRenderer } from "../../../../tooling/test-solid-render";
 import { findElement, type TestElement } from "../catalog/command-scope-fixture.test";
 import {
   PublicCommandOwnerContext,
@@ -32,9 +30,11 @@ export {
 export { createElement, createTextNode, ref, spread } from "../shell/navigation-fixture.test";
 export { ALICE };
 
-const NAMESPACE = "p7p1-render";
-const SOURCES = new Set(
-  [
+const load = solidRenderer({
+  namespace: "p7p1-render",
+  root: import.meta.dir,
+  runtime: import.meta.path,
+  sources: [
     "./rights.tsx",
     "./relist.tsx",
     "./loss-receipt.tsx",
@@ -51,40 +51,11 @@ const SOURCES = new Set(
     "../../../../shared/src/ui/components/async-state.tsx",
     "../../../../shared/src/ui/components/dialog.tsx",
     "../../../../shared/src/ui/components/time.tsx",
-  ].map((path) => resolve(import.meta.dir, path)),
-);
-const stripTypes = new Bun.Transpiler({ loader: "ts" });
-Bun.plugin({
-  name: NAMESPACE,
-  setup(build) {
-    build.onResolve({ filter: /.*/u, namespace: NAMESPACE }, ({ path }) => ({
-      path,
-      namespace: NAMESPACE,
-    }));
-    build.onLoad({ filter: /.*/u, namespace: NAMESPACE }, ({ path }) => {
-      if (!SOURCES.has(path)) throw new Error("未登记的权利页测试组件");
-      const source = readFileSync(path, "utf8").replace(/^import "[^"\n]+\.css";$/gmu, "");
-      const code = path.endsWith(".tsx")
-        ? transform(source, { filename: path, generate: "universal", moduleName: import.meta.path })
-            .code
-        : source;
-      const contents = stripTypes
-        .transformSync(code)
-        .replace(/(\bfrom |\bimport\()"([^"\n]+)"/gu, (_match, prefix, specifier) => {
-          const dependency = Bun.resolveSync(specifier, dirname(path));
-          return `${prefix}${JSON.stringify(SOURCES.has(dependency) ? `${NAMESPACE}:${dependency}` : dependency)}`;
-        });
-      return { contents, loader: "js" };
-    });
-  },
+  ],
 });
 
 /** 编译四个页面及其模板子树。 */
 export async function loadPages() {
-  const load = async (file: string) => {
-    const entry = `${NAMESPACE}:${resolve(import.meta.dir, file)}`;
-    return import(entry);
-  };
   const { RightsPage }: typeof import("./rights") = await load("./rights.tsx");
   const { RelistPage }: typeof import("./relist") = await load("./relist.tsx");
   const { LossReceiptPage }: typeof import("./loss-receipt") = await load("./loss-receipt.tsx");

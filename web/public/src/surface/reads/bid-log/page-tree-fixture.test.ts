@@ -1,11 +1,10 @@
 // 读取页按生产 Solid 规则编译，复用离线 DOM 与 History 替身。
 
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import { type LocaleSession, LocaleSessionContext } from "@auction/web-shared/ui/i18n";
-import { transform } from "@solidjs/compiler";
 import { createEffect, type Element } from "solid-js";
 
+import { solidRenderer } from "../../../../../tooling/test-solid-render";
 import {
   createComponent,
   findElement,
@@ -13,12 +12,12 @@ import {
 } from "../../catalog/command-scope-fixture.test";
 import { mountReadPage } from "../../pagination/browser-fixture";
 
-const NAMESPACE = "public-round-page-test";
-const BID_LOG = resolve(import.meta.dir, "index.tsx");
-const FULFILLMENT = resolve(import.meta.dir, "../fulfillment/index.tsx");
-const SOURCES = new Set([BID_LOG, FULFILLMENT, resolve(import.meta.dir, "world-filter.tsx")]);
-const RUNTIME = resolve(import.meta.dir, "../../shell/navigation-fixture.test.ts");
-const stripTypes = new Bun.Transpiler({ loader: "ts" });
+const load = solidRenderer({
+  namespace: "public-round-page-test",
+  root: import.meta.dir,
+  runtime: resolve(import.meta.dir, "../../shell/navigation-fixture.test.ts"),
+  sources: ["index.tsx", "../fulfillment/index.tsx", "world-filter.tsx"],
+});
 const LOCALE: LocaleSession = {
   current: () => "en",
   selected: () => "en",
@@ -27,31 +26,6 @@ const LOCALE: LocaleSession = {
   bootstrap() {},
   switch() {},
 };
-
-Bun.plugin({
-  name: NAMESPACE,
-  setup(build) {
-    build.onResolve({ filter: /.*/u, namespace: NAMESPACE }, ({ path }) => ({
-      path,
-      namespace: NAMESPACE,
-    }));
-    build.onLoad({ filter: /.*/u, namespace: NAMESPACE }, ({ path }) => {
-      if (!SOURCES.has(path)) throw new Error(`读取页测试未登记源码 ${path}`);
-      const { code } = transform(readFileSync(path, "utf8"), {
-        filename: path,
-        generate: "universal",
-        moduleName: RUNTIME,
-      });
-      const contents = stripTypes
-        .transformSync(code)
-        .replace(/(\bfrom |\bimport\()"([^"\n]+)"/gu, (_match, prefix, specifier: string) => {
-          const dependency = Bun.resolveSync(specifier, dirname(path));
-          return `${prefix}${JSON.stringify(SOURCES.has(dependency) ? `${NAMESPACE}:${dependency}` : dependency)}`;
-        });
-      return { contents, loader: "js" };
-    });
-  },
-});
 
 /** 挂载生产页面一次；告警、按钮和请求都来自同一棵响应式页面树。 */
 export async function mountRoundPage(href: string, bidLog: boolean) {
@@ -77,11 +51,9 @@ export async function mountRoundPage(href: string, bidLog: boolean) {
 
 async function loadRoundPage(bidLog: boolean): Promise<() => Element> {
   if (bidLog) {
-    const { BidLog }: typeof import(".") = await import(`${NAMESPACE}:${BID_LOG}`);
+    const { BidLog }: typeof import(".") = await load("index.tsx");
     return BidLog;
   }
-  const { Fulfillment }: typeof import("../fulfillment") = await import(
-    `${NAMESPACE}:${FULFILLMENT}`
-  );
+  const { Fulfillment }: typeof import("../fulfillment") = await load("../fulfillment/index.tsx");
   return Fulfillment;
 }

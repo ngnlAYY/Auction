@@ -152,7 +152,7 @@ import en from "../../admin/i18n/en.ftl?raw";
 void Response; void ok; void local; void en;
 TS
 
-check_fixture allowed-test-virtual-module 0 '' web/public/src/surface/shell/navigation-fixture.test.ts <<'TS'
+check_fixture allowed-test-virtual-module 0 '' web/admin/src/solid-render-fixture.test.ts <<'TS'
 // 测试插件在运行期声明虚拟模块；只有点名的两个夹具文件可以非字面量 import()。
 const NAMESPACE = "public-test";
 const virtualModule = `${NAMESPACE}:${import.meta.dir}/fixture`;
@@ -277,6 +277,17 @@ TS
 
 check_fixture denied-shared-to-tooling 1 "web/shared/src/to-tooling.ts:1: 不允许导入 web/tooling 的源码：../../tooling/test-runtime" web/shared/src/to-tooling.ts <<'TS'
 import { runtime } from "../../tooling/test-runtime";
+TS
+
+check_fixture allowed-test-tooling-helper 0 '' web/public/src/surface/shell/navigation-fixture.test.ts <<'TS'
+// 测试文件可以导入点名的 web/tooling 测试辅助。
+import { solidRenderer } from "../../../../tooling/test-solid-render";
+void solidRenderer;
+TS
+
+check_fixture denied-source-to-test-tooling 1 "web/public/src/surface/shell/index.tsx:1: 不允许导入 web/tooling 的源码：../../../../tooling/test-solid-render" web/public/src/surface/shell/index.tsx <<'TS'
+import { solidRenderer } from "../../../../tooling/test-solid-render";
+void solidRenderer;
 TS
 
 check_fixture denied-absolute-path 1 "web/public/src/absolute.ts:1: 模块说明符不能是绝对路径或 URL：/auction/web/public/src/main" web/public/src/absolute.ts <<'TS'

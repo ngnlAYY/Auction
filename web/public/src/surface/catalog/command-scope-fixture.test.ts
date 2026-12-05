@@ -1,15 +1,13 @@
 // 竞价宿主测试用的 Solid JSX 运行时，保留组件作用域和动态属性，只替换 DOM。
 
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
 import type { CurrentAuctionItemResponse } from "@auction/contracts/dto/public/catalog/auction";
 import { Dialog } from "@auction/web-shared/ui/components/dialog";
-import { transform } from "@solidjs/compiler";
 import { createMemo, type Element, createComponent as mountComponent, untrack } from "solid-js";
+
+import { solidRenderer } from "../../../../tooling/test-solid-render";
 
 export { createEffect as effect, createMemo as memo } from "solid-js";
 
-const NAMESPACE = "public-command-test";
 export const TEST_AUCTION: CurrentAuctionItemResponse = {
   id: "00000000-0000-4000-8000-000000000021",
   world: "main",
@@ -22,50 +20,23 @@ export const TEST_AUCTION: CurrentAuctionItemResponse = {
   preview_revision: 0,
   proxy_default_mode: "fast",
 };
-const SOURCES = new Set(
-  ["../board/index.tsx", "./command-scope.tsx", "../commands/bid.tsx", "../commands/retry.tsx"].map(
-    (path) => resolve(import.meta.dir, path),
-  ),
-);
-const stripTypes = new Bun.Transpiler({ loader: "ts" });
-
-Bun.plugin({
-  name: NAMESPACE,
-  setup(build) {
-    build.onResolve({ filter: /.*/u, namespace: NAMESPACE }, ({ path }) => ({
-      path,
-      namespace: NAMESPACE,
-    }));
-    build.onLoad({ filter: /.*/u, namespace: NAMESPACE }, ({ path }) => {
-      if (!SOURCES.has(path)) {
-        throw new Error(`竞价测试未登记源码 ${path}`);
-      }
-      const { code } = transform(readFileSync(path, "utf8"), {
-        filename: path,
-        generate: "universal",
-        moduleName: import.meta.path,
-      });
-      // 测试命名空间没有真实父目录；只重定向指定 JSX，其余导入复用正常模块实例。
-      const contents = stripTypes
-        .transformSync(code)
-        .replace(/^(import .* from )("[^"\n]+");$/gmu, (_line, prefix, specifier) => {
-          const dependency = Bun.resolveSync(JSON.parse(specifier), dirname(path));
-          const target = SOURCES.has(dependency) ? `${NAMESPACE}:${dependency}` : dependency;
-          return `${prefix}${JSON.stringify(target)};`;
-        });
-      return { contents, loader: "js" };
-    });
-  },
+const load = solidRenderer({
+  namespace: "public-command-test",
+  root: import.meta.dir,
+  runtime: import.meta.path,
+  sources: [
+    "../board/index.tsx",
+    "./command-scope.tsx",
+    "../commands/bid.tsx",
+    "../commands/retry.tsx",
+  ],
 });
 
 /** 加载实际组件；同一次编译共享同一个命令上下文。 */
 export async function loadCommandScopeFixture() {
-  const boardModule = `${NAMESPACE}:${resolve(import.meta.dir, "../board/index.tsx")}`;
-  const scopeModule = `${NAMESPACE}:${resolve(import.meta.dir, "./command-scope.tsx")}`;
-  return {
-    board: (await import(boardModule)) as typeof import("../board"),
-    scope: (await import(scopeModule)) as typeof import("./command-scope"),
-  };
+  const board: typeof import("../board") = await load("../board/index.tsx");
+  const scope: typeof import("./command-scope") = await load("./command-scope.tsx");
+  return { board, scope };
 }
 
 /** 替身节点保留测试可访问的提交处理器与动态属性。 */
