@@ -14,10 +14,8 @@ use auction_time::Timestamp;
 use uuid::Uuid;
 
 use crate::ports::consignment::{
-    AdminObservationItem, DepositOperation, EnvelopeReceipt, ObservationReceipt,
-    OperationsHoldReceipt, ProofDisposition, ProofReceipt, RecheckReceipt, ReleaseReceipt,
-    ReservationReceipt, ReservationRetired, SeasonCloseReceipt, SeasonNoticeReceipt, StartReceipt,
-    WithdrawDepositReceipt,
+    AdminObservationItem, DepositOperation, EnvelopeReceipt, ObservationReceipt, ProofDisposition,
+    ProofReceipt, ReleaseReceipt, ReservationReceipt, ReservationRetired, StartReceipt,
 };
 use crate::ports::core::RequestHash;
 
@@ -37,14 +35,9 @@ pub(crate) enum LedgerReceipt {
     Retired(ReservationRetired),
     Envelope(EnvelopeReceipt),
     Observation(ObservationReceipt),
-    Recheck(RecheckReceipt),
     Release(ReleaseReceipt),
     Start(StartReceipt),
     Proof(ProofReceipt),
-    Withdraw(WithdrawDepositReceipt),
-    Hold(OperationsHoldReceipt),
-    Notice(SeasonNoticeReceipt),
-    Close(SeasonCloseReceipt),
 }
 
 /// 全局命令账本记录；摘要已覆盖 actor、目标与输入。
@@ -156,7 +149,6 @@ pub(crate) struct FakeState {
     pub current_season: Option<FrozenSeason>,
     pub listings: BTreeMap<Uuid, ListingRecord>,
     pub reservations: BTreeMap<Uuid, ReservationRecord>,
-    pub notices: BTreeMap<(Uuid, Uuid, String), Uuid>,
     pub claims: BTreeMap<(String, String), Uuid>,
     pub ledger: BTreeMap<CommandId, LedgerRecord>,
     pub terminals: BTreeMap<OriginalMailKey, TerminalSlot>,
@@ -186,7 +178,6 @@ impl Default for FakeState {
             current_season: None,
             listings: BTreeMap::new(),
             reservations: BTreeMap::new(),
-            notices: BTreeMap::new(),
             claims: BTreeMap::new(),
             ledger: BTreeMap::new(),
             terminals: BTreeMap::new(),

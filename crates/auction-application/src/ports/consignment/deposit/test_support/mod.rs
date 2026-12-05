@@ -16,7 +16,7 @@ use auction_domain::CommandId;
 use auction_domain::SettlementWorld;
 use auction_domain::UserId;
 use auction_domain::consignment::deposit::{
-    QuarantineReason, ReleaseKind, ReservationState, TokenText, format_token,
+    QuarantineReason, ReservationState, TokenText, format_token,
 };
 use auction_domain::consignment::{
     ListingState, ListingVersion, OriginalMailKey, SeasonState, season_state, settlement_world_code,
@@ -39,7 +39,6 @@ pub(crate) use records::{
 /// 单一内存假实现；同时实现全部端口 trait。
 pub(crate) struct FakeDepositStore {
     state: Mutex<FakeState>,
-    staged: Mutex<Option<FakeState>>,
 }
 
 impl Default for FakeDepositStore {
@@ -51,7 +50,7 @@ impl Default for FakeDepositStore {
 impl FakeDepositStore {
     /// 建立空状态。
     pub(crate) fn new() -> Self {
-        Self { state: Mutex::new(FakeState::default()), staged: Mutex::new(None) }
+        Self { state: Mutex::new(FakeState::default()) }
     }
 
     /// 替换数据库锁后时钟。
@@ -234,59 +233,6 @@ impl FakeDepositStore {
         quarantine_id
     }
 
-    /// 种一个已追加观察（版本 2）的隔离；解除必须绑定这次追加观察，与生产一致。
-    pub(crate) fn seed_releasable_quarantine(
-        &self,
-        mail_key: OriginalMailKey,
-        reason: QuarantineReason,
-        observation_id: Uuid,
-    ) -> (Uuid, Uuid) {
-        let quarantine_id = self.seed_quarantine(mail_key, reason, observation_id);
-        let mut state = self.lock();
-        let appended_id = self.next_id(&mut state);
-        let observed_at = state.clock;
-        let Some(quarantine) = state.quarantines.get_mut(&quarantine_id) else {
-            return (quarantine_id, appended_id);
-        };
-        quarantine.version = 2;
-        quarantine.observations.push(FakeObservation {
-            observation_id: appended_id,
-            quarantine_version: 2,
-            remote_observation_id: "seed-appended".to_owned(),
-            observed_at,
-            parser_version: "seed".to_owned(),
-            digest: [8; 32],
-            credits: None,
-            cod: None,
-            returnable: true,
-            takeable: None,
-            items: Vec::new(),
-        });
-        (quarantine_id, appended_id)
-    }
-
-    /// 模拟旧消费者已接管该隔离。
-    pub(crate) fn seed_existing_owner(&self, quarantine_id: Uuid, kind: ReleaseKind) {
-        if let Some(quarantine) = self.lock().quarantines.get_mut(&quarantine_id) {
-            quarantine.owner = Some(kind);
-        }
-    }
-
-    /// 改价但保留当前预约码与代。
-    pub(crate) fn reprice_listing(&self, listing_id: Uuid, price: i64) {
-        if let Some(listing) = self.lock().listings.get_mut(&listing_id) {
-            listing.price = price;
-            listing.version += 1;
-        }
-    }
-
-    /// 读取当前有效预约码。
-    pub(crate) fn active_token(&self, listing_id: Uuid) -> Option<TokenText> {
-        let state = self.lock();
-        // 与 `FakeState::active_reservation` 共用同一「当前预约」排序规则（最大代次）。
-        Self::active_reservation(&state, listing_id).map(|reservation| reservation.token.clone())
-    }
-
     /// 读取状态。
     pub(crate) fn snapshot(&self) -> FakeState {
         self.lock().clone()
@@ -329,19 +275,6 @@ impl FakeDepositStore {
         }
         state.posts_recorded += 1;
         true
-    }
-
-    /// 冻结当前状态，供手工回滚。
-    pub(crate) fn begin_stage(&self) {
-        *self.staged.lock().expect("staged 锁") = Some(self.lock().clone());
-    }
-
-    /// 恢复到最近一次 `begin_stage`。
-    pub(crate) fn rollback_stage(&self) {
-        let Some(snapshot) = self.staged.lock().expect("staged 锁").take() else {
-            return;
-        };
-        *self.lock() = snapshot;
     }
 
     fn lock(&self) -> MutexGuard<'_, FakeState> {
@@ -397,22 +330,6 @@ impl FakeDepositStore {
             state.current_season.as_ref(),
             state.clock,
         )
-    }
-
-    /// 与生产读取同序：只取有效期内最新的活动预约（`generation` 最大）。
-    pub(super) fn active_reservation(
-        state: &FakeState,
-        listing_id: Uuid,
-    ) -> Option<&ReservationRecord> {
-        state
-            .reservations
-            .values()
-            .filter(|reservation| {
-                reservation.listing_id == listing_id
-                    && reservation.state == ReservationState::Active
-                    && state.clock < reservation.expires_at
-            })
-            .max_by_key(|reservation| reservation.generation)
     }
 }
 

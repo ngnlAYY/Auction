@@ -193,20 +193,15 @@ impl ReservationStore for FakeDepositStore {
         Box::pin(future::ready(result))
     }
 
+    // 没有用例经过只读重放；其行为由存储 PG 与 HTTP 层测试覆盖。
     fn replay_issue_reservation(
         &self,
         _seller_user_id: UserId,
-        command_id: CommandId,
+        _command_id: CommandId,
         _listing_id: Uuid,
-        request_hash: RequestHash,
+        _request_hash: RequestHash,
     ) -> ConsignmentFuture<'_, Option<ReservationReceipt>> {
-        let result = self.replay(
-            command_id,
-            DepositOperation::IssueReservation,
-            request_hash,
-            Self::replay_reservation,
-        );
-        Box::pin(future::ready(result))
+        Box::pin(future::ready(Err(ConsignmentError::Unavailable)))
     }
 }
 
@@ -447,34 +442,12 @@ impl EnvelopeStore for FakeDepositStore {
         Box::pin(future::ready(result))
     }
 
+    // 没有用例经过 Admin 重检排队；其行为由存储 PG 与 HTTP 层测试覆盖。
     fn recheck_quarantine(
         &self,
-        command: RecheckQuarantineCommand,
+        _command: RecheckQuarantineCommand,
     ) -> ConsignmentFuture<'_, RecheckReceipt> {
-        let result = self.perform(
-            command.command_id,
-            DepositOperation::RecheckQuarantine,
-            command.request_hash,
-            Self::replay_recheck,
-            |state| {
-                let quarantine = state
-                    .quarantines
-                    .get(&command.quarantine_id)
-                    .ok_or(DepositBusinessRejection::ListingNotActive)?;
-                if !quarantine.active {
-                    return Err(DepositBusinessRejection::DispositionConflict.into());
-                }
-                if quarantine.version != command.expected_version {
-                    return Err(DepositBusinessRejection::StaleVersion.into());
-                }
-                let work_id = Uuid::from_u128(state.next_id);
-                state.next_id = state.next_id.saturating_add(1);
-                let receipt =
-                    RecheckReceipt::queued(command.command_id, command.quarantine_id, work_id);
-                Ok((LedgerReceipt::Recheck(receipt.clone()), receipt))
-            },
-        );
-        Box::pin(future::ready(result))
+        Box::pin(future::ready(Err(ConsignmentError::Unavailable)))
     }
 
     fn release_quarantine(

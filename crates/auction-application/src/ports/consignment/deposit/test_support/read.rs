@@ -1,96 +1,28 @@
-//! 内存假实现的读取端口：状态、本人指引与 Admin 隔离详情。
+//! 内存假实现的读取端口：Admin 隔离详情；状态与本人指引没有用例经过，只返回不可用。
 
 use std::future;
 
-use auction_domain::SettlementWorld;
-use auction_domain::consignment::{
-    FeeBps, ListingMode, ListingPrice, ListingState, SeasonState, parse_settlement_world,
-};
 use uuid::Uuid;
 
 use super::FakeDepositStore;
 use crate::ports::consignment::deposit::{
-    ActiveDepositInstructions, AdminDepositAction, AdminDepositDetail, AdminDepositQuery,
-    AdminFinalDecision, AdminQuarantineObservation, DepositRead, DepositStatus, DepositWorldStatus,
-    DepositWorlds, OwnedDepositInstructions, QuarantineState,
+    AdminDepositAction, AdminDepositDetail, AdminDepositQuery, AdminFinalDecision,
+    AdminQuarantineObservation, DepositRead, DepositStatus, OwnedDepositInstructions,
+    QuarantineState,
 };
 use crate::ports::consignment::{ConsignmentError, ConsignmentFuture};
 
 impl DepositRead for FakeDepositStore {
     fn status(&self) -> ConsignmentFuture<'_, DepositStatus> {
-        let state = self.state.lock().expect("假实现状态锁");
-        let isekai_state = Self::season_for(&state);
-        // 生产只把包含当前时刻的 isekai 季窗暴露给公开状态；冻结界只参与季态判定。
-        let window = if matches!(isekai_state, SeasonState::Open | SeasonState::Preclose) {
-            state.current_season.as_ref().filter(|window| {
-                window.world == SettlementWorld::Isekai
-                    && window.start_utc <= state.clock
-                    && state.clock < window.end_utc
-            })
-        } else {
-            None
-        };
-        let status = DepositStatus {
-            enabled: true,
-            registration_ready: true,
-            registration_modes: vec![ListingMode::Consigned],
-            registration_worlds: vec![SettlementWorld::Main, SettlementWorld::Isekai],
-            fee_bps: FeeBps::DEFAULT_CONSIGNED,
-            min_price: ListingPrice::new(1).expect("下限"),
-            max_price: ListingPrice::new(ListingPrice::MAX).expect("上限"),
-            accepts_mail: state.allowlisted,
-            purchasable: false,
-            worlds: DepositWorlds {
-                main: DepositWorldStatus {
-                    mail_ready: state.allowlisted,
-                    purchase_ready: false,
-                    season_state: SeasonState::NotSeasonal,
-                    cutoff_at: None,
-                    season_end_at: None,
-                },
-                isekai: DepositWorldStatus {
-                    mail_ready: state.allowlisted,
-                    purchase_ready: false,
-                    season_state: isekai_state,
-                    cutoff_at: window.map(|window| window.admission_cutoff_utc),
-                    season_end_at: window.map(|window| window.end_utc),
-                },
-            },
-        };
-        Box::pin(future::ready(Ok(status)))
+        Box::pin(future::ready(Err(ConsignmentError::Unavailable)))
     }
 
     fn instructions(
         &self,
-        seller: auction_domain::UserId,
-        listing_id: Uuid,
+        _seller: auction_domain::UserId,
+        _listing_id: Uuid,
     ) -> ConsignmentFuture<'_, Option<OwnedDepositInstructions>> {
-        let state = self.state.lock().expect("假实现状态锁");
-        let Some(listing) = state.listings.get(&listing_id) else {
-            return Box::pin(future::ready(Ok(None)));
-        };
-        if listing.seller_user_id != seller {
-            return Box::pin(future::ready(Ok(None)));
-        }
-        if listing.state != ListingState::AwaitingDeposit {
-            return Box::pin(future::ready(Ok(Some(OwnedDepositInstructions::None))));
-        }
-        let Some(reservation) = Self::active_reservation(&state, listing_id) else {
-            return Box::pin(future::ready(Ok(Some(OwnedDepositInstructions::None))));
-        };
-        // 与生产一致：指引里的世界来自预约行，不是当前会话的认证世界。
-        let Some(world) = parse_settlement_world(reservation.world_id) else {
-            return Box::pin(future::ready(Err(ConsignmentError::Unavailable)));
-        };
-        let instructions = OwnedDepositInstructions::Active(ActiveDepositInstructions {
-            world,
-            bot: "test-bot".to_owned(),
-            subject: "consign".to_owned(),
-            body: reservation.token.clone(),
-            reservation_id: reservation.reservation_id,
-            expires_at: reservation.expires_at,
-        });
-        Box::pin(future::ready(Ok(Some(instructions))))
+        Box::pin(future::ready(Err(ConsignmentError::Unavailable)))
     }
 
     fn quarantine(
