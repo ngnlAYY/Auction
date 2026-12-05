@@ -23,6 +23,8 @@ const CONTRACT = "30000000-0000-4000-8000-000000000001";
 const EVIDENCE = "30000000-0000-4000-8000-000000000002";
 const SESSION = "/api/v1/admin/session";
 const RESOLVE = `/api/v2/admin/consignment/orders/${CONTRACT}/resolve`;
+const RECHECK = `/api/v2/admin/consignment/orders/${CONTRACT}/recheck`;
+const QUEUED = "30000000-0000-4000-8000-000000000004";
 
 function receipt(commandId: string) {
   return {
@@ -43,6 +45,24 @@ function path(request: ReturnType<typeof recordRequest>): string {
 
 function reply(value: { readonly status?: number; readonly body: string }): Response {
   return new Response(value.body, { status: value.status ?? 200 });
+}
+
+/** 202 accepted 回执；`contractVersion` 让用例构造与请求不符的回执。 */
+function accepted(commandIdValue: string, data: Record<string, unknown>, contractVersion: number) {
+  return reply({
+    status: 202,
+    body: JSON.stringify({
+      code: "accepted",
+      message: "",
+      data: {
+        schema_version: 2,
+        command_id: commandIdValue,
+        contract_id: CONTRACT,
+        contract_version: contractVersion,
+        ...data,
+      },
+    }),
+  });
 }
 
 function commandId(body: string): string {
@@ -240,6 +260,57 @@ test("证据 ID 输入遵循 rustTrim：不吞 \\uFEFF 且阻止发送（WS-13�
       await settle();
       expect(posts).toHaveLength(0);
       expect(input.getAttribute("aria-invalid")).toBe("true");
+    } finally {
+      restore();
+    }
+  });
+});
+
+test.each([
+  ["recheck", RECHECK, `复核已排队，工作 ${QUEUED}。`],
+  ["redispatch", RESOLVE, `补寄已排队，新轮 ${QUEUED}。`],
+] as const)("%s：回执与请求不符按结果未知处理，只能原样重放", async (kind, target, done) => {
+  // 不变量：排队类写入（复核、补寄原件）的 202 回执必须对应本订单、版本与命令 ID；
+  // 不符即结果未知，只允许以原命令 ID 与原正文重放。
+  await withPanel(async (tree, mount) => {
+    tree.requests.installBrowserRequest();
+    const posts: string[] = [];
+    const restore = installFixtureFetch(async (input, init) => {
+      const request = recordRequest(input, init);
+      if (path(request) === SESSION) return Response.json(TEST_SESSION_BODY);
+      if (path(request) !== target) throw new Error("未预期的内存请求");
+      posts.push(request.body);
+      const version = posts.length === 1 ? 9 : 3;
+      return kind === "recheck"
+        ? accepted(
+            commandId(request.body),
+            { operation: "recheck", disposition: "recheck_queued", work_id: QUEUED },
+            version,
+          )
+        : accepted(
+            commandId(request.body),
+            { operation: "resolve", disposition: "redispatch_queued", dispatch_id: QUEUED },
+            version,
+          );
+    });
+    try {
+      mount();
+      await settle();
+      if (kind === "recheck") requireElement(button(tree, "排入复核"), "排入复核").click();
+      else submitForm(tree, "redispatch_original");
+      await settle();
+      expect(posts).toHaveLength(1);
+      expect(parseJsonObject(posts[0] ?? "", "排队命令")).toMatchObject({
+        command_id: expect.stringMatching(/^[0-9a-f-]{36}$/u),
+        expected_version: 3,
+      });
+      expect(button(tree, "排入复核")?.disabled).toBe(true);
+      expect(present(tree, done)).toBe(false);
+      requireElement(button(tree, "原样重试"), "原样重试").click();
+      await settle();
+      expect(posts).toHaveLength(2);
+      expect(posts[1]).toEqual(posts[0]);
+      expect(present(tree, done)).toBe(true);
     } finally {
       restore();
     }

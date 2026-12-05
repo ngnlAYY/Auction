@@ -1,7 +1,7 @@
-// 队列写入后的重读与较早未决命令的裁定。
+// 队列写入后的重读、人工对账的发送条件与较早未决命令的裁定。
 
 import { expect, test } from "bun:test";
-import { setAt } from "../../api/api-request-fixture";
+import { jsonObjectAt, setAt } from "../../api/api-request-fixture";
 import { parseFixture, readAdminFixture } from "../../api/delivery/delivery-fixture.test";
 import { DELIVERY_RENDER, settle, withDeliveryDom } from "./delivery-dom-fixture.test";
 import {
@@ -17,6 +17,7 @@ import { firstOf } from "./sent-proof/sent-proof-fixture";
 
 const LIST = "/api/v1/admin/deliveries?page=1&page_size=50&include=settlement_returns";
 const RETRY = `/api/v1/admin/deliveries/${DELIVERY_ID}/retry`;
+const RECONCILE = `/api/v1/admin/deliveries/${DELIVERY_ID}/reconcile`;
 
 test("queue_rereads_on_stale_or_renamed_and_retains_an_earlier_unknown_retry", async () => {
   const { page } = await DELIVERY_RENDER.queue();
@@ -68,4 +69,68 @@ test("queue_rereads_on_stale_or_renamed_and_retains_an_earlier_unknown_retry", a
         }),
     );
   }
+});
+
+test("manual_reconcile_sends_nothing_until_fields_are_complete_and_replays_the_frozen_body", async () => {
+  // 不变量：人工对账只在字段齐全时发出；发出的正文冻结当前 fence 与去空白后的外部引用，
+  // 结果未知只能用同一 command_id 原样重放。
+  const { page } = await DELIVERY_RENDER.queue();
+  const detail = detailFixtureWire();
+  setAt(detail, "/data/actions/reconcile_succeeded", { state: "eligible" });
+  setAt(detail, "/data/actions/reconcile_failed", { state: "eligible" });
+  const list = parseFixture(readAdminFixture("deliveries"));
+  setAt(list, "/data/deliveries/0/id", DELIVERY_ID);
+  setAt(list, "/data/deliveries/0/status", "manual_reconcile");
+  const settled = {
+    ...jsonObjectAt(detail, "/data/detail/delivery"),
+    status: "succeeded",
+    fencing_version: 5,
+    external_reference: "MM-42",
+    failure_code: null,
+  };
+  let attempts = 0;
+  await withHttp(
+    (request) => {
+      if (request.path === LIST) return jsonReply(list);
+      if (request.path === DETAIL_GET) return jsonReply(detail);
+      if (request.path !== RECONCILE) throw new Error(`未预期的请求 ${request.path}`);
+      if (attempts++ === 0) return Promise.reject(new Error("模拟写入后断开"));
+      return jsonReply({ code: "ok", message: "已对账", data: { delivery: settled } });
+    },
+    (requests) =>
+      withDeliveryDom("https://auction.test/deliveries?page_size=50", async (dom, mount) => {
+        mount(page);
+        await settle();
+        dom.button("查看处置").click();
+        await settle();
+        // 服务端阻断的重新排队不进入下拉，只列出阻断原因。
+        expect(dom.find((node) => node.tag === "option" && node.value === "retry")).toBeNull();
+        const form = dom.need(
+          (node) => node.tag === "form" && node.matches(".admin-delivery-reconcile"),
+        );
+        dom.byId("delivery-reconcile-action").change("failed");
+        form.submit();
+        dom.byId("delivery-reconcile-action").change("succeeded");
+        dom.byId("delivery-external-reference").input("   ");
+        form.submit();
+        await settle();
+        expect(businessRequests(requests)).toEqual([`GET ${LIST}`, `GET ${DETAIL_GET}`]);
+
+        dom.byId("delivery-external-reference").input("  MM-42  ");
+        form.submit();
+        await settle();
+        dom.button("原样重试").click();
+        await settle();
+        const writes = requests.filter(({ path }) => path === RECONCILE);
+        expect(writes).toHaveLength(2);
+        expect(bodyOf(firstOf(writes))).toEqual({
+          command_id: expect.any(String),
+          expected_fencing_version: 4,
+          action: "succeeded",
+          external_reference: "MM-42",
+        });
+        expect(writes[1]).toEqual(writes[0]);
+        expect(dom.hasExactText("人工对账已完成。")).toBe(true);
+      }),
+  );
 });

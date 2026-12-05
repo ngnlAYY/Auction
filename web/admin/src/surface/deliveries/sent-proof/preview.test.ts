@@ -1,4 +1,4 @@
-// 从真实预览入口核对本地拒绝、重复时刻和迟到的 fence 回执。
+// 从真实预览入口核对本地拒绝、重复时刻、迟到的 fence 回执，以及服务端阻断与责任勾选对确认的约束。
 
 import { expect, spyOn, test } from "bun:test";
 import { createCell } from "@auction/web-shared/reactive/cell";
@@ -18,7 +18,7 @@ import { previewData } from "../delivery-http-fixture.test";
 import { runPreview } from "./preview";
 import { deferredPreview, stalePreview, withPreviewApi } from "./preview-api-fixture.test";
 import { detail, evidence, filledDraft, firstOf } from "./sent-proof-fixture";
-import { sentProofReviewDefault } from "./state";
+import { type SentProofSubmission, sentProofReviewDefault } from "./state";
 
 const ID = "01010101-0101-0101-0101-010101010101";
 const A = "mailbox_sweep:7000001";
@@ -225,6 +225,67 @@ test("only_the_current_stale_preview_notifies_detail_to_refresh", async () => {
         expect(refreshes).toBe(1);
         const feedback = dom.need((node) => node.getAttribute("role") === "alert");
         expect(feedback.textContent).toContain("请重新选择证据");
+      }),
+  );
+});
+
+test("blocked_preview_cannot_confirm_and_each_required_responsibility_gates_the_submission", async () => {
+  // 不变量：资产外写的 Sent 证明只在服务端准入、且逐项勾选服务端要求的责任后才交给命令宿主。
+  const { SentProofDialog } = await DELIVERY_RENDER.sentProof();
+  const base = previewData(ID, 3, "7000001");
+  const replies = [
+    { ...base, eligible: false, blockers: ["sender_player_name_mismatch"] },
+    {
+      ...base,
+      requires_collected_asset_acceptance: true,
+      requires_attempt_history_acceptance: true,
+      prior_unbound_attempts: true,
+      sent_before_current_attempt: true,
+    },
+  ];
+  const submissions: SentProofSubmission[] = [];
+  await withPreviewApi(
+    () => ok(replies.shift() ?? base),
+    async () =>
+      withDeliveryDom("https://auction.test/deliveries", async (dom, mount) => {
+        mount(() =>
+          createComponent(SentProofDialog, {
+            detail: detail(),
+            busy: false,
+            onSubmit(submission) {
+              submissions.push(submission);
+            },
+            onCancel() {},
+            onStale() {},
+          }),
+        );
+        await settle();
+        fillSender(dom);
+        dom.button("预览准入").click();
+        await settle();
+        expect(dom.hasExactText("发件名与发件玩家不一致。")).toBe(true);
+        expect(dom.button("确认证明").disabled).toBe(true);
+
+        dom.button("预览准入").click();
+        await settle();
+        for (const id of [
+          "delivery-sent-accept-collected",
+          "delivery-sent-accept-prior-unbound",
+          "delivery-sent-accept-before-current",
+        ]) {
+          expect(dom.button("确认证明").disabled).toBe(true);
+          dom.byId(id).change(true);
+          await settle();
+        }
+        expect(dom.button("确认证明").disabled).toBe(false);
+        dom.need((node) => node.matches(".admin-delivery-sent-proof")).submit();
+        expect(submissions).toEqual([
+          expect.objectContaining({
+            expectedFencingVersion: 3,
+            acceptCollectedAssets: true,
+            acceptAttemptHistory: true,
+          }),
+        ]);
       }),
   );
 });
