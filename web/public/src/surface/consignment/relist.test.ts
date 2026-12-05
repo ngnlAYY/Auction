@@ -3,7 +3,8 @@
 import { expect, test } from "bun:test";
 import { createComponent } from "solid-js";
 
-import { relistRejected } from "../../api/consignment-relist";
+import { COMMAND_NOT_SENT } from "../../api/commands";
+import { relistConsignmentListing, relistRejected } from "../../api/consignment-relist";
 
 import {
   ALICE,
@@ -23,6 +24,8 @@ import {
   type RequestRecord,
   response,
   settle,
+  throwingHeaders,
+  withStringifyFailure,
 } from "./read-fixture.test";
 import { loadPages, mountPage } from "./rights-fixture.test";
 
@@ -213,6 +216,30 @@ test("200 回执的 command_id 不符按 invalid_response：记录保留，不�
   } finally {
     page.dispose();
     transport.restore();
+  }
+});
+
+test("重列在置位前抛异常判未发送，fetch 之后抛异常判结果未知，都不越过判定拒绝调用方", async () => {
+  const command = { command_id: "00000000-0000-4000-8000-0000000000c1", expected_version: 3 };
+  const relist = () =>
+    relistConsignmentListing(ALICE.user_id, LISTING_A, command, new AbortController().signal);
+  const unsent = fakeFetch(() => response({}));
+  try {
+    const result = await withStringifyFailure(relist);
+    expect(result).toEqual({ ok: false, error: COMMAND_NOT_SENT });
+    expect(unsent.requests).toHaveLength(0);
+    if (!result.ok) expect(relistRejected(result.error, false)).toBe(true);
+  } finally {
+    unsent.restore();
+  }
+  const sent = fakeFetch(() => throwingHeaders(response({})));
+  try {
+    const result = await relist();
+    expect(result).toEqual({ ok: false, error: { status: 0, code: "invalid_response" } });
+    expect(sent.requests).toHaveLength(1);
+    if (!result.ok) expect(relistRejected(result.error, false)).toBe(false);
+  } finally {
+    sent.restore();
   }
 });
 

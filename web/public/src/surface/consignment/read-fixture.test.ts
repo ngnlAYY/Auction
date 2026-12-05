@@ -1,5 +1,6 @@
 // 公开寄售的离线响应、响应式挂载、可控时钟和浏览器事件替身。
 
+import { spyOn } from "bun:test";
 import type {
   ConsignmentStatus,
   EquipmentView,
@@ -121,6 +122,28 @@ export function fakeFetch(handle: (request: RequestRecord) => Response | Promise
       globalThis.fetch = old;
     },
   };
+}
+
+/** 读取响应头即抛异常：请求已交给 fetch，异常发生在观测阶段。 */
+export function throwingHeaders(reply: Response): Response {
+  Object.defineProperty(reply, "headers", {
+    get() {
+      throw new Error("响应头观测失败");
+    },
+  });
+  return reply;
+}
+
+/** 在 `run` 期间让 JSON 序列化抛异常，模拟请求体构造失败。 */
+export async function withStringifyFailure<T>(run: () => Promise<T>): Promise<T> {
+  const stringify = spyOn(JSON, "stringify").mockImplementation(() => {
+    throw new Error("请求体序列化失败");
+  });
+  try {
+    return await run();
+  } finally {
+    stringify.mockRestore();
+  }
 }
 
 export function pageResponse(url: URL, items: ListingSummary[], total = items.length): Response {

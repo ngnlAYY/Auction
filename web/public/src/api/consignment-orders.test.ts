@@ -4,7 +4,12 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import { ALICE } from "../surface/consignment/private-fixture.test";
-import { fakeFetch } from "../surface/consignment/read-fixture.test";
+import {
+  fakeFetch,
+  throwingHeaders,
+  withStringifyFailure,
+} from "../surface/consignment/read-fixture.test";
+import { COMMAND_NOT_SENT } from "./commands";
 import {
   fetchOwnedOrder,
   fetchOwnedOrders,
@@ -77,6 +82,29 @@ test("回执答非所问（价格不同或版本未前进）按结果未知，�
     }
   } finally {
     transport.restore();
+  }
+});
+
+test("下单在置位前抛异常判未发送，fetch 之后抛异常判结果未知，都不越过判定拒绝调用方", async () => {
+  const unsent = fakeFetch(() => json(createdReceipt(), 201));
+  try {
+    const result = await withStringifyFailure(() =>
+      purchaseConsignmentListing(ALICE.user_id, LISTING, request(), SIGNAL()),
+    );
+    expect(result).toEqual({ ok: false, error: COMMAND_NOT_SENT });
+    expect(unsent.requests).toHaveLength(0);
+    if (!result.ok) expect(purchaseWriteRejected(result.error)).toBe(true);
+  } finally {
+    unsent.restore();
+  }
+  const sent = fakeFetch(() => throwingHeaders(json(createdReceipt(), 201)));
+  try {
+    const result = await purchaseConsignmentListing(ALICE.user_id, LISTING, request(), SIGNAL());
+    expect(result).toEqual({ ok: false, error: { status: 0, code: "invalid_response" } });
+    expect(sent.requests).toHaveLength(1);
+    if (!result.ok) expect(purchaseWriteRejected(result.error)).toBe(false);
+  } finally {
+    sent.restore();
   }
 });
 

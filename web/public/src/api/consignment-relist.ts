@@ -126,6 +126,9 @@ export async function relistConsignmentListing(
   const sent = await sendRequest(
     (requestSignal) => {
       if (requestSignal.aborted) return err({ kind: "network", status: null });
+      // 先序列化再置位：序列化失败时请求根本没机会到达 fetch，命令仍是未发送。
+      const encoded = JSON.stringify(body.value);
+      // 共享传输在构建成功后同步调用 fetch；此后任何异常都不能证明命令未到达。
       dispatched = true;
       return ok({
         url: `${LISTINGS}/${listingId}/relist`,
@@ -139,7 +142,7 @@ export async function relistConsignmentListing(
             Accept: "application/json",
             "content-type": "application/json",
           },
-          body: JSON.stringify(body.value),
+          body: encoded,
         },
       });
     },
@@ -147,7 +150,11 @@ export async function relistConsignmentListing(
     (received) => {
       if (received === 401 && !signal.aborted) unauthorized = true;
     },
-  );
+  ).catch(() => null);
+  if (sent === null) {
+    // 构建或观测回调抛出异常时没有可信外壳：已派发的写入保持结果不确定，未派发的仍是未发送。
+    return dispatched ? err({ status: 0, code: "invalid_response" }) : err(COMMAND_NOT_SENT);
+  }
   if (!dispatched) return err(COMMAND_NOT_SENT);
   if (signal.aborted) {
     // 已收到的 401 是权威证据，即使调用方随后取消也必须补发这次观察。
