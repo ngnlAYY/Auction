@@ -706,8 +706,6 @@ mod tests {
         let id = "0f8fad5b-d9cb-469f-a165-70867728950e";
         for path in [
             "/api/v1/consignment/status".to_owned(),
-            "/api/v1/consignment/listings".to_owned(),
-            format!("/api/v1/consignment/listings/{id}"),
             format!("/api/v1/consignment/direct-commands/{id}"),
             "/api/v2/consignment/status".to_owned(),
             "/api/v2/consignment/listings".to_owned(),
@@ -742,7 +740,7 @@ mod tests {
             .clone()
             .oneshot(
                 Request::builder()
-                    .uri("/api/v1/me/consignment/listings")
+                    .uri(format!("/api/v1/me/consignment/commands/{id}"))
                     .header(header::COOKIE, "auction_public_session=fixture-token")
                     .body(Body::empty())
                     .expect("私有读请求"),
@@ -1068,12 +1066,6 @@ mod tests {
             )
             .with_state(state);
             for (method, path, body) in [
-                (Method::GET, "/api/v1/me/consignment/listings", ""),
-                (
-                    Method::GET,
-                    "/api/v1/me/consignment/listings/0f8fad5b-d9cb-469f-a165-70867728950e",
-                    "",
-                ),
                 (
                     Method::GET,
                     "/api/v1/me/consignment/commands/0f8fad5b-d9cb-469f-a165-70867728950e",
@@ -1127,7 +1119,7 @@ mod tests {
         let response = app
             .oneshot(
                 Request::builder()
-                    .uri("/api/v1/admin/consignment/listings")
+                    .uri("/api/v2/admin/consignment/listings")
                     .header(header::ACCEPT, "text/html")
                     .body(Body::empty())
                     .expect("Public 请求"),
@@ -1149,26 +1141,21 @@ mod tests {
             AdminDelistListingCommand, ApplyListingLookupCommand, AutoCloseListingCommand,
             ConsignmentError, ConsignmentFuture, ListingAutoCloseEffect, ListingClosed,
             ListingCommandOutcome, ListingCommandStore, ListingCredentialError,
-            ListingEquipmentLevel, ListingEquipmentReference, ListingEquipmentUrlValidator,
-            ListingLookupEffect, ListingLookupProgress, ListingPriceDisposition,
-            ListingPriceReceipt, ListingReadPage, ListingRegistered,
-            ListingRegistrationAvailability, ListingRegistrationPolicy, ListingWorld,
-            ListingWorlds, ManageListingService, OwnedListingCommandReceipt, OwnedListingRead,
-            OwnedListingRecord, PrivateListing, PrivateListingQuery, PrivateListingView,
-            PrivateListingViewKind, PublicListingDetail, PublicListingQuery, PublicListingRead,
-            PublicListingState, PublicListingSummary, RegisterListingCommand,
-            RegisterListingService, RegistrationInput, RegistrationReplayCrypto,
-            RegistrationRequestMac, RepriceListingCommand, SellerListingAction,
+            ListingEquipmentReference, ListingEquipmentUrlValidator, ListingLookupEffect,
+            ListingPriceDisposition, ListingPriceReceipt, ListingRegistered,
+            ListingRegistrationAvailability, ListingRegistrationPolicy, ListingWorlds,
+            ManageListingService, OwnedListingCommandReceipt, OwnedListingRead, PublicListingRead,
+            RegisterListingCommand, RegisterListingService, RegistrationInput,
+            RegistrationReplayCrypto, RegistrationRequestMac, RepriceListingCommand,
             SellerListingTarget, StoredListingDecision, WithdrawListingCommand,
             WrappedRegistrationReplayKey,
         };
         use auction_contracts::PUBLIC_EXPECTED_USER_ID_HEADER;
         use auction_domain::consignment::{
-            FeeBps, ListingEquipmentIdentity, ListingMode, ListingPrice, ListingReason,
-            ListingState, ListingVersion,
+            FeeBps, ListingEquipmentIdentity, ListingMode, ListingPrice, ListingState,
+            ListingVersion,
         };
         use auction_domain::{CommandId, EquipmentId, EquipmentKey, EquipmentKeyEnvelope, UserId};
-        use auction_time::Timestamp;
         use axum::body::Body;
         use axum::extract::ConnectInfo;
         use axum::http::{Method, Request, StatusCode, header};
@@ -1200,8 +1187,6 @@ mod tests {
         #[derive(Debug, PartialEq, Eq)]
         enum Call {
             Availability,
-            Catalog(PublicListingQuery),
-            OwnedDetail(UserId, Uuid),
             Register(UserId, CommandId, ListingMode, i64, u16, bool),
             Reprice(RepriceListingCommand),
             Withdraw(SellerListingTarget),
@@ -1211,7 +1196,6 @@ mod tests {
         #[derive(Default)]
         struct Ports {
             calls: Mutex<Vec<Call>>,
-            history_closed: bool,
             reprice_receipt: Mutex<Option<ListingPriceReceipt>>,
         }
 
@@ -1233,47 +1217,7 @@ mod tests {
             ListingVersion::new(value).expect("夹具版本")
         }
 
-        fn timestamp(value: &str) -> Timestamp {
-            Timestamp::parse_from_rfc3339(value).expect("夹具时间")
-        }
-
         impl PublicListingRead for Ports {
-            fn list_public(
-                &self,
-                query: PublicListingQuery,
-            ) -> ConsignmentFuture<'_, ListingReadPage<PublicListingSummary>> {
-                let window = query.window;
-                self.record(Call::Catalog(query));
-                Box::pin(async move {
-                    Ok(ListingReadPage {
-                        items: vec![PublicListingSummary {
-                            listing_id: fixture_uuid(5),
-                            version: version(2),
-                            state: PublicListingState::AwaitingDeposit,
-                            identity: ListingEquipmentIdentity::new("isekai", "43")
-                                .expect("夹具装备"),
-                            name: "Fixture Oak Staff".to_owned(),
-                            category: "Staff".to_owned(),
-                            level: ListingEquipmentLevel::Unassigned,
-                            price: amount(101),
-                            seller_name: "FixtureSeller".to_owned(),
-                            seller_verified: true,
-                            updated_at: timestamp("2026-11-20T18:10:00Z"),
-                            expires_at: timestamp("2026-11-27T18:10:00Z"),
-                        }],
-                        total: 1,
-                        window,
-                    })
-                })
-            }
-
-            fn public_detail(
-                &self,
-                _listing_id: Uuid,
-            ) -> ConsignmentFuture<'_, Option<PublicListingDetail>> {
-                panic!("正式接线夹具只提供公开目录")
-            }
-
             fn anonymous_command(
                 &self,
 
@@ -1300,67 +1244,6 @@ mod tests {
         }
 
         impl OwnedListingRead for Ports {
-            fn list_owned(
-                &self,
-                _seller: UserId,
-                _query: PrivateListingQuery,
-            ) -> ConsignmentFuture<'_, ListingReadPage<OwnedListingRecord>> {
-                panic!("正式接线夹具只提供本人详情")
-            }
-
-            fn owned_detail(
-                &self,
-                seller: UserId,
-                listing_id: Uuid,
-            ) -> ConsignmentFuture<'_, Option<OwnedListingRecord>> {
-                self.record(Call::OwnedDetail(seller, listing_id));
-                Box::pin(async {
-                    let created_at = timestamp("2026-11-20T18:00:00Z");
-                    let expires_at = timestamp("2026-11-21T18:00:00Z");
-                    let (view, actions) = if self.history_closed {
-                        (
-                            PrivateListingViewKind::Closed {
-                                reason: ListingReason::ServiceDisabled,
-                                equipment: None,
-                            },
-                            vec![],
-                        )
-                    } else {
-                        (
-                            PrivateListingViewKind::Resolving(
-                                ListingLookupProgress::new(
-                                    0,
-                                    Some(created_at),
-                                    None,
-                                    false,
-                                    expires_at,
-                                )
-                                .expect("夹具解析进度"),
-                            ),
-                            vec![SellerListingAction::Reprice, SellerListingAction::Withdraw],
-                        )
-                    };
-                    let listing = PrivateListing {
-                        listing_id: LISTING_ID,
-                        version: version(1),
-                        identity: ListingEquipmentIdentity::new("main", "42").expect("夹具装备"),
-                        price: amount(101),
-                        pricing_version: 1,
-                        fee_bps: FeeBps::DEFAULT_CONSIGNED,
-                        created_at,
-                        updated_at: created_at,
-                        expires_at,
-                        view: PrivateListingView::new(
-                            ListingMode::Consigned,
-                            ListingState::Resolving,
-                            view,
-                        )
-                        .expect("夹具本人视图"),
-                    };
-                    Ok(Some(OwnedListingRecord::new(listing, actions).expect("夹具本人详情")))
-                })
-            }
-
             fn owned_command(
                 &self,
                 _seller: UserId,
@@ -1579,31 +1462,6 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn public_catalog_uses_injected_reader() {
-            let ports = Arc::new(Ports::default());
-            let response = public_request(
-                public_app(&ports, true),
-                Method::GET,
-                "/api/v1/consignment/listings?world=isekai&page_size=37",
-                Body::empty(),
-                false,
-            )
-            .await;
-            let mut expected = wire_fixture("public/consignment-listings");
-            let page = &mut expected["data"];
-            page["items"].as_array_mut().expect("目录样本").truncate(1);
-            page["total"] = json!(1);
-            assert_eq!(public_consignment_catalog_json(StatusCode::OK, response).await, expected);
-            let calls = ports.take_calls();
-            let [Call::Catalog(query)] = calls.as_slice() else {
-                panic!("正式目录应调用注入的公开读端口一次");
-            };
-            assert_eq!(query.world, Some(ListingWorld::Isekai));
-            assert_eq!(query.window.page(), 1);
-            assert_eq!(query.window.page_size(), 37);
-        }
-
-        #[tokio::test]
         async fn public_status_uses_injected_registration_readiness() {
             let ports = Arc::new(Ports::default());
             let response = public_request(
@@ -1739,7 +1597,6 @@ mod tests {
         async fn formal_admin_delist_uses_injected_service() {
             let ports = Arc::new(Ports::default());
             let state = admin_state().with_consignment(AdminConsignmentCapabilities {
-                read: None,
                 manage: Some(Arc::new(ManageListingService::new(ports.clone(), true))),
             });
             let response = admin_request(

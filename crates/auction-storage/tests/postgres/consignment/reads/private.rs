@@ -1,11 +1,13 @@
-//! 本人和运营权限、终结时的快照、原命令回执与碰撞排序。
+//! v2 本人和运营读的权限、终结时的快照、原命令回执与碰撞排序。
 
 use auction_application::consignment::{
-    AdminListingQuery, AdminListingRead, ListingBusinessRejection, ListingEquipmentDetails,
+    AdminListingQuery, AdminListingReadV2, ListingBusinessRejection, ListingEquipmentDetails,
     ListingEquipmentLabel, ListingEquipmentLevel, ListingLookupProgress, ListingPriceDisposition,
     ListingWorld, LookupTransientReason, OwnedListingDecision, OwnedListingRead,
-    PrivateListingQuery, PrivateListingViewKind, SellerListingAction, StoredListingDecision,
+    OwnedListingReadV2, PrivateListingQuery, PrivateListingV2, PrivateListingViewKind,
+    PrivateListingViewV2, StoredListingDecision,
 };
+use auction_domain::consignment::deposit::{AdminAction, SellerAction};
 use auction_domain::consignment::{ListingMode, ListingReason, ListingState};
 use auction_domain::{CommandId, UserId};
 use auction_time::{Duration, Timestamp};
@@ -13,6 +15,14 @@ use uuid::Uuid;
 
 use super::fixture::{Fixture, Listing, OTHER, SELLER, batch, private_query, seller, window};
 use crate::support::lock_waiters::blocked_by_observed;
+
+/// 本组夹具都是旧状态集内的挂单，v2 读侧以旧视图返回。
+fn legacy_kind(listing: &PrivateListingV2) -> &PrivateListingViewKind {
+    let PrivateListingViewV2::Legacy(view) = &listing.view else {
+        panic!("旧状态集内的挂单应返回旧视图：{:?}", listing.view)
+    };
+    view.kind()
+}
 
 #[tokio::test]
 async fn postgres_private_and_admin_scope_filters_and_effective_actions() {
@@ -28,20 +38,14 @@ async fn postgres_private_and_admin_scope_filters_and_effective_actions() {
         listing.seed(&fixture, true, None).await;
     }
     fixture.lot("isekai", "42", 1).await;
-    let owned = fixture.store.list_owned(seller(), private_query()).await.unwrap();
+    let owned = fixture.store.list_owned_v2(seller(), private_query()).await.unwrap();
     assert_eq!(owned.total, 2);
-    assert_eq!(
-        owned.items.iter().map(|row| row.listing().listing_id).collect::<Vec<_>>(),
-        [a.id, b.id]
-    );
-    assert_eq!(
-        owned.items[0].allowed_actions(),
-        [SellerListingAction::Reprice, SellerListingAction::Withdraw]
-    );
-    assert!(owned.items[1].allowed_actions().is_empty());
-    assert_eq!(owned.items[1].listing().version.value(), 2);
-    assert!(fixture.store.owned_detail(seller(), c.id).await.unwrap().is_none());
-    assert!(fixture.store.owned_detail(seller(), Uuid::from_u128(999)).await.unwrap().is_none());
+    assert_eq!(owned.items.iter().map(|row| row.listing_id).collect::<Vec<_>>(), [a.id, b.id]);
+    assert_eq!(owned.items[0].seller_actions(), [SellerAction::Reprice, SellerAction::Withdraw]);
+    assert!(owned.items[1].seller_actions().is_empty());
+    assert_eq!(owned.items[1].version.value(), 2);
+    assert!(fixture.store.owned_detail_v2(seller(), c.id).await.unwrap().is_none());
+    assert!(fixture.store.owned_detail_v2(seller(), Uuid::from_u128(999)).await.unwrap().is_none());
     for (query, expected) in [
         (PrivateListingQuery { world: Some(ListingWorld::Isekai), ..private_query() }, vec![b.id]),
         (PrivateListingQuery { mode: Some(ListingMode::Direct), ..private_query() }, vec![a.id]),
@@ -51,36 +55,34 @@ async fn postgres_private_and_admin_scope_filters_and_effective_actions() {
             vec![],
         ),
     ] {
-        let page = fixture.store.list_owned(seller(), query).await.unwrap();
+        let page = fixture.store.list_owned_v2(seller(), query).await.unwrap();
         assert_eq!(page.total, expected.len() as u64);
-        assert_eq!(
-            page.items.iter().map(|row| row.listing().listing_id).collect::<Vec<_>>(),
-            expected
-        );
+        assert_eq!(page.items.iter().map(|row| row.listing_id).collect::<Vec<_>>(), expected);
     }
     let empty = fixture
         .store
-        .list_owned(seller(), PrivateListingQuery { window: window(3, 1), ..private_query() })
+        .list_owned_v2(seller(), PrivateListingQuery { window: window(3, 1), ..private_query() })
         .await
         .unwrap();
     assert_eq!(empty.total, 2);
     assert!(empty.items.is_empty());
     let admin = |listings, seller_user_id| {
-        fixture.store.list_admin(AdminListingQuery { listings, seller_user_id })
+        fixture.store.list_admin_v2(AdminListingQuery { listings, seller_user_id })
     };
     let results = admin(private_query(), None).await.unwrap();
     assert_eq!(results.total, 3);
     assert_eq!(
-        results.items.iter().map(|row| row.listing().listing_id).collect::<Vec<_>>(),
+        results.items.iter().map(|row| row.listing.listing_id).collect::<Vec<_>>(),
         [c.id, a.id, b.id]
     );
     assert_eq!(results.items[0].seller_user_id.map(UserId::as_uuid), Some(OTHER));
-    assert!(results.items[0].can_delist());
-    assert!(!results.items[2].can_delist());
-    assert_eq!(results.items[2].listing().view.stored_state(), ListingState::AwaitingDeposit);
+    assert_eq!(results.items[0].listing.admin_actions(), [AdminAction::Delist]);
+    assert!(results.items[2].listing.admin_actions().is_empty());
+    let closed = &results.items[2].listing.view;
+    assert_eq!(closed.stored_state(), ListingState::AwaitingDeposit);
     assert_eq!(
-        results.items[2].listing().view.effective_state(),
-        (ListingState::Closed, Some(ListingReason::AuctionLotCreated))
+        (closed.effective_state(), closed.effective_reason_code()),
+        (ListingState::Closed, Some(ListingReason::AuctionLotCreated.as_str()))
     );
     let filtered = admin(
         PrivateListingQuery {
@@ -93,13 +95,13 @@ async fn postgres_private_and_admin_scope_filters_and_effective_actions() {
     )
     .await
     .unwrap();
-    assert_eq!((filtered.total, filtered.items[0].listing().listing_id), (1, b.id));
+    assert_eq!((filtered.total, filtered.items[0].listing.listing_id), (1, b.id));
     assert_eq!(admin(private_query(), Some(UserId::from_uuid(OTHER))).await.unwrap().total, 1);
     let empty =
         admin(PrivateListingQuery { window: window(4, 1), ..private_query() }, None).await.unwrap();
     assert!(empty.items.is_empty());
     assert_eq!(empty.total, 3);
-    assert!(fixture.store.admin_detail(Uuid::from_u128(999)).await.unwrap().is_none());
+    assert!(fixture.store.admin_detail_v2(Uuid::from_u128(999)).await.unwrap().is_none());
 }
 
 async fn close(fixture: &Fixture, listing: &Listing<'_>, published: bool, admin: bool) -> Uuid {
@@ -154,22 +156,22 @@ async fn postgres_private_terminal_snapshots_and_admin_note() {
     close(&fixture, &a, true, true).await;
     close(&fixture, &b, false, false).await;
     fixture.lot("main", "42", 1).await;
-    let a_owned = fixture.store.owned_detail(seller(), a.id).await.unwrap().unwrap();
-    let b_owned = fixture.store.owned_detail(seller(), b.id).await.unwrap().unwrap();
-    assert!(matches!(a_owned.listing().view.kind(), PrivateListingViewKind::Closed {
+    let a_owned = fixture.store.owned_detail_v2(seller(), a.id).await.unwrap().unwrap();
+    let b_owned = fixture.store.owned_detail_v2(seller(), b.id).await.unwrap().unwrap();
+    assert!(matches!(legacy_kind(&a_owned), PrivateListingViewKind::Closed {
         reason: ListingReason::AdminDelisted, equipment: Some(equipment),
     } if equipment.label().name == "Fake Blade" && equipment.label().tradeable));
     assert!(matches!(
-        b_owned.listing().view.kind(),
+        legacy_kind(&b_owned),
         PrivateListingViewKind::Closed { reason: ListingReason::SellerCancelled, equipment: None }
     ));
-    let admin = fixture.store.admin_detail(a.id).await.unwrap().unwrap();
-    assert_eq!(admin.record.listing(), a_owned.listing());
+    let admin = fixture.store.admin_detail_v2(a.id).await.unwrap().unwrap();
+    assert_eq!(admin.record.listing, a_owned);
     assert_eq!(admin.record.admin_delist_reason.unwrap().as_str(), "Fake moderation note");
     assert!(
         fixture
             .store
-            .admin_detail(b.id)
+            .admin_detail_v2(b.id)
             .await
             .unwrap()
             .unwrap()
@@ -177,8 +179,8 @@ async fn postgres_private_terminal_snapshots_and_admin_note() {
             .admin_delist_reason
             .is_none()
     );
-    assert!(a_owned.allowed_actions().is_empty());
-    assert!(b_owned.allowed_actions().is_empty());
+    assert!(a_owned.seller_actions().is_empty());
+    assert!(b_owned.seller_actions().is_empty());
 }
 
 async fn seed_lookup_retry(
@@ -256,10 +258,10 @@ async fn assert_lookup_views(
     listing: &Listing<'_>,
     expected: PrivateListingViewKind,
 ) {
-    let owned = fixture.store.owned_detail(seller(), listing.id).await.expect("本人解析视图");
-    let admin = fixture.store.admin_detail(listing.id).await.expect("Admin 解析视图");
-    assert_eq!(owned.unwrap().listing().view.kind(), &expected, "本人解析视图");
-    assert_eq!(admin.unwrap().record.listing().view.kind(), &expected, "Admin 解析视图");
+    let owned = fixture.store.owned_detail_v2(seller(), listing.id).await.expect("本人解析视图");
+    let admin = fixture.store.admin_detail_v2(listing.id).await.expect("Admin 解析视图");
+    assert_eq!(legacy_kind(&owned.unwrap()), &expected, "本人解析视图");
+    assert_eq!(legacy_kind(&admin.unwrap().record.listing), &expected, "Admin 解析视图");
 }
 
 #[tokio::test]
@@ -427,7 +429,7 @@ async fn postgres_admin_conflicts_sort_and_truncate_only_after_50() {
         "INSERT INTO public.consignment_listing_auction_conflicts (listing_id,lot_id,detected_at,command_id)
          VALUES ('{listing_id}','{lot}','{time}','{command_id}')")).await;
     };
-    let detail = fixture.store.admin_detail(listing.id).await.unwrap().unwrap();
+    let detail = fixture.store.admin_detail_v2(listing.id).await.unwrap().unwrap();
     assert!(!detail.conflicts_truncated);
     assert!(detail.conflicts.is_empty());
     // ID 小的较新碰撞必须排最前；其余同刻按 ID 降序。
@@ -435,14 +437,14 @@ async fn postgres_admin_conflicts_sort_and_truncate_only_after_50() {
     for lot in &lots[1..50] {
         link(*lot, now).await;
     }
-    let fifty = fixture.store.admin_detail(listing.id).await.unwrap().unwrap();
+    let fifty = fixture.store.admin_detail_v2(listing.id).await.unwrap().unwrap();
     assert!(!fifty.conflicts_truncated);
     assert_eq!(fifty.conflicts.len(), 50);
     let expected: Vec<_> =
         std::iter::once(lots[0]).chain(lots[1..50].iter().rev().copied()).collect();
     assert_eq!(fifty.conflicts.iter().map(|c| c.lot_id.as_uuid()).collect::<Vec<_>>(), expected);
     link(lots[50], now - Duration::seconds(1)).await;
-    let truncated = fixture.store.admin_detail(listing.id).await.unwrap().unwrap();
+    let truncated = fixture.store.admin_detail_v2(listing.id).await.unwrap().unwrap();
     assert!(truncated.conflicts_truncated);
     assert_eq!(truncated.conflicts, fifty.conflicts);
 }
@@ -460,8 +462,8 @@ async fn postgres_private_and_admin_count_and_page_share_snapshot() {
     let admin_query = AdminListingQuery { listings: query, seller_user_id: None };
     let owned = fixture.store.clone();
     let admin = fixture.store.clone();
-    let owned = tokio::spawn(async move { owned.list_owned(seller(), query).await });
-    let admin = tokio::spawn(async move { admin.list_admin(admin_query).await });
+    let owned = tokio::spawn(async move { owned.list_owned_v2(seller(), query).await });
+    let admin = tokio::spawn(async move { admin.list_admin_v2(admin_query).await });
     // 只有取页语句关联快照表。两条读连接都被锁挡住时，计数已经执行完毕。
     assert!(blocked_by_observed(fixture.pool(), blocker, 2).await, "两条分页语句等待快照表锁");
     fixture
@@ -472,8 +474,8 @@ async fn postgres_private_and_admin_count_and_page_share_snapshot() {
     let admin = admin.await.unwrap().unwrap();
     assert_eq!((owned.total, owned.items.len()), (1, 1));
     assert_eq!((admin.total, admin.items.len()), (1, 1));
-    assert_eq!(owned.items[0].listing().view.effective_state().0, ListingState::Displayed);
-    assert_eq!(admin.items[0].listing().view.effective_state().0, ListingState::Displayed);
-    assert_eq!(fixture.store.list_owned(seller(), query).await.unwrap().total, 0);
-    assert_eq!(fixture.store.list_admin(admin_query).await.unwrap().total, 0);
+    assert_eq!(owned.items[0].view.effective_state(), ListingState::Displayed);
+    assert_eq!(admin.items[0].listing.view.effective_state(), ListingState::Displayed);
+    assert_eq!(fixture.store.list_owned_v2(seller(), query).await.unwrap().total, 0);
+    assert_eq!(fixture.store.list_admin_v2(admin_query).await.unwrap().total, 0);
 }

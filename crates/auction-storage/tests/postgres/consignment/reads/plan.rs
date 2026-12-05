@@ -1,11 +1,11 @@
-//! 测量生产分页 SQL 在较大历史库中的访问路径。
+//! 测量 v2 本人与 Admin 分页 SQL 在较大历史库中的访问路径。
 
 use std::io::{Write, stdout};
 
-use auction_application::consignment::{AdminListingQuery, ListingWorld, PublicListingQuery};
+use auction_application::consignment::{AdminListingQuery, ListingWorld, PrivateListingQuery};
 use auction_domain::consignment::ListingMode;
 
-use super::fixture::{Fixture, SELLER, batch, private_query, public_query, seller};
+use super::fixture::{Fixture, SELLER, batch, private_query, seller};
 
 #[tokio::test]
 async fn postgres_read_access_paths_with_large_history() {
@@ -58,25 +58,27 @@ async fn postgres_read_access_paths_with_large_history() {
     "#)).await;
     tx.commit().await.unwrap();
     fixture.sql("ANALYZE").await;
-    let config = PublicListingQuery {
+    let filtered = PrivateListingQuery {
         world: Some(ListingWorld::Main),
         mode: Some(ListingMode::Direct),
-        ..public_query()
+        ..private_query()
     };
-    let admin = AdminListingQuery { seller_user_id: Some(seller()), listings: private_query() };
-    let plans = fixture.store.test_consignment_read_plans(&config, admin).await.unwrap();
+    let owned = AdminListingQuery { seller_user_id: Some(seller()), listings: private_query() };
+    let plans = fixture.store.test_consignment_read_plans(owned, filtered).await.unwrap();
     for (name, plan) in &plans {
         writeln!(stdout().lock(), "\n2R PG18 {name}\n{}", plan.join("\n")).unwrap();
         assert!(plan.iter().any(|row| row.contains("Buffers: shared")));
     }
-    let public_count = &plans[1].1;
+    let owned_page =
+        plans.iter().find(|(name, _)| *name == "owned_page").map(|(_, rows)| rows).unwrap();
+    // 有效原因逐行判定碰撞，取页必须经两条索引而不是扫描全部装备与 lot。
     for index in ["equipment_consignment_eid_alias_idx", "lots_equipment_id_idx"] {
         assert!(
-            public_count.iter().any(|row| row.contains(index) && !row.contains("never executed")),
+            owned_page.iter().any(|row| row.contains(index) && !row.contains("never executed")),
             "碰撞检查缺少索引 {index}"
         );
     }
-    let owned_page =
-        plans.iter().find(|(name, _)| *name == "owned_page").map(|(_, rows)| rows).unwrap();
-    assert!(owned_page.iter().any(|row| row.contains("consignment_listings_seller_idx")));
+    let admin_seller =
+        plans.iter().find(|(name, _)| *name == "admin_seller").map(|(_, rows)| rows).unwrap();
+    assert!(admin_seller.iter().any(|row| row.contains("consignment_listings_seller_idx")));
 }

@@ -30,8 +30,8 @@ use crate::ports::consignment::projection::{
     ListingLookupProgress, PrivateListingView, PrivateListingViewKind,
 };
 use crate::ports::consignment::reads::{
-    AdminListingRecord, ListingCategoryFilter, ListingNameQuery, ListingPageWindow, ListingWorld,
-    ListingWorlds, OwnedListingRecord, PrivateListing, SellerListingAction,
+    ListingCategoryFilter, ListingNameQuery, ListingPageWindow, ListingWorld, ListingWorlds,
+    PrivateListing,
 };
 use crate::ports::consignment::work::{
     ListingLookupBudget, ListingLookupClaim, LookupClaimRequest, LookupFence,
@@ -949,19 +949,8 @@ fn terminal_projections_require_tradeable_published_snapshots() {
     let published = ListingEquipmentDetails::new(now(), published_label, vec![]).fixture();
     for (mode, stored_state, reason) in cases {
         let kind = terminal_kind(reason, Some(published.clone()));
-        let listing =
-            private_listing(PrivateListingView::new(mode, stored_state, kind.clone()).fixture());
-        let owned = OwnedListingRecord::new(listing.clone(), vec![]).fixture();
-        let admin = AdminListingRecord::new(
-            listing,
-            Some(UserId::from_uuid(Uuid::from_u128(10))),
-            "测试卖家".to_owned(),
-            None,
-            false,
-        )
-        .fixture();
-        assert_eq!(owned.listing().view.kind(), &kind);
-        assert_eq!(admin.listing().view.kind(), &kind);
+        let view = PrivateListingView::new(mode, stored_state, kind.clone()).fixture();
+        assert_eq!(view.kind(), &kind);
     }
 
     for label in [soulbound, untradeable] {
@@ -975,72 +964,6 @@ fn terminal_projections_require_tradeable_published_snapshots() {
             })
             .collect();
         assert!(accepted.is_empty(), "放行不可交易的发布快照 {accepted:?}");
-    }
-}
-
-#[test]
-fn terminal_projections_cannot_expose_write_actions() {
-    use ListingState::{Displayed, Expired};
-    let details = ListingEquipmentDetails::new(now(), equipment_label(), vec![]).fixture();
-    for (stored_state, kind, active) in [
-        (Displayed, PrivateListingViewKind::Displayed(details.clone()), true),
-        (
-            Displayed,
-            PrivateListingViewKind::Expired {
-                reason: ListingReason::DisplayExpired,
-                equipment: Some(details.clone()),
-            },
-            false,
-        ),
-        (
-            Expired,
-            PrivateListingViewKind::Expired {
-                reason: ListingReason::DisplayExpired,
-                equipment: Some(details),
-            },
-            false,
-        ),
-    ] {
-        let listing = private_listing(
-            PrivateListingView::new(ListingMode::Direct, stored_state, kind).fixture(),
-        );
-        let action = SellerListingAction::Reprice;
-        let owned = OwnedListingRecord::new(listing.clone(), vec![action]);
-        let admin = AdminListingRecord::new(
-            listing.clone(),
-            Some(UserId::from_uuid(Uuid::from_u128(10))),
-            "测试卖家".to_owned(),
-            None,
-            true,
-        );
-        if active {
-            let owned = owned.fixture();
-            let admin = admin.fixture();
-            assert_eq!(owned.allowed_actions(), &[action]);
-            assert_eq!(owned.listing(), &listing);
-            assert!(admin.can_delist());
-            assert_eq!(admin.listing(), &listing);
-        } else {
-            assert_eq!(owned, Err(ConsignmentError::Unavailable));
-            assert_eq!(admin, Err(ConsignmentError::Unavailable));
-            assert!(
-                OwnedListingRecord::new(listing.clone(), vec![])
-                    .fixture()
-                    .allowed_actions()
-                    .is_empty()
-            );
-            assert!(
-                !AdminListingRecord::new(
-                    listing,
-                    Some(UserId::from_uuid(Uuid::from_u128(10))),
-                    "测试卖家".to_owned(),
-                    None,
-                    false,
-                )
-                .fixture()
-                .can_delist()
-            );
-        }
     }
 }
 

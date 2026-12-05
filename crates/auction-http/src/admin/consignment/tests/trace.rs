@@ -4,9 +4,7 @@ use std::fmt;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use auction_application::consignment::{
-    ConsignmentError, ListingClosed, ListingCommandOutcome, ListingDelistReason,
-};
+use auction_application::consignment::{ConsignmentError, ListingClosed, ListingCommandOutcome};
 use auction_domain::consignment::ListingVersion;
 use axum::body::Body;
 use axum::http::{HeaderValue, Method, StatusCode};
@@ -17,7 +15,7 @@ use tracing::span::{Attributes, Id, Record};
 use tracing::{Dispatch, Event, Metadata, Subscriber};
 
 use super::fixture::{
-    Fixture, LISTING, REASON, body, delist_path, detail_path, failure, headers, response, send,
+    Fixture, LISTING, REASON, body, delist_path, failure, headers, response, send,
 };
 use crate::middleware::boundary::{HttpBoundary, enforce};
 
@@ -70,9 +68,7 @@ impl Subscriber for Capture {
 
 #[tokio::test]
 async fn actual_http_traces_and_write_bodies_do_not_contain_private_reasons() {
-    let mut fixture = Fixture::new(false);
-    fixture.read_port_mut().detail.as_mut().unwrap().as_mut().unwrap().record.admin_delist_reason =
-        Some(ListingDelistReason::new(REASON.to_owned()).unwrap());
+    let fixture = Fixture::new(false);
     fixture.command.results.lock().unwrap().extend([
         Err(ConsignmentError::OutcomeUnknown),
         Ok(ListingCommandOutcome::Accepted(
@@ -85,10 +81,9 @@ async fn actual_http_traces_and_write_bodies_do_not_contain_private_reasons() {
     let invalid_marker = "私有夹具标记";
     let request_id = "consignment-fixture-request";
     async {
-        let detail =
-            send(router.clone(), Method::GET, &detail_path(), headers(), Body::empty()).await;
-        let detail = response(detail, StatusCode::OK).await;
-        assert!(detail["data"]["record"]["admin_delist_reason"].as_str() == Some(REASON));
+        let warm =
+            send(router.clone(), Method::GET, &delist_path(), headers(), Body::empty()).await;
+        assert_eq!(warm.status(), StatusCode::METHOD_NOT_ALLOWED);
         // 回调点的兴趣是进程级缓存：并行用例若先在没有订阅者的线程里触发边界日志的回调点，
         // 兴趣会被缓存成 never，本用例的事件随之被丢弃。上面的请求已让回调点完成登记，
         // 这里重建缓存，后面的写请求才是断言依据。

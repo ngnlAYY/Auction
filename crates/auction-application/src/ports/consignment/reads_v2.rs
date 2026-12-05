@@ -1,8 +1,8 @@
 //! v2 本人与 Admin 读模型端口：含代管态、处分代、止售与允许动作。
 //!
-//! 记录类型独立于 v1 的 `PrivateListingViewKind`，旧映射因此不必认识新状态；v1 读接口对这些行
-//! 的隐藏由存储侧的可表达性过滤负责。允许动作只由领域的 `seller_actions`/`admin_actions`
-//! 产生，本模块不再写第二份规则。
+//! 记录类型独立于 v1 的 `PrivateListingViewKind`，旧映射因此不必认识新状态；仍用旧 DTO 的免登录
+//! 登记回执对这些行的隐藏由存储侧的可表达性过滤负责。允许动作只由领域的 `seller_actions`/
+//! `admin_actions` 产生，本模块不再写第二份规则。
 
 use auction_domain::UserId;
 use auction_domain::consignment::deposit::{

@@ -65,9 +65,7 @@ async fn delist_success_and_closed_replay_return_identical_receipt_with_session_
     );
     assert!(!accepted.to_string().contains(REASON));
 
-    assert!(fixture.read_port().calls.lock().unwrap().is_empty());
-    // 保留同一账本端口，切换为停用投影与关闭配置。HTTP 仍应传递原命令。
-    fixture.read = Fixture::new(false).read;
+    // 保留同一账本端口，切换为关闭配置。HTTP 仍应传递原命令。
     fixture.manage = Some(Arc::new(ManageListingService::new(fixture.command.clone(), false)));
     let replay = post(&fixture, replay_request_id).await;
     assert_eq!(accepted, replay);
@@ -89,7 +87,6 @@ async fn delist_success_and_closed_replay_return_identical_receipt_with_session_
     assert_eq!(commands[0].admin_actor, ACTOR);
     assert!(commands[0].reason.as_str() == REASON);
     assert_eq!(commands[2].command_id.as_uuid(), new_command);
-    assert!(fixture.read_port().calls.lock().unwrap().is_empty());
     assert_eq!(
         fixture.sessions.0.lock().unwrap().as_slice(),
         &[SessionCall::Touch, SessionCall::Touch, SessionCall::Touch],
@@ -147,7 +144,6 @@ async fn delist_rejections_and_unknown_outcomes_keep_distinct_codes_in_both_conf
             }
         }
         assert_eq!(fixture.command.calls.lock().unwrap().len(), 7);
-        assert!(fixture.read_port().calls.lock().unwrap().is_empty());
     }
 }
 

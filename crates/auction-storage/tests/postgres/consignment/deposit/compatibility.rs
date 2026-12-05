@@ -1,10 +1,10 @@
-//! v1 账本与读模型的兼容性：计数、详情和原命令重放都不得产生 v2 事实。
+//! v1 账本行的兼容性：v2 读模型的计数与详情照常读出，原命令重放不得产生 v2 事实。
 
 use auction_application::consignment::{
     ListingCommandOutcome, ListingCommandStore, ListingCredentialError, ListingOperation,
-    ListingPageWindow, OwnedListingRead, PrivateListingQuery, RegisterListingCommand,
-    RegistrationInput, RegistrationReplayCrypto, RegistrationRequestMac, StoredListingDecision,
-    WrappedRegistrationReplayKey,
+    ListingPageWindow, OwnedListingRead, OwnedListingReadV2, PrivateListingQuery,
+    RegisterListingCommand, RegistrationInput, RegistrationReplayCrypto, RegistrationRequestMac,
+    StoredListingDecision, WrappedRegistrationReplayKey,
 };
 use auction_domain::consignment::{
     FeeBps, ListingEquipmentIdentity, ListingMode, ListingPrice, ListingState,
@@ -154,19 +154,22 @@ async fn postgres_deposit_v1_count_detail_and_replay_are_compatible() {
         mode: None,
         state: None,
     };
-    let page = store.list_owned(seller, query).await.expect("读取 v1 列表");
+    let page = store.list_owned_v2(seller, query).await.expect("读取 v1 挂单列表");
     assert_eq!(page.total, 1);
     assert_eq!(page.items.len(), 1);
     let detail = store
-        .owned_detail(seller, Uuid::parse_str(LISTING).expect("挂单"))
+        .owned_detail_v2(seller, Uuid::parse_str(LISTING).expect("挂单"))
         .await
-        .expect("读取 v1 详情")
+        .expect("读取 v1 挂单详情")
         .expect("v1 挂单存在");
-    assert_eq!(detail.listing().listing_id, Uuid::parse_str(LISTING).expect("挂单"));
-    assert_eq!(detail.listing().price, ListingPrice::new(101).expect("价格"));
-    assert_eq!(detail.listing().view.mode(), ListingMode::Consigned);
-    assert_eq!(detail.listing().view.stored_state(), ListingState::Resolving);
-    assert_eq!(detail.listing().view.effective_state(), (ListingState::Resolving, None));
+    assert_eq!(detail.listing_id, Uuid::parse_str(LISTING).expect("挂单"));
+    assert_eq!(detail.price, ListingPrice::new(101).expect("价格"));
+    assert_eq!(detail.view.mode(), ListingMode::Consigned);
+    assert_eq!(detail.view.stored_state(), ListingState::Resolving);
+    assert_eq!(
+        (detail.view.effective_state(), detail.view.effective_reason_code()),
+        (ListingState::Resolving, None)
+    );
 
     let crypto = FixedReplayCrypto;
     let replay =

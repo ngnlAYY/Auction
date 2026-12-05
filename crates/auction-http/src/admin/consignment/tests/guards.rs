@@ -1,14 +1,13 @@
-//! 三条路由的认证、写守卫顺序及拒绝时的零业务调用。
+//! 下架路由的认证、写守卫顺序，读取会话守卫的不续期语义，以及拒绝时的零业务调用。
 
 use axum::body::Body;
 use axum::http::{HeaderValue, Method, StatusCode, header};
 
 use super::fixture::headers;
-use super::fixture::{
-    Fixture, LIST_PATH, REASON, SessionCall, body, delist_path, detail_path, failure, response,
-    send,
-};
+use super::fixture::{Fixture, LIST_PATH, REASON, SessionCall, body, delist_path, failure, send};
 use crate::admin::ADMIN_CSRF_HEADER;
+use crate::admin::consignment::AdminConsignmentState as _;
+use crate::session::authenticated_admin_session;
 
 #[tokio::test]
 async fn all_routes_reject_missing_and_expired_session_before_business() {
@@ -18,57 +17,49 @@ async fn all_routes_reject_missing_and_expired_session_before_business() {
             "auction_admin_csrf=csrf-placeholder",
             "auction_admin_session=expired-placeholder; auction_admin_csrf=csrf-placeholder",
         ] {
-            for (method, path, payload_ok) in [
-                (Method::GET, LIST_PATH.to_owned(), true),
-                (Method::GET, detail_path(), true),
-                (Method::POST, delist_path(), true),
-                (Method::GET, format!("{LIST_PATH}?not-a-filter=1"), false),
-                (Method::GET, format!("{LIST_PATH}/bad-id"), false),
-                (Method::POST, delist_path(), false),
-            ] {
+            for payload_ok in [true, false] {
                 let mut request_headers = headers();
                 request_headers.insert(header::COOKIE, HeaderValue::from_static(cookie));
-                let request_body = if payload_ok && method == Method::POST {
+                let request_body = if payload_ok {
                     Body::from(body(REASON).to_string())
                 } else {
                     request_headers.remove(header::CONTENT_TYPE);
                     Body::empty()
                 };
-                let reply =
-                    send(fixture.router(), method, &path, request_headers, request_body).await;
+                let reply = send(
+                    fixture.router(),
+                    Method::POST,
+                    &delist_path(),
+                    request_headers,
+                    request_body,
+                )
+                .await;
                 let error = failure(reply, StatusCode::UNAUTHORIZED, "unauthenticated").await;
                 assert!(!error.to_string().contains(REASON));
             }
         }
         assert_eq!(
             fixture.sessions.0.lock().unwrap().as_slice(),
-            &[
-                SessionCall::Read,
-                SessionCall::Read,
-                SessionCall::Touch,
-                SessionCall::Read,
-                SessionCall::Read,
-                SessionCall::Touch,
-            ],
+            &[SessionCall::Touch, SessionCall::Touch],
         );
         fixture.assert_no_business_calls();
     }
 }
 
+/// v1 读路由删除后，Admin 读取（含 v2 挂单读取）仍共用这一会话守卫：只校验会话 Cookie，
+/// 不要求 CSRF 请求头，也不续期。
 #[tokio::test]
 async fn reads_need_session_cookies_without_requiring_csrf_header_or_renewing() {
     let fixture = Fixture::new(true);
-    for path in [LIST_PATH, &detail_path()] {
+    for _ in 0..2 {
         let mut request_headers = headers();
         request_headers.remove(ADMIN_CSRF_HEADER);
-        let reply = send(fixture.router(), Method::GET, path, request_headers, Body::empty()).await;
-        response(reply, StatusCode::OK).await;
+        assert!(authenticated_admin_session(fixture.admin_state(), &request_headers).await.is_ok());
     }
     assert_eq!(
         fixture.sessions.0.lock().unwrap().as_slice(),
         &[SessionCall::Read, SessionCall::Read]
     );
-    assert_eq!(fixture.read_port().calls.lock().unwrap().len(), 2);
     assert!(fixture.command.calls.lock().unwrap().is_empty());
 }
 

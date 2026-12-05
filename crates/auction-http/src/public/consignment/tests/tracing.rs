@@ -13,8 +13,8 @@ use tracing::subscriber::{Interest, NoSubscriber};
 use tracing::{Dispatch, Event, Metadata, Subscriber};
 
 use crate::public::consignment::tests::fixtures::{
-    Backend, FAKE_KEY, FAKE_LINK, GOOD_ORIGIN, LISTINGS, SELLER, WriteOutcome, get, login, request,
-    router, send, setup,
+    Backend, FAKE_KEY, FAKE_LINK, GOOD_ORIGIN, LISTINGS, SELLER, STATUS, WriteOutcome, get, login,
+    request, router, send, setup,
 };
 
 #[derive(Clone, Default)]
@@ -83,23 +83,7 @@ async fn equipment_credential_is_absent_from_response_and_http_tracing() {
     send(&app, register(good_uuid)).await.assert(503, "outcome_unknown");
 
     let encoded: String = url::form_urlencoded::byte_serialize(FAKE_LINK.as_bytes()).collect();
-    send(&app, get(&format!("{LISTINGS}?unknown={encoded}"))).await.assert(400, "invalid_query");
-    send(&app, get(&format!("{LISTINGS}/{FAKE_KEY}"))).await.assert(400, "invalid_listing_id");
-
-    backend.take_calls();
-    for app in [app, router(setup(false, &backend))] {
-        for key in ["q", "category"] {
-            for prefix in ["HtTpS://fixture.invalid/", "/EqUiP/", "/EqUiP?", "KeY="] {
-                let raw = format!("{prefix}{FAKE_KEY}");
-                let encoded: String =
-                    url::form_urlencoded::byte_serialize(raw.as_bytes()).collect();
-                send(&app, get(&format!("{LISTINGS}?{key}={encoded}")))
-                    .await
-                    .assert(400, "invalid_query");
-                assert!(backend.take_calls().is_empty());
-            }
-        }
-    }
+    send(&app, get(&format!("{STATUS}?unknown={encoded}"))).await.assert(400, "invalid_query");
 
     let logs = capture.0.lock().expect("HTTP 日志");
     assert!(

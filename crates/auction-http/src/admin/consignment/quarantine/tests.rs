@@ -7,18 +7,18 @@ use std::time::Duration;
 
 use auction_application::consignment::{
     AdminDepositAction, AdminDepositDetail, AdminDepositQuery, AdminListingDetailV2,
-    AdminListingQuery, AdminListingRead, AdminListingReadV2, AdminListingRecordV2,
-    AdminObservationItem, AdminQuarantineObservation, ApplyListingLookupCommand,
-    ApplyMailProofCommand, AutoCloseListingCommand, ConsignmentError, ConsignmentFuture,
-    CustodyControlStore, DepositBusinessRejection, DepositCommandService, DepositRead,
-    DepositStatus, DispositionStore, EnvelopeStore, ExpireReservationCommand,
-    IssueReservationCommand, ListingAutoCloseEffect, ListingBusinessRejection, ListingClosed,
-    ListingCommandOutcome, ListingCommandStore, ListingLookupEffect, ListingPriceReceipt,
-    ListingReadPage, ListingRegistered, ListingStateChange, ManageListingService,
-    OperationsHoldDisposition, OperationsHoldReceipt, OwnedDepositInstructions, OwnedListingReadV2,
-    PrivateListingQuery, PrivateListingV2, QuarantineState, RecheckQuarantineCommand,
-    RecheckReceipt, RegisterListingCommand, ReleaseOperationsHoldCommand, ReleaseQuarantineCommand,
-    ReleaseReceipt, ReservationReceipt, ReservationRetired, ReservationStore, SeasonCloseCommand,
+    AdminListingQuery, AdminListingReadV2, AdminListingRecordV2, AdminObservationItem,
+    AdminQuarantineObservation, ApplyListingLookupCommand, ApplyMailProofCommand,
+    AutoCloseListingCommand, ConsignmentError, ConsignmentFuture, CustodyControlStore,
+    DepositBusinessRejection, DepositCommandService, DepositRead, DepositStatus, DispositionStore,
+    EnvelopeStore, ExpireReservationCommand, IssueReservationCommand, ListingAuctionConflict,
+    ListingAutoCloseEffect, ListingBusinessRejection, ListingClosed, ListingCommandOutcome,
+    ListingCommandStore, ListingLookupEffect, ListingPriceReceipt, ListingReadPage,
+    ListingRegistered, ListingStateChange, ManageListingService, OperationsHoldDisposition,
+    OperationsHoldReceipt, OwnedDepositInstructions, OwnedListingReadV2, PrivateListingQuery,
+    PrivateListingV2, QuarantineState, RecheckQuarantineCommand, RecheckReceipt,
+    RegisterListingCommand, ReleaseOperationsHoldCommand, ReleaseQuarantineCommand, ReleaseReceipt,
+    ReservationReceipt, ReservationRetired, ReservationStore, SeasonCloseCommand,
     SeasonCloseReceipt, SeasonNoticeCommand, SeasonNoticeReceipt, SeasonStore,
     SetOperationsHoldCommand, StartDispositionWriteCommand, WithdrawDepositCommand,
     WithdrawDepositReceipt, WriteStartOutcome,
@@ -232,6 +232,8 @@ struct Backend {
     v1_versions: Mutex<HashMap<Uuid, u64>>,
     v1_calls: Mutex<Vec<Uuid>>,
     v2_records: Mutex<Vec<AdminListingRecordV2>>,
+    /// 详情返回的碰撞条数及截断标记。
+    v2_conflicts: Mutex<(u128, bool)>,
 }
 
 impl Default for Backend {
@@ -257,6 +259,7 @@ impl Default for Backend {
             v1_versions: Mutex::new(HashMap::from([(LISTING, 3), (UNMANAGED, 1)])),
             v1_calls: Mutex::new(Vec::new()),
             v2_records: Mutex::new(Vec::new()),
+            v2_conflicts: Mutex::new((0, false)),
         }
     }
 }
@@ -300,12 +303,15 @@ impl AdminListingReadV2 for Backend {
             .iter()
             .find(|record| record.listing.listing_id == listing_id)
             .cloned();
+        let (count, conflicts_truncated) = *self.v2_conflicts.lock().expect("碰撞夹具");
+        let conflicts = (1..=count)
+            .map(|lot| ListingAuctionConflict {
+                lot_id: Uuid::from_u128(lot).into(),
+                detected_at: time(),
+            })
+            .collect();
         Box::pin(async move {
-            Ok(record.map(|record| AdminListingDetailV2 {
-                record,
-                conflicts: Vec::new(),
-                conflicts_truncated: false,
-            }))
+            Ok(record.map(|record| AdminListingDetailV2 { record, conflicts, conflicts_truncated }))
         })
     }
 }
@@ -653,10 +659,6 @@ struct TestState {
 impl AdminConsignmentState for TestState {
     fn admin_state(&self) -> &AdminApiState {
         &self.admin
-    }
-
-    fn consignment_read(&self) -> Option<&dyn AdminListingRead> {
-        None
     }
 
     fn consignment_manage(&self) -> Option<&ManageListingService> {
@@ -1438,4 +1440,97 @@ async fn release_hold_continues_after_soft_close_while_new_delist_is_refused() {
     )
     .await;
     failure(delist, StatusCode::NOT_FOUND, "consignment_disabled").await;
+}
+
+#[tokio::test]
+async fn v2_listing_filters_and_targets_reject_invalid_input_in_both_switch_states() {
+    let backend = Arc::new(Backend::default());
+    backend
+        .v2_records
+        .lock()
+        .expect("v2 记录")
+        .push(admin_record(crate::mapping::fixtures::available(fixture_uuid(0xcafe))));
+    let valid = [
+        ("world", "main"),
+        ("mode", "direct"),
+        ("state", "displayed"),
+        ("seller_user_id", "00000000-0000-0000-0000-00000000abcd"),
+        ("page", "1"),
+        ("page_size", "37"),
+    ];
+    let mut queries: Vec<String> = valid
+        .iter()
+        .flat_map(|(key, good)| [format!("{key}="), format!("{key}={good}&{key}={good}")])
+        .collect();
+    queries.extend(
+        [
+            "world=other",
+            "world=MAIN",
+            "mode=display_only",
+            "mode=CONSIGNED",
+            "state=active",
+            "state=Awaiting_deposit",
+            "seller_user_id=alice",
+            "seller_user_id=00000000-0000-0000-0000-000000000000",
+            "seller_user_id=00000000-0000-0000-0000-00000000ABCD",
+            "seller_user_id=0000000000000000000000000000abcd",
+            "page=0",
+            "page=-1",
+            "page=1.5",
+            "page=%2B1",
+            "page=4294967296",
+            "page=4294967295&page_size=200",
+            "page_size=0",
+            "page_size=-1",
+            "page_size=201",
+            "page_size=2.0",
+            "page_size=1e2",
+            "page=52&page_size=200",
+            "page=10002&page_size=1",
+            "unknown=1",
+            "world=main&w%6frld=main",
+        ]
+        .map(str::to_owned),
+    );
+    for enabled in [true, false] {
+        let app = router(setup(&backend, enabled));
+        for query in &queries {
+            let response = send(&app, get(&format!("{LISTINGS}?{query}"))).await;
+            failure(response, StatusCode::BAD_REQUEST, "invalid_query").await;
+        }
+        for invalid in [
+            "bad-id",
+            "00000000-0000-0000-0000-00000000%63afe",
+            "%ff",
+            "00000000-0000-0000-0000-000000000000",
+            "00000000-0000-0000-0000-00000000CAFE",
+            "0000000000000000000000000000cafe",
+        ] {
+            let response = send(&app, get(&format!("{LISTINGS}/{invalid}"))).await;
+            failure(response, StatusCode::BAD_REQUEST, "invalid_listing_id").await;
+        }
+        let response =
+            send(&app, get(&format!("{LISTINGS}/{}?page=1", fixture_uuid(0xcafe)))).await;
+        failure(response, StatusCode::BAD_REQUEST, "invalid_query").await;
+        // 正例：同一合法详情读取仍成功，证明拒绝来自输入而非端口。
+        let response = send(&app, get(&format!("{LISTINGS}/{}", fixture_uuid(0xcafe)))).await;
+        json(response, StatusCode::OK).await;
+    }
+}
+
+/// 不变量 6：碰撞条数与截断标记矛盾时失败关闭，不改写读模型。
+#[tokio::test]
+async fn v2_listing_detail_with_invalid_collision_shape_fails_closed() {
+    let backend = Arc::new(Backend::default());
+    backend
+        .v2_records
+        .lock()
+        .expect("v2 记录")
+        .push(admin_record(crate::mapping::fixtures::available(LISTING)));
+    let app = router(setup(&backend, true));
+    for shape in [(49, true), (51, false)] {
+        *backend.v2_conflicts.lock().expect("碰撞夹具") = shape;
+        let response = send(&app, get(&format!("{LISTINGS}/{LISTING}"))).await;
+        failure(response, StatusCode::SERVICE_UNAVAILABLE, "consignment_unavailable").await;
+    }
 }

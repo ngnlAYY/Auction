@@ -1,17 +1,13 @@
-//! 本人与运营读取复用有效态筛选，按会话权限分别投影。
+//! 私有读共用的 FROM 链、卖家筛选、Admin 运营说明与碰撞读取，以及本人原命令与匿名登记回执。
 
 use auction_application::consignment::{
-    AdminListingDetail, AdminListingQuery, AdminListingRead, AdminListingRecord,
     AnonymousRegistrationReceipt, ConsignmentError, ConsignmentFuture, ListingAuctionConflict,
-    ListingDelistReason, ListingReadPage, OwnedListingCommandReceipt, OwnedListingDecision,
-    OwnedListingRead, OwnedListingRecord, PrivateListingQuery, SellerListingAction,
-    StoredListingDecision,
+    OwnedListingCommandReceipt, OwnedListingDecision, OwnedListingRead, StoredListingDecision,
 };
 use auction_domain::consignment::ListingReason;
 use auction_domain::{CommandId, LotId, UserId};
 use auction_time::Timestamp;
-use sqlx::postgres::PgRow;
-use sqlx::{Postgres, QueryBuilder, Row};
+use sqlx::{Postgres, QueryBuilder};
 use uuid::Uuid;
 
 use crate::database::DatabaseStore;
@@ -20,7 +16,7 @@ use crate::database::consignment::reads::commands;
 use crate::database::consignment::reads::projection::{
     EQUIPMENT_JOIN, PRIVATE_COLUMNS, WORK_JOIN, private,
 };
-use crate::database::consignment::reads::{page_order, snapshot, storage_error, unavailable};
+use crate::database::consignment::reads::{snapshot, storage_error};
 
 pub(super) const ADMIN_COLUMNS: &str =
     ", l.seller_user_id, COALESCE(l.seller_game_name, s.username) AS seller_name,
@@ -38,7 +34,7 @@ pub(super) const ADMIN_JOIN: &str = " LEFT JOIN LATERAL (
 ) a ON true";
 const MAX_CONFLICTS: usize = 50;
 
-/// 旧解码器能表达的存储态；其余新态只由 v2 读模型返回。
+/// 免登录登记回执的旧 DTO 能表达的存储态；其余新态只由 v2 读模型返回。
 const V1_STATES: [&str; 6] =
     ["resolving", "displayed", "awaiting_deposit", "rejected", "expired", "closed"];
 
@@ -51,11 +47,11 @@ const V1_INEXPRESSIBLE_REASONS: [ListingReason; 4] = [
     ListingReason::LossConfirmed,
 ];
 
-/// 旧列表、总数与详情共用的可表达性谓词：失败关闭，不让旧解码器遇到新态整页报错。
+/// 免登录登记回执的可表达性谓词：回执沿用旧 DTO 的状态与原因闭集，失败关闭，不让旧解码器遇到新态报错。
 /// 判断存储态 `l.state` 在旧状态集合内、有效原因不在被排除集合内，且该挂单从未有过代管 position。
 /// 按存储态而非有效态判断与后者等价：强制原因只会把有效态推到 closed/rejected/expired，
 /// 这些都在旧集合内；代管态的存储态仍被挡住，因此不会漏放，新增状态默认被隐藏（失败关闭）。
-/// 有过 position 的挂单即使以旧原因关闭，实物可能仍在平台代管，旧页面不能显示成普通“已关闭”。
+/// 有过 position 的挂单即使以旧原因关闭，实物可能仍在平台代管，回执不能显示成普通“已关闭”。
 fn v1_expressible(sql: &mut QueryBuilder<Postgres>) {
     let reasons: Vec<&str> =
         V1_INEXPRESSIBLE_REASONS.iter().map(|reason| reason.as_str()).collect();
@@ -67,27 +63,6 @@ fn v1_expressible(sql: &mut QueryBuilder<Postgres>) {
             ") AND NOT EXISTS (SELECT 1 FROM public.consignment_custody_positions v1_position
                 WHERE v1_position.listing_id = l.id)",
         );
-}
-
-fn listing_query(
-    as_of: Timestamp,
-    page_rows: bool,
-    admin: bool,
-    prefix: &str,
-) -> QueryBuilder<Postgres> {
-    let mut sql = QueryBuilder::new(prefix);
-    sql.push(if page_rows { PRIVATE_COLUMNS } else { "SELECT count(*)" });
-    if page_rows && admin {
-        sql.push(ADMIN_COLUMNS);
-    }
-    push_listing_from(&mut sql, as_of);
-    if page_rows {
-        sql.push(EQUIPMENT_JOIN).push(WORK_JOIN);
-        if admin {
-            sql.push(ADMIN_JOIN);
-        }
-    }
-    sql
 }
 
 /// 挂单、卖家、准入与有效原因的共用 FROM 链；可表达性谓词读取有效原因，计数查询也需要这些连接。
@@ -107,109 +82,17 @@ pub(super) fn seller_filter(sql: &mut QueryBuilder<Postgres>, seller: Option<Use
     }
 }
 
-pub(super) fn list_query(
-    as_of: Timestamp,
-    query: PrivateListingQuery,
-    seller: Option<UserId>,
-    admin: bool,
-    page_rows: bool,
-    prefix: &str,
-) -> QueryBuilder<Postgres> {
-    let mut sql = listing_query(as_of, page_rows, admin, prefix);
-    sql.push(" WHERE true");
+/// 免登录登记回执附带的挂单当前事实：与 v2 读侧同一 FROM 链，只放行旧 DTO 能表达的挂单。
+fn anonymous_listing_query(as_of: Timestamp, listing_id: Uuid) -> QueryBuilder<Postgres> {
+    let mut sql = QueryBuilder::new(PRIVATE_COLUMNS);
+    push_listing_from(&mut sql, as_of);
+    sql.push(EQUIPMENT_JOIN).push(WORK_JOIN).push(" WHERE true");
     v1_expressible(&mut sql);
-    seller_filter(&mut sql, seller);
-    if let Some(world) = query.world {
-        sql.push(" AND l.world_id = ").push_bind(world.as_str());
-    }
-    if let Some(mode) = query.mode {
-        sql.push(" AND l.mode = ").push_bind(mode.as_str());
-    }
-    if let Some(state) = query.state {
-        sql.push(
-            " AND COALESCE(public.consignment_reason_state(effective.forced_reason), l.state) = ",
-        )
-        .push_bind(state.as_str());
-    }
-    if page_rows {
-        page_order(&mut sql, query.window);
-    }
-    sql
-}
-
-fn detail_query(
-    as_of: Timestamp,
-    listing_id: Uuid,
-    seller: Option<UserId>,
-    admin: bool,
-) -> QueryBuilder<Postgres> {
-    let mut sql = listing_query(as_of, true, admin, "");
-    sql.push(" WHERE true");
-    v1_expressible(&mut sql);
-    seller_filter(&mut sql, seller);
     sql.push(" AND l.id = ").push_bind(listing_id);
     sql
 }
 
-async fn read_page<T>(
-    store: &DatabaseStore,
-    query: PrivateListingQuery,
-    seller: Option<UserId>,
-    admin: bool,
-    project: fn(&PgRow, bool) -> Result<T, ConsignmentError>,
-) -> Result<ListingReadPage<T>, ConsignmentError> {
-    let (mut tx, as_of) = snapshot(store, false).await?;
-    let total: i64 = list_query(as_of, query, seller, admin, false, "")
-        .build_query_scalar()
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(storage_error)?;
-    let rows = list_query(as_of, query, seller, admin, true, "")
-        .build()
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(storage_error)?;
-    tx.commit().await.map_err(storage_error)?;
-    let paused = store.runtime_switches().external_access_paused();
-    let items = rows.iter().map(|row| project(row, paused)).collect::<Result<_, _>>()?;
-    Ok(ListingReadPage { items, total: total.cast_unsigned(), window: query.window })
-}
-
-fn owned(row: &PgRow, paused: bool) -> Result<OwnedListingRecord, ConsignmentError> {
-    let listing = private(row, paused)?;
-    let actions = if listing.view.effective_state().0.is_active() {
-        vec![SellerListingAction::Reprice, SellerListingAction::Withdraw]
-    } else {
-        Vec::new()
-    };
-    OwnedListingRecord::new(listing, actions)
-}
-
-fn admin(row: &PgRow, paused: bool) -> Result<AdminListingRecord, ConsignmentError> {
-    let listing = private(row, paused)?;
-    let reason = row
-        .try_get::<Option<String>, _>("admin_delist_reason")
-        .map_err(storage_error)?
-        .map(ListingDelistReason::new)
-        .transpose()
-        .map_err(unavailable)?;
-    if listing.view.effective_state().1 == Some(ListingReason::AdminDelisted) && reason.is_none() {
-        // 现有写入器强制记录运营说明。缺少成功审计时无法可靠恢复说明。
-        return Err(ConsignmentError::Unavailable);
-    }
-    let can_delist = listing.view.effective_state().0.is_active();
-    AdminListingRecord::new(
-        listing,
-        row.try_get::<Option<Uuid>, _>("seller_user_id")
-            .map_err(storage_error)?
-            .map(UserId::from_uuid),
-        row.try_get("seller_name").map_err(storage_error)?,
-        reason,
-        can_delist,
-    )
-}
-
-/// 最近的拍卖碰撞及是否截断；v1 与 v2 Admin 详情共用，保证同一排序与上限。
+/// v2 Admin 详情的最近拍卖碰撞及是否截断，保证固定排序与上限。
 pub(super) async fn read_conflicts(
     tx: &mut sqlx::PgConnection,
     listing_id: Uuid,
@@ -235,7 +118,7 @@ pub(super) async fn read_conflicts(
     Ok((conflicts, truncated))
 }
 
-/// 匿名登记的原决定；受理时附带挂单当前事实（与 v1 私有视图同一投影）。
+/// 匿名登记的原决定；受理时附带挂单当前事实（旧私有视图投影）。
 pub(super) async fn anonymous_registration(
     store: &DatabaseStore,
     command_id: CommandId,
@@ -249,7 +132,7 @@ pub(super) async fn anonymous_registration(
         return Ok(Some(AnonymousRegistrationReceipt { command, listing: None }));
     };
     let (mut tx, as_of) = snapshot(store, false).await?;
-    let row = detail_query(as_of, registered.listing_id(), None, false)
+    let row = anonymous_listing_query(as_of, registered.listing_id())
         .build()
         .fetch_optional(&mut *tx)
         .await
@@ -261,70 +144,12 @@ pub(super) async fn anonymous_registration(
 }
 
 impl OwnedListingRead for DatabaseStore {
-    fn list_owned(
-        &self,
-        seller_user_id: UserId,
-        query: PrivateListingQuery,
-    ) -> ConsignmentFuture<'_, ListingReadPage<OwnedListingRecord>> {
-        Box::pin(read_page(self, query, Some(seller_user_id), false, owned))
-    }
-
-    fn owned_detail(
-        &self,
-        seller_user_id: UserId,
-        listing_id: Uuid,
-    ) -> ConsignmentFuture<'_, Option<OwnedListingRecord>> {
-        Box::pin(async move {
-            let (mut tx, as_of) = snapshot(self, false).await?;
-            let row = detail_query(as_of, listing_id, Some(seller_user_id), false)
-                .build()
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(storage_error)?;
-            tx.commit().await.map_err(storage_error)?;
-            let paused = self.runtime_switches().external_access_paused();
-            row.as_ref().map(|row| owned(row, paused)).transpose()
-        })
-    }
-
     fn owned_command(
         &self,
         seller_user_id: UserId,
         command_id: CommandId,
     ) -> ConsignmentFuture<'_, Option<OwnedListingCommandReceipt>> {
         Box::pin(commands::owned_command(self, seller_user_id, command_id))
-    }
-}
-
-impl AdminListingRead for DatabaseStore {
-    fn list_admin(
-        &self,
-        query: AdminListingQuery,
-    ) -> ConsignmentFuture<'_, ListingReadPage<AdminListingRecord>> {
-        Box::pin(read_page(self, query.listings, query.seller_user_id, true, admin))
-    }
-
-    fn admin_detail(&self, listing_id: Uuid) -> ConsignmentFuture<'_, Option<AdminListingDetail>> {
-        Box::pin(async move {
-            let (mut tx, as_of) = snapshot(self, false).await?;
-            let row = detail_query(as_of, listing_id, None, true)
-                .build()
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(storage_error)?;
-            let Some(row) = row else {
-                tx.commit().await.map_err(storage_error)?;
-                return Ok(None);
-            };
-            let (conflicts, conflicts_truncated) = read_conflicts(&mut tx, listing_id).await?;
-            tx.commit().await.map_err(storage_error)?;
-
-            Ok(Some(AdminListingDetail {
-                record: admin(&row, self.runtime_switches().external_access_paused())?,
-                conflicts_truncated,
-                conflicts,
-            }))
-        })
     }
 }
 

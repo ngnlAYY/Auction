@@ -5,7 +5,7 @@
 //! 白名单列，不读预约码、装备 key 或原信正文（不变量 7）。
 
 mod project;
-mod query;
+pub(super) mod query;
 
 use auction_application::consignment::{
     AdminListingDetailV2, AdminListingQuery, AdminListingReadV2, AdminListingRecordV2,
@@ -35,12 +35,12 @@ async fn read_page<T>(
     project: fn(&PgRow, bool) -> Result<T, ConsignmentError>,
 ) -> Result<ListingReadPage<T>, ConsignmentError> {
     let (mut tx, as_of) = snapshot(store, false).await?;
-    let total: i64 = list_query(as_of, query, seller, admin, false)
+    let total: i64 = list_query(as_of, query, seller, admin, false, "")
         .build_query_scalar()
         .fetch_one(&mut *tx)
         .await
         .map_err(storage_error)?;
-    let rows = list_query(as_of, query, seller, admin, true)
+    let rows = list_query(as_of, query, seller, admin, true, "")
         .build()
         .fetch_all(&mut *tx)
         .await

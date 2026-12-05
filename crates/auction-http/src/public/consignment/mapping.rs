@@ -3,15 +3,13 @@
 use auction_application::consignment::{
     AnonymousRegistrationReceipt, ConsignmentError, ListingClosed, ListingPageWindow,
     ListingPriceDisposition, ListingPriceReceipt, ListingReadPage, ListingRegistered,
-    MAX_LISTING_LOOKUP_ATTEMPTS, OwnedListingCommandReceipt, OwnedListingDecision,
-    OwnedListingRecord, PrivateListingViewKind, PublicListingDetail, PublicListingState,
-    PublicListingSummary, SellerListingAction, StoredListingDecision,
+    OwnedListingCommandReceipt, OwnedListingDecision, StoredListingDecision,
 };
 use auction_contracts as dto;
 use auction_domain::CommandId;
-use auction_domain::consignment::{ListingMode, quote_v1};
+use auction_domain::consignment::ListingMode;
 
-use crate::mapping::{equipment_level, equipment_view, wire_code};
+use crate::mapping::wire_code;
 
 pub(super) fn page<T, U>(
     page: ListingReadPage<T>,
@@ -39,13 +37,6 @@ pub(super) fn domain_mode(mode: dto::ListingMode) -> ListingMode {
     }
 }
 
-fn wire_mode(mode: ListingMode) -> dto::ListingMode {
-    match mode {
-        ListingMode::Direct => dto::ListingMode::Direct,
-        ListingMode::Consigned => dto::ListingMode::Consigned,
-    }
-}
-
 pub(super) fn price(value: i64) -> Result<dto::ListingPrice, ConsignmentError> {
     dto::ListingPrice::new(value).ok_or(ConsignmentError::Unavailable)
 }
@@ -55,130 +46,6 @@ pub(super) fn version(value: u64) -> Result<dto::ListingVersion, ConsignmentErro
         return Err(ConsignmentError::Unavailable);
     };
     dto::ListingVersion::new(value).ok_or(ConsignmentError::Unavailable)
-}
-
-pub(super) fn public_summary(
-    entry: PublicListingSummary,
-) -> Result<dto::ListingSummary, ConsignmentError> {
-    let (mode, state) = match entry.state {
-        PublicListingState::Displayed => {
-            (dto::ListingMode::Direct, dto::PublicListingState::Displayed)
-        }
-        PublicListingState::AwaitingDeposit => {
-            (dto::ListingMode::Consigned, dto::PublicListingState::AwaitingDeposit)
-        }
-    };
-    Ok(dto::ListingSummary {
-        listing_id: entry.listing_id,
-        version: version(entry.version.value())?,
-        mode,
-        state,
-        world_id: wire_code(entry.identity.world_id())?,
-        external_equipment_id: entry.identity.external_equipment_id().to_owned(),
-        name: entry.name,
-        category: entry.category,
-        level: equipment_level(entry.level),
-        price: price(entry.price.value())?,
-        seller_name: entry.seller_name,
-        seller_verified: entry.seller_verified,
-        updated_at: entry.updated_at,
-        expires_at: entry.expires_at,
-        purchasable: false,
-    })
-}
-
-pub(super) fn public_detail(
-    entry: PublicListingDetail,
-) -> Result<dto::ListingDetail, ConsignmentError> {
-    Ok(dto::ListingDetail {
-        summary: public_summary(entry.summary)?,
-        equipment: equipment_view(&entry.equipment),
-    })
-}
-
-pub(super) fn owned(entry: OwnedListingRecord) -> Result<dto::OwnedListing, ConsignmentError> {
-    let listing = entry.listing();
-    let (effective_state, effective_reason) = listing.view.effective_state();
-    let pricing_version = dto::ListingPricingVersion::new(i64::from(listing.pricing_version))
-        .ok_or(ConsignmentError::Unavailable)?;
-    let quote = quote_v1(listing.price, listing.fee_bps);
-    Ok(dto::OwnedListing {
-        listing_id: listing.listing_id,
-        version: version(listing.version.value())?,
-        world_id: wire_code(listing.identity.world_id())?,
-        external_equipment_id: listing.identity.external_equipment_id().to_owned(),
-        mode: wire_mode(listing.view.mode()),
-        price: price(listing.price.value())?,
-        pricing_version,
-        fee_bps: dto::ListingFeeBps::new(i64::from(listing.fee_bps.value()))
-            .ok_or(ConsignmentError::Unavailable)?,
-        estimated_fee: quote.fee,
-        estimated_seller_amount: quote.seller_amount,
-        created_at: listing.created_at,
-        updated_at: listing.updated_at,
-        expires_at: listing.expires_at,
-        stored_state: wire_code(listing.view.stored_state().as_str())?,
-        effective_state: wire_code(effective_state.as_str())?,
-        effective_reason: effective_reason.map(|reason| wire_code(reason.as_str())).transpose()?,
-        allowed_actions: entry
-            .allowed_actions()
-            .iter()
-            .map(|action| match action {
-                SellerListingAction::Reprice => dto::ListingAction::Reprice,
-                SellerListingAction::Withdraw => dto::ListingAction::Withdraw,
-            })
-            .collect(),
-        view: owned_view(listing.view.kind())?,
-    })
-}
-
-fn owned_view(view: &PrivateListingViewKind) -> Result<dto::ListingView, ConsignmentError> {
-    Ok(match view {
-        PrivateListingViewKind::Resolving(progress) => dto::ListingView::Resolving {
-            progress: dto::LookupProgress {
-                attempts: i64::from(progress.attempts()),
-                max_attempts: i64::from(MAX_LISTING_LOOKUP_ATTEMPTS),
-                next_attempt_at: progress.next_attempt_at,
-                last_reason: progress
-                    .last_reason
-                    .map(|reason| wire_code(reason.as_str()))
-                    .transpose()?,
-                paused: progress.paused,
-                deadline_at: progress.deadline_at,
-            },
-        },
-        PrivateListingViewKind::LookupFailed { reason, last_lookup_reason } => {
-            dto::ListingView::LookupFailed {
-                reason: wire_code(reason.as_str())?,
-                last_lookup_reason: last_lookup_reason
-                    .map(|reason| wire_code(reason.as_str()))
-                    .transpose()?,
-            }
-        }
-        PrivateListingViewKind::Ineligible { equipment: details, reason } => {
-            dto::ListingView::Ineligible {
-                equipment: equipment_view(details),
-                reason: wire_code(reason.as_str())?,
-            }
-        }
-        PrivateListingViewKind::Displayed(details) => {
-            dto::ListingView::Displayed { equipment: equipment_view(details) }
-        }
-        PrivateListingViewKind::AwaitingDeposit(details) => dto::ListingView::AwaitingDeposit {
-            equipment: equipment_view(details),
-            accepts_mail: false,
-        },
-        PrivateListingViewKind::Closed { reason, equipment: details } => dto::ListingView::Closed {
-            reason: wire_code(reason.as_str())?,
-            equipment: details.as_ref().map(equipment_view),
-        },
-        PrivateListingViewKind::Expired { reason, equipment: details } => {
-            dto::ListingView::Expired {
-                reason: wire_code(reason.as_str())?,
-                equipment: details.as_ref().map(equipment_view),
-            }
-        }
-    })
 }
 
 pub(super) fn registered(

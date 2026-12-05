@@ -6,20 +6,14 @@ use std::time::Duration;
 
 use auction_application::admin::EquipmentKeySealerPort;
 use auction_application::consignment::{
-    AdminDelistListingCommand, AdminListingDetail, AdminListingQuery, AdminListingRead,
-    AdminListingRecord, ApplyListingLookupCommand, AutoCloseListingCommand, ConsignmentError,
-    ConsignmentFuture, ListingAutoCloseEffect, ListingClosed, ListingCommandOutcome,
-    ListingCommandStore, ListingLookupEffect, ListingLookupProgress, ListingPriceReceipt,
-    ListingReadPage, ListingRegistered, ManageListingService, PrivateListing, PrivateListingView,
-    PrivateListingViewKind, RegisterListingCommand, RegistrationReplayCrypto,
+    AdminDelistListingCommand, ApplyListingLookupCommand, AutoCloseListingCommand,
+    ConsignmentError, ConsignmentFuture, ListingAutoCloseEffect, ListingClosed,
+    ListingCommandOutcome, ListingCommandStore, ListingLookupEffect, ListingPriceReceipt,
+    ListingRegistered, ManageListingService, RegisterListingCommand, RegistrationReplayCrypto,
     RepriceListingCommand, WithdrawListingCommand,
 };
 use auction_application::core::{ApplicationError, ApplicationFuture, SessionError};
 use auction_application::public::{AdminLoginResult, AdminSessionIdentity, AdminSessionPort};
-use auction_domain::consignment::{
-    FeeBps, ListingEquipmentIdentity, ListingMode, ListingPrice, ListingReason, ListingState,
-    ListingVersion,
-};
 use auction_time::Timestamp;
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -32,12 +26,11 @@ use uuid::Uuid;
 use super::super::{AdminConsignmentState, mount};
 use crate::admin::ADMIN_CSRF_HEADER;
 use crate::middleware::security::{AdminHttpSecurity, HttpSecurityOptions};
-use crate::server::contract_fixtures::{admin_address, time};
+use crate::server::contract_fixtures::admin_address;
 use crate::state::AdminApiState;
 
 pub(super) const LIST_PATH: &str = "/api/v1/admin/consignment/listings";
 pub(super) const LISTING: Uuid = Uuid::from_u128(0xcafe);
-pub(super) const SELLER: Uuid = Uuid::from_u128(0xabcd);
 pub(super) const COMMAND: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0cab);
 pub(super) const ACTOR: &str = "fixture-admin";
 pub(super) const ORIGIN: &str = "https://admin.example.invalid";
@@ -67,41 +60,6 @@ pub(super) fn headers() -> HeaderMap {
         ),
         (ADMIN_CSRF_HEADER.parse().unwrap(), HeaderValue::from_static("csrf-placeholder")),
     ])
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum ReadCall {
-    List(AdminListingQuery),
-    Detail(Uuid),
-}
-
-pub(super) struct ReadPort {
-    pub(super) calls: Mutex<Vec<ReadCall>>,
-    pub(super) record: AdminListingRecord,
-    pub(super) detail: Result<Option<AdminListingDetail>, ConsignmentError>,
-    pub(super) list_error: Option<ConsignmentError>,
-}
-
-impl AdminListingRead for ReadPort {
-    fn list_admin(
-        &self,
-        query: AdminListingQuery,
-    ) -> ConsignmentFuture<'_, ListingReadPage<AdminListingRecord>> {
-        self.calls.lock().unwrap().push(ReadCall::List(query));
-        Box::pin(async move {
-            if let Some(error) = self.list_error {
-                return Err(error);
-            }
-            let window = query.listings.window;
-            let items = if window.offset() == 0 { vec![self.record.clone()] } else { Vec::new() };
-            Ok(ListingReadPage { items, total: 1, window })
-        })
-    }
-
-    fn admin_detail(&self, listing_id: Uuid) -> ConsignmentFuture<'_, Option<AdminListingDetail>> {
-        self.calls.lock().unwrap().push(ReadCall::Detail(listing_id));
-        Box::pin(async move { self.detail.clone() })
-    }
 }
 
 type WriteResult = Result<ListingCommandOutcome<ListingClosed>, ConsignmentError>;
@@ -235,7 +193,6 @@ impl AdminSessionPort for SessionPort {
 pub(super) struct Fixture {
     admin: AdminApiState,
     pub(super) sessions: Arc<SessionPort>,
-    pub(super) read: Option<Arc<ReadPort>>,
     pub(super) command: Arc<CommandPort>,
     pub(super) manage: Option<Arc<ManageListingService>>,
 }
@@ -243,10 +200,6 @@ pub(super) struct Fixture {
 impl AdminConsignmentState for Fixture {
     fn admin_state(&self) -> &AdminApiState {
         &self.admin
-    }
-
-    fn consignment_read(&self) -> Option<&dyn AdminListingRead> {
-        self.read.as_deref().map(|port| port as &dyn AdminListingRead)
     }
 
     fn consignment_manage(&self) -> Option<&ManageListingService> {
@@ -303,66 +256,18 @@ impl Fixture {
             None,
             security,
         );
-        let read = Arc::new(read_port(enabled));
         let command = Arc::new(CommandPort::default());
         let manage = Arc::new(ManageListingService::new(command.clone(), enabled));
-        Self { admin, sessions, read: Some(read), command, manage: Some(manage) }
+        Self { admin, sessions, command, manage: Some(manage) }
     }
 
     pub(super) fn router(&self) -> Router {
         mount(Router::new()).with_state(self.clone())
     }
 
-    pub(super) fn read_port(&self) -> &ReadPort {
-        self.read.as_deref().unwrap()
-    }
-
-    pub(super) fn read_port_mut(&mut self) -> &mut ReadPort {
-        Arc::get_mut(self.read.as_mut().unwrap()).unwrap()
-    }
-
     pub(super) fn assert_no_business_calls(&self) {
-        assert!(self.read_port().calls.lock().unwrap().is_empty());
         assert!(self.command.calls.lock().unwrap().is_empty());
     }
-}
-
-fn read_port(enabled: bool) -> ReadPort {
-    let deadline = time() + auction_time::Duration::hours(24);
-    let view = if enabled {
-        PrivateListingViewKind::Resolving(
-            ListingLookupProgress::new(0, Some(time()), None, false, deadline).unwrap(),
-        )
-    } else {
-        PrivateListingViewKind::Closed { reason: ListingReason::ServiceDisabled, equipment: None }
-    };
-    let private = PrivateListing {
-        listing_id: LISTING,
-        version: ListingVersion::new(7).unwrap(),
-        identity: ListingEquipmentIdentity::new("isekai", "42").unwrap(),
-        price: ListingPrice::new(101).unwrap(),
-        pricing_version: 1,
-        fee_bps: FeeBps::DEFAULT_CONSIGNED,
-        created_at: time(),
-        updated_at: time(),
-        expires_at: deadline,
-        view: PrivateListingView::new(ListingMode::Consigned, ListingState::Resolving, view)
-            .unwrap(),
-    };
-    let record = AdminListingRecord::new(
-        private,
-        Some(SELLER.into()),
-        "fixture-seller".to_owned(),
-        None,
-        enabled,
-    )
-    .unwrap();
-    let detail = AdminListingDetail {
-        record: record.clone(),
-        conflicts: Vec::new(),
-        conflicts_truncated: false,
-    };
-    ReadPort { calls: Mutex::default(), record, detail: Ok(Some(detail)), list_error: None }
 }
 
 pub(super) async fn send(
@@ -376,10 +281,6 @@ pub(super) async fn send(
     *request.headers_mut() = headers;
     request.extensions_mut().insert(admin_address());
     router.oneshot(request).await.unwrap()
-}
-
-pub(super) async fn get(fixture: &Fixture, path: &str) -> Response {
-    send(fixture.router(), Method::GET, path, headers(), Body::empty()).await
 }
 
 pub(super) async fn delist(fixture: &Fixture, payload: Value) -> Response {

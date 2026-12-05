@@ -623,6 +623,32 @@ async fn secrets_are_absent_from_responses_and_logs_on_every_order_and_purchase_
         record(send(&app, purchase_request(&body)).await);
     }
 
+    // 公开目录：未知键与凭证形态的名称/分类、非法详情路径，开关两态都在读取前以 400 拒绝。
+    let catalog = "/api/v2/consignment/listings";
+    let disabled = router_with(&purchases, false);
+    for app in [&app, &disabled] {
+        let mut queries = vec![format!("unknown={encoded}")];
+        for key in ["q", "category"] {
+            for prefix in ["HtTpS://fixture.invalid/", "/EqUiP/", "/EqUiP?", "KeY="] {
+                let raw = format!("{prefix}{FAKE_KEY}");
+                let value: String = url::form_urlencoded::byte_serialize(raw.as_bytes()).collect();
+                queries.push(format!("{key}={value}"));
+            }
+        }
+        for query in queries {
+            let wire =
+                send(app, request(Method::GET, &format!("{catalog}?{query}"), Body::empty(), None))
+                    .await;
+            assert_eq!(wire.body["code"], "invalid_query", "{query}");
+            assert_eq!(record(wire), 400, "{query}");
+        }
+        let wire =
+            send(app, request(Method::GET, &format!("{catalog}/{FAKE_KEY}"), Body::empty(), None))
+                .await;
+        assert_eq!(wire.body["code"], "invalid_listing_id");
+        assert_eq!(record(wire), 400);
+    }
+
     for text in &bodies {
         for secret in [FAKE_KEY, FAKE_LINK, FAKE_CODE] {
             assert!(!text.contains(secret), "响应含秘密：{text}");

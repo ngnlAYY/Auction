@@ -2,6 +2,7 @@
 
 mod direct;
 mod fixtures;
+mod input;
 mod mutations;
 mod reads;
 pub(in crate::public::consignment) mod sessions;

@@ -15,8 +15,8 @@ use auction_application::admin::{
 };
 use auction_application::auction::{AuctionLifecycleCommandPort, AuctionLifecyclePolicy};
 use auction_application::consignment::{
-    AdminListingRead, DepositCommandService, ListingCommandStore, LossCaseAdminService,
-    ManageListingService, OrderAdminService, PositionLossConfirmService,
+    DepositCommandService, ListingCommandStore, LossCaseAdminService, ManageListingService,
+    OrderAdminService, PositionLossConfirmService,
 };
 use auction_application::delivery::{DeliveryAdminPort, DeliverySentConfirmationPort};
 use auction_application::operations::{
@@ -415,14 +415,13 @@ pub(super) async fn configure_state(
     Ok((state, Some(heartbeat), Some([runtime_switch_task, mail_template_task])))
 }
 
-fn configure_consignment<S: AdminListingRead + ListingCommandStore + 'static>(
+fn configure_consignment<S: ListingCommandStore + 'static>(
     state: AdminApiState,
     config: &AppConfig,
     store: Arc<S>,
 ) -> AdminApiState {
-    // 不变量 1、6：停用仍需读取历史与仲裁原下架命令，首次操作由持久有效态约束。
+    // 不变量 1、6：停用仍需仲裁原下架命令，首次操作由持久有效态约束。
     state.with_consignment(AdminConsignmentCapabilities {
-        read: Some(store.clone()),
         manage: Some(Arc::new(ManageListingService::new(store, config.consignment.enabled()))),
     })
 }
@@ -521,10 +520,9 @@ mod tests {
 
     use auction_application::admin::EquipmentKeySealerPort;
     use auction_application::consignment::{
-        AdminDelistListingCommand, AdminListingDetail, AdminListingQuery, AdminListingRead,
-        AdminListingRecord, ApplyListingLookupCommand, AutoCloseListingCommand, ConsignmentFuture,
-        ListingAutoCloseEffect, ListingClosed, ListingCommandOutcome, ListingCommandStore,
-        ListingLookupEffect, ListingPriceReceipt, ListingReadPage, ListingRegistered,
+        AdminDelistListingCommand, ApplyListingLookupCommand, AutoCloseListingCommand,
+        ConsignmentFuture, ListingAutoCloseEffect, ListingClosed, ListingCommandOutcome,
+        ListingCommandStore, ListingLookupEffect, ListingPriceReceipt, ListingRegistered,
         OrderAdminService, OrderAdminStore, OrderResolveReceipt, RecheckOrderCommand,
         RecheckOrderReceipt, RegisterListingCommand, RegistrationReplayCrypto,
         RepriceListingCommand, ResolveOrderCommand, StoredListingDecision, WithdrawListingCommand,
@@ -555,14 +553,11 @@ mod tests {
     const REASON: &str = "运营夹具下架";
 
     #[tokio::test]
-    async fn consignment_disabled_preserves_admin_list_and_delist_replay() {
+    async fn consignment_disabled_preserves_admin_delist_replay() {
         let config = disabled_config();
         let state = session_state(&config);
         let app =
             configure_router(configure_consignment(state, &config, Arc::new(ConsignmentStore)));
-        let page = send(&app, "GET", &format!("{LIST}?state=closed&page_size=37"), None).await;
-        assert_eq!(page["data"]["items"], json!([]));
-        assert_eq!(page["data"]["page_size"], 37);
         let receipt = send(
             &app,
             "POST",
@@ -778,25 +773,6 @@ mod tests {
     }
 
     struct ConsignmentStore;
-
-    impl AdminListingRead for ConsignmentStore {
-        fn list_admin(
-            &self,
-            query: AdminListingQuery,
-        ) -> ConsignmentFuture<'_, ListingReadPage<AdminListingRecord>> {
-            assert_eq!(query.listings.window.page_size(), 37);
-            Box::pin(async move {
-                Ok(ListingReadPage { items: vec![], total: 0, window: query.listings.window })
-            })
-        }
-
-        fn admin_detail(
-            &self,
-            _listing_id: Uuid,
-        ) -> ConsignmentFuture<'_, Option<AdminListingDetail>> {
-            panic!("测试不读详情")
-        }
-    }
 
     impl ListingCommandStore for ConsignmentStore {
         fn register<'a>(

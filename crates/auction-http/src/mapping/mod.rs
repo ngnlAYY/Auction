@@ -6,6 +6,8 @@ mod cursor;
 #[cfg(test)]
 pub(crate) mod fixtures;
 mod listing_v2;
+#[cfg(test)]
+mod tests;
 mod timestamp;
 
 pub(crate) use cursor::{

@@ -579,10 +579,10 @@ mod tests {
         for (method, path, api) in [
             ("GET", "/consignment", false),
             ("GET", "/consignment/listings/00000000-0000-4000-8000-000000000008", false),
-            ("GET", "/api/v1/admin/consignment/listings", true),
+            ("GET", "/api/v2/admin/consignment/listings", true),
             (
                 "GET",
-                "/api/v1/admin/consignment/listings/00000000-0000-4000-8000-000000000008",
+                "/api/v2/admin/consignment/listings/00000000-0000-4000-8000-000000000008",
                 true,
             ),
             (

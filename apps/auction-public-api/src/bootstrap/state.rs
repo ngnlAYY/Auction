@@ -598,12 +598,11 @@ mod tests {
         AdminDelistListingCommand, ApplyListingLookupCommand, AutoCloseListingCommand,
         ConsignmentError, ConsignmentFuture, ListingAutoCloseEffect, ListingClosed,
         ListingCommandOutcome, ListingCommandStore, ListingEquipmentUrlValidator,
-        ListingLookupEffect, ListingPriceDisposition, ListingPriceReceipt, ListingReadPage,
-        ListingRegistered, ListingRegistrationAvailability, ListingRegistrationPolicy,
-        ListingWorlds, OwnedListingCommandReceipt, OwnedListingDecision, OwnedListingRead,
-        OwnedListingRecord, PrivateListingQuery, PublicListingDetail, PublicListingQuery,
-        PublicListingRead, PublicListingSummary, RegisterListingCommand, RegistrationReplayCrypto,
-        RepriceListingCommand, StoredListingDecision, WithdrawListingCommand,
+        ListingLookupEffect, ListingPriceDisposition, ListingPriceReceipt, ListingRegistered,
+        ListingRegistrationAvailability, ListingRegistrationPolicy, ListingWorlds,
+        OwnedListingCommandReceipt, OwnedListingDecision, OwnedListingRead, PublicListingRead,
+        RegisterListingCommand, RegistrationReplayCrypto, RepriceListingCommand,
+        StoredListingDecision, WithdrawListingCommand,
     };
     use auction_application::core::ApplicationFuture;
     use auction_application::public::{
@@ -638,7 +637,7 @@ mod tests {
 
     const STATUS: &str = "/api/v1/consignment/status";
     const REGISTER: &str = "/api/v1/consignment/listings";
-    const OWNED: &str = "/api/v1/me/consignment/listings";
+    const CATALOG: &str = "/api/v2/consignment/listings";
     const SELLER: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0001);
     const LISTING: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0002);
     const REGISTER_COMMAND: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0003);
@@ -714,7 +713,7 @@ mod tests {
             assert_eq!(status["data"]["fee_bps"], 175);
             assert_eq!(status["data"]["registration_ready"], false);
 
-            let catalog = send(&app, "GET", REGISTER, None, expected_status).await;
+            let catalog = send(&app, "GET", CATALOG, None, expected_status).await;
             assert_eq!(catalog["code"], expected_code);
 
             let capabilities =
@@ -774,7 +773,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn consignment_disabled_preserves_owned_history_and_command_replay() {
+    async fn consignment_disabled_preserves_command_receipt_and_replay() {
         let config = load_config(false);
         let store = Arc::new(ConsignmentStore { replay: true, ..Default::default() });
         let app = router_with_store(
@@ -783,9 +782,6 @@ mod tests {
             &store,
             Some(fixture_equipment_keyring()),
         );
-        let history = send(&app, "GET", OWNED, None, StatusCode::OK).await;
-        assert_eq!(history["data"]["items"], json!([]));
-
         let receipt = send(
             &app,
             "GET",
@@ -972,20 +968,6 @@ mod tests {
     }
 
     impl PublicListingRead for ConsignmentStore {
-        fn list_public(
-            &self,
-            _query: PublicListingQuery,
-        ) -> ConsignmentFuture<'_, ListingReadPage<PublicListingSummary>> {
-            panic!("测试不读公开列表")
-        }
-
-        fn public_detail(
-            &self,
-            _listing_id: Uuid,
-        ) -> ConsignmentFuture<'_, Option<PublicListingDetail>> {
-            panic!("测试不读公开详情")
-        }
-
         fn anonymous_command(
             &self,
             _command_id: CommandId,
@@ -1010,25 +992,6 @@ mod tests {
     }
 
     impl OwnedListingRead for ConsignmentStore {
-        fn list_owned(
-            &self,
-            seller: UserId,
-            query: PrivateListingQuery,
-        ) -> ConsignmentFuture<'_, ListingReadPage<OwnedListingRecord>> {
-            assert_eq!(seller.as_uuid(), SELLER);
-            Box::pin(async move {
-                Ok(ListingReadPage { items: vec![], total: 0, window: query.window })
-            })
-        }
-
-        fn owned_detail(
-            &self,
-            _seller: UserId,
-            _listing_id: Uuid,
-        ) -> ConsignmentFuture<'_, Option<OwnedListingRecord>> {
-            panic!("测试不读本人详情")
-        }
-
         fn owned_command(
             &self,
             seller: UserId,

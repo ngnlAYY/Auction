@@ -1,4 +1,4 @@
-//! v2 读查询：与 v1 同一有效态 FROM 链，不带可表达性过滤，另连 position、有效止售与撤回意愿。
+//! v2 读查询：共用有效态 FROM 链，不带可表达性过滤，另连 position、有效止售与撤回意愿。
 
 use auction_application::consignment::PrivateListingQuery;
 use auction_domain::UserId;
@@ -39,8 +39,15 @@ LEFT JOIN LATERAL (
     ORDER BY c.occurred_at DESC, c.id DESC LIMIT 1
 ) hold ON true";
 
-fn listing_query(as_of: Timestamp, page_rows: bool, admin: bool) -> QueryBuilder<Postgres> {
-    let mut sql = QueryBuilder::new(if page_rows { PRIVATE_COLUMNS } else { "SELECT count(*)" });
+/// `prefix` 只供 PG 测试前置 `EXPLAIN`，生产调用传空串。
+fn listing_query(
+    as_of: Timestamp,
+    page_rows: bool,
+    admin: bool,
+    prefix: &str,
+) -> QueryBuilder<Postgres> {
+    let mut sql = QueryBuilder::new(prefix);
+    sql.push(if page_rows { PRIVATE_COLUMNS } else { "SELECT count(*)" });
     if page_rows {
         sql.push(CUSTODY_COLUMNS);
         if admin {
@@ -72,15 +79,16 @@ fn owner_filter(sql: &mut QueryBuilder<Postgres>, seller: Option<UserId>, admin:
     }
 }
 
-/// 行查询与 `count(*)` 共用同一组筛选；`state` 取有效态，与 v1 的筛选口径一致。
-pub(super) fn list_query(
+/// 行查询与 `count(*)` 共用同一组筛选；`state` 取有效态。
+pub(in crate::database::consignment::reads) fn list_query(
     as_of: Timestamp,
     query: PrivateListingQuery,
     seller: Option<UserId>,
     admin: bool,
     page_rows: bool,
+    prefix: &str,
 ) -> QueryBuilder<Postgres> {
-    let mut sql = listing_query(as_of, page_rows, admin);
+    let mut sql = listing_query(as_of, page_rows, admin, prefix);
     sql.push(" WHERE true");
     owner_filter(&mut sql, seller, admin);
     if let Some(world) = query.world {
@@ -107,7 +115,7 @@ pub(super) fn detail_query(
     seller: Option<UserId>,
     admin: bool,
 ) -> QueryBuilder<Postgres> {
-    let mut sql = listing_query(as_of, true, admin);
+    let mut sql = listing_query(as_of, true, admin, "");
     sql.push(" WHERE true");
     owner_filter(&mut sql, seller, admin);
     sql.push(" AND l.id = ").push_bind(listing_id);

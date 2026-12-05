@@ -11,8 +11,8 @@ use auction_application::admin::{
 };
 use auction_application::auction::AuctionLifecycleCommandPort;
 use auction_application::consignment::{
-    AdminListingRead, AdminOrderRead, DepositCommandService, DepositRead, LossCaseAdminService,
-    ManageListingService, OrderAdminService, PositionLossConfirmService,
+    AdminOrderRead, DepositCommandService, DepositRead, LossCaseAdminService, ManageListingService,
+    OrderAdminService, PositionLossConfirmService,
 };
 use auction_application::delivery::DeliveryAdminPort;
 use auction_application::forum::PublicForumReader;
@@ -538,10 +538,6 @@ impl AdminApiState {
 impl AdminConsignmentState for AdminApiState {
     fn admin_state(&self) -> &Self {
         self
-    }
-
-    fn consignment_read(&self) -> Option<&dyn AdminListingRead> {
-        self.consignment.read.as_deref()
     }
 
     fn consignment_manage(&self) -> Option<&ManageListingService> {

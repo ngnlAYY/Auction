@@ -11,13 +11,12 @@ use auction_application::consignment::{
     AutoCloseListingCommand, ConsignmentError, ConsignmentFuture, ListingAutoCloseEffect,
     ListingBusinessRejection, ListingClosed, ListingCommandOutcome, ListingCommandRejection,
     ListingCommandStore, ListingCredentialError, ListingEquipmentReference,
-    ListingEquipmentUrlValidator, ListingLookupEffect, ListingPageWindow, ListingPriceDisposition,
-    ListingPriceReceipt, ListingReadPage, ListingRegistered, ListingRegistrationAvailability,
+    ListingEquipmentUrlValidator, ListingLookupEffect, ListingPriceDisposition,
+    ListingPriceReceipt, ListingRegistered, ListingRegistrationAvailability,
     ListingRegistrationPolicy, ListingWorlds, ManageListingService, OwnedListingCommandReceipt,
-    OwnedListingRead, OwnedListingRecord, PrivateListingQuery, PublicListingDetail,
-    PublicListingQuery, PublicListingRead, PublicListingSummary, RegisterListingCommand,
-    RegisterListingService, RegistrationInput, RegistrationReplayCrypto, RegistrationRequestMac,
-    RegistrationSeller, RepriceListingCommand, StoredListingDecision, UnrecordedListingRejection,
+    OwnedListingRead, PublicListingRead, RegisterListingCommand, RegisterListingService,
+    RegistrationInput, RegistrationReplayCrypto, RegistrationRequestMac, RegistrationSeller,
+    RepriceListingCommand, StoredListingDecision, UnrecordedListingRejection,
     WithdrawListingCommand, WrappedRegistrationReplayKey,
 };
 use auction_application::core::{ApplicationFuture, SessionError};
@@ -45,7 +44,6 @@ use crate::public::consignment::{ConsignmentCapabilities, ConsignmentState, moun
 use crate::state::PublicApiState;
 
 pub(super) const LISTINGS: &str = "/api/v1/consignment/listings";
-pub(super) const OWNED: &str = "/api/v1/me/consignment/listings";
 pub(super) const COMMANDS: &str = "/api/v1/me/consignment/commands";
 pub(super) const DIRECT_LISTINGS: &str = "/api/v1/consignment/direct-listings";
 pub(super) const DIRECT_COMMANDS: &str = "/api/v1/consignment/direct-commands";
@@ -79,10 +77,6 @@ pub(super) fn time(raw: &str) -> Timestamp {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Call {
     Availability,
-    PublicList(PublicListingQuery),
-    PublicDetail(Uuid),
-    OwnedList(UserId, PrivateListingQuery),
-    OwnedDetail(UserId, Uuid),
     OwnedCommand(UserId, CommandId),
     ValidateUrl,
     Register(UserId, CommandId, ListingMode, i64, u16, bool, u16),
@@ -111,15 +105,11 @@ pub(super) struct Backend {
     pub(super) request_ids: Mutex<Vec<Option<String>>>,
     pub(super) availability: Result<ListingRegistrationAvailability, ConsignmentError>,
     pub(super) availability_stalls: bool,
-    pub(super) public: Option<PublicListingDetail>,
-    pub(super) owned: Option<OwnedListingRecord>,
     pub(super) command: Option<OwnedListingCommandReceipt>,
     pub(super) anonymous: Option<AnonymousRegistrationReceipt>,
     pub(super) return_wrong_command_id: bool,
     pub(super) read_error: Option<ConsignmentError>,
     pub(super) command_outcome: Mutex<WriteOutcome>,
-    pub(super) page_total: Option<u64>,
-    pub(super) window_override: Option<ListingPageWindow>,
 }
 
 impl Default for Backend {
@@ -132,15 +122,11 @@ impl Default for Backend {
                 isekai: true,
             })),
             availability_stalls: false,
-            public: None,
-            owned: None,
             command: None,
             anonymous: None,
             return_wrong_command_id: false,
             read_error: None,
             command_outcome: Mutex::default(),
-            page_total: None,
-            window_override: None,
         }
     }
 }
@@ -161,14 +147,6 @@ impl Backend {
     fn read<T: Send + 'static>(&self, result: T) -> ConsignmentFuture<'_, T> {
         let error = self.read_error;
         Box::pin(async move { error.map_or(Ok(result), Err) })
-    }
-
-    fn page<T>(&self, window: ListingPageWindow, record: Option<T>) -> ListingReadPage<T> {
-        ListingReadPage {
-            total: self.page_total.unwrap_or_else(|| u64::from(record.is_some())),
-            items: record.into_iter().collect(),
-            window: self.window_override.unwrap_or(window),
-        }
     }
 
     fn outcome(&self) -> WriteOutcome {
@@ -210,23 +188,6 @@ impl Backend {
 }
 
 impl PublicListingRead for Backend {
-    fn list_public(
-        &self,
-        query: PublicListingQuery,
-    ) -> ConsignmentFuture<'_, ListingReadPage<PublicListingSummary>> {
-        let window = query.window;
-        self.record(Call::PublicList(query));
-        self.read(self.page(window, self.public.as_ref().map(|row| row.summary.clone())))
-    }
-
-    fn public_detail(
-        &self,
-        listing_id: Uuid,
-    ) -> ConsignmentFuture<'_, Option<PublicListingDetail>> {
-        self.record(Call::PublicDetail(listing_id));
-        self.read(self.public.clone())
-    }
-
     fn anonymous_command(
         &self,
         command_id: CommandId,
@@ -249,39 +210,6 @@ impl PublicListingRead for Backend {
 }
 
 impl OwnedListingRead for Backend {
-    fn list_owned(
-        &self,
-        seller: UserId,
-        query: PrivateListingQuery,
-    ) -> ConsignmentFuture<'_, ListingReadPage<OwnedListingRecord>> {
-        self.record(Call::OwnedList(seller, query));
-        let row = self
-            .owned
-            .as_ref()
-            .filter(|row| {
-                seller.as_uuid() == SELLER
-                    && query
-                        .state
-                        .is_none_or(|state| state == row.listing().view.effective_state().0)
-            })
-            .cloned();
-        self.read(self.page(query.window, row))
-    }
-
-    fn owned_detail(
-        &self,
-        seller: UserId,
-        listing_id: Uuid,
-    ) -> ConsignmentFuture<'_, Option<OwnedListingRecord>> {
-        self.record(Call::OwnedDetail(seller, listing_id));
-        self.read(
-            self.owned
-                .as_ref()
-                .filter(|row| seller.as_uuid() == SELLER && row.listing().listing_id == listing_id)
-                .cloned(),
-        )
-    }
-
     fn owned_command(
         &self,
         seller: UserId,
@@ -697,14 +625,12 @@ fn is_public_anonymous_consignment_read(method: &Method, path: &str) -> bool {
         return false;
     }
     if path == "/api/v1/consignment/status"
-        || path == "/api/v1/consignment/listings"
         || path == "/api/v2/consignment/status"
         || path == "/api/v2/consignment/listings"
     {
         return true;
     }
-    path.strip_prefix("/api/v1/consignment/listings/")
-        .or_else(|| path.strip_prefix("/api/v2/consignment/listings/"))
+    path.strip_prefix("/api/v2/consignment/listings/")
         .is_some_and(|rest| !rest.is_empty() && !rest.contains('/'))
 }
 

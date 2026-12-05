@@ -125,10 +125,6 @@ impl AdminConsignmentState for TestState {
         &self.admin
     }
 
-    fn consignment_read(&self) -> Option<&dyn auction_application::consignment::AdminListingRead> {
-        None
-    }
-
     fn consignment_manage(&self) -> Option<&ManageListingService> {
         None
     }

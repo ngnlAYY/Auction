@@ -412,8 +412,8 @@ mod tests {
     const ADMIN_CONSIGNMENT_PAGES: [&str; 2] =
         ["/consignment", "/consignment/listings/0f8fad5b-d9cb-469f-a165-70867728950e"];
     const ADMIN_CONSIGNMENT_API: [(Method, &str); 3] = [
-        (Method::GET, "/api/v1/admin/consignment/listings"),
-        (Method::GET, "/api/v1/admin/consignment/listings/0f8fad5b-d9cb-469f-a165-70867728950e"),
+        (Method::GET, "/api/v2/admin/consignment/listings"),
+        (Method::GET, "/api/v2/admin/consignment/listings/0f8fad5b-d9cb-469f-a165-70867728950e"),
         (
             Method::POST,
             "/api/v1/admin/consignment/listings/0f8fad5b-d9cb-469f-a165-70867728950e/delist",

@@ -11,8 +11,8 @@ use auction_time::Timestamp;
 use uuid::Uuid;
 
 use crate::ports::auction::MAX_PUBLIC_HISTORY_NAME_TERMS;
-use crate::ports::consignment::commands::{ListingDelistReason, OwnedListingCommandReceipt};
-use crate::ports::consignment::equipment::{ListingEquipmentDetails, RegistrationReplayCrypto};
+use crate::ports::consignment::commands::OwnedListingCommandReceipt;
+use crate::ports::consignment::equipment::RegistrationReplayCrypto;
 use crate::ports::consignment::errors::{ConsignmentError, ConsignmentFuture};
 use crate::ports::consignment::projection::PrivateListingView;
 use crate::ports::core::valid_page_window;
@@ -236,53 +236,6 @@ pub struct ListingReadPage<T> {
     pub window: ListingPageWindow,
 }
 
-/// 公开记录只存在这两种模式、状态组合。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PublicListingState {
-    /// 已公开的非寄售广告。
-    Displayed,
-    /// 已公开的待寄摘要。
-    AwaitingDeposit,
-}
-
-/// 公开目录所需的白名单摘要。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PublicListingSummary {
-    /// 挂单身份。
-    pub listing_id: Uuid,
-    /// 已提交版本。
-    pub version: ListingVersion,
-    /// 公开态及相应模式。
-    pub state: PublicListingState,
-    /// 规范世界和 EID。
-    pub identity: ListingEquipmentIdentity,
-    /// 展示名称。
-    pub name: String,
-    /// 装备分类。
-    pub category: String,
-    /// 安全等级。
-    pub level: crate::ports::consignment::equipment::ListingEquipmentLevel,
-    /// 标价。
-    pub price: ListingPrice,
-    /// 当前本站卖家游戏名；匿名挂单为登记人自填的名称。
-    pub seller_name: String,
-    /// 卖家经站内账户登记；匿名非寄售挂单为否，展示为“卖家自填、未验证”。
-    pub seller_verified: bool,
-    /// 最后一次持久变化。
-    pub updated_at: Timestamp,
-    /// 本态截止。
-    pub expires_at: Timestamp,
-}
-
-/// 独立 public 详情，不夹带会话或所有权数据。
-#[derive(Debug, Clone, PartialEq)]
-pub struct PublicListingDetail {
-    /// 和目录同判定的公开摘要。
-    pub summary: PublicListingSummary,
-    /// 装备白名单详情。
-    pub equipment: ListingEquipmentDetails,
-}
-
 /// 权限化私有读投影的共同事实，无动作授权。
 #[derive(Debug, Clone, PartialEq)]
 pub struct PrivateListing {
@@ -308,88 +261,6 @@ pub struct PrivateListing {
     pub view: PrivateListingView,
 }
 
-/// 服务端允许卖家执行的动作。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SellerListingAction {
-    /// 修改标价。
-    Reprice,
-    /// 取消挂单。
-    Withdraw,
-}
-
-/// 会话所有者的私有列表行及详情。
-#[derive(Debug, Clone, PartialEq)]
-pub struct OwnedListingRecord {
-    /// 版本、持久状态和有效状态。
-    listing: PrivateListing,
-    /// 锁内写入仍须重新检查的卖家可用动作。
-    allowed_actions: Vec<SellerListingAction>,
-}
-
-impl OwnedListingRecord {
-    /// 不变量 6：有效终态不得提供卖家动作。
-    pub fn new(
-        listing: PrivateListing,
-        allowed_actions: Vec<SellerListingAction>,
-    ) -> Result<Self, ConsignmentError> {
-        if !allowed_actions.is_empty() && !listing.view.effective_state().0.is_active() {
-            return Err(ConsignmentError::Unavailable);
-        }
-        Ok(Self { listing, allowed_actions })
-    }
-
-    /// 借用挂单事实。
-    pub const fn listing(&self) -> &PrivateListing {
-        &self.listing
-    }
-
-    /// 卖家可用动作，写入事务仍须重新检查。
-    pub fn allowed_actions(&self) -> &[SellerListingAction] {
-        &self.allowed_actions
-    }
-}
-
-/// 管理员查询行，无冒充卖家的动作接口。
-#[derive(Debug, Clone, PartialEq)]
-pub struct AdminListingRecord {
-    /// 管理员可读的挂单共同事实。
-    listing: PrivateListing,
-    /// 真正的本地卖家；匿名非寄售挂单没有本站账户。
-    pub seller_user_id: Option<UserId>,
-    /// 当前本站卖家名；匿名挂单为登记人自填的名称。
-    pub seller_name: String,
-    /// 仅运营会话可查看的下架说明。
-    pub admin_delist_reason: Option<ListingDelistReason>,
-    /// 当前允许下架。
-    can_delist: bool,
-}
-
-impl AdminListingRecord {
-    /// 不变量 6：有效终态不得提供运营下架动作。
-    pub fn new(
-        listing: PrivateListing,
-        seller_user_id: Option<UserId>,
-        seller_name: String,
-        admin_delist_reason: Option<ListingDelistReason>,
-        can_delist: bool,
-    ) -> Result<Self, ConsignmentError> {
-        if can_delist && !listing.view.effective_state().0.is_active() {
-            return Err(ConsignmentError::Unavailable);
-        }
-        Ok(Self { listing, seller_user_id, seller_name, admin_delist_reason, can_delist })
-    }
-
-    /// 借用 Admin 可读的挂单事实。
-    pub const fn listing(&self) -> &PrivateListing {
-        &self.listing
-    }
-
-    /// 当前是否允许下架。
-    pub const fn can_delist(&self) -> bool {
-        self.can_delist
-    }
-}
-
 /// Admin 详情的一条实际拍卖碰撞。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ListingAuctionConflict {
@@ -397,17 +268,6 @@ pub struct ListingAuctionConflict {
     pub lot_id: LotId,
     /// 检知时刻。
     pub detected_at: Timestamp,
-}
-
-/// Admin 详情，包括最近 50 条碰撞及截断信息。
-#[derive(Debug, Clone, PartialEq)]
-pub struct AdminListingDetail {
-    /// 管理员读投影。
-    pub record: AdminListingRecord,
-    /// 按 `detected_at DESC,lot_id DESC` 排序。
-    pub conflicts: Vec<ListingAuctionConflict>,
-    /// 尚有更早的关联。
-    pub conflicts_truncated: bool,
 }
 
 /// 匿名登记的原决定及挂单当前事实。
@@ -419,18 +279,8 @@ pub struct AnonymousRegistrationReceipt {
     pub listing: Option<PrivateListing>,
 }
 
-/// 匿名公开读，缺少依赖时返回错误而非空目录。
+/// 匿名公开读，缺少依赖时返回错误而非空结果。
 pub trait PublicListingRead: Send + Sync {
-    /// 公开行和总数均使用完整可见性谓词。
-    fn list_public(
-        &self,
-        query: PublicListingQuery,
-    ) -> ConsignmentFuture<'_, ListingReadPage<PublicListingSummary>>;
-
-    /// 不存在和不可见均返回 `None`。
-    fn public_detail(&self, listing_id: Uuid)
-    -> ConsignmentFuture<'_, Option<PublicListingDetail>>;
-
     /// 读取持久准入、登记世界、新鲜心跳与比较钥能力。首次尚无逻辑钥时，依赖必须具备
     /// 初始化能力才能就绪。此读不向上游探测，也不写入初始化行。
     fn registration_availability<'a>(
@@ -446,38 +296,12 @@ pub trait PublicListingRead: Send + Sync {
     ) -> ConsignmentFuture<'_, Option<AnonymousRegistrationReceipt>>;
 }
 
-/// 仅从当前已守卫的会话取得卖家 ID，再读取本人历史。
+/// 仅从当前已守卫的会话取得卖家 ID，再读取本人原命令账本。
 pub trait OwnedListingRead: Send + Sync {
-    /// 按卖家和有效态筛选，同快照取总数。
-    fn list_owned(
-        &self,
-        seller_user_id: UserId,
-        query: PrivateListingQuery,
-    ) -> ConsignmentFuture<'_, ListingReadPage<OwnedListingRecord>>;
-
-    /// 非本人和不存在均返回 `None`。
-    fn owned_detail(
-        &self,
-        seller_user_id: UserId,
-        listing_id: Uuid,
-    ) -> ConsignmentFuture<'_, Option<OwnedListingRecord>>;
-
     /// 返回原命令决定，仅允许原玩家 actor。未读取到行不证明未知提交已经失败。
     fn owned_command(
         &self,
         seller_user_id: UserId,
         command_id: CommandId,
     ) -> ConsignmentFuture<'_, Option<OwnedListingCommandReceipt>>;
-}
-
-/// Admin 授权后的只读端口，关闭时依旧可读历史。
-pub trait AdminListingRead: Send + Sync {
-    /// 根据有效态及可选卖家筛选，同快照取总数。
-    fn list_admin(
-        &self,
-        query: AdminListingQuery,
-    ) -> ConsignmentFuture<'_, ListingReadPage<AdminListingRecord>>;
-
-    /// 查询私有详情和安全碰撞关联。
-    fn admin_detail(&self, listing_id: Uuid) -> ConsignmentFuture<'_, Option<AdminListingDetail>>;
 }

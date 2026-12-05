@@ -1,10 +1,11 @@
-//! 公开条件、列表窗口、同快照总数及登记可用性。
+//! v2 公开目录的可见条件、列表窗口与安全投影，以及登记可用性。
 
 use auction_application::consignment::{
     ListingCategoryFilter, ListingCredentialError, ListingEquipmentLevel, ListingNameQuery,
     ListingPageWindow, ListingRegistrationAvailability, ListingWorld, ListingWorlds,
-    OwnedListingRead, PublicListingQuery, PublicListingRead, PublicListingState, RegistrationInput,
-    RegistrationReplayCrypto, RegistrationRequestMac, WrappedRegistrationReplayKey,
+    OwnedListingReadV2, PublicCatalogReadV2, PublicListingQuery, PublicListingRead,
+    RegistrationInput, RegistrationReplayCrypto, RegistrationRequestMac,
+    WrappedRegistrationReplayKey,
 };
 use auction_domain::consignment::{ListingMode, ListingReason, ListingState};
 use auction_time::Duration;
@@ -18,19 +19,22 @@ async fn assert_hidden(
     expected: (ListingState, Option<ListingReason>),
     stored: ListingState,
 ) {
-    let public = fixture.store.list_public(public_query()).await.expect("公开读");
+    let public = fixture.store.list_public_v2(public_query()).await.expect("公开读");
     assert!(public.items.is_empty());
     assert_eq!(public.total, 0);
-    assert!(fixture.store.public_detail(listing.id).await.expect("公开详情").is_none());
+    assert!(fixture.store.public_detail_v2(listing.id).await.expect("公开详情").is_none());
     let owned = fixture
         .store
-        .owned_detail(seller(), listing.id)
+        .owned_detail_v2(seller(), listing.id)
         .await
         .expect("本人详情")
         .expect("本人可读");
-    assert_eq!(owned.listing().view.stored_state(), stored);
-    assert_eq!(owned.listing().view.effective_state(), expected);
-    assert_eq!(owned.allowed_actions().is_empty(), !expected.0.is_active());
+    assert_eq!(owned.view.stored_state(), stored);
+    assert_eq!(
+        (owned.view.effective_state(), owned.view.effective_reason_code()),
+        (expected.0, expected.1.map(ListingReason::as_str))
+    );
+    assert_eq!(owned.seller_actions().is_empty(), !expected.0.is_active());
 }
 
 #[tokio::test]
@@ -65,7 +69,7 @@ async fn postgres_public_requires_publication_and_current_expiry() {
 async fn eligible_listing(fixture: &Fixture, id: u128) -> Listing<'static> {
     let listing = Listing::new(fixture, id, "42");
     listing.seed(fixture, true, None).await;
-    assert_eq!(fixture.store.list_public(public_query()).await.unwrap().total, 1);
+    assert_eq!(fixture.store.list_public_v2(public_query()).await.unwrap().total, 1);
     listing
 }
 
@@ -120,39 +124,31 @@ async fn postgres_public_revoked_blacklist_history_stays_hidden() {
         VALUES ('{SELLER}','Fake reason','Fake operator',transaction_timestamp())"
         ))
         .await;
-    assert_eq!(fixture.store.list_public(public_query()).await.unwrap().total, 1);
+    assert_eq!(fixture.store.list_public_v2(public_query()).await.unwrap().total, 1);
     fixture.history(SELLER).await;
     assert_forced_hidden(&fixture, &listing, ListingReason::SellerIneligible).await;
 }
 
+/// 登记基线内的 lot 与他世界同 EID 的 lot 不隐藏；基线外的同世界 lot 提交后立即隐藏。
 #[tokio::test]
-async fn postgres_public_committed_lot_hides_open_page_and_snapshot_is_consistent() {
+async fn postgres_public_committed_lot_outside_baseline_hides_listing() {
     let fixture = Fixture::new().await;
     let baseline = fixture.lot("main", "00042", 1).await;
     let listing = Listing::new(&fixture, 500, "42");
     listing.seed(&fixture, true, Some(baseline)).await;
     fixture.lot("isekai", "00042", 2).await;
-    let before = fixture.store.list_public(public_query()).await.unwrap();
+    let before = fixture.store.list_public_v2(public_query()).await.unwrap();
     assert_eq!((before.total, before.items[0].listing_id), (1, listing.id));
-    assert!(fixture.store.public_detail(listing.id).await.unwrap().is_some());
+    assert!(fixture.store.public_detail_v2(listing.id).await.unwrap().is_some());
 
-    let read = fixture
-        .store
-        .test_consignment_public_snapshot(public_query(), async |total| {
-            assert_eq!(total, 1);
-            fixture.lot("main", "00042", 3).await;
-            // 独立请求已取得新的已提交事实，先前正在翻页的读仍使用旧快照。
-            assert_hidden(
-                &fixture,
-                &listing,
-                (ListingState::Closed, Some(ListingReason::AuctionLotCreated)),
-                ListingState::Displayed,
-            )
-            .await;
-        })
-        .await
-        .unwrap();
-    assert_eq!(read, (1, 1));
+    fixture.lot("main", "00042", 3).await;
+    assert_hidden(
+        &fixture,
+        &listing,
+        (ListingState::Closed, Some(ListingReason::AuctionLotCreated)),
+        ListingState::Displayed,
+    )
+    .await;
 }
 
 async fn catalog_fixture(fixture: &Fixture) -> [Listing<'static>; 3] {
@@ -178,7 +174,7 @@ async fn postgres_public_page_order_uses_id_for_tied_times() {
     for (page, expected) in [(1, a.id), (2, b.id), (3, c.id)] {
         let result = fixture
             .store
-            .list_public(PublicListingQuery { window: window(page, 1), ..public_query() })
+            .list_public_v2(PublicListingQuery { window: window(page, 1), ..public_query() })
             .await
             .unwrap();
         assert_eq!((result.total, result.items[0].listing_id), (3, expected));
@@ -281,7 +277,7 @@ async fn postgres_public_filters_world_mode_category_and_literal_names() {
         assert!(ListingCategoryFilter::new(invalid.into()).is_err(), "{invalid}");
     }
     for (query, expected) in cases {
-        let page = fixture.store.list_public(query).await.unwrap();
+        let page = fixture.store.list_public_v2(query).await.unwrap();
         assert_eq!(page.total, expected.len() as u64);
         let mut ids: Vec<_> = page.items.iter().map(|item| item.listing_id).collect();
         ids.sort_unstable();
@@ -300,22 +296,22 @@ async fn postgres_public_projection_has_only_safe_fields() {
         .await;
     let result = fixture
         .store
-        .list_public(PublicListingQuery { window: window(1, 37), ..public_query() })
+        .list_public_v2(PublicListingQuery { window: window(1, 37), ..public_query() })
         .await
         .unwrap();
     assert_eq!((result.window.page_size(), result.total), (37, 3));
-    let displayed = fixture.store.public_detail(a.id).await.unwrap().unwrap();
+    let displayed = fixture.store.public_detail_v2(a.id).await.unwrap().unwrap();
     let catalog_item = result.items.iter().find(|item| item.listing_id == a.id).unwrap();
-    assert_eq!(displayed.summary.state, PublicListingState::Displayed);
-    assert_eq!(displayed.summary.seller_name, "FakeRenamed");
-    assert_eq!(&displayed.summary, catalog_item);
+    assert_eq!(displayed.entry.state, ListingState::Displayed);
+    assert_eq!(displayed.entry.seller_name, "FakeRenamed");
+    assert_eq!(&displayed.entry, catalog_item);
     assert_eq!(displayed.equipment.stat_groups()[0].stats[0].value, 4.5);
-    let details = fixture.store.public_detail(b.id).await.unwrap().unwrap();
-    let summary = &details.summary;
+    let details = fixture.store.public_detail_v2(b.id).await.unwrap().unwrap();
+    let summary = &details.entry;
     assert_eq!(summary, &result.items[1]);
     assert_eq!(summary.listing_id, b.id);
     assert_eq!(summary.version.value(), 2);
-    assert_eq!(summary.state, PublicListingState::AwaitingDeposit);
+    assert_eq!(summary.state, ListingState::AwaitingDeposit);
     assert_eq!(summary.identity.world_id(), "isekai");
     assert_eq!(summary.identity.external_equipment_id(), "42");
     assert_eq!(summary.name, "Fake Blade");
@@ -360,7 +356,7 @@ async fn postgres_public_empty_page_keeps_total_and_checks_bounds() {
     eligible_listing(&fixture, 515).await;
     let result = fixture
         .store
-        .list_public(PublicListingQuery { window: window(51, 200), ..public_query() })
+        .list_public_v2(PublicListingQuery { window: window(51, 200), ..public_query() })
         .await
         .unwrap();
     assert_eq!(result.window.offset(), 10_000);
@@ -468,6 +464,6 @@ async fn postgres_public_missing_admission_is_unavailable() {
     let listing = eligible_listing(&fixture, 516).await;
     fixture.sql("DELETE FROM public.consignment_lookup_control WHERE id = 1").await;
     let unavailable = auction_application::consignment::ConsignmentError::Unavailable;
-    assert_eq!(fixture.store.list_public(public_query()).await, Err(unavailable));
-    assert_eq!(fixture.store.public_detail(listing.id).await, Err(unavailable));
+    assert_eq!(fixture.store.list_public_v2(public_query()).await, Err(unavailable));
+    assert_eq!(fixture.store.public_detail_v2(listing.id).await, Err(unavailable));
 }
