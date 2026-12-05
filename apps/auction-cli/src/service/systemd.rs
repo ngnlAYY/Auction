@@ -436,7 +436,71 @@ fn stop_timeout(value: &str) -> anyhow::Result<Duration> {
 
 #[cfg(test)]
 mod tests {
-    use super::validate_unit;
+    use std::{
+        fs,
+        os::unix::fs::PermissionsExt,
+        path::{Path, PathBuf},
+        sync::OnceLock,
+        time::Duration,
+    };
+
+    use super::{
+        ManagedRole, Systemctl, UnitState, environment_config_file, parse_show,
+        require_config_binding, stop_timeout, validate_unit,
+    };
+    use crate::cli::UnitArgs;
+
+    /// 按 unit 名称决定行为的假 systemctl：ok 返回完整状态，fail 非零退出，big 输出超限，
+    /// bin 输出非 UTF-8。进程内只写一次，避免并发写入后立即执行触发 ETXTBSY。
+    fn fake_systemctl() -> &'static Path {
+        static SCRIPT: OnceLock<PathBuf> = OnceLock::new();
+        SCRIPT.get_or_init(|| {
+            let dir = std::env::temp_dir().join(format!("auction-systemd-{}", uuid::Uuid::new_v4()));
+            fs::create_dir_all(&dir).expect("建立目录");
+            let path = dir.join("systemctl");
+            let body = r#"#!/bin/sh
+for last; do :; done
+case "$last" in
+  big.service) head -c 70000 /dev/zero; exit 0;;
+  bin.service) printf '\377'; exit 0;;
+  fail.service)
+    if [ "$2" = "--property=TimeoutStopUSec" ]; then echo infinity; exit 0; fi
+    echo "boom first line" >&2; echo "second line" >&2; exit 3;;
+esac
+if [ "$1" = show ] && [ "$2" = "--property=TimeoutStopUSec" ]; then echo "1min 30s"; exit 0; fi
+if [ "$1" = show ]; then
+  printf 'LoadState=loaded\nActiveState=active\nSubState=running\nMainPID=42\nInvocationID=abc\nUser=auction\nDynamicUser=no\nEnvironment=A=1 AUCTION_CONFIG_FILE=/etc/auction/worker.toml\n'
+fi
+exit 0
+"#;
+            fs::write(&path, body).expect("写入脚本");
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("设置权限");
+            path
+        })
+    }
+
+    fn unit_args(systemctl: &Path, units: [&str; 3]) -> UnitArgs {
+        UnitArgs {
+            systemctl: systemctl.to_path_buf(),
+            state_dir: PathBuf::from("/nonexistent"),
+            worker_unit: units[0].to_owned(),
+            admin_unit: units[1].to_owned(),
+            public_unit: units[2].to_owned(),
+        }
+    }
+
+    fn state(load: &str, active: &str, pid: u32) -> UnitState {
+        UnitState {
+            load_state: load.to_owned(),
+            active_state: active.to_owned(),
+            sub_state: "x".to_owned(),
+            main_pid: pid,
+            invocation_id: "id".to_owned(),
+            user: String::new(),
+            dynamic_user: false,
+            config_file: None,
+        }
+    }
 
     /// unit 名称闭集拒绝空基名与模板：它们能通过 `show`，却只会在停机后的 `start` 才失败。
     #[test]
@@ -455,5 +519,215 @@ mod tests {
         ] {
             assert!(validate_unit(invalid).is_err(), "{invalid}");
         }
+        assert!(validate_unit(&format!("{}.service", "a".repeat(250))).is_err());
+        assert!(validate_unit("bad name.service").is_err());
+    }
+
+    #[test]
+    fn roles_start_worker_first_and_unit_states_classify_transitions() {
+        let names: Vec<_> = ManagedRole::START_ORDER.iter().map(|role| role.name()).collect();
+        assert_eq!(names, ["worker", "admin", "public"]);
+        // running 要求已装载、active 且有主进程；stopped 不把转换中的状态当作已停止。
+        assert!(state("loaded", "active", 7).running());
+        assert!(!state("loaded", "active", 0).running());
+        assert!(!state("not-found", "active", 7).running());
+        for (load, active, stopped) in [
+            ("loaded", "inactive", true),
+            ("loaded", "failed", true),
+            ("not-found", "inactive", true),
+            ("loaded", "activating", false),
+            ("loaded", "deactivating", false),
+            ("loaded", "active", false),
+        ] {
+            assert_eq!(state(load, active, 0).stopped(), stopped, "{load}/{active}");
+        }
+    }
+
+    #[test]
+    fn show_output_requires_complete_state_and_valid_pid() {
+        let full = "LoadState=loaded\nActiveState=active\nSubState=running\nMainPID=42\n\
+                    InvocationID=abc\nUser=auction\nDynamicUser=yes\n\
+                    Environment=AUCTION_CONFIG_FILE=/etc/w.toml\nIgnored\nOther=1\n";
+        let parsed = parse_show(full).expect("完整输出");
+        assert!(parsed.running() && parsed.dynamic_user);
+        assert_eq!((parsed.user.as_str(), parsed.main_pid), ("auction", 42));
+        assert_eq!(parsed.config_file.as_deref(), Some(Path::new("/etc/w.toml")));
+
+        // 已停止的 unit 允许 MainPID=0 与空 InvocationID。
+        let stopped =
+            "LoadState=loaded\nActiveState=inactive\nSubState=dead\nMainPID=0\nInvocationID=\n";
+        assert!(parse_show(stopped).expect("停止状态").stopped());
+
+        for (name, output) in [
+            ("缺 LoadState", "ActiveState=active\nSubState=r\nMainPID=1\nInvocationID=a\n"),
+            ("缺 SubState", "LoadState=loaded\nActiveState=inactive\nMainPID=0\nInvocationID=\n"),
+            ("缺 MainPID", "LoadState=loaded\nActiveState=inactive\nSubState=d\nInvocationID=\n"),
+            ("缺 InvocationID", "LoadState=loaded\nActiveState=inactive\nSubState=d\nMainPID=0\n"),
+            (
+                "PID 非数字",
+                "LoadState=loaded\nActiveState=active\nSubState=r\nMainPID=x\nInvocationID=a\n",
+            ),
+            (
+                "active 无主进程",
+                "LoadState=loaded\nActiveState=active\nSubState=r\nMainPID=0\nInvocationID=a\n",
+            ),
+            (
+                "active 无调用 ID",
+                "LoadState=loaded\nActiveState=active\nSubState=r\nMainPID=3\nInvocationID=\n",
+            ),
+            ("空输出", ""),
+        ] {
+            assert!(parse_show(output).is_err(), "{name}");
+        }
+    }
+
+    #[test]
+    fn environment_parser_extracts_last_config_file_and_fails_closed() {
+        let path = |value| environment_config_file(value).map(|path| path.display().to_string());
+        for (input, expected) in [
+            ("A=1 AUCTION_CONFIG_FILE=/etc/a.toml", Some("/etc/a.toml")),
+            ("AUCTION_CONFIG_FILE=/old AUCTION_CONFIG_FILE=/new", Some("/new")),
+            (r#""AUCTION_CONFIG_FILE=/etc/my dir/a.toml" B=2"#, Some("/etc/my dir/a.toml")),
+            (r"AUCTION_CONFIG_FILE=/etc/my\sdir\t\n\r", Some("/etc/my dir\t\n\r")),
+            (r#"AUCTION_CONFIG_FILE=/etc/\x41\\\""#, Some("/etc/A\\\"")),
+            ("  AUCTION_CONFIG_FILE=/x   ", Some("/x")),
+            ("FOO=1", None),
+            ("", None),
+            // 未闭合引号、未知转义、不完整十六进制转义、引号后紧跟字符均失败关闭。
+            (r#""AUCTION_CONFIG_FILE=/x"#, None),
+            (r"AUCTION_CONFIG_FILE=/x\q", None),
+            (r"AUCTION_CONFIG_FILE=/x\x4", None),
+            (r"AUCTION_CONFIG_FILE=/x\xZZ", None),
+            (r#""a"b"#, None),
+            (r#""a"\s"#, None),
+            ("AUCTION_CONFIG_FILE=/x\\", None),
+            (r#"A"B"#, None),
+        ] {
+            assert_eq!(path(input).as_deref(), expected, "{input}");
+        }
+    }
+
+    #[test]
+    fn stop_timeout_accepts_finite_exact_spans_only() {
+        for (input, micros) in [
+            ("1min 30s", 90_000_000),
+            ("  45s\n", 45_000_000),
+            ("1.5s", 1_500_000),
+            ("0.5s", 500_000),
+            ("500ms", 500_000),
+            ("10µs", 10),
+            ("10us", 10),
+            ("1d 2h 3min 4s 5ms 6us", 86_400_000_000 + 7_200_000_000 + 180_000_000 + 4_005_006),
+            ("1.25min", 75_000_000),
+        ] {
+            assert_eq!(stop_timeout(input).expect(input), Duration::from_micros(micros), "{input}");
+        }
+        let too_long = format!("1s{}1ms", " ".repeat(130));
+        for input in [
+            "",
+            "   ",
+            "infinity",
+            "30",
+            "1x",
+            "s",
+            "30s 1min",
+            "30s 30s",
+            "0s",
+            "1min 0s",
+            "1.s",
+            "1.0000001s",
+            "1.5us",
+            "1.5a",
+            "0.0s",
+            "18446744073709551615d",
+            "18446744073709551615us 1us",
+            too_long.as_str(),
+        ] {
+            assert!(stop_timeout(input).is_err(), "{input:?}");
+        }
+    }
+
+    #[test]
+    fn config_binding_requires_same_canonical_file() {
+        let dir = std::env::temp_dir().join(format!("auction-binding-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("目录");
+        let real = dir.join("worker.toml");
+        let other = dir.join("admin.toml");
+        fs::write(&real, "").expect("写入");
+        fs::write(&other, "").expect("写入");
+        let link = dir.join("link.toml");
+        std::os::unix::fs::symlink(&real, &link).expect("符号链接");
+
+        let mut unit = state("loaded", "active", 1);
+        // 未设置 Environment 失败关闭。
+        assert!(require_config_binding(ManagedRole::Worker, &unit, &real).is_err());
+        // 符号链接与规范路径指向同一文件时通过。
+        unit.config_file = Some(link);
+        require_config_binding(ManagedRole::Worker, &unit, &real).expect("同一文件");
+        unit.config_file = Some(other);
+        let error = require_config_binding(ManagedRole::Admin, &unit, &real).expect_err("不同文件");
+        assert!(format!("{error:#}").contains("不一致"));
+        unit.config_file = Some(dir.join("missing.toml"));
+        assert!(require_config_binding(ManagedRole::Worker, &unit, &real).is_err());
+        unit.config_file = Some(real);
+        assert!(require_config_binding(ManagedRole::Worker, &unit, &dir.join("gone")).is_err());
+        fs::remove_dir_all(&dir).expect("清理");
+    }
+
+    #[test]
+    fn systemctl_new_validates_binary_and_distinct_units() {
+        let script = fake_systemctl();
+        let good = ["a.service", "b.service", "c.service"];
+        let systemctl = Systemctl::new(&unit_args(script, good)).expect("合法参数");
+        assert_eq!(systemctl.unit(ManagedRole::Worker), "a.service");
+        assert_eq!(systemctl.unit(ManagedRole::Admin), "b.service");
+        assert_eq!(systemctl.unit(ManagedRole::Public), "c.service");
+
+        let plain = script.with_file_name("plain");
+        fs::write(&plain, "").expect("写入");
+        for (name, args) in [
+            ("相对路径", unit_args(Path::new("systemctl"), good)),
+            ("不存在", unit_args(Path::new("/nonexistent/systemctl"), good)),
+            ("无执行权限", unit_args(&plain, good)),
+            ("目录", unit_args(script.parent().expect("父目录"), good)),
+            ("重复 unit", unit_args(script, ["a.service", "b.service", "a.service"])),
+            ("相邻重复", unit_args(script, ["a.service", "a.service", "c.service"])),
+            ("非法 unit", unit_args(script, ["a.service", "-b.service", "c.service"])),
+        ] {
+            assert!(Systemctl::new(&unit_args_clone(&args)).is_err(), "{name}");
+        }
+    }
+
+    fn unit_args_clone(args: &UnitArgs) -> UnitArgs {
+        args.clone()
+    }
+
+    #[tokio::test]
+    async fn systemctl_calls_are_bounded_and_report_failures() {
+        let script = fake_systemctl();
+        let ok = Systemctl::new(&unit_args(script, ["ok.service", "fail.service", "big.service"]))
+            .expect("构造");
+        let state = ok.show(ManagedRole::Worker).await.expect("读取状态");
+        assert!(state.running());
+        assert_eq!(state.config_file.as_deref(), Some(Path::new("/etc/auction/worker.toml")));
+        ok.start(ManagedRole::Worker).await.expect("启动");
+        ok.stop(ManagedRole::Worker).await.expect("停止");
+
+        // 非零退出只回显 stderr 首行。
+        let error = ok.start(ManagedRole::Admin).await.expect_err("启动失败");
+        let text = format!("{error:#}");
+        assert!(text.contains("boom first line") && !text.contains("second line"), "{text}");
+        assert!(ok.show(ManagedRole::Admin).await.is_err());
+        // 无限停止超时在发出 stop 前就拒绝。
+        let error = ok.stop(ManagedRole::Admin).await.expect_err("无限超时");
+        assert!(format!("{error:#}").contains("有限时长"));
+        // 超过有界读取上限失败关闭。
+        let error = ok.show(ManagedRole::Public).await.expect_err("输出超限");
+        assert!(format!("{error:#}").contains("有界读取上限"));
+
+        let utf = Systemctl::new(&unit_args(script, ["bin.service", "b.service", "c.service"]))
+            .expect("构造");
+        let error = utf.start(ManagedRole::Worker).await.expect_err("非 UTF-8");
+        assert!(format!("{error:#}").contains("UTF-8"));
     }
 }
