@@ -3,8 +3,6 @@
 //! 保护不变量 2、4：起写按派发锁序（`docs/contracts/database.md`）加锁，与先取 position 再取投递的事务不成环；
 //! 凭据已非 active 或版本不符时拒绝，不发许可、不留任何起写事实。
 
-use std::time::Duration;
-
 use auction_application::consignment::{
     ConsignmentError, DepositBusinessRejection, DispatchStore, MarkWriteStarted, WriteStart,
     WriteStartOutcome,
@@ -13,11 +11,11 @@ use auction_application::core::RequestHash;
 use auction_application::delivery::DeliverySendCredentialBinding;
 use auction_domain::CommandId;
 use auction_domain::consignment::dispatch::AttemptKey;
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::super::deposit::support::{CREDENTIAL, POSITION};
 use super::fixture::{PRICE, Seeded, frozen, round_key, uuid};
+use crate::support::lock_waiters::lock_wait_observed;
 
 fn binding(version: i64) -> DeliverySendCredentialBinding {
     DeliverySendCredentialBinding {
@@ -139,25 +137,6 @@ async fn postgres_consignment_dispatch_write_start_rejects_a_stale_credential_wi
     }
 }
 
-/// 等到至少一个会话正在等行锁。
-async fn wait_for_lock_waiter(pool: &PgPool) {
-    for _ in 0..150 {
-        let waiting: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM pg_stat_activity
-             WHERE datname = current_database() AND wait_event_type = 'Lock'
-               AND pid <> pg_backend_pid()",
-        )
-        .fetch_one(pool)
-        .await
-        .expect("读取等待会话");
-        if waiting > 0 {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    panic!("起写没有在 position 行锁上等待");
-}
-
 #[tokio::test]
 async fn postgres_consignment_dispatch_write_start_waits_on_position_without_holding_the_delivery()
 {
@@ -188,7 +167,7 @@ async fn postgres_consignment_dispatch_write_start_waits_on_position_without_hol
             })
             .await
     });
-    wait_for_lock_waiter(seeded.pool()).await;
+    assert!(lock_wait_observed(seeded.pool()).await, "起写没有在 position 行锁上等待");
     // 起写正等 position：它此刻不得已持有投递行锁，否则这一步与它互等成环（只有死锁检测能解开）。
     sqlx::query("SELECT 1 FROM public.deliveries WHERE id = $1 FOR UPDATE NOWAIT")
         .bind(seeded.delivery_id)

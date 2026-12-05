@@ -11,8 +11,6 @@
 //!
 //! Take 的外部执行（投递 Worker）以直接 SQL 模拟终态；其余推进都经存储端口。不发外部请求。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::assert_matches;
 
 use auction_application::core::ApplicationError;
@@ -27,93 +25,10 @@ use auction_time::{Duration, Timestamp};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{evidence, insert_inbound, insert_sent_fulfillment};
-use crate::recovery_returns::{CodSale, insert_sale, settlement_minute};
+use super::flows::{PAYOUT, returned_payout, returned_payout_with_credits, seed_spent_payout};
+use super::{evidence, insert_inbound, insert_sent_fulfillment, take_delivery};
+use crate::recovery_returns::{insert_sale, settlement_minute};
 use crate::support;
-
-const PAYOUT: i64 = 90;
-const FUNDING_UID: &str = "7301";
-
-/// 已寄出 90 Credits 货款并被系统退回的标准案件。
-struct ReturnedPayout {
-    sale: CodSale,
-    delivery: Uuid,
-    case: Uuid,
-}
-
-/// 写入一笔已寄出的货款与它的系统退件，并经消费方建立案件；`credits` 是退件附带的金额。
-async fn returned_payout(
-    store: &auction_storage::DatabaseStore,
-    sequence: i64,
-    external_mail_id: &str,
-    credits: i64,
-) -> ReturnedPayout {
-    let pool = store.postgres_pool();
-    let (minute, settled_at) = settlement_minute();
-    let sale = insert_sale(pool, sequence, settled_at, 1).await;
-    let delivery = insert_sent_fulfillment(
-        pool,
-        sale.seller_obligation,
-        "settlement_seller_payout",
-        PAYOUT,
-        minute + Duration::minutes(10),
-        "enqueued",
-    )
-    .await;
-    let case = insert_inbound(
-        pool,
-        external_mail_id,
-        minute + Duration::minutes(40),
-        Some(("MoogleMail", format!("[RTS] Auction seller payout [{}]", sale.seller_obligation))),
-        evidence(sale.seller_obligation, credits, &[]),
-    )
-    .await;
-    let consumed = store
-        .consume_due_settlement_return(Timestamp::now())
-        .await
-        .expect("消费退件")
-        .expect("必须领取到退件");
-    assert_eq!(consumed.return_mail_id, case);
-    ReturnedPayout { sale, delivery, case }
-}
-
-/// 为原派发写入 record_only 资金账户与已支出的货款分配，并登记历史绑定。
-async fn seed_spent_payout(pool: &PgPool, returned: &ReturnedPayout) -> Uuid {
-    sqlx::query(
-        "INSERT INTO public.settlement_funding_accounts (uid, status, accounting_mode)
-         VALUES ($1, 'ready', 'record_only') ON CONFLICT (uid) DO NOTHING",
-    )
-    .bind(FUNDING_UID)
-    .execute(pool)
-    .await
-    .expect("写入资金账户");
-    let allocation = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO public.settlement_funding_allocations
-            (id, uid, purpose, lot_id, obligation_id, amount, state, delivery_id)
-         VALUES ($1, $2, 'seller', $3, $4, $5, 'spent', $6)",
-    )
-    .bind(allocation)
-    .bind(FUNDING_UID)
-    .bind(returned.sale.lot_id)
-    .bind(returned.sale.seller_obligation)
-    .bind(PAYOUT)
-    .bind(returned.delivery)
-    .execute(pool)
-    .await
-    .expect("写入已支出的货款分配");
-    sqlx::query(
-        "INSERT INTO public.settlement_funding_delivery_bindings (delivery_id, allocation_id, uid)
-         VALUES ($1, $2, $3)",
-    )
-    .bind(returned.delivery)
-    .bind(allocation)
-    .bind(FUNDING_UID)
-    .execute(pool)
-    .await
-    .expect("登记历史资金绑定");
-    allocation
-}
 
 async fn handle(
     store: &auction_storage::DatabaseStore,
@@ -160,16 +75,6 @@ async fn scalar(pool: &PgPool, sql: &str, id: Uuid) -> i64 {
         .expect("读取计数")
 }
 
-async fn take_delivery(pool: &PgPool, case: Uuid) -> Uuid {
-    sqlx::query_scalar(
-        "SELECT delivery_id FROM public.settlement_return_actions WHERE return_mail_id = $1",
-    )
-    .bind(case)
-    .fetch_one(pool)
-    .await
-    .expect("读取 Take 投递")
-}
-
 /// 以直接 SQL 模拟投递 Worker 执行 Take 后的终态：成功时写入与传输层一致的动作证明，否则写结果
 /// 未知。
 async fn finish_take(pool: &PgPool, delivery: Uuid, succeeded: bool) {
@@ -205,7 +110,7 @@ async fn postgres_return_cases_include_quarantined_and_terminal_evidence() {
     let database = support::TestDatabase::create().await.expect("克隆模板库");
     let store = database.store().await.expect("以运行账号连接");
     let pool = store.postgres_pool();
-    let bound = returned_payout(&store, 7_500_001, "992001", PAYOUT).await;
+    let bound = returned_payout(&store, 7_500_001, "992001").await;
     let (minute, settled_at) = settlement_minute();
     let terminal = insert_sale(pool, 7_500_002, settled_at, 1).await;
     insert_sent_fulfillment(
@@ -330,7 +235,7 @@ async fn postgres_return_handle_is_idempotent_and_versioned() {
     let database = support::TestDatabase::create().await.expect("克隆模板库");
     let store = database.store().await.expect("以运行账号连接");
     let pool = store.postgres_pool();
-    let returned = returned_payout(&store, 7_500_011, "992011", PAYOUT).await;
+    let returned = returned_payout(&store, 7_500_011, "992011").await;
 
     let first = Uuid::new_v4();
     let result = handle(&store, first, returned.case, 1, SettlementReturnAction::ReclaimAndHold)
@@ -385,7 +290,7 @@ async fn postgres_return_handle_is_idempotent_and_versioned() {
     );
 
     // 两个 Admin 同时以同一版本提交不同命令：只有一项提交，另一项按版本或冲突失败。
-    let other = returned_payout(&store, 7_500_012, "992012", PAYOUT).await;
+    let other = returned_payout(&store, 7_500_012, "992012").await;
     let (left, right) = tokio::join!(
         handle(&store, Uuid::new_v4(), other.case, 1, SettlementReturnAction::ReclaimAndHold),
         handle(&store, Uuid::new_v4(), other.case, 1, SettlementReturnAction::ReclaimAndResend),
@@ -412,7 +317,7 @@ async fn postgres_return_action_requires_exact_authenticated_binding() {
     let database = support::TestDatabase::create().await.expect("克隆模板库");
     let store = database.store().await.expect("以运行账号连接");
     let pool = store.postgres_pool();
-    let mismatch = returned_payout(&store, 7_500_021, "992021", PAYOUT - 1).await;
+    let mismatch = returned_payout_with_credits(&store, 7_500_021, "992021", PAYOUT - 1).await;
     let (minute, _) = settlement_minute();
     let unknown = Uuid::new_v4();
     let unbound = insert_inbound(
@@ -499,7 +404,7 @@ async fn postgres_return_take_conflicts_with_intake_and_recovery() {
     let database = support::TestDatabase::create().await.expect("克隆模板库");
     let store = database.store().await.expect("以运行账号连接");
     let pool = store.postgres_pool();
-    let returned = returned_payout(&store, 7_500_031, "992031", PAYOUT).await;
+    let returned = returned_payout(&store, 7_500_031, "992031").await;
     // 恢复流程对同一 MID 的旧 Take（结果未知也不能解除互斥）。
     sqlx::query(
         "INSERT INTO public.deliveries
@@ -536,7 +441,7 @@ async fn postgres_return_take_conflicts_with_intake_and_recovery() {
     assert_eq!(case_state(pool, returned.case).await.0, "awaiting_decision");
 
     // 另一封退件：Take 提交并激活后，入站流程的同 MID 领取被互斥拒绝。
-    let other = returned_payout(&store, 7_500_032, "992032", PAYOUT).await;
+    let other = returned_payout(&store, 7_500_032, "992032").await;
     handle(&store, Uuid::new_v4(), other.case, 1, SettlementReturnAction::ReclaimAndHold)
         .await
         .expect("领回代管");
@@ -546,7 +451,7 @@ async fn postgres_return_take_conflicts_with_intake_and_recovery() {
         .expect("激活 Take")
         .expect("必须激活");
     assert_eq!(progress.return_mail_id, other.case);
-    let take = take_delivery(pool, other.case).await;
+    let take = take_delivery(pool, other.case).await.expect("已写入 Take 投递");
     let (origin, status, recipient): (String, String, String) = sqlx::query_as(
         "SELECT origin_kind, status, recipient FROM public.deliveries WHERE id = $1",
     )
@@ -592,7 +497,7 @@ async fn postgres_return_take_unknown_never_restores_funds() {
     let database = support::TestDatabase::create().await.expect("克隆模板库");
     let store = database.store().await.expect("以运行账号连接");
     let pool = store.postgres_pool();
-    let returned = returned_payout(&store, 7_500_041, "992041", PAYOUT).await;
+    let returned = returned_payout(&store, 7_500_041, "992041").await;
     let allocation = seed_spent_payout(pool, &returned).await;
     handle(&store, Uuid::new_v4(), returned.case, 1, SettlementReturnAction::ReclaimAndResend)
         .await
@@ -604,7 +509,7 @@ async fn postgres_return_take_unknown_never_restores_funds() {
         .expect("必须激活");
     // 投递未到终态前不收口。
     assert!(store.settle_due_return_take(Timestamp::now()).await.expect("收口").is_none());
-    let take = take_delivery(pool, returned.case).await;
+    let take = take_delivery(pool, returned.case).await.expect("已写入 Take 投递");
     finish_take(pool, take, false).await;
     let deliveries_before =
         scalar(pool, "SELECT count(*) FROM public.deliveries WHERE $1 IS NOT NULL", take).await;

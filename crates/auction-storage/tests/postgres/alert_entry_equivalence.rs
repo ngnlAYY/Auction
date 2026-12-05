@@ -9,8 +9,6 @@
 //! 比较函数也被其他用例在各自场景里调用（装备损失、COD 退回、装备收回等终态）。只用直接 SQL
 //! 构造事实，被测 SQL 经 `auction_storage::alert_benchmark_sql` 读取生产原文。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::time::Duration as StdDuration;
 
 use auction_application::operations::{

@@ -1,29 +1,15 @@
 //! 买家锁：拒收与购买阻断读共用同一把买家互斥，顺序可交换且阻断自提交起生效；缺锁失败关闭。
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
-use std::time::Duration;
 
-use auction_storage::TestAfterLock;
 use tokio::sync::Notify;
-use tokio::time::sleep;
 
 use super::fixture::{
     buyer, command, count, good_evidence, seed_base, seed_intakes, seller, submission, submit,
 };
 use crate::support::TestDatabase;
-
-/// 取锁后停住、直到 `release` 被通知才继续开快照的钩子；`entered` 在停住时通知。
-fn pause_hook(entered: Arc<Notify>, release: Arc<Notify>) -> Box<TestAfterLock> {
-    Box::new(move || -> Pin<Box<dyn Future<Output = ()> + Send>> {
-        let (entered, release) = (entered.clone(), release.clone());
-        Box::pin(async move {
-            entered.notify_one();
-            release.notified().await;
-        })
-    })
-}
+use crate::support::doubles::pause_hook;
+use crate::support::lock_waiters::lock_wait_observed;
 
 /// 两条拒收已提交、第三份尚未提交的现场，第三份一提交就触发处罚。
 async fn two_submitted() -> (TestDatabase, Arc<auction_storage::DatabaseStore>, sqlx::PgPool) {
@@ -65,7 +51,7 @@ async fn postgres_consignment_refusal_purchase_holding_buyer_lock_delays_sanctio
                 .await
         })
     };
-    sleep(Duration::from_millis(250)).await;
+    assert!(lock_wait_observed(&pool).await, "拒收事务应在买家锁上等待");
     assert!(!refusal.is_finished(), "拒收事务应被买家锁挡住");
     assert_eq!(count(&pool, "consignment_sanctions").await, 0);
 
@@ -103,7 +89,7 @@ async fn postgres_consignment_refusal_commit_blocks_the_next_purchase_from_its_c
             store.test_purchase_gate(command(601), buyer(), seller(), None).await
         })
     };
-    sleep(Duration::from_millis(250)).await;
+    assert!(lock_wait_observed(&pool).await, "购买重验应在买家锁上等待");
     assert!(!purchase.is_finished(), "购买重验应被买家锁挡住");
 
     release.notify_one();

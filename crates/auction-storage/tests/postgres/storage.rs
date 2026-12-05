@@ -17,6 +17,7 @@ use auction_storage::postgres_expected_migration_version;
 use auction_time::{Duration, Timestamp};
 
 use crate::support;
+use crate::support::fixtures::seed_user;
 
 /// 空库执行全部内嵌迁移后，通过世界目录端口读取迁移种子数据。
 #[tokio::test]
@@ -508,18 +509,10 @@ async fn postgres_public_login_serializes_concurrent_evictions_under_user_lock()
             )
             .await
     });
-    let mut both_waiting = false;
-    for _ in 0..400 {
-        let waiting = support::lock_waiters::count_blocked_by(store.postgres_pool(), blocker_pid)
-            .await
-            .expect("读取用户行锁等待");
-        if waiting >= 2 {
-            both_waiting = true;
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-    }
-    assert!(both_waiting, "两个登录都应排队等待同一用户行锁");
+    assert!(
+        support::lock_waiters::blocked_by_observed(store.postgres_pool(), blocker_pid, 2).await,
+        "两个登录都应排队等待同一用户行锁"
+    );
     blocker.commit().await.expect("释放用户行锁");
     first.await.expect("并发登录 A 任务结束").expect("并发登录 A 应成功");
     second.await.expect("并发登录 B 任务结束").expect("并发登录 B 应成功");
@@ -587,14 +580,7 @@ async fn postgres_price_history_index_matches_owner_predicate() {
     let unsold_lot_id = Uuid::new_v4();
     let sold_equipment_id = Uuid::new_v4();
     let unsold_equipment_id = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO public.users (id, username, public_key_hash)
-         VALUES ($1, 'price-history-buyer', decode(repeat('ab', 32), 'hex'))",
-    )
-    .bind(buyer_id)
-    .execute(pool)
-    .await
-    .expect("写入价格历史买家");
+    seed_user(pool, buyer_id, "price-history-buyer").await;
     sqlx::query(
         "INSERT INTO public.auctions
             (id, world_id, sequence, title, status, settled_at, scheduled_open_at,

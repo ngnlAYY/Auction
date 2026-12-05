@@ -18,6 +18,7 @@ use super::fixture::{
     exhausted_command,
 };
 use crate::support::fixtures;
+use crate::support::lock_waiters::blocked_by_observed;
 
 #[tokio::test]
 async fn postgres_consignment_work_reap_backoff_and_sixth_attempt() {
@@ -484,25 +485,10 @@ async fn postgres_consignment_work_reaper_refuses_replaced_candidate() {
         sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *replacement).await.unwrap();
     let work = fixture.work();
     let reap = tokio::spawn(async move { work.reap_expired().await });
-    tokio::time::timeout(WallDuration::from_millis(800), async {
-        loop {
-            let waiting: bool = sqlx::query_scalar(
-                "SELECT EXISTS (
-                    SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))
-                )",
-            )
-            .bind(backend)
-            .fetch_one(fixture.owner.postgres_pool())
-            .await
-            .unwrap();
-            if waiting {
-                break;
-            }
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .expect("回收已预读候选并等候许可行锁");
+    assert!(
+        blocked_by_observed(fixture.owner.postgres_pool(), backend, 1).await,
+        "回收已预读候选并等候许可行锁"
+    );
     sqlx::query(
         "WITH changed AS (
              UPDATE public.consignment_lookup_work SET token = $2, fence = fence + 1

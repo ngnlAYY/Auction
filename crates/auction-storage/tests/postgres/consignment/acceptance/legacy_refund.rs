@@ -3,8 +3,6 @@
 //! 保护不变量 3、4、6、8：旧退款退件只由拍卖原案件接收，寄售 intake、Take、Return、补寄与资金分录
 //! 都不被创建；同一解除命令重放返回同一回执且不再写案件。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use auction_application::settlement::SettlementReturnReason;
 use auction_domain::CommandId;
 use auction_domain::consignment::deposit::{LegacyAuctionOwner, ReleaseKind};

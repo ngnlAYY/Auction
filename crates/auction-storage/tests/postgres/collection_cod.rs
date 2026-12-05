@@ -17,8 +17,6 @@
 //!
 //! 入口见 `mise run test-db`。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::assert_matches;
 use std::sync::Arc;
 use std::time::{Duration as StdDuration, Instant};

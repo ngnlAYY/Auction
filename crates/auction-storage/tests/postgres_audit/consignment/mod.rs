@@ -4,7 +4,7 @@
 //! （符号链接），夹具里的 `super::super::…` 与 `crate::consignment::…` 路径因此原样可用；各目录只另放
 //! 本目标的审计失败用例，共用的注入与快照在 `audit_fault`。
 
-mod audit_fault;
+pub(crate) mod audit_fault;
 mod contracts;
 mod deposit;
 mod deposit_fixture;

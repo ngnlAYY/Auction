@@ -6,10 +6,8 @@ use serde_json::json;
 use sqlx::{AssertSqlSafe, PgConnection, PgPool, Row};
 use uuid::Uuid;
 
-use super::super::contracts::fixture::{CONTRACT, OBLIGATION_1, seed_main_custody};
-use super::super::deposit::support::{
-    ACCEPTED, DECIDE, DECISION, DELIVERY, SESSION, WORK, succeeds,
-};
+use super::super::contracts::fixture::{OBLIGATION_1, seed_main_custody};
+use super::super::deposit::support::{ACCEPTED, DECISION, DELIVERY, SESSION, WORK, succeeds};
 use super::super::ledger136::fixture::{
     PAY_DELIVERY, PAY_ROUND, original_dispatch_sql, seed_purchased,
 };
@@ -92,7 +90,6 @@ async fn insert_return_disposition(pool: &PgPool) {
     let deliv_cmd = "89100000-0000-4000-8000-000000000556";
     let work = "88000000-0000-4000-8000-000000000556";
     let payload = disposition_payload("return", "556", dec, work, true);
-    let _ = DECIDE;
     let sql = format!(
         "INSERT INTO public.consignment_commands
             (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
@@ -282,7 +279,6 @@ async fn postgres_consignment_funding_asset_conflict_gate_handles_consignment_pa
         !asset_conflict_gate_passes(&sale_runtime, "424242").await.expect("门禁查询"),
         "非法寄售 settlement 载荷必须失败关闭"
     );
-    let _ = CONTRACT;
 }
 
 #[tokio::test]

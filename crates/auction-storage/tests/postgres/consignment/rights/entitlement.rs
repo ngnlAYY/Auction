@@ -15,6 +15,7 @@ use uuid::Uuid;
 use super::super::contracts::fixture::{CONTRACT, OBLIGATION_1, OBLIGATION_2};
 use super::super::deposit::support::{USER_1, USER_2};
 use super::fixture::{Rig, SeededRight, browser, challenge_command, verify_command};
+use crate::support::lock_waiters::lock_wait_observed;
 
 const BUYER_NAME: &str = "FakeSellerTwo";
 const SELLER_NAME: &str = "FakeSellerOne";
@@ -325,25 +326,6 @@ async fn postgres_consignment_rights_refresh_grants_only_executable_actions_and_
     assert_eq!(rig.store.refresh_contract_rights(uuid(CONTRACT)).await.expect("刷新"), 0);
 }
 
-/// 轮询到有后端在等行锁（`wait_event_type = 'Lock'`），带上限；取代按时长睡眠判断“已阻塞”。
-async fn wait_for_a_lock_wait(pool: &sqlx::PgPool) {
-    for _ in 0..500 {
-        let waiting: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-                            WHERE datname = current_database() AND wait_event_type = 'Lock'
-                              AND pid <> pg_backend_pid())",
-        )
-        .fetch_one(pool)
-        .await
-        .expect("读取等待状态");
-        if waiting {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
-    panic!("等待上限内没有后端进入锁等待");
-}
-
 async fn try_lock_user(tx: &mut sqlx::PgConnection, share: bool) -> Result<(), sqlx::Error> {
     let sql = if share {
         "SELECT 1 FROM public.users WHERE id = $1 FOR SHARE"
@@ -389,7 +371,7 @@ async fn postgres_consignment_entitlement_waits_for_an_uncommitted_rename_and_ne
         decision
     });
     // 判定必须在受益用户行锁上等待改名事务，而不是读到旧值后放行。
-    wait_for_a_lock_wait(&rig.pool).await;
+    assert!(lock_wait_observed(&rig.pool).await, "等待上限内没有后端进入锁等待");
     assert!(!judge.is_finished(), "判定应阻塞在未提交的改名上");
     renamer.commit().await.expect("提交改名");
     assert_eq!(
@@ -421,7 +403,7 @@ async fn postgres_consignment_entitlement_lock_order_matches_settlement_and_neve
         tx.commit().await?;
         Ok::<_, sqlx::Error>(decision)
     });
-    wait_for_a_lock_wait(&rig.pool).await;
+    assert!(lock_wait_observed(&rig.pool).await, "等待上限内没有后端进入锁等待");
     // T1 继续按结算顺序锁履约行，随后提交；两边都必须完成。
     let settled = try_lock_fulfillment(&mut settlement).await;
     settlement.commit().await.expect("T1 提交");

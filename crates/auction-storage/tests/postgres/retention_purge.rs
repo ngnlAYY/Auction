@@ -6,10 +6,6 @@
 //!   3. 批准上限内的删除与计数漂移产生 `partial_limit_reached`，须重新演练；
 //!   4. 批次中途失败时已提交批次保留，回执与审计如实报告失败；
 //!   5. 无效令牌、过期回执、retain_forever 族与非闭集表在任何变更前拒绝。
-//!
-//! 仅在 `test-db` feature 下编译，入口见 `mise run test-db`。
-
-#![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use std::assert_matches;
 #[cfg(unix)]
@@ -32,6 +28,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::fixtures::seed_user;
 use crate::support::retention::{
     insert_admin_session, insert_event, insert_failure, insert_heartbeat, insert_public_session,
 };
@@ -195,13 +192,7 @@ async fn postgres_retention_purge_deletes_only_candidates_and_is_idempotent() {
     insert_failure(store.postgres_pool(), "consumer-recent", fresh, old(1), Some(old(1))).await;
 
     let user = Uuid::new_v4();
-    sqlx::query("INSERT INTO public.users (id, username, public_key_hash) VALUES ($1, $2, $3)")
-        .bind(user)
-        .bind(format!("purge-{}", user.simple()))
-        .bind(vec![7_u8; 32])
-        .execute(store.postgres_pool())
-        .await
-        .expect("插入用户");
+    seed_user(store.postgres_pool(), user, &format!("purge-{}", user.simple())).await;
     insert_public_session(store.postgres_pool(), user, 1, old(60), None, Some(old(1))).await;
     insert_public_session(store.postgres_pool(), user, 2, old(60), Some(old(31)), None).await;
     insert_public_session(

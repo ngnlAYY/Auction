@@ -691,3 +691,13 @@ pub fn claim_fence(
         fence: claim.fence,
     }
 }
+
+/// 有效预约持有实物占用（revision 1、未转 position）。
+pub fn reservation_claim() -> String {
+    format!(
+        "INSERT INTO public.consignment_equipment_claims
+            (world_id, canonical_eid, revision, reservation_id, position_id, changed_at,
+             last_fact_id)
+         VALUES ('main', '42', 1, '{RESERVATION}', NULL, '{ISSUED}', '{RESERVATION}');"
+    )
+}

@@ -1,7 +1,6 @@
 //! 保留清理演练与执行用例共用的运行态插行夹具：心跳、实时事件、推送失败与两类会话。
 //!
 //! 只写夹具行，执行器由调用方给出（连接池或单条连接），不经过被测端口。
-#![allow(clippy::expect_used)]
 
 use auction_time::{TimeDelta, Timestamp};
 use sqlx::PgExecutor;

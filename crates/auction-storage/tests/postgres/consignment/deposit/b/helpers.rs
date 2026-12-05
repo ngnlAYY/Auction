@@ -4,11 +4,9 @@ use std::sync::Arc;
 
 use auction_application::consignment::{
     ConsignmentError, DepositCommandService, ExpireReservationCommand, IssueReservationCommand,
-    ReservationInvalidation, ReservationSecretAad, ReservationSecretCrypto,
-    ReservationSecretCryptoError, SealedReservationSecret,
+    ReservationInvalidation,
 };
 use auction_application::core::RequestHash;
-use auction_domain::consignment::deposit::{TokenText, format_token, parse_token};
 use auction_domain::consignment::{FeeBps, ListingPrice, ListingVersion};
 use auction_domain::{CommandId, SettlementWorld, UserId};
 use auction_storage::{
@@ -19,6 +17,7 @@ use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 use crate::support::TestDatabase;
+use crate::support::doubles::PlainCrypto;
 
 pub const USER: &str = "10000000-0000-0000-0000-000000000001";
 pub const USER_NAME: &str = "FakeSellerOne";
@@ -30,35 +29,6 @@ pub const MAIN_CREDENTIAL: &str = "80000000-0000-0000-0000-0000000000b1";
 pub const MAIN_SESSION: &str = "81000000-0000-0000-0000-0000000000b1";
 pub const ISEKAI_CREDENTIAL: &str = "80000000-0000-0000-0000-0000000000b2";
 pub const ISEKAI_SESSION: &str = "81000000-0000-0000-0000-0000000000b2";
-
-/// 测试 AEAD：密文只在进程内保存规范文本，用来证明端口与真实数据库的接线。
-pub struct TestCrypto;
-
-impl ReservationSecretCrypto for TestCrypto {
-    fn seal(
-        &self,
-        token: &TokenText,
-        _aad: ReservationSecretAad,
-    ) -> Result<SealedReservationSecret, ReservationSecretCryptoError> {
-        SealedReservationSecret::new(
-            token.as_str().as_bytes().to_vec(),
-            [7_u8; 12],
-            "test-key".to_owned(),
-            "a".repeat(64),
-        )
-    }
-
-    fn open(
-        &self,
-        sealed: &SealedReservationSecret,
-        _aad: ReservationSecretAad,
-    ) -> Result<TokenText, ReservationSecretCryptoError> {
-        let text =
-            std::str::from_utf8(sealed.ciphertext()).map_err(|_| ReservationSecretCryptoError)?;
-        let token = parse_token(text).map_err(|_| ReservationSecretCryptoError)?;
-        Ok(format_token(*token.as_bytes()))
-    }
-}
 
 /// 测试派发内容：撤回件首轮用明显的假主题与固定摘要，附件为规范装备；购买首轮本夹具不用。
 pub struct TestDispatchContent;
@@ -114,7 +84,7 @@ pub async fn repository_with_settings(
 ) -> DepositRepository {
     DepositRepository::new(
         database.store().await.expect("运行账号"),
-        Arc::new(TestCrypto),
+        Arc::new(PlainCrypto),
         settings,
     )
     .with_dispatch_content(Arc::new(TestDispatchContent))

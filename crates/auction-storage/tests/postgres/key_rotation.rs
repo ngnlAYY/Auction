@@ -1,5 +1,4 @@
 //! 数据密钥引用盘点：持久化命令响应中的旧密钥也必须阻止移除。
-#![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use auction_domain::DataKeyDomain;
 use auction_storage::{
@@ -10,6 +9,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::fixtures::seed_user;
 
 #[tokio::test]
 async fn postgres_key_reference_inventory_and_rotation_cover_admin_command_responses() {
@@ -19,7 +19,7 @@ async fn postgres_key_reference_inventory_and_rotation_cover_admin_command_respo
     let user_id = Uuid::new_v5(&Uuid::NAMESPACE_OID, b"key-rotation-user");
     let command_id = Uuid::new_v5(&Uuid::NAMESPACE_OID, b"key-rotation-command");
     let key_id = "test-login-key-referenced-only-by-command";
-    seed_user(pool, user_id).await;
+    seed_user(pool, user_id, "key-rotation-user").await;
     seed_command_response(pool, command_id, user_id, key_id).await;
 
     let stored = stored_key_ids(pool, DataKeyDomain::UserLogin).await.expect("读取密钥引用");
@@ -48,21 +48,6 @@ async fn postgres_key_reference_inventory_and_rotation_cover_admin_command_respo
     assert!(remaining.is_empty());
 
     store.postgres_pool().close().await;
-}
-
-async fn seed_user(pool: &PgPool, user_id: Uuid) {
-    let mut public_key_hash = [0_u8; 32];
-    public_key_hash[..16]
-        .copy_from_slice(Uuid::new_v5(&Uuid::NAMESPACE_OID, b"key-hash-a").as_bytes());
-    public_key_hash[16..]
-        .copy_from_slice(Uuid::new_v5(&Uuid::NAMESPACE_OID, b"key-hash-b").as_bytes());
-    sqlx::query("INSERT INTO public.users (id, username, public_key_hash) VALUES ($1, $2, $3)")
-        .bind(user_id)
-        .bind("key-rotation-user")
-        .bind(public_key_hash.as_slice())
-        .execute(pool)
-        .await
-        .expect("写入测试用户");
 }
 
 async fn seed_command_response(pool: &PgPool, command_id: Uuid, user_id: Uuid, key_id: &str) {

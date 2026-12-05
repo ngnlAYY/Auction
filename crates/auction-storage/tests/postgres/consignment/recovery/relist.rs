@@ -21,6 +21,7 @@ use super::command_sql::{
 use super::seed;
 use super::unpaid_recovery::{DISPOSITION as UNPAID_DISPOSITION, seed_unpaid_recovered};
 use crate::support::TestDatabase;
+use crate::support::fixtures::count;
 
 const AUTO_COMMAND: &str = "c7e00000-0000-5000-8000-0000000000a1";
 const DISPOSITION: &str = "c7d10000-0000-4000-8000-000000000001";
@@ -104,10 +105,6 @@ async fn postgres_consignment_recovery_auto_relist_binds_the_worker_command_to_t
     .await
     .expect("读取挂单与指针");
     assert_eq!((state.as_str(), generation), ("available", 2));
-}
-
-async fn count(pool: &PgPool, sql: &'static str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.expect("读取计数")
 }
 
 /// 一份允许自动再售的未付收回处置（冻结开关由参数决定），挂在已有的消费上；

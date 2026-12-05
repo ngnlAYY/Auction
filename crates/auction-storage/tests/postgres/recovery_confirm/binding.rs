@@ -19,7 +19,7 @@ use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::fixture::{Sale, SaleSpec, insert_reclaiming_sale};
+use super::fixture::{Sale, SaleSpec, insert_reclaiming_sale, recovery_state};
 use super::recovered::fixture::insert_recovered_sale;
 use super::{closure_audits, confirmation, dispositions, fulfillment};
 use crate::support;
@@ -179,14 +179,6 @@ async fn fail_current_send(pool: &PgPool, delivery_id: Uuid, metadata: serde_jso
     .execute(pool)
     .await
     .expect("当前发送终态失败");
-}
-
-async fn recovery_state(pool: &PgPool, recovery_id: Uuid) -> (String, Option<String>) {
-    sqlx::query_as("SELECT stage, resolution FROM public.settlement_recoveries WHERE id = $1")
-        .bind(recovery_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取恢复记录")
 }
 
 /// 确认失败关闭：返回明确的 `SendUnattributed`，恢复记录、付款履约、处置与收口审计都保持原样。

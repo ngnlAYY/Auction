@@ -7,8 +7,6 @@
 //! 默认模式与缺值时的失败关闭。维护账号写入种子，运行账号经公开端口读取。仅在 `test-db`
 //! feature 下编译，入口见 `mise run test-db`。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use auction_application::auction::{

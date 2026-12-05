@@ -4,10 +4,11 @@
 use auction_application::consignment::{DispatchWorkClaim, DispatchWorkStore};
 use auction_application::settlement::SettlementFulfillmentStore;
 use auction_time::{Duration, Timestamp};
-use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::super::contracts::fixture::{OBLIGATION_1, OBLIGATION_2, OBLIGATION_3};
+use super::super::contracts::fixture::{
+    OBLIGATION_1, OBLIGATION_2, OBLIGATION_3, seed_auction_obligation,
+};
 use super::super::deposit::support::succeeds;
 use super::fixture::{CONTENT, PRICE, Seeded, frozen, round_key, uuid, work_store};
 
@@ -17,52 +18,6 @@ async fn claim(seeded: &Seeded) -> Option<DispatchWorkClaim> {
         .claim_dispatch_work(now, now + Duration::minutes(5))
         .await
         .expect("寄售派发领取")
-}
-
-/// 一条最小的 ready 拍卖义务（与通用领取的既有夹具同形）。
-async fn seed_auction_obligation(pool: &PgPool) -> Uuid {
-    let obligation = Uuid::new_v4();
-    succeeds(
-        pool,
-        &format!(
-            "INSERT INTO public.auctions
-                (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
-                 scheduled_end_at, effective_end_at, preview_opened_at, opened_at, policy_snapshot)
-             SELECT 'd0000000-0000-4000-8000-000000000001', 'main', 1, 'Fake Auction', 'settled',
-                    '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z',
-                    '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z',
-                    '{policy}'::jsonb;
-             INSERT INTO public.equipment (id, world_id, external_equipment_id, name, category,
-                                           collected_at)
-             VALUES ('d0000000-0000-4000-8000-000000000002', 'main', '90042', 'Fake Equipment',
-                     'Weapon', '2026-01-01T00:00:00Z');
-             INSERT INTO public.auction_commands (command_id, command_kind, aggregate_id,
-                                                  request_hash, result_code)
-             VALUES ('d0000000-0000-4000-8000-000000000003', 'fake_settlement',
-                     'd0000000-0000-4000-8000-000000000001', decode(repeat('11', 32), 'hex'),
-                     'accepted');
-             INSERT INTO public.lots (id, auction_id, equipment_id, lot_number, status, start_price,
-                                      category_key, category_number, created_at, updated_at)
-             VALUES ('d0000000-0000-4000-8000-000000000004',
-                     'd0000000-0000-4000-8000-000000000001',
-                     'd0000000-0000-4000-8000-000000000002', 1, 'unsold', 50000, 'Weapon', 1,
-                     '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
-             INSERT INTO public.settlement_obligations
-                (id, auction_id, lot_id, world_id, origin_command_id, policy_version,
-                 obligation_kind, business_state, recipient_game_identity, amount, equipment_id)
-             VALUES ('{obligation}', 'd0000000-0000-4000-8000-000000000001',
-                     'd0000000-0000-4000-8000-000000000004', 'main',
-                     'd0000000-0000-4000-8000-000000000003', 1, 'unsold_return', 'ready',
-                     'FakeSeller', 0, 'd0000000-0000-4000-8000-000000000002');",
-            policy = crate::support::fixtures::policy_snapshot(
-                Timestamp::parse_from_rfc3339("2026-01-01T00:00:00Z").expect("时间"),
-                50_000,
-                30_000
-            )
-        ),
-    )
-    .await;
-    obligation
 }
 
 #[tokio::test]

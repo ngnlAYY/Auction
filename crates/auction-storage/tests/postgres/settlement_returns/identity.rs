@@ -5,8 +5,6 @@
 //! - 详情按在线 Worker 心跳声明的 `settlement_return_take_worlds` 说明“领回能力不可用”，Take 一旦
 //!   开始执行就不再显示；说明只读，不改变案件。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::time::Duration as StdDuration;
 
 use auction_application::delivery::{DeliveryClaimExclusions, DeliveryWorkStore};

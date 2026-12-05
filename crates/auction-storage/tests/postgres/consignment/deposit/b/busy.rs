@@ -8,7 +8,7 @@ use auction_domain::consignment::ListingVersion;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::super::support::{self, ISSUED, LISTING, RESERVATION, SESSION, USER_1, USER_2};
+use super::super::support::{self, LISTING, SESSION, USER_1, USER_2, reservation_claim};
 use super::super::support::{
     listing_awaiting_deposit, mail_session, observation_and_asset, reservation_issued, succeeds,
     users_and_key,
@@ -18,15 +18,6 @@ use crate::support::TestDatabase;
 
 fn listing_awaiting_future() -> String {
     listing_awaiting_deposit().replace("2026-01-02T00:00:00Z", "2099-01-01T00:00:00Z")
-}
-
-fn reservation_claim() -> String {
-    format!(
-        "INSERT INTO public.consignment_equipment_claims
-            (world_id, canonical_eid, revision, reservation_id, position_id, changed_at,
-             last_fact_id)
-         VALUES ('main', '42', 1, '{RESERVATION}', NULL, '{ISSUED}', '{RESERVATION}');"
-    )
 }
 
 fn reservation_only() -> String {

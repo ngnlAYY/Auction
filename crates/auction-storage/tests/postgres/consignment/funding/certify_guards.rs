@@ -14,6 +14,7 @@ use super::certify::Env;
 use super::cod_fixture::{
     GROSS, OPENING_ENTRY, QUARANTINE, Shape, UID, cash, certify, id, ledger, mutation,
 };
+use crate::support::lock_waiters::lock_wait_observed;
 
 fn is_conflict(error: &FundingError) -> bool {
     matches!(error, FundingError::Conflict)
@@ -177,22 +178,7 @@ async fn postgres_consignment_funding_certify_cod_locks_allocations_before_deliv
     let store = env.store.clone();
     let certifying =
         tokio::spawn(async move { store.test_certify_cod(certify(2, Some(sealed))).await });
-    let mut waiting = false;
-    for _ in 0..200 {
-        let blocked: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM pg_stat_activity
-             WHERE datname = current_database() AND wait_event_type = 'Lock'",
-        )
-        .fetch_one(env.pool())
-        .await
-        .expect("读取等待锁的会话");
-        if blocked > 0 {
-            waiting = true;
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
-    assert!(waiting, "认证应停在 allocations 锁上");
+    assert!(lock_wait_observed(env.pool()).await, "认证应停在 allocations 锁上");
     assert!(
         !lockable(
             &mut holder,
@@ -287,22 +273,7 @@ async fn postgres_consignment_funding_certify_cod_locks_generation_and_credentia
     .expect("占住 mail_runtime_generation");
     let store = env.store.clone();
     let certifying = tokio::spawn(async move { store.test_certify_cod(certify(2, None)).await });
-    let mut waiting = false;
-    for _ in 0..200 {
-        let blocked: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM pg_stat_activity
-             WHERE datname = current_database() AND wait_event_type = 'Lock'",
-        )
-        .fetch_one(env.pool())
-        .await
-        .expect("读取等待锁的会话");
-        if blocked > 0 {
-            waiting = true;
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
-    assert!(waiting, "认证必须先停在 mail_runtime_generation 锁上");
+    assert!(lock_wait_observed(env.pool()).await, "认证必须先停在 mail_runtime_generation 锁上");
     assert!(
         lockable(
             &mut holder,
@@ -391,19 +362,7 @@ async fn postgres_consignment_funding_certify_cod_locks_generation_and_credentia
     let store = cred_env.store.clone();
     let before = ledger(cred_env.pool()).await;
     let delayed = tokio::spawn(async move { store.test_certify_cod(short_window).await });
-    for _ in 0..200 {
-        let blocked: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM pg_stat_activity
-             WHERE datname = current_database() AND wait_event_type = 'Lock'",
-        )
-        .fetch_one(cred_env.pool())
-        .await
-        .expect("读取等待锁");
-        if blocked > 0 {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
+    assert!(lock_wait_observed(cred_env.pool()).await, "认证应停在生成锁上");
     tokio::time::sleep(std::time::Duration::from_millis(350)).await;
     sqlx::query("ROLLBACK").execute(&mut *gen_holder).await.expect("放开生成锁");
     let err = delayed.await.expect("任务").expect_err("窗口过期必须拒绝");
@@ -426,7 +385,7 @@ async fn postgres_consignment_funding_certify_cod_locks_generation_and_credentia
                 credential_id: cred_id,
                 credential_version: cred_ver,
             });
-        // `cred_env` 已在第 414 行认证成功过，因此改用干净的同形环境测首次认证拦截。
+        // `cred_env` 已在上方认证成功过，因此改用干净的同形环境测首次认证拦截。
         let clean = Env::new(Shape::STRICT).await;
         sqlx::query(
             "UPDATE public.credential_keys SET status = 'disabled', updated_at = clock_timestamp()

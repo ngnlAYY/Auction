@@ -8,23 +8,14 @@ use uuid::Uuid;
 
 use super::super::lot_guard::{insert_equipment, seed_auction};
 use super::super::support::{
-    ACCEPTED, DECIDE, DECISION, ENVELOPE, ISSUED, LISTING, OBSERVATION, RESERVATION, USER_1,
+    ACCEPTED, DECIDE, DECISION, ENVELOPE, LISTING, RESERVATION, USER_1, reservation_claim,
 };
 use super::super::support::{
     listing_awaiting_deposit, mail_session, observation_and_asset, reservation_issued, succeeds,
     users_and_key,
 };
-use super::helpers::{client_command, expire_command, repository, worker_command};
+use super::helpers::{expire_command, repository, worker_command};
 use crate::support::TestDatabase;
-
-fn reservation_claim() -> String {
-    format!(
-        "INSERT INTO public.consignment_equipment_claims
-            (world_id, canonical_eid, revision, reservation_id, position_id, changed_at,
-             last_fact_id)
-         VALUES ('main', '42', 1, '{RESERVATION}', NULL, '{ISSUED}', '{RESERVATION}');"
-    )
-}
 
 fn listing_awaiting_future() -> String {
     listing_awaiting_deposit().replace("2026-01-02T00:00:00Z", "2099-01-01T00:00:00Z")
@@ -222,19 +213,4 @@ async fn postgres_reservation_races_mail_admin_and_recovery_relist() {
         .await
         .expect("读取 lot");
     assert_eq!(exists, lot_ok);
-}
-
-#[allow(dead_code)]
-fn _accepted(_: &str) -> &str {
-    ACCEPTED
-}
-
-#[allow(dead_code)]
-fn _observation(_: Uuid) -> Uuid {
-    Uuid::parse_str(OBSERVATION).expect("观察")
-}
-
-#[allow(dead_code)]
-fn _client(_: u128) -> auction_domain::CommandId {
-    client_command(1)
 }

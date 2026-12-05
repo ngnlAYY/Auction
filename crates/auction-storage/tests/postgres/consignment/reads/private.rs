@@ -12,6 +12,7 @@ use auction_time::{Duration, Timestamp};
 use uuid::Uuid;
 
 use super::fixture::{Fixture, Listing, OTHER, SELLER, batch, private_query, seller, window};
+use crate::support::lock_waiters::blocked_by_observed;
 
 #[tokio::test]
 async fn postgres_private_and_admin_scope_filters_and_effective_actions() {
@@ -462,24 +463,7 @@ async fn postgres_private_and_admin_count_and_page_share_snapshot() {
     let owned = tokio::spawn(async move { owned.list_owned(seller(), query).await });
     let admin = tokio::spawn(async move { admin.list_admin(admin_query).await });
     // 只有取页语句关联快照表。两条读连接都被锁挡住时，计数已经执行完毕。
-    tokio::time::timeout(std::time::Duration::from_secs(1), async {
-        loop {
-            let blocked: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM pg_catalog.pg_stat_activity
-                 WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid))",
-            )
-            .bind(blocker)
-            .fetch_one(fixture.pool())
-            .await
-            .unwrap();
-            if blocked == 2 {
-                break;
-            }
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .expect("两条分页语句等待快照表锁");
+    assert!(blocked_by_observed(fixture.pool(), blocker, 2).await, "两条分页语句等待快照表锁");
     fixture
         .sql("UPDATE public.consignment_lookup_control SET admitting = false, enabled_epoch = 2")
         .await;

@@ -5,12 +5,10 @@
 //! - 反例：结论为未证明 → 不绑定任何证明，只追加 `take_observed` 观察事件；案件保持 `take_unknown`，
 //!   资金不动。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::sync::Arc;
 use std::time::{Duration as StdDuration, Instant};
 
-use auction_application::core::{ApplicationFuture, Clock};
+use auction_application::core::ApplicationFuture;
 use auction_application::delivery::DeliverySendCredentialBinding;
 use auction_application::mail::{
     MailboxMaintenanceService, MoogleMailboxComposeState, MoogleMailboxDiscard,
@@ -25,16 +23,14 @@ use auction_application::settlement::returned_mail_body_digest;
 use auction_domain::SettlementReturnAction;
 use auction_storage::DatabaseStore;
 use auction_time::{Duration, Timestamp};
-use serde_json::Value;
 use serde_json::json;
-use sqlx::PgPool;
-use uuid::Uuid;
 
 use super::flows::{PAYOUT, Returned};
 use super::sweep::{Facts, facts, seed_mail_session, unknown_take_of};
-use super::{insert_inbound, insert_sent_fulfillment};
+use super::{insert_inbound, insert_sent_fulfillment, last_event};
 use crate::recovery_returns::{insert_sale, settlement_minute};
 use crate::support;
+use crate::support::doubles::SystemClock;
 
 /// 被退回的货款原正文（Bot 冻结的结算正文）；证据只保存它的规范摘要。
 const ORIGINAL: &str = "Your auction payout is attached.\n\nAmount: 90 Credits";
@@ -44,14 +40,6 @@ const RETURNED_FROM: &str = "Recovery seller";
 
 /// 合成邮件凭据的预期玩家名（见 `sweep::seed_mail_session`），即退件的预期收件人。
 const BOT: &str = "Returns Bot";
-
-struct SystemClock;
-
-impl Clock for SystemClock {
-    fn now(&self) -> Timestamp {
-        Timestamp::now()
-    }
-}
 
 /// 只回放结算退件观察结论的远端替身：Sent 列表完整且为空、compose 干净。
 struct ReplayedMailbox {
@@ -266,18 +254,6 @@ async fn postgres_return_take_receipt_settles_through_sweep() {
     pool.close().await;
 }
 
-/// 读取案件最新事件。
-async fn latest_event(pool: &PgPool, case: Uuid) -> (String, Value) {
-    sqlx::query_as(
-        "SELECT event_kind, details FROM public.settlement_return_events
-         WHERE return_mail_id = $1 ORDER BY case_version DESC LIMIT 1",
-    )
-    .bind(case)
-    .fetch_one(pool)
-    .await
-    .expect("读取最新事件")
-}
-
 /// 除案件版本外，观察事件不改写状态、动作、投递或资金。
 fn unchanged_except_case_version(before: &Facts, after: &Facts) -> bool {
     after.case_status == before.case_status
@@ -315,7 +291,7 @@ async fn postgres_return_take_unproven_receipt_stays_unknown() {
         unchanged_except_case_version(&before, &after),
         "没有领取回执不绑定领回、不动投递或资金"
     );
-    let (kind, details) = latest_event(pool, take.returned.case).await;
+    let (kind, details) = last_event(pool, take.returned.case).await;
     assert_eq!(kind, "take_observed");
     assert_eq!(details["observation"], json!("receipt_unproven"));
     let takes: i64 = sqlx::query_scalar("SELECT count(*) FROM public.settlement_return_takes")

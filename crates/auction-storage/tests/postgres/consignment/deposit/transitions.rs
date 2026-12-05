@@ -3,6 +3,7 @@
 
 use sqlx::PgPool;
 
+use super::support::reservation_claim;
 use super::support::{
     ACCEPTED, ATTEMPT, DECIDE, DECISION, END, ISSUED, LISTING, POSITION, PROOF, REGISTER, REPLAY,
     RESERVATION, START, USER_1, attempt_start_proof_and_custody, expire_reservation_command, fails,
@@ -38,15 +39,6 @@ const HOLD_AGAIN: &str = "a1000000-0000-4000-8000-000000000021";
 const HOLD_REWRITE: &str = "a1000000-0000-4000-8000-000000000030";
 const HOLD_MISMATCH: &str = "a1000000-0000-4000-8000-000000000031";
 const SEASON_ID: &str = "2026-isekai-1";
-
-fn claim_reservation() -> String {
-    format!(
-        "INSERT INTO public.consignment_equipment_claims
-            (world_id, canonical_eid, revision, reservation_id, position_id, changed_at,
-             last_fact_id)
-         VALUES ('main', '42', 1, '{RESERVATION}', NULL, '{ISSUED}', '{RESERVATION}');"
-    )
-}
 
 fn listing_resolving() -> String {
     format!(
@@ -220,7 +212,7 @@ async fn postgres_consignment_v2_listing_issue_and_expire_reservation_transition
             + &listing_awaiting_deposit()
             + &mail_session()
             + &reservation_issued()
-            + &claim_reservation()),
+            + &reservation_claim()),
     )
     .await;
     assert_eq!(listing_state(pool).await, ("awaiting_deposit".to_owned(), 3));
@@ -464,7 +456,7 @@ async fn postgres_consignment_v2_listing_withdraw_transitions() {
             + &listing_awaiting_deposit()
             + &mail_session()
             + &reservation_issued()
-            + &claim_reservation()),
+            + &reservation_claim()),
     )
     .await;
     succeeds(
@@ -672,7 +664,7 @@ async fn postgres_consignment_v2_listing_admin_delist_and_release_hold_transitio
             + &listing_awaiting_deposit()
             + &mail_session()
             + &reservation_issued()
-            + &claim_reservation()),
+            + &reservation_claim()),
     )
     .await;
     succeeds(
@@ -1017,7 +1009,7 @@ async fn postgres_consignment_v2_listing_version_event_rejects_mismatched_comman
             + &listing_awaiting_deposit()
             + &mail_session()
             + &reservation_issued()
-            + &claim_reservation()),
+            + &reservation_claim()),
     )
     .await;
     fails(
@@ -1333,7 +1325,7 @@ async fn postgres_consignment_v2_listing_reason_binding_rejects_rewrites() {
             + &listing_awaiting_deposit()
             + &mail_session()
             + &reservation_issued()
-            + &claim_reservation()),
+            + &reservation_claim()),
     )
     .await;
     fails(

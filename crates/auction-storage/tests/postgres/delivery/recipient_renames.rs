@@ -1,9 +1,5 @@
 //! 玩家通知冻结收件人的改名退役：除 Admin 改名外，邮件 rebind 与论坛身份同步改名同样使
 //! 尚未开始发送的卖方汇总在 sending 围栏前以 `recipient_renamed` 退役。
-//!
-//! 仅在 `test-db` feature 下编译，入口见 `mise run test-db`。
-
-#![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use std::assert_matches;
 
@@ -17,19 +13,11 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::fixtures;
 
 async fn seed_user(pool: &PgPool, username: &str) -> Uuid {
     let user_id = Uuid::new_v4();
-    let mut public_key_hash = [0_u8; 32];
-    public_key_hash[..16].copy_from_slice(user_id.as_bytes());
-    public_key_hash[16..].copy_from_slice(Uuid::new_v4().as_bytes());
-    sqlx::query("INSERT INTO public.users (id, username, public_key_hash) VALUES ($1, $2, $3)")
-        .bind(user_id)
-        .bind(username)
-        .bind(public_key_hash.as_slice())
-        .execute(pool)
-        .await
-        .expect("写入测试用户");
+    fixtures::seed_user(pool, user_id, username).await;
     user_id
 }
 

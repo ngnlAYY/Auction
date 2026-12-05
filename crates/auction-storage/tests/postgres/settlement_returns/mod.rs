@@ -7,8 +7,6 @@
 //!
 //! 只用直接 SQL 构造事实，经 `RecoveryWorkStore` 端口以运行账号驱动，不发外部请求。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use auction_application::recovery::RecoveryWorkStore;
 use auction_application::settlement::{SettlementReturnMatch, SettlementReturnReason};
 use auction_time::{Duration, Timestamp};
@@ -175,6 +173,29 @@ async fn fulfillment_state(pool: &PgPool, obligation: Uuid) -> (String, Option<S
 
 async fn count(pool: &PgPool, sql: &str) -> i64 {
     sqlx::query_scalar(sqlx::AssertSqlSafe(sql.to_owned())).fetch_one(pool).await.expect("读取计数")
+}
+
+/// 案件经 Take 写入的投递；尚未写入时为 `None`。
+async fn take_delivery(pool: &PgPool, case: Uuid) -> Option<Uuid> {
+    sqlx::query_scalar(
+        "SELECT delivery_id FROM public.settlement_return_actions WHERE return_mail_id = $1",
+    )
+    .bind(case)
+    .fetch_one(pool)
+    .await
+    .expect("读取 Take 投递")
+}
+
+/// 案件最新一条事件的类型与详情。
+async fn last_event(pool: &PgPool, case: Uuid) -> (String, Value) {
+    sqlx::query_as(
+        "SELECT event_kind, details FROM public.settlement_return_events
+         WHERE return_mail_id = $1 ORDER BY case_version DESC LIMIT 1",
+    )
+    .bind(case)
+    .fetch_one(pool)
+    .await
+    .expect("读取最新事件")
 }
 
 /// 来源无法证明的退件（无前缀主题、玩家发件人、缺展示快照的历史行）由结算退件消费方隔离，

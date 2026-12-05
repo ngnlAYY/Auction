@@ -4,10 +4,7 @@
 //! 一方生效，后到的入站退回或恢复 Take 被拒绝，后到的结算退件 Take 转为结果未知
 //! （`mail_disposition_conflict`），不写入投递，动作保持没有投递身份的 pending。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::sync::Arc;
-use std::time::{Duration as StdDuration, Instant};
 
 use auction_application::core::{ApplicationError, RequestHash};
 use auction_application::mail::{
@@ -21,7 +18,9 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::flows::{PAYOUT, handle, returned_payout, seed_spent_payout};
+use super::last_event;
 use crate::support;
+use crate::support::lock_waiters::blocked_by_observed;
 
 /// 与结算退件 Take 竞争同一邮件的另一方。
 #[derive(Debug, Clone, Copy)]
@@ -82,21 +81,6 @@ impl Competitor {
     }
 }
 
-/// 等到恰有 `count` 个会话被本轮指定的行锁持有者阻塞，超时失败。
-async fn wait_for_lock_waiters(pool: &PgPool, count: i64, blocker_pid: i32) {
-    let deadline = Instant::now() + StdDuration::from_secs(10);
-    loop {
-        let waiting = crate::support::lock_waiters::count_blocked_by(pool, blocker_pid)
-            .await
-            .expect("读取锁等待");
-        if waiting >= count {
-            return;
-        }
-        assert!(Instant::now() < deadline, "等待第 {count} 个目标锁等待者超时");
-        tokio::time::sleep(StdDuration::from_millis(10)).await;
-    }
-}
-
 /// 同一邮件上的各来源处置意图。
 async fn intents(pool: &PgPool, mid: &str) -> Vec<String> {
     sqlx::query_scalar(
@@ -152,15 +136,15 @@ async fn race(
     };
     let (activation, competition) = if return_first {
         let activation = activate();
-        wait_for_lock_waiters(pool, 1, blocker_pid).await;
+        assert!(blocked_by_observed(pool, blocker_pid, 1).await, "没有等到被目标事务阻塞的会话");
         let competition = compete();
-        wait_for_lock_waiters(pool, 2, blocker_pid).await;
+        assert!(blocked_by_observed(pool, blocker_pid, 2).await, "没有等到被目标事务阻塞的会话");
         (activation, competition)
     } else {
         let competition = compete();
-        wait_for_lock_waiters(pool, 1, blocker_pid).await;
+        assert!(blocked_by_observed(pool, blocker_pid, 1).await, "没有等到被目标事务阻塞的会话");
         let activation = activate();
-        wait_for_lock_waiters(pool, 2, blocker_pid).await;
+        assert!(blocked_by_observed(pool, blocker_pid, 2).await, "没有等到被目标事务阻塞的会话");
         (activation, competition)
     };
     sqlx::query("COMMIT").execute(&mut *holder).await.expect("释放 world 行锁");
@@ -197,14 +181,7 @@ async fn race(
             ("take_unknown", "pending", None),
             "{label}"
         );
-        let (kind, details): (String, serde_json::Value) = sqlx::query_as(
-            "SELECT event_kind, details FROM public.settlement_return_events
-             WHERE return_mail_id = $1 ORDER BY case_version DESC LIMIT 1",
-        )
-        .bind(returned.case)
-        .fetch_one(pool)
-        .await
-        .expect("读取最新事件");
+        let (kind, details) = last_event(pool, returned.case).await;
         let expected_details = serde_json::json!({
             "failure_code": "mail_disposition_conflict",
             "delivery_id": null,

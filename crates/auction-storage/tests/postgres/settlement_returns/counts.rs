@@ -3,8 +3,6 @@
 //! 由退件告警（`settlement_return_pending`/`settlement_return_take_unknown`）与案件待办承担；其他
 //! 来源的同状态投递照常计数。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use auction_application::delivery::{DeliveryTransportError, DeliveryWorkStore};
 use auction_application::operations::{
     OperationsAlertCollectionOverdueRead, OperationsAlertConsole, OperationsAlertSnapshot,

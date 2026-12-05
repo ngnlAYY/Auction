@@ -29,6 +29,7 @@ use super::super::ledger136::returns::{
 };
 use super::command_sql::{V7_AT, command, event, listing_update};
 use crate::support::TestDatabase;
+use crate::support::fixtures::count;
 
 pub(in crate::consignment) const DISPOSITION: &str = "c7d20000-0000-4000-8000-000000000001";
 const OTHER_DISPOSITION: &str = "c7d20000-0000-4000-8000-000000000002";
@@ -63,10 +64,6 @@ pub(in crate::consignment) fn disposition_sql(
                 now()
          FROM public.consignment_return_consumptions AS consumption;"
     )
-}
-
-async fn count(pool: &PgPool, sql: &'static str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.expect("读取计数")
 }
 
 fn uuid(text: &str) -> Uuid {

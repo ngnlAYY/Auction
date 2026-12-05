@@ -11,10 +11,7 @@ use super::fixture::{
     Claim, Rts, acquire, claim_take, seed_refund_rts, service, start, take_delivery,
 };
 use crate::support::TestDatabase;
-
-async fn count(pool: &PgPool, sql: &'static str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.expect("读取计数")
-}
+use crate::support::fixtures::count;
 
 async fn starts(pool: &PgPool) -> i64 {
     count(pool, "SELECT count(*) FROM public.mail_disposition_write_starts WHERE work_id IN (SELECT take_work_id FROM public.consignment_return_intakes)").await

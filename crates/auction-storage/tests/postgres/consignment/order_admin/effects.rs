@@ -13,7 +13,7 @@ use auction_application::settlement::{CashLeg, CashPhase, SettleCash};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::super::contracts::fixture::{CONTRACT, OBLIGATION_2};
+use super::super::contracts::fixture::{CONTRACT, OBLIGATION_2, order_version};
 use super::super::deposit::support::succeeds;
 use super::super::funding::fixture::{UID, entries_of, id, mutation};
 use super::super::ledger136::fixture::{round_sql, send_sql};
@@ -28,18 +28,6 @@ use super::resolve::{
 };
 use super::{command, count, ledger_of, rejection, resolve_input, service};
 use crate::support::TestDatabase;
-
-/// 订单阶段事件流的头部序号（没有事件时为 1），即 resolve 的预期版本。
-pub(super) async fn current_version(pool: &PgPool) -> u64 {
-    let head: Option<i64> = sqlx::query_scalar(
-        "SELECT next_sequence - 1 FROM public.realtime_streams WHERE stream_key = $1",
-    )
-    .bind(format!("consignment_order:{CONTRACT}"))
-    .fetch_optional(pool)
-    .await
-    .expect("读取事件流");
-    head.map_or(1, |head| head.max(1)).cast_unsigned()
-}
 
 /// 卖款腿的真实预留：派发尝试、轮（Credits 为卖款 S）与 `settle_cash(reserve)` 把卖款分配置为 reserved。
 async fn reserve_the_seller_payment(database: &TestDatabase, pool: &PgPool) {
@@ -153,7 +141,7 @@ async fn postgres_consignment_order_resolve_cancel_unpaid_closes_the_sale_throug
                         + (SELECT count(*) FROM public.compensation_ledger)";
     let before = count(pool, funding).await;
     let service = service(database.store().await.expect("运行账号"));
-    let version = current_version(pool).await;
+    let version = order_version(pool).await;
 
     let stranger = service
         .resolve(resolve_input(
@@ -237,7 +225,7 @@ async fn postgres_consignment_order_resolve_cancel_unpaid_needs_a_closing_dispos
         .resolve(resolve_input(
             1,
             contract(),
-            current_version(pool).await,
+            order_version(pool).await,
             OrderResolveAction::CancelUnpaid,
             Uuid::parse_str(DISPOSITION).expect("处置"),
         ))
@@ -276,7 +264,7 @@ async fn postgres_consignment_order_resolve_retain_entitlement_moves_the_returne
     // 夹具的 settle_cash 迁移与接管、消费、退回处置都已同事务追加阶段事件；本用例只断言 resolve 恰追加一条。
     let events = order_events(pool).await;
     let service = service(database.store().await.expect("运行账号"));
-    let version = current_version(pool).await;
+    let version = order_version(pool).await;
 
     let stranger = service
         .resolve(resolve_input(
@@ -331,7 +319,7 @@ async fn postgres_consignment_order_resolve_retain_entitlement_moves_the_returne
             3,
             contract(),
             // 首次留存已追加阶段事件、推进了订单版本：以当前版本复见，才能测到处置冲突而非版本过期。
-            current_version(pool).await,
+            order_version(pool).await,
             OrderResolveAction::RetainEntitlement,
             disposition,
         ))
@@ -404,7 +392,7 @@ async fn postgres_consignment_order_resolve_retain_entitlement_refuses_while_the
         .resolve(resolve_input(
             1,
             contract(),
-            current_version(pool).await,
+            order_version(pool).await,
             OrderResolveAction::RetainEntitlement,
             disposition,
         ))

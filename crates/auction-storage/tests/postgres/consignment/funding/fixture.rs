@@ -174,6 +174,19 @@ pub async fn reconcile_with(
     version: i64,
     preview_digest: [u8; 32],
 ) -> Result<FundingCommitOutcome, FundingError> {
+    reconcile_with_cash(store, pool, uid, version, preview_digest, 0xe1, 1_000_000).await
+}
+
+/// 同 [`reconcile_with`]，另由调用方给出命令 ID 的填充字节与读到的主世界现金。
+pub async fn reconcile_with_cash(
+    store: &DatabaseStore,
+    pool: &PgPool,
+    uid: &str,
+    version: i64,
+    preview_digest: [u8; 32],
+    command_byte: u8,
+    credits: i64,
+) -> Result<FundingCommitOutcome, FundingError> {
     sqlx::query(
         "INSERT INTO public.mail_runtime_generation (scope, generation, activated_at)
          VALUES ('mail_cookie', 11, now()) ON CONFLICT (scope) DO NOTHING",
@@ -202,7 +215,7 @@ pub async fn reconcile_with(
     .await
     .expect("读取运行代际");
     let mut command = FundingReconciliationCommand {
-        command_id: Uuid::from_bytes([0xe1; 16]),
+        command_id: Uuid::from_bytes([command_byte; 16]),
         actor: "fake-operator".to_owned(),
         operator_identity: None,
         expected_uid: uid.to_owned(),
@@ -229,7 +242,7 @@ pub async fn reconcile_with(
     identity.digest = identity.compute_digest();
     let mut cash = VerifiedMainCashObservation {
         binding: identity.clone(),
-        credits: 1_000_000,
+        credits,
         observed_at: observed,
         digest: [0; 32],
     };

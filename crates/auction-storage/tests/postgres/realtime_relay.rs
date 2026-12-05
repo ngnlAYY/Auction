@@ -5,7 +5,6 @@
 //!   事件，也不出现在 relay 的待转发目录中；单拍卖流照常列出。
 //! - 该流上落后头部的旧游标（升级前旧版本留下、此后再无路径推进）不计入 Admin 仪表盘的全量
 //!   积压，也不进入滞后列表的计数与明细；单拍卖流的滞后照常计入。
-#![allow(clippy::expect_used)]
 
 use auction_application::realtime::{
     MAX_REALTIME_ADMIN_PAGE_SIZE, RealtimeAdminPort, RealtimeLagListRequest, RealtimeStreamStore,

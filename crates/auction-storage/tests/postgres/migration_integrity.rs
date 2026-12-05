@@ -1,7 +1,5 @@
 //! 迁移 000127 与 000131 的升级夹具：告警批次只放行原始 prepared delivery，资金来源累计发行可拆分但不能超额，冲正世界由复合外键约束。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use auction_storage::postgres_migrate_to;
 use auction_time::{Duration, Timestamp};
 use serde_json::json;

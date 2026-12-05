@@ -4,18 +4,8 @@
 
 use std::sync::Arc;
 
-use auction_application::consignment::ConsignmentError;
-use auction_application::settlement::{
-    ConsignmentFundingPreflight, FundingFuture, FundingPreflightFact,
-};
-use auction_domain::SettlementWorld;
-use auction_domain::consignment::funding::FundingMode;
 use auction_domain::consignment::{ConsignmentSalePolicy, FeeBps, ListingPrice};
-use auction_storage::{
-    DepositRepository, DepositSettings, FirstDispatchContent, FirstDispatchContentSource,
-    FirstDispatchRequest, PurchaseRepository, WithdrawalDispatchRequest,
-};
-use auction_time::Timestamp;
+use auction_storage::{DepositRepository, DepositSettings, PurchaseRepository};
 use serde_json::json;
 use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
@@ -27,6 +17,7 @@ use super::super::super::deposit::support::{
 use super::super::super::ledger136::fixture::sale_graph;
 use super::super::command_sql::{V6_AT, command, event, listing_update};
 use crate::support::TestDatabase;
+use crate::support::doubles::{FakeContent, ReadyPreflight};
 
 /// 夹具止售命令：同时是存量 Sale 的来源命令（每份合同一条来源命令）。
 pub(in crate::consignment::recovery) const HOLD: &str = "c7f00000-0000-4000-8000-000000000001";
@@ -49,52 +40,6 @@ pub(in crate::consignment::recovery) fn id(text: &str) -> Uuid {
 
 pub(in crate::consignment::recovery) fn seller() -> auction_domain::UserId {
     auction_domain::UserId::from_uuid(id(USER_1))
-}
-
-/// 资金预检恒 Ready：只服务第二位买家的购买。
-struct ReadyPreflight;
-
-impl ConsignmentFundingPreflight for ReadyPreflight {
-    fn preflight(&self, _world: SettlementWorld) -> FundingFuture<'_, FundingPreflightFact> {
-        Box::pin(async {
-            Ok(FundingPreflightFact::Ready {
-                uid: "7001".to_owned(),
-                mode: FundingMode::StrictCash,
-                boundary_at: Timestamp::parse_from_rfc3339("2026-01-02T00:00:00Z").expect("时刻"),
-                boundary_source_id: Some(id(BOUNDARY_SOURCE)),
-                account_version: 0,
-            })
-        })
-    }
-}
-
-/// 假首轮内容：明显的假文本与固定摘要。
-pub(super) struct FakeContent;
-
-impl FirstDispatchContentSource for FakeContent {
-    fn content(
-        &self,
-        request: &FirstDispatchRequest<'_>,
-    ) -> Result<FirstDispatchContent, ConsignmentError> {
-        Ok(FirstDispatchContent {
-            template: "consignment_cod".to_owned(),
-            subject: "fake subject".to_owned(),
-            body_digest: [0xd1; 32],
-            equipment_ids: vec![request.canonical_eid.to_owned()],
-        })
-    }
-
-    fn withdrawal_content(
-        &self,
-        request: &WithdrawalDispatchRequest<'_>,
-    ) -> Result<FirstDispatchContent, ConsignmentError> {
-        Ok(FirstDispatchContent {
-            template: "consignment_equipment_withdrawal".to_owned(),
-            subject: "fake withdrawal subject".to_owned(),
-            body_digest: [0xd2; 32],
-            equipment_ids: vec![request.canonical_eid.to_owned()],
-        })
-    }
 }
 
 /// 封闭事实的种类。
@@ -153,7 +98,7 @@ impl World {
         .with_dispatch_content(Arc::new(FakeContent));
         let purchases = PurchaseRepository::new(
             runtime,
-            Arc::new(ReadyPreflight),
+            Arc::new(ReadyPreflight(BOUNDARY_SOURCE)),
             Arc::new(FakeContent),
             ConsignmentSalePolicy::new(7, 3, 5).expect("策略"),
         );

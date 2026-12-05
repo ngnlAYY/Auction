@@ -5,14 +5,12 @@
 //!   已由案件接管的履约改回等待领取；
 //! - 收口后案件照常领回代管（资金返还一次、金额仍为 M）并可从代管补寄。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::assert_matches;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
-use auction_application::core::{ApplicationError, ApplicationFuture, Clock, RequestHash};
+use auction_application::core::{ApplicationError, ApplicationFuture, RequestHash};
 use auction_application::delivery::{
     DeliveryAdminAction, DeliveryAdminCommand, DeliveryAdminError, DeliveryAdminPort,
     DeliverySendExpectation, DeliverySendResult, DeliverySentConfirmationPort,
@@ -50,6 +48,7 @@ use super::sweep::{MailSession, seed_mail_session, take_into_sending};
 use super::{evidence, insert_inbound};
 use crate::recovery_returns::{CodSale, insert_sale};
 use crate::support;
+use crate::support::doubles::SystemClock;
 
 /// 原派发写出结果未知、随后被系统退回的一件现金退件。
 struct Unresolved {
@@ -822,14 +821,6 @@ async fn postgres_manual_sent_equipment_rejects_overwritten_evidence_and_same_co
     pool.close().await;
 }
 
-struct SweepClock;
-
-impl Clock for SweepClock {
-    fn now(&self) -> Timestamp {
-        Timestamp::now()
-    }
-}
-
 struct FailedSentMailbox {
     entry: MoogleMailboxSentEntry,
     other_entries: Vec<MoogleMailboxSentEntry>,
@@ -1036,7 +1027,7 @@ async fn postgres_failed_sent_sweep_records_once_and_corrects_matching_equipment
         }
         let mailbox = Arc::new(mailbox);
         let service =
-            MailboxMaintenanceService::new(mailbox.clone(), store.clone(), Arc::new(SweepClock));
+            MailboxMaintenanceService::new(mailbox.clone(), store.clone(), Arc::new(SystemClock));
         mailbox.list_failed.store(true, Ordering::Relaxed);
         assert_eq!(failed_sent_sweep(&service).await.sent_observed, 0);
         assert_eq!(mailbox.detail_reads.load(Ordering::Relaxed), 0);
@@ -1138,7 +1129,7 @@ async fn postgres_failed_sent_sweep_respects_manual_budget_and_current_failure()
     mailbox.detail_failed = true;
     let mailbox = Arc::new(mailbox);
     let service =
-        MailboxMaintenanceService::new(mailbox.clone(), store.clone(), Arc::new(SweepClock));
+        MailboxMaintenanceService::new(mailbox.clone(), store.clone(), Arc::new(SystemClock));
     let slots = store.failed_sent_slots(None, mailbox.entry.sent_at, 10).await.expect("取证候选");
     assert_eq!(slots.len(), 1);
     assert!(slots[0].target.is_some());
@@ -1238,7 +1229,7 @@ async fn postgres_failed_sent_sweep_skips_corrupt_observation_and_advances_curso
     mailbox.other_entries.push(bad_entry.clone());
     let mailbox = Arc::new(mailbox);
     let service =
-        MailboxMaintenanceService::new(mailbox.clone(), store.clone(), Arc::new(SweepClock));
+        MailboxMaintenanceService::new(mailbox.clone(), store.clone(), Arc::new(SystemClock));
     let report = failed_sent_sweep(&service).await;
     assert_eq!((report.sent_candidates, report.sent_matched, report.sent_observed), (2, 2, 1));
     assert_eq!(mailbox.detail_reads.load(Ordering::Relaxed), 1);

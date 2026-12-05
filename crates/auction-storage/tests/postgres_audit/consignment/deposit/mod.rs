@@ -13,6 +13,7 @@ use auction_storage::{
 use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
+use super::audit_fault::{accept_audits, reject_audits};
 use super::deposit_fixture::{accepted_command, repository, seed};
 use crate::support::TestDatabase;
 
@@ -119,17 +120,7 @@ async fn postgres_deposit_audit_failure_rolls_back_multi_listing_command() {
     let owner = database.maintenance_store().await.expect("连接维护账号");
     let store = database.store().await.expect("连接运行账号");
     sqlx::raw_sql(AssertSqlSafe(seed_sql())).execute(owner.postgres_pool()).await.expect("夹具");
-    sqlx::raw_sql(
-        "CREATE FUNCTION public.fake_deposit_audit_reject() RETURNS trigger LANGUAGE plpgsql AS $$
-         BEGIN RAISE EXCEPTION '测试审计失败' USING ERRCODE = '23514'; END;
-         $$;
-         CREATE TRIGGER fake_deposit_audit_reject BEFORE INSERT ON public.audit_records
-             FOR EACH ROW WHEN (NEW.action LIKE 'consignment.%')
-             EXECUTE FUNCTION public.fake_deposit_audit_reject();",
-    )
-    .execute(owner.postgres_pool())
-    .await
-    .expect("安装审计失败触发器");
+    reject_audits(owner.postgres_pool()).await;
 
     store
         .test_deposit_advance_two_listings(COMMAND, FIRST, SECOND, 2, 2)
@@ -146,10 +137,7 @@ async fn postgres_deposit_audit_failure_rolls_back_multi_listing_command() {
     assert_eq!(test_deposit_event_count(&store, COMMAND).await.expect("事件数"), 0);
     assert!(!test_deposit_command_exists(&store, COMMAND).await);
 
-    sqlx::query("DROP TRIGGER fake_deposit_audit_reject ON public.audit_records")
-        .execute(owner.postgres_pool())
-        .await
-        .expect("移除审计失败触发器");
+    accept_audits(owner.postgres_pool()).await;
     store
         .test_deposit_advance_two_listings(COMMAND, FIRST, SECOND, 2, 2)
         .await
@@ -184,28 +172,6 @@ async fn fact_counts(pool: &sqlx::PgPool, command: Uuid) -> (i64, i64, i64, i64,
 }
 
 #[tokio::test]
-async fn postgres_deposit_audit_fixture_commits_without_trigger() {
-    let database = TestDatabase::create().await.expect("克隆模板库");
-    let owner = database.maintenance_store().await.expect("连接维护账号");
-    let reservation_expires_at = seed(owner.postgres_pool()).await;
-    let runtime = database.store().await.expect("连接运行账号");
-    let store = repository(runtime.clone());
-    let command_id =
-        CommandId::from_uuid(Uuid::new_v5(&Uuid::NAMESPACE_URL, b"audit-deposit-control"));
-
-    let receipt = store
-        .decide_envelope(accepted_command(command_id, reservation_expires_at))
-        .await
-        .expect("无触发器时同一夹具第一次就必须提交");
-    assert_eq!(receipt.disposition, ReceiptDisposition::Accepted);
-    assert_eq!(
-        fact_counts(owner.postgres_pool(), command_id.as_uuid()).await,
-        (1, 1, 1, 1, 1, 1, 1)
-    );
-    assert_eq!(test_deposit_audit_count(&runtime, command_id.as_uuid()).await.expect("审计数"), 1);
-}
-
-#[tokio::test]
 async fn postgres_deposit_audit_failure_rolls_back_all_facts() {
     let database = TestDatabase::create().await.expect("克隆模板库");
     let owner = database.maintenance_store().await.expect("连接维护账号");
@@ -219,26 +185,14 @@ async fn postgres_deposit_audit_failure_rolls_back_all_facts() {
             .fetch_one(owner.postgres_pool())
             .await
             .expect("读取初始观察数");
-    sqlx::raw_sql(AssertSqlSafe(
-        "CREATE FUNCTION public.fake_deposit_envelope_audit_reject() RETURNS trigger
-         LANGUAGE plpgsql AS $$
-         BEGIN RAISE EXCEPTION '测试审计失败' USING ERRCODE = '23514'; END;
-         $$;
-         CREATE TRIGGER fake_deposit_envelope_audit_reject BEFORE INSERT ON public.audit_records
-             FOR EACH ROW WHEN (NEW.action LIKE 'consignment.%')
-             EXECUTE FUNCTION public.fake_deposit_envelope_audit_reject();"
-            .to_owned(),
-    ))
-    .execute(owner.postgres_pool())
-    .await
-    .expect("安装审计失败触发器");
+    reject_audits(owner.postgres_pool()).await;
 
     let error = store
         .decide_envelope(accepted_command(command_id, reservation_expires_at))
         .await
         .expect_err("审计失败必须整封回滚");
-    // 审计插入的 23514 在 WriteError 中归为 Invariant，端口只暴露 Unavailable；同一夹具的
-    // 无触发器对照用例已证明可首次提交，因此这里的不可用来自审计失败而非夹具前提。
+    // 审计插入的 23514 在 WriteError 中归为 Invariant，端口只暴露 Unavailable；撤掉注入后
+    // 同一命令随即提交（见下文），因此这里的不可用来自审计失败而非夹具前提。
     assert_eq!(error, ConsignmentError::Unavailable, "存储层把审计写入失败映射为不可用");
     assert_eq!(
         fact_counts(owner.postgres_pool(), command_id.as_uuid()).await,
@@ -260,10 +214,7 @@ async fn postgres_deposit_audit_failure_rolls_back_all_facts() {
             .expect("读取失败后观察数");
     assert_eq!(observation_after, observation_before, "决定失败不得追加观察");
 
-    sqlx::query("DROP TRIGGER fake_deposit_envelope_audit_reject ON public.audit_records")
-        .execute(owner.postgres_pool())
-        .await
-        .expect("移除审计失败触发器");
+    accept_audits(owner.postgres_pool()).await;
     let receipt = store
         .decide_envelope(accepted_command(command_id, reservation_expires_at))
         .await

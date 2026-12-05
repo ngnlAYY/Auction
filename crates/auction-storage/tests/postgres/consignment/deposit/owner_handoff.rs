@@ -1,8 +1,6 @@
 //! 隔离解除交还两个旧 owner 的 PG18 行为：原结算案件遵守旧分类与履约迁移，原恢复流程只写
 //! 接管并在下一事务消费；同时覆盖并发、回滚、未知义务与批处理对照。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use auction_application::consignment::{
     DecideEnvelopeCommand, DepositActor, EnvelopeStore, ReleaseQuarantineCommand, ReleaseReceipt,
 };

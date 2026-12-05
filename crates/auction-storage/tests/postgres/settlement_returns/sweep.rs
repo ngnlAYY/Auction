@@ -10,8 +10,6 @@
 //!   以及正常收口尚未接手（`take_pending`）时，都不改写任何事实；邮箱维护在原 Take 会话内的观察
 //!   另以 `take_observed` 事件留证，换账号或换凭据不写入任何事实。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::assert_matches;
 use std::sync::Arc;
 use std::time::Duration as StdDuration;
@@ -31,6 +29,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::flows::{PAYOUT, Returned, count, handle, returned_payout, seed_spent_payout};
+use super::last_event;
 use crate::support;
 
 /// 合成 Bot 邮件会话：active mail_cookie 凭据（main 范围）与当前运行代际。
@@ -305,17 +304,6 @@ pub(super) async fn facts(pool: &PgPool, take: &UnknownTake) -> Facts {
         )
         .await,
     }
-}
-
-async fn last_event(pool: &PgPool, case: Uuid) -> (String, Value) {
-    sqlx::query_as(
-        "SELECT event_kind, details FROM public.settlement_return_events
-         WHERE return_mail_id = $1 ORDER BY case_version DESC LIMIT 1",
-    )
-    .bind(case)
-    .fetch_one(pool)
-    .await
-    .expect("读取最新事件")
 }
 
 /// 完成证明：附件已全部取走的观察在同一事务内按正常领回证明记账并授权补寄；返还只发生一次、

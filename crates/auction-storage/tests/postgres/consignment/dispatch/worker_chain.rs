@@ -6,33 +6,33 @@
 //! 写法；测试不能依赖装配根 crate，所以在此按同一映射写一份。传输是计数替身，不连接任何外部服务。
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use auction_application::consignment::{
     ConsignmentError, ConsignmentFuture, DispatchService, DispatchWorkStore, OrderResolveAction,
-    OrderResolveReceipt, PostPermit, ScanCursor, ScanPage,
+    OrderResolveReceipt, ScanCursor, ScanPage,
 };
-use auction_domain::consignment::dispatch::{AttemptKey, dispatch_round_id};
 use auction_jobs::consignment::{
-    ConsignmentDispatchRuntime, DispatchExecution, DispatchLease, DispatchRound, DispatchTransport,
-    DispatchWork, DispatchWorkSource, PendingRedispatch, PreparedDispatch, RedispatchRuntime,
-    RedispatchWorkSource, SentObservation, run_redispatch,
+    ConsignmentDispatchRuntime, DispatchLease, DispatchRound, DispatchWork, DispatchWorkSource,
+    PendingRedispatch, RedispatchRuntime, RedispatchWorkSource, run_redispatch,
 };
-use auction_storage::{DatabaseStore, DispatchWorkRepository, RoundLease, RoundLeaseRequest};
+use auction_storage::{DatabaseStore, DispatchWorkRepository};
 use auction_time::{Duration as TimeDelta, Timestamp};
 use sqlx::PgPool;
 use tokio::sync::{Notify, watch};
 use uuid::Uuid;
 
-use super::super::contracts::fixture::CONTRACT;
+use super::super::contracts::fixture::{CONTRACT, order_version};
 use super::super::deposit::support::succeeds;
 use super::super::ledger136::fixture::PAY_DELIVERY;
 use super::super::order_admin::{resolve_input, service as order_service};
 use super::super::returns::fixture::{
     Rts, SIGNED_VALIDATOR, consume_input, seed_original_started, service as return_service,
 };
-use super::fixture::{CONTENT, Seeded, at, binding, prepare_send_credential, uuid, work_store};
+use super::fixture::{
+    CONTENT, Remote, Seeded, lease_round, prepare_send_credential, uuid, work_store,
+};
 use crate::support::TestDatabase;
 
 /// 与 Worker 装配根同一委托：领取经派发工作端口，衔接经存储的轮租约。
@@ -62,23 +62,7 @@ impl DispatchWorkSource for Chain {
     }
 
     fn lease_round<'a>(&'a self, work: &'a DispatchWork) -> ConsignmentFuture<'a, DispatchLease> {
-        Box::pin(async move {
-            let request = RoundLeaseRequest {
-                obligation_id: work.obligation_id,
-                claim_token: work.claim_token,
-                claim_fencing: work.claim_fencing,
-                round_id: dispatch_round_id(&work.key),
-            };
-            Ok(match self.store.lease_dispatch_round(&request).await? {
-                RoundLease::Leased { delivery_id, claim_token, fence } => DispatchLease::Leased {
-                    attempt: AttemptKey { delivery_id, fence },
-                    claim_token,
-                },
-                RoundLease::Busy => DispatchLease::Busy,
-                RoundLease::Settled => DispatchLease::Settled,
-                RoundLease::Rejected => DispatchLease::Rejected,
-            })
-        })
+        Box::pin(lease_round(&self.store, work))
     }
 }
 
@@ -111,45 +95,6 @@ impl RedispatchWorkSource for Queued {
                 });
             }
             Ok(ScanPage { items: pending, next: queued.next })
-        })
-    }
-}
-
-/// 计数替身：每次执行记一次远端 POST，并给出 Sent 证明（每封不同的 MID）。
-#[derive(Default)]
-struct Remote {
-    posts: AtomicUsize,
-}
-
-impl DispatchTransport for Remote {
-    fn prepare<'a>(
-        &'a self,
-        _work: &'a DispatchWork,
-        _attempt: AttemptKey,
-        _claim_token: Uuid,
-    ) -> ConsignmentFuture<'a, Option<PreparedDispatch>> {
-        Box::pin(async {
-            Ok(Some(PreparedDispatch {
-                credential: binding(),
-                cash_evidence: None,
-                handle: Box::new(()),
-            }))
-        })
-    }
-
-    fn execute(
-        &self,
-        _prepared: PreparedDispatch,
-        _permit: PostPermit,
-    ) -> ConsignmentFuture<'_, DispatchExecution> {
-        let post = self.posts.fetch_add(1, Ordering::SeqCst) + 1;
-        Box::pin(async move {
-            Ok(DispatchExecution::Proven(SentObservation {
-                sent_mid: format!("900000{post}"),
-                observed_at: at("2026-01-01T05:00:00Z"),
-                validator_version: "fake-validator".to_owned(),
-                evidence_digest: [7; 32],
-            }))
         })
     }
 }
@@ -211,18 +156,6 @@ async fn postgres_consignment_dispatch_executor_drives_the_first_round_to_succee
         delivery_facts(seeded.pool(), seeded.delivery_id).await,
         ("succeeded".to_owned(), 1, 1)
     );
-}
-
-/// 订单事件流的当前版本（resolve 的预期版本）。
-async fn order_version(pool: &PgPool) -> u64 {
-    let head: Option<i64> = sqlx::query_scalar(
-        "SELECT next_sequence - 1 FROM public.realtime_streams WHERE stream_key = $1",
-    )
-    .bind(format!("consignment_order:{CONTRACT}"))
-    .fetch_optional(pool)
-    .await
-    .expect("读取事件流");
-    head.map_or(1, |head| head.max(1)).cast_unsigned()
 }
 
 #[tokio::test]

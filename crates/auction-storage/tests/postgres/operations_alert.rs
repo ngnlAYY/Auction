@@ -3,8 +3,6 @@
 //! 告警确认的幂等重放与身份冲突；暂停邮箱的轮询状态读取。不发送通知。
 //! 入口见 `mise run test-db`。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::assert_matches;
 use std::time::Duration;
 
@@ -12,35 +10,15 @@ use auction_application::admin::AdminMailReader;
 use auction_application::forum::ForumReplyStore;
 use auction_application::operations::{
     OperationsAlertClaimRequest, OperationsAlertCollectionOverdueRead, OperationsAlertConsole,
-    OperationsAlertKind, OperationsAlertPolicy, OperationsAlertSource, OperationsAlertSourceReader,
-    OperationsAlertStore, OperationsAlertTarget, evaluate_snapshot,
+    OperationsAlertKind, OperationsAlertSource, OperationsAlertSourceReader, OperationsAlertStore,
+    OperationsAlertTarget, evaluate_snapshot,
 };
 use auction_storage::postgres_expected_migration_version;
 use auction_time::Timestamp;
 use uuid::Uuid;
 
 use crate::support;
-
-fn policy() -> OperationsAlertPolicy {
-    OperationsAlertPolicy {
-        source_timeout: Duration::from_secs(5),
-        batch_window: Duration::from_secs(120),
-        cooldown: Duration::from_secs(1_800),
-        claim_lease: Duration::from_secs(120),
-        retry_delay: Duration::from_secs(300),
-        max_signals_per_scan: 64,
-        max_batch_items: 20,
-        max_body_bytes: 4_096,
-        delivery_pending_count_threshold: 1,
-        delivery_pending_age_threshold: Duration::from_secs(900),
-        delivery_manual_reconcile_count_threshold: 1,
-        fulfillment_backlog_count_threshold: 1,
-        fulfillment_backlog_age_threshold: Duration::from_secs(900),
-        fulfillment_collection_overdue_age_threshold: Duration::from_secs(259_200),
-        recovery_overdue_count_threshold: 1,
-        recovery_overdue_age_threshold: Duration::from_secs(900),
-    }
-}
+use crate::support::fixtures::{alert_policy, seed_user};
 
 /// 插入一条 active signal；调用方给出合法或非法的闭集取值。
 async fn insert_signal(
@@ -235,7 +213,7 @@ async fn postgres_operations_alert_new_sources_read_quiet_watermarks() {
     assert_eq!(delivery.claimed, 0);
     assert_eq!(delivery.oldest_claimed_age_seconds, 0);
 
-    let observations = evaluate_snapshot(&snapshot, &policy()).expect("快照必须可评估");
+    let observations = evaluate_snapshot(&snapshot, &alert_policy()).expect("快照必须可评估");
     let new_sources = [
         OperationsAlertSource::Mail,
         OperationsAlertSource::Credential,
@@ -356,16 +334,7 @@ async fn postgres_payment_mail_unsent_counts_awaiting_payment_after_deadline() {
     let recovery_id = Uuid::new_v4();
     let now = Timestamp::now();
 
-    sqlx::query(
-        "INSERT INTO public.users (id, username, public_key_hash)
-         VALUES ($1, $2, $3)",
-    )
-    .bind(winner)
-    .bind(format!("unsent-winner-{winner}"))
-    .bind([7_u8; 32].as_slice())
-    .execute(pool)
-    .await
-    .expect("写入测试用户");
+    seed_user(pool, winner, &format!("unsent-winner-{winner}")).await;
     sqlx::query(
         "INSERT INTO public.equipment
             (id, world_id, external_equipment_id, name, category, attributes, collected_at)
@@ -748,15 +717,7 @@ async fn postgres_season_alert_counts_old_outstanding_obligations_before_future_
 
     // contingent 退款尚未触发，不能当作当前换季欠付。
     let buyer_id = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO public.users (id, username, public_key_hash)
-         VALUES ($1, 'season contingent buyer', $2)",
-    )
-    .bind(buyer_id)
-    .bind([9_u8; 32].as_slice())
-    .execute(pool)
-    .await
-    .expect("写入换季 contingent 买家");
+    seed_user(pool, buyer_id, "season contingent buyer").await;
     sqlx::query(
         "INSERT INTO public.settlement_obligations
             (id, auction_id, lot_id, world_id, origin_command_id, policy_version,

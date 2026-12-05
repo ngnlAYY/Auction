@@ -1,9 +1,6 @@
 //! 审计失败事务的整封接受夹具：与 postgres 目标的收件夹具同形，但只在本独立进程使用。
 
-use auction_application::consignment::{
-    DecideEnvelopeCommand, ReservationSecretAad, ReservationSecretCrypto,
-    ReservationSecretCryptoError, SealedReservationSecret,
-};
+use auction_application::consignment::DecideEnvelopeCommand;
 use auction_application::core::RequestHash;
 use auction_domain::consignment::deposit::{
     EnvelopeCapabilities, EnvelopeDecision, EnvelopeItemKind, EnvelopeItemObservation,
@@ -16,6 +13,8 @@ use auction_storage::{DepositRepository, DepositSettings};
 use auction_time::{SecondsFormat, Timestamp};
 use sqlx::PgPool;
 use uuid::Uuid;
+
+use crate::support::doubles::NoCrypto;
 
 pub(super) const USER_1: &str = "10000000-0000-0000-0000-000000000001";
 pub(super) const LISTING: &str = "20000000-0000-0000-0000-000000000001";
@@ -34,26 +33,6 @@ pub(super) const START: &str = "2026-01-01T00:00:00Z";
 pub(super) const LATER: &str = "2026-01-01T01:00:00Z";
 pub(super) const ISSUED: &str = "2026-01-01T02:00:00Z";
 pub(super) const ACCEPTED: &str = "2026-01-01T03:00:00Z";
-
-pub(super) struct NoCrypto;
-
-impl ReservationSecretCrypto for NoCrypto {
-    fn seal(
-        &self,
-        _token: &auction_domain::consignment::deposit::TokenText,
-        _aad: ReservationSecretAad,
-    ) -> Result<SealedReservationSecret, ReservationSecretCryptoError> {
-        Err(ReservationSecretCryptoError)
-    }
-
-    fn open(
-        &self,
-        _sealed: &SealedReservationSecret,
-        _aad: ReservationSecretAad,
-    ) -> Result<auction_domain::consignment::deposit::TokenText, ReservationSecretCryptoError> {
-        Err(ReservationSecretCryptoError)
-    }
-}
 
 pub(super) fn repository(store: auction_storage::DatabaseStore) -> DepositRepository {
     DepositRepository::new(

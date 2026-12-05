@@ -32,10 +32,7 @@ use super::super::deposit::support::succeeds;
 use super::super::ledger136::fixture::{original_dispatch_sql, seed_purchased};
 use super::super::ledger136::funding::{pay, seed as seed_unpaid};
 use crate::support::TestDatabase;
-
-async fn count(pool: &PgPool, sql: &'static str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.expect("读取计数")
-}
+use crate::support::fixtures::count;
 
 /// 到期且已证寄出、仍未付：每合同只排一封通用投递；重放返回原结果；派出前复验通过，
 /// 投递一旦离开 pending（可能已派）就零补发。

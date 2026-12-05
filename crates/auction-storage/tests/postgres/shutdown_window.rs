@@ -5,13 +5,11 @@
 //! 就保护；窗口外截止与非 live 的 lot 不阻挡。以运行账号读取，证明只读快照不需要写权限。
 //! 入口见 `mise run test-db`。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use auction_time::{Duration, Timestamp};
 use uuid::Uuid;
 
 use crate::support;
-use crate::support::fixtures::policy_snapshot;
+use crate::support::fixtures::{policy_snapshot, seed_user};
 
 const WINDOW_MINUTES: u32 = 60;
 
@@ -95,13 +93,7 @@ async fn postgres_shutdown_window_protects_final_and_lots_ending_inside_the_wind
     let now = Timestamp::now();
 
     let leader = Uuid::new_v4();
-    sqlx::query("INSERT INTO public.users (id, username, public_key_hash) VALUES ($1, $2, $3)")
-        .bind(leader)
-        .bind("shutdown-window-leader")
-        .bind([9_u8; 32].as_slice())
-        .execute(pool)
-        .await
-        .expect("写入测试用户");
+    seed_user(pool, leader, "shutdown-window-leader").await;
 
     // 在拍场次：已过截止仍 live、窗口内、窗口外三个 live lot，以及窗口内已流拍的 lot。
     let live_auction = seed_auction(pool, "main", 1, "live", now + Duration::hours(3)).await;

@@ -200,12 +200,8 @@ async fn postgres_start_rejects_wrong_claim_without_start_row() {
     let owner = database.maintenance_store().await.expect("维护账号");
     seed_attempt_and_start(owner.postgres_pool(), false, "68").await;
     let repository = repository(&database).await;
-    let mut wrong = start_command(
-        command("start-wrong-claim"),
-        Uuid::parse_str(ATTEMPT).expect("attempt"),
-        1,
-        1,
-    );
+    let mut wrong =
+        start_command(command("start-wrong-claim"), Uuid::parse_str(ATTEMPT).expect("attempt"), 1);
     wrong.claim_token = Uuid::new_v4();
     let error = repository.start_disposition_write(wrong).await.expect_err("错误 claim 必须拒绝");
     assert_eq!(
@@ -238,7 +234,6 @@ async fn postgres_disposition_write_permit_is_issued_once() {
             first_command,
             Uuid::parse_str(ATTEMPT).expect("attempt"),
             1,
-            1,
         ))
         .await
         .expect("首次起写");
@@ -250,7 +245,6 @@ async fn postgres_disposition_write_permit_is_issued_once() {
             first_command,
             Uuid::parse_str(ATTEMPT).expect("attempt"),
             1,
-            1,
         ))
         .await
         .expect("同命令重放");
@@ -259,7 +253,6 @@ async fn postgres_disposition_write_permit_is_issued_once() {
         .start_disposition_write(start_command(
             command("start-permit-new-fence"),
             Uuid::new_v4(),
-            2,
             2,
         ))
         .await
@@ -308,7 +301,7 @@ async fn postgres_stale_fence_start_fails_then_new_fence_starts_once() {
     )
     .await;
     let expired = repository
-        .start_disposition_write(start_command(command("start-expired-lease"), old_attempt, 1, 1))
+        .start_disposition_write(start_command(command("start-expired-lease"), old_attempt, 1))
         .await
         .expect_err("过租的持有者不得起写");
     assert_eq!(expired, fence_mismatch);
@@ -325,7 +318,7 @@ async fn postgres_stale_fence_start_fails_then_new_fence_starts_once() {
     )
     .await;
     let bumped = repository
-        .start_disposition_write(start_command(command("start-bumped-fence"), old_attempt, 1, 1))
+        .start_disposition_write(start_command(command("start-bumped-fence"), old_attempt, 1))
         .await
         .expect_err("fencing_version 已前进，旧 fence 不得起写");
     assert_eq!(bumped, fence_mismatch);
@@ -345,7 +338,7 @@ async fn postgres_stale_fence_start_fails_then_new_fence_starts_once() {
         ),
     )
     .await;
-    let stale = start_command(command("start-stale-a"), old_attempt, 1, 1);
+    let stale = start_command(command("start-stale-a"), old_attempt, 1);
     let stale_error = repository
         .start_disposition_write(stale.clone())
         .await
@@ -353,12 +346,8 @@ async fn postgres_stale_fence_start_fails_then_new_fence_starts_once() {
     assert_eq!(stale_error, fence_mismatch);
     assert_eq!(starts().await, 0);
 
-    let mut fresh = start_command(
-        command("start-fresh-b"),
-        Uuid::parse_str(NEW_ATTEMPT).expect("attempt"),
-        2,
-        2,
-    );
+    let mut fresh =
+        start_command(command("start-fresh-b"), Uuid::parse_str(NEW_ATTEMPT).expect("attempt"), 2);
     fresh.claim_token = Uuid::parse_str(NEW_TOKEN).expect("token");
     // A 的同命令重放仍失败（失败不入账本，不会被当成已完成）。
     let replay_error =
@@ -381,9 +370,7 @@ fn start_command(
     command_id: CommandId,
     attempt_id: Uuid,
     fence: u64,
-    attempt_count: u32,
 ) -> StartDispositionWriteCommand {
-    let _ = attempt_count;
     StartDispositionWriteCommand {
         command_id,
         request_hash: RequestHash::new([31; 32]),
@@ -770,7 +757,6 @@ async fn postgres_take_proof_applies_all_positions_once_for_two_listings() {
         assert_ne!(state, "awaiting_deposit");
         assert_eq!(*version as u64, changed[listing_id]);
     }
-    let _ = work_id;
 }
 
 #[tokio::test]
@@ -937,7 +923,6 @@ async fn postgres_concurrent_accept_return_has_one_work() {
         .await
         .expect("读取工作数");
     assert_eq!(works, 1);
-    let _ = (runtime, DECIDE);
 }
 
 #[tokio::test]

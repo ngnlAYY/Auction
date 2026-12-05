@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use auction_application::consignment::{ConsignmentError, PurchaseCommand, RepriceV2Command};
+use auction_application::consignment::{PurchaseCommand, RepriceV2Command};
 use auction_application::core::RequestHash;
 use auction_application::settlement::{
     ConsignmentFundingPreflight, FundingError, FundingFuture, FundingPreflightFact,
@@ -12,28 +12,27 @@ use auction_domain::consignment::funding::FundingMode;
 use auction_domain::consignment::purchase::{PurchaseInput, RepriceInput};
 use auction_domain::consignment::{ConsignmentSalePolicy, ListingPrice, ListingVersion};
 use auction_domain::{CommandId, SettlementWorld, UserId};
-use auction_storage::{
-    DatabaseStore, FirstDispatchContent, FirstDispatchContentSource, FirstDispatchRequest,
-    PurchaseRepository, WithdrawalDispatchRequest,
-};
+use auction_storage::{DatabaseStore, PurchaseRepository};
 use auction_time::Timestamp;
 use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 use super::super::contracts::fixture::seed_main_custody;
 use super::super::deposit::support::{
-    ACCEPTED, ASSET, ATTEMPT, DECIDE, DECISION, DELIVERY, DELIVERY_COMMAND, ENVELOPE, ISSUE, ITEM,
-    LISTING, OBSERVATION, POSITION, PROOF, PROOF_COMMAND, PUBLISH, REGISTER, RESERVATION, SNAPSHOT,
-    USER_1, USER_2, WORK, accept_listing, attempt_start_proof_and_custody, consume_reservation,
+    ASSET, ATTEMPT, DECIDE, DECISION, DELIVERY, DELIVERY_COMMAND, ENVELOPE, ISSUE, ITEM, LISTING,
+    OBSERVATION, POSITION, PROOF, PROOF_COMMAND, PUBLISH, REGISTER, RESERVATION, SNAPSHOT, USER_1,
+    USER_2, WORK, accept_listing, attempt_start_proof_and_custody, consume_reservation,
     custody_event, decide_command, delivery_and_work, initial_and_final, item_position_claim,
     listing_awaiting_deposit, observation_and_asset, reservation_issued, succeeds,
 };
+use super::super::ledger136::fixture::{AVAILABLE_COMMAND, available_sql};
 use super::super::refusal::fixture::seed_pending_sanction;
 use crate::support::TestDatabase;
+use crate::support::doubles::FakeContent;
+use crate::support::fixtures::advisory_lock_count;
 
 /// 第二个买家。
 pub(super) const USER_3: &str = "10000000-0000-0000-0000-000000000003";
-const AVAILABLE_COMMAND: &str = "c6200000-0000-5000-8000-000000000001";
 /// 上架标价与版本。
 pub(super) const PRICE: i64 = 101;
 pub(super) const VERSION: u64 = 5;
@@ -74,22 +73,11 @@ impl FakePreflight {
     }
 }
 
-/// 本库当前被持有的会话咨询锁数（旁路连接，不含自身）。
-pub(super) async fn count_advisory_locks(probe: &PgPool) -> i64 {
-    sqlx::query_scalar(
-        "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'
-           AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
-    )
-    .fetch_one(probe)
-    .await
-    .expect("读取咨询锁")
-}
-
 impl ConsignmentFundingPreflight for FakePreflight {
     fn preflight(&self, _world: SettlementWorld) -> FundingFuture<'_, FundingPreflightFact> {
         let funding = *self.funding.lock().expect("夹具锁");
         Box::pin(async move {
-            let seen = count_advisory_locks(&self.probe).await;
+            let seen = advisory_lock_count(&self.probe).await;
             self.advisory_locks_seen.lock().expect("夹具锁").push(seen);
             let ready = |mode, boundary_source_id| FundingPreflightFact::Ready {
                 uid: "7001".to_owned(),
@@ -110,35 +98,6 @@ impl ConsignmentFundingPreflight for FakePreflight {
                 }
                 Funding::ReadFails => Err(FundingError::Storage),
             }
-        })
-    }
-}
-
-/// 假内容来源：明显的假文本与固定摘要，标的装备就是规范装备。
-struct FakeContent;
-
-impl FirstDispatchContentSource for FakeContent {
-    fn content(
-        &self,
-        request: &FirstDispatchRequest<'_>,
-    ) -> Result<FirstDispatchContent, ConsignmentError> {
-        Ok(FirstDispatchContent {
-            template: "consignment_cod".to_owned(),
-            subject: "fake subject".to_owned(),
-            body_digest: [0xd1; 32],
-            equipment_ids: vec![request.canonical_eid.to_owned()],
-        })
-    }
-
-    fn withdrawal_content(
-        &self,
-        request: &WithdrawalDispatchRequest<'_>,
-    ) -> Result<FirstDispatchContent, ConsignmentError> {
-        Ok(FirstDispatchContent {
-            template: "consignment_equipment_withdrawal".to_owned(),
-            subject: "fake withdrawal subject".to_owned(),
-            body_digest: [0xd2; 32],
-            equipment_ids: vec![request.canonical_eid.to_owned()],
         })
     }
 }
@@ -312,37 +271,6 @@ impl Fixture {
         .await
         .expect("读取 position")
     }
-}
-
-/// 取得证明后上架（deposit_accepted -> available 版本 5）的回执、事件与挂单推进。
-fn available_sql() -> String {
-    let body = format!(
-        "{{\"schema_version\":2,\"operation\":\"apply_mail_proof\",
-          \"disposition\":\"take_proven\",\"command_id\":\"{AVAILABLE_COMMAND}\",
-          \"decision_id\":\"{decision}\",\"proof_id\":\"{proof}\",
-          \"listing_changes\":[{{\"listing_id\":\"{LISTING}\",\"listing_version\":5,
-          \"state\":\"available\"}}]}}",
-        decision = super::super::deposit::support::DECISION,
-        proof = super::super::deposit::support::PROOF,
-    );
-    format!(
-        "INSERT INTO public.consignment_commands
-            (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
-             request_digest, target_kind, target_id, listing_id, result_status, result_code,
-             result_body, created_at)
-         VALUES ('{AVAILABLE_COMMAND}', 2, 'worker', 'fake-worker', 'apply_mail_proof',
-                 '{ATTEMPT}', decode(repeat('b1', 32), 'hex'),
-                 'original_attempt', '{ATTEMPT}', NULL, 200, 'ok',
-                 '{body}', '{ACCEPTED}');
-         INSERT INTO public.consignment_events
-            (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
-             to_state, reason_code, price, occurred_at)
-         VALUES ('{LISTING}', 5, '{AVAILABLE_COMMAND}', 'worker', 'available',
-                 'deposit_accepted', 'available', NULL, {PRICE}, '{ACCEPTED}');
-         UPDATE public.consignment_listings
-         SET state = 'available', state_version = 5, updated_at = '{ACCEPTED}'
-         WHERE id = '{LISTING}';"
-    )
 }
 
 /// 夹具里的买家（USER_2）；卖家是 USER_1。

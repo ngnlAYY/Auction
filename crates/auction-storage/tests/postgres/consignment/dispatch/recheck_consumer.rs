@@ -10,12 +10,10 @@ use auction_application::consignment::{
     ConsignmentFuture, DispatchService, OrderRecheckOutcome, RecheckDispatchAttempt,
     RecheckOrderInput,
 };
-use auction_application::core::Clock;
 use auction_jobs::consignment::{
     DispatchSentReader, OrderRecheckRuntime, RecheckRound, SentObservation,
 };
 use auction_storage::DatabaseStore;
-use auction_time::Timestamp;
 use sqlx::PgPool;
 use tokio::sync::Notify;
 use uuid::Uuid;
@@ -23,6 +21,7 @@ use uuid::Uuid;
 use super::super::contracts::fixture::CONTRACT;
 use super::super::order_admin::{ADMIN, command, service};
 use super::fixture::{Seeded, at};
+use crate::support::doubles::SystemClock;
 
 /// 假读取端：只计读取次数，按配置给出“查到”或“查不到”。
 struct Reader {
@@ -48,20 +47,12 @@ impl DispatchSentReader for Reader {
     }
 }
 
-struct Now;
-
-impl Clock for Now {
-    fn now(&self) -> Timestamp {
-        Timestamp::now()
-    }
-}
-
 fn runtime(store: &DatabaseStore, reader: &Arc<Reader>) -> OrderRecheckRuntime {
     OrderRecheckRuntime {
         store: Arc::new(store.clone()),
         reader: reader.clone(),
         service: Arc::new(DispatchService::new(Arc::new(store.clone()))),
-        clock: Arc::new(Now),
+        clock: Arc::new(SystemClock),
         worker_id: "recheck-worker".to_owned(),
         lease_duration: Duration::from_secs(300),
         wakeup: Arc::new(Notify::new()),

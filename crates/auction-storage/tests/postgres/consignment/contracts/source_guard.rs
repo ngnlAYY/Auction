@@ -2,8 +2,6 @@
 //!
 //! 保护不变量 6：义务来源不明或不是本 owner 时失败关闭；寄售退件不能被吞成拍卖案件。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::sync::Arc;
 
 use auction_application::consignment::LegacyAuctionOwnerResolver;
@@ -12,10 +10,7 @@ use auction_application::settlement::SettlementFulfillmentStore;
 use auction_domain::SettlementWorld;
 use auction_domain::consignment::OriginalMailKey;
 use auction_domain::consignment::deposit::{EnvelopeObservation, SenderIdentity};
-use auction_storage::{
-    DepositRepository, DepositSettings, ReservationSecretAad, ReservationSecretCrypto,
-    ReservationSecretCryptoError, SealedReservationSecret,
-};
+use auction_storage::{DepositRepository, DepositSettings};
 use auction_time::{Duration, Timestamp};
 use serde_json::json;
 use sqlx::PgPool;
@@ -25,6 +20,8 @@ use super::super::deposit::support::{DECIDE, SESSION};
 use super::fixture::{Graph, OBLIGATION_1, OBLIGATION_3, seed_main_custody};
 use crate::settlement_returns::{evidence, insert_inbound};
 use crate::support::TestDatabase;
+use crate::support::doubles::NoCrypto;
+use crate::support::fixtures::count;
 
 const BOT_UID: &str = "12345";
 
@@ -99,31 +96,6 @@ pub(in crate::consignment) async fn insert_system_return(
     .await
     .expect("写入系统退件观察");
     (OriginalMailKey::new(BOT_UID, SettlementWorld::Main, &mid).unwrap(), observation)
-}
-
-/// 交接原语不涉及预约密钥：任何加解密调用都失败。
-struct NoCrypto;
-
-impl ReservationSecretCrypto for NoCrypto {
-    fn seal(
-        &self,
-        _token: &auction_domain::consignment::deposit::TokenText,
-        _aad: ReservationSecretAad,
-    ) -> Result<SealedReservationSecret, ReservationSecretCryptoError> {
-        Err(ReservationSecretCryptoError)
-    }
-
-    fn open(
-        &self,
-        _sealed: &SealedReservationSecret,
-        _aad: ReservationSecretAad,
-    ) -> Result<auction_domain::consignment::deposit::TokenText, ReservationSecretCryptoError> {
-        Err(ReservationSecretCryptoError)
-    }
-}
-
-async fn count(pool: &PgPool, sql: &'static str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.expect("计数")
 }
 
 /// 寄售义务 ID 不会被拍卖 owner 判定接收：寄售规范主题、以及套着拍卖主题的寄售义务 ID

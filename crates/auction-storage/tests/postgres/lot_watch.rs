@@ -5,8 +5,6 @@
 //! 可发送、截止后退役、发送围栏拒绝与已经 sending 的结果不被改写。仅在 `test-db` feature 下
 //! 编译，入口见 `mise run test-db`。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::assert_matches;
 use std::sync::Arc;
 
@@ -29,6 +27,8 @@ use sqlx::{Acquire, Row};
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::fixtures::{seed_user, wait_for_condition};
+use crate::support::lock_waiters::lock_wait_observed;
 
 const WORKER: &str = "lot-watch-deadline-test";
 const PM_SENDER: &str = "424242";
@@ -52,21 +52,7 @@ async fn seed_watch(
     let leader_id = Uuid::new_v5(&Uuid::NAMESPACE_OID, format!("{seed}-leader").as_bytes());
     for (user_id, username) in [(watcher_id, format!("{seed}-w")), (leader_id, format!("{seed}-l"))]
     {
-        // public_key_hash 唯一；用稳定 UUID 字节派生，避免不同测试用户互相冲突。
-        let mut public_key_hash = [0_u8; 32];
-        public_key_hash[..16].copy_from_slice(
-            Uuid::new_v5(&Uuid::NAMESPACE_OID, format!("{username}-key").as_bytes()).as_bytes(),
-        );
-        public_key_hash[16..].copy_from_slice(
-            Uuid::new_v5(&Uuid::NAMESPACE_OID, format!("{username}-salt").as_bytes()).as_bytes(),
-        );
-        sqlx::query("INSERT INTO public.users (id, username, public_key_hash) VALUES ($1, $2, $3)")
-            .bind(user_id)
-            .bind(username)
-            .bind(public_key_hash.as_slice())
-            .execute(pool)
-            .await
-            .expect("写入测试用户");
+        seed_user(pool, user_id, &username).await;
     }
 
     let auction_id = Uuid::new_v5(&Uuid::NAMESPACE_OID, format!("{seed}-auction").as_bytes());
@@ -878,16 +864,7 @@ async fn postgres_lot_watch_outbox_serializes_with_explicit_unwatch() {
 
     // 收件人重新领先后又被新的挑战者反超：outbox 会尝试为收件人再创建一条被超提醒。
     let challenger = Uuid::new_v4();
-    let mut public_key_hash = [0_u8; 32];
-    public_key_hash[..16].copy_from_slice(challenger.as_bytes());
-    public_key_hash[16..].copy_from_slice(Uuid::new_v4().as_bytes());
-    sqlx::query("INSERT INTO public.users (id, username, public_key_hash) VALUES ($1, $2, $3)")
-        .bind(challenger)
-        .bind(format!("challenger-{challenger}"))
-        .bind(public_key_hash.as_slice())
-        .execute(&pool)
-        .await
-        .expect("写入挑战者");
+    seed_user(&pool, challenger, &format!("challenger-{challenger}")).await;
     sqlx::query("UPDATE public.lot_watch_leadership SET leader_user_id = $2 WHERE lot_id = $1")
         .bind(fixture.lot_id)
         .bind(watcher)
@@ -975,21 +952,19 @@ async fn postgres_lot_watch_outbox_serializes_with_explicit_unwatch() {
     let processing =
         tokio::spawn(async move { worker_store.process_due(WORKER.to_owned(), 60, 10).await });
     // 事件领取与处理不在同一事务：等到领取提交后，处理必须阻塞在 lot 行锁上。
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    loop {
-        let status: String =
-            sqlx::query_scalar("SELECT status FROM public.lot_watch_events WHERE lot_id = $1")
-                .bind(fixture.lot_id)
-                .fetch_one(&pool)
-                .await
-                .expect("读取事件领取状态");
-        if status == "processing" {
-            break;
-        }
-        assert!(std::time::Instant::now() < deadline, "事件未被领取");
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
-    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    let claimed = wait_for_condition(std::time::Duration::from_secs(10), || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT status FROM public.lot_watch_events WHERE lot_id = $1",
+        )
+        .bind(fixture.lot_id)
+        .fetch_one(&pool)
+        .await
+        .expect("读取事件领取状态")
+            == "processing"
+    })
+    .await;
+    assert!(claimed, "事件未被领取");
+    assert!(lock_wait_observed(&pool).await, "outbox 处理必须等待与显式取消共享的 lot 行锁");
     assert!(!processing.is_finished(), "outbox 处理必须等待与显式取消共享的 lot 行锁");
 
     unwatch.commit().await.expect("提交取消事务");
@@ -1099,16 +1074,7 @@ async fn outbid_watcher_with_preference(
     .expect("写入渠道偏好");
 
     let challenger = Uuid::new_v4();
-    let mut public_key_hash = [0_u8; 32];
-    public_key_hash[..16].copy_from_slice(challenger.as_bytes());
-    public_key_hash[16..].copy_from_slice(Uuid::new_v4().as_bytes());
-    sqlx::query("INSERT INTO public.users (id, username, public_key_hash) VALUES ($1, $2, $3)")
-        .bind(challenger)
-        .bind(format!("challenger-{challenger}"))
-        .bind(public_key_hash.as_slice())
-        .execute(&pool)
-        .await
-        .expect("写入挑战者");
+    seed_user(&pool, challenger, &format!("challenger-{challenger}")).await;
     sqlx::query("UPDATE public.lot_watch_leadership SET leader_user_id = $2 WHERE lot_id = $1")
         .bind(fixture.lot_id)
         .bind(watcher)

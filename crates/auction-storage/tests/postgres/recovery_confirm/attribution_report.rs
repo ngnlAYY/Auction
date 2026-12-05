@@ -7,7 +7,7 @@ use auction_storage::DatabaseStore;
 use auction_time::{Duration, Timestamp};
 
 use super::binding::{created_at, freeze_current_attempt, insert_attempt};
-use super::fixture::{Sale, SaleSpec, insert_reclaiming_sale};
+use super::fixture::{Sale, exhausted_sale};
 use crate::support;
 
 async fn blocker(store: &DatabaseStore, sale: &Sale) -> Option<String> {
@@ -31,17 +31,7 @@ async fn postgres_recovery_report_explains_send_attribution_blockers() {
     let database = support::TestDatabase::create().await.expect("克隆模板库");
     let store = database.store().await.expect("以运行账号连接");
     let pool = store.postgres_pool();
-    let sale = insert_reclaiming_sale(
-        pool,
-        SaleSpec {
-            world: "main",
-            sequence: 7_920_001,
-            cod_return_count: 3,
-            cod_return_limit: 3,
-            blacklist_satisfied: true,
-        },
-    )
-    .await;
+    let sale = exhausted_sale(pool, "main", 7_920_001).await;
     assert_eq!(blocker(&store, &sale).await, None, "原始夹具的归属成立");
 
     let at = created_at(pool, sale.recovery_id).await;

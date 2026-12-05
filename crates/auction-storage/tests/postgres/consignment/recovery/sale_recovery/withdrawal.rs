@@ -23,8 +23,8 @@ use super::super::super::deposit::support::{
     CREDENTIAL, LISTING, POSITION, REPLAY, USER_1, fails, succeeds,
 };
 use super::super::super::ledger136::fixture::original_dispatch_sql;
-use super::fixture::FakeContent;
 use super::{Closure, World, closure_sql, command_id, id, seller, unknown_refund_sql};
+use crate::support::doubles::FakeContent;
 
 /// 同一卖家另一件占活动额度的挂单（resolving）与它的登记命令；明显的假 UUID。
 const OTHER_LISTING: &str = "c7f40000-0000-4000-8000-000000000001";

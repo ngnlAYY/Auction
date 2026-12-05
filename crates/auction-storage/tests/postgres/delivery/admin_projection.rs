@@ -5,10 +5,6 @@
 //! `settlement_return_action`）不在缺省投影内。排除必须在 SQL 里与计数、行数上限同一条件，不能在
 //! 页内事后过滤，否则总数、分页与截断对不上。旧页面的闭集是独立抄录的成员断言，不是旧 decoder 的
 //! 贯通执行。
-//!
-//! 仅在 `test-db` feature 下编译，入口见 `mise run test-db`。
-
-#![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use std::assert_matches;
 

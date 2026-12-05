@@ -3,8 +3,6 @@
 //! 正在停止都显示不可用。最近一次心跳过期后一个 TTL 内（重启空窗）仍算可用。说明只读、不改变
 //! 案件，其他状态恒为不可用说明为假。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use auction_application::recovery::RecoveryWorkStore;
 use auction_application::settlement::{
     SettlementReturnAdminPort, SettlementReturnCommand, SettlementReturnRecheckOutcome,

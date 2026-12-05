@@ -8,7 +8,6 @@
 //! 新竞价走生产端口 `DatabaseCompetitionCommands`；缺少创建命令出价的历史记录由 SQL 夹具构造。
 //! 逐行落败查找经 `auction_storage::bid_log_benchmark_sql` 读生产查询原文做 EXPLAIN，确认它能走
 //! 迁移 `000109` 的部分索引，而不是对只追加的转换表逐行顺序扫描。
-#![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use std::sync::Arc;
 

@@ -14,9 +14,10 @@
 //! 因此能证明被测事务在生产运行账号的最小权限下可以提交。随机密码只存在于进程内存。迁移与
 //! DDL 夹具改用 `TestDatabase::maintenance_store`。
 //!
-//! 该模块只在 `test-db` feature 下编译，`mise run verify` 只做静态编译，不连接数据库。
 //! 多个用例共用的种子与插行夹具在 `fixtures`、`retention` 子模块。
 
+pub mod disposition;
+pub mod doubles;
 pub mod fixtures;
 pub mod lock_waiters;
 pub mod retention;
@@ -451,7 +452,7 @@ async fn run_sql(admin_url: &str, statement: &str) -> Result<(), String> {
     closed
 }
 
-/// 在独立线程与独立 current-thread 运行时里清理测试数据库，等待上限 10 秒。
+/// 删除测试克隆库或模板库；失败由析构调用方非致命报告。
 fn drop_database(admin_url: &str, name: &str) -> Result<(), String> {
     let admin_url = admin_url.to_owned();
     let name = name.to_owned();
@@ -488,7 +489,7 @@ fn drop_role(admin_url: &str, role: &str) -> Result<(), String> {
     })
 }
 
-/// 在独立线程与独立 current-thread 运行时里清理测试数据库，等待上限 10 秒。
+/// 在独立线程与独立 current-thread 运行时里执行清理，避免在析构或外层运行时内阻塞；等待上限 10 秒。
 fn run_blocking_cleanup<F>(label: &str, future: F) -> Result<(), String>
 where
     F: Future<Output = Result<(), String>> + Send + 'static,

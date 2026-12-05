@@ -16,10 +16,7 @@ use auction_domain::consignment::deposit::{
 };
 use auction_domain::consignment::{ListingVersion, OriginalMailKey};
 use auction_domain::{CommandId, SettlementWorld, UserId};
-use auction_storage::{
-    DepositRepository, DepositSettings, ReservationSecretAad, ReservationSecretCrypto,
-    ReservationSecretCryptoError, SealedReservationSecret,
-};
+use auction_storage::{DepositRepository, DepositSettings};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -29,26 +26,7 @@ use super::support::{
     users_and_key,
 };
 use crate::support::TestDatabase;
-
-pub(super) struct NoCrypto;
-
-impl ReservationSecretCrypto for NoCrypto {
-    fn seal(
-        &self,
-        _token: &auction_domain::consignment::deposit::TokenText,
-        _aad: ReservationSecretAad,
-    ) -> Result<SealedReservationSecret, ReservationSecretCryptoError> {
-        Err(ReservationSecretCryptoError)
-    }
-
-    fn open(
-        &self,
-        _sealed: &SealedReservationSecret,
-        _aad: ReservationSecretAad,
-    ) -> Result<auction_domain::consignment::deposit::TokenText, ReservationSecretCryptoError> {
-        Err(ReservationSecretCryptoError)
-    }
-}
+use crate::support::doubles::NoCrypto;
 
 pub(in crate::consignment) async fn repository(database: &TestDatabase) -> DepositRepository {
     DepositRepository::new(
@@ -676,7 +654,6 @@ async fn postgres_quarantine_two_observations_first_receipt_replays() {
             .expect("读取隔离版本");
     assert_eq!(version, 2);
     assert_ne!(linked_initial, appended.observation_id);
-    let _ = claim;
 }
 
 #[tokio::test]

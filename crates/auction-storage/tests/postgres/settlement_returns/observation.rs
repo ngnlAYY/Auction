@@ -9,8 +9,6 @@
 //! - 观察之后原凭据换了版本：再次领回照常受理，但新一轮执行冻结的是执行当时的凭据身份，此后的
 //!   复核只认这个新会话。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::sync::Arc;
 
 use auction_application::core::ApplicationError;

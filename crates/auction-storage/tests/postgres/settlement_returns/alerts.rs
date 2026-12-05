@@ -10,15 +10,12 @@
 //! Worker 一轮扫描以 `snapshot` → `evaluate_snapshot` → `observe` 模拟；Take 的外部执行以直接 SQL
 //! 模拟终态。不发外部请求。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::time::Duration as StdDuration;
 
 use auction_application::operations::{
     OperationsAlertAcknowledgeCommand, OperationsAlertCollectionOverdueRead,
-    OperationsAlertConsole, OperationsAlertObserveCommand, OperationsAlertPolicy,
-    OperationsAlertRuntimeStatus, OperationsAlertSourceReader, OperationsAlertStore,
-    evaluate_snapshot,
+    OperationsAlertConsole, OperationsAlertObserveCommand, OperationsAlertRuntimeStatus,
+    OperationsAlertSourceReader, OperationsAlertStore, evaluate_snapshot,
 };
 use auction_application::recovery::RecoveryWorkStore;
 use auction_application::settlement::{
@@ -32,29 +29,9 @@ use uuid::Uuid;
 use super::{evidence, insert_inbound, insert_sent_fulfillment};
 use crate::recovery_returns::{insert_sale, settlement_minute};
 use crate::support;
+use crate::support::fixtures::alert_policy;
 
 const PAYOUT: i64 = 90;
-
-fn policy() -> OperationsAlertPolicy {
-    OperationsAlertPolicy {
-        source_timeout: StdDuration::from_secs(5),
-        batch_window: StdDuration::from_secs(120),
-        cooldown: StdDuration::from_secs(1_800),
-        claim_lease: StdDuration::from_secs(120),
-        retry_delay: StdDuration::from_secs(300),
-        max_signals_per_scan: 64,
-        max_batch_items: 20,
-        max_body_bytes: 4_096,
-        delivery_pending_count_threshold: 1,
-        delivery_pending_age_threshold: StdDuration::from_secs(900),
-        delivery_manual_reconcile_count_threshold: 1,
-        fulfillment_backlog_count_threshold: 1,
-        fulfillment_backlog_age_threshold: StdDuration::from_secs(900),
-        fulfillment_collection_overdue_age_threshold: StdDuration::from_secs(259_200),
-        recovery_overdue_count_threshold: 1,
-        recovery_overdue_age_threshold: StdDuration::from_secs(900),
-    }
-}
 
 /// 已寄出货款被系统退回、已绑定原派发的案件（待决定）；返回案件 ID。
 async fn bound_return(store: &auction_storage::DatabaseStore, sequence: i64, mid: &str) -> Uuid {
@@ -133,7 +110,7 @@ pub(super) async fn scan(store: &auction_storage::DatabaseStore) {
         .snapshot(now, OperationsAlertCollectionOverdueRead::Skip)
         .await
         .expect("读取告警快照");
-    let observations = evaluate_snapshot(&snapshot, &policy()).expect("扫描评估");
+    let observations = evaluate_snapshot(&snapshot, &alert_policy()).expect("扫描评估");
     store
         .observe(OperationsAlertObserveCommand {
             observations,

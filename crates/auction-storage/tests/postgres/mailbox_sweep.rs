@@ -2,7 +2,6 @@
 //!
 //! 每次调用都必须计入池的 acquisition 观测并占用普通业务配额，不借用原生池（原生池会越过
 //! readiness 与长期 owner 的保留连接）；空库上的各条 SQL 同时证明与迁移后的 schema 一致。
-#![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use auction_application::mail::{MoogleMailboxEvidenceStore, MoogleMailboxSweepPosition};
 use auction_time::Timestamp;

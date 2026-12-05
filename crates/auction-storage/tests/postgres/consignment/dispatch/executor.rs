@@ -5,21 +5,19 @@
 //! 衔接、尝试、起写与证据都走生产端口。传输是计数替身，不连接任何外部服务。
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use auction_application::consignment::{ConsignmentFuture, DispatchService, PostPermit};
-use auction_domain::consignment::dispatch::{AttemptKey, dispatch_round_id};
+use auction_application::consignment::{ConsignmentFuture, DispatchService};
 use auction_jobs::consignment::{
-    ConsignmentDispatchRuntime, DispatchExecution, DispatchLease, DispatchRound, DispatchTransport,
-    DispatchWork, DispatchWorkSource, PreparedDispatch, SentObservation,
+    ConsignmentDispatchRuntime, DispatchLease, DispatchRound, DispatchWork, DispatchWorkSource,
 };
-use auction_storage::{DatabaseStore, RoundLease, RoundLeaseRequest};
+use auction_storage::DatabaseStore;
 use tokio::sync::Notify;
 use uuid::Uuid;
 
 use super::super::contracts::fixture::OBLIGATION_1;
-use super::fixture::{PRICE, Seeded, at, binding, frozen, round_key, uuid};
+use super::fixture::{PRICE, Remote, Seeded, frozen, lease_round, round_key, uuid};
 
 /// 已领取的那一项寄售义务；衔接经生产的 `lease_dispatch_round`。
 struct Claimed {
@@ -37,62 +35,7 @@ impl DispatchWorkSource for Claimed {
     }
 
     fn lease_round<'a>(&'a self, work: &'a DispatchWork) -> ConsignmentFuture<'a, DispatchLease> {
-        Box::pin(async move {
-            let request = RoundLeaseRequest {
-                obligation_id: work.obligation_id,
-                claim_token: work.claim_token,
-                claim_fencing: work.claim_fencing,
-                round_id: dispatch_round_id(&work.key),
-            };
-            Ok(match self.store.lease_dispatch_round(&request).await? {
-                RoundLease::Leased { delivery_id, claim_token, fence } => DispatchLease::Leased {
-                    attempt: AttemptKey { delivery_id, fence },
-                    claim_token,
-                },
-                RoundLease::Busy => DispatchLease::Busy,
-                RoundLease::Settled => DispatchLease::Settled,
-                RoundLease::Rejected => DispatchLease::Rejected,
-            })
-        })
-    }
-}
-
-/// 计数替身：每次执行记一次远端 POST，并给出 Sent 证明。
-#[derive(Default)]
-struct Remote {
-    posts: AtomicUsize,
-}
-
-impl DispatchTransport for Remote {
-    fn prepare<'a>(
-        &'a self,
-        _work: &'a DispatchWork,
-        _attempt: AttemptKey,
-        _claim_token: Uuid,
-    ) -> ConsignmentFuture<'a, Option<PreparedDispatch>> {
-        Box::pin(async {
-            Ok(Some(PreparedDispatch {
-                credential: binding(),
-                cash_evidence: None,
-                handle: Box::new(()),
-            }))
-        })
-    }
-
-    fn execute(
-        &self,
-        _prepared: PreparedDispatch,
-        _permit: PostPermit,
-    ) -> ConsignmentFuture<'_, DispatchExecution> {
-        self.posts.fetch_add(1, Ordering::SeqCst);
-        Box::pin(async {
-            Ok(DispatchExecution::Proven(SentObservation {
-                sent_mid: "9000001".to_owned(),
-                observed_at: at("2026-01-01T05:00:00Z"),
-                validator_version: "fake-validator".to_owned(),
-                evidence_digest: [7; 32],
-            }))
-        })
+        Box::pin(lease_round(&self.store, work))
     }
 }
 

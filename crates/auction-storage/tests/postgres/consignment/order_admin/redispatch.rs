@@ -9,13 +9,12 @@ use auction_application::consignment::{
 use auction_domain::consignment::dispatch::{DispatchRoundKey, dispatch_round_id};
 use uuid::Uuid;
 
-use super::super::contracts::fixture::{CONTRACT, OBLIGATION_1};
+use super::super::contracts::fixture::{CONTRACT, OBLIGATION_1, order_version};
 use super::super::deposit::support::{fails, succeeds};
 use super::super::ledger136::fixture::{PRICE, PURCHASED_AT, seed_purchased};
 use super::super::returns::fixture::{
     Rts, SIGNED_VALIDATOR, consume_input, seed_original_started, service as return_service,
 };
-use super::effects::current_version;
 use super::{ADMIN, command, count, ledger_of, rejection, resolve_input, service};
 use crate::support::TestDatabase;
 
@@ -43,7 +42,7 @@ async fn postgres_consignment_order_redispatch_only_queues_a_new_round_after_the
         .resolve(resolve_input(
             1,
             contract(),
-            current_version(pool).await,
+            order_version(pool).await,
             OrderResolveAction::RedispatchOriginal,
             intake,
         ))
@@ -57,7 +56,7 @@ async fn postgres_consignment_order_redispatch_only_queues_a_new_round_after_the
         .await
         .expect("消费封闭上一轮");
     // 接管与消费都追加订单阶段事件，订单版本随之前进：按当前版本提交（重放沿用同一请求）。
-    let version = current_version(pool).await;
+    let version = order_version(pool).await;
 
     let queued = service
         .resolve(resolve_input(
@@ -96,7 +95,7 @@ async fn postgres_consignment_order_redispatch_only_queues_a_new_round_after_the
         .resolve(resolve_input(
             3,
             contract(),
-            current_version(pool).await,
+            order_version(pool).await,
             OrderResolveAction::RedispatchOriginal,
             intake,
         ))
@@ -157,7 +156,7 @@ async fn postgres_consignment_order_redispatch_refuses_when_a_newer_round_alread
         .resolve(resolve_input(
             1,
             contract(),
-            current_version(pool).await,
+            order_version(pool).await,
             OrderResolveAction::RedispatchOriginal,
             receipt.intake_id,
         ))
@@ -235,7 +234,7 @@ async fn postgres_consignment_order_redispatch_rejects_cancelled_unpaid_sale_and
         .resolve(resolve_input(
             10,
             contract(),
-            current_version(pool).await,
+            order_version(pool).await,
             OrderResolveAction::RedispatchOriginal,
             receipt.intake_id,
         ))

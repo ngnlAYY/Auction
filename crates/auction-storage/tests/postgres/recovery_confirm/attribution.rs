@@ -21,30 +21,14 @@ use auction_application::recovery::{
 };
 use auction_application::runtime_switches::{RuntimeSwitchRole, RuntimeSwitches};
 use auction_application::settlement::FundingReconciliationReader;
-use auction_storage::DatabaseStore;
 use auction_time::{Duration, Timestamp};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::binding::{created_at, freeze_current_attempt, insert_attempt};
-use super::fixture::{Sale, SaleSpec, insert_reclaiming_sale};
+use super::fixture::{Sale, exhausted_sale};
 use super::{confirmation, dispositions, fulfillment};
 use crate::support;
-
-/// 达到冻结上限、拉黑已完成的 main 回收中成交：Worker 自动退回卖家，Admin 也可确认收回。
-async fn sale(store: &DatabaseStore, sequence: i64) -> Sale {
-    insert_reclaiming_sale(
-        store.postgres_pool(),
-        SaleSpec {
-            world: "main",
-            sequence,
-            cod_return_count: 3,
-            cod_return_limit: 3,
-            blacklist_satisfied: true,
-        },
-    )
-    .await
-}
 
 async fn recovery_state(pool: &PgPool, recovery_id: Uuid) -> (String, Option<String>, i64) {
     sqlx::query_as(
@@ -136,7 +120,7 @@ async fn postgres_sent_mid_attribution_releases_a_blocked_auto_return() {
     let database = support::TestDatabase::create().await.expect("克隆模板库");
     let store = database.store().await.expect("以运行账号连接");
     let pool = store.postgres_pool();
-    let sale = sale(&store, 7_910_001).await;
+    let sale = exhausted_sale(store.postgres_pool(), "main", 7_910_001).await;
     let at = created_at(pool, sale.recovery_id).await;
     retried_after_return(pool, &sale, at).await;
 
@@ -205,7 +189,7 @@ async fn postgres_unprovable_send_keeps_the_attribution_block() {
     let database = support::TestDatabase::create().await.expect("克隆模板库");
     let store = database.store().await.expect("以运行账号连接");
     let pool = store.postgres_pool();
-    let sale = sale(&store, 7_910_002).await;
+    let sale = exhausted_sale(store.postgres_pool(), "main", 7_910_002).await;
     let at = created_at(pool, sale.recovery_id).await;
     retried_after_return(pool, &sale, at).await;
     // 同一轮另一次可能外达的发送（+6 分钟），结果已被覆盖、没有 Sent MID。
@@ -263,7 +247,7 @@ async fn postgres_reclaim_confirmation_retires_the_requeued_original() {
     let database = support::TestDatabase::create().await.expect("克隆模板库");
     let store = database.store().await.expect("以运行账号连接");
     let pool = store.postgres_pool();
-    let sale = sale(&store, 7_910_003).await;
+    let sale = exhausted_sale(store.postgres_pool(), "main", 7_910_003).await;
     let at = created_at(pool, sale.recovery_id).await;
     requeued_before_return(pool, &sale, at).await;
 
@@ -325,7 +309,7 @@ async fn postgres_auto_return_to_seller_retires_the_requeued_original() {
     let database = support::TestDatabase::create().await.expect("克隆模板库");
     let store = database.store().await.expect("以运行账号连接");
     let pool = store.postgres_pool();
-    let sale = sale(&store, 7_910_004).await;
+    let sale = exhausted_sale(store.postgres_pool(), "main", 7_910_004).await;
     let at = created_at(pool, sale.recovery_id).await;
     requeued_before_return(pool, &sale, at).await;
 
@@ -346,7 +330,7 @@ async fn postgres_sending_original_still_blocks_confirmation() {
     let database = support::TestDatabase::create().await.expect("克隆模板库");
     let store = database.store().await.expect("以运行账号连接");
     let pool = store.postgres_pool();
-    let sale = sale(&store, 7_910_005).await;
+    let sale = exhausted_sale(store.postgres_pool(), "main", 7_910_005).await;
     let at = created_at(pool, sale.recovery_id).await;
     requeued_before_return(pool, &sale, at).await;
     sqlx::query(

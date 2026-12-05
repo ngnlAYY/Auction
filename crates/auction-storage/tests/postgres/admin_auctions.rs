@@ -3,9 +3,6 @@
 //! 以运行账号创建 draft 场次并修改计划时间；排期命令基于锁内读取的快照返回结果，它必须与
 //! 两条列表读取到的快照逐字段一致。结算报告的同一投影由 `settlement` 用例覆盖。创建与排期
 //! 写入的实时事件必须能经 Public 回放读出：流内序号连续、负载通过公开注册表。
-//!
-//! 仅在 `test-db` feature 下编译，入口见 `mise run test-db`。
-#![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use std::sync::Arc;
 

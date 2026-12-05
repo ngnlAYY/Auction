@@ -8,9 +8,6 @@
 //! - 出价事实、实时事件、提醒与 lot 最终状态保持一致（每条竞价各一次，价格/领先者正确）；
 //! - 提醒与自动标记来自提交后的 `lot_watch_events` 处理，不在 Serializable 出价事务内写入；
 //! - 首次竞价触发 `lot_watch_leadership` 懒初始化时同样不因跨 lot 误报中止。
-//!
-//! 仅在 `test-db` feature 下编译，入口见 `mise run test-db`。
-#![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use std::assert_matches;
 use std::time::Duration as StdDuration;
@@ -1217,11 +1214,13 @@ async fn postgres_bid_queue_serializes_cross_lot_across_instances() {
     first.await.expect("实例一出价任务不得 panic").expect("实例一出价必须成功");
     second.await.expect("实例二出价任务不得 panic").expect("实例二出价必须成功");
 
-    let deadline = Instant::now() + StdDuration::from_secs(5);
-    while advisory_lock_count(pool).await != 0 && Instant::now() < deadline {
-        tokio::time::sleep(StdDuration::from_millis(10)).await;
-    }
-    assert_eq!(advisory_lock_count(pool).await, 0, "队列凭证必须在出价结束后释放");
+    assert!(
+        wait_for_condition(StdDuration::from_secs(5), || async {
+            advisory_lock_count(pool).await == 0
+        })
+        .await,
+        "队列凭证必须在出价结束后释放"
+    );
     let bids: i64 = sqlx::query_scalar("SELECT count(*) FROM public.bids WHERE lot_id = ANY($1)")
         .bind(&seeded.lots[..2])
         .fetch_one(pool)

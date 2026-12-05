@@ -13,7 +13,7 @@ use auction_time::{Duration, Timestamp};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::super::contracts::fixture::CONTRACT;
+use super::super::contracts::fixture::{CONTRACT, order_version};
 use super::super::deposit::support::succeeds;
 use super::super::ledger136::fixture::PAY_DELIVERY;
 use super::super::order_admin::{resolve_input, service as order_service};
@@ -22,18 +22,6 @@ use super::super::returns::fixture::{
 };
 use super::fixture::{CONTENT, FakeContent, binding, prepare_send_credential, uuid, work_store};
 use crate::support::TestDatabase;
-
-/// 订单事件流的当前版本（resolve 的预期版本）。
-async fn order_version(pool: &PgPool) -> u64 {
-    let head: Option<i64> = sqlx::query_scalar(
-        "SELECT next_sequence - 1 FROM public.realtime_streams WHERE stream_key = $1",
-    )
-    .bind(format!("consignment_order:{CONTRACT}"))
-    .fetch_optional(pool)
-    .await
-    .expect("读取事件流");
-    head.map_or(1, |head| head.max(1)).cast_unsigned()
-}
 
 async fn deliveries_of(pool: &PgPool, obligation: Uuid) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM public.deliveries WHERE origin_id = $1::text")

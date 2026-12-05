@@ -3,21 +3,15 @@
 use std::sync::Arc;
 
 use auction_application::admin::{
-    AdminIntakeError, AdminIntakePolicy, AdminIntakeSourceKind, AdminIntakeSourceSnapshot,
-    EquipmentKeySealerPort,
+    AdminIntakePolicy, AdminIntakeSourceKind, AdminIntakeSourceSnapshot,
 };
-use auction_application::consignment::{
-    ReservationSecretAad, ReservationSecretCrypto, ReservationSecretCryptoError,
-    SealedReservationSecret,
-};
-use auction_application::core::{Clock, RequestHash};
+use auction_application::core::RequestHash;
 use auction_application::mail::{
     MailAuctionIntakeCommand, MailAuctionIntakeService, MailAuctionItem, mail_auction_aggregate_id,
 };
 use auction_domain::consignment::ListingEquipmentIdentity;
-use auction_domain::consignment::deposit::{TokenText, format_token, parse_token};
 use auction_domain::consignment::{FeeBps, ListingPrice};
-use auction_domain::{CommandId, EquipmentId, EquipmentKey, EquipmentKeyEnvelope, SettlementWorld};
+use auction_domain::{CommandId, EquipmentKey, SettlementWorld};
 use auction_storage::{DatabaseStore, DepositRepository, DepositSettings, TestDepositLocks};
 use auction_time::{Duration, Timestamp};
 use serde_json::json;
@@ -30,65 +24,8 @@ use super::super::support::{
     users_and_key,
 };
 use crate::recovery_returns::{CodSale, insert_sale};
+use crate::support::doubles::{FixedClock, FixedSealer, PlainCrypto};
 use crate::support::fixtures;
-
-/// 测试 AEAD：与预约/代管夹具同形，只证明端口与真实数据库接线。
-pub(super) struct TestCrypto;
-
-impl ReservationSecretCrypto for TestCrypto {
-    fn seal(
-        &self,
-        token: &TokenText,
-        _aad: ReservationSecretAad,
-    ) -> Result<SealedReservationSecret, ReservationSecretCryptoError> {
-        SealedReservationSecret::new(
-            token.as_str().as_bytes().to_vec(),
-            [7_u8; 12],
-            "test-key".to_owned(),
-            "a".repeat(64),
-        )
-    }
-
-    fn open(
-        &self,
-        sealed: &SealedReservationSecret,
-        _aad: ReservationSecretAad,
-    ) -> Result<TokenText, ReservationSecretCryptoError> {
-        let text =
-            std::str::from_utf8(sealed.ciphertext()).map_err(|_| ReservationSecretCryptoError)?;
-        let token = parse_token(text).map_err(|_| ReservationSecretCryptoError)?;
-        Ok(format_token(*token.as_bytes()))
-    }
-}
-
-/// 固定时钟：命令与夹具使用同一时刻，避免测试依赖进程走到下一秒。
-#[derive(Clone, Copy)]
-pub(super) struct TestClock(pub(super) Timestamp);
-
-impl Clock for TestClock {
-    fn now(&self) -> Timestamp {
-        self.0
-    }
-}
-
-/// 只返回固定信封的密钥封装替身。
-pub(super) struct TestSealer;
-
-impl EquipmentKeySealerPort for TestSealer {
-    fn seal(
-        &self,
-        _equipment_id: EquipmentId,
-        _key: &EquipmentKey,
-    ) -> Result<EquipmentKeyEnvelope, AdminIntakeError> {
-        Ok(EquipmentKeyEnvelope::new(
-            vec![0xa1; 28],
-            vec![0xb2; 12],
-            "fake-data-key".into(),
-            "ab".repeat(32),
-        )
-        .expect("固定信封"))
-    }
-}
 
 /// 固定外部来源：每次读取返回指定原文 EID 的合法公开快照。
 pub(super) struct TestSource {
@@ -136,14 +73,14 @@ fn snapshot(world_id: &str, raw_eid: &str, observed_at: Timestamp) -> AdminIntak
 pub(super) fn mail_service(
     store: DatabaseStore,
     now: Timestamp,
-) -> MailAuctionIntakeService<DatabaseStore, TestSealer, TestClock> {
-    MailAuctionIntakeService::new(Arc::new(store), Arc::new(TestSealer), Arc::new(TestClock(now)))
+) -> MailAuctionIntakeService<DatabaseStore, FixedSealer, FixedClock> {
+    MailAuctionIntakeService::new(Arc::new(store), Arc::new(FixedSealer), Arc::new(FixedClock(now)))
 }
 
 pub(super) fn deposit_repository(store: DatabaseStore) -> DepositRepository {
     DepositRepository::new(
         store,
-        Arc::new(TestCrypto),
+        Arc::new(PlainCrypto),
         DepositSettings::new(
             FeeBps::new(500).expect("费率"),
             ListingPrice::new(ListingPrice::MIN).expect("下限"),
@@ -206,8 +143,8 @@ pub(super) async fn try_equipment_lock(pool: &PgPool, key: (i32, i32)) -> bool {
 pub(super) type AdminService = auction_application::admin::AdminIntakeService<
     DatabaseStore,
     TestSource,
-    TestSealer,
-    TestClock,
+    FixedSealer,
+    FixedClock,
 >;
 
 pub(super) fn admin_service(store: DatabaseStore, raw_eid: &str, now: Timestamp) -> AdminService {
@@ -217,8 +154,8 @@ pub(super) fn admin_service(store: DatabaseStore, raw_eid: &str, now: Timestamp)
             raw_eid: raw_eid.to_owned(),
             observed_at: now - Duration::minutes(1),
         }),
-        Arc::new(TestSealer),
-        Arc::new(TestClock(now)),
+        Arc::new(FixedSealer),
+        Arc::new(FixedClock(now)),
         AdminIntakePolicy::new(false),
     )
 }

@@ -1,121 +1,17 @@
 //! 寄售处置工作 `reconcile` 与 `complete` 的单事务状态推进与同事务审计验证（`[ST-P2-1]`）。
-//!
-//! 仅在 `test-db` feature 下编译，入口见 `mise run test-db`。
-
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
-use std::sync::Arc;
 
 use auction_application::consignment::{ConsignmentError, DispositionAction};
 use auction_application::mail::{
-    ConsignmentDispositionProof, DispositionManifest, DispositionManifestAttachment,
-    DispositionReconcileReason, DispositionWorkClaim, DispositionWorkStore,
-};
-use auction_domain::SettlementWorld;
-use auction_domain::consignment::FeeBps;
-use auction_domain::consignment::deposit::TokenText;
-use auction_storage::{
-    DepositRepository, DepositSettings, ReservationSecretAad, ReservationSecretCrypto,
-    ReservationSecretCryptoError, SealedReservationSecret,
+    ConsignmentDispositionProof, DispositionReconcileReason, DispositionWorkStore,
 };
 use auction_time::{Duration, Timestamp};
 use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 use crate::support::TestDatabase;
-
-struct NoCrypto;
-
-impl ReservationSecretCrypto for NoCrypto {
-    fn seal(
-        &self,
-        _token: &TokenText,
-        _aad: ReservationSecretAad,
-    ) -> Result<SealedReservationSecret, ReservationSecretCryptoError> {
-        Err(ReservationSecretCryptoError)
-    }
-
-    fn open(
-        &self,
-        _sealed: &SealedReservationSecret,
-        _aad: ReservationSecretAad,
-    ) -> Result<TokenText, ReservationSecretCryptoError> {
-        Err(ReservationSecretCryptoError)
-    }
-}
-
-fn deposit_repo(store: auction_storage::DatabaseStore) -> DepositRepository {
-    DepositRepository::new(
-        store,
-        Arc::new(NoCrypto),
-        DepositSettings::with_standard_price_bounds(FeeBps::new(500).expect("费率"), 24, 100)
-            .expect("价格上下界"),
-    )
-}
-
-fn consignment_payload(decision_id: Uuid, work_id: Uuid, operation: &str) -> serde_json::Value {
-    serde_json::json!({
-        "schema_version": 2,
-        "operation": operation,
-        "world": "main",
-        "external_mail_id": "555",
-        "mail_key": {
-            "bot_uid": "12345",
-            "world_id": "main",
-            "external_mid": "555",
-        },
-        "decision_id": decision_id,
-        "work_id": work_id,
-        "template": if operation == "take" { "consignment_take" } else { "consignment_return" },
-        "result_code": null,
-        "body": "",
-        "user_key_user_id": null,
-        "credits": 0,
-        "cod": 0,
-        "attachment_ids": [],
-    })
-}
-
-fn make_claim(
-    work_id: Uuid,
-    decision_id: Uuid,
-    delivery_id: Uuid,
-    attempt_id: Uuid,
-    claim_token: Uuid,
-    observation_id: Uuid,
-    lease_until: Timestamp,
-) -> DispositionWorkClaim {
-    DispositionWorkClaim {
-        work_id,
-        final_decision_id: decision_id,
-        delivery_id,
-        action: DispositionAction::Take,
-        attempt_id,
-        fence: 1,
-        claim_token,
-        attempt_count: 1,
-        lease_until,
-        manifest: DispositionManifest {
-            world: SettlementWorld::Main,
-            external_mail_id: "555".to_owned(),
-            sender: "FakeSellerOne".to_owned(),
-            recipient: "FakeBot".to_owned(),
-            subject: "consign".to_owned(),
-            body_digest: [0x67; 32],
-            credits: 0,
-            cod: 0,
-            received_minute_raw: "2026-01-01T03:00".to_owned(),
-            received_at: Timestamp::parse_from_rfc3339("2026-01-01T03:00:00Z").expect("时刻"),
-            attachments: vec![DispositionManifestAttachment {
-                ordinal: 1,
-                name: "Fake Gear".to_owned(),
-                canonical_eid: Some("42".to_owned()),
-            }],
-            manifest_digest: [0x68; 32],
-        },
-        expected_observation_id: observation_id,
-    }
-}
+use crate::support::disposition::{
+    consignment_payload, deposit_repo, insert_claimed_delivery, make_claim,
+};
 
 #[tokio::test]
 async fn postgres_disposition_work_reconcile_writes_delivery_and_audit_atomically() {
@@ -125,7 +21,6 @@ async fn postgres_disposition_work_reconcile_writes_delivery_and_audit_atomicall
     let repo = deposit_repo(store.clone());
 
     let delivery_id = Uuid::new_v4();
-    let command_id = Uuid::new_v4();
     let decision_id = Uuid::new_v4();
     let work_id = Uuid::new_v4();
     let attempt_id = Uuid::new_v4();
@@ -134,24 +29,8 @@ async fn postgres_disposition_work_reconcile_writes_delivery_and_audit_atomicall
     let now = Timestamp::now();
     let lease_until = now + Duration::minutes(5);
 
-    sqlx::query(
-        "INSERT INTO public.deliveries
-            (id, command_id, request_digest, origin_kind, origin_id, recipient, payload,
-             status, lease_token, lease_expires_at, fencing_version, attempt_count,
-             claimed_at, sending_at, completed_at, created_at, updated_at)
-         VALUES ($1, $2, decode(repeat('31', 32), 'hex'), 'consignment_disposition', $3,
-                 'FakeBot', $7, 'claimed', $4, $5, 1, 1, $6, NULL, NULL, $6, $6)",
-    )
-    .bind(delivery_id)
-    .bind(command_id)
-    .bind(format!("consignment:{decision_id}:{work_id}"))
-    .bind(claim_token)
-    .bind(lease_until)
-    .bind(now)
-    .bind(consignment_payload(decision_id, work_id, "take"))
-    .execute(pool)
-    .await
-    .expect("写入 claimed 处置投递");
+    insert_claimed_delivery(pool, delivery_id, decision_id, work_id, claim_token, now, lease_until)
+        .await;
 
     let stale_claim = make_claim(
         work_id,

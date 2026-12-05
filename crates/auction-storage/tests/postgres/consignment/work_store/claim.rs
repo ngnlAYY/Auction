@@ -15,6 +15,7 @@ use tokio::sync::Barrier;
 use uuid::Uuid;
 
 use super::fixture::{Fixture, LISTING, OTHER_WORK, REGISTERED_AAD, SELLER, WORK, request};
+use crate::support::lock_waiters::blocked_by_observed;
 
 #[tokio::test]
 async fn postgres_consignment_work_concurrent_claim() {
@@ -195,17 +196,10 @@ async fn postgres_consignment_work_claim_serializes_with_pause_writer() {
         sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *pause_writer).await.unwrap();
     let worker = fixture.work();
     let claim = tokio::spawn(async move { worker.claim(request(1, 1000)).await });
-    tokio::time::timeout(Duration::from_millis(800), async {
-        loop {
-            let waiting = sqlx::query_scalar::<_, bool>(
-                "SELECT EXISTS (SELECT 1
-                 FROM pg_locks owner JOIN pg_locks waiter USING (locktype, database, classid, objid, objsubid)
-                 WHERE owner.pid = $1 AND owner.locktype = 'advisory' AND owner.granted AND NOT waiter.granted)",
-            ).bind(backend).fetch_one(fixture.owner.postgres_pool()).await.unwrap();
-            if waiting { break; }
-            tokio::task::yield_now().await;
-        }
-    }).await.expect("领取应等待暂停名称锁");
+    assert!(
+        blocked_by_observed(fixture.owner.postgres_pool(), backend, 1).await,
+        "领取应等待暂停名称锁"
+    );
     sqlx::query(
         "WITH audit AS (
              INSERT INTO public.audit_records (id, actor_type, actor_id, action, entity_type, entity_id, result, source)

@@ -30,6 +30,7 @@ use super::carrier_funding::{
     clear_order_event_failure, entries, fresh_evidence, inject_order_event_failure, ledger, own,
 };
 use super::fixture::{BOT_UID, at, binding, uuid};
+use crate::support::fixtures::count;
 
 /// 载体首派在 main 的 Sent MID。
 const CARRIER_MID: &str = "9101";
@@ -217,10 +218,6 @@ pub(super) async fn allocation(
     .fetch_optional(pool)
     .await
     .expect("用途分配")
-}
-
-async fn count(pool: &PgPool, sql: &'static str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.expect("计数")
 }
 
 #[tokio::test]

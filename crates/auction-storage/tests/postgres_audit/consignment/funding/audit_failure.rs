@@ -10,8 +10,7 @@ use auction_application::consignment::{
 use auction_application::core::RequestHash;
 use auction_application::delivery::DeliverySendCredentialBinding;
 use auction_application::settlement::{
-    FundingCashGate, FundingCommitOutcome, FundingReconciliationCommand,
-    FundingReconciliationReader, FundingReconciliationWriter, INTERNAL_EVIDENCE_PROTOCOL,
+    FundingCommitOutcome, FundingReconciliationReader, INTERNAL_EVIDENCE_PROTOCOL,
     InternalEvidencePurpose, MailAccountEvidenceBinding, MailRuntimeBinding,
     SettlementInternalEvidenceSnapshot, VerifiedMainCashObservation,
 };
@@ -29,7 +28,7 @@ use super::super::deposit::support::{USER_1, succeeds};
 use super::super::ledger136::fixture::{
     PAY_DELIVERY, PURCHASE_COMMAND, PURCHASED_AT, original_dispatch_sql,
 };
-use super::fixture::{UID, reconcile_with, seed_refund_ready};
+use super::fixture::{UID, reconcile_with, reconcile_with_cash, seed_refund_ready};
 use crate::consignment::audit_fault::{accept_audits, audit_rows, facts, reject_audits};
 use crate::support::TestDatabase;
 
@@ -122,82 +121,6 @@ async fn make_cash_evidence(
     )
 }
 
-async fn reconcile_shortfall(
-    store: &auction_storage::DatabaseStore,
-    pool: &PgPool,
-    version: i64,
-    preview_digest: [u8; 32],
-    credits: i64,
-) -> Result<FundingCommitOutcome, auction_application::settlement::FundingError> {
-    let (credential_id, credential_version): (Uuid, i64) = sqlx::query_as(
-        "SELECT id, state_version FROM public.credential_keys
-         WHERE credential_kind = 'mail_cookie' AND status = 'active'",
-    )
-    .fetch_one(pool)
-    .await
-    .expect("读取活动邮件凭据");
-    sqlx::query("UPDATE public.credential_keys SET scope = 'mooglemail:main' WHERE id = $1")
-        .bind(credential_id)
-        .execute(pool)
-        .await
-        .expect("对齐凭据作用域");
-    let generation: i64 = sqlx::query_scalar(
-        "SELECT generation FROM public.mail_runtime_generation WHERE scope = 'mail_cookie'",
-    )
-    .fetch_one(pool)
-    .await
-    .expect("读取运行代际");
-    let mut command = FundingReconciliationCommand {
-        command_id: Uuid::from_bytes([0xe3; 16]),
-        actor: "fake-operator".to_owned(),
-        operator_identity: None,
-        expected_uid: UID.to_owned(),
-        expected_version: version,
-        preview_digest,
-        proprietary_credits: 0,
-        compensation_credits: 0,
-        confirm: String::new(),
-        dedicated_account_no_external_liabilities: true,
-    };
-    command.confirm = command.confirmation();
-    let observed = Timestamp::now().duration_trunc(Duration::microseconds(1)).expect("截断到微秒");
-    let mut identity = MailAccountEvidenceBinding {
-        credential_id,
-        credential_version,
-        runtime: MailRuntimeBinding { generation },
-        authenticated_uid: UID.to_owned(),
-        player_name: "Fake Bot".to_owned(),
-        world: SettlementWorld::Main,
-        observed_at: observed,
-        protocol_version: INTERNAL_EVIDENCE_PROTOCOL,
-        digest: [0; 32],
-    };
-    identity.digest = identity.compute_digest();
-    let mut cash = VerifiedMainCashObservation {
-        binding: identity.clone(),
-        credits,
-        observed_at: observed,
-        digest: [0; 32],
-    };
-    cash.digest = cash.compute_digest();
-    let mut evidence = SettlementInternalEvidenceSnapshot {
-        operation_id: command.command_id,
-        purpose: InternalEvidencePurpose::FundingReconciliation {
-            command_id: command.command_id,
-            expected_account_version: u64::try_from(version).expect("账户版本非负"),
-        },
-        identity,
-        equipment: None,
-        main_cash: Some(cash),
-        sent_collection: None,
-        observed_from: observed,
-        expires_at: observed + Duration::seconds(60),
-        digest: [0; 32],
-    };
-    evidence.digest = evidence.compute_digest();
-    store.reconcile_funding(&command, &evidence, FundingCashGate::V1).await
-}
-
 #[tokio::test]
 async fn postgres_audit_funding_reconcile_normal_and_freeze_roll_back_on_audit_failure() {
     let database = TestDatabase::create().await.expect("克隆模板库");
@@ -254,7 +177,8 @@ async fn postgres_audit_funding_reconcile_normal_and_freeze_roll_back_on_audit_f
     let audits_before_freeze = audit_rows(pool).await;
     reject_audits(pool).await;
     let freeze_failed =
-        reconcile_shortfall(&store, pool, preview2.account_version, preview2.digest, 10).await;
+        reconcile_with_cash(&store, pool, UID, preview2.account_version, preview2.digest, 0xe3, 10)
+            .await;
     assert!(
         !matches!(freeze_failed, Ok(FundingCommitOutcome::Committed(_))),
         "审计失败时对账冻结不得提交：{freeze_failed:?}"
@@ -263,9 +187,10 @@ async fn postgres_audit_funding_reconcile_normal_and_freeze_roll_back_on_audit_f
     assert_eq!(audit_rows(pool).await, audits_before_freeze);
 
     accept_audits(pool).await;
-    let frozen = reconcile_shortfall(&store, pool, preview2.account_version, preview2.digest, 10)
-        .await
-        .expect("撤掉注入后冻结提交");
+    let frozen =
+        reconcile_with_cash(&store, pool, UID, preview2.account_version, preview2.digest, 0xe3, 10)
+            .await
+            .expect("撤掉注入后冻结提交");
     assert!(
         matches!(frozen, FundingCommitOutcome::Committed(ref r) if r.account_status == "frozen"),
         "{frozen:?}"

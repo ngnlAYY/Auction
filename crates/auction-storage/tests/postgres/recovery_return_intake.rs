@@ -7,13 +7,11 @@
 //! 处理器只接窄端口替身：退件路由不读装备页、不入队投递、不触达用户命令。仅在 `test-db`
 //! feature 下编译，入口见 `mise run test-db`。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::sync::Arc;
 use std::time::Duration as StdDuration;
 
 use auction_application::admin::AdminIntakeSourceSnapshot;
-use auction_application::core::{ApplicationError, ApplicationFuture, Clock};
+use auction_application::core::{ApplicationError, ApplicationFuture};
 use auction_application::mail::{
     MailAuctionAcceptance, MailAuctionIntakeCommand, MailAuctionIntakeLookup,
     MailAuctionIntakePort, MailAuctionIntakeResult, MailDeliveryActivation, MailDeliveryCommand,
@@ -33,17 +31,9 @@ use super::recovery_returns::{
     CodSale, consumed_returns, insert_awaiting_recovery, insert_sale, settlement_minute,
 };
 use crate::support;
+use crate::support::doubles::FixedClock;
 
 const MAILBOX: &str = "mooglemail:main";
-
-/// 退件路由不读时钟以外的任何依赖；固定时刻只用于其它路由。
-struct FixedClock(Timestamp);
-
-impl Clock for FixedClock {
-    fn now(&self) -> Timestamp {
-        self.0
-    }
-}
 
 #[derive(Debug)]
 struct DefaultPolicy;

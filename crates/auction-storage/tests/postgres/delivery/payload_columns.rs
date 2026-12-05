@@ -7,10 +7,6 @@
 //!   2. 整行证据比较不受派生列影响：按升级前形状（不含三列）构造的冻结快照仍然匹配，
 //!      而不剔除三列的整行比较必然失败，证明剔除语句确实生效。
 //!   3. 维护扫描的部分索引在新的列形式上可被使用（`EXPLAIN` 断言），且两种写法给出同一集合。
-//!
-//! 仅在 `test-db` feature 下编译，入口见 `mise run test-db`。
-
-#![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use auction_application::recovery::{
     EXTERNAL_RECOVERY_AMBIGUOUS_REASON, ExternalRecoverySendEvidence, ExternalRecoveryStore,

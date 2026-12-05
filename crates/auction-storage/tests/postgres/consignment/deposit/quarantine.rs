@@ -1490,7 +1490,7 @@ async fn postgres_quarantine_prefix_advances_once() {
     let mut second = pool.acquire().await.expect("第二连接");
     let repository = auction_storage::DepositRepository::new(
         runtime.clone(),
-        std::sync::Arc::new(super::envelopes::NoCrypto),
+        std::sync::Arc::new(crate::support::doubles::NoCrypto),
         auction_storage::DepositSettings::new(
             auction_domain::consignment::FeeBps::new(500).expect("费率"),
             auction_domain::consignment::ListingPrice::new(1).expect("下限"),
@@ -1591,7 +1591,7 @@ async fn postgres_quarantine_prefix_version_guard_rejects_stale_claim() {
     .expect("只递增版本、不改游标");
     let repository = auction_storage::DepositRepository::new(
         runtime.clone(),
-        std::sync::Arc::new(super::envelopes::NoCrypto),
+        std::sync::Arc::new(crate::support::doubles::NoCrypto),
         auction_storage::DepositSettings::new(
             auction_domain::consignment::FeeBps::new(500).expect("费率"),
             auction_domain::consignment::ListingPrice::new(1).expect("下限"),

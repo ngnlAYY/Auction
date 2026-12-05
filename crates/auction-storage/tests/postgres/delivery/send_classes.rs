@@ -2,10 +2,6 @@
 //!
 //! 关闭某类时，匹配的 pending 投递必须保留在 outbox 且不被领取；重新开启后按正常
 //! 调度补发。只验证领取过滤，不发送任何外部请求。
-//!
-//! 仅在 `test-db` feature 下编译，入口见 `mise run test-db`。
-
-#![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use auction_application::delivery::{DeliveryClaimExclusions, DeliveryWorkStore};
 use auction_application::mail::MailSendClasses;

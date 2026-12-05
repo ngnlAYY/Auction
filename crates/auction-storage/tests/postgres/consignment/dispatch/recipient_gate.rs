@@ -1,8 +1,6 @@
 //! 寄售轮最终 Send 授权点：改名受益人零外写、黑名单不剥夺既有订单权利、起写与订单阶段事件同事务、
 //! 与结算锁序并发不死锁。
 
-use std::time::Duration;
-
 use auction_application::consignment::{ConsignmentError, DepositBusinessRejection, WriteStart};
 use auction_domain::consignment::dispatch::AttemptKey;
 use sqlx::PgPool;
@@ -11,6 +9,7 @@ use uuid::Uuid;
 use super::super::contracts::fixture::{CONTRACT, OBLIGATION_1};
 use super::super::deposit::support::USER_2;
 use super::fixture::{PRICE, Seeded, binding, frozen, round_key};
+use crate::support::lock_waiters::lock_wait_observed;
 
 /// 外写面：冻结 Send 尝试与寄售尝试行数。
 async fn send_writes(pool: &PgPool, delivery: Uuid) -> (i64, i64) {
@@ -142,24 +141,6 @@ async fn postgres_consignment_dispatch_write_start_rolls_back_with_its_order_eve
     assert_eq!(position, "committed");
 }
 
-/// 轮询到有后端在等待行锁。
-async fn wait_for_a_lock_wait(pool: &PgPool) {
-    for _ in 0..200 {
-        let waiting: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM pg_stat_activity
-             WHERE datname = current_database() AND wait_event_type = 'Lock'",
-        )
-        .fetch_one(pool)
-        .await
-        .expect("读取锁等待");
-        if waiting > 0 {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("起写没有进入受益用户行的锁等待");
-}
-
 /// 结算事务先锁受益用户、再锁履约行；起写按“受益用户 → 履约行”接线，两者交错只排队、不死锁。
 #[tokio::test]
 async fn postgres_consignment_dispatch_write_start_lock_order_matches_settlement_and_never_deadlocks()
@@ -179,7 +160,7 @@ async fn postgres_consignment_dispatch_write_start_lock_order_matches_settlement
         tokio::spawn(
             async move { service.mark_write_started(attempt, token, Some(binding())).await },
         );
-    wait_for_a_lock_wait(&pool).await;
+    assert!(lock_wait_observed(&pool).await, "起写没有进入受益用户行的锁等待");
     sqlx::query(
         "SELECT 1 FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1::uuid
          FOR UPDATE",
@@ -257,7 +238,7 @@ async fn postgres_consignment_dispatch_write_start_queues_on_the_delivery_before
         tokio::spawn(
             async move { service.mark_write_started(attempt, token, Some(binding())).await },
         );
-    wait_for_a_lock_wait(&pool).await;
+    assert!(lock_wait_observed(&pool).await, "起写没有进入受益用户行的锁等待");
     sqlx::query(
         "SELECT 1 FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1::uuid
          FOR UPDATE",

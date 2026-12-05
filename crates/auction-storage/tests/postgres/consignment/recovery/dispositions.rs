@@ -15,7 +15,6 @@ use auction_domain::consignment::recovery::{
     BuyerRightEffect, ListingEffect, RefundEffect, RelistEligibility,
 };
 use auction_storage::DatabaseStore;
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::super::contracts::fixture::CONTRACT;
@@ -24,6 +23,7 @@ use super::super::returns::fixture::{
     seed_payout_started, service as return_service,
 };
 use crate::support::TestDatabase;
+use crate::support::fixtures::count;
 
 const SETTING_OFF: AutoRelistSetting = AutoRelistSetting { enabled: false, config_digest: [9; 32] };
 const SETTING_ON: AutoRelistSetting = AutoRelistSetting { enabled: true, config_digest: [9; 32] };
@@ -37,10 +37,6 @@ async fn setup(database: &TestDatabase) -> (Arc<DatabaseStore>, DatabaseStore) {
 fn service(store: &Arc<DatabaseStore>) -> ReturnDispositionService {
     let port: Arc<dyn ReturnDispositionStore> = store.clone();
     ReturnDispositionService::new(port)
-}
-
-async fn count(pool: &PgPool, sql: &'static str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.expect("读取计数")
 }
 
 /// 退款腿被退：恢复原 refund 用途、无再售；同一消费只产生一次处置，重放返回原处置，

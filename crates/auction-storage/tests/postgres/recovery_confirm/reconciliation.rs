@@ -19,7 +19,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::confirmation;
-use super::fixture::{Sale, SaleSpec, insert_reclaiming_sale};
+use super::fixture::{Sale, exhausted_sale};
 use super::recovered::fixture::{insert_recovered_sale, insert_relist_target};
 use crate::support;
 
@@ -46,20 +46,6 @@ async fn external_equipment_id(pool: &PgPool, sale: &Sale) -> String {
     .expect("读取外部装备 ID")
 }
 
-async fn sale(pool: &PgPool, world: &'static str, sequence: i64) -> Sale {
-    insert_reclaiming_sale(
-        pool,
-        SaleSpec {
-            world,
-            sequence,
-            cod_return_count: 3,
-            cod_return_limit: 3,
-            blacklist_satisfied: true,
-        },
-    )
-    .await
-}
-
 #[tokio::test]
 async fn postgres_reconciliation_counts_recovered_equipment_where_recovery_placed_it() {
     let database = support::TestDatabase::create().await.expect("克隆模板库");
@@ -67,14 +53,14 @@ async fn postgres_reconciliation_counts_recovered_equipment_where_recovery_place
     let pool = store.postgres_pool();
 
     // main 收回：确认后没有草稿目标，停在收回待重列。
-    let reclaimed = sale(pool, "main", 7_900_001).await;
+    let reclaimed = exhausted_sale(pool, "main", 7_900_001).await;
     store
         .confirm_recovery(confirmation(&reclaimed, RecoveryConfirmationAction::Reclaimed))
         .await
         .expect("确认 reclaimed");
 
     // 三次退回：Worker 把装备退回卖家，卖家随后领取了退回邮件。
-    let returned = sale(pool, "main", 7_900_002).await;
+    let returned = exhausted_sale(pool, "main", 7_900_002).await;
     store.advance_due_cod_return(Timestamp::now()).await.expect("推进 COD 退回").expect("退回卖家");
     let withdrawn: Uuid = sqlx::query_scalar(
         "SELECT id FROM public.settlement_obligations
@@ -98,7 +84,7 @@ async fn postgres_reconciliation_counts_recovered_equipment_where_recovery_place
     .expect("卖家领取退回装备");
 
     // 普通的寄出后失败：没有恢复收口，仍是在途待核对。
-    let ordinary = sale(pool, "main", 7_900_003).await;
+    let ordinary = exhausted_sale(pool, "main", 7_900_003).await;
     sqlx::query(
         "UPDATE public.settlement_obligation_fulfillments
          SET execution_state = 'failed', last_error_code = 'evidence_mismatch',
@@ -111,7 +97,7 @@ async fn postgres_reconciliation_counts_recovered_equipment_where_recovery_place
     .expect("普通失败");
 
     // isekai 取消：交付从未寄出，确认后停在收回待重列。
-    let cancelled = sale(pool, "isekai", 7_900_004).await;
+    let cancelled = exhausted_sale(pool, "isekai", 7_900_004).await;
     store
         .confirm_recovery(confirmation(&cancelled, RecoveryConfirmationAction::Cancelled))
         .await

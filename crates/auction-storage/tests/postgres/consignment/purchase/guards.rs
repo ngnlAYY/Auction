@@ -16,9 +16,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::super::refusal::fixture::{buyer as refusal_buyer, command as refusal_command};
-use super::fixture::{
-    BUYER, Fixture, Funding, PRICE, USER_3, command_id, count_advisory_locks, purchase,
-};
+use super::fixture::{BUYER, Fixture, Funding, PRICE, USER_3, command_id, purchase};
+use crate::support::fixtures::advisory_lock_count;
 
 /// 只读：一条回执的 (状态码, 稳定码)。
 async fn receipt_of(fixture: &Fixture, seed: u128) -> (i16, String) {
@@ -167,9 +166,7 @@ async fn postgres_consignment_purchase_preflight_runs_before_any_lock_is_held() 
         let (probe, held) = (fixture.pool().clone(), held.clone());
         Box::new(move || -> Pin<Box<dyn Future<Output = ()> + Send>> {
             let (probe, held) = (probe.clone(), held.clone());
-            Box::pin(
-                async move { held.store(count_advisory_locks(&probe).await, Ordering::SeqCst) },
-            )
+            Box::pin(async move { held.store(advisory_lock_count(&probe).await, Ordering::SeqCst) })
         })
     };
     let bought = fixture

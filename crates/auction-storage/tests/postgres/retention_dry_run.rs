@@ -5,10 +5,6 @@
 //!   2. 有效（含永久）会话被排除，已注销会话成为候选，宽限期内会话不是候选；
 //!   3. 被失败记录或重放关系引用的事件计入 `blocked_rows`，不被假装可删；
 //!   4. 报告恒为 `mutation_executed=false`、`deletion_authorized=false`，且确实运行在只读事务。
-//!
-//! 仅在 `test-db` feature 下编译，入口见 `mise run test-db`。
-
-#![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use auction_storage::{RETENTION_DRY_RUN_FORMAT, RetentionDryRunReport, RetentionTableDryRun};
 use auction_time::{TimeDelta, Timestamp};

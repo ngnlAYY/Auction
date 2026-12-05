@@ -1,9 +1,7 @@
 //! 站点文档（规则、关于）的发布与读取：两种文档按（种类，语言）各自独立。
 //!
 //! 只经公开端口驱动：发布走 `AdminRulesPort`，读取走 `PublicRulesReader` 与
-//! `AdminRulesReader`，全部以运行账号连接。仅在 `test-db` feature 下编译，入口见 `mise run test-db`。
-
-#![allow(clippy::expect_used, clippy::unwrap_used)]
+//! `AdminRulesReader`，全部以运行账号连接。
 
 use std::assert_matches;
 use std::sync::Arc;
@@ -11,26 +9,18 @@ use std::sync::Arc;
 use auction_application::admin::{
     AdminRulesError, AdminRulesPort, AdminRulesPublishCommand, AdminRulesReader, AdminRulesRequest,
 };
-use auction_application::core::{ApplicationError, Clock, RequestHash};
+use auction_application::core::{ApplicationError, RequestHash};
 use auction_application::public::{
     PUBLIC_RULES_LOCALES, PublicRulesReader, PublicRulesRequest, SiteDocumentKind,
 };
 use auction_domain::CommandId;
 use auction_storage::{DatabaseAdminRulesCommands, DatabaseStore};
-use auction_time::Timestamp;
 use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
 use crate::support;
-
-struct SystemClock;
-
-impl Clock for SystemClock {
-    fn now(&self) -> Timestamp {
-        Timestamp::now()
-    }
-}
+use crate::support::doubles::SystemClock;
 
 fn port(store: &DatabaseStore) -> DatabaseAdminRulesCommands<SystemClock> {
     DatabaseAdminRulesCommands::new(Arc::new(store.clone()), Arc::new(SystemClock))

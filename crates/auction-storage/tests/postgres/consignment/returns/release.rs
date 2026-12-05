@@ -24,6 +24,7 @@ use super::fixture::{
     MANIFEST, Rts, acquire, quarantine_of, quarantined_rts_sql, seed_refund_rts, service,
 };
 use crate::support::TestDatabase;
+use crate::support::fixtures::count;
 
 fn release(rts: Rts, byte: u8) -> ReleaseQuarantineCommand {
     ReleaseQuarantineCommand {
@@ -38,10 +39,6 @@ fn release(rts: Rts, byte: u8) -> ReleaseQuarantineCommand {
         auto_binding: None,
         recheck: None,
     }
-}
-
-async fn count(pool: &PgPool, sql: &'static str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.expect("读取计数")
 }
 
 #[tokio::test]

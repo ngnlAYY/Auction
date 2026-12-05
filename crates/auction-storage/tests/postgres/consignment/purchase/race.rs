@@ -2,10 +2,7 @@
 //!
 //! 保护不变量 2（同事务锁定与重验，禁止先读价后写入）。
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
-use std::time::Duration;
 
 use auction_application::consignment::{
     ConsignmentError, CustodyControlStore, DepositBusinessRejection, ListingDelistReason,
@@ -13,25 +10,15 @@ use auction_application::consignment::{
 };
 use auction_domain::consignment::purchase::{PurchaseRejection, RepriceRejection};
 use auction_domain::consignment::{FeeBps, ListingPrice, ListingVersion};
-use auction_storage::{DepositRepository, DepositSettings, TestAfterLock};
+use auction_storage::{DepositRepository, DepositSettings};
 use tokio::sync::Notify;
-use tokio::time::sleep;
 
 use super::fixture::{
     BUYER, Fixture, PRICE, USER_3, VERSION, command_id, digest, listing_id, purchase, purchase_at,
     reprice,
 };
-
-/// 取锁后停住、直到 `release` 被通知才继续开快照的钩子；`entered` 在停住时通知。
-fn pause_hook(entered: Arc<Notify>, release: Arc<Notify>) -> Box<TestAfterLock> {
-    Box::new(move || -> Pin<Box<dyn Future<Output = ()> + Send>> {
-        let (entered, release) = (entered.clone(), release.clone());
-        Box::pin(async move {
-            entered.notify_one();
-            release.notified().await;
-        })
-    })
-}
+use crate::support::doubles::pause_hook;
+use crate::support::lock_waiters::lock_wait_observed;
 
 /// 两买家并发购买同一挂单：恰一个成交，另一个得 `listing_not_active`，只有一份合同与首轮。
 #[tokio::test]
@@ -77,7 +64,7 @@ async fn postgres_consignment_purchase_and_reprice_swap_commit_order() {
         let repository = fixture.repository.clone();
         tokio::spawn(async move { repository.reprice(reprice(2, 0x22, VERSION, 150)).await })
     };
-    sleep(Duration::from_millis(250)).await;
+    assert!(lock_wait_observed(fixture.pool()).await, "改价应在卖家锁上等待");
     assert!(!repricing.is_finished(), "改价应被购买持有的卖家锁挡住");
     release.notify_one();
     let bought = buying.await.expect("购买任务").expect("购买");

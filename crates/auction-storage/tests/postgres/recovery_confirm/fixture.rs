@@ -7,6 +7,8 @@ use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::support::fixtures::seed_user;
+
 /// 夹具里的成交与恢复身份。
 pub(crate) struct Sale {
     pub(crate) auction_id: Uuid,
@@ -47,16 +49,7 @@ pub(crate) async fn insert_reclaiming_sale(pool: &PgPool, spec: SaleSpec) -> Sal
     let settlement_command = Uuid::new_v4();
     let submission_id = Uuid::new_v4();
 
-    let mut key_hash = [0_u8; 32];
-    key_hash[..16].copy_from_slice(winner.as_bytes());
-    key_hash[16..].copy_from_slice(winner.as_bytes());
-    sqlx::query("INSERT INTO public.users (id, username, public_key_hash) VALUES ($1, $2, $3)")
-        .bind(winner)
-        .bind(format!("recovery-confirm-{winner}"))
-        .bind(key_hash.as_slice())
-        .execute(pool)
-        .await
-        .expect("写入买家");
+    seed_user(pool, winner, &format!("recovery-confirm-{winner}")).await;
     sqlx::query(
         "INSERT INTO public.equipment
             (id, world_id, external_equipment_id, name, category, attributes, collected_at)
@@ -395,6 +388,30 @@ pub(crate) async fn insert_reclaiming_sale(pool: &PgPool, spec: SaleSpec) -> Sal
         payment_delivery,
         state_version,
     }
+}
+
+/// 达到冻结上限（3/3）、拉黑已完成的回收中成交。
+pub(crate) async fn exhausted_sale(pool: &PgPool, world: &'static str, sequence: i64) -> Sale {
+    insert_reclaiming_sale(
+        pool,
+        SaleSpec {
+            world,
+            sequence,
+            cod_return_count: 3,
+            cod_return_limit: 3,
+            blacklist_satisfied: true,
+        },
+    )
+    .await
+}
+
+/// 恢复记录当前的阶段与结案方式。
+pub(crate) async fn recovery_state(pool: &PgPool, recovery_id: Uuid) -> (String, Option<String>) {
+    sqlx::query_as("SELECT stage, resolution FROM public.settlement_recoveries WHERE id = $1")
+        .bind(recovery_id)
+        .fetch_one(pool)
+        .await
+        .expect("读取恢复记录")
 }
 
 /// 已寄出（Sent 证明成功）、随后被退回的原付款投递与 enqueued 履约，带完整 prepare/activate 身份。

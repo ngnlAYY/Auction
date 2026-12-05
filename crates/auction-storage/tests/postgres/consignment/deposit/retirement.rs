@@ -3,6 +3,7 @@
 use sqlx::{AssertSqlSafe, PgPool};
 
 use super::lot_guard::{insert_equipment, seed_auction};
+use super::support::reservation_claim;
 use super::support::{
     ACCEPTED, DECIDE, DECISION, END, EXPIRE_COMMAND, ISSUE, ISSUED, LISTING, POSITION,
     REISSUE_COMMAND, REPLAY, RESERVATION, SESSION, SNAPSHOT, START, USER_1, USER_2,
@@ -49,15 +50,6 @@ async fn lot_exists(pool: &PgPool) -> bool {
         .fetch_one(pool)
         .await
         .expect("读取 lot")
-}
-
-fn claim_holding_reservation() -> String {
-    format!(
-        "INSERT INTO public.consignment_equipment_claims
-            (world_id, canonical_eid, revision, reservation_id, position_id, changed_at,
-             last_fact_id)
-         VALUES ('main', '42', 1, '{RESERVATION}', NULL, '{ISSUED}', '{RESERVATION}');"
-    )
 }
 
 fn lot_sql(auction: &str) -> String {
@@ -460,7 +452,7 @@ async fn postgres_consignment_reservation_retirement_rejects_expire_for_another_
             + &listing_awaiting_deposit()
             + &mail_session()
             + &reservation_issued()
-            + &claim_holding_reservation()),
+            + &reservation_claim()),
     )
     .await;
     succeeds(owner_pool, &second_listing()).await;
@@ -533,7 +525,7 @@ async fn postgres_consignment_reservation_retirement_rejects_reissue_as_cancella
             + &listing_awaiting_deposit()
             + &mail_session()
             + &reservation_issued()
-            + &claim_holding_reservation()),
+            + &reservation_claim()),
     )
     .await;
     let auction = seed_auction(pool, 21).await;
@@ -597,7 +589,7 @@ async fn postgres_consignment_reservation_retirement_accepts_expire_for_each_rea
                 + &listing_awaiting_deposit()
                 + &mail_session()
                 + &reservation_issued()
-                + &claim_holding_reservation()),
+                + &reservation_claim()),
         )
         .await;
         let auction = seed_auction(pool, 22).await;
@@ -622,7 +614,7 @@ async fn postgres_consignment_reservation_retirement_rejects_expire_as_cancellat
             + &listing_awaiting_deposit()
             + &mail_session()
             + &reservation_issued()
-            + &claim_holding_reservation()),
+            + &reservation_claim()),
     )
     .await;
     let auction = seed_auction(pool, 26).await;
@@ -664,7 +656,7 @@ async fn postgres_consignment_reservation_retirement_accepts_v1_admin_delist_can
             + &listing_awaiting_deposit()
             + &mail_session()
             + &reservation_issued()
-            + &claim_holding_reservation()),
+            + &reservation_claim()),
     )
     .await;
     let auction = seed_auction(pool, 27).await;
@@ -689,7 +681,7 @@ async fn postgres_consignment_reservation_retirement_accepts_v2_hold_set_cancell
             + &listing_awaiting_deposit()
             + &mail_session()
             + &reservation_issued()
-            + &claim_holding_reservation()),
+            + &reservation_claim()),
     )
     .await;
     succeeds(pool, &accepted_listing_for_hold()).await;
@@ -715,7 +707,7 @@ async fn postgres_consignment_reservation_retirement_accepts_v1_admin_delist_ide
             + &listing_awaiting_deposit()
             + &mail_session()
             + &reservation_issued()
-            + &claim_holding_reservation()),
+            + &reservation_claim()),
     )
     .await;
     let auction = seed_auction(pool, 29).await;
@@ -740,7 +732,7 @@ async fn postgres_consignment_reservation_retirement_accepts_v1_withdraw_cancell
             + &listing_awaiting_deposit()
             + &mail_session()
             + &reservation_issued()
-            + &claim_holding_reservation()),
+            + &reservation_claim()),
     )
     .await;
     let auction = seed_auction(pool, 30).await;
@@ -765,7 +757,7 @@ async fn postgres_consignment_reservation_retirement_rejects_a_prior_transaction
             + &listing_awaiting_deposit()
             + &mail_session()
             + &reservation_issued()
-            + &claim_holding_reservation()
+            + &reservation_claim()
             + &expire_reservation_command()),
     )
     .await;
@@ -817,7 +809,7 @@ async fn postgres_consignment_reservation_retirement_accepts_listing_commands() 
             + &listing_awaiting_deposit()
             + &mail_session()
             + &reservation_issued()
-            + &claim_holding_reservation()),
+            + &reservation_claim()),
     )
     .await;
     let auction = seed_auction(pool, 23).await;
@@ -835,7 +827,7 @@ async fn postgres_consignment_reservation_retirement_accepts_listing_commands() 
             + &listing_awaiting_deposit()
             + &mail_session()
             + &reservation_issued()
-            + &claim_holding_reservation()),
+            + &reservation_claim()),
     )
     .await;
     let auction = seed_auction(pool, 24).await;
@@ -860,7 +852,7 @@ async fn postgres_consignment_reservation_reissue_requires_successor_generation(
             + &listing_awaiting_deposit()
             + &mail_session()
             + &reservation_issued()
-            + &claim_holding_reservation()),
+            + &reservation_claim()),
     )
     .await;
     succeeds(
@@ -903,7 +895,7 @@ async fn postgres_consignment_reservation_reissue_rejects_wrong_successor_genera
             + &listing_awaiting_deposit()
             + &mail_session()
             + &reservation_issued()
-            + &claim_holding_reservation()),
+            + &reservation_claim()),
     )
     .await;
     let wrong_successor = successor_reservation()
@@ -942,7 +934,7 @@ async fn postgres_consignment_reservation_reissue_rejects_mismatched_receipt() {
             + &listing_awaiting_deposit()
             + &mail_session()
             + &reservation_issued()
-            + &claim_holding_reservation()),
+            + &reservation_claim()),
     )
     .await;
     fails(
@@ -1020,7 +1012,7 @@ async fn postgres_consignment_reservation_retirement_accepts_forced_rejection_sy
             + &listing_awaiting_deposit()
             + &mail_session()
             + &reservation_issued()
-            + &claim_holding_reservation()),
+            + &reservation_claim()),
     )
     .await;
     succeeds(
@@ -1057,7 +1049,7 @@ async fn postgres_consignment_reservation_retirement_accepts_deposit_expiry_syst
             + &listing_awaiting_deposit()
             + &mail_session()
             + &reservation_issued()
-            + &claim_holding_reservation()),
+            + &reservation_claim()),
     )
     .await;
     succeeds(
@@ -1094,7 +1086,7 @@ async fn postgres_consignment_reservation_retirement_accepts_successful_register
             + &listing_awaiting_deposit()
             + &mail_session()
             + &reservation_issued()
-            + &claim_holding_reservation()),
+            + &reservation_claim()),
     )
     .await;
     succeeds(

@@ -10,33 +10,27 @@
 //!   再放行原 COD；恢复 owner 自己的重寄清空当前退件与收回证明，照常领取与发送。
 //!
 //! 只用直接 SQL 构造事实，经 `RecoveryWorkStore`、`RecoveryResolutionStore` 与
-//! `DeliveryWorkStore` 端口驱动，不发外部请求。仅在 `test-db` feature 下编译，入口见
-//! `mise run test-db`。
-
-#![allow(clippy::expect_used, clippy::unwrap_used)]
+//! `DeliveryWorkStore` 端口驱动，不发外部请求。
 
 use std::assert_matches;
 use std::sync::Arc;
 use std::time::Duration as StdDuration;
 
-use auction_application::consignment::ReservationSecretCryptoError;
 use auction_application::delivery::{
     DeliveryClaimExclusions, DeliveryFenceOutcome, DeliveryPreparedExpectation,
     DeliverySendExpectation, DeliveryWorkClaim, DeliveryWorkStore,
 };
 use auction_application::recovery::{RecoveryResolutionStore, RecoveryWorkStore};
 use auction_domain::consignment::FeeBps;
-use auction_domain::consignment::deposit::TokenText;
-use auction_storage::{
-    DatabaseStore, DepositRepository, DepositSettings, ReservationSecretAad,
-    ReservationSecretCrypto, SealedReservationSecret,
-};
+use auction_storage::{DatabaseStore, DepositRepository, DepositSettings};
 use auction_time::{Duration, Timestamp};
 use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::doubles::NoCrypto;
+use crate::support::fixtures::seed_user;
 
 /// 一笔主世界 COD 成交：买家、装备、已结算场次、lot 与三条结算义务。
 pub(crate) struct CodSale {
@@ -69,18 +63,7 @@ pub(crate) async fn insert_sale(
         refund_obligation: Uuid::new_v4(),
     };
     let command_id = Uuid::new_v4();
-    sqlx::query("INSERT INTO public.users (id, username, public_key_hash) VALUES ($1, $2, $3)")
-        .bind(sale.winner_user_id)
-        .bind(format!("recovery-return-{}", sale.winner_user_id))
-        .bind({
-            let mut hash = [0_u8; 32];
-            hash[..16].copy_from_slice(sale.winner_user_id.as_bytes());
-            hash[16..].copy_from_slice(sale.winner_user_id.as_bytes());
-            hash
-        })
-        .execute(pool)
-        .await
-        .expect("写入买家");
+    seed_user(pool, sale.winner_user_id, &format!("recovery-return-{}", sale.winner_user_id)).await;
     sqlx::query(
         "INSERT INTO public.equipment
             (id, world_id, external_equipment_id, name, category, attributes, collected_at)
@@ -1292,30 +1275,10 @@ async fn postgres_recovery_action_observe_rejects_expired_lease_with_error() {
     store.postgres_pool().close().await;
 }
 
-struct NoCryptoHandoff;
-
-impl ReservationSecretCrypto for NoCryptoHandoff {
-    fn seal(
-        &self,
-        _token: &TokenText,
-        _aad: ReservationSecretAad,
-    ) -> Result<SealedReservationSecret, ReservationSecretCryptoError> {
-        Err(ReservationSecretCryptoError)
-    }
-
-    fn open(
-        &self,
-        _sealed: &SealedReservationSecret,
-        _aad: ReservationSecretAad,
-    ) -> Result<TokenText, ReservationSecretCryptoError> {
-        Err(ReservationSecretCryptoError)
-    }
-}
-
 fn handoff_repo(store: DatabaseStore) -> DepositRepository {
     DepositRepository::new(
         store,
-        Arc::new(NoCryptoHandoff),
+        Arc::new(NoCrypto),
         DepositSettings::with_standard_price_bounds(FeeBps::new(500).expect("费率"), 24, 100)
             .expect("价格上下界"),
     )

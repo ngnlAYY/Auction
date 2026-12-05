@@ -16,37 +16,14 @@ use auction_application::mail::{
     DispositionWorkClaim, DispositionWorkStore,
 };
 use auction_domain::SettlementWorld;
-use auction_storage::{
-    DepositRepository, DepositSettings, ReservationSecretAad, ReservationSecretCrypto,
-    ReservationSecretCryptoError, SealedReservationSecret,
-};
+use auction_storage::{DepositRepository, DepositSettings};
 use auction_time::{Duration, Timestamp};
 use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::support::TestDatabase;
-
-/// 读模型用例不需要真实封装；预约签名不经过本适配器。
-struct NoCrypto;
-
-impl ReservationSecretCrypto for NoCrypto {
-    fn seal(
-        &self,
-        _token: &auction_domain::consignment::deposit::TokenText,
-        _aad: ReservationSecretAad,
-    ) -> Result<SealedReservationSecret, ReservationSecretCryptoError> {
-        Err(ReservationSecretCryptoError)
-    }
-
-    fn open(
-        &self,
-        _sealed: &SealedReservationSecret,
-        _aad: ReservationSecretAad,
-    ) -> Result<auction_domain::consignment::deposit::TokenText, ReservationSecretCryptoError> {
-        Err(ReservationSecretCryptoError)
-    }
-}
+use crate::support::doubles::NoCrypto;
 
 fn at(value: &str) -> Timestamp {
     Timestamp::parse_from_rfc3339(value).expect("固定时刻")

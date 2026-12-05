@@ -16,8 +16,6 @@
 //! `auction_storage::alert_benchmark_sql` 读取生产原文；只写一次性克隆库，不接触真实数据或外部
 //! 服务。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::collections::BTreeMap;
 
 use serde_json::json;

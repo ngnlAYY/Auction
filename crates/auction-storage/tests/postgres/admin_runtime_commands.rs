@@ -6,9 +6,6 @@
 //! 命令身份经账本往返：真实更新用例接数据库账本与内存文件，同 ID 省略与显式阈值互判冲突、原样
 //! 重试不回写文件；升级前程序按当时的列与摘要编码写下的版本 1 行仍按原口径重放；摘要版本闭集
 //! 只有 1、2。
-//!
-//! 仅在 `test-db` feature 下编译，入口见 `mise run test-db`。
-#![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -20,7 +17,7 @@ use auction_application::admin::{
     AdminRuntimeFileStore, AdminRuntimeReplacement, AdminRuntimeSnapshot,
     AdminRuntimeStoredCommand, AdminRuntimeUpdateCommand,
 };
-use auction_application::core::{ApplicationError, ApplicationFuture, Clock, RequestHash};
+use auction_application::core::{ApplicationError, ApplicationFuture, RequestHash};
 use auction_domain::CommandId;
 use auction_storage::DatabaseAdminRuntimeCommands;
 use auction_time::{Duration, Timestamp};
@@ -28,6 +25,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::doubles::SystemClock;
 
 fn pending_command(now: Timestamp) -> AdminRuntimeStoredCommand {
     let mut document = AdminRuntimeDocument::default();
@@ -210,14 +208,6 @@ impl AdminRuntimeFileStore for MemoryFiles {
     }
 }
 
-struct WallClock;
-
-impl Clock for WallClock {
-    fn now(&self) -> Timestamp {
-        Timestamp::now()
-    }
-}
-
 /// 阈值按参数省略或显式写出；扫描间隔按参数改写，保证每次保存都改变文件。
 fn document_with(threshold: Option<u64>, scan_interval_seconds: u64) -> AdminRuntimeDocument {
     let mut document = AdminRuntimeDocument::default();
@@ -322,7 +312,7 @@ async fn postgres_admin_runtime_replay_identity_survives_the_ledger() {
     let service = AdminRuntimeConfigService::new(
         Arc::clone(&ledger),
         Arc::clone(&files),
-        Arc::new(WallClock),
+        Arc::new(SystemClock),
     );
 
     let initial = files.snapshot().fingerprint;

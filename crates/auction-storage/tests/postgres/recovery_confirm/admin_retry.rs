@@ -12,7 +12,6 @@
 //!   两者不形成锁环。
 
 use std::assert_matches;
-use std::time::Duration as StdDuration;
 
 use auction_application::core::ApplicationError;
 use auction_application::delivery::{
@@ -24,10 +23,11 @@ use auction_storage::DatabaseStore;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::fixture::{Sale, SaleSpec, insert_reclaiming_sale};
+use super::fixture::{SaleSpec, exhausted_sale, insert_reclaiming_sale};
 use super::recovered::fixture::insert_recovered_sale;
 use super::{confirmation, fulfillment};
 use crate::support;
+use crate::support::lock_waiters::blocked_by_observed;
 
 /// 以 Admin 身份对投递执行一条人工命令；摘要按已发布规则计算。
 fn admin_command(
@@ -184,26 +184,12 @@ async fn clear_current_return(pool: &PgPool, recovery_id: Uuid) {
     .expect("清空当前退件指针");
 }
 
-async fn sale(store: &DatabaseStore, world: &'static str, sequence: i64) -> Sale {
-    insert_reclaiming_sale(
-        store.postgres_pool(),
-        SaleSpec {
-            world,
-            sequence,
-            cod_return_count: 3,
-            cod_return_limit: 3,
-            blacklist_satisfied: true,
-        },
-    )
-    .await
-}
-
 #[tokio::test]
 async fn postgres_admin_retry_projection_matches_recovery_owner_at_same_fence() {
     let database = support::TestDatabase::create().await.expect("克隆模板库");
     let store = database.store().await.expect("以运行账号连接");
     let pool = store.postgres_pool();
-    let parent = sale(&store, "main", 7_600_108).await;
+    let parent = exhausted_sale(store.postgres_pool(), "main", 7_600_108).await;
     let delivery_id = Uuid::new_v4();
     let prepare = Uuid::new_v4();
     let activate = Uuid::new_v4();
@@ -279,7 +265,7 @@ async fn postgres_admin_delivery_actions_follow_fulfillment_state_at_the_same_fe
         (7_600_110, DeliveryAdminAction::ReconcileRetry, "manual_reconcile", "enqueued"),
         (7_600_111, DeliveryAdminAction::ReconcileFailed, "manual_reconcile", "failed"),
     ] {
-        let sale = sale(&store, "main", sequence).await;
+        let sale = exhausted_sale(store.postgres_pool(), "main", sequence).await;
         clear_current_return(pool, sale.recovery_id).await;
         let delivery_id = sale.payment_delivery;
         let fence = stage_delivery(pool, delivery_id, action).await;
@@ -346,13 +332,13 @@ async fn postgres_admin_retry_rejects_voided_settlement() {
         ("main", 7_600_001, RecoveryConfirmationAction::Reclaimed),
         ("isekai", 7_600_002, RecoveryConfirmationAction::Cancelled),
     ] {
-        let voided = sale(&store, world, sequence).await;
+        let voided = exhausted_sale(store.postgres_pool(), world, sequence).await;
         store.confirm_recovery(confirmation(&voided, action)).await.expect("确认成交撤销");
         assert_reactivation_rejected(&store, voided.payment_delivery, voided.payment).await;
     }
 
     // equipment_recovered：交付与卖方货款不再可执行；买方退款照常执行。
-    let recovered = sale(&store, "isekai", 7_600_003).await;
+    let recovered = exhausted_sale(store.postgres_pool(), "isekai", 7_600_003).await;
     let handoff = recovered.handoff.expect("isekai 夹具带交付义务");
     let handoff_delivery = attach_delivery(pool, handoff, "failed").await;
     let seller_delivery = attach_delivery(pool, recovered.seller, "failed").await;
@@ -379,7 +365,7 @@ async fn postgres_admin_retry_rejects_voided_settlement() {
 
     // 未撤销正例：恢复流程已按 owner 重寄过、当前没有退件时，同一类原付款投递照常重试；撤销之后
     // 同一命令仍重放原结果，不产生新动作。
-    let open = sale(&store, "main", 7_600_004).await;
+    let open = exhausted_sale(store.postgres_pool(), "main", 7_600_004).await;
     clear_current_return(pool, open.recovery_id).await;
     sqlx::query(
         "UPDATE public.settlement_obligation_fulfillments
@@ -411,7 +397,7 @@ async fn postgres_admin_retry_rejects_voided_settlement() {
     );
 
     // 旧派发：履约已指向另一条投递，指向旧投递的重试即使义务未撤销也拒绝。
-    let current = sale(&store, "main", 7_600_005).await;
+    let current = exhausted_sale(store.postgres_pool(), "main", 7_600_005).await;
     let stale_delivery = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO public.deliveries
@@ -437,20 +423,6 @@ async fn postgres_admin_retry_rejects_voided_settlement() {
     store.postgres_pool().close().await;
 }
 
-/// 等到本库中处于锁等待的会话数达到 `expected`；超时说明调用没有在恢复行锁上排队。
-async fn wait_for_lock_waiters(pool: &PgPool, expected: i64, blocker_pid: i32) {
-    for _ in 0..400 {
-        let waiting = crate::support::lock_waiters::count_blocked_by(pool, blocker_pid)
-            .await
-            .expect("读取锁等待");
-        if waiting >= expected {
-            return;
-        }
-        tokio::time::sleep(StdDuration::from_millis(25)).await;
-    }
-    panic!("没有等到 {expected} 个被目标事务阻塞的会话");
-}
-
 /// 两种提交顺序：第三条连接先锁住恢复行，让重试与确认依次排队，再放行。恢复流程已消费退件并
 /// 持有收回证明，原付款投递的重寄只归恢复流程：无论谁先拿到锁，重试都被拒绝、确认照常提交，
 /// 确认之后原投递保持人工核对状态与 fence，不会被复活。
@@ -461,7 +433,7 @@ async fn postgres_admin_retry_races_recovery_confirmation() {
     let pool = store.postgres_pool();
 
     for (sequence, retry_first) in [(7_600_101, true), (7_600_102, false)] {
-        let sale = sale(&store, "main", sequence).await;
+        let sale = exhausted_sale(store.postgres_pool(), "main", sequence).await;
         // 原付款投递结果未知、履约转人工：确认可以收口，对账重试也可以重新排队。
         sqlx::query(
             "UPDATE public.settlement_obligation_fulfillments
@@ -491,20 +463,32 @@ async fn postgres_admin_retry_races_recovery_confirmation() {
         let (retry_task, confirm_task) = if retry_first {
             let retry_store = store.clone();
             let retry_task = tokio::spawn(async move { retry_store.execute(retry).await });
-            wait_for_lock_waiters(pool, 1, blocker_pid).await;
+            assert!(
+                blocked_by_observed(pool, blocker_pid, 1).await,
+                "没有等到被目标事务阻塞的会话"
+            );
             let confirm_store = store.clone();
             let confirm_task =
                 tokio::spawn(async move { confirm_store.confirm_recovery(confirm).await });
-            wait_for_lock_waiters(pool, 2, blocker_pid).await;
+            assert!(
+                blocked_by_observed(pool, blocker_pid, 2).await,
+                "没有等到被目标事务阻塞的会话"
+            );
             (retry_task, confirm_task)
         } else {
             let confirm_store = store.clone();
             let confirm_task =
                 tokio::spawn(async move { confirm_store.confirm_recovery(confirm).await });
-            wait_for_lock_waiters(pool, 1, blocker_pid).await;
+            assert!(
+                blocked_by_observed(pool, blocker_pid, 1).await,
+                "没有等到被目标事务阻塞的会话"
+            );
             let retry_store = store.clone();
             let retry_task = tokio::spawn(async move { retry_store.execute(retry).await });
-            wait_for_lock_waiters(pool, 2, blocker_pid).await;
+            assert!(
+                blocked_by_observed(pool, blocker_pid, 2).await,
+                "没有等到被目标事务阻塞的会话"
+            );
             (retry_task, confirm_task)
         };
         blocker.commit().await.expect("放行排队的两个事务");
@@ -555,7 +539,7 @@ async fn postgres_admin_retry_rejects_deliveries_whose_return_recovery_owns() {
     assert_reactivation_rejected(&store, recovered.handoff_delivery, recovered.handoff).await;
 
     // 系统退件已到达但恢复流程尚未消费：同样归恢复流程处理。
-    let arriving = sale(&store, "main", 7_600_203).await;
+    let arriving = exhausted_sale(store.postgres_pool(), "main", 7_600_203).await;
     clear_current_return(pool, arriving.recovery_id).await;
     sqlx::query(
         "INSERT INTO public.inbound_mail
@@ -586,7 +570,7 @@ async fn postgres_confirmation_and_reconcile_failed_lock_the_delivery_first() {
     let database = support::TestDatabase::create().await.expect("克隆模板库");
     let store = database.store().await.expect("以运行账号连接");
     let pool = store.postgres_pool();
-    let sale = sale(&store, "main", 7_600_301).await;
+    let sale = exhausted_sale(store.postgres_pool(), "main", 7_600_301).await;
     sqlx::query(
         "UPDATE public.settlement_obligation_fulfillments
          SET execution_state = 'manual_reconcile', completed_at = clock_timestamp()
@@ -624,10 +608,10 @@ async fn postgres_confirmation_and_reconcile_failed_lock_the_delivery_first() {
         .expect("读取阻塞事务会话");
     let failed_store = store.clone();
     let failed_task = tokio::spawn(async move { failed_store.execute(failed).await });
-    wait_for_lock_waiters(pool, 1, blocker_pid).await;
+    assert!(blocked_by_observed(pool, blocker_pid, 1).await, "没有等到被目标事务阻塞的会话");
     let confirm_store = store.clone();
     let confirm_task = tokio::spawn(async move { confirm_store.confirm_recovery(confirm).await });
-    wait_for_lock_waiters(pool, 2, blocker_pid).await;
+    assert!(blocked_by_observed(pool, blocker_pid, 2).await, "没有等到被目标事务阻塞的会话");
 
     // 两个事务都排在原付款投递上；确认此时不得已经持有付款履约行。
     let mut probe = pool.begin().await.expect("开启探测事务");

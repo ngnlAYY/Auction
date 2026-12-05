@@ -5,10 +5,7 @@
 //! 写端（`PurchaseRepository`）。直接撤回的回执处置 `withdrawal_accepted` 与事件种类需要 000137 的共享替换段
 //! 放开账本与挂单事件约束，之前这些用例会被数据库拒绝。
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
-use std::time::Duration;
 
 use auction_application::consignment::{
     ConsignmentError, CustodyControlStore, DepositBusinessRejection, ListingCommandOutcome,
@@ -17,24 +14,14 @@ use auction_application::consignment::{
     WithdrawDepositReceipt, WithdrawListingCommand,
 };
 use auction_application::core::RequestHash;
-use auction_application::settlement::{
-    ConsignmentFundingPreflight, FundingFuture, FundingPreflightFact,
-};
-use auction_domain::consignment::funding::FundingMode;
 use auction_domain::consignment::purchase::{PurchaseInput, PurchaseRejection};
 use auction_domain::consignment::{
     ConsignmentSalePolicy, FeeBps, ListingPrice, ListingState, ListingVersion,
 };
-use auction_domain::{CommandId, SettlementWorld, UserId};
-use auction_storage::{
-    DatabaseStore, DepositRepository, DepositSettings, FirstDispatchContent,
-    FirstDispatchContentSource, FirstDispatchRequest, PurchaseRepository, TestAfterLock,
-    WithdrawalDispatchRequest,
-};
-use auction_time::Timestamp;
+use auction_domain::{CommandId, UserId};
+use auction_storage::{DatabaseStore, DepositRepository, DepositSettings, PurchaseRepository};
 use sqlx::{AssertSqlSafe, PgPool};
 use tokio::sync::Notify;
-use tokio::time::sleep;
 use uuid::Uuid;
 
 use super::super::deposit::support::{
@@ -42,6 +29,8 @@ use super::super::deposit::support::{
     succeeds,
 };
 use crate::support::TestDatabase;
+use crate::support::doubles::{FakeContent, ReadyPreflight, pause_hook};
+use crate::support::lock_waiters::lock_wait_observed;
 
 const BOUNDARY_SOURCE: &str = "c7a00000-0000-4000-8000-000000000001";
 const PRICE: i64 = 101;
@@ -77,52 +66,6 @@ fn purchase(seed: u128) -> PurchaseCommand {
             expected_price: ListingPrice::new(PRICE).expect("价格"),
         },
         request_id: None,
-    }
-}
-
-/// 资金预检恒 Ready：只服务购买侧的最小夹具。
-struct ReadyPreflight;
-
-impl ConsignmentFundingPreflight for ReadyPreflight {
-    fn preflight(&self, _world: SettlementWorld) -> FundingFuture<'_, FundingPreflightFact> {
-        Box::pin(async {
-            Ok(FundingPreflightFact::Ready {
-                uid: "7001".to_owned(),
-                mode: FundingMode::StrictCash,
-                boundary_at: Timestamp::parse_from_rfc3339("2026-01-02T00:00:00Z").expect("时刻"),
-                boundary_source_id: Some(Uuid::parse_str(BOUNDARY_SOURCE).expect("夹具来源")),
-                account_version: 0,
-            })
-        })
-    }
-}
-
-/// 假首轮内容：明显的假文本与固定摘要。
-struct FakeContent;
-
-impl FirstDispatchContentSource for FakeContent {
-    fn content(
-        &self,
-        request: &FirstDispatchRequest<'_>,
-    ) -> Result<FirstDispatchContent, ConsignmentError> {
-        Ok(FirstDispatchContent {
-            template: "consignment_cod".to_owned(),
-            subject: "fake subject".to_owned(),
-            body_digest: [0xd1; 32],
-            equipment_ids: vec![request.canonical_eid.to_owned()],
-        })
-    }
-
-    fn withdrawal_content(
-        &self,
-        request: &WithdrawalDispatchRequest<'_>,
-    ) -> Result<FirstDispatchContent, ConsignmentError> {
-        Ok(FirstDispatchContent {
-            template: "consignment_equipment_withdrawal".to_owned(),
-            subject: "fake withdrawal subject".to_owned(),
-            body_digest: [0xd2; 32],
-            equipment_ids: vec![request.canonical_eid.to_owned()],
-        })
     }
 }
 
@@ -172,7 +115,7 @@ impl World {
         .with_dispatch_content(Arc::new(FakeContent));
         let purchases = PurchaseRepository::new(
             runtime.clone(),
-            Arc::new(ReadyPreflight),
+            Arc::new(ReadyPreflight(BOUNDARY_SOURCE)),
             Arc::new(FakeContent),
             ConsignmentSalePolicy::new(7, 3, 5).expect("策略"),
         );
@@ -425,17 +368,6 @@ async fn postgres_consignment_command_id_does_not_cross_schema_versions() {
     assert_eq!(world.listing().await, ("withdrawal_pending".to_owned(), 6));
 }
 
-/// 取锁后停住、直到 `release` 被通知才继续的钩子；`entered` 在停住时通知。
-fn pause_hook(entered: Arc<Notify>, release: Arc<Notify>) -> Box<TestAfterLock> {
-    Box::new(move || -> Pin<Box<dyn Future<Output = ()> + Send>> {
-        let (entered, release) = (entered.clone(), release.clone());
-        Box::pin(async move {
-            entered.notify_one();
-            release.notified().await;
-        })
-    })
-}
-
 /// 并发撤回与购买至多一方获权：购买先持锁则撤回被挡住、提交后被拒，只有 Sale；
 /// 撤回先提交则购买得 `listing_not_active`，只有 Withdrawal，没有任何成交事实。
 ///
@@ -459,7 +391,7 @@ async fn postgres_withdrawal_direct_and_purchase_race_has_exactly_one_winner() {
         let deposit = world.deposit.clone();
         tokio::spawn(async move { deposit.request_withdrawal(withdraw(11, 5, 0x21)).await })
     };
-    sleep(Duration::from_millis(250)).await;
+    assert!(lock_wait_observed(&world.pool).await, "撤回应在实物锁上等待");
     assert!(!withdrawing.is_finished(), "撤回应被购买持有的实物锁挡住");
     release.notify_one();
     let bought = buying.await.expect("购买任务").expect("购买");

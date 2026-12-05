@@ -2,8 +2,6 @@
 //!
 //! 保护不变量 6：义务来源不是拍卖时失败关闭，寄售退件不能被吞成拍卖案件。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use auction_application::consignment::{
     DecideEnvelopeCommand, EnvelopeStore, LegacyAuctionOwnerResolver,
 };

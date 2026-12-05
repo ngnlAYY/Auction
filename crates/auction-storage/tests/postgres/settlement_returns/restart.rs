@@ -7,28 +7,25 @@
 //! - 重启与交接共用同一准入：`write_started` 与 `outcome_unknown` 都必须是明确的 JSON 布尔 `false`，
 //!   缺键、null 或错误类型（如字符串 `"false"`）一律按可能已执行处理，不重启、不交接。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::assert_matches;
-use std::time::Duration as StdDuration;
 
 use auction_application::delivery::{
-    DeliveryAdminAction, DeliveryAdminCommand, DeliveryAdminPort, DeliveryClaimExclusions,
-    DeliverySendResult, DeliveryTakeExpectation, DeliveryTransportError, DeliveryWorkClaim,
-    DeliveryWorkStore,
+    DeliveryAdminAction, DeliveryAdminCommand, DeliveryAdminPort, DeliverySendResult,
+    DeliveryTakeExpectation, DeliveryTransportError, DeliveryWorkStore,
 };
 use auction_application::settlement::{SettlementReturnAdminPort, SettlementReturnWorkStore};
 use auction_domain::{
     SettlementReturnAction, SettlementReturnCaseStatus, SettlementReturnTakeUnknownReason,
 };
 use auction_storage::DatabaseStore;
-use auction_time::{Duration, Timestamp};
+use auction_time::Timestamp;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::flows::{PAYOUT, Returned, handle, returned_payout, seed_spent_payout};
-use super::sweep::{MailSession, seed_mail_session, take_into_sending};
+use super::sweep::{MailSession, claim_take, seed_mail_session, take_into_sending};
+use super::{last_event, take_delivery};
 use crate::support;
 
 /// 现金退件经 Admin 领回代管、Take 激活为待执行投递；返回案件与 Take 投递。
@@ -49,37 +46,6 @@ async fn activated_take(store: &DatabaseStore, sequence: i64, mid: &str) -> (Ret
     (returned, take)
 }
 
-async fn take_delivery(pool: &PgPool, case: Uuid) -> Option<Uuid> {
-    sqlx::query_scalar(
-        "SELECT delivery_id FROM public.settlement_return_actions WHERE return_mail_id = $1",
-    )
-    .bind(case)
-    .fetch_one(pool)
-    .await
-    .expect("读取 Take 投递")
-}
-
-/// 投递 Worker 领取 Take 投递（准备期，尚未进入发送围栏）。
-async fn claim_take(store: &DatabaseStore, take: Uuid) -> DeliveryWorkClaim {
-    let now = Timestamp::now();
-    let grace = StdDuration::from_secs(60);
-    DeliveryWorkStore::begin_claim_cycle(store, now, grace).await.expect("领取前清理");
-    DeliveryWorkStore::claim_due(
-        store,
-        "returns-restart-delivery".to_owned(),
-        now,
-        now + Duration::minutes(2),
-        grace,
-        DeliveryClaimExclusions::default(),
-        10,
-    )
-    .await
-    .expect("领取投递")
-    .into_iter()
-    .find(|claim| claim.delivery_id == take)
-    .expect("领取到 Take 投递")
-}
-
 /// 准备期确定的本地拒绝：投递终态 failed，结果记录未开始写出且不是未知。
 async fn reject_before_write(store: &DatabaseStore, take: Uuid) {
     let claim = claim_take(store, take).await;
@@ -98,17 +64,6 @@ async fn case_state(pool: &PgPool, case: Uuid) -> (String, String, String, i64) 
     .fetch_one(pool)
     .await
     .expect("读取案件与 Take")
-}
-
-async fn last_event(pool: &PgPool, case: Uuid) -> (String, Value) {
-    sqlx::query_as(
-        "SELECT event_kind, details FROM public.settlement_return_events
-         WHERE return_mail_id = $1 ORDER BY case_version DESC LIMIT 1",
-    )
-    .bind(case)
-    .fetch_one(pool)
-    .await
-    .expect("读取最新事件")
 }
 
 fn take_expectation(session: &MailSession, mid: &str) -> DeliveryTakeExpectation {

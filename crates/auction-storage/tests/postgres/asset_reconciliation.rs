@@ -6,7 +6,6 @@
 //! - 一件数据库已知的普通库存与一件未知个人装备不构成差异；
 //! - 余额证据从未刷新时偿付结论为 `unknown`，不声称充足；
 //! - 两份报告都追加到 `audit_records`，并能经最近报告投影原样读回。
-#![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use auction_application::reconciliation::{
     AssetArmoryObservation, AssetReconciliationStore, CustodyMissingSample,

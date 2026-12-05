@@ -8,18 +8,17 @@
 use std::sync::Arc;
 
 use auction_application::consignment::{
-    DepositBusinessRejection, OrderResolveAction, ReservationSecretAad, ReservationSecretCrypto,
-    ReservationSecretCryptoError, SealedReservationSecret, SeasonCloseCommand, SeasonCloseTarget,
+    DepositBusinessRejection, OrderResolveAction, SeasonCloseCommand, SeasonCloseTarget,
     SeasonStore, SeasonTaskStore,
 };
 use auction_application::core::RequestHash;
-use auction_domain::consignment::deposit::{TokenText, format_token, parse_token};
 use auction_domain::consignment::{CalendarVersion, FeeBps, FrozenSeason, ListingPrice};
 use auction_domain::{CommandId, SettlementWorld};
 use auction_storage::{DepositRepository, DepositSettings};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::super::contracts::fixture::order_version;
 use super::super::contracts::fixture::{
     CONTRACT, Graph, OBLIGATION_1, OBLIGATION_2, OBLIGATION_3, OBLIGATION_4, WINDOW,
 };
@@ -43,10 +42,10 @@ use super::super::returns::fixture::{
     Claim, Rts, SIGNED_VALIDATOR, claim_take, consume_input, original_facts, seed_original_started,
     service as return_service, start, take_delivery,
 };
-use super::effects::current_version;
 use super::resolve::{contract, funds, order_events, paid_sale_with_loss_proof, resolutions};
 use super::{command, count, ledger_of, rejection, resolve_input, service};
 use crate::support::TestDatabase;
+use crate::support::doubles::PlainCrypto;
 
 const OTHER_PROOF: &str = "7e730000-0000-4000-8000-000000000001";
 const OTHER_MARK: &str = "b";
@@ -242,7 +241,7 @@ async fn postgres_consignment_order_resolve_refund_returned_accepts_its_own_cons
     let service = service(database.store().await.expect("运行账号"));
 
     // 接管与消费已追加订单阶段事件，订单版本随之前进：按当前版本提交。
-    let version = current_version(pool).await;
+    let version = order_version(pool).await;
     service
         .resolve(resolve_input(
             1,
@@ -366,7 +365,7 @@ async fn seed_other_season_ended(pool: &PgPool) {
 async fn postgres_consignment_order_resolve_refund_season_accepts_its_own_season_end() {
     let (database, pool) = isekai_paid_sale().await;
     succeeds(&pool, &season_end_sql()).await;
-    let version = current_version(&pool).await;
+    let version = order_version(&pool).await;
     let events = order_events(&pool).await;
     assert_eq!(funds(&pool).await, (0, 96, 5), "付款已认证，卖款与手续费在账");
     let service = service(database.store().await.expect("运行账号"));
@@ -395,7 +394,7 @@ async fn postgres_consignment_order_resolve_refuses_a_season_end_of_another_cont
     let (database, pool) = isekai_paid_sale().await;
     succeeds(&pool, &season_end_sql()).await;
     seed_other_season_ended(&pool).await;
-    let version = current_version(&pool).await;
+    let version = order_version(&pool).await;
     let events = order_events(&pool).await;
     let service = service(database.store().await.expect("运行账号"));
 
@@ -469,7 +468,7 @@ async fn postgres_consignment_order_resolve_refund_returned_refuses_when_the_ori
     let service = service(database.store().await.expect("运行账号"));
     let events = order_events(pool).await;
 
-    let version = current_version(pool).await;
+    let version = order_version(pool).await;
     let error = service
         .resolve(resolve_input(
             1,
@@ -487,38 +486,10 @@ async fn postgres_consignment_order_resolve_refund_returned_refuses_when_the_ori
     assert_eq!(order_events(pool).await, events);
 }
 
-struct SeasonTestCrypto;
-
-impl ReservationSecretCrypto for SeasonTestCrypto {
-    fn seal(
-        &self,
-        token: &TokenText,
-        _aad: ReservationSecretAad,
-    ) -> Result<SealedReservationSecret, ReservationSecretCryptoError> {
-        SealedReservationSecret::new(
-            token.as_str().as_bytes().to_vec(),
-            [7_u8; 12],
-            "test-key".to_owned(),
-            "a".repeat(64),
-        )
-    }
-
-    fn open(
-        &self,
-        sealed: &SealedReservationSecret,
-        _aad: ReservationSecretAad,
-    ) -> Result<TokenText, ReservationSecretCryptoError> {
-        let text =
-            std::str::from_utf8(sealed.ciphertext()).map_err(|_| ReservationSecretCryptoError)?;
-        let token = parse_token(text).map_err(|_| ReservationSecretCryptoError)?;
-        Ok(format_token(*token.as_bytes()))
-    }
-}
-
 fn season_repo(store: auction_storage::DatabaseStore) -> DepositRepository {
     DepositRepository::new(
         store,
-        Arc::new(SeasonTestCrypto),
+        Arc::new(PlainCrypto),
         DepositSettings::new(
             FeeBps::new(500).expect("费率"),
             ListingPrice::new(ListingPrice::MIN).expect("下限"),
@@ -619,7 +590,7 @@ async fn postgres_isekai_season_close_ends_committed_and_in_transit_keeps_sale_p
         .resolve(resolve_input(
             1,
             contract(),
-            current_version(&pool).await,
+            order_version(&pool).await,
             OrderResolveAction::RefundSeason,
             Uuid::parse_str(POSITION).expect("position"),
         ))

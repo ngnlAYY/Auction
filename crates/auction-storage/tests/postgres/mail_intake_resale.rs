@@ -1,13 +1,8 @@
 //! 已交付装备的邮件再投稿必须在同一 intake 事务中复用旧 equipment_id 并创建新 lot；
 //! 同事务追加的 `preview_catalog_changed` 事件必须能经 Public 回放读出。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
-use std::time::Duration;
-
 use auction_application::core::{
-    ApplicationError, CompetitionTransactionError, RequestHash, TransactionPolicy,
-    TransactionRunner,
+    ApplicationError, RequestHash, TransactionPolicy, TransactionRunner,
 };
 use auction_application::mail::{
     MailAuctionIntakeRecord, MailAuctionIntakeTransaction, MailAuctionIntakeWrite,
@@ -20,6 +15,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::fixtures::seed_user;
 
 fn policy_snapshot(now: auction_time::Timestamp) -> serde_json::Value {
     json!({
@@ -63,15 +59,7 @@ async fn postgres_mail_intake_reuses_delivered_equipment_for_resale() {
     let fingerprint = "resale-fingerprint";
     let policy = policy_snapshot(now);
 
-    sqlx::query(
-        "INSERT INTO public.users (id, username, public_key_hash)
-         VALUES ($1, 'seller01', $2)",
-    )
-    .bind(winner)
-    .bind([8_u8; 32].as_slice())
-    .execute(pool)
-    .await
-    .expect("winner");
+    seed_user(pool, winner, "seller01").await;
     sqlx::query(
         "INSERT INTO public.equipment
             (id, world_id, external_equipment_id, name, category, attributes, collected_at)
@@ -317,6 +305,5 @@ async fn postgres_mail_intake_reuses_delivered_equipment_for_resale() {
         .await
         .expect("old lot");
     assert_eq!(old_still_sold, "sold");
-    let _ = (target_command, CompetitionTransactionError::Conflict, Duration::from_secs(0));
     store.postgres_pool().close().await;
 }

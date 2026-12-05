@@ -21,10 +21,7 @@ use super::fixture::{
     seed_original_started, seed_payout_started, seed_started_unproven, service, start,
 };
 use crate::support::TestDatabase;
-
-async fn count(pool: &PgPool, sql: &'static str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.expect("读取计数")
-}
+use crate::support::fixtures::count;
 
 /// (证明数, 消费数, 原资金回补数, 未解除阻断数)。
 async fn effects(pool: &PgPool) -> (i64, i64, i64, i64) {

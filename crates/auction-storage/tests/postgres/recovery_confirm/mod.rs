@@ -14,8 +14,6 @@
 //!
 //! 夹具只用直接 SQL，被测路径全部走生产端口并以运行账号提交。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 mod admin_retry;
 mod attribution;
 mod attribution_report;
@@ -47,7 +45,7 @@ use auction_time::{Duration, Timestamp};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use self::fixture::{Sale, SaleSpec, insert_reclaiming_sale};
+use self::fixture::{Sale, SaleSpec, exhausted_sale, insert_reclaiming_sale};
 use crate::support;
 
 fn confirmation(sale: &Sale, action: RecoveryConfirmationAction) -> RecoveryConfirmationCommand {
@@ -130,17 +128,7 @@ async fn postgres_reclaim_confirmation_closes_payment_and_dependents() {
     let database = support::TestDatabase::create().await.expect("克隆模板库");
     let store = database.store().await.expect("以运行账号连接");
     let pool = store.postgres_pool();
-    let sale = insert_reclaiming_sale(
-        pool,
-        SaleSpec {
-            world: "main",
-            sequence: 7_500_001,
-            cod_return_count: 3,
-            cod_return_limit: 3,
-            blacklist_satisfied: true,
-        },
-    )
-    .await;
+    let sale = exhausted_sale(pool, "main", 7_500_001).await;
 
     // 确认之前 Worker 已领取原付款（enqueued 等待 Sent 证据）。
     let stale = claim_due(&store)

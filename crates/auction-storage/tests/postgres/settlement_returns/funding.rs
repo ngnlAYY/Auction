@@ -12,8 +12,6 @@
 //! - 补寄派发写出结果未知时，经人工 Sent 准入确认后 spent，并按冻结证明结束本案
 //!   （`postgres_return_resend_manual_sent_admission`）。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::assert_matches;
 use std::sync::Arc;
 use std::time::{Duration as StdDuration, Instant};

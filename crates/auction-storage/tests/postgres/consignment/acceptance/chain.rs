@@ -16,9 +16,8 @@ use auction_application::consignment::{
 };
 use auction_application::core::RequestHash;
 use auction_application::settlement::{
-    CashLeg, CashPhase, CertifyCod, CertifyReceipt, CodLeg, ConsignmentFundingPreflight,
-    ConsignmentFundingStore, ConvertRefund, DispatchFreeze, FundingError, FundingFuture,
-    FundingPreflightFact, ReceiptKey, RefundReceipt, SettleCash,
+    CashLeg, CashPhase, CertifyCod, CertifyReceipt, CodLeg, ConsignmentFundingStore, ConvertRefund,
+    DispatchFreeze, FundingError, ReceiptKey, RefundReceipt, SettleCash,
 };
 use auction_domain::consignment::dispatch::{
     AttemptKey, DispatchRoundKey, EvidenceCategory, RoundOrigin,
@@ -50,6 +49,7 @@ use super::super::funding::cod_fixture::{cash, mutation};
 use super::super::ledger136::fixture::{PRICE, available_sql};
 use super::super::returns::fixture::SIGNED_VALIDATOR;
 use crate::support::TestDatabase;
+use crate::support::doubles::ReadyPreflight;
 
 /// 严格现金账户开户边界来源（最近一次现金 opening）。
 const BOUNDARY_SOURCE: &str = "c6a00000-0000-4000-8000-000000000001";
@@ -87,22 +87,6 @@ impl World {
             Self::Main => EvidenceCategory::OriginalClaim,
             Self::Isekai => EvidenceCategory::CarrierPayment,
         }
-    }
-}
-
-/// 资金预检替身：严格现金、UID 7001、开户边界早于原 Send。
-struct ReadyPreflight;
-
-impl ConsignmentFundingPreflight for ReadyPreflight {
-    fn preflight(&self, _world: SettlementWorld) -> FundingFuture<'_, FundingPreflightFact> {
-        let ready = FundingPreflightFact::Ready {
-            uid: UID.to_owned(),
-            mode: FundingMode::StrictCash,
-            boundary_at: Timestamp::parse_from_rfc3339("2026-01-02T00:00:00Z").expect("夹具边界"),
-            boundary_source_id: Some(Uuid::parse_str(BOUNDARY_SOURCE).expect("夹具来源")),
-            account_version: 0,
-        };
-        Box::pin(async move { Ok(ready) })
     }
 }
 
@@ -241,7 +225,7 @@ impl Order {
     pub(in crate::consignment) async fn purchase(&self) -> Result<(), ConsignmentError> {
         let repository = PurchaseRepository::new(
             self.runtime.clone(),
-            Arc::new(ReadyPreflight),
+            Arc::new(ReadyPreflight(BOUNDARY_SOURCE)),
             Arc::new(CONTENT),
             ConsignmentSalePolicy::new(7, 3, 5).expect("策略"),
         );

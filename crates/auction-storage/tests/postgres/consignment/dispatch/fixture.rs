@@ -3,13 +3,15 @@
 //! 合同图用不经 `write_graph` 的原始 SQL 写入，
 //! 义务 ID 与 SQL 夹具一致；首轮原语经 `test_purchase_with_first_round` 在同一事务里运行。
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use auction_application::consignment::{
-    AttemptReceipt, ConsignmentError, DispatchService, WriteStart,
+    AttemptReceipt, ConsignmentError, ConsignmentFuture, DispatchService, PostPermit, WriteStart,
 };
 use auction_application::delivery::DeliverySendCredentialBinding;
 use auction_domain::SettlementObligationKind;
 use auction_domain::consignment::dispatch::{
-    AttemptKey, DispatchRoundKey, FrozenDispatchIdentity, dispatch_ref,
+    AttemptKey, DispatchRoundKey, FrozenDispatchIdentity, dispatch_ref, dispatch_round_id,
 };
 use auction_domain::consignment::{
     ConsignmentContract, ConsignmentContractCore, ConsignmentObligationGraph,
@@ -17,10 +19,14 @@ use auction_domain::consignment::{
     SaleFundingFreeze, SaleTerms, SaleTermsInput, build_consignment_obligations,
 };
 use auction_domain::{CommandId, ConsignmentContractId, SettlementId, SettlementWorld, UserId};
+use auction_jobs::consignment::{
+    DispatchExecution, DispatchLease, DispatchTransport, DispatchWork, PreparedDispatch,
+    SentObservation,
+};
 use auction_storage::{
     DatabaseStore, DispatchWorkRepository, DownstreamDispatchContentSource,
     DownstreamDispatchRequest, FirstDispatchContent, FirstDispatchContentSource,
-    FirstDispatchRequest, WithdrawalDispatchRequest,
+    FirstDispatchRequest, RoundLease, RoundLeaseRequest, WithdrawalDispatchRequest,
 };
 use auction_time::Timestamp;
 use sqlx::PgPool;
@@ -30,17 +36,12 @@ use super::super::contracts::fixture::{
     CONTRACT, Graph, OBLIGATION_1, OBLIGATION_2, OBLIGATION_3, seed_main_custody,
 };
 use super::super::deposit::support::{
-    ACCEPTED, ASSET, ATTEMPT, CREDENTIAL, DECISION, LISTING, POSITION, PROOF, USER_1, USER_2,
-    succeeds,
+    ASSET, CREDENTIAL, LISTING, POSITION, USER_1, USER_2, succeeds,
 };
+pub(super) use super::super::ledger136::fixture::{PRICE, PURCHASE_COMMAND};
+use super::super::ledger136::fixture::{PURCHASED_AT, available_sql};
 use crate::support::TestDatabase;
 
-/// 取得证明后上架（deposit_accepted -> available）的回执命令。
-const AVAILABLE_COMMAND: &str = "c6200000-0000-5000-8000-000000000001";
-/// 买家购买命令（v4），也是合同的来源命令。
-pub(super) const PURCHASE_COMMAND: &str = "c6100000-0000-4000-8000-000000000001";
-const PURCHASED_AT: &str = "2026-01-01T04:00:00Z";
-pub(super) const PRICE: i64 = 101;
 /// 首轮 Send 的 Bot UID 与冻结文本；均为明显的假值。
 pub(super) const BOT_UID: &str = "12345";
 
@@ -213,34 +214,6 @@ pub(super) fn sale_graph() -> ConsignmentObligationGraph {
     graph
 }
 
-fn available_sql() -> String {
-    let body = format!(
-        "{{\"schema_version\":2,\"operation\":\"apply_mail_proof\",
-          \"disposition\":\"take_proven\",\"command_id\":\"{AVAILABLE_COMMAND}\",
-          \"decision_id\":\"{DECISION}\",\"proof_id\":\"{PROOF}\",
-          \"listing_changes\":[{{\"listing_id\":\"{LISTING}\",\"listing_version\":5,
-          \"state\":\"available\"}}]}}"
-    );
-    format!(
-        "INSERT INTO public.consignment_commands
-            (command_id, schema_version, actor_kind, actor_ref, operation, request_target,
-             request_digest, target_kind, target_id, listing_id, result_status, result_code,
-             result_body, created_at)
-         VALUES ('{AVAILABLE_COMMAND}', 2, 'worker', 'fake-worker', 'apply_mail_proof',
-                 '{ATTEMPT}', decode(repeat('b1', 32), 'hex'),
-                 'original_attempt', '{ATTEMPT}', NULL, 200, 'ok',
-                 '{body}', '{ACCEPTED}');
-         INSERT INTO public.consignment_events
-            (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
-             to_state, reason_code, price, occurred_at)
-         VALUES ('{LISTING}', 5, '{AVAILABLE_COMMAND}', 'worker', 'available',
-                 'deposit_accepted', 'available', NULL, {PRICE}, '{ACCEPTED}');
-         UPDATE public.consignment_listings
-         SET state = 'available', state_version = 5, updated_at = '{ACCEPTED}'
-         WHERE id = '{LISTING}';"
-    )
-}
-
 /// 购买前半：回执命令与合同图（义务图与履约行）。
 fn purchase_head_sql() -> String {
     let body = format!(
@@ -411,5 +384,65 @@ impl Seeded {
             service.mark_write_started(attempt, token, Some(binding())).await.expect("提交起写");
         assert!(matches!(started, WriteStart::FirstCommitted { .. }), "首派必须得到唯一许可");
         Started { attempt, attempt_receipt, claim_token: token }
+    }
+}
+
+/// 寄售义务轮的衔接：与 Worker 装配根同一映射，经存储的轮租约把领取换成派发租约。
+pub(super) async fn lease_round(
+    store: &DatabaseStore,
+    work: &DispatchWork,
+) -> Result<DispatchLease, ConsignmentError> {
+    let request = RoundLeaseRequest {
+        obligation_id: work.obligation_id,
+        claim_token: work.claim_token,
+        claim_fencing: work.claim_fencing,
+        round_id: dispatch_round_id(&work.key),
+    };
+    Ok(match store.lease_dispatch_round(&request).await? {
+        RoundLease::Leased { delivery_id, claim_token, fence } => {
+            DispatchLease::Leased { attempt: AttemptKey { delivery_id, fence }, claim_token }
+        }
+        RoundLease::Busy => DispatchLease::Busy,
+        RoundLease::Settled => DispatchLease::Settled,
+        RoundLease::Rejected => DispatchLease::Rejected,
+    })
+}
+
+/// 计数替身：每次执行记一次远端 POST，并给出 Sent 证明（第 n 封的 MID 为 `900000n`）。
+#[derive(Default)]
+pub(super) struct Remote {
+    pub(super) posts: AtomicUsize,
+}
+
+impl DispatchTransport for Remote {
+    fn prepare<'a>(
+        &'a self,
+        _work: &'a DispatchWork,
+        _attempt: AttemptKey,
+        _claim_token: Uuid,
+    ) -> ConsignmentFuture<'a, Option<PreparedDispatch>> {
+        Box::pin(async {
+            Ok(Some(PreparedDispatch {
+                credential: binding(),
+                cash_evidence: None,
+                handle: Box::new(()),
+            }))
+        })
+    }
+
+    fn execute(
+        &self,
+        _prepared: PreparedDispatch,
+        _permit: PostPermit,
+    ) -> ConsignmentFuture<'_, DispatchExecution> {
+        let post = self.posts.fetch_add(1, Ordering::SeqCst) + 1;
+        Box::pin(async move {
+            Ok(DispatchExecution::Proven(SentObservation {
+                sent_mid: format!("900000{post}"),
+                observed_at: at("2026-01-01T05:00:00Z"),
+                validator_version: "fake-validator".to_owned(),
+                evidence_digest: [7; 32],
+            }))
+        })
     }
 }

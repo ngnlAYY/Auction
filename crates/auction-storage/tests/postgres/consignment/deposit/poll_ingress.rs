@@ -4,16 +4,13 @@
 //! Bot UID 时仍按原路完成，并断言零寄售写入；寄售候选经 `PollEnvelopeStore` 在同一事务
 //! 写决定并推进游标，前缀 CAS 失败时决定与观察整体回滚。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::sync::Arc;
 
-use auction_application::admin::{AdminIntakeError, EquipmentKeySealerPort};
 use auction_application::consignment::{
     ConsignmentError, DepositCommandService, EnvelopeReceipt, MailReadinessGate, PollEnvelopeStore,
     PollEnvelopeWrite, PollRawObservation,
 };
-use auction_application::core::{Clock, RequestHash};
+use auction_application::core::RequestHash;
 use auction_application::mail::{
     MailAuctionIntakeCommand, MailAuctionIntakeLookup, MailAuctionIntakeService, MailAuctionItem,
     MailPollClaim, mail_auction_aggregate_id,
@@ -24,9 +21,7 @@ use auction_domain::consignment::deposit::{
     EnvelopeCapabilities, EnvelopeItemKind, EnvelopeItemObservation, EnvelopeObservation,
     LegacyReturnEvidence, LockedEnvelopeFacts, SenderIdentity,
 };
-use auction_domain::{
-    CommandId, EquipmentId, EquipmentKey, EquipmentKeyEnvelope, SettlementWorld, UserId,
-};
+use auction_domain::{CommandId, EquipmentKey, SettlementWorld, UserId};
 use auction_time::{Duration, Timestamp};
 use serde_json::json;
 use sqlx::{AssertSqlSafe, PgPool};
@@ -37,33 +32,8 @@ use crate::consignment::deposit::support::{
     users_and_key,
 };
 use crate::support::TestDatabase;
+use crate::support::doubles::{FixedClock, FixedSealer};
 use crate::support::fixtures;
-
-struct TestSealer;
-
-impl EquipmentKeySealerPort for TestSealer {
-    fn seal(
-        &self,
-        _equipment_id: EquipmentId,
-        _key: &EquipmentKey,
-    ) -> Result<EquipmentKeyEnvelope, AdminIntakeError> {
-        Ok(EquipmentKeyEnvelope::new(
-            vec![0xa1; 28],
-            vec![0xb2; 12],
-            "fake-data-key".into(),
-            "ab".repeat(32),
-        )
-        .expect("固定信封"))
-    }
-}
-
-struct TestClock(Timestamp);
-
-impl Clock for TestClock {
-    fn now(&self) -> Timestamp {
-        self.0
-    }
-}
 
 async fn assert_no_consignment_rows(pool: &PgPool) {
     let count: i64 = sqlx::query_scalar(
@@ -151,8 +121,8 @@ async fn postgres_legacy_submission_resumes_without_bot_uid() {
     };
     let service = MailAuctionIntakeService::new(
         Arc::new(store.clone()),
-        Arc::new(TestSealer),
-        Arc::new(TestClock(now)),
+        Arc::new(FixedSealer),
+        Arc::new(FixedClock(now)),
     );
     let accepted = service.ingest_mail(command).await.expect("旧投稿必须照原路接受");
     let resumed = service

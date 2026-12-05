@@ -16,8 +16,6 @@
 //! 只使用既有隔离夹具（临时集群或 `AUCTION_TEST_DATABASE_URL` 的独立库）与回滚
 //! 事务，不写生产数据。入口：`mise run test-db-compat`（同属 `mise run test-db`，CI 测试作业逐项运行）。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::assert_matches;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -75,10 +73,15 @@ struct SchemaContract {
 }
 
 /// 旧程序实际发出的语句；`query` 为真时语句必须返回单行文本摘要。
+///
+/// `introduced_in`/`retired_in` 是支持窗口：Breaking migration 只有在明确记录首次不再支持的
+/// 版本后，才能从后续兼容比较中移除该语句；当前迁移链仍支持全部基线运维告警语句。
 struct LegacyStep {
     label: &'static str,
     sql: &'static str,
     query: bool,
+    introduced_in: i64,
+    retired_in: Option<i64>,
 }
 
 /// 旧版 Worker 的运维告警读写路径（列集与闭集取值在基线 075 即合法）。
@@ -95,6 +98,8 @@ const LEGACY_WORKLOAD: &[LegacyStep] = &[
                   '2026-11-05T00:00:00Z'::timestamptz, '2026-11-05T00:00:30Z'::timestamptz,
                   '2026-11-05T00:02:00Z'::timestamptz, 1, 30, 1)",
         query: false,
+        introduced_in: 75,
+        retired_in: None,
     },
     LegacyStep {
         label: "operations-alert-signal-read",
@@ -106,6 +111,8 @@ const LEGACY_WORKLOAD: &[LegacyStep] = &[
               FROM public.operations_alert_signals
               WHERE fingerprint = decode(repeat('00', 31) || '01', 'hex')",
         query: true,
+        introduced_in: 75,
+        retired_in: None,
     },
     LegacyStep {
         label: "operations-alert-signal-update",
@@ -115,6 +122,8 @@ const LEGACY_WORKLOAD: &[LegacyStep] = &[
                   state_version = 2
               WHERE fingerprint = decode(repeat('00', 31) || '01', 'hex')",
         query: false,
+        introduced_in: 75,
+        retired_in: None,
     },
     LegacyStep {
         label: "operations-alert-signal-reread",
@@ -126,12 +135,16 @@ const LEGACY_WORKLOAD: &[LegacyStep] = &[
               FROM public.operations_alert_signals
               WHERE fingerprint = decode(repeat('00', 31) || '01', 'hex')",
         query: true,
+        introduced_in: 75,
+        retired_in: None,
     },
     LegacyStep {
         label: "operations-alert-signal-delete",
         sql: "DELETE FROM public.operations_alert_signals
               WHERE fingerprint = decode(repeat('00', 31) || '01', 'hex')",
         query: false,
+        introduced_in: 75,
+        retired_in: None,
     },
     LegacyStep {
         label: "operations-alert-signal-empty-read",
@@ -140,65 +153,17 @@ const LEGACY_WORKLOAD: &[LegacyStep] = &[
               FROM public.operations_alert_signals
               WHERE kind = 'delivery_pending'",
         query: true,
-    },
-];
-
-/// 每条旧版语句的支持窗口。Breaking migration 只有在明确记录首次不再支持的版本后，
-/// 才能从后续兼容比较中移除该语句；当前迁移链仍支持全部基线运维告警语句。
-struct LegacyWorkloadSupport {
-    label: &'static str,
-    introduced_in: i64,
-    retired_in: Option<i64>,
-}
-
-const LEGACY_WORKLOAD_SUPPORT: &[LegacyWorkloadSupport] = &[
-    LegacyWorkloadSupport {
-        label: "operations-alert-signal-insert",
-        introduced_in: 75,
-        retired_in: None,
-    },
-    LegacyWorkloadSupport {
-        label: "operations-alert-signal-read",
-        introduced_in: 75,
-        retired_in: None,
-    },
-    LegacyWorkloadSupport {
-        label: "operations-alert-signal-update",
-        introduced_in: 75,
-        retired_in: None,
-    },
-    LegacyWorkloadSupport {
-        label: "operations-alert-signal-reread",
-        introduced_in: 75,
-        retired_in: None,
-    },
-    LegacyWorkloadSupport {
-        label: "operations-alert-signal-delete",
-        introduced_in: 75,
-        retired_in: None,
-    },
-    LegacyWorkloadSupport {
-        label: "operations-alert-signal-empty-read",
         introduced_in: 75,
         retired_in: None,
     },
 ];
 
 fn supported_legacy_workload(version: i64) -> BTreeSet<String> {
-    let declared = LEGACY_WORKLOAD.iter().map(|step| step.label).collect::<BTreeSet<_>>();
-    let modeled =
-        LEGACY_WORKLOAD_SUPPORT.iter().map(|support| support.label).collect::<BTreeSet<_>>();
-    assert_eq!(declared, modeled, "每条 LEGACY_WORKLOAD 都须声明支持窗口");
-
     let mut supported = BTreeSet::new();
     let mut dependency_suffix_retired = false;
     for step in LEGACY_WORKLOAD {
-        let support = LEGACY_WORKLOAD_SUPPORT
-            .iter()
-            .find(|support| support.label == step.label)
-            .expect("工作负载支持声明");
-        let is_supported = support.introduced_in <= version
-            && support.retired_in.is_none_or(|retired_in| version < retired_in);
+        let is_supported = step.introduced_in <= version
+            && step.retired_in.is_none_or(|retired_in| version < retired_in);
         if is_supported {
             assert!(
                 !dependency_suffix_retired,

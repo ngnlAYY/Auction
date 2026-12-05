@@ -20,9 +20,6 @@
 //!   准入成功分支需要完整的发送尝试、凭据与资金事实，尚无夹具，留作后续覆盖；
 //! - 装备损失：不满足准入时经运行账号按资金锁序失败关闭；首寄库存只读失败后，按实际推进的
 //!   付款履约版本收口，拒绝持有旧付款版本的命令。
-//!
-//! 仅在 `test-db` feature 下编译，入口见 `mise run test-db`。
-#![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use std::assert_matches;
 use std::collections::BTreeSet;

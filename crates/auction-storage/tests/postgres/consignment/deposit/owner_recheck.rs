@@ -1,7 +1,5 @@
 //! 隔离重检命中旧拍卖 owner 后的自动交接，以及关闭后续办与无 poll 租约的 PG 行为。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::sync::Arc;
 use std::time::{Duration as StdDuration, Instant};
 
@@ -25,13 +23,14 @@ use auction_domain::consignment::deposit::{
 use auction_storage::DatabaseStore;
 use auction_time::Timestamp;
 use serde_json::{Value, json};
-use sqlx::{AssertSqlSafe, PgPool};
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::envelopes::{repository, seed_base, worker_command};
 use crate::recovery_returns::{insert_awaiting_recovery, insert_sale, settlement_minute};
 use crate::settlement_returns::insert_sent_fulfillment;
 use crate::support::TestDatabase;
+use crate::support::fixtures::count;
 
 const OBSERVATION: &str = "8f000000-0000-0000-0000-000000000011";
 const MAILBOX: &str = "fake-mailbox";
@@ -310,10 +309,6 @@ pub(in crate::consignment) async fn round_request(pool: &PgPool) -> DispositionR
         lease_until: now + auction_time::Duration::hours(1),
         deadline: Instant::now() + StdDuration::from_secs(30),
     }
-}
-
-async fn count(pool: &PgPool, sql: &'static str) -> i64 {
-    sqlx::query_scalar(AssertSqlSafe(sql.to_owned())).fetch_one(pool).await.expect("读取计数")
 }
 
 async fn quarantine_state(pool: &PgPool) -> (String, i64) {

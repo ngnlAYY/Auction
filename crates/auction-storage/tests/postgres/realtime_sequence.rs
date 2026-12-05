@@ -4,13 +4,13 @@
 //! - 待定事件按提交顺序补上连续序号，重复调用幂等，计数行尾部一致；
 //! - 同一场次、不同 lot 的两次 Serializable 事务只写事件行（不读写共享计数行）时都不中止；
 //! - 迁移 000086 只允许把 `stream_sequence` 从 NULL 分配一次，事件内容不可改写。
-#![allow(clippy::expect_used)]
 
 use auction_application::realtime::RealtimeSequenceAllocator;
 use sqlx::{Connection, Row};
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::fixtures::seed_user;
 
 async fn seed_stream(pool: &sqlx::PgPool, stream_key: &str) {
     sqlx::query("INSERT INTO public.realtime_streams (stream_key, next_sequence) VALUES ($1, 1)")
@@ -256,16 +256,7 @@ struct BidFacts {
 async fn seed_bid_facts(pool: &sqlx::PgPool) -> BidFacts {
     let seed = Uuid::new_v4().to_string();
     let user_id = Uuid::new_v4();
-    let mut public_key_hash = [0_u8; 32];
-    public_key_hash[..16].copy_from_slice(user_id.as_bytes());
-    public_key_hash[16..].copy_from_slice(Uuid::new_v4().as_bytes());
-    sqlx::query("INSERT INTO public.users (id, username, public_key_hash) VALUES ($1, $2, $3)")
-        .bind(user_id)
-        .bind(format!("bid-order-{seed}"))
-        .bind(public_key_hash.as_slice())
-        .execute(pool)
-        .await
-        .expect("写入测试用户");
+    seed_user(pool, user_id, &format!("bid-order-{seed}")).await;
 
     let auction_id = Uuid::new_v4();
     let equipment_id = Uuid::new_v4();

@@ -8,8 +8,6 @@
 //! - 未绑定退件经只读核验（读到的系统来源、资产与唯一派发）改绑，读不到时保持隔离；
 //! - 新事实表只追加，运行账号对它们只有 INSERT。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use auction_application::core::RequestHash;
 use auction_application::delivery::{DeliveryAdminAction, DeliveryAdminCommand, DeliveryAdminPort};
 use auction_application::operations::{
@@ -45,10 +43,21 @@ pub(super) struct Returned {
     pub(super) case: Uuid,
 }
 
+/// 写入一笔 `PAYOUT` 的已寄出货款与它的系统退件，并经消费方建立案件。
 pub(super) async fn returned_payout(
     store: &auction_storage::DatabaseStore,
     sequence: i64,
     mid: &str,
+) -> Returned {
+    returned_payout_with_credits(store, sequence, mid, PAYOUT).await
+}
+
+/// 同 [`returned_payout`]，`credits` 是退件附带的金额。
+pub(super) async fn returned_payout_with_credits(
+    store: &auction_storage::DatabaseStore,
+    sequence: i64,
+    mid: &str,
+    credits: i64,
 ) -> Returned {
     let pool = store.postgres_pool();
     let (minute, settled_at) = settlement_minute();
@@ -67,10 +76,15 @@ pub(super) async fn returned_payout(
         mid,
         minute + Duration::minutes(40),
         Some(("MoogleMail", format!("[RTS] Auction seller payout [{}]", sale.seller_obligation))),
-        evidence(sale.seller_obligation, PAYOUT, &[]),
+        evidence(sale.seller_obligation, credits, &[]),
     )
     .await;
-    store.consume_due_settlement_return(Timestamp::now()).await.expect("消费").expect("必须消费");
+    let consumed = store
+        .consume_due_settlement_return(Timestamp::now())
+        .await
+        .expect("消费退件")
+        .expect("必须领取到退件");
+    assert_eq!(consumed.return_mail_id, case);
     Returned { sale, delivery, case }
 }
 

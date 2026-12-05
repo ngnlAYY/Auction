@@ -15,10 +15,6 @@
 //! 审计。替身边界：MoogleMail 传输是脚本替身（只读准备直接给出冻结 Send 身份与按生产形状合成的
 //! 证据，发送 future 被 poll 即记录）；拍卖周计划与生命周期端口是失败关闭的惰性替身。领取、续租、
 //! 围栏、释放、Worker 调度、诊断作用域与指标归属都是生产代码。不连接真实账号，不代表远端行为。
-//!
-//! 仅在 `test-db` feature 下编译，入口见 `mise run test-db`。
-
-#![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use std::future::Future;
 use std::pin::Pin;
@@ -33,7 +29,7 @@ use auction_application::auction::{
     AuctionLifecycleCommand, AuctionLifecycleCommandPort, AuctionLifecycleResult,
 };
 use auction_application::core::diagnostics::SafeErrorKind;
-use auction_application::core::{ApplicationError, ApplicationFuture, Clock};
+use auction_application::core::{ApplicationError, ApplicationFuture};
 use auction_application::delivery::{
     AuthorizedDeliveryPreparation, AuthorizedDeliverySend, DeliveryPreparation,
     DeliveryPreparedSend, DeliverySendIntervals, DeliverySendResult, DeliveryTransport,
@@ -68,6 +64,7 @@ use super::evidence_rejections::{
     fence_footprint, insert_credential, insert_manual_send, send_expectation, set_generation,
 };
 use crate::support;
+use crate::support::doubles::SystemClock;
 
 /// 被调用即失败关闭；拍卖主循环只会因此记它自己的错误轮次，不触碰投递循环。
 fn inert<'a, T: Send + 'a>() -> ApplicationFuture<'a, T> {
@@ -322,15 +319,6 @@ impl DeliveryTransport for ScriptedTransport {
     }
 }
 
-/// 墙上时钟；生产装配根同样使用系统时间。
-struct WallClock;
-
-impl Clock for WallClock {
-    fn now(&self) -> Timestamp {
-        Timestamp::now()
-    }
-}
-
 /// 通过启动校验的热参数；投递每轮最多 10 条、轮询 60 秒，用例只等第一轮。
 fn hot_config() -> WorkerHotConfig {
     WorkerHotConfig {
@@ -371,7 +359,7 @@ fn worker(
     store: Arc<DatabaseStore>,
     transport: Arc<ScriptedTransport>,
     metrics: Arc<RecordingMetrics>,
-) -> PersistentWorker<WallClock> {
+) -> PersistentWorker<SystemClock> {
     let ports = Arc::new(InertAuctionPorts);
     PersistentWorker {
         schedule: ports.clone(),
@@ -413,7 +401,7 @@ fn worker(
         metrics: metrics as Arc<dyn WorkerRecorder>,
         notifications: noop_notification_recorder(),
         control: WorkerControlHandle::new("test", 0),
-        clock: Arc::new(WallClock),
+        clock: Arc::new(SystemClock),
         worker_id: "worker-fence-e2e".to_owned(),
         write_lifecycle: ExternalWriteLifecycle::default(),
         bulk_quota: None,

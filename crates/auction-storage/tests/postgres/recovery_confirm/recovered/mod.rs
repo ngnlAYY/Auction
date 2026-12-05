@@ -39,6 +39,7 @@ use uuid::Uuid;
 use self::fixture::{
     FUNDING_UID, Recovered, evidence, insert_funding, insert_recovered_sale, insert_relist_target,
 };
+use super::fixture::recovery_state;
 use super::{closure_audits, confirmation, dispositions, fulfillment};
 use crate::support;
 
@@ -71,14 +72,6 @@ async fn recipient_version(pool: &PgPool, claim: &SettlementFulfillmentClaim) ->
         .await
         .expect("读取收件人版本");
     u64::try_from(version).ok()
-}
-
-async fn recovery_state(pool: &PgPool, recovery_id: Uuid) -> (String, Option<String>) {
-    sqlx::query_as("SELECT stage, resolution FROM public.settlement_recoveries WHERE id = $1")
-        .bind(recovery_id)
-        .fetch_one(pool)
-        .await
-        .expect("读取恢复记录")
 }
 
 async fn dormant(pool: &PgPool, obligation: Uuid) -> bool {

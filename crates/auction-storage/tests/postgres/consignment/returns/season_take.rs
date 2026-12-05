@@ -5,8 +5,7 @@
 use std::sync::Arc;
 
 use auction_application::consignment::{
-    ConsignmentError, DepositBusinessRejection, ReservationSecretAad, ReservationSecretCrypto,
-    ReservationSecretCryptoError, SealedReservationSecret, SeasonCloseCommand, SeasonCloseTarget,
+    ConsignmentError, DepositBusinessRejection, SeasonCloseCommand, SeasonCloseTarget,
 };
 use auction_application::core::{ApplicationError, RequestHash};
 use auction_application::delivery::{
@@ -18,7 +17,6 @@ use auction_application::operations::{
     OperationsAlertSourceReader,
 };
 use auction_application::runtime_switches::{RuntimeSwitchRole, RuntimeSwitches};
-use auction_domain::consignment::deposit::{TokenText, format_token, parse_token};
 use auction_domain::consignment::{CalendarVersion, FeeBps, FrozenSeason, ListingPrice};
 use auction_domain::{CommandId, SettlementWorld};
 use auction_storage::{DatabaseStore, DepositRepository, DepositSettings};
@@ -30,38 +28,10 @@ use super::super::deposit::support::{
     accepted_envelope, succeeds,
 };
 use crate::support::TestDatabase;
+use crate::support::doubles::PlainCrypto;
 
 const WINDOW: &str = "8d000000-0000-0000-0000-0000000000d6";
 const SEASON: &str = "2026-isekai-take-close";
-
-/// 测试 AEAD：本组用例不签发预约，只满足仓库构造所需的密码边界。
-struct TestCrypto;
-
-impl ReservationSecretCrypto for TestCrypto {
-    fn seal(
-        &self,
-        token: &TokenText,
-        _aad: ReservationSecretAad,
-    ) -> Result<SealedReservationSecret, ReservationSecretCryptoError> {
-        SealedReservationSecret::new(
-            token.as_str().as_bytes().to_vec(),
-            [7_u8; 12],
-            "test-key".to_owned(),
-            "a".repeat(64),
-        )
-    }
-
-    fn open(
-        &self,
-        sealed: &SealedReservationSecret,
-        _aad: ReservationSecretAad,
-    ) -> Result<TokenText, ReservationSecretCryptoError> {
-        let text =
-            std::str::from_utf8(sealed.ciphertext()).map_err(|_| ReservationSecretCryptoError)?;
-        let token = parse_token(text).map_err(|_| ReservationSecretCryptoError)?;
-        Ok(format_token(*token.as_bytes()))
-    }
-}
 
 struct Window {
     start: auction_time::Timestamp,
@@ -173,7 +143,7 @@ async fn seed_manifest(pool: &PgPool) {
 async fn repository(database: &TestDatabase) -> DepositRepository {
     DepositRepository::new(
         database.store().await.expect("运行账号"),
-        Arc::new(TestCrypto),
+        Arc::new(PlainCrypto),
         DepositSettings::new(
             FeeBps::new(500).expect("测试费率"),
             ListingPrice::new(ListingPrice::MIN).expect("测试下限"),
@@ -563,8 +533,8 @@ async fn postgres_consignment_season_take_close_closes_multi_item_envelope_and_r
     .expect("写入季窗");
 
     use super::super::deposit::support::{
-        ASSET, DECIDE, ENVELOPE, ISSUED, ITEM, LATER, LISTING, OBSERVATION, REGISTER, REPLAY,
-        SESSION, START, USER_1, accept_listing, consume_reservation, custody_event, decide_command,
+        DECIDE, ENVELOPE, ISSUED, LATER, LISTING, OBSERVATION, REGISTER, REPLAY, SESSION, START,
+        USER_1, accept_listing, consume_reservation, custody_event, decide_command,
         delivery_and_work, initial_and_final, item_position_claim, listing_awaiting_deposit,
         mail_session, observation_and_asset, reservation_issued, users_and_key,
     };
@@ -725,7 +695,6 @@ async fn postgres_consignment_season_take_close_closes_multi_item_envelope_and_r
         ),
     );
     assert!(base_sql.contains(LISTING_2), "decide_command 替换必须命中");
-    let _ = (ASSET, ITEM);
     // 确保 observation 与 reservation_1 也绑定 season_window_id，且 raw_count=2 与 2 件匹配。
     let full_sql = format!("{base_sql}\n{listing_2_sql}");
     // 用单事务执行，以让 DEFERRABLE INITIALLY DEFERRED 约束在 2 件全部插入后统一通过。

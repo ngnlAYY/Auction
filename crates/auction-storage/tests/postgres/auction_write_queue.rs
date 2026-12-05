@@ -13,9 +13,6 @@
 //! - 生命周期命令被取消后凭证必须归还：会话 advisory lock 归零，同场次随后可以继续迁移；
 //! - Admin 进入预览只向本拍卖流追加实时事件，迁移 000011 的历史发现流不再写入；
 //! - 六轮负载演练（`--ignored`）测量 `Direct`/`Queued` 两种模式下的延迟、冲突、超时与死锁数。
-//!
-//! 仅在 `test-db` feature 下编译，入口见 `mise run test-db`。
-#![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use std::assert_matches;
 use std::time::Duration as StdDuration;
@@ -35,18 +32,18 @@ use auction_application::auction::{
     AuctionLifecycleCommand, AuctionLifecycleCommandPort, AuctionLifecyclePolicy,
     AuctionPolicyTemplate, CompetitionCommandPort, PlaceBidCommand,
 };
-use auction_application::core::{
-    ApplicationError, Clock, CompetitionTransactionError, RequestHash,
-};
+use auction_application::core::{ApplicationError, CompetitionTransactionError, RequestHash};
 use auction_domain::{AuctionId, BidAmount, CommandId, LotId, UserId};
 use auction_storage::{
     BidQueueMode, DatabaseAuctionLifecycleCommands, DatabaseCompetitionCommands, DatabaseStore,
 };
 use auction_time::{Duration, Timestamp};
+use sqlx::PgPool;
 use tokio::sync::Barrier;
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::doubles::SystemClock;
 use crate::support::fixtures::{
     advisory_lock_count, policy_snapshot, retire_auction, seed_user, stable_id, wait_for_condition,
 };
@@ -61,14 +58,6 @@ struct SeededAuction {
     lots: Vec<Uuid>,
     bidders: Vec<Uuid>,
     lot_state_versions: Vec<i64>,
-}
-
-struct SystemClock;
-
-impl Clock for SystemClock {
-    fn now(&self) -> Timestamp {
-        Timestamp::now()
-    }
 }
 
 /// 写入一场指定状态（`live` 或 `draft`）的场次与若干 lot。
@@ -846,19 +835,17 @@ async fn postgres_admin_lot_queue_shares_auction_key_with_bids() {
     store.postgres_pool().close().await;
 }
 
-/// Final 阶段无法反超的慢速代理会在同一生命周期事务中耗尽，并立即把此前
-/// 记下的 pending 被超提醒入队。Final 代理计划不经过 `apply_slow_proxy_plan_inner`，
-/// 因此这里专门覆盖该路径，避免提醒永久停在 pending。
-#[tokio::test]
-async fn postgres_final_phase_exhausts_slow_proxy_and_enqueues_pending_reminder() {
-    let database = support::TestDatabase::create().await.expect("克隆模板库");
-    let store = database.store().await.expect("连接测试数据库");
-    let seeded = seed_auction(&store, "final-exhaustion", "main", "live", 1, 1).await;
-    let pool = store.postgres_pool();
-    let lot_id = seeded.lots[0];
-    let leader = seeded.bidders[0];
-    let slow_user = stable_id("final-exhaustion", "slow-user");
-    seed_user(pool, slow_user, "final-exhaustion-slow-user").await;
+/// 慢速代理耗尽场景：`leader` 以 50000 领先，慢用户持有同额、已到期的慢速代理并以 MM 关注该
+/// lot，其被超提醒仍待定（冻结收件人为 `<seed>-slow-user`）。返回慢用户与代理授权。
+async fn seed_slow_proxy_contest(
+    pool: &PgPool,
+    seed: &str,
+    lot_id: Uuid,
+    leader: Uuid,
+) -> (Uuid, Uuid) {
+    let slow_user = stable_id(seed, "slow-user");
+    let recipient = format!("{seed}-slow-user");
+    seed_user(pool, slow_user, &recipient).await;
 
     let deadline: Timestamp =
         sqlx::query_scalar("SELECT effective_end_at FROM public.lots WHERE id = $1")
@@ -975,10 +962,27 @@ async fn postgres_final_phase_exhausts_slow_proxy_and_enqueues_pending_reminder(
     .bind(slow_user)
     .bind(lot_id)
     .bind(bid_id)
-    .bind("final-exhaustion-slow-user")
+    .bind(recipient)
     .execute(pool)
     .await
     .expect("写入待定提醒");
+
+    (slow_user, proxy_id)
+}
+
+/// Final 阶段无法反超的慢速代理会在同一生命周期事务中耗尽，并立即把此前
+/// 记下的 pending 被超提醒入队。Final 代理计划不经过 `apply_slow_proxy_plan_inner`，
+/// 因此这里专门覆盖该路径，避免提醒永久停在 pending。
+#[tokio::test]
+async fn postgres_final_phase_exhausts_slow_proxy_and_enqueues_pending_reminder() {
+    let database = support::TestDatabase::create().await.expect("克隆模板库");
+    let store = database.store().await.expect("连接测试数据库");
+    let seeded = seed_auction(&store, "final-exhaustion", "main", "live", 1, 1).await;
+    let pool = store.postgres_pool();
+    let lot_id = seeded.lots[0];
+    let leader = seeded.bidders[0];
+    let (slow_user, proxy_id) =
+        seed_slow_proxy_contest(pool, "final-exhaustion", lot_id, leader).await;
 
     // 待定提醒入队后、代理耗尽前改名：入队时冻结的 MM 收件人必须保持不变，
     // 后续发送门禁才能按 `recipient_renamed` 退役，而不是改寄新名字。
@@ -1054,125 +1058,9 @@ async fn postgres_ordinary_bid_exhausts_slow_proxy_and_enqueues_pending_in_trans
     let pool = store.postgres_pool();
     let lot_id = seeded.lots[0];
     let leader = seeded.bidders[0];
-    let slow_user = stable_id("ordinary-exhaustion", "slow-user");
     let attacker = stable_id("ordinary-exhaustion", "attacker");
-    seed_user(pool, slow_user, "ordinary-exhaustion-slow-user").await;
     seed_user(pool, attacker, "ordinary-exhaustion-attacker").await;
-
-    let deadline: Timestamp =
-        sqlx::query_scalar("SELECT effective_end_at FROM public.lots WHERE id = $1")
-            .bind(lot_id)
-            .fetch_one(pool)
-            .await
-            .expect("读取 lot 截止时间");
-    let seed_bid_command = Uuid::new_v4();
-    let proxy_command = Uuid::new_v4();
-    for command in [seed_bid_command, proxy_command] {
-        sqlx::query(
-            "INSERT INTO public.auction_commands
-                (command_id, command_kind, aggregate_id, request_hash, result_code)
-             VALUES ($1, 'seed', $2, $3, 'accepted')",
-        )
-        .bind(command)
-        .bind(lot_id)
-        .bind(vec![0_u8; 32])
-        .execute(pool)
-        .await
-        .expect("写入测试命令");
-    }
-
-    let displaced_bid_id = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO public.bids
-            (id, command_id, fact_index, lot_id, bidder_user_id, amount, mechanism,
-             effective_end_at, accepted_state_version)
-         VALUES ($1, $2, 1, $3, $4, 50000, 'ordinary', $5, 1)",
-    )
-    .bind(displaced_bid_id)
-    .bind(seed_bid_command)
-    .bind(lot_id)
-    .bind(leader)
-    .bind(deadline)
-    .execute(pool)
-    .await
-    .expect("写入领先竞价");
-
-    let mut proxy_transaction = pool.begin().await.expect("开启代理 fixture 事务");
-    let proxy_id = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO public.bid_proxy_authorizations
-            (authorization_id, lot_id, user_id, authorization_sequence, usage_number,
-             maximum_amount, mode, status, state_version, creation_command_id,
-             created_at, updated_at)
-         VALUES ($1, $2, $3, 1, 1, 50000, 'slow', 'active', 1, $4, now(), now())",
-    )
-    .bind(proxy_id)
-    .bind(lot_id)
-    .bind(slow_user)
-    .bind(proxy_command)
-    .execute(&mut *proxy_transaction)
-    .await
-    .expect("写入慢速代理授权");
-    sqlx::query(
-        "INSERT INTO public.bid_proxy_authorization_transitions
-            (authorization_id, transition_number, transition_kind, origin_command_id,
-             old_maximum_amount, new_maximum_amount, old_mode, new_mode, old_status,
-             new_status, reason, resulting_state_version, created_at)
-         VALUES ($1, 1, 'created', $2, NULL, 50000, NULL, 'slow', NULL, 'active', NULL, 1, now())",
-    )
-    .bind(proxy_id)
-    .bind(proxy_command)
-    .execute(&mut *proxy_transaction)
-    .await
-    .expect("写入代理创建转换");
-    proxy_transaction.commit().await.expect("提交代理及创建转换");
-    sqlx::query(
-        "UPDATE public.lots
-         SET leader_user_id = $1, current_price = 50000,
-             slow_authorization_id = $2, slow_due_at = now(), slow_generation = 1,
-             last_proxy_sequence = 1, state_version = 2
-         WHERE id = $3",
-    )
-    .bind(leader)
-    .bind(proxy_id)
-    .bind(lot_id)
-    .execute(pool)
-    .await
-    .expect("更新慢速代理 lot");
-    sqlx::query(
-        "INSERT INTO public.lot_watch_leadership (lot_id, leader_user_id, cycle)
-         VALUES ($1, $2, 1)
-         ON CONFLICT (lot_id) DO UPDATE
-         SET leader_user_id = EXCLUDED.leader_user_id, cycle = EXCLUDED.cycle",
-    )
-    .bind(lot_id)
-    .bind(leader)
-    .execute(pool)
-    .await
-    .expect("写入领先周期");
-    sqlx::query(
-        "INSERT INTO public.lot_watches (user_id, lot_id, watched, channel, version)
-         VALUES ($1, $2, true, 'mm', 1)",
-    )
-    .bind(slow_user)
-    .bind(lot_id)
-    .execute(pool)
-    .await
-    .expect("写入关注");
-    sqlx::query(
-        "INSERT INTO public.lot_watch_pending_notifications
-            (id, user_id, lot_id, leadership_cycle, displaced_bid_id, watch_version,
-             preference_version, channel, recipient, amount, status, created_at)
-         VALUES ($1, $2, $3, 1, $4, 1, 1, 'mm', $5, 50000, 'pending', now())",
-    )
-    .bind(Uuid::new_v4())
-    .bind(slow_user)
-    .bind(lot_id)
-    .bind(displaced_bid_id)
-    .bind("ordinary-exhaustion-slow-user")
-    .execute(pool)
-    .await
-    .expect("写入待定提醒");
+    seed_slow_proxy_contest(pool, "ordinary-exhaustion", lot_id, leader).await;
 
     // 移除 outbox 依赖：若 pending 仍依赖提交后的 apply_bid，提醒会停在 pending。
     // 同步路径只读取 lot/proxy/pending，不依赖领先周期表。

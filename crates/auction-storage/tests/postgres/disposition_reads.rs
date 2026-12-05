@@ -1,9 +1,6 @@
 //! 告警读侧口径切换、影子比对与履约终态统一处置读法的真实 PostgreSQL 验证。
 //!
-//! 只在 `test-db` feature 下编译；入口见 `mise run test-db`。测试只用直接 SQL 构造事实，
-//! 不写业务命令、不发通知、不改动任何队列。
-
-#![allow(clippy::expect_used, clippy::unwrap_used)]
+//! 测试只用直接 SQL 构造事实，不写业务命令、不发通知、不改动任何队列。
 
 use std::sync::{Arc, Mutex};
 
@@ -20,6 +17,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::support;
+use crate::support::fixtures::seed_user;
 
 /// 捕获影子样本的测试记录器；记录器只累加，不改变调用点控制流。
 #[derive(Default)]
@@ -243,19 +241,7 @@ async fn insert_terminal(pool: &PgPool, uid: &str, kind: TerminalKind) {
     let is_loss =
         matches!(kind, TerminalKind::LossWithDisposition | TerminalKind::LossWithoutDisposition);
 
-    sqlx::query("INSERT INTO public.users (id, username, public_key_hash) VALUES ($1, $2, $3)")
-        .bind(user_id)
-        .bind(format!("w2-6-user-{user_id}"))
-        // 32 字节唯一摘要：同一测试库内多笔终态共用模板库，不能复用固定值。
-        .bind({
-            let mut hash = [0_u8; 32];
-            hash[..16].copy_from_slice(user_id.as_bytes());
-            hash[16..].copy_from_slice(user_id.as_bytes());
-            hash
-        })
-        .execute(pool)
-        .await
-        .expect("写入测试用户");
+    seed_user(pool, user_id, &format!("w2-6-user-{user_id}")).await;
     sqlx::query(
         "INSERT INTO public.equipment
             (id, world_id, external_equipment_id, name, category, attributes, collected_at)
@@ -646,18 +632,7 @@ async fn insert_cod_reclaim(pool: &PgPool, limit: i32) -> (Uuid, Uuid, Uuid, Uui
     let recovery_id = Uuid::new_v4();
     let return_mail_id = Uuid::new_v4();
 
-    sqlx::query("INSERT INTO public.users (id, username, public_key_hash) VALUES ($1, $2, $3)")
-        .bind(user_id)
-        .bind(format!("cod-reclaim-{user_id}"))
-        .bind({
-            let mut hash = [0_u8; 32];
-            hash[..16].copy_from_slice(user_id.as_bytes());
-            hash[16..].copy_from_slice(user_id.as_bytes());
-            hash
-        })
-        .execute(pool)
-        .await
-        .expect("写入 COD 用户");
+    seed_user(pool, user_id, &format!("cod-reclaim-{user_id}")).await;
     sqlx::query(
         "INSERT INTO public.equipment
             (id, world_id, external_equipment_id, name, category, attributes, collected_at)

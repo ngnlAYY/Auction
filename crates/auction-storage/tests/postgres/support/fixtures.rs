@@ -1,14 +1,14 @@
-//! 多个用例共用的种子与观测夹具：冻结策略快照、稳定标识、测试用户、场次回收、advisory 锁
-//! 计数与条件等待。
+//! 多个用例共用的种子与观测夹具：冻结策略快照、运维告警策略、稳定标识、测试用户、场次回收、
+//! advisory 锁计数、单值计数查询与条件等待。
 //!
 //! 冻结策略经生产模板 `AuctionPolicyTemplate::snapshot` 生成，夹具随生产快照形状演进，
 //! 不再各自手写可能过时的 JSON。
-#![allow(clippy::expect_used)]
 
 use std::future::Future;
 use std::time::{Duration, Instant};
 
 use auction_application::auction::AuctionPolicyTemplate;
+use auction_application::operations::OperationsAlertPolicy;
 use auction_storage::DatabaseStore;
 use auction_time::Timestamp;
 use serde_json::{Value, json};
@@ -26,6 +26,28 @@ pub fn policy_snapshot(deadline: Timestamp, start_price: i64, minimum_increment:
     let mut snapshot = template.snapshot(deadline);
     snapshot["minimum_increment"] = json!(minimum_increment);
     snapshot
+}
+
+/// 运维告警用例共用的策略：各计数阈值为 1，积压与超期阈值 15 分钟，催收超期 3 天。
+pub fn alert_policy() -> OperationsAlertPolicy {
+    OperationsAlertPolicy {
+        source_timeout: Duration::from_secs(5),
+        batch_window: Duration::from_secs(120),
+        cooldown: Duration::from_secs(1_800),
+        claim_lease: Duration::from_secs(120),
+        retry_delay: Duration::from_secs(300),
+        max_signals_per_scan: 64,
+        max_batch_items: 20,
+        max_body_bytes: 4_096,
+        delivery_pending_count_threshold: 1,
+        delivery_pending_age_threshold: Duration::from_secs(900),
+        delivery_manual_reconcile_count_threshold: 1,
+        fulfillment_backlog_count_threshold: 1,
+        fulfillment_backlog_age_threshold: Duration::from_secs(900),
+        fulfillment_collection_overdue_age_threshold: Duration::from_secs(259_200),
+        recovery_overdue_count_threshold: 1,
+        recovery_overdue_age_threshold: Duration::from_secs(900),
+    }
 }
 
 /// 由命名空间与后缀派生的稳定 UUID；同一用例重跑得到同一组标识。
@@ -75,6 +97,11 @@ pub async fn advisory_lock_count(pool: &PgPool) -> i64 {
     .fetch_one(pool)
     .await
     .expect("读取 advisory lock 数")
+}
+
+/// 执行一条返回单个计数的只读查询。
+pub async fn count(pool: &PgPool, sql: &'static str) -> i64 {
+    sqlx::query_scalar(sql).fetch_one(pool).await.expect("读取计数")
 }
 
 /// 在预算内等待条件成立；超时返回 `false`，由调用方断言给出可读失败信息。

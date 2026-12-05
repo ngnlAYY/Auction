@@ -14,14 +14,12 @@
 //!
 //! 入口见 `mise run test-db`。
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::time::Duration as StdDuration;
 
 use auction_application::operations::{
     OperationsAlertCollectionOverdueRead, OperationsAlertKind, OperationsAlertObserveCommand,
-    OperationsAlertPolicy, OperationsAlertRuntimeStatus, OperationsAlertSource,
-    OperationsAlertSourceReader, OperationsAlertStore, evaluate_snapshot,
+    OperationsAlertRuntimeStatus, OperationsAlertSource, OperationsAlertSourceReader,
+    OperationsAlertStore, evaluate_snapshot,
 };
 use auction_application::reconciliation::{
     AssetArmoryObservation, AssetReconciliationStore, CustodyInTransitReason, CustodyMissingSample,
@@ -37,7 +35,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::support;
-use crate::support::fixtures::{policy_snapshot, seed_user, stable_id};
+use crate::support::fixtures::{alert_policy, policy_snapshot, seed_user, stable_id};
 
 const SEED: &str = "collection-wait";
 const SELLER: &str = "collection-seller";
@@ -404,27 +402,6 @@ async fn seed_collection_wait(pool: &PgPool, now: Timestamp) -> Auction {
     auction
 }
 
-fn policy() -> OperationsAlertPolicy {
-    OperationsAlertPolicy {
-        source_timeout: StdDuration::from_secs(5),
-        batch_window: StdDuration::from_secs(120),
-        cooldown: StdDuration::from_secs(1_800),
-        claim_lease: StdDuration::from_secs(120),
-        retry_delay: StdDuration::from_secs(300),
-        max_signals_per_scan: 64,
-        max_batch_items: 20,
-        max_body_bytes: 4_096,
-        delivery_pending_count_threshold: 1,
-        delivery_pending_age_threshold: StdDuration::from_secs(900),
-        delivery_manual_reconcile_count_threshold: 1,
-        fulfillment_backlog_count_threshold: 1,
-        fulfillment_backlog_age_threshold: StdDuration::from_secs(900),
-        fulfillment_collection_overdue_age_threshold: StdDuration::from_secs(259_200),
-        recovery_overdue_count_threshold: 1,
-        recovery_overdue_age_threshold: StdDuration::from_secs(900),
-    }
-}
-
 /// 等待领取不进积压：只有尚未寄出的货款与没有冻结发送证明的 COD 仍是待处理；
 /// 等待领取单列计数、最近一次读取失败数与按寄出时刻计的最老等待年龄。长期未领取只计寄出
 /// 时长达到阈值的件数，清单与计数出自同一只读快照：寄出 8 天的货款超期，寄出 2 天的退回不超期；
@@ -436,7 +413,7 @@ async fn postgres_collection_wait_snapshot_separates_awaiting_from_backlog() {
     let now = Timestamp::now();
     seed_collection_wait(store.postgres_pool(), now).await;
 
-    let threshold = policy().fulfillment_collection_overdue_age_threshold;
+    let threshold = alert_policy().fulfillment_collection_overdue_age_threshold;
     let snapshot = store
         .snapshot(now, OperationsAlertCollectionOverdueRead::CountWithItems(threshold))
         .await
@@ -491,7 +468,7 @@ async fn postgres_collection_wait_snapshot_separates_awaiting_from_backlog() {
     );
 
     // 告警积压只计两条待处理；等待领取不再让积压计数膨胀。
-    let observations = evaluate_snapshot(&snapshot, &policy()).expect("扫描评估");
+    let observations = evaluate_snapshot(&snapshot, &alert_policy()).expect("扫描评估");
     let backlog = observations
         .iter()
         .find(|observation| observation.source == OperationsAlertSource::Fulfillment)
@@ -623,7 +600,7 @@ async fn postgres_collection_wait_overdue_list_uses_category_lot_number() {
     let delivery = seed_delivery(pool, unsold, 0, Some(now - Duration::days(9)), 700_107).await;
     seed_fulfillment(pool, unsold, "enqueued", Some(delivery), Some("evidence_not_observed")).await;
 
-    let threshold = policy().fulfillment_collection_overdue_age_threshold;
+    let threshold = alert_policy().fulfillment_collection_overdue_age_threshold;
     let snapshot = store
         .snapshot(now, OperationsAlertCollectionOverdueRead::CountWithItems(threshold))
         .await
@@ -1013,12 +990,12 @@ async fn postgres_collection_wait_overdue_alert_triggers_and_resolves() {
     let scan = |at: Timestamp| {
         let store = &store;
         async move {
-            let threshold = policy().fulfillment_collection_overdue_age_threshold;
+            let threshold = alert_policy().fulfillment_collection_overdue_age_threshold;
             let snapshot = store
                 .snapshot(at, OperationsAlertCollectionOverdueRead::CountWithItems(threshold))
                 .await
                 .expect("读取告警快照");
-            let observations = evaluate_snapshot(&snapshot, &policy()).expect("扫描评估");
+            let observations = evaluate_snapshot(&snapshot, &alert_policy()).expect("扫描评估");
             store
                 .observe(OperationsAlertObserveCommand {
                     observations,
