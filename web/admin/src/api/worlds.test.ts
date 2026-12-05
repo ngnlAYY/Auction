@@ -8,9 +8,8 @@ import {
 import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
 import { parseJson } from "@auction/web-shared/net/wire";
-import { installBrowserRequest } from "./api-request-fixture";
+import { installBrowserRequest, registerTestHost, TEST_SESSION_BODY } from "./api-request-fixture";
 import { jsonArray, jsonObject } from "./json-fixture";
-import { type AdminSession, registerAdminSessionHost } from "./session";
 import { spyOnBrowserFetch } from "./t1-request-fixture.test";
 import { adminFixtureText } from "./t11-contract-fixture.test";
 import {
@@ -21,30 +20,6 @@ import {
 } from "./worlds";
 
 const COMMAND_ID = "00000000-0000-4000-8000-000000000002";
-const CSRF_TOKEN = "csrf-token";
-const SESSION_BODY = {
-  code: "ok",
-  message: "",
-  data: {
-    authenticated: true,
-    actor: "operator",
-    csrf_token: CSRF_TOKEN,
-    expires_at: "2026-11-19T01:00:00Z",
-    absolute_expires_at: "2026-11-20T00:00:00Z",
-    server_time: "2026-11-19T00:00:00Z",
-  },
-};
-
-const SESSION: AdminSession = {
-  actor: "operator",
-  csrfToken: CSRF_TOKEN,
-  csrf_token: CSRF_TOKEN,
-  expiresAt: 0n,
-  absoluteExpiresAt: 0n,
-  serverTime: 0n,
-  receivedAtMillis: 0,
-};
-
 function signal(): AbortSignal {
   return new AbortController().signal;
 }
@@ -67,7 +42,7 @@ describe("Admin 业务世界接口", () => {
             body: typeof init?.body === "string" ? init.body : "",
           });
           if (url.startsWith("/api/v1/admin/session")) {
-            return Response.json(SESSION_BODY);
+            return Response.json(TEST_SESSION_BODY);
           }
           if (url === "/api/v1/admin/worlds" && (init?.method ?? "GET") === "GET") {
             return new Response(listResponseBody, { status: 200 });
@@ -78,11 +53,7 @@ describe("Admin 业务世界接口", () => {
           return new Response("not found", { status: 404 });
         });
 
-        const registration = registerAdminSessionHost({
-          check() {},
-          writesAllowed: () => true,
-          confirmed: () => SESSION,
-        });
+        const registration = registerTestHost();
         try {
           const list = await fetchAdminBusinessWorlds(registration.host, signal());
           expect(list.ok).toBe(true);

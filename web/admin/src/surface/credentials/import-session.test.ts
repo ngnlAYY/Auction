@@ -11,10 +11,8 @@ import {
   createAdminRequestHarness,
   installWriteFetch,
   parseJsonObject,
-  TEST_SESSION,
 } from "../../api/api-request-fixture";
 import type { AdminCredential } from "../../api/credentials";
-import { registerAdminSessionHost } from "../../api/session";
 import { createAdminTranslator, installAdminTranslation } from "../admin-locale-fixture.test";
 import * as pending from "../pending";
 import { settle, type TestDocument, visit } from "../solid-dom-fixture";
@@ -104,11 +102,7 @@ async function withImport(
   const Fixture = await loadCredentialForm();
   const browser = createAdminRequestHarness();
   const allowed = createCell(true);
-  const session = registerAdminSessionHost({
-    check() {},
-    writesAllowed: allowed,
-    confirmed: () => TEST_SESSION,
-  });
+  const session = browser.registerHost({ writesAllowed: allowed });
   const fetch = installWriteFetch((_request, init, index) => {
     const reply = replies[index];
     if (reply === undefined) throw new Error("出现计划之外的凭据请求");
@@ -128,7 +122,6 @@ async function withImport(
   } finally {
     fetch.restore();
     browser.cleanup();
-    session.release();
   }
 }
 

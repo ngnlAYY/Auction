@@ -8,11 +8,9 @@ import {
   createAdminRequestHarness,
   installWriteFetch,
   parseJsonObject,
-  TEST_SESSION,
   type WriteReply,
 } from "../../api/api-request-fixture";
 import type { AdminCredential, AdminCredentialPage } from "../../api/credentials";
-import { registerAdminSessionHost } from "../../api/session";
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import { settle, type TestDocument } from "../solid-dom-fixture";
 import {
@@ -78,11 +76,7 @@ async function withCredentials(
   const { fake, restore } = installFakeWindow("/audit");
   fake.history.pushState(null, "", PAGE_URL);
   const harness = createAdminRequestHarness();
-  const { host, release } = registerAdminSessionHost({
-    check() {},
-    writesAllowed: () => true,
-    confirmed: () => TEST_SESSION,
-  });
+  const { host } = harness.registerHost();
   try {
     harness.installBrowserRequest();
     await withT10View(
@@ -90,7 +84,6 @@ async function withCredentials(
       (document) => run(document, fake),
     );
   } finally {
-    release();
     harness.cleanup();
     restore();
   }

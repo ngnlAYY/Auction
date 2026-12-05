@@ -2,42 +2,27 @@
 
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { parseJson } from "@auction/web-shared/net/wire";
+import { createAdminRequestHarness } from "./api-request-fixture";
 import { jsonObject } from "./json-fixture";
-import { type AdminSessionHostRegistration, registerAdminSessionHost } from "./session";
+import type { AdminSessionHostRegistration } from "./session";
 import { fetchAdminReadiness } from "./status";
 import { adminFixtureText } from "./t11-contract-fixture.test";
 
-const hosts: AdminSessionHostRegistration[] = [];
-const restorers: Array<() => void> = [];
+const harness = createAdminRequestHarness();
 
 function host(): AdminSessionHostRegistration {
-  const registration = registerAdminSessionHost({
-    check() {},
-    writesAllowed: () => true,
-    confirmed: () => null,
-  });
-  hosts.push(registration);
-  return registration;
+  return harness.registerHost({ confirmed: () => null });
 }
 
 function installBody(status: number, body: string): void {
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = Object.assign(async () => new Response(body, { status }), {
-    preconnect: originalFetch.preconnect,
-  });
-  restorers.push(() => {
-    globalThis.fetch = originalFetch;
-  });
+  harness.installFetchHandler(async () => new Response(body, { status }));
 }
 
 function signal(): AbortSignal {
   return new AbortController().signal;
 }
 
-afterEach(() => {
-  while (restorers.length > 0) restorers.pop()?.();
-  while (hosts.length > 0) hosts.pop()?.release();
-});
+afterEach(harness.cleanup);
 
 describe("Admin 就绪探针", () => {
   test("admin_readiness_contract_fixtures", async () => {

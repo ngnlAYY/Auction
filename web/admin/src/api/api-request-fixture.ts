@@ -14,6 +14,7 @@ import {
 } from "./failure";
 import {
   type AdminSession,
+  type AdminSessionHostCapabilities,
   type AdminSessionHostRegistration,
   registerAdminSessionHost,
 } from "./session";
@@ -21,6 +22,9 @@ import { prepareJsonCommand, sendPreparedJsonWrite } from "./transport";
 
 const BROWSER_BASE = "https://auction.test";
 const CSRF_TOKEN = "csrf-token";
+
+/** 写命令发出前的会话复核 GET 地址。 */
+export const SESSION_PATH = "/api/v1/admin/session?include=server_time";
 
 /** 测试会话与 CSRF 代际；写命令的会话复核会读取这两项。 */
 export const TEST_SESSION: AdminSession = Object.freeze({
@@ -107,8 +111,10 @@ export interface AdminRequestHarness {
   installBrowserRequest(): void;
   /** 按顺序返回内存回执并记录实际请求；多余请求直接失败。 */
   installFetch(replies: readonly Reply[]): RecordedRequest[];
-  /** 登记一个写许可与已确认会话都就绪的宿主。 */
-  registerHost(): AdminSessionHostRegistration;
+  /** 安装用例自己的内存处理器，供按请求内容应答或另行记录的替身使用。 */
+  installFetchHandler(handler: FetchHandler): void;
+  /** 登记一个写许可与已确认会话都就绪的宿主；用例可覆盖单项能力。 */
+  registerHost(capabilities?: Partial<AdminSessionHostCapabilities>): AdminSessionHostRegistration;
   /** 逆序恢复本文件安装的替身与宿主登记。 */
   cleanup(): void;
 }
@@ -136,17 +142,65 @@ export function createAdminRequestHarness(): AdminRequestHarness {
       );
       return requests;
     },
-    registerHost() {
-      const registration = registerAdminSessionHost({
-        check() {},
-        writesAllowed: () => true,
-        confirmed: () => TEST_SESSION,
-      });
+    installFetchHandler(handler) {
+      scope.defer(installFixtureFetch(handler));
+    },
+    registerHost(capabilities) {
+      const registration = registerTestHost(capabilities);
       scope.defer(registration.release);
       return registration;
     },
     cleanup: scope.dispose,
   };
+}
+
+/** 登记写许可开启、会话为 `TEST_SESSION` 的宿主；用例按需覆盖单项能力，自行注销。 */
+export function registerTestHost(
+  capabilities: Partial<AdminSessionHostCapabilities> = {},
+): AdminSessionHostRegistration {
+  return registerAdminSessionHost({
+    check() {},
+    writesAllowed: () => true,
+    confirmed: () => TEST_SESSION,
+    ...capabilities,
+  });
+}
+
+/** 会话复核 GET 由固定回执应答、业务请求交给用例决定的内存 fetch。 */
+export interface MemoryWriteFetch {
+  /** 按到达顺序记录的请求地址，包含会话复核 GET。 */
+  readonly requests: string[];
+  /** 首个业务请求到达时兑现。 */
+  readonly writeStarted: Promise<void>;
+  restore(): void;
+}
+
+/** 安装内存 fetch：会话 GET 交给 `session`，其余请求交给 `write`（缺省挂起到中止）。 */
+export function installMemoryWriteFetch(
+  write: (init: RequestInit | undefined) => Promise<Response> | Response = hangUntilAbort,
+  session: () => Promise<Response> | Response = () => Response.json(TEST_SESSION_BODY),
+): MemoryWriteFetch {
+  const requests: string[] = [];
+  const started = Promise.withResolvers<void>();
+  const restore = installFixtureFetch(async (input, init) => {
+    const { url } = recordRequest(input, init);
+    requests.push(url);
+    if (url.startsWith(SESSION_PATH)) {
+      return await session();
+    }
+    started.resolve();
+    return await write(init);
+  });
+  return { requests, writeStarted: started.promise, restore };
+}
+
+/** 业务请求一直挂起，直到传输层按预算或取消信号中止它。 */
+export function hangUntilAbort(init: RequestInit | undefined): Promise<Response> {
+  return new Promise<Response>((_resolve, reject) => {
+    init?.signal?.addEventListener("abort", () => reject(new Error("写请求已中止")), {
+      once: true,
+    });
+  });
 }
 
 const WRITE_SESSION_BODY = {

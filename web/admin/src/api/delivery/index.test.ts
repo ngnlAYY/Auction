@@ -8,7 +8,12 @@ import {
 import { decode } from "@auction/contracts/wire";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
 
-import { type AdminSession, type AdminSessionHost, registerAdminSessionHost } from "../session";
+import {
+  createAdminRequestHarness,
+  SESSION_PATH as SESSION_URL,
+  TEST_SESSION_BODY,
+} from "../api-request-fixture";
+import type { AdminSessionHost } from "../session";
 import { adminFixtureText } from "../t11-contract-fixture.test";
 import { strictDeliveryEnvelopeSchema } from "./decode";
 import {
@@ -24,29 +29,7 @@ import { decodePreview } from "./responses";
 const ACKNOWLEDGE_ID = "00000000-0000-4000-8000-000000000023";
 const COMMAND_ID = "00000000-0000-4000-8000-000000000024";
 const REASON = "handled outside the outbox";
-const SESSION_URL = "/api/v1/admin/session?include=server_time";
-const SESSION: AdminSession = Object.freeze({
-  actor: "operator",
-  csrfToken: "csrf-token",
-  csrf_token: "csrf-token",
-  expiresAt: 0n,
-  absoluteExpiresAt: 0n,
-  serverTime: 0n,
-  receivedAtMillis: 0,
-});
-
-const SESSION_BODY = JSON.stringify({
-  code: "ok",
-  message: "",
-  data: {
-    authenticated: true,
-    actor: "operator",
-    csrf_token: "csrf-token",
-    expires_at: "2099-01-01T00:00:00Z",
-    absolute_expires_at: "2099-01-02T00:00:00Z",
-    server_time: "2098-12-31T00:00:00Z",
-  },
-});
+const SESSION_BODY = JSON.stringify(TEST_SESSION_BODY);
 
 interface RecordedRequest {
   readonly method: string;
@@ -64,51 +47,23 @@ async function withDeliveryTransport<T>(
   run: (host: AdminSessionHost, requests: readonly RecordedRequest[]) => Promise<T>,
 ): Promise<T> {
   const requests: RecordedRequest[] = [];
-  const originalRequest = globalThis.Request;
-  // Bun 没有文档基址，但 Admin 的写传输仍要先构造相对路径的 Request。
-  globalThis.Request = class extends originalRequest {
-    constructor(input: RequestInfo | URL, init?: RequestInit) {
-      super(
-        typeof input === "string" && input.startsWith("/")
-          ? new URL(input, "http://localhost")
-          : input,
-        init,
-      );
-    }
-  };
+  const harness = createAdminRequestHarness();
+  harness.installFetchHandler(async (input, init) => {
+    const url = input instanceof Request ? input.url : String(input);
+    requests.push({
+      method: init?.method ?? "GET",
+      url,
+      body: typeof init?.body === "string" ? init.body : null,
+    });
+    const reply = requireElement(replies, requests.length - 1, "内存 HTTP 回执");
+    return new Response(reply.body, { status: reply.status });
+  });
   try {
-    const fetchSpy = spyOn(globalThis, "fetch");
-    try {
-      fetchSpy.mockImplementation(
-        Object.assign(
-          async (input: URL | RequestInfo, init?: RequestInit) => {
-            const url = input instanceof Request ? input.url : String(input);
-            requests.push({
-              method: init?.method ?? "GET",
-              url,
-              body: typeof init?.body === "string" ? init.body : null,
-            });
-            const reply = requireElement(replies, requests.length - 1, "内存 HTTP 回执");
-            return new Response(reply.body, { status: reply.status });
-          },
-          { preconnect: () => {} },
-        ),
-      );
-      const registration = registerAdminSessionHost({
-        check: () => {},
-        writesAllowed: () => true,
-        confirmed: () => SESSION,
-      });
-      try {
-        return await run(registration.host, requests);
-      } finally {
-        registration.release();
-      }
-    } finally {
-      fetchSpy.mockRestore();
-    }
+    // Bun 没有文档基址，但 Admin 的写传输仍要先构造相对路径的 Request。
+    harness.installBrowserRequest();
+    return await run(harness.registerHost().host, requests);
   } finally {
-    globalThis.Request = originalRequest;
+    harness.cleanup();
   }
 }
 

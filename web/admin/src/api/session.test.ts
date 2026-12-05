@@ -6,38 +6,20 @@ import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
 import { parseJson } from "@auction/web-shared/net/wire";
 
+import { createAdminRequestHarness } from "./api-request-fixture";
 import { jsonObject } from "./json-fixture";
-import {
-  type AdminSession,
-  type AdminSessionHostRegistration,
-  fetchAdminSession,
-  registerAdminSessionHost,
-} from "./session";
+import { type AdminSession, type AdminSessionHostRegistration, fetchAdminSession } from "./session";
 import { retryAfterMillis } from "./session-time";
 import { adminFixtureText } from "./t11-contract-fixture.test";
 
-const hosts: AdminSessionHostRegistration[] = [];
-const restorers: Array<() => void> = [];
+const harness = createAdminRequestHarness();
 
 function host(): AdminSessionHostRegistration {
-  const registration = registerAdminSessionHost({
-    check() {},
-    writesAllowed: () => true,
-    confirmed: () => null,
-  });
-  hosts.push(registration);
-  return registration;
+  return harness.registerHost({ confirmed: () => null });
 }
 
 function installResponse(response: Response): void {
-  const originalFetch = globalThis.fetch;
-  const fake: typeof fetch = Object.assign(async () => response, {
-    preconnect: originalFetch.preconnect,
-  });
-  globalThis.fetch = fake;
-  restorers.push(() => {
-    globalThis.fetch = originalFetch;
-  });
+  harness.installFetchHandler(async () => response);
 }
 
 function installBody(status: number, body: string | Uint8Array): void {
@@ -57,10 +39,7 @@ async function readSession(
   return fetchAdminSession(host().host, signal());
 }
 
-afterEach(() => {
-  while (restorers.length > 0) restorers.pop()?.();
-  while (hosts.length > 0) hosts.pop()?.release();
-});
+afterEach(harness.cleanup);
 
 describe("Admin 会话接口", () => {
   test("only_a_complete_utf8_401_with_unauthenticated_confirms_session_end", async () => {

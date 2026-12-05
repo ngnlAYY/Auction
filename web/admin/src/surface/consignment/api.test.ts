@@ -4,7 +4,6 @@ import { expect, test } from "bun:test";
 
 import { createAdminRequestHarness, TEST_SESSION } from "../../api/api-request-fixture";
 import { fetchAdminListingsV2, fetchAdminListingV2 } from "../../api/consignment/read-v2";
-import { registerAdminSessionHost } from "../../api/session";
 import {
   adminDetail,
   adminListing,
@@ -132,8 +131,7 @@ test("详情拒绝错挂单、非整数版本、重复字段及错误截断标�
 test("读错误区分挂单不存在、参数错误和 503；仅可信 401 通知原认证外壳", async () => {
   const harness = createAdminRequestHarness();
   let invalidations = 0;
-  const registration = registerAdminSessionHost({
-    check() {},
+  const registration = harness.registerHost({
     writeReview: {
       isCurrent: () => true,
       observe() {},
@@ -142,8 +140,6 @@ test("读错误区分挂单不存在、参数错误和 503；仅可信 401 通�
         invalidations += 1;
       },
     },
-    writesAllowed: () => true,
-    confirmed: () => TEST_SESSION,
   });
   try {
     const replies = [
@@ -177,7 +173,6 @@ test("读错误区分挂单不存在、参数错误和 503；仅可信 401 通�
       expect(invalidations).toBe(code === "unauthenticated" ? 1 : 0);
     }
   } finally {
-    registration.release();
     harness.cleanup();
   }
 });

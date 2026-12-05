@@ -3,7 +3,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
 import { createComponent, createRoot, flush } from "solid-js";
-import { installBrowserRequest } from "../../api/api-request-fixture";
+import { installBrowserRequest, installFixtureFetch } from "../../api/api-request-fixture";
 import { loadRenderModule } from "../../solid-render-fixture.test";
 import { cleanupScope } from "../../test-scope-fixture";
 import { installAdminTranslation } from "../admin-locale-fixture.test";
@@ -179,9 +179,7 @@ test("用户页重试失败的纠页并保留前进搜索", async () => {
         data: { users: [], pagination: { page: requestedPage, page_size: 10, total } },
       });
     };
-    const fetchSpy = spyOn(globalThis, "fetch");
-    scope.defer(() => fetchSpy.mockRestore());
-    fetchSpy.mockImplementation(Object.assign(respond, { preconnect: fetch.preconnect }));
+    scope.defer(installFixtureFetch(respond));
 
     createRoot((disposeRoot) => {
       scope.defer(disposeRoot);

@@ -1,17 +1,17 @@
 // 凭据检查与导入的写入预算回归：各自的超时来自 Rust 对应入口，并经由内核统一发送。
 
-import { expect, jest, spyOn, test } from "bun:test";
+import { expect, jest, test } from "bun:test";
 import { setImmediate } from "node:timers";
 import { DEFAULT_REQUEST_TIMEOUT_MILLIS } from "@auction/web-shared/net/transport";
 import { err } from "@auction/web-shared/result";
 
-import { installBrowserRequest } from "../api-request-fixture";
 import {
-  type AdminSession,
-  type AdminSessionHost,
-  type AdminSessionHostRegistration,
-  registerAdminSessionHost,
-} from "../session";
+  installBrowserRequest,
+  installMemoryWriteFetch,
+  registerTestHost,
+  SESSION_PATH,
+} from "../api-request-fixture";
+import type { AdminSessionHost } from "../session";
 import {
   type AdminCredential,
   checkAdminCredential,
@@ -21,72 +21,6 @@ import {
 
 const CREDENTIAL_ID = "11111111-1111-4111-8111-111111111111";
 const COMMAND_ID = "00000000-0000-4000-8000-000000000002";
-const CSRF_TOKEN = "csrf-token";
-const SESSION_PATH = "/api/v1/admin/session?include=server_time";
-
-const SESSION: AdminSession = Object.freeze({
-  actor: "admin",
-  csrfToken: CSRF_TOKEN,
-  csrf_token: CSRF_TOKEN,
-  expiresAt: 1n,
-  absoluteExpiresAt: 2n,
-  serverTime: 0n,
-  receivedAtMillis: 0,
-});
-
-const SESSION_BODY = {
-  code: "ok",
-  message: "",
-  data: {
-    authenticated: true,
-    actor: SESSION.actor,
-    csrf_token: CSRF_TOKEN,
-    expires_at: "2026-11-19T01:00:00Z",
-    absolute_expires_at: "2026-11-20T00:00:00Z",
-    server_time: "2026-11-19T00:00:00Z",
-  },
-};
-
-interface MemoryFetch {
-  readonly requests: string[];
-  readonly writeStarted: Promise<void>;
-  restore(): void;
-}
-
-/** 内存 fetch 替身：会话 GET 直接成功，业务写入挂起到超时或取消。 */
-function installMemoryFetch(): MemoryFetch {
-  const requests: string[] = [];
-  const started = Promise.withResolvers<void>();
-  const spy = spyOn(globalThis, "fetch");
-  spy.mockImplementation(
-    Object.assign(
-      async (input: URL | RequestInfo, init?: RequestInit): Promise<Response> => {
-        const url =
-          input instanceof URL ? input.href : typeof input === "string" ? input : input.url;
-        requests.push(url);
-        if (url.startsWith(SESSION_PATH)) {
-          return Response.json(SESSION_BODY);
-        }
-        started.resolve();
-        return await new Promise<Response>((_resolve, reject) => {
-          init?.signal?.addEventListener("abort", () => reject(new Error("写请求已中止")), {
-            once: true,
-          });
-        });
-      },
-      { preconnect: () => {} },
-    ) as typeof fetch,
-  );
-  return { requests, writeStarted: started.promise, restore: () => spy.mockRestore() };
-}
-
-function registerHost(): AdminSessionHostRegistration {
-  return registerAdminSessionHost({
-    check() {},
-    writesAllowed: () => true,
-    confirmed: () => SESSION,
-  });
-}
 
 function settle(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve));
@@ -116,8 +50,8 @@ async function expectWriteBudget(
 ): Promise<void> {
   jest.useFakeTimers();
   const restoreRequest = installBrowserRequest();
-  const registration = registerHost();
-  const memory = installMemoryFetch();
+  const registration = registerTestHost();
+  const memory = installMemoryWriteFetch();
   const lifetime = new AbortController();
   try {
     const pending = start(registration.host, lifetime.signal);

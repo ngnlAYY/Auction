@@ -3,6 +3,14 @@
 import { expect, test } from "bun:test";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { err, type Result } from "@auction/web-shared/result";
+import {
+  createAdminRequestHarness,
+  jsonObjectAt,
+  type RecordedRequest,
+  SESSION_PATH,
+  TEST_SESSION_BODY,
+  valueAt,
+} from "./api-request-fixture";
 import { adminAuditFilterDefault, fetchAdminAudit } from "./audit";
 import { fetchDashboard } from "./dashboard";
 import { adminWriteFailureDisplayCode, classifyAdminWriteFailure } from "./failure";
@@ -25,7 +33,7 @@ import {
   prepareExternalAccessPauseOnce,
   submitExternalAccessPause,
 } from "./runtime-switches";
-import { type AdminSessionHost, registerAdminSessionHost } from "./session";
+import type { AdminSessionHost } from "./session";
 import { fetchAdminSettlement } from "./settlement";
 import { adminFixtureText } from "./t11-contract-fixture.test";
 
@@ -39,36 +47,19 @@ const INVALID_WRITE_RECEIPT = {
   code: INVALID_RESPONSE,
   responseStatus: null,
 } as const;
-const SESSION_PATH = "/api/v1/admin/session?include=server_time";
-const SESSION_BODY = adminFixtureText("session");
+const SESSION_BODY = JSON.stringify(TEST_SESSION_BODY);
 
 type Run<T> = (host: AdminSessionHost, signal: AbortSignal) => Promise<T>;
-type RecordedRequest = { readonly method: string; readonly url: string; readonly body: string };
 
 function requireOk<T>(result: Result<T, unknown>): T {
   if (!result.ok) throw new Error(`样本应通过，实际错误 ${JSON.stringify(result.error)}`);
   return result.value;
 }
 
-function object(value: unknown): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error("样本字段应为 JSON 对象");
-  }
-  // 上方已确认非数组对象，调用方只传共享解析器生成的 JSON 值。
-  return value as Record<string, unknown>;
-}
-
-function valueAt(value: unknown, path: string): unknown {
-  let current = value;
-  for (const key of path.split("/").slice(1)) {
-    current = Array.isArray(current) ? current[Number(key)] : object(current)[key];
-  }
-  return current;
-}
-
+/** 只改写样本里已有的字段，避免替身把缺失字段悄悄补上。 */
 function setAt(value: unknown, path: string, next: unknown): void {
   const separator = path.lastIndexOf("/");
-  const target = object(valueAt(value, path.slice(0, separator)));
+  const target = jsonObjectAt(value, path.slice(0, separator));
   const field = path.slice(separator + 1);
   expect(Object.hasOwn(target, field)).toBe(true);
   target[field] = next;
@@ -82,61 +73,14 @@ async function withReplies<T>(
     requests: readonly RecordedRequest[],
   ) => Promise<T>,
 ): Promise<T> {
-  const originalFetch = globalThis.fetch;
-  const OriginalRequest = globalThis.Request;
-  const session = requireOk(parseJson(SESSION_BODY));
-  const actor = valueAt(session, "/data/actor");
-  const csrfToken = valueAt(session, "/data/csrf_token");
-  if (typeof actor !== "string" || typeof csrfToken !== "string") {
-    throw new Error("会话样本缺少身份或 CSRF token");
-  }
-  const { host, release } = registerAdminSessionHost({
-    check() {},
-    writesAllowed: () => true,
-    confirmed: () => ({
-      actor,
-      csrfToken,
-      csrf_token: csrfToken,
-      expiresAt: 1n,
-      absoluteExpiresAt: 2n,
-      serverTime: 0n,
-      receivedAtMillis: 0,
-    }),
-  });
-  const requests: RecordedRequest[] = [];
+  const harness = createAdminRequestHarness();
   try {
-    globalThis.Request = class extends OriginalRequest {
-      constructor(input: ConstructorParameters<typeof Request>[0], init?: RequestInit) {
-        super(
-          typeof input === "string" ? new URL(input, "https://auction.test").href : input,
-          init,
-        );
-      }
-    };
-    globalThis.fetch = Object.assign(
-      async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-        const url =
-          input instanceof URL ? input.href : typeof input === "string" ? input : input.url;
-        const responseBody = bodies[requests.length];
-        requests.push({
-          method: init?.method ?? "GET",
-          url,
-          body: typeof init?.body === "string" ? init.body : "",
-        });
-        if (responseBody === undefined) throw new Error(`未预期的请求 ${url}`);
-        return new Response(responseBody);
-      },
-      {
-        preconnect() {
-          throw new Error("请求替身不应预连接");
-        },
-      },
-    );
+    const { host } = harness.registerHost();
+    harness.installBrowserRequest();
+    const requests = harness.installFetch(bodies.map((body) => ({ body })));
     return await run(host, new AbortController().signal, requests);
   } finally {
-    globalThis.fetch = originalFetch;
-    globalThis.Request = OriginalRequest;
-    release();
+    harness.cleanup();
   }
 }
 
@@ -506,7 +450,7 @@ test("实时重放回执拒绝事件序号的小数词法", async () => {
   const failureId = valueAt(failures, "/data/failures/0/id");
   const originalEventId = valueAt(failures, "/data/failures/0/event_id");
   const streamKey = valueAt(failures, "/data/failures/0/stream_key");
-  const event = object(valueAt(events, "/data/events/0"));
+  const event = jsonObjectAt(events, "/data/events/0");
   if (
     typeof failureId !== "string" ||
     typeof originalEventId !== "string" ||

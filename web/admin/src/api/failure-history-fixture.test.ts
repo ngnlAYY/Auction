@@ -15,7 +15,13 @@ import {
 } from "../surface/pending";
 import { createPendingHarness, waitForAttempt } from "../surface/pending/pending-command-fixture";
 import type { CommandSource } from "../surface/pending/sources";
-import { installBrowserRequest } from "./api-request-fixture";
+import {
+  installBrowserRequest,
+  registerTestHost,
+  SESSION_PATH as SESSION_URL,
+  TEST_SESSION,
+  TEST_SESSION_BODY,
+} from "./api-request-fixture";
 import {
   type AdminWriteFailure,
   adminWriteFailureDisplayCode,
@@ -23,31 +29,9 @@ import {
   writeOutcomeUnknown,
 } from "./failure";
 import { prepareMailTemplateAttemptOnce, submitMailTemplate } from "./notification-templates";
-import { type AdminSession, registerAdminSessionHost } from "./session";
+import type { AdminSession } from "./session";
 import { spyOnBrowserFetch } from "./t1-request-fixture.test";
 
-const SESSION: AdminSession = {
-  actor: "operator",
-  csrfToken: "csrf-token",
-  csrf_token: "csrf-token",
-  expiresAt: 0n,
-  absoluteExpiresAt: 0n,
-  serverTime: 0n,
-  receivedAtMillis: 0,
-};
-const SESSION_BODY = {
-  code: "ok",
-  message: "",
-  data: {
-    authenticated: true,
-    actor: SESSION.actor,
-    csrf_token: SESSION.csrfToken,
-    expires_at: "2026-11-19T01:00:00Z",
-    absolute_expires_at: "2026-11-20T00:00:00Z",
-    server_time: "2026-11-19T00:00:00Z",
-  },
-};
-const SESSION_URL = "/api/v1/admin/session?include=server_time";
 const TEMPLATE_KEY = "settlement_seller_payout";
 const WRITE_URL = "/api/v1/admin/mail-templates/settlement_seller_payout";
 const SETTLED_BY_HISTORY = {
@@ -62,11 +46,10 @@ async function withPendingCommands<T>(
 ): Promise<T> {
   const checks: string[] = [];
   let dispose = (): void => {};
-  const registration = registerAdminSessionHost({
+  const registration = registerTestHost({
     check: () => {
       checks.push("check");
     },
-    writesAllowed: () => true,
     confirmed: () => session,
   });
   try {
@@ -189,7 +172,7 @@ export async function runMailTemplateHistory(
   try {
     const fetch = spyOnBrowserFetch();
     try {
-      await withPendingCommands(SESSION, async (host, commands, checks) => {
+      await withPendingCommands(TEST_SESSION, async (host, commands, checks) => {
         let reply: HistoryRetry | null =
           firstUnknownReply === undefined
             ? null
@@ -203,7 +186,7 @@ export async function runMailTemplateHistory(
           if (input === SESSION_URL && method === "GET") {
             return reply?.target === "session"
               ? new Response(reply.body, { status: reply.status })
-              : Response.json(SESSION_BODY);
+              : Response.json(TEST_SESSION_BODY);
           }
           if (input === WRITE_URL && method === "PUT" && typeof init?.body === "string") {
             writeBodies.push(init.body);

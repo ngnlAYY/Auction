@@ -5,7 +5,7 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import { ok } from "@auction/web-shared/result";
 import { createComponent, createRoot } from "solid-js";
-import { registerAdminSessionHost } from "../../../api/session";
+import { registerTestHost } from "../../../api/api-request-fixture";
 import type { LocalTimeError } from "../../../api/validation";
 import {
   DELIVERY_RENDER,
@@ -39,11 +39,7 @@ function fillSender(dom: DeliveryDocument): void {
 }
 
 test("invalid_field_leaves_preview_idle_with_a_local_issue", async () => {
-  const session = registerAdminSessionHost({
-    check() {},
-    writesAllowed: () => true,
-    confirmed: () => null,
-  });
+  const session = registerTestHost({ confirmed: () => null });
   try {
     await withPreviewApi(
       () => {
