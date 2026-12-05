@@ -229,3 +229,139 @@ fn parse_base(value: &str) -> Option<f64> {
     let parsed = value.parse::<f64>().ok()?;
     parsed.is_finite().then_some(parsed).filter(|value| (0.0..=1_000_000.0).contains(value))
 }
+
+#[cfg(test)]
+mod tests {
+    use auction_application::mail::EquipmentSourceDetailCode as EquipmentParseError;
+
+    use super::{
+        declares_base, extract_equipment_page, has_stat_marker, parse_base, parse_main_stat,
+        starts_stat_value,
+    };
+
+    fn page(inner: &str) -> Vec<u8> {
+        format!("<html><body><div class=\"showequip\">{inner}</div></body></html>").into_bytes()
+    }
+
+    fn err(body: &[u8]) -> EquipmentParseError {
+        match extract_equipment_page(body) {
+            Err(error) => error,
+            Ok(_) => panic!("应当失败"),
+        }
+    }
+
+    #[test]
+    fn extracts_main_and_grouped_stats() {
+        let body = page(
+            r#"<div>Peerless Axe</div><div><div class="eqt">Soulbound</div><div class="eq">
+            <div title="Base: 12.5">+13.7 Attack Damage</div><div title="plain note">just text</div>
+            <div class="ex"><div><span>Fire</span><span>+1,200</span><span>%</span></div></div>
+            <div class="ep"><div>Mitigation</div><div title="Base: 3"><span>Fire</span><span>+2.5</span></div></div>
+            </div></div>"#,
+        );
+        let fields = extract_equipment_page(&body).expect("解析");
+        assert_eq!(fields.name, "Peerless Axe");
+        assert_eq!(fields.header, "Soulbound");
+        assert_eq!(fields.stats["Attack Damage"].value, "+13.7");
+        assert_eq!(fields.stats["Attack Damage"].base, Some(12.5));
+        assert_eq!(fields.stats["Fire"].value, "+1200");
+        assert_eq!(fields.stats["Fire"].base, None);
+        assert_eq!(fields.stats["Mitigation / Fire"].value, "+2.5");
+        assert_eq!(fields.stats["Mitigation / Fire"].base, Some(3.0));
+        assert_eq!(fields.stats.len(), 3);
+    }
+
+    #[test]
+    fn rejects_malformed_pages_fail_closed() {
+        let ok_details = r#"<div><div class="eqt">H</div><div class="eq"><div title="Base: 1">+1 A</div></div></div>"#;
+        let cases: Vec<(Vec<u8>, EquipmentParseError)> = vec![
+            (vec![0xff, 0xfe], EquipmentParseError::PageStructure),
+            (b"<html></html>".to_vec(), EquipmentParseError::PageStructure),
+            (page("<div>Name</div>"), EquipmentParseError::PageStructure),
+            (page(&format!("<div></div>{ok_details}")), EquipmentParseError::InvalidName),
+            (
+                format!("<div class=\"showequip\"><div>N</div>{ok_details}</div><div class=\"showequip\"></div>")
+                    .into_bytes(),
+                EquipmentParseError::PageStructure,
+            ),
+            (
+                page(r#"<div>N</div><div><div class="eq"><div title="Base: 1">+1 A</div></div></div>"#),
+                EquipmentParseError::PageStructure,
+            ),
+            (
+                page(r#"<div>N</div><div><div class="eqt">a</div><div class="eqt">b</div><div class="eq"></div></div>"#),
+                EquipmentParseError::PageStructure,
+            ),
+            (page(r#"<div>N</div><div><div class="eqt">H</div><p>x</p></div>"#), EquipmentParseError::PageStructure),
+            // 缺失或损坏的 Base、空属性集、重复键、坏单位、分组缺列
+            (
+                page(r#"<div>N</div><div><div class="eqt">H</div><div class="eq"><div>+1 A</div></div></div>"#),
+                EquipmentParseError::InvalidAttributes,
+            ),
+            (
+                page(r#"<div>N</div><div><div class="eqt">H</div><div class="eq"><div title="Base: x">+1 A</div></div></div>"#),
+                EquipmentParseError::InvalidAttributes,
+            ),
+            (
+                page(r#"<div>N</div><div><div class="eqt">H</div><div class="eq"><div title="note">hi</div></div></div>"#),
+                EquipmentParseError::InvalidAttributes,
+            ),
+            (
+                page(r#"<div>N</div><div><div class="eqt">H</div><div class="eq"><div title="Base: 1">+1 A</div><div title="Base: 2">+2 A</div></div></div>"#),
+                EquipmentParseError::InvalidAttributes,
+            ),
+            (
+                page(r#"<div>N</div><div><div class="eqt">H</div><div class="eq"><div class="ex"><div><span>F</span><span>+1</span><span>z</span></div></div></div></div>"#),
+                EquipmentParseError::InvalidAttributes,
+            ),
+            (
+                page(r#"<div>N</div><div><div class="eqt">H</div><div class="eq"><div class="ex"><div><span>F</span><span>+1</span><span>%</span><span>%</span></div></div></div></div>"#),
+                EquipmentParseError::InvalidAttributes,
+            ),
+            (
+                page(r#"<div>N</div><div><div class="eqt">H</div><div class="eq"><div class="ex"><div title="Base: 1"><span>F</span></div></div></div></div>"#),
+                EquipmentParseError::InvalidAttributes,
+            ),
+            (
+                page(r#"<div>N</div><div><div class="eqt">H</div><div class="eq"><div class="ex"><div><span>F</span><span>1</span></div></div></div></div>"#),
+                EquipmentParseError::InvalidAttributes,
+            ),
+            // ep 分组：缺标题、标题含子元素/Base/数值标记
+            (
+                page(r#"<div>N</div><div><div class="eqt">H</div><div class="eq"><div class="ep"></div></div></div>"#),
+                EquipmentParseError::InvalidAttributes,
+            ),
+            (
+                page(r#"<div>N</div><div><div class="eqt">H</div><div class="eq"><div class="ep"><div><b>G</b></div><div><span>F</span><span>+1</span></div></div></div></div>"#),
+                EquipmentParseError::InvalidAttributes,
+            ),
+            (
+                page(r#"<div>N</div><div><div class="eqt">H</div><div class="eq"><div class="ep"><div>G +1</div><div><span>F</span><span>+1</span></div></div></div></div>"#),
+                EquipmentParseError::InvalidAttributes,
+            ),
+        ];
+        for (index, (body, expected)) in cases.iter().enumerate() {
+            assert_eq!(&err(body), expected, "case {index}");
+        }
+    }
+
+    #[test]
+    fn stat_helpers_classify_text() {
+        assert!(declares_base(Some("  Base: 1")));
+        assert!(!declares_base(Some("note")) && !declares_base(None));
+        for (text, expected) in
+            [("+1", true), ("-.5", true), ("+", false), ("+a", false), ("1", false), ("", false)]
+        {
+            assert_eq!(starts_stat_value(text), expected, "{text}");
+        }
+        assert!(has_stat_marker("Attack +3 x") && !has_stat_marker("Attack"));
+        assert_eq!(parse_main_stat("+1,000 Max HP"), Some(("Max HP".into(), "+1000".into())));
+        for bad in ["-5 A", "+5", "5 A", "+x A"] {
+            assert_eq!(parse_main_stat(bad), None, "{bad}");
+        }
+        assert_eq!(parse_base(" Base: 2.5 "), Some(2.5));
+        for bad in ["2.5", "Base: -1", "Base: 1000001", "Base: NaN", "Base: inf", "Base:"] {
+            assert_eq!(parse_base(bad), None, "{bad}");
+        }
+    }
+}
