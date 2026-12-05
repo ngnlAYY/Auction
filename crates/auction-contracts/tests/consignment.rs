@@ -228,6 +228,13 @@ fn public_serialization_matches_the_field_whitelist() {
         with_field(equipment, "equipment_url", Value::Null),
         "快照附带装备链接",
     );
+    // 别名与正式名共用同一条单行文本规则与 512 字节上限。
+    let alias = with_field(equipment, "alt_name", json!("Fixture alias"));
+    assert!(serde_json::from_value::<EquipmentView>(alias).is_ok());
+    assert_rejects::<EquipmentView>(
+        with_field(equipment, "alt_name", json!("a".repeat(513))),
+        "别名超过长度上限",
+    );
 }
 
 #[test]
@@ -580,6 +587,20 @@ fn direct_command_result_binds_progress_to_the_registered_receipt() {
         "免登录挂单出现寄售状态",
     );
     assert_rejects::<DirectCommandResult>(with_field(&wire, "listing", Value::Null), "受理缺挂单");
+    // 终态原因只能配它固定归属的终态；已展示是免登录挂单的正常进度。
+    for (state, reason, accepted) in [
+        ("displayed", Value::Null, true),
+        ("closed", json!("seller_cancelled"), true),
+        ("expired", json!("display_expired"), true),
+        ("rejected", json!("not_tradeable"), true),
+        ("resolving", json!("service_disabled"), false),
+    ] {
+        let mut progress = with_field(&listing, "effective_state", json!(state));
+        progress["effective_reason"] = reason;
+        let decoded =
+            serde_json::from_value::<DirectCommandResult>(with_field(&wire, "listing", progress));
+        assert_eq!(decoded.is_ok(), accepted, "{state}");
+    }
     let rejected: Value = decode(public_fixture!("command-rejected"));
     let rejected = json!({ "result": rejected["data"].clone(), "listing": Value::Null });
     let _: DirectCommandResult = serde_json::from_value(rejected.clone()).unwrap();

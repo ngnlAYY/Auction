@@ -1,6 +1,8 @@
 //! 寄售用例与内存假实现的行为测试。
 
+use std::future;
 use std::sync::Arc;
+use std::sync::Mutex;
 
 use auction_domain::CommandId;
 use auction_domain::SettlementWorld;
@@ -16,6 +18,10 @@ use super::{DepositCommandService, StartDispositionWriteInput};
 use crate::ports::consignment::deposit::test_support::FakeDepositStore;
 use crate::ports::consignment::{AdminDepositAction, DispositionAction, WriteStart};
 use crate::ports::consignment::{ConsignmentError, DepositBusinessRejection};
+use crate::ports::consignment::{ConsignmentFuture, SeasonNoticeCommand, SeasonNoticeReceipt};
+use crate::ports::consignment::{
+    SeasonCloseCommand, SeasonCloseReceipt, SeasonCloseTarget, SeasonStore,
+};
 use crate::ports::test_support::block_on;
 
 const SELLER: u128 = 7;
@@ -223,6 +229,66 @@ fn identity_allowlist_and_two_seasons_are_replaceable() {
         snapshot.frozen_season.as_ref().map(|season| season.season_id.as_str()),
         Some("2026-11-01")
     );
+}
+
+/// 只记下收到的季末关闭命令；关闭规则由存储实现，在数据库测试里覆盖。
+#[derive(Default)]
+struct RecordingSeasons(Mutex<Vec<SeasonCloseCommand>>);
+
+impl SeasonStore for RecordingSeasons {
+    fn queue_season_notice(
+        &self,
+        _command: SeasonNoticeCommand,
+    ) -> ConsignmentFuture<'_, SeasonNoticeReceipt> {
+        Box::pin(future::ready(Err(ConsignmentError::Unavailable)))
+    }
+
+    fn close_season(
+        &self,
+        command: SeasonCloseCommand,
+    ) -> ConsignmentFuture<'_, SeasonCloseReceipt> {
+        let receipt = SeasonCloseReceipt::closed(
+            command.command_id,
+            command.season.season_id.clone(),
+            command.target,
+            Vec::new(),
+        );
+        self.0.lock().expect("记录锁").push(command);
+        Box::pin(future::ready(Ok(receipt)))
+    }
+}
+
+/// 不变量 1：季末关闭的命令 ID 与请求摘要只由季和目标决定，迟跑或重试的任务落在同一条账本记录上。
+#[test]
+fn season_close_derives_one_command_per_season_and_target() {
+    let fake = Arc::new(FakeDepositStore::new());
+    let seasons = Arc::new(RecordingSeasons::default());
+    let service =
+        DepositCommandService::new(fake.clone(), fake.clone(), fake.clone(), fake, seasons.clone());
+    let current = season(Timestamp::UNIX_EPOCH + auction_time::Duration::hours(2));
+    let next = FrozenSeason { season_id: "2026-12-01".to_owned(), ..current };
+    let world = SeasonCloseTarget::World(SettlementWorld::Isekai);
+    for (season, target) in [
+        (&current, world),
+        (&current, world),
+        (&current, SeasonCloseTarget::Listing(Uuid::from_u128(LISTING))),
+        (&next, world),
+    ] {
+        let receipt = block_on(service.close_season(season.clone(), target)).expect("季末关闭");
+        assert_eq!(
+            (receipt.season_id.as_str(), receipt.target),
+            (season.season_id.as_str(), target)
+        );
+    }
+    let recorded = seasons.0.lock().expect("记录锁");
+    let [first, retry, other_target, other_season] = recorded.as_slice() else {
+        panic!("应记下四条命令")
+    };
+    assert_eq!((first.command_id, first.request_hash), (retry.command_id, retry.request_hash));
+    for other in [other_target, other_season] {
+        assert_ne!(first.command_id, other.command_id);
+        assert_ne!(first.request_hash, other.request_hash);
+    }
 }
 
 #[test]

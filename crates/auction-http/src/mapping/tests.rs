@@ -7,6 +7,7 @@ use auction_application::consignment::{
 use auction_time::Timestamp;
 use serde_json::{Value, json};
 
+use crate::mapping::equipment_level;
 use crate::mapping::equipment_view;
 
 fn keys(value: &Value) -> Vec<&str> {
@@ -51,6 +52,14 @@ fn equipment_view_keeps_only_whitelisted_fields_and_sorted_stats() {
         ]
     );
     assert_eq!(wire["level"], json!({"kind": "assigned", "value": 42}));
+    // 未分配与魂绑各有自己的 kind，不能折叠成同一种“没有等级”。
+    for (level, kind) in [
+        (ListingEquipmentLevel::Unassigned, "unassigned"),
+        (ListingEquipmentLevel::Soulbound, "soulbound"),
+    ] {
+        let level = serde_json::to_value(equipment_level(level)).expect("等级 JSON");
+        assert_eq!(level, json!({"kind": kind}));
+    }
     assert_eq!(wire["source"], "hvdata-equip-v1");
     assert_eq!(wire["alt_name"], "装备别名");
     assert_eq!(keys(&wire["stat_groups"][0]), ["name", "stats"]);
