@@ -1,4 +1,4 @@
-//! 订单阶段闭集，以及阶段组合与订单态的一致性规则。
+//! 订单阶段闭集；阶段组合与订单态的一致性由领域 `project_order_stages` 投影保证。
 
 use crate::dto::public::consignment::wire_v2::string_enum;
 
@@ -117,83 +117,5 @@ string_enum! {
         Verify => "verify",
         /// 受限权利领取。
         Claim => "claim",
-    }
-}
-
-/// 阶段组合与订单态是否相容。`reconcile` 吸收矛盾组合，但不放宽适用性：
-/// 成交订单一定有付款腿，撤回订单的三条资金腿一定不适用。
-/// 领域投影 `project_order_stages` 与本函数各写一次，由共享夹具互核。
-pub(in crate::dto) fn stages_match(
-    kind: OrderKindV2,
-    state: OrderStateV2,
-    delivery: DeliveryStageV2,
-    payment: PaymentStageV2,
-    payout: LegStageV2,
-    refund: LegStageV2,
-) -> bool {
-    use DeliveryStageV2 as D;
-    use LegStageV2 as L;
-    use OrderStateV2 as S;
-    use PaymentStageV2 as P;
-
-    let unknown = delivery == D::Unknown
-        || payment == P::Unknown
-        || payout == L::Unknown
-        || refund == L::Unknown;
-    if unknown && state != S::Reconcile {
-        return false;
-    }
-    let before_claim = matches!(delivery, D::NotStarted | D::Prepared | D::InFlight | D::Sent);
-    // 退款权转移的前提是原件已证退回或封闭（或从未起写）；prepared、in_flight、sent 仍可能被确领。
-    let settled = matches!(delivery, D::NotStarted | D::Returned | D::Closed);
-    let pre_payout = matches!(payout, L::NotApplicable | L::Blocked);
-    let closed_leg = matches!(payout, L::NotApplicable | L::Closed);
-    let active =
-        |leg: L| matches!(leg, L::Blocked | L::Ready | L::Reserved | L::Sent | L::Returned);
-    match kind {
-        OrderKindV2::Sale => match state {
-            S::Reconcile => payment != P::NotApplicable,
-            S::AwaitingPayment => {
-                payment == P::Unpaid && before_claim && pre_payout && refund == L::NotApplicable
-            }
-            S::AwaitingHandoff => {
-                payment == P::Certified && before_claim && pre_payout && refund == L::NotApplicable
-            }
-            S::AwaitingPayout => {
-                payment == P::Certified
-                    && delivery == D::Claimed
-                    && active(payout)
-                    && refund == L::NotApplicable
-            }
-            S::Refunding => payment == P::Certified && settled && closed_leg && active(refund),
-            S::Completed => {
-                delivery == D::Claimed
-                    && payment == P::Certified
-                    && payout == L::Claimed
-                    && refund == L::NotApplicable
-            }
-            S::Cancelled => {
-                settled
-                    && closed_leg
-                    && ((payment == P::Closed && matches!(refund, L::NotApplicable | L::Closed))
-                        || (payment == P::Certified && refund == L::Claimed))
-            }
-            S::Withdrawing => false,
-        },
-        OrderKindV2::Withdrawal => {
-            if payment != P::NotApplicable
-                || payout != L::NotApplicable
-                || refund != L::NotApplicable
-            {
-                return false;
-            }
-            match state {
-                S::Reconcile => true,
-                S::Withdrawing => before_claim || delivery == D::Returned,
-                S::Completed => delivery == D::Claimed,
-                S::Cancelled => matches!(delivery, D::NotStarted | D::Returned | D::Closed),
-                _ => false,
-            }
-        }
     }
 }

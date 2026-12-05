@@ -1,4 +1,5 @@
-//! 订单阶段投影的矩阵向量，与契约 crate 的 `OrderV2` 校验共用同一份夹具互核。
+//! 订单阶段投影的矩阵向量；同一份夹具也供契约 crate 确认每种投影组合都能被 `OrderV2` 解码，
+//! 其中的 `invalid` 段只由 web/contracts 的阶段校验使用。
 
 // 集成测试目标只含测试代码，断言直接解包。
 #![allow(clippy::unwrap_used, clippy::expect_used)]

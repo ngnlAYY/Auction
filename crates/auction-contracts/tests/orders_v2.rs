@@ -333,13 +333,11 @@ fn stage_matrix_is_shared_with_the_domain_projection() {
         }
         wire
     };
+    // 每个用例的阶段由领域 `project_order_stages` 按同一夹具逐项核对
+    // （auction-domain 的 order_stage_vectors）；这里确认领域投影出的每种组合都被订单 DTO 接受。
     for case in matrix["cases"].as_array().unwrap() {
         let kind = case["facts"]["kind"].as_str().unwrap();
         accepts::<OrderV2>(stamped(kind, &case["stages"]), case["name"].as_str().unwrap());
-    }
-    for case in matrix["invalid"].as_array().unwrap() {
-        let kind = case["kind"].as_str().unwrap();
-        rejects::<OrderV2>(stamped(kind, &case["stages"]), case["name"].as_str().unwrap());
     }
     // 订单没有可执行动作。
     rejects::<OrderV2>(with(&buyer(), json!({"allowed_actions": ["claim"]})), "订单出现动作");

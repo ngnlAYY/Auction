@@ -15,7 +15,6 @@ use crate::OrderKindV2;
 use crate::OrderStateV2;
 use crate::PaymentStageV2;
 use crate::deserialize_required_option;
-use crate::dto::public::consignment::order_v2::stages_match;
 use crate::dto::public::consignment::wire::checked_text;
 use crate::dto::public::consignment::wire::json_object;
 use crate::dto::public::consignment::wire::text;
@@ -109,16 +108,6 @@ impl AdminOrderV2 {
                     return Err("撤回订单不得带价格、期限、金额或买家");
                 }
             }
-        }
-        if !stages_match(
-            self.kind,
-            self.order_state,
-            self.delivery_stage,
-            self.payment_stage,
-            self.payout_stage,
-            self.refund_stage,
-        ) {
-            return Err("订单阶段组合与订单态矛盾");
         }
         Ok(())
     }

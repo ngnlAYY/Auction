@@ -101,16 +101,6 @@ impl OrderV2 {
                 }
             }
         }
-        if !stage::stages_match(
-            self.kind,
-            self.order_state,
-            self.delivery_stage,
-            self.payment_stage,
-            self.payout_stage,
-            self.refund_stage,
-        ) {
-            return Err("订单阶段组合与订单态矛盾");
-        }
         Ok(())
     }
 
