@@ -23,8 +23,8 @@ use auction_application::consignment::{
     SetOperationsHoldCommand, StartDispositionWriteCommand, WithdrawDepositCommand,
     WithdrawDepositReceipt, WriteStartOutcome,
 };
-use auction_application::core::{RequestHash, SessionError};
-use auction_application::public::{AdminLoginResult, AdminSessionIdentity, AdminSessionPort};
+use auction_application::core::RequestHash;
+use auction_application::public::AdminSessionPort;
 use auction_domain::consignment::deposit::EnvelopeItemKind;
 use auction_domain::consignment::deposit::QuarantineReason;
 use auction_domain::consignment::deposit::ReleaseKind;
@@ -46,6 +46,7 @@ use super::{AdminDepositCapabilities, AdminDepositState, mount};
 use crate::admin::ADMIN_CSRF_HEADER;
 use crate::admin::consignment::AdminConsignmentState;
 use crate::admin::consignment::mount as mount_v1_admin;
+use crate::admin::consignment::tests::sessions::PlaceholderSessions;
 use crate::middleware::security::{AdminHttpSecurity, HttpSecurityOptions};
 use crate::state::AdminApiState;
 
@@ -61,7 +62,6 @@ const CLOSED: Uuid = fixture_uuid(0x57);
 const COMMAND: Uuid = fixture_uuid(0x60);
 const OTHER_COMMAND: Uuid = fixture_uuid(0x61);
 const HOLD: Uuid = fixture_uuid(0x70);
-const ACTOR: &str = "fixture-admin";
 const ORIGIN: &str = "https://admin.example.invalid";
 const REASON: &str = "运营夹具：重复记录";
 
@@ -643,66 +643,6 @@ impl ListingCommandStore for Backend {
     }
 }
 
-#[derive(Default)]
-struct Sessions;
-
-impl Sessions {
-    fn authenticate(
-        &self,
-        token: String,
-        csrf: String,
-        now: Timestamp,
-    ) -> Result<AdminSessionIdentity, SessionError> {
-        if token != "session-placeholder" || csrf != "csrf-placeholder" {
-            return Err(SessionError::Unauthenticated);
-        }
-        Ok(AdminSessionIdentity {
-            actor: ACTOR.to_owned(),
-            expires_at: now,
-            absolute_expires_at: now,
-        })
-    }
-}
-
-impl AdminSessionPort for Sessions {
-    fn login(
-        &self,
-        _actor: String,
-        _secret: Vec<u8>,
-        _now: Timestamp,
-    ) -> auction_application::core::ApplicationFuture<'_, AdminLoginResult> {
-        Box::pin(async { Err(SessionError::Unauthenticated.into()) })
-    }
-
-    fn current(
-        &self,
-        token: String,
-        csrf: String,
-        now: Timestamp,
-    ) -> auction_application::core::ApplicationFuture<'_, AdminSessionIdentity> {
-        let result = self.authenticate(token, csrf, now).map_err(Into::into);
-        Box::pin(async move { result })
-    }
-
-    fn touch(
-        &self,
-        token: String,
-        csrf: String,
-        now: Timestamp,
-    ) -> auction_application::core::ApplicationFuture<'_, AdminSessionIdentity> {
-        let result = self.authenticate(token, csrf, now).map_err(Into::into);
-        Box::pin(async move { result })
-    }
-
-    fn logout(
-        &self,
-        _token: String,
-        _now: Timestamp,
-    ) -> auction_application::core::ApplicationFuture<'_, ()> {
-        Box::pin(async { Ok(()) })
-    }
-}
-
 #[derive(Clone)]
 struct TestState {
     admin: AdminApiState,
@@ -745,7 +685,7 @@ fn setup(backend: &Arc<Backend>, enabled: bool) -> TestState {
         trusted_unix_proxy: false,
     })
     .expect("Admin 安全策略");
-    let session: Arc<dyn AdminSessionPort> = Arc::new(Sessions);
+    let session: Arc<dyn AdminSessionPort> = Arc::new(PlaceholderSessions);
     let admin = AdminApiState::new(
         Some(session),
         None,

@@ -13,11 +13,8 @@ use auction_application::consignment::{
     LossCaseState, ManualRelistService, RelistCommand, RelistReceipt, SellerLossCaseRead,
     SellerLossCaseRecord,
 };
-use auction_application::core::{ApplicationFuture, RequestHash, SessionError};
-use auction_application::public::{
-    PublicLoginResult, PublicSessionIdentity, PublicSessionPort, PublicSessionPreferenceResult,
-    SetPublicSessionPreferenceCommand,
-};
+use auction_application::core::RequestHash;
+use auction_application::public::PublicSessionPort;
 use auction_contracts::PUBLIC_EXPECTED_USER_ID_HEADER;
 use auction_domain::UserId;
 use auction_domain::consignment::{ListingPrice, ListingVersion};
@@ -34,6 +31,7 @@ use uuid::Uuid;
 use super::{RecoveryCapabilities, RecoveryState, mount};
 use crate::middleware::boundary::{HttpBoundary, enforce};
 use crate::middleware::security::{HttpSecurityOptions, PublicHttpSecurity};
+use crate::public::consignment::tests::sessions::TokenSessions;
 use crate::public::consignment::{ConsignmentCapabilities, ConsignmentState};
 use crate::state::PublicApiState;
 
@@ -130,63 +128,6 @@ impl SellerLossCaseRead for Losses {
     }
 }
 
-struct Sessions;
-
-impl PublicSessionPort for Sessions {
-    fn current(
-        &self,
-        token: String,
-        _now: Timestamp,
-    ) -> ApplicationFuture<'_, PublicSessionIdentity> {
-        Box::pin(async move {
-            let user_id = match token.as_str() {
-                "seller" => SELLER,
-                "other" => OTHER,
-                _ => return Err(SessionError::Unauthenticated.into()),
-            };
-            Ok(PublicSessionIdentity {
-                user_id,
-                username: "FixtureUser".to_owned(),
-                expires_at: None,
-                absolute_expires_at: None,
-            })
-        })
-    }
-
-    fn inspect(
-        &self,
-        _token: String,
-        _now: Timestamp,
-    ) -> ApplicationFuture<'_, PublicSessionIdentity> {
-        Box::pin(async { Err(SessionError::Unauthenticated.into()) })
-    }
-
-    fn login(&self, _key: Vec<u8>, _now: Timestamp) -> ApplicationFuture<'_, PublicLoginResult> {
-        Box::pin(async { Err(SessionError::Unauthenticated.into()) })
-    }
-
-    fn logout(&self, _token: String, _now: Timestamp) -> ApplicationFuture<'_, ()> {
-        Box::pin(async { Ok(()) })
-    }
-
-    fn get_preference(
-        &self,
-        _token: String,
-        _now: Timestamp,
-    ) -> ApplicationFuture<'_, PublicSessionPreferenceResult> {
-        Box::pin(async { Err(SessionError::Unauthenticated.into()) })
-    }
-
-    fn set_preference(
-        &self,
-        _token: String,
-        _command: SetPublicSessionPreferenceCommand,
-        _now: Timestamp,
-    ) -> ApplicationFuture<'_, PublicSessionPreferenceResult> {
-        Box::pin(async { Err(SessionError::Unauthenticated.into()) })
-    }
-}
-
 #[derive(Clone)]
 struct TestState {
     base: PublicApiState,
@@ -229,7 +170,10 @@ fn router_with(relists: &Arc<Relists>, losses: &Arc<Losses>, enabled: bool) -> R
         trusted_unix_proxy: false,
     })
     .expect("安全策略");
-    let session: Arc<dyn PublicSessionPort> = Arc::new(Sessions);
+    let session: Arc<dyn PublicSessionPort> = Arc::new(TokenSessions {
+        username: "FixtureUser",
+        users: vec![("seller", SELLER), ("other", OTHER)],
+    });
     let base = PublicApiState::new(
         None,
         None,

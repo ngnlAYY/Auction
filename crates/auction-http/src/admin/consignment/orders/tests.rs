@@ -10,10 +10,8 @@ use auction_application::consignment::{
     OrderAdminService, OrderAdminStore, OrderResolveAction, OrderResolveReceipt,
     RecheckOrderCommand, RecheckOrderReceipt, ResolveOrderCommand,
 };
-use auction_application::core::{ApplicationFuture, SessionError};
-use auction_application::public::{AdminLoginResult, AdminSessionIdentity, AdminSessionPort};
+use auction_application::public::AdminSessionPort;
 use auction_domain::CommandId;
-use auction_time::Timestamp;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::extract::ConnectInfo;
@@ -26,13 +24,13 @@ use uuid::Uuid;
 use super::{AdminOrderWriteCapabilities, AdminOrderWriteState, mount_writes};
 use crate::admin::ADMIN_CSRF_HEADER;
 use crate::admin::consignment::AdminConsignmentState;
+use crate::admin::consignment::tests::sessions::PlaceholderSessions;
 use crate::middleware::security::{AdminHttpSecurity, HttpSecurityOptions};
 use crate::state::AdminApiState;
 
 const CONTRACT: Uuid = fixture_uuid(0x10);
 const EVIDENCE: Uuid = fixture_uuid(0x13);
 const COMMAND: Uuid = fixture_uuid(0x20);
-const ACTOR: &str = "fixture-admin";
 const ORIGIN: &str = "https://admin.example.invalid";
 
 const fn fixture_uuid(suffix: u128) -> Uuid {
@@ -116,60 +114,6 @@ impl OrderAdminStore for FakeOrders {
     }
 }
 
-struct Sessions;
-
-impl Sessions {
-    fn authenticate(
-        token: &str,
-        csrf: &str,
-        now: Timestamp,
-    ) -> Result<AdminSessionIdentity, SessionError> {
-        if token != "session-placeholder" || csrf != "csrf-placeholder" {
-            return Err(SessionError::Unauthenticated);
-        }
-        Ok(AdminSessionIdentity {
-            actor: ACTOR.to_owned(),
-            expires_at: now,
-            absolute_expires_at: now,
-        })
-    }
-}
-
-impl AdminSessionPort for Sessions {
-    fn login(
-        &self,
-        _actor: String,
-        _secret: Vec<u8>,
-        _now: Timestamp,
-    ) -> ApplicationFuture<'_, AdminLoginResult> {
-        Box::pin(async { Err(SessionError::Unauthenticated.into()) })
-    }
-
-    fn current(
-        &self,
-        token: String,
-        csrf: String,
-        now: Timestamp,
-    ) -> ApplicationFuture<'_, AdminSessionIdentity> {
-        let result = Self::authenticate(&token, &csrf, now).map_err(Into::into);
-        Box::pin(async move { result })
-    }
-
-    fn touch(
-        &self,
-        token: String,
-        csrf: String,
-        now: Timestamp,
-    ) -> ApplicationFuture<'_, AdminSessionIdentity> {
-        let result = Self::authenticate(&token, &csrf, now).map_err(Into::into);
-        Box::pin(async move { result })
-    }
-
-    fn logout(&self, _token: String, _now: Timestamp) -> ApplicationFuture<'_, ()> {
-        Box::pin(async { Ok(()) })
-    }
-}
-
 #[derive(Clone)]
 struct TestState {
     admin: AdminApiState,
@@ -211,7 +155,7 @@ fn setup(port: &Arc<FakeOrders>) -> Router {
         trusted_unix_proxy: false,
     })
     .expect("Admin 安全策略");
-    let session: Arc<dyn AdminSessionPort> = Arc::new(Sessions);
+    let session: Arc<dyn AdminSessionPort> = Arc::new(PlaceholderSessions);
     let admin = AdminApiState::new(
         Some(session),
         None,

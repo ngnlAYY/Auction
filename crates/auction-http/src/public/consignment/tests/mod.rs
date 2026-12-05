@@ -4,4 +4,5 @@ mod direct;
 mod fixtures;
 mod mutations;
 mod reads;
+pub(in crate::public::consignment) mod sessions;
 mod tracing;
