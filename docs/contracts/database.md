@@ -172,7 +172,7 @@
 | `consignment_loss_cases` | 人工损失案件，绑定事实与卖家；没有任何金额、付款或发行列 | `SELECT`、`INSERT` |
 | `consignment_loss_case_outcomes` | 案件结果链（`opened`、`reviewing`、`closed`），`(case_id, case_version)` 唯一，每个命令至多一条 | `SELECT`、`INSERT` |
 | `consignment_loss_receipts` | 卖家可见的案件回执，每个结果至多一条 | `SELECT`、`INSERT` |
-| `consignment_loss_reconciles` | 灭失“无法查清”的核对记录，按 position 持久：确认命令因当前代权责或相反外写读不清而被拒（`evidence_conflict`）时同事务追加一条，`command_id` 主键并外键到命令账本（可延迟），`position_id`、`recorded_at`；不迁移任何状态；延迟触发器 `c7_reconcile_command_binding` 核对命令确为该 position 上被拒为 `evidence_conflict` 的 `confirm_position_loss`；`position_id` 上有索引；Admin 损失读口列出“该 position 还没有损失终局”的记录 | `SELECT`、`INSERT` |
+| `consignment_loss_reconciles` | 灭失“无法查清”的核对记录，按 position 持久：确认命令因当前代权责或相反外写读不清而被拒（`evidence_conflict`）时同事务追加一条，`command_id` 主键并外键到命令账本（可延迟），`position_id`、`recorded_at`；不迁移任何状态；延迟触发器 `c7_reconcile_command_binding` 核对命令确为该 position 上被拒为 `evidence_conflict` 的 `confirm_position_loss`；`position_id` 上有索引 | `SELECT`、`INSERT` |
 | `consignment_rights` | 受限权利：定位符只存摘要（`locator_digest` 全局唯一）、受益用户与冻结身份、世界、种类（`continue_order`、`claim_equipment`、`claim_payment`、`withdraw_held`、`loss_case`）、合同与 position 至少其一；`(beneficiary_user_id, kind, contract_id, position_id)` 在 `NULLS NOT DISTINCT` 下唯一 | `SELECT`、`INSERT` |
 | `consignment_right_states` | 权利状态版本链：`active`、`fulfilled`、`expired`、`revoked` 与动作范围（可为空，元素限四个领取或续办动作） | `SELECT`、`INSERT` |
 | `consignment_right_challenges` | 挑战：真实目标绑定权利版本与三个摘要，虚拟目标（`is_virtual`）这些列全空，二者同形可查；`expires_at = created_at + 10 分钟` | `SELECT`、`INSERT` |

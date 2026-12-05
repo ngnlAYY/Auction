@@ -6,7 +6,6 @@
 //! 是新周期（webhook 代次加一，清空上周期的确认与静默）。signal 只含固定的 kind / scope / source 与计数，
 //! 不含任何装备、玩家、命令或证据标识。
 
-use auction_application::consignment::LossReconcileRecord;
 use auction_application::operations::{
     OperationsAlertKind, OperationsAlertSignal, OperationsAlertSource,
 };
@@ -14,7 +13,6 @@ use auction_time::Timestamp;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::database::DatabaseStore;
 use crate::database::consignment::commands::errors::WriteError;
 
 /// 记录一次“无法查清”：核对记录以被拒的确认命令为主键，同命令重放不会走到这里（账本回放原拒绝）。
@@ -34,32 +32,6 @@ pub(super) async fn record_reconcile(
     .execute(connection)
     .await?;
     Ok(())
-}
-
-/// 某 position 的未结核对记录：该 position 还没有损失终局；按记录时刻升序。
-pub(super) async fn open_reconciles(
-    store: &DatabaseStore,
-    position_id: Uuid,
-) -> Result<Vec<LossReconcileRecord>, WriteError> {
-    let rows: Vec<(Uuid, Uuid, Timestamp)> = sqlx::query_as(
-        "SELECT reconcile.command_id, reconcile.position_id, reconcile.recorded_at
-         FROM public.consignment_loss_reconciles AS reconcile
-         WHERE reconcile.position_id = $1
-           AND NOT EXISTS (SELECT 1 FROM public.consignment_loss_facts AS fact
-                           WHERE fact.position_id = reconcile.position_id)
-         ORDER BY reconcile.recorded_at, reconcile.command_id",
-    )
-    .bind(position_id)
-    .fetch_all(store.pool())
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(|(command_id, position_id, recorded_at)| LossReconcileRecord {
-            command_id,
-            position_id,
-            recorded_at,
-        })
-        .collect())
 }
 
 /// 写入（或累加）灭失核对信号。

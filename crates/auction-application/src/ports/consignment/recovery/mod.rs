@@ -17,9 +17,7 @@ pub use loss::{
     LossProofReceipt, PositionLossReceipt, PositionLossStore, RecordLossCaseOutcomeCommand,
     RecordLossProofCommand, SellerLossCaseRead, SellerLossCaseRecord,
 };
-pub use loss_admin::{
-    AdminLossCaseRecord, AdminLossOutcomeRecord, LossCaseAdmin, LossCaseState, LossReconcileRecord,
-};
+pub use loss_admin::{AdminLossCaseRecord, AdminLossOutcomeRecord, LossCaseAdmin, LossCaseState};
 pub use order_admin::{
     OrderAdminOperation, OrderAdminStore, OrderResolveAction, OrderResolveReceipt,
     RecheckOrderCommand, RecheckOrderReceipt, ResolveOrderCommand,

@@ -6,15 +6,13 @@
 
 use auction_application::consignment::{
     AdminLossCaseRecord, AdminLossOutcomeRecord, ConsignmentError, ConsignmentFuture,
-    LossCaseAdmin, LossCaseOutcomeReceipt, LossCaseState, LossReconcileRecord,
-    RecordLossCaseOutcomeCommand,
+    LossCaseAdmin, LossCaseOutcomeReceipt, LossCaseState, RecordLossCaseOutcomeCommand,
 };
 use sqlx::Postgres;
 use uuid::Uuid;
 
 use super::commands::record_outcome;
 use super::reads::{AdminLossCaseView, admin_loss_case};
-use super::reconcile::open_reconciles;
 use crate::database::DatabaseStore;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::pool::TrackedPool;
@@ -29,15 +27,6 @@ impl LossCaseAdmin for DatabaseStore {
             let view =
                 admin_loss_case(pool, position_id).await.map_err(WriteError::into_application)?;
             view.map(record).transpose()
-        })
-    }
-
-    fn open_loss_reconciles(
-        &self,
-        position_id: Uuid,
-    ) -> ConsignmentFuture<'_, Vec<LossReconcileRecord>> {
-        Box::pin(async move {
-            open_reconciles(self, position_id).await.map_err(WriteError::into_application)
         })
     }
 

@@ -9,8 +9,8 @@ use std::time::Duration;
 use auction_application::consignment::{
     AdminLossCaseRecord, AdminLossOutcomeRecord, ConfirmPositionLossCommand, ConsignmentError,
     ConsignmentFuture, DepositBusinessRejection, LossCaseAdmin, LossCaseAdminService,
-    LossCaseOutcomeReceipt, LossCaseState, LossProofReceipt, LossReconcileRecord,
-    ManageListingService, PositionLossConfirmService, PositionLossReceipt, PositionLossStore,
+    LossCaseOutcomeReceipt, LossCaseState, LossProofReceipt, ManageListingService,
+    PositionLossConfirmService, PositionLossReceipt, PositionLossStore,
     RecordLossCaseOutcomeCommand, RecordLossProofCommand,
 };
 use auction_application::core::RequestHash;
@@ -89,13 +89,6 @@ impl FakeCases {
 }
 
 impl LossCaseAdmin for FakeCases {
-    fn open_loss_reconciles(
-        &self,
-        _position_id: Uuid,
-    ) -> ConsignmentFuture<'_, Vec<LossReconcileRecord>> {
-        Box::pin(async { Ok(Vec::new()) })
-    }
-
     fn admin_loss_case(
         &self,
         position_id: Uuid,

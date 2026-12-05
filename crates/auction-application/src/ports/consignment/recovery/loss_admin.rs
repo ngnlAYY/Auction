@@ -86,30 +86,13 @@ pub struct AdminLossCaseRecord {
     pub outcomes: Vec<AdminLossOutcomeRecord>,
 }
 
-/// 一条“无法查清”的核对记录：灭失确认因当前代权责或相反外写读不清而被拒，占用与双方责任保留。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LossReconcileRecord {
-    /// 被拒的确认命令 UUID（核对记录主键）。
-    pub command_id: Uuid,
-    /// position UUID。
-    pub position_id: Uuid,
-    /// 记录时刻。
-    pub recorded_at: Timestamp,
-}
-
-/// Admin 损失案件端口：读案件、列未结核对案与追加人工结果。人工结果回执不含金额、付款或发行字段。
+/// Admin 损失案件端口：读案件与追加人工结果。人工结果回执不含金额、付款或发行字段。
 pub trait LossCaseAdmin: Send + Sync {
     /// 按 position 读案件；没有案件返回 `None`。
     fn admin_loss_case(
         &self,
         position_id: Uuid,
     ) -> ConsignmentFuture<'_, Option<AdminLossCaseRecord>>;
-
-    /// 列出某 position 尚未结案的核对记录（该 position 还没有损失终局），按时间升序。
-    fn open_loss_reconciles(
-        &self,
-        position_id: Uuid,
-    ) -> ConsignmentFuture<'_, Vec<LossReconcileRecord>>;
 
     /// 追加人工结果；同命令 ID 同请求返回原回执，异请求为 `command_id_conflict`。
     fn record_loss_case_outcome(

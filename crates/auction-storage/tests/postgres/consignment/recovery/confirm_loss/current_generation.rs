@@ -4,9 +4,7 @@
 //!
 //! 保护的不变量：2（锁内复验版本与当前代）、4（相反未知外写时不终局）、6（失败关闭，不静默修正）。
 
-use auction_application::consignment::{
-    DepositBusinessRejection, LossCaseAdmin, PositionLossStore,
-};
+use auction_application::consignment::{DepositBusinessRejection, PositionLossStore};
 use uuid::Uuid;
 
 use super::super::super::contracts::fixture::{CONTRACT, OBLIGATION_1};
@@ -81,6 +79,18 @@ async fn reconcile_rows(world: &World) -> i64 {
     world.count("consignment_loss_reconciles").await
 }
 
+/// 该 position 的核对记录所绑定的确认命令，按命令 UUID 排序。
+async fn reconcile_commands(world: &World) -> Vec<Uuid> {
+    sqlx::query_scalar(
+        "SELECT command_id FROM public.consignment_loss_reconciles
+         WHERE position_id = $1 ORDER BY command_id",
+    )
+    .bind(id(POSITION))
+    .fetch_all(&world.pool)
+    .await
+    .expect("读取核对记录")
+}
+
 /// 反例 + 补证后的正例：无法查清——同合同的买家退款派发已起写而结果未知（相反未知外写）。
 /// 保留占用与双方责任、不做任何状态迁移：命令按确定拒绝 `evidence_conflict` 写入账本与审计（含私有
 /// reason），同事务写一条运维告警信号作为核对案；同 ID 重放回原拒绝且不再累加信号；补证（该派发有了
@@ -125,9 +135,7 @@ async fn postgres_consignment_loss_confirm_keeps_occupancy_and_raises_a_signal_w
     assert_eq!(ledger_rows(&world).await, ledger_before + 1);
     assert_eq!(reconcile_signals(&world).await, (1, 1));
     assert_eq!(reconcile_rows(&world).await, 1, "重放不增核对记录");
-    let open = world.deposit.store().open_loss_reconciles(id(POSITION)).await.expect("列核对案");
-    assert_eq!(open.len(), 1);
-    assert_eq!(open[0].command_id, admin_command_id(1).as_uuid());
+    assert_eq!(reconcile_commands(&world).await, [admin_command_id(1).as_uuid()]);
 
     // 同一 position 再一次无法查清（新命令）：核对记录按次累加，信号被收口后也不影响核对案。
     succeeds(&world.owner, "DELETE FROM public.operations_alert_signals;").await;
@@ -137,11 +145,9 @@ async fn postgres_consignment_loss_confirm_keeps_occupancy_and_raises_a_signal_w
         .await
         .expect_err("仍无法查清");
     assert_eq!(rejection(again), DepositBusinessRejection::EvidenceConflict);
-    assert_eq!(reconcile_rows(&world).await, 2);
-    assert_eq!(
-        world.deposit.store().open_loss_reconciles(id(POSITION)).await.expect("列核对案").len(),
-        2
-    );
+    let mut expected = [admin_command_id(1).as_uuid(), admin_command_id(3).as_uuid()];
+    expected.sort_unstable();
+    assert_eq!(reconcile_commands(&world).await, expected);
 
     // 补证：未知的退款派发有了 Sent 绑定；新命令可办结。
     succeeds(
@@ -157,9 +163,9 @@ async fn postgres_consignment_loss_confirm_keeps_occupancy_and_raises_a_signal_w
     world.deposit.confirm_position_loss(confirm(2, 3, proof_id, 0x42)).await.expect("补证后可办结");
     assert_eq!(world.position().await.0, "lost");
     assert_eq!(world.listing().await.0, "closed");
-    // 办结后核对案不再算未结；历史记录仍在。
-    assert!(world.deposit.store().open_loss_reconciles(id(POSITION)).await.expect("列").is_empty());
-    assert_eq!(reconcile_rows(&world).await, 2);
+    // 办结后 position 有了损失终局；历史核对记录只追加，仍在。
+    assert_eq!(world.count("consignment_loss_facts").await, 1);
+    assert_eq!(reconcile_commands(&world).await, expected);
 }
 
 /// 反例：Sale 已封闭，但原件腿的派发轮其投递仍未起写也未终结（相反可派工作）。不终局，按
