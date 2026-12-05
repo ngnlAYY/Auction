@@ -391,7 +391,10 @@ mod tests {
     use tower::ServiceExt;
     use uuid::Uuid;
 
-    use super::{list_bid_log, list_price_history};
+    use super::{
+        list_bid_log, list_price_history, parse_history_date, parse_history_name_terms,
+        parse_history_price, parse_optional_history_text,
+    };
     use crate::middleware::security::PublicHttpSecurity;
     use crate::server::contract_fixtures::{assert_http, assert_wire, response_json};
     use crate::state::PublicApiState;
@@ -727,5 +730,187 @@ mod tests {
                 "total": 0,
             }),
         );
+    }
+
+    #[test]
+    fn history_filter_parsers_fail_closed() {
+        let some = |value: &str| Some(value.to_owned());
+        // 名称词条：空白与逗号都拆词，最多 8 个，输入总长不超过 1024 字节。
+        assert_eq!(parse_history_name_terms(None), Ok(Vec::new()));
+        assert_eq!(parse_history_name_terms(some("").as_ref()), Ok(Vec::new()));
+        assert_eq!(
+            parse_history_name_terms(some(" a ,, b\tc ").as_ref()),
+            Ok(vec!["a".to_owned(), "b".to_owned(), "c".to_owned()])
+        );
+        assert_eq!(
+            parse_history_name_terms(some("1 2 3 4 5 6 7 8").as_ref()).map(|t| t.len()),
+            Ok(8)
+        );
+        assert!(parse_history_name_terms(some("1 2 3 4 5 6 7 8 9").as_ref()).is_err());
+        assert!(parse_history_name_terms(some(&"a".repeat(1025)).as_ref()).is_err());
+
+        assert_eq!(parse_optional_history_text(None, 4), Ok(None));
+        assert_eq!(parse_optional_history_text(some(""), 4), Ok(None));
+        assert_eq!(parse_optional_history_text(some("abcd"), 4), Ok(some("abcd")));
+        assert!(parse_optional_history_text(some("abcde"), 4).is_err());
+        assert!(parse_optional_history_text(some("a\nb"), 4).is_err());
+
+        assert_eq!(parse_history_price(None), Ok(None));
+        assert_eq!(parse_history_price(some("").as_ref()), Ok(None));
+        assert_eq!(parse_history_price(some("0").as_ref()), Ok(Some(0)));
+        assert_eq!(parse_history_price(some("9223372036854775807").as_ref()), Ok(Some(i64::MAX)));
+        for bad in ["-1", "+1", "01", "1.5", "abc", " 1", "9223372036854775808"] {
+            assert!(parse_history_price(some(bad).as_ref()).is_err(), "{bad}");
+        }
+
+        let at = |text: &str| Timestamp::parse_from_rfc3339(text).expect("时刻");
+        assert_eq!(parse_history_date(None, false), Ok(None));
+        assert_eq!(parse_history_date(some("").as_ref(), true), Ok(None));
+        assert_eq!(
+            parse_history_date(some("2026-12-31").as_ref(), false),
+            Ok(Some(at("2026-12-31T00:00:00Z")))
+        );
+        // 结束日按“次日 0 点”开区间，闰日与跨年都由时间库换算。
+        assert_eq!(
+            parse_history_date(some("2026-12-31").as_ref(), true),
+            Ok(Some(at("2027-01-01T00:00:00Z")))
+        );
+        assert_eq!(
+            parse_history_date(some("2028-02-29").as_ref(), true),
+            Ok(Some(at("2028-03-01T00:00:00Z")))
+        );
+        for bad in [
+            "2026-02-30",
+            "2026-1-1",
+            " 2026-01-01",
+            "2026-01-01 ",
+            "20260101",
+            "2026-13-01",
+            "today",
+        ] {
+            assert!(parse_history_date(some(bad).as_ref(), false).is_err(), "{bad}");
+        }
+    }
+
+    async fn bid_log_status(query: &str) -> (StatusCode, Value) {
+        request(query).await
+    }
+
+    #[tokio::test]
+    async fn bid_log_query_validation_and_reader_consistency() {
+        let long_world = format!("world={}", "w".repeat(65));
+        let long_lot = format!("lot={}", "a".repeat(33));
+        for query in [
+            "world=",
+            "world=%20main",
+            long_world.as_str(),
+            "lot=",
+            "lot=bad-lot!",
+            long_lot.as_str(),
+            "page=0",
+            "page=abc",
+            "page_size=0",
+            "page_size=100000",
+            "page=2&cursor=start",
+            "cursor=garbage",
+            "page=10002&page_size=1",
+        ] {
+            let (status, body) = bid_log_status(query).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{query}");
+            assert_eq!(body["code"], "invalid_query", "{query}");
+        }
+        for query in [
+            "world=main",
+            "lot=A1b2",
+            "lot=0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f1a2c",
+            "page=10001&page_size=1",
+            "cursor=start",
+        ] {
+            let (status, _) = bid_log_status(query).await;
+            assert_eq!(status, StatusCode::OK, "{query}");
+        }
+        // 读端口返回其他 lot 的条目、或 cursor 页带总数时，必须按依赖不可用失败关闭。
+        let (status, body) = bid_log_status("lot=0190f2b4-1c2d-4e5f-8a6b-7c8d9e0f1a99").await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(body["code"], "storage_unavailable");
+    }
+
+    #[tokio::test]
+    async fn price_history_query_validation_and_entry_filter_consistency() {
+        let state = PublicApiState::new(
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(Arc::new(FixedPriceHistory)),
+            None,
+            None,
+            None,
+            None,
+            PublicHttpSecurity::default(),
+        );
+        let call = |query: String| {
+            let state = state.clone();
+            async move {
+                let uri = format!("/api/v1/price-history?{query}");
+                match list_price_history(axum::extract::State(state), uri.parse().expect("URI"))
+                    .await
+                {
+                    Ok(response) => response.status(),
+                    Err((status, _)) => status,
+                }
+            }
+        };
+        let too_many_terms = format!("name={}", "a+".repeat(9));
+        let long_buyer = format!("buyer={}", "b".repeat(257));
+        for query in [
+            too_many_terms.as_str(),
+            long_buyer.as_str(),
+            "world=a%0Ab",
+            "from=2026-02-30",
+            "to=2026-1-1",
+            "min_price=-1",
+            "max_price=01",
+            "sort=bogus",
+            "page=0",
+            "page_size=100000",
+            "cursor=start&page=2",
+            "cursor=start&sort=price_asc",
+            "cursor=garbage",
+            "page=10002&page_size=1",
+            "unknown=1",
+            "min_price=5&max_price=1",
+        ] {
+            assert_eq!(call(query.to_owned()).await, StatusCode::BAD_REQUEST, "{query}");
+        }
+        // 读端口返回与筛选条件不符的行时，不能把它当作结果透出。
+        for query in [
+            "name=sword",
+            "world=other",
+            "from=2026-01-01",
+            "to=2025-11-13",
+            "min_price=2001&max_price=2001",
+            "max_price=2000",
+            "buyer=nobody",
+            "seller=nobody",
+        ] {
+            assert_eq!(call(query.to_owned()).await, StatusCode::SERVICE_UNAVAILABLE, "{query}");
+        }
+        for query in [
+            "name=legendary+STAFF",
+            "world=main",
+            "from=2025-11-14&to=2025-11-14",
+            "min_price=2000&max_price=2001",
+            "buyer=BUYER&seller=Seller",
+            "sort=price_asc&page=2&page_size=10",
+            "cursor=start",
+        ] {
+            assert_eq!(call(query.to_owned()).await, StatusCode::OK, "{query}");
+        }
     }
 }
