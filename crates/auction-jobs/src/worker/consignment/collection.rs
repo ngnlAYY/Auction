@@ -18,6 +18,7 @@
 //!
 //! 日志只记错误码，不含收件人、主题、装备或 Sent MID。
 
+use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -34,14 +35,12 @@ use auction_domain::consignment::funding::FundingMode;
 use auction_observability::WorkerResult;
 use auction_time::Timestamp;
 use tokio::sync::watch;
-use tokio::time::Instant;
 
-use super::{error_code, stopped};
+use super::error_code;
+use crate::worker::loop_control::{round_outcome, run_wake_loop};
 
 /// 无进展时的轮询间隔：等待买家或受益人领取可能持续数天，有界轮询即可，不需要更密的远端读取。
 const IDLE_POLL: Duration = Duration::from_secs(300);
-const BACKOFF_INITIAL: Duration = Duration::from_secs(1);
-const BACKOFF_MAXIMUM: Duration = Duration::from_secs(60);
 /// 生产装配的每页待办数；一次扫描按页走完全部待办。
 pub const COLLECTION_PAGE_SIZE: u32 = 32;
 /// 单轮扫描最大页数保护，防止异常来源或畸形游标导致无界分页。
@@ -375,45 +374,17 @@ fn consignment_failure<T>(
     if business { Ok(None) } else { Err(Failure) }
 }
 
-/// 运行推进循环，直到 drain 或 owner 离开。
+/// 运行推进循环，直到 drain 或 owner 离开；暂停只在单轮内跳过远端读取，失败按通用循环退避。
 pub async fn run(
     runtime: Arc<CollectionRuntime>,
-    mut drain: watch::Receiver<bool>,
+    drain: watch::Receiver<bool>,
     observe: impl Fn(WorkerResult, Duration) + Send + Sync,
 ) {
-    let mut backoff = BACKOFF_INITIAL;
-    while !stopped(&drain) {
-        let started_at = Instant::now();
+    run_wake_loop(drain, IDLE_POLL, None, &observe, || async {
         let round = runtime.run_once().await;
-        observe(
-            if round.failed { WorkerResult::Error } else { WorkerResult::Success },
-            started_at.elapsed(),
-        );
-        let delay = if round.failed {
-            let delay = backoff;
-            backoff = backoff.saturating_mul(2).min(BACKOFF_MAXIMUM);
-            delay
-        } else if round.advanced > 0 {
-            backoff = BACKOFF_INITIAL;
-            tokio::task::yield_now().await;
-            continue;
-        } else {
-            backoff = BACKOFF_INITIAL;
-            IDLE_POLL
-        };
-        if wait(&mut drain, delay).await {
-            return;
-        }
-    }
-}
-
-/// 等待超时或 drain；返回 true 表示应停止。
-async fn wait(drain: &mut watch::Receiver<bool>, delay: Duration) -> bool {
-    tokio::select! {
-        biased;
-        changed = drain.changed() => changed.is_err() || *drain.borrow(),
-        () = tokio::time::sleep(delay) => false,
-    }
+        ControlFlow::Continue(round_outcome(round.advanced > 0, round.failed, false))
+    })
+    .await;
 }
 
 #[cfg(test)]
