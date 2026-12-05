@@ -1,5 +1,5 @@
 /*
- * Solid 版专属：设置页（surface/settings.tsx）。
+ * 设置页（surface/settings.tsx）。
  * 一张卡片里每行一项：左边是名称，右边是下拉框；手机上占满整宽。
  * 下拉框字号在触控断点由共用样式提升到 16px，这里不改。
  */

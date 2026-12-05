@@ -21,7 +21,7 @@
 - `apps/` 下五个可部署程序：`auction-public-api`（Public 竞价站点）、`auction-admin-api`（Admin 后台与分体部署首次设置）、`auction-worker`（生命周期、结算履约、MoogleMail、论坛、告警等全部后台任务）、`auction-cli`（配置检查、部署编排、迁移、备份恢复与业务运维），以及可选的 `auction-server`（单主机上以子进程监管前三个角色）。
 - 工具与命令入口由[mise](https://mise.jdx.dev)管理：版本在 `mise.toml`、校验和在 `mise.lock`，一律取上游原始版本，不携带补丁；命令入口是 `mise run <任务>`。清单见[ci/tools/README.md](ci/tools/README.md)。
 - Rust 工作区，语言版次（edition）为 2024——这是 Rust 的版次编号，不是年份：工具链固定为 1.100.1（`rust-toolchain.toml`，mise 读取该文件），MSRV（`Cargo.toml` 的 `rust-version`）等于工具链版本，不为更旧的 Rust 保留兼容，新稳定的语言特性与标准库接口可以直接使用（`rust-version` 门禁核对两处一致）。后端用 axum 与 sqlx；前端是 `web/` 下两个 TypeScript 7 + SolidJS 2.0 单页应用（bun 管理依赖），由后端以 `web-embed` 内嵌其产物。
-- 页面由 `web/`（TypeScript 7 + SolidJS 2.0，bun 管理依赖）提供，Public 与 Admin 都经各自的 `web-embed` 接入内嵌。线上已发布的 v0.1.0–v0.1.8 是 Dioxus 旧页面（首个 Solid 正式版是 0.1.9），保留的回切旧壳能力（`WebScriptPolicy::Dioxus`、`web_stack` 回执校验、`auction-cli` 的 `web materialize`/`web drill`）依赖已发布旧包里的产物，不依赖本仓库的 Dioxus 源码，按[ops/deploy/WEB-SWITCH-DRILL.md](ops/deploy/WEB-SWITCH-DRILL.md)执行。
+- 线上已发布的 v0.1.0–v0.1.8 是 Dioxus 旧页面，首个 Solid 正式版是 0.1.9。回切旧壳的能力（`WebScriptPolicy::Dioxus`、`web_stack` 回执校验、`auction-cli` 的 `web materialize`/`web drill`）依赖已发布旧包里的产物，不依赖本仓库的源码，按[ops/deploy/WEB-SWITCH-DRILL.md](ops/deploy/WEB-SWITCH-DRILL.md)执行。
 - 原生程序只支持 Linux x86_64，装配根在其他平台编译期报错；通用制品不使用 `target-cpu=native`。
 - PostgreSQL 18 是唯一数据库后端与唯一事实来源，没有独立缓存进程。未配置数据库时进程以运行期骨架模式启动，相关接口返回“能力不可用”；不存在“无数据库”的编译形态。
 - 普通启动从不隐式迁移。迁移只经 `auction-cli db migrate`、`auction-cli service start/restart`（停机门禁后）与合并部署首次初始化（网页明确确认后的专用空库）执行。
@@ -136,7 +136,7 @@
 mise run verify     # bash ci/checks/check.sh all fmt check dependency-versions lint rustdoc web
 ```
 
-它覆盖三种编译配置：宿主默认 feature（`check`）、宿主全 feature（`lint`）与 `rustdoc`；`web/` 的类型检查、Biome 与包边界检查由 `web` 项运行。
+它覆盖三种编译配置：宿主默认 feature（`check`）、宿主全 feature（`lint`）与 `rustdoc`。
 
 `web/` 的类型检查、Biome 与包边界检查随 `mise run verify`（以及 CI 的 `verify` 作业）运行；依赖先由 `mise run web-prepare` 安装，门禁自身不安装、不联网。行为测试用 `mise run web-test`，由 CI 的 `test` 作业运行但不并入 `mise run verify`。
 

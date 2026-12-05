@@ -146,7 +146,7 @@ AUCTION_CONFIG_FILE="$dir/public.toml" target/debug/auction-public-api
 - **布局与导入**（`ci/checks/check.sh layout`、`import-groups`、`module-docs`）：`src/` 根目录只放薄 `lib.rs`/`main.rs`，按职责分子目录；非测试文件以 `//!` 开头；生产代码只用显式导入并按 `std → 外部 crate → 本 crate` 分组。
 - **依赖方向**：`domain ← application ← 适配器 ← apps`；`auction-time` 可被各层直接依赖；`web/` 的包边界见[web/README.md](../web/README.md)（由 `ci/checks/check.sh web` 核对）。
 - **命令与注释**：写操作带稳定 `command_id`、请求摘要与期望版本，同事务写事实、结果、审计与事件；文档与注释用中文，配置示例字段前须有含“可选”或“必填”的中文注释（`ci/checks/check.sh config`）。
-- **前端文案**（`ci/checks/check.sh i18n`）：检查 `web/*/src` 的引用。五种语言（en、zh-CN、zh-TW、ja、ko）键集合与占位变量集合完全相等，键名用连字符、不含点号；代码引用的键须存在于 `en.ftl`，字面量键调用（`t!` 与 `t("…")`）必须传入与英文译文完全一致的变量集合（翻译失败时开发/测试构建 panic，发布构建退回显示消息 ID 并上报一次 `i18n_format` 信标）。
+- **前端文案**（`ci/checks/check.sh i18n`）：检查 `web/*/src` 的引用。五种语言（en、zh-CN、zh-TW、ja、ko）键集合与占位变量集合完全相等，键名用连字符、不含点号；代码引用的键须存在于 `en.ftl`，字面量键调用（`t("…")`）必须传入与英文译文完全一致的变量集合（翻译失败时开发/测试构建抛出错误，发布构建退回显示消息 ID 并上报一次 `i18n_format` 信标）。
 - **闭集、棘轮与文档链接**（`equipment-contract`、`ratchet`、`markdown-links`）：装备诊断原因在 Rust、SQL 约束与 Admin 页面间一致；源码计数棘轮只减不增；相对链接、同页/跨页锚点与表格空行必须有效，口径见[ci/checks/README.md](../ci/checks/README.md)。
 
 ## 测试

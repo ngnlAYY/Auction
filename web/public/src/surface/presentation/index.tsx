@@ -10,7 +10,7 @@ import { PublicSessionResourceContext } from "..";
 import { consignmentEnabled, useConsignmentCapability } from "../consignment/capability";
 import { LOGIN_ROUTE_HREF } from "../session/login-return";
 
-/** 导航目标与首页查询动作只维护一份；Solid 版的世界范围由外壳传入的链接生成器统一携带。 */
+/** 导航目标与首页查询动作只维护一份；世界范围由外壳传入的链接生成器统一携带。 */
 export function NavigationLinks(props: {
   auctionHomeHref: string;
   currentRoute: RouteMatch;

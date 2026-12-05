@@ -81,7 +81,7 @@ export function Navigation(props: {
           resetHomeQuery={props.resetHomeQuery}
           onHome={props.onHome}
         />
-        {/* Solid 版专属：语言与主题在手机上移到设置页，入口只出现在手机导航里。 */}
+        {/* 语言与主题在手机上移到设置页，入口只出现在手机导航里。 */}
         <Link
           href={props.scopedHref("/settings")}
           aria-current={

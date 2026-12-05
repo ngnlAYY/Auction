@@ -10,7 +10,7 @@ export const JSON_MAX_SAFE_INTEGER = 9_007_199_254_740_991;
 export const integer = v.pipe(v.number(), v.safeInteger());
 
 /**
- * 只用于展示的非负 i64 纳秒时长。超过 2^53 纳秒（约 104 天）时，Solid 版的 number 是近似值，
+ * 只用于展示的非负 i64 纳秒时长。超过 2^53 纳秒（约 104 天）时，number 是近似值，
  * 整分钟前 1–2 纳秒的值可能舍入并显示为下一分钟。
  * 接受 2^63，因为 JSON.parse 会将 i64::MAX 舍入到该值。
  */

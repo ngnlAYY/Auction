@@ -107,7 +107,7 @@ fn parse_report(uri: &Uri, expected_build: &str) -> Result<Report, ()> {
     Ok(Report { class, build_matches: build == expected_build })
 }
 
-/// 与 `web/shared` 的构建号校验 保持同一闭集；只允许 URL 安全字符。
+/// 与 `web/shared` 的构建号校验保持同一闭集；只允许 URL 安全字符。
 fn valid_build_id(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 64

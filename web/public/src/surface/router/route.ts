@@ -40,15 +40,15 @@ export const PUBLIC_ROUTES: readonly RouteDefinition[] = [
   { name: "ConsignmentDetail", pattern: "/consignment/listings/:listing_id" },
   { name: "ConsignmentRegistration", pattern: "/consignment/new" },
   { name: "ConsignmentMine", pattern: "/consignment/me" },
-  // Solid 版专属的本人寄件指引；必须先于通用挂单详情匹配。
+  // 本人寄件指引；必须先于通用挂单详情匹配。
   {
     name: "ConsignmentDepositInstructions",
     pattern: "/consignment/me/:listing_id/deposit-instructions",
   },
-  // Solid 版专属的重列页；必须先于通用本人挂单详情登记。
+  // 重列页；必须先于通用本人挂单详情登记。
   { name: "ConsignmentRelist", pattern: "/consignment/me/:listing_id/relist" },
   { name: "ConsignmentOwnedDetail", pattern: "/consignment/me/:listing_id" },
-  // Solid 版专属页面：购买确认、本人订单、受限权利与损失回执，全部在独立入口前缀下。
+  // 购买确认、本人订单、受限权利与损失回执，全部在独立入口前缀下。
   { name: "ConsignmentPurchase", pattern: "/consignment/listings/:listing_id/purchase" },
   { name: "ConsignmentOrders", pattern: "/consignment/orders" },
   { name: "ConsignmentOrderDetail", pattern: "/consignment/orders/:contract_id" },

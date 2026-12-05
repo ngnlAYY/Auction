@@ -4,7 +4,7 @@
 
 import { lazyPage, type RouteDefinition } from "@auction/web-shared/router";
 
-/** 管理端路由名；含仅 Solid 支持的寄售页，入口组件按名字查页面表。 */
+/** 管理端路由名；含寄售页，入口组件按名字查页面表。 */
 export type AdminRouteName =
   | "Setup"
   | "Dashboard"
@@ -54,9 +54,9 @@ export const ADMIN_ROUTES: readonly RouteDefinition[] = [
   { name: "AuctionOverview", pattern: "/auction" },
   { name: "Consignment", pattern: "/consignment" },
   { name: "ConsignmentListing", pattern: "/consignment/listings/:listing_id" },
-  // Solid 版专属的邮件隔离详情；运营人员可按隔离 ID 直接打开。
+  // 邮件隔离详情；运营人员可按隔离 ID 直接打开。
   { name: "ConsignmentQuarantine", pattern: "/consignment/deposits/:quarantine_id" },
-  // Solid 版专属的订单列表、订单详情与损失案件；均在 `/consignment` 独立入口前缀下。
+  // 订单列表、订单详情与损失案件；均在 `/consignment` 独立入口前缀下。
   { name: "ConsignmentOrders", pattern: "/consignment/orders" },
   { name: "ConsignmentOrderDetail", pattern: "/consignment/orders/:contract_id" },
   { name: "ConsignmentLoss", pattern: "/consignment/positions/:position_id/loss-case" },

@@ -70,7 +70,7 @@
 
 /* 列表自绘：清掉浏览器默认的 margin-block 与项目符号，行距只由 flex 的 gap 决定
    （与同页 dt/dd 的清零一致）。list-style 去符号后 Safari 会丢掉列表语义，
-   标记与列表项需在页面侧保留 role="list"（见 Solid 版 orders 页）。 */
+   标记与列表项需在页面侧保留 role="list"（见 orders 页）。 */
 .public-consignment-account__rows {
   margin: 0;
   padding: 0;

@@ -353,7 +353,7 @@ interface SocketConnection {
 /** 建立原生 WebSocket，并在握手完成前就开始缓存帧，避免慢 catch-up 丢失订阅间隙事件。 */
 function openSocket(url: string): Result<SocketConnection, RealtimeError> {
   if (typeof WebSocket === "undefined") {
-    return err(realtimeErrorPermanent("实时 WebSocket 仅在 wasm32 浏览器目标可用"));
+    return err(realtimeErrorPermanent("实时 WebSocket 仅在浏览器环境可用"));
   }
   let socket: WebSocket;
   try {
