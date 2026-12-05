@@ -8,7 +8,7 @@ use sqlx::{
     migrate::{Migration, Migrator},
 };
 
-use super::{DatabaseBackend, StorageError};
+use super::StorageError;
 
 pub(in crate::database) mod compatibility;
 pub(in crate::database) mod evidence;
@@ -135,16 +135,14 @@ pub(super) fn postgres_migrator_with_applied_checksums(
 #[cfg(feature = "test-db")]
 pub async fn postgres_migrate_to(pool: &sqlx::PgPool, version: i64) -> Result<(), StorageError> {
     let migrator = postgres_migrator()?;
-    let mut connection = pool.acquire().await.map_err(|source| StorageError::Migration {
-        backend: DatabaseBackend::Postgres,
-        source: source.into(),
-    })?;
+    let mut connection =
+        pool.acquire().await.map_err(|source| StorageError::Migration { source: source.into() })?;
     // 与正式迁移路径一致：会话可能仍持有 advisory lock，不能带着锁归池。
     connection.close_on_drop();
     migrator
         .run_to(version, &mut *connection)
         .await
-        .map_err(|source| StorageError::Migration { backend: DatabaseBackend::Postgres, source })
+        .map_err(|source| StorageError::Migration { source })
 }
 
 /// Readiness 同时接受历史原文件和已知别名修正版，不接受任意其它 checksum。
@@ -180,5 +178,5 @@ fn patch_migration(
 }
 
 const fn source_invariant(detail: &'static str) -> StorageError {
-    StorageError::MigrationSourceInvariant { backend: DatabaseBackend::Postgres, detail }
+    StorageError::MigrationSourceInvariant { detail }
 }

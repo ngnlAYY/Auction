@@ -55,12 +55,7 @@ pub(super) fn load(directory: &Path) -> anyhow::Result<Vec<RolePlan>> {
             regular(path, false)?;
         }
         regular(config.secrets_path.as_deref().context("缺少 secrets_file")?, true)?;
-        if auction_storage::DatabaseBackend::from_url(
-            config.database_url().context("缺少数据库配置")?,
-        )? != auction_storage::DatabaseBackend::Postgres
-        {
-            bail!("单程序部署只支持 PostgreSQL");
-        }
+        auction_storage::validate_postgres_url(config.database_url().context("缺少数据库配置")?)?;
         let endpoint = if role == ChildRole::Worker {
             if !config.worker.control.enabled {
                 bail!("单程序部署必须启用 Worker control");

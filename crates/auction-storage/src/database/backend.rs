@@ -1,39 +1,29 @@
-//! 数据库后端枚举、统一存储错误与多个 owner 共用的 PostgreSQL 规则（冲突谓词、命令锁、运维库名与只读快照上限）。
+//! PostgreSQL URL 校验、统一存储错误与多个 owner 共用的 PostgreSQL 规则（冲突谓词、命令锁、运维库名与只读快照上限）。
 
-use std::{borrow::Cow, fmt};
+use std::borrow::Cow;
 
 use thiserror::Error;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DatabaseBackend {
-    Postgres,
-}
-
-impl DatabaseBackend {
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Postgres => "postgres",
-        }
+/// 数据库 URL 只接受 `postgres://` 或 `postgresql://` 层级 URI；其他 scheme 返回
+/// [`StorageError::UnsupportedScheme`]，缩略 URI、fragment 与坏编码返回
+/// [`StorageError::InvalidPostgresUrl`]。
+pub fn validate_postgres_url(database_url: &str) -> Result<(), StorageError> {
+    // 也拒绝缩略 URI 和坏编码；具体目标由连接边界继续校验。
+    if database_url != database_url.trim() || !valid_url_encoding(database_url) {
+        return Err(StorageError::InvalidPostgresUrl);
     }
-
-    pub fn from_url(database_url: &str) -> Result<Self, StorageError> {
-        // 后端选择也拒绝缩略 URI 和坏编码；具体目标由连接边界继续校验。
-        if database_url != database_url.trim() || !valid_url_encoding(database_url) {
-            return Err(StorageError::InvalidPostgresUrl);
-        }
-        let url = url::Url::parse(database_url).map_err(|_| StorageError::InvalidPostgresUrl)?;
-        match url.scheme() {
-            "postgres" | "postgresql" => {
-                let hierarchical = database_url
-                    .split_once(':')
-                    .is_some_and(|(_, remainder)| remainder.starts_with("//"));
-                if !hierarchical || url.cannot_be_a_base() || url.fragment().is_some() {
-                    return Err(StorageError::InvalidPostgresUrl);
-                }
-                Ok(Self::Postgres)
+    let url = url::Url::parse(database_url).map_err(|_| StorageError::InvalidPostgresUrl)?;
+    match url.scheme() {
+        "postgres" | "postgresql" => {
+            let hierarchical = database_url
+                .split_once(':')
+                .is_some_and(|(_, remainder)| remainder.starts_with("//"));
+            if !hierarchical || url.cannot_be_a_base() || url.fragment().is_some() {
+                return Err(StorageError::InvalidPostgresUrl);
             }
-            scheme => Err(StorageError::UnsupportedScheme(scheme.to_owned())),
+            Ok(())
         }
+        scheme => Err(StorageError::UnsupportedScheme(scheme.to_owned())),
     }
 }
 
@@ -330,12 +320,6 @@ fn valid_url_encoding(value: &str) -> bool {
         .is_some_and(|decoded| !decoded.chars().any(char::is_control))
 }
 
-impl fmt::Display for DatabaseBackend {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.name())
-    }
-}
-
 #[derive(Debug, Error)]
 pub enum StorageError {
     #[error("unsupported database URL scheme {0:?}; expected postgres:// or postgresql://")]
@@ -344,32 +328,29 @@ pub enum StorageError {
     #[error("PostgreSQL URL 必须是无 fragment、编码有效的 postgres:// 或 postgresql:// URI")]
     InvalidPostgresUrl,
 
-    #[error("failed to connect to {backend} database")]
+    #[error("failed to connect to postgres database")]
     Connection {
-        backend: DatabaseBackend,
         #[source]
         source: sqlx::Error,
     },
 
-    #[error("failed to migrate {backend} database")]
+    #[error("failed to migrate postgres database")]
     Migration {
-        backend: DatabaseBackend,
         #[source]
         source: sqlx::migrate::MigrateError,
     },
 
-    #[error("{backend} migration source invariant failed: {detail}")]
-    MigrationSourceInvariant { backend: DatabaseBackend, detail: &'static str },
+    #[error("postgres migration source invariant failed: {detail}")]
+    MigrationSourceInvariant { detail: &'static str },
 
-    #[error("failed to inspect {backend} migration target")]
+    #[error("failed to inspect postgres migration target")]
     MigrationTarget {
-        backend: DatabaseBackend,
         #[source]
         source: sqlx::Error,
     },
 
-    #[error("refusing to migrate an unknown non-empty {backend} database")]
-    UnknownDatabase { backend: DatabaseBackend },
+    #[error("refusing to migrate an unknown non-empty postgres database")]
+    UnknownDatabase,
 
     #[error("failed to apply runtime database privileges")]
     RuntimePrivileges {

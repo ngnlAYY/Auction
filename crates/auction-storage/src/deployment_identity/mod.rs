@@ -147,7 +147,7 @@ fn supported_postgres_query_key(key: &str, allow_options: bool) -> bool {
 
 /// 适配器也守住显式目标边界，不能依赖调用方一定经过配置 loader 或部署预检。
 fn explicit_postgres_port(database_url: &str) -> Result<Option<u16>, sqlx::Error> {
-    crate::database::DatabaseBackend::from_url(database_url)
+    crate::database::validate_postgres_url(database_url)
         .map_err(|error| sqlx::Error::Configuration(Box::new(error)))?;
     let invalid = || {
         sqlx::Error::Configuration(Box::new(DeploymentDatabaseIdentityError(

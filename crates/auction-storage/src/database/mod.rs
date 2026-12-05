@@ -168,13 +168,13 @@ mod backend;
 mod store;
 
 pub(crate) use backend::repository_error;
-pub use backend::{DatabaseBackend, StorageError};
 pub(crate) use backend::{
     SERIALIZABLE_ATTEMPTS, lock_command_id, log_discarded_sql_error, observe_retry_exhaustion,
     observed_serialization_conflict, retry_conflicts, retryable_storage_error,
     serializable_retry_backoff, serialization_failure, set_read_only_limits, sql_error_context,
     sql_error_kind, sql_error_sqlstate, storage_error, storage_error_from, storage_failure,
 };
+pub use backend::{StorageError, validate_postgres_url};
 pub(crate) use backend::{
     quote_identifier, valid_confirmed_database_name, valid_ddl_database_name,
 };
@@ -197,9 +197,39 @@ mod tests {
 
     #[test]
     fn rejects_unknown_database_urls_without_echoing_credentials() {
-        let error = DatabaseBackend::from_url("mysql://user:secret@example/db").unwrap_err();
+        let error = validate_postgres_url("mysql://user:secret@example/db").unwrap_err();
 
         assert_matches!(error, StorageError::UnsupportedScheme(ref scheme) if scheme == "mysql");
         assert!(!error.to_string().contains("secret"));
+    }
+
+    /// PostgreSQL 是唯一后端：连接与迁移失败的错误文本固定写出 `postgres`。
+    #[test]
+    fn storage_error_texts_name_the_postgres_backend() {
+        let cases = [
+            (
+                StorageError::Connection { source: sqlx::Error::PoolClosed },
+                "failed to connect to postgres database",
+            ),
+            (
+                StorageError::Migration { source: sqlx::migrate::MigrateError::VersionMissing(1) },
+                "failed to migrate postgres database",
+            ),
+            (
+                StorageError::MigrationSourceInvariant { detail: "detail" },
+                "postgres migration source invariant failed: detail",
+            ),
+            (
+                StorageError::MigrationTarget { source: sqlx::Error::PoolClosed },
+                "failed to inspect postgres migration target",
+            ),
+            (
+                StorageError::UnknownDatabase,
+                "refusing to migrate an unknown non-empty postgres database",
+            ),
+        ];
+        for (error, text) in cases {
+            assert_eq!(error.to_string(), text);
+        }
     }
 }

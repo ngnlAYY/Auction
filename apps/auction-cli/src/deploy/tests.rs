@@ -240,6 +240,16 @@ async fn deploy_rejects_untrusted_install_dir_without_service_mutations() {
     assert!(!site.path("state/receipts").exists(), "信任门禁前不写部署回执");
 }
 
+/// 首次设置生成的三角色配置通过严格预检；`config check` 报告的数据库后端字段固定为 `"postgres"`。
+#[test]
+fn config_check_report_names_the_postgres_backend() {
+    let site = Site::new();
+    let config_dir = ConfigDir::new(&site.path("config")).expect("配置目录");
+    let deployment = crate::config_dir::check(&config_dir, true).expect("严格预检");
+    let report = serde_json::to_value(deployment.report()).expect("序列化报告");
+    assert_eq!(report["database_backend"], "postgres");
+}
+
 #[test]
 fn migration_deploy_requires_verified_tarball_digest_and_prior_role_package() {
     let package = "auction-rust-0.1.0-aaaaaaaaaaaa";

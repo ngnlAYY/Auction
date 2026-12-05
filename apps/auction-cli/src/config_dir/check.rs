@@ -10,7 +10,7 @@ use std::{
 use anyhow::Context;
 use auction_application::operations::MigrationCompatibilityMode;
 use auction_config::{AppConfig, Role, WebStackBinary, process_consignment_activation};
-use auction_storage::{DatabaseBackend, strict_deployment_database_identity};
+use auction_storage::{strict_deployment_database_identity, validate_postgres_url};
 use serde::Serialize;
 
 use super::{ConfigDir, Endpoint};
@@ -59,7 +59,8 @@ impl Deployment {
         DeploymentReport {
             passed: true,
             strict: self.strict,
-            database_backend: DatabaseBackend::Postgres.name(),
+            // 已发布的报告字段；PostgreSQL 是唯一后端。
+            database_backend: "postgres",
             database_budget: &self.database_budget,
             roles: [Role::Public, Role::Admin, Role::Worker]
                 .into_iter()
@@ -123,9 +124,7 @@ pub(crate) fn check(config_dir: &ConfigDir, strict: bool) -> anyhow::Result<Depl
         }
         let url =
             config.database_url().with_context(|| format!("{} 配置缺少数据库连接", role.name()))?;
-        if DatabaseBackend::from_url(url)? != DatabaseBackend::Postgres {
-            anyhow::bail!("部署只支持 PostgreSQL");
-        }
+        validate_postgres_url(url)?;
         configs.push(config);
         paths.push(path);
     }

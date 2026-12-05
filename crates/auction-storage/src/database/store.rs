@@ -7,7 +7,7 @@ use auction_application::operations::ProcessReadinessPort;
 use auction_observability::{HeartbeatHealthReader, HeartbeatReadinessFuture, PoolMetricsSource};
 use sqlx::{PgPool, Postgres, Row};
 
-use crate::database::backend::{DatabaseBackend, StorageError};
+use crate::database::backend::{StorageError, validate_postgres_url};
 use crate::database::pool::{PostgresPoolMetricsSource, TrackedPool};
 use crate::database::profiles::DatabaseConnectionProfile;
 use crate::database::{migrations, operations::audit_health};
@@ -43,16 +43,16 @@ impl DatabaseStore {
         database_url: &str,
         profile: DatabaseConnectionProfile,
     ) -> Result<Self, StorageError> {
-        let backend = DatabaseBackend::from_url(database_url)?;
+        validate_postgres_url(database_url)?;
         let options = profile
             .connect_options(database_url)
-            .map_err(|source| StorageError::Connection { backend, source })?;
+            .map_err(|source| StorageError::Connection { source })?;
         let ordinary_capacity = profile.ordinary_capacity();
         let pool = profile
             .pool_options()
             .connect_with(options)
             .await
-            .map_err(|source| StorageError::Connection { backend, source })?;
+            .map_err(|source| StorageError::Connection { source })?;
 
         Ok(Self {
             pool: TrackedPool::new(pool, ordinary_capacity),
@@ -247,15 +247,15 @@ impl DatabaseStore {
             Vec::new()
         };
         let migrator = migrations::postgres_migrator_with_applied_checksums(&applied_checksums)?;
-        let mut connection = self.pool.raw().acquire().await.map_err(|source| {
-            StorageError::Migration { backend: DatabaseBackend::Postgres, source: source.into() }
-        })?;
+        let mut connection = self
+            .pool
+            .raw()
+            .acquire()
+            .await
+            .map_err(|source| StorageError::Migration { source: source.into() })?;
         // SQLx 的提前错误或取消不保证到达 unlock；专用会话不能携带迁移锁归池。
         connection.close_on_drop();
-        migrator.run(&mut *connection).await.map_err(|source| StorageError::Migration {
-            backend: DatabaseBackend::Postgres,
-            source,
-        })
+        migrator.run(&mut *connection).await.map_err(|source| StorageError::Migration { source })
     }
 
     /// 返回原生连接池（不经过受观测执行器）：装配根显式关闭连接，以及 `auction-cli` 的
@@ -320,10 +320,7 @@ async fn ensure_postgres_migration_target(pool: &PgPool) -> Result<bool, Storage
         sqlx::query_scalar::<_, bool>("SELECT to_regclass('_sqlx_migrations') IS NOT NULL")
             .fetch_one(pool)
             .await
-            .map_err(|source| StorageError::MigrationTarget {
-                backend: DatabaseBackend::Postgres,
-                source,
-            })?;
+            .map_err(|source| StorageError::MigrationTarget { source })?;
     if marker_exists {
         return Ok(true);
     }
@@ -338,12 +335,9 @@ async fn ensure_postgres_migration_target(pool: &PgPool) -> Result<bool, Storage
     )
     .fetch_one(pool)
     .await
-    .map_err(|source| StorageError::MigrationTarget {
-        backend: DatabaseBackend::Postgres,
-        source,
-    })?;
+    .map_err(|source| StorageError::MigrationTarget { source })?;
     if user_object_count > 0 {
-        return Err(StorageError::UnknownDatabase { backend: DatabaseBackend::Postgres });
+        return Err(StorageError::UnknownDatabase);
     }
     Ok(false)
 }
@@ -359,18 +353,15 @@ async fn postgres_compatibility_checksums(
     )
     .fetch_all(pool)
     .await
-    .map_err(|source| StorageError::MigrationTarget {
-        backend: DatabaseBackend::Postgres,
-        source,
-    })?;
+    .map_err(|source| StorageError::MigrationTarget { source })?;
     let mut checksums = Vec::with_capacity(rows.len());
     for row in rows {
-        let version = row.try_get::<i64, _>("version").map_err(|source| {
-            StorageError::MigrationTarget { backend: DatabaseBackend::Postgres, source }
-        })?;
-        let checksum = row.try_get::<Vec<u8>, _>("checksum").map_err(|source| {
-            StorageError::MigrationTarget { backend: DatabaseBackend::Postgres, source }
-        })?;
+        let version = row
+            .try_get::<i64, _>("version")
+            .map_err(|source| StorageError::MigrationTarget { source })?;
+        let checksum = row
+            .try_get::<Vec<u8>, _>("checksum")
+            .map_err(|source| StorageError::MigrationTarget { source })?;
         checksums.push((version, checksum));
     }
     Ok(checksums)

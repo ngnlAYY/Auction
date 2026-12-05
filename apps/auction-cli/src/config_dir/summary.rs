@@ -2,7 +2,7 @@
 //! Cookie、数据密钥、OTLP headers 或 Admin 凭据。
 
 use auction_config::{AppConfig, HttpListenMode, Role, RoleSessionConfig};
-use auction_storage::DatabaseBackend;
+use auction_storage::validate_postgres_url;
 use serde_json::{Value, json};
 
 use super::ConfigDir;
@@ -13,7 +13,8 @@ pub(crate) fn show(config_dir: &ConfigDir, role: Role) -> anyhow::Result<()> {
 }
 
 fn projection(config: &AppConfig) -> anyhow::Result<Value> {
-    let backend = config.database_url().map(DatabaseBackend::from_url).transpose()?;
+    let database_configured =
+        config.database_url().map(validate_postgres_url).transpose()?.is_some();
     let listener = config.listener.as_ref().map(|listener| match listener.mode {
         HttpListenMode::Tcp => json!({
             "mode": listener.mode.name(),
@@ -56,8 +57,9 @@ fn projection(config: &AppConfig) -> anyhow::Result<Value> {
         },
         "listener": listener,
         "database": {
-            "configured": backend.is_some(),
-            "backend": backend.map(DatabaseBackend::name),
+            "configured": database_configured,
+            // 已发布的投影字段；PostgreSQL 是唯一后端。
+            "backend": database_configured.then_some("postgres"),
             "profiles": config.database_profiles,
             "pool": config.database_pool,
             "effective_pool_max_connections": if config.database_profiles.mode
@@ -175,4 +177,36 @@ pub(super) fn backup_projection(config: &AppConfig) -> Value {
             "secret_access_key_configured": config.backup_r2_secret_access_key().is_some(),
         },
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use auction_config::{AppConfig, Role};
+    use serde_json::{Value, json};
+
+    use super::projection;
+    use crate::support::temp_root::TempRoot;
+
+    /// `config show` 的数据库后端字段：配置了连接时为 `"postgres"`，未配置时为 `null`。
+    #[test]
+    fn projection_names_the_postgres_backend_only_when_configured() {
+        let url =
+            "database_url = 'postgres://auction_runtime:not-a-real-password@127.0.0.1:9/auction'\n";
+        for (secrets, backend) in [(url, json!("postgres")), ("", Value::Null)] {
+            let root = TempRoot::new("config-summary", 0o700);
+            fs::write(root.join("common.toml"), "").unwrap();
+            fs::write(root.join("secrets.toml"), secrets).unwrap();
+            fs::write(
+                root.join("public.toml"),
+                "common_file = 'common.toml'\nsecrets_file = 'secrets.toml'\n",
+            )
+            .unwrap();
+            let config = AppConfig::load_from_path(Role::Public, root.join("public.toml")).unwrap();
+            let database = &projection(&config).unwrap()["database"];
+            assert_eq!(database["backend"], backend);
+            assert_eq!(database["configured"], !backend.is_null());
+        }
+    }
 }
