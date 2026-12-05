@@ -2,7 +2,8 @@
 
 import { expect, test } from "bun:test";
 import { jsonObjectAt, setAt } from "../../api/api-request-fixture";
-import { parseFixture, readAdminFixture } from "../../api/delivery/delivery-fixture.test";
+import { parseFixture } from "../../api/delivery/delivery-fixture.test";
+import { adminFixtureText } from "../../api/t11-contract-fixture.test";
 import { DELIVERY_RENDER, settle, withDeliveryDom } from "./delivery-dom-fixture.test";
 import {
   bodyOf,
@@ -27,7 +28,7 @@ test("queue_rereads_on_stale_or_renamed_and_retains_an_earlier_unknown_retry", a
     setAt(detail, "/data/detail/delivery/status", "failed");
     setAt(detail, "/data/detail/evidence", []);
     setAt(detail, "/data/actions/retry_failed", { state: "eligible" });
-    const list = parseFixture(readAdminFixture("deliveries"));
+    const list = parseFixture(adminFixtureText("deliveries"));
     setAt(list, "/data/deliveries/0/id", DELIVERY_ID);
     await withHttp(
       (request) => {
@@ -78,7 +79,7 @@ test("manual_reconcile_sends_nothing_until_fields_are_complete_and_replays_the_f
   const detail = detailFixtureWire();
   setAt(detail, "/data/actions/reconcile_succeeded", { state: "eligible" });
   setAt(detail, "/data/actions/reconcile_failed", { state: "eligible" });
-  const list = parseFixture(readAdminFixture("deliveries"));
+  const list = parseFixture(adminFixtureText("deliveries"));
   setAt(list, "/data/deliveries/0/id", DELIVERY_ID);
   setAt(list, "/data/deliveries/0/status", "manual_reconcile");
   const settled = {

@@ -8,6 +8,7 @@ import {
 import { decode } from "@auction/contracts/wire";
 
 import { adminFailureFromBody } from "../api-request-fixture";
+import { adminFixtureText } from "../t11-contract-fixture.test";
 import { strictDeliveryEnvelopeSchema } from "./decode";
 import {
   attempt,
@@ -24,7 +25,6 @@ import {
   PLAIN_DETAIL_ENVELOPE,
   parseFixture,
   preparationFailure,
-  readAdminFixture,
   requireDecoded,
   requireElement,
   retiredBeforeSend,
@@ -261,7 +261,7 @@ function firstEvidenceInFixture(fixture: unknown): JsonRecord {
 }
 
 test("decodes_http_sent_proof_details_with_required_nullable_id_lists", () => {
-  const fixtures = parseFixture(readAdminFixture("delivery-sent-proof-detail"));
+  const fixtures = parseFixture(adminFixtureText("delivery-sent-proof-detail"));
   if (!Array.isArray(fixtures)) {
     throw new Error("Sent 详情夹具必须是数组");
   }
@@ -310,7 +310,7 @@ test("decodes_http_sent_proof_details_with_required_nullable_id_lists", () => {
 });
 
 test("decodes_http_sent_proof_preview_with_both_responsibility_reasons", () => {
-  const fixture = parseFixture(readAdminFixture("delivery-sent-proof-preview"));
+  const fixture = parseFixture(adminFixtureText("delivery-sent-proof-preview"));
   const schema = strictDeliveryEnvelopeSchema(AdminDeliverySentProofPreviewResponseSchema);
   const decodeSent = (value: unknown) =>
     decodePreview(requireDecoded(decode(schema, value), "Sent 预览信封"), DELIVERY_ID);
@@ -377,7 +377,7 @@ test("confirmation_must_echo_command_and_delivery", () => {
 
 test("delivery_details_decode_backend_contract_fixtures", () => {
   const decodeFixture = (name: string) => {
-    const fixture = parseFixture(readAdminFixture(name));
+    const fixture = parseFixture(adminFixtureText(name));
     const envelope = requireDecoded(decode(PLAIN_DETAIL_ENVELOPE, fixture), name);
     return requireDecoded(decodePlainDetail(envelope), name).detail;
   };
@@ -396,7 +396,7 @@ test("delivery_details_decode_backend_contract_fixtures", () => {
   expect(take.delivery.status).toBe("pending");
 
   const ordinary = jsonObject(
-    parseFixture(readAdminFixture("delivery-invalid-payload")),
+    parseFixture(adminFixtureText("delivery-invalid-payload")),
     "普通详情信封",
   );
   const invalidCode = requireDecoded(
@@ -406,10 +406,10 @@ test("delivery_details_decode_backend_contract_fixtures", () => {
   expect(decodePlainDetail(invalidCode).ok).toBe(false);
   expect(decode(PLAIN_DETAIL_ENVELOPE, withoutField(ordinary, "message")).ok).toBe(false);
 
-  const excludedText = readAdminFixture("error-delivery-projection-excluded");
+  const excludedText = adminFixtureText("error-delivery-projection-excluded");
   expect(adminFailureFromBody(404, excludedText).code).toBe("delivery_projection_excluded");
 
-  const body = parseFixture(readAdminFixture("delivery-disposition-actions"));
+  const body = parseFixture(adminFixtureText("delivery-disposition-actions"));
   expect(decode(PLAIN_DETAIL_ENVELOPE, body).ok).toBe(false);
   const payload = requireDecoded(decode(DETAIL_WITH_ACTIONS_ENVELOPE, body), "处置准入信封");
   expect(decodeDetailWithActions(payload, "00000000-0000-4000-8000-00000000002b", false).ok).toBe(

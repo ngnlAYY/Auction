@@ -1,6 +1,5 @@
 // 投递与邮件测试的内存 HTTP 对端，保留真实读取、CSRF 复核与回执解码路径。
 
-import { readFileSync } from "node:fs";
 import {
   AdminDeliveryDetailWithActionsResponseSchema,
   type AdminDeliverySentProofPreviewResponse,
@@ -15,14 +14,10 @@ import {
   recordRequest,
   TEST_SESSION_BODY,
 } from "../../api/api-request-fixture";
+import { readDeliveryFixture } from "../../api/delivery/delivery-fixture.test";
+import { adminFixtureText } from "../../api/t11-contract-fixture.test";
 import { cleanupScope } from "../../test-scope-fixture";
 import { settle } from "../solid-dom-fixture";
-
-const CONTRACT_FIXTURES = new URL(
-  "../../../../../crates/auction-contracts/tests/fixtures/admin/",
-  import.meta.url,
-);
-const DELIVERY_FIXTURES = new URL("../../api/delivery/", import.meta.url);
 
 /** 真实投递详情样本的身份。 */
 export const DELIVERY_ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
@@ -40,11 +35,11 @@ export function previewPath(id: string): string {
 export function detailFixtureWire(
   name: "sent-proof" | "blocked-registration" = "sent-proof",
 ): unknown {
-  const url =
+  const source = parseJson(
     name === "sent-proof"
-      ? new URL("delivery-sent-proof-detail.json", CONTRACT_FIXTURES)
-      : new URL("blocked_registration_reply.json", DELIVERY_FIXTURES);
-  const source = parseJson(readFileSync(url, "utf8"));
+      ? adminFixtureText("delivery-sent-proof-detail")
+      : readDeliveryFixture("blocked_registration_reply"),
+  );
   if (!source.ok) throw new Error("投递样本 JSON 无效");
   const raw = source.value;
   if (name === "sent-proof" && (!Array.isArray(raw) || raw.length !== 3)) {

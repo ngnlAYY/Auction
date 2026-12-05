@@ -1,7 +1,6 @@
 // 运行配置下拉框的挂载、预校验回填与暂停确认取消回归。
 
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import type { JSX } from "@solidjs/web";
@@ -11,6 +10,7 @@ import {
   installWriteFetch,
   type WriteReply,
 } from "../../../api/api-request-fixture";
+import { adminFixtureText } from "../../../api/t11-contract-fixture.test";
 import { loadRenderModule } from "../../../solid-render-fixture.test";
 import { cleanupScope } from "../../../test-scope-fixture";
 import { PendingCommandHostContext } from "../../pending";
@@ -51,10 +51,6 @@ const [
   ),
   loadConfigFixture(),
 ]);
-const FIXTURES = new URL(
-  "../../../../../../crates/auction-contracts/tests/fixtures/admin/",
-  import.meta.url,
-);
 const LISTENER_MODE = "listener.mode";
 const PREVIEW_DAY = "operations.schedule.preview_day";
 const scope = cleanupScope();
@@ -112,7 +108,7 @@ function jsonObject(value: unknown): Record<string, unknown> {
 }
 
 function readProjection(name: string) {
-  const parsed = parseJson(readFileSync(new URL(name, FIXTURES), "utf8"));
+  const parsed = parseJson(adminFixtureText(name));
   if (!parsed.ok) {
     throw new Error(`无法解析配置样本 ${name}`);
   }
@@ -121,7 +117,7 @@ function readProjection(name: string) {
 }
 
 function configProjection() {
-  const projection = readProjection("runtime-config-default.json");
+  const projection = readProjection("runtime-config-default");
   const document = jsonObject(projection.data.document);
   Object.assign(jsonObject(document.listener), {
     mode: "unix",
@@ -274,7 +270,7 @@ test("选项缺少当前值时显示首项，新增或换序后仍按草稿选�
 });
 
 test("选择 6 小时后打开确认并返回，重挂的暂停时长仍显示 6 小时", async () => {
-  const snapshot = readProjection("runtime-switches.json");
+  const snapshot = readProjection("runtime-switches");
   // 使用已过期的暂停投影，卡片应允许重新选择暂停时长。
   snapshot.data.database_time = "2025-11-15T11:00:00Z";
   const clock = spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-20T00:00:00Z"));

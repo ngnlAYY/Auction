@@ -33,10 +33,6 @@ export const DELIVERY_ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
 /** Rust 测试常量 `OTHER_ID`。 */
 export const OTHER_ID = "2c9e63a1-7f4b-4a0e-b3d5-9f8c1e2d4b60";
 
-const ADMIN_FIXTURE_DIR = new URL(
-  "../../../../../crates/auction-contracts/tests/fixtures/admin/",
-  import.meta.url,
-);
 const DELIVERY_FIXTURE_DIR = new URL("", import.meta.url);
 
 /** Rust `time(offset)` 使用带 UTC 偏移的 RFC 3339 时间。 */
@@ -173,11 +169,6 @@ const ELIGIBLE_ACTIONS: AdminDeliveryDetailWithActionsResponse["actions"] = {
 export const PLAIN_DETAIL_ENVELOPE = strictDeliveryEnvelopeSchema(
   AdminDeliveryDetailResponseSchema,
 );
-
-/** 读取 `auction-contracts/tests/fixtures/admin` 下的 JSON 文本。 */
-export function readAdminFixture(name: string): string {
-  return readFileSync(new URL(`${name}.json`, ADMIN_FIXTURE_DIR), "utf8");
-}
 
 /** 读取 `web/admin/src/api/delivery` 下的 JSON 文本。 */
 export function readDeliveryFixture(name: string): string {

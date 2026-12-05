@@ -1,7 +1,6 @@
 // Admin 首次部署接口的请求头与契约样本回归。
 
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import {
   SetupErrorResponseSchema,
   type SetupRequest,
@@ -13,15 +12,7 @@ import { installBrowserRequest } from "./api-request-fixture";
 import { jsonObject } from "./json-fixture";
 import { submitFirstRun, verifyFirstRun } from "./setup";
 import { spyOnBrowserFetch } from "./t1-request-fixture.test";
-
-const fixtures = new URL(
-  "../../../../crates/auction-contracts/tests/fixtures/admin/",
-  import.meta.url,
-);
-
-function fixture(name: string): string {
-  return readFileSync(new URL(name, fixtures), "utf8");
-}
+import { adminFixtureText } from "./t11-contract-fixture.test";
 
 const FORM: SetupRequest = {
   database: {
@@ -98,7 +89,7 @@ describe("Admin 初始化接口", () => {
   });
 
   test("setup_validation_contract_fixture", async () => {
-    const errorBody = fixture("setup-validate-invalid.json");
+    const errorBody = adminFixtureText("setup-validate-invalid");
     await withSetupRequests(async (fetch) => {
       const parsedError = parseJson(errorBody);
       expect(parsedError.ok).toBe(true);
@@ -125,10 +116,10 @@ describe("Admin 初始化接口", () => {
       });
 
       for (const [name, initialize] of [
-        ["setup-verify.json", false],
-        ["setup-verify-initialize.json", true],
+        ["setup-verify", false],
+        ["setup-verify-initialize", true],
       ] as const) {
-        const body = fixture(name);
+        const body = adminFixtureText(name);
         const parsed = parseJson(body);
         expect(parsed.ok).toBe(true);
         if (!parsed.ok) throw new Error("接口样本不是合法 JSON");

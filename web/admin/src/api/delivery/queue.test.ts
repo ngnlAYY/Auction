@@ -6,11 +6,11 @@ import { err } from "@auction/web-shared/result";
 
 import { setAt } from "../api-request-fixture";
 import { type AdminSession, type AdminSessionHost, registerAdminSessionHost } from "../session";
+import { adminFixtureText } from "../t11-contract-fixture.test";
 import {
   jsonObject,
   parseFixture,
   DELIVERY_ID as RUST_DELIVERY_ID,
-  readAdminFixture,
   requireDecoded,
   requireElement,
 } from "./delivery-fixture.test";
@@ -290,7 +290,7 @@ test("list_url_requests_the_settlement_returns_projection", () => {
 test("queue_reconcile_checks_target_and_new_fence", async () => {
   const deliveryId = "00000000-0000-4000-8000-000000000031";
   for (const defect of [null, "target", "fence", "body"]) {
-    const wire = parseFixture(readAdminFixture("delivery-release-command"));
+    const wire = parseFixture(adminFixtureText("delivery-release-command"));
     if (defect === "target") setAt(wire, "/data/delivery/id", RUST_DELIVERY_ID);
     if (defect === "fence") setAt(wire, "/data/delivery/fencing_version", 4);
     await withAdminFetch(

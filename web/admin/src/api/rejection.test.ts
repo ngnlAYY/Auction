@@ -1,7 +1,6 @@
 // 用独立的协议样本表核对错误状态、拒绝范围和两种未决历史。
 
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { integer, strictStruct } from "@auction/contracts/wire";
 import { parseJson } from "@auction/web-shared/net/wire";
 import * as v from "valibot";
@@ -15,6 +14,7 @@ import {
 } from "./failure";
 import { runHistoryCase } from "./failure-history-fixture.test";
 import { writeRejectionCatalog } from "./rejection";
+import { adminFixtureText } from "./t11-contract-fixture.test";
 
 // 普通码表中，14 个账本重放码另用后端契约样本测试。
 const THIS_ATTEMPT_CASES = [
@@ -220,11 +220,7 @@ function assertSampleCoverage(cases: ReturnType<typeof expandSharedReceipts>): v
 }
 
 test("共用写回执样本与未决命令宿主的裁定一致", async () => {
-  const fixture = new URL(
-    "../../../../crates/auction-contracts/tests/fixtures/admin/write-receipt-rejections.json",
-    import.meta.url,
-  );
-  const parsed = parseJson(readFileSync(fixture, "utf8"));
+  const parsed = parseJson(adminFixtureText("write-receipt-rejections"));
   if (!parsed.ok) throw new Error("写回执样本须为合法 JSON");
   const { groups } = v.parse(SHARED_RECEIPT_SAMPLES, parsed.value);
   const cases = expandSharedReceipts(groups);

@@ -2,7 +2,8 @@
 
 import { expect, spyOn, test } from "bun:test";
 import { setAt } from "../../api/api-request-fixture";
-import { parseFixture, readAdminFixture } from "../../api/delivery/delivery-fixture.test";
+import { parseFixture } from "../../api/delivery/delivery-fixture.test";
+import { adminFixtureText } from "../../api/t11-contract-fixture.test";
 import {
   DELIVERY_RENDER,
   type DeliveryDocument,
@@ -29,7 +30,7 @@ const INVALID = "服务器返回了无效响应。请重新加载后再试。";
 const SELECT = "admin-mail__detail-trigger";
 
 function listReply(query: URLSearchParams): Response {
-  const wire = parseFixture(readAdminFixture("mail-intake"));
+  const wire = parseFixture(adminFixtureText("mail-intake"));
   const page = Number(query.get("page"));
   const size = Number(query.get("page_size"));
   if (query.get("world_id") === "isekai" || page !== 1) {
@@ -43,7 +44,7 @@ function intakeReply(
   id: string,
   deliveryIds = [id === A ? DELIVERY_ID : SECOND_DELIVERY],
 ): Response {
-  const wire = parseFixture(readAdminFixture("mail-intake-detail"));
+  const wire = parseFixture(adminFixtureText("mail-intake-detail"));
   setAt(wire, "/data/id", id);
   setAt(wire, "/data/external_mail_id", id === A ? "9002" : "9001");
   setAt(
@@ -122,7 +123,7 @@ test("mail_retry_replaces_only_its_own_notice_and_reports_after_panel_unmount", 
           expire();
           return new Promise<Response>(() => {});
         }
-        const wire = parseFixture(readAdminFixture("delivery-release-command"));
+        const wire = parseFixture(adminFixtureText("delivery-release-command"));
         setAt(wire, "/data/delivery/id", writesA === 2 ? SECOND_DELIVERY : DELIVERY_ID);
         return jsonReply(wire);
       },
@@ -229,7 +230,7 @@ test("mail_filter_history_discards_late_detail_and_open_dialog", async () => {
           retried = true;
           return Promise.reject(new Error("模拟写入后断开"));
         }
-        const wire = parseFixture(readAdminFixture("delivery-release-command"));
+        const wire = parseFixture(adminFixtureText("delivery-release-command"));
         setAt(wire, "/data/delivery/id", DELIVERY_ID);
         return jsonReply(wire);
       }
@@ -374,7 +375,7 @@ test("mail_new_attempt_clears_its_notice_and_unmounted_page_leaves_receipt_to_th
       const id = url.pathname.includes(DELIVERY_ID) ? DELIVERY_ID : SECOND_DELIVERY;
       if (request.method === "GET") return deliveryReply(id);
       if (++writes === 3) return late.promise;
-      const wire = parseFixture(readAdminFixture("delivery-release-command"));
+      const wire = parseFixture(adminFixtureText("delivery-release-command"));
       setAt(wire, "/data/delivery/id", id);
       return jsonReply(wire);
     },
@@ -399,7 +400,7 @@ test("mail_new_attempt_clears_its_notice_and_unmounted_page_leaves_receipt_to_th
         expect(writes).toBe(3);
         dom.button("切换邮件页").click();
         await settle();
-        const wire = parseFixture(readAdminFixture("delivery-release-command"));
+        const wire = parseFixture(adminFixtureText("delivery-release-command"));
         setAt(wire, "/data/delivery/id", DELIVERY_ID);
         late.resolve(jsonReply(wire));
         await settle();

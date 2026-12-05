@@ -9,6 +9,7 @@ import {
 } from "@auction/contracts/dto/admin/delivery";
 import { decode } from "@auction/contracts/wire";
 
+import { adminFixtureText } from "../t11-contract-fixture.test";
 import {
   decodeDelivery,
   decodeDeliveryCommand,
@@ -27,7 +28,6 @@ import {
   OTHER_ID,
   parseFixture,
   preparationFailure,
-  readAdminFixture,
   readDeliveryFixture,
   requireDecoded,
   requireElement,
@@ -436,7 +436,7 @@ test("delivery_lists_decode_backend_contract_fixtures", () => {
     const envelope = requireDecoded(
       decode(
         strictDeliveryEnvelopeSchema(AdminDeliveryListResponseSchema),
-        parseFixture(readAdminFixture(name)),
+        parseFixture(adminFixtureText(name)),
       ),
       name,
     );
@@ -478,7 +478,7 @@ test("delivery_release_reconcile_and_sent_proof_contract_fixtures", () => {
       "verified_not_sent",
     ],
   ] as const) {
-    const fixture = parseFixture(readAdminFixture(name));
+    const fixture = parseFixture(adminFixtureText(name));
     const decodeReceipt = (value: unknown) => {
       const parsed = decode(DELIVERY_COMMAND_ENVELOPE, value);
       return parsed.ok ? decodeDeliveryCommand(parsed.value, id, action, 4) : parsed;
@@ -500,7 +500,7 @@ test("delivery_release_reconcile_and_sent_proof_contract_fixtures", () => {
   }
 
   const commandId = "00000000-0000-4000-8000-000000000007";
-  const fixture = parseFixture(readAdminFixture("delivery-sent-proof-command"));
+  const fixture = parseFixture(adminFixtureText("delivery-sent-proof-command"));
   const schema = strictDeliveryEnvelopeSchema(AdminDeliverySentProofResponseSchema);
   const decodeReceipt = (value: unknown) => {
     const payload = decode(schema, value);

@@ -9,11 +9,11 @@ import { decode } from "@auction/contracts/wire";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
 
 import { type AdminSession, type AdminSessionHost, registerAdminSessionHost } from "../session";
+import { adminFixtureText } from "../t11-contract-fixture.test";
 import { strictDeliveryEnvelopeSchema } from "./decode";
 import {
   DELIVERY_ID,
   parseFixture,
-  readAdminFixture,
   requireDecoded,
   requireElement,
   withoutField,
@@ -140,7 +140,7 @@ async function postAcknowledgement(body: string, deliveryId: string, fencingVers
 }
 
 test("detail_url_requests_sent_proof_and_disposition_actions", async () => {
-  const body = readAdminFixture("error-delivery-projection-excluded");
+  const body = adminFixtureText("error-delivery-projection-excluded");
   await withDeliveryTransport([{ body, status: 404 }], async (host, requests) => {
     const result = await fetchDeliveryDetail(host, DELIVERY_ID, new AbortController().signal);
     expect(result).toEqual({ ok: false, error: "delivery_projection_excluded" });
@@ -155,7 +155,7 @@ test("detail_url_requests_sent_proof_and_disposition_actions", async () => {
 });
 
 test("default_sent_preview_and_acknowledgement_contract_fixtures", async () => {
-  const preview = parseFixture(readAdminFixture("delivery-sent-proof-preview-default"));
+  const preview = parseFixture(adminFixtureText("delivery-sent-proof-preview-default"));
   const schema = strictDeliveryEnvelopeSchema(AdminDeliverySentProofPreviewResponseSchema);
   const payload = requireDecoded(decode(schema, preview), "缺省 Sent 预览信封");
   expect(payload.data.delivery_id).toBe(DELIVERY_ID);
@@ -171,7 +171,7 @@ test("default_sent_preview_and_acknowledgement_contract_fixtures", async () => {
     try {
       // 在存在窗口的环境中观察解码上报，保留对业务请求的精确计数。
       report.mockImplementation(() => undefined);
-      const body = readAdminFixture("delivery-acknowledge-command");
+      const body = adminFixtureText("delivery-acknowledge-command");
       const receipt = requireDecoded(
         await postAcknowledgement(body, ACKNOWLEDGE_ID, 2),
         "解除告警回执",

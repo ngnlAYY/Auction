@@ -1,6 +1,5 @@
 // 运行配置的共享契约样本、线上信封和文档字段操作。
 
-import { readFileSync } from "node:fs";
 import {
   type AdminJsonValue,
   type AdminRuntimeConfigResponse,
@@ -10,11 +9,7 @@ import { apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { parseAdminRuntimeConfigDocumentText } from "../../api/runtime-config";
-
-const FIXTURE_ROOT = new URL(
-  "../../../../../crates/auction-contracts/tests/fixtures/admin/",
-  import.meta.url,
-);
+import { adminFixtureText } from "../../api/t11-contract-fixture.test";
 
 /** Rust 和 Solid 读取配置用的查询投影。 */
 export const CONFIG_PROJECTION_QUERY =
@@ -42,9 +37,7 @@ export function accepted<T>(
 
 /** 读取 Rust 同一份完整线上样本，保留省略键和原设备分类。 */
 export function defaultProjection() {
-  const raw = jsonObject(
-    accepted(parseJson(readFileSync(new URL("runtime-config-default.json", FIXTURE_ROOT), "utf8"))),
-  );
+  const raw = jsonObject(accepted(parseJson(adminFixtureText("runtime-config-default"))));
   return { ...raw, data: jsonObject(raw.data) };
 }
 

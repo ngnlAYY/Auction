@@ -1,7 +1,6 @@
 // Admin 写命令失败分类：拒绝证据、重试边界与 HTTP 状态精确匹配回归。
 
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { parseJson } from "@auction/web-shared/net/wire";
 
 import { adminFailureFromBody, writeFailureFromReply as failureAt } from "./api-request-fixture";
@@ -23,6 +22,7 @@ import {
 import { runHistoryCase, runMailTemplateHistory } from "./failure-history-fixture.test";
 import { jsonObject } from "./json-fixture";
 import { rejectionScope } from "./rejection";
+import { adminFixtureText } from "./t11-contract-fixture.test";
 
 type AssertNever<T extends never> = T;
 
@@ -47,15 +47,6 @@ export type UnregisteredWriteEvidence = AssertNever<
 
 const NON_CONFLICT_ERROR_STATUSES = [400, 401, 403, 404, 422, 429, 500, 502, 503, 504] as const;
 
-const fixtures = new URL(
-  "../../../../crates/auction-contracts/tests/fixtures/admin/",
-  import.meta.url,
-);
-
-function fixture(name: string): string {
-  return readFileSync(new URL(name, fixtures), "utf8");
-}
-
 function completeBody(code: string, message: string): string {
   return JSON.stringify({ code, message, data: null, request_id: null });
 }
@@ -72,7 +63,7 @@ function isReplayChecked(failure: AdminWriteFailure): boolean {
 
 /** 从可信 409 样本改写 `data`，复现服务端回执形状损坏时的分类。 */
 function fixtureWithData(data: unknown): string {
-  const parsed = parseJson(fixture("error-mail-template-conflict.json"));
+  const parsed = parseJson(adminFixtureText("error-mail-template-conflict"));
   if (!parsed.ok) {
     throw new Error("错误信封不是合法 JSON");
   }
@@ -208,7 +199,7 @@ describe("Admin API 失败分类", () => {
   });
 
   test("only_the_backend_413_envelope_unlocks_a_rejected_write", async () => {
-    const tooLarge = fixture("mail-template-body-too-large.json");
+    const tooLarge = adminFixtureText("mail-template-body-too-large");
     const rejected = await failureAt(413, tooLarge, "mail-template");
     expect(classifyAdminWriteFailure(rejected) === "unknown").toBe(false);
     expect(adminWriteFailureDisplayCode(rejected)).toBe("body_too_large");
@@ -246,7 +237,7 @@ describe("Admin API 失败分类", () => {
       {
         target: "write",
         status: 409,
-        body: fixture("error-mail-template-conflict.json"),
+        body: adminFixtureText("error-mail-template-conflict"),
         display: "mail_template_conflict",
         clears: true,
       },
@@ -254,7 +245,7 @@ describe("Admin API 失败分类", () => {
   });
 
   test("a_first_user_mutation_version_conflict_is_definite", async () => {
-    const body = fixture("error-user-state-conflict.json");
+    const body = adminFixtureText("error-user-state-conflict");
     const receipt = adminFailureFromBody(409, body);
     const rejection = await failureAt(409, body, "user-mutation");
     expect(observedResponseStatus(rejection)).toBe(409);
@@ -267,7 +258,7 @@ describe("Admin API 失败分类", () => {
 
   test("a_first_rules_or_about_publication_version_conflict_is_definite", async () => {
     for (const endpoint of ["rules-publish", "about-publish"] as AdminWriteEndpoint[]) {
-      const body = fixture("error-document-state-conflict.json");
+      const body = adminFixtureText("error-document-state-conflict");
       const rejection = await failureAt(409, body, endpoint);
       expect(observedResponseStatus(rejection)).toBe(409);
       expect(classifyAdminWriteFailure(rejection) === "unknown").toBe(false);
@@ -309,18 +300,19 @@ describe("Admin API 失败分类", () => {
       expect(adminApiFailureDefiniteRejection(code), code).toBe(true);
       expect(rejectionScope(null, code) === "replay_checked", code).toBe(false);
     }
-    for (const name of [
-      "error-stale-delivery-state.json",
-      "error-stale-delivery-disposition.json",
-    ]) {
-      const body = fixture(name);
+    for (const name of ["error-stale-delivery-state", "error-stale-delivery-disposition"]) {
+      const body = adminFixtureText(name);
       const failure = adminFailureFromBody(409, body);
       expect(failure.code).toBe("stale_delivery_state");
       expect(failure.status).toBe(409);
       expect(adminApiFailureOutcomeUnknown(failure)).toBe(false);
       expect(isReplayChecked(await failureAt(409, body))).toBe(false);
     }
-    const conflict = await failureAt(409, fixture("error-rename-name-taken.json"), "rename-revert");
+    const conflict = await failureAt(
+      409,
+      adminFixtureText("error-rename-name-taken"),
+      "rename-revert",
+    );
     expect(classifyAdminWriteFailure(conflict) === "unknown").toBe(false);
     expect(isReplayChecked(conflict)).toBe(false);
   });
@@ -361,23 +353,23 @@ describe("Admin API 失败分类", () => {
 
   test("only_verified_replay_checked_rejections_can_clear_unknown_history", async () => {
     const replayChecked: ReadonlyArray<readonly [string, string]> = [
-      ["alert_stale", "error-alert-stale.json"],
-      ["stale_auction_state", "error-stale-auction-state.json"],
-      ["stale_lot_state", "error-stale-lot-state.json"],
-      ["stale_user_state", "error-stale-user-state.json"],
-      ["rename_not_revertable", "error-rename-not-revertable.json"],
-      ["mail_template_conflict", "error-mail-template-conflict.json"],
-      ["runtime_switch_conflict", "error-runtime-switch-conflict.json"],
-      ["already_disposed", "error-already-disposed.json"],
-      ["stale_settlement_return_state", "error-stale-settlement-return-state.json"],
-      ["settlement_return_untrusted", "error-settlement-return-untrusted.json"],
-      ["settlement_return_unbound", "error-settlement-return-unbound.json"],
-      ["settlement_return_assets_mismatch", "error-settlement-return-assets-mismatch.json"],
-      ["settlement_return_proof_required", "error-settlement-return-proof-required.json"],
-      ["conflict", "error-realtime-conflict.json"],
+      ["alert_stale", "error-alert-stale"],
+      ["stale_auction_state", "error-stale-auction-state"],
+      ["stale_lot_state", "error-stale-lot-state"],
+      ["stale_user_state", "error-stale-user-state"],
+      ["rename_not_revertable", "error-rename-not-revertable"],
+      ["mail_template_conflict", "error-mail-template-conflict"],
+      ["runtime_switch_conflict", "error-runtime-switch-conflict"],
+      ["already_disposed", "error-already-disposed"],
+      ["stale_settlement_return_state", "error-stale-settlement-return-state"],
+      ["settlement_return_untrusted", "error-settlement-return-untrusted"],
+      ["settlement_return_unbound", "error-settlement-return-unbound"],
+      ["settlement_return_assets_mismatch", "error-settlement-return-assets-mismatch"],
+      ["settlement_return_proof_required", "error-settlement-return-proof-required"],
+      ["conflict", "error-realtime-conflict"],
     ];
     for (const [code, name] of replayChecked) {
-      const body = fixture(name);
+      const body = adminFixtureText(name);
       const rejection = adminFailureFromBody(409, body);
       expect(rejection.code).toBe(code);
       expect(rejection.status).toBe(409);
@@ -408,7 +400,7 @@ describe("Admin API 失败分类", () => {
       ]);
     }
 
-    const rejection = adminFailureFromBody(409, fixture("error-alert-stale.json"));
+    const rejection = adminFailureFromBody(409, adminFixtureText("error-alert-stale"));
     const notSent = adminApiFailureNotSentCode(rejection.code);
     expect(adminApiFailureDefiniteRejection(notSent)).toBe(true);
     expect(adminApiFailureDisplayCode(notSent)).toBe("alert_stale");
@@ -427,7 +419,7 @@ describe("Admin API 失败分类", () => {
   });
 
   test("模板重放码配 HTTP 422 保留原请求，随后可信 409 才了结", async () => {
-    const body = fixture("error-mail-template-conflict.json");
+    const body = adminFixtureText("error-mail-template-conflict");
     await runMailTemplateHistory("mail_template_conflict", [
       { target: "write", status: 422, body, display: "http_422", clears: false },
       { target: "write", status: 409, body, display: "mail_template_conflict", clears: true },
@@ -435,7 +427,7 @@ describe("Admin API 失败分类", () => {
   });
 
   test("pending_command_history_keeps_unknown_until_a_replay_checked_rejection", async () => {
-    const conflict = fixture("error-mail-template-conflict.json");
+    const conflict = adminFixtureText("error-mail-template-conflict");
     const cases = [
       [writeOutcomeUnknown("network_error"), "network_error", "unknown"],
       [writeNotSent("request_timeout"), "request_timeout", "this_attempt"],
@@ -447,7 +439,7 @@ describe("Admin API 失败分类", () => {
       [await failureAt(409, fixtureWithData(true), "mail-template"), "http_409", "unknown"],
       [await failureAt(409, fixtureWithData(["fixture"]), "mail-template"), "http_409", "unknown"],
       [
-        await failureAt(409, fixture("error-rename-name-taken.json"), "rename-revert"),
+        await failureAt(409, adminFixtureText("error-rename-name-taken"), "rename-revert"),
         "rename_name_taken",
         "this_attempt",
       ],
@@ -470,7 +462,7 @@ describe("Admin API 失败分类", () => {
   });
 
   test("a_rejection_with_non_object_data_cannot_clear_unknown_history", async () => {
-    const body = fixture("error-mail-template-conflict.json");
+    const body = adminFixtureText("error-mail-template-conflict");
     const valid = adminFailureFromBody(409, body);
     expect(valid.status).toBe(409);
     expect(adminApiFailureOutcomeUnknown(valid)).toBe(false);
@@ -493,7 +485,7 @@ describe("Admin API 失败分类", () => {
     const genuinelyRejected = {
       target: "write",
       status: 409,
-      body: fixture("error-mail-template-conflict.json"),
+      body: adminFixtureText("error-mail-template-conflict"),
       display: "mail_template_conflict",
       clears: true,
     } as const;

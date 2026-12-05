@@ -4,14 +4,9 @@ import { expect, test } from "bun:test";
 import { AdminPlayerSupportBundleResponseSchema } from "@auction/contracts/dto/admin/delivery";
 import { decode } from "@auction/contracts/wire";
 
+import { adminFixtureText } from "../t11-contract-fixture.test";
 import { strictDeliveryEnvelopeSchema } from "./decode";
-import {
-  DELIVERY_ID,
-  parseFixture,
-  readAdminFixture,
-  requireDecoded,
-  requireElement,
-} from "./delivery-fixture.test";
+import { DELIVERY_ID, parseFixture, requireDecoded, requireElement } from "./delivery-fixture.test";
 import { decodePlayerSupport, playerSupportUrl } from "./player-support";
 
 test("player_support_url_requests_the_settlement_returns_projection", () => {
@@ -31,7 +26,7 @@ test("player_support_bids_decode_backend_contract_fixtures", () => {
     const payload = requireDecoded(
       decode(
         strictDeliveryEnvelopeSchema(AdminPlayerSupportBundleResponseSchema),
-        parseFixture(readAdminFixture(name)),
+        parseFixture(adminFixtureText(name)),
       ),
       name,
     );
