@@ -378,13 +378,13 @@ mod tests {
     use crate::web_assets::{PublicWebAssets, surface_pages};
 
     #[test]
-    fn consignment_startup_requires_debug_preview() {
+    fn consignment_startup_requires_receipt_outside_debug_preview() {
         let enabled = load_config("[consignment]\nenabled = true\n");
         for (preview, debug) in [(false, false), (true, false), (false, true)] {
             let error = startup_preflight(&enabled, preview, debug).unwrap_err();
             assert!(matches!(
                 error.downcast_ref::<ConfigError>(),
-                Some(ConfigError::ConsignmentPreviewRequired)
+                Some(ConfigError::ConsignmentWebStack(_))
             ));
         }
         assert_eq!(

@@ -437,14 +437,15 @@ mod tests {
     use crate::config_dir::ConfigDir;
 
     #[test]
-    fn consignment_config_check_requires_debug_preview() {
+    fn consignment_config_check_requires_receipt_outside_debug_preview() {
         let enabled = load_public("[consignment]\nenabled = true\n");
         for (preview, debug) in [(false, false), (true, false), (false, true)] {
             let error = validate_consignment(&enabled, preview, debug).unwrap_err();
             assert!(matches!(
                 error.downcast_ref::<ConfigError>(),
-                Some(ConfigError::ConsignmentPreviewRequired)
+                Some(ConfigError::ConsignmentWebStack(_))
             ));
+            assert!(format!("{error:#}").contains("缺少 Web 栈回执"));
         }
         validate_consignment(&enabled, true, true).unwrap();
         validate_consignment(&load_public("[consignment]\nenabled = false\n"), false, false)
@@ -489,9 +490,9 @@ mod tests {
         } else {
             assert!(matches!(
                 error.downcast_ref::<ConfigError>(),
-                Some(ConfigError::ConsignmentPreviewRequired)
+                Some(ConfigError::ConsignmentWebStack(_))
             ));
-            assert!(format!("{error:#}").contains("当前制品不能开启"));
+            assert!(format!("{error:#}").contains("缺少 Web 栈回执"));
         }
     }
 }

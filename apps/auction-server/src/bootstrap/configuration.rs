@@ -309,10 +309,7 @@ mod consignment_tests {
         if cfg!(all(feature = "consignment-dev-preview", debug_assertions)) {
             assert!(result.is_ok());
         } else {
-            assert!(
-                format!("{:#}", result.unwrap_err())
-                    .contains("consignment-dev-preview 的本地调试构建")
-            );
+            assert!(format!("{:#}", result.unwrap_err()).contains("缺少 Web 栈回执"));
         }
     }
 

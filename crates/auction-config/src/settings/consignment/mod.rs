@@ -23,8 +23,8 @@ mod web_stack_tests;
 pub use activation::process_consignment_activation;
 pub use web_stack::{WebStackBinary, WebStackFacts, validate_web_stack};
 
-/// 正式制品具备玩家与 Admin 页面并通过双世界端到端验收后，由代码变更翻转。
-pub const CONSIGNMENT_COMPLETE: bool = false;
+/// 正式制品已具备玩家与 Admin 页面并放开对外服务。
+pub const CONSIGNMENT_COMPLETE: bool = true;
 
 /// 制品对已加载的寄售配置作出的启用决定。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -182,7 +182,7 @@ pub(super) struct ConsignmentFileConfig {
 impl Default for ConsignmentFileConfig {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             fee_bps: i64::from(FeeBps::DEFAULT_CONSIGNED.value()),
             display_ttl_days: DEFAULT_DISPLAY_TTL_DAYS,
             deposit_ttl_days: DEFAULT_DEPOSIT_TTL_DAYS,

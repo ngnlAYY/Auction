@@ -286,10 +286,7 @@ mod tests {
             assert_eq!(children, ChildRole::ORDER.map(ChildRole::name));
         } else {
             assert_eq!(children.len(), 0);
-            assert!(
-                format!("{:#}", result.unwrap_err())
-                    .contains("consignment-dev-preview 的本地调试构建")
-            );
+            assert!(format!("{:#}", result.unwrap_err()).contains("缺少 Web 栈回执"));
         }
     }
 

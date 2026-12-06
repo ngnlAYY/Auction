@@ -226,6 +226,9 @@ impl FirstRunConfig {
         managed_runtime: Option<&Path>,
     ) -> Result<(), FirstRunError> {
         let mut common = template(include_str!("../../../../ops/config/examples/common.toml"))?;
+        // 首次设置只生成最小可启动配置，尚未配齐 [web].mount_root（RECEIPT.v1）与寄售所需密钥，
+        // 且合并部署（auction-server）不支持寄售，先关闭，待部署页栈与密钥齐备后再在 common.toml 开启。
+        set(&mut common, &["consignment", "enabled"], Value::Boolean(false))?;
         set(&mut common, &["log_filter"], Value::String(self.log_filter.clone()))?;
         set(&mut common, &["metrics", "enabled"], Value::Boolean(self.metrics_enabled))?;
         // 整组序列化，避免新增排期字段（包括早鸟期）被示例默认值静默替换。
