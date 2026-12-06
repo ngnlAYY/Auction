@@ -193,6 +193,22 @@ async fn postgres_runtime_privileges_replay_closes_entire_function_chain() {
 
     apply_runtime_privileges(maintenance.postgres_pool()).await.expect("重放运行账号授权函数");
 
+    // 逻辑备份以运行账号执行 pg_dump：任何一张表或序列读不到都会让整次备份失败，授权重放后也必须全部可读。
+    let unreadable: Vec<String> = sqlx::query_scalar(
+        "SELECT c.relname::text
+         FROM pg_catalog.pg_class AS c
+         JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'S')
+           AND NOT CASE WHEN c.relkind = 'S'
+                   THEN pg_catalog.has_sequence_privilege('auction_runtime', c.oid, 'SELECT')
+                   ELSE pg_catalog.has_table_privilege('auction_runtime', c.oid, 'SELECT') END
+         ORDER BY c.relname",
+    )
+    .fetch_all(maintenance.postgres_pool())
+    .await
+    .expect("读取运行账号不可读的表与序列");
+    assert!(unreadable.is_empty(), "运行账号读不到：{unreadable:?}");
+
     for function in RUNTIME_PRIVILEGE_FUNCTIONS {
         assert!(!public_executable(&maintenance, function).await, "PUBLIC 不得执行 {function}");
         assert!(

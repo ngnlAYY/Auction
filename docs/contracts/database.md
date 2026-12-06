@@ -536,6 +536,8 @@ Worker 心跳的 `details.worker_cold_config` 为 `{"version":1,"sha256":"<64 �
 
 迁移 `000081` 以固定角色名授权；`auction_runtime` 不存在、可登录属性不合格、是 superuser / `CREATEDB` / `CREATEROLE` / `BYPASSRLS` / `REPLICATION`、拥有 `public` schema 或其对象、或可继承 owner/superuser 时以明确错误终止，不放宽授权。`ALTER DEFAULT PRIVILEGES` 让 owner 之后新建的表默认只获得 `SELECT`（序列另加 `USAGE`），**新增写入面必须在对应迁移里显式 `GRANT`**，未授权即失败关闭。权限收紧只影响新角色，既有以 owner 运行的程序读写不变，因此登记 `compatible`。
 
+运行账号必须对 `public` 下每张表与序列保留 `SELECT`：`auction-cli` 的逻辑备份（`backup create`、`backup scheduled` 与部署的停机备份）以 Worker 配置里的运行账号执行 `pg_dump`，任何一张表读不到都会让整次备份失败。迁移只收窄写入面，不收回读取面；确需对运行账号隐藏某张表时，先改变备份所用的身份。
+
 公共文件的 `[database_roles] owner` 声明迁移 owner 账号名；`config check --strict` 要求三角色的 `[database].username` 都是 `auction_runtime`、`owner` 已声明且与之不同，否则部署预检失败。`db migrate` 等命令还会核对 `--owner-secrets` 的同库目标与账号一致性。
 
 寄售授权在 `public.apply_auction_runtime_privileges()` 的撤权、统一授予 `SELECT` 后重建。五张寄售事实表另授 `INSERT`，触发器拒绝 UPDATE、DELETE 和 TRUNCATE。五张投影中只有许可单例不授 `INSERT`，所有新表均不授 DELETE、TRUNCATE 或整表 UPDATE。
