@@ -11,12 +11,17 @@ import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { For, Match, Show, Switch } from "solid-js";
+import { For, Match, Show, Switch, useContext } from "solid-js";
 
 import { fetchConsignmentDetailV2 } from "../../api/consignment-orders";
 import { statValueLabel } from "../catalog/detail/stat-format";
+import { PublicCommandOwnerContext, PublicSessionResourceContext } from "../index";
+import { currentSessionConfirmation } from "../shell/session-authority";
 import { consignmentEnabled, useConsignmentCapability } from "./capability";
+import { ListingCommentsPanel } from "./comments-panel";
+import { ListingOffersPanel } from "./offer-panel";
 import { purchaseHref } from "./order-labels";
+import { LoginPrompt } from "./private-page";
 import {
   ConsignmentCapabilityGate,
   ConsignmentReadNotice,
@@ -77,6 +82,22 @@ export function EquipmentPanel(props: { readonly equipment: EquipmentView }): JS
   );
 }
 
+function optionalSession() {
+  try {
+    return useContext(PublicSessionResourceContext);
+  } catch {
+    return undefined;
+  }
+}
+
+function optionalOwner() {
+  try {
+    return useContext(PublicCommandOwnerContext);
+  } catch {
+    return undefined;
+  }
+}
+
 /** 公开详情；路由目标改变后旧请求与旧挂单内容立即失去展示资格。 */
 export function PublicDetail(props: RoutePageProps): JSX.Element {
   const capability = useConsignmentCapability();
@@ -94,6 +115,23 @@ export function PublicDetail(props: RoutePageProps): JSX.Element {
     if (enabled()) read.restart();
   };
   useConsignmentRefresh(enabled, refresh);
+
+  const session = optionalSession();
+  const owner = optionalOwner();
+  const signedInUserId = () => {
+    const snapshot = session?.();
+    const value = snapshot?.ok === true ? snapshot.value : null;
+    return session !== undefined &&
+      value?.authenticated === true &&
+      owner?.() === value.user_id &&
+      currentSessionConfirmation(session) !== null
+      ? value.user_id
+      : null;
+  };
+  const showAnonymousHint = () => {
+    const snapshot = session?.();
+    return snapshot?.ok === true && (snapshot.value === null || !snapshot.value.authenticated);
+  };
 
   const currentResult = () => {
     const loaded = read();
@@ -139,11 +177,68 @@ export function PublicDetail(props: RoutePageProps): JSX.Element {
                           </div>
                         </dl>
                         <ListingFacts listing={value().summary} />
+                        <Show when={value().summary.note}>
+                          {(note) => (
+                            <section
+                              class="public-consignment-note"
+                              aria-label={t("consignment-note-label")}
+                            >
+                              <h3>{t("consignment-note-label")}</h3>
+                              <p class="public-consignment-note__body">{note()}</p>
+                            </section>
+                          )}
+                        </Show>
                         <ModeNotice listing={value().summary} />
                         <Show when={value().summary.purchasable}>
                           <Link href={purchaseHref(value().summary.listing_id)}>
                             {t("consignment-purchase-action")}
                           </Link>
+                        </Show>
+                        <Show when={!value().summary.seller_verified}>
+                          <p class="public-consignment-listing__notice">
+                            {t("consignment-anonymous-unsupported")}
+                          </p>
+                        </Show>
+                        <Show
+                          when={
+                            value().summary.seller_verified &&
+                            (value().summary.state === "available" ||
+                              value().summary.state === "displayed")
+                          }
+                        >
+                          <Show
+                            when={signedInUserId()}
+                            keyed
+                            fallback={
+                              <Show when={showAnonymousHint()}>
+                                <LoginPrompt
+                                  message={t("consignment-interaction-login-required")}
+                                />
+                              </Show>
+                            }
+                          >
+                            {(userId) => (
+                              <div class="public-consignment-detail__interactions">
+                                <Show when={value().summary.allow_offers}>
+                                  <ListingOffersPanel
+                                    userId={userId}
+                                    listingId={value().summary.listing_id}
+                                    listingPrice={value().summary.price}
+                                    allowOffers={value().summary.allow_offers}
+                                    canCreateOffer={true}
+                                    canUse={() => signedInUserId() === userId}
+                                    onMutated={refresh}
+                                  />
+                                </Show>
+                                <ListingCommentsPanel
+                                  userId={userId}
+                                  listingId={value().summary.listing_id}
+                                  canPost={true}
+                                  canUse={() => signedInUserId() === userId}
+                                />
+                              </div>
+                            )}
+                          </Show>
                         </Show>
                       </article>
                     )}

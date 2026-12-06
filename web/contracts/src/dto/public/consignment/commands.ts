@@ -23,6 +23,8 @@ export interface RegisterListing {
   equipment_url: string;
   price: number;
   expected_fee_bps: number;
+  note?: string | null;
+  allow_offers?: boolean;
 }
 
 /** 登记请求的线协议校验，链接语义由服务端校验。 */
@@ -32,6 +34,8 @@ export const RegisterListingSchema = strictStruct({
   equipment_url: v.string(),
   price: ListingPriceSchema,
   expected_fee_bps: ListingFeeBpsSchema,
+  note: v.exactOptional(v.nullable(v.string())),
+  allow_offers: v.exactOptional(v.boolean()),
 });
 
 /** 不变量 1、6：改价原样重试时保持命令 ID、预期版本与标价。 */

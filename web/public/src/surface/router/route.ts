@@ -50,6 +50,7 @@ export const PUBLIC_ROUTES: readonly RouteDefinition[] = [
   { name: "ConsignmentOwnedDetail", pattern: "/consignment/me/:listing_id" },
   // 购买确认、本人订单、受限权利与损失回执，全部在独立入口前缀下。
   { name: "ConsignmentPurchase", pattern: "/consignment/listings/:listing_id/purchase" },
+  { name: "ConsignmentOffers", pattern: "/consignment/offers" },
   { name: "ConsignmentOrders", pattern: "/consignment/orders" },
   { name: "ConsignmentOrderDetail", pattern: "/consignment/orders/:contract_id" },
   { name: "ConsignmentRights", pattern: "/consignment/rights" },
@@ -153,6 +154,9 @@ export const PUBLIC_PAGES: Readonly<Record<string, RoutePage>> = {
   ),
   ConsignmentPurchase: lazyPage(() =>
     import("../consignment/purchase-confirm").then((module) => module.PurchaseConfirm),
+  ),
+  ConsignmentOffers: lazyPage(() =>
+    import("../consignment/my-offers").then((module) => module.MyOffersPage),
   ),
   ConsignmentOrders: lazyPage(() =>
     import("../consignment/orders").then((module) => module.MyOrders),

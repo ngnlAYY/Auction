@@ -271,9 +271,13 @@ export function DOMText(node: unknown): string {
   return typeof node === "string" || typeof node === "number" ? String(node) : "";
 }
 
-export function controlEvent(node: TestElement | null, name: string, value = ""): void {
+export function controlEvent(
+  node: TestElement | null,
+  name: string,
+  value: string | boolean = "",
+): void {
   const handler = node?.attributes[name];
   if (typeof handler !== "function") throw new Error(`未绑定测试事件 ${name}`);
-  handler({ currentTarget: { value }, button: 0, preventDefault() {} });
+  handler({ currentTarget: { value, checked: Boolean(value) }, button: 0, preventDefault() {} });
   flush();
 }

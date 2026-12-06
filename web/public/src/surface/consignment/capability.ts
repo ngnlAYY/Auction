@@ -64,6 +64,7 @@ export function consignmentMenuEntries(
   if (!consignmentEnabled(capability)) return [];
   return [
     { href: "/consignment/me", labelKey: "consignment-mine" },
+    { href: "/consignment/offers", labelKey: "consignment-offers" },
     { href: "/consignment/orders", labelKey: "consignment-orders" },
   ];
 }

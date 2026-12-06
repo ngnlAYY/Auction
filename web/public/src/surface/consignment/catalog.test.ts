@@ -61,7 +61,7 @@ test.each([
       // 登记入口仅在登记就绪时出现在工具栏；我的挂单与我的订单在账号弹出框，页面本身始终没有。
       const register = page.find((node) => node.attributes.href === "/consignment/new");
       expect(register !== null).toBe(registerShown);
-      for (const href of ["/consignment/me", "/consignment/orders"]) {
+      for (const href of ["/consignment/me", "/consignment/offers", "/consignment/orders"]) {
         expect(page.find((node) => node.attributes.href === href)).toBeNull();
       }
       if (text.includes("temporarily unavailable")) {

@@ -458,6 +458,8 @@ test("公开快照字段白名单与安全 DTO 一致", () => {
     | "effective_reason"
     | "allowed_actions"
     | "purchasable"
+    | "note"
+    | "allow_offers"
   >();
   expect(Object.keys(record(EQUIPMENT)).sort()).toEqual(
     [

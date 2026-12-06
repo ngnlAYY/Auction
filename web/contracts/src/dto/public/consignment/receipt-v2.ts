@@ -7,6 +7,14 @@ import * as v from "valibot";
 
 import { integer, strictStruct } from "../../../wire";
 import { DepositReservationReceiptSchema } from "./deposit";
+import {
+  AcceptConsignedOfferResponseSchema,
+  AcceptDirectOfferResponseSchema,
+  CreateCommentResponseSchema,
+  CreateOfferResponseSchema,
+  OfferTransitionResponseSchema,
+  UpdateListingDetailsResponseSchema,
+} from "./interaction";
 import { ListingGenerationSchema, WithdrawReceiptV2Schema } from "./listing-v2";
 import { PurchaseReceiptV2Schema } from "./purchase-v2";
 import { ConsignmentUuidSchema, ListingPriceSchema, ListingVersionSchema } from "./scalar";
@@ -47,13 +55,34 @@ export const OwnedCommandRejectionCodeV2Schema = v.picklist([
   "equipment_busy",
   "listing_limit_reached",
   "action_not_allowed",
+  "listing_not_found",
+  "anonymous_listing_unsupported",
+  "comment_not_allowed",
+  "offer_not_found",
+  "offers_disabled",
+  "self_offer",
+  "price_not_lower",
+  "offer_already_open",
+  "offer_not_pending",
+  "offer_expired",
 ]);
 
 /** 已入账的确定拒绝：只含安全码、命令 ID 与首次 HTTP 状态。 */
 export const RejectedCommandV2Schema = v.pipe(
   strictStruct({
     schema_version: v.literal(2),
-    operation: v.picklist(["purchase", "relist", "withdraw", "issue_reservation"]),
+    operation: v.picklist([
+      "purchase",
+      "relist",
+      "withdraw",
+      "issue_reservation",
+      "update_details",
+      "create_comment",
+      "create_offer",
+      "withdraw_offer",
+      "reject_offer",
+      "accept_offer",
+    ]),
     disposition: v.literal("rejected"),
     command_id: ConsignmentUuidSchema,
     code: OwnedCommandRejectionCodeV2Schema,
@@ -69,6 +98,12 @@ export const OwnedCommandReceiptV2Schema = v.union([
   RelistReceiptV2Schema,
   WithdrawReceiptV2Schema,
   DepositReservationReceiptSchema,
+  UpdateListingDetailsResponseSchema,
+  CreateCommentResponseSchema,
+  CreateOfferResponseSchema,
+  OfferTransitionResponseSchema,
+  AcceptConsignedOfferResponseSchema,
+  AcceptDirectOfferResponseSchema,
   RejectedCommandV2Schema,
 ]);
 /** 本人 v2 命令回执。 */

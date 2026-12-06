@@ -8,7 +8,7 @@ import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, onCleanup, Show } from "solid-js";
-
+import { CONSIGNMENT_NOTE_MAX_BYTES, normalizeSafeNote } from "../../api/consignment-note";
 import type { ConsignmentPrivateError } from "../../api/consignment-private";
 import { type ConsignmentCapability, useConsignmentCapability } from "./capability";
 import { DirectRegistration } from "./direct-registration";
@@ -21,9 +21,11 @@ import {
 } from "./private-page";
 import { useConsignmentRefresh } from "./refresh";
 import {
+  AllowOffersField,
   CapabilityNotice,
   EquipmentUrlField,
   ModeChoice,
+  NoteField,
   PriceField,
   RegistrationHeader,
 } from "./registration-controls";
@@ -55,6 +57,8 @@ function Registration(props: { readonly canUse: () => boolean }): JSX.Element {
   const mode = createCell<ListingMode | null>(null);
   const url = createCell("");
   const price = createCell("");
+  const note = createCell("");
+  const allowOffers = createCell(true);
   const error = createCell<ConsignmentPrivateError | null>(null);
   let input: HTMLInputElement | null = null;
   const clearUrl = () => {
@@ -102,12 +106,14 @@ function Registration(props: { readonly canUse: () => boolean }): JSX.Element {
     const world = equipment()?.world_id;
     return world !== undefined && status()?.registration_worlds.includes(world) === true;
   });
+  const parsedNote = createValueMemo(() => normalizeSafeNote(note(), CONSIGNMENT_NOTE_MAX_BYTES));
   const canSubmit = () =>
     props.canUse() &&
     !pending.blocked() &&
     readyMode() !== null &&
     availableWorld() &&
-    amount() !== null;
+    amount() !== null &&
+    parsedNote().ok;
 
   return (
     <div class="public-consignment-register-page">
@@ -137,12 +143,14 @@ function Registration(props: { readonly canUse: () => boolean }): JSX.Element {
               const selected = readyMode();
               const identity = equipment();
               const value = amount();
+              const safeNote = parsedNote();
               if (
                 !canSubmit() ||
                 snapshot === null ||
                 selected === null ||
                 identity === null ||
-                value === null
+                value === null ||
+                !safeNote.ok
               )
                 return;
               // 不变量 1、6、7、10：冻结本次确认的身份、金额和费率，链接不进入恢复记录。
@@ -155,11 +163,15 @@ function Registration(props: { readonly canUse: () => boolean }): JSX.Element {
                     mode: selected,
                     price: value,
                     expected_fee_bps: registrationFee(selected, snapshot),
+                    allow_offers: allowOffers.peek(),
+                    ...(safeNote.value !== null ? { note: safeNote.value } : {}),
                   },
                   url.peek(),
                 )
-              )
+              ) {
                 clearUrl();
+                note.set("");
+              }
             }}
           >
             <fieldset
@@ -186,6 +198,12 @@ function Registration(props: { readonly canUse: () => boolean }): JSX.Element {
                 amount={amount()}
                 quote={quote()}
                 onInput={price.set}
+              />
+              <NoteField id="owned-listing-note" value={note()} onInput={note.set} />
+              <AllowOffersField
+                id="owned-allow-offers"
+                checked={allowOffers()}
+                onChange={allowOffers.set}
               />
               <div class="public-consignment-register__footer">
                 <p class="public-consignment-register__disclosure">

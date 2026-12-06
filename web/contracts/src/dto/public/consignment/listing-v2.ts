@@ -9,6 +9,7 @@ import { LookupProgressSchema } from "./owned";
 import {
   ConsignmentTimestampSchema,
   ConsignmentUuidSchema,
+  consignmentMultilineTextSchema,
   consignmentTextSchema,
   ExternalEquipmentIdSchema,
   ListingFeeBpsSchema,
@@ -139,6 +140,7 @@ export const ListingActionV2Schema = v.picklist([
   "withdraw",
   "relist",
   "issue_reservation",
+  "update_details",
   "purchase",
   "admin_delist",
   "release_hold",
@@ -352,6 +354,8 @@ const LISTING_SUMMARY_V2_FIELDS = strictStruct({
   effective_reason: requiredNullable(ListingReasonV2Schema),
   allowed_actions: v.array(ListingActionV2Schema),
   purchasable: v.boolean(),
+  note: requiredNullable(consignmentMultilineTextSchema(500)),
+  allow_offers: v.boolean(),
 });
 
 /** v2 公开目录与详情共用的安全摘要。 */
@@ -421,6 +425,8 @@ const OWNED_LISTING_V2_FIELDS = strictStruct({
   effective_state: ListingStateV2Schema,
   effective_reason: requiredNullable(ListingReasonV2Schema),
   allowed_actions: v.array(ListingActionV2Schema),
+  note: requiredNullable(consignmentMultilineTextSchema(500)),
+  allow_offers: v.boolean(),
   view: ListingViewV2Schema,
 });
 

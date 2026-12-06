@@ -64,6 +64,8 @@ const PENDING = v.union([
       eid: ExternalEquipmentIdSchema,
       price: ListingPriceSchema,
       expected_fee_bps: ListingFeeBpsSchema,
+      note: v.exactOptional(v.nullable(v.string())),
+      allow_offers: v.exactOptional(v.boolean()),
     }),
     v.check((value) => value.mode !== "direct" || value.expected_fee_bps === 0),
   ),
@@ -97,7 +99,7 @@ const INVALID_RECEIPT = { status: 200, code: "invalid_response" };
 function load(key: string, userId: string): Result<Pending | null, ConsignmentPrivateError> {
   const raw = getSessionItem(key);
   if (raw === null || raw === "null") return ok(null);
-  if (raw.length > 512) return err(STORAGE_FAILURE);
+  if (raw.length > 4096) return err(STORAGE_FAILURE);
   const json = parseJson(raw, { uniqueKeys: "all" });
   if (!json.ok) return err(STORAGE_FAILURE);
   const record = decode(PENDING, json.value);
@@ -191,6 +193,8 @@ function send(
         mode: record.mode,
         price: record.price,
         expected_fee_bps: record.expected_fee_bps,
+        ...(record.note !== undefined ? { note: record.note } : {}),
+        ...(record.allow_offers !== undefined ? { allow_offers: record.allow_offers } : {}),
       },
       signal,
       onSessionGuardRejected,

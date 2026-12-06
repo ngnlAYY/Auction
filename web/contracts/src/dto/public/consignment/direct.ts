@@ -23,6 +23,7 @@ export interface RegisterDirectListing {
   seller_game_name: string;
   equipment_url: string;
   price: number;
+  note?: string | null;
 }
 
 /** 免登录登记请求的闭集线协议；名称与链接语义由服务端校验。 */
@@ -31,6 +32,7 @@ export const RegisterDirectListingSchema = strictStruct({
   seller_game_name: v.string(),
   equipment_url: v.string(),
   price: ListingPriceSchema,
+  note: v.exactOptional(v.nullable(v.string())),
 });
 
 /** 不变量 6：免登录挂单只有非寄售模式，寄售专属状态不可能出现。 */

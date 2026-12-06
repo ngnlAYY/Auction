@@ -10,6 +10,7 @@ import type { JSX } from "@solidjs/web";
 import { onCleanup, Show } from "solid-js";
 
 import { fetchDirectCommand } from "../../api/consignment-direct";
+import { CONSIGNMENT_NOTE_MAX_BYTES, normalizeSafeNote } from "../../api/consignment-note";
 import type { ConsignmentPrivateError } from "../../api/consignment-private";
 import { useConsignmentCapability } from "./capability";
 import { type DirectPending, useDirectPending } from "./direct-pending";
@@ -20,6 +21,7 @@ import {
   CapabilityNotice,
   EquipmentUrlField,
   ModeChoice,
+  NoteField,
   PriceField,
   RegistrationHeader,
 } from "./registration-controls";
@@ -50,6 +52,7 @@ export function DirectRegistration(): JSX.Element {
   const name = createCell("");
   const url = createCell("");
   const price = createCell("");
+  const note = createCell("");
   const error = createCell<ConsignmentPrivateError | null>(null);
   const accepted = createCell<{ command_id: string; listing_id: string } | null>(null);
   let input: HTMLInputElement | null = null;
@@ -85,12 +88,14 @@ export function DirectRegistration(): JSX.Element {
     return world !== undefined && status()?.registration_worlds.includes(world) === true;
   });
   const nameInvalid = () => name() !== "" && sellerGameName(name()) === null;
+  const parsedNote = createValueMemo(() => normalizeSafeNote(note(), CONSIGNMENT_NOTE_MAX_BYTES));
   const canSubmit = () =>
     !pending.blocked() &&
     readyMode() === "direct" &&
     sellerGameName(name()) !== null &&
     availableWorld() &&
-    amount() !== null;
+    amount() !== null &&
+    parsedNote().ok;
 
   return (
     <div class="public-consignment-register-page">
@@ -124,13 +129,31 @@ export function DirectRegistration(): JSX.Element {
               const seller = sellerGameName(name.peek());
               const identity = equipment();
               const value = amount();
-              if (!canSubmit() || seller === null || identity === null || value === null) return;
+              const safeNote = parsedNote();
+              if (
+                !canSubmit() ||
+                seller === null ||
+                identity === null ||
+                value === null ||
+                !safeNote.ok
+              )
+                return;
               // 不变量 1、6、7：冻结本次确认的名称、装备标识与金额，链接不进入恢复记录。
               error.set(null);
               if (
-                pending.submit({ seller_game_name: seller, ...identity, price: value }, url.peek())
-              )
+                pending.submit(
+                  {
+                    seller_game_name: seller,
+                    ...identity,
+                    price: value,
+                    ...(safeNote.value !== null ? { note: safeNote.value } : {}),
+                  },
+                  url.peek(),
+                )
+              ) {
                 clearUrl();
+                note.set("");
+              }
             }}
           >
             <fieldset class="public-consignment-register-form__body" disabled={pending.blocked()}>
@@ -187,6 +210,7 @@ export function DirectRegistration(): JSX.Element {
                   quote={directQuote()}
                   onInput={price.set}
                 />
+                <NoteField id="direct-listing-note" value={note()} onInput={note.set} />
                 <div class="public-consignment-register__footer">
                   <p class="public-consignment-register__disclosure">
                     {t("consignment-source-disclosure")}

@@ -20,10 +20,14 @@ import {
   valueAt,
 } from "./api-request-fixture";
 import {
+  type ConsignmentMmNotificationsAttempt,
   type ExternalAccessPauseAttempt,
   fetchRuntimeSwitches,
+  type PreparedConsignmentMmNotifications,
   type PreparedExternalAccessPause,
+  prepareConsignmentMmNotificationsOnce,
   prepareExternalAccessPauseOnce,
+  submitConsignmentMmNotifications,
   submitExternalAccessPause,
   validExternalAccessPauseReason,
 } from "./runtime-switches";
@@ -333,4 +337,93 @@ test("恢复外部访问拒绝修订号不符的成功回执", async () => {
     ["GET", SESSION_URL],
     ["POST", COMMAND_URL],
   ]);
+});
+
+const MM_NOTIFY_URL = "/api/v1/admin/runtime-switches/consignment-mm-notifications";
+
+test("寄售 MM 互动通知总开关支持开启、关闭并拒绝不匹配的回执", async () => {
+  const attempt: ConsignmentMmNotificationsAttempt = {
+    commandId: COMMAND_ID,
+    expectedRevision: 0,
+    enabled: true,
+    reason: "  enable consignment mm notifications  ",
+  };
+  const prepared: PreparedConsignmentMmNotifications = (() => {
+    const res = prepareConsignmentMmNotificationsOnce(attempt)(COMMAND_ID);
+    if (!res.ok) throw new Error("准备寄售 MM 通知命令失败");
+    return res.value;
+  })();
+
+  expect(prepareConsignmentMmNotificationsOnce({ ...attempt, reason: "\n" })(COMMAND_ID)).toEqual({
+    ok: false,
+    error: { kind: "not-sent", code: "invalid_request" },
+  });
+
+  requests.installBrowserRequest();
+  const registration = requests.registerHost();
+  const recorded = requests.installFetch([
+    { body: JSON.stringify(TEST_SESSION_BODY) },
+    {
+      body: JSON.stringify({
+        code: "ok",
+        message: "",
+        data: {
+          accepted: {
+            name: "consignment_mm_notifications_enabled",
+            revision: 1,
+            operation: "set",
+            value: true,
+            expires_at: null,
+            actor_id: "admin",
+            entrypoint: "admin",
+            reason: "enable consignment mm notifications",
+          },
+        },
+      }),
+    },
+  ]);
+  const res = await submitConsignmentMmNotifications(
+    registration.host,
+    prepared,
+    new AbortController().signal,
+  );
+  expect(res.ok).toBe(true);
+  expect(requestLines(recorded)).toEqual([
+    ["GET", SESSION_URL],
+    ["POST", MM_NOTIFY_URL],
+  ]);
+
+  requests.cleanup();
+  requests.installBrowserRequest();
+  const mismatchReg = requests.registerHost();
+  requests.installFetch([
+    { body: JSON.stringify(TEST_SESSION_BODY) },
+    {
+      body: JSON.stringify({
+        code: "ok",
+        message: "",
+        data: {
+          accepted: {
+            name: "consignment_mm_notifications_enabled",
+            revision: 2,
+            operation: "set",
+            value: false,
+            expires_at: null,
+            actor_id: "admin",
+            entrypoint: "admin",
+            reason: "enable consignment mm notifications",
+          },
+        },
+      }),
+    },
+  ]);
+  const bad = await submitConsignmentMmNotifications(
+    mismatchReg.host,
+    prepared,
+    new AbortController().signal,
+  );
+  expect(bad).toEqual({
+    ok: false,
+    error: { kind: "outcome-unknown", code: "invalid_response", responseStatus: null },
+  });
 });

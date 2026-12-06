@@ -74,6 +74,8 @@ export function adminListing(
       effective_state: "resolving",
       effective_reason: null,
       allowed_actions: [],
+      note: null,
+      allow_offers: false,
       view: {
         kind: "resolving",
         progress: {
