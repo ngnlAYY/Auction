@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use auction_application::consignment::{
-    ManualRelistService, PurchaseCommandService, RightChallengeCrypto, RightsService,
+    ConsignmentInteractionService, ManualRelistService, PurchaseCommandService,
+    RightChallengeCrypto, RightsService,
 };
 use auction_config::{AppConfig, ConsignmentActivation};
 use auction_http::PublicApiState;
@@ -50,7 +51,9 @@ pub(super) fn configure(
         Arc::new(FrozenFirstDispatchContent),
         consignment.sale_policy(),
     ));
-    let purchase = PurchaseCommandService::new(purchases.clone(), purchases);
+    let purchase = PurchaseCommandService::new(purchases.clone(), purchases.clone());
+    let interaction =
+        ConsignmentInteractionService::new(store.clone(), store.clone(), purchases, store.clone());
     // 重列只用额度上限，不需要预约码密码；设置与收件端口同源于同一份配置。这里的构造依赖
     // `state::configure_deposit` 已对同一份配置无条件校验过，因而不会为寄售未激活的
     // 进程引入新的启动失败条件。
@@ -69,5 +72,6 @@ pub(super) fn configure(
         .with_orders(Some(store.clone()))
         .with_recovery(enabled, Some(Arc::new(relist)), Some(store.clone()))
         .with_command_receipts(Some(store.clone()))
+        .with_interaction(enabled, Some(Arc::new(interaction)))
         .with_rights(Some(Arc::new(rights))))
 }

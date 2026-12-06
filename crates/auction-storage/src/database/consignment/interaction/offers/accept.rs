@@ -7,8 +7,9 @@ use auction_application::consignment::{
 use auction_application::settlement::{FundingError, FundingPreflightFact};
 use auction_domain::consignment::purchase::PurchaseParty;
 use auction_domain::consignment::{
-    ListingMode, ListingPrice, OfferRejection, OfferState, decide_accept_offer_consigned,
-    decide_accept_offer_direct, parse_settlement_world, settlement_world_code,
+    AcceptDirectOfferFacts, ListingMode, ListingPrice, OfferRejection, OfferState,
+    decide_accept_offer_consigned, decide_accept_offer_direct, parse_settlement_world,
+    settlement_world_code,
 };
 use auction_domain::{CommandId, UserId};
 use auction_time::Timestamp;
@@ -243,22 +244,24 @@ async fn accept_direct_in_tx(
             .is_some_and(|r| seller_gp.as_deref() == Some(r.bot_uid.as_str())),
     };
 
-    if let Err(rejection) = decide_accept_offer_direct(
-        control.as_ref().is_some_and(|c| c.admitting),
-        control.as_ref().is_some_and(|c| c.enabled_epoch == listing_row.service_epoch),
-        listing_row.listing.mode,
-        listing_row.listing.state,
-        listing_row.listing.price,
+    if let Err(rejection) = decide_accept_offer_direct(&AcceptDirectOfferFacts {
+        service_enabled: control.as_ref().is_some_and(|c| c.admitting),
+        listing_epoch_current: control
+            .as_ref()
+            .is_some_and(|c| c.enabled_epoch == listing_row.service_epoch),
+        listing_mode: listing_row.listing.mode,
+        listing_state: listing_row.listing.state,
+        listing_price: listing_row.listing.price,
         listing_expires_at,
         allow_offers,
-        offer.state,
-        offer.expires_at,
-        offer.offered_price,
-        &buyer_party,
-        &seller_party,
-        buyer_sanctioned,
+        offer_state: offer.state,
+        offer_expires_at: offer.expires_at,
+        offered_price: offer.offered_price,
+        buyer: &buyer_party,
+        seller: &seller_party,
+        buyer_sanction_pending: buyer_sanctioned,
         now,
-    ) {
+    }) {
         return reject_outcome(tx.connection(), identity, Some(offer.listing_id), rejection, now)
             .await;
     }
@@ -301,7 +304,7 @@ async fn accept_direct_in_tx(
     let label = item_label_for_listing(
         tx.connection(),
         offer.listing_id,
-        call.pre.as_ref().map(|p| p.equipment.external_equipment_id()).unwrap_or(""),
+        call.pre.as_ref().map_or("", |p| p.equipment.external_equipment_id()),
     )
     .await?;
     let seller_label = seller_name(tx.connection(), call.command.seller_user_id)

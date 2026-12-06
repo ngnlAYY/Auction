@@ -24,6 +24,8 @@
     "allowed_actions": [
       "withdraw"
     ],
+    "note": null,
+    "allow_offers": false,
     "view": {
       "kind": "held_off_market",
       "equipment": {

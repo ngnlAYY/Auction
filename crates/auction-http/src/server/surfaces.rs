@@ -283,6 +283,7 @@ fn public_feature_routes(
     let router = public_handlers::consignment::orders::mount(router);
     let router = public_handlers::consignment::recovery::mount(router);
     let router = public_handlers::consignment::command_receipts::mount(router);
+    let router = public_handlers::consignment::interaction::mount(router);
     public_handlers::consignment::rights::mount(router)
 }
 
@@ -409,6 +410,15 @@ fn admin_feature_routes(router: Router<AdminApiState>) -> Router<AdminApiState> 
         .route(
             "/api/v1/admin/runtime-switches/external-access-paused",
             post(admin_runtime_switches::pause_external_access)
+                .layer(DefaultBodyLimit::max(4 << 10))
+                .layer(middleware::from_fn_with_state(
+                    strict_json::post(4 << 10),
+                    strict_json::enforce,
+                )),
+        )
+        .route(
+            "/api/v1/admin/runtime-switches/consignment-mm-notifications",
+            post(admin_runtime_switches::set_consignment_mm_notifications)
                 .layer(DefaultBodyLimit::max(4 << 10))
                 .layer(middleware::from_fn_with_state(
                     strict_json::post(4 << 10),

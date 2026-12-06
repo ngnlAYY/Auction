@@ -18,7 +18,7 @@ impl ListingNote {
     pub fn new(value: &str) -> Result<Self, ListingError> {
         validate_safe_note(value, MAX_LISTING_NOTE_BYTES)
             .map(|text| Self(text.to_owned()))
-            .map_err(|()| ListingError::InvalidNote)
+            .ok_or(ListingError::InvalidNote)
     }
 
     /// 借用原样文本。
@@ -36,7 +36,7 @@ impl CommentBody {
     pub fn new(value: &str) -> Result<Self, ListingError> {
         validate_safe_note(value, MAX_COMMENT_BODY_BYTES)
             .map(|text| Self(text.to_owned()))
-            .map_err(|()| ListingError::InvalidComment)
+            .ok_or(ListingError::InvalidComment)
     }
 
     /// 借用原样文本。
@@ -54,7 +54,7 @@ impl OfferDecisionNote {
     pub fn new(value: &str) -> Result<Self, ListingError> {
         validate_safe_note(value, MAX_OFFER_DECISION_NOTE_BYTES)
             .map(|text| Self(text.to_owned()))
-            .map_err(|()| ListingError::InvalidNote)
+            .ok_or(ListingError::InvalidNote)
     }
 
     /// 借用原样文本。
@@ -65,24 +65,24 @@ impl OfferDecisionNote {
 
 /// 与数据库 `consignment_safe_note_text` 逐条同口径：非空、有界、无首尾空白、允许 `\n` 但禁其他控制符与 `\u{2028}`/`\u{2029}`，
 /// 并拦截 `/equip/`、`/equip?`、`key=` 与 `C1-<预约码>`。
-pub fn validate_safe_note(value: &str, maximum: usize) -> Result<&str, ()> {
+pub fn validate_safe_note(value: &str, maximum: usize) -> Option<&str> {
     if value.is_empty() || value.len() > maximum || value != value.trim() {
-        return Err(());
+        return None;
     }
     if value.chars().any(|character| {
         (character != '\n' && character.is_control())
             || matches!(character, '\u{2028}' | '\u{2029}')
     }) {
-        return Err(());
+        return None;
     }
     let lowered = value.to_ascii_lowercase();
     if ["/equip/", "/equip?", "key="].iter().any(|fragment| lowered.contains(fragment)) {
-        return Err(());
+        return None;
     }
     if contains_reservation_token(value) {
-        return Err(());
+        return None;
     }
-    Ok(value)
+    Some(value)
 }
 
 fn contains_reservation_token(value: &str) -> bool {
@@ -127,11 +127,8 @@ mod tests {
     fn notes_accept_multiline_safe_text_within_bounds() {
         let note = ListingNote::new("可小刀，游戏内在线\n支持分期").expect("合法备注");
         assert!(note.as_str().contains('\n'));
-        assert_eq!(CommentBody::new(&"a".repeat(MAX_COMMENT_BODY_BYTES)).is_ok(), true);
-        assert_eq!(
-            OfferDecisionNote::new(&"b".repeat(MAX_OFFER_DECISION_NOTE_BYTES)).is_ok(),
-            true
-        );
+        assert!(CommentBody::new(&"a".repeat(MAX_COMMENT_BODY_BYTES)).is_ok());
+        assert!(OfferDecisionNote::new(&"b".repeat(MAX_OFFER_DECISION_NOTE_BYTES)).is_ok());
     }
 
     #[test]

@@ -27,7 +27,7 @@ pub use deposit::{
 };
 pub use dispatch::{DispatchService, ProveHandoffInput, RecordEvidenceInput, certify_cod_command};
 pub use encoding::{auto_close_command, lookup_reap_exhausted_identity};
-pub use interaction::ConsignmentInteractionService;
+pub use interaction::{ConsignmentInteractionService, UpdateListingDetailsInput};
 pub use maintenance::{ListingMaintenanceProgress, ListingMaintenanceService};
 pub use manage::ManageListingService;
 pub use purchase::{PurchaseCommandService, purchase_funding};

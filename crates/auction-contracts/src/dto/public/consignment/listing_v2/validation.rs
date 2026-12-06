@@ -9,6 +9,7 @@ use super::OwnedListingV2;
 use super::PublicListingStateV2;
 use crate::EquipmentLevel;
 use crate::dto::public::consignment::states::ListingMode;
+use crate::dto::public::consignment::wire::checked_multiline_text;
 
 impl ListingStateV2 {
     /// 是否仍可沿状态机继续，而不是 rejected/expired/closed 终态。
@@ -170,6 +171,15 @@ impl ListingActionV2 {
                 _ => false,
             },
             Self::IssueReservation => matches!(state, ListingStateV2::AwaitingDeposit),
+            Self::UpdateDetails => matches!(
+                state,
+                ListingStateV2::Resolving
+                    | ListingStateV2::Displayed
+                    | ListingStateV2::AwaitingDeposit
+                    | ListingStateV2::DepositAccepted
+                    | ListingStateV2::Available
+                    | ListingStateV2::HeldOffMarket
+            ),
             Self::Purchase | Self::AdminDelist | Self::ReleaseHold => false,
         }
     }
@@ -222,6 +232,12 @@ impl ListingSummaryV2 {
         if self.purchasable && self.state != PublicListingStateV2::Available {
             return Err("只有 available 公开挂单可以购买");
         }
+        if !self.seller_verified && self.allow_offers {
+            return Err("匿名挂单不得开启允许砍价");
+        }
+        if let Some(note) = &self.note {
+            checked_multiline_text::<500>(note)?;
+        }
         Ok(())
     }
 }
@@ -266,6 +282,9 @@ impl OwnedListingV2 {
         }
         if self.allowed_actions.iter().any(|action| !action.allowed_in(state, reason)) {
             return Err("挂单允许动作与有效状态不一致");
+        }
+        if let Some(note) = &self.note {
+            checked_multiline_text::<500>(note)?;
         }
         self.validate_generation(state, reason)?;
         self.validate_snapshot(expiry_source, state)?;

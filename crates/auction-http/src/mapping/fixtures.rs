@@ -47,6 +47,8 @@ fn listing(
         expires_at: time(),
         view,
         seller_verified: true,
+        seller_note: None,
+        allow_offers: false,
         custody,
     }
     .validated()

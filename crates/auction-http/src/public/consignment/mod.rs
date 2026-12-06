@@ -17,6 +17,7 @@ use crate::state::PublicApiState;
 pub(crate) mod command_receipts;
 pub(crate) mod deposit;
 mod input;
+pub(crate) mod interaction;
 mod mapping;
 mod mutation;
 #[cfg(test)]

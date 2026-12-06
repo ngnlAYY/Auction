@@ -14,6 +14,7 @@ use crate::dto::public::consignment::states::ListingMode;
 use crate::dto::public::consignment::states::ListingReason;
 use crate::dto::public::consignment::states::ListingState;
 use crate::dto::public::consignment::wire::json_object;
+use crate::dto::public::consignment::wire::optional_string;
 use crate::dto::public::consignment::wire::timestamp;
 use crate::dto::public::consignment::wire::uuid;
 use crate::dto::public::consignment::write::write_object;
@@ -28,6 +29,9 @@ write_object! {
         pub equipment_url: String => ("serde::Deserialize::deserialize", "必须为字符串"),
         pub price: ListingPrice => ("serde::Deserialize::deserialize", "必须为范围内的 JSON 整数（1–1000000000）"),
     }
+    optional {
+        pub note: Option<String> => ("optional_string", "必须为字符串或 null"),
+    }
 }
 
 impl fmt::Debug for RegisterDirectListing {
@@ -38,6 +42,7 @@ impl fmt::Debug for RegisterDirectListing {
             .field("seller_game_name", &self.seller_game_name)
             .field("equipment_url", &"[REDACTED]")
             .field("price", &self.price)
+            .field("has_note", &self.note.is_some())
             .finish()
     }
 }

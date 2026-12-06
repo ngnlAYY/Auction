@@ -17,6 +17,7 @@ const PUBLIC_EXACT_ROUTES: &[&str] = &[
     "/consignment",
     "/consignment/me",
     "/consignment/new",
+    "/consignment/offers",
     "/consignment/orders",
     "/consignment/rights",
     "/forum",
@@ -149,6 +150,8 @@ mod tests {
         ] {
             assert!(browser_route(Surface::Admin, &path), "{path}");
         }
+        assert!(browser_route(Surface::Public, "/consignment/offers"));
+        assert!(!browser_route(Surface::Admin, "/consignment/offers"));
         assert!(!browser_route(Surface::Admin, "/consignment/rights"));
         assert!(!browser_route(Surface::Public, &format!("/consignment/positions/{id}/loss-case")));
         for invalid in

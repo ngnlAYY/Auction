@@ -7,6 +7,10 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::dto::public::consignment::deposit::DepositReservationReceipt;
+use crate::dto::public::consignment::interaction::{
+    AcceptConsignedOfferResponse, AcceptDirectOfferResponse, CreateCommentResponse,
+    CreateOfferResponse, OfferTransitionResponse, UpdateListingDetailsResponse,
+};
 use crate::dto::public::consignment::listing_v2::WithdrawReceiptV2;
 use crate::dto::public::consignment::purchase_v2::PurchaseReceiptV2;
 use crate::dto::public::consignment::recovery_v2::RelistReceiptV2;
@@ -25,6 +29,18 @@ string_enum! {
         Withdraw => "withdraw",
         /// 卖家签发寄件预约。
         IssueReservation => "issue_reservation",
+        /// 卖家编辑挂单备注或允许砍价开关。
+        UpdateDetails => "update_details",
+        /// 发送挂单留言或卖家回复。
+        CreateComment => "create_comment",
+        /// 买家发起砍价。
+        CreateOffer => "create_offer",
+        /// 买家撤回砍价。
+        WithdrawOffer => "withdraw_offer",
+        /// 卖家拒绝砍价。
+        RejectOffer => "reject_offer",
+        /// 卖家同意砍价。
+        AcceptOffer => "accept_offer",
     }
 }
 
@@ -69,6 +85,26 @@ string_enum! {
         ListingLimitReached => "listing_limit_reached",
         /// 动作不被允许。
         ActionNotAllowed => "action_not_allowed",
+        /// 挂单不存在或不属于本人。
+        ListingNotFound => "listing_not_found",
+        /// 免登录匿名挂单不支持留言或砍价。
+        AnonymousListingUnsupported => "anonymous_listing_unsupported",
+        /// 当前状态或角色不允许留言。
+        CommentNotAllowed => "comment_not_allowed",
+        /// 砍价记录不存在或不可见。
+        OfferNotFound => "offer_not_found",
+        /// 当前挂单未开启砍价。
+        OffersDisabled => "offers_disabled",
+        /// 卖家不能对自己的挂单发起砍价。
+        SelfOffer => "self_offer",
+        /// 砍价金额必须严格低于当前标价。
+        PriceNotLower => "price_not_lower",
+        /// 同买家同挂单已有待决砍价。
+        OfferAlreadyOpen => "offer_already_open",
+        /// 砍价已不处于待决状态。
+        OfferNotPending => "offer_not_pending",
+        /// 砍价已过有效期。
+        OfferExpired => "offer_expired",
     }
 }
 
@@ -116,6 +152,18 @@ pub enum OwnedCommandReceiptV2 {
     Withdraw(WithdrawReceiptV2),
     /// `201 reservation_issued`。
     IssueReservation(DepositReservationReceipt),
+    /// `200 details_updated` / `unchanged`。
+    UpdateDetails(UpdateListingDetailsResponse),
+    /// `201 comment_created`。
+    CreateComment(CreateCommentResponse),
+    /// `201 offer_created`。
+    CreateOffer(CreateOfferResponse),
+    /// `200 offer_withdrawn` / `offer_rejected`。
+    OfferTransition(OfferTransitionResponse),
+    /// `200 offer_accepted`（寄售砍价成交）。
+    AcceptOfferConsigned(AcceptConsignedOfferResponse),
+    /// `200 offer_accepted_direct`（非寄售砍价达成）。
+    AcceptOfferDirect(AcceptDirectOfferResponse),
     /// 已入账的确定拒绝。
     Rejected(RejectedCommandV2),
 }

@@ -73,6 +73,7 @@
     "withdraw",
     "relist",
     "issue_reservation",
+    "update_details",
     "purchase",
     "admin_delist",
     "release_hold"

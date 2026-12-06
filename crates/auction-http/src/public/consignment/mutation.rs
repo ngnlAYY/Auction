@@ -40,6 +40,8 @@ pub(super) async fn register<S: ConsignmentState>(
                 equipment_url: &input.equipment_url,
                 price: input.price.get(),
                 expected_fee_bps: input.expected_fee_bps.get(),
+                note: input.note.as_deref(),
+                allow_offers: input.allow_offers.unwrap_or(true),
             },
             request_id(&parts.headers),
         )
@@ -80,6 +82,7 @@ pub(super) async fn register_direct<S: ConsignmentState>(
                 seller_game_name: &input.seller_game_name,
                 equipment_url: &input.equipment_url,
                 price: input.price.get(),
+                note: input.note.as_deref(),
             },
             request_id(&parts.headers),
         )

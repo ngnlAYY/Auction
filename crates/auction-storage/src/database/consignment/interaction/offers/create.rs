@@ -6,7 +6,8 @@ use auction_application::consignment::{
 };
 use auction_domain::consignment::purchase::PurchaseParty;
 use auction_domain::consignment::{
-    CreateOfferFacts, ListingPrice, OfferRejection, decide_create_offer, parse_settlement_world,
+    CommentBody, CreateOfferFacts, ListingPrice, OfferRejection, decide_create_offer,
+    parse_settlement_world,
 };
 use auction_domain::{CommandId, UserId};
 use auction_time::Timestamp;
@@ -265,7 +266,7 @@ async fn create_offer_in_tx(
     .bind(buyer_uuid)
     .bind(seller_uuid)
     .bind(command.offered_price.value())
-    .bind(command.note.as_ref().map(|n| n.as_str()))
+    .bind(command.note.as_ref().map(CommentBody::as_str))
     .bind(command.command_id.as_uuid())
     .bind(expires_at)
     .bind(now)
@@ -292,7 +293,7 @@ async fn create_offer_in_tx(
         current.snapshot.price.value(),
         command.offered_price.value(),
         &buyer_label,
-        command.note.as_ref().map(|n| n.as_str()),
+        command.note.as_ref().map(CommentBody::as_str),
     );
     let notified = maybe_enqueue_interaction_notice_in_tx(
         call.repository.store(),

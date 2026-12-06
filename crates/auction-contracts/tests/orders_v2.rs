@@ -266,6 +266,7 @@ fn public_dtos_expose_only_whitelisted_fields() {
     assert_eq!(
         keys(&catalog["items"][0]),
         [
+            "allow_offers",
             "allowed_actions",
             "category",
             "effective_reason",
@@ -276,6 +277,7 @@ fn public_dtos_expose_only_whitelisted_fields() {
             "listing_id",
             "mode",
             "name",
+            "note",
             "price",
             "purchasable",
             "seller_name",

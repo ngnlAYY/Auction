@@ -26,6 +26,8 @@
         "allowed_actions": [
           "withdraw"
         ],
+        "note": null,
+        "allow_offers": false,
         "view": {
           "kind": "available",
           "equipment": {
@@ -77,6 +79,8 @@
         "allowed_actions": [
           "withdraw"
         ],
+        "note": null,
+        "allow_offers": false,
         "view": {
           "kind": "held_off_market",
           "equipment": {
@@ -130,6 +134,8 @@
         "allowed_actions": [
           "withdraw"
         ],
+        "note": null,
+        "allow_offers": false,
         "view": {
           "kind": "deposit_accepted",
           "equipment": {

@@ -25,6 +25,23 @@ use crate::ports::consignment::{
     validate_listing_client_command_id, validate_listing_request_id,
 };
 
+/// 卖家编辑挂单公开备注与允许砍价开关的输入参数。
+#[derive(Debug, Clone, Copy)]
+pub struct UpdateListingDetailsInput<'a> {
+    /// 当前认证卖家。
+    pub seller_user_id: UserId,
+    /// 客户端提交的 UUIDv4 命令 ID。
+    pub command_id: CommandId,
+    /// 目标挂单 ID。
+    pub listing_id: Uuid,
+    /// 卖家看到的挂单持久版本。
+    pub expected_version: u64,
+    /// 更新后的公开备注；`None` 表示清空。
+    pub note: Option<&'a str>,
+    /// 更新后的单件允许砍价开关。
+    pub allow_offers: bool,
+}
+
 /// 寄售挂单备注编辑、留言、砍价与个人 MM 通知偏好写用例集合。
 pub struct ConsignmentInteractionService {
     details: Arc<dyn ListingDetailsStore>,
@@ -47,37 +64,32 @@ impl ConsignmentInteractionService {
     /// 卖家编辑挂单公开备注与允许砍价开关。
     pub async fn update_details(
         &self,
-        seller_user_id: UserId,
-        command_id: CommandId,
-        listing_id: Uuid,
-        expected_version: u64,
-        note: Option<&str>,
-        allow_offers: bool,
+        input: UpdateListingDetailsInput<'_>,
         request_id: Option<String>,
     ) -> Result<UpdateListingDetailsOutcome, ConsignmentError> {
-        validate_listing_client_command_id(command_id)?;
+        validate_listing_client_command_id(input.command_id)?;
         validate_listing_request_id(request_id.as_deref())?;
-        if seller_user_id.is_nil() || listing_id.is_nil() {
+        if input.seller_user_id.is_nil() || input.listing_id.is_nil() {
             return Err(ConsignmentError::InvalidListingRequest);
         }
-        let expected_version = ListingVersion::new(expected_version)?;
-        let seller_note = note.map(ListingNote::new).transpose()?;
+        let expected_version = ListingVersion::new(input.expected_version)?;
+        let seller_note = input.note.map(ListingNote::new).transpose()?;
         let request_hash = update_details_request_hash(
-            seller_user_id,
-            listing_id,
+            input.seller_user_id,
+            input.listing_id,
             expected_version,
             seller_note.as_ref(),
-            allow_offers,
+            input.allow_offers,
         );
         self.details
             .update_details(UpdateListingDetailsCommand {
-                command_id,
+                command_id: input.command_id,
                 request_hash,
-                listing_id,
-                seller_user_id,
+                listing_id: input.listing_id,
+                seller_user_id: input.seller_user_id,
                 expected_version,
                 seller_note,
-                allow_offers,
+                allow_offers: input.allow_offers,
                 request_id,
             })
             .await

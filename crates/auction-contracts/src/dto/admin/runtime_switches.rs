@@ -79,3 +79,25 @@ pub struct AdminExternalAccessPauseResponse {
     /// 已接受（或原样重放）的最新事实。
     pub accepted: RuntimeSwitchIntentDto,
 }
+
+/// Admin 开启或关闭寄售互动 MoogleMail 通知总开关。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdminConsignmentMmNotificationsRequest {
+    /// 稳定命令 ID（UUID）。
+    pub command_id: String,
+    /// 读取到的最新版本；未设置为零。
+    pub expected_revision: i64,
+    /// `true` 为开启总开关，`false` 为关闭总开关。
+    pub enabled: bool,
+    /// 单行非敏感原因。
+    pub reason: String,
+}
+
+/// 已接受的寄售 MoogleMail 通知总开关事实；各角色约 5 秒内刷新生效。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdminConsignmentMmNotificationsResponse {
+    /// 已接受（或原样重放）的最新事实。
+    pub accepted: RuntimeSwitchIntentDto,
+}

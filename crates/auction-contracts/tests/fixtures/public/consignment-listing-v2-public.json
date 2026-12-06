@@ -23,7 +23,9 @@
       "generation": 1,
       "effective_reason": null,
       "allowed_actions": [],
-      "purchasable": false
+      "purchasable": false,
+      "note": null,
+      "allow_offers": false
     },
     "equipment": {
       "name": "Fixture Oak Staff",

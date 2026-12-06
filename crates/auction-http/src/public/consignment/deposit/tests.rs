@@ -1043,7 +1043,7 @@ async fn v2_owned_reads_are_owner_only_and_never_carry_the_code() {
     let item = &list.body["data"]["items"][0];
     assert_eq!(item["view"]["kind"], "available");
     assert_eq!(item["generation"], 1);
-    assert_eq!(item["allowed_actions"], json!(["withdraw"]));
+    assert_eq!(item["allowed_actions"], json!(["withdraw", "update_details"]));
     list.assert_no_secret();
     let detail = send(&app, get(&format!("{OWNED}/{LISTING}"), Some(SELLER))).await;
     detail.assert_code(200, "ok");
