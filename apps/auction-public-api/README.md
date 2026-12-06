@@ -10,7 +10,7 @@
 | --- | --- |
 | （都不启用） | 只提供 API；不读取产物目录，页面路由返回 503 |
 | `web-embed` | 内嵌 Solid 版 `target/web/public/public` 的页面产物；未构建时页面路由返回 503 |
-| `consignment-dev-preview` | 只用于本地调试构建开启未完成的一口价挂单；发布构建即使误带也拒绝开启 |
+| `consignment-dev-preview` | 只用于本地调试构建跳过 `RECEIPT.v1` 页面栈回执开启寄售；发布构建即使误带也拒绝开启 |
 
 本地生成产物：先运行 `mise run web-prepare` 安装依赖，再运行 `mise run web-build`；Public 产物写入 `target/web/public/public`，由 `web-embed` 内嵌。
 
@@ -28,7 +28,7 @@ mise run run-public                                             # 等价的 mise
 4. 有数据库时：连接池、心跳发布（10 秒一次，TTL 30 秒）、按 `realtime.consumer_key` 取得 realtime consumer 所有权（PostgreSQL session advisory lock，重复 key 的第二个实例启动失败），装配读端口、竞价命令、会话、标记与 realtime Hub；装备真实链接解析仅在配置 `equipment_data_key` 时装配，缺少该能力时涉及装备链接的非空目录/详情返回 503。没有数据库时数据库业务端口为空；健康、内嵌页面及配置注入的注册 Bot 名单仍可提供，readiness 为未就绪。
 5. 有数据库时启动 realtime relay：每 `poll_interval_millis`（默认 250ms）扫描 `auction:` 前缀的事件流，转发给本进程的 WebSocket 连接并持久化消费游标。
 
-有数据库时，Public 装配完整寄售端口：v1 挂单（登记就绪与原命令回执读取、`RegisterListingService`、`ManageListingService`，登记使用本地 URL 校验和装备数据密钥环，后台解析由 Worker 执行）与 v2 寄售（`apps/auction-public-api/src/bootstrap/consignment_v2.rs` 与 `apps/auction-public-api/src/bootstrap/state.rs`：`DepositRepository`、`DepositCommandService`、`PurchaseCommandService`、`PurchaseRepository`、`ActiveBotFundingPreflight`、`FrozenFirstDispatchContent`、`ManualRelistService`、`OwnedCommandReadV2` 与 `RightsService` / `PgRightsStore` / `ConsignmentRightChallengeCrypto`）。`DepositSettings` 按 `[consignment]` 费率、`reservation_ttl_hours` 与每人开放额度构造；寄售激活时用 `Credential` 域密钥环加解密预约码与权利挑战码，缺少当前密钥即拒绝启动。停用后仍可读历史、重放原命令与续办旧权利。端口与状态见[docs/architecture.md#寄售市场](../../docs/architecture.md#寄售市场)与[docs/contracts/database.md#寄售市场](../../docs/contracts/database.md#寄售市场)。无数据库的状态接口仍报告配置的有效开关和费率，登记与 v2 读写不可用。预览仅供同时启用 `consignment-dev-preview` 与调试断言的构建使用，见[docs/development.md#本地寄售市场预览](../../docs/development.md#本地寄售市场预览)。
+有数据库时，Public 装配完整寄售端口：v1 挂单（登记就绪与原命令回执读取、`RegisterListingService`、`ManageListingService`，登记使用本地 URL 校验和装备数据密钥环，后台解析由 Worker 执行）与 v2 寄售（`apps/auction-public-api/src/bootstrap/consignment_v2.rs` 与 `apps/auction-public-api/src/bootstrap/state.rs`：`DepositRepository`、`DepositCommandService`、`PurchaseCommandService`、`PurchaseRepository`、`ActiveBotFundingPreflight`、`FrozenFirstDispatchContent`、`ManualRelistService`、`OwnedCommandReadV2` 与 `RightsService` / `PgRightsStore` / `ConsignmentRightChallengeCrypto`）。`DepositSettings` 按 `[consignment]` 费率、`reservation_ttl_hours` 与每人开放额度构造；寄售激活时用 `Credential` 域密钥环加解密预约码与权利挑战码，缺少当前密钥即拒绝启动。停用后仍可读历史、重放原命令与续办旧权利。端口与状态见[docs/architecture.md#寄售市场](../../docs/architecture.md#寄售市场)与[docs/contracts/database.md#寄售市场](../../docs/contracts/database.md#寄售市场)。无数据库的状态接口仍报告配置的有效开关和费率，登记与 v2 读写不可用。免回执本地调试构建见[docs/development.md#本地寄售市场预览](../../docs/development.md#本地寄售市场预览)。
 
 ## 就绪与退出
 

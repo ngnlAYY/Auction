@@ -10,7 +10,7 @@
 | --- | --- |
 | （都不启用） | 只提供 API；不内嵌 Admin 页面，首次设置入口不可用 |
 | `web-embed` | 内嵌 Solid 版 `target/web/admin/public` 的 Admin 页面产物，首次设置也依赖它；未构建时页面路由返回 503 |
-| `consignment-dev-preview` | 只用于本地调试构建开启未完成的一口价挂单；发布构建即使误带也拒绝开启 |
+| `consignment-dev-preview` | 只用于本地调试构建跳过 `RECEIPT.v1` 页面栈回执开启寄售；发布构建即使误带也拒绝开启 |
 
 ## 启动模式
 
@@ -32,7 +32,7 @@
 3. 有数据库时：必须配置 `admin_actor` 与 `admin_secret`；配置了 `runtime_config_file` 时先执行 runtime 恢复（未完成命令收口，恢复后 fingerprint 必须与启动加载一致，否则拒绝启动）。可选能力按数据密钥启用：`equipment_data_key` → 手工录入；`user_login_data_key` → 用户与登录 key；`credential_data_key` → 凭据导入与在线校验（只返回瞬时观测；论坛 Cookie 在本进程检查，邮件 Cookie 经 Worker control 交给 Worker 检查，Worker 不可用时只报暂不可用）。装配会话、心跳与运维端口；初始化会话服务会永久撤销既有 Admin 会话，重启后须重新登录。
 4. 无数据库时仍提供健康与内嵌页面，但 readiness 未就绪、会话端口缺失，需认证的 API 返回会话服务不可用。
 
-正式 Admin 随数据库装配全套寄售能力（`apps/auction-admin-api/src/bootstrap/state/database.rs`）：v1 下架（`AdminConsignmentCapabilities`）、v2 收件与隔离处置（`DepositRepository`、`DepositCommandService`、`DepositSettings`；寄售激活时用 `Credential` 域密钥环构造 `ConsignmentReservationCrypto` 加解密预约码，缺当前密钥即拒绝启动）、订单查询与复核/处置（`with_orders`、`OrderAdminService`、`with_order_writes`）、损失案件与灭失确认（`LossCaseAdminService`、`PositionLossConfirmService`、`with_loss`、`with_loss_confirmation`）。停用寄售时仍可读历史、重放下架回执、复核处置既有订单并办结既有损失案件；首次设置使用独立路由与状态。端口与状态见[docs/architecture.md#寄售市场](../../docs/architecture.md#寄售市场)与[docs/contracts/database.md#寄售市场](../../docs/contracts/database.md#寄售市场)。预览仅供同时启用 `consignment-dev-preview` 与调试断言的构建使用，见[docs/development.md#本地寄售市场预览](../../docs/development.md#本地寄售市场预览)。
+正式 Admin 随数据库装配全套寄售能力（`apps/auction-admin-api/src/bootstrap/state/database.rs`）：v1 下架（`AdminConsignmentCapabilities`）、v2 收件与隔离处置（`DepositRepository`、`DepositCommandService`、`DepositSettings`；寄售激活时用 `Credential` 域密钥环构造 `ConsignmentReservationCrypto` 加解密预约码，缺当前密钥即拒绝启动）、订单查询与复核/处置（`with_orders`、`OrderAdminService`、`with_order_writes`）、损失案件与灭失确认（`LossCaseAdminService`、`PositionLossConfirmService`、`with_loss`、`with_loss_confirmation`）。停用寄售时仍可读历史、重放下架回执、复核处置既有订单并办结既有损失案件；首次设置使用独立路由与状态。端口与状态见[docs/architecture.md#寄售市场](../../docs/architecture.md#寄售市场)与[docs/contracts/database.md#寄售市场](../../docs/contracts/database.md#寄售市场)。免回执本地调试构建见[docs/development.md#本地寄售市场预览](../../docs/development.md#本地寄售市场预览)。
 
 ## Worker control 与 runtime 配置
 
