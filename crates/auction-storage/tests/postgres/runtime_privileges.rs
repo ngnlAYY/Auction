@@ -40,7 +40,7 @@ const APPEND_ONLY_TABLES: [&str; 23] = [
 const INSUFFICIENT_PRIVILEGE: &str = "42501";
 
 /// 授权链上的全部入口：公开入口与逐版改名得到的前驱；都必须只允许 owner 执行。
-const RUNTIME_PRIVILEGE_FUNCTIONS: [&str; 10] = [
+const RUNTIME_PRIVILEGE_FUNCTIONS: [&str; 11] = [
     "public.apply_auction_runtime_privileges()",
     "public.apply_auction_runtime_privileges_000117()",
     "public.apply_auction_runtime_privileges_000122()",
@@ -51,6 +51,7 @@ const RUNTIME_PRIVILEGE_FUNCTIONS: [&str; 10] = [
     "public.apply_auction_runtime_privileges_000137()",
     "public.apply_auction_runtime_privileges_000143()",
     "public.apply_auction_runtime_privileges_000153()",
+    "public.apply_auction_runtime_privileges_000155()",
 ];
 
 /// 执行一条语句并返回数据库错误码；成功返回 `None`。

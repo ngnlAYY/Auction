@@ -15,7 +15,7 @@ use super::super::deposit::support::{ASSET, LISTING, POSITION, REGISTER, USER_1,
 use crate::support::TestDatabase;
 
 /// 第 n 份合同的 ID；与夹具 SQL 的 `id_sql('c6e00000')` 同形。
-fn contract(n: u32) -> Uuid {
+pub(super) fn contract(n: u32) -> Uuid {
     Uuid::from_u128(0xc6e0_0000_0000_4000_8000_0000_0000_0000 + u128::from(n))
 }
 
@@ -84,7 +84,7 @@ fn contracts_sql(count: u32) -> String {
 }
 
 /// 建库并造出 `count` 份合同；返回的库句柄须活到用例结束。
-async fn seeded(count: u32) -> (TestDatabase, DatabaseStore) {
+pub(super) async fn seeded(count: u32) -> (TestDatabase, DatabaseStore) {
     let database = TestDatabase::create().await.expect("临时 PG18");
     let owner = database.maintenance_store().await.expect("维护连接");
     seed_main_custody(owner.postgres_pool()).await;

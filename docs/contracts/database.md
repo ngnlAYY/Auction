@@ -242,6 +242,10 @@
 - 匿名审计行沿用 `actor_type = 'public_user'`，`actor_id` 为 `anonymous:<自填名>`，来源 `public`。
 - 新增索引：`consignment_listings_anonymous_active_idx`（同自填名 lower、同世界、同装备的未终结匿名挂单唯一）、`consignment_listings_anonymous_seller_idx`（按自填名计数与列出）、`consignment_listings_anonymous_resolving_idx`（全站匿名 resolving 计数）。业务规则见[docs/business-rules.md](../business-rules.md)。
 
+#### 寄售订单持久行（迁移 000156）
+
+迁移 `000156`（breaking）新增 `consignment_order_heads`，归 `ephemeral_current_projections`：每份寄售合同至多一行，`contract_id` 主键并引用合同，`order_state` 为订单态 8 值闭集（`awaiting_payment`、`awaiting_handoff`、`awaiting_payout`、`refunding`、`withdrawing`、`completed`、`cancelled`、`reconcile`），`projection_version` 不小于 1，`(order_state, projection_version)` 有索引。运行账号只有 `SELECT`、`INSERT` 与这两列的列级 `UPDATE`；触发器拒绝 `DELETE`、`TRUNCATE` 与改 `contract_id`（`consignment_order_heads_contract_immutable`）。授权入口再包装 `apply_auction_runtime_privileges_000155()`。
+
 #### 寄售约束名
 
 应用错误映射使用 PostgreSQL 报告的名字。列级与表级 CHECK 都显式命名。
@@ -564,6 +568,7 @@ Worker 心跳的 `details.worker_cold_config` 为 `{"version":1,"sha256":"<64 �
 | `consignment_funded_sales` | `disposition`、`version` |
 | `consignment_right_notice_outbox` | `claim_token`、`claim_fence`、`lease_expires_at`、`sealed_payload`、`nonce`、`encryption_key_id` |
 | `consignment_order_rechecks` | `claim_token`、`claim_fence`、`lease_expires_at`、`pending_dispatch_attempts`、`pending_take_works` |
+| `consignment_order_heads` | `order_state`、`projection_version`（迁移 `000156`） |
 
 迁移 `000134` 新增的其余 21 张表、`000135` 的 3 张合同表、`000136` 的 18 张事实表与 `000137` 的其余 22 张事实表都是只追加事实，运行账号只有 `SELECT`、`INSERT`；全部寄售新表都没有 `DELETE`、`TRUNCATE`、整表 `UPDATE`、`REFERENCES` 或 `TRIGGER`。授权入口每次执行都会先收回自身与前驱函数的 PUBLIC/非 owner `EXECUTE`，再继承前驱守卫并重授当前权限矩阵。
 
