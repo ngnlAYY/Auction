@@ -196,6 +196,8 @@ Admin 的邮件 Cookie 在线校验（`POST /api/v1/admin/credentials/{credentia
 
 含寄售订单持久行（迁移 `000156`）的版本升级后，执行一次 `auction-cli consignment refresh-order-heads`：此前建立的合同没有持久行，补齐之前带订单态筛选的订单列表回退为逐份投影（结果正确，耗时随合同数线性增长，合同多时可能超出读超时）。以后递增订单投影口径版本的版本、以及回退旧程序并在新库上运行过之后，同样执行一次。重复执行时新建与改正都为 0；`complete=false` 时命令以非零退出，`failed_contract_id` 是停下的合同：原样重跑，仍停在同一合同时排查该合同。见[寄售订单持久行重算](../apps/auction-cli/README.md#寄售订单持久行重算)。
 
+建议此后每次升级都执行一次 `refresh-order-heads` 作为漂移核对：命令幂等，可在服务运行时执行，与订单阶段写口在同一持久行上排队；每份合同都会改写一次持久行，合同多时耗时较长。上面三种情形（首次补齐、递增投影口径版本、旧程序在新库上运行过）之外仍报出 `heads_corrected > 0`，说明有写入绕过了订单阶段入口，或改动投影口径时漏了递增版本，应排查：过期的持久行会让订单从按订单态的筛选里漏掉（金额与资格不受影响），Admin 靠 `state=reconcile` 找待人工订单时尤其要留意。error 级日志“订单持久行与即时投影不一致，按订单态筛选失败关闭”（带 `contract_id`）表示筛选页内遇到了过期持久行，可作告警条件。
+
 配置或修改 `[web].mount_root`，以及每次 `auction-cli web install` / `web switch` 之后，都要重启 Public 与 Admin：两者只在启动时加载挂载与 `RECEIPT.v1`，内容不符即拒绝启动、不退回内嵌页面。字段见[寄售服务配置](config/README.md#寄售服务)，命令见[页面静态挂载](../apps/auction-cli/README.md#页面静态挂载)。
 
 同一版本起 `service`、`deploy`、`rollback` 与停机维护命令在取部署锁前核对部署状态目录（`--state-dir`）：目录本身归 root 且 0700，各级父目录归 root 且禁止 group/other 写入（非 root 的隔离环境为当前账号），之后的锁、回执、回滚记录与保留程序都经同一个固定的目录描述符读写并核对属主与权限，详见[apps/auction-cli/README.md#部署状态目录](../apps/auction-cli/README.md#部署状态目录)。线上 `/var/lib/auction` 已只读核实为 root:root 0755，不需要处理；按旧版首次部署说明把它建为 `auction` 所有的主机，升级前先改为 root:root 0755（运行账号的数据保留在其下自有子目录），否则包括开机 `auction-stack` 在内的 `service start` 都会拒绝。`deployment/` 及其中的回执与回滚记录若出现非 root 的条目，说明运行账号曾改动过它，不要只改属主，先人工核对来源。
