@@ -28,6 +28,10 @@ use super::super::deposit::support::{
     ATTEMPT, DECISION, LISTING, POSITION, PROOF, PROOF_COMMAND, USER_1, USER_2, seed_accepted,
     succeeds,
 };
+use super::super::order_stage::{
+    assert_stage_recorded, inject_stage_event_failure, remove_stage_event_failure,
+    stage_event_count,
+};
 use crate::support::TestDatabase;
 use crate::support::doubles::{FakeContent, ReadyPreflight, pause_hook};
 use crate::support::lock_waiters::lock_wait_observed;
@@ -72,6 +76,8 @@ fn purchase(seed: u128) -> PurchaseCommand {
 struct World {
     _database: TestDatabase,
     pool: PgPool,
+    /// 维护账号（注入故障）。
+    owner: PgPool,
     /// v1 本人命令入口（`ListingCommandStore`）所在的运行账号存储。
     store: DatabaseStore,
     deposit: DepositRepository,
@@ -118,7 +124,8 @@ impl World {
             Arc::new(FakeContent),
             ConsignmentSalePolicy::new(7, 3, 5).expect("策略"),
         );
-        Self { _database: database, pool, store: runtime, deposit, purchases }
+        let owner = owner.postgres_pool().clone();
+        Self { _database: database, pool, owner, store: runtime, deposit, purchases }
     }
 
     /// 整封精确 Take 的取得事务。
@@ -295,6 +302,31 @@ async fn postgres_withdrawal_direct_skips_available_and_leaves_quota_and_money_u
     assert_eq!(world.count("consignment_contracts").await, 1);
     assert_eq!(world.count("consignment_custody_controls").await, 0);
     assert_eq!(world.listing().await, ("withdrawal_pending".to_owned(), 6));
+}
+
+/// 撤回合同建立即一次订单阶段变更（C-1）：直接撤回提交后流头部从无到 1，事件里的订单态等于即时投影
+/// （withdrawing）；注入事件写入失败时整笔撤回回滚——零合同、零事件、挂单仍是 `available`。
+///
+/// 不变量 3：合同、订单阶段事件与权利刷新同事务提交、同事务回滚。
+#[tokio::test]
+async fn postgres_withdrawal_contract_records_order_stage_in_the_same_transaction() {
+    let world = World::accepted().await;
+    world.take().await;
+    let command = withdraw(30, 5, 0x51);
+
+    inject_stage_event_failure(&world.owner).await;
+    let failed = world.deposit.request_withdrawal(command.clone()).await;
+    assert!(failed.is_err(), "订单阶段事件写入失败时撤回必须失败：{failed:?}");
+    assert_eq!(world.count("consignment_contracts").await, 0);
+    assert_eq!(stage_event_count(&world.owner).await, 0, "回滚后不留事件");
+    assert_eq!(world.listing().await, ("available".to_owned(), 5));
+
+    remove_stage_event_failure(&world.owner).await;
+    let receipt = world.deposit.request_withdrawal(command).await.expect("直接撤回");
+    let contract = receipt.contract_id.expect("直接撤回带合同");
+    let state = assert_stage_recorded(&world.owner, &world.store, contract, 0).await;
+    assert_eq!(state, "withdrawing");
+    assert_eq!(stage_event_count(&world.owner).await, 1, "合同建立恰追加一条事件");
 }
 
 /// 同一 v1 撤回命令；`hash` 填满请求摘要。

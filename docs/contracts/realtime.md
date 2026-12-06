@@ -34,7 +34,7 @@ Public relay（每 poll_interval_millis，默认 250ms）
 
 ### 寄售订单阶段事件
 
-寄售订单（成交与撤回合同）的阶段变化写入 `realtime_events`：流 `consignment_order:<contract_id>`，kind `consignment.order_stage_changed`，版本 1，序号在业务事务内立即取号。事件与它所描述的事实同事务提交、同事务回滚：购买事务（成交、义务图、首轮、挂单转 `sale_pending` 与事件）与 COD 实收认证（`certify_cod`，付款满足、资金分账、funded 投影与事件）各追加一条；其余资金与履约写口接入时调用同一个追加入口，不另造负载。
+寄售订单（成交与撤回合同）的阶段变化写入 `realtime_events`：流 `consignment_order:<contract_id>`，kind `consignment.order_stage_changed`，版本 1，序号在业务事务内立即取号。事件与它所描述的事实同事务提交、同事务回滚：购买事务（成交、义务图、首轮、挂单转 `sale_pending` 与事件）、撤回合同建立与 COD 实收认证（`certify_cod`，付款满足、资金分账、funded 投影与事件）各追加一条；其余资金与履约写口都调用同一个追加入口，不另造负载，调用方清单见[数据库契约的“状态刷新”](database.md#寄售损失受限权利与通知迁移-000137)。
 
 - 负载恰好六个字段：`contract_id`、`order_state`、`delivery_stage`、`payment_stage`、`payout_stage`、`refund_stage`，取值是[订单阶段闭集](routes.md#寄售市场)的线协议码；不含金额、预约码、装备 key、对方账号与原信正文。
 - 订单态与阶段由领域 `project_order_stages` 在写事务内读取最新事实投影，与 `GET /api/v2/me/consignment/orders` 读到的同源；矛盾或未知的事实一律投影为 `reconcile`。

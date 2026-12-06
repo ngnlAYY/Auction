@@ -17,6 +17,7 @@ mod ledger136;
 mod lookup;
 mod migration;
 mod order_admin;
+mod order_stage;
 mod payout;
 mod purchase;
 mod readiness;

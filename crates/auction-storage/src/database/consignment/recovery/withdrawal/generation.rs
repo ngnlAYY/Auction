@@ -2,7 +2,8 @@
 //!
 //! 保护不变量 2、3、6：事实只在调用方已持有命令、卖家、实物与挂单锁之后读出；合同、义务与履约行
 //! 经 `write_graph_in_conn` 同事务写入，`(position, generation)` 与来源命令的唯一约束兜底，
-//! 并发撤回与购买至多一方取得该代；撤回件首轮（返还义务的派发轮与投递）随合同同事务建立。
+//! 并发撤回与购买至多一方取得该代；撤回件首轮（返还义务的派发轮与投递）随合同同事务建立，
+//! 订单阶段事件与权利刷新也在同一事务里经统一入口写入。
 
 use std::sync::Arc;
 
@@ -24,6 +25,7 @@ use crate::database::consignment::contracts::graph::{
 };
 use crate::database::consignment::dispatch::create_withdrawal_round_in_tx;
 use crate::database::consignment::purchase::FirstDispatchContentSource;
+use crate::database::consignment::reads::orders::record_order_stage_change_in_tx;
 use crate::database::consignment::rights::register_contract_rights_in_tx;
 
 /// Withdrawal 合同 ID 的派生 namespace；合同与来源命令一一对应，重放得到同一合同。字节冻结。
@@ -290,5 +292,8 @@ async fn bind_withdrawal_inner(
     register_contract_rights_in_tx(tx, contract_id.as_uuid(), input.now).await?;
     // 不变量 3、4（撤回 3 “唯一工作同提”）：撤回件首轮与合同同事务；内容不可得整笔回滚。
     create_withdrawal_round_in_tx(tx, &graph, content).await?;
+    // 不变量 3：合同建立就是一次订单阶段变更，事件与权利刷新同合同同事务，三条撤回路径都经过这里。
+    // 锁序：调用方已持命令、卖家、实物与挂单锁，入口其后才取它自己的锁；刚登记的权利状态未变，不追加新版本。
+    record_order_stage_change_in_tx(tx, contract_id.as_uuid(), input.now).await?;
     Ok(contract_id.as_uuid())
 }
