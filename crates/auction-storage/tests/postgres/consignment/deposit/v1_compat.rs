@@ -71,12 +71,16 @@ async fn postgres_anonymous_receipt_hides_listing_with_inexpressible_reason() {
             if receipt.listing_id() == listing_id)
     };
 
-    // 正例：旧集合内的状态与原因随回执带出。
+    // 正例：旧集合内的状态与原因随回执带出；季末关闭对免登录挂单可达，同样带出终态与原因。
     for (reason, expected) in [
         (None, (ListingState::Resolving, None)),
         (
             Some(ListingReason::SellerCancelled),
             (ListingState::Closed, Some(ListingReason::SellerCancelled)),
+        ),
+        (
+            Some(ListingReason::SeasonClosed),
+            (ListingState::Closed, Some(ListingReason::SeasonClosed)),
         ),
     ] {
         if let Some(reason) = reason {
@@ -89,9 +93,13 @@ async fn postgres_anonymous_receipt_hides_listing_with_inexpressible_reason() {
         assert_eq!(listing.view.effective_state(), expected);
     }
 
-    // 反例：季末关闭是旧原因闭集之外的原因，挂单从回执隐去，原决定照常返回。
-    succeeds(owner.postgres_pool(), &close_with(ListingReason::SeasonClosed)).await;
-    let receipt = runtime.anonymous_command(command).await.expect("回执").expect("命令存在");
-    assert!(accepted(&receipt.command.decision));
-    assert!(receipt.listing.is_none());
+    // 反例：成交、交付撤回与灭失只属于代管挂单，在旧原因闭集之外，挂单从回执隐去，原决定照常返回。
+    for reason in
+        [ListingReason::Sold, ListingReason::WithdrawnDelivered, ListingReason::LossConfirmed]
+    {
+        succeeds(owner.postgres_pool(), &close_with(reason)).await;
+        let receipt = runtime.anonymous_command(command).await.expect("回执").expect("命令存在");
+        assert!(accepted(&receipt.command.decision));
+        assert!(receipt.listing.is_none(), "{reason:?}");
+    }
 }

@@ -41,7 +41,8 @@ string_enum! {
 }
 
 string_enum! {
-    /// 终态的安全原因码，与领域的同名闭集分别定义。
+    /// 终态的安全原因码，与领域的同名闭集分别定义。覆盖免登录挂单可达的全部终态原因，另含沿用
+    /// 下来、免登录不可达的 `deposit_expired`；成交、交付撤回与灭失只出现在代管挂单上，不在此闭集。
     pub enum ListingReason {
         /// 装备已进入拍卖。
         AuctionLotCreated => "auction_lot_created",
@@ -53,6 +54,8 @@ string_enum! {
         SellerCancelled => "seller_cancelled",
         /// 运营已下架。
         AdminDelisted => "admin_delisted",
+        /// 季界已关闭。
+        SeasonClosed => "season_closed",
         /// 解析期限已到。
         LookupDeadline => "lookup_deadline",
         /// 展示期限已到。
@@ -129,7 +132,8 @@ impl ListingReason {
             | Self::SellerIneligible
             | Self::ServiceDisabled
             | Self::SellerCancelled
-            | Self::AdminDelisted => ListingState::Closed,
+            | Self::AdminDelisted
+            | Self::SeasonClosed => ListingState::Closed,
             Self::LookupDeadline | Self::DisplayExpired | Self::DepositExpired => {
                 ListingState::Expired
             }

@@ -106,12 +106,11 @@ const HOLD_REASONS: ReadonlySet<ListingReasonV2> = new Set<ListingReasonV2>([
   "operations_hold",
   "review",
 ]);
-/** 关闭原因由 `states.ts` 的闭集派生，只补 v2 新增的成交、交付、换季与灭失原因。 */
+/** 关闭原因由 `states.ts` 的闭集派生，只补代管挂单专属的成交、交付与灭失原因。 */
 const CLOSED_REASONS: ReadonlySet<ListingReasonV2> = new Set<ListingReasonV2>([
   ...ClosedReasonSchema.options,
   "sold",
   "withdrawn_delivered",
-  "season_closed",
   "loss_confirmed",
 ]);
 const EXPIRY_REASONS: ReadonlySet<ListingReasonV2> = new Set<ListingReasonV2>(

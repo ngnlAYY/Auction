@@ -587,19 +587,22 @@ fn direct_command_result_binds_progress_to_the_registered_receipt() {
         "免登录挂单出现寄售状态",
     );
     assert_rejects::<DirectCommandResult>(with_field(&wire, "listing", Value::Null), "受理缺挂单");
-    // 终态原因只能配它固定归属的终态；已展示是免登录挂单的正常进度。
+    // 终态原因只能配它固定归属的终态，代管专属原因不在闭集内；已展示是免登录挂单的正常进度。
     for (state, reason, accepted) in [
         ("displayed", Value::Null, true),
         ("closed", json!("seller_cancelled"), true),
+        ("closed", json!("season_closed"), true),
         ("expired", json!("display_expired"), true),
         ("rejected", json!("not_tradeable"), true),
         ("resolving", json!("service_disabled"), false),
+        ("expired", json!("season_closed"), false),
+        ("closed", json!("sold"), false),
     ] {
         let mut progress = with_field(&listing, "effective_state", json!(state));
-        progress["effective_reason"] = reason;
+        progress["effective_reason"] = reason.clone();
         let decoded =
             serde_json::from_value::<DirectCommandResult>(with_field(&wire, "listing", progress));
-        assert_eq!(decoded.is_ok(), accepted, "{state}");
+        assert_eq!(decoded.is_ok(), accepted, "{state}/{reason}");
     }
     let rejected: Value = decode(public_fixture!("command-rejected"));
     let rejected = json!({ "result": rejected["data"].clone(), "listing": Value::Null });
@@ -666,6 +669,7 @@ fn terminal_reason_codes_match_the_contract() {
         (ListingReason::ServiceDisabled, "service_disabled"),
         (ListingReason::SellerCancelled, "seller_cancelled"),
         (ListingReason::AdminDelisted, "admin_delisted"),
+        (ListingReason::SeasonClosed, "season_closed"),
         (ListingReason::LookupDeadline, "lookup_deadline"),
         (ListingReason::DisplayExpired, "display_expired"),
         (ListingReason::DepositExpired, "deposit_expired"),

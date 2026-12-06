@@ -31,11 +31,12 @@ export const ForcedClosureReasonSchema = v.picklist([
   "service_disabled",
 ]);
 
-/** 安全关闭原因。 */
+/** 安全关闭原因；成交、交付撤回与灭失只出现在代管挂单上，由 v2 闭集另行补充。 */
 export const ClosedReasonSchema = v.picklist([
   ...ForcedClosureReasonSchema.options,
   "seller_cancelled",
   "admin_delisted",
+  "season_closed",
 ]);
 
 /** 安全到期原因。 */

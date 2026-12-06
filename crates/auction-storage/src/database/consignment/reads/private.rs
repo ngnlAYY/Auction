@@ -40,12 +40,10 @@ const V1_STATES: [&str; 6] =
 
 /// 领域有、旧 DTO 原因闭集没有的终态原因，由两个闭集相减得出，不手写名字。
 /// 单元测试比对旧 DTO 的闭集；任一侧新增原因时测试失败。
-const V1_INEXPRESSIBLE_REASONS: [ListingReason; 4] = [
-    ListingReason::Sold,
-    ListingReason::WithdrawnDelivered,
-    ListingReason::SeasonClosed,
-    ListingReason::LossConfirmed,
-];
+/// 这三种只从代管态（sale_pending、withdrawal_pending、available/held_off_market）关闭，
+/// 免登录挂单只能是非寄售、到不了代管态，隐藏它们对免登录回执只是失败关闭的兜底。
+const V1_INEXPRESSIBLE_REASONS: [ListingReason; 3] =
+    [ListingReason::Sold, ListingReason::WithdrawnDelivered, ListingReason::LossConfirmed];
 
 /// 免登录登记回执的可表达性谓词：回执沿用旧 DTO 的状态与原因闭集，失败关闭，不让旧解码器遇到新态报错。
 /// 判断存储态 `l.state` 在旧状态集合内、有效原因不在被排除集合内，且该挂单从未有过代管 position。

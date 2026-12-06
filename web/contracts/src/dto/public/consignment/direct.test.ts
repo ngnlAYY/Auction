@@ -20,9 +20,12 @@ const PROGRESS = {
 test("免登录挂单进度的终态原因只能指向其固定终态，且不出现寄售专属状态", () => {
   for (const [effective_state, effective_reason, accepted] of [
     ["closed", "seller_cancelled", true],
+    ["closed", "season_closed", true],
     ["expired", "lookup_deadline", true],
     ["rejected", "not_tradeable", true],
     ["expired", "seller_cancelled", false],
+    ["expired", "season_closed", false],
+    ["closed", "sold", false],
     ["resolving", "service_disabled", false],
     ["awaiting_deposit", null, false],
   ] as const) {

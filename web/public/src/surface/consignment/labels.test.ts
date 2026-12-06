@@ -68,6 +68,7 @@ const REASON_KEYS = {
   service_disabled: "consignment-service-disabled",
   seller_cancelled: "consignment-seller-cancelled",
   admin_delisted: "consignment-admin-delisted",
+  season_closed: "consignment-season-closed",
   lookup_deadline: "consignment-lookup-deadline",
   display_expired: "consignment-display-expired",
   deposit_expired: "consignment-deposit-expired",
