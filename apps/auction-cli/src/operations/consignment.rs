@@ -79,16 +79,20 @@ pub(crate) async fn run(config_dir: &ConfigDir, command: ConsignmentCommand) -> 
                 async |_, store| {
                     let report =
                         store.refresh_order_heads().await.context("重算寄售订单持久行失败")?;
-                    // 合同只增不删：开始时的每份合同都应被重算过。
-                    let complete = report.contracts_refreshed >= report.contracts_total;
+                    // 存储在第一份失败的合同处停下并报出它；没有失败即遍历过全部合同。
+                    let complete = report.failed_contract_id.is_none();
                     print_json(&json!({
                         "contracts_total": report.contracts_total,
                         "contracts_refreshed": report.contracts_refreshed,
                         "heads_created": report.heads_created,
                         "heads_corrected": report.heads_corrected,
+                        "failed_contract_id": report.failed_contract_id,
                         "complete": complete,
                     }))?;
-                    anyhow::ensure!(complete, "仍有合同的订单持久行未重算");
+                    anyhow::ensure!(
+                        complete,
+                        "订单持久行重算在 failed_contract_id 处停下；原样重跑，仍停在同一合同时排查该合同"
+                    );
                     Ok(())
                 },
             )

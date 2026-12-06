@@ -1,5 +1,5 @@
 //! Admin 订单列表按订单态筛选时走订单持久行（`consignment_order_heads`）索引的条件、结果与失败关闭，
-//! 以及 `refresh_order_heads` 的补齐与改正。
+//! 以及 `refresh_order_heads` 的补齐、改正与失败时的停下。
 //!
 //! 夹具复用 `state_scan` 的批量撤回合同（没有持久行）：带撤回义务腿的投影为 `withdrawing`，没有腿的为
 //! `reconcile`。保护不变量 6、9：持久行只是候选入口，缺行或旧口径时回退为逐份投影，页内与投影不一致时失败关闭。
@@ -13,7 +13,9 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::super::deposit::support::succeeds;
-use super::super::order_stage::{assert_order_heads_match_projection, stage_event_count};
+use super::super::order_stage::{
+    assert_order_heads_match_projection, order_head, stage_event_count,
+};
 use super::state_scan::{contract, query, seeded, withdrawing};
 
 const VERSION: i16 = DatabaseStore::TEST_ORDER_PROJECTION_VERSION;
@@ -138,7 +140,8 @@ async fn postgres_admin_orders_state_filter_fails_closed_on_a_stale_head() {
     assert_eq!(all.total, 4);
 }
 
-/// 缺行被补齐、错的订单态与旧口径被改正、一致的行不动，全程不追加订单阶段事件；重复执行零新建零改正。
+/// 某份合同重算失败时遍历在该合同处停下、报出它，前面的合同已重算、它与后面的不动；撤掉故障后缺行被补齐、
+/// 错的订单态与旧口径被改正、一致的行不动，全程不追加订单阶段事件；重复执行零新建零改正。
 #[tokio::test]
 async fn postgres_refresh_order_heads_fills_missing_and_corrects_stale_without_events() {
     let (database, store) = seeded(6).await;
@@ -149,6 +152,31 @@ async fn postgres_refresh_order_heads_fills_missing_and_corrects_stale_without_e
     put_head(owner, 3, projected(3), VERSION + 1).await;
     let events = stage_event_count(owner).await;
 
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "CREATE FUNCTION public.fake_fail_order_head() RETURNS trigger
+         LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fake injected failure'; END $$;
+         CREATE TRIGGER fake_fail_order_head
+         BEFORE INSERT OR UPDATE ON public.consignment_order_heads
+         FOR EACH ROW WHEN (NEW.contract_id = '{}') EXECUTE FUNCTION public.fake_fail_order_head();",
+        contract(2)
+    )))
+    .execute(owner)
+    .await
+    .expect("注入第 2 份合同的持久行写入失败");
+    let stopped = store.refresh_order_heads().await.expect("停下也返回汇总");
+    assert_eq!(
+        stopped,
+        OrderHeadsRefresh {
+            contracts_total: 6,
+            contracts_refreshed: 1,
+            failed_contract_id: Some(contract(2)),
+            ..Default::default()
+        }
+    );
+    assert_eq!(order_head(owner, contract(2)).await, Some(("completed".to_owned(), VERSION)));
+    assert_eq!(order_head(owner, contract(4)).await, None, "停下之后的合同不动");
+    succeeds(owner, "DROP TRIGGER fake_fail_order_head ON public.consignment_order_heads").await;
+
     let report = store.refresh_order_heads().await.expect("重算持久行");
     assert_eq!(
         report,
@@ -157,6 +185,7 @@ async fn postgres_refresh_order_heads_fills_missing_and_corrects_stale_without_e
             contracts_refreshed: 6,
             heads_created: 3,
             heads_corrected: 2,
+            failed_contract_id: None,
         }
     );
     assert_order_heads_match_projection(owner, &store).await;

@@ -697,7 +697,7 @@ auction-cli --config-dir /etc/auction consignment refresh-rights
 auction-cli --config-dir /etc/auction consignment refresh-order-heads
 ```
 
-读取 Worker 角色的数据库配置，按合同 ID 分批遍历全部寄售合同（不经订单读口，不受其分页上限约束），每份合同在各自的事务里按当前订单事实与投影口径重写订单持久行。不追加订单阶段事件、不刷新权利，订单的版本与更新时间不变；与订单阶段写口在同一行上排队，可在服务运行时执行，重复执行安全。stdout 输出 JSON 字段 `contracts_total`（开始时的合同数）、`contracts_refreshed`、`heads_created`、`heads_corrected`、`complete`；`complete=false` 时以非零退出。何时执行见[ops/README.md#升级](../../ops/README.md#升级)，持久行语义见[docs/contracts/database.md#寄售订单持久行迁移-000156](../../docs/contracts/database.md#寄售订单持久行迁移-000156)。
+读取 Worker 角色的数据库配置，按合同 ID 分批遍历全部寄售合同（不经订单读口，不受其分页上限约束），每份合同在各自的事务里按当前订单事实与投影口径重写订单持久行。不追加订单阶段事件、不刷新权利，订单的版本与更新时间不变；与订单阶段写口在同一行上排队，可在服务运行时执行，重复执行安全。stdout 输出 JSON 字段 `contracts_total`（开始时的合同数）、`contracts_refreshed`、`heads_created`、`heads_corrected`、`failed_contract_id`、`complete`。某份合同重算失败（锁等待超时、订单事实不自洽等）时命令在该合同处停下，不跳过它：`failed_contract_id` 为它的 ID、`complete=false`，先输出 JSON 再以非零退出，失败原因只记在日志；原样重跑即可，仍停在同一合同时排查该合同的订单事实。没有失败时 `failed_contract_id` 为 `null`、`complete=true`。何时执行见[ops/README.md#升级](../../ops/README.md#升级)，持久行语义见[docs/contracts/database.md#寄售订单持久行迁移-000156](../../docs/contracts/database.md#寄售订单持久行迁移-000156)。
 
 ## 运行时开关
 

@@ -75,7 +75,8 @@ pub(crate) async fn record_order_stage_change_in_tx(
 /// 占行 + 投影 + 写持久行：入口与 `refresh_order_heads` 共用。
 ///
 /// 先无条件 upsert 占住该合同的持久行（值不变也产生新行版本，取得行锁），再在同一事务里重新投影，把订单态
-/// 与当前投影口径版本写回该行。占位值只在本事务内可见，随后即被投影值覆盖。
+/// 与当前投影口径版本写回该行。占位值只在本事务内可见，随后即被投影值覆盖；出错时调用方必须整笔回滚，
+/// 占位值才不会被提交。
 async fn write_order_head_in_tx(
     conn: &mut PgConnection,
     contract_id: Uuid,
@@ -173,6 +174,8 @@ pub struct OrderHeadsRefresh {
     pub heads_created: u64,
     /// 订单态或投影口径版本被改正的持久行数。
     pub heads_corrected: u64,
+    /// 重算失败、遍历在此停下的合同；遍历完全部合同时为 `None`。失败原因只记在存储层日志。
+    pub failed_contract_id: Option<Uuid>,
 }
 
 impl DatabaseStore {
@@ -182,6 +185,9 @@ impl DatabaseStore {
     /// 不追加订单阶段事件、不刷新权利，所以订单的 `version` 与 `updated_at` 不跳变；与入口在同一持久行上
     /// 排队，并发的阶段变化不会被本次写入覆盖成旧投影。合同只增不删：开始时已存在的合同都会被遍历到，
     /// 遍历期间新建的合同由入口在建立时写好持久行。用途：历史合同补齐、投影口径版本递增后重算、核对漂移。
+    ///
+    /// 某份合同重算失败（锁等待超时、订单事实不自洽等）时在该合同处停下，返回已处理的计数并在
+    /// `failed_contract_id` 报出它，不跳过它继续；列出合同本身失败时返回错误。重跑从头遍历，已一致的行不变。
     pub async fn refresh_order_heads(&self) -> Result<OrderHeadsRefresh, ConsignmentError> {
         let total: i64 = sqlx::query_scalar("SELECT count(*) FROM public.consignment_contracts")
             .fetch_one(self.pool())
@@ -204,7 +210,16 @@ impl DatabaseStore {
             let Some(last) = contract_ids.last() else { break };
             after = *last;
             for contract_id in contract_ids {
-                match self.refresh_order_head(contract_id).await? {
+                let refresh = match self.refresh_order_head(contract_id).await {
+                    Ok(refresh) => refresh,
+                    Err(error) => {
+                        // 原因已由存储错误映射记入日志；这里只记停下的合同，交运维按合同 ID 排查或重跑。
+                        tracing::warn!(%contract_id, %error, "订单持久行重算失败，遍历在此合同停下");
+                        report.failed_contract_id = Some(contract_id);
+                        return Ok(report);
+                    }
+                };
+                match refresh {
                     OrderHeadRefresh::Created => report.heads_created += 1,
                     OrderHeadRefresh::Corrected => report.heads_corrected += 1,
                     OrderHeadRefresh::Unchanged => {}
@@ -221,10 +236,8 @@ impl DatabaseStore {
         contract_id: Uuid,
     ) -> Result<OrderHeadRefresh, ConsignmentError> {
         let mut tx = self.pool().begin().await.map_err(storage_error)?;
-        let (_, refresh) = write_order_head_in_tx(&mut tx, contract_id).await.map_err(|error| {
-            tracing::warn!(%contract_id, "订单持久行重算失败");
-            storage_error(error)
-        })?;
+        let (_, refresh) =
+            write_order_head_in_tx(&mut tx, contract_id).await.map_err(storage_error)?;
         tx.commit().await.map_err(storage_error)?;
         Ok(refresh)
     }

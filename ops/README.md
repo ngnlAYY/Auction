@@ -194,7 +194,7 @@ Admin 的邮件 Cookie 在线校验（`POST /api/v1/admin/credentials/{credentia
 
 含寄售受限权利状态刷新的版本升级后，执行一次 `auction-cli consignment refresh-rights`：此前建立的合同（含迁移 `000137` 回填的权利）的权利状态可能停在登记时的版本、动作为空，补刷按当前订单事实追加状态版本。重复执行只会返回 0；`complete=false` 时命令以非零退出，排查后重跑。见[寄售权利补刷](../apps/auction-cli/README.md#寄售权利补刷)。
 
-含寄售订单持久行（迁移 `000156`）的版本升级后，执行一次 `auction-cli consignment refresh-order-heads`：此前建立的合同没有持久行，补齐之前带订单态筛选的订单列表回退为逐份投影（结果正确，耗时随合同数线性增长，合同多时可能超出读超时）。以后递增订单投影口径版本的版本、以及回退旧程序并在新库上运行过之后，同样执行一次。重复执行时新建与改正都为 0；`complete=false` 时以非零退出，排查后重跑。见[寄售订单持久行重算](../apps/auction-cli/README.md#寄售订单持久行重算)。
+含寄售订单持久行（迁移 `000156`）的版本升级后，执行一次 `auction-cli consignment refresh-order-heads`：此前建立的合同没有持久行，补齐之前带订单态筛选的订单列表回退为逐份投影（结果正确，耗时随合同数线性增长，合同多时可能超出读超时）。以后递增订单投影口径版本的版本、以及回退旧程序并在新库上运行过之后，同样执行一次。重复执行时新建与改正都为 0；`complete=false` 时命令以非零退出，`failed_contract_id` 是停下的合同：原样重跑，仍停在同一合同时排查该合同。见[寄售订单持久行重算](../apps/auction-cli/README.md#寄售订单持久行重算)。
 
 配置或修改 `[web].mount_root`，以及每次 `auction-cli web install` / `web switch` 之后，都要重启 Public 与 Admin：两者只在启动时加载挂载与 `RECEIPT.v1`，内容不符即拒绝启动、不退回内嵌页面。字段见[寄售服务配置](config/README.md#寄售服务)，命令见[页面静态挂载](../apps/auction-cli/README.md#页面静态挂载)。
 
