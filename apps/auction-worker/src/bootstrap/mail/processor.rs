@@ -47,7 +47,7 @@ pub(super) fn build_processor_and_delivery(
         auction_config::DataKeyDomain::Equipment,
         config.data_key_inputs(auction_config::DataKeyDomain::Equipment),
     )
-    .map_err(|error| anyhow::Error::msg(error.to_string()))?
+    .context("MoogleMail 业务处理 equipment 域数据密钥配置无效")?
     .context("MoogleMail 业务处理需要 equipment_data_key")?;
     let sealer = Arc::new(EquipmentKeySealer::new(Arc::clone(equipment_keyring.current())));
     let delivery_opener = EquipmentKeyOpener::new(equipment_keyring);
@@ -77,7 +77,7 @@ pub(super) fn build_processor_and_delivery(
         auction_config::DataKeyDomain::UserLogin,
         config.data_key_inputs(auction_config::DataKeyDomain::UserLogin),
     )
-    .map_err(|error| anyhow::Error::msg(error.to_string()))?
+    .context("MoogleMail 业务处理 user_login 域数据密钥配置无效")?
     .context("MoogleMail 业务处理需要 user_login_data_key")?;
     let key_issuer = Arc::new(MoogleMailLoginKeyIssuer::from_keyring(&user_login_keyring));
     let users = Arc::new(MailUserService::new(Arc::clone(store), key_issuer));

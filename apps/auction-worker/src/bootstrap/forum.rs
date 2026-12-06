@@ -47,7 +47,7 @@ pub(super) async fn configure_forum(
         auction_config::DataKeyDomain::Credential,
         config.data_key_inputs(auction_config::DataKeyDomain::Credential),
     )
-    .map_err(|error| anyhow::Error::msg(error.to_string()))?;
+    .context("论坛 credential 域数据密钥配置无效")?;
     let credentials = if let Some(keyring) = credential_keyring {
         let opener = CredentialSealer::new(keyring);
         let reader: Arc<dyn AdminCredentialRuntimeReader> = store.clone();
@@ -139,7 +139,7 @@ pub(super) async fn configure_forum(
         auction_config::DataKeyDomain::Equipment,
         config.data_key_inputs(auction_config::DataKeyDomain::Equipment),
     )
-    .map_err(|_| anyhow::anyhow!("论坛使用的 equipment 数据密钥无效"))?
+    .context("论坛 equipment 域数据密钥配置无效")?
     .context("已启用论坛，但 equipment 数据密钥不完整")?;
     let equipment_secrets: Arc<dyn PublicEquipmentLinkSecretReader> = store.clone();
     let equipment_links: Arc<dyn PublicEquipmentLinkResolver> =

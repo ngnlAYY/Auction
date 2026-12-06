@@ -22,7 +22,7 @@ fn credential_keyring(config: &AppConfig) -> anyhow::Result<Option<Arc<Keyring>>
         auction_config::DataKeyDomain::Credential,
         config.data_key_inputs(auction_config::DataKeyDomain::Credential),
     )
-    .map_err(|error| anyhow::Error::msg(error.to_string()))
+    .context("MoogleMail 凭据 credential 域数据密钥配置无效")
 }
 
 /// Admin 邮件凭据在线检查在 Worker 侧按 ID 打开数据库信封所用的开启器；未配置凭据数据密钥时

@@ -12,5 +12,5 @@ storage:map_err(|_|) 267
 integrations:Err(_) 1
 integrations:map_err(|_|) 26
 apps:Err(_) 7
-apps:map_err(|_|) 21
+apps:map_err(|_|) 20
 service-apps:english_message 0
