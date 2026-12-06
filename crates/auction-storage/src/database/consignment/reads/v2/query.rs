@@ -64,16 +64,25 @@ fn listing_query(
     sql
 }
 
-/// 本人视图另含自填名与账户名 lower 等值的匿名挂单（s 即该同名账户），供本人查看与撤回；
+/// 本人视图另含自填名与账户名 lower 等值的匿名挂单，供本人查看与撤回；
 /// Admin 的卖家筛选保持按账户 ID。
+///
+/// 两支对挂单都只引用挂单列（不引用 LATERAL s），才能各走索引而不是整表扫描后再按 s 过滤：账户支走
+/// `consignment_listings_seller_idx`，匿名支以本人账户名的 lower 值走部分索引
+/// `consignment_listings_anonymous_seller_idx`。账户名 lower 唯一（`users_username_case_insensitive_unique`），
+/// 所以“自填名与本人账户名 lower 等值”与“s.id 是本人”逐行等价；本人账户不存在时子查询为 NULL，匿名支为假。
 fn owner_filter(sql: &mut QueryBuilder<Postgres>, seller: Option<UserId>, admin: bool) {
     match seller {
         Some(seller) if !admin => {
             sql.push(" AND (l.seller_user_id = ")
                 .push_bind(seller.as_uuid())
-                .push(" OR (l.seller_user_id IS NULL AND s.id = ")
+                .push(
+                    " OR (l.seller_user_id IS NULL AND lower(l.seller_game_name) = (
+                        SELECT lower(owner_account.username) FROM public.users owner_account
+                        WHERE owner_account.id = ",
+                )
                 .push_bind(seller.as_uuid())
-                .push("))");
+                .push(")))");
         }
         _ => seller_filter(sql, seller),
     }

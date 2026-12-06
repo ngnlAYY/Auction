@@ -2,6 +2,7 @@
 
 mod fixture;
 mod maintenance;
+mod owner_scope;
 mod plan;
 mod private;
 mod public;

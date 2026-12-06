@@ -81,4 +81,20 @@ async fn postgres_read_access_paths_with_large_history() {
     let admin_seller =
         plans.iter().find(|(name, _)| *name == "admin_seller").map(|(_, rows)| rows).unwrap();
     assert!(admin_seller.iter().any(|row| row.contains("consignment_listings_seller_idx")));
+    // 本人取页与计数：账户支与匿名同名支各走卖家索引，不整表扫描挂单。
+    for name in ["owned_page", "owned_count"] {
+        let plan = plans.iter().find(|(plan, _)| *plan == name).map(|(_, rows)| rows).unwrap();
+        for index in
+            ["consignment_listings_seller_idx", "consignment_listings_anonymous_seller_idx"]
+        {
+            assert!(
+                plan.iter().any(|row| row.contains(index) && !row.contains("never executed")),
+                "{name} 缺少索引 {index}"
+            );
+        }
+        assert!(
+            !plan.iter().any(|row| row.contains("Seq Scan on consignment_listings ")),
+            "{name} 整表扫描了挂单"
+        );
+    }
 }
