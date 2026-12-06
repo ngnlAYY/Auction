@@ -43,6 +43,13 @@
         "overridden": false,
         "revision": 0,
         "toml_baseline": "shadow"
+      },
+      {
+        "effective_value": false,
+        "name": "consignment_mm_notifications_enabled",
+        "overridden": false,
+        "revision": 0,
+        "toml_baseline": false
       }
     ],
     "admin_last_success_age_seconds": null,
@@ -112,6 +119,16 @@
         "entrypoint": null,
         "expires_at": null,
         "name": "disposition_read_mode",
+        "operation": null,
+        "reason": null,
+        "revision": 0,
+        "value": null
+      },
+      {
+        "actor_id": null,
+        "entrypoint": null,
+        "expires_at": null,
+        "name": "consignment_mm_notifications_enabled",
         "operation": null,
         "reason": null,
         "revision": 0,

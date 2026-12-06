@@ -277,5 +277,7 @@ fn summary_dto(entry: PublicCatalogEntryV2) -> Result<ListingSummaryV2, Consignm
             Vec::new()
         },
         purchasable: entry.purchasable,
+        note: entry.seller_note,
+        allow_offers: entry.allow_offers,
     })
 }

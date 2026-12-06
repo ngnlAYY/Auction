@@ -265,3 +265,31 @@ pub(in crate::dto) fn checked_text<const MAX: usize>(text: &str) -> Result<(), &
     }
     Err("寄售文本必须为规范单行且在字节上限内")
 }
+
+/// 校验允许正文中含 `\n` 的安全有界多行文本（备注、留言与砍价附言）。
+pub(in crate::dto) fn checked_multiline_text<const MAX: usize>(
+    text: &str,
+) -> Result<(), &'static str> {
+    if !text.is_empty()
+        && text.len() <= MAX
+        && text == text.trim()
+        && !text
+            .chars()
+            .any(|ch| (ch.is_control() && ch != '\n') || matches!(ch, '\u{2028}' | '\u{2029}'))
+    {
+        return Ok(());
+    }
+    Err("寄售多行文本超出字节上限或包含受禁控制字符")
+}
+
+pub(in crate::dto) fn optional_string<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    Option::<String>::deserialize(deserializer)
+}
+
+pub(in crate::dto) fn optional_bool<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<bool>, D::Error> {
+    Option::<bool>::deserialize(deserializer)
+}

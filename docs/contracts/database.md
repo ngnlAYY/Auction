@@ -552,7 +552,8 @@ Worker 心跳的 `details.worker_cold_config` 为 `{"version":1,"sha256":"<64 �
 
 | 寄售投影 | 允许运行账号更新的列 |
 | --- | --- |
-| `consignment_listings` | `state`、`price`、`state_version`、`current_snapshot_id`、`reason_code`、`updated_at`、`expires_at` |
+| `consignment_listings` | `state`、`price`、`state_version`、`current_snapshot_id`、`reason_code`、`seller_note`、`allow_offers`（迁移 `000157`）、`updated_at`、`expires_at` |
+| `consignment_offers` | `state`、`decision_note`、`cancel_reason`、`contract_id`、`decided_at`（迁移 `000157`） |
 | `consignment_registration_secrets` | `ciphertext`、`nonce`、`encryption_key_id`、`fingerprint`、`updated_at`、`retired_at` |
 | `consignment_replay_keys` | `write_current`、`wrapped_key`、`nonce`、`encryption_key_id`、`updated_at` |
 | `consignment_lookup_work` | 工作状态、计次、围栏、下次解析时间、租约字段与 `network_deadline`、最后安全原因、完成时间、更新时间 |
@@ -574,7 +575,7 @@ Worker 心跳的 `details.worker_cold_config` 为 `{"version":1,"sha256":"<64 �
 | `consignment_order_rechecks` | `claim_token`、`claim_fence`、`lease_expires_at`、`pending_dispatch_attempts`、`pending_take_works` |
 | `consignment_order_heads` | `order_state`、`projection_version`（迁移 `000156`） |
 
-迁移 `000134` 新增的其余 21 张表、`000135` 的 3 张合同表、`000136` 的 18 张事实表与 `000137` 的其余 22 张事实表都是只追加事实，运行账号只有 `SELECT`、`INSERT`；全部寄售新表都没有 `DELETE`、`TRUNCATE`、整表 `UPDATE`、`REFERENCES` 或 `TRIGGER`。授权入口每次执行都会先收回自身与前驱函数的 PUBLIC/非 owner `EXECUTE`，再继承前驱守卫并重授当前权限矩阵。
+迁移 `000134` 新增的其余 21 张表、`000135` 的 3 张合同表、`000136` 的 18 张事实表、`000137` 的其余 22 张事实表与 `000157` 的只追加表 `consignment_listing_comments` 都是只追加事实（触发器拒绝 `UPDATE`/`DELETE`/`TRUNCATE`），运行账号只有 `SELECT`、`INSERT`；`public.users` 新增 `consignment_mm_notify_offers`、`consignment_mm_notify_comments`、`consignment_mm_notify_sales`、`consignment_mm_notify_version` 四列并受同触发器与既有列集检查保护；迁移 `000157` 登记为 `compatible` 并纳入对应保留家族；全部寄售新表都没有 `DELETE`、`TRUNCATE`、整表 `UPDATE`、`REFERENCES` 或 `TRIGGER`。授权入口每次执行都会先收回自身与前驱函数的 PUBLIC/非 owner `EXECUTE`，再继承前驱守卫并重授当前权限矩阵。
 
 ## 变更规则
 

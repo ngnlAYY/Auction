@@ -11,6 +11,8 @@ use crate::dto::public::consignment::scalar::ListingVersion;
 use crate::dto::public::consignment::states::ListingMode;
 use crate::dto::public::consignment::states::ListingState;
 use crate::dto::public::consignment::wire::json_object;
+use crate::dto::public::consignment::wire::optional_bool;
+use crate::dto::public::consignment::wire::optional_string;
 use crate::dto::public::consignment::wire::optional_uuid;
 use crate::dto::public::consignment::wire::string_enum;
 use crate::dto::public::consignment::wire::uuid;
@@ -26,6 +28,10 @@ write_object! {
         pub price: ListingPrice => ("serde::Deserialize::deserialize", "必须为范围内的 JSON 整数（1–1000000000）"),
         pub expected_fee_bps: ListingFeeBps => ("serde::Deserialize::deserialize", "必须为范围内的 JSON 整数（0–9999）"),
     }
+    optional {
+        pub note: Option<String> => ("optional_string", "必须为字符串或 null"),
+        pub allow_offers: Option<bool> => ("optional_bool", "必须为布尔值或 null"),
+    }
 }
 
 impl fmt::Debug for RegisterListing {
@@ -37,6 +43,8 @@ impl fmt::Debug for RegisterListing {
             .field("equipment_url", &"[REDACTED]")
             .field("price", &self.price)
             .field("expected_fee_bps", &self.expected_fee_bps)
+            .field("has_note", &self.note.is_some())
+            .field("allow_offers", &self.allow_offers)
             .finish()
     }
 }

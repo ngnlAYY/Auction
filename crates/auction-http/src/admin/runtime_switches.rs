@@ -9,6 +9,7 @@ use auction_application::runtime_switches::{
     RuntimeSwitchOperation,
 };
 use auction_contracts::{
+    AdminConsignmentMmNotificationsRequest, AdminConsignmentMmNotificationsResponse,
     AdminExternalAccessPauseRequest, AdminExternalAccessPauseResponse, ApiResponse,
     RuntimeSwitchAppliedDto, RuntimeSwitchIntentDto, RuntimeSwitchListResponse,
 };
@@ -141,40 +142,105 @@ pub(crate) async fn pause_external_access(
         Ok(command) => command,
         Err(message) => return invalid_pause(message),
     };
+    let event = match submit_switch_command(
+        &state,
+        command,
+        "write_external_access_pause",
+        "write_external_access_pause_timeout",
+    )
+    .await
+    {
+        Ok(event) => event,
+        Err(response) => return *response,
+    };
+    (
+        StatusCode::OK,
+        no_store_headers(),
+        axum::Json(ApiResponse::ok(
+            "数据库已接受；各角色约 5 秒内刷新",
+            AdminExternalAccessPauseResponse { accepted: intent_dto(&event) },
+        )),
+    )
+        .into_response()
+}
+
+/// Admin 开启或关闭“寄售互动（砍价/留言/成交）MM 邮件通知”第一层全局开关。
+pub(crate) async fn set_consignment_mm_notifications(
+    State(state): State<AdminApiState>,
+    ConnectInfo(address): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    uri: Uri,
+    body: Bytes,
+) -> Response {
+    let identity = match authenticated_admin_mutation(&state, &headers, address).await {
+        Ok((_, identity)) => identity,
+        Err(response) => return *response,
+    };
+    if uri.query().is_some_and(|query| !query.is_empty()) {
+        return invalid_pause("查询参数无效");
+    }
+    let Ok(request) = serde_json::from_slice::<AdminConsignmentMmNotificationsRequest>(&body)
+    else {
+        return invalid_pause("请求 JSON 无效");
+    };
+    let command = match consignment_mm_notifications_command(request, identity.actor) {
+        Ok(command) => command,
+        Err(message) => return invalid_pause(message),
+    };
+    let event = match submit_switch_command(
+        &state,
+        command,
+        "write_consignment_mm_notifications",
+        "write_consignment_mm_notifications_timeout",
+    )
+    .await
+    {
+        Ok(event) => event,
+        Err(response) => return *response,
+    };
+    (
+        StatusCode::OK,
+        no_store_headers(),
+        axum::Json(ApiResponse::ok(
+            "数据库已接受；各角色约 5 秒内刷新",
+            AdminConsignmentMmNotificationsResponse { accepted: intent_dto(&event) },
+        )),
+    )
+        .into_response()
+}
+
+async fn submit_switch_command(
+    state: &AdminApiState,
+    command: RuntimeSwitchCommand,
+    error_phase: &'static str,
+    timeout_phase: &'static str,
+) -> Result<RuntimeSwitchEvent, Box<Response>> {
     let Some((store, _)) = state.runtime_switches() else {
-        return pause_error(
+        return Err(Box::new(pause_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "feature_unavailable",
             "运行时开关不可用",
-        );
+        )));
     };
     match tokio::time::timeout(PAUSE_WRITE_TIMEOUT, store.write(command)).await {
-        Ok(Ok(event)) => (
-            StatusCode::OK,
-            no_store_headers(),
-            axum::Json(ApiResponse::ok(
-                "数据库已接受；各角色约 5 秒内刷新",
-                AdminExternalAccessPauseResponse { accepted: intent_dto(&event) },
-            )),
-        )
-            .into_response(),
+        Ok(Ok(event)) => Ok(event),
         Ok(Err(error)) => {
             diagnostics::warn(
                 "admin_runtime_switches",
-                "write_external_access_pause",
+                error_phase,
                 error.diagnostic_kind(),
                 DiagnosticContext::default(),
             );
-            write_error(error)
+            Err(Box::new(write_error(error)))
         }
         Err(cause) => {
             diagnostics::warn(
                 "admin_runtime_switches",
-                "write_external_access_pause_timeout",
+                timeout_phase,
                 diagnostics::timeout_kind(&cause),
                 DiagnosticContext::default(),
             );
-            outcome_unknown()
+            Err(Box::new(outcome_unknown()))
         }
     }
 }
@@ -220,6 +286,36 @@ fn pause_command(
     };
     if command.validate().is_err() {
         return Err("暂停命令无效");
+    }
+    Ok(command)
+}
+
+fn consignment_mm_notifications_command(
+    request: AdminConsignmentMmNotificationsRequest,
+    actor_id: String,
+) -> Result<RuntimeSwitchCommand, &'static str> {
+    let command_id = Uuid::parse_str(&request.command_id)
+        .ok()
+        .filter(|id| !id.is_nil())
+        .ok_or("命令 ID 无效")?;
+    if request.expected_revision < 0 {
+        return Err("期望版本无效");
+    }
+    let command = RuntimeSwitchCommand {
+        command_id,
+        name: RuntimeSwitchName::ConsignmentMmNotificationsEnabled,
+        expected_revision: request.expected_revision,
+        operation: RuntimeSwitchOperation::Set,
+        value: Some(serde_json::json!(request.enabled)),
+        expires_at: None,
+        expired_command_id: None,
+        actor_id,
+        operator_identity: None,
+        entrypoint: "admin".to_owned(),
+        reason: request.reason,
+    };
+    if command.validate().is_err() {
+        return Err("开关命令无效");
     }
     Ok(command)
 }
@@ -463,5 +559,83 @@ mod tests {
             write_error(RuntimeSwitchError::Unavailable).status(),
             StatusCode::SERVICE_UNAVAILABLE
         );
+    }
+
+    #[tokio::test]
+    async fn consignment_mm_notifications_switch_accepts_toggle_and_rejects_bad_input() {
+        use std::sync::Arc;
+
+        use auction_application::runtime_switches::{
+            RuntimeSwitchEvent, RuntimeSwitchFuture, RuntimeSwitchRead, RuntimeSwitchStore,
+            RuntimeSwitches,
+        };
+        use axum::http::Method;
+
+        use crate::server::contract_fixtures::{admin_request, admin_state};
+
+        struct MmSwitches;
+
+        impl RuntimeSwitchStore for MmSwitches {
+            fn read(&self) -> RuntimeSwitchFuture<'_, RuntimeSwitchRead> {
+                Box::pin(async { Err(RuntimeSwitchError::Unavailable) })
+            }
+
+            fn write(
+                &self,
+                command: RuntimeSwitchCommand,
+            ) -> RuntimeSwitchFuture<'_, RuntimeSwitchEvent> {
+                Box::pin(async move {
+                    assert_eq!(command.name, RuntimeSwitchName::ConsignmentMmNotificationsEnabled);
+                    assert_eq!(command.operation, RuntimeSwitchOperation::Set);
+                    assert_eq!(command.value, Some(serde_json::json!(true)));
+                    assert_eq!(command.expected_revision, 0);
+                    Ok(RuntimeSwitchEvent {
+                        command_id: command.command_id,
+                        name: command.name,
+                        revision: 1,
+                        operation: command.operation,
+                        value: command.value,
+                        expires_at: None,
+                        expired_command_id: None,
+                        actor_id: command.actor_id,
+                        entrypoint: command.entrypoint,
+                        reason: command.reason,
+                        recorded_at: Timestamp::now(),
+                    })
+                })
+            }
+        }
+
+        let state =
+            admin_state().with_runtime_switches(Arc::new(MmSwitches), RuntimeSwitches::default());
+        let body = serde_json::json!({
+            "command_id": Uuid::new_v4().to_string(),
+            "expected_revision": 0,
+            "enabled": true,
+            "reason": "按运维要求开启寄售互动邮件通知"
+        });
+        let response = admin_request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/admin/runtime-switches/consignment-mm-notifications",
+            body.to_string().into(),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let bad_body = serde_json::json!({
+            "command_id": Uuid::new_v4().to_string(),
+            "expected_revision": -1,
+            "enabled": true,
+            "reason": "invalid"
+        });
+        let bad_response = admin_request(
+            state,
+            Method::POST,
+            "/api/v1/admin/runtime-switches/consignment-mm-notifications",
+            bad_body.to_string().into(),
+        )
+        .await;
+        assert_eq!(bad_response.status(), StatusCode::UNPROCESSABLE_ENTITY);
     }
 }

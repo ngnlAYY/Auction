@@ -199,6 +199,8 @@ fn public_serialization_matches_the_field_whitelist() {
             "effective_reason",
             "allowed_actions",
             "purchasable",
+            "note",
+            "allow_offers",
         ],
     );
     let equipment = &detail["equipment"];

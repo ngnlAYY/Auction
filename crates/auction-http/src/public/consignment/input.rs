@@ -276,7 +276,7 @@ impl<'de, M: MapAccess<'de>> MapAccess<'de> for WriteFields<'_, M> {
         self.current = match key.as_str() {
             "command_id" => ConsignmentError::InvalidCommandId,
             "equipment_url" => ConsignmentError::InvalidEquipmentUrl,
-            "price" => ConsignmentError::InvalidPrice,
+            "price" | "offered_price" => ConsignmentError::InvalidPrice,
             _ => ConsignmentError::InvalidListingRequest,
         };
         seed.deserialize(key.into_deserializer()).map(Some)

@@ -56,6 +56,8 @@ pub(crate) fn owned_v2(
             .iter()
             .map(|action| wire_code(action.as_str()))
             .collect::<Result<_, _>>()?,
+        note: listing.seller_note.clone(),
+        allow_offers: listing.allow_offers,
         view: view(&listing.view)?,
     })
 }

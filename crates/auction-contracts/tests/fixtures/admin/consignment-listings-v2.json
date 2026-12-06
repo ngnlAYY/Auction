@@ -25,6 +25,8 @@
           "effective_state": "held_off_market",
           "effective_reason": "operations_hold",
           "allowed_actions": [],
+          "note": null,
+          "allow_offers": false,
           "view": {
             "kind": "held_off_market",
             "equipment": {
@@ -94,6 +96,8 @@
           "effective_state": "available",
           "effective_reason": null,
           "allowed_actions": [],
+          "note": null,
+          "allow_offers": false,
           "view": {
             "kind": "available",
             "equipment": {

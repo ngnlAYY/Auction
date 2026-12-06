@@ -66,16 +66,24 @@ fn with_global_mm_enabled(fixture: &Fixture) -> PurchaseRepository {
     )
 }
 
+enum SellerSeed<'a> {
+    Account(Uuid),
+    Anonymous(&'a str),
+}
+
 async fn seed_displayed_direct_listing(
     pool: &PgPool,
     listing_id: Uuid,
     eid: &str,
-    seller_user_id: Option<Uuid>,
-    anonymous_name: Option<&str>,
+    seller_seed: SellerSeed<'_>,
     price: i64,
     allow_offers: bool,
     seller_note: Option<&str>,
 ) {
+    let (seller_user_id, anonymous_name) = match seller_seed {
+        SellerSeed::Account(id) => (Some(id), None),
+        SellerSeed::Anonymous(name) => (None, Some(name)),
+    };
     let mut tx = pool.begin().await.expect("开始种子事务");
     let reg_cmd = Uuid::new_v4();
     let pub_cmd = Uuid::new_v5(&listing_id, b"apply_lookup");
@@ -456,8 +464,7 @@ async fn postgres_comment_threads_are_isolated_and_reject_cold_or_anonymous_post
         fixture.pool(),
         anon_listing,
         "901",
-        None,
-        Some("AnonSeller"),
+        SellerSeed::Anonymous("AnonSeller"),
         101,
         false,
         Some("Direct anon note"),
@@ -506,8 +513,7 @@ async fn postgres_direct_offer_decisions_reprice_and_withdraw_cancels() {
         fixture.pool(),
         direct_id,
         "902",
-        Some(seller().as_uuid()),
-        None,
+        SellerSeed::Account(seller().as_uuid()),
         200,
         true,
         Some("Direct negotiable"),

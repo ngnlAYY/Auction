@@ -8,11 +8,12 @@
 use std::sync::Arc;
 
 use auction_application::consignment::{
-    ConsignmentError, OwnedCommandReadV2, OwnedCommandV2, OwnedDepositDecision, PurchaseOutcome,
+    ConsignmentError, CreateCommentOutcome, OfferDecisionOutcome, OwnedCommandReadV2,
+    OwnedCommandV2, OwnedDepositDecision, PurchaseOutcome,
 };
 use auction_contracts::{
-    OwnedCommandOperationV2, OwnedCommandReceiptV2, RejectedCommandV2, RejectedDispositionV2,
-    WithdrawReceiptV2,
+    AcceptOfferResponse, OfferTransitionOperationDto, OwnedCommandOperationV2,
+    OwnedCommandReceiptV2, RejectedCommandV2, RejectedDispositionV2, WithdrawReceiptV2,
 };
 use auction_domain::{CommandId, UserId};
 use axum::Router;
@@ -25,6 +26,10 @@ use uuid::Uuid;
 use super::ConsignmentState;
 use super::deposit::{reservation_dto, withdrawal_dto};
 use super::input;
+use super::interaction::{
+    accept_offer_dto, comment_receipt_dto, create_offer_dto, offer_transition_dto,
+    update_details_dto,
+};
 use super::purchase;
 use super::recovery::relist_receipt_dto;
 use super::response::{self, RouteResult};
@@ -127,6 +132,71 @@ fn receipt_dto(
             rejection.code(),
             rejection.status(),
         )?,
+        OwnedCommandV2::UpdateDetails(Ok(receipt)) => {
+            OwnedCommandReceiptV2::UpdateDetails(update_details_dto(receipt)?)
+        }
+        OwnedCommandV2::UpdateDetails(Err(rejection)) => rejected(
+            OwnedCommandOperationV2::UpdateDetails,
+            command_id,
+            rejection.code(),
+            rejection.status(),
+        )?,
+        OwnedCommandV2::CreateComment(CreateCommentOutcome::Accepted(receipt)) => {
+            OwnedCommandReceiptV2::CreateComment(comment_receipt_dto(receipt)?)
+        }
+        OwnedCommandV2::CreateComment(CreateCommentOutcome::Rejected(rejection)) => rejected(
+            OwnedCommandOperationV2::CreateComment,
+            command_id,
+            rejection.code(),
+            rejection.http_status(),
+        )?,
+        OwnedCommandV2::CreateOffer(OfferDecisionOutcome::Accepted(receipt)) => {
+            OwnedCommandReceiptV2::CreateOffer(create_offer_dto(receipt)?)
+        }
+        OwnedCommandV2::CreateOffer(OfferDecisionOutcome::Rejected(rejection)) => rejected(
+            OwnedCommandOperationV2::CreateOffer,
+            command_id,
+            rejection.code(),
+            rejection.http_status(),
+        )?,
+        OwnedCommandV2::WithdrawOffer(OfferDecisionOutcome::Accepted(receipt)) => {
+            OwnedCommandReceiptV2::OfferTransition(offer_transition_dto(
+                OfferTransitionOperationDto::WithdrawOffer,
+                receipt,
+            )?)
+        }
+        OwnedCommandV2::WithdrawOffer(OfferDecisionOutcome::Rejected(rejection)) => rejected(
+            OwnedCommandOperationV2::WithdrawOffer,
+            command_id,
+            rejection.code(),
+            rejection.http_status(),
+        )?,
+        OwnedCommandV2::RejectOffer(OfferDecisionOutcome::Accepted(receipt)) => {
+            OwnedCommandReceiptV2::OfferTransition(offer_transition_dto(
+                OfferTransitionOperationDto::RejectOffer,
+                receipt,
+            )?)
+        }
+        OwnedCommandV2::RejectOffer(OfferDecisionOutcome::Rejected(rejection)) => rejected(
+            OwnedCommandOperationV2::RejectOffer,
+            command_id,
+            rejection.code(),
+            rejection.http_status(),
+        )?,
+        OwnedCommandV2::AcceptOffer(OfferDecisionOutcome::Accepted(receipt)) => {
+            match accept_offer_dto(receipt)? {
+                AcceptOfferResponse::Consigned(item) => {
+                    OwnedCommandReceiptV2::AcceptOfferConsigned(item)
+                }
+                AcceptOfferResponse::Direct(item) => OwnedCommandReceiptV2::AcceptOfferDirect(item),
+            }
+        }
+        OwnedCommandV2::AcceptOffer(OfferDecisionOutcome::Rejected(rejection)) => rejected(
+            OwnedCommandOperationV2::AcceptOffer,
+            command_id,
+            rejection.code(),
+            rejection.http_status(),
+        )?,
     })
 }
 
@@ -152,6 +222,12 @@ const fn receipt_command_id(receipt: &OwnedCommandReceiptV2) -> Uuid {
         OwnedCommandReceiptV2::Purchase(receipt) => receipt.command_id,
         OwnedCommandReceiptV2::Relist(receipt) => receipt.command_id,
         OwnedCommandReceiptV2::IssueReservation(receipt) => receipt.command_id,
+        OwnedCommandReceiptV2::UpdateDetails(receipt) => receipt.command_id,
+        OwnedCommandReceiptV2::CreateComment(receipt) => receipt.command_id,
+        OwnedCommandReceiptV2::CreateOffer(receipt) => receipt.command_id,
+        OwnedCommandReceiptV2::OfferTransition(receipt) => receipt.command_id,
+        OwnedCommandReceiptV2::AcceptOfferConsigned(receipt) => receipt.command_id,
+        OwnedCommandReceiptV2::AcceptOfferDirect(receipt) => receipt.command_id,
         OwnedCommandReceiptV2::Rejected(receipt) => receipt.command_id,
         OwnedCommandReceiptV2::Withdraw(
             WithdrawReceiptV2::WithdrawalRequested { command_id, .. }

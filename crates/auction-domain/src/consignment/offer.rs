@@ -324,50 +324,73 @@ pub fn decide_accept_offer_consigned(
     })
 }
 
+/// 卖家同意非寄售砍价时的判定输入。
+#[derive(Debug, Clone, Copy)]
+pub struct AcceptDirectOfferFacts<'a> {
+    /// 寄售总服务是否开启。
+    pub service_enabled: bool,
+    /// 挂单所在启用代次是否当前。
+    pub listing_epoch_current: bool,
+    /// 挂单模式（必须为 `Direct`）。
+    pub listing_mode: ListingMode,
+    /// 挂单当前持久状态（必须为 `Displayed`）。
+    pub listing_state: ListingState,
+    /// 挂单当前标价。
+    pub listing_price: ListingPrice,
+    /// 挂单到期时刻。
+    pub listing_expires_at: Timestamp,
+    /// 本挂单是否开启议价。
+    pub allow_offers: bool,
+    /// 砍价当前状态。
+    pub offer_state: OfferState,
+    /// 砍价到期时刻。
+    pub offer_expires_at: Timestamp,
+    /// 买家提出的议定价。
+    pub offered_price: ListingPrice,
+    /// 买家资格事实。
+    pub buyer: &'a PurchaseParty,
+    /// 卖家资格事实。
+    pub seller: &'a PurchaseParty,
+    /// 买家是否有未了结拒收处罚。
+    pub buyer_sanction_pending: bool,
+    /// 数据库权威当前时刻。
+    pub now: Timestamp,
+}
+
 /// 卖家同意非寄售砍价时的判定：仅标记砍价已达成，通知买卖双方自行在游戏内交易。
 pub fn decide_accept_offer_direct(
-    service_enabled: bool,
-    listing_epoch_current: bool,
-    listing_mode: ListingMode,
-    listing_state: ListingState,
-    listing_price: ListingPrice,
-    listing_expires_at: Timestamp,
-    allow_offers: bool,
-    offer_state: OfferState,
-    offer_expires_at: Timestamp,
-    offered_price: ListingPrice,
-    buyer: &PurchaseParty,
-    seller: &PurchaseParty,
-    buyer_sanction_pending: bool,
-    now: Timestamp,
+    facts: &AcceptDirectOfferFacts<'_>,
 ) -> Result<(), OfferRejection> {
-    if offer_state != OfferState::Pending {
+    if facts.offer_state != OfferState::Pending {
         return Err(OfferRejection::OfferNotPending);
     }
-    if now >= offer_expires_at {
+    if facts.now >= facts.offer_expires_at {
         return Err(OfferRejection::OfferExpired);
     }
-    if !service_enabled
-        || !listing_epoch_current
-        || listing_mode != ListingMode::Direct
-        || listing_state != ListingState::Displayed
-        || now >= listing_expires_at
+    if !facts.service_enabled
+        || !facts.listing_epoch_current
+        || facts.listing_mode != ListingMode::Direct
+        || facts.listing_state != ListingState::Displayed
+        || facts.now >= facts.listing_expires_at
     {
         return Err(OfferRejection::ListingNotActive);
     }
-    if !allow_offers {
+    if !facts.allow_offers {
         return Err(OfferRejection::OffersDisabled);
     }
-    if offered_price >= listing_price {
+    if facts.offered_price >= facts.listing_price {
         return Err(OfferRejection::PriceNotLower);
     }
-    if buyer.is_authenticated_bot || seller.is_authenticated_bot {
+    if facts.buyer.is_authenticated_bot || facts.seller.is_authenticated_bot {
         return Err(OfferRejection::BotParty);
     }
-    if buyer.user_id == seller.user_id {
+    if facts.buyer.user_id == facts.seller.user_id {
         return Err(OfferRejection::SelfOffer);
     }
-    if !party_may_trade(buyer) || !party_may_trade(seller) || buyer_sanction_pending {
+    if !party_may_trade(facts.buyer)
+        || !party_may_trade(facts.seller)
+        || facts.buyer_sanction_pending
+    {
         return Err(OfferRejection::ParticipantIneligible);
     }
     Ok(())
@@ -391,8 +414,9 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        CreateOfferFacts, OfferRejection, OfferState, decide_accept_offer_consigned,
-        decide_accept_offer_direct, decide_create_offer, effective_offer_state,
+        AcceptDirectOfferFacts, CreateOfferFacts, OfferRejection, OfferState,
+        decide_accept_offer_consigned, decide_accept_offer_direct, decide_create_offer,
+        effective_offer_state,
     };
     use crate::consignment::deposit::PositionState;
     use crate::consignment::purchase::{
@@ -516,23 +540,25 @@ mod tests {
     fn accept_direct_offer_checks_expiry_and_eligibility() {
         let now = base_time();
         assert_eq!(effective_offer_state(OfferState::Pending, now, now), OfferState::Expired);
+        let buyer = party(2, true);
+        let seller = party(1, true);
         assert_eq!(
-            decide_accept_offer_direct(
-                true,
-                true,
-                ListingMode::Direct,
-                ListingState::Displayed,
-                ListingPrice::new(500).unwrap(),
-                now + Duration::days(5),
-                true,
-                OfferState::Pending,
-                now + Duration::hours(1),
-                ListingPrice::new(400).unwrap(),
-                &party(2, true),
-                &party(1, true),
-                false,
+            decide_accept_offer_direct(&AcceptDirectOfferFacts {
+                service_enabled: true,
+                listing_epoch_current: true,
+                listing_mode: ListingMode::Direct,
+                listing_state: ListingState::Displayed,
+                listing_price: ListingPrice::new(500).unwrap(),
+                listing_expires_at: now + Duration::days(5),
+                allow_offers: true,
+                offer_state: OfferState::Pending,
+                offer_expires_at: now + Duration::hours(1),
+                offered_price: ListingPrice::new(400).unwrap(),
+                buyer: &buyer,
+                seller: &seller,
+                buyer_sanction_pending: false,
                 now,
-            ),
+            }),
             Ok(())
         );
     }

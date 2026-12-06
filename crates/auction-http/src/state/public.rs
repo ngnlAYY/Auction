@@ -7,8 +7,9 @@ use auction_application::auction::{
     PublicLotReader, PublicPriceHistoryReader, WorldReader,
 };
 use auction_application::consignment::{
-    DepositCommandService, DepositRead, ManualRelistService, OwnedCommandReadV2, OwnedOrderRead,
-    PublicCatalogReadV2, PurchaseCommandService, RightsService, SellerLossCaseRead,
+    ConsignmentInteractionService, DepositCommandService, DepositRead, ManualRelistService,
+    OwnedCommandReadV2, OwnedOrderRead, PublicCatalogReadV2, PurchaseCommandService, RightsService,
+    SellerLossCaseRead,
 };
 use auction_application::forum::PublicForumReader;
 use auction_application::operations::ProcessReadinessPort;
@@ -27,6 +28,7 @@ use crate::public::consignment::command_receipts::{
     CommandReceiptCapabilities, CommandReceiptState,
 };
 use crate::public::consignment::deposit::{DepositCapabilities, DepositState};
+use crate::public::consignment::interaction::{InteractionCapabilities, InteractionState};
 use crate::public::consignment::orders::{OrderCapabilities, OrderReadState};
 use crate::public::consignment::purchase::{PurchaseCapabilities, PurchaseState};
 use crate::public::consignment::recovery::{RecoveryCapabilities, RecoveryState};
@@ -72,6 +74,7 @@ pub struct PublicApiState {
     rights: RightsCapabilities,
     recovery: RecoveryCapabilities,
     command_receipts: CommandReceiptCapabilities,
+    interaction: InteractionCapabilities,
     metrics: Option<Arc<ProcessMetrics>>,
     runtime_switch_snapshot: Option<auction_application::runtime_switches::RuntimeSwitches>,
     readiness: Option<Arc<dyn ProcessReadinessPort>>,
@@ -139,6 +142,16 @@ impl PublicApiState {
     /// 注入本人 v2 命令回执读取端口；不随寄售开关关闭，结果未知的客户端先查回执再重放。
     pub fn with_command_receipts(mut self, read: Option<Arc<dyn OwnedCommandReadV2>>) -> Self {
         self.command_receipts = CommandReceiptCapabilities { read };
+        self
+    }
+
+    /// 注入寄售备注、留言、砍价与个人 MM 通知偏好用例集合。
+    pub fn with_interaction(
+        mut self,
+        enabled: bool,
+        service: Option<Arc<ConsignmentInteractionService>>,
+    ) -> Self {
+        self.interaction = InteractionCapabilities { enabled, service };
         self
     }
 
@@ -343,6 +356,12 @@ impl PublicApiState {
     pub(crate) fn realtime_shutdown(&self) -> watch::Receiver<bool> {
         self.realtime_shutdown.subscribe()
     }
+
+    pub(crate) fn runtime_switch_snapshot(
+        &self,
+    ) -> Option<&auction_application::runtime_switches::RuntimeSwitches> {
+        self.runtime_switch_snapshot.as_ref()
+    }
 }
 
 impl ConsignmentState for PublicApiState {
@@ -392,5 +411,11 @@ impl CommandReceiptState for PublicApiState {
 impl RecoveryState for PublicApiState {
     fn recovery(&self) -> &RecoveryCapabilities {
         &self.recovery
+    }
+}
+
+impl InteractionState for PublicApiState {
+    fn interaction(&self) -> &InteractionCapabilities {
+        &self.interaction
     }
 }

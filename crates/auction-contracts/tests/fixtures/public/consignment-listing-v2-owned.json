@@ -25,6 +25,8 @@
       "reprice",
       "withdraw"
     ],
+    "note": null,
+    "allow_offers": false,
     "view": {
       "kind": "available",
       "equipment": {

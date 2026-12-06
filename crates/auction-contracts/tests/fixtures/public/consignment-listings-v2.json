@@ -26,7 +26,9 @@
         "allowed_actions": [
           "purchase"
         ],
-        "purchasable": true
+        "purchasable": true,
+        "note": null,
+        "allow_offers": false
       }
     ],
     "total": 1,

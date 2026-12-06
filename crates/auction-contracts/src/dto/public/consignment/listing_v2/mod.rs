@@ -152,6 +152,8 @@ string_enum! {
         Relist => "relist",
         /// 签发或换发寄件预约。
         IssueReservation => "issue_reservation",
+        /// 编辑挂单备注与允许砍价开关。
+        UpdateDetails => "update_details",
         /// 公开买家购买。
         Purchase => "purchase",
         /// Admin 下架或设止售。
@@ -329,6 +331,9 @@ json_object! {
         pub effective_reason: Option<ListingReasonV2>,
         pub allowed_actions: Vec<ListingActionV2>,
         pub purchasable: bool,
+        #[serde(deserialize_with = "deserialize_required_option")]
+        pub note: Option<String>,
+        pub allow_offers: bool,
     } => validate
 }
 
@@ -390,6 +395,9 @@ json_object! {
         #[serde(deserialize_with = "deserialize_required_option")]
         pub effective_reason: Option<ListingReasonV2>,
         pub allowed_actions: Vec<ListingActionV2>,
+        #[serde(deserialize_with = "deserialize_required_option")]
+        pub note: Option<String>,
+        pub allow_offers: bool,
         pub view: ListingViewV2,
     } => validate
 }

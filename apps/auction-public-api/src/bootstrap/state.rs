@@ -289,7 +289,8 @@ pub(super) async fn configure_state(
                 .with_consignment(consignment)
                 .with_deposit(deposit.enabled, deposit.read, deposit.commands)
                 .with_purchase(deposit.enabled, None, None)
-                .with_recovery(deposit.enabled, None, None),
+                .with_recovery(deposit.enabled, None, None)
+                .with_interaction(deposit.enabled, None),
             None,
             None,
             None,

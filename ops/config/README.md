@@ -110,6 +110,7 @@
 | `cod_return_limit` | `3` | 整数 2–10，寄售装备 COD 退回上限，成交时按合同冻结；与拍卖 `[auction.settlement.recovery]` 的同名字段无关 |
 | `isekai_refusal_limit` | `3` | 整数 2–100，异世界拒付上限，按触发的合同冻结；提醒次数 1 与 90 天拒付窗口是固定常量，不可配置 |
 | `auto_relist_enabled` | `false` | 严格布尔，只在启动时读取，修改须重启。Worker 处置被退回的寄售件时，与本节有效值的摘要一起冻结进处置决定；为 `false` 或摘要缺失时不自动重列，手动重列不受影响 |
+| `mm_notifications_enabled` | `false` | 严格布尔，默认 `false`（第一层全局总开关基线，可由数据库运行时开关 `consignment_mm_notifications_enabled` 在线覆盖且不进摘要）。仅当本开关与收件人个人通知偏好（`offers`/`comments`/`sales`，默认均 `false`）同时为 `true` 时，才为砍价、留言与寄售成交入队 MoogleMail 互动通知 |
 
 解析尝试次数、退避、24 小时总期限、固定来源和 schema 版本由协议定义。Public 接受登记需要 `secrets.toml` 中的 `equipment_data_key_id` 与 `equipment_data_key`，用于封装装备读取凭证及核对登记重放。Public 与 Worker 使用同一装备数据密钥环，联合预检还会核对 Admin 的装备数据密钥环。Public 缺少装备数据密钥时仍可启动，开启服务后的状态接口报告 `registration_ready=false`，有效的新登记返回 503。登记就绪还要求数据库准入开启、至少一个世界可登记及 Worker 心跳新鲜。隔离验收见[本地寄售市场预览](../../docs/development.md#本地寄售市场预览)。
 

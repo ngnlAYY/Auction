@@ -5,7 +5,9 @@ use auction_application::consignment::{
     OfferTransitionReceipt, RejectOfferCommand, WithdrawOfferCommand, format_offer_rejected_body,
 };
 use auction_domain::CommandId;
-use auction_domain::consignment::{OfferRejection, OfferState, parse_settlement_world};
+use auction_domain::consignment::{
+    OfferDecisionNote, OfferRejection, OfferState, parse_settlement_world,
+};
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -257,7 +259,7 @@ async fn reject_in_tx(
          WHERE id = $1 AND state = 'pending'",
     )
     .bind(offer.offer_id)
-    .bind(command.decision_note.as_ref().map(|n| n.as_str()))
+    .bind(command.decision_note.as_ref().map(OfferDecisionNote::as_str))
     .bind(command.command_id.as_uuid())
     .bind(now)
     .execute(tx.connection())
@@ -279,7 +281,7 @@ async fn reject_in_tx(
         pre.equipment.world_id(),
         &label,
         offer.offered_price.value(),
-        command.decision_note.as_ref().map(|n| n.as_str()),
+        command.decision_note.as_ref().map(OfferDecisionNote::as_str),
     );
     let notified = maybe_enqueue_interaction_notice_in_tx(
         repository.store(),
