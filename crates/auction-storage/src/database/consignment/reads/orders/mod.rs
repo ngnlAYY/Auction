@@ -24,6 +24,7 @@ use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
+pub use events::OrderHeadsRefresh;
 pub(crate) use events::record_order_stage_change_in_tx;
 
 /// 订单阶段事件所在的流前缀；Public relay 只扫描 `auction:` 前缀，这个流不会被推送。
@@ -33,7 +34,7 @@ pub(crate) const ORDER_STREAM_PREFIX: &str = "consignment_order:";
 ///
 /// 改动投影口径——任何会让同一组已存事实投影出不同订单态的改动（`LegFacts` 及其判定、`facts_of`、
 /// 受认可的证明验证器版本清单、领域 `project_order_stages`）——必须递增这个常量：旧版本的持久行随即不再被
-/// 读侧信任，带订单态筛选回退为逐份投影。
+/// 读侧信任，带订单态筛选回退为逐份投影，直到 `auction-cli consignment refresh-order-heads` 重算。
 pub(super) const ORDER_PROJECTION_VERSION: i16 = 1;
 
 /// 一条已加载的订单：角色无关事实与双方身份。

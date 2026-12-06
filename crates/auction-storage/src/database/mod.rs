@@ -111,6 +111,7 @@ pub use consignment::purchase::{
     FirstDispatchContent, FirstDispatchContentSource, FirstDispatchRequest, PurchaseRepository,
     WithdrawalDispatchRequest,
 };
+pub use consignment::reads::orders::OrderHeadsRefresh;
 pub use consignment::recovery::loss::OpenedLossCase;
 #[cfg(feature = "test-db")]
 pub use consignment::recovery::loss::TestLossProof;

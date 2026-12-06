@@ -7,6 +7,7 @@
 //! 这个流没有公开订阅与回放，不含金额、预约码、装备 key 与对方账号。持久行只是按订单态筛选的候选入口
 //! （不变量 9），订单态仍由同一份投影得出。
 
+use auction_application::consignment::ConsignmentError;
 use auction_domain::consignment::OrderStages;
 use auction_time::Timestamp;
 use serde_json::json;
@@ -14,7 +15,9 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::{ORDER_PROJECTION_VERSION, ORDER_STREAM_PREFIX, load_orders, protocol};
+use crate::database::DatabaseStore;
 use crate::database::consignment::commands::errors::WriteError;
+use crate::database::consignment::reads::storage_error;
 use crate::database::consignment::rights::{
     contract_right_ids_in_tx, lock_right_in_tx, refresh_right_state_in_tx,
 };
@@ -22,6 +25,17 @@ use crate::database::realtime::{SequencedEvent, append_sequenced_event};
 
 /// 事件 kind；负载字段见 `docs/contracts/realtime.md` 的“订单阶段事件”。
 const ORDER_STAGE_KIND: &str = "consignment.order_stage_changed";
+
+/// 一次订单持久行写入相对写入前的结果。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OrderHeadRefresh {
+    /// 合同原来没有持久行，本次新建。
+    Created,
+    /// 原有持久行的订单态或投影口径版本与本次投影不同，已改正。
+    Corrected,
+    /// 原有持久行与本次投影一致。
+    Unchanged,
+}
 
 /// 订单阶段变更的唯一同事务入口：先占住并重写该合同的订单持久行，再追加一条订单阶段事件，最后对该合同
 /// 名下的权利（买方 / 卖方）逐个刷新状态。调用方必须已在持锁的事务里写完本次变化，且由调用方提交或回滚
@@ -45,7 +59,7 @@ pub(crate) async fn record_order_stage_change_in_tx(
     contract_id: Uuid,
     now: Timestamp,
 ) -> Result<(), WriteError> {
-    let stages = write_order_head_in_tx(&mut *conn, contract_id).await?;
+    let (stages, _) = write_order_head_in_tx(&mut *conn, contract_id).await?;
     append_order_stage_event_in_tx(&mut *conn, contract_id, stages).await?;
     // 已按 right_id 升序列出。
     let rights = contract_right_ids_in_tx(&mut *conn, contract_id).await?;
@@ -58,24 +72,26 @@ pub(crate) async fn record_order_stage_change_in_tx(
     Ok(())
 }
 
-/// 占行 + 投影 + 写持久行。
+/// 占行 + 投影 + 写持久行：入口与 `refresh_order_heads` 共用。
 ///
 /// 先无条件 upsert 占住该合同的持久行（值不变也产生新行版本，取得行锁），再在同一事务里重新投影，把订单态
 /// 与当前投影口径版本写回该行。占位值只在本事务内可见，随后即被投影值覆盖。
 async fn write_order_head_in_tx(
     conn: &mut PgConnection,
     contract_id: Uuid,
-) -> Result<OrderStages, sqlx::Error> {
-    sqlx::query(
+) -> Result<(OrderStages, OrderHeadRefresh), sqlx::Error> {
+    // RETURNING old.*（PostgreSQL 18）：新插入时为 NULL，冲突更新时是写入前的值。
+    let (previous_state, previous_version): (Option<String>, Option<i16>) = sqlx::query_as(
         "INSERT INTO public.consignment_order_heads AS head
             (contract_id, order_state, projection_version)
          VALUES ($1, 'reconcile', $2)
          ON CONFLICT (contract_id) DO UPDATE
-         SET order_state = head.order_state, projection_version = head.projection_version",
+         SET order_state = head.order_state, projection_version = head.projection_version
+         RETURNING old.order_state, old.projection_version",
     )
     .bind(contract_id)
     .bind(ORDER_PROJECTION_VERSION)
-    .execute(&mut *conn)
+    .fetch_one(&mut *conn)
     .await?;
     let mut orders = load_orders(&mut *conn, &[contract_id]).await?;
     let Some(order) = orders.pop() else {
@@ -93,7 +109,16 @@ async fn write_order_head_in_tx(
     .bind(ORDER_PROJECTION_VERSION)
     .execute(&mut *conn)
     .await?;
-    Ok(stages)
+    let refresh = match (previous_state, previous_version) {
+        (Some(state), Some(version))
+            if state == order_state && version == ORDER_PROJECTION_VERSION =>
+        {
+            OrderHeadRefresh::Unchanged
+        }
+        (Some(_), Some(_)) => OrderHeadRefresh::Corrected,
+        _ => OrderHeadRefresh::Created,
+    };
+    Ok((stages, refresh))
 }
 
 /// 按投影出的阶段追加一条事件。调用方必须已在持锁的事务里写完本次变化并刚投影过：阶段读自同一事务内的
@@ -132,4 +157,75 @@ async fn append_order_stage_event_in_tx(
         },
     )
     .await
+}
+
+/// `refresh_order_heads` 每批按 `contract_id` 取的合同数。
+const REFRESH_BATCH: i64 = 500;
+
+/// 订单持久行补齐 / 重算的汇总；输出口径见 `auction-cli consignment refresh-order-heads`。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OrderHeadsRefresh {
+    /// 开始时的合同总数。
+    pub contracts_total: u64,
+    /// 本次逐个重算过的合同数。
+    pub contracts_refreshed: u64,
+    /// 新建的持久行数。
+    pub heads_created: u64,
+    /// 订单态或投影口径版本被改正的持久行数。
+    pub heads_corrected: u64,
+}
+
+impl DatabaseStore {
+    /// 补齐或重算全部合同的订单持久行：按 `contract_id` 升序分批列出合同，每份合同在各自的
+    /// READ COMMITTED 事务里占行、投影、写持久行。
+    ///
+    /// 不追加订单阶段事件、不刷新权利，所以订单的 `version` 与 `updated_at` 不跳变；与入口在同一持久行上
+    /// 排队，并发的阶段变化不会被本次写入覆盖成旧投影。合同只增不删：开始时已存在的合同都会被遍历到，
+    /// 遍历期间新建的合同由入口在建立时写好持久行。用途：历史合同补齐、投影口径版本递增后重算、核对漂移。
+    pub async fn refresh_order_heads(&self) -> Result<OrderHeadsRefresh, ConsignmentError> {
+        let total: i64 = sqlx::query_scalar("SELECT count(*) FROM public.consignment_contracts")
+            .fetch_one(self.pool())
+            .await
+            .map_err(storage_error)?;
+        let mut report =
+            OrderHeadsRefresh { contracts_total: total.cast_unsigned(), ..Default::default() };
+        // 合同 ID 都是非零 UUID，nil 小于全部合同。
+        let mut after = Uuid::nil();
+        loop {
+            let contract_ids: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT contract_id FROM public.consignment_contracts
+                 WHERE contract_id > $1 ORDER BY contract_id LIMIT $2",
+            )
+            .bind(after)
+            .bind(REFRESH_BATCH)
+            .fetch_all(self.pool())
+            .await
+            .map_err(storage_error)?;
+            let Some(last) = contract_ids.last() else { break };
+            after = *last;
+            for contract_id in contract_ids {
+                match self.refresh_order_head(contract_id).await? {
+                    OrderHeadRefresh::Created => report.heads_created += 1,
+                    OrderHeadRefresh::Corrected => report.heads_corrected += 1,
+                    OrderHeadRefresh::Unchanged => {}
+                }
+                report.contracts_refreshed += 1;
+            }
+        }
+        Ok(report)
+    }
+
+    /// 一份合同的占行 + 投影 + 写持久行，独立事务。
+    async fn refresh_order_head(
+        &self,
+        contract_id: Uuid,
+    ) -> Result<OrderHeadRefresh, ConsignmentError> {
+        let mut tx = self.pool().begin().await.map_err(storage_error)?;
+        let (_, refresh) = write_order_head_in_tx(&mut tx, contract_id).await.map_err(|error| {
+            tracing::warn!(%contract_id, "订单持久行重算失败");
+            storage_error(error)
+        })?;
+        tx.commit().await.map_err(storage_error)?;
+        Ok(refresh)
+    }
 }

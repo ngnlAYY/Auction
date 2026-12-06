@@ -1,7 +1,8 @@
-//! 寄售运维：存量合同的权利状态补刷。
+//! 寄售运维：存量合同的权利状态补刷与订单持久行的补齐 / 重算。
 //!
 //! 合同在订单阶段写口接入同事务权利刷新之前建立时，权利状态可能停在登记时的版本。这里经 Admin
 //! 订单读口逐页列出全部合同（成交与撤回），对每个合同调用存储的 `refresh_contract_rights`；
+//! 订单持久行由存储的 `refresh_order_heads` 自行按合同 ID 分批遍历（不受订单读口分页上限约束）。
 //! SQL、锁与状态计算都留在存储与领域，本文件只编排遍历与输出。
 //!
 //! 不变量 8：只追加新的状态版本，不改写已有版本；刷新与续办共用权利锁，重复执行不追加（幂等）。
@@ -66,6 +67,28 @@ pub(crate) async fn run(config_dir: &ConfigDir, command: ConsignmentCommand) -> 
                         "complete": complete,
                     }))?;
                     anyhow::ensure!(complete, "订单数超出分页上限，仍有合同未补刷");
+                    Ok(())
+                },
+            )
+            .await
+        }
+        ConsignmentCommand::RefreshOrderHeads => {
+            super::with_worker_store(
+                config_dir,
+                DatabaseConnectionPurpose::CliOperations,
+                async |_, store| {
+                    let report =
+                        store.refresh_order_heads().await.context("重算寄售订单持久行失败")?;
+                    // 合同只增不删：开始时的每份合同都应被重算过。
+                    let complete = report.contracts_refreshed >= report.contracts_total;
+                    print_json(&json!({
+                        "contracts_total": report.contracts_total,
+                        "contracts_refreshed": report.contracts_refreshed,
+                        "heads_created": report.heads_created,
+                        "heads_corrected": report.heads_corrected,
+                        "complete": complete,
+                    }))?;
+                    anyhow::ensure!(complete, "仍有合同的订单持久行未重算");
                     Ok(())
                 },
             )

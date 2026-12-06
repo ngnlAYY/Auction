@@ -1,4 +1,5 @@
-//! Admin 订单列表按订单态筛选时走订单持久行（`consignment_order_heads`）索引的条件、结果与失败关闭。
+//! Admin 订单列表按订单态筛选时走订单持久行（`consignment_order_heads`）索引的条件、结果与失败关闭，
+//! 以及 `refresh_order_heads` 的补齐与改正。
 //!
 //! 夹具复用 `state_scan` 的批量撤回合同（没有持久行）：带撤回义务腿的投影为 `withdrawing`，没有腿的为
 //! `reconcile`。保护不变量 6、9：持久行只是候选入口，缺行或旧口径时回退为逐份投影，页内与投影不一致时失败关闭。
@@ -7,12 +8,12 @@ use auction_application::consignment::{
     AdminOrderQuery, AdminOrderRead, ConsignmentError, ListingPageWindow,
 };
 use auction_domain::consignment::OrderState;
-use auction_storage::DatabaseStore;
+use auction_storage::{DatabaseStore, OrderHeadsRefresh};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::super::deposit::support::succeeds;
-use super::super::order_stage::assert_order_heads_match_projection;
+use super::super::order_stage::{assert_order_heads_match_projection, stage_event_count};
 use super::state_scan::{contract, query, seeded, withdrawing};
 
 const VERSION: i16 = DatabaseStore::TEST_ORDER_PROJECTION_VERSION;
@@ -135,4 +136,32 @@ async fn postgres_admin_orders_state_filter_fails_closed_on_a_stale_head() {
         .await
         .expect("无订单态筛选");
     assert_eq!(all.total, 4);
+}
+
+/// 缺行被补齐、错的订单态与旧口径被改正、一致的行不动，全程不追加订单阶段事件；重复执行零新建零改正。
+#[tokio::test]
+async fn postgres_refresh_order_heads_fills_missing_and_corrects_stale_without_events() {
+    let (database, store) = seeded(6).await;
+    let owner = database.maintenance_store().await.expect("维护连接");
+    let owner = owner.postgres_pool();
+    put_head(owner, 1, projected(1), VERSION).await;
+    put_head(owner, 2, "completed", VERSION).await;
+    put_head(owner, 3, projected(3), VERSION + 1).await;
+    let events = stage_event_count(owner).await;
+
+    let report = store.refresh_order_heads().await.expect("重算持久行");
+    assert_eq!(
+        report,
+        OrderHeadsRefresh {
+            contracts_total: 6,
+            contracts_refreshed: 6,
+            heads_created: 3,
+            heads_corrected: 2,
+        }
+    );
+    assert_order_heads_match_projection(owner, &store).await;
+    assert_eq!(stage_event_count(owner).await, events, "重算不追加订单阶段事件");
+
+    let again = store.refresh_order_heads().await.expect("重复执行");
+    assert_eq!((again.heads_created, again.heads_corrected), (0, 0));
 }
