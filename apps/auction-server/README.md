@@ -12,7 +12,7 @@
 | --- | --- |
 | （都不启用） | 只提供 API；不内嵌页面，首次设置被拒绝 |
 | `web-embed` | Public 与 Admin 都内嵌 Solid 版页面（发布脚本的 single 变体） |
-| `consignment-dev-preview` | 寄售市场的本地调试能力，发布构建即使带此 feature 仍拒绝开启 |
+| `consignment-dev-preview` | 本地调试构建免 `RECEIPT.v1` 回执开启寄售；发布构建即使带此 feature 仍拒绝构建/开启 |
 
 ## 用法
 

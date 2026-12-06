@@ -94,7 +94,7 @@
 
 | 字段 | 默认值 | 范围与作用 |
 | --- | --- | --- |
-| `enabled` | `false` | 严格布尔。功能尚未完成时，`true` 仅允许显式启用 `consignment-dev-preview` 的本地调试制品；正式制品拒绝启动 |
+| `enabled` | `true` | 严格布尔。默认 `true`（正式制品已支持开启）；为 `true` 时须配置 `[web].mount_root` 并通过 `RECEIPT.v1` 校验，以及所需数据密钥与处置证明签名密钥（首次设置向导生成的初始配置显式设为 `false`，待页面挂载与密钥齐备后再开启） |
 | `fee_bps` | `500` | 整数 0–9999，新寄售登记的手续费率，单位为基点（500 为 5%）；非寄售固定为零 |
 | `display_ttl_days` | `30` | 整数 1–90 天，非寄售挂单首次展示时冻结 |
 | `deposit_ttl_days` | `7` | 整数 1–30 天，寄售挂单进入待寄时冻结 |
@@ -118,7 +118,7 @@
 `[web]` 整节可省略，三角色与 CLI 从同一份 `common.toml` 读取。唯一字段 `mount_root` 是不含 `..`、不是根目录的绝对路径，省略时 Public 与 Admin 只用程序内嵌的页面，响应与未支持挂载的程序逐字节一致。目录内容由 `auction-cli web install / switch` 写出（布局见[apps/auction-cli/README.md](../../apps/auction-cli/README.md)），页面栈回执固定为 `<mount_root>/RECEIPT.v1`。
 
 - Public 与 Admin 启动时一次性加载并逐文件核对各自的 `<mount_root>/<surface>`，清单、入口指针或摘要任何不一致都拒绝启动，不退回内嵌页面；没有热重载，`web switch` 换入口指针后须重启 Public 与 Admin。首次设置页始终使用内嵌页面。
-- `[consignment].enabled = true` 且制品门放行时，Public、Admin、Worker（启动时）与 CLI 的 `config check`、`keys status`、`keys reencrypt` 都读取回执：回执须登记双端 Solid、与本程序相同的构建号，以及本程序文件（`/proc/self/exe`）的 SHA-256；缺 `mount_root`、缺回执或任一项不符都拒绝启动或拒绝执行。关闭寄售时不读回执；同时启用 `consignment-dev-preview` 的本地调试构建不要求回执（这种构建不可能是发布制品）。`auction-server` 在派生子进程前以自身程序摘要走同一校验器；回执目前不登记 `auction-server` 的摘要，所以合并部署开启寄售会在启动时被拒绝。
+- `[consignment].enabled = true` 时，Public、Admin、Worker（启动时）与 CLI 的 `config check`、`keys status`、`keys reencrypt` 都读取回执：回执须登记双端 Solid、与本程序相同的构建号，以及本程序文件（`/proc/self/exe`）的 SHA-256；缺 `mount_root`、缺回执或任一项不符都拒绝启动或拒绝执行。关闭寄售时不读回执；同时启用 `consignment-dev-preview` 的本地调试构建不要求回执（这种构建不可能是发布制品）。`auction-server` 在派生子进程前以自身程序摘要走同一校验器；回执目前不登记 `auction-server` 的摘要，所以合并部署开启寄售会在启动时被拒绝。
 
 ### 定时备份策略
 
@@ -283,7 +283,7 @@ Worker 把版本 1 的有效冷配置编为规范紧凑 JSON，对其计算 SHA-
 
 ## 示例与首次设置
 
-`ops/config/examples/` 同时是首次设置向导的生成模板（编译期内嵌）：每个赋值字段上方必须紧邻“可选/必填”中文注释（`check.sh config` 检查）；修改示例后向导生成的配置必须仍能通过 loader 校验；示例值仅用于演示。首次设置的目标目录必须尚不存在，其父目录须预先建立、为真实目录、归运行账号或 root 且禁止 group/other 写入；不能直接放在 `/tmp` 下。
+`ops/config/examples/` 同时是首次设置向导的生成模板（编译期内嵌）：每个赋值字段上方必须紧邻“可选/必填”中文注释（`check.sh config` 检查）；修改示例后向导生成的配置必须仍能通过 loader 校验；示例值仅用于演示。首次设置尚未物化 `[web].mount_root`、`RECEIPT.v1` 与寄售所需密钥（且合并部署 `auction-server` 不支持寄售），因此向导会在生成的 `common.toml` 中显式写入 `[consignment].enabled = false` 以保证最小可启动，运维配齐挂载与密钥后再在 `common.toml` 开启。首次设置的目标目录必须尚不存在，其父目录须预先建立、为真实目录、归运行账号或 root 且禁止 group/other 写入；不能直接放在 `/tmp` 下。
 
 ## 排空与停止预算
 

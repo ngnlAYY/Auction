@@ -106,10 +106,10 @@ AUCTION_CONFIG_FILE=$dir/public.toml mise run run-public
 
 ### 本地寄售市场预览
 
-以下步骤用于 Public、Admin、Worker 和 CLI 均已接入 `consignment-dev-preview` 的集成分支。
+以下代码约定与本地无回执调试预览步骤用于开发与集成验收；正式发布构建已放开寄售（须配置 `[web].mount_root` 与 `RECEIPT.v1`）。
 
 1. 新建独立 PG18 集群和空库，仅监听回环地址，按[数据库准备](#1-准备数据库)及[分体部署](../ops/README.md#分体部署)创建运行账号和迁移 owner。按[准备配置](#2-准备配置)复制模板到临时私有目录，三个角色都引用该目录内同一份 `common.toml`。使用临时数据库凭据、Admin 凭据和装备数据密钥，核对运行账号与迁移 owner 都指向这个测试库。禁用邮件、论坛、告警等外部集成。
-2. 把公共配置中已有的 `[consignment].enabled` 改为 `true`，配置两个站点的回环监听和对应的 Origin。构建页面和四个调试程序，显式给三个服务角色和 CLI 都启用 `consignment-dev-preview`。
+2. 确认公共配置中 `[consignment].enabled = true`（当前默认值），配置两个站点的回环监听和对应的 Origin。构建页面和四个调试程序，显式给三个服务角色和 CLI 都启用 `consignment-dev-preview`。
 
 ```bash
 mise run web-prepare
@@ -122,7 +122,7 @@ target/debug/auction-cli --config-dir "$dir" config check --strict
 target/debug/auction-cli --config-dir "$dir" db migrate --owner-secrets "$owner_secrets" --no-systemd
 ```
 
-这类调试构建（`debug_assertions` 且启用 `consignment-dev-preview`）开启寄售时不读页面栈回执，也就不需要 `[web].mount_root` 与 `RECEIPT.v1`；发布构型，或未启用该 feature 的构建，开启寄售缺回执即拒绝启动，见[寄售服务配置](../ops/config/README.md#寄售服务)。
+这类调试构建（`debug_assertions` 且启用 `consignment-dev-preview`）开启寄售时不读页面栈回执，也就不需要 `[web].mount_root` 与 `RECEIPT.v1`；发布构型或未启用该 feature 的构建，开启寄售缺回执即拒绝启动，见[寄售服务配置](../ops/config/README.md#寄售服务)。
 
 `reservation_ttl_hours`、`isekai_preclose_days` 等寄售服务字段的默认值、范围、关闭时仍校验的规则与 Credential 数据密钥要求见[寄售服务](../ops/config/README.md#寄售服务)；这里只按该文档填写临时配置。
 

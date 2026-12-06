@@ -12,8 +12,8 @@ CLI 写入审计的 `source=cli`，并按主机追加 `entrypoint=cli`、`os_uid
 
 | feature | 作用 |
 | --- | --- |
-| （都不启用） | 标准运维 CLI 构型；`config check` 与 `keys` 校验 `[consignment]` 时在非调试预览构建下拒绝开启寄售 |
-| `consignment-dev-preview` | 只用于本地调试构建允许开启未完成的一口价挂单；发布构建即使误带也拒绝开启 |
+| （都不启用） | 标准运维 CLI 构型；`config check` 与 `keys` 校验 `[consignment]` 时须通过 `[web].mount_root` 下的 `RECEIPT.v1` 校验 |
+| `consignment-dev-preview` | 只用于本地调试构建免 `RECEIPT.v1` 回执开启寄售；发布构建即使误带也拒绝开启 |
 
 ## 构建
 
@@ -75,7 +75,7 @@ auction-cli --config-dir /etc/auction config check --strict
 
 `config check` 联合加载三角色，核对：三个角色文件、`common_file`、`secrets_file`、`runtime_config_file` 均为非符号链接普通文件，且三角色引用同一 `common_file` 与同一（或全部省略的）`runtime_config_file`；三角色数据库为同一 PostgreSQL 目标且 `equipment_data_key` 标识与材料一致；Admin/Worker 的拍卖模板与排期、control socket、四个域的密钥与旧密钥数组一致，Admin 若配置 `worker_config_file` 必须指向本目录的 `worker.toml`；装备规则与 `bot_players` 名单一致；Worker 备份策略范围与可选打卡地址合法，报告只给“是否配置”；Public/Admin 监听合法且不与 Worker control socket 冲突；配置目录与普通文件禁止 group/other 写入、敏感文件仅 owner 可访问，runtime 文件必须是 `0640` 且父目录禁止他人写入；`common_file` 与 `secrets_file` 的父目录也须为非符号链接目录且禁止他人写入。非严格模式把权限类问题放进 JSON `warnings`，`--strict` 直接失败；生产部署门禁必须使用 `--strict`。字段语义与各区块约束由[ops/config/README.md](../../ops/config/README.md)拥有。
 
-三角色从共同的配置文件加载 `[consignment]`。`config check` 与 `keys`（`status`/`reencrypt`）使用与服务进程相同的 `process_consignment_activation`（`WebStackBinary::Cli`）核对制品能力：仅在同时启用 `consignment-dev-preview` 与调试断言的构建中免回执放行 `enabled = true`；其余构建开启寄售时必须核对 `[web].mount_root` 下的页面栈回执 `RECEIPT.v1`（当前制品未完成时仍拒绝），各服务进程启动时各自核对自身二进制摘要，见[docs/development.md#本地寄售市场预览](../../docs/development.md#本地寄售市场预览)。
+三角色从共同的配置文件加载 `[consignment]`。`config check` 与 `keys`（`status`/`reencrypt`）使用与服务进程相同的 `process_consignment_activation`（`WebStackBinary::Cli`）核对制品能力：开启寄售时必须核对 `[web].mount_root` 下的页面栈回执 `RECEIPT.v1`（仅同时启用 `consignment-dev-preview` 与调试断言的本地构建免回执），各服务进程启动时各自核对自身二进制摘要，见[docs/development.md#本地寄售市场预览](../../docs/development.md#本地寄售市场预览)。
 
 ## 分体部署编排
 
