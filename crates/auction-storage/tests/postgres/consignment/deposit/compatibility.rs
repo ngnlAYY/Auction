@@ -118,6 +118,8 @@ fn replay_command() -> RegisterListingCommand<'static> {
             mode: ListingMode::Consigned,
             price: ListingPrice::new(101).expect("价格"),
             expected_fee_bps: FeeBps::new(500).expect("费率"),
+            seller_note: None,
+            allow_offers: false,
         },
         listing_id: Uuid::parse_str(LISTING).expect("挂单"),
         work_id: Uuid::new_v4(),

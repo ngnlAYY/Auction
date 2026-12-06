@@ -30,7 +30,8 @@ use crate::database::consignment::reads::{page_order, snapshot, storage_error, u
 
 const COLUMNS: &str = "SELECT l.id, l.world_id, l.external_equipment_id, l.state_version, l.state,
         l.mode, l.price, l.updated_at, l.expires_at, COALESCE(l.seller_game_name, s.username) AS seller_name,
-        l.seller_user_id IS NOT NULL AS seller_verified, pos.current_generation AS generation,
+        l.seller_user_id IS NOT NULL AS seller_verified, l.seller_note, l.allow_offers,
+        pos.current_generation AS generation,
         p.name, p.category, p.alt_name, p.level_kind, p.level_number, p.tradeable, p.observed_at";
 
 /// 世界的购买能力门：验证器已签收 ∧ 收件协议就绪 ∧ 资金账户就绪 ∧ 季态可购。
@@ -187,6 +188,8 @@ fn entry(
         expires_at: row.try_get("expires_at").map_err(storage_error)?,
         generation: generation.map(i64::cast_unsigned),
         purchasable: state == ListingState::Available && world_ready,
+        seller_note: row.try_get("seller_note").map_err(storage_error)?,
+        allow_offers: row.try_get("allow_offers").map_err(storage_error)?,
     })
 }
 

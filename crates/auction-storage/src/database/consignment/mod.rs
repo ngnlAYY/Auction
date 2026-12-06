@@ -7,6 +7,7 @@ pub(crate) mod custody;
 pub(crate) mod deposit;
 pub(crate) mod dispatch;
 pub(super) mod eligibility;
+pub(crate) mod interaction;
 pub(crate) mod listings;
 pub(crate) mod lookup;
 pub(crate) mod purchase;

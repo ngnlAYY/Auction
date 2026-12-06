@@ -156,6 +156,8 @@ pub(super) async fn register_as(
                                     identity: operation_identity,
                                     fee_bps: FeeBps::DIRECT,
                                     service_epoch: 1,
+                                    seller_note: None,
+                                    allow_offers: false,
                                 },
                                 ListingSnapshot {
                                     mode,

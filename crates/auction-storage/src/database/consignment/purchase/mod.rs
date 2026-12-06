@@ -7,13 +7,13 @@
 //! `sale_pending`、事件与回执；买家处罚阻断经 `buyer_sanction_pending` 在同一买家锁下重验。
 //! 资金预检与首轮邮件内容由装配根注入，存储层不渲染邮件、不写资金表。
 
-mod content;
-mod facts;
+pub(in crate::database::consignment) mod content;
+pub(in crate::database::consignment) mod facts;
 mod ledger;
 mod reprice;
 #[cfg(feature = "test-db")]
 pub mod test_access;
-mod transaction;
+pub(in crate::database::consignment) mod transaction;
 
 use std::sync::Arc;
 
@@ -61,6 +61,24 @@ impl PurchaseRepository {
         Self { store, preflight, content, policy }
     }
 
+    pub(in crate::database::consignment) fn store(&self) -> &DatabaseStore {
+        &self.store
+    }
+
+    pub(in crate::database::consignment) fn preflight(
+        &self,
+    ) -> &Arc<dyn ConsignmentFundingPreflight> {
+        &self.preflight
+    }
+
+    pub(in crate::database::consignment) fn content(&self) -> &Arc<dyn FirstDispatchContentSource> {
+        &self.content
+    }
+
+    pub(in crate::database::consignment) const fn policy(&self) -> ConsignmentSalePolicy {
+        self.policy
+    }
+
     async fn run_purchase(
         &self,
         command: PurchaseCommand,
@@ -96,11 +114,23 @@ impl PurchaseRepository {
             pre_read_seller: identity.as_ref().map(|identity| identity.seller_user_id),
             funding,
         };
-        with_deposit_transaction_hooked(&self.store, keys, &[], &call, after_locks, |call, tx| {
-            Box::pin(purchase_in_tx(call, tx))
-        })
+        let (outcome, notified) = with_deposit_transaction_hooked(
+            &self.store,
+            keys,
+            &[],
+            &call,
+            after_locks,
+            |call, tx| Box::pin(purchase_in_tx(call, tx)),
+        )
         .await
-        .map_err(WriteError::into_application)
+        .map_err(WriteError::into_application)?;
+        if notified {
+            crate::database::consignment::interaction::wake_delivery_after_commit(
+                self.store.pool(),
+            )
+            .await;
+        }
+        Ok(outcome)
     }
 }
 

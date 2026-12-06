@@ -91,6 +91,12 @@ pub(crate) struct LockedListing {
     pub(crate) service_epoch: i64,
     /// 登记时已见的拉黑历史事实数。
     pub(crate) blacklist_count_at_register: i64,
+    /// 数据库持久 `reason_code` 原值（`held_off_market` 同态改备注时沿用）。
+    pub(crate) raw_reason_code: Option<String>,
+    /// 卖家公开备注。
+    pub(crate) seller_note: Option<String>,
+    /// 是否允许买家砍价。
+    pub(crate) allow_offers: bool,
 }
 
 impl LockedListing {
@@ -112,6 +118,7 @@ impl LockedListing {
             }
             _ => None,
         };
+        let raw_reason_code = reason.map(ToOwned::to_owned);
         Ok(Self {
             listing_id: row.try_get("id")?,
             identity: ListingLockIdentity::from_row(&row)?,
@@ -129,6 +136,9 @@ impl LockedListing {
             current_snapshot_id: row.try_get("current_snapshot_id")?,
             service_epoch: row.try_get("service_epoch")?,
             blacklist_count_at_register: row.try_get("blacklist_count_at_register")?,
+            raw_reason_code,
+            seller_note: row.try_get("seller_note")?,
+            allow_offers: row.try_get("allow_offers")?,
         })
     }
 }
@@ -160,7 +170,7 @@ pub(crate) async fn lock_listings(
     let rows = sqlx::query(
         "SELECT id, seller_user_id, seller_game_name, world_id, external_equipment_id, mode, state,
                 state_version, price, current_snapshot_id, service_epoch,
-                blacklist_count_at_register, expires_at, reason_code
+                blacklist_count_at_register, expires_at, reason_code, seller_note, allow_offers
          FROM public.consignment_listings WHERE id = ANY($1) ORDER BY id FOR UPDATE",
     )
     .bind(listing_ids)
@@ -179,6 +189,10 @@ pub(crate) struct NewListing<'a> {
     pub(crate) fee_bps: FeeBps,
     /// 登记时固定的服务代次。
     pub(crate) service_epoch: i64,
+    /// 卖家公开备注。
+    pub(crate) seller_note: Option<&'a str>,
+    /// 是否允许买家砍价。
+    pub(crate) allow_offers: bool,
 }
 
 pub(in crate::database::consignment) async fn insert(
@@ -194,9 +208,9 @@ pub(in crate::database::consignment) async fn insert(
             (id, seller_user_id, seller_game_name, world_id, external_equipment_id, mode, state,
              price, pricing_version, fee_bps, state_version, service_epoch,
              blacklist_count_at_register, blacklist_baseline_ids, created_at, updated_at,
-             expires_at)
+             expires_at, seller_note, allow_offers)
          SELECT $1, $2, $13, $3, $4, $5, $6, $7, 1, $8, $9, $10, count(*),
-                coalesce(array_agg(h.id ORDER BY h.id), '{}'::uuid[]), $11, $11, $12
+                coalesce(array_agg(h.id ORDER BY h.id), '{}'::uuid[]), $11, $11, $12, $14, $15
          FROM public.user_blacklist_history AS h
          WHERE h.user_id = COALESCE($2, (SELECT u.id FROM public.users AS u
                                          WHERE lower(u.username) = lower($13)))",
@@ -214,6 +228,8 @@ pub(in crate::database::consignment) async fn insert(
     .bind(now)
     .bind(snapshot.expires_at)
     .bind(new.identity.seller_game_name.as_deref())
+    .bind(new.seller_note)
+    .bind(new.allow_offers)
     .execute(connection)
     .await?;
     Ok(())

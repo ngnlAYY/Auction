@@ -82,8 +82,14 @@ pub(super) fn private_v2(row: &PgRow, paused: bool) -> Result<PrivateListingV2, 
     };
     let custody = custody_facts(row)?;
     let seller_verified = row.try_get("seller_verified").map_err(storage_error)?;
+    let seller_note: Option<String> = row.try_get("seller_note").map_err(storage_error)?;
+    let allow_offers: bool = row.try_get("allow_offers").map_err(storage_error)?;
     if is_legacy_effective(effective) {
-        return PrivateListingV2::from_legacy(private(row, paused)?, seller_verified, custody);
+        let mut legacy =
+            PrivateListingV2::from_legacy(private(row, paused)?, seller_verified, custody)?;
+        legacy.seller_note = seller_note;
+        legacy.allow_offers = allow_offers;
+        return legacy.validated();
     }
     // 强制终结只作用于 v1 活动态与 available，代管态的有效态必等于持久态。
     if forced.is_some() {
@@ -128,6 +134,8 @@ pub(super) fn private_v2(row: &PgRow, paused: bool) -> Result<PrivateListingV2, 
         view,
         seller_verified,
         custody,
+        seller_note,
+        allow_offers,
     }
     .validated()
 }

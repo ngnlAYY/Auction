@@ -981,6 +981,8 @@ fn register_command_debug_hides_equipment_key() {
             mode: ListingMode::Direct,
             price: ListingPrice::new(101).fixture(),
             expected_fee_bps: FeeBps::DIRECT,
+            seller_note: None,
+            allow_offers: false,
         },
         listing_id: LISTING_ID,
         work_id: WORK_ID,

@@ -9,7 +9,7 @@ use auction_domain::consignment::deposit::{
     WithdrawalIntentOutcome, decide_withdrawal_intent, operations_hold_reason,
     release_operations_hold_reason,
 };
-use auction_domain::consignment::{HeldOffMarketReason, ListingState};
+use auction_domain::consignment::{HeldOffMarketReason, ListingState, OfferCancelReason};
 use auction_domain::{CommandId, UserId};
 use sqlx::Row;
 use uuid::Uuid;
@@ -27,6 +27,7 @@ use crate::database::consignment::commands::close_resources;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::StoredReceipt;
 use crate::database::consignment::eligibility::claims::cancel_active_reservations;
+use crate::database::consignment::interaction::cancel_pending_offers_in_tx;
 use crate::database::consignment::listings::projection::ListingLockIdentity;
 use crate::database::consignment::recovery::withdrawal::{
     DirectWithdrawal, direct_withdrawal, position_in_custody,
@@ -78,8 +79,11 @@ pub(super) enum WithdrawalChildren {
         command_id: Uuid,
         now: auction_time::Timestamp,
     },
-    /// 直接撤回：合同、挂单与回执已在阶段内同事务写完，没有后续子事实。
-    Direct,
+    /// 直接撤回：合同、挂单与回执已在阶段内同事务写完，只需补取消未决砍价。
+    Direct {
+        listing_id: Uuid,
+        now: auction_time::Timestamp,
+    },
 }
 
 /// 撤回人必须是挂单卖家；匿名挂单（000138）只认自填名与账户名 lower 等值的本站账户，
@@ -136,7 +140,10 @@ pub(super) async fn withdrawal_stage(
                         {
                             DirectWithdrawal::Accepted(receipt) => Ok(FirstOutcome::Accepted {
                                 receipt,
-                                children: WithdrawalChildren::Direct,
+                                children: WithdrawalChildren::Direct {
+                                    listing_id: command.listing_id,
+                                    now,
+                                },
                             }),
                             DirectWithdrawal::Rejected(rejection) => {
                                 Ok(FirstOutcome::Rejected(rejection))
@@ -271,12 +278,21 @@ pub(super) async fn withdrawal_children(
             cancel_active_reservations(connection, listing_id, command_id, now).await?;
             close_resources(connection, listing_id, now).await
         }
-        WithdrawalChildren::Direct => Ok(()),
+        WithdrawalChildren::Direct { listing_id, now } => {
+            cancel_pending_offers_in_tx(
+                connection,
+                listing_id,
+                OfferCancelReason::ListingInactive,
+                now,
+            )
+            .await
+        }
     }
 }
 
 pub(super) enum HoldChildren {
     Hold {
+        listing_id: Uuid,
         positions: Vec<Uuid>,
         hold_id: Uuid,
         command_id: Uuid,
@@ -382,6 +398,7 @@ pub(super) async fn hold_stage(
             Ok(FirstOutcome::Accepted {
                 receipt,
                 children: HoldChildren::Hold {
+                    listing_id: command.listing_id,
                     positions,
                     hold_id,
                     command_id: command.command_id.as_uuid(),
@@ -399,7 +416,14 @@ pub(super) async fn hold_children(
     children: HoldChildren,
 ) -> Result<(), WriteError> {
     match children {
-        HoldChildren::Hold { positions, hold_id, command_id, actor_ref, now } => {
+        HoldChildren::Hold { listing_id, positions, hold_id, command_id, actor_ref, now } => {
+            cancel_pending_offers_in_tx(
+                connection,
+                listing_id,
+                OfferCancelReason::ListingInactive,
+                now,
+            )
+            .await?;
             insert_hold_controls(connection, &positions, hold_id, command_id, &actor_ref, now).await
         }
         HoldChildren::Close { listing_id, command_id, now } => {

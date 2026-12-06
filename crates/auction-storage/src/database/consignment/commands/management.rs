@@ -4,7 +4,9 @@ use auction_application::consignment::{
     ConsignmentError, ListingBusinessRejection, ListingCommandOutcome, ListingOperation,
 };
 use auction_application::core::RequestHash;
-use auction_domain::consignment::{ListingTransition, ListingTrigger, transition_listing};
+use auction_domain::consignment::{
+    ListingChange, ListingTransition, ListingTrigger, transition_listing,
+};
 use uuid::Uuid;
 
 use super::errors::WriteError;
@@ -14,6 +16,7 @@ use super::receipts::{reject, replay};
 use super::session::CommandTransaction;
 use super::target::{lock_seller, lock_target, now};
 use super::termination::{close_resources, finish_forced_rejection, forced_facts};
+use crate::database::consignment::interaction::cancel_pending_offers_above_price_in_tx;
 use crate::database::consignment::listings::projection::ListingLockIdentity;
 use crate::database::consignment::lookup::control::lock_control;
 
@@ -87,6 +90,15 @@ pub(super) async fn execute<T>(
             writer
                 .stage_change(&current, listing, current.current_snapshot_id, change, now)
                 .await?;
+            if matches!(change, ListingChange::Repriced) {
+                cancel_pending_offers_above_price_in_tx(
+                    writer.connection(),
+                    current.listing_id,
+                    listing.price,
+                    now,
+                )
+                .await?;
+            }
             if !listing.state.is_active() {
                 close_resources(writer.connection(), current.listing_id, now).await?;
             }

@@ -169,6 +169,8 @@ fn input<'a>(
         mode: ListingMode::Direct,
         price: ListingPrice::new(101).expect("标价合法"),
         expected_fee_bps: FeeBps::new(0).expect("费率合法"),
+        seller_note: None,
+        allow_offers: false,
     }
 }
 

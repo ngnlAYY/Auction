@@ -316,6 +316,10 @@ pub struct PublicCatalogEntryV2 {
     pub generation: Option<u64>,
     /// 此刻可购买：`available` 且该世界的购买能力门全部成立。
     pub purchasable: bool,
+    /// 卖家公开备注；无备注时为 `None`。
+    pub seller_note: Option<String>,
+    /// 该挂单是否允许已登录买家发起砍价。
+    pub allow_offers: bool,
 }
 
 /// 公开 v2 详情：目录条目与同一行的白名单装备快照。

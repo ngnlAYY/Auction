@@ -5,8 +5,8 @@ use std::fmt;
 use auction_domain::consignment::deposit::TOKEN_PREFIX;
 use auction_domain::consignment::rights::{LOCATOR_PREFIX, SESSION_TOKEN_PREFIX};
 use auction_domain::consignment::{
-    FeeBps, ListingEquipmentIdentity, ListingMode, ListingPrice, ListingPublicationTtls,
-    ListingSellerName,
+    FeeBps, ListingEquipmentIdentity, ListingMode, ListingNote, ListingPrice,
+    ListingPublicationTtls, ListingSellerName,
 };
 use auction_domain::consignment::{ListingSnapshot, ListingState, ListingVersion};
 use auction_domain::{CommandId, EquipmentId, EquipmentKey, LotId, UserId, valid_text};
@@ -82,6 +82,10 @@ pub struct RegistrationInput<'a> {
     pub price: ListingPrice,
     /// 卖家确认过的费率。
     pub expected_fee_bps: FeeBps,
+    /// 挂单公开备注（仅安全文本，不进入日志/快照外敏感区）。
+    pub seller_note: Option<&'a ListingNote>,
+    /// 单件是否允许买家砍价（匿名非寄售恒为 `false`）。
+    pub allow_offers: bool,
 }
 
 /// 首次登记的准入策略，由本次服务装配提供。
