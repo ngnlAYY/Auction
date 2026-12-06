@@ -74,28 +74,27 @@ impl ConsignmentNotificationPreferencePort for DatabaseStore {
             .bind(user_id.as_uuid())
             .fetch_optional(self.pool())
             .await
-            .map_err(|_| auction_application::consignment::ConsignmentError::Unavailable)?;
+            .map_err(pref_read_unavailable)?;
             let Some(row) = row else {
                 return Ok(None);
             };
-            let version: i64 = row
-                .try_get("consignment_mm_notify_version")
-                .map_err(|_| auction_application::consignment::ConsignmentError::Unavailable)?;
+            let version: i64 =
+                row.try_get("consignment_mm_notify_version").map_err(pref_read_unavailable)?;
             if version <= 0 {
                 return Err(auction_application::consignment::ConsignmentError::Unavailable);
             }
             Ok(Some(ConsignmentNotificationPreferenceRecord {
                 user_id,
                 preference: ConsignmentMmNotificationPreference {
-                    offers: row.try_get("consignment_mm_notify_offers").map_err(|_| {
-                        auction_application::consignment::ConsignmentError::Unavailable
-                    })?,
-                    comments: row.try_get("consignment_mm_notify_comments").map_err(|_| {
-                        auction_application::consignment::ConsignmentError::Unavailable
-                    })?,
-                    sales: row.try_get("consignment_mm_notify_sales").map_err(|_| {
-                        auction_application::consignment::ConsignmentError::Unavailable
-                    })?,
+                    offers: row
+                        .try_get("consignment_mm_notify_offers")
+                        .map_err(pref_read_unavailable)?,
+                    comments: row
+                        .try_get("consignment_mm_notify_comments")
+                        .map_err(pref_read_unavailable)?,
+                    sales: row
+                        .try_get("consignment_mm_notify_sales")
+                        .map_err(pref_read_unavailable)?,
                 },
                 version,
             }))
@@ -212,8 +211,10 @@ async fn set_once(
         sales: command.preference.sales,
         version: next_version,
     };
-    let payload_value = serde_json::to_value(&payload)
-        .map_err(|_| ConsignmentNotificationPreferenceError::Unavailable)?;
+    let payload_value = serde_json::to_value(&payload).map_err(|error| {
+        tracing::warn!(%error, "序列化寄售通知偏好回执失败");
+        ConsignmentNotificationPreferenceError::Unavailable
+    })?;
     sqlx::query(
         "INSERT INTO public.auction_commands
             (command_id, command_kind, aggregate_id, request_hash, result_code, result_payload)
@@ -251,4 +252,9 @@ async fn set_once(
         preference: command.preference,
         version: next_version,
     })
+}
+
+fn pref_read_unavailable(error: sqlx::Error) -> auction_application::consignment::ConsignmentError {
+    tracing::warn!(%error, "读取寄售通知偏好失败");
+    auction_application::consignment::ConsignmentError::Unavailable
 }

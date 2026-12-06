@@ -182,6 +182,8 @@ pub(super) fn receipt_str<'a>(body: &'a Value, key: &str) -> Result<&'a str, Wri
 
 /// 从 JSON 字段解析 UUID。
 pub(super) fn receipt_uuid(body: &Value, key: &str) -> Result<Uuid, WriteError> {
-    Uuid::parse_str(receipt_str(body, key)?)
-        .map_err(|_| WriteError::invariant("consignment_interaction_receipt_field"))
+    Uuid::parse_str(receipt_str(body, key)?).map_err(|error| {
+        tracing::warn!(%error, key, "寄售互动回执 UUID 解析失败");
+        WriteError::invariant("consignment_interaction_receipt_field")
+    })
 }

@@ -303,7 +303,8 @@ impl ConsignmentInteractionService {
         }
         let request_hash =
             notification_preference_request_hash(user_id, preference, expected_version);
-        self.notifications
+        match self
+            .notifications
             .set_notification_preference(SetConsignmentNotificationPreferenceCommand {
                 command_id,
                 request_hash,
@@ -312,6 +313,12 @@ impl ConsignmentInteractionService {
                 expected_version,
             })
             .await
-            .map_err(|_error| ConsignmentNotificationPreferenceError::Unavailable)?
+        {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                tracing::warn!(%error, "保存寄售通知偏好失败");
+                Err(ConsignmentNotificationPreferenceError::Unavailable)
+            }
+        }
     }
 }

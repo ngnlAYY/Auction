@@ -105,18 +105,18 @@ async fn list_comments_pg(
     .bind(listing_id)
     .fetch_optional(&mut *tx)
     .await
-    .map_err(|_| ConsignmentError::Unavailable)?;
+    .map_err(comment_unavailable)?;
     let Some(meta) = meta else {
-        tx.commit().await.map_err(|_| ConsignmentError::Unavailable)?;
+        tx.commit().await.map_err(comment_unavailable)?;
         return Ok(None);
     };
     let seller_user_id: Option<Uuid> =
-        meta.try_get("seller_user_id").map_err(|_| ConsignmentError::Unavailable)?;
+        meta.try_get("seller_user_id").map_err(comment_unavailable)?;
     let Some(seller_user_id) = seller_user_id else {
-        tx.commit().await.map_err(|_| ConsignmentError::Unavailable)?;
+        tx.commit().await.map_err(comment_unavailable)?;
         return Ok(None);
     };
-    let state: &str = meta.try_get("state").map_err(|_| ConsignmentError::Unavailable)?;
+    let state: &str = meta.try_get("state").map_err(comment_unavailable)?;
     let viewer = viewer_user_id.as_uuid();
     let is_seller = viewer == seller_user_id;
     let publicly_visible = matches!(state, "displayed" | "awaiting_deposit" | "available");
@@ -133,7 +133,7 @@ async fn list_comments_pg(
         .bind(listing_id)
         .fetch_all(&mut *tx)
         .await
-        .map_err(|_| ConsignmentError::Unavailable)?
+        .map_err(comment_unavailable)?
     } else {
         let rows = sqlx::query(
             "SELECT c.id, c.listing_id, c.buyer_user_id, c.author_user_id, c.author_role,
@@ -148,44 +148,44 @@ async fn list_comments_pg(
         .bind(viewer)
         .fetch_all(&mut *tx)
         .await
-        .map_err(|_| ConsignmentError::Unavailable)?;
+        .map_err(comment_unavailable)?;
         if rows.is_empty() && !publicly_visible {
-            tx.commit().await.map_err(|_| ConsignmentError::Unavailable)?;
+            tx.commit().await.map_err(comment_unavailable)?;
             return Ok(None);
         }
         rows
     };
-    tx.commit().await.map_err(|_| ConsignmentError::Unavailable)?;
+    tx.commit().await.map_err(comment_unavailable)?;
     rows.into_iter()
         .map(|row| {
-            let role = match row
-                .try_get::<&str, _>("author_role")
-                .map_err(|_| ConsignmentError::Unavailable)?
-            {
+            let role = match row.try_get::<&str, _>("author_role").map_err(comment_unavailable)? {
                 "buyer" => CommentAuthorRole::Buyer,
                 "seller" => CommentAuthorRole::Seller,
                 _ => return Err(ConsignmentError::Unavailable),
             };
             Ok(ListingComment {
-                comment_id: row.try_get("id").map_err(|_| ConsignmentError::Unavailable)?,
-                listing_id: row.try_get("listing_id").map_err(|_| ConsignmentError::Unavailable)?,
+                comment_id: row.try_get("id").map_err(comment_unavailable)?,
+                listing_id: row.try_get("listing_id").map_err(comment_unavailable)?,
                 buyer_user_id: UserId::from_uuid(
-                    row.try_get("buyer_user_id").map_err(|_| ConsignmentError::Unavailable)?,
+                    row.try_get("buyer_user_id").map_err(comment_unavailable)?,
                 ),
-                buyer_name: row.try_get("buyer_name").map_err(|_| ConsignmentError::Unavailable)?,
+                buyer_name: row.try_get("buyer_name").map_err(comment_unavailable)?,
                 author_user_id: UserId::from_uuid(
-                    row.try_get("author_user_id").map_err(|_| ConsignmentError::Unavailable)?,
+                    row.try_get("author_user_id").map_err(comment_unavailable)?,
                 ),
-                author_name: row
-                    .try_get("author_name")
-                    .map_err(|_| ConsignmentError::Unavailable)?,
+                author_name: row.try_get("author_name").map_err(comment_unavailable)?,
                 author_role: role,
-                body: row.try_get("body").map_err(|_| ConsignmentError::Unavailable)?,
-                created_at: row.try_get("created_at").map_err(|_| ConsignmentError::Unavailable)?,
+                body: row.try_get("body").map_err(comment_unavailable)?,
+                created_at: row.try_get("created_at").map_err(comment_unavailable)?,
             })
         })
         .collect::<Result<Vec<_>, _>>()
         .map(Some)
+}
+
+fn comment_unavailable(error: sqlx::Error) -> ConsignmentError {
+    tracing::warn!(%error, "读取寄售留言失败");
+    ConsignmentError::Unavailable
 }
 
 struct CreateCommentCall<'a> {
@@ -512,8 +512,10 @@ fn decode_replay(
         .cloned()
         .ok_or_else(|| WriteError::invariant("consignment_comment_receipt_created_at"))
         .and_then(|value| {
-            serde_json::from_value(value)
-                .map_err(|_| WriteError::invariant("consignment_comment_receipt_created_at"))
+            serde_json::from_value(value).map_err(|error| {
+                tracing::warn!(%error, "寄售留言回执创建时间解码失败");
+                WriteError::invariant("consignment_comment_receipt_created_at")
+            })
         })?;
     Ok(CreateCommentOutcome::Accepted(CreateCommentReceipt {
         command_id,
