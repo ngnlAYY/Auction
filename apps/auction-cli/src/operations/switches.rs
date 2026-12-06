@@ -74,7 +74,8 @@ fn switch_value(name: RuntimeSwitchName, value: String) -> anyhow::Result<Value>
         | RuntimeSwitchName::MetricsSliSnapshotEnabled
         | RuntimeSwitchName::MooglemailPollIsolationEnabled
         | RuntimeSwitchName::MetricsRejectForwardedRequests
-        | RuntimeSwitchName::ExternalAccessPaused => {
+        | RuntimeSwitchName::ExternalAccessPaused
+        | RuntimeSwitchName::ConsignmentMmNotificationsEnabled => {
             value.parse::<bool>().map(|value| json!(value)).map_err(invalid_boolean)
         }
     }

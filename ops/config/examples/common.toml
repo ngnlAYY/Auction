@@ -63,6 +63,8 @@ cod_return_limit = 3
 isekai_refusal_limit = 3
 # 可选：退回处置时是否自动重列被收回的寄售件，默认 false；只在启动时读取，修改须用同一份配置重启各角色。
 auto_relist_enabled = false
+# 可选：寄售互动（砍价、留言、成交）的 MoogleMail 通知总开关基线，默认 false；启用后仍须用户在寄售页开启个人接收偏好。
+mm_notifications_enabled = false
 
 # 可选区块：三角色与 CLI 共用的页面静态挂载根；省略整节时只用程序内嵌的页面，响应与未配置时一致。
 [web]

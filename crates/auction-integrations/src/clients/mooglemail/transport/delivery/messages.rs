@@ -175,6 +175,10 @@ impl MoogleMailDeliveryTransport {
                 auction_application::consignment::CONSIGNMENT_PAYMENT_REMINDER_SUBJECT.to_owned(),
                 payload.body.take().ok_or_else(invalid_payload)?,
             )
+        } else if template == "consignment_interaction_notice" {
+            let subject = auction_application::consignment::interaction_notice_subject(result_code)
+                .ok_or_else(invalid_payload)?;
+            (subject.to_owned(), payload.body.take().ok_or_else(invalid_payload)?)
         } else {
             render_notification(
                 &self.templates,

@@ -80,6 +80,8 @@ closed_names! {
         ConsignmentSeasonNotice => "consignment_season_notice",
         /// 寄售付款提醒：买家在付款期限后仍未付款时的一次性提醒；正文冻结，main 与 isekai 皆有。
         ConsignmentPaymentReminder => "consignment_payment_reminder",
+        /// 寄售互动通知：砍价、留言与成交结果通知；双世界皆有，受全局开关与个人偏好双层控制。
+        ConsignmentInteractionNotice => "consignment_interaction_notice",
         UserAssetsRejected => "user_assets_rejected",
         RegisterKey => "register_key",
         RegisterResult => "register_result",
@@ -145,6 +147,19 @@ impl MailNotificationTemplate {
                 ..MailNotificationBinding::plain(
                     MailDeliveryOrigin::ConsignmentNotice,
                     &["payment_reminder"],
+                )
+            },
+            Self::ConsignmentInteractionNotice => MailNotificationBinding {
+                body: MailNotificationField::Required,
+                ..MailNotificationBinding::plain(
+                    MailDeliveryOrigin::ConsignmentNotice,
+                    &[
+                        "offer_received",
+                        "offer_accepted",
+                        "offer_rejected",
+                        "comment_received",
+                        "listing_sold",
+                    ],
                 )
             },
             Self::UserAssetsRejected => MailNotificationBinding::plain(

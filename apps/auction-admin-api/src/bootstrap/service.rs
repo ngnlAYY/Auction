@@ -95,7 +95,8 @@ async fn run_service(
     // 告警读侧先影子比对，旧口径继续持有裁决权。
     .with_disposition_read_mode_baseline(
         auction_application::operations::DispositionReadMode::Shadow,
-    );
+    )
+    .with_consignment_mm_notifications_baseline(config.consignment.mm_notifications_enabled());
     let _metrics_task = config.metrics.loopback_listen_address(config.role).map(|address| {
         TaskGuard::new(auction_http::spawn_metrics_listener(
             address,

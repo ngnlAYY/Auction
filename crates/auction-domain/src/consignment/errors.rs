@@ -51,6 +51,12 @@ pub enum ListingError {
     /// 匿名登记自填的游戏角色名不符合规则。
     #[error("卖家游戏角色名无效")]
     InvalidSellerName,
+    /// 挂单备注或附言不符合文本规范或包含凭据形状。
+    #[error("寄售备注格式无效")]
+    InvalidNote,
+    /// 买卖留言正文不符合文本规范或包含凭据形状。
+    #[error("寄售留言格式无效")]
+    InvalidComment,
 }
 
 /// 挂单终态原因的闭集，稳定名称用于数据库和 DTO。

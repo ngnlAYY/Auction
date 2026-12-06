@@ -20,6 +20,8 @@ pub enum SellerAction {
     Relist,
     /// 签发或换发寄件预约。
     IssueReservation,
+    /// 编辑挂单公开备注与允许砍价开关。
+    UpdateDetails,
 }
 
 impl SellerAction {
@@ -30,6 +32,7 @@ impl SellerAction {
             Self::Withdraw => "withdraw",
             Self::Relist => "relist",
             Self::IssueReservation => "issue_reservation",
+            Self::UpdateDetails => "update_details",
         }
     }
 }
@@ -113,6 +116,23 @@ pub fn seller_actions(facts: &ActionFacts) -> Vec<SellerAction> {
     {
         actions.push(SellerAction::Relist);
     }
+    if facts.seller_verified
+        && matches!(
+            facts.effective_state,
+            ListingState::Resolving
+                | ListingState::Displayed
+                | ListingState::AwaitingDeposit
+                | ListingState::DepositAccepted
+                | ListingState::Available
+                | ListingState::HeldOffMarket
+        )
+        && (!facts.effective_state.is_custody_managed()
+            || (custody_actionable(facts)
+                && (facts.position == Some(PositionState::InCustody)
+                    || !facts.withdrawal_intent_registered)))
+    {
+        actions.push(SellerAction::UpdateDetails);
+    }
     // 匿名非寄售挂单不可改价，同名账户只能撤回（维护者决定）。
     if !facts.seller_verified {
         actions.retain(|action| *action == SellerAction::Withdraw);
@@ -173,11 +193,22 @@ mod tests {
     #[test]
     fn uncustodied_states_offer_reprice_and_withdraw_only_where_the_commands_run() {
         for (state, expected) in [
-            (ListingState::Resolving, vec![SellerAction::Reprice, SellerAction::Withdraw]),
-            (ListingState::Displayed, vec![SellerAction::Reprice, SellerAction::Withdraw]),
+            (
+                ListingState::Resolving,
+                vec![SellerAction::Reprice, SellerAction::Withdraw, SellerAction::UpdateDetails],
+            ),
+            (
+                ListingState::Displayed,
+                vec![SellerAction::Reprice, SellerAction::Withdraw, SellerAction::UpdateDetails],
+            ),
             (
                 ListingState::AwaitingDeposit,
-                vec![SellerAction::Reprice, SellerAction::Withdraw, SellerAction::IssueReservation],
+                vec![
+                    SellerAction::Reprice,
+                    SellerAction::Withdraw,
+                    SellerAction::IssueReservation,
+                    SellerAction::UpdateDetails,
+                ],
             ),
         ] {
             assert_eq!(seller_actions(&facts(state, None)), expected, "{state:?}");
@@ -191,7 +222,11 @@ mod tests {
             [ListingState::DepositAccepted, ListingState::Available, ListingState::HeldOffMarket]
         {
             let actions = seller_actions(&facts(state, Some(PositionState::InCustody)));
-            assert_eq!(actions, vec![SellerAction::Withdraw], "{state:?}");
+            assert_eq!(
+                actions,
+                vec![SellerAction::Withdraw, SellerAction::UpdateDetails],
+                "{state:?}"
+            );
         }
     }
 
@@ -217,7 +252,11 @@ mod tests {
         {
             let mut in_custody = facts(state, Some(PositionState::InCustody));
             in_custody.withdrawal_intent_registered = true;
-            assert_eq!(seller_actions(&in_custody), vec![SellerAction::Withdraw], "{state:?}");
+            assert_eq!(
+                seller_actions(&in_custody),
+                vec![SellerAction::Withdraw, SellerAction::UpdateDetails],
+                "{state:?}"
+            );
         }
     }
 

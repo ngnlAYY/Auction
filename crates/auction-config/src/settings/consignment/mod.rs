@@ -76,6 +76,7 @@ pub struct ConsignmentConfig {
     lookup_min_interval_ms: u64,
     sale_policy: ConsignmentSalePolicy,
     auto_relist_enabled: bool,
+    mm_notifications_enabled: bool,
     section_digest: [u8; 32],
 }
 
@@ -148,6 +149,11 @@ impl ConsignmentConfig {
         self.auto_relist_enabled
     }
 
+    /// 寄售互动（砍价、留言、成交）的 MoogleMail 通知总开关基线；默认关闭，可通过运行时开关覆盖。
+    pub const fn mm_notifications_enabled(&self) -> bool {
+        self.mm_notifications_enabled
+    }
+
     /// 寄售配置段规范字节的 SHA-256，供装配根与开关一起冻结进自动重列决定。
     ///
     /// 摘要取校验后的有效值：省略字段与显式写出默认值得到同一摘要，任一字段的值变化都会改变摘要。
@@ -177,6 +183,7 @@ pub(super) struct ConsignmentFileConfig {
     cod_return_limit: i64,
     isekai_refusal_limit: i64,
     auto_relist_enabled: bool,
+    mm_notifications_enabled: bool,
 }
 
 impl Default for ConsignmentFileConfig {
@@ -198,6 +205,7 @@ impl Default for ConsignmentFileConfig {
             cod_return_limit: 3,
             isekai_refusal_limit: 3,
             auto_relist_enabled: false,
+            mm_notifications_enabled: false,
         }
     }
 }
@@ -284,6 +292,7 @@ impl ConsignmentFileConfig {
             )? as u64,
             sale_policy,
             auto_relist_enabled: self.auto_relist_enabled,
+            mm_notifications_enabled: self.mm_notifications_enabled,
             section_digest: self.section_digest(),
         })
     }

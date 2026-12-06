@@ -397,3 +397,21 @@ fn anonymous_resolving_limit_is_bounded_and_outside_the_digest() {
         assert!(fixture.load(Role::Public).is_err());
     }
 }
+
+#[test]
+fn mm_notifications_enabled_defaults_false_and_stays_outside_digest() {
+    let fixture = ConfigFixture::new();
+    fixture.write_common("");
+    let omitted = fixture.load(Role::Public).unwrap();
+    assert!(!omitted.mm_notifications_enabled());
+    let example = {
+        fixture.write_common(include_str!("../../../../../ops/config/examples/common.toml"));
+        fixture.load(Role::Public).unwrap()
+    };
+    assert!(!example.mm_notifications_enabled());
+    assert_eq!(example.section_digest(), omitted.section_digest());
+    fixture.write_common("[consignment]\nmm_notifications_enabled = true\n");
+    let enabled = fixture.load(Role::Public).unwrap();
+    assert!(enabled.mm_notifications_enabled());
+    assert_eq!(enabled.section_digest(), omitted.section_digest());
+}

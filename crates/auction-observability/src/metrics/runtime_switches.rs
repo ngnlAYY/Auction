@@ -111,7 +111,8 @@ impl Collector for RuntimeSwitchCollector {
                 | RuntimeSwitchName::MetricsSliSnapshotEnabled
                 | RuntimeSwitchName::MooglemailPollIsolationEnabled
                 | RuntimeSwitchName::MetricsRejectForwardedRequests
-                | RuntimeSwitchName::ExternalAccessPaused => {
+                | RuntimeSwitchName::ExternalAccessPaused
+                | RuntimeSwitchName::ConsignmentMmNotificationsEnabled => {
                     f64::from(view.effective_value.as_bool().unwrap_or(false))
                 }
             };
