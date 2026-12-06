@@ -474,6 +474,14 @@ fn identity_timestamp_and_equipment_boundaries_are_strict() {
         serde_json::from_value(with_field(summary, "external_equipment_id", json!(longest)))
             .unwrap();
     assert_eq!(accepted.external_equipment_id, longest);
+    // 卖家名按账户用户名口径：单行文本，上限 256 字节。
+    let widest = "名".repeat(85) + "x";
+    let accepted: ListingSummaryV2 =
+        serde_json::from_value(with_field(summary, "seller_name", json!(widest))).unwrap();
+    assert_eq!(accepted.seller_name.len(), 256);
+    for name in [json!("x".repeat(257)), json!(""), json!(" Seller"), json!("Sel\u{2028}ler")] {
+        assert_rejects::<ListingSummaryV2>(with_field(summary, "seller_name", name), "卖家名越界");
+    }
     for id in [
         json!("0"),
         json!("042"),

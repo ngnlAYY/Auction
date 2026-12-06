@@ -343,7 +343,8 @@ const LISTING_SUMMARY_V2_FIELDS = strictStruct({
   category: consignmentTextSchema(128),
   level: EquipmentLevelSchema,
   price: ListingPriceSchema,
-  seller_name: v.string(),
+  // 账户用户名的写入口径上限是 256 字节，免登录自填名（上限 128 字节）是其子集。
+  seller_name: consignmentTextSchema(256),
   seller_verified: v.boolean(),
   updated_at: ConsignmentTimestampSchema,
   expires_at: ConsignmentTimestampSchema,

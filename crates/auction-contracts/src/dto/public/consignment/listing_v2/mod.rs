@@ -314,6 +314,8 @@ json_object! {
         pub category: String,
         pub level: EquipmentLevel,
         pub price: ListingPrice,
+        /// 账户挂单取账户当前用户名（写入口径上限 256 字节），免登录挂单取自填游戏名（上限 128 字节）。
+        #[serde(deserialize_with = "text::<256, _>")]
         pub seller_name: String,
         /// 卖家经站内账户登记；为否时卖家名是免登录登记的自填游戏名，未经验证。
         pub seller_verified: bool,

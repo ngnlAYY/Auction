@@ -115,6 +115,8 @@ test("公开摘要拒绝未知模式和状态、缺失字段及不合规标量",
     { external_equipment_id: "42".repeat(16) },
     { updated_at: "2024-02-29t18:10:00z" },
     { updated_at: "2026-11-20T18:10:00.123456789+00:00" },
+    // 卖家名按账户用户名口径：单行文本，上限 256 字节。
+    { seller_name: `${"名".repeat(85)}x` },
   ]) {
     expect(decode(ListingSummaryV2Schema, { ...summary, ...patch }).ok, JSON.stringify(patch)).toBe(
       true,
@@ -141,6 +143,10 @@ test("公开摘要拒绝未知模式和状态、缺失字段及不合规标量",
     { updated_at: "2026-11-20 18:10:00Z" },
     { updated_at: "2026-02-30T18:10:00Z" },
     { updated_at: "2026-11-20T18:10:00Z\n" },
+    { seller_name: "x".repeat(257) },
+    { seller_name: "" },
+    { seller_name: " Seller" },
+    { seller_name: "Sel\u2028ler" },
     { purchasable: true },
   ]) {
     expect(decode(ListingSummaryV2Schema, { ...summary, ...patch }).ok, JSON.stringify(patch)).toBe(

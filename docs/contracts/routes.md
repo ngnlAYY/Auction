@@ -397,7 +397,7 @@ GET 的既有 `restart_required` 仍为 `false`；PUT 和预校验沿用既有�
 | `POST /consignment/listings/{listing_id}/withdraw` | 本人及 Public 写守卫。路径挂单 UUID，正文 `command_id,expected_version` | `200 CommandReceipt`，处置为 `closed`。非本人或不存在为 `404 listing_not_found`。旧版本或非活动态分别为 `409 stale_version`、`409 listing_not_active` | 原结果可重放。首次可在事务中收口尚未落库的停用清退并返回 `409 listing_not_active`，已落库终态的旧版本仍为 `409 stale_version`。非本人或不存在仍为 404 |
 | `POST /admin/consignment/listings/{listing_id}/delist` | Admin 写守卫。路径挂单 UUID，正文 `command_id,expected_version,reason` | `200 CommandReceipt`，处置为 `closed`。不存在为 `404 listing_not_found`。旧版本或非活动态分别为 `409 stale_version`、`409 listing_not_active` | 原结果可重放。首次按有效关闭与版本规则拒绝，尚未落库的强制终止在事务中收口 |
 
-v2 `ListingSummaryV2` 带 `seller_verified`：免登录挂单为 `false`，`seller_name` 是登记人自填的游戏角色名，目录、详情与购买确认页标注“卖家自填、未验证”。Admin `AdminListingV2` 的 `seller_user_id` 是必有键的可空 UUID，免登录挂单为 `null`，此时 `seller_name` 就是自填游戏角色名（公开与 Admin 读取都取 `COALESCE(seller_game_name, 账户用户名)`，不另设字段），Admin 页面标注“卖家自填、未验证”。免登录挂单不能改价，只能由同名（不区分大小写）的已登录账户经 v2 撤回；v1 改价与撤回只认账户挂单。
+v2 `ListingSummaryV2` 带 `seller_verified`：免登录挂单为 `false`，`seller_name` 是登记人自填的游戏角色名，目录、详情与购买确认页标注“卖家自填、未验证”。`ListingSummaryV2.seller_name` 在两侧契约都按单行文本校验，上限 256 字节（账户用户名的写入口径；自填名上限 128 字节）。Admin `AdminListingV2` 的 `seller_user_id` 是必有键的可空 UUID，免登录挂单为 `null`，此时 `seller_name` 就是自填游戏角色名（公开与 Admin 读取都取 `COALESCE(seller_game_name, 账户用户名)`，不另设字段），Admin 页面标注“卖家自填、未验证”。免登录挂单不能改价，只能由同名（不区分大小写）的已登录账户经 v2 撤回；v1 改价与撤回只认账户挂单。
 
 能力接口始终公告有效开关与配置费率 `fee_bps`。开启时，登记就绪读取失败或耗尽 1 秒预算仍返回 200，标记未就绪。外层请求预算先耗尽时返回 `504 timeout`。登记世界必须在准入列表内并处于启用、可用状态。第三方解析结果由本人视图给出安全原因，目录接口只报告本站读取结果。
 
