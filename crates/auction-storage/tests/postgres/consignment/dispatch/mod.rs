@@ -10,6 +10,7 @@ mod expired_sweep;
 mod first_round;
 pub(in crate::consignment) mod fixture;
 mod generic_guard;
+mod manual_reconcile_stage;
 mod order_recheck;
 mod recheck_consumer;
 mod recipient_gate;

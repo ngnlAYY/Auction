@@ -1,4 +1,9 @@
 //! 恢复后外部核对的隔离与未决阻塞写入；每条投递独立加锁并追加审计。
+//!
+//! 寄售轮投递被收口为 `manual_reconcile` 时该腿阶段变为未知（订单态 reconcile）：两个写入函数只把所属
+//! 合同收进批次集合，由批处理在全部投递处理完之后、提交之前统一经订单阶段入口记一次变更（不变量 3）。
+
+use std::collections::BTreeSet;
 
 use auction_application::core::ApplicationError;
 use auction_application::recovery::{
@@ -15,6 +20,9 @@ use super::{
     EXTERNAL_RECOVERY_QUARANTINE_ACTION, EXTERNAL_RECOVERY_QUARANTINE_FAILURE_CODE,
     EXTERNAL_RECOVERY_UNRESOLVED_FAILURE_CODE, load_expectation,
 };
+use crate::database::consignment::commands::errors::WriteError;
+use crate::database::consignment::deposit::primitives::database_now;
+use crate::database::consignment::reads::orders::record_order_stage_change_in_tx;
 use crate::database::delivery::audit::{self as delivery_audit, DeliveryAudit};
 use crate::database::{storage_error, storage_error_from};
 
@@ -24,6 +32,7 @@ pub(super) async fn quarantine_one(
     actor_id: &str,
     candidate: &ExternalRecoveryQuarantineMatch,
     now: Timestamp,
+    consignment_contracts: &mut BTreeSet<Uuid>,
 ) -> Result<ExternalRecoveryQuarantineOutcome, ApplicationError> {
     let row = sqlx::query(
         "SELECT status, fencing_version FROM public.deliveries WHERE id = $1 FOR UPDATE",
@@ -179,6 +188,7 @@ pub(super) async fn quarantine_one(
     let attempt_count: i32 = updated
         .try_get("attempt_count")
         .map_err(|error| storage_error_from(error, "读取隔离后尝试次数失败"))?;
+    collect_consignment_contract(transaction, candidate.delivery_id, consignment_contracts).await?;
 
     delivery_audit::append(
         transaction,
@@ -218,6 +228,7 @@ pub(super) async fn block_unresolved_one(
     actor_id: &str,
     block: &ExternalRecoveryUnresolvedBlock,
     now: Timestamp,
+    consignment_contracts: &mut BTreeSet<Uuid>,
 ) -> Result<ExternalRecoveryQuarantineOutcome, ApplicationError> {
     let row = sqlx::query(
         "SELECT status, fencing_version FROM public.deliveries WHERE id = $1 FOR UPDATE",
@@ -299,6 +310,7 @@ pub(super) async fn block_unresolved_one(
     let attempt_count: i32 = updated
         .try_get("attempt_count")
         .map_err(|error| storage_error_from(error, "读取阻塞后尝试次数失败"))?;
+    collect_consignment_contract(transaction, block.delivery_id, consignment_contracts).await?;
     delivery_audit::append(
         transaction,
         DeliveryAudit {
@@ -325,4 +337,48 @@ pub(super) async fn block_unresolved_one(
     .await
     .map_err(|error| storage_error_from(error, "写入恢复阻塞审计失败"))?;
     Ok(ExternalRecoveryQuarantineOutcome::blocked(block.delivery_id, next_fencing))
+}
+
+/// 刚收口的投递若是寄售轮投递，把所属合同收进批次集合；非寄售投递没有轮行，不收。
+async fn collect_consignment_contract(
+    transaction: &mut crate::database::TrackedTransaction<'_, Postgres>,
+    delivery_id: Uuid,
+    consignment_contracts: &mut BTreeSet<Uuid>,
+) -> Result<(), ApplicationError> {
+    let contract_id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT contract_id FROM public.consignment_dispatch_rounds WHERE delivery_id = $1",
+    )
+    .bind(delivery_id)
+    .fetch_optional(&mut **transaction)
+    .await
+    .map_err(|error| storage_error_from(error, "读取恢复投递所属寄售合同失败"))?;
+    consignment_contracts.extend(contract_id);
+    Ok(())
+}
+
+/// 本批收口的寄售合同逐个记订单阶段变更：事件与权利刷新与收口同事务（不变量 3）。
+///
+/// 锁序：调用方须在全部投递行锁取齐之后、提交之前调用；按 `contract_id` 升序（集合自带顺序）逐个取入口的
+/// 锁。若在逐条处理中途调用，本事务会持某合同的入口锁再去等下一条投递行，而并发的寄售写者可能正持那条
+/// 投递行、接下来要取同一合同的入口锁，形成环。
+pub(super) async fn record_consignment_order_stages(
+    transaction: &mut crate::database::TrackedTransaction<'_, Postgres>,
+    consignment_contracts: BTreeSet<Uuid>,
+) -> Result<(), ApplicationError> {
+    for contract_id in consignment_contracts {
+        record_order_stage(transaction, contract_id).await.map_err(|error| {
+            tracing::warn!(%error, %contract_id, "恢复核对记寄售订单阶段变更失败");
+            storage_error("恢复核对记寄售订单阶段变更失败")
+        })?;
+    }
+    Ok(())
+}
+
+/// 以数据库时钟记一个合同的订单阶段变更。
+async fn record_order_stage(
+    transaction: &mut crate::database::TrackedTransaction<'_, Postgres>,
+    contract_id: Uuid,
+) -> Result<(), WriteError> {
+    let now = database_now(transaction).await?;
+    record_order_stage_change_in_tx(transaction, contract_id, now).await
 }

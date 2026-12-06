@@ -678,7 +678,7 @@ auction-cli --config-dir /etc/auction recovery external-reconcile \
 - 完整流程与人工核对项见[ops/deploy/RECOVERY.md#6-外部历史核对与启动](../../ops/deploy/RECOVERY.md#6-外部历史核对与启动)；暂停参数的含义见[运行时开关](#运行时开关)，结果未知时用同一命令 ID 与参数原样重试。
 - 命令要求 Worker 已处于全局暂停；未暂停时 Worker control 返回 `409 not_paused`，请求不发往远端。扫描只读；除显式 `--apply` 的本地隔离外不执行 Send/Take/Return、不标记已读、不写远端。
 - 第一阶段枚举 `--cutoff` 之后的 Sent 与 Read Mail 摘要（`--maximum-pages` 每世界上限）并读取最多 `--maximum-forum-threads` 个已发布主题；第二阶段只为列表投影匹配的候选 MID 读取详情。列表标题/收件人是截断投影，只有详情完整收件人、完整标题、发送时间与冻结发送预期（金额、COD、装备 EID；已领取时只按身份）全部一致才形成精确匹配。
-- `--apply` 把当前仍为 `pending`/`claimed` 且 fence 未变的精确匹配投递改为 `manual_reconcile`，在同事务追加 `delivery_external_quarantines` 与审计；不重发、不领取、不改写资金或结算。重复扫描或同 `--scan-id` 重放幂等跳过。Admin 仍用既有 `manual_reconcile` 动作人工处置。
+- `--apply` 把当前仍为 `pending`/`claimed` 且 fence 未变的精确匹配投递改为 `manual_reconcile`，在同事务追加 `delivery_external_quarantines` 与审计，寄售轮投递被收口时还同事务追加[订单阶段事件](../../docs/contracts/realtime.md#寄售订单阶段事件)；不重发、不领取、不改写资金或结算。重复扫描或同 `--scan-id` 重放幂等跳过。Admin 仍用既有 `manual_reconcile` 动作人工处置。
 - 回执 `auction-external-recovery.v1`（0600、不覆盖）记录扫描完整性（`sent_complete`/`read_mail_complete`/`errors`）、候选/精确/歧义/资产不一致计数、计划与已隔离投递、恢复库缺少的已读入站 MID 及论坛新楼层。扫描不完整、Worker 在扫描期间解除暂停或详情读取失败时，回执如实标记；`未观察到` 不能证明未发送，恢复库缺少的邮件/帖子必须人工核对。
 - `apply_outcome`：演练为 `null`；`completed` 表示隔离与阻塞都已提交；`block_failed` 表示隔离事务已提交而阻塞事务返回错误（结果可能未知），此时先写回执（`blocked` 为空）再以错误退出。隔离、阻塞与回执写入的错误都带 `scan_id`：结果未知时用同一 `--scan-id` 与新的 `--receipt` 路径原样重放，已处理项幂等跳过。
 - 完成后按核对结果恢复外部访问；隔离只表示“备份后可能已寄出”，对应义务仍需 Admin/Worker 用真实 Sent 证据或人工证明收口。

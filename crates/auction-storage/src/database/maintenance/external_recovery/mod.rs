@@ -4,7 +4,8 @@
 //! pending/claimed Send 投递改用恢复库 payload 重建世界/收件人/资产身份。两种情况都不展开
 //! 正文、Cookie 或凭据。
 //! 隔离在单事务内重新锁定投递、核对 fence 与当前发送身份，然后把 pending/claimed 改为
-//! `manual_reconcile` 并追加隔离事实与审计；无法唯一归属 Sent 的未决投递只做本地阻塞。
+//! `manual_reconcile` 并追加隔离事实与审计；无法唯一归属 Sent 的未决投递只做本地阻塞。寄售轮投递被
+//! 隔离或阻塞时，提交前经订单阶段入口同事务追加订单阶段事件（不是资金/结算事实）。
 //! 绝不重发、领取或改写资金/结算事实。
 
 use std::collections::BTreeSet;
@@ -26,7 +27,7 @@ use crate::database::{TrackedPool, storage_error, storage_error_from};
 
 mod quarantine;
 
-use quarantine::{block_unresolved_one, quarantine_one};
+use quarantine::{block_unresolved_one, quarantine_one, record_consignment_order_stages};
 
 /// 恢复核对隔离的审计动作；只表示本地状态收口，不证明发送、领取或收款。
 pub const EXTERNAL_RECOVERY_QUARANTINE_ACTION: &str = "delivery.external_recovery_quarantine";
@@ -201,11 +202,20 @@ impl ExternalRecoveryStore for DatabaseStore {
                 .await
                 .map_err(|error| storage_error_from(error, "开启恢复隔离事务失败"))?;
             let mut outcomes = Vec::with_capacity(matches.len());
+            let mut consignment_contracts = BTreeSet::new();
             for candidate in matches {
-                let outcome =
-                    quarantine_one(&mut transaction, scan_id, &actor_id, &candidate, now).await?;
+                let outcome = quarantine_one(
+                    &mut transaction,
+                    scan_id,
+                    &actor_id,
+                    &candidate,
+                    now,
+                    &mut consignment_contracts,
+                )
+                .await?;
                 outcomes.push(outcome);
             }
+            record_consignment_order_stages(&mut transaction, consignment_contracts).await?;
             transaction
                 .commit()
                 .await
@@ -250,11 +260,20 @@ impl ExternalRecoveryStore for DatabaseStore {
                 .await
                 .map_err(|error| storage_error_from(error, "开启恢复阻塞事务失败"))?;
             let mut outcomes = Vec::with_capacity(blocks.len());
+            let mut consignment_contracts = BTreeSet::new();
             for block in blocks {
-                let outcome =
-                    block_unresolved_one(&mut transaction, scan_id, &actor_id, &block, now).await?;
+                let outcome = block_unresolved_one(
+                    &mut transaction,
+                    scan_id,
+                    &actor_id,
+                    &block,
+                    now,
+                    &mut consignment_contracts,
+                )
+                .await?;
                 outcomes.push(outcome);
             }
+            record_consignment_order_stages(&mut transaction, consignment_contracts).await?;
             transaction
                 .commit()
                 .await
