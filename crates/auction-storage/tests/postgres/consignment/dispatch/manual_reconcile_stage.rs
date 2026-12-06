@@ -1,8 +1,9 @@
-//! 寄售轮投递被通用路径收口为人工对账时的订单阶段入口：外部恢复的隔离与未决阻塞（C-3）只为寄售轮投递
-//! 记一次订单阶段变更。
+//! 寄售轮投递或履约行被通用路径收口为人工对账、又被 Admin 重排时的订单阶段入口：外部恢复的隔离与未决阻塞
+//! （C-3）只为寄售轮投递记一次订单阶段变更，Admin 对账重试重置寄售履约行（C-4）同事务记变更并刷新权利。
 //!
-//! 保护不变量 3：订单阶段事件与它所描述的投递事实同事务提交、同事务回滚。
+//! 保护不变量 3：订单阶段事件与权利新版本与它所描述的投递 / 履约事实同事务提交、同事务回滚。
 
+use auction_application::delivery::{DeliveryAdminAction, DeliveryAdminCommand, DeliveryAdminPort};
 use auction_application::recovery::{
     EXTERNAL_RECOVERY_AMBIGUOUS_REASON, ExternalRecoveryQuarantineMatch, ExternalRecoveryStore,
     ExternalRecoveryUnresolvedBlock,
@@ -15,7 +16,7 @@ use uuid::Uuid;
 
 use super::super::contracts::fixture::{CONTRACT, OBLIGATION_1};
 use super::super::order_stage::{
-    assert_stage_recorded, inject_stage_event_failure, remove_stage_event_failure,
+    assert_stage_recorded, inject_stage_event_failure, remove_stage_event_failure, right_history,
     stage_event_count, stage_head,
 };
 use super::fixture::{Seeded, round_key, uuid};
@@ -74,6 +75,17 @@ async fn delivery_status(pool: &PgPool, delivery_id: Uuid) -> String {
         .fetch_one(pool)
         .await
         .expect("读取投递状态")
+}
+
+async fn payment_execution_state(pool: &PgPool) -> String {
+    sqlx::query_scalar(
+        "SELECT execution_state FROM public.settlement_obligation_fulfillments
+         WHERE obligation_id = $1::uuid",
+    )
+    .bind(OBLIGATION_1)
+    .fetch_one(pool)
+    .await
+    .expect("付款腿履约行")
 }
 
 /// 一条不属于任何寄售轮的待发送结算投递。
@@ -176,4 +188,72 @@ async fn postgres_consignment_external_recovery_quarantine_records_order_stage_i
     assert_eq!(delivery_status(pool, seeded.delivery_id).await, "manual_reconcile");
     let state = assert_stage_recorded(pool, &seeded.runtime, contract, head).await;
     assert_eq!(state, "reconcile");
+}
+
+fn reconcile_retry(delivery_id: Uuid, fencing_version: i64) -> DeliveryAdminCommand {
+    let action = DeliveryAdminAction::ReconcileRetry;
+    DeliveryAdminCommand {
+        command_id: Uuid::new_v4(),
+        delivery_id,
+        expected_fencing_version: fencing_version,
+        action,
+        actor_id: "admin".to_owned(),
+        failure_code: None,
+        external_reference: None,
+        request_id: None,
+        request_hash: action.request_hash(delivery_id, fencing_version, None, None, "admin"),
+    }
+}
+
+/// Admin 对账重试重置寄售履约行（C-4）：付款腿履约行转人工、轮投递被恢复核对阻塞之后，Admin 把投递重排回
+/// `pending`、履约行重置为 `enqueued`，同事务记订单阶段变更——事件里的订单态等于即时投影（awaiting_payment），
+/// 买方续办动作恢复；注入事件写入失败时 Admin 命令整笔回滚，投递、履约行、事件与权利都不变。
+#[tokio::test]
+async fn postgres_consignment_admin_reconcile_retry_records_order_stage_and_rights() {
+    let seeded = Seeded::purchased().await;
+    let pool = seeded.pool();
+    let contract = uuid(CONTRACT);
+    let fence = leased(&seeded).await;
+    sqlx::query(
+        "UPDATE public.settlement_obligation_fulfillments
+         SET execution_state = 'manual_reconcile', claim_token = NULL, claimed_at = NULL,
+             claim_expires_at = NULL, completed_at = statement_timestamp(),
+             state_version = state_version + 1,
+             last_error_code = 'consignment_dispatch_identity_mismatch',
+             updated_at = statement_timestamp()
+         WHERE obligation_id = $1::uuid",
+    )
+    .bind(OBLIGATION_1)
+    .execute(pool)
+    .await
+    .expect("付款腿履约行转人工");
+    block(&seeded.runtime, seeded.delivery_id, fence).await;
+    let head = stage_head(pool, contract).await;
+    let buyer = right_history(pool, contract, "buyer").await;
+    assert_eq!(buyer.last().map(|(_, _, actions)| actions.len()), Some(0), "{buyer:?}");
+
+    inject_stage_event_failure(pool).await;
+    let failed = seeded.runtime.execute(reconcile_retry(seeded.delivery_id, fence + 1)).await;
+    assert!(failed.is_err(), "订单阶段事件写入失败时 Admin 重排必须失败：{failed:?}");
+    assert_eq!(delivery_status(pool, seeded.delivery_id).await, "manual_reconcile");
+    assert_eq!(payment_execution_state(pool).await, "manual_reconcile");
+    assert_eq!(stage_head(pool, contract).await, head);
+    assert_eq!(right_history(pool, contract, "buyer").await, buyer);
+
+    remove_stage_event_failure(pool).await;
+    let result = seeded
+        .runtime
+        .execute(reconcile_retry(seeded.delivery_id, fence + 1))
+        .await
+        .expect("Admin 对账重试");
+    assert_eq!(result.snapshot.status, "pending");
+    assert_eq!(payment_execution_state(pool).await, "enqueued");
+    let state = assert_stage_recorded(pool, &seeded.runtime, contract, head).await;
+    assert_eq!(state, "awaiting_payment");
+    let refreshed = right_history(pool, contract, "buyer").await;
+    assert_eq!(
+        refreshed.last().map(|(_, state, actions)| (state.as_str(), actions.clone())),
+        Some(("active", vec!["continue_order".to_owned()])),
+        "重排后买方重新可续办：{refreshed:?}"
+    );
 }
