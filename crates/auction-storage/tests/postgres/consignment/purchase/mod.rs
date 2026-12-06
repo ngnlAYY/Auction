@@ -4,7 +4,7 @@
 mod atomicity;
 mod commands;
 mod dispatch_gate;
-mod fixture;
+pub(super) mod fixture;
 mod funding_guard;
 mod guards;
 mod orders;

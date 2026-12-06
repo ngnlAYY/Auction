@@ -8,8 +8,9 @@ use auction_application::consignment::{
 };
 use auction_domain::UserId;
 use auction_domain::consignment::{
-    FeeBps, ForcedTerminationFacts, ListingEquipmentIdentity, ListingError, ListingTransition,
-    ListingTrigger, check_anonymous_listing_history, check_listing_history, transition_listing,
+    FeeBps, ForcedTerminationFacts, ListingEquipmentIdentity, ListingError, ListingNote,
+    ListingTransition, ListingTrigger, check_anonymous_listing_history, check_listing_history,
+    transition_listing,
 };
 use sqlx::PgConnection;
 
@@ -202,6 +203,8 @@ async fn execute(
                 identity: &input.identity,
                 fee_bps: fee,
                 service_epoch: control.enabled_epoch,
+                seller_note: command.input.seller_note.map(ListingNote::as_str),
+                allow_offers: command.input.allow_offers && anonymous_name.is_none(),
             },
             listing,
             now,

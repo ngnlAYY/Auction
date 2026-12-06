@@ -163,6 +163,18 @@ impl LogicalReplayKey {
         if let Some(name) = anonymous_name {
             update_text(&mut mac, name.as_str().as_bytes())?;
         }
+        // 兼容历史 v1 MAC：仅当填写备注或开启议价开关时追加扩展字段，保持历史无备注/关议价向量逐字节一致。
+        if input.seller_note.is_some() || input.allow_offers {
+            mac.update(b"\0v2_interaction");
+            match input.seller_note {
+                Some(note) => {
+                    mac.update(&[1]);
+                    update_text(&mut mac, note.as_str().as_bytes())?;
+                }
+                None => mac.update(&[0]),
+            }
+            mac.update(&[u8::from(input.allow_offers)]);
+        }
         let tag = mac.sign();
         let bytes = tag.as_ref().try_into().map_err(unavailable)?;
         Ok(RegistrationRequestMac::new(bytes))

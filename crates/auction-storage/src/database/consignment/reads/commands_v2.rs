@@ -6,7 +6,7 @@
 
 use auction_application::consignment::{
     ConsignmentFuture, OwnedCommandReadV2, OwnedCommandV2, OwnedDepositDecision, PurchaseOutcome,
-    RelistReceipt, ReservationReceipt, WithdrawDepositReceipt,
+    RelistReceipt, ReservationReceipt, UpdateListingDetailsOutcome, WithdrawDepositReceipt,
 };
 use auction_domain::{CommandId, UserId};
 use serde_json::Value;
@@ -18,6 +18,10 @@ use crate::database::consignment::commands::DepositReceipt;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::StoredReceipt;
 use crate::database::consignment::deposit::decode_rejection;
+use crate::database::consignment::interaction::{
+    decode_owned_accept_offer, decode_owned_create_comment, decode_owned_create_offer,
+    decode_owned_reject_offer, decode_owned_update_details, decode_owned_withdraw_offer,
+};
 use crate::database::consignment::purchase::decode_owned_purchase;
 
 impl OwnedCommandReadV2 for DatabaseStore {
@@ -45,7 +49,11 @@ async fn owned_command_v2(
          FROM public.consignment_commands
          WHERE command_id = $1 AND schema_version = 2
            AND actor_kind = 'public_user' AND actor_ref = $2
-           AND operation IN ('purchase', 'relist', 'withdraw', 'issue_reservation')",
+           AND operation IN (
+               'purchase', 'relist', 'withdraw', 'issue_reservation',
+               'update_details', 'create_comment', 'create_offer',
+               'withdraw_offer', 'accept_offer', 'reject_offer'
+           )",
     )
     .bind(command_id.as_uuid())
     .bind(actor.as_uuid().to_string())
@@ -54,13 +62,16 @@ async fn owned_command_v2(
     let Some(row) = row else {
         return Ok(None);
     };
-    // 四种命令的账本目标都是挂单；其他目标说明行与操作不符。
-    if row.try_get::<Option<&str>, _>("target_kind")? != Some("listing") {
+    let operation: String = row.try_get("operation")?;
+    let expected_target_kind = match operation.as_str() {
+        "withdraw_offer" | "accept_offer" | "reject_offer" => "offer",
+        _ => "listing",
+    };
+    if row.try_get::<Option<&str>, _>("target_kind")? != Some(expected_target_kind) {
         return Err(corrupt());
     }
     let target: Option<Uuid> = row.try_get("target_id")?;
     let target = target.ok_or_else(corrupt)?;
-    let operation: String = row.try_get("operation")?;
     let stored = StoredReceipt {
         status: row.try_get("result_status")?,
         code: row.try_get("result_code")?,
@@ -85,6 +96,57 @@ async fn owned_command_v2(
             command_id,
             target,
             |receipt: &ReservationReceipt| receipt.listing_id,
+        )?),
+        "update_details" => {
+            match decode_owned_update_details(
+                stored.status,
+                stored.code,
+                stored.body,
+                command_id,
+                target,
+            )? {
+                UpdateListingDetailsOutcome::Accepted(receipt) => {
+                    OwnedCommandV2::UpdateDetails(Ok(receipt))
+                }
+                UpdateListingDetailsOutcome::Rejected(rejection) => {
+                    OwnedCommandV2::UpdateDetails(Err(rejection))
+                }
+            }
+        }
+        "create_comment" => OwnedCommandV2::CreateComment(decode_owned_create_comment(
+            stored.status,
+            stored.code,
+            stored.body,
+            command_id,
+            target,
+        )?),
+        "create_offer" => OwnedCommandV2::CreateOffer(decode_owned_create_offer(
+            stored.status,
+            stored.code,
+            stored.body,
+            command_id,
+            target,
+        )?),
+        "withdraw_offer" => OwnedCommandV2::WithdrawOffer(decode_owned_withdraw_offer(
+            stored.status,
+            stored.code,
+            stored.body,
+            command_id,
+            target,
+        )?),
+        "accept_offer" => OwnedCommandV2::AcceptOffer(decode_owned_accept_offer(
+            stored.status,
+            stored.code,
+            stored.body,
+            command_id,
+            target,
+        )?),
+        "reject_offer" => OwnedCommandV2::RejectOffer(decode_owned_reject_offer(
+            stored.status,
+            stored.code,
+            stored.body,
+            command_id,
+            target,
         )?),
         _ => return Err(corrupt()),
     };

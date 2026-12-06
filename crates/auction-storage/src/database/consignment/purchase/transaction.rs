@@ -5,8 +5,11 @@
 //! 事件与回执同事务提交，任一步失败整笔回滚；成交金额与 D0 只由冻结价格、费率与策略推出。
 
 use auction_application::consignment::{
-    ConsignmentError, PurchaseCommand, PurchaseOutcome, PurchaseReceipt,
+    ConsignmentError, INTERACTION_RESULT_LISTING_SOLD, INTERACTION_RESULT_OFFER_ACCEPTED,
+    PurchaseCommand, PurchaseOutcome, PurchaseReceipt, format_listing_sold_body,
+    format_offer_accepted_body,
 };
+use auction_application::core::RequestHash;
 use auction_application::settlement::{FundingError, FundingPreflightFact};
 use auction_domain::consignment::dispatch::{DispatchRoundKey, dispatch_ref};
 use auction_domain::consignment::purchase::{
@@ -14,8 +17,9 @@ use auction_domain::consignment::purchase::{
     build_purchase_sale_terms, decide_purchase,
 };
 use auction_domain::consignment::{
-    ConsignmentContract, ConsignmentContractCore, ListingEquipmentIdentity, OrderState,
-    build_consignment_obligations, settlement_world_code,
+    ConsignmentContract, ConsignmentContractCore, ListingEquipmentIdentity, ListingPrice,
+    ListingVersion, OfferCancelReason, OrderState, build_consignment_obligations,
+    settlement_world_code,
 };
 use auction_domain::{CommandId, ConsignmentContractId, UserId, legacy_natural_key_uuid};
 use auction_time::Timestamp;
@@ -23,17 +27,23 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::PurchaseRepository;
-use super::content::{FirstDispatchRequest, frozen_identity};
+use super::content::{FirstDispatchContentSource, FirstDispatchRequest, frozen_identity};
 use super::facts::{PurchaseLoad, load_purchase, lock_listing_row};
 use super::ledger::{
     Arbitration, CommandIdentity, Operation, StoredReceipt, arbitrate, insert_receipt,
     rejection_receipt,
 };
+use crate::database::DatabaseStore;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::session::DepositTransaction;
 use crate::database::consignment::contracts::graph::write_graph_in_conn;
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::dispatch::create_first_round_in_tx;
+use crate::database::consignment::interaction::{
+    ConsignmentNoticeCategory, InteractionCommandIdentity, InteractionOperation,
+    cancel_pending_offers_in_tx, insert_interaction_receipt,
+    maybe_enqueue_interaction_notice_in_tx,
+};
 use crate::database::consignment::reads::orders::record_order_stage_change_in_tx;
 use crate::database::consignment::rights::register_contract_rights_in_tx;
 
@@ -50,11 +60,31 @@ pub(super) struct PurchaseCall<'a> {
     pub(super) funding: Option<Result<FundingPreflightFact, FundingError>>,
 }
 
+/// 成交写入来源：直接一口价购买，或卖家同意寄售砍价。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::database::consignment) enum SaleOrigin {
+    Purchase,
+    AcceptOffer { offer_id: Uuid },
+}
+
+/// 寄售成交共用提交参数（`purchase` 与 `accept_offer` 复用同一合同与义务图管线）。
+pub(in crate::database::consignment) struct CommitSaleInput<'a> {
+    pub(in crate::database::consignment) store: &'a DatabaseStore,
+    pub(in crate::database::consignment) content: &'a dyn FirstDispatchContentSource,
+    pub(in crate::database::consignment) policy: auction_domain::consignment::ConsignmentSalePolicy,
+    pub(in crate::database::consignment) command_id: CommandId,
+    pub(in crate::database::consignment) request_hash: RequestHash,
+    pub(in crate::database::consignment) request_id: Option<&'a str>,
+    pub(in crate::database::consignment) buyer_user_id: UserId,
+    pub(in crate::database::consignment) expected_listing_version: ListingVersion,
+    pub(in crate::database::consignment) origin: SaleOrigin,
+}
+
 /// 一个购买事务（一次重试尝试）。
 pub(super) async fn purchase_in_tx(
     call: &PurchaseCall<'_>,
     tx: &mut DepositTransaction<'_, '_>,
-) -> Result<PurchaseOutcome, WriteError> {
+) -> Result<(PurchaseOutcome, bool), WriteError> {
     let command = call.command;
     let listing_id = command.input.listing_id;
     let identity = CommandIdentity {
@@ -66,14 +96,16 @@ pub(super) async fn purchase_in_tx(
         request_id: command.request_id.as_deref(),
     };
     match arbitrate(tx.connection(), &identity).await? {
-        Arbitration::Replay(stored) => return decode_replay(&stored, command.command_id),
+        Arbitration::Replay(stored) => {
+            return Ok((decode_replay(&stored, command.command_id)?, false));
+        }
         Arbitration::First => {}
     }
     let now = database_now(tx.connection()).await?;
     let Some(listing) = lock_listing_row(tx.connection(), listing_id).await? else {
         // 挂单不存在：没有可挂靠回执的目标，确定拒绝不入账；预读后才出现则要求原样重试。
         return match call.pre_read_seller {
-            None => Ok(PurchaseOutcome::Rejected(PurchaseRejection::ListingNotActive)),
+            None => Ok((PurchaseOutcome::Rejected(PurchaseRejection::ListingNotActive), false)),
             Some(_) => Err(ConsignmentError::Unavailable.into()),
         };
     };
@@ -91,43 +123,56 @@ pub(super) async fn purchase_in_tx(
         Err(rejection) => {
             let receipt = rejection_receipt(&identity, rejection.http_status(), rejection.code())?;
             insert_receipt(tx.connection(), &identity, &receipt, now).await?;
-            Ok(PurchaseOutcome::Rejected(rejection))
+            Ok((PurchaseOutcome::Rejected(rejection), false))
         }
-        Ok(grant) => write_purchase(call, tx, &identity, load, &grant, now).await,
+        Ok(grant) => {
+            let input = CommitSaleInput {
+                store: call.repository.store(),
+                content: call.repository.content().as_ref(),
+                policy: call.repository.policy(),
+                command_id: command.command_id,
+                request_hash: command.request_hash,
+                request_id: command.request_id.as_deref(),
+                buyer_user_id: command.buyer_user_id,
+                expected_listing_version: command.input.expected_version,
+                origin: SaleOrigin::Purchase,
+            };
+            let (receipt, notified) = commit_sale_in_tx(&input, load, &grant, now, tx).await?;
+            Ok((PurchaseOutcome::Purchased(receipt), notified))
+        }
     }
 }
 
-async fn write_purchase(
-    call: &PurchaseCall<'_>,
-    tx: &mut DepositTransaction<'_, '_>,
-    identity: &CommandIdentity<'_>,
+/// 寄售成交共有事务体：`purchase` 与寄售 `accept_offer` 共用。返回回执与是否入队了 MM 通知。
+pub(in crate::database::consignment) async fn commit_sale_in_tx(
+    input: &CommitSaleInput<'_>,
     load: PurchaseLoad,
     grant: &PurchaseGrant,
     now: Timestamp,
-) -> Result<PurchaseOutcome, WriteError> {
-    let command = call.command;
+    tx: &mut DepositTransaction<'_, '_>,
+) -> Result<(PurchaseReceipt, bool), WriteError> {
     let listing = load.facts.listing;
     let Some(context) = load.context else {
         return Err(WriteError::invariant("consignment_purchase_context"));
     };
     let terms = build_purchase_sale_terms(PurchaseSaleInput {
         committed_at: now,
-        buyer_user_id: command.buyer_user_id,
+        buyer_user_id: input.buyer_user_id,
         frozen_buyer_identity: context.buyer_identity.clone(),
         // 冻结的是成交所依据的版本；成交后的新版本记在回执与事件里。
-        listing_version: command.input.expected_version,
+        listing_version: input.expected_listing_version,
         grant: grant.clone(),
-        policy: call.repository.policy,
+        policy: input.policy,
     })
     .map_err(contract_error)?;
     let contract_id = ConsignmentContractId::from_uuid(legacy_natural_key_uuid(
         CONTRACT_ID_NAMESPACE,
-        &[command.command_id.as_uuid().as_bytes()],
+        &[input.command_id.as_uuid().as_bytes()],
     ));
     let contract = ConsignmentContract::Sale {
         core: ConsignmentContractCore {
             contract_id,
-            origin_command_id: command.command_id,
+            origin_command_id: input.command_id,
             listing_id: listing.listing_id,
             position_id: context.position.position_id,
             generation: grant.generation,
@@ -143,29 +188,80 @@ async fn write_purchase(
     };
     let graph = build_consignment_obligations(&contract).map_err(contract_error)?;
 
-    // 写序：回执行 → 合同图 → 首轮 → position → 事件 → 挂单。回执先行，使后续行的同事务核对可见命令。
-    let receipt = StoredReceipt {
-        status: 201,
-        code: "ok".to_owned(),
-        body: json!({
-            "schema_version": 2,
-            "operation": Operation::Purchase.as_str(),
-            "disposition": "purchased",
-            "command_id": command.command_id.as_uuid().to_string(),
-            "listing_id": listing.listing_id,
-            "listing_version": grant.listing_version_after.value(),
-            "state": "sale_pending",
-            "contract_id": contract_id.as_uuid(),
-            "contract_version": 1,
-            "equipment_id": context.position.equipment_id,
-            "world": settlement_world_code(listing.world),
-            "price": grant.price.value(),
-            "order_state": "awaiting_payment",
-        }),
-    };
-    insert_receipt(tx.connection(), identity, &receipt, now).await?;
+    // 写序：回执行 → 合同图 → 首轮 → position → 砍价接受/清理 → 事件 → 挂单。
+    let world_code = settlement_world_code(listing.world);
+    match input.origin {
+        SaleOrigin::Purchase => {
+            let identity = CommandIdentity {
+                command_id: input.command_id.as_uuid(),
+                user_id: input.buyer_user_id.as_uuid(),
+                operation: Operation::Purchase,
+                listing_id: listing.listing_id,
+                digest: input.request_hash,
+                request_id: input.request_id,
+            };
+            let receipt = StoredReceipt {
+                status: 201,
+                code: "ok".to_owned(),
+                body: json!({
+                    "schema_version": 2,
+                    "operation": Operation::Purchase.as_str(),
+                    "disposition": "purchased",
+                    "command_id": input.command_id.as_uuid().to_string(),
+                    "listing_id": listing.listing_id,
+                    "listing_version": grant.listing_version_after.value(),
+                    "state": "sale_pending",
+                    "contract_id": contract_id.as_uuid(),
+                    "contract_version": 1,
+                    "equipment_id": context.position.equipment_id,
+                    "world": world_code,
+                    "price": grant.price.value(),
+                    "order_state": "awaiting_payment",
+                }),
+            };
+            insert_receipt(tx.connection(), &identity, &receipt, now).await?;
+        }
+        SaleOrigin::AcceptOffer { offer_id } => {
+            let identity = InteractionCommandIdentity {
+                command_id: input.command_id.as_uuid(),
+                user_id: load.facts.seller.user_id.as_uuid(),
+                operation: InteractionOperation::AcceptOffer,
+                target_id: offer_id,
+                digest: input.request_hash,
+                request_id: input.request_id,
+            };
+            let receipt = crate::database::consignment::commands::ledger::StoredReceipt {
+                status: 200,
+                code: "ok".to_owned(),
+                body: json!({
+                    "schema_version": 2,
+                    "operation": InteractionOperation::AcceptOffer.as_str(),
+                    "disposition": "offer_accepted",
+                    "command_id": input.command_id.as_uuid().to_string(),
+                    "offer_id": offer_id,
+                    "listing_id": listing.listing_id,
+                    "listing_version": grant.listing_version_after.value(),
+                    "state": "sale_pending",
+                    "contract_id": contract_id.as_uuid(),
+                    "contract_version": 1,
+                    "equipment_id": context.position.equipment_id,
+                    "world": world_code,
+                    "price": grant.price.value(),
+                    "order_state": "awaiting_payment",
+                }),
+            };
+            insert_interaction_receipt(
+                tx.connection(),
+                &identity,
+                Some(listing.listing_id),
+                &receipt,
+                now,
+            )
+            .await?;
+        }
+    }
+
     write_graph_in_conn(tx.connection(), &graph).await?;
-    // 不变量 1、3：买方与卖方权利和合同同事务登记；同合同同角色至多一行。
     register_contract_rights_in_tx(tx.connection(), contract_id.as_uuid(), now).await?;
 
     let payment = graph
@@ -189,29 +285,106 @@ async fn write_purchase(
         canonical_eid: &context.position.canonical_eid,
         payment,
     };
-    let content = call.repository.content.content(&request)?;
-    // 首轮行使的是买方交割权：冻结的权利人即收件受益人（买方），与投递收件人、权利行同源。
+    let content = input.content.content(&request)?;
     let frozen = frozen_identity(&request, content, &context.buyer_identity, &funding.uid)?;
     create_first_round_in_tx(tx.tracked(), &graph, &frozen).await?;
 
-    commit_position(tx, &context.position, listing.listing_id, grant, command.command_id, now)
+    commit_position(tx, &context.position, listing.listing_id, grant, input.command_id, now)
         .await?;
-    stage_sale_pending(tx, &listing, grant, command.command_id, now).await?;
-    // 不变量 3：订单阶段事件与权利刷新同成交事实同事务提交，回滚时一并消失。
+
+    // 砍价接受须在写完 Sale 合同后（consignment_guard_offer 同事务核对合同）且在清理其余 pending 之前。
+    if let SaleOrigin::AcceptOffer { offer_id } = input.origin {
+        let updated = sqlx::query(
+            "UPDATE public.consignment_offers
+             SET state = 'accepted',
+                 contract_id = $2,
+                 decision_command_id = $3,
+                 decided_at = $4,
+                 updated_at = GREATEST(updated_at, $4)
+             WHERE id = $1 AND state = 'pending'",
+        )
+        .bind(offer_id)
+        .bind(contract_id.as_uuid())
+        .bind(input.command_id.as_uuid())
+        .bind(now)
+        .execute(tx.connection())
+        .await?;
+        if updated.rows_affected() != 1 {
+            return Err(WriteError::invariant("consignment_accept_offer_update"));
+        }
+    }
+    cancel_pending_offers_in_tx(
+        tx.connection(),
+        listing.listing_id,
+        OfferCancelReason::ListingSold,
+        now,
+    )
+    .await?;
+
+    let event_kind = match input.origin {
+        SaleOrigin::Purchase => "purchased",
+        SaleOrigin::AcceptOffer { .. } => "offer_accepted",
+    };
+    stage_sale_pending(tx, &listing, grant, event_kind, input.command_id, now).await?;
     record_order_stage_change_in_tx(tx.connection(), contract_id.as_uuid(), now).await?;
 
-    Ok(PurchaseOutcome::Purchased(PurchaseReceipt {
-        command_id: command.command_id,
-        listing_id: listing.listing_id,
-        listing_version: grant.listing_version_after,
-        contract_id,
-        contract_version: 1,
-        equipment_id: context.position.equipment_id,
-        world: listing.world,
-        price: grant.price,
-        order_state: OrderState::AwaitingPayment,
-        replayed: false,
-    }))
+    let notified = match input.origin {
+        SaleOrigin::Purchase => {
+            let body = format_listing_sold_body(
+                world_code,
+                &context.item_name,
+                grant.price.value(),
+                grant.quote.seller_amount,
+            );
+            maybe_enqueue_interaction_notice_in_tx(
+                input.store,
+                tx,
+                input.command_id.as_uuid(),
+                listing.world,
+                load.facts.seller.user_id.as_uuid(),
+                ConsignmentNoticeCategory::Sale,
+                INTERACTION_RESULT_LISTING_SOLD,
+                body,
+            )
+            .await?
+        }
+        SaleOrigin::AcceptOffer { .. } => {
+            let body = format_offer_accepted_body(
+                world_code,
+                &context.item_name,
+                grant.price.value(),
+                &context.seller_identity,
+                true,
+            );
+            maybe_enqueue_interaction_notice_in_tx(
+                input.store,
+                tx,
+                input.command_id.as_uuid(),
+                listing.world,
+                input.buyer_user_id.as_uuid(),
+                ConsignmentNoticeCategory::Offer,
+                INTERACTION_RESULT_OFFER_ACCEPTED,
+                body,
+            )
+            .await?
+        }
+    };
+
+    Ok((
+        PurchaseReceipt {
+            command_id: input.command_id,
+            listing_id: listing.listing_id,
+            listing_version: grant.listing_version_after,
+            contract_id,
+            contract_version: 1,
+            equipment_id: context.position.equipment_id,
+            world: listing.world,
+            price: grant.price,
+            order_state: OrderState::AwaitingPayment,
+            replayed: false,
+        },
+        notified,
+    ))
 }
 
 fn payment_deadline(contract: &ConsignmentContract) -> Result<Timestamp, WriteError> {
@@ -262,11 +435,13 @@ async fn commit_position(
     Ok(())
 }
 
-/// 挂单 `available → sale_pending` 与同版本 `purchased` 事件；价格、快照与期限不变。
+/// 挂单 `available → sale_pending` 与同版本事件；`consignment_listings.price` 保持原挂单标价，
+/// 使 `consignment_check_listing_event` 的价格匹配始终成立（议价成交价格单独冻结于合同与回执）。
 async fn stage_sale_pending(
     tx: &mut DepositTransaction<'_, '_>,
     listing: &auction_domain::consignment::purchase::PurchaseListing,
     grant: &PurchaseGrant,
+    event_kind: &str,
     command_id: CommandId,
     now: Timestamp,
 ) -> Result<(), WriteError> {
@@ -275,12 +450,13 @@ async fn stage_sale_pending(
         "INSERT INTO public.consignment_events
             (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
              to_state, reason_code, price, occurred_at)
-         VALUES ($1, $2, $3, 'public_user', 'purchased', 'available', 'sale_pending', NULL, $4, $5)",
+         VALUES ($1, $2, $3, 'public_user', $4, 'available', 'sale_pending', NULL, $5, $6)",
     )
     .bind(listing.listing_id)
     .bind(version)
     .bind(command_id.as_uuid())
-    .bind(grant.price.value())
+    .bind(event_kind)
+    .bind(listing.price.value())
     .bind(now)
     .execute(tx.connection())
     .await?;
@@ -329,7 +505,14 @@ pub(super) fn decode_replay(
             .ok_or_else(|| WriteError::invariant("consignment_purchase_rejection_code"))?;
         return Ok(PurchaseOutcome::Rejected(rejection));
     }
-    let body = &stored.body;
+    Ok(PurchaseOutcome::Purchased(decode_sale_receipt_body(&stored.body, command_id)?))
+}
+
+/// 从已提交的 `purchase` 或寄售 `accept_offer` 回执正文解码 `PurchaseReceipt`。
+pub(in crate::database::consignment) fn decode_sale_receipt_body(
+    body: &Value,
+    command_id: CommandId,
+) -> Result<PurchaseReceipt, WriteError> {
     let text = |key: &str| {
         body.get(key)
             .and_then(Value::as_str)
@@ -352,31 +535,32 @@ pub(super) fn decode_replay(
         .get("price")
         .and_then(Value::as_i64)
         .ok_or_else(|| WriteError::invariant("consignment_purchase_receipt_field"))?;
-    Ok(PurchaseOutcome::Purchased(PurchaseReceipt {
+    Ok(PurchaseReceipt {
         command_id,
         listing_id: uuid("listing_id")?,
-        listing_version: auction_domain::consignment::ListingVersion::new(number(
-            "listing_version",
-        )?)?,
+        listing_version: ListingVersion::new(number("listing_version")?)?,
         contract_id: ConsignmentContractId::from_uuid(uuid("contract_id")?),
         contract_version: number("contract_version")?,
         equipment_id: uuid("equipment_id")?,
         world,
-        price: auction_domain::consignment::ListingPrice::new(price)?,
+        price: ListingPrice::new(price)?,
         order_state: OrderState::AwaitingPayment,
         replayed: true,
-    }))
+    })
 }
 
 /// 买家与卖家的会话锁集合：买家永远在内，卖家与规范实物来自预读。
-pub(super) fn lock_users(buyer: UserId, seller: Option<Uuid>) -> Vec<Uuid> {
+pub(in crate::database::consignment) fn lock_users(
+    buyer: UserId,
+    seller: Option<Uuid>,
+) -> Vec<Uuid> {
     let mut users = vec![buyer.as_uuid()];
     users.extend(seller);
     users
 }
 
 /// 预读出的规范实物锁键。
-pub(super) fn lock_equipment(
+pub(in crate::database::consignment) fn lock_equipment(
     identity: Option<&ListingEquipmentIdentity>,
 ) -> Vec<ListingEquipmentIdentity> {
     identity.cloned().into_iter().collect()

@@ -6,7 +6,13 @@
 use auction_domain::{CommandId, UserId};
 
 use crate::ports::consignment::deposit::{ReservationReceipt, WithdrawDepositReceipt};
-use crate::ports::consignment::errors::{ConsignmentFuture, DepositBusinessRejection};
+use crate::ports::consignment::errors::{
+    ConsignmentFuture, DepositBusinessRejection, ListingBusinessRejection,
+};
+use crate::ports::consignment::interaction::{
+    AcceptOfferReceipt, CreateCommentOutcome, CreateOfferReceipt, OfferDecisionOutcome,
+    OfferTransitionReceipt, UpdateListingDetailsReceipt,
+};
 use crate::ports::consignment::purchase::PurchaseOutcome;
 use crate::ports::consignment::recovery::RelistReceipt;
 
@@ -30,6 +36,18 @@ pub enum OwnedCommandV2 {
     Withdraw(OwnedDepositDecision<WithdrawDepositReceipt>),
     /// 卖家签发寄件预约。
     IssueReservation(OwnedDepositDecision<ReservationReceipt>),
+    /// 卖家编辑挂单备注或允许砍价开关。
+    UpdateDetails(Result<UpdateListingDetailsReceipt, ListingBusinessRejection>),
+    /// 挂单留言。
+    CreateComment(CreateCommentOutcome),
+    /// 发起砍价。
+    CreateOffer(OfferDecisionOutcome<CreateOfferReceipt>),
+    /// 买家撤回砍价。
+    WithdrawOffer(OfferDecisionOutcome<OfferTransitionReceipt>),
+    /// 卖家拒绝砍价。
+    RejectOffer(OfferDecisionOutcome<OfferTransitionReceipt>),
+    /// 卖家同意砍价。
+    AcceptOffer(OfferDecisionOutcome<AcceptOfferReceipt>),
 }
 
 /// 仅从已守卫的 Public 会话取得 actor，再读取其 v2 写命令的原回执。

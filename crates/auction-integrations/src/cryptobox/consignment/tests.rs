@@ -246,6 +246,8 @@ fn registration_mac_matches_rfc4231_and_the_canonical_input_vector() {
         mode: ListingMode::Consigned,
         price: ListingPrice::new(101).expect("标价有效"),
         expected_fee_bps: FeeBps::new(500).expect("费率有效"),
+        seller_note: None,
+        allow_offers: false,
     };
     let tag = logical.registration_mac(&value).expect("计算登记 MAC");
     // 用独立的 Python hmac + struct 生成，固定文本前缀、字段顺序、规范大小写和整数端序。
@@ -297,6 +299,30 @@ fn registration_mac_matches_rfc4231_and_the_canonical_input_vector() {
     assert!(!tag.matches(&alice_tag), "匿名登记不得与账户登记共用 MAC");
     assert!(alice_tag.matches(&anonymous(&alice)));
     assert!(!alice_tag.matches(&anonymous(&bob)), "名称原样参与比较");
+
+    let note_a = auction_domain::consignment::ListingNote::new("可小刀").expect("备注有效");
+    assert!(
+        !tag.matches(
+            &logical
+                .registration_mac(&RegistrationInput {
+                    seller_note: Some(&note_a),
+                    allow_offers: false,
+                    ..value
+                })
+                .expect("带备注 MAC")
+        )
+    );
+    assert!(
+        !tag.matches(
+            &logical
+                .registration_mac(&RegistrationInput {
+                    seller_note: None,
+                    allow_offers: true,
+                    ..value
+                })
+                .expect("开启砍价 MAC")
+        )
+    );
 
     let mut cleared = EquipmentKey::new("abcdef0123").expect("假凭证");
     cleared.clear();
@@ -370,6 +396,8 @@ fn replay_rewrap_preserves_mac_when_only_the_new_data_key_is_available() {
         mode: ListingMode::Direct,
         price: ListingPrice::new(51).expect("合法标价"),
         expected_fee_bps: FeeBps::new(0).expect("合法费率"),
+        seller_note: None,
+        allow_offers: false,
     };
     let before = old.registration_mac(REPLAY_ID, &wrapped, &input).expect("原命令 MAC");
     let after = current_only.registration_mac(REPLAY_ID, &rewrapped, &input).expect("重包后 MAC");

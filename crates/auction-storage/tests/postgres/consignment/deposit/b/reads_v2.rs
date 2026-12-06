@@ -168,13 +168,15 @@ async fn fixture(shape: Shape) -> Fixture {
 }
 
 fn expected(shape: Shape) -> (Vec<SellerAction>, Vec<AdminAction>) {
-    use SellerAction::{IssueReservation, Reprice, Withdraw};
+    use SellerAction::{IssueReservation, Reprice, UpdateDetails, Withdraw};
     match shape {
         Shape::AwaitingDeposit => {
-            (vec![Reprice, Withdraw, IssueReservation], vec![AdminAction::Delist])
+            (vec![Reprice, Withdraw, IssueReservation, UpdateDetails], vec![AdminAction::Delist])
         }
-        Shape::DepositAccepted | Shape::Available => (vec![Withdraw], vec![AdminAction::Delist]),
-        Shape::HeldByOperations => (vec![Withdraw], vec![AdminAction::ReleaseHold]),
+        Shape::DepositAccepted | Shape::Available => {
+            (vec![Withdraw, UpdateDetails], vec![AdminAction::Delist])
+        }
+        Shape::HeldByOperations => (vec![Withdraw, UpdateDetails], vec![AdminAction::ReleaseHold]),
         Shape::WithdrawalPending | Shape::Closed => (Vec::new(), Vec::new()),
     }
 }
@@ -212,6 +214,32 @@ async fn run_seller(fixture: &Fixture, action: SellerAction) -> Result<(), Consi
             .into_result()
             .map(drop),
         SellerAction::Relist => panic!("投影不得宣告重列"),
+        SellerAction::UpdateDetails => {
+            use auction_application::consignment::{
+                ListingDetailsStore as _, UpdateListingDetailsCommand, UpdateListingDetailsOutcome,
+            };
+            use auction_domain::consignment::ListingNote;
+
+            let note = ListingNote::new("updated note").expect("备注");
+            let outcome = fixture
+                .repository
+                .store()
+                .update_details(UpdateListingDetailsCommand {
+                    command_id: client_command(805),
+                    request_hash: hash(0x95),
+                    listing_id: fixture.listing,
+                    seller_user_id: fixture.seller,
+                    expected_version: version,
+                    seller_note: Some(note),
+                    allow_offers: true,
+                    request_id: None,
+                })
+                .await?;
+            match outcome {
+                UpdateListingDetailsOutcome::Accepted(_) => Ok(()),
+                UpdateListingDetailsOutcome::Rejected(_) => Err(ConsignmentError::Unavailable),
+            }
+        }
     }
 }
 
@@ -281,7 +309,10 @@ async fn postgres_v2_allowed_actions_are_executable_for_every_state() {
 #[tokio::test]
 async fn postgres_v2_actions_follow_intent_and_hold_facts() {
     let fixture = fixture(Shape::DepositAccepted).await;
-    assert_eq!(current(&fixture).await.seller_actions(), vec![SellerAction::Withdraw]);
+    assert_eq!(
+        current(&fixture).await.seller_actions(),
+        vec![SellerAction::Withdraw, SellerAction::UpdateDetails]
+    );
     withdraw(&fixture, 820).await.expect("登记撤回意愿");
     let intent = current(&fixture).await;
     assert!(intent.custody.withdrawal_intent_registered);
@@ -344,8 +375,8 @@ async fn postgres_v2_reads_are_owner_scoped_and_admin_sees_the_seller_and_hold()
     assert_eq!((admin.total, admin.items.len()), (1, 1));
     assert_eq!(admin.items[0].seller_user_id, Some(fixture.seller));
     assert_eq!(admin.items[0].listing.custody.hold.map(|found| found.hold_id), Some(hold.hold_id));
-    // 本人与 Admin 各看各的动作：卖家只能撤回，运营只能解除止售。
-    assert_eq!(record.seller_actions(), vec![SellerAction::Withdraw]);
+    // 本人与 Admin 各看各的动作：卖家只能撤回或改备注开关，运营只能解除止售。
+    assert_eq!(record.seller_actions(), vec![SellerAction::Withdraw, SellerAction::UpdateDetails]);
     assert_eq!(admin.items[0].listing.admin_actions(), vec![AdminAction::ReleaseHold]);
     let filtered = fixture
         .repository

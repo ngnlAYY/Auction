@@ -32,7 +32,7 @@ use crate::support::doubles::FakeContent;
 use crate::support::fixtures::advisory_lock_count;
 
 /// 第二个买家。
-pub(super) const USER_3: &str = "10000000-0000-0000-0000-000000000003";
+pub(in crate::consignment) const USER_3: &str = "10000000-0000-0000-0000-000000000003";
 /// 上架标价与版本。
 pub(super) const PRICE: i64 = 101;
 pub(super) const VERSION: u64 = 5;
@@ -56,7 +56,7 @@ const BOUNDARY_SOURCE: &str = "c6a00000-0000-4000-8000-000000000001";
 ///
 /// 每次被调用时用旁路连接数一次本库的会话咨询锁：购买事务持有命令、用户与实物锁，
 /// 预检若在事务内才被调用，数到的就不为零（预检经连接池另取连接，持锁时调用有耗尽连接池的风险）。
-pub(super) struct FakePreflight {
+pub(in crate::consignment) struct FakePreflight {
     funding: Mutex<Funding>,
     probe: PgPool,
     advisory_locks_seen: Mutex<Vec<i64>>,
@@ -162,16 +162,16 @@ pub(super) fn reprice(seed: u128, hash: u8, version: u64, price: i64) -> Reprice
     }
 }
 
-pub(super) struct Fixture {
+pub(in crate::consignment) struct Fixture {
     _database: TestDatabase,
     /// 维护账号：夹具与计数。
     pub(super) owner: DatabaseStore,
     /// 运行账号：被测端口所用。
-    pub(super) runtime: DatabaseStore,
-    pub(super) preflight: Arc<FakePreflight>,
-    pub(super) repository: PurchaseRepository,
+    pub(in crate::consignment) runtime: DatabaseStore,
+    pub(in crate::consignment) preflight: Arc<FakePreflight>,
+    pub(in crate::consignment) repository: PurchaseRepository,
     /// 被测的可购挂单；`available` 里就是夹具挂单，`beside_pending_sanction` 里是另一件。
-    pub(super) listing: Uuid,
+    pub(in crate::consignment) listing: Uuid,
 }
 
 /// 第二件可购挂单的 ID：夹具挂单 ID 把末组首位换成 `b`，与已购存量的挂单互不相干。
@@ -179,7 +179,7 @@ const SECOND_LISTING: &str = "20000000-0000-0000-0000-b00000000001";
 
 impl Fixture {
     /// 代管中的 main 件已上架，寄售闸门打开，资金预检 Ready。
-    pub(super) async fn available() -> Self {
+    pub(in crate::consignment) async fn available() -> Self {
         Self::build(false).await
     }
 
@@ -240,7 +240,7 @@ impl Fixture {
         Self { _database: database, owner, runtime, preflight, repository, listing }
     }
 
-    pub(super) fn pool(&self) -> &PgPool {
+    pub(in crate::consignment) fn pool(&self) -> &PgPool {
         self.owner.postgres_pool()
     }
 
@@ -252,7 +252,7 @@ impl Fixture {
     }
 
     /// 挂单的 (状态, 版本, 价格)。
-    pub(super) async fn listing(&self) -> (String, i64, i64) {
+    pub(in crate::consignment) async fn listing(&self) -> (String, i64, i64) {
         sqlx::query_as(
             "SELECT state, state_version, price FROM public.consignment_listings WHERE id = $1",
         )

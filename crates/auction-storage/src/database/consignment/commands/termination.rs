@@ -7,7 +7,7 @@ use auction_application::consignment::{
 };
 use auction_domain::consignment::{
     ForcedTerminationFacts, ListingChange, ListingReason, ListingSnapshot, ListingTransition,
-    ListingTrigger, transition_listing,
+    ListingTrigger, OfferCancelReason, transition_listing,
 };
 use auction_time::Timestamp;
 use sqlx::PgConnection;
@@ -22,6 +22,7 @@ use crate::database::consignment::eligibility::lots::{
     INSERT_COLLISION_SET_SQL, listing_collision,
 };
 use crate::database::consignment::eligibility::occupancy::EquipmentOccupant;
+use crate::database::consignment::interaction::cancel_pending_offers_in_tx;
 use crate::database::consignment::listings::projection::{LockedListing, lock_listings};
 use crate::database::consignment::lookup::control::LookupControl;
 use crate::database::consignment::lookup::work::cancel_lookup;
@@ -68,6 +69,7 @@ pub(in crate::database::consignment) async fn close_resources(
     listing_id: Uuid,
     now: Timestamp,
 ) -> Result<(), WriteError> {
+    cancel_pending_offers_in_tx(conn, listing_id, OfferCancelReason::ListingInactive, now).await?;
     cancel_lookup(conn, listing_id).await?;
     retire_secret(conn, listing_id, now).await
 }

@@ -24,6 +24,7 @@ use super::ledger::{
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::session::DepositTransaction;
 use crate::database::consignment::deposit::primitives::database_now;
+use crate::database::consignment::interaction::cancel_pending_offers_above_price_in_tx;
 
 /// 改价事务的输入：命令与预读的挂单卖家。
 pub(super) struct RepriceCall<'a> {
@@ -157,6 +158,8 @@ async fn stage_repriced(
     if moved.rows_affected() != 1 {
         return Err(WriteError::invariant("consignment_reprice_listing_version"));
     }
+    cancel_pending_offers_above_price_in_tx(tx.connection(), listing.listing_id, price, now)
+        .await?;
     Ok(())
 }
 

@@ -399,6 +399,8 @@ pub(super) fn register<'a>(
             mode,
             price: price(101),
             expected_fee_bps: FeeBps::for_mode(mode, FeeBps::DEFAULT_CONSIGNED),
+            seller_note: None,
+            allow_offers: false,
         },
         listing_id,
         work_id: new_id(),

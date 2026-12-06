@@ -12,6 +12,7 @@ mod deposit;
 mod dispatch;
 mod eligibility;
 mod funding;
+mod interaction;
 mod key_rotation;
 mod ledger136;
 mod lookup;

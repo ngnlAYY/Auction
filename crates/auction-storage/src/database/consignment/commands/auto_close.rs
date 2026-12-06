@@ -262,6 +262,9 @@ mod tests {
             current_snapshot_id: None,
             service_epoch: 1,
             blacklist_count_at_register: 0,
+            raw_reason_code: None,
+            seller_note: None,
+            allow_offers: false,
         };
         assert!(!deadline_confirmed(
             &row,

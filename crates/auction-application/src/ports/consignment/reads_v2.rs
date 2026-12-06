@@ -151,6 +151,10 @@ pub struct PrivateListingV2 {
     pub seller_verified: bool,
     /// 代管事实。
     pub custody: CustodyFacts,
+    /// 卖家公开备注。
+    pub seller_note: Option<String>,
+    /// 是否允许买家砍价（匿名挂单恒为 `false`）。
+    pub allow_offers: bool,
 }
 
 impl PrivateListingV2 {
@@ -185,6 +189,8 @@ impl PrivateListingV2 {
             view: PrivateListingViewV2::Legacy(view),
             seller_verified,
             custody,
+            seller_note: None,
+            allow_offers: false,
         }
         .validated()
     }
@@ -378,6 +384,8 @@ mod tests {
                 loss_case_id: None,
                 relist_allowed: false,
             },
+            seller_note: None,
+            allow_offers: false,
         }
         .validated()
     }

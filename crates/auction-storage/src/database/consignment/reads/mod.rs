@@ -23,15 +23,15 @@ use crate::database::backend::set_read_only_limits;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::pool::TrackedTransaction;
 
-fn unavailable<T>(_: T) -> ConsignmentError {
+pub(in crate::database::consignment) fn unavailable<T>(_: T) -> ConsignmentError {
     ConsignmentError::Unavailable
 }
 
-fn storage_error(error: sqlx::Error) -> ConsignmentError {
+pub(in crate::database::consignment) fn storage_error(error: sqlx::Error) -> ConsignmentError {
     WriteError::from(error).into_application()
 }
 
-async fn snapshot(
+pub(in crate::database::consignment) async fn snapshot(
     store: &DatabaseStore,
     require_admission: bool,
 ) -> Result<(TrackedTransaction<'static, Postgres>, Timestamp), ConsignmentError> {

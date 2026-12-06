@@ -41,7 +41,10 @@ async fn postgres_private_and_admin_scope_filters_and_effective_actions() {
     let owned = fixture.store.list_owned_v2(seller(), private_query()).await.unwrap();
     assert_eq!(owned.total, 2);
     assert_eq!(owned.items.iter().map(|row| row.listing_id).collect::<Vec<_>>(), [a.id, b.id]);
-    assert_eq!(owned.items[0].seller_actions(), [SellerAction::Reprice, SellerAction::Withdraw]);
+    assert_eq!(
+        owned.items[0].seller_actions(),
+        [SellerAction::Reprice, SellerAction::Withdraw, SellerAction::UpdateDetails]
+    );
     assert!(owned.items[1].seller_actions().is_empty());
     assert_eq!(owned.items[1].version.value(), 2);
     assert!(fixture.store.owned_detail_v2(seller(), c.id).await.unwrap().is_none());

@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use auction_domain::consignment::{FeeBps, ListingMode, ListingPrice, ListingSellerName};
+use auction_domain::consignment::{
+    FeeBps, ListingMode, ListingNote, ListingPrice, ListingSellerName,
+};
 use auction_domain::{CommandId, EquipmentId, UserId};
 use uuid::Uuid;
 
@@ -27,6 +29,10 @@ pub struct RegisterListingInput<'a> {
     pub price: i64,
     /// 待领域校验的预期费率。
     pub expected_fee_bps: i64,
+    /// 可选挂单公开备注。
+    pub note: Option<&'a str>,
+    /// 单件是否允许砍价（已登录默认 true）。
+    pub allow_offers: bool,
 }
 
 /// 未登录登记人的非寄售输入。模式固定为非寄售、费率固定为零，不由请求决定。
@@ -39,6 +45,8 @@ pub struct AnonymousRegisterListingInput<'a> {
     pub equipment_url: &'a str,
     /// 待领域校验的整型标价。
     pub price: i64,
+    /// 可选挂单公开备注。
+    pub note: Option<&'a str>,
 }
 
 /// 两个登记入口共用的、卖家与模式已确定的输入。
@@ -49,6 +57,8 @@ struct RegistrationDraft<'a> {
     equipment_url: &'a str,
     price: i64,
     expected_fee_bps: i64,
+    note: Option<&'a str>,
+    allow_offers: bool,
 }
 
 /// 把经认证的登记交给寄售命令账本。
@@ -100,6 +110,8 @@ impl RegisterListingService {
             equipment_url: input.equipment_url,
             price: input.price,
             expected_fee_bps: input.expected_fee_bps,
+            note: input.note,
+            allow_offers: input.allow_offers,
         };
         self.submit(draft, request_id).await
     }
@@ -119,6 +131,8 @@ impl RegisterListingService {
             equipment_url: input.equipment_url,
             price: input.price,
             expected_fee_bps: i64::from(FeeBps::DIRECT.value()),
+            note: input.note,
+            allow_offers: false,
         };
         self.submit(draft, request_id).await
     }
@@ -128,8 +142,16 @@ impl RegisterListingService {
         draft: RegistrationDraft<'_>,
         request_id: Option<String>,
     ) -> Result<ListingRegistered, ConsignmentError> {
-        let RegistrationDraft { command_id, seller, mode, equipment_url, price, expected_fee_bps } =
-            draft;
+        let RegistrationDraft {
+            command_id,
+            seller,
+            mode,
+            equipment_url,
+            price,
+            expected_fee_bps,
+            note,
+            allow_offers,
+        } = draft;
         let ListingEquipmentReference { identity, key } = self.validator.validate(equipment_url)?;
         validate_listing_client_command_id(command_id)?;
         if matches!(seller, RegistrationSeller::Account(user_id) if user_id.is_nil()) {
@@ -137,6 +159,7 @@ impl RegisterListingService {
         }
         let price = ListingPrice::new(price)?;
         let expected_fee_bps = FeeBps::new(expected_fee_bps)?;
+        let seller_note = note.map(ListingNote::new).transpose()?;
         validate_listing_request_id(request_id.as_deref())?;
 
         let [listing_id, work_id, aad_uuid, candidate_replay_key_id] =
@@ -154,6 +177,8 @@ impl RegisterListingService {
                 mode,
                 price,
                 expected_fee_bps,
+                seller_note: seller_note.as_ref(),
+                allow_offers,
             },
             listing_id,
             work_id,

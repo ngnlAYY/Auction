@@ -95,6 +95,8 @@ fn input() -> RegisterListingInput<'static> {
         equipment_url: FAKE_URL,
         price: 101,
         expected_fee_bps: 615,
+        note: None,
+        allow_offers: true,
     }
 }
 
@@ -553,6 +555,7 @@ fn anonymous_register_fixes_direct_mode_zero_fee_and_passes_the_game_name() {
         seller_game_name: "Alice Zero",
         equipment_url: FAKE_URL,
         price: 101,
+        note: None,
     };
     assert_eq!(block_on(service.register_anonymous(input, None)), Ok(receipt));
     let [call] = fixture.store.0.register.take_calls().try_into().unwrap();
@@ -574,6 +577,7 @@ fn anonymous_register_rejects_an_invalid_game_name_before_the_store() {
             seller_game_name: name,
             equipment_url: FAKE_URL,
             price: 101,
+            note: None,
         };
         let result = block_on(service.register_anonymous(input, None));
         assert_eq!(result, Err(ConsignmentError::InvalidListingRequest), "{name:?}");

@@ -31,40 +31,40 @@ use crate::database::settlement::funding::consignment::preflight::{
 };
 
 /// 锁内读出的挂单行。
-pub(super) struct ListingRow {
-    pub(super) listing: PurchaseListing,
-    pub(super) seller_user_id: Uuid,
-    pub(super) service_epoch: i64,
-    pub(super) blacklist_count_at_register: i64,
+pub(in crate::database::consignment) struct ListingRow {
+    pub(in crate::database::consignment) listing: PurchaseListing,
+    pub(in crate::database::consignment) seller_user_id: Uuid,
+    pub(in crate::database::consignment) service_epoch: i64,
+    pub(in crate::database::consignment) blacklist_count_at_register: i64,
 }
 
 /// 锁内读出的 position 行。
-pub(super) struct PositionRow {
-    pub(super) position_id: Uuid,
-    pub(super) state: PositionState,
-    pub(super) version: i64,
-    pub(super) generation: Option<u64>,
-    pub(super) equipment_id: Uuid,
-    pub(super) canonical_eid: String,
-    pub(super) season_window_id: Option<Uuid>,
+pub(in crate::database::consignment) struct PositionRow {
+    pub(in crate::database::consignment) position_id: Uuid,
+    pub(in crate::database::consignment) state: PositionState,
+    pub(in crate::database::consignment) version: i64,
+    pub(in crate::database::consignment) generation: Option<u64>,
+    pub(in crate::database::consignment) equipment_id: Uuid,
+    pub(in crate::database::consignment) canonical_eid: String,
+    pub(in crate::database::consignment) season_window_id: Option<Uuid>,
 }
 
 /// 成交写入需要、而判定不需要的锁内事实。
-pub(super) struct WriteContext {
-    pub(super) position: PositionRow,
-    pub(super) buyer_identity: String,
-    pub(super) seller_identity: String,
-    pub(super) item_name: String,
+pub(in crate::database::consignment) struct WriteContext {
+    pub(in crate::database::consignment) position: PositionRow,
+    pub(in crate::database::consignment) buyer_identity: String,
+    pub(in crate::database::consignment) seller_identity: String,
+    pub(in crate::database::consignment) item_name: String,
 }
 
 /// 购买判定的事实快照与成交写入上下文。
-pub(super) struct PurchaseLoad {
-    pub(super) facts: PurchaseFacts,
-    pub(super) context: Option<WriteContext>,
+pub(in crate::database::consignment) struct PurchaseLoad {
+    pub(in crate::database::consignment) facts: PurchaseFacts,
+    pub(in crate::database::consignment) context: Option<WriteContext>,
 }
 
 /// 锁定并读取挂单；不存在返回 `None`。
-pub(super) async fn lock_listing_row(
+pub(in crate::database::consignment) async fn lock_listing_row(
     connection: &mut PgConnection,
     listing_id: Uuid,
 ) -> Result<Option<ListingRow>, WriteError> {
@@ -226,7 +226,7 @@ async fn lock_account(connection: &mut PgConnection, user_id: Uuid) -> Result<Ac
 /// 在已持锁的 Serializable 事务内读出购买判定所需的全部事实。
 ///
 /// `now` 是锁后数据库时刻，季态与期限都以它为准。
-pub(super) async fn load_purchase(
+pub(in crate::database::consignment) async fn load_purchase(
     connection: &mut PgConnection,
     preflight: &Result<FundingPreflightFact, FundingError>,
     listing: &ListingRow,

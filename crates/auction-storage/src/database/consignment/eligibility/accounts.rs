@@ -7,6 +7,7 @@ use uuid::Uuid;
 use super::predicates::listing_sql;
 
 /// 已锁定的当前账户及登记时应冻结的拉黑事实计数。
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct SellerEligibility {
     /// 账户当前的状态是否为 active。
     pub(crate) active: bool,
