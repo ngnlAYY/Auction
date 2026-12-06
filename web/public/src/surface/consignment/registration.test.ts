@@ -1,8 +1,5 @@
-// 登记表单的能力、验证、报价、私密输入和提交接线。
-
 import { expect, test } from "bun:test";
 import type { OwnedListingV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
-
 import {
   ALICE,
   acceptedReceipt,
@@ -35,6 +32,13 @@ import {
   settle,
   status,
 } from "./read-fixture.test";
+import {
+  estimatedQuote,
+  formatFeeRatePercent,
+  listingPrice,
+  registrationEquipment,
+  registrationFee,
+} from "./registration-input";
 
 const NEW = "/consignment/new";
 const SUBMIT = "Submit registration";
@@ -46,8 +50,17 @@ test("匿名选择寄售时沿用登录后返回原页，不启动本人请求",
   try {
     await settle();
     expect(page.errors).toEqual([]);
+    expect(page.find((node) => node.tag === "h1")?.attributes).toBeDefined();
+    expect(page.text()).toContain("Register equipment");
+    expect(page.text()).toContain("Open worlds: Main · Isekai");
+    expect(page.find((node) => node.attributes.href === "/consignment")).not.toBeNull();
     controlEvent(
-      page.find((node) => node.tag === "select"),
+      page.find(
+        (node) =>
+          node.tag === "input" &&
+          node.attributes.type === "radio" &&
+          node.attributes.value === "consigned",
+      ),
       "onChange",
       "consigned",
     );
@@ -62,12 +75,30 @@ test("匿名选择寄售时沿用登录后返回原页，不启动本人请求",
   }
 });
 
+test("formatFeeRatePercent 与页面辅助函数格式化基点费率", () => {
+  expect(formatFeeRatePercent(0)).toBe("0");
+  expect(formatFeeRatePercent(500)).toBe("5");
+  expect(formatFeeRatePercent(250)).toBe("2.5");
+  expect(formatFeeRatePercent(125)).toBe("1.25");
+  expect(listingPrice("100000", 1, 1_000_000_000)).toBe(100000);
+  expect(registrationEquipment(EQUIPMENT_URL)).toEqual({ world_id: "main", eid: "42" });
+  expect(estimatedQuote(101, registrationFee("consigned", status(true)))).toEqual({
+    fee: 5,
+    net: 96,
+  });
+});
+
 test("合法装备链接只投影世界和字符串编号，报价为预计值并向下取整", async () => {
   const transport = fakeFetch(() => response({ ...status(true), fee_bps: 5000 }));
   const page = await mountPrivate(NEW);
   try {
     await settle();
     expect(page.errors).toEqual([]);
+    expect(page.find((node) => node.attributes.href === "/consignment")).not.toBeNull();
+    expect(page.find((node) => node.attributes.href === "/consignment/me")).not.toBeNull();
+    expect(page.text()).toContain("Choose a listing mode first.");
+    expect(page.text()).toContain("50% fee");
+    expect(page.text()).toContain("No fee");
     expect(page.button(SUBMIT)?.attributes.disabled).toBe(true);
     fill(page, "consigned", `<${ISEKAI_URL}>。`);
     await settle();
@@ -97,7 +128,12 @@ test("不可登记的模式、世界、链接与价格不能绕过提交处理�
   try {
     await settle();
     expect(
-      page.find((node) => node.tag === "option" && node.attributes.value === "consigned"),
+      page.find(
+        (node) =>
+          node.tag === "input" &&
+          node.attributes.type === "radio" &&
+          node.attributes.value === "consigned",
+      ),
     ).toBeNull();
     const invalid = [
       ["consigned", EQUIPMENT_URL, "101"],
@@ -116,10 +152,19 @@ test("不可登记的模式、世界、链接与价格不能绕过提交处理�
       expect(page.button(SUBMIT)?.attributes.disabled).toBe(true);
       submitRegistration(page);
     }
+    expect(
+      page.find((node) => node.tag === "input" && node.attributes.inputmode === "numeric")
+        ?.attributes["aria-invalid"],
+    ).toBe("true");
     await settle();
     expect(transport.requests.filter(isWrite)).toHaveLength(0);
     fill(page, "direct", EQUIPMENT_URL, "1000000000");
     expect(page.button(SUBMIT)?.attributes.disabled).toBe(false);
+    expect(page.input("password")?.attributes["aria-invalid"]).toBe("false");
+    expect(
+      page.find((node) => node.tag === "input" && node.attributes.inputmode === "numeric")
+        ?.attributes["aria-invalid"],
+    ).toBe("false");
   } finally {
     page.dispose();
     transport.restore();

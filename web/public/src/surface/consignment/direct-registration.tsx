@@ -1,11 +1,10 @@
-// 未登录访客的非寄售登记：自填游戏角色名，寄售模式提示登录；受理后可按命令 ID 查看进度。
+// 未登录访客的非寄售登记：默认选中非寄售并直接展示表单，寄售模式提示登录；受理后可按命令 ID 查看进度。
 
 import type { DirectListingProgress, ListingMode } from "@auction/contracts/dto/public/consignment";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskScope } from "@auction/web-shared/reactive/tasks";
 import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
-import { formatCreditAmount, formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { onCleanup, Show } from "solid-js";
@@ -14,14 +13,22 @@ import { fetchDirectCommand } from "../../api/consignment-direct";
 import type { ConsignmentPrivateError } from "../../api/consignment-private";
 import { useConsignmentCapability } from "./capability";
 import { type DirectPending, useDirectPending } from "./direct-pending";
-import { consignmentWorldLabel } from "./filters";
 import { listingReasonKey, listingStateKey } from "./labels";
 import { ReenterUrl } from "./pending-view";
 import { consignmentErrorMessage, LoginPrompt } from "./private-page";
-import { CapabilityNotice, ModeChoice } from "./registration-controls";
-import { listingPrice, registrationEquipment } from "./registration-input";
+import {
+  CapabilityNotice,
+  EquipmentUrlField,
+  ModeChoice,
+  PriceField,
+  RegistrationHeader,
+} from "./registration-controls";
+import { estimatedQuote, listingPrice, registrationEquipment } from "./registration-input";
 
 const MAX_SELLER_GAME_NAME_BYTES = 128;
+const SELLER_NAME_ID = "direct-seller-game-name";
+const SELLER_NAME_HINT_ID = "direct-seller-game-name-hint";
+const SELLER_NAME_ERROR_ID = "direct-seller-game-name-error";
 
 /** 本地只拦截明显无效的名称；规范与凭据形状由服务端裁定。 */
 function sellerGameName(text: string): string | null {
@@ -32,7 +39,7 @@ function sellerGameName(text: string): string | null {
     : null;
 }
 
-/** 免登录登记入口；寄售仍需账户会话。 */
+/** 免登录登记入口；默认进入非寄售表单，寄售仍需账户会话。 */
 export function DirectRegistration(): JSX.Element {
   const capability = useConsignmentCapability();
   const status = () => {
@@ -57,18 +64,27 @@ export function DirectRegistration(): JSX.Element {
     else error.set(result.error);
   });
 
-  const readyMode = createValueMemo(() => {
+  // 未登录访客只能提交非寄售挂单，默认高亮并展开“非寄售”模式，减少空白选择步骤。
+  const readyMode = createValueMemo<ListingMode | null>(() => {
+    const available = status()?.registration_modes;
+    if (available === undefined) return null;
     const selected = mode();
-    return selected !== null && status()?.registration_modes.includes(selected) ? selected : null;
+    if (selected !== null) return available.includes(selected) ? selected : null;
+    return available.includes("direct") ? "direct" : null;
   });
   const equipment = createValueMemo(() => registrationEquipment(url()));
   const amount = createValueMemo(() =>
     listingPrice(price(), status()?.min_price, status()?.max_price),
   );
+  const directQuote = createValueMemo(() => {
+    const value = amount();
+    return value === null ? null : estimatedQuote(value, 0);
+  });
   const availableWorld = createValueMemo(() => {
     const world = equipment()?.world_id;
     return world !== undefined && status()?.registration_worlds.includes(world) === true;
   });
+  const nameInvalid = () => name() !== "" && sellerGameName(name()) === null;
   const canSubmit = () =>
     !pending.blocked() &&
     readyMode() === "direct" &&
@@ -77,11 +93,16 @@ export function DirectRegistration(): JSX.Element {
     amount() !== null;
 
   return (
-    <>
+    <div class="public-consignment-register-page">
+      <RegistrationHeader status={status()} signedIn={false} />
       <CapabilityNotice capability={capability()} refresh={capability.refresh} />
       <DirectPendingNotice pending={pending} />
       <Show when={error()}>
-        {(failure) => <p role="alert">{consignmentErrorMessage(failure())}</p>}
+        {(failure) => (
+          <p class="public-consignment-register__error" role="alert">
+            {consignmentErrorMessage(failure())}
+          </p>
+        )}
       </Show>
       <Show when={accepted()} keyed>
         {(receipt) => (
@@ -96,7 +117,7 @@ export function DirectRegistration(): JSX.Element {
       <Show when={accepted() === null ? status() : null} keyed={false}>
         {(current) => (
           <form
-            class="public-consignment-account__form"
+            class="public-consignment-account__form public-consignment-register-form"
             autocomplete="off"
             onSubmit={(event) => {
               event.preventDefault();
@@ -112,85 +133,78 @@ export function DirectRegistration(): JSX.Element {
                 clearUrl();
             }}
           >
-            <fieldset disabled={pending.blocked()}>
-              <ModeChoice status={current()} mode={readyMode()} onChange={mode.set} />
+            <fieldset class="public-consignment-register-form__body" disabled={pending.blocked()}>
+              <ModeChoice status={current()} mode={readyMode()} anonymous onChange={mode.set} />
               <Show when={readyMode() === "consigned"}>
                 <LoginPrompt message={t("consignment-consigned-login-required")} />
               </Show>
               <Show when={readyMode() === "direct"}>
-                <label>
-                  {t("consignment-seller-game-name")}
+                <div class="public-consignment-register__field">
+                  <label for={SELLER_NAME_ID}>{t("consignment-seller-game-name")}</label>
                   <input
+                    id={SELLER_NAME_ID}
                     autocomplete="off"
+                    autocapitalize="none"
                     spellcheck={false}
+                    maxlength="128"
+                    placeholder={t("consignment-seller-game-name-placeholder")}
+                    aria-invalid={nameInvalid() ? "true" : "false"}
+                    aria-describedby={
+                      nameInvalid()
+                        ? `${SELLER_NAME_HINT_ID} ${SELLER_NAME_ERROR_ID}`
+                        : SELLER_NAME_HINT_ID
+                    }
                     value={name()}
                     onInput={(event) => name.set(event.currentTarget.value)}
                   />
-                </label>
-                <Show when={name() !== "" && sellerGameName(name()) === null}>
-                  <p role="alert">{t("consignment-invalid-seller-game-name")}</p>
-                </Show>
-                <p>{t("consignment-seller-game-name-notice")}</p>
-                <label>
-                  {t("consignment-equipment-url")}
-                  <input
-                    type="password"
-                    autocomplete="off"
-                    spellcheck={false}
-                    ref={(element) => {
-                      input = element;
-                    }}
-                    value={url()}
-                    onInput={(event) => url.set(event.currentTarget.value)}
-                  />
-                </label>
-                <Show
-                  when={equipment()}
-                  fallback={
-                    <Show when={url() !== ""}>
-                      <p role="alert">{t("consignment-invalid-equipment-url")}</p>
-                    </Show>
-                  }
-                >
-                  {(identity) => (
-                    <p>
-                      {t("consignment-world")} {consignmentWorldLabel(identity().world_id)}
-                      {" · "}
-                      {t("consignment-eid")} {identity().eid}
+                  <p id={SELLER_NAME_HINT_ID} class="public-consignment-register__hint">
+                    {t("consignment-seller-game-name-notice")}
+                  </p>
+                  <Show when={nameInvalid()}>
+                    <p
+                      id={SELLER_NAME_ERROR_ID}
+                      class="public-consignment-register__error"
+                      role="alert"
+                    >
+                      {t("consignment-invalid-seller-game-name")}
                     </p>
-                  )}
-                </Show>
-                <Show when={equipment() !== null && !availableWorld()}>
-                  <p role="alert">{t("consignment-world-unavailable")}</p>
-                </Show>
-                <label>
-                  {t("consignment-price")}
-                  <input
-                    inputmode="numeric"
-                    value={price()}
-                    onInput={(event) => price.set(event.currentTarget.value)}
-                  />
-                </label>
-                <Show when={price() !== "" && amount() === null}>
-                  <p role="alert">{t("consignment-invalid-price")}</p>
-                </Show>
-                <Show when={amount()}>
-                  {(value) => (
-                    <p class="public-consignment-account__price-hint" role="status">
-                      {`= ${formatCreditAmount(value())} (${t("price-exact", { amount: formatCreditAmountFull(value()) })})`}
-                    </p>
-                  )}
-                </Show>
-                <p>{t("consignment-source-disclosure")}</p>
-                <button type="submit" disabled={!canSubmit()}>
-                  {t("consignment-submit")}
-                </button>
+                  </Show>
+                </div>
+                <EquipmentUrlField
+                  id="direct-equipment-url"
+                  value={url()}
+                  equipment={equipment()}
+                  availableWorld={availableWorld()}
+                  onInput={url.set}
+                  inputRef={(element) => {
+                    input = element;
+                  }}
+                />
+                <PriceField
+                  id="direct-asking-price"
+                  value={price()}
+                  amount={amount()}
+                  quote={directQuote()}
+                  onInput={price.set}
+                />
+                <div class="public-consignment-register__footer">
+                  <p class="public-consignment-register__disclosure">
+                    {t("consignment-source-disclosure")}
+                  </p>
+                  <button
+                    class="public-consignment-register__submit"
+                    type="submit"
+                    disabled={!canSubmit()}
+                  >
+                    {t("consignment-submit")}
+                  </button>
+                </div>
               </Show>
             </fieldset>
           </form>
         )}
       </Show>
-    </>
+    </div>
   );
 }
 
@@ -251,13 +265,15 @@ function DirectAccepted(props: {
   };
   return (
     <section
-      class="public-consignment-account__pending"
+      class="public-consignment-register__accepted"
       aria-label={t("consignment-direct-accepted")}
     >
-      <p role="status">{t("consignment-direct-accepted")}</p>
+      <p class="public-consignment-register__accepted-title" role="status">
+        {t("consignment-direct-accepted")}
+      </p>
       <Show when={progress()}>
         {(current) => (
-          <p>
+          <p class="public-consignment-register__accepted-progress">
             {stateLabel(current())}
             <Show when={current().effective_reason}>
               {(reason) => <> {t(listingReasonKey(reason()))}</>}
@@ -265,14 +281,25 @@ function DirectAccepted(props: {
           </p>
         )}
       </Show>
-      <button type="button" disabled={busy()} onClick={refresh}>
-        {t("consignment-direct-progress")}
-      </button>
-      <button type="button" onClick={() => props.onAnother()}>
-        {t("consignment-direct-register-another")}
-      </button>
+      <div class="public-consignment-register__accepted-actions">
+        <button
+          class="public-consignment-register__primary-action"
+          type="button"
+          disabled={busy()}
+          onClick={refresh}
+        >
+          {t("consignment-direct-progress")}
+        </button>
+        <button type="button" onClick={() => props.onAnother()}>
+          {t("consignment-direct-register-another")}
+        </button>
+      </div>
       <Show when={error()}>
-        {(failure) => <p role="alert">{consignmentErrorMessage(failure())}</p>}
+        {(failure) => (
+          <p class="public-consignment-register__error" role="alert">
+            {consignmentErrorMessage(failure())}
+          </p>
+        )}
       </Show>
     </section>
   );

@@ -1,11 +1,10 @@
-// Solid Public 装备登记页，能力受限时只展示说明。
+// Solid Public 装备登记页，能力受限时只展示说明；未登录访客默认进入非寄售登记。
 
 import type { ListingMode } from "@auction/contracts/dto/public/consignment";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
-import { Link, useRouter } from "@auction/web-shared/router";
+import { useRouter } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
-import { formatCreditAmount, formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, onCleanup, Show } from "solid-js";
@@ -13,17 +12,21 @@ import { createEffect, onCleanup, Show } from "solid-js";
 import type { ConsignmentPrivateError } from "../../api/consignment-private";
 import { type ConsignmentCapability, useConsignmentCapability } from "./capability";
 import { DirectRegistration } from "./direct-registration";
-import { consignmentWorldLabel } from "./filters";
 import { useConsignmentPending } from "./pending";
 import { PendingCommand } from "./pending-view";
 import {
   consignmentErrorMessage,
-  FeeQuote,
   ownedConsignmentHref,
   PrivateConsignmentPage,
 } from "./private-page";
 import { useConsignmentRefresh } from "./refresh";
-import { CapabilityNotice, ModeChoice } from "./registration-controls";
+import {
+  CapabilityNotice,
+  EquipmentUrlField,
+  ModeChoice,
+  PriceField,
+  RegistrationHeader,
+} from "./registration-controls";
 import {
   estimatedQuote,
   listingPrice,
@@ -107,8 +110,8 @@ function Registration(props: { readonly canUse: () => boolean }): JSX.Element {
     amount() !== null;
 
   return (
-    <>
-      <Link href="/consignment/me">{t("consignment-mine")}</Link>
+    <div class="public-consignment-register-page">
+      <RegistrationHeader status={status()} signedIn={true} />
       <CapabilityNotice capability={capability()} refresh={capability.refresh} />
       <PendingCommand
         pending={pending}
@@ -117,12 +120,16 @@ function Registration(props: { readonly canUse: () => boolean }): JSX.Element {
         canRetryRegistration={status() !== null}
       />
       <Show when={error()}>
-        {(failure) => <p role="alert">{consignmentErrorMessage(failure())}</p>}
+        {(failure) => (
+          <p class="public-consignment-register__error" role="alert">
+            {consignmentErrorMessage(failure())}
+          </p>
+        )}
       </Show>
       <Show when={status()} keyed={false}>
         {(current) => (
           <form
-            class="public-consignment-account__form"
+            class="public-consignment-account__form public-consignment-register-form"
             autocomplete="off"
             onSubmit={(event) => {
               event.preventDefault();
@@ -155,65 +162,43 @@ function Registration(props: { readonly canUse: () => boolean }): JSX.Element {
                 clearUrl();
             }}
           >
-            <fieldset disabled={pending.blocked() || !props.canUse()}>
+            <fieldset
+              class="public-consignment-register-form__body"
+              disabled={pending.blocked() || !props.canUse()}
+            >
               <ModeChoice status={current()} mode={readyMode()} onChange={mode.set} />
-              <label>
-                {t("consignment-equipment-url")}
-                <input
-                  type="password"
-                  autocomplete="off"
-                  spellcheck={false}
-                  ref={(element) => {
-                    input = element;
-                  }}
-                  value={url()}
-                  onInput={(event) => url.set(event.currentTarget.value)}
-                />
-              </label>
-              <Show
-                when={equipment()}
-                fallback={
-                  <Show when={url() !== ""}>
-                    <p role="alert">{t("consignment-invalid-equipment-url")}</p>
-                  </Show>
-                }
-              >
-                {(identity) => (
-                  <p>
-                    {t("consignment-world")} {consignmentWorldLabel(identity().world_id)}
-                    {" · "}
-                    {t("consignment-eid")} {identity().eid}
-                  </p>
-                )}
+              <Show when={readyMode() === null}>
+                <p class="public-consignment-register__hint">{t("consignment-mode-select-hint")}</p>
               </Show>
-              <Show when={equipment() !== null && !availableWorld()}>
-                <p role="alert">{t("consignment-world-unavailable")}</p>
-              </Show>
-              <label>
-                {t("consignment-price")}
-                <input
-                  inputmode="numeric"
-                  value={price()}
-                  onInput={(event) => price.set(event.currentTarget.value)}
-                />
-              </label>
-              <Show when={price() !== "" && amount() === null}>
-                <p role="alert">{t("consignment-invalid-price")}</p>
-              </Show>
-              <Show when={amount()}>
-                {(value) => (
-                  <p class="public-consignment-account__price-hint" role="status">
-                    {`= ${formatCreditAmount(value())} (${t("price-exact", { amount: formatCreditAmountFull(value()) })})`}
-                  </p>
-                )}
-              </Show>
-              <Show when={quote()}>
-                {(value) => <FeeQuote fee={value().fee} net={value().net} />}
-              </Show>
-              <p>{t("consignment-source-disclosure")}</p>
-              <button type="submit" disabled={!canSubmit()}>
-                {t("consignment-submit")}
-              </button>
+              <EquipmentUrlField
+                id="owned-equipment-url"
+                value={url()}
+                equipment={equipment()}
+                availableWorld={availableWorld()}
+                onInput={url.set}
+                inputRef={(element) => {
+                  input = element;
+                }}
+              />
+              <PriceField
+                id="owned-asking-price"
+                value={price()}
+                amount={amount()}
+                quote={quote()}
+                onInput={price.set}
+              />
+              <div class="public-consignment-register__footer">
+                <p class="public-consignment-register__disclosure">
+                  {t("consignment-source-disclosure")}
+                </p>
+                <button
+                  class="public-consignment-register__submit"
+                  type="submit"
+                  disabled={!canSubmit()}
+                >
+                  {t("consignment-submit")}
+                </button>
+              </div>
             </fieldset>
           </form>
         )}
@@ -221,6 +206,6 @@ function Registration(props: { readonly canUse: () => boolean }): JSX.Element {
       <Show when={checkingFee()}>
         <AsyncState kind="loading" title={t("data-loading")} detail="" />
       </Show>
-    </>
+    </div>
   );
 }

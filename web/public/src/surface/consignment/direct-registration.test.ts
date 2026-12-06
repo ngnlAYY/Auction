@@ -74,8 +74,25 @@ test("未登录选寄售只提示登录；非寄售填角色名后不带会话�
   try {
     await settle();
     expect(page.text()).not.toContain("Sign in with your bidding key first");
+    expect(
+      page.find(
+        (node) =>
+          node.tag === "input" &&
+          node.attributes.type === "radio" &&
+          node.attributes.value === "direct",
+      )?.attributes.checked,
+    ).toBe(true);
+    expect(page.input("password")).not.toBeNull();
+    expect(page.text()).toContain("No fee");
+    expect(page.text()).toContain("No sign-in required");
+    expect(page.text()).toContain("Sign-in required");
     controlEvent(
-      page.find((node) => node.tag === "select"),
+      page.find(
+        (node) =>
+          node.tag === "input" &&
+          node.attributes.type === "radio" &&
+          node.attributes.value === "consigned",
+      ),
       "onChange",
       "consigned",
     );
