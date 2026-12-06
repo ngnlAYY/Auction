@@ -78,6 +78,23 @@ pub(in crate::consignment) async fn assert_stage_recorded(
     projected
 }
 
+/// 一项权利（`buyer` / `seller`）的全部状态版本：(版本, 状态, 动作子集)，按版本升序。
+pub(in crate::consignment) async fn right_history(
+    pool: &PgPool,
+    contract_id: Uuid,
+    role: &str,
+) -> Vec<(i64, String, Vec<String>)> {
+    sqlx::query_as(
+        "SELECT version, state, allowed_actions FROM public.consignment_right_states
+         WHERE right_id = public.c7_right_id($1, $2) ORDER BY version",
+    )
+    .bind(contract_id)
+    .bind(role)
+    .fetch_all(pool)
+    .await
+    .expect("读取权利状态")
+}
+
 /// 注入订单阶段事件写入失败（维护账号执行）；`remove_stage_event_failure` 撤掉。
 pub(in crate::consignment) async fn inject_stage_event_failure(owner: &PgPool) {
     sqlx::raw_sql(sqlx::AssertSqlSafe(

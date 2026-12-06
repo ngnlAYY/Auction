@@ -8,9 +8,13 @@
 //! - 只领“有事可做”的义务：最新轮的投递仍在 `prepared` / `pending`，或 `claimed` 但租约已过；
 //!   履约行要么仍是初始 `pending` 且不指向投递，要么已指向这一轮的投递（衔接只会推进，绝不改指）。
 //!   已起写、已终结或结果未知的投递不会再被领取，executor 不会对它们空转。
-//! - 轮上冻结身份与投递载荷的身份摘要不一致说明来源被改坏：转人工对账、不派发、不自动重试。
+//! - 轮上冻结身份与投递载荷的身份摘要不一致说明来源被改坏：转人工对账、不派发、不自动重试；转人工即
+//!   订单阶段变为未知，经统一入口同事务追加订单阶段事件并刷新权利（不变量 3）。
 //! - 只锁义务与履约行（先义务后履约、`SKIP LOCKED`）；合同、轮与投递只读。起写的最终事务从实物
-//!   锁序起点重新取锁。
+//!   锁序起点重新取锁。转人工的腿所属合同先收集、去重，循环结束、提交之前才按 `contract_id` 升序每合同
+//!   调用一次订单阶段入口：入口的锁都在这些业务行锁之后取，多合同时的取锁次序与恢复核对一致。
+
+use std::collections::BTreeSet;
 
 use auction_application::consignment::{ConsignmentError, DispatchWorkClaim};
 use auction_time::Timestamp;
@@ -23,6 +27,8 @@ use super::first_dispatch::{payload_equipment_ids, payload_matches};
 use super::round::load_by_delivery;
 use crate::database::DatabaseStore;
 use crate::database::consignment::commands::errors::WriteError;
+use crate::database::consignment::deposit::primitives::database_now;
+use crate::database::consignment::reads::orders::record_order_stage_change_in_tx;
 use crate::database::mail::originals::work_claim::claim_lease_micros;
 use crate::database::settlement::fulfillment::manual_reconcile_in_transaction;
 
@@ -157,6 +163,8 @@ impl DatabaseStore {
         .await?;
 
         let mut claimed = None;
+        // 来源不一致转人工的腿所属合同；集合自带 `contract_id` 升序并去重。
+        let mut reconciled_contracts = BTreeSet::new();
         for row in rows {
             let obligation_id: Uuid = row.try_get("obligation_id")?;
             let execution_state: String = row.try_get("execution_state")?;
@@ -216,6 +224,7 @@ impl DatabaseStore {
                     tracing::warn!(%error, "寄售派发来源不一致转人工失败");
                     WriteError::from(ConsignmentError::Unavailable)
                 })?;
+                reconciled_contracts.insert(round.key.contract_id);
                 continue;
             };
             claimed = Some(DispatchWorkClaim {
@@ -226,6 +235,11 @@ impl DatabaseStore {
                 frozen,
             });
             break;
+        }
+        // 不变量 3：转人工使该腿阶段变为未知，事件与权利刷新与转人工同事务；锁序见模块说明。
+        for contract_id in reconciled_contracts {
+            let now = database_now(&mut transaction).await?;
+            record_order_stage_change_in_tx(&mut transaction, contract_id, now).await?;
         }
         transaction.commit().await?;
         Ok(claimed)

@@ -7,9 +7,13 @@ use auction_time::{Duration, Timestamp};
 use uuid::Uuid;
 
 use super::super::contracts::fixture::{
-    OBLIGATION_1, OBLIGATION_2, OBLIGATION_3, seed_auction_obligation,
+    CONTRACT, OBLIGATION_1, OBLIGATION_2, OBLIGATION_3, seed_auction_obligation,
 };
 use super::super::deposit::support::succeeds;
+use super::super::order_stage::{
+    assert_stage_recorded, inject_stage_event_failure, remove_stage_event_failure, right_history,
+    stage_head,
+};
 use super::fixture::{CONTENT, PRICE, Seeded, frozen, round_key, uuid, work_store};
 
 async fn claim(seeded: &Seeded) -> Option<DispatchWorkClaim> {
@@ -155,4 +159,67 @@ async fn postgres_consignment_dispatch_claim_uses_db_clock_and_excludes_closed_o
             .is_none(),
         "cancelled_unpaid 封闭后原件腿不得再被领取"
     );
+}
+
+async fn payment_execution_state(seeded: &Seeded) -> String {
+    sqlx::query_scalar(
+        "SELECT execution_state FROM public.settlement_obligation_fulfillments
+         WHERE obligation_id = $1::uuid",
+    )
+    .bind(OBLIGATION_1)
+    .fetch_one(seeded.pool())
+    .await
+    .expect("付款腿履约行")
+}
+
+/// 载荷身份与轮冻结身份不一致（C-2）：领取把付款腿转人工，同事务记订单阶段变更——流头部前进一条、事件里的
+/// 订单态等于即时投影（reconcile），买方续办动作随之收回；注入事件写入失败时整笔领取回滚，履约行、事件与
+/// 权利都不变。
+///
+/// 不变量 3、6：转人工、订单阶段事件与权利新版本同事务提交、同事务回滚。
+#[tokio::test]
+async fn postgres_consignment_dispatch_identity_mismatch_records_order_stage_and_rights() {
+    let seeded = Seeded::purchased().await;
+    let pool = seeded.pool();
+    let contract = uuid(CONTRACT);
+    succeeds(
+        pool,
+        &format!(
+            "UPDATE public.deliveries
+             SET payload = jsonb_set(payload, '{{identity_digest}}', to_jsonb(repeat('00', 32)))
+             WHERE id = '{}'",
+            seeded.delivery_id
+        ),
+    )
+    .await;
+    let head = stage_head(pool, contract).await;
+    let (buyer, seller) = (
+        right_history(pool, contract, "buyer").await,
+        right_history(pool, contract, "seller").await,
+    );
+    let (version, _, actions) = buyer.last().cloned().expect("购买时已登记买方权利状态");
+    assert_eq!(actions, vec!["continue_order".to_owned()], "付款腿待派发时买方可续办");
+
+    inject_stage_event_failure(pool).await;
+    let now = Timestamp::now();
+    let failed = work_store(&seeded.runtime, CONTENT)
+        .claim_dispatch_work(now, now + Duration::minutes(5))
+        .await;
+    assert!(failed.is_err(), "订单阶段事件写入失败时领取必须失败：{failed:?}");
+    assert_eq!(payment_execution_state(&seeded).await, "pending", "转人工随事件一并回滚");
+    assert_eq!(stage_head(pool, contract).await, head, "回滚后不留事件");
+    assert_eq!(right_history(pool, contract, "buyer").await, buyer, "权利不变");
+
+    remove_stage_event_failure(pool).await;
+    assert!(claim(&seeded).await.is_none(), "来源不一致不派发");
+    assert_eq!(payment_execution_state(&seeded).await, "manual_reconcile");
+    let state = assert_stage_recorded(pool, &seeded.runtime, contract, head).await;
+    assert_eq!(state, "reconcile");
+    let refreshed = right_history(pool, contract, "buyer").await;
+    assert_eq!(
+        refreshed.last(),
+        Some(&(version + 1, "active".to_owned(), Vec::new())),
+        "付款腿转人工后买方不再可续办：{refreshed:?}"
+    );
+    assert_eq!(right_history(pool, contract, "seller").await, seller, "卖方无变化不追加版本");
 }
