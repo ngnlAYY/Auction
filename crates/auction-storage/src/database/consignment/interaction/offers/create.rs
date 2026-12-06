@@ -352,8 +352,10 @@ fn decode_replay(
         .cloned()
         .ok_or_else(|| WriteError::invariant("consignment_offer_receipt_expiry"))
         .and_then(|value| {
-            serde_json::from_value(value)
-                .map_err(|_| WriteError::invariant("consignment_offer_receipt_expiry"))
+            serde_json::from_value(value).map_err(|error| {
+                tracing::warn!(%error, "寄售砍价回执到期时间解码失败");
+                WriteError::invariant("consignment_offer_receipt_expiry")
+            })
         })?;
     Ok(OfferDecisionOutcome::Accepted(CreateOfferReceipt {
         command_id,
