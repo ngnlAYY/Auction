@@ -31,7 +31,7 @@ pub(super) fn configure(
     let mut selected = None;
     for domain in domains {
         let keyring = build_keyring(domain, config.data_key_inputs(domain))
-            .map_err(|_| anyhow::anyhow!("MoogleMail 诊断父密钥格式无效"))?;
+            .with_context(|| format!("MoogleMail 诊断 {} 域数据密钥配置无效", domain.as_str()))?;
         if let Some(keyring) = keyring {
             selected = Some(keyring);
             break;
