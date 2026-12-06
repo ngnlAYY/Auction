@@ -1,8 +1,8 @@
 //! 订单读侧：把合同、义务、轮、证明与资金事实收成 `OrderFacts`，交领域投影出订单态与阶段。
 //!
 //! 保护不变量 6：证据缺失、矛盾或未知一律落到 `unknown`，由领域投影吸收为 `reconcile`，这里不替
-//! 任何事实“补出”一个看起来合理的阶段。订单读取不加锁、不写任何行；订单阶段事件的追加在
-//! `events` 子模块，与资金事实同事务调用同一份投影，所以事件里的订单态与读到的订单态同源。
+//! 任何事实“补出”一个看起来合理的阶段。订单读取不加锁、不写任何行；订单阶段事件与订单持久行的写入在
+//! `events` 子模块，与资金事实同事务调用同一份投影，所以事件、持久行里的订单态与读到的订单态同源。
 
 mod admin;
 pub(crate) mod catalog_v2;
@@ -29,6 +29,13 @@ pub(crate) use events::record_order_stage_change_in_tx;
 /// 订单阶段事件所在的流前缀；Public relay 只扫描 `auction:` 前缀，这个流不会被推送。
 pub(crate) const ORDER_STREAM_PREFIX: &str = "consignment_order:";
 
+/// 订单持久行（`consignment_order_heads`）的投影口径版本，从 1 起。
+///
+/// 改动投影口径——任何会让同一组已存事实投影出不同订单态的改动（`LegFacts` 及其判定、`facts_of`、
+/// 受认可的证明验证器版本清单、领域 `project_order_stages`）——必须递增这个常量：旧版本的持久行随即被
+/// 视为过期，直到该合同下一次经入口的阶段变化按新口径重写。
+pub(super) const ORDER_PROJECTION_VERSION: i16 = 1;
+
 /// 一条已加载的订单：角色无关事实与双方身份。
 pub(super) struct LoadedOrder {
     pub(super) core: OrderCore,
@@ -39,6 +46,8 @@ pub(super) struct LoadedOrder {
 }
 
 /// 一条义务及其某一轮的事实。
+///
+/// 改动这些事实或下面的阶段判定会改变投影结果时，必须递增 `ORDER_PROJECTION_VERSION`。
 pub(super) struct LegFacts {
     business_state: String,
     execution_state: String,
@@ -216,7 +225,7 @@ pub(super) fn protocol_from(error: impl std::fmt::Display) -> sqlx::Error {
     sqlx::Error::Protocol(error.to_string())
 }
 
-/// 把义务腿与资金投影收成领域事实。
+/// 把义务腿与资金投影收成领域事实。改动这里的取腿或判定口径必须递增 `ORDER_PROJECTION_VERSION`。
 fn facts_of(
     kind: OrderKind,
     world: ListingWorld,

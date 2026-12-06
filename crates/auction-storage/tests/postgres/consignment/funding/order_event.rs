@@ -9,6 +9,7 @@ use auction_domain::consignment::rights::{RightRole, right_id};
 use auction_storage::{DatabaseStore, PgRightsStore};
 
 use super::super::contracts::fixture::CONTRACT;
+use super::super::order_stage::order_head;
 use super::certify::Env;
 use super::cod_fixture::{Shape, certify, id, ledger};
 
@@ -22,8 +23,8 @@ async fn events(env: &Env) -> Vec<serde_json::Value> {
     .expect("读取订单阶段事件")
 }
 
-/// 注入事件写入失败：认证失败，资金账本、收据与履约状态逐字不变且零事件；
-/// 撤掉注入后同命令原样认证成功，恰一条事件，付款阶段为 certified。
+/// 注入事件写入失败：认证失败，资金账本、收据与履约状态逐字不变且零事件，订单持久行也随之回滚；
+/// 撤掉注入后同命令原样认证成功，恰一条事件，付款阶段为 certified，持久行与事件同为 awaiting_handoff。
 #[tokio::test]
 async fn postgres_consignment_orders_certify_event_commits_and_rolls_back_with_the_funding_facts() {
     let env = Env::new(Shape::STRICT).await;
@@ -43,10 +44,12 @@ async fn postgres_consignment_orders_certify_event_commits_and_rolls_back_with_t
     .expect("注入事件写入失败");
 
     let before = ledger(pool).await;
+    let head = order_head(pool, id(CONTRACT)).await;
     let failed = env.store.test_certify_cod(certify(2, None)).await;
     assert!(failed.is_err(), "事件写入失败时认证必须失败：{failed:?}");
     assert_eq!(ledger(pool).await, before, "资金事实随事件一并回滚");
     assert!(events(&env).await.is_empty(), "回滚后不留事件");
+    assert_eq!(order_head(pool, id(CONTRACT)).await, head, "持久行随事件一并回滚");
 
     sqlx::raw_sql(sqlx::AssertSqlSafe(
         "DROP TRIGGER fake_fail_order_event ON public.realtime_events;".to_owned(),
@@ -60,6 +63,11 @@ async fn postgres_consignment_orders_certify_event_commits_and_rolls_back_with_t
     assert_eq!(events.len(), 1, "认证恰带一条订单阶段事件");
     assert_eq!(events[0]["payment_stage"], "certified");
     assert_eq!(events[0]["order_state"], "awaiting_handoff");
+    assert_eq!(
+        order_head(pool, id(CONTRACT)).await,
+        Some(("awaiting_handoff".to_owned(), DatabaseStore::TEST_ORDER_PROJECTION_VERSION)),
+        "持久行与事件同提交"
+    );
 }
 
 /// 以与生产相同的派生登记该合同的买方 `continue_order` 与卖方 `claim_payment`，状态版本 1 为 active、

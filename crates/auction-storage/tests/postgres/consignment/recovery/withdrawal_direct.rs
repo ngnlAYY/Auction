@@ -29,8 +29,8 @@ use super::super::deposit::support::{
     succeeds,
 };
 use super::super::order_stage::{
-    assert_stage_recorded, inject_stage_event_failure, remove_stage_event_failure,
-    stage_event_count,
+    assert_order_heads_match_projection, assert_stage_recorded, inject_stage_event_failure,
+    remove_stage_event_failure, stage_event_count,
 };
 use crate::support::TestDatabase;
 use crate::support::doubles::{FakeContent, ReadyPreflight, pause_hook};
@@ -327,6 +327,7 @@ async fn postgres_withdrawal_contract_records_order_stage_in_the_same_transactio
     let state = assert_stage_recorded(&world.owner, &world.store, contract, 0).await;
     assert_eq!(state, "withdrawing");
     assert_eq!(stage_event_count(&world.owner).await, 1, "合同建立恰追加一条事件");
+    assert_order_heads_match_projection(&world.owner, &world.store).await;
 }
 
 /// 同一 v1 撤回命令；`hash` 填满请求摘要。

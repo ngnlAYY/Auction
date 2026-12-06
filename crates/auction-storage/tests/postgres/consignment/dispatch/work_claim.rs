@@ -11,8 +11,8 @@ use super::super::contracts::fixture::{
 };
 use super::super::deposit::support::succeeds;
 use super::super::order_stage::{
-    assert_stage_recorded, inject_stage_event_failure, remove_stage_event_failure, right_history,
-    stage_head,
+    assert_order_heads_match_projection, assert_stage_recorded, inject_stage_event_failure,
+    remove_stage_event_failure, right_history, stage_head,
 };
 use super::fixture::{CONTENT, PRICE, Seeded, frozen, round_key, uuid, work_store};
 
@@ -222,4 +222,5 @@ async fn postgres_consignment_dispatch_identity_mismatch_records_order_stage_and
         "付款腿转人工后买方不再可续办：{refreshed:?}"
     );
     assert_eq!(right_history(pool, contract, "seller").await, seller, "卖方无变化不追加版本");
+    assert_order_heads_match_projection(pool, &seeded.runtime).await;
 }

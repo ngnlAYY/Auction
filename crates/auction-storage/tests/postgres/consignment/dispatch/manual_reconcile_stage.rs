@@ -16,8 +16,8 @@ use uuid::Uuid;
 
 use super::super::contracts::fixture::{CONTRACT, OBLIGATION_1};
 use super::super::order_stage::{
-    assert_stage_recorded, inject_stage_event_failure, remove_stage_event_failure, right_history,
-    stage_event_count, stage_head,
+    assert_order_heads_match_projection, assert_stage_recorded, inject_stage_event_failure,
+    remove_stage_event_failure, right_history, stage_event_count, stage_head,
 };
 use super::fixture::{Seeded, round_key, uuid};
 
@@ -127,6 +127,7 @@ async fn postgres_consignment_external_recovery_block_records_order_stage_for_ro
     let state = assert_stage_recorded(pool, &seeded.runtime, contract, head).await;
     assert_eq!(state, "reconcile");
     assert_eq!(stage_event_count(pool).await, events + 1);
+    assert_order_heads_match_projection(pool, &seeded.runtime).await;
 }
 
 /// 外部恢复的精确隔离（C-3）：寄售轮投递按恢复库身份隔离后同事务记一次订单阶段变更；注入事件写入失败时
@@ -188,6 +189,7 @@ async fn postgres_consignment_external_recovery_quarantine_records_order_stage_i
     assert_eq!(delivery_status(pool, seeded.delivery_id).await, "manual_reconcile");
     let state = assert_stage_recorded(pool, &seeded.runtime, contract, head).await;
     assert_eq!(state, "reconcile");
+    assert_order_heads_match_projection(pool, &seeded.runtime).await;
 }
 
 fn reconcile_retry(delivery_id: Uuid, fencing_version: i64) -> DeliveryAdminCommand {
@@ -256,4 +258,5 @@ async fn postgres_consignment_admin_reconcile_retry_records_order_stage_and_righ
         Some(("active", vec!["continue_order".to_owned()])),
         "重排后买方重新可续办：{refreshed:?}"
     );
+    assert_order_heads_match_projection(pool, &seeded.runtime).await;
 }

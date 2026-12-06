@@ -42,6 +42,8 @@ pub(in crate::database) fn category_signed(category: EvidenceCategory, version: 
 }
 
 /// 该类别已签收的全部版本（`test-db` 构建另含测试版本），供待办查询在 SQL 里按签收过滤。
+///
+/// 订单投影按这些清单判断证明是否受认可：清单变化必须递增订单读侧的 `ORDER_PROJECTION_VERSION`。
 pub(in crate::database) fn signed_versions(category: EvidenceCategory) -> Vec<&'static str> {
     let list: &[&'static str] = match category {
         EvidenceCategory::OriginalClaim => SIGNED_ORIGINAL_CLAIM_VALIDATORS,

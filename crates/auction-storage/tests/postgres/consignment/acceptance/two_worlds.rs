@@ -14,6 +14,7 @@ use auction_domain::consignment::dispatch::AttemptKey;
 use auction_jobs::consignment::DispatchRound;
 
 use super::super::dispatch::worker_chain::delivery_facts;
+use super::super::order_stage::assert_order_heads_match_projection;
 use super::chain::{OWN, Order, World};
 
 /// 购买、软关闭与首派：两条链共用的前半段，返回付款腿首轮的尝试。
@@ -162,6 +163,7 @@ async fn order_reaches_seller_claim(world: World) {
     assert_eq!(order.count("settlement_funding_entries").await, settled);
     assert_eq!(order.entries("claimed").await, (1, seller_amount));
     assert_eq!(order.take_write_starts().await, takes, "推进循环零新增 Take");
+    assert_order_heads_match_projection(pool, &order.runtime).await;
 }
 
 /// 一张订单实收认证后转退款，走到买家确领退款（main 见函数内说明）。
@@ -194,6 +196,7 @@ async fn order_refund_reaches_buyer_claim(world: World) {
         assert_eq!(order.posts(), posts);
         assert_eq!(order.allocation("refund").await, Some(("available".to_owned(), 101)));
         assert_eq!(order.entries("claimed").await, (0, 0));
+        assert_order_heads_match_projection(pool, &order.runtime).await;
         return;
     }
     assert_eq!(order.run_executor().await, DispatchRound::Sent);
@@ -206,6 +209,7 @@ async fn order_refund_reaches_buyer_claim(world: World) {
     // 买家确领退款：推进循环恰记一条 claimed；重跑无新增。
     cash_claimed_by_loop(&order, 101).await;
     assert_eq!(order.take_write_starts().await, takes, "推进循环零新增 Take");
+    assert_order_heads_match_projection(pool, &order.runtime).await;
 }
 
 #[tokio::test]

@@ -1,4 +1,4 @@
-//! 订单阶段统一入口的测试辅助：流头部、最新事件里的订单态、即时投影与事件写入失败注入。
+//! 订单阶段统一入口的测试辅助：流头部、最新事件里的订单态、即时投影、订单持久行与事件写入失败注入。
 
 use auction_application::consignment::AdminOrderRead;
 use auction_storage::DatabaseStore;
@@ -76,6 +76,48 @@ pub(in crate::consignment) async fn assert_stage_recorded(
         "事件里的订单态等于即时投影"
     );
     projected
+}
+
+/// 合同的订单持久行：(订单态, 投影口径版本)；没有行为 `None`。
+pub(in crate::consignment) async fn order_head(
+    pool: &PgPool,
+    contract_id: Uuid,
+) -> Option<(String, i16)> {
+    sqlx::query_as(
+        "SELECT order_state, projection_version FROM public.consignment_order_heads
+         WHERE contract_id = $1",
+    )
+    .bind(contract_id)
+    .fetch_optional(pool)
+    .await
+    .expect("读取订单持久行")
+}
+
+/// 横向核对：库内每条订单持久行都是当前投影口径，且订单态等于即时投影；至少要有一条，不做空核对。
+pub(in crate::consignment) async fn assert_order_heads_match_projection(
+    pool: &PgPool,
+    store: &DatabaseStore,
+) {
+    let heads: Vec<(Uuid, String, i16)> = sqlx::query_as(
+        "SELECT contract_id, order_state, projection_version
+         FROM public.consignment_order_heads ORDER BY contract_id",
+    )
+    .fetch_all(pool)
+    .await
+    .expect("读取订单持久行");
+    assert!(!heads.is_empty(), "没有可核对的订单持久行");
+    for (contract_id, state, version) in heads {
+        assert_eq!(
+            version,
+            DatabaseStore::TEST_ORDER_PROJECTION_VERSION,
+            "{contract_id} 的持久行是当前投影口径"
+        );
+        assert_eq!(
+            state,
+            projected_state(store, contract_id).await,
+            "{contract_id} 的持久订单态等于即时投影"
+        );
+    }
 }
 
 /// 一项权利（`buyer` / `seller`）的全部状态版本：(版本, 状态, 动作子集)，按版本升序。

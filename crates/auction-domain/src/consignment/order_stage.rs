@@ -187,6 +187,8 @@ pub struct OrderStages {
 /// 规整只做两件事：撤回订单的三条资金腿恒为不适用，成交订单的付款腿不得为不适用。
 /// 事实里与之矛盾的取值会被规整值覆盖（输出须通过契约校验），但矛盾本身不被吞掉：
 /// 订单态落到 `Reconcile`。
+///
+/// 改动投影规则（让同一组事实投影出不同订单态）时，存储侧订单持久行的投影口径版本必须一并递增。
 pub fn project_order_stages(facts: &OrderFacts) -> OrderStages {
     let mut stages = OrderStages {
         order_state: OrderState::Reconcile,
