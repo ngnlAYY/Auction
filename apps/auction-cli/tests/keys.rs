@@ -41,7 +41,7 @@ fn consignment_config_check_and_keys_reject_before_database() -> std::io::Result
     })();
     fs::remove_dir_all(directory)?;
 
-    let reason = ConfigError::ConsignmentPreviewRequired.to_string();
+    let reason = ConfigError::ConsignmentWebStack("缺少 Web 栈回执").to_string();
     for (args, exit_code, output) in outputs? {
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(exit_code), "{args:?}: {stderr}");

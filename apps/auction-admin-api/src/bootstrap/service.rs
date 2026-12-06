@@ -315,13 +315,13 @@ mod tests {
     use super::startup_preflight;
 
     #[test]
-    fn consignment_startup_requires_debug_preview() {
+    fn consignment_startup_requires_receipt_outside_debug_preview() {
         let enabled = load_consignment_config(true);
         for (preview, debug) in [(false, false), (true, false), (false, true)] {
             let error = startup_preflight(&enabled, preview, debug).unwrap_err();
             assert!(matches!(
                 error.downcast_ref::<ConfigError>(),
-                Some(ConfigError::ConsignmentPreviewRequired)
+                Some(ConfigError::ConsignmentWebStack(_))
             ));
         }
         startup_preflight(&enabled, true, true).unwrap();

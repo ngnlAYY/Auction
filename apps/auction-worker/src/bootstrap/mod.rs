@@ -281,7 +281,7 @@ mod consignment_tests {
     use super::{consignment_startup, run_config};
     use crate::bootstrap::persistent::{consignment_config_with, consignment_test_config};
 
-    const DEV_PREVIEW_ONLY: &str = "consignment-dev-preview 的本地调试构建";
+    const MISSING_RECEIPT: &str = "缺少 Web 栈回执";
 
     /// 启动判定失败即不进入任何领取；通过时把同一次判定结果交给下游，不再重算。
     #[tokio::test]
@@ -298,11 +298,11 @@ mod consignment_tests {
             assert_eq!(claims.get(), 1);
         } else {
             assert_eq!(claims.get(), 0);
-            assert!(format!("{:#}", result.unwrap_err()).contains(DEV_PREVIEW_ONLY));
+            assert!(format!("{:#}", result.unwrap_err()).contains(MISSING_RECEIPT));
         }
     }
 
-    /// 不变量 6：发布构型（非“预览 + 调试”）开启寄售一律失败关闭；只有本地调试预览免回执。
+    /// 不变量 6：非“预览 + 调试”构建开启寄售缺回执一律失败关闭；只有本地调试预览免回执。
     #[test]
     fn consignment_startup_fails_closed_outside_the_debug_preview() {
         let enabled = consignment_test_config();
@@ -312,7 +312,7 @@ mod consignment_tests {
         );
         for (preview, debug) in [(false, false), (true, false), (false, true)] {
             let error = consignment_startup(&enabled, preview, debug).unwrap_err();
-            assert!(format!("{error:#}").contains(DEV_PREVIEW_ONLY), "{preview}/{debug}");
+            assert!(format!("{error:#}").contains(MISSING_RECEIPT), "{preview}/{debug}");
         }
         let error =
             consignment_startup(&consignment_config_with(true, false), true, true).unwrap_err();

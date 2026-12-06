@@ -48,7 +48,7 @@ fn first_run_requires_32_byte_admin_secret() {
 }
 
 #[test]
-fn first_run_and_legacy_common_template_load_with_consignment_disabled() {
+fn first_run_disables_consignment_while_omitted_section_defaults_to_enabled() {
     // 只物化和读取临时 TOML，覆盖首次设置实际消费的模板。
     let directory = std::env::temp_dir().join(format!("auction-first-run-{}", Uuid::new_v4()));
     fs::DirBuilder::new().mode(0o700).create(&directory).unwrap();
@@ -74,11 +74,21 @@ fn first_run_and_legacy_common_template_load_with_consignment_disabled() {
     for config in current {
         assert!(!config.enabled());
     }
-    // 移除新增区块后模拟旧模板生成的公共配置。
+    // 显式改为 enabled = true 后与省略整节（使用代码默认值）的解析结果逐字段相等。
+    common
+        .get_mut("consignment")
+        .and_then(toml::Value::as_table_mut)
+        .unwrap()
+        .insert("enabled".to_owned(), toml::Value::Boolean(true));
+    fs::write(&common_path, toml::to_string(&common).unwrap()).unwrap();
+    let enabled_explicit = roles.map(load);
     common.remove("consignment");
     fs::write(&common_path, toml::to_string(&common).unwrap()).unwrap();
     let legacy = roles.map(load);
-    assert_eq!(current, legacy);
+    for config in &legacy {
+        assert!(config.enabled());
+    }
+    assert_eq!(enabled_explicit, legacy);
     fs::remove_dir_all(directory).unwrap();
 }
 

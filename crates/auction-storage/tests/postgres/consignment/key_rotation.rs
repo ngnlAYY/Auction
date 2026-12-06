@@ -657,7 +657,9 @@ impl CliFixture {
             "common_file = \"common.toml\"\nsecrets_file = \"secrets.toml\"\n",
         )
         .expect("写入 Worker 测试配置");
-        fs::write(fixture.directory.join("common.toml"), "").expect("写入默认公共配置");
+        // 本夹具只测试装备密钥轮换对数据库信封的重封，不挂载静态 Web 栈回执。
+        fs::write(fixture.directory.join("common.toml"), "[consignment]\nenabled = false\n")
+            .expect("写入公共测试配置");
 
         let db = pool.connect_options();
         let host = db.get_host().parse::<std::net::IpAddr>().expect("夹具必须使用回环地址");

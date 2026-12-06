@@ -139,9 +139,13 @@ fn release_builds_without_a_receipt_fail_closed() {
         for (preview, debug) in [(false, false), (true, false), (false, true)] {
             rejected(test_activation(&config, WebStackBinary::Public, BUILD, true, preview, debug));
         }
-        // 制品门先于回执：功能未完成的正式制品仍报原错误，不读回执。
+        // 制品门已放开，缺回执时按回执校验失败关闭；同时保留未完成态的四事实反例。
         assert!(matches!(
             process_consignment_activation(&config, WebStackBinary::Public, BUILD, false, false),
+            Err(ConfigError::ConsignmentWebStack(_))
+        ));
+        assert!(matches!(
+            test_activation(&config, WebStackBinary::Public, BUILD, false, false, false),
             Err(ConfigError::ConsignmentPreviewRequired)
         ));
     }

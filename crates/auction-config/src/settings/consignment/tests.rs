@@ -53,7 +53,7 @@ impl Drop for ConfigFixture {
 }
 
 fn assert_defaults(config: ConsignmentConfig) {
-    assert!(!config.enabled());
+    assert!(config.enabled());
     assert_eq!(config.fee_bps().value(), 500);
     assert_eq!(config.publication_ttls(), ListingPublicationTtls::new(30, 7).unwrap());
     assert_eq!(config.reservation_ttl_hours(), 24);
@@ -342,11 +342,11 @@ fn consignment_activation_covers_all_sixteen_combinations() {
 }
 
 #[test]
-fn current_consignment_marker_rejects_enablement_in_official_builds() {
-    assert!(matches!(
-        consignment_activation(true, CONSIGNMENT_COMPLETE, false, false),
-        Err(ConfigError::ConsignmentPreviewRequired)
-    ));
+fn current_consignment_marker_allows_enablement_in_official_builds() {
+    assert_eq!(
+        consignment_activation(true, CONSIGNMENT_COMPLETE, false, false).unwrap(),
+        ConsignmentActivation::Enabled
+    );
 }
 
 #[test]
@@ -357,15 +357,18 @@ fn section_digest_follows_effective_values() {
         fixture.load(Role::Worker).unwrap()
     };
     let omitted = load("");
+    assert!(omitted.enabled());
     assert!(!omitted.auto_relist_enabled());
     // 示例文件经同一 loader 加载，且写出的默认值与省略整节摘要相同。
     let example = load(include_str!("../../../../../ops/config/examples/common.toml"));
+    assert!(example.enabled());
     assert!(!example.auto_relist_enabled());
     assert_eq!(example.section_digest(), omitted.section_digest());
     assert_eq!(
         load("[consignment]\nauto_relist_enabled = false\n").section_digest(),
         omitted.section_digest()
     );
+    assert_ne!(load("[consignment]\nenabled = false\n").section_digest(), omitted.section_digest());
 
     let relist = load("[consignment]\nauto_relist_enabled = true\n");
     assert!(relist.auto_relist_enabled());
