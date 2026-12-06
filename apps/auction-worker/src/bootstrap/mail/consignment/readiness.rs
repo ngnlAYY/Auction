@@ -6,8 +6,10 @@ use std::time::Instant;
 
 use auction_application::consignment::MailReadinessPolicy;
 use auction_application::core::RequestHash;
-use auction_config::AppConfig;
-use auction_integrations::mooglemail::{MoogleMailGateway, MoogleMailWorld};
+use auction_config::{AppConfig, MoogleMailWorldConfig};
+use auction_integrations::mooglemail::{
+    CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION, MoogleMailGateway, MoogleMailWorld,
+};
 use auction_jobs::consignment::MailEvidenceReadinessRuntime;
 use auction_storage::DatabaseStore;
 
@@ -21,6 +23,7 @@ pub async fn readiness_runtimes(
 ) -> Vec<MailEvidenceReadinessRuntime> {
     let mut runtimes = Vec::new();
     let worlds = config.worker.mooglemail.configured_worlds();
+    let proof_signing_ready = config.consignment_proof_signing_key_ring().is_some();
     // 单次启动共用一个 30 秒上限，但按候选世界均分：就绪会话只在此处读取一次，
     // 前一个世界的网络超时不得把后面的世界推到已过期的截止时间，否则整个运行期都不注册。
     let per_world =
@@ -39,26 +42,13 @@ pub async fn readiness_runtimes(
                 continue;
             }
         };
-        let allowlist_mode = if world_config.sender_allowlist_disabled {
-            "disabled".to_owned()
-        } else {
-            "enforced".to_owned()
-        };
-        let allowed_senders = world_config.sender_allowlist.clone();
-        // 空白名单且未显式放行所有人时，邮箱读取器拒绝读取任何详情；就绪心跳必须同样失败关闭。
-        let detail_ready = world_config.sender_allowlist_disabled || !allowed_senders.is_empty();
-        let policy = MailReadinessPolicy {
-            policy_digest: readiness_policy_digest(&allowlist_mode, &allowed_senders),
-            allowlist_mode,
-            allowed_senders,
-            validator_versions: Vec::new(),
-            detail_ready,
-            // 尚未签收真实 Take/Return 样本：生产能力保持失败关闭。
-            // 打开前还须先有 v2 本人与 Admin 读模型：v1 私有投影不认代管态，整封接受后
-            // 本人与 Admin 的寄售列表会整页不可用。
-            take_ready: false,
-            return_ready: false,
-        };
+        let policy = build_readiness_policy(&world_config, proof_signing_ready);
+        if policy.detail_ready && !proof_signing_ready {
+            tracing::warn!(
+                world_id = world.as_str(),
+                "未配置寄售处置证明签名密钥，该世界收件 Take 与 Return 保持未就绪"
+            );
+        }
         runtimes.push(MailEvidenceReadinessRuntime {
             store: store.clone(),
             session,
@@ -69,9 +59,52 @@ pub async fn readiness_runtimes(
     runtimes
 }
 
-fn readiness_policy_digest(allowlist_mode: &str, allowed_senders: &[String]) -> [u8; 32] {
+/// 根据世界的发件人白名单与处置证明签名密钥环装配状态生成就绪策略。
+///
+/// 保护不变量 6：必须同时满足 `detail_ready` 与已装配处置证明签名密钥环，才开启
+/// `take_ready` / `return_ready` 并登记已签收验证器版本；缺签名密钥时保持 false，
+/// 避免远端 Take 后因无法验签而被迫隔离。
+fn build_readiness_policy(
+    world_config: &MoogleMailWorldConfig,
+    proof_signing_ready: bool,
+) -> MailReadinessPolicy {
+    let allowlist_mode =
+        if world_config.sender_allowlist_disabled { "disabled" } else { "enforced" }.to_owned();
+    let allowed_senders = world_config.sender_allowlist.clone();
+    // 空白名单且未显式放行所有人时，邮箱读取器拒绝读取任何详情；就绪心跳必须同样失败关闭。
+    let detail_ready = world_config.sender_allowlist_disabled || !allowed_senders.is_empty();
+    let disposition_ready = detail_ready && proof_signing_ready;
+    let validator_versions = if disposition_ready {
+        vec![CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION.to_owned()]
+    } else {
+        Vec::new()
+    };
+    MailReadinessPolicy {
+        policy_digest: readiness_policy_digest(
+            &allowlist_mode,
+            &allowed_senders,
+            &validator_versions,
+            detail_ready,
+            disposition_ready,
+        ),
+        allowlist_mode,
+        allowed_senders,
+        validator_versions,
+        detail_ready,
+        take_ready: disposition_ready,
+        return_ready: disposition_ready,
+    }
+}
+
+fn readiness_policy_digest(
+    allowlist_mode: &str,
+    allowed_senders: &[String],
+    validator_versions: &[String],
+    detail_ready: bool,
+    disposition_ready: bool,
+) -> [u8; 32] {
     let mut bytes = Vec::new();
-    bytes.extend_from_slice(b"auction/consignment/mail-readiness-policy/v1\0");
+    bytes.extend_from_slice(b"auction/consignment/mail-readiness-policy/v2\0");
     bytes.extend_from_slice(&(allowlist_mode.len() as u64).to_be_bytes());
     bytes.extend_from_slice(allowlist_mode.as_bytes());
     bytes.extend_from_slice(&(allowed_senders.len() as u64).to_be_bytes());
@@ -79,5 +112,79 @@ fn readiness_policy_digest(allowlist_mode: &str, allowed_senders: &[String]) -> 
         bytes.extend_from_slice(&(sender.len() as u64).to_be_bytes());
         bytes.extend_from_slice(sender.as_bytes());
     }
+    bytes.extend_from_slice(&(validator_versions.len() as u64).to_be_bytes());
+    for version in validator_versions {
+        bytes.extend_from_slice(&(version.len() as u64).to_be_bytes());
+        bytes.extend_from_slice(version.as_bytes());
+    }
+    bytes.push(u8::from(detail_ready));
+    bytes.push(u8::from(disposition_ready));
     RequestHash::from_canonical_bytes(&bytes).as_bytes()
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_application::consignment::CONSIGNMENT_PURCHASE_VALIDATORS_SIGNED;
+    use auction_config::MoogleMailWorldConfig;
+    use auction_integrations::mooglemail::{
+        CONSIGNMENT_DISPATCH_COLLECTED_VALIDATOR_VERSION,
+        CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION, CONSIGNMENT_PARSER_VERSION,
+    };
+
+    use super::build_readiness_policy;
+
+    fn world(allowlist_disabled: bool, senders: Vec<&str>) -> MoogleMailWorldConfig {
+        MoogleMailWorldConfig {
+            world_id: "main".to_owned(),
+            mailbox_key: "mooglemail:main".to_owned(),
+            sender_allowlist: senders.into_iter().map(str::to_owned).collect(),
+            sender_allowlist_disabled: allowlist_disabled,
+        }
+    }
+
+    #[test]
+    fn readiness_policy_gates_take_and_return_on_detail_and_proof_signing_key() {
+        let ready = build_readiness_policy(&world(false, vec!["MoogleMail"]), true);
+        assert!(ready.detail_ready);
+        assert!(ready.take_ready);
+        assert!(ready.return_ready);
+        assert_eq!(ready.validator_versions, vec![CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION]);
+
+        let no_key = build_readiness_policy(&world(false, vec!["MoogleMail"]), false);
+        assert!(no_key.detail_ready);
+        assert!(!no_key.take_ready);
+        assert!(!no_key.return_ready);
+        assert!(no_key.validator_versions.is_empty());
+        assert_ne!(ready.policy_digest, no_key.policy_digest);
+
+        let no_detail = build_readiness_policy(&world(false, Vec::new()), true);
+        assert!(!no_detail.detail_ready);
+        assert!(!no_detail.take_ready);
+        assert!(!no_detail.return_ready);
+        assert!(no_detail.validator_versions.is_empty());
+    }
+
+    #[test]
+    fn signed_consignment_validator_versions_are_consistent_across_crates() {
+        assert_eq!(CONSIGNMENT_PARSER_VERSION, "mooglemail-consignment-parser-v1");
+        assert_eq!(
+            CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION,
+            "mooglemail-consignment-disposition-v1"
+        );
+        assert_eq!(
+            CONSIGNMENT_DISPATCH_COLLECTED_VALIDATOR_VERSION,
+            "consignment_dispatch_collected_v2"
+        );
+        for version in [
+            CONSIGNMENT_PARSER_VERSION,
+            CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION,
+            CONSIGNMENT_DISPATCH_COLLECTED_VALIDATOR_VERSION,
+        ] {
+            assert!(!version.contains("unsigned"), "{version}");
+        }
+        const {
+            assert!(CONSIGNMENT_PURCHASE_VALIDATORS_SIGNED.main);
+            assert!(CONSIGNMENT_PURCHASE_VALIDATORS_SIGNED.isekai);
+        }
+    }
 }

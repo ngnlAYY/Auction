@@ -21,7 +21,7 @@ use super::super::dispatch::carrier_funding::BALANCE;
 use super::super::funding::cod_fixture::cash;
 use super::super::returns::fixture::SIGNED_VALIDATOR;
 
-/// 生产观察端口声明的未签收版本（与 `auction-integrations` 的常量同值）。
+/// 保留带 `-unsigned` 后缀的未签收旧版本字符串，用于验证未签收观察仍被拒绝的反例测试。
 pub(in crate::consignment) const UNSIGNED_COLLECTION_VALIDATOR: &str =
     "consignment_dispatch_collected_v2-unsigned";
 

@@ -2,7 +2,7 @@
 //!
 //! 可见性沿用 v1 的有效态谓词（强制终结、过期、准入关闭的行不可见）；`available` 另要求有代管
 //! position 与处分代，缺失时整行不可见（失败关闭）。`purchasable` 由世界购买能力门计算：
-//! 验证器签收清单恒假的当前，它恒为 false。公开响应不含预约码、装备 key 与代管内部 ID。
+//! 两世界验证器已签收，由收件就绪、资金账户就绪与季态共同决定。公开响应不含预约码、装备 key 与代管内部 ID。
 
 use auction_application::consignment::{
     CONSIGNMENT_PURCHASE_VALIDATORS_SIGNED, ConsignmentError, ConsignmentFuture, ListingReadPage,
@@ -35,7 +35,7 @@ const COLUMNS: &str = "SELECT l.id, l.world_id, l.external_equipment_id, l.state
 
 /// 世界的购买能力门：验证器已签收 ∧ 收件协议就绪 ∧ 资金账户就绪 ∧ 季态可购。
 ///
-/// `signed` 取自应用层的签收清单；当前清单全为 false，所以恒为 false，翻转清单是单独的提交。
+/// `signed` 取自应用层的签收清单。
 pub(crate) fn purchase_ready(
     world: ListingWorld,
     mail_ready: bool,
@@ -262,12 +262,12 @@ mod tests {
         }
     }
 
-    /// 样本与签收是单独提交：当前签收清单必须全为 false，生产恒不可购买。
+    /// 两世界购买验证器已签收，由收件就绪、资金与季态控制实际可购性。
     #[test]
-    fn purchase_validators_are_unsigned() {
+    fn purchase_validators_are_signed_for_both_worlds() {
         const {
-            assert!(!CONSIGNMENT_PURCHASE_VALIDATORS_SIGNED.main);
-            assert!(!CONSIGNMENT_PURCHASE_VALIDATORS_SIGNED.isekai);
+            assert!(CONSIGNMENT_PURCHASE_VALIDATORS_SIGNED.main);
+            assert!(CONSIGNMENT_PURCHASE_VALIDATORS_SIGNED.isekai);
         }
     }
 }

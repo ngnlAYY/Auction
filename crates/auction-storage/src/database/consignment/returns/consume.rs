@@ -40,8 +40,8 @@ use crate::database::settlement::funding::consignment::returns::{
 };
 use crate::database::settlement::funding::lock_funding_worlds;
 
-/// 已签收的验证器版本。当前全部未签收：生产路径的消费恒被拒，签收是单独提交。
-const SIGNED_OFF_VALIDATORS: &[&str] = &[];
+/// 已签收的验证器版本。
+const SIGNED_OFF_VALIDATORS: &[&str] = &["mooglemail-consignment-disposition-v1"];
 
 fn validator_status(version: &str) -> ProofValidatorStatus {
     if signed(SIGNED_OFF_VALIDATORS, version) {
@@ -467,4 +467,22 @@ async fn restore_position(
     .execute(&mut *connection)
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_domain::consignment::ProofValidatorStatus;
+
+    use super::validator_status;
+
+    #[test]
+    fn return_consume_recognizes_signed_disposition_validator_only() {
+        assert_eq!(
+            validator_status("mooglemail-consignment-disposition-v1"),
+            ProofValidatorStatus::SignedOff
+        );
+        for version in ["mooglemail-consignment-disposition-v1-unsigned", "other-validator", ""] {
+            assert_eq!(validator_status(version), ProofValidatorStatus::Unsigned);
+        }
+    }
 }

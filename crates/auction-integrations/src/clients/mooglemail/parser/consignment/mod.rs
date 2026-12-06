@@ -18,8 +18,8 @@ pub use parse::parse_consignment_detail;
 pub use parse::parse_consignment_list_row;
 pub use receipt::observe_take_receipt;
 
-/// 寄售原观察解析器版本；真实成对样本签收前固定为未签收。
-pub const CONSIGNMENT_PARSER_VERSION: &str = "mooglemail-consignment-parser-v1-unsigned";
+/// 寄售原观察解析器版本。
+pub const CONSIGNMENT_PARSER_VERSION: &str = "mooglemail-consignment-parser-v1";
 
 /// 收件列表中的一行；保留原始分钟文本和列表显示身份。
 #[derive(Clone, PartialEq, Eq)]

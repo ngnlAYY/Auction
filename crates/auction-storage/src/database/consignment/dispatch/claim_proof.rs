@@ -2,20 +2,19 @@
 //! `remote_cod_paid`、`remote_cash_claimed`）。
 //!
 //! 保护不变量 4、6：观察不会自动成为结论，只有已签收的验证器版本产出的证据才能推进确领（原件交接与卖款放行、
-//! 现金 `claimed`）与收款认证。要求原件、载体 COD 与无 COD 现金各自签收版本化验证器；当前三类都未签收
-//! （成对样本未到），生产路径恒不推进、保留原占用与受益人负债，签收是单独提交。main 原件 COD 的付款与
+//! 现金 `claimed`）与收款认证。要求原件、载体 COD 与无 COD 现金各自签收版本化验证器；main 原件 COD 的付款与
 //! 确领是同一次领取，共用原件类签收。
 
 use auction_domain::consignment::dispatch::EvidenceCategory;
 
-/// 已签收的原件确领验证器版本（含 main 原件 COD 的付款）；当前为空。
-const SIGNED_ORIGINAL_CLAIM_VALIDATORS: &[&str] = &[];
+/// 已签收的原件确领验证器版本（含 main 原件 COD 的付款）。
+const SIGNED_ORIGINAL_CLAIM_VALIDATORS: &[&str] = &["consignment_dispatch_collected_v2"];
 
-/// 已签收的载体 COD 付款验证器版本；当前为空。
-const SIGNED_CARRIER_PAYMENT_VALIDATORS: &[&str] = &[];
+/// 已签收的载体 COD 付款验证器版本。
+const SIGNED_CARRIER_PAYMENT_VALIDATORS: &[&str] = &["consignment_dispatch_collected_v2"];
 
-/// 已签收的现金确领验证器版本；当前为空。
-const SIGNED_CASH_CLAIM_VALIDATORS: &[&str] = &[];
+/// 已签收的现金确领验证器版本。
+const SIGNED_CASH_CLAIM_VALIDATORS: &[&str] = &["consignment_dispatch_collected_v2"];
 
 /// 仅 `test-db` 构建认的已签收验证器版本（退件消费共用），供夹具走通正例；生产构建不含它。
 #[cfg(feature = "test-db")]
@@ -65,4 +64,39 @@ pub(in crate::database) fn signed(list: &[&str], version: &str) -> bool {
         return true;
     }
     list.contains(&version)
+}
+
+#[cfg(test)]
+mod tests {
+    use auction_domain::consignment::dispatch::EvidenceCategory;
+
+    use super::{cash_claim_signed, category_signed, original_claim_signed};
+
+    #[test]
+    fn signed_validators_accept_signed_collection_and_reject_unsigned() {
+        const SIGNED: &str = "consignment_dispatch_collected_v2";
+        const UNSIGNED: &str = "consignment_dispatch_collected_v2-unsigned";
+
+        assert!(original_claim_signed(SIGNED));
+        assert!(cash_claim_signed(SIGNED));
+        assert!(category_signed(EvidenceCategory::OriginalClaim, SIGNED));
+        assert!(category_signed(EvidenceCategory::CarrierPayment, SIGNED));
+        assert!(category_signed(EvidenceCategory::CashClaim, SIGNED));
+        assert!(!category_signed(EvidenceCategory::SentBinding, SIGNED));
+        assert!(!category_signed(EvidenceCategory::Rts, SIGNED));
+
+        for version in [UNSIGNED, "unknown-validator", ""] {
+            assert!(!original_claim_signed(version));
+            assert!(!cash_claim_signed(version));
+            for category in [
+                EvidenceCategory::OriginalClaim,
+                EvidenceCategory::CarrierPayment,
+                EvidenceCategory::CashClaim,
+                EvidenceCategory::SentBinding,
+                EvidenceCategory::Rts,
+            ] {
+                assert!(!category_signed(category, version));
+            }
+        }
+    }
 }
