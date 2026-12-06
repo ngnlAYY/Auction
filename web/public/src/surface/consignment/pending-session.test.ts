@@ -111,12 +111,22 @@ for (const operation of OPERATIONS) {
       await settleShell();
       observeNotice = false;
       expect(shell.session()).toEqual({ ok: true, value: null });
-      expect(page.button(label)).toBeNull();
+      if (operation === "register") {
+        // 登出后退回免登录非寄售登记页：默认选中非寄售并展示游戏名输入，原登录态按钮已卸载。
+        expect(page.button(label)).not.toBe(oldButton);
+        expect(
+          page.find((node) => node.attributes.id === "direct-seller-game-name"),
+        ).not.toBeNull();
+      } else {
+        expect(page.button(label)).toBeNull();
+      }
       expect(pendingAtNotice).toEqual(["null"]);
       expect(storage.session.get(PENDING_KEY)).toBe("null");
 
       await login(ALICE);
       expect(page.button(label)).not.toBe(oldButton);
+      expect(page.button(label)).not.toBeNull();
+      expect(page.find((node) => node.attributes.id === "direct-seller-game-name")).toBeNull();
       expect(shell.requests.filter(({ path }) => path.startsWith(COMMAND_PATH))).toEqual([]);
       attemptWrite(page, operation);
       await settle();

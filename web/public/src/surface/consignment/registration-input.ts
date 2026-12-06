@@ -49,3 +49,11 @@ export function estimatedQuote(price: number, bps: number): { fee: number; net: 
 export function registrationFee(mode: ListingMode, status: ConsignmentStatus): number {
   return mode === "direct" ? 0 : status.fee_bps;
 }
+
+/** 将基点费率格式化为不含多余尾零的百分比数字串（500 -> "5"，250 -> "2.5"）。 */
+export function formatFeeRatePercent(bps: number): string {
+  const whole = Math.floor(bps / 100);
+  const rem = bps % 100;
+  if (rem === 0) return String(whole);
+  return `${whole}.${String(rem).padStart(2, "0").replace(/0+$/u, "")}`;
+}

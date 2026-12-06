@@ -414,17 +414,17 @@ export function attemptWrite(page: Page, operation: Operation) {
 }
 
 export function fill(page: Page, mode = "consigned", url = EQUIPMENT_URL, price = "101") {
-  controlEvent(
-    page.find((node) => node.tag === "select"),
-    "onChange",
-    mode,
+  const radio = page.find(
+    (node) =>
+      node.tag === "input" && node.attributes.type === "radio" && node.attributes.value === mode,
   );
-  controlEvent(page.input("password"), "onInput", url);
-  controlEvent(
-    page.find((node) => node.tag === "input" && node.attributes.inputmode === "numeric"),
-    "onInput",
-    price,
+  if (radio !== null) controlEvent(radio, "onChange", mode);
+  const urlInput = page.input("password");
+  if (urlInput !== null) controlEvent(urlInput, "onInput", url);
+  const priceInput = page.find(
+    (node) => node.tag === "input" && node.attributes.inputmode === "numeric",
   );
+  if (priceInput !== null) controlEvent(priceInput, "onInput", price);
 }
 
 export function submitRegistration(page: Page) {
