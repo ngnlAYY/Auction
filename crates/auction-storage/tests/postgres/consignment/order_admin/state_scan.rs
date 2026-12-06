@@ -25,7 +25,7 @@ fn id_sql(prefix: &str) -> String {
 }
 
 /// 第 n 份合同带撤回义务腿（投影为 withdrawing）当且仅当 `n % 3 <> 1`。
-fn withdrawing(n: u32) -> bool {
+pub(super) fn withdrawing(n: u32) -> bool {
     n % 3 != 1
 }
 
@@ -93,7 +93,7 @@ pub(super) async fn seeded(count: u32) -> (TestDatabase, DatabaseStore) {
     (database, store)
 }
 
-fn query(page: u32, state: OrderState) -> AdminOrderQuery {
+pub(super) fn query(page: u32, state: OrderState) -> AdminOrderQuery {
     AdminOrderQuery {
         window: ListingPageWindow::new(Some(page), Some(200)).expect("页窗口"),
         world: None,

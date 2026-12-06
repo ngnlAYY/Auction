@@ -11,7 +11,7 @@ use auction_domain::consignment::OrderState;
 use sqlx::{PgConnection, Postgres, QueryBuilder};
 use uuid::Uuid;
 
-use super::{LoadedOrder, load_orders};
+use super::{LoadedOrder, ORDER_PROJECTION_VERSION, load_orders};
 use crate::database::DatabaseStore;
 use crate::database::consignment::reads::{snapshot, storage_error};
 
@@ -56,10 +56,11 @@ fn candidates(select: &str, scope: &Scope) -> QueryBuilder<Postgres> {
 
 const ORDERING: &str = " ORDER BY c.created_at DESC, c.contract_id DESC";
 
-/// 分页加载订单。无状态筛选时由 SQL 分页并给出精确总数；有状态筛选时扫描全部候选，
-/// 在投影后的订单态上过滤，因为订单态不是存储列。
+/// 分页加载订单。无状态筛选时由 SQL 分页并给出精确总数；有状态筛选时，范围内每份合同都有当前投影口径的
+/// 订单持久行则按持久行在 SQL 里筛选、计数与分页（`index_state`），否则回退为扫描全部候选、在投影后的
+/// 订单态上过滤（`scan_state`）。
 ///
-/// 两个调用方都在 `snapshot` 的可重复读只读事务里调用：候选 ID 与各块订单同属一个 MVCC
+/// 两个调用方都在 `snapshot` 的可重复读只读事务里调用：完整性判断、候选 ID 与各块订单同属一个 MVCC
 /// 快照，总数与页内容出自同一份事实。
 pub(super) async fn page_orders(
     conn: &mut PgConnection,
@@ -68,14 +69,41 @@ pub(super) async fn page_orders(
     window: auction_application::consignment::ListingPageWindow,
 ) -> Result<(Vec<LoadedOrder>, u64), ConsignmentError> {
     if let Some(state) = state {
+        if heads_complete(conn, scope).await? {
+            return index_state(conn, scope, state, window).await;
+        }
         return scan_state(conn, scope, state, window).await;
     }
-    let total: i64 = candidates("SELECT count(*)", scope)
-        .build_query_scalar()
-        .fetch_one(&mut *conn)
-        .await
-        .map_err(storage_error)?;
+    sql_page(conn, scope, None, window).await
+}
+
+/// 追加“持久行在当前投影口径下是这个订单态”的条件。
+fn push_head_filter(sql: &mut QueryBuilder<Postgres>, state: OrderState) {
+    sql.push(
+        " AND EXISTS (SELECT 1 FROM public.consignment_order_heads h
+                      WHERE h.contract_id = c.contract_id AND h.order_state = ",
+    )
+    .push_bind(state.as_str())
+    .push(" AND h.projection_version = ")
+    .push_bind(ORDER_PROJECTION_VERSION)
+    .push(")");
+}
+
+/// 按 `ORDERING` 在 SQL 里分页并给出精确总数；带订单态时只取持久行命中的合同。
+async fn sql_page(
+    conn: &mut PgConnection,
+    scope: &Scope,
+    state: Option<OrderState>,
+    window: auction_application::consignment::ListingPageWindow,
+) -> Result<(Vec<LoadedOrder>, u64), ConsignmentError> {
+    let mut count = candidates("SELECT count(*)", scope);
     let mut sql = candidates("SELECT c.contract_id", scope);
+    if let Some(state) = state {
+        push_head_filter(&mut count, state);
+        push_head_filter(&mut sql, state);
+    }
+    let total: i64 =
+        count.build_query_scalar().fetch_one(&mut *conn).await.map_err(storage_error)?;
     sql.push(ORDERING)
         .push(" LIMIT ")
         .push_bind(i64::from(window.page_size()))
@@ -85,6 +113,34 @@ pub(super) async fn page_orders(
         sql.build_query_scalar().fetch_all(&mut *conn).await.map_err(storage_error)?;
     let page = load_orders(conn, &ids).await.map_err(storage_error)?;
     Ok((page, total.cast_unsigned()))
+}
+
+/// 范围内是否每份合同都有当前投影口径的持久行；缺行（历史合同未补齐）或旧口径（口径升级后未重算）都不算。
+async fn heads_complete(conn: &mut PgConnection, scope: &Scope) -> Result<bool, ConsignmentError> {
+    let mut sql = candidates("SELECT NOT EXISTS (SELECT 1", scope);
+    sql.push(
+        " AND NOT EXISTS (SELECT 1 FROM public.consignment_order_heads h
+                          WHERE h.contract_id = c.contract_id AND h.projection_version = ",
+    )
+    .push_bind(ORDER_PROJECTION_VERSION)
+    .push("))");
+    sql.build_query_scalar().fetch_one(&mut *conn).await.map_err(storage_error)
+}
+
+/// 按持久行筛选的一页。页内订单仍即时投影：任何一条与请求的订单态不一致，说明持久行已过期，整页失败关闭
+/// （不变量 6、9）——不静默丢弃、不改写，只记合同 ID。
+async fn index_state(
+    conn: &mut PgConnection,
+    scope: &Scope,
+    state: OrderState,
+    window: auction_application::consignment::ListingPageWindow,
+) -> Result<(Vec<LoadedOrder>, u64), ConsignmentError> {
+    let (page, total) = sql_page(conn, scope, Some(state), window).await?;
+    if let Some(stale) = page.iter().find(|order| order.core.stages.order_state != state) {
+        tracing::error!(contract_id = %stale.core.contract_id, "订单持久行与即时投影不一致，按订单态筛选失败关闭");
+        return Err(ConsignmentError::Unavailable);
+    }
+    Ok((page, total))
 }
 
 /// 按 `ORDERING` 一次读出范围内全部候选合同 ID（候选只排序一次），再按 `STATE_SCAN_BATCH`

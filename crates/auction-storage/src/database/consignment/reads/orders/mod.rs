@@ -32,8 +32,8 @@ pub(crate) const ORDER_STREAM_PREFIX: &str = "consignment_order:";
 /// 订单持久行（`consignment_order_heads`）的投影口径版本，从 1 起。
 ///
 /// 改动投影口径——任何会让同一组已存事实投影出不同订单态的改动（`LegFacts` 及其判定、`facts_of`、
-/// 受认可的证明验证器版本清单、领域 `project_order_stages`）——必须递增这个常量：旧版本的持久行随即被
-/// 视为过期，直到该合同下一次经入口的阶段变化按新口径重写。
+/// 受认可的证明验证器版本清单、领域 `project_order_stages`）——必须递增这个常量：旧版本的持久行随即不再被
+/// 读侧信任，带订单态筛选回退为逐份投影。
 pub(super) const ORDER_PROJECTION_VERSION: i16 = 1;
 
 /// 一条已加载的订单：角色无关事实与双方身份。

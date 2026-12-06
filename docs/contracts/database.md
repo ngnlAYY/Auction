@@ -247,6 +247,7 @@
 迁移 `000156`（breaking）新增 `consignment_order_heads`，归 `ephemeral_current_projections`：每份寄售合同至多一行，`contract_id` 主键并引用合同，`order_state` 为订单态 8 值闭集（`awaiting_payment`、`awaiting_handoff`、`awaiting_payout`、`refunding`、`withdrawing`、`completed`、`cancelled`、`reconcile`），`projection_version` 不小于 1，`(order_state, projection_version)` 有索引。运行账号只有 `SELECT`、`INSERT` 与这两列的列级 `UPDATE`；触发器拒绝 `DELETE`、`TRUNCATE` 与改 `contract_id`（`consignment_order_heads_contract_immutable`）。授权入口再包装 `apply_auction_runtime_privileges_000155()`。
 
 - **写入**：只有订单阶段唯一入口（见上文“状态刷新”）。入口先以 `INSERT … ON CONFLICT DO UPDATE` 无条件占住该合同的行，再在同一事务里用读侧同一份投影重写订单态与程序当前的投影口径版本：READ COMMITTED 下同一合同的并发写者在这一行上排队，后到者读得到先到者已提交的事实；REPEATABLE READ / SERIALIZABLE 下得到序列化失败，交调用方重试。迁移不回填。
+- **读取**：带订单态筛选的订单列表在同一快照内先看范围内是否每份合同都有当前口径的行：是则按 `order_state` 与当前口径版本在 SQL 里计数、排序与分页，页内订单仍即时投影，与请求的订单态不一致时整页失败关闭；否则回退为逐份投影过滤。行只是候选入口，不决定金额、资格、幂等、锁或审计；行缺失或口径过期只让读侧回退，不影响正确性。
 - **投影口径**：改变“同一组已存事实投影出的订单态”的改动（义务腿事实与判定、受认可的证明验证器清单、领域投影规则）必须递增程序里的投影口径版本，旧行随即不被信任。
 
 #### 寄售约束名

@@ -1,0 +1,138 @@
+//! Admin 订单列表按订单态筛选时走订单持久行（`consignment_order_heads`）索引的条件、结果与失败关闭。
+//!
+//! 夹具复用 `state_scan` 的批量撤回合同（没有持久行）：带撤回义务腿的投影为 `withdrawing`，没有腿的为
+//! `reconcile`。保护不变量 6、9：持久行只是候选入口，缺行或旧口径时回退为逐份投影，页内与投影不一致时失败关闭。
+
+use auction_application::consignment::{
+    AdminOrderQuery, AdminOrderRead, ConsignmentError, ListingPageWindow,
+};
+use auction_domain::consignment::OrderState;
+use auction_storage::DatabaseStore;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::super::deposit::support::succeeds;
+use super::super::order_stage::assert_order_heads_match_projection;
+use super::state_scan::{contract, query, seeded, withdrawing};
+
+const VERSION: i16 = DatabaseStore::TEST_ORDER_PROJECTION_VERSION;
+
+fn projected(n: u32) -> &'static str {
+    if withdrawing(n) { "withdrawing" } else { "reconcile" }
+}
+
+/// 写一条持久行（维护账号）。
+async fn put_head(owner: &PgPool, n: u32, state: &str, version: i16) {
+    succeeds(
+        owner,
+        &format!(
+            "INSERT INTO public.consignment_order_heads (contract_id, order_state, projection_version)
+             VALUES ('{}', '{state}', {version})",
+            contract(n)
+        ),
+    )
+    .await;
+}
+
+/// 按夹具口径给除 `except` 外的全部合同写当前口径的持久行（维护账号批量 SQL）。
+async fn put_heads_except(owner: &PgPool, except: u32) {
+    succeeds(
+        owner,
+        &format!(
+            "INSERT INTO public.consignment_order_heads (contract_id, order_state, projection_version)
+             SELECT c.contract_id,
+                    CASE WHEN EXISTS (SELECT 1 FROM public.settlement_obligations o
+                                      WHERE o.contract_id = c.contract_id)
+                         THEN 'withdrawing' ELSE 'reconcile' END,
+                    {VERSION}
+             FROM public.consignment_contracts c WHERE c.contract_id <> '{}'",
+            contract(except)
+        ),
+    )
+    .await;
+}
+
+/// 某个订单态逐页读到底（含末尾的空页）：每页的 (总数, 合同 ID)。
+async fn pages(store: &DatabaseStore, state: OrderState) -> Vec<(u64, Vec<Uuid>)> {
+    let mut pages = Vec::new();
+    for page in 1.. {
+        let result = store.list_admin_orders(query(page, state)).await.expect("分页读取");
+        let ids: Vec<Uuid> = result.items.iter().map(|order| order.core.contract_id).collect();
+        let done = ids.is_empty();
+        pages.push((result.total, ids));
+        if done {
+            break;
+        }
+    }
+    pages
+}
+
+async fn both_states(store: &DatabaseStore) -> [Vec<(u64, Vec<Uuid>)>; 2] {
+    [pages(store, OrderState::Withdrawing).await, pages(store, OrderState::Reconcile).await]
+}
+
+/// 同一份数据上：范围内缺一行持久行、或有一行不是当前口径时都回退为扫描；全部是当前口径时走持久行索引。
+/// 三种情形逐页的内容、顺序与总数都与扫描一致（缺行 / 旧口径的合同是最新的一份，误走索引会漏掉它）。
+#[tokio::test]
+async fn postgres_admin_orders_state_filter_uses_heads_only_when_all_are_current() {
+    const COUNT: u32 = 650;
+    let (database, store) = seeded(COUNT).await;
+    let owner = database.maintenance_store().await.expect("维护连接");
+    let owner = owner.postgres_pool();
+    let scanned = both_states(&store).await;
+    assert_eq!(scanned[0][0].1.first(), Some(&contract(COUNT)), "最新合同在首页首位");
+
+    put_heads_except(owner, COUNT).await;
+    assert_eq!(both_states(&store).await, scanned, "缺持久行时回退扫描");
+
+    put_head(owner, COUNT, projected(COUNT), VERSION + 1).await;
+    assert_eq!(both_states(&store).await, scanned, "持久行不是当前口径时回退扫描");
+
+    succeeds(
+        owner,
+        &format!(
+            "UPDATE public.consignment_order_heads SET projection_version = {VERSION}
+             WHERE contract_id = '{}'",
+            contract(COUNT)
+        ),
+    )
+    .await;
+    assert_order_heads_match_projection(owner, &store).await;
+    assert_eq!(both_states(&store).await, scanned, "持久行索引与扫描逐页一致");
+}
+
+/// 持久行齐全时页内任何一条投影与请求的订单态不一致（持久行过期）：整页失败关闭为不可用，不静默丢弃；
+/// 不带订单态的列表不读持久行，照常返回。
+#[tokio::test]
+async fn postgres_admin_orders_state_filter_fails_closed_on_a_stale_head() {
+    let (database, store) = seeded(4).await;
+    let owner = database.maintenance_store().await.expect("维护连接");
+    let owner = owner.postgres_pool();
+    put_heads_except(owner, 4).await;
+    put_head(owner, 4, projected(4), VERSION).await;
+    let listed =
+        store.list_admin_orders(query(1, OrderState::Withdrawing)).await.expect("索引路径");
+    assert_eq!(listed.total, 2);
+
+    assert!(!withdrawing(4));
+    succeeds(
+        owner,
+        &format!(
+            "UPDATE public.consignment_order_heads SET order_state = 'withdrawing'
+             WHERE contract_id = '{}'",
+            contract(4)
+        ),
+    )
+    .await;
+    let stale = store.list_admin_orders(query(1, OrderState::Withdrawing)).await;
+    assert!(matches!(stale, Err(ConsignmentError::Unavailable)), "持久行过期时失败关闭：{stale:?}");
+    let all = store
+        .list_admin_orders(AdminOrderQuery {
+            window: ListingPageWindow::new(Some(1), Some(200)).expect("页窗口"),
+            world: None,
+            state: None,
+        })
+        .await
+        .expect("无订单态筛选");
+    assert_eq!(all.total, 4);
+}
