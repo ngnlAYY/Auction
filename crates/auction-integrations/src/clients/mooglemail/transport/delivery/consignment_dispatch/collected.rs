@@ -8,8 +8,8 @@
 //! - 资产全空时还须有服务端回执块且逐项相符：装备回执条数等于冻结件数（带 EID 的须属冻结集合且不重复），
 //!   Credits 回执恰一条且金额等于冻结 Credits（冻结无 Credits 则不得有），`CoD Paid` 等于冻结 COD（冻结无 COD 则不得有），
 //!   正文含系统退回附言即不认；回执缺失或格式不符是“无法确定”，不猜测为已领取。
-//! - 回执核对排除“空信”（先空后 RTS 等无回执形状），但真实样本未到位，所以本验证器版本仍带 `-unsigned` 后缀，
-//!   签收清单为空；在签收（成对脱敏样本）之前，Worker 不会调用本入口，存储也不认它的证据。
+//! - 回执核对排除“空信”（先空后 RTS 等无回执形状），验证器版本已签收，
+//!   由收款确领循环读取并推进。
 //! - 证据摘要只含验证器版本、世界、Sent MID 与冻结请求的安全投影，不含观察时刻：同一领取事实重读得到同一摘要，
 //!   证据写口据此判重放。收件人、主题只进入本次比对，日志只记世界与固定分类码。
 
@@ -27,9 +27,9 @@ use crate::clients::mooglemail::{
     MoogleMailWorld,
 };
 
-/// 寄售派发领取观察的验证器版本；未签收。
+/// 寄售派发领取观察的验证器版本。
 pub const CONSIGNMENT_DISPATCH_COLLECTED_VALIDATOR_VERSION: &str =
-    "consignment_dispatch_collected_v2-unsigned";
+    "consignment_dispatch_collected_v2";
 
 /// 一次观察的目标：已绑定的 Sent MID 与起写冻结的 Send 身份；`Debug` 只输出世界与 MID。
 pub struct ConsignmentCollectionTarget {

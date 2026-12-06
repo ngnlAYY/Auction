@@ -680,7 +680,7 @@ async fn take_full_envelope_proves_and_posts_once() {
     assert_eq!(proof.action(), DispositionAction::Take);
     assert_eq!(
         proof.validator_status(),
-        auction_domain::consignment::ProofValidatorStatus::Unsigned
+        auction_domain::consignment::ProofValidatorStatus::SignedOff
     );
     assert_eq!(proof.validator_version(), CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION);
     // 替身在 POST 前的详情读取回放 DETAIL_SINGLE；写后页面独立解析，它必须与写前清单不同，但仍是
@@ -695,7 +695,9 @@ async fn take_full_envelope_proves_and_posts_once() {
             .manifest_digest();
     assert_eq!(proof.after_page_digest(), Some(expected_after_digest));
     assert_ne!(expected_after_digest, expected_before_digest);
-    assert!(proof.into_signed().is_none());
+    let signed = proof.into_signed().expect("已签收的 Take 证明可授权");
+    assert_eq!(signed.action(), DispositionAction::Take);
+    assert!(signed.take().is_some());
     assert_eq!(server.take_counts(), (1, 1));
     assert_eq!(server.write_requests(), 1);
 }
@@ -874,8 +876,14 @@ async fn return_receipt_proves_and_posts_once() {
         panic!("expected proven return, got {outcome:?}");
     };
     assert_eq!(proof.action(), DispositionAction::Return);
+    assert_eq!(
+        proof.validator_status(),
+        auction_domain::consignment::ProofValidatorStatus::SignedOff
+    );
     assert_eq!(proof.after_page_digest(), None);
-    assert!(proof.into_signed().is_none());
+    let signed = proof.into_signed().expect("已签收的 Return 证明可授权");
+    assert_eq!(signed.action(), DispositionAction::Return);
+    assert!(signed.take().is_none());
     assert_eq!(server.return_counts(), (1, 1));
     assert_eq!(server.write_requests(), 1);
 }

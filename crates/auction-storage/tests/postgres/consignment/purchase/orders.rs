@@ -135,10 +135,10 @@ async fn postgres_consignment_orders_purchase_event_commits_and_rolls_back_with_
     assert_eq!(payload["order_state"], "awaiting_payment");
 }
 
-/// 代管上架的 available 件出现在公开 v2 目录与详情，带处分代；验证器当前未签收，`purchasable` 为假。
-/// 成交后挂单转 sale_pending，目录不再列出它，详情同形为空。
+/// 代管上架的 available 件出现在公开 v2 目录与详情，带处分代；未有收件就绪时 `purchasable` 为假，
+/// 写入有效的 `consignment_mail_readiness` 后变为真。成交后挂单转 `sale_pending`，目录不再列出它，详情同形为空。
 #[tokio::test]
-async fn postgres_consignment_orders_catalog_v2_lists_available_but_is_not_purchasable() {
+async fn postgres_consignment_orders_catalog_v2_tracks_mail_readiness_and_hides_purchased() {
     let fixture = Fixture::available().await;
     let query = PublicListingQuery {
         window: ListingPageWindow::new(None, None).expect("默认窗口"),
@@ -152,7 +152,7 @@ async fn postgres_consignment_orders_catalog_v2_lists_available_but_is_not_purch
     let entry = page.items.first().expect("available 件在目录");
     assert_eq!((entry.listing_id, entry.state), (fixture.listing, ListingState::Available));
     assert!(entry.generation.is_some(), "available 必带处分代");
-    assert!(!entry.purchasable, "验证器未签收时恒不可购买");
+    assert!(!entry.purchasable, "未有收件就绪时不可购买");
     let detail = fixture
         .runtime
         .public_detail_v2(fixture.listing)
@@ -160,6 +160,57 @@ async fn postgres_consignment_orders_catalog_v2_lists_available_but_is_not_purch
         .expect("详情")
         .expect("available 件有详情");
     assert!(!detail.entry.purchasable);
+
+    let credential = Uuid::new_v4();
+    let session = Uuid::new_v4();
+    sqlx::query(
+        "UPDATE public.credential_keys
+         SET status = 'disabled', updated_at = clock_timestamp()
+         WHERE credential_kind = 'mail_cookie' AND status = 'active'",
+    )
+    .execute(fixture.pool())
+    .await
+    .expect("停用夹具既有活动凭据");
+    for statement in [
+        "INSERT INTO public.credential_keys
+            (id, credential_kind, scope, label, ciphertext, nonce, encryption_key_id,
+             fingerprint, status, state_version, created_at, updated_at)
+         VALUES ($1, 'mail_cookie', 'main', 'fake', decode('11', 'hex'),
+                 decode(repeat('22', 12), 'hex'), 'fake-data-key', repeat('e', 64),
+                 'active', 1, clock_timestamp(), clock_timestamp())",
+        "INSERT INTO public.mail_evidence_sessions
+            (id, bot_uid, world_id, player_name, credential_id, credential_version,
+             runtime_generation, observed_at, protocol_version, binding_digest)
+         VALUES ($2, '7001', 'main', 'FakeBot', $1, 1, 1,
+                 clock_timestamp(), 'v1', decode(repeat('37', 32), 'hex'))",
+        "INSERT INTO public.consignment_mail_readiness
+            (world_id, session_id, service_epoch, policy_digest, allowlist_mode,
+             allowed_senders, validator_versions, detail_ready, take_ready, return_ready,
+             checked_at, valid_until, version)
+         VALUES ('main', $2, 1, decode(repeat('47', 32), 'hex'), 'disabled',
+                 ARRAY[]::text[], ARRAY['mooglemail-consignment-disposition-v1']::text[],
+                 true, true, true,
+                 clock_timestamp(), clock_timestamp() + interval '1 hour', 1)",
+    ] {
+        sqlx::query(statement)
+            .bind(credential)
+            .bind(session)
+            .execute(fixture.pool())
+            .await
+            .expect("写入收件就绪");
+    }
+
+    let page = fixture.runtime.list_public_v2(query.clone()).await.expect("就绪后目录");
+    assert_eq!(page.total, 1);
+    let entry = page.items.first().expect("available 件在目录");
+    assert!(entry.purchasable, "收件与资金就绪后应可购买");
+    let detail = fixture
+        .runtime
+        .public_detail_v2(fixture.listing)
+        .await
+        .expect("就绪后详情")
+        .expect("available 件有详情");
+    assert!(detail.entry.purchasable);
 
     purchased(&fixture).await;
     assert_eq!(fixture.runtime.list_public_v2(query).await.expect("成交后目录").total, 0);

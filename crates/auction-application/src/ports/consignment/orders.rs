@@ -19,8 +19,7 @@ use crate::ports::consignment::reads::{
 
 /// 购买能力的验证器签收清单：按世界给出“原件 / 载体 / 现金验证器已签收”。
 ///
-/// 未签收时为 false：样本与签收是单独提交，翻转它之前 `purchasable` 与 `purchase_ready` 恒假，
-/// 生产环境只能隔离与对账。不得由配置或环境变量覆盖。
+/// 两世界均已签收，由代码发布与收件就绪门共同决定 `purchasable` 与 `purchase_ready`。不得由配置或环境变量覆盖。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PurchaseValidatorsSigned {
     /// main 世界。
@@ -31,7 +30,7 @@ pub struct PurchaseValidatorsSigned {
 
 /// 当前的签收清单。
 pub const CONSIGNMENT_PURCHASE_VALIDATORS_SIGNED: PurchaseValidatorsSigned =
-    PurchaseValidatorsSigned { main: false, isekai: false };
+    PurchaseValidatorsSigned { main: true, isekai: true };
 
 impl PurchaseValidatorsSigned {
     /// 指定世界是否已签收。

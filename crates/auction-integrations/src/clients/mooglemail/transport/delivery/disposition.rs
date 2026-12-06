@@ -16,9 +16,8 @@ use crate::clients::mooglemail::parser::{
 };
 use crate::clients::mooglemail::{MoogleMailErrorCategory, MoogleMailForm};
 
-/// 寄售处置验证器版本；真实成对样本签收前固定为未签收。
-pub const CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION: &str =
-    "mooglemail-consignment-disposition-v1-unsigned";
+/// 寄售处置验证器版本。
+pub const CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION: &str = "mooglemail-consignment-disposition-v1";
 
 /// 寄售资产动作。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -356,7 +355,7 @@ pub async fn execute_prepared_consignment_disposition(
                 };
             };
             let proof = ValidatedMailProof {
-                validator_status: ProofValidatorStatus::Unsigned,
+                validator_status: ProofValidatorStatus::SignedOff,
                 mail_key,
                 decision_id: target.final_decision_id,
                 work_id: target.work_id,
@@ -389,7 +388,7 @@ pub async fn execute_prepared_consignment_disposition(
                 .sign_disposition_proof(CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION, proof_digest);
             DispositionOutcome::Proven(Box::new(DispositionProof {
                 action: DispositionAction::Take,
-                validator_status: ProofValidatorStatus::Unsigned,
+                validator_status: ProofValidatorStatus::SignedOff,
                 validator_version: CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION,
                 proof_digest,
                 signature,
@@ -423,7 +422,7 @@ pub async fn execute_prepared_consignment_disposition(
                 .sign_disposition_proof(CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION, proof_digest);
             DispositionOutcome::Proven(Box::new(DispositionProof {
                 action: DispositionAction::Return,
-                validator_status: ProofValidatorStatus::Unsigned,
+                validator_status: ProofValidatorStatus::SignedOff,
                 validator_version: CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION,
                 proof_digest,
                 signature,
