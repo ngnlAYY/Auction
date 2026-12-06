@@ -151,7 +151,7 @@ pub(super) async fn attach_loops(
         max_open_per_user: config.consignment.max_open_per_user(),
     }));
     // 不变量 4、6：只有需要邮件能力的存量才要求邮件装配，处罚与恢复存量由上面两条数据库循环收口。
-    let has_mail_work = store.has_consignment_mail_work().await.context("读取寄售存量失败")?;
+    let has_mail_work = read_mail_stock(store.as_ref()).await?;
     // 没有邮件装配时也没有发信传输：权利通知不接入，挑战码在过期后由领取事务抑制。
     let Some(mail) = mail.filter(|mail| !mail.gateways.is_empty()) else {
         return start_without_mail(
@@ -300,6 +300,23 @@ fn start_without_mail(
         anyhow::bail!("寄售仍有需要邮件能力的存量工作，但{missing}");
     }
     Ok(Some(worker.with_mail_readiness(mail_readiness)))
+}
+
+/// 读取缺邮件启动门的存量口径：只计需要邮件能力的存量，读取失败时失败关闭。
+async fn read_mail_stock(stock: &impl MailStock) -> anyhow::Result<bool> {
+    stock.has_consignment_mail_work().await.context("读取寄售存量失败")
+}
+
+/// 缺邮件启动门读取的存量口径。端口只暴露邮件存量探针，启动门因此读不到全部存量：只剩处罚、
+/// 恢复这类数据库存量时照常启动（不变量 4、6）。
+trait MailStock {
+    fn has_consignment_mail_work(&self) -> ConsignmentFuture<'_, bool>;
+}
+
+impl MailStock for DatabaseStore {
+    fn has_consignment_mail_work(&self) -> ConsignmentFuture<'_, bool> {
+        Box::pin(DatabaseStore::has_consignment_mail_work(self))
+    }
 }
 
 fn lookup_runtime(
@@ -477,8 +494,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        ConsignmentPorts, LookupDatabaseReadiness, MissingLookupHandle, hvdata_lookup,
-        start_persistent, start_without_mail,
+        ConsignmentPorts, LookupDatabaseReadiness, MailStock, MissingLookupHandle, hvdata_lookup,
+        read_mail_stock, start_persistent, start_without_mail,
     };
 
     const EPOCH: u64 = 7;
@@ -606,10 +623,10 @@ mod tests {
             .unwrap();
     }
 
-    /// 启动门：未装配邮件时，只剩数据库存量照常启动，有需要邮件能力的存量失败关闭。
+    /// 启动门：未装配邮件时只看邮件存量探针。没有需要邮件能力的存量照常启动，有则失败关闭。
     #[tokio::test]
     async fn missing_mail_starts_only_without_mail_stock() {
-        for (has_mail_work, starts) in [(false, true), (true, false)] {
+        for (stock, starts) in [(Stock { mail: false }, true), (Stock { mail: true }, false)] {
             let fixture = Fixture::new();
             fixture.ports.sync_release.notify_one();
             let config = consignment_test_config();
@@ -617,6 +634,7 @@ mod tests {
             fixture
                 .start(&config, &switches, async |worker| {
                     let missing = "MoogleMail 读取器/处置传输未装配";
+                    let has_mail_work = read_mail_stock(&stock).await?;
                     let gated = start_without_mail(worker.unwrap(), has_mail_work, missing, vec![]);
                     match gated {
                         Ok(worker) => assert!(starts && worker.is_some()),
@@ -820,6 +838,17 @@ mod tests {
                 start,
             )
             .await
+        }
+    }
+
+    /// 邮件存量探针替身。
+    struct Stock {
+        mail: bool,
+    }
+
+    impl MailStock for Stock {
+        fn has_consignment_mail_work(&self) -> ConsignmentFuture<'_, bool> {
+            Box::pin(async { Ok(self.mail) })
         }
     }
 
