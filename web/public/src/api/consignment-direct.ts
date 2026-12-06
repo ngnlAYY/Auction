@@ -17,6 +17,7 @@ import type { GenericSchema } from "valibot";
 
 import { sendRequest } from "./clock";
 import { COMMAND_NOT_SENT } from "./commands";
+import { CONSIGNMENT_NOTE_MAX_BYTES, normalizeSafeNote } from "./consignment-note";
 import {
   type ConsignmentPrivateError,
   decodePrivateResponse,
@@ -112,6 +113,12 @@ export async function registerDirectListing(
   }
   if (utf8ByteLength(decoded.value.equipment_url) > EQUIPMENT_URL_MAX_BYTES) {
     return err({ status: 400, code: "invalid_equipment_url" });
+  }
+  if (
+    typeof decoded.value.note === "string" &&
+    !normalizeSafeNote(decoded.value.note, CONSIGNMENT_NOTE_MAX_BYTES).ok
+  ) {
+    return err({ status: 400, code: "invalid_listing_request" });
   }
   const result = await requestDirect(
     DIRECT_LISTINGS,

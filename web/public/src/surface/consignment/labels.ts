@@ -3,6 +3,8 @@
 import type {
   ListingMode,
   LookupReason,
+  OfferCancelReasonDto,
+  OfferStateDto,
   StoredCommandCode,
 } from "@auction/contracts/dto/public/consignment";
 import type {
@@ -94,14 +96,32 @@ const WRITE_ERROR_KEYS = {
   ok: null,
   accepted: null,
   participant_ineligible: "consignment-seller-ineligible",
+  bot_party: "consignment-bot-party",
+  action_not_allowed: "consignment-action-not-allowed",
   listing_not_found: "consignment-not-found",
+  anonymous_listing_unsupported: "consignment-anonymous-unsupported",
+  comment_not_allowed: "consignment-comment-not-allowed",
+  offer_not_found: "consignment-offer-not-found",
+  offers_disabled: "consignment-offers-disabled",
+  self_offer: "consignment-self-offer",
+  price_not_lower: "consignment-price-not-lower",
+  offer_already_open: "consignment-offer-already-open",
+  offer_not_pending: "consignment-offer-not-pending",
+  offer_expired: "consignment-offer-expired",
   already_open: "consignment-already-open",
   equipment_busy: "consignment-equipment-busy",
+  equipment_committed: "consignment-equipment-committed",
+  custody_unproven: "consignment-custody-unproven",
+  operations_hold: "consignment-operations-hold",
+  season_closed: "consignment-season-closed",
+  funding_unavailable: "consignment-funding-unavailable",
+  mail_unavailable: "consignment-mail-unavailable",
   history_unproven: "consignment-history-unproven",
   history_owner_mismatch: "consignment-history-owner-mismatch",
   history_alias_conflict: "consignment-history-alias-conflict",
   fee_changed: "consignment-fee-changed",
   stale_version: "consignment-stale-version",
+  version_conflict: "consignment-stale-version",
   listing_not_active: "consignment-listing-not-active",
   world_unavailable: "consignment-world-unavailable",
   registration_rate_limited: "consignment-registration-rate-limited",
@@ -112,6 +132,22 @@ const WRITE_ERROR_KEYS = {
   consignment_disabled: "consignment-disabled",
   consignment_unavailable: "consignment-unavailable",
 } satisfies Record<StoredCommandCode, string | null> & Record<string, string | null>;
+
+const OFFER_STATE_KEYS = {
+  pending: "consignment-offer-state-pending",
+  accepted: "consignment-offer-state-accepted",
+  rejected: "consignment-offer-state-rejected",
+  withdrawn: "consignment-offer-state-withdrawn",
+  expired: "consignment-offer-state-expired",
+  cancelled: "consignment-offer-state-cancelled",
+} satisfies Record<OfferStateDto, string>;
+
+const OFFER_CANCEL_REASON_KEYS = {
+  listing_sold: "consignment-offer-cancel-sold",
+  listing_inactive: "consignment-offer-cancel-inactive",
+  offers_disabled: "consignment-offer-cancel-disabled",
+  price_changed: "consignment-offer-cancel-price",
+} satisfies Record<OfferCancelReasonDto, string>;
 
 function isMappedWriteCode(code: string): code is keyof typeof WRITE_ERROR_KEYS {
   return Object.hasOwn(WRITE_ERROR_KEYS, code);
@@ -145,6 +181,16 @@ export function listingLookupReasonKey(reason: LookupReason): string {
 /** 已知写入错误的专用译文键；返回 null 时沿用调用方的通用提示。 */
 export function listingWriteErrorKey(code: string): string | null {
   return isMappedWriteCode(code) ? WRITE_ERROR_KEYS[code] : null;
+}
+
+/** 砍价状态的译文键。 */
+export function offerStateKey(state: OfferStateDto): string {
+  return OFFER_STATE_KEYS[state];
+}
+
+/** 砍价系统自动取消原因的译文键。 */
+export function offerCancelReasonKey(reason: OfferCancelReasonDto): string {
+  return OFFER_CANCEL_REASON_KEYS[reason];
 }
 
 /** 本人重新上架页的站内地址；入口只在服务端 allowed_actions 含 relist 时出现。 */

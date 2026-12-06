@@ -19,7 +19,9 @@ import { Match, Show, Switch } from "solid-js";
 
 import { fetchOwnedConsignmentListingV2 } from "../../api/consignment-owned-v2";
 import { type ConsignmentPrivateError, validConsignmentUuid } from "../../api/consignment-private";
+import { ListingCommentsPanel } from "./comments-panel";
 import { EquipmentPanel } from "./detail";
+import { DetailsEditorDialog } from "./details-editor";
 import { consignmentWorldLabel } from "./filters";
 import {
   listingLookupReasonKey,
@@ -29,6 +31,7 @@ import {
   lossReceiptHref,
   relistConsignmentHref,
 } from "./labels";
+import { ListingOffersPanel } from "./offer-panel";
 import { type ConsignmentIntent, useConsignmentPending } from "./pending";
 import { PendingCommand } from "./pending-view";
 import {
@@ -76,6 +79,7 @@ function Detail(props: {
       : null,
   );
   const feedback = createCell<ConsignmentPrivateError | null>(null);
+  const showInteractions = createCell(false);
   // 已在库件的撤回由服务端直接建撤回代（202 withdrawal_accepted），挂单重读后只显示撤回处理中，
   // 这里另行说明装备将寄回；任何后续结果都会撤下该提示。
   const accepted = createCell(false);
@@ -137,6 +141,8 @@ function Detail(props: {
             <>
               <ListingProjection listing={listing()} />
               <SellerActions
+                userId={props.userId}
+                canUse={props.canUse}
                 listing={listing()}
                 disabled={!props.canUse() || pending.blocked() || read.state() !== "ready"}
                 submit={(input) => {
@@ -152,7 +158,50 @@ function Detail(props: {
                   read.clear();
                   read.restart();
                 }}
+                onDetailsUpdated={() => {
+                  read.clear();
+                  read.restart();
+                }}
               />
+              <Show
+                when={
+                  listing().view.kind === "available" ||
+                  listing().view.kind === "displayed" ||
+                  listing().view.kind === "sale_pending"
+                }
+              >
+                <div class="public-consignment-account__interactions">
+                  <button
+                    type="button"
+                    aria-expanded={showInteractions() ? "true" : "false"}
+                    onClick={() => showInteractions.set(!showInteractions.peek())}
+                  >
+                    {t("consignment-interactions-toggle")}
+                  </button>
+                  <Show when={showInteractions()}>
+                    <ListingOffersPanel
+                      userId={props.userId}
+                      listingId={listing().listing_id}
+                      listingPrice={listing().price}
+                      allowOffers={listing().allow_offers}
+                      canCreateOffer={false}
+                      isSeller={true}
+                      canUse={props.canUse}
+                      onMutated={() => {
+                        read.clear();
+                        read.restart();
+                      }}
+                    />
+                    <ListingCommentsPanel
+                      userId={props.userId}
+                      listingId={listing().listing_id}
+                      canPost={listing().view.kind !== "sale_pending"}
+                      isSeller={true}
+                      canUse={props.canUse}
+                    />
+                  </Show>
+                </div>
+              </Show>
             </>
           )}
         </Match>
@@ -213,7 +262,25 @@ function ListingProjection(props: { readonly listing: OwnedListingV2 }): JSX.Ele
             <Time value={props.listing.expires_at} />
           </dd>
         </div>
+        <div>
+          <dt>{t("consignment-allow-offers-label")}</dt>
+          <dd>
+            {t(
+              props.listing.allow_offers
+                ? "consignment-allow-offers-yes"
+                : "consignment-allow-offers-no",
+            )}
+          </dd>
+        </div>
       </dl>
+      <Show when={props.listing.note}>
+        {(note) => (
+          <section class="public-consignment-note" aria-label={t("consignment-note-label")}>
+            <h3>{t("consignment-note-label")}</h3>
+            <p class="public-consignment-note__body">{note()}</p>
+          </section>
+        )}
+      </Show>
       <FeeQuote fee={props.listing.estimated_fee} net={props.listing.estimated_seller_amount} />
       <Show when={progress()}>{(value) => <Progress progress={value()} />}</Show>
       <Show when={equipment()}>{(value) => <EquipmentPanel equipment={value()} />}</Show>
@@ -278,13 +345,17 @@ interface ActionDraft {
 }
 
 function SellerActions(props: {
+  readonly userId: string;
+  readonly canUse: () => boolean;
   readonly listing: OwnedListingV2;
   readonly disabled: boolean;
   readonly submit: (input: ConsignmentIntent) => boolean;
   readonly refresh: () => void;
+  readonly onDetailsUpdated: () => void;
 }): JSX.Element {
   const draft = createCell<ActionDraft | null>(null);
   const price = createCell("");
+  const editingDetails = createCell(false);
   const allowed = (action: ListingActionV2) => props.listing.allowed_actions.includes(action);
   const begin = (action: ListingActionV2) => {
     if (props.disabled || !allowed(action)) return;
@@ -319,6 +390,11 @@ function SellerActions(props: {
             {t("consignment-reprice")}
           </button>
         </Show>
+        <Show when={allowed("update_details")}>
+          <button type="button" disabled={props.disabled} onClick={() => editingDetails.set(true)}>
+            {t("consignment-edit-details")}
+          </button>
+        </Show>
         <Show when={allowed("withdraw")}>
           <button type="button" disabled={props.disabled} onClick={() => begin("withdraw")}>
             {t("consignment-withdraw")}
@@ -330,6 +406,18 @@ function SellerActions(props: {
           </Link>
         </Show>
       </div>
+      <Show when={editingDetails()}>
+        <DetailsEditorDialog
+          userId={props.userId}
+          listing={props.listing}
+          canUse={props.canUse}
+          onClose={() => editingDetails.set(false)}
+          onUpdated={() => {
+            editingDetails.set(false);
+            props.onDetailsUpdated();
+          }}
+        />
+      </Show>
       <Show when={draft()}>
         {(current) => {
           const parsedPrice = createValueMemo(() => listingPrice(price()));

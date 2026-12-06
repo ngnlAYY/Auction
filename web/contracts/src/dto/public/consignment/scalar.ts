@@ -48,3 +48,21 @@ export function consignmentTextSchema(maxBytes: number) {
     ),
   );
 }
+
+/** 与 Rust `checked_multiline_text` 同口径：允许 `\n`，拒绝首尾空白、其余控制符、孤立代理项与 `\u2028`/`\u2029`。 */
+export function consignmentMultilineTextSchema(maxBytes: number) {
+  return v.pipe(
+    v.string(),
+    v.nonEmpty(),
+    v.maxBytes(maxBytes),
+    v.check((value) => {
+      if (/(?:^\p{White_Space}|\p{White_Space}$)/u.test(value)) return false;
+      for (const ch of value) {
+        if (ch !== "\n" && /[\p{Control}\p{Surrogate}\u2028\u2029]/u.test(ch)) {
+          return false;
+        }
+      }
+      return true;
+    }),
+  );
+}

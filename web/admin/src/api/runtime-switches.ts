@@ -1,6 +1,8 @@
 // 运行时开关客户端：读取全部开关；写入只开放外部访问暂停。
 
 import {
+  type AdminConsignmentMmNotificationsRequest,
+  AdminConsignmentMmNotificationsResponseSchema,
   type AdminExternalAccessPauseRequest,
   AdminExternalAccessPauseResponseSchema,
   type RuntimeSwitchIntentDto,
@@ -39,6 +41,7 @@ const KNOWN_SWITCHES: readonly string[] = [
   "readiness_cache_enabled",
   "metrics_sli_snapshot_enabled",
   "mooglemail_poll_isolation_enabled",
+  "consignment_mm_notifications_enabled",
   "metrics_reject_forwarded_requests",
   "external_access_paused",
   "disposition_read_mode",
@@ -227,6 +230,103 @@ export async function submitExternalAccessPause(
     accepted.entrypoint !== "admin"
   ) {
     return err(writeOutcomeUnknown(invalidResponseError("external access pause")));
+  }
+  return ok(accepted);
+}
+
+/** 一次寄售 MM 互动通知总开关尝试；结果未知时整份原样重试。 */
+export interface ConsignmentMmNotificationsAttempt {
+  readonly commandId: string;
+  readonly expectedRevision: number;
+  readonly enabled: boolean;
+  readonly reason: string;
+}
+
+/** 已冻结的寄售 MM 互动通知总开关命令与序列化正文。 */
+export interface PreparedConsignmentMmNotifications {
+  readonly attempt: ConsignmentMmNotificationsAttempt;
+  readonly body: PreparedJsonCommand;
+}
+
+/** 冻结寄售 MM 互动通知总开关输入；首次执行时结合 command ID 缓存正文。 */
+export function prepareConsignmentMmNotificationsOnce(
+  attempt: ConsignmentMmNotificationsAttempt,
+): (commandId: string) => Result<PreparedConsignmentMmNotifications, AdminWriteNotSent> {
+  const frozen = Object.freeze({
+    commandId: attempt.commandId,
+    expectedRevision: attempt.expectedRevision,
+    enabled: attempt.enabled,
+    reason: attempt.reason,
+  });
+  const prepare = prepareJsonCommandOnce((commandId) => {
+    const command: AdminConsignmentMmNotificationsRequest = {
+      command_id: commandId,
+      expected_revision: frozen.expectedRevision,
+      enabled: frozen.enabled,
+      reason: rustTrim(frozen.reason),
+    };
+    return command;
+  });
+  return (commandId) => {
+    const canonicalCommandId = parseRustUuid(frozen.commandId);
+    const reason = rustTrim(frozen.reason);
+    if (
+      canonicalCommandId === null ||
+      rustUuidIsNil(canonicalCommandId) ||
+      canonicalCommandId !== commandId ||
+      !Number.isSafeInteger(frozen.expectedRevision) ||
+      frozen.expectedRevision < 0 ||
+      !validExternalAccessPauseReason(reason)
+    ) {
+      return err(writeNotSent("invalid_request"));
+    }
+    const prepared = prepare(commandId);
+    if (!prepared.ok) {
+      return err(prepared.error);
+    }
+    return ok(Object.freeze({ attempt: frozen, body: prepared.value }));
+  };
+}
+
+/** 提交寄售 MM 互动通知总开关命令；只接受与命令一致的已接受事实。 */
+export async function submitConsignmentMmNotifications(
+  host: AdminSessionHost,
+  prepared: PreparedConsignmentMmNotifications,
+  signal: AbortSignal,
+): Promise<Result<RuntimeSwitchIntentDto, AdminWriteFailure>> {
+  const response = await sendPreparedJsonWrite(
+    host,
+    {
+      url: "/api/v1/admin/runtime-switches/consignment-mm-notifications",
+      method: "POST",
+      endpoint: "general",
+    },
+    prepared.body,
+    signal,
+  );
+  if (!response.ok) {
+    return err(response.error);
+  }
+  const payload = decodeAdminReceipt(
+    response.value,
+    apiResponseSchema(AdminConsignmentMmNotificationsResponseSchema),
+    EXTERNAL_ACCESS_PAUSE_RECEIPT_FIELD_POLICY,
+  );
+  if (!payload.ok) {
+    return err(writeOutcomeUnknown(payload.error));
+  }
+  const accepted = payload.value.data.accepted;
+  const attempt = prepared.attempt;
+  if (
+    accepted.name !== "consignment_mm_notifications_enabled" ||
+    accepted.operation !== "set" ||
+    accepted.revision !== attempt.expectedRevision + 1 ||
+    accepted.expires_at !== null ||
+    accepted.value !== attempt.enabled ||
+    accepted.reason !== rustTrim(attempt.reason) ||
+    accepted.entrypoint !== "admin"
+  ) {
+    return err(writeOutcomeUnknown(invalidResponseError("consignment mm notifications")));
   }
   return ok(accepted);
 }

@@ -36,6 +36,7 @@ import {
   listingViewKey,
   relistConsignmentHref,
 } from "./labels";
+import { NotificationPreferencePanel } from "./notification-preference";
 import { useOwnedConsignmentQuery } from "./owned-query";
 import { useConsignmentPending } from "./pending";
 import { PendingCommand } from "./pending-view";
@@ -74,6 +75,7 @@ function OwnedListings(props: {
         },
   );
   const recoveryError = createCell<ConsignmentPrivateError | null>(null);
+  const showNotifications = createCell(false);
   const pending = useConsignmentPending(props.canUse, (result, record) => {
     if (record.operation !== "register") return;
     if (
@@ -111,6 +113,19 @@ function OwnedListings(props: {
 
   return (
     <>
+      <div class="public-consignment-account__actions">
+        <Link href="/consignment/offers">{t("consignment-offers")}</Link>
+        <button
+          type="button"
+          aria-expanded={showNotifications() ? "true" : "false"}
+          onClick={() => showNotifications.set(!showNotifications.peek())}
+        >
+          {t("consignment-mm-notify-settings")}
+        </button>
+      </div>
+      <Show when={showNotifications()}>
+        <NotificationPreferencePanel userId={props.userId} canUse={props.canUse} />
+      </Show>
       <PendingCommand pending={pending} canUse={props.canUse()} />
       <Show when={recoveryError()}>
         {(error) => <p role="alert">{consignmentErrorMessage(error())}</p>}

@@ -35,6 +35,12 @@ import {
 import { PendingCommandPanel } from "../pending/panel";
 import { createCommandReload, usePendingCommands } from "../pending/sources";
 import { adminApiErrorMessage } from "../presentation";
+import {
+  CONSIGNMENT_MM_NOTIFY_ENTITY,
+  ConsignmentMmNotificationsControl,
+  consignmentMmNotificationsState,
+  createConsignmentMmNotificationsState,
+} from "./consignment-mm-notifications";
 import { FieldLiveRegion, useFieldAnnouncer } from "./field-announcement";
 import {
   displayTimestamp,
@@ -148,8 +154,12 @@ export function RuntimeSwitchCard(): JSX.Element {
   const refresh = createCell(0);
   // 只把命令了结后的读取作为新意图的版本围栏；手动刷新期间保留原草稿和确认。
   const commandRefresh = createCommandReload();
-  const pending = usePendingCommands(commandRefresh, (entity) => entity === PAUSE_ENTITY);
+  const pending = usePendingCommands(
+    commandRefresh,
+    (entity) => entity === PAUSE_ENTITY || entity === CONSIGNMENT_MM_NOTIFY_ENTITY,
+  );
   const pause = createPauseControlState(host, pending);
+  const mmNotify = createConsignmentMmNotificationsState(host, pending);
 
   const snapshot = createTaskResource(
     () => [refresh(), commandRefresh()] as const,
@@ -249,6 +259,7 @@ export function RuntimeSwitchCard(): JSX.Element {
           {(entry) => {
             const data = () => entry().data;
             const pauseInfo = () => pauseState(data());
+            const mmNotifyInfo = () => consignmentMmNotificationsState(data());
             const ageLabel = (): string => {
               const age = data().admin_last_success_age_seconds;
               return age === null ? t("admin-switches-unconfirmed") : `${formatOneDecimal(age)} s`;
@@ -267,6 +278,17 @@ export function RuntimeSwitchCard(): JSX.Element {
                   commandRefresh={commandRefresh}
                   loadedGeneration={entry().generation[1]}
                 />
+                <Show when={mmNotifyInfo()}>
+                  {(info) => (
+                    <ConsignmentMmNotificationsControl
+                      state={mmNotify}
+                      revision={info().revision}
+                      enabled={info().enabled}
+                      commandRefresh={commandRefresh}
+                      loadedGeneration={entry().generation[1]}
+                    />
+                  )}
+                </Show>
                 <p>
                   {t("admin-switches-age")}
                   {": "}

@@ -2,12 +2,14 @@
 
 import type { ConsignmentStatus, ListingMode } from "@auction/contracts/dto/public/consignment";
 import { Link } from "@auction/web-shared/router";
+import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { formatCreditAmount, formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { For, Match, Show, Switch } from "solid-js";
 
+import { CONSIGNMENT_NOTE_MAX_BYTES, normalizeSafeNote } from "../../api/consignment-note";
 import type { ConsignmentCapability } from "./capability";
 import { consignmentWorldLabel } from "./filters";
 import { listingModeKey } from "./labels";
@@ -235,6 +237,69 @@ export function PriceField(props: {
           </div>
         )}
       </Show>
+    </div>
+  );
+}
+
+/** 挂单公开备注输入框与 UTF-8 字节计数；拦截凭据形态并保留普通换行。 */
+export function NoteField(props: {
+  readonly id: string;
+  readonly value: string;
+  readonly maxBytes?: number;
+  readonly onInput: (value: string) => void;
+}): JSX.Element {
+  const limit = () => props.maxBytes ?? CONSIGNMENT_NOTE_MAX_BYTES;
+  const trimmedBytes = () => utf8ByteLength(rustTrim(props.value));
+  const parsed = () => normalizeSafeNote(props.value, limit());
+  const hintId = () => `${props.id}-hint`;
+  const errorId = () => `${props.id}-error`;
+
+  return (
+    <div class="public-consignment-register__field">
+      <div class="public-consignment-note__label-row">
+        <label for={props.id}>{t("consignment-note-label")}</label>
+        <span class="public-consignment-note__counter">{`${trimmedBytes()} / ${limit()}`}</span>
+      </div>
+      <textarea
+        id={props.id}
+        class="public-consignment-note__textarea"
+        rows={3}
+        placeholder={t("consignment-note-placeholder")}
+        aria-invalid={!parsed().ok ? "true" : "false"}
+        aria-describedby={!parsed().ok ? `${hintId()} ${errorId()}` : hintId()}
+        value={props.value}
+        onInput={(event) => props.onInput(event.currentTarget.value)}
+      />
+      <p id={hintId()} class="public-consignment-register__hint">
+        {t("consignment-note-hint", { max: String(limit()) })}
+      </p>
+      <Show when={!parsed().ok}>
+        <p id={errorId()} class="public-consignment-register__error" role="alert">
+          {t("consignment-invalid-note")}
+        </p>
+      </Show>
+    </div>
+  );
+}
+
+/** 登录挂单的允许买家砍价开关。 */
+export function AllowOffersField(props: {
+  readonly id: string;
+  readonly checked: boolean;
+  readonly onChange: (checked: boolean) => void;
+}): JSX.Element {
+  return (
+    <div class="public-consignment-register__field">
+      <label class="public-consignment-checkbox-row" for={props.id}>
+        <input
+          id={props.id}
+          type="checkbox"
+          checked={props.checked}
+          onChange={(event) => props.onChange(event.currentTarget.checked)}
+        />
+        <span>{t("consignment-allow-offers-label")}</span>
+      </label>
+      <p class="public-consignment-register__hint">{t("consignment-allow-offers-hint")}</p>
     </div>
   );
 }

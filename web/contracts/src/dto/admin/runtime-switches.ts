@@ -72,3 +72,21 @@ export const AdminExternalAccessPauseResponseSchema = strictStruct({
   /** 已接受（或原样重放）的最新事实。 */
   accepted: RuntimeSwitchIntentDtoSchema,
 });
+
+/** Admin 开启或关闭寄售互动 MoogleMail 通知总开关。 */
+export interface AdminConsignmentMmNotificationsRequest {
+  /** 稳定命令 ID（UUID）。 */
+  command_id: string;
+  /** 读取到的最新版本；未设置为零。 */
+  expected_revision: number;
+  /** `true` 为开启总开关，`false` 为关闭总开关。 */
+  enabled: boolean;
+  /** 单行非敏感原因。 */
+  reason: string;
+}
+
+/** 已接受的寄售 MoogleMail 通知总开关事实；各角色约 5 秒内刷新生效。 */
+export const AdminConsignmentMmNotificationsResponseSchema = strictStruct({
+  /** 已接受（或原样重放）的最新事实。 */
+  accepted: RuntimeSwitchIntentDtoSchema,
+});

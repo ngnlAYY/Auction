@@ -16,6 +16,7 @@ import { err, type Result } from "@auction/web-shared/result";
 import { utf8ByteLength } from "@auction/web-shared/text";
 
 import { commandNotSent } from "./commands";
+import { CONSIGNMENT_NOTE_MAX_BYTES, normalizeSafeNote } from "./consignment-note";
 import {
   type ConsignmentPrivateError,
   requestPrivateConsignment,
@@ -145,6 +146,12 @@ export async function registerConsignmentListing(
   if (!decoded.ok) return err(invalidCommand(command));
   if (utf8ByteLength(decoded.value.equipment_url) > EQUIPMENT_URL_MAX_BYTES) {
     return err({ status: 400, code: "invalid_equipment_url" });
+  }
+  if (
+    typeof decoded.value.note === "string" &&
+    !normalizeSafeNote(decoded.value.note, CONSIGNMENT_NOTE_MAX_BYTES).ok
+  ) {
+    return err({ status: 400, code: "invalid_listing_request" });
   }
   const result = await requestPrivateConsignment(
     userId,

@@ -1,0 +1,313 @@
+// 寄售备注、允许砍价开关、详情砍价/留言面板、`/consignment/offers` 与个人通知偏好的交互测试。
+
+import { expect, test } from "bun:test";
+import { createComponent } from "solid-js";
+
+import { detail } from "./order-fixture.test";
+import {
+  ALICE,
+  acceptedReceipt,
+  DETAIL,
+  fill,
+  isWrite,
+  listing,
+  mountPrivate,
+  NEW,
+  OWNED_PATH,
+  receipt,
+  requestBody,
+  submitRegistration,
+} from "./private-fixture.test";
+import {
+  controlEvent,
+  DOMText,
+  fakeFetch,
+  LISTING_A,
+  LISTING_B,
+  mountConsignment,
+  response,
+  STATUS_PATH,
+  settle,
+  status,
+} from "./read-fixture.test";
+import { loadCatalog } from "./render-fixture.test";
+
+const TS = "2026-12-06T00:00:00Z";
+const OFFER_ID = "00000000-0000-4000-8000-000000000801";
+const COMMENT_ID = "00000000-0000-4000-8000-000000000802";
+const BUYER_ID = "00000000-0000-4000-8000-000000000002";
+
+test("登记页默认开启砍价并随备注一起提交，凭据碎片备注阻止提交", async () => {
+  const transport = fakeFetch((request) => {
+    const { pathname } = request.url;
+    if (pathname === STATUS_PATH) return response(status(true));
+    if (isWrite(request)) return acceptedReceipt(receipt(String(requestBody(request).command_id)));
+    return response(listing("resolving"));
+  });
+  const page = await mountPrivate(NEW);
+  try {
+    await settle();
+    fill(page, "consigned");
+    const textarea = page.find((node) => node.tag === "textarea");
+    expect(textarea).not.toBeNull();
+    controlEvent(textarea, "onInput", "https://hentaiverse.org/equip/42/0123456789");
+    expect(page.button("Submit registration")?.attributes.disabled).toBe(true);
+    expect(page.text()).toContain("Note is invalid");
+
+    controlEvent(textarea, "onInput", "可小刀\n现货直发");
+    expect(page.button("Submit registration")?.attributes.disabled).toBe(false);
+    submitRegistration(page);
+    await settle();
+    const sent = requestBody(transport.requests.find(isWrite));
+    expect(sent.note).toBe("可小刀\n现货直发");
+    expect(sent.allow_offers).toBe(true);
+  } finally {
+    page.dispose();
+    transport.restore();
+  }
+});
+
+test("目录卡片显示可砍价徽章与截断备注预览", async () => {
+  const { ConsignmentCatalog } = await loadCatalog();
+  const base = detail().summary;
+  const item = { ...base, allow_offers: true, note: "满配可小刀" };
+  const transport = fakeFetch(({ url }) =>
+    url.pathname === STATUS_PATH
+      ? response(status(true))
+      : response({ items: [item], total: 1, page: 1, page_size: 20 }),
+  );
+  const page = await mountConsignment("/consignment", () =>
+    createComponent(ConsignmentCatalog, {}),
+  );
+  try {
+    await settle();
+    expect(page.text()).toContain("Offers open");
+    expect(page.text()).toContain("满配可小刀");
+  } finally {
+    page.dispose();
+    transport.restore();
+  }
+});
+
+test("本人详情可编辑备注与砍价开关，并展开砍价与留言区回复买家", async () => {
+  let note: string | null = null;
+  let allowOffers = false;
+  let version = 3;
+  const transport = fakeFetch((request) => {
+    const { pathname } = request.url;
+    if (pathname === `${OWNED_PATH}/${LISTING_A}`) {
+      return response(
+        listing("available", {
+          version,
+          note,
+          allow_offers: allowOffers,
+          allowed_actions: ["reprice", "update_details", "withdraw"],
+        }),
+      );
+    }
+    if (pathname === `/api/v2/consignment/listings/${LISTING_A}/details`) {
+      const body = requestBody(request);
+      note = typeof body.note === "string" ? body.note : null;
+      allowOffers = Boolean(body.allow_offers);
+      version += 1;
+      return response({
+        schema_version: 2,
+        operation: "update_details",
+        disposition: "details_updated",
+        command_id: body.command_id,
+        listing_id: LISTING_A,
+        listing_version: version,
+        state: "available",
+        changed: true,
+        note,
+        allow_offers: allowOffers,
+      });
+    }
+    if (pathname === `/api/v2/consignment/listings/${LISTING_A}/offers`) {
+      return response({
+        listing_id: LISTING_A,
+        offers: [
+          {
+            offer_id: OFFER_ID,
+            listing_id: LISTING_A,
+            world_id: "main",
+            external_equipment_id: "42",
+            equipment_name: "Fake Oak Staff",
+            listing_mode: "consigned",
+            listing_price: 101,
+            buyer_user_id: BUYER_ID,
+            buyer_name: "Buyer",
+            seller_user_id: ALICE.user_id,
+            seller_name: "Alice",
+            offered_price: 90,
+            note: "诚心要",
+            state: "pending",
+            decision_note: null,
+            cancel_reason: null,
+            contract_id: null,
+            expires_at: TS,
+            created_at: TS,
+            decided_at: null,
+          },
+        ],
+      });
+    }
+    if (pathname === `/api/v2/consignment/listings/${LISTING_A}/comments`) {
+      if (request.init?.method === "POST") {
+        const body = requestBody(request);
+        expect(body.target_buyer_user_id).toBe(BUYER_ID);
+        return new Response(
+          JSON.stringify({
+            code: "created",
+            message: "ok",
+            data: {
+              schema_version: 2,
+              operation: "create_comment",
+              disposition: "comment_created",
+              command_id: body.command_id,
+              listing_id: LISTING_A,
+              comment_id: COMMENT_ID,
+              buyer_user_id: BUYER_ID,
+              author_role: "seller",
+              created_at: TS,
+            },
+          }),
+          { status: 201, headers: { "content-type": "application/json" } },
+        );
+      }
+      return response({
+        listing_id: LISTING_A,
+        comments: [
+          {
+            comment_id: COMMENT_ID,
+            listing_id: LISTING_A,
+            buyer_user_id: BUYER_ID,
+            buyer_name: "Buyer",
+            author_user_id: BUYER_ID,
+            author_name: "Buyer",
+            author_role: "buyer",
+            body: "最低多少出？",
+            created_at: TS,
+          },
+        ],
+      });
+    }
+    return response(null);
+  });
+
+  const page = await mountPrivate(DETAIL);
+  try {
+    await settle();
+    controlEvent(page.button("Edit note & offer setting"), "onClick");
+    const editArea = page.find((node) => node.tag === "textarea");
+    controlEvent(editArea, "onInput", "可议价");
+    controlEvent(page.input("checkbox"), "onChange", true);
+    controlEvent(page.form("Save details"), "onSubmit");
+    await settle();
+    expect(page.text()).toContain("可议价");
+    expect(page.text()).toContain("Allowed");
+
+    controlEvent(page.button("Offers & private messages"), "onClick");
+    await settle();
+    expect(page.text()).toContain("诚心要");
+    expect(page.text()).toContain("最低多少出？");
+    const replyBox = page.find((node) => node.tag === "textarea");
+    controlEvent(replyBox, "onInput", "95c 可出");
+    controlEvent(page.form("Send reply"), "onSubmit");
+    await settle();
+    expect(
+      transport.requests.some(
+        ({ url, init }) =>
+          url.pathname === `/api/v2/consignment/listings/${LISTING_A}/comments` &&
+          init?.method === "POST",
+      ),
+    ).toBe(true);
+  } finally {
+    page.dispose();
+    transport.restore();
+  }
+});
+
+test("/consignment/offers 展示我的砍价与保存 MM 通知开关", async () => {
+  let savedPref = {
+    global_enabled: false,
+    offers: false,
+    comments: false,
+    sales: false,
+    version: 1,
+  };
+  const transport = fakeFetch((request) => {
+    const { pathname } = request.url;
+    if (pathname === "/api/v2/me/consignment/offers") {
+      return response({
+        received: [],
+        sent: [
+          {
+            offer_id: OFFER_ID,
+            listing_id: LISTING_B,
+            world_id: "main",
+            external_equipment_id: "43",
+            equipment_name: "Fake Iron Shield",
+            listing_mode: "direct",
+            listing_price: 500,
+            buyer_user_id: ALICE.user_id,
+            buyer_name: "Alice",
+            seller_user_id: BUYER_ID,
+            seller_name: "Bob",
+            offered_price: 420,
+            note: "求带走",
+            state: "pending",
+            decision_note: null,
+            cancel_reason: null,
+            contract_id: null,
+            expires_at: TS,
+            created_at: TS,
+            decided_at: null,
+          },
+        ],
+      });
+    }
+    if (pathname === "/api/v2/me/consignment/notification-preference") {
+      if (request.init?.method === "PUT") {
+        const body = requestBody(request);
+        savedPref = {
+          global_enabled: false,
+          offers: Boolean(body.offers),
+          comments: Boolean(body.comments),
+          sales: Boolean(body.sales),
+          version: savedPref.version + 1,
+        };
+      }
+      return response(savedPref);
+    }
+    return response(null);
+  });
+
+  const page = await mountPrivate("/consignment/offers");
+  try {
+    await settle();
+    await settle();
+    expect(page.text()).toContain("Fake Iron Shield");
+    expect(page.text()).toContain("求带走");
+    expect(page.text()).toContain("disabled by admins");
+
+    const offersCheck = page.find((node) => node.attributes.id === "mm-notify-offers");
+    controlEvent(offersCheck, "onChange", true);
+    controlEvent(page.form("Save notification settings"), "onSubmit");
+    await settle();
+    expect(savedPref.offers).toBe(true);
+    expect(savedPref.version).toBe(2);
+    expect(page.text()).toContain("Notification preferences saved.");
+    expect(
+      DOMText(
+        page.find(
+          (node) =>
+            node.tag === "a" && node.attributes.href === `/consignment/listings/${LISTING_B}`,
+        ),
+      ),
+    ).toBe("Fake Iron Shield");
+  } finally {
+    page.dispose();
+    transport.restore();
+  }
+});

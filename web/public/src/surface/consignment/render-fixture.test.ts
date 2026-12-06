@@ -34,6 +34,8 @@ const load = solidRenderer({
     "./pending-view.tsx",
     "./private-page.tsx",
     "./read-view.tsx",
+    "./offer-panel.tsx",
+    "./comments-panel.tsx",
     "../presentation/index.tsx",
     "../presentation/console.tsx",
     "../presentation/mobile.tsx",

@@ -38,13 +38,23 @@ function ListingCard(props: { readonly listing: ListingSummaryV2 }): JSX.Element
             {props.listing.name}
           </Link>
         </h2>
-        <span>{publicListingStateLabel(props.listing.state)}</span>
+        <div class="public-consignment-listing__tags">
+          <Show when={props.listing.allow_offers}>
+            <span class="public-consignment-badge public-consignment-badge--offers">
+              {t("consignment-offers-enabled-badge")}
+            </span>
+          </Show>
+          <span>{publicListingStateLabel(props.listing.state)}</span>
+        </div>
       </header>
       <p class="public-consignment-listing__equipment">
         {props.listing.category} · {t("equipment-level")}{" "}
         {consignmentLevelLabel(props.listing.level)}
       </p>
       <ListingFacts listing={props.listing} />
+      <Show when={props.listing.note}>
+        {(note) => <p class="public-consignment-listing__note-preview">{note()}</p>}
+      </Show>
       <ModeNotice listing={props.listing} />
       <Show when={props.listing.purchasable}>
         <Link href={purchaseHref(props.listing.listing_id)}>

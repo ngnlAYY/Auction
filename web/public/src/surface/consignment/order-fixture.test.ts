@@ -37,6 +37,8 @@ export function summary(listingId = LISTING_A, purchasable = false): ListingSumm
     effective_reason: null,
     allowed_actions: purchasable ? ["purchase"] : [],
     purchasable,
+    note: null,
+    allow_offers: false,
   };
 }
 

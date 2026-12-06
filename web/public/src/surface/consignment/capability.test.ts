@@ -184,14 +184,15 @@ test.each([
   }
 });
 
-test("账号弹出框寄售信息：只有我的挂单与我的订单，登记入口不在其中", () => {
+test("账号弹出框寄售信息：我的挂单、我的砍价与我的订单，登记入口不在其中", () => {
   expect(consignmentMenuEntries({ kind: "ready", status: status(true) })).toEqual([
     { href: "/consignment/me", labelKey: "consignment-mine" },
+    { href: "/consignment/offers", labelKey: "consignment-offers" },
     { href: "/consignment/orders", labelKey: "consignment-orders" },
   ]);
   expect(
     consignmentMenuEntries({ kind: "read-only", status: status(true, false) }).map((e) => e.href),
-  ).toEqual(["/consignment/me", "/consignment/orders"]);
+  ).toEqual(["/consignment/me", "/consignment/offers", "/consignment/orders"]);
 });
 
 test("账号弹出框寄售信息：关闭、读取失败或能力未知时整个分组为空", () => {

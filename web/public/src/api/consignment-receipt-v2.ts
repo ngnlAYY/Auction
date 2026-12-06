@@ -18,6 +18,7 @@ const RECEIPT_INTEGERS = [
   ["data", "listing_version"],
   ["data", "contract_version"],
   ["data", "price"],
+  ["data", "offered_price"],
   ["data", "generation"],
   ["data", "http_status"],
 ] as const;

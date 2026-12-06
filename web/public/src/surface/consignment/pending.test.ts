@@ -136,6 +136,7 @@ test("登记超时锁住新 ID；刷新查 404 后重新输入，世界和 EID �
       mode: "consigned",
       price: 101,
       expected_fee_bps: 500,
+      allow_offers: true,
     });
     await clock.advance(10_000);
     expect(page.text()).toContain("timed out");

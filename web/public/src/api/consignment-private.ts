@@ -15,14 +15,21 @@ import { observePublicSessionFailure } from "./session";
 import { publicSessionIdentityRevision } from "./session/revision";
 
 const HTTP_ERRORS = new Set([
+  "action_not_allowed",
   "already_open",
+  "anonymous_listing_unsupported",
   "body_too_large",
+  "bot_party",
   "command_id_conflict",
   "command_not_found",
+  "comment_not_allowed",
   "consignment_disabled",
   "consignment_unavailable",
+  "custody_unproven",
   "equipment_busy",
+  "equipment_committed",
   "fee_changed",
+  "funding_unavailable",
   "history_alias_conflict",
   "history_owner_mismatch",
   "history_unproven",
@@ -37,17 +44,28 @@ const HTTP_ERRORS = new Set([
   "listing_limit_reached",
   "listing_not_active",
   "listing_not_found",
+  "mail_unavailable",
+  "offer_already_open",
+  "offer_expired",
+  "offer_not_found",
+  "offer_not_pending",
+  "offers_disabled",
+  "operations_hold",
   "origin_forbidden",
-  "rate_limited",
   "outcome_unknown",
   "participant_ineligible",
+  "price_not_lower",
+  "rate_limited",
   "registration_rate_limited",
+  "season_closed",
+  "self_offer",
   "session_changed",
   "stale_version",
   "storage_unavailable",
   "timeout",
-  "unsupported_media_type",
   "unauthenticated",
+  "unsupported_media_type",
+  "version_conflict",
   "world_unavailable",
 ]);
 const ERROR_KEYS = ["code", "message", "data", "request_id"];
@@ -64,7 +82,7 @@ export function validConsignmentUuid(value: string): boolean {
 type Request =
   | { readonly method: "GET" }
   | {
-      readonly method: "POST" | "PATCH";
+      readonly method: "POST" | "PATCH" | "PUT";
       readonly body: object;
       readonly onSessionGuardRejected: (() => void) | undefined;
     };
@@ -74,7 +92,7 @@ export async function requestPrivateConsignment<T>(
   userId: string,
   url: string,
   request: Request,
-  status: 200 | 202,
+  status: 200 | 201 | 202,
   schema: GenericSchema<unknown, T>,
   signal: AbortSignal,
   integerPaths: NonNullable<JsonFieldPolicy["integerPaths"]>,
@@ -164,7 +182,7 @@ export async function requestPrivateConsignment<T>(
  * 读与写同一口径：GET 也要求顶层键与外壳完全一致，严格边界不随 HTTP 方法放宽。 */
 export function decodePrivateResponse<T>(
   response: TransportResponse,
-  status: 200 | 202,
+  status: 200 | 201 | 202,
   schema: GenericSchema<unknown, T>,
   integerPaths: NonNullable<JsonFieldPolicy["integerPaths"]>,
 ): Result<T, ConsignmentPrivateError> {
@@ -174,7 +192,8 @@ export function decodePrivateResponse<T>(
   if (response.status === status) {
     if (!jsonHasExactKeys(json.value, SUCCESS_KEYS)) return err(invalid);
     const decoded = decode(apiResponseSchema(schema), json.value);
-    return decoded.ok && decoded.value.code === (status === 202 ? "accepted" : "ok")
+    const expectedCode = status === 202 ? "accepted" : status === 201 ? "created" : "ok";
+    return decoded.ok && decoded.value.code === expectedCode
       ? ok(decoded.value.data)
       : err(invalid);
   }

@@ -41,6 +41,7 @@ const PENDING = strictStruct({
   world_id: ListingWorldSchema,
   eid: ExternalEquipmentIdSchema,
   price: ListingPriceSchema,
+  note: v.exactOptional(v.nullable(v.string())),
 });
 type Pending = v.InferOutput<typeof PENDING>;
 
@@ -69,7 +70,7 @@ export type DirectOutcome = Result<
 function load(): Result<Pending | null, ConsignmentPrivateError> {
   const raw = getSessionItem(STORAGE_KEY);
   if (raw === null || raw === "null") return ok(null);
-  if (raw.length > 1024) return err(STORAGE_FAILURE);
+  if (raw.length > 4096) return err(STORAGE_FAILURE);
   const json = parseJson(raw, { uniqueKeys: "all" });
   if (!json.ok) return err(STORAGE_FAILURE);
   const record = decode(PENDING, json.value);
@@ -181,6 +182,7 @@ export function useDirectPending(onOutcome: (result: DirectOutcome) => void) {
           seller_game_name: record.seller_game_name,
           equipment_url: url,
           price: record.price,
+          ...(record.note !== undefined && record.note !== null ? { note: record.note } : {}),
         },
         context.signal,
       );
