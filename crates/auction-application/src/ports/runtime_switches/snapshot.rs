@@ -78,6 +78,7 @@ pub struct RuntimeSwitches {
     mail_isolation_baseline: bool,
     metrics_reject_baseline: bool,
     disposition_read_baseline: DispositionReadMode,
+    consignment_mm_notifications_baseline: bool,
     state: Arc<RwLock<Arc<Snapshot>>>,
     successes: Arc<AtomicU64>,
     failures: Arc<AtomicU64>,
@@ -104,6 +105,7 @@ impl RuntimeSwitches {
             mail_isolation_baseline: true,
             metrics_reject_baseline: true,
             disposition_read_baseline: DispositionReadMode::DEFAULT,
+            consignment_mm_notifications_baseline: false,
             state: Arc::new(RwLock::new(Arc::new(Snapshot {
                 read: RuntimeSwitchRead { database_time: Timestamp::now(), events: Vec::new() },
                 loaded_at: None,
@@ -134,6 +136,12 @@ impl RuntimeSwitches {
     /// Admin/Worker 在首次刷新前注入告警读侧口径基线；Public 不消费该读侧。
     pub fn with_disposition_read_mode_baseline(mut self, mode: DispositionReadMode) -> Self {
         self.disposition_read_baseline = mode;
+        self
+    }
+
+    /// 三角色注入寄售互动 MoogleMail 通知的 TOML 基线，默认关闭。
+    pub fn with_consignment_mm_notifications_baseline(mut self, enabled: bool) -> Self {
+        self.consignment_mm_notifications_baseline = enabled;
         self
     }
 
@@ -179,6 +187,15 @@ impl RuntimeSwitches {
     /// 暂停只阻止发起新请求，不撤销已进入 sending 围栏的写入。
     pub fn external_access_paused(&self) -> bool {
         self.effective_bool(RuntimeSwitchName::ExternalAccessPaused, false)
+    }
+
+    /// 寄售互动（砍价、留言、成交）的 MoogleMail 通知总开关，默认关闭；
+    /// 为 true 时仍须收件人个人偏好允许才实际入队。
+    pub fn consignment_mm_notifications_enabled(&self) -> bool {
+        self.effective_bool(
+            RuntimeSwitchName::ConsignmentMmNotificationsEnabled,
+            self.consignment_mm_notifications_baseline,
+        )
     }
 
     fn current(&self) -> Arc<Snapshot> {
@@ -269,7 +286,8 @@ impl RuntimeSwitches {
                 | RuntimeSwitchName::MooglemailPollIsolationEnabled
                 | RuntimeSwitchName::MetricsRejectForwardedRequests
                 | RuntimeSwitchName::ExternalAccessPaused
-                | RuntimeSwitchName::DispositionReadMode => continue,
+                | RuntimeSwitchName::DispositionReadMode
+                | RuntimeSwitchName::ConsignmentMmNotificationsEnabled => continue,
             };
             policy.revisions[index] = view.applied_revision;
             policy.overrides[index] = view.overridden;
@@ -289,7 +307,8 @@ impl RuntimeSwitches {
                 | RuntimeSwitchName::MooglemailPollIsolationEnabled
                 | RuntimeSwitchName::MetricsRejectForwardedRequests
                 | RuntimeSwitchName::ExternalAccessPaused
-                | RuntimeSwitchName::DispositionReadMode => {}
+                | RuntimeSwitchName::DispositionReadMode
+                | RuntimeSwitchName::ConsignmentMmNotificationsEnabled => {}
             }
         }
         policy
@@ -331,6 +350,9 @@ impl RuntimeSwitches {
             // 本版没有独立 TOML 键：基线由装配根（缺省 shadow）注入。
             RuntimeSwitchName::DispositionReadMode => {
                 json!(self.disposition_read_baseline.label())
+            }
+            RuntimeSwitchName::ConsignmentMmNotificationsEnabled => {
+                json!(self.consignment_mm_notifications_baseline)
             }
         };
         let effective_value = if overridden {

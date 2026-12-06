@@ -97,7 +97,8 @@ async fn run_service(
         config.readiness.audit_failure_mode,
         config.readiness.cache_enabled,
     )
-    .with_metrics_reject_forwarded_requests_baseline(config.metrics.reject_forwarded_requests);
+    .with_metrics_reject_forwarded_requests_baseline(config.metrics.reject_forwarded_requests)
+    .with_consignment_mm_notifications_baseline(config.consignment.mm_notifications_enabled());
     let _metrics_task = config.metrics.loopback_listen_address(config.role).map(|address| {
         TaskGuard::new(auction_http::spawn_metrics_listener(
             address,

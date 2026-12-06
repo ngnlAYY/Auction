@@ -63,7 +63,7 @@ fn first_run_disables_consignment_while_omitted_section_defaults_to_enabled() {
     let mut common: toml::Table =
         toml::from_str(&fs::read_to_string(&common_path).unwrap()).unwrap();
     assert_eq!(common["consignment"]["enabled"].as_bool(), Some(false));
-    assert_eq!(common["consignment"].as_table().unwrap().len(), 16);
+    assert_eq!(common["consignment"].as_table().unwrap().len(), 17);
     let load = |role: Role| {
         AppConfig::load_from_path(role, config_dir.join(format!("{}.toml", role.name())))
             .unwrap()

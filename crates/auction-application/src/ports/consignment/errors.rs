@@ -375,7 +375,9 @@ impl From<ListingError> for ConsignmentError {
                 ListingBusinessRejection::HistoryAliasConflict.into()
             }
             ListingError::AlreadyOpen => ListingBusinessRejection::AlreadyOpen.into(),
-            ListingError::InvalidSellerName => Self::InvalidListingRequest,
+            ListingError::InvalidSellerName
+            | ListingError::InvalidNote
+            | ListingError::InvalidComment => Self::InvalidListingRequest,
         }
     }
 }

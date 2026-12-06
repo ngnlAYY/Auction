@@ -41,11 +41,12 @@ pub enum NotificationKind {
     LotWatchMail,
     LotWatchPm,
     OperationsAlert,
+    ConsignmentInteractionNotice,
 }
 
 impl NotificationKind {
     /// 零初始化与闭集断言使用的稳定顺序；顺序与判别值一致。
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::RegisterKey,
         Self::RegisterResult,
         Self::RebindResult,
@@ -69,6 +70,7 @@ impl NotificationKind {
         Self::LotWatchMail,
         Self::LotWatchPm,
         Self::OperationsAlert,
+        Self::ConsignmentInteractionNotice,
     ];
 
     /// 稳定的指标与目录 label；同时是 MoogleMail 冻结模板键（PM / 站内身份除外）。
@@ -97,6 +99,7 @@ impl NotificationKind {
             Self::LotWatchMail => "lot_watch",
             Self::LotWatchPm => "lot_watch_pm",
             Self::OperationsAlert => "operations_alert",
+            Self::ConsignmentInteractionNotice => "consignment_interaction_notice",
         }
     }
 
@@ -174,6 +177,7 @@ impl NotificationKind {
             "lot_watch" => Self::LotWatchMail,
             "lot_watch_pm" => Self::LotWatchPm,
             "operations_alert" => Self::OperationsAlert,
+            "consignment_interaction_notice" => Self::ConsignmentInteractionNotice,
             _ => return None,
         })
     }

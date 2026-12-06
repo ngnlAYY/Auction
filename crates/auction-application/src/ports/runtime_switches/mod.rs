@@ -49,11 +49,13 @@ pub enum RuntimeSwitchName {
     ExternalAccessPaused,
     /// 告警读侧的处置口径：legacy/shadow/classified。
     DispositionReadMode,
+    /// 寄售互动（砍价、留言、成交）的 MoogleMail 通知总开关；仍受个人偏好开关门控。
+    ConsignmentMmNotificationsEnabled,
 }
 
 impl RuntimeSwitchName {
     /// 本版完整名称集。
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::ReadinessAuditFailureMode,
         Self::ReadinessCacheEnabled,
         Self::MetricsSliSnapshotEnabled,
@@ -61,6 +63,7 @@ impl RuntimeSwitchName {
         Self::MetricsRejectForwardedRequests,
         Self::ExternalAccessPaused,
         Self::DispositionReadMode,
+        Self::ConsignmentMmNotificationsEnabled,
     ];
     /// 稳定持久名称与指标标签。
     pub const fn label(self) -> &'static str {
@@ -72,6 +75,7 @@ impl RuntimeSwitchName {
             Self::MetricsRejectForwardedRequests => "metrics_reject_forwarded_requests",
             Self::ExternalAccessPaused => "external_access_paused",
             Self::DispositionReadMode => "disposition_read_mode",
+            Self::ConsignmentMmNotificationsEnabled => "consignment_mm_notifications_enabled",
         }
     }
     /// 在解码值之前识别名称；未知名称不是损坏数据。
@@ -92,6 +96,8 @@ impl RuntimeSwitchName {
             Self::DispositionReadMode => {
                 matches!(role, RuntimeSwitchRole::Admin | RuntimeSwitchRole::Worker)
             }
+            // 三角色展示与生效保持同源；Public 按它决定是否响应偏好写入与投递入队。
+            Self::ConsignmentMmNotificationsEnabled => true,
         }
     }
     /// 闭集名称绑定值类型，拒绝已知名称下的未知枚举或类型。
@@ -104,7 +110,8 @@ impl RuntimeSwitchName {
             | Self::MetricsSliSnapshotEnabled
             | Self::MooglemailPollIsolationEnabled
             | Self::MetricsRejectForwardedRequests
-            | Self::ExternalAccessPaused => value.is_boolean(),
+            | Self::ExternalAccessPaused
+            | Self::ConsignmentMmNotificationsEnabled => value.is_boolean(),
             Self::DispositionReadMode => value.as_str().is_some_and(|value| {
                 crate::ports::operations::DispositionReadMode::parse(value).is_some()
             }),
