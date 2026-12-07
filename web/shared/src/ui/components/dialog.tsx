@@ -5,6 +5,8 @@
 
 import type { JSX } from "@solidjs/web";
 
+import { createValueMemo } from "../../reactive/memo";
+
 /** 模态弹窗的标题、关闭语义与内容槽。 */
 export interface DialogProps {
   readonly title: string;
@@ -22,7 +24,8 @@ let nextDialogId = 1;
 export function Dialog(props: DialogProps): JSX.Element {
   const titleId = `ui-dialog-title-${nextDialogId}`;
   nextDialogId += 1;
-  const busy = () => props.busy === true;
+  // 事件处理器内会读取 `busy`，必须在组件宿主内固定，避免懒 getter 在事件里脱离宿主求值。
+  const busy = createValueMemo(() => props.busy === true);
   // Escape 关闭挂在遮罩根上；stopPropagation 避免嵌套弹窗时一次 Escape 连关两层。
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: 遮罩只承担 Escape 与冒泡拦截，交互面板在内层。

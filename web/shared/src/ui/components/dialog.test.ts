@@ -1,7 +1,9 @@
 // 模态弹窗 Escape 关闭语义：CJK 输入法组合态（isComposing === true）与 busy 守卫。
 
 import { expect, test } from "bun:test";
+import { createContext, createEffect, createRoot, flush, useContext } from "solid-js";
 
+import { createCell } from "../../reactive/cell";
 import { Dialog } from "./dialog";
 
 interface DivProps {
@@ -102,4 +104,79 @@ test("busy 为 true 时非组合态 Escape 拦截冒泡但不触发 onClose", ()
   expect(closed).toBe(0);
   expect(prevented).toBe(1);
   expect(stopped).toBe(1);
+});
+
+test("在无宿主上下文按 Escape 时不重新求值依赖 context 的懒 busy getter", () => {
+  const BusyContext = createContext<() => boolean>();
+  const busyCell = createCell(true);
+  let busyGetterCalls = 0;
+  let closed = 0;
+  let rootProps: DivProps | null = null;
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "jsx");
+  Object.defineProperty(globalThis, "jsx", {
+    configurable: true,
+    value(tag: unknown, props: DivProps | null) {
+      if (tag === "div" && props?.class === "ui-dialog" && rootProps === null) {
+        rootProps = props;
+      }
+      return null;
+    },
+  });
+
+  let dispose: (() => void) | undefined;
+  try {
+    dispose = createRoot((disposeRoot) => {
+      const render: unknown = BusyContext({
+        value: busyCell,
+        get children() {
+          return Dialog({
+            title: "Title",
+            closeLabel: "Close",
+            get busy() {
+              busyGetterCalls += 1;
+              return useContext(BusyContext)();
+            },
+            onClose() {
+              closed += 1;
+            },
+            children: null,
+          });
+        },
+      });
+      createEffect(
+        () => (typeof render === "function" ? (render as () => unknown)() : render),
+        () => {},
+      );
+      return disposeRoot;
+    });
+    flush();
+
+    if (rootProps === null) {
+      throw new Error("未找到 ui-dialog 根节点");
+    }
+    const callsAfterMount = busyGetterCalls;
+    const keydown = (rootProps as DivProps).onKeyDown;
+    keydown?.({
+      key: "Escape",
+      isComposing: false,
+      preventDefault: () => {},
+      stopPropagation: () => {},
+    });
+    expect(closed).toBe(0);
+    expect(busyGetterCalls).toBe(callsAfterMount);
+
+    busyCell.set(false);
+    flush();
+    keydown?.({
+      key: "Escape",
+      isComposing: false,
+      preventDefault: () => {},
+      stopPropagation: () => {},
+    });
+    expect(closed).toBe(1);
+  } finally {
+    dispose?.();
+    if (previous === undefined) Reflect.deleteProperty(globalThis, "jsx");
+    else Object.defineProperty(globalThis, "jsx", previous);
+  }
 });

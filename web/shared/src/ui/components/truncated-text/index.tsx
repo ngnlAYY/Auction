@@ -73,21 +73,28 @@ export interface TruncatedTextProps {
  * legacy DOM 模式省略 `title` 降级，只输出旧版显式 tooltip。
  */
 export function TruncatedText(props: TruncatedTextProps): JSX.Element {
-  const displayDiffers = () => props.display != null && props.display !== props.value;
-  const display = () => props.display ?? props.value;
-  const size = () =>
-    props.size === "compact" ? "compact" : props.size === "wide" ? "wide" : "medium";
-  const className = () => props.className ?? "";
-  const focusable = () => props.focusable ?? true;
-  const portal = () => props.portal ?? false;
-  const legacyDom = () => props.legacyDom ?? false;
-  const baseTriggerClass = () =>
+  // 在组件宿主内缓存事件处理器或延迟读取会消费的 props：Solid 2.0 会将动态 JSX 属性
+  // 编译为惰性 getter，事件回调脱离宿主读取 `props.*` 会触发 `NoOwnerError`。
+  const value = createValueMemo(() => props.value);
+  const displayProp = createValueMemo(() => props.display);
+  const displayDiffers = createValueMemo(() => displayProp() != null && displayProp() !== value());
+  const display = createValueMemo(() => displayProp() ?? value());
+  const size = createValueMemo(() =>
+    props.size === "compact" ? "compact" : props.size === "wide" ? "wide" : "medium",
+  );
+  const className = createValueMemo(() => props.className ?? "");
+  const focusable = createValueMemo(() => props.focusable ?? true);
+  const portal = createValueMemo(() => props.portal ?? false);
+  const legacyDom = createValueMemo(() => props.legacyDom ?? false);
+  const baseTriggerClass = createValueMemo(() =>
     legacyDom()
       ? ["ui-truncated-text", `ui-truncated-text--${size()}`]
-      : ["shared-truncated-text", `shared-truncated-text--${size()}`];
-  const tooltipClassName = () =>
-    legacyDom() ? "ui-truncated-text__tooltip" : "shared-truncated-text__tooltip";
-  const dataFullValue = () => (legacyDom() ? undefined : props.value);
+      : ["shared-truncated-text", `shared-truncated-text--${size()}`],
+  );
+  const tooltipClassName = createValueMemo(() =>
+    legacyDom() ? "ui-truncated-text__tooltip" : "shared-truncated-text__tooltip",
+  );
+  const dataFullValue = createValueMemo(() => (legacyDom() ? undefined : value()));
 
   const truncated = createCell(false);
   const focused = createMutableState(false);
@@ -100,7 +107,7 @@ export function TruncatedText(props: TruncatedTextProps): JSX.Element {
   const tooltipPosition = createCell<TooltipPosition | null>(null);
   // 仅在非 legacy 模式、确实发生截断且自定义浮层未展开时保留原生 title 兜底，消除未截断误弹与双层提示重叠。
   const title = () =>
-    !legacyDom() && truncated() && tooltipPosition() === null ? props.value : undefined;
+    !legacyDom() && truncated() && tooltipPosition() === null ? value() : undefined;
   const tooltipId = `shared-truncated-tooltip-${nextTooltipId}`;
   nextTooltipId += 1;
 
@@ -163,14 +170,14 @@ export function TruncatedText(props: TruncatedTextProps): JSX.Element {
   };
 
   // 固定宽度文本变化不触发 ResizeObserver；内容提交到 DOM 后重测，且不保留旧 portal 正文。
-  let previousValue = props.value;
-  let previousDisplay = display();
+  let previousValue = untrack(value);
+  let previousDisplay = untrack(display);
   createEffect(
     () => {
-      const value = props.value;
+      const currentValue = value();
       const displayed = display();
-      const unchanged = value === previousValue && displayed === previousDisplay;
-      previousValue = value;
+      const unchanged = currentValue === previousValue && displayed === previousDisplay;
+      previousValue = currentValue;
       previousDisplay = displayed;
       return unchanged;
     },
@@ -308,7 +315,7 @@ export function TruncatedText(props: TruncatedTextProps): JSX.Element {
   };
   const dataTruncated = (): string | undefined => (truncated() ? "true" : undefined);
   const request = (): TooltipRequest => ({
-    value: props.value,
+    value: value(),
     tooltipId,
     className: tooltipClassName(),
     portal: portal(),
@@ -394,7 +401,7 @@ export function TruncatedText(props: TruncatedTextProps): JSX.Element {
               "--truncated-text-tooltip-max-height": `${position().maximumHeight}px`,
             }}
           >
-            {props.value}
+            {value()}
           </span>
         )}
       </Show>
