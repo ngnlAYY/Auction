@@ -24,7 +24,7 @@ use crate::database::consignment::commands::session::{
 };
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::interaction::ledger::{
-    InteractionArbitration, InteractionCommandIdentity, InteractionOperation,
+    InteractionActor, InteractionArbitration, InteractionCommandIdentity, InteractionOperation,
     arbitrate_interaction, insert_interaction_receipt, receipt_str, receipt_uuid,
 };
 use crate::database::consignment::interaction::notify::{
@@ -68,7 +68,7 @@ async fn withdraw_in_tx(
 ) -> Result<(OfferDecisionOutcome<OfferTransitionReceipt>, bool), WriteError> {
     let identity = InteractionCommandIdentity {
         command_id: command.command_id.as_uuid(),
-        user_id: command.buyer_user_id.as_uuid(),
+        actor: InteractionActor::PublicUser(command.buyer_user_id.as_uuid()),
         operation: InteractionOperation::WithdrawOffer,
         target_id: command.offer_id,
         digest: command.request_hash,
@@ -190,7 +190,7 @@ async fn reject_in_tx(
 ) -> Result<(OfferDecisionOutcome<OfferTransitionReceipt>, bool), WriteError> {
     let identity = InteractionCommandIdentity {
         command_id: command.command_id.as_uuid(),
-        user_id: command.seller_user_id.as_uuid(),
+        actor: InteractionActor::PublicUser(command.seller_user_id.as_uuid()),
         operation: InteractionOperation::RejectOffer,
         target_id: command.offer_id,
         digest: command.request_hash,

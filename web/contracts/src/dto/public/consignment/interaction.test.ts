@@ -63,12 +63,14 @@ describe("consignment interaction contracts", () => {
       v.parse(CreateCommentRequestSchema, {
         command_id: UUID_1,
         body: "请问还能优惠吗？",
-        target_buyer_user_id: null,
+        target_thread_id: null,
+        guest_name: "VisitorOne",
       }),
     ).toEqual({
       command_id: UUID_1,
       body: "请问还能优惠吗？",
-      target_buyer_user_id: null,
+      target_thread_id: null,
+      guest_name: "VisitorOne",
     });
 
     const commentReceipt = v.parse(CreateCommentResponseSchema, {
@@ -78,11 +80,26 @@ describe("consignment interaction contracts", () => {
       command_id: UUID_1,
       listing_id: UUID_2,
       comment_id: UUID_3,
+      thread_id: UUID_4,
       buyer_user_id: UUID_4,
       author_role: "buyer",
       created_at: TS,
     });
     expect(v.parse(OwnedCommandReceiptV2Schema, commentReceipt)).toEqual(commentReceipt);
+
+    const guestCommentReceipt = v.parse(CreateCommentResponseSchema, {
+      schema_version: 2,
+      operation: "create_comment",
+      disposition: "comment_created",
+      command_id: UUID_1,
+      listing_id: UUID_2,
+      comment_id: UUID_3,
+      thread_id: UUID_3,
+      buyer_user_id: null,
+      author_role: "buyer",
+      created_at: TS,
+    });
+    expect(v.parse(OwnedCommandReceiptV2Schema, guestCommentReceipt)).toEqual(guestCommentReceipt);
 
     expect(
       v.parse(ListingCommentsResponseSchema, {
@@ -91,17 +108,34 @@ describe("consignment interaction contracts", () => {
           {
             comment_id: UUID_3,
             listing_id: UUID_2,
+            thread_id: UUID_4,
             buyer_user_id: UUID_4,
             buyer_name: "Alice",
+            buyer_verified: true,
             author_user_id: UUID_4,
             author_name: "Alice",
+            author_verified: true,
             author_role: "buyer",
             body: "请问还能优惠吗？",
             created_at: TS,
           },
+          {
+            comment_id: UUID_5,
+            listing_id: UUID_2,
+            thread_id: UUID_5,
+            buyer_user_id: null,
+            buyer_name: null,
+            buyer_verified: false,
+            author_user_id: null,
+            author_name: null,
+            author_verified: false,
+            author_role: "buyer",
+            body: "匿名访客咨询",
+            created_at: TS,
+          },
         ],
       }).comments,
-    ).toHaveLength(1);
+    ).toHaveLength(2);
   });
 
   test("接受砍价请求、双视角列表与同意/拒绝/撤回回执", () => {

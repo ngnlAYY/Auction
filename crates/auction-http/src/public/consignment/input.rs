@@ -13,10 +13,11 @@ use auction_application::consignment::{
     PrivateListingQuery, PublicListingQuery,
 };
 use auction_application::public::PublicSessionIdentity;
+use auction_contracts::PUBLIC_EXPECTED_USER_ID_HEADER;
 use axum::body::{Body, to_bytes};
 use axum::extract::Path;
 use axum::extract::rejection::PathRejection;
-use axum::http::{HeaderMap, Uri};
+use axum::http::{HeaderMap, StatusCode, Uri};
 use http_body_util::LengthLimitError;
 use serde::Deserializer;
 use serde::de::value::MapAccessDeserializer;
@@ -29,7 +30,8 @@ use crate::middleware::strict_json::application_json;
 use crate::public::consignment::response::RouteError;
 use crate::query::{parse_positive_i64, parse_public_page_size, parse_public_uuid, parse_query};
 use crate::session::{
-    authenticated_public_mutation_identity, rate_limited_response, session_guard,
+    authenticated_public_identity, authenticated_public_mutation_identity, rate_limited_response,
+    read_public_session_cookie, session_guard,
 };
 use crate::state::PublicApiState;
 
@@ -145,6 +147,48 @@ pub(super) async fn private_identity(
     headers: &HeaderMap,
 ) -> Result<PublicSessionIdentity, RouteError> {
     Ok(authenticated_public_mutation_identity(state, headers).await?)
+}
+
+/// 可选身份的只读读取解析：显式绑定预期账号时严格校验会话，否则尝试读取 Cookie 并在未登录/失效时回退匿名视角。
+pub(super) async fn optional_viewer_identity(
+    state: &PublicApiState,
+    headers: &HeaderMap,
+) -> Result<Option<PublicSessionIdentity>, RouteError> {
+    if headers.contains_key(PUBLIC_EXPECTED_USER_ID_HEADER) {
+        return private_identity(state, headers).await.map(Some);
+    }
+    if read_public_session_cookie(headers).is_none() {
+        return Ok(None);
+    }
+    match authenticated_public_identity(state, headers).await {
+        Ok(identity) => Ok(Some(identity)),
+        Err(response) if response.status() == StatusCode::UNAUTHORIZED => Ok(None),
+        Err(response) => Err(response.into()),
+    }
+}
+
+/// 支持实名登录或未登录匿名访客的留言写操作守卫：保留限流、Origin 与无查询串校验，显式预期账号或携带失效会话 Cookie 时失败关闭。
+pub(super) async fn comment_mutation_identity(
+    state: &PublicApiState,
+    headers: &HeaderMap,
+    address: SocketAddr,
+    uri: &Uri,
+) -> Result<Option<PublicSessionIdentity>, RouteError> {
+    if let Some(response) = session_guard(state, headers, address, false) {
+        return Err(Box::new(response).into());
+    }
+    if headers.contains_key(PUBLIC_EXPECTED_USER_ID_HEADER) {
+        let identity = private_identity(state, headers).await?;
+        no_query(uri)?;
+        return Ok(Some(identity));
+    }
+    if read_public_session_cookie(headers).is_some() {
+        let identity = authenticated_public_identity(state, headers).await?;
+        no_query(uri)?;
+        return Ok(Some(identity));
+    }
+    no_query(uri)?;
+    Ok(None)
 }
 
 pub(super) async fn mutation_identity(

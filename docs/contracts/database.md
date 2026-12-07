@@ -575,7 +575,7 @@ Worker 心跳的 `details.worker_cold_config` 为 `{"version":1,"sha256":"<64 �
 | `consignment_order_rechecks` | `claim_token`、`claim_fence`、`lease_expires_at`、`pending_dispatch_attempts`、`pending_take_works` |
 | `consignment_order_heads` | `order_state`、`projection_version`（迁移 `000156`） |
 
-迁移 `000134` 新增的其余 21 张表、`000135` 的 3 张合同表、`000136` 的 18 张事实表、`000137` 的其余 22 张事实表与 `000157` 的只追加表 `consignment_listing_comments` 都是只追加事实（触发器拒绝 `UPDATE`/`DELETE`/`TRUNCATE`），运行账号只有 `SELECT`、`INSERT`；`public.users` 新增 `consignment_mm_notify_offers`、`consignment_mm_notify_comments`、`consignment_mm_notify_sales`、`consignment_mm_notify_version` 四列并受同触发器与既有列集检查保护；迁移 `000157` 登记为 `compatible` 并纳入对应保留家族；全部寄售新表都没有 `DELETE`、`TRUNCATE`、整表 `UPDATE`、`REFERENCES` 或 `TRIGGER`。授权入口每次执行都会先收回自身与前驱函数的 PUBLIC/非 owner `EXECUTE`，再继承前驱守卫并重授当前权限矩阵。
+迁移 `000134` 新增的其余 21 张表、`000135` 的 3 张合同表、`000136` 的 18 张事实表、`000137` 的其余 22 张事实表与 `000157` 的只追加表 `consignment_listing_comments` 都是只追加事实（触发器拒绝 `UPDATE`/`DELETE`/`TRUNCATE`），运行账号只有 `SELECT`、`INSERT`；`public.users` 新增 `consignment_mm_notify_offers`、`consignment_mm_notify_comments`、`consignment_mm_notify_sales`、`consignment_mm_notify_version` 四列并受同触发器与既有列集检查保护；迁移 `000157` 登记为 `compatible` 并纳入对应保留家族；全部寄售新表都没有 `DELETE`、`TRUNCATE`、整表 `UPDATE`、`REFERENCES` 或 `TRIGGER`。授权入口每次执行都会先收回自身与前驱函数的 PUBLIC/非 owner `EXECUTE`，再继承前驱守卫并重授当前权限矩阵。迁移 `000158` 在保留 `consignment_listing_comments` 只追加不变量的前提下将其 `buyer_user_id`/`author_user_id` 放宽为可空、新增 `thread_id` 与可选安全访客称呼列（回填既有 `thread_id = buyer_user_id` 后立即重建触发器），并在 `consignment_commands` v2 放行 `anonymous` 的 `create_comment`。
 
 ## 变更规则
 

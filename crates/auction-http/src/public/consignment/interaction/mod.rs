@@ -19,7 +19,8 @@ use axum::middleware;
 use super::ConsignmentState;
 use super::command_receipts::CommandReceiptState;
 use crate::middleware::method_strict;
-use crate::middleware::{boundary, response_cache};
+use crate::middleware::security::AnonymousReadGate;
+use crate::middleware::{boundary, read_gate, response_cache};
 
 pub(super) use comments::comment_receipt_dto;
 pub(super) use details::update_details_dto;
@@ -40,8 +41,11 @@ pub(crate) trait InteractionState: ConsignmentState + CommandReceiptState {
     fn interaction(&self) -> &InteractionCapabilities;
 }
 
-/// 挂载寄售备注、留言、砍价与通知偏好全部路由，均保留严格方法与 `no-store` 边界。
-pub(crate) fn mount<S: InteractionState>(router: Router<S>) -> Router<S> {
+/// 挂载寄售备注、留言、砍价与通知偏好全部路由；公开留言读取额外经过匿名读闸门。
+pub(crate) fn mount<S: InteractionState>(
+    router: Router<S>,
+    anonymous_read_gate: AnonymousReadGate,
+) -> Router<S> {
     use method_strict::MethodRouterExt as _;
 
     let routes = Router::new()
@@ -53,7 +57,11 @@ pub(crate) fn mount<S: InteractionState>(router: Router<S>) -> Router<S> {
             "/api/v2/consignment/listings/{listing_id}/comments",
             axum::routing::get(comments::list_comments::<S>)
                 .post(comments::create_comment::<S>)
-                .strict_methods("GET, POST"),
+                .strict_methods("GET, POST")
+                .route_layer(middleware::from_fn_with_state(
+                    anonymous_read_gate,
+                    read_gate::enforce_get_only,
+                )),
         )
         .route(
             "/api/v2/consignment/listings/{listing_id}/offers",

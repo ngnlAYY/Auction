@@ -6,6 +6,8 @@ import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 export const CONSIGNMENT_NOTE_MAX_BYTES = 500;
 /** 卖家拒绝砍价附言的最大 UTF-8 字节数。 */
 export const CONSIGNMENT_REJECT_NOTE_MAX_BYTES = 300;
+/** 未登录访客可选称呼的最大 UTF-8 字节数。 */
+export const CONSIGNMENT_GUEST_NAME_MAX_BYTES = 128;
 
 const C1_CODE_CHAR_PATTERN = /^[0-9A-Za-z_-]$/u;
 
@@ -23,10 +25,10 @@ function containsReservationToken(value: string): boolean {
   return false;
 }
 
-/** 与 Rust `validate_safe_note` 同口径：允许 `\n`，拦截超长、其他控制字符及装备链接 / key / 预约码。 */
-export function normalizeSafeNote(
+function validateSafeText(
   raw: string,
-  maxBytes = CONSIGNMENT_NOTE_MAX_BYTES,
+  maxBytes: number,
+  allowNewlines: boolean,
 ): { readonly ok: true; readonly value: string | null } | { readonly ok: false } {
   const trimmed = rustTrim(raw);
   if (trimmed === "") return { ok: true, value: null };
@@ -36,6 +38,7 @@ export function normalizeSafeNote(
       ch === "\r" ||
       ch === "\u2028" ||
       ch === "\u2029" ||
+      (!allowNewlines && ch === "\n") ||
       (ch !== "\n" && /[\p{Control}\p{Surrogate}]/u.test(ch))
     ) {
       return { ok: false };
@@ -46,4 +49,19 @@ export function normalizeSafeNote(
   }
   if (containsReservationToken(trimmed)) return { ok: false };
   return { ok: true, value: trimmed };
+}
+
+/** 与 Rust `validate_safe_note` 同口径：允许 `\n`，拦截超长、其他控制字符及装备链接 / key / 预约码。 */
+export function normalizeSafeNote(
+  raw: string,
+  maxBytes = CONSIGNMENT_NOTE_MAX_BYTES,
+): { readonly ok: true; readonly value: string | null } | { readonly ok: false } {
+  return validateSafeText(raw, maxBytes, true);
+}
+
+/** 与 Rust `CommentGuestName` 同口径：单行安全称呼，空白归零为 null，拒绝换行与受禁片段。 */
+export function normalizeCommentGuestName(
+  raw: string,
+): { readonly ok: true; readonly value: string | null } | { readonly ok: false } {
+  return validateSafeText(raw, CONSIGNMENT_GUEST_NAME_MAX_BYTES, false);
 }

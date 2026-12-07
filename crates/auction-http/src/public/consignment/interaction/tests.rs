@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use auction_application::consignment::{
-    AcceptOfferCommand, AcceptOfferReceipt, CommentAuthorRole, ConsignmentFuture,
+    AcceptOfferCommand, AcceptOfferReceipt, CommentActor, CommentAuthorRole, ConsignmentFuture,
     ConsignmentInteractionService, ConsignmentNotificationPreferenceError,
     ConsignmentNotificationPreferencePort, ConsignmentNotificationPreferenceRecord,
     CreateCommentCommand, CreateCommentOutcome, CreateCommentReceipt, CreateCommentRejection,
@@ -15,7 +15,7 @@ use auction_application::consignment::{
     UpdateListingDetailsOutcome, UpdateListingDetailsReceipt, WithdrawOfferCommand,
 };
 use auction_application::runtime_switches::{RuntimeSwitchRole, RuntimeSwitches};
-use auction_contracts::OwnedCommandReceiptV2;
+use auction_contracts::{OwnedCommandReceiptV2, PUBLIC_EXPECTED_USER_ID_HEADER};
 use auction_domain::consignment::{
     ConsignmentMmNotificationPreference, ListingMode, ListingPrice, ListingState, ListingVersion,
     OfferRejection, OfferState,
@@ -43,12 +43,12 @@ const fn fixture_uuid(tail: u128) -> Uuid {
 const SELLER: Uuid = fixture_uuid(0xa1);
 const BUYER: Uuid = fixture_uuid(0xb1);
 const LISTING: Uuid = fixture_uuid(0x01);
-const COMMENT: Uuid = fixture_uuid(0x21);
 const OFFER: Uuid = fixture_uuid(0x31);
 
 #[derive(Default)]
 struct Backend {
     commands: Mutex<HashMap<Uuid, (Uuid, OwnedCommandV2)>>,
+    comments: Mutex<Vec<ListingComment>>,
     pref_version: Mutex<i64>,
     pref: Mutex<ConsignmentMmNotificationPreference>,
 }
@@ -57,6 +57,7 @@ impl Backend {
     fn new() -> Arc<Self> {
         Arc::new(Self {
             commands: Mutex::default(),
+            comments: Mutex::default(),
             pref_version: Mutex::new(1),
             pref: Mutex::new(ConsignmentMmNotificationPreference::default()),
         })
@@ -99,23 +100,13 @@ impl ListingCommentStore for Backend {
     fn list_comments(
         &self,
         listing_id: Uuid,
-        viewer_user_id: UserId,
+        _viewer_user_id: Option<UserId>,
     ) -> ConsignmentFuture<'_, Option<Vec<ListingComment>>> {
         Box::pin(async move {
             if listing_id != LISTING {
                 return Ok(None);
             }
-            Ok(Some(vec![ListingComment {
-                comment_id: COMMENT,
-                listing_id,
-                buyer_user_id: UserId::from_uuid(BUYER),
-                buyer_name: "Buyer".to_owned(),
-                author_user_id: viewer_user_id,
-                author_name: "Buyer".to_owned(),
-                author_role: CommentAuthorRole::Buyer,
-                body: "你好，请问还能优惠吗？".to_owned(),
-                created_at: time(),
-            }]))
+            Ok(Some(self.comments.lock().expect("留言列表").clone()))
         })
     }
 
@@ -127,21 +118,118 @@ impl ListingCommentStore for Backend {
             if command.listing_id != LISTING {
                 return Ok(CreateCommentOutcome::Rejected(CreateCommentRejection::ListingNotFound));
             }
+            let comment_id = fixture_uuid(
+                0x2100 + u128::try_from(self.comments.lock().expect("留言列表").len()).unwrap_or(0),
+            );
+            let (
+                thread_id,
+                buyer_user_id,
+                buyer_name,
+                buyer_verified,
+                author_user_id,
+                author_name,
+                author_verified,
+                author_role,
+            ) = match &command.actor {
+                CommentActor::Authenticated(user_id) if user_id.as_uuid() == SELLER => {
+                    let Some(target_thread) = command.target_thread_id else {
+                        return Ok(CreateCommentOutcome::Rejected(
+                            CreateCommentRejection::CommentNotAllowed,
+                        ));
+                    };
+                    let existing = self
+                        .comments
+                        .lock()
+                        .expect("留言列表")
+                        .iter()
+                        .find(|item| item.thread_id == target_thread)
+                        .cloned();
+                    let Some(target) = existing else {
+                        return Ok(CreateCommentOutcome::Rejected(
+                            CreateCommentRejection::CommentNotAllowed,
+                        ));
+                    };
+                    (
+                        target_thread,
+                        target.buyer_user_id,
+                        target.buyer_name,
+                        target.buyer_verified,
+                        Some(*user_id),
+                        Some("Seller".to_owned()),
+                        true,
+                        CommentAuthorRole::Seller,
+                    )
+                }
+                CommentActor::Authenticated(user_id) => {
+                    if command.target_thread_id.is_some() {
+                        return Ok(CreateCommentOutcome::Rejected(
+                            CreateCommentRejection::CommentNotAllowed,
+                        ));
+                    }
+                    (
+                        user_id.as_uuid(),
+                        Some(*user_id),
+                        Some("Buyer".to_owned()),
+                        true,
+                        Some(*user_id),
+                        Some("Buyer".to_owned()),
+                        true,
+                        CommentAuthorRole::Buyer,
+                    )
+                }
+                CommentActor::Anonymous { guest_name } => {
+                    if command.target_thread_id.is_some() {
+                        return Ok(CreateCommentOutcome::Rejected(
+                            CreateCommentRejection::CommentNotAllowed,
+                        ));
+                    }
+                    let name = guest_name.as_ref().map(|item| item.as_str().to_owned());
+                    (
+                        comment_id,
+                        None,
+                        name.clone(),
+                        false,
+                        None,
+                        name,
+                        false,
+                        CommentAuthorRole::Buyer,
+                    )
+                }
+            };
+            self.comments.lock().expect("留言列表").push(ListingComment {
+                comment_id,
+                listing_id: command.listing_id,
+                thread_id,
+                buyer_user_id,
+                buyer_name,
+                buyer_verified,
+                author_user_id,
+                author_name,
+                author_verified,
+                author_role,
+                body: command.body.as_str().to_owned(),
+                created_at: time(),
+            });
             let receipt = CreateCommentReceipt {
                 command_id: command.command_id,
                 listing_id: command.listing_id,
-                comment_id: COMMENT,
-                buyer_user_id: UserId::from_uuid(BUYER),
-                author_role: CommentAuthorRole::Buyer,
+                comment_id,
+                thread_id,
+                buyer_user_id,
+                author_role,
                 created_at: time(),
             };
-            self.commands.lock().expect("命令").insert(
-                command.command_id.as_uuid(),
-                (
-                    command.actor_user_id.as_uuid(),
-                    OwnedCommandV2::CreateComment(CreateCommentOutcome::Accepted(receipt.clone())),
-                ),
-            );
+            if let CommentActor::Authenticated(user_id) = command.actor {
+                self.commands.lock().expect("命令").insert(
+                    command.command_id.as_uuid(),
+                    (
+                        user_id.as_uuid(),
+                        OwnedCommandV2::CreateComment(CreateCommentOutcome::Accepted(
+                            receipt.clone(),
+                        )),
+                    ),
+                );
+            }
             Ok(CreateCommentOutcome::Accepted(receipt))
         })
     }
@@ -355,7 +443,8 @@ fn app(backend: &Arc<Backend>, enabled: bool, global_mm_enabled: bool) -> Router
         .with_runtime_switch_snapshot(switches)
         .with_command_receipts(Some(backend.clone()))
         .with_interaction(enabled, Some(service));
-    command_receipts::mount(mount(Router::new()))
+    let gate = state.anonymous_read_gate();
+    command_receipts::mount(mount(Router::new(), gate))
         .layer(middleware::from_fn_with_state(HttpBoundary::default(), enforce))
         .with_state(state)
 }
@@ -596,4 +685,125 @@ async fn notification_preference_reports_global_switch_and_enforces_cas() {
 fn listing_business_rejection_variants_stay_covered_for_commands() {
     assert_eq!(ListingBusinessRejection::ListingNotFound.status(), 404);
     assert_eq!(ListingBusinessRejection::StaleVersion.status(), 409);
+}
+
+#[tokio::test]
+async fn anonymous_comments_support_public_read_guest_post_and_seller_reply() {
+    let backend = Backend::new();
+    let router = app(&backend, true, false);
+
+    // 1. 携带失效或预期账号头时写留言必须失败关闭（401），不能静默降级为游客。
+    let mut stale_req = session_request(
+        Method::POST,
+        &format!("/api/v2/consignment/listings/{LISTING}/comments"),
+        json!({
+            "command_id": fixture_uuid(0x701),
+            "body": "未认证预期头",
+            "guest_name": "Guest"
+        }),
+        None,
+        None,
+    );
+    stale_req
+        .headers_mut()
+        .insert(PUBLIC_EXPECTED_USER_ID_HEADER, BUYER.to_string().parse().expect("头值"));
+    let (status, _) = send_no_store(&router, stale_req).await;
+    assert_eq!(status, 401);
+
+    // 2. 已登录用户不能传入 guest_name。
+    let (status, _) = send_no_store(
+        &router,
+        session_request(
+            Method::POST,
+            &format!("/api/v2/consignment/listings/{LISTING}/comments"),
+            json!({
+                "command_id": fixture_uuid(0x702),
+                "body": "实名传游客名应被拒绝",
+                "guest_name": "FakeGuest"
+            }),
+            Some(("buyer", BUYER)),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, 400);
+
+    // 3. 匿名游客可不填称呼或带可选称呼发表留言，且同路径匿名 GET 公开可见并受读闸门保护。
+    let (status, guest_anon) = send_no_store(
+        &router,
+        session_request(
+            Method::POST,
+            &format!("/api/v2/consignment/listings/{LISTING}/comments"),
+            json!({
+                "command_id": fixture_uuid(0x703),
+                "body": "匿名不留名咨询"
+            }),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, 201);
+    assert!(guest_anon["data"]["buyer_user_id"].is_null());
+    let anon_thread = guest_anon["data"]["thread_id"].as_str().expect("匿名线程 ID");
+
+    let (status, guest_named) = send_no_store(
+        &router,
+        session_request(
+            Method::POST,
+            &format!("/api/v2/consignment/listings/{LISTING}/comments"),
+            json!({
+                "command_id": fixture_uuid(0x704),
+                "body": "游客带称呼咨询",
+                "guest_name": "VisitorOne"
+            }),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, 201);
+    let named_thread = guest_named["data"]["thread_id"].as_str().expect("命名游客线程 ID");
+
+    // 4. 卖家可按 target_thread_id 回复匿名线程，匿名访客读取可见全部公开问答与未验证标记。
+    let (status, reply_body) = send_no_store(
+        &router,
+        session_request(
+            Method::POST,
+            &format!("/api/v2/consignment/listings/{LISTING}/comments"),
+            json!({
+                "command_id": fixture_uuid(0x705),
+                "body": "欢迎拍下，今晚可发",
+                "target_thread_id": named_thread
+            }),
+            Some(("seller", SELLER)),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, 201);
+    assert_eq!(reply_body["data"]["thread_id"].as_str(), Some(named_thread));
+    assert_eq!(reply_body["data"]["author_role"], "seller");
+
+    let (status, list_body) = send_no_store(
+        &router,
+        session_request(
+            Method::GET,
+            &format!("/api/v2/consignment/listings/{LISTING}/comments"),
+            Value::Null,
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let items = list_body["data"]["comments"].as_array().expect("留言数组");
+    assert_eq!(items.len(), 3);
+    assert_eq!(items[0]["thread_id"].as_str(), Some(anon_thread));
+    assert!(items[0]["buyer_name"].is_null());
+    assert_eq!(items[0]["buyer_verified"], false);
+    assert_eq!(items[1]["buyer_name"], "VisitorOne");
+    assert_eq!(items[1]["buyer_verified"], false);
+    assert_eq!(items[2]["author_role"], "seller");
+    assert_eq!(items[2]["author_verified"], true);
 }

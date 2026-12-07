@@ -174,6 +174,9 @@ test("详情每三十秒重读，隐藏停止定时器，离页取消在途请�
   let reads = 0;
   const transport = fakeFetch(({ url }) => {
     if (url.pathname === STATUS_PATH) return response(status(true));
+    if (url.pathname.endsWith("/comments")) {
+      return response({ listing_id: LISTING_A, comments: [] });
+    }
     reads += 1;
     return reads <= 2 ? response(detail()) : late.promise;
   });
@@ -242,6 +245,12 @@ test("已展示的详情在路由改用另一挂单后立即移除，直到新�
   const pending = Promise.withResolvers<Response>();
   const transport = fakeFetch(({ url }) => {
     if (url.pathname === STATUS_PATH) return response(status(true));
+    if (url.pathname.endsWith("/comments")) {
+      return response({
+        listing_id: url.pathname.includes(LISTING_B) ? LISTING_B : LISTING_A,
+        comments: [],
+      });
+    }
     return url.pathname.endsWith(LISTING_A) ? response(detail()) : pending.promise;
   });
   const listingId = createCell(LISTING_A);

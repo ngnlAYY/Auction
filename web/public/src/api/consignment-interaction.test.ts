@@ -23,7 +23,12 @@ import {
   updateListingDetails,
   withdrawListingOffer,
 } from "./consignment-interaction";
-import { CONSIGNMENT_REJECT_NOTE_MAX_BYTES, normalizeSafeNote } from "./consignment-note";
+import {
+  CONSIGNMENT_NOTE_MAX_BYTES,
+  CONSIGNMENT_REJECT_NOTE_MAX_BYTES,
+  normalizeCommentGuestName,
+  normalizeSafeNote,
+} from "./consignment-note";
 
 const COMMAND_ID = "00000000-0000-4000-8000-000000000701";
 const OFFER_ID = "00000000-0000-4000-8000-000000000702";
@@ -44,6 +49,14 @@ test("normalizeSafeNote 允许换行并拦截超长、控制符与装备凭据�
   expect(normalizeSafeNote("/equip?eid=1")).toEqual({ ok: false });
   expect(normalizeSafeNote("secret key=abc")).toEqual({ ok: false });
   expect(normalizeSafeNote(`C1-${"a".repeat(43)}`)).toEqual({ ok: false });
+
+  expect(normalizeCommentGuestName("   ")).toEqual({ ok: true, value: null });
+  expect(normalizeCommentGuestName(" Guest_01 ")).toEqual({ ok: true, value: "Guest_01" });
+  expect(normalizeCommentGuestName("Guest\nOne")).toEqual({ ok: false });
+  expect(normalizeCommentGuestName("a".repeat(129))).toEqual({ ok: false });
+  expect(normalizeCommentGuestName("https://hentaiverse.org/equip/1/0123456789")).toEqual({
+    ok: false,
+  });
 });
 
 test("详情编辑、留言与通知偏好读写验证路径与回执身份", async () => {
@@ -76,6 +89,7 @@ test("详情编辑、留言与通知偏好读写验证路径与回执身份", as
               command_id: COMMAND_ID,
               listing_id: LISTING_A,
               comment_id: COMMENT_ID,
+              thread_id: ALICE.user_id,
               buyer_user_id: ALICE.user_id,
               author_role: "buyer",
               created_at: TS,
@@ -114,12 +128,24 @@ test("详情编辑、留言与通知偏好读写验证路径与回执身份", as
     const created = await createListingComment(
       ALICE.user_id,
       LISTING_A,
-      { command_id: COMMAND_ID, body: " 请问还在吗 ", target_buyer_user_id: null },
+      { command_id: COMMAND_ID, body: " 请问还在吗 ", target_thread_id: null },
       SIGNAL(),
     );
     expect(created.ok).toBe(true);
     const sentRequest = transport.requests[0];
     expect(sentRequest ? expectedUser(sentRequest) : null).toBe(ALICE.user_id);
+
+    // 已登录用户不允许传入 guest_name。
+    const signedGuestRejected = await createListingComment(
+      ALICE.user_id,
+      LISTING_A,
+      { command_id: COMMAND_ID, body: "hello", guest_name: "Guest" },
+      SIGNAL(),
+    );
+    expect(signedGuestRejected).toEqual({
+      ok: false,
+      error: { status: 400, code: "invalid_listing_request" },
+    });
 
     const pref = await fetchConsignmentNotificationPreference(ALICE.user_id, SIGNAL());
     expect(pref.ok).toBe(true);
@@ -129,6 +155,64 @@ test("详情编辑、留言与通知偏好读写验证路径与回执身份", as
       SIGNAL(),
     );
     expect(updatedPref.ok && updatedPref.value.version).toBe(2);
+  } finally {
+    transport.restore();
+  }
+});
+
+test("未登录访客留言读写使用 credentials: omit 且校验可选称呼", async () => {
+  const transport = fakeFetch(({ url, init }) => {
+    if (url.pathname === `/api/v2/consignment/listings/${LISTING_A}/comments`) {
+      if (init?.method === "POST") {
+        return new Response(
+          JSON.stringify({
+            code: "created",
+            message: "ok",
+            data: {
+              schema_version: 2,
+              operation: "create_comment",
+              disposition: "comment_created",
+              command_id: COMMAND_ID,
+              listing_id: LISTING_A,
+              comment_id: COMMENT_ID,
+              thread_id: COMMENT_ID,
+              buyer_user_id: null,
+              author_role: "buyer",
+              created_at: TS,
+            },
+          }),
+          { status: 201, headers: { "content-type": "application/json" } },
+        );
+      }
+      return response({ listing_id: LISTING_A, comments: [] });
+    }
+    return response(null);
+  });
+
+  try {
+    const loaded = await fetchListingComments(null, LISTING_A, SIGNAL());
+    expect(loaded.ok).toBe(true);
+    expect(transport.requests[0]?.init?.credentials).toBe("omit");
+    expect(expectedUser(transport.requests[0])).toBeNull();
+
+    const guestSent = await createListingComment(
+      null,
+      LISTING_A,
+      { command_id: COMMAND_ID, body: " 请问还有货吗 ", guest_name: " VisitorOne " },
+      SIGNAL(),
+    );
+    expect(guestSent.ok && guestSent.value.buyer_user_id === null).toBe(true);
+    const postReq = transport.requests[1];
+    expect(postReq?.init?.credentials).toBe("omit");
+    expect(expectedUser(postReq)).toBeNull();
+    expect(JSON.parse(String(postReq?.init?.body))).toEqual({
+      command_id: COMMAND_ID,
+      body: "请问还有货吗",
+      target_thread_id: null,
+      guest_name: "VisitorOne",
+    });
+
+    expect(CONSIGNMENT_NOTE_MAX_BYTES).toBe(500);
   } finally {
     transport.restore();
   }

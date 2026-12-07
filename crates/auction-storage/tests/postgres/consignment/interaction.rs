@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use auction_application::consignment::{
-    AcceptOfferCommand, AcceptOfferReceipt, CommentAuthorRole,
+    AcceptOfferCommand, AcceptOfferReceipt, CommentActor, CommentAuthorRole, ConsignmentError,
     ConsignmentNotificationPreferenceError, ConsignmentNotificationPreferencePort,
     CreateCommentCommand, CreateCommentOutcome, CreateCommentRejection, CreateOfferCommand,
     ListingBusinessRejection, ListingCommentStore, ListingDetailsStore, ListingOfferStore,
@@ -22,8 +22,8 @@ use auction_application::core::RequestHash;
 use auction_application::operations::AuditFailureMode;
 use auction_application::runtime_switches::{RuntimeSwitchRole, RuntimeSwitches};
 use auction_domain::consignment::{
-    CommentBody, ConsignmentMmNotificationPreference, ListingNote, ListingPrice, ListingVersion,
-    OfferCancelReason, OfferDecisionNote, OfferRejection, OfferState,
+    CommentBody, CommentGuestName, ConsignmentMmNotificationPreference, ListingNote, ListingPrice,
+    ListingVersion, OfferCancelReason, OfferDecisionNote, OfferRejection, OfferState,
 };
 use auction_domain::{CommandId, ConsignmentContractId, UserId};
 use auction_storage::PurchaseRepository;
@@ -378,18 +378,18 @@ async fn postgres_update_details_replay_version_check_and_disabling_offers() {
 }
 
 #[tokio::test]
-async fn postgres_comment_threads_are_isolated_and_reject_cold_or_anonymous_posts() {
+async fn postgres_comment_threads_support_public_qa_guests_and_reject_cold_or_anon_listings() {
     let fixture = Fixture::available().await;
     let store = &fixture.runtime;
 
-    // 卖家不能对尚无留言或砍价记录的买家冷回复。
+    // 卖家不能对尚无留言或砍价记录的目标线程冷回复。
     let cold = store
         .create_comment(CreateCommentCommand {
             command_id: cmd_id(10),
             request_hash: hash_byte(0x10),
             listing_id: fixture.listing,
-            actor_user_id: seller(),
-            target_buyer_user_id: Some(buyer_one()),
+            actor: CommentActor::Authenticated(seller()),
+            target_thread_id: Some(buyer_one().as_uuid()),
             body: CommentBody::new("Hello buyer").expect("正文"),
             request_id: None,
         })
@@ -397,21 +397,21 @@ async fn postgres_comment_threads_are_isolated_and_reject_cold_or_anonymous_post
         .expect("冷回复返回确定拒绝");
     assert_eq!(cold, CreateCommentOutcome::Rejected(CreateCommentRejection::CommentNotAllowed));
 
-    // 买家 1 与买家 2 各自留言，相互不可见，卖家可见两条并只回复买家 1。
+    // 已登录买家 1、买家 2、匿名未填称呼访客、自填称呼访客分别提问，卖家回复买家 1 与自填称呼访客。
     let c1 = store
         .create_comment(CreateCommentCommand {
             command_id: cmd_id(11),
             request_hash: hash_byte(0x11),
             listing_id: fixture.listing,
-            actor_user_id: buyer_one(),
-            target_buyer_user_id: None,
+            actor: CommentActor::Authenticated(buyer_one()),
+            target_thread_id: None,
             body: CommentBody::new("Question from buyer one").expect("正文"),
             request_id: None,
         })
         .await
         .expect("买家一留言");
     assert!(
-        matches!(c1, CreateCommentOutcome::Accepted(ref r) if r.author_role == CommentAuthorRole::Buyer)
+        matches!(c1, CreateCommentOutcome::Accepted(ref r) if r.author_role == CommentAuthorRole::Buyer && r.thread_id == buyer_one().as_uuid())
     );
 
     let c2 = store
@@ -419,8 +419,8 @@ async fn postgres_comment_threads_are_isolated_and_reject_cold_or_anonymous_post
             command_id: cmd_id(12),
             request_hash: hash_byte(0x12),
             listing_id: fixture.listing,
-            actor_user_id: buyer_two(),
-            target_buyer_user_id: None,
+            actor: CommentActor::Authenticated(buyer_two()),
+            target_thread_id: None,
             body: CommentBody::new("Question from buyer two").expect("正文"),
             request_id: None,
         })
@@ -428,37 +428,131 @@ async fn postgres_comment_threads_are_isolated_and_reject_cold_or_anonymous_post
         .expect("买家二留言");
     assert!(matches!(c2, CreateCommentOutcome::Accepted(_)));
 
-    let reply = store
+    let guest_anon = store
+        .create_comment(CreateCommentCommand {
+            command_id: cmd_id(21),
+            request_hash: hash_byte(0x21),
+            listing_id: fixture.listing,
+            actor: CommentActor::Anonymous { guest_name: None },
+            target_thread_id: None,
+            body: CommentBody::new("Guest question without name").expect("正文"),
+            request_id: None,
+        })
+        .await
+        .expect("未填称呼访客留言");
+    let guest_anon_receipt = match &guest_anon {
+        CreateCommentOutcome::Accepted(receipt) => receipt,
+        other => panic!("预期接受，实际 {other:?}"),
+    };
+    assert_eq!(guest_anon_receipt.thread_id, guest_anon_receipt.comment_id);
+    assert!(guest_anon_receipt.buyer_user_id.is_none());
+
+    // 同一访客命令同摘要重放返回原回执；异称呼同命令 ID 返回冲突。
+    let guest_replay = store
+        .create_comment(CreateCommentCommand {
+            command_id: cmd_id(21),
+            request_hash: hash_byte(0x21),
+            listing_id: fixture.listing,
+            actor: CommentActor::Anonymous { guest_name: None },
+            target_thread_id: None,
+            body: CommentBody::new("Guest question without name").expect("正文"),
+            request_id: None,
+        })
+        .await
+        .expect("访客重放");
+    assert_eq!(guest_replay, guest_anon);
+    let guest_conflict = store
+        .create_comment(CreateCommentCommand {
+            command_id: cmd_id(21),
+            request_hash: hash_byte(0x22),
+            listing_id: fixture.listing,
+            actor: CommentActor::Anonymous {
+                guest_name: Some(CommentGuestName::new("anonymous").expect("称呼")),
+            },
+            target_thread_id: None,
+            body: CommentBody::new("Guest question without name").expect("正文"),
+            request_id: None,
+        })
+        .await;
+    assert_eq!(guest_conflict, Err(ConsignmentError::CommandIdConflict));
+
+    let guest_named = store
+        .create_comment(CreateCommentCommand {
+            command_id: cmd_id(23),
+            request_hash: hash_byte(0x23),
+            listing_id: fixture.listing,
+            actor: CommentActor::Anonymous {
+                guest_name: Some(CommentGuestName::new("GuestTrader").expect("称呼")),
+            },
+            target_thread_id: None,
+            body: CommentBody::new("Guest question with name").expect("正文"),
+            request_id: None,
+        })
+        .await
+        .expect("带称呼访客留言");
+    let guest_named_thread = match &guest_named {
+        CreateCommentOutcome::Accepted(receipt) => receipt.thread_id,
+        other => panic!("预期接受，实际 {other:?}"),
+    };
+
+    let reply_buyer = store
         .create_comment(CreateCommentCommand {
             command_id: cmd_id(13),
             request_hash: hash_byte(0x13),
             listing_id: fixture.listing,
-            actor_user_id: seller(),
-            target_buyer_user_id: Some(buyer_one()),
+            actor: CommentActor::Authenticated(seller()),
+            target_thread_id: Some(buyer_one().as_uuid()),
             body: CommentBody::new("Reply to buyer one").expect("正文"),
             request_id: None,
         })
         .await
-        .expect("卖家回复");
+        .expect("卖家回复登录买家");
     assert!(
-        matches!(reply, CreateCommentOutcome::Accepted(ref r) if r.author_role == CommentAuthorRole::Seller)
+        matches!(reply_buyer, CreateCommentOutcome::Accepted(ref r) if r.author_role == CommentAuthorRole::Seller)
     );
 
-    let b1_view =
-        store.list_comments(fixture.listing, buyer_one()).await.expect("买家一读").expect("可见");
-    assert_eq!(b1_view.len(), 2);
-    assert!(b1_view.iter().all(|c| c.buyer_user_id == buyer_one()));
+    let reply_guest = store
+        .create_comment(CreateCommentCommand {
+            command_id: cmd_id(24),
+            request_hash: hash_byte(0x24),
+            listing_id: fixture.listing,
+            actor: CommentActor::Authenticated(seller()),
+            target_thread_id: Some(guest_named_thread),
+            body: CommentBody::new("Reply to guest trader").expect("正文"),
+            request_id: None,
+        })
+        .await
+        .expect("卖家回复访客线程");
+    assert!(
+        matches!(reply_guest, CreateCommentOutcome::Accepted(ref r) if r.author_role == CommentAuthorRole::Seller && r.thread_id == guest_named_thread && r.buyer_user_id.is_none())
+    );
 
-    let b2_view =
-        store.list_comments(fixture.listing, buyer_two()).await.expect("买家二读").expect("可见");
-    assert_eq!(b2_view.len(), 1);
-    assert_eq!(b2_view[0].body, "Question from buyer two");
+    // 公开挂单上匿名访客、买家二与卖家均可见全部 6 条公开问答记录与验证标识。
+    for viewer in [None, Some(buyer_two()), Some(seller())] {
+        let view = store
+            .list_comments(fixture.listing, viewer)
+            .await
+            .expect("读取留言")
+            .expect("公开可见");
+        assert_eq!(view.len(), 6);
+        assert!(view.iter().any(|c| c.thread_id == buyer_one().as_uuid()
+            && c.buyer_verified
+            && c.author_verified
+            && c.body == "Reply to buyer one"));
+        assert!(view.iter().any(|c| c.thread_id == guest_anon_receipt.thread_id
+            && !c.buyer_verified
+            && !c.author_verified
+            && c.buyer_name.is_none()
+            && c.author_name.is_none()));
+        assert!(view.iter().any(|c| c.thread_id == guest_named_thread
+            && c.author_role == CommentAuthorRole::Seller
+            && !c.buyer_verified
+            && c.buyer_name.as_deref() == Some("GuestTrader")
+            && c.author_verified
+            && c.body == "Reply to guest trader"));
+    }
 
-    let seller_view =
-        store.list_comments(fixture.listing, seller()).await.expect("卖家读").expect("可见");
-    assert_eq!(seller_view.len(), 3);
-
-    // 匿名挂单拒绝留言与砍价。
+    // 匿名挂单拒绝认证与匿名留言及砍价。
     let anon_listing = Uuid::new_v4();
     seed_displayed_direct_listing(
         fixture.pool(),
@@ -470,22 +564,28 @@ async fn postgres_comment_threads_are_isolated_and_reject_cold_or_anonymous_post
         Some("Direct anon note"),
     )
     .await;
-    let anon_comment = store
-        .create_comment(CreateCommentCommand {
-            command_id: cmd_id(14),
-            request_hash: hash_byte(0x14),
-            listing_id: anon_listing,
-            actor_user_id: buyer_one(),
-            target_buyer_user_id: None,
-            body: CommentBody::new("Hi anon").expect("正文"),
-            request_id: None,
-        })
-        .await
-        .expect("匿名拒绝");
-    assert_eq!(
-        anon_comment,
-        CreateCommentOutcome::Rejected(CreateCommentRejection::AnonymousListingUnsupported)
-    );
+    for (seed, actor) in [
+        (14, CommentActor::Authenticated(buyer_one())),
+        (25, CommentActor::Anonymous { guest_name: None }),
+    ] {
+        let anon_comment = store
+            .create_comment(CreateCommentCommand {
+                command_id: cmd_id(seed),
+                request_hash: hash_byte(seed as u8),
+                listing_id: anon_listing,
+                actor,
+                target_thread_id: None,
+                body: CommentBody::new("Hi anon").expect("正文"),
+                request_id: None,
+            })
+            .await
+            .expect("匿名挂单拒绝留言");
+        assert_eq!(
+            anon_comment,
+            CreateCommentOutcome::Rejected(CreateCommentRejection::AnonymousListingUnsupported)
+        );
+    }
+    assert_eq!(store.list_comments(anon_listing, None).await.expect("匿名挂单只读"), None);
     let anon_offer = fixture
         .repository
         .create_offer(CreateOfferCommand {

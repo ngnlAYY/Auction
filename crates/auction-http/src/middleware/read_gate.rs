@@ -8,7 +8,7 @@ use std::net::SocketAddr;
 use auction_observability::HttpRateLimitKind;
 use axum::{
     extract::{ConnectInfo, Request, State},
-    http::{HeaderValue, StatusCode, header},
+    http::{HeaderValue, Method, StatusCode, header},
     middleware::Next,
     response::{IntoResponse, Response},
 };
@@ -36,6 +36,18 @@ pub(crate) async fn enforce(
     };
     // 许可覆盖 handler 的完整生命周期（含数据库读取与响应映射），响应生成后自动归还。
     next.run(request).await
+}
+
+/// 仅对同路径上的 `GET` 请求应用匿名公开读取闸门；同路径的 `POST` 写请求继续走自身的限流与守卫。
+pub(crate) async fn enforce_get_only(
+    State(gate): State<AnonymousReadGate>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if request.method() != Method::GET {
+        return next.run(request).await;
+    }
+    enforce(State(gate), request, next).await
 }
 
 fn busy_response(code: &'static str, message: &'static str, retry_after: u64) -> Response {

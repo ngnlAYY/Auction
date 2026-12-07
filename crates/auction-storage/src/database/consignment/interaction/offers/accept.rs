@@ -32,7 +32,7 @@ use crate::database::consignment::deposit::primitives::{
 };
 use crate::database::consignment::eligibility::accounts::lock_seller_eligibility;
 use crate::database::consignment::interaction::ledger::{
-    InteractionArbitration, InteractionCommandIdentity, InteractionOperation,
+    InteractionActor, InteractionArbitration, InteractionCommandIdentity, InteractionOperation,
     arbitrate_interaction, insert_interaction_receipt, receipt_str, receipt_uuid,
 };
 use crate::database::consignment::interaction::notify::{
@@ -97,7 +97,7 @@ async fn accept_in_tx(
     let command = call.command;
     let identity = InteractionCommandIdentity {
         command_id: command.command_id.as_uuid(),
-        user_id: command.seller_user_id.as_uuid(),
+        actor: InteractionActor::PublicUser(command.seller_user_id.as_uuid()),
         operation: InteractionOperation::AcceptOffer,
         target_id: command.offer_id,
         digest: command.request_hash,

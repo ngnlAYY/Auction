@@ -14,7 +14,7 @@ pub(in crate::database::consignment) use cancel::{
 pub(in crate::database::consignment) use comments::decode_owned_create_comment;
 pub(in crate::database::consignment) use details::decode_owned_update_details;
 pub(in crate::database::consignment) use ledger::{
-    InteractionCommandIdentity, InteractionOperation, insert_interaction_receipt,
+    InteractionActor, InteractionCommandIdentity, InteractionOperation, insert_interaction_receipt,
 };
 pub(in crate::database::consignment) use notify::{
     ConsignmentNoticeCategory, maybe_enqueue_interaction_notice_in_tx, wake_delivery_after_commit,

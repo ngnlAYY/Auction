@@ -33,16 +33,22 @@ import {
   UpdateListingDetailsResponseSchema,
 } from "@auction/contracts/dto/public/consignment";
 import { decode } from "@auction/contracts/wire";
-import { err, type Result } from "@auction/web-shared/result";
+import { transportErrorCode } from "@auction/web-shared/net/transport";
+import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
+import { err, ok, type Result } from "@auction/web-shared/result";
+import type { GenericSchema } from "valibot";
 
-import { commandNotSent } from "./commands";
+import { sendRequest } from "./clock";
+import { COMMAND_NOT_SENT, commandNotSent } from "./commands";
 import {
   CONSIGNMENT_NOTE_MAX_BYTES,
   CONSIGNMENT_REJECT_NOTE_MAX_BYTES,
+  normalizeCommentGuestName,
   normalizeSafeNote,
 } from "./consignment-note";
 import {
   type ConsignmentPrivateError,
+  decodePrivateResponse,
   requestPrivateConsignment,
   validConsignmentUuid,
 } from "./consignment-private";
@@ -159,30 +165,82 @@ export async function updateListingDetails(
     : result;
 }
 
-/** 读取当前登录账号在该挂单下可见的留言线程。 */
+async function requestAnonymousCommentEndpoint<T>(
+  url: string,
+  request: { readonly method: "GET" } | { readonly method: "POST"; readonly body: object },
+  status: 200 | 201,
+  schema: GenericSchema<unknown, T>,
+  signal: AbortSignal,
+  integerPaths: NonNullable<JsonFieldPolicy["integerPaths"]>,
+): Promise<Result<T, ConsignmentPrivateError>> {
+  let dispatched = false;
+  const sent = await sendRequest((requestSignal) => {
+    if (requestSignal.aborted) return err({ kind: "network", status: null });
+    const body = request.method === "GET" ? null : JSON.stringify(request.body);
+    dispatched = true;
+    const headers = { Accept: "application/json" };
+    return ok({
+      url,
+      init: {
+        method: request.method,
+        // 未登录匿名访问显式不带 Cookie，防止浏览器残留过期会话导致服务端 fail-closed 401。
+        credentials: "omit",
+        cache: "no-store",
+        redirect: "error",
+        ...(body === null
+          ? { headers }
+          : { headers: { ...headers, "content-type": "application/json" }, body }),
+      },
+    });
+  }, signal).catch(() => null);
+  if (sent === null) {
+    return dispatched ? err({ status: 0, code: "invalid_response" }) : err(COMMAND_NOT_SENT);
+  }
+  if (!dispatched) return err(COMMAND_NOT_SENT);
+  if (signal.aborted) return err({ status: 0, code: "network_error" });
+  return sent.ok
+    ? decodePrivateResponse(sent.value, status, schema, integerPaths)
+    : err({
+        status: sent.error.kind === "network" ? (sent.error.status ?? 0) : 0,
+        code: transportErrorCode(sent.error),
+      });
+}
+
+/** 读取指定挂单下对当前查看方（匿名访客或已登录账号）可见的留言线程。 */
 export async function fetchListingComments(
-  userId: string,
+  userId: string | null,
   listingId: string,
   signal: AbortSignal,
 ): Promise<Result<ListingCommentsResponse, ConsignmentPrivateError>> {
   if (!validConsignmentUuid(listingId)) return err({ status: 400, code: "invalid_listing_id" });
-  const result = await requestPrivateConsignment(
-    userId,
-    `${LISTINGS_V2}/${listingId}/comments`,
-    { method: "GET" },
-    200,
-    ListingCommentsResponseSchema,
-    signal,
-    [],
-  );
+  const url = `${LISTINGS_V2}/${listingId}/comments`;
+  const result =
+    userId === null
+      ? await requestAnonymousCommentEndpoint(
+          url,
+          { method: "GET" },
+          200,
+          ListingCommentsResponseSchema,
+          signal,
+          [],
+        )
+      : await requestPrivateConsignment(
+          userId,
+          url,
+          { method: "GET" },
+          200,
+          ListingCommentsResponseSchema,
+          signal,
+          [],
+        );
   return result.ok && result.value.listing_id !== listingId
     ? err({ status: 200, code: "invalid_response" })
     : result;
 }
 
-/** 买家发送留言或卖家回复指定买家线程。 */
+/** 实名买家或匿名访客留言，或卖家回复指定线程。 */
 export async function createListingComment(
-  userId: string,
+  userId: string | null,
   listingId: string,
   command: CreateCommentRequest,
   signal: AbortSignal,
@@ -202,15 +260,50 @@ export async function createListingComment(
   if (!normalized.ok || normalized.value === null) {
     return err({ status: 400, code: "invalid_listing_request" });
   }
-  const result = await requestPrivateConsignment(
-    userId,
-    `${LISTINGS_V2}/${listingId}/comments`,
-    { method: "POST", body: { ...decoded.value, body: normalized.value }, onSessionGuardRejected },
-    201,
-    CreateCommentResponseSchema,
-    signal,
-    SCHEMA_VERSION_INTEGERS,
-  );
+  if (
+    userId !== null &&
+    decoded.value.guest_name !== undefined &&
+    decoded.value.guest_name !== null
+  ) {
+    return err({ status: 400, code: "invalid_listing_request" });
+  }
+  let normalizedGuestName: string | null | undefined = decoded.value.guest_name;
+  if (
+    userId === null &&
+    decoded.value.guest_name !== undefined &&
+    decoded.value.guest_name !== null
+  ) {
+    const guestCheck = normalizeCommentGuestName(decoded.value.guest_name);
+    if (!guestCheck.ok) {
+      return err({ status: 400, code: "invalid_listing_request" });
+    }
+    normalizedGuestName = guestCheck.value;
+  }
+  const payload: CreateCommentRequest = {
+    ...decoded.value,
+    body: normalized.value,
+    ...(normalizedGuestName !== undefined ? { guest_name: normalizedGuestName } : {}),
+  };
+  const url = `${LISTINGS_V2}/${listingId}/comments`;
+  const result =
+    userId === null
+      ? await requestAnonymousCommentEndpoint(
+          url,
+          { method: "POST", body: payload },
+          201,
+          CreateCommentResponseSchema,
+          signal,
+          SCHEMA_VERSION_INTEGERS,
+        )
+      : await requestPrivateConsignment(
+          userId,
+          url,
+          { method: "POST", body: payload, onSessionGuardRejected },
+          201,
+          CreateCommentResponseSchema,
+          signal,
+          SCHEMA_VERSION_INTEGERS,
+        );
   return result.ok &&
     (result.value.command_id !== decoded.value.command_id || result.value.listing_id !== listingId)
     ? err({ status: 201, code: "invalid_response" })
