@@ -2,11 +2,12 @@
 
 use auction_domain::UserId;
 use auction_domain::consignment::{
-    CommentBody, ConsignmentMmNotificationPreference, ListingNote, ListingPrice, ListingVersion,
-    OfferDecisionNote,
+    CommentBody, CommentGuestName, ConsignmentMmNotificationPreference, ListingNote, ListingPrice,
+    ListingVersion, OfferDecisionNote,
 };
 use uuid::Uuid;
 
+use crate::ports::consignment::CommentActor;
 use crate::ports::core::RequestHash;
 
 const COMMAND_PREFIX_V2: &[u8] = b"auction.consignment.command.v2\0";
@@ -19,6 +20,15 @@ impl Encoder {
         bytes.text(operation);
         bytes.text("public_user");
         bytes.0.extend_from_slice(actor.as_uuid().as_bytes());
+        bytes.text(target_kind);
+        bytes.0.extend_from_slice(target_id.as_bytes());
+        bytes
+    }
+
+    fn anonymous(operation: &str, target_kind: &str, target_id: Uuid) -> Self {
+        let mut bytes = Self(COMMAND_PREFIX_V2.to_vec());
+        bytes.text(operation);
+        bytes.text("anonymous");
         bytes.text(target_kind);
         bytes.0.extend_from_slice(target_id.as_bytes());
         bytes
@@ -71,18 +81,27 @@ pub fn update_details_request_hash(
     enc.hash()
 }
 
-/// 发布留言命令摘要。
+/// 发布留言命令摘要；区分已认证账户与未登录访客（含可选称呼）。
 pub fn create_comment_request_hash(
-    actor: UserId,
+    actor: &CommentActor,
     listing_id: Uuid,
-    target_buyer: Option<UserId>,
+    target_thread_id: Option<Uuid>,
     body: &CommentBody,
 ) -> RequestHash {
-    let mut enc = Encoder::new("create_comment", actor, "listing", listing_id);
-    match target_buyer {
-        Some(buyer) => {
+    let mut enc = match actor {
+        CommentActor::Authenticated(user_id) => {
+            Encoder::new("create_comment", *user_id, "listing", listing_id)
+        }
+        CommentActor::Anonymous { guest_name } => {
+            let mut encoder = Encoder::anonymous("create_comment", "listing", listing_id);
+            encoder.opt_text(guest_name.as_ref().map(CommentGuestName::as_str));
+            encoder
+        }
+    };
+    match target_thread_id {
+        Some(thread_id) => {
             enc.0.push(1);
-            enc.0.extend_from_slice(buyer.as_uuid().as_bytes());
+            enc.0.extend_from_slice(thread_id.as_bytes());
         }
         None => enc.0.push(0),
     }

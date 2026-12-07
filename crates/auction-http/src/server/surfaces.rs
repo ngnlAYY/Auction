@@ -279,11 +279,11 @@ fn public_feature_routes(
     );
     let router = public_handlers::consignment::deposit::mount(router, anonymous_read_gate.clone());
     // 不变量 1、4、6、7：购买、订单与本人回执沿用寄售守卫；权利路由不经 private_identity。
-    let router = public_handlers::consignment::purchase::mount(router, anonymous_read_gate);
+    let router = public_handlers::consignment::purchase::mount(router, anonymous_read_gate.clone());
     let router = public_handlers::consignment::orders::mount(router);
     let router = public_handlers::consignment::recovery::mount(router);
     let router = public_handlers::consignment::command_receipts::mount(router);
-    let router = public_handlers::consignment::interaction::mount(router);
+    let router = public_handlers::consignment::interaction::mount(router, anonymous_read_gate);
     public_handlers::consignment::rights::mount(router)
 }
 

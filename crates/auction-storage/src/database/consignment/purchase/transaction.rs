@@ -40,7 +40,7 @@ use crate::database::consignment::contracts::graph::write_graph_in_conn;
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::dispatch::create_first_round_in_tx;
 use crate::database::consignment::interaction::{
-    ConsignmentNoticeCategory, InteractionCommandIdentity, InteractionOperation,
+    ConsignmentNoticeCategory, InteractionActor, InteractionCommandIdentity, InteractionOperation,
     cancel_pending_offers_in_tx, insert_interaction_receipt,
     maybe_enqueue_interaction_notice_in_tx,
 };
@@ -224,7 +224,7 @@ pub(in crate::database::consignment) async fn commit_sale_in_tx(
         SaleOrigin::AcceptOffer { offer_id } => {
             let identity = InteractionCommandIdentity {
                 command_id: input.command_id.as_uuid(),
-                user_id: load.facts.seller.user_id.as_uuid(),
+                actor: InteractionActor::PublicUser(load.facts.seller.user_id.as_uuid()),
                 operation: InteractionOperation::AcceptOffer,
                 target_id: offer_id,
                 digest: input.request_hash,

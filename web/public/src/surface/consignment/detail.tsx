@@ -203,42 +203,54 @@ export function PublicDetail(props: RoutePageProps): JSX.Element {
                           when={
                             value().summary.seller_verified &&
                             (value().summary.state === "available" ||
-                              value().summary.state === "displayed")
+                              value().summary.state === "displayed" ||
+                              value().summary.state === "awaiting_deposit") &&
+                            (signedInUserId() !== null || showAnonymousHint())
                           }
                         >
-                          <Show
-                            when={signedInUserId()}
-                            keyed
-                            fallback={
-                              <Show when={showAnonymousHint()}>
-                                <LoginPrompt
-                                  message={t("consignment-interaction-login-required")}
-                                />
-                              </Show>
-                            }
-                          >
-                            {(userId) => (
-                              <div class="public-consignment-detail__interactions">
-                                <Show when={value().summary.allow_offers}>
-                                  <ListingOffersPanel
+                          <div class="public-consignment-detail__interactions">
+                            <Show
+                              when={signedInUserId()}
+                              keyed
+                              fallback={
+                                <>
+                                  <Show when={value().summary.allow_offers}>
+                                    <LoginPrompt
+                                      message={t("consignment-interaction-login-required")}
+                                    />
+                                  </Show>
+                                  <ListingCommentsPanel
+                                    userId={null}
+                                    listingId={value().summary.listing_id}
+                                    canPost={true}
+                                    canUse={showAnonymousHint}
+                                  />
+                                </>
+                              }
+                            >
+                              {(userId) => (
+                                <>
+                                  <Show when={value().summary.allow_offers}>
+                                    <ListingOffersPanel
+                                      userId={userId}
+                                      listingId={value().summary.listing_id}
+                                      listingPrice={value().summary.price}
+                                      allowOffers={value().summary.allow_offers}
+                                      canCreateOffer={true}
+                                      canUse={() => signedInUserId() === userId}
+                                      onMutated={refresh}
+                                    />
+                                  </Show>
+                                  <ListingCommentsPanel
                                     userId={userId}
                                     listingId={value().summary.listing_id}
-                                    listingPrice={value().summary.price}
-                                    allowOffers={value().summary.allow_offers}
-                                    canCreateOffer={true}
+                                    canPost={true}
                                     canUse={() => signedInUserId() === userId}
-                                    onMutated={refresh}
                                   />
-                                </Show>
-                                <ListingCommentsPanel
-                                  userId={userId}
-                                  listingId={value().summary.listing_id}
-                                  canPost={true}
-                                  canUse={() => signedInUserId() === userId}
-                                />
-                              </div>
-                            )}
-                          </Show>
+                                </>
+                              )}
+                            </Show>
+                          </div>
                         </Show>
                       </article>
                     )}

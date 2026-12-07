@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use auction_domain::consignment::{
-    CommentBody, ConsignmentMmNotificationPreference, ListingNote, ListingPrice, ListingVersion,
-    OfferDecisionNote,
+    CommentBody, CommentGuestName, ConsignmentMmNotificationPreference, ListingNote, ListingPrice,
+    ListingVersion, OfferDecisionNote,
 };
 use auction_domain::{CommandId, UserId};
 use uuid::Uuid;
@@ -15,7 +15,7 @@ use super::encoding::{
     withdraw_offer_request_hash,
 };
 use crate::ports::consignment::{
-    AcceptOfferCommand, AcceptOfferReceipt, ConsignmentError,
+    AcceptOfferCommand, AcceptOfferReceipt, CommentActor, ConsignmentError,
     ConsignmentNotificationPreferenceError, ConsignmentNotificationPreferencePort,
     ConsignmentNotificationPreferenceRecord, CreateCommentCommand, CreateCommentOutcome,
     CreateOfferCommand, CreateOfferReceipt, ListingComment, ListingCommentStore,
@@ -25,6 +25,32 @@ use crate::ports::consignment::{
     validate_listing_client_command_id, validate_listing_request_id,
 };
 
+/// 发送挂单留言的操作者输入（已登录账户或未登录访客）。
+#[derive(Debug, Clone, Copy)]
+pub enum CommentActorInput<'a> {
+    /// 已认证的站内用户。
+    Authenticated(UserId),
+    /// 未登录访客及选填称呼。
+    Anonymous {
+        /// 选填称呼；`None` 表示不填（展示为匿名访客）。
+        guest_name: Option<&'a str>,
+    },
+}
+
+/// 发送一条挂单留言的输入参数。
+#[derive(Debug, Clone, Copy)]
+pub struct CreateCommentInput<'a> {
+    /// 发送者身份。
+    pub actor: CommentActorInput<'a>,
+    /// 客户端提交的 UUIDv4 命令 ID。
+    pub command_id: CommandId,
+    /// 目标挂单 ID。
+    pub listing_id: Uuid,
+    /// 目标问答线程 ID（卖家回复必传）。
+    pub target_thread_id: Option<Uuid>,
+    /// 留言正文。
+    pub body: &'a str,
+}
 /// 卖家编辑挂单公开备注与允许砍价开关的输入参数。
 #[derive(Debug, Clone, Copy)]
 pub struct UpdateListingDetailsInput<'a> {
@@ -95,46 +121,50 @@ impl ConsignmentInteractionService {
             .await
     }
 
-    /// 列出挂单下对当前用户可见的留言。
+    /// 列出挂单下对当前查看者可见的留言（公开挂单对全部访问者可见，非公开挂单仅认证参与方可见）。
     pub async fn list_comments(
         &self,
         listing_id: Uuid,
-        viewer_user_id: UserId,
+        viewer_user_id: Option<UserId>,
     ) -> Result<Option<Vec<ListingComment>>, ConsignmentError> {
-        if listing_id.is_nil() || viewer_user_id.is_nil() {
+        if listing_id.is_nil() || viewer_user_id.is_some_and(UserId::is_nil) {
             return Err(ConsignmentError::InvalidListingRequest);
         }
         self.comments.list_comments(listing_id, viewer_user_id).await
     }
 
-    /// 买家向卖家留言或卖家回复指定买家线程。
+    /// 买家/未登录访客向卖家留言，或卖家回复指定问答线程。
     pub async fn create_comment(
         &self,
-        actor_user_id: UserId,
-        command_id: CommandId,
-        listing_id: Uuid,
-        target_buyer_user_id: Option<UserId>,
-        body: &str,
+        input: CreateCommentInput<'_>,
         request_id: Option<String>,
     ) -> Result<CreateCommentOutcome, ConsignmentError> {
-        validate_listing_client_command_id(command_id)?;
+        validate_listing_client_command_id(input.command_id)?;
         validate_listing_request_id(request_id.as_deref())?;
-        if actor_user_id.is_nil()
-            || listing_id.is_nil()
-            || target_buyer_user_id.is_some_and(UserId::is_nil)
-        {
+        if input.listing_id.is_nil() || input.target_thread_id.is_some_and(|id| id.is_nil()) {
             return Err(ConsignmentError::InvalidListingRequest);
         }
-        let body = CommentBody::new(body)?;
+        let actor = match input.actor {
+            CommentActorInput::Authenticated(user_id) => {
+                if user_id.is_nil() {
+                    return Err(ConsignmentError::InvalidListingRequest);
+                }
+                CommentActor::Authenticated(user_id)
+            }
+            CommentActorInput::Anonymous { guest_name } => CommentActor::Anonymous {
+                guest_name: guest_name.map(CommentGuestName::new).transpose()?,
+            },
+        };
+        let body = CommentBody::new(input.body)?;
         let request_hash =
-            create_comment_request_hash(actor_user_id, listing_id, target_buyer_user_id, &body);
+            create_comment_request_hash(&actor, input.listing_id, input.target_thread_id, &body);
         self.comments
             .create_comment(CreateCommentCommand {
-                command_id,
+                command_id: input.command_id,
                 request_hash,
-                listing_id,
-                actor_user_id,
-                target_buyer_user_id,
+                listing_id: input.listing_id,
+                actor,
+                target_thread_id: input.target_thread_id,
                 body,
                 request_id,
             })

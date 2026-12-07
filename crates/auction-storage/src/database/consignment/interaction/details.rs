@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::cancel::cancel_pending_offers_in_tx;
 use super::ledger::{
-    InteractionArbitration, InteractionCommandIdentity, InteractionOperation,
+    InteractionActor, InteractionArbitration, InteractionCommandIdentity, InteractionOperation,
     arbitrate_interaction, insert_interaction_receipt, interaction_rejection_receipt, receipt_str,
     receipt_uuid,
 };
@@ -74,7 +74,7 @@ async fn update_details_in_tx(
     let command = call.command;
     let identity = InteractionCommandIdentity {
         command_id: command.command_id.as_uuid(),
-        user_id: command.seller_user_id.as_uuid(),
+        actor: InteractionActor::PublicUser(command.seller_user_id.as_uuid()),
         operation: InteractionOperation::UpdateDetails,
         target_id: command.listing_id,
         digest: command.request_hash,

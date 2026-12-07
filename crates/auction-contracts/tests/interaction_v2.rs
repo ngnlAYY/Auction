@@ -6,8 +6,8 @@ use auction_contracts::{
     AcceptOfferResponse, AdminConsignmentMmNotificationsRequest,
     AdminConsignmentMmNotificationsResponse, ApiResponse,
     ConsignmentNotificationPreferenceResponse, CreateCommentRequest, CreateOfferRequest,
-    ListingOffersResponse, ListingSummaryV2, MyOffersResponse, OfferActionRequest,
-    OfferTransitionResponse, OwnedCommandOperationV2, OwnedCommandReceiptV2,
+    ListingCommentsResponse, ListingOffersResponse, ListingSummaryV2, MyOffersResponse,
+    OfferActionRequest, OfferTransitionResponse, OwnedCommandOperationV2, OwnedCommandReceiptV2,
     OwnedCommandRejectionCodeV2, OwnedListingV2, RegisterDirectListing, RegisterListing,
     RejectOfferRequest, RuntimeSwitchListResponse, UpdateConsignmentNotificationPreferenceRequest,
     UpdateListingDetailsRequest,
@@ -33,7 +33,7 @@ fn round_trip_value<T: DeserializeOwned + Serialize + PartialEq + std::fmt::Debu
 #[test]
 fn interaction_write_requests_enforce_v4_command_id_and_optional_fields() {
     let cmd = fixture_uuid(0x101);
-    let buyer = fixture_uuid(0x102);
+    let thread_id = fixture_uuid(0x102);
 
     let register: RegisterListing = serde_json::from_value(json!({
         "command_id": cmd,
@@ -66,7 +66,12 @@ fn interaction_write_requests_enforce_v4_command_id_and_optional_fields() {
     round_trip_value::<CreateCommentRequest>(json!({
         "command_id": cmd,
         "body": "请问底价多少？",
-        "target_buyer_user_id": buyer
+        "target_thread_id": thread_id
+    }));
+    round_trip_value::<CreateCommentRequest>(json!({
+        "command_id": cmd,
+        "body": "免登录游客咨询",
+        "guest_name": "GuestOne"
     }));
     round_trip_value::<CreateOfferRequest>(json!({
         "command_id": cmd,
@@ -180,7 +185,20 @@ fn interaction_receipts_offers_comments_and_command_v2_round_trip() {
             "command_id": cmd,
             "listing_id": listing_id,
             "comment_id": comment_id,
+            "thread_id": buyer_id,
             "buyer_user_id": buyer_id,
+            "author_role": "buyer",
+            "created_at": "2026-12-01T10:00:00Z"
+        }),
+        json!({
+            "schema_version": 2,
+            "operation": "create_comment",
+            "disposition": "comment_created",
+            "command_id": cmd,
+            "listing_id": listing_id,
+            "comment_id": comment_id,
+            "thread_id": comment_id,
+            "buyer_user_id": null,
             "author_role": "buyer",
             "created_at": "2026-12-01T10:00:00Z"
         }),
@@ -309,6 +327,96 @@ fn interaction_receipts_offers_comments_and_command_v2_round_trip() {
         "sales": false,
         "version": 1
     }));
+
+    round_trip_value::<ListingCommentsResponse>(json!({
+        "listing_id": listing_id,
+        "comments": [
+            {
+                "comment_id": comment_id,
+                "listing_id": listing_id,
+                "thread_id": comment_id,
+                "buyer_user_id": null,
+                "buyer_name": "GuestOne",
+                "buyer_verified": false,
+                "author_user_id": null,
+                "author_name": "GuestOne",
+                "author_verified": false,
+                "author_role": "buyer",
+                "body": "游客咨询装备属性",
+                "created_at": "2026-12-01T10:00:00Z"
+            },
+            {
+                "comment_id": fixture_uuid(0x209),
+                "listing_id": listing_id,
+                "thread_id": comment_id,
+                "buyer_user_id": null,
+                "buyer_name": "GuestOne",
+                "buyer_verified": false,
+                "author_user_id": seller_id,
+                "author_name": "Seller",
+                "author_verified": true,
+                "author_role": "seller",
+                "body": "全满附魔未绑定",
+                "created_at": "2026-12-01T10:01:00Z"
+            },
+            {
+                "comment_id": fixture_uuid(0x20a),
+                "listing_id": listing_id,
+                "thread_id": buyer_id,
+                "buyer_user_id": buyer_id,
+                "buyer_name": "Buyer",
+                "buyer_verified": true,
+                "author_user_id": buyer_id,
+                "author_name": "Buyer",
+                "author_verified": true,
+                "author_role": "buyer",
+                "body": "实名买家追问",
+                "created_at": "2026-12-01T10:02:00Z"
+            }
+        ]
+    }));
+
+    // 匿名留言标记为 verified 或实名/匿名字段矛盾时必须拒绝解码。
+    assert!(
+        serde_json::from_value::<ListingCommentsResponse>(json!({
+            "listing_id": listing_id,
+            "comments": [{
+                "comment_id": comment_id,
+                "listing_id": listing_id,
+                "thread_id": comment_id,
+                "buyer_user_id": null,
+                "buyer_name": null,
+                "buyer_verified": true,
+                "author_user_id": null,
+                "author_name": null,
+                "author_verified": false,
+                "author_role": "buyer",
+                "body": "hello",
+                "created_at": "2026-12-01T10:00:00Z"
+            }]
+        }))
+        .is_err()
+    );
+    assert!(
+        serde_json::from_value::<ListingCommentsResponse>(json!({
+            "listing_id": listing_id,
+            "comments": [{
+                "comment_id": comment_id,
+                "listing_id": listing_id,
+                "thread_id": comment_id,
+                "buyer_user_id": null,
+                "buyer_name": "GuestOne",
+                "buyer_verified": false,
+                "author_user_id": null,
+                "author_name": "GuestTwo",
+                "author_verified": false,
+                "author_role": "seller",
+                "body": "hello",
+                "created_at": "2026-12-01T10:00:00Z"
+            }]
+        }))
+        .is_err()
+    );
 
     // 验证 ListingSummaryV2 与 OwnedListingV2 对多行备注及控制字符的约束。
     let owned_json: Value =

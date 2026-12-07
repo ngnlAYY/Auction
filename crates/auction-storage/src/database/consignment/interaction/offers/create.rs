@@ -26,7 +26,7 @@ use crate::database::consignment::deposit::primitives::{
 use crate::database::consignment::eligibility::accounts::lock_seller_eligibility;
 use crate::database::consignment::interaction::cancel::expire_listing_offers_in_tx;
 use crate::database::consignment::interaction::ledger::{
-    InteractionArbitration, InteractionCommandIdentity, InteractionOperation,
+    InteractionActor, InteractionArbitration, InteractionCommandIdentity, InteractionOperation,
     arbitrate_interaction, insert_interaction_receipt, interaction_rejection_receipt, receipt_uuid,
 };
 use crate::database::consignment::interaction::notify::{
@@ -86,7 +86,7 @@ async fn create_offer_in_tx(
     let command = call.command;
     let identity = InteractionCommandIdentity {
         command_id: command.command_id.as_uuid(),
-        user_id: command.buyer_user_id.as_uuid(),
+        actor: InteractionActor::PublicUser(command.buyer_user_id.as_uuid()),
         operation: InteractionOperation::CreateOffer,
         target_id: command.listing_id,
         digest: command.request_hash,

@@ -79,22 +79,51 @@ export const UpdateListingDetailsResponseSchema = v.pipe(
 /** 编辑挂单详情成功回执。 */
 export type UpdateListingDetailsResponse = v.InferOutput<typeof UpdateListingDetailsResponseSchema>;
 
-/** 挂单下的单条买家-卖家留言 schema。 */
-export const ListingCommentDtoSchema = strictStruct({
-  comment_id: ConsignmentUuidSchema,
-  listing_id: ConsignmentUuidSchema,
-  buyer_user_id: ConsignmentUuidSchema,
-  buyer_name: consignmentTextSchema(256),
-  author_user_id: ConsignmentUuidSchema,
-  author_name: consignmentTextSchema(256),
-  author_role: CommentAuthorRoleDtoSchema,
-  body: consignmentMultilineTextSchema(500),
-  created_at: ConsignmentTimestampSchema,
-});
+/** 挂单下的单条公开问答留言 schema。 */
+export const ListingCommentDtoSchema = v.pipe(
+  strictStruct({
+    comment_id: ConsignmentUuidSchema,
+    listing_id: ConsignmentUuidSchema,
+    thread_id: ConsignmentUuidSchema,
+    buyer_user_id: requiredNullable(ConsignmentUuidSchema),
+    buyer_name: requiredNullable(consignmentTextSchema(256)),
+    buyer_verified: v.boolean(),
+    author_user_id: requiredNullable(ConsignmentUuidSchema),
+    author_name: requiredNullable(consignmentTextSchema(256)),
+    author_verified: v.boolean(),
+    author_role: CommentAuthorRoleDtoSchema,
+    body: consignmentMultilineTextSchema(500),
+    created_at: ConsignmentTimestampSchema,
+  }),
+  v.check((dto) => {
+    if (dto.buyer_verified !== (dto.buyer_user_id !== null)) return false;
+    if (dto.buyer_user_id !== null) {
+      if (dto.buyer_name === null || dto.buyer_user_id !== dto.thread_id) return false;
+    } else if (
+      dto.buyer_name !== null &&
+      !v.safeParse(consignmentTextSchema(128), dto.buyer_name).success
+    ) {
+      return false;
+    }
+    if (dto.author_verified !== (dto.author_user_id !== null)) return false;
+    if (dto.author_user_id !== null) {
+      if (dto.author_name === null) return false;
+      if (dto.author_role === "buyer") {
+        return dto.buyer_user_id !== null && dto.author_user_id === dto.buyer_user_id;
+      }
+      return true;
+    }
+    return (
+      dto.author_role === "buyer" &&
+      dto.buyer_user_id === null &&
+      dto.author_name === dto.buyer_name
+    );
+  }),
+);
 /** 单条留言。 */
 export type ListingCommentDto = v.InferOutput<typeof ListingCommentDtoSchema>;
 
-/** 指定挂单对当前登录用户可见的留言列表 schema。 */
+/** 指定挂单对当前查看方可见的留言列表 schema。 */
 export const ListingCommentsResponseSchema = strictStruct({
   listing_id: ConsignmentUuidSchema,
   comments: v.array(ListingCommentDtoSchema),
@@ -106,28 +135,34 @@ export type ListingCommentsResponse = v.InferOutput<typeof ListingCommentsRespon
 export interface CreateCommentRequest {
   command_id: string;
   body: string;
-  target_buyer_user_id?: string | null;
+  target_thread_id?: string | null;
+  guest_name?: string | null;
 }
 
 /** 发送挂单留言或卖家回复请求 schema。 */
 export const CreateCommentRequestSchema = strictStruct({
   command_id: CommandUuidV4Schema,
   body: v.string(),
-  target_buyer_user_id: optionalNullable(ConsignmentUuidSchema),
+  target_thread_id: optionalNullable(ConsignmentUuidSchema),
+  guest_name: optionalNullable(v.string()),
 });
 
 /** 创建留言成功回执 schema。 */
-export const CreateCommentResponseSchema = strictStruct({
-  schema_version: v.literal(2),
-  operation: v.literal("create_comment"),
-  disposition: v.literal("comment_created"),
-  command_id: ConsignmentUuidSchema,
-  listing_id: ConsignmentUuidSchema,
-  comment_id: ConsignmentUuidSchema,
-  buyer_user_id: ConsignmentUuidSchema,
-  author_role: CommentAuthorRoleDtoSchema,
-  created_at: ConsignmentTimestampSchema,
-});
+export const CreateCommentResponseSchema = v.pipe(
+  strictStruct({
+    schema_version: v.literal(2),
+    operation: v.literal("create_comment"),
+    disposition: v.literal("comment_created"),
+    command_id: ConsignmentUuidSchema,
+    listing_id: ConsignmentUuidSchema,
+    comment_id: ConsignmentUuidSchema,
+    thread_id: ConsignmentUuidSchema,
+    buyer_user_id: requiredNullable(ConsignmentUuidSchema),
+    author_role: CommentAuthorRoleDtoSchema,
+    created_at: ConsignmentTimestampSchema,
+  }),
+  v.check((dto) => dto.buyer_user_id === null || dto.buyer_user_id === dto.thread_id),
+);
 /** 创建留言成功回执。 */
 export type CreateCommentResponse = v.InferOutput<typeof CreateCommentResponseSchema>;
 

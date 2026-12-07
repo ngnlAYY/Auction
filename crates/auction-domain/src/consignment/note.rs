@@ -6,6 +6,8 @@ use crate::consignment::ListingError;
 pub const MAX_LISTING_NOTE_BYTES: usize = 500;
 /// 买卖双方留言与砍价附言最大 UTF-8 字节数。
 pub const MAX_COMMENT_BODY_BYTES: usize = 500;
+/// 未登录访客留言选填称呼的最大 UTF-8 字节数。
+pub const MAX_COMMENT_GUEST_NAME_BYTES: usize = 128;
 /// 卖家拒绝砍价附言最大 UTF-8 字节数。
 pub const MAX_OFFER_DECISION_NOTE_BYTES: usize = 300;
 
@@ -37,6 +39,31 @@ impl CommentBody {
         validate_safe_note(value, MAX_COMMENT_BODY_BYTES)
             .map(|text| Self(text.to_owned()))
             .ok_or(ListingError::InvalidComment)
+    }
+
+    /// 借用原样文本。
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// 未登录访客留言时选填的游戏角色名或称呼。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommentGuestName(String);
+
+impl CommentGuestName {
+    /// 校验单行、无首尾空白、无控制字符与行分隔符，并拒绝装备链接、key 与预约码凭据形状。
+    pub fn new(value: &str) -> Result<Self, ListingError> {
+        if !crate::valid_text(value, MAX_COMMENT_GUEST_NAME_BYTES) {
+            return Err(ListingError::InvalidComment);
+        }
+        let lowered = value.to_ascii_lowercase();
+        if ["/equip/", "/equip?", "key="].iter().any(|fragment| lowered.contains(fragment))
+            || contains_reservation_token(value)
+        {
+            return Err(ListingError::InvalidComment);
+        }
+        Ok(Self(value.to_owned()))
     }
 
     /// 借用原样文本。
@@ -118,8 +145,9 @@ fn contains_reservation_token(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        CommentBody, ListingNote, MAX_COMMENT_BODY_BYTES, MAX_LISTING_NOTE_BYTES,
-        MAX_OFFER_DECISION_NOTE_BYTES, OfferDecisionNote,
+        CommentBody, CommentGuestName, ListingNote, MAX_COMMENT_BODY_BYTES,
+        MAX_COMMENT_GUEST_NAME_BYTES, MAX_LISTING_NOTE_BYTES, MAX_OFFER_DECISION_NOTE_BYTES,
+        OfferDecisionNote,
     };
     use crate::consignment::ListingError;
 
@@ -151,6 +179,28 @@ mod tests {
         ] {
             assert_eq!(ListingNote::new(bad), Err(ListingError::InvalidNote), "{bad:?}");
             assert_eq!(CommentBody::new(bad), Err(ListingError::InvalidComment), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn guest_names_require_safe_single_line_text() {
+        assert_eq!(CommentGuestName::new("路人甲").expect("合法称呼").as_str(), "路人甲");
+        assert!(CommentGuestName::new(&"g".repeat(MAX_COMMENT_GUEST_NAME_BYTES)).is_ok());
+        let oversized = "g".repeat(MAX_COMMENT_GUEST_NAME_BYTES + 1);
+        for bad in [
+            "",
+            " Guest",
+            "Guest ",
+            "Guest\nLine",
+            "Guest\tTab",
+            "Guest\u{2028}Line",
+            oversized.as_str(),
+            "https://hentaiverse.org/equip/1/abcd",
+            "x/EQUIP?eid=1",
+            "key=1234",
+            "C1-0123456789abcdef012345",
+        ] {
+            assert_eq!(CommentGuestName::new(bad), Err(ListingError::InvalidComment), "{bad:?}");
         }
     }
 }

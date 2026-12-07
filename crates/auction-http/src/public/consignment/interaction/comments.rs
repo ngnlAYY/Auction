@@ -1,9 +1,11 @@
-//! 寄售挂单买家-卖家只追加留言处理器与 DTO 映射。
+//! 寄售挂单公开问答（实名买家/匿名访客与卖家回复）只追加留言处理器与 DTO 映射。
 
 use std::net::SocketAddr;
 
+use auction_application::consignment::CommentActorInput;
 use auction_application::consignment::CommentAuthorRole;
 use auction_application::consignment::ConsignmentError;
+use auction_application::consignment::CreateCommentInput;
 use auction_application::consignment::CreateCommentOutcome;
 use auction_application::consignment::CreateCommentReceipt;
 use auction_application::consignment::CreateCommentRejection;
@@ -37,19 +39,19 @@ use crate::public::consignment::input;
 use crate::public::consignment::response;
 use crate::public::consignment::response::RouteResult;
 
-/// 列出指定挂单下对当前登录用户可见的留言线程（卖家见全部买家线程，买家只见自己线程）。
+/// 列出指定挂单对当前查看方（匿名访客或已登录用户）可见的留言线程。
 pub(super) async fn list_comments<S: InteractionState>(
     State(state): State<S>,
     headers: HeaderMap,
     path: Result<Path<String>, PathRejection>,
     uri: Uri,
 ) -> RouteResult {
-    let identity = input::private_identity(state.public_state(), &headers).await?;
+    let identity = input::optional_viewer_identity(state.public_state(), &headers).await?;
     input::no_query(&uri)?;
     let listing_id = input::listing_id(path)?;
     let service = state.interaction().service.as_ref().ok_or(ConsignmentError::Unavailable)?;
     let comments = service
-        .list_comments(listing_id, UserId::from_uuid(identity.user_id))
+        .list_comments(listing_id, identity.map(|item| UserId::from_uuid(item.user_id)))
         .await
         .map_err(unavailable)?
         .ok_or(ConsignmentError::Business(ListingBusinessRejection::ListingNotFound))?;
@@ -57,7 +59,7 @@ pub(super) async fn list_comments<S: InteractionState>(
     response::loaded(ListingCommentsResponse { listing_id, comments: dto_comments })
 }
 
-/// 买家向卖家留言或卖家回复指定买家线程。
+/// 买家/匿名访客向卖家留言或卖家回复指定线程。
 pub(super) async fn create_comment<S: InteractionState>(
     State(state): State<S>,
     ConnectInfo(address): ConnectInfo<SocketAddr>,
@@ -66,19 +68,29 @@ pub(super) async fn create_comment<S: InteractionState>(
 ) -> RouteResult {
     let (parts, body) = request.into_parts();
     let identity =
-        input::mutation_identity(state.public_state(), &parts.headers, address, &parts.uri).await?;
+        input::comment_mutation_identity(state.public_state(), &parts.headers, address, &parts.uri)
+            .await?;
     let listing_id = input::listing_id(path)?;
     let wire: CreateCommentRequest = input::decode_write(&parts.headers, body).await?;
+    if identity.is_some() && wire.guest_name.is_some() {
+        return Err(ConsignmentError::InvalidListingRequest.into());
+    }
     let service = state.interaction().service.as_ref().ok_or(ConsignmentError::Unavailable)?;
     let command_id = CommandId::from_uuid(wire.command_id);
+    let actor = match identity.as_ref() {
+        Some(item) => CommentActorInput::Authenticated(UserId::from_uuid(item.user_id)),
+        None => CommentActorInput::Anonymous { guest_name: wire.guest_name.as_deref() },
+    };
 
     let outcome = service
         .create_comment(
-            UserId::from_uuid(identity.user_id),
-            command_id,
-            listing_id,
-            wire.target_buyer_user_id.map(UserId::from_uuid),
-            &wire.body,
+            CreateCommentInput {
+                actor,
+                command_id,
+                listing_id,
+                target_thread_id: wire.target_thread_id,
+                body: &wire.body,
+            },
             boundary::request_id(&parts.headers),
         )
         .await?;
@@ -110,23 +122,27 @@ pub(in crate::public::consignment) fn comment_receipt_dto(
         command_id: receipt.command_id.as_uuid(),
         listing_id: receipt.listing_id,
         comment_id: receipt.comment_id,
-        buyer_user_id: receipt.buyer_user_id.as_uuid(),
+        thread_id: receipt.thread_id,
+        buyer_user_id: receipt.buyer_user_id.map(UserId::as_uuid),
         author_role: author_role_dto(receipt.author_role),
         created_at: receipt.created_at,
     })
 }
 
 fn comment_dto(item: ListingComment) -> Result<ListingCommentDto, ConsignmentError> {
-    if item.listing_id.is_nil() {
+    if item.listing_id.is_nil() || item.thread_id.is_nil() {
         return Err(ConsignmentError::Unavailable);
     }
     Ok(ListingCommentDto {
         comment_id: item.comment_id,
         listing_id: item.listing_id,
-        buyer_user_id: item.buyer_user_id.as_uuid(),
+        thread_id: item.thread_id,
+        buyer_user_id: item.buyer_user_id.map(UserId::as_uuid),
         buyer_name: item.buyer_name,
-        author_user_id: item.author_user_id.as_uuid(),
+        buyer_verified: item.buyer_verified,
+        author_user_id: item.author_user_id.map(UserId::as_uuid),
         author_name: item.author_name,
+        author_verified: item.author_verified,
         author_role: author_role_dto(item.author_role),
         body: item.body,
         created_at: item.created_at,
@@ -147,6 +163,6 @@ const fn comment_rejection_message(rejection: CreateCommentRejection) -> &'stati
         CreateCommentRejection::AnonymousListingUnsupported => "免登录挂单不支持站内留言",
         CreateCommentRejection::ParticipantIneligible => "当前账号不具备参与寄售互动的资格",
         CreateCommentRejection::BotParty => "认证 Bot 不能作为留言参与方",
-        CreateCommentRejection::CommentNotAllowed => "只有挂单买家或卖家可在此线程留言",
+        CreateCommentRejection::CommentNotAllowed => "只有该线程发起人或卖家可发表或回复此留言",
     }
 }

@@ -30,7 +30,7 @@ import {
   settle,
   status,
 } from "./read-fixture.test";
-import { loadCatalog } from "./render-fixture.test";
+import { loadCatalog, loadDetail } from "./render-fixture.test";
 
 const TS = "2026-12-06T00:00:00Z";
 const OFFER_ID = "00000000-0000-4000-8000-000000000801";
@@ -67,7 +67,7 @@ test("登记页默认开启砍价并随备注一起提交，凭据碎片备注�
   }
 });
 
-test("目录卡片显示可砍价徽章与截断备注预览", async () => {
+test("目录列表行显示可砍价徽章与截断备注预览", async () => {
   const { ConsignmentCatalog } = await loadCatalog();
   const base = detail().summary;
   const item = { ...base, allow_offers: true, note: "满配可小刀" };
@@ -81,8 +81,10 @@ test("目录卡片显示可砍价徽章与截断备注预览", async () => {
   );
   try {
     await settle();
-    expect(page.text()).toContain("Offers open");
-    expect(page.text()).toContain("满配可小刀");
+    const row = page.find((node) => node.tag === "tr" && DOMText(node).includes(base.name));
+    expect(row).not.toBeNull();
+    expect(DOMText(row)).toContain("Offers open");
+    expect(DOMText(row)).toContain("满配可小刀");
   } finally {
     page.dispose();
     transport.restore();
@@ -155,7 +157,7 @@ test("本人详情可编辑备注与砍价开关，并展开砍价与留言区�
     if (pathname === `/api/v2/consignment/listings/${LISTING_A}/comments`) {
       if (request.init?.method === "POST") {
         const body = requestBody(request);
-        expect(body.target_buyer_user_id).toBe(BUYER_ID);
+        expect(body.target_thread_id).toBe(BUYER_ID);
         return new Response(
           JSON.stringify({
             code: "created",
@@ -167,6 +169,7 @@ test("本人详情可编辑备注与砍价开关，并展开砍价与留言区�
               command_id: body.command_id,
               listing_id: LISTING_A,
               comment_id: COMMENT_ID,
+              thread_id: BUYER_ID,
               buyer_user_id: BUYER_ID,
               author_role: "seller",
               created_at: TS,
@@ -181,10 +184,13 @@ test("本人详情可编辑备注与砍价开关，并展开砍价与留言区�
           {
             comment_id: COMMENT_ID,
             listing_id: LISTING_A,
+            thread_id: BUYER_ID,
             buyer_user_id: BUYER_ID,
             buyer_name: "Buyer",
+            buyer_verified: true,
             author_user_id: BUYER_ID,
             author_name: "Buyer",
+            author_verified: true,
             author_role: "buyer",
             body: "最低多少出？",
             created_at: TS,
@@ -207,7 +213,7 @@ test("本人详情可编辑备注与砍价开关，并展开砍价与留言区�
     expect(page.text()).toContain("可议价");
     expect(page.text()).toContain("Allowed");
 
-    controlEvent(page.button("Offers & private messages"), "onClick");
+    controlEvent(page.button("Offers & public Q&A"), "onClick");
     await settle();
     expect(page.text()).toContain("诚心要");
     expect(page.text()).toContain("最低多少出？");
@@ -306,6 +312,125 @@ test("/consignment/offers 展示我的砍价与保存 MM 通知开关", async ()
         ),
       ),
     ).toBe("Fake Iron Shield");
+  } finally {
+    page.dispose();
+    transport.restore();
+  }
+});
+
+test("未登录访客可在公开详情页查看全部问答并发送匿名或带称呼留言", async () => {
+  const { PublicDetail } = await loadDetail();
+  const baseDetail = detail();
+  const comments: Array<Record<string, unknown>> = [
+    {
+      comment_id: COMMENT_ID,
+      listing_id: LISTING_A,
+      thread_id: BUYER_ID,
+      buyer_user_id: BUYER_ID,
+      buyer_name: "Buyer",
+      buyer_verified: true,
+      author_user_id: BUYER_ID,
+      author_name: "Buyer",
+      author_verified: true,
+      author_role: "buyer",
+      body: "实名买家前置提问",
+      created_at: TS,
+    },
+  ];
+  let seq = 1;
+  const transport = fakeFetch((request) => {
+    const { pathname } = request.url;
+    if (pathname === STATUS_PATH) return response(status(true));
+    if (pathname === `/api/v2/consignment/listings/${LISTING_A}`) {
+      return response({
+        ...baseDetail,
+        summary: { ...baseDetail.summary, allow_offers: true },
+      });
+    }
+    if (pathname === `/api/v2/consignment/listings/${LISTING_A}/comments`) {
+      if (request.init?.method === "POST") {
+        expect(request.init.credentials).toBe("omit");
+        const body = requestBody(request);
+        const guestId = `00000000-0000-4000-8000-00000000090${seq}`;
+        seq += 1;
+        const guestName = typeof body.guest_name === "string" ? body.guest_name : null;
+        comments.push({
+          comment_id: guestId,
+          listing_id: LISTING_A,
+          thread_id: guestId,
+          buyer_user_id: null,
+          buyer_name: guestName,
+          buyer_verified: false,
+          author_user_id: null,
+          author_name: guestName,
+          author_verified: false,
+          author_role: "buyer",
+          body: String(body.body),
+          created_at: TS,
+        });
+        return new Response(
+          JSON.stringify({
+            code: "created",
+            message: "ok",
+            data: {
+              schema_version: 2,
+              operation: "create_comment",
+              disposition: "comment_created",
+              command_id: body.command_id,
+              listing_id: LISTING_A,
+              comment_id: guestId,
+              thread_id: guestId,
+              buyer_user_id: null,
+              author_role: "buyer",
+              created_at: TS,
+            },
+          }),
+          { status: 201, headers: { "content-type": "application/json" } },
+        );
+      }
+      return response({ listing_id: LISTING_A, comments });
+    }
+    return response(null);
+  });
+
+  const page = await mountConsignment(
+    `/consignment/listings/${LISTING_A}`,
+    () => createComponent(PublicDetail, { params: { listing_id: LISTING_A }, query: {} }),
+    false,
+  );
+  try {
+    await settle();
+    expect(page.text()).toContain("Sign in to submit price offers on this listing.");
+    expect(page.text()).toContain("实名买家前置提问");
+
+    const sendForm = () =>
+      page.find((node) => node.tag === "form" && DOMText(node).includes("Send message"));
+    const commentBox = page.find((node) => node.tag === "textarea");
+    controlEvent(commentBox, "onInput", "未填称呼匿名留言");
+    controlEvent(sendForm(), "onSubmit");
+    await settle();
+
+    const firstPost = transport.requests.find(
+      (req) =>
+        req.url.pathname === `/api/v2/consignment/listings/${LISTING_A}/comments` &&
+        req.init?.method === "POST",
+    );
+    expect(requestBody(firstPost).guest_name).toBeNull();
+    expect(page.text()).toContain("未填称呼匿名留言");
+    expect(page.text()).toContain("Anonymous visitor");
+    expect(page.text()).toContain("Unverified");
+
+    const guestInput = page.find((node) => node.attributes.id === `comment-guest-${LISTING_A}`);
+    controlEvent(guestInput, "onInput", "GuestNick");
+    controlEvent(
+      page.find((node) => node.tag === "textarea"),
+      "onInput",
+      "带称呼游客留言",
+    );
+    controlEvent(sendForm(), "onSubmit");
+    await settle();
+    expect(page.text()).toContain("GuestNick");
+    expect(page.text()).toContain("带称呼游客留言");
   } finally {
     page.dispose();
     transport.restore();
