@@ -31,11 +31,13 @@ const load = solidRenderer({
   sources: [
     "./capability.ts",
     "./filters.tsx",
+    "./preview-drawer.tsx",
     "./pending-view.tsx",
     "./private-page.tsx",
     "./read-view.tsx",
     "./offer-panel.tsx",
     "./comments-panel.tsx",
+    "./registration-controls.tsx",
     "../presentation/index.tsx",
     "../presentation/console.tsx",
     "../presentation/mobile.tsx",
@@ -47,7 +49,9 @@ const load = solidRenderer({
     "../../../../shared/src/ui/components/dialog.tsx",
     "../../../../shared/src/ui/components/pager/index.tsx",
     "../../../../shared/src/ui/components/pager/size.tsx",
+    "../../../../shared/src/ui/components/table-columns.tsx",
     "../../../../shared/src/ui/components/time.tsx",
+    "../../../../shared/src/ui/components/truncated-text/index.tsx",
     ...pageChunks.keys(),
   ],
   // 寄售页面分块的动态导入经 observePageChunk 计数。

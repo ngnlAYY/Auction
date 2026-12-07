@@ -15,6 +15,7 @@ import { For, Match, Show, Switch, useContext } from "solid-js";
 
 import { fetchConsignmentDetailV2 } from "../../api/consignment-orders";
 import { statValueLabel } from "../catalog/detail/stat-format";
+import { catalogCategoryKey, catalogCategoryLabel } from "../catalog/presentation";
 import { PublicCommandOwnerContext, PublicSessionResourceContext } from "../index";
 import { currentSessionConfirmation } from "../shell/session-authority";
 import { consignmentEnabled, useConsignmentCapability } from "./capability";
@@ -28,6 +29,7 @@ import {
   consignmentLevelLabel,
   ListingFacts,
   ModeNotice,
+  publicListingStateLabel,
 } from "./read-view";
 import { useConsignmentRefresh } from "./refresh";
 
@@ -36,16 +38,32 @@ export function consignmentStatLabel(stat: EquipmentStat): string {
   return statValueLabel(String(stat.value), stat.base, null);
 }
 
-/** 安全装备投影，供公开详情使用，也可供本人详情复用。 */
+/** 安全装备投影，供公开详情、列表预览抽屉、本人详情与购买确认复用。 */
 export function EquipmentPanel(props: { readonly equipment: EquipmentView }): JSX.Element {
+  const categoryLabel = () => catalogCategoryLabel(catalogCategoryKey(props.equipment.category));
+
   return (
     <section class="public-consignment-listing__equipment">
-      <h2>{props.equipment.name}</h2>
-      <Show when={props.equipment.alt_name}>{(name) => <p>{name()}</p>}</Show>
-      <dl class="public-consignment-listing__facts">
+      <header class="public-consignment-equipment__header">
+        <div class="public-consignment-equipment__badges">
+          <span class="public-consignment-badge public-consignment-equipment__category-badge">
+            {categoryLabel()}
+          </span>
+          <Show when={!props.equipment.tradeable}>
+            <span class="public-consignment-badge public-consignment-badge--untradeable">
+              {t("consignment-not-tradeable")}
+            </span>
+          </Show>
+        </div>
+        <h2 class="public-consignment-equipment__title">{props.equipment.name}</h2>
+        <Show when={props.equipment.alt_name}>
+          {(name) => <p class="public-consignment-equipment__alt-name">{name()}</p>}
+        </Show>
+      </header>
+      <dl class="public-consignment-listing__facts public-consignment-equipment__meta">
         <div>
           <dt>{t("consignment-category")}</dt>
-          <dd>{props.equipment.category}</dd>
+          <dd>{categoryLabel()}</dd>
         </div>
         <div>
           <dt>{t("equipment-level")}</dt>
@@ -59,24 +77,38 @@ export function EquipmentPanel(props: { readonly equipment: EquipmentView }): JS
         </div>
       </dl>
       <Show when={props.equipment.stat_groups.length > 0}>
-        <h3>{t("equipment-stats")}</h3>
-        <For each={props.equipment.stat_groups} keyed={false}>
-          {(group) => (
-            <section class="public-consignment-listing__stat-group">
-              <h4>{group().name}</h4>
-              <dl class="public-consignment-listing__facts">
-                <For each={group().stats} keyed={false}>
-                  {(stat) => (
-                    <div>
-                      <dt>{stat().name}</dt>
-                      <dd>{consignmentStatLabel(stat())}</dd>
-                    </div>
-                  )}
-                </For>
-              </dl>
-            </section>
-          )}
-        </For>
+        <section class="public-consignment-equipment__stats" aria-label={t("equipment-stats")}>
+          <h3 class="public-consignment-equipment__section-title">{t("equipment-stats")}</h3>
+          <div class="public-consignment-equipment__groups">
+            <For each={props.equipment.stat_groups} keyed={false}>
+              {(group) => (
+                <section class="public-consignment-listing__stat-group">
+                  <h4 class="public-consignment-equipment__group-title">{group().name}</h4>
+                  <dl class="public-consignment-equipment__stat-list">
+                    <For each={group().stats} keyed={false}>
+                      {(stat) => (
+                        <div class="public-consignment-equipment__stat-row">
+                          <dt>{stat().name}</dt>
+                          {/* 两个 span 间不插空格文本节点，保证 DOMText 不变量与旧测试口径一致；间距由 CSS gap 控制。 */}
+                          <dd class="public-consignment-equipment__stat-dd">
+                            <span class="public-consignment-equipment__stat-value">
+                              {String(stat().value)}
+                            </span>
+                            <Show when={stat().base !== null}>
+                              <span class="public-consignment-equipment__stat-base">
+                                {statValueLabel("", stat().base, null)}
+                              </span>
+                            </Show>
+                          </dd>
+                        </div>
+                      )}
+                    </For>
+                  </dl>
+                </section>
+              )}
+            </For>
+          </div>
+        </section>
       </Show>
     </section>
   );
@@ -163,20 +195,43 @@ export function PublicDetail(props: RoutePageProps): JSX.Element {
                   <Show when={detail()}>
                     {(value) => (
                       <article class="public-consignment-listing">
+                        <header class="public-consignment-listing__header">
+                          <div class="public-consignment-catalog__status-badges">
+                            <span
+                              class={
+                                value().summary.state === "available"
+                                  ? "public-consignment-badge public-consignment-badge--live"
+                                  : "public-consignment-badge"
+                              }
+                            >
+                              {publicListingStateLabel(value().summary.state)}
+                            </span>
+                            <Show when={value().summary.allow_offers}>
+                              <span class="public-consignment-badge public-consignment-badge--offers">
+                                {t("consignment-offers-enabled-badge")}
+                              </span>
+                            </Show>
+                          </div>
+                        </header>
                         <EquipmentPanel equipment={value().equipment} />
-                        <dl class="public-consignment-listing__facts">
-                          <div>
-                            <dt>{t("consignment-eid")}</dt>
-                            <dd>{value().summary.external_equipment_id}</dd>
-                          </div>
-                          <div>
-                            <dt>{t("consignment-expires")}</dt>
-                            <dd>
-                              <Time value={value().summary.expires_at} />
-                            </dd>
-                          </div>
-                        </dl>
-                        <ListingFacts listing={value().summary} />
+                        <section
+                          class="public-consignment-detail__listing-panel"
+                          aria-label={t("consignment-detail")}
+                        >
+                          <ListingFacts listing={value().summary} />
+                          <dl class="public-consignment-listing__facts public-consignment-detail__meta-facts">
+                            <div>
+                              <dt>{t("consignment-eid")}</dt>
+                              <dd>{value().summary.external_equipment_id}</dd>
+                            </div>
+                            <div>
+                              <dt>{t("consignment-expires")}</dt>
+                              <dd>
+                                <Time value={value().summary.expires_at} />
+                              </dd>
+                            </div>
+                          </dl>
+                        </section>
                         <Show when={value().summary.note}>
                           {(note) => (
                             <section
@@ -190,7 +245,10 @@ export function PublicDetail(props: RoutePageProps): JSX.Element {
                         </Show>
                         <ModeNotice listing={value().summary} />
                         <Show when={value().summary.purchasable}>
-                          <Link href={purchaseHref(value().summary.listing_id)}>
+                          <Link
+                            class="public-consignment-detail__cta"
+                            href={purchaseHref(value().summary.listing_id)}
+                          >
                             {t("consignment-purchase-action")}
                           </Link>
                         </Show>

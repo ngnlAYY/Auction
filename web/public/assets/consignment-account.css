@@ -125,19 +125,45 @@
 /* 事实区的每项包在 div 里参与 flex 换行；默认 min-width: auto 时，
    存放长凭据或命令串的项会把卡片撑出窄屏，因此允许收缩。 */
 .public-consignment-account__facts > div {
+  display: grid;
+  gap: 0.125rem;
   min-width: 0;
 }
 
 .public-consignment-account__facts dt {
   color: var(--color-text-muted);
+  font-size: var(--text-xs);
 }
 
 /* 值可能是不可断的金额、阶段名或 Deposit 正文：任意位置断行，不撑破卡片。 */
 .public-consignment-account__facts dd {
   margin: 0;
   min-width: 0;
+  font-size: var(--text-sm);
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+}
+
+/* 本人详情与购买确认页的摘要事实区与公开详情卡片对齐：采用带背景的栅格面板。 */
+:is(.public-consignment-account__detail, .public-consignment-listing)
+  > .public-consignment-account__facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--console-radius);
+  background: var(--color-surface-raised);
+}
+
+@media screen and (max-width: 34rem) {
+  :is(.public-consignment-account__detail, .public-consignment-listing)
+    > .public-consignment-account__facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* Deposit 正文等长文本块：保留换行、允许断词，外框与细节抽屉里的 code 片段一致。 */

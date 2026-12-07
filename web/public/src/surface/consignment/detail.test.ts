@@ -277,3 +277,89 @@ test("已展示的详情在路由改用另一挂单后立即移除，直到新�
     transport.restore();
   }
 });
+
+test("装备面板拆分属性主值与基础值 span 且保留 DOMText，非可交易显示标记", async () => {
+  const { EquipmentPanel } = await loadDetail();
+  const equipment = createCell(detail().equipment);
+  const page = await mountConsignment("/consignment", () =>
+    createComponent(EquipmentPanel, {
+      get equipment() {
+        return equipment();
+      },
+    }),
+  );
+  try {
+    const categoryBadge = page.find(
+      (node) =>
+        typeof node.attributes.class === "string" &&
+        node.attributes.class.includes("public-consignment-equipment__category-badge"),
+    );
+    expect(categoryBadge).not.toBeNull();
+    expect(DOMText(categoryBadge)).toBe("Staffs");
+    expect(
+      page.find(
+        (node) =>
+          node.attributes.class ===
+          "public-consignment-badge public-consignment-badge--untradeable",
+      ),
+    ).toBeNull();
+    const statDds = page.find(
+      (node) =>
+        node.tag === "dd" &&
+        node.attributes.class === "public-consignment-equipment__stat-dd" &&
+        DOMText(node) === "-2.25(0)",
+    );
+    expect(statDds).not.toBeNull();
+    expect(
+      page.find((node) => node.attributes.class === "public-consignment-equipment__stat-base"),
+    ).not.toBeNull();
+    expect(page.text()).toContain("Fake alternative name");
+
+    equipment.set({ ...detail().equipment, tradeable: false });
+    flush();
+    const untradeableBadge = page.find(
+      (node) =>
+        node.attributes.class === "public-consignment-badge public-consignment-badge--untradeable",
+    );
+    expect(DOMText(untradeableBadge)).toBe("This equipment cannot be traded.");
+  } finally {
+    page.dispose();
+  }
+});
+
+test("详情价格区仅在缩写时补全完整金额，并渲染状态、砍价标记与购买入口", async () => {
+  const { PublicDetail } = await loadDetail();
+  let currentPrice = 1234;
+  const transport = fakeFetch(({ url }) => {
+    if (url.pathname === STATUS_PATH) return response(status(true));
+    const snapshot = detail(LISTING_A, true);
+    return response({
+      ...snapshot,
+      summary: {
+        ...snapshot.summary,
+        price: currentPrice,
+        allow_offers: true,
+      },
+    });
+  });
+  const page = await mountConsignment(`/consignment/listings/${LISTING_A}`, () =>
+    createComponent(PublicDetail, { params: { listing_id: LISTING_A }, query: {} }),
+  );
+  try {
+    await settle();
+    expect(page.text()).toContain("1,234c");
+    expect(page.text()).not.toContain("(1,234)");
+    expect(page.text()).toContain("Offers open");
+    expect(
+      page.find((node) => node.attributes.href === `/consignment/listings/${LISTING_A}/purchase`),
+    ).not.toBeNull();
+
+    currentPrice = 100_000;
+    page.focus();
+    await settle();
+    expect(page.text()).toContain("100K (100,000)");
+  } finally {
+    page.dispose();
+    transport.restore();
+  }
+});
