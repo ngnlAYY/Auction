@@ -69,8 +69,179 @@
     font-size: var(--admin-text-note);
   }
 
-  .admin-consignment-equipment__group + .admin-consignment-equipment__group {
-    margin-block-start: var(--space-3);
+  /* 装备快照核验卡片：头部展示主副名、分类等级徽标、不可交易警告与观察时间，下方按网格排布属性分组。 */
+  .admin-consignment-equipment {
+    display: grid;
+    gap: var(--space-4);
+    padding: var(--space-4);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--console-radius, var(--radius-md));
+    background: var(--color-surface);
+    box-shadow: var(--shadow-1);
+  }
+
+  .admin-consignment-equipment__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-4);
+    padding-block-end: var(--space-3);
+    border-block-end: var(--border-width) solid var(--color-border);
+  }
+
+  .admin-consignment-equipment__identity {
+    display: grid;
+    flex: 1 1 18rem;
+    gap: var(--space-1);
+    min-inline-size: 0;
+  }
+
+  .admin-consignment-equipment__title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    min-inline-size: 0;
+  }
+
+  h2.admin-consignment-equipment__title {
+    margin: 0;
+    font-size: var(--text-lg);
+    font-weight: var(--font-weight-strong);
+    line-height: 1.3;
+  }
+
+  p.admin-consignment-equipment__alt {
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: var(--admin-text-note, var(--text-sm));
+  }
+
+  .admin-consignment-equipment__badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+    min-inline-size: 0;
+  }
+
+  .admin-consignment-equipment__badge {
+    display: inline-flex;
+    align-items: center;
+    padding: var(--admin-space-tiny, 0.1rem) var(--space-2);
+    border: var(--border-width) solid var(--color-border-strong);
+    border-radius: var(--radius-round, var(--radius-full));
+    color: var(--color-text);
+    background: var(--color-surface-raised);
+    font-size: var(--admin-text-small, var(--text-xs));
+    font-weight: 500;
+    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .admin-consignment-equipment__badge--warn {
+    border-color: var(--color-status-warn, var(--color-warning));
+    color: var(--color-status-warn, var(--color-warning));
+    background: var(--color-status-warn-muted, var(--color-surface-raised));
+  }
+
+  .admin-consignment-equipment__observed {
+    display: grid;
+    justify-items: end;
+    gap: var(--admin-space-tiny, 0.1rem);
+    color: var(--color-text-muted);
+    font-size: var(--admin-text-small, var(--text-xs));
+    font-variant-numeric: tabular-nums;
+  }
+
+  .admin-consignment-equipment__observed-label {
+    font-size: var(--admin-text-label, var(--text-xs));
+  }
+
+  .admin-consignment-equipment__observed-time {
+    color: var(--color-text);
+  }
+
+  .admin-consignment-equipment__groups {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+    align-items: start;
+    gap: var(--space-3);
+  }
+
+  .admin-consignment-equipment__group {
+    min-inline-size: 0;
+    padding: var(--space-3);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-surface-raised);
+  }
+
+  h3.admin-consignment-equipment__group-title {
+    margin: 0 0 var(--space-2);
+    padding-block-end: var(--space-1);
+    border-block-end: var(--border-width) solid var(--color-border);
+    color: var(--color-text-muted);
+    font-size: var(--admin-text-label, var(--text-sm));
+    font-weight: 600;
+  }
+
+  .admin-consignment-equipment__stats {
+    display: grid;
+    margin: 0;
+  }
+
+  .admin-consignment-equipment__stat {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-3);
+    padding-block: var(--admin-space-compact, var(--space-1));
+    border-block-end: var(--border-width) solid var(--color-border-subtle, var(--color-border));
+  }
+
+  .admin-consignment-equipment__stat:first-child {
+    padding-block-start: 0;
+  }
+
+  .admin-consignment-equipment__stat:last-child {
+    padding-block-end: 0;
+    border-block-end: 0;
+  }
+
+  .admin-consignment-equipment__stat-name {
+    min-inline-size: 0;
+    color: var(--color-text-muted);
+    font-size: var(--admin-text-label, var(--text-sm));
+  }
+
+  .admin-consignment-equipment__stat-value {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: var(--space-1);
+    margin: 0;
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .admin-consignment-equipment__stat-current {
+    color: var(--color-text);
+    font-weight: 600;
+  }
+
+  .admin-consignment-equipment__stat-base {
+    color: var(--color-text-muted);
+    font-size: var(--admin-text-small, var(--text-xs));
+  }
+
+  p.admin-consignment-equipment__empty {
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: var(--admin-text-note, var(--text-sm));
   }
 
   .admin-consignment-collisions__list {
@@ -130,5 +301,18 @@
     align-items: center;
     justify-content: flex-end;
     gap: var(--space-2);
+  }
+}
+
+@layer mobile {
+  @media screen and (max-width: 48rem) {
+    .admin-consignment-equipment {
+      gap: var(--space-3);
+      padding: var(--space-3);
+    }
+
+    .admin-consignment-equipment__observed {
+      justify-items: start;
+    }
   }
 }

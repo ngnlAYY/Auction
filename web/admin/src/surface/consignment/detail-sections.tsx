@@ -137,37 +137,83 @@ function Equipment(props: { readonly equipment: EquipmentView }): JSX.Element {
       class="admin-panel admin-consignment-equipment"
       aria-labelledby="consignment-equipment-title"
     >
-      <h2 id="consignment-equipment-title">{props.equipment.name}</h2>
-      <Show when={props.equipment.alt_name}>{(name) => <p>{name()}</p>}</Show>
-      <p>
-        {props.equipment.category} · {levelText(props.equipment.level)}
-      </p>
-      <Show when={!props.equipment.tradeable && props.equipment.level.kind !== "soulbound"}>
-        <p>{t("consignment-not-tradeable")}</p>
+      <header class="admin-consignment-equipment__header">
+        <div class="admin-consignment-equipment__identity">
+          <div class="admin-consignment-equipment__title-row">
+            <h2 id="consignment-equipment-title" class="admin-consignment-equipment__title">
+              {props.equipment.name}
+            </h2>
+            <div class="admin-consignment-equipment__badges">
+              <span
+                class={[
+                  "admin-consignment-equipment__badge",
+                  {
+                    "admin-consignment-equipment__badge--warn":
+                      props.equipment.level.kind === "soulbound",
+                  },
+                ]}
+              >
+                {props.equipment.category} · {levelText(props.equipment.level)}
+              </span>
+              <Show when={!props.equipment.tradeable && props.equipment.level.kind !== "soulbound"}>
+                <span class="admin-consignment-equipment__badge admin-consignment-equipment__badge--warn">
+                  {t("consignment-not-tradeable")}
+                </span>
+              </Show>
+            </div>
+          </div>
+          <Show when={props.equipment.alt_name}>
+            {(name) => <p class="admin-consignment-equipment__alt">{name()}</p>}
+          </Show>
+        </div>
+        <div class="admin-consignment-equipment__observed">
+          <span class="admin-consignment-equipment__observed-label">
+            {t("consignment-quarantine-observed-at")}
+          </span>
+          <span class="admin-consignment-equipment__observed-time">
+            <Time value={props.equipment.observed_at} />
+          </span>
+        </div>
+      </header>
+      <Show
+        when={props.equipment.stat_groups.length > 0}
+        fallback={<p class="admin-consignment-equipment__empty">{t("value-empty")}</p>}
+      >
+        <div class="admin-consignment-equipment__groups">
+          <For each={props.equipment.stat_groups} keyed={false}>
+            {(group) => (
+              <section class="admin-consignment-equipment__group">
+                <h3 class="admin-consignment-equipment__group-title">{group().name}</h3>
+                <Show
+                  when={group().stats.length > 0}
+                  fallback={<p class="admin-consignment-equipment__empty">{t("value-empty")}</p>}
+                >
+                  <dl class="admin-consignment-equipment__stats">
+                    <For each={group().stats} keyed={false}>
+                      {(stat) => (
+                        <div class="admin-consignment-equipment__stat">
+                          <dt class="admin-consignment-equipment__stat-name">{stat().name}</dt>
+                          <dd class="admin-consignment-equipment__stat-value">
+                            <span class="admin-consignment-equipment__stat-current">
+                              {stat().value}
+                            </span>
+                            <Show when={stat().base !== null}>
+                              {" "}
+                              <span class="admin-consignment-equipment__stat-base">
+                                ({stat().base})
+                              </span>
+                            </Show>
+                          </dd>
+                        </div>
+                      )}
+                    </For>
+                  </dl>
+                </Show>
+              </section>
+            )}
+          </For>
+        </div>
       </Show>
-      <p>
-        <Time value={props.equipment.observed_at} />
-      </p>
-      <For each={props.equipment.stat_groups} keyed={false}>
-        {(group) => (
-          <section class="admin-consignment-equipment__group">
-            <h3>{group().name}</h3>
-            <dl class="admin-delivery-detail__grid">
-              <For each={group().stats} keyed={false}>
-                {(stat) => (
-                  <>
-                    <dt>{stat().name}</dt>
-                    <dd>
-                      {stat().value}
-                      <Show when={stat().base !== null}> ({stat().base})</Show>
-                    </dd>
-                  </>
-                )}
-              </For>
-            </dl>
-          </section>
-        )}
-      </For>
     </section>
   );
 }

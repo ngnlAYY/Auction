@@ -1,7 +1,7 @@
 // 假传输驱动真实运营详情和会话命令宿主，验证只读与下架的完整流程。
 
 import { expect, test } from "bun:test";
-import type { ListingReason } from "@auction/contracts/dto/public/consignment";
+import type { EquipmentView, ListingReason } from "@auction/contracts/dto/public/consignment";
 import type { ListingViewV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { pageComponent } from "@auction/web-shared/router";
@@ -836,4 +836,152 @@ test("准备下架期间刷新或卸载后，不再提交已冻结的下架命�
       }
     });
   }
+});
+
+test("装备卡片展示多属性分组、无 base 值属性、空属性组与观察时间结构", async () => {
+  const equipment: EquipmentView = {
+    ...SNAPSHOT,
+    name: "Mythic Blade",
+    alt_name: "Peerless Edge",
+    category: "Katana",
+    level: { kind: "assigned", value: 450 },
+    tradeable: true,
+    stat_groups: [
+      {
+        name: "Damage",
+        stats: [
+          { name: "Slash", value: 42.5, base: 18 },
+          { name: "Crush", value: 12, base: null },
+        ],
+      },
+      {
+        name: "Defense",
+        stats: [{ name: "Block", value: 8.2, base: 0 }],
+      },
+      {
+        name: "Empty group",
+        stats: [],
+      },
+    ],
+  };
+  await withDetail(async (tree, mount) => {
+    const record = adminListing(
+      {
+        stored_state: "displayed",
+        effective_state: "displayed",
+        view: { kind: "displayed", equipment },
+      },
+      { admin_actions: [] },
+    );
+    tree.requests.installFetch([success(adminDetail(record))]);
+    mount();
+    await settle();
+
+    expect(
+      tree.find((node) => node.matches(".admin-consignment-equipment__header")),
+    ).not.toBeNull();
+    const observed = requireElement(
+      tree.find((node) => node.matches(".admin-consignment-equipment__observed")),
+      "装备观察时间容器",
+    );
+    expect(observed.querySelector("time")?.getAttribute("datetime")).toBe(equipment.observed_at);
+    expect(present(tree, "观察时间")).toBe(true);
+    expect(present(tree, "Mythic Blade")).toBe(true);
+    expect(present(tree, "Peerless Edge")).toBe(true);
+    expect(present(tree, "Katana · 450")).toBe(true);
+    expect(present(tree, "装备不可交易")).toBe(false);
+    expect(
+      tree.find((node) => node.matches(".admin-consignment-equipment__badge--warn")),
+    ).toBeNull();
+
+    const groups = tree.elements((node) => node.matches(".admin-consignment-equipment__group"));
+    expect(groups).toHaveLength(3);
+    expect(groups[2]?.querySelector(".admin-consignment-equipment__empty")?.textContent).toBe("—");
+
+    const statValues = tree.elements((node) =>
+      node.matches(".admin-consignment-equipment__stat-value"),
+    );
+    expect(statValues.map((node) => node.textContent)).toEqual(["42.5 (18)", "12", "8.2 (0)"]);
+    expect(
+      statValues[0]?.querySelector(".admin-consignment-equipment__stat-current")?.textContent,
+    ).toBe("42.5");
+    expect(
+      statValues[0]?.querySelector(".admin-consignment-equipment__stat-base")?.textContent,
+    ).toBe("(18)");
+    expect(
+      statValues[1]?.querySelector(".admin-consignment-equipment__stat-current")?.textContent,
+    ).toBe("12");
+    expect(statValues[1]?.querySelector(".admin-consignment-equipment__stat-base")).toBeNull();
+  });
+});
+
+test("装备卡片在无别名、空属性分组及不可交易/魂绑等级边界下正常渲染", async () => {
+  await withDetail(async (tree, mount) => {
+    const unassigned: EquipmentView = {
+      ...SNAPSHOT,
+      name: "Plain Staff",
+      alt_name: null,
+      category: "Staff",
+      level: { kind: "unassigned" },
+      tradeable: false,
+      stat_groups: [],
+    };
+    const record = adminListing(
+      {
+        stored_state: "rejected",
+        effective_state: "rejected",
+        effective_reason: "not_tradeable",
+        view: { kind: "ineligible", reason: "not_tradeable", equipment: unassigned },
+      },
+      { admin_actions: [] },
+    );
+    tree.requests.installFetch([success(adminDetail(record))]);
+    mount();
+    await settle();
+
+    expect(present(tree, "Plain Staff")).toBe(true);
+    expect(tree.find((node) => node.matches(".admin-consignment-equipment__alt"))).toBeNull();
+    expect(present(tree, "Staff · —")).toBe(true);
+    expect(
+      tree.elements((node) => node.matches(".admin-consignment-equipment__badge--warn")),
+    ).toHaveLength(1);
+    expect(present(tree, "装备不可交易")).toBe(true);
+    expect(tree.find((node) => node.matches(".admin-consignment-equipment__groups"))).toBeNull();
+    expect(
+      tree.find((node) => node.matches(".admin-consignment-equipment__empty"))?.textContent,
+    ).toBe("—");
+  });
+
+  await withDetail(async (tree, mount) => {
+    const soulbound: EquipmentView = {
+      ...SNAPSHOT,
+      name: "Bound Ring",
+      alt_name: null,
+      category: "Ring",
+      level: { kind: "soulbound" },
+      tradeable: false,
+      stat_groups: [],
+    };
+    const record = adminListing(
+      {
+        stored_state: "rejected",
+        effective_state: "rejected",
+        effective_reason: "not_tradeable",
+        view: { kind: "ineligible", reason: "not_tradeable", equipment: soulbound },
+      },
+      { admin_actions: [] },
+    );
+    tree.requests.installFetch([success(adminDetail(record))]);
+    mount();
+    await settle();
+
+    const equipmentCard = requireElement(
+      tree.find((node) => node.matches(".admin-consignment-equipment")),
+      "装备卡片",
+    );
+    const badges = equipmentCard.querySelectorAll(".admin-consignment-equipment__badge");
+    expect(badges).toHaveLength(1);
+    expect(badges[0]?.matches(".admin-consignment-equipment__badge--warn")).toBe(true);
+    expect(badges[0]?.textContent).toBe("Ring · 装备不可交易");
+  });
 });
