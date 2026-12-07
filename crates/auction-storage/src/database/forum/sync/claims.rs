@@ -31,12 +31,20 @@ pub(super) async fn claim_due_postgres(
         .begin()
         .await
         .map_err(|error| storage_error_from(error, "开启论坛同步领取事务失败"))?;
-    // 旧版只在拍卖首次进入 live 时建立一次主题任务；不能在 Worker 重启后为历史终态拍卖补帖。
+    // 在拍卖进入可见 preview（同世界无进行中场次）或 live 时建立一次主题任务；
+    // 不能在 Worker 重启后为历史 final/终态拍卖或 draft/cancelled 补帖。
     sqlx::query(
         "INSERT INTO public.auction_forum_sync (auction_id, source_revision)
          SELECT a.id, a.state_version
          FROM public.auctions AS a
          WHERE a.status = 'live'
+            OR (a.status = 'preview'
+                AND a.preview_opened_at IS NOT NULL
+                AND NOT EXISTS (
+                    SELECT 1 FROM public.auctions AS active
+                    WHERE active.world_id = a.world_id
+                      AND active.status IN ('live', 'final', 'settling')
+                ))
          ON CONFLICT (auction_id) DO NOTHING",
     )
     .execute(&mut *transaction)
@@ -51,9 +59,18 @@ pub(super) async fn claim_due_postgres(
                      ELSE sync.last_error_code END AS previous_failure_code
          FROM public.auction_forum_sync AS sync
          JOIN public.auctions AS auction ON auction.id = sync.auction_id
-         WHERE auction.opened_at IS NOT NULL
-           AND auction.world_id = ANY($4::text[])
-           AND auction.status IN ('live', 'final', 'settling', 'settled')
+         WHERE auction.world_id = ANY($4::text[])
+           AND (
+               (auction.status = 'preview'
+                AND auction.preview_opened_at IS NOT NULL
+                AND NOT EXISTS (
+                    SELECT 1 FROM public.auctions AS active
+                    WHERE active.world_id = auction.world_id
+                      AND active.status IN ('live', 'final', 'settling')
+                ))
+               OR (auction.status IN ('live', 'final', 'settling', 'settled')
+                   AND auction.opened_at IS NOT NULL)
+           )
            AND (auction.status <> 'settled' OR sync.terminal_refresh_enabled)
            AND (
                (sync.status IN ('pending', 'failed')

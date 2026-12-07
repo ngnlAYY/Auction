@@ -263,3 +263,66 @@ fn catalog_categories_follow_the_domain_order_and_forum_labels() {
     assert_eq!(category_order("Ring"), usize::MAX);
     assert_eq!(category_label("Ring"), "Ring");
 }
+
+#[test]
+fn preview_catalog_renders_pending_lots_and_parses_cleanly() {
+    let (mut lots, links): (Vec<_>, Vec<_>) = (0..2).map(lot).unzip();
+    for item in &mut lots {
+        item.status = "pending".to_owned();
+    }
+    let mut preview = snapshot(ForumCatalogLayout::PagedV1, AuctionStatus::Preview, lots);
+    preview.opened_at = None;
+    let thread = ForumThreadRenderer::default().render(preview, links).expect("render preview");
+
+    assert!(thread.title.ends_with("(Preview)"));
+    assert!(thread.reconciliation_titles.iter().any(|title| title.ends_with("(Live)")));
+    assert!(thread.reconciliation_titles.iter().any(|title| title.ends_with("(Cancelled)")));
+    assert!(thread.body.contains("/countdown/list.svg#.png[/img]"));
+    assert!(thread.body.contains("[b]Bidding opens:[/b]"));
+    assert!(!thread.body.contains("[b]Opened:[/b]"));
+    assert!(thread.body.contains("| [b]Status:[/b] pending\n"));
+
+    let plain_lines =
+        strip_bbcode_tags(&thread.body).lines().map(str::trim).collect::<Vec<_>>().join("<br />");
+    let html = format!(
+        "<!DOCTYPE html><html><body><div class=\"postcolor\" id=\"post-6987908\">{plain_lines}</div></body></html>"
+    );
+    let adapter = crate::forum::ForumPreviewAdapter::new();
+    let parsed_page = adapter.parse_html_page(&html).expect("parse preview html");
+    let parsed = adapter.parse_html_pages(vec![parsed_page]).expect("parse preview catalog");
+    assert!(parsed.warnings.is_empty(), "意外目录告警：{:?}", parsed.warnings);
+    assert_eq!(parsed.catalog.lots.len(), 2);
+    assert_eq!(parsed.catalog.lots[0].code, "One01");
+    assert_eq!(parsed.catalog.lots[0].start_price, 100_000);
+    assert_eq!(parsed.catalog.lots[0].seller.as_deref(), Some("Seller ［A］"));
+    assert_eq!(parsed.catalog.lots[0].current_price, None);
+}
+
+fn strip_bbcode_tags(input: &str) -> String {
+    let known_prefixes = [
+        "[b]", "[/b]", "[i]", "[/i]", "[list]", "[/list]", "[*]", "[code]", "[/code]", "[size=",
+        "[/size]", "[color=", "[/color]", "[url=", "[/url]", "[img]", "[/img]",
+    ];
+    let mut output = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(open) = rest.find('[') {
+        output.push_str(&rest[..open]);
+        let candidate = &rest[open..];
+        if known_prefixes.iter().any(|prefix| candidate.starts_with(prefix))
+            && let Some(close) = candidate.find(']')
+        {
+            if candidate.starts_with("[img]")
+                && let Some(end_img) = candidate.find("[/img]")
+            {
+                rest = &candidate[end_img + "[/img]".len()..];
+            } else {
+                rest = &candidate[close + 1..];
+            }
+            continue;
+        }
+        output.push('[');
+        rest = &candidate[1..];
+    }
+    output.push_str(rest);
+    output
+}

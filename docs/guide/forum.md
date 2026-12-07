@@ -22,7 +22,7 @@ poll_interval_seconds = 300
 
 ## 主题结构
 
-Worker 为扫描时处于 Live 且没有同步记录的场次建立任务；重启不会为已经进入 Final 或终态、且从未建立任务的历史场次补帖，既有任务则继续按持久状态恢复。Worker 在对应板块发布主题，并依次建立固定楼层：
+Worker 为扫描时处于可见 Preview（同世界无进行中的 Live/Final/Settling 场次）或 Live 且尚无同步记录的场次建立任务；在 Preview 阶段，主题会先以预览状态发布（`Status: pending`）但不消费回帖出价，场次进入 Live 或 Cancelled 后自动刷新主题标题与目录；重启仍不会为已经进入 Final 或终态、且从未建立任务的历史场次补帖，既有任务则继续按持久状态恢复。Worker 在对应板块发布主题，并依次建立固定楼层：
 
 1. **首帖**：场次标题、截止时间（配置 `public_base_url` 时嵌入本站倒计时 SVG 图片 `/api/v1/auctions/{id}/countdown/{timer}`，否则以时间列表兜底）、本站链接与目录第一页。
 2. **目录续页**：lot 较多时的后续目录页，按连续楼层排列。
