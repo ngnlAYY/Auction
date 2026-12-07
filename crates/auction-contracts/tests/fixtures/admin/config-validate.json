@@ -165,8 +165,8 @@
           "nominal_end_time": "12:00",
           "open_day": "Friday",
           "open_time": "00:00",
-          "preview_day": "Thursday",
-          "preview_time": "22:00",
+          "preview_day": "Wednesday",
+          "preview_time": "00:00",
           "timezone": "UTC",
           "worlds": [
             "main",

@@ -6,7 +6,7 @@
 
 use auction_application::admin::AdminRuntimeDocument;
 
-const OLD_RAW: &str = r#"{"operations":{"mail":{"managed":true}}}"#;
+const OLD_RAW: &str = r#"{"operations":{"schedule":{"preview_day":"Thursday","preview_time":"22:00"},"mail":{"managed":true}}}"#;
 const OLD_CANONICAL: &str = include_str!("../fixtures/runtime_v1_mail.json");
 const OLD_FINGERPRINT: &str =
     "sha256:8edc3e29dbd91d612816b629dbcfa8c40fe429db446642c3fc1890b5b5c34ee7";
@@ -31,6 +31,16 @@ fn old_mail_document_keeps_parent_canonical_bytes_fingerprint_and_hash() {
         hex(&document.request_hash(OLD_FINGERPRINT).expect("request hash").as_bytes()),
         REQUEST_IDENTITY_HASH
     );
+}
+
+#[test]
+fn omitted_schedule_defaults_to_wednesday_midnight() {
+    let document: AdminRuntimeDocument =
+        serde_json::from_str(r#"{"operations":{"mail":{"managed":true}}}"#)
+            .expect("document with omitted schedule");
+    let schedule = &document.operations.expect("operations").schedule;
+    assert_eq!(schedule.preview_day, "Wednesday");
+    assert_eq!(schedule.preview_time, "00:00");
 }
 
 #[test]

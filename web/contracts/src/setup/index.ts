@@ -33,8 +33,8 @@ export interface SetupScheduleRequest {
 /** `SetupScheduleRequest` 的 Rust `Default` 值；容器缺省时排期字段沿用这些值。 */
 export const DEFAULT_SETUP_SCHEDULE: Readonly<SetupScheduleRequest> = {
   timezone: "UTC",
-  preview_day: "Thursday",
-  preview_time: "22:00",
+  preview_day: "Wednesday",
+  preview_time: "00:00",
   open_day: "Friday",
   open_time: "00:00",
   nominal_end_day: "Saturday",
