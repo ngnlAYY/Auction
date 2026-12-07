@@ -62,12 +62,15 @@ function hasClassNames(value: JSX.ClassValue): boolean {
  */
 export function Link(props: LinkProps): JSX.Element {
   const router = useRouter();
+  // 在组件宿主内缓存 href：Solid 2.0 会把 `href={expr()}` 编译成懒 getter，
+  // 事件处理器直接读取 `props.href` 会在无宿主上下文中触发 `useContext`/`useRouter` 异常。
+  const href = createValueMemo(() => props.href);
   const active = createValueMemo(() =>
     router.isCurrentLocation !== undefined
-      ? router.isCurrentLocation(props.href)
-      : props.href === router.currentLocationString(),
+      ? router.isCurrentLocation(href())
+      : href() === router.currentLocationString(),
   );
-  const external = createValueMemo(() => !isInternalHref(props.href));
+  const external = createValueMemo(() => !isInternalHref(href()));
   const className = createValueMemo(() => {
     const mixed: JSX.ClassValue = [
       props.class,
@@ -76,30 +79,32 @@ export function Link(props: LinkProps): JSX.Element {
     return hasClassNames(mixed) ? mixed : undefined;
   });
   const rel = createValueMemo(() => props.rel ?? (external() ? "noopener noreferrer" : undefined));
+  const newTab = createValueMemo(() => props.newTab === true);
+  const onClickOnly = createValueMemo(() => props.onClickOnly === true);
 
   const handleClick = (event: MouseEvent): void => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) {
       return;
     }
-    if (props.newTab === true) {
+    if (newTab()) {
       return;
     }
-    const doDefault = props.onClick === undefined || props.onClickOnly !== true;
+    const doDefault = props.onClick === undefined || !onClickOnly();
     if (doDefault && external()) {
       return;
     }
     event.preventDefault();
     if (doDefault && !external()) {
-      router.push(props.href);
+      router.push(href());
     }
     props.onClick?.(event);
   };
 
   const preloadRoute = (): void => {
-    if (props.newTab === true || props.onClickOnly === true || external()) {
+    if (newTab() || onClickOnly() || external()) {
       return;
     }
-    router.preload?.(props.href);
+    router.preload?.(href());
   };
 
   const attributes = omit(
@@ -117,13 +122,13 @@ export function Link(props: LinkProps): JSX.Element {
 
   return (
     <a
-      href={props.href}
+      href={href()}
       onClick={handleClick}
       onPointerEnter={preloadRoute}
       onFocus={preloadRoute}
       class={className()}
       rel={rel()}
-      target={props.newTab === true ? "_blank" : undefined}
+      target={newTab() ? "_blank" : undefined}
       aria-current={props["aria-current"] ?? (active() ? "page" : undefined)}
       {...attributes}
     >

@@ -73,7 +73,9 @@ export const LOGIN_ROUTE_HREF = "/login?";
 
 /** 为需要认证的 CTA 保存当前 pathname 与 search；直接登录入口不携带返回地址。
  *
- * 只在渲染链接属性时调用本函数；事件处理器不得调用，因为 `useContext` 需要组件宿主。
+ * 本函数调用 `useRouter()` / `useContext()`，须在拥有组件宿主的上下文内求值：不能在事件处理器
+ * 中调用；传给自定义组件（如 `<Link href={loginHrefForCurrentLocation()} />`）时，仅当目标组件在
+ * 组件宿主体内通过 `createValueMemo` 固定该属性时才是安全的，否则事件读取懒 getter 仍会触发异常。
  * 初始地址上下文在 Router 启动后失效。链接节点复用时，由路由快照触发重读地址栏，
  * 使 href 随同路径导航和查询写入重算。
  */
