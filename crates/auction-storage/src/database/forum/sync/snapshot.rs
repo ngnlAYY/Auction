@@ -38,7 +38,7 @@ pub(super) async fn load_snapshot_postgres(
            AND sync.source_revision = $5
            AND sync.status = 'publishing'
            AND sync.lease_expires_at > CURRENT_TIMESTAMP
-           AND auction.status IN ('live', 'final', 'settling', 'settled')
+           AND auction.status IN ('preview', 'live', 'final', 'settling', 'settled')
            AND auction.state_version = sync.source_revision",
     )
     .bind(claim.auction_id.as_uuid())
@@ -130,7 +130,7 @@ async fn read_snapshot(
          LEFT JOIN public.auction_settlements AS settlement ON settlement.auction_id = auction.id
          WHERE auction.id = $1
            AND auction.status <> 'draft'
-           AND (auction.status NOT IN ('preview', 'cancelled')
+           AND (auction.status <> 'cancelled'
                 OR (sync.status = 'published'
                     AND sync.thread_id IS NOT NULL
                     AND sync.catalog_post_id IS NOT NULL

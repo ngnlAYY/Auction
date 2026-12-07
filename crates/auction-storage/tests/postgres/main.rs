@@ -23,6 +23,7 @@ mod collection_wait;
 mod delivery;
 mod disposition_reads;
 mod forum_reply_targets;
+mod forum_sync_preview;
 mod fulfillment;
 mod key_rotation;
 mod lot_watch;

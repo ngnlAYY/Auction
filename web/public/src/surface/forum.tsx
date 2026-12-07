@@ -92,30 +92,16 @@ function ForumCurrentAuction(): JSX.Element {
   });
   useContentLoading(() => current() === null);
   const error = createValueMemo(() => current()?.ok === false);
-  const noAuction = createValueMemo(() => {
+  const presentAuction = createValueMemo(() => {
     const result = current();
-    return result?.ok === true && result.value === null;
-  });
-  const closedAuction = createValueMemo(() => {
-    const result = current();
-    if (result?.ok !== true || result.value === null) {
-      return null;
-    }
-    return result.value.presentation_mode !== "live" ? result.value : null;
-  });
-  const liveAuction = createValueMemo(() => {
-    const result = current();
-    if (result?.ok !== true || result.value === null) {
-      return null;
-    }
-    return result.value.presentation_mode === "live" ? result.value : null;
+    return result?.ok === true ? result.value : null;
   });
 
   return (
     <Show when={current() !== null} fallback={null}>
       <Show when={!error()} fallback={forumPageState(() => t("forum-unavailable-note"), true)}>
         <Show
-          when={!noAuction()}
+          when={presentAuction()}
           fallback={
             <section class="public-forum-state" role="status" aria-live="polite">
               <h2>{t("forum-no-auction")}</h2>
@@ -123,24 +109,7 @@ function ForumCurrentAuction(): JSX.Element {
             </section>
           }
         >
-          <Show
-            when={closedAuction()}
-            fallback={
-              <Show when={liveAuction()}>
-                {(auction) => <ForumAuctionPanel auction={auction()} />}
-              </Show>
-            }
-          >
-            {(auction) => (
-              <article class="public-forum-card">
-                <ForumAuctionHeading auction={auction()} />
-                <section class="public-forum-state" role="status" aria-live="polite">
-                  <h3>{t("forum-not-open")}</h3>
-                  <p>{t("forum-not-open-note")}</p>
-                </section>
-              </article>
-            )}
-          </Show>
+          {(auction) => <ForumAuctionPanel auction={auction()} />}
         </Show>
       </Show>
     </Show>
@@ -181,10 +150,14 @@ function ForumAuctionPanel(props: { readonly auction: CurrentAuctionItemResponse
       let pollDelayMillis: number | null = null;
       if (state === "ready" && loaded !== undefined && loaded !== null) {
         const [responseId, result] = loaded;
-        if (responseId === loadedId && result.ok) {
-          if (result.value.status === "published") {
-            pollDelayMillis = 30_000;
-          } else if (result.value.status !== "failed") {
+        if (responseId === loadedId) {
+          if (result.ok) {
+            if (result.value.status === "published") {
+              pollDelayMillis = 30_000;
+            } else if (result.value.status !== "failed") {
+              pollDelayMillis = 2_000;
+            }
+          } else if (result.error === "not_found") {
             pollDelayMillis = 2_000;
           }
         }
@@ -214,7 +187,14 @@ function ForumAuctionPanel(props: { readonly auction: CurrentAuctionItemResponse
     return loaded[1];
   });
   useContentLoading(() => threadState() === null);
-  const threadError = createValueMemo(() => threadState()?.ok === false);
+  const threadNotFound = createValueMemo(() => {
+    const result = threadState();
+    return result !== null && !result.ok && result.error === "not_found";
+  });
+  const threadError = createValueMemo(() => {
+    const result = threadState();
+    return result !== null && !result.ok && result.error !== "not_found";
+  });
   const threadDetails = createValueMemo(() => {
     const result = threadState();
     return result?.ok === true ? result.value : null;
@@ -225,11 +205,21 @@ function ForumAuctionPanel(props: { readonly auction: CurrentAuctionItemResponse
       <ForumAuctionHeading auction={props.auction} />
       <Show when={threadState() !== null} fallback={null}>
         <Show
-          when={!threadError()}
-          fallback={forumPageState(() => t("forum-unavailable-note"), true)}
+          when={!threadNotFound()}
+          fallback={
+            <section class="public-forum-state" role="status" aria-live="polite">
+              <h3>{t("forum-not-open")}</h3>
+              <p>{t("forum-not-open-note")}</p>
+            </section>
+          }
         >
-          <Show when={threadDetails()}>
-            {(details) => <ForumThreadDetails thread={details()} />}
+          <Show
+            when={!threadError()}
+            fallback={forumPageState(() => t("forum-unavailable-note"), true)}
+          >
+            <Show when={threadDetails()}>
+              {(details) => <ForumThreadDetails thread={details()} />}
+            </Show>
           </Show>
         </Show>
       </Show>
