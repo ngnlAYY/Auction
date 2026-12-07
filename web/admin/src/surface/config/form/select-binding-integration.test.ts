@@ -153,7 +153,7 @@ function selection(select: TestElement): [string, string | undefined] {
   ];
 }
 
-test("配置投影首次显示 Unix 和周四，预校验往返期间保持选中值", async () => {
+test("配置投影首次显示 Unix 和周三，预校验往返期间保持选中值", async () => {
   const projection = configProjection();
   const receipt = Promise.withResolvers<Response>();
   const page = mountAdmin(
@@ -182,7 +182,7 @@ test("配置投影首次显示 Unix 和周四，预校验往返期间保持选�
   const mode = select(page.root, LISTENER_MODE);
   const day = select(page.root, PREVIEW_DAY);
   expect(selection(mode)).toEqual(["unix", "Unix 套接字"]);
-  expect(selection(day)).toEqual(["Thursday", "星期四"]);
+  expect(selection(day)).toEqual(["Wednesday", "星期三"]);
   expect(select(page.root, "mailboxes-0-world").value).toBe("isekai");
   required(named(page.root, "input", "listener.socket_path"), "Unix 套接字路径").input(
     "/run/hv-auction/new-admin.sock",
@@ -194,7 +194,7 @@ test("配置投影首次显示 Unix 和周四，预校验往返期间保持选�
   expect(mode.hasAttribute("disabled")).toBe(true);
   expect(day.hasAttribute("disabled")).toBe(true);
   expect(mode.value).toBe("unix");
-  expect(day.value).toBe("Thursday");
+  expect(day.value).toBe("Wednesday");
   const sent = required(
     page.requests.find((request) => request.method === "POST"),
     "预校验请求",
@@ -204,7 +204,7 @@ test("配置投影首次显示 Unix 和周四，预校验往返期间保持选�
     value: {
       document: {
         listener: { mode: "unix", socket_path: "/run/hv-auction/new-admin.sock" },
-        operations: { schedule: { preview_day: "Thursday" } },
+        operations: { schedule: { preview_day: "Wednesday" } },
       },
     },
   });
@@ -214,7 +214,7 @@ test("配置投影首次显示 Unix 和周四，预校验往返期间保持选�
   expect(mode.hasAttribute("disabled")).toBe(false);
   expect(day.hasAttribute("disabled")).toBe(false);
   expect(select(page.root, LISTENER_MODE).value).toBe("unix");
-  expect(select(page.root, PREVIEW_DAY).value).toBe("Thursday");
+  expect(select(page.root, PREVIEW_DAY).value).toBe("Wednesday");
   expect(page.root.textContent).toContain("候选已校验，可以写入。");
 });
 

@@ -33,7 +33,7 @@ Draft ──► Preview ──► Live ──► Final ──► Settling ──
 | 阶段 | 默认时间 |
 | --- | --- |
 | 建立草稿 | 上一场开拍时同时建立下一场草稿（或 Worker bootstrap 补建） |
-| 开放预览 | 周四 22:00（`preview_day`/`preview_time`） |
+| 开放预览 | 周三 00:00（`preview_day`/`preview_time`） |
 | 正式开拍 | 周五 00:00（`open_day`/`open_time`） |
 | 计划结束 | 周六 12:00（`nominal_end_day`/`nominal_end_time`） |
 | 进入 Final | 最早的 lot 有效截止前 15 分钟（`final_phase_lead_seconds`） |

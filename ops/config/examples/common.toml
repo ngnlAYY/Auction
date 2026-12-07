@@ -107,10 +107,10 @@ prefix = ""
 enabled = false
 # 可选：计划使用的 IANA 时区，默认 UTC。
 timezone = "UTC"
-# 可选：开放预览的星期，默认 Thursday。
-preview_day = "Thursday"
-# 可选：开放预览的本地时间，默认 22:00（距正式开拍两小时）。
-preview_time = "22:00"
+# 可选：开放预览的星期，默认 Wednesday。
+preview_day = "Wednesday"
+# 可选：开放预览的本地时间，默认 00:00（须至少比正式开拍早 120 分钟）。
+preview_time = "00:00"
 # 可选：正式开拍的星期，默认 Friday。
 open_day = "Friday"
 # 可选：正式开拍的本地时间，默认 00:00。

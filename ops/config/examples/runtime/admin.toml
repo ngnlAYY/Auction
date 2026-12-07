@@ -232,10 +232,10 @@ managed = false
 enabled = false
 # 可选：排期时区（IANA）；省略时为 "UTC"。
 timezone = "UTC"
-# 可选：预览星期；省略时为 "Thursday"。
-preview_day = "Thursday"
-# 可选：预览时间（HH:MM）；省略时为 "22:00"。
-preview_time = "22:00"
+# 可选：预览星期；省略时为 "Wednesday"。
+preview_day = "Wednesday"
+# 可选：预览时间（HH:MM）；省略时为 "00:00"。
+preview_time = "00:00"
 # 可选：开拍星期；省略时为 "Friday"。
 open_day = "Friday"
 # 可选：开拍时间（HH:MM）；省略时为 "00:00"。

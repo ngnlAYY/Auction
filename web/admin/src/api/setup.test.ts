@@ -32,8 +32,8 @@ const FORM: SetupRequest = {
   schedule_enabled: false,
   schedule: {
     timezone: "UTC",
-    preview_day: "Thursday",
-    preview_time: "22:00",
+    preview_day: "Wednesday",
+    preview_time: "00:00",
     open_day: "Friday",
     open_time: "00:00",
     nominal_end_day: "Saturday",

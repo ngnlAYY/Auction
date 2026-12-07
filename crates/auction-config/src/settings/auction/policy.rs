@@ -49,8 +49,8 @@ impl Default for AuctionScheduleConfig {
         Self {
             enabled: false,
             timezone: "UTC".to_owned(),
-            preview_day: "Thursday".to_owned(),
-            preview_time: "22:00".to_owned(),
+            preview_day: "Wednesday".to_owned(),
+            preview_time: "00:00".to_owned(),
             open_day: "Friday".to_owned(),
             open_time: "00:00".to_owned(),
             nominal_end_day: "Saturday".to_owned(),

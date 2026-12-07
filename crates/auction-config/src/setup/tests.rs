@@ -132,3 +132,11 @@ fn security_warnings_and_secret_rotation_reload_without_exposing_secret() {
     assert!(rotated.admin_security_warnings().is_empty());
     fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn default_schedule_opens_preview_on_wednesday_midnight() {
+    let schedule = AuctionScheduleConfig::default();
+    assert_eq!(schedule.preview_day, "Wednesday");
+    assert_eq!(schedule.preview_time, "00:00");
+    assert!(schedule.validate().is_ok());
+}
