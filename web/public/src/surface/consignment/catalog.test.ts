@@ -1,8 +1,8 @@
-// 公开目录的能力门、筛选、分页、列表卡片和错误状态测试。
+// 公开目录的能力门、筛选、分页、数据列表和错误状态测试。
 
 import { expect, test } from "bun:test";
 import { createComponent } from "solid-js";
-import { LISTINGS_PATH, pageResponse, summary } from "./order-fixture.test";
+import { detail, LISTINGS_PATH, pageResponse, summary } from "./order-fixture.test";
 import {
   controlEvent,
   DOMText,
@@ -316,23 +316,60 @@ test("预设、自定义 37、翻页与非法页长只操作寄售分页", async
   }
 });
 
-test("非寄售与待寄卡片使用不同告知且待寄没有交易控件", async () => {
+test("非寄售、待寄与可购列表行按状态展示告知和购买入口", async () => {
   const { ConsignmentCatalog } = await loadCatalog();
+  const availableId = "00000000-0000-4000-8000-0000000000c3";
+  const availableSummary = {
+    ...summary(LISTING_B),
+    listing_id: availableId,
+    name: "Fake Obsidian Blade",
+    category: "One-Handed",
+    state: "available" as const,
+    generation: 1,
+    allowed_actions: ["purchase" as const],
+    purchasable: true,
+  };
   const transport = fakeFetch(({ url }) =>
     url.pathname === STATUS_PATH
       ? response(status(true))
-      : pageResponse(url, [{ ...summary(), seller_verified: false }, summary(LISTING_B)]),
+      : pageResponse(url, [
+          { ...summary(), seller_verified: false },
+          summary(LISTING_B),
+          availableSummary,
+        ]),
   );
   const page = await mountConsignment("/consignment", () =>
     createComponent(ConsignmentCatalog, {}),
   );
   try {
     await settle();
+    const table = page.find((node) => node.tag === "table");
+    expect(table?.attributes.class).toBe("public-consignment-catalog__table");
+    expect(page.find((node) => node.tag === "colgroup")?.attributes["data-table-layout"]).toBe(
+      "public-consignment-catalog",
+    );
+    for (const header of [
+      "Item",
+      "Equipment category",
+      "Level",
+      "World",
+      "Listing mode",
+      "Seller",
+      "Asking price (Credits)",
+      "Status",
+      "Actions",
+    ]) {
+      expect(DOMText(table)).toContain(header);
+    }
+
     const direct = page.find(
-      (node) => node.tag === "article" && DOMText(node).includes("Fake Oak Staff"),
+      (node) => node.tag === "tr" && DOMText(node).includes("Fake Oak Staff"),
     );
     const deposit = page.find(
-      (node) => node.tag === "article" && DOMText(node).includes("Fake Iron Shield"),
+      (node) => node.tag === "tr" && DOMText(node).includes("Fake Iron Shield"),
+    );
+    const available = page.find(
+      (node) => node.tag === "tr" && DOMText(node).includes("Fake Obsidian Blade"),
     );
     expect(DOMText(direct)).toContain("1,234c");
     expect(DOMText(direct)).toContain("Fake Seller · Self-reported by the seller, not verified");
@@ -341,29 +378,75 @@ test("非寄售与待寄卡片使用不同告知且待寄没有交易控件", as
     expect(DOMText(direct)).not.toContain("does not yet hold");
     expect(DOMText(deposit)).toContain("does not yet hold the equipment");
     expect(DOMText(deposit)).not.toContain("Contact the seller");
+    expect(DOMText(available)).toContain("Buy now");
+    expect(DOMText(available)).not.toContain("does not yet hold");
+    expect(DOMText(available)).not.toContain("Contact the seller");
     const href = (listingId: string) => `/consignment/listings/${listingId}`;
     expect(page.find((node) => node.attributes.href === href(LISTING_A))).not.toBeNull();
     expect(page.find((node) => node.attributes.href === href(LISTING_B))).not.toBeNull();
     expect(
+      page.find((node) => node.attributes.href === `${href(availableId)}/purchase`),
+    ).not.toBeNull();
+    expect(
       page.find(
         (node) =>
-          node.tag === "article" &&
+          node.tag === "tr" &&
           DOMText(node).includes("Fake Iron Shield") &&
           node.nodes.some((region) => findTransactionControl(region(), href(LISTING_B))),
       ),
     ).toBeNull();
+    // 渲染列表时不预拉取任何单条挂单详情，各行均提供只读预览按钮。
+    expect(
+      transport.requests.filter(({ url }) => url.pathname.startsWith(`${LISTINGS_PATH}/`)),
+    ).toEqual([]);
+    expect(
+      page.find(
+        (node) =>
+          node.tag === "tr" &&
+          DOMText(node).includes("Fake Iron Shield") &&
+          node.nodes.some((region) => findPreviewButton(region())),
+      ),
+    ).not.toBeNull();
   } finally {
     page.dispose();
     transport.restore();
   }
 });
 
+function findPreviewButton(region: unknown): boolean {
+  if (Array.isArray(region)) return region.some(findPreviewButton);
+  if (typeof region === "function") return findPreviewButton(region());
+  if (region === null || typeof region !== "object" || !("tag" in region)) return false;
+  if (
+    region.tag === "button" &&
+    "attributes" in region &&
+    region.attributes !== null &&
+    typeof region.attributes === "object" &&
+    "class" in region.attributes &&
+    region.attributes.class === "public-consignment-catalog__preview"
+  ) {
+    return true;
+  }
+  return "nodes" in region && Array.isArray(region.nodes) && region.nodes.some(findPreviewButton);
+}
+
 function findTransactionControl(region: unknown, detailsHref: string): boolean {
   if (Array.isArray(region))
     return region.some((node) => findTransactionControl(node, detailsHref));
   if (typeof region === "function") return findTransactionControl(region(), detailsHref);
   if (region === null || typeof region !== "object" || !("tag" in region)) return false;
-  if (region.tag === "button" || region.tag === "form") return true;
+  if (region.tag === "form") return true;
+  if (region.tag === "button") {
+    const className =
+      "attributes" in region &&
+      region.attributes !== null &&
+      typeof region.attributes === "object" &&
+      "class" in region.attributes
+        ? region.attributes.class
+        : undefined;
+    // 只读快速预览按钮不构成交易动作控件。
+    return className !== "public-consignment-catalog__preview";
+  }
   if (
     region.tag === "a" &&
     "attributes" in region &&
@@ -393,7 +476,7 @@ test("服务返回合法空页时保留页码和空态", async () => {
     expect(page.text()).toContain("No listings match the selected filters");
     expect(page.location.searchParams.get("consignment_page")).toBe("3");
     expect(transport.requests).toHaveLength(2);
-    expect(page.find((node) => node.tag === "article")).toBeNull();
+    expect(page.find((node) => node.tag === "table")).toBeNull();
   } finally {
     page.dispose();
     transport.restore();
@@ -443,7 +526,7 @@ test.each([
   }
 });
 
-test("可见目录重读后撤下旧卡片，退出取消可见轮询", async () => {
+test("可见目录重读后撤下旧列表行，退出取消可见轮询", async () => {
   const { ConsignmentCatalog } = await loadCatalog();
   let reads = 0;
   const transport = fakeFetch(({ url }) => {
@@ -497,6 +580,185 @@ test("非法书签不读取目录，清除筛选后才发起默认查询", async
     expect(transport.requests[1]?.url.search).toBe("?page=1&page_size=20");
     expect(page.location.search).toBe("?page_size=50");
     expect(page.text()).toContain("Fake Oak Staff");
+  } finally {
+    page.dispose();
+    transport.restore();
+  }
+});
+
+test("点击列表预览按钮后才按需请求详情，支持加载、重试、跳转链接与三种关闭方式", async () => {
+  const { ConsignmentCatalog } = await loadCatalog();
+  const availableId = "00000000-0000-4000-8000-0000000000c3";
+  const availableListing = {
+    ...detail(LISTING_B, true),
+    summary: {
+      ...summary(LISTING_B, true),
+      listing_id: availableId,
+      name: "Fake Obsidian Blade",
+      category: "One-Handed",
+      price: 100_000,
+      note: "Preview note text",
+      allow_offers: true,
+    },
+    equipment: {
+      ...detail(LISTING_B, true).equipment,
+      name: "Fake Obsidian Blade",
+      category: "One-Handed",
+    },
+  };
+  const pendingDetail = Promise.withResolvers<Response>();
+  let attempt = 0;
+  const transport = fakeFetch(({ url }) => {
+    if (url.pathname === STATUS_PATH) return response(status(true));
+    if (url.pathname === LISTINGS_PATH) {
+      return pageResponse(url, [summary(), availableListing.summary]);
+    }
+    if (url.pathname === `${LISTINGS_PATH}/${availableId}`) {
+      attempt += 1;
+      if (attempt === 1) return pendingDetail.promise;
+      if (attempt === 2) return failure(503, "consignment_unavailable");
+      return response(availableListing);
+    }
+    return response(detail());
+  });
+  const page = await mountConsignment("/consignment", () =>
+    createComponent(ConsignmentCatalog, {}),
+  );
+  try {
+    await settle();
+    expect(
+      transport.requests.filter(({ url }) => url.pathname.startsWith(`${LISTINGS_PATH}/`)),
+    ).toEqual([]);
+    expect(page.find((node) => node.attributes.role === "dialog")).toBeNull();
+
+    const previewButton = page.find(
+      (node) =>
+        node.tag === "button" &&
+        node.attributes.class === "public-consignment-catalog__preview" &&
+        String(node.attributes["aria-label"]).includes("Fake Obsidian Blade"),
+    );
+    expect(previewButton).not.toBeNull();
+    controlEvent(previewButton, "onClick");
+    await settle();
+
+    // 抽屉开启期间先展示加载中，且只发起 1 次按需详情请求。
+    const dialog = () => page.find((node) => node.attributes.role === "dialog");
+    expect(dialog()?.attributes["aria-modal"]).toBe("true");
+    expect(DOMText(dialog())).toContain("Loading");
+    expect(
+      transport.requests
+        .filter(({ url }) => url.pathname.startsWith(`${LISTINGS_PATH}/`))
+        .map(({ url }) => url.pathname),
+    ).toEqual([`${LISTINGS_PATH}/${availableId}`]);
+
+    // 点击遮罩关闭并中止在途请求。
+    const firstSignal = transport.requests.at(-1)?.init?.signal;
+    expect(firstSignal?.aborted).toBe(false);
+    controlEvent(
+      page.find((node) => node.attributes.class === "public-consignment-preview__scrim"),
+      "onClick",
+    );
+    await settle();
+    expect(firstSignal?.aborted).toBe(true);
+    expect(dialog()).toBeNull();
+
+    // 再次点击打开：失败时展示错误并支持重试加载出装备属性、备注、完整价格与 CTA。
+    controlEvent(previewButton, "onClick");
+    await settle();
+    expect(DOMText(dialog())).toContain("The consignment market is temporarily unavailable");
+    const retryButton = page.find(
+      (node) =>
+        node.tag === "button" &&
+        node.attributes.class === "ui-async-state__retry" &&
+        DOMText(node) === "Retry",
+    );
+    controlEvent(retryButton, "onClick");
+    await settle();
+    const loadedText = DOMText(dialog());
+    expect(loadedText).toContain("Fake Obsidian Blade");
+    expect(loadedText).toContain("Fake alternative name");
+    expect(loadedText).toContain("-2.25(0)");
+    expect(loadedText).toContain("100K (100,000)");
+    expect(loadedText).toContain("Preview note text");
+    expect(loadedText).toContain("Offers open");
+    expect(
+      page.find(
+        (node) =>
+          node.tag === "a" &&
+          String(node.attributes.class).includes("public-consignment-preview__action") &&
+          node.attributes.href === `/consignment/listings/${availableId}`,
+      ),
+    ).not.toBeNull();
+    expect(
+      page.find(
+        (node) =>
+          node.tag === "a" &&
+          String(node.attributes.class).includes("public-consignment-preview__action--primary") &&
+          node.attributes.href === `/consignment/listings/${availableId}/purchase`,
+      ),
+    ).not.toBeNull();
+
+    // Esc 键关闭抽屉。
+    const keyHandler = dialog()?.attributes.onKeyDown;
+    expect(typeof keyHandler).toBe("function");
+    if (typeof keyHandler === "function") {
+      keyHandler({ key: "Escape", repeat: false, preventDefault() {}, stopPropagation() {} });
+    }
+    await settle();
+    expect(dialog()).toBeNull();
+
+    // 再次打开后点击关闭按钮关闭抽屉。
+    controlEvent(previewButton, "onClick");
+    await settle();
+    expect(dialog()).not.toBeNull();
+    const closeButton = page.find(
+      (node) =>
+        node.tag === "button" && node.attributes.class === "public-consignment-preview__close",
+    );
+    expect(closeButton?.attributes.autofocus).toBe(true);
+    controlEvent(closeButton, "onClick");
+    await settle();
+    expect(dialog()).toBeNull();
+  } finally {
+    page.dispose();
+    pendingDetail.resolve(response(availableListing));
+    transport.restore();
+  }
+});
+
+test("预览抽屉收到 404 时显示不存在空态且不暴露购买入口", async () => {
+  const { ConsignmentCatalog } = await loadCatalog();
+  const transport = fakeFetch(({ url }) => {
+    if (url.pathname === STATUS_PATH) return response(status(true));
+    if (url.pathname === LISTINGS_PATH) return pageResponse(url, [summary()]);
+    return failure(404, "listing_not_found");
+  });
+  const page = await mountConsignment("/consignment", () =>
+    createComponent(ConsignmentCatalog, {}),
+  );
+  try {
+    await settle();
+    controlEvent(
+      page.find(
+        (node) =>
+          node.tag === "button" && node.attributes.class === "public-consignment-catalog__preview",
+      ),
+      "onClick",
+    );
+    await settle();
+    const dialog = page.find((node) => node.attributes.role === "dialog");
+    expect(DOMText(dialog)).toContain("This listing does not exist or is no longer displayed");
+    expect(
+      page.find((node) => node.tag === "a" && String(node.attributes.href).includes("/purchase")),
+    ).toBeNull();
+    expect(
+      page.find(
+        (node) =>
+          node.tag === "a" &&
+          String(node.attributes.class).includes("public-consignment-preview__action") &&
+          node.attributes.href === `/consignment/listings/${LISTING_A}`,
+      ),
+    ).toBeNull();
   } finally {
     page.dispose();
     transport.restore();

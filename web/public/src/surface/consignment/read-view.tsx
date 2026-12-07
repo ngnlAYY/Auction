@@ -9,7 +9,7 @@ import type {
 } from "@auction/contracts/dto/public/consignment/listing-v2";
 import { unreachable } from "@auction/web-shared/result";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
-import { formatCreditAmount } from "@auction/web-shared/ui/format";
+import { formatCreditAmount, formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Match, Show, Switch } from "solid-js";
@@ -110,23 +110,44 @@ export function consignmentLevelLabel(level: EquipmentLevel): string {
   }
 }
 
-/** 卖家名一栏；卡片、公开详情与购买确认共用同一标注。 */
+/** 卖家名一栏；公开详情与购买确认共用同一标注。 */
 export function SellerName(props: {
   readonly listing: Pick<ListingSummaryV2, "seller_name" | "seller_verified">;
 }): JSX.Element {
   return (
     <dd>
-      {props.listing.seller_name}
+      <span>{props.listing.seller_name}</span>
       {/* 免登录挂单的卖家名是登记人自填，未与站内账户核对。 */}
       <Show when={!props.listing.seller_verified}>
-        {" · "}
-        {t("consignment-seller-unverified")}
+        <span class="public-consignment-listing__unverified">
+          {" · "}
+          {t("consignment-seller-unverified")}
+        </span>
       </Show>
     </dd>
   );
 }
 
-/** 卡片与公开详情共用的挂单事实，仅接受公开投影。 */
+/** 金额显示：缩写形式与完整千分位不同时补全完整金额，已带完整千分位时不重复同一数字。 */
+export function CreditAmountDisplay(props: { readonly amount: number }): JSX.Element {
+  const short = () => formatCreditAmount(props.amount);
+  const full = () => formatCreditAmountFull(props.amount);
+  const showFull = () => {
+    const shortText = short();
+    const fullText = full();
+    return fullText !== shortText && `${fullText}c` !== shortText;
+  };
+  return (
+    <span class="public-consignment-listing__price">
+      <span class="public-consignment-listing__price-short">{short()}</span>
+      <Show when={showFull()}>
+        <span class="public-consignment-listing__price-full">{` (${full()})`}</span>
+      </Show>
+    </span>
+  );
+}
+
+/** 公开详情共用的挂单事实，仅接受公开投影。 */
 export function ListingFacts(props: {
   readonly listing: Pick<
     ListingSummaryV2,
@@ -135,9 +156,11 @@ export function ListingFacts(props: {
 }): JSX.Element {
   return (
     <dl class="public-consignment-listing__facts">
-      <div>
+      <div class="public-consignment-listing__fact--price">
         <dt>{t("consignment-price")}</dt>
-        <dd>{formatCreditAmount(props.listing.price)}</dd>
+        <dd>
+          <CreditAmountDisplay amount={props.listing.price} />
+        </dd>
       </div>
       <div>
         <dt>{t("consignment-seller")}</dt>
