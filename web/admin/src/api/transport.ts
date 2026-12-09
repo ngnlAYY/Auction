@@ -11,6 +11,7 @@ import {
   type TransportResponse,
   transportErrorCode,
 } from "@auction/web-shared/net/transport";
+import { parseJson } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 
 import {
@@ -145,14 +146,13 @@ export function prepareJsonCommand(
 export function preparedCommandFields(
   prepared: PreparedJsonCommand,
 ): Readonly<Record<string, unknown>> | null {
-  try {
-    const value: unknown = JSON.parse(prepared.body);
-    return typeof value === "object" && value !== null && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : null;
-  } catch {
-    return null;
-  }
+  const parsed = parseJson(prepared.body);
+  if (!parsed.ok) return null;
+  const value = parsed.value;
+  // 已在下一行检查为非 null、非数组的普通对象，可安全收窄为键值字典。
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
 }
 
 /**

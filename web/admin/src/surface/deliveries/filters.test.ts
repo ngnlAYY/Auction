@@ -40,10 +40,27 @@ test("invalid_delivery_time_blocks_submit_and_unedited_prefill_keeps_precision",
       expect(applied).toEqual([]);
       expect(toInput.getAttribute("aria-invalid")).toBe("true");
       expect(toInput.getAttribute("aria-describedby")).toBe("delivery-created-to-error");
+      expect(dom.byId("delivery-created-to-error").getAttribute("role")).toBe("alert");
+      const clear = dom.button("清除条件");
+      expect(clear.disabled).toBe(false);
+      clear.click();
+      await settle();
+      expect(toInput.value).toBe("");
+      expect(dom.byId("delivery-created-from").value).toBe("");
+      expect(applied).toHaveLength(1);
+      expect(applied[0]).toEqual({
+        recipient: "",
+        reference: "",
+        template: "",
+        category: "",
+        world: "",
+        createdFrom: "",
+        createdTo: "",
+      });
       toInput.input("2026-11-20T01:05");
       form.submit();
-      expect(applied).toHaveLength(1);
-      expect(applied[0]).toMatchObject({ createdFrom: from, createdTo: "2026-11-20T01:05:00Z" });
+      expect(applied).toHaveLength(2);
+      expect(applied[1]).toMatchObject({ createdFrom: "", createdTo: "2026-11-20T01:05:00Z" });
     }),
   );
 });

@@ -25,6 +25,7 @@ import { PendingCommandPanel } from "../pending/panel";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
 import { type AdminActionFeedback, adminApiErrorMessage } from "../presentation";
 import { deliveriesQueryFilters, useDeliveriesQueryState } from "../query/deliveries";
+import { useFocusField } from "../validation";
 import { deliveryCommandEntity } from ".";
 import { DeliveryDialog, DIALOG_ID } from "./dialog";
 import { DeliveryFilters, type DeliveryFiltersDraft } from "./filters";
@@ -63,6 +64,7 @@ export function page(): JSX.Element {
   // 玩家报出的投递 Reference 可直接定位详情；只接受规范 UUID，不猜测其他编号。
   const lookup = createCell("");
   const lookupInvalid = createCell(false);
+  const focusField = useFocusField();
   const router = useRouter();
   let alive = true;
   onCleanup(() => {
@@ -73,6 +75,7 @@ export function page(): JSX.Element {
     const target = rustTrim(lookup());
     if (!validUuid(target)) {
       lookupInvalid.set(true);
+      focusField("delivery-lookup-id");
       return;
     }
     lookupInvalid.set(false);
@@ -224,6 +227,8 @@ export function page(): JSX.Element {
               id="delivery-lookup-id"
               type="text"
               value={lookup()}
+              aria-invalid={lookupInvalid() ? "true" : "false"}
+              aria-describedby={lookupInvalid() ? "delivery-lookup-error" : undefined}
               onInput={(event) => {
                 lookup.set(event.currentTarget.value);
                 lookupInvalid.set(false);
@@ -232,7 +237,11 @@ export function page(): JSX.Element {
           </label>
           <button type="submit">{t("delivery-detail-lookup-open")}</button>
           <Show when={lookupInvalid()}>
-            <p class="action-feedback action-feedback--error" role="alert">
+            <p
+              id="delivery-lookup-error"
+              class="action-feedback action-feedback--error"
+              role="alert"
+            >
               {t("delivery-detail-lookup-invalid")}
             </p>
           </Show>
@@ -265,6 +274,20 @@ export function page(): JSX.Element {
               page: 1n,
             };
             query.push(next);
+          }}
+          onClear={() => {
+            query.push({
+              ...queryState(),
+              status: "",
+              recipient: "",
+              reference: "",
+              template: "",
+              category: "",
+              world: "",
+              createdFrom: "",
+              createdTo: "",
+              page: 1n,
+            });
           }}
         />
         <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>

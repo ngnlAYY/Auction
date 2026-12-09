@@ -8,10 +8,10 @@
   /* 危险按钮底色与错误文字色分离；白字在此深红底上的对比度约为 5.70:1。 */
   --color-text-on-danger: #fff;
   --color-danger-button: #b93838;
-  /* 管理端表单沿用中性灰边框；边界在控件内侧与面板一侧均需满足 3:1。 */
-  --color-input-border: #868686;
-  --color-login-input-border: #858585;
-  --color-input-bg: #3b3b3b;
+  /* 管理端表单沿用中性灰边框；边界在控件内侧与面板一侧均需满足 3:1（WCAG 1.4.11）。 */
+  --color-input-border: #5a6d85;
+  --color-login-input-border: #5a6d85;
+  --color-input-bg: #16202e;
   /* 状态徽章三色系：比 base 语义色（--color-success/--color-warning/--color-danger）更高明度，
      用于深色背景上的小字号徽章，并配套下方 12% 透明底色，admin 专属保留。 */
   --color-status-ok: #34d399;
@@ -49,13 +49,14 @@
   --admin-native-input-block: var(--admin-space-compact);
   --admin-native-input-inline: var(--admin-space-input-inline);
   --admin-radius-button: 0.35rem;
-  --admin-radius-input: 1px;
+  --admin-radius-input: 0.35rem;
 }
 
 /* 浅色主题下的 admin 专属 token：位于 surface 层，必须在这里覆盖，base 的 foundation 层覆盖不到。
-   输入框边框 #747474 / #858585 与危险按钮在浅色底上仍满足 3:1 与 4.5:1，沿用原值。 */
+   输入框边框 #6e7d92 与危险按钮在浅色底上仍满足 3:1 与 4.5:1。 */
 :root[data-theme="light"] {
-  --color-input-border: #747474;
+  --color-input-border: #6e7d92;
+  --color-login-input-border: #6e7d92;
   --color-input-bg: #ffffff;
   --color-status-ok: #17733a;
   --color-status-warn: #895b00;
@@ -72,6 +73,20 @@
   :root,
   :root[data-theme="light"] {
     --color-accent-muted: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  }
+}
+
+/* 控制台外壳在 console.css 中默认浅色、仅 [data-theme="dark"] 切回深色；
+   控件令牌同步按同一作用域覆盖，确保双主题下文字 >= 4.5:1、边框 >= 3:1。 */
+@media screen {
+  .admin-console {
+    --color-input-border: #6e7d92;
+    --color-input-bg: #ffffff;
+  }
+
+  :root[data-theme="dark"] .admin-console {
+    --color-input-border: #5a6d85;
+    --color-input-bg: #16202e;
   }
 }
 .admin-shell {
@@ -2311,6 +2326,20 @@
   font-weight: 600;
 }
 
+@media (hover: hover) {
+  .admin-shell__table
+    tbody
+    tr:not(.admin-delivery-dialog-row, .admin-credentials-dialog-row, .admin-users-dialog-row):hover {
+    background: var(--color-surface-raised);
+  }
+}
+
+.admin-shell__table
+  tbody
+  tr:not(.admin-delivery-dialog-row, .admin-credentials-dialog-row, .admin-users-dialog-row):focus-within {
+  background: var(--color-surface-raised);
+}
+
 /* 弹窗外壳（遮罩/面板定位/z-index/标题栏/关闭按钮）已由 shared base.css 的 .ui-dialog
    系列统一接管；此处仅保留 Admin 弹窗内容区的排版与动作行。 */
 .ui-dialog__panel p {
@@ -4028,11 +4057,17 @@
   background: var(--color-input-bg);
 }
 
-.admin-delivery-search button {
-  align-self: end;
-  inline-size: 100%;
+.admin-delivery-search__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2);
+}
+
+.admin-delivery-search__actions > button {
+  flex: 1 1 auto;
   min-block-size: 2.1rem;
-  padding-inline: var(--space-4);
+  padding-inline: var(--space-3);
 }
 
 /* 玩家支持视图：只读汇总分区。 */
@@ -4131,12 +4166,75 @@
 }
 
 /* 高密度表格在内容区滚动时保留列标题；偏移避开吸顶控制台顶栏。 */
-:is(.admin-audit-table, .admin-auction-table, .admin-delivery-table, .admin-auction-lot-table) thead th {
+:is(
+  .admin-audit-table,
+  .admin-auction-table,
+  .admin-delivery-table,
+  .admin-auction-lot-table,
+  .admin-consignment-list__table
+)
+  thead
+  th {
   position: sticky;
   inset-block-start: var(--console-ticker-h, 0px);
   z-index: 2;
   background: var(--color-surface);
   box-shadow: 0 1px 0 var(--color-border-strong);
+}
+
+/* 统一原生表单控件的圆角、悬停、焦点环、禁用态与 select 下拉箭头；排除分页器内嵌控件。 */
+:is(.admin-shell, .admin-login-page, .admin-setup)
+  :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea) {
+  border-radius: var(--admin-radius-input);
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+:is(.admin-shell, .admin-login-page, .admin-setup)
+  :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea):focus-visible {
+  border-color: var(--color-accent);
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+@media (hover: hover) {
+  :is(.admin-shell, .admin-login-page, .admin-setup)
+    :is(
+      input:not([type="checkbox"], [type="radio"], [type="hidden"]),
+      select,
+      textarea
+    ):hover:not(:disabled):not([aria-invalid="true"]) {
+    border-color: var(--color-accent);
+  }
+}
+
+:is(.admin-shell, .admin-login-page, .admin-setup)
+  :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea):disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+:is(.admin-shell, .admin-setup) select:not([multiple]):not(:where(.ui-pager *)) {
+  appearance: none;
+  padding-inline-end: 1.75rem;
+  background-color: var(--color-input-bg);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--color-text-muted) 50%),
+    linear-gradient(135deg, var(--color-text-muted) 50%, transparent 50%);
+  background-position:
+    right 0.875rem top 55%,
+    right 0.5625rem top 55%;
+  background-size:
+    0.3125rem 0.3125rem,
+    0.3125rem 0.3125rem;
+  background-repeat: no-repeat;
+}
+
+@media (forced-colors: active) {
+  :is(.admin-shell, .admin-setup) select:not([multiple]):not(:where(.ui-pager *)) {
+    appearance: auto;
+    padding-inline-end: var(--admin-native-input-inline);
+    background-image: none;
+  }
 }
 
 /* 退出登录是中性操作；底色加深后白字对比度超过 4.5:1（Lighthouse 实测 4.44）。 */
@@ -4151,7 +4249,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .admin-quick-link {
+  .admin-quick-link,
+  :is(.admin-shell, .admin-login-page, .admin-setup)
+    :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea) {
     transition: none;
   }
 }
@@ -4177,11 +4277,12 @@
   .admin-mobile-sort select {
     inline-size: 100%;
     min-block-size: 2.4rem;
-    padding: var(--admin-space-compact) var(--space-2);
+    padding-block: var(--admin-space-compact);
+    padding-inline: var(--space-2) 1.75rem;
     border: var(--border-width) solid var(--color-input-border);
     border-radius: var(--admin-radius-input);
     color: var(--color-text);
-    background: var(--color-input-bg);
+    background-color: var(--color-input-bg);
   }
 
   .admin-mobile-sort__direction {

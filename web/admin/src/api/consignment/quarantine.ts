@@ -336,10 +336,12 @@ export async function prepareAdminHold(
       data.disposition === "closed"
         ? {
             kind: "closed" as const,
+            // 已通过 decodeAdminReceipt(..., ConsignmentDelistReceiptV2Schema) 校验结构；TS 仅在分支后收窄 disposition。
             receipt: data as InferOutput<AdminSchemas["ConsignmentDelistReceiptV2Schema"]>,
           }
         : {
             kind: "hold" as const,
+            // 已通过 decodeAdminReceipt(..., ConsignmentDelistReceiptV2Schema) 校验结构；TS 仅在分支后收窄 disposition。
             receipt: data as InferOutput<AdminSchemas["ConsignmentDelistReceiptV2Schema"]>,
           },
     );

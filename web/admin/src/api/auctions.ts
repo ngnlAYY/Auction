@@ -181,7 +181,7 @@ export async function createAdminAuction(
     return err(prepared.error);
   }
   // 回执核对的唯一来源是实际发送的冻结正文；入参与之不符时不能发送，也不能误判成功写入。
-  if (preparedCommandFields(prepared.value)?.["auction_id"] !== auctionId) {
+  if (preparedCommandFields(prepared.value)?.auction_id !== auctionId) {
     return err(writeNotSent("invalid_request"));
   }
   const response = await sendPreparedJsonWrite(
@@ -270,10 +270,10 @@ export async function updateAdminAuctionSchedule(
   // 入参与冻结正文必须一致；此后回执比对用的值就是实际发送的值。
   const frozen = preparedCommandFields(prepared.value);
   if (
-    frozen?.["preview_scheduled_at"] !== previewScheduledAt ||
-    frozen["scheduled_open_at"] !== scheduledOpenAt ||
-    frozen["scheduled_end_at"] !== scheduledEndAt ||
-    frozen["expected_state_version"] !== expectedStateVersion
+    frozen?.preview_scheduled_at !== previewScheduledAt ||
+    frozen.scheduled_open_at !== scheduledOpenAt ||
+    frozen.scheduled_end_at !== scheduledEndAt ||
+    frozen.expected_state_version !== expectedStateVersion
   ) {
     return err(writeNotSent("invalid_request"));
   }

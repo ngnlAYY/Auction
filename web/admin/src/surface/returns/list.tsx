@@ -28,6 +28,7 @@ import { PendingCommandsContext } from "../pending";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
 import { adminApiErrorMessage, adminWorldLabel } from "../presentation";
 import { type ReturnsQuery, returnsQueryFilters, useReturnsQueryState } from "../query/returns";
+import { useFocusField } from "../validation";
 import {
   kindKey,
   label,
@@ -52,12 +53,14 @@ export function page(): JSX.Element {
   const commands = usePendingCommands(refresh, (entity) => entity.startsWith("settlement-return:"));
   const lookup = createCell("");
   const lookupInvalid = createCell(false);
+  const focusField = useFocusField();
   const router = useRouter();
   const openLookup = (event: SubmitEvent): void => {
     event.preventDefault();
     const target = rustTrim(lookup());
     if (!validUuid(target)) {
       lookupInvalid.set(true);
+      focusField("settlement-return-lookup-id");
       return;
     }
     lookupInvalid.set(false);
@@ -104,6 +107,8 @@ export function page(): JSX.Element {
               id="settlement-return-lookup-id"
               type="text"
               value={lookup()}
+              aria-invalid={lookupInvalid() ? "true" : "false"}
+              aria-describedby={lookupInvalid() ? "settlement-return-lookup-error" : undefined}
               onInput={(event) => {
                 lookup.set(event.currentTarget.value);
                 lookupInvalid.set(false);
@@ -112,7 +117,11 @@ export function page(): JSX.Element {
           </label>
           <button type="submit">{t("settlement-return-lookup-open")}</button>
           <Show when={lookupInvalid()}>
-            <p class="action-feedback action-feedback--error" role="alert">
+            <p
+              id="settlement-return-lookup-error"
+              class="action-feedback action-feedback--error"
+              role="alert"
+            >
               {t("settlement-return-lookup-invalid")}
             </p>
           </Show>

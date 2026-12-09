@@ -10,6 +10,7 @@ import type {
   ListingStateV2,
   ListingViewV2,
 } from "@auction/contracts/dto/public/consignment/listing-v2";
+import { unreachable } from "@auction/web-shared/result";
 
 const MODE_KEYS = {
   direct: "consignment-direct",
@@ -142,4 +143,27 @@ export function listingLookupReasonKey(reason: LookupReason): string {
 /** 已知写入错误的专用译文键；返回 null 时沿用调用方的通用提示。 */
 export function listingWriteErrorKey(code: string): string | null {
   return isMappedWriteCode(code) ? WRITE_ERROR_KEYS[code] : null;
+}
+
+/** 挂单有效状态对应的徽章语义修饰类。 */
+export function listingStateBadgeClass(state: ListingStateV2): string {
+  switch (state) {
+    case "available":
+    case "deposit_accepted":
+    case "displayed":
+      return "admin-dashboard-badge admin-dashboard-badge--ok";
+    case "awaiting_deposit":
+    case "sale_pending":
+    case "held_off_market":
+    case "withdrawal_pending":
+      return "admin-dashboard-badge admin-dashboard-badge--warn";
+    case "rejected":
+      return "admin-dashboard-badge admin-dashboard-badge--error";
+    case "resolving":
+    case "expired":
+    case "closed":
+      return "admin-dashboard-badge admin-dashboard-badge--neutral";
+    default:
+      return unreachable(state);
+  }
 }

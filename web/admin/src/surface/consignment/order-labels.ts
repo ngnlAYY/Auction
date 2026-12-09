@@ -8,6 +8,7 @@ import type {
   OrderStateV2,
   PaymentStageV2,
 } from "@auction/contracts/dto/public/consignment/order-v2";
+import { unreachable } from "@auction/web-shared/result";
 
 const STATE_KEYS = {
   awaiting_payment: "consignment-order-state-awaiting-payment",
@@ -147,3 +148,23 @@ export const evidenceKeys = {
   closure: (closure: Evidence<"closure">["closure_kind"]) => CLOSURE_KEYS[closure],
   action: (action: Evidence<"resolution">["action"]) => RESOLVE_ACTION_KEYS[action],
 };
+
+/** 订单状态对应的徽章语义修饰类。 */
+export function orderStateBadgeClass(state: OrderStateV2): string {
+  switch (state) {
+    case "completed":
+      return "admin-dashboard-badge admin-dashboard-badge--ok";
+    case "awaiting_payment":
+    case "awaiting_handoff":
+    case "awaiting_payout":
+    case "refunding":
+    case "withdrawing":
+      return "admin-dashboard-badge admin-dashboard-badge--warn";
+    case "reconcile":
+      return "admin-dashboard-badge admin-dashboard-badge--error";
+    case "cancelled":
+      return "admin-dashboard-badge admin-dashboard-badge--neutral";
+    default:
+      return unreachable(state);
+  }
+}

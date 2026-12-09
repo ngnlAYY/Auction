@@ -4,13 +4,91 @@
 @layer foundation, surface, desktop, mobile;
 
 @layer surface {
-  .admin-consignment-filters,
   .admin-consignment-detail__header,
   .admin-consignment-collisions__item {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     gap: var(--space-2) var(--space-3);
+  }
+
+  .admin-consignment-list__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-4);
+  }
+
+  .admin-consignment-list__header h1 {
+    margin: 0;
+    font-size: var(--admin-text-title);
+  }
+
+  .admin-consignment-list__nav {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--admin-space-label);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+  }
+
+  .admin-consignment-list__nav-link {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--size-control-compact);
+    padding: var(--admin-space-compact) var(--space-3);
+    border-radius: var(--admin-radius-button);
+    color: var(--color-text-muted);
+    font-size: var(--admin-text-label);
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  @media (hover: hover) {
+    .admin-consignment-list__nav-link:hover {
+      color: var(--color-text);
+      background: var(--color-surface-raised);
+    }
+  }
+
+  .admin-consignment-list__nav-link:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
+  }
+
+  .admin-consignment-list__nav-link--active {
+    color: var(--color-text-on-accent);
+    background: var(--color-accent);
+  }
+
+  @media (hover: hover) {
+    .admin-consignment-list__nav-link--active:hover {
+      color: var(--color-text-on-accent);
+      background: var(--color-accent);
+    }
+  }
+
+  .admin-consignment-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+  }
+
+  .admin-consignment-filters label {
+    display: flex;
+    flex-direction: column;
+    gap: var(--admin-space-label);
+    color: var(--color-text-muted);
+    font-size: var(--admin-text-label);
   }
 
   .admin-consignment-list,
@@ -23,14 +101,23 @@
   }
 
   .admin-consignment-filters__seller {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--space-2);
+    display: grid;
+    grid-template-columns: minmax(14rem, 1fr) auto;
+    align-items: end;
+    gap: var(--admin-space-label) var(--space-2);
   }
 
-  .admin-consignment-filters__seller input {
+  .admin-consignment-filters__seller > label {
+    grid-column: 1 / -1;
+  }
+
+  .admin-consignment-filters__seller > input {
     min-width: 0;
+  }
+
+  .admin-consignment-filters__seller > [role="alert"] {
+    grid-column: 1 / -1;
+    margin: 0;
   }
 
   :is(.admin-consignment-list, .admin-consignment-detail)
@@ -40,8 +127,21 @@
     border: var(--border-width) solid var(--color-input-border);
     border-radius: var(--admin-radius-input);
     color: var(--color-text);
-    background: var(--color-input-bg);
+    background-color: var(--color-input-bg);
     font: inherit;
+  }
+
+  :is(.admin-consignment-list, .admin-consignment-detail) select:not([multiple]) {
+    padding-inline-end: 1.75rem;
+  }
+
+  .admin-consignment-list__table {
+    table-layout: fixed;
+  }
+
+  .admin-consignment-list__table .admin-consignment-list__price {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
   }
 
   :is(.admin-consignment-list, .admin-consignment-detail) [role="alert"] {
@@ -306,6 +406,40 @@
 
 @layer mobile {
   @media screen and (max-width: 48rem) {
+    .admin-consignment-list__header {
+      align-items: stretch;
+      flex-direction: column;
+    }
+
+    .admin-consignment-list__nav {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .admin-consignment-list__nav-link {
+      justify-content: center;
+      min-block-size: var(--size-target);
+      text-align: center;
+    }
+
+    .admin-consignment-filters {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      align-items: stretch;
+    }
+
+    .admin-consignment-filters__seller {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .admin-consignment-filters__clear {
+      justify-self: stretch;
+    }
+
+    .admin-consignment-list__table .admin-consignment-list__price {
+      text-align: start;
+    }
+
     .admin-consignment-equipment {
       gap: var(--space-3);
       padding: var(--space-3);

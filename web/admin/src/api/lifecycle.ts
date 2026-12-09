@@ -106,7 +106,7 @@ export async function executeAdminAuctionLifecycle(
 /** 读取冻结正文里的期望版本；非安全正整数按未发送拒绝。 */
 function frozenStateVersion(prepared: PreparedJsonCommand): number | null {
   const fields = preparedCommandFields(prepared);
-  const value = fields?.["expected_state_version"];
+  const value = fields?.expected_state_version;
   return typeof value === "number" &&
     Number.isSafeInteger(value) &&
     value >= 1 &&

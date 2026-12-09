@@ -15,13 +15,14 @@ import { Link } from "@auction/web-shared/router";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
-import { is } from "valibot";
+import { safeParse } from "valibot";
 
 import { delistReasonError } from "../../api/consignment/delist";
 import { prepareAdminConfirmLoss, prepareAdminLossProof } from "../../api/consignment/loss";
 import { adminSessionWritesAllowed } from "../../api/session";
 import { useAdminSessionHost } from "../auth/shell";
 import { commandDeliveryReported, type PendingCommands } from "../pending";
+import { useFocusField } from "../validation";
 import type { DelistFeedback } from "./actions";
 import { consignmentErrorMessage } from "./presentation";
 
@@ -100,6 +101,8 @@ function LossForms(props: Parameters<typeof PositionLossEntry>[0]): JSX.Element 
   const note = createCell("");
   const reason = createCell("");
   const problem = createCell<"proof" | "required" | "invalid" | null>(null);
+  const invalidField = createCell<string | null>(null);
+  const focusField = useFocusField();
   // 证据只对取得它的 position 有效。
   const proof = (): LossProofReceipt | null => {
     const current = props.proof();
@@ -125,20 +128,20 @@ function LossForms(props: Parameters<typeof PositionLossEntry>[0]): JSX.Element 
     const noteProblem = delistReasonError(input.privateNote);
     if (noteProblem !== null) {
       problem.set(noteProblem);
+      invalidField.set("loss-proof-note");
+      focusField("loss-proof-note");
       return;
     }
     // 不变量 6、7：写前按线协议闭集校验，装备链接与 key 形状不发送。
-    const valid = is(LossProofFieldsSchema, {
-      source_kind: input.sourceKind,
-      observation_ref: input.observationRef,
-      last_known_ref: input.lastKnownRef,
-      private_note: input.privateNote,
-    });
-    if (!valid) {
+    const proofField = firstInvalidProofField(input);
+    if (proofField !== null) {
       problem.set("proof");
+      invalidField.set(proofField);
+      focusField(proofField);
       return;
     }
     problem.set(null);
+    invalidField.set(null);
     preparing.set(true);
     props.onFeedback(null);
     const target = entity();
@@ -182,7 +185,12 @@ function LossForms(props: Parameters<typeof PositionLossEntry>[0]): JSX.Element 
     const explanation = reason.peek();
     const reasonProblem = delistReasonError(explanation);
     problem.set(reasonProblem);
-    if (reasonProblem !== null) return;
+    if (reasonProblem !== null) {
+      invalidField.set("loss-confirm-reason");
+      focusField("loss-confirm-reason");
+      return;
+    }
+    invalidField.set(null);
     preparing.set(true);
     props.onFeedback(null);
     const target = entity();
@@ -225,9 +233,14 @@ function LossForms(props: Parameters<typeof PositionLossEntry>[0]): JSX.Element 
               autocomplete="off"
               spellcheck={false}
               value={sourceKind()}
+              aria-invalid={invalidField() === "loss-proof-source" ? "true" : "false"}
+              aria-describedby={
+                invalidField() === "loss-proof-source" ? "loss-proof-error" : undefined
+              }
               onInput={(event) => {
                 sourceKind.set(event.currentTarget.value);
                 problem.set(null);
+                invalidField.set(null);
               }}
             />
             <label for="loss-proof-observation">{t("consignment-loss-proof-observation")}</label>
@@ -236,9 +249,14 @@ function LossForms(props: Parameters<typeof PositionLossEntry>[0]): JSX.Element 
               autocomplete="off"
               spellcheck={false}
               value={observationRef()}
+              aria-invalid={invalidField() === "loss-proof-observation" ? "true" : "false"}
+              aria-describedby={
+                invalidField() === "loss-proof-observation" ? "loss-proof-error" : undefined
+              }
               onInput={(event) => {
                 observationRef.set(event.currentTarget.value);
                 problem.set(null);
+                invalidField.set(null);
               }}
             />
             <label for="loss-proof-last-known">{t("consignment-loss-proof-last-known")}</label>
@@ -247,9 +265,14 @@ function LossForms(props: Parameters<typeof PositionLossEntry>[0]): JSX.Element 
               autocomplete="off"
               spellcheck={false}
               value={lastKnownRef()}
+              aria-invalid={invalidField() === "loss-proof-last-known" ? "true" : "false"}
+              aria-describedby={
+                invalidField() === "loss-proof-last-known" ? "loss-proof-error" : undefined
+              }
               onInput={(event) => {
                 lastKnownRef.set(event.currentTarget.value);
                 problem.set(null);
+                invalidField.set(null);
               }}
             />
             <label for="loss-proof-note">{t("consignment-loss-note-field")}</label>
@@ -259,12 +282,17 @@ function LossForms(props: Parameters<typeof PositionLossEntry>[0]): JSX.Element 
               spellcheck={false}
               rows={2}
               value={note()}
+              aria-invalid={invalidField() === "loss-proof-note" ? "true" : "false"}
+              aria-describedby={
+                invalidField() === "loss-proof-note" ? "loss-proof-error" : undefined
+              }
               onInput={(event) => {
                 note.set(event.currentTarget.value);
                 problem.set(null);
+                invalidField.set(null);
               }}
             />
-            <Problem problem={problem()} />
+            <Problem id="loss-proof-error" problem={problem()} />
             <button class="admin-btn-primary" type="submit" disabled={!canSubmit()}>
               {t("consignment-loss-proof-submit")}
             </button>
@@ -284,6 +312,7 @@ function LossForms(props: Parameters<typeof PositionLossEntry>[0]): JSX.Element 
                 props.proof.set(null);
                 reason.set("");
                 problem.set(null);
+                invalidField.set(null);
                 props.onFeedback(null);
               }}
             >
@@ -296,12 +325,17 @@ function LossForms(props: Parameters<typeof PositionLossEntry>[0]): JSX.Element 
               spellcheck={false}
               rows={2}
               value={reason()}
+              aria-invalid={invalidField() === "loss-confirm-reason" ? "true" : "false"}
+              aria-describedby={
+                invalidField() === "loss-confirm-reason" ? "loss-confirm-error" : undefined
+              }
               onInput={(event) => {
                 reason.set(event.currentTarget.value);
                 problem.set(null);
+                invalidField.set(null);
               }}
             />
-            <Problem problem={problem()} />
+            <Problem id="loss-confirm-error" problem={problem()} />
             <button class="admin-btn-danger" type="submit" disabled={!canSubmit()}>
               {t("consignment-loss-confirm-submit")}
             </button>
@@ -312,7 +346,33 @@ function LossForms(props: Parameters<typeof PositionLossEntry>[0]): JSX.Element 
   );
 }
 
+function firstInvalidProofField(input: {
+  readonly sourceKind: string;
+  readonly observationRef: string;
+  readonly lastKnownRef: string;
+  readonly privateNote: string;
+}): string | null {
+  const parsed = safeParse(LossProofFieldsSchema, {
+    source_kind: input.sourceKind,
+    observation_ref: input.observationRef,
+    last_known_ref: input.lastKnownRef,
+    private_note: input.privateNote,
+  });
+  if (parsed.success) return null;
+  switch (parsed.issues[0]?.path?.[0]?.key) {
+    case "observation_ref":
+      return "loss-proof-observation";
+    case "last_known_ref":
+      return "loss-proof-last-known";
+    case "private_note":
+      return "loss-proof-note";
+    default:
+      return "loss-proof-source";
+  }
+}
+
 function Problem(props: {
+  readonly id: string;
   readonly problem: "proof" | "required" | "invalid" | null;
 }): JSX.Element {
   const message = (): string | null => {
@@ -330,7 +390,7 @@ function Problem(props: {
   return (
     <Show when={message()}>
       {(text) => (
-        <p class="action-feedback action-feedback--error" role="alert">
+        <p id={props.id} class="action-feedback action-feedback--error" role="alert">
           {text()}
         </p>
       )}
