@@ -35,7 +35,7 @@
       --color-surface-raised: #f6f8fb;
       --color-border: #e3e8ef;
       --color-border-strong: #cbd5e1;
-      --color-border-control: #7e8da2;
+      --color-border-control: #6e7d92;
       --color-text: #101828;
       --color-text-muted: #566171;
       --color-accent: #245be8;
@@ -282,17 +282,30 @@
     text-decoration: none;
   }
 
-  .console-nav__link:hover,
   .console-nav__link:focus-visible {
     color: var(--color-text);
     background: var(--color-surface-raised);
     text-decoration: none;
   }
 
+  @media (hover: hover) {
+    .console-nav__link:hover:not([aria-current="page"]) {
+      color: var(--color-text);
+      background: var(--color-surface-raised);
+      text-decoration: none;
+    }
+  }
+
   .console-nav__link[aria-current="page"] {
     color: var(--color-accent);
-    background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+    background: var(--color-accent-muted);
     font-weight: 600;
+  }
+
+  @supports (background: color-mix(in srgb, black 10%, transparent)) {
+    .console-nav__link[aria-current="page"] {
+      background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+    }
   }
 
   .console-nav__link[aria-current="page"] .console-nav__icon {
