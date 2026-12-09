@@ -77,7 +77,7 @@ export function DeliveryTable(props: DeliveryTableProps): JSX.Element {
       />
       <div class="admin-delivery-table-wrap">
         <table class="admin-delivery-table" aria-label={t("page-deliveries-title")}>
-          <TableColumns layout="admin-deliveries" widths={[7, 9, 13, 11, 9, 7, 7, 6, 21, 10]} />
+          <TableColumns layout="admin-deliveries" widths={[7, 9, 12, 11, 9, 7, 7, 9, 19, 10]} />
           <thead>
             <tr>
               <SortableTh

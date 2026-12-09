@@ -50,6 +50,7 @@
   --admin-native-input-inline: var(--admin-space-input-inline);
   --admin-radius-button: 0.35rem;
   --admin-radius-input: 0.35rem;
+  --admin-control-height: 2.25rem;
 }
 
 /* 浅色主题下的 admin 专属 token：位于 surface 层，必须在这里覆盖，base 的 foundation 层覆盖不到。
@@ -415,16 +416,25 @@
 }
 
 .admin-mail-filters select {
-  padding: var(--admin-space-compact) var(--space-2);
+  min-block-size: var(--admin-control-height);
+  padding: var(--admin-native-input-block) var(--admin-native-input-inline);
+  border: var(--border-width) solid var(--color-input-border);
+  border-radius: var(--admin-radius-input);
+  color: var(--color-text);
+  background: var(--color-input-bg);
 }
 
 .admin-mail-world {
-  inline-size: 5.75rem;
+  min-inline-size: 6.5rem;
+  inline-size: auto;
+  max-inline-size: 100%;
 }
 
 .admin-mail-state-filter,
 .admin-mail-kind {
-  inline-size: 6.75rem;
+  min-inline-size: 7.5rem;
+  inline-size: auto;
+  max-inline-size: 100%;
 }
 
 .admin-mail-table {
@@ -449,6 +459,11 @@
   background: var(--color-surface);
 }
 
+.admin-mail-polling[open] {
+  inline-size: min(28rem, 100%);
+  box-shadow: var(--shadow-2);
+}
+
 .admin-mail-polling > summary {
   color: var(--color-accent);
   font-size: var(--text-base);
@@ -457,13 +472,51 @@
 
 .admin-mail-search {
   display: grid;
-  grid-template-columns: minmax(12rem, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--space-2);
   align-items: end;
+  inline-size: 100%;
+  min-inline-size: 0;
+  margin-block-start: var(--space-2);
 }
 
 .admin-mail-search label {
   grid-column: 1 / -1;
+  color: var(--color-text-muted);
+  font-size: var(--admin-text-label);
+}
+
+.admin-mail-search input {
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: var(--admin-control-height);
+  padding: var(--admin-native-input-block) var(--admin-native-input-inline);
+  border: var(--border-width) solid var(--color-input-border);
+  border-radius: var(--admin-radius-input);
+  color: var(--color-text);
+  background: var(--color-input-bg);
+}
+
+.admin-mail-search button {
+  min-block-size: var(--admin-control-height);
+  padding: var(--admin-space-compact) var(--admin-space-button-inline);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--admin-radius-button);
+  color: var(--color-text);
+  background: var(--color-surface-raised);
+  white-space: nowrap;
+}
+
+.admin-mail-search button:not(:disabled):focus-visible {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+@media (hover: hover) {
+  .admin-mail-search button:not(:disabled):hover {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+  }
 }
 
 .admin-mail-state {
@@ -539,6 +592,15 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+}
+
+.admin-poll-control select {
+  min-block-size: var(--admin-control-height);
+  padding: var(--admin-native-input-block) var(--admin-native-input-inline);
+  border: var(--border-width) solid var(--color-input-border);
+  border-radius: var(--admin-radius-input);
+  color: var(--color-text);
+  background: var(--color-input-bg);
 }
 
 /* 控件始终只有一组；窄屏排列由 mobile.css 单独维护。 */
@@ -661,8 +723,8 @@
 .admin-realtime-status select,
 .admin-realtime-filter input {
   box-sizing: border-box;
-  min-block-size: auto;
-  padding: var(--admin-space-compact) var(--space-2);
+  min-block-size: var(--admin-control-height);
+  padding: var(--admin-native-input-block) var(--admin-native-input-inline);
   border: var(--border-width) solid var(--color-input-border);
   border-radius: var(--admin-radius-input);
   color: var(--color-text);
@@ -682,6 +744,28 @@
 
 .admin-realtime-filter input {
   inline-size: min(100%, 20rem);
+}
+
+.admin-realtime-filter button {
+  min-block-size: var(--admin-control-height);
+  padding: var(--admin-space-compact) var(--admin-space-button-inline);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--admin-radius-button);
+  color: var(--color-text);
+  background: var(--color-surface-raised);
+  white-space: nowrap;
+}
+
+.admin-realtime-filter button:not(:disabled):focus-visible {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+@media (hover: hover) {
+  .admin-realtime-filter button:not(:disabled):hover {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+  }
 }
 
 .admin-realtime-table {
@@ -921,11 +1005,19 @@
   background: var(--color-status-error-muted);
 }
 
-.admin-panel input:not(:where(.ui-pager *)),
+.admin-panel input:not([type="checkbox"], [type="radio"], [type="hidden"]):not(:where(.ui-pager *)),
 .admin-panel select:not(:where(.ui-pager *)),
+.admin-panel__actions input:not([type="checkbox"], [type="radio"], [type="hidden"]):not(:where(.ui-pager *)),
+.admin-panel__actions select:not(:where(.ui-pager *)) {
+  min-block-size: var(--admin-control-height);
+  padding: var(--admin-native-input-block) var(--admin-native-input-inline);
+  border: var(--border-width) solid var(--color-input-border);
+  border-radius: var(--admin-radius-input);
+  color: var(--color-text);
+  background: var(--color-input-bg);
+}
+
 .admin-panel textarea,
-.admin-panel__actions input:not(:where(.ui-pager *)),
-.admin-panel__actions select:not(:where(.ui-pager *)),
 .admin-panel__actions textarea {
   min-block-size: auto;
   padding: var(--admin-space-compact) var(--admin-space-input-inline, 0.55rem);
@@ -1409,7 +1501,7 @@
 .admin-dashboard-page button:not(:where(.ui-pager *)),
 :where(.admin-shell .ui-dialog__panel, .admin-consignment-list, .admin-consignment-detail)
   button:not(:where(.ui-pager *, .ui-dialog__close)) {
-  min-block-size: var(--size-target);
+  min-block-size: var(--admin-control-height);
   padding: 0.35rem var(--admin-space-button-inline);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--admin-radius-button);
@@ -1470,6 +1562,10 @@
 .admin-btn-danger:disabled {
   cursor: not-allowed;
   opacity: 0.6;
+}
+
+.admin-shell :is(.admin-btn-primary, .admin-btn-secondary, .admin-btn-danger):not(:where(table *)) {
+  min-block-size: var(--admin-control-height);
 }
 
 /* 拍卖表保留旧版基线；lot 列表在同一变量体系内强化信息层级和响应式阅读。 */
@@ -1559,6 +1655,39 @@
   box-sizing: border-box;
   inline-size: 100%;
   min-inline-size: 0;
+  padding: var(--admin-native-input-block) var(--admin-native-input-inline);
+  border: var(--border-width) solid var(--color-input-border);
+  border-radius: var(--admin-radius-input);
+  color: var(--color-text);
+  background: var(--color-input-bg);
+  font: inherit;
+}
+
+.admin-auction-intake-form :is(input, select),
+.admin-auction-intake-form > button {
+  min-block-size: var(--admin-control-height);
+}
+
+.admin-auction-intake-form > button {
+  padding: var(--admin-space-compact) var(--admin-space-button-inline);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--admin-radius-button);
+  color: var(--color-text);
+  background: var(--color-surface-raised);
+  font: inherit;
+  white-space: nowrap;
+}
+
+.admin-auction-intake-form > button:not(:disabled):focus-visible {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+@media (hover: hover) {
+  .admin-auction-intake-form > button:not(:disabled):hover {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+  }
 }
 
 .admin-auction-intake-json {
@@ -1782,20 +1911,22 @@
 .admin-audit-filter select {
   box-sizing: border-box;
   inline-size: 100%;
-}
-
-.admin-audit-filter input {
-  padding: var(--admin-space-compact) var(--space-2);
-}
-
-.admin-audit-filter select {
-  padding-block: var(--admin-space-compact);
+  min-block-size: var(--admin-control-height);
+  padding: var(--admin-native-input-block) var(--admin-native-input-inline);
+  border: var(--border-width) solid var(--color-input-border);
+  border-radius: var(--admin-radius-input);
+  color: var(--color-text);
+  background: var(--color-input-bg);
 }
 
 .admin-audit-filter__actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+.admin-audit-filter__actions > button {
+  min-block-size: var(--admin-control-height);
 }
 
 .admin-delivery-page {
@@ -1825,8 +1956,8 @@
 
 .admin-delivery-filter select {
   inline-size: 8.875rem;
-  min-block-size: auto;
-  padding: var(--admin-space-compact) var(--space-2);
+  min-block-size: var(--admin-control-height);
+  padding: var(--admin-native-input-block) var(--admin-native-input-inline);
   border: var(--border-width) solid var(--color-input-border);
   border-radius: var(--admin-radius-input);
   color: var(--color-text);
@@ -1907,12 +2038,35 @@
 
 .admin-delivery-lookup input {
   inline-size: min(28rem, 100%);
-  padding: var(--admin-space-compact) var(--space-2);
+  min-block-size: var(--admin-control-height);
+  padding: var(--admin-native-input-block) var(--admin-native-input-inline);
   border: var(--border-width) solid var(--color-input-border);
   border-radius: var(--admin-radius-input);
   color: var(--color-text);
   background: var(--color-input-bg);
   font-family: var(--font-mono, monospace);
+}
+
+.admin-delivery-lookup > button {
+  min-block-size: var(--admin-control-height);
+  padding: var(--admin-space-compact) var(--admin-space-button-inline);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--admin-radius-button);
+  color: var(--color-text);
+  background: var(--color-surface-raised);
+  white-space: nowrap;
+}
+
+.admin-delivery-lookup > button:not(:disabled):focus-visible {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+@media (hover: hover) {
+  .admin-delivery-lookup > button:not(:disabled):hover {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+  }
 }
 
 .admin-delivery-detail-link {
@@ -1984,12 +2138,35 @@
 
 .admin-settlement-returns__lookup input {
   inline-size: min(28rem, 100%);
-  padding: var(--admin-space-compact) var(--space-2);
+  min-block-size: var(--admin-control-height);
+  padding: var(--admin-native-input-block) var(--admin-native-input-inline);
   border: var(--border-width) solid var(--color-input-border);
   border-radius: var(--admin-radius-input);
   color: var(--color-text);
   background: var(--color-input-bg);
   font-family: var(--font-mono, monospace);
+}
+
+.admin-settlement-returns__lookup > button {
+  min-block-size: var(--admin-control-height);
+  padding: var(--admin-space-compact) var(--admin-space-button-inline);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--admin-radius-button);
+  color: var(--color-text);
+  background: var(--color-surface-raised);
+  white-space: nowrap;
+}
+
+.admin-settlement-returns__lookup > button:not(:disabled):focus-visible {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+@media (hover: hover) {
+  .admin-settlement-returns__lookup > button:not(:disabled):hover {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+  }
 }
 
 .admin-settlement-returns__filters {
@@ -2002,7 +2179,8 @@
 
 .admin-settlement-returns__filters select {
   min-inline-size: 8.875rem;
-  padding: var(--admin-space-compact) var(--space-2);
+  min-block-size: var(--admin-control-height);
+  padding: var(--admin-native-input-block) var(--admin-native-input-inline);
   border: var(--border-width) solid var(--color-input-border);
   border-radius: var(--admin-radius-input);
   color: var(--color-text);
@@ -2393,11 +2571,17 @@
 
 .admin-users-filter input,
 .admin-users-filter select {
-  padding: var(--admin-space-compact) var(--space-2);
+  min-block-size: var(--admin-control-height);
+  padding: var(--admin-native-input-block) var(--admin-native-input-inline);
+  border: var(--border-width) solid var(--color-input-border);
+  border-radius: var(--admin-radius-input);
+  color: var(--color-text);
+  background: var(--color-input-bg);
 }
 
-.admin-users-filter input {
-  padding-block: var(--admin-space-compact);
+.admin-users-filter > button,
+.admin-users-renames-filter > button {
+  min-block-size: var(--admin-control-height);
 }
 
 .admin-users-renames-filter {
@@ -2417,7 +2601,12 @@
 .admin-users-renames-filter input {
   inline-size: 13.6875rem;
   box-sizing: border-box;
-  padding: var(--admin-space-compact) var(--space-2);
+  min-block-size: var(--admin-control-height);
+  padding: var(--admin-native-input-block) var(--admin-native-input-inline);
+  border: var(--border-width) solid var(--color-input-border);
+  border-radius: var(--admin-radius-input);
+  color: var(--color-text);
+  background: var(--color-input-bg);
 }
 
 .admin-users-table-wrap {
@@ -2716,7 +2905,16 @@
 }
 
 .admin-auction-filter select {
-  padding: var(--admin-space-compact) var(--space-2);
+  min-block-size: var(--admin-control-height);
+  padding: var(--admin-native-input-block) var(--admin-native-input-inline);
+  border: var(--border-width) solid var(--color-input-border);
+  border-radius: var(--admin-radius-input);
+  color: var(--color-text);
+  background: var(--color-input-bg);
+}
+
+.admin-auction-filter button {
+  min-block-size: var(--admin-control-height);
 }
 
 /* 状态刷新独立于拍卖表格，不挤占业务列或改变窄屏行结构。 */
@@ -3622,6 +3820,7 @@
   border: 0;
   font: inherit;
   color: inherit;
+  white-space: nowrap;
   cursor: pointer;
   background: none;
 }
@@ -3974,22 +4173,57 @@
 
 .admin-runtime-pause {
   grid-template-columns: minmax(0, 1.6fr) minmax(12rem, 0.7fr);
-  align-items: start;
+  align-items: end;
+}
+
+.admin-runtime-mm-notify {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
 }
 
 .admin-runtime-pause > h3,
 .admin-runtime-pause > .admin-panel__note,
-.admin-runtime-pause > .admin-shell__banner {
+.admin-runtime-pause > .admin-shell__banner,
+.admin-runtime-pause > p,
+.admin-runtime-mm-notify > h3,
+.admin-runtime-mm-notify > .admin-panel__note,
+.admin-runtime-mm-notify > .admin-shell__banner,
+.admin-runtime-mm-notify > p {
   grid-column: 1 / -1;
 }
 
-.admin-runtime-pause > button {
+:is(.admin-runtime-pause, .admin-runtime-mm-notify) label {
+  display: grid;
+  gap: var(--admin-space-label);
+  min-inline-size: 0;
+  color: var(--color-text-muted);
+  font-size: var(--admin-text-label);
+}
+
+:is(.admin-runtime-pause, .admin-runtime-mm-notify)
+  :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select) {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: var(--admin-control-height);
+  padding: var(--admin-native-input-block) var(--admin-native-input-inline);
+  border: var(--border-width) solid var(--color-input-border);
+  border-radius: var(--admin-radius-input);
+  color: var(--color-text);
+  background: var(--color-input-bg);
+}
+
+.admin-runtime-pause > button,
+.admin-runtime-mm-notify > button {
   justify-self: start;
+  align-self: end;
+  white-space: nowrap;
 }
 
 @media screen and (max-width: 48rem) {
   .admin-runtime-switches__entry,
-  .admin-runtime-pause {
+  .admin-runtime-pause,
+  .admin-runtime-mm-notify {
     grid-template-columns: 1fr;
   }
 }
@@ -4049,8 +4283,8 @@
 .admin-delivery-search :is(input, select) {
   inline-size: 100%;
   min-inline-size: 0;
-  min-block-size: 2.1rem;
-  padding: var(--admin-space-compact) var(--space-2);
+  min-block-size: var(--admin-control-height);
+  padding: var(--admin-native-input-block) var(--admin-native-input-inline);
   border: var(--border-width) solid var(--color-input-border);
   border-radius: var(--admin-radius-input);
   color: var(--color-text);
@@ -4066,8 +4300,9 @@
 
 .admin-delivery-search__actions > button {
   flex: 1 1 auto;
-  min-block-size: 2.1rem;
+  min-block-size: var(--admin-control-height);
   padding-inline: var(--space-3);
+  white-space: nowrap;
 }
 
 /* 玩家支持视图：只读汇总分区。 */
@@ -4120,6 +4355,23 @@
   gap: var(--space-3);
 }
 
+.admin-alert-console__filters label {
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--admin-space-label);
+  color: var(--color-text-muted);
+  font-size: var(--admin-text-label);
+}
+
+.admin-alert-console__filters select {
+  min-block-size: var(--admin-control-height);
+  padding: var(--admin-native-input-block) var(--admin-native-input-inline);
+  border: var(--border-width) solid var(--color-input-border);
+  border-radius: var(--admin-radius-input);
+  color: var(--color-text);
+  background: var(--color-input-bg);
+}
+
 .admin-alert-console__table td {
   vertical-align: top;
 }
@@ -4135,9 +4387,11 @@
 }
 
 .admin-alert-console__anchor {
+  display: inline-block;
+  max-inline-size: 100%;
   font-family: var(--font-mono);
   font-size: 0.85em;
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 
 .admin-alert-console__action-group {
@@ -4145,6 +4399,14 @@
   flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
+}
+
+.admin-alert-console__action-group select {
+  padding: var(--admin-space-tiny) var(--space-2);
+  border: var(--border-width) solid var(--color-input-border);
+  border-radius: var(--admin-radius-input);
+  color: var(--color-text);
+  background: var(--color-input-bg);
 }
 
 .admin-alert-console__ack,
@@ -4163,6 +4425,12 @@
 .admin-alert-console__reason input {
   flex: 1;
   max-inline-size: 32rem;
+  min-block-size: var(--admin-control-height);
+  padding: var(--admin-native-input-block) var(--admin-native-input-inline);
+  border: var(--border-width) solid var(--color-input-border);
+  border-radius: var(--admin-radius-input);
+  color: var(--color-text);
+  background: var(--color-input-bg);
 }
 
 /* 高密度表格在内容区滚动时保留列标题；偏移避开吸顶控制台顶栏。 */

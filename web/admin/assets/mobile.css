@@ -99,9 +99,13 @@
   }
 }
 @media screen and (max-width: 48rem) {
-  .admin-mail-polling {
+  .admin-mail-polling,
+  .admin-mail-polling[open] {
     position: static;
+    inline-size: auto;
     max-inline-size: none;
+    margin-block-start: var(--space-4);
+    box-shadow: none;
   }
 
   .admin-mail-search {
@@ -214,7 +218,9 @@
 
   .admin-users-filter,
   .admin-users-renames-filter,
-  .admin-delivery-filter {
+  .admin-delivery-filter,
+  .admin-delivery-lookup,
+  .admin-settlement-returns__lookup {
     align-items: stretch;
     flex-wrap: wrap;
     gap: var(--space-3);
@@ -222,14 +228,18 @@
 
   .admin-users-filter label,
   .admin-users-renames-filter label,
-  .admin-delivery-filter label {
+  .admin-delivery-filter label,
+  .admin-delivery-lookup label,
+  .admin-settlement-returns__lookup label {
     min-inline-size: 0;
     flex: 1 1 10rem;
   }
 
   .admin-users-filter :is(input, select),
   .admin-users-renames-filter input,
-  .admin-delivery-filter select {
+  .admin-delivery-filter select,
+  .admin-delivery-lookup input,
+  .admin-settlement-returns__lookup input {
     inline-size: 100%;
     min-inline-size: 0;
   }
@@ -382,6 +392,10 @@
 }
 /* 整个标签承接触控点击，不放大原生复选框本身；仍保留桌面紧凑的只读文字。 */
 @media screen and (max-width: 48rem), screen and (pointer: coarse) {
+  :root {
+    --admin-control-height: var(--size-target);
+  }
+
   .admin-runtime-color-multi__option,
   .admin-runtime-switch,
   .admin-setup__check {

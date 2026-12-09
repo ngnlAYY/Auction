@@ -121,7 +121,10 @@
   }
 
   :is(.admin-consignment-list, .admin-consignment-detail)
-    :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+    :where(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea):not(
+      :where(.ui-pager *)
+    ) {
+    box-sizing: border-box;
     min-inline-size: 0;
     padding: var(--admin-native-input-block) var(--admin-native-input-inline);
     border: var(--border-width) solid var(--color-input-border);
@@ -131,8 +134,22 @@
     font: inherit;
   }
 
-  :is(.admin-consignment-list, .admin-consignment-detail) select:not([multiple]) {
+  :is(.admin-consignment-list, .admin-consignment-detail)
+    :where(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select):not(
+      :where(.ui-pager *)
+    ) {
+    min-block-size: var(--admin-control-height);
+  }
+
+  :is(.admin-consignment-list, .admin-consignment-detail)
+    select:not([multiple]):not(:where(.ui-pager *)) {
     padding-inline-end: 1.75rem;
+  }
+
+  .admin-consignment-filters__seller > button,
+  .admin-consignment-filters__clear {
+    min-block-size: var(--admin-control-height);
+    white-space: nowrap;
   }
 
   .admin-consignment-list__table {
