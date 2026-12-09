@@ -30,7 +30,7 @@ import {
   settle,
   status,
 } from "./read-fixture.test";
-import { loadCatalog, loadDetail } from "./render-fixture.test";
+import { loadCatalog, loadDetail, loadOffersPanel } from "./render-fixture.test";
 
 const TS = "2026-12-06T00:00:00Z";
 const OFFER_ID = "00000000-0000-4000-8000-000000000801";
@@ -421,7 +421,18 @@ test("未登录访客可在公开详情页查看全部问答并发送匿名或�
     expect(page.text()).toContain("Unverified");
 
     const guestInput = page.find((node) => node.attributes.id === `comment-guest-${LISTING_A}`);
-    controlEvent(guestInput, "onInput", "GuestNick");
+    expect(guestInput?.attributes["aria-invalid"]).toBe("false");
+    expect(guestInput?.attributes["aria-describedby"]).toBeUndefined();
+    controlEvent(guestInput, "onInput", "https://hentaiverse.org/equip/42/0123456789");
+    const invalidGuestInput = page.find(
+      (node) => node.attributes.id === `comment-guest-${LISTING_A}`,
+    );
+    expect(invalidGuestInput?.attributes["aria-invalid"]).toBe("true");
+    expect(invalidGuestInput?.attributes["aria-describedby"]).toBe(
+      `comment-guest-${LISTING_A}-error`,
+    );
+
+    controlEvent(invalidGuestInput, "onInput", "GuestNick");
     controlEvent(
       page.find((node) => node.tag === "textarea"),
       "onInput",
@@ -431,6 +442,54 @@ test("未登录访客可在公开详情页查看全部问答并发送匿名或�
     await settle();
     expect(page.text()).toContain("GuestNick");
     expect(page.text()).toContain("带称呼游客留言");
+  } finally {
+    page.dispose();
+    transport.restore();
+  }
+});
+
+test("NoteField 超限/非法时更新计数器错误类，OfferPrice 关联提示与错误描述", async () => {
+  const { ListingOffersPanel } = await loadOffersPanel();
+  const transport = fakeFetch((request) => {
+    const { pathname } = request.url;
+    if (pathname === `/api/v2/consignment/listings/${LISTING_A}/offers`) {
+      return response({ listing_id: LISTING_A, offers: [] });
+    }
+    return response(null);
+  });
+
+  const page = await mountConsignment(
+    `/consignment/listings/${LISTING_A}`,
+    () =>
+      createComponent(ListingOffersPanel, {
+        userId: ALICE.user_id,
+        listingId: LISTING_A,
+        listingPrice: 200,
+        allowOffers: true,
+        canCreateOffer: true,
+        isSeller: false,
+        canUse: () => true,
+        onMutated: () => {},
+      }),
+    true,
+  );
+  try {
+    await settle();
+    const priceInput = () => page.find((node) => node.attributes.id === `offer-price-${LISTING_A}`);
+    expect(priceInput()?.attributes["aria-describedby"]).toBe(`offer-price-${LISTING_A}-hint`);
+    controlEvent(priceInput(), "onInput", "300");
+    expect(priceInput()?.attributes["aria-invalid"]).toBe("true");
+    expect(priceInput()?.attributes["aria-describedby"]).toBe(
+      `offer-price-${LISTING_A}-hint offer-price-${LISTING_A}-error`,
+    );
+
+    const noteArea = page.find((node) => node.attributes.id === `offer-note-${LISTING_A}`);
+    controlEvent(noteArea, "onInput", "https://hentaiverse.org/equip/42/0123456789");
+    expect(
+      page.find((node) =>
+        String(node.attributes.class).includes("public-consignment-note__counter--invalid"),
+      ),
+    ).not.toBeNull();
   } finally {
     page.dispose();
     transport.restore();

@@ -249,3 +249,125 @@ test("换号立即撤下旧私有行、取消重读并丢弃迟到的旧列表",
     transport.restore();
   }
 });
+
+test("本人挂单与订单在空列表和单页时隐藏分页器，越界订单页码自动写回地址栏", async () => {
+  const ownedTransport = fakeFetch(({ url }) => response(pageData(url, [], 0)));
+  const ownedPage = await mountPrivate(MINE);
+  try {
+    await settle();
+    const wrapper = ownedPage.find((node) => node.tag === "div" && node.attributes.hidden === true);
+    expect(wrapper).not.toBeNull();
+  } finally {
+    ownedPage.dispose();
+    ownedTransport.restore();
+  }
+
+  const ordersTransport = fakeFetch(({ url }) => {
+    const requestedPage = Number(url.searchParams.get("page"));
+    return response({
+      items: requestedPage === 1 ? [buyerOrder()] : [],
+      total: 1,
+      page: requestedPage,
+      page_size: Number(url.searchParams.get("page_size")),
+    });
+  });
+  const ordersPage = await mountPrivate("/consignment/orders?order_page=99");
+  try {
+    await settle();
+    await settle();
+    expect(ordersPage.location.searchParams.get("order_page")).toBeNull();
+    const wrapper = ordersPage.find(
+      (node) => node.tag === "div" && node.attributes.hidden === true,
+    );
+    expect(wrapper).not.toBeNull();
+  } finally {
+    ordersPage.dispose();
+    ordersTransport.restore();
+  }
+});
+
+test("本人挂单与订单筛选栏支持一键清空并回到第 1 页，列表行带有语义状态徽标", async () => {
+  const ownedTransport = fakeFetch(({ url }) =>
+    response(
+      pageData(
+        url,
+        [
+          listing("displayed", { listing_id: LISTING_A }),
+          listing("lookup_failed", { listing_id: LISTING_B }),
+        ],
+        25,
+      ),
+    ),
+  );
+  const ownedPage = await mountPrivate(
+    `${MINE}?consignment_world=main&consignment_mode=direct&consignment_page=2`,
+  );
+  try {
+    await settle();
+    expect(
+      ownedPage.find(
+        (node) =>
+          node.attributes.class === "public-consignment-badge public-consignment-badge--live",
+      ),
+    ).not.toBeNull();
+    expect(
+      ownedPage.find(
+        (node) =>
+          node.attributes.class === "public-consignment-badge public-consignment-badge--danger",
+      ),
+    ).not.toBeNull();
+    const clearBtn = ownedPage.find(
+      (node) =>
+        node.tag === "button" &&
+        node.attributes.class === "public-consignment-account__filters-clear",
+    );
+    expect(clearBtn).not.toBeNull();
+    controlEvent(clearBtn, "onClick");
+    await settle();
+    expect(ownedPage.location.search).toBe("");
+    expect(
+      ownedPage.find(
+        (node) =>
+          node.tag === "button" &&
+          node.attributes.class === "public-consignment-account__filters-clear",
+      ),
+    ).toBeNull();
+  } finally {
+    ownedPage.dispose();
+    ownedTransport.restore();
+  }
+
+  const ordersTransport = fakeFetch(({ url }) =>
+    response({
+      items: [buyerOrder()],
+      total: 25,
+      page: Number(url.searchParams.get("page")),
+      page_size: Number(url.searchParams.get("page_size")),
+    }),
+  );
+  const ordersPage = await mountPrivate(
+    "/consignment/orders?order_role=buyer&order_world=main&order_state=awaiting_payment&order_page=2",
+  );
+  try {
+    await settle();
+    await settle();
+    expect(
+      ordersPage.find(
+        (node) =>
+          node.attributes.class === "public-consignment-badge public-consignment-badge--warn",
+      ),
+    ).not.toBeNull();
+    const clearBtn = ordersPage.find(
+      (node) =>
+        node.tag === "button" &&
+        node.attributes.class === "public-consignment-account__filters-clear",
+    );
+    expect(clearBtn).not.toBeNull();
+    controlEvent(clearBtn, "onClick");
+    await settle();
+    expect(ordersPage.location.search).toBe("");
+  } finally {
+    ordersPage.dispose();
+    ordersTransport.restore();
+  }
+});

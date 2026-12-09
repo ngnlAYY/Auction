@@ -27,7 +27,7 @@ import {
   normalizeSafeNote,
 } from "../../api/consignment-note";
 import type { ConsignmentPrivateError } from "../../api/consignment-private";
-import { offerCancelReasonKey, offerStateKey } from "./labels";
+import { offerCancelReasonKey, offerStateBadgeClass, offerStateKey } from "./labels";
 import { orderHref } from "./order-labels";
 import { consignmentErrorMessage, PrivateReadError } from "./private-page";
 import { NoteField } from "./registration-controls";
@@ -93,6 +93,9 @@ export function ListingOffersPanel(props: {
     (list() ?? []).some((row) => row.buyer_user_id === props.userId && row.state === "pending");
 
   const parsedPrice = () => listingPrice(offerPriceInput(), 1, props.listingPrice - 1);
+  const priceInvalid = () => offerPriceInput() !== "" && parsedPrice() === null;
+  const priceHintId = () => `offer-price-${props.listingId}-hint`;
+  const priceErrorId = () => `offer-price-${props.listingId}-error`;
   const parsedCreateNote = () => normalizeSafeNote(offerNoteInput(), CONSIGNMENT_NOTE_MAX_BYTES);
   const parsedRejectNote = () =>
     normalizeSafeNote(rejectReasonInput(), CONSIGNMENT_REJECT_NOTE_MAX_BYTES);
@@ -325,19 +328,24 @@ export function ListingOffersPanel(props: {
                       inputmode="numeric"
                       autocomplete="off"
                       placeholder={t("consignment-price-placeholder")}
-                      aria-invalid={
-                        offerPriceInput() !== "" && parsedPrice() === null ? "true" : "false"
+                      aria-invalid={priceInvalid() ? "true" : "false"}
+                      aria-describedby={
+                        priceInvalid() ? `${priceHintId()} ${priceErrorId()}` : priceHintId()
                       }
                       value={offerPriceInput()}
                       onInput={(event) => offerPriceInput.set(event.currentTarget.value)}
                     />
-                    <p class="public-consignment-register__hint">
+                    <p id={priceHintId()} class="public-consignment-register__hint">
                       {t("consignment-offer-price-hint", {
                         max: formatCreditAmount(props.listingPrice - 1),
                       })}
                     </p>
-                    <Show when={offerPriceInput() !== "" && parsedPrice() === null}>
-                      <p class="public-consignment-register__error" role="alert">
+                    <Show when={priceInvalid()}>
+                      <p
+                        id={priceErrorId()}
+                        class="public-consignment-register__error"
+                        role="alert"
+                      >
                         {t("consignment-price-not-lower")}
                       </p>
                     </Show>
@@ -381,8 +389,12 @@ function OfferRow(props: {
   return (
     <li class="public-consignment-offers__item">
       <div class="public-consignment-offers__head">
-        <strong>{formatCreditAmount(props.offer.offered_price)}</strong>
-        <span class="public-consignment-badge">{t(offerStateKey(props.offer.state))}</span>
+        <strong class="public-consignment-offers__price">
+          {formatCreditAmount(props.offer.offered_price)}
+        </strong>
+        <span class={offerStateBadgeClass(props.offer.state)}>
+          {t(offerStateKey(props.offer.state))}
+        </span>
       </div>
       <p class="public-consignment-offers__meta">
         {`${props.offer.buyer_name} · `}

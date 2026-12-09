@@ -149,6 +149,30 @@ const OFFER_CANCEL_REASON_KEYS = {
   price_changed: "consignment-offer-cancel-price",
 } satisfies Record<OfferCancelReasonDto, string>;
 
+const VIEW_BADGE_TONES = {
+  resolving: "warn",
+  lookup_failed: "danger",
+  ineligible: "danger",
+  displayed: "live",
+  awaiting_deposit: "warn",
+  deposit_accepted: "warn",
+  available: "live",
+  sale_pending: "warn",
+  held_off_market: "warn",
+  withdrawal_pending: "warn",
+  expired: "muted",
+  closed: "muted",
+} satisfies Record<ListingViewV2["kind"], "live" | "warn" | "danger" | "muted">;
+
+const OFFER_STATE_BADGE_TONES = {
+  pending: "warn",
+  accepted: "live",
+  rejected: "danger",
+  withdrawn: "muted",
+  expired: "muted",
+  cancelled: "muted",
+} satisfies Record<OfferStateDto, "live" | "warn" | "danger" | "muted">;
+
 function isMappedWriteCode(code: string): code is keyof typeof WRITE_ERROR_KEYS {
   return Object.hasOwn(WRITE_ERROR_KEYS, code);
 }
@@ -191,6 +215,16 @@ export function offerStateKey(state: OfferStateDto): string {
 /** 砍价系统自动取消原因的译文键。 */
 export function offerCancelReasonKey(reason: OfferCancelReasonDto): string {
   return OFFER_CANCEL_REASON_KEYS[reason];
+}
+
+/** 挂单视图的语义状态徽标样式类。 */
+export function ownedViewBadgeClass(kind: ListingViewV2["kind"]): string {
+  return `public-consignment-badge public-consignment-badge--${VIEW_BADGE_TONES[kind]}`;
+}
+
+/** 砍价状态的语义徽标样式类。 */
+export function offerStateBadgeClass(state: OfferStateDto): string {
+  return `public-consignment-badge public-consignment-badge--${OFFER_STATE_BADGE_TONES[state]}`;
 }
 
 /** 本人重新上架页的站内地址；入口只在服务端 allowed_actions 含 relist 时出现。 */

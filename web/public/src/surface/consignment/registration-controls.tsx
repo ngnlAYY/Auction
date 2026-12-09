@@ -1,6 +1,7 @@
 // 登记页的页头、模式选择卡、共用表单字段与能力提示，账户登记与免登录登记共用。
 
 import type { ConsignmentStatus, ListingMode } from "@auction/contracts/dto/public/consignment";
+import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { Link } from "@auction/web-shared/router";
 import { rustTrim, utf8ByteLength } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
@@ -249,8 +250,8 @@ export function NoteField(props: {
   readonly onInput: (value: string) => void;
 }): JSX.Element {
   const limit = () => props.maxBytes ?? CONSIGNMENT_NOTE_MAX_BYTES;
-  const trimmedBytes = () => utf8ByteLength(rustTrim(props.value));
-  const parsed = () => normalizeSafeNote(props.value, limit());
+  const trimmedBytes = createValueMemo(() => utf8ByteLength(rustTrim(props.value)));
+  const parsed = createValueMemo(() => normalizeSafeNote(props.value, limit()));
   const hintId = () => `${props.id}-hint`;
   const errorId = () => `${props.id}-error`;
 
@@ -258,7 +259,15 @@ export function NoteField(props: {
     <div class="public-consignment-register__field">
       <div class="public-consignment-note__label-row">
         <label for={props.id}>{t("consignment-note-label")}</label>
-        <span class="public-consignment-note__counter">{`${trimmedBytes()} / ${limit()}`}</span>
+        <span
+          class={
+            parsed().ok
+              ? "public-consignment-note__counter"
+              : "public-consignment-note__counter public-consignment-note__counter--invalid"
+          }
+        >
+          {`${trimmedBytes()} / ${limit()}`}
+        </span>
       </div>
       <textarea
         id={props.id}

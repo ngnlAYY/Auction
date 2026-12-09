@@ -122,10 +122,15 @@ function bidForm(input: () => BidFormInput): JSX.Element {
   };
   // 说明文字为空（如已有代理授权）时不渲染说明节点，按钮也不引用它。
   const showBlockedReason = () => blocked() && blockedReason() !== "";
+  let amountInput: HTMLInputElement | undefined;
   const focusAmount = (element: HTMLInputElement) => {
+    amountInput = element;
     onSettled(() => {
       element.focus();
     });
+  };
+  const refocusAmount = () => {
+    amountInput?.focus();
   };
 
   return (
@@ -145,13 +150,11 @@ function bidForm(input: () => BidFormInput): JSX.Element {
           if (confirmation.amount > MAX_PUBLIC_BID_AMOUNT) {
             currentCommand.cancelConfirmation();
             validation.set(t("bid-invalid-amount"));
-
             return;
           }
           if (confirmation.amount < current.nextBid) {
             currentCommand.cancelConfirmation();
             validation.set(t("bid-below-minimum", { price: formatCreditAmount(current.nextBid) }));
-
             return;
           }
           pending = confirmation;
@@ -159,12 +162,12 @@ function bidForm(input: () => BidFormInput): JSX.Element {
           const value = parseBidUnits(amount());
           if (value === null) {
             validation.set(t("bid-invalid-amount"));
-
+            refocusAmount();
             return;
           }
           if (value < current.nextBid) {
             validation.set(t("bid-below-minimum", { price: formatCreditAmount(current.nextBid) }));
-
+            refocusAmount();
             return;
           }
           currentCommand.begin(value.toString(), (commandId) => ({

@@ -94,6 +94,7 @@ export function DetailsEditorDialog(props: {
     <Dialog
       title={t("consignment-edit-details")}
       closeLabel={t("dialog-cancel")}
+      busy={busy()}
       onClose={props.onClose}
     >
       <Show when={feedback()}>

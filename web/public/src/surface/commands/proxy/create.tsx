@@ -280,7 +280,7 @@ export function ProxyCreateForm(props: {
             // 再按一次 Enter 就成了关闭弹窗。编辑态的首选焦点仍是上限框。
             autofocus={confirming()}
             disabled={submitDisabled()}
-            aria-describedby={confirming() ? confirmationId() : ""}
+            aria-describedby={confirming() ? confirmationId() : undefined}
           >
             {confirming() ? t("proxy-create-confirm-submit") : t("proxy-create-submit")}
           </button>

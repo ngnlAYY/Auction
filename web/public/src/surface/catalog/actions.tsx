@@ -364,7 +364,7 @@ export function LiveCatalogActions(props: {
             // 图标按钮的可访问名称带拍品编号，逐行可区分；悬停提示保持简短动作名。
             aria-label={bidLabel()}
             title={t("catalog-bid")}
-            aria-describedby={bidDisabled() || hasPending() ? actionReasonId() : ""}
+            aria-describedby={bidDisabled() || hasPending() ? actionReasonId() : undefined}
             onClick={() => {
               // 已打开的模态命令不接受另一个入口替换负载或目标。
               if (!bidDisabled() && dialog !== null && dialog.peek() === null) {

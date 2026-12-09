@@ -79,7 +79,7 @@ export function useAuctionOpeningRefresh(
   const refreshedKey = createCell<string | null>(null);
   const needsTick = createValueMemo(() => {
     const current = opening();
-    return current !== null && current.shouldRefresh && refreshedKey() !== current.key;
+    return Boolean(current?.shouldRefresh && refreshedKey() !== current.key);
   });
   const tick = useConditionalSecondTick(needsTick);
   createEffect(
@@ -90,8 +90,7 @@ export function useAuctionOpeningRefresh(
     ({ current }) => {
       // 预览没有 WebSocket，开场时先失效 TTL 内的旧快照，再推进权威读取代号。
       if (
-        current !== null &&
-        current.shouldRefresh &&
+        current?.shouldRefresh &&
         refreshedKey.peek() !== current.key &&
         visibility.isVisible() &&
         current.opensAt !== null &&

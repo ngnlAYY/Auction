@@ -307,6 +307,7 @@ function BuyerCommentForm(props: {
   readonly onInput: (value: string) => void;
   readonly onSubmit: () => void;
 }): JSX.Element {
+  const guestErrorId = () => `comment-guest-${props.listingId}-error`;
   const guestInvalid = () => props.isAnonymous && !normalizeCommentGuestName(props.guestName).ok;
   const invalid = () => {
     const res = normalizeSafeNote(props.draft, CONSIGNMENT_NOTE_MAX_BYTES);
@@ -329,12 +330,14 @@ function BuyerCommentForm(props: {
             id={`comment-guest-${props.listingId}`}
             type="text"
             class="public-consignment-comments__guest-input"
+            aria-invalid={guestInvalid() ? "true" : "false"}
+            aria-describedby={guestInvalid() ? guestErrorId() : undefined}
             value={props.guestName}
             placeholder={t("consignment-comment-guest-name-placeholder")}
             onInput={(event) => props.onGuestNameInput(event.currentTarget.value)}
           />
           <Show when={guestInvalid()}>
-            <p class="public-consignment-register__error" role="alert">
+            <p id={guestErrorId()} class="public-consignment-register__error" role="alert">
               {t("consignment-invalid-note")}
             </p>
           </Show>

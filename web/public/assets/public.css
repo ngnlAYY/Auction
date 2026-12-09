@@ -45,7 +45,7 @@
 }
 
 :is(.public-shell, .public-console)
-  input:not([type="checkbox"], [type="radio"], [type="hidden"]) {
+  :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea) {
   border: var(--border-width) solid var(--color-border-control);
   border-radius: var(--public-control-radius);
   background-color: var(--color-surface-raised);
@@ -54,13 +54,13 @@
 }
 
 :is(.public-shell, .public-console)
-  input:not([type="checkbox"], [type="radio"], [type="hidden"])::placeholder {
+  :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea)::placeholder {
   color: var(--color-text-muted);
   opacity: 1;
 }
 
 :is(.public-shell, .public-console)
-  :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select):focus-visible {
+  :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea):focus-visible {
   border-color: var(--color-accent);
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
@@ -70,14 +70,15 @@
   :is(.public-shell, .public-console)
     :is(
       input:not([type="checkbox"], [type="radio"], [type="hidden"]),
-      select
+      select,
+      textarea
     ):hover:not(:disabled):not([aria-invalid="true"]) {
     border-color: var(--color-accent);
   }
 }
 
 :is(.public-shell, .public-console)
-  :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select):disabled {
+  :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea):disabled {
   cursor: not-allowed;
   opacity: 0.6;
 }
@@ -533,8 +534,10 @@
   background: transparent;
 }
 
-.public-account-session-trigger:hover {
-  background: var(--color-surface-raised);
+@media (hover: hover) {
+  .public-account-session-trigger:hover {
+    background: var(--color-surface-raised);
+  }
 }
 
 .public-account-session-avatar {
@@ -611,10 +614,12 @@
   white-space: nowrap;
 }
 
-.public-account-session-item:hover {
-  color: var(--color-accent);
-  background: var(--color-surface-raised);
-  text-decoration: none;
+@media (hover: hover) {
+  .public-account-session-item:hover {
+    color: var(--color-accent);
+    background: var(--color-surface-raised);
+    text-decoration: none;
+  }
 }
 
 .public-account-session-item:disabled {
@@ -2405,8 +2410,14 @@
   box-shadow: inset var(--space-1) 0 0 var(--color-live);
 }
 
-.public-auction-catalog tbody tr.public-auction-catalog__leading:is(:hover, :focus-within) {
+.public-auction-catalog tbody tr.public-auction-catalog__leading:focus-within {
   background: color-mix(in srgb, var(--color-live) 18%, var(--color-surface));
+}
+
+@media (hover: hover) {
+  .public-auction-catalog tbody tr.public-auction-catalog__leading:hover {
+    background: color-mix(in srgb, var(--color-live) 18%, var(--color-surface));
+  }
 }
 
 .public-auction-catalog tbody tr[data-detail-open="true"] {
@@ -4417,9 +4428,14 @@
   font-variant-numeric: tabular-nums;
 }
 
-.public-compensation-round:hover > td,
 .public-compensation-round--open > td {
   background: var(--color-surface-raised);
+}
+
+@media (hover: hover) {
+  .public-compensation-round:hover > td {
+    background: var(--color-surface-raised);
+  }
 }
 
 .public-compensation-round--open > td {
@@ -4438,9 +4454,14 @@
   color: var(--color-text-muted);
 }
 
-.public-compensation-expand:hover,
 .public-compensation-expand[aria-expanded="true"] {
   color: var(--color-accent);
+}
+
+@media (hover: hover) {
+  .public-compensation-expand:hover {
+    color: var(--color-accent);
+  }
 }
 
 /* 展开/折叠指示：折叠时指向右侧，展开后转向下方；纯 CSS 绘制，不依赖字体字形。
@@ -4952,8 +4973,10 @@
   border-block-end: 0;
 }
 
-.public-auction-catalog__table tbody tr:hover td {
-  background: var(--color-surface-raised);
+@media (hover: hover) {
+  .public-auction-catalog__table tbody tr:hover td {
+    background: var(--color-surface-raised);
+  }
 }
 
 .public-auction-catalog__table tbody tr:focus-visible td {
@@ -4971,8 +4994,14 @@
   background: color-mix(in srgb, var(--color-live) 10%, var(--color-surface));
 }
 
-.public-auction-catalog__table tbody tr.public-auction-catalog__leading:is(:hover, :focus-within) td {
+.public-auction-catalog__table tbody tr.public-auction-catalog__leading:focus-within td {
   background: color-mix(in srgb, var(--color-live) 18%, var(--color-surface));
+}
+
+@media (hover: hover) {
+  .public-auction-catalog__table tbody tr.public-auction-catalog__leading:hover td {
+    background: color-mix(in srgb, var(--color-live) 18%, var(--color-surface));
+  }
 }
 
 /* 色条落在第一个可见单元格上：列设置可以隐藏编号列，色条仍贴着行的左缘。 */
@@ -5025,10 +5054,12 @@
   white-space: nowrap;
 }
 
-.public-auction-catalog__actions-list > a:hover,
-.public-auction-catalog__actions-list > button:hover:not(:disabled) {
-  color: var(--color-accent);
-  border-color: var(--color-accent);
+@media (hover: hover) {
+  .public-auction-catalog__actions-list > a:hover,
+  .public-auction-catalog__actions-list > button:hover:not(:disabled) {
+    color: var(--color-accent);
+    border-color: var(--color-accent);
+  }
 }
 
 .public-auction-catalog__actions-list > button:not(:disabled) {
@@ -5120,10 +5151,12 @@
 }
 
 /* 领先行的底色在悬停时只加深，不被悬停底色替换（与拍卖目录的行状态一致）。 */
-.public-account-table > tbody > tr.public-account-leading:hover,
-.public-auction-bid-log-table > tbody > tr.public-auction-bid-log-leading:hover,
-.public-auction-lot__table tbody tr.public-auction-lot__leading:hover {
-  background: color-mix(in srgb, var(--color-live) 18%, var(--color-surface));
+@media (hover: hover) {
+  .public-account-table > tbody > tr.public-account-leading:hover,
+  .public-auction-bid-log-table > tbody > tr.public-auction-bid-log-leading:hover,
+  .public-auction-lot__table tbody tr.public-auction-lot__leading:hover {
+    background: color-mix(in srgb, var(--color-live) 18%, var(--color-surface));
+  }
 }
 
 /* 出价记录与履约进度的世界/场次选择与本场摘要、拍品筛选合并为一张筛选面板，与拍卖页的工具条

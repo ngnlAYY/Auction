@@ -443,16 +443,28 @@ function SellerActions(props: {
                     {t("consignment-price")}
                     <input
                       inputmode="numeric"
+                      aria-invalid={parsedPrice() === null ? "true" : "false"}
+                      aria-describedby={
+                        parsedPrice() === null
+                          ? "consignment-reprice-error"
+                          : "consignment-reprice-hint"
+                      }
                       value={price()}
                       onInput={(event) => price.set(event.currentTarget.value)}
                     />
                   </label>
                   <Show when={parsedPrice() === null}>
-                    <p role="alert">{t("consignment-invalid-price")}</p>
+                    <p id="consignment-reprice-error" role="alert">
+                      {t("consignment-invalid-price")}
+                    </p>
                   </Show>
                   <Show when={parsedPrice()}>
                     {(value) => (
-                      <p class="public-consignment-account__price-hint" role="status">
+                      <p
+                        id="consignment-reprice-hint"
+                        class="public-consignment-account__price-hint"
+                        role="status"
+                      >
                         {`= ${formatCreditAmount(value())} (${t("price-exact", { amount: formatCreditAmountFull(value()) })})`}
                       </p>
                     )}
