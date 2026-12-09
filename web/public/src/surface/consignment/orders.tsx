@@ -27,7 +27,13 @@ import {
 import { DEFAULT_PAGE_SIZE, PUBLIC_PAGE_SIZES } from "../pagination";
 import { publicOffsetLastPage } from "../pagination/parameters";
 import { consignmentWorldLabel } from "./filters";
-import { orderHref, orderKindKey, orderRoleKey, orderStateKey } from "./order-labels";
+import {
+  orderHref,
+  orderKindKey,
+  orderRoleKey,
+  orderStateBadgeClass,
+  orderStateKey,
+} from "./order-labels";
 import { PrivateConsignmentPage, PrivateReadError } from "./private-page";
 import { useConsignmentRefresh } from "./refresh";
 
@@ -161,7 +167,14 @@ function OwnedOrders(props: {
                         </For>
                       </ul>
                     </Show>
-                    <OrderPager query={filter()} total={page().total} onChange={location.push} />
+                    <div hidden={filter().page === 1 && page().total <= filter().pageSize}>
+                      <OrderPager
+                        query={filter()}
+                        total={page().total}
+                        onChange={location.push}
+                        onClamp={location.replace}
+                      />
+                    </div>
                   </>
                 )}
               </Match>
@@ -233,6 +246,25 @@ function OrderFilter(props: {
           </For>
         </select>
       </label>
+      <Show
+        when={props.query.role !== null || props.query.world !== null || props.query.state !== null}
+      >
+        <button
+          type="button"
+          class="public-consignment-account__filters-clear"
+          onClick={() =>
+            props.onChange({
+              ...props.query,
+              role: null,
+              world: null,
+              state: null,
+              page: 1,
+            })
+          }
+        >
+          {t("history-filter-clear")}
+        </button>
+      </Show>
     </div>
   );
 }
@@ -240,12 +272,39 @@ function OrderFilter(props: {
 function OrderRow(props: { readonly order: OrderV2 }): JSX.Element {
   return (
     <li class="public-consignment-account__row">
-      <Link href={orderHref(props.order.contract_id)}>{t(orderKindKey(props.order.kind))}</Link>
-      <span>{t(orderRoleKey(props.order.role))}</span>
-      <span>{consignmentWorldLabel(props.order.world)}</span>
-      <strong>{t(orderStateKey(props.order.order_state))}</strong>
-      <Show when={props.order.price}>{(price) => <span>{formatCreditAmount(price())}</span>}</Show>
-      <Show when={props.order.deadline_at}>{(deadline) => <Time value={deadline()} />}</Show>
+      <div class="public-consignment-account__row-main">
+        <div class="public-consignment-account__row-head">
+          <Link
+            class="public-consignment-account__row-title"
+            href={orderHref(props.order.contract_id)}
+          >
+            {t(orderKindKey(props.order.kind))}
+          </Link>
+          <span class={orderStateBadgeClass(props.order.order_state)}>
+            {t(orderStateKey(props.order.order_state))}
+          </span>
+        </div>
+        <div class="public-consignment-account__row-meta">
+          <span>{t(orderRoleKey(props.order.role))}</span>
+          <span aria-hidden="true">·</span>
+          <span>{consignmentWorldLabel(props.order.world)}</span>
+          <Show when={props.order.deadline_at}>
+            {(deadline) => (
+              <>
+                <span aria-hidden="true">·</span>
+                <Time value={deadline()} />
+              </>
+            )}
+          </Show>
+        </div>
+      </div>
+      <Show when={props.order.price}>
+        {(price) => (
+          <div class="public-consignment-account__row-side">
+            <span class="public-consignment-account__row-price">{formatCreditAmount(price())}</span>
+          </div>
+        )}
+      </Show>
     </li>
   );
 }
@@ -254,6 +313,7 @@ function OrderPager(props: {
   readonly query: OwnedOrderQuery;
   readonly total: number;
   readonly onChange: (query: OwnedOrderQuery) => void;
+  readonly onClamp: (query: OwnedOrderQuery) => void;
 }): JSX.Element {
   // 与挂单列表同样复用底层控件，不写拍卖 URL 与页长偏好。
   return (
@@ -285,7 +345,7 @@ function OrderPager(props: {
       pageSizeApplyLabel={t("pagination-apply")}
       pageSizeInvalidLabel={t("pagination-size-limit", { maximum: String(MAX_PUBLIC_PAGE_SIZE) })}
       onPageChange={(page) => props.onChange({ ...props.query, page })}
-      onPageClamp={() => true}
+      onPageClamp={(page) => props.onClamp({ ...props.query, page })}
       onPageSizeChange={(pageSize) => props.onChange({ ...props.query, page: 1, pageSize })}
     />
   );

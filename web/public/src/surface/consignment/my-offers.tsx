@@ -23,7 +23,12 @@ import {
 import { CONSIGNMENT_REJECT_NOTE_MAX_BYTES, normalizeSafeNote } from "../../api/consignment-note";
 import type { ConsignmentPrivateError } from "../../api/consignment-private";
 import { consignmentWorldLabel } from "./filters";
-import { listingModeKey, offerCancelReasonKey, offerStateKey } from "./labels";
+import {
+  listingModeKey,
+  offerCancelReasonKey,
+  offerStateBadgeClass,
+  offerStateKey,
+} from "./labels";
 import { NotificationPreferencePanel } from "./notification-preference";
 import { orderHref } from "./order-labels";
 import {
@@ -250,19 +255,27 @@ function OfferSection(props: {
             {(item) => (
               <li class="public-consignment-offers__item">
                 <div class="public-consignment-offers__head">
-                  <Link
-                    href={
-                      props.isSeller
-                        ? ownedConsignmentHref(item().listing_id)
-                        : `/consignment/listings/${item().listing_id}`
-                    }
-                  >
-                    {item().equipment_name}
-                  </Link>
-                  <span class="public-consignment-badge">{t(offerStateKey(item().state))}</span>
+                  <div class="public-consignment-offers__title-group">
+                    <Link
+                      class="public-consignment-offers__title"
+                      href={
+                        props.isSeller
+                          ? ownedConsignmentHref(item().listing_id)
+                          : `/consignment/listings/${item().listing_id}`
+                      }
+                    >
+                      {item().equipment_name}
+                    </Link>
+                    <span class={offerStateBadgeClass(item().state)}>
+                      {t(offerStateKey(item().state))}
+                    </span>
+                  </div>
+                  <span class="public-consignment-offers__price">
+                    {`${formatCreditAmount(item().offered_price)} / ${formatCreditAmount(item().listing_price)}`}
+                  </span>
                 </div>
                 <p class="public-consignment-offers__meta">
-                  {`${consignmentWorldLabel(item().world_id)} · ${t(listingModeKey(item().listing_mode))} · ${formatCreditAmount(item().offered_price)} / ${formatCreditAmount(item().listing_price)} · `}
+                  {`${consignmentWorldLabel(item().world_id)} · ${t(listingModeKey(item().listing_mode))} · `}
                   <Time value={item().created_at} />
                 </p>
                 <Show when={item().note}>
@@ -284,7 +297,12 @@ function OfferSection(props: {
                 </Show>
                 <Show when={item().contract_id}>
                   {(contractId) => (
-                    <Link href={orderHref(contractId())}>{t("consignment-offer-view-order")}</Link>
+                    <Link
+                      class="public-consignment-offers__order-link"
+                      href={orderHref(contractId())}
+                    >
+                      {t("consignment-offer-view-order")}
+                    </Link>
                   )}
                 </Show>
                 <Show when={item().state === "pending"}>

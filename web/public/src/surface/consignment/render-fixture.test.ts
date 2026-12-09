@@ -76,6 +76,12 @@ export async function loadCatalog() {
   return module;
 }
 
+/** 编译真实砍价面板及其模板子树。 */
+export async function loadOffersPanel() {
+  const module: typeof import("./offer-panel") = await load("./offer-panel.tsx");
+  return module;
+}
+
 /** 编译导航和路由出口，但不预先执行寄售页面加载器。 */
 export async function loadNavigation() {
   const { NavigationLinks }: typeof import("../presentation") = await load(

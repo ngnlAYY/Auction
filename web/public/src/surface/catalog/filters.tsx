@@ -101,7 +101,7 @@ export function CatalogGroupFilters(props: {
               placeholder={t("filter-level-unlimited")}
               aria-invalid={invalid() ? "true" : "false"}
               aria-description={t("filter-level-hint")}
-              aria-describedby={invalid() ? "public-catalog-level-error" : ""}
+              aria-describedby={invalid() ? "public-catalog-level-error" : undefined}
               onInput={(event) => {
                 maximum.set(event.currentTarget.value);
                 invalid.set(false);

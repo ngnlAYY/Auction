@@ -34,6 +34,7 @@ import {
   listingReasonKey,
   listingStateKey,
   listingViewKey,
+  ownedViewBadgeClass,
   relistConsignmentHref,
 } from "./labels";
 import { NotificationPreferencePanel } from "./notification-preference";
@@ -164,12 +165,14 @@ function OwnedListings(props: {
                           </For>
                         </ul>
                       </Show>
-                      <OwnedPager
-                        query={filter()}
-                        total={page().total}
-                        onChange={location.push}
-                        onClamp={location.replace}
-                      />
+                      <div hidden={filter().page === 1 && page().total <= filter().pageSize}>
+                        <OwnedPager
+                          query={filter()}
+                          total={page().total}
+                          onChange={location.push}
+                          onClamp={location.replace}
+                        />
+                      </div>
                     </>
                   )}
                 </Match>
@@ -254,6 +257,25 @@ function StateFilter(props: {
           </For>
         </select>
       </label>
+      <Show
+        when={props.query.world !== null || props.query.mode !== null || props.query.state !== null}
+      >
+        <button
+          type="button"
+          class="public-consignment-account__filters-clear"
+          onClick={() =>
+            props.onChange({
+              ...props.query,
+              world: null,
+              mode: null,
+              state: null,
+              page: 1,
+            })
+          }
+        >
+          {t("history-filter-clear")}
+        </button>
+      </Show>
     </div>
   );
 }
@@ -266,20 +288,42 @@ function OwnedRow(props: { readonly listing: OwnedListingV2 }): JSX.Element {
   };
   return (
     <li class="public-consignment-account__row">
-      <Link href={ownedConsignmentHref(props.listing.listing_id)}>
-        {ownedEquipment(view())?.name ?? `#${props.listing.external_equipment_id}`}
-      </Link>
-      <span>{consignmentWorldLabel(props.listing.world_id)}</span>
-      <span>{t(listingModeKey(props.listing.mode))}</span>
-      <strong>{t(listingViewKey(view().kind))}</strong>
-      <span>{formatCreditAmount(props.listing.price)}</span>
-      <Time value={props.listing.updated_at} />
-      <Show when={reason()}>{(reason) => <span>{t(listingReasonKey(reason()))}</span>}</Show>
-      <Show when={props.listing.allowed_actions.includes("relist")}>
-        <Link href={relistConsignmentHref(props.listing.listing_id)}>
-          {t("consignment-relist")}
-        </Link>
-      </Show>
+      <div class="public-consignment-account__row-main">
+        <div class="public-consignment-account__row-head">
+          <Link
+            class="public-consignment-account__row-title"
+            href={ownedConsignmentHref(props.listing.listing_id)}
+          >
+            {ownedEquipment(view())?.name ?? `#${props.listing.external_equipment_id}`}
+          </Link>
+          <span class={ownedViewBadgeClass(view().kind)}>{t(listingViewKey(view().kind))}</span>
+        </div>
+        <div class="public-consignment-account__row-meta">
+          <span>{consignmentWorldLabel(props.listing.world_id)}</span>
+          <span aria-hidden="true">·</span>
+          <span>{t(listingModeKey(props.listing.mode))}</span>
+          <span aria-hidden="true">·</span>
+          <Time value={props.listing.updated_at} />
+        </div>
+        <Show when={reason()}>
+          {(reason) => (
+            <p class="public-consignment-account__row-reason">{t(listingReasonKey(reason()))}</p>
+          )}
+        </Show>
+      </div>
+      <div class="public-consignment-account__row-side">
+        <span class="public-consignment-account__row-price">
+          {formatCreditAmount(props.listing.price)}
+        </span>
+        <Show when={props.listing.allowed_actions.includes("relist")}>
+          <Link
+            class="public-consignment-account__row-action"
+            href={relistConsignmentHref(props.listing.listing_id)}
+          >
+            {t("consignment-relist")}
+          </Link>
+        </Show>
+      </div>
     </li>
   );
 }

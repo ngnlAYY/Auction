@@ -256,7 +256,7 @@ export function ProxyAuthorizationForm(props: {
               // 确认视图的首选焦点是确认按钮，而不是弹窗右上角的关闭按钮。
               autofocus={confirming()}
               disabled={submitDisabled()}
-              aria-describedby={confirming() ? confirmationId() : ""}
+              aria-describedby={confirming() ? confirmationId() : undefined}
             >
               {confirming() ? t("proxy-lower-confirm-submit") : t("proxy-lower-submit")}
             </button>

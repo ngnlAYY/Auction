@@ -49,6 +49,17 @@ const KIND_KEYS = {
   withdrawal: "consignment-order-kind-withdrawal",
 } satisfies Record<OrderKindV2, string>;
 
+const ORDER_STATE_BADGE_TONES = {
+  awaiting_payment: "warn",
+  awaiting_handoff: "warn",
+  awaiting_payout: "warn",
+  refunding: "warn",
+  withdrawing: "warn",
+  completed: "live",
+  cancelled: "muted",
+  reconcile: "danger",
+} satisfies Record<OrderStateV2, "live" | "warn" | "danger" | "muted">;
+
 // 只列出有专用译文的确定拒绝；其余走通用寄售错误文案。
 const PURCHASE_ERROR_KEYS = {
   price_changed: "consignment-purchase-price-changed",
@@ -70,6 +81,11 @@ const PURCHASE_ERROR_KEYS = {
 /** 订单总体状态的译文键。 */
 export function orderStateKey(state: OrderStateV2): string {
   return STATE_KEYS[state];
+}
+
+/** 订单总体状态的语义徽标样式类。 */
+export function orderStateBadgeClass(state: OrderStateV2): string {
+  return `public-consignment-badge public-consignment-badge--${ORDER_STATE_BADGE_TONES[state]}`;
 }
 
 /** 各阶段的译文键。 */

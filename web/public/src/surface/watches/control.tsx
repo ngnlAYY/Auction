@@ -147,7 +147,7 @@ export function LotWatchButton(props: {
             type="button"
             aria-pressed={watched() ? "true" : "false"}
             aria-label={t("watch-toggle", { code: props.lotCode })}
-            aria-describedby={error() !== null ? errorId() : ""}
+            aria-describedby={error() !== null ? errorId() : undefined}
             disabled={toggleState().disabled}
             onClick={toggle}
           >
