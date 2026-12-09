@@ -36,6 +36,26 @@ impl OwnedCommandReadV2 for DatabaseStore {
                 .map_err(WriteError::into_application)
         })
     }
+
+    fn has_anonymous_comment_v2(&self, command_id: CommandId) -> ConsignmentFuture<'_, bool> {
+        Box::pin(async move {
+            let exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS (
+                     SELECT 1 FROM public.consignment_commands
+                     WHERE command_id = $1
+                       AND schema_version = 2
+                       AND actor_kind = 'anonymous'
+                       AND operation = 'create_comment'
+                 )",
+            )
+            .bind(command_id.as_uuid())
+            .fetch_one(self.pool())
+            .await
+            .map_err(WriteError::from)
+            .map_err(WriteError::into_application)?;
+            Ok(exists)
+        })
+    }
 }
 
 async fn owned_command_v2(

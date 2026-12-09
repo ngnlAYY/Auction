@@ -12,21 +12,22 @@ use auction_application::consignment::{
     AcceptOfferCommand, AcceptOfferReceipt, CommentActor, CommentAuthorRole, ConsignmentError,
     ConsignmentNotificationPreferenceError, ConsignmentNotificationPreferencePort,
     CreateCommentCommand, CreateCommentOutcome, CreateCommentRejection, CreateOfferCommand,
-    ListingBusinessRejection, ListingCommentStore, ListingDetailsStore, ListingOfferStore,
-    OfferDecisionOutcome, OwnedCommandReadV2, OwnedCommandV2, PublicCatalogReadV2,
-    PublicListingQuery, RejectOfferCommand, RepriceListingCommand, SellerListingTarget,
-    SetConsignmentNotificationPreferenceCommand, UpdateListingDetailsCommand,
-    UpdateListingDetailsOutcome, WithdrawListingCommand, WithdrawOfferCommand,
+    CustodyControlStore, ListingBusinessRejection, ListingCommentStore, ListingDelistReason,
+    ListingDetailsStore, ListingOfferStore, OfferDecisionOutcome, OwnedCommandReadV2,
+    OwnedCommandV2, PublicCatalogReadV2, PublicListingQuery, RejectOfferCommand,
+    RepriceListingCommand, SellerListingTarget, SetConsignmentNotificationPreferenceCommand,
+    SetOperationsHoldCommand, UpdateListingDetailsCommand, UpdateListingDetailsOutcome,
+    WithdrawListingCommand, WithdrawOfferCommand,
 };
 use auction_application::core::RequestHash;
 use auction_application::operations::AuditFailureMode;
 use auction_application::runtime_switches::{RuntimeSwitchRole, RuntimeSwitches};
 use auction_domain::consignment::{
-    CommentBody, CommentGuestName, ConsignmentMmNotificationPreference, ListingNote, ListingPrice,
-    ListingVersion, OfferCancelReason, OfferDecisionNote, OfferRejection, OfferState,
+    CommentBody, CommentGuestName, ConsignmentMmNotificationPreference, FeeBps, ListingNote,
+    ListingPrice, ListingVersion, OfferCancelReason, OfferDecisionNote, OfferRejection, OfferState,
 };
 use auction_domain::{CommandId, ConsignmentContractId, UserId};
-use auction_storage::PurchaseRepository;
+use auction_storage::{DepositRepository, DepositSettings, PurchaseRepository};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
@@ -1123,4 +1124,150 @@ async fn postgres_double_gated_mm_notifications_and_preference_cas() {
         category: None,
         name: None,
     };
+}
+
+#[tokio::test]
+async fn postgres_has_anonymous_comment_v2_and_comment_write_respects_hold_and_lot_collision() {
+    let fixture = Fixture::available().await;
+    let store = &fixture.runtime;
+
+    // 1. 先创建一笔匿名留言和一笔实名留言，核对 has_anonymous_comment_v2 精准识别匿名留言命令。
+    let anon_cmd = cmd_id(901);
+    let buyer_cmd = cmd_id(902);
+    let c_anon = store
+        .create_comment(CreateCommentCommand {
+            command_id: anon_cmd,
+            request_hash: hash_byte(0x91),
+            listing_id: fixture.listing,
+            actor: CommentActor::Anonymous { guest_name: None },
+            target_thread_id: None,
+            body: CommentBody::new("Anon comment").expect("正文"),
+            request_id: None,
+        })
+        .await
+        .expect("匿名留言");
+    assert!(matches!(c_anon, CreateCommentOutcome::Accepted(_)));
+
+    let c_buyer = store
+        .create_comment(CreateCommentCommand {
+            command_id: buyer_cmd,
+            request_hash: hash_byte(0x92),
+            listing_id: fixture.listing,
+            actor: CommentActor::Authenticated(buyer_one()),
+            target_thread_id: None,
+            body: CommentBody::new("Buyer comment").expect("正文"),
+            request_id: None,
+        })
+        .await
+        .expect("买家留言");
+    assert!(matches!(c_buyer, CreateCommentOutcome::Accepted(_)));
+
+    assert!(store.has_anonymous_comment_v2(anon_cmd).await.expect("匿名命令应返回 true"));
+    assert!(!store.has_anonymous_comment_v2(buyer_cmd).await.expect("实名命令应返回 false"));
+    assert!(!store.has_anonymous_comment_v2(cmd_id(903)).await.expect("未知命令应返回 false"));
+
+    // 2. 设置运营止售后，已代管挂单不再接受新留言（拒绝为 ListingNotActive）。
+    let deposit_repo = DepositRepository::without_reservation_crypto(
+        fixture.runtime.clone(),
+        DepositSettings::with_standard_price_bounds(FeeBps::new(0).expect("费率"), 24, 10)
+            .expect("配置"),
+    );
+    deposit_repo
+        .set_operations_hold(SetOperationsHoldCommand {
+            admin_actor: "fixture-admin".to_owned(),
+            command_id: cmd_id(904),
+            listing_id: fixture.listing,
+            expected_version: ListingVersion::new(5).expect("版本"),
+            request_hash: hash_byte(0x94),
+            request_id: None,
+            reason: ListingDelistReason::new("hold blocks comments".to_owned()).expect("原因"),
+        })
+        .await
+        .expect("设置止售成功");
+
+    let held_rejected = store
+        .create_comment(CreateCommentCommand {
+            command_id: cmd_id(905),
+            request_hash: hash_byte(0x95),
+            listing_id: fixture.listing,
+            actor: CommentActor::Authenticated(buyer_two()),
+            target_thread_id: None,
+            body: CommentBody::new("Comment while held").expect("正文"),
+            request_id: None,
+        })
+        .await
+        .expect("止售返回确定拒绝");
+    assert_eq!(
+        held_rejected,
+        CreateCommentOutcome::Rejected(CreateCommentRejection::ListingNotActive)
+    );
+
+    // 3. 出现未入基线拍卖 lot 碰撞的公开挂单同样拒绝新留言（与读侧 effective_active 口径一致）。
+    let direct_id = Uuid::new_v4();
+    seed_displayed_direct_listing(
+        fixture.pool(),
+        direct_id,
+        "997",
+        SellerSeed::Account(seller().as_uuid()),
+        200,
+        true,
+        None,
+    )
+    .await;
+    let deadline = auction_time::Timestamp::now() + auction_time::Duration::hours(6);
+    let auction_id = Uuid::new_v4();
+    let equip_id = Uuid::new_v4();
+    let lot_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO public.auctions
+            (id, world_id, sequence, title, status, scheduled_open_at, preview_scheduled_at,
+             scheduled_end_at, effective_end_at, policy_snapshot)
+         VALUES ($1, 'main', 997, 'Collision auction', 'live', $2, $2, $2, $2, $3)",
+    )
+    .bind(auction_id)
+    .bind(deadline)
+    .bind(crate::support::fixtures::policy_snapshot(deadline, 50_000, 30_000))
+    .execute(fixture.pool())
+    .await
+    .expect("写入碰撞场次");
+    sqlx::query(
+        "INSERT INTO public.equipment
+            (id, world_id, external_equipment_id, name, category, attributes, collected_at)
+         VALUES ($1, 'main', '997', 'Collision Equip', 'Weapon', '{}'::jsonb, $2)",
+    )
+    .bind(equip_id)
+    .bind(deadline)
+    .execute(fixture.pool())
+    .await
+    .expect("写入碰撞装备");
+    sqlx::query(
+        "INSERT INTO public.lots
+            (id, auction_id, equipment_id, lot_number, status, start_price,
+             effective_end_at, category_key, category_number)
+         VALUES ($1, $2, $3, 1, 'live', 100, $4, 'Weapon', 1)",
+    )
+    .bind(lot_id)
+    .bind(auction_id)
+    .bind(equip_id)
+    .bind(deadline)
+    .execute(fixture.pool())
+    .await
+    .expect("写入碰撞 lot");
+
+    let collision_rejected = store
+        .create_comment(CreateCommentCommand {
+            command_id: cmd_id(906),
+            request_hash: hash_byte(0x96),
+            listing_id: direct_id,
+            actor: CommentActor::Anonymous { guest_name: None },
+            target_thread_id: None,
+            body: CommentBody::new("Comment on collided equip").expect("正文"),
+            request_id: None,
+        })
+        .await
+        .expect("碰撞返回确定拒绝");
+    assert_eq!(
+        collision_rejected,
+        CreateCommentOutcome::Rejected(CreateCommentRejection::ListingNotActive)
+    );
 }

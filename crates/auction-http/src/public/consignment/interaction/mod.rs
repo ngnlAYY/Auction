@@ -12,7 +12,10 @@ mod tests;
 
 use std::sync::Arc;
 
+use auction_application::consignment::ConsignmentError;
 use auction_application::consignment::ConsignmentInteractionService;
+use auction_domain::CommandId;
+use auction_domain::UserId;
 use axum::Router;
 use axum::middleware;
 
@@ -29,7 +32,7 @@ pub(super) use offers::{accept_offer_dto, create_offer_dto, offer_transition_dto
 /// 进程内已装配的寄售互动能力。
 #[derive(Clone, Default)]
 pub struct InteractionCapabilities {
-    /// 有效总开关；软关闭只阻止新发起砍价与同意砍价，放行读取、留言/细节收尾、撤回与重放。
+    /// 有效总开关；软关闭阻止新发起砍价、同意砍价与新发表留言，放行读取、细节收尾、撤回/拒绝砍价与已入账命令重放。
     pub enabled: bool,
     /// 备注编辑、留言、砍价与个人通知偏好用例集合。
     pub service: Option<Arc<ConsignmentInteractionService>>,
@@ -39,6 +42,21 @@ pub struct InteractionCapabilities {
 pub(crate) trait InteractionState: ConsignmentState + CommandReceiptState {
     /// 当前装配为此进程提供的寄售互动能力。
     fn interaction(&self) -> &InteractionCapabilities;
+}
+
+pub(super) async fn ensure_enabled_or_replaying<S: InteractionState>(
+    state: &S,
+    actor_user_id: UserId,
+    command_id: CommandId,
+) -> Result<(), ConsignmentError> {
+    if state.interaction().enabled {
+        return Ok(());
+    }
+    let known = match state.command_receipts().read.as_ref() {
+        Some(reader) => reader.owned_command_v2(actor_user_id, command_id).await?.is_some(),
+        None => false,
+    };
+    if known { Ok(()) } else { Err(ConsignmentError::Disabled) }
 }
 
 /// 挂载寄售备注、留言、砍价与通知偏好全部路由；公开留言读取额外经过匿名读闸门。

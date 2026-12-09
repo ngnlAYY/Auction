@@ -276,6 +276,17 @@ pub(super) fn anonymous_listing_quota(
     Ok(())
 }
 
+/// 为一条新的未登录访客留言命令消耗每来源每小时额度；已入账重放不扣额度，地址已按可信代理规则解析。
+pub(super) fn anonymous_comment_quota(
+    state: &PublicApiState,
+    address: SocketAddr,
+) -> Result<(), RouteError> {
+    if let Some(retry_after) = state.security().allow_anonymous_comment(address.ip()) {
+        return Err(Box::new(rate_limited_response(retry_after)).into());
+    }
+    Ok(())
+}
+
 pub(super) async fn decode_write<T: DeserializeOwned>(
     headers: &HeaderMap,
     body: Body,

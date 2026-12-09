@@ -111,6 +111,10 @@ impl OwnedCommandReadV2 for Ledger {
                 .map(|(_, command)| command.clone()))
         })
     }
+
+    fn has_anonymous_comment_v2(&self, _command_id: CommandId) -> ConsignmentFuture<'_, bool> {
+        Box::pin(async move { Ok(false) })
+    }
 }
 
 /// 同一账本同时挂重列写路由与回执读路由；寄售开关关闭，回执读取仍须可用。

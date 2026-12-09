@@ -1,6 +1,6 @@
 //! Public 寄售备注编辑、留言、砍价与通知偏好 HTTP 路由的离线闭环测试。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use auction_application::consignment::{
@@ -33,7 +33,7 @@ use super::mount;
 use crate::middleware::boundary::{HttpBoundary, enforce};
 use crate::public::consignment::command_receipts;
 use crate::public::consignment::tests::sessions::{
-    TokenSessions, public_state, send_no_store, session_request,
+    TokenSessions, public_state, public_state_with_comment_limit, send_no_store, session_request,
 };
 
 const fn fixture_uuid(tail: u128) -> Uuid {
@@ -48,6 +48,7 @@ const OFFER: Uuid = fixture_uuid(0x31);
 #[derive(Default)]
 struct Backend {
     commands: Mutex<HashMap<Uuid, (Uuid, OwnedCommandV2)>>,
+    anonymous_comments: Mutex<HashSet<Uuid>>,
     comments: Mutex<Vec<ListingComment>>,
     pref_version: Mutex<i64>,
     pref: Mutex<ConsignmentMmNotificationPreference>,
@@ -57,6 +58,7 @@ impl Backend {
     fn new() -> Arc<Self> {
         Arc::new(Self {
             commands: Mutex::default(),
+            anonymous_comments: Mutex::default(),
             comments: Mutex::default(),
             pref_version: Mutex::new(1),
             pref: Mutex::new(ConsignmentMmNotificationPreference::default()),
@@ -219,16 +221,24 @@ impl ListingCommentStore for Backend {
                 author_role,
                 created_at: time(),
             };
-            if let CommentActor::Authenticated(user_id) = command.actor {
-                self.commands.lock().expect("命令").insert(
-                    command.command_id.as_uuid(),
-                    (
-                        user_id.as_uuid(),
-                        OwnedCommandV2::CreateComment(CreateCommentOutcome::Accepted(
-                            receipt.clone(),
-                        )),
-                    ),
-                );
+            match command.actor {
+                CommentActor::Authenticated(user_id) => {
+                    self.commands.lock().expect("命令").insert(
+                        command.command_id.as_uuid(),
+                        (
+                            user_id.as_uuid(),
+                            OwnedCommandV2::CreateComment(CreateCommentOutcome::Accepted(
+                                receipt.clone(),
+                            )),
+                        ),
+                    );
+                }
+                CommentActor::Anonymous { .. } => {
+                    self.anonymous_comments
+                        .lock()
+                        .expect("匿名留言账本")
+                        .insert(command.command_id.as_uuid());
+                }
             }
             Ok(CreateCommentOutcome::Accepted(receipt))
         })
@@ -397,6 +407,16 @@ impl OwnedCommandReadV2 for Backend {
                 .get(&command_id.as_uuid())
                 .filter(|(owner, _)| *owner == actor_user_id.as_uuid())
                 .map(|(_, outcome)| outcome.clone()))
+        })
+    }
+
+    fn has_anonymous_comment_v2(&self, command_id: CommandId) -> ConsignmentFuture<'_, bool> {
+        Box::pin(async move {
+            Ok(self
+                .anonymous_comments
+                .lock()
+                .expect("匿名留言账本")
+                .contains(&command_id.as_uuid()))
         })
     }
 }
@@ -806,4 +826,182 @@ async fn anonymous_comments_support_public_read_guest_post_and_seller_reply() {
     assert_eq!(items[1]["buyer_verified"], false);
     assert_eq!(items[2]["author_role"], "seller");
     assert_eq!(items[2]["author_verified"], true);
+}
+
+fn app_with_comment_limit(backend: &Arc<Backend>, enabled: bool, comment_limit: u32) -> Router {
+    let sessions = Arc::new(TokenSessions {
+        username: "Actor",
+        users: vec![("seller", SELLER), ("buyer", BUYER)],
+    });
+    let switches = RuntimeSwitches::new(RuntimeSwitchRole::Public, Default::default(), false);
+    let service = Arc::new(ConsignmentInteractionService::new(
+        backend.clone(),
+        backend.clone(),
+        backend.clone(),
+        backend.clone(),
+    ));
+    let state = public_state_with_comment_limit(Some(sessions), 20, comment_limit)
+        .with_runtime_switch_snapshot(switches)
+        .with_command_receipts(Some(backend.clone()))
+        .with_interaction(enabled, Some(service));
+    let gate = state.anonymous_read_gate();
+    command_receipts::mount(mount(Router::new(), gate))
+        .layer(middleware::from_fn_with_state(HttpBoundary::default(), enforce))
+        .with_state(state)
+}
+
+#[tokio::test]
+async fn soft_closed_consignment_blocks_new_comments_and_replays_recorded_commands() {
+    let backend = Backend::new();
+    let enabled_router = app(&backend, true, false);
+    let buyer_cmd = fixture_uuid(0x801);
+    let guest_cmd = fixture_uuid(0x802);
+
+    let (status, _) = send_no_store(
+        &enabled_router,
+        session_request(
+            Method::POST,
+            &format!("/api/v2/consignment/listings/{LISTING}/comments"),
+            json!({ "command_id": buyer_cmd, "body": "已登录首条留言" }),
+            Some(("buyer", BUYER)),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, 201);
+
+    let (status, _) = send_no_store(
+        &enabled_router,
+        session_request(
+            Method::POST,
+            &format!("/api/v2/consignment/listings/{LISTING}/comments"),
+            json!({ "command_id": guest_cmd, "body": "匿名访客首条留言" }),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, 201);
+
+    // 软关闭后新留言（含登录玩家与匿名访客）一律 404 consignment_disabled，已入账命令重放继续放行。
+    let disabled_router = app(&backend, false, false);
+    let (status, buyer_new_err) = send_no_store(
+        &disabled_router,
+        session_request(
+            Method::POST,
+            &format!("/api/v2/consignment/listings/{LISTING}/comments"),
+            json!({ "command_id": fixture_uuid(0x803), "body": "软关闭后实名新留言" }),
+            Some(("buyer", BUYER)),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, 404);
+    assert_eq!(buyer_new_err["code"], "consignment_disabled");
+
+    let (status, guest_new_err) = send_no_store(
+        &disabled_router,
+        session_request(
+            Method::POST,
+            &format!("/api/v2/consignment/listings/{LISTING}/comments"),
+            json!({ "command_id": fixture_uuid(0x804), "body": "软关闭后匿名新留言" }),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, 404);
+    assert_eq!(guest_new_err["code"], "consignment_disabled");
+
+    let (status, _) = send_no_store(
+        &disabled_router,
+        session_request(
+            Method::POST,
+            &format!("/api/v2/consignment/listings/{LISTING}/comments"),
+            json!({ "command_id": buyer_cmd, "body": "已登录首条留言" }),
+            Some(("buyer", BUYER)),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, 201);
+
+    let (status, _) = send_no_store(
+        &disabled_router,
+        session_request(
+            Method::POST,
+            &format!("/api/v2/consignment/listings/{LISTING}/comments"),
+            json!({ "command_id": guest_cmd, "body": "匿名访客首条留言" }),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, 201);
+}
+
+#[tokio::test]
+async fn anonymous_comment_quota_limits_new_guests_without_blocking_replays_or_logins() {
+    let backend = Backend::new();
+    let router = app_with_comment_limit(&backend, true, 2);
+    let guest_one = fixture_uuid(0x811);
+    let guest_two = fixture_uuid(0x812);
+
+    for (cmd_id, text) in [(guest_one, "游客第一条"), (guest_two, "游客第二条")] {
+        let (status, _) = send_no_store(
+            &router,
+            session_request(
+                Method::POST,
+                &format!("/api/v2/consignment/listings/{LISTING}/comments"),
+                json!({ "command_id": cmd_id, "body": text }),
+                None,
+                None,
+            ),
+        )
+        .await;
+        assert_eq!(status, 201);
+    }
+
+    // 第 3 条新匿名留言触达独立配额上限，返回 429 rate_limited。
+    let (status, err_body) = send_no_store(
+        &router,
+        session_request(
+            Method::POST,
+            &format!("/api/v2/consignment/listings/{LISTING}/comments"),
+            json!({ "command_id": fixture_uuid(0x813), "body": "游客超限第三条" }),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, 429);
+    assert_eq!(err_body["code"], "rate_limited");
+
+    // 同来源重试已入账匿名 command_id 不扣独立配额，照常成功。
+    let (status, _) = send_no_store(
+        &router,
+        session_request(
+            Method::POST,
+            &format!("/api/v2/consignment/listings/{LISTING}/comments"),
+            json!({ "command_id": guest_one, "body": "游客第一条" }),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, 201);
+
+    // 同 IP 的已登录买家不受匿名留言独立配额影响。
+    let (status, _) = send_no_store(
+        &router,
+        session_request(
+            Method::POST,
+            &format!("/api/v2/consignment/listings/{LISTING}/comments"),
+            json!({ "command_id": fixture_uuid(0x814), "body": "实名买家正常留言" }),
+            Some(("buyer", BUYER)),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, 201);
 }
