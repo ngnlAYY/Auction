@@ -9,6 +9,7 @@ import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { err } from "@auction/web-shared/result";
 import { Link } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -26,8 +27,12 @@ import { AdminPager, useAdminPage, useAdminPagination } from "../pagination";
 import { advanceCommandReload, createCommandReload } from "../pending/sources";
 import { adminWorldLabel } from "../presentation";
 import { parseChoice, parsePage, pushPage, pushText } from "../query/primitives";
-import { orderKindKey, orderStateKey } from "./order-labels";
-import { consignmentErrorMessage } from "./presentation";
+import { orderKindKey, orderStateBadgeClass, orderStateKey } from "./order-labels";
+import {
+  ConsignmentListHeader,
+  ConsignmentSelectFilter,
+  consignmentErrorMessage,
+} from "./presentation";
 
 const FILTER_KEYS = ["order_world", "order_state", "order_page"] as const;
 
@@ -89,26 +94,41 @@ export function page(): JSX.Element {
   const applyFilter = (filter: Partial<OrderFilters>): void => {
     query.push({ ...query.state.peek(), ...filter, page: 1n, duplicate: false });
   };
+  const hasActiveFilters = (): boolean => {
+    const current = query.state();
+    return current.world !== "" || current.state !== "" || current.duplicate;
+  };
+  const clearFilters = (): void => {
+    query.push({ world: "", state: "", page: 1n, duplicate: false });
+  };
 
   return (
     <section class="admin-consignment-list" aria-labelledby="consignment-orders-title">
-      <h1 id="consignment-orders-title">{t("consignment-orders-title")}</h1>
-      <Link href="/consignment">{t("consignment-admin-title")}</Link>
+      <ConsignmentListHeader active="orders" titleId="consignment-orders-title" />
       <div class="admin-consignment-filters">
-        <OrderFilter
+        <ConsignmentSelectFilter
           label={t("consignment-world")}
           value={query.state().world}
           options={ListingWorldSchema.options}
           optionLabel={adminWorldLabel}
           onChange={(world) => applyFilter({ world })}
         />
-        <OrderFilter
+        <ConsignmentSelectFilter
           label={t("consignment-order-state")}
           value={query.state().state}
           options={OrderStateV2Schema.options}
           optionLabel={(state) => t(orderStateKey(state))}
           onChange={(state) => applyFilter({ state })}
         />
+        <Show when={hasActiveFilters()}>
+          <button
+            type="button"
+            class="admin-btn-secondary admin-consignment-filters__clear"
+            onClick={clearFilters}
+          >
+            {t("admin-audit-clear")}
+          </button>
+        </Show>
       </div>
       <Switch
         fallback={<AsyncState kind="loading" title={t("dashboard-legacy-loading")} detail="" />}
@@ -153,26 +173,6 @@ export function page(): JSX.Element {
   );
 }
 
-function OrderFilter<Choice extends string>(props: {
-  readonly label: string;
-  readonly value: string;
-  readonly options: readonly Choice[];
-  readonly optionLabel: (choice: Choice) => string;
-  readonly onChange: (value: string) => void;
-}): JSX.Element {
-  return (
-    <label>
-      {props.label}
-      <select value={props.value} onChange={(event) => props.onChange(event.currentTarget.value)}>
-        <option value="">{t("admin-audit-all")}</option>
-        <For each={props.options} keyed={false}>
-          {(choice) => <option value={choice()}>{props.optionLabel(choice())}</option>}
-        </For>
-      </select>
-    </label>
-  );
-}
-
 function OrderTable(props: { readonly orderPage: AdminOrderPageV2 }): JSX.Element {
   return (
     <Show
@@ -184,13 +184,16 @@ function OrderTable(props: { readonly orderPage: AdminOrderPageV2 }): JSX.Elemen
           class="admin-shell__table admin-consignment-list__table"
           aria-label={t("consignment-orders-title")}
         >
+          <TableColumns layout="admin-consignment-orders" widths={[14, 17, 17, 10, 12, 16, 14]} />
           <thead>
             <tr>
               <th scope="col">{t("consignment-order-kind")}</th>
               <th scope="col">{t("consignment-seller")}</th>
               <th scope="col">{t("consignment-buyer")}</th>
               <th scope="col">{t("consignment-world")}</th>
-              <th scope="col">{t("consignment-price")}</th>
+              <th scope="col" class="admin-consignment-list__price">
+                {t("consignment-price")}
+              </th>
               <th scope="col">{t("consignment-order-state")}</th>
               <th scope="col">{t("delivery-detail-updated")}</th>
             </tr>
@@ -217,11 +220,11 @@ function OrderRow(props: { readonly order: AdminOrderV2 }): JSX.Element {
       <td data-label={t("consignment-seller")}>{props.order.seller_name}</td>
       <td data-label={t("consignment-buyer")}>{props.order.buyer_name ?? "—"}</td>
       <td data-label={t("consignment-world")}>{adminWorldLabel(props.order.world)}</td>
-      <td data-label={t("consignment-price")}>
+      <td data-label={t("consignment-price")} class="admin-consignment-list__price">
         {props.order.price === null ? "—" : formatCreditAmountFull(props.order.price)}
       </td>
       <td data-label={t("consignment-order-state")}>
-        <span class="admin-dashboard-badge admin-dashboard-badge--neutral">
+        <span class={orderStateBadgeClass(props.order.order_state)}>
           {t(orderStateKey(props.order.order_state))}
         </span>
       </td>

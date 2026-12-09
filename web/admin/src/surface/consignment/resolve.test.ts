@@ -260,6 +260,10 @@ test("证据 ID 输入遵循 rustTrim：不吞 \\uFEFF 且阻止发送（WS-13�
       await settle();
       expect(posts).toHaveLength(0);
       expect(input.getAttribute("aria-invalid")).toBe("true");
+      expect(input.getAttribute("aria-describedby")).toBe("resolve-evidence-error");
+      expect(
+        tree.find((node) => node.getAttribute("id") === "resolve-evidence-error"),
+      ).not.toBeNull();
     } finally {
       restore();
     }

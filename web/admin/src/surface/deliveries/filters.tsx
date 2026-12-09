@@ -89,7 +89,19 @@ export interface DeliveryFiltersProps {
   readonly onStatusChange: (status: string) => void;
   /** 提交筛选时携带校验并裁剪后的草稿。 */
   readonly onFiltersChange: (filters: DeliveryFiltersDraft) => void;
+  /** 一键清空全部筛选并回到第一页（未传入时退回逐项回调）。 */
+  readonly onClear?: () => void;
 }
+
+const EMPTY_FILTERS: DeliveryFiltersDraft = {
+  recipient: "",
+  reference: "",
+  template: "",
+  category: "",
+  world: "",
+  createdFrom: "",
+  createdTo: "",
+};
 
 /** 渲染投递检索筛选器；输入只改草稿，提交时才校验时间边界并通知页面。 */
 export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
@@ -146,6 +158,33 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
       createdFrom: from.value,
       createdTo: to.value,
     });
+  };
+  const hasClearableFilters = (): boolean => {
+    const current = draft();
+    return (
+      props.status !== "" ||
+      current.recipient !== "" ||
+      current.reference !== "" ||
+      current.template !== "" ||
+      current.category !== "" ||
+      current.world !== "" ||
+      current.createdFrom !== "" ||
+      current.createdTo !== ""
+    );
+  };
+  const clearFilters = (): void => {
+    draft.set(EMPTY_FILTERS);
+    fromError.set(null);
+    toError.set(null);
+    rangeError.set(false);
+    if (props.onClear !== undefined) {
+      props.onClear();
+      return;
+    }
+    if (props.status !== "") {
+      props.onStatusChange("");
+    }
+    props.onFiltersChange(EMPTY_FILTERS);
   };
   return (
     <div class="admin-delivery-filter">
@@ -249,7 +288,7 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
           />
           <Show when={fromError()}>
             {(issue) => (
-              <small id="delivery-created-from-error" class="admin-field-error">
+              <small id="delivery-created-from-error" class="admin-field-error" role="alert">
                 {timeBoundError(issue())}
               </small>
             )}
@@ -282,20 +321,27 @@ export function DeliveryFilters(props: DeliveryFiltersProps): JSX.Element {
           />
           <Show when={toError()}>
             {(issue) => (
-              <small id="delivery-created-to-error" class="admin-field-error">
+              <small id="delivery-created-to-error" class="admin-field-error" role="alert">
                 {timeBoundError(issue())}
               </small>
             )}
           </Show>
           <Show when={rangeError()}>
-            <small id="delivery-created-range-error" class="admin-field-error">
+            <small id="delivery-created-range-error" class="admin-field-error" role="alert">
               {t("delivery-created-range")}
             </small>
           </Show>
         </label>
-        <button class="admin-btn-primary" type="submit">
-          {t("delivery-search-apply")}
-        </button>
+        <div class="admin-delivery-search__actions">
+          <button class="admin-btn-primary" type="submit">
+            {t("delivery-search-apply")}
+          </button>
+          <Show when={hasClearableFilters()}>
+            <button class="admin-btn-secondary" type="button" onClick={clearFilters}>
+              {t("admin-audit-clear")}
+            </button>
+          </Show>
+        </div>
       </form>
     </div>
   );

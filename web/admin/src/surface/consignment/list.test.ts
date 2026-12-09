@@ -11,9 +11,12 @@ import {
   adminListing,
   CONSIGNED_QUOTE,
   DETAIL_PAGE,
+  delistedListing,
+  heldListing,
   LISTING_ID,
   LISTINGS,
   SELLER_ID,
+  SNAPSHOT,
   success,
 } from "./consignment-fixture";
 
@@ -235,5 +238,67 @@ test("列表与详情可直接匹配，认证后的详情高亮寄售市场入�
     );
     expect(link.textContent).toBe("寄售市场管理");
     expect(link.getAttribute("aria-current")).toBe("page");
+  });
+});
+
+test("列表头部含双向视图导航，状态徽章按语义区分且支持清空筛选", async () => {
+  const { page } = await loadList();
+  await withAdminTree("/consignment?world=main&page=2&page_size=20", async (tree) => {
+    const items = [
+      heldListing(),
+      adminListing(
+        {
+          listing_id: "10000000-0000-4000-8000-000000000005",
+          external_equipment_id: "45",
+          stored_state: "rejected",
+          effective_state: "rejected",
+          effective_reason: "not_tradeable",
+          view: {
+            kind: "ineligible",
+            reason: "not_tradeable",
+            equipment: { ...SNAPSHOT, tradeable: false },
+          },
+        },
+        { admin_actions: [] },
+      ),
+      {
+        ...delistedListing("fixture"),
+        listing: {
+          ...delistedListing("fixture").listing,
+          listing_id: "10000000-0000-4000-8000-000000000006",
+          external_equipment_id: "46",
+        },
+      },
+    ];
+    const empty = success({ items: [], total: 0, page: 1, page_size: 20 });
+    const requests = tree.requests.installFetch([
+      success({ items, total: 40, page: 2, page_size: 20 }),
+      empty,
+    ]);
+    tree.mount(page);
+    await settle();
+    const listNav = requireElement(
+      tree.find((node) => node.tag === "a" && node.getAttribute("href") === "/consignment"),
+      "挂单列表导航",
+    );
+    expect(listNav.getAttribute("aria-current")).toBe("page");
+    expect(
+      tree.find((node) => node.tag === "a" && node.getAttribute("href") === "/consignment/orders"),
+    ).not.toBeNull();
+    const badges = tree.elements((node) => node.matches(".admin-dashboard-badge"));
+    expect(badges.map((badge) => badge.getAttribute("class"))).toEqual([
+      "admin-dashboard-badge admin-dashboard-badge--warn",
+      "admin-dashboard-badge admin-dashboard-badge--error",
+      "admin-dashboard-badge admin-dashboard-badge--neutral",
+    ]);
+    const clear = requireElement(
+      tree.find((node) => node.tag === "button" && node.textContent === "清除条件"),
+      "清空按钮",
+    );
+    clear.click();
+    await settle();
+    expect(tree.fake.location.searchParams.has("world")).toBe(false);
+    expect(tree.fake.location.searchParams.has("page")).toBe(false);
+    expect(requests.at(-1)?.url).toBe(`${LISTINGS}?page=1&page_size=20`);
   });
 });

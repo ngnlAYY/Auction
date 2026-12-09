@@ -246,6 +246,12 @@ test("依据 ID 输入遵循 rustTrim：不吞 \\uFEFF 且阻止发送（WS-13�
           "原因输入框",
         ).getAttribute("aria-invalid"),
       ).toBe("true");
+      expect(
+        requireElement(
+          tree.find((node) => node.getAttribute("id") === "loss-basis"),
+          "原因输入框",
+        ).getAttribute("aria-describedby"),
+      ).toBe("loss-form-error");
     } finally {
       restore();
     }

@@ -4,11 +4,8 @@ import type {
   QuarantineDecisionKind,
   QuarantineDetail,
   QuarantineObservation,
-  QuarantineObservationItemKind,
-  QuarantineReason,
   QuarantineRecheckReceipt,
   QuarantineReleaseReceipt,
-  QuarantineState,
 } from "@auction/contracts/dto/admin/consignment/quarantine";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
@@ -29,51 +26,17 @@ import { useAdminSessionHost } from "../auth/shell";
 import { PendingCommandPanel } from "../pending/panel";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
 import { consignmentErrorMessage } from "./presentation";
-
-const DECISION_KINDS = [
-  "accept",
-  "return",
-  "archive_empty",
-  "acquire_return",
-  "auction_return_case",
-  "auction_recovery_return",
-] as const satisfies readonly QuarantineDecisionKind[];
-
-const STATE_KEYS = {
-  active: "consignment-quarantine-state-active",
-  released: "consignment-quarantine-state-released",
-} satisfies Record<QuarantineState, string>;
-
-const REASON_KEYS = {
-  duplicate_raw_eid: "consignment-quarantine-reason-duplicate_raw_eid",
-  canonical_alias_ambiguous: "consignment-quarantine-reason-canonical_alias_ambiguous",
-  unknown_attachment: "consignment-quarantine-reason-unknown_attachment",
-  list_detail_conflict: "consignment-quarantine-reason-list_detail_conflict",
-  asset_count_unknown: "consignment-quarantine-reason-asset_count_unknown",
-  same_name_changed_uid: "consignment-quarantine-reason-same_name_changed_uid",
-  identity_unproven: "consignment-quarantine-reason-identity_unproven",
-  amount_unproven: "consignment-quarantine-reason-amount_unproven",
-  return_unproven: "consignment-quarantine-reason-return_unproven",
-  take_unproven: "consignment-quarantine-reason-take_unproven",
-  unsafe_return_shape: "consignment-quarantine-reason-unsafe_return_shape",
-  suspected_system_rts: "consignment-quarantine-reason-suspected_system_rts",
-} satisfies Record<QuarantineReason, string>;
-
-const ITEM_KEYS = {
-  equipment: "consignment-quarantine-item-equipment",
-  credits: "consignment-quarantine-item-credits",
-  cod: "consignment-quarantine-item-cod",
-  unknown: "consignment-quarantine-item-unknown",
-} satisfies Record<QuarantineObservationItemKind, string>;
-
-const DECISION_KEYS = {
-  accept: "consignment-quarantine-decision-accept",
-  return: "consignment-quarantine-decision-return",
-  archive_empty: "consignment-quarantine-decision-archive_empty",
-  acquire_return: "consignment-quarantine-decision-acquire_return",
-  auction_return_case: "consignment-quarantine-decision-auction_return_case",
-  auction_recovery_return: "consignment-quarantine-decision-auction_recovery_return",
-} satisfies Record<QuarantineDecisionKind, string>;
+import {
+  boolLabel,
+  DECISION_KEYS,
+  DECISION_KINDS,
+  ITEM_KEYS,
+  isDecisionKind,
+  quarantineErrorMessage,
+  REASON_KEYS,
+  releaseReceiptFields,
+  STATE_KEYS,
+} from "./quarantine-labels";
 
 interface Feedback {
   readonly kind: "error" | "recheck" | "release";
@@ -204,7 +167,7 @@ function Quarantine(props: { readonly untrackedId: string }): JSX.Element {
           {(error) => (
             <AsyncState
               kind="error"
-              title={quarantineErrorMessage(error())}
+              title={quarantineErrorMessage(error(), consignmentErrorMessage)}
               detail=""
               retryLabel={t("admin-retry")}
               onRetry={() => advanceCommandReload(refresh)}
@@ -407,7 +370,10 @@ function QuarantineActions(props: {
             {t("consignment-quarantine-release-kind")}
             <select
               value={kind()}
-              onChange={(event) => kind.set(event.currentTarget.value as QuarantineDecisionKind)}
+              onChange={(event) => {
+                const value = event.currentTarget.value;
+                if (isDecisionKind(value)) kind.set(value);
+              }}
             >
               <For each={DECISION_KINDS} keyed={(value) => value}>
                 {(value) => <option value={value()}>{t(DECISION_KEYS[value()])}</option>}
@@ -428,7 +394,7 @@ function FeedbackPanel(props: { readonly feedback: Feedback }): JSX.Element {
     <Switch>
       <Match when={props.feedback.kind === "error"}>
         <p role="alert" class="action-feedback action-feedback--error">
-          {quarantineErrorMessage(props.feedback.code ?? "unknown_error")}
+          {quarantineErrorMessage(props.feedback.code ?? "unknown_error", consignmentErrorMessage)}
         </p>
       </Match>
       <Match when={props.feedback.recheck}>
@@ -472,152 +438,27 @@ function ReleaseReceiptPanel(props: { readonly receipt: QuarantineReleaseReceipt
             <dd>
               <For
                 each={props.receipt.decision_kind === "accept" ? props.receipt.listing_changes : []}
+                keyed={(listing) => listing.listing_id}
               >
                 {(listing) => (
                   <p>
-                    <code>{listing.listing_id}</code> · {listing.listing_version} · {listing.state}
+                    <code>{listing().listing_id}</code> · {listing().listing_version} ·{" "}
+                    {listing().state}
                   </p>
                 )}
               </For>
             </dd>
           </div>
         </Show>
-        <Show when={props.receipt.decision_kind === "acquire_return"}>
-          <div>
-            <dt>{t("consignment-quarantine-intake")}</dt>
-            <dd>
-              <code>
-                {props.receipt.decision_kind === "acquire_return"
-                  ? props.receipt.return_intake_id
-                  : ""}
-              </code>
-            </dd>
-          </div>
-          <div>
-            <dt>{t("consignment-quarantine-round")}</dt>
-            <dd>
-              {props.receipt.decision_kind === "acquire_return" ? props.receipt.original_round : ""}
-            </dd>
-          </div>
-          <div>
-            <dt>{t("consignment-quarantine-take-work")}</dt>
-            <dd>
-              <code>
-                {props.receipt.decision_kind === "acquire_return" ? props.receipt.take_work_id : ""}
-              </code>
-            </dd>
-          </div>
-          <div>
-            <dt>{t("consignment-quarantine-take-delivery")}</dt>
-            <dd>
-              <code>
-                {props.receipt.decision_kind === "acquire_return"
-                  ? props.receipt.take_delivery_id
-                  : ""}
-              </code>
-            </dd>
-          </div>
-        </Show>
-        <Show
-          when={
-            props.receipt.decision_kind === "auction_return_case" ||
-            props.receipt.decision_kind === "auction_recovery_return"
-          }
-        >
-          <div>
-            <dt>{t("consignment-quarantine-return-mail")}</dt>
-            <dd>
-              <code>
-                {props.receipt.decision_kind === "auction_return_case" ||
-                props.receipt.decision_kind === "auction_recovery_return"
-                  ? props.receipt.return_mail_id
-                  : ""}
-              </code>
-            </dd>
-          </div>
-          <div>
-            <dt>{t("consignment-quarantine-obligation")}</dt>
-            <dd>
-              <code>
-                {props.receipt.decision_kind === "auction_return_case" ||
-                props.receipt.decision_kind === "auction_recovery_return"
-                  ? (props.receipt.obligation_id ?? "—")
-                  : ""}
-              </code>
-            </dd>
-          </div>
-        </Show>
-        <Show when={props.receipt.decision_kind === "auction_return_case"}>
-          <div>
-            <dt>{t("consignment-quarantine-evidence")}</dt>
-            <dd>
-              <code>
-                {props.receipt.decision_kind === "auction_return_case"
-                  ? props.receipt.return_evidence_id
-                  : ""}
-              </code>
-            </dd>
-          </div>
-        </Show>
-        <Show when={props.receipt.decision_kind === "auction_recovery_return"}>
-          <div>
-            <dt>{t("consignment-quarantine-recovery")}</dt>
-            <dd>
-              <code>
-                {props.receipt.decision_kind === "auction_recovery_return"
-                  ? props.receipt.recovery_id
-                  : ""}
-              </code>
-            </dd>
-          </div>
-          <div>
-            <dt>{t("consignment-quarantine-handoff")}</dt>
-            <dd>
-              <code>
-                {props.receipt.decision_kind === "auction_recovery_return"
-                  ? props.receipt.recovery_handoff_id
-                  : ""}
-              </code>
-            </dd>
-          </div>
-        </Show>
+        <For each={releaseReceiptFields(props.receipt)} keyed={(field) => field.labelKey}>
+          {(field) => (
+            <div>
+              <dt>{t(field().labelKey)}</dt>
+              <dd>{field().code ? <code>{field().value}</code> : field().value}</dd>
+            </div>
+          )}
+        </For>
       </dl>
     </section>
   );
-}
-
-function boolLabel(value: boolean | null): string {
-  if (value === null) return "—";
-  return value ? t("delivery-detail-yes") : t("delivery-detail-no");
-}
-
-function quarantineErrorMessage(code: string): string {
-  switch (code) {
-    case "listing_not_found":
-      return t("consignment-quarantine-not-found");
-    case "invalid_request":
-      return t("consignment-quarantine-invalid-request");
-    case "stale_version":
-      return t("consignment-stale-version");
-    case "source_mismatch":
-      return t("consignment-quarantine-source-mismatch");
-    case "evidence_unproven":
-      return t("consignment-quarantine-evidence-unproven");
-    case "evidence_conflict":
-      return t("consignment-quarantine-evidence-conflict");
-    case "disposition_conflict":
-      return t("consignment-quarantine-disposition-conflict");
-    case "action_not_allowed":
-      return t("consignment-quarantine-action-not-allowed");
-    case "hold_mismatch":
-      return t("consignment-quarantine-hold-mismatch");
-    case "outcome_unknown":
-      return t("consignment-quarantine-outcome-unknown");
-    case "command_id_conflict":
-      return t("consignment-command-conflict");
-    case "season_closed":
-      return t("consignment-season-closed");
-    default:
-      return consignmentErrorMessage(code);
-  }
 }

@@ -27,6 +27,7 @@ import { adminSessionWritesAllowed } from "../../api/session";
 import { useAdminSessionHost } from "../auth/shell";
 import { PendingCommandPanel } from "../pending/panel";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
+import { useFocusField } from "../validation";
 import { consignmentErrorMessage } from "./presentation";
 
 const STATE_KEYS = {
@@ -60,6 +61,7 @@ function LossCase(props: { readonly untrackedId: string }): JSX.Element {
   const basisId = createCell("");
   const note = createCell("");
   const problem = createCell<"basis" | "required" | "invalid" | null>(null);
+  const focusField = useFocusField();
   const read = createTaskResource(
     () => refresh(),
     async (generation, context) => ({
@@ -95,12 +97,16 @@ function LossCase(props: { readonly untrackedId: string }): JSX.Element {
     const basis = rustTrim(basisId.peek());
     if (!is(ConsignmentUuidSchema, basis)) {
       problem.set("basis");
+      focusField("loss-basis");
       return;
     }
     const explanation = note.peek();
     const noteProblem = delistReasonError(explanation);
     problem.set(noteProblem);
-    if (noteProblem !== null) return;
+    if (noteProblem !== null) {
+      focusField("loss-note");
+      return;
+    }
 
     preparing.set(true);
     feedback.set(null);
@@ -194,6 +200,7 @@ function LossCase(props: { readonly untrackedId: string }): JSX.Element {
                     spellcheck={false}
                     value={basisId()}
                     aria-invalid={problem() === "basis" ? "true" : "false"}
+                    aria-describedby={problem() === "basis" ? "loss-form-error" : undefined}
                     onInput={(event) => {
                       basisId.set(event.currentTarget.value);
                       problem.set(null);
@@ -210,6 +217,11 @@ function LossCase(props: { readonly untrackedId: string }): JSX.Element {
                     aria-invalid={
                       problem() === "required" || problem() === "invalid" ? "true" : "false"
                     }
+                    aria-describedby={
+                      problem() === "required" || problem() === "invalid"
+                        ? "loss-form-error"
+                        : undefined
+                    }
                     onInput={(event) => {
                       note.set(event.currentTarget.value);
                       problem.set(null);
@@ -217,7 +229,11 @@ function LossCase(props: { readonly untrackedId: string }): JSX.Element {
                   />
                   <Show when={problem()}>
                     {(reason) => (
-                      <p class="action-feedback action-feedback--error" role="alert">
+                      <p
+                        id="loss-form-error"
+                        class="action-feedback action-feedback--error"
+                        role="alert"
+                      >
                         {problemMessage(reason())}
                       </p>
                     )}

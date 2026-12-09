@@ -145,8 +145,8 @@ export async function addAdminIntake(
   }
   // 回执比对以实际发送的冻结正文为准；入参与正文不符时按未发送失败关闭。
   const frozen = preparedCommandFields(prepared.value);
-  const frozenStartPrice = frozen?.["start_price"];
-  const frozenPlayerId = frozen?.["player_id"];
+  const frozenStartPrice = frozen?.start_price;
+  const frozenPlayerId = frozen?.player_id;
   if (
     typeof frozenStartPrice !== "number" ||
     typeof frozenPlayerId !== "string" ||

@@ -20,6 +20,7 @@ import { useAdminSessionHost } from "../auth/shell";
 import type { PendingCommands } from "../pending";
 import { PendingCommandPanel } from "../pending/panel";
 import { advanceCommandReload, usePendingCommands } from "../pending/sources";
+import { useFocusField } from "../validation";
 import { RESOLVE_ACTION_KEYS } from "./order-labels";
 import { consignmentErrorMessage } from "./presentation";
 
@@ -78,6 +79,7 @@ export function OrderResolvePanel(props: {
   const action = createCell<(typeof RESOLVE_FORM_ACTIONS)[number]>("refund_returned");
   const evidenceId = createCell("");
   const invalidEvidence = createCell(false);
+  const focusField = useFocusField();
   const canSubmit = (): boolean =>
     adminSessionWritesAllowed(host) &&
     !commands.contains(entity) &&
@@ -112,6 +114,7 @@ export function OrderResolvePanel(props: {
     const evidence = rustTrim(evidenceId.peek());
     if (!is(ConsignmentUuidSchema, evidence)) {
       invalidEvidence.set(true);
+      focusField("resolve-evidence");
       return;
     }
     invalidEvidence.set(false);
@@ -176,13 +179,18 @@ export function OrderResolvePanel(props: {
             spellcheck={false}
             value={evidenceId()}
             aria-invalid={invalidEvidence() ? "true" : "false"}
+            aria-describedby={invalidEvidence() ? "resolve-evidence-error" : undefined}
             onInput={(event) => {
               evidenceId.set(event.currentTarget.value);
               invalidEvidence.set(false);
             }}
           />
           <Show when={invalidEvidence()}>
-            <p class="action-feedback action-feedback--error" role="alert">
+            <p
+              id="resolve-evidence-error"
+              class="action-feedback action-feedback--error"
+              role="alert"
+            >
               {t("consignment-resolve-evidence-invalid")}
             </p>
           </Show>

@@ -15,7 +15,9 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { err } from "@auction/web-shared/result";
 import { Link } from "@auction/web-shared/router";
+import { rustTrim } from "@auction/web-shared/text";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
+import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
@@ -29,8 +31,15 @@ import { useAdminSessionHost } from "../auth/shell";
 import { AdminPager, useAdminPage, useAdminPagination } from "../pagination";
 import { advanceCommandReload, createCommandReload, usePendingCommands } from "../pending/sources";
 import { adminWorldLabel } from "../presentation";
-import { listingModeKey, listingStateKey, listingViewKey } from "./labels";
-import { consignmentErrorMessage, ListingProgress, listingEquipment } from "./presentation";
+import { useFocusField } from "../validation";
+import { listingModeKey, listingStateBadgeClass, listingStateKey, listingViewKey } from "./labels";
+import {
+  ConsignmentListHeader,
+  ConsignmentSelectFilter,
+  consignmentErrorMessage,
+  ListingProgress,
+  listingEquipment,
+} from "./presentation";
 import { type ListingQuery, useListingQuery } from "./query";
 
 /** 运营挂单列表的懒加载入口。 */
@@ -66,6 +75,7 @@ export function page(): JSX.Element {
   });
   const sellerDraft = createCell(query.state.peek().sellerUserId);
   const invalidSeller = createCell(false);
+  const focusField = useFocusField();
   createEffect(
     () => query.state().sellerUserId,
     (seller) => {
@@ -73,15 +83,39 @@ export function page(): JSX.Element {
       invalidSeller.set(false);
     },
   );
+  const hasActiveFilters = (): boolean => {
+    const current = query.state();
+    return (
+      current.world !== "" ||
+      current.mode !== "" ||
+      current.state !== "" ||
+      current.sellerUserId !== "" ||
+      current.duplicate ||
+      sellerDraft() !== ""
+    );
+  };
 
   const applyFilter = (filter: Partial<ListingQuery>): void => {
     query.push({ ...query.state.peek(), ...filter, page: 1n, duplicate: false });
   };
+  const clearFilters = (): void => {
+    sellerDraft.set("");
+    invalidSeller.set(false);
+    query.push({
+      world: "",
+      mode: "",
+      state: "",
+      sellerUserId: "",
+      page: 1n,
+      duplicate: false,
+    });
+  };
   const applySeller = (event: SubmitEvent): void => {
     event.preventDefault();
-    const seller = sellerDraft.peek();
+    const seller = rustTrim(sellerDraft.peek());
     if (seller !== "" && !is(ConsignmentUuidSchema, seller)) {
       invalidSeller.set(true);
+      focusField("consignment-seller-id");
       return;
     }
     invalidSeller.set(false);
@@ -90,23 +124,23 @@ export function page(): JSX.Element {
 
   return (
     <section class="admin-consignment-list" aria-labelledby="consignment-list-title">
-      <h1 id="consignment-list-title">{t("consignment-admin-title")}</h1>
+      <ConsignmentListHeader active="listings" titleId="consignment-list-title" />
       <div class="admin-consignment-filters">
-        <ListingFilter
+        <ConsignmentSelectFilter
           label={t("consignment-world")}
           value={query.state().world}
           options={ListingWorldSchema.options}
           optionLabel={adminWorldLabel}
           onChange={(world) => applyFilter({ world })}
         />
-        <ListingFilter
+        <ConsignmentSelectFilter
           label={t("consignment-mode")}
           value={query.state().mode}
           options={ListingModeSchema.options}
           optionLabel={(mode) => t(listingModeKey(mode))}
           onChange={(mode) => applyFilter({ mode })}
         />
-        <ListingFilter
+        <ConsignmentSelectFilter
           label={t("consignment-effective-state")}
           value={query.state().state}
           options={ListingStateV2Schema.options}
@@ -137,6 +171,15 @@ export function page(): JSX.Element {
             </p>
           </Show>
         </form>
+        <Show when={hasActiveFilters()}>
+          <button
+            type="button"
+            class="admin-btn-secondary admin-consignment-filters__clear"
+            onClick={clearFilters}
+          >
+            {t("admin-audit-clear")}
+          </button>
+        </Show>
       </div>
       <Switch
         fallback={<AsyncState kind="loading" title={t("dashboard-legacy-loading")} detail="" />}
@@ -174,26 +217,6 @@ export function page(): JSX.Element {
   );
 }
 
-function ListingFilter<Choice extends string>(props: {
-  readonly label: string;
-  readonly value: string;
-  readonly options: readonly Choice[];
-  readonly optionLabel: (choice: Choice) => string;
-  readonly onChange: (value: string) => void;
-}): JSX.Element {
-  return (
-    <label>
-      {props.label}
-      <select value={props.value} onChange={(event) => props.onChange(event.currentTarget.value)}>
-        <option value="">{t("admin-audit-all")}</option>
-        <For each={props.options} keyed={false}>
-          {(choice) => <option value={choice()}>{props.optionLabel(choice())}</option>}
-        </For>
-      </select>
-    </label>
-  );
-}
-
 function ListingTable(props: { readonly listingPage: AdminListingPageV2 }): JSX.Element {
   return (
     <Show
@@ -205,13 +228,16 @@ function ListingTable(props: { readonly listingPage: AdminListingPageV2 }): JSX.
           class="admin-shell__table admin-consignment-list__table"
           aria-label={t("consignment-admin-title")}
         >
+          <TableColumns layout="admin-consignment-listings" widths={[16, 26, 9, 9, 12, 15, 13]} />
           <thead>
             <tr>
               <th scope="col">{t("consignment-seller")}</th>
               <th scope="col">{t("consignment-eid")}</th>
               <th scope="col">{t("consignment-world")}</th>
               <th scope="col">{t("consignment-mode")}</th>
-              <th scope="col">{t("consignment-price")}</th>
+              <th scope="col" class="admin-consignment-list__price">
+                {t("consignment-price")}
+              </th>
               <th scope="col">{t("consignment-effective-state")}</th>
               <th scope="col">{t("delivery-detail-updated")}</th>
             </tr>
@@ -250,9 +276,11 @@ function ListingRow(props: { readonly row: AdminListingV2 }): JSX.Element {
       </td>
       <td data-label={t("consignment-world")}>{adminWorldLabel(listing().world_id)}</td>
       <td data-label={t("consignment-mode")}>{t(listingModeKey(listing().mode))}</td>
-      <td data-label={t("consignment-price")}>{formatCreditAmountFull(listing().price)}</td>
+      <td data-label={t("consignment-price")} class="admin-consignment-list__price">
+        {formatCreditAmountFull(listing().price)}
+      </td>
       <td data-label={t("consignment-effective-state")}>
-        <span class="admin-dashboard-badge admin-dashboard-badge--neutral">
+        <span class={listingStateBadgeClass(listing().effective_state)}>
           {t(listingStateKey(listing().effective_state))}
         </span>
         <Show when={listing().effective_state === "rejected"}>

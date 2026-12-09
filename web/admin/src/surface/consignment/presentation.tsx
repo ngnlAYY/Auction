@@ -2,10 +2,11 @@
 
 import type { EquipmentView, LookupProgress } from "@auction/contracts/dto/public/consignment";
 import type { ListingViewV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
+import { Link } from "@auction/web-shared/router";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { Show } from "solid-js";
+import { For, Show } from "solid-js";
 
 import { adminApiErrorMessage } from "../presentation";
 import { listingLookupReasonKey, listingWriteErrorKey } from "./labels";
@@ -46,4 +47,61 @@ export function consignmentErrorMessage(code: string): string {
   if (code === "listing_not_found") return adminApiErrorMessage("not_found");
   if (code === "consignment_unavailable") return adminApiErrorMessage("storage_unavailable");
   return adminApiErrorMessage(code);
+}
+
+/** 运营挂单列表与订单列表共用的页面头部与视图切换导航。 */
+export function ConsignmentListHeader(props: {
+  readonly active: "listings" | "orders";
+  readonly titleId: string;
+}): JSX.Element {
+  return (
+    <header class="admin-consignment-list__header">
+      <h1 id={props.titleId}>
+        {t(props.active === "listings" ? "consignment-admin-title" : "consignment-orders-title")}
+      </h1>
+      <nav class="admin-consignment-list__nav" aria-label={t("consignment-admin-title")}>
+        <Link
+          class={[
+            "admin-consignment-list__nav-link",
+            { "admin-consignment-list__nav-link--active": props.active === "listings" },
+          ]}
+          href="/consignment"
+          aria-current={props.active === "listings" ? "page" : undefined}
+        >
+          {t("consignment-admin-title")}
+        </Link>
+        <Link
+          class={[
+            "admin-consignment-list__nav-link",
+            { "admin-consignment-list__nav-link--active": props.active === "orders" },
+          ]}
+          href="/consignment/orders"
+          aria-current={props.active === "orders" ? "page" : undefined}
+        >
+          {t("consignment-orders-title")}
+        </Link>
+      </nav>
+    </header>
+  );
+}
+
+/** 寄售列表页共用的带标签下拉筛选器。 */
+export function ConsignmentSelectFilter<Choice extends string>(props: {
+  readonly label: string;
+  readonly value: string;
+  readonly options: readonly Choice[];
+  readonly optionLabel: (choice: Choice) => string;
+  readonly onChange: (value: string) => void;
+}): JSX.Element {
+  return (
+    <label>
+      <span>{props.label}</span>
+      <select value={props.value} onChange={(event) => props.onChange(event.currentTarget.value)}>
+        <option value="">{t("admin-audit-all")}</option>
+        <For each={props.options} keyed={false}>
+          {(choice) => <option value={choice()}>{props.optionLabel(choice())}</option>}
+        </For>
+      </select>
+    </label>
+  );
 }
