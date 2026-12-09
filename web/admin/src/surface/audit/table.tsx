@@ -49,7 +49,7 @@ export function AuditTable(props: {
       />
       <div class="admin-shell__table-wrap admin-audit-table-wrap">
         <table class="admin-shell__table admin-audit-table" aria-label={t("page-audit-title")}>
-          <TableColumns layout="admin-audit" widths={[17, 12, 18, 15, 6, 6, 10, 16]} />
+          <TableColumns layout="admin-audit" widths={[17, 12, 17, 14, 7, 7, 10, 16]} />
           <thead>
             <tr>
               <SortableTh
