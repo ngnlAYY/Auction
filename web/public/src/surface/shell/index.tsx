@@ -115,7 +115,7 @@ function PublicShellContent(props: { readonly locationGeneration: Cell<number> }
   });
   const scopedHref = (path: string): string => worldScopeHref(path, navigationWorld());
   // 看板首页冷启动时与当前场次读取并行预取上次场次的 lots；只在首次渲染执行一次。
-  if (auctionPageOwnsInitialBoot()) {
+  if (untrack(auctionPageOwnsInitialBoot)) {
     prefetchBoardLots(selectedWorld.peek(), readPublicQuery(initialLocation));
   }
   const locationGeneration = props.locationGeneration;

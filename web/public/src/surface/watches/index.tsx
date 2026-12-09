@@ -82,11 +82,14 @@ export function LotWatchScope(props: {
   });
   return (
     <For each={[scope()]} keyed={(item) => item.key}>
-      {(item) => (
-        <ScopedLotWatches userId={item().userId} auctionId={item().auctionId}>
-          {props.children}
-        </ScopedLotWatches>
-      )}
+      {(item) => {
+        const initial = untrack(item);
+        return (
+          <ScopedLotWatches userId={initial.userId} auctionId={initial.auctionId}>
+            {props.children}
+          </ScopedLotWatches>
+        );
+      }}
     </For>
   );
 }
@@ -104,7 +107,6 @@ function ScopedLotWatches(props: {
   const cached = createCell<WatchSnapshot | null>(
     initialPage === null ? null : watchSnapshot(initialPage),
   );
-  const accepted = createCell<LoadedWatches | null>(null);
   // 只跟随可读身份的变化：会话故障恢复后立即补读，同账号续期不重启整场请求。
   const readable = createValueMemo(
     () => props.userId !== null && currentUser(session()) === props.userId,
@@ -178,7 +180,6 @@ function ScopedLotWatches(props: {
       return;
     }
     cached.set(snapshot);
-    accepted.set(loaded);
     // 同一代次的权威重读成功后，才解锁本场成功命令。
     const stored = commandStore.commands.peek();
     const settled = settledLots(stored, page.auction_id, loaded.revision[1]);
@@ -196,13 +197,14 @@ function ScopedLotWatches(props: {
     if (
       !identityMatches() ||
       loaded === undefined ||
-      loaded !== accepted() ||
       !revisionMatches(loaded) ||
-      !loaded.result.ok
+      !loaded.result.ok ||
+      loaded.result.value === null ||
+      !loaded.result.value.observation.cookieCurrent()
     ) {
       return null;
     }
-    return loaded.result.value?.snapshot ?? null;
+    return loaded.result.value.snapshot;
   };
   const emptySnapshot: WatchSnapshot = new Map();
   const sameWatchTuple = (
