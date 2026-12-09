@@ -75,8 +75,24 @@ pub(super) async fn create_comment<S: InteractionState>(
     if identity.is_some() && wire.guest_name.is_some() {
         return Err(ConsignmentError::InvalidListingRequest.into());
     }
-    let service = state.interaction().service.as_ref().ok_or(ConsignmentError::Unavailable)?;
     let command_id = CommandId::from_uuid(wire.command_id);
+    if let Some(item) = identity.as_ref() {
+        super::ensure_enabled_or_replaying(&state, UserId::from_uuid(item.user_id), command_id)
+            .await?;
+    } else {
+        // 软关闭阻止匿名访客新留言，已入账匿名命令 ID 的原样重试仍放行并免扣独立限流额度。
+        let replay = match state.command_receipts().read.as_ref() {
+            Some(reader) => reader.has_anonymous_comment_v2(command_id).await?,
+            None => false,
+        };
+        if !state.interaction().enabled && !replay {
+            return Err(ConsignmentError::Disabled.into());
+        }
+        if !replay {
+            input::anonymous_comment_quota(state.public_state(), address)?;
+        }
+    }
+    let service = state.interaction().service.as_ref().ok_or(ConsignmentError::Unavailable)?;
     let actor = match identity.as_ref() {
         Some(item) => CommentActorInput::Authenticated(UserId::from_uuid(item.user_id)),
         None => CommentActorInput::Anonymous { guest_name: wire.guest_name.as_deref() },

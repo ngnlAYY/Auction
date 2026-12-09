@@ -23,6 +23,7 @@ use crate::database::DatabaseStore;
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::commands::ledger::StoredReceipt;
 use crate::database::consignment::commands::session::DepositTransaction;
+use crate::database::consignment::deposit::primitives::active_hold;
 use crate::database::consignment::deposit::primitives::database_now;
 use crate::database::consignment::deposit::primitives::mail_readiness;
 use crate::database::consignment::deposit::primitives::seller_name;
@@ -122,7 +123,40 @@ pub(super) async fn create_comment_in_tx(
         ListingState::DepositAccepted | ListingState::Available => true,
         _ => false,
     };
-    if !epoch_ok || !state_ok {
+    let (has_active_hold, has_collision) = if epoch_ok && state_ok {
+        let position_id: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM public.consignment_custody_positions WHERE listing_id = $1 LIMIT 1",
+        )
+        .bind(current.listing_id)
+        .fetch_optional(tx.connection())
+        .await?;
+        let held = match position_id {
+            Some(pos_id) => active_hold(tx.connection(), pos_id).await?.is_some(),
+            None => false,
+        };
+        let collision: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+                 SELECT 1
+                 FROM public.equipment e
+                 JOIN public.lots a ON a.equipment_id = e.id
+                 WHERE e.world_id = $2
+                   AND public.consignment_eid_alias(e.external_equipment_id) = public.consignment_eid_alias($3)
+                   AND NOT EXISTS (
+                       SELECT 1 FROM public.consignment_listing_lot_baselines b
+                       WHERE b.listing_id = $1 AND b.lot_id = a.id
+                   )
+             )",
+        )
+        .bind(current.listing_id)
+        .bind(current.identity.equipment.world_id())
+        .bind(current.identity.equipment.external_equipment_id())
+        .fetch_one(tx.connection())
+        .await?;
+        (held, collision)
+    } else {
+        (false, false)
+    };
+    if !epoch_ok || !state_ok || has_active_hold || has_collision {
         return reject_comment(
             tx.connection(),
             &identity,

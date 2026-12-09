@@ -35,6 +35,10 @@ const DEFAULT_ANONYMOUS_READ_CONCURRENCY: usize = 8;
 const DEFAULT_ANONYMOUS_LISTING_LIMIT: u32 = 3;
 const ANONYMOUS_LISTING_WINDOW: Duration = Duration::from_secs(60 * 60);
 
+/// 未登录访客留言的每来源一小时默认上限与固定窗口；与免登录登记、普通 mutation 使用独立账本。
+const DEFAULT_ANONYMOUS_COMMENT_LIMIT: u32 = 15;
+const ANONYMOUS_COMMENT_WINDOW: Duration = Duration::from_secs(60 * 60);
+
 /// 装配根传入 HTTP 安全适配器的非敏感参数。
 pub struct HttpSecurityOptions<'a> {
     /// 是否为浏览器 Cookie 设置 `Secure`。
@@ -72,6 +76,7 @@ pub struct PublicHttpSecurity {
     realtime_connection_limiter: RateLimiter,
     browser_error_limiter: RateLimiter,
     anonymous_listing_limiter: RateLimiter,
+    anonymous_comment_limiter: RateLimiter,
     // 读闸门与写路径完全独立：匿名读突发只能等待自己的许可，不会占用出价连接。
     anonymous_read_gate: AnonymousReadGate,
 }
@@ -132,6 +137,10 @@ impl Default for PublicHttpSecurity {
                 DEFAULT_ANONYMOUS_LISTING_LIMIT,
                 ANONYMOUS_LISTING_WINDOW,
             ),
+            anonymous_comment_limiter: RateLimiter::new(
+                DEFAULT_ANONYMOUS_COMMENT_LIMIT,
+                ANONYMOUS_COMMENT_WINDOW,
+            ),
             anonymous_read_gate: AnonymousReadGate::new(
                 DEFAULT_ANONYMOUS_READ_LIMIT,
                 Duration::from_secs(60),
@@ -184,6 +193,10 @@ impl PublicHttpSecurity {
                 DEFAULT_ANONYMOUS_LISTING_LIMIT,
                 ANONYMOUS_LISTING_WINDOW,
             ),
+            anonymous_comment_limiter: RateLimiter::new(
+                DEFAULT_ANONYMOUS_COMMENT_LIMIT,
+                ANONYMOUS_COMMENT_WINDOW,
+            ),
             anonymous_read_gate: AnonymousReadGate::new(
                 anonymous_read_limit,
                 rate_limit_window,
@@ -198,6 +211,16 @@ impl PublicHttpSecurity {
             return Err("免登录登记限流配置无效");
         }
         self.anonymous_listing_limiter = RateLimiter::new(limit, ANONYMOUS_LISTING_WINDOW);
+        Ok(self)
+    }
+
+    /// 覆盖未登录访客留言的每来源一小时上限，供测试构造独立限流边界；零值拒绝。
+    #[cfg(test)]
+    pub(crate) fn with_anonymous_comment_limit(mut self, limit: u32) -> Result<Self, &'static str> {
+        if limit == 0 {
+            return Err("未登录访客留言限流配置无效");
+        }
+        self.anonymous_comment_limiter = RateLimiter::new(limit, ANONYMOUS_COMMENT_WINDOW);
         Ok(self)
     }
 
@@ -228,6 +251,11 @@ impl PublicHttpSecurity {
     /// 免登录登记使用独立账本，按可信代理解析后的来源计数，IPv6 按 /64 聚合。
     pub(crate) fn allow_anonymous_listing(&self, address: IpAddr) -> Option<u64> {
         self.anonymous_listing_limiter.allow(address)
+    }
+
+    /// 未登录访客新留言使用独立账本，按可信代理解析后的来源计数，IPv6 按 /64 聚合。
+    pub(crate) fn allow_anonymous_comment(&self, address: IpAddr) -> Option<u64> {
+        self.anonymous_comment_limiter.allow(address)
     }
 
     /// 路由装配使用的闸门句柄；不暴露其余安全策略。

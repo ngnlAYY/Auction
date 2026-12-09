@@ -111,7 +111,7 @@ pub(super) async fn create_offer<S: InteractionState>(
     let wire: CreateOfferRequest = input::decode_write(&parts.headers, body).await?;
     let buyer_user_id = UserId::from_uuid(identity.user_id);
     let command_id = CommandId::from_uuid(wire.command_id);
-    ensure_enabled_or_replaying(&state, buyer_user_id, command_id).await?;
+    super::ensure_enabled_or_replaying(&state, buyer_user_id, command_id).await?;
     let service = state.interaction().service.as_ref().ok_or(ConsignmentError::Unavailable)?;
 
     let outcome = service
@@ -226,7 +226,7 @@ pub(super) async fn accept_offer<S: InteractionState>(
     let wire: OfferActionRequest = input::decode_write(&parts.headers, body).await?;
     let seller_user_id = UserId::from_uuid(identity.user_id);
     let command_id = CommandId::from_uuid(wire.command_id);
-    ensure_enabled_or_replaying(&state, seller_user_id, command_id).await?;
+    super::ensure_enabled_or_replaying(&state, seller_user_id, command_id).await?;
     let service = state.interaction().service.as_ref().ok_or(ConsignmentError::Unavailable)?;
 
     let outcome = service
@@ -329,21 +329,6 @@ pub(in crate::public::consignment) fn accept_offer_dto(
             })
         }
     })
-}
-
-async fn ensure_enabled_or_replaying<S: InteractionState>(
-    state: &S,
-    actor_user_id: UserId,
-    command_id: CommandId,
-) -> Result<(), ConsignmentError> {
-    if state.interaction().enabled {
-        return Ok(());
-    }
-    let known = match state.command_receipts().read.as_ref() {
-        Some(reader) => reader.owned_command_v2(actor_user_id, command_id).await?.is_some(),
-        None => false,
-    };
-    if known { Ok(()) } else { Err(ConsignmentError::Disabled) }
 }
 
 fn parse_offer_id(path: Result<Path<String>, PathRejection>) -> Result<Uuid, RouteError> {

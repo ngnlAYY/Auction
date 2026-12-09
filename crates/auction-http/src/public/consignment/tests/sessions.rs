@@ -48,6 +48,31 @@ pub(in crate::public::consignment) fn public_state(
     PublicApiState::new(PublicPorts { session, ..Default::default() }, security)
 }
 
+/// 在 [`public_state`] 基础上覆写未登录访客留言每来源一小时独立额度，用于限流边界测试。
+pub(in crate::public::consignment) fn public_state_with_comment_limit(
+    session: Option<Arc<dyn PublicSessionPort>>,
+    mutation_limit: u32,
+    comment_limit: u32,
+) -> PublicApiState {
+    let security = PublicHttpSecurity::new(HttpSecurityOptions {
+        cookie_secure: false,
+        origins_enabled: true,
+        allowed_origins: &[ORIGIN.to_owned()],
+        login_limit: 20,
+        mutation_limit,
+        anonymous_read_limit: 100,
+        anonymous_read_concurrency: 4,
+        rate_limit_window: Duration::from_secs(60),
+        request_timeout: Duration::from_secs(5),
+        trusted_proxy_cidrs: &[],
+        trusted_unix_proxy: false,
+    })
+    .expect("安全策略")
+    .with_anonymous_comment_limit(comment_limit)
+    .expect("匿名留言限流策略");
+    PublicApiState::new(PublicPorts { session, ..Default::default() }, security)
+}
+
 /// `login` 为 `None` 时不带 Public 会话；`cookie` 另附任意 Cookie（如受限权利会话）。
 pub(in crate::public::consignment) fn session_request(
     method: Method,

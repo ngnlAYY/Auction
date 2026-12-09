@@ -58,4 +58,8 @@ pub trait OwnedCommandReadV2: Send + Sync {
         actor_user_id: UserId,
         command_id: CommandId,
     ) -> ConsignmentFuture<'_, Option<OwnedCommandV2>>;
+
+    /// 查询给定 `command_id` 是否已在账本中登记为 v2 免登录访客留言命令，供软关闭重放分流与免扣新命令限流额度使用。
+    /// 只返回存在性，不暴露回执正文或访客称呼；请求摘要与目标一致性仍由写事务仲裁核对。
+    fn has_anonymous_comment_v2(&self, command_id: CommandId) -> ConsignmentFuture<'_, bool>;
 }
