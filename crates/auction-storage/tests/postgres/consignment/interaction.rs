@@ -1115,6 +1115,11 @@ async fn postgres_double_gated_mm_notifications_and_preference_cas() {
             .unwrap(),
         world: None,
         mode: None,
+        state: None,
+        allow_offers: false,
+        max_level: None,
+        include_unleveled: true,
+        sort: auction_application::consignment::PublicListingSort::UpdatedDesc,
         category: None,
         name: None,
     };

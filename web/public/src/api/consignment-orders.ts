@@ -45,6 +45,7 @@ import {
   type ConsignmentCatalogQuery,
   categoryAccepts,
   consignmentCatalogParams,
+  levelAccepts,
 } from "./consignment-catalog";
 import { type ConsignmentReadError, readPublicConsignment } from "./consignment-status";
 import { observePublicSessionFailure } from "./session";
@@ -109,6 +110,9 @@ function summaryMatches(query: ConsignmentCatalogQuery, listing: ListingSummaryV
   return (
     (query.world === null || listing.world_id === query.world) &&
     (query.mode === null || listing.mode === query.mode) &&
+    (query.state === null || listing.state === query.state) &&
+    (!query.allowOffers || listing.allow_offers) &&
+    levelAccepts(query, listing.level) &&
     categoryAccepts(query, listing.category)
   );
 }
