@@ -39,7 +39,7 @@
     .public-consignment-offers__actions,
     .public-consignment-offers__reject-box
   )
-  :is(input:not([type="checkbox"], [type="radio"]), select, button),
+  :is(input:where(:not([type="checkbox"], [type="radio"])), select, button),
 .public-consignment-catalog__actions :is(a, button),
 .public-consignment-detail__header > a,
 .public-consignment-listing > :is(a, button),
@@ -290,8 +290,12 @@
 
 /* 桌面按控件职责分层：顶部快捷条、列表筛选条与行尾动作为紧凑 28px；独立表单与主购买动作为 36px；卡片辅助动作为 32px。 */
 @media screen and (width > 64rem) {
+  .public-consignment-account__form textarea {
+    font-size: var(--text-sm);
+  }
+
   .public-consignment-account__filters
-    :is(input:not([type="checkbox"], [type="radio"]), select, button),
+    :is(input:where(:not([type="checkbox"], [type="radio"])), select, button),
   .public-consignment-catalog__actions :is(a, button),
   .public-consignment-detail__header > a,
   .public-consignment-account > :is(a, button),
@@ -307,7 +311,7 @@
   }
 
   .public-consignment-account__form
-    :is(input:not([type="checkbox"], [type="radio"]), select, button),
+    :is(input:where(:not([type="checkbox"], [type="radio"])), select, button),
   .public-consignment-listing > :is(a, button),
   .public-consignment-account__detail > button {
     min-block-size: max(var(--size-control-compact), 2.25rem);
@@ -553,6 +557,10 @@
 }
 
 @media screen and (max-width: 48rem), screen and (max-width: 64rem) and (pointer: coarse) {
+  .public-consignment-checkbox-row {
+    min-block-size: var(--size-target);
+  }
+
   /* 与 mobile.css 同一触控断点：状态筛选允许折行、可砍价与排序控件按标签列对齐，
      搜索输入框容器落进第 2 列并保持 16px 字号防缩放。 */
   .public-consignment-catalog .public-auction-group-toolbar > .public-consignment-filter--state {

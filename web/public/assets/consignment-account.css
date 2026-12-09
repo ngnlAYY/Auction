@@ -194,7 +194,7 @@
   margin: 0;
 }
 
-.public-consignment-account__form label,
+.public-consignment-account__form label:not(.public-consignment-checkbox-row),
 .public-consignment-account__filters label {
   display: grid;
   gap: var(--space-1);
@@ -506,7 +506,7 @@
   min-width: 0;
 }
 
-.public-consignment-register__field > label {
+.public-consignment-register__field > label:not(.public-consignment-checkbox-row) {
   display: block;
   color: var(--color-text);
   font-size: var(--text-sm);

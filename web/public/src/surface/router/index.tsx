@@ -43,15 +43,19 @@ export function App(): JSX.Element {
     DEFAULT_PUBLIC_LOCALE,
     null,
   );
+  if (!built.ok) {
+    return (
+      <InitialPublicLocationContext value={initialLocation}>
+        <InitialLoginReturnLocationContext value={initialReturn}>
+          <div class="app-root">Unable to initialize translations.</div>
+        </InitialLoginReturnLocationContext>
+      </InitialPublicLocationContext>
+    );
+  }
   return (
     <InitialPublicLocationContext value={initialLocation}>
       <InitialLoginReturnLocationContext value={initialReturn}>
-        <Show
-          when={built.ok ? built.value : undefined}
-          fallback={<div class="app-root">Unable to initialize translations.</div>}
-        >
-          {(bundle) => <LocalizedApp bundle={bundle()} initialLocation={initialLocation} />}
-        </Show>
+        <LocalizedApp bundle={built.value} initialLocation={initialLocation} />
       </InitialLoginReturnLocationContext>
     </InitialPublicLocationContext>
   );

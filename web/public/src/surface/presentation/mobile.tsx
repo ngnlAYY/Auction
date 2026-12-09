@@ -7,7 +7,7 @@ import { type Cell, createCell } from "@auction/web-shared/reactive/cell";
 import { Link, type RouteMatch } from "@auction/web-shared/router";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { createEffect, For, onSettled, Show } from "solid-js";
+import { createEffect, For, onSettled, Show, untrack } from "solid-js";
 
 import { catalogCategoryLabel, equipmentGroupLabel } from "../catalog/presentation";
 import {
@@ -108,7 +108,7 @@ export function CategoryFilter(props: {
   onChange: (category: string) => boolean;
 }): JSX.Element {
   const open = createCell(false);
-  const draft = createCell(props.active);
+  const draft = createCell(untrack(() => props.active));
   const selected = () => catalogCategoryKeys(draft());
   // 有改动的关闭会让目录表随重读卸载，旧开关也随之消失。重新挂载后只在焦点仍停在文档起点时
   // 归还，用户已经主动移到其他控件时放弃并清除请求，避免抢焦点。

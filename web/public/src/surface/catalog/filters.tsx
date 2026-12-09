@@ -4,7 +4,7 @@ import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { createEffect, For, onCleanup, Show } from "solid-js";
+import { createEffect, For, onCleanup, Show, untrack } from "solid-js";
 import type { CatalogLevelFilter } from "../../api/model";
 import { catalogLevelFilterParse } from "../../api/model";
 import { WorldTabs } from "../board/world";
@@ -22,10 +22,10 @@ export function CatalogGroupFilters(props: {
   readonly onLevelChange: (filter: CatalogLevelFilter) => void;
   readonly children: JSX.Element;
 }): JSX.Element {
-  const maximum = createCell(props.maxLevel ?? "");
-  const include = createCell(props.includeUnleveled === "true");
+  const maximum = createCell(untrack(() => props.maxLevel ?? ""));
+  const include = createCell(untrack(() => props.includeUnleveled === "true"));
   const invalid = createCell(
-    !catalogLevelFilterParse(props.maxLevel ?? "", props.includeUnleveled).ok,
+    untrack(() => !catalogLevelFilterParse(props.maxLevel ?? "", props.includeUnleveled).ok),
   );
   // 复选框切换在同一任务内先触发输入框失焦：失焦提交延后到微任务，由 change 取消；卸载同样作废。
   let blurApplyToken = 0;

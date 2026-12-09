@@ -5239,20 +5239,20 @@
 @media screen {
   @supports selector(:has(*)) {
     /* 内容区纵向弹性，分页条自己贴到最下面，内容区不再另留底部空白。 */
-    .public-console .console-main:has(.ui-pager--page) {
+    .public-console .console-main:has(.ui-pager--page:not([hidden], [hidden] *)) {
       display: flex;
       flex-direction: column;
       padding-block-end: 0;
     }
 
-    /* 内容区到分页条之间的每一层祖先：纵向弹性并撑满剩余高度。 */
-    .public-console .console-main :has(.ui-pager--page) {
+    /* 内容区到分页条之间的每一层祖先：纵向弹性并撑满剩余高度；跳过 [hidden] 容器避免覆盖隐藏语义。 */
+    .public-console .console-main :has(.ui-pager--page:not([hidden], [hidden] *)):not([hidden]) {
       display: flex;
       flex: 1 0 auto;
       flex-direction: column;
     }
 
-    .public-console .console-main .ui-pager--page {
+    .public-console .console-main .ui-pager--page:not([hidden], [hidden] *) {
       position: sticky;
       inset-block-end: 0;
       z-index: 2;
