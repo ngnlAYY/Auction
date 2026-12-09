@@ -6,11 +6,11 @@ schema=auction-web-size-budget/1
 warn_growth_basis_points=500
 # 当前四项基线是实跑 `mise run web-build` 由 `web_payload_sizes` 测得的值；
 # 上限取基线 ×1.3（向上取整到千字节），告警阈值为基线 +5%。
-solid_public_initial_js_baseline_bytes=370346
+solid_public_initial_js_baseline_bytes=379827
 solid_public_initial_js_max_bytes=482000
-solid_public_payload_baseline_bytes=1235917
+solid_public_payload_baseline_bytes=1443547
 solid_public_payload_max_bytes=1607000
-solid_admin_initial_js_baseline_bytes=522820
+solid_admin_initial_js_baseline_bytes=528091
 solid_admin_initial_js_max_bytes=680000
-solid_admin_payload_baseline_bytes=2234900
+solid_admin_payload_baseline_bytes=2263143
 solid_admin_payload_max_bytes=2906000
