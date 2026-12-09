@@ -48,6 +48,108 @@ impl FromStr for ListingWorld {
     }
 }
 
+/// 公开寄售目录可筛选的挂单状态闭集。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PublicListingStateFilter {
+    /// 已代管上架，可直接购买。
+    Available,
+    /// 寄售待寄件。
+    AwaitingDeposit,
+    /// 直售展示中。
+    Displayed,
+}
+
+impl PublicListingStateFilter {
+    /// 数据库和查询契约使用的状态代码。
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Available => "available",
+            Self::AwaitingDeposit => "awaiting_deposit",
+            Self::Displayed => "displayed",
+        }
+    }
+}
+
+impl FromStr for PublicListingStateFilter {
+    type Err = ConsignmentError;
+
+    fn from_str(raw: &str) -> Result<Self, Self::Err> {
+        match raw {
+            "available" => Ok(Self::Available),
+            "awaiting_deposit" => Ok(Self::AwaitingDeposit),
+            "displayed" => Ok(Self::Displayed),
+            _ => Err(ConsignmentError::InvalidQuery),
+        }
+    }
+}
+
+/// 公开寄售目录支持的排序方式闭集。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PublicListingSort {
+    /// 按最近更新时间倒序，同时间按 ID 倒序。
+    #[default]
+    UpdatedDesc,
+    /// 按价格升序，同价按更新时间倒序、ID 倒序。
+    PriceAsc,
+    /// 按价格降序，同价按更新时间倒序、ID 倒序。
+    PriceDesc,
+    /// 按装备等级降序（无等级置后），同级按更新时间倒序、ID 倒序。
+    LevelDesc,
+    /// 按装备等级升序（无等级置后），同级按更新时间倒序、ID 倒序。
+    LevelAsc,
+    /// 按截止时间升序，同截止按更新时间倒序、ID 倒序。
+    ExpiresAsc,
+}
+
+impl PublicListingSort {
+    /// 查询契约使用的排序代码。
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::UpdatedDesc => "updated_desc",
+            Self::PriceAsc => "price_asc",
+            Self::PriceDesc => "price_desc",
+            Self::LevelDesc => "level_desc",
+            Self::LevelAsc => "level_asc",
+            Self::ExpiresAsc => "expires_asc",
+        }
+    }
+}
+
+impl FromStr for PublicListingSort {
+    type Err = ConsignmentError;
+
+    fn from_str(raw: &str) -> Result<Self, Self::Err> {
+        match raw {
+            "updated_desc" => Ok(Self::UpdatedDesc),
+            "price_asc" => Ok(Self::PriceAsc),
+            "price_desc" => Ok(Self::PriceDesc),
+            "level_desc" => Ok(Self::LevelDesc),
+            "level_asc" => Ok(Self::LevelAsc),
+            "expires_asc" => Ok(Self::ExpiresAsc),
+            _ => Err(ConsignmentError::InvalidQuery),
+        }
+    }
+}
+
+/// 公开寄售目录的装备等级上限筛选（正整数 `1..=100_000`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ListingMaxLevel(u32);
+
+impl ListingMaxLevel {
+    /// 校验等级上限是否在 `1..=100_000` 闭区间内。
+    pub fn new(value: u32) -> Result<Self, ConsignmentError> {
+        if !(1..=100_000).contains(&value) {
+            return Err(ConsignmentError::InvalidQuery);
+        }
+        Ok(Self(value))
+    }
+
+    /// 内部正整数值。
+    pub const fn value(self) -> u32 {
+        self.0
+    }
+}
+
 /// 当前允许登记的世界集。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct ListingWorlds {
@@ -197,6 +299,16 @@ pub struct PublicListingQuery {
     pub world: Option<ListingWorld>,
     /// 可选的模式筛选。
     pub mode: Option<ListingMode>,
+    /// 可选的公开状态筛选。
+    pub state: Option<PublicListingStateFilter>,
+    /// 是否仅看可砍价挂单（缺省为 `false`）。
+    pub allow_offers: bool,
+    /// 可选的装备等级上限（`1..=100_000`）。
+    pub max_level: Option<ListingMaxLevel>,
+    /// 是否包含无等级装备（缺省为 `true`）。
+    pub include_unleveled: bool,
+    /// 排序方式（缺省为最近更新时间倒序）。
+    pub sort: PublicListingSort,
     /// 可选的精确装备分类（命中任一）。
     pub category: Option<ListingCategoryFilter>,
     /// 可选的名称片段，须全部落在装备名或全部落在别名中。

@@ -10,17 +10,18 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
 use auction_application::consignment::{
-    ConsignmentError, ConsignmentFuture, ListingReadPage, ListingWorld, OrderCore, OrderQuery,
-    OrderRole, OwnedOrder, OwnedOrderRead, PurchaseCommand, PurchaseCommandService,
-    PurchaseOutcome, PurchaseReceipt, PurchaseStore, RepriceV2Command, RepriceV2Outcome,
-    RepriceV2Store,
+    ConsignmentError, ConsignmentFuture, ListingMaxLevel, ListingReadPage, ListingWorld, OrderCore,
+    OrderQuery, OrderRole, OwnedOrder, OwnedOrderRead, PublicCatalogDetailV2, PublicCatalogEntryV2,
+    PublicCatalogReadV2, PublicListingQuery, PublicListingSort, PublicListingStateFilter,
+    PurchaseCommand, PurchaseCommandService, PurchaseOutcome, PurchaseReceipt, PurchaseStore,
+    RepriceV2Command, RepriceV2Outcome, RepriceV2Store,
 };
 use auction_application::core::RequestHash;
 use auction_contracts::PUBLIC_EXPECTED_USER_ID_HEADER;
 use auction_domain::consignment::purchase::PurchaseRejection;
 use auction_domain::consignment::{
-    ListingPrice, ListingVersion, OrderDeliveryStage, OrderKind, OrderLegStage, OrderPaymentStage,
-    OrderStages, OrderState,
+    ListingMode, ListingPrice, ListingVersion, OrderDeliveryStage, OrderKind, OrderLegStage,
+    OrderPaymentStage, OrderStages, OrderState,
 };
 use auction_domain::{ConsignmentContractId, SettlementWorld, UserId};
 use auction_time::Timestamp;
@@ -608,4 +609,186 @@ async fn restricted_right_session_cannot_purchase() {
     assert_eq!((reply.status, reply.body["code"].as_str()), (401, Some("unauthenticated")));
     assert_eq!(*purchases.calls.lock().expect("调用数"), 0);
     assert!(purchases.ledger.lock().expect("账本").is_empty());
+}
+
+#[derive(Default)]
+struct CatalogCapture {
+    queries: Mutex<Vec<PublicListingQuery>>,
+}
+
+impl CatalogCapture {
+    fn take(&self) -> Vec<PublicListingQuery> {
+        std::mem::take(&mut *self.queries.lock().expect("目录查询记录"))
+    }
+}
+
+impl PublicCatalogReadV2 for CatalogCapture {
+    fn list_public_v2(
+        &self,
+        query: PublicListingQuery,
+    ) -> ConsignmentFuture<'_, ListingReadPage<PublicCatalogEntryV2>> {
+        let window = query.window;
+        self.queries.lock().expect("目录查询记录").push(query);
+        Box::pin(async move { Ok(ListingReadPage { items: Vec::new(), total: 0, window }) })
+    }
+
+    fn public_detail_v2(
+        &self,
+        _listing_id: Uuid,
+    ) -> ConsignmentFuture<'_, Option<PublicCatalogDetailV2>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+
+fn router_with_catalog(
+    purchases: &Arc<Purchases>,
+    catalog: Arc<CatalogCapture>,
+    enabled: bool,
+) -> Router {
+    let session = TokenSessions {
+        username: "FixtureUser",
+        users: vec![("buyer", BUYER), ("seller", SELLER), ("other", OTHER)],
+    };
+    let commands = PurchaseCommandService::new(purchases.clone(), purchases.clone());
+    let state = public_state(Some(Arc::new(session)), 100)
+        .with_orders(Some(Arc::new(Orders)))
+        .with_purchase(enabled, Some(Arc::new(commands)), Some(catalog));
+    let gate = state.anonymous_read_gate();
+    mount_purchase(mount_orders(Router::new()), gate)
+        .with_state(state)
+        .layer(middleware::from_fn_with_state(HttpBoundary::default(), enforce))
+}
+
+/// 公开寄售目录 v2 解码缺省语义与所有新筛选/排序枚举，并将完整 `PublicListingQuery` 传给读端口。
+#[tokio::test]
+async fn public_catalog_v2_parses_new_filters_and_sorts_with_strict_defaults() {
+    let catalog = Arc::new(CatalogCapture::default());
+    let app = router_with_catalog(&Purchases::new(), catalog.clone(), true);
+
+    let default_wire =
+        send(&app, request(Method::GET, "/api/v2/consignment/listings", Body::empty(), None)).await;
+    assert_eq!(default_wire.status, 200, "{}", default_wire.body);
+    let taken = catalog.take();
+    let [default_q] = taken.as_slice() else { panic!("应记录默认查询") };
+    assert_eq!(default_q.state, None);
+    assert!(!default_q.allow_offers);
+    assert_eq!(default_q.max_level, None);
+    assert!(default_q.include_unleveled);
+    assert_eq!(default_q.sort, PublicListingSort::UpdatedDesc);
+
+    for (raw, expected) in [
+        ("available", PublicListingStateFilter::Available),
+        ("awaiting_deposit", PublicListingStateFilter::AwaitingDeposit),
+        ("displayed", PublicListingStateFilter::Displayed),
+    ] {
+        let uri = format!("/api/v2/consignment/listings?state={raw}");
+        let wire = send(&app, request(Method::GET, &uri, Body::empty(), None)).await;
+        assert_eq!(wire.status, 200, "{raw}");
+        assert_eq!(catalog.take()[0].state, Some(expected));
+    }
+
+    for (raw, expected) in [
+        ("updated_desc", PublicListingSort::UpdatedDesc),
+        ("price_asc", PublicListingSort::PriceAsc),
+        ("price_desc", PublicListingSort::PriceDesc),
+        ("level_desc", PublicListingSort::LevelDesc),
+        ("level_asc", PublicListingSort::LevelAsc),
+        ("expires_asc", PublicListingSort::ExpiresAsc),
+    ] {
+        let uri = format!("/api/v2/consignment/listings?sort={raw}");
+        let wire = send(&app, request(Method::GET, &uri, Body::empty(), None)).await;
+        assert_eq!(wire.status, 200, "{raw}");
+        assert_eq!(catalog.take()[0].sort, expected);
+    }
+
+    for (query, expected_cap, expected_unleveled) in [
+        ("max_level=1", Some(1), true),
+        ("max_level=100000&include_unleveled=true", Some(100_000), true),
+        ("max_level=500&include_unleveled=false", Some(500), false),
+        ("include_unleveled=false", None, false),
+    ] {
+        let uri = format!("/api/v2/consignment/listings?{query}");
+        let wire = send(&app, request(Method::GET, &uri, Body::empty(), None)).await;
+        assert_eq!(wire.status, 200, "{query}");
+        let taken = catalog.take();
+        let [recorded] = taken.as_slice() else { panic!("应记录查询") };
+        assert_eq!(recorded.max_level, expected_cap.map(|n| ListingMaxLevel::new(n).unwrap()));
+        assert_eq!(recorded.include_unleveled, expected_unleveled);
+    }
+
+    let full_uri = "/api/v2/consignment/listings?world=main&mode=consigned&state=available&allow_offers=true&max_level=450&include_unleveled=false&sort=price_asc&category=Weapon&q=Blade&page=2&page_size=10";
+    let full_wire = send(&app, request(Method::GET, full_uri, Body::empty(), None)).await;
+    assert_eq!(full_wire.status, 200, "{}", full_wire.body);
+    let taken = catalog.take();
+    let [full] = taken.as_slice() else { panic!("应记录全量查询") };
+    assert_eq!(full.world, Some(ListingWorld::Main));
+    assert_eq!(full.mode, Some(ListingMode::Consigned));
+    assert_eq!(full.state, Some(PublicListingStateFilter::Available));
+    assert!(full.allow_offers);
+    assert_eq!(full.max_level, Some(ListingMaxLevel::new(450).unwrap()));
+    assert!(!full.include_unleveled);
+    assert_eq!(full.sort, PublicListingSort::PriceAsc);
+    assert_eq!(full.window.page(), 2);
+    assert_eq!(full.window.page_size(), 10);
+}
+
+/// 寄售开关开启与关闭两态下，未知键、重复键、空值、非法编码及新筛选/排序的非法值均返回 `400 invalid_query`，
+/// 且不会进入目录读端口（不变量 6、7）。
+#[tokio::test]
+async fn public_catalog_v2_rejects_invalid_new_query_params_on_both_switch_states() {
+    let purchases = Purchases::new();
+    let catalog = Arc::new(CatalogCapture::default());
+    let enabled = router_with_catalog(&purchases, catalog.clone(), true);
+    let disabled = router_with_catalog(&purchases, catalog.clone(), false);
+
+    let invalid_queries = [
+        "state=",
+        "state=closed",
+        "state=resolving",
+        "state=Available",
+        "state=available&state=displayed",
+        "allow_offers=",
+        "allow_offers=false",
+        "allow_offers=TRUE",
+        "allow_offers=1",
+        "allow_offers=true&allow_offers=true",
+        "max_level=",
+        "max_level=0",
+        "max_level=01",
+        "max_level=0100",
+        "max_level=%2B10",
+        "max_level=-1",
+        "max_level=100001",
+        "max_level=4294967296",
+        "max_level=10.5",
+        "max_level=abc",
+        "max_level=10&max_level=20",
+        "include_unleveled=",
+        "include_unleveled=1",
+        "include_unleveled=TRUE",
+        "include_unleveled=FALSE",
+        "include_unleveled=true&include_unleveled=false",
+        "sort=",
+        "sort=unknown",
+        "sort=UPDATED_DESC",
+        "sort=price",
+        "sort=price_asc&sort=price_desc",
+        "unknown=x",
+        "q=%FF",
+        "q=%Q1",
+        "q=%",
+    ];
+
+    for app in [&enabled, &disabled] {
+        for query in invalid_queries {
+            let uri = format!("/api/v2/consignment/listings?{query}");
+            let wire = send(app, request(Method::GET, &uri, Body::empty(), None)).await;
+            assert_eq!(
+                (wire.status, wire.body["code"].as_str()),
+                (400, Some("invalid_query")),
+                "{query}"
+            );
+        }
+    }
+    assert!(catalog.take().is_empty(), "非法查询不得进入目录读端口");
 }

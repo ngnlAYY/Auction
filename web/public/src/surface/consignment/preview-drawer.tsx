@@ -1,13 +1,17 @@
-// 寄售目录行快速预览抽屉：仅在点击预览按钮时按需读取公开详情，复用安全装备面板与关闭交互。
+// 寄售目录行快速预览抽屉：仅在点击预览按钮时按需读取公开详情，支持本页上下件切换与关闭交互。
 
-import type { ListingSummaryV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
+import type {
+  ListingSummaryV2,
+  PublicListingStateV2,
+} from "@auction/contracts/dto/public/consignment/listing-v2";
+import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
 import { Link } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Time } from "@auction/web-shared/ui/components/time";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
-import { Match, Show, Switch } from "solid-js";
+import { createEffect, Match, Show, Switch } from "solid-js";
 
 import { fetchConsignmentDetailV2 } from "../../api/consignment-orders";
 import { isActivationKey } from "../catalog/presentation";
@@ -58,22 +62,65 @@ function PreviewCloseIcon(): JSX.Element {
   );
 }
 
+function StepChevronIcon(props: { readonly direction: "prev" | "next" }): JSX.Element {
+  return (
+    <svg
+      class="public-consignment-preview__step-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.75"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d={props.direction === "prev" ? "M15 18l-6-6 6-6" : "M9 18l6-6-6-6"} />
+    </svg>
+  );
+}
+
+function stateBadgeClass(state: PublicListingStateV2): string {
+  switch (state) {
+    case "available":
+      return "public-consignment-badge public-consignment-badge--available public-consignment-badge--live";
+    case "awaiting_deposit":
+      return "public-consignment-badge public-consignment-badge--awaiting-deposit";
+    case "displayed":
+      return "public-consignment-badge public-consignment-badge--displayed";
+    default:
+      return "public-consignment-badge";
+  }
+}
+
 /**
  * 寄售列表行右侧滑出预览抽屉：
- * - 挂载时才按需请求公开详情，不在目录列表阶段预拉取。
+ * - 单实例常驻挂载时随 `props.summary.listing_id` 按需请求公开详情，切件不销毁抽屉与焦点。
  * - 暴露 `[role="dialog"][aria-modal="true"]`、`aria-labelledby`、`tabindex="-1"` 与
  *   关闭按钮 `autofocus`，直接接入根壳层 `useDialogFocusTrap` 的焦点循环、背景滚动锁与焦点恢复。
  */
 export function ConsignmentPreviewDrawer(props: {
   readonly summary: ListingSummaryV2;
+  readonly items?: readonly ListingSummaryV2[];
+  readonly onSelect?: (listing: ListingSummaryV2) => void;
   readonly onClose: () => void;
 }): JSX.Element {
+  let bodyElement: HTMLDivElement | undefined;
   const read = createTaskResource(
     () => props.summary.listing_id,
     async (listingId, context) => ({
       requested: listingId,
       result: await fetchConsignmentDetailV2(listingId, context.signal),
     }),
+  );
+
+  // 切换预览条目时重置正文滚动位置，避免沿用上一件的滚动偏移。
+  createEffect(
+    () => props.summary.listing_id,
+    () => {
+      if (bodyElement !== undefined && "scrollTop" in bodyElement) {
+        bodyElement.scrollTop = 0;
+      }
+    },
   );
 
   const currentResult = () => {
@@ -91,6 +138,29 @@ export function ConsignmentPreviewDrawer(props: {
   const activeSummary = () => detail()?.summary ?? props.summary;
   const detailsHref = () => `/consignment/listings/${props.summary.listing_id}`;
   const close = () => props.onClose();
+
+  const items = createValueMemo(() => props.items ?? [props.summary]);
+  const currentIndex = createValueMemo(() =>
+    items().findIndex((item) => item.listing_id === props.summary.listing_id),
+  );
+  const showStepper = createValueMemo(() => items().length > 1 && currentIndex() >= 0);
+  const canPrev = createValueMemo(
+    () => showStepper() && currentIndex() > 0 && props.onSelect !== undefined,
+  );
+  const canNext = createValueMemo(
+    () => showStepper() && currentIndex() < items().length - 1 && props.onSelect !== undefined,
+  );
+  const goPrev = () => {
+    const index = currentIndex();
+    const target = index > 0 ? items()[index - 1] : undefined;
+    if (target !== undefined) props.onSelect?.(target);
+  };
+  const goNext = () => {
+    const index = currentIndex();
+    const target = index >= 0 && index < items().length - 1 ? items()[index + 1] : undefined;
+    if (target !== undefined) props.onSelect?.(target);
+  };
+  const purchasable = () => detail()?.summary.purchasable === true;
 
   return (
     <>
@@ -115,6 +185,28 @@ export function ConsignmentPreviewDrawer(props: {
             event.preventDefault();
             event.stopPropagation?.();
             close();
+          } else if (
+            event.key === "ArrowLeft" &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.shiftKey
+          ) {
+            if (canPrev()) {
+              event.preventDefault();
+              goPrev();
+            }
+          } else if (
+            event.key === "ArrowRight" &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.shiftKey
+          ) {
+            if (canNext()) {
+              event.preventDefault();
+              goNext();
+            }
           } else if (event.repeat && isActivationKey(event.key)) {
             // 按住 Enter/Space 打开抽屉后，重复按键落到刚聚焦的关闭按钮上时不得立刻关闭抽屉。
             event.preventDefault();
@@ -122,43 +214,79 @@ export function ConsignmentPreviewDrawer(props: {
         }}
       >
         <header class="public-consignment-preview__head">
-          <div id={PREVIEW_TITLE_ID} class="public-consignment-preview__heading">
-            <div class="public-consignment-preview__eyebrow">
-              <span>{t("consignment-detail")}</span>
-              <span
-                class={
-                  activeSummary().state === "available"
-                    ? "public-consignment-badge public-consignment-badge--live"
-                    : "public-consignment-badge"
-                }
-              >
-                {publicListingStateLabel(activeSummary().state)}
-              </span>
-              <Show when={activeSummary().allow_offers}>
-                <span class="public-consignment-badge public-consignment-badge--offers">
-                  {t("consignment-offers-enabled-badge")}
+          <div class="public-consignment-preview__head-main">
+            <div id={PREVIEW_TITLE_ID} class="public-consignment-preview__heading">
+              <div class="public-consignment-preview__eyebrow">
+                <span>{t("consignment-detail")}</span>
+                <span class={stateBadgeClass(activeSummary().state)}>
+                  {publicListingStateLabel(activeSummary().state)}
                 </span>
-              </Show>
+                <Show when={activeSummary().allow_offers}>
+                  <span class="public-consignment-badge public-consignment-badge--offers">
+                    {t("consignment-offers-enabled-badge")}
+                  </span>
+                </Show>
+              </div>
+              <h2 class="public-consignment-preview__title">
+                {detail()?.equipment.name ?? props.summary.name}
+              </h2>
             </div>
-            <h2 class="public-consignment-preview__title">
-              {detail()?.equipment.name ?? props.summary.name}
-            </h2>
+            <button
+              class="public-consignment-preview__close"
+              type="button"
+              aria-label={t("catalog-close")}
+              title={t("catalog-close")}
+              autofocus
+              onClick={(event) => {
+                event.stopPropagation?.();
+                close();
+              }}
+            >
+              <PreviewCloseIcon />
+            </button>
           </div>
-          <button
-            class="public-consignment-preview__close"
-            type="button"
-            aria-label={t("catalog-close")}
-            title={t("catalog-close")}
-            autofocus
-            onClick={(event) => {
-              event.stopPropagation?.();
-              close();
-            }}
-          >
-            <PreviewCloseIcon />
-          </button>
+          <Show when={showStepper()}>
+            <div class="public-consignment-preview__stepper">
+              <span class="public-consignment-preview__position">
+                {t("consignment-preview-position", {
+                  index: String(currentIndex() + 1),
+                  total: String(items().length),
+                })}
+              </span>
+              <div class="public-consignment-preview__step-actions">
+                <button
+                  class="public-consignment-preview__step"
+                  type="button"
+                  disabled={!canPrev()}
+                  aria-label={t("consignment-preview-prev")}
+                  title={t("consignment-preview-prev")}
+                  onClick={(event) => {
+                    event.stopPropagation?.();
+                    goPrev();
+                  }}
+                >
+                  <StepChevronIcon direction="prev" />
+                  <span>{t("consignment-preview-prev")}</span>
+                </button>
+                <button
+                  class="public-consignment-preview__step"
+                  type="button"
+                  disabled={!canNext()}
+                  aria-label={t("consignment-preview-next")}
+                  title={t("consignment-preview-next")}
+                  onClick={(event) => {
+                    event.stopPropagation?.();
+                    goNext();
+                  }}
+                >
+                  <span>{t("consignment-preview-next")}</span>
+                  <StepChevronIcon direction="next" />
+                </button>
+              </div>
+            </div>
+          </Show>
         </header>
-        <div class="public-consignment-preview__body">
+        <div ref={bodyElement} class="public-consignment-preview__body">
           <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
             <Match when={failure()}>
               {(error) => <ConsignmentReadNotice error={error()} onRetry={() => read.restart()} />}
@@ -166,7 +294,8 @@ export function ConsignmentPreviewDrawer(props: {
             <Match when={detail()}>
               {(value) => (
                 <>
-                  <EquipmentPanel equipment={value().equipment} />
+                  {/* 抽屉顶栏已展示装备主名，装备面板隐藏重复的 h2 标题。 */}
+                  <EquipmentPanel equipment={value().equipment} hideTitle={true} />
                   <section
                     class="public-consignment-preview__listing-panel"
                     aria-label={t("consignment-detail")}
@@ -204,7 +333,7 @@ export function ConsignmentPreviewDrawer(props: {
         </div>
         <footer class="public-consignment-preview__foot">
           <div class="public-consignment-preview__foot-actions">
-            <Show when={detail()?.summary.purchasable === true}>
+            <Show when={purchasable()}>
               <Link
                 class="public-consignment-preview__action public-consignment-preview__action--primary"
                 href={purchaseHref(props.summary.listing_id)}
@@ -213,7 +342,14 @@ export function ConsignmentPreviewDrawer(props: {
               </Link>
             </Show>
             <Show when={failure()?.kind !== "not-found"}>
-              <Link class="public-consignment-preview__action" href={detailsHref()}>
+              <Link
+                class={
+                  purchasable()
+                    ? "public-consignment-preview__action"
+                    : "public-consignment-preview__action public-consignment-preview__action--primary"
+                }
+                href={detailsHref()}
+              >
                 {t("consignment-detail")}
               </Link>
             </Show>

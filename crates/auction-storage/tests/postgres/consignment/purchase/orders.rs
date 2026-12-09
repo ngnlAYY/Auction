@@ -5,7 +5,8 @@
 
 use auction_application::consignment::{
     ConsignmentError, ListingPageWindow, OrderQuery, OrderRole, OwnedOrderRead,
-    PublicCatalogReadV2, PublicListingQuery, PurchaseOutcome, PurchaseStore,
+    PublicCatalogReadV2, PublicListingQuery, PublicListingSort, PublicListingStateFilter,
+    PurchaseOutcome, PurchaseStore,
 };
 use auction_domain::consignment::ListingState;
 use auction_domain::consignment::{
@@ -144,9 +145,32 @@ async fn postgres_consignment_orders_catalog_v2_tracks_mail_readiness_and_hides_
         window: ListingPageWindow::new(None, None).expect("默认窗口"),
         world: None,
         mode: None,
+        state: None,
+        allow_offers: false,
+        max_level: None,
+        include_unleveled: true,
+        sort: PublicListingSort::UpdatedDesc,
         category: None,
         name: None,
     };
+    let available_only = fixture
+        .runtime
+        .list_public_v2(PublicListingQuery {
+            state: Some(PublicListingStateFilter::Available),
+            ..query.clone()
+        })
+        .await
+        .expect("筛选 available");
+    assert_eq!(available_only.total, 1);
+    let displayed_only = fixture
+        .runtime
+        .list_public_v2(PublicListingQuery {
+            state: Some(PublicListingStateFilter::Displayed),
+            ..query.clone()
+        })
+        .await
+        .expect("筛选 displayed");
+    assert_eq!(displayed_only.total, 0);
     let page = fixture.runtime.list_public_v2(query.clone()).await.expect("目录");
     assert_eq!(page.total, 1);
     let entry = page.items.first().expect("available 件在目录");

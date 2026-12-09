@@ -9,8 +9,8 @@ use std::net::SocketAddr;
 use std::str::FromStr;
 
 use auction_application::consignment::{
-    ConsignmentError, ListingCategoryFilter, ListingNameQuery, ListingPageWindow,
-    PrivateListingQuery, PublicListingQuery,
+    ConsignmentError, ListingCategoryFilter, ListingMaxLevel, ListingNameQuery, ListingPageWindow,
+    PrivateListingQuery, PublicListingQuery, PublicListingSort,
 };
 use auction_application::public::PublicSessionIdentity;
 use auction_contracts::PUBLIC_EXPECTED_USER_ID_HEADER;
@@ -59,7 +59,22 @@ fn path_uuid(path: PathInput, error: ConsignmentError) -> Result<Uuid, Consignme
 }
 
 pub(super) fn public_query(uri: &Uri) -> Result<PublicListingQuery, ConsignmentError> {
-    let mut query = listing_query(uri, &["world", "mode", "category", "q", "page", "page_size"])?;
+    let mut query = listing_query(
+        uri,
+        &[
+            "world",
+            "mode",
+            "state",
+            "allow_offers",
+            "max_level",
+            "include_unleveled",
+            "sort",
+            "category",
+            "q",
+            "page",
+            "page_size",
+        ],
+    )?;
     for key in ["category", "q"] {
         if let Some(value) = query.get(key) {
             let folded = value.to_ascii_lowercase();
@@ -68,13 +83,42 @@ pub(super) fn public_query(uri: &Uri) -> Result<PublicListingQuery, ConsignmentE
             }
         }
     }
+    let allow_offers = match query.get("allow_offers").map(String::as_str) {
+        None => false,
+        Some("true") => true,
+        Some(_) => return Err(ConsignmentError::InvalidQuery),
+    };
+    let include_unleveled = match query.get("include_unleveled").map(String::as_str) {
+        None | Some("true") => true,
+        Some("false") => false,
+        Some(_) => return Err(ConsignmentError::InvalidQuery),
+    };
     Ok(PublicListingQuery {
         window: page_window(&query)?,
         world: enum_filter(&query, "world")?,
         mode: enum_filter(&query, "mode")?,
+        state: enum_filter(&query, "state")?,
+        allow_offers,
+        max_level: parse_max_level(query.get("max_level"))?,
+        include_unleveled,
+        sort: enum_filter::<PublicListingSort>(&query, "sort")?.unwrap_or_default(),
         category: query.remove("category").map(ListingCategoryFilter::new).transpose()?,
         name: query.remove("q").map(ListingNameQuery::new).transpose()?,
     })
+}
+
+fn parse_max_level(raw: Option<&String>) -> Result<Option<ListingMaxLevel>, ConsignmentError> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    // 不变量 6：拒绝空串、前导 +/0 与非 ASCII 数字，严格校验 1..=100_000 范围。
+    if raw.is_empty() || raw.starts_with('0') || !raw.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(ConsignmentError::InvalidQuery);
+    }
+    let Ok(value) = raw.parse::<u32>() else {
+        return Err(ConsignmentError::InvalidQuery);
+    };
+    ListingMaxLevel::new(value).map(Some)
 }
 
 pub(super) fn private_query(uri: &Uri) -> Result<PrivateListingQuery, ConsignmentError> {

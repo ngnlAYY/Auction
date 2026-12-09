@@ -1,11 +1,11 @@
 //! v2 公开目录的可见条件、列表窗口与安全投影，以及登记可用性。
 
 use auction_application::consignment::{
-    ListingCategoryFilter, ListingCredentialError, ListingEquipmentLevel, ListingNameQuery,
-    ListingPageWindow, ListingRegistrationAvailability, ListingWorld, ListingWorlds,
-    OwnedListingReadV2, PublicCatalogReadV2, PublicListingQuery, PublicListingRead,
-    RegistrationInput, RegistrationReplayCrypto, RegistrationRequestMac,
-    WrappedRegistrationReplayKey,
+    ListingCategoryFilter, ListingCredentialError, ListingEquipmentLevel, ListingMaxLevel,
+    ListingNameQuery, ListingPageWindow, ListingRegistrationAvailability, ListingWorld,
+    ListingWorlds, OwnedListingReadV2, PublicCatalogReadV2, PublicListingQuery, PublicListingRead,
+    PublicListingSort, PublicListingStateFilter, RegistrationInput, RegistrationReplayCrypto,
+    RegistrationRequestMac, WrappedRegistrationReplayKey,
 };
 use auction_domain::consignment::{ListingMode, ListingReason, ListingState};
 use auction_time::Duration;
@@ -456,6 +456,182 @@ async fn postgres_registration_requires_every_dependency_and_never_initializes_r
     .await
     .unwrap();
     assert_eq!(counts, (1, 0));
+}
+
+#[tokio::test]
+async fn postgres_public_filters_state_allow_offers_and_level_matrix() {
+    let fixture = Fixture::new().await;
+    let l1 =
+        Listing { allow_offers: false, level: Some(100), ..Listing::new(&fixture, 610, "410") };
+    let l2 = Listing {
+        mode: "consigned",
+        allow_offers: true,
+        level: Some(250),
+        ..Listing::new(&fixture, 611, "411")
+    };
+    let l3 = Listing { allow_offers: true, level: Some(251), ..Listing::new(&fixture, 612, "412") };
+    let l4 = Listing {
+        mode: "consigned",
+        allow_offers: false,
+        level: None,
+        ..Listing::new(&fixture, 613, "413")
+    };
+    for listing in [&l1, &l2, &l3, &l4] {
+        listing.seed(&fixture, true, None).await;
+    }
+
+    let cap = Some(ListingMaxLevel::new(250).unwrap());
+    let cases = [
+        (
+            PublicListingQuery {
+                state: Some(PublicListingStateFilter::Displayed),
+                ..public_query()
+            },
+            vec![l1.id, l3.id],
+        ),
+        (
+            PublicListingQuery {
+                state: Some(PublicListingStateFilter::AwaitingDeposit),
+                ..public_query()
+            },
+            vec![l2.id, l4.id],
+        ),
+        (
+            PublicListingQuery {
+                state: Some(PublicListingStateFilter::Available),
+                ..public_query()
+            },
+            vec![],
+        ),
+        (PublicListingQuery { allow_offers: true, ..public_query() }, vec![l2.id, l3.id]),
+        // 四组 (max_level, include_unleveled) 组合矩阵
+        (
+            PublicListingQuery { max_level: cap, include_unleveled: true, ..public_query() },
+            vec![l1.id, l2.id, l4.id],
+        ),
+        (
+            PublicListingQuery { max_level: cap, include_unleveled: false, ..public_query() },
+            vec![l1.id, l2.id],
+        ),
+        (
+            PublicListingQuery { max_level: None, include_unleveled: false, ..public_query() },
+            vec![l1.id, l2.id, l3.id],
+        ),
+        (
+            PublicListingQuery { max_level: None, include_unleveled: true, ..public_query() },
+            vec![l1.id, l2.id, l3.id, l4.id],
+        ),
+        // 组合筛选：allow_offers + max_level + include_unleveled=false
+        (
+            PublicListingQuery {
+                allow_offers: true,
+                max_level: cap,
+                include_unleveled: false,
+                ..public_query()
+            },
+            vec![l2.id],
+        ),
+    ];
+
+    for (query, mut expected) in cases {
+        let page = fixture.store.list_public_v2(query).await.unwrap();
+        assert_eq!(page.total, expected.len() as u64);
+        let mut ids: Vec<_> = page.items.iter().map(|item| item.listing_id).collect();
+        ids.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(ids, expected);
+    }
+    // 等级上限边界校验
+    assert!(ListingMaxLevel::new(0).is_err());
+    assert!(ListingMaxLevel::new(100_001).is_err());
+    assert_eq!(ListingMaxLevel::new(1).unwrap().value(), 1);
+    assert_eq!(ListingMaxLevel::new(100_000).unwrap().value(), 100_000);
+}
+
+#[tokio::test]
+async fn postgres_public_sort_variants_and_nulls_last_tie_breakers() {
+    let fixture = Fixture::new().await;
+    // created 默认为 now - 2h；published 须 >= created 以满足寄售单调时间约束。
+    // l_low_old: price=100, level=100, updated=now-90m, expires=now+3h
+    let l_low_old = Listing {
+        price: 100,
+        level: Some(100),
+        published: fixture.now - Duration::minutes(90),
+        expires: fixture.now + Duration::hours(3),
+        ..Listing::new(&fixture, 620, "420")
+    };
+    // l_low_new: price=100, level=300, updated=now-30m, expires=now+4h（与 l_low_old 同价测试 updated_at 兜底）
+    let l_low_new = Listing {
+        price: 100,
+        level: Some(300),
+        published: fixture.now - Duration::minutes(30),
+        expires: fixture.now + Duration::hours(4),
+        ..Listing::new(&fixture, 621, "421")
+    };
+    // l_high: price=500, level=200, updated=now-60m, expires=now+1h
+    let l_high = Listing {
+        price: 500,
+        level: Some(200),
+        published: fixture.now - Duration::minutes(60),
+        expires: fixture.now + Duration::hours(1),
+        ..Listing::new(&fixture, 622, "422")
+    };
+    // l_unleveled_a / l_unleveled_b: 同 updated_at=now-60m，测 NULLS LAST 与 l.id DESC 兜底
+    let l_unleveled_a = Listing {
+        price: 300,
+        level: None,
+        published: fixture.now - Duration::minutes(60),
+        expires: fixture.now + Duration::hours(2),
+        ..Listing::new(&fixture, 625, "423")
+    };
+    let l_unleveled_b = Listing {
+        price: 200,
+        level: None,
+        published: fixture.now - Duration::minutes(60),
+        expires: fixture.now + Duration::hours(2),
+        ..Listing::new(&fixture, 623, "424")
+    };
+
+    for listing in [&l_low_old, &l_low_new, &l_high, &l_unleveled_a, &l_unleveled_b] {
+        listing.seed(&fixture, true, None).await;
+    }
+
+    let cases = [
+        (
+            PublicListingSort::UpdatedDesc,
+            vec![l_low_new.id, l_unleveled_a.id, l_unleveled_b.id, l_high.id, l_low_old.id],
+        ),
+        (
+            PublicListingSort::PriceAsc,
+            vec![l_low_new.id, l_low_old.id, l_unleveled_b.id, l_unleveled_a.id, l_high.id],
+        ),
+        (
+            PublicListingSort::PriceDesc,
+            vec![l_high.id, l_unleveled_a.id, l_unleveled_b.id, l_low_new.id, l_low_old.id],
+        ),
+        (
+            PublicListingSort::LevelDesc,
+            vec![l_low_new.id, l_high.id, l_low_old.id, l_unleveled_a.id, l_unleveled_b.id],
+        ),
+        (
+            PublicListingSort::LevelAsc,
+            vec![l_low_old.id, l_high.id, l_low_new.id, l_unleveled_a.id, l_unleveled_b.id],
+        ),
+        (
+            PublicListingSort::ExpiresAsc,
+            vec![l_high.id, l_unleveled_a.id, l_unleveled_b.id, l_low_old.id, l_low_new.id],
+        ),
+    ];
+
+    for (sort, expected) in cases {
+        let page = fixture
+            .store
+            .list_public_v2(PublicListingQuery { sort, ..public_query() })
+            .await
+            .unwrap();
+        let ids: Vec<_> = page.items.iter().map(|item| item.listing_id).collect();
+        assert_eq!(ids, expected, "排序不符：{sort:?}");
+    }
 }
 
 #[tokio::test]

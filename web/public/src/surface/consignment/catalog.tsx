@@ -1,30 +1,44 @@
-// 寄售公开目录、数据列表与独立分页。
+// 寄售公开目录、自定义列、表头排序、数据列表与独立分页。
 
-import type { ListingSummaryV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
+import type {
+  ListingSummaryV2,
+  PublicListingStateV2,
+} from "@auction/contracts/dto/public/consignment/listing-v2";
 import { MAX_PUBLIC_PAGE_SIZE } from "@auction/contracts/dto/public/pagination";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { createValueMemo } from "@auction/web-shared/reactive/memo";
 import { createTaskResource } from "@auction/web-shared/reactive/resource";
+import { createKeySelector } from "@auction/web-shared/reactive/selector";
 import { Link } from "@auction/web-shared/router";
 import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { Pager } from "@auction/web-shared/ui/components/pager";
 import { TableColumns } from "@auction/web-shared/ui/components/table-columns";
 import { TruncatedText } from "@auction/web-shared/ui/components/truncated-text";
-import { formatCreditAmount } from "@auction/web-shared/ui/format";
+import { formatCreditAmount, formatCreditAmountFull } from "@auction/web-shared/ui/format";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 import { createEffect, For, Match, Show, Switch } from "solid-js";
 
+import type { ConsignmentCatalogSort } from "../../api/consignment-catalog";
 import { fetchConsignmentCatalogV2 } from "../../api/consignment-orders";
 import { catalogCategoryKey, catalogCategoryLabel } from "../catalog/presentation";
 import { PUBLIC_PAGE_SIZES } from "../pagination";
 import { publicOffsetLastPage } from "../pagination/parameters";
 import { normalizedWorldQuery, usePublicQueryState } from "../query";
+import { updatePublicQueryPairs } from "../query/location";
 import { consignmentEnabled, useConsignmentCapability } from "./capability";
+import {
+  ConsignmentColumnsMenu,
+  type ConsignmentColumnVisibility,
+  consignmentColumnsLoad,
+  consignmentColumnVisible,
+  consignmentVisibleWidths,
+} from "./columns";
 import {
   consignmentWorldLabel,
   DEFAULT_CONSIGNMENT_QUERY,
   Filters,
+  hasActiveConsignmentFilters,
   useConsignmentCatalogQuery,
 } from "./filters";
 import { listingModeKey } from "./labels";
@@ -39,38 +53,166 @@ import {
 } from "./read-view";
 import { useConsignmentRefresh } from "./refresh";
 
-const CONSIGNMENT_CATALOG_WIDTHS = [21, 8, 5, 6, 8, 12, 10, 14, 16] as const;
+function sortArrowDirection(
+  sort: ConsignmentCatalogSort,
+  field: "level" | "price",
+): "asc" | "desc" | "none" {
+  if (field === "level") {
+    if (sort === "level_asc") return "asc";
+    if (sort === "level_desc") return "desc";
+    return "none";
+  }
+  if (sort === "price_asc") return "asc";
+  if (sort === "price_desc") return "desc";
+  return "none";
+}
+
+function ariaSortValue(direction: "asc" | "desc" | "none"): "ascending" | "descending" | "none" {
+  if (direction === "asc") return "ascending";
+  if (direction === "desc") return "descending";
+  return "none";
+}
+
+function SortArrowIcon(props: { readonly direction: "asc" | "desc" | "none" }): JSX.Element {
+  return (
+    <svg
+      class={
+        props.direction === "none"
+          ? "public-consignment-catalog__sort-icon"
+          : "public-consignment-catalog__sort-icon public-consignment-catalog__sort-icon--active"
+      }
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.5"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <Show when={props.direction === "asc"}>
+        <path d="M8 12V4M4.5 7.5 8 4l3.5 3.5" />
+      </Show>
+      <Show when={props.direction === "desc"}>
+        <path d="M8 4v8M4.5 8.5 8 12l3.5-3.5" />
+      </Show>
+      <Show when={props.direction === "none"}>
+        <path d="M5.5 6 8 3.5 10.5 6M5.5 10 8 12.5 10.5 10" />
+      </Show>
+    </svg>
+  );
+}
+
+function stateBadgeClass(state: PublicListingStateV2): string {
+  switch (state) {
+    case "available":
+      return "public-consignment-badge public-consignment-badge--available public-consignment-badge--live";
+    case "awaiting_deposit":
+      return "public-consignment-badge public-consignment-badge--awaiting-deposit";
+    case "displayed":
+      return "public-consignment-badge public-consignment-badge--displayed";
+    default:
+      return "public-consignment-badge";
+  }
+}
+
+function isInteractiveTarget(target: EventTarget | null): boolean {
+  if (target === null || typeof target !== "object") return false;
+  if ("closest" in target && typeof target.closest === "function") {
+    return target.closest("a, button, input, select, textarea") !== null;
+  }
+  return false;
+}
 
 function ListingTable(props: {
   readonly items: readonly ListingSummaryV2[];
+  readonly visibility: ConsignmentColumnVisibility;
+  readonly sort: ConsignmentCatalogSort;
+  readonly activeListingId: string | null;
+  readonly onSort: (sort: ConsignmentCatalogSort) => void;
   readonly onPreview: (listing: ListingSummaryV2) => void;
 }): JSX.Element {
+  const widths = createValueMemo(() => consignmentVisibleWidths(props.visibility));
+  const isActiveRow = createKeySelector(() => props.activeListingId);
+  const levelDirection = createValueMemo(() => sortArrowDirection(props.sort, "level"));
+  const priceDirection = createValueMemo(() => sortArrowDirection(props.sort, "price"));
+
   return (
     <div class="public-consignment-catalog__table-wrap">
       <table class="public-consignment-catalog__table" aria-label={t("consignment-catalog")}>
-        <TableColumns layout="public-consignment-catalog" widths={CONSIGNMENT_CATALOG_WIDTHS} />
+        <TableColumns layout="public-consignment-catalog" widths={widths()} />
         <thead>
           <tr>
-            <th scope="col">{t("catalog-item")}</th>
-            <th scope="col">{t("consignment-category")}</th>
-            <th scope="col" class="public-consignment-catalog__number">
-              {t("catalog-level")}
+            <th scope="col" hidden={!consignmentColumnVisible(props.visibility, "item")}>
+              {t("catalog-item")}
             </th>
-            <th scope="col">{t("consignment-world")}</th>
-            <th scope="col">{t("consignment-mode")}</th>
-            <th scope="col">{t("consignment-seller")}</th>
-            <th scope="col" class="public-consignment-catalog__number">
-              {t("consignment-price")}
+            <th scope="col" hidden={!consignmentColumnVisible(props.visibility, "category")}>
+              {t("consignment-category")}
             </th>
-            <th scope="col">{t("catalog-status")}</th>
-            <th scope="col" class="public-consignment-catalog__actions-head">
+            <th
+              scope="col"
+              hidden={!consignmentColumnVisible(props.visibility, "level")}
+              aria-sort={ariaSortValue(levelDirection())}
+              class="public-consignment-catalog__number"
+            >
+              <button
+                type="button"
+                class="public-consignment-catalog__sort-btn public-consignment-catalog__sort-btn--number"
+                onClick={() =>
+                  props.onSort(props.sort === "level_desc" ? "level_asc" : "level_desc")
+                }
+              >
+                <span>{t("catalog-level")}</span>
+                <SortArrowIcon direction={levelDirection()} />
+              </button>
+            </th>
+            <th scope="col" hidden={!consignmentColumnVisible(props.visibility, "world")}>
+              {t("consignment-world")}
+            </th>
+            <th scope="col" hidden={!consignmentColumnVisible(props.visibility, "mode")}>
+              {t("consignment-mode")}
+            </th>
+            <th scope="col" hidden={!consignmentColumnVisible(props.visibility, "seller")}>
+              {t("consignment-seller")}
+            </th>
+            <th
+              scope="col"
+              hidden={!consignmentColumnVisible(props.visibility, "price")}
+              aria-sort={ariaSortValue(priceDirection())}
+              class="public-consignment-catalog__number"
+            >
+              <button
+                type="button"
+                class="public-consignment-catalog__sort-btn public-consignment-catalog__sort-btn--number"
+                onClick={() =>
+                  props.onSort(props.sort === "price_asc" ? "price_desc" : "price_asc")
+                }
+              >
+                <span>{t("consignment-price")}</span>
+                <SortArrowIcon direction={priceDirection()} />
+              </button>
+            </th>
+            <th scope="col" hidden={!consignmentColumnVisible(props.visibility, "status")}>
+              {t("catalog-status")}
+            </th>
+            <th
+              scope="col"
+              hidden={!consignmentColumnVisible(props.visibility, "actions")}
+              class="public-consignment-catalog__actions-head"
+            >
               {t("catalog-actions")}
             </th>
           </tr>
         </thead>
         <tbody>
           <For each={props.items} keyed={(item) => item.listing_id}>
-            {(item) => <ListingRow listing={item()} onPreview={props.onPreview} />}
+            {(item) => (
+              <ListingRow
+                listing={item()}
+                visibility={props.visibility}
+                active={isActiveRow(item().listing_id)}
+                onPreview={props.onPreview}
+              />
+            )}
           </For>
         </tbody>
       </table>
@@ -80,6 +222,8 @@ function ListingTable(props: {
 
 function ListingRow(props: {
   readonly listing: ListingSummaryV2;
+  readonly visibility: ConsignmentColumnVisibility;
+  readonly active: boolean;
   readonly onPreview: (listing: ListingSummaryV2) => void;
 }): JSX.Element {
   const detailsHref = createValueMemo(() => `/consignment/listings/${props.listing.listing_id}`);
@@ -101,6 +245,8 @@ function ListingRow(props: {
       : `${props.listing.seller_name} · ${t("consignment-seller-unverified")}`,
   );
   const priceLabel = createValueMemo(() => formatCreditAmount(props.listing.price));
+  const fullPrice = createValueMemo(() => formatCreditAmountFull(props.listing.price));
+  const abbreviatedPrice = createValueMemo(() => priceLabel() !== `${fullPrice()}c`);
   const listingState = createValueMemo(() => props.listing.state);
   const stateLabel = createValueMemo(() => publicListingStateLabel(listingState()));
   const allowOffers = createValueMemo(() => props.listing.allow_offers);
@@ -113,8 +259,23 @@ function ListingRow(props: {
   const listingId = createValueMemo(() => props.listing.listing_id);
 
   return (
-    <tr>
-      <td class="public-consignment-catalog__item" data-label={t("catalog-item")}>
+    <tr
+      class={
+        props.active
+          ? "public-consignment-catalog__row public-consignment-catalog__row--active"
+          : "public-consignment-catalog__row"
+      }
+      onClick={(event) => {
+        if (!isInteractiveTarget(event.target)) {
+          props.onPreview(props.listing);
+        }
+      }}
+    >
+      <td
+        class="public-consignment-catalog__item"
+        hidden={!consignmentColumnVisible(props.visibility, "item")}
+        data-label={t("catalog-item")}
+      >
         <div class="public-consignment-catalog__item-cell">
           <Link class="public-consignment-catalog__item-link" href={detailsHref()}>
             <TruncatedText
@@ -136,32 +297,65 @@ function ListingRow(props: {
           </Show>
         </div>
       </td>
-      <td data-label={t("consignment-category")}>
+      <td
+        hidden={!consignmentColumnVisible(props.visibility, "category")}
+        data-label={t("consignment-category")}
+      >
         <TruncatedText value={categoryLabel()} portal={true} />
       </td>
-      <td class="public-consignment-catalog__number" data-label={t("catalog-level")}>
+      <td
+        class="public-consignment-catalog__number"
+        hidden={!consignmentColumnVisible(props.visibility, "level")}
+        data-label={t("catalog-level")}
+      >
         {levelLabel()}
       </td>
-      <td data-label={t("consignment-world")}>{worldLabel()}</td>
-      <td data-label={t("consignment-mode")}>{modeLabel()}</td>
-      <td data-label={t("consignment-seller")}>
+      <td
+        hidden={!consignmentColumnVisible(props.visibility, "world")}
+        data-label={t("consignment-world")}
+      >
+        {worldLabel()}
+      </td>
+      <td
+        hidden={!consignmentColumnVisible(props.visibility, "mode")}
+        data-label={t("consignment-mode")}
+      >
+        <span
+          class={
+            props.listing.mode === "consigned"
+              ? "public-consignment-mode-pill public-consignment-mode-pill--consigned"
+              : "public-consignment-mode-pill public-consignment-mode-pill--direct"
+          }
+        >
+          {modeLabel()}
+        </span>
+      </td>
+      <td
+        hidden={!consignmentColumnVisible(props.visibility, "seller")}
+        data-label={t("consignment-seller")}
+      >
         <TruncatedText value={sellerLabel()} portal={true} />
       </td>
-      <td class="public-consignment-catalog__number" data-label={t("consignment-price")}>
-        {priceLabel()}
+      <td
+        class="public-consignment-catalog__number public-consignment-catalog__price-cell"
+        hidden={!consignmentColumnVisible(props.visibility, "price")}
+        data-label={t("consignment-price")}
+      >
+        <span
+          class="public-consignment-catalog__price-value"
+          title={abbreviatedPrice() ? fullPrice() : undefined}
+        >
+          {priceLabel()}
+        </span>
       </td>
-      <td class="public-consignment-catalog__status" data-label={t("catalog-status")}>
+      <td
+        class="public-consignment-catalog__status"
+        hidden={!consignmentColumnVisible(props.visibility, "status")}
+        data-label={t("catalog-status")}
+      >
         <div class="public-consignment-catalog__status-cell">
           <div class="public-consignment-catalog__status-badges">
-            <span
-              class={
-                listingState() === "available"
-                  ? "public-consignment-badge public-consignment-badge--live"
-                  : "public-consignment-badge"
-              }
-            >
-              {stateLabel()}
-            </span>
+            <span class={stateBadgeClass(listingState())}>{stateLabel()}</span>
             <Show when={allowOffers()}>
               <span class="public-consignment-badge public-consignment-badge--offers">
                 {t("consignment-offers-enabled-badge")}
@@ -179,15 +373,23 @@ function ListingRow(props: {
           </Show>
         </div>
       </td>
-      <td class="public-consignment-catalog__actions-cell" data-label={t("catalog-actions")}>
+      <td
+        class="public-consignment-catalog__actions-cell"
+        hidden={!consignmentColumnVisible(props.visibility, "actions")}
+        data-label={t("catalog-actions")}
+      >
         <div class="public-consignment-catalog__row-actions">
           <button
             class="public-consignment-catalog__preview"
             type="button"
             aria-haspopup="dialog"
+            aria-pressed={props.active ? "true" : "false"}
             aria-label={`${t("catalog-view")} (${props.listing.name})`}
             title={t("catalog-view")}
-            onClick={() => props.onPreview(props.listing)}
+            onClick={(event) => {
+              event.stopPropagation?.();
+              props.onPreview(props.listing);
+            }}
           >
             <PreviewEyeIcon />
           </button>
@@ -216,6 +418,7 @@ export function ConsignmentCatalog(): JSX.Element {
   // 世界归外壳的 world 键管理：缺省与非法值都是全部世界，与拍卖列表一致。
   const shellQuery = usePublicQueryState();
   const world = createValueMemo(() => normalizedWorldQuery(shellQuery.state().world));
+  const visibility = createCell(consignmentColumnsLoad());
   const query = createValueMemo(() => {
     const selected = location.state();
     return typeof selected === "string" ? null : selected;
@@ -240,10 +443,24 @@ export function ConsignmentCatalog(): JSX.Element {
   useConsignmentRefresh(enabled, refresh);
 
   const clearFilters = () => location.replace(DEFAULT_CONSIGNMENT_QUERY);
+  const clearAll = () => {
+    location.replace(DEFAULT_CONSIGNMENT_QUERY);
+    if (world() !== null) {
+      try {
+        updatePublicQueryPairs(shellQuery.state, ["world", "consignment_page"], [], "replace");
+      } catch {
+        // 独立挂载测试或无完整外壳上下文时安全降级，寄售自身筛选已重置。
+      }
+    }
+  };
   const currentResult = () => {
     const loaded = listings();
     return loaded?.requested === request() ? loaded.result : null;
   };
+  const currentPage = createValueMemo(() => {
+    const result = currentResult();
+    return result?.ok ? result.value : null;
+  });
   const previewTarget = createCell<ListingSummaryV2 | null>(null);
   createEffect(
     () => request(),
@@ -251,10 +468,12 @@ export function ConsignmentCatalog(): JSX.Element {
       previewTarget.set(null);
     },
   );
-  const previewItems = () => {
-    const selected = previewTarget();
-    return selected === null ? [] : [selected];
-  };
+  const activePreview = createValueMemo(() => {
+    const target = previewTarget();
+    if (target === null) return null;
+    const items = currentPage()?.items ?? [];
+    return items.find((item) => item.listing_id === target.listing_id) ?? target;
+  });
 
   return (
     <section class="public-consignment-catalog" aria-label={t("consignment-catalog")}>
@@ -263,8 +482,11 @@ export function ConsignmentCatalog(): JSX.Element {
           query={query()}
           rejected={rejected()}
           registrationReady={capability()?.kind === "ready"}
+          total={currentPage()?.total ?? null}
+          toolbarEnd={<ConsignmentColumnsMenu visibility={visibility} />}
           onApply={(next) => location.push(next)}
           onReject={(field) => location.state.set(field)}
+          onClearAll={clearAll}
         />
         <Switch fallback={<AsyncState kind="loading" title={t("data-loading")} detail="" />}>
           <Match when={query() === null}>
@@ -300,10 +522,30 @@ export function ConsignmentCatalog(): JSX.Element {
                       <>
                         <Show
                           when={value().items.length > 0}
-                          fallback={<ConsignmentEmpty title={t("consignment-empty")} />}
+                          fallback={
+                            <div class="public-consignment-catalog__empty">
+                              <ConsignmentEmpty title={t("consignment-empty")} />
+                              <Show when={hasActiveConsignmentFilters(query(), world())}>
+                                <button
+                                  type="button"
+                                  class="public-consignment-empty__reset"
+                                  onClick={clearAll}
+                                >
+                                  {t("consignment-filter-reset")}
+                                </button>
+                              </Show>
+                            </div>
+                          }
                         >
                           <ListingTable
                             items={value().items}
+                            visibility={visibility()}
+                            sort={query()?.sort ?? DEFAULT_CONSIGNMENT_QUERY.sort}
+                            activeListingId={activePreview()?.listing_id ?? null}
+                            onSort={(sort) => {
+                              const current = query();
+                              if (current !== null) location.push({ ...current, sort, page: 1 });
+                            }}
                             onPreview={(item) => previewTarget.set(item)}
                           />
                         </Show>
@@ -328,11 +570,16 @@ export function ConsignmentCatalog(): JSX.Element {
             }}
           </Match>
         </Switch>
-        <For each={previewItems()} keyed={(item) => item.listing_id}>
+        <Show when={activePreview()}>
           {(item) => (
-            <ConsignmentPreviewDrawer summary={item()} onClose={() => previewTarget.set(null)} />
+            <ConsignmentPreviewDrawer
+              summary={item()}
+              items={currentPage()?.items ?? []}
+              onSelect={(next) => previewTarget.set(next)}
+              onClose={() => previewTarget.set(null)}
+            />
           )}
-        </For>
+        </Show>
       </ConsignmentCapabilityGate>
     </section>
   );

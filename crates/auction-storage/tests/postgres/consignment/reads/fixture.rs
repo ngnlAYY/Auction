@@ -1,7 +1,7 @@
 //! 构造符合迁移约束的寄售读侧事实。夹具时刻以数据库为准。
 
 use auction_application::consignment::{
-    ListingPageWindow, PrivateListingQuery, PublicListingQuery,
+    ListingPageWindow, PrivateListingQuery, PublicListingQuery, PublicListingSort,
 };
 use auction_domain::UserId;
 use auction_storage::DatabaseStore;
@@ -137,6 +137,11 @@ pub(super) fn public_query() -> PublicListingQuery {
         window: window(1, 20),
         world: None,
         mode: None,
+        state: None,
+        allow_offers: false,
+        max_level: None,
+        include_unleveled: true,
+        sort: PublicListingSort::UpdatedDesc,
         category: None,
         name: None,
     }
@@ -155,6 +160,9 @@ pub(super) struct Listing<'a> {
     pub(super) name: &'a str,
     pub(super) category: &'a str,
     pub(super) alias: Option<&'a str>,
+    pub(super) price: i64,
+    pub(super) allow_offers: bool,
+    pub(super) level: Option<i32>,
     pub(super) epoch: i64,
     pub(super) created: Timestamp,
     pub(super) published: Timestamp,
@@ -172,6 +180,9 @@ impl<'a> Listing<'a> {
             name: "Fake Blade",
             category: "Weapon",
             alias: None,
+            price: 101,
+            allow_offers: false,
+            level: Some(100),
             epoch: 1,
             created: fixture.now - Duration::hours(2),
             published: fixture.now - Duration::hours(1),
@@ -199,6 +210,9 @@ impl<'a> Listing<'a> {
             name,
             category,
             alias,
+            price,
+            allow_offers,
+            level,
             epoch,
             created,
             published,
@@ -214,10 +228,11 @@ impl<'a> Listing<'a> {
             )
             INSERT INTO public.consignment_listings
                 (id,seller_user_id,world_id,external_equipment_id,mode,state,price,pricing_version,
-                 fee_bps,state_version,service_epoch,blacklist_count_at_register,blacklist_baseline_ids,
-                 created_at,updated_at,expires_at)
-            SELECT '{id}','{seller}','{world}','{eid}','{mode}','resolving',101,1,
-                   {fee},1,{epoch},cardinality(blacklist_ids),blacklist_ids,'{created}','{created}','{deadline}'
+                 fee_bps,state_version,service_epoch,allow_offers,blacklist_count_at_register,
+                 blacklist_baseline_ids,created_at,updated_at,expires_at)
+            SELECT '{id}','{seller}','{world}','{eid}','{mode}','resolving',{price},1,
+                   {fee},1,{epoch},{allow_offers},cardinality(blacklist_ids),blacklist_ids,
+                   '{created}','{created}','{deadline}'
             FROM baseline;
             INSERT INTO public.consignment_commands
                 (command_id,actor_kind,actor_ref,operation,request_target,request_digest,replay_key_id,
@@ -225,11 +240,11 @@ impl<'a> Listing<'a> {
             VALUES ('{command_id}','public_user','{seller}','register','new',decode(repeat('11',32),'hex'),
                     '{REPLAY}','{id}',202,'accepted',
                     '{{"command_id":"{command_id}","operation":"register","listing_id":"{id}",
-                       "listing_version":1,"state":"resolving","disposition":"registered","price":101}}',
+                       "listing_version":1,"state":"resolving","disposition":"registered","price":{price}}}',
                     '{created}');
             INSERT INTO public.consignment_events
                 (listing_id,state_version,command_id,actor_kind,event_kind,to_state,price,occurred_at)
-            VALUES ('{id}',1,'{command_id}','public_user','registered','resolving',101,'{created}');
+            VALUES ('{id}',1,'{command_id}','public_user','registered','resolving',{price},'{created}');
             INSERT INTO public.consignment_lookup_work
                 (id,listing_id,generation,state,attempt_count,fence,next_attempt_at,created_at,updated_at)
             VALUES (gen_random_uuid(),'{id}',1,'queued',0,0,'{created}','{created}','{created}');
@@ -249,12 +264,16 @@ impl<'a> Listing<'a> {
             let publish_id = Uuid::new_v5(id, b"apply_lookup");
             let state = self.state();
             let alias_sql = alias.map_or_else(|| "NULL".to_owned(), |value| format!("'{value}'"));
+            let (level_kind, level_number_sql) = match *level {
+                Some(number) => ("assigned", number.to_string()),
+                None => ("unassigned", "NULL".to_owned()),
+            };
             batch(&mut tx, &format!(r#"
                 INSERT INTO public.consignment_snapshots
                     (id,listing_id,generation,adapter,observed_at,digest,world_id,external_equipment_id,
                      name,category,alt_name,level_kind,level_number,tradeable,owner_name,stat_groups)
                 VALUES ('{snapshot_id}','{id}',1,'hvdata-equip-v1','{published}',decode(repeat('11',32),'hex'),
-                        '{world}','{eid}','{name}','{category}',{alias_sql},'assigned',100,true,
+                        '{world}','{eid}','{name}','{category}',{alias_sql},'{level_kind}',{level_number_sql},true,
                         'FakeThirdPartyOwner','[{{"name":"Basic","stats":[{{"name":"Power","value":4.5,"base":null}}]}}]');
                 UPDATE public.consignment_listings SET state = '{state}', state_version = 2,
                     current_snapshot_id = '{snapshot_id}', updated_at = '{published}', expires_at = '{expires}'
@@ -265,11 +284,11 @@ impl<'a> Listing<'a> {
                 VALUES ('{publish_id}','worker','{seller}','apply_lookup','{id}',decode(repeat('22',32),'hex'),
                     '{id}',200,'ok',jsonb_build_object('command_id','{publish_id}',
                         'operation','apply_lookup','listing_id','{id}','listing_version',2,'state','{state}',
-                        'disposition','published','price',101,'expires_at','{expires:?}','reason_code',NULL),
+                        'disposition','published','price',{price},'expires_at','{expires:?}','reason_code',NULL),
                     '{published}');
                 INSERT INTO public.consignment_events
                     (listing_id,state_version,command_id,actor_kind,event_kind,from_state,to_state,price,occurred_at)
-                VALUES ('{id}',2,'{publish_id}','worker','published','resolving','{state}',101,'{published}');
+                VALUES ('{id}',2,'{publish_id}','worker','published','resolving','{state}',{price},'{published}');
             "#)).await;
             Some(publish_id)
         } else {

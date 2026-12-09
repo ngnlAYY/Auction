@@ -39,7 +39,10 @@ export function consignmentStatLabel(stat: EquipmentStat): string {
 }
 
 /** 安全装备投影，供公开详情、列表预览抽屉、本人详情与购买确认复用。 */
-export function EquipmentPanel(props: { readonly equipment: EquipmentView }): JSX.Element {
+export function EquipmentPanel(props: {
+  readonly equipment: EquipmentView;
+  readonly hideTitle?: boolean;
+}): JSX.Element {
   const categoryLabel = () => catalogCategoryLabel(catalogCategoryKey(props.equipment.category));
 
   return (
@@ -55,7 +58,9 @@ export function EquipmentPanel(props: { readonly equipment: EquipmentView }): JS
             </span>
           </Show>
         </div>
-        <h2 class="public-consignment-equipment__title">{props.equipment.name}</h2>
+        <Show when={!props.hideTitle}>
+          <h2 class="public-consignment-equipment__title">{props.equipment.name}</h2>
+        </Show>
         <Show when={props.equipment.alt_name}>
           {(name) => <p class="public-consignment-equipment__alt-name">{name()}</p>}
         </Show>

@@ -30,6 +30,7 @@ const load = solidRenderer({
   runtime: import.meta.path,
   sources: [
     "./capability.ts",
+    "./columns.tsx",
     "./filters.tsx",
     "./preview-drawer.tsx",
     "./pending-view.tsx",

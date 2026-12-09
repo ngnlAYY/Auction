@@ -764,3 +764,428 @@ test("预览抽屉收到 404 时显示不存在空态且不暴露购买入口", 
     transport.restore();
   }
 });
+
+function collectElements(
+  node: unknown,
+  match: (element: {
+    readonly tag: string;
+    readonly attributes: Record<string, unknown>;
+    readonly nodes: readonly (() => unknown)[];
+  }) => boolean,
+  found: Array<{
+    readonly tag: string;
+    readonly attributes: Record<string, unknown>;
+    readonly nodes: readonly (() => unknown)[];
+  }> = [],
+) {
+  if (typeof node === "function") {
+    return collectElements(node(), match, found);
+  }
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      collectElements(item, match, found);
+    }
+    return found;
+  }
+  if (node !== null && typeof node === "object" && "tag" in node && "attributes" in node) {
+    const element = node as {
+      readonly tag: string;
+      readonly attributes: Record<string, unknown>;
+      readonly nodes: readonly (() => unknown)[];
+    };
+    if (match(element)) {
+      found.push(element);
+    }
+    if (Array.isArray(element.nodes)) {
+      for (const child of element.nodes) {
+        collectElements(child, match, found);
+      }
+    }
+  }
+  return found;
+}
+
+test("表头点击等级与标价支持排序切换，写入地址栏并更新 aria-sort", async () => {
+  const { ConsignmentCatalog } = await loadCatalog();
+  const transport = fakeFetch(({ url }) =>
+    url.pathname === STATUS_PATH
+      ? response(status(true))
+      : pageResponse(url, [summary(LISTING_A), summary(LISTING_B, true)]),
+  );
+  const page = await mountConsignment("/consignment", () =>
+    createComponent(ConsignmentCatalog, {}),
+  );
+  const thByText = (text: string) =>
+    page.find((node) => node.tag === "th" && DOMText(node) === text);
+  const sortButton = (text: string) =>
+    page.find(
+      (node) =>
+        node.tag === "button" &&
+        node.attributes.class ===
+          "public-consignment-catalog__sort-btn public-consignment-catalog__sort-btn--number" &&
+        DOMText(node) === text,
+    );
+  try {
+    await settle();
+    expect(thByText("Level")?.attributes["aria-sort"]).toBe("none");
+    expect(thByText("Asking price (Credits)")?.attributes["aria-sort"]).toBe("none");
+
+    controlEvent(sortButton("Level"), "onClick");
+    await settle();
+    expect(page.location.searchParams.get("sort")).toBe("level_desc");
+    expect(transport.requests.at(-1)?.url.search).toBe("?sort=level_desc&page=1&page_size=20");
+    expect(thByText("Level")?.attributes["aria-sort"]).toBe("descending");
+    expect(thByText("Asking price (Credits)")?.attributes["aria-sort"]).toBe("none");
+
+    controlEvent(sortButton("Level"), "onClick");
+    await settle();
+    expect(page.location.searchParams.get("sort")).toBe("level_asc");
+    expect(thByText("Level")?.attributes["aria-sort"]).toBe("ascending");
+
+    controlEvent(sortButton("Asking price (Credits)"), "onClick");
+    await settle();
+    expect(page.location.searchParams.get("sort")).toBe("price_asc");
+    expect(thByText("Asking price (Credits)")?.attributes["aria-sort"]).toBe("ascending");
+    expect(thByText("Level")?.attributes["aria-sort"]).toBe("none");
+
+    controlEvent(sortButton("Asking price (Credits)"), "onClick");
+    await settle();
+    expect(page.location.searchParams.get("sort")).toBe("price_desc");
+    expect(thByText("Asking price (Credits)")?.attributes["aria-sort"]).toBe("descending");
+  } finally {
+    page.dispose();
+    transport.restore();
+  }
+});
+
+test("列设置支持逐列显隐、全选与仅保留装备列，并同步 colgroup 宽度与隐藏单元格", async () => {
+  const { ConsignmentCatalog } = await loadCatalog();
+  const { consignmentColumnsLoad, consignmentVisibleWidths } = await import("./columns");
+
+  // 存储缺失或写入非法值时，一律回退默认全部 9 列可见。
+  const store = new Map<string, string>();
+  const fakeStorage = {
+    get length() {
+      return store.size;
+    },
+    clear: () => store.clear(),
+    getItem: (key: string) => store.get(key) ?? null,
+    key: (index: number) => [...store.keys()][index] ?? null,
+    removeItem: (key: string) => {
+      store.delete(key);
+    },
+    setItem: (key: string, value: string) => {
+      store.set(key, value);
+    },
+  };
+
+  const transport = fakeFetch(({ url }) =>
+    url.pathname === STATUS_PATH ? response(status(true)) : pageResponse(url, [summary()]),
+  );
+  const page = await mountConsignment("/consignment", () =>
+    createComponent(ConsignmentCatalog, {}),
+  );
+  Object.defineProperty(window, "localStorage", {
+    configurable: true,
+    value: fakeStorage,
+  });
+
+  try {
+    store.set("hv.public.consignment-columns.v1", "0");
+    expect(consignmentVisibleWidths(consignmentColumnsLoad())).toEqual([
+      21, 7, 6, 6, 7, 11, 14, 15, 13,
+    ]);
+    store.set("hv.public.consignment-columns.v1", "9999");
+    expect(consignmentVisibleWidths(consignmentColumnsLoad())).toEqual([
+      21, 7, 6, 6, 7, 11, 14, 15, 13,
+    ]);
+    store.clear();
+
+    await settle();
+    const toggle = () =>
+      page.find((node) => node.attributes.id === "public-consignment-columns-toggle");
+    const colgroup = () => page.find((node) => node.tag === "colgroup");
+    const cols = () => collectElements(colgroup(), (node) => node.tag === "col");
+    const headers = () =>
+      collectElements(
+        page.find((n) => n.tag === "thead"),
+        (n) => n.tag === "th",
+      );
+
+    expect(cols()).toHaveLength(9);
+    expect(headers().every((th) => th.attributes.hidden !== true)).toBe(true);
+
+    controlEvent(toggle(), "onClick");
+    expect(toggle()?.attributes["aria-expanded"]).toBe("true");
+    expect(
+      page.find((node) => node.attributes.id === "public-consignment-column-item")?.attributes
+        .disabled,
+    ).toBe(true);
+
+    // 取消 World 列后，对应 th/td 同步隐藏且 colgroup 重新归一化为 8 列。
+    controlEvent(
+      page.find((node) => node.attributes.id === "public-consignment-column-world"),
+      "onChange",
+      false,
+    );
+    expect(
+      page.find((node) => node.tag === "th" && DOMText(node) === "World")?.attributes.hidden,
+    ).toBe(true);
+    expect(
+      page.find((node) => node.tag === "td" && node.attributes["data-label"] === "World")
+        ?.attributes.hidden,
+    ).toBe(true);
+    expect(cols()).toHaveLength(8);
+    expect(store.get("hv.public.consignment-columns.v1")).toBe("503");
+
+    // 取消全选时至少保留 Item 一列，其余 8 列隐藏，宽度归一化为 100%。
+    controlEvent(
+      page.find((node) => node.attributes.id === "public-consignment-column-all"),
+      "onChange",
+      false,
+    );
+    expect(
+      page.find((node) => node.tag === "th" && DOMText(node) === "Item")?.attributes.hidden,
+    ).toBe(false);
+    expect(headers().filter((th) => th.attributes.hidden !== true)).toHaveLength(1);
+    expect(cols()).toHaveLength(1);
+    expect(consignmentVisibleWidths(consignmentColumnsLoad())).toEqual([100]);
+
+    // 重新勾选全选恢复全部 9 列并点击遮罩关闭面板。
+    controlEvent(
+      page.find((node) => node.attributes.id === "public-consignment-column-all"),
+      "onChange",
+      true,
+    );
+    expect(headers().filter((th) => th.attributes.hidden !== true)).toHaveLength(9);
+    controlEvent(
+      page.find((node) => node.attributes.class === "public-consignment-columns__backdrop"),
+      "onClick",
+    );
+    expect(toggle()?.attributes["aria-expanded"]).toBe("false");
+  } finally {
+    page.dispose();
+    transport.restore();
+  }
+});
+
+test("预览抽屉支持本页上下件切换与方向键导航，同步高亮行、不重复 h2 且可点击行空白预览", async () => {
+  const { ConsignmentCatalog } = await loadCatalog();
+  const availableId = "00000000-0000-4000-8000-0000000000c3";
+  const availableListing = {
+    ...detail(LISTING_B, true),
+    summary: {
+      ...summary(LISTING_B, true),
+      listing_id: availableId,
+      name: "Fake Obsidian Blade",
+      category: "One-Handed",
+      price: 100_000,
+      note: "Preview note text",
+      allow_offers: true,
+    },
+    equipment: {
+      ...detail(LISTING_B, true).equipment,
+      name: "Fake Obsidian Blade",
+      category: "One-Handed",
+    },
+  };
+  const transport = fakeFetch(({ url }) => {
+    if (url.pathname === STATUS_PATH) return response(status(true));
+    if (url.pathname === LISTINGS_PATH) {
+      return pageResponse(url, [summary(LISTING_A), availableListing.summary]);
+    }
+    if (url.pathname === `${LISTINGS_PATH}/${availableId}`) {
+      return response(availableListing);
+    }
+    return response(detail(LISTING_A));
+  });
+  const page = await mountConsignment("/consignment", () =>
+    createComponent(ConsignmentCatalog, {}),
+  );
+  try {
+    await settle();
+    const rowA = () =>
+      page.find((node) => node.tag === "tr" && DOMText(node).includes("Fake Oak Staff"));
+    const rowB = () =>
+      page.find((node) => node.tag === "tr" && DOMText(node).includes("Fake Obsidian Blade"));
+
+    // 缩写价格带完整千分位 title，普通价格不设冗余 title；挂单模式渲染语义胶囊。
+    const shortPrice = page.find(
+      (node) =>
+        node.tag === "span" &&
+        node.attributes.class === "public-consignment-catalog__price-value" &&
+        DOMText(node) === "100K",
+    );
+    const exactPrice = page.find(
+      (node) =>
+        node.tag === "span" &&
+        node.attributes.class === "public-consignment-catalog__price-value" &&
+        DOMText(node) === "1,234c",
+    );
+    expect(shortPrice?.attributes.title).toBe("100,000");
+    expect(exactPrice?.attributes.title).toBeUndefined();
+    expect(
+      page.find(
+        (node) =>
+          node.tag === "span" &&
+          String(node.attributes.class).includes("public-consignment-mode-pill--consigned"),
+      ),
+    ).not.toBeNull();
+    expect(
+      page.find(
+        (node) =>
+          node.tag === "span" &&
+          String(node.attributes.class).includes("public-consignment-mode-pill--direct"),
+      ),
+    ).not.toBeNull();
+
+    // 点击行内链接不触发行预览，点击行空白区域打开预览抽屉。
+    const rowAClick = rowA()?.attributes.onClick as ((event: unknown) => void) | undefined;
+    expect(typeof rowAClick).toBe("function");
+    rowAClick?.({ target: { closest: () => ({}) } });
+    await settle();
+    expect(page.find((node) => node.attributes.role === "dialog")).toBeNull();
+
+    rowAClick?.({ target: { closest: () => null } });
+    await settle();
+
+    const dialog = () => page.find((node) => node.attributes.role === "dialog");
+    expect(dialog()).not.toBeNull();
+    expect(String(rowA()?.attributes.class)).toContain("public-consignment-catalog__row--active");
+    expect(String(rowB()?.attributes.class)).not.toContain(
+      "public-consignment-catalog__row--active",
+    );
+    expect(
+      page.find(
+        (node) =>
+          node.tag === "button" &&
+          node.attributes.class === "public-consignment-catalog__preview" &&
+          String(node.attributes["aria-label"]).includes("Fake Oak Staff"),
+      )?.attributes["aria-pressed"],
+    ).toBe("true");
+
+    // 抽屉只渲染 1 个 h2 标题（顶栏标题），EquipmentPanel 不再重复 h2，同时保留副标题与分类徽标。
+    expect(collectElements(dialog(), (node) => node.tag === "h2")).toHaveLength(1);
+    expect(DOMText(dialog())).toContain("1 / 2");
+    expect(DOMText(dialog())).toContain("Fake alternative name");
+    expect(DOMText(dialog())).toContain("Staffs");
+
+    const prevBtn = () =>
+      page.find(
+        (node) =>
+          node.tag === "button" &&
+          node.attributes.class === "public-consignment-preview__step" &&
+          DOMText(node) === "Previous item",
+      );
+    const nextBtn = () =>
+      page.find(
+        (node) =>
+          node.tag === "button" &&
+          node.attributes.class === "public-consignment-preview__step" &&
+          DOMText(node) === "Next item",
+      );
+    expect(prevBtn()?.attributes.disabled).toBe(true);
+    expect(nextBtn()?.attributes.disabled).toBe(false);
+
+    // 非可购挂单在底栏突出显示详情主按钮。
+    const detailActionA = collectElements(
+      dialog(),
+      (node) =>
+        node.tag === "a" &&
+        String(node.attributes.class).includes("public-consignment-preview__action") &&
+        node.attributes.href === `/consignment/listings/${LISTING_A}`,
+    )[0];
+    expect(String(detailActionA?.attributes.class)).toContain(
+      "public-consignment-preview__action--primary",
+    );
+
+    // 点击“下一件”切换到第 2 条，高亮行同步移动，可购时“立即购买”为主按钮。
+    controlEvent(nextBtn(), "onClick");
+    await settle();
+    expect(DOMText(dialog())).toContain("2 / 2");
+    expect(DOMText(dialog())).toContain("Fake Obsidian Blade");
+    expect(collectElements(dialog(), (node) => node.tag === "h2")).toHaveLength(1);
+    expect(String(rowA()?.attributes.class)).not.toContain(
+      "public-consignment-catalog__row--active",
+    );
+    expect(String(rowB()?.attributes.class)).toContain("public-consignment-catalog__row--active");
+    expect(prevBtn()?.attributes.disabled).toBe(false);
+    expect(nextBtn()?.attributes.disabled).toBe(true);
+
+    const detailActionB = collectElements(
+      dialog(),
+      (node) =>
+        node.tag === "a" &&
+        String(node.attributes.class).includes("public-consignment-preview__action") &&
+        node.attributes.href === `/consignment/listings/${availableId}`,
+    )[0];
+    expect(String(detailActionB?.attributes.class)).not.toContain(
+      "public-consignment-preview__action--primary",
+    );
+
+    // 方向键 ArrowLeft / ArrowRight 可在抽屉内切换上下件。
+    const keyHandler = dialog()?.attributes.onKeyDown as ((event: unknown) => void) | undefined;
+    keyHandler?.({
+      key: "ArrowLeft",
+      altKey: false,
+      ctrlKey: false,
+      metaKey: false,
+      shiftKey: false,
+      repeat: false,
+      preventDefault() {},
+    });
+    await settle();
+    expect(DOMText(dialog())).toContain("1 / 2");
+    expect(String(rowA()?.attributes.class)).toContain("public-consignment-catalog__row--active");
+
+    keyHandler?.({
+      key: "ArrowRight",
+      altKey: false,
+      ctrlKey: false,
+      metaKey: false,
+      shiftKey: false,
+      repeat: false,
+      preventDefault() {},
+    });
+    await settle();
+    expect(DOMText(dialog())).toContain("2 / 2");
+    expect(String(rowB()?.attributes.class)).toContain("public-consignment-catalog__row--active");
+  } finally {
+    page.dispose();
+    transport.restore();
+  }
+});
+
+test("筛选结果展示挂单总数，空态激活筛选时支持一键重置全部条件与世界", async () => {
+  const { ConsignmentCatalog } = await loadCatalog();
+  const transport = fakeFetch(({ url }) => {
+    if (url.pathname === STATUS_PATH) return response(status(true));
+    const filtered = url.searchParams.has("world") || url.searchParams.has("mode");
+    return pageResponse(url, filtered ? [] : [summary()], filtered ? 0 : 1);
+  });
+  const page = await mountConsignment("/consignment?world=isekai&mode=direct&state=available", () =>
+    createComponent(ConsignmentCatalog, {}),
+  );
+  try {
+    await settle();
+    expect(page.text()).toContain("0 listings");
+    expect(page.text()).toContain("No listings match the selected filters");
+
+    const resetInEmpty = page.find(
+      (node) =>
+        node.tag === "button" && node.attributes.class === "public-consignment-empty__reset",
+    );
+    expect(resetInEmpty).not.toBeNull();
+    expect(DOMText(resetInEmpty)).toBe("Reset filters");
+
+    controlEvent(resetInEmpty, "onClick");
+    await settle();
+    expect(page.location.search).toBe("");
+    expect(transport.requests.at(-1)?.url.search).toBe("?page=1&page_size=20");
+    expect(page.text()).toContain("1 listings");
+    expect(page.text()).toContain("Fake Oak Staff");
+  } finally {
+    page.dispose();
+    transport.restore();
+  }
+});

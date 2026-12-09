@@ -5,9 +5,9 @@
 //! 两世界验证器已签收，由收件就绪、资金账户就绪与季态共同决定。公开响应不含预约码、装备 key 与代管内部 ID。
 
 use auction_application::consignment::{
-    CONSIGNMENT_PURCHASE_VALIDATORS_SIGNED, ConsignmentError, ConsignmentFuture, ListingReadPage,
-    ListingWorld, PublicCatalogDetailV2, PublicCatalogEntryV2, PublicCatalogReadV2,
-    PublicListingQuery,
+    CONSIGNMENT_PURCHASE_VALIDATORS_SIGNED, ConsignmentError, ConsignmentFuture, ListingPageWindow,
+    ListingReadPage, ListingWorld, PublicCatalogDetailV2, PublicCatalogEntryV2,
+    PublicCatalogReadV2, PublicListingQuery, PublicListingSort,
 };
 use auction_domain::SettlementWorld;
 use auction_domain::consignment::{
@@ -26,7 +26,7 @@ use crate::database::consignment::deposit::primitives::{
 use crate::database::consignment::eligibility::predicates::listing_sql;
 use crate::database::consignment::reads::catalog::name_filter;
 use crate::database::consignment::reads::projection::equipment;
-use crate::database::consignment::reads::{page_order, snapshot, storage_error, unavailable};
+use crate::database::consignment::reads::{snapshot, storage_error, unavailable};
 
 const COLUMNS: &str = "SELECT l.id, l.world_id, l.external_equipment_id, l.state_version, l.state,
         l.mode, l.price, l.updated_at, l.expires_at, COALESCE(l.seller_game_name, s.username) AS seller_name,
@@ -121,12 +121,59 @@ fn filters(sql: &mut QueryBuilder<Postgres>, query: &PublicListingQuery) {
     if let Some(mode) = query.mode {
         sql.push(" AND l.mode = ").push_bind(mode.as_str());
     }
+    if let Some(state) = query.state {
+        sql.push(" AND l.state = ").push_bind(state.as_str());
+    }
+    if query.allow_offers {
+        sql.push(" AND l.allow_offers = TRUE");
+    }
+    match (query.max_level, query.include_unleveled) {
+        (Some(cap), true) => {
+            sql.push(" AND ((p.level_kind = 'assigned' AND p.level_number <= ")
+                .push_bind(cap.value().cast_signed())
+                .push(") OR p.level_kind = 'unassigned')");
+        }
+        (Some(cap), false) => {
+            sql.push(" AND (p.level_kind = 'assigned' AND p.level_number <= ")
+                .push_bind(cap.value().cast_signed())
+                .push(")");
+        }
+        (None, false) => {
+            sql.push(" AND p.level_kind = 'assigned'");
+        }
+        (None, true) => {}
+    }
     if let Some(category) = &query.category {
         sql.push(" AND p.category = ANY(").push_bind(category.as_slice().to_vec()).push(")");
     }
     if let Some(name) = &query.name {
         name_filter(sql, name);
     }
+}
+
+fn public_page_order(
+    sql: &mut QueryBuilder<Postgres>,
+    window: ListingPageWindow,
+    sort: PublicListingSort,
+) {
+    // 六种公开排序均以 `l.id DESC` 兜底保证分页确定性；等级排序将无等级装备稳定置后。
+    let order_by = match sort {
+        PublicListingSort::UpdatedDesc => " ORDER BY l.updated_at DESC, l.id DESC",
+        PublicListingSort::PriceAsc => " ORDER BY l.price ASC, l.updated_at DESC, l.id DESC",
+        PublicListingSort::PriceDesc => " ORDER BY l.price DESC, l.updated_at DESC, l.id DESC",
+        PublicListingSort::LevelDesc => {
+            " ORDER BY (CASE WHEN p.level_kind = 'assigned' THEN p.level_number END) DESC NULLS LAST, l.updated_at DESC, l.id DESC"
+        }
+        PublicListingSort::LevelAsc => {
+            " ORDER BY (CASE WHEN p.level_kind = 'assigned' THEN p.level_number END) ASC NULLS LAST, l.updated_at DESC, l.id DESC"
+        }
+        PublicListingSort::ExpiresAsc => " ORDER BY l.expires_at ASC, l.updated_at DESC, l.id DESC",
+    };
+    sql.push(order_by)
+        .push(" LIMIT ")
+        .push_bind(i64::from(window.page_size()))
+        .push(" OFFSET ")
+        .push_bind(i64::from(window.offset()));
 }
 
 fn list_query(
@@ -204,7 +251,7 @@ async fn read_page(
         .await
         .map_err(storage_error)?;
     let mut sql = list_query(COLUMNS, as_of, &query);
-    page_order(&mut sql, query.window);
+    public_page_order(&mut sql, query.window, query.sort);
     let rows = sql.build().fetch_all(&mut *tx).await.map_err(storage_error)?;
     let gates = world_gates(&mut tx, as_of).await?;
     tx.commit().await.map_err(storage_error)?;
