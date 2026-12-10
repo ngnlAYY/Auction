@@ -25,6 +25,7 @@ mod counts;
 pub(crate) mod flows;
 mod funding;
 mod identity;
+mod manual_pointer;
 mod observation;
 pub(crate) mod plans;
 mod races;

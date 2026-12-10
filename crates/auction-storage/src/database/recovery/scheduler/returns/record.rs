@@ -84,6 +84,10 @@ async fn record_return_postgres_once(
                  OR (recovery.return_mail_id = inbound.id AND handoff.id IS NOT NULL)
              )
              AND recovery.stage <> 'completed'
+             -- 带人工核对投递指针的记录不自动推进：相符退件的 UPDATE 会清空阻断码而指针仍在，
+             -- 违反 settlement_recoveries_check9（23514）并让该行每轮占住 LIMIT 1 队头（不变量 6）。
+             -- 退件保持未消费；管理员经 delivery_retry 清掉阻断与指针后由本函数照常消费。
+             AND recovery.manual_reconcile_delivery_id IS NULL
              AND inbound.mail_kind = 'delivery'
              AND inbound.status = 'accepted'
              AND inbound.received_at <= $1
