@@ -51,6 +51,7 @@ pub(super) fn open_directory_chain(path: &Path) -> io::Result<Vec<File>> {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "directory path must be absolute"));
     }
     let mut chain = Vec::new();
+    // SAFETY：c"/" 是静态 NUL 结尾字面量，调用期间有效；open 只读取该路径且不保留指针。
     let fd = unsafe {
         libc::open(
             c"/".as_ptr(),
@@ -60,6 +61,7 @@ pub(super) fn open_directory_chain(path: &Path) -> io::Result<Vec<File>> {
     if fd < 0 {
         return Err(io::Error::last_os_error());
     }
+    // SAFETY：fd 已确认非负且刚由 open 返回，无其他持有者，由进入 chain 的 File 独占并关闭。
     chain.push(unsafe { File::from_raw_fd(fd) });
     for component in path.components() {
         let std::path::Component::Normal(name) = component else {
@@ -90,7 +92,9 @@ pub(super) fn openat_file(
     mode: libc::mode_t,
 ) -> io::Result<File> {
     let name = cstring(name.as_ref())?;
+    // SAFETY：directory 是借用的有效描述符；name 是以 NUL 结尾的 CString，存活到调用返回。
     let fd = unsafe { libc::openat(directory.as_raw_fd(), name.as_ptr(), flags, mode) };
+    // SAFETY：仅在 fd 非负时执行，openat 刚返回它且没有其他持有者，由返回的 File 独占并负责关闭。
     if fd < 0 { Err(io::Error::last_os_error()) } else { Ok(unsafe { File::from_raw_fd(fd) }) }
 }
 
@@ -101,6 +105,7 @@ pub(super) fn linkat(
 ) -> io::Result<()> {
     let source = cstring(source.as_ref())?;
     let destination = cstring(destination.as_ref())?;
+    // SAFETY：directory 是借用的有效描述符；两个 CString 均以 NUL 结尾，存活到调用返回。
     let result = unsafe {
         libc::linkat(
             directory.as_raw_fd(),
@@ -115,6 +120,7 @@ pub(super) fn linkat(
 
 pub(super) fn unlinkat(directory: &File, name: impl AsRef<std::ffi::OsStr>) -> io::Result<()> {
     let name = cstring(name.as_ref())?;
+    // SAFETY：directory 是借用的有效描述符；name 是以 NUL 结尾的 CString，存活到调用返回。
     if unsafe { libc::unlinkat(directory.as_raw_fd(), name.as_ptr(), 0) } == 0 {
         Ok(())
     } else {

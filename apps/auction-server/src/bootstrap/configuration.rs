@@ -61,6 +61,7 @@ pub(super) fn load(directory: &Path) -> anyhow::Result<Vec<RolePlan>> {
                 bail!("单程序部署必须启用 Worker control");
             }
             // Supervisor readiness 使用当前 UID，不假设存在系统范围的专用用户组。
+            // SAFETY：geteuid 不接收指针，仅返回当前进程有效 UID。
             if !config.worker.control.allowed_peer_uids.contains(&unsafe { libc::geteuid() }) {
                 bail!("Worker control 必须允许 supervisor 的 UID 连接");
             }
