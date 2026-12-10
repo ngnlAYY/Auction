@@ -27,6 +27,9 @@ pub(super) async fn closed_source_history(
     ) {
         return Ok(Vec::new());
     }
+    // 入站决定的 delivery_ids 在回执入队后是 [take, receipt]，因此用数组包含匹配而非相等；
+    // 只因“数组多了回执”这一点放宽。回执（payload_operation='send'）经 take 限定被排除，
+    // 候选唯一，其余闭合证明条件与 Rust 侧校验不变（不变量 6：失败关闭）。
     let row = sqlx::query(
         r#"SELECT d.id,
                   d.command_id,
@@ -51,7 +54,8 @@ pub(super) async fn closed_source_history(
              AND im.external_mail_id=s.external_mail_id
              AND im.world_id=e.world_id
            JOIN public.deliveries d
-             ON im.decision_metadata->'delivery_ids'=jsonb_build_array(d.id::text)
+             ON jsonb_typeof(im.decision_metadata->'delivery_ids')='array'
+             AND im.decision_metadata->'delivery_ids' @> jsonb_build_array(d.id::text)
            WHERE o.id=$1
              AND o.lot_id=$2
              AND e.external_equipment_id=$3
@@ -66,6 +70,7 @@ pub(super) async fn closed_source_history(
              AND im.decision_metadata->>'submission_id'=s.id::text
              AND im.decision_metadata->>'auction_id'=l.auction_id::text
              AND d.origin_kind='mail_intake'
+             AND d.payload_operation='take'
              AND d.status='succeeded'
              AND d.failure_code IS NULL
              AND d.lease_token IS NULL

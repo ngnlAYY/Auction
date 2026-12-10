@@ -61,15 +61,15 @@ use crate::support::live_auction::{
     BID_STEP, LiveAuction, LiveAuctionSpec, START_PRICE, bid, final_phase, seed_live_auction,
 };
 
-const SEED: &str = "settlement-e2e";
-const SELLER: &str = "settle-seller";
+pub(crate) const SEED: &str = "settlement-e2e";
+pub(crate) const SELLER: &str = "settle-seller";
 /// 两件 lot：第 `SOLD` 件有人出价成交，第 `UNSOLD` 件无人出价流拍。
 const LOTS: [(&str, i32, &str); 2] = [("weapon", 1, "live"), ("weapon", 2, "live")];
-const SOLD: usize = 0;
+pub(crate) const SOLD: usize = 0;
 const UNSOLD: usize = 1;
 
 /// 写入一场 live 场次与两件带寄售来源的 lot；只写夹具，不经过被测端口。
-async fn seed(admin: &DatabaseStore) -> LiveAuction {
+pub(crate) async fn seed(admin: &DatabaseStore) -> LiveAuction {
     let spec = LiveAuctionSpec {
         seed: SEED,
         world: "main",
@@ -105,16 +105,16 @@ fn kind_label(kind: SettlementObligationKind) -> &'static str {
     }
 }
 
-struct Settled {
-    claim: SettlementWorkClaim,
+pub(crate) struct Settled {
+    pub(crate) claim: SettlementWorkClaim,
     command: SettleAuctionCommand,
     plan: SettlementPlan,
     settlements: DatabaseSettlementCommands,
-    now: Timestamp,
+    pub(crate) now: Timestamp,
 }
 
 /// 经生产端口完成出价、进入 Final、领取与结算，全部以运行账号提交；返回尚未完成 fence 的领取。
-async fn settle_through_ports(
+pub(crate) async fn settle_through_ports(
     admin: &DatabaseStore,
     service: &DatabaseStore,
     seeded: &LiveAuction,
@@ -1051,7 +1051,10 @@ async fn postgres_settlement_marks_only_contingent_refund_dormant_and_guards_the
 }
 
 /// 经付款履约与投递端口推进首寄，夹具只补入历史库存读取失败结果。
-async fn record_equipment_cod_inventory_failure(store: &DatabaseStore, lot_id: Uuid) -> u64 {
+pub(crate) async fn record_equipment_cod_inventory_failure(
+    store: &DatabaseStore,
+    lot_id: Uuid,
+) -> u64 {
     use auction_application::delivery::{DeliveryClaimExclusions, DeliveryWorkStore};
     use auction_application::settlement::{
         SettlementDeliveryPreparation, SettlementFulfillmentStore,
