@@ -172,7 +172,8 @@ if ($counts_only) {
     exit 0;
 }
 
-my $baseline_file = 'ci/checks/source-ratchet.baseline';
+# SOURCE_RATCHET_BASELINE 仅供自测指向夹具基线；默认是仓库基线。
+my $baseline_file = $ENV{SOURCE_RATCHET_BASELINE} // 'ci/checks/source-ratchet.baseline';
 open my $baseline, '<', $baseline_file or die "$baseline_file: $!\n";
 my %limits;
 while (<$baseline>) {
@@ -190,8 +191,10 @@ for my $key (@keys) {
             $key, $counts{$key}, $limits{$key}, $counts{$key} - $limits{$key};
         $failures++;
     } elsif ($counts{$key} < $limits{$key}) {
-        printf "计数已下降：%s 当前 %d < 基线 %d；请更新 %s\n",
-            $key, $counts{$key}, $limits{$key}, $baseline_file;
+        # 余量会被之后的新代码回填，使“只减不增”退化为“不超过历史最高”，因此低于基线同样失败。
+        printf STDERR "计数棘轮低于基线：%s 当前 %d < 基线 %d；请把 %s 中该项下调为 %d\n",
+            $key, $counts{$key}, $limits{$key}, $baseline_file, $counts{$key};
+        $failures++;
     }
 }
 exit 1 if $failures;

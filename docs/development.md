@@ -25,7 +25,7 @@
 mise install             # 安装或补齐全部工具
 mise tasks               # 列出全部入口
 mise run verify          # 默认验证：策略门禁 → fmt → check → 依赖版本 → clippy → rustdoc → web（不运行测试）
-mise run test            # 默认 feature 下的纯逻辑、单元与本地替身测试
+mise run test            # 默认 feature 下的纯逻辑、单元、本地替身与文档测试
 mise run test-db         # 显式 PG18 集成测试；未设置 AUCTION_TEST_DATABASE_URL 时启动本机临时集群
 mise run test-db-compat  # 只验证迁移 compatible 声明（真实 PG18，沿迁移链）
 mise run fmt             # 只检查格式
@@ -154,17 +154,20 @@ AUCTION_CONFIG_FILE="$dir/public.toml" target/debug/auction-public-api
 `mise run verify` 只做格式、编译与静态分析；测试使用独立入口，不并入默认门禁。行为变更必须随功能维护并运行受影响范围的测试，至少覆盖正反例与所修复问题的回归断言；已批准的测试类别与其他行为验证的授权范围见[AGENTS.md#验证范围](../AGENTS.md#验证范围)。
 
 ```bash
-mise run test            # cargo test --locked --workspace --all-targets（默认 feature）
+mise run test            # cargo test --locked --workspace --all-targets，再 --doc（默认 feature）
+mise run test-web-embed  # web-embed 的 #[ignore] 用例；前置 mise run web-build，不并入 test 与 CI
 mise run web-test        # web/ 行为测试（cd web && bun run test）
 mise run test-db         # 真实 PostgreSQL 18 集成测试
 mise run test-db-compat  # 只验证迁移 compatible 声明（真实 PG18，沿迁移链）
 ```
 
-`mise run test-db` 可带一个分片参数：`consignment` 只运行主套件里 `consignment::` 前缀下的用例，`rest` 跳过同一前缀并运行其余目标（审计套件、密钥轮换 CLI 用例与源码内的临时表用例）。两片合起来等于不带参数的全量，CI 用两个并行作业各跑一片；新模块自动落入 `rest`。
+`mise run test-web-embed` 运行两个带 `#[cfg(feature = "web-embed")]` 与 `#[ignore]` 的用例（`apps/auction-server` 的 `combined_setup_serves_the_selected_admin_web_stack`、`apps/auction-admin-api` 的 `split_setup_serves_the_selected_admin_web_stack`），验证内嵌的 Admin 页面产物经首次设置入口提供。前置条件是先运行 `mise run web-build` 生成 `target/web/admin/public/index.html`（缺失时任务以退出码 2 提示）；两个用例串行运行，共用回环端口 8091，端口被占用时失败。现有 CI 作业都没有页面产物，并入会新增页面构建成本，故保持为显式入口，不并入 `mise run test`、`mise run verify` 或 CI。
+
+`mise run test-db` 可带一个分片参数：`consignment` 只运行主套件里 `consignment::` 前缀下的用例，`rest` 跳过同一前缀并运行其余目标（审计套件、密钥轮换 CLI 用例与源码内的临时表用例）。两片合起来等于不带参数的全量，CI 用两个并行作业各跑一片；新模块自动落入 `rest`。每个 `cargo test` 过滤调用都经 [ci/checks/require-tests.sh](../ci/checks/require-tests.sh) 包装：命令成功但 libtest 合计通过 0 个用例（如过滤器因改名或挪模块失效）时以 1 失败，被包装命令的退出码与输出原样透传。
 
 门禁脚本的回归用例用 `mise run gate-self-test` 离线运行。工具与依赖准备见[门禁自测](../ci/checks/README.md#门禁自测)。
 
-`mise run test` 运行单元测试及无需数据库的集成测试（包括本地替身）；不运行文档测试，不要求 PostgreSQL，不连接真实游戏或论坛账号，也不得隐式启动数据库集群。可按改动所属 owner 缩小范围，例如 `cargo test --locked -p auction-domain --lib`；交付说明写出实际命令及未覆盖范围。
+`mise run test` 先以 `--all-targets` 运行单元测试及无需数据库的集成测试（包括本地替身），再以 `cargo test --locked --workspace --doc` 运行文档测试（`--all-targets` 不含文档测试；含守护一次性 `PostPermit` 的 `compile_fail` 用例）。新增 `compile_fail` 用例须先确认它因预期原因失败：稳定版 rustdoc 不核对 `compile_fail` 标注的错误码，只要求编译失败。该入口不要求 PostgreSQL，不连接真实游戏或论坛账号，也不得隐式启动数据库集群。可按改动所属 owner 缩小范围，例如 `cargo test --locked -p auction-domain --lib`；交付说明写出实际命令及未覆盖范围。
 
 
 `mise run test-db` 启用 `auction-storage` 的 `test-db` feature，断言涉及锁、隔离级别、幂等或迁移时必须在真实 PG18 上执行。`crates/auction-storage/src` 内另有少量以 `postgres_` 命名、标注 `#[ignore]` 的用例：它们只在事务内写连接私有临时表，设置了 `AUCTION_TEST_DATABASE_URL` 时由同一入口追加运行，未设置时明确跳过。设置 `AUCTION_TEST_DATABASE_URL` 时复用该 URL 所在服务器，只创建与删除夹具自己的模板库和测试库，不改写 URL 指向的库。该维护角色需要 `CREATEDB` 与 `CREATEROLE`（CI 显式授予，生产运行账号不授予）。外部数据包装器盘点回归使用一次性本机集群，因为 PostgreSQL 只允许 superuser 创建 foreign-data wrapper。这个用例及未设置 URL 时的整套测试依次从 `AUCTION_TEST_PG_BIN`、`PATH`、`/usr/lib/postgresql/18/bin` 查找 PG18 二进制。URL 只经环境传入，不写入文档、日志或提交的配置。该入口不得并入 `mise run verify` 或 `mise run test`：需要真实 PostgreSQL 语义的断言只能在这里运行，并保持独立数据库、独立角色与清理后的临时集群。
@@ -177,7 +180,7 @@ mise run test-db-compat  # 只验证迁移 compatible 声明（真实 PG18，沿
 
 寄售的 PG 用例在 `crates/auction-storage/tests/postgres/consignment/deposit/`，可按过滤词单独运行：`cargo test --locked -p auction-storage --features test-db --test postgres consignment::deposit`。会改动进程级审计健康计数的寄售场景在 `postgres_audit` 目标（`crates/auction-storage/tests/postgres_audit/consignment/`），例如 `cargo test --locked -p auction-storage --features test-db --test postgres_audit postgres_deposit_audit_failure_rolls_back_multi_listing_command`；这些用例只由 `mise run test-db` 或显式入口运行，不并入默认门禁。
 
-同一入口接着用 `cargo build --locked -p auction-cli` 构建默认调试二进制，再通过 `--ignored consignment::key_rotation::postgres_cli_` 运行 `postgres` 目标中的装备数据密钥轮换 CLI 用例。这一组用真实子进程和夹具创建的独立数据库，覆盖演练、实际重封和旧钥退休检查。CI 的 `test` 作业调用这一入口。
+同一入口接着用 `cargo build --locked -p auction-cli` 构建默认调试二进制，再通过 `--ignored consignment::key_rotation::postgres_cli_` 运行 `postgres` 目标中的装备数据密钥轮换 CLI 用例。这一组用真实子进程和夹具创建的独立数据库，覆盖演练、实际重封和旧钥退休检查。CI 的 `test-db` 作业调用这一入口。
 
 本地替身由 `crates/auction-test-support` 提供，只绑定 IPv4 回环、以脱敏语料回放，绝不连接真实账号；`crates/auction-integrations/tests/` 的邮件与论坛替身用真实客户端覆盖读取、账号忙、Cookie 失效、超时、协议漂移与写入结果分类，`mooglemail_maintenance_contention.rs` 复现“完整观察与 Sent 维护共用请求门导致维护超时”，`returned_take_timing.rs` 用真实投递 transport 复现结算退件 Take 的旧 POST 迟到完成与重排后新预检的两种交错（远端附件至多取走一次，已取走时新预检失败关闭、不再发 POST），以及领取 POST 已发出后被投递 Worker 放弃时，重排后的新预检等远端回应后才读取、不与之重叠。`crates/auction-integrations/src/clients/mooglemail/sender/baseline/tests.rs` 把 Sent 页数上限设为 1，覆盖发送基线在 `full`/`shadow` 下的失败关闭、`watermark` 的边界取得与写后候选；`apps/auction-worker/src/bootstrap/shutdown/tests.rs` 在发送 POST 中途停止 Worker，验证结果落库后才退出、准备期工作立即放弃、预算耗尽只留 sending 围栏且不重发。`crates/auction-integrations/src/equipment/reader/tests.rs` 用注入的账号状态故障覆盖装备页读取与邮件请求共用同账号许可：战斗页与限流只延期不退件、熔断窗口内不发网络、物理请求不重叠（装备页本身没有语料），以及装备读取被放弃时撤销许可登记、已发出时持锁到远端回应或本次读取预算结束。`crates/auction-integrations/src/clients/mooglemail/client/request/tests.rs` 用不随断开停止处理的 `DetachedDelay` 覆盖 Worker 自身读取与写入 POST 被放弃的两段：排队中放弃不留票据与锁登记、远端收不到；已发出后被调用方或余额读取预算放弃时，紧接的请求等远端处理完前一请求，远端处理超过 HTTP 预算时在预算结束释放，被放弃的写入只发出一次；未放弃的读写节奏与写入回应不变。替身未采集的远端页面、Worker 完整投递 runtime 与论坛写入成功页仍无替身驱动的用例；存储端口方法覆盖率用 `bash ci/checks/check.sh port-coverage` 统计，该报告不并入 `mise run verify`（口径见[ci/checks/README.md#存储端口覆盖率报告不并入-mise-run-verify](../ci/checks/README.md#存储端口覆盖率报告不并入-mise-run-verify)），不能据此声称数据库覆盖完整。
 

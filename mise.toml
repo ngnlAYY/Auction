@@ -73,8 +73,28 @@ description = "离线并发运行 ci/checks 下的门禁自测"
 run = "bash ci/checks/check.sh gate-self-test"
 
 [tasks.test]
-description = "纯逻辑、单元与本地替身测试；不连接数据库，数据库测试必须独立隔离"
-run = "cargo test --locked --workspace --all-targets"
+description = "纯逻辑、单元、本地替身与文档测试；不连接数据库，数据库测试必须独立隔离"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+cargo test --locked --workspace --all-targets
+# --all-targets 不含文档测试；守护一次性 PostPermit 的 compile_fail 用例只在这里运行。
+cargo test --locked --workspace --doc
+'''
+
+[tasks.test-web-embed]
+description = "web-embed 的 #[ignore] 用例（Admin 页面产物经内嵌资源提供）；前置 mise run web-build，不并入 test 与 CI"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ ! -f target/web/admin/public/index.html ]]; then
+  printf '缺少 target/web/admin/public/index.html：请先运行 mise run web-build\n' >&2
+  exit 2
+fi
+# 两个用例共用回环端口 8091，必须串行。
+cargo test --locked -p auction-server --features web-embed -- --ignored combined_setup_serves_the_selected_admin_web_stack
+cargo test --locked -p auction-admin-api --features web-embed -- --ignored split_setup_serves_the_selected_admin_web_stack
+'''
 
 [tasks.test-db]
 description = "PostgreSQL 18 测试；设置 AUCTION_TEST_DATABASE_URL 时复用该服务器，否则用本机 PG18 二进制启动并清理临时集群。可选参数只运行一个分片，CI 用两台 runner 各跑一片"
@@ -84,7 +104,9 @@ arg "[part]" help="分片：consignment 或 rest；缺省 all 运行全部" defa
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-suite=(cargo test --locked -p auction-storage --features test-db --test postgres --)
+# 每个过滤调用经 require-tests.sh 包装：合计运行 0 个用例（过滤器失效）时失败，不吞退出码与输出。
+require=(bash ci/checks/require-tests.sh --)
+suite=("${require[@]}" cargo test --locked -p auction-storage --features test-db --test postgres --)
 # 主套件按模块前缀分成两片：consignment 片只运行该前缀下的用例，rest 片跳过同一前缀并承担其余目标。
 # 两片用同一个前缀，合起来恒等于全量；新模块自动落入 rest。
 case "${usage_part?}" in
@@ -99,12 +121,12 @@ rest) "${suite[@]}" postgres_ --skip consignment:: ;;
   exit 2
   ;;
 esac
-cargo test --locked -p auction-storage --features test-db --test postgres_audit -- postgres_
+"${require[@]}" cargo test --locked -p auction-storage --features test-db --test postgres_audit -- postgres_
 cargo build --locked -p auction-cli
 "${suite[@]}" --ignored consignment::key_rotation::postgres_cli_
 # 源码内的 postgres_ 用例只写连接私有临时表，需要现成的服务器；未提供 URL 时明确跳过。
 if [[ -n "${AUCTION_TEST_DATABASE_URL:-}" ]]; then
-  cargo test --locked -p auction-storage --lib -- --ignored postgres_
+  "${require[@]}" cargo test --locked -p auction-storage --lib -- --ignored postgres_
 else
   printf '%s\n' '未设置 AUCTION_TEST_DATABASE_URL：跳过 auction-storage 源码内的 postgres_ 临时表用例'
 fi

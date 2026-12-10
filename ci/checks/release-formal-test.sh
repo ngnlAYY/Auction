@@ -373,6 +373,9 @@ grep -qx "source_commit=$commit" "$receipt" && grep -qx 'tag=v0.1.9' "$receipt" 
 before=$(<"$receipt")
 if verify_package "$archive" v0.1.9 --receipt "$receipt" >/dev/null; then fail '验证回执不得覆盖既有文件'; fi
 [[ $(<"$receipt") == "$before" ]] || fail '覆盖被拒绝后回执内容被改动'
+# 部署校验不得受调用者 umask 影响：严格 umask 下解包仍须还原归档记录的 644/755，合法包不被误拒。
+output=$(umask 077; verify_package "$archive" v0.1.9 --receipt "$fixture/receipt-umask077.v1") ||
+	fail "umask 077 下合法包应通过部署校验：$output"
 
 # 旧版本（小于硬边界）的 Rust 包按旧格式通过：无 WEB-STACK.v1、无导出树。
 legacy=$(make_package legacy 0.1.8 mutate_legacy)

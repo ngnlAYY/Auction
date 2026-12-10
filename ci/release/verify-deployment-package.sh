@@ -188,7 +188,8 @@ END {
 	exit bad
 }' "$sorted_member_list" || fail '归档含重复规范路径或文件/目录冲突'
 
-tar --extract --gzip --file "$archive" --directory "$temporary_root" --no-same-owner
+tar --extract --gzip --file "$archive" --directory "$temporary_root" \
+	--no-same-owner --same-permissions
 package_root="$temporary_root/$base"
 [[ -d $package_root ]] || fail "归档缺少顶层目录：$base"
 (
@@ -238,8 +239,8 @@ actual_files="$temporary_root/package.files"
 ) | LC_ALL=C sort >"$actual_files" || fail '无法列出包内普通文件'
 cmp -s "$temporary_root/manifest.sorted" "$actual_files" ||
 	fail 'RELEASE-MANIFEST.v1 的文件白名单与包内文件不一致'
-# 清单记录的权限必须与解出的实际权限一致：tar 会还原权限，只核对路径会让 setuid、
-# 组可写或可执行位随包分发，而清单仍然写着 644。
+# 清单记录的权限必须与解出的实际权限一致：解包显式加 -p 还原归档权限，不受调用者 umask
+# 影响；只核对路径会让 setuid、组可写或可执行位随包分发，而清单仍然写着 644。
 awk '
 {
 	if ($0 == "files=") { in_files = 1; next }

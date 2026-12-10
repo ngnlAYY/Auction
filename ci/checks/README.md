@@ -8,10 +8,12 @@
 
 `mise run gate-self-test`（等价于 `bash ci/checks/check.sh gate-self-test`）离线并发运行 `ci/checks/*-test.sh`，输出按脚本名顺序回放；失败的脚本报告脚本名和退出码，其余脚本照常跑完。`all` 与 `mise run verify` 仍只执行静态检查。运行前用 `mise run web-prepare` 准备 Web 依赖。自测使用可写的临时目录、Bash、Git、Perl、brotli、Rust、rg、Bun 和 mise 管理的发布工具（sccache、bun）。详见[发布工具说明](../tools/README.md#发布构建如何取用工具)。
 
-全部 13 项 `*-test.sh` 中，7 项没有对应的 `check.sh` 门禁子命令（只经门禁自测运行）：以下三项只在本节列出，另外四项测试发布、构建输入与日历脚本的自测（`web-payload-test.sh`、`web-bundle-test.sh`、`web-build-inputs-test.sh` 与 `dependency-cadence-test.sh`）以及其余 6 项对应 `check.sh` 门禁的自测均随下文各章节列出：
+全部 15 项 `*-test.sh` 中，8 项没有对应的 `check.sh` 门禁子命令（只经门禁自测运行）：其中四项（`recovery-tables-test.sh`、`release-formal-test.sh`、`require-tests-test.sh`、`consignment-release-features-test.sh`）在本节列出，另外四项测试发布、构建输入与日历脚本的自测（`web-payload-test.sh`、`web-bundle-test.sh`、`web-build-inputs-test.sh` 与 `dependency-cadence-test.sh`）随下文各章节列出。其余 7 项各对应一个 `check.sh` 门禁：`source-ratchet-test.sh`（`ratchet` 门禁）也在本节列出，另外 6 项随下文各章节列出：
 
 - `bash ci/checks/recovery-tables-test.sh`：核对[ops/deploy/RECOVERY.md](../../ops/deploy/RECOVERY.md)的“寄售跨 breaking 迁移回退汇总核对”一节覆盖迁移 000134–000137 新增的每个 `consignment_*` 表，并在临时副本中删去该节或一个表名，确认核对失败。
-- `bash ci/checks/release-formal-test.sh`：正式发行的四类调用身份（正式 tag push、tag 上手动候选、分支候选、只读查询）、正式身份断言的反例、已移除的 `AUCTION_WEB_STACK` 守卫（被设置且不是 `solid` 时在加载身份脚本与进入发布入口时以中文错误拒绝，且先于任何工具与目录副作用），以及 `docs/WEB-STACK.v1` 与页面导出树的装包、核对与拒绝；除只读 `source-fingerprint` 核对需要本机已运行 `mise install` 准备固定工具链外，其余均在临时目录与环境变量夹具中运行，不联网、不构建。
+- `bash ci/checks/release-formal-test.sh`：正式发行的四类调用身份（正式 tag push、tag 上手动候选、分支候选、只读查询）、正式身份断言的反例、已移除的 `AUCTION_WEB_STACK` 守卫（被设置且不是 `solid` 时在加载身份脚本与进入发布入口时以中文错误拒绝，且先于任何工具与目录副作用），以及 `docs/WEB-STACK.v1` 与页面导出树的装包、核对与拒绝（含 `umask 077` 下部署校验仍通过合法包：解包显式还原归档权限，不受调用者 umask 影响）；除只读 `source-fingerprint` 核对需要本机已运行 `mise install` 准备固定工具链外，其余均在临时目录与环境变量夹具中运行，不联网、不构建。
+- `bash ci/checks/require-tests-test.sh`：用假的 libtest 输出验证 `require-tests.sh`（`mise run test-db` 的每个过滤调用都经它包装）：合计通过数大于 0 通过、多目标求和、合计为 0 或没有 `test result` 行时以 1 失败、容忍 ANSI 颜色转义，被包装命令失败时原样透传退出码与输出；不运行 cargo、不连接数据库。
+- `bash ci/checks/source-ratchet-test.sh`：以 `--counts` 的当前计数生成临时基线，经仅供自测的环境变量 `SOURCE_RATCHET_BASELINE` 指向它，覆盖计数等于基线通过、高于基线失败、低于基线失败并提示下调三种情形。
 - `bash ci/checks/consignment-release-features-test.sh`：发布配方拒绝寄售预览 feature，覆盖缺省与显式 `solid` 环境下的仓库配方及临时注入的分体、合并配方。
 
 ## 热字段镜像
@@ -171,7 +173,7 @@ bash ci/checks/check.sh ratchet-counts  # 仅输出当前计数，不修改基�
 
 错误模式分别统计六层：`jobs`、`application`、`http`、`storage`、`integrations` 对应同名 `crates/auction-*/src/`，`apps` 合并全部 `apps/*/src/`。注释和字面量被空白替代后再匹配，允许 token 之间存在任意空白。`service-apps:english_message` 只把注释与字符字面量换成空白，字符串换成占位符后匹配消息位置（tracing 宏按括号深度为 0 的逗号切分参数），再取回字面量正文判定；四个装配根的源码都找不到时失败关闭。规则来源是[AGENTS.md#注释与文档](../../AGENTS.md#注释与文档)对运行期消息语言的要求，基线已降到 0，新增消息须写中文。
 
-基线在[ci/checks/source-ratchet.baseline](source-ratchet.baseline)，每行一个 `层:模式 数量`，共 16 项。缺项、重复项、未知项与无效数量均失败关闭。当前计数高于基线时打印全部超出项并退出 1；低于基线时提示更新并继续通过。基线只能下调，须随清理改动一起审阅；不得为放行新增模式而上调。
+基线在[ci/checks/source-ratchet.baseline](source-ratchet.baseline)，每行一个 `层:模式 数量`，共 16 项。缺项、重复项、未知项与无效数量均失败关闭。当前计数高于基线时打印全部超出项并退出 1；低于基线时同样退出 1，并提示把基线文件中该项下调为当前值，否则余量会被之后的新代码回填。因此任何降低计数的清理改动都必须在同一批下调基线，否则 `ratchet` 失败。基线只能下调，须随清理改动一起审阅；不得为放行新增模式而上调。环境变量 `SOURCE_RATCHET_BASELINE` 可改变基线文件路径，仅供 `source-ratchet-test.sh` 自测使用，日常与 CI 不设置。
 
 更新时先生成候选，核对差异仅下降，再用候选替换基线并运行 `ratchet` 与 `mise run verify`：
 
