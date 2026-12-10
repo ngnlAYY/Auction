@@ -85,6 +85,17 @@ pub(super) async fn execute_transaction(
         DeliveryAdminAction::RetryFailed | DeliveryAdminAction::ReconcileRetry
     );
     if retries_delivery {
+        // 投递不存在是明确的 NotFound，而不是恢复关联损坏的 Unavailable：只读存在性检查，
+        // 不取行锁、不写账本、不改锁序；关联缺失或冲突的失败关闭仍由 scope 锁负责（不变量 2、6）。
+        let exists: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM public.deliveries WHERE id = $1)")
+                .bind(command.delivery_id)
+                .fetch_one(transaction.connection())
+                .await
+                .map_err(DeliveryAdminTransactionError::Sqlx)?;
+        if !exists {
+            return Err(DeliveryAdminError::NotFound.into());
+        }
         crate::database::recovery::commands::lock_recovery_delivery_retry_scope(
             transaction.transaction_mut(),
             command.delivery_id,
