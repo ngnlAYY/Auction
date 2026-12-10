@@ -82,8 +82,24 @@ impl RedispatchWorkSource for StoreRedispatchWork {
             let queued = self.work.queued_redispatches(after, limit).await?;
             let mut pending = Vec::with_capacity(queued.items.len());
             for item in queued.items {
-                if let Some(ready) = self.prepared(item).await? {
-                    pending.push(ready);
+                match self.prepared(item).await {
+                    Ok(Some(ready)) => pending.push(ready),
+                    Ok(None) => {}
+                    // 存储或事务不可用会让整页都失败：整页返回，避免故障时逐项刷日志。
+                    Err(
+                        error @ (ConsignmentError::Unavailable | ConsignmentError::OutcomeUnknown),
+                    ) => {
+                        return Err(error);
+                    }
+                    // 不变量 6：确定性的单项失败不建轮、不写行，下一轮仍会重试；与下游首轮一致，
+                    // 只记警告并跳过，不让一个坏项占住后面的补寄。
+                    Err(error) => {
+                        tracing::warn!(
+                            code = "redispatch_prepare_failed",
+                            error = %error,
+                            "补寄新轮投递备好失败，本页跳过该项"
+                        );
+                    }
                 }
             }
             // 备好被拒的项本页跳过，但游标取存储给出的页游标：被拒项不会占住后面的补寄。
@@ -200,4 +216,95 @@ fn lease_window(
         auction_time::Duration::from_std(lease).ok().ok_or(ConsignmentError::Unavailable)?;
     let lease_until = now.checked_add_signed(lease).ok_or(ConsignmentError::Unavailable)?;
     Ok((now, lease_until))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use auction_application::consignment::{
+        ConsignmentError, ConsignmentFuture, DispatchSendRequest, DispatchWorkClaim,
+        DispatchWorkStore, QueuedRedispatch, RedispatchPrepared, ScanCursor, ScanPage,
+    };
+    use auction_domain::consignment::dispatch::DispatchRoundKey;
+    use auction_jobs::consignment::RedispatchWorkSource;
+    use auction_time::Timestamp;
+    use uuid::Uuid;
+
+    use super::StoreRedispatchWork;
+
+    /// 两个未备好的补寄；备好一律返回固定错误。其余端口被调用即接线错误。
+    struct FailingPrepare {
+        error: ConsignmentError,
+        cursor: ScanCursor,
+    }
+
+    impl DispatchWorkStore for FailingPrepare {
+        fn claim_dispatch_work(
+            &self,
+            _now: Timestamp,
+            _lease_until: Timestamp,
+        ) -> ConsignmentFuture<'_, Option<DispatchWorkClaim>> {
+            panic!("补寄来源不领取派发")
+        }
+
+        fn dispatch_send_request(
+            &self,
+            _delivery_id: Uuid,
+        ) -> ConsignmentFuture<'_, Option<DispatchSendRequest>> {
+            panic!("补寄来源不读发送请求")
+        }
+
+        fn queued_redispatches(
+            &self,
+            _after: Option<ScanCursor>,
+            _limit: u32,
+        ) -> ConsignmentFuture<'_, ScanPage<QueuedRedispatch>> {
+            let items = (1..=2u128)
+                .map(|n| QueuedRedispatch {
+                    dispatch_id: Uuid::from_u128(n),
+                    key: DispatchRoundKey {
+                        contract_id: Uuid::from_u128(10),
+                        obligation_id: Uuid::from_u128(11),
+                        round: 2,
+                    },
+                    closed_by_return_intake: Uuid::from_u128(12),
+                    prepared: None,
+                })
+                .collect();
+            let page = ScanPage { items, next: Some(self.cursor) };
+            Box::pin(async move { Ok(page) })
+        }
+
+        fn prepare_redispatch(
+            &self,
+            _dispatch_id: Uuid,
+        ) -> ConsignmentFuture<'_, Option<RedispatchPrepared>> {
+            let error = self.error;
+            Box::pin(async move { Err(error) })
+        }
+    }
+
+    fn source(error: ConsignmentError) -> StoreRedispatchWork {
+        let cursor = ScanCursor {
+            sort_at: Timestamp::from_ymd_hms(2026, 12, 1, 0, 0, 0).expect("时刻"),
+            tie_id: Uuid::from_u128(2),
+        };
+        StoreRedispatchWork { work: Arc::new(FailingPrepare { error, cursor }) }
+    }
+
+    #[tokio::test]
+    async fn single_item_prepare_failure_skips_item_and_keeps_cursor() {
+        let source = source(ConsignmentError::InvalidDepositRequest);
+        let page = source.pending_redispatches(None, 10).await.expect("单项失败不让整页失败");
+        assert!(page.items.is_empty());
+        assert!(page.next.is_some());
+    }
+
+    #[tokio::test]
+    async fn storage_unavailable_fails_whole_page() {
+        let source = source(ConsignmentError::Unavailable);
+        let error = source.pending_redispatches(None, 10).await.expect_err("整页失败");
+        assert_eq!(error, ConsignmentError::Unavailable);
+    }
 }
