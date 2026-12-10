@@ -7,7 +7,7 @@ use std::{
 use auction_config::{AuctionScheduleConfig, FirstRunConfig, PostgresConnectionConfig};
 use clap::Parser;
 
-use super::artifact::{Artifact, ArtifactBinary, REQUIRED_BINARIES};
+use super::artifact::{Artifact, ArtifactBinary, REQUIRED_BINARIES, Stack, WebStackIdentity};
 use super::drill_package_inputs;
 use super::run_inspected;
 use crate::cli::{Cli, Command, DeployArgs};
@@ -238,6 +238,31 @@ async fn deploy_rejects_untrusted_install_dir_without_service_mutations() {
         );
     }
     assert!(!site.path("state/receipts").exists(), "信任门禁前不写部署回执");
+}
+
+/// 新格式包（带页面凭据）缺来源验证回执：入口在部署锁、systemctl 与任何写入之前拒绝。
+/// 这里只固定 deploy 入口到回执门禁的接线；门禁的口径由 `package_receipt` 的单测覆盖。
+#[tokio::test]
+async fn deploy_rejects_new_format_package_without_verification_receipt_before_any_gate() {
+    let site = Site::new();
+    let mut artifact = site.artifact();
+    artifact.web_stack = Some(WebStackIdentity {
+        public_stack: Stack::Solid,
+        admin_stack: Stack::Solid,
+        public_payload_sha256: "b".repeat(64),
+        admin_payload_sha256: "c".repeat(64),
+        build_id: "entry-test".to_owned(),
+    });
+    let config_dir = ConfigDir::new(&site.path("config")).expect("配置目录");
+
+    let error = run_inspected(&config_dir, &artifact, site.deploy_args())
+        .await
+        .expect_err("新格式包缺回执必须在停机前拒绝");
+    let text = format!("{error:#}");
+    assert!(text.contains("发布包来源验证回执核对失败"), "{text}");
+    assert!(text.contains("--verification-receipt"), "{text}");
+    assert!(!site.path("systemctl.log").exists(), "回执门禁先于任何 systemctl 调用");
+    assert!(!site.path("state").exists(), "回执门禁先于部署锁");
 }
 
 /// 首次设置生成的三角色配置通过严格预检；`config check` 报告的数据库后端字段固定为 `"postgres"`。

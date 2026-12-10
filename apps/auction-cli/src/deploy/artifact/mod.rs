@@ -23,6 +23,9 @@ mod package_receipt_tests;
 mod web_stack_tests;
 
 pub(crate) use web_stack::{FIRST_WEB_STACK_VERSION, WebStackIdentity};
+// 仅供 deploy 入口测试构造新格式包的页面凭据。
+#[cfg(test)]
+pub(crate) use web_stack::Stack;
 
 /// 分体发布包必须包含的四个程序；角色程序与 `auction-cli` 同属一个制品。
 pub(crate) const REQUIRED_BINARIES: [&str; 4] =

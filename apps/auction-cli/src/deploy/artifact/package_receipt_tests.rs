@@ -1,8 +1,12 @@
 //! 来源验证回执核对的核心测试：回执必须绑定外层摘要与解压目录清单，新格式包缺回执即拒。
 
+use std::path::Path;
+
 use auction_time::{Duration, Timestamp};
 
-use super::package_receipt::{PackageVerification, Provenance, check, parse};
+use super::package_receipt::{
+    PackageVerification, Provenance, check, parse, require_source_binding,
+};
 use super::web_stack_tests::Fixture;
 use super::{Artifact, WebStackIdentity, inspect_at};
 
@@ -99,4 +103,44 @@ fn receipt_text_is_strictly_parsed() {
     ] {
         assert!(parse(bad.as_bytes()).is_err());
     }
+}
+
+/// 把回执按 `verify-deployment-package.sh --receipt` 的格式写到制品根目录旁的测试文件。
+fn write_receipt(dir: &Path, receipt: &PackageVerification) -> std::path::PathBuf {
+    let text = format!(
+        "schema=auction-package-verification/1\narchive_sha256={}\npackage={}\nsource_commit={}\n\
+         tag={}\nprovenance=verified\nweb_stack_id={}\nverified_at=2026-11-24T11:00:00Z\n",
+        receipt.archive_sha256,
+        receipt.package,
+        receipt.source_commit,
+        receipt.tag,
+        receipt.web_stack_id
+    );
+    let path = dir.join("verification-receipt.test");
+    std::fs::write(&path, text).expect("写入回执");
+    path
+}
+
+#[test]
+fn deploy_gate_requires_receipt_and_digest_for_new_format_package() {
+    let fixture = Fixture::solid();
+    let (artifact, root) = artifact(&fixture);
+    let path = write_receipt(root.path(), &receipt(&artifact, fixture.version));
+    require_source_binding(&artifact, Some(&path), Some(OUTER), now()).expect("齐全且匹配应通过");
+    assert!(require_source_binding(&artifact, None, Some(OUTER), now()).is_err(), "缺回执");
+    assert!(require_source_binding(&artifact, Some(&path), None, now()).is_err(), "缺摘要");
+    let other = "2".repeat(64);
+    assert!(require_source_binding(&artifact, Some(&path), Some(&other), now()).is_err());
+    let later = now() + Duration::hours(25);
+    assert!(require_source_binding(&artifact, Some(&path), Some(OUTER), later).is_err(), "过期");
+}
+
+#[test]
+fn deploy_gate_keeps_old_format_package_without_receipt_allowed() {
+    let legacy = Fixture::legacy();
+    let (artifact, root) = artifact(&legacy);
+    require_source_binding(&artifact, None, None, now()).expect("旧格式包两者皆缺放行");
+    let path = write_receipt(root.path(), &receipt(&artifact, legacy.version));
+    assert!(require_source_binding(&artifact, Some(&path), None, now()).is_err(), "给回执缺摘要");
+    require_source_binding(&artifact, Some(&path), Some(OUTER), now()).expect("给了且对上");
 }

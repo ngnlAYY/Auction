@@ -1,6 +1,7 @@
 //! `auction-cli deploy <制品目录>`：分体部署的一条命令编排。
 //!
-//! 顺序：制品静态校验（文件白名单、权限、摘要、Web payload 标记）→ `--backup-dir` → 部署锁
+//! 顺序：制品静态校验（文件白名单、权限、摘要、Web payload 标记）→ 来源验证回执（新格式包必备，
+//! 与 `--package-sha256` 绑定）→ `--backup-dir` → 部署锁
 //! （状态目录与各级祖先的属主、权限核对后以描述符固定）→ 严格配置、unit 绑定预检 → 安装目录
 //! 信任与执行权限门禁（含部署执行账号能执行停机后要用的旧 CLI）→ 时段门禁 → 迁移版本与演练
 //! 回执 → 磁盘空间门禁 → 在途发送门禁 → 复核状态目录未被替换 → 停机 → 停机备份并由新旧 CLI
@@ -18,6 +19,7 @@ use auction_time::Timestamp;
 use crate::app::{print_json, progress};
 use crate::cli::DeployArgs;
 use crate::config_dir::ConfigDir;
+use crate::deploy::artifact::package_receipt;
 use crate::receipt::{Action, ReceiptContext};
 use crate::service::{self, Systemctl};
 use crate::support::{digest::is_lower_hex, files::PrivateDirectory};
@@ -63,6 +65,7 @@ async fn run_inspected(
         install_dir: explicit_install_dir,
         backup_dir,
         package_sha256,
+        verification_receipt,
         migration_drill_receipt,
         drill_max_age_days,
         send_gate_timeout_seconds,
@@ -70,6 +73,14 @@ async fn run_inspected(
         dry_run,
     } = args;
     // 本地参数门禁先于任何锁、systemctl 与数据库访问，dry-run 同样执行。
+    // 不变量：新格式包的解压目录必须经来源验证回执与外层摘要绑定，失败发生在停机与任何写入之前。
+    package_receipt::require_source_binding(
+        artifact,
+        verification_receipt.as_deref(),
+        package_sha256.as_deref(),
+        Timestamp::now(),
+    )
+    .context("发布包来源验证回执核对失败")?;
     require_backup_dir(&backup_dir)?;
     let mut context = ReceiptContext::resolve(None, actor.actor.as_deref())?;
     let started_at = Timestamp::now();

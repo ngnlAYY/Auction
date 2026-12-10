@@ -175,7 +175,7 @@ auction-cli service --state-dir /var/lib/auction/deployment receipt show <receip
 
 ## 制品部署与回退
 
-`deploy` 把一份解压后的 CI 发布包换成线上运行程序，只支持分体部署；合并部署的支持另行决定。命令必须由制品内的 `auction-cli` 执行。含迁移时还必须传 `--package-sha256`：这是由 `ci/release/verify-deployment-package.sh` 校验来源后、对该次 Release 外层 tar.gz 计算的 64 位小写 SHA-256，解压目录本身不能代替此摘要。`artifact.previous_version` 必须等于当前安装的三个角色 SHA-256 匹配到的最新成功 deploy/rollback 身份回执中的 `deploy.roles.package`；它表示停机测量时的旧角色制品包，不是 schema 版本或 CLI package。找不到匹配的旧角色身份时含迁移部署失败关闭。迁移集合与期望 schema 版本仍来自正在运行的二进制，因此运行程序 SHA-256 必须等于制品 `bin/auction-cli`，否则在任何停机前拒绝。
+`deploy` 把一份解压后的 CI 发布包换成线上运行程序，只支持分体部署；合并部署的支持另行决定。命令必须由制品内的 `auction-cli` 执行。`--package-sha256` 对新格式包（带 `docs/WEB-STACK.v1`，0.1.9 起）一律必填，旧格式包含迁移时必填：这是由 `ci/release/verify-deployment-package.sh` 校验来源后、对该次 Release 外层 tar.gz 计算的 64 位小写 SHA-256，解压目录本身不能代替此摘要。新格式包还必须传 `--verification-receipt`（与 `web materialize` 同名同文件）：`verify-deployment-package.sh` 必须带 `--receipt` 运行，回执随包带到服务器；回执摘要须等于 `--package-sha256`，并核对包名、提交、tag、`provenance=verified`、`web_stack_id` 与 24 小时有效期（演练与正式执行各自都要在期内，超期重新验证）。缺回执、缺摘要或任一不符，在 `--backup-dir` 检查与任何锁、systemctl、数据库访问之前拒绝，`--dry-run` 同样执行，不停机、不安装、不写部署回执。旧格式包（`< 0.1.9`）回执可缺，给了则必须同时给摘要并全部对上。`rollback` 不接收发布包，不适用。`artifact.previous_version` 必须等于当前安装的三个角色 SHA-256 匹配到的最新成功 deploy/rollback 身份回执中的 `deploy.roles.package`；它表示停机测量时的旧角色制品包，不是 schema 版本或 CLI package。找不到匹配的旧角色身份时含迁移部署失败关闭。迁移集合与期望 schema 版本仍来自正在运行的二进制，因此运行程序 SHA-256 必须等于制品 `bin/auction-cli`，否则在任何停机前拒绝。
 
 **停机窗口内的信号。** 从停机之前到成功或失败回执写出为止，`deploy` 与 `rollback` 屏蔽 SIGHUP、SIGINT、SIGTERM 的默认终止行为（经 `auction_process::TerminationShield`），收到信号只打印“部署已停机，将继续执行到写出回执”一类提示，流程照常走完或经现有失败路径写出失败回执；窗口之前的门禁与 `--dry-run` 保持默认行为。局限：SIGKILL 不可捕获，被 SIGKILL 杀死后须按[ops/deploy/RECOVERY.md](../../ops/deploy/RECOVERY.md)手工换回；终端 Ctrl-C 仍会送达同一前台进程组中的子进程（`pg_dump`、`systemctl`、旧 CLI），子进程失败会形成失败回执，这是可接受的结果；订阅信号失败时在停机前拒绝。终端断开（SIGHUP 的主要来源）后 stderr 不可写，进度提示与最终错误行会被静默丢弃（尽力而为输出，不 panic、不影响流程），结果以持久回执为准。建议在 tmux 或 `systemd-run` 下执行部署，避免终端断开。
 
@@ -186,13 +186,15 @@ auction-cli service --state-dir /var/lib/auction/deployment receipt show <receip
 /opt/auction-run/auction-rust-<版本>-<提交>/bin/auction-cli --config-dir /etc/auction deploy \
   /opt/auction-run/auction-rust-<版本>-<提交> \
   --owner-secrets /etc/auction/owner/postgres.toml \
-  --package-sha256 "$VERIFIED_RELEASE_TARBALL_SHA256" --backup-dir /var/backups/auction --dry-run
+  --package-sha256 "$VERIFIED_RELEASE_TARBALL_SHA256" \
+  --verification-receipt "$VERIFICATION_RECEIPT" --backup-dir /var/backups/auction --dry-run
 
 # 正式执行（含迁移时必须提供本次制品对应的迁移演练回执）
 /opt/auction-run/auction-rust-<版本>-<提交>/bin/auction-cli --config-dir /etc/auction deploy \
   /opt/auction-run/auction-rust-<版本>-<提交> \
   --owner-secrets /etc/auction/owner/postgres.toml \
   --package-sha256 "$VERIFIED_RELEASE_TARBALL_SHA256" \
+  --verification-receipt "$VERIFICATION_RECEIPT" \
   --migration-drill-receipt /srv/auction-drill/receipts/<drill>.json
 ```
 
@@ -201,6 +203,7 @@ auction-cli service --state-dir /var/lib/auction/deployment receipt show <receip
 执行顺序：
 
 1. **制品静态校验**（离线）：`RELEASE-MANIFEST.v1`（schema、包名、来源提交/指纹、`files=` 白名单与权限）、`SHA256SUMS`（除自身外的全部成员摘要）、`docs/DEPENDENCIES.md`（来源提交与 `Source worktree: clean`）、`docs/WEB-{PUBLIC,ADMIN}-SHA256` 与 `docs/WEB-*-MANIFEST.v1`（`payload_sha256` 必须等于摘要清单文件的 SHA-256，双端不得相同；`< 0.1.9` 的旧格式包（Dioxus 页面）无 `docs/WEB-STACK.v1`、`profile` 必须为 `wasm-release` 且不得携带 `web-assets/`；`>= 0.1.9` 的包必须带 `docs/WEB-STACK.v1`，要求 `public_stack` 与 `admin_stack` 均为 `solid`、`WEB-*-MANIFEST.v1` 的 `profile` 为 `solid-release`，并核对 `web-assets/{public,admin}/` 的路径集合、0644 权限与逐文件摘要），以及四个程序的 0755/非空/摘要。符号链接、特殊文件、白名单外的文件、`-dirty`/`-single`/`-candidate` 包名一律拒绝；来源 tag 与 GitHub attestation 由部署前的 `ci/release/verify-deployment-package.sh` 校验，CLI 不替代该步骤。
+   **来源验证回执核对**紧随其后（新格式包必备，见上）。
 2. **严格预检与安装目录信任**：与 `service restart` 相同（配置、unit 装载与 `AUCTION_CONFIG_FILE` 绑定、Admin runtime 属主、`[database_roles] owner` 声明）；合并部署 `owner.lock` 存在时拒绝。安装目录缺省由三个运行进程的 `/proc/<pid>/exe` 推导，三者必须同目录；都已停止时必须显式传 `--install-dir`。随后只读核对[安装目录信任](#安装目录信任)，不满足即拒绝。
 3. **停机时段门禁**：与 `service stop/restart` 同一只读证据与 `--force --reason` 语义，`action=deploy`。
 4. **版本与迁移演练回执**：读取数据库版本。制品期望版本低于数据库时拒绝（回退请用 `rollback`）；高于数据库时必须提供 `--migration-drill-receipt`，并按[ops/deploy/MIGRATION-DRILL.md#回执结论与后续门禁](../../ops/deploy/MIGRATION-DRILL.md#回执结论与后续门禁)的准入条件逐项核对（含本次 `--protection-window-minutes` 不低于回执记录的窗口下限），任一不符即拒绝。

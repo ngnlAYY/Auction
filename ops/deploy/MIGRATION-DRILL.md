@@ -160,7 +160,7 @@ auction-cli --config-dir /etc/auction service restart \
 | 回执字段 | 通过条件 |
 | --- | --- |
 | `format` / `operator` / `reviewer` / `date_utc` | `auction-migration-drill.v1`；执行人与审核人不同；日期不晚于今天且不超过 `--drill-max-age-days` |
-| `artifact` | `commit`、`package`、`cli_sha256` 与本次待部署制品一致；`package_sha256` 与 `deploy --package-sha256` 传入的已校验外层 Release tarball SHA-256 完全一致且为 64 位小写十六进制；`previous_version` 必须等于按当前三个角色摘要匹配的最新成功部署回执 `deploy.roles.package`，不是 schema 或 CLI package |
+| `artifact` | `commit`、`package`、`cli_sha256` 与本次待部署制品一致；`package_sha256` 与 `deploy --package-sha256` 传入的已校验外层 Release tarball SHA-256（也是 `--verification-receipt` 回执里的 `archive_sha256`）完全一致且为 64 位小写十六进制；`previous_version` 必须等于按当前三个角色摘要匹配的最新成功部署回执 `deploy.roles.package`，不是 schema 或 CLI package |
 | `backup` | `verify_result = "verified"`、`schema_version` 等于当前数据库版本、`created_at` 非空、`database_name_sha256` 有效；`files` 恰好各一条 `archive`/`manifest` |
 | `postgres` | `major = 18`、`isolated = true`、`server_version` 以 `18.` 开头、host/port/database/instance_label 有效 |
 | `restore` | `result = "passed"`，含耗时、restore 回执与 preflight 证据 |

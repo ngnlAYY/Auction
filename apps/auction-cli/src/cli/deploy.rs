@@ -12,9 +12,13 @@ pub(crate) struct DeployArgs {
     /// 解压后的 CI 发布包根目录；必须含 bin/、RELEASE-MANIFEST.v1、SHA256SUMS 与 docs/ Web 标记。
     pub(crate) artifact_dir: PathBuf,
 
-    /// 已校验的外层 Release tarball SHA-256；含迁移部署必填。
+    /// 已校验的外层 Release tarball SHA-256；新格式包一律必填，旧格式包含迁移时必填。
     #[arg(long, value_name = "SHA256")]
     pub(crate) package_sha256: Option<String>,
+    /// `verify-deployment-package.sh --receipt` 写出的来源验证回执；新格式包必填，24 小时内有效，
+    /// 与 `web materialize --verification-receipt` 是同一份文件。
+    #[arg(long, value_name = "FILE")]
+    pub(crate) verification_receipt: Option<PathBuf>,
     #[command(flatten)]
     pub(crate) units: UnitArgs,
     /// 停机后执行迁移所用的 owner 凭据；服务账号没有 DDL 权限。

@@ -144,7 +144,7 @@ auction-cli --config-dir /etc/auction service stop       # 时段门禁 → 按 
 
 ## 升级
 
-**只部署 GitHub Release 资产。** 从 `main` 上 `v<版本>` tag 产生的 Release 下载 `*.tar.gz`、`SHA256SUMS` 与 `DEPENDENCIES.md`，部署前运行 `bash ci/release/verify-deployment-package.sh <归档> --tag <v版本>`（或 `mise run verify-package …`）核对摘要、包内清单、构建提交可从 tag 到达与来源证明。普通 CI 候选 artifact、本地 `mise run release-check` 产物、`-candidate`/`-dirty`/`-single` 包都不可部署；未通过校验的包不得安装、停止服务或迁移。正式发行两端都是 Solid 页面；已发布的 v0.1.0–v0.1.8 是 Dioxus 旧页面，只能经冷回切旧壳（见[ops/deploy/WEB-SWITCH-DRILL.md](deploy/WEB-SWITCH-DRILL.md)）使用。
+**只部署 GitHub Release 资产。** 从 `main` 上 `v<版本>` tag 产生的 Release 下载 `*.tar.gz`、`SHA256SUMS` 与 `DEPENDENCIES.md`，部署前运行 `bash ci/release/verify-deployment-package.sh <归档> --tag <v版本> --receipt <回执路径>`（或 `mise run verify-package …`）核对摘要、包内清单、构建提交可从 tag 到达与来源证明。普通 CI 候选 artifact、本地 `mise run release-check` 产物、`-candidate`/`-dirty`/`-single` 包都不可部署；未通过校验的包不得安装、停止服务或迁移。正式发行两端都是 Solid 页面；已发布的 v0.1.0–v0.1.8 是 Dioxus 旧页面，只能经冷回切旧壳（见[ops/deploy/WEB-SWITCH-DRILL.md](deploy/WEB-SWITCH-DRILL.md)）使用。
 
 分体部署用发布包内的 `auction-cli deploy` 完成严格预检、时段门禁、演练回执核对、磁盘空间与在途发送门禁、停机备份与新旧 CLI 校验、保留旧程序、逐个原子替换程序（中途失败时换回已替换的程序）、迁移与顺序启动、运行摘要复核并追加回执。停机后到写出回执之前 `deploy`/`rollback` 会屏蔽 SIGHUP、SIGINT、SIGTERM 的默认终止行为（SIGKILL 除外，需按[ops/deploy/RECOVERY.md](deploy/RECOVERY.md)手工换回），建议在 tmux 或 `systemd-run` 下执行，细节见[apps/auction-cli/README.md#制品部署与回退](../apps/auction-cli/README.md#制品部署与回退)。含迁移的版本必须先用候选制品完成[迁移演练](deploy/MIGRATION-DRILL.md)并传入回执与外层 tarball 摘要。
 
@@ -152,16 +152,21 @@ auction-cli --config-dir /etc/auction service stop       # 时段门禁 → 按 
 
 ```bash
 VERIFIED_RELEASE_TARBALL_SHA256=$(sha256sum "$RELEASE_TARBALL" | awk '{print $1}')
+VERIFICATION_RECEIPT=<回执路径> # 校验脚本 --receipt 写出的回执，随包带到服务器
 ```
 
 ```bash
 /opt/auction-run/<发布包>/bin/auction-cli --config-dir /etc/auction deploy /opt/auction-run/<发布包> \
   --owner-secrets /etc/auction/owner/postgres.toml --backup-dir /var/backups/auction \
   --package-sha256 "$VERIFIED_RELEASE_TARBALL_SHA256" \
+  --verification-receipt "$VERIFICATION_RECEIPT" \
   --migration-drill-receipt /srv/auction-drill/receipts/<drill>.json
 # 停机前查看计划
-... deploy /opt/auction-run/<发布包> --package-sha256 "$VERIFIED_RELEASE_TARBALL_SHA256" --dry-run
+... deploy /opt/auction-run/<发布包> --package-sha256 "$VERIFIED_RELEASE_TARBALL_SHA256" \
+  --verification-receipt "$VERIFICATION_RECEIPT" --dry-run
 ```
+
+新格式包（0.1.9 起）的 deploy 强制核对来源验证回执：校验脚本必须带 `--receipt <路径>` 运行，回执随包带到服务器并经 `--verification-receipt` 传入，`--package-sha256` 必须等于回执中的外层摘要；回执 24 小时内有效，演练（`--dry-run`）与正式执行各自都要在期内，超期需重新验证。缺失或不符在停机前拒绝。
 
 **失败与未知结果**（各步骤的系统状态见[apps/auction-cli/README.md#制品部署与回退](../apps/auction-cli/README.md#制品部署与回退)）：
 

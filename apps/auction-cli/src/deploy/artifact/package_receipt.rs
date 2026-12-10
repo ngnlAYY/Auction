@@ -1,12 +1,17 @@
 //! 来源验证回执 `auction-package-verification/1`：由 `ci/release/verify-deployment-package.sh`
 //! 校验 GitHub 来源证明后写出；CLI 不调用 `gh`，只核对回执与外层摘要、解压目录清单的绑定。
 //! 回执是本机文件，只防部署人员误装，不防本机恶意。
+//!
+//! 回执的读取与核对只在本模块：`web materialize` 与 `deploy` 共用同一份实现。
+
+use std::path::Path;
 
 use anyhow::Context;
 use auction_time::{Duration, Timestamp};
 
 use super::{Artifact, WebStackIdentity, web_stack};
 use crate::support::digest::is_lower_hex;
+use crate::support::files;
 
 const SCHEMA: &str = "auction-package-verification/1";
 /// 回执字段闭集，顺序固定。
@@ -92,6 +97,41 @@ pub(crate) fn parse(bytes: &[u8]) -> anyhow::Result<PackageVerification> {
         web_stack_id: web_stack_id.to_owned(),
         verified_at,
     })
+}
+
+/// 有界读取并解析回执文件；读取失败只带路径信息，不回显内容。
+pub(crate) fn read(path: &Path) -> anyhow::Result<PackageVerification> {
+    let bytes = files::read_bounded(path, MAX_RECEIPT_BYTES as u64)?;
+    parse(&bytes)
+}
+
+/// deploy 的停机前门禁：新格式包必须同时给出外层摘要与回执并全部对上；旧格式包两者都缺时
+/// 原样放行（0.1.9 之前的放行口径），给了回执就必须带摘要并全部对上。
+///
+/// 保护的不变量：回执证明的是外层压缩包，摘要相等把它与正在部署的解压目录绑定，
+/// 避免被替换的目录绕过来源证明；失败关闭，不回显回执原文。
+pub(crate) fn require_source_binding(
+    artifact: &Artifact,
+    receipt_path: Option<&Path>,
+    package_sha256: Option<&str>,
+    now: Timestamp,
+) -> anyhow::Result<()> {
+    if artifact.web_stack.is_some() && (receipt_path.is_none() || package_sha256.is_none()) {
+        anyhow::bail!(
+            "新格式发布包必须同时提供 --package-sha256（外层 tar.gz 的 SHA-256）与 \
+             --verification-receipt（verify-deployment-package.sh --receipt 写出的验证回执）"
+        );
+    }
+    let Some(receipt_path) = receipt_path else {
+        return Ok(());
+    };
+    let package_sha256 = package_sha256
+        .context("提供 --verification-receipt 时必须同时提供外层 tar.gz 的 --package-sha256")?;
+    if !is_lower_hex(package_sha256, 64) {
+        anyhow::bail!("--package-sha256 必须是 64 位小写十六进制");
+    }
+    let receipt = read(receipt_path)?;
+    check(artifact, Some(&receipt), package_sha256, now)
 }
 
 /// 核对回执与已检查的制品、外层摘要的绑定。

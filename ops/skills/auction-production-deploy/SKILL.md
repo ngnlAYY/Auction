@@ -47,8 +47,8 @@ description: 更新 Auction 云端分体部署：取 GitHub Release 资产并校
 ## 1. 取得并校验制品
 
 1. `gh release download v<版本> -D <本轮目录>/candidate-release -p 'auction-rust-*.tar.gz' -p SHA256SUMS -p DEPENDENCIES.md`。
-2. 在仓库根执行 `bash ci/release/verify-deployment-package.sh <tar.gz> --tag v<版本> --receipt <回执路径>`（不需要落盘回执时可省略 `--receipt`；传入时须为尚不存在的私有路径，校验通过后写出 0600 验证回执）。它会核对外层与包内 `SHA256SUMS`、拒绝 `-dirty`/`-candidate`/`-single` 包名、`RELEASE-MANIFEST.v1` 与 `DEPENDENCIES.md` 的源码身份、`>= 0.1.9` 包的 `docs/WEB-STACK.v1` 与 `web-assets/` 页面导出树、构建提交能否从 tag 到达，以及 GitHub 来源证明（需要已登录的 `gh`）。不加 `--offline`；校验不过就停止。
-3. 对通过来源证明的同一 tar.gz 计算并保存外层 SHA-256（`VERIFIED_RELEASE_TARBALL_SHA256`），记录包名、该摘要、`source_commit` 与包内 CLI 摘要；演练和 deploy 都使用这份外层摘要。
+2. 在仓库根执行 `bash ci/release/verify-deployment-package.sh <tar.gz> --tag v<版本> --receipt <回执路径>`（`>= 0.1.9` 的新格式包必须带 `--receipt`：传入须为尚不存在的私有路径，校验通过后写出 0600 验证回执，随包带到服务器供 deploy 核对；回执 24 小时内有效，超期或演练后隔太久需重新验证）。它会核对外层与包内 `SHA256SUMS`、拒绝 `-dirty`/`-candidate`/`-single` 包名、`RELEASE-MANIFEST.v1` 与 `DEPENDENCIES.md` 的源码身份、`>= 0.1.9` 包的 `docs/WEB-STACK.v1` 与 `web-assets/` 页面导出树、构建提交能否从 tag 到达，以及 GitHub 来源证明（需要已登录的 `gh`）。不加 `--offline`；校验不过就停止。
+3. 对通过来源证明的同一 tar.gz 计算并保存外层 SHA-256（`VERIFIED_RELEASE_TARBALL_SHA256`），记录包名、该摘要、`source_commit` 与包内 CLI 摘要；演练和 deploy 都使用这份外层摘要；第 2 步写出的回执在服务器上的路径记为 `VERIFICATION_RECEIPT`。
 
 ## 2. 生产基线（只读）
 
@@ -94,6 +94,7 @@ description: 更新 Auction 云端分体部署：取 GitHub Release 资产并校
   --worker-unit <Worker unit> --admin-unit <Admin unit> --public-unit <Public unit> \
   --backup-dir <停机备份目录> \
   --package-sha256 "$VERIFIED_RELEASE_TARBALL_SHA256" \
+  --verification-receipt "$VERIFICATION_RECEIPT" \
   --migration-drill-receipt <receipt.json> --protection-window-minutes 60 \
   --actor <name> --startup-timeout-seconds 60 --dry-run
 ```

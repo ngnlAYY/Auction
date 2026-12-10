@@ -148,9 +148,9 @@ bash ci/release/verify-deployment-package.sh auction-rust-<版本>-<12位>.tar.g
 mise run verify-package auction-rust-<版本>-<12位>.tar.gz --tag v<版本>
 ```
 
-脚本失败关闭地核对：外层与包内 `SHA256SUMS`、归档成员无路径穿越/链接、`RELEASE-MANIFEST.v1` 与 `DEPENDENCIES.md` 的源码提交一致、工作树为 `clean`、包名不带 `-dirty`/`-candidate`/`-single` 后缀（本地、候选与合并制品不可部署）、清单声明的文件权限与包内实际权限一致、版本 `>= 0.1.9` 的包（及自带该凭据的旧包）通过 `web-stack.sh` 核对 `docs/WEB-STACK.v1` 与 `web-assets/{public,admin}/`、构建提交可从指定发布 tag 到达，并通过 `gh attestation verify` 绑定 `release.yml` 工作流、tag 与提交的来源证明。传入 `--receipt <路径>` 时，全部核对通过后以 `0600` 原子写入验证回执（`schema=auction-package-verification/1`，不覆盖既有文件）；回执中的归档摘要取自已校验的外层 `SHA256SUMS`，归档在核对后被替换则失败。`--offline` 只跳过来源证明，输出明确警告，不能作为部署依据。
+脚本失败关闭地核对：外层与包内 `SHA256SUMS`、归档成员无路径穿越/链接、`RELEASE-MANIFEST.v1` 与 `DEPENDENCIES.md` 的源码提交一致、工作树为 `clean`、包名不带 `-dirty`/`-candidate`/`-single` 后缀（本地、候选与合并制品不可部署）、清单声明的文件权限与包内实际权限一致、版本 `>= 0.1.9` 的包（及自带该凭据的旧包）通过 `web-stack.sh` 核对 `docs/WEB-STACK.v1` 与 `web-assets/{public,admin}/`、构建提交可从指定发布 tag 到达，并通过 `gh attestation verify` 绑定 `release.yml` 工作流、tag 与提交的来源证明。传入 `--receipt <路径>` 时，全部核对通过后以 `0600` 原子写入验证回执（`schema=auction-package-verification/1`，不覆盖既有文件）；回执中的归档摘要取自已校验的外层 `SHA256SUMS`，归档在核对后被替换则失败；回执由 `web materialize` 与 `deploy` 共同核对（`--verification-receipt`），deploy 对新格式包强制要求，24 小时内有效。`--offline` 只跳过来源证明，输出明确警告，不能作为部署依据。
 
-普通 CI 的 1 天候选 Actions artifact 只用于构建核对；部署必须先下载 GitHub Release 资产并运行上方的来源校验脚本。`auction-cli deploy` 离线复核制品文件、清单、payload、profile 与 CLI 身份，但不查询 Release 所属关系或 GitHub attestation，不能替代来源校验；不含该命令的版本由部署人员手工执行脚本。
+普通 CI 的 1 天候选 Actions artifact 只用于构建核对；部署必须先下载 GitHub Release 资产并运行上方的来源校验脚本。`auction-cli deploy` 离线复核制品文件、清单、payload、profile 与 CLI 身份，但不查询 Release 所属关系或 GitHub attestation，不能替代来源校验；新格式包的 deploy 另行强制核对该脚本写出的回执；不含该命令的版本由部署人员手工执行脚本。
 
 ### 构建 profile
 
