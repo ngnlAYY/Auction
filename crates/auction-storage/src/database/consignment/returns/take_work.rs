@@ -23,6 +23,7 @@ use crate::database::mail::originals::disposition::manifest_from_payload;
 use crate::database::mail::originals::invariant_decoding;
 use crate::database::mail::originals::work_claim::{
     claim_lease_micros, claim_selected_in_tx, disposition_claim_columns, disposition_claimable,
+    disposition_world_ready,
 };
 
 impl ReturnTakeWorkStore for DatabaseStore {
@@ -74,6 +75,10 @@ async fn claim_due_return_take(
                            WHERE consumed.intake_id = intake.id)
            AND ",
         disposition_claimable!(),
+        "
+           AND ",
+        // 同寄售处置领取：未就绪世界的接管 Take 不占队头（与 claim_selected_in_tx 同口径）。
+        disposition_world_ready!(),
         "
          ORDER BY d.created_at, w.id
          LIMIT 1

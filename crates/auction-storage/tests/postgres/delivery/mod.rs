@@ -18,3 +18,4 @@ mod recipient_renames;
 mod send_classes;
 mod settlement_shapes;
 mod worker_fence;
+mod world_ready_claim;

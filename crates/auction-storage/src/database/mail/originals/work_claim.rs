@@ -4,7 +4,8 @@
 //! 推进 fence 与租约、绑定当前世界就绪会话登记 attempt 的写法只在这里实现一次。
 //!
 //! 保护不变量 4、5：领取只写持久租约与 attempt，不起写、不外写；POST 许可只由起写首次提交铸造。
-//! 世界未就绪时失败关闭，整笔回滚，不推进任何持久状态。
+//! 世界未就绪时失败关闭，整笔回滚，不推进任何持久状态；选行已按就绪过滤，这里的复核只兜底
+//! 选行与领取之间就绪行变化的情形。
 
 use auction_application::consignment::{
     ConsignmentError, DepositBusinessRejection, DispositionAction,
@@ -41,6 +42,25 @@ macro_rules! disposition_claimable {
 }
 pub(crate) use disposition_claimable;
 
+/// 世界就绪判据：与 [`claim_selected_in_tx`] 里的就绪查询必须同口径（世界、有效期、按动作取
+/// `take_ready` / `return_ready`）。选行前置过滤，使未就绪世界的最老工作不占队头（不变量 6）。
+///
+/// 只用于以 `w` 为处置工作别名、并在外层物化了 `sql_clock` 的领取语句；`w.world_id` 只可能是
+/// `main` 或 `isekai`，与 `settlement_world_code(parse_world(..))` 对合法值恒等。
+macro_rules! disposition_world_ready {
+    () => {
+        "EXISTS (
+             SELECT 1
+             FROM public.consignment_mail_readiness AS r
+             JOIN public.mail_evidence_sessions AS s ON s.id = r.session_id
+             WHERE r.world_id = w.world_id
+               AND r.valid_until > (SELECT at FROM sql_clock)
+               AND CASE WHEN w.action = 'take' THEN r.take_ready ELSE r.return_ready END
+           )"
+    };
+}
+pub(crate) use disposition_world_ready;
+
 /// 领取语句选出的列：两条领取必须原样选出这些列名，[`claim_selected_in_tx`] 按名读取。
 ///
 /// `$1` 是租约时长（微秒，见 [`claim_lease_micros`]）。
@@ -71,7 +91,8 @@ pub(crate) fn claim_lease_micros(
 }
 
 /// 在调用方事务内领取已选中并锁住的一行工作：推进 fence、租约与尝试次数，按当前世界就绪会话
-/// 登记 attempt。世界未就绪时返回 `MailUnavailable`，调用方丢弃事务即整笔回滚。
+/// 登记 attempt。选行已按 [`disposition_world_ready`] 过滤，此处就绪复核是失败关闭的兜底；
+/// 世界未就绪时返回 `MailUnavailable`，调用方丢弃事务即整笔回滚。
 pub(crate) async fn claim_selected_in_tx(
     connection: &mut PgConnection,
     row: &PgRow,

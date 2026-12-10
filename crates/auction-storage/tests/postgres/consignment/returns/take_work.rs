@@ -138,3 +138,27 @@ async fn postgres_consignment_returns_take_source_never_reclaims_a_started_take(
     assert_eq!(claim_return_take(&store).await, None, "已起写的 Take 不再领取");
     assert_eq!(take_state(pool, receipt.work_id).await, ("claimed".to_owned(), 1, 1, 1));
 }
+
+/// 退件 Take 领取同样按世界就绪选行：没有就绪行时返回空（不报错、不推进 fence），就绪后可领。
+#[tokio::test]
+async fn postgres_consignment_returns_take_claim_waits_for_world_readiness() {
+    let database = TestDatabase::create().await.expect("克隆模板库");
+    let owner = database.maintenance_store().await.expect("维护账号");
+    let store = Arc::new(database.store().await.expect("运行账号"));
+    let pool = owner.postgres_pool();
+    let rts = Rts { n: 3 };
+    seed_original_rts(pool, rts).await;
+    let receipt = service(&store).acquire(original_facts(rts)).await.expect("接管");
+
+    let now = Timestamp::now();
+    let unready = store
+        .claim_due_return_take("take-worker".to_owned(), now, now + Duration::minutes(5))
+        .await
+        .expect("未就绪时领取不得报错");
+    assert_eq!(unready, None);
+    assert_eq!(take_state(pool, receipt.work_id).await, ("prepared".to_owned(), 0, 0, 0));
+
+    seed_main_readiness(pool).await;
+    let claim = claim_return_take(&store).await.expect("就绪后可领取");
+    assert_eq!(claim.work.work_id, receipt.work_id);
+}

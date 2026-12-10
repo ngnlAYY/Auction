@@ -19,6 +19,7 @@ use crate::database::delivery::audit::{
 use crate::database::mail::originals::invariant;
 use crate::database::mail::originals::work_claim::{
     claim_lease_micros, claim_selected_in_tx, disposition_claim_columns, disposition_claimable,
+    disposition_world_ready,
 };
 
 impl DispositionWorkStore for DepositRepository {
@@ -114,6 +115,10 @@ async fn claim_due(
                            WHERE intake.take_work_id = w.id)
            AND ",
         disposition_claimable!(),
+        "
+           AND ",
+        // 未就绪世界的工作不入选，否则最老一行领取失败回滚后每轮仍排在队头，堵住就绪世界。
+        disposition_world_ready!(),
         "
          ORDER BY d.created_at, w.id
          LIMIT 1
