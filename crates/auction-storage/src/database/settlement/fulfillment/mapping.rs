@@ -179,6 +179,7 @@ pub(super) fn valid_failure_code(value: &str) -> bool {
             | "evidence_mismatch"
             | "fulfillment_outcome_unknown"
             | "internal_unsupported"
+            | "internal_identity_mismatch"
             | "internal_history_conflict"
             | "internal_evidence_wait"
             | "internal_return_unsupported"
@@ -195,4 +196,51 @@ pub(super) use crate::database::repository_error;
 
 pub(super) fn map_storage_error(error: sqlx::Error) -> auction_application::core::RepositoryError {
     crate::database::storage_failure(&error, "结算履约记录不存在", "结算履约数据库操作失败")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_failure_code;
+
+    /// 应用层传给 `SettlementFulfillmentStore` 的失败码清单，来源：
+    /// `crates/auction-application/src/services/settlement/fulfillment/*.rs` 与
+    /// `crates/auction-jobs/src/worker/runtime/settlement.rs`。应用层新增失败码时必须同步
+    /// 闭集与此清单，否则转人工或失败的持久迁移会被存储层拒绝（不变量 6 失败关闭的另一面）。
+    const APPLICATION_FAILURE_CODES: [&str; 26] = [
+        "invalid_fulfillment_fact",
+        "task_panic",
+        "legacy_return_requires_review",
+        "recipient_unavailable",
+        "balance_unavailable",
+        "balance_insufficient",
+        "balance_stale",
+        "delivery_conflict",
+        "delivery_unavailable",
+        "delivery_failed",
+        "stale_fulfillment_claim",
+        "evidence_not_observed",
+        "evidence_unavailable",
+        "evidence_mismatch",
+        "fulfillment_outcome_unknown",
+        "internal_unsupported",
+        "internal_identity_mismatch",
+        "internal_history_conflict",
+        "internal_evidence_wait",
+        "internal_return_unsupported",
+        "internal_funds_wait",
+        "internal_proof_or_funds_wait",
+        "collected_funding_evidence_wait",
+        "collected_funding_wait",
+        "refund_funding_evidence_wait",
+        "refund_funding_wait",
+    ];
+
+    #[test]
+    fn every_application_failure_code_is_accepted_and_unknown_codes_are_rejected() {
+        for code in APPLICATION_FAILURE_CODES {
+            assert!(valid_failure_code(code), "{code}");
+        }
+        assert!(!valid_failure_code("unregistered_failure_code"));
+        assert!(!valid_failure_code(""));
+    }
 }

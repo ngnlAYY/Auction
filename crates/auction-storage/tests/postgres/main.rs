@@ -46,6 +46,7 @@ mod retention_purge;
 mod runtime_privileges;
 mod runtime_switches;
 mod settlement;
+mod settlement_fulfillment_codes;
 mod settlement_returns;
 mod shutdown_window;
 mod site_documents;
