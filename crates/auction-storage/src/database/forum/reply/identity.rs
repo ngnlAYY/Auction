@@ -39,6 +39,57 @@ fn sql_err(error: sqlx::Error, context: &'static str) -> ResolveError {
     ResolveError::Sqlx { error, context }
 }
 
+/// 写 users 时撞上用户名或 game_player_id 唯一键：这是权威的身份冲突，不是暂时失败。
+/// 保护不变量：用户名与 game_player_id 全局唯一；冲突失败关闭为身份拒绝（让 Worker 跳过该楼层），
+/// 不改写他人行；拒绝文本是静态字符串，不含对方用户标识。只认这四个具名约束，其余 23505 原样上抛。
+fn unique_name_conflict(error: sqlx::Error, context: &'static str) -> ResolveError {
+    let name_conflict = error.as_database_error().is_some_and(|database| {
+        database.code().as_deref() == Some("23505")
+            && matches!(
+                database.constraint(),
+                Some(
+                    "users_username_key"
+                        | "users_game_player_id_key"
+                        | "users_username_case_insensitive_unique"
+                        | "users_game_player_id_case_insensitive_unique"
+                )
+            )
+    });
+    if name_conflict {
+        return name_taken_rejection();
+    }
+    sql_err(error, context)
+}
+
+fn name_taken_rejection() -> ResolveError {
+    ResolveError::App(ApplicationError::ForumIdentityRejected("论坛显示名已被其他用户占用"))
+}
+
+/// 预检显示名是否已被其他用户占用（用户名与 game_player_id 两个大小写不敏感唯一键）。
+/// 事务为 Serializable：并发提交的同名行要么在此被读到，要么在提交时 40001 重试后再被读到；
+/// 仍漏过的写写竞争由 `unique_name_conflict` 兜底。
+async fn ensure_name_available(
+    transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
+    player_name: &str,
+    exclude_user_id: Option<Uuid>,
+) -> Result<(), ResolveError> {
+    let taken = sqlx::query(
+        "SELECT 1 FROM public.users
+         WHERE (lower(username) = lower($1) OR lower(game_player_id) = lower($1))
+           AND ($2::uuid IS NULL OR id <> $2)
+         LIMIT 1",
+    )
+    .bind(player_name)
+    .bind(exclude_user_id)
+    .fetch_optional(&mut **transaction)
+    .await
+    .map_err(|error| sql_err(error, "检查论坛显示名占用失败"))?;
+    if taken.is_some() {
+        return Err(name_taken_rejection());
+    }
+    Ok(())
+}
+
 struct LockedUserRow {
     id: Uuid,
     key_status: String,
@@ -198,6 +249,9 @@ async fn resolve_bidder_once(
     let user_id = if let Some(ref user) = existing_user {
         user.id
     } else {
+        // 未绑定论坛的同名用户已在上面被复用；此处命中的是绑定了别的论坛账号的同名用户，
+        // 或 game_player_id 与用户名不一致、恰好等于该显示名的用户。
+        ensure_name_available(&mut transaction, player_name, None).await?;
         let new_user_id = Uuid::new_v4();
         let placeholder_hash = revoked_key_placeholder_hash(world_id, external_account_id);
         // 论坛证据只建立 revoked 占位 Key；不得自动授予 Public 登录能力。
@@ -214,7 +268,7 @@ async fn resolve_bidder_once(
         .bind(external_account_id)
         .execute(&mut *transaction)
         .await
-        .map_err(|error| sql_err(error, "创建论坛 forum-only 用户失败"))?;
+        .map_err(|error| unique_name_conflict(error, "创建论坛 forum-only 用户失败"))?;
         new_user_id
     };
 
@@ -354,6 +408,8 @@ async fn update_user_identity(
     if previous_username == player_name && previous_forum_account_id == Some(forum_account_id) {
         return Ok(());
     }
+    // 在写 history 与审计之前判定，拒绝时整个事务回滚，不留痕；不改写被占名用户的行。
+    ensure_name_available(transaction, player_name, Some(user_id)).await?;
     let history_id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO public.forum_identity_history
@@ -414,7 +470,7 @@ async fn update_user_identity(
     .bind(user_id)
     .execute(&mut **transaction)
     .await
-    .map_err(|error| sql_err(error, "同步论坛账号与玩家名称失败"))?;
+    .map_err(|error| unique_name_conflict(error, "同步论坛账号与玩家名称失败"))?;
     Ok(())
 }
 
