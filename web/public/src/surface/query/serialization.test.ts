@@ -31,8 +31,8 @@ test("canonical_pairs_follow_the_documented_order_and_keep_passthrough：规范�
       ["history_sort", "price_desc"],
       ["history_group", "buyer"],
       ["page", "2"],
-      ["page_size", "20"],
-      ["movement_page_size", "20"],
+      ["page_size", "10"],
+      ["movement_page_size", "10"],
       ["utm", "a b"],
     ]),
   );

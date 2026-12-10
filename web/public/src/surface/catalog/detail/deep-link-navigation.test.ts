@@ -501,7 +501,7 @@ test.each(["open", "failed", "late-success", "late-failure"] as const)(
 );
 
 test("地址完全相同时，深链只读抽屉仍只属于交付的历史条目", async () => {
-  const href = "/?page_size=20&movement_page_size=20";
+  const href = "/?page_size=10&movement_page_size=10";
   const page = await mountCompetition("main", true, { href });
   const drawer = () => page.find((element) => hasClass(element, "public-catalog-detail"));
   try {

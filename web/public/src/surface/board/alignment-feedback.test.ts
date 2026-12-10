@@ -54,7 +54,7 @@ test.each([true, false])("旧预览保留，只有对齐重读用尽才提示（
       ],
       total: 1,
       page: 1,
-      page_size: 20,
+      page_size: 10,
       category_counts: { all: 1, one: 0, two: 0, sta: 0, shd: 0, clo: 1, lig: 0, hea: 0 },
     });
   const page = await mountCompetition("main", false, {

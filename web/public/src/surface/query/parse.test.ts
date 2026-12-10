@@ -108,9 +108,9 @@ test("linked_page_sizes_above_the_public_maximum_restore_the_default：超过 Pu
   const atLimit = parsePublicQuery("AuctionIndex", "?page_size=200&movement_page_size=200");
   expect([atLimit.pageSize, atLimit.movementPageSize]).toEqual([200, 200]);
   const overLimit = parsePublicQuery("AuctionIndex", "?page_size=201&movement_page_size=1000");
-  expect([overLimit.pageSize, overLimit.movementPageSize]).toEqual([20, 20]);
+  expect([overLimit.pageSize, overLimit.movementPageSize]).toEqual([10, 10]);
   const invalid = parsePublicQuery("Compensation", "?page_size=0&movement_page_size=-5");
-  expect([invalid.pageSize, invalid.movementPageSize]).toEqual([20, 20]);
+  expect([invalid.pageSize, invalid.movementPageSize]).toEqual([10, 10]);
 });
 
 test("catalog_type_lists_are_normalized_and_encoded_as_one_comma_value：分类列表规范化并编码为单个逗号参数", () => {

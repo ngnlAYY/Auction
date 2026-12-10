@@ -56,7 +56,7 @@ test("默认值独立于拍卖查询，合法偏移边界与表单字符原样�
     category: "",
     q: "",
     page: 1,
-    pageSize: 20,
+    pageSize: 10,
   });
   expect(
     parse(

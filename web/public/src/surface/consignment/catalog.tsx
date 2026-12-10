@@ -19,6 +19,7 @@ import type { ConsignmentCatalogSort } from "../../api/consignment-catalog";
 import { fetchConsignmentCatalogV2 } from "../../api/consignment-orders";
 import { PUBLIC_PAGE_SIZES } from "../pagination";
 import { publicOffsetLastPage } from "../pagination/parameters";
+import { commitScopedPublicPageSize, storedPublicPageSize } from "../pagination/preferences";
 import { normalizedWorldQuery, usePublicQueryState } from "../query";
 import { updatePublicQueryPairs } from "../query/location";
 import { consignmentEnabled, useConsignmentCapability } from "./capability";
@@ -362,9 +363,16 @@ export function ConsignmentCatalog(): JSX.Element {
   };
   useConsignmentRefresh(enabled, refresh);
 
-  const clearFilters = () => location.replace(DEFAULT_CONSIGNMENT_QUERY);
+  const defaultWithStoredSize = () => {
+    const current = query();
+    return {
+      ...DEFAULT_CONSIGNMENT_QUERY,
+      pageSize: current?.pageSize ?? storedPublicPageSize("consignment-catalog"),
+    };
+  };
+  const clearFilters = () => location.replace(defaultWithStoredSize());
   const clearAll = () => {
-    location.replace(DEFAULT_CONSIGNMENT_QUERY);
+    location.replace(defaultWithStoredSize());
     if (world() !== null) {
       try {
         updatePublicQueryPairs(shellQuery.state, ["world", "consignment_page"], [], "replace");
@@ -479,7 +487,14 @@ export function ConsignmentCatalog(): JSX.Element {
                           }}
                           onSize={(pageSize) => {
                             const current = query();
-                            if (current !== null) location.push({ ...current, page: 1, pageSize });
+                            if (current === null) return false;
+                            return commitScopedPublicPageSize(
+                              pageSize,
+                              current.pageSize,
+                              "consignment_page_size",
+                              "consignment-catalog",
+                              (size) => location.push({ ...current, page: 1, pageSize: size }),
+                            );
                           }}
                         />
                       </>
@@ -510,7 +525,7 @@ function CatalogPager(props: {
   readonly pageSize: number;
   readonly total: number;
   readonly onPage: (page: number) => void;
-  readonly onSize: (size: number) => void;
+  readonly onSize: (size: number) => boolean;
 }): JSX.Element {
   // PublicPager 的页长回调写入拍卖 URL 和偏好。直接复用同一底层控件，保持寄售查询独立。
   return (

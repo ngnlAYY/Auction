@@ -15,6 +15,7 @@ import type {
 import { catalogCategoryLabel } from "../catalog/presentation";
 import { DEFAULT_PAGE_SIZE } from "../pagination";
 import { publicOffsetLastPage } from "../pagination/parameters";
+import { storedPublicPageSize } from "../pagination/preferences";
 import { catalogCategoryKeys, normalizeCatalogCategories, type WorldScope } from "../query";
 import { historyNameValue } from "../reads/history/filters/validation";
 import { listingModeKey } from "./labels";
@@ -194,7 +195,11 @@ export function parseConsignmentQuery(pairs: readonly QueryPair[]): ConsignmentF
   const category = type === undefined ? "" : normalizeCatalogCategories(type);
   const q = values.get("name") ?? "";
   const page = positiveInteger(values.get("consignment_page") ?? "", 1);
-  const pageSize = positiveInteger(values.get("consignment_page_size") ?? "", DEFAULT_PAGE_SIZE);
+  const rawPageSize = values.get("consignment_page_size");
+  const pageSize =
+    rawPageSize === undefined
+      ? storedPublicPageSize("consignment-catalog")
+      : positiveInteger(rawPageSize, 0);
   if (
     (mode !== null && mode !== "direct" && mode !== "consigned") ||
     state === "invalid" ||
@@ -241,7 +246,10 @@ export function serializeConsignmentQuery(
   if (query.category !== "") pairs.push(["type", query.category]);
   if (query.q !== "") pairs.push(["name", query.q]);
   if (query.page !== 1) pairs.push(["consignment_page", String(query.page)]);
-  if (query.pageSize !== DEFAULT_PAGE_SIZE) {
+  if (
+    query.pageSize !== DEFAULT_PAGE_SIZE ||
+    query.pageSize !== storedPublicPageSize("consignment-catalog")
+  ) {
     pairs.push(["consignment_page_size", String(query.pageSize)]);
   }
   return pairs;
