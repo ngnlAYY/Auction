@@ -312,3 +312,102 @@ async fn confirmed_fence_sends_and_persists_receipt_after_deadline_and_drain() {
         })
     );
 }
+
+/// 只读对账结果可配置的论坛替身；reconcile 以外的调用不应发生。
+struct ReconcileForum {
+    read_fails: bool,
+}
+
+impl ForumCredentialAvailability for ReconcileForum {
+    fn has_available_forum_credential(&self, _world: auction_domain::SettlementWorld) -> bool {
+        true
+    }
+}
+
+impl ForumPmSender for ReconcileForum {
+    fn prepare<'a>(
+        &'a self,
+        _world: auction_domain::SettlementWorld,
+        _message: &'a ForumPmMessage,
+    ) -> ForumPmFuture<'a, Box<dyn PreparedForumPm>> {
+        Box::pin(async { Err(ForumPmError::Unavailable) })
+    }
+
+    fn reconcile<'a>(
+        &'a self,
+        _world: auction_domain::SettlementWorld,
+        _message: &'a ForumPmMessage,
+        _sender_forum_account_id: &'a str,
+    ) -> ForumPmFuture<'a, Option<ForumPmReceipt>> {
+        let read_fails = self.read_fails;
+        Box::pin(async move { if read_fails { Err(ForumPmError::Unavailable) } else { Ok(None) } })
+    }
+}
+
+/// 跑一次人工核对领取，返回 finish 的调用记录（None 表示 finish 未被调用）。
+async fn reconcile_finish_record(read_fails: bool) -> Option<Option<ForumPmReceipt>> {
+    let message = ForumPmMessage {
+        notification_id: Uuid::new_v4(),
+        recipient_forum_account_id: "54321".to_owned(),
+        title: "Outbid test".to_owned(),
+        body: "Notification: test.".to_owned(),
+    };
+    let (drain_sender, drain) = tokio::sync::watch::channel(false);
+    let store = Arc::new(ConfirmedFenceStore {
+        claim: LotWatchPmClaim {
+            message,
+            lot_id: Uuid::new_v4(),
+            world: auction_domain::SettlementWorld::Main,
+            digest: vec![1],
+            token: Uuid::new_v4(),
+            fence: 1,
+            sender: Some("12345".to_owned()),
+            reconcile: true,
+        },
+        claimed: AtomicBool::new(false),
+        finished: Mutex::new(None),
+        drain_sender,
+    });
+    let runtime = LotWatchPmRuntime::new(
+        store.clone(),
+        Arc::new(ReconcileForum { read_fails }),
+        Duration::from_secs(1),
+        Duration::ZERO,
+        Duration::from_secs(1),
+        Duration::from_secs(30),
+    )
+    .expect("valid PM runtime");
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let activity = auction_application::operations::ExternalWriteActivity::default();
+    let claimed_world = Mutex::new(None);
+    activity
+        .run(super::process_with_item_deadline(
+            &runtime,
+            LotWatchPmClaimRequest {
+                worker_id: "worker-test".to_owned(),
+                lease_seconds: 30,
+                reconcile: true,
+                available_worlds: vec![auction_domain::SettlementWorld::Main],
+            },
+            &drain,
+            deadline,
+            &activity,
+            &claimed_world,
+        ))
+        .await
+        .expect("activity remains available")
+        .expect("reconcile item returns ok")
+        .expect("reconcile item succeeds");
+    store.finished.lock().expect("finish lock").take()
+}
+
+#[tokio::test(start_paused = true)]
+async fn reconcile_read_failure_keeps_manual_check_intent() {
+    // 读取失败不是“Sent 中没有”：不得 finish，否则人工核对意图被瞬时错误消耗。
+    assert!(reconcile_finish_record(true).await.is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn reconcile_clean_miss_finishes_without_receipt() {
+    assert_eq!(reconcile_finish_record(false).await, Some(None));
+}

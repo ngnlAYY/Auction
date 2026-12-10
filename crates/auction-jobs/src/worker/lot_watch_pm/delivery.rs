@@ -33,11 +33,9 @@ pub(super) async fn process(
             // 尚未执行只读请求，不消耗人工核对意图；租约到期后仍可领取。
             return Ok(());
         }
-        let receipt = runtime
-            .sender
-            .reconcile(claim.world, &claim.message, sender)
-            .await
-            .inspect_err(|error| {
+        let receipt = match runtime.sender.reconcile(claim.world, &claim.message, sender).await {
+            Ok(receipt) => receipt,
+            Err(error) => {
                 diagnostics::warn(
                     "forum_pm",
                     "read_sent_receipt",
@@ -48,9 +46,11 @@ pub(super) async fn process(
                         ..Default::default()
                     },
                 );
-            })
-            .ok()
-            .flatten();
+                // 读取失败不等于 Sent 中没有：不落 evidence_missing、不消耗人工核对意图，
+                // 也不授权重寄；租约到期后由原 owner 重新领取只读核对。
+                return Ok(());
+            }
+        };
         check_claim_deadline(runtime, claim.world, deadline)?;
         let recovered = receipt.is_some();
         let result = runtime.store.finish(claim, receipt).await;
