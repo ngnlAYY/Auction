@@ -48,12 +48,14 @@ use auction_observability::{
 };
 use auction_storage::{
     DatabaseCompetitionCommands, DatabaseStore, DepositRepository, DepositSettings,
+    RealtimeConsumerOwnership,
 };
 use auction_time::Timestamp;
 use uuid::Uuid;
 
 use super::config;
 use super::consignment_v2;
+use super::relay_recovery::{RelayPacing, recover_after_batch_failure};
 
 struct PublicRealtimeRelayHealth {
     healthy: AtomicBool,
@@ -127,6 +129,8 @@ impl HeartbeatHealthReader for PublicProcessHealth {
 pub(super) struct ConfiguredRealtimeRelay {
     relay: Arc<RealtimeRelay>,
     health: Arc<PublicRealtimeRelayHealth>,
+    ownership: Arc<RealtimeConsumerOwnership>,
+    store: Arc<DatabaseStore>,
 }
 
 struct RealtimeRelayTaskHealthGuard {
@@ -412,9 +416,9 @@ pub(super) async fn configure_state(
             .await
             .context("取得 Public 实时消费者所有权失败")?,
     );
-    // 目录扫描和游标写入共用持锁 session；断线后不能回退到普通连接池继续消费。
+    // 目录扫描与游标写入共用持锁 session；断线后只能经 recover 重取锁，不回退到连接池。
     let stream_store: Arc<dyn RealtimeStreamStore> = ownership.clone();
-    let consumer_store: Arc<dyn RealtimeConsumerStore> = ownership;
+    let consumer_store: Arc<dyn RealtimeConsumerStore> = ownership.clone();
     // 竞价事件的序号在提交后分配；relay 每轮用普通池连接兜底补齐，不占用持锁 session。
     let sequence_allocator: Arc<dyn RealtimeSequenceAllocator> = store.clone();
     let realtime_relay = Arc::new(
@@ -432,8 +436,12 @@ pub(super) async fn configure_state(
         )
         .map_err(anyhow::Error::msg)?,
     );
-    let realtime_relay =
-        Arc::new(ConfiguredRealtimeRelay { relay: realtime_relay, health: relay_health });
+    let realtime_relay = Arc::new(ConfiguredRealtimeRelay {
+        relay: realtime_relay,
+        health: relay_health,
+        ownership,
+        store: store.clone(),
+    });
     let readiness: Arc<dyn ProcessReadinessPort> = Arc::new(
         auction_http::HttpReadinessProbe::new(
             process_health,
@@ -501,26 +509,36 @@ pub(super) fn spawn_realtime_relay(
             RealtimeRelayTaskHealthGuard { health: Arc::clone(&configured.health) };
         let mut interval = tokio::time::interval(poll_interval);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        // 退避与日志限速只管节奏；到期、游标与失败记录都在数据库里（不变量 5）。
+        let mut pacing = RelayPacing::new(poll_interval);
         loop {
             interval.tick().await;
             match configured.relay.run_once(Timestamp::now()).await {
-                Ok(batch) if batch.delivered > 0 || batch.failures > 0 => {
+                Ok(batch) => {
+                    if batch.delivered > 0 || batch.failures > 0 {
+                        tracing::debug!(
+                            streams = batch.streams,
+                            delivered = batch.delivered,
+                            failures = batch.failures,
+                            "Public 实时中继批次已完成"
+                        );
+                    }
                     if batch.failures == 0 {
+                        // 批次成功是唯一的恢复判据，有无投递共用同一收口。
                         configured.health.mark_success();
+                        if pacing.on_batch_success() {
+                            tracing::info!("Public 实时中继已恢复");
+                        }
                     } else {
                         configured.health.mark_failure();
+                        pacing.on_batch_partial_failure();
                     }
-                    tracing::debug!(
-                        streams = batch.streams,
-                        delivered = batch.delivered,
-                        failures = batch.failures,
-                        "Public 实时中继批次已完成"
-                    );
                 }
-                Ok(_) => configured.health.mark_success(),
                 Err(error) => {
+                    // 健康只在后续 run_once 成功后恢复，重取成功本身不算健康。
                     configured.health.mark_failure();
-                    tracing::warn!(error = %error, "Public 实时中继批次失败");
+                    let (ownership, store) = (&configured.ownership, &configured.store);
+                    recover_after_batch_failure(ownership, store, &mut pacing, &error).await;
                 }
             }
         }

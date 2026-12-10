@@ -26,13 +26,13 @@ mise run run-public                                             # 等价的 mise
 2. 初始化 JSON 日志、可选 OTLP tracing 与 Prometheus 注册表，订阅 SIGINT/SIGTERM。若配置了 `[web].mount_root`，通过 `SurfacePages` 一次性加载并核对 `<mount_root>/public` 静态挂载页面，任何不一致即拒绝启动、不退回内嵌页面；未配置时仅使用内嵌资源。
 3. 经 `auction-http` 的 `HttpListener` 绑定 listener：TCP（默认 `127.0.0.1:8090`）或 Linux Unix socket（受信运行目录 + 实例锁 `.public-api-listener.lock`）；连接服务、请求头超时与排空由 `serve_http` 统一处理。
 4. 有数据库时：连接池、心跳发布（10 秒一次，TTL 30 秒）、按 `realtime.consumer_key` 取得 realtime consumer 所有权（PostgreSQL session advisory lock，重复 key 的第二个实例启动失败），装配读端口、竞价命令、会话、标记与 realtime Hub；装备真实链接解析仅在配置 `equipment_data_key` 时装配，缺少该能力时涉及装备链接的非空目录/详情返回 503。没有数据库时数据库业务端口为空；健康、内嵌页面及配置注入的注册 Bot 名单仍可提供，readiness 为未就绪。
-5. 有数据库时启动 realtime relay：每 `poll_interval_millis`（默认 250ms）扫描 `auction:` 前缀的事件流，转发给本进程的 WebSocket 连接并持久化消费游标。
+5. 有数据库时启动 realtime relay：每 `poll_interval_millis`（默认 250ms）扫描 `auction:` 前缀的事件流，转发给本进程的 WebSocket 连接并持久化消费游标。持锁会话断开后，relay 经 `RealtimeConsumerOwnership::recover` 先探测、会话确实不可用才在新的专用会话上重新取锁（与启动取锁同一步骤，锁被占用或重取失败时失败关闭，并按最长 30 秒的指数退避重试；一段连续失败里首次重取成功立即重试，再次重取成功才按退避等待；会话仍可用的普通失败不叠加退避，在下一个轮询间隔重试；批次失败、重取失败与重取成功的日志各自每 30 秒至多一条）；无需重启进程。
 
 有数据库时，Public 装配完整寄售端口：v1 挂单（登记就绪与原命令回执读取、`RegisterListingService`、`ManageListingService`，登记使用本地 URL 校验和装备数据密钥环，后台解析由 Worker 执行）与 v2 寄售（`apps/auction-public-api/src/bootstrap/consignment_v2.rs` 与 `apps/auction-public-api/src/bootstrap/state.rs`：`DepositRepository`、`DepositCommandService`、`PurchaseCommandService`、`PurchaseRepository`、`ActiveBotFundingPreflight`、`FrozenFirstDispatchContent`、`ManualRelistService`、`OwnedCommandReadV2` 与 `RightsService` / `PgRightsStore` / `ConsignmentRightChallengeCrypto`）。`DepositSettings` 按 `[consignment]` 费率、`reservation_ttl_hours` 与每人开放额度构造；寄售激活时用 `Credential` 域密钥环加解密预约码与权利挑战码，缺少当前密钥即拒绝启动。停用后仍可读历史、重放原命令与续办旧权利。端口与状态见[docs/architecture.md#寄售市场](../../docs/architecture.md#寄售市场)与[docs/contracts/database.md#寄售市场](../../docs/contracts/database.md#寄售市场)。无数据库的状态接口仍报告配置的有效开关和费率，登记与 v2 读写不可用。免回执本地调试构建见[docs/development.md#本地寄售市场预览](../../docs/development.md#本地寄售市场预览)。
 
 ## 就绪与退出
 
-- `/health/ready` 要求完整迁移历史匹配、审计模式门禁通过，且 realtime relay 在最近 `max(4 × poll_interval_millis, 5 秒)` 内扫描成功。HTTP 判定缓存 1 秒并合并并发；就绪策略、影子模式与时限见[ops/config/README.md#就绪策略](../../ops/config/README.md#就绪策略)、[crates/auction-storage/README.md#审计失败与就绪](../../crates/auction-storage/README.md#审计失败与就绪)与[docs/contracts/routes.md#健康与指标publicadmin](../../docs/contracts/routes.md#健康与指标publicadmin)。心跳不复用缓存。
+- `/health/ready` 要求完整迁移历史匹配、审计模式门禁通过，且 realtime relay 在最近 `max(4 × poll_interval_millis, 5 秒)` 内扫描成功；持锁会话断开后重取成功并不立即恢复就绪，须等到下一次成功扫描。HTTP 判定缓存 1 秒并合并并发；就绪策略、影子模式与时限见[ops/config/README.md#就绪策略](../../ops/config/README.md#就绪策略)、[crates/auction-storage/README.md#审计失败与就绪](../../crates/auction-storage/README.md#审计失败与就绪)与[docs/contracts/routes.md#健康与指标publicadmin](../../docs/contracts/routes.md#健康与指标publicadmin)。心跳不复用缓存。
 - 收到第一次终止信号后：停止接受新连接、关闭已升级的 WebSocket、发布 stopping 心跳，按 `[shutdown].drain_timeout_seconds`（默认 10 秒）排空；超时或第二次信号时强制中止并以非零状态退出。
 
 ## 多实例
@@ -51,4 +51,4 @@ mise run run-public                                             # 等价的 mise
 
 ## 数据库连接档位
 
-profiled 模式使用 `auction-public`；`[database_pool]` 默认物理上限 16，本角色长期预留 1（realtime consumer 所有权），扣除后至少剩 1 个普通工作连接。服务超时的启用条件、修改方式与 legacy 回退见[ops/config/README.md#数据库连接分档](../../ops/config/README.md#数据库连接分档)。
+profiled 模式使用 `auction-public`；`[database_pool]` 默认物理上限 16，本角色长期预留 1（realtime consumer 所有权，会话断开后重取时先归还旧名额再申请新连接），扣除后至少剩 1 个普通工作连接。服务超时的启用条件、修改方式与 legacy 回退见[ops/config/README.md#数据库连接分档](../../ops/config/README.md#数据库连接分档)。

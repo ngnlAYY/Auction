@@ -17,6 +17,11 @@ use super::stream::validate_stream_directory_query;
 use super::validation::{validate_cursor_keys, validate_event_position, validate_failure_text};
 use crate::database::storage_error;
 
+/// 所有权会话不可用（等待重取）时失败关闭，绝不回落到连接池连接。
+fn session_unavailable() -> ApplicationError {
+    storage_error("realtime 所有权会话不可用")
+}
+
 impl RealtimeConsumerOwnership {
     fn validate_owner(&self, consumer_key: &str) -> Result<(), ApplicationError> {
         if consumer_key != self.consumer_key {
@@ -41,14 +46,9 @@ impl RealtimeStreamStore for RealtimeConsumerOwnership {
                 OwnedRealtimeBackend::Postgres(connection) => {
                     // 空目录扫描也使用原 session，不能在锁已失效时继续报告 relay 健康。
                     let mut connection = connection.lock().await;
-                    list_pending_streams_postgres(
-                        &mut connection,
-                        &consumer_key,
-                        &prefix,
-                        &after,
-                        limit,
-                    )
-                    .await
+                    let connection = connection.as_mut().ok_or_else(session_unavailable)?;
+                    list_pending_streams_postgres(connection, &consumer_key, &prefix, &after, limit)
+                        .await
                 }
             }
         })
@@ -66,7 +66,8 @@ impl RealtimeConsumerStore for RealtimeConsumerOwnership {
             match &self.backend {
                 OwnedRealtimeBackend::Postgres(connection) => {
                     let mut connection = connection.lock().await;
-                    read_postgres(&mut connection, request).await
+                    let connection = connection.as_mut().ok_or_else(session_unavailable)?;
+                    read_postgres(connection, request).await
                 }
             }
         })
@@ -85,10 +86,12 @@ impl RealtimeConsumerStore for RealtimeConsumerOwnership {
             validate_event_position(event_id, stream_sequence)?;
             match &self.backend {
                 OwnedRealtimeBackend::Postgres(connection) => {
-                    // Mutex 持有至 commit/rollback 完成；连接断开后不得从池另取 session 确认。
+                    // Mutex 持有至 commit/rollback 完成；连接断开后只能经 recover 在专用会话上
+                    // 重取锁，不得从池另取 session 确认。
                     let mut connection = connection.lock().await;
+                    let connection = connection.as_mut().ok_or_else(session_unavailable)?;
                     acknowledge_postgres(
-                        &mut connection,
+                        connection,
                         &consumer_key,
                         &stream_key,
                         event_id,
@@ -117,8 +120,9 @@ impl RealtimeConsumerStore for RealtimeConsumerOwnership {
             match &self.backend {
                 OwnedRealtimeBackend::Postgres(connection) => {
                     let mut connection = connection.lock().await;
+                    let connection = connection.as_mut().ok_or_else(session_unavailable)?;
                     record_failure_postgres(
-                        &mut connection,
+                        connection,
                         &consumer_key,
                         &stream_key,
                         event_id,

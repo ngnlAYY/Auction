@@ -152,6 +152,8 @@ Worker 另接入五条寄售循环。恢复循环（退回处置、自动重列�
 Public relay 轮询事件 → WebSocket 推送 → 各浏览器重读受影响的资源
 ```
 
+Public relay 的消费只在持有 `realtime.consumer_key` advisory lock 的专用会话上进行。该会话断开（数据库重启、主备切换、会话被终止）后，relay 在新的专用会话上重新取锁自愈，不需要重启进程：锁被别的实例占用或重取失败时按有上限退避重试（会话仍可用的普通失败不叠加退避），期间失败关闭；readiness 在重取后一次成功批次前保持未就绪。这与 Worker 凭据所有权“失去后退出”不同，因为 relay 的游标与失败记录都在库中，重取后从持久游标续读（至少一次投递，见[docs/contracts/realtime.md](contracts/realtime.md)）。
+
 ### 投稿到结算
 
 ```text

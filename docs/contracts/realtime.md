@@ -18,7 +18,7 @@ Public relay（每 poll_interval_millis，默认 250ms）
 浏览器：WebSocket 接收单事件帧；GET /api/v1/events 回放补齐
 ```
 
-- 每个 Public 实例用自己的 `realtime.consumer_key` 维护游标，并以 PostgreSQL session advisory lock 独占该 key；目录扫描与游标写入使用持锁连接，连接断开即失去所有权。
+- 每个 Public 实例用自己的 `realtime.consumer_key` 维护游标，并以 PostgreSQL session advisory lock 独占该 key；目录扫描与游标写入使用持锁连接，连接断开即失去所有权，relay 随后在新的专用会话上重新取锁，未提交游标的事件会重推。
 - relay 的投递是 at-least-once：游标提交失败时同一事件可能再次推送，客户端以 `event_id` 去重。
 - Admin 的“实时事件”页可查看事件元数据、各 consumer 的滞后与失败记录，并对失败事件执行重放（追加一条新事件并解决原失败，带幂等命令）。
 

@@ -3,6 +3,7 @@
 mod config;
 mod consignment_v2;
 mod listener;
+mod relay_recovery;
 mod service;
 mod state;
 

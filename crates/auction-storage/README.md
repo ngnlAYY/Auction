@@ -40,7 +40,7 @@ PostgreSQL 18 适配器：实现应用层的仓储、事务与命令端口，拥
 - **同快照比对**：告警读侧的新旧口径在同一语句级快照上配对读取（[crates/auction-storage/src/database/operations/alert/snapshot/disposition.rs](src/database/operations/alert/snapshot/disposition.rs)）；影子模式只记录差异，不改变告警结果。
 - **恢复与人工证据**：人工确认 recovery 用单条 `ANY` 查询按 UUID 升序锁定义务并逐条核对身份；`SettlementEquipmentLossPort`（[crates/auction-storage/src/database/delivery/equipment_loss](src/database/delivery/equipment_loss)）与 `DeliverySentConfirmationPort`（[crates/auction-storage/src/database/delivery/sent_confirmation](src/database/delivery/sent_confirmation)）追加独立事实、复用共享强证明与原履约恢复 helper，不伪造实收或 `sent_verified`。契约见[docs/contracts/database.md#结算资金恢复与投递](../../docs/contracts/database.md#结算资金恢复与投递)与[docs/guide/settlement.md#sent-人工证据确认](../../docs/guide/settlement.md#sent-人工证据确认)。
 - **规则上移**：Admin 投递动作、COD 实收与履约 claim 一致性以“存储按锁序读取 → 应用层类型化快照 `evaluate` → 闭集阻断项”判定；SQL 只保留关系完整性与不可绕过的约束。
-- **运行时独占与只读快照**：外部 Cookie owner（邮件、论坛各一）与 Public realtime consumer 用 PostgreSQL session advisory lock，连接断开即失去所有权。报表与运维读取用可重复读只读事务，运维快照设 5 秒语句与 1 秒锁等待上限。
+- **运行时独占与只读快照**：外部 Cookie owner（邮件、论坛各一）与 Public realtime consumer 用 PostgreSQL session advisory lock，连接断开即失去所有权（Public realtime consumer 可经 `recover` 在新的专用会话上重新取锁）。报表与运维读取用可重复读只读事务，运维快照设 5 秒语句与 1 秒锁等待上限。
 - **状态与边界**：停机时段证据（`shutdown_window`）只读 Final 场次与窗口内 lot，不加锁不写库；Public 会话活动按 60 秒节流且不延长期限；Admin 录入与邮件入库共用 `intake_target`；赛季 `intake_opens_at` 同时约束数据库时钟与邮件 `received_at`。
 - **错误**：保留原有错误变体，SQL 通用失败只附加[SQL 错误安全上下文](#sql-错误安全上下文)，不携带 SQL、连接串或驱动原文；连接前固定显式端口并拒绝未知查询参数。
 

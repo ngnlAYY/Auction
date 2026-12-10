@@ -7,8 +7,10 @@
 //!   积压，也不进入滞后列表的计数与明细；单拍卖流的滞后照常计入。
 
 use auction_application::realtime::{
-    MAX_REALTIME_ADMIN_PAGE_SIZE, RealtimeAdminPort, RealtimeLagListRequest, RealtimeStreamStore,
+    MAX_REALTIME_ADMIN_PAGE_SIZE, RealtimeAdminPort, RealtimeConsumerRequest,
+    RealtimeConsumerStore, RealtimeLagListRequest, RealtimeStreamStore,
 };
+use auction_storage::{RealtimeConsumerOwnershipError, RealtimeOwnershipRecovery};
 use uuid::Uuid;
 
 use crate::support;
@@ -138,5 +140,150 @@ async fn postgres_realtime_admin_lag_views_skip_the_retired_discovery_stream() {
     assert_eq!(discovery.total, 0);
     assert!(discovery.entries.is_empty());
 
+    pool.close().await;
+}
+
+/// 持锁会话的后端 pid：经 pg_locks 按与取锁相同的 hashtextextended 键查找。
+async fn lock_holder_pid(pool: &sqlx::PgPool, consumer_key: &str) -> Option<i32> {
+    sqlx::query_scalar(
+        "SELECT pid FROM pg_locks
+         WHERE locktype = 'advisory' AND granted
+           AND ((classid::bigint << 32) | objid::bigint) = hashtextextended($1, 0)",
+    )
+    .bind(format!("auction/public-realtime/v1/{consumer_key}"))
+    .fetch_optional(pool)
+    .await
+    .expect("查询持锁会话")
+}
+
+async fn terminate(pool: &sqlx::PgPool, pid: i32) {
+    let terminated: bool = sqlx::query_scalar("SELECT pg_terminate_backend($1)")
+        .bind(pid)
+        .fetch_one(pool)
+        .await
+        .expect("终止持锁会话");
+    assert!(terminated);
+    // 终止是异步的：等 advisory lock 随会话释放后再继续。
+    for _ in 0..100 {
+        let held: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = $1)")
+                .bind(pid)
+                .fetch_one(pool)
+                .await
+                .expect("查询会话是否存活");
+        if !held {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("持锁会话未在期限内退出");
+}
+
+async fn list_streams(
+    ownership: &auction_storage::RealtimeConsumerOwnership,
+    consumer_key: &str,
+) -> Result<Vec<String>, auction_application::core::ApplicationError> {
+    ownership
+        .list_pending_stream_keys(
+            consumer_key.to_owned(),
+            "auction:".to_owned(),
+            String::new(),
+            200,
+        )
+        .await
+}
+
+#[tokio::test]
+async fn postgres_realtime_ownership_recovers_after_session_terminated() {
+    let (_database, store) = support::TestDatabase::runtime().await;
+    let pool = store.postgres_pool().clone();
+    let consumer_key = "relay-recover-test";
+    let ownership =
+        store.acquire_realtime_consumer_ownership(consumer_key).await.expect("取得所有权");
+    let old_pid = lock_holder_pid(&pool, consumer_key).await.expect("应有持锁会话");
+
+    terminate(&pool, old_pid).await;
+    assert!(list_streams(&ownership, consumer_key).await.is_err());
+
+    let recovered = ownership.recover(&store).await.expect("重取所有权");
+    assert_eq!(recovered, RealtimeOwnershipRecovery::Reacquired);
+    assert!(list_streams(&ownership, consumer_key).await.is_ok());
+    let new_pid = lock_holder_pid(&pool, consumer_key).await.expect("重取后应有持锁会话");
+    assert_ne!(new_pid, old_pid);
+
+    drop(ownership);
+    pool.close().await;
+}
+
+#[tokio::test]
+async fn postgres_realtime_ownership_recover_keeps_healthy_session() {
+    let (_database, store) = support::TestDatabase::runtime().await;
+    let pool = store.postgres_pool().clone();
+    let consumer_key = "relay-retain-test";
+    let ownership =
+        store.acquire_realtime_consumer_ownership(consumer_key).await.expect("取得所有权");
+    let pid = lock_holder_pid(&pool, consumer_key).await.expect("应有持锁会话");
+
+    let recovered = ownership.recover(&store).await.expect("探测所有权");
+    assert_eq!(recovered, RealtimeOwnershipRecovery::Retained);
+    assert_eq!(lock_holder_pid(&pool, consumer_key).await, Some(pid));
+    assert!(list_streams(&ownership, consumer_key).await.is_ok());
+
+    drop(ownership);
+    pool.close().await;
+}
+
+#[tokio::test]
+async fn postgres_realtime_ownership_recover_fails_while_lock_held_elsewhere() {
+    let (_database, store) = support::TestDatabase::runtime().await;
+    let pool = store.postgres_pool().clone();
+    let consumer_key = "relay-contended-test";
+    let stream_key = format!("auction:{}", Uuid::new_v4());
+    let ownership =
+        store.acquire_realtime_consumer_ownership(consumer_key).await.expect("取得所有权");
+    let old_pid = lock_holder_pid(&pool, consumer_key).await.expect("应有持锁会话");
+    terminate(&pool, old_pid).await;
+
+    // 另一方抢先占用同名锁：重取必须失败，且期间不得发生任何消费。
+    let mut rival = pool.acquire().await.expect("取得对手连接");
+    let taken: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock(hashtextextended($1, 0))")
+        .bind(format!("auction/public-realtime/v1/{consumer_key}"))
+        .fetch_one(&mut *rival)
+        .await
+        .expect("对手取锁");
+    assert!(taken);
+    append_committed_event(&pool, &stream_key).await;
+
+    let error = ownership.recover(&store).await.expect_err("锁被占用时重取应失败");
+    assert!(matches!(error, RealtimeConsumerOwnershipError::AlreadyOwned));
+    assert!(list_streams(&ownership, consumer_key).await.is_err());
+    let request = RealtimeConsumerRequest {
+        consumer_key: consumer_key.to_owned(),
+        stream_key: stream_key.clone(),
+        batch_size: 10,
+    };
+    assert!(ownership.read_batch(request).await.is_err());
+    let cursors: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM public.realtime_consumer_offsets WHERE consumer_key = $1",
+    )
+    .bind(consumer_key)
+    .fetch_one(&pool)
+    .await
+    .expect("读取游标");
+    assert_eq!(cursors, 0);
+
+    // 对手释放后重取成功并恢复消费。
+    let released: bool = sqlx::query_scalar("SELECT pg_advisory_unlock(hashtextextended($1, 0))")
+        .bind(format!("auction/public-realtime/v1/{consumer_key}"))
+        .fetch_one(&mut *rival)
+        .await
+        .expect("对手释放锁");
+    assert!(released);
+    drop(rival);
+    let recovered = ownership.recover(&store).await.expect("释放后重取");
+    assert_eq!(recovered, RealtimeOwnershipRecovery::Reacquired);
+    assert_eq!(list_streams(&ownership, consumer_key).await.expect("恢复消费"), vec![stream_key]);
+
+    drop(ownership);
     pool.close().await;
 }

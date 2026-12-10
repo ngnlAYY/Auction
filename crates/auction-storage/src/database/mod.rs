@@ -151,7 +151,9 @@ pub use maintenance::retention::purge::{
     RetentionPurgeReport, RetentionPurgeRequest, RetentionPurgeTableApproval,
     RetentionPurgeTableResult, retention_purge_approval_token,
 };
-pub use realtime::consumer::{RealtimeConsumerOwnership, RealtimeConsumerOwnershipError};
+pub use realtime::consumer::{
+    RealtimeConsumerOwnership, RealtimeConsumerOwnershipError, RealtimeOwnershipRecovery,
+};
 #[cfg(feature = "test-db")]
 pub use realtime::sequence::benchmark_sql as realtime_benchmark_sql;
 pub use settlement::commands::DatabaseSettlementCommands;
