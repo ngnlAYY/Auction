@@ -314,6 +314,17 @@ pub(super) async fn delete_postgres(
     .await
 }
 
+/// 命令账本查重（不变量 1、8）。
+///
+/// 账本对运行账号只追加（INSERT、SELECT），所以这里只能普通 SELECT，不得加行锁：
+/// `FOR UPDATE` 需要 UPDATE 权限，会让每条凭据命令报 42501。
+/// 同 `command_id` 的串行化靠调用方先取的 `pg_advisory_xact_lock`（键只由 command_id 决定，
+/// 随事务释放）。但 Serializable 快照在事务第一条语句（即取锁语句）开始时建立，早于等锁结束，
+/// 所以等到锁的后到者读不到先提交者的命令行，这里返回空。随后写入命令行时命中主键冲突，
+/// 由 `retry_conflicts` 整事务重试，重试的新快照包含该行并走重放（或命令冲突）分支。
+/// PG18 实测该写入报 SQLSTATE 40001（序列化失败，而非 23505），属于
+/// `ApplicationError::is_serialization_conflict`，不会被 `map_write_error` 误映射成 Conflict；
+/// `credential_commands` 的并发用例覆盖同请求并发导入最终得到同一结果。
 pub(super) async fn find_command_in_transaction(
     transaction: &mut crate::database::TrackedTransaction<'_, sqlx::Postgres>,
     command_id: Uuid,
@@ -323,8 +334,7 @@ pub(super) async fn find_command_in_transaction(
     let row = sqlx::query(
         "SELECT command_kind, request_digest, credential_id, result_payload
          FROM public.credential_admin_commands
-         WHERE command_id = $1
-         FOR UPDATE",
+         WHERE command_id = $1",
     )
     .bind(command_id)
     .fetch_optional(&mut **transaction)

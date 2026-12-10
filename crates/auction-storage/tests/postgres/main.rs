@@ -20,6 +20,7 @@ mod bid_cross_lot;
 mod bid_log_proxies;
 mod collection_cod;
 mod collection_wait;
+mod credential_commands;
 mod delivery;
 mod disposition_reads;
 mod fixed_post_write_intent;
