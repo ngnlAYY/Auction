@@ -49,7 +49,11 @@ impl DatabaseStore {
                     }
                     DepositArbitration::First(writer) => {
                         let now = fixture_now()?;
-                        let stored = writer.finish_rejection(input.4, now).await?;
+                        // 测试入口只用于已存在的目标；目标不存在时失败关闭。
+                        let stored =
+                            writer.finish_rejection(input.4, now).await?.ok_or_else(|| {
+                                WriteError::invariant("consignment_test_missing_target")
+                            })?;
                         Ok(TestDepositOutcome::First(stored.into()))
                     }
                 }

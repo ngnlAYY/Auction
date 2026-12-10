@@ -13,7 +13,7 @@ use crate::database::consignment::commands::ledger::StoredReceipt;
 pub(super) enum PortOutcome<T> {
     /// 成功回执。
     Accepted(T),
-    /// 已写入安全拒绝回执。
+    /// 确定拒绝；目标存在时已写入安全拒绝回执，挂单目标不存在时不入账。
     Rejected(DepositBusinessRejection),
 }
 
@@ -26,7 +26,7 @@ pub(super) enum FirstOutcome<T, C> {
         /// 仍需写入的预约、控制或通知事实。
         children: C,
     },
-    /// 已写入确定拒绝回执。
+    /// 确定拒绝；目标存在时已写入拒绝回执，挂单目标不存在时不入账。
     Rejected(DepositBusinessRejection),
 }
 
@@ -41,6 +41,7 @@ impl<T> PortOutcome<T> {
 }
 
 /// 在同一事务内结束确定拒绝，回执随事务提交后才在端口层变成错误。
+/// 挂单目标不存在时没有回执可写（见 `finish_rejection`），拒绝照常返回。
 pub(super) async fn reject<T, C>(
     writer: DepositWriter<'_, '_, '_>,
     rejection: DepositBusinessRejection,

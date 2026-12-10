@@ -143,7 +143,8 @@ impl LockedListing {
     }
 }
 
-/// 在取会话锁前预读锁键。即使目标不存在，调用方也须拿命令锁并完成仲裁。
+/// 在取会话锁前预读锁键。即使目标不存在，调用方也须拿命令锁并完成仲裁；
+/// 但挂单目标不存在时的确定拒绝不入账（回执外键无法引用它）。
 pub(crate) async fn pre_read_listing_identity(
     store: &DatabaseStore,
     listing_id: Uuid,

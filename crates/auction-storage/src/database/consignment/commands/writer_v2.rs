@@ -222,11 +222,29 @@ impl<'w, 'tx, 'conn> DepositWriter<'w, 'tx, 'conn> {
     /// 已仲裁的确定拒绝：只写安全回执与拒绝审计，不追加业务事件。
     ///
     /// 拒绝码须落在 `000134` 的结果码 CHECK 闭集内；新增业务拒绝时同步扩 CHECK。
+    ///
+    /// 返回 `None` 表示 `Listing` 目标不存在：确定拒绝不入账（无回执、无审计）。保护的不变量：
+    /// 回执的 `listing_id` 外键（不可延迟）无法引用不存在的挂单，硬写只会得到 23503 并被
+    /// 误报成 503；挂单行只追加且 RESTRICT，存在即不会消失；同时避免任意 UUID 向只追加账本与
+    /// 审计灌行。不变量 1 的例外：未入账的拒绝在命令锁下对同一 `command_id` 重放时重新求值，
+    /// 挂单 ID 由服务端生成，结果仍确定。
     pub(crate) async fn finish_rejection(
         mut self,
         rejection: DepositBusinessRejection,
         now: Timestamp,
-    ) -> Result<StoredReceipt, WriteError> {
+    ) -> Result<Option<StoredReceipt>, WriteError> {
+        if let DepositTarget::Listing(listing_id) = &self.target {
+            let exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM public.consignment_listings WHERE id = $1)",
+            )
+            .bind(*listing_id)
+            .fetch_one(self.tx.connection())
+            .await
+            .map_err(WriteError::from)?;
+            if !exists {
+                return Ok(None);
+            }
+        }
         let result = StoredReceipt {
             status: rejection.status() as i16,
             code: rejection.code().into(),
@@ -262,7 +280,7 @@ impl<'w, 'tx, 'conn> DepositWriter<'w, 'tx, 'conn> {
             },
         )
         .await?;
-        Ok(result)
+        Ok(Some(result))
     }
 
     fn operation_body_disposition<'a>(&self, body: &'a Value) -> &'a str {
