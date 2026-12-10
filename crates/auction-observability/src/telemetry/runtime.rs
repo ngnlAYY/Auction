@@ -115,6 +115,9 @@ pub fn init_json_stderr(configured_filter: &str) -> Result<(), InitError> {
             .with_ansi(false)
             .with_current_span(false)
             .with_span_list(false)
+            // tracing-subscriber 默认用 eprintln! 回显写入失败，而回显写的是同一个 stderr：
+            // stderr 不可写（终端断开）时会 panic，打断停机窗口内的 CLI 或在 panic hook 里二次 panic。
+            .log_internal_errors(false)
             .with_writer(std::io::stderr),
     );
     subscriber.try_init().map_err(|error| InitError { message: error.to_string() })

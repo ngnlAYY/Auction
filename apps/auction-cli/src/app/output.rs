@@ -26,6 +26,46 @@ fn write_stdout(bytes: &[u8]) -> anyhow::Result<()> {
 }
 
 /// 输出一行人类可读进度。
+///
+/// 尽力而为：stderr 不可写（终端断开后写已挂断的 pty 返回 EIO）时丢弃提示，不 panic。
+/// `eprintln!` 遇到非 EBADF 的写错误会 panic，会让停机窗口内的 deploy / rollback 在写出
+/// 回执前沿 unwind 退出；进度只给人看，机器可读结果与回执不经它。
 pub(crate) fn progress(message: impl std::fmt::Display) {
-    eprintln!("[auction-cli] {message}");
+    write_best_effort(&mut std::io::stderr().lock(), format_args!("[auction-cli] {message}"));
+}
+
+/// 报告命令的最终错误；与 [`progress`] 一样不因 stderr 不可写而 panic，退出码照常返回。
+pub(crate) fn report_error(message: impl std::fmt::Display) {
+    write_best_effort(&mut std::io::stderr().lock(), format_args!("auction-cli: {message}"));
+}
+
+/// 写一行并忽略写入失败。
+fn write_best_effort(writer: &mut impl Write, line: std::fmt::Arguments<'_>) {
+    // 与 auction-observability 的 panic hook 同一写法：诊断输出失败不得升级为第二次故障。
+    let _ = writeln!(writer, "{line}");
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Error, ErrorKind, Write};
+
+    use super::write_best_effort;
+
+    /// 恒失败的写入器，模拟已挂断的终端（写 pty 返回 EIO）。
+    struct BrokenTerminal;
+
+    impl Write for BrokenTerminal {
+        fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+            Err(Error::from(ErrorKind::Other))
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(Error::from(ErrorKind::Other))
+        }
+    }
+
+    #[test]
+    fn progress_write_failure_does_not_panic() {
+        write_best_effort(&mut BrokenTerminal, format_args!("[auction-cli] 停机中"));
+    }
 }

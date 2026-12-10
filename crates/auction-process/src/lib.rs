@@ -8,7 +8,7 @@ mod readiness;
 
 pub use lifecycle::{
     DEFAULT_DRAIN_TIMEOUT, DrainActivity, DrainActivityObserver, DrainCoordinator, DrainOutcome,
-    TaskGuard, TerminationSignal, TerminationSignals, join_error_kind, task_error_kind,
-    wait_for_drain,
+    TaskGuard, TerminationShield, TerminationSignal, TerminationSignals, join_error_kind,
+    task_error_kind, wait_for_drain,
 };
 pub use readiness::{CONTROL_READY_PATH, HTTP_READY_PATH, ReadinessTarget, probe_ready};

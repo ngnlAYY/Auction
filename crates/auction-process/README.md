@@ -12,6 +12,7 @@
 | `wait_for_drain(signals, timeout, drain)` | 等待 drain 完成、第二次终止信号或超时三者之一；信号与超时优先，完成回执复核原截止，返回 `DrainOutcome::{Completed, TimedOut, Interrupted}` |
 | `DEFAULT_DRAIN_TIMEOUT` | 保留通用调用方的 10 秒默认值；三个角色改由配置传入预算 |
 | `DrainCoordinator` / `DrainActivity` | 关闭新登记入口，唤醒准备期工作；围栏前登记的交接和关键段均继续由原 owner poll、阻止排空结束，结果提交后 complete，未收口 drop 只减少活动计数并通知 observer |
+| `TerminationShield` | 部署停机窗口的终止信号屏蔽守卫：先同步订阅 SIGHUP、SIGINT、SIGTERM（失败即由调用方在停机前终止），窗口内收到信号只回调提示、不终止进程，丢弃即停止上报；tokio 无法恢复默认处置，SIGKILL 不可捕获 |
 | `TaskGuard` | tokio 任务的 abort-on-drop 守卫：drain 被超时或二次信号取消时不会留下脱离的后台任务 |
 
 三个角色从角色 TOML 的 `[shutdown]` 加载普通预算（默认 10 秒）。Worker 在普通收口前，另以一次共享关键段预算（默认 60 秒）等待已登记交接或外部写入的叶子 owner；尚未登记的准备期工作立即取消。交接与关键段等待不替代任务 join，也不延长业务请求、租约或证据截止。第二次信号优先强制取消，非零退出并跳过可选 tracing 刷新；超时不改写持久状态。
@@ -35,5 +36,5 @@
 ## 源码结构
 
 - `crates/auction-process/src/lib.rs`：公开入口与模块重导出。
-- `crates/auction-process/src/lifecycle/`：`drain.rs`、`task_error.rs`，提供终止信号监听、排空协调器、关键段登记与任务错误投影。
+- `crates/auction-process/src/lifecycle/`：`drain.rs`、`shield.rs`、`task_error.rs`，提供终止信号监听、排空协调器、关键段登记与任务错误投影。
 - `crates/auction-process/src/readiness/`：本机 TCP/Unix readiness 探针实现。

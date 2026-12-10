@@ -91,6 +91,7 @@ Worker 另接入五条寄售循环。恢复循环（退回处置、自动重列�
 | `HttpListener`（TCP/Unix）、`serve_http`、`UnixHttpListener` | `auction-http` | Public/Admin 的 `bootstrap/listener` 只解析监听配置并绑定；连接服务、Unix socket 实例锁与 `serve` 描述共用同一实现。Worker 的 `bootstrap/control` 同样用 `UnixHttpListener` 绑定 control socket，`auction-jobs` 只在其上叠加 peer allowlist 与控制路由 |
 | `public_router_with_pages` / `admin_router_with_pages`（`SurfacePages`） | `auction-http` | 两个 HTTP 表面的路由装配入口；Public 与 Admin 装配根各自传入构造好的 `SurfacePages`（纯内嵌或带静态挂载），安全头脚本策略与构建号报告均取自 `pages` |
 | `spawn_metrics_listener` | `auction-http` | 三个装配根把附加指标出口挂在自己的 `TaskGuard` 下；只持有同一个 `ProcessMetrics` 与 `RuntimeSwitches`，不引入业务 state、control 或资源路由，绑定/服务失败只降级采集 |
+| `TerminationShield` | `auction-process` | `auction-cli` 的 `deploy`/`rollback` 在停机前启用、持有到回执写出之后，窗口内的 SIGHUP/SIGINT/SIGTERM 只提示不终止；`auction-cli` 不另写信号订阅 |
 | `probe_ready`、`ReadinessTarget` | `auction-process` | `auction-cli` 的服务编排与 `auction-server` 的子进程监管各自从配置推导端点与路径，状态行判定只有一份；探针不读配置，也不以 PID 存活代替就绪 |
 | `start_mail_template_refresh`、`LiveMailTemplates` | `auction-jobs`（周期唤醒）、`auction-application`（快照与叠加规则） | 三个装配根各启动一个刷新任务并挂在自己的 `TaskGuard` 下，句柄取自 `DatabaseStore::live_mail_templates`；创建被超提醒的事务与 Worker 的发送路径只读取这份快照，不各自读配置或数据库 |
 | `MailNotificationTemplate::binding` | `auction-application` | 出站通知模板约束（来源、结果码闭集、登录 key 引用、冻结正文、固定世界）的唯一表：普通投递的寄出经下一行的 `MailDeliveryShape` 查这张表，`auction-storage` 与 `auction-integrations` 不各自维护模板或结果码清单 |

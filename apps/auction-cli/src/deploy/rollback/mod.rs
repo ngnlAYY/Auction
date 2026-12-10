@@ -149,6 +149,8 @@ pub(crate) async fn run(config_dir: &ConfigDir, args: RollbackArgs) -> anyhow::R
 
     // 停机前最后一道门：锁、回执与回滚记录必须仍属于持锁时固定的状态目录。
     lock.verify_unchanged()?;
+    // 不变量：停机后必须走到持久回执；守卫持有到本函数返回（含 settle 失败回执）。
+    let _termination_shield = super::engage_shield("回退")?;
     let shutdown_gate = serde_json::to_value(&gate)?;
     // 反向记录与其回退回执共享同一标识，和 deploy 一致，回退本身也能被再次读回；回退回执的
     // 部署证据只由目标组件的事实构造，停机前完成，停机后的任何失败都能以同一标识发布。

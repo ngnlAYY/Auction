@@ -8,6 +8,7 @@ use crate::config_dir::ConfigDir;
 
 mod output;
 
+use output::report_error;
 pub(crate) use output::{print_json, progress};
 
 /// 成功。
@@ -33,8 +34,8 @@ pub(crate) async fn run() -> u8 {
         Ok(()) => EXIT_OK,
         Err(error) => {
             match auction_process::task_error_kind(error.as_ref()) {
-                Some(kind) => eprintln!("auction-cli: task failed: {kind}"),
-                None => eprintln!("auction-cli: {error:#}"),
+                Some(kind) => report_error(format_args!("task failed: {kind}")),
+                None => report_error(format_args!("{error:#}")),
             }
             failure_code
         }

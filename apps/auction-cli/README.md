@@ -177,6 +177,8 @@ auction-cli service --state-dir /var/lib/auction/deployment receipt show <receip
 
 `deploy` 把一份解压后的 CI 发布包换成线上运行程序，只支持分体部署；合并部署的支持另行决定。命令必须由制品内的 `auction-cli` 执行。含迁移时还必须传 `--package-sha256`：这是由 `ci/release/verify-deployment-package.sh` 校验来源后、对该次 Release 外层 tar.gz 计算的 64 位小写 SHA-256，解压目录本身不能代替此摘要。`artifact.previous_version` 必须等于当前安装的三个角色 SHA-256 匹配到的最新成功 deploy/rollback 身份回执中的 `deploy.roles.package`；它表示停机测量时的旧角色制品包，不是 schema 版本或 CLI package。找不到匹配的旧角色身份时含迁移部署失败关闭。迁移集合与期望 schema 版本仍来自正在运行的二进制，因此运行程序 SHA-256 必须等于制品 `bin/auction-cli`，否则在任何停机前拒绝。
 
+**停机窗口内的信号。** 从停机之前到成功或失败回执写出为止，`deploy` 与 `rollback` 屏蔽 SIGHUP、SIGINT、SIGTERM 的默认终止行为（经 `auction_process::TerminationShield`），收到信号只打印“部署已停机，将继续执行到写出回执”一类提示，流程照常走完或经现有失败路径写出失败回执；窗口之前的门禁与 `--dry-run` 保持默认行为。局限：SIGKILL 不可捕获，被 SIGKILL 杀死后须按[ops/deploy/RECOVERY.md](../../ops/deploy/RECOVERY.md)手工换回；终端 Ctrl-C 仍会送达同一前台进程组中的子进程（`pg_dump`、`systemctl`、旧 CLI），子进程失败会形成失败回执，这是可接受的结果；订阅信号失败时在停机前拒绝。终端断开（SIGHUP 的主要来源）后 stderr 不可写，进度提示与最终错误行会被静默丢弃（尽力而为输出，不 panic、不影响流程），结果以持久回执为准。建议在 tmux 或 `systemd-run` 下执行部署，避免终端断开。
+
 把通过来源校验的同一外层 tar.gz 的 `sha256sum` 第一列放入 `VERIFIED_RELEASE_TARBALL_SHA256`；迁移演练回执也须绑定这一摘要。
 
 ```bash
@@ -249,6 +251,8 @@ root 与 postgres 都会执行安装目录中的 `auction-cli`（`auction-stack`
 /opt/auction/bin/auction-cli --config-dir /etc/auction rollback --receipt-id <deploy_receipt_id> --dry-run
 /opt/auction/bin/auction-cli --config-dir /etc/auction rollback --receipt-id <deploy_receipt_id>
 ```
+
+`rollback` 同样在停机窗口内屏蔽 SIGHUP/SIGINT/SIGTERM，口径与局限见[制品部署与回退](#制品部署与回退)，也建议在 tmux 或 `systemd-run` 下执行。
 
 `rollback` 只把 Worker、Admin、Public 三个运行角色换回 `deploy` 保留的旧程序，**安装目录中的 `auction-cli` 保持不变**，也**不执行迁移**：回退后由当前 CLI 继续执行备份、预检、`service start/restart` 与再次前进，旧 CLI 无法管理已超前的数据库。
 

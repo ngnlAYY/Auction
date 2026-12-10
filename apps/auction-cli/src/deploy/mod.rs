@@ -12,6 +12,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::Context;
+use auction_process::TerminationShield;
 use auction_time::Timestamp;
 
 use crate::app::{print_json, progress};
@@ -190,6 +191,9 @@ async fn run_inspected(
 
     // 停机前最后一道门：锁、回执与回滚记录必须仍属于持锁时固定的状态目录。
     state.verify_unchanged()?;
+    // 不变量：停机后必须走到持久回执；守卫持有到本函数返回（含 settle 失败回执），订阅失败
+    // 则在停机前失败关闭。
+    let _termination_shield = engage_shield("部署")?;
     let shutdown_gate = serde_json::to_value(&gate)?;
     let plan = DeployPlan {
         config_dir,
@@ -225,6 +229,15 @@ async fn run_inspected(
         .await),
     }
 }
+
+/// 停机前启用终止信号屏蔽；窗口内收到信号只提示，流程继续到写出回执。
+pub(super) fn engage_shield(action: &'static str) -> anyhow::Result<TerminationShield> {
+    TerminationShield::engage(move |signal| {
+        progress(format!("收到 {signal}：{action}已停机，将继续执行到写出回执"));
+    })
+    .context("无法在停机前屏蔽终止信号，未停机")
+}
+
 /// 从最新成功且三角色摘要匹配的部署回执取得旧角色身份与包名；未知包名保留为 None。
 fn installed_roles_identity(
     state: &PrivateDirectory,
