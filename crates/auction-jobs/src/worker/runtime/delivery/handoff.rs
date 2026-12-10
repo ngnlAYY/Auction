@@ -183,7 +183,10 @@ enum FenceEnd {
 }
 
 /// fence 前后均续租，避免 prepare 尾部或 fence 提交等待吃掉首次发送的 TTL。
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "交接所需的依赖与可变借用的租约、已准备投递逐项传入，打包只会把同一组借用换个名字"
+)]
 pub(super) async fn confirm_delivery_handoff<C: Clock>(
     store: &dyn DeliveryWorkStore,
     clock: &C,

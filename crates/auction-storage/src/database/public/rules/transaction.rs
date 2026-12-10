@@ -35,7 +35,6 @@ impl PostgresRulesTransaction {
     }
 }
 
-#[allow(clippy::manual_async_fn)]
 impl AdminRulesTransactionRunner for DatabaseStore {
     type Transaction = PostgresRulesTransaction;
 
@@ -113,7 +112,10 @@ impl AdminRulesTransactionRunner for DatabaseStore {
     }
 }
 
-#[allow(clippy::manual_async_fn)]
+#[expect(
+    clippy::manual_async_fn,
+    reason = "端口方法以 impl Future + Send 声明；实现保持同一签名，让 Send 约束在实现处可见"
+)]
 impl AdminRulesTransaction for PostgresRulesTransaction {
     fn find_command(
         &mut self,

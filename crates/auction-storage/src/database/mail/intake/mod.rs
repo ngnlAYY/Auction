@@ -18,7 +18,10 @@ mod command;
 mod receipt;
 mod record;
 
-#[allow(clippy::manual_async_fn)]
+#[expect(
+    clippy::manual_async_fn,
+    reason = "端口方法以 impl Future + Send 声明；实现保持同一签名，让 Send 约束在实现处可见"
+)]
 impl MailAuctionIntakeTransaction for PostgresCompetitionTransaction {
     fn load_mail_auction_acceptance(
         &mut self,

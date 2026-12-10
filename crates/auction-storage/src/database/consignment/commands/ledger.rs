@@ -167,7 +167,10 @@ impl DepositTarget {
         }
     }
 
-    #[allow(clippy::type_complexity)]
+    #[expect(
+        clippy::type_complexity,
+        reason = "元组逐项对应命令账本的目标列，唯一调用处立即解构成具名变量，另设类型别名没有收益"
+    )]
     pub(super) fn columns(
         &self,
     ) -> (

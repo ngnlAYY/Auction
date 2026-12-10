@@ -19,7 +19,10 @@ use context::load_lifecycle_context_postgres;
 use plan::apply_lifecycle_plan_postgres;
 use record::append_lifecycle_record_inner;
 
-#[allow(clippy::manual_async_fn)]
+#[expect(
+    clippy::manual_async_fn,
+    reason = "端口方法以 impl Future + Send 声明；实现保持同一签名，让 Send 约束在实现处可见"
+)]
 impl AuctionLifecycleTransaction for PostgresCompetitionTransaction {
     fn load_lifecycle_context_for_update(
         &mut self,

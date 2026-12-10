@@ -32,7 +32,10 @@ use crate::worker::runtime::DeliveryWorkerRuntimeConfig;
         delivery_id = %claim.delivery_id,
     )
 )]
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "派发处把存储、传输、时钟、配置、控制句柄等逐项克隆后移入任务，打包成结构体只会换个名字"
+)]
 pub(super) async fn process_delivery_claim<C>(
     delivery_store: Arc<dyn DeliveryWorkStore>,
     delivery_transport: Arc<dyn DeliveryTransport>,

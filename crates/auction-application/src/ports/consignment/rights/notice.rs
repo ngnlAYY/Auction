@@ -84,7 +84,6 @@ impl RightNoticeRequest {
     /// 受检构造：携带密文的种类必须给出密文，其余种类必须为空；且 outbox 目标列
     /// （challenge/right/loss_case）至少一个非空。违者失败关闭为输入错误，
     /// 而不是等到存储 CHECK 才以通用存储错误拒绝。
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         work_id: Uuid,
         kind: RightNoticeKind,

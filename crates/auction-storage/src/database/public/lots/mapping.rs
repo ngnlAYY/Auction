@@ -55,7 +55,10 @@ pub(super) fn map_projection(
     Ok(projection)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "参数是行映射逐列取出的预览 lot 字段，外加世界标识与颜色规则；结构体只会复制同一组字段"
+)]
 pub(super) fn map_preview_fields(
     world_id: &str,
     id: Uuid,
@@ -104,7 +107,10 @@ pub(super) fn map_preview_fields(
     Ok(summary)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "参数是行映射逐列取出的实时 lot 字段，外加世界标识与颜色规则；结构体只会复制同一组字段"
+)]
 pub(super) fn map_live_fields(
     world_id: &str,
     id: Uuid,

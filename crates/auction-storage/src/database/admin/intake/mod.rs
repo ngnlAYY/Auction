@@ -13,7 +13,10 @@ use crate::database::auction::competition::PostgresCompetitionTransaction;
 mod record;
 mod write;
 
-#[allow(clippy::manual_async_fn)]
+#[expect(
+    clippy::manual_async_fn,
+    reason = "端口方法以 impl Future + Send 声明；实现保持同一签名，让 Send 约束在实现处可见"
+)]
 impl AdminIntakeTransaction for PostgresCompetitionTransaction {
     fn add_admin_intake(
         &mut self,

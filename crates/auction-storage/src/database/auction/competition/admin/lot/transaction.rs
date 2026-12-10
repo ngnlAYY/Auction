@@ -18,7 +18,10 @@ use crate::database::auction::competition::PostgresCompetitionTransaction;
 use crate::database::auction::competition::mapping::invalid_state;
 use crate::database::auction::competition::mapping::map_sql_error;
 
-#[allow(clippy::manual_async_fn)]
+#[expect(
+    clippy::manual_async_fn,
+    reason = "端口方法以 impl Future + Send 声明；实现保持同一签名，让 Send 约束在实现处可见"
+)]
 impl AdminLotUpdateTransaction for PostgresCompetitionTransaction {
     fn find_command(
         &mut self,
