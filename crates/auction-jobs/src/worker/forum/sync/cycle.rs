@@ -42,7 +42,11 @@ where
         })?;
     let mut processed = 0_u16;
     let mut first_error = None;
-    while processed < batch_size && !worker.control.is_draining() {
+    // 周期内逐项复核外部访问暂停（投递与寄售循环同口径），暂停后不再领取。
+    while processed < batch_size
+        && !worker.control.is_draining()
+        && !worker.external_access_paused()
+    {
         let available_worlds =
             [auction_domain::SettlementWorld::Main, auction_domain::SettlementWorld::Isekai]
                 .into_iter()

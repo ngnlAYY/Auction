@@ -51,6 +51,7 @@ pub(super) async fn record_fixed_posts_update_postgres(
              content_last_success_at = $5,
              content_last_error_at = NULL,
              content_last_error_code = NULL,
+             content_write_intent = NULL,
              updated_at = $5
          WHERE auction_id = $1
            AND status = 'published'
@@ -119,6 +120,7 @@ pub(super) async fn record_fixed_posts_progress_postgres(
              processed_through_post_number = $13,
              content_revision = content_revision + 1,
              content_synced_at = $5,
+             content_write_intent = NULL,
              updated_at = $5
          WHERE auction_id = $1
            AND status = 'published'
@@ -186,7 +188,8 @@ pub(super) async fn finish_topic_scan_postgres(
              content_claim_owner = NULL,
              content_last_success_at = $2,
              content_last_error_at = NULL,
-             content_last_error_code = NULL
+             content_last_error_code = NULL,
+             content_write_intent = NULL
          WHERE auction_id = $1
            AND status = 'published'
            AND thread_id = $4
@@ -293,6 +296,8 @@ pub(super) async fn fail_topic_scan_postgres(
              content_claim_owner = NULL,
              content_last_error_at = $2,
              content_last_error_code = $4,
+             content_write_intent = CASE WHEN $4 = 'write_unknown'
+                 THEN content_write_intent ELSE NULL END,
              updated_at = GREATEST(updated_at, $2)
          WHERE auction_id = $1
            AND status = 'published'

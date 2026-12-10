@@ -52,6 +52,7 @@ pub(super) async fn publish_postgres(
              content_last_success_at = $9,
              content_last_error_at = NULL,
              content_last_error_code = NULL,
+             content_write_intent = NULL,
              last_error_code = NULL,
              last_error_detail = NULL,
              updated_at = $9

@@ -9,6 +9,7 @@ use auction_application::forum::{
 
 use super::super::ForumReplyRuntime;
 use super::super::completion::repository_error;
+use super::proof::{WriteIntentGuard, prove_write_unknown};
 use super::schedule::{completed_scan_times, next_scan_at};
 use crate::worker::diagnostics;
 use crate::worker::forum::sync::links::resolve_public_url;
@@ -89,6 +90,39 @@ pub(super) async fn refresh_fixed_posts(
             system_entries,
         )
         .map_err(|error| repository_error(&error.to_string()))?;
+    // 不变量 4：未知写入门禁下先只读证明全部固定楼层（渲染、库镜像或写前意图之一），
+    // 证明之前绝不发 POST；任一楼层三者皆不等则失败关闭等待人工。证明通过时，已证明的远端内容
+    // 与清门禁、清意图同事务落为镜像（不变量：任意时刻远端内容 ∈ {库镜像, 当前意图}），
+    // 之后与本轮渲染不同的楼层经正常编辑路径写入（仍先登记新意图）。
+    // 不推进 content_revision：这是同一领取内的镜像修正，围栏由 token、owner、fencing、租约
+    // 与存储 UPDATE 的当前 revision 条件保证；不推进也避免与暂存进度的 revision_advanced 叠加。
+    // 采纳后若本轮失败收口仍用领取时的旧副本再置 write_unknown，远端等于已持久化镜像，
+    // 下一轮经镜像候选即可证明，不会死锁。
+    if topic.content_last_error_code.as_deref() == Some("write_unknown") {
+        let (proven_catalog, proven_system_log) =
+            prove_write_unknown(runtime, &topic, &catalog, &system_log).await?;
+        runtime
+            .store
+            .clear_content_write_gate(
+                topic.clone(),
+                proven_catalog.clone(),
+                proven_system_log.clone(),
+                clock.now(),
+            )
+            .await?;
+        // 持久化成功之后才同步内存副本，使后续“渲染 ≠ 镜像”直接反映远端真实内容。
+        topic.title = proven_catalog.title;
+        topic.catalog_body = proven_catalog.body;
+        topic.system_log_body = proven_system_log.body;
+        for (previous, page) in
+            topic.catalog_continuation.iter_mut().zip(proven_catalog.catalog_continuation)
+        {
+            previous.body = page.body;
+        }
+        topic.content_last_error_code = None;
+        topic.content_write_intent = None;
+    }
+    let intent = WriteIntentGuard::new(&catalog, &system_log, clock);
     let catalog_changed = catalog.title != topic.title
         || !forum_post_bodies_match(&catalog.body, &topic.catalog_body);
     let continuation_changed = catalog
@@ -98,14 +132,12 @@ pub(super) async fn refresh_fixed_posts(
         .any(|(page, previous)| !forum_post_bodies_match(&page.body, &previous.body));
     let system_log_changed = !forum_post_bodies_match(&system_log.body, &topic.system_log_body);
     let floor_changed = processed_through_post_number_i32 != topic.processed_through_post_number;
-    let reconciliation_only = topic.content_last_error_code.as_deref() == Some("write_unknown");
-    if reconciliation_only || confirmed_terminal_version.is_some() {
+    if confirmed_terminal_version.is_some() {
         // 准备完成终态刷新时，即使本地正文相同也须确认全部固定帖，不能用 live 镜像伪造完成。
-        // 未知结果不能仅凭本轮固定帖身份收敛，否则会把期间尚未发送的新出价镜像吞掉。
-        // 启用校验时须逐字回读；关闭时保留未知门禁，两种模式下都绝不重发未知 POST。
         reconcile_or_edit_fixed_post(
             runtime,
             &topic,
+            &intent,
             &topic.catalog_post_id,
             Some(ForumTopicMetadata {
                 title: Some(catalog.title.clone()),
@@ -118,6 +150,7 @@ pub(super) async fn refresh_fixed_posts(
         reconcile_or_edit_fixed_post(
             runtime,
             &topic,
+            &intent,
             &topic.system_log_post_id,
             None,
             system_log.clone(),
@@ -125,15 +158,15 @@ pub(super) async fn refresh_fixed_posts(
         )
         .await?;
     }
-    // 续页同样受逐帖证明与未知写入栅栏保护；全部页面证明齐备后才推进本地版本/水位。
+    // 续页同样受逐帖证明与写前意图保护；全部页面证明齐备后才推进本地版本/水位。
     for (page, previous) in catalog.catalog_continuation.iter().zip(&topic.catalog_continuation) {
-        if reconciliation_only
-            || confirmed_terminal_version.is_some()
+        if confirmed_terminal_version.is_some()
             || !forum_post_bodies_match(&page.body, &previous.body)
         {
             reconcile_or_edit_fixed_post(
                 runtime,
                 &topic,
+                &intent,
                 &previous.post_id,
                 None,
                 page.clone(),
@@ -173,10 +206,11 @@ pub(super) async fn refresh_fixed_posts(
         write_progress.confirm_write();
         return Ok(RefreshOutcome::completed(next_scan_at));
     }
-    if catalog_changed && !reconciliation_only && confirmed_terminal_version.is_none() {
+    if catalog_changed && confirmed_terminal_version.is_none() {
         reconcile_or_edit_fixed_post(
             runtime,
             &topic,
+            &intent,
             &topic.catalog_post_id,
             Some(ForumTopicMetadata {
                 title: Some(catalog.title.clone()),
@@ -187,10 +221,11 @@ pub(super) async fn refresh_fixed_posts(
         )
         .await?;
     }
-    if system_log_changed && !reconciliation_only && confirmed_terminal_version.is_none() {
+    if system_log_changed && confirmed_terminal_version.is_none() {
         reconcile_or_edit_fixed_post(
             runtime,
             &topic,
+            &intent,
             &topic.system_log_post_id,
             None,
             system_log.clone(),
@@ -232,14 +267,14 @@ pub(super) async fn refresh_fixed_posts(
 async fn reconcile_or_edit_fixed_post(
     runtime: &ForumReplyRuntime,
     topic: &auction_application::forum::ForumReplyTopic,
+    intent: &WriteIntentGuard<'_>,
     post_id: &str,
     metadata: Option<ForumTopicMetadata>,
     expected: ForumRenderedPost,
     write_progress: &ForumWriteProgress,
 ) -> Result<(), ApplicationError> {
-    // 未知写入始终只读核对，即使日常正文回读被关闭也不能凭帖子身份放行。
-    if runtime.verify_post_body || topic.content_last_error_code.as_deref() == Some("write_unknown")
-    {
+    // 门禁已在 refresh_fixed_posts 的只读证明中清除；这里只负责日常读回比较。
+    if runtime.verify_post_body {
         let current = runtime
             .writer
             .read_post(topic.world, topic.thread_id.clone(), post_id.to_owned())
@@ -249,15 +284,8 @@ async fn reconcile_or_edit_fixed_post(
             return Ok(());
         }
     }
-    // 关闭正文校验不等于证明历史 POST 已完成；保留未知门禁，不重发，也不吞掉新的待发布镜像。
-    if topic.content_last_error_code.as_deref() == Some("write_unknown") {
-        return Err(auction_application::forum::ForumRemoteError::new(
-            "write_unknown",
-            false,
-            true,
-        )
-        .into());
-    }
+    // 不变量 4：第一次 POST 之前先在围栏下登记写前意图；登记失败不发 POST。
+    intent.ensure_registered(runtime, topic).await?;
     let verification = runtime.verify_post_body.then(|| (expected.body.clone(), metadata.clone()));
     let proof = runtime
         .writer

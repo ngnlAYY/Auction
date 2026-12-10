@@ -49,7 +49,7 @@ VALUES (76, 'breaking');
 
 ## 索引
 
-当前 head 为 `000158`，与[ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json)的 `database_schema_version` 一致；新增迁移必须同时推进这两处。
+当前 head 为 `000159`，与[ops/deploy/retention-policy.v2.json](../../ops/deploy/retention-policy.v2.json)的 `database_schema_version` 一致；新增迁移必须同时推进这两处。
 
 | 版本 | 主题 |
 | --- | --- |
@@ -211,3 +211,4 @@ VALUES (76, 'breaking');
 | 000156 | 寄售订单持久行：新表 `consignment_order_heads`（每合同一行：订单态闭集、投影口径版本，`(order_state, projection_version)` 索引），只由订单阶段唯一入口与 `refresh-order-heads` 写入、不回填；运行账号 `SELECT`、`INSERT` 与两列列级 `UPDATE`，触发器拒绝删除、清空与改合同；授权入口再包装 `000155`；登记 breaking |
 | 000157 | 寄售市场扩展：挂单公开备注与允许砍价开关（匿名挂单恒禁议价）、只追加买家-卖家留言表 `consignment_listing_comments`、双视角砍价表 `consignment_offers`、用户寄售 MoogleMail 通知偏好四列与互动指令/回执约束扩展；登记 breaking |
 | 000158 | 寄售公开问答与未登录留言：`consignment_listing_comments` 放宽 `buyer_user_id`/`author_user_id` 可空并新增不可伪造的 `thread_id` 与安全访客称呼列（确定性回填历史 `thread_id = buyer_user_id` 后重建只追加触发器与线程索引）；`consignment_commands` v2 放行 `anonymous` 的 `create_comment` 并兼容 `000157` 与新回执；登记 breaking |
+| 000159 | 论坛固定楼层写前意图：`auction_forum_sync.content_write_intent`（jsonb，可空，`kind` 闭集 `contents`/`legacy_unknown`）；迁移把 `content_claim_token` 非空的旧版在途领取保守标记为 `legacy_unknown`；登记 breaking |

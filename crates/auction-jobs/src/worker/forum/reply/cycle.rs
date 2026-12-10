@@ -151,7 +151,11 @@ where
     let mut seen_auctions = HashSet::new();
     let mut processed = 0_u16;
     let mut topic_failed = false;
-    while processed < batch_size && !worker.control.is_draining() {
+    // 周期内逐项复核外部访问暂停（投递与寄售循环同口径），暂停后不再领取。
+    while processed < batch_size
+        && !worker.control.is_draining()
+        && !worker.external_access_paused()
+    {
         let available_worlds =
             [auction_domain::SettlementWorld::Main, auction_domain::SettlementWorld::Isekai]
                 .into_iter()
@@ -261,6 +265,11 @@ where
         }
         // 尚未读取远端或导入命令，drain 后保留原租约等待恢复，不清除历史未知写入门禁。
         if worker.control.is_draining() {
+            break;
+        }
+        // 领取之后、任何远端请求之前复核暂停：保留租约且不写库。尚未登记写前意图，
+        // 因此该陈旧 claim 重领时不会被标成 write_unknown，既有门禁码也保持原值。
+        if worker.external_access_paused() {
             break;
         }
         if !seen_auctions.insert(topic.auction_id) {

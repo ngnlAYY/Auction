@@ -3,8 +3,8 @@
 use auction_application::core::ApplicationFuture;
 use auction_application::forum::{
     ForumAuctionSnapshot, ForumBidCommandRecord, ForumBidderIdentity, ForumCommandOutcome,
-    ForumCommandStart, ForumLotTarget, ForumRenderedPost, ForumRenderedThread, ForumReplyStore,
-    ForumReplyTopic, NotifySubscription,
+    ForumCommandStart, ForumFixedPostContents, ForumLotTarget, ForumRenderedPost,
+    ForumRenderedThread, ForumReplyStore, ForumReplyTopic, NotifySubscription,
 };
 use auction_domain::{AuctionId, LotId, SettlementWorld, UserId};
 use auction_time::Timestamp;
@@ -20,6 +20,7 @@ mod identity;
 mod queries;
 mod subscribe;
 mod validation;
+mod write_intent;
 
 use commands::{begin_command_postgres, finish_command_postgres};
 use fixed_posts::{
@@ -38,6 +39,9 @@ use validation::{
     MAX_PLAYER_NAME_BYTES, MAX_REPLY_BATCH_SIZE, MAX_THREAD_ID_BYTES, valid_command_record,
     valid_decimal_id, valid_optional_text, valid_processed_through, valid_text, valid_topic_layout,
     valid_topic_lease,
+};
+use write_intent::{
+    clear_content_write_gate_postgres, register_content_write_intent_postgres, valid_intent,
 };
 
 impl ForumReplyStore for DatabaseStore {
@@ -268,6 +272,51 @@ impl ForumReplyStore for DatabaseStore {
                 &system_log,
                 processed_through_post_number,
                 updated_at,
+            )
+            .await
+        })
+    }
+
+    fn register_content_write_intent(
+        &self,
+        topic: ForumReplyTopic,
+        intent: ForumFixedPostContents,
+        registered_at: Timestamp,
+    ) -> ApplicationFuture<'_, ()> {
+        Box::pin(async move {
+            if !valid_topic_lease(&topic, registered_at)
+                || !valid_topic_layout(&topic)
+                || !valid_intent(&topic, &intent)
+                || registered_at.timestamp_nanos_opt().is_none()
+            {
+                return Err(storage_error("论坛固定楼层写前意图参数无效"));
+            }
+            register_content_write_intent_postgres(self, &topic, &intent, registered_at).await
+        })
+    }
+
+    fn clear_content_write_gate(
+        &self,
+        topic: ForumReplyTopic,
+        proven_catalog: ForumRenderedThread,
+        proven_system_log: ForumRenderedPost,
+        cleared_at: Timestamp,
+    ) -> ApplicationFuture<'_, ()> {
+        Box::pin(async move {
+            if !valid_topic_lease(&topic, cleared_at)
+                || !valid_topic_layout(&topic)
+                || !super::sync::valid_fixed_post_update(&proven_catalog, &proven_system_log)
+                || proven_catalog.catalog_continuation.len() != topic.catalog_continuation.len()
+                || cleared_at.timestamp_nanos_opt().is_none()
+            {
+                return Err(storage_error("论坛未知写入对账参数无效"));
+            }
+            clear_content_write_gate_postgres(
+                self,
+                &topic,
+                &proven_catalog,
+                &proven_system_log,
+                cleared_at,
             )
             .await
         })

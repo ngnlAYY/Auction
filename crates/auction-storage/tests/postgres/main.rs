@@ -22,6 +22,7 @@ mod collection_cod;
 mod collection_wait;
 mod delivery;
 mod disposition_reads;
+mod fixed_post_write_intent;
 mod forum_reply_targets;
 mod forum_sync_preview;
 mod fulfillment;

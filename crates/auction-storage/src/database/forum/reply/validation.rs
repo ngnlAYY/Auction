@@ -108,6 +108,7 @@ mod tests {
             content_claim_fencing: 1,
             content_lease_until: now + Duration::seconds(30),
             content_last_error_code: None,
+            content_write_intent: None,
         }
     }
 

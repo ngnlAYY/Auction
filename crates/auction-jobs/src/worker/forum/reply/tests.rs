@@ -24,15 +24,16 @@ use auction_application::external_metrics::ForumTopicScanMode;
 use auction_application::forum::{
     ForumAuctionSnapshot, ForumBidCommandRecord, ForumBidderIdentity, ForumCatalogLayout,
     ForumCommandOutcome, ForumCommandStart, ForumCommandStatus, ForumCredentialAvailability,
-    ForumLotTarget, ForumPostWriter, ForumPublishedPost, ForumReadPost, ForumRemoteError,
-    ForumRenderError, ForumRenderedPost, ForumRenderedThread, ForumRenderer, ForumReplyPhase,
-    ForumReplyStore, ForumReplyTopic, ForumSystemLogEntry, ForumTopicCursor, ForumTopicMetadata,
-    ForumTopicReader, ForumTopicScan, ForumWriteProgress, NotifySubscription, forum_catalog_marker,
-    forum_system_log_marker,
+    ForumFixedPostContents, ForumLotTarget, ForumPostWriter, ForumPublishedPost, ForumReadPost,
+    ForumRemoteError, ForumRenderError, ForumRenderedPost, ForumRenderedThread, ForumRenderer,
+    ForumReplyPhase, ForumReplyStore, ForumReplyTopic, ForumSystemLogEntry, ForumTopicCursor,
+    ForumTopicMetadata, ForumTopicReader, ForumTopicScan, ForumWriteProgress, NotifySubscription,
+    forum_catalog_marker, forum_system_log_marker,
 };
 use auction_application::public::{
     PublicEquipmentGameLink, PublicEquipmentLinkResolver, PublicEquipmentLinkTarget,
 };
+use auction_application::runtime_switches::RuntimeSwitches;
 use auction_domain::{
     AuctionId, AuctionRules, AuctionStatus, BidAmount, BidId, CompetitionPlan, CompetitionTrigger,
     LotBidState, LotId, SettlementWorld, UserId,
@@ -42,7 +43,9 @@ use uuid::Uuid;
 
 use super::{FinalScanSchedule, ForumReplyPorts, ForumReplyRuntime, run_cycle};
 use crate::worker::PersistentWorker;
-use crate::worker::runtime::test_fixture::{PausedClock, base_time, unavailable, worker};
+use crate::worker::runtime::test_fixture::{
+    PausedClock, base_time, install_pause, unavailable, worker,
+};
 
 const TITLE: &str = "Fixture auction";
 const CATALOG_BODY: &str = "catalog body";
@@ -84,6 +87,7 @@ fn topic(auction_id: AuctionId, reply_phase: ForumReplyPhase) -> ForumReplyTopic
         content_claim_fencing: 1,
         content_lease_until: at(LEASE),
         content_last_error_code: None,
+        content_write_intent: None,
     }
 }
 
@@ -116,6 +120,10 @@ struct FakeReplyStore {
     begun: Mutex<Vec<ForumBidCommandRecord>>,
     /// 收口的命令状态与错误码。
     finished: Mutex<Vec<(String, String)>>,
+    /// 写前意图登记、门禁清除与远端读写的先后顺序，与脚本化写入替身共享。
+    events: Arc<Mutex<Vec<String>>>,
+    /// 领取成功之后立即把外部访问置为暂停，模拟领取与外呼之间发生的暂停。
+    pause_on_claim: Mutex<Option<RuntimeSwitches>>,
 }
 
 impl FakeReplyStore {
@@ -132,6 +140,8 @@ impl FakeReplyStore {
             start_price: BidAmount::new(50_000).unwrap(),
             begun: Mutex::new(Vec::new()),
             finished: Mutex::new(Vec::new()),
+            events: Arc::new(Mutex::new(Vec::new())),
+            pause_on_claim: Mutex::new(None),
         }
     }
 
@@ -215,6 +225,11 @@ impl ForumReplyStore for FakeReplyStore {
             topic.content_last_error_code = row.last_error.clone();
             self.claims.lock().unwrap().push((now, topic.auction_id));
             claimed.push(topic);
+        }
+        if !claimed.is_empty()
+            && let Some(switches) = self.pause_on_claim.lock().unwrap().as_ref()
+        {
+            install_pause(switches, true);
         }
         Box::pin(async move { Ok(claimed) })
     }
@@ -367,6 +382,42 @@ impl ForumReplyStore for FakeReplyStore {
         _updated_at: Timestamp,
     ) -> ApplicationFuture<'_, ()> {
         // 部分进度保留当前 claim；随后的失败处置负责释放并写入重试水位。
+        Box::pin(async { Ok(()) })
+    }
+
+    fn register_content_write_intent(
+        &self,
+        topic: ForumReplyTopic,
+        intent: ForumFixedPostContents,
+        _registered_at: Timestamp,
+    ) -> ApplicationFuture<'_, ()> {
+        self.events.lock().unwrap().push("register".to_owned());
+        // 与存储一致：意图持久化在行上，跨领取保留。
+        self.update(topic.auction_id, |row| row.topic.content_write_intent = Some(intent));
+        Box::pin(async { Ok(()) })
+    }
+
+    fn clear_content_write_gate(
+        &self,
+        topic: ForumReplyTopic,
+        proven_catalog: ForumRenderedThread,
+        proven_system_log: ForumRenderedPost,
+        _cleared_at: Timestamp,
+    ) -> ApplicationFuture<'_, ()> {
+        self.events.lock().unwrap().push("clear".to_owned());
+        // 与存储一致：已证明内容同事务落为镜像，并清除门禁与意图。
+        self.update(topic.auction_id, |row| {
+            row.last_error = None;
+            row.topic.content_write_intent = None;
+            row.topic.title = proven_catalog.title;
+            row.topic.catalog_body = proven_catalog.body;
+            row.topic.system_log_body = proven_system_log.body;
+            for (previous, page) in
+                row.topic.catalog_continuation.iter_mut().zip(proven_catalog.catalog_continuation)
+            {
+                previous.body = page.body;
+            }
+        });
         Box::pin(async { Ok(()) })
     }
 
@@ -1016,4 +1067,394 @@ async fn forum_start_bids_the_opening_bid_only_on_lots_without_bids() {
         assert_eq!(*commands.amounts.lock().unwrap(), [2_000]);
         assert_eq!(*store.finished.lock().unwrap(), [(status.to_owned(), error_code.to_owned())]);
     }
+}
+
+/// 按帖子 ID 保存远端内容的写入替身；读写顺序记入与存储替身共享的事件表，编辑会更新远端。
+struct ScriptedWriter {
+    events: Arc<Mutex<Vec<String>>>,
+    remote: Mutex<HashMap<String, ForumReadPost>>,
+    /// 为 true 时编辑失败且不落地（模拟 POST 落地之前被终止）。
+    fail_edits: Mutex<bool>,
+    /// 累计读次数与失败起点：序号不小于该值的读取失败（模拟证明之后的读回失败）。
+    reads: Mutex<usize>,
+    fail_reads_from: Mutex<Option<usize>>,
+}
+
+impl ScriptedWriter {
+    fn new(events: Arc<Mutex<Vec<String>>>, remote: HashMap<String, ForumReadPost>) -> Self {
+        Self {
+            events,
+            remote: Mutex::new(remote),
+            fail_edits: Mutex::new(false),
+            reads: Mutex::new(0),
+            fail_reads_from: Mutex::new(None),
+        }
+    }
+}
+
+impl ForumPostWriter for ScriptedWriter {
+    fn reply_topic(
+        &self,
+        _world: SettlementWorld,
+        _thread_id: String,
+        _body: ForumRenderedPost,
+        _progress: ForumWriteProgress,
+    ) -> ApplicationFuture<'_, ForumPublishedPost> {
+        unavailable()
+    }
+
+    fn edit_post(
+        &self,
+        _world: SettlementWorld,
+        thread_id: String,
+        post_id: String,
+        metadata: Option<ForumTopicMetadata>,
+        body: ForumRenderedPost,
+        _progress: ForumWriteProgress,
+    ) -> ApplicationFuture<'_, ForumPublishedPost> {
+        self.events.lock().unwrap().push(format!("edit:{post_id}"));
+        if *self.fail_edits.lock().unwrap() {
+            return unavailable();
+        }
+        self.remote
+            .lock()
+            .unwrap()
+            .insert(post_id.clone(), ForumReadPost { body: body.body, metadata });
+        Box::pin(async move { Ok(ForumPublishedPost { thread_id, post_id }) })
+    }
+
+    fn read_post(
+        &self,
+        _world: SettlementWorld,
+        _thread_id: String,
+        post_id: String,
+    ) -> ApplicationFuture<'_, ForumReadPost> {
+        self.events.lock().unwrap().push(format!("read:{post_id}"));
+        let index = {
+            let mut reads = self.reads.lock().unwrap();
+            *reads += 1;
+            *reads - 1
+        };
+        if self.fail_reads_from.lock().unwrap().is_some_and(|from| index >= from) {
+            return unavailable();
+        }
+        match self.remote.lock().unwrap().get(&post_id).cloned() {
+            Some(post) => Box::pin(async move { Ok(post) }),
+            None => unavailable(),
+        }
+    }
+}
+
+fn remote_catalog(body: &str, title: &str, description: &str) -> ForumReadPost {
+    ForumReadPost {
+        body: body.to_owned(),
+        metadata: Some(ForumTopicMetadata {
+            title: Some(title.to_owned()),
+            description: Some(description.to_owned()),
+        }),
+    }
+}
+
+fn remote_system_log(body: &str) -> ForumReadPost {
+    ForumReadPost { body: body.to_owned(), metadata: None }
+}
+
+fn intent_contents(catalog_body: &str, continuation: Vec<String>) -> ForumFixedPostContents {
+    ForumFixedPostContents {
+        title: "intent title".to_owned(),
+        description: "intent description".to_owned(),
+        catalog_body: catalog_body.to_owned(),
+        continuation_bodies: continuation,
+        system_log_body: SYSTEM_LOG_BODY.to_owned(),
+    }
+}
+
+/// 以 `write_unknown` 门禁领取一个主题并跑一轮；返回事件顺序与持久化的失败码。
+async fn run_write_unknown_cycle(
+    mirror_catalog_body: &str,
+    intent: Option<ForumFixedPostContents>,
+    remote_catalog_post: ForumReadPost,
+    remote_system_log_post: ForumReadPost,
+) -> (Vec<String>, Option<String>) {
+    let auction_id = AuctionId::new();
+    let mut gated = topic(auction_id, ForumReplyPhase::Normal);
+    gated.catalog_body = mirror_catalog_body.to_owned();
+    gated.content_write_intent = intent;
+    let mut gated_row = row(gated, before(Duration::from_secs(1)));
+    gated_row.last_error = Some("write_unknown".to_owned());
+    let store = Arc::new(FakeReplyStore::new(vec![gated_row], Vec::new()));
+    let writer = Arc::new(ScriptedWriter::new(
+        store.events.clone(),
+        HashMap::from([
+            (CATALOG_POST_ID.to_owned(), remote_catalog_post),
+            (SYSTEM_LOG_POST_ID.to_owned(), remote_system_log_post),
+        ]),
+    ));
+    let ports = Arc::new(InertForumPorts);
+    let runtime = ForumReplyRuntime::new(
+        ForumReplyPorts {
+            store: store.clone(),
+            credential_availability: ports.clone(),
+            reader: Arc::new(FakeTopicReader::default()),
+            writer,
+            renderer: Arc::new(UnchangedRenderer),
+            equipment_links: ports.clone(),
+            commands: ports,
+        },
+        10,
+        Duration::from_secs(60),
+        None,
+    )
+    .unwrap();
+    let clock = Arc::new(PausedClock::new(base_time()));
+    let worker = Arc::new(PersistentWorker { forum_reply: Some(runtime), ..worker(clock) });
+    run_reply_cycle(&worker).await;
+    let events = store.events.lock().unwrap().clone();
+    let (_, last_error) = store.persisted(auction_id);
+    (events, last_error)
+}
+
+fn index_of(events: &[String], name: &str) -> usize {
+    events.iter().position(|event| event == name).unwrap_or(usize::MAX)
+}
+
+#[tokio::test(start_paused = true)]
+async fn write_unknown_clears_when_remote_equals_current_render() {
+    let (events, last_error) = run_write_unknown_cycle(
+        CATALOG_BODY,
+        None,
+        remote_catalog(CATALOG_BODY, TITLE, ""),
+        remote_system_log(SYSTEM_LOG_BODY),
+    )
+    .await;
+    assert_eq!(events, ["read:7000001", "read:7000002", "clear"]);
+    assert_eq!(last_error, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn write_unknown_clears_when_remote_equals_previous_mirror_then_edits_after_intent() {
+    // 远端仍是库里上次成功写入的镜像（首帖描述不参与镜像证明）：证明通过后经正常路径编辑。
+    let (events, last_error) = run_write_unknown_cycle(
+        "old catalog",
+        None,
+        remote_catalog("old catalog", TITLE, "any description"),
+        remote_system_log(SYSTEM_LOG_BODY),
+    )
+    .await;
+    assert_eq!(last_error, None);
+    // 证明（只读）先于清门禁，清门禁先于登记意图，登记先于唯一的编辑。
+    assert!(index_of(&events, "clear") > index_of(&events, "read:7000002"));
+    assert!(index_of(&events, "register") > index_of(&events, "clear"));
+    assert!(index_of(&events, "edit:7000001") > index_of(&events, "register"));
+    assert_eq!(events.iter().filter(|event| event.starts_with("edit:")).count(), 1);
+    assert_eq!(events.iter().filter(|event| *event == "register").count(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn write_unknown_clears_when_remote_equals_write_intent_and_rewrites_to_render() {
+    // 渲染等于镜像，但远端是上次未知写入的意图内容：不能因渲染等于镜像而跳过编辑。
+    let (events, last_error) = run_write_unknown_cycle(
+        CATALOG_BODY,
+        Some(intent_contents("intent catalog", Vec::new())),
+        remote_catalog("intent catalog", "intent title", "intent description"),
+        remote_system_log(SYSTEM_LOG_BODY),
+    )
+    .await;
+    assert_eq!(last_error, None);
+    assert!(index_of(&events, "clear") < index_of(&events, "register"));
+    assert!(index_of(&events, "register") < index_of(&events, "edit:7000001"));
+    assert!(!events.iter().any(|event| event == "edit:7000002"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn write_unknown_stays_gated_without_posting_when_no_proof_matches() {
+    let (events, last_error) = run_write_unknown_cycle(
+        "old catalog",
+        Some(intent_contents("intent catalog", Vec::new())),
+        remote_catalog("third party edit", TITLE, ""),
+        remote_system_log(SYSTEM_LOG_BODY),
+    )
+    .await;
+    assert_eq!(last_error.as_deref(), Some("write_unknown"));
+    assert!(
+        events.iter().all(|event| event.starts_with("read:")),
+        "证明失败前后都不得登记意图、清门禁或编辑: {events:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn write_unknown_ignores_intent_with_mismatched_page_count() {
+    // 意图记录了一页续页而当前布局没有续页：意图不可信，不得用于证明。
+    let (events, last_error) = run_write_unknown_cycle(
+        "old catalog",
+        Some(intent_contents("intent catalog", vec!["extra page".to_owned()])),
+        remote_catalog("intent catalog", "intent title", "intent description"),
+        remote_system_log(SYSTEM_LOG_BODY),
+    )
+    .await;
+    assert_eq!(last_error.as_deref(), Some("write_unknown"));
+    assert!(events.iter().all(|event| event.starts_with("read:")));
+}
+
+#[tokio::test(start_paused = true)]
+async fn paused_external_access_stops_reply_cycle_before_claiming() {
+    let auction_id = AuctionId::new();
+    let store = Arc::new(FakeReplyStore::new(
+        vec![row(topic(auction_id, ForumReplyPhase::Normal), before(Duration::from_secs(1)))],
+        Vec::new(),
+    ));
+    let worker = reply_worker(store.clone(), FakeTopicReader::default());
+    install_pause(&worker.switches, true);
+
+    let outcome = run_reply_cycle(&worker).await;
+
+    assert!(outcome.result.is_ok());
+    assert!(store.attempts().is_empty(), "暂停期间不得领取论坛主题");
+}
+
+#[tokio::test(start_paused = true)]
+async fn pause_after_claim_keeps_lease_and_skips_remote_requests() {
+    let auction_id = AuctionId::new();
+    let store = Arc::new(FakeReplyStore::new(
+        vec![row(topic(auction_id, ForumReplyPhase::Normal), before(Duration::from_secs(1)))],
+        Vec::new(),
+    ));
+    let worker = reply_worker(store.clone(), FakeTopicReader::default());
+    *store.pause_on_claim.lock().unwrap() = Some(worker.switches.clone());
+
+    let outcome = run_reply_cycle(&worker).await;
+
+    assert!(outcome.result.is_ok());
+    assert_eq!(store.claims().len(), 1);
+    // 租约保留、没有失败码与重试水位变化，也没有登记意图或任何远端读写。
+    store.update(auction_id, |row| assert!(row.leased));
+    assert_eq!(store.persisted(auction_id).1, None);
+    assert!(store.events.lock().unwrap().is_empty());
+}
+
+/// 跨轮场景的脚本：远端首帖是上一任的意图 R1，库镜像是更早的内容 X，本轮渲染是 R2，
+/// 行处于 `write_unknown` 门禁且持有意图 R1。
+struct CrossRound {
+    auction_id: AuctionId,
+    store: Arc<FakeReplyStore>,
+    writer: Arc<ScriptedWriter>,
+    worker: Arc<PersistentWorker<PausedClock>>,
+}
+
+fn cross_round(verify_post_body: bool) -> CrossRound {
+    let auction_id = AuctionId::new();
+    let mut gated = topic(auction_id, ForumReplyPhase::Normal);
+    gated.catalog_body = "old catalog".to_owned();
+    gated.content_write_intent = Some(intent_contents("intent catalog", Vec::new()));
+    let mut gated_row = row(gated, before(Duration::from_secs(1)));
+    gated_row.last_error = Some("write_unknown".to_owned());
+    let store = Arc::new(FakeReplyStore::new(vec![gated_row], Vec::new()));
+    let writer = Arc::new(ScriptedWriter::new(
+        store.events.clone(),
+        HashMap::from([
+            (
+                CATALOG_POST_ID.to_owned(),
+                remote_catalog("intent catalog", "intent title", "intent description"),
+            ),
+            (SYSTEM_LOG_POST_ID.to_owned(), remote_system_log(SYSTEM_LOG_BODY)),
+        ]),
+    ));
+    let ports = Arc::new(InertForumPorts);
+    let runtime = ForumReplyRuntime::new(
+        ForumReplyPorts {
+            store: store.clone(),
+            credential_availability: ports.clone(),
+            reader: Arc::new(FakeTopicReader::default()),
+            writer: writer.clone(),
+            renderer: Arc::new(UnchangedRenderer),
+            equipment_links: ports.clone(),
+            commands: ports,
+        },
+        10,
+        Duration::from_secs(60),
+        None,
+    )
+    .unwrap()
+    .with_post_body_verification(verify_post_body);
+    let clock = Arc::new(PausedClock::new(base_time()));
+    let worker = Arc::new(PersistentWorker { forum_reply: Some(runtime), ..worker(clock) });
+    CrossRound { auction_id, store, writer, worker }
+}
+
+/// 模拟租约过期后的重领：行回到可领取状态，且因持有意图被固定为 `write_unknown`。
+fn expire_lease_as_write_unknown(round: &CrossRound) {
+    round.store.update(round.auction_id, |row| {
+        row.leased = false;
+        row.next_scan_at = before(Duration::from_secs(1));
+        row.last_error = Some("write_unknown".to_owned());
+    });
+    round.store.events.lock().unwrap().clear();
+}
+
+fn mirror_of(store: &FakeReplyStore, auction_id: AuctionId) -> (String, String, bool) {
+    let rows = store.rows.lock().unwrap();
+    let row = rows.iter().find(|row| row.topic.auction_id == auction_id).unwrap();
+    (
+        row.topic.title.clone(),
+        row.topic.catalog_body.clone(),
+        row.topic.content_write_intent.is_some(),
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn write_unknown_proof_via_intent_survives_abort_before_next_post() {
+    let round = cross_round(false);
+    *round.writer.fail_edits.lock().unwrap() = true;
+
+    run_reply_cycle(&round.worker).await;
+
+    // 证明只读先行；清门禁后才登记新意图 R2，编辑未落地即结束本轮。
+    let events = round.store.events.lock().unwrap().clone();
+    assert_eq!(&events[..3], ["read:7000001", "read:7000002", "clear"]);
+    assert!(index_of(&events, "register") > index_of(&events, "clear"));
+    // 已证明的远端内容（意图 R1）已落为镜像，新意图 R2 在库。
+    assert_eq!(
+        mirror_of(&round.store, round.auction_id),
+        ("intent title".to_owned(), "intent catalog".to_owned(), true)
+    );
+
+    // 再次被终止后重领：远端 R1 等于库镜像，门禁下仍可证明并完成编辑。
+    expire_lease_as_write_unknown(&round);
+    *round.writer.fail_edits.lock().unwrap() = false;
+    run_reply_cycle(&round.worker).await;
+
+    let events = round.store.events.lock().unwrap().clone();
+    assert_eq!(&events[..3], ["read:7000001", "read:7000002", "clear"]);
+    assert!(index_of(&events, "clear") < index_of(&events, "register"));
+    assert!(index_of(&events, "register") < index_of(&events, "edit:7000001"));
+    assert_eq!(round.store.persisted(round.auction_id).1, None);
+    let remote = round.writer.remote.lock().unwrap();
+    assert_eq!(remote[CATALOG_POST_ID].body, CATALOG_BODY);
+}
+
+#[tokio::test(start_paused = true)]
+async fn write_unknown_proof_via_intent_survives_read_back_failure() {
+    // 读回失败只在开启正文校验时出现。
+    let round = cross_round(true);
+    // 前两次读取是证明；证明之后的读回失败，此时没有未确认写入。
+    *round.writer.fail_reads_from.lock().unwrap() = Some(2);
+
+    run_reply_cycle(&round.worker).await;
+
+    // 已证明内容已落为镜像、意图已清空；失败收口沿用领取时的旧副本，门禁被再次置上。
+    assert_eq!(
+        mirror_of(&round.store, round.auction_id),
+        ("intent title".to_owned(), "intent catalog".to_owned(), false)
+    );
+    assert_eq!(round.store.persisted(round.auction_id).1.as_deref(), Some("write_unknown"));
+    assert!(!round.store.events.lock().unwrap().iter().any(|event| event.starts_with("edit:")));
+
+    // 下一轮读取恢复：远端等于库镜像，证明通过并完成编辑。
+    expire_lease_as_write_unknown(&round);
+    *round.writer.fail_reads_from.lock().unwrap() = None;
+    run_reply_cycle(&round.worker).await;
+
+    let events = round.store.events.lock().unwrap().clone();
+    assert_eq!(&events[..3], ["read:7000001", "read:7000002", "clear"]);
+    assert_eq!(round.store.persisted(round.auction_id).1, None);
 }

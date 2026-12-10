@@ -8,6 +8,7 @@ use auction_domain::{AuctionId, BidAmount, LotId};
 use uuid::Uuid;
 
 use super::validation::{MAX_FIXED_POST_ID_BYTES, MAX_THREAD_ID_BYTES, parse_world};
+use super::write_intent::decode_intent;
 use crate::database::DatabaseStore;
 use crate::database::forum::sync::validation::valid_decimal_id;
 use crate::database::storage_error;
@@ -38,8 +39,10 @@ pub(super) async fn claim_published_topics_postgres(
                 sync.catalog_post_id, sync.system_log_post_id,
                 sync.title, sync.body, sync.system_log_body, sync.content_revision,
                 sync.processed_through_post_number,
-                CASE WHEN sync.content_claim_token IS NOT NULL THEN 'write_unknown'
+                CASE WHEN sync.content_claim_token IS NOT NULL
+                          AND sync.content_write_intent IS NOT NULL THEN 'write_unknown'
                      ELSE sync.content_last_error_code END AS content_last_error_code,
+                sync.content_write_intent::text AS content_write_intent,
                 sync.catalog_page_count, sync.catalog_layout
          FROM public.auction_forum_sync AS sync
          JOIN public.auctions AS auction ON auction.id = sync.auction_id
@@ -110,6 +113,9 @@ pub(super) async fn claim_published_topics_postgres(
         let content_last_error_code: Option<String> = row
             .try_get("content_last_error_code")
             .map_err(|error| storage_error_from(error, "读取论坛固定楼层错误码失败"))?;
+        let intent_text: Option<String> = row
+            .try_get("content_write_intent")
+            .map_err(|error| storage_error_from(error, "读取论坛固定楼层写前意图失败"))?;
         let layout: String = row
             .try_get("catalog_layout")
             .map_err(|error| storage_error_from(error, "读取论坛冻结目录布局失败"))?;
@@ -121,12 +127,15 @@ pub(super) async fn claim_published_topics_postgres(
             super::super::catalog::read_pages(&mut transaction, auction_id, catalog_page_count)
                 .await?;
         let content_claim_token = Uuid::new_v4();
-        // 旧 claim 已过期但可能在外部 POST 后崩溃；重新领取时同事务固定未知门禁。
+        // 不变量 4：旧 claim 过期后只有存在写前意图（上一任进入过写关键段，或迁移标记的旧版
+        // 在途领取）才固定未知门禁；意图总先于 POST 持久化，无意图的陈旧 claim 不曾写过，直接重领。
         let claimed = sqlx::query(
             "UPDATE public.auction_forum_sync
              SET content_last_error_at = CASE WHEN content_claim_token IS NOT NULL
+                          AND content_write_intent IS NOT NULL
                      THEN GREATEST(content_last_error_at, $6) ELSE content_last_error_at END,
                  content_last_error_code = CASE WHEN content_claim_token IS NOT NULL
+                          AND content_write_intent IS NOT NULL
                      THEN 'write_unknown' ELSE content_last_error_code END,
                  content_claim_token = $2,
                  content_claim_owner = $3,
@@ -194,6 +203,7 @@ pub(super) async fn claim_published_topics_postgres(
             content_claim_fencing,
             content_lease_until: lease_until,
             content_last_error_code,
+            content_write_intent: decode_intent(intent_text.as_deref()),
         });
     }
     transaction

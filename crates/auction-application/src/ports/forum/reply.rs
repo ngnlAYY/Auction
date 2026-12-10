@@ -181,6 +181,30 @@ pub struct ForumReplyTopic {
     pub content_lease_until: Timestamp,
     /// 上一轮未恢复的安全错误码；`write_unknown` 只能先只读对账，正文是否逐字核对由运行策略决定。
     pub content_last_error_code: Option<String>,
+    /// 领取时持久化的写前意图（上一任持有者打算写入的固定楼层内容）；没有意图、旧版未知标记
+    /// 或意图损坏都是 `None`，此时只能靠本轮渲染与库镜像证明。
+    pub content_write_intent: Option<ForumFixedPostContents>,
+}
+
+/// 写前意图保存的固定楼层完整渲染；正文可能包含公开装备 URL，`Debug` 始终脱敏。
+#[derive(Clone, PartialEq, Eq)]
+pub struct ForumFixedPostContents {
+    pub title: String,
+    pub description: String,
+    pub catalog_body: String,
+    /// 与目录续页一一对应的正文，顺序同 `ForumReplyTopic::catalog_continuation`。
+    pub continuation_bodies: Vec<String>,
+    pub system_log_body: String,
+}
+
+impl fmt::Debug for ForumFixedPostContents {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ForumFixedPostContents")
+            .field("continuation_pages", &self.continuation_bodies.len())
+            .field("bodies", &"[REDACTED]")
+            .finish()
+    }
 }
 
 impl fmt::Debug for ForumReplyTopic {
@@ -205,6 +229,7 @@ impl fmt::Debug for ForumReplyTopic {
             .field("content_claim_fencing", &self.content_claim_fencing)
             .field("content_lease_until", &self.content_lease_until)
             .field("content_last_error_code", &self.content_last_error_code)
+            .field("has_content_write_intent", &self.content_write_intent.is_some())
             .finish()
     }
 }
@@ -413,6 +438,33 @@ pub trait ForumReplyStore: Send + Sync {
         system_log: ForumRenderedPost,
         processed_through_post_number: i32,
         updated_at: Timestamp,
+    ) -> ApplicationFuture<'_, ()>;
+
+    /// 在一次固定楼层刷新里第一次发出编辑 POST 之前登记写前意图：每次刷新至多一次，镜像成功语句或
+    /// 暂存进度清除意图后，同一领取内的下一次刷新重新登记。
+    ///
+    /// 围栏：token、owner、fencing、租约（应用时钟与数据库时钟）、内容 revision 与楼层身份全部匹配，
+    /// 且 `content_last_error_code` 不是 `write_unknown`（门禁未清除时不得覆盖保留的旧意图）；
+    /// 不符返回错误且不修改，调用方不得发出 POST。意图在镜像成功语句里与新镜像同条清除，
+    /// 因此调用方不得把镜像更新挪到编辑中途。
+    fn register_content_write_intent(
+        &self,
+        topic: ForumReplyTopic,
+        intent: ForumFixedPostContents,
+        registered_at: Timestamp,
+    ) -> ApplicationFuture<'_, ()>;
+
+    /// 只读证明通过后，同一事务内把已证明的远端内容写成镜像（标题、正文、系统日志与续页正文；
+    /// 首帖 description 不入库），并清除 `write_unknown` 门禁与写前意图。
+    ///
+    /// 围栏同登记，且要求当前码为 `write_unknown`；不推进 `content_revision`，不改
+    /// `processed_through_post_number` 与同步时间。任一页身份不符整体回滚。
+    fn clear_content_write_gate(
+        &self,
+        topic: ForumReplyTopic,
+        proven_catalog: ForumRenderedThread,
+        proven_system_log: ForumRenderedPost,
+        cleared_at: Timestamp,
     ) -> ApplicationFuture<'_, ()>;
 
     /// 记录远端主题 HTTP 分页总数；失败只影响告警观察，不回滚已完成的扫描。
