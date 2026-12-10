@@ -157,8 +157,10 @@ async fn run_persistent<C: Clock + 'static>(
             ));
         }
         let delivery_worker = Arc::clone(&worker);
+        // 先订阅再由 cycle 复核 is_draining：mark_draining 先于 send(true)，不会漏掉排空。
+        let delivery_drain = drain_sender.subscribe();
         delivery_cycles.spawn(diagnostics::inherit(async move {
-            run_delivery_cycle(delivery_worker.as_ref()).await
+            run_delivery_cycle(delivery_worker.as_ref(), delivery_drain).await
         }));
     }
     let mut delivery_scheduled_wake = tokio::time::Instant::now();
@@ -284,8 +286,9 @@ async fn run_persistent<C: Clock + 'static>(
                     tokio::time::Instant::now().saturating_duration_since(delivery_scheduled_wake),
                 );
                 let delivery_worker = Arc::clone(&worker);
+                let delivery_drain = drain_sender.subscribe();
                 delivery_cycles.spawn(diagnostics::inherit(async move {
-                    run_delivery_cycle(delivery_worker.as_ref()).await
+                    run_delivery_cycle(delivery_worker.as_ref(), delivery_drain).await
                 }));
             }
             result = delivery_cycles.join_next(), if !delivery_cycles.is_empty() => {

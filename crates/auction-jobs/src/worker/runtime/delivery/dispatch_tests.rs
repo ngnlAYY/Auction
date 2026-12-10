@@ -53,6 +53,12 @@ use crate::worker::runtime::test_fixture::{
     worker,
 };
 
+/// 从不发出排空的接收端；发送端常驻静态，避免丢弃后 `changed()` 立即返回而提前退出。
+fn idle_drain() -> tokio::sync::watch::Receiver<bool> {
+    static IDLE: std::sync::OnceLock<tokio::sync::watch::Sender<bool>> = std::sync::OnceLock::new();
+    IDLE.get_or_init(|| tokio::sync::watch::channel(false).0).subscribe()
+}
+
 /// 时间线上的一次事件：持久化边界上的调用，或排空活动的登记与释放。续租、围栏与释放在
 /// 调用时记录，永不回应的调用同样可见；终态在提交确认时记录，排空活动的释放必须排在其后。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -569,7 +575,7 @@ async fn renamed_login_key_reply_stops_before_remote_send_and_records_business_f
         let replies = Arc::new(ReplyFailures::default());
         worker.notifications = replies.clone();
 
-        run_delivery_cycle(&worker).await.unwrap();
+        run_delivery_cycle(&worker, idle_drain()).await.unwrap();
 
         let mut expected = expected_calls;
         expected.push((
@@ -599,7 +605,7 @@ async fn login_key_reply_rebind_during_remote_write_keeps_outcome_unknown() {
     let transport = ScriptedTransport::new(Preparation::Ready, None);
     let (worker, metrics) = delivery_worker(&store, &transport, ExternalWriteLifecycle::default());
 
-    run_delivery_cycle(&worker).await.unwrap();
+    run_delivery_cycle(&worker, idle_drain()).await.unwrap();
 
     let mut expected = handoff_calls();
     expected.extend([(10, Call::Renew), (10, outcome_unknown("lease_renewal"))]);
@@ -615,7 +621,7 @@ async fn request_timeout_persists_outcome_unknown_and_never_resends() {
     let transport = ScriptedTransport::new(Preparation::Ready, Some(Duration::from_secs(40)));
     let (worker, metrics) = delivery_worker(&store, &transport, ExternalWriteLifecycle::default());
 
-    run_delivery_cycle(&worker).await.unwrap();
+    run_delivery_cycle(&worker, idle_drain()).await.unwrap();
 
     // 发送期间按续租间隔维持租约；30 秒请求预算耗尽后不推断远端未写入，转人工对账。
     let mut expected = handoff_calls();
@@ -645,7 +651,7 @@ async fn losing_lease_during_send_persists_outcome_unknown() {
         let (worker, metrics) =
             delivery_worker(&store, &transport, ExternalWriteLifecycle::default());
 
-        run_delivery_cycle(&worker).await.unwrap();
+        run_delivery_cycle(&worker, idle_drain()).await.unwrap();
 
         let mut expected = handoff_calls();
         expected.extend([(10, Call::Renew), (failed_at, outcome_unknown(stage))]);
@@ -697,7 +703,7 @@ async fn unfinished_preparation_only_releases_claim_and_defers_world() {
         let (worker, metrics) =
             delivery_worker(&store, &transport, ExternalWriteLifecycle::default());
 
-        run_delivery_cycle(&worker).await.unwrap();
+        run_delivery_cycle(&worker, idle_drain()).await.unwrap();
 
         // 准备期没有外部写入：只释放 claim，不落发送失败也不进入人工对账。
         assert_eq!(store.calls(), expected);
@@ -794,7 +800,7 @@ async fn claims_exclude_settlement_return_takes_without_a_frozen_identity() {
     transport.unidentified_take_worlds.lock().unwrap().push("isekai");
     let (worker, _metrics) = delivery_worker(&store, &transport, ExternalWriteLifecycle::default());
 
-    run_delivery_cycle(&worker).await.unwrap();
+    run_delivery_cycle(&worker, idle_drain()).await.unwrap();
 
     let requested = store.unidentified_take_worlds();
     assert!(!requested.is_empty());
@@ -810,7 +816,7 @@ async fn deferred_fence_is_a_normal_deferral_without_worker_error() {
     let transport = ScriptedTransport::new(Preparation::Ready, Some(Duration::ZERO));
     let (worker, metrics) = delivery_worker(&store, &transport, ExternalWriteLifecycle::default());
 
-    run_delivery_cycle(&worker).await.unwrap();
+    run_delivery_cycle(&worker, idle_drain()).await.unwrap();
 
     assert_eq!(
         store.calls(),
@@ -837,7 +843,7 @@ async fn rolled_back_fence_fault_releases_claim_but_keeps_the_worker_error() {
         let (worker, metrics) =
             delivery_worker(&store, &transport, ExternalWriteLifecycle::default());
 
-        run_delivery_cycle(&worker).await.unwrap();
+        run_delivery_cycle(&worker, idle_drain()).await.unwrap();
 
         assert_eq!(
             store.calls(),
@@ -868,7 +874,7 @@ async fn unconfirmed_fence_never_polls_send_and_revokes_owner_when_commit_unknow
         let (worker, metrics) =
             delivery_worker(&store, &transport, ExternalWriteLifecycle::default());
 
-        run_delivery_cycle(&worker).await.unwrap();
+        run_delivery_cycle(&worker, idle_drain()).await.unwrap();
 
         assert_eq!(
             store.calls(),
@@ -938,7 +944,7 @@ async fn drain_after_claim_releases_on_legacy_path_and_keeps_lease_under_drain_p
     let control = worker.control.clone();
     store.after_claim(move || control.mark_draining());
 
-    run_delivery_cycle(&worker).await.unwrap();
+    run_delivery_cycle(&worker, idle_drain()).await.unwrap();
 
     assert_eq!(store.calls(), vec![(0, Call::Release)]);
     assert_eq!(transport.prepares(), 0);
@@ -955,7 +961,7 @@ async fn drain_after_claim_releases_on_legacy_path_and_keeps_lease_under_drain_p
         control.mark_draining();
     });
 
-    run_delivery_cycle(&worker).await.unwrap();
+    run_delivery_cycle(&worker, idle_drain()).await.unwrap();
 
     assert!(store.calls().is_empty(), "排空协议下不得释放或续租已领取的工作项");
     assert_eq!(transport.prepares(), 0);
@@ -1016,7 +1022,7 @@ async fn drain_during_preparation_cancels_without_release_and_keeps_lease() {
         worker.control.mark_draining();
     };
 
-    let (cycle, ()) = tokio::join!(run_delivery_cycle(&worker), stop);
+    let (cycle, ()) = tokio::join!(run_delivery_cycle(&worker, idle_drain()), stop);
     cycle.unwrap();
 
     // 准备期尚未登记交接（时间线上没有登记事件）：只取消本地 future，不释放、不落失败，
@@ -1055,7 +1061,7 @@ async fn drain_after_sending_fence_persists_outcome_before_releasing_activity() 
             worker.control.mark_draining();
         };
 
-        let (cycle, ()) = tokio::join!(run_delivery_cycle(&worker), stop);
+        let (cycle, ()) = tokio::join!(run_delivery_cycle(&worker, idle_drain()), stop);
         cycle.unwrap();
 
         // 活动在围栏调用前登记，5 秒时关闭入口不影响它：继续续租、驱动原发送，终态提交确认
@@ -1096,7 +1102,7 @@ async fn deferred_and_faulted_fences_complete_activity_cleanly_while_unconfirmed
         let transport = ScriptedTransport::new(Preparation::Ready, Some(Duration::ZERO));
         let (worker, _metrics) = delivery_worker(&store, &transport, drain.lifecycle());
 
-        run_delivery_cycle(&worker).await.unwrap();
+        run_delivery_cycle(&worker, idle_drain()).await.unwrap();
 
         assert_eq!(
             store.calls(),
@@ -1111,4 +1117,28 @@ async fn deferred_and_faulted_fences_complete_activity_cleanly_while_unconfirmed
             "{label}"
         );
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn drain_while_waiting_for_bulk_permit_returns_without_claiming() {
+    let store = OutboxStore::new(&["main"], Renewal::Healthy, Fence::Sending);
+    let transport = ScriptedTransport::new(Preparation::Ready, Some(Duration::ZERO));
+    let quota = Arc::new(super::super::WorkerConnectionQuota::new(1).expect("配额"));
+    let held = quota.try_acquire().expect("占满批量配额");
+    let (worker, metrics) = delivery_worker(&store, &transport, ExternalWriteLifecycle::default());
+    let worker = PersistentWorker { bulk_quota: Some(quota.clone()), ..worker };
+    let (sender, drain) = tokio::sync::watch::channel(false);
+    let stop = async {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        worker.control.mark_draining();
+        sender.send_replace(true);
+    };
+
+    let (cycle, ()) = tokio::join!(run_delivery_cycle(&worker, drain), stop);
+    cycle.unwrap();
+
+    // 配额被占满时停机仍能有界返回；返回发生在领取之前，没有任何存储调用与迭代指标。
+    assert!(store.calls().is_empty());
+    assert!(metrics.iterations().is_empty());
+    drop(held);
 }

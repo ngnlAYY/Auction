@@ -26,6 +26,7 @@ use crate::worker::runtime::{PersistentWorker, WorkerError, merge_worker_result}
 /// 凭据暂不可用时释放 claim 并在本轮排除对应世界，避免重复领取或阻塞其他世界。
 pub(in crate::worker::runtime) async fn run_delivery_cycle<C>(
     worker: &PersistentWorker<C>,
+    mut drain: tokio::sync::watch::Receiver<bool>,
 ) -> Result<(), WorkerError>
 where
     C: Clock + 'static,
@@ -39,7 +40,19 @@ where
             return Ok(());
         };
         // 投递属于批量轮次，受共享连接配额限制；许可随本轮结束释放，等待在 runner 内。
-        let _bulk_permit = worker.bulk_permit().await;
+        // 等待许可期间必须响应停机，否则配额被其他 owner 长期占用会拖住有界排空；取得后复核
+        // 排空。两处提前返回都发生在领取 claim 与 observe_iteration 之前，没有要收口的状态。
+        if worker.control.is_draining() {
+            return Ok(());
+        }
+        let _bulk_permit = tokio::select! {
+            biased;
+            _ = drain.changed() => return Ok(()),
+            bulk_permit = worker.bulk_permit() => bulk_permit,
+        };
+        if worker.control.is_draining() {
+            return Ok(());
+        }
         let transport_concurrency = delivery_transport.maximum_concurrency();
         if transport_concurrency == 0 {
             return Err(WorkerError::InvalidDeliveryConfiguration);

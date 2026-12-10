@@ -72,7 +72,16 @@ pub(super) async fn run_loop<C>(
             }
             let started = std::time::Instant::now();
             // 扫描属于批量轮次，受共享连接配额限制；等待下一轮期间不占用许可。
-            let bulk_permit = worker.bulk_permit().await;
+            // 等待许可期间也必须响应停机，否则配额被长期占用会拖住有界排空。
+            let bulk_permit = tokio::select! {
+                biased;
+                _ = shutdown.changed() => return,
+                bulk_permit = worker.bulk_permit() => bulk_permit,
+            };
+            // 等待期间可能进入排空：取得后复核，不开始新一轮扫描。
+            if worker.control.is_draining() {
+                return;
+            }
             let result = match tokio::time::timeout(SCAN_TIMEOUT, runtime.service.run_once()).await
             {
                 Ok(Ok(_)) => WorkerResult::Success,
