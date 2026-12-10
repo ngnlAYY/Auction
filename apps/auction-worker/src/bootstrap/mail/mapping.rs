@@ -188,6 +188,10 @@ fn map_consignment_candidate(
         body_digest: observation_details.body_digest,
         raw_count: observation_details.reported_attachment_count,
         legacy_evidence: observation_details.legacy_return_evidence(),
+        // 观察行只追加：空串违反 recipient 的 CHECK，读不出时记为 None。
+        recipient: Some(observation_details.recipient.trim())
+            .filter(|recipient| !recipient.is_empty())
+            .map(str::to_owned),
     })
 }
 

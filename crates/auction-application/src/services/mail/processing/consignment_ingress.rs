@@ -63,6 +63,8 @@ pub struct ConsignmentMailCandidate {
     pub raw_count: Option<u32>,
     /// 系统 RTS 的旧退件证据。
     pub legacy_evidence: LegacyReturnEvidence,
+    /// 详情页观察到的收件人原文；读不出为 `None`，绝不用空串代替。
+    pub recipient: Option<String>,
 }
 
 impl fmt::Debug for ConsignmentMailCandidate {
@@ -268,7 +270,9 @@ impl ConsignmentIngressService {
                     subject_digest: candidate.subject_digest,
                     body_digest: candidate.body_digest,
                     sender,
-                    recipient: None,
+                    // 不变量 6、8：观察行只追加，须在首次写入时记录真实观察到的收件人；
+                    // Accept/Return 缺收件人仍由存储层 create_work_in_tx 失败关闭。
+                    recipient: candidate.recipient.clone(),
                     raw_count: candidate.raw_count,
                     observation: candidate.observation.clone(),
                     legacy_evidence: candidate.legacy_evidence.clone(),
@@ -296,17 +300,167 @@ impl ConsignmentIngressService {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
     use auction_domain::SettlementWorld;
+    use auction_domain::consignment::OriginalMailKey;
     use auction_domain::consignment::deposit::{
-        EnvelopeObservation, LegacyReturnEvidence, SenderIdentity,
+        EnvelopeCapabilities, EnvelopeObservation, LegacyReturnEvidence, SenderIdentity,
     };
     use auction_time::Timestamp;
     use uuid::Uuid;
 
-    use super::ConsignmentMailCandidate;
+    use super::{ConsignmentIngressRequest, ConsignmentIngressService, ConsignmentMailCandidate};
+    use crate::ports::consignment::{
+        ConsignmentFuture, ConsignmentRtsLocator, EnvelopeDisposition, EnvelopePreflight,
+        EnvelopeReceipt, PollEnvelopeStore, PollEnvelopeWrite,
+    };
+    use crate::ports::mail::MailPollClaim;
     use crate::ports::settlement::{
         INTERNAL_EVIDENCE_PROTOCOL, MailAccountEvidenceBinding, MailRuntimeBinding,
     };
+    use crate::ports::test_support::block_on;
+    use crate::services::mail::processing::consignment::ConsignmentMailService;
+
+    /// 只保留交给存储端口的首次写入，不连数据库。
+    struct CapturingStore {
+        writes: Mutex<Vec<PollEnvelopeWrite>>,
+    }
+
+    impl PollEnvelopeStore for CapturingStore {
+        fn load_envelope_preflight(
+            &self,
+            _key: OriginalMailKey,
+            _observation: EnvelopeObservation,
+            _sender: Option<String>,
+            _rts: Option<ConsignmentRtsLocator>,
+        ) -> ConsignmentFuture<'_, EnvelopePreflight> {
+            Box::pin(async {
+                Ok(EnvelopePreflight {
+                    seller_user_id: None,
+                    reservations: Vec::new(),
+                    existing_decision: None,
+                    session_id: Uuid::from_u128(4),
+                    capabilities: EnvelopeCapabilities {
+                        safe_original_return: false,
+                        take_ready: false,
+                    },
+                    now: Timestamp::UNIX_EPOCH,
+                    season_window_id: None,
+                    consignment_rts: None,
+                })
+            })
+        }
+
+        fn decide_envelope_in_poll(
+            &self,
+            write: PollEnvelopeWrite,
+        ) -> ConsignmentFuture<'_, EnvelopeReceipt> {
+            let receipt = EnvelopeReceipt::new(
+                write.command_id,
+                EnvelopeDisposition::Quarantined,
+                Uuid::from_u128(9),
+            );
+            self.writes.lock().expect("写入记录").push(write);
+            Box::pin(async { Ok(receipt) })
+        }
+    }
+
+    /// 走隔离路径（重复原文 EID、详情不一致）的有效候选；`recipient` 由调用方指定。
+    fn quarantine_candidate(recipient: Option<&str>) -> ConsignmentMailCandidate {
+        let now = Timestamp::from_ymd_hms(2026, 11, 1, 12, 0, 0).expect("固定时间");
+        let mut binding = MailAccountEvidenceBinding {
+            credential_id: Uuid::from_u128(2),
+            credential_version: 1,
+            runtime: MailRuntimeBinding { generation: 1 },
+            authenticated_uid: "99887766".to_owned(),
+            player_name: "FakeBot".to_owned(),
+            world: SettlementWorld::Main,
+            observed_at: now,
+            protocol_version: INTERNAL_EVIDENCE_PROTOCOL,
+            digest: [0; 32],
+        };
+        binding.digest = binding.compute_digest();
+        ConsignmentMailCandidate {
+            world_id: "main".to_owned(),
+            external_mail_id: "9001".to_owned(),
+            sender: "FakeSeller".to_owned(),
+            subject: "consign".to_owned(),
+            received_minute_raw: "2026-11-01 12:00".to_owned(),
+            received_at: now,
+            observation: EnvelopeObservation {
+                observation_id: Uuid::from_u128(1),
+                session_binding_digest: binding.digest,
+                manifest_digest: [2; 32],
+                parser_version: "v1".to_owned(),
+                subject_is_consign: true,
+                sender_identity: SenderIdentity::Verified,
+                list_detail_consistent: false,
+                asset_count: Some(0),
+                duplicate_raw_eid: true,
+                canonical_alias_ambiguous: false,
+                unknown_attachment: false,
+                credits: Some(0),
+                cod: Some(0),
+                returnable: true,
+                takeable: Some(true),
+                system_rts: false,
+                legacy_auction_owner: None,
+                items: Vec::new(),
+            },
+            binding,
+            remote_observation_id: Uuid::from_u128(3),
+            observed_at: now,
+            subject_digest: [4; 32],
+            body_digest: [5; 32],
+            raw_count: Some(0),
+            legacy_evidence: LegacyReturnEvidence::default(),
+            recipient: recipient.map(str::to_owned),
+        }
+    }
+
+    fn first_write_recipient(candidate: &ConsignmentMailCandidate) -> Option<String> {
+        let store = Arc::new(CapturingStore { writes: Mutex::new(Vec::new()) });
+        let service = ConsignmentIngressService::new(
+            Arc::new(ConsignmentMailService::planner()),
+            store.clone(),
+        );
+        let claim = MailPollClaim {
+            mailbox_key: "fake-mailbox".to_owned(),
+            worker_id: "worker-test".to_owned(),
+            claim_token: Uuid::from_u128(7),
+            cursor_value: Some("10".to_owned()),
+            state_version: 1,
+            paused: false,
+            attempt_count: 1,
+            lease_until: Timestamp::UNIX_EPOCH,
+        };
+        block_on(service.process(ConsignmentIngressRequest {
+            message: None,
+            candidate,
+            claim: &claim,
+            polled_at: Timestamp::UNIX_EPOCH,
+            next_poll_at: Timestamp::UNIX_EPOCH,
+        }))
+        .expect("首次决定应交给存储端口");
+        let writes = store.writes.lock().expect("写入记录");
+        assert_eq!(writes.len(), 1);
+        writes[0].raw.as_ref().expect("首次决定必带原始观察").recipient.clone()
+    }
+
+    /// 观察行只追加：入口须把候选观察到的收件人原样写进首次观察。
+    #[test]
+    fn first_observation_carries_candidate_recipient() {
+        let candidate = quarantine_candidate(Some("FakeBot"));
+        assert_eq!(first_write_recipient(&candidate).as_deref(), Some("FakeBot"));
+    }
+
+    /// 读不出收件人时写 None，不得合成空串或回退到别的值。
+    #[test]
+    fn first_observation_keeps_missing_recipient_as_none() {
+        let candidate = quarantine_candidate(None);
+        assert_eq!(first_write_recipient(&candidate), None);
+    }
 
     #[test]
     fn candidate_debug_redacts_sender_subject_and_account_identity() {
@@ -361,6 +515,7 @@ mod tests {
                 body_digest: Some([6; 32]),
                 dispatch_reference: None,
             },
+            recipient: Some("BotPlayerSecret".to_owned()),
         };
         let text = format!("{candidate:?}");
         for secret in [

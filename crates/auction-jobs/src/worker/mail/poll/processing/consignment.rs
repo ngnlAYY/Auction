@@ -264,6 +264,7 @@ pub(super) async fn process_candidate(
         body_digest: candidate.body_digest,
         raw_count: candidate.raw_count,
         legacy_evidence: candidate.legacy_evidence,
+        recipient: candidate.recipient,
     };
     let request = ConsignmentIngressRequest {
         message,
@@ -573,6 +574,7 @@ mod tests {
             body_digest: [1; 32],
             raw_count: Some(0),
             legacy_evidence: LegacyReturnEvidence::default(),
+            recipient: Some("FakeBot".to_owned()),
         }
     }
 

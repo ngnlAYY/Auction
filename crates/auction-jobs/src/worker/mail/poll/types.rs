@@ -90,6 +90,8 @@ pub struct MailPollConsignmentCandidate {
     pub body_digest: [u8; 32],
     pub raw_count: Option<u32>,
     pub legacy_evidence: LegacyReturnEvidence,
+    /// 详情页观察到的收件人原文；读不出为 `None`（不得为空串）。
+    pub recipient: Option<String>,
 }
 
 impl MailPollConsignmentCandidate {

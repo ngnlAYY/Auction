@@ -1,4 +1,4 @@
-//! 寄售收件与代管的 PG18 测试：库结构、整封提交守卫、lot 实物守卫、升级与授权。
+//! 寄售收件与代管的 PG18 测试：库结构、整封提交守卫、lot 实物守卫、升级与授权，以及入口到存储的收件人组合路径。
 
 mod acl;
 mod alignment;
@@ -11,6 +11,7 @@ mod constraints;
 mod disposition;
 mod envelope_guard;
 pub(super) mod envelopes;
+mod ingress_recipient;
 mod key_rotation;
 mod ledger;
 mod locks;
