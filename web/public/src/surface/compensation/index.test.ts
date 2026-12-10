@@ -74,8 +74,8 @@ test.each([
     await waitFor(() => batches().length === 2);
     await settle();
     expect(batches()).toEqual([
-      `${ENDPOINT}?page=2&page_size=20`,
-      `${ENDPOINT}?page=1&page_size=20`,
+      `${ENDPOINT}?page=2&page_size=10`,
+      `${ENDPOINT}?page=1&page_size=10`,
     ]);
     expect(page.location.search).toBe(fields);
     expect(details()).toEqual([]);
@@ -106,7 +106,7 @@ test.each([
     await waitFor(() => details().length !== 0);
     expect(page.location.searchParams.getAll("auction")).toEqual([AUCTION_ID]);
     expect(page.location.searchParams.has("movement_page")).toBe(false);
-    expect(details()).toEqual([`${ENDPOINT}/${AUCTION_ID}/lots?page=1&page_size=20`]);
+    expect(details()).toEqual([`${ENDPOINT}/${AUCTION_ID}/lots?page=1&page_size=10`]);
     expect(auctionAtDetailRead).toEqual([[AUCTION_ID]]);
     expect(batches()).toHaveLength(2);
   } finally {

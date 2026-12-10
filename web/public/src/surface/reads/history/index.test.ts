@@ -351,7 +351,7 @@ test("仅有空格买家的原始筛选也需要写址才能清除", async () =>
     await settleRead();
     expect(draft()).toMatchObject({ buyer: " " });
     expect(priceReads()).toEqual([
-      "/api/v1/price-history?buyer=+&sort=closed_desc&page=1&page_size=20",
+      "/api/v1/price-history?buyer=+&sort=closed_desc&page=1&page_size=10",
     ]);
     mounted.rejectWrites("push");
     clear();
@@ -367,7 +367,7 @@ test("仅有空格买家的原始筛选也需要写址才能清除", async () =>
     expect(mounted.location.search).toBe("?other=%2f");
     // 清空后没有任何有效筛选条件，页面回到默认未搜索引导态，不再发起全量查询。
     expect(priceReads()).toEqual([
-      "/api/v1/price-history?buyer=+&sort=closed_desc&page=1&page_size=20",
+      "/api/v1/price-history?buyer=+&sort=closed_desc&page=1&page_size=10",
     ]);
   } finally {
     mounted.dispose();
@@ -477,7 +477,7 @@ test("没有任何筛选条件时默认不发起查询并展示引导态，应�
     message: "价格历史已加载",
     data: {
       page: 1,
-      page_size: 20,
+      page_size: 10,
       rows: [row],
       stats: { count: 1, min: 2000, max: 2000, median: 2000, median_exact: "2000" },
       total: 1,
@@ -513,7 +513,7 @@ test("没有任何筛选条件时默认不发起查询并展示引导态，应�
     // 写入有效筛选条件后才发起首次查询并渲染结果控件与表格。
     mounted.router.push("/history?name=Legendary+Staff");
     await settleRead();
-    expect(requests()).toEqual(["?name=Legendary+Staff&sort=closed_desc&page=1&page_size=20"]);
+    expect(requests()).toEqual(["?name=Legendary+Staff&sort=closed_desc&page=1&page_size=10"]);
     expect(mounted.loading.peek().size).toBe(0);
     mounted.run(renderPage);
     const activeVisible = mounted.visible(historySection());

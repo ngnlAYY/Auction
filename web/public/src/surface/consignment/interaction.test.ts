@@ -74,7 +74,7 @@ test("目录列表行显示可砍价徽章与截断备注预览", async () => {
   const transport = fakeFetch(({ url }) =>
     url.pathname === STATUS_PATH
       ? response(status(true))
-      : response({ items: [item], total: 1, page: 1, page_size: 20 }),
+      : response({ items: [item], total: 1, page: 1, page_size: 10 }),
   );
   const page = await mountConsignment("/consignment", () =>
     createComponent(ConsignmentCatalog, {}),

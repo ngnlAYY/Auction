@@ -97,7 +97,7 @@ test("按世界、模式、有效态筛选，预设与自定义页长只写寄�
     }
     expect(Object.fromEntries(transport.requests.at(-1)?.url.searchParams ?? [])).toEqual({
       page: "1",
-      page_size: "20",
+      page_size: "10",
       world: "isekai",
       mode: "consigned",
       state: "closed",
@@ -135,7 +135,7 @@ test("按世界、模式、有效态筛选，预设与自定义页长只写寄�
       consignment_page_size: "37",
       consignment_page: "2",
     });
-    expect(page.storage.local.size).toBe(0);
+    expect([...page.storage.local]).toEqual([["hv.public.consignment-owned-page-size", "37"]]);
   } finally {
     page.dispose();
     transport.restore();
@@ -166,7 +166,7 @@ test.each([
 
 test("本人挂单分页条显示条目范围，没有挂单时显示 0 项", async () => {
   for (const [total, pageNumber, text] of [
-    [91, 2, "21–40 / 91 items"],
+    [91, 2, "11–20 / 91 items"],
     [0, 1, "0–0 / 0 items"],
   ] as const) {
     const transport = fakeFetch(({ url }) =>
@@ -232,7 +232,7 @@ test("换号立即撤下旧私有行、取消重读并丢弃迟到的旧列表",
     expect(outstanding?.init?.signal?.aborted).toBe(true);
     expect(page.text()).not.toContain("Fake Oak Staff");
     expect(expectedUser(transport.requests.at(-1))).toBe(BOB.user_id);
-    const aliceUrl = new URL(`https://auction.test${OWNED_PATH}?page=1&page_size=20`);
+    const aliceUrl = new URL(`https://auction.test${OWNED_PATH}?page=1&page_size=10`);
     late.resolve(response(pageData(aliceUrl, [listing("displayed", { listing_id: LISTING_A })])));
     bob.resolve(
       response(
@@ -378,5 +378,74 @@ test("本人挂单与订单筛选栏支持一键清空并回到第 1 页，列�
   } finally {
     ordersPage.dispose();
     ordersTransport.restore();
+  }
+});
+
+test("本人挂单与本人订单页长偏好各自缓存到本地，重进恢复且损坏值回退默认 10", async () => {
+  const ownedStorage = { local: new Map<string, string>(), session: new Map<string, string>() };
+  const ownedTransport = fakeFetch(({ url }) =>
+    response(pageData(url, [listing("displayed")], 80)),
+  );
+  const ownedFirst = await mountPrivate(MINE, ALICE, ownedStorage);
+  try {
+    await settle();
+    expect(ownedTransport.requests.at(-1)?.url.searchParams.get("page_size")).toBe("10");
+    controlEvent(
+      ownedFirst.find((element) => element.attributes.name === "page_size"),
+      "onChange",
+      "50",
+    );
+    await settle();
+    expect(ownedStorage.local.get("hv.public.consignment-owned-page-size")).toBe("50");
+  } finally {
+    ownedFirst.dispose();
+  }
+  const ownedReloaded = await mountPrivate(MINE, ALICE, ownedStorage);
+  try {
+    await settle();
+    expect(ownedTransport.requests.at(-1)?.url.searchParams.get("page_size")).toBe("50");
+  } finally {
+    ownedReloaded.dispose();
+    ownedTransport.restore();
+  }
+
+  const orderStorage = { local: new Map<string, string>(), session: new Map<string, string>() };
+  const orderTransport = fakeFetch(({ url }) =>
+    response({
+      items: [buyerOrder()],
+      total: 80,
+      page: Number(url.searchParams.get("page")),
+      page_size: Number(url.searchParams.get("page_size")),
+    }),
+  );
+  const orderFirst = await mountPrivate("/consignment/orders", ALICE, orderStorage);
+  try {
+    await settle();
+    expect(orderTransport.requests.at(-1)?.url.searchParams.get("page_size")).toBe("10");
+    controlEvent(
+      orderFirst.find((element) => element.attributes.name === "page_size"),
+      "onChange",
+      "20",
+    );
+    await settle();
+    expect(orderStorage.local.get("hv.public.consignment-orders-page-size")).toBe("20");
+  } finally {
+    orderFirst.dispose();
+  }
+  const orderReloaded = await mountPrivate("/consignment/orders", ALICE, orderStorage);
+  try {
+    await settle();
+    expect(orderTransport.requests.at(-1)?.url.searchParams.get("page_size")).toBe("20");
+  } finally {
+    orderReloaded.dispose();
+  }
+  orderStorage.local.set("hv.public.consignment-orders-page-size", "bad");
+  const orderFallback = await mountPrivate("/consignment/orders", ALICE, orderStorage);
+  try {
+    await settle();
+    expect(orderTransport.requests.at(-1)?.url.searchParams.get("page_size")).toBe("10");
+  } finally {
+    orderFallback.dispose();
+    orderTransport.restore();
   }
 });

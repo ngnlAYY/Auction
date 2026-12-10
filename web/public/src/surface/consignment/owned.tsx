@@ -28,6 +28,7 @@ import {
 import type { ConsignmentPrivateError } from "../../api/consignment-private";
 import { PUBLIC_PAGE_SIZES } from "../pagination";
 import { publicOffsetLastPage } from "../pagination/parameters";
+import { commitScopedPublicPageSize } from "../pagination/preferences";
 import { consignmentWorldLabel } from "./filters";
 import {
   listingModeKey,
@@ -363,7 +364,15 @@ function OwnedPager(props: {
       pageSizeInvalidLabel={t("pagination-size-limit", { maximum: String(MAX_PUBLIC_PAGE_SIZE) })}
       onPageChange={(page) => props.onChange({ ...props.query, page })}
       onPageClamp={(page) => props.onClamp({ ...props.query, page })}
-      onPageSizeChange={(pageSize) => props.onChange({ ...props.query, page: 1, pageSize })}
+      onPageSizeChange={(pageSize) =>
+        commitScopedPublicPageSize(
+          pageSize,
+          props.query.pageSize,
+          "consignment_page_size",
+          "consignment-owned",
+          (size) => props.onChange({ ...props.query, page: 1, pageSize: size }),
+        )
+      }
     />
   );
 }

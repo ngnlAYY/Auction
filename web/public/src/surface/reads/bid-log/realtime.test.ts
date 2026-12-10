@@ -118,7 +118,7 @@ test("换场后的日志合并新场通知，旧场抽屉仍按自己的窗口�
     page.go(`/bidlog?auction=${OTHER_WORLD}`);
     await flushRequests();
     expect(page.find(hasClass("public-catalog-history"))).not.toBeNull();
-    expect(bidLog(OTHER_WORLD, 20, null)).toBe(1);
+    expect(bidLog(OTHER_WORLD, 10, null)).toBe(1);
     const nextSocket = sockets.need(OTHER_WORLD);
     expect(nextSocket.readyState).toBe(SocketStub.OPEN);
     nextSocket.bid(1);
@@ -129,21 +129,21 @@ test("换场后的日志合并新场通知，旧场抽屉仍按自己的窗口�
     jest.advanceTimersByTime(10);
     await flushRequests();
     expect(reads()).toEqual([2, 2, 2]);
-    expect(bidLog(AUCTION_ID, 20, null)).toBe(1);
-    expect(bidLog(OTHER_WORLD, 20, null)).toBe(1);
+    expect(bidLog(AUCTION_ID, 10, null)).toBe(1);
+    expect(bidLog(OTHER_WORLD, 10, null)).toBe(1);
 
     jest.advanceTimersByTime(10);
     nextSocket.bid(2);
     await flushRequests();
     jest.advanceTimersByTime(79);
     await flushRequests();
-    expect(bidLog(OTHER_WORLD, 20, null)).toBe(1);
+    expect(bidLog(OTHER_WORLD, 10, null)).toBe(1);
     jest.advanceTimersByTime(1);
     await flushRequests();
-    expect(bidLog(OTHER_WORLD, 20, null)).toBe(2);
+    expect(bidLog(OTHER_WORLD, 10, null)).toBe(2);
     jest.advanceTimersByTime(250);
     await flushRequests();
-    expect(bidLog(OTHER_WORLD, 20, null)).toBe(2);
+    expect(bidLog(OTHER_WORLD, 10, null)).toBe(2);
     expect(reads()).toEqual([2, 2, 2]);
   } finally {
     page.dispose();

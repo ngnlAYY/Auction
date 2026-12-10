@@ -283,7 +283,7 @@ test.each(["waiting", "late"] as const)("同 URL 的预取 Retry-After 约束 %s
     expect(sent).toHaveLength(2);
     expect((sent[1] ?? 0) - failureAt).toBe(4_000);
     expect(lotReads(page.reads).map((url) => url.pathname + url.search)).toEqual(
-      Array(2).fill(`/api/v1/auctions/${AUCTION_ID}/lots?page=1&page_size=20&fields=summary`),
+      Array(2).fill(`/api/v1/auctions/${AUCTION_ID}/lots?page=1&page_size=10&fields=summary`),
     );
   } finally {
     page.dispose();
@@ -316,7 +316,7 @@ test.each([false, true])("隐藏页交付目录前复核旧快照资格（命令
     );
     jest.advanceTimersByTime(80);
     await settleTimedReads();
-    const lotsPath = `/api/v1/auctions/${AUCTION_ID}/lots?page=1&page_size=20&fields=summary`;
+    const lotsPath = `/api/v1/auctions/${AUCTION_ID}/lots?page=1&page_size=10&fields=summary`;
     expect(lotReads(page.reads).map((url) => url.pathname + url.search)).toEqual([
       lotsPath,
       lotsPath,
@@ -355,7 +355,7 @@ test.each(["visible", "hidden", "revoked"] as const)(
           renderedText(element).includes(t("common-load-error")),
       );
     const paths = () => lotReads(page.reads).map((url) => url.pathname + url.search);
-    const path = `/api/v1/auctions/${AUCTION_ID}/lots?page=1&page_size=20&fields=summary`;
+    const path = `/api/v1/auctions/${AUCTION_ID}/lots?page=1&page_size=10&fields=summary`;
     try {
       dom.attach(page.find);
       await waitFor(() => table() !== null);
@@ -379,7 +379,7 @@ test.each(["visible", "hidden", "revoked"] as const)(
         null,
         catalogLevelFilterDefault(),
         1,
-        20,
+        10,
         controller.signal,
       );
       await settleTimedReads();

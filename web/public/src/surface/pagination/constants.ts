@@ -3,7 +3,7 @@
 import { MAX_PUBLIC_PAGE_SIZE } from "@auction/contracts/dto/public/pagination";
 
 /** Public 目录与列表的默认每页条数。 */
-export const DEFAULT_PAGE_SIZE = 20;
+export const DEFAULT_PAGE_SIZE = 10;
 
 /** Public 分页器预设的每页条数选项。 */
 export const PUBLIC_PAGE_SIZES = [10, 20, 50, 100] as const;

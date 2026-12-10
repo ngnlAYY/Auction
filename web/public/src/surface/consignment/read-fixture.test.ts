@@ -153,8 +153,20 @@ export function fakeClock() {
   };
 }
 
-export function mountConsignment(initialUrl: string, render: () => Element, authenticated = false) {
+export function mountConsignment(
+  initialUrl: string,
+  render: () => Element,
+  authenticated = false,
+  localStorageValues = new Map<string, string>(),
+) {
   const installed = installFakeWindow(initialUrl);
+  Object.assign(installed.fake, {
+    localStorage: {
+      getItem: (key: string) => localStorageValues.get(key) ?? null,
+      setItem: (key: string, value: string) => localStorageValues.set(key, value),
+      removeItem: (key: string) => localStorageValues.delete(key),
+    },
+  });
   const doc = Object.assign(new EventTarget(), { hidden: false });
   const restoreDocument = replaceGlobal("document", doc);
   const session = createCell<PublicSessionResult | undefined>(
@@ -228,6 +240,8 @@ export function mountConsignment(initialUrl: string, render: () => Element, auth
       router,
       location: installed.fake.location,
       historyWrites: installed.fake.writes,
+      storage: localStorageValues,
+      rejectWrites: installed.fake.rejectWrites,
       go(href: string) {
         router.push(href);
         flush();

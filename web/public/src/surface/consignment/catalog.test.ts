@@ -96,7 +96,7 @@ test("筛选由地址恢复、写回和后退，世界归外壳键，保留拍�
   try {
     await settle();
     expect(transport.requests[1]?.url.search).toBe(
-      "?world=isekai&mode=consigned&category=Staff%2CShield&q=a%25_%E5%89%91&page=2&page_size=20",
+      "?world=isekai&mode=consigned&category=Staff%2CShield&q=a%25_%E5%89%91&page=2&page_size=10",
     );
     expect(input()?.attributes.value).toBe("a%_剑");
     expect(page.find((node) => node.attributes.href === "/consignment/me")).toBeNull();
@@ -105,7 +105,7 @@ test("筛选由地址恢复、写回和后退，世界归外壳键，保留拍�
     await settle();
     // 点击即生效并回到第一页；多选分类按规范顺序以逗号连接。
     expect(transport.requests.at(-1)?.url.search).toBe(
-      "?world=isekai&mode=direct&category=Staff%2CShield&q=a%25_%E5%89%91&page=1&page_size=20",
+      "?world=isekai&mode=direct&category=Staff%2CShield&q=a%25_%E5%89%91&page=1&page_size=10",
     );
     controlEvent(input(), "onInput", "oak + %");
     expect(transport.requests.filter(({ url }) => url.pathname === LISTINGS_PATH)).toHaveLength(2);
@@ -115,7 +115,7 @@ test("筛选由地址恢复、写回和后退，世界归外壳键，保留拍�
     );
     await settle();
     expect(transport.requests.at(-1)?.url.search).toBe(
-      "?world=isekai&mode=direct&category=Staff%2CShield&q=oak+%2B+%25&page=1&page_size=20",
+      "?world=isekai&mode=direct&category=Staff%2CShield&q=oak+%2B+%25&page=1&page_size=10",
     );
     expect(Object.fromEntries(page.location.searchParams)).toEqual({
       world: "isekai",
@@ -150,7 +150,7 @@ test.each(["name"] as const)("粘贴装备链接提交 %s 时拒绝写历史和�
   );
   try {
     await settle();
-    expect(transport.requests.at(-1)?.url.search).toBe("?world=main&page=2&page_size=20");
+    expect(transport.requests.at(-1)?.url.search).toBe("?world=main&page=2&page_size=10");
     const address = page.location.href;
     const writes = page.historyWrites.length;
     const reads = () => transport.requests.filter(({ url }) => url.pathname === LISTINGS_PATH);
@@ -175,7 +175,7 @@ test.each(["name"] as const)("粘贴装备链接提交 %s 时拒绝写历史和�
     const clear = page.find((node) => node.tag === "button" && DOMText(node) === "Clear");
     controlEvent(clear, "onClick");
     await settle();
-    expect(transport.requests.at(-1)?.url.search).toBe("?world=main&page=1&page_size=20");
+    expect(transport.requests.at(-1)?.url.search).toBe("?world=main&page=1&page_size=10");
     expect(page.location.search).toBe("?world=main");
   } finally {
     page.dispose();
@@ -212,7 +212,7 @@ test.each(["name"] as const)(
         "onClick",
       );
       await settle();
-      expect(transport.requests.at(-1)?.url.search).toBe("?world=main&page=1&page_size=20");
+      expect(transport.requests.at(-1)?.url.search).toBe("?world=main&page=1&page_size=10");
     } finally {
       page.dispose();
       transport.restore();
@@ -578,7 +578,7 @@ test("非法书签不读取目录，清除筛选后才发起默认查询", async
       "onClick",
     );
     await settle();
-    expect(transport.requests[1]?.url.search).toBe("?page=1&page_size=20");
+    expect(transport.requests[1]?.url.search).toBe("?page=1&page_size=10");
     expect(page.location.search).toBe("?page_size=50");
     expect(page.text()).toContain("Fake Oak Staff");
   } finally {
@@ -834,7 +834,7 @@ test("表头点击等级与标价支持排序切换，写入地址栏并更新 a
     controlEvent(sortButton("Level"), "onClick");
     await settle();
     expect(page.location.searchParams.get("sort")).toBe("level_desc");
-    expect(transport.requests.at(-1)?.url.search).toBe("?sort=level_desc&page=1&page_size=20");
+    expect(transport.requests.at(-1)?.url.search).toBe("?sort=level_desc&page=1&page_size=10");
     expect(thByText("Level")?.attributes["aria-sort"]).toBe("descending");
     expect(thByText("Asking price (Credits)")?.attributes["aria-sort"]).toBe("none");
 
@@ -1182,7 +1182,7 @@ test("筛选结果展示挂单总数，空态激活筛选时支持一键重置�
     controlEvent(resetInEmpty, "onClick");
     await settle();
     expect(page.location.search).toBe("");
-    expect(transport.requests.at(-1)?.url.search).toBe("?page=1&page_size=20");
+    expect(transport.requests.at(-1)?.url.search).toBe("?page=1&page_size=10");
     expect(page.text()).toContain("1 listings");
     expect(page.text()).toContain("Fake Oak Staff");
   } finally {
@@ -1232,3 +1232,80 @@ test.each([
     }
   },
 );
+
+test("公开寄售目录默认每页 10 条，切换页长缓存到本地且支持重进恢复、URL 覆盖、损坏回退与后退保留", async () => {
+  const { ConsignmentCatalog } = await loadCatalog();
+  const storage = new Map<string, string>();
+  const transport = fakeFetch(({ url }) =>
+    url.pathname === STATUS_PATH ? response(status(true)) : pageResponse(url, [summary()], 120),
+  );
+  const first = await mountConsignment(
+    "/consignment",
+    () => createComponent(ConsignmentCatalog, {}),
+    false,
+    storage,
+  );
+  try {
+    await settle();
+    expect(transport.requests.at(-1)?.url.search).toBe("?page=1&page_size=10");
+    expect(storage.size).toBe(0);
+
+    controlEvent(
+      first.find((node) => node.attributes.name === "page_size"),
+      "onChange",
+      "50",
+    );
+    await settle();
+    expect(transport.requests.at(-1)?.url.search).toBe("?page=1&page_size=50");
+    expect(storage.get("hv.public.consignment-page-size")).toBe("50");
+    expect(storage.has("hv.public.page-size")).toBe(false);
+
+    first.back();
+    await settle();
+    expect(transport.requests.at(-1)?.url.search).toBe("?page=1&page_size=10");
+  } finally {
+    first.dispose();
+  }
+
+  const reloaded = await mountConsignment(
+    "/consignment",
+    () => createComponent(ConsignmentCatalog, {}),
+    false,
+    storage,
+  );
+  try {
+    await settle();
+    expect(transport.requests.at(-1)?.url.search).toBe("?page=1&page_size=50");
+  } finally {
+    reloaded.dispose();
+  }
+
+  const explicitUrl = await mountConsignment(
+    "/consignment?consignment_page_size=20",
+    () => createComponent(ConsignmentCatalog, {}),
+    false,
+    storage,
+  );
+  try {
+    await settle();
+    expect(transport.requests.at(-1)?.url.search).toBe("?page=1&page_size=20");
+    expect(storage.get("hv.public.consignment-page-size")).toBe("50");
+  } finally {
+    explicitUrl.dispose();
+  }
+
+  storage.set("hv.public.consignment-page-size", "201");
+  const corrupt = await mountConsignment(
+    "/consignment",
+    () => createComponent(ConsignmentCatalog, {}),
+    false,
+    storage,
+  );
+  try {
+    await settle();
+    expect(transport.requests.at(-1)?.url.search).toBe("?page=1&page_size=10");
+  } finally {
+    corrupt.dispose();
+    transport.restore();
+  }
+});

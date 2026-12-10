@@ -26,6 +26,7 @@ import {
 } from "../../api/consignment-orders";
 import { DEFAULT_PAGE_SIZE, PUBLIC_PAGE_SIZES } from "../pagination";
 import { publicOffsetLastPage } from "../pagination/parameters";
+import { commitScopedPublicPageSize, storedPublicPageSize } from "../pagination/preferences";
 import { consignmentWorldLabel } from "./filters";
 import {
   orderHref,
@@ -62,7 +63,10 @@ function parse(pairs: readonly QueryPair[]): OwnedOrderQuery | null {
     world: ListingWorldSchema.options.find((value) => value === world) ?? null,
     state: OrderStateV2Schema.options.find((value) => value === state) ?? null,
     page: queryNumber(values.get("order_page") ?? "1"),
-    pageSize: queryNumber(values.get("order_page_size") ?? String(DEFAULT_PAGE_SIZE)),
+    pageSize:
+      values.get("order_page_size") === undefined
+        ? storedPublicPageSize("consignment-orders")
+        : queryNumber(values.get("order_page_size") ?? ""),
   };
   if (
     (role !== undefined && query.role === null) ||
@@ -82,7 +86,10 @@ function serialize(query: OwnedOrderQuery | null): readonly QueryPair[] {
   if (query.world !== null) pairs.push(["order_world", query.world]);
   if (query.state !== null) pairs.push(["order_state", query.state]);
   if (query.page !== 1) pairs.push(["order_page", String(query.page)]);
-  if (query.pageSize !== DEFAULT_PAGE_SIZE) {
+  if (
+    query.pageSize !== DEFAULT_PAGE_SIZE ||
+    query.pageSize !== storedPublicPageSize("consignment-orders")
+  ) {
     pairs.push(["order_page_size", String(query.pageSize)]);
   }
   return pairs;
@@ -136,7 +143,12 @@ function OwnedOrders(props: {
           title={t("history-filter-settings")}
           detail=""
           retryLabel={t("history-filter-clear")}
-          onRetry={() => location.replace(DEFAULT_QUERY)}
+          onRetry={() =>
+            location.replace({
+              ...DEFAULT_QUERY,
+              pageSize: storedPublicPageSize("consignment-orders"),
+            })
+          }
         />
       </Match>
       <Match when={query()}>
@@ -344,7 +356,15 @@ function OrderPager(props: {
       pageSizeInvalidLabel={t("pagination-size-limit", { maximum: String(MAX_PUBLIC_PAGE_SIZE) })}
       onPageChange={(page) => props.onChange({ ...props.query, page })}
       onPageClamp={(page) => props.onClamp({ ...props.query, page })}
-      onPageSizeChange={(pageSize) => props.onChange({ ...props.query, page: 1, pageSize })}
+      onPageSizeChange={(pageSize) =>
+        commitScopedPublicPageSize(
+          pageSize,
+          props.query.pageSize,
+          "order_page_size",
+          "consignment-orders",
+          (size) => props.onChange({ ...props.query, page: 1, pageSize: size }),
+        )
+      }
     />
   );
 }

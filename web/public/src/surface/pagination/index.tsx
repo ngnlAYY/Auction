@@ -104,7 +104,7 @@ export function commitPublicPageSizeChoice(
   ) {
     return false;
   }
-  savePublicPageSize(size, movement);
+  savePublicPageSize(size, movement ? "movement" : "default");
   return true;
 }
 

@@ -12,6 +12,7 @@ import {
   validOwnedConsignmentQueryV2,
 } from "../../api/consignment-owned-v2";
 import { DEFAULT_PAGE_SIZE } from "../pagination";
+import { storedPublicPageSize } from "../pagination/preferences";
 
 const KEYS = [
   "consignment_world",
@@ -40,13 +41,17 @@ function parse(pairs: readonly QueryPair[]): OwnedConsignmentQueryV2 | null {
   const mode = values.get("consignment_mode");
   const state = values.get("consignment_state");
   const page = values.get("consignment_page") ?? "1";
-  const pageSize = values.get("consignment_page_size") ?? String(DEFAULT_PAGE_SIZE);
+  const rawPageSize = values.get("consignment_page_size");
+  const pageSize =
+    rawPageSize === undefined
+      ? storedPublicPageSize("consignment-owned")
+      : positiveQueryNumber(rawPageSize);
   const query = {
     world: ListingWorldSchema.options.find((value) => value === world) ?? null,
     mode: ListingModeSchema.options.find((value) => value === mode) ?? null,
     state: ListingStateV2Schema.options.find((value) => value === state) ?? null,
     page: positiveQueryNumber(page),
-    pageSize: positiveQueryNumber(pageSize),
+    pageSize,
   };
   if (
     (world !== undefined && query.world === null) ||
@@ -65,13 +70,20 @@ function serialize(query: OwnedConsignmentQueryV2 | null): readonly QueryPair[] 
   if (query.mode !== null) pairs.push(["consignment_mode", query.mode]);
   if (query.state !== null) pairs.push(["consignment_state", query.state]);
   if (query.page !== 1) pairs.push(["consignment_page", String(query.page)]);
-  if (query.pageSize !== DEFAULT_PAGE_SIZE)
+  if (
+    query.pageSize !== DEFAULT_PAGE_SIZE ||
+    query.pageSize !== storedPublicPageSize("consignment-owned")
+  )
     pairs.push(["consignment_page_size", String(query.pageSize)]);
   return pairs;
 }
 
-/** 只替换寄售查询键，不读取或更新拍卖页长偏好。 */
+/** 只替换寄售查询键，读写寄售本人挂单独立的本地页长偏好。 */
 export function useOwnedConsignmentQuery() {
   const location = useQueryState(KEYS, parse, serialize);
-  return { ...location, clear: () => location.replace(DEFAULT_QUERY) };
+  return {
+    ...location,
+    clear: () =>
+      location.replace({ ...DEFAULT_QUERY, pageSize: storedPublicPageSize("consignment-owned") }),
+  };
 }

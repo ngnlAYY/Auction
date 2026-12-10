@@ -236,7 +236,7 @@ test("分页器的跳页被拒后恢复输入，冻结旧页长成功但提交�
     ) {
       throw new Error("未挂载分页控件");
     }
-    mounted.storage.set("hv.public.page-size", "20");
+    mounted.storage.set("hv.public.page-size", "10");
     mounted.rejectWrites("push");
     const pageInput = { value: "4" };
     page.ref(pageInput);
@@ -250,10 +250,10 @@ test("分页器的跳页被拒后恢复输入，冻结旧页长成功但提交�
     change({ currentTarget: select });
     flush();
     expect(mounted.writes.slice(before).map(({ mode }) => mode)).toEqual(["replace"]);
-    expect(mounted.location.search).toBe("?page=3&extra=%2f&page_size=20&movement_page_size=20");
-    expect(probe.state?.peek()).toMatchObject({ page: 3, pageSize: 20 });
-    expect(select.value).toBe("20");
-    expect(mounted.storage.get("hv.public.page-size")).toBe("20");
+    expect(mounted.location.search).toBe("?page=3&extra=%2f&page_size=10&movement_page_size=10");
+    expect(probe.state?.peek()).toMatchObject({ page: 3, pageSize: 10 });
+    expect(select.value).toBe("10");
+    expect(mounted.storage.get("hv.public.page-size")).toBe("10");
 
     mounted.rejectWrites(false);
     select.value = "50";

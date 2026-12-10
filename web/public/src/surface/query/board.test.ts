@@ -16,8 +16,8 @@ test("default_query_state_serializes_only_stable_page_sizes：默认查询只写
   expect(query.historyGroup).toBe("flat");
   expect(publicQueryPairs(query)).toEqual(
     pairs([
-      ["page_size", "20"],
-      ["movement_page_size", "20"],
+      ["page_size", "10"],
+      ["movement_page_size", "10"],
     ]),
   );
 });
