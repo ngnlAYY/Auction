@@ -19,6 +19,7 @@ use crate::middleware::boundary::HttpBoundary;
 use crate::middleware::security::AnonymousReadGate;
 #[cfg(test)]
 use crate::middleware::security::WebScriptPolicy;
+use crate::middleware::session_probe;
 use crate::middleware::{boundary, method_strict, read_gate, response_cache, strict_json};
 use crate::public::browser_errors;
 use crate::public::{
@@ -277,6 +278,7 @@ fn public_feature_routes(
         router.merge(routes.route_layer(middleware::from_fn(boundary::normalize_api_rejection))),
         anonymous_read_gate.clone(),
     );
+    let session_gate = anonymous_read_gate.clone();
     let router = public_handlers::consignment::deposit::mount(router, anonymous_read_gate.clone());
     // 不变量 1、4、6、7：购买、订单与本人回执沿用寄售守卫；权利路由不经 private_identity。
     let router = public_handlers::consignment::purchase::mount(router, anonymous_read_gate.clone());
@@ -284,7 +286,7 @@ fn public_feature_routes(
     let router = public_handlers::consignment::recovery::mount(router);
     let router = public_handlers::consignment::command_receipts::mount(router);
     let router = public_handlers::consignment::interaction::mount(router, anonymous_read_gate);
-    public_handlers::consignment::rights::mount(router)
+    session_probe::guard(public_handlers::consignment::rights::mount(router), session_gate)
 }
 
 /// 注册已冻结的 Admin 路径。

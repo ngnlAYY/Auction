@@ -18,6 +18,7 @@ mod headers;
 mod page_policy;
 #[cfg(test)]
 mod rotation_tests;
+mod session_failures;
 use admin_login::AdminLoginDefense;
 pub use headers::{WebScriptPolicy, apply_browser_security_headers};
 pub(crate) use page_policy::PageScriptPolicy;
@@ -86,14 +87,17 @@ pub struct PublicHttpSecurity {
 pub struct AnonymousReadGate {
     limiter: RateLimiter,
     permits: Arc<tokio::sync::Semaphore>,
+    // 带令牌但认证失败的每来源账本；只记失败，成功与匿名请求不入账。
+    session_failures: RateLimiter,
     // 只观测两类拒绝；缺省为 no-op，不参与额度、许可数、窗口或 Retry-After 判定。
     metrics: HttpRecorder,
 }
 
 impl AnonymousReadGate {
-    fn new(limit: u32, window: Duration, concurrency: usize) -> Self {
+    fn new(limit: u32, window: Duration, concurrency: usize, session_failure_limit: u32) -> Self {
         Self {
             limiter: RateLimiter::new(limit, window),
+            session_failures: RateLimiter::new(session_failure_limit, window),
             permits: Arc::new(tokio::sync::Semaphore::new(concurrency)),
             metrics: HttpRecorder::default(),
         }
@@ -145,6 +149,7 @@ impl Default for PublicHttpSecurity {
                 DEFAULT_ANONYMOUS_READ_LIMIT,
                 Duration::from_secs(60),
                 DEFAULT_ANONYMOUS_READ_CONCURRENCY,
+                60,
             ),
         }
     }
@@ -201,6 +206,7 @@ impl PublicHttpSecurity {
                 anonymous_read_limit,
                 rate_limit_window,
                 read_concurrency,
+                mutation_limit,
             ),
         })
     }

@@ -31,7 +31,7 @@
 | 409 | `command_conflict` 及各业务冲突码 | 同一 `command_id` 携带不同请求；版本不匹配；业务规则拒绝 |
 | 405 | `method_not_allowed`（带 `Allow`） | 路径存在但方法不受支持 |
 | 413 / 415 | `body_too_large` / `unsupported_media_type` | 请求体超过路由上限；写接口非 JSON 内容类型 |
-| 429 | `rate_limited`（带 `Retry-After`）、`read_busy`（带 `Retry-After`）、`realtime_busy` | 速率或连接数超限；匿名读的来源窗口或进程内并发已达上限（两类拒绝分别计入 `auction_http_rate_limit_rejections_total{kind="anonymous_read"}` 与 `auction_http_read_gate_busy_total`，口径见[crates/auction-observability/README.md#http-与连接口径](../../crates/auction-observability/README.md#http-与连接口径)） |
+| 429 | `rate_limited`（带 `Retry-After`）、`read_busy`（带 `Retry-After`）、`realtime_busy` | 速率或连接数超限；Public 的 `/api/` 请求带会话 Cookie 却认证失败（401，或 `GET /api/v1/session` 的 `data: null`）的次数超过每来源窗口上限（口径同 mutation 限流，独立账本，IPv6 按 /64）后，该来源后续带会话 Cookie 的 `/api/` 请求（含被封来源携带过期 Cookie 的匿名读）在查库之前返回 `rate_limited`（带 `Retry-After`）；认证成功、不带 Cookie 的请求与 `POST /api/v1/session` 登录不受影响；匿名读的来源窗口或进程内并发已达上限（两类拒绝分别计入 `auction_http_rate_limit_rejections_total{kind="anonymous_read"}` 与 `auction_http_read_gate_busy_total`，口径见[crates/auction-observability/README.md#http-与连接口径](../../crates/auction-observability/README.md#http-与连接口径)） |
 | 501 | `feature_not_supported` | 部分可选端口未装配（如 Admin 缺少数据密钥）；无数据库的 Public 读取/会话常用 503 |
 | 503 | `storage_unavailable`、`temporarily_unavailable`、`realtime_unavailable` | 依赖或实时 Hub 暂不可用 |
 | 422 | `invalid_watch`、`invalid_watch_preference`、`invalid_session_preference`、`pm_channel_unavailable`、`not_acknowledgeable` | 标记或账号偏好输入不满足约束；PM 渠道不可用；投递没有确认处置资格 |
@@ -188,7 +188,7 @@ Public/Admin 的 `/metrics` 默认拒绝任意来源携带 `Forwarded`、任何 
 
 | 方法 | 路径 | 会话 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/api/v1/session` | — | 当前会话；未登录仍返回 200 / `ok`，`data: null`；不写 Cookie；不计入写入限流账本 |
+| GET | `/api/v1/session` | — | 当前会话；未登录仍返回 200 / `ok`，`data: null`；不写 Cookie；不计入写入限流账本，带令牌却认证失败时计入会话失败账本（见 429 行） |
 | POST | `/api/v1/session` | — | `{"key": "<登录 key>"}` 登录，成功后下发 HttpOnly Cookie；满额时在同一事务与用户行锁内注销最久未活动的有效会话，不返回 409 `session_limit` |
 | PUT | `/api/v1/session` | ✓ | 空请求体，无查询参数；将当前服务端会话截止同步到浏览器 Cookie，不延长数据库截止 |
 | DELETE | `/api/v1/session` | ✓ | 退出并撤销会话 |
@@ -478,7 +478,7 @@ v1 的改价、撤回与 Admin 下架对已进入代管的挂单（`deposit_acce
 
 ### 身份、重放与缓存
 
-- Public 私有读用 `auction_public_session` Cookie，写先经 mutation 限流与 Origin 守卫，再认证 Cookie。Solid 每次私有读写都发送 `x-auction-expected-user-id`。头无效为 `400 invalid_expected_user_id`，会话换号为 `409 session_changed`。Admin 读检查会话和 CSRF Cookie，写依次检查限流、Origin、`x-csrf-token` 与 Cookie 的匹配、会话。原守卫的 `401 unauthenticated`、`403 origin_forbidden`、`403 csrf_invalid`、带 `Retry-After` 的 `429 rate_limited` 和依赖故障 `503 storage_unavailable` 原样保留。
+- Public 私有读用 `auction_public_session` Cookie，带 Cookie 但反复认证失败的来源会在查库前得到 `429 rate_limited`（见上文 429 行）；写先经 mutation 限流与 Origin 守卫，再认证 Cookie。Solid 每次私有读写都发送 `x-auction-expected-user-id`。头无效为 `400 invalid_expected_user_id`，会话换号为 `409 session_changed`。Admin 读检查会话和 CSRF Cookie，写依次检查限流、Origin、`x-csrf-token` 与 Cookie 的匹配、会话。原守卫的 `401 unauthenticated`、`403 origin_forbidden`、`403 csrf_invalid`、带 `Retry-After` 的 `429 rate_limited` 和依赖故障 `503 storage_unavailable` 原样保留。
 - 写 actor 取自已认证会话。账本在寄售命令空间仲裁 `command_id`，先比较 actor、操作、目标与规范参数，再执行首次命令的开关、归属、资格、费率、版本与状态规则。相同请求跨停用仍重放首次业务状态码、业务码、数据与消息。相同 ID 异请求或不同 actor 为 `409 command_id_conflict`，不返回原回执。本人回执查询的外层 200 仅表示查到，须读取 `http_status` 与 `code` 确定首次业务结果。四个写命令将规范化的 `request_id` 用于审计关联，摘要与重放比较不包含请求号。
 - 有效请求缺读端口、账本、密钥或登记工作能力时返回 `503 consignment_unavailable`。关闭时匿名目录不访问存储，本人读、Admin 读及写命令重放仍需要各自的依赖。处理器返回的 `503 outcome_unknown` 与共享 HTTP 边界返回的 `504 timeout` 对写请求具有相同语义。客户端对可信拒绝白名单以外的写失败保留未决状态，要重试须使用原命令 ID、原目标及原参数。
 - 成功外壳为 `{code,message,data}`，`200` 为 `ok`，`201` 为 `created`（v2 购买与预约签发），`202` 为 `accepted`。错误外壳为 `{code,message,data:null,request_id}`，重放时本次响应的关联号可变化。匿名公开 `GET /consignment/status`（v1 与 v2）与 v2 `GET /consignment/listings*` 成功响应使用[公开目录短缓存与强 ETag](#缓存头)，私有 `/me`、`/admin`、免登录命令回执及全部写响应（含错误与 404）使用 `Cache-Control: no-store`。它们由共享 `HttpBoundary` 补齐请求关联、安全头及 CDN 缓存策略。

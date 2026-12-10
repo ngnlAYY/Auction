@@ -14,6 +14,7 @@ use axum::response::{IntoResponse, Response};
 use crate::diagnostics;
 use crate::errors::api_error;
 use crate::mapping::public_timestamp;
+use crate::middleware::session_probe::note_session_rejected;
 use crate::session::{
     append_clear_cookie, authentication_error, check_public_expected_user,
     current_session_response, internal_error, is_unauthenticated, map_login_error,
@@ -71,7 +72,8 @@ pub(crate) async fn login_session(
 }
 
 /// 会话读取不扣写入账本：令牌是两个随机 UUIDv4，给 GET 限流防不了爆破，反而会让窗口切换、
-/// 多标签与共用出口 IP 的会话重读把出价挤成 429；与 Admin 会话读和其余身份读取同一口径。
+/// 多标签与共用出口 IP 的会话重读把出价挤成 429；只有带令牌却认证失败的请求才计入独立的
+/// 会话失败账本（见 `middleware::session_probe`），成功与匿名读取不扣额度。
 pub(crate) async fn current_session(
     State(state): State<PublicApiState>,
     headers: HeaderMap,
@@ -84,7 +86,11 @@ pub(crate) async fn current_session(
     };
     match session.current(raw_token, Timestamp::now()).await {
         Ok(identity) => current_session_response(Some(identity)),
-        Err(error) if is_unauthenticated(&error) => current_session_response(None),
+        Err(error) if is_unauthenticated(&error) => {
+            // 此处返回 200 且 data:null，不经 authentication_error，需单独计入会话失败账本。
+            note_session_rejected();
+            current_session_response(None)
+        }
         Err(diagnostic_cause) => {
             diagnostics::warn(
                 "public_session",

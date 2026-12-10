@@ -322,6 +322,8 @@ pub(crate) fn map_recovery_command_error(error: ApplicationError) -> Response {
 }
 
 pub(crate) fn authentication_error() -> Response {
+    // 所有会话认证失败的 401 都经此处记账，供会话失败限流使用；只记账，不决定会话有效性。
+    crate::middleware::session_probe::note_session_rejected();
     api_error(StatusCode::UNAUTHORIZED, "unauthenticated", "会话无效或已过期").into_response()
 }
 
