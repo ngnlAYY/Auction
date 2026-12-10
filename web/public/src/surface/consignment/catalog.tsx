@@ -469,22 +469,19 @@ export function ConsignmentCatalog(): JSX.Element {
                             onPreview={(item) => previewTarget.set(item)}
                           />
                         </Show>
-                        <div hidden={value().page === 1 && value().total <= value().page_size}>
-                          <CatalogPager
-                            page={value().page}
-                            pageSize={value().page_size}
-                            total={value().total}
-                            onPage={(page) => {
-                              const current = query();
-                              if (current !== null) location.push({ ...current, page });
-                            }}
-                            onSize={(pageSize) => {
-                              const current = query();
-                              if (current !== null)
-                                location.push({ ...current, page: 1, pageSize });
-                            }}
-                          />
-                        </div>
+                        <CatalogPager
+                          page={value().page}
+                          pageSize={value().page_size}
+                          total={value().total}
+                          onPage={(page) => {
+                            const current = query();
+                            if (current !== null) location.push({ ...current, page });
+                          }}
+                          onSize={(pageSize) => {
+                            const current = query();
+                            if (current !== null) location.push({ ...current, page: 1, pageSize });
+                          }}
+                        />
                       </>
                     )}
                   </Show>

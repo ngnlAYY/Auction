@@ -165,14 +165,12 @@ function OwnedListings(props: {
                           </For>
                         </ul>
                       </Show>
-                      <div hidden={filter().page === 1 && page().total <= filter().pageSize}>
-                        <OwnedPager
-                          query={filter()}
-                          total={page().total}
-                          onChange={location.push}
-                          onClamp={location.replace}
-                        />
-                      </div>
+                      <OwnedPager
+                        query={filter()}
+                        total={page().total}
+                        onChange={location.push}
+                        onClamp={location.replace}
+                      />
                     </>
                   )}
                 </Match>

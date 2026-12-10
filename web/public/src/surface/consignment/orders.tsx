@@ -167,14 +167,12 @@ function OwnedOrders(props: {
                         </For>
                       </ul>
                     </Show>
-                    <div hidden={filter().page === 1 && page().total <= filter().pageSize}>
-                      <OrderPager
-                        query={filter()}
-                        total={page().total}
-                        onChange={location.push}
-                        onClamp={location.replace}
-                      />
-                    </div>
+                    <OrderPager
+                      query={filter()}
+                      total={page().total}
+                      onChange={location.push}
+                      onClamp={location.replace}
+                    />
                   </>
                 )}
               </Match>

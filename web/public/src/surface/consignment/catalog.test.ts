@@ -2,6 +2,7 @@
 
 import { expect, test } from "bun:test";
 import { createComponent } from "solid-js";
+import { findElement } from "../catalog/command-scope-fixture.test";
 import { detail, LISTINGS_PATH, pageResponse, summary } from "./order-fixture.test";
 import {
   controlEvent,
@@ -1189,3 +1190,45 @@ test("筛选结果展示挂单总数，空态激活筛选时支持一键重置�
     transport.restore();
   }
 });
+
+test.each([
+  ["空列表", [], 0],
+  ["单页列表", [summary()], 1],
+  ["多页列表", [summary()], 60],
+] as const)(
+  "公开寄售目录在%s下保持页面级分页条直挂在目录节内且不被隐藏或外层 div 包裹",
+  async (_, items, total) => {
+    const { ConsignmentCatalog } = await loadCatalog();
+    const transport = fakeFetch(({ url }) =>
+      url.pathname === STATUS_PATH ? response(status(true)) : pageResponse(url, [...items], total),
+    );
+    const page = await mountConsignment("/consignment", () =>
+      createComponent(ConsignmentCatalog, {}),
+    );
+    try {
+      await settle();
+      const pager = page.find(
+        (node) =>
+          node.tag === "nav" &&
+          node.attributes.class === "ui-pager ui-pager--numbered ui-pager--page",
+      );
+      expect(pager).not.toBeNull();
+      expect(pager?.attributes.hidden).not.toBe(true);
+      expect(
+        page.find(
+          (node) =>
+            node.tag === "div" &&
+            findElement(
+              node,
+              (child) =>
+                child.tag === "nav" &&
+                child.attributes.class === "ui-pager ui-pager--numbered ui-pager--page",
+            ) !== null,
+        ),
+      ).toBeNull();
+    } finally {
+      page.dispose();
+      transport.restore();
+    }
+  },
+);
