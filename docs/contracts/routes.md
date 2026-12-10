@@ -462,8 +462,8 @@ v1 的改价、撤回与 Admin 下架对已进入代管的挂单（`deposit_acce
 | `POST /locators` | 正文 `command_id,game_identity,world` | `202 { challenge_id, expires_at }`；挑战码经通知送达，不在响应里 |
 | `POST /challenges` | 正文 `command_id,right_locator`（`R1-` 加 43 个 base64url 字符） | `202 { challenge_id, expires_at }`，同形 |
 | `POST /verify` | 正文 `command_id,challenge_id,code` | `200 { right_id, right_version, expires_at }` 并签发 `hv_right`。挑战无效或过期为 `403 challenge_invalid` |
-| `GET /current` | 两枚 Cookie；无查询参数 | `200 RightViewV2`：`right_id,right_version,kind,world,target,allowed_actions`。缺 Cookie、格式错误或会话失效为 `401 unauthenticated`，过期为 `409 right_expired` |
-| `POST /current/claim` | 两枚 Cookie；正文 `command_id,expected_version,action`（`continue_order,claim_equipment,claim_payment,withdraw_held`） | `202 claim_accepted`；另一命令已在履约或已完成为 `200 already_fulfilling/already_completed`。拒 `403 action_not_allowed`、`409 stale_version`、`409 command_id_conflict`。认证先于命令仲裁与正文解码 |
+| `GET /current` | 两枚 Cookie；无查询参数 | `200 RightViewV2`：`right_id,right_version,kind,world,target,allowed_actions`。缺 Cookie、格式错误或会话失效为 `401 unauthenticated`，过期为 `409 right_expired`。`withdraw_held` 的 `allowed_actions` 随 position 当前状态实时核对：不在 `in_custody` 时为空 |
+| `POST /current/claim` | 两枚 Cookie；正文 `command_id,expected_version,action`（`continue_order,claim_equipment,claim_payment,withdraw_held`） | `202 claim_accepted`；另一命令已在履约或已完成为 `200 already_fulfilling/already_completed`。拒 `403 action_not_allowed`、`409 stale_version`、`409 command_id_conflict`。认证先于命令仲裁与正文解码。`withdraw_held` 另按 position 当前状态核对：已到终态（`handed_over`、`season_ended`、`lost`）时先在同事务追加 `fulfilled` / `expired` 版本，再按上述既有码拒绝；暂不在 `in_custody`（已被订单占用、在途或核对中）时为 `403 action_not_allowed`，不追加版本 |
 | `GET /current/commands/{command_id}` | 两枚 Cookie；路径命令 UUID | `200` 原续办回执；不存在为 `404 command_not_found` |
 
 错误码：`400 invalid_request`；预算耗尽为 `429 rate_limited`（按浏览器绑定与来源地址计预算，与目标是否真实无关）；用例端口缺失、密码能力缺失或存储不可用为 `503 rights_unavailable`（缺密码能力时找回、发码、核验失败关闭）。数据密钥轮换后，进行中的挑战失效，持有人需重新申请。

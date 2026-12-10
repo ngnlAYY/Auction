@@ -22,6 +22,9 @@ use crate::{app::print_json, cli::ConsignmentCommand, config_dir::ConfigDir};
 
 /// 订单读口允许的最大页长。
 const PAGE_SIZE: u32 = 200;
+/// position 取回权利补刷的单批条数与批数上限（每批追加后即不再被选中，上限只防异常循环）。
+const POSITION_BATCH: u32 = 200;
+const MAX_POSITION_BATCHES: u32 = 1000;
 
 pub(crate) async fn run(config_dir: &ConfigDir, command: ConsignmentCommand) -> anyhow::Result<()> {
     match command {
@@ -56,6 +59,18 @@ pub(crate) async fn run(config_dir: &ConfigDir, command: ConsignmentCommand) -> 
                         }
                         page += 1;
                     }
+                    // position 取回权利没有合同可遍历：按 position 终态选行补刷，直到没有可追加的版本。
+                    let mut position_states_appended: u64 = 0;
+                    for _ in 0..MAX_POSITION_BATCHES {
+                        let batch = rights
+                            .refresh_position_rights(POSITION_BATCH)
+                            .await
+                            .context("补刷 position 取回权利失败")?;
+                        position_states_appended += batch;
+                        if batch == 0 {
+                            break;
+                        }
+                    }
                     let total = total.unwrap_or(0);
                     let distinct =
                         u64::try_from(refreshed.len()).context("已补刷合同数超出可表示范围")?;
@@ -64,6 +79,7 @@ pub(crate) async fn run(config_dir: &ConfigDir, command: ConsignmentCommand) -> 
                         "orders_total": total,
                         "contracts_refreshed": distinct,
                         "states_appended": appended,
+                        "position_states_appended": position_states_appended,
                         "complete": complete,
                     }))?;
                     anyhow::ensure!(complete, "订单数超出分页上限，仍有合同未补刷");

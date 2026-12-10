@@ -10,4 +10,5 @@ mod fixture;
 mod identity;
 mod key_rotation;
 mod notice;
+mod position_refresh;
 mod session;

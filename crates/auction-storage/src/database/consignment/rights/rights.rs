@@ -21,6 +21,7 @@ use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
+use super::claim::{position_in_custody, refresh_position_right_in_tx};
 use super::ledger::{self, LedgerKey, Subject};
 use super::session::{self, SessionRow};
 use super::{PgRightsStore, TxError, lock_key};
@@ -174,6 +175,24 @@ fn effective_actions(row: &RightRow, scope: &[RightAction]) -> Vec<RightAction> 
     row.allowed.iter().copied().filter(|action| scope.contains(action)).collect()
 }
 
+/// [`effective_actions`] 再按实时事实收窄：以 position 为目标的取回权利只在 position 仍在代管时开放。
+/// 它的动作子集只在登记与终态时写入，committed / in_transit / reconcile 不追加版本，
+/// 所以读口与续办都在这里实时核对，行缺失或不在代管一律为空（不变量 6，失败关闭）。
+async fn live_actions(
+    connection: &mut PgConnection,
+    row: &RightRow,
+    scope: &[RightAction],
+) -> Result<Vec<RightAction>, TxError> {
+    let mut actions = effective_actions(row, scope);
+    if let (RightKind::WithdrawHeld, RightTarget::Position(position_id)) = (row.kind, row.target)
+        && !actions.is_empty()
+        && !position_in_custody(connection, position_id).await?
+    {
+        actions.clear();
+    }
+    Ok(actions)
+}
+
 impl PgRightsStore {
     /// 会话读取：令牌非当前、浏览器不符、过期或未知都是 `None`。
     pub(super) async fn current_view(
@@ -189,13 +208,15 @@ impl PgRightsStore {
                     return Ok(None);
                 };
                 let row = by_id(connection, session.right_id).await?.ok_or_else(corrupt)?;
+                // 只读事务不能追加版本：终态版本待续办或补刷追加，这里只按实时事实收窄动作。
+                let allowed_actions = live_actions(connection, &row, &session.scope).await?;
                 Ok(Some(RightView {
                     right_id: row.right_id,
                     right_version: row.version,
                     kind: row.kind,
                     world: row.world,
                     contract_or_position: row.target,
-                    allowed_actions: effective_actions(&row, &session.scope),
+                    allowed_actions,
                 }))
             })
         })
@@ -301,14 +322,19 @@ async fn claim_in_tx(
             None => Ok(outcome_from_receipt(&receipt)?),
         });
     }
-    let row = by_id(connection, command.right_id).await?.ok_or_else(corrupt)?;
+    let mut row = by_id(connection, command.right_id).await?.ok_or_else(corrupt)?;
+    // 不变量 6：取回权利的状态版本只在登记时写过；在权利锁内先看 position 当前状态，
+    // 已到终态时版本前进，下面沿用既有拒绝码，拒绝回执与新版本同事务落账。
+    if refresh_position_right_in_tx(connection, now, &row).await? {
+        row = by_id(connection, command.right_id).await?.ok_or_else(corrupt)?;
+    }
     let rejection = if command.expected_version != row.version {
         Some(RightsStoreError::StaleVersion)
     } else if row.state == "fulfilled" {
         return accept(connection, now, key, &row, ClaimDisposition::AlreadyCompleted).await;
     } else if !row.is_active() {
         Some(RightsStoreError::RightExpired)
-    } else if !effective_actions(&row, &session.scope).contains(&command.action) {
+    } else if !live_actions(connection, &row, &session.scope).await?.contains(&command.action) {
         Some(RightsStoreError::ActionNotAllowed)
     } else {
         None

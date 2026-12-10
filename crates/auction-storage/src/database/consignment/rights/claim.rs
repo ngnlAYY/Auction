@@ -8,12 +8,13 @@
 
 use auction_application::consignment::RightsStoreError;
 use auction_domain::consignment::rights::{
-    RightActionFacts, RightKind, RightRole, allowed_actions, right_id,
+    RightActionFacts, RightKind, RightRole, RightTarget, allowed_actions, right_id,
 };
 use auction_time::Timestamp;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
+use super::rights::RightRow;
 use super::{PgRightsStore, TxError, lock_key};
 use crate::database::consignment::commands::errors::WriteError;
 
@@ -221,7 +222,7 @@ pub(crate) async fn refresh_right_state_in_tx(
 }
 
 /// 登记 / 刷新原语的错误进入权利事务：并发中止可重试，其余只记固定分类、对外不可用。
-fn tx_error(error: WriteError) -> TxError {
+pub(super) fn tx_error(error: WriteError) -> TxError {
     if matches!(error, WriteError::RetryConflict) {
         return TxError::Conflict;
     }
@@ -229,7 +230,99 @@ fn tx_error(error: WriteError) -> TxError {
     TxError::Store(RightsStoreError::Unavailable)
 }
 
+/// 事务内收口「以 position 为目标、仍 active」的取回权利：position 到达终态（handed_over /
+/// season_ended / lost）后追加 fulfilled / expired 版本。写 position.state 的各写口都不持权利锁，
+/// 所以不在写口刷新，而在持有该权利 `right` 锁的续办与补刷里惰性追加。committed / in_transit /
+/// reconcile 还会回到 in_custody：这些状态不追加“动作为空”的版本（读口按存储的动作子集展示，
+/// 追加后回库也不再开放），由读口与续办按 [`position_in_custody`] 实时拒绝。保护不变量 6：
+/// 续办不得依据过期的动作子集受理。返回是否追加了版本。
+pub(super) async fn refresh_position_right_in_tx(
+    connection: &mut PgConnection,
+    now: Timestamp,
+    row: &RightRow,
+) -> Result<bool, TxError> {
+    let RightTarget::Position(position_id) = row.target else {
+        return Ok(false);
+    };
+    if row.kind != RightKind::WithdrawHeld || !row.is_active() {
+        return Ok(false);
+    }
+    let state = position_state(connection, position_id).await?;
+    if !matches!(state.as_deref(), Some("handed_over" | "season_ended" | "lost")) {
+        return Ok(false);
+    }
+    let appended =
+        refresh_right_state_in_tx(connection, row.right_id, now).await.map_err(tx_error)?;
+    Ok(appended.is_some())
+}
+
+async fn position_state(
+    connection: &mut PgConnection,
+    position_id: Uuid,
+) -> Result<Option<String>, TxError> {
+    Ok(sqlx::query_scalar("SELECT state FROM public.consignment_custody_positions WHERE id = $1")
+        .bind(position_id)
+        .fetch_optional(connection)
+        .await?)
+}
+
+/// 只读核对：position 是否仍在代管。行缺失或状态未知按否处理（失败关闭）。
+pub(super) async fn position_in_custody(
+    connection: &mut PgConnection,
+    position_id: Uuid,
+) -> Result<bool, TxError> {
+    Ok(position_state(connection, position_id).await?.as_deref() == Some("in_custody"))
+}
+
 impl PgRightsStore {
+    /// 补刷存量的 position 取回权利：position 已是 handed_over / season_ended / lost、最新状态仍
+    /// active 的 withdraw_held 权利，逐个在自己的事务里取 `right` 锁后追加终态版本，返回追加条数。
+    /// 只选三个终态：committed / in_transit 等瞬时态还可能回到 in_custody，不在此收敛。
+    pub async fn refresh_position_rights(&self, limit: u32) -> Result<u64, RightsStoreError> {
+        let right_ids: Vec<Uuid> = self
+            .read(&limit, |limit, connection, _now| {
+                Box::pin(async move {
+                    Ok(sqlx::query_scalar(
+                        "SELECT r.right_id
+                         FROM public.consignment_rights AS r
+                         JOIN public.consignment_custody_positions AS p ON p.id = r.position_id
+                         JOIN LATERAL (
+                             SELECT state FROM public.consignment_right_states
+                             WHERE right_id = r.right_id ORDER BY version DESC LIMIT 1
+                         ) AS s ON true
+                         WHERE r.kind = 'withdraw_held' AND r.contract_id IS NULL
+                           AND s.state = 'active'
+                           AND p.state IN ('handed_over', 'season_ended', 'lost')
+                         ORDER BY r.right_id
+                         LIMIT $1",
+                    )
+                    .bind(i64::from(*limit))
+                    .fetch_all(connection)
+                    .await?)
+                })
+            })
+            .await?;
+        let mut appended = 0;
+        for right in right_ids {
+            let done = self
+                .transact(
+                    vec![lock_key("right", right.as_bytes())],
+                    &right,
+                    |right, connection, now| {
+                        Box::pin(async move {
+                            let appended = refresh_right_state_in_tx(connection, *right, now)
+                                .await
+                                .map_err(tx_error)?;
+                            Ok(Ok(appended.is_some()))
+                        })
+                    },
+                )
+                .await?;
+            appended += u64::from(done);
+        }
+        Ok(appended)
+    }
+
     /// 按合同的最新订单事实刷新它的权利状态（买方 / 卖方各一项），返回新追加的版本条数。
     ///
     /// 订单阶段变化的写口在同事务里用 `refresh_right_state_in_tx` 刷新；这个入口供后台补刷与测试。
