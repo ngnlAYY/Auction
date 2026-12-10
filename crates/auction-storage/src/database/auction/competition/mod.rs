@@ -161,7 +161,6 @@ impl TransactionRunner for DatabaseStore {
     /// 排队发生在观察窗口之外——记录的事务耗时只覆盖真正的尝试；凭证一直持有到事务、提交后
     /// 补号与标记事件处理结束，因此同一场次的下一条命令看到的是完整结果。取消或错误都会经
     /// `Drop` 释放凭证（进程内凭证与会话 advisory lock），不会留下无人持有的锁。
-    #[allow(clippy::manual_async_fn)]
     fn run_in_auction_lot_queue<T, E, F>(
         &self,
         lot_id: LotId,
@@ -184,7 +183,6 @@ impl TransactionRunner for DatabaseStore {
     }
 
     /// 已知场次 ID 的可写命令：生命周期迁移与 Admin 排期修改与竞价共用同一把按场次的门。
-    #[allow(clippy::manual_async_fn)]
     fn run_in_auction_queue<T, E, F>(
         &self,
         auction_id: AuctionId,
@@ -215,7 +213,6 @@ impl TransactionRunner for DatabaseStore {
     /// 预约或 position 持有时才调用这里；没有任何持有时应用层直接走既有 `run`，不取租约、
     /// 不占出价队列配额。锁内强占用检查无论是否经过本入口都保留，用来兜住门控预判之后才
     /// 签发的预约；Serializable 重试与 lot 守卫是第二道防线。
-    #[allow(clippy::manual_async_fn)]
     fn run_with_equipment_locks<T, E, F>(
         &self,
         equipment: &[ListingEquipmentIdentity],

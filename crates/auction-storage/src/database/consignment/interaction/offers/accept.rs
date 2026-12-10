@@ -186,7 +186,10 @@ async fn accept_in_tx(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "调用上下文、命令身份、报价与挂牌行、时间点由接受流程逐项传入，结构体只会复制同一组字段"
+)]
 async fn accept_direct_in_tx(
     call: &AcceptCall<'_>,
     tx: &mut DepositTransaction<'_, '_>,

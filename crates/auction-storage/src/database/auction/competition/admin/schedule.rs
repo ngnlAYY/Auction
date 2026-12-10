@@ -21,7 +21,10 @@ use crate::database::operations::audit_health::AuditWriteResult;
 use crate::database::realtime::SequencedEvent;
 use crate::database::realtime::append_sequenced_event;
 
-#[allow(clippy::manual_async_fn)]
+#[expect(
+    clippy::manual_async_fn,
+    reason = "端口方法以 impl Future + Send 声明；实现保持同一签名，让 Send 约束在实现处可见"
+)]
 impl AdminAuctionScheduleTransaction for PostgresCompetitionTransaction {
     fn load_admin_auction_schedule(
         &mut self,

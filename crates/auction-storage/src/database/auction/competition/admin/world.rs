@@ -13,7 +13,10 @@ use crate::database::auction::competition::mapping::invalid_state;
 use crate::database::auction::competition::mapping::map_sql_error;
 use crate::database::operations::audit_health::AuditWriteResult;
 
-#[allow(clippy::manual_async_fn)]
+#[expect(
+    clippy::manual_async_fn,
+    reason = "端口方法以 impl Future + Send 声明；实现保持同一签名，让 Send 约束在实现处可见"
+)]
 impl AdminWorldTransaction for PostgresCompetitionTransaction {
     fn load_world_for_update(
         &mut self,

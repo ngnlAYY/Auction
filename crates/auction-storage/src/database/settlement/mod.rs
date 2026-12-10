@@ -51,7 +51,10 @@ async fn execute_settlement_batch(
 }
 
 /// PostgreSQL 结算事务 runner。结算与竞价都使用 Serializable，但锁集合和落表步骤保持独立。
-#[allow(clippy::manual_async_fn)]
+#[expect(
+    clippy::manual_async_fn,
+    reason = "端口方法以 impl Future + Send 声明；实现保持同一签名，让 Send 约束在实现处可见"
+)]
 impl SettlementTransactionRunner for DatabaseStore {
     type Transaction = PostgresCompetitionTransaction;
 
@@ -150,7 +153,10 @@ impl DatabaseStore {
     }
 }
 
-#[allow(clippy::manual_async_fn)]
+#[expect(
+    clippy::manual_async_fn,
+    reason = "端口方法以 impl Future + Send 声明；实现保持同一签名，让 Send 约束在实现处可见"
+)]
 impl SettlementTransaction for PostgresCompetitionTransaction {
     fn find_command(
         &mut self,

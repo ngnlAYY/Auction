@@ -246,7 +246,10 @@ pub(super) async fn apply_cancel_plan_postgres(
     Ok(return_obligation_count)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "参数逐项提供退回义务 INSERT 的绑定值，结构体包装只会复制同一组字段"
+)]
 async fn insert_cancellation_return_obligation_postgres(
     transaction: &mut PostgresCompetitionTransaction,
     command: &AuctionLifecycleCommand,

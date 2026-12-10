@@ -462,7 +462,10 @@ async fn lock_fulfillment(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "终态审计行的列与 metadata 各项由调用方逐项传入，结构体包装只会复制同一组字段"
+)]
 async fn append_terminal_audit(
     transaction: &mut crate::database::TrackedTransaction<'_, Postgres>,
     audit_id: Uuid,

@@ -82,7 +82,10 @@ pub(super) async fn load_target(
     row.as_ref().map(target_from_row).transpose()
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "出价事实、用户、周期、时间与通知依赖逐项传入，避免为单次调用引入临时容器"
+)]
 pub(super) async fn notify(
     transaction: &mut Transaction<'_, Postgres>,
     bid: &AcceptedBid,

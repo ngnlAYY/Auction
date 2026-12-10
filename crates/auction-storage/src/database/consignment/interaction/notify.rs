@@ -23,7 +23,10 @@ pub(in crate::database::consignment) enum ConsignmentNoticeCategory {
 /// 在权威业务事务内检查全局开关与收件人个人偏好；均打开且收件人为有效非 Bot 账号时写入 `deliveries`。
 ///
 /// 返回 `true` 表示本次入队（或幂等检查了待发）通知，调用方应在事务提交后唤醒邮局调度器。
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "通知 ID、世界、收件人、分类、结果码与正文由调用处逐项给出，结构体只会复制同一组字段"
+)]
 pub(in crate::database::consignment) async fn maybe_enqueue_interaction_notice_in_tx(
     store: &DatabaseStore,
     tx: &mut DepositTransaction<'_, '_>,

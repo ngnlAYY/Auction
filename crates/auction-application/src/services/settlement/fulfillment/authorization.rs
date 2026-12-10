@@ -267,7 +267,6 @@ pub(super) async fn authorize_enqueued_recipient(
     Ok(AuthorizationResult::Authorized(claim))
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn resolve_recipient(
     store: &dyn SettlementFulfillmentStore,
     recipients: &dyn SettlementFulfillmentRecipientReader,

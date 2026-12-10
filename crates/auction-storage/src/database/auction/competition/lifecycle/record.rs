@@ -30,7 +30,6 @@ pub(super) fn previous_lifecycle_version(
         .ok_or_else(|| invalid_state("拍卖状态版本无法回退校验"))
 }
 
-#[allow(clippy::manual_async_fn)]
 pub(super) async fn append_lifecycle_record_inner(
     transaction: &mut PostgresCompetitionTransaction,
     command: &AuctionLifecycleCommand,
