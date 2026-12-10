@@ -4,7 +4,7 @@ use auction_application::core::ApplicationError;
 use auction_application::operations::{
     OperationsAlertBatchClaim, OperationsAlertBatchItem, OperationsAlertClaimRequest,
     OperationsAlertError, OperationsAlertKind, OperationsAlertSeverity, body_digest,
-    canonical_summary_prefix, request_hash,
+    canonical_summary_prefix, fit_first_summary, request_hash,
 };
 use serde_json::json;
 use sqlx::Row;
@@ -362,6 +362,10 @@ async fn create_batch(
             summary,
         });
     }
+    // 不变量 5、6：max_body_bytes 取下限时首条摘要可能自己就放不下，不截断会让本事务每轮回滚、
+    // 连带过期批次与孤儿收口一起回滚。截断后的 items 同时用于 rendered_summary、body_digest、
+    // request_hash 与投递正文，重渲染与 canonical_summary 复核都基于已持久化的截断文本。
+    fit_first_summary(&mut items, request.max_body_bytes).map_err(ApplicationError::from)?;
     let (item_count, summary) =
         canonical_summary_prefix(&items, request.max_body_bytes).map_err(ApplicationError::from)?;
     items.truncate(item_count);

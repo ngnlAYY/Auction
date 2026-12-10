@@ -42,7 +42,9 @@ pub use delivery::{
     OperationsAlertDeliveryStatus, OperationsAlertDispatchErrorCode, OperationsAlertEnqueuedBatch,
     OperationsAlertHostObserveCommand, OperationsAlertObserveCommand,
 };
-pub use digest::{body_digest, canonical_summary, canonical_summary_prefix, request_hash};
+pub use digest::{
+    body_digest, canonical_summary, canonical_summary_prefix, fit_first_summary, request_hash,
+};
 pub use disposition_read::{
     DispositionReadCounts, DispositionReadField, DispositionReadMode, DispositionReadSelection,
     SHADOW_OWNER, select_read_counts,

@@ -336,7 +336,7 @@ retry_delay_seconds = 300
 max_signals_per_scan = 64
 # 可选：单个通知批次最多包含 signal 数量，范围 1-64，默认 20。
 max_batch_items = 20
-# 可选：单个通知正文最大字节数，范围 256-16384，默认 4096。
+# 可选：单个通知正文最大字节数，范围 256-16384，默认 4096。批次首条摘要超过该值时按字符边界截断并以省略号结尾。
 max_body_bytes = 4096
 # 可选：delivery pending 数量阈值，默认 1。
 delivery_pending_count_threshold = 1

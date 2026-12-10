@@ -70,6 +70,48 @@ pub fn canonical_summary_prefix(
     Ok((count, render_summary(&items[..count], body_bytes)))
 }
 
+/// 首项自身放不进正文上限时，按字符边界截断并以省略号结尾，使其恰好放得下。
+///
+/// 保护不变量 5、6：不截断则 [`canonical_summary_prefix`] 一条也放不下而返回错误，整个领取事务
+/// 每轮回滚，该告警永远发不出；跳过首项则它仍排在队首、同样永远发不出。截断是有界降级，
+/// 告警台与信号历史保留完整摘要。调用方须把截断后的 `items` 同时用于持久化的 `rendered_summary`、
+/// 正文摘要与请求摘要，复核与重渲染都基于已持久化文本，保持自洽。首项本身无效或未超限时不改动，
+/// 无效项仍由 [`canonical_summary_prefix`] 以原错误分类报告。
+pub fn fit_first_summary(
+    items: &mut [OperationsAlertBatchItem],
+    maximum_body_bytes: usize,
+) -> Result<(), OperationsAlertError> {
+    const ELLIPSIS: &str = "…";
+    let Some(first) = items.first_mut() else {
+        return Ok(());
+    };
+    if maximum_body_bytes == 0
+        || maximum_body_bytes > MAX_OPERATIONS_ALERT_BODY_BYTES
+        || validate_summary_item(first, 0).is_err()
+        || first.summary.len() + 2 <= maximum_body_bytes
+    {
+        return Ok(());
+    }
+    let budget = maximum_body_bytes.saturating_sub(2 + ELLIPSIS.len());
+    let end = first
+        .summary
+        .char_indices()
+        .map(|(offset, character)| offset + character.len_utf8())
+        .take_while(|end| *end <= budget)
+        .last()
+        .unwrap_or(0);
+    let kept = first.summary[..end].trim_end();
+    if kept.is_empty() {
+        return Err(OperationsAlertError::Invalid);
+    }
+    let fitted = format!("{kept}{ELLIPSIS}");
+    if !auction_domain::valid_text(&fitted, 512) {
+        return Err(OperationsAlertError::Invalid);
+    }
+    first.summary = fitted;
+    Ok(())
+}
+
 fn validate_summary_item(
     item: &OperationsAlertBatchItem,
     index: usize,
@@ -247,4 +289,63 @@ pub(super) fn valid_health_error_code(value: &str) -> bool {
             | "delivery_manual_reconcile"
             | "retry_exhausted"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{canonical_summary_prefix, fit_first_summary};
+    use crate::ports::operations::alert::delivery::OperationsAlertBatchItem;
+    use crate::ports::operations::alert::signals::OperationsAlertError;
+
+    fn item(ordinal: i32, summary: &str) -> OperationsAlertBatchItem {
+        OperationsAlertBatchItem {
+            fingerprint: [7; 32],
+            signal_version: 1,
+            ordinal,
+            summary: summary.to_owned(),
+        }
+    }
+
+    #[test]
+    fn oversized_first_summary_is_truncated_to_fit_instead_of_failing() {
+        let mut items = vec![item(1, &"a".repeat(512)), item(2, "short")];
+        assert_eq!(
+            canonical_summary_prefix(&items, 256).err(),
+            Some(OperationsAlertError::Invalid),
+            "未截断时一条也放不下"
+        );
+        fit_first_summary(&mut items, 256).expect("截断");
+        let (count, body) = canonical_summary_prefix(&items, 256).expect("截断后可入批");
+        assert_eq!(count, 1);
+        assert!(body.len() <= 256);
+        assert!(items[0].summary.ends_with('…'));
+        assert_eq!(items[1].summary, "short");
+    }
+
+    #[test]
+    fn truncation_keeps_utf8_boundaries_when_budget_lands_inside_a_character() {
+        // 汉字 3 字节：预算 256-2-3=251 落在第 84 个汉字（252 字节）之内。
+        let mut items = vec![item(1, &"汉".repeat(170))];
+        fit_first_summary(&mut items, 256).expect("截断");
+        let (count, body) = canonical_summary_prefix(&items, 256).expect("可入批");
+        assert_eq!(count, 1);
+        assert!(body.len() <= 256);
+        assert!(items[0].summary.starts_with('汉') && items[0].summary.ends_with('…'));
+        assert!(auction_domain::valid_text(&items[0].summary, 512));
+    }
+
+    #[test]
+    fn fitting_first_summary_is_a_no_op_when_it_fits_or_is_invalid() {
+        let mut fits = vec![item(1, "ok")];
+        fit_first_summary(&mut fits, 256).expect("无需截断");
+        assert_eq!(fits[0].summary, "ok");
+        // 首项本身无效（序号错误）不被截断，仍交给 canonical_summary_prefix 报原错误。
+        let mut invalid = vec![item(9, &"a".repeat(512))];
+        fit_first_summary(&mut invalid, 256).expect("不处理无效项");
+        assert_eq!(invalid[0].summary.len(), 512);
+        assert_eq!(
+            canonical_summary_prefix(&invalid, 256).err(),
+            Some(OperationsAlertError::StoredResultCorrupt)
+        );
+    }
 }

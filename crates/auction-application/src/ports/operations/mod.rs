@@ -42,8 +42,8 @@ pub use alert::{
     OperationsAlertWebhookSender, RecoveryAssessment, SETTLEMENT_RETURN_TAKE_UNKNOWN_REASONS,
     SHADOW_OWNER, assess_delivery, assess_fulfillment, assess_recovery, body_digest,
     canonical_summary, canonical_summary_prefix, evaluate_host_backup, evaluate_host_wal,
-    evaluate_snapshot, parse_alert_id, render_webhook_payload, request_hash, select_read_counts,
-    validate_webhook_template,
+    evaluate_snapshot, fit_first_summary, parse_alert_id, render_webhook_payload, request_hash,
+    select_read_counts, validate_webhook_template,
 };
 pub use readiness::{AuditFailureMode, MigrationCompatibilityMode, ProcessReadinessPort};
 pub use worker_control::binding::{

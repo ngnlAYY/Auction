@@ -1771,6 +1771,75 @@ async fn postgres_operations_alert_new_batch_counts_created_once_and_reclaim_doe
     admin.postgres_pool().close().await;
 }
 
+/// 写入一条到期的 Take 结果未知信号（session_changed 原因，摘要约 325 字节，超过 256 的正文下限）
+/// 并以给定正文上限领取。以运行账号执行。
+async fn claim_long_summary_batch(
+    max_body_bytes: usize,
+) -> auction_application::operations::OperationsAlertBatchClaim {
+    use sha2::Digest as _;
+    let database = support::TestDatabase::create().await.expect("克隆模板库");
+    let admin = database.maintenance_store().await.expect("以维护账号连接");
+    let fingerprint: [u8; 32] = sha2::Sha256::digest(
+        b"operations-alert:v1\0settlement_return_take_unknown\0session_changed",
+    )
+    .into();
+    sqlx::query(
+        "INSERT INTO public.operations_alert_signals
+            (fingerprint, kind, scope, source, active, first_seen_at, last_seen_at,
+             next_notify_at, count_value, age_seconds, state_version)
+         VALUES ($1, 'settlement_return_take_unknown', 'session_changed', 'fulfillment', true,
+                 now() - interval '10 seconds', now() - interval '10 seconds',
+                 now() - interval '1 second', 1, 5, 1)",
+    )
+    .bind(fingerprint.as_slice())
+    .execute(admin.postgres_pool())
+    .await
+    .expect("写入到期 signal");
+    let service = database.store().await.expect("以运行账号连接");
+    let now = Timestamp::now();
+    let claim = service
+        .claim_due_batch(OperationsAlertClaimRequest {
+            target: OperationsAlertTarget {
+                world_id: "main".to_owned(),
+                recipient: "operator".to_owned(),
+            },
+            now,
+            lease_until: now + auction_time::Duration::seconds(120),
+            max_items: 20,
+            max_body_bytes,
+        })
+        .await
+        .expect("首条摘要超限不得让领取事务失败")
+        .expect("到期 signal 必须被领取");
+    service.postgres_pool().close().await;
+    admin.postgres_pool().close().await;
+    claim
+}
+
+/// 正文上限取合法下限 256 且首条摘要更长时：首条按字符边界截断后入批，领取成功。
+#[tokio::test]
+async fn postgres_operations_alert_claim_truncates_first_summary_at_minimum_body_limit() {
+    let claim = claim_long_summary_batch(256).await;
+    assert_eq!(claim.items.len(), 1);
+    assert!(claim.summary.len() <= 256, "正文必须不超过上限: {}", claim.summary.len());
+    assert!(claim.items[0].summary.ends_with('…'), "首条应被截断: {}", claim.items[0].summary);
+    // 投递正文与批次条目、摘要同源，复核自洽。
+    assert_eq!(claim.summary, format!("- {}", claim.items[0].summary));
+    assert_eq!(
+        auction_application::operations::canonical_summary(&claim.items, 256).expect("复核"),
+        claim.summary
+    );
+    assert_eq!(claim.body_digest, auction_application::operations::body_digest(&claim.summary));
+}
+
+/// 对照：默认量级的上限放得下完整摘要，不截断。
+#[tokio::test]
+async fn postgres_operations_alert_claim_keeps_long_summary_intact_at_default_body_limit() {
+    let claim = claim_long_summary_batch(4_096).await;
+    assert!(claim.items[0].summary.len() > 254, "摘要应长于 256 下限: {}", claim.items[0].summary);
+    assert!(!claim.items[0].summary.ends_with('…'));
+}
+
 /// 确认与静默共用同一写入路径：确认只写确认人与时间、不推进重复通知；同 ID 同参重放返回原
 /// 结果；同 ID 换参数或换成静默都按身份冲突失败关闭，且不追加第二条操作者事实。
 #[tokio::test]
