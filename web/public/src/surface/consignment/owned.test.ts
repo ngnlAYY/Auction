@@ -2,6 +2,7 @@
 
 import { expect, test } from "bun:test";
 import type { ListingViewV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
+import { findElement, type TestElement } from "../catalog/command-scope-fixture.test";
 
 import { buyerOrder } from "./order-fixture.test";
 import {
@@ -250,13 +251,19 @@ test("换号立即撤下旧私有行、取消重读并丢弃迟到的旧列表",
   }
 });
 
-test("本人挂单与订单在空列表和单页时隐藏分页器，越界订单页码自动写回地址栏", async () => {
+test("本人挂单与订单在空列表和单页时保持页面级分页条直挂不包裹，越界订单页码自动写回地址栏", async () => {
+  const isPagePager = (node: TestElement) =>
+    node.tag === "nav" && node.attributes.class === "ui-pager ui-pager--numbered ui-pager--page";
   const ownedTransport = fakeFetch(({ url }) => response(pageData(url, [], 0)));
   const ownedPage = await mountPrivate(MINE);
   try {
     await settle();
-    const wrapper = ownedPage.find((node) => node.tag === "div" && node.attributes.hidden === true);
-    expect(wrapper).not.toBeNull();
+    const pager = ownedPage.find(isPagePager);
+    expect(pager).not.toBeNull();
+    expect(pager?.attributes.hidden).not.toBe(true);
+    expect(
+      ownedPage.find((node) => node.tag === "div" && findElement(node, isPagePager) !== null),
+    ).toBeNull();
   } finally {
     ownedPage.dispose();
     ownedTransport.restore();
@@ -276,10 +283,12 @@ test("本人挂单与订单在空列表和单页时隐藏分页器，越界订�
     await settle();
     await settle();
     expect(ordersPage.location.searchParams.get("order_page")).toBeNull();
-    const wrapper = ordersPage.find(
-      (node) => node.tag === "div" && node.attributes.hidden === true,
-    );
-    expect(wrapper).not.toBeNull();
+    const pager = ordersPage.find(isPagePager);
+    expect(pager).not.toBeNull();
+    expect(pager?.attributes.hidden).not.toBe(true);
+    expect(
+      ordersPage.find((node) => node.tag === "div" && findElement(node, isPagePager) !== null),
+    ).toBeNull();
   } finally {
     ordersPage.dispose();
     ordersTransport.restore();
