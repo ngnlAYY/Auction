@@ -15,9 +15,9 @@ pub use custody::{
 pub use envelope::{
     EnvelopeCapabilities, EnvelopeDecision, EnvelopeItemKind, EnvelopeItemObservation,
     EnvelopeObservation, EnvelopeRoute, LegacyAuctionOwner, LegacyReturnEvidence,
-    LockedEnvelopeFacts, MatchedDepositItem, PendingReason, QuarantineReason, ReservationBinding,
-    ReservationState, ReturnItem, ReturnItemReason, ReturnManifest, SenderIdentity,
-    TrustedConsignmentRts, decide_envelope, decide_envelope_with_origin,
+    LockedEnvelopeFacts, MAX_OBSERVED_AMOUNT, MatchedDepositItem, PendingReason, QuarantineReason,
+    ReservationBinding, ReservationState, ReturnItem, ReturnItemReason, ReturnManifest,
+    SenderIdentity, TrustedConsignmentRts, decide_envelope, decide_envelope_with_origin,
 };
 pub use errors::DepositError;
 pub use listing_decision::{

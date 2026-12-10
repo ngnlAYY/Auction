@@ -7,6 +7,12 @@ use crate::consignment::ListingEquipmentIdentity;
 use crate::consignment::listing::ListingVersion;
 use crate::delivery::OriginalMailKey;
 
+/// 观察行可记录的 Credits / COD 金额上限。
+///
+/// 对应数据库约束 `c4_observation_amount_ck`（credits、cod 为 NULL 或 0..=1_000_000_000）
+/// 与 `c4_valid_manifest` 对 credits 项的金额上限；超过的金额只能记为“未证明”。
+pub const MAX_OBSERVED_AMOUNT: u64 = 1_000_000_000;
+
 /// 旧拍卖 owner；只有既有拍卖路由无法归属时才由寄售隔离交接。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LegacyAuctionOwner {

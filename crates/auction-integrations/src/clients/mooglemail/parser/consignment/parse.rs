@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
-use auction_domain::consignment::EnvelopeItemKind;
+use auction_domain::consignment::{EnvelopeItemKind, MAX_OBSERVED_AMOUNT};
 use scraper::Html;
 use sha2::{Digest, Sha256};
 
@@ -174,6 +174,15 @@ pub fn parse_consignment_detail(
                 EnvelopeItemKind::Unknown
             }
         };
+        // 超出可记录范围的 Credits 金额不可截断或当 0（不变量 6、8）：改记未判附件，
+        // 走既有隔离；否则 manifest 的 credits 项会违反 c4_valid_manifest。
+        let (kind, amount) = match (kind, entry.amount) {
+            (EnvelopeItemKind::Credits, Some(amount)) if amount > MAX_OBSERVED_AMOUNT => {
+                unknown_attachment = true;
+                (EnvelopeItemKind::Unknown, None)
+            }
+            (kind, amount) => (kind, amount),
+        };
         let canonical_eid = entry.raw_eid.as_deref().and_then(canonical_positive_eid);
         if kind == EnvelopeItemKind::Equipment {
             if let Some(raw_eid) = entry.raw_eid.as_deref()
@@ -201,7 +210,7 @@ pub fn parse_consignment_detail(
             kind,
             raw_eid: entry.raw_eid,
             canonical_eid,
-            amount: entry.amount,
+            amount,
             name: entry.name,
             key,
         });
@@ -229,8 +238,8 @@ pub fn parse_consignment_detail(
         received_minute_raw: row.received_minute_raw.clone(),
         received_at: row.received_at,
         reported_attachment_count: raw.reported_count,
-        credits: raw.credits,
-        cod: raw.cod,
+        credits: recordable_amount(raw.credits),
+        cod: recordable_amount(raw.cod),
         returnable,
         claimable,
         actions_proven,
@@ -248,6 +257,12 @@ pub fn parse_consignment_detail(
         observation.asset_count_unknown = true;
     }
     observation
+}
+
+/// 超过 `MAX_OBSERVED_AMOUNT` 的金额如实记为“未证明”（None），由领域规则隔离；
+/// 不截断成上限，也不放宽 `c4_observation_amount_ck`（不变量 6、8）。
+fn recordable_amount(amount: Option<u64>) -> Option<u64> {
+    amount.filter(|value| *value <= MAX_OBSERVED_AMOUNT)
 }
 
 pub(super) fn unavailable_observation(

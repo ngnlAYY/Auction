@@ -16,7 +16,7 @@ use auction_application::settlement::{
 };
 use auction_domain::consignment::deposit::{
     EnvelopeItemKind, EnvelopeItemObservation, EnvelopeObservation, LegacyReturnEvidence,
-    SenderIdentity,
+    MAX_OBSERVED_AMOUNT, SenderIdentity,
 };
 use auction_domain::{SettlementWorld, UserId};
 use auction_storage::DatabaseStore;
@@ -199,11 +199,18 @@ async fn process(
     claim: &MailPollClaim,
     recipient: Option<&str>,
 ) -> Result<ConsignmentIngressOutcome, ConsignmentError> {
+    process_candidate(store, claim, candidate(recipient)).await
+}
+
+async fn process_candidate(
+    store: &DatabaseStore,
+    claim: &MailPollClaim,
+    candidate: ConsignmentMailCandidate,
+) -> Result<ConsignmentIngressOutcome, ConsignmentError> {
     let service = ConsignmentIngressService::new(
         Arc::new(ConsignmentMailService::planner()),
         Arc::new(store.clone()),
     );
-    let candidate = candidate(recipient);
     let message = message();
     let polled_at = Timestamp::now();
     service
@@ -288,4 +295,65 @@ async fn postgres_ingress_without_recipient_fails_closed() {
     let claim = seed(pool, false).await;
     process(&store, &claim, None).await.expect_err("缺收件人的退回必须失败关闭");
     assert_nothing_committed(pool).await;
+}
+
+/// 金额未证明（解析层把超限金额记为 None）的来信可提交为确定决定：观察行写入且 cod 为 NULL，
+/// 前缀前进。注意：本用例在修复前同样通过，它证明的是“未证明金额可提交”，不是回归防护；
+/// 超限金额改记 None 的回归防护在 auction-integrations 的解析层测试。
+#[tokio::test]
+async fn postgres_ingress_unproven_cod_commits_a_quarantine_and_advances() {
+    let (database, store) = TestDatabase::runtime().await;
+    let pool = store.postgres_pool();
+    let claim = seed(pool, false).await;
+    let mut unproven = candidate(Some(RECIPIENT));
+    unproven.observation.cod = None;
+    let outcome = process_candidate(&store, &claim, unproven).await.expect("未证明金额应提交");
+    let ConsignmentIngressOutcome::Committed(receipt) = outcome else {
+        panic!("应首次提交：{outcome:?}");
+    };
+    assert_ne!(receipt.disposition, ReceiptDisposition::ReturnDecided);
+    assert_ne!(receipt.disposition, ReceiptDisposition::Accepted);
+    let (observations, cod_null): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(*) FILTER (WHERE cod IS NULL)
+         FROM public.mail_envelope_observations",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("读取观察行");
+    assert!(observations >= 1);
+    assert_eq!(observations, cod_null, "每条观察行的 cod 都应为 NULL");
+    let cursor: Option<String> = sqlx::query_scalar(
+        "SELECT cursor_value FROM public.mail_poll_state WHERE mailbox_key = $1",
+    )
+    .bind(MAILBOX)
+    .fetch_one(pool)
+    .await
+    .expect("读取前缀");
+    assert_eq!(cursor, Some(MID.to_owned()));
+
+    // 反例：数据库 CHECK 仍然拒绝超限金额，所以上限必须由上游处理。
+    let maintenance = database.maintenance_store().await.expect("维护连接");
+    let error = sqlx::query(
+        "INSERT INTO public.mail_envelope_observations
+            (id, bot_uid, world_id, external_mid, remote_observation_id, session_id,
+             mailbox_key, quarantine_id, quarantine_version, observed_at, parser_version,
+             evidence_ref, subject_digest, body_digest, manifest_digest, sender, recipient,
+             returnable, takeable, credits, cod, raw_count, manifest, derived_facts,
+             season_window_id)
+         SELECT gen_random_uuid(), bot_uid, world_id, external_mid, 'overflow-observation',
+                session_id, mailbox_key, quarantine_id, quarantine_version, observed_at,
+                parser_version, evidence_ref, subject_digest, body_digest, manifest_digest,
+                sender, recipient, returnable, takeable, credits, $1, raw_count, manifest,
+                derived_facts, season_window_id
+         FROM public.mail_envelope_observations ORDER BY observed_at LIMIT 1",
+    )
+    .bind(i64::try_from(MAX_OBSERVED_AMOUNT + 1).expect("范围内"))
+    .execute(maintenance.postgres_pool())
+    .await
+    .expect_err("超限金额必须被 CHECK 拒绝");
+    let sqlx::Error::Database(database_error) = error else {
+        panic!("应为数据库错误：{error:?}");
+    };
+    assert_eq!(database_error.code().as_deref(), Some("23514"));
+    assert_eq!(database_error.constraint(), Some("c4_observation_amount_ck"));
 }

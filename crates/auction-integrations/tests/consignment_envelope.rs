@@ -16,7 +16,7 @@ use auction_application::mail::MailDisplaySnapshot;
 use auction_application::mail::QuarantineMailLocator;
 use auction_application::settlement::{InternalEvidenceFuture, MailRuntimeBinding};
 use auction_domain::SettlementWorld;
-use auction_domain::consignment::EnvelopeItemKind;
+use auction_domain::consignment::{EnvelopeItemKind, MAX_OBSERVED_AMOUNT};
 use auction_integrations::mooglemail::{
     CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION, CONSIGNMENT_PARSER_VERSION, ConsignmentReadOutcome,
     ConsignmentReadPending, DispositionAction, DispositionOutcome, DispositionRequest,
@@ -1185,6 +1185,115 @@ fn unknown_attachment_count_and_amounts_are_preserved() {
     );
     assert_eq!(cod.cod, Some(1_234));
     assert_eq!(cod.items[0].kind, EnvelopeItemKind::Equipment);
+}
+
+fn detail_with_amount(
+    fixture: &str,
+    from: &str,
+    to: &str,
+    mid: &str,
+) -> auction_integrations::mooglemail::ConsignmentDetailObservation {
+    assert!(fixture.contains(from), "夹具应含待替换的金额文本");
+    let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
+    parse_consignment_detail(
+        fixture.replace(from, to).as_bytes(),
+        MoogleMailWorld::Main,
+        &auction_integrations::mooglemail::ConsignmentListRow {
+            external_mail_id: mid.to_owned(),
+            ..row
+        },
+    )
+}
+
+fn with_commas(amount: u64) -> String {
+    let digits = amount.to_string();
+    let mut out = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
+fn assert_amounts_recordable(
+    observation: &auction_integrations::mooglemail::ConsignmentDetailObservation,
+) {
+    let envelope = observation.to_envelope_observation(
+        Uuid::new_v4(),
+        [0; 32],
+        auction_domain::consignment::SenderIdentity::Unverified,
+        false,
+        None,
+    );
+    let max = i64::try_from(MAX_OBSERVED_AMOUNT).expect("上限在 i64 内");
+    assert!(envelope.credits.is_none_or(|value| value <= max));
+    assert!(envelope.cod.is_none_or(|value| value <= max));
+    assert!(
+        envelope
+            .items
+            .iter()
+            .all(|item| item.amount.is_none_or(|value| value <= MAX_OBSERVED_AMOUNT))
+    );
+}
+
+#[test]
+fn cod_above_recordable_limit_is_recorded_as_unproven() {
+    for (amount, recorded) in
+        [(MAX_OBSERVED_AMOUNT, Some(MAX_OBSERVED_AMOUNT)), (MAX_OBSERVED_AMOUNT + 1, None)]
+    {
+        let observation = detail_with_amount(
+            DETAIL_COD,
+            "var attach_cod = 1234;",
+            &format!("var attach_cod = {amount};"),
+            "900021",
+        );
+        assert_eq!(observation.cod, recorded);
+        assert!(!observation.unknown_attachment);
+        assert_amounts_recordable(&observation);
+        let envelope = observation.to_envelope_observation(
+            Uuid::new_v4(),
+            [0; 32],
+            auction_domain::consignment::SenderIdentity::Unverified,
+            false,
+            None,
+        );
+        assert_eq!(envelope.cod, recorded.map(|value| i64::try_from(value).expect("范围内")));
+        if recorded.is_none() {
+            assert!(observation.frozen_manifest().is_none());
+        }
+        let again = detail_with_amount(
+            DETAIL_COD,
+            "var attach_cod = 1234;",
+            &format!("var attach_cod = {amount};"),
+            "900021",
+        );
+        assert_eq!(observation.manifest_digest(), again.manifest_digest());
+    }
+}
+
+#[test]
+fn credits_above_recordable_limit_become_unknown_attachment() {
+    for amount in [MAX_OBSERVED_AMOUNT, MAX_OBSERVED_AMOUNT + 1] {
+        let text = format!("{} Credits", with_commas(amount));
+        let observation = detail_with_amount(DETAIL_CREDITS, "49,000 Credits", &text, "900022");
+        assert_amounts_recordable(&observation);
+        if amount == MAX_OBSERVED_AMOUNT {
+            assert_eq!(observation.credits, Some(amount));
+            assert_eq!(observation.items[0].kind, EnvelopeItemKind::Credits);
+            assert_eq!(observation.items[0].amount, Some(amount));
+            assert!(!observation.unknown_attachment);
+        } else {
+            assert_eq!(observation.credits, None);
+            assert_eq!(observation.items[0].kind, EnvelopeItemKind::Unknown);
+            assert_eq!(observation.items[0].amount, None);
+            assert!(observation.unknown_attachment);
+            assert!(observation.frozen_manifest().is_none());
+            let again = detail_with_amount(DETAIL_CREDITS, "49,000 Credits", &text, "900022");
+            assert_eq!(observation.manifest_digest(), again.manifest_digest());
+        }
+    }
 }
 
 #[test]
