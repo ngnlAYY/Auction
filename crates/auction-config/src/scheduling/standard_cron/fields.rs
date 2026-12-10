@@ -49,6 +49,7 @@ impl ParsedField {
         self.bits
     }
 
+    /// 仅 `*`、`?`、`*/1`（及含它们的逗号列表）为通配；`*/N`（N>1）是受限字段。
     pub(super) const fn is_wildcard(self) -> bool {
         self.wildcard
     }
@@ -114,10 +115,11 @@ fn parse_range(
     let too_many_hyphens = low_and_high.next().is_some();
     let single_value = high.is_none();
 
-    // 旧版匹配器只看字面开头是否为 `*`/`?`，`*/step` 同样置上 star 位（与 robfig 一致）。
+    // 范围以 `*`/`?` 开头只决定取值边界；步长大于 1 的 `*/N` 视为受限字段（robfig v3
+    // getRange 同口径），只有 `*`、`?`、`*/1` 才是通配，避免步长被日/星期的“忽略”语义吞掉。
     let expression_wildcard = matches!(low, "*" | "?");
     let (start, mut end) = if expression_wildcard {
-        // 旧版 wildcard 分支忽略后续 high；这也覆盖 `?` 与 `*/step`。
+        // 星号分支忽略后续 high；这也覆盖 `?` 与 `*/step`。
         (bounds.minimum, bounds.maximum)
     } else {
         if too_many_hyphens {
@@ -146,7 +148,7 @@ fn parse_range(
     for value in (start..=end).step_by(step as usize) {
         bits |= 1_u64 << value;
     }
-    Ok(ParsedField { bits, wildcard: expression_wildcard })
+    Ok(ParsedField { bits, wildcard: expression_wildcard && step == 1 })
 }
 
 fn parse_field_value(value: &str, bounds: FieldBounds) -> Result<u32, StandardCronScheduleError> {

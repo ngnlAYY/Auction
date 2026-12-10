@@ -37,10 +37,24 @@ fn restricted_day_fields_form_a_union_and_wildcards_defer_to_the_other_field() {
 }
 
 #[test]
-fn starred_steps_in_day_fields_still_defer_to_the_other_day_field() {
-    // `*/2` 的开头是 `*`：按旧版匹配器它仍是 star 字段，日期只看星期（周一），
-    // 而不是“奇数日 ∪ 周一”。
-    assert_next("TZ=UTC 0 0 */2 * 1", "2026-11-13T00:00:00Z", "2026-11-16T00:00:00Z");
+fn starred_steps_above_one_restrict_day_fields() {
+    // 步长大于 1 的 `*/N` 是受限字段：`*/2` 的日为奇数日，星期为 0、2、4、6。
+    assert_next("TZ=UTC 0 0 */2 * *", "2026-11-13T00:00:00Z", "2026-11-15T00:00:00Z");
+    // 31 日与次月 1 日相邻，连续两天触发。
+    assert_next("TZ=UTC 0 0 */2 * *", "2026-10-31T00:00:00Z", "2026-11-01T00:00:00Z");
+    // 两个字段都受限：奇数日与周一取并集。
+    assert_next("TZ=UTC 0 0 */2 * 1", "2026-11-14T00:00:00Z", "2026-11-15T00:00:00Z");
+    assert_next("TZ=UTC 0 0 */2 * 1", "2026-11-15T00:00:00Z", "2026-11-16T00:00:00Z");
+    assert_next("TZ=UTC 0 0 */2 * 1", "2026-11-16T00:00:00Z", "2026-11-17T00:00:00Z");
+    // 星期字段的 `*/2`：周日、二、四、六。
+    assert_next("TZ=UTC 0 0 * * */2", "2026-11-13T00:00:00Z", "2026-11-14T00:00:00Z");
+    assert_next("TZ=UTC 0 0 * * */2", "2026-11-14T00:00:00Z", "2026-11-15T00:00:00Z");
+    assert_next("TZ=UTC 0 0 * * */2", "2026-11-15T00:00:00Z", "2026-11-17T00:00:00Z");
+    // `*/1` 仍是通配，只看另一字段（周五）。
+    assert_next("TZ=UTC 0 0 */1 * 5", "2026-11-13T00:00:00Z", "2026-11-20T00:00:00Z");
+    // 逗号列表：任一子表达式为通配即通配，否则受限。
+    assert_next("TZ=UTC 0 0 *,*/2 * 5", "2026-11-13T00:00:00Z", "2026-11-20T00:00:00Z");
+    assert_next("TZ=UTC 0 0 */2,6 * *", "2026-11-05T00:00:00Z", "2026-11-06T00:00:00Z");
 }
 
 #[test]
@@ -61,6 +75,16 @@ fn cold_projection_keeps_day_union_and_marks_ignored_fields_with_zero() {
     assert_eq!(union["calendar"]["days_of_month"], serde_json::json!(0));
     assert_eq!(union["calendar"]["days_of_week"], serde_json::json!(0));
     assert_eq!(project("TZ=UTC 0 0 * * 5")["calendar"]["days_of_week"], serde_json::json!(32));
+    // `*/N`（N>1）是受限字段，投影其位图；`*/1` 仍是通配。
+    let odd_days = project("TZ=UTC 0 0 */2 * *");
+    assert_eq!(odd_days["calendar"]["days_of_month"], serde_json::json!(0xAAAA_AAAA_u32));
+    assert_eq!(odd_days["calendar"]["days_of_week"], serde_json::json!(0));
+    let even_weekdays = project("TZ=UTC 0 0 * * */2");
+    assert_eq!(even_weekdays["calendar"]["days_of_month"], serde_json::json!(0));
+    assert_eq!(even_weekdays["calendar"]["days_of_week"], serde_json::json!(85));
+    let step_one = project("TZ=UTC 0 0 */1 * *");
+    assert_eq!(step_one["calendar"]["days_of_month"], serde_json::json!(0));
+    assert_eq!(step_one["calendar"]["days_of_week"], serde_json::json!(0));
 }
 
 #[test]

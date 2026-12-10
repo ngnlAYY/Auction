@@ -107,7 +107,8 @@ impl StandardCronSchedule {
                     ScheduleTimezone::Utc => "UTC",
                     ScheduleTimezone::Named(zone) => zone.iana_name().unwrap_or("UTC"),
                 };
-                // 日字段取并集；通配时按原匹配器忽略该字段，0 是“忽略字段”的投影哨兵值。
+                // 日字段取并集；通配（`*`、`?`、`*/1`）时按匹配器忽略该字段，0 是“忽略字段”的投影哨兵值；
+                // 受限字段（含 `*/N`，N>1）投影其位图。
                 // 掩码必须与 `calendar_kind` 的 `FieldBounds` 一致：day-of-month 为 1..=31，
                 // 星期为 0..=6；显式写满 + 另一字段受限时并集覆盖每一天，同样投影为忽略。
                 let day_of_month = calendar.days_of_month;

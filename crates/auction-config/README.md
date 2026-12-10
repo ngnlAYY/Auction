@@ -20,7 +20,7 @@ TOML 配置的加载、合并与校验：角色文件、公共文件、敏感文
 | `TomlRuntimeFileStore`、`RuntimeFileStamp`、`load_worker_hot_config`、`worker_hot_config` | Admin runtime 文件的读取与原子替换（临时文件 + rename + 目录同步 + 独立锁文件），以及 Worker 30 秒热读取所需的增量代次检查与热字段快照加载 |
 | `load_postgres_maintenance_secrets` / `load_postgres_owner_secrets` | 读取建库/重建维护凭据与迁移 owner 凭据（仅 `auction-cli` 使用） |
 | `load_mooglemail_keyenv` | 读取本地联调用的 `.keyenv`（`hv-ck-key1` 为 Bot 号，`hv-ck-key2` 为测试号） |
-| `StandardCronSchedule` | 保留旧版五字段 cron 输入语法，支持描述符、`@every` 与 `TZ=`/`CRON_TZ=` 前缀；日历触发由本模块按墙上时间计算 |
+| `StandardCronSchedule` | 保留旧版五字段 cron 输入语法，支持描述符、`@every` 与 `TZ=`/`CRON_TZ=` 前缀；日历触发由本模块按墙上时间计算；日/星期字段为 `*`、`?`、`*/1` 时是通配（只看另一字段），`*/N`（N>1）是受限字段，两字段都受限时取并集 |
 | `FirstRunConfig` | 首次设置表单到三角色配置目录的原子物化 |
 | `managed_runtime_directory` | 合并部署配置目录对应的同级运行目录 `.<目录名>.server` |
 

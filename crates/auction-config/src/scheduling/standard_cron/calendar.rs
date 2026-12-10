@@ -155,7 +155,8 @@ impl CalendarSchedule {
         clock(next_hour, self.minutes.first()?)
     }
 
-    /// 日与星期任一字段为通配时只看另一字段；两者都受限时按传统 cron 取并集。
+    /// 日与星期任一字段为通配（`*`、`?`、`*/1`）时只看另一字段；两者都受限（含 `*/N`，N>1）
+    /// 时按传统 cron 取并集。
     fn date_matches(&self, date: civil::Date) -> bool {
         if !self.months.contains(field_value(date.month())) {
             return false;
