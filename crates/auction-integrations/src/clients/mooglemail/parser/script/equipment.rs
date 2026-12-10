@@ -36,7 +36,7 @@ pub(crate) fn equipment_keys_partial(
     wanted: &HashSet<String>,
     world: MoogleMailWorld,
 ) -> Result<HashMap<String, MoogleMailEquipmentKey>, MoogleMailError> {
-    let mut keys = body_equipment_keys(body, wanted, world)?;
+    let mut keys = body_equipment_keys(body, wanted);
     let mut script_keys = HashMap::new();
     let script_selector = read_selector!("script", MoogleMailOperation::Detail, world)?;
     for script in document.select(script_selector) {
@@ -71,28 +71,39 @@ pub(crate) fn equipment_keys_partial(
             }
         }
     }
-    for (equipment_id, key) in script_keys {
-        if let Some(body_key) = keys.get(&equipment_id) {
-            if body_key != &key {
-                return Err(detail_error(world, MoogleMailErrorCategory::IdentityMismatch));
-            }
-        } else {
-            keys.insert(equipment_id, key);
-        }
+    // 脚本 key 是站点事实，覆盖与之不一致的正文提示；缺脚本 key 时才退回正文唯一 key。
+    // 不一致是发件人改写链接的信号：读取不再失败，只留一条不含 key 的脱敏诊断。
+    let body_contradicts_script = script_keys
+        .iter()
+        .any(|(equipment_id, key)| keys.get(equipment_id).is_some_and(|body_key| body_key != key));
+    if body_contradicts_script {
+        safe_diagnostics::warn(
+            "mooglemail_read",
+            "body_equipment_key_mismatch",
+            safe_diagnostics::project(&detail_error(
+                world,
+                MoogleMailErrorCategory::IdentityMismatch,
+            )),
+            DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
+        );
     }
+    keys.extend(script_keys);
     Ok(keys)
 }
 
+/// 正文链接 key 只是发件人可控的提示，页面脚本里的 key 才是站点给出的事实。
+/// 保护的不变量：发件人构造的畸形、重复或矛盾的 /equip 链接不得使整页读取失败
+/// （否则一封信即可卡死该世界全部收件）；无效链接一律忽略，身份由业务层按脚本 key 校验。
 pub(crate) fn body_equipment_keys(
     body: &str,
     wanted: &HashSet<String>,
-    world: MoogleMailWorld,
-) -> Result<HashMap<String, MoogleMailEquipmentKey>, MoogleMailError> {
-    // 非装备邮件无需扫描正文；避免发送者在正文构造畸形 /equip 链接阻断整个收件轮次。
+) -> HashMap<String, MoogleMailEquipmentKey> {
+    // 同一 ID 的正文 key 互相矛盾时记为 None，之后再出现也不会把它加回。
+    let mut seen: HashMap<String, Option<MoogleMailEquipmentKey>> = HashMap::new();
+    // 没有装备附件时无需扫描正文。
     if wanted.is_empty() {
-        return Ok(HashMap::new());
+        return HashMap::new();
     }
-    let mut keys = HashMap::new();
     let mut offset = 0;
     while let Some(relative) = body[offset..].find("/equip/") {
         let start = offset + relative + "/equip/".len();
@@ -106,28 +117,34 @@ pub(crate) fn body_equipment_keys(
         }
         let equipment_id = &body[start..index];
         let key_start = index + 1;
-        // 正文中的其它装备链接不是附件证据；其长度、编码和 key 均不能阻断当前附件读取。
         if !wanted.contains(equipment_id) {
             offset = key_start;
             continue;
         }
         let key_end = key_start.saturating_add(10);
         // 邮件正文允许 Unicode；固定长度 key 必须先验证切片边界，不能因无效链接使 Worker panic。
-        let Some(raw_key) = body.get(key_start..key_end).filter(|value| valid_hex_key(value))
-        else {
-            return Err(detail_error(world, MoogleMailErrorCategory::ProtocolDrift));
+        let key = body
+            .get(key_start..key_end)
+            .filter(|value| valid_hex_key(value))
+            .filter(|_| !body.as_bytes().get(key_end).is_some_and(u8::is_ascii_hexdigit))
+            .and_then(MoogleMailEquipmentKey::new);
+        let Some(key) = key else {
+            offset = key_start;
+            continue;
         };
-        if body.as_bytes().get(key_end).is_some_and(u8::is_ascii_hexdigit) {
-            return Err(detail_error(world, MoogleMailErrorCategory::ProtocolDrift));
-        }
-        let key = MoogleMailEquipmentKey::new(raw_key)
-            .ok_or_else(|| detail_error(world, MoogleMailErrorCategory::ProtocolDrift))?;
-        if keys.insert(equipment_id.to_owned(), key).is_some() {
-            return Err(detail_error(world, MoogleMailErrorCategory::ProtocolDrift));
+        match seen.get_mut(equipment_id) {
+            Some(existing) => {
+                if existing.as_ref() != Some(&key) {
+                    *existing = None;
+                }
+            }
+            None => {
+                seen.insert(equipment_id.to_owned(), Some(key));
+            }
         }
         offset = key_end;
     }
-    Ok(keys)
+    seen.into_iter().filter_map(|(id, key)| key.map(|key| (id, key))).collect()
 }
 
 fn equipment_root_candidates(source: &str, masked: &str, wanted: &HashSet<String>) -> Vec<usize> {
@@ -256,5 +273,72 @@ impl<'de> serde::Deserialize<'de> for EquipmentJsonItem {
         D: serde::Deserializer<'de>,
     {
         deserializer.deserialize_map(EquipmentJsonItemVisitor)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use scraper::Html;
+
+    use super::equipment_keys;
+    use crate::clients::mooglemail::{MoogleMailErrorCategory, MoogleMailWorld};
+
+    const SCRIPT_KEY: &str = "0123456789";
+
+    fn page(script_key: Option<&str>) -> Html {
+        let script = script_key.map_or_default(|key| {
+            format!(r#"var dynjs_eqstore = {{"900001":{{"t":"X","k":"{key}"}}}};"#)
+        });
+        Html::parse_document(&format!("<html><body><script>{script}</script></body></html>"))
+    }
+
+    fn wanted() -> HashSet<String> {
+        HashSet::from(["900001".to_owned()])
+    }
+
+    fn key_of(script_key: Option<&str>, body: &str) -> Result<String, MoogleMailErrorCategory> {
+        let keys = equipment_keys(&page(script_key), body, &wanted(), MoogleMailWorld::Main)
+            .map_err(|error| error.category)?;
+        Ok(keys["900001"].expose().to_owned())
+    }
+
+    #[test]
+    fn malformed_body_links_do_not_fail_and_script_key_wins() {
+        for body in [
+            "/equip/900001/012345678",
+            "/equip/900001/01234567890",
+            "/equip/900001/01234567zz",
+            "/equip/900001/0123456\u{4e2d}\u{6587}x",
+        ] {
+            assert_eq!(key_of(Some(SCRIPT_KEY), body).as_deref(), Ok(SCRIPT_KEY), "{body}");
+        }
+    }
+
+    #[test]
+    fn duplicate_body_links_do_not_fail() {
+        let same = "/equip/900001/aaaaaaaaaa /equip/900001/aaaaaaaaaa";
+        let differ = "/equip/900001/aaaaaaaaaa /equip/900001/bbbbbbbbbb /equip/900001/aaaaaaaaaa";
+        assert_eq!(key_of(Some(SCRIPT_KEY), same).as_deref(), Ok(SCRIPT_KEY));
+        assert_eq!(key_of(Some(SCRIPT_KEY), differ).as_deref(), Ok(SCRIPT_KEY));
+        // 同 key 重复保留为唯一来源；矛盾（含 A,B,A）则丢弃，缺脚本 key 时失败关闭。
+        assert_eq!(key_of(None, same).as_deref(), Ok("aaaaaaaaaa"));
+        assert_eq!(key_of(None, differ), Err(MoogleMailErrorCategory::ProtocolDrift));
+    }
+
+    #[test]
+    fn body_key_mismatching_script_uses_script_key() {
+        assert_eq!(key_of(Some(SCRIPT_KEY), "/equip/900001/ffffffffff").as_deref(), Ok(SCRIPT_KEY));
+    }
+
+    #[test]
+    fn body_key_remains_sole_source_when_script_lacks_it() {
+        assert_eq!(key_of(None, "/equip/900001/ABCDEF0123").as_deref(), Ok("abcdef0123"));
+        assert_eq!(key_of(None, "no link"), Err(MoogleMailErrorCategory::ProtocolDrift));
+        assert_eq!(
+            key_of(None, "/equip/900001/01234567890"),
+            Err(MoogleMailErrorCategory::ProtocolDrift)
+        );
     }
 }

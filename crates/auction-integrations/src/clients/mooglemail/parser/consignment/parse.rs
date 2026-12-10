@@ -146,8 +146,9 @@ pub fn parse_consignment_detail(
     let mut keys = match equipment_keys_partial(&parsed, &body, &wanted, world) {
         Ok(keys) => keys,
         Err(diagnostic_cause) => {
-            // 正文/脚本键清单不一致或含重复键是安全相关信号；降级为未判前留下脱敏诊断，
-            // 使被篡改的键清单与单纯不可读可区分。
+            // 脚本键清单解码失败或含重复键是安全相关信号；降级为未判前留下脱敏诊断，
+            // 使被篡改的键清单与单纯不可读可区分。正文链接与脚本 key 不一致不再报错，
+            // 由 equipment_keys_partial 内的 body_equipment_key_mismatch 诊断留痕。
             safe_diagnostics::warn(
                 "mooglemail_consignment",
                 "equipment_keys_partial",
