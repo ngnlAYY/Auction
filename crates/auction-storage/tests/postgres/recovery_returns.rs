@@ -953,6 +953,65 @@ async fn postgres_cod_resend_supersedes_a_queued_original_but_not_a_sending_one(
     store.postgres_pool().close().await;
 }
 
+/// 付款义务履约与投递因发送结果未知而处于 manual_reconcile、退件已消费时，重寄必须成功：
+/// 履约改回 enqueued 时同时清空 completed_at（settlement_obligation_fulfillments_check3），
+/// 否则 23514 回滚会让该恢复记录永远堵在 COD 退回队头。
+#[tokio::test]
+async fn postgres_cod_resend_restarts_a_manual_reconcile_payment() {
+    let (_database, store) = support::TestDatabase::runtime().await;
+    let pool = store.postgres_pool();
+    let recovery_id = insert_reclaimed_cod(pool, 7_400_301, 1).await;
+    let (payment_obligation, delivery_id) = payment_of(pool, recovery_id).await;
+    sqlx::query(
+        "UPDATE public.settlement_obligation_fulfillments
+         SET execution_state = 'manual_reconcile', last_error_code = 'send_outcome_unknown',
+             completed_at = clock_timestamp()
+         WHERE obligation_id = $1",
+    )
+    .bind(payment_obligation)
+    .execute(pool)
+    .await
+    .expect("履约置为 manual_reconcile");
+    sqlx::query(
+        "UPDATE public.deliveries
+         SET status = 'manual_reconcile', failure_code = 'send_outcome_unknown',
+             external_reference = NULL, completed_at = clock_timestamp()
+         WHERE id = $1",
+    )
+    .bind(delivery_id)
+    .execute(pool)
+    .await
+    .expect("投递置为 manual_reconcile");
+    let (_, fence_before): (String, i64) =
+        sqlx::query_as("SELECT status, fencing_version FROM public.deliveries WHERE id = $1")
+            .bind(delivery_id)
+            .fetch_one(pool)
+            .await
+            .expect("读取重寄前围栏");
+
+    let (resent, _) = resend_due_cod(&store).await;
+    assert_eq!(resent, recovery_id);
+
+    let fulfillment: (String, Option<Timestamp>, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT execution_state, completed_at, last_error_code, proof_kind
+         FROM public.settlement_obligation_fulfillments WHERE obligation_id = $1",
+    )
+    .bind(payment_obligation)
+    .fetch_one(pool)
+    .await
+    .expect("读取重寄后的履约");
+    assert_eq!(fulfillment, ("enqueued".to_owned(), None, None, None));
+    let delivery: (String, i64) =
+        sqlx::query_as("SELECT status, fencing_version FROM public.deliveries WHERE id = $1")
+            .bind(delivery_id)
+            .fetch_one(pool)
+            .await
+            .expect("读取重寄后的投递");
+    assert_eq!(delivery, ("pending".to_owned(), fence_before + 1));
+
+    store.postgres_pool().close().await;
+}
+
 /// 领取一轮到期投递。
 async fn claim_deliveries(store: &DatabaseStore) -> Vec<DeliveryWorkClaim> {
     let now = Timestamp::now();

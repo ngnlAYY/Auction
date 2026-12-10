@@ -178,6 +178,10 @@ pub(super) async fn resend_cod(
                retry_count = 0,
                next_attempt_at = $2,
                last_error_code = NULL,
+               -- manual_reconcile 带完成时间；改回 enqueued 必须一并清空，保护
+               -- settlement_obligation_fulfillments_check3，与 resume_settlement_send、
+               -- reset_settlement_fulfillment 的写后形态一致。
+               completed_at = NULL,
                updated_at = $2
            WHERE obligation_id = $1
              AND execution_state IN ('enqueued', 'manual_reconcile')
