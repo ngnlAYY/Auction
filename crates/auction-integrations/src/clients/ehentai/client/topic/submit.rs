@@ -88,14 +88,15 @@ impl EhentaiClient {
             .finish();
 
         self.wait_rate(operation, metrics_world, metrics_operation).await?;
-        // 尚未发送本次 POST；历史或前序写入的未知状态由调用方进度和持久门禁保留。
+        let _cookie_use =
+            cookie.lock_for_use().await.ok_or_else(|| EhentaiError::credential(operation))?;
+        // 先持锁再复核 owner：等锁期间 owner 失效则不发 POST。复核失败时尚未 mark_write_started，
+        // 不算未知写入；历史或前序写入的未知状态仍由调用方进度和持久门禁保留。
         self.check_ownership(cookie).await.map_err(safe_diagnostics::warn_map(
             "forum_topic",
             "check_send_owner",
             || EhentaiError::credential(operation),
         ))?;
-        let _cookie_use =
-            cookie.lock_for_use().await.ok_or_else(|| EhentaiError::credential(operation))?;
         let request = self
             .client
             .post(action.clone())

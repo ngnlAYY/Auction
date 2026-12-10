@@ -334,12 +334,14 @@ impl EhentaiClient {
         self.wait_rate(EhentaiOperation::CheckSession, metrics_world, metrics_operation)
             .await
             .map_err(map_error)?;
+        let _cookie_use = cookie.lock_for_use().await.ok_or(ForumPmError::Unavailable)?;
+        // 先持锁再复核 owner：等锁期间 owner 失效则不发 POST；复核失败尚未 mark_write_started，
+        // 不算未知写入。
         self.check_ownership(cookie).await.map_err(safe_diagnostics::warn_map(
             "forum_pm",
             "check_send_owner",
             || ForumPmError::Unavailable,
         ))?;
-        let _cookie_use = cookie.lock_for_use().await.ok_or(ForumPmError::Unavailable)?;
         // 复用已有 URL 编码器，不为 PM 额外开启 reqwest feature。
         let encoded = url::form_urlencoded::Serializer::new(String::new())
             .extend_pairs(form.values.iter().map(|(name, value)| (name.as_str(), value.as_str())))
