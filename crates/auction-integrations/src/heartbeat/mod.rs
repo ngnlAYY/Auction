@@ -1,7 +1,6 @@
 //! 备份打卡：仅一次 HTTPS GET，超时和传输错误全部收敛为脱敏结果。地址与受限客户端在构造时
 //! 冻结，Worker 存活检查循环复用同一连接池与 TLS 根证书库，不必每次重新加载系统证书。
 
-use auction_application::core::diagnostics::DiagnosticContext;
 use reqwest::Client;
 use url::Url;
 
@@ -54,11 +53,10 @@ impl BackupHeartbeat {
             Ok(client) => Self { target: HeartbeatTarget::Ready { target, client } },
             Err(diagnostic_cause) => {
                 // 客户端只在构造时创建一次：失败原因只在这里有，之后每次打卡只报失败。
-                safe_diagnostics::error(
+                safe_diagnostics::error_cause(
                     "backup_heartbeat",
                     "build_client",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext::default(),
+                    &diagnostic_cause,
                 );
                 Self { target: HeartbeatTarget::Unavailable }
             }
@@ -84,11 +82,10 @@ impl BackupHeartbeat {
             },
             Ok(response) => failed(Some(response.status().as_u16())),
             Err(diagnostic_cause) => {
-                safe_diagnostics::warn(
+                safe_diagnostics::warn_cause(
                     "backup_heartbeat",
                     "send_heartbeat",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext::default(),
+                    &diagnostic_cause,
                 );
                 failed(None)
             }

@@ -5,7 +5,6 @@ use std::sync::Arc;
 use auction_application::admin::AdminForumPreviewResult;
 use auction_application::core::ApplicationError;
 use auction_application::core::ApplicationFuture;
-use auction_application::core::diagnostics::DiagnosticContext;
 use auction_application::forum::{
     ForumCredentialAvailability, ForumPostWriter, ForumPublishedPost, ForumPublishedThread,
     ForumPublisher, ForumReadPost, ForumRenderedPost, ForumRenderedThread, ForumTopicMetadata,
@@ -224,12 +223,7 @@ impl auction_application::forum::ForumTargetProfileReader for EhentaiGateway {
                         phase: auction_application::external_metrics::ForumBudgetPhase::Profile,
                     },
                 );
-                safe_diagnostics::warn(
-                    "forum_profile",
-                    "read_profile_timeout",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext::default(),
-                );
+                safe_diagnostics::warn_cause("forum_profile", "read_profile_timeout", &diagnostic_cause);
                 auction_application::settlement::InternalEvidenceError::Expired
             })?
         })
@@ -256,11 +250,10 @@ impl auction_application::forum::ForumPmSender for EhentaiGateway {
             let session = match self.credentials.begin(Some(world)) {
                 Ok(session) => session,
                 Err(diagnostic_cause) => {
-                    safe_diagnostics::warn(
+                    safe_diagnostics::warn_cause(
                         "forum_pm",
                         "acquire_send_session",
-                        safe_diagnostics::project(&diagnostic_cause),
-                        DiagnosticContext::default(),
+                        &diagnostic_cause,
                     );
                     operation.finish(
                         auction_application::external_metrics::ForumPmOutcome::Error,
@@ -304,11 +297,10 @@ impl auction_application::forum::ForumPmSender for EhentaiGateway {
             let session = match self.credentials.begin(Some(world)) {
                 Ok(session) => session,
                 Err(diagnostic_cause) => {
-                    safe_diagnostics::warn(
+                    safe_diagnostics::warn_cause(
                         "forum_pm",
                         "acquire_reconcile_session",
-                        safe_diagnostics::project(&diagnostic_cause),
-                        DiagnosticContext::default(),
+                        &diagnostic_cause,
                     );
                     operation.finish(
                         auction_application::external_metrics::ForumPmOutcome::Error,
@@ -472,12 +464,7 @@ fn observed_application_error(error: EhentaiError) -> ApplicationError {
         super::EhentaiOperation::EditPost => ("forum_topic", "edit_post"),
         super::EhentaiOperation::ReadPost => ("forum_topic", "read_post"),
     };
-    safe_diagnostics::warn(
-        kind,
-        phase,
-        safe_diagnostics::project(&error),
-        DiagnosticContext::default(),
-    );
+    safe_diagnostics::warn_cause(kind, phase, &error);
     error.into_application_error()
 }
 

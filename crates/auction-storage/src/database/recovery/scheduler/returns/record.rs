@@ -28,10 +28,9 @@ pub(crate) async fn record_return_postgres(
     pool: &crate::database::TrackedPool<Postgres>,
     now: Timestamp,
 ) -> Result<Option<RecoveryReturnAdvance>, auction_application::core::RepositoryError> {
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         pool,
         auction_observability::DatabaseTransactionOwner::Recovery,
-        crate::database::SERIALIZABLE_ATTEMPTS,
         RecoveryActionError::retryable,
         || record_return_postgres_once(pool, now),
     )

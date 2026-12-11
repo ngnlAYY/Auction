@@ -21,10 +21,9 @@ pub(in crate::database::recovery::commands) async fn complete_refund_postgres(
     pool: &crate::database::TrackedPool<Postgres>,
     now: Timestamp,
 ) -> Result<Option<RecoveryResolutionAdvance>, RecoveryCommandError> {
-    let satisfied = crate::database::retry_conflicts(
+    let satisfied = crate::database::retry_serializable(
         pool,
         auction_observability::DatabaseTransactionOwner::Recovery,
-        crate::database::SERIALIZABLE_ATTEMPTS,
         is_conflict,
         || complete_refund_postgres_once(pool, now),
     )
@@ -32,10 +31,9 @@ pub(in crate::database::recovery::commands) async fn complete_refund_postgres(
     if satisfied.is_some() {
         return Ok(satisfied);
     }
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         pool,
         auction_observability::DatabaseTransactionOwner::Recovery,
-        crate::database::SERIALIZABLE_ATTEMPTS,
         is_conflict,
         || complete_refund_custody_once(pool, now),
     )

@@ -1,6 +1,5 @@
 //! 装备 header 的等级与交易状态协议；大类名称复用领域词典。
 
-use auction_application::core::diagnostics::DiagnosticContext;
 use auction_application::mail::EquipmentSourceDetailCode as EquipmentParseError;
 use auction_domain::equipment::taxonomy::EquipmentCategory;
 
@@ -72,11 +71,10 @@ pub(super) fn parse_header(value: &str) -> Result<EquipmentHeader, EquipmentPars
             || tiers.iter().any(|tier| match tier.parse::<i32>() {
                 Ok(tier) => !(0..=1_000).contains(&tier),
                 Err(diagnostic_cause) => {
-                    safe_diagnostics::warn(
+                    safe_diagnostics::warn_cause(
                         "equipment_fetch",
                         "parse_forge_tier",
-                        safe_diagnostics::project(&diagnostic_cause),
-                        DiagnosticContext::default(),
+                        &diagnostic_cause,
                     );
                     true
                 }

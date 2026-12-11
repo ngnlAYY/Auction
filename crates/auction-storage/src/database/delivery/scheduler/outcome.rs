@@ -129,10 +129,9 @@ async fn persist(
     claim: &DeliveryWorkClaim,
     terminal: Terminal<'_>,
 ) -> Result<(), auction_application::core::RepositoryError> {
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         pool,
         auction_observability::DatabaseTransactionOwner::DeliveryOutcome,
-        crate::database::SERIALIZABLE_ATTEMPTS,
         OutcomeError::retryable,
         || persist_once(pool, claim, &terminal),
     )

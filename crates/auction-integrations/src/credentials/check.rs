@@ -11,7 +11,6 @@ use auction_application::admin::{
 };
 use auction_application::core::ApplicationError;
 use auction_application::core::ApplicationFuture;
-use auction_application::core::diagnostics::DiagnosticContext;
 use auction_application::operations::{
     WorkerMailCredentialCheckPort, WorkerMailCredentialCheckRequest,
 };
@@ -70,11 +69,10 @@ impl CredentialVerifier {
             Ok(()) => Valid,
             Err(error) if error.category() == EhentaiErrorCategory::SessionExpired => Invalid,
             Err(diagnostic_cause) => {
-                safe_diagnostics::warn(
+                safe_diagnostics::warn_cause(
                     "credential_check",
                     "verify_forum_session",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext::default(),
+                    &diagnostic_cause,
                 );
                 Inconclusive
             }

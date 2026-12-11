@@ -55,8 +55,8 @@ use uuid::Uuid;
 
 use crate::database::DatabaseStore;
 use crate::database::backend::{
-    SERIALIZABLE_ATTEMPTS, is_serialization_conflict, observe_transaction_error, retry_conflicts,
-    set_read_only_limits, sql_error_sqlstate,
+    is_serialization_conflict, observe_transaction_error, retry_serializable, set_read_only_limits,
+    sql_error_sqlstate,
 };
 
 pub use auction_application::consignment::BrowserBinding;
@@ -163,10 +163,9 @@ impl PgRightsStore {
         let mut ordered = lock_keys;
         ordered.sort();
         ordered.dedup();
-        let result = retry_conflicts(
+        let result = retry_serializable(
             self.database.pool(),
             self.database.transaction_owner,
-            SERIALIZABLE_ATTEMPTS,
             |error| matches!(error, TxError::Conflict),
             || self.attempt(&ordered, input, &operation),
         )

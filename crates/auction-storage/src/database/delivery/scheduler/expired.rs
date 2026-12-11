@@ -35,10 +35,9 @@ pub(super) async fn reconcile(
     .await
     .map_err(mapping::map_storage_error)?;
     for id in candidates {
-        crate::database::retry_conflicts(
+        crate::database::retry_serializable(
             pool,
             auction_observability::DatabaseTransactionOwner::DeliveryOutcome,
-            crate::database::SERIALIZABLE_ATTEMPTS,
             OutcomeError::retryable,
             || expire_one(pool, id, grace_micros, notifications),
         )

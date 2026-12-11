@@ -83,10 +83,9 @@ pub(super) async fn record_recheck_postgres(
     claim: &SettlementReturnRecheckClaim,
     outcome: &SettlementReturnRecheckOutcome,
 ) -> Result<SettlementReturnProgress, ApplicationError> {
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         pool,
         auction_observability::DatabaseTransactionOwner::Fulfillment,
-        crate::database::SERIALIZABLE_ATTEMPTS,
         ReturnTransactionError::retryable,
         || record_once(pool, claim, outcome),
     )

@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use auction_application::core::diagnostics::DiagnosticContext;
 use auction_application::delivery::{DeliverySendCredentialBinding, DeliveryTakeExpectation};
 use auction_application::delivery::{
     DeliverySendResult, DeliveryTransportError, DeliveryWorkClaim,
@@ -79,11 +78,10 @@ impl MoogleMailDeliveryTransport {
             // 配置 Cookie 可即时 Take，但不能用未来当前账号的缺失页恢复这次动作。
             Err(InternalEvidenceError::Unsupported) => None,
             Err(diagnostic_cause) => {
-                safe_diagnostics::warn(
+                safe_diagnostics::warn_cause(
                     "mooglemail_take",
                     "bind_credential",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext::default(),
+                    &diagnostic_cause,
                 );
 
                 return Err(transport_error(

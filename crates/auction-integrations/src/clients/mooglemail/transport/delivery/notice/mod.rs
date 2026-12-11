@@ -5,7 +5,6 @@
 //! [`PlainNoticeOutcome::Unknown`]，由调用方转人工对账。收件人、主题与正文（含挑战码）只进入本次
 //! 请求，不进日志与错误；日志只记世界与固定分类码。
 
-use std::fmt;
 use std::time::Duration;
 
 use tokio::time::Instant;
@@ -41,14 +40,7 @@ pub struct PlainNoticeMail {
     pub body: String,
 }
 
-impl fmt::Debug for PlainNoticeMail {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("PlainNoticeMail")
-            .field("world", &self.world)
-            .finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(PlainNoticeMail { world, .. });
 
 /// 纯文本通知发信的结论。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

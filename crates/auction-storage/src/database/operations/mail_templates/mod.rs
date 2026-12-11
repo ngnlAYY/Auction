@@ -21,10 +21,9 @@ impl MailTemplateStore for DatabaseStore {
     ) -> MailTemplateFuture<'_, MailTemplateEvent> {
         let store = self;
         Box::pin(async move {
-            crate::database::backend::retry_conflicts(
+            crate::database::backend::retry_serializable(
                 store.pool(),
                 auction_observability::DatabaseTransactionOwner::Admin,
-                crate::database::backend::SERIALIZABLE_ATTEMPTS,
                 |error| {
                     matches!(error, transaction::WriteError::Sql(error)
                     if crate::database::backend::observed_serialization_conflict(error))

@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use auction_application::admin::AdminCredentialRuntimeOwnership;
-use auction_application::core::diagnostics::DiagnosticContext;
 use reqwest::Client;
 
 use super::super::forms::{build_forum_http_client, origin_of};
@@ -103,11 +102,10 @@ impl EhentaiClient {
             // 探测在独立任务中完成：外层 item timeout 取消本请求只放弃等待，不撤销 owner；
             // 探测自身超过上限仍永久撤销 owner。
             probe_owner(ownership).await.map_err(|diagnostic_cause| {
-                safe_diagnostics::warn(
+                safe_diagnostics::warn_cause(
                     "forum_session",
                     diagnostic_cause.phase("check_owner_timeout", "check_owner"),
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext::default(),
+                    &diagnostic_cause,
                 );
             })?;
         }

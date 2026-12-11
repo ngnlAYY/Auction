@@ -46,11 +46,9 @@ impl ReconcileTransactionError {
 /// 每次尝试都开启新的 Serializable 事务执行 `$body`；冲突有界重试，其余错误按分类映射。
 macro_rules! run_reconcile_transaction {
     ($pool:expr, $transaction:ident, $body:block) => {
-        crate::database::retry_conflicts(
+        crate::database::retry_serializable(
     $pool,
     auction_observability::DatabaseTransactionOwner::Fulfillment,
-
-            crate::database::SERIALIZABLE_ATTEMPTS,
             ReconcileTransactionError::retryable,
             || async {
                 let mut $transaction = $pool

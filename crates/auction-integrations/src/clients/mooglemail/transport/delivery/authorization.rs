@@ -75,11 +75,10 @@ impl MoogleMailDeliveryTransport {
                 // 配置 Cookie 没有持久身份，可即时证明发送，但不能凭后续换号观察恢复。
                 Err(InternalEvidenceError::Unsupported) => None,
                 Err(diagnostic_cause) => {
-                    safe_diagnostics::warn(
+                    safe_diagnostics::warn_cause(
                         "mooglemail_send",
                         "bind_credential",
-                        safe_diagnostics::project(&diagnostic_cause),
-                        DiagnosticContext::default(),
+                        &diagnostic_cause,
                     );
                     return Err(cash_unproven());
                 }

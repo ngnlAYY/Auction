@@ -3,7 +3,7 @@
 use auction_application::admin::{
     AdminUserCommandKind, AdminUserCommandResult, AdminUserCreateWrite,
 };
-use auction_application::core::{ApplicationError, TransactionFailure, TransactionPolicy};
+use auction_application::core::{ApplicationError, TransactionFailure};
 
 use super::super::reads::{load_command_postgres_tx, load_user_postgres_tx};
 use super::mutation::lock_forum_identity_ownership_postgres;
@@ -20,10 +20,9 @@ pub(crate) async fn create_postgres(
 ) -> Result<AdminUserCommandResult, ApplicationError> {
     // 创建是大型 SERIALIZABLE 写事务（用户行 + 登录密钥 + 命令账本 + 审计）；
     // 40001/40P01 只是一次可重试中止，每次尝试必须从新事务开始。
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         store.pool(),
         auction_observability::DatabaseTransactionOwner::Admin,
-        usize::from(TransactionPolicy::serializable().max_attempts),
         ApplicationError::is_serialization_conflict,
         || async {
             validate_create_write(&write)?;

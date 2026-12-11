@@ -170,10 +170,9 @@ pub(super) async fn complete_due_resend_postgres(
     pool: &crate::database::TrackedPool<Postgres>,
     now: Timestamp,
 ) -> Result<Option<SettlementReturnProgress>, ApplicationError> {
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         pool,
         auction_observability::DatabaseTransactionOwner::Fulfillment,
-        crate::database::SERIALIZABLE_ATTEMPTS,
         ReturnTransactionError::retryable,
         || complete_once(pool, now),
     )

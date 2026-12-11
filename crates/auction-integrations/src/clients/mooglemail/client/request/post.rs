@@ -79,12 +79,7 @@ impl MoogleMailClient {
     ) -> MoogleMailError {
         let error =
             self.diagnose_http(target, response.status, response.body.as_deref(), error).await;
-        safe_diagnostics::warn(
-            "mooglemail_send",
-            "write_transaction",
-            safe_diagnostics::project(&error),
-            DiagnosticContext::default(),
-        );
+        safe_diagnostics::warn_cause("mooglemail_send", "write_transaction", &error);
         error
     }
 

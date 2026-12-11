@@ -61,10 +61,9 @@ pub(super) async fn claim_postgres(
     limit: u16,
 ) -> Result<Vec<SettlementWorkClaim>, auction_application::core::RepositoryError> {
     // 与竞价/结算相同，含首次最多三次；每次从新事务开始，冲突后按数据库契约抖动退避。
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         pool,
         auction_observability::DatabaseTransactionOwner::Settlement,
-        crate::database::SERIALIZABLE_ATTEMPTS,
         ClaimError::is_retryable,
         || claim_transaction(pool, worker_id, now, lease_until, limit),
     )

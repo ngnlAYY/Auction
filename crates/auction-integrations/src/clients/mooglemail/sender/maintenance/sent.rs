@@ -1,7 +1,5 @@
 //! Sent 列表摘要的有界扫描与单封实收状态读取；观测本身不证明投递成功。
 
-use std::fmt;
-
 use auction_time::Timestamp;
 use tokio::time::{Instant, timeout_at};
 
@@ -31,17 +29,12 @@ pub struct MoogleMailSentListEntry {
     pub sent_at: Timestamp,
 }
 
-impl fmt::Debug for MoogleMailSentListEntry {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("MoogleMailSentListEntry")
-            .field("external_mail_id", &self.external_mail_id)
-            .field("recipient", &"[REDACTED]")
-            .field("subject", &"[REDACTED]")
-            .field("sent_at", &self.sent_at)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(MoogleMailSentListEntry {
+    external_mail_id,
+    "recipient" => "[REDACTED]",
+    "subject" => "[REDACTED]",
+    sent_at,
+});
 
 /// 单封 Sent 邮件的当前待领取状态。
 #[derive(Clone, PartialEq, Eq)]
@@ -62,22 +55,18 @@ pub struct MoogleMailSentObservation {
     pub returned_notice: bool,
 }
 
-impl fmt::Debug for MoogleMailSentObservation {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("MoogleMailSentObservation")
-            .field("external_mail_id", &self.external_mail_id)
-            .field("recipient", &"[REDACTED]")
-            .field("subject", &"[REDACTED]")
-            .field("remaining_credits", &self.remaining_credits)
-            .field("cod_pending", &self.cod_pending)
-            .field("remaining_equipment_ids", &self.remaining_equipment_ids)
-            .field("collected", &self.collected)
-            .field("body_digest", &self.body_digest)
-            .field("returned_notice", &self.returned_notice)
-            .finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(MoogleMailSentObservation {
+    external_mail_id,
+    "recipient" => "[REDACTED]",
+    "subject" => "[REDACTED]",
+    remaining_credits,
+    cod_pending,
+    remaining_equipment_ids,
+    collected,
+    body_digest,
+    returned_notice,
+    ..
+});
 
 impl MoogleMailSender {
     /// 有界扫描 Sent 列表，只返回摘要；逐封详情由调用方按需探查。

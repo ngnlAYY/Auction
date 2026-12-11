@@ -8,7 +8,6 @@ use std::{
     time::Duration,
 };
 
-use auction_application::core::diagnostics::DiagnosticContext;
 use auction_application::mail::{MailPollClaim, MailPollReadJournal};
 use auction_application::mail::{MailPollProgressStage, MailPollReadSummary};
 
@@ -405,11 +404,10 @@ impl MoogleMailGateway {
             {
                 Ok(Ok(document)) => document,
                 Err(diagnostic_cause) => {
-                    safe_diagnostics::warn(
+                    safe_diagnostics::warn_cause(
                         "mooglemail_read",
                         "fetch_detail_timeout",
-                        safe_diagnostics::project(&diagnostic_cause),
-                        DiagnosticContext::default(),
+                        &diagnostic_cause,
                     );
                     break;
                 }

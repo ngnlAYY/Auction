@@ -36,10 +36,9 @@ pub(super) async fn persist_transition(
     delivery_id: Uuid,
     update: RecoveryUpdate<'_>,
 ) -> Result<bool, auction_application::core::ApplicationError> {
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         pool,
         auction_observability::DatabaseTransactionOwner::MailboxSweep,
-        crate::database::SERIALIZABLE_ATTEMPTS,
         RecoveryError::retryable,
         || persist_transition_once(pool, delivery_id, &update),
     )

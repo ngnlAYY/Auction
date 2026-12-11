@@ -172,13 +172,13 @@ mod sql_context;
 mod store;
 
 pub(crate) use backend::repository_error;
+pub use backend::{StorageError, validate_postgres_url};
 pub(crate) use backend::{
-    SERIALIZABLE_ATTEMPTS, lock_command_id, log_discarded_sql_error, observe_retry_exhaustion,
-    observed_serialization_conflict, retry_conflicts, retryable_storage_error,
+    lock_command_id, log_discarded_sql_error, observe_retry_exhaustion,
+    observed_serialization_conflict, retry_serializable, retryable_storage_error,
     serializable_retry_backoff, serialization_failure, set_read_only_limits, sql_error_context,
     sql_error_kind, sql_error_sqlstate, storage_error, storage_error_from, storage_failure,
 };
-pub use backend::{StorageError, validate_postgres_url};
 pub(crate) use backend::{
     quote_identifier, valid_confirmed_database_name, valid_ddl_database_name,
 };

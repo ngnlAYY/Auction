@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 
 use auction_application::admin::valid_mail_player_name;
-use auction_application::core::diagnostics::DiagnosticContext;
 use auction_application::forum::{ForumPmError, ForumTargetProfileEvidence};
 use auction_application::settlement::{InternalEvidenceError, valid_external_positive_id};
 use scraper::{ElementRef, Node};
@@ -52,23 +51,13 @@ impl ProfileStage {
 
 // 只记录闭集阶段与应用错误；目标 UID、名称、URL 和原始资料页都不进入日志。
 fn profile_failure(stage: ProfileStage, error: InternalEvidenceError) -> InternalEvidenceError {
-    safe_diagnostics::warn(
-        "forum_profile",
-        stage.diagnostic_phase(),
-        safe_diagnostics::project(&error),
-        DiagnosticContext::default(),
-    );
+    safe_diagnostics::warn_cause("forum_profile", stage.diagnostic_phase(), &error);
     error
 }
 
 // ForumPmError 全部为不携带文本的 unit variant；仅输出固定分类，不格式化传输错误。
 fn profile_get_failure(error: ForumPmError) -> InternalEvidenceError {
-    safe_diagnostics::warn(
-        "forum_profile",
-        ProfileStage::Get.diagnostic_phase(),
-        safe_diagnostics::project(&error),
-        DiagnosticContext::default(),
-    );
+    safe_diagnostics::warn_cause("forum_profile", ProfileStage::Get.diagnostic_phase(), &error);
     // 资料 GET 的明确登录失效必须与“暂时不可用”区分，调用方才能撤销已失效 Cookie；
     // 其余失败保持不可用，不能把网络/限速升级成凭据撤销。
     match error {
@@ -246,12 +235,7 @@ fn parse_target_profile(
     if matches != 1 {
         // 数量只用于区分按钮缺失与目标歧义，不记录任何链接或页面内容。
         let error = InternalEvidenceError::Unproven;
-        safe_diagnostics::warn(
-            "forum_profile",
-            "validate_mid_count",
-            safe_diagnostics::project(&error),
-            DiagnosticContext::default(),
-        );
+        safe_diagnostics::warn_cause("forum_profile", "validate_mid_count", &error);
         return Err(error);
     }
     Ok(full_name)

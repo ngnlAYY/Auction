@@ -110,10 +110,9 @@ pub(super) async fn resolve_bidder_postgres(
         return Err(ApplicationError::ForumIdentityRejected("论坛账号数字 ID 或玩家名称无效"));
     }
     let world_id = world.as_str();
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         store.pool(),
         auction_observability::DatabaseTransactionOwner::PublicIdentity,
-        crate::database::SERIALIZABLE_ATTEMPTS,
         ResolveError::retryable,
         || resolve_bidder_once(store, world_id, external_account_id, player_name),
     )

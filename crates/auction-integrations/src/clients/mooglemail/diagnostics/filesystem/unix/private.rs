@@ -7,7 +7,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use auction_application::core::diagnostics::DiagnosticContext;
 use auction_application::mail::MailDiagnosticError;
 
 use super::path::normalized_target;
@@ -29,11 +28,10 @@ pub(super) fn private_directory(
                 Err(diagnostic_cause)
                     if diagnostic_cause.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(diagnostic_cause) => {
-                    safe_diagnostics::error(
+                    safe_diagnostics::error_cause(
                         "mooglemail_diagnostics",
                         "create_directory",
-                        safe_diagnostics::project(&diagnostic_cause),
-                        DiagnosticContext::default(),
+                        &diagnostic_cause,
                     );
                     return Err(if diagnostic_cause.kind() == io::ErrorKind::NotFound {
                         MailDiagnosticError::NotFound
@@ -55,11 +53,10 @@ pub(super) fn private_directory(
             return Err(MailDiagnosticError::NotFound);
         }
         Err(diagnostic_cause) => {
-            safe_diagnostics::error(
+            safe_diagnostics::error_cause(
                 "mooglemail_diagnostics",
                 "read_directory",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext::default(),
+                &diagnostic_cause,
             );
             return Err(MailDiagnosticError::Io);
         }

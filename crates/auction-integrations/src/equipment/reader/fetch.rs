@@ -1,7 +1,6 @@
 //! 普通（非诊断）装备读取的编排：节流、单次请求超时、凭据会话交接和错误归类。
 
 use auction_application::admin::AdminIntakeError;
-use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
 use auction_application::mail::MailEquipmentDiagnosticCategory;
 use tokio::time::timeout;
 use url::Url;
@@ -32,34 +31,22 @@ impl EquipmentSourceAdapter {
             };
         };
         let session = credentials.begin_read(world, MoogleMailOperation::Equipment).await.map_err(
-            |diagnostic_cause| {
-                safe_diagnostics::warn(
-                    "equipment_fetch",
-                    "acquire_session",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(world.as_str()),
-                        ..Default::default()
-                    },
-                );
-                AdminIntakeError::SourceUnavailable
-            },
+            safe_diagnostics::warn_map_world(
+                "equipment_fetch",
+                "acquire_session",
+                world.as_str(),
+                || AdminIntakeError::SourceUnavailable,
+            ),
         )?;
         match self.fetch_document_attempt(world, target, Some(session.cookie())).await {
             Ok(body) => {
                 let mut body = SensitiveResponseBody(body);
-                session.check_current().await.map_err(|diagnostic_cause| {
-                    safe_diagnostics::warn(
-                        "equipment_fetch",
-                        "check_response_owner",
-                        safe_diagnostics::project(&diagnostic_cause),
-                        DiagnosticContext {
-                            world: diagnostic_world(world.as_str()),
-                            ..Default::default()
-                        },
-                    );
-                    AdminIntakeError::SourceUnavailable
-                })?;
+                session.check_current().await.map_err(safe_diagnostics::warn_map_world(
+                    "equipment_fetch",
+                    "check_response_owner",
+                    world.as_str(),
+                    || AdminIntakeError::SourceUnavailable,
+                ))?;
                 Ok(std::mem::take(&mut body.0))
             }
             Err(EquipmentFetchError::Intake(error)) => Err(error),

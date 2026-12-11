@@ -9,7 +9,6 @@
 //! 准备交给起写事务，由资金 owner 按通用现金门核对余额。Credits 与 COD、附件一样进入请求摘要，并由发后
 //! Sent 差异逐项核实。收件人、主题与正文只进入本次请求，不进日志与错误；日志只记世界与固定分类码。
 
-use std::fmt;
 use std::time::Duration;
 
 use auction_application::consignment::PostPermit;
@@ -81,16 +80,7 @@ pub struct ConsignmentDispatchMail {
     pub observe_main_cash: bool,
 }
 
-impl fmt::Debug for ConsignmentDispatchMail {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ConsignmentDispatchMail")
-            .field("world", &self.world)
-            .field("delivery_id", &self.delivery_id)
-            .field("fence", &self.fence)
-            .finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(ConsignmentDispatchMail { world, delivery_id, fence, .. });
 
 /// 已取得独占会话与写前基线、尚未写入的派发；只能被 [`MoogleMailDeliveryTransport::execute_consignment_dispatch`]
 /// 消费一次，丢弃即释放会话、不写任何东西。
@@ -117,16 +107,12 @@ impl PreparedConsignmentDispatch {
     }
 }
 
-impl fmt::Debug for PreparedConsignmentDispatch {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("PreparedConsignmentDispatch")
-            .field("world", &self.request.world)
-            .field("delivery_id", &self.delivery_id)
-            .field("fence", &self.fence)
-            .finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(PreparedConsignmentDispatch |v| {
+    "world" => v.request.world,
+    delivery_id,
+    fence,
+    ..
+});
 
 /// 发后 Sent 证明成立的那封邮件。
 #[derive(Debug, Clone, PartialEq, Eq)]

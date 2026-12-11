@@ -19,22 +19,14 @@ use crate::clients::mooglemail::{MoogleMailErrorCategory, MoogleMailForm};
 /// 寄售处置验证器版本。
 pub const CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION: &str = "mooglemail-consignment-disposition-v1";
 
-/// 寄售资产动作。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum DispositionAction {
-    /// 领取原信附件。
-    Take,
-    /// 原样退回。
-    Return,
-}
-
-impl DispositionAction {
-    /// 稳定 wire 码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Take => "take",
-            Self::Return => "return",
-        }
+auction_domain::closed_enum! {
+    /// 寄售资产动作。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum DispositionAction {
+        /// 领取原信附件。
+        Take => "take",
+        /// 原样退回。
+        Return => "return",
     }
 }
 
@@ -116,59 +108,37 @@ impl DispositionRequest {
     }
 }
 
-/// 写前失败原因；全部保证零 POST。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum NotSentReason {
-    /// 冻结清单与当前页面不一致。
-    ManifestChanged,
-    /// 认证身份、世界或凭据代际变化。
-    IdentityChanged,
-    /// 当前页面不再允许该动作。
-    ActionUnavailable,
-    /// 准备预算已过。
-    DeadlineExpired,
-    /// 许可与请求的目标不一致。
-    PermitMismatch,
-    /// POST 尚未进入远端。
-    WriteNotStarted,
-    /// 会话或请求形状不可用。
-    RequestInvalid,
-    /// 临时限流、战斗或网络失败；仍未发送，稍后可重试。
-    TemporaryUnavailable,
-}
-
-impl NotSentReason {
-    /// 稳定 wire 与审计码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::ManifestChanged => "manifest_changed",
-            Self::IdentityChanged => "identity_changed",
-            Self::ActionUnavailable => "action_unavailable",
-            Self::DeadlineExpired => "deadline_expired",
-            Self::PermitMismatch => "permit_mismatch",
-            Self::WriteNotStarted => "write_not_started",
-            Self::RequestInvalid => "request_invalid",
-            Self::TemporaryUnavailable => "temporary_unavailable",
-        }
+auction_domain::closed_enum! {
+    /// 写前失败原因；全部保证零 POST。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum NotSentReason {
+        /// 冻结清单与当前页面不一致。
+        ManifestChanged => "manifest_changed",
+        /// 认证身份、世界或凭据代际变化。
+        IdentityChanged => "identity_changed",
+        /// 当前页面不再允许该动作。
+        ActionUnavailable => "action_unavailable",
+        /// 准备预算已过。
+        DeadlineExpired => "deadline_expired",
+        /// 许可与请求的目标不一致。
+        PermitMismatch => "permit_mismatch",
+        /// POST 尚未进入远端。
+        WriteNotStarted => "write_not_started",
+        /// 会话或请求形状不可用。
+        RequestInvalid => "request_invalid",
+        /// 临时限流、战斗或网络失败；仍未发送，稍后可重试。
+        TemporaryUnavailable => "temporary_unavailable",
     }
 }
 
-/// 已发出但结果待证的原因。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SentUnprovenReason {
-    /// POST 已发出但远端结果未知。
-    WriteUnknown,
-    /// POST 成功返回但证明不完整或冲突。
-    ProofUnproven,
-}
-
-impl SentUnprovenReason {
-    /// 稳定 wire 与审计码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::WriteUnknown => "write_unknown",
-            Self::ProofUnproven => "proof_unproven",
-        }
+auction_domain::closed_enum! {
+    /// 已发出但结果待证的原因。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum SentUnprovenReason {
+        /// POST 已发出但远端结果未知。
+        WriteUnknown => "write_unknown",
+        /// POST 成功返回但证明不完整或冲突。
+        ProofUnproven => "proof_unproven",
     }
 }
 

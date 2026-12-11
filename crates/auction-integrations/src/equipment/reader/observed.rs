@@ -2,7 +2,6 @@
 
 use std::sync::{Arc, atomic::AtomicU16};
 
-use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
 use auction_application::mail::MailEquipmentDiagnosticCategory;
 use tokio::time::timeout;
 use url::Url;
@@ -63,23 +62,17 @@ impl EquipmentSourceAdapter {
             });
         };
         let session = credentials.begin_read(world, MoogleMailOperation::Equipment).await.map_err(
-            |diagnostic_cause| {
-                safe_diagnostics::warn(
-                    "equipment_fetch",
-                    "acquire_observed_session",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext {
-                        world: diagnostic_world(world.as_str()),
-                        ..Default::default()
-                    },
-                );
-                EquipmentFetchFailure {
+            safe_diagnostics::warn_map_world(
+                "equipment_fetch",
+                "acquire_observed_session",
+                world.as_str(),
+                || EquipmentFetchFailure {
                     category: MailEquipmentDiagnosticCategory::CredentialUnavailable,
                     status: None,
                     elapsed_millis: None,
                     body: None,
-                }
-            },
+                },
+            ),
         )?;
         self.await_request_slot().await;
         let status_slot = Arc::new(AtomicU16::new(0));
@@ -94,39 +87,30 @@ impl EquipmentSourceAdapter {
             ),
         )
         .await
-        .map_err(|diagnostic_cause| {
-            safe_diagnostics::warn(
-                "equipment_fetch",
-                "fetch_authenticated_timeout",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext { world: diagnostic_world(world.as_str()), ..Default::default() },
-            );
-            EquipmentFetchFailure {
+        .map_err(safe_diagnostics::warn_map_world(
+            "equipment_fetch",
+            "fetch_authenticated_timeout",
+            world.as_str(),
+            || EquipmentFetchFailure {
                 category: MailEquipmentDiagnosticCategory::Timeout,
                 status: nonzero_status(&status_slot),
                 elapsed_millis: elapsed_millis(started),
                 body: None,
-            }
-        })?;
+            },
+        ))?;
         match result {
             Ok(body) => {
-                session.check_current().await.map_err(|diagnostic_cause| {
-                    safe_diagnostics::warn(
-                        "equipment_fetch",
-                        "check_observed_owner",
-                        safe_diagnostics::project(&diagnostic_cause),
-                        DiagnosticContext {
-                            world: diagnostic_world(world.as_str()),
-                            ..Default::default()
-                        },
-                    );
-                    EquipmentFetchFailure {
+                session.check_current().await.map_err(safe_diagnostics::warn_map_world(
+                    "equipment_fetch",
+                    "check_observed_owner",
+                    world.as_str(),
+                    || EquipmentFetchFailure {
                         category: MailEquipmentDiagnosticCategory::CredentialUnavailable,
                         status: nonzero_status(&status_slot),
                         elapsed_millis: elapsed_millis(started),
                         body: None,
-                    }
-                })?;
+                    },
+                ))?;
                 Ok(body)
             }
             Err(EquipmentFetchError::Observed(failure)) => {

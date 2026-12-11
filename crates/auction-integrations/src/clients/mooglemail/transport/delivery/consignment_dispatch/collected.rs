@@ -13,8 +13,6 @@
 //! - 证据摘要只含验证器版本、世界、Sent MID 与冻结请求的安全投影，不含观察时刻：同一领取事实重读得到同一摘要，
 //!   证据写口据此判重放。收件人、主题只进入本次比对，日志只记世界与固定分类码。
 
-use std::fmt;
-
 use auction_application::delivery::DeliverySendCredentialBinding;
 use auction_time::Timestamp;
 use sha2::{Digest, Sha256};
@@ -55,15 +53,7 @@ pub struct ConsignmentCollectionTarget {
     pub credential: Option<DeliverySendCredentialBinding>,
 }
 
-impl fmt::Debug for ConsignmentCollectionTarget {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ConsignmentCollectionTarget")
-            .field("world", &self.world)
-            .field("sent_mid", &self.sent_mid)
-            .finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(ConsignmentCollectionTarget { world, sent_mid, .. });
 
 /// 观察结论。
 #[derive(Debug, Clone, PartialEq, Eq)]

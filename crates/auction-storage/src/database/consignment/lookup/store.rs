@@ -8,7 +8,7 @@ use auction_application::consignment::{
     ListingWorkerReadiness, LookupAbandonment, LookupClaimRequest, LookupDispatch, LookupFence,
     LookupLeaseUpdate, LookupPermitStatus, LookupWorkStore,
 };
-use auction_application::core::{RequestHash, TransactionPolicy};
+use auction_application::core::RequestHash;
 use auction_domain::CommandId;
 use auction_time::Timestamp;
 use futures_util::future::BoxFuture;
@@ -19,7 +19,7 @@ use tokio::time::error::Elapsed;
 use super::reclaim::ReapCursor;
 use super::{admission, claim, lease, reclaim};
 use crate::database::DatabaseStore;
-use crate::database::backend::{retry_conflicts, set_read_only_limits};
+use crate::database::backend::{retry_serializable, set_read_only_limits};
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::recovery::pending_resolution_source;
 use crate::database::consignment::recovery::reminder::due_reminder_source;
@@ -232,10 +232,9 @@ pub(super) async fn transact<T, I>(
     input: &I,
     operation: impl for<'a> Fn(&'a mut PgConnection, &'a I) -> BoxFuture<'a, Result<T, WriteError>>,
 ) -> Result<T, ConsignmentError> {
-    retry_conflicts(
+    retry_serializable(
         store.pool(),
         store.transaction_owner,
-        usize::from(TransactionPolicy::serializable().max_attempts),
         |error| matches!(error, WriteError::RetryConflict),
         || async {
             // 单例和暂停名称锁取得后，下一条语句需要看见持有者最新提交的事实。

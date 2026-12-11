@@ -2,8 +2,6 @@
 //! 证明（原身份、原正文前缀与领取回执）也在这里按同一次详情读取判定，不把“附件为空”交给上层
 //! 自行推断。
 
-use std::fmt;
-
 use auction_application::mail::{MoogleMailboxReturnTake, MoogleMailboxReturnTakeIdentity};
 use tokio::time::{Instant, timeout_at};
 
@@ -24,17 +22,12 @@ pub struct MoogleMailInboxAssets {
     pub cod: i64,
 }
 
-impl fmt::Debug for MoogleMailInboxAssets {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("MoogleMailInboxAssets")
-            .field("sender", &"[REDACTED]")
-            .field("equipment_ids", &self.equipment_ids)
-            .field("credits", &self.credits)
-            .field("cod", &self.cod)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(MoogleMailInboxAssets {
+    "sender" => "[REDACTED]",
+    equipment_ids,
+    credits,
+    cod,
+});
 
 impl MoogleMailSender {
     /// 只读确认入站邮件是否仍存在并返回当前附件 ID。

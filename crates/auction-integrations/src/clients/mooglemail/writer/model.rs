@@ -1,7 +1,5 @@
 //! MoogleMail compose 状态和最终发送失败投影。
 
-use std::fmt;
-
 use crate::clients::mooglemail::{MoogleMailMessageFields, MoogleMailToken};
 
 /// 最终 send POST 后可从可见页面文字明确证明的失败。
@@ -73,20 +71,15 @@ impl MoogleMailComposeState {
     }
 }
 
-impl fmt::Debug for MoogleMailComposeState {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("MoogleMailComposeState")
-            .field("recipient", &"[REDACTED]")
-            .field("subject", &"[REDACTED]")
-            .field("body", &"[REDACTED]")
-            .field("equipment_count", &self.equipment_ids.len())
-            .field("credits", &self.credits)
-            .field("cod", &self.cod)
-            .field("attachment_count", &self.attachment_count)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(MoogleMailComposeState |v| {
+    "recipient" => "[REDACTED]",
+    "subject" => "[REDACTED]",
+    "body" => "[REDACTED]",
+    "equipment_count" => v.equipment_ids.len(),
+    credits,
+    cod,
+    attachment_count,
+});
 
 pub(super) const MAX_COMPOSE_ATTACHMENTS: usize = 1000;
 pub(super) const MAX_RECIPIENT_BYTES: usize = 256;

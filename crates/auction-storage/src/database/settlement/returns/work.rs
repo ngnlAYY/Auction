@@ -50,10 +50,9 @@ pub(super) async fn activate_due_take_postgres(
     if take_worlds.iter().any(|world| !matches!(world.as_str(), "main" | "isekai")) {
         return Err(crate::database::repository_error("结算退件 Take 世界参数无效").into());
     }
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         pool,
         auction_observability::DatabaseTransactionOwner::Fulfillment,
-        crate::database::SERIALIZABLE_ATTEMPTS,
         ReturnTransactionError::retryable,
         || activate_once(pool, now, take_worlds),
     )
@@ -236,10 +235,9 @@ pub(super) async fn settle_due_take_postgres(
     pool: &crate::database::TrackedPool<Postgres>,
     now: Timestamp,
 ) -> Result<Option<SettlementReturnProgress>, ApplicationError> {
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         pool,
         auction_observability::DatabaseTransactionOwner::Fulfillment,
-        crate::database::SERIALIZABLE_ATTEMPTS,
         ReturnTransactionError::retryable,
         || settle_once(pool, now),
     )

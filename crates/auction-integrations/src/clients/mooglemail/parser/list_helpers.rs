@@ -93,11 +93,10 @@ pub(crate) fn valid_next_page_href(
     let base = match Url::parse("https://hentaiverse.org/") {
         Ok(base) => base,
         Err(diagnostic_cause) => {
-            safe_diagnostics::error(
+            safe_diagnostics::error_cause(
                 "mooglemail_read",
                 "build_pagination_origin",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext::default(),
+                &diagnostic_cause,
             );
             return false;
         }

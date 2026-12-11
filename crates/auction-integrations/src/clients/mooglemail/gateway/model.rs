@@ -51,20 +51,15 @@ pub struct MoogleMailSentLookupRequest {
     pub observed_at: Timestamp,
 }
 
-impl fmt::Debug for MoogleMailSentLookupRequest {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("MoogleMailSentLookupRequest")
-            .field("world", &self.world)
-            .field("recipient", &"[REDACTED]")
-            .field("subject", &"[REDACTED]")
-            .field("external_equipment_id", &self.external_equipment_id)
-            .field("maximum_pages", &self.maximum_pages)
-            .field("deadline", &self.deadline)
-            .field("observed_at", &self.observed_at)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(MoogleMailSentLookupRequest {
+    world,
+    "recipient" => "[REDACTED]",
+    "subject" => "[REDACTED]",
+    external_equipment_id,
+    maximum_pages,
+    deadline,
+    observed_at,
+});
 
 impl MoogleMailSentLookupRequest {
     pub fn validate(&self, configured_pages: usize) -> bool {
@@ -200,16 +195,11 @@ pub struct MoogleMailConsignmentCandidate {
     pub bound: BoundConsignmentObservation,
 }
 
-impl fmt::Debug for MoogleMailConsignmentCandidate {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("MoogleMailConsignmentCandidate")
-            .field("external_mail_id", &self.row.external_mail_id)
-            .field("world", &self.row.world)
-            .field("bound", &self.bound)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(MoogleMailConsignmentCandidate |v| {
+    "external_mail_id" => v.row.external_mail_id,
+    "world" => v.row.world,
+    bound,
+});
 
 /// 已完成摘要/详情交叉校验的一次有界邮件拉取。
 #[derive(Debug)]

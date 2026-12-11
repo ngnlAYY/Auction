@@ -3,7 +3,6 @@
 use std::sync::{Arc, Mutex};
 
 use auction_application::admin::{AdminCredentialRuntimeOwnership, AdminCredentialRuntimeWriter};
-use auction_application::core::diagnostics::DiagnosticContext;
 use uuid::Uuid;
 
 use super::operation_error;
@@ -264,16 +263,17 @@ impl MoogleMailCredentialSet {
         }
         self.candidates
             .lock()
-            .map_err(|diagnostic_cause| {
-                safe_diagnostics::warn(
-                    "mooglemail_credentials",
-                    "lock_candidates",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext::default(),
-                );
-
-                operation_error(operation, world, MoogleMailErrorCategory::CredentialUnavailable)
-            })?
+            .map_err(safe_diagnostics::warn_map(
+                "mooglemail_credentials",
+                "lock_candidates",
+                || {
+                    operation_error(
+                        operation,
+                        world,
+                        MoogleMailErrorCategory::CredentialUnavailable,
+                    )
+                },
+            ))?
             .iter()
             .find(|candidate| {
                 candidate.world.is_none_or(|scope| scope == world) && candidate.cookie.is_active()
@@ -302,16 +302,17 @@ impl MoogleMailCredentialSet {
                         && candidate.world.is_none_or(|scope| scope == world)
                 })
             })
-            .map_err(|diagnostic_cause| {
-                safe_diagnostics::warn(
-                    "mooglemail_credentials",
-                    "check_candidate",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext::default(),
-                );
-
-                operation_error(operation, world, MoogleMailErrorCategory::CredentialUnavailable)
-            })
+            .map_err(safe_diagnostics::warn_map(
+                "mooglemail_credentials",
+                "check_candidate",
+                || {
+                    operation_error(
+                        operation,
+                        world,
+                        MoogleMailErrorCategory::CredentialUnavailable,
+                    )
+                },
+            ))
     }
 
     /// 目标 world 当前是否有能冻结持久凭据身份（数据库凭据 ID、owner 版本与运行 owner

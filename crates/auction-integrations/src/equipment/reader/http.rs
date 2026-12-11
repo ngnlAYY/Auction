@@ -13,7 +13,6 @@ use std::{
     time::Instant as StdInstant,
 };
 
-use auction_application::core::diagnostics::DiagnosticContext;
 use auction_application::external_metrics::MailRequestCategory;
 use auction_application::mail::{MailEquipmentDiagnosticCategory, zeroize_bytes};
 use reqwest::RequestBuilder;
@@ -159,11 +158,10 @@ pub(super) async fn document_once(
         .and_then(crate::clients::mooglemail::MoogleMailCredentialSet::ownership)
         && let Err(diagnostic_cause) = probe_owner(&ownership).await
     {
-        safe_diagnostics::warn(
+        safe_diagnostics::warn_cause(
             "equipment_fetch",
             diagnostic_cause.phase("check_owner_timeout", "check_owner"),
-            safe_diagnostics::project(&diagnostic_cause),
-            DiagnosticContext::default(),
+            &diagnostic_cause,
         );
         return Err(observed_failure(
             MailEquipmentDiagnosticCategory::CredentialUnavailable,

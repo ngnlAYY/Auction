@@ -20,10 +20,9 @@ impl RuntimeSwitchStore for DatabaseStore {
         let store = self;
         Box::pin(async move {
             command.validate()?;
-            crate::database::backend::retry_conflicts(
+            crate::database::backend::retry_serializable(
                 store.pool(),
                 auction_observability::DatabaseTransactionOwner::RuntimeSwitch,
-                crate::database::backend::SERIALIZABLE_ATTEMPTS,
                 |error| {
                     matches!(error, transaction::WriteError::Sql(error)
                     if crate::database::backend::observed_serialization_conflict(error))

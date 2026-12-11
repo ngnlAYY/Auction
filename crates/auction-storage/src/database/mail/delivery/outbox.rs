@@ -49,13 +49,9 @@ async fn insert_postgres(
     } else {
         auction_observability::DatabaseTransactionOwner::DeliveryOutcome
     };
-    let (result, created) = crate::database::retry_conflicts(
-        pool,
-        owner,
-        crate::database::SERIALIZABLE_ATTEMPTS,
-        is_retryable,
-        || insert_postgres_once(pool, command, prepared_status),
-    )
+    let (result, created) = crate::database::retry_serializable(pool, owner, is_retryable, || {
+        insert_postgres_once(pool, command, prepared_status)
+    })
     .await
     .map_err(MailDeliveryTransactionError::into_repository)?;
     if created && let Some(kind) = notification_kind(command) {
@@ -283,10 +279,9 @@ pub(super) async fn enqueue_within_limit_postgres(
         let result = enqueue_postgres(pool, command, notifications).await?;
         return Ok(MailNoticeEnqueue::Enqueued(result));
     }
-    let (outcome, stage) = crate::database::retry_conflicts(
+    let (outcome, stage) = crate::database::retry_serializable(
         pool,
         auction_observability::DatabaseTransactionOwner::DeliveryOutcome,
-        crate::database::SERIALIZABLE_ATTEMPTS,
         is_retryable,
         || enqueue_within_limit_once(pool, command, limit),
     )

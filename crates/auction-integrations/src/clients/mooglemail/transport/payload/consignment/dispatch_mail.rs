@@ -8,7 +8,6 @@
 //! （不变量 4、6）。本模块不写任何行、不外呼；正文只交回调用方的发送请求，不进日志与错误。
 
 use std::collections::BTreeMap;
-use std::fmt;
 
 use auction_application::consignment::{
     ConsignmentError, ConsignmentSendFacts, build_consignment_send_intent,
@@ -94,15 +93,11 @@ impl RenderedDispatchMail {
     }
 }
 
-impl fmt::Debug for RenderedDispatchMail {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("RenderedDispatchMail")
-            .field("template", &self.template)
-            .field("equipment_count", &self.equipment_ids.len())
-            .finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(RenderedDispatchMail |v| {
+    template,
+    "equipment_count" => v.equipment_ids.len(),
+    ..
+});
 
 /// 按合同事实渲染一轮付款邮件（首轮与补寄新轮共用）。
 ///

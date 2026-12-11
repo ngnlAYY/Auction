@@ -81,6 +81,24 @@ pub(crate) fn debug(
     record(DiagnosticLevel::Debug, kind, phase, error, context);
 }
 
+/// 默认上下文的 WARN：由类型化错误直接投影，省去逐处拼装 [`project`] 与空上下文。
+pub(crate) fn warn_cause<E: IntegrationDiagnostic + ?Sized>(
+    kind: &'static str,
+    phase: &'static str,
+    cause: &E,
+) {
+    warn(kind, phase, project(cause), DiagnosticContext::default());
+}
+
+/// 同 [`warn_cause`]，级别为 ERROR。
+pub(crate) fn error_cause<E: IntegrationDiagnostic + ?Sized>(
+    kind: &'static str,
+    phase: &'static str,
+    cause: &E,
+) {
+    error(kind, phase, project(cause), DiagnosticContext::default());
+}
+
 /// 带世界上下文（仅 `main`/`isekai` 入闭集）的 WARN；其余上下文取默认。
 pub(crate) fn warn_world<E: IntegrationDiagnostic + ?Sized>(
     kind: &'static str,

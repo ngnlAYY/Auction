@@ -26,8 +26,7 @@ use uuid::Uuid;
 use super::rights::identity_digest;
 use crate::database::DatabaseStore;
 use crate::database::backend::{
-    SERIALIZABLE_ATTEMPTS, is_serialization_conflict, observe_transaction_error, retry_conflicts,
-    sql_error_sqlstate,
+    is_serialization_conflict, observe_transaction_error, retry_serializable, sql_error_sqlstate,
 };
 use crate::database::consignment::commands::errors::WriteError;
 use crate::database::consignment::recovery::record_notice_receipt;
@@ -100,10 +99,9 @@ impl PgRightNoticeStore {
             ) -> futures_util::future::BoxFuture<'t, Result<T, NoticeTxError>>
             + Sync,
     {
-        let result = retry_conflicts(
+        let result = retry_serializable(
             self.database.pool(),
             self.database.transaction_owner,
-            SERIALIZABLE_ATTEMPTS,
             |error| matches!(error, NoticeTxError::Conflict),
             || self.attempt(&operation),
         )

@@ -7,7 +7,7 @@ use auction_application::admin::{
     AdminUserMutationWrite, AdminUserStatus,
 };
 use auction_application::core::ApplicationError;
-use auction_application::core::{TransactionFailure, TransactionPolicy};
+use auction_application::core::TransactionFailure;
 use uuid::Uuid;
 
 use super::super::reads::{load_command_postgres_tx, load_user_postgres_tx};
@@ -31,10 +31,9 @@ pub(crate) async fn mutate_postgres(
 ) -> Result<AdminUserCommandResult, ApplicationError> {
     validate_mutation_write(&write)?;
     // 重试不重新生成 key 或命令身份，只在结构化序列化冲突/死锁时重跑完整事务。
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         store.pool(),
         auction_observability::DatabaseTransactionOwner::Admin,
-        usize::from(TransactionPolicy::serializable().max_attempts),
         ApplicationError::is_serialization_conflict,
         || mutate_postgres_once(store, &write),
     )

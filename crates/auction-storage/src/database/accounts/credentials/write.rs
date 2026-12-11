@@ -5,9 +5,7 @@ use auction_application::admin::{
     AdminCredentialDeleteResult, AdminCredentialDeleteWrite, AdminCredentialError,
     AdminCredentialImportWrite, AdminCredentialMutationWrite, AdminCredentialStatus,
 };
-use auction_application::core::{
-    ApplicationError, RequestHash, TransactionFailure, TransactionPolicy,
-};
+use auction_application::core::{ApplicationError, RequestHash, TransactionFailure};
 use uuid::Uuid;
 
 use super::errors::admin_error;
@@ -22,10 +20,9 @@ pub(super) async fn import_postgres(
     store: &crate::database::DatabaseStore,
     write: AdminCredentialImportWrite,
 ) -> Result<AdminCredentialCommandResult, ApplicationError> {
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         store.pool(),
         auction_observability::DatabaseTransactionOwner::Admin,
-        usize::from(TransactionPolicy::serializable().max_attempts),
         ApplicationError::is_serialization_conflict,
         || async {
             validate_import_write(&write)?;
@@ -114,10 +111,9 @@ pub(super) async fn mutate_postgres(
     store: &crate::database::DatabaseStore,
     write: AdminCredentialMutationWrite,
 ) -> Result<AdminCredentialCommandResult, ApplicationError> {
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         store.pool(),
         auction_observability::DatabaseTransactionOwner::Admin,
-        usize::from(TransactionPolicy::serializable().max_attempts),
         ApplicationError::is_serialization_conflict,
         || async {
             validate_mutation_write(&write)?;
@@ -216,10 +212,9 @@ pub(super) async fn delete_postgres(
     store: &crate::database::DatabaseStore,
     write: AdminCredentialDeleteWrite,
 ) -> Result<AdminCredentialCommandResult, ApplicationError> {
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         store.pool(),
         auction_observability::DatabaseTransactionOwner::Admin,
-        usize::from(TransactionPolicy::serializable().max_attempts),
         ApplicationError::is_serialization_conflict,
         || async {
             validate_delete_write(&write)?;

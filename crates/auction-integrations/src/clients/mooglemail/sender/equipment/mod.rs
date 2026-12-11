@@ -3,8 +3,6 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
 
-use auction_application::core::diagnostics::DiagnosticContext;
-
 use super::evidence::write_error;
 use super::{MoogleMailSendRequest, MoogleMailSender};
 use crate::clients::mooglemail::{
@@ -140,15 +138,11 @@ impl MoogleMailSender {
             } else {
                 MoogleMailForm::unlock_equipment(&state.token, &equipment_ids)
             }
-            .map_err(|diagnostic_cause| {
-                safe_diagnostics::warn(
-                    "mooglemail_send",
-                    "build_organize_form",
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext::default(),
-                );
-                write_error(request.world, operation, MoogleMailErrorCategory::Configuration)
-            })?;
+            .map_err(safe_diagnostics::warn_map(
+                "mooglemail_send",
+                "build_organize_form",
+                || write_error(request.world, operation, MoogleMailErrorCategory::Configuration),
+            ))?;
             drop(equipment_ids);
             let response = self.client.post(&target, cookie, form).await;
             *write_started |=

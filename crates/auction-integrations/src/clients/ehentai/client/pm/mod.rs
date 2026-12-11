@@ -256,12 +256,7 @@ impl EhentaiClient {
                             auction_application::external_metrics::ForumSignal::Timeout,
                         );
                     }
-                    safe_diagnostics::warn(
-                        "forum_pm",
-                        "read_page",
-                        safe_diagnostics::project(&diagnostic_cause),
-                        DiagnosticContext::default(),
-                    );
+                    safe_diagnostics::warn_cause("forum_pm", "read_page", &diagnostic_cause);
                     ForumPmError::Unavailable
                 })?;
             let status = response.status();
@@ -429,12 +424,7 @@ impl EhentaiClient {
 }
 
 fn map_error(error: EhentaiError) -> ForumPmError {
-    safe_diagnostics::warn(
-        "forum_pm",
-        "project_transport_failure",
-        safe_diagnostics::project(&error),
-        DiagnosticContext::default(),
-    );
+    safe_diagnostics::warn_cause("forum_pm", "project_transport_failure", &error);
     match error.category() {
         EhentaiErrorCategory::SessionExpired => ForumPmError::Authentication,
         EhentaiErrorCategory::RateLimited => ForumPmError::RateLimited,

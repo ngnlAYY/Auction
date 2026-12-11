@@ -4,7 +4,6 @@
 //! 读失败只有闭集分类；临时限流、战斗、allowlist 与无法建立 UID 保留 pending，
 //! 认证成功但清单不明则返回带未判标记的观察，绝不变成普通空信。
 
-use std::fmt;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -30,31 +29,20 @@ mod prepared;
 
 pub use prepared::PreparedConsignmentDisposition;
 
-/// 寄售读取保持 pending 的闭集原因。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ConsignmentReadPending {
-    /// 临时限流或证据预算暂时耗尽。
-    RateLimited,
-    /// 账号处于战斗页。
-    AccountBusy,
-    /// 完整发件人未通过既有 allowlist。
-    AllowlistDenied,
-    /// 尚不能建立认证 UID、完整玩家名或世界绑定。
-    AuthenticatedUidUnavailable,
-    /// 网络、超时、会话失效等暂时不可读。
-    TransientReadUnavailable,
-}
-
-impl ConsignmentReadPending {
-    /// 稳定 wire 与审计码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::RateLimited => "rate_limited",
-            Self::AccountBusy => "account_busy",
-            Self::AllowlistDenied => "allowlist_denied",
-            Self::AuthenticatedUidUnavailable => "authenticated_uid_unavailable",
-            Self::TransientReadUnavailable => "transient_read_unavailable",
-        }
+auction_domain::closed_enum! {
+    /// 寄售读取保持 pending 的闭集原因。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum ConsignmentReadPending {
+        /// 临时限流或证据预算暂时耗尽。
+        RateLimited => "rate_limited",
+        /// 账号处于战斗页。
+        AccountBusy => "account_busy",
+        /// 完整发件人未通过既有 allowlist。
+        AllowlistDenied => "allowlist_denied",
+        /// 尚不能建立认证 UID、完整玩家名或世界绑定。
+        AuthenticatedUidUnavailable => "authenticated_uid_unavailable",
+        /// 网络、超时、会话失效等暂时不可读。
+        TransientReadUnavailable => "transient_read_unavailable",
     }
 }
 
@@ -75,17 +63,12 @@ pub struct BoundConsignmentObservation {
     pub(super) observed_at: Timestamp,
 }
 
-impl fmt::Debug for BoundConsignmentObservation {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("BoundConsignmentObservation")
-            .field("observation", &self.observation)
-            .field("binding", &self.binding)
-            .field("remote_observation_id", &self.remote_observation_id)
-            .field("observed_at", &self.observed_at)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(BoundConsignmentObservation {
+    observation,
+    binding,
+    remote_observation_id,
+    observed_at,
+});
 
 impl BoundConsignmentObservation {
     /// 原始观察。

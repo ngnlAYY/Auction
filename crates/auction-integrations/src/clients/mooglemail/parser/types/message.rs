@@ -1,7 +1,6 @@
 //! 收件箱摘要、详情 envelope 和动作前后状态。
 
 use std::collections::HashSet;
-use std::fmt;
 
 use auction_time::Timestamp;
 use sha2::{Digest, Sha256};
@@ -30,19 +29,14 @@ pub struct MoogleMailSummary {
     pub world_marker: Option<MoogleMailWorld>,
 }
 
-impl fmt::Debug for MoogleMailSummary {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("MoogleMailSummary")
-            .field("external_mail_id", &self.external_mail_id)
-            .field("world", &self.world)
-            .field("sender", &"[REDACTED]")
-            .field("subject", &"[REDACTED]")
-            .field("received_at", &self.received_at)
-            .field("world_marker", &self.world_marker)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(MoogleMailSummary {
+    external_mail_id,
+    world,
+    "sender" => "[REDACTED]",
+    "subject" => "[REDACTED]",
+    received_at,
+    world_marker,
+});
 
 impl MoogleMailSummary {
     pub fn validate(&self) -> bool {
@@ -99,24 +93,19 @@ pub struct MoogleMailActionState {
     pub claimable: bool,
 }
 
-impl fmt::Debug for MoogleMailActionState {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("MoogleMailActionState")
-            .field("token", &"[REDACTED]")
-            .field("recipient", &"[REDACTED]")
-            .field("sender", &"[REDACTED]")
-            .field("subject", &"[REDACTED]")
-            .field("body", &"[REDACTED]")
-            .field("equipment_count", &self.equipment_ids.len())
-            .field("credits", &self.credits)
-            .field("cod", &self.cod)
-            .field("attachment_count", &self.attachment_count)
-            .field("returnable", &self.returnable)
-            .field("claimable", &self.claimable)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(MoogleMailActionState |v| {
+    "token" => "[REDACTED]",
+    "recipient" => "[REDACTED]",
+    "sender" => "[REDACTED]",
+    "subject" => "[REDACTED]",
+    "body" => "[REDACTED]",
+    "equipment_count" => v.equipment_ids.len(),
+    credits,
+    cod,
+    attachment_count,
+    returnable,
+    claimable,
+});
 
 impl MoogleMailActionState {
     pub(crate) fn token(&self) -> &MoogleMailToken {
@@ -144,24 +133,19 @@ impl MoogleMailActionState {
     }
 }
 
-impl fmt::Debug for MoogleMailMessage {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("MoogleMailMessage")
-            .field("external_mail_id", &self.external_mail_id)
-            .field("world", &self.world)
-            .field("received_at", &self.received_at)
-            .field("sender", &"[REDACTED]")
-            .field("subject", &"[REDACTED]")
-            .field("body", &"[REDACTED]")
-            .field("credits", &self.credits)
-            .field("cod", &self.cod)
-            .field("attachment_count", &self.attachments.len())
-            .field("returnable", &self.returnable)
-            .field("claimable", &self.claimable)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(MoogleMailMessage |v| {
+    external_mail_id,
+    world,
+    received_at,
+    "sender" => "[REDACTED]",
+    "subject" => "[REDACTED]",
+    "body" => "[REDACTED]",
+    credits,
+    cod,
+    "attachment_count" => v.attachments.len(),
+    returnable,
+    claimable,
+});
 
 impl MoogleMailMessage {
     /// 校验 envelope 的稳定字段、不变量和附件唯一性。

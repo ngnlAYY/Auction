@@ -2,7 +2,6 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use auction_application::core::diagnostics::DiagnosticContext;
 use auction_domain::SettlementWorld;
 use reqwest::{Response, StatusCode, header};
 use url::{Url, form_urlencoded};
@@ -76,12 +75,7 @@ impl EhentaiClient {
                             auction_application::external_metrics::ForumSignal::Timeout,
                         );
                     }
-                    safe_diagnostics::warn(
-                        "forum_topic",
-                        "fetch_page",
-                        safe_diagnostics::project(&diagnostic_cause),
-                        DiagnosticContext::default(),
-                    );
+                    safe_diagnostics::warn_cause("forum_topic", "fetch_page", &diagnostic_cause);
                     EhentaiError::remote_temporary(operation, false)
                 })?;
             let status = response.status();
@@ -188,12 +182,7 @@ impl EhentaiClient {
                     auction_application::external_metrics::ForumSignal::Timeout,
                 );
             }
-            safe_diagnostics::warn(
-                "forum_topic",
-                "read_response",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext::default(),
-            );
+            safe_diagnostics::warn_cause("forum_topic", "read_response", &diagnostic_cause);
 
             if write_started {
                 EhentaiError::write_unknown(operation)

@@ -73,10 +73,9 @@ pub(super) async fn fail_postgres(
 ) -> Result<(), auction_application::core::RepositoryError> {
     // 必须从 BEGIN 开始重放整笔失败进度与审计事务，不能单独重试其中一条写入；
     // 冲突后按数据库契约抖动退避。
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         pool,
         auction_observability::DatabaseTransactionOwner::Settlement,
-        crate::database::SERIALIZABLE_ATTEMPTS,
         crate::database::observed_serialization_conflict,
         || fail_transaction(pool, claim, failure_code, safe_detail),
     )

@@ -59,10 +59,9 @@ pub(crate) async fn consume_return_postgres(
     pool: &crate::database::TrackedPool<Postgres>,
     now: Timestamp,
 ) -> Result<Option<SettlementReturnConsumption>, auction_application::core::RepositoryError> {
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         pool,
         auction_observability::DatabaseTransactionOwner::Fulfillment,
-        crate::database::SERIALIZABLE_ATTEMPTS,
         ReturnCaseIntakeError::retryable,
         || consume_return_postgres_once(pool, now),
     )

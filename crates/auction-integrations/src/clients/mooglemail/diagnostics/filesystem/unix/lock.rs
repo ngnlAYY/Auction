@@ -7,7 +7,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use auction_application::core::diagnostics::DiagnosticContext;
 use auction_application::mail::MailDiagnosticError;
 use uuid::Uuid;
 
@@ -60,11 +59,10 @@ pub(super) fn locked_directory(
         )
         .map_err(diagnostic_failure("open_lock_file", MailDiagnosticError::Io))?,
         Err(diagnostic_cause) => {
-            safe_diagnostics::error(
+            safe_diagnostics::error_cause(
                 "mooglemail_diagnostics",
                 "create_lock_file",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext::default(),
+                &diagnostic_cause,
             );
             return Err(MailDiagnosticError::Io);
         }

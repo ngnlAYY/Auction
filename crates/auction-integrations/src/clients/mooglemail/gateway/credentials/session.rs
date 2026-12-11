@@ -132,11 +132,10 @@ impl MoogleMailCredentialSession {
             ))?
             .map_err(|diagnostic_cause| {
                 // 探测自身超时或失败都意味着 owner 已失效，不能再授权内部证据。
-                safe_diagnostics::warn(
+                safe_diagnostics::warn_cause(
                     "mooglemail_credentials",
                     diagnostic_cause.phase("check_internal_owner_timeout", "check_internal_owner"),
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext::default(),
+                    &diagnostic_cause,
                 );
                 Error::Revoked
             })?;

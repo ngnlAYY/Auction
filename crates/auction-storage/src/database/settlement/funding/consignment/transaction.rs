@@ -27,10 +27,9 @@ pub(super) async fn run_serializable<C, T, F>(
 where
     F: for<'a, 'c> Fn(&'a mut Transaction<'c, Postgres>, &'a C) -> TxFuture<'a, T>,
 {
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         store.pool(),
         auction_observability::DatabaseTransactionOwner::Funding,
-        crate::database::SERIALIZABLE_ATTEMPTS,
         |error: &FundingError| matches!(error, FundingError::SerializationConflict),
         || attempt(store, command, commit_error, &body),
     )

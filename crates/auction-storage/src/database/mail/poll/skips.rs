@@ -5,7 +5,7 @@
 //! 拒绝 UPDATE/DELETE/TRUNCATE）。本模块不推进游标、不删除待读行，也没有外部写入。
 
 use auction_application::admin::AdminMailPollState;
-use auction_application::core::{ApplicationError, TransactionFailure, TransactionPolicy};
+use auction_application::core::{ApplicationError, TransactionFailure};
 use auction_application::mail::{
     MailPollPendingView, MailPollSkipCommand, MailPollSkipOutcome, MailPollSkipStore,
     MailPollStatusView,
@@ -34,10 +34,9 @@ impl MailPollSkipStore for DatabaseStore {
                 .request_hash()
                 .map_err(|error| storage_error(&format!("计算人工跳过请求摘要失败：{error}")))?
                 .as_bytes();
-            crate::database::retry_conflicts(
+            crate::database::retry_serializable(
                 self.pool(),
                 auction_observability::DatabaseTransactionOwner::MailIntake,
-                usize::from(TransactionPolicy::serializable().max_attempts),
                 ApplicationError::is_serialization_conflict,
                 || record(self, &command, request_hash),
             )

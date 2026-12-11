@@ -101,10 +101,9 @@ impl SettlementEquipmentLossPort for DatabaseStore {
         Box::pin(async move {
             command.validate()?;
             let command = &command;
-            crate::database::retry_conflicts(
+            crate::database::retry_serializable(
                 self.pool(),
                 auction_observability::DatabaseTransactionOwner::EquipmentLoss,
-                crate::database::SERIALIZABLE_ATTEMPTS,
                 Error::retryable,
                 || async move {
                     let mut tx =

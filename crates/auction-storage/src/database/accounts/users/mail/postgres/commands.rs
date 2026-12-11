@@ -25,10 +25,9 @@ pub(crate) async fn register_postgres(
     write: MailUserRegisterWrite,
 ) -> Result<MailUserResult, ApplicationError> {
     validate_register_write(&write)?;
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         store.pool(),
         auction_observability::DatabaseTransactionOwner::PublicIdentity,
-        crate::database::SERIALIZABLE_ATTEMPTS,
         MailUserTxError::retryable,
         || register_postgres_once(store, &write),
     )
@@ -215,10 +214,9 @@ pub(crate) async fn rebind_postgres(
     command: MailUserRebindCommand,
 ) -> Result<MailUserResult, ApplicationError> {
     validate_rebind_command(&command)?;
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         store.pool(),
         auction_observability::DatabaseTransactionOwner::PublicIdentity,
-        crate::database::SERIALIZABLE_ATTEMPTS,
         MailUserTxError::retryable,
         || rebind_postgres_once(store, &command),
     )
@@ -364,10 +362,9 @@ pub(crate) async fn rekey_postgres(
     write: MailUserRekeyWrite,
 ) -> Result<MailUserResult, ApplicationError> {
     validate_rekey_write(&write)?;
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         store.pool(),
         auction_observability::DatabaseTransactionOwner::PublicIdentity,
-        crate::database::SERIALIZABLE_ATTEMPTS,
         MailUserTxError::retryable,
         || rekey_postgres_once(store, &write),
     )

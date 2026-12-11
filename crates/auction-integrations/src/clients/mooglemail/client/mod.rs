@@ -6,7 +6,6 @@ use std::{
 };
 
 use auction_application::admin::AdminCredentialRuntimeOwnership;
-use auction_application::core::diagnostics::DiagnosticContext;
 use auction_application::mail::MailDiagnosticRecorder;
 use reqwest::Client;
 use url::Url;
@@ -178,11 +177,10 @@ impl MoogleMailClient {
             // 探测在独立任务中完成：外层读取预算取消本请求只放弃等待，不撤销 owner；
             // 探测自身超过上限仍永久撤销 owner。
             probe_owner(ownership).await.map_err(|diagnostic_cause| {
-                safe_diagnostics::warn(
+                safe_diagnostics::warn_cause(
                     "mooglemail_session",
                     diagnostic_cause.phase("check_owner_timeout", "check_owner"),
-                    safe_diagnostics::project(&diagnostic_cause),
-                    DiagnosticContext::default(),
+                    &diagnostic_cause,
                 );
             })?;
         }

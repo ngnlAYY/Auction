@@ -17,8 +17,8 @@ use uuid::Uuid;
 
 use crate::database::delivery::audit::{self as delivery_audit, DeliveryAudit};
 use crate::database::{
-    SERIALIZABLE_ATTEMPTS, TrackedPool, TrackedTransaction, log_discarded_sql_error,
-    observed_serialization_conflict, retry_conflicts,
+    TrackedPool, TrackedTransaction, log_discarded_sql_error, observed_serialization_conflict,
+    retry_serializable,
 };
 
 pub(super) async fn acknowledge(
@@ -26,10 +26,9 @@ pub(super) async fn acknowledge(
     command: &DeliveryAcknowledgementCommand,
 ) -> Result<DeliveryAcknowledgementResult, DeliveryDispositionCommandError> {
     command.validate()?;
-    retry_conflicts(
+    retry_serializable(
         pool,
         auction_observability::DatabaseTransactionOwner::DeliveryDisposition,
-        SERIALIZABLE_ATTEMPTS,
         |error: &TransactionError| error.is_retryable(),
         || async move { acknowledge_transaction(pool, command).await },
     )

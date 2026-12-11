@@ -25,10 +25,9 @@ pub(super) async fn ensure_postgres(
     request: ScheduledRoundBootstrap,
 ) -> Result<ScheduledRoundSnapshot, auction_application::core::RepositoryError> {
     validate_request(&request)?;
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         pool,
         auction_observability::DatabaseTransactionOwner::Scheduler,
-        crate::database::SERIALIZABLE_ATTEMPTS,
         |error: &PostgresBootstrapError| {
             matches!(error, PostgresBootstrapError::Storage(source)
                 if crate::database::observed_serialization_conflict(source))

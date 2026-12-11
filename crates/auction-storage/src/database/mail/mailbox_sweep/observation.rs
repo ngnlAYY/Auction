@@ -19,10 +19,9 @@ pub(super) async fn record_return_take_observation(
     observation: &TakeObservation<'_>,
     observed: &DeliverySendCredentialBinding,
 ) -> Result<bool, auction_application::core::ApplicationError> {
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         pool,
         auction_observability::DatabaseTransactionOwner::MailboxSweep,
-        crate::database::SERIALIZABLE_ATTEMPTS,
         RecoveryError::retryable,
         || record_once(pool, observation, observed),
     )

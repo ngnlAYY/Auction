@@ -2,16 +2,18 @@
 
 use auction_domain::equipment::taxonomy::{EquipmentCategory, parse_equipment_name};
 
-/// 当前持有证据仅扫描已观察的七类 organize 列表。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MoogleMailInventoryCategory {
-    OneHanded,
-    TwoHanded,
-    Staff,
-    Shield,
-    Cloth,
-    Light,
-    Heavy,
+auction_domain::closed_enum! {
+    /// 当前持有证据仅扫描已观察的七类 organize 列表。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum MoogleMailInventoryCategory {
+        OneHanded => "weapon_1handed",
+        TwoHanded => "weapon_2handed",
+        Staff => "weapon_staff",
+        Shield => "shield",
+        Cloth => "armor_cloth",
+        Light => "armor_light",
+        Heavy => "armor_heavy",
+    }
 }
 
 impl MoogleMailInventoryCategory {
@@ -41,17 +43,5 @@ impl MoogleMailInventoryCategory {
     /// 从已冻结装备名推导读取提示；名称无法识别时不提示，回退完整七类扫描。
     pub(crate) fn hint_from_name(name: &str) -> Option<Self> {
         parse_equipment_name(name).ok().map(|identity| Self::from_domain(identity.category))
-    }
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::OneHanded => "weapon_1handed",
-            Self::TwoHanded => "weapon_2handed",
-            Self::Staff => "weapon_staff",
-            Self::Shield => "shield",
-            Self::Cloth => "armor_cloth",
-            Self::Light => "armor_light",
-            Self::Heavy => "armor_heavy",
-        }
     }
 }

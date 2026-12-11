@@ -22,10 +22,9 @@ pub(super) async fn begin_compose_discard(
     expectation: Option<&DeliverySendExpectation>,
 ) -> Result<bool, ApplicationError> {
     // 一次性尝试不是远端成功证明；仅明确中止的冲突可以重试，不重放未知提交。
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         pool,
         auction_observability::DatabaseTransactionOwner::MailboxSweep,
-        crate::database::SERIALIZABLE_ATTEMPTS,
         RecoveryError::retryable,
         || recovery::begin_discard_once(pool, delivery_id, fencing_version, expectation),
     )

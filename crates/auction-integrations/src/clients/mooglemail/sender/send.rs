@@ -1,7 +1,5 @@
 //! 发送编排：空草稿证明、装备与资产分步暂存、send POST 以及写后 Sent/compose 证明。
 
-use auction_application::core::diagnostics::DiagnosticContext;
-
 use super::evidence::{preserve_write_unknown, staged_proof_error, write_error, write_unknown};
 use super::{
     MoogleMailComposeSnapshot, MoogleMailSendOutcome, MoogleMailSendReceipt, MoogleMailSendRequest,
@@ -48,12 +46,7 @@ impl MoogleMailSender {
                     // 诊断 GET 也可证明凭据失效；不覆盖原投递结果，由原 session 回写撤销。
                     cookie.revoke();
                 }
-                safe_diagnostics::warn(
-                    "mooglemail_send",
-                    "read_failed_compose",
-                    safe_diagnostics::project(&error),
-                    DiagnosticContext::default(),
-                );
+                safe_diagnostics::warn_cause("mooglemail_send", "read_failed_compose", &error);
             }
         }
     }

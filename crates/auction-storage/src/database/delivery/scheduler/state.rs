@@ -117,10 +117,9 @@ pub(super) async fn renew_postgres(
         return Err(repository_error("delivery 续租到期时间无效").into());
     };
     // 遵循全局锁序：先锁 users（key 回信），再锁 deliveries；并在冲突/死锁时重跑 Serializable 事务。
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         pool,
         auction_observability::DatabaseTransactionOwner::DeliveryClaim,
-        crate::database::SERIALIZABLE_ATTEMPTS,
         RenewError::retryable,
         || renew_postgres_once(pool, claim, lease_microseconds),
     )

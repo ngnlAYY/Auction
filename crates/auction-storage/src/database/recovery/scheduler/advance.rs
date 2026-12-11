@@ -55,10 +55,9 @@ pub(super) async fn advance_postgres(
     pool: &crate::database::TrackedPool<Postgres>,
     now: Timestamp,
 ) -> Result<Option<RecoveryCaseAdvance>, auction_application::core::RepositoryError> {
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         pool,
         auction_observability::DatabaseTransactionOwner::Recovery,
-        crate::database::SERIALIZABLE_ATTEMPTS,
         AdvanceError::retryable,
         || advance_postgres_once(pool, now),
     )

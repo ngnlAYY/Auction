@@ -4,7 +4,6 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use auction_application::consignment::ConsignmentError;
-use auction_application::core::TransactionPolicy;
 use auction_domain::consignment::ListingEquipmentIdentity;
 use auction_domain::consignment::OriginalMailKey;
 use futures_util::future::BoxFuture;
@@ -16,7 +15,7 @@ use tokio::time::{Instant, timeout, timeout_at};
 use uuid::Uuid;
 
 use crate::database::DatabaseStore;
-use crate::database::backend::{retry_conflicts, set_read_only_limits};
+use crate::database::backend::{retry_serializable, set_read_only_limits};
 use crate::database::consignment::commands::errors::{WriteError, commit_error};
 use crate::database::pool::{TrackedConnection, TrackedTransaction};
 
@@ -198,10 +197,9 @@ pub(crate) async fn with_command_transaction<T, C>(
         return Err(ConsignmentError::InvalidCommandId.into());
     }
     let ordered = keys.ordered();
-    retry_conflicts(
+    retry_serializable(
         store.pool(),
         store.transaction_owner,
-        usize::from(TransactionPolicy::serializable().max_attempts),
         |error| matches!(error, WriteError::RetryConflict),
         || attempt(store, &keys, &ordered, input, &operation),
     )
@@ -238,10 +236,9 @@ pub(crate) async fn with_deposit_transaction_hooked<T, C>(
         return Err(ConsignmentError::InvalidCommandId.into());
     }
     let ordered = keys.ordered_with_mail_keys(mail_keys);
-    retry_conflicts(
+    retry_serializable(
         store.pool(),
         store.transaction_owner,
-        usize::from(TransactionPolicy::serializable().max_attempts),
         |error| matches!(error, WriteError::RetryConflict),
         || attempt_deposit(store, &keys, mail_keys, &ordered, input, after_locks, &operation),
     )

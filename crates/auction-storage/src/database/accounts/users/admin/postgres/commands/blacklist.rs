@@ -4,8 +4,8 @@ use auction_application::admin::{
     AdminUser, AdminUserCommandKind, AdminUserCommandResult, AdminUserError, AdminUserStatus,
     RecoveryBuyerBlacklistCommand, RecoveryBuyerBlacklistResult,
 };
+use auction_application::core::TransactionFailure;
 use auction_application::core::{ApplicationError, RequestHash};
-use auction_application::core::{TransactionFailure, TransactionPolicy};
 use auction_domain::{CommandId, deterministic_uuid};
 use auction_time::Timestamp;
 use serde_json::json;
@@ -25,10 +25,9 @@ pub(crate) async fn ensure_recovery_blacklist_postgres(
     command: RecoveryBuyerBlacklistCommand,
 ) -> Result<RecoveryBuyerBlacklistResult, ApplicationError> {
     // 与竞价事务共用三次以内的有界策略；每次重试仍借用同一命令、摘要和历史时间。
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         store.pool(),
         auction_observability::DatabaseTransactionOwner::Admin,
-        usize::from(TransactionPolicy::serializable().max_attempts),
         ApplicationError::is_serialization_conflict,
         || ensure_recovery_blacklist_postgres_once(store, &command),
     )

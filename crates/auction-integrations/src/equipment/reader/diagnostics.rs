@@ -159,11 +159,10 @@ pub(super) async fn retain_failure(
             (MailEquipmentEvidenceStatus::SaveFailed, evidence_id, Some(error.as_str().to_owned()))
         }
         Err(diagnostic_cause) => {
-            safe_diagnostics::warn(
+            safe_diagnostics::warn_cause(
                 "equipment_diagnostics",
                 "retain_timeout",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext::default(),
+                &diagnostic_cause,
             );
             (
                 MailEquipmentEvidenceStatus::CompletionUnconfirmed,

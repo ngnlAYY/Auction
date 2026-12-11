@@ -2,7 +2,6 @@
 //!
 //! 只在内存中持有认证会话、写前清单摘要与最新写入截止；证明签名在计算摘要的同一处完成。
 
-use std::fmt;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -28,16 +27,12 @@ pub struct PreparedConsignmentDisposition {
     pub(super) deadline: Instant,
 }
 
-impl fmt::Debug for PreparedConsignmentDisposition {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("PreparedConsignmentDisposition")
-            .field("action", &self.request.action())
-            .field("binding", &self.binding)
-            .field("deadline", &self.deadline)
-            .finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(PreparedConsignmentDisposition |v| {
+    "action" => v.request.action(),
+    binding,
+    deadline,
+    ..
+});
 
 impl PreparedConsignmentDisposition {
     /// 会话绑定摘要；交给 `start_disposition_write`。

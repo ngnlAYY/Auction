@@ -1,7 +1,5 @@
 //! Sent 列表与详情的安全快照模型。
 
-use std::fmt;
-
 use auction_domain::consignment::RemovedMarker;
 use auction_time::Timestamp;
 
@@ -22,18 +20,13 @@ pub struct MoogleMailSentSummary {
     pub sent_at: Timestamp,
 }
 
-impl fmt::Debug for MoogleMailSentSummary {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("MoogleMailSentSummary")
-            .field("external_mail_id", &self.external_mail_id)
-            .field("world", &self.world)
-            .field("recipient", &"[REDACTED]")
-            .field("subject", &"[REDACTED]")
-            .field("sent_at", &self.sent_at)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(MoogleMailSentSummary {
+    external_mail_id,
+    world,
+    "recipient" => "[REDACTED]",
+    "subject" => "[REDACTED]",
+    sent_at,
+});
 
 impl MoogleMailSentSummary {
     pub fn validate(&self) -> bool {
@@ -72,22 +65,18 @@ pub struct MoogleMailSentContentProof {
     pub returned_notice: bool,
 }
 
-impl fmt::Debug for MoogleMailSentContentProof {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("MoogleMailSentContentProof")
-            .field("external_mail_id", &self.external_mail_id)
-            .field("world", &self.world)
-            .field("recipient", &"[REDACTED]")
-            .field("subject", &"[REDACTED]")
-            .field("body_digest", &self.body_digest)
-            .field("remaining_credits", &self.remaining_credits)
-            .field("cod_pending", &self.cod_pending)
-            .field("remaining_equipment_ids", &self.remaining_equipment_ids)
-            .field("returned_notice", &self.returned_notice)
-            .finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(MoogleMailSentContentProof {
+    external_mail_id,
+    world,
+    "recipient" => "[REDACTED]",
+    "subject" => "[REDACTED]",
+    body_digest,
+    remaining_credits,
+    cod_pending,
+    remaining_equipment_ids,
+    returned_notice,
+    ..
+});
 
 impl MoogleMailSentContentProof {
     pub fn validate(&self) -> bool {
@@ -125,23 +114,18 @@ pub struct MoogleMailSentSnapshot {
     pub observed_at: Timestamp,
 }
 
-impl fmt::Debug for MoogleMailSentSnapshot {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("MoogleMailSentSnapshot")
-            .field("external_mail_id", &self.external_mail_id)
-            .field("world", &self.world)
-            .field("recipient", &"[REDACTED]")
-            .field("subject", &"[REDACTED]")
-            .field("sent_at", &self.sent_at)
-            .field("remaining_credits", &self.remaining_credits)
-            .field("cod_pending", &self.cod_pending)
-            .field("remaining_equipment_ids", &self.remaining_equipment_ids)
-            .field("collected", &self.collected)
-            .field("observed_at", &self.observed_at)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(MoogleMailSentSnapshot {
+    external_mail_id,
+    world,
+    "recipient" => "[REDACTED]",
+    "subject" => "[REDACTED]",
+    sent_at,
+    remaining_credits,
+    cod_pending,
+    remaining_equipment_ids,
+    collected,
+    observed_at,
+});
 
 impl MoogleMailSentSnapshot {
     /// 校验 Sent snapshot 的身份、时间和 remaining/collected 矩阵。

@@ -3,7 +3,7 @@
 use auction_application::admin::{
     AdminRenameRevertWrite, AdminUserCommandKind, AdminUserCommandResult, AdminUserError,
 };
-use auction_application::core::{ApplicationError, TransactionFailure, TransactionPolicy};
+use auction_application::core::{ApplicationError, TransactionFailure};
 use auction_time::Timestamp;
 use sqlx::Row;
 use uuid::Uuid;
@@ -19,10 +19,9 @@ pub(crate) async fn revert_postgres(
     store: &crate::database::DatabaseStore,
     write: AdminRenameRevertWrite,
 ) -> Result<AdminUserCommandResult, ApplicationError> {
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         store.pool(),
         auction_observability::DatabaseTransactionOwner::Admin,
-        usize::from(TransactionPolicy::serializable().max_attempts),
         ApplicationError::is_serialization_conflict,
         || async {
             validate_revert_write(&write)?;

@@ -3,8 +3,6 @@
 //! 本模块只产出观察，不决定接受、退回或隔离。重复原文 EID、规范别名歧义、未知附件布局、
 //! 列表与详情冲突、资产数或金额不明都进入显式未判字段，避免上层把受控观察误当成空信丢弃。
 
-use std::fmt;
-
 use auction_domain::consignment::{EnvelopeItemKind, RemovedMarker};
 use auction_time::Timestamp;
 
@@ -40,20 +38,15 @@ pub struct ConsignmentListRow {
     pub received_at: Timestamp,
 }
 
-impl fmt::Debug for ConsignmentListRow {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ConsignmentListRow")
-            .field("external_mail_id", &self.external_mail_id)
-            .field("world", &self.world)
-            .field("world_marker", &self.world_marker)
-            .field("sender", &"[REDACTED]")
-            .field("subject", &"[REDACTED]")
-            .field("received_minute_raw", &self.received_minute_raw)
-            .field("received_at", &self.received_at)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(ConsignmentListRow {
+    external_mail_id,
+    world,
+    world_marker,
+    "sender" => "[REDACTED]",
+    "subject" => "[REDACTED]",
+    received_minute_raw,
+    received_at,
+});
 
 /// 原始附件观察；保留原文 EID、种类、显示名和短生命周期装备 key。
 pub struct ConsignmentAttachmentObservation {
@@ -73,20 +66,15 @@ pub struct ConsignmentAttachmentObservation {
     pub key: Option<MoogleMailEquipmentKey>,
 }
 
-impl fmt::Debug for ConsignmentAttachmentObservation {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ConsignmentAttachmentObservation")
-            .field("ordinal", &self.ordinal)
-            .field("kind", &self.kind)
-            .field("has_raw_eid", &self.raw_eid.is_some())
-            .field("has_canonical_eid", &self.canonical_eid.is_some())
-            .field("amount", &self.amount)
-            .field("name", &"[REDACTED]")
-            .field("key", &"[REDACTED]")
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(ConsignmentAttachmentObservation |v| {
+    ordinal,
+    kind,
+    "has_raw_eid" => v.raw_eid.is_some(),
+    "has_canonical_eid" => v.canonical_eid.is_some(),
+    amount,
+    "name" => "[REDACTED]",
+    "key" => "[REDACTED]",
+});
 
 /// 详情页的一次原始观察；所有未判形状都有显式标记。
 pub struct ConsignmentDetailObservation {
@@ -144,39 +132,34 @@ pub struct ConsignmentDetailObservation {
     pub parser_version: &'static str,
 }
 
-impl fmt::Debug for ConsignmentDetailObservation {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ConsignmentDetailObservation")
-            .field("external_mail_id", &self.external_mail_id)
-            .field("world", &self.world)
-            .field("world_marker", &self.world_marker)
-            .field("list_world_marker", &self.list_world_marker)
-            .field("recipient", &"[REDACTED]")
-            .field("sender", &"[REDACTED]")
-            .field("subject", &"[REDACTED]")
-            .field("body", &"[REDACTED]")
-            .field("body_digest", &self.body_digest)
-            .field("subject_digest", &self.subject_digest)
-            .field("received_minute_raw", &self.received_minute_raw)
-            .field("received_at", &self.received_at)
-            .field("reported_attachment_count", &self.reported_attachment_count)
-            .field("credits", &self.credits)
-            .field("cod", &self.cod)
-            .field("returnable", &self.returnable)
-            .field("claimable", &self.claimable)
-            .field("actions_proven", &self.actions_proven)
-            .field("list_detail_consistent", &self.list_detail_consistent)
-            .field("duplicate_raw_eid", &self.duplicate_raw_eid)
-            .field("canonical_alias_ambiguous", &self.canonical_alias_ambiguous)
-            .field("unknown_attachment", &self.unknown_attachment)
-            .field("asset_count_unknown", &self.asset_count_unknown)
-            .field("mail_state", &self.mail_state)
-            .field("item_count", &self.items.len())
-            .field("parser_version", &self.parser_version)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(ConsignmentDetailObservation |v| {
+    external_mail_id,
+    world,
+    world_marker,
+    list_world_marker,
+    "recipient" => "[REDACTED]",
+    "sender" => "[REDACTED]",
+    "subject" => "[REDACTED]",
+    "body" => "[REDACTED]",
+    body_digest,
+    subject_digest,
+    received_minute_raw,
+    received_at,
+    reported_attachment_count,
+    credits,
+    cod,
+    returnable,
+    claimable,
+    actions_proven,
+    list_detail_consistent,
+    duplicate_raw_eid,
+    canonical_alias_ambiguous,
+    unknown_attachment,
+    asset_count_unknown,
+    mail_state,
+    "item_count" => v.items.len(),
+    parser_version,
+});
 
 /// 冻结清单中的一件附件；只含证明需要的公开事实。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -218,25 +201,20 @@ pub struct FrozenMailManifest {
     pub manifest_digest: [u8; 32],
 }
 
-impl fmt::Debug for FrozenMailManifest {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("FrozenMailManifest")
-            .field("world", &self.world)
-            .field("external_mail_id", &self.external_mail_id)
-            .field("sender", &"[REDACTED]")
-            .field("recipient", &"[REDACTED]")
-            .field("subject", &"[REDACTED]")
-            .field("body_digest", &self.body_digest)
-            .field("credits", &self.credits)
-            .field("cod", &self.cod)
-            .field("received_minute_raw", &self.received_minute_raw)
-            .field("received_at", &self.received_at)
-            .field("attachment_count", &self.attachments.len())
-            .field("manifest_digest", &self.manifest_digest)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(FrozenMailManifest |v| {
+    world,
+    external_mail_id,
+    "sender" => "[REDACTED]",
+    "recipient" => "[REDACTED]",
+    "subject" => "[REDACTED]",
+    body_digest,
+    credits,
+    cod,
+    received_minute_raw,
+    received_at,
+    "attachment_count" => v.attachments.len(),
+    manifest_digest,
+});
 
 /// Take 成功后从响应页得到的受控观察；任何一项不成立都不授予处分权。
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -97,18 +97,19 @@ cp web/admin/i18n/en.ftl "$fixture/web/admin/i18n/en.ftl"
 reason=crates/auction-application/src/ports/mail/equipment_diagnostics/reason.rs
 reason_fixture=$fixture/$reason
 
-sed_applied "$reason_fixture" '    UnknownKind,' '原因枚举缺项' '/^    UnknownKind,$/d'
-must_fail diagnostic '原因枚举缺项应失败' bash "$fixture/ci/checks/equipment-contract.sh"
-[[ "$diagnostic" == *'原因枚举'* ]] || fail "原因枚举缺项缺少明确诊断：$diagnostic"
+# 变体与稳定码同在 closed_enum! 的一行里：删掉整行后，数据库闭集与 TypeScript 闭集都会多出该原因。
+sed_applied "$reason_fixture" '    UnknownKind =>' '原因表缺项' '/^[[:space:]]*UnknownKind => /d'
+must_fail diagnostic '原因表缺项应失败' bash "$fixture/ci/checks/equipment-contract.sh"
+[[ "$diagnostic" == *'数据库诊断原因'* ]] || fail "原因表缺项缺少明确诊断：$diagnostic"
 cp "$reason" "$reason_fixture"
 
-sed_applied "$reason_fixture" 'Self::UnknownKind,' '原因反向映射缺项' \
-	'/^[[:space:]]*Self::UnknownKind,$/d'
-must_fail diagnostic '原因反向映射缺项应失败' bash "$fixture/ci/checks/equipment-contract.sh"
-[[ "$diagnostic" == *'原因反向映射'* ]] || fail "原因反向映射缺项缺少明确诊断：$diagnostic"
+sed_applied "$reason_fixture" 'parse = from_code' '原因反向映射缺失' \
+	'/^[[:space:]]*\[parse = from_code\]$/d'
+must_fail diagnostic '原因反向映射缺失应失败' bash "$fixture/ci/checks/equipment-contract.sh"
+[[ "$diagnostic" == *'原因反向映射'* ]] || fail "原因反向映射缺失缺少明确诊断：$diagnostic"
 cp "$reason" "$reason_fixture"
 
-sed_applied "$reason_fixture" '    UnknownKind,' '原因枚举重复' '/^    UnknownKind,$/p'
+sed_applied "$reason_fixture" '    UnknownKind =>' '原因枚举重复' '/^[[:space:]]*UnknownKind => /p'
 must_fail diagnostic '原因枚举重复项应失败' bash "$fixture/ci/checks/equipment-contract.sh"
 [[ "$diagnostic" == *'含重复项'* ]] || fail "原因枚举重复缺少明确诊断：$diagnostic"
 cp "$reason" "$reason_fixture"

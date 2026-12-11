@@ -2,7 +2,6 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    fmt,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -59,19 +58,14 @@ impl MoogleMailSendRequest {
     }
 }
 
-impl fmt::Debug for MoogleMailSendRequest {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("MoogleMailSendRequest")
-            .field("world", &self.world)
-            .field("message", &"[REDACTED]")
-            .field("credits", &self.credits)
-            .field("cod", &self.cod)
-            .field("equipment_count", &self.equipment_ids.len())
-            .field("category", &self.category)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(MoogleMailSendRequest |v| {
+    world,
+    "message" => "[REDACTED]",
+    credits,
+    cod,
+    "equipment_count" => v.equipment_ids.len(),
+    category,
+});
 
 /// 已经由新增 Sent 邮件的身份、正文和精确资产证明的寄送结果。
 #[derive(Debug, Clone, PartialEq, Eq)]

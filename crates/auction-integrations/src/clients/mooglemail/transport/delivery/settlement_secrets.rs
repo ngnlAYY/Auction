@@ -1,7 +1,6 @@
 //! 结算 delivery 的装备 owner 引用解析。
 
 use auction_application::core::ApplicationError;
-use auction_application::core::diagnostics::DiagnosticContext;
 use auction_application::delivery::DeliveryTransportError;
 use auction_application::settlement::valid_external_positive_id;
 use auction_domain::EquipmentId;
@@ -44,11 +43,10 @@ impl MoogleMailDeliveryTransport {
                     return Err(equipment_secret_not_found());
                 }
                 Err(diagnostic_cause) => {
-                    safe_diagnostics::warn(
+                    safe_diagnostics::warn_cause(
                         "settlement_delivery",
                         "read_equipment_secret",
-                        safe_diagnostics::project(&diagnostic_cause),
-                        DiagnosticContext::default(),
+                        &diagnostic_cause,
                     );
                     return Err(equipment_secret_unavailable());
                 }

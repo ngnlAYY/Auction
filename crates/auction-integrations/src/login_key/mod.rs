@@ -8,7 +8,6 @@ use std::{fmt, sync::Arc};
 use auction_application::admin::{AdminLoginKeyIssuer, AdminLoginKeyOpener, AdminUserKeyIssue};
 use auction_application::core::ApplicationError;
 use auction_application::core::ApplicationFuture;
-use auction_application::core::diagnostics::DiagnosticContext;
 use auction_application::mail::{
     MailLoginKey, MailLoginKeyEnvelope, MailLoginKeyEnvelopeReader, MailLoginKeyIssue,
     MailLoginKeyIssuer, MailLoginKeyReader, MailProcessingError, zeroize_bytes,
@@ -84,12 +83,7 @@ impl MoogleMailLoginKeyIssuer {
         let mut entropy = [0_u8; LOGIN_KEY_ENTROPY_BYTES];
         if let Err(diagnostic_cause) = self.random.fill(&mut entropy) {
             zeroize_bytes(&mut entropy);
-            safe_diagnostics::error(
-                "login_key",
-                "generate_entropy",
-                safe_diagnostics::project(&diagnostic_cause),
-                DiagnosticContext::default(),
-            );
+            safe_diagnostics::error_cause("login_key", "generate_entropy", &diagnostic_cause);
             return Err(crypto_error(LoginKeyCryptoError::RandomSource));
         }
         let encoded = URL_SAFE_NO_PAD.encode(entropy.as_slice());

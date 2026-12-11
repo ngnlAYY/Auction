@@ -7,8 +7,6 @@
 //! 列表未覆盖到 `sending_at`、候选过多或多封相符一律“无法确定”，不补记。收件人、主题只进入本次比对，
 //! 日志只记世界与固定分类码。
 
-use std::fmt;
-
 use auction_application::delivery::DeliverySendCredentialBinding;
 use auction_application::mail::mail_recipient_is_list_projection;
 use auction_time::Timestamp;
@@ -49,15 +47,7 @@ pub struct ConsignmentDispatchRecheckTarget {
     pub credential: Option<DeliverySendCredentialBinding>,
 }
 
-impl fmt::Debug for ConsignmentDispatchRecheckTarget {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ConsignmentDispatchRecheckTarget")
-            .field("world", &self.world)
-            .field("sending_at", &self.sending_at)
-            .finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(ConsignmentDispatchRecheckTarget { world, sending_at, .. });
 
 /// 复核结论。
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,7 +1,6 @@
 //! Webhook 告警传输：只发送已冻结的 JSON；不读取 Cookie、不重试、不跟随重定向。
 
 use auction_application::core::ApplicationFuture;
-use auction_application::core::diagnostics::DiagnosticContext;
 use auction_application::operations::{
     OperationsAlertWebhookOutcome, OperationsAlertWebhookSender,
 };
@@ -93,21 +92,15 @@ impl OperationsAlertWebhookSender for OperationsAlertWebhook {
                 // 按退避重试，次数仍受尝试上限约束，且请求带同一 Idempotency-Key。
                 // 分类只依据 is_connect；客户端不复用空闲连接，不会把请求写进已被对端关闭的旧连接。
                 Err(error) if error.is_connect() => {
-                    safe_diagnostics::warn(
-                        "operations_alert_webhook",
-                        "connect",
-                        safe_diagnostics::project(&error),
-                        DiagnosticContext::default(),
-                    );
+                    safe_diagnostics::warn_cause("operations_alert_webhook", "connect", &error);
                     Ok(OperationsAlertWebhookOutcome::Retryable)
                 }
                 // 请求写出后的传输失败无法证明远端没有收到；只能人工核对，不能自动重发。
                 Err(error) => {
-                    safe_diagnostics::warn(
+                    safe_diagnostics::warn_cause(
                         "operations_alert_webhook",
                         "send_outcome_unknown",
-                        safe_diagnostics::project(&error),
-                        DiagnosticContext::default(),
+                        &error,
                     );
                     Ok(OperationsAlertWebhookOutcome::Unknown)
                 }

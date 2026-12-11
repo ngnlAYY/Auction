@@ -31,16 +31,11 @@ impl MoogleMailMessageFields {
     }
 }
 
-impl fmt::Debug for MoogleMailMessageFields {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("MoogleMailMessageFields")
-            .field("recipient", &"[REDACTED]")
-            .field("subject", &"[REDACTED]")
-            .field("body", &"[REDACTED]")
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(MoogleMailMessageFields {
+    "recipient" => "[REDACTED]",
+    "subject" => "[REDACTED]",
+    "body" => "[REDACTED]",
+});
 
 impl Drop for MoogleMailMessageFields {
     fn drop(&mut self) {
@@ -231,11 +226,7 @@ impl MoogleMailForm {
     }
 }
 
-impl fmt::Debug for MoogleMailForm {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("MoogleMailForm").field("operation", &self.operation).finish()
-    }
-}
+auction_domain::redacted_debug!(MoogleMailForm { operation });
 
 impl fmt::Display for MoogleMailForm {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

@@ -14,31 +14,19 @@ use super::super::{MoogleMailError, MoogleMailErrorCategory};
 use super::validation::valid_secret;
 use super::{MAX_COOKIE_BYTES, MAX_TOKEN_BYTES};
 
-/// MoogleMail 的游戏世界闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum MoogleMailWorld {
-    /// 主世界，对应根路径。
-    Main,
-    /// Isekai 世界，对应 `/isekai/` 路径。
-    Isekai,
+auction_domain::closed_enum! {
+    [parse = parse]
+    /// MoogleMail 的游戏世界闭集。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum MoogleMailWorld {
+        /// 主世界，对应根路径。
+        Main => "main",
+        /// Isekai 世界，对应 `/isekai/` 路径。
+        Isekai => "isekai",
+    }
 }
 
 impl MoogleMailWorld {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Main => "main",
-            Self::Isekai => "isekai",
-        }
-    }
-
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "main" => Some(Self::Main),
-            "isekai" => Some(Self::Isekai),
-            _ => None,
-        }
-    }
-
     pub(crate) const fn path(self) -> &'static str {
         match self {
             Self::Main => "/",
@@ -72,37 +60,39 @@ impl fmt::Display for MoogleMailWorld {
     }
 }
 
-/// MoogleMail 读取和写入协议的操作闭集。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum MoogleMailOperation {
-    Inbox,
-    /// 已读历史列表；不得当作新入站业务来源。
-    ReadMail,
-    Detail,
-    Sent,
-    SentDetail,
-    Balance,
-    Equipment,
-    Identity,
-    /// Armory organize 正向库存页面，只读不提交表单。
-    Inventory,
-    /// Armory organize 固定写入目标；不能接收任意分类或动作参数。
-    InventoryOrganize,
-    /// 将明确选中的装备移出仓库。
-    EquipmentUnstore,
-    /// 解除明确选中装备的保护和锁定；不卸下已穿戴装备。
-    EquipmentUnlock,
-    Compose,
-    AttachAdd,
-    AttachCod,
-    Send,
-    ReturnMessage,
-    Take,
-    /// 丢弃 compose 页当前草稿；只允许由受控维护流程在精确匹配已知投递时使用。
-    Discard,
-    /// Admin 在线检查候选 Cookie 时读取的 Item Shop 余额页；与 `Balance` 同页，但 Cookie
-    /// 未证明属于当前运行账号。
-    CredentialCheck,
+auction_domain::closed_enum! {
+    /// MoogleMail 读取和写入协议的操作闭集。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum MoogleMailOperation {
+        Inbox => "inbox",
+        /// 已读历史列表；不得当作新入站业务来源。
+        ReadMail => "read_mail",
+        Detail => "detail",
+        Sent => "sent",
+        SentDetail => "sent_detail",
+        Balance => "balance",
+        Equipment => "equipment",
+        Identity => "identity",
+        /// Armory organize 正向库存页面，只读不提交表单。
+        Inventory => "inventory",
+        /// Armory organize 固定写入目标；不能接收任意分类或动作参数。
+        InventoryOrganize => "inventory_organize",
+        /// 将明确选中的装备移出仓库。
+        EquipmentUnstore => "equipment_unstore",
+        /// 解除明确选中装备的保护和锁定；不卸下已穿戴装备。
+        EquipmentUnlock => "equipment_unlock",
+        Compose => "compose",
+        AttachAdd => "attach_add",
+        AttachCod => "attach_cod",
+        Send => "send",
+        ReturnMessage => "return_message",
+        Take => "attach_remove",
+        /// 丢弃 compose 页当前草稿；只允许由受控维护流程在精确匹配已知投递时使用。
+        Discard => "discard",
+        /// Admin 在线检查候选 Cookie 时读取的 Item Shop 余额页；与 `Balance` 同页，但 Cookie
+        /// 未证明属于当前运行账号。
+        CredentialCheck => "credential_check",
+    }
 }
 
 impl MoogleMailOperation {
@@ -128,31 +118,6 @@ impl MoogleMailOperation {
     /// 窗口内一律不发网络，成功也不清除忙碌。
     pub(crate) const fn probes_account(self) -> bool {
         !matches!(self, Self::Equipment | Self::CredentialCheck)
-    }
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Inbox => "inbox",
-            Self::ReadMail => "read_mail",
-            Self::Detail => "detail",
-            Self::Sent => "sent",
-            Self::SentDetail => "sent_detail",
-            Self::Balance => "balance",
-            Self::Equipment => "equipment",
-            Self::Identity => "identity",
-            Self::Inventory => "inventory",
-            Self::InventoryOrganize => "inventory_organize",
-            Self::EquipmentUnstore => "equipment_unstore",
-            Self::EquipmentUnlock => "equipment_unlock",
-            Self::Compose => "compose",
-            Self::AttachAdd => "attach_add",
-            Self::AttachCod => "attach_cod",
-            Self::Send => "send",
-            Self::ReturnMessage => "return_message",
-            Self::Take => "attach_remove",
-            Self::Discard => "discard",
-            Self::CredentialCheck => "credential_check",
-        }
     }
 }
 

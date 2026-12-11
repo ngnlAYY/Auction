@@ -13,9 +13,7 @@ use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
 use crate::database::operations::audit_health::AuditWriteResult as _;
-use crate::database::{
-    DatabaseStore, SERIALIZABLE_ATTEMPTS, observed_serialization_conflict, retry_conflicts,
-};
+use crate::database::{DatabaseStore, observed_serialization_conflict, retry_serializable};
 
 const COMMAND_KIND: &str = "set_consignment_notification_preference";
 
@@ -109,10 +107,9 @@ impl ConsignmentNotificationPreferencePort for DatabaseStore {
         Result<ConsignmentNotificationPreferenceRecord, ConsignmentNotificationPreferenceError>,
     > {
         Box::pin(async move {
-            Ok(retry_conflicts(
+            Ok(retry_serializable(
                 self.pool(),
                 auction_observability::DatabaseTransactionOwner::PublicWatch,
-                SERIALIZABLE_ATTEMPTS,
                 PrefTxError::is_retryable,
                 || set_once(self, &command),
             )

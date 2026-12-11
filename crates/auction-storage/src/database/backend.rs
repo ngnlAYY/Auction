@@ -225,6 +225,19 @@ fn retry_entropy() -> u64 {
     (counter ^ clock.rotate_left(17)).wrapping_mul(0x2545_F491_4F6C_DD1D)
 }
 
+/// 以 [`SERIALIZABLE_ATTEMPTS`] 为尝试次数的 [`retry_conflicts`]：Serializable 写事务的常用形态。
+pub(crate) async fn retry_serializable<T, E, F>(
+    pool: &super::TrackedPool<sqlx::Postgres>,
+    owner: auction_observability::DatabaseTransactionOwner,
+    retryable: impl Fn(&E) -> bool,
+    operation: impl FnMut() -> F,
+) -> Result<T, E>
+where
+    F: std::future::Future<Output = Result<T, E>>,
+{
+    retry_conflicts(pool, owner, SERIALIZABLE_ATTEMPTS, retryable, operation).await
+}
+
 /// 整事务有界重试：每次调用 `operation` 都必须开启新事务；只有 `retryable` 认定的明确中止才重跑，
 /// 其他错误与最后一次结果原样交给调用方映射。重试不重建命令身份、事件 ID 或证据时间，
 /// 结果未知的提交也不能被判定为可重试。

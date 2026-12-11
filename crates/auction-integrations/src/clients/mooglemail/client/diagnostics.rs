@@ -2,7 +2,6 @@
 
 use std::time::Duration;
 
-use auction_application::core::diagnostics::DiagnosticContext;
 use auction_application::mail::{
     MailDiagnosticContext, MailDiagnosticOutcome, MailDiagnosticStage,
 };
@@ -23,12 +22,7 @@ impl MoogleMailClient {
         match result {
             Ok(value) => Ok(value),
             Err(error) => {
-                safe_diagnostics::warn(
-                    "mooglemail_read",
-                    "parse_response",
-                    safe_diagnostics::project(&error),
-                    DiagnosticContext::default(),
-                );
+                safe_diagnostics::warn_cause("mooglemail_read", "parse_response", &error);
                 Err(self
                     .record_diagnostic(
                         MailDiagnosticStage::Parse,
@@ -109,11 +103,10 @@ impl MoogleMailClient {
                     if receipt.body_available { "retained" } else { "body_unavailable" };
             }
             Ok(Err(failure)) => {
-                safe_diagnostics::error(
+                safe_diagnostics::error_cause(
                     "mooglemail_diagnostics",
                     "retain_response",
-                    safe_diagnostics::project(&failure),
-                    DiagnosticContext::default(),
+                    &failure,
                 );
                 // 保存失败不占配额：否则几次失败会把窗口内所有同类样本名额耗光。
                 self.evidence_budget.release(stage, &error, std::time::Instant::now());

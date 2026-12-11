@@ -86,7 +86,8 @@ sub translation_map {
 my $reason = read_source(
     'crates/auction-application/src/ports/mail/equipment_diagnostics/reason.rs'
 );
-my @pairs = $reason =~ /Self::(\w+)\s*=>\s*"(equipment_[a-z_]+)"/g;
+# 兼容 closed_enum! 的变体行 `Name => "equipment_…"` 与手写 match 的 `Self::Name => "…"`。
+my @pairs = $reason =~ /(\w+)\s*=>\s*"(equipment_[a-z_]+)"/g;
 die "装备来源原因映射为空\n" unless @pairs;
 my (@variants, @codes);
 while (@pairs) {
@@ -95,15 +96,20 @@ while (@pairs) {
 }
 my ($enum) = $reason =~ /pub enum EquipmentSourceDetailCode\s*\{([^}]+)\}/s;
 # 先按花括号配对截出 from_code 的函数体，再在函数体内取数组；`.*?` 不能越过函数边界。
+# closed_enum! 的 parse 由同一张表生成，只需确认宏声明了 `parse = from_code`。
 my $reverse;
 if ($reason =~ /pub fn from_code\b[^{]*\{/s) {
     my $body = braced_body($reason, $+[0] - 1);
     ($reverse) = $body =~ /\[\s*(.*?)\s*\]/s if defined $body;
+} elsif ($reason =~ /\[\s*(?:all\s*,\s*)?parse\s*=\s*from_code\s*\]/) {
+    $reverse = join ',', map { "Self::$_" } @variants;
+} elsif (defined $enum) {
+    die "装备来源原因反向映射缺少 parse = from_code，请同步静态门禁\n";
 }
 die "装备来源原因枚举或反向映射结构变化，请同步静态门禁\n"
     unless defined $enum && defined $reverse;
 # Rust 允许最后一个变体不带逗号；只接受逗号会把合法枚举误报成缺项。
-my @declared = $enum =~ /^\s*(\w+)\s*(?:,|$)/mg;
+my @declared = $enum =~ /^\s*(\w+)\s*(?:=>\s*"[^"]*"\s*)?(?:,|$)/mg;
 my @reverse = $reverse =~ /Self::(\w+)/g;
 equal_set('原因枚举', \@variants, \@declared);
 equal_set('原因反向映射', \@variants, \@reverse);

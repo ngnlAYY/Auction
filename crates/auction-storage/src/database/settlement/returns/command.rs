@@ -35,10 +35,9 @@ pub(super) async fn handle_postgres(
     pool: &crate::database::TrackedPool<Postgres>,
     command: &SettlementReturnCommand,
 ) -> Result<SettlementReturnCommandResult, ApplicationError> {
-    crate::database::retry_conflicts(
+    crate::database::retry_serializable(
         pool,
         auction_observability::DatabaseTransactionOwner::Admin,
-        crate::database::SERIALIZABLE_ATTEMPTS,
         ReturnTransactionError::retryable,
         || handle_once(pool, command),
     )
