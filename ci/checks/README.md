@@ -36,7 +36,7 @@ bash ci/checks/check.sh equipment-contract
 bash ci/checks/equipment-contract-test.sh
 ```
 
-装备解析诊断原因由应用层闭集、迁移中的 SQL 约束与 Admin 实现共同维护。门禁在 `web/admin/src/api/mail-response.ts` 的 `parse/protocol_drift` 解码分支提取原因字符串并核对闭集，译文键由原因码机械派生（去掉 `equipment_` 前缀、下划线改连字符），再检查 `web/admin/i18n` 五种语言的译文。
+装备解析诊断原因由应用层闭集、迁移中的 SQL 约束与 Admin 实现共同维护。门禁在 `web/admin/src/api/mail-response.ts` 的 `parse/protocol_drift` 解码分支提取原因字符串并核对闭集；Rust 侧同时认 `closed_enum!` 的变体行 `Name => "equipment_…"` 与手写 match，并要求 `closed_enum!` 声明 `[parse = from_code]`（自测变异“原因表缺项”“parse 声明缺失”）。译文键由原因码机械派生（去掉 `equipment_` 前缀、下划线改连字符），再检查 `web/admin/i18n` 五种语言的译文。
 
 ## 公开仓库脱敏
 

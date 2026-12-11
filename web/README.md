@@ -47,7 +47,7 @@ Public 与 Admin 两个浏览器应用的 TypeScript 源码、构建配置与编
 ## 测试支撑
 
 - 测试文件与被测模块同目录，以 `.test.ts` 结尾；测试夹具以 `-fixture.ts` 结尾（需要被 bun 当作测试加载的夹具仍用 `-fixture.test.ts`），包边界检查把两者都按测试文件处理，可导入 `bun:` 内置模块与 `TEST_TOOLING_MODULES` 点名的辅助。
-- 用例收尾只有一种机制：[web/shared/src/testing/cleanup-fixture.ts](shared/src/testing/cleanup-fixture.ts)的 `cleanupAfterTest`，登记的还原函数挂在 bun 的 `onTestFinished` 上、后进先出执行，用例通过、断言失败、抛错或超时都会执行。`stubGlobal`、`stubFetch`、`overrideContext`、`installFakeWindow`、`openRouter`、`mountReadPage`、`mountPublicPage`、`fakeFetch` 与 Admin 的 `cleanupScope().defer` 都在创建时自行登记，用例体不再写 `try/finally`；收尾函数必须幂等，用例体可以提前手动释放。同一用例内需要“每轮独立释放”的循环仍在循环体内显式释放。
+- 用例收尾只有一种机制：[web/shared/src/testing/cleanup-fixture.ts](shared/src/testing/cleanup-fixture.ts)的 `cleanupAfterTest`，登记的还原函数挂在 bun 的 `onTestFinished` 上、后进先出执行，用例通过、断言失败、抛错或超时都会执行。`stubGlobal`、`stubFetch`、`overrideContext`、`installFakeWindow`、`openRouter`、`mountReadPage`、`mountPublicPage`、`fakeFetch` 与 Admin 的 `cleanupScope().defer`、`installFixtureFetch`、`installWriteFetch` 都在创建时自行登记，用例体不再写 `try/finally`；收尾函数必须幂等，用例体可以提前手动释放。同一用例内需要“每轮独立释放”的循环仍在循环体内显式释放。
 - 等待异步落定用 [web/shared/src/testing/settle-fixture.ts](shared/src/testing/settle-fixture.ts)的 `settleTurns`（宏任务）与 `settleMicrotasks`（微任务）。Public 寄售页挂载用 `web/public/src/surface/consignment/page-mount-fixture.ts` 的 `mountPublicPage`。
 
 ## 构建与发布

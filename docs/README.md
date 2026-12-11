@@ -26,7 +26,7 @@
 | [docs/contracts/routes.md](contracts/routes.md) | 响应外壳、错误码、Public/Admin/设置/Worker control 全部路径、浏览器页面 |
 | [docs/contracts/realtime.md](contracts/realtime.md) | 事件流、注册表、HTTP 回放与 WebSocket 协议 |
 | [docs/contracts/database.md](contracts/database.md) | schema 身份、表分组、共有约束与变更规则 |
-| [migrations/postgres/README.md](../migrations/postgres/README.md) | 迁移文件规则与索引 |
+| [migrations/postgres/README.md](../migrations/postgres/README.md) | 迁移文件规则与当前 head |
 
 ## 运维
 

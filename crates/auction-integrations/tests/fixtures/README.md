@@ -7,7 +7,7 @@
 - `crates/auction-integrations/tests/fixtures/mooglemail/manifest.toml`：MoogleMail 列表、详情与写信页，已一次性脱敏，之后只允许人工追加或修订。
   - 派生：已提交夹具的玩家替身与装备密钥替换值是随机值（保持字符数、UTF-8 字节数、字符类别与列表截断前缀），与真实名称和密钥没有可复算关系，不能用公开玩家名单反查，也不能复算装备密钥。原生成脚本已删除（无法复现已提交夹具，需要时从 git 历史恢复），新增页面须人工脱敏并在清单登记。
   - 自由文本：邮件主题与正文原样保留。`crates/auction-integrations/tests/fixtures/mooglemail/read-main.html`、`crates/auction-integrations/tests/fixtures/mooglemail/read-isekai.html` 中玩家撰写的自由文本主题已在生成后人工替换为中性夹具文本，保持字符数、UTF-8 字节数与列表截断关系（标题按 35 字节截断，截断处的残缺字符显示为 U+FFFD，`Re: ` 回复前缀不变）。系统固定文案及对它的回复、命令关键字（`auction`、`register`、`rebind`、`rekey`）、`[RTS]` 退信、采集账号自己发出的邮件和无内容的单字符主题原样保留。
-- `crates/auction-integrations/tests/fixtures/forum/manifest.toml`：公开论坛主题与登录页，以及已登录采集的论坛私信与主世界战斗页。论坛回帖与 PM 的写入成功页没有语料，除注入的写入未知故障外，替身对这些写入返回 501。
+- `crates/auction-integrations/tests/fixtures/forum/manifest.toml`：公开论坛主题与登录页，以及已登录采集的论坛私信与主世界战斗页。论坛回帖与 PM 的写入成功页没有语料：`set_reply_ack` 启用后挂载合成回帖表单，回帖 POST 返回给定确认页（合成件，未签收）；PM 写入与其他写入仍返回 501（注入的写入未知故障除外）。
 
 main 世界 Sent 第 0 页与 Read Mail 第 2 页带有指向未采集页的 Next 链接，默认请求下一页返回 501；只有测试显式调用 `MailDouble::set_captured_pages_complete(true)` 时，替身才把已采集的最后一页按真实末页结构（`<span>Next &gt;</span>`，同 isekai 页）回放，不新增页面内容。
 
