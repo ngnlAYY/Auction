@@ -79,7 +79,7 @@ async fn assert_runtime_append_only(store: &DatabaseStore) {
 }
 
 #[tokio::test]
-async fn credential_commands_run_under_append_only_runtime_account() {
+async fn postgres_credential_commands_run_under_append_only_runtime_account() {
     let (_database, store) = support::TestDatabase::runtime().await;
     assert_runtime_append_only(&store).await;
 
@@ -138,7 +138,7 @@ async fn credential_commands_run_under_append_only_runtime_account() {
 }
 
 #[tokio::test]
-async fn concurrent_same_import_resolves_to_single_result() {
+async fn postgres_concurrent_same_import_resolves_to_single_result() {
     let (_database, store) = support::TestDatabase::runtime().await;
     let (command_id, credential_id) = (Uuid::new_v4(), Uuid::new_v4());
     let (left, right) = tokio::join!(

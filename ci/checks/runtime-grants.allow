@@ -1,0 +1,5 @@
+# 含行锁但被宏或 concat! 拆成片段、静态解析不到表的字面量；只豁免这类字面量，其余照常核对。
+# 每行「路径<TAB>中文原因」。放行项在该文件不再有无法解析的行锁字面量时会被门禁判为过期。
+crates/auction-storage/src/database/consignment/recovery/withdrawal/generation.rs	concat!(position_sql!(), " FOR UPDATE") 锁 consignment_custody_positions，该表有列级 UPDATE
+crates/auction-storage/src/database/settlement/returns/take.rs	concat!(action_select!(), …) 锁 settlement_return_actions，该表有表级 UPDATE
+crates/auction-storage/src/database/delivery/scheduler/claims.rs	多段 concat! 拼接锁 deliveries，该表有表级 UPDATE

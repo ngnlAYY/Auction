@@ -2,7 +2,7 @@
 
 [ci/README.md](../README.md) · [docs/development.md](../../docs/development.md)
 
-[ci/checks/check.sh](check.sh)是本地与 CI 的共同入口。`all` 包含仓库契约、MSRV 与工具链版本一致、公开仓库脱敏、目录布局、导入分组、模块说明注释、热字段镜像、配置示例、systemd 模板、翻译键、装备诊断闭集、源码计数棘轮、审计写入失败分类、SQL 时钟、模块层级、工作项编号与台账措辞、Markdown 链接、迁移兼容登记和已发布迁移不可变检查。`web` 项（`bun run typecheck`、`bun run lint` 与 `web/` 包边界）不在 `all` 组内，由 `mise run verify` 末尾显式运行；运行前先 `mise run web-prepare` 安装 `web/node_modules`。`web-dependency-audit` 需要联网读取公告库，同样不并入 `all` 与 `mise run verify`。入口与构型见[ci/README.md#静态门禁cicheckschecksh](../README.md#静态门禁cicheckschecksh)。`mise run verify` 等价于 `bash ci/checks/check.sh all fmt check dependency-versions lint rustdoc web`：先运行 `all`（各项互不依赖，并发执行，输出按固定顺序回放，失败项不中止其余各项），再依次执行格式、宿主默认 feature 编译、依赖版本、宿主全 feature Clippy、rustdoc 与 `web/` 静态检查，不运行行为测试。
+[ci/checks/check.sh](check.sh)是本地与 CI 的共同入口。`all` 包含仓库契约、MSRV 与工具链版本一致、公开仓库脱敏、目录布局、导入分组、模块说明注释、热字段镜像、配置示例、systemd 模板、翻译键、装备诊断闭集、源码计数棘轮、审计写入失败分类、SQL 时钟、运行账号权限、数据库用例选择、模块层级、工作项编号与台账措辞、Markdown 链接、迁移兼容登记和已发布迁移不可变检查。`web` 项（`bun run typecheck`、`bun run lint` 与 `web/` 包边界）不在 `all` 组内，由 `mise run verify` 末尾显式运行；运行前先 `mise run web-prepare` 安装 `web/node_modules`。`web-dependency-audit` 需要联网读取公告库，同样不并入 `all` 与 `mise run verify`。入口与构型见[ci/README.md#静态门禁cicheckschecksh](../README.md#静态门禁cicheckschecksh)。`mise run verify` 等价于 `bash ci/checks/check.sh all fmt check dependency-versions lint rustdoc web`：先运行 `all`（各项互不依赖，并发执行，输出按固定顺序回放，失败项不中止其余各项），再依次执行格式、宿主默认 feature 编译、依赖版本、宿主全 feature Clippy、rustdoc 与 `web/` 静态检查，不运行行为测试。
 
 ## 门禁自测
 
@@ -214,6 +214,35 @@ bash ci/checks/sql-clock-test.sh
 ```
 
 [ci/checks/sql-clock.pl](sql-clock.pl)扫描 `crates/auction-storage/src` 的 Rust 普通与 raw 字符串，忽略 Rust 注释和字符字面量。每个字面量最多调用一次 `clock_timestamp()`，超出时报告文件与字面量起始行号。检测按字面量计数，跨行有效。事务时间（`now()`、`transaction_timestamp()`、`CURRENT_TIMESTAMP`）和语句时间（`statement_timestamp()`）可以重复使用。审阅时按片段宏、`concat!`、`format!` 拼接后的 SQL 检查墙钟调用，另核对列默认值与时间约束。多个位置需要同一墙钟读数时，复用 `MATERIALIZED` CTE 的结果。详见[存储实现约定](../../crates/auction-storage/README.md#实现约定)。
+
+## 运行账号权限
+
+```bash
+bash ci/checks/check.sh runtime-grants
+bash ci/checks/runtime-grants-test.sh
+```
+
+[ci/checks/runtime-grants.pl](runtime-grants.pl)扫描 `crates/auction-storage/src` 的 Rust 字符串字面量，对照[ci/checks/runtime-privileges.manifest](runtime-privileges.manifest)里运行账号 `auction_runtime` 的写权限，拦住「生产 SQL 需要运行账号没有的权限」这类只在运行期才报 `42501` 的回归（例如给只追加账本的查重语句加 `FOR UPDATE`）。口径：
+
+- 行锁（`FOR [NO KEY] UPDATE`、`FOR [KEY] SHARE`）要求被锁的表有表级或任一列级 `UPDATE`。行锁只作用于该 `SELECT` 顶层 `FROM`/`JOIN` 的表，按括号深度取作用域，带 `OF` 时只取其指明的表，`WHERE` 里 `EXISTS` 等子查询的表不计。列级 `UPDATE` 足够加锁由[权限清单校验用例](../../crates/auction-storage/tests/postgres/runtime_privileges.rs)在真实库上断言。
+- `UPDATE`、`DELETE FROM`、`INSERT INTO` 要求对应的写权限；`INSERT … ON CONFLICT … DO UPDATE` 的目标表另需 `UPDATE`。
+- 清单里没有的名字（CTE、别名）一律忽略；新表是否登记由清单校验用例保证。清单只含表名与写权限，不含秘密。
+- 含行锁却解析不到表的字面量（被宏或 `concat!` 拆开的片段）失败关闭，须在[ci/checks/runtime-grants.allow](runtime-grants.allow)按文件登记并写明原因；放行只豁免这类字面量，同文件里可解析的语句照常检查，放行项不再需要时同样失败。
+
+清单由迁移里的授权链产生，无法从迁移文本推导，必须对迁移后的真实库取值：`postgres_runtime_privilege_manifest_matches_catalog`（`mise run test-db`）逐表比对，失败信息给出期望内容，再生成办法见[docs/development.md#数据库变更](../../docs/development.md#数据库变更)。
+
+拦不住的范围：`AssertSqlSafe(format!(…))` 动态拼出表名的语句、触发器内部的写、列级授权下写了清单之外的列、序列与函数的执行权限，以及没有任何用例走到的写路径。端口覆盖率报告（见[存储端口覆盖率报告](#存储端口覆盖率报告不并入-mise-run-verify)）也不能证明运行账号权限充分，由本门禁按语句补位。
+
+## 数据库用例选择
+
+```bash
+bash ci/checks/check.sh db-test-selection
+bash ci/checks/db-test-selection-test.sh
+```
+
+`mise run test-db` 不带分片参数时与 `rest` 分片都按 `postgres_` 子串选择用例，`consignment` 分片按路径含 `consignment::` 选择；`require-tests.sh` 只在合计通过数为 0 时失败，拦不住单个用例因命名而漏选。[ci/checks/db-test-selection.pl](db-test-selection.pl)扫描 `crates/auction-storage/tests/postgres` 与 `postgres_audit`（不含 `support/`）下的 `#[test]`、`#[tokio::test(…)]` 用例，按文件路径推导模块路径，要求完整路径含 `postgres_`，否则报告文件与行号；`consignment::` 下的用例也不例外，只靠模块路径被 `consignment` 分片选中的用例在不带分片参数的本地全量里不会运行，两片之和就不等于全量。带 `#[ignore]` 的用例由显式入口运行，不要求选中。
+
+过滤约定的唯一来源是 `mise.toml` 的 `test-db` 任务，本门禁是它的镜像：`check.sh` 在运行脚本前核对 `mise.toml` 仍含四条过滤字面量（主套件的 `postgres_`、`consignment::`、`postgres_ --skip consignment::` 与审计套件的 `postgres_`），缺任一条即失败；改动过滤时同步脚本、`check.sh` 的核对与本节。已知范围：不覆盖 `--lib` 里的 `postgres_` 源码用例，也不展开文件内联的 `mod { }`。
 
 ## 模块层级门禁
 

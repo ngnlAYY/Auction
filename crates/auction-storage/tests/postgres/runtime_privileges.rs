@@ -404,3 +404,86 @@ async fn postgres_000155_append_only_and_frozen_tables_reject_owner_truncate() {
 
     maintenance.postgres_pool().close().await;
 }
+
+// 运行账号写权限清单与目录的漂移校验：`ci/checks/runtime-privileges.manifest` 是静态门禁
+// `runtime-grants` 的依据，只含表名与写权限；再生成办法见 `docs/development.md`。
+
+const MANIFEST: &str = include_str!("../../../../ci/checks/runtime-privileges.manifest");
+
+type PrivilegeRow = (String, bool, Vec<String>, bool, Vec<String>, bool);
+
+/// 把一张表的权限渲染为清单格式：INSERT、UPDATE（表级写名称、仅列级写 `名称(列|列)`）、
+/// DELETE，全无写 `-`。
+fn render_row(row: &PrivilegeRow) -> String {
+    let (table, insert, insert_columns, update, update_columns, delete) = row;
+    let mut privileges = Vec::new();
+    if *insert {
+        privileges.push("INSERT".to_owned());
+    } else if !insert_columns.is_empty() {
+        privileges.push(format!("INSERT({})", insert_columns.join("|")));
+    }
+    if *update {
+        privileges.push("UPDATE".to_owned());
+    } else if !update_columns.is_empty() {
+        privileges.push(format!("UPDATE({})", update_columns.join("|")));
+    }
+    if *delete {
+        privileges.push("DELETE".to_owned());
+    }
+    let privileges = if privileges.is_empty() { "-".to_owned() } else { privileges.join(",") };
+    format!("{table} {privileges}")
+}
+
+fn manifest_lines() -> Vec<&'static str> {
+    MANIFEST.lines().filter(|line| !line.is_empty() && !line.starts_with('#')).collect()
+}
+
+/// 清单必须与迁移后目录里运行账号的写权限逐表一致，保护「静态门禁依据真实权限」。
+#[tokio::test]
+async fn postgres_runtime_privilege_manifest_matches_catalog() {
+    let (_database, store) = support::TestDatabase::runtime().await;
+    let rows: Vec<PrivilegeRow> = sqlx::query_as(
+        "SELECT c.relname::text,
+                has_table_privilege('auction_runtime', c.oid, 'INSERT'),
+                ARRAY(SELECT a.attname::text FROM pg_attribute a
+                      WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+                        AND has_column_privilege('auction_runtime', c.oid, a.attnum, 'INSERT')
+                      ORDER BY a.attname),
+                has_table_privilege('auction_runtime', c.oid, 'UPDATE'),
+                ARRAY(SELECT a.attname::text FROM pg_attribute a
+                      WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+                        AND has_column_privilege('auction_runtime', c.oid, a.attnum, 'UPDATE')
+                      ORDER BY a.attname),
+                has_table_privilege('auction_runtime', c.oid, 'DELETE')
+         FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+         ORDER BY c.relname",
+    )
+    .fetch_all(store.postgres_pool())
+    .await
+    .expect("读取运行账号写权限目录");
+    let actual: Vec<String> = rows.iter().map(render_row).collect();
+    let expected = manifest_lines();
+    assert!(
+        actual.iter().map(String::as_str).eq(expected.iter().copied()),
+        "运行账号权限清单与数据库目录不一致；请把下面的内容整体替换到清单的非注释行：\n{}",
+        actual.join("\n")
+    );
+}
+
+/// 行锁只需任一列的 UPDATE 权限：列级授权的表可加锁，只追加表报 42501。
+/// 这是 `runtime-grants` 门禁「表级或任一列级 UPDATE」判据的实机依据。
+#[tokio::test]
+async fn postgres_row_lock_needs_only_column_level_update() {
+    let (_database, store) = support::TestDatabase::runtime().await;
+    let column_only = manifest_lines()
+        .into_iter()
+        .find(|line| line.contains("UPDATE("))
+        .and_then(|line| line.split(' ').next())
+        .expect("清单里应有只含列级 UPDATE 的表");
+    let locked = sqlstate(&store, &format!("SELECT 1 FROM {column_only} FOR UPDATE")).await;
+    assert_eq!(locked, None, "列级 UPDATE 的表 {column_only} 应允许行锁");
+    let append_only = sqlstate(&store, "SELECT 1 FROM audit_records FOR UPDATE").await;
+    assert_eq!(append_only.as_deref(), Some(INSUFFICIENT_PRIVILEGE));
+}

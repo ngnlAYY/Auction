@@ -703,6 +703,29 @@ check_sql_clock() {
 		perl ci/checks/sql-clock.pl
 }
 
+# 生产 SQL 所需的运行账号权限对照 ci/checks/runtime-privileges.manifest，口径见 runtime-grants.pl。
+check_runtime_grants() {
+	rg --files --null crates/auction-storage/src -g '*.rs' |
+		perl ci/checks/runtime-grants.pl ci/checks/runtime-privileges.manifest ci/checks/runtime-grants.allow
+}
+
+# 每个数据库用例都须被 mise run test-db 的分片选中，口径见 db-test-selection.pl。
+check_db_test_selection() {
+	# 脚本是 mise.toml 中 test-db 过滤约定的镜像：约定的字面量变了先在这里失败，提示同步。
+	local filter
+	# shellcheck disable=SC2016 # 核对的是 mise.toml 里的 shell 原文，不能展开。
+	for filter in '"${suite[@]}" postgres_ ;;' '"${suite[@]}" consignment::' \
+		'"${suite[@]}" postgres_ --skip consignment:: ;;' '--test postgres_audit -- postgres_'; do
+		if ! grep -Fq -- "$filter" mise.toml; then
+			printf '%s\n' "数据库用例选择门禁：mise.toml 的 test-db 任务不再包含过滤 $filter" \
+				"请同步 ci/checks/db-test-selection.pl、本函数与 ci/checks/README.md。" >&2
+			return 1
+		fi
+	done
+	rg --files --null crates/auction-storage/tests -g '*.rs' |
+		perl ci/checks/db-test-selection.pl
+}
+
 # 导入按 std → 外部 crate → 本 crate 三组排列，模块级私有 use 只出现在模块开头的导入区；稳定版
 # rustfmt 只排序不分组，口径见 import-groups.pl。
 check_import_groups() {
@@ -885,6 +908,8 @@ run_checks() {
 		ratchet-counts) check_source_ratchet --counts ;;
 		audit-writes) check_audit_writes ;;
 		sql-clock) check_sql_clock ;;
+		runtime-grants) check_runtime_grants ;;
+		db-test-selection) check_db_test_selection ;;
 		import-groups) check_import_groups ;;
 		test-module-paths) check_test_module_paths ;;
 		work-item-ids) check_work_item_ids ;;
@@ -911,7 +936,7 @@ run_checks() {
 		web-dependency-audit) check_web_dependency_audit ;;
 		release-dependency-audit) bash ci/checks/release-dependency-audit.sh ;;
 		dependency-unused) cargo machete ;;
-		all) run_concurrently run_checks repository rust-version public-redaction layout import-groups module-docs hot-fields config systemd-templates i18n equipment-contract ratchet audit-writes sql-clock test-module-paths work-item-ids markdown-links migration-compatibility published-migrations ;;
+		all) run_concurrently run_checks repository rust-version public-redaction layout import-groups module-docs hot-fields config systemd-templates i18n equipment-contract ratchet audit-writes sql-clock runtime-grants db-test-selection test-module-paths work-item-ids markdown-links migration-compatibility published-migrations ;;
 		*)
 			printf '未知静态检查：%s\n' "$check" >&2
 			return 2
