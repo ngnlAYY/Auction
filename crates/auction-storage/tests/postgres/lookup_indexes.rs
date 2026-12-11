@@ -1,0 +1,102 @@
+//! 迁移 `000160` 的保留期查找索引：结构（首列、部分谓词）与规划器可用性。
+//!
+//! 三个 realtime 外键列索引服务演练/清理的 `NOT EXISTS` 与 RESTRICT 检查；两个 `audit_records`
+//! 表达式部分索引服务文件回执判重。EXPLAIN 在小表上必须禁用顺序扫描才稳定，只断言计划出现索引名。
+
+use serde_json::Value;
+use sqlx::{AssertSqlSafe, PgPool, Row};
+
+use crate::support;
+
+async fn index_def(pool: &PgPool, name: &str) -> String {
+    sqlx::query_scalar("SELECT pg_get_indexdef(c.oid) FROM pg_class c WHERE c.relname = $1")
+        .bind(name)
+        .fetch_one(pool)
+        .await
+        .expect("索引应存在")
+}
+
+/// 禁用顺序扫描后取 JSON 计划文本；语句与生产同形，仅把参数换成字面量。
+async fn plan_of(pool: &PgPool, statement: &str) -> String {
+    let script = format!(
+        "BEGIN; SET LOCAL enable_seqscan = off; EXPLAIN (FORMAT JSON) {statement}; COMMIT;"
+    );
+    let rows = sqlx::raw_sql(AssertSqlSafe(script)).fetch_all(pool).await.expect("EXPLAIN");
+    rows.iter()
+        .find_map(|row| row.try_get::<sqlx::types::Json<Value>, _>(0).ok())
+        .map(|plan| plan.0.to_string())
+        .expect("EXPLAIN 返回 JSON 计划")
+}
+
+#[tokio::test]
+async fn postgres_retention_lookup_indexes_lead_with_referencing_columns() {
+    let database = support::TestDatabase::create().await.expect("克隆模板库");
+    let store = database.maintenance_store().await.expect("以维护账号连接");
+    let pool = store.postgres_pool();
+
+    let replay = index_def(pool, "realtime_events_replay_of_event_idx").await;
+    assert!(replay.contains("(replay_of_event_id)"), "{replay}");
+    assert!(replay.contains("WHERE (replay_of_event_id IS NOT NULL)"), "{replay}");
+
+    let failure_event = index_def(pool, "realtime_failures_event_id_idx").await;
+    assert!(failure_event.contains("(event_id)"), "{failure_event}");
+    assert!(!failure_event.contains("WHERE"), "{failure_event}");
+
+    let failure_replay = index_def(pool, "realtime_failures_replay_event_id_idx").await;
+    assert!(failure_replay.contains("(replay_event_id)"), "{failure_replay}");
+    assert!(failure_replay.contains("WHERE (replay_event_id IS NOT NULL)"), "{failure_replay}");
+
+    let uuid = "00000000-0000-0000-0000-000000000001";
+    for (statement, index) in [
+        (
+            format!(
+                "SELECT 1 FROM ONLY public.realtime_events WHERE replay_of_event_id = '{uuid}'"
+            ),
+            "realtime_events_replay_of_event_idx",
+        ),
+        (
+            format!("SELECT 1 FROM ONLY public.realtime_failures WHERE event_id = '{uuid}'"),
+            "realtime_failures_event_id_idx",
+        ),
+        (
+            format!("SELECT 1 FROM ONLY public.realtime_failures WHERE replay_event_id = '{uuid}'"),
+            "realtime_failures_replay_event_id_idx",
+        ),
+    ] {
+        let plan = plan_of(pool, &statement).await;
+        assert!(plan.contains(index), "{index} 未被计划使用：{plan}");
+    }
+}
+
+#[tokio::test]
+async fn postgres_retention_artifact_replay_probe_uses_partial_indexes() {
+    let database = support::TestDatabase::create().await.expect("克隆模板库");
+    let store = database.maintenance_store().await.expect("以维护账号连接");
+    let pool = store.postgres_pool();
+
+    let consumed = index_def(pool, "audit_records_retention_artifact_consumed_idx").await;
+    assert!(consumed.contains("metadata ->> 'artifact_sha256'"), "{consumed}");
+    assert!(
+        consumed.contains("WHERE (action = 'auction.retention.purge.artifact_consumed'::text)"),
+        "{consumed}"
+    );
+    let summary = index_def(pool, "audit_records_retention_purge_artifact_idx").await;
+    assert!(summary.contains("#>> '{filesystem,artifact_sha256}'"), "{summary}");
+    assert!(summary.contains("WHERE (action = 'auction.retention.purge'::text)"), "{summary}");
+
+    // 语句文本复制自 purge/filesystem.rs 的判重查询（$1 换成字面量），两处须同步。
+    let statement = "SELECT EXISTS (
+             SELECT 1 FROM public.audit_records
+             WHERE (action = 'auction.retention.purge.artifact_consumed'
+                    AND metadata->>'artifact_sha256' = 'abc')
+                OR (action = 'auction.retention.purge'
+                    AND metadata #>> '{filesystem,artifact_sha256}' = 'abc')
+         )";
+    let plan = plan_of(pool, statement).await;
+    for index in [
+        "audit_records_retention_artifact_consumed_idx",
+        "audit_records_retention_purge_artifact_idx",
+    ] {
+        assert!(plan.contains(index), "{index} 未被计划使用：{plan}");
+    }
+}
