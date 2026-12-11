@@ -1,6 +1,6 @@
 use std::{
     fs,
-    os::unix::fs::{MetadataExt, PermissionsExt},
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
@@ -18,6 +18,7 @@ use crate::receipt::{CliIdentity, DeployRecord, RoleIdentity};
 use crate::support::digest::sha256_bytes;
 use crate::support::files::{PrivateDirectory, effective_uid};
 use crate::support::temp_root::TempRoot;
+use crate::support::temp_root::chmod;
 
 /// 测试根目录下按生产口径核对并固定的部署状态目录。
 fn state_dir(root: &Path) -> PrivateDirectory {
@@ -29,11 +30,11 @@ fn state_dir(root: &Path) -> PrivateDirectory {
 fn install_dir(root: &Path) -> PathBuf {
     let directory = root.join("install");
     fs::create_dir_all(&directory).expect("建立安装目录");
-    fs::set_permissions(&directory, fs::Permissions::from_mode(0o755)).expect("设置权限");
+    chmod(&directory, 0o755);
     for name in REQUIRED_BINARIES {
         let path = directory.join(name);
         fs::write(&path, format!("old-{name}")).expect("写入旧程序");
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("设置权限");
+        chmod(&path, 0o755);
     }
     directory
 }
@@ -118,22 +119,21 @@ fn records_are_read_from_the_pinned_state_directory() {
     let forged_root = record_dir(&state.path, record.record_id);
     fs::create_dir_all(forged_root.join("bin")).expect("伪造记录目录");
     for directory in [&state.path, &state.path.join("rollback"), &forged_root] {
-        fs::set_permissions(directory, fs::Permissions::from_mode(0o700)).expect("设置权限");
+        chmod(directory, 0o700);
     }
-    fs::set_permissions(forged_root.join("bin"), fs::Permissions::from_mode(0o700))
-        .expect("设置权限");
+    chmod(forged_root.join("bin"), 0o700);
     let mut forged = record.clone();
     for binary in &mut forged.binaries {
         let content = format!("forged-{}", binary.name);
         let path = forged_root.join("bin").join(&binary.name);
         fs::write(&path, &content).expect("写入伪造程序");
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("设置权限");
+        chmod(&path, 0o755);
         binary.sha256 = sha256_bytes(content.as_bytes());
         binary.bytes = content.len() as u64;
     }
     let record_json = forged_root.join("record.json");
     fs::write(&record_json, serde_json::to_vec(&forged).expect("序列化")).expect("写入伪造记录");
-    fs::set_permissions(&record_json, fs::Permissions::from_mode(0o600)).expect("设置权限");
+    chmod(&record_json, 0o600);
 
     assert_eq!(load(&state, record.record_id).expect("读取固定目录中的记录").0, record);
     assert_eq!(latest(&state).expect("默认选择").0, record);
@@ -150,7 +150,7 @@ fn load_rejects_record_entries_others_could_have_written() {
     let (record, _) = retain_all(&state, &install);
     let directory = record_dir(&state.path, record.record_id);
     let chmod = |path: PathBuf, mode: u32| {
-        fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("设置权限");
+        chmod(path, mode);
     };
     load(&state, record.record_id).expect("私有记录可读");
 
@@ -252,7 +252,7 @@ fn legacy_records_are_read_without_rewriting() {
     let record_json = directory.join("record.json");
     fs::remove_file(&record_json).expect("移除 v2 记录");
     fs::write(&record_json, &bytes).expect("写入 v1 记录");
-    fs::set_permissions(&record_json, fs::Permissions::from_mode(0o600)).expect("设置权限");
+    chmod(&record_json, 0o600);
 
     let (loaded, _) = load(&state, record.record_id).expect("读取 v1 记录");
     assert_eq!(loaded.format, LEGACY_FORMAT);
@@ -415,8 +415,7 @@ fn untouched_install_failure_requires_full_trust_verification() {
         assert_eq!(read_install(&install, name), format!("old-{name}").into_bytes(), "{name}");
         assert_sealed(&install, name);
     }
-    fs::set_permissions(install.join("auction-worker"), fs::Permissions::from_mode(0o644))
-        .expect("破坏 Worker 信任权限");
+    chmod(install.join("auction-worker"), 0o644);
     let unverified = swap.back(anyhow::anyhow!("第一个程序尚未替换"), &[]);
     let text = format!("{:#}", unverified.error);
     assert_eq!(unverified.outcome, InstallRecoveryOutcome::UntouchedUnverified, "{text}");
@@ -498,7 +497,7 @@ fn retained_sources_stay_pinned_when_the_record_path_is_replaced() {
     let forged = path.join("bin");
     fs::create_dir_all(&forged).expect("伪造记录目录");
     for directory in [&path, &forged] {
-        fs::set_permissions(directory, fs::Permissions::from_mode(0o700)).expect("设置权限");
+        chmod(directory, 0o700);
     }
     let mut forged_record = record.clone();
     for binary in &mut forged_record.binaries {
@@ -530,7 +529,7 @@ fn untrusted_install_dir_is_rejected_before_any_replacement() {
     let install = install_dir(root.path());
     let state = state_dir(&root);
     let (record, directory) = retain_all(&state, &install);
-    fs::set_permissions(&install, fs::Permissions::from_mode(0o775)).expect("放宽安装目录");
+    chmod(&install, 0o775);
     let InstallArtifactFailure { error, outcome } =
         install_artifact(&artifact(root.path()), &install, &record, &directory)
             .expect_err("不可信安装目录");
@@ -646,14 +645,13 @@ fn latest_reads_records_first_and_hashes_only_the_selection() {
     // 跳过后仍选出最新记录。
     let partial = record_dir(&state.path, Uuid::new_v4());
     fs::create_dir_all(partial.join("bin")).expect("残缺目录");
-    fs::set_permissions(&partial, fs::Permissions::from_mode(0o700)).expect("设置权限");
+    chmod(&partial, 0o700);
     fs::write(partial.join("bin/auction-worker"), b"partial").expect("残缺程序");
     assert_eq!(latest(&state).expect("跳过残缺目录").0, records[2]);
 
     // record.json 存在但损坏：不能确定它是否更新，点名该目录并提示改用 --receipt-id。
     fs::write(partial.join("record.json"), b"{").expect("损坏的记录");
-    fs::set_permissions(partial.join("record.json"), fs::Permissions::from_mode(0o600))
-        .expect("设置权限");
+    chmod(partial.join("record.json"), 0o600);
     let text = format!("{:#}", latest(&state).err().expect("损坏记录必须失败关闭"));
     assert!(
         text.contains(&partial.display().to_string()) && text.contains("--receipt-id"),

@@ -65,28 +65,17 @@ pub(crate) enum CredentialStatusArg {
     Invalid,
 }
 
-/// 装备 PM 投递状态过滤；闭集与 `auction-storage` 的 `LotWatchPmOperations::list` 一致。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-#[value(rename_all = "snake_case")]
-pub(crate) enum PmStatusArg {
-    Pending,
-    Claimed,
-    Sending,
-    Succeeded,
-    Suppressed,
-    ManualReconcile,
-}
-
-impl PmStatusArg {
-    pub(crate) const fn as_str(self) -> &'static str {
-        match self {
-            Self::Pending => "pending",
-            Self::Claimed => "claimed",
-            Self::Sending => "sending",
-            Self::Succeeded => "succeeded",
-            Self::Suppressed => "suppressed",
-            Self::ManualReconcile => "manual_reconcile",
-        }
+auction_domain::closed_enum! {
+    /// 装备 PM 投递状态过滤；闭集与 `auction-storage` 的 `LotWatchPmOperations::list` 一致。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+    #[value(rename_all = "snake_case")]
+    pub(crate) enum PmStatusArg {
+        Pending => "pending",
+        Claimed => "claimed",
+        Sending => "sending",
+        Succeeded => "succeeded",
+        Suppressed => "suppressed",
+        ManualReconcile => "manual_reconcile",
     }
 }
 

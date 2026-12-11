@@ -1,11 +1,11 @@
 use std::fs::File;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
 use super::{Requirements, inspect};
 use crate::deploy::artifact::{Artifact, ArtifactBinary};
+use crate::support::temp_root::chmod;
 
 struct TempFile(PathBuf);
 
@@ -123,7 +123,7 @@ fn receipt() -> Value {
 fn write(value: &Value) -> TempFile {
     let path = std::env::temp_dir().join(format!("auction-drill-{}.json", uuid::Uuid::new_v4()));
     std::fs::write(&path, serde_json::to_vec_pretty(value).expect("序列化")).expect("写入");
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).expect("设置回执权限");
+    chmod(&path, 0o600);
     TempFile(path)
 }
 
@@ -150,19 +150,31 @@ fn check_at(
     artifact: &Artifact,
     now: auction_time::Timestamp,
 ) -> anyhow::Result<super::DrillEvidence> {
+    let mut requirements = requirements(artifact);
+    requirements.now = now;
+    inspect_with(value, &requirements)
+}
+
+fn inspect_with(
+    value: &Value,
+    requirements: &Requirements,
+) -> anyhow::Result<super::DrillEvidence> {
     let file = write(value);
     let runtime =
         tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
-    let mut requirements = requirements(artifact);
-    requirements.now = now;
-    runtime.block_on(inspect(Path::new(&file.0), &requirements))
+    runtime.block_on(inspect(Path::new(&file.0), requirements))
 }
 
 fn check(value: &Value, artifact: &Artifact) -> anyhow::Result<super::DrillEvidence> {
-    let file = write(value);
-    let runtime =
-        tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
-    runtime.block_on(inspect(Path::new(&file.0), &requirements(artifact)))
+    inspect_with(value, &requirements(artifact))
+}
+
+/// 单字段篡改的有效回执必须被拒绝（失败时 panic 指向调用行）。
+#[track_caller]
+fn rejects(artifact: &Artifact, mutate: impl FnOnce(&mut Value)) {
+    let mut value = receipt();
+    mutate(&mut value);
+    assert!(check(&value, artifact).is_err(), "篡改后的回执应被拒绝");
 }
 
 #[test]
@@ -190,79 +202,54 @@ fn valid_receipt_passes_and_reports_interval() {
 #[test]
 fn candidate_identity_and_interval_must_match() {
     let artifact = artifact();
-    let mut value = receipt();
-    value["artifact"]["cli_sha256"] = json!("9".repeat(64));
-    assert!(check(&value, &artifact).is_err());
+    rejects(&artifact, |v| v["artifact"]["cli_sha256"] = json!("9".repeat(64)));
 
-    let mut value = receipt();
-    value["migration"]["after_version"] = json!(95);
-    value["migration"]["applied"] = json!(1);
-    assert!(check(&value, &artifact).is_err());
+    rejects(&artifact, |v| {
+        v["migration"]["after_version"] = json!(95);
+        v["migration"]["applied"] = json!(1);
+    });
 
-    let mut value = receipt();
-    value["artifact"]["commit"] = json!("f".repeat(40));
-    assert!(check(&value, &artifact).is_err());
+    rejects(&artifact, |v| v["artifact"]["commit"] = json!("f".repeat(40)));
 
-    let mut value = receipt();
-    value["artifact"]["version"] = json!("0.0.9");
-    assert!(check(&value, &artifact).is_err());
-    let mut value = receipt();
-    value["artifact"]["package_sha256"] = json!("e".repeat(64));
-    assert!(check(&value, &artifact).is_err());
+    rejects(&artifact, |v| v["artifact"]["version"] = json!("0.0.9"));
+    rejects(&artifact, |v| v["artifact"]["package_sha256"] = json!("e".repeat(64)));
 
-    let mut value = receipt();
-    value["artifact"]["previous_version"] = json!("auction-rust-0.0.8-cccccccccccc");
-    assert!(check(&value, &artifact).is_err());
+    rejects(&artifact, |v| {
+        v["artifact"]["previous_version"] = json!("auction-rust-0.0.8-cccccccccccc");
+    });
 }
 
 #[test]
 fn incomplete_or_unreviewed_receipts_are_rejected() {
     let artifact = artifact();
 
-    let mut value = receipt();
-    value["operator"] = json!("reviewer");
-    assert!(check(&value, &artifact).is_err());
+    rejects(&artifact, |v| v["operator"] = json!("reviewer"));
 
-    let mut value = receipt();
-    value["readiness"]["admin"]["result"] = json!("not_run");
-    assert!(check(&value, &artifact).is_err());
+    rejects(&artifact, |v| v["readiness"]["admin"]["result"] = json!("not_run"));
 
-    let mut value = receipt();
-    value["backup"]["verify_result"] = json!("not_run");
-    assert!(check(&value, &artifact).is_err());
+    rejects(&artifact, |v| v["backup"]["verify_result"] = json!("not_run"));
 
-    let mut value = receipt();
-    value["anomalies"] = json!([{"note": "unexplained"}]);
-    assert!(check(&value, &artifact).is_err());
+    rejects(&artifact, |v| v["anomalies"] = json!([{"note": "unexplained"}]));
 
-    let mut value = receipt();
-    value["conclusion"]["result"] = json!("incomplete");
-    assert!(check(&value, &artifact).is_err());
+    rejects(&artifact, |v| v["conclusion"]["result"] = json!("incomplete"));
 
     // 一致性巡检为 not_available 时同样不能通过演练回执门禁。
-    let mut value = receipt();
-    value["consistency_check"]["result"] = json!("not_available");
-    value["consistency_check"]["note"] = json!("一致性巡检不可用");
-    assert!(check(&value, &artifact).is_err());
+    rejects(&artifact, |v| {
+        v["consistency_check"]["result"] = json!("not_available");
+        v["consistency_check"]["note"] = json!("一致性巡检不可用");
+    });
 }
 
 #[test]
 fn window_budget_must_cover_three_times_downtime() {
     let artifact = artifact();
-    let mut value = receipt();
-    value["downtime"]["minimum_window_minutes"] = json!(4);
-    assert!(check(&value, &artifact).is_err());
+    rejects(&artifact, |v| v["downtime"]["minimum_window_minutes"] = json!(4));
 
-    let mut value = receipt();
-    value["downtime"]["selected_window_minutes"] = json!(5);
-    assert!(check(&value, &artifact).is_err());
+    rejects(&artifact, |v| v["downtime"]["selected_window_minutes"] = json!(5));
 
     // 保护窗口小于回执下限时也拒绝；这里下限由 200 秒 × 3 得出 10 分钟。
-    let file = write(&receipt());
-    let runtime =
-        tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
     let mut requirements = requirements(&artifact);
     requirements.protection_window_minutes = 5;
-    let error = runtime.block_on(inspect(Path::new(&file.0), &requirements)).expect_err("窗口不足");
+    let error = inspect_with(&receipt(), &requirements).expect_err("窗口不足");
     assert!(error.to_string().contains("protection-window-minutes"));
 }

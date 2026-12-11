@@ -151,3 +151,19 @@ fn remove_cipher(staging: &PrivateDirectory, cipher: &Cipher) -> anyhow::Result<
         Err(error) => Err(error),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::encrypted_upper_bound;
+
+    // 密文空间预算：按每 64 KiB 一个 16 字节标签加 16 KiB 头部计算，溢出失败关闭而非回绕。
+    #[test]
+    fn encrypted_upper_bound_counts_tags_and_fails_closed_on_overflow() {
+        assert_eq!(encrypted_upper_bound(0).expect("空"), 16384);
+        assert_eq!(encrypted_upper_bound(1).expect("一字节"), 1 + 16 + 16384);
+        assert_eq!(encrypted_upper_bound(65536).expect("一块"), 65536 + 16 + 16384);
+        assert_eq!(encrypted_upper_bound(65537).expect("两块"), 65537 + 32 + 16384);
+        assert!(encrypted_upper_bound(u64::MAX).is_err());
+        assert!(encrypted_upper_bound(u64::MAX - 16384).is_err());
+    }
+}

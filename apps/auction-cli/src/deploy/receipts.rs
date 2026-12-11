@@ -498,19 +498,17 @@ mod tests {
             None
         };
         DeploymentReceipt {
-            format: crate::receipt::FORMAT.to_owned(),
-            receipt_id: Uuid::new_v4(),
             action,
             outcome,
             started_at: started,
             finished_at: started + auction_time::Duration::seconds(30),
             actor: "operator".to_owned(),
-            actor_uid: 0,
             backup_id: None,
             migration,
             artifacts: artifacts(tag),
             failure: (outcome == Outcome::Failed).then(|| "启动失败".to_owned()),
             deploy,
+            ..DeploymentReceipt::fixture()
         }
     }
 

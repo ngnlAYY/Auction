@@ -11,7 +11,6 @@ use std::thread;
 
 use auction_integrations::WebFetchPolicy;
 use url::Url;
-use uuid::Uuid;
 
 use super::export::read_export_tree;
 use super::install::{InstallFile, Installed, NewBuild, install_build};
@@ -22,6 +21,7 @@ use super::pointer::{SwitchTarget, init_pointer, read_pointer};
 use super::pointer::{plan_switch, write_pointer};
 use super::verify::{DIOXUS_CONTENT_SECURITY_POLICY, verify_build_dir};
 use crate::support::digest::sha256_bytes;
+use crate::support::temp_root::{TempRoot, chmod, unseal};
 
 mod receipt;
 
@@ -29,34 +29,6 @@ const DIOXUS_CSP: &str = DIOXUS_CONTENT_SECURITY_POLICY;
 /// 另一栈（Solid）的 CSP，用来模拟“源站其实是 Solid 二进制”。
 const SOLID_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
 object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
-
-pub(super) struct TempRoot(pub(super) PathBuf);
-
-impl TempRoot {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!("auction-web-{}", Uuid::new_v4()));
-        fs::create_dir_all(&root).unwrap();
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
-        Self(root)
-    }
-}
-
-impl Drop for TempRoot {
-    fn drop(&mut self) {
-        // 测试清理：封存的目录先放开权限再删。
-        unseal(&self.0);
-        fs::remove_dir_all(&self.0).unwrap();
-    }
-}
-
-pub(super) fn unseal(path: &Path) {
-    if fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir()) {
-        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
-        for entry in fs::read_dir(path).unwrap() {
-            unseal(&entry.unwrap().path());
-        }
-    }
-}
 
 pub(super) type Files = Vec<(String, Vec<u8>)>;
 
@@ -144,7 +116,7 @@ pub(super) fn faithful(
 
 /// 测试里模拟磁盘上的篡改：先放开只读权限再改写。
 pub(super) fn overwrite(path: &Path, bytes: &[u8]) {
-    fs::set_permissions(path, fs::Permissions::from_mode(0o644)).unwrap();
+    chmod(path, 0o644);
     fs::write(path, bytes).unwrap();
 }
 
@@ -194,7 +166,7 @@ pub(super) fn switch(
 
 #[tokio::test]
 async fn materialize_installs_exact_bytes_as_a_sealed_build_and_leaves_the_pointer_alone() {
-    let root = TempRoot::new();
+    let root = TempRoot::new("web", 0o755);
     let files = old_files();
     let origin = serve(faithful(&files, DIOXUS_CSP));
 
@@ -299,7 +271,7 @@ async fn materialize_installs_nothing_when_any_file_is_wrong() {
         ("wrong origin policy", Box::new(faithful(&files, SOLID_CSP))),
     ];
     for (name, handler) in cases {
-        let root = TempRoot::new();
+        let root = TempRoot::new("web", 0o755);
         let origin = serve(handler);
         let result = run_materialize(&root.0, &origin, &list_of(&files)).await;
         assert!(result.is_err(), "{name} 必须失败");
@@ -337,7 +309,7 @@ fn payload_list_is_a_closed_safe_set() {
 
 #[test]
 fn install_refuses_to_overwrite_a_build_with_different_content() {
-    let root = TempRoot::new();
+    let root = TempRoot::new("web", 0o755);
     let build = solid_build("new-1", "v1");
     assert_eq!(install_build(&root.0, &build).unwrap(), Installed::Created);
     assert_eq!(install_build(&root.0, &build).unwrap(), Installed::AlreadyPresent);
@@ -389,7 +361,7 @@ pub(super) fn pointer_bytes(web_root: &Path) -> Vec<u8> {
 }
 
 pub(super) fn prepared() -> TempRoot {
-    let root = TempRoot::new();
+    let root = TempRoot::new("web", 0o755);
     install_build(&root.0, &build_of("old-1", Stack::Dioxus, &old_files())).unwrap();
     install_build(&root.0, &solid_build("new-1", "v1")).unwrap();
     assert!(init_pointer(&surface_dir(&root.0), Surface::Public, "new-1").unwrap());
@@ -444,7 +416,7 @@ fn switch_to_old_refuses_when_the_independent_build_changed_or_conflicts() {
     assert_eq!(pointer_bytes(&root.0), before);
 
     // 两个 build 在同一 URL 上字节不同：无法无歧义分派，不换。
-    let root = TempRoot::new();
+    let root = TempRoot::new("web", 0o755);
     let mut conflicting = old_files();
     conflicting.push(("assets/solid-1.js".into(), b"old version of the same url".to_vec()));
     install_build(&root.0, &build_of("old-1", Stack::Dioxus, &conflicting)).unwrap();
@@ -466,7 +438,7 @@ fn init_pointer_never_replaces_an_existing_pointer() {
 
 #[test]
 fn export_tree_must_match_the_digest_list_byte_for_byte() {
-    let root = TempRoot::new();
+    let root = TempRoot::new("web", 0o755);
     let files = old_files();
     let tree = root.0.join("web-assets/public");
     for (path, bytes) in &files {
@@ -526,7 +498,7 @@ entry_sha256={}\npayload_sha256={}\nindependent_build_id=new-1\nindependent_payl
 
 #[tokio::test]
 async fn materialize_rejects_oversized_responses_without_installing() {
-    let root = TempRoot::new();
+    let root = TempRoot::new("web", 0o755);
     let files = old_files();
     let origin = serve(faithful(&files, DIOXUS_CSP));
     // 单文件上限小于最大的清单文件：任何一个超限都整体失败。
@@ -537,7 +509,7 @@ async fn materialize_rejects_oversized_responses_without_installing() {
 
 #[test]
 fn install_rejects_builds_over_the_loader_limits_before_writing() {
-    let root = TempRoot::new();
+    let root = TempRoot::new("web", 0o755);
     let mut files = old_files();
     for index in 0..4096 {
         files.push((format!("assets/extra-{index}.js"), b"x".to_vec()));
@@ -568,7 +540,7 @@ fn install_rejects_a_manifest_over_the_loader_limit_and_leaves_no_trace() {
 
 #[test]
 fn independent_entry_must_be_solid_when_the_pointer_is_created() {
-    let root = TempRoot::new();
+    let root = TempRoot::new("web", 0o755);
     install_build(&root.0, &build_of("old-1", Stack::Dioxus, &old_files())).unwrap();
     // 把旧壳当作独立入口建立指针：拒绝，且不写任何指针。
     assert!(init_pointer(&surface_dir(&root.0), Surface::Public, "old-1").is_err());

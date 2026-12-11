@@ -1,9 +1,10 @@
 //! 私有目录的路径、权限与发布不变量测试。
 
-use std::{fs, os::unix::fs::PermissionsExt};
+use std::fs;
 
 use super::PrivateDirectory;
 use crate::support::temp_root::TempRoot;
+use crate::support::temp_root::chmod;
 
 /// 无覆盖发布不改写已有证据；可替换发布用于运行中状态。
 #[test]
@@ -25,7 +26,7 @@ fn group_writable_ancestor_is_rejected() {
     let root = TempRoot::new("private-dir", 0o700);
     let shared = root.0.join("shared");
     fs::create_dir(&shared).expect("建立祖先目录");
-    fs::set_permissions(&shared, fs::Permissions::from_mode(0o770)).expect("设置权限");
+    chmod(&shared, 0o770);
     let error =
         PrivateDirectory::prepare(&shared.join("receipts")).err().expect("group 可写祖先必须拒绝");
     assert!(format!("{error:#}").contains("祖先"), "{error:#}");
@@ -39,14 +40,14 @@ fn open_existing_checks_only_the_directory_itself() {
     let root = TempRoot::new("private-dir", 0o700);
     let shared = root.0.join("shared");
     fs::create_dir(&shared).expect("建立祖先目录");
-    fs::set_permissions(&shared, fs::Permissions::from_mode(0o770)).expect("设置权限");
+    chmod(&shared, 0o770);
     let receipts = shared.join("receipts");
     fs::create_dir(&receipts).expect("建立目录");
-    fs::set_permissions(&receipts, fs::Permissions::from_mode(0o700)).expect("设置权限");
+    chmod(&receipts, 0o700);
     let directory = PrivateDirectory::open_existing(&receipts).expect("祖先不在核对范围");
     directory.write("a.json", b"{}", false).expect("发布");
 
-    fs::set_permissions(&receipts, fs::Permissions::from_mode(0o750)).expect("设置权限");
+    chmod(&receipts, 0o750);
     assert!(PrivateDirectory::open_existing(&receipts).is_err(), "目录本身必须 owner-only");
     let link = shared.join("link");
     std::os::unix::fs::symlink(&receipts, &link).expect("创建符号链接");
@@ -60,7 +61,7 @@ fn non_private_directory_is_rejected() {
     let root = TempRoot::new("private-dir", 0o700);
     let open = root.0.join("open");
     fs::create_dir(&open).expect("建立目录");
-    fs::set_permissions(&open, fs::Permissions::from_mode(0o750)).expect("设置权限");
+    chmod(&open, 0o750);
     assert!(PrivateDirectory::prepare(&open).is_err());
     assert!(PrivateDirectory::prepare(&root.0.join("..").join("x")).is_err(), "拒绝 ..");
 }

@@ -15,6 +15,7 @@ use crate::config_dir::ConfigDir;
 use crate::support::digest::sha256_bytes;
 use crate::support::files::effective_uid;
 use crate::support::temp_root::TempRoot;
+use crate::support::temp_root::chmod;
 
 /// systemctl 替身：每次调用的参数追加到记录文件；只应答 `Systemctl::show` 的状态查询（三个 unit
 /// 都已停止、运行账号为当前 UID、配置绑定到本现场的角色文件），其余调用（停止前读取超时、stop、
@@ -161,12 +162,12 @@ pub(super) fn artifact_fixture(root: &Path, directory: &str, tag: &str) -> Artif
 
 fn create_dir(path: &Path, mode: u32) {
     fs::create_dir(path).expect("建立目录");
-    fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("设置权限");
+    chmod(path, mode);
 }
 
 fn write_file(path: &Path, content: &str, mode: u32) {
     fs::write(path, content).expect("写入文件");
-    fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("设置权限");
+    chmod(path, mode);
 }
 
 fn shell_literal(value: &str) -> String {
@@ -181,7 +182,7 @@ fn shell_literal(value: &str) -> String {
 async fn deploy_rejects_an_unexecutable_installed_cli_before_stopping_any_unit() {
     let site = Site::new();
     let cli = site.path("bin/auction-cli");
-    fs::set_permissions(&cli, fs::Permissions::from_mode(0o644)).expect("去掉执行位");
+    chmod(&cli, 0o644);
     let config_dir = ConfigDir::new(&site.path("config")).expect("配置目录");
 
     let error = run_inspected(&config_dir, &site.artifact(), site.deploy_args())
@@ -215,7 +216,7 @@ async fn deploy_rejects_an_unexecutable_installed_cli_before_stopping_any_unit()
 #[tokio::test]
 async fn deploy_rejects_untrusted_install_dir_without_service_mutations() {
     let site = Site::new();
-    fs::set_permissions(site.path("bin"), fs::Permissions::from_mode(0o775)).expect("放宽安装目录");
+    chmod(site.path("bin"), 0o775);
     let originals = REQUIRED_BINARIES
         .map(|name| fs::read(site.path(&format!("bin/{name}"))).expect("读取原程序"));
     let config_dir = ConfigDir::new(&site.path("config")).expect("配置目录");

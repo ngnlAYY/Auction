@@ -19,21 +19,13 @@ pub(super) struct Report {
     pub(super) base: BaseReport,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub(super) enum UploadOutcome {
-    Completed,
-    Failed,
-    Skipped,
-}
-
-impl UploadOutcome {
-    pub(super) const fn as_str(self) -> &'static str {
-        match self {
-            Self::Completed => "completed",
-            Self::Failed => "failed",
-            Self::Skipped => "skipped",
-        }
+auction_domain::closed_enum! {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    #[serde(rename_all = "snake_case")]
+    pub(super) enum UploadOutcome {
+        Completed => "completed",
+        Failed => "failed",
+        Skipped => "skipped",
     }
 }
 

@@ -1,6 +1,5 @@
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
 };
 
@@ -29,14 +28,15 @@ use crate::deploy::tests::artifact_fixture;
 use crate::deploy::verification::installed_artifacts;
 use crate::receipt::{
     Action, Artifact as ReceiptArtifact, CliIdentity, DeployRecord, DeploySection,
-    DeploymentReceipt, FORMAT as RECEIPT_FORMAT, LEGACY_FORMAT as LEGACY_RECEIPT_FORMAT,
-    LegacyDeployRecord, MigrationRecord, Outcome, ReceiptContext, RoleIdentity, append,
-    list as list_receipts, read as read_receipt, record_deploy,
+    DeploymentReceipt, LEGACY_FORMAT as LEGACY_RECEIPT_FORMAT, LegacyDeployRecord, MigrationRecord,
+    Outcome, ReceiptContext, RoleIdentity, append, list as list_receipts, read as read_receipt,
+    record_deploy,
 };
 use crate::service::ManagedRole;
 use crate::support::digest::{sha256_bytes, sha256_path};
 use crate::support::files::PrivateDirectory;
 use crate::support::temp_root::TempRoot;
+use crate::support::temp_root::chmod;
 
 fn role_identity(tag: char, schema: i64) -> RoleIdentity {
     RoleIdentity {
@@ -86,19 +86,15 @@ fn receipt(action: Action, deploy: DeploySection) -> DeploymentReceipt {
         _ => None,
     };
     DeploymentReceipt {
-        format: RECEIPT_FORMAT.to_owned(),
-        receipt_id: Uuid::new_v4(),
         action,
-        outcome: Outcome::Succeeded,
         started_at: Timestamp::now(),
         finished_at: Timestamp::now(),
         actor: "operator".to_owned(),
-        actor_uid: 0,
         backup_id: None,
         migration,
         artifacts: Vec::new(),
-        failure: None,
         deploy: Some(deploy),
+        ..DeploymentReceipt::fixture()
     }
 }
 
@@ -184,7 +180,7 @@ fn role_copies(tag: char) -> (Vec<RetainedBinary>, Vec<ReceiptArtifact>) {
 fn reverse_identity_binds_by_digest_from_successful_receipts_only() {
     let root = std::env::temp_dir().join(format!("auction-reverse-identity-{}", Uuid::new_v4()));
     fs::create_dir(&root).expect("建立目录");
-    fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).expect("设置权限");
+    chmod(&root, 0o700);
     let state = PrivateDirectory::open_trusted(&root, false).expect("固定").expect("存在");
     let retained = record(RoleIdentity::default());
     let (binaries, artifacts) = role_copies('e');
@@ -426,7 +422,7 @@ impl Site {
         let root = TempRoot::new("rollback", 0o755);
         let install = root.join("bin");
         fs::create_dir(&install).expect("建立目录");
-        fs::set_permissions(&install, fs::Permissions::from_mode(0o755)).expect("设置权限");
+        chmod(&install, 0o755);
         for name in REQUIRED_BINARIES {
             write_program(&install.join(name), &format!("a-{name}"));
         }
@@ -705,7 +701,7 @@ impl Site {
 
 fn write_program(path: &Path, content: &str) {
     fs::write(path, content).expect("写入程序");
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("设置权限");
+    chmod(path, 0o755);
 }
 
 /// `Site::attempt` 的结果：成功或安装失败（已自动换回），都带本次保留的反向记录。

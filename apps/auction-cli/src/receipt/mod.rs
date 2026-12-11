@@ -22,12 +22,12 @@ pub(crate) use deploy::LegacyDeployRecord;
 pub(crate) use deploy::{
     CliIdentity, DeployRecord, DeploySection, RoleIdentity, SourceVerification,
 };
+#[cfg(test)]
+pub(crate) use model::LEGACY_FORMAT;
 pub(crate) use model::{
     Action, Artifact, DeploymentReceipt, MAX_FAILURE_CHARS, MigrationRecord, Outcome,
     validate_actor, validate_backup_id,
 };
-#[cfg(test)]
-pub(crate) use model::{FORMAT, LEGACY_FORMAT};
 pub(crate) use store::{append, list, list_matching, read, receipts_dir};
 
 /// 一次部署调用的回执上下文；显式参数优先于进程环境。

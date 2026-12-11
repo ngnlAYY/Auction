@@ -14,8 +14,9 @@ use super::super::layout::{Stack, Surface};
 use super::super::pointer::{SwitchSurface, SwitchTarget, init_pointer, read_pointer};
 use super::super::receipt::{BinaryRecord, PackageRecord, PendingPointers, render, write};
 use super::super::verify::DIOXUS_CONTENT_SECURITY_POLICY;
-use super::{Files, TempRoot, build_of_surface, old_files, overwrite, switch};
+use super::{Files, build_of_surface, old_files, overwrite, switch};
 use crate::cli::SwitchArgs;
+use crate::support::temp_root::TempRoot;
 
 const BUILD: &str = "solid-2";
 
@@ -34,7 +35,7 @@ fn solid_files() -> Files {
 
 /// 两端各一个旧壳与同一个 Solid build，入口指向 Solid。
 fn mounted_root() -> TempRoot {
-    let root = TempRoot::new();
+    let root = TempRoot::new("web", 0o755);
     for surface in [Surface::Public, Surface::Admin] {
         install_build(&root.0, &build_of_surface(surface, "legacy-1", Stack::Dioxus, &old_files()))
             .unwrap();
@@ -190,7 +191,7 @@ fn receipt_is_not_written_for_a_mixed_or_legacy_less_root() {
     assert!(render(&package(), &root.0, PendingPointers::default(), Timestamp::now()).is_err());
 
     // 缺旧壳：不写回执（没有回切记录，启用校验本也会拒绝）。
-    let root = TempRoot::new();
+    let root = TempRoot::new("web", 0o755);
     for surface in [Surface::Public, Surface::Admin] {
         install_build(&root.0, &build_of_surface(surface, BUILD, Stack::Solid, &solid_files()))
             .unwrap();
@@ -318,7 +319,7 @@ fn pointer_and_receipt_are_published_with_0644_and_untrusted_web_root_is_rejecte
     assert_eq!(receipt_mode, 0o644);
     assert_eq!(entry_mode, 0o644);
 
-    let parent = TempRoot::new();
+    let parent = TempRoot::new("web", 0o755);
     let link = parent.0.join("web-link");
     std::os::unix::fs::symlink(&root.0, &link).unwrap();
     assert!(super::super::pointer::status(&link).is_err());

@@ -107,3 +107,99 @@ pub(in crate::backup::scheduled) fn completed_for(
         && completed.offsite.enabled
         && completed.offsite.daily.is_some())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Error, ErrorKind};
+
+    use anyhow::Context;
+    use auction_config::BackupOffsiteConfig;
+    use uuid::Uuid;
+
+    use super::{State, destination, missing, name};
+    use crate::backup::scheduled::offsite::model::{COMPLETED_FORMAT, CompletedRun, OffsiteRecord};
+    use crate::support::files::PrivateDirectory;
+    use crate::support::temp_root::TempRoot;
+
+    fn state(root: &TempRoot) -> State {
+        let base = PrivateDirectory::open_trusted(root.path(), false).expect("固定").expect("存在");
+        State {
+            pending: base.child("pending").expect("pending"),
+            completed: base.child("completed").expect("completed"),
+            months: base.child("months").expect("months"),
+        }
+    }
+
+    fn completed(run_id: Uuid, manifest_sha256: &str) -> CompletedRun {
+        CompletedRun {
+            format: COMPLETED_FORMAT.to_owned(),
+            run_id,
+            output_dir: "/var/backups/auction/a".into(),
+            database_name_sha256: "d".repeat(64),
+            manifest_sha256: manifest_sha256.to_owned(),
+            offsite: OffsiteRecord::default(),
+        }
+    }
+
+    // 完成事实只追加：同字节重放幂等，同 run 不同内容冲突而不改写（不变量 8）。
+    #[test]
+    fn finish_is_idempotent_and_rejects_conflicting_facts() {
+        let root = TempRoot::new("offsite-state", 0o700);
+        let state = state(&root);
+        let run_id = Uuid::new_v4();
+        state.finish(&completed(run_id, &"a".repeat(64))).expect("首次写入");
+        state.finish(&completed(run_id, &"a".repeat(64))).expect("同字节重放");
+        let error = state.finish(&completed(run_id, &"b".repeat(64))).expect_err("冲突");
+        assert!(error.to_string().contains("冲突"), "{error:#}");
+        let kept = state.completed.read(&name(run_id)).expect("读取");
+        assert!(String::from_utf8(kept).expect("utf8").contains(&"a".repeat(64)), "原事实不被改写");
+    }
+
+    // 待上传项删除幂等：缺失即目标状态，不能让整次运行永久失败。
+    #[test]
+    fn remove_pending_is_idempotent() {
+        let root = TempRoot::new("offsite-state", 0o700);
+        let state = state(&root);
+        let run_id = Uuid::new_v4();
+        state.remove_pending(run_id).expect("缺失视为已完成");
+        state.pending.write(&name(run_id), b"{}", true).expect("写入");
+        state.remove_pending(run_id).expect("删除");
+        assert!(state.pending.read(&name(run_id)).is_err());
+        state.remove_pending(run_id).expect("再次删除");
+    }
+
+    // 目的地摘要稳定，忽略 endpoint 尾斜杠，且任一目的地字段变化都改变摘要（防止串用旧目的地的检查点）。
+    #[test]
+    fn destination_digest_is_stable_and_binds_every_field() {
+        let base = BackupOffsiteConfig {
+            enabled: true,
+            age_recipient: "age1x".to_owned(),
+            endpoint: "https://r2.example/".to_owned(),
+            bucket: "bucket".to_owned(),
+            prefix: "p".to_owned(),
+        };
+        let digest = destination(&base).expect("摘要");
+        assert_eq!(digest, destination(&base).expect("摘要"));
+        let slashless =
+            BackupOffsiteConfig { endpoint: "https://r2.example".to_owned(), ..base.clone() };
+        assert_eq!(digest, destination(&slashless).expect("摘要"));
+        let changed = [
+            BackupOffsiteConfig { endpoint: "https://other.example".to_owned(), ..base.clone() },
+            BackupOffsiteConfig { bucket: "b2".to_owned(), ..base.clone() },
+            BackupOffsiteConfig { prefix: "q".to_owned(), ..base.clone() },
+            BackupOffsiteConfig { age_recipient: "age1y".to_owned(), ..base },
+        ];
+        for (index, config) in changed.iter().enumerate() {
+            assert_ne!(digest, destination(config).expect("摘要"), "第 {index} 个变体");
+        }
+    }
+
+    #[test]
+    fn missing_only_matches_not_found_in_the_error_chain() {
+        let not_found = anyhow::Error::new(Error::from(ErrorKind::NotFound)).context("读取失败");
+        assert!(missing(&not_found));
+        let denied: anyhow::Result<()> =
+            Err(Error::from(ErrorKind::PermissionDenied)).context("读取失败");
+        assert!(!missing(&denied.expect_err("权限")));
+    }
+}

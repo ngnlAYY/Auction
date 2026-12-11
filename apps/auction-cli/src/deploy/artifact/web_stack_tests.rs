@@ -4,24 +4,20 @@
 use std::{
     fs,
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
-    path::{Path, PathBuf},
+    path::Path,
 };
 
 use super::{CHECKSUMS, inspect_at};
 use crate::support::digest::sha256_bytes;
+pub(super) use crate::support::temp_root::TempRoot;
+use crate::support::temp_root::chmod;
 
 /// 测试用的版本硬边界；与生产常量解耦，常量提升时测试不受影响。
 const FIRST: &str = "0.1.9";
 const COMMIT: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const FINGERPRINT: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
-pub(super) struct TempRoot(PathBuf);
-
 impl TempRoot {
-    pub(super) fn path(&self) -> &Path {
-        &self.0
-    }
-
     pub(super) fn write(&self, relative: &str, bytes: &[u8], mode: u32) {
         let path = self.0.join(relative);
         fs::create_dir_all(path.parent().expect("父目录")).expect("建立目录");
@@ -33,17 +29,11 @@ impl TempRoot {
             .open(&path)
             .expect("创建文件");
         std::io::Write::write_all(&mut file, bytes).expect("写入文件");
-        fs::set_permissions(&path, fs::Permissions::from_mode(mode)).expect("设置权限");
+        chmod(&path, mode);
     }
 
     fn read(&self, relative: &str) -> String {
         fs::read_to_string(self.0.join(relative)).expect("读取文件")
-    }
-}
-
-impl Drop for TempRoot {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 
@@ -87,9 +77,7 @@ impl Fixture {
     }
 
     pub(super) fn build(&self) -> TempRoot {
-        let root = TempRoot(
-            std::env::temp_dir().join(format!("auction-web-stack-{}", uuid::Uuid::new_v4())),
-        );
+        let root = TempRoot::new("web-stack", 0o755);
         for name in ["auction-worker", "auction-admin-api", "auction-public-api", "auction-cli"] {
             root.write(&format!("bin/{name}"), name.as_bytes(), 0o755);
         }

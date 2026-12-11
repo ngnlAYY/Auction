@@ -154,9 +154,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::{append, list, read, receipts_dir};
-    use crate::receipt::model::{
-        Action, Artifact, DeploymentReceipt, FORMAT, MigrationRecord, Outcome,
-    };
+    use crate::receipt::model::{Action, DeploymentReceipt, Outcome};
     use crate::support::files::PrivateDirectory;
     use crate::support::temp_root::TempRoot;
 
@@ -180,29 +178,12 @@ mod tests {
             let started = auction_time::Timestamp::from_ymd_hms(2026, 11, 5, 3, 0, 0).unwrap()
                 + Duration::minutes(minutes);
             DeploymentReceipt {
-                format: FORMAT.to_owned(),
-                receipt_id: Uuid::new_v4(),
                 action: Action::Restart,
                 outcome: if failed { Outcome::Failed } else { Outcome::Succeeded },
                 started_at: started,
                 finished_at: started + Duration::minutes(1),
-                actor: "root".to_owned(),
-                actor_uid: 0,
-                backup_id: Some("backup-20261105".to_owned()),
-                migration: Some(MigrationRecord {
-                    before_version: 95,
-                    after_version: 95,
-                    expected_version: 95,
-                    applied: 0,
-                }),
-                artifacts: vec![Artifact {
-                    role: "worker".to_owned(),
-                    path: Some("/opt/auction/bin/auction-worker".to_owned()),
-                    sha256: Some("a".repeat(64)),
-                    bytes: Some(4096),
-                }],
                 failure: failed.then(|| "systemctl start 失败".to_owned()),
-                deploy: None,
+                ..DeploymentReceipt::fixture()
             }
         }
     }

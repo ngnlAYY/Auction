@@ -73,28 +73,19 @@ impl DomainOutcome {
     }
 }
 
-/// 重加密中止的阶段；回执与审计只记录这个固定分类，完整原因只出现在 stderr。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub(super) enum FailureStage {
-    /// 读取信封页失败。
-    Scan,
-    /// 解密、重新封装或复核明文失败。
-    Reseal,
-    /// 写回信封失败；该条写入的结果可能未知。
-    Write,
-    /// CAS 未命中：信封在重加密期间被并发修改。
-    Conflict,
-}
-
-impl FailureStage {
-    pub(super) const fn as_str(self) -> &'static str {
-        match self {
-            Self::Scan => "scan",
-            Self::Reseal => "reseal",
-            Self::Write => "write",
-            Self::Conflict => "conflict",
-        }
+auction_domain::closed_enum! {
+    /// 重加密中止的阶段；回执与审计只记录这个固定分类，完整原因只出现在 stderr。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    #[serde(rename_all = "snake_case")]
+    pub(super) enum FailureStage {
+        /// 读取信封页失败。
+        Scan => "scan",
+        /// 解密、重新封装或复核明文失败。
+        Reseal => "reseal",
+        /// 写回信封失败；该条写入的结果可能未知。
+        Write => "write",
+        /// CAS 未命中：信封在重加密期间被并发修改。
+        Conflict => "conflict",
     }
 }
 

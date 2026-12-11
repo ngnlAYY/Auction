@@ -237,25 +237,17 @@ fn validate_failure(value: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// 测试用的有效 v2 start 回执；各用例以结构体更新语法只改差异字段。
 #[cfg(test)]
-mod tests {
-
-    use super::{
-        Action, Artifact, DeploymentReceipt, FORMAT, LEGACY_FORMAT, MigrationRecord, Outcome,
-    };
-    use crate::receipt::deploy::{
-        CliIdentity, DeployRecord, DeploySection, LegacyDeployRecord, RoleIdentity,
-        SourceVerification,
-    };
-
-    fn receipt() -> DeploymentReceipt {
-        DeploymentReceipt {
+impl DeploymentReceipt {
+    pub(crate) fn fixture() -> Self {
+        Self {
             format: FORMAT.to_owned(),
-            receipt_id: uuid::Uuid::new_v4(),
+            receipt_id: Uuid::new_v4(),
             action: Action::Start,
             outcome: Outcome::Succeeded,
-            started_at: auction_time::Timestamp::from_ymd_hms(2026, 11, 5, 3, 0, 0).unwrap(),
-            finished_at: auction_time::Timestamp::from_ymd_hms(2026, 11, 5, 3, 5, 0).unwrap(),
+            started_at: Timestamp::from_ymd_hms(2026, 11, 5, 3, 0, 0).unwrap(),
+            finished_at: Timestamp::from_ymd_hms(2026, 11, 5, 3, 5, 0).unwrap(),
             actor: "root".to_owned(),
             actor_uid: 0,
             backup_id: Some("backup-20261105".to_owned()),
@@ -275,26 +267,38 @@ mod tests {
             deploy: None,
         }
     }
+}
+
+#[cfg(test)]
+mod tests {
+
+    use super::{
+        Action, Artifact, DeploymentReceipt, FORMAT, LEGACY_FORMAT, MigrationRecord, Outcome,
+    };
+    use crate::receipt::deploy::{
+        CliIdentity, DeployRecord, DeploySection, LegacyDeployRecord, RoleIdentity,
+        SourceVerification,
+    };
 
     #[test]
     fn valid_receipt_passes_validation() {
-        receipt().validate().expect("有效回执必须通过");
+        DeploymentReceipt::fixture().validate().expect("有效回执必须通过");
     }
 
     #[test]
     fn unknown_format_and_inconsistent_fields_are_rejected() {
-        let mut value = receipt();
+        let mut value = DeploymentReceipt::fixture();
         value.format = "auction-deployment-receipt.v3".to_owned();
         assert!(value.validate().is_err());
-        let mut value = receipt();
+        let mut value = DeploymentReceipt::fixture();
         value.format = LEGACY_FORMAT.to_owned();
         value.validate().expect("v1 service 回执仍可读取");
 
-        let mut value = receipt();
+        let mut value = DeploymentReceipt::fixture();
         value.finished_at = value.started_at - auction_time::Duration::seconds(1);
         assert!(value.validate().is_err());
 
-        let mut value = receipt();
+        let mut value = DeploymentReceipt::fixture();
         value.migration = Some(MigrationRecord {
             before_version: 95,
             after_version: 94,
@@ -303,11 +307,11 @@ mod tests {
         });
         assert!(value.validate().is_err());
 
-        let mut value = receipt();
+        let mut value = DeploymentReceipt::fixture();
         value.outcome = Outcome::Failed;
         assert!(value.validate().is_err());
 
-        let mut value = receipt();
+        let mut value = DeploymentReceipt::fixture();
         value.outcome = Outcome::Failed;
         value.failure = Some("systemctl start 失败".to_owned());
         value.validate().expect("失败回执必须有摘要");
@@ -315,7 +319,7 @@ mod tests {
 
     #[test]
     fn artifact_hash_must_be_lowercase_hexadecimal() {
-        let mut value = receipt();
+        let mut value = DeploymentReceipt::fixture();
         value.artifacts[0].sha256 = Some("A".repeat(64));
         assert!(value.validate().is_err());
         value.artifacts[0].sha256 = Some("a".repeat(63));
@@ -329,7 +333,7 @@ mod tests {
 
     #[test]
     fn duplicate_artifact_roles_are_rejected() {
-        let mut value = receipt();
+        let mut value = DeploymentReceipt::fixture();
         value.artifacts.push(value.artifacts[0].clone());
         assert!(value.validate().is_err());
     }
@@ -382,7 +386,7 @@ mod tests {
 
     #[test]
     fn deploy_receipts_record_artifact_and_rollback_evidence() {
-        let mut value = receipt();
+        let mut value = DeploymentReceipt::fixture();
         value.action = Action::Deploy;
         assert!(value.validate().is_err(), "成功 deploy 必须记录 deploy 段");
 
@@ -390,18 +394,18 @@ mod tests {
         value.migration = None;
         value.validate().expect("历史成功 deploy 回执仍可读取");
 
-        let mut value = receipt();
+        let mut value = DeploymentReceipt::fixture();
         value.deploy = Some(DeploySection::Current(deploy_record()));
         assert!(value.validate().is_err(), "service 回执不能记录 deploy 段");
 
-        let mut value = receipt();
+        let mut value = DeploymentReceipt::fixture();
         value.action = Action::Rollback;
         value.outcome = Outcome::Failed;
         value.deploy = Some(DeploySection::Current(deploy_record()));
         value.failure = Some("启动失败".to_owned());
         value.validate().expect("失败回退允许保留已知制品证据");
 
-        let mut value = receipt();
+        let mut value = DeploymentReceipt::fixture();
         value.action = Action::Deploy;
         let mut record = deploy_record();
         record.cli.sha256 = "C".repeat(64);
@@ -412,7 +416,7 @@ mod tests {
     #[test]
     fn publishing_successful_deploy_or_rollback_requires_all_three_running_programs() {
         for action in [Action::Deploy, Action::Rollback] {
-            let mut value = receipt();
+            let mut value = DeploymentReceipt::fixture();
             value.action = action;
             value.deploy = Some(DeploySection::Current(deploy_record()));
             for role in ["admin", "public"] {
@@ -426,7 +430,7 @@ mod tests {
             value.validate_for_append().expect("三个角色均已核验");
             value.migration = None;
             assert_eq!(value.validate_for_append().is_ok(), action == Action::Rollback);
-            value.migration = receipt().migration;
+            value.migration = DeploymentReceipt::fixture().migration;
             value.artifacts[0].path = None;
             assert!(value.validate_for_append().is_err(), "运行程序证据必须有路径");
             value.artifacts.remove(0);
@@ -437,13 +441,13 @@ mod tests {
     #[test]
     fn historical_service_receipts_allow_partial_program_observations() {
         for format in [LEGACY_FORMAT, FORMAT] {
-            let mut value = receipt();
+            let mut value = DeploymentReceipt::fixture();
             value.format = format.to_owned();
             let path_only = &mut value.artifacts[0];
             path_only.sha256 = None;
             path_only.bytes = None;
             value.validate().expect("历史 service 回执可只记录进程路径");
-            value.artifacts = receipt().artifacts;
+            value.artifacts = DeploymentReceipt::fixture().artifacts;
             value.artifacts[0].path = None;
             value.validate().expect("历史 service 回执可只记录进程摘要与大小");
         }
@@ -460,7 +464,7 @@ mod tests {
             verified_at: auction_time::Timestamp::parse_from_rfc3339("2026-12-10T00:00:00Z")
                 .expect("固定时刻"),
         });
-        let mut value = receipt();
+        let mut value = DeploymentReceipt::fixture();
         value.action = Action::Deploy;
         value.deploy = Some(DeploySection::Current(record));
         value.validate().expect("成功回执可记录身份");
@@ -474,7 +478,7 @@ mod tests {
     /// 不含 source_verification 键的历史 v2 回执仍可解析并通过校验。
     #[test]
     fn historical_v2_deploy_receipt_without_source_verification_still_parses() {
-        let mut value = receipt();
+        let mut value = DeploymentReceipt::fixture();
         value.action = Action::Deploy;
         value.deploy = Some(DeploySection::Current(deploy_record()));
         let json = serde_json::to_string(&value).expect("序列化");
@@ -490,7 +494,7 @@ mod tests {
     /// deploy 段版本必须与回执格式一致：v1 回执只能带平铺段，v2 回执只能带分段身份。
     #[test]
     fn deploy_section_version_follows_the_receipt_format() {
-        let mut value = receipt();
+        let mut value = DeploymentReceipt::fixture();
         value.action = Action::Deploy;
         value.format = LEGACY_FORMAT.to_owned();
         value.migration = None;

@@ -188,22 +188,15 @@ impl RollbackRecord {
     }
 }
 
-/// 回退目标角色内嵌 schema 的来源；`as_str` 是输出 `gates.versions.target_role_schema_source`
-/// 的固定值。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum SchemaSource {
-    /// 保留时按程序摘要从成功回执绑定到了已知制品。
-    Recorded,
-    /// 身份未知，按创建记录时观测到的数据库版本假设。
-    AssumedObservedDatabaseVersion,
-}
-
-impl SchemaSource {
-    pub(crate) const fn as_str(self) -> &'static str {
-        match self {
-            Self::Recorded => "recorded",
-            Self::AssumedObservedDatabaseVersion => "assumed_observed_database_version",
-        }
+auction_domain::closed_enum! {
+    /// 回退目标角色内嵌 schema 的来源；`as_str` 是输出 `gates.versions.target_role_schema_source`
+    /// 的固定值。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum SchemaSource {
+        /// 保留时按程序摘要从成功回执绑定到了已知制品。
+        Recorded => "recorded",
+        /// 身份未知，按创建记录时观测到的数据库版本假设。
+        AssumedObservedDatabaseVersion => "assumed_observed_database_version",
     }
 }
 
