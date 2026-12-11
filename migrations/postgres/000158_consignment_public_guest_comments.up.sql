@@ -61,58 +61,6 @@ DROP INDEX public.consignment_listing_comments_thread_idx;
 CREATE INDEX consignment_listing_comments_thread_idx
     ON public.consignment_listing_comments (listing_id, thread_id, created_at ASC, id ASC);
 
-ALTER TABLE public.consignment_commands
-    DROP CONSTRAINT consignment_command_actor;
-ALTER TABLE public.consignment_commands
-    ADD CONSTRAINT consignment_command_actor CHECK ((
-        CASE
-            WHEN schema_version = 1 THEN CASE actor_kind
-                WHEN 'public_user' THEN operation IN ('register', 'reprice', 'withdraw')
-                    AND public.consignment_positive_uuid(actor_ref)
-                WHEN 'anonymous' THEN operation = 'register'
-                    AND public.consignment_safe_observation_text(actor_ref, 128)
-                WHEN 'admin' THEN operation = 'admin_delist'
-                    AND public.consignment_valid_text(actor_ref, 256) AND strpos(actor_ref, ':') = 0
-                WHEN 'worker' THEN operation = 'apply_lookup' AND public.consignment_valid_text(actor_ref, 256)
-                WHEN 'system' THEN operation = 'auto_close' AND public.consignment_valid_text(actor_ref, 256)
-            END
-            WHEN schema_version = 2 THEN CASE actor_kind
-                WHEN 'public_user' THEN operation IN (
-                    'issue_reservation', 'withdraw', 'purchase', 'reprice', 'relist',
-                    'update_details', 'create_comment', 'create_offer',
-                    'withdraw_offer', 'accept_offer', 'reject_offer')
-                    AND public.consignment_positive_uuid(actor_ref)
-                WHEN 'anonymous' THEN operation = 'create_comment'
-                    AND (actor_ref = 'anonymous'
-                         OR (actor_ref LIKE 'guest:%'
-                             AND public.consignment_safe_observation_text(substr(actor_ref, 7), 128)
-                             AND substr(actor_ref, 7) COLLATE "C" !~* 'C1-[A-Za-z0-9_-]{20,}'))
-                WHEN 'admin' THEN operation IN (
-                    'recheck_quarantine', 'release_quarantine', 'admin_delist', 'release_hold',
-                    'confirm_position_loss', 'record_loss_case_outcome', 'recheck', 'resolve',
-                    'record_position_loss_proof')
-                    AND public.consignment_valid_text(actor_ref, 256) AND strpos(actor_ref, ':') = 0
-                WHEN 'worker' THEN operation IN (
-                    'expire_reservation', 'decide_envelope', 'append_quarantine_observation',
-                    'start_disposition_write', 'apply_mail_proof', 'season_notice', 'season_close',
-                    'authorize_dispatch', 'start_attempt', 'mark_write_started', 'record_evidence',
-                    'acquire_return', 'start_return_take', 'consume_return',
-                    'register_opening_attribution', 'certify_cod', 'prove_handoff', 'settle_cash',
-                    'convert_refund', 'open_sanction',
-                    'fulfill_withdraw_intent', 'resolve_return', 'auto_relist', 'remind',
-                    'apply_sanction', 'deliver_right_notice')
-                    AND public.consignment_valid_text(actor_ref, 256)
-                WHEN 'system' THEN operation IN (
-                    'release_quarantine', 'recheck_quarantine', 'acquire_return', 'reset_cycle')
-                    AND public.consignment_valid_text(actor_ref, 256)
-                WHEN 'browser' THEN operation IN ('locate_right', 'challenge_right', 'verify_right')
-                    AND actor_ref COLLATE "C" ~ '^[0-9a-f]{64}$'
-                WHEN 'right_holder' THEN operation = 'claim_right'
-                    AND public.consignment_positive_uuid(actor_ref)
-            END
-        END
-    ) IS TRUE);
-
 ALTER FUNCTION public.c4_valid_v2_receipt(jsonb, uuid, text, integer)
     RENAME TO c8_valid_v2_receipt_000157;
 

@@ -171,57 +171,6 @@ SELECT COALESCE(
     false)
 $function$;
 
--- 2. 灭失证据命令原子性守卫：允许异 command_id 重放幂等复用既有同 position 同摘要证据行。
-CREATE OR REPLACE FUNCTION public.c7_check_command_loss_fact() RETURNS trigger
-LANGUAGE plpgsql SET search_path = pg_catalog
-AS $function$
-BEGIN
-    IF NEW.operation = 'confirm_position_loss' THEN
-        IF NOT EXISTS (
-            SELECT 1 FROM public.consignment_loss_facts AS fact
-            JOIN public.consignment_loss_cases AS case_row
-              ON case_row.loss_fact_id = fact.loss_fact_id
-            WHERE fact.loss_fact_id = (NEW.result_body->>'loss_fact_id')::uuid
-              AND fact.position_id = NEW.target_id AND fact.origin_command_id = NEW.command_id
-              AND case_row.case_id = (NEW.result_body->>'loss_case_id')::uuid
-              AND fact.xmin = pg_current_xact_id()::xid
-        ) THEN
-            RAISE EXCEPTION '灭失确认回执缺少同事务的损失事实与案件'
-                USING ERRCODE = '23514', CONSTRAINT = 'c7_command_loss_fact';
-        END IF;
-    ELSIF NEW.operation = 'record_position_loss_proof' THEN
-        IF NOT EXISTS (
-            SELECT 1 FROM public.consignment_loss_proofs AS proof
-            WHERE proof.proof_id = (NEW.result_body->>'proof_id')::uuid
-              AND proof.position_id = NEW.target_id
-              AND (
-                  (proof.origin_command_id = NEW.command_id
-                   AND proof.xmin = pg_current_xact_id()::xid)
-                  OR (
-                      proof.origin_command_id <> NEW.command_id
-                      AND proof.digest = pg_catalog.decode(NEW.result_body->>'proof_digest', 'hex')
-                  )
-              )
-        ) THEN
-            RAISE EXCEPTION '灭失证据回执缺少同事务或可复用的证据行'
-                USING ERRCODE = '23514', CONSTRAINT = 'c7_command_loss_fact';
-        END IF;
-    ELSIF NEW.operation = 'record_loss_case_outcome' THEN
-        IF NOT EXISTS (
-            SELECT 1 FROM public.consignment_loss_case_outcomes AS outcome
-            WHERE outcome.outcome_id = (NEW.result_body->>'outcome_id')::uuid
-              AND outcome.case_id = (NEW.result_body->>'case_id')::uuid
-              AND outcome.command_id = NEW.command_id
-              AND outcome.xmin = pg_current_xact_id()::xid
-        ) THEN
-            RAISE EXCEPTION '案件结果回执缺少同事务的结果行'
-                USING ERRCODE = '23514', CONSTRAINT = 'c7_command_loss_fact';
-        END IF;
-    END IF;
-    RETURN NULL;
-END
-$function$;
-
 -- 3. 12 张只追加命令账本与资金事实表：补齐阻断触发器并收紧运行账号写权限。
 LOCK TABLE
     public.credential_admin_commands,

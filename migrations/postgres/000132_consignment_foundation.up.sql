@@ -40,8 +40,10 @@ AS $function$
        AND value <> '00000000-0000-0000-0000-000000000000'
 $function$;
 
--- 保留 Rust ListingReason 的闭集及有/无可信观察之分。
-CREATE FUNCTION public.consignment_reason_state(reason text) RETURNS text
+-- 挂单原因函数扩展为全集；旧分类的返回值保持不变。
+-- `rejected` 与 `rejected_with_snapshot` 是同一领域拒绝的两种投影；分流由
+-- `current_snapshot_id` 是否有值决定。
+CREATE OR REPLACE FUNCTION public.consignment_reason_state(reason text) RETURNS text
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE SET search_path = pg_catalog
 AS $function$
     SELECT CASE
@@ -54,8 +56,9 @@ AS $function$
                         'lookup_exhausted') THEN 'rejected'
         WHEN reason IN ('lookup_deadline', 'display_expired', 'deposit_expired') THEN 'expired'
         WHEN reason IN ('auction_lot_created', 'seller_ineligible', 'service_disabled',
-                        'seller_cancelled', 'admin_delisted') THEN 'closed'
-        END
+                        'seller_cancelled', 'admin_delisted', 'sold', 'withdrawn_delivered',
+                        'season_closed', 'loss_confirmed') THEN 'closed'
+    END
 $function$;
 
 CREATE TABLE public.consignment_listings (
@@ -533,8 +536,8 @@ INSERT INTO public.consignment_lookup_control (
     holder_fence, holder_token, permit_until, worker_ready_until, scan_after
 ) VALUES (1, 1, false, transaction_timestamp(), NULL, NULL, NULL, NULL, NULL, NULL, NULL);
 
--- 不变量 6、10：版本、身份与冻结策略受保护；关闭/过期保留最后的观察和期限。
-CREATE FUNCTION public.consignment_guard_listing() RETURNS trigger
+-- 挂单迁移（7A-2）：含 sale_pending -> held_off_market（未付收回）分支。
+CREATE OR REPLACE FUNCTION public.consignment_guard_listing() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog
 AS $function$
 BEGIN
@@ -554,30 +557,283 @@ BEGIN
        ROW(NEW.id, NEW.seller_user_id, NEW.world_id, NEW.external_equipment_id, NEW.mode,
            NEW.pricing_version, NEW.fee_bps, NEW.service_epoch, NEW.blacklist_count_at_register,
            NEW.blacklist_baseline_ids, NEW.created_at, NEW.registration_xact_id)
-       OR OLD.state NOT IN ('resolving', 'displayed', 'awaiting_deposit')
-       OR NEW.state_version <> OLD.state_version + 1 OR NEW.updated_at < OLD.updated_at
-       -- 不变量 6：用本次数据库写入时刻比较旧截止；系统强制关闭先于到期。
-       OR (NEW.updated_at >= OLD.expires_at
-           AND NEW.state <> 'expired'
-           AND NOT (NEW.state = 'closed'
-               AND NEW.reason_code IN ('auction_lot_created', 'seller_ineligible', 'service_disabled')))
-       OR (CASE
-            WHEN NEW.state = OLD.state THEN NEW.price = OLD.price
-                OR NEW.current_snapshot_id IS DISTINCT FROM OLD.current_snapshot_id
-                OR NEW.expires_at <> OLD.expires_at
-            WHEN NEW.state IN ('displayed', 'awaiting_deposit') THEN OLD.state <> 'resolving'
-                OR NEW.price <> OLD.price OR NEW.expires_at <= NEW.updated_at
-            WHEN NEW.state = 'rejected' THEN OLD.state <> 'resolving'
-                OR NEW.price <> OLD.price OR NEW.expires_at <> OLD.expires_at
-            WHEN NEW.state IN ('expired', 'closed') THEN NEW.price <> OLD.price
-                OR NEW.current_snapshot_id IS DISTINCT FROM OLD.current_snapshot_id
-                OR NEW.expires_at <> OLD.expires_at
-                OR (NEW.state = 'expired' AND NEW.updated_at < OLD.expires_at)
-            ELSE true END)
-    THEN
-        RAISE EXCEPTION '寄售挂单状态、版本或冻结字段变化不合法'
+       OR OLD.state NOT IN ('resolving', 'displayed', 'awaiting_deposit',
+                            'deposit_accepted', 'available', 'held_off_market',
+                            'withdrawal_pending', 'sale_pending')
+       OR NEW.state_version <> OLD.state_version + 1
+       OR NEW.updated_at < OLD.updated_at THEN
+        RAISE EXCEPTION '寄售挂单身份、版本或时间变化不合法'
             USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
     END IF;
+
+    -- 旧解析/展示/待寄期限仍按锁后数据库时刻比较；新代管态保留历史 expires_at 但不作 TTL。
+    IF OLD.state IN ('resolving', 'displayed', 'awaiting_deposit')
+       AND NEW.updated_at >= OLD.expires_at
+       AND NEW.state <> 'expired'
+       AND NOT (NEW.state = 'closed' AND NEW.reason_code IN (
+           'auction_lot_created', 'seller_ineligible', 'service_disabled',
+           'season_closed')) THEN
+        RAISE EXCEPTION '寄售挂单在旧截止后不能继续发布或迁移'
+            USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+    END IF;
+
+    IF NEW.state = OLD.state THEN
+        IF NEW.current_snapshot_id IS DISTINCT FROM OLD.current_snapshot_id
+           OR NEW.expires_at <> OLD.expires_at THEN
+            RAISE EXCEPTION '寄售同态增版不能替换快照或期限'
+                USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+        END IF;
+        -- 不变量 6：同态增版不能改写原因。held_off_market 只允许运营止售与解除
+        -- 产生的 operations_hold/review，具体命令与回执原因由事件触发器逐项绑定。
+        IF NEW.reason_code IS DISTINCT FROM OLD.reason_code
+           AND NOT (OLD.state = 'held_off_market'
+                    AND NEW.reason_code IN ('operations_hold', 'review')) THEN
+            RAISE EXCEPTION '寄售同态增版不能改写挂单原因'
+                USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+        END IF;
+    ELSIF OLD.state = 'resolving' THEN
+        IF NEW.state IN ('displayed', 'awaiting_deposit') THEN
+            IF NEW.price <> OLD.price OR NEW.expires_at <= NEW.updated_at THEN
+                RAISE EXCEPTION '寄售发布不能改价或用已到期的期限'
+                    USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+            END IF;
+        ELSIF NEW.state IN ('rejected', 'expired') THEN
+            IF NEW.price <> OLD.price OR NEW.expires_at <> OLD.expires_at THEN
+                RAISE EXCEPTION '寄售拒挂或到期不能改价或期限'
+                    USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+            END IF;
+            IF NEW.state = 'expired' AND NEW.updated_at < OLD.expires_at THEN
+                RAISE EXCEPTION '寄售解析态不能早于旧截止到期'
+                    USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+            END IF;
+        ELSIF NEW.state = 'closed' THEN
+            IF NEW.price <> OLD.price
+               OR NEW.current_snapshot_id IS DISTINCT FROM OLD.current_snapshot_id
+               OR NEW.expires_at <> OLD.expires_at
+               OR NEW.reason_code IS NULL
+               OR NEW.reason_code NOT IN (
+                   'auction_lot_created', 'seller_ineligible', 'service_disabled',
+                   'seller_cancelled', 'admin_delisted', 'season_closed') THEN
+                RAISE EXCEPTION '寄售关闭不能改价、快照或期限'
+                    USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+            END IF;
+        ELSE
+            RAISE EXCEPTION '寄售解析态不能迁移到该状态'
+                USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+        END IF;
+    ELSIF OLD.state IN ('displayed', 'awaiting_deposit') THEN
+        IF NEW.state IN ('expired', 'closed') THEN
+            IF NEW.price <> OLD.price
+               OR NEW.current_snapshot_id IS DISTINCT FROM OLD.current_snapshot_id
+               OR NEW.expires_at <> OLD.expires_at THEN
+                RAISE EXCEPTION '寄售展示态终结不能改价、快照或期限'
+                    USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+            END IF;
+            IF NEW.state = 'expired' AND NEW.updated_at < OLD.expires_at THEN
+                RAISE EXCEPTION '寄售展示态不能早于旧截止到期'
+                    USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+            END IF;
+        ELSIF OLD.state = 'awaiting_deposit' AND NEW.state = 'deposit_accepted' THEN
+            IF NEW.price <> OLD.price
+               OR NEW.current_snapshot_id IS DISTINCT FROM OLD.current_snapshot_id
+               OR NEW.expires_at <> OLD.expires_at
+               OR NEW.reason_code IS NOT NULL THEN
+                RAISE EXCEPTION '寄售整封接受不能改价、快照或期限'
+                    USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+            END IF;
+        ELSE
+            RAISE EXCEPTION '寄售展示态不能迁移到该状态'
+                USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+        END IF;
+    ELSIF OLD.state = 'deposit_accepted' THEN
+        IF NEW.state = 'withdrawal_pending' THEN
+            IF NEW.price <> OLD.price
+               OR NEW.current_snapshot_id IS DISTINCT FROM OLD.current_snapshot_id
+               OR NEW.expires_at <> OLD.expires_at
+               OR NEW.reason_code IS NOT NULL THEN
+                RAISE EXCEPTION '寄售取得后撤回不能改价、快照、期限或原因'
+                    USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+            END IF;
+        ELSIF NEW.state = 'available' THEN
+            IF NEW.price <> OLD.price
+               OR NEW.current_snapshot_id IS DISTINCT FROM OLD.current_snapshot_id
+               OR NEW.expires_at <> OLD.expires_at OR NEW.reason_code IS NOT NULL THEN
+                RAISE EXCEPTION '寄售取得后上架不能改价、快照或期限'
+                    USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+            END IF;
+        ELSIF NEW.state = 'held_off_market' THEN
+            IF NEW.price <> OLD.price
+               OR NEW.current_snapshot_id IS DISTINCT FROM OLD.current_snapshot_id
+               OR NEW.expires_at <> OLD.expires_at
+               OR NEW.reason_code NOT IN (
+                   'unpaid_recovered', 'paid_returned', 'seller_ineligible', 'service_disabled',
+                   'quota_blocked', 'operations_hold', 'review') THEN
+                RAISE EXCEPTION '寄售取得后下架原因或字段不合法'
+                    USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+            END IF;
+        ELSIF NEW.state = 'closed' THEN
+            IF NEW.price <> OLD.price
+               OR NEW.current_snapshot_id IS DISTINCT FROM OLD.current_snapshot_id
+               OR NEW.expires_at <> OLD.expires_at
+               OR NEW.reason_code IS DISTINCT FROM 'season_closed' THEN
+                RAISE EXCEPTION '寄售取得后关闭只能因季末且不能改价、快照或期限'
+                    USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+            END IF;
+        ELSE
+            RAISE EXCEPTION '寄售已接受态不能迁移到该状态'
+                USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+        END IF;
+    ELSIF OLD.state = 'available' THEN
+        IF NEW.state = 'sale_pending' THEN
+            -- 购买（000136）：同事务必须已写入本挂单的 Sale 合同，且 position 已进入 committed。
+            IF NEW.price <> OLD.price
+               OR NEW.current_snapshot_id IS DISTINCT FROM OLD.current_snapshot_id
+               OR NEW.expires_at <> OLD.expires_at
+               OR NEW.reason_code IS NOT NULL
+               OR NOT EXISTS (
+                   SELECT 1 FROM public.consignment_contracts AS contract
+                   JOIN public.consignment_custody_positions AS position_row
+                     ON position_row.id = contract.position_id
+                   WHERE contract.listing_id = NEW.id AND contract.kind = 'sale'
+                     AND contract.xmin = pg_current_xact_id()::xid
+                     AND position_row.state = 'committed'
+                     AND position_row.xmin = pg_current_xact_id()::xid
+               ) THEN
+                RAISE EXCEPTION '寄售购买必须同事务写入 Sale 合同与已承诺 position，且不能改价、快照或期限'
+                    USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+            END IF;
+        ELSIF NEW.state = 'held_off_market' THEN
+            IF NEW.price <> OLD.price
+               OR NEW.current_snapshot_id IS DISTINCT FROM OLD.current_snapshot_id
+               OR NEW.expires_at <> OLD.expires_at
+               OR NEW.reason_code NOT IN (
+                   'unpaid_recovered', 'paid_returned', 'seller_ineligible', 'service_disabled',
+                   'quota_blocked', 'operations_hold', 'review') THEN
+                RAISE EXCEPTION '寄售可售态下架原因或字段不合法'
+                    USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+            END IF;
+        ELSIF NEW.state = 'withdrawal_pending' THEN
+            IF NEW.price <> OLD.price
+               OR NEW.current_snapshot_id IS DISTINCT FROM OLD.current_snapshot_id
+               OR NEW.expires_at <> OLD.expires_at
+               OR NEW.reason_code IS NOT NULL THEN
+                RAISE EXCEPTION '寄售可售态撤回不能改价、快照、期限或原因'
+                    USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+            END IF;
+        ELSIF NEW.state = 'closed' THEN
+            IF NEW.price <> OLD.price
+               OR NEW.current_snapshot_id IS DISTINCT FROM OLD.current_snapshot_id
+               OR NEW.expires_at <> OLD.expires_at
+               OR NEW.reason_code IS NULL
+               OR NEW.reason_code NOT IN ('season_closed', 'loss_confirmed')
+               OR (NEW.reason_code = 'loss_confirmed'
+                   AND NOT public.c7_listing_loss_in_xact(NEW.id)) THEN
+                -- 已证灭失（000137）：同事务的损失事实已把 position 推到 lost；事件与命令由事件核对绑定。
+                RAISE EXCEPTION '寄售可售态关闭只能因季末或已证灭失，且不能改价、快照或期限'
+                    USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+            END IF;
+        ELSE
+            RAISE EXCEPTION '寄售可售态不能迁移到该状态'
+                USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+        END IF;
+    ELSIF OLD.state = 'held_off_market' THEN
+        IF NEW.state = 'withdrawal_pending' THEN
+            IF NEW.price <> OLD.price
+               OR NEW.current_snapshot_id IS DISTINCT FROM OLD.current_snapshot_id
+               OR NEW.expires_at <> OLD.expires_at
+               OR NEW.reason_code IS NOT NULL THEN
+                RAISE EXCEPTION '寄售下架态撤回不能改价、快照、期限或原因'
+                    USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+            END IF;
+        ELSIF NEW.state = 'available' THEN
+            -- 重列（000137）：价格、快照与期限不变且清空下架原因；同事务的重列命令、g+1 重列代与
+            -- relisted 事件由 consignment_check_listing_event 逐项绑定（不变量 2、3）。
+            IF NEW.price <> OLD.price
+               OR NEW.current_snapshot_id IS DISTINCT FROM OLD.current_snapshot_id
+               OR NEW.expires_at <> OLD.expires_at
+               OR NEW.reason_code IS NOT NULL THEN
+                RAISE EXCEPTION '寄售重列不能改价、快照或期限，且必须清空下架原因'
+                    USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+            END IF;
+        ELSIF NEW.state = 'closed' THEN
+            IF NEW.price <> OLD.price
+               OR NEW.current_snapshot_id IS DISTINCT FROM OLD.current_snapshot_id
+               OR NEW.expires_at <> OLD.expires_at
+               OR NEW.reason_code IS NULL
+               OR NEW.reason_code NOT IN ('season_closed', 'loss_confirmed')
+               OR (NEW.reason_code = 'loss_confirmed'
+                   AND NOT public.c7_listing_loss_in_xact(NEW.id)) THEN
+                RAISE EXCEPTION '寄售已下架态关闭只能因季末或已证灭失，且不能改价、快照或期限'
+                    USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+            END IF;
+        ELSE
+            RAISE EXCEPTION '寄售已下架态不能迁移到该状态'
+                USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+        END IF;
+    ELSIF OLD.state = 'sale_pending' THEN
+        -- 成交（000136）：只有买家确领原件（position 同事务进入 handed_over）才关闭为 sold；
+        -- 未付收回转下架（7A-2）见下方 held_off_market 分支；止售转移与撤回另有归属。
+        IF NEW.state = 'closed' THEN
+            IF NEW.price <> OLD.price
+               OR NEW.current_snapshot_id IS DISTINCT FROM OLD.current_snapshot_id
+               OR NEW.expires_at <> OLD.expires_at
+               OR NEW.reason_code IS DISTINCT FROM 'sold'
+               OR NOT EXISTS (
+                   SELECT 1 FROM public.consignment_custody_positions AS position_row
+                   WHERE position_row.listing_id = NEW.id AND position_row.state = 'handed_over'
+                     AND position_row.xmin = pg_current_xact_id()::xid
+               ) THEN
+                RAISE EXCEPTION '寄售成交关闭必须同事务确领原件，且不能改价、快照或期限'
+                    USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+            END IF;
+        ELSIF NEW.state = 'held_off_market' THEN
+            -- 未付收回（7A-2）：同事务必须已写入本挂单 Sale 的处置行（关闭原买方交割、挂单效果为
+            -- held_unpaid_recovered）与 cancelled_unpaid 封闭事实；事件与回执由 consignment_check_listing_event
+            -- 绑定 worker 的 resolve_return 命令（不变量 2、3、6）。
+            IF NEW.price <> OLD.price
+               OR NEW.current_snapshot_id IS DISTINCT FROM OLD.current_snapshot_id
+               OR NEW.expires_at <> OLD.expires_at
+               OR NEW.reason_code IS DISTINCT FROM 'unpaid_recovered'
+               OR NOT EXISTS (
+                   SELECT 1 FROM public.consignment_return_dispositions AS disposition
+                   JOIN public.consignment_contracts AS contract
+                     ON contract.contract_id = disposition.contract_id
+                   JOIN public.consignment_sale_closures AS closure
+                     ON closure.contract_id = contract.contract_id
+                   WHERE contract.listing_id = NEW.id AND contract.kind = 'sale'
+                     AND disposition.listing_effect = 'held_unpaid_recovered'
+                     AND disposition.buyer_right IN ('close_at_limit', 'terminate_unpaid')
+                     AND closure.closure_kind = 'cancelled_unpaid'
+                     AND disposition.xmin = pg_current_xact_id()::xid
+                     AND closure.xmin = pg_current_xact_id()::xid
+               ) THEN
+                RAISE EXCEPTION '寄售未付收回下架必须同事务写入处置行与未付取消封闭，且不能改价、快照或期限'
+                    USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+            END IF;
+        ELSE
+            RAISE EXCEPTION '寄售已成交待履约态不能迁移到该状态'
+                USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+        END IF;
+    ELSIF OLD.state = 'withdrawal_pending' THEN
+        IF NEW.state = 'closed' THEN
+            IF NEW.price <> OLD.price
+               OR NEW.current_snapshot_id IS DISTINCT FROM OLD.current_snapshot_id
+               OR NEW.expires_at <> OLD.expires_at
+               OR NEW.reason_code IS NULL
+               OR NEW.reason_code NOT IN ('season_closed', 'withdrawn_delivered')
+               OR (NEW.reason_code = 'withdrawn_delivered'
+                   AND NOT public.c7_listing_withdrawn_in_xact(NEW.id)) THEN
+                -- 已证原卖家领取（000137）：同事务必须写入 consignment_withdrawn 交接边。
+                RAISE EXCEPTION '寄售撤回态关闭只能因季末或已证原卖家领取，且不能改价、快照或期限'
+                    USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+            END IF;
+        ELSE
+            RAISE EXCEPTION '寄售撤回态不能迁移到该状态'
+                USING ERRCODE = '23514', CONSTRAINT = 'consignment_listing_transition';
+        END IF;
+    END IF;
+
+    -- 000137 起 withdrawn_delivered 与 loss_confirmed 由上面各自的分支放行并绑定同事务事实，不再有恒拒尾段。
     RETURN NEW;
 END
 $function$;
@@ -585,14 +841,18 @@ $function$;
 CREATE TRIGGER consignment_guard_listing BEFORE INSERT OR UPDATE ON public.consignment_listings
 FOR EACH ROW EXECUTE FUNCTION public.consignment_guard_listing();
 
--- 不变量 3、8：每次投影写入必须在提交前拥有同版本事实及本事务的新命令。
-CREATE FUNCTION public.consignment_check_listing_event() RETURNS trigger
+-- 挂单版本的同事务事件核对（含 details_updated 与 offer_accepted 分支）。
+CREATE OR REPLACE FUNCTION public.consignment_check_listing_event() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog
 AS $function$
 DECLARE
     previous_state text;
+    previous_reason text;
 BEGIN
-    IF TG_OP = 'UPDATE' THEN previous_state := OLD.state; END IF;
+    IF TG_OP = 'UPDATE' THEN
+        previous_state := OLD.state;
+        previous_reason := OLD.reason_code;
+    END IF;
     IF NOT EXISTS (
         SELECT 1 FROM public.consignment_events AS e
         JOIN public.consignment_commands AS c ON c.command_id = e.command_id
@@ -600,52 +860,81 @@ BEGIN
           AND e.from_state IS NOT DISTINCT FROM previous_state AND e.to_state = NEW.state
           AND e.reason_code IS NOT DISTINCT FROM NEW.reason_code AND e.price = NEW.price
           AND e.occurred_at = NEW.updated_at
-          -- 寄售在顶层事务写入；保存点内新行的 xmin 是子事务号，会失败关闭。
           AND c.xmin = pg_current_xact_id()::xid
           AND (
-            (c.listing_id = NEW.id
-              AND (c.result_status >= 400 OR (
-                  c.result_body->>'listing_version' = NEW.state_version::text
-                  AND c.result_body->>'state' = NEW.state
-                  AND (c.result_body->'price' = 'null'::jsonb OR c.result_body->>'price' = NEW.price::text)
-                  AND (c.operation NOT IN ('apply_lookup', 'auto_close') OR (
-                      (c.result_body->>'expires_at')::timestamptz = NEW.expires_at
-                      AND c.result_body->>'reason_code' IS NOT DISTINCT FROM NEW.reason_code
-                      AND c.result_body->>'disposition' = e.event_kind
-                  ))
-              ))
-              AND CASE e.event_kind
-                    WHEN 'registered' THEN c.operation = 'register' AND c.result_status = 202
-                        AND c.actor_ref = NEW.seller_user_id::text
-                        AND c.result_body->>'price' = NEW.price::text
-                        AND EXISTS (
-                            SELECT 1 FROM public.consignment_replay_keys AS k
-                            WHERE k.id = c.replay_key_id AND k.write_current
-                        )
-                    WHEN 'repriced' THEN c.operation = 'reprice' AND c.actor_ref = NEW.seller_user_id::text
-                        AND c.result_body->>'disposition' = 'repriced'
-                    WHEN 'published' THEN c.operation = 'apply_lookup' AND c.result_status = 200 AND EXISTS (
-                        SELECT 1 FROM public.consignment_snapshots AS s
-                        WHERE s.id = NEW.current_snapshot_id AND s.tradeable
+            (
+                c.schema_version = 1
+                AND (
+                    (c.listing_id = NEW.id
+                      AND (c.result_status >= 400 OR (
+                          c.result_body->>'listing_version' = NEW.state_version::text
+                          AND c.result_body->>'state' = NEW.state
+                          AND (c.result_body->'price' = 'null'::jsonb
+                               OR c.result_body->>'price' = NEW.price::text)
+                          AND (c.operation NOT IN ('apply_lookup', 'auto_close') OR (
+                              (c.result_body->>'expires_at')::timestamptz = NEW.expires_at
+                              AND c.result_body->>'reason_code' IS NOT DISTINCT FROM NEW.reason_code
+                              AND c.result_body->>'disposition' = e.event_kind
+                          ))
+                      ))
+                      AND CASE e.event_kind
+                            WHEN 'registered' THEN c.operation = 'register' AND c.result_status = 202
+                                AND CASE c.actor_kind
+                                    WHEN 'anonymous' THEN NEW.seller_user_id IS NULL
+                                        AND c.actor_ref = NEW.seller_game_name
+                                    ELSE c.actor_ref = NEW.seller_user_id::text
+                                END
+                                AND c.result_body->>'price' = NEW.price::text
+                                AND EXISTS (
+                                    SELECT 1 FROM public.consignment_replay_keys AS k
+                                    WHERE k.id = c.replay_key_id AND k.write_current
+                                )
+                            WHEN 'repriced' THEN c.operation = 'reprice'
+                                AND c.actor_ref = NEW.seller_user_id::text
+                                AND c.result_body->>'disposition' = 'repriced'
+                            WHEN 'published' THEN c.operation = 'apply_lookup'
+                                AND c.result_status = 200
+                                AND EXISTS (
+                                    SELECT 1 FROM public.consignment_snapshots AS s
+                                    WHERE s.id = NEW.current_snapshot_id AND s.tradeable
+                                )
+                            WHEN 'rejected' THEN c.operation = 'apply_lookup'
+                                AND c.result_status = 200
+                            WHEN 'expired' THEN
+                                c.operation IN ('auto_close', 'apply_lookup')
+                                OR c.result_code = 'listing_not_active'
+                            WHEN 'closed' THEN CASE e.actor_kind
+                                WHEN 'public_user' THEN c.operation = 'withdraw'
+                                    AND c.result_status = 200
+                                    AND c.actor_ref = NEW.seller_user_id::text
+                                WHEN 'admin' THEN c.operation = 'admin_delist'
+                                    AND c.result_status = 200
+                                WHEN 'system' THEN
+                                    c.operation IN ('auto_close', 'apply_lookup')
+                                    OR c.result_code = 'listing_not_active'
+                                ELSE false END
+                            ELSE false END
                     )
-                    WHEN 'rejected' THEN c.operation = 'apply_lookup' AND c.result_status = 200
-                    WHEN 'expired' THEN
-                        c.operation IN ('auto_close', 'apply_lookup') OR c.result_code = 'listing_not_active'
-                    WHEN 'closed' THEN CASE e.actor_kind
-                        WHEN 'public_user' THEN c.operation = 'withdraw' AND c.result_status = 200
-                            AND c.actor_ref = NEW.seller_user_id::text
-                        WHEN 'admin' THEN c.operation = 'admin_delist' AND c.result_status = 200
-                        WHEN 'system' THEN
-                            c.operation IN ('auto_close', 'apply_lookup') OR c.result_code = 'listing_not_active'
-                        ELSE false END
-                    ELSE false END
+                    OR (e.actor_kind = 'system' AND e.event_kind IN ('expired', 'closed')
+                        AND c.operation IN ('register', 'apply_lookup')
+                        AND c.listing_id IS DISTINCT FROM NEW.id
+                        AND (
+                            (c.listing_id IS NULL AND c.operation = 'register'
+                                AND c.result_status >= 400)
+                            OR EXISTS (
+                                SELECT 1 FROM public.consignment_listings AS target
+                                WHERE target.id = c.listing_id AND target.world_id = NEW.world_id
+                                  AND target.external_equipment_id = NEW.external_equipment_id
+                            )
+                        )
+                    )
+                )
             )
-            -- 登记或发布可在同一装备锁内先清理其他失效挂单，系统事件关联外层命令。
             OR (e.actor_kind = 'system' AND e.event_kind IN ('expired', 'closed')
+                AND c.schema_version = 1
                 AND c.operation IN ('register', 'apply_lookup')
                 AND c.listing_id IS DISTINCT FROM NEW.id
                 AND (
-                    -- 拒绝登记的请求目标固定为 new，账本不给它伪造挂单外键。
                     (c.listing_id IS NULL AND c.operation = 'register' AND c.result_status >= 400)
                     OR EXISTS (
                         SELECT 1 FROM public.consignment_listings AS target
@@ -653,6 +942,268 @@ BEGIN
                           AND target.external_equipment_id = NEW.external_equipment_id
                     )
                 )
+            )
+            OR (
+                c.schema_version = 2
+                AND CASE e.event_kind
+                    WHEN 'details_updated' THEN
+                        c.operation = 'update_details' AND c.actor_kind = 'public_user'
+                        AND c.listing_id = NEW.id AND c.actor_ref = NEW.seller_user_id::text
+                        AND c.result_body->>'listing_id' = NEW.id::text
+                        AND c.result_body->>'listing_version' = NEW.state_version::text
+                        AND c.result_body->>'state' = NEW.state
+                        AND c.result_body->>'disposition' = 'details_updated'
+                        AND NEW.reason_code IS NOT DISTINCT FROM previous_reason
+                    WHEN 'offer_accepted' THEN
+                        c.operation = 'accept_offer' AND c.actor_kind = 'public_user'
+                        AND c.listing_id = NEW.id AND c.actor_ref = NEW.seller_user_id::text
+                        AND c.result_body->>'listing_id' = NEW.id::text
+                        AND c.result_body->>'listing_version' = NEW.state_version::text
+                        AND c.result_body->>'state' = NEW.state
+                        AND c.result_body->>'disposition' = 'offer_accepted'
+                        AND NEW.reason_code IS NULL
+                        AND EXISTS (
+                            SELECT 1 FROM public.consignment_contracts AS contract
+                            WHERE contract.contract_id = (c.result_body->>'contract_id')::uuid
+                              AND contract.listing_id = NEW.id AND contract.kind = 'sale'
+                              AND contract.origin_command_id = c.command_id
+                        )
+                    WHEN 'purchased' THEN
+                        c.operation = 'purchase' AND c.actor_kind = 'public_user'
+                        AND c.listing_id = NEW.id
+                        AND c.result_body->>'listing_id' = NEW.id::text
+                        AND c.result_body->>'listing_version' = NEW.state_version::text
+                        AND c.result_body->>'state' = NEW.state
+                        AND c.result_body->>'disposition' = 'purchased'
+                        AND NEW.reason_code IS NULL
+                        AND EXISTS (
+                            SELECT 1 FROM public.consignment_contracts AS contract
+                            WHERE contract.contract_id = (c.result_body->>'contract_id')::uuid
+                              AND contract.listing_id = NEW.id AND contract.kind = 'sale'
+                              AND contract.origin_command_id = c.command_id
+                        )
+                    WHEN 'repriced' THEN
+                        c.operation = 'reprice' AND c.actor_kind = 'public_user'
+                        AND c.listing_id = NEW.id AND c.actor_ref = NEW.seller_user_id::text
+                        AND c.result_body->>'listing_id' = NEW.id::text
+                        AND c.result_body->>'listing_version' = NEW.state_version::text
+                        AND c.result_body->>'state' = NEW.state
+                        AND c.result_body->>'price' = NEW.price::text
+                        AND c.result_body->>'disposition' = 'repriced'
+                    WHEN 'reservation_issued' THEN
+                        c.operation = 'issue_reservation' AND c.actor_kind = 'public_user'
+                        AND c.listing_id = NEW.id AND c.actor_ref = NEW.seller_user_id::text
+                        AND NEW.reason_code IS NOT DISTINCT FROM previous_reason
+                    WHEN 'reservation_retired' THEN
+                        c.operation = 'expire_reservation' AND c.actor_kind = 'worker'
+                        AND c.target_kind = 'reservation'
+                        AND c.target_id = (c.result_body->>'reservation_id')::uuid
+                        AND c.result_body->>'disposition' = 'reservation_retired'
+                        AND NEW.reason_code IS NOT DISTINCT FROM previous_reason
+                        AND EXISTS (
+                            SELECT 1 FROM public.consignment_deposit_reservations AS reservation
+                            WHERE reservation.id = c.target_id
+                              AND reservation.listing_id = NEW.id
+                              AND reservation.state = 'retired'
+                              AND reservation.last_command_id = c.command_id
+                        )
+                    WHEN 'deposit_accepted' THEN
+                        ((c.operation = 'decide_envelope' AND c.actor_kind = 'worker')
+                         OR (c.operation = 'release_quarantine'
+                             AND c.actor_kind IN ('admin', 'system')))
+                        AND EXISTS (
+                            SELECT 1 FROM jsonb_array_elements(
+                                COALESCE(c.result_body->'listing_changes', '[]'::jsonb)) AS change
+                            WHERE change->>'listing_id' = NEW.id::text
+                              AND change->>'listing_version' = NEW.state_version::text
+                              AND change->>'state' = NEW.state
+                        )
+                    WHEN 'available' THEN
+                        c.operation = 'apply_mail_proof' AND c.actor_kind = 'worker'
+                        AND EXISTS (
+                            SELECT 1 FROM jsonb_array_elements(
+                                COALESCE(c.result_body->'listing_changes', '[]'::jsonb)) AS change
+                            WHERE change->>'listing_id' = NEW.id::text
+                              AND change->>'listing_version' = NEW.state_version::text
+                              AND change->>'state' = NEW.state
+                        )
+                    WHEN 'withdrawal_pending' THEN
+                        c.operation = 'apply_mail_proof' AND c.actor_kind = 'worker'
+                        AND EXISTS (
+                            SELECT 1 FROM jsonb_array_elements(
+                                COALESCE(c.result_body->'listing_changes', '[]'::jsonb)) AS change
+                            WHERE change->>'listing_id' = NEW.id::text
+                              AND change->>'listing_version' = NEW.state_version::text
+                              AND change->>'state' = NEW.state
+                        )
+                        AND EXISTS (
+                            SELECT 1 FROM jsonb_array_elements(
+                                COALESCE(c.result_body->'custody_changes', '[]'::jsonb)) AS custody
+                            WHERE custody->>'listing_id' = NEW.id::text
+                              AND custody->>'listing_version' = NEW.state_version::text
+                              AND custody->>'state' = NEW.state
+                              AND custody->>'held_reason' IS NULL
+                        )
+                    WHEN 'hold_set' THEN
+                        (
+                            (c.operation = 'admin_delist' AND c.actor_kind = 'admin'
+                             AND c.listing_id = NEW.id
+                             AND c.result_body->>'listing_version' = NEW.state_version::text
+                             AND c.result_body->>'state' = NEW.state
+                             AND c.result_body->>'disposition' = 'hold_set'
+                             AND NEW.reason_code = 'operations_hold'
+                             AND c.result_body->>'held_reason' = NEW.reason_code)
+                            OR
+                            (c.operation = 'apply_mail_proof' AND c.actor_kind = 'worker'
+                             AND NEW.reason_code IN (
+                                 'review', 'operations_hold', 'seller_ineligible',
+                                 'service_disabled', 'quota_blocked')
+                             AND EXISTS (
+                                 SELECT 1 FROM jsonb_array_elements(
+                                     COALESCE(c.result_body->'listing_changes', '[]'::jsonb)) AS change
+                                 WHERE change->>'listing_id' = NEW.id::text
+                                   AND change->>'listing_version' = NEW.state_version::text
+                                   AND change->>'state' = NEW.state
+                             )
+                             AND EXISTS (
+                                 SELECT 1 FROM jsonb_array_elements(
+                                     COALESCE(c.result_body->'custody_changes', '[]'::jsonb)) AS custody
+                                 WHERE custody->>'listing_id' = NEW.id::text
+                                   AND custody->>'listing_version' = NEW.state_version::text
+                                   AND custody->>'state' = NEW.state
+                                   AND custody->>'held_reason' = NEW.reason_code
+                             ))
+                            OR
+                            (c.operation = 'resolve_return' AND c.actor_kind = 'worker'
+                             AND e.actor_kind = 'worker'
+                             AND NEW.reason_code = 'unpaid_recovered'
+                             AND EXISTS (
+                                 SELECT 1 FROM jsonb_array_elements(
+                                     COALESCE(c.result_body->'listing_changes', '[]'::jsonb)) AS change
+                                 WHERE change->>'listing_id' = NEW.id::text
+                                   AND change->>'listing_version' = NEW.state_version::text
+                                   AND change->>'state' = NEW.state
+                                   AND change->>'hold_reason' = NEW.reason_code
+                             ))
+                        )
+                    WHEN 'hold_released' THEN
+                        c.operation = 'release_hold' AND c.actor_kind = 'admin'
+                        AND c.listing_id = NEW.id
+                        AND c.result_body->>'listing_version' = NEW.state_version::text
+                        AND c.result_body->>'state' = NEW.state
+                        AND c.result_body->>'disposition' = 'hold_released'
+                        AND NEW.reason_code = 'review'
+                        AND c.result_body->>'held_reason' = NEW.reason_code
+                    WHEN 'withdrawal_requested' THEN
+                        c.operation = 'withdraw' AND c.actor_kind = 'public_user'
+                        AND c.listing_id = NEW.id
+                        AND (NEW.seller_user_id IS NOT NULL OR EXISTS (
+                            SELECT 1 FROM public.users AS same_name
+                            WHERE same_name.id::text = c.actor_ref
+                              AND lower(same_name.username) = lower(NEW.seller_game_name)
+                        ))
+                        AND c.result_body->>'listing_id' = NEW.id::text
+                        AND c.result_body->>'listing_version' = NEW.state_version::text
+                        AND c.result_body->>'state' = NEW.state
+                        AND c.result_body->>'disposition' = 'withdrawal_requested'
+                        AND NEW.reason_code IS NOT DISTINCT FROM previous_reason
+                    WHEN 'closed' THEN
+                        (
+                            (
+                                (c.operation = 'withdraw' AND c.actor_kind = 'public_user'
+                                 AND c.listing_id = NEW.id
+                                 AND (NEW.seller_user_id IS NOT NULL OR EXISTS (
+                                     SELECT 1 FROM public.users AS same_name
+                                     WHERE same_name.id::text = c.actor_ref
+                                       AND lower(same_name.username) = lower(NEW.seller_game_name)
+                                 )))
+                                OR
+                                (c.operation = 'admin_delist' AND c.actor_kind = 'admin'
+                                 AND c.listing_id = NEW.id)
+                            )
+                            AND c.result_body->>'listing_id' = NEW.id::text
+                            AND c.result_body->>'listing_version' = NEW.state_version::text
+                            AND c.result_body->>'state' = NEW.state
+                            AND c.result_body->>'disposition' = 'closed'
+                        )
+                        OR
+                        (
+                            c.operation = 'prove_handoff' AND c.actor_kind = 'worker'
+                            AND NEW.reason_code = 'sold'
+                            AND c.result_body->>'listing_id' = NEW.id::text
+                            AND c.result_body->>'listing_version' = NEW.state_version::text
+                            AND c.result_body->>'state' = NEW.state
+                            AND c.result_body->>'disposition' = 'original_claimed'
+                        )
+                    WHEN 'relisted' THEN
+                        ((c.operation = 'relist' AND c.actor_kind = 'public_user'
+                          AND c.actor_ref = NEW.seller_user_id::text)
+                         OR (c.operation = 'auto_relist' AND c.actor_kind = 'worker'))
+                        AND e.actor_kind = c.actor_kind
+                        AND c.listing_id = NEW.id
+                        AND c.result_body->>'listing_id' = NEW.id::text
+                        AND c.result_body->>'listing_version' = NEW.state_version::text
+                        AND c.result_body->>'state' = NEW.state
+                        AND c.result_body->>'price' = NEW.price::text
+                        AND c.result_body->>'disposition' = 'relisted'
+                        AND NEW.reason_code IS NULL
+                        AND EXISTS (
+                            SELECT 1 FROM public.consignment_disposition_generations AS successor
+                            JOIN public.consignment_custody_positions AS position_row
+                              ON position_row.id = successor.position_id
+                            WHERE position_row.listing_id = NEW.id
+                              AND successor.purpose = 'relist'
+                              AND successor.generation::text = c.result_body->>'generation'
+                              AND successor.created_command_id = c.command_id
+                              AND successor.xmin = pg_current_xact_id()::xid
+                        )
+                    WHEN 'withdrawal_accepted' THEN
+                        (
+                            (c.operation = 'withdraw' AND c.actor_kind = 'public_user'
+                             AND c.actor_ref = NEW.seller_user_id::text)
+                            OR (c.operation = 'fulfill_withdraw_intent' AND c.actor_kind = 'worker')
+                        )
+                        AND c.listing_id = NEW.id
+                        AND c.result_body->>'listing_id' = NEW.id::text
+                        AND c.result_body->>'listing_version' = NEW.state_version::text
+                        AND c.result_body->>'state' = NEW.state
+                        AND c.result_body->>'disposition' = 'withdrawal_accepted'
+                        AND NEW.reason_code IS NULL
+                        AND EXISTS (
+                            SELECT 1 FROM public.consignment_contracts AS contract
+                            WHERE contract.contract_id = (c.result_body->>'contract_id')::uuid
+                              AND contract.listing_id = NEW.id AND contract.kind = 'withdrawal'
+                              AND contract.origin_command_id = c.command_id
+                        )
+                    WHEN 'loss_confirmed' THEN
+                        c.operation = 'confirm_position_loss' AND c.actor_kind = 'admin'
+                        AND c.result_body->>'listing_id' = NEW.id::text
+                        AND c.result_body->>'listing_version' = NEW.state_version::text
+                        AND c.result_body->>'state' = NEW.state
+                        AND c.result_body->>'disposition' = 'position_loss_recorded'
+                        AND NEW.reason_code = 'loss_confirmed'
+                        AND EXISTS (
+                            SELECT 1 FROM public.consignment_loss_facts AS fact
+                            WHERE fact.loss_fact_id = (c.result_body->>'loss_fact_id')::uuid
+                              AND fact.listing_id = NEW.id AND fact.origin_command_id = c.command_id
+                        )
+                    WHEN 'withdrawn_delivered' THEN
+                        c.operation = 'prove_handoff' AND c.actor_kind = 'worker'
+                        AND NEW.reason_code = 'withdrawn_delivered'
+                        AND c.result_body->>'listing_id' = NEW.id::text
+                        AND c.result_body->>'listing_version' = NEW.state_version::text
+                        AND c.result_body->>'state' = NEW.state
+                        AND c.result_body->>'disposition' = 'original_claimed'
+                    WHEN 'season_closed' THEN
+                        c.operation = 'season_close' AND c.actor_kind = 'worker'
+                        AND c.target_kind = 'season'
+                        AND EXISTS (
+                            SELECT 1 FROM jsonb_array_elements_text(
+                                COALESCE(c.result_body->'closed_listing_ids', '[]'::jsonb))
+                                AS closed(value)
+                            WHERE value = NEW.id::text
+                        )
+                    ELSE false END
             )
           )
     ) THEN
@@ -667,8 +1218,8 @@ CREATE CONSTRAINT TRIGGER consignment_listing_version_event
 AFTER INSERT OR UPDATE ON public.consignment_listings DEFERRABLE INITIALLY DEFERRED
 FOR EACH ROW EXECUTE FUNCTION public.consignment_check_listing_event();
 
--- 不变量 1、3、8：声明产生挂单版本的成功回执只能与该版本的事件一起提交。
-CREATE FUNCTION public.consignment_check_command_event() RETURNS trigger
+-- 成功回执必须与同版本事件同事务；v2 的止售与预约同态增版也走这条检查。
+CREATE OR REPLACE FUNCTION public.consignment_check_command_event() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog
 AS $function$
 BEGIN
@@ -677,7 +1228,6 @@ BEGIN
         WHERE e.command_id = NEW.command_id AND e.listing_id = NEW.listing_id
           AND e.state_version = (NEW.result_body->>'listing_version')::bigint
           AND e.event_kind = NEW.result_body->>'disposition'
-          -- 寄售在顶层事务写入；保存点内事件的 xmin 是子事务号，会失败关闭。
           AND e.xmin = pg_current_xact_id()::xid
     ) THEN
         RAISE EXCEPTION '寄售成功回执缺少同事务的匹配事件'

@@ -613,141 +613,17 @@ ROLLBACK;
 
 迁移 `000134`–`000137` 都是 breaking：任一迁移之后写入的寄售事实，旧程序都不认识，回退只能恢复升级前备份（见[程序回退](#程序回退)），并按[外部历史核对与启动](#6-外部历史核对与启动)核对外部世界。以上四节只给出各迁移要核对的存量查询与承接者；[000134](#寄售-000134-回退前的只读核对)、[000135](#寄售-000135-回退前的只读核对)、[000136](#寄售-000136-回退前的只读核对)、[000137](#寄售-000137-回退前的只读核对)未单列查询的表，由本节的逐表行数汇总覆盖，保证四个迁移新增的每个 `consignment_*` 表都被核对到。
 
-以下只含 SELECT，只数行、不取列，因此不会输出预约码、密文、定位符摘要或令牌摘要；表清单取自迁移文件，由门禁自测 `ci/checks/recovery-tables-test.sh` 核对完整。一律放在只读事务中：
+以下只含 SELECT，只数行、不取列，因此不会输出预约码、密文、定位符摘要或令牌摘要；表清单由 `information_schema` 动态枚举当前库内全部 `public.consignment_*` 基表，不依赖手写清单。一律放在只读事务中：
 
 ```sql
 BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL statement_timeout = '30s';
 SET LOCAL lock_timeout = '1s';
--- 迁移 000134
-SELECT 'consignment_season_windows' AS table_name, count(*) AS row_count FROM public.consignment_season_windows
-UNION ALL
-SELECT 'consignment_mail_readiness' AS table_name, count(*) AS row_count FROM public.consignment_mail_readiness
-UNION ALL
-SELECT 'consignment_deposit_reservations' AS table_name, count(*) AS row_count FROM public.consignment_deposit_reservations
-UNION ALL
-SELECT 'consignment_reservation_secrets' AS table_name, count(*) AS row_count FROM public.consignment_reservation_secrets
-UNION ALL
-SELECT 'consignment_custody_assets' AS table_name, count(*) AS row_count FROM public.consignment_custody_assets
-UNION ALL
-SELECT 'consignment_equipment_claims' AS table_name, count(*) AS row_count FROM public.consignment_equipment_claims
-UNION ALL
-SELECT 'consignment_deposit_items' AS table_name, count(*) AS row_count FROM public.consignment_deposit_items
-UNION ALL
-SELECT 'consignment_custody_positions' AS table_name, count(*) AS row_count FROM public.consignment_custody_positions
-UNION ALL
-SELECT 'consignment_disposition_generations' AS table_name, count(*) AS row_count FROM public.consignment_disposition_generations
-UNION ALL
-SELECT 'consignment_custody_events' AS table_name, count(*) AS row_count FROM public.consignment_custody_events
-UNION ALL
-SELECT 'consignment_custody_controls' AS table_name, count(*) AS row_count FROM public.consignment_custody_controls
-UNION ALL
-SELECT 'consignment_equipment_handoffs' AS table_name, count(*) AS row_count FROM public.consignment_equipment_handoffs
-UNION ALL
-SELECT 'consignment_season_notices' AS table_name, count(*) AS row_count FROM public.consignment_season_notices
-UNION ALL
--- 迁移 000135
-SELECT 'consignment_contracts' AS table_name, count(*) AS row_count FROM public.consignment_contracts
-UNION ALL
-SELECT 'consignment_sales' AS table_name, count(*) AS row_count FROM public.consignment_sales
-UNION ALL
-SELECT 'consignment_withdrawals' AS table_name, count(*) AS row_count FROM public.consignment_withdrawals
-UNION ALL
--- 迁移 000136
-SELECT 'consignment_handoff_proofs' AS table_name, count(*) AS row_count FROM public.consignment_handoff_proofs
-UNION ALL
-SELECT 'consignment_dispatch_rounds' AS table_name, count(*) AS row_count FROM public.consignment_dispatch_rounds
-UNION ALL
-SELECT 'consignment_dispatch_attempts' AS table_name, count(*) AS row_count FROM public.consignment_dispatch_attempts
-UNION ALL
-SELECT 'consignment_dispatch_evidence' AS table_name, count(*) AS row_count FROM public.consignment_dispatch_evidence
-UNION ALL
-SELECT 'consignment_return_intakes' AS table_name, count(*) AS row_count FROM public.consignment_return_intakes
-UNION ALL
-SELECT 'consignment_return_conflicts' AS table_name, count(*) AS row_count FROM public.consignment_return_conflicts
-UNION ALL
-SELECT 'consignment_return_consumptions' AS table_name, count(*) AS row_count FROM public.consignment_return_consumptions
-UNION ALL
-SELECT 'consignment_refusal_cycles' AS table_name, count(*) AS row_count FROM public.consignment_refusal_cycles
-UNION ALL
-SELECT 'consignment_return_facts' AS table_name, count(*) AS row_count FROM public.consignment_return_facts
-UNION ALL
-SELECT 'consignment_return_fact_verdicts' AS table_name, count(*) AS row_count FROM public.consignment_return_fact_verdicts
-UNION ALL
-SELECT 'consignment_refusals' AS table_name, count(*) AS row_count FROM public.consignment_refusals
-UNION ALL
-SELECT 'consignment_sanctions' AS table_name, count(*) AS row_count FROM public.consignment_sanctions
-UNION ALL
-SELECT 'consignment_sanction_members' AS table_name, count(*) AS row_count FROM public.consignment_sanction_members
-UNION ALL
-SELECT 'consignment_account_work' AS table_name, count(*) AS row_count FROM public.consignment_account_work
-UNION ALL
-SELECT 'consignment_work_closures' AS table_name, count(*) AS row_count FROM public.consignment_work_closures
-UNION ALL
-SELECT 'consignment_cod_receipts' AS table_name, count(*) AS row_count FROM public.consignment_cod_receipts
-UNION ALL
-SELECT 'consignment_opening_slices' AS table_name, count(*) AS row_count FROM public.consignment_opening_slices
-UNION ALL
-SELECT 'consignment_opening_slice_uses' AS table_name, count(*) AS row_count FROM public.consignment_opening_slice_uses
-UNION ALL
-SELECT 'consignment_fee_facts' AS table_name, count(*) AS row_count FROM public.consignment_fee_facts
-UNION ALL
-SELECT 'consignment_principal_facts' AS table_name, count(*) AS row_count FROM public.consignment_principal_facts
-UNION ALL
-SELECT 'consignment_cash_return_blocks' AS table_name, count(*) AS row_count FROM public.consignment_cash_return_blocks
-UNION ALL
-SELECT 'consignment_funding_returns' AS table_name, count(*) AS row_count FROM public.consignment_funding_returns
-UNION ALL
-SELECT 'consignment_funded_sales' AS table_name, count(*) AS row_count FROM public.consignment_funded_sales
-UNION ALL
--- 迁移 000137
-SELECT 'consignment_loss_proofs' AS table_name, count(*) AS row_count FROM public.consignment_loss_proofs
-UNION ALL
-SELECT 'consignment_loss_facts' AS table_name, count(*) AS row_count FROM public.consignment_loss_facts
-UNION ALL
-SELECT 'consignment_loss_cases' AS table_name, count(*) AS row_count FROM public.consignment_loss_cases
-UNION ALL
-SELECT 'consignment_loss_case_outcomes' AS table_name, count(*) AS row_count FROM public.consignment_loss_case_outcomes
-UNION ALL
-SELECT 'consignment_loss_receipts' AS table_name, count(*) AS row_count FROM public.consignment_loss_receipts
-UNION ALL
-SELECT 'consignment_loss_reconciles' AS table_name, count(*) AS row_count FROM public.consignment_loss_reconciles
-UNION ALL
-SELECT 'consignment_rights' AS table_name, count(*) AS row_count FROM public.consignment_rights
-UNION ALL
-SELECT 'consignment_right_states' AS table_name, count(*) AS row_count FROM public.consignment_right_states
-UNION ALL
-SELECT 'consignment_right_challenges' AS table_name, count(*) AS row_count FROM public.consignment_right_challenges
-UNION ALL
-SELECT 'consignment_right_challenge_attempts' AS table_name, count(*) AS row_count FROM public.consignment_right_challenge_attempts
-UNION ALL
-SELECT 'consignment_right_sessions' AS table_name, count(*) AS row_count FROM public.consignment_right_sessions
-UNION ALL
-SELECT 'consignment_right_session_tokens' AS table_name, count(*) AS row_count FROM public.consignment_right_session_tokens
-UNION ALL
-SELECT 'consignment_right_notice_outbox' AS table_name, count(*) AS row_count FROM public.consignment_right_notice_outbox
-UNION ALL
-SELECT 'consignment_right_notice_results' AS table_name, count(*) AS row_count FROM public.consignment_right_notice_results
-UNION ALL
-SELECT 'consignment_right_request_hits' AS table_name, count(*) AS row_count FROM public.consignment_right_request_hits
-UNION ALL
-SELECT 'consignment_payment_reminders' AS table_name, count(*) AS row_count FROM public.consignment_payment_reminders
-UNION ALL
-SELECT 'consignment_relist_decisions' AS table_name, count(*) AS row_count FROM public.consignment_relist_decisions
-UNION ALL
-SELECT 'consignment_sanction_effects' AS table_name, count(*) AS row_count FROM public.consignment_sanction_effects
-UNION ALL
-SELECT 'consignment_sanction_work_results' AS table_name, count(*) AS row_count FROM public.consignment_sanction_work_results
-UNION ALL
-SELECT 'consignment_sale_closures' AS table_name, count(*) AS row_count FROM public.consignment_sale_closures
-UNION ALL
-SELECT 'consignment_return_dispositions' AS table_name, count(*) AS row_count FROM public.consignment_return_dispositions
-UNION ALL
-SELECT 'consignment_order_rechecks' AS table_name, count(*) AS row_count FROM public.consignment_order_rechecks
-UNION ALL
-SELECT 'consignment_order_resolutions' AS table_name, count(*) AS row_count FROM public.consignment_order_resolutions
-UNION ALL
-SELECT 'consignment_order_recheck_results' AS table_name, count(*) AS row_count FROM public.consignment_order_recheck_results
+SELECT table_name,
+       (xpath('/row/c/text()',
+              query_to_xml(format('SELECT count(*) AS c FROM public.%I', table_name), false, true, '')))[1]::text::bigint AS row_count
+FROM information_schema.tables
+WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name LIKE 'consignment\_%'
 ORDER BY 1;
 ROLLBACK;
 ```

@@ -1,4 +1,4 @@
-//! 从 133 升级到 134：旧挂单、命令、事件、投递与入站邮件逐项保留，v1 验证分支不变。
+//! 从 133 升级到 134：升级前在途的拍卖邮件、投递与场次逐项保留。
 
 use auction_application::delivery::{DeliveryClaimExclusions, DeliveryWorkStore};
 use auction_storage::postgres_migrate_to;
@@ -6,7 +6,7 @@ use auction_time::{Duration, Timestamp};
 use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
-use super::support::{END, LATER, LISTING, REGISTER, REPLAY, SNAPSHOT, START, USER_1, succeeds};
+use super::support::{START, USER_1, succeeds};
 use crate::support::{TestDatabase, fixtures};
 
 const OLD_MAIL: &str = "70000000-0000-0000-0000-000000000001";
@@ -55,142 +55,6 @@ async fn row_json(pool: &sqlx::PgPool, query: &str) -> serde_json::Value {
         .fetch_one(pool)
         .await
         .expect("读取升级前旧行")
-}
-
-#[tokio::test]
-async fn postgres_consignment_deposit_upgrade_from_133_preserves_old_rows_and_v1_validation() {
-    let database = TestDatabase::create_empty().await.expect("创建空库");
-    let owner = database.maintenance_store().await.expect("以维护账号连接");
-    let pool = owner.postgres_pool();
-    postgres_migrate_to(pool, 133).await.expect("迁移到 133");
-
-    succeeds(
-        pool,
-        &format!(
-            "INSERT INTO public.users (id, username, public_key_hash)
-             VALUES ('{USER_1}', 'FakeSellerOne', decode(repeat('11', 32), 'hex'));
-             INSERT INTO public.consignment_replay_keys
-                (id, write_current, wrapped_key, nonce, encryption_key_id, created_at, updated_at)
-             VALUES ('{REPLAY}', true, decode(repeat('13', 48), 'hex'),
-                     decode(repeat('14', 12), 'hex'), 'fake-data-key', '{START}', '{START}');
-             INSERT INTO public.consignment_listings
-                (id, seller_user_id, world_id, external_equipment_id, mode, state, price,
-                 pricing_version, fee_bps, state_version, service_epoch,
-                 blacklist_count_at_register, blacklist_baseline_ids, created_at, updated_at,
-                 expires_at)
-             VALUES ('{LISTING}', '{USER_1}', 'main', '42', 'direct', 'resolving', 101,
-                     1, 0, 1, 1, 0, ARRAY[]::uuid[], '{START}', '{START}', '{END}');
-             INSERT INTO public.consignment_commands
-                (command_id, actor_kind, actor_ref, operation, request_target, request_digest,
-                 replay_key_id, listing_id, result_status, result_code, result_body, created_at)
-             VALUES ('{REGISTER}', 'public_user', '{USER_1}', 'register', 'new',
-                     decode(repeat('15', 32), 'hex'), '{REPLAY}', '{LISTING}', 202, 'accepted',
-                     '{{\"command_id\":\"{REGISTER}\",\"operation\":\"register\",
-                        \"listing_id\":\"{LISTING}\",\"listing_version\":1,
-                        \"state\":\"resolving\",\"disposition\":\"registered\",\"price\":101}}',
-                     '{START}');
-             INSERT INTO public.consignment_events
-                (listing_id, state_version, command_id, actor_kind, event_kind, from_state,
-                 to_state, reason_code, price, occurred_at)
-             VALUES ('{LISTING}', 1, '{REGISTER}', 'public_user', 'registered', NULL,
-                     'resolving', NULL, 101, '{START}');
-             INSERT INTO public.consignment_snapshots
-                (id, listing_id, generation, adapter, observed_at, digest, world_id,
-                 external_equipment_id, name, category, alt_name, level_kind, level_number,
-                 tradeable, owner_name, stat_groups)
-             VALUES ('{SNAPSHOT}', '{LISTING}', 1, 'hvdata-equip-v1', '{LATER}',
-                     decode(repeat('16', 32), 'hex'), 'main', '42', 'Fake Gear', 'Weapon',
-                     NULL, 'assigned', 100, true, 'FakeSellerOne', '[]'::jsonb);
-             INSERT INTO public.inbound_mail
-                (id, mailbox_key, external_mail_id, world_id, mail_kind, content_digest,
-                 received_at, status, decision_code, decision_metadata, processed_at,
-                 sender, subject)
-             VALUES ('70000000-0000-0000-0000-000000000001', 'legacy-mailbox', '7001',
-                     'main', 'delivery', decode(repeat('17', 32), 'hex'), '{START}',
-                     'accepted', 'legacy_code', '{{}}'::jsonb, '{LATER}',
-                     'MoogleMail', 'legacy subject');
-             INSERT INTO public.deliveries
-                (id, command_id, request_digest, origin_kind, origin_id, recipient, payload,
-                 status, fencing_version, attempt_count, created_at, updated_at)
-             VALUES ('70000000-0000-0000-0000-000000000002',
-                     '70000000-0000-0000-0000-000000000003',
-                     decode(repeat('18', 32), 'hex'), 'manual', 'legacy-origin',
-                     'Legacy recipient', '{{}}'::jsonb, 'prepared', 0, 0,
-                     '{START}', '{START}');"
-        ),
-    )
-    .await;
-
-    postgres_migrate_to(pool, 134).await.expect("迁移到 134");
-
-    let command: (i16, String, bool, bool) = sqlx::query_as(
-        "SELECT schema_version, operation,
-                target_kind IS NULL AND target_id IS NULL,
-                target_bot_uid IS NULL AND target_season_id IS NULL
-         FROM public.consignment_commands WHERE command_id=$1::uuid",
-    )
-    .bind(REGISTER)
-    .fetch_one(pool)
-    .await
-    .expect("读取旧命令");
-    assert_eq!(command, (1, "register".to_owned(), true, true));
-    let listing: (String, i64, i64) = sqlx::query_as(
-        "SELECT state, state_version, price FROM public.consignment_listings WHERE id=$1::uuid",
-    )
-    .bind(LISTING)
-    .fetch_one(pool)
-    .await
-    .expect("读取旧挂单");
-    assert_eq!(listing, ("resolving".to_owned(), 1, 101));
-    let delivery: (String, String) =
-        sqlx::query_as("SELECT origin_kind, origin_id FROM public.deliveries WHERE id=$1::uuid")
-            .bind("70000000-0000-0000-0000-000000000002")
-            .fetch_one(pool)
-            .await
-            .expect("读取旧投递");
-    assert_eq!(delivery, ("manual".to_owned(), "legacy-origin".to_owned()));
-    let inbound: (String, String, Option<String>) = sqlx::query_as(
-        "SELECT mailbox_key, external_mail_id, sender FROM public.inbound_mail
-         WHERE id=$1::uuid",
-    )
-    .bind("70000000-0000-0000-0000-000000000001")
-    .fetch_one(pool)
-    .await
-    .expect("读取旧入站");
-    assert_eq!(
-        inbound,
-        ("legacy-mailbox".to_owned(), "7001".to_owned(), Some("MoogleMail".to_owned()))
-    );
-    let has_uid: bool = sqlx::query_scalar(
-        "SELECT EXISTS (
-            SELECT 1 FROM information_schema.columns
-            WHERE table_schema='public' AND table_name='inbound_mail'
-              AND column_name IN ('bot_uid','authenticated_bot_uid'))",
-    )
-    .fetch_one(pool)
-    .await
-    .expect("检查 inbound_mail 未增加 UID 列");
-    assert!(!has_uid);
-    let links: i64 = sqlx::query_scalar("SELECT count(*) FROM public.mail_original_links")
-        .fetch_one(pool)
-        .await
-        .expect("检查未回填原信链接");
-    assert_eq!(links, 0);
-
-    succeeds(
-        pool,
-        "INSERT INTO public.consignment_commands
-            (command_id, actor_kind, actor_ref, operation, request_target, request_digest,
-             replay_key_id, listing_id, result_status, result_code, result_body, created_at)
-         VALUES ('71000000-0000-4000-8000-000000000001', 'admin', 'fake-admin',
-                 'admin_delist', '72000000-0000-0000-0000-000000000001',
-                 decode(repeat('19', 32), 'hex'), NULL, NULL, 404, 'listing_not_found',
-                 '{\"command_id\":\"71000000-0000-4000-8000-000000000001\",
-                   \"operation\":\"admin_delist\",\"listing_id\":null,
-                   \"listing_version\":null,\"state\":null,
-                   \"disposition\":\"rejected\",\"price\":null}', '2026-01-01T05:00:00Z');",
-    )
-    .await;
 }
 
 #[tokio::test]

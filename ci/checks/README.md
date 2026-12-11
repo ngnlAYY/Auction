@@ -12,7 +12,6 @@ Rust 源码类 Perl 门禁共用[ci/checks/RustSource.pm](RustSource.pm)：注�
 
 没有对应 `check.sh` 门禁子命令、只经门禁自测运行的脚本（用例清单见各脚本头注释）：
 
-- `recovery-tables-test.sh`：核对[ops/deploy/RECOVERY.md](../../ops/deploy/RECOVERY.md)的“寄售跨 breaking 迁移回退汇总核对”一节覆盖迁移 000134–000137 新增的每个 `consignment_*` 表。
 - `release-formal-test.sh`：正式发行的四类调用身份、已移除的 `AUCTION_WEB_STACK` 守卫，以及 `docs/WEB-STACK.v1` 与页面导出树的装包、核对与拒绝；除只读 `source-fingerprint` 需要已运行 `mise install` 外均在临时目录运行，不联网、不构建。
 - `require-tests-test.sh`：用假的 libtest 输出验证 `require-tests.sh`（`mise run test-db` 的每个过滤调用都经它包装）。
 - `consignment-release-features-test.sh`：发布配方拒绝寄售预览 feature。
