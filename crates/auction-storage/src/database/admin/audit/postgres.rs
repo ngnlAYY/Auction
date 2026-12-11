@@ -94,19 +94,12 @@ pub(super) async fn list_postgres(
             .await
             .and_then(|row| row.try_get(0))
             .map_err(|error| storage_error_from(error, "统计 Admin 审计记录失败"))?;
-        let rows = filtered(
-            sqlx::query(concat!(
-                audit_columns_sql!(),
-                audit_filter_sql!(),
-                " ORDER BY occurred_at DESC, id DESC LIMIT $10 OFFSET $11"
-            )),
-            &request,
-        )
-        .bind(request.page_size)
-        .bind(offset)
-        .fetch_all(&mut *transaction)
-        .await
-        .sql_context("读取 Admin 审计数字页失败")?;
+        let rows = filtered(sqlx::query(PAGE_SQL), &request)
+            .bind(request.page_size)
+            .bind(offset)
+            .fetch_all(&mut *transaction)
+            .await
+            .sql_context("读取 Admin 审计数字页失败")?;
         (rows, Some(total), false)
     } else {
         let query_limit = request
