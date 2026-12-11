@@ -140,6 +140,15 @@ bash ci/checks/i18n-test.sh
 
 同一张 workspace lint 表另把一组低误报的 Clippy 规则设为 `warn`（门禁以 `-D warnings` 运行即为阻断）：多余的克隆与转换（`redundant_clone`、`implicit_clone`、`inefficient_to_string`、`cloned_instead_of_copied`、`manual_string_new`、`string_lit_as_bytes`、`single_char_pattern`）、急切求值与多余收集（`or_fun_call`、`needless_collect`），以及统一写法（`redundant_closure_for_method_calls`、`map_unwrap_or`、`semicolon_if_nothing_returned`）。评估后不采用：`unused_self` 与 `trivially_copy_pass_by_ref`（零大小服务类型的 `&self` 是注入与调用一致性的写法）、`unused_async`（跨 cfg 与 axum 处理器误报）、`unnecessary_wraps`（会沿 MoogleMail 目标构造器扩散到上百个调用点）、`items_after_statements`（局部常量就近说明）、`format_push_string`（改用 `write!` 后需处理 `fmt::Result`，收益只是一次临时分配）。
 
+另有四组护栏规则同为 `warn`（`-D warnings` 下即阻断），2026-12 在 Clippy 1.100.1 上以 `lint` 口径实测全工作区零命中（并以临时代码点火确认 `mutex_integer`、`mem_forget`、`get_unwrap` 确会报出）。括号内是 Clippy 分组：
+
+- 并发、内存与 Drop：`mem_forget`（restriction）、`rc_mutex`（restriction）、`mutex_atomic`（restriction）、`mutex_integer`（restriction）、`empty_drop`（restriction）、`non_send_fields_in_send_ty`（nursery）、`large_stack_arrays`（pedantic）、`large_stack_frames`（nursery）。
+- 隐蔽的逻辑与数值笔误：`fallible_impl_from`（nursery）、`read_zero_byte_vec`（nursery）、`debug_assert_with_mut_call`（nursery）、`path_buf_push_overwrite`（nursery）、`lossy_float_literal`（restriction）、`suspicious_xor_used_as_pow`（restriction）、`invalid_upcast_comparisons`（pedantic）、`mixed_read_write_in_expression`（restriction）、`same_functions_in_if_condition`（pedantic）、`maybe_infinite_iter`（pedantic）、`manual_instant_elapsed`（pedantic）。
+- unsafe 与指针：`cast_ptr_alignment`（pedantic）、`ptr_as_ptr`（pedantic）、`unnecessary_safety_comment`（restriction）、`default_union_representation`（restriction）。
+- 写法与测试约定：`get_unwrap`（restriction）、`should_panic_without_expect`（pedantic）、`trait_duplication_in_bounds`（nursery）、`mismatching_type_param_order`（pedantic）、`linkedlist`（pedantic）、`stable_sort_primitive`（pedantic）。
+
+确需锁保护的复合状态（如 `Mutex<bool>` 与 `Condvar` 配合）用 `#[expect(clippy::mutex_atomic, reason = "中文原因")]`（整数对应 `mutex_integer`）；升级工具链后 nursery 条目若出现误报，优先剔除而不是逐处豁免。同一轮评估后不写入：`let_underscore_future`、`await_holding_refcell_ref`（suspicious）与 `expect_fun_call`（perf）本来就默认 `warn`，重复写入冗余；`infinite_loop`（restriction）会对常驻后台循环（Worker、监听、心跳）误报；`naive_bytecount`（pedantic）的修复需要新增 `bytecount` 依赖；`unchecked_duration_subtraction` 已改名为 `unchecked_time_subtraction`（pedantic，写旧名会因未知 lint 失败），新名在测试故意构造“已过期时刻”的 `Instant`/`Duration` 减法处有命中，改成 `checked_sub` 只增噪声，不采用。
+
 ## 导入分组
 
 ```bash
