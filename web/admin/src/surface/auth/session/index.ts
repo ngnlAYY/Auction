@@ -88,12 +88,10 @@ export interface Verified {
   cookie: Cookie;
 }
 
-/** 用会话投影建立已确认宿主。 */
 export function verifiedNew(session: AdminSession): Verified {
   return { cookie: cookieFromSession(session), session };
 }
 
-/** 会话复核的原因。 */
 export type CheckReason =
   | "startup"
   | "routine"
@@ -114,7 +112,6 @@ export interface Check {
   logoutTicket: Ticket | null;
 }
 
-/** 退出请求及其事后复核登记。 */
 export interface Logout {
   request: Request;
   target: Verified;
@@ -214,7 +211,6 @@ export interface State {
   logoutError: string | null;
 }
 
-/** 组件渲染与写门禁共用的快照。 */
 export interface View {
   session: AdminSession | null;
   epoch: number;
@@ -240,7 +236,6 @@ export function initialActivity(): Activity {
   return { timing: null, latestInput: null, retryNotBefore: 0 };
 }
 
-/** 会话状态机的初始状态。 */
 export function initialState(): State {
   return {
     phase: initialPhase(),
@@ -263,7 +258,6 @@ export function initialState(): State {
   };
 }
 
-/** 渲染快照的初始值。 */
 export function initialView(): View {
   return {
     session: null,

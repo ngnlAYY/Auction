@@ -220,13 +220,10 @@ export async function submitMailTemplate(
 export type MailTemplateBodyProblem =
   /** 正文为空、首尾有空白、过长或含控制字符。 */
   | "format"
-  /** 花括号没有成对出现。 */
   | "unclosed"
   /** 使用了该模板不允许的占位符。 */
   | "unknown_placeholder"
-  /** 缺少必需占位符。 */
   | "missing_placeholder"
-  /** 装备拒收原因缺失。 */
   | "missing_rejection_reason"
   /** 私信缺少与发送证明绑定的固定句。 */
   | "missing_notification_identity"

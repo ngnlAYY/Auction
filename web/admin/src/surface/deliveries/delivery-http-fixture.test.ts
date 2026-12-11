@@ -19,7 +19,6 @@ import { adminFixtureText } from "../../api/t11-contract-fixture.test";
 import { cleanupScope } from "../../test-scope-fixture";
 import { settle } from "../solid-dom-fixture";
 
-/** 真实投递详情样本的身份。 */
 export const DELIVERY_ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
 
 /** 投递详情请求的固定地址。 */
@@ -65,7 +64,6 @@ export interface HttpRequest {
   readonly body: string;
 }
 
-/** 返回生产响应信封的内存回执。 */
 export function jsonReply(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,

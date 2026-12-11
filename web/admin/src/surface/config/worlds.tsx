@@ -37,12 +37,10 @@ interface BusinessWorldNotice {
 /** 一次读取的世代与其业务世界列表；世代用于判断卡片的快照是否仍为当前读取。 */
 type WorldsRead = readonly [number, Result<readonly AdminBusinessWorld[], string>];
 
-/** 推进读取世代。 */
 function advanceRefresh(refresh: Cell<number>): void {
   refresh.set(refresh.peek() + 1);
 }
 
-/** 数据库权威业务世界状态列表。 */
 export function AdminBusinessWorlds(): JSX.Element {
   const host = useAdminSessionHost();
   const refresh = createCommandReload();

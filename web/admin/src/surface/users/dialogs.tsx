@@ -12,7 +12,6 @@ import { advanceCommandReload } from "../pending/sources";
 import type { AdminActionFeedback } from "../presentation";
 import { adminUserGeneratedKeyDelivery } from "./create";
 
-/** 用户行可打开的确认对话框。 */
 export type AdminUserDialogKind =
   | "forum_account_id"
   | "reissue_key"
@@ -92,7 +91,6 @@ export function runUserAction(
   );
 }
 
-/** 状态筛选的地址栏取值。 */
 export function statusFilterValue(value: AdminUserStatusFilter): string {
   switch (value) {
     case "all":

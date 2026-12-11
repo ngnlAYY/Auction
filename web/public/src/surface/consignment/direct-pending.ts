@@ -261,5 +261,4 @@ export function useDirectPending(onOutcome: (result: DirectOutcome) => void) {
   };
 }
 
-/** 免登录登记页共享的恢复状态。 */
 export type DirectPending = ReturnType<typeof useDirectPending>;

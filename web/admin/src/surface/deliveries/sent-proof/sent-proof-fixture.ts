@@ -151,7 +151,6 @@ export function firstOf<T>(entries: readonly T[]): T {
   return first;
 }
 
-/** 取出应当成功的证据组装结果。 */
 export function builtEvidence(value: AdminDeliveryDetailResponse, draft = filledDraft(value)) {
   const built = buildEvidence(value, draft);
   if (!built.ok) throw new Error(`证据组装失败：${built.error.kind}`);

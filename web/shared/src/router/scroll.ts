@@ -1,12 +1,10 @@
 // 页面提交后的片段定位与历史滚动恢复。
 
-/** 浏览器视口的滚动位置。 */
 export interface ScrollPosition {
   readonly x: number;
   readonly y: number;
 }
 
-/** 每个历史条目的落点。 */
 export type ScrollTarget =
   | { readonly kind: "position"; readonly position: ScrollPosition }
   | { readonly kind: "fragment"; readonly id: string };
@@ -29,7 +27,6 @@ export function hasFragmentTarget(id: string): boolean {
   return typeof document !== "undefined" && document.getElementById(id) !== null;
 }
 
-/** 视口是否仍在同一物理坐标。 */
 export function sameScrollPosition(left: ScrollPosition, right: ScrollPosition): boolean {
   return left.x === right.x && left.y === right.y;
 }

@@ -10,7 +10,6 @@ import { watchLocationWritten } from "./location-notice";
 import type { RouteDefinition, RouteMatch } from "./pattern";
 import { compileRoutes, isInternalHref, resolveRoute } from "./pattern";
 
-/** 客户端路由对象。 */
 export interface Router {
   /** 响应式读取当前匹配；未命中时返回 not-found 与解码后的路径段。 */
   current(): RouteMatch;
@@ -27,7 +26,6 @@ export interface Router {
   registerPreloader?(preload: (routeName: string) => void): () => void;
   /** 响应式读取当前历史条目标识；replace 保留标识，push 分配新标识。 */
   currentEntryKey(): string;
-  /** 新增历史记录并同步当前路由。 */
   push(href: string): void;
   /** 替换当前历史记录并同步当前路由。 */
   replace(href: string): void;
@@ -37,7 +35,6 @@ export interface Router {
   restoreScrollAfterCommit(): void;
 }
 
-/** 创建路由对象的路由表。 */
 export interface RouterOptions {
   readonly routes: readonly RouteDefinition[];
 }

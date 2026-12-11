@@ -89,7 +89,6 @@ export type SentProofIssue =
   | { readonly kind: "receipt" }
   | { readonly kind: "missing-observed-equipment-ids" };
 
-/** 草稿问题对应的当前语言文案。 */
 export function sentProofIssueMessage(issue: SentProofIssue): string {
   switch (issue.kind) {
     case "evidence":
@@ -129,7 +128,6 @@ export function sentProofIssueMessage(issue: SentProofIssue): string {
   }
 }
 
-/** 草稿问题归属的控件或汇总区。 */
 export function sentProofIssueFieldId(issue: SentProofIssue): string {
   switch (issue.kind) {
     case "evidence":
@@ -165,7 +163,6 @@ export interface SentProofRequest {
   readonly evidence: DeliverySentEvidence;
 }
 
-/** 操作员已确认的历史责任。 */
 export interface AcceptedResponsibilities {
   readonly collectedAssets: boolean;
   readonly priorUnboundAttempts: boolean;
@@ -192,12 +189,10 @@ export interface SentProofReview {
   readonly outcome: Result<ReviewedSentProof, SentProofPreviewError> | null;
 }
 
-/** 初始预览状态。 */
 export function sentProofReviewDefault(): SentProofReview {
   return { revision: 0n, pending: false, outcome: null };
 }
 
-/** 读取当前预览修订号。 */
 export function sentProofReviewRevision(review: SentProofReview): bigint {
   return review.revision;
 }

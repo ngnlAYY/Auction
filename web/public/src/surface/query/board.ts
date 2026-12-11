@@ -91,7 +91,6 @@ export function normalizeWorldQuery(value: string): string | null {
   return trimmed === "main" || trimmed === "isekai" ? trimmed : null;
 }
 
-/** 公开端实时连接状态。 */
 export type LiveConnectionState = "connecting" | "degraded" | "live" | "manual";
 
 /** 看板预览历史读取；当前拍卖与历史摘要分开，失败沿用页面可本地化的字符串。 */

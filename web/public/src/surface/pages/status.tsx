@@ -5,7 +5,6 @@
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 
-/** Public 服务说明页。 */
 export function page(): JSX.Element {
   return (
     <section class="public-status-page" aria-label={t("page-status-title")}>

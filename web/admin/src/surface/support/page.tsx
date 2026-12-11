@@ -30,7 +30,6 @@ interface SupportLoad {
   readonly result: Result<AdminPlayerSupportBundleResponse, string>;
 }
 
-/** 路由入口。 */
 export function page(): JSX.Element {
   const host = useAdminSessionHost();
   // 已应用的检索入口只由地址栏持有：提交 push、前进/后退由 hook 恢复，资源直接订阅它。

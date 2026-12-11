@@ -12,7 +12,6 @@ import { getItem, setItem } from "../storage";
 /** 主题偏好的 `localStorage` 键；Public 与 Admin 同源共享，不得重命名。 */
 const THEME_STORAGE_KEY = "hv.theme";
 
-/** 受支持的界面主题。 */
 export type Theme = "dark" | "light";
 
 /** 存储值与 `<html data-theme>` 属性值。 */

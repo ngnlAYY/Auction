@@ -16,7 +16,6 @@ export function setConfigLocale(locale: LocaleCode): void {
   language.set(locale);
 }
 
-/** 由测试局部提供的语言会话。 */
 export const configLocaleSession: LocaleSession = {
   current: language,
   selected: language,

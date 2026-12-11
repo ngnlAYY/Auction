@@ -20,7 +20,6 @@ export interface RuntimeConfigProjectionData {
 
 /** 运行配置测试的样本读取器；文本由测试文件自己从契约夹具目录读取。 */
 export interface RuntimeConfigFixtures {
-  /** 读取并检查一份运行配置样本。 */
   runtimeProjection(name: string): RuntimeConfigProjection;
   /** 默认后端投影；Rust 的 `default_response()` 同样取自这份样本。 */
   defaultProjection(): RuntimeConfigProjection;

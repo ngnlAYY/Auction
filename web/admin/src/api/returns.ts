@@ -120,7 +120,6 @@ const ADMIN_SETTLEMENT_RETURN_DETAIL_FIELD_POLICY = {
   ],
 } as const;
 
-/** 读取一页结算退件案件。 */
 export async function fetchSettlementReturns(
   host: AdminSessionHost,
   filters: SettlementReturnFilters,

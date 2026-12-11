@@ -71,11 +71,8 @@ function timeBoundError(issue: LocalTimeError): string {
 export interface DeliveryFiltersProps {
   /** 当前状态筛选（地址栏恢复后的值）。 */
   readonly status: string;
-  /** 收件人筛选草稿。 */
   readonly recipient: string;
-  /** 参考编号筛选草稿。 */
   readonly reference: string;
-  /** 模板筛选草稿。 */
   readonly template: string;
   /** 类别筛选草稿；空串表示全部类别。 */
   readonly category: string;
@@ -85,7 +82,6 @@ export interface DeliveryFiltersProps {
   readonly createdFrom: string;
   /** 创建时间上限草稿，保留地址栏的精确时刻直到编辑。 */
   readonly createdTo: string;
-  /** 状态选择变化时立即通知页面。 */
   readonly onStatusChange: (status: string) => void;
   /** 提交筛选时携带校验并裁剪后的草稿。 */
   readonly onFiltersChange: (filters: DeliveryFiltersDraft) => void;

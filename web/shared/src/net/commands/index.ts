@@ -30,7 +30,6 @@ interface FrozenCommand {
   readonly commandId: string;
 }
 
-/** 创建一套两阶段确认草稿状态。 */
 export function useConfirmCommand<P>(): ConfirmCommand<P> {
   const confirmation = createCell<P | null>(null);
   const frozen = createCell<FrozenCommand | null>(null);

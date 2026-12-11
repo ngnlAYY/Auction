@@ -28,7 +28,6 @@ export const PurchaseRejectionCodeV2Schema = v.picklist([
   "consignment_disabled",
   "outcome_unknown",
 ]);
-/** 购买拒绝码。 */
 export type PurchaseRejectionCodeV2 = v.InferOutput<typeof PurchaseRejectionCodeV2Schema>;
 
 const REJECTION_STATUS: Record<PurchaseRejectionCodeV2, number> = {
@@ -92,7 +91,6 @@ export const PurchaseReceiptV2Schema = v.pipe(
     order_state: v.literal("awaiting_payment"),
   }),
 );
-/** 购买回执。 */
 export type PurchaseReceiptV2 = v.InferOutput<typeof PurchaseReceiptV2Schema>;
 
 /**

@@ -25,12 +25,10 @@ export const LossCaseVersionSchema = v.pipe(
 
 /** 案件状态；只读状态，不授予付款或发行能力。 */
 export const LossCaseStateSchema = v.picklist(["opened", "reviewing", "closed"]);
-/** 案件状态。 */
 export type LossCaseState = v.InferOutput<typeof LossCaseStateSchema>;
 
 /** Admin 可追加的人工结果种类。 */
 export const LossCaseOutcomeKindSchema = v.picklist(["reviewing", "closed"]);
-/** 人工结果种类。 */
 export type LossCaseOutcomeKind = v.InferOutput<typeof LossCaseOutcomeKindSchema>;
 
 /** 案件的一条追加记录；版本 1 是开案（无依据与说明），其后的人工结果必须带依据与说明。 */
@@ -51,7 +49,6 @@ export const AdminLossOutcomeSchema = v.pipe(
       (basis_id === null) === (private_note === null),
   ),
 );
-/** 案件记录。 */
 export type AdminLossOutcome = v.InferOutput<typeof AdminLossOutcomeSchema>;
 
 /** Admin 按 position 查到的损失案件；证据只给来源与摘要，不给原文，也没有任何金额字段。 */
@@ -77,7 +74,6 @@ export const AdminLossCaseSchema = v.pipe(
     return latest !== undefined && latest.case_version === case_version && latest.state === state;
   }),
 );
-/** 损失案件。 */
 export type AdminLossCase = v.InferOutput<typeof AdminLossCaseSchema>;
 
 /** 人工结果请求的闭集线协议；不变量 1、6、7：稳定 UUIDv4、案件、预期案件版本、结果、依据与
@@ -105,7 +101,6 @@ export const LossCaseOutcomeReceiptSchema = v.pipe(
   }),
   v.check(({ case_version }) => case_version >= 2),
 );
-/** 人工结果回执。 */
 export type LossCaseOutcomeReceipt = v.InferOutput<typeof LossCaseOutcomeReceiptSchema>;
 
 const LOSS_PROOF_FIELDS = {
@@ -136,7 +131,6 @@ export const LossProofReceiptSchema = strictStruct({
   proof_id: ConsignmentUuidSchema,
   proof_digest: SHA256_HEX,
 });
-/** 灭失证据回执。 */
 export type LossProofReceipt = v.InferOutput<typeof LossProofReceiptSchema>;
 
 /** 灭失确认请求的闭集线协议。不变量 1、6、7：稳定 UUIDv4、预期 position 版本、独立证据 ID 与
@@ -163,5 +157,4 @@ export const PositionLossReceiptSchema = strictStruct({
   loss_case_id: ConsignmentUuidSchema,
   seller_receipt_id: ConsignmentUuidSchema,
 });
-/** 灭失确认回执。 */
 export type PositionLossReceipt = v.InferOutput<typeof PositionLossReceiptSchema>;

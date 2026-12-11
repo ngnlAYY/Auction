@@ -46,7 +46,7 @@ export function lotStatusLabel(status: string): string {
 }
 
 /**
- * 将 Admin API 的稳定错误码映射为当前语言的可操作提示（对应旧版 `errorKey(error)`）。
+ * 将 Admin API 的稳定错误码映射为当前语言的可操作提示。
  * 底层 HTTP 正文、数据库错误和浏览器异常不直接展示，服务端自然语言不作为跨语言契约。
  * 分类顺序：先匹配 Admin 业务码（含被基础层归入 Unauthenticated 的 `invalid_credentials`），
  * 未命中再走共享基础层 `baseApiErrorMessage` 的通用码 / `http_*` 兜底，最后落到通用兜底译文。
@@ -197,7 +197,6 @@ export type AdminActionFeedback =
   | { readonly kind: "success" }
   | { readonly kind: "error"; readonly code: string };
 
-/** 是否为成功反馈。 */
 export function adminActionFeedbackIsSuccess(feedback: AdminActionFeedback): boolean {
   return feedback.kind === "success";
 }

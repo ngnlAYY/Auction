@@ -6,7 +6,6 @@ import type { JSX } from "@solidjs/web";
 import { NumberField, SwitchField } from "..";
 import { ManagedSection } from ".";
 
-/** 论坛同步分组。 */
 export function ForumFields(): JSX.Element {
   return (
     <ManagedSection

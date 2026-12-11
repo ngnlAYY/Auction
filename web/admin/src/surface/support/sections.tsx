@@ -73,7 +73,6 @@ export function summary(bundle: AdminPlayerSupportBundleResponse): JSX.Element {
   );
 }
 
-/** 出价分区。 */
 export function bids(bids: readonly AdminPlayerSupportBidResponse[]): JSX.Element {
   return (
     <section class="admin-panel admin-support-section" aria-labelledby="support-bids-title">
@@ -122,7 +121,6 @@ export function bids(bids: readonly AdminPlayerSupportBidResponse[]): JSX.Elemen
   );
 }
 
-/** 成交分区。 */
 export function deals(deals: readonly AdminPlayerSupportDealResponse[]): JSX.Element {
   return (
     <section class="admin-panel admin-support-section" aria-labelledby="support-deals-title">
@@ -177,7 +175,6 @@ export function deals(deals: readonly AdminPlayerSupportDealResponse[]): JSX.Ele
   );
 }
 
-/** 义务分区。 */
 export function obligations(
   obligations: readonly AdminPlayerSupportObligationResponse[],
 ): JSX.Element {
@@ -257,7 +254,6 @@ export function obligations(
   );
 }
 
-/** 投递分区。 */
 export function deliveries(deliveries: readonly Delivery[]): JSX.Element {
   return (
     <section class="admin-panel admin-support-section" aria-labelledby="support-deliveries-title">
@@ -337,7 +333,6 @@ export function deliveries(deliveries: readonly Delivery[]): JSX.Element {
   );
 }
 
-/** 通知分区。 */
 export function notifications(
   notifications: readonly AdminPlayerSupportNotificationResponse[],
 ): JSX.Element {

@@ -38,7 +38,6 @@ export const EQUIPMENT_CATEGORY_CODES: readonly [
   ["hea", "Heavy", "Hea"],
 ];
 
-/** 终阶段代理限制的公开契约。 */
 export const PublicFinalRestrictionResponseSchema = struct({
   new_slow_proxy_allowed: v.boolean(),
   existing_slow_proxy_converted: v.boolean(),

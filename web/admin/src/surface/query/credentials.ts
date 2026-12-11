@@ -10,7 +10,6 @@ const PAGE_ONLY_KEYS: readonly string[] = ["page", "sort", "dir"];
 /** 凭据列表可排序列：标签、世界、类型、状态、上次检查时间。 */
 const CREDENTIALS_SORT_COLUMNS: readonly string[] = ["label", "world", "kind", "status", "checked"];
 
-/** 凭据列表的页码与排序。 */
 export interface PageQuery {
   /** 共享页码原语保留完整 `i64` 文本；不可请求的页码仍由 API 的 offset 上限拒绝。 */
   page: bigint;

@@ -44,7 +44,6 @@ import { evidenceKindLabel } from "./sent-proof/render";
 /** 投递动作弹窗的 DOM id；页面在提交被受理后据此关闭原生弹窗。 */
 export const DIALOG_ID = "delivery-action-dialog";
 
-/** 投递动作对话框属性。 */
 export interface DeliveryDialogProps {
   readonly delivery: Delivery;
   readonly kind: DeliveryDialogKind;
@@ -249,7 +248,6 @@ function useCancelButtonFocus(secondStep: () => boolean): CancelButtonFocus {
   };
 }
 
-/** 证据播报区属性。 */
 export interface DeliveryEvidenceStatusProps {
   readonly message: string | null;
 }
@@ -463,7 +461,6 @@ export function DeliveryConfirmationFacts(props: DeliveryConfirmationFactsProps)
   );
 }
 
-/** 对账证据候选属性。 */
 export interface ReconcileEvidenceCandidatesProps {
   readonly evidence: readonly DeliveryEvidence[];
 }

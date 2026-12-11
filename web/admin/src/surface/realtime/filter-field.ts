@@ -16,7 +16,6 @@ function filterValueDefault(): FilterValue {
   return { kind: "text", value: "" };
 }
 
-/** 用户编辑后的文本筛选。 */
 export function filterValueFromText(value: string): FilterValue {
   return { kind: "text", value };
 }

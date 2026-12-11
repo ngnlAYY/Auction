@@ -42,7 +42,6 @@ export type ConsignmentFilterQuery = Omit<ConsignmentCatalogQuery, "world">;
 /** 唯一可能带凭证片段的自由文本筛选；分类是闭集代码，不会携带。 */
 export type RejectedFilter = "name";
 
-/** 已激活的筛选条件标签项。 */
 export interface FilterChip {
   readonly key: string;
   readonly label: string;
@@ -64,17 +63,14 @@ export const DEFAULT_CONSIGNMENT_QUERY: ConsignmentFilterQuery = {
   pageSize: DEFAULT_PAGE_SIZE,
 };
 
-/** 允许筛选的挂单模式列表。 */
 export const MODES = ["direct", "consigned"] as const;
 
-/** 允许筛选的公开挂单状态列表。 */
 export const STATES: readonly ConsignmentPublicStateFilter[] = [
   "available",
   "awaiting_deposit",
   "displayed",
 ];
 
-/** 允许选择的排序方式列表。 */
 export const SORTS: readonly ConsignmentCatalogSort[] = [
   "updated_desc",
   "price_asc",
@@ -87,14 +83,12 @@ export const SORTS: readonly ConsignmentCatalogSort[] = [
 /** 单拍卖世界兜底按钮组展示的世界范围。 */
 export const WORLD_SCOPES: readonly WorldScope[] = ["all", "main", "isekai"];
 
-/** 公开状态筛选对应的译文键。 */
 export const STATE_FILTER_KEYS: Record<ConsignmentPublicStateFilter, string> = {
   available: "consignment-available",
   awaiting_deposit: "consignment-awaiting-deposit",
   displayed: "consignment-displayed",
 };
 
-/** 排序选项对应的译文键。 */
 export const SORT_LABEL_KEYS: Record<ConsignmentCatalogSort, string> = {
   updated_desc: "consignment-sort-updated-desc",
   price_asc: "consignment-sort-price-asc",

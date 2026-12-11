@@ -47,7 +47,6 @@ export class SocketStub extends EventTarget {
   }
 }
 
-/** 由服务端替身交付关闭事件。 */
 export function serverClose(socket: SocketStub, code: number): void {
   socket.readyState = SocketStub.CLOSED;
   socket.dispatchEvent(new CloseEvent("close", { code }));

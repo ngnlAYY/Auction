@@ -19,7 +19,6 @@ import { ListingModeSchema, ListingWorldSchema } from "./states";
 
 /** 留言发布者在买家线程中的角色。 */
 export const CommentAuthorRoleDtoSchema = v.picklist(["buyer", "seller"]);
-/** 留言发布者角色。 */
 export type CommentAuthorRoleDto = v.InferOutput<typeof CommentAuthorRoleDtoSchema>;
 
 /** 砍价记录的持久/有效状态。 */
@@ -31,17 +30,14 @@ export const OfferStateDtoSchema = v.picklist([
   "expired",
   "cancelled",
 ]);
-/** 砍价状态。 */
 export type OfferStateDto = v.InferOutput<typeof OfferStateDtoSchema>;
 
-/** 砍价被系统自动取消的原因。 */
 export const OfferCancelReasonDtoSchema = v.picklist([
   "listing_sold",
   "listing_inactive",
   "offers_disabled",
   "price_changed",
 ]);
-/** 砍价自动取消原因。 */
 export type OfferCancelReasonDto = v.InferOutput<typeof OfferCancelReasonDtoSchema>;
 
 /** 编辑挂单公开备注与允许砍价开关请求。 */
@@ -76,7 +72,6 @@ export const UpdateListingDetailsResponseSchema = v.pipe(
   }),
   v.check(({ disposition, changed }) => (disposition === "details_updated" ? changed : !changed)),
 );
-/** 编辑挂单详情成功回执。 */
 export type UpdateListingDetailsResponse = v.InferOutput<typeof UpdateListingDetailsResponseSchema>;
 
 /** 挂单下的单条公开问答留言 schema。 */
@@ -120,7 +115,6 @@ export const ListingCommentDtoSchema = v.pipe(
     );
   }),
 );
-/** 单条留言。 */
 export type ListingCommentDto = v.InferOutput<typeof ListingCommentDtoSchema>;
 
 /** 指定挂单对当前查看方可见的留言列表 schema。 */
@@ -128,10 +122,8 @@ export const ListingCommentsResponseSchema = strictStruct({
   listing_id: ConsignmentUuidSchema,
   comments: v.array(ListingCommentDtoSchema),
 });
-/** 留言列表响应。 */
 export type ListingCommentsResponse = v.InferOutput<typeof ListingCommentsResponseSchema>;
 
-/** 发送挂单留言或卖家回复请求。 */
 export interface CreateCommentRequest {
   command_id: string;
   body: string;
@@ -163,7 +155,6 @@ export const CreateCommentResponseSchema = v.pipe(
   }),
   v.check((dto) => dto.buyer_user_id === null || dto.buyer_user_id === dto.thread_id),
 );
-/** 创建留言成功回执。 */
 export type CreateCommentResponse = v.InferOutput<typeof CreateCommentResponseSchema>;
 
 /** 读侧展示的一条砍价记录 schema。 */
@@ -192,7 +183,6 @@ export const ListingOfferDtoSchema = v.pipe(
   }),
   v.check((offer) => offer.buyer_user_id !== offer.seller_user_id),
 );
-/** 单条砍价记录。 */
 export type ListingOfferDto = v.InferOutput<typeof ListingOfferDtoSchema>;
 
 /** 挂单下对当前用户可见的砍价列表 schema。 */
@@ -200,7 +190,6 @@ export const ListingOffersResponseSchema = strictStruct({
   listing_id: ConsignmentUuidSchema,
   offers: v.array(ListingOfferDtoSchema),
 });
-/** 挂单砍价列表响应。 */
 export type ListingOffersResponse = v.InferOutput<typeof ListingOffersResponseSchema>;
 
 /** 本人“我的砍价”页的双视角列表 schema。 */
@@ -208,10 +197,8 @@ export const MyOffersResponseSchema = strictStruct({
   received: v.array(ListingOfferDtoSchema),
   sent: v.array(ListingOfferDtoSchema),
 });
-/** 我的砍价双视角响应。 */
 export type MyOffersResponse = v.InferOutput<typeof MyOffersResponseSchema>;
 
-/** 买家发起砍价请求。 */
 export interface CreateOfferRequest {
   command_id: string;
   offered_price: number;
@@ -236,10 +223,8 @@ export const CreateOfferResponseSchema = strictStruct({
   offered_price: ListingPriceSchema,
   expires_at: ConsignmentTimestampSchema,
 });
-/** 发起砍价成功回执。 */
 export type CreateOfferResponse = v.InferOutput<typeof CreateOfferResponseSchema>;
 
-/** 买家撤回或卖家同意砍价请求。 */
 export interface OfferActionRequest {
   command_id: string;
 }
@@ -249,7 +234,6 @@ export const OfferActionRequestSchema = strictStruct({
   command_id: CommandUuidV4Schema,
 });
 
-/** 卖家拒绝砍价请求。 */
 export interface RejectOfferRequest {
   command_id: string;
   decision_note?: string | null;
@@ -280,7 +264,6 @@ export const OfferTransitionResponseSchema = v.pipe(
       (operation === "reject_offer" && disposition === "offer_rejected" && state === "rejected"),
   ),
 );
-/** 撤回或拒绝砍价成功回执。 */
 export type OfferTransitionResponse = v.InferOutput<typeof OfferTransitionResponseSchema>;
 
 /** 同意寄售砍价成功回执（同事务建 `Sale` 合同并进入 `sale_pending`）schema。 */
@@ -300,7 +283,6 @@ export const AcceptConsignedOfferResponseSchema = strictStruct({
   price: ListingPriceSchema,
   order_state: OrderStateV2Schema,
 });
-/** 同意寄售砍价回执。 */
 export type AcceptConsignedOfferResponse = v.InferOutput<typeof AcceptConsignedOfferResponseSchema>;
 
 /** 同意非寄售砍价成功回执 schema。 */
@@ -314,7 +296,6 @@ export const AcceptDirectOfferResponseSchema = strictStruct({
   state: v.literal("accepted"),
   offered_price: ListingPriceSchema,
 });
-/** 同意非寄售砍价回执。 */
 export type AcceptDirectOfferResponse = v.InferOutput<typeof AcceptDirectOfferResponseSchema>;
 
 /** `POST /api/v2/consignment/offers/{offer_id}/accept` 的 `data` schema。 */
@@ -322,5 +303,4 @@ export const AcceptOfferResponseSchema = v.union([
   AcceptConsignedOfferResponseSchema,
   AcceptDirectOfferResponseSchema,
 ]);
-/** 同意砍价回执联合。 */
 export type AcceptOfferResponse = v.InferOutput<typeof AcceptOfferResponseSchema>;

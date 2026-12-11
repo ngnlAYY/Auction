@@ -23,7 +23,6 @@ const LIST_FIELDS: readonly string[] = [
   "operations.schedule.early_bird.qualities",
 ];
 
-/** 按行输入的正整数列表。 */
 const NUMBER_LIST_FIELDS: readonly string[] = ["operations.schedule.early_bird.session_days"];
 
 const NUMBER_FIELDS: readonly string[] = [
@@ -195,7 +194,6 @@ export function submittedValue(path: string, input: string): Result<AdminJsonVal
   return err(null);
 }
 
-/** 所有可编辑输入路径。 */
 export function inputPaths(): readonly string[] {
   return [...TEXT_FIELDS, ...LIST_FIELDS, ...NUMBER_LIST_FIELDS, ...NUMBER_FIELDS];
 }

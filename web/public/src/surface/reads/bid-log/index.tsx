@@ -92,7 +92,6 @@ function BidLogRoundOption(props: {
   );
 }
 
-/** 公开竞价日志页。 */
 export function BidLog(): JSX.Element {
   const refreshGeneration = useContext(PublicRefreshGenerationContext);
   const routeStillOnPage = usePageRouteGuard("BidLog");

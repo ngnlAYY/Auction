@@ -16,7 +16,6 @@ const SESSION: AdminSession = Object.freeze({
   receivedAtMillis: 1_800_000_000_000,
 });
 
-/** 一次测试的认证会话宿主。 */
 export interface SessionHostFixture {
   readonly host: PendingCommandHost;
   setWritesAllowed(value: boolean): void;

@@ -61,7 +61,6 @@ export function fieldId(path: string): string {
   return `runtime-field-${path.replaceAll(".", "-")}`;
 }
 
-/** 整数输入的本地错误类别。 */
 export type NumberIssue = "integer" | "range";
 
 /** 数字控件错误文案；范围错误使用控件自身的上下界文本。 */

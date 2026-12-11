@@ -42,7 +42,6 @@ export const REPRICE = "Change asking price";
 export const WITHDRAW = "Cancel listing";
 export const PENDING_KEY = `hv.consignment.pending.${ALICE.user_id}`;
 export const OPERATIONS = ["register", "reprice", "withdraw"] as const;
-/** 寄售卖家的三种写操作。 */
 export type Operation = (typeof OPERATIONS)[number];
 /** 页面上的撤回按钮登记的是 v2 的 withdraw_deposit，其余与页面操作同名。 */
 export const STORED_OPERATION: Record<Operation, string> = {

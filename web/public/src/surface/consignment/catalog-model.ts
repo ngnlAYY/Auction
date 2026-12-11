@@ -15,7 +15,6 @@ import { listingModeKey } from "./labels";
 import { purchaseHref } from "./order-labels";
 import { consignmentLevelLabel, publicListingStateLabel } from "./read-view";
 
-/** 列表行展示所需的纯投影字段。 */
 export interface CatalogRowPresentation {
   readonly detailsHref: string;
   readonly notePreview: { readonly raw: string; readonly compact: string } | null;

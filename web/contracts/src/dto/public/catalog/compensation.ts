@@ -44,7 +44,6 @@ export const PublicCompensationResponseSchema = struct({
 
 export type PublicCompensationResponse = v.InferOutput<typeof PublicCompensationResponseSchema>;
 
-/** 成交撤销后对补偿池的冲正。 */
 export const PublicCompensationLotReversalResponseSchema = struct({
   /** 对池余额的带符号净变化：退回补偿减去冲回附加费。 */
   amount: integer,

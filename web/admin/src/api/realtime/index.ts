@@ -26,9 +26,7 @@ import {
 const REALTIME_PAGE_SIZE_MAX = 200;
 const REALTIME_MAX_OFFSET = 1_000_000;
 
-/** 实时事件页。 */
 export type RealtimeEventPage = AdminRealtimeEventListResponse;
-/** 实时积压页。 */
 export type RealtimeLagPage = AdminRealtimeLagListResponse;
 /** 实时失败页。 */
 export type RealtimeFailurePage = AdminRealtimeFailureListResponse;

@@ -4,7 +4,6 @@ import type { PublicSessionCurrentResponse as PublicSession } from "@auction/con
 import { getItem, setItem } from "@auction/web-shared/platform/storage";
 import { createUuidV4 } from "@auction/web-shared/platform/uuid";
 
-/** 唤醒其他标签页的会话修订键。 */
 export const PUBLIC_SESSION_CHANGE_STORAGE_KEY = "hv.public.session-revision";
 const PUBLIC_SESSION_LOGOUT_REVISION_STORAGE_KEY = "hv.public.session-logout-revision";
 const PUBLIC_SESSION_LOGOUT_UNKNOWN_REVISION_STORAGE_KEY =
@@ -29,7 +28,6 @@ export type SessionRefreshReason =
   | "cookie_changed"
   | LogoutReason;
 
-/** 外壳会话重读入口。 */
 export type PublicSessionCheckTrigger = (reason: SessionRefreshReason) => void;
 
 /** 权威成功响应确认当前身份；带预期用户的 409 只否定这一次请求的预期归属。 */

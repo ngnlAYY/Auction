@@ -27,17 +27,13 @@ export type EquipmentKindOptionDto = v.InferOutput<typeof EquipmentKindOptionDto
 
 /** 当前配置中已识别的有限兼容种类，不将语法可能组合枚举为确证选项。 */
 export const EquipmentBoundedKindOptionDtoSchema = strictStruct({
-  /** 领域解析后的完整规范名称。 */
   name: v.string(),
-  /** 领域确定的大类。 */
   category: v.string(),
   /** 领域确定的材质，引用单独的材质族。 */
   material: v.string(),
   /** 语义部位标识，与确证种类沿用同一闭集。 */
   slot: v.string(),
-  /** 该具体种类的推荐前缀。 */
   prefixes: v.pipe(v.array(v.string()), v.readonly()),
-  /** 该具体种类的推荐后缀。 */
   suffixes: v.pipe(v.array(v.string()), v.readonly()),
 });
 

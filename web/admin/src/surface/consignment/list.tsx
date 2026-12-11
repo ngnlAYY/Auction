@@ -42,7 +42,6 @@ import {
 } from "./presentation";
 import { type ListingQuery, useListingQuery } from "./query";
 
-/** 运营挂单列表的懒加载入口。 */
 export function page(): JSX.Element {
   const host = useAdminSessionHost();
   const query = useListingQuery();

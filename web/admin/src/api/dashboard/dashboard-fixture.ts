@@ -2,7 +2,6 @@
 
 import { decodeDashboardResponse } from "./decode";
 
-/** 未取得观测结果的分区。 */
 export function unknownSection() {
   return { status: "unknown", error_code: "source_unavailable" };
 }

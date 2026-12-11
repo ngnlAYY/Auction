@@ -39,7 +39,6 @@ export const ClosedReasonSchema = v.picklist([
   "season_closed",
 ]);
 
-/** 安全到期原因。 */
 export const ExpiredReasonSchema = v.picklist([
   "lookup_deadline",
   "display_expired",
@@ -64,7 +63,6 @@ export const IneligibleReasonSchema = v.picklist([
   "equipment_busy",
 ]);
 
-/** 未取得可信快照的终止原因。 */
 export const LookupFailedReasonSchema = v.picklist([
   "owner_missing",
   "equipment_not_found",
@@ -78,7 +76,6 @@ export const LookupFailedReasonSchema = v.picklist([
   "credential_unavailable",
 ]);
 
-/** 挂单终态的安全原因集合。 */
 export const ListingReasonSchema = v.picklist([
   ...ClosedReasonSchema.options,
   ...ExpiredReasonSchema.options,

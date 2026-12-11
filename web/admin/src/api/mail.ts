@@ -50,15 +50,11 @@ import {
   sendPreparedJsonWrite,
 } from "./transport";
 
-/** 入站邮件摘要。 */
 export type AdminMailIntake = AdminMailIntakeSummaryResponse;
 /** 入站邮件关联的 delivery 安全投影。 */
 export type AdminMailIntakeDelivery = AdminMailIntakeDeliveryResponse;
-/** 入站邮件详情。 */
 export type AdminMailIntakeDetail = AdminMailIntakeDetailResponse;
-/** 入站邮件列表的一页。 */
 export type AdminMailIntakePage = AdminMailIntakeListResponse;
-/** 邮件轮询状态。 */
 export type AdminMailPolling = AdminMailPollingResponse;
 
 /** 入站列表的服务端筛选；空串表示该维度不筛选。 */

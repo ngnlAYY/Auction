@@ -42,7 +42,6 @@ export const PublicFulfillmentStatusSchema = v.picklist([
   "unknown",
 ]);
 
-/** 履约进度所属的已结算场次。 */
 export const PublicFulfillmentAuctionResponseSchema = struct({
   id: v.string(),
   world: v.string(),
@@ -73,7 +72,6 @@ export const PublicFulfillmentLotResponseSchema = struct({
 
 export type PublicFulfillmentLotResponse = v.InferOutput<typeof PublicFulfillmentLotResponseSchema>;
 
-/** 履约进度编号页。 */
 export const PublicFulfillmentPageResponseSchema = struct({
   auction: PublicFulfillmentAuctionResponseSchema,
   lots: v.array(PublicFulfillmentLotResponseSchema),

@@ -42,7 +42,6 @@ const SCROLL_KEYS = new Set([
 ]);
 const queryWriters = new WeakMap<Window, QueryWriter>();
 
-/** 浏览器历史适配器。 */
 export interface WebHistory {
   currentRoute(): string;
   currentEntryKey(): string;

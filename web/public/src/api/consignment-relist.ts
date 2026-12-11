@@ -26,7 +26,6 @@ const RelistRequestSchema = strictStruct({
   command_id: CommandUuidV4Schema,
   expected_version: ListingVersionSchema,
 });
-/** 重列请求。 */
 export type RelistRequest = v.InferOutput<typeof RelistRequestSchema>;
 
 /** 重列回执，形状由契约包的 `RelistReceiptV2Schema` 定义。 */

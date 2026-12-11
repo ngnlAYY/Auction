@@ -33,7 +33,6 @@ export const AdminAlertEntryResponseSchema = strictStruct({
 /** 单条告警的安全投影；不含原始错误正文、收件人或凭据。 */
 export type AdminAlertEntryResponse = v.InferOutput<typeof AdminAlertEntryResponseSchema>;
 
-/** Admin 告警列表页。 */
 export const AdminAlertListResponseSchema = strictStruct({
   alerts: v.pipe(v.array(AdminAlertEntryResponseSchema), v.readonly()),
   page: integer,
@@ -43,7 +42,6 @@ export const AdminAlertListResponseSchema = strictStruct({
   resolved_total: integer,
 });
 
-/** 一页告警条目与页头分类计数。 */
 export type AdminAlertListResponse = v.InferOutput<typeof AdminAlertListResponseSchema>;
 
 /** webhook 投递的安全运营投影；不含冻结 JSON、收件人或凭据。 */
@@ -74,7 +72,6 @@ export const AdminAlertWebhookListResponseSchema = strictStruct({
 /** 确认告警请求；`command_id`、`reason` 缺失或为 `null` 时按空串处理。 */
 export interface AdminAlertAcknowledgeRequest {
   command_id: string;
-  /** 列表中所见的事件代数。 */
   incident_generation: number;
   reason: string;
 }
@@ -82,7 +79,6 @@ export interface AdminAlertAcknowledgeRequest {
 /** 静默告警请求；`command_id`、`reason`、`silence_seconds` 缺失或为 `null` 时按零值处理。 */
 export interface AdminAlertSilenceRequest {
   command_id: string;
-  /** 列表中所见的事件代数。 */
   incident_generation: number;
   reason: string;
   silence_seconds: number;
@@ -124,5 +120,4 @@ export const AdminPendingCountsResponseSchema = strictStruct({
   settlement_returns: optionalNullable(integer),
 });
 
-/** 导航待办计数。 */
 export type AdminPendingCountsResponse = v.InferOutput<typeof AdminPendingCountsResponseSchema>;

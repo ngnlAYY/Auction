@@ -13,16 +13,11 @@ import { sendGet } from "./clock";
 import { decodeErrorCode } from "./decoder";
 import { decodeCompensationLots, decodeCompensationPool } from "./decoder/catalog";
 
-/** 单件补偿池拍品。 */
 export type CompensationLot = PublicCompensationLotResponse;
-/** 补偿池拍品的一页。 */
 export type CompensationLotPage = PublicCompensationLotPageResponse;
-/** 补偿池页面的元数据。 */
 export type CompensationPoolPage = PublicCompensationResponse;
-/** 补偿池的轮次投影。 */
 export type CompensationRound = PublicCompensationRoundResponse;
 
-/** 读取公开补偿池的一页。 */
 export async function fetchCompensationPool(
   page: number,
   pageSize: number,

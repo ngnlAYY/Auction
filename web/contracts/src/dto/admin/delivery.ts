@@ -343,7 +343,6 @@ export type AdminDeliveryDispositionResponse = v.InferOutput<
   typeof AdminDeliveryDispositionResponseSchema
 >;
 
-/** 投递来源的结算义务摘要。 */
 export const AdminDeliveryObligationResponseSchema = strictStruct({
   obligation_id: v.string(),
   auction_id: v.string(),
@@ -384,7 +383,6 @@ export const AdminDeliveryDetailResponseSchema = strictStruct({
   /** 维护流程写入的可引用 Sent 证据，按观测时间倒序。 */
   evidence: v.pipe(v.array(AdminDeliveryEvidenceResponseSchema), v.readonly()),
   custody: AdminDeliveryCustodyResponseSchema,
-  /** 追加式处置事实，最新在前。 */
   dispositions: v.pipe(v.array(AdminDeliveryDispositionResponseSchema), v.readonly()),
   obligation: optionalNullable(AdminDeliveryObligationResponseSchema),
   recovery: optionalNullable(AdminDeliveryRecoveryResponseSchema),

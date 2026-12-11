@@ -17,5 +17,4 @@ export const LookupProgressSchema = strictStruct({
   paused: v.boolean(),
   deadline_at: ConsignmentTimestampSchema,
 });
-/** 本人可见的解析进度。 */
 export type LookupProgress = v.InferOutput<typeof LookupProgressSchema>;

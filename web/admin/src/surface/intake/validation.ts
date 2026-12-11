@@ -17,7 +17,6 @@ export interface IntakeFieldErrors {
   player: IntakeFieldIssue | null;
 }
 
-/** 建立无错误的录入字段状态。 */
 export function emptyIntakeFieldErrors(): IntakeFieldErrors {
   return { source: null, price: null, player: null };
 }
@@ -49,9 +48,7 @@ export type IntakeFieldIssue =
   | "required"
   | "invalid_json"
   | "invalid_price"
-  /** 服务端返回卖家已被拉黑。 */
   | "player_blacklisted"
-  /** 服务端返回装备冲突。 */
   | "equipment_conflict";
 
 function intakeFieldIssueMessage(issue: IntakeFieldIssue): string {

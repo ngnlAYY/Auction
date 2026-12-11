@@ -11,7 +11,6 @@ import { createEffect } from "solid-js";
 
 import { refreshPublicReads } from "./refresh";
 
-/** 一次渲染的对齐重读调度结果。 */
 export interface AlignmentReread {
   /** 自动对齐重读已用尽：快照仍不对齐，且场次与目录都已来自那次重读。 */
   readonly exhausted: Accessor<boolean>;
@@ -124,7 +123,6 @@ export function planAlignmentReread(
  * 目录快照与当前场次不对齐，且场次与目录都已来自为同一上下文发起的那次对齐重读：自动重读已
  * 用尽。重读刚排定、目录资源仍持有旧快照，或场次、目录仍有读取在途时都不算用尽：任一侧返回
  * 后都可能对齐，避免错误面板一闪而过。
- * 仅供测试使用：验证对齐重读是否已用尽。
  */
 export function alignmentRetryExhausted(
   aligned: boolean,

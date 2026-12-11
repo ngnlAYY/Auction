@@ -22,7 +22,6 @@ export type LotDetailFetchError = {
   readonly kind: "lot_detail_fetch_error" | "not_found";
 };
 
-/** 暂时未取得有效详情。 */
 export const LOT_DETAIL_FETCH_ERROR: LotDetailFetchError = { kind: "lot_detail_fetch_error" };
 
 /** 读取目录的一页；在可见时按服务端提示的时限最多自动补读一次。 */

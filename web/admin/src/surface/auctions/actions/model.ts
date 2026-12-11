@@ -84,7 +84,6 @@ const LIFECYCLE_ACTION_LABELS: Record<AdminAuctionLifecycleAction, () => string>
   "early-settlement": () => t("admin-auctions-action-early-settlement"),
 };
 
-/** 动作按钮的文案。 */
 export function lifecycleActionLabel(action: AdminAuctionLifecycleAction): string {
   return LIFECYCLE_ACTION_LABELS[action]();
 }
@@ -104,7 +103,6 @@ export function lifecycleActionButtonClass(action: AdminAuctionLifecycleAction):
   }
 }
 
-/** 确认对话框里提交按钮的文案。 */
 export function lifecycleActionSubmitLabel(action: AdminAuctionLifecycleAction): string {
   switch (action) {
     case "final-phase":
@@ -166,7 +164,6 @@ const LIFECYCLE_ACTION_CONFIRM_NOTE_LABELS: Record<AdminAuctionLifecycleAction, 
   "early-settlement": () => t("admin-auctions-confirm-early-settlement-note"),
 };
 
-/** 确认对话框的说明文案。 */
 export function lifecycleActionConfirmNote(action: AdminAuctionLifecycleAction): string {
   return LIFECYCLE_ACTION_CONFIRM_NOTE_LABELS[action]();
 }
@@ -177,7 +174,6 @@ const MAX_LIFECYCLE_REASON_BYTES = 1_024;
 /** 生命周期原因校验失败的原因，界面文案由 `lifecycleReasonIssueMessage` 映射。 */
 export type LifecycleReasonIssue = "required" | "too_long" | "control_character";
 
-/** 校验原因对应的界面文案。 */
 export function lifecycleReasonIssueMessage(issue: LifecycleReasonIssue): string {
   switch (issue) {
     case "required":
@@ -216,7 +212,6 @@ const LIFECYCLE_ACTION_SUCCESS_LABELS: Record<AdminAuctionLifecycleAction, () =>
   "early-settlement": () => t("admin-auctions-action-early-settlement-success"),
 };
 
-/** 动作成功后的顶部提示文案。 */
 function lifecycleActionSuccessLabel(action: AdminAuctionLifecycleAction): string {
   return LIFECYCLE_ACTION_SUCCESS_LABELS[action]();
 }

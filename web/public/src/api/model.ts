@@ -95,7 +95,6 @@ export function catalogLevelFilterMatchesLevel(
   return filter.includeUnleveled;
 }
 
-/** 目录表格所需的展示行。 */
 export interface CatalogRow {
   lotId: string;
   code: string;

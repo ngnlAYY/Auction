@@ -346,7 +346,6 @@ export function prepareAdminAlertSilence(
   );
 }
 
-/** 确认一条活动告警。 */
 export async function acknowledgeAdminAlert(
   host: AdminSessionHost,
   alertId: string,

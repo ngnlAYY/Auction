@@ -9,7 +9,6 @@ import type { PriceHistoryQuery } from "../../../../api/model";
 import { worldLabel } from "../../../board/world";
 import { historyDaysInMonth, historyIsValidDate, historyPriceParts } from "../values";
 
-/** 单条已生效的筛选标签。 */
 export interface HistoryActiveFilterChip {
   readonly key: string;
   readonly paramKey: string;

@@ -198,7 +198,6 @@ export function runtimeConfigFormToDocument(form: RuntimeConfigForm): Result<Adm
   return ok(document);
 }
 
-/** 仪表盘邮箱当前的完整投影。 */
 function mailboxesDocument(mailboxes: readonly RuntimeMailboxForm[]): AdminJsonValue[] {
   return mailboxes.map((mailbox) => ({
     world_id: mailbox.worldId,

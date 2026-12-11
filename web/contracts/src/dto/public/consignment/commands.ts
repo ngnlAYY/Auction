@@ -120,7 +120,6 @@ const STORED_COMMAND_HTTP_STATUS = {
   listing_limit_reached: 429,
 };
 
-/** 已仲裁并落账的安全结果码。 */
 export type StoredCommandCode = keyof typeof STORED_COMMAND_HTTP_STATUS;
 
 /** 首次业务状态、结果码和处置必须一致，外层 GET 状态不参与判定。 */

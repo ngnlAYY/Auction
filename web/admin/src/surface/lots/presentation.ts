@@ -31,7 +31,6 @@ export function parseStartPrice(value: string): number | null {
   return Number(parsed);
 }
 
-/** 拍品修改成功通知的展示文案。 */
 export function lotUpdateNoticeLabel(notice: LotUpdateNotice): string {
   switch (notice) {
     case "repriced":

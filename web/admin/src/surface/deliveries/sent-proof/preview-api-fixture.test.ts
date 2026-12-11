@@ -47,12 +47,10 @@ export async function withPreviewApi(
   }
 }
 
-/** 预览请求的可控回执。 */
 export function deferredPreview() {
   return Promise.withResolvers<Reply>();
 }
 
-/** Rust 的过期预览错误。 */
 export function stalePreview(): Result<never, AdminApiFailure> {
   return err(adminApiFailureClient("stale_delivery_state"));
 }

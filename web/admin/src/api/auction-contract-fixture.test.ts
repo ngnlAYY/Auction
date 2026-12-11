@@ -117,5 +117,4 @@ export async function requestFixture<T>(
 
 /** 公开命令写入前的会话复核回执。 */
 export const SESSION_REPLY: Reply = { body: JSON.stringify(TEST_SESSION_BODY) };
-/** 写入前的会话复核请求。 */
 export const SESSION_REQUEST = ["GET", "/api/v1/admin/session?include=server_time"] as const;

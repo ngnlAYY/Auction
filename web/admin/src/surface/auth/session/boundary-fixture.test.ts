@@ -21,7 +21,6 @@ import { step } from "./transition";
 export const A = sessionFixture("cookie-a", 900);
 /** 与 A 同账号、不同 token 的新代际。 */
 export const B = sessionFixture("cookie-b", 900);
-/** 已确认 Cookie 缺失。 */
 export const MISSING = { kind: "missing" } as const;
 /** 浏览器不可读取 Cookie。 */
 export const UNAVAILABLE = { kind: "unavailable" } as const;

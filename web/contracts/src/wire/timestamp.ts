@@ -90,7 +90,6 @@ function parseTwoDigitsAt(text: string, start: number): number {
   return d0 * 10 + d1;
 }
 
-/** 公历闰年。 */
 export function isLeapYear(year: number): boolean {
   return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
 }

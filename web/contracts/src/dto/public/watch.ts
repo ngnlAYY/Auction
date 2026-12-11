@@ -3,7 +3,6 @@
 import * as v from "valibot";
 import { integer, struct } from "../../wire";
 
-/** 单个装备的权威标记状态。 */
 export const PublicLotWatchResponseSchema = struct({
   lot_id: v.string(),
   watched: v.boolean(),

@@ -4,7 +4,6 @@
 
 import { createSignal } from "solid-js";
 
-/** 一份可读写的本地状态。 */
 export interface Cell<T> {
   /** 响应式读取：在 JSX、memo 与 effect 的 compute 中订阅后续写入。 */
   (): T;
@@ -22,7 +21,6 @@ export interface MutableState<T> {
   set(value: T): void;
 }
 
-/** 创建无订阅的本地可变状态。 */
 export function createMutableState<T>(initial: T): MutableState<T> {
   let current = initial;
   return {

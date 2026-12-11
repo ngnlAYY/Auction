@@ -16,7 +16,6 @@ export const PRICE_HISTORY_FETCH_ERROR: PriceHistoryFetchError = {
   kind: "price_history_fetch_error",
 };
 
-/** 价格历史页的缓存投影标识。 */
 const PRICE_HISTORY_CACHE_TYPE = "public_price_history_page";
 
 /** 按后端 parse_history_name_terms 的同一分隔符把多词或逗号分隔的装备名归一为单空格拼接，合并同义缓存键。 */

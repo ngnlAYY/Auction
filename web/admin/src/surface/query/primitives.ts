@@ -12,7 +12,6 @@ const I64_MAX_TEXT = "9223372036854775807";
 const I64_MIN_MAGNITUDE_TEXT = "9223372036854775808";
 const U64_MAX_TEXT = "18446744073709551615";
 
-/** 取某个键的首个值。 */
 export function pairValue(pairs: readonly QueryPair[], key: string): string | null {
   for (const [pairKey, value] of pairs) {
     if (pairKey === key) {

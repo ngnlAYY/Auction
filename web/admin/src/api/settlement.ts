@@ -75,7 +75,6 @@ const ADMIN_SETTLEMENT_REPORT_FIELD_POLICY: JsonFieldPolicy = {
   ],
 };
 
-/** 读取指定拍卖的结算报告。 */
 export async function fetchAdminSettlement(
   host: AdminSessionHost,
   auctionId: string,

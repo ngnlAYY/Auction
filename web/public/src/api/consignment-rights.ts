@@ -53,7 +53,6 @@ const COMMON_REJECTIONS: Readonly<Record<string, number>> = {
   ...PRE_LEDGER_COMMON_REJECTIONS,
   command_id_conflict: 409,
 };
-/** 权利写操作的种类。 */
 export type RightWrite = "locate" | "challenge" | "verify" | "claim";
 const REJECTIONS: Readonly<Record<RightWrite, Readonly<Record<string, number>>>> = {
   locate: COMMON_REJECTIONS,

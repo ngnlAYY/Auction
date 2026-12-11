@@ -39,7 +39,6 @@ export const EquipmentLevelSchema = v.union([
   strictStruct({ kind: v.literal("unassigned") }),
   strictStruct({ kind: v.literal("soulbound") }),
 ]);
-/** 白名单快照的展示等级。 */
 export type EquipmentLevel = v.InferOutput<typeof EquipmentLevelSchema>;
 
 const EQUIPMENT_NAME = consignmentTextSchema(512);
@@ -56,7 +55,6 @@ export const EquipmentStatSchema = strictStruct({
   value: STAT_NUMBER,
   base: requiredNullable(STAT_NUMBER),
 });
-/** 展示用属性数值。 */
 export type EquipmentStat = v.InferOutput<typeof EquipmentStatSchema>;
 
 /** 稳定命名的装备属性分组。 */
@@ -64,7 +62,6 @@ export const EquipmentStatGroupSchema = strictStruct({
   name: CATEGORY_OR_STAT_NAME,
   stats: v.pipe(v.array(EquipmentStatSchema), v.maxLength(MAX_STATS_PER_GROUP)),
 });
-/** 展示用属性分组。 */
 export type EquipmentStatGroup = v.InferOutput<typeof EquipmentStatGroupSchema>;
 
 /** 安全装备快照，公开、本人和运营视图共同使用。 */
@@ -86,5 +83,4 @@ export const EquipmentViewSchema = v.pipe(
       stat_groups.reduce((total, group) => total + group.stats.length, 0) <= MAX_STATS_TOTAL,
   ),
 );
-/** 供浏览器展示的装备白名单。 */
 export type EquipmentView = v.InferOutput<typeof EquipmentViewSchema>;

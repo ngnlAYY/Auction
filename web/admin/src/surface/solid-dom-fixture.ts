@@ -54,7 +54,6 @@ export function createComponent<P extends object>(
   return mountComponent((input: P) => untrack(() => component(input)), props, component.name);
 }
 
-/** 创建内存元素或静态文本节点。 */
 export function createElement(tag: string, props: Record<string, unknown> = {}): TestElement {
   return new TestElement(tag, props);
 }

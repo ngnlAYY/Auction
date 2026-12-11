@@ -161,7 +161,6 @@ export function parseColumnBits(value: string, maxLength: number): number | null
   return value.length <= maxLength && /^[1-9][0-9]*$/.test(value) ? Number(value) : null;
 }
 
-/** 位集中置位的个数。 */
 export function countBits(bits: number): number {
   let count = 0;
   for (let rest = bits; rest !== 0; rest &= rest - 1) {

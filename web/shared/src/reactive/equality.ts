@@ -1,7 +1,6 @@
 // 结构相等：对应迁移前派生值与依赖比较所用的按值相等。
 // 只比较 JSON 形状的数据（基本类型、数组、普通对象）与 Map/Set/Date；函数与其余对象按引用比较。
 
-/** 按值比较两份数据。 */
 export function structuralEquals(left: unknown, right: unknown): boolean {
   if (Object.is(left, right)) {
     return true;

@@ -85,7 +85,6 @@ export function createTooltipInteraction(
 
 const POPUP_EVENTS: readonly string[] = ["mouseenter", "mouseleave", "focusin", "focusout"];
 
-/** 浮层事件监听的生命周期守卫。 */
 export interface PopupListeners {
   dispose(): void;
 }

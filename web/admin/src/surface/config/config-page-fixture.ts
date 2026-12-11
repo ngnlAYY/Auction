@@ -140,7 +140,6 @@ export function noticeLine(
   );
 }
 
-/** 从实际挂载树按按钮文案定位。 */
 export function maybeButton(tree: TestElement, text: string): TestElement | null {
   return findElement(tree, (node) => node.tag === "button" && node.textContent.trim() === text);
 }

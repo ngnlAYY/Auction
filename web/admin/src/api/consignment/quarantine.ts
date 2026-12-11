@@ -348,7 +348,6 @@ export async function prepareAdminHold(
   };
 }
 
-/** 解除指定运营止售。 */
 export async function prepareAdminReleaseHold(
   host: AdminSessionHost,
   listingId: string,

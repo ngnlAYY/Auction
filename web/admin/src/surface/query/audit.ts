@@ -39,7 +39,6 @@ const AUDIT_SORT_COLUMNS: readonly string[] = [
   "result",
 ];
 
-/** 审计列表的筛选、页码与排序。 */
 export interface AuditQuery {
   readonly filter: AuditFilterState;
   /** 共享页码原语保留完整 `i64` 文本；不可请求的页码由 API 的 offset 上限拒绝。 */

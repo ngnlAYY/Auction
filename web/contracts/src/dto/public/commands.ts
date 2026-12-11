@@ -13,7 +13,6 @@ export interface PlaceBidRequest {
   amount: number;
 }
 
-/** Public 代理授权请求。 */
 export interface CreateProxyAuthorizationRequest {
   command_id: string;
   maximum_amount: number;

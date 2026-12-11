@@ -121,7 +121,6 @@ export function tickerAuction(
 export type TickerCountdown =
   /** 竞价期（live/final）数到计划截止。 */
   | { readonly kind: "closing"; readonly endsAt: string }
-  /** 预览期数到开拍。 */
   | { readonly kind: "opening"; readonly opensAt: string };
 
 /**

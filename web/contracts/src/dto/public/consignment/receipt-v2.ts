@@ -35,7 +35,6 @@ export const RelistReceiptV2Schema = v.pipe(
   // 重列是上代之后的新代，最小为 2。
   v.check(({ generation }) => generation >= 2),
 );
-/** 重列回执。 */
 export type RelistReceiptV2 = v.InferOutput<typeof RelistReceiptV2Schema>;
 
 /** 本人 v2 写命令入账的确定拒绝码闭集（购买、重列、撤回与预约）。 */

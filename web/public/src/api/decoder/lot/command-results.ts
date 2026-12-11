@@ -6,7 +6,6 @@ import { validUuid } from "@auction/web-shared/ui/validation";
 import { boolValue, int, object, positive, proxyMode, string, time } from "..";
 import { validQuota, validTransitions } from "../account";
 
-/** 校验竞价命令成功响应的外形。 */
 export function validBidCommand(value: unknown): boolean {
   const decoded = object(value);
   return decoded !== null && jsonKeysOnly(decoded, ["bid"], []) && validBidResult(decoded.bid);

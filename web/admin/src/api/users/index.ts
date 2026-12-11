@@ -62,7 +62,6 @@ function adminUserStatusFilterAsQuery(
   }
 }
 
-/** 获取 Admin 用户列表。 */
 export async function fetchAdminUsers(
   host: AdminSessionHost,
   name: string,
@@ -307,7 +306,6 @@ function matchesUserMutationAction(user: AdminUser, command: PreparedAdminUserMu
   }
 }
 
-/** 冻结拉黑命令的正文。 */
 function prepareAdminUserBlacklist(
   commandId: string,
   expectedStateVersion: number,
@@ -350,7 +348,6 @@ export function prepareAdminUserBlacklistOnce(
   };
 }
 
-/** 将用户加入黑名单。 */
 export async function blacklistAdminUser(
   host: AdminSessionHost,
   commandId: string,
@@ -384,7 +381,6 @@ export async function blacklistAdminUser(
   return ok(user);
 }
 
-/** 冻结解除拉黑命令的正文。 */
 function prepareAdminUserUnblacklist(
   commandId: string,
   expectedStateVersion: number,
@@ -424,7 +420,6 @@ export function prepareAdminUserUnblacklistOnce(
   };
 }
 
-/** 将用户移出黑名单。 */
 export async function unblacklistAdminUser(
   host: AdminSessionHost,
   commandId: string,

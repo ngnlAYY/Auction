@@ -6,12 +6,9 @@ import { unsignedInteger } from "../../../wire";
 
 /** 挂单创建时选定的不可变模式。 */
 export const ListingModeSchema = picklist(["direct", "consigned"]);
-/** 页面可选的挂单模式。 */
 export type ListingMode = InferOutput<typeof ListingModeSchema>;
 
-/** 寄售装备所属的两个世界。 */
 export const ListingWorldSchema = picklist(["main", "isekai"]);
-/** 寄售装备所属世界。 */
 export type ListingWorld = InferOutput<typeof ListingWorldSchema>;
 
 /** 寄售标价上限，以 main Credits 计。 */

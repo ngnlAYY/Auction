@@ -107,7 +107,6 @@ export function useAuctionOpeningRefresh(
 export interface PublicBidRefresh {
   /** 普通竞价的全局失效修订号，供不限定场次的资源使用。 */
   readonly revision: Cell<number>;
-  /** 本场最后一次通知的修订号。 */
   revisionFor(auctionId: string): number;
   /** 竞价事实已由唯一实时 owner 验证。 */
   notify(auctionId: string): void;

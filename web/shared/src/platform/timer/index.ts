@@ -13,7 +13,6 @@ function boundedDelay(milliseconds: number): number {
   return Math.min(Math.max(Math.trunc(milliseconds), 0), MAX_TIMEOUT_MILLIS);
 }
 
-/** 一次性定时等待句柄。 */
 export interface TimeoutFuture {
   /** 到时完成；取消后保持挂起。 */
   readonly promise: Promise<void>;

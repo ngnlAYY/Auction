@@ -34,7 +34,6 @@ export interface AdminPagination {
   readonly maxOffset: number | bigint;
   /** 手工多信号页面显式订阅数量，保留其既有 URL 同步协议。 */
   sizeSignal(): Cell<number>;
-  /** 当前已应用的数量。 */
   size(): number;
   /** 与 Rust `PartialEq` 对应：数量信号与偏好域都相同的句柄才视为同一个分页 owner。 */
   equals(other: AdminPagination): boolean;

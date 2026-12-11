@@ -3,10 +3,8 @@
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 
-/** 指标卡的数据可用性状态。 */
 export type MetricState = "unavailable" | "neutral" | "ok" | "warn" | "error";
 
-/** 渲染一张实时运维概览指标卡。 */
 export function metricCard(label: string, value: string, state: MetricState): JSX.Element {
   return (
     <div class="admin-realtime-metric" data-state={state}>

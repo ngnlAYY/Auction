@@ -291,7 +291,6 @@ export function NoteField(props: {
   );
 }
 
-/** 登录挂单的允许买家砍价开关。 */
 export function AllowOffersField(props: {
   readonly id: string;
   readonly checked: boolean;

@@ -197,7 +197,6 @@ export async function click(root: TestDocument | TestElement, label: string): Pr
   await settle();
 }
 
-/** 从真实表单派发提交事件。 */
 export async function submit(form: TestElement): Promise<void> {
   expect(form.tag).toBe("form");
   expect(typeof form.attributes.onSubmit).toBe("function");

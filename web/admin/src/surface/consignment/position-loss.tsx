@@ -46,7 +46,6 @@ const LOSS_ENTRY_STATES: ReadonlySet<PositionStateV2> = new Set([
   "reconcile",
 ]);
 
-/** 损失案件页的浏览器路径。 */
 export function lossCasePath(positionId: string): string {
   return `/consignment/positions/${positionId}/loss-case`;
 }

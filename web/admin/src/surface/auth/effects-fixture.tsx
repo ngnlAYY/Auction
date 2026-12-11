@@ -7,7 +7,6 @@ import type { useSession } from "./effects";
 import { AdminLogin } from "./login";
 import { AdminSessionHostContext } from "./shell";
 
-/** 登录表单外壳需要的会话句柄。 */
 export type SessionHandle = ReturnType<typeof useSession>;
 
 /** 已登出时挂载真实 `AdminLogin`；登录中或已认证时卸载表单。 */

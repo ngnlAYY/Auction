@@ -46,7 +46,6 @@ interface HistoryTableEntry {
   readonly page: PublicPriceHistoryListResponse;
 }
 
-/** 价格历史页面。 */
 export function History(): JSX.Element {
   const refreshGeneration = useContext(PublicRefreshGenerationContext);
   // 世界选项来自外壳控制器；本页只把选项交给筛选表单，按钮改变的是可提交的草稿。

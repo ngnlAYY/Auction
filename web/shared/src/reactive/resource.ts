@@ -8,7 +8,6 @@ import { createCell } from "./cell";
 import type { TaskContext, TaskHandle } from "./tasks";
 import { createTaskScope } from "./tasks";
 
-/** 读取任务的阶段。 */
 export type ResourceState = "pending" | "ready" | "stopped";
 
 /** 一份异步读取的结果与控制入口。 */
@@ -17,7 +16,6 @@ export interface TaskResource<T> {
   (): T | undefined;
   /** 不订阅地读取最近一次完成的结果。 */
   peek(): T | undefined;
-  /** 响应式读取当前阶段。 */
   state(): ResourceState;
   /** 取消在途任务，在本轮依赖提交时以最新值重新执行。 */
   restart(): void;

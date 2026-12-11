@@ -153,7 +153,6 @@ export const ADMIN_SETTLEMENT_RETURN_EVENT_KINDS = [
   "inbox_closed",
 ] as const;
 
-/** 案件事件种类。 */
 export type AdminSettlementReturnEventKind = (typeof ADMIN_SETTLEMENT_RETURN_EVENT_KINDS)[number];
 
 /** 持久 Take 的执行状态闭集（`settlement_return_actions.execution_state`）。 */
@@ -238,7 +237,6 @@ export type AdminSettlementReturnEventResponse = v.InferOutput<
   typeof AdminSettlementReturnEventResponseSchema
 >;
 
-/** 原义务的一次派发。 */
 export const AdminSettlementReturnDispatchResponseSchema = strictStruct({
   dispatch_no: uint32,
   delivery_id: v.string(),
@@ -260,7 +258,6 @@ export const AdminSettlementReturnTakeResponseSchema = strictStruct({
   delivery_id: requiredNullable(v.string()),
   delivery_status: requiredNullable(v.string()),
   failure_code: requiredNullable(v.string()),
-  /** 精确领回证明成立的时刻。 */
   proven_at: requiredNullable(v.string()),
 });
 
@@ -293,7 +290,6 @@ export const AdminSettlementReturnDetailResponseSchema = strictStruct({
   events: v.array(AdminSettlementReturnEventResponseSchema),
   dispatches: v.array(AdminSettlementReturnDispatchResponseSchema),
   take: requiredNullable(AdminSettlementReturnTakeResponseSchema),
-  /** 本案授权的补寄派发编号。 */
   resend_dispatch_no: requiredNullable(uint32),
   custody: requiredNullable(AdminSettlementReturnCustodyResponseSchema),
   allowed_actions: v.array(v.picklist(ADMIN_SETTLEMENT_RETURN_ACTIONS)),

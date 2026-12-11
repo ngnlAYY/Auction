@@ -33,7 +33,6 @@ export const AdminProxyEventPaginationResponseSchema = strictStruct({
   has_more: optionalNullable(v.boolean()),
 });
 
-/** Admin 代理历史响应。 */
 export const AdminProxyEventListResponseSchema = strictStruct({
   proxy_events: v.array(AdminProxyEventResponseSchema),
   pagination: AdminProxyEventPaginationResponseSchema,

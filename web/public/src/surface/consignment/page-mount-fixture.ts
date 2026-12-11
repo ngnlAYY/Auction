@@ -32,7 +32,6 @@ export function DOMText(node: unknown): string {
   return typeof node === "string" || typeof node === "number" ? String(node) : "";
 }
 
-/** 内存存储替身。 */
 export function storageOf(values: Map<string, string>) {
   return {
     getItem: (key: string) => values.get(key) ?? null,

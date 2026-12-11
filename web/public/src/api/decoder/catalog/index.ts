@@ -107,26 +107,22 @@ export function decodePriceHistoryPage(
   return decodeSuccess(response, PublicPriceHistoryListResponseSchema, validPriceHistoryPage);
 }
 
-/** 解码已发布规则文档。 */
 export function decodeRules(response: TransportResponse): Result<PublicRulesResponse, string> {
   return decodeSuccess(response, PublicRulesResponseSchema, validRules);
 }
 
-/** 解码公开黑名单编号页。 */
 export function decodeBlacklist(
   response: TransportResponse,
 ): Result<PublicBlacklistResponse, string> {
   return decodeSuccess(response, PublicBlacklistResponseSchema, validBlacklistPage);
 }
 
-/** 解码补偿池批次编号页。 */
 export function decodeCompensationPool(
   response: TransportResponse,
 ): Result<PublicCompensationResponse, string> {
   return decodeSuccess(response, PublicCompensationResponseSchema, validCompensationPool);
 }
 
-/** 解码单场逐件结算明细编号页。 */
 export function decodeCompensationLots(
   response: TransportResponse,
 ): Result<PublicCompensationLotPageResponse, string> {

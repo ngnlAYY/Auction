@@ -241,7 +241,6 @@ export function purchaseWriteRejected(error: ConsignmentOrderError): boolean {
   );
 }
 
-/** 本人订单页的筛选参数。 */
 export interface OwnedOrderQuery {
   readonly role: OrderRoleV2 | null;
   readonly world: ListingWorld | null;

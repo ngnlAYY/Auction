@@ -6,7 +6,6 @@ import type { JSX } from "@solidjs/web";
 import { NumberField, RuntimeGroup, SwitchField, TextField } from "..";
 import { ManagedSection } from ".";
 
-/** 邮件调度与处理预算分组。 */
 export function MailFields(): JSX.Element {
   return (
     <ManagedSection

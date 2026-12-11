@@ -77,7 +77,7 @@ function newState(auctionId: string, previewRevision: number): CacheState {
 }
 
 /**
- * 旧版单拍卖浏览器维护的有界实时防重与版本栅栏。
+ * 单拍卖浏览器维护的有界实时防重与版本栅栏。
  * `after` 是 stream cursor；event ID 与 bid fact identity 是两套独立防重键。发生事实冲突、
  * state/fact 回退或 sequence 缺口时清空局部事实缓存，但保留已确认的最大 cursor。
  */

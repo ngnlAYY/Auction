@@ -12,25 +12,20 @@ import { createTaskScope } from "../reactive/tasks";
 import { useRouter } from "./context";
 import type { RouteMatch, RouteParams, RouteQuery } from "./pattern";
 
-/** 页面组件收到的路由参数。 */
 export interface RoutePageProps {
   readonly params: RouteParams;
   readonly query: RouteQuery;
 }
 
-/** 可以直接渲染的页面组件。 */
 export type RoutePageComponent = Component<RoutePageProps>;
 
-/** 按需加载的页面函数。 */
 export type RoutePageLoader = () => Promise<RoutePageComponent>;
 
-/** 直接渲染的页面表项。 */
 export interface RouteComponentPage {
   readonly kind: "component";
   readonly component: RoutePageComponent;
 }
 
-/** 按需加载的页面表项。 */
 export interface RouteLazyPage {
   readonly kind: "lazy";
   readonly load: RoutePageLoader;
@@ -39,12 +34,10 @@ export interface RouteLazyPage {
 /** 路由名到页面表项的可辨识联合。 */
 export type RoutePage = RouteComponentPage | RouteLazyPage;
 
-/** 构造直接渲染的页面表项。 */
 export function pageComponent(component: RoutePageComponent): RouteComponentPage {
   return { kind: "component", component };
 }
 
-/** 构造按需加载的页面表项。 */
 export function lazyPage(load: RoutePageLoader): RouteLazyPage {
   return { kind: "lazy", load };
 }
@@ -105,7 +98,6 @@ function RoutePageHost(props: { readonly page: ShownPage }): JSX.Element {
   return <Page params={props.page.params} query={props.page.query} />;
 }
 
-/** 当前路由的页面出口。 */
 export function RouteOutlet(props: RouteOutletProps): JSX.Element {
   const router = useRouter();
   const tasks = createTaskScope();

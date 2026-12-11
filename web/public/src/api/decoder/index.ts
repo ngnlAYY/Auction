@@ -157,7 +157,6 @@ export function int(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) ? value : null;
 }
 
-/** 正安全整数。 */
 export function positive(value: unknown): boolean {
   const decoded = int(value);
   return decoded !== null && decoded > 0;
@@ -169,7 +168,6 @@ export function positivePageSize(value: unknown): boolean {
   return positive(value);
 }
 
-/** 非负安全整数。 */
 export function nonnegative(value: unknown): boolean {
   const decoded = int(value);
   return decoded !== null && decoded >= 0;
@@ -185,7 +183,6 @@ export function boolValue(value: unknown): boolean | null {
   return typeof value === "boolean" ? value : null;
 }
 
-/** 有限数字。 */
 function finite(value: unknown): boolean {
   return typeof value === "number" && Number.isFinite(value);
 }

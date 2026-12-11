@@ -26,7 +26,6 @@ export const PlaceBidResponseSchema = struct({
   bid: PlaceBidResultResponseSchema,
 });
 
-/** 账户投影中的最小装备信息。 */
 export const PublicOwnedEquipmentResponseSchema = struct({
   name: v.string(),
   category: v.string(),
@@ -48,13 +47,11 @@ export const PublicOwnedBidResponseSchema = struct({
 
 export type PublicOwnedBidResponse = v.InferOutput<typeof PublicOwnedBidResponseSchema>;
 
-/** 账户代理授权 quota。 */
 export const PublicOwnedProxyQuotaResponseSchema = struct({
   used: integer,
   limit: integer,
 });
 
-/** 账户代理授权的历史转换事实。 */
 export const PublicOwnedProxyTransitionResponseSchema = struct({
   transition_number: integer,
   kind: v.string(),
@@ -69,14 +66,12 @@ export const PublicOwnedProxyTransitionResponseSchema = struct({
   created_at: v.string(),
 });
 
-/** 账户代理授权当前可执行能力。 */
 export const PublicOwnedProxyCapabilitiesResponseSchema = struct({
   can_lower: v.boolean(),
   waiting: v.boolean(),
   at_maximum: v.boolean(),
 });
 
-/** 当前用户自己的代理授权投影。 */
 export const PublicOwnedProxyResponseSchema = struct({
   authorization_id: v.string(),
   auction_id: v.string(),

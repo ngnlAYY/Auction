@@ -107,7 +107,6 @@ export function findButton(document: TestDocument, label: string): TestElement |
   return document.querySelectorAll("button").find((node) => node.textContent === label) ?? null;
 }
 
-/** 查找测试接下来要操作的按钮。 */
 export function button(document: TestDocument, label: string): TestElement {
   const node = findButton(document, label);
   if (node === null) throw new Error(`找不到按钮「${label}」`);

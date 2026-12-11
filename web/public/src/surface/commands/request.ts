@@ -119,7 +119,6 @@ export function commandEntryMessage(command: SentCommand): string {
   return t(command.status.kind === "unknown" ? "command-lot-unresolved" : "bid-working");
 }
 
-/** 冻结命令类型的展示名。 */
 export function commandKindLabel(kind: CommandPayload["kind"]): string {
   switch (kind) {
     case "bid":

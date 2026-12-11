@@ -27,7 +27,6 @@ const LossCaseSchema = strictStruct({
   recorded_at: ConsignmentTimestampSchema,
   receipt_id: ConsignmentUuidSchema,
 });
-/** 损失案件回执。 */
 export type LossCase = v.InferOutput<typeof LossCaseSchema>;
 
 /** 读取本人某代管件的损失案件；回显的 position 必须是所请求的目标。 */

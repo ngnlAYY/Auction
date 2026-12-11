@@ -17,15 +17,12 @@ export const SELLER_ID = "10000000-0000-4000-8000-000000000002";
 export const COMMAND_ID = "10000000-0000-4000-8000-000000000003";
 /** 测试读取与写入共用的 API 集合路径。 */
 export const LISTINGS = "/api/v2/admin/consignment/listings";
-/** 当前挂单的详情路径。 */
 export const DETAIL = `${LISTINGS}/${LISTING_ID}`;
 /** 当前挂单的 v2 下架/止售路径。 */
 export const DELIST = `/api/v2/admin/consignment/listings/${LISTING_ID}/delist`;
 /** 当前挂单的 v2 解除止售路径。 */
 export const RELEASE_HOLD = `/api/v2/admin/consignment/listings/${LISTING_ID}/release-hold`;
-/** 当前挂单上有效止售的 ID。 */
 export const HOLD_ID = "10000000-0000-4000-8000-000000000004";
-/** 浏览器中的挂单详情路径。 */
 export const DETAIL_PAGE = `/consignment/listings/${LISTING_ID}`;
 /** 购买前可交易的脱敏装备白名单。 */
 export const SNAPSHOT: EquipmentView = {
@@ -107,7 +104,6 @@ export function adminDetail(
   return { record, conflicts: [], conflicts_truncated: false, ...other };
 }
 
-/** 已下架的无快照记录。 */
 export function delistedListing(reason: string): AdminListingV2 {
   return adminListing(
     {
@@ -248,7 +244,6 @@ interface NodeFinder<Node extends TextNode> {
   find(match: (node: Node) => boolean): Node | null;
 }
 
-/** 按文本整体匹配查找按钮。 */
 export function button<Node extends TextNode>(tree: NodeFinder<Node>, text: string) {
   return tree.find((node) => node.tag === "button" && node.textContent === text);
 }

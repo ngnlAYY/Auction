@@ -20,7 +20,6 @@ const BID_WHITESPACE = String.raw`[ \x09-\x0D]`;
 const BID_CONFIRMATION_ID = "public-bid-confirmation";
 const BID_BLOCKED_REASON_ID = "public-bid-blocked-reason";
 
-/** 普通出价输入的原生词法约束。 */
 export const BID_UNITS_PATTERN = `${BID_WHITESPACE}*[0-9]*${BID_WHITESPACE}*`;
 
 /** 普通竞价表单参数；已确认的输入交给外壳，关闭只清理当前界面。 */

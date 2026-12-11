@@ -32,7 +32,6 @@ import {
 } from "./transport";
 import { MAX_JSON_SAFE_INTEGER, validTrimmedText } from "./validation";
 
-/** 录入成功后的拍品安全投影。 */
 export type AdminIntakeResult = AdminIntakeResponse;
 
 /** 未决命令执行体复用的正文工厂；同一 `command_id` 的重试只会得到同一份文本。 */

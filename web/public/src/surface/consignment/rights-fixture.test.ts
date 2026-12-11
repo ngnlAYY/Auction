@@ -40,7 +40,6 @@ const load = solidRenderer({
   ],
 });
 
-/** 编译四个页面及其模板子树。 */
 export async function loadPages() {
   const { RightsPage }: typeof import("./rights") = await load("./rights.tsx");
   const { RelistPage }: typeof import("./relist") = await load("./relist.tsx");
@@ -61,7 +60,6 @@ export async function loadPages() {
   };
 }
 
-/** 会话存储替身。 */
 export function sessionMemory() {
   return new Map<string, string>();
 }

@@ -22,7 +22,6 @@ export type ApiResponse<T> = v.InferOutput<v.ObjectSchema<typeof ENVELOPE_ENTRIE
   data: T;
 };
 
-/** 进程就绪探针数据。 */
 export const HealthReadyDataSchema = struct({
   ready: v.boolean(),
 });

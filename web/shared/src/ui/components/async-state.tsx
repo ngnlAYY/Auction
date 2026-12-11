@@ -6,7 +6,6 @@ import { Show } from "solid-js";
 
 import { unreachable } from "../../result";
 
-/** 异步状态面板的三种语义。 */
 export type AsyncStateKind = "loading" | "error" | "empty";
 
 /** 异步状态面板的调用方文案与可选重试入口。 */

@@ -18,7 +18,6 @@ const AUCTIONS_KEYS: readonly string[] = ["world", "page", "sort", "dir"];
 /** 拍卖列表可排序列：场次号、状态、开拍时间、结拍时间。 */
 const AUCTIONS_SORT_COLUMNS: readonly string[] = ["sequence", "status", "open_at", "end_at"];
 
-/** 场次列表的筛选、页码与排序。 */
 export interface AuctionsQuery {
   /** 空串表示全部世界；合法值为 `main` / `isekai`。 */
   world: string;

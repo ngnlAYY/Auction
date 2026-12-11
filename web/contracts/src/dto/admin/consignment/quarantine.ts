@@ -26,7 +26,6 @@ export const QuarantineVersionSchema = v.pipe(
 
 /** 隔离投影的持久态。 */
 export const QuarantineStateSchema = v.picklist(["active", "released"]);
-/** 隔离状态。 */
 export type QuarantineState = v.InferOutput<typeof QuarantineStateSchema>;
 
 /** 隔离责任码；逐字对齐领域枚举 `QuarantineReason` 的 12 个码。 */
@@ -44,25 +43,21 @@ export const QuarantineReasonSchema = v.picklist([
   "unsafe_return_shape",
   "suspected_system_rts",
 ]);
-/** 隔离原因。 */
 export type QuarantineReason = v.InferOutput<typeof QuarantineReasonSchema>;
 
 /** Admin 在隔离详情上可执行的后续动作。 */
 export const QuarantineActionSchema = v.picklist(["recheck", "release"]);
 
-/** 脱敏清单中的附件种类。 */
 export const QuarantineObservationItemKindSchema = v.picklist([
   "equipment",
   "credits",
   "cod",
   "unknown",
 ]);
-/** 观察项种类。 */
 export type QuarantineObservationItemKind = v.InferOutput<
   typeof QuarantineObservationItemKindSchema
 >;
 
-/** 隔离解除的六种最终决定。 */
 export const QuarantineDecisionKindSchema = v.picklist([
   "accept",
   "return",
@@ -71,7 +66,6 @@ export const QuarantineDecisionKindSchema = v.picklist([
   "auction_return_case",
   "auction_recovery_return",
 ]);
-/** 解除决定种类。 */
 export type QuarantineDecisionKind = v.InferOutput<typeof QuarantineDecisionKindSchema>;
 
 const EXTERNAL_MID = v.pipe(v.string(), v.regex(/^[1-9][0-9]{0,31}$/u));
@@ -120,7 +114,6 @@ export const QuarantineObservationSchema = v.pipe(
       items.every(({ ordinal }) => ordinal <= attachment_count),
   ),
 );
-/** 观察安全投影。 */
 export type QuarantineObservation = v.InferOutput<typeof QuarantineObservationSchema>;
 
 function isAcceptListings(listings: readonly v.InferOutput<typeof ListingStampV2Schema>[]) {
@@ -175,7 +168,6 @@ export const QuarantineReleaseOutcomeSchema = v.union([
   strictStruct(RELEASE_BRANCH_ENTRIES.auction_recovery_return),
 ]);
 
-/** 已解除隔离的最终决定记录。 */
 export const QuarantineReleaseRecordSchema = strictStruct({
   release_id: ConsignmentUuidSchema,
   decision_id: ConsignmentUuidSchema,
@@ -223,7 +215,6 @@ export const QuarantineDetailSchema = v.pipe(
     );
   }),
 );
-/** 隔离详情。 */
 export type QuarantineDetail = v.InferOutput<typeof QuarantineDetailSchema>;
 
 const RELEASE_COMMON = {
@@ -248,7 +239,6 @@ export const QuarantineReleaseReceiptSchema = v.union([
   strictStruct({ ...RELEASE_COMMON, ...RELEASE_BRANCH_ENTRIES.auction_return_case }),
   strictStruct({ ...RELEASE_COMMON, ...RELEASE_BRANCH_ENTRIES.auction_recovery_return }),
 ]);
-/** 解除隔离回执。 */
 export type QuarantineReleaseReceipt = v.InferOutput<typeof QuarantineReleaseReceiptSchema>;
 
 /** Admin 重查隔离。不变量 1、6：稳定 UUIDv4 与预期版本。 */
@@ -272,7 +262,6 @@ export const QuarantineRecheckReceiptSchema = strictStruct({
   quarantine_id: ConsignmentUuidSchema,
   work_id: ConsignmentUuidSchema,
 });
-/** 重查回执。 */
 export type QuarantineRecheckReceipt = v.InferOutput<typeof QuarantineRecheckReceiptSchema>;
 
 /** Admin 解除隔离。不得提供跳过证明的 force 字段。 */

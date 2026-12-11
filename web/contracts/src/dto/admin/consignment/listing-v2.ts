@@ -29,13 +29,11 @@ export const PositionStateV2Schema = v.picklist([
   "season_ended",
   "lost",
 ]);
-/** position 状态。 */
 export type PositionStateV2 = v.InferOutput<typeof PositionStateV2Schema>;
 
 /** 服务器允许 Admin 对挂单执行的动作。 */
 export const AdminListingActionV2Schema = v.picklist(["delist", "release_hold"]);
 
-/** 尚未解除的运营止售。 */
 export const AdminHoldV2Schema = strictStruct({
   hold_id: ConsignmentUuidSchema,
   set_at: ConsignmentTimestampSchema,
@@ -48,7 +46,6 @@ export const AdminPositionV2Schema = strictStruct({
   version: ListingVersionSchema,
   generation: requiredNullable(ListingGenerationSchema),
 });
-/** position 摘要。 */
 export type AdminPositionV2 = v.InferOutput<typeof AdminPositionV2Schema>;
 
 /** 可运营下架的有效状态：未代管与在库件，已终结或处置中的件不可下架。

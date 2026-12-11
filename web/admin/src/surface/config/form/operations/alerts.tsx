@@ -7,7 +7,6 @@ import { adminWorldLabel } from "../../../presentation";
 import { NumberField, SelectField, SwitchField, TextField } from "..";
 import { ManagedSection } from ".";
 
-/** 运维告警分组。 */
 export function AlertsFields(): JSX.Element {
   return (
     <ManagedSection

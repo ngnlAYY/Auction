@@ -1,6 +1,5 @@
 // Public 与 Admin 共用的金额、持有时间与 ppm 文本格式化。
 
-/** 金额简称的分母：百万、十亿。 */
 const MILLION = 1_000_000;
 const BILLION = 1_000_000_000;
 
@@ -20,7 +19,6 @@ export function formatCreditAmount(value: number): string {
   return `${formatThousands(value)}c`;
 }
 
-/** 带完整千分位与正负号的金额。 */
 export function formatCreditAmountFull(value: number): string {
   return formatThousands(value);
 }

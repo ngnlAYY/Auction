@@ -79,10 +79,8 @@ export const AdminOrderV2Schema = v.pipe(
   }),
   v.check((order) => stagesMatch(order.kind, order)),
 );
-/** Admin 订单。 */
 export type AdminOrderV2 = v.InferOutput<typeof AdminOrderV2Schema>;
 
-/** Admin 订单分页。 */
 export const AdminOrderPageV2Schema = listingPageSchema(AdminOrderV2Schema);
 
 const FENCE = v.pipe(integer, v.minValue(1));
@@ -171,8 +169,6 @@ export const OrderEvidenceItemV2Schema = v.union([
     requested_at: ConsignmentTimestampSchema,
   }),
 ]);
-/** 订单证据条目。 */
 export type OrderEvidenceItemV2 = v.InferOutput<typeof OrderEvidenceItemV2Schema>;
 
-/** 订单证据分页。 */
 export const OrderEvidencePageV2Schema = listingPageSchema(OrderEvidenceItemV2Schema);

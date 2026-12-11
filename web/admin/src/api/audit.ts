@@ -66,9 +66,7 @@ const AUDIT_PAGE_FIELD_POLICY: JsonFieldPolicy = {
 
 const I64_MAX = 9_223_372_036_854_775_807n;
 
-/** 单条审计安全投影。 */
 export type AdminAuditRecord = AdminAuditRecordResponse;
-/** 一页审计安全投影。 */
 export type AdminAuditPage = AdminAuditResponse;
 
 /** 审计查询的文本筛选；时间字段保留本地时间或带偏移的旧值，发送前再规范化。 */

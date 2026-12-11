@@ -1,6 +1,5 @@
 // 可失败操作的返回值：预期内的失败作为值返回，不用异常表达。
 
-/** 成功结果。 */
 export interface Ok<T> {
   readonly ok: true;
   readonly value: T;
@@ -15,7 +14,6 @@ export interface Err<E> {
 /** 成功或失败二选一；用 `result.ok` 收窄后读取 `value` 或 `error`。 */
 export type Result<T, E> = Ok<T> | Err<E>;
 
-/** 构造成功结果。 */
 export function ok<T>(value: T): Ok<T> {
   return { ok: true, value };
 }

@@ -46,7 +46,6 @@ export interface AdminRenameRevertRequest {
   expected_state_version: number;
 }
 
-/** Admin 用户安全响应。 */
 export const AdminUserResponseEntries = {
   id: v.string(),
   username: v.string(),

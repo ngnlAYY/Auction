@@ -17,7 +17,6 @@ import {
 } from ".";
 import { type CommandSource, createCommandReload } from "./sources";
 
-/** 已挂载来源页及其命令入口。 */
 export interface PendingSourceFixture {
   readonly reload: Cell<number>;
   readonly gate: PendingCommandGate | null;

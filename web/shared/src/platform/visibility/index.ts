@@ -121,7 +121,6 @@ function visibilityHandle(state: VisibilityState): PageVisibility {
   };
 }
 
-/** 创建一份页面可见性状态。 */
 export function createPageVisibility(): PageVisibility {
   return visibilityHandle({ hidden: false, waiters: new Set(), listener: null });
 }

@@ -5,7 +5,6 @@ import { t } from "@auction/web-shared/ui/i18n";
 
 import type { PublicConnectionState } from "./board/realtime";
 
-/** 顶栏徽章从页头七态取文案。 */
 export function publicConnectionMessage(state: PublicConnectionState): string {
   switch (state) {
     case "connecting":

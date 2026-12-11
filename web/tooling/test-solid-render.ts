@@ -6,7 +6,6 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { transform } from "@solidjs/compiler";
 
-/** 一个夹具的渲染虚拟模块设置。 */
 export interface SolidRendererOptions {
   /** 虚拟模块命名空间，各夹具互不相同。 */
   readonly namespace: string;
@@ -18,7 +17,6 @@ export interface SolidRendererOptions {
   readonly runtime: string;
   /** 改写指向绝对路径 `dependency` 的动态导入，`target` 是已改写的说明符字面量。 */
   readonly dynamicImport?: (dependency: string, target: string) => string;
-  /** 加在每个编译产物开头的语句。 */
   readonly prelude?: string;
 }
 

@@ -103,7 +103,6 @@ export type QuerySerializer<T> = (value: T) => readonly QueryPair[];
 /** 全部 query 键值对 → 状态的解析器（挂载初值与导航恢复共用）。 */
 export type QueryParser<T> = (pairs: readonly QueryPair[]) => T;
 
-/** 随地址栏双向同步的状态句柄。 */
 export interface QueryState<T> {
   /** 当前状态；挂载、同页导航与浏览器前进/后退时取自地址栏。 */
   readonly state: Cell<T>;

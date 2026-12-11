@@ -39,7 +39,6 @@ export interface LotLinkLocation {
 /** 冻结位置绑定到发起解析的导航，允许同次解析失败后重试。 */
 export const LotLinkLocationContext = createContext<Cell<LotLinkLocation | null>>();
 
-/** 看板对直达请求的处置。 */
 export type LotViewDisposition =
   /** 看板还没落到目标位置（世界仍在同步，或目录页尚未读出）：保留请求。 */
   | "wait"

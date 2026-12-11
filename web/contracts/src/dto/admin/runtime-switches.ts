@@ -12,12 +12,9 @@ export const RuntimeSwitchIntentDtoSchema = strictStruct({
   revision: integer,
   /** 最新动作；未设置为空。 */
   operation: optionalNullable(v.string()),
-  /** 最新 set 的值。 */
   value: optionalNullable(jsonValue),
   expires_at: optionalNullable(timestamp),
-  /** 操作者声明。 */
   actor_id: optionalNullable(v.string()),
-  /** 实际入口。 */
   entrypoint: optionalNullable(v.string()),
   reason: optionalNullable(v.string()),
 });
@@ -27,24 +24,18 @@ export type RuntimeSwitchIntentDto = v.InferOutput<typeof RuntimeSwitchIntentDto
 /** Admin 当前实际使用的值，与数据库意图分开显示。 */
 export const RuntimeSwitchAppliedDtoSchema = strictStruct({
   name: v.string(),
-  /** 实际观察版本。 */
   revision: integer,
-  /** TOML 启动基线。 */
   toml_baseline: jsonValue,
   effective_value: jsonValue,
-  /** 是否使用数据库覆盖。 */
   overridden: v.boolean(),
 });
 
 /** 本接口只证明 Admin 自身应用情况，不冒充其他角色确认。 */
 export const RuntimeSwitchListResponseSchema = strictStruct({
-  /** 本次意图查询的数据库时间。 */
   database_time: timestamp,
-  /** 数据库最新事实投影。 */
   database_intent: v.array(RuntimeSwitchIntentDtoSchema),
   /** Admin 最后成功快照年龄；空值为从未读取成功。 */
   admin_last_success_age_seconds: optionalNullable(float),
-  /** Admin 实际值。 */
   admin_applied: v.array(RuntimeSwitchAppliedDtoSchema),
 });
 
@@ -63,7 +54,6 @@ export interface AdminExternalAccessPauseRequest {
   paused: boolean;
   /** 暂停的绝对 UTC 期限；恢复时必须为空。 */
   expires_at: string | null;
-  /** 单行非敏感原因。 */
   reason: string;
 }
 
@@ -81,7 +71,6 @@ export interface AdminConsignmentMmNotificationsRequest {
   expected_revision: number;
   /** `true` 为开启总开关，`false` 为关闭总开关。 */
   enabled: boolean;
-  /** 单行非敏感原因。 */
   reason: string;
 }
 

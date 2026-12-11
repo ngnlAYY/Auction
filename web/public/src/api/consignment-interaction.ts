@@ -344,7 +344,6 @@ export async function createListingOffer(
     : result;
 }
 
-/** 买家撤回自己的待决砍价。 */
 export async function withdrawListingOffer(
   userId: string,
   offerId: string,

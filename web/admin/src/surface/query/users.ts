@@ -33,7 +33,6 @@ const USERS_SORT_COLUMNS: readonly string[] = [
   "created_at",
 ];
 
-/** 用户列表的筛选、页码与排序。 */
 export interface UsersQuery {
   /** 用户名筛选；空串表示不过滤。 */
   name: string;

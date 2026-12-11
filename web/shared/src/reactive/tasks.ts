@@ -12,19 +12,15 @@ export interface TaskContext {
   readonly signal: AbortSignal;
 }
 
-/** 单个任务的句柄。 */
 export interface TaskHandle {
   /** 取消任务：中止 signal，之后 alive() 为 false。重复调用无副作用。 */
   cancel(): void;
-  /** 任务体已返回、抛出或被取消。 */
   finished(): boolean;
 }
 
-/** 宿主的任务集合。 */
 export interface TaskScope {
   /** 启动一个任务；宿主已销毁时不执行任务体，返回已结束的句柄。 */
   spawn(task: (context: TaskContext) => Promise<void>): TaskHandle;
-  /** 宿主是否仍然存活。 */
   alive(): boolean;
 }
 

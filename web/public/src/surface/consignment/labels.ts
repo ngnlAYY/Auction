@@ -177,7 +177,6 @@ function isMappedWriteCode(code: string): code is keyof typeof WRITE_ERROR_KEYS 
   return Object.hasOwn(WRITE_ERROR_KEYS, code);
 }
 
-/** 挂单模式的译文键。 */
 export function listingModeKey(mode: ListingMode): string {
   return MODE_KEYS[mode];
 }
@@ -187,7 +186,6 @@ export function listingStateKey(state: ListingStateV2): string | null {
   return STATE_KEYS[state];
 }
 
-/** 挂单视图的译文键。 */
 export function listingViewKey(kind: ListingViewV2["kind"]): string {
   return VIEW_KEYS[kind];
 }
@@ -207,7 +205,6 @@ export function listingWriteErrorKey(code: string): string | null {
   return isMappedWriteCode(code) ? WRITE_ERROR_KEYS[code] : null;
 }
 
-/** 砍价状态的译文键。 */
 export function offerStateKey(state: OfferStateDto): string {
   return OFFER_STATE_KEYS[state];
 }
@@ -222,7 +219,6 @@ export function ownedViewBadgeClass(kind: ListingViewV2["kind"]): string {
   return `public-consignment-badge public-consignment-badge--${VIEW_BADGE_TONES[kind]}`;
 }
 
-/** 砍价状态的语义徽标样式类。 */
 export function offerStateBadgeClass(state: OfferStateDto): string {
   return `public-consignment-badge public-consignment-badge--${OFFER_STATE_BADGE_TONES[state]}`;
 }

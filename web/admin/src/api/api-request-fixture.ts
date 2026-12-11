@@ -186,7 +186,6 @@ export function registerTestHost(
 export interface MemoryWriteFetch {
   /** 按到达顺序记录的请求地址，包含会话复核 GET。 */
   readonly requests: string[];
-  /** 首个业务请求到达时兑现。 */
   readonly writeStarted: Promise<void>;
   restore(): void;
 }

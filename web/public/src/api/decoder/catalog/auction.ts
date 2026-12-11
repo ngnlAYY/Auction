@@ -195,7 +195,6 @@ function validAuctionSummary(
   return sold !== null && unsold !== null && lotCount !== null && sold + unsold <= lotCount;
 }
 
-/** 校验编号页的三个基础字段。 */
 export function validNumberedPage(value: JsonObject): boolean {
   return positive(value.page) && positivePageSize(value.page_size) && nonnegative(value.total);
 }

@@ -8,7 +8,6 @@ import type {
   AdminDeliveryEvidenceResponse as DeliveryEvidence,
 } from "@auction/contracts/dto/admin/delivery";
 
-/** 人工证明可以引用的证据种类。 */
 export const SELECTABLE_EVIDENCE_KINDS: readonly string[] = [
   "mailbox_sweep",
   "sent_reference_sighting",

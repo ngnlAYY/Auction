@@ -115,7 +115,6 @@ function isMappedWriteCode(code: string): code is keyof typeof WRITE_ERROR_KEYS 
   return Object.hasOwn(WRITE_ERROR_KEYS, code);
 }
 
-/** 挂单模式的译文键。 */
 export function listingModeKey(mode: ListingMode): string {
   return MODE_KEYS[mode];
 }
@@ -125,7 +124,6 @@ export function listingStateKey(state: ListingStateV2): string {
   return STATE_KEYS[state];
 }
 
-/** 挂单视图的译文键。 */
 export function listingViewKey(kind: ListingViewV2["kind"]): string {
   return VIEW_KEYS[kind];
 }

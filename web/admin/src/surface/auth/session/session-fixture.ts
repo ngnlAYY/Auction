@@ -78,7 +78,6 @@ export function apply(
   return step(state, event, fixture.cookie, now);
 }
 
-/** 构造一次成功的会话读取回执。 */
 export function readOk(fixture: SessionFixture, ticket: Ticket): Event {
   return {
     kind: "read_finished",
@@ -130,7 +129,6 @@ export function startRenewalAt(
   ];
 }
 
-/** 在 NOW 上推进一次续期。 */
 export function startRenewal(fixture: SessionFixture, state: State): readonly [State, Ticket] {
   return startRenewalAt(fixture, state, NOW);
 }
@@ -165,12 +163,10 @@ export function issuedTicket(
   return ticket;
 }
 
-/** 首次读取的票号。 */
 export function readTicket(effects: readonly Effect[]): Ticket {
   return issuedTicket(effects, (effect) => (effect.kind === "read" ? effect.ticket : null));
 }
 
-/** 注销请求的票号。 */
 export function logoutTicket(effects: readonly Effect[]): Ticket {
   return issuedTicket(effects, (effect) => (effect.kind === "logout" ? effect.ticket : null));
 }
@@ -190,7 +186,6 @@ export function armedTimer(effects: readonly Effect[], timer: Timer): readonly [
   return armed;
 }
 
-/** 本次副作用里广播结束的次数。 */
 export function countNotices(effects: readonly Effect[]): number {
   return effects.filter((effect) => effect.kind === "broadcast_ended").length;
 }
@@ -206,18 +201,15 @@ export function readFailed(ticket: Ticket, cookie: Cookie): Event {
   return { kind: "read_finished", ticket, cookie, outcome };
 }
 
-/** 构造明确登出成功的回执。 */
 export function logoutSucceeded(ticket: Ticket, cookie: Cookie): Event {
   const outcome: LogoutOutcome = { kind: "succeeded" };
   return { kind: "logout_finished", ticket, cookie, outcome };
 }
 
-/** 构造状态机的登录成功结果。 */
 export function loginOk(fixture: SessionFixture) {
   return ok(fixture.session);
 }
 
-/** 构造状态机的登录超时结果。 */
 export function loginTimeout() {
   return err<string>("request_timeout");
 }
@@ -233,7 +225,6 @@ export function timingFor(fixture: SessionFixture) {
   return renewalTimingFromSession(fixture.session);
 }
 
-/** 供序列测试复用的快照读取。 */
 export function viewOf(state: State) {
   return stateView(state);
 }

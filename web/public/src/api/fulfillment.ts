@@ -9,9 +9,7 @@ import { decodeFulfillmentPage } from "./decoder/fulfillment";
 import { cachedPublicRead } from "./queries/cached-get";
 import { CATALOG_TTL_MILLIS } from "./swr-cache";
 
-/** 单件履约进度投影。 */
 export type FulfillmentLot = PublicFulfillmentLotResponse;
-/** 履约进度的一页。 */
 export type FulfillmentPage = PublicFulfillmentPageResponse;
 
 /** 履约进度接口的每页数量上限；超过时服务端返回 400。页面按上限请求，自定义输入超出时就地提示。 */
@@ -20,7 +18,6 @@ export const MAX_FULFILLMENT_PAGE_SIZE = 100;
 /** jiff `Timestamp` 能表示的最大毫秒数；超过后不猜测时刻。 */
 const MAX_CONFIRMATION_MILLIS = 253_402_207_200_999;
 
-/** 履约进度页的缓存投影标识。 */
 const FULFILLMENT_CACHE_TYPE = "public_fulfillment_page";
 
 /** 一次履约进度读取：编号页，以及它是否为暂时性失败后回退的旧快照。 */

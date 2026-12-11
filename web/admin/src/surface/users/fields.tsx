@@ -28,7 +28,6 @@ const USER_FIELD_ISSUE_MESSAGES: Record<UserFieldIssue, () => string> = {
   username_conflict: () => t("admin-users-field-username-conflict"),
 };
 
-/** 字段问题对应的界面文案键。 */
 export function userFieldIssueMessage(issue: UserFieldIssue): string {
   return USER_FIELD_ISSUE_MESSAGES[issue]();
 }

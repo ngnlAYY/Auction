@@ -19,7 +19,6 @@ const ALERT_STATUS_VALUES = [
 /** 缺省筛选只看活动告警；等于缺省值时不写地址栏。 */
 const DEFAULT_ALERT_STATUS: AdminAlertStatus = "active";
 
-/** 告警台的筛选与页码。 */
 export interface AlertsQuery {
   /** 合法值见 {@link ALERT_STATUS_VALUES}。 */
   readonly status: AdminAlertStatus;

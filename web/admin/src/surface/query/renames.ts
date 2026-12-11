@@ -19,7 +19,6 @@ const RENAMES_KEYS: readonly string[] = ["name", "page", "sort", "dir"];
 /** 改名历史可排序列：改名时间、原用户名、新用户名、操作者。 */
 const RENAMES_SORT_COLUMNS: readonly string[] = ["created", "previous", "next", "actor"];
 
-/** 改名历史的筛选、页码与排序。 */
 export interface RenamesQuery {
   /** 即时用户名筛选；空串表示不过滤。 */
   name: string;

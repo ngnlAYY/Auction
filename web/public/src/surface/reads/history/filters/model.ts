@@ -3,10 +3,8 @@
 /** 价格输入支持 Credits（C）、千（K）和百万（M），最终均提交整数 Credits。 */
 export type HistoryPriceUnit = "C" | "K" | "M";
 
-/** 日期筛选输入的局部错误。 */
 export type HistoryDateError = "incomplete" | "invalid";
 
-/** 价格筛选输入的局部错误。 */
 export type HistoryPriceError = "invalid";
 
 /** 价格历史筛选器向页面反馈的稳定错误分类。 */

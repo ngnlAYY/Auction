@@ -6,7 +6,6 @@ import type { JSX } from "@solidjs/web";
 import { NumberField, SelectField, SwitchField } from "..";
 import { ManagedSection } from ".";
 
-/** 新拍卖经济参数分组。 */
 export function EconomicsFields(): JSX.Element {
   return (
     <ManagedSection

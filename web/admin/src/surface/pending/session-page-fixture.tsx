@@ -16,7 +16,6 @@ export type SessionPageSubmit = (
   prepared: PreparedJsonCommand,
 ) => Promise<Result<void, AdminWriteFailure>>;
 
-/** 会话页的测试控制面。 */
 export interface SessionPageRequests {
   readonly submit: SessionPageSubmit;
   readonly submitGenerated?: (() => Promise<Result<string, AdminWriteFailure>>) | undefined;
@@ -25,7 +24,6 @@ export interface SessionPageRequests {
   keyDelivered(sourceAlive: boolean): void;
 }
 
-/** 会话导航页的属性。 */
 export interface SessionPageProps {
   readonly host: PendingCommandHost;
   readonly requests: SessionPageRequests;

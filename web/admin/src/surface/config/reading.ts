@@ -22,7 +22,6 @@ import {
 } from "./model";
 import type { FieldIssue } from "./validation";
 
-/** 读取完成后的投影处理结果。 */
 export type ConfigReadStatus =
   | { readonly kind: "ready"; readonly fingerprint: string }
   | { readonly kind: "conflict" }

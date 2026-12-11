@@ -81,7 +81,6 @@ const ADMIN_CREDENTIAL_CHECK_RESPONSE_FIELD_POLICY: JsonFieldPolicy = {
 export type { AdminCredential } from "./decode";
 /** 只读检查回执。 */
 export type AdminCredentialCheck = AdminCredentialCheckResponse;
-/** 删除命令回执。 */
 export type AdminCredentialDeleteResult = AdminCredentialDeleteResponse;
 
 /** 凭据列表页的浏览器展示投影；分页字段在这里展平，wire 形状仍由 contracts 拥有。 */

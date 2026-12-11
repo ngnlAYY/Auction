@@ -20,7 +20,6 @@ export const ALICE: PublicSession = {
   expires_at: null,
   absolute_expires_at: null,
 };
-/** 切换账号的目标身份。 */
 export const BOB: PublicSession = {
   ...ALICE,
   user_id: "00000000-0000-4000-8000-000000000002",
@@ -42,7 +41,6 @@ export function loginReceipt({
   return success({ user_id, username, status: "active", expires_at, absolute_expires_at });
 }
 
-/** 构造 HTTP 错误回执。 */
 export function reject(code: string, status: number): Response {
   return Response.json({ code, message: "", data: null }, { status });
 }

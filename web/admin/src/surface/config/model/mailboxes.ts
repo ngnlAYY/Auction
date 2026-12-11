@@ -4,7 +4,6 @@ import type { RuntimeConfigForm } from "./index";
 
 export const MAX_DASHBOARD_MAILBOXES = 2;
 
-/** 仪表盘邮箱行的编辑状态。 */
 export interface RuntimeMailboxForm {
   readonly worldId: string;
   readonly mailboxKey: string;

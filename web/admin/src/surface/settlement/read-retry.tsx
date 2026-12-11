@@ -6,7 +6,6 @@ import { AsyncState } from "@auction/web-shared/ui/components/async-state";
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 
-/** 可单独重新发起的结算读取。 */
 export type SettlementRead = "catalog" | "catalogLookup" | "settlement" | "recovery";
 
 /** 一次失败读取的安全文案与原请求身份。 */

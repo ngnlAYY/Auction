@@ -14,9 +14,7 @@ import { ListingWorldSchema } from "./states";
 
 /** 订单种类：买家成交或原卖家直接撤回。 */
 export const OrderKindV2Schema = v.picklist(["sale", "withdrawal"]);
-/** 读取者在订单里的角色。 */
 export const OrderRoleV2Schema = v.picklist(["buyer", "seller"]);
-/** 订单对读取者的总体状态。 */
 export const OrderStateV2Schema = v.picklist([
   "awaiting_payment",
   "awaiting_handoff",
@@ -27,7 +25,6 @@ export const OrderStateV2Schema = v.picklist([
   "cancelled",
   "reconcile",
 ]);
-/** 原件或载体的交割阶段。 */
 export const DeliveryStageV2Schema = v.picklist([
   "not_started",
   "prepared",
@@ -38,7 +35,6 @@ export const DeliveryStageV2Schema = v.picklist([
   "closed",
   "unknown",
 ]);
-/** 买家付款阶段。 */
 export const PaymentStageV2Schema = v.picklist([
   "not_applicable",
   "unpaid",
@@ -46,7 +42,6 @@ export const PaymentStageV2Schema = v.picklist([
   "closed",
   "unknown",
 ]);
-/** 卖款与退款两条资金腿的阶段。 */
 export const LegStageV2Schema = v.picklist([
   "not_applicable",
   "blocked",
@@ -229,10 +224,8 @@ export const OrderV2Schema = v.pipe(
     }),
   ),
 );
-/** 本人订单。 */
 export type OrderV2 = v.InferOutput<typeof OrderV2Schema>;
 
 /** 订单分页：筛选 `role、world、state、page、page_size`，页壳与挂单分页一致。 */
 export const OrderPageV2Schema = listingPageSchema(OrderV2Schema);
-/** 订单页。 */
 export type OrderPageV2 = v.InferOutput<typeof OrderPageV2Schema>;

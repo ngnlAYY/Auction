@@ -22,7 +22,6 @@ import {
 /** 推进响应式事务与内存请求的微任务。 */
 export { settle } from "../solid-dom-fixture";
 
-/** 投递与邮件测试加载真实组件。 */
 export const DELIVERY_RENDER = {
   queue: () =>
     loadRenderModule<typeof import("./page")>(

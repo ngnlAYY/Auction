@@ -42,7 +42,6 @@ export const SettledAuctionSummaryResponseSchema = strictStruct({
   effective_end_at: requiredNullable(v.string()),
 });
 
-/** 已结算场次摘要的响应数据。 */
 export type SettledAuctionSummaryResponse = v.InferOutput<
   typeof SettledAuctionSummaryResponseSchema
 >;
@@ -91,7 +90,6 @@ export const CurrentAuctionItemResponseSchema = struct({
 
 export type CurrentAuctionItemResponse = v.InferOutput<typeof CurrentAuctionItemResponseSchema>;
 
-/** 当前拍卖中的公开上下文。 */
 export const CurrentAuctionResponseSchema = struct({
   auction: optionalNullable(CurrentAuctionItemResponseSchema),
 });

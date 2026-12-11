@@ -31,7 +31,6 @@ import { MAX_JSON_SAFE_INTEGER } from "./validation";
 /** 业务世界闭集与展示顺序；数量、校验与排序都由这一处派生。 */
 const BUSINESS_WORLD_IDS = ["main", "isekai"] as const;
 
-/** 数据库权威的业务世界状态。 */
 export interface AdminBusinessWorld {
   readonly id: string;
   readonly enabled: boolean;

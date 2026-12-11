@@ -44,7 +44,6 @@ import {
   useBidRefresh,
 } from "./refresh";
 
-/** 公开目录读取的作用域。 */
 interface CatalogReadScope {
   auctionId: string;
   world: string;

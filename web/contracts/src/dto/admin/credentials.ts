@@ -88,7 +88,6 @@ export const AdminCredentialCheckResponseSchema = strictStruct({
 /** 瞬时检查结果；不持久化、不改变凭据 active/disabled/invalid 状态。 */
 export type AdminCredentialCheckResponse = v.InferOutput<typeof AdminCredentialCheckResponseSchema>;
 
-/** Admin 凭据删除请求。 */
 export interface AdminCredentialDeleteRequest {
   command_id: string;
   credential_id: string;
@@ -112,17 +111,14 @@ export const AdminCredentialResponseSchema = strictStruct({
 /** Admin 凭据安全响应；不含秘密及指纹，`rotated_at` 必须显式出现但可为 `null`。 */
 export type AdminCredentialResponse = v.InferOutput<typeof AdminCredentialResponseSchema>;
 
-/** Admin 凭据列表分页。 */
 export const AdminCredentialPaginationResponseSchema = AdminStrictPaginationResponseSchema;
 
-/** Admin 凭据列表响应。 */
 export const AdminCredentialListResponseSchema = strictStruct({
   credentials: v.pipe(v.array(AdminCredentialResponseSchema), v.readonly()),
   pagination: AdminCredentialPaginationResponseSchema,
   restart_required: v.boolean(),
 });
 
-/** Admin 凭据列表响应。 */
 export type AdminCredentialListResponse = v.InferOutput<typeof AdminCredentialListResponseSchema>;
 
 /** Admin 凭据导入/修改响应。 */
@@ -143,7 +139,6 @@ export type AdminCredentialMutationResponse = v.InferOutput<
   typeof AdminCredentialMutationResponseSchema
 >;
 
-/** Admin 凭据删除响应。 */
 export const AdminCredentialDeleteResponseSchema = strictStruct({
   credential_id: v.string(),
   state_version: integer,
@@ -158,7 +153,6 @@ export const ADMIN_CREDENTIAL_DELETE_RESPONSE_FIELD_POLICY = {
   numbers: "integers",
 } as const;
 
-/** Admin 凭据删除响应。 */
 export type AdminCredentialDeleteResponse = v.InferOutput<
   typeof AdminCredentialDeleteResponseSchema
 >;

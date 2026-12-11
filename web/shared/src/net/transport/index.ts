@@ -17,7 +17,6 @@ import { type JsonFieldPolicy, parseJson } from "../wire";
 /** 两端共用的默认请求超时上限（恢复旧版 10 秒语义）。 */
 export const DEFAULT_REQUEST_TIMEOUT_MILLIS = 10_000;
 
-/** 共享传输层的结构化错误。 */
 export type TransportError =
   | { readonly kind: "timeout" }
   | { readonly kind: "network"; readonly status: number | null }

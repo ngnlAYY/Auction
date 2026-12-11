@@ -108,7 +108,6 @@ async function requestPreview(
   }
 }
 
-/** 把一次性提交转交给命令宿主。 */
 export function submitProof(
   deliveryId: string,
   fencingVersion: number,

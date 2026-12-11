@@ -20,12 +20,9 @@ import type { AdminSessionHost } from "../session";
 import { LISTING_MAX_OFFSET } from "./list";
 import { readListingResponse } from "./read";
 
-/** 运营订单分页。 */
 export type AdminOrderPageV2 = InferOutput<typeof AdminOrderPageV2Schema>;
-/** 订单证据分页。 */
 export type OrderEvidencePageV2 = InferOutput<typeof OrderEvidencePageV2Schema>;
 
-/** 运营订单集合端点。 */
 export const ORDERS_URL = "/api/v2/admin/consignment/orders";
 
 /** 含空串的筛选草稿；非空值须符合各字段的契约。 */
@@ -61,7 +58,6 @@ const EVIDENCE_POLICY: JsonFieldPolicy = {
   ],
 };
 
-/** 读取一页运营订单。 */
 export async function fetchAdminOrders(
   host: AdminSessionHost,
   filters: OrderFilters,

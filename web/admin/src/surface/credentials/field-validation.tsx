@@ -14,7 +14,6 @@ import type { FieldAnnouncer } from "../config/field-announcement";
 /** 凭据表单的文本字段；枚举顺序决定错误数组与表单序。 */
 export type CredentialField = "label" | "player_name" | "secret" | "username" | "password";
 
-/** 全部字段的表单顺序。 */
 export const CREDENTIAL_FIELD_ALL: readonly CredentialField[] = [
   "label",
   "player_name",
@@ -107,7 +106,6 @@ export function credentialFieldErrorsDefault(): CredentialFieldErrors {
   return [null, null, null, null, null];
 }
 
-/** 读取某个字段的错误。 */
 function credentialFieldErrorsGet(
   errors: CredentialFieldErrors,
   field: CredentialField,
@@ -243,11 +241,9 @@ export type CredentialFieldIssue =
   | "label_invalid"
   /** 预期完整玩家名称不符合原文边界。 */
   | "player_name_invalid"
-  /** 服务端返回凭据内容无效。 */
   | "secret_invalid"
   /** 论坛账号名称超出长度或字符边界。 */
   | "username_invalid"
-  /** 论坛密码超出长度或字符边界。 */
   | "password_invalid";
 
 const CREDENTIAL_FIELD_ISSUE_MESSAGES: Record<CredentialFieldIssue, () => string> = {
@@ -259,12 +255,10 @@ const CREDENTIAL_FIELD_ISSUE_MESSAGES: Record<CredentialFieldIssue, () => string
   password_invalid: () => t("admin-credentials-field-password-invalid"),
 };
 
-/** 字段错误的当前语言文案。 */
 export function credentialFieldIssueMessage(issue: CredentialFieldIssue): string {
   return CREDENTIAL_FIELD_ISSUE_MESSAGES[issue]();
 }
 
-/** 字段错误的行内提示。 */
 export interface CredentialFieldErrorProps {
   readonly id: string;
   readonly issue?: CredentialFieldIssue | null;

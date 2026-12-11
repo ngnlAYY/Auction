@@ -10,7 +10,6 @@ import { decodeRules } from "./decoder/catalog";
 /** 规则或关于页面的公开文档投影。 */
 export type RulesDocument = PublicRulesResponse;
 
-/** 公开端可阅读的站点文档种类。 */
 export type SiteDocument = "rules" | "about";
 
 function siteDocumentApiPath(kind: SiteDocument): string {

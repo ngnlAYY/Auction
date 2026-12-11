@@ -70,7 +70,6 @@ export function useAuctionDrafts(): AuctionDrafts {
   };
 }
 
-/** 读取场次页提供的草稿宿主。 */
 export function requireAuctionDrafts(): AuctionDrafts {
   const drafts = useContext(AuctionDraftsContext);
   if (drafts === null) {

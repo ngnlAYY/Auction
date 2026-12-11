@@ -4,7 +4,6 @@
 import { t } from "@auction/web-shared/ui/i18n";
 import type { JSX } from "@solidjs/web";
 
-/** 渲染旧版静态状态说明。 */
 export function page(): JSX.Element {
   return (
     <section aria-labelledby="admin-status-title">

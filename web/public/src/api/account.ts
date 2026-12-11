@@ -25,11 +25,8 @@ const PUBLIC_QUERY_RETRY_DELAY_MILLIS = 1_000;
 /** 服务端 429 给出的 Retry-After 超过该值时不重试：立刻把失败交给页面，由页面显示重试入口。 */
 const RETRY_AFTER_MAX_MILLIS = 60_000;
 
-/** 我的出价与代理授权分页投影。 */
 export type MyBidsPage = PublicMyBidsResponse;
-/** 单条已中标的公开投影。 */
 export type OwnedBid = PublicOwnedBidResponse;
-/** 单条代理授权投影。 */
 export type OwnedProxy = PublicOwnedProxyResponse;
 
 /** 单次账户读取：失败时附带是否值得重读，以及服务端给出的等待时限；4xx 与解码失败是权威结论。 */

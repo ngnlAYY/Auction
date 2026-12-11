@@ -35,7 +35,6 @@ export const DepositInstructionsSchema = v.union([
     expires_at: ConsignmentTimestampSchema,
   }),
 ]);
-/** 本人寄件指引。 */
 export type DepositInstructions = v.InferOutput<typeof DepositInstructionsSchema>;
 
 /** 本人签发或换发寄件预约。不变量 1、6：稳定 UUIDv4 与预期版本。 */
@@ -62,5 +61,4 @@ export const DepositReservationReceiptSchema = strictStruct({
   reservation_id: ConsignmentUuidSchema,
   expires_at: ConsignmentTimestampSchema,
 });
-/** 预约签发回执。 */
 export type DepositReservationReceipt = v.InferOutput<typeof DepositReservationReceiptSchema>;

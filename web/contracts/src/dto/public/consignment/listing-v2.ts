@@ -51,7 +51,6 @@ export const PublicListingStateV2Schema = v.picklist([
   "awaiting_deposit",
   "available",
 ]);
-/** 公开挂单状态。 */
 export type PublicListingStateV2 = v.InferOutput<typeof PublicListingStateV2Schema>;
 
 const LISTING_REASON_VALUES = [
@@ -154,7 +153,6 @@ export const ListingGenerationSchema = v.pipe(
   v.minValue(1),
   v.maxValue(JSON_MAX_SAFE_INTEGER),
 );
-/** 挂单处分代。 */
 export type ListingGeneration = v.InferOutput<typeof ListingGenerationSchema>;
 
 /** 回执中的逐件 L：挂单 ID、版本与状态。 */
@@ -379,7 +377,6 @@ export const ListingSummaryV2Schema = v.pipe(
     return !summary.purchasable || summary.state === "available";
   }),
 );
-/** 公开摘要。 */
 export type ListingSummaryV2 = v.InferOutput<typeof ListingSummaryV2Schema>;
 
 /** v2 公开详情：摘要与同一行的安全装备快照。 */
@@ -401,7 +398,6 @@ export const ListingDetailV2Schema = v.pipe(
     );
   }),
 );
-/** 公开详情。 */
 export type ListingDetailV2 = v.InferOutput<typeof ListingDetailV2Schema>;
 
 const OWNED_LISTING_V2_FIELDS = strictStruct({
@@ -501,7 +497,6 @@ export const OwnedListingV2Schema = v.pipe(
     );
   }),
 );
-/** 本人挂单投影。 */
 export type OwnedListingV2 = v.InferOutput<typeof OwnedListingV2Schema>;
 
 /** 本人 v2 列表分页体。 */
@@ -544,7 +539,6 @@ export const WithdrawReceiptV2Schema = v.union([
     state: v.literal("closed"),
   }),
 ]);
-/** 撤回回执。 */
 export type WithdrawReceiptV2 = v.InferOutput<typeof WithdrawReceiptV2Schema>;
 
 /** 本人 v2 撤回或取消请求。不变量 1、6：稳定 UUIDv4 与预期版本。 */

@@ -39,7 +39,6 @@ export function useRuntimeConfigFieldReaders(): RuntimeConfigFieldReaders {
   return readers;
 }
 
-/** 可折叠的配置分组。 */
 export function RuntimeSection(props: {
   readonly title: string;
   readonly open: boolean;
@@ -55,7 +54,6 @@ export function RuntimeSection(props: {
   );
 }
 
-/** 分组内的小节标题。 */
 export function RuntimeGroup(props: {
   readonly title: string;
   readonly children: JSX.Element;
@@ -68,7 +66,6 @@ export function RuntimeGroup(props: {
   );
 }
 
-/** 布尔开关字段。 */
 export function SwitchField(props: { readonly path: string; readonly label: string }): JSX.Element {
   const readers = useRuntimeConfigFieldReaders();
   // 整份草稿会随每次输入变化；走按路径拆分的读取器，避免唤醒无关字段。
@@ -101,7 +98,6 @@ export function SwitchField(props: { readonly path: string; readonly label: stri
   );
 }
 
-/** 文本字段。 */
 export function TextField(props: { readonly path: string; readonly label: string }): JSX.Element {
   const readers = useRuntimeConfigFieldReaders();
   const value = createValueMemo(() => readers.readInput(props.path));
@@ -163,7 +159,6 @@ export function NumberField(props: {
   );
 }
 
-/** 以换行分隔的列表字段。 */
 export function ListField(props: { readonly path: string; readonly label: string }): JSX.Element {
   const readers = useRuntimeConfigFieldReaders();
   const value = createValueMemo(() => readers.readInput(props.path));
@@ -191,7 +186,6 @@ export function ListField(props: { readonly path: string; readonly label: string
   );
 }
 
-/** 下拉选择字段。 */
 export function SelectField(props: {
   readonly path: string;
   readonly label: string;

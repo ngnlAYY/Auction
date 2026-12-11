@@ -8,7 +8,6 @@ import { createCommandReload, usePendingCommands } from "../pending/sources";
 import type { AdminActionFeedback } from "../presentation";
 import { MailDeliveriesPanel } from "./deliveries";
 
-/** 关联投递行的真实处置入口。 */
 export function LinkedDeliveryFixture(props: {
   readonly delivery: AdminMailIntakeDelivery;
 }): JSX.Element {

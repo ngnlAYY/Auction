@@ -78,7 +78,6 @@ const PURCHASE_ERROR_KEYS = {
   outcome_unknown: null,
 } satisfies Record<PurchaseRejectionCodeV2, string | null>;
 
-/** 订单总体状态的译文键。 */
 export function orderStateKey(state: OrderStateV2): string {
   return STATE_KEYS[state];
 }
@@ -88,17 +87,14 @@ export function orderStateBadgeClass(state: OrderStateV2): string {
   return `public-consignment-badge public-consignment-badge--${ORDER_STATE_BADGE_TONES[state]}`;
 }
 
-/** 各阶段的译文键。 */
 export function stageKey(stage: DeliveryStageV2 | PaymentStageV2 | LegStageV2): string {
   return STAGE_KEYS[stage];
 }
 
-/** 读取者角色的译文键。 */
 export function orderRoleKey(role: OrderRoleV2): string {
   return ROLE_KEYS[role];
 }
 
-/** 订单种类的译文键。 */
 export function orderKindKey(kind: OrderKindV2): string {
   return KIND_KEYS[kind];
 }
@@ -114,7 +110,6 @@ export function orderHref(contractId: string): string {
   return `/consignment/orders/${contractId}`;
 }
 
-/** 购买确认页的站内地址。 */
 export function purchaseHref(listingId: string): string {
   return `/consignment/listings/${listingId}/purchase`;
 }

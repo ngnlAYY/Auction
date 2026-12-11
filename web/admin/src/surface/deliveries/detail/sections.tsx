@@ -31,7 +31,6 @@ import {
   optionalText,
 } from "./sections-format";
 
-/** 摘要分区属性。 */
 export interface DeliverySummaryProps {
   readonly detail: DeliveryDetail;
 }
@@ -105,7 +104,6 @@ export function DeliverySummary(props: DeliverySummaryProps): JSX.Element {
   );
 }
 
-/** 冻结尝试分区属性。 */
 export interface AttemptSectionProps {
   readonly attempts: readonly DeliveryAttempt[];
 }
@@ -182,7 +180,6 @@ export function AttemptSection(props: AttemptSectionProps): JSX.Element {
   );
 }
 
-/** Sent 证据分区属性。 */
 export interface EvidenceSectionProps {
   readonly evidence: readonly DeliveryEvidence[];
 }
@@ -255,7 +252,6 @@ export function EvidenceSection(props: EvidenceSectionProps): JSX.Element {
   );
 }
 
-/** 托管分区属性。 */
 export interface CustodySectionProps {
   readonly custody: DeliveryCustody;
 }
@@ -305,7 +301,6 @@ export function CustodySection(props: CustodySectionProps): JSX.Element {
   );
 }
 
-/** 处置分区属性。 */
 export interface DispositionSectionProps {
   readonly dispositions: readonly DeliveryDisposition[];
 }
@@ -372,7 +367,6 @@ export function DispositionSection(props: DispositionSectionProps): JSX.Element 
   );
 }
 
-/** 来源义务与恢复分区属性。 */
 export interface ObligationSectionProps {
   readonly obligation: DeliveryObligation | null;
   readonly recovery: DeliveryRecovery | null;

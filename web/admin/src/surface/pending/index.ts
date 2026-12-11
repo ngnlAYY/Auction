@@ -107,7 +107,6 @@ export interface PendingCommandHost {
 /** 认证外壳安装一次的会话命令宿主；缺少提供方是装配错误。 */
 export const PendingCommandHostContext = createContext<PendingCommandHost | null>(null);
 
-/** 读取当前认证外壳的命令宿主。 */
 export function requirePendingCommandHost(): PendingCommandHost {
   const host = useContext(PendingCommandHostContext);
   if (host === null) {
@@ -155,7 +154,6 @@ export interface PendingCommands {
 /** 来源页及其子组件读取同一份会话命令状态；缺少提供方是装配错误。 */
 export const PendingCommandsContext = createContext<PendingCommands | null>(null);
 
-/** 读取当前来源页的命令所有者。 */
 export function requirePendingCommands(): PendingCommands {
   const owner = useContext(PendingCommandsContext);
   if (owner === null) {

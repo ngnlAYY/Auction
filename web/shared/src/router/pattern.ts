@@ -16,13 +16,11 @@ export interface RouteDefinition {
   readonly query?: readonly string[];
 }
 
-/** 已解码的路径参数。 */
 export type RouteParams = Readonly<Record<string, string>>;
 
 /** 路由声明中存在的查询参数；缺失的参数不写入对象。 */
 export type RouteQuery = Readonly<Record<string, string>>;
 
-/** 命中路由定义后的结果。 */
 export interface MatchedRoute {
   readonly kind: "matched";
   readonly name: string;
@@ -36,7 +34,6 @@ export interface NotFoundRoute {
   readonly segments: readonly string[];
 }
 
-/** 当前路由匹配结果。 */
 export type RouteMatch = MatchedRoute | NotFoundRoute;
 
 interface StaticPatternSegment {

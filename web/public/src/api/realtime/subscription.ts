@@ -112,8 +112,7 @@ function signalAborted(signal: AbortSignal | undefined): boolean {
 }
 
 /**
- * 订阅单个拍卖的实时流，并把服务端事件页交给页面替换当前安全快照；拍卖页面用它对齐旧版的
- * lot/竞价即时刷新边界。浏览器 WebSocket 自动携带同源 HttpOnly session Cookie，匿名客户端由
+ * 订阅单个拍卖的实时流，并把服务端事件页交给页面替换当前安全快照。浏览器 WebSocket 自动携带同源 HttpOnly session Cookie，匿名客户端由
  * 服务端拒绝。连接建立后先走 HTTP catch-up，期间到达的单事件帧由 WebSocket 缓冲，避免补发与
  * 订阅间隙。
  */

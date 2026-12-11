@@ -59,7 +59,6 @@ interface FulfillmentAuctionGroup {
   readonly auctions: readonly AuctionSummaryResponse[];
 }
 
-/** 路由入口。 */
 export function Fulfillment(): JSX.Element {
   // 世界/场次/页码/lot 筛选与地址栏双向同步，键与竞价日志共用。
   const queryState = usePublicQueryState();

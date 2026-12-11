@@ -7,7 +7,6 @@ import type { Ok, Result } from "@auction/web-shared/result";
 import { createContext } from "solid-js";
 import type { OwnedProxy } from "../../api/account";
 
-/** 一次授权读取的结果。 */
 export type ProxyRead = Result<OwnedProxy | null, string>;
 
 /** 快照的存活边界与已确认的账号归属一致。 */

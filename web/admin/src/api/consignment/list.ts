@@ -8,5 +8,4 @@ export interface ListingFilters {
   readonly sellerUserId: string;
 }
 
-/** 与寄售读取端的偏移预算一致。 */
 export const LISTING_MAX_OFFSET = 10_000;

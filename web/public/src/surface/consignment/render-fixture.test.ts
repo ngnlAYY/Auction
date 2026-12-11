@@ -65,13 +65,11 @@ const load = solidRenderer({
   prelude: `import { observePageChunk } from ${JSON.stringify(import.meta.path)};\n`,
 });
 
-/** 编译真实详情及其模板子树。 */
 export async function loadDetail() {
   const module: typeof import("./detail") = await load("./detail.tsx");
   return module;
 }
 
-/** 编译真实目录及其模板子树。 */
 export async function loadCatalog() {
   const module: typeof import("./catalog") = await load("./catalog.tsx");
   return module;

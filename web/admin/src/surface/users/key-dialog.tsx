@@ -23,7 +23,6 @@ export interface AdminUserGeneratedKey {
   copy(): AdminUserGeneratedKey;
   /** 嵌套进其他对象做 JSON 序列化时同样脱敏。 */
   toJSON(): "[REDACTED]";
-  /** 拼进字符串或模板时同样脱敏。 */
   toString(): string;
 }
 

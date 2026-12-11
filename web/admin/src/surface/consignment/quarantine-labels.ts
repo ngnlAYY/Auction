@@ -10,7 +10,6 @@ import type {
 import { unreachable } from "@auction/web-shared/result";
 import { t } from "@auction/web-shared/ui/i18n";
 
-/** 隔离解除的六种决定选项。 */
 export const DECISION_KINDS = [
   "accept",
   "return",
@@ -25,13 +24,11 @@ export function isDecisionKind(value: string): value is QuarantineDecisionKind {
   return (DECISION_KINDS as readonly string[]).includes(value);
 }
 
-/** 隔离状态的译文键。 */
 export const STATE_KEYS = {
   active: "consignment-quarantine-state-active",
   released: "consignment-quarantine-state-released",
 } satisfies Record<QuarantineState, string>;
 
-/** 隔离原因的译文键。 */
 export const REASON_KEYS = {
   duplicate_raw_eid: "consignment-quarantine-reason-duplicate_raw_eid",
   canonical_alias_ambiguous: "consignment-quarantine-reason-canonical_alias_ambiguous",
@@ -47,7 +44,6 @@ export const REASON_KEYS = {
   suspected_system_rts: "consignment-quarantine-reason-suspected_system_rts",
 } satisfies Record<QuarantineReason, string>;
 
-/** 观察附件种类的译文键。 */
 export const ITEM_KEYS = {
   equipment: "consignment-quarantine-item-equipment",
   credits: "consignment-quarantine-item-credits",
@@ -55,7 +51,6 @@ export const ITEM_KEYS = {
   unknown: "consignment-quarantine-item-unknown",
 } satisfies Record<QuarantineObservationItemKind, string>;
 
-/** 解除决定的译文键。 */
 export const DECISION_KEYS = {
   accept: "consignment-quarantine-decision-accept",
   return: "consignment-quarantine-decision-return",

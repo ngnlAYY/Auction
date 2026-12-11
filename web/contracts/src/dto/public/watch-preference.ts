@@ -6,7 +6,6 @@ import { integer, struct } from "../../wire";
 /** 渠道偏好的 wire 闭集：MM 与 PM 各自独立，与后端 `LotWatchChannels::preference/as_str`
  * 同一张表；闭集之外的值由服务端失败关闭。 */
 export const PublicLotWatchChannelSchema = v.picklist(["none", "mm", "pm", "both"]);
-/** 账号竞价警告渠道。 */
 export type PublicLotWatchChannel = v.InferOutput<typeof PublicLotWatchChannelSchema>;
 
 /** 服务器权威偏好。`channel` 是闭集 `none`/`mm`/`pm`/`both`：MM 与 PM 各自独立，可同时启用

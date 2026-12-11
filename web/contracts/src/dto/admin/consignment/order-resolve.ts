@@ -18,10 +18,8 @@ export const OrderResolveActionSchema = v.picklist([
   "retain_entitlement",
   "redispatch_original",
 ]);
-/** resolve 动作。 */
 export type OrderResolveAction = v.InferOutput<typeof OrderResolveActionSchema>;
 
-/** Admin 排入订单复核。 */
 export const RecheckOrderRequestSchema = strictStruct({
   command_id: CommandUuidV4Schema,
   expected_version: OrderVersionV2Schema,

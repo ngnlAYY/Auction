@@ -51,7 +51,6 @@ const AUDIT_FIELDS = [
 /** 始终展示的四个主字段；其余字段进入高级筛选。 */
 export const AUDIT_PRIMARY_FIELDS = ["actor", "entity", "action", "request_id"] as const;
 
-/** 折叠在高级筛选里的五个字段。 */
 export const AUDIT_ADVANCED_FIELDS = [
   "actor_type",
   "source",
@@ -98,7 +97,6 @@ export function auditFieldChoices(field: AuditField): readonly string[] | null {
   }
 }
 
-/** 字段的地址栏键与控件 ID。 */
 export function auditFieldNames(field: AuditField): readonly [string, string] {
   switch (field) {
     case "actor":
@@ -318,7 +316,6 @@ export function auditFilterStateEquals(left: AuditFilterState, right: AuditFilte
 /** `Text` 字段的文本；`Invalid` 不能派生出任何请求或已应用条件。 */
 export const auditFilterValueText = filterValueText;
 
-/** 保留单个原值供编辑。 */
 export const auditFilterValueInput = filterValueInputValue;
 
 /** 获得错误区域要显示的原值；提交校验失败的草稿也走同一路径。 */

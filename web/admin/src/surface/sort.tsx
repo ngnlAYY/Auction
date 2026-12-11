@@ -14,7 +14,6 @@ import { For } from "solid-js";
  */
 export type SortDirection = "asc" | "desc";
 
-/** 解析地址栏 `dir` 值。 */
 export function sortDirectionParse(value: string | null): SortDirection {
   return value === "desc" ? "desc" : "asc";
 }
@@ -24,7 +23,6 @@ export function sortDirectionAsQueryValue(direction: SortDirection): "desc" | nu
   return direction === "desc" ? "desc" : null;
 }
 
-/** 点击已排序列时切换方向。 */
 function sortDirectionToggled(direction: SortDirection): SortDirection {
   return direction === "asc" ? "desc" : "asc";
 }

@@ -29,11 +29,9 @@ export const LOT_ID = "20f99cb5-7b75-4853-bc49-9c71df78381b";
 export const PRICE = `price-${LOT_ID}`;
 /** Rust 在各冲突场景里输入的起拍价。 */
 export const EDITED_PRICE = "777";
-/** 拍品行的改价入口。 */
 export const REPRICE = "改起拍价";
 /** 列表读失败的冲突关闭按钮。 */
 export const CLOSE_AND_REFRESH = "关闭并刷新列表";
-/** 已完成冲突读的关闭按钮。 */
 export const CLOSE_CONFLICT = "关闭";
 
 /** Rust 拍品快照，作为列表替身和成功写回执的同一份投影。 */

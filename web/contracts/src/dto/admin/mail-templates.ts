@@ -4,7 +4,6 @@ import * as v from "valibot";
 import { integer, optionalNullable, strictStruct } from "../../wire";
 import { timestamp } from "../../wire/timestamp";
 
-/** 一个模板键的当前状态。 */
 export const AdminMailTemplateDtoSchema = strictStruct({
   /** 闭集模板键。 */
   key: v.string(),
@@ -57,7 +56,6 @@ export interface AdminMailTemplateUpdateRequest {
 
 /** 数据库已接受的修订；各角色约 5 秒内刷新生效。 */
 export const AdminMailTemplateUpdateResponseSchema = strictStruct({
-  /** 修订后的模板状态。 */
   template: AdminMailTemplateDtoSchema,
 });
 

@@ -117,27 +117,22 @@ export const RESOLVE_ACTION_KEYS = {
   redispatch_original: "consignment-resolve-action-redispatch-original",
 } satisfies Record<Evidence<"resolution">["action"], string>;
 
-/** 订单总体状态的译文键。 */
 export function orderStateKey(state: OrderStateV2): string {
   return STATE_KEYS[state];
 }
 
-/** 各阶段的译文键。 */
 export function stageKey(stage: DeliveryStageV2 | PaymentStageV2 | LegStageV2): string {
   return STAGE_KEYS[stage];
 }
 
-/** 订单种类的译文键。 */
 export function orderKindKey(kind: OrderKindV2): string {
   return KIND_KEYS[kind];
 }
 
-/** 证据条目种类的译文键。 */
 export function evidenceKindKey(kind: OrderEvidenceItemV2["kind"]): string {
   return EVIDENCE_KIND_KEYS[kind];
 }
 
-/** 证据条目里枚举字段的译文键。 */
 export const evidenceKeys = {
   leg: (leg: Evidence<"round">["leg"]) => LEG_KEYS[leg],
   take: (state: Evidence<"return_take">["state"]) => TAKE_KEYS[state],

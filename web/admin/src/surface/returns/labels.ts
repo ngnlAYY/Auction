@@ -26,7 +26,6 @@ function keyTable(table: Readonly<Record<string, string>>): (value: string) => s
   return (value) => tableValue(table, value) ?? null;
 }
 
-/** 案件状态的译文键。 */
 export const statusKey = keyTable(STATUS_KEYS);
 
 const MATCH_KEYS = {
@@ -36,7 +35,6 @@ const MATCH_KEYS = {
   manual_reconcile: "settlement-return-match-manual-reconcile",
 };
 
-/** 证据分类的译文键。 */
 export const matchKey = keyTable(MATCH_KEYS);
 
 const REASON_KEYS = {
@@ -56,7 +54,6 @@ const REASON_KEYS = {
   received_before_send: "settlement-return-reason-received-before-send",
 };
 
-/** 原因码的译文键。 */
 export const reasonKey = keyTable(REASON_KEYS);
 
 const ACTION_KEYS = {
@@ -69,7 +66,6 @@ const ACTION_KEYS = {
   retry_take: "settlement-return-action-retry-take",
 };
 
-/** 处理动作的按钮文案键。 */
 export const actionKey = keyTable(ACTION_KEYS);
 
 const ACTION_EFFECT_KEYS = {
@@ -97,7 +93,6 @@ const BLOCKER_KEYS = {
   observation_required: "settlement-return-blocker-observation-required",
 };
 
-/** 阻断原因的译文键。 */
 export const blockerKey = keyTable(BLOCKER_KEYS);
 
 const LOCATION_KEYS = {
@@ -123,7 +118,6 @@ const PLAN_KEYS = {
   hold: "settlement-return-plan-hold",
 };
 
-/** 处理计划的译文键。 */
 export const planKey = keyTable(PLAN_KEYS);
 
 const EVENT_KEYS = {
@@ -144,7 +138,6 @@ const EVENT_KEYS = {
   inbox_closed: "settlement-return-event-inbox-closed",
 };
 
-/** 处理事件的译文键。 */
 export const eventKey = keyTable(EVENT_KEYS);
 
 const KIND_KEYS = {
@@ -157,7 +150,6 @@ const KIND_KEYS = {
   withdrawn_return: "settlement-return-kind-withdrawn-return",
 };
 
-/** 义务种类的译文键。 */
 export const kindKey = keyTable(KIND_KEYS);
 
 const TAKE_UNKNOWN_REASON_KEYS = {

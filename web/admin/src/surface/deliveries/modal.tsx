@@ -11,13 +11,10 @@ import { onSettled, Show } from "solid-js";
 export interface DeliveryModalProps {
   /** 弹窗本身的 DOM id；标题 id 由它派生。 */
   readonly dialogId: string;
-  /** 弹窗标题。 */
   readonly title: string;
   /** 命令执行中时禁止取消并禁用关闭按钮。 */
   readonly busy: boolean;
-  /** 取消或关闭弹窗时通知页面。 */
   readonly onCancel: () => void;
-  /** 弹窗主体内容。 */
   readonly children: JSX.Element;
 }
 

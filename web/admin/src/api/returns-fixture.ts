@@ -13,7 +13,6 @@ export const CASE = "0f8fad5b-d9cb-469f-a165-70867728950e";
 /** Rust 退件夹具的投递 ID。 */
 export const DELIVERY = "1f8fad5b-d9cb-469f-a165-70867728950e";
 
-/** 创建可独立变更的退件摘要。 */
 export function returnSummary(): AdminSettlementReturnSummaryResponse {
   return {
     return_id: CASE,

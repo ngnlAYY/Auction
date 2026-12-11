@@ -96,7 +96,6 @@ export function setProp(element: TestElement, key: string, value: unknown): void
 // 替身节点没有焦点。
 export function ref(): void {}
 
-/** 在已挂载的活动子树里找节点。 */
 export function findElement(
   node: unknown,
   match: (element: TestElement) => boolean,

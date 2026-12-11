@@ -25,7 +25,6 @@ import {
 } from "./effects-session-fixture";
 import type { CommandRequests } from "./session/command-host-fixture";
 
-/** 原宿主使用的 Cookie。 */
 export const COOKIE_A = "auction_admin_csrf=fixture-cookie";
 /** 替代会话使用的 Cookie。 */
 export const COOKIE_B = "auction_admin_csrf=cookie-b";
@@ -109,12 +108,10 @@ export async function withLayout(
   }
 }
 
-/** 读取内存文档可见的文本。 */
 export function text(document: AuthTestDocument): string {
   return document.roots.map((node) => node.textContent).join("");
 }
 
-/** 点击已启用的实际渲染按钮。 */
 export function click(document: AuthTestDocument, label: string): TestElement {
   const target = button(document, label);
   expect(target.hasAttribute("disabled")).toBe(false);
@@ -156,7 +153,6 @@ export async function beginCreate({ stubs, document }: Layout, username = "Examp
   expect(stubs.createUser.pendingCount()).toBe(1);
 }
 
-/** 构造创建用户的完整成功回执。 */
 export function generatedUser(
   username = "ExamplePlayer",
   key = GENERATED,

@@ -22,7 +22,6 @@ export function buildReportedToSolid(
   return independent ?? reported;
 }
 
-/** 一次性的构建号偏差等待句柄。 */
 export interface BuildDriftWait {
   readonly promise: Promise<void>;
   cancel(): void;
