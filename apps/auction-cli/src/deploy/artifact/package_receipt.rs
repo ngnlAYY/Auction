@@ -2,7 +2,8 @@
 //! 校验 GitHub 来源证明后写出；CLI 不调用 `gh`，只核对回执与外层摘要、解压目录清单的绑定。
 //! 回执是本机文件，只防部署人员误装，不防本机恶意。
 //!
-//! 回执的读取与核对只在本模块：`web materialize` 与 `deploy` 共用同一份实现。
+//! 回执的读取与核对只在本模块：`web materialize` 与 `deploy` 共用同一份实现；deploy 把被核对
+//! 回执的身份写入部署回执的 deploy 段。
 
 use std::path::Path;
 
@@ -10,7 +11,8 @@ use anyhow::Context;
 use auction_time::{Duration, Timestamp};
 
 use super::{Artifact, WebStackIdentity, web_stack};
-use crate::support::digest::is_lower_hex;
+use crate::receipt::SourceVerification;
+use crate::support::digest::{is_lower_hex, sha256_bytes};
 use crate::support::files;
 
 const SCHEMA: &str = "auction-package-verification/1";
@@ -105,17 +107,37 @@ pub(crate) fn read(path: &Path) -> anyhow::Result<PackageVerification> {
     parse(&bytes)
 }
 
+/// 读取回执并对同一份字节计算摘要；解析与摘要不得分两次读取，否则被核对的与被记录的可能不是同一份。
+fn read_with_digest(path: &Path) -> anyhow::Result<(PackageVerification, String)> {
+    let bytes = files::read_bounded(path, MAX_RECEIPT_BYTES as u64)?;
+    let receipt = parse(&bytes)?;
+    Ok((receipt, sha256_bytes(&bytes)))
+}
+
+impl PackageVerification {
+    /// 部署回执记录的身份；包名与提交已由 `check` 证明与解压目录清单相等，不重复记录。
+    fn identity(&self, receipt_sha256: String) -> SourceVerification {
+        SourceVerification {
+            receipt_sha256,
+            archive_sha256: self.archive_sha256.clone(),
+            tag: self.tag.clone(),
+            verified_at: self.verified_at,
+        }
+    }
+}
+
 /// deploy 的停机前门禁：新格式包必须同时给出外层摘要与回执并全部对上；旧格式包两者都缺时
 /// 原样放行（0.1.9 之前的放行口径），给了回执就必须带摘要并全部对上。
 ///
 /// 保护的不变量：回执证明的是外层压缩包，摘要相等把它与正在部署的解压目录绑定，
-/// 避免被替换的目录绕过来源证明；失败关闭，不回显回执原文。
+/// 避免被替换的目录绕过来源证明；失败关闭，不回显回执原文。核对通过且给了回执时返回该回执的
+/// 身份（旧格式包无回执返回 None，不伪造），供成功的部署回执追溯。
 pub(crate) fn require_source_binding(
     artifact: &Artifact,
     receipt_path: Option<&Path>,
     package_sha256: Option<&str>,
     now: Timestamp,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Option<SourceVerification>> {
     if artifact.web_stack.is_some() && (receipt_path.is_none() || package_sha256.is_none()) {
         anyhow::bail!(
             "新格式发布包必须同时提供 --package-sha256（外层 tar.gz 的 SHA-256）与 \
@@ -123,15 +145,16 @@ pub(crate) fn require_source_binding(
         );
     }
     let Some(receipt_path) = receipt_path else {
-        return Ok(());
+        return Ok(None);
     };
     let package_sha256 = package_sha256
         .context("提供 --verification-receipt 时必须同时提供外层 tar.gz 的 --package-sha256")?;
     if !is_lower_hex(package_sha256, 64) {
         anyhow::bail!("--package-sha256 必须是 64 位小写十六进制");
     }
-    let receipt = read(receipt_path)?;
-    check(artifact, Some(&receipt), package_sha256, now)
+    let (receipt, receipt_sha256) = read_with_digest(receipt_path)?;
+    check(artifact, Some(&receipt), package_sha256, now)?;
+    Ok(Some(receipt.identity(receipt_sha256)))
 }
 
 /// 核对回执与已检查的制品、外层摘要的绑定。

@@ -11,6 +11,7 @@
 //! 尝试安装的目标，实际程序却是换回的旧程序，因此身份只从成功回执取得（见
 //! `DeploymentReceipt::proven_identity`）。
 
+use auction_time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -108,6 +109,37 @@ pub(crate) struct DeployRecord {
     pub backup_archive: Option<String>,
     pub backup_manifest: Option<String>,
     pub rollback_record_id: Option<Uuid>,
+    /// 成功 deploy 核对过的来源验证回执身份；旧格式包、回退与失败回执为 None 且不序列化。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_verification: Option<SourceVerification>,
+}
+
+/// 停机前核对过的来源验证回执的身份：只记摘要、tag 与验证时刻，不含回执全文与本机路径。
+///
+/// 只出现在成功的 deploy 回执：旧 CLI（v0.1.6–v0.1.8）对回执使用 `deny_unknown_fields`，
+/// 读不了带该键的回执；失败回执是 `rollback --receipt-id` 的输入，且自动换回会把旧 CLI 装回
+/// 安装目录，所以失败回执一律不带，None 时整键省略以保持历史字节不变。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SourceVerification {
+    /// 验证回执文件原始字节的 SHA-256；与核对时解析的是同一份字节。
+    pub receipt_sha256: String,
+    pub archive_sha256: String,
+    pub tag: String,
+    pub verified_at: Timestamp,
+}
+
+impl SourceVerification {
+    fn validate(&self) -> anyhow::Result<()> {
+        if !is_lower_hex(&self.receipt_sha256, 64)
+            || !is_lower_hex(&self.archive_sha256, 64)
+            || !self.tag.starts_with('v')
+            || !single_line(&self.tag, 64)
+        {
+            anyhow::bail!("部署回执的来源验证身份无效");
+        }
+        Ok(())
+    }
 }
 
 impl DeployRecord {
@@ -117,6 +149,13 @@ impl DeployRecord {
         }
         self.roles.validate()?;
         self.cli.validate()?;
+        if let Some(verification) = &self.source_verification {
+            // 回退不接收发布包，也不核对验证回执；带该身份即是伪造。
+            if action == Action::Rollback {
+                anyhow::bail!("回退回执不能记录来源验证身份");
+            }
+            verification.validate()?;
+        }
         if action == Action::Deploy
             && (!self.roles.is_complete()
                 || self.cli.package.is_none()
@@ -275,9 +314,12 @@ pub(super) fn is_absolute_path(value: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use auction_time::Timestamp;
     use uuid::Uuid;
 
-    use super::{Action, CliIdentity, DeployRecord, DeploySection, RoleIdentity};
+    use super::{
+        Action, CliIdentity, DeployRecord, DeploySection, RoleIdentity, SourceVerification,
+    };
 
     fn rollback_record() -> DeployRecord {
         DeployRecord {
@@ -289,6 +331,7 @@ mod tests {
             backup_archive: None,
             backup_manifest: None,
             rollback_record_id: Some(Uuid::new_v4()),
+            source_verification: None,
         }
     }
 
@@ -308,5 +351,46 @@ mod tests {
         let mut invalid = rollback_record();
         invalid.database_version = -1;
         assert!(DeploySection::Current(invalid).validate(Action::Rollback).is_err());
+    }
+
+    fn verification() -> SourceVerification {
+        SourceVerification {
+            receipt_sha256: "a".repeat(64),
+            archive_sha256: "b".repeat(64),
+            tag: "v0.1.9".to_owned(),
+            verified_at: Timestamp::parse_from_rfc3339("2026-12-10T00:00:00Z").expect("固定时刻"),
+        }
+    }
+
+    #[test]
+    fn source_verification_rejects_malformed_shape_and_rollback_action() {
+        let mut record = rollback_record();
+        record.source_verification = Some(verification());
+        // 本夹具的身份不完整，不满足 deploy 的完整性要求；这里只关心来源验证身份的校验。
+        record.validate(Action::Start).expect("形状正确的身份可通过");
+        assert!(record.validate(Action::Rollback).is_err(), "回退回执不能带来源验证身份");
+        for mutate in [
+            (|value: &mut SourceVerification| value.receipt_sha256 = "A".repeat(64))
+                as fn(&mut SourceVerification),
+            |value| value.archive_sha256 = "b".repeat(63),
+            |value| value.tag = "0.1.9".to_owned(),
+            |value| value.tag = "v0.1.9\n".to_owned(),
+        ] {
+            let mut bad = verification();
+            mutate(&mut bad);
+            record.source_verification = Some(bad);
+            assert!(record.validate(Action::Start).is_err());
+        }
+    }
+
+    /// 无身份时整键省略：旧格式包的回执字节与改动前相同，旧 CLI 仍能读。
+    #[test]
+    fn absent_source_verification_is_not_serialized() {
+        let value = serde_json::to_value(rollback_record()).expect("序列化");
+        assert!(value.get("source_verification").is_none());
+        let mut record = rollback_record();
+        record.source_verification = Some(verification());
+        let value = serde_json::to_value(&record).expect("序列化");
+        assert_eq!(value["source_verification"]["receipt_sha256"], "a".repeat(64));
     }
 }

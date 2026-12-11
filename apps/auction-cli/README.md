@@ -286,6 +286,9 @@ root 与 postgres 都会执行安装目录中的 `auction-cli`（`auction-stack`
 | `migration_drill_id` | 本次核对过的演练回执编号；无迁移或回退时为 `null` |
 | `backup_archive` / `backup_manifest` | 停机恢复点的绝对路径；回退与部分失败回执为 `null` |
 | `rollback_record_id` | 本次保留的旧程序记录；回退回执为“再次前进”的记录 |
+| `source_verification` | 仅成功类 `deploy` 回执在核对过来源验证回执时出现：`receipt_sha256`（`--verification-receipt` 文件原始字节的 SHA-256，与核对时解析的是同一份字节）、`archive_sha256`（即 `--package-sha256`）、`tag`、`verified_at`（后两者取自验证回执）。不含回执全文与本机路径；旧格式包未提供回执、`rollback`、失败回执与全部历史回执没有这个键（JSON 中整键省略，字节与此前相同） |
+
+`source_verification` 的兼容代价：v0.1.6–v0.1.8 的 CLI 对回执使用 `deny_unknown_fields`，读不了带该键的回执（0.1.9 起成功 `deploy` 的回执）；受影响的只有手工把旧 CLI 装回安装目录之后的 `service receipt list/show` 与 `rollback`（`list` 遇到任一无法解析的回执即整体失败）。失败回执是 `rollback --receipt-id` 的输入，且安装中途失败的自动换回会把旧 CLI 装回，所以失败回执一律不带该字段。失败的 `deploy` 只输出错误、不输出部署报告，需要追溯时以操作员保存的验证回执文件、当次传入的 `--package-sha256` 与此前 `deploy --dry-run` 的 stdout 为准：`--dry-run` 与成功的 `deploy` 都在 stdout 输出 `source_verification`，演练不写回执、不落盘。
 
 `deploy` 段描述本次操作要安装的目标，回执的 `artifacts` 记录实际运行或安装程序的观测：成功回执经运行摘要核对；失败回执按安装目录实际可读文件记录摘要与字节数，无法读取时只记录路径、摘要与字节数为 `null`，不能据此认定身份。失败回执的 `deploy` 段仍是尝试安装的目标，不能证明任何组件的身份。
 

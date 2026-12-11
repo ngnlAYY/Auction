@@ -166,7 +166,7 @@ VERIFICATION_RECEIPT=<回执路径> # 校验脚本 --receipt 写出的回执，�
   --verification-receipt "$VERIFICATION_RECEIPT" --dry-run
 ```
 
-新格式包（0.1.9 起）的 deploy 强制核对来源验证回执：校验脚本必须带 `--receipt <路径>` 运行，回执随包带到服务器并经 `--verification-receipt` 传入，`--package-sha256` 必须等于回执中的外层摘要；回执 24 小时内有效，演练（`--dry-run`）与正式执行各自都要在期内，超期需重新验证。缺失或不符在停机前拒绝。
+新格式包（0.1.9 起）的 deploy 强制核对来源验证回执：校验脚本必须带 `--receipt <路径>` 运行，回执随包带到服务器并经 `--verification-receipt` 传入，`--package-sha256` 必须等于回执中的外层摘要；回执 24 小时内有效，演练（`--dry-run`）与正式执行各自都要在期内，超期需重新验证。缺失或不符在停机前拒绝。成功的 deploy 回执在 `deploy.source_verification` 记录所核对验证回执的 SHA-256、外层包摘要、tag 与验证时刻（失败回执不带该字段，字段与兼容代价见[apps/auction-cli/README.md](../apps/auction-cli/README.md#部署回执扩展)）；请保存验证回执文件以便比对。
 
 **失败与未知结果**（各步骤的系统状态见[apps/auction-cli/README.md#制品部署与回退](../apps/auction-cli/README.md#制品部署与回退)）：
 
@@ -179,7 +179,7 @@ VERIFICATION_RECEIPT=<回执路径> # 校验脚本 --receipt 写出的回执，�
 
 **容量**：每次 `deploy` 在 `<state-dir>/rollback/` 保留一份四个程序的副本（`rollback` 保留三个角色程序），每次 `deploy` 在 `--backup-dir` 留下一份停机备份；CLI 不自动清理，按部署频率与库大小规划容量并纳入磁盘监控。人工清理时保留最新成功 `deploy`/`rollback` 回执引用的回滚记录与最近 N 条，整目录删除旧记录、成对删除旧备份，步骤见[回滚记录与停机备份的容量](../apps/auction-cli/README.md#回滚记录与停机备份的容量)。
 
-部署后核对（任一项不符按失败处理）：`service status` 三个 unit 的 `MainPID`/`InvocationID` 与 readiness 均为 ready；`service receipt show <id>` 的 `outcome=succeeded`、四个程序摘要与发布包一致、迁移版本等于期望、备份指向本次停机备份、演练回执已审核；`db status` 与服务内嵌版本一致且无待执行迁移；`/proc/<MainPID>/exe` 摘要与回执一致。
+部署后核对（任一项不符按失败处理）：`service status` 三个 unit 的 `MainPID`/`InvocationID` 与 readiness 均为 ready；`service receipt show <id>` 的 `outcome=succeeded`、四个程序摘要与发布包一致、迁移版本等于期望、备份指向本次停机备份、演练回执已审核、`deploy.source_verification` 的 `receipt_sha256` 与保存的验证回执文件摘要一致且 `archive_sha256` 等于 `--package-sha256`；`db status` 与服务内嵌版本一致且无待执行迁移；`/proc/<MainPID>/exe` 摘要与回执一致。
 
 手工流程（`deploy` 不适用时）：新配置先 `config check --strict`，含迁移版本完成演练并审核回执；`service stop` 后 `backup create` 并记下恢复点；保留旧程序、安装新程序；`service start --owner-secrets … --backup-id <恢复点>` 完成预检、迁移、按序启动与回执；`service status` 与 Admin 仪表盘确认。无迁移的小版本可直接 `service restart --owner-secrets …`。部署历史以状态目录回执为准；如需随备份归档，把 `[backup.scope].deployment_receipts_dir` 指向回执目录。
 

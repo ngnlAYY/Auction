@@ -298,6 +298,7 @@ fn complete_deploy_record(install: &Path, rollback_record_id: Uuid) -> DeployRec
         backup_archive: None,
         backup_manifest: None,
         rollback_record_id: Some(rollback_record_id),
+        source_verification: None,
     }
 }
 
