@@ -19,6 +19,9 @@ use strict;
 use warnings;
 use utf8;
 use open qw(:std :encoding(UTF-8));
+use FindBin qw($Bin);
+use lib $Bin;
+use RustSource qw($BLOCK_COMMENT $CHAR_LITERAL read_nul_paths slurp);
 
 my ($manifest_path, $allow_path) = @ARGV;
 die "用法：runtime-grants.pl <权限清单> <放行文件>\n" unless defined $allow_path;
@@ -51,11 +54,11 @@ close $allow;
 
 my $token = qr{
     //[^\n]*
-    | (?<comment> /\* (?: [^*/]++ | /(?!\*) | \*(?!/) | (?&comment) )* \*/ )
+    | $BLOCK_COMMENT
     # raw 字面量在首个「" + 与开引号相同数量的 #」处结束，口径同 sql-clock.pl。
     | (?<literal> (?:br|cr|r)(?<hashes>\#*)"(?:(?!"\k<hashes>)[\s\S])*"\k<hashes>
                 | (?:b|c)?"(?:\\.|[^"\\])*" )
-    | b?'(?:\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^'\\\n])'
+    | $CHAR_LITERAL
 }xs;
 
 my $name = qr/[a-z_][a-z0-9_]*/i;
@@ -89,13 +92,12 @@ sub tables_in_scope {
     return \%aliases;
 }
 
-my @files = sort split /\0/, do { local $/; <STDIN> // '' };
+my @files = read_nul_paths();
 die "运行账号权限门禁：未找到 Rust 源码\n" unless @files;
 
 my (@failures, %unresolved_in);
 for my $file (@files) {
-    open my $source, '<', $file or die "$file: $!\n";
-    my $code = do { local $/; <$source> };
+    my $code = slurp($file);
     while ($code =~ /$token/g) {
         next unless defined $+{literal};
         my $start = $-[0];

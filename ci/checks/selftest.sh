@@ -10,3 +10,18 @@ selftest_fixture() {
 	fixture=$(mktemp -d)
 	trap 'rm -rf -- "$fixture"' EXIT
 }
+
+# must_fail 变量名 失败信息 命令…：命令应以非零退出；其合并输出存入调用方的变量。
+must_fail() {
+	local -n must_fail_out=$1
+	local must_fail_msg=$2
+	shift 2
+	if must_fail_out=$("$@" 2>&1); then
+		fail "$must_fail_msg"
+	fi
+}
+
+# expect_has 文本 子串 失败信息：文本应包含子串（按字面匹配）。
+expect_has() {
+	[[ "$1" == *"$2"* ]] || fail "$3"
+}

@@ -38,9 +38,7 @@ reject_mirror() {
 	local mirror=$1 case_name=$2 expected=$3 edit=$4 diagnostic
 	cp "$mirror" "$fixture/$mirror"
 	sed -i "$edit" "$fixture/$mirror"
-	if diagnostic=$(bash "$fixture/ci/checks/check.sh" hot-fields 2>&1); then
-		fail "$case_name 应失败"
-	fi
+	must_fail diagnostic "$case_name 应失败" bash "$fixture/ci/checks/check.sh" hot-fields
 	[[ "$diagnostic" == *"$mirror"* && "$diagnostic" == *"$expected"* ]] ||
 		fail "$case_name 缺少明确诊断：$diagnostic"
 	if [[ "$expected" == "$literal_error" || "$expected" == "$separator_error" ]]; then
@@ -65,9 +63,7 @@ reject_mirror "$owner" '应用层使用非字面量表达式' "$literal_error" "
 
 sed -i '/"operations.worker.delivery.finalize_timeout_seconds",/a\    "operations.test.added",' \
 	"$fixture/crates/auction-application/src/ports/admin/runtime_config/hot.rs"
-if diagnostic=$(bash "$fixture/ci/checks/check.sh" hot-fields 2>&1); then
-	fail '应用层新增字段但镜像未同步时应失败'
-fi
+must_fail diagnostic '应用层新增字段但镜像未同步时应失败' bash "$fixture/ci/checks/check.sh" hot-fields
 [[ "$diagnostic" == *"$typescript"* &&
 	"$diagnostic" == *'必须逐项同序'* ]] || fail "应用层漂移缺少明确诊断：$diagnostic"
 

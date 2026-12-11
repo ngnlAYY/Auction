@@ -16,16 +16,19 @@ use strict;
 use warnings;
 use utf8;
 use open qw(:std :encoding(UTF-8));
+use FindBin qw($Bin);
+use lib $Bin;
+use RustSource qw($BLOCK_COMMENT $CHAR_LITERAL read_nul_paths slurp);
 
 my $token = qr{
     //[^\n]*
-    | (?<comment> /\* (?: [^*/]++ | /(?!\*) | \*(?!/) | (?&comment) )* \*/ )
+    | $BLOCK_COMMENT
     | (?<literal> (?:br|cr|r)(?<hashes>\#*)"(?:(?!"\k<hashes>)[\s\S])*"\k<hashes>
                 | (?:b|c)?"(?:\\.|[^"\\])*" )
-    | b?'(?:\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^'\\\n])'
+    | $CHAR_LITERAL
 }xs;
 
-my @files = sort split /\0/, do { local $/; <STDIN> // '' };
+my @files = read_nul_paths();
 die "数据库用例选择门禁：未找到测试源码\n" unless @files;
 
 my @failures;
@@ -36,8 +39,7 @@ for my $file (@files) {
     (my $module = $relative) =~ s{(?:^|/)(?:mod|main)$}{};
     $module =~ s{/}{::}g;
 
-    open my $source, '<', $file or die "$file: $!\n";
-    my $code = do { local $/; <$source> };
+    my $code = slurp($file);
     # 注释与字面量换成等长空白，避免其中的属性与 fn 字样误判，同时保持行号。
     $code =~ s{$token}{ my $text = $&; $text =~ s/[^\n]/ /g; $text }gex;
 

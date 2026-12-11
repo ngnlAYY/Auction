@@ -24,10 +24,6 @@
 
 `DataKeyDomain` 是父密钥用途闭集（`equipment`、`user_login`、`credential`、`mail_diagnostics`），字符串同时用于敏感 TOML 前缀、CLI `--domain` 与 MoogleMail 诊断归档头部；新增域必须同步扩展配置装配与归档格式校验。
 
-## 源码结构
-
-按聚合与规则分目录，各模块 `//!` 说明职责：`auction`（`Auction` 聚合与状态机）、`bidding`（`BidAmount` 金额网格、冻结的 `AuctionRules`、`CompetitionPlan` 规划器）、`proxy`、`settlement`（含 `returns.rs` 退件案件规则与 `consignment_funding/`）、`scheduling`（IANA 时区、DST 归一化、周场次、早鸟与寄售季窗日历）、`consignment`（v1 状态机与计价、v2 八个子模块）、`equipment`（自动清零的 `EquipmentKey`；`equipment/taxonomy` 是装备名称与词缀的唯一词典）、`identity`、`watch`、`delivery`、`keys`、`errors`（`DomainError` 闭集）、`text`、`stable_name`。
-
 ## 维护约定
 
 - 新增闭集值时同步更新 `stable_name` 与持久化映射，并为历史快照保留读取路径。

@@ -25,17 +25,10 @@ use utf8;
 use open qw(:std :encoding(UTF-8));
 
 use File::Basename qw(basename dirname);
+use FindBin qw($Bin);
+use lib $Bin;
+use RustSource qw($NON_CODE blank_out map_files_in_parallel);
 
-# 与 source-layout.pl 相同的非代码片段写法。
-my $non_code = qr{
-    (?=[/"'bcr])
-    (?: //[^\n]*
-    | (?<comment> /\* (?: [^*/]++ | /(?!\*) | \*(?!/) | (?&comment) )* \*/ )
-    | (?:br|cr|r)(?<hashes>\#*)"(?:(?!"\k<hashes>)[\s\S])*"\k<hashes>
-    | (?:b|c)?"(?:\\.|[^"\\])*"
-    | b?'(?:\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^'\\\n])'
-    )
-}xs;
 my $item_name = qr{(?:(?:async|unsafe|const|extern|default)\s+)*
     (?:fn|struct|enum|trait|type|const|static|union)\s+(?:mut\s+)?([A-Za-z_]\w*)}x;
 
@@ -282,7 +275,7 @@ sub load_file {
     $reached{$file} = 1;
     my $code = do { local $/; <$handle> };
     # 整个文件都解析：内联测试模块由 parse_body 按 `#[cfg(test)]` 整体跳过，不截断其后的生产条目。
-    (my $masked = $code) =~ s{$non_code}{ (my $blank = $&) =~ tr/\n/ /c; $blank }ge;
+    my $masked = blank_out($code, $NON_CODE);
     # `mod 名;` 的源文件位于 mod.rs/lib.rs/main.rs 所在目录，或 `名.rs` 旁的同名目录。
     my $base = basename($file);
     my $dir = dirname($file);
@@ -342,40 +335,53 @@ die "祖先模块私有导入：输入含不支持的 Rust 源路径：@unsuppor
 my @roots = grep { m{^(?:apps|crates)/[^/]+/src/(?:lib|main)\.rs$} } @inputs;
 die "祖先模块私有导入：未找到 crate 根文件\n" unless @roots;
 my %findings;
-for my $root_file (@roots) {
-    die "$root_file: 不存在\n" unless -f $root_file;
-    @modules = ();
-    my $root = load_file('crate', [], undef, $root_file);
-    for my $module (@modules) {
-        my $text = $module->{text};
-        my $report = sub {
-            my ($offset, $path, @segments) = @_;
-            my ($owner, $name) = resolve($module, $root, @segments) or return;
-            my $message = sprintf '%s:%d: %s 借用祖先模块 %s 的私有导入（%s:%d；路径 %s）',
-                $module->{file}, line_of($text, $offset), $name, module_name($owner),
-                $owner->{file}, line_of($owner->{text}, $owner->{private}{$name}), $path;
-            $findings{$message} = 1;
-        };
-        for my $span (@{$module->{spans}}) {
-            my ($start, $end) = @$span;
-            my $chunk = substr($$text, $start, $end - $start);
-            my @use_ranges;
-            while ($chunk =~ /(?<![\w\$])use\s+([^;]*);/g) {
-                my ($tree, $from, $to) = ($1, $-[0], $+[0]);
-                push @use_ranges, [$from, $to];
-                for my $use (expand_use($tree)) {
-                    my @segments = @{$use->[0]};
-                    $report->($start + $from, join('::', @segments), @segments) if @segments;
+# 各 crate 根的模块树互相独立：每段连续的根文件区间在子进程里解析，结果在父进程合并。
+sub check_roots {
+    %findings = ();
+    for my $root_file (@_) {
+        die "$root_file: 不存在\n" unless -f $root_file;
+        @modules = ();
+        my $root = load_file('crate', [], undef, $root_file);
+        for my $module (@modules) {
+            my $text = $module->{text};
+            my $report = sub {
+                my ($offset, $path, @segments) = @_;
+                my ($owner, $name) = resolve($module, $root, @segments) or return;
+                my $message = sprintf '%s:%d: %s 借用祖先模块 %s 的私有导入（%s:%d；路径 %s）',
+                    $module->{file}, line_of($text, $offset), $name, module_name($owner),
+                    $owner->{file}, line_of($owner->{text}, $owner->{private}{$name}), $path;
+                $findings{$message} = 1;
+            };
+            for my $span (@{$module->{spans}}) {
+                my ($start, $end) = @$span;
+                my $chunk = substr($$text, $start, $end - $start);
+                my @use_ranges;
+                while ($chunk =~ /(?<![\w\$])use\s+([^;]*);/g) {
+                    my ($tree, $from, $to) = ($1, $-[0], $+[0]);
+                    push @use_ranges, [$from, $to];
+                    for my $use (expand_use($tree)) {
+                        my @segments = @{$use->[0]};
+                        $report->($start + $from, join('::', @segments), @segments) if @segments;
+                    }
                 }
-            }
-            while ($chunk =~ /(?<![\w:\$])((?:\$crate|super|crate)(?:\s*::\s*(?:super|\w+))+)/g) {
-                my ($path, $from) = ($1, $-[0]);
-                next if grep { $_->[0] <= $from && $from < $_->[1] } @use_ranges;
-                my @segments = path_segments($path);
-                $report->($start + $from, join('::', @segments), @segments);
+                while ($chunk =~ /(?<![\w:\$])((?:\$crate|super|crate)(?:\s*::\s*(?:super|\w+))+)/g) {
+                    my ($path, $from) = ($1, $-[0]);
+                    next if grep { $_->[0] <= $from && $from < $_->[1] } @use_ranges;
+                    my @segments = path_segments($path);
+                    $report->($start + $from, join('::', @segments), @segments);
+                }
             }
         }
     }
+    return { findings => {%findings}, failures => [@failures], reached => {%reached},
+        test_owned => {%test_owned}, test_dirs => [@test_dirs] };
+}
+for my $part (map_files_in_parallel(\&check_roots, @roots)) {
+    $findings{$_} = 1 for keys %{$part->{findings}};
+    push @failures, @{$part->{failures}};
+    $reached{$_} = 1 for keys %{$part->{reached}};
+    $test_owned{$_} = 1 for keys %{$part->{test_owned}};
+    push @test_dirs, @{$part->{test_dirs}};
 }
 # 可达性：每个非测试源文件都必须能从某个 crate 根经 `mod` 声明到达。到达不了的是孤儿文件
 # （不参与编译的死代码），或是本脚本没解析到的模块声明；两种情况都失败关闭。

@@ -238,11 +238,3 @@ Final 回帖导入延迟使用 `auction_forum_reply_delay_estimate_seconds{world
 ## 心跳与健康
 
 `HeartbeatPublisher` 每 10 秒写入数据库、TTL 30 秒，内容为角色、实例 ID、版本、启动时间、readiness、tracing 健康与审计失败计数，停止时发布 stopping；`HealthService` 汇总供 Admin 展示，过期心跳不能证明就绪。`audit_failure_count` 在 legacy/shadow 为全部失败累计，classified 为 permanent + unknown 的阻断累计；成功写入不清零，重启归零。心跳使用原始依赖端口，不复用 HTTP 一秒缓存；Worker 心跳另要求 control ready。
-
-## 源码结构
-
-| 路径 | 内容 |
-| --- | --- |
-| `crates/auction-observability/src/build_identity/` | 进程构建号唯一 owner（`process_build_id`、`is_valid_build_id`），供 HTTP 响应头、实时首帧与寄售启用回执核对共用 |
-| `crates/auction-observability/src/telemetry/` · `crates/auction-observability/src/logging/` | subscriber 与 OTLP 健康、`shutdown_tracing`；重复错误去重与安全 panic hook |
-| `crates/auction-observability/src/metrics/` · `crates/auction-observability/src/health/` | 注册表与各指标族（含四族 `auction_notification_*`、数据库 `DatabaseTransactionOwner` 与 `WorkerLoop::ALL`）；心跳模型、发布器与 Admin 快照 |

@@ -4,6 +4,9 @@ use strict;
 use warnings;
 use utf8;
 use open qw(:std :encoding(UTF-8));
+use FindBin qw($Bin);
+use lib $Bin;
+use RustSource qw($BLOCK_COMMENT $CHAR_LITERAL $INLINE_TEST $NON_CODE blank_out read_nul_paths map_files_in_parallel slurp);
 
 my $counts_only = @ARGV == 1 && $ARGV[0] eq '--counts';
 die "用法：source-ratchet.pl [--counts]\n" if @ARGV && !$counts_only;
@@ -14,33 +17,16 @@ my %counts = map { $_ => 0 } @keys;
 my %files_per_layer;
 my %service_files;
 
-# 去掉注释和字面量，防止文档示例、错误消息及原始字符串影响计数。
-# 块注释可嵌套；字符字面量必须有闭合引号，因此不会吞掉 Rust 生命周期。
-my $non_code = qr{
-    //[^\n]*
-    | (?<comment> /\* (?: [^*/]++ | /(?!\*) | \*(?!/) | (?&comment) )* \*/ )
-    | (?:br|cr|r)(?<hashes>\#*)".*?"\k<hashes>
-    | (?:b|c)?"(?:\\.|[^"\\])*"
-    | b?'(?:\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^'\\\n])'
-}xs;
-
 # 英文消息（错误消息与 tracing 消息）只统计四个服务装配根的生产范围：tests.rs 与 *_tests.rs
 # 整个文件不计；文件内截止口径与 source-layout.pl 一致（首个行首 #[cfg(test)]，可隔属性与注释行，
 # 紧跟内联 `mod 名 {`）。
 my @service_apps = qw(server worker admin-api public-api);
 my $service_app = qr{^apps/auction-(server|worker|admin-api|public-api)/src/};
-# 截止位置在掩码文本上匹配：注释或字面量里的同形文本已换成空白，不会提前截止；cfg 与 mod
-# 之间可隔属性、注释行或空行，也允许写在同一行；读入时先把 CRLF 归一为 LF。
-my $inline_test = qr{
-    ^\#\[cfg\(test\)\][ \t]*
-    (?:\r?\n[ \t]*|[ \t]*\#[^\n]*\][ \t]*)*
-    [ \t]*(?:pub(?:\([^)]*\))?\s+)?mod\s+(?:r\#)?\w+\s*\{
-}xm;
 # 注释与字符字面量换成空白；字符串换成带序号的占位符，正文另存，只在消息位置取出判定。
 my $comment_or_literal = qr{
     (?<skip> //[^\n]*
-        | (?<block> /\* (?: [^*/]++ | /(?!\*) | \*(?!/) | (?&block) )* \*/ )
-        | b?'(?:\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^'\\\n])' )
+        | $BLOCK_COMMENT
+        | $CHAR_LITERAL )
     | (?:br|cr|r)(?<hashes>\#*)"(?<raw>.*?)"\k<hashes>
     | (?:b|c)?"(?<text>(?:\\.|[^"\\])*)"
 }xs;
@@ -100,8 +86,8 @@ sub is_english {
 sub english_messages {
     my ($code) = @_;
     if ($code =~ /^\#\[cfg\(test\)\]/m) {
-        (my $masked = $code) =~ s{$non_code}{ (my $blank = $&) =~ tr/\n/ /c; $blank }ge;
-        if ($masked =~ $inline_test) {
+        my $masked = blank_out($code, $NON_CODE);
+        if ($masked =~ $INLINE_TEST) {
             my $cut = $-[0];
             $code = substr($code, 0, $cut);
         }
@@ -126,39 +112,51 @@ sub english_messages {
     return $count;
 }
 
-my @files = sort split /\0/, do { local $/; <STDIN> // '' };
+my @files = read_nul_paths();
 die "计数棘轮：未找到 Rust 源码\n" unless @files;
-for my $file (@files) {
-    open my $source, '<', $file or die "$file: $!\n";
-    my $code = do { local $/; <$source> };
-    # 与 source-layout.pl 同一读入口径：CRLF 先归一，内联测试截止与计数都不受行尾影响。
-    $code =~ s/\r\n/\n/g;
-    if ($file =~ $service_app && $file !~ /tests\.rs$/) {
-        $service_files{$1}++;
-        $counts{'service-apps:english_message'} += english_messages($code);
-    }
-    $code =~ s/$non_code/ /g;
-    $counts{'all:#[path]'} += () = $code =~ /\#\s*!?\s*\[\s*path\s*=/g;
-    # `use super::*` 与花括号第一层中单独的 `*`（`use super::{a, *}`）都是对父模块的 glob。
-    while ($code =~ /\buse\s+super\s*::\s*(?:(\*)|\{((?:[^{}]++|\{(?2)\})*)\})/g) {
-        if (defined $1) {
-            $counts{'all:use_super::*'}++;
-            next;
-        }
-        (my $items = $2) =~ s/\{(?:[^{}]++|(?R))*\}//g;
-        $counts{'all:use_super::*'} += grep { /^\s*\*\s*$/ } split /,/, $items;
-    }
-    # 绑定错误后立即丢弃，等价于被统计的 `_` 形态；不得用它绕过下面两项错误模式。
-    $counts{'all:let_=_error'} += () = $code =~ /\blet\s+_\s*=\s*(?:error|err|e)\s*;/g;
 
-    my ($layer) = $file =~ m{^crates/auction-(jobs|application|http|storage|integrations)/src/};
-    $layer = 'apps' if $file =~ m{^apps/[^/]+/src/};
-    next unless defined $layer;
-    $files_per_layer{$layer}++;
-    $counts{"$layer:Err(_)"} += () =
-        $code =~ /\bErr\s*\(\s*(?:ref\s+)?(?:mut\s+)?_\w*\s*\)/g;
-    $counts{"$layer:map_err(|_|)"} += () =
-        $code =~ /\bmap_err\s*\(\s*(?:move\s+)?\|\s*(?:mut\s+)?_\w*\s*\|/g;
+# 各文件的计数互不依赖：每段连续区间在子进程里统计，再逐项相加。
+sub count_files {
+    my %counts = map { $_ => 0 } @keys;
+    my (%files_per_layer, %service_files);
+    for my $file (@_) {
+        my $code = slurp($file);
+        # 与 source-layout.pl 同一读入口径：CRLF 先归一，内联测试截止与计数都不受行尾影响。
+        $code =~ s/\r\n/\n/g;
+        if ($file =~ $service_app && $file !~ /tests\.rs$/) {
+            $service_files{$1}++;
+            $counts{'service-apps:english_message'} += english_messages($code);
+        }
+        $code =~ s/$NON_CODE/ /g;
+        $counts{'all:#[path]'} += () = $code =~ /\#\s*!?\s*\[\s*path\s*=/g;
+        # `use super::*` 与花括号第一层中单独的 `*`（`use super::{a, *}`）都是对父模块的 glob。
+        while ($code =~ /\buse\s+super\s*::\s*(?:(\*)|\{((?:[^{}]++|\{(?2)\})*)\})/g) {
+            if (defined $1) {
+                $counts{'all:use_super::*'}++;
+                next;
+            }
+            (my $items = $2) =~ s/\{(?:[^{}]++|(?R))*\}//g;
+            $counts{'all:use_super::*'} += grep { /^\s*\*\s*$/ } split /,/, $items;
+        }
+        # 绑定错误后立即丢弃，等价于被统计的 `_` 形态；不得用它绕过下面两项错误模式。
+        $counts{'all:let_=_error'} += () = $code =~ /\blet\s+_\s*=\s*(?:error|err|e)\s*;/g;
+
+        my ($layer) = $file =~ m{^crates/auction-(jobs|application|http|storage|integrations)/src/};
+        $layer = 'apps' if $file =~ m{^apps/[^/]+/src/};
+        next unless defined $layer;
+        $files_per_layer{$layer}++;
+        $counts{"$layer:Err(_)"} += () =
+            $code =~ /\bErr\s*\(\s*(?:ref\s+)?(?:mut\s+)?_\w*\s*\)/g;
+        $counts{"$layer:map_err(|_|)"} += () =
+            $code =~ /\bmap_err\s*\(\s*(?:move\s+)?\|\s*(?:mut\s+)?_\w*\s*\|/g;
+    }
+    return { counts => \%counts, layers => \%files_per_layer, service => \%service_files };
+}
+
+for my $part (map_files_in_parallel(\&count_files, @files)) {
+    $counts{$_} += $part->{counts}{$_} for @keys;
+    $files_per_layer{$_} += $part->{layers}{$_} for keys %{$part->{layers}};
+    $service_files{$_} += $part->{service}{$_} for keys %{$part->{service}};
 }
 for my $layer (@layers) {
     die "计数棘轮：$layer 层未找到源码\n" unless $files_per_layer{$layer};

@@ -42,14 +42,6 @@ socket 由 Worker 装配根经 `auction-http` 的 `UnixHttpListener` 在受信�
 
 `start_runtime_switch_refresh` 启动即限时读取，此后按五秒周期刷新，开关闭集与刷新语义见[ops/config/README.md#数据库运行时开关](../../ops/config/README.md#数据库运行时开关)。`start_sli_snapshot` 是独立六十秒唤醒任务，跳过漏掉的 tick、不追赶不重试；每轮检查 `metrics_sli_snapshot_enabled`，禁用不查询，总预算两秒且只借一个空闲连接，失败保留旧快照。口径见[crates/auction-observability/README.md#sli-与容量基线](../auction-observability/README.md#sli-与容量基线)。
 
-## 源码结构
-
-| 路径 | 内容 |
-| --- | --- |
-| `crates/auction-jobs/src/control/` | Worker control 服务端（peer 过滤 listener 与路由）与邮件进度快照；socket 绑定在 `auction-http`，客户端在 `auction-integrations` |
-| `crates/auction-jobs/src/worker/` | 循环装配、通用停止/轮询控制原语（`crates/auction-jobs/src/worker/loop_control.rs`）与各 owner：`auction/`、`settlement.rs`、`forum/`、`mail/`、`recovery/`、`runtime/`（投递、恢复动作、通知、资产对账、热快照）、`consignment/`（全部寄售循环、心跳与派发/收款执行器）、`lot_watch_pm/`、`operations.rs`、`player_notifications.rs`、`diagnostics.rs` |
-| `crates/auction-jobs/src/runtime_switches/` · `crates/auction-jobs/src/mail_templates/` · `crates/auction-jobs/src/sli/` | 五秒开关刷新、五秒通知模板刷新与六十秒只读 SLI 汇总任务 |
-
 ## 维护约定
 
 - 新循环必须持久化领取与结果，不能用内存队列或“空端口成功”代替；超时与租约必须满足“单项超时 < 租约”。

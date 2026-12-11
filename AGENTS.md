@@ -32,7 +32,7 @@
 
 | 模块 | 边界 |
 | --- | --- |
-| `auction-domain` | 纯领域规则；不导入 axum、sqlx、reqwest，不读环境、不读系统时钟、不初始化日志、不访问外部服务 |
+| `auction-domain` | 纯领域规则（含跨 crate 共用的声明宏）；不导入 axum、sqlx、reqwest，不读环境、不读系统时钟、不初始化日志、不访问外部服务 |
 | `auction-application` | 用例、事务编排、应用错误与窄端口；不读进程配置、不监听、不直接执行 SQL 或外部调用 |
 | `auction-contracts` | 前后端共用的稳定 DTO；数据库记录不能直接成为浏览器 DTO |
 | `auction-storage` | 实现应用端口，拥有全部 SQL、连接池、事务与锁；业务决定留在内层 |
@@ -50,7 +50,7 @@
 
 - 功能按“领域 → 用例/端口 → 存储/外部适配 → HTTP/Web/Worker”的顺序落地。
 - 每个表、迁移、查询、事件、路由与配置字段只有一个 owner；历史格式经映射层兼容，不把旧命名传播到新领域。
-- 跨装配根的共享机制各有唯一 owner：HTTP listener 与连接服务、附加指标出口、tracing 收口、本机 readiness 探针、邮件模板刷新与投递载荷校验、构建号与循环退避、敏感缓冲清零（`auction_application::mail::zeroize_bytes`）、CLI 私有文件与子进程边界、时间类型与其文本格式（`auction-time`），以及 `web/shared` 提供的 `@auction/web-shared/{text,net/transport,reactive/selector}`、`platform/{a11y,clock,storage,timer}`（弹窗焦点锁 `useDialogFocusTrap`、条件秒级节拍 `useConditionalSecondTick`）与时间本地化 `formatLocalizedTimeForLanguage`。归属与调用顺序见[docs/architecture.md#共享-helper-归属](docs/architecture.md#共享-helper-归属)。`apps/*` 不复制第二份实现。
+- 跨装配根的共享机制各有唯一 owner：HTTP listener 与连接服务、附加指标出口、tracing 收口、本机 readiness 探针、邮件模板刷新与投递载荷校验、构建号与循环退避、敏感缓冲清零（`auction_application::mail::zeroize_bytes`）、枚举与脱敏 Debug 声明宏（`auction_domain::closed_enum!`、`auction_domain::redacted_debug!`）、存储行读取与 SQL 错误上下文（`RowField`、`SqlContext`，storage 内部）、CLI 私有文件与子进程边界、时间类型与其文本格式（`auction-time`），以及 `web/shared` 提供的 `@auction/web-shared/{text,net/transport,reactive/selector}`、`platform/{a11y,clock,storage,timer}`（弹窗焦点锁 `useDialogFocusTrap`、条件秒级节拍 `useConditionalSecondTick`）与时间本地化 `formatLocalizedTimeForLanguage`。归属与调用顺序见[docs/architecture.md#共享-helper-归属](docs/architecture.md#共享-helper-归属)。`apps/*` 不复制第二份实现。
 
 ## 领域不变量
 

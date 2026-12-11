@@ -2,7 +2,9 @@
 
 [ci/README.md](../README.md) · [docs/development.md](../../docs/development.md)
 
-[ci/checks/check.sh](check.sh)是本地与 CI 的共同入口。`all` 包含仓库契约、MSRV 与工具链版本一致、公开仓库脱敏、目录布局、导入分组、模块说明注释、热字段镜像、配置示例、systemd 模板、翻译键、装备诊断闭集、源码计数棘轮、审计写入失败分类、SQL 时钟、运行账号权限、数据库用例选择、模块层级、工作项编号与台账措辞、Markdown 链接、迁移兼容登记和已发布迁移不可变检查。`web` 项（`bun run typecheck`、`bun run lint` 与 `web/` 包边界）不在 `all` 组内，由 `mise run verify` 末尾显式运行；运行前先 `mise run web-prepare` 安装 `web/node_modules`。`web-dependency-audit` 需要联网读取公告库，同样不并入 `all` 与 `mise run verify`。入口与构型见[ci/README.md#静态门禁cicheckschecksh](../README.md#静态门禁cicheckschecksh)。`mise run verify` 等价于 `bash ci/checks/check.sh all fmt check dependency-versions lint rustdoc web`：先运行 `all`（各项互不依赖，并发执行，输出按固定顺序回放，失败项不中止其余各项），再依次执行格式、宿主默认 feature 编译、依赖版本、宿主全 feature Clippy、rustdoc 与 `web/` 静态检查，不运行行为测试。
+[ci/checks/check.sh](check.sh)是本地与 CI 的共同入口。`all` 的成员见入口文档。`web` 项（`bun run typecheck`、`bun run lint` 与 `web/` 包边界）不在 `all` 组内，由 `mise run verify` 末尾显式运行；运行前先 `mise run web-prepare` 安装 `web/node_modules`。`web-dependency-audit` 需要联网读取公告库，同样不并入 `all` 与 `mise run verify`。入口与成员见[ci/README.md#静态门禁cicheckschecksh](../README.md#静态门禁cicheckschecksh)。`mise run verify` 等价于 `bash ci/checks/check.sh all fmt check dependency-versions lint rustdoc web`：先运行 `all`（各项互不依赖，并发执行，输出按固定顺序回放，失败项不中止其余各项），再依次执行格式、宿主默认 feature 编译、依赖版本、宿主全 feature Clippy、rustdoc 与 `web/` 静态检查，不运行行为测试。
+
+Rust 源码类 Perl 门禁共用[ci/checks/RustSource.pm](RustSource.pm)：注释与字符字面量的词法片段、内联测试模块截止、NUL 分隔文件清单读取，以及把有序文件清单切成连续区间并行处理再按序合并的 `map_files_in_parallel`（进程数由 `AUCTION_GATE_JOBS` 控制，默认 4；合并顺序固定，输出与单进程一致）。
 
 ## 门禁自测
 
@@ -218,12 +220,7 @@ bash ci/checks/check.sh runtime-grants
 bash ci/checks/runtime-grants-test.sh
 ```
 
-[ci/checks/runtime-grants.pl](runtime-grants.pl)扫描 `crates/auction-storage/src` 的 Rust 字符串字面量，对照[ci/checks/runtime-privileges.manifest](runtime-privileges.manifest)里运行账号 `auction_runtime` 的写权限，拦住「生产 SQL 需要运行账号没有的权限」这类只在运行期才报 `42501` 的回归（例如给只追加账本的查重语句加 `FOR UPDATE`）。口径：
-
-- 行锁（`FOR [NO KEY] UPDATE`、`FOR [KEY] SHARE`）要求被锁的表有表级或任一列级 `UPDATE`。行锁只作用于该 `SELECT` 顶层 `FROM`/`JOIN` 的表，按括号深度取作用域，带 `OF` 时只取其指明的表，`WHERE` 里 `EXISTS` 等子查询的表不计。列级 `UPDATE` 足够加锁由[权限清单校验用例](../../crates/auction-storage/tests/postgres/runtime_privileges.rs)在真实库上断言。
-- `UPDATE`、`DELETE FROM`、`INSERT INTO` 要求对应的写权限；`INSERT … ON CONFLICT … DO UPDATE` 的目标表另需 `UPDATE`。
-- 清单里没有的名字（CTE、别名）一律忽略；新表是否登记由清单校验用例保证。清单只含表名与写权限，不含秘密。
-- 含行锁却解析不到表的字面量（被宏或 `concat!` 拆开的片段）失败关闭，须在[ci/checks/runtime-grants.allow](runtime-grants.allow)按文件登记并写明原因；放行只豁免这类字面量，同文件里可解析的语句照常检查，放行项不再需要时同样失败。
+[ci/checks/runtime-grants.pl](runtime-grants.pl)扫描 `crates/auction-storage/src` 的 Rust 字符串字面量，对照[ci/checks/runtime-privileges.manifest](runtime-privileges.manifest)里运行账号 `auction_runtime` 的写权限，拦住「生产 SQL 需要运行账号没有的权限」这类只在运行期才报 `42501` 的回归（例如给只追加账本的查重语句加 `FOR UPDATE`）。口径（行锁与写语句两类要求、括号深度取作用域、放行文件的失败关闭规则）以[ci/checks/runtime-grants.pl](runtime-grants.pl)文件头为准；列级 `UPDATE` 足够加锁由[权限清单校验用例](../../crates/auction-storage/tests/postgres/runtime_privileges.rs)在真实库上断言，清单只含表名与写权限，不含秘密。
 
 清单由迁移里的授权链产生，无法从迁移文本推导，必须对迁移后的真实库取值：`postgres_runtime_privilege_manifest_matches_catalog`（`mise run test-db`）逐表比对，失败信息给出期望内容，再生成办法见[docs/development.md#数据库变更](../../docs/development.md#数据库变更)。
 

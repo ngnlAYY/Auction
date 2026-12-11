@@ -5,6 +5,9 @@ use strict;
 use warnings;
 use utf8;
 use open qw(:std :encoding(UTF-8));
+use FindBin qw($Bin);
+use lib $Bin;
+use RustSource qw($NON_CODE slurp);
 
 my $list_uncovered = @ARGV == 1 && $ARGV[0] eq '--uncovered';
 die "用法：port-coverage.pl [--uncovered]\n" if @ARGV && !$list_uncovered;
@@ -24,22 +27,10 @@ sub rust_files {
     return @files;
 }
 
-# 去掉注释与字符串字面量，避免文档示例或 SQL 文本被当成实现或调用。
-# 字符字面量（含 b'{' 与 b'}'）也必须整体去掉，否则会打乱后面的花括号配对与顶层方法提取；
-# 只匹配恰好一个字符或一个转义，避免把生命周期（'a、'static）误吞进后续代码。
-my $non_code = qr{
-    //[^\n]*
-    | (?<comment> /\* (?: [^*/]++ | /(?!\*) | \*(?!/) | (?&comment) )* \*/ )
-    | (?:br|cr|r)(?<hashes>\#*)".*?"\k<hashes>
-    | (?:b|c)?"(?:\\.|[^"\\])*"
-    | (?:b|c)?'(?:\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^'\\\n])'
-}xs;
-
+# 去掉注释与字符串、字符字面量，避免文档示例、SQL 文本与 b'{' 打乱实现提取和花括号配对。
 sub read_code {
-    my ($file) = @_;
-    open my $handle, '<', $file or die "$file: $!\n";
-    my $code = do { local $/; <$handle> };
-    $code =~ s/$non_code/ /g;
+    my $code = slurp($_[0]);
+    $code =~ s/$NON_CODE/ /g;
     return $code;
 }
 

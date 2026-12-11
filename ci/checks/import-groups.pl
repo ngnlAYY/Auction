@@ -19,6 +19,9 @@ use strict;
 use warnings;
 use utf8;
 use open qw(:std :encoding(UTF-8));
+use FindBin qw($Bin);
+use lib $Bin;
+use RustSource qw($BLOCK_COMMENT $CHAR_LITERAL blank_out read_nul_paths map_files_in_parallel);
 
 my %std = map { $_ => 1 } qw(std core alloc);
 my %local_root = map { $_ => 1 } qw(crate super self);
@@ -29,17 +32,17 @@ my $mod_decl = qr/^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+((?:r\#)?[a-z_][a-z0-9_]*)\
 my $non_code = qr{
     (?=[/"'bcr])
     (?: //[^\n]*
-    | (?<comment> /\* (?: [^*/]++ | /(?!\*) | \*(?!/) | (?&comment) )* \*/ )
+    | $BLOCK_COMMENT
     | (?:br|cr|r)(?<hashes>\#*)"(?:(?!"\k<hashes>(?!\#))[\s\S])*"\k<hashes>
     | (?:b|c)?"(?:\\.|[^"\\])*"
-    | b?'(?:\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^'\\\n])'
+    | $CHAR_LITERAL
     )
 }xs;
 my $literal_only = qr{
     (?=["'bcr])
     (?: (?:br|cr|r)(?<hashes>\#*)"(?:(?!"\k<hashes>(?!\#))[\s\S])*"\k<hashes>
     | (?:b|c)?"(?:\\.|[^"\\])*"
-    | b?'(?:\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^'\\\n])'
+    | $CHAR_LITERAL
     )
 }xs;
 my @group_names = ('std', '外部 crate', '本 crate');
@@ -195,54 +198,61 @@ sub check_region {
     }
 }
 
-my @files = sort split /\0/, do { local $/; <STDIN> // '' };
+my @files = read_nul_paths();
 die "导入分组：未找到 Rust 源码\n" unless @files;
-my @failures;
-for my $file (@files) {
-    open my $handle, '<', $file or die "$file: $!\n";
-    my @lines = <$handle>;
-    chomp @lines;
-    my $text = join "\n", @lines;
-    (my $masked_file = "$text\n") =~ s{$non_code}{ (my $blank = $&) =~ tr/\n/ /c; $blank }ge;
-    (my $comment_text = "$text\n") =~ s{$literal_only}{ (my $blank = $&) =~ tr/\n/ /c; $blank }ge;
-    my @masked_lines = split /\n/, $masked_file, -1;
-    pop @masked_lines if @masked_lines && $masked_lines[-1] eq '';
-    my @comment_lines = split /\n/, $comment_text, -1;
-    pop @comment_lines if @comment_lines && $comment_lines[-1] eq '';
 
-    # 模块解析器跳过函数体与宏体；先用它只收集真实的模块导入与声明，
-    # 再用完整的本地模块名集合重新跑一遍校验分组顺序。
-    my %local;
-    ($region_file, $region_local, @region_failures) = ($file, \%local);
-    $masked = $masked_file;
-    my $structure_valid = defined check_region(0, 0);
-    @region_failures = ();
-    $structure_valid = defined check_region(0, 0) if $structure_valid;
-    push @region_failures, "$file: 无法识别模块结构（括号不平衡），导入区未检查"
-        unless $structure_valid;
+# 各文件的检查互不依赖：每段连续区间在子进程里检查，按区间顺序拼接，输出与单进程一致。
+sub check_files {
+    my @failures;
+    for my $file (@_) {
+        open my $handle, '<', $file or die "$file: $!\n";
+        my @lines = <$handle>;
+        chomp @lines;
+        my $text = join "\n", @lines;
+        my $masked_file = blank_out("$text\n", $non_code);
+        my $comment_text = blank_out("$text\n", $literal_only);
+        my @masked_lines = split /\n/, $masked_file, -1;
+        pop @masked_lines if @masked_lines && $masked_lines[-1] eq '';
+        my @comment_lines = split /\n/, $comment_text, -1;
+        pop @comment_lines if @comment_lines && $comment_lines[-1] eq '';
 
-    my ($i, $at_block_start) = (0, 1);
-    while ($i < @masked_lines) {
-        my $line = $masked_lines[$i];
-        my $j = $i;
-        $j++ while $at_block_start && $j < @masked_lines && $masked_lines[$j] =~ /^\s*#\[/
-            && $masked_lines[$j] !~ /^\s*#\[cfg\(test\)\]/;
-        if ($at_block_start && $j < @masked_lines && $masked_lines[$j] =~ $use_start) {
-            my ($end, $failure) =
-                check_block(\@masked_lines, \@comment_lines, $i, \%local);
-            push @failures, sprintf('%s:%d: %s', $file, $i + 1, $failure) if $failure;
-            ($i, $at_block_start) = ($end, 0);
-            next;
+        # 模块解析器跳过函数体与宏体；先用它只收集真实的模块导入与声明，
+        # 再用完整的本地模块名集合重新跑一遍校验分组顺序。
+        my %local;
+        ($region_file, $region_local, @region_failures) = ($file, \%local);
+        $masked = $masked_file;
+        my $structure_valid = defined check_region(0, 0);
+        @region_failures = ();
+        $structure_valid = defined check_region(0, 0) if $structure_valid;
+        push @region_failures, "$file: 无法识别模块结构（括号不平衡），导入区未检查"
+            unless $structure_valid;
+
+        my ($i, $at_block_start) = (0, 1);
+        while ($i < @masked_lines) {
+            my $line = $masked_lines[$i];
+            my $j = $i;
+            $j++ while $at_block_start && $j < @masked_lines && $masked_lines[$j] =~ /^\s*#\[/
+                && $masked_lines[$j] !~ /^\s*#\[cfg\(test\)\]/;
+            if ($at_block_start && $j < @masked_lines && $masked_lines[$j] =~ $use_start) {
+                my ($end, $failure) =
+                    check_block(\@masked_lines, \@comment_lines, $i, \%local);
+                push @failures, sprintf('%s:%d: %s', $file, $i + 1, $failure) if $failure;
+                ($i, $at_block_start) = ($end, 0);
+                next;
+            }
+            my $stripped = $line =~ s/^\s+|\s+$//gr;
+            $at_block_start = $stripped eq '' || $stripped =~ /^#!/
+                || ($stripped =~ /\{$/ && $line =~ /^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s/)
+                || $line =~ $mod_decl
+                || ($stripped =~ /^#\[/ && $at_block_start);
+            $i++;
         }
-        my $stripped = $line =~ s/^\s+|\s+$//gr;
-        $at_block_start = $stripped eq '' || $stripped =~ /^#!/
-            || ($stripped =~ /\{$/ && $line =~ /^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s/)
-            || $line =~ $mod_decl
-            || ($stripped =~ /^#\[/ && $at_block_start);
-        $i++;
+        push @failures, @region_failures;
     }
-    push @failures, @region_failures;
+    return \@failures;
 }
+
+my @failures = map { @$_ } map_files_in_parallel(\&check_files, @files);
 if (@failures) {
     print STDERR "Rust 导入分组不符合 std → 外部 crate → 本 crate：\n";
     print STDERR "$_\n" for @failures;

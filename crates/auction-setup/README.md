@@ -26,10 +26,3 @@ PostgreSQL 首次部署的一次性设置服务：在没有任何配置时提供
 远程访问须显式提供精确的 HTTPS origin 与唯一受信代理 IP（`auction-server --allow-remote-setup --setup-origin … --setup-proxy-ip …`），只有来自该代理且证明为 HTTPS 的请求才被接受；完成后应立即撤除临时代理站点。
 
 首次设置页属于 Admin surface。`run_first_run` 与 `run_first_run_with_policy` 要求装配根显式传入 `WebScriptPolicy`，让设置页的 CSP 随 Admin 实际使用的脚本策略（Solid，或回切旧页面时的 Dioxus）选择；门禁拒绝、框架错误与超时响应也经过同一个安全头出口。
-
-## 源码结构
-
-| 路径 | 内容 |
-| --- | --- |
-| `crates/auction-setup/src/lib.rs` | 入口重导出：`FirstRunOutcome`、`FirstRunPolicy`、`FirstRunServerOptions`、`RemoteSetupAccess`、`SetupDatabaseTarget`、`run_first_run`、`run_first_run_with_policy` |
-| `crates/auction-setup/src/server/` | 一次性 HTTP 路由与安全门禁（`access.rs`）、`verify`/`validate`/`complete` 处理器与 `SetupCheck` 连通性检查（`handlers.rs`）、令牌生命周期与优雅关闭（`lifecycle.rs`） |

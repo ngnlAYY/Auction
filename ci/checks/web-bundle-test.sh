@@ -138,9 +138,7 @@ run_prepared_check() {
 
 missing=$fixture/missing
 mkdir -p "$missing/web"
-if diagnostic=$(run_prepared_check "$missing" 2>&1); then
-	fail 'node_modules 缺失时应失败'
-fi
+must_fail diagnostic 'node_modules 缺失时应失败' run_prepared_check "$missing"
 [[ "$diagnostic" == *'mise run web-prepare'* ]] || fail 'node_modules 缺失时缺少准备命令提示'
 
 prepared_ok=$fixture/prepared-ok
@@ -151,9 +149,7 @@ prepared_tree_sha256=$(bash ci/release/web-dependency-tree.sh "$prepared_ok/web/
 prepared_missing=$fixture/prepared-missing
 cp -a "$prepared_ok" "$prepared_missing"
 rm -- "$prepared_missing/web/node_modules/.auction-prepared"
-if diagnostic=$(run_prepared_check "$prepared_missing" 2>&1); then
-	fail '缺少准备凭据时应失败'
-fi
+must_fail diagnostic '缺少准备凭据时应失败' run_prepared_check "$prepared_missing"
 [[ "$diagnostic" == *'缺少准备凭据'* && "$diagnostic" == *'mise run web-prepare'* ]] ||
 	fail '缺少准备凭据时缺少可行动诊断'
 
@@ -161,9 +157,7 @@ prepared_digest=$fixture/prepared-digest
 cp -a "$prepared_ok" "$prepared_digest"
 printf 'lock_sha256=%064d\nbun_version=bun fixture\ntree_sha256=%s\n' 0 "$prepared_tree_sha256" \
 	>"$prepared_digest/web/node_modules/.auction-prepared"
-if diagnostic=$(run_prepared_check "$prepared_digest" 2>&1); then
-	fail '准备凭据摘要不符时应失败'
-fi
+must_fail diagnostic '准备凭据摘要不符时应失败' run_prepared_check "$prepared_digest"
 [[ "$diagnostic" == *'与 web/bun.lock 不一致'* ]] || fail '摘要不符时缺少明确诊断'
 
 prepared_version=$fixture/prepared-version
@@ -171,25 +165,19 @@ cp -a "$prepared_ok" "$prepared_version"
 printf 'lock_sha256=%s\nbun_version=other bun\ntree_sha256=%s\n' \
 	"$(sha256_file "$prepared_version/web/bun.lock")" "$prepared_tree_sha256" \
 	>"$prepared_version/web/node_modules/.auction-prepared"
-if diagnostic=$(run_prepared_check "$prepared_version" 2>&1); then
-	fail '准备凭据的 bun 版本不符时应失败'
-fi
+must_fail diagnostic '准备凭据的 bun 版本不符时应失败' run_prepared_check "$prepared_version"
 [[ "$diagnostic" == *'bun 版本与当前工具不一致'* ]] || fail '版本不符时缺少明确诊断'
 
 prepared_modified=$fixture/prepared-modified
 cp -a "$prepared_ok" "$prepared_modified"
 printf '\n# 依赖安装后被修改\n' >>"$prepared_modified/web/node_modules/.bin/vite"
-if diagnostic=$(run_prepared_check "$prepared_modified" 2>&1); then
-	fail '已安装依赖内容与准备凭据不符时应失败'
-fi
+must_fail diagnostic '已安装依赖内容与准备凭据不符时应失败' run_prepared_check "$prepared_modified"
 [[ "$diagnostic" == *'已安装依赖与准备凭据不一致'* ]] || fail '依赖内容变化时缺少明确诊断'
 
 prepared_vite=$fixture/prepared-vite
 cp -a "$prepared_ok" "$prepared_vite"
 rm -- "$prepared_vite/web/node_modules/.bin/vite"
-if diagnostic=$(run_prepared_check "$prepared_vite" 2>&1); then
-	fail 'node_modules/.bin/vite 缺失时应失败'
-fi
+must_fail diagnostic 'node_modules/.bin/vite 缺失时应失败' run_prepared_check "$prepared_vite"
 [[ "$diagnostic" == *'node_modules/.bin/vite'* && "$diagnostic" == *'mise run web-prepare'* ]] ||
 	fail 'Vite 缺失时缺少准备命令提示'
 
@@ -705,15 +693,11 @@ write_dependencies_case() {
 }
 # 失败用例必须保留诊断：awk 切出的函数一旦损坏（缺少辅助函数、语法错误、花括号截断），
 # 子 shell 也会失败；只断言“非零退出”会让这类损坏看起来像被测行为。
-if diagnostic=$(write_dependencies_case "$fixture/deps-sha" "$fixture/deps-sha/DEPENDENCIES.md" true false 2>&1); then
-	fail 'bun.lock 摘要失败时依赖清单不应成功'
-fi
+must_fail diagnostic 'bun.lock 摘要失败时依赖清单不应成功' write_dependencies_case "$fixture/deps-sha" "$fixture/deps-sha/DEPENDENCIES.md" true false
 [[ $diagnostic == *'stub: bun.lock 摘要失败'* ]] ||
 	fail "摘要失败用例未走到 bun.lock 摘要读取：$diagnostic"
 [[ ! -e "$fixture/deps-sha/DEPENDENCIES.md" ]] || fail 'bun.lock 摘要失败时写出了依赖清单'
-if diagnostic=$(write_dependencies_case "$fixture/deps-version" "$fixture/deps-version/DEPENDENCIES.md" false true 2>&1); then
-	fail 'bun 版本为空时依赖清单不应成功'
-fi
+must_fail diagnostic 'bun 版本为空时依赖清单不应成功' write_dependencies_case "$fixture/deps-version" "$fixture/deps-version/DEPENDENCIES.md" false true
 [[ $diagnostic == *'无法读取 web/bun.lock 摘要或 bun 版本'* ]] ||
 	fail "bun 版本为空时缺少明确诊断：$diagnostic"
 [[ ! -e "$fixture/deps-version/DEPENDENCIES.md" ]] || fail 'bun 版本为空时写出了依赖清单'

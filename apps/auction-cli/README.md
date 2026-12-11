@@ -8,20 +8,13 @@ CLI 写入审计的 `source=cli`，并按主机追加 `entrypoint=cli`、`os_uid
 
 它只装配既有的配置 loader、应用端口与存储实现，不绕过领域规则、幂等账本或追加式审计；普通服务启动不会隐式迁移、备份或删库。显式维护使用本工具；合并部署另允许在首次设置网页确认后初始化专用空库。参数的权威说明是 `auction-cli <命令> --help`。
 
-## feature
-
-| feature | 作用 |
-| --- | --- |
-| （都不启用） | 标准运维 CLI 构型；`config check` 与 `keys` 校验 `[consignment]` 时须通过 `[web].mount_root` 下的 `RECEIPT.v1` 校验 |
-| `consignment-dev-preview` | 只用于本地调试构建免 `RECEIPT.v1` 回执开启寄售；发布构建即使误带也拒绝开启 |
-
 ## 构建
 
 ```bash
 cargo build --locked --release -p auction-cli
 ```
 
-发布包中的 `bin/auction-cli` 由同一命令构建（见[ci/README.md](../../ci/README.md)），仅支持 Linux x86_64；`config check` 校验见[配置检查](#配置检查)。
+发布包中的 `bin/auction-cli` 由同一命令构建（见[ci/README.md](../../ci/README.md)），仅支持 Linux x86_64。feature `consignment-dev-preview` 只用于本地调试构建免 `RECEIPT.v1` 回执开启寄售，发布构建即使误带也拒绝开启，见[docs/development.md#本地寄售市场预览](../../docs/development.md#本地寄售市场预览)；未启用时 `config check` 与 `keys` 校验 `[consignment]` 须通过 `[web].mount_root` 下的 `RECEIPT.v1` 校验。
 
 ## 通用约定
 
@@ -97,24 +90,17 @@ auction-cli --config-dir /etc/auction service stop --force --reason '紧急修�
 
 `start/restart` 必须带 `--owner-secrets`：迁移以迁移 owner 执行，即使没有待执行的迁移也要提供（缺少即参数错误，退出码 2）。该文件只供 CLI 读取（root 0600），三个运行角色不得引用；`status/stop` 不需要它。
 
-| 参数 | 默认值 |
-| --- | --- |
-| `--systemctl` | `/usr/bin/systemctl` |
-| `--state-dir`（部署状态目录：控制锁、回执与回滚记录，见[部署状态目录](#部署状态目录)） | `/var/lib/auction/deployment` |
-| `--worker-unit` / `--admin-unit` / `--public-unit` | `auction-worker.service` / `auction-admin-api.service` / `auction-public-api.service` |
-| `start/restart --owner-secrets <FILE>` | 必填，无默认值；迁移 owner 凭据（`[database]` 指向应用库，账号须与 `[database_roles] owner` 一致） |
-| `start/restart --startup-timeout-seconds` | 每角色 readiness 的完整预算（状态查询、探测、进程身份复核及轮询等待），默认 30 秒，范围 1–300；`systemctl start` 本身另有 90 秒上限 |
-| `stop/restart --protection-window-minutes` | 本次调用的截止保护窗口，默认 60 分钟，范围 1–10080（7 天）；运维须依据[ops/deploy/MIGRATION-DRILL.md#停机时长与窗口](../../ops/deploy/MIGRATION-DRILL.md#停机时长与窗口)设为至少实测停机时长的 3 倍 |
-| `stop/restart --force --reason <文本>` | 默认不强制；两者必须配对，原因须为 1–1024 字节、首尾无空白且不含控制字符的单行文本 |
-| `start/restart --backup-id <ID>` | 可选；本次部署核对过的恢复点标识，1–256 字节、首尾无空白且不含控制字符，仅写入回执 |
-| `start/restart --actor <NAME>` | 可选；写入回执的操作者，1–128 字节；缺省依次取 `SUDO_USER`、`USER`、`LOGNAME`，都不可用时记为 `uid:<euid>` |
+其余参数与默认值以 `service <子命令> --help` 为准，下列取值约束须知：
+
+- `--state-dir`（默认 `/var/lib/auction/deployment`）是部署状态目录，见[部署状态目录](#部署状态目录)。
+- `start/restart --startup-timeout-seconds` 是每角色 readiness 的完整预算（状态查询、探测、进程身份复核及轮询等待），范围 1–300，默认 30；`systemctl start` 本身另有 90 秒上限。
+- `stop/restart --protection-window-minutes` 范围 1–10080，默认 60；运维须依据[ops/deploy/MIGRATION-DRILL.md#停机时长与窗口](../../ops/deploy/MIGRATION-DRILL.md#停机时长与窗口)设为至少实测停机时长的 3 倍。
+- `--force --reason <文本>` 必须配对，原因为 1–1024 字节、首尾无空白且不含控制字符的单行文本；`--backup-id` 为 1–256 字节的同类文本，仅写入回执；`--actor` 为 1–128 字节，缺省依次取 `SUDO_USER`、`USER`、`LOGNAME`，都不可用时记为 `uid:<euid>`。
 
 - **start**：取得部署锁（`<state-dir>/deployment-control.lock`，状态目录与祖先的核对见[部署状态目录](#部署状态目录)）→ `config check --strict` → 核对三个 unit 均已装载、`Environment=AUCTION_CONFIG_FILE` 与 `--config-dir` 中的角色文件是同一文件、Admin runtime 文件与父目录归 Admin unit 的固定 `User` 所有（不接受 `DynamicUser`）→ 三角色全部运行时只按顺序复核 readiness 并返回 `already_running`；部分运行或处于转换状态则拒绝 → 检查 TCP 监听端口可绑定 → 执行迁移 → 按 Worker → Admin → Public 逐个 `systemctl start`，等待 unit 为 active 且应用 readiness 返回 HTTP 200，探测前后 `MainPID` 与 `InvocationID` 不变。任一角色失败时反序停止本次启动的全部 unit；已提交的迁移不会回退。成功、`already_running` 与失败都会追加部署回执。
 - **readiness**：Public/Admin 探测 `GET /health/ready`（TCP 或 Unix socket），Worker 探测 control socket 的 `GET /v1/health/ready`。Worker control 只接受 `allowed_peer_uids/gids` 中的调用者，**以 root 运行 `service` 时须把 `0` 加入 `allowed_peer_uids`**，否则 Worker 永远无法判定就绪；因此 `service start` 也要求启用 `[worker.control]`。
 - **restart**：先完成与 start 相同的预检（新配置不可用时不停止现有服务），再读取只读时段证据；允许或已声明人工例外后，按 Public → Admin → Worker 停止，随后迁移并顺序启动，并追加与 start 相同的部署回执。
 - **stop**：取得部署锁，读取只读时段证据；允许或已声明人工例外后，按 Public → Admin → Worker 逐个停止，并确认每个 unit 已停止后才处理下一个。
-- **status**：不取锁、不要求严格权限；输出每个 unit 的 `load_state/active_state/sub_state/main_pid` 与 readiness，任一角色未就绪即以 4 退出。配置无法加载时仍报告 systemd 状态，并在 `config_error` 中给出原因。
-- systemctl 调用均有超时（查询 10 秒、启动 90 秒、停止为 unit 的有限 `TimeoutStopUSec` + 10 秒）；超时只终止 systemctl 客户端，已提交给 systemd 的 job 可能仍在执行，须重新查看状态。
 
 [ops/deploy/systemd/auction-stack.service.example](../../ops/deploy/systemd/auction-stack.service.example) 把 `service start/stop` 包装为 oneshot unit，用于开机按顺序拉起；它的 `ExecStart` 同样带 `--owner-secrets /etc/auction/owner/postgres.toml`。
 
@@ -144,12 +130,8 @@ auction-cli service --state-dir /var/lib/auction/deployment receipt show <receip
 
 | 字段 | 内容 |
 | --- | --- |
-| `format` | `auction-deployment-receipt.v2`（只读兼容 `.v1`） |
-| `receipt_id` | UUID；文件名 `<receipt_id>.json` |
-| `action` | `start` / `restart` |
+| `action` | `start` / `restart`（另有 `deploy` / `rollback`） |
 | `outcome` | `succeeded` / `already_running` / `failed` |
-| `started_at` / `finished_at` | UTC 时间；完成时间不得早于开始时间 |
-| `actor` / `actor_uid` | 操作者名称与有效 UID；名称来自 `--actor` 或环境，缺省 `uid:<euid>` |
 | `backup_id` | `--backup-id` 原值；未提供为 `null`，不触发备份或恢复 |
 | `migration` | `before_version`/`after_version`/`expected_version`/`applied`；未执行迁移（含 `already_running` 与 `rollback`）为 `null`；发布 v2 成功 `deploy` 回执须记录迁移结果，即使 `applied = 0` |
 | `artifacts` | 实际运行角色的 `/proc/<pid>/exe` 路径与 SHA-256/字节数；发布成功 `deploy` 或 `rollback` 回执须包含 Worker、Admin、Public 的完整观测。服务启停及失败回执可用 `null` 表示无法核验的身份，历史回执按旧格式读取 |
@@ -169,8 +151,6 @@ auction-cli service --state-dir /var/lib/auction/deployment receipt show <receip
 `--force --reason` 只绕过时段阻挡或证据不可用，仍读取并记录能取得的证据，不绕过 restart 的配置/unit 预检、部署锁、停止确认、迁移或 readiness。已过截止却长期仍为 live 的 lot，须先人工排查生命周期与收尾故障，再以 `--force --reason` 声明例外。窗口用 CLI 参数而非角色 TOML：这是本次运维停机的预算，调用时可按演练结果设置，无需重启角色；CLI 只校验数值范围，不自动读取演练回执或保证三倍关系。systemd 包装调用默认用 60 分钟；需要更大窗口时由运维在包装命令中显式传参。
 
 停止前向 stderr 输出一行 `stop/restart 停机时段门禁：<JSON>`，正常保存到 journal；内容为 `outcome=allowed/blocked/forced`、`protection_window_minutes`、`force`、`reason`、`snapshot`、`query_error`。snapshot 只含数据库 `checked_at/protected_until`、`final_auctions`（场次 ID 与有效截止）和 `ending_lots`（场次/lot ID 与有效截止），无玩家信息；证据不可用时 snapshot 为 null，query_error 为安全分类。未强制的拒绝还输出单个 stdout JSON（`action=stop/restart`、`outcome=blocked`、`shutdown_gate`），然后以 4 退出。成功 stop 的 JSON 增加 `shutdown_gate`；成功 restart 沿用既有 `action=start`、`outcome/migration/roles` 并增加 `shutdown_gate`。后续停止/迁移/启动失败可能没有 stdout 结果，停止前的 stderr 声明仍保留；这里不新增持久回执文件。
-
-`query_error` 的配置加载失败只附固定 `kind`（`config_read/config_parse/config_invalid/config_load`），连接失败只附 `StorageError` 变体的固定分类；时段查询失败附固定 `stage`、SQLx 变体名 `sqlx_kind` 和经过校验的 `sqlstate`（恰好 5 位 ASCII 大写字母或数字，缺失为 `none`、非法为 `invalid`）。不输出配置值、连接串、SQL 或驱动原文，也不保留底层错误链。
 
 门禁是检查时刻的快照，不阻止并发竞价或生命周期推进，也不能拦截直接 systemctl、合并部署、主机重启与系统自动更新；这些绕过 CLI 的停机边界由主机加固基线约束，见[ops/README.md#停机时段保护](../../ops/README.md#停机时段保护)。
 
@@ -299,11 +279,10 @@ v1 回执的 `deploy` 段是平铺字段（`artifact_directory`、`package`、`s
 
 `auction-cli web` 维护 `[web].mount_root` 下的页面静态挂载，不读配置、不连接数据库、不停服务；字段与服务启动时的核对见[ops/config/README.md#寄售服务](../../ops/config/README.md#寄售服务)。磁盘布局：每个 surface 的 build 是只读目录 `<web_root>/<surface>/<build_id>/`（`files/` 与 `MANIFEST.v1`；文件 0444、目录 0555，先写同级暂存目录并 `fsync`，再整体 `rename` 到位），每个 surface 一个入口指针 `ENTRY.v1`，页面栈回执为 `<web_root>/RECEIPT.v1`（`auction-web-stack-receipt/1`）。
 
-- `verify`：核对新版正式包、外层 tarball 摘要与 `ci/release/verify-deployment-package.sh --receipt` 写出的验证回执的绑定。
+- `verify`：核对新版正式包、外层 tarball 摘要与验证回执的绑定；`status` 只读输出各 surface 的入口指针与各 build 的逐文件核对结果。
 - `install`：核对通过后把正式包的页面导出树装成只读 build，首次安装时建立入口指针；回执按 `--install-dir` 登记各程序的服务路径与摘要，并写入 `installed_at`。
 - `materialize-legacy`：从旧正式二进制的回环源站按旧包清单逐文件取回旧 Dioxus 壳，全部核对通过才安装，不改指针。
 - `switch --surface public|admin|all --to old|new --build-id <id>`：两边 build 逐文件复核后原子替换入口指针并重写回执；Solid 跨版本升级（`B1 -> B2`）须使用 `--surface all` 校验双端目标 `independent_build_id` 一致后再同切双端指针与 `RECEIPT.v1`；回切旧壳只改默认入口，独立入口始终是 Solid。服务只在启动时读取挂载与回执，切换后须重启 Public 与 Admin。
-- `status`：只读输出各 surface 的入口指针与各 build 的逐文件核对结果。
 - `drill-verify`：按 `RECEIPT.v1` 核对冷回切演练回执，浏览器步骤与签收见[页面栈冷回切演练](../../ops/deploy/WEB-SWITCH-DRILL.md)。
 
 ## 停机门禁
@@ -432,7 +411,6 @@ auction-cli backup scope-extract --manifest /var/backups/auction/auction-2026103
 
 - 依赖部署环境 `PATH` 中的 `pg_dump`/`pg_restore`，主版本不得低于服务器（PostgreSQL 18）。连接参数投影复用实际 SQLx 连接选项的有效 host/socket、port、database 与 user；仅传最终 `PGHOST`，不独立保留 `PGHOSTADDR`，避免预检与外部工具因查询覆盖规则不同而连接不同实例。继承的连接相关 `PG*` 环境全部清除，显式口令只写入 0600 临时 passfile 并在命令结束后删除，从不进入进程参数；TLS 与显式口令仍从敏感配置提取，不承诺与 SQLx 的全部环境默认值或隐式凭据来源一致。连接串只能含 `host`、`hostaddr`、`port`、`dbname`、`user`、`password`、`sslmode`、`sslrootcert`、`sslcert`、`sslkey`、`application_name`（另兼容 SQLx 的 TLS 别名与 `statement-cache-capacity`），`options` 与未知参数被拒绝。
 - `create`：`--output` 必须以 `.dump` 结尾，文件名不得含反斜杠、控制字符或首尾空白，archive 与同目录 `<archive>.manifest` 均不得已存在。备份源须有 Auction schema 身份与完整迁移历史；`pg_dump --format=custom --no-owner --no-privileges` 写入临时文件，经 `pg_restore --list` 解析并同步 archive 文件后以硬链接无覆盖发布，随后同步父目录并写入 manifest；备份前后 schema 版本不一致则丢弃 archive。
-- manifest 格式为 `auction-postgres-backup.v1`，记录 archive 文件名、archive SHA-256、库名 SHA-256、schema 版本与创建时间。
 - `create` 在 `[backup.scope]` 启用时还会收集运行配置、邮件诊断证据与部署回执，打包为 `<archive>.scope.bundle.age` 并写下 `<archive>.scope.json`；这一步失败时 archive/manifest 保留但不带范围 sidecar。
 - `verify`：不连接数据库，校验 manifest 字段闭集、库名摘要、archive SHA-256 与 archive 目录；存在备份范围 sidecar 时同时校验配对名称、密文字节数与 SHA-256，并在 `scope` 字段输出不含路径的投影。
 - `scope-extract`：`[backup.scope]` 启用时生成的数据库之外材料（运行配置、加密邮件诊断证据、部署回执）。先用 `--identity` 指定的离线 age 私钥解密 `<archive>.scope.bundle.age` 到输出目录内的私有临时文件，核对 sidecar 的整体摘要、文件数与逐条摘要，确认无误后才把每个文件以 0600 写入全新目录；目标目录必须不存在或为空，拒绝覆盖与符号链接，临时明文在校验后删除；中途失败可能留下已写文件，不要把它们混入生产目录。与 `verify` 一样需要 PATH 中有 `pg_restore`。回执格式 `auction-backup-scope-extract.v1` 只含摘要、来源类型、文件数与目录。
@@ -780,8 +758,6 @@ CLI 始终显式选择维护用途，读取 Worker 敏感目标不代表使用 W
 
 `config_dir::check`（命令 `config check`）输出 `database_budget` 表，汇总三角色实际上限、长期预留、CLI 并行和外部预留，并输出 `mode`（`legacy`/`enforced`）与 `over_budget`；`enforced` 超预算失败，`legacy` 不拦截但 `over_budget` 仍如实为 true。`config show` 仅增加非敏感配置投影；预算不连接数据库或核实 reserve，字段和启用/回退顺序见[ops/config/README.md#数据库连接分档](../../ops/config/README.md#数据库连接分档)。
 
-## 源码结构
-
-模块树与各模块 `//!` 说明是权威来源，目录按命令组划分：`cli/`（命令与参数）、`app/`（分派、退出码、JSON 输出）、`config_dir/`、`receipt/`（部署回执）、`service/`（systemctl 编排、停机门禁、部署状态目录）、`deploy/`（制品校验与原子替换、回滚记录）、`database/`、`backup/`（含 `scope/`、`scheduled/`、`wal/`）、`operations/`（业务与主机运维、`operator_identity.rs` 采集 CLI 主机审计身份）、`web/`（页面静态挂载与回切演练）、`support/`（私有文件、摘要、子进程、文本校验等不含业务规则的本地边界）。
+## 停止预算
 
 排空配置和外层预算见[ops/config/README.md#排空与停止预算](../../ops/config/README.md#排空与停止预算)。systemctl 停止前只读取指定的 `TimeoutStopUSec` 属性，拒绝无限或无法解析的时长；不会把客户端超时视为 unit 已停止。

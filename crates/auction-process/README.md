@@ -32,9 +32,3 @@
 ## 错误投影
 
 `join_error_kind` 只投影 `panic`、`cancelled`、`other`；`task_error_kind` 在顶层输出前只读检查 source 链是否含 `JoinError`。两者均不格式化负载，不改变 `TaskGuard` 的返回类型、取消或排空行为。
-
-## 源码结构
-
-- `crates/auction-process/src/lib.rs`：公开入口与模块重导出。
-- `crates/auction-process/src/lifecycle/`：`drain.rs`、`shield.rs`、`task_error.rs`，提供终止信号监听、排空协调器、关键段登记与任务错误投影。
-- `crates/auction-process/src/readiness/`：本机 TCP/Unix readiness 探针实现。

@@ -3,8 +3,22 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
+# 把 rg 的输出收进变量 $1。退出码 1 只表示没有匹配（变量为空）；rg 自身出错（退出码 > 1）
+# 以“$2（rg 退出码 N）。”失败关闭。其余参数原样交给 rg；需要读标准输入时由调用方重定向。
+rg_scan() {
+	# shellcheck disable=SC2034 # 经 nameref 写回调用方变量。
+	local -n scan_result=$1
+	local failure=$2 status=0
+	shift 2
+	scan_result=$(rg "$@") || status=$?
+	if ((status > 1)); then
+		printf '%s\n' "$failure（rg 退出码 $status）。" >&2
+		return 1
+	fi
+}
+
 check_layout() {
-	local catch_all flat clusters grouped_uses invalid missing_subdirectories source_files split_entries
+	local ancestor_output ancestor_pid catch_all flat clusters grouped_uses invalid missing_subdirectories source_files split_entries
 
 	# 所有规则共用一次文件清单，避免按每个 crate 反复遍历源码树。
 	source_files=$(rg --files apps crates)
@@ -125,15 +139,28 @@ check_layout() {
 	# 形式）会让模块悄悄依赖别处的私有导入，删掉那边的导入时才在远处报错；只放行外部
 	# `prelude::*`、枚举变体 glob 与 pub use 门面。两项共用 source-layout.pl 的生产范围：截止于首个
 	# 后接内联 `mod 名 {` 的行首 #[cfg(test)]，tests/ 与 tests.rs、*_tests.rs 不计。
-	grep -v -e '/tests/' -e 'tests\.rs$' <<<"$source_files" | grep '\.rs$' | tr '\n' '\0' |
-		perl ci/checks/source-layout.pl || return 1
+	# 两项检查互不依赖：祖先导入检查（见下）先在后台运行，输出缓存到临时文件，布局检查通过后再回放。
+	ancestor_output=$(mktemp)
+	grep -E '^(apps|crates)/[^/]+/src/.+\.rs$' <<<"$source_files" | tr '\n' '\0' |
+		perl ci/checks/ancestor-imports.pl >"$ancestor_output" 2>&1 &
+	ancestor_pid=$!
+	if ! grep -v -e '/tests/' -e 'tests\.rs$' <<<"$source_files" | grep '\.rs$' | tr '\n' '\0' |
+		perl ci/checks/source-layout.pl; then
+		wait "$ancestor_pid" || true
+		rm -f -- "$ancestor_output"
+		return 1
+	fi
 
 	# 父模块不为子模块囤积导入：子模块经 super::/crate:: 路径借用祖先模块的私有 use 导入时，祖先删掉
 	# 只服务自己的导入就会在远处报错。从每个 crate 根按 mod 声明建模块树；#[cfg(test)] 修饰的模块整体
 	# 不计，但不按首个内联测试模块截断文件，测试模块之后声明的生产模块照常检查。输入全部 src 源文件：
 	# 其余非测试文件都必须能从某个 crate 根到达，孤儿文件失败关闭。
-	grep -E '^(apps|crates)/[^/]+/src/.+\.rs$' <<<"$source_files" | tr '\n' '\0' |
-		perl ci/checks/ancestor-imports.pl || return 1
+	if ! wait "$ancestor_pid"; then
+		cat "$ancestor_output" >&2
+		rm -f -- "$ancestor_output"
+		return 1
+	fi
+	rm -f -- "$ancestor_output"
 
 	# 每个 use 单独成句；`use { a::b, c::d };` 总括分组让 rustfmt 无法按路径排序，增删时也易留空行。
 	grouped_uses=$(grep '\.rs$' <<<"$source_files" |
@@ -174,16 +201,12 @@ check_repository_contracts() {
 # 会覆盖 .gitignore（还会压过排在它前面的排除 glob），所以范围只能用搜索根与 --type 限定，-g 只用于排除。
 # 三类扫描都跑完再失败，一次报出全部违规；rg 自身出错（退出码 > 1）立即失败关闭。
 check_public_redaction() {
-	local addresses hits ipv4 markdown_addresses failed=0 status=0
+	local addresses hits ipv4 markdown_addresses failed=0
 	local -a fixture_roots=() roots=(./docs ./ops ./ci ./.github)
-	hits=$(rg --hidden --line-number --with-filename -g '!.git' -g '!**/target/**' -g '!Cargo.lock' \
+	rg_scan hits "公开仓库脱敏扫描失败" --hidden --line-number --with-filename -g '!.git' -g '!**/target/**' -g '!Cargo.lock' \
 		-e '/home/[A-Za-z0-9._-]+(/|[^-A-Za-z0-9._-]|$)' -e '/Users/[A-Za-z][A-Za-z0-9._-]*/' \
 		-e '(?-u:\b)192\.168\.[0-9]{1,3}\.[0-9]{1,3}(?-u:\b)' \
-		-e 'auction-test-(?:public|admin|worker|\{|\*)' -- .) || status=$?
-	if ((status > 1)); then
-		printf '%s\n' "公开仓库脱敏扫描失败（rg 退出码 $status）。" >&2
-		return 1
-	fi
+		-e 'auction-test-(?:public|admin|worker|\{|\*)' -- . || return 1
 	if [[ -n "$hits" ]]; then
 		printf '%s\n' "公开仓库不得包含本机用户目录、内网地址或本机测试库名（文件:行）：" >&2
 		printf '%s\n' "$hits" >&2
@@ -200,30 +223,15 @@ check_public_redaction() {
 	roots+=("${fixture_roots[@]}")
 	shopt -u nullglob
 	ipv4='(?-u:\b)(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?-u:\b)'
-	status=0
-	addresses=$(rg --hidden --line-number --with-filename --only-matching -g '!.git' -g '!**/target/**' \
-		-g '!ops/deploy/caddy/Caddyfile' --type-not md -e "$ipv4" -- "${roots[@]}") || status=$?
-	if ((status > 1)); then
-		printf '%s\n' "公开仓库 IPv4 扫描失败（rg 退出码 $status）。" >&2
-		return 1
-	fi
-	status=0
-	markdown_addresses=$(rg --hidden --line-number --with-filename --only-matching -g '!.git' \
-		-g '!**/target/**' --type md -e "$ipv4" -- .) || status=$?
-	if ((status > 1)); then
-		printf '%s\n' "公开仓库 Markdown IPv4 扫描失败（rg 退出码 $status）。" >&2
-		return 1
-	fi
+	rg_scan addresses "公开仓库 IPv4 扫描失败" --hidden --line-number --with-filename --only-matching -g '!.git' -g '!**/target/**' \
+		-g '!ops/deploy/caddy/Caddyfile' --type-not md -e "$ipv4" -- "${roots[@]}" || return 1
+	rg_scan markdown_addresses "公开仓库 Markdown IPv4 扫描失败" --hidden --line-number --with-filename --only-matching -g '!.git' \
+		-g '!**/target/**' --type md -e "$ipv4" -- . || return 1
 	# 只放行回环、0.0.0.0 与 RFC 5737 文档段；空行来自某次扫描无命中，同样放行。
 	# rg 无匹配（退出码 1）表示全部地址都在白名单内。
-	status=0
-	hits=$(printf '%s\n' "$addresses" "$markdown_addresses" | rg --invert-match -e '^$' \
+	rg_scan hits "公开仓库 IPv4 白名单过滤失败" --invert-match -e '^$' \
 		-e ':(127\.[0-9]+\.[0-9]+\.[0-9]+|0\.0\.0\.0|192\.0\.2\.[0-9]+|198\.51\.100\.[0-9]+|203\.0\.113\.[0-9]+)$' \
-		-- -) || status=$?
-	if ((status > 1)); then
-		printf '%s\n' "公开仓库 IPv4 白名单过滤失败（rg 退出码 $status）。" >&2
-		return 1
-	fi
+		-- - < <(printf '%s\n' "$addresses" "$markdown_addresses") || return 1
 	if [[ -n "$hits" ]]; then
 		printf '%s\n' "夹具、文档与运维文件的 IPv4 只允许回环、0.0.0.0 与 RFC 5737 文档段（文件:行:地址）：" >&2
 		printf '%s\n' "$hits" >&2
@@ -233,14 +241,9 @@ check_public_redaction() {
 	# 采集页面残留的用户脚本样式、节点与属性会公开采集账号使用的自动化工具；标记取自已清理的注入。
 	# 没有夹具目录时必须跳过：不带搜索根的 rg 会扫整个仓库，命中本脚本与 README 中的标记原文。
 	if ((${#fixture_roots[@]} > 0)); then
-		status=0
-		hits=$(rg --hidden --line-number --with-filename --only-matching --ignore-case -g '!.git' \
+		rg_scan hits "夹具用户脚本残留扫描失败" --hidden --line-number --with-filename --only-matching --ignore-case -g '!.git' \
 			-g '!**/target/**' -e 'data-aad-' -e 'id="aad' -e 'hvAutoAttack' -e 'PonySolver' \
-			-e 'id="lastEncounter"' -e '<style id="jpx"' -e 'jpx-widget' -- "${fixture_roots[@]}") || status=$?
-		if ((status > 1)); then
-			printf '%s\n' "夹具用户脚本残留扫描失败（rg 退出码 $status）。" >&2
-			return 1
-		fi
+			-e 'id="lastEncounter"' -e '<style id="jpx"' -e 'jpx-widget' -- "${fixture_roots[@]}" || return 1
 		if [[ -n "$hits" ]]; then
 			printf '%s\n' "采集夹具不得残留浏览器用户脚本注入的样式、节点或属性（文件:行:标记）：" >&2
 			printf '%s\n' "$hits" >&2
@@ -458,32 +461,46 @@ fluent_ids() {
 	sed -nE 's/^([A-Za-z][A-Za-z0-9_-]*)[[:space:]]*=.*$/\1/p' "$1" | sort
 }
 
-# i18n 的三项源码检查共用先枚举、逐条核对退出码的清单。`rg` 在目录为空时以 1 退出、
-# 读取失败时以 2 退出；两者都必须变成带目录名的诊断，不能让后面的命令把失败盖掉。
-i18n_enumerate_files() {
-	local -n target=$1
-	local label=$2
-	shift 2
-	local directory part status
+# i18n 的源码与译文检查共用先枚举、逐条核对退出码的清单：$1 为 ts（.ts/.tsx 源码）或 ftl（译文），
+# $2 为结果数组名，$3 为文案中的标签。`rg` 在目录为空时以 1 退出、读取失败时以 2 退出；两者都必须变成
+# 带目录名的诊断，不能让后面的命令把失败盖掉。
+i18n_enumerate() {
+	local kind=$1 label=$3 prefix empty_directory empty_all directory part status
+	local -n target=$2
+	local -a globs
+	shift 3
+	case $kind in
+	ts)
+		prefix="源码枚举失败"
+		globs=(-g '*.ts' -g '*.tsx')
+		empty_directory="没有 .ts/.tsx 源文件"
+		empty_all="没有受支持的源文件"
+		;;
+	ftl)
+		prefix="枚举失败"
+		globs=(-g '*.ftl')
+		empty_directory="没有 .ftl 译文文件"
+		empty_all="没有译文文件"
+		;;
+	esac
 	target=()
 	if ! part=$(mktemp); then
-		printf '%s\n' "i18n $label源码枚举失败：无法创建临时文件" >&2
+		printf '%s\n' "i18n $label$prefix：无法创建临时文件" >&2
 		return 1
 	fi
 	for directory in "$@"; do
 		if [[ ! -d "$directory" ]]; then
-			printf 'i18n %s源码枚举失败：目录 %s 不存在\n' "$label" "$directory" >&2
+			printf 'i18n %s%s：目录 %s 不存在\n' "$label" "$prefix" "$directory" >&2
 			rm -f "$part"
 			return 1
 		fi
-		if rg --files "$directory" -g '*.ts' -g '*.tsx' --null >"$part"; then
-			:
-		else
-			status=$?
-			if [[ $status -eq 1 ]]; then
-				printf 'i18n %s源码枚举失败：目录 %s 没有 .ts/.tsx 源文件\n' "$label" "$directory" >&2
+		status=0
+		rg --files "$directory" "${globs[@]}" --null >"$part" || status=$?
+		if ((status != 0)); then
+			if ((status == 1)); then
+				printf 'i18n %s%s：目录 %s %s\n' "$label" "$prefix" "$directory" "$empty_directory" >&2
 			else
-				printf 'i18n %s源码枚举失败：无法读取目录 %s（rg 退出码 %s）\n' "$label" "$directory" "$status" >&2
+				printf 'i18n %s%s：无法读取目录 %s（rg 退出码 %s）\n' "$label" "$prefix" "$directory" "$status" >&2
 			fi
 			rm -f "$part"
 			return 1
@@ -492,44 +509,7 @@ i18n_enumerate_files() {
 	done
 	rm -f "$part"
 	if [[ ${#target[@]} -eq 0 ]]; then
-		printf 'i18n %s源码枚举失败：没有受支持的源文件\n' "$label" >&2
-		return 1
-	fi
-}
-
-i18n_enumerate_ftl() {
-	local -n target_ftl=$1
-	local label=$2
-	shift 2
-	local directory part status
-	target_ftl=()
-	if ! part=$(mktemp); then
-		printf '%s\n' "i18n $label枚举失败：无法创建临时文件" >&2
-		return 1
-	fi
-	for directory in "$@"; do
-		if [[ ! -d "$directory" ]]; then
-			printf 'i18n %s枚举失败：目录 %s 不存在\n' "$label" "$directory" >&2
-			rm -f "$part"
-			return 1
-		fi
-		if rg --files "$directory" -g '*.ftl' --null >"$part"; then
-			:
-		else
-			status=$?
-			if [[ $status -eq 1 ]]; then
-				printf 'i18n %s枚举失败：目录 %s 没有 .ftl 译文文件\n' "$label" "$directory" >&2
-			else
-				printf 'i18n %s枚举失败：无法读取目录 %s（rg 退出码 %s）\n' "$label" "$directory" "$status" >&2
-			fi
-			rm -f "$part"
-			return 1
-		fi
-		mapfile -d '' -t -O "${#target_ftl[@]}" target_ftl <"$part"
-	done
-	rm -f "$part"
-	if [[ ${#target_ftl[@]} -eq 0 ]]; then
-		printf 'i18n %s枚举失败：没有译文文件\n' "$label" >&2
+		printf 'i18n %s%s：%s\n' "$label" "$prefix" "$empty_all" >&2
 		return 1
 	fi
 }
@@ -572,16 +552,16 @@ check_i18n() {
 	expected_locales=$(printf '%s\n' en.ftl ja.ftl ko.ftl zh-CN.ftl zh-TW.ftl)
 
 	# 源码清单只枚举一次；三项检查都复用它。任一源码目录缺失、读取失败或意外为空都终止。
-	i18n_enumerate_files public_surface "Public " "$root/web/public/src" || return 1
-	i18n_enumerate_files admin_surface "Admin " "$root/web/admin/src" || return 1
-	i18n_enumerate_files shared_sources "共享层" "$root/web/shared/src" || return 1
+	i18n_enumerate ts public_surface "Public " "$root/web/public/src" || return 1
+	i18n_enumerate ts admin_surface "Admin " "$root/web/admin/src" || return 1
+	i18n_enumerate ts shared_sources "共享层" "$root/web/shared/src" || return 1
 	public_all=("${public_surface[@]}" "${shared_sources[@]}")
 	admin_all=("${admin_surface[@]}" "${shared_sources[@]}")
 
 	for surface in public admin; do
 		directory="$root/web/$surface/i18n"
 		base="$directory/en.ftl"
-		i18n_enumerate_ftl locale_files "$directory " "$directory" || return 1
+		i18n_enumerate ftl locale_files "$directory " "$directory" || return 1
 		actual_locales=$(
 			for file in "${locale_files[@]}"; do
 				printf '%s\n' "${file##*/}"
@@ -602,7 +582,7 @@ check_i18n() {
 		done
 	done
 
-	i18n_enumerate_ftl flat_files "译文" "$root/web/public/i18n" "$root/web/admin/i18n" || return 1
+	i18n_enumerate ftl flat_files "译文" "$root/web/public/i18n" "$root/web/admin/i18n" || return 1
 	dotted=$(rg -n '^[A-Za-z][A-Za-z0-9_-]*\.[A-Za-z0-9_.-]*[[:space:]]*=' "${flat_files[@]}") || dotted_status=$?
 	if [[ $dotted_status -gt 1 ]]; then
 		printf '%s\n' "i18n 译文枚举失败：无法读取平铺检查的译文清单" >&2
@@ -780,16 +760,12 @@ check_test_module_paths() {
 # 台账的切片与决策措辞（本切片、按决策）同样不得留在 Rust 源码与 Markdown 文档中；ci/README.md
 # 列出词表本身，按文件豁免。“本批”在源码中另有运行期批次含义，不列入。
 check_work_item_ids() {
-	local failed=0 hits phrases status=0
-	# 显式传入 `.`，避免 rg 在非终端环境改读标准输入；退出码 1 只表示没有匹配。
-	hits=$(rg --hidden --only-matching --line-number --with-filename \
+	local failed=0 hits phrases
+	# 显式传入 `.`，避免 rg 在非终端环境改读标准输入。
+	rg_scan hits "工作项编号扫描失败" --hidden --only-matching --line-number --with-filename \
 		-g '!.git' -g '!**/target/**' -g '!migrations/postgres/*.sql' -g '!Cargo.lock' \
 		-g '!mise.lock' -g '!**/tests/fixtures/**' -g '!**/tests/assets-fixture/**' \
-		-e '(?-u:\b)W[0-9]+\.[0-9]+(?-u:\b)' -e '决策 ?[0-9]+' -e 'D-W[0-9]' -- .) || status=$?
-	if ((status > 1)); then
-		printf '%s\n' "工作项编号扫描失败（rg 退出码 $status）。" >&2
-		return 1
-	fi
+		-e '(?-u:\b)W[0-9]+\.[0-9]+(?-u:\b)' -e '决策 ?[0-9]+' -e 'D-W[0-9]' -- . || return 1
 	hits=$(grep -v ':W11\.4$' <<<"$hits" || true)
 	if [[ -n "$hits" ]]; then
 		printf '%s\n' "不得引用已删除计划台账的工作项或决策编号（文件:行:编号）：" >&2
@@ -797,14 +773,9 @@ check_work_item_ids() {
 		failed=1
 	fi
 
-	status=0
-	phrases=$(rg --hidden --only-matching --line-number --with-filename --type rust --type md \
+	rg_scan phrases "计划措辞扫描失败" --hidden --only-matching --line-number --with-filename --type rust --type md \
 		-g '!.git' -g '!**/target/**' -g '!**/tests/fixtures/**' -g '!**/tests/assets-fixture/**' \
-		-g '!ci/README.md' -e '本切片' -e '按决策' -- .) || status=$?
-	if ((status > 1)); then
-		printf '%s\n' "计划措辞扫描失败（rg 退出码 $status）。" >&2
-		return 1
-	fi
+		-g '!ci/README.md' -e '本切片' -e '按决策' -- . || return 1
 	if [[ -n "$phrases" ]]; then
 		printf '%s\n' "源码与文档不得沿用已删除计划台账的切片或决策措辞（文件:行:措辞）：" >&2
 		printf '%s\n' "$phrases" >&2

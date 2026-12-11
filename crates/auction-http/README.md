@@ -8,14 +8,10 @@ Public 与 Admin 两个 HTTP 表面的适配器：路由表、请求边界、会
 
 | 入口 | 用途 |
 | --- | --- |
-| `public_router_with_pages(version, boundary, anonymous_read_gate, pages)` / `admin_router_with_pages(version, boundary, pages)` | 构建两个表面的 axum `Router`，并由装配根传入构造好的 `SurfacePages`（纯内嵌或带 `[web].mount_root` 静态挂载）；安全头的 surface 默认策略与构建号报告均取自 `pages`，匿名读闸门句柄取自 `PublicApiState::anonymous_read_gate` |
-| `SurfacePages` / `WebMountError` | 页面构建集合与静态挂载加载错误；支持纯内嵌（`SurfacePages::embedded`）及磁盘静态挂载（`SurfacePages::with_public_mount`/`SurfacePages::with_admin_mount`），挂载校验失败由装配根终止启动 |
+| `public_router_with_pages(version, boundary, anonymous_read_gate, pages)` / `admin_router_with_pages(version, boundary, pages)` | 构建两个表面的 axum `Router`；`SurfacePages`（纯内嵌或带 `[web].mount_root` 静态挂载，挂载校验失败的 `WebMountError` 由装配根终止启动）由装配根传入，安全头的 surface 默认策略与构建号报告均取自它，匿名读闸门句柄取自 `PublicApiState::anonymous_read_gate` |
 | `WebScriptPolicy::{Dioxus, Solid}` | 闭集脚本策略：Solid 为 `script-src 'self'`；Dioxus 只服务回切到的已发布旧页面（v0.1.0–v0.1.8），为 `script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'`；两者都保留 `style-src 'self' 'unsafe-inline'` |
 | `PublicApiState` / `AdminApiState` | 端口集合（`Option<Arc<dyn …>>`）：`new` 接收命名字段的 `PublicPorts` / `AdminPorts`（未给出的端口为 `None`），再以 builder 追加可选能力（含 Public `with_command_receipts`、Admin `with_order_writes` 等） |
-| `PublicHttpSecurity` / `AdminHttpSecurity` | origin、Cookie、限流、可信代理与请求超时策略，启动时校验 |
 | `HttpListener` / `serve_http` / `UnixHttpListener` | TCP/Unix 已绑定 listener 与连接服务（5 秒请求头读取超时、优雅关闭）；Unix 变体只在 Linux 编译。Worker control socket 也用 `UnixHttpListener` 绑定，实例锁与 peer 过滤、路由见[crates/auction-jobs/README.md](../auction-jobs/README.md) |
-| `spawn_metrics_listener` | 三角色附加指标出口；只持有同一 `ProcessMetrics` 与 `RuntimeSwitches`，绑定/服务失败只降级采集 |
-| `RealtimeHub` | Public 进程内 WebSocket 广播 Hub，每连接有界缓冲，慢连接被淘汰 |
 | `serve_admin_setup_asset` | 首次设置页面复用 Admin 内嵌资源（不经挂载）；CSP、入口 `Link` 与静态资源回退随 Admin 页面使用的脚本策略，全部响应禁止缓存 |
 
 监听器归属、`TaskGuard` 生命周期与关闭顺序由装配根决定；`serve_http` 不解析配置、不做认证或限流。
@@ -56,7 +52,3 @@ Public 与 Admin 两个 HTTP 表面的适配器：路由表、请求边界、会
 ## 安全错误记录
 
 HTTP 层错误投影覆盖类型化错误映射、5xx helper、请求 panic/超时、listener/连接与 WebSocket；在原错误折叠时先投影再返回原响应。诊断字段为固定 owner `kind`、语义 `phase`、闭集 `safe_kind` 与业务 UUID，`route` 只来自 `MatchedPath`。500/不变量/panic 用 ERROR，依赖/超时/未确认结果用 WARN，正常 4xx 不记 ERROR。完整规则见[crates/auction-observability/README.md#未持久化错误](../auction-observability/README.md#未持久化错误)与[ops/README.md#安全错误与未持久化指标](../../ops/README.md#安全错误与未持久化指标)。
-
-## 源码结构
-
-`server/`（监听、连接服务、健康、readiness、构建号、指标出口与路由表）、`middleware/`（origin/限流/安全头、转发来源拒绝、严格 JSON、读闸与响应缓存）、`admin/` 与 `public/`（两个 surface 的 handler、路由装配与单一调用方的 DTO 映射；寄售分别在各自的 `consignment/` 子目录，经 `with_*` builder 注入）、`errors/`、`query/`、`mapping/`（共用错误外壳、查询白名单与游标、时间戳格式；`mapping/listing_v2.rs` 是本人与 Admin 共用的 v2 挂单投影）、`session/`、`state/`、`reads/`、`realtime_hub/`、`assets/`（内嵌资源、`mount/` 静态挂载、`independent.rs` 独立入口策略与[crates/auction-http/src/assets/routes.rs](src/assets/routes.rs)浏览器路由清单）与 `diagnostics/`。Solid 专属页面地址与路由见[docs/contracts/routes.md#浏览器入口](../../docs/contracts/routes.md#浏览器入口)与[docs/contracts/routes.md#寄售市场](../../docs/contracts/routes.md#寄售市场)。模块树与目录层级一致，不使用 `#[path]`。

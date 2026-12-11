@@ -97,6 +97,8 @@ Worker 另接入五条寄售循环。恢复循环（退回处置、自动重列�
 | `MailNotificationTemplate::binding` | `auction-application` | 出站通知模板约束（来源、结果码闭集、登录 key 引用、冻结正文、固定世界）的唯一表：普通投递的寄出经下一行的 `MailDeliveryShape` 查这张表，`auction-storage` 与 `auction-integrations` 不各自维护模板或结果码清单 |
 | `MailDeliveryShape` | `auction-application` | 普通（非结算）投递载荷的统一判定：来源 × 操作组合闭集、规范 UUID、附件装备 ID、`external_mail_id` 与 `origin_id` 来源身份，寄出再按上一行的模板表核对。`auction-storage` 的入队校验（`mail/delivery/validation`）与内部履约的资产冲突排除（`conflicts/payload`、`conflicts/intake`）、`auction-integrations` 的 MoogleMail 发送前解码（`transport/payload/mail`）三处只调用它，不各自维护载荷形状规则；口径见[docs/guide/mail-flows.md#普通投递载荷口径](guide/mail-flows.md#普通投递载荷口径) |
 | `auction_application::mail::zeroize_bytes` | `auction-application` | 敏感字节缓冲清零（volatile 写法），供 `auction-application`、`auction-integrations` 与 `apps/auction-worker` 共用，避免普通 `fill(0)` 被编译器优化 |
+| `closed_enum!`、`redacted_debug!` | `auction-domain`（`src/macros/`） | 闭集枚举（变体与稳定名只写一遍，生成 `as_str`，可选 `ALL` 与反向解析）与脱敏 `Debug`（只列允许出现在日志里的字段）的声明宏，跨 crate 共用，不手写同构实现 |
+| `RowField`、`SqlContext` | `auction-storage`（`database/sql_context.rs`，storage 内部） | `PgRow` 列读取与 `sqlx` 错误映射（`row.field(列, 上下文)`、`.sql_context(上下文)`）统一经 `storage_error_from`，驱动原文不进入应用错误；不是跨 crate 公共 API |
 | `worker/loop_control.rs`（`run_wake_loop`、`round_outcome`） | `auction-jobs` | 寄售与隔离维护 Worker 共用的内存唤醒、有界退避与排空循环原语；到期时间、租约与围栏仍由数据库持久化决定 |
 | `process_build_id`、`is_valid_build_id` | `auction-observability` | 构建号算法的唯一实现：`auction-http` 的 `build_identity` 只转发它；Public、Admin、Worker、`auction-server` 与 CLI 的装配根把本进程构建号传给寄售启用校验 `process_consignment_activation`，`auction-config` 不保存算法 |
 | `shutdown_tracing` | `auction-observability` | 三个装配根须先完成业务排空再调用；第二个终止信号直接结束进程，避免可选 exporter 拖延 systemd 停止 |

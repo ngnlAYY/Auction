@@ -19,11 +19,6 @@ PostgreSQL 18 适配器：实现应用层的仓储、事务与命令端口，拥
 | `Database*Commands` | 竞价、生命周期、结算与 Admin 邮件/规则/runtime 命令组合器；Admin 拍卖创建与排期、录入、lot 修改和世界启停没有组合器，由装配根以 `DatabaseStore` 直接构造对应应用服务 |
 | `initialize_empty_postgres` / `PostgresDatabaseBootstrap` / `PostgresDatabaseRebuildGuard` | 合并部署首次初始化、缺失才创建的建库、持锁重建空库 |
 | `collect_recovery_preflight` / `collect_retention_inventory` / `collect_retention_dry_run`；`preflight_retention_purge` / `execute_retention_purge` | 只读预检与盘点；经演练回执与逐族令牌批准的运行态清理（只覆盖代码内闭集表） |
-| `strict_deployment_database_identity` / `postgres_connect_options` / `postgres_expected_migration_version` / `check_compatible_suffix` | 不连接数据库的部署目标比较；连接选项解析；内嵌最高迁移版本；兼容后缀读取与连续性校验 |
-| `apply_runtime_privileges` / `runtime_privileges_present` | 以迁移 owner 重放运行账号最小权限及函数存在性检查 |
-| `retention_policy_identity` / `retention_policy_rule_duration_days` | 读取编译期内嵌保留政策 v2 的版本摘要与文件族保留期限 |
-| `DepositRepository` / `DepositSettings` / `PurchaseRepository` / `ActiveBotFundingPreflight` | 寄售 v2 收件仓储、配置定界与购买/资金预检适配器 |
-| `DispatchWorkRepository` / `CollectedRoundRepository` / `DownstreamRoundRepository` | 寄售 v2 派发轮、收款推进与下游首轮仓储适配器 |
 | `PgRightsStore` / `PgRightNoticeStore` | 寄售受限权利（找回、挑战、续办与 `refresh_contract_rights` 补刷）与权利通知 outbox 的领取和结果；`SanctionWorkStore` 与 `ConsignmentFundingStore` 由 `DatabaseStore` 直接实现。权利登记、状态刷新与 outbox 布局见[docs/contracts/database.md#寄售损失受限权利与通知迁移-000137](../../docs/contracts/database.md#寄售损失受限权利与通知迁移-000137) |
 
 ## 单一适配器结构

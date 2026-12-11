@@ -51,12 +51,3 @@
 本 crate 不带时区数据库。`auction-domain` 与 `auction-config` 启用 jiff 的 `tzdb-bundle-always`，把 IANA 时区数据编进二进制，不读取宿主的 `/usr/share/zoneinfo`；时区数据随 `jiff-tzdb` 的版本升级而更新。`auction-config` 另启用 `tz-system`，供未声明时区的 cron 表达式读取进程本地时区。
 
 时区数据库按本地时间查找时，会在 UTC 偏移不变的规则切换处多报一个并不存在的重复时刻（例如 `America/Nuuk` 的 2023-10-28 23:00–23:59）。`LocalTime::resolve` 只承认换算回去偏移仍然相符的候选，排期与 cron 都经这一个入口解析墙上时间，不直接使用时区库的本地时间查找结果。
-
-## 源码结构
-
-- `crates/auction-time/src/lib.rs`：公开入口与模块重导出。
-- `crates/auction-time/src/instant/`：`Timestamp` 类型、运算、格式与回归测试。
-- `crates/auction-time/src/duration/`：`Duration`（`TimeDelta`）有符号时长与边界校验。
-- `crates/auction-time/src/civil_text/`：`parse_clock`、`parse_date`、`parse_minute_datetime` 宽松文本解析。
-- `crates/auction-time/src/local_time/`：`LocalTime` 与基于时区偏移校对的墙上时间解析。
-- `crates/auction-time/src/postgres/`：`postgres` feature 下的 `timestamptz` 编解码适配。

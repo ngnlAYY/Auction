@@ -55,10 +55,3 @@
 - `apps/auction-worker/src/bootstrap/mail/consignment/dispatch.rs`
 
 各用例覆盖的场景与仍缺替身的范围见[docs/development.md#测试](../../docs/development.md#测试)。
-
-## 源码结构
-
-- `crates/auction-test-support/src/lib.rs`：暴露 `forum`、`hvdata`、`mooglemail` 三个替身模块。
-- `crates/auction-test-support/src/mooglemail/`：MoogleMail 回环替身、故障注入、寄售与身份页夹具映射及阶段化暂存状态机。
-- `crates/auction-test-support/src/forum/`：E-Hentai 论坛回环替身、分页与 PM 负载注入。
-- `crates/auction-test-support/src/hvdata/`：hvdata 装备响应脚本化回放替身。

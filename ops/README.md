@@ -144,7 +144,7 @@ auction-cli --config-dir /etc/auction service stop       # 时段门禁 → 按 
 
 **只部署 GitHub Release 资产。** 从 `main` 上 `v<版本>` tag 产生的 Release 下载 `*.tar.gz`、`SHA256SUMS` 与 `DEPENDENCIES.md`，部署前运行 `bash ci/release/verify-deployment-package.sh <归档> --tag <v版本> --receipt <回执路径>`（或 `mise run verify-package …`）核对摘要、包内清单、构建提交可从 tag 到达与来源证明。普通 CI 候选 artifact、本地 `mise run release-check` 产物、`-candidate`/`-dirty`/`-single` 包都不可部署；未通过校验的包不得安装、停止服务或迁移。正式发行两端都是 Solid 页面；已发布的 v0.1.0–v0.1.8 是 Dioxus 旧页面，只能经冷回切旧壳（见[ops/deploy/WEB-SWITCH-DRILL.md](deploy/WEB-SWITCH-DRILL.md)）使用。
 
-分体部署用发布包内的 `auction-cli deploy` 完成严格预检、时段门禁、演练回执核对、磁盘空间与在途发送门禁、停机备份与新旧 CLI 校验、保留旧程序、逐个原子替换程序（中途失败时换回已替换的程序）、迁移与顺序启动、运行摘要复核并追加回执。停机后到写出回执之前 `deploy`/`rollback` 会屏蔽 SIGHUP、SIGINT、SIGTERM 的默认终止行为（SIGKILL 除外，需按[ops/deploy/RECOVERY.md](deploy/RECOVERY.md)手工换回），建议在 tmux 或 `systemd-run` 下执行，细节见[apps/auction-cli/README.md#制品部署与回退](../apps/auction-cli/README.md#制品部署与回退)。含迁移的版本必须先用候选制品完成[迁移演练](deploy/MIGRATION-DRILL.md)并传入回执与外层 tarball 摘要。
+分体部署用发布包内的 `auction-cli deploy` 完成停机、备份、替换程序、迁移与启动并追加回执，各步骤与门禁见[apps/auction-cli/README.md#制品部署与回退](../apps/auction-cli/README.md#制品部署与回退)。停机后到写出回执之前屏蔽 SIGHUP、SIGINT、SIGTERM（SIGKILL 除外，需按[ops/deploy/RECOVERY.md](deploy/RECOVERY.md)手工换回），建议在 tmux 或 `systemd-run` 下执行。含迁移的版本必须先用候选制品完成[迁移演练](deploy/MIGRATION-DRILL.md)并传入回执与外层 tarball 摘要。
 
 来源校验通过后，对同一 Release tar.gz 计算并保留摘要；不要对解压目录重新计算来代替外层包摘要：
 
@@ -164,18 +164,17 @@ VERIFICATION_RECEIPT=<回执路径> # 校验脚本 --receipt 写出的回执，�
   --verification-receipt "$VERIFICATION_RECEIPT" --dry-run
 ```
 
-新格式包（0.1.9 起）的 deploy 强制核对来源验证回执：校验脚本必须带 `--receipt <路径>` 运行，回执随包带到服务器并经 `--verification-receipt` 传入，24 小时内有效，缺失或不符在停机前拒绝，规则见[apps/auction-cli/README.md#制品部署与回退](../apps/auction-cli/README.md#制品部署与回退)；请保存验证回执文件，以便与成功回执的 `deploy.source_verification` 比对（字段见[部署回执扩展](../apps/auction-cli/README.md#部署回执扩展)）。
+新格式包（0.1.9 起）的 deploy 强制核对来源验证回执：校验脚本须带 `--receipt` 运行，回执随包带到服务器，缺失或不符在停机前拒绝（规则见[apps/auction-cli/README.md#制品部署与回退](../apps/auction-cli/README.md#制品部署与回退)）；请保存该回执文件，以便与成功回执的 `deploy.source_verification` 比对。
 
 **失败与未知结果**（各步骤的系统状态见[apps/auction-cli/README.md#制品部署与回退](../apps/auction-cli/README.md#制品部署与回退)）：
 
 - 停机前失败（含磁盘空间不足）只输出错误，不停止、不安装、不写回执。安装目录、祖先或程序不归 root 或允许他人写入时同样在停机前拒绝：按[重建安装目录信任](deploy/RECOVERY.md#重建安装目录信任)从已验证的 Release 重装，不要只改属主；属主与写权限可信、只是运行账号无法进入目录或执行程序（如目录被收紧为 0700），或执行部署的账号无法执行安装目录中的 `auction-cli`（如它被改为 0644）时，按错误点名的路径补回标准 0755 即可。部署状态目录或它的任一级父目录不归 root、允许他人写入，或在持锁期间被改名替换时，在取锁时或停机前拒绝，按[目录与账号](#目录与账号)处理。
-- 停机后失败每次调用最多追加一条 `action=deploy`、`outcome=failed` 回执并退出非零；除安装中途失败时换回已替换的程序外，命令不自动回滚或重启，用 `service status` 确认实际状态。保留旧程序之后的失败回执与回滚记录同一标识、带 `rollback_record_id`，`rollback --receipt-id` 能读到它；回执写不进去时错误以“部署回执也未写入”作为上下文标注并保留原错误链。
-- 停机备份、双 CLI 校验或保留旧程序失败：程序与数据库都未改变。恢复旧版只用安装目录中的 CLI 执行 `service start`（如 `/opt/auction/bin/auction-cli … service start --owner-secrets …`，沿用本次的 `--config-dir`、`--state-dir` 与 unit 参数）；**不要用制品 CLI**，它会先把 schema 迁到新版本，而安装目录仍是旧程序。
-- 安装中途失败：服务保持停止、迁移尚未执行。失败回执的 `artifacts` 是安装目录的实际摘要，`deploy` 段只是尝试安装的制品，不作为任何组件的身份来源。命令已把本次替换的程序从回滚记录换回并复核四个程序的摘要：错误含“已复核为部署前的旧程序”时安装目录就是旧程序，按上一条用安装目录中的 CLI `service start` 恢复（本次回滚记录保留的就是当前程序，`rollback` 会因目标与当前程序相同而拒绝）。错误含“自动换回未完成”时安装目录可能新旧混合（错误列出各程序当前摘要），旧程序与摘要保留在 `<state-dir>/rollback/<id>/`；按[安装中途失败的手工换回](deploy/RECOVERY.md#安装中途失败的手工换回)逐个换回并核对摘要后再启动，不要用制品 CLI 启动；安装目录恢复为一致的旧程序之前不要重跑 `deploy`，否则新的回滚记录会把混合程序当作旧版本保留。
+- 停机后失败追加一条 `action=deploy`、`outcome=failed` 回执并退出非零；除安装中途换回外命令不自动回滚或重启，用 `service status` 确认实际状态；回执写不进去时错误含“部署回执也未写入”。回执与回滚记录的对应关系见[apps/auction-cli/README.md#部署回执扩展](../apps/auction-cli/README.md#部署回执扩展)。
+- 停机备份、双 CLI 校验、保留旧程序或安装中途失败：各步骤的系统状态见[apps/auction-cli/README.md#制品部署与回退](../apps/auction-cli/README.md#制品部署与回退)。共同要点：恢复旧版只用安装目录中的 CLI 执行 `service start --owner-secrets …`（沿用本次的 `--config-dir`、`--state-dir` 与 unit 参数），**不要用制品 CLI**；错误含“已复核为部署前的旧程序”时同样如此，此时 `rollback` 会因目标与当前程序相同而拒绝；含“自动换回未完成”时按[安装中途失败的手工换回](deploy/RECOVERY.md#安装中途失败的手工换回)逐个换回并核对摘要，安装目录恢复一致之前不要重跑 `deploy`。
 - 迁移已提交但角色未就绪：先看 `service status` 与 journal 修配置，再用 `service start --owner-secrets …`（它照常执行内嵌迁移，数据库已是该版本时为空操作）；回到旧程序只能走 `rollback`（区间全为 `compatible`）或恢复停机备份。
 - 回执未写入（错误含“部署回执也未写入”）时没有可信的部署记录，用 `service status`、`/proc/<pid>/exe` 摘要与 `db status` 确认实际状态，按[ops/deploy/RECOVERY.md](deploy/RECOVERY.md)核对 catalog 与程序摘要后再决定。任何情况下都不要在未逐个核对摘要时手工覆盖 `/opt/auction/bin/` 并直接启动；`deploy` 失败后的手工换回只在自动换回未完成时走[安装中途失败的手工换回](deploy/RECOVERY.md#安装中途失败的手工换回)。
 
-**容量**：每次 `deploy` 在 `<state-dir>/rollback/` 保留一份四个程序的副本（`rollback` 保留三个角色程序），每次 `deploy` 在 `--backup-dir` 留下一份停机备份；CLI 不自动清理，按部署频率与库大小规划容量并纳入磁盘监控。人工清理时保留最新成功 `deploy`/`rollback` 回执引用的回滚记录与最近 N 条，整目录删除旧记录、成对删除旧备份，步骤见[回滚记录与停机备份的容量](../apps/auction-cli/README.md#回滚记录与停机备份的容量)。
+**容量**：CLI 不自动清理回滚记录与停机备份，规划与人工清理步骤见[回滚记录与停机备份的容量](../apps/auction-cli/README.md#回滚记录与停机备份的容量)。
 
 部署后核对（任一项不符按失败处理）：`service status` 三个 unit 的 `MainPID`/`InvocationID` 与 readiness 均为 ready；`service receipt show <id>` 的 `outcome=succeeded`、四个程序摘要与发布包一致、迁移版本等于期望、备份指向本次停机备份、演练回执已审核、`deploy.source_verification` 的 `receipt_sha256` 与保存的验证回执文件摘要一致且 `archive_sha256` 等于 `--package-sha256`；`db status` 与服务内嵌版本一致且无待执行迁移；`/proc/<MainPID>/exe` 摘要与回执一致。
 
@@ -205,7 +204,7 @@ Admin 的邮件 Cookie 在线校验（`POST /api/v1/admin/credentials/{credentia
 
 同一版本起 `service`、`deploy`、`rollback` 与停机维护命令在取部署锁前核对部署状态目录（`--state-dir`），口径见[apps/auction-cli/README.md#部署状态目录](../apps/auction-cli/README.md#部署状态目录)。线上 `/var/lib/auction` 已只读核实为 root:root 0755，不需要处理；按旧版首次部署说明把它建为 `auction` 所有的主机，升级前先改为 root:root 0755（运行账号的数据保留在其下自有子目录），否则包括开机 `auction-stack` 在内的 `service start` 都会拒绝。`deployment/` 及其中的回执与回滚记录若出现非 root 的条目，说明运行账号曾改动过它，不要只改属主，先人工核对来源。
 
-**回退**：迁移只向前。分体部署用安装目录中的 `auction-cli rollback --receipt-id <deploy_receipt_id>` 把三个运行角色换回 `deploy` 保留的旧程序，安装目录中的 `auction-cli` 保持不变（不执行迁移；保留的 CLI 必须与数据库同版本，跨迁移时目标角色的 schema 必须已记录、三角色须先显式设 `migration_compatibility_mode = "compatible"`，门禁与回执见[apps/auction-cli/README.md#回退](../apps/auction-cli/README.md#回退)）。安装旧角色程序中途失败时与 `deploy` 相同，命令把已替换的程序从刚保留的反向回滚记录换回并复核：错误含“已复核为回退前的程序”时按错误给出的指引处置，含“自动换回未完成”时按[安装中途失败的手工换回](deploy/RECOVERY.md#安装中途失败的手工换回)处理。合并部署没有 CLI 回退，只能换回旧的 `auction-server` 程序。迁移区间判定、含 `breaking` 时恢复升级前备份，以及手工回退须显式设置 compatible 并保留新版 CLI 的要求，见[程序回退](deploy/RECOVERY.md#程序回退)。
+**回退**：迁移只向前。分体部署用安装目录中的 `auction-cli rollback --receipt-id <deploy_receipt_id>` 把三个运行角色换回 `deploy` 保留的旧程序（CLI 不变、不执行迁移；跨迁移时三角色须先显式设 `migration_compatibility_mode = "compatible"`），门禁、中途失败的处置与回执见[apps/auction-cli/README.md#回退](../apps/auction-cli/README.md#回退)。合并部署没有 CLI 回退，只能换回旧的 `auction-server` 程序。迁移区间判定、含 `breaking` 时恢复升级前备份，以及手工回退的要求，见[程序回退](deploy/RECOVERY.md#程序回退)。
 
 ## 反向代理
 
@@ -229,20 +228,7 @@ Cloudflare 默认只按**文件扩展名**决定能否缓存：`.js`、`.css`、
 | 1 | 主机名等于 Admin 域名 | Cache eligibility：Bypass cache |
 | 2 | 主机名等于 Public 域名 | Cache eligibility：Eligible for cache；Edge TTL：Use cache-control header if present, bypass cache if not；Browser TTL：Respect origin |
 
-第 2 条生效后各类响应的预期状态：
-
-| 响应 | 源站的 CDN 指令 | `cf-cache-status` |
-| --- | --- | --- |
-| `/assets/` 下文件名带内容指纹的资源（默认 Solid 为 `.js`、`.css`、`.ftl`、`.svg`；冷回切旧壳另含 `.wasm`） | `public, max-age=31536000, immutable` | 首次 `MISS`，之后 `HIT` |
-| 入口文档及稳定文件名的静态资源（包括 `/assets/` 下的原名文件） | `no-cache` | 每次向源站按内容 ETag 再验证，命中时为 `REVALIDATED` |
-| `/favicon.ico` | `public, max-age=86400` | `HIT`，过期后按内容 ETag 再验证 |
-| 白名单页面的尾斜杠重定向 | `no-cache` | 每次回源获取当前重定向 |
-| 补偿池汇总（含当前余额）、履约进度 | `no-cache` | `REVALIDATED`：每次向源站做条件请求，未变化时源站只回 304，正文由边缘给出 |
-| 低频内容：世界目录、规则、关于、黑名单、注册说明、已结算拍卖列表、价格历史、补偿池流水与明细 | `public, max-age=300, stale-while-revalidate=3600` | `HIT`；过期后一小时内 `UPDATING`/`STALE`（先回旧值，后台刷新） |
-| 已结算场次的 `/api/v1/auctions/{auction_id}/summary`、已结算批次的 lots、lot 详情与竞价日志 | `public, max-age=86400, stale-while-revalidate=604800` | `HIT`；过期后 7 天内 `UPDATING`/`STALE`（先回旧值，后台刷新） |
-| 倒计时图片（仍倒数或未排期） | `public, max-age=5` | `HIT`，5 秒后 `EXPIRED` |
-| 倒计时图片（计时目标已过去） | 低频档（5 分钟，`stale-while-revalidate` 1 小时） | `HIT`，过期后先回旧图再后台刷新 |
-| 进行中场次的读取、会话、`/api/v1/me/*`、论坛同步开关与镜像、就绪检查、全部写入与错误 | `no-store` | `BYPASS` 或 `DYNAMIC` |
+第 2 条生效后各类响应的缓存档位与 `Cache-Control` 取值见[docs/contracts/routes.md#缓存头](../docs/contracts/routes.md#缓存头)：带内容指纹的资源与低频、已结算内容首次 `MISS` 之后 `HIT`；`no-cache` 的入口文档与稳定文件名资源、补偿池汇总、履约进度每次向源站再验证（`REVALIDATED`）；进行中场次的读取、会话、`/api/v1/me/*`、就绪检查、全部写入与错误为 `no-store`（`BYPASS`/`DYNAMIC`）。
 
 进行中场次的读取不进边缘缓存是刻意的：竞价事件之后客户端立即再验证，边缘上哪怕 2 秒的旧副本也会把它答成 304。只要源站指令是 `no-store`，规则再宽也不会缓存它；不要用“Ignore cache-control header and use this TTL”覆盖 `/api/*`。
 

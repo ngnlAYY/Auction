@@ -40,9 +40,7 @@ suffix=$(env "${formal_env[@]}" bash -c 'source ci/release/build-identity.sh; re
 # AUCTION_WEB_STACK 守卫：Dioxus 版页面已移除，被设置且不是 solid 的取值（含空串与大小写变体）
 # 在加载身份脚本时就以中文错误拒绝；未设置或为 solid 照常加载。
 for invalid in dioxus '' Solid other; do
-	if output=$(env "AUCTION_WEB_STACK=$invalid" bash -c 'source ci/release/build-identity.sh && echo loaded' 2>&1); then
-		fail "AUCTION_WEB_STACK=$invalid 应在加载身份脚本时被拒绝"
-	fi
+	must_fail output "AUCTION_WEB_STACK=$invalid 应在加载身份脚本时被拒绝" env "AUCTION_WEB_STACK=$invalid" bash -c 'source ci/release/build-identity.sh && echo loaded'
 	[[ $output == *'Dioxus 版页面已移除'* && $output != *loaded* ]] ||
 		fail "AUCTION_WEB_STACK=$invalid 拒绝缺少诊断或仍继续加载：$output"
 done

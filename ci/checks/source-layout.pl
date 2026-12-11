@@ -12,26 +12,10 @@ use strict;
 use warnings;
 use utf8;
 use open qw(:std :encoding(UTF-8));
+use FindBin qw($Bin);
+use lib $Bin;
+use RustSource qw($INLINE_TEST $NON_CODE blank_out read_nul_paths slurp);
 
-# 截止口径与 audit-writes.pl 一致：只有内联测试模块之后不是生产代码。截止位置在掩码文本上匹配，
-# 注释或字面量里的同形文本已换成空白，不会提前截止；cfg 与 mod 之间可隔属性、注释行或空行，
-# 也允许 `#[cfg(test)] #[allow(…)] mod tests {` 写在同一行。读入时先把 CRLF 归一为 LF。
-my $inline_test = qr{
-    ^\#\[cfg\(test\)\][ \t]*
-    (?:\r?\n[ \t]*|[ \t]*\#[^\n]*\][ \t]*)*
-    [ \t]*(?:pub(?:\([^)]*\))?\s+)?mod\s+(?:r\#)?\w+\s*\{
-}xm;
-# 注释、字符串与字符字面量换成等长空白（保留换行），文档示例与字面量里的 `use …::*` 不计入。
-# 前置的首字符断言只是加速：每种非代码片段都以这些字符开头。
-my $non_code = qr{
-    (?=[/"'bcr])
-    (?: //[^\n]*
-    | (?<comment> /\* (?: [^*/]++ | /(?!\*) | \*(?!/) | (?&comment) )* \*/ )
-    | (?:br|cr|r)(?<hashes>\#*)".*?"\k<hashes>
-    | (?:b|c)?"(?:\\.|[^"\\])*"
-    | b?'(?:\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^'\\\n])'
-    )
-}xs;
 my %local_root = map { $_ => 1 } qw(crate self super);
 
 # 返回 use 树中每个 glob 的完整前缀路径与写法：`a::{b::*, *}` 得到叶子 [a, b] 与花括号内单独的 [a]。
@@ -66,17 +50,16 @@ sub allowed_glob {
     return $path->[-1] eq 'prelude' && !$local_root{$path->[0]};
 }
 
-my @files = sort split /\0/, do { local $/; <STDIN> // '' };
+my @files = read_nul_paths();
 die "源码布局：未找到 Rust 源码\n" unless @files;
 my (@oversized, @globs);
 for my $file (@files) {
-    open my $handle, '<', $file or die "$file: $!\n";
-    my $code = do { local $/; <$handle> };
+    my $code = slurp($file);
     # CRLF 不是生产代码语义的一部分；统一换行后截止位置与行数都按同一文本计算。
     $code =~ s/\r\n/\n/g;
     # 掩码文本用于定位截止位置与检查 glob：注释、字面量换成等长空白并保留换行。
-    (my $masked = $code) =~ s{$non_code}{ (my $blank = $&) =~ tr/\n/ /c; $blank }ge;
-    if ($masked =~ $inline_test) {
+    my $masked = blank_out($code, $NON_CODE);
+    if ($masked =~ $INLINE_TEST) {
         my $cut = $-[0];
         $code = substr($code, 0, $cut);
         $masked = substr($masked, 0, $cut);

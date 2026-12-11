@@ -8,31 +8,25 @@ use strict;
 use warnings;
 use utf8;
 use open qw(:std :encoding(UTF-8));
+use FindBin qw($Bin);
+use lib $Bin;
+use RustSource qw($BLOCK_COMMENT $CHAR_LITERAL $INLINE_TEST read_nul_paths line_number slurp);
 
 # 注释、字符串与字符字面量一次切分，避免 URL、示例或转义引号干扰语句边界。
 my $token = qr{
     (?<line_comment> //[^\n]* )
-    | (?<block_comment> /\* (?: [^*/]++ | /(?!\*) | \*(?!/) | (?&block_comment) )* \*/ )
+    | $BLOCK_COMMENT
     | (?<string> (?:br|cr|r)(?<hashes>\#*)".*?"\k<hashes> | (?:b|c)?"(?:\\.|[^"\\])*" )
-    | (?<char> b?'(?:\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^'\\\n])' )
+    | (?<char> $CHAR_LITERAL )
 }xs;
 my $insert = qr/\binsert\s+into\s+(?:public\s*\.\s*)?audit_records\b/i;
-# 内联测试模块之后不是生产代码（cfg 与 mod 之间可隔属性、注释行或空行，也允许
-# `#[cfg(test)] #[allow(…)] mod tests {` 写在同一行；CRLF 行尾同样匹配）；外部
-# `#[cfg(test)] mod x;` 声明不截断。截止位置在掩码文本上匹配，注释或字面量里的同形文本已被换成空白。
-my $inline_test = qr{
-    ^\#\[cfg\(test\)\][ \t]*
-    (?:\r?\n[ \t]*|[ \t]*\#[^\n]*\][ \t]*)*
-    [ \t]*(?:pub(?:\([^)]*\))?\s+)?mod\s+(?:r\#)?\w+\s*\{
-}xm;
 
-my @files = sort split /\0/, do { local $/; <STDIN> // '' };
+my @files = read_nul_paths();
 die "审计写入门禁：未找到 Rust 源码\n" unless @files;
 my ($sites, @failures) = (0);
 for my $file (@files) {
     next if $file =~ m{(?:^|/)(?:tests\.rs|[^/]*_tests\.rs)$};
-    open my $source, '<', $file or die "$file: $!\n";
-    my $code = do { local $/; <$source> };
+    my $code = slurp($file);
 
     # 掩码文本：注释与字面量换成等长空白（保留换行），只留下可判断语句边界的代码。
     my ($masked, @literals) = ($code);
@@ -45,7 +39,7 @@ for my $file (@files) {
         push @literals, [$start, $end] if $is_sql && $text =~ $insert;
     }
 
-    if ($masked =~ $inline_test) {
+    if ($masked =~ $INLINE_TEST) {
         my $cut = $-[0];
         $code = substr($code, 0, $cut);
         $masked = substr($masked, 0, $cut);
@@ -73,7 +67,7 @@ for my $file (@files) {
         }
         my $statement = substr($masked, $end, $stop - $end);
         next if $statement =~ /\.await\s*\.record_audit_failure\s*\(\s*\)/;
-        my $line = 1 + (() = substr($code, 0, $start) =~ /\n/g);
+        my $line = line_number($code, $start);
         push @failures, "$file:$line";
     }
 }

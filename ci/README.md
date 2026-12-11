@@ -25,9 +25,9 @@ bash ci/checks/check.sh <检查项>...
 | `import-groups` | 导入块 std → 外部 crate → 本 crate 分组与导入区位置，口径见[ci/checks/README.md#导入分组](checks/README.md#导入分组) |
 | `module-docs` | `apps/*/src` 与 `crates/*/src` 的每个非测试 `.rs` 文件首行必须是 `//!` 模块说明（`tests/`、`tests.rs`、`*_tests.rs` 除外） |
 | `hot-fields` | Admin 参数页的热字段字面量数组必须与应用层闭集 `WORKER_HOT_FIELD_PATHS` 逐项同序，见[热字段镜像](checks/README.md#热字段镜像) |
-| `systemd-templates` | [ops/deploy/systemd](../ops/deploy/systemd)的 Public/Admin unit 模板须以 `After=`/`Wants=` 引用 Worker（Public 另含 Admin），角色之间不得用 `Requires=` 传播停止与失败；[ops/deploy/systemd](../ops/deploy/systemd)与[ops/monitoring](../ops/monitoring)下全部 `*.service.example` 须声明非空 `MemoryMax=`、`TasksMax=` 与 `LimitCORE=0`，以及 8 项沙箱基线（`NoNewPrivileges=true`、`PrivateTmp=true`、`ProtectSystem=strict`、`ProtectHome=true`、`RestrictSUIDSGID=true`、`LockPersonality=true`、`SystemCallArchitectures=native` 与非空 `RestrictAddressFamilies=`；`node-exporter` 为保留主机挂载视图不要求 `PrivateTmp`/`ProtectSystem`/`ProtectHome`） |
+| `systemd-templates` | [ops/deploy/systemd](../ops/deploy/systemd)与[ops/monitoring](../ops/monitoring)的 unit 模板：角色间只用 `After=`/`Wants=` 不用 `Requires=`，`*.service.example` 须声明资源上限、`LimitCORE=0`、`RestrictAddressFamilies=` 与沙箱基线（逐项清单以 `check_systemd_templates` 为准） |
 | `config` | `ops/config/examples/**/*.toml` 每个赋值字段（含注释掉的示例字段）前必须紧邻含“可选”或“必填”的注释 |
-| `i18n` | [web/public/i18n](../web/public/i18n)与[web/admin/i18n](../web/admin/i18n)恰好包含 en、ja、ko、zh-CN、zh-TW 五个 `.ftl`；各语言键集合与 `en.ftl` 一致，同一个键在五种语言里引用的变量集合完全相同；键名不得含点号、不得重复。代码中的字面量键调用——TypeScript `t("…")` / `t("…", {…})`（`web/shared`、`web/public/src` 与 `web/admin/src`）——必须指向已存在的键，传入的参数集合必须与译文的变量集合一致（少传、多传都报错）；TypeScript 只接受 `t(键)` 与 `t(键, { 普通属性/简写属性 })`，无法静态核对的形态按文件与行号报错。动态键沿用“键必须能在字符串字面量中可达”的规则。`en.ftl` 的每个键必须在同一 surface 的源码（`web/<surface>`、`web/shared`）中可达（含设置表单 `{id}-help` 拼接规则），规则见[ci/checks/i18n-unused-keys.pl](checks/i18n-unused-keys.pl)。译文还必须满足 TypeScript 加载器的平铺子集：每条消息是单行的 `键 = 文本`，占位只有 `{ $变量 }` 与 `{"…"}`；续行、选择表达式、属性、术语、消息引用与函数调用按文件与行号报错，规则见[ci/checks/i18n-flat-subset.pl](checks/i18n-flat-subset.pl)。三项源码检查先枚举一次并核对 `rg` 退出码，目录缺失或读取失败即失败。自测见[ci/checks/i18n-test.sh](checks/i18n-test.sh) |
+| `i18n` | 五种语言 `.ftl` 的文件集合与键集合一致、变量集合一致、键名无点号且不重复；代码中的字面量键调用必须存在且参数与译文变量一致，`en.ftl` 的键必须可达，译文须属于 TypeScript 加载器的平铺子集；口径见[ci/checks/README.md#译文门禁i18n](checks/README.md#译文门禁i18n) |
 | `equipment-contract` | 核对装备解析诊断原因闭集、Admin 页面中逐原因对应的文案键与五种语言译文，见[装备诊断闭集](checks/README.md#装备诊断闭集) |
 | `ratchet` | 源码计数不得超过仓库基线；下降时提示更新，口径与更新方式见[ci/checks/README.md#源码计数棘轮](checks/README.md#源码计数棘轮) |
 | `ratchet-counts` | 仅输出全部计数项的当前值，不修改基线；供人工审阅下调 |
@@ -35,22 +35,22 @@ bash ci/checks/check.sh <检查项>...
 | `sql-clock` | 每个 SQL 字面量最多调用一次 `clock_timestamp()`，口径见[ci/checks/README.md#sql-时钟](checks/README.md#sql-时钟) |
 | `runtime-grants` | SQL 字面量所需的运行账号权限对照[ci/checks/runtime-privileges.manifest](checks/runtime-privileges.manifest)核对，口径见[ci/checks/README.md#运行账号权限](checks/README.md#运行账号权限) |
 | `db-test-selection` | 每个数据库用例都会被 `mise run test-db` 选中且 `mise.toml` 的过滤字面量未变，口径见[ci/checks/README.md#数据库用例选择](checks/README.md#数据库用例选择) |
-| `work-item-ids` | 仓库内未被 `.gitignore` 忽略的文本文件（含 `.github/`、`docs/`、`migrations/` 的文档）不得引用已删除计划台账的工作项编号（`W<数字>.<数字>`）或决策编号（`决策 <数字>`、`D-W<数字>…`）；不扫描已发布迁移 SQL（`migrations/postgres/*.sql`）、`Cargo.lock`、`mise.lock` 与测试夹具（`tests/fixtures/`、`tests/assets-fixture/`）。只豁免迁移演练回执的协议固定值 `W11.4`。Rust 源码与 Markdown 文档（测试夹具与列出词表的本文件除外）另不得出现台账措辞“本切片”“按决策”；“本批”在源码中另有运行期批次含义，不列入 |
+| `work-item-ids` | 未被忽略的文本文件不得引用已删除计划台账的工作项编号（`W<数字>.<数字>`）、决策编号或台账措辞（“本切片”“按决策”）；已发布迁移 SQL、锁文件、测试夹具与迁移演练回执的 `W11.4` 豁免，词表与扫描范围以 `check_work_item_ids` 为准 |
 | `test-module-paths` | `apps/*/tests` 与 `crates/*/tests` 不得出现 `#[path]`：`src` 部分已由计数棘轮 `all:#[path]`（基线 0）覆盖，本项只兜底测试树；规则见[ci/checks/README.md#模块层级门禁](checks/README.md#模块层级门禁) |
 | `port-coverage` | 只读报告 `crates/auction-storage` 中存储端口方法的测试调用覆盖与未覆盖清单；不并入 `all`/`mise run verify`，不使命令失败，见[ci/checks/README.md#存储端口覆盖率报告不并入-mise-run-verify](checks/README.md#存储端口覆盖率报告不并入-mise-run-verify) |
 | `markdown-links` | 离线检查全部 Markdown 的相对链接目标、同页与跨页锚点，并拒绝紧跟在表格行之后、会被渲染进表格的文本行，规则见[ci/checks/README.md#markdown-相对链接](checks/README.md#markdown-相对链接) |
 | `migration-compatibility` | 075 起每个迁移末尾恰好登记自身一次，闭集等级、版本及事务规范见[ci/checks/README.md#迁移兼容登记](checks/README.md#迁移兼容登记) |
 | `published-migrations` | 每个发布 tag（`v<版本>`）中存在的 `migrations/postgres/*.up.sql` 必须在当前工作树逐字节不变；禁止修改、重命名或删除已发布文件，只允许追加新编号 |
-| `web` | 在 `web/` 下运行 `bun run typecheck`、`bun run lint` 与包边界检查（`web/tooling/check-boundaries.ts`，用 TypeScript 编译器解析语法树；说明符按闭集分类，退出码 1 为越界、2 为工具/配置/依赖/解析失败；别名只能在 `web/tsconfig.base.json` 登记，源码与目标符号链接失败关闭）；调用 Bun 前确认本地 `tsc` 与 `biome` 是普通可执行文件，`web/node_modules` 缺失或不完整时立即失败并提示 `mise run web-prepare`，门禁自己不安装依赖、不联网。不在 `all` 组内，由 `mise run verify` 末尾显式运行，见[ci/checks/README.md#web-包边界](checks/README.md#web-包边界) |
-| `all` | `repository rust-version public-redaction layout import-groups module-docs hot-fields config systemd-templates i18n equipment-contract ratchet audit-writes sql-clock runtime-grants db-test-selection test-module-paths work-item-ids markdown-links migration-compatibility published-migrations`；各项互不依赖，并发执行后按此顺序输出，失败项不中止其余各项。重复墙钟调用检查见[ci/checks/README.md#sql-时钟](checks/README.md#sql-时钟) |
+| `web` | 在 `web/` 下并发运行各 `typecheck:*`、`lint` 与包边界检查；`web/node_modules` 缺失或不完整时立即失败并提示 `mise run web-prepare`，门禁不安装依赖、不联网。不在 `all` 组内，由 `mise run verify` 末尾显式运行，见[ci/checks/README.md#web-包边界](checks/README.md#web-包边界) |
+| `all` | 上表中除 `ratchet-counts`、`port-coverage`、`web` 与其后的 cargo、审计和自测项之外的策略门禁（成员以 `check.sh` 的 `all` 分支为准）；各项互不依赖，并发执行后按固定顺序输出，失败项不中止其余各项 |
 | `fmt` | `cargo fmt --all -- --check` |
 | `check` | `cargo check --locked --workspace --all-targets` |
 | `lint` | `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings` |
 | `dependency-versions` | `auction-server` 正常依赖图只能包含一个 `tungstenite` 版本；Axum 的 WebSocket 错误按版本 downcast，跨版本并存会静默丢失 1009 close 契约 |
 | `rustdoc` | `cargo doc` 全工作区（含私有项与全部 feature）以 `-D rustdoc::all` 构建：文档注释里的符号链接、HTML 标签与代码块属性必须可解析，失效链接即过期注释 |
-| `dependency-audit` | [ci/checks/dependency-audit.sh](checks/dependency-audit.sh)以 `cargo audit --deny warnings` 审计 `Cargo.lock`（需要 mise 安装的 cargo-audit，联网读取 RustSec）；例外登记在[ci/checks/dependency-audit.ignore](checks/dependency-audit.ignore)，只收两类：已核实不进入编译图的公告，以及没有已知漏洞、本仓库不直接依赖、只经某个上游最新版本传递引入的“无人维护”类公告；每条写明原因、影响范围与解除条件，逐条以 `--ignore` 传入，定时审计复查 |
-| `web-dependency-audit` | 在 `web/` 下运行 `bun audit`，以 `web/bun.lock` 为准查询 JS 依赖的已知漏洞；需要 `web/package.json`，不要求预装 `node_modules`。`bun` 由 mise 提供，联网读取 npm 公告源，离线或镜像不可达时失败关闭；不并入 `all` 与 `mise run verify`，由 CI 的 `security-audit` 作业执行，见[ci/checks/README.md#web-依赖审计不并入-mise-run-verify](checks/README.md#web-依赖审计不并入-mise-run-verify) |
-| `release-dependency-audit` | 取最高版本的发布 tag（`v<semver>`，口径同发布守卫），把其中的 `Cargo.lock` 读到临时目录后以同样参数审计；本地没有发布 tag 时，仅在远端确认也没有时提示并通过，远端有 tag 或无法确认则失败。需要该 tag 的提交对象，见[ci/checks/README.md#每周依赖审计](checks/README.md#每周依赖审计) |
+| `dependency-audit` | [ci/checks/dependency-audit.sh](checks/dependency-audit.sh)以 `cargo audit --deny warnings` 审计 `Cargo.lock`（联网读取 RustSec）；例外登记在[ci/checks/dependency-audit.ignore](checks/dependency-audit.ignore)，每条写明原因、影响范围与解除条件，见[ci/checks/README.md#每周依赖审计](checks/README.md#每周依赖审计) |
+| `web-dependency-audit` | 在 `web/` 下运行 `bun audit`（联网读取 npm 公告源，离线失败关闭）；不并入 `all` 与 `mise run verify`，由 CI 的 `security-audit` 作业执行，见[ci/checks/README.md#web-依赖审计不并入-mise-run-verify](checks/README.md#web-依赖审计不并入-mise-run-verify) |
+| `release-dependency-audit` | 以最高版本发布 tag 中的 `Cargo.lock` 做同样的审计；没有发布 tag 的处理见[ci/checks/README.md#每周依赖审计](checks/README.md#每周依赖审计) |
 | `dependency-unused` | `cargo machete`（0.10.1）；编译期另有 Cargo 内置的 `unused_dependencies`（`[workspace.lints.cargo]`，`deny`），见[ci/tools/README.md](tools/README.md) |
 | `gate-self-test` | 离线并发运行 `ci/checks/*-test.sh` 全部门禁自测；不并入 `all` 与 `mise run verify`，见[ci/checks/README.md#门禁自测](checks/README.md#门禁自测) |
 
