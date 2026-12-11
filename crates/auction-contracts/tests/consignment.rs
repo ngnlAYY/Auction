@@ -2,6 +2,9 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+#[macro_use]
+mod support;
+
 use auction_contracts::AdminDelistListing;
 use auction_contracts::AdminListingDetailV2;
 use auction_contracts::AdminListingPageV2;
@@ -37,52 +40,16 @@ use auction_contracts::StoredCommandCode;
 use auction_contracts::StoredCommandReceipt;
 use auction_contracts::StoredCommandResult;
 use auction_contracts::WithdrawListing;
-use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use serde_json::json;
 
-macro_rules! public_fixture {
-    ($name:literal) => {
-        include_str!(concat!("fixtures/public/consignment-", $name, ".json"))
-    };
-}
-
-macro_rules! admin_fixture {
-    ($name:literal) => {
-        include_str!(concat!("fixtures/admin/consignment-", $name, ".json"))
-    };
-}
-
-fn decode<T: DeserializeOwned>(fixture: &str) -> T {
-    // 请求夹具包含假装备链接，解码与往返的失败信息统一省略正文。
-    serde_json::from_str(fixture).unwrap_or_else(|error| {
-        panic!("寄售夹具解码失败（{:?}，第 {} 行）", error.classify(), error.line())
-    })
-}
-
-fn round_trip<T: DeserializeOwned + Serialize>(name: &str, fixture: &str) {
-    let expected: Value = decode(fixture);
-    let decoded: T = decode(fixture);
-    let actual = serde_json::to_value(decoded).expect("寄售 DTO 应可序列化");
-    assert!(actual == expected, "夹具 {name} 的往返结果发生变化");
-}
-
-fn assert_rejects<T: DeserializeOwned>(wire: Value, scenario: &str) {
-    assert!(serde_json::from_value::<T>(wire).is_err(), "应拒绝 {scenario}");
-}
-
-fn with_field(object: &Value, field: &str, value: Value) -> Value {
-    let mut changed = object.clone();
-    changed[field] = value;
-    changed
-}
-
-fn without_field(object: &Value, field: &str) -> Value {
-    let mut changed = object.clone();
-    assert!(changed.as_object_mut().unwrap().remove(field).is_some());
-    changed
-}
+use support::assert_rejects;
+use support::decode;
+use support::reject_field;
+use support::reject_without;
+use support::with_field;
+use support::without_field;
 
 fn conflict() -> ListingAuctionConflict {
     serde_json::from_value(json!({
@@ -94,45 +61,31 @@ fn conflict() -> ListingAuctionConflict {
 
 #[test]
 fn public_read_fixtures_round_trip() {
-    for (name, fixture) in [
-        ("status", public_fixture!("status")),
-        ("status-disabled", public_fixture!("status-disabled")),
-        ("status-unavailable", public_fixture!("status-unavailable")),
-    ] {
-        round_trip::<ApiResponse<ConsignmentStatus>>(name, fixture);
-    }
+    round_trips!(public ApiResponse<ConsignmentStatus>:
+        "status",
+        "status-disabled",
+        "status-unavailable",
+    );
 }
 
 #[test]
 fn public_command_fixtures_round_trip() {
-    round_trip::<RegisterListing>("register-request", public_fixture!("register-request"));
-    round_trip::<RepriceListing>("reprice-request", public_fixture!("reprice-request"));
-    round_trip::<WithdrawListing>("withdraw-request", public_fixture!("withdraw-request"));
-    for (name, fixture) in [
-        ("register-receipt", public_fixture!("register-receipt")),
-        ("reprice-receipt", public_fixture!("reprice-receipt")),
-        ("unchanged-receipt", public_fixture!("unchanged-receipt")),
-        ("withdraw-receipt", public_fixture!("withdraw-receipt")),
-    ] {
-        round_trip::<ApiResponse<CommandReceipt>>(name, fixture);
-    }
-    round_trip::<ApiResponse<StoredCommandResult>>(
-        "command-result",
-        public_fixture!("command-result"),
+    round_trips!(public RegisterListing: "register-request");
+    round_trips!(public RepriceListing: "reprice-request");
+    round_trips!(public WithdrawListing: "withdraw-request");
+    round_trips!(public ApiResponse<CommandReceipt>:
+        "register-receipt",
+        "reprice-receipt",
+        "unchanged-receipt",
+        "withdraw-receipt",
     );
-    round_trip::<ApiResponse<StoredCommandResult>>(
-        "command-rejected",
-        public_fixture!("command-rejected"),
-    );
+    round_trips!(public ApiResponse<StoredCommandResult>: "command-result", "command-rejected");
 }
 
 #[test]
 fn admin_fixtures_round_trip() {
-    round_trip::<AdminDelistListing>("admin/delist-request", admin_fixture!("delist-request"));
-    round_trip::<ApiResponse<CommandReceipt>>(
-        "admin/delist-receipt",
-        admin_fixture!("delist-receipt"),
-    );
+    round_trips!(admin AdminDelistListing: "delist-request");
+    round_trips!(admin ApiResponse<CommandReceipt>: "delist-receipt");
 }
 
 #[test]
@@ -222,19 +175,20 @@ fn public_serialization_matches_the_field_whitelist() {
     for projection in [&detail, &page, &serde_json::to_value(status.data).unwrap()] {
         assert_no_private_keys(projection);
     }
-    assert_rejects::<ListingSummaryV2>(
-        with_field(&detail["summary"], "seller_user_id", Value::Null),
+    reject_field::<ListingSummaryV2>(
+        &detail["summary"],
+        "seller_user_id",
+        Value::Null,
         "公开摘要附带内部 ID",
     );
-    assert_rejects::<EquipmentView>(
-        with_field(equipment, "equipment_url", Value::Null),
-        "快照附带装备链接",
-    );
+    reject_field::<EquipmentView>(equipment, "equipment_url", Value::Null, "快照附带装备链接");
     // 别名与正式名共用同一条单行文本规则与 512 字节上限。
     let alias = with_field(equipment, "alt_name", json!("Fixture alias"));
     assert!(serde_json::from_value::<EquipmentView>(alias).is_ok());
-    assert_rejects::<EquipmentView>(
-        with_field(equipment, "alt_name", json!("a".repeat(513))),
+    reject_field::<EquipmentView>(
+        equipment,
+        "alt_name",
+        json!("a".repeat(513)),
         "别名超过长度上限",
     );
 }
@@ -242,7 +196,7 @@ fn public_serialization_matches_the_field_whitelist() {
 #[test]
 fn missing_required_fields_are_rejected() {
     let request: Value = decode(public_fixture!("register-request"));
-    assert_rejects::<RegisterListing>(without_field(&request, "price"), "登记缺少标价");
+    reject_without::<RegisterListing>(&request, "price", "登记缺少标价");
 }
 
 #[test]
@@ -260,7 +214,7 @@ fn nullable_keys_must_still_appear() {
         );
     }
     let request: Value = decode(public_fixture!("register-request"));
-    assert_rejects::<RegisterListing>(with_field(&request, "price", Value::Null), "标价为 null");
+    reject_field::<RegisterListing>(&request, "price", Value::Null, "标价为 null");
 }
 
 #[test]
@@ -270,31 +224,16 @@ fn unknown_enum_values_and_wrong_json_shapes_are_rejected() {
         decode::<RegisterListing>(public_fixture!("register-request")).mode,
         ListingMode::Consigned
     );
-    assert_rejects::<RegisterListing>(
-        with_field(&request, "mode", json!("registered_only")),
-        "未知模式",
-    );
-    assert_rejects::<RegisterListing>(
-        with_field(&request, "equipment_url", json!(42)),
-        "装备链接为数字",
-    );
-    assert_rejects::<RegisterListing>(
-        with_field(&request, "actor", Value::Null),
-        "客户端指定 actor",
-    );
+    reject_field::<RegisterListing>(&request, "mode", json!("registered_only"), "未知模式");
+    reject_field::<RegisterListing>(&request, "equipment_url", json!(42), "装备链接为数字");
+    reject_field::<RegisterListing>(&request, "actor", Value::Null, "客户端指定 actor");
 
     let detail: Value = decode(public_fixture!("listing-v2-public"));
     let summary = &detail["data"]["summary"];
-    assert_rejects::<ListingSummaryV2>(
-        with_field(summary, "state", json!("resolving")),
-        "目录泄露私有状态",
-    );
-    assert_rejects::<ListingSummaryV2>(with_field(summary, "world_id", json!("other")), "未知世界");
+    reject_field::<ListingSummaryV2>(summary, "state", json!("resolving"), "目录泄露私有状态");
+    reject_field::<ListingSummaryV2>(summary, "world_id", json!("other"), "未知世界");
     let equipment = &detail["data"]["equipment"];
-    assert_rejects::<EquipmentView>(
-        with_field(equipment, "source", json!("unknown")),
-        "未知快照来源",
-    );
+    reject_field::<EquipmentView>(equipment, "source", json!("unknown"), "未知快照来源");
     assert_rejects::<EquipmentLevel>(json!({"kind": "unknown"}), "未知装备等级");
     assert_rejects::<EquipmentLevel>(
         json!({"kind": "unassigned", "value": 42}),
@@ -343,11 +282,8 @@ fn price_fee_and_version_boundaries_are_strict() {
         json!(101.0),
         json!(1.25),
     ] {
-        assert_rejects::<RegisterListing>(
-            with_field(&register, "price", price.clone()),
-            "非法登记标价",
-        );
-        assert_rejects::<RepriceListing>(with_field(&reprice, "price", price), "非法改价标价");
+        reject_field::<RegisterListing>(&register, "price", price.clone(), "非法登记标价");
+        reject_field::<RepriceListing>(&reprice, "price", price, "非法改价标价");
     }
     let exponent =
         r#"{"command_id":"00000000-0000-4000-8000-000000000065","expected_version":1,"price":1e2}"#;
@@ -366,10 +302,7 @@ fn price_fee_and_version_boundaries_are_strict() {
         );
     }
     for fee in [json!(-1), json!(10_000), json!(500.0), json!("500")] {
-        assert_rejects::<RegisterListing>(
-            with_field(&register, "expected_fee_bps", fee),
-            "非法费率",
-        );
+        reject_field::<RegisterListing>(&register, "expected_fee_bps", fee, "非法费率");
     }
     let withdraw: Value = decode(public_fixture!("withdraw-request"));
     assert_eq!(
@@ -384,19 +317,15 @@ fn price_fee_and_version_boundaries_are_strict() {
         9_007_199_254_740_991
     );
     for version in [json!(0), json!(-1), json!(9_007_199_254_740_992_i64), json!("1"), json!(1.5)] {
-        assert_rejects::<WithdrawListing>(
-            with_field(&withdraw, "expected_version", version),
-            "非法预期版本",
-        );
+        reject_field::<WithdrawListing>(&withdraw, "expected_version", version, "非法预期版本");
     }
 
     let receipt: Value = decode(public_fixture!("reprice-receipt"));
-    assert_rejects::<CommandReceipt>(
-        with_field(&receipt["data"], "price", json!(0)),
-        "回执标价为零",
-    );
-    assert_rejects::<CommandReceipt>(
-        with_field(&receipt["data"], "listing_version", json!(9_007_199_254_740_992_i64)),
+    reject_field::<CommandReceipt>(&receipt["data"], "price", json!(0), "回执标价为零");
+    reject_field::<CommandReceipt>(
+        &receipt["data"],
+        "listing_version",
+        json!(9_007_199_254_740_992_i64),
         "回执版本超出安全整数",
     );
 }
@@ -482,7 +411,7 @@ fn identity_timestamp_and_equipment_boundaries_are_strict() {
         serde_json::from_value(with_field(summary, "seller_name", json!(widest))).unwrap();
     assert_eq!(accepted.seller_name.len(), 256);
     for name in [json!("x".repeat(257)), json!(""), json!(" Seller"), json!("Sel\u{2028}ler")] {
-        assert_rejects::<ListingSummaryV2>(with_field(summary, "seller_name", name), "卖家名越界");
+        reject_field::<ListingSummaryV2>(summary, "seller_name", name, "卖家名越界");
     }
     for id in [
         json!("0"),
@@ -491,24 +420,20 @@ fn identity_timestamp_and_equipment_boundaries_are_strict() {
         json!("123456789012345678901234567890123"),
         json!(42),
     ] {
-        assert_rejects::<ListingSummaryV2>(
-            with_field(summary, "external_equipment_id", id),
-            "非规范装备编号",
-        );
+        reject_field::<ListingSummaryV2>(summary, "external_equipment_id", id, "非规范装备编号");
     }
     for id in [
         "00000000-0000-0000-0000-000000000000",
         "00000000-0000-4000-8000-00000000000A",
         "00000000000040008000000000000004",
     ] {
-        assert_rejects::<ListingSummaryV2>(
-            with_field(summary, "listing_id", json!(id)),
-            "非规范 UUID",
-        );
+        reject_field::<ListingSummaryV2>(summary, "listing_id", json!(id), "非规范 UUID");
     }
     for instant in ["2026-11-20T10:10:00-08:00", "2026-11-20 18:10:00Z", "2026-02-30T18:10:00Z"] {
-        assert_rejects::<ListingSummaryV2>(
-            with_field(summary, "updated_at", json!(instant)),
+        reject_field::<ListingSummaryV2>(
+            summary,
+            "updated_at",
+            json!(instant),
             "非 RFC 3339 UTC 时刻",
         );
     }
@@ -520,7 +445,7 @@ fn identity_timestamp_and_equipment_boundaries_are_strict() {
     }
     let stat = &detail["data"]["equipment"]["stat_groups"][0]["stats"][0];
     for number in [json!(1_000_000_001), json!("12.5"), Value::Null] {
-        assert_rejects::<EquipmentStat>(with_field(stat, "value", number), "非法数值");
+        reject_field::<EquipmentStat>(stat, "value", number, "非法数值");
     }
 }
 
@@ -557,12 +482,11 @@ fn stored_result_keeps_the_original_status_and_safe_code() {
     );
     assert_eq!(rejected.data.receipt.disposition, ListingDisposition::Rejected);
     let result = serde_json::to_value(rejected.data).unwrap();
-    assert_rejects::<StoredCommandResult>(
-        with_field(&result, "http_status", json!(200)),
-        "外层状态覆盖原拒绝",
-    );
-    assert_rejects::<StoredCommandResult>(
-        with_field(&result, "code", json!("command_id_conflict")),
+    reject_field::<StoredCommandResult>(&result, "http_status", json!(200), "外层状态覆盖原拒绝");
+    reject_field::<StoredCommandResult>(
+        &result,
+        "code",
+        json!("command_id_conflict"),
         "命令 ID 冲突伪装成新账本结果",
     );
 }
@@ -580,23 +504,19 @@ fn direct_command_result_binds_progress_to_the_registered_receipt() {
     let wire = json!({ "result": accepted["data"].clone(), "listing": listing });
     let decoded: DirectCommandResult = serde_json::from_value(wire.clone()).unwrap();
     assert_eq!(serde_json::to_value(decoded).unwrap(), wire);
-    assert_rejects::<DirectCommandResult>(
-        with_field(
-            &wire,
-            "listing",
-            with_field(&listing, "listing_id", json!("00000000-0000-4000-8000-000000000002")),
-        ),
+    reject_field::<DirectCommandResult>(
+        &wire,
+        "listing",
+        with_field(&listing, "listing_id", json!("00000000-0000-4000-8000-000000000002")),
         "挂单不是回执定位的目标",
     );
-    assert_rejects::<DirectCommandResult>(
-        with_field(
-            &wire,
-            "listing",
-            with_field(&listing, "effective_state", json!("awaiting_deposit")),
-        ),
+    reject_field::<DirectCommandResult>(
+        &wire,
+        "listing",
+        with_field(&listing, "effective_state", json!("awaiting_deposit")),
         "免登录挂单出现寄售状态",
     );
-    assert_rejects::<DirectCommandResult>(with_field(&wire, "listing", Value::Null), "受理缺挂单");
+    reject_field::<DirectCommandResult>(&wire, "listing", Value::Null, "受理缺挂单");
     // 终态原因只能配它固定归属的终态，代管专属原因不在闭集内；已展示是免登录挂单的正常进度。
     for (state, reason, accepted) in [
         ("displayed", Value::Null, true),
@@ -617,7 +537,7 @@ fn direct_command_result_binds_progress_to_the_registered_receipt() {
     let rejected: Value = decode(public_fixture!("command-rejected"));
     let rejected = json!({ "result": rejected["data"].clone(), "listing": Value::Null });
     let _: DirectCommandResult = serde_json::from_value(rejected.clone()).unwrap();
-    assert_rejects::<DirectCommandResult>(with_field(&rejected, "listing", listing), "拒绝带挂单");
+    reject_field::<DirectCommandResult>(&rejected, "listing", listing, "拒绝带挂单");
 }
 
 #[test]
@@ -639,10 +559,7 @@ fn admin_reason_is_bounded_and_sensitive_request_debug_is_redacted() {
     );
     for reason in [String::new(), " trailing ".to_owned(), "one\ntwo".to_owned(), "界".repeat(86)]
     {
-        assert_rejects::<AdminDelistListing>(
-            with_field(&wire, "reason", json!(reason)),
-            "非规范或超长下架说明",
-        );
+        reject_field::<AdminDelistListing>(&wire, "reason", json!(reason), "非规范或超长下架说明");
     }
 }
 
@@ -843,12 +760,16 @@ fn operations_notes_reject_equipment_paths_and_hide_debug() {
     for prefix in ["C1-", "R1-", "S1-"] {
         let token = format!("{prefix}{}", "A".repeat(43));
         let note = format!("凭据误贴 {token}");
-        assert_rejects::<AdminDelistListing>(
-            with_field(&request, "reason", json!(&note)),
+        reject_field::<AdminDelistListing>(
+            &request,
+            "reason",
+            json!(&note),
             "下架说明包含带前缀凭据令牌",
         );
-        assert_rejects::<AdminListingV2>(
-            with_field(record, "admin_delist_reason", json!(&note)),
+        reject_field::<AdminListingV2>(
+            record,
+            "admin_delist_reason",
+            json!(&note),
             "运营投影包含带前缀凭据令牌",
         );
     }
@@ -918,10 +839,7 @@ fn public_catalog_rejects_mismatched_mode_and_untradeable_equipment() {
     let detail: ApiResponse<ListingDetailV2> = decode(public_fixture!("listing-v2-public"));
     let mut detail = detail.data;
     let summary = serde_json::to_value(&detail.summary).unwrap();
-    assert_rejects::<ListingSummaryV2>(
-        with_field(&summary, "mode", json!("direct")),
-        "非寄售挂单作为已上架",
-    );
+    reject_field::<ListingSummaryV2>(&summary, "mode", json!("direct"), "非寄售挂单作为已上架");
     let mut displayed = with_field(&summary, "state", json!("displayed"));
     displayed["generation"] = Value::Null;
     assert_rejects::<ListingSummaryV2>(displayed, "寄售挂单作为已展示");
@@ -945,10 +863,7 @@ fn public_catalog_rejects_mismatched_mode_and_untradeable_equipment() {
     // 魂绑快照可以出现在私有视图，但不得声明可交易。
     let object = serde_json::to_value(&soulbound).unwrap();
     assert!(serde_json::from_value::<EquipmentView>(object.clone()).is_ok());
-    assert_rejects::<EquipmentView>(
-        with_field(&object, "tradeable", json!(true)),
-        "魂绑声明可交易",
-    );
+    reject_field::<EquipmentView>(&object, "tradeable", json!(true), "魂绑声明可交易");
     assert!(serde_json::to_value(EquipmentView { tradeable: true, ..soulbound }).is_err());
 }
 
@@ -976,8 +891,10 @@ fn progress_status_and_conflicts_enforce_protocol_limits() {
     let mut status = status.data;
     let object = serde_json::to_value(&status).unwrap();
     assert_eq!(object["max_price"], json!(1_000_000_000));
-    assert_rejects::<ConsignmentStatus>(
-        with_field(&object, "max_price", json!(1_000_000_001)),
+    reject_field::<ConsignmentStatus>(
+        &object,
+        "max_price",
+        json!(1_000_000_001),
         "登记价格上限超出协议",
     );
     status.max_price = 1_000_000_001;
@@ -1004,8 +921,10 @@ fn conflict_truncation_requires_exactly_fifty_records() {
     let short = serde_json::to_value(&detail).unwrap();
     assert_eq!(serde_json::from_value::<AdminListingDetailV2>(short.clone()).unwrap(), detail);
     detail.conflicts_truncated = true;
-    assert_rejects::<AdminListingDetailV2>(
-        with_field(&short, "conflicts_truncated", json!(true)),
+    reject_field::<AdminListingDetailV2>(
+        &short,
+        "conflicts_truncated",
+        json!(true),
         "不足 50 条却标记截断",
     );
     assert!(serde_json::to_value(&detail).is_err());
@@ -1051,8 +970,10 @@ fn owned_quote_checks_direct_zero_fee_floor_and_conservation() {
     assert!(serde_json::to_value(&consigned).is_err());
     consigned.estimated_fee = 5;
     assert!(serde_json::to_value(&consigned).is_err());
-    assert_rejects::<OwnedListingV2>(
-        with_field(&wire, "estimated_seller_amount", json!(95)),
+    reject_field::<OwnedListingV2>(
+        &wire,
+        "estimated_seller_amount",
+        json!(95),
         "到手金额与手续费不守恒",
     );
 
@@ -1140,8 +1061,10 @@ fn stored_result_rejects_success_codes_with_a_different_disposition() {
     let ok_but_registered =
         with_field(&with_field(accepted, "http_status", json!(200)), "code", json!("ok"));
     assert_rejects::<StoredCommandResult>(ok_but_registered, "200 ok 配 registered");
-    assert_rejects::<StoredCommandResult>(
-        with_field(accepted, "http_status", json!(200)),
+    reject_field::<StoredCommandResult>(
+        accepted,
+        "http_status",
+        json!(200),
         "accepted 与 200 不符",
     );
 
@@ -1154,8 +1077,10 @@ fn stored_result_rejects_success_codes_with_a_different_disposition() {
     assert!(serde_json::to_value(accepted).is_err());
 
     let rejected: Value = decode(public_fixture!("command-rejected"));
-    assert_rejects::<StoredCommandResult>(
-        with_field(&rejected["data"], "http_status", json!(422)),
+    reject_field::<StoredCommandResult>(
+        &rejected["data"],
+        "http_status",
+        json!(422),
         "拒绝状态与安全结果码不符",
     );
 }

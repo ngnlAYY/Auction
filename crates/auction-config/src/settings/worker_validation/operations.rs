@@ -4,6 +4,7 @@ use auction_domain::valid_text;
 
 use super::super::{ConfigError, MoogleMailWorkerConfig, OperationsAlertWorkerConfig, Role};
 use crate::settings::secrets::model::AppSecrets;
+use crate::settings::validation::range::in_range;
 
 pub(crate) fn validate_operations_alert_worker(
     role: Role,
@@ -11,11 +12,7 @@ pub(crate) fn validate_operations_alert_worker(
     mooglemail: &MoogleMailWorkerConfig,
     secrets: Option<&AppSecrets>,
 ) -> Result<(), ConfigError> {
-    if config.scan_interval_seconds == 0 || config.scan_interval_seconds > 86_400 {
-        return Err(ConfigError::InvalidOperationsAlertConfig(
-            "scan_interval_seconds 必须位于 1 至 86400",
-        ));
-    }
+    in_range!(InvalidOperationsAlertConfig, config.scan_interval_seconds, 1, 86400);
     if config.jitter_seconds > config.scan_interval_seconds {
         return Err(ConfigError::InvalidOperationsAlertConfig(
             "jitter_seconds 必须不大于 scan_interval_seconds",

@@ -7,39 +7,21 @@ use prometheus::{
 };
 
 use super::types::MetricsError;
+use crate::metrics::label_enum::label_enum;
 
-/// HTTP 频率限制的固定类别；容量、认证与业务拒绝不进入该计数。
-#[derive(Clone, Copy)]
-pub enum HttpRateLimitKind {
-    Login,
-    Mutation,
-    Realtime,
-    BrowserError,
-    /// 匿名公开读取的每来源固定窗口超额；读闸门的并发许可耗尽是容量拒绝，另行计数。
-    AnonymousRead,
-    /// 带会话 Cookie 却认证失败的来源账本用尽后，在查库前返回的 429。
-    SessionFailure,
-}
-
-impl HttpRateLimitKind {
-    const ALL: [Self; 6] = [
-        Self::Login,
-        Self::Mutation,
-        Self::Realtime,
-        Self::BrowserError,
-        Self::AnonymousRead,
-        Self::SessionFailure,
-    ];
-
-    const fn label(self) -> &'static str {
-        match self {
-            Self::Login => "login",
-            Self::Mutation => "mutation",
-            Self::Realtime => "realtime",
-            Self::BrowserError => "browser_error",
-            Self::AnonymousRead => "anonymous_read",
-            Self::SessionFailure => "session_failure",
-        }
+label_enum! {
+    [pub(self), pub(self) ALL]
+    /// HTTP 频率限制的固定类别；容量、认证与业务拒绝不进入该计数。
+    #[derive(Clone, Copy)]
+    pub enum HttpRateLimitKind {
+        Login => "login",
+        Mutation => "mutation",
+        Realtime => "realtime",
+        BrowserError => "browser_error",
+        /// 匿名公开读取的每来源固定窗口超额；读闸门的并发许可耗尽是容量拒绝，另行计数。
+        AnonymousRead => "anonymous_read",
+        /// 带会话 Cookie 却认证失败的来源账本用尽后，在查库前返回的 429。
+        SessionFailure => "session_failure",
     }
 }
 
@@ -52,23 +34,15 @@ const _: () = {
     }
 };
 
-/// 浏览器错误信标的固定类别；只允许产品内定义的四类，原始错误正文不进入指标。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BrowserErrorClass {
-    WasmPanic,
-    DtoDecode,
-    RealtimeProtocol,
-    I18nFormat,
-}
-
-impl BrowserErrorClass {
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::WasmPanic => "wasm_panic",
-            Self::DtoDecode => "dto_decode",
-            Self::RealtimeProtocol => "realtime_protocol",
-            Self::I18nFormat => "i18n_format",
-        }
+label_enum! {
+    [pub]
+    /// 浏览器错误信标的固定类别；只允许产品内定义的四类，原始错误正文不进入指标。
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum BrowserErrorClass {
+        WasmPanic => "wasm_panic",
+        DtoDecode => "dto_decode",
+        RealtimeProtocol => "realtime_protocol",
+        I18nFormat => "i18n_format",
     }
 }
 

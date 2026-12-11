@@ -3,31 +3,20 @@
 use prometheus::{IntCounterVec, Opts, Registry};
 
 use super::types::MetricsError;
+use crate::metrics::label_enum::label_enum;
 
-/// 一轮数据库迁移就绪检查的固定结果类别。
-#[derive(Debug, Clone, Copy)]
-pub enum MigrationReadinessBranch {
-    Current,
-    Behind,
-    Ahead,
-    CompatibleAhead,
-    IncompatibleAhead,
-    InvalidHistory,
-    QueryFailed,
-}
-
-impl MigrationReadinessBranch {
-    /// 返回不含迁移版本或数据库身份的固定 label。
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Current => "current",
-            Self::Behind => "behind",
-            Self::Ahead => "ahead",
-            Self::CompatibleAhead => "compatible_ahead",
-            Self::IncompatibleAhead => "incompatible_ahead",
-            Self::InvalidHistory => "invalid_history",
-            Self::QueryFailed => "query_failed",
-        }
+label_enum! {
+    [pub]
+    /// 一轮数据库迁移就绪检查的固定结果类别。
+    #[derive(Debug, Clone, Copy)]
+    pub enum MigrationReadinessBranch {
+        Current => "current",
+        Behind => "behind",
+        Ahead => "ahead",
+        CompatibleAhead => "compatible_ahead",
+        IncompatibleAhead => "incompatible_ahead",
+        InvalidHistory => "invalid_history",
+        QueryFailed => "query_failed",
     }
 }
 

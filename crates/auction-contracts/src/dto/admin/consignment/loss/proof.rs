@@ -77,14 +77,10 @@ json_object! {
         pub schema_version: u16,
         pub operation: LossProofOperation,
         pub disposition: LossProofDisposition,
-        #[serde(deserialize_with = "uuid")]
-        pub command_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub position_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub proof_id: Uuid,
-        #[serde(deserialize_with = "sha256_hex")]
-        pub proof_digest: String,
+        #[serde(deserialize_with = "uuid")] pub command_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub position_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub proof_id: Uuid,
+        #[serde(deserialize_with = "sha256_hex")] pub proof_digest: String,
     } => validate
 }
 

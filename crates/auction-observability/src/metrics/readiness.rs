@@ -5,42 +5,28 @@ use std::{sync::Arc, time::Duration};
 use prometheus::{Histogram, HistogramOpts, IntCounterVec, Opts, Registry};
 
 use super::types::MetricsError;
+use crate::metrics::label_enum::label_enum;
 
-/// HTTP 探针请求使用缓存的方式。
-#[derive(Clone, Copy)]
-pub enum ReadinessCacheOutcome {
-    Hit,
-    Refresh,
-    Coalesced,
-    Bypass,
-}
-
-impl ReadinessCacheOutcome {
-    const fn label(self) -> &'static str {
-        match self {
-            Self::Hit => "hit",
-            Self::Refresh => "refresh",
-            Self::Coalesced => "coalesced",
-            Self::Bypass => "bypass",
-        }
+label_enum! {
+    [pub(self)]
+    /// HTTP 探针请求使用缓存的方式。
+    #[derive(Clone, Copy)]
+    pub enum ReadinessCacheOutcome {
+        Hit => "hit",
+        Refresh => "refresh",
+        Coalesced => "coalesced",
+        Bypass => "bypass",
     }
 }
 
-/// 一轮底层就绪检查的结果；超时与异常都返回未就绪。
-#[derive(Clone, Copy)]
-pub enum ReadinessCheckResult {
-    Ready,
-    NotReady,
-    Timeout,
-}
-
-impl ReadinessCheckResult {
-    const fn label(self) -> &'static str {
-        match self {
-            Self::Ready => "ready",
-            Self::NotReady => "not_ready",
-            Self::Timeout => "timeout",
-        }
+label_enum! {
+    [pub(self)]
+    /// 一轮底层就绪检查的结果；超时与异常都返回未就绪。
+    #[derive(Clone, Copy)]
+    pub enum ReadinessCheckResult {
+        Ready => "ready",
+        NotReady => "not_ready",
+        Timeout => "timeout",
     }
 }
 

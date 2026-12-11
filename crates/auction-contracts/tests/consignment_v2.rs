@@ -2,6 +2,9 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+#[macro_use]
+mod support;
+
 use auction_contracts::ApiResponse;
 use auction_contracts::ConsignmentDelistReceiptV2;
 use auction_contracts::ConsignmentDispositionV2;
@@ -33,51 +36,17 @@ use auction_contracts::QuarantineState;
 use auction_contracts::SeasonStateV2;
 use auction_contracts::WithdrawListingV2;
 use auction_contracts::WithdrawReceiptV2;
-use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use serde_json::json;
 
-macro_rules! public_fixture {
-    ($name:literal) => {
-        include_str!(concat!("fixtures/public/consignment-", $name, ".json"))
-    };
-}
-
-macro_rules! admin_fixture {
-    ($name:literal) => {
-        include_str!(concat!("fixtures/admin/consignment-", $name, ".json"))
-    };
-}
-
-fn decode<T: DeserializeOwned>(fixture: &str) -> T {
-    serde_json::from_str(fixture).unwrap_or_else(|error| {
-        panic!("寄售 v2 夹具解码失败（{:?}，第 {} 行）", error.classify(), error.line())
-    })
-}
-
-fn round_trip<T: DeserializeOwned + Serialize>(name: &str, fixture: &str) {
-    let expected: Value = decode(fixture);
-    let decoded: T = decode(fixture);
-    let actual = serde_json::to_value(decoded).expect("寄售 v2 DTO 应可序列化");
-    assert!(actual == expected, "夹具 {name} 的往返结果发生变化");
-}
-
-fn assert_rejects<T: DeserializeOwned>(wire: Value, scenario: &str) {
-    assert!(serde_json::from_value::<T>(wire).is_err(), "应拒绝 {scenario}");
-}
-
-fn with_field(object: &Value, field: &str, value: Value) -> Value {
-    let mut changed = object.clone();
-    changed[field] = value;
-    changed
-}
-
-fn without_field(object: &Value, field: &str) -> Value {
-    let mut changed = object.clone();
-    assert!(changed.as_object_mut().unwrap().remove(field).is_some());
-    changed
-}
+use support::assert_rejects;
+use support::data_of;
+use support::decode;
+use support::reject_field;
+use support::round_trip;
+use support::with_field;
+use support::without_field;
 
 fn public_status() -> Value {
     decode(public_fixture!("status-v2"))
@@ -88,78 +57,53 @@ fn public_status_data() -> Value {
 }
 
 fn active_instructions() -> Value {
-    decode::<Value>(public_fixture!("deposit-instructions-active"))["data"].clone()
+    data_of(public_fixture!("deposit-instructions-active"))
 }
 
 fn owned_available() -> Value {
-    decode::<Value>(public_fixture!("listing-v2-owned"))["data"].clone()
+    data_of(public_fixture!("listing-v2-owned"))
 }
 
 fn owned_held() -> Value {
-    decode::<Value>(public_fixture!("listing-v2-held"))["data"].clone()
+    data_of(public_fixture!("listing-v2-held"))
 }
 
 fn quarantine_active() -> Value {
-    decode::<Value>(admin_fixture!("quarantine-active"))["data"].clone()
+    data_of(admin_fixture!("quarantine-active"))
 }
 
 fn quarantine_released() -> Value {
-    decode::<Value>(admin_fixture!("quarantine-released"))["data"].clone()
+    data_of(admin_fixture!("quarantine-released"))
 }
 
 #[test]
 fn public_v2_fixtures_round_trip() {
-    for (name, fixture) in [
-        ("status-v2", public_fixture!("status-v2")),
-        ("status-v2-unknown", public_fixture!("status-v2-unknown")),
-        ("status-v2-disabled", public_fixture!("status-v2-disabled")),
-    ] {
-        round_trip::<ApiResponse<ConsignmentStatusV2>>(name, fixture);
-    }
-    for (name, fixture) in [
-        ("deposit-instructions-none", public_fixture!("deposit-instructions-none")),
-        ("deposit-instructions-active", public_fixture!("deposit-instructions-active")),
-    ] {
-        round_trip::<ApiResponse<DepositInstructions>>(name, fixture);
-    }
-    round_trip::<IssueDepositReservation>(
-        "deposit-reservation-request",
-        public_fixture!("deposit-reservation-request"),
+    round_trips!(public ApiResponse<ConsignmentStatusV2>:
+        "status-v2",
+        "status-v2-unknown",
+        "status-v2-disabled",
     );
-    round_trip::<WithdrawListingV2>(
-        "withdrawal-request-v2",
-        public_fixture!("withdrawal-request-v2"),
+    round_trips!(public ApiResponse<DepositInstructions>:
+        "deposit-instructions-none",
+        "deposit-instructions-active",
     );
-    round_trip::<ApiResponse<DepositReservationReceipt>>(
-        "deposit-reservation-receipt",
-        public_fixture!("deposit-reservation-receipt"),
-    );
-    round_trip::<ApiResponse<WithdrawReceiptV2>>(
+    round_trips!(public IssueDepositReservation: "deposit-reservation-request");
+    round_trips!(public WithdrawListingV2: "withdrawal-request-v2");
+    round_trips!(public ApiResponse<DepositReservationReceipt>: "deposit-reservation-receipt");
+    round_trips!(public ApiResponse<WithdrawReceiptV2>:
         "withdrawal-requested-receipt",
-        public_fixture!("withdrawal-requested-receipt"),
-    );
-    round_trip::<ApiResponse<WithdrawReceiptV2>>(
         "withdraw-closed-receipt",
-        public_fixture!("withdraw-closed-receipt"),
     );
-    round_trip::<ApiResponse<ListingDetailV2>>(
-        "listing-v2-public",
-        public_fixture!("listing-v2-public"),
-    );
-    round_trip::<ApiResponse<OwnedListingV2>>(
-        "listing-v2-owned",
-        public_fixture!("listing-v2-owned"),
-    );
-    round_trip::<ApiResponse<OwnedListingV2>>(
-        "listing-v2-held",
-        public_fixture!("listing-v2-held"),
-    );
+    round_trips!(public ApiResponse<ListingDetailV2>: "listing-v2-public");
+    round_trips!(public ApiResponse<OwnedListingV2>: "listing-v2-owned", "listing-v2-held");
 }
 
 fn assert_v2_receipt_schema<T: DeserializeOwned>(wire: Value, name: &str) {
     for version in [json!(1), json!(3)] {
-        assert_rejects::<T>(
-            with_field(&wire, "schema_version", version),
+        reject_field::<T>(
+            &wire,
+            "schema_version",
+            version,
             &format!("{name} 的 schema_version 不是 2"),
         );
     }
@@ -171,19 +115,19 @@ fn assert_v2_receipt_schema<T: DeserializeOwned>(wire: Value, name: &str) {
 #[test]
 fn every_v2_receipt_requires_schema_version_two() {
     assert_v2_receipt_schema::<DepositReservationReceipt>(
-        decode::<Value>(public_fixture!("deposit-reservation-receipt"))["data"].clone(),
+        data_of(public_fixture!("deposit-reservation-receipt")),
         "预约回执",
     );
     assert_v2_receipt_schema::<WithdrawReceiptV2>(
-        decode::<Value>(public_fixture!("withdrawal-requested-receipt"))["data"].clone(),
+        data_of(public_fixture!("withdrawal-requested-receipt")),
         "撤回意愿回执",
     );
     assert_v2_receipt_schema::<WithdrawReceiptV2>(
-        decode::<Value>(public_fixture!("withdraw-closed-receipt"))["data"].clone(),
+        data_of(public_fixture!("withdraw-closed-receipt")),
         "未代管撤回回执",
     );
     assert_v2_receipt_schema::<QuarantineRecheckReceipt>(
-        decode::<Value>(admin_fixture!("quarantine-recheck-receipt"))["data"].clone(),
+        data_of(admin_fixture!("quarantine-recheck-receipt")),
         "隔离重查回执",
     );
     for fixture in [
@@ -201,45 +145,29 @@ fn every_v2_receipt_requires_schema_version_two() {
         );
     }
     assert_v2_receipt_schema::<ConsignmentHoldReceipt>(
-        decode::<Value>(admin_fixture!("hold-set-receipt"))["data"].clone(),
+        data_of(admin_fixture!("hold-set-receipt")),
         "设置止售回执",
     );
     assert_v2_receipt_schema::<ConsignmentHoldReceipt>(
-        decode::<Value>(admin_fixture!("hold-released-receipt"))["data"].clone(),
+        data_of(admin_fixture!("hold-released-receipt")),
         "解除止售回执",
     );
     assert_v2_receipt_schema::<ConsignmentDelistReceiptV2>(
-        decode::<Value>(admin_fixture!("delist-closed-receipt"))["data"].clone(),
+        data_of(admin_fixture!("delist-closed-receipt")),
         "未代管下架回执",
     );
     assert_v2_receipt_schema::<ConsignmentDelistReceiptV2>(
-        decode::<Value>(admin_fixture!("hold-set-receipt"))["data"].clone(),
+        data_of(admin_fixture!("hold-set-receipt")),
         "代管件下架回执",
     );
 }
 
 #[test]
 fn admin_v2_quarantine_and_hold_fixtures_round_trip() {
-    round_trip::<ApiResponse<QuarantineDetail>>(
-        "quarantine-active",
-        admin_fixture!("quarantine-active"),
-    );
-    round_trip::<ApiResponse<QuarantineDetail>>(
-        "quarantine-released",
-        admin_fixture!("quarantine-released"),
-    );
-    round_trip::<QuarantineRecheckRequest>(
-        "quarantine-recheck-request",
-        admin_fixture!("quarantine-recheck-request"),
-    );
-    round_trip::<ApiResponse<QuarantineRecheckReceipt>>(
-        "quarantine-recheck-receipt",
-        admin_fixture!("quarantine-recheck-receipt"),
-    );
-    round_trip::<QuarantineReleaseRequest>(
-        "quarantine-release-request",
-        admin_fixture!("quarantine-release-request"),
-    );
+    round_trips!(admin ApiResponse<QuarantineDetail>: "quarantine-active", "quarantine-released");
+    round_trips!(admin QuarantineRecheckRequest: "quarantine-recheck-request");
+    round_trips!(admin ApiResponse<QuarantineRecheckReceipt>: "quarantine-recheck-receipt");
+    round_trips!(admin QuarantineReleaseRequest: "quarantine-release-request");
     for (name, fixture) in [
         ("quarantine-release-accept", admin_fixture!("quarantine-release-accept")),
         ("quarantine-release-return", admin_fixture!("quarantine-release-return")),
@@ -260,21 +188,13 @@ fn admin_v2_quarantine_and_hold_fixtures_round_trip() {
     ] {
         round_trip::<ApiResponse<QuarantineReleaseReceipt>>(name, fixture);
     }
-    round_trip::<ApiResponse<ConsignmentHoldReceipt>>(
+    round_trips!(admin ApiResponse<ConsignmentHoldReceipt>:
         "hold-set-receipt",
-        admin_fixture!("hold-set-receipt"),
-    );
-    round_trip::<ApiResponse<ConsignmentHoldReceipt>>(
         "hold-released-receipt",
-        admin_fixture!("hold-released-receipt"),
     );
-    round_trip::<ApiResponse<ConsignmentDelistReceiptV2>>(
+    round_trips!(admin ApiResponse<ConsignmentDelistReceiptV2>:
         "delist-closed-receipt",
-        admin_fixture!("delist-closed-receipt"),
-    );
-    round_trip::<ApiResponse<ConsignmentDelistReceiptV2>>(
         "hold-set-receipt",
-        admin_fixture!("hold-set-receipt"),
     );
 }
 
@@ -287,43 +207,52 @@ fn v2_status_requires_exact_world_keys_and_season_shapes() {
 
     let mut extra_world = worlds.clone();
     extra_world["other"] = main.clone();
-    assert_rejects::<ConsignmentStatusV2>(
-        with_field(&data, "worlds", extra_world),
-        "worlds 多出第三个键",
-    );
-    assert_rejects::<ConsignmentStatusV2>(
-        with_field(&data, "worlds", with_field(&worlds, "main", isekai.clone())),
+    reject_field::<ConsignmentStatusV2>(&data, "worlds", extra_world, "worlds 多出第三个键");
+    reject_field::<ConsignmentStatusV2>(
+        &data,
+        "worlds",
+        with_field(&worlds, "main", isekai.clone()),
         "main 使用 isekai 能力形状",
     );
     for missing in ["main", "isekai"] {
-        assert_rejects::<ConsignmentStatusV2>(
-            with_field(&data, "worlds", without_field(&worlds, missing)),
+        reject_field::<ConsignmentStatusV2>(
+            &data,
+            "worlds",
+            without_field(&worlds, missing),
             "worlds 缺少键",
         );
     }
 
     let mut main_with_time = main.clone();
     main_with_time["cutoff_at"] = json!("2026-12-01T00:00:00Z");
-    assert_rejects::<ConsignmentStatusV2>(
-        with_field(&data, "worlds", with_field(&worlds, "main", main_with_time.clone())),
+    reject_field::<ConsignmentStatusV2>(
+        &data,
+        "worlds",
+        with_field(&worlds, "main", main_with_time.clone()),
         "main 预停时刻非 null",
     );
     main_with_time["cutoff_at"] = Value::Null;
     main_with_time["season_end_at"] = json!("2026-12-15T00:00:00Z");
-    assert_rejects::<ConsignmentStatusV2>(
-        with_field(&data, "worlds", with_field(&worlds, "main", main_with_time)),
+    reject_field::<ConsignmentStatusV2>(
+        &data,
+        "worlds",
+        with_field(&worlds, "main", main_with_time),
         "main 季末时刻非 null",
     );
     let mut main_open = main.clone();
     main_open["season_state"] = json!("open");
     main_open["cutoff_at"] = json!("2026-12-01T00:00:00Z");
     main_open["season_end_at"] = json!("2026-12-15T00:00:00Z");
-    assert_rejects::<ConsignmentStatusV2>(
-        with_field(&data, "worlds", with_field(&worlds, "main", main_open)),
+    reject_field::<ConsignmentStatusV2>(
+        &data,
+        "worlds",
+        with_field(&worlds, "main", main_open),
         "main 自称有赛季",
     );
-    assert_rejects::<ConsignmentStatusV2>(
-        with_field(&data, "worlds", with_field(&worlds, "isekai", main)),
+    reject_field::<ConsignmentStatusV2>(
+        &data,
+        "worlds",
+        with_field(&worlds, "isekai", main),
         "isekai 自称无赛季",
     );
 
@@ -331,8 +260,10 @@ fn v2_status_requires_exact_world_keys_and_season_shapes() {
     unknown_with_time["season_state"] = json!("unknown");
     unknown_with_time["mail_ready"] = json!(false);
     unknown_with_time["purchase_ready"] = json!(false);
-    assert_rejects::<ConsignmentStatusV2>(
-        with_field(&data, "worlds", with_field(&worlds, "isekai", unknown_with_time.clone())),
+    reject_field::<ConsignmentStatusV2>(
+        &data,
+        "worlds",
+        with_field(&worlds, "isekai", unknown_with_time.clone()),
         "isekai 未知季历仍给出时刻",
     );
     unknown_with_time["cutoff_at"] = Value::Null;
@@ -346,21 +277,29 @@ fn v2_status_requires_exact_world_keys_and_season_shapes() {
         .is_ok()
     );
     unknown_with_time["mail_ready"] = json!(true);
-    assert_rejects::<ConsignmentStatusV2>(
-        with_field(&data, "worlds", with_field(&worlds, "isekai", unknown_with_time)),
+    reject_field::<ConsignmentStatusV2>(
+        &data,
+        "worlds",
+        with_field(&worlds, "isekai", unknown_with_time),
         "未知季历仍宣告收件",
     );
 
-    assert_rejects::<ConsignmentStatusV2>(
-        with_field(&data, "accepts_mail", json!(false)),
+    reject_field::<ConsignmentStatusV2>(
+        &data,
+        "accepts_mail",
+        json!(false),
         "汇总收件能力与两世界 OR 不符",
     );
-    assert_rejects::<ConsignmentStatusV2>(
-        with_field(&data, "purchasable", json!(true)),
+    reject_field::<ConsignmentStatusV2>(
+        &data,
+        "purchasable",
+        json!(true),
         "汇总购买能力与两世界 OR 不符",
     );
-    assert_rejects::<ConsignmentStatusV2>(
-        with_field(&data, "registration_modes", json!([])),
+    reject_field::<ConsignmentStatusV2>(
+        &data,
+        "registration_modes",
+        json!([]),
         "登记就绪但模式为空",
     );
     for field in ["min_price", "max_price"] {
@@ -398,11 +337,8 @@ fn v2_status_and_listing_keep_future_purchase_capability_typed() {
 #[test]
 fn v2_status_rejects_registration_contradictions() {
     let data = public_status_data();
-    assert_rejects::<ConsignmentStatusV2>(
-        with_field(&data, "enabled", json!(false)),
-        "关闭状态仍可登记",
-    );
-    let disabled: Value = decode::<Value>(public_fixture!("status-v2-disabled"))["data"].clone();
+    reject_field::<ConsignmentStatusV2>(&data, "enabled", json!(false), "关闭状态仍可登记");
+    let disabled: Value = data_of(public_fixture!("status-v2-disabled"));
     assert!(serde_json::from_value::<ConsignmentStatusV2>(disabled.clone()).is_ok());
     for (field, value) in
         [("registration_modes", json!(["direct"])), ("registration_worlds", json!(["main"]))]
@@ -416,20 +352,19 @@ fn v2_status_rejects_registration_contradictions() {
 
 #[test]
 fn v2_deposit_instructions_require_all_active_fields() {
-    let none: Value = decode::<Value>(public_fixture!("deposit-instructions-none"))["data"].clone();
+    let none: Value = data_of(public_fixture!("deposit-instructions-none"));
     let active = active_instructions();
     assert_eq!(
         serde_json::from_value::<DepositInstructions>(none.clone()).unwrap(),
         DepositInstructions::None {}
     );
-    assert_rejects::<DepositInstructions>(
-        with_field(&none, "body", json!("C1-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")),
+    reject_field::<DepositInstructions>(
+        &none,
+        "body",
+        json!("C1-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"),
         "none 携带秘密正文",
     );
-    assert_rejects::<DepositInstructions>(
-        with_field(&none, "world", json!("main")),
-        "none 携带世界",
-    );
+    reject_field::<DepositInstructions>(&none, "world", json!("main"), "none 携带世界");
 
     for missing in ["world", "bot", "subject", "body", "reservation_id", "expires_at"] {
         assert_rejects::<DepositInstructions>(
@@ -495,12 +430,13 @@ fn v2_deposit_body_is_never_echoed_in_debug_or_errors() {
 
 #[test]
 fn v2_deposit_reservation_receipt_requires_awaiting_deposit() {
-    let receipt: Value =
-        decode::<Value>(public_fixture!("deposit-reservation-receipt"))["data"].clone();
+    let receipt: Value = data_of(public_fixture!("deposit-reservation-receipt"));
     assert!(serde_json::from_value::<DepositReservationReceipt>(receipt.clone()).is_ok());
     for state in ["available", "deposit_accepted", "withdrawal_pending"] {
-        assert_rejects::<DepositReservationReceipt>(
-            with_field(&receipt, "state", json!(state)),
+        reject_field::<DepositReservationReceipt>(
+            &receipt,
+            "state",
+            json!(state),
             "预约回执状态不是 awaiting_deposit",
         );
     }
@@ -508,8 +444,7 @@ fn v2_deposit_reservation_receipt_requires_awaiting_deposit() {
 
 #[test]
 fn v2_withdraw_receipt_accepts_managed_and_unmanaged_results() {
-    let receipt: Value =
-        decode::<Value>(public_fixture!("withdrawal-requested-receipt"))["data"].clone();
+    let receipt: Value = data_of(public_fixture!("withdrawal-requested-receipt"));
     for state in ["deposit_accepted", "withdrawal_pending", "held_off_market"] {
         assert!(
             serde_json::from_value::<WithdrawReceiptV2>(with_field(
@@ -522,21 +457,27 @@ fn v2_withdraw_receipt_accepts_managed_and_unmanaged_results() {
         );
     }
     for state in ["available", "resolving", "closed"] {
-        assert_rejects::<WithdrawReceiptV2>(
-            with_field(&receipt, "state", json!(state)),
+        reject_field::<WithdrawReceiptV2>(
+            &receipt,
+            "state",
+            json!(state),
             "撤回意愿回执状态不属于三态闭集",
         );
     }
-    let closed: Value = decode::<Value>(public_fixture!("withdraw-closed-receipt"))["data"].clone();
+    let closed: Value = data_of(public_fixture!("withdraw-closed-receipt"));
     assert!(serde_json::from_value::<WithdrawReceiptV2>(closed.clone()).is_ok());
     for state in ["available", "awaiting_deposit", "withdrawal_pending"] {
-        assert_rejects::<WithdrawReceiptV2>(
-            with_field(&closed, "state", json!(state)),
+        reject_field::<WithdrawReceiptV2>(
+            &closed,
+            "state",
+            json!(state),
             "未代管撤回回执状态不是 closed",
         );
     }
-    assert_rejects::<WithdrawReceiptV2>(
-        with_field(&closed, "intent_id", json!("00000000-0000-4000-8000-000000000417")),
+    reject_field::<WithdrawReceiptV2>(
+        &closed,
+        "intent_id",
+        json!("00000000-0000-4000-8000-000000000417"),
         "未代管撤回回执不得携带意愿",
     );
 }
@@ -547,25 +488,23 @@ fn v2_public_listing_cannot_express_private_states_or_actions() {
     let detail_wire = serde_json::to_value(&detail.data).unwrap();
     let summary = detail_wire["summary"].clone();
     for state in ["deposit_accepted", "sale_pending", "held_off_market", "withdrawal_pending"] {
-        assert_rejects::<ListingSummaryV2>(
-            with_field(&summary, "state", json!(state)),
-            "公开模型表达私有状态",
-        );
+        reject_field::<ListingSummaryV2>(&summary, "state", json!(state), "公开模型表达私有状态");
     }
     for action in ["admin_delist", "release_hold", "reprice"] {
-        assert_rejects::<ListingSummaryV2>(
-            with_field(&summary, "allowed_actions", json!([action])),
+        reject_field::<ListingSummaryV2>(
+            &summary,
+            "allowed_actions",
+            json!([action]),
             "公开模型表达非购买动作",
         );
     }
-    assert_rejects::<ListingSummaryV2>(
-        with_field(&summary, "allowed_actions", json!(["purchase", "purchase"])),
+    reject_field::<ListingSummaryV2>(
+        &summary,
+        "allowed_actions",
+        json!(["purchase", "purchase"]),
         "公开动作重复",
     );
-    assert_rejects::<ListingSummaryV2>(
-        with_field(&summary, "generation", Value::Null),
-        "available 缺处分代",
-    );
+    reject_field::<ListingSummaryV2>(&summary, "generation", Value::Null, "available 缺处分代");
     let mut awaiting = summary.clone();
     awaiting["state"] = json!("awaiting_deposit");
     awaiting["generation"] = Value::Null;
@@ -576,8 +515,10 @@ fn v2_public_listing_cannot_express_private_states_or_actions() {
     let mut soulbound = summary.clone();
     soulbound["level"] = json!({"kind": "soulbound"});
     assert_rejects::<ListingSummaryV2>(soulbound, "公开模型展示魂绑装备");
-    assert_rejects::<ListingSummaryV2>(
-        with_field(&summary, "purchasable", json!(true)),
+    reject_field::<ListingSummaryV2>(
+        &summary,
+        "purchasable",
+        json!(true),
         "公开挂单可购买但未宣告 purchase",
     );
     assert_rejects::<ListingSummaryV2>(
@@ -588,17 +529,17 @@ fn v2_public_listing_cannot_express_private_states_or_actions() {
         ),
         "公开挂单宣告 purchase 但不可购买",
     );
-    assert_rejects::<ListingSummaryV2>(
-        with_field(&summary, "listing_id", json!("00000000-0000-0000-0000-000000000000")),
+    reject_field::<ListingSummaryV2>(
+        &summary,
+        "listing_id",
+        json!("00000000-0000-0000-0000-000000000000"),
         "公开挂单零 UUID",
     );
     let equipment = serde_json::to_value(&detail.data.equipment).unwrap();
-    assert_rejects::<ListingDetailV2>(
-        with_field(
-            &detail_wire,
-            "equipment",
-            with_field(&equipment, "name", json!("Fixture Other Staff")),
-        ),
+    reject_field::<ListingDetailV2>(
+        &detail_wire,
+        "equipment",
+        with_field(&equipment, "name", json!("Fixture Other Staff")),
         "详情摘要与快照不一致",
     );
 }
@@ -651,21 +592,24 @@ fn v2_owned_listing_covers_all_states_and_restricts_actions() {
     assert_rejects::<OwnedListingV2>(quota_without_generation, "非运营止售的 held 无处分代");
 
     for action in [json!(["purchase"]), json!(["relist"]), json!(["reprice", "reprice"])] {
-        assert_rejects::<OwnedListingV2>(
-            with_field(&available, "allowed_actions", action),
+        reject_field::<OwnedListingV2>(
+            &available,
+            "allowed_actions",
+            action,
             "本人挂单动作与状态不符",
         );
     }
-    assert_rejects::<OwnedListingV2>(
-        with_field(&available, "generation", Value::Null),
-        "available 缺处分代",
-    );
-    assert_rejects::<OwnedListingV2>(
-        with_field(&available, "effective_state", json!("held_off_market")),
+    reject_field::<OwnedListingV2>(&available, "generation", Value::Null, "available 缺处分代");
+    reject_field::<OwnedListingV2>(
+        &available,
+        "effective_state",
+        json!("held_off_market"),
         "有效状态与视图不符",
     );
-    assert_rejects::<OwnedListingV2>(
-        with_field(&available, "effective_reason", json!("review")),
+    reject_field::<OwnedListingV2>(
+        &available,
+        "effective_reason",
+        json!("review"),
         "活动视图携带原因",
     );
 
@@ -740,23 +684,26 @@ fn v2_quarantine_detail_validates_observation_and_release_shapes() {
     let mut without_release = released.clone();
     without_release["release"] = Value::Null;
     assert_rejects::<QuarantineDetail>(without_release, "已解除隔离缺解除记录");
-    assert_rejects::<QuarantineDetail>(
-        with_field(&released, "allowed_actions", json!(["recheck"])),
+    reject_field::<QuarantineDetail>(
+        &released,
+        "allowed_actions",
+        json!(["recheck"]),
         "已解除隔离仍有动作",
     );
-    assert_rejects::<QuarantineDetail>(
-        with_field(&active, "allowed_actions", json!(["recheck", "recheck"])),
+    reject_field::<QuarantineDetail>(
+        &active,
+        "allowed_actions",
+        json!(["recheck", "recheck"]),
         "隔离动作重复",
     );
-    assert_rejects::<QuarantineDetail>(
-        with_field(&active, "allowed_actions", json!(["publish"])),
+    reject_field::<QuarantineDetail>(
+        &active,
+        "allowed_actions",
+        json!(["publish"]),
         "未知隔离动作",
     );
-    assert_rejects::<QuarantineDetail>(
-        with_field(&active, "external_mid", json!("042")),
-        "非规范 MID",
-    );
-    assert_rejects::<QuarantineDetail>(with_field(&active, "version", json!(0)), "隔离版本为零");
+    reject_field::<QuarantineDetail>(&active, "external_mid", json!("042"), "非规范 MID");
+    reject_field::<QuarantineDetail>(&active, "version", json!(0), "隔离版本为零");
     assert!(
         serde_json::from_value::<QuarantineDetail>(with_field(
             &active,
@@ -766,14 +713,13 @@ fn v2_quarantine_detail_validates_observation_and_release_shapes() {
         .is_ok(),
         "观察总数大于返回条数时应可解码"
     );
-    assert_rejects::<QuarantineDetail>(
-        with_field(&active, "observation_total", json!(1)),
+    reject_field::<QuarantineDetail>(
+        &active,
+        "observation_total",
+        json!(1),
         "观察总数小于返回条数",
     );
-    assert_rejects::<QuarantineDetail>(
-        with_field(&active, "observation_total", json!(-1)),
-        "观察总数为负",
-    );
+    reject_field::<QuarantineDetail>(&active, "observation_total", json!(-1), "观察总数为负");
 
     let mut count_mismatch = active.clone();
     count_mismatch["observations"][0]["attachment_count"] = json!(2);
@@ -901,34 +847,36 @@ fn v2_quarantine_release_branches_are_mutually_exclusive() {
     }
 
     let return_wire: Value = decode(admin_fixture!("quarantine-release-return"));
-    assert_rejects::<QuarantineReleaseReceipt>(
-        with_field(
-            &return_wire["data"],
-            "obligation_id",
-            json!("00000000-0000-4000-8000-000000000410"),
-        ),
+    reject_field::<QuarantineReleaseReceipt>(
+        &return_wire["data"],
+        "obligation_id",
+        json!("00000000-0000-4000-8000-000000000410"),
         "return 分支混入拍卖字段",
     );
-    assert_rejects::<QuarantineReleaseReceipt>(
-        with_field(&accept_wire["data"], "disposition", json!("hold_set")),
+    reject_field::<QuarantineReleaseReceipt>(
+        &accept_wire["data"],
+        "disposition",
+        json!("hold_set"),
         "解除回执处置不符",
     );
-    assert_rejects::<QuarantineReleaseReceipt>(
-        with_field(
-            &accept_wire["data"],
-            "quarantine_id",
-            json!("00000000-0000-0000-0000-000000000000"),
-        ),
+    reject_field::<QuarantineReleaseReceipt>(
+        &accept_wire["data"],
+        "quarantine_id",
+        json!("00000000-0000-0000-0000-000000000000"),
         "解除回执零 UUID",
     );
 
     let release_request: Value = decode(admin_fixture!("quarantine-release-request"));
-    assert_rejects::<QuarantineReleaseRequest>(
-        with_field(&release_request, "proposed_kind", json!("force")),
+    reject_field::<QuarantineReleaseRequest>(
+        &release_request,
+        "proposed_kind",
+        json!("force"),
         "未知解除种类",
     );
-    assert_rejects::<QuarantineReleaseRequest>(
-        with_field(&release_request, "force", json!(true)),
+    reject_field::<QuarantineReleaseRequest>(
+        &release_request,
+        "force",
+        json!(true),
         "跳过证明的 force",
     );
 }
@@ -957,8 +905,10 @@ fn v2_hold_receipts_match_operation_disposition_and_state() {
         );
     }
     let released_wire = serde_json::to_value(hold_released).unwrap();
-    assert_rejects::<ConsignmentHoldReceipt>(
-        with_field(&released_wire, "state", json!("available")),
+    reject_field::<ConsignmentHoldReceipt>(
+        &released_wire,
+        "state",
+        json!("available"),
         "解除止售必须保持 held_off_market",
     );
 }
@@ -1041,20 +991,28 @@ fn v2_requests_enforce_uuidv4_and_version_ranges() {
     }
 
     for version in [json!(0), json!(-1), json!(1.5), json!("1"), json!(9_007_199_254_740_992_i64)] {
-        assert_rejects::<IssueDepositReservation>(
-            with_field(&reservation, "expected_version", version.clone()),
+        reject_field::<IssueDepositReservation>(
+            &reservation,
+            "expected_version",
+            version.clone(),
             "非法预约预期版本",
         );
-        assert_rejects::<QuarantineRecheckRequest>(
-            with_field(&recheck, "expected_version", version.clone()),
+        reject_field::<QuarantineRecheckRequest>(
+            &recheck,
+            "expected_version",
+            version.clone(),
             "非法重查预期版本",
         );
-        assert_rejects::<QuarantineReleaseRequest>(
-            with_field(&release, "expected_version", version.clone()),
+        reject_field::<QuarantineReleaseRequest>(
+            &release,
+            "expected_version",
+            version.clone(),
             "非法解除预期版本",
         );
-        assert_rejects::<WithdrawListingV2>(
-            with_field(&withdraw, "expected_version", version),
+        reject_field::<WithdrawListingV2>(
+            &withdraw,
+            "expected_version",
+            version,
             "非法撤回预期版本",
         );
     }

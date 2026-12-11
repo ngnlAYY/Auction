@@ -13,6 +13,7 @@ use super::super::{
 };
 use crate::StandardCronSchedule;
 use crate::settings::secrets::model::{AppSecrets, SecretString};
+use crate::settings::validation::range::in_range;
 
 /// 主动告警依赖完整的邮件 transport；配置校验只检查本地凭据来源，不探测外部账号。
 pub(super) fn validate_notification_mail_credentials(
@@ -110,11 +111,7 @@ pub(crate) fn validate_mooglemail_worker(
             "send_intervals 各业务组必须位于 0 至 86400 秒",
         ));
     }
-    if config.diagnostics.retention_days == 0 || config.diagnostics.retention_days > 365 {
-        return Err(ConfigError::InvalidMoogleMailConfig(
-            "diagnostics.retention_days 必须位于 1 至 365",
-        ));
-    }
+    in_range!(InvalidMoogleMailConfig, config.diagnostics.retention_days, 1, 365);
     if config.diagnostics.maximum_total_bytes < 16 * 1024 * 1024
         || config.diagnostics.maximum_total_bytes > 1024 * 1024 * 1024
     {
@@ -132,30 +129,14 @@ pub(crate) fn validate_mooglemail_worker(
             "diagnostics.directory 必须是非空且不含控制字符的路径，启用时必须指向具名目录",
         ));
     }
-    if !(60..=604_800).contains(&config.account_reply_window_seconds) {
-        return Err(ConfigError::InvalidMoogleMailConfig(
-            "account_reply_window_seconds 必须位于 60 至 604800",
-        ));
-    }
-    if !(60..=604_800).contains(&config.explanation_mail_window_seconds) {
-        return Err(ConfigError::InvalidMoogleMailConfig(
-            "explanation_mail_window_seconds 必须位于 60 至 604800",
-        ));
-    }
-    if config.explanation_mail_limit > 100 {
-        return Err(ConfigError::InvalidMoogleMailConfig(
-            "explanation_mail_limit 必须位于 0 至 100",
-        ));
-    }
+    in_range!(InvalidMoogleMailConfig, config.account_reply_window_seconds, 60, 604800);
+    in_range!(InvalidMoogleMailConfig, config.explanation_mail_window_seconds, 60, 604800);
+    in_range!(InvalidMoogleMailConfig, config.explanation_mail_limit, 0, 100);
     if config.start_price.is_some_and(|value| value <= 0) {
         return Err(ConfigError::InvalidMoogleMailConfig("start_price 覆盖值必须大于零"));
     }
-    if config.batch_size == 0 || config.batch_size > 1000 {
-        return Err(ConfigError::InvalidMoogleMailConfig("batch_size 必须位于 1 至 1000"));
-    }
-    if config.maximum_pages == 0 || config.maximum_pages > 100 {
-        return Err(ConfigError::InvalidMoogleMailConfig("maximum_pages 必须位于 1 至 100"));
-    }
+    in_range!(InvalidMoogleMailConfig, config.batch_size, 1, 1000);
+    in_range!(InvalidMoogleMailConfig, config.maximum_pages, 1, 100);
     config.endpoint_url()?;
     if config.maximum_response_bytes == 0 || config.maximum_response_bytes > 8 * 1024 * 1024 {
         return Err(ConfigError::InvalidMoogleMailConfig(
@@ -169,11 +150,7 @@ pub(crate) fn validate_mooglemail_worker(
             "minimum_request_interval_millis 必须位于 1 至 60000",
         ));
     }
-    if !(1..=300).contains(&config.request_timeout_seconds) {
-        return Err(ConfigError::InvalidMoogleMailConfig(
-            "request_timeout_seconds 必须位于 1 至 300",
-        ));
-    }
+    in_range!(InvalidMoogleMailConfig, config.request_timeout_seconds, 1, 300);
     let schedule = config.receive_schedule()?;
     if schedule.next_after(Timestamp::now()).is_none() {
         return Err(ConfigError::InvalidMoogleMailConfig("schedule 必须存在可计算的未来触发时刻"));
@@ -190,24 +167,10 @@ pub(crate) fn validate_mooglemail_worker(
             ));
         }
     }
-    if !(60..=86_400).contains(&config.read_mail_observation_interval_seconds) {
-        return Err(ConfigError::InvalidMoogleMailConfig(
-            "read_mail_observation_interval_seconds 必须位于 60 至 86400",
-        ));
-    }
-    if !(60..=604_800).contains(&config.mail_scan_daily_full_interval_seconds) {
-        return Err(ConfigError::InvalidMoogleMailConfig(
-            "mail_scan_daily_full_interval_seconds 必须位于 60 至 604800",
-        ));
-    }
-    if config.jitter_seconds > 86_400 {
-        return Err(ConfigError::InvalidMoogleMailConfig("jitter_seconds 必须位于 0 至 86400"));
-    }
-    if config.lease_duration_seconds == 0 || config.lease_duration_seconds > 86_400 {
-        return Err(ConfigError::InvalidMoogleMailConfig(
-            "lease_duration_seconds 必须位于 1 至 86400",
-        ));
-    }
+    in_range!(InvalidMoogleMailConfig, config.read_mail_observation_interval_seconds, 60, 86400);
+    in_range!(InvalidMoogleMailConfig, config.mail_scan_daily_full_interval_seconds, 60, 604800);
+    in_range!(InvalidMoogleMailConfig, config.jitter_seconds, 0, 86400);
+    in_range!(InvalidMoogleMailConfig, config.lease_duration_seconds, 1, 86400);
     if config.renew_interval_seconds == 0
         || config.renew_interval_seconds >= config.lease_duration_seconds
     {
@@ -215,9 +178,7 @@ pub(crate) fn validate_mooglemail_worker(
             "renew_interval_seconds 必须大于 0 且小于 lease_duration_seconds",
         ));
     }
-    if !(1..=10).contains(&config.fetch_attempts) {
-        return Err(ConfigError::InvalidMoogleMailConfig("fetch_attempts 必须位于 1 至 10"));
-    }
+    in_range!(InvalidMoogleMailConfig, config.fetch_attempts, 1, 10);
     if !(1..=300).contains(&config.fetch_timeout_seconds)
         || config.fetch_timeout_seconds <= config.request_timeout_seconds
     {
@@ -225,9 +186,7 @@ pub(crate) fn validate_mooglemail_worker(
             "fetch_timeout_seconds 必须位于 1 至 300 且大于 request_timeout_seconds",
         ));
     }
-    if !(1..=10).contains(&config.process_attempts) {
-        return Err(ConfigError::InvalidMoogleMailConfig("process_attempts 必须位于 1 至 10"));
-    }
+    in_range!(InvalidMoogleMailConfig, config.process_attempts, 1, 10);
     if !(1..=300).contains(&config.item_timeout_seconds)
         || config.item_timeout_seconds <= config.request_timeout_seconds
     {

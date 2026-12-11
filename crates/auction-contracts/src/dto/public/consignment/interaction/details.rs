@@ -50,15 +50,12 @@ json_object! {
         pub schema_version: u16,
         pub operation: UpdateDetailsOperationDto,
         pub disposition: UpdateDetailsDispositionDto,
-        #[serde(deserialize_with = "uuid")]
-        pub command_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub listing_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub command_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub listing_id: Uuid,
         pub listing_version: ListingVersion,
         pub state: ListingStateV2,
         pub changed: bool,
-        #[serde(deserialize_with = "deserialize_required_option")]
-        pub note: Option<String>,
+        #[serde(deserialize_with = "deserialize_required_option")] pub note: Option<String>,
         pub allow_offers: bool,
     } => validate
 }

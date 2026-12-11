@@ -15,18 +15,12 @@ use serde::Deserialize;
 use super::build::BuildMode;
 use super::model::{AppConfig, BuildInput, CommonFileConfig, FileConfig, PublicSessionFileConfig};
 use crate::reader::{read_toml_bytes, read_toml_file};
-use crate::settings::backup::BackupConfig;
-use crate::settings::consignment::ConsignmentFileConfig;
 use crate::settings::errors::ConfigError;
-use crate::settings::shutdown::ShutdownFileConfig;
 use crate::settings::validation::paths::{
     resolve_config_path, resolve_secrets_path, resolve_worker_paths,
 };
-use crate::settings::web::WebFileConfig;
 use crate::settings::{
-    AuctionConfig, CONFIG_FILE_ENV, DatabasePoolConfig, DatabaseProfilesConfig,
-    DatabaseRolesConfig, MetricsConfig, MoogleMailWorkerConfig, ReadinessConfig, RealtimeConfig,
-    Role, RoleSessionConfig, SessionConfig, TracingSettings, WorkerConfig,
+    AuctionConfig, CONFIG_FILE_ENV, MoogleMailWorkerConfig, Role, RoleSessionConfig, SessionConfig,
 };
 
 /// 同源 Worker 角色文件的非敏感路径，供 Admin 装配 runtime 文件存储时加载部署基值。
@@ -128,37 +122,7 @@ impl AppConfig {
             Err(source) => return Err(ConfigError::Read { path: default_path, source }),
         }
 
-        Self::build(
-            role,
-            BuildInput {
-                config_path: None,
-                common_config_path: None,
-                listen_address: None,
-                listener: None,
-                log_filter: None,
-                metrics: MetricsConfig::default(),
-                readiness: ReadinessConfig::default(),
-                database_profiles: DatabaseProfilesConfig::default(),
-                database_roles: DatabaseRolesConfig::default(),
-                database_pool: DatabasePoolConfig::default(),
-                tracing: TracingSettings::default(),
-                shutdown: ShutdownFileConfig::default(),
-                realtime: RealtimeConfig::default(),
-                backup: BackupConfig::default(),
-                auction: AuctionConfig::default(),
-                consignment: ConsignmentFileConfig::default(),
-                web: WebFileConfig::default(),
-                worker: WorkerConfig::default(),
-                http_security: None,
-                session: None,
-                secrets_path: None,
-                runtime_config_path: None,
-                worker_config_path: None,
-                runtime_worker_budget: None,
-            },
-            None,
-            BuildMode::Startup,
-        )
+        Self::build(role, BuildInput::default(), None, BuildMode::Startup)
     }
 
     pub fn load_from_path(role: Role, path: impl AsRef<Path>) -> Result<Self, ConfigError> {

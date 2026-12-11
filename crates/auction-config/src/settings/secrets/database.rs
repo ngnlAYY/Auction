@@ -213,12 +213,16 @@ pub fn database_url_username(database_url: &str) -> Option<String> {
 mod tests {
     use super::{database_url_username, explicit_database_url};
 
+    // 显式端点的合法写法：仅查询串的 TCP 与 Unix socket、host 与 hostaddr 并存、重复目标键但取值相同。
     #[test]
-    fn accepts_query_only_tcp_and_unix_socket_endpoints() {
+    fn accepts_explicit_endpoint_forms() {
         for url in [
             "postgresql:///auction?host=db.example&port=5432",
             "postgresql:///auction?hostaddr=127.0.0.1&port=5432",
             "postgresql:///auction?host=%2Fvar%2Frun%2Fpostgresql&port=5432",
+            "postgresql:///auction?host=db.example&hostaddr=127.0.0.1&port=5432",
+            "postgresql://db.example/auction?dbname=auction&port=5432",
+            "postgresql://db.example:5432/auction?port=5432",
         ] {
             assert!(explicit_database_url(url.to_owned()).is_ok(), "{url}");
         }
@@ -239,26 +243,6 @@ mod tests {
             assert!(explicit_database_url(url.to_owned()).is_err(), "{url}");
         }
     }
-    #[test]
-    fn accepts_repeated_target_keys_with_the_same_value() {
-        for url in [
-            "postgresql://db.example/auction?dbname=auction&port=5432",
-            "postgresql://db.example:5432/auction?port=5432",
-        ] {
-            assert!(explicit_database_url(url.to_owned()).is_ok(), "{url}");
-        }
-    }
-
-    #[test]
-    fn accepts_host_and_hostaddr_as_distinct_endpoint_hints() {
-        assert!(
-            explicit_database_url(
-                "postgresql:///auction?host=db.example&hostaddr=127.0.0.1&port=5432".to_owned()
-            )
-            .is_ok()
-        );
-    }
-
     #[test]
     fn decodes_percent_encoded_userinfo_for_account_comparison() {
         assert_eq!(

@@ -34,10 +34,8 @@ json_object! {
     /// 与该挂单碰撞的一条已提交拍卖事实。
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct ListingAuctionConflict {
-        #[serde(deserialize_with = "uuid")]
-        pub lot_id: Uuid,
-        #[serde(deserialize_with = "timestamp")]
-        pub detected_at: Timestamp,
+        #[serde(deserialize_with = "uuid")] pub lot_id: Uuid,
+        #[serde(deserialize_with = "timestamp")] pub detected_at: Timestamp,
     }
 }
 

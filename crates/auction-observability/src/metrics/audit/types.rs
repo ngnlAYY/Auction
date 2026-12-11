@@ -1,105 +1,45 @@
 //! 审计指标的闭集 label；不接收 SQL、驱动原文或业务值。
 
-/// 审计失败的就绪风险分类。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AuditFailureClass {
-    Transient,
-    Permanent,
-    Unknown,
-}
+use crate::metrics::label_enum::label_enum;
 
-impl AuditFailureClass {
-    pub const ALL: [Self; 3] = [Self::Transient, Self::Permanent, Self::Unknown];
-
-    /// 返回编译期固定的指标与日志 label。
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Transient => "transient",
-            Self::Permanent => "permanent",
-            Self::Unknown => "unknown",
-        }
+label_enum! {
+    [pub, pub ALL]
+    /// 审计失败的就绪风险分类。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum AuditFailureClass {
+        Transient => "transient",
+        Permanent => "permanent",
+        Unknown => "unknown",
     }
 }
 
-/// SQLSTATE 的已知类别；非 SQL 错误用 none，其余类别归 other。
-#[derive(Debug, Clone, Copy)]
-pub enum AuditSqlstateClass {
-    None,
-    Connection,
-    TriggeredAction,
-    Cardinality,
-    Data,
-    Constraint,
-    Transaction,
-    TriggeredChange,
-    Authorization,
-    Routine,
-    Catalog,
-    Schema,
-    Rollback,
-    Sql,
-    WithCheck,
-    Resources,
-    Prerequisite,
-    Intervention,
-    System,
-    Plpgsql,
-    Internal,
-    Other,
-}
-
-impl AuditSqlstateClass {
-    pub const ALL: [Self; 22] = [
-        Self::None,
-        Self::Connection,
-        Self::TriggeredAction,
-        Self::Cardinality,
-        Self::Data,
-        Self::Constraint,
-        Self::Transaction,
-        Self::TriggeredChange,
-        Self::Authorization,
-        Self::Routine,
-        Self::Catalog,
-        Self::Schema,
-        Self::Rollback,
-        Self::Sql,
-        Self::WithCheck,
-        Self::Resources,
-        Self::Prerequisite,
-        Self::Intervention,
-        Self::System,
-        Self::Plpgsql,
-        Self::Internal,
-        Self::Other,
-    ];
-
-    /// 返回安全类别；不输出任意服务端 SQLSTATE。
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::None => "none",
-            Self::Connection => "08",
-            Self::TriggeredAction => "09",
-            Self::Cardinality => "21",
-            Self::Data => "22",
-            Self::Constraint => "23",
-            Self::Transaction => "25",
-            Self::TriggeredChange => "27",
-            Self::Authorization => "28",
-            Self::Routine => "39",
-            Self::Catalog => "3D",
-            Self::Schema => "3F",
-            Self::Rollback => "40",
-            Self::Sql => "42",
-            Self::WithCheck => "44",
-            Self::Resources => "53",
-            Self::Prerequisite => "55",
-            Self::Intervention => "57",
-            Self::System => "58",
-            Self::Plpgsql => "P0",
-            Self::Internal => "XX",
-            Self::Other => "other",
-        }
+label_enum! {
+    [pub, pub ALL]
+    /// SQLSTATE 的已知类别；非 SQL 错误用 none，其余类别归 other。
+    #[derive(Debug, Clone, Copy)]
+    pub enum AuditSqlstateClass {
+        None => "none",
+        Connection => "08",
+        TriggeredAction => "09",
+        Cardinality => "21",
+        Data => "22",
+        Constraint => "23",
+        Transaction => "25",
+        TriggeredChange => "27",
+        Authorization => "28",
+        Routine => "39",
+        Catalog => "3D",
+        Schema => "3F",
+        Rollback => "40",
+        Sql => "42",
+        WithCheck => "44",
+        Resources => "53",
+        Prerequisite => "55",
+        Intervention => "57",
+        System => "58",
+        Plpgsql => "P0",
+        Internal => "XX",
+        Other => "other",
     }
 }
 

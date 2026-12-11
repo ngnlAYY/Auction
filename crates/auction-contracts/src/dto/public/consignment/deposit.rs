@@ -28,16 +28,11 @@ json_object! {
         /// 当前有效的寄件指引。
         Active {
             world: ListingWorld,
-            #[serde(deserialize_with = "text::<128, _>")]
-            bot: String,
-            #[serde(deserialize_with = "text::<32, _>")]
-            subject: String,
-            #[serde(deserialize_with = "reservation_code")]
-            body: String,
-            #[serde(deserialize_with = "uuid")]
-            reservation_id: Uuid,
-            #[serde(deserialize_with = "timestamp")]
-            expires_at: Timestamp,
+            #[serde(deserialize_with = "text::<128, _>")] bot: String,
+            #[serde(deserialize_with = "text::<32, _>")] subject: String,
+            #[serde(deserialize_with = "reservation_code")] body: String,
+            #[serde(deserialize_with = "uuid")] reservation_id: Uuid,
+            #[serde(deserialize_with = "timestamp")] expires_at: Timestamp,
         },
     } => validate
 }
@@ -98,16 +93,12 @@ json_object! {
         pub schema_version: u16,
         pub operation: ConsignmentOperationV2,
         pub disposition: ConsignmentDispositionV2,
-        #[serde(deserialize_with = "uuid")]
-        pub command_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub listing_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub command_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub listing_id: Uuid,
         pub listing_version: ListingVersion,
         pub state: ListingStateV2,
-        #[serde(deserialize_with = "uuid")]
-        pub reservation_id: Uuid,
-        #[serde(deserialize_with = "timestamp")]
-        pub expires_at: Timestamp,
+        #[serde(deserialize_with = "uuid")] pub reservation_id: Uuid,
+        #[serde(deserialize_with = "timestamp")] pub expires_at: Timestamp,
     } => validate
 }
 

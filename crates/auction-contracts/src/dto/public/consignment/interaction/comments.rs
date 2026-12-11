@@ -26,26 +26,18 @@ json_object! {
     /// 挂单下的单条公开问答留言。
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct ListingCommentDto {
-        #[serde(deserialize_with = "uuid")]
-        pub comment_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub listing_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub thread_id: Uuid,
-        #[serde(deserialize_with = "required_option_uuid")]
-        pub buyer_user_id: Option<Uuid>,
-        #[serde(deserialize_with = "deserialize_required_option")]
-        pub buyer_name: Option<String>,
+        #[serde(deserialize_with = "uuid")] pub comment_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub listing_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub thread_id: Uuid,
+        #[serde(deserialize_with = "required_option_uuid")] pub buyer_user_id: Option<Uuid>,
+        #[serde(deserialize_with = "deserialize_required_option")] pub buyer_name: Option<String>,
         pub buyer_verified: bool,
-        #[serde(deserialize_with = "required_option_uuid")]
-        pub author_user_id: Option<Uuid>,
-        #[serde(deserialize_with = "deserialize_required_option")]
-        pub author_name: Option<String>,
+        #[serde(deserialize_with = "required_option_uuid")] pub author_user_id: Option<Uuid>,
+        #[serde(deserialize_with = "deserialize_required_option")] pub author_name: Option<String>,
         pub author_verified: bool,
         pub author_role: CommentAuthorRoleDto,
         pub body: String,
-        #[serde(deserialize_with = "timestamp")]
-        pub created_at: Timestamp,
+        #[serde(deserialize_with = "timestamp")] pub created_at: Timestamp,
     } => validate
 }
 
@@ -102,8 +94,7 @@ json_object! {
     /// 指定挂单对当前查看方可见的留言列表。
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct ListingCommentsResponse {
-        #[serde(deserialize_with = "uuid")]
-        pub listing_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub listing_id: Uuid,
         pub comments: Vec<ListingCommentDto>,
     } => validate
 }
@@ -154,19 +145,13 @@ json_object! {
         pub schema_version: u16,
         pub operation: CreateCommentOperationDto,
         pub disposition: CreateCommentDispositionDto,
-        #[serde(deserialize_with = "uuid")]
-        pub command_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub listing_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub comment_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub thread_id: Uuid,
-        #[serde(deserialize_with = "required_option_uuid")]
-        pub buyer_user_id: Option<Uuid>,
+        #[serde(deserialize_with = "uuid")] pub command_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub listing_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub comment_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub thread_id: Uuid,
+        #[serde(deserialize_with = "required_option_uuid")] pub buyer_user_id: Option<Uuid>,
         pub author_role: CommentAuthorRoleDto,
-        #[serde(deserialize_with = "timestamp")]
-        pub created_at: Timestamp,
+        #[serde(deserialize_with = "timestamp")] pub created_at: Timestamp,
     } => validate
 }
 

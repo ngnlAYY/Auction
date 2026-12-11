@@ -59,10 +59,8 @@ json_object! {
     /// 尚未解除的运营止售。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct AdminHoldV2 {
-        #[serde(deserialize_with = "uuid")]
-        pub hold_id: Uuid,
-        #[serde(deserialize_with = "timestamp")]
-        pub set_at: Timestamp,
+        #[serde(deserialize_with = "uuid")] pub hold_id: Uuid,
+        #[serde(deserialize_with = "timestamp")] pub set_at: Timestamp,
     } => validate
 }
 
@@ -80,8 +78,7 @@ json_object! {
     /// 挂单的代管 position 摘要，不含原信键、装备 key 或证明。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct AdminPositionV2 {
-        #[serde(deserialize_with = "uuid")]
-        pub position_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub position_id: Uuid,
         pub state: PositionStateV2,
         pub version: ListingVersion,
         #[serde(deserialize_with = "deserialize_required_option")]
@@ -106,13 +103,11 @@ json_object! {
     pub struct AdminListingV2 {
         pub listing: OwnedListingV2,
         /// 匿名非寄售挂单没有站内账户，为 `null`。
-        #[serde(deserialize_with = "optional_uuid")]
-        pub seller_user_id: Option<Uuid>,
+        #[serde(deserialize_with = "optional_uuid")] pub seller_user_id: Option<Uuid>,
         pub seller_name: String,
         #[serde(deserialize_with = "optional_delist_reason")]
         pub admin_delist_reason: Option<String>,
-        #[serde(deserialize_with = "deserialize_required_option")]
-        pub hold: Option<AdminHoldV2>,
+        #[serde(deserialize_with = "deserialize_required_option")] pub hold: Option<AdminHoldV2>,
         #[serde(deserialize_with = "deserialize_required_option")]
         pub position: Option<AdminPositionV2>,
         pub admin_actions: Vec<AdminListingActionV2>,

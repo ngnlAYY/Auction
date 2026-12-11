@@ -5,6 +5,8 @@ use std::sync::Arc;
 use auction_application::core::diagnostics::SafeErrorKind;
 use thiserror::Error;
 
+use crate::metrics::label_enum::label_enum;
+
 #[derive(Debug, Error)]
 pub enum MetricsError {
     /// 注册表或指标定义失败；通常表示程序自身的指标命名冲突。
@@ -57,72 +59,36 @@ pub trait PoolMetricsSource: Send + Sync {
     fn snapshot(&self) -> PoolMetricsSnapshot;
 }
 
-/// 业务指标允许的固定事件集合；不接受请求、用户、拍品或外部服务返回的动态值作为 label。
-/// 更细的业务审计应读取数据库事实和审计记录，而不是扩张 label 基数。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BusinessEvent {
-    Bid,
-    Proxy,
-    MailIntake,
-    MailDelivery,
-    AuctionLifecycle,
-    /// 结算阶段已从拍卖主循环拆为独立任务，单独计数轮次与结果。
-    Settlement,
-    Fulfillment,
-    /// recovery 退回、重列或退款动作。
-    Recovery,
-    ForumSync,
-    OperationsAlert,
-}
-
-impl BusinessEvent {
-    pub(super) const ALL: [Self; 10] = [
-        Self::Bid,
-        Self::Proxy,
-        Self::MailIntake,
-        Self::MailDelivery,
-        Self::AuctionLifecycle,
-        Self::Settlement,
-        Self::Fulfillment,
-        Self::Recovery,
-        Self::ForumSync,
-        Self::OperationsAlert,
-    ];
-
-    pub(super) const fn label(self) -> &'static str {
-        match self {
-            Self::Bid => "bid",
-            Self::Proxy => "proxy",
-            Self::MailIntake => "mail-intake",
-            Self::MailDelivery => "mail-delivery",
-            Self::AuctionLifecycle => "auction-lifecycle",
-            Self::Settlement => "settlement",
-            Self::Fulfillment => "fulfillment",
-            Self::Recovery => "recovery",
-            Self::ForumSync => "forum-sync",
-            Self::OperationsAlert => "operations-alert",
-        }
+label_enum! {
+    [pub(super), pub(super) ALL]
+    /// 业务指标允许的固定事件集合；不接受请求、用户、拍品或外部服务返回的动态值作为 label。
+    /// 更细的业务审计应读取数据库事实和审计记录，而不是扩张 label 基数。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum BusinessEvent {
+        Bid => "bid",
+        Proxy => "proxy",
+        MailIntake => "mail-intake",
+        MailDelivery => "mail-delivery",
+        AuctionLifecycle => "auction-lifecycle",
+        /// 结算阶段已从拍卖主循环拆为独立任务，单独计数轮次与结果。
+        Settlement => "settlement",
+        Fulfillment => "fulfillment",
+        /// recovery 退回、重列或退款动作。
+        Recovery => "recovery",
+        ForumSync => "forum-sync",
+        OperationsAlert => "operations-alert",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BusinessOutcome {
-    Success,
-    /// 请求被领域规则、状态或幂等冲突拒绝。
-    Rejected,
-    /// 适配器、存储或外部服务失败。
-    Error,
-}
-
-impl BusinessOutcome {
-    pub(super) const ALL: [Self; 3] = [Self::Success, Self::Rejected, Self::Error];
-
-    pub(super) const fn label(self) -> &'static str {
-        match self {
-            Self::Success => "success",
-            Self::Rejected => "rejected",
-            Self::Error => "error",
-        }
+label_enum! {
+    [pub(super), pub(super) ALL]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum BusinessOutcome {
+        Success => "success",
+        /// 请求被领域规则、状态或幂等冲突拒绝。
+        Rejected => "rejected",
+        /// 适配器、存储或外部服务失败。
+        Error => "error",
     }
 }
 
@@ -147,158 +113,78 @@ pub(super) fn noop_business_recorder() -> Arc<dyn BusinessRecorder> {
     Arc::new(NoopBusinessRecorder)
 }
 
-/// Worker 指标允许的固定循环集合。
-/// 枚举会被映射到固定 label，调用方不能把用户输入、数据库主键或外部错误文本带入指标。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WorkerLoop {
-    MailMain,
-    MailIsekai,
-    /// 主世界独立维护阶段，不映射为业务收件事件。
-    MailMaintenanceMain,
-    /// 异世界独立维护阶段，不映射为业务收件事件。
-    MailMaintenanceIsekai,
-    /// 主世界完整 Read Mail 纯观察，不映射为业务收件事件。
-    MailReadObservationMain,
-    /// 异世界完整 Read Mail 纯观察，不映射为业务收件事件。
-    MailReadObservationIsekai,
-    Delivery,
-    Auction,
-    /// 结算阶段独立循环：结算耗时不再推迟另一世界的生命周期与慢速代理推进。
-    Settlement,
-    /// 结算履约准备与对账。
-    AuctionFulfillment,
-    AuctionRecovery,
-    Forum,
-    OperationsAlertScan,
-    OperationsAlertDispatch,
-    OperationsAlertReconcile,
-    /// 卖方汇总与换季提醒的玩家通知扫描。
-    PlayerNotifications,
-    /// 一口价挂单的装备解析。
-    ConsignmentResolve,
-    /// 一口价挂单的清退补扫和租约回收。
-    ConsignmentMaintenance,
-    /// 一口价挂单的登记准入心跳。
-    ConsignmentReadiness,
-}
-
-impl WorkerLoop {
-    /// 初始化固定循环的零值序列，不接收运行时 label。
-    pub(super) const ALL: [Self; 19] = [
-        Self::MailMain,
-        Self::MailIsekai,
-        Self::MailMaintenanceMain,
-        Self::MailMaintenanceIsekai,
-        Self::MailReadObservationMain,
-        Self::MailReadObservationIsekai,
-        Self::Delivery,
-        Self::Auction,
-        Self::Settlement,
-        Self::AuctionFulfillment,
-        Self::AuctionRecovery,
-        Self::Forum,
-        Self::OperationsAlertScan,
-        Self::OperationsAlertDispatch,
-        Self::OperationsAlertReconcile,
-        Self::PlayerNotifications,
-        Self::ConsignmentResolve,
-        Self::ConsignmentMaintenance,
-        Self::ConsignmentReadiness,
-    ];
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::MailMain => "mail-main",
-            Self::MailIsekai => "mail-isekai",
-            Self::MailMaintenanceMain => "mail-maintenance-main",
-            Self::MailMaintenanceIsekai => "mail-maintenance-isekai",
-            Self::MailReadObservationMain => "mail-read-observation-main",
-            Self::MailReadObservationIsekai => "mail-read-observation-isekai",
-            Self::Delivery => "delivery",
-            Self::Auction => "auction",
-            Self::Settlement => "settlement",
-            Self::AuctionFulfillment => "auction-fulfillment",
-            Self::AuctionRecovery => "auction-recovery",
-            Self::Forum => "forum",
-            Self::OperationsAlertScan => "operations-alert-scan",
-            Self::OperationsAlertDispatch => "operations-alert-dispatch",
-            Self::OperationsAlertReconcile => "operations-alert-reconcile",
-            Self::PlayerNotifications => "player-notifications",
-            Self::ConsignmentResolve => "consignment-resolve",
-            Self::ConsignmentMaintenance => "consignment-maintenance",
-            Self::ConsignmentReadiness => "consignment-readiness",
-        }
+label_enum! {
+    [pub, pub(super) ALL]
+    /// Worker 指标允许的固定循环集合。
+    /// 枚举会被映射到固定 label，调用方不能把用户输入、数据库主键或外部错误文本带入指标。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum WorkerLoop {
+        MailMain => "mail-main",
+        MailIsekai => "mail-isekai",
+        /// 主世界独立维护阶段，不映射为业务收件事件。
+        MailMaintenanceMain => "mail-maintenance-main",
+        /// 异世界独立维护阶段，不映射为业务收件事件。
+        MailMaintenanceIsekai => "mail-maintenance-isekai",
+        /// 主世界完整 Read Mail 纯观察，不映射为业务收件事件。
+        MailReadObservationMain => "mail-read-observation-main",
+        /// 异世界完整 Read Mail 纯观察，不映射为业务收件事件。
+        MailReadObservationIsekai => "mail-read-observation-isekai",
+        Delivery => "delivery",
+        Auction => "auction",
+        /// 结算阶段独立循环：结算耗时不再推迟另一世界的生命周期与慢速代理推进。
+        Settlement => "settlement",
+        /// 结算履约准备与对账。
+        AuctionFulfillment => "auction-fulfillment",
+        AuctionRecovery => "auction-recovery",
+        Forum => "forum",
+        OperationsAlertScan => "operations-alert-scan",
+        OperationsAlertDispatch => "operations-alert-dispatch",
+        OperationsAlertReconcile => "operations-alert-reconcile",
+        /// 卖方汇总与换季提醒的玩家通知扫描。
+        PlayerNotifications => "player-notifications",
+        /// 一口价挂单的装备解析。
+        ConsignmentResolve => "consignment-resolve",
+        /// 一口价挂单的清退补扫和租约回收。
+        ConsignmentMaintenance => "consignment-maintenance",
+        /// 一口价挂单的登记准入心跳。
+        ConsignmentReadiness => "consignment-readiness",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WorkerResult {
-    Success,
-    /// 本轮遇到错误并已按所属 owner 记录。
-    Error,
-    /// 本轮被取消或任务 join 未完成。
-    Canceled,
-}
-
-impl WorkerResult {
-    pub(super) const fn label(self) -> &'static str {
-        match self {
-            Self::Success => "success",
-            Self::Error => "error",
-            Self::Canceled => "canceled",
-        }
+label_enum! {
+    [pub(super)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum WorkerResult {
+        Success => "success",
+        /// 本轮遇到错误并已按所属 owner 记录。
+        Error => "error",
+        /// 本轮被取消或任务 join 未完成。
+        Canceled => "canceled",
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WorkerRetryKind {
-    Inline,
-    /// 通过数据库 lease/next_attempt_at 持久化后重试。
-    Persisted,
-}
-
-impl WorkerRetryKind {
-    pub(super) const fn label(self) -> &'static str {
-        match self {
-            Self::Inline => "inline",
-            Self::Persisted => "persisted",
-        }
+label_enum! {
+    [pub(super)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum WorkerRetryKind {
+        Inline => "inline",
+        /// 通过数据库 lease/next_attempt_at 持久化后重试。
+        Persisted => "persisted",
     }
 }
 
-/// 工作项 panic 的固定 owner；不接受工作项 ID 或动态指标 label。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WorkerPanicOwner {
-    Lifecycle,
-    Settlement,
-    SlowProxy,
-    Fulfillment,
-    RecoveryAction,
-    Delivery,
-    CriticalLoop,
-}
-
-impl WorkerPanicOwner {
-    pub const ALL: [Self; 7] = [
-        Self::Lifecycle,
-        Self::Settlement,
-        Self::SlowProxy,
-        Self::Fulfillment,
-        Self::RecoveryAction,
-        Self::Delivery,
-        Self::CriticalLoop,
-    ];
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Lifecycle => "lifecycle",
-            Self::Settlement => "settlement",
-            Self::SlowProxy => "slow_proxy",
-            Self::Fulfillment => "fulfillment",
-            Self::RecoveryAction => "recovery_action",
-            Self::Delivery => "delivery",
-            Self::CriticalLoop => "critical_loop",
-        }
+label_enum! {
+    [pub, pub ALL]
+    /// 工作项 panic 的固定 owner；不接受工作项 ID 或动态指标 label。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum WorkerPanicOwner {
+        Lifecycle => "lifecycle",
+        Settlement => "settlement",
+        SlowProxy => "slow_proxy",
+        Fulfillment => "fulfillment",
+        RecoveryAction => "recovery_action",
+        Delivery => "delivery",
+        CriticalLoop => "critical_loop",
     }
 }
 

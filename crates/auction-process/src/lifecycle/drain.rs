@@ -169,3 +169,108 @@ impl DrainActivity {
         if self.is_cancelled() { Poll::Ready(()) } else { Poll::Pending }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::future::Future;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::task::{Context, Waker};
+
+    use super::{DrainActivityObserver, DrainCoordinator};
+
+    #[derive(Default)]
+    struct Recorder {
+        entered: AtomicUsize,
+        released: Mutex<Vec<bool>>,
+        panic_on_enter: AtomicBool,
+    }
+
+    impl DrainActivityObserver for Recorder {
+        fn entered(&self) {
+            self.entered.fetch_add(1, Ordering::SeqCst);
+            assert!(!self.panic_on_enter.load(Ordering::SeqCst), "观察者故意失败");
+        }
+        fn released(&self, persisted: bool) {
+            self.released.lock().unwrap().push(persisted);
+        }
+    }
+
+    fn is_ready(future: impl Future<Output = ()>) -> bool {
+        let mut future = std::pin::pin!(future);
+        future.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_ready()
+    }
+
+    // 关闭后不再放行新的关键段；准备期活动被取消，且已登记的活动不被取消、继续阻止排空结束。
+    #[test]
+    fn close_stops_admission_but_registered_activity_keeps_draining() {
+        let coordinator = DrainCoordinator::default();
+        let recorder = Arc::new(Recorder::default());
+        let entered = coordinator.activity(recorder.clone());
+        let preparing = coordinator.activity(recorder.clone());
+        assert!(entered.enter_critical());
+        assert!(!is_ready(coordinator.wait_critical()));
+
+        coordinator.close();
+        assert!(!entered.is_cancelled(), "已登记的关键段不得被取消");
+        assert!(preparing.is_cancelled());
+        assert!(!preparing.enter_critical(), "关闭后不得再进入关键段");
+        assert!(!coordinator.activity(recorder.clone()).enter_critical());
+        assert!(!is_ready(coordinator.wait_critical()), "关键段未结束，排空不得返回");
+
+        entered.complete();
+        assert!(is_ready(coordinator.wait_critical()));
+        assert_eq!(*recorder.released.lock().unwrap(), [true]);
+    }
+
+    // 丢弃未确认提交的活动只记 persisted=false，且计数归零；完成后再进入一律失败。
+    #[test]
+    fn dropping_without_complete_reports_unpersisted_and_releases_the_count() {
+        let coordinator = DrainCoordinator::default();
+        let recorder = Arc::new(Recorder::default());
+        let activity = coordinator.activity(recorder.clone());
+        assert!(activity.enter_critical());
+        assert!(activity.enter_critical(), "重复进入是幂等的，计数只加一次");
+        assert_eq!(recorder.entered.load(Ordering::SeqCst), 1);
+        drop(activity);
+        assert!(is_ready(coordinator.wait_critical()));
+        assert_eq!(*recorder.released.lock().unwrap(), [false]);
+
+        let done = coordinator.activity(recorder);
+        done.complete();
+        assert!(!done.enter_critical());
+    }
+
+    // 观察者在登记时 panic：计数与阶段回滚后原样继续 panic，不留下永久阻塞的活动。
+    #[test]
+    fn observer_panic_rolls_back_registration_and_propagates() {
+        let coordinator = DrainCoordinator::default();
+        let recorder = Arc::new(Recorder::default());
+        recorder.panic_on_enter.store(true, Ordering::SeqCst);
+        let activity = coordinator.activity(recorder.clone());
+        let result = catch_unwind(AssertUnwindSafe(|| activity.enter_critical()));
+        assert!(result.is_err());
+        assert!(is_ready(coordinator.wait_critical()), "回滚后活动计数应为零");
+
+        recorder.panic_on_enter.store(false, Ordering::SeqCst);
+        assert!(activity.enter_critical(), "回滚后阶段回到准备期，可重新进入");
+    }
+
+    // 准备期的取消唤醒不被吞掉；已登记的活动永不因关闭通知而取消。
+    #[test]
+    fn poll_cancelled_reports_close_only_for_preparing_activity() {
+        let coordinator = DrainCoordinator::default();
+        let recorder = Arc::new(Recorder::default());
+        let preparing = coordinator.activity(recorder.clone());
+        let entered = coordinator.activity(recorder);
+        assert!(entered.enter_critical());
+        let mut context = Context::from_waker(Waker::noop());
+        assert!(preparing.poll_cancelled(&mut context).is_pending());
+        assert!(entered.poll_cancelled(&mut context).is_pending());
+
+        coordinator.close();
+        assert!(preparing.poll_cancelled(&mut context).is_ready());
+        assert!(entered.poll_cancelled(&mut context).is_pending());
+    }
+}

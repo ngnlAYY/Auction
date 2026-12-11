@@ -52,10 +52,8 @@ json_object! {
         pub schema_version: u16,
         pub operation: RelistOperationV2,
         pub disposition: RelistDispositionV2,
-        #[serde(deserialize_with = "uuid")]
-        pub command_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub listing_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub command_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub listing_id: Uuid,
         pub listing_version: ListingVersion,
         pub state: ListingStateV2,
         pub price: ListingPrice,
@@ -84,15 +82,11 @@ json_object! {
     /// 卖家本人可查的损失回执：编号、当前状态与最近一份回执。
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct SellerLossCaseV2 {
-        #[serde(deserialize_with = "uuid")]
-        pub position_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub loss_case_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub position_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub loss_case_id: Uuid,
         pub state: LossCaseState,
-        #[serde(deserialize_with = "timestamp")]
-        pub recorded_at: Timestamp,
-        #[serde(deserialize_with = "uuid")]
-        pub receipt_id: Uuid,
+        #[serde(deserialize_with = "timestamp")] pub recorded_at: Timestamp,
+        #[serde(deserialize_with = "uuid")] pub receipt_id: Uuid,
     } => validate
 }
 

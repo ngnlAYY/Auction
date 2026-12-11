@@ -1,5 +1,7 @@
 //! 数据库观测的固定标签；不接受业务标识、SQL 或错误正文。
 
+use crate::metrics::label_enum::label_enum;
+
 /// 数据库事务 owner 初始闭集。
 #[derive(Debug, Clone, Copy)]
 pub enum DatabaseTransactionOwner {
@@ -65,96 +67,59 @@ impl DatabaseTransactionOwner {
     }
 }
 
-/// 只使用事务内已读取的拍卖状态；拿到快照前保留 unknown。
-#[derive(Debug, Clone, Copy)]
-pub enum DatabaseTransactionPhase {
-    Final,
-    NonFinal,
-    Unknown,
-    NotApplicable,
-}
-
-impl DatabaseTransactionPhase {
-    pub(super) const fn label(self) -> &'static str {
-        match self {
-            Self::Final => "final",
-            Self::NonFinal => "non_final",
-            Self::Unknown => "unknown",
-            Self::NotApplicable => "not_applicable",
-        }
+label_enum! {
+    [pub(super)]
+    /// 只使用事务内已读取的拍卖状态；拿到快照前保留 unknown。
+    #[derive(Debug, Clone, Copy)]
+    pub enum DatabaseTransactionPhase {
+        Final => "final",
+        NonFinal => "non_final",
+        Unknown => "unknown",
+        NotApplicable => "not_applicable",
     }
 }
 
-/// 明确中止的冲突种类；不扩大事务重试白名单。
-#[derive(Debug, Clone, Copy)]
-pub(super) enum ConflictKind {
-    SerializationFailure,
-    Deadlock,
-}
-
-impl ConflictKind {
-    pub(super) const fn label(self) -> &'static str {
-        match self {
-            Self::SerializationFailure => "serialization_failure",
-            Self::Deadlock => "deadlock",
-        }
+label_enum! {
+    [pub(super)]
+    /// 明确中止的冲突种类；不扩大事务重试白名单。
+    #[derive(Debug, Clone, Copy)]
+    pub(super) enum ConflictKind {
+        SerializationFailure => "serialization_failure",
+        Deadlock => "deadlock",
     }
 }
 
-/// 只对明确报错的序号分配点归因；COMMIT 冲突不能猜测来源。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DatabaseConflictSite {
-    RealtimeSequence,
-    Other,
-    Unknown,
-}
-
-impl DatabaseConflictSite {
-    pub(super) const fn label(self) -> &'static str {
-        match self {
-            Self::RealtimeSequence => "realtime_sequence",
-            Self::Other => "other",
-            Self::Unknown => "unknown",
-        }
+label_enum! {
+    [pub(super)]
+    /// 只对明确报错的序号分配点归因；COMMIT 冲突不能猜测来源。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum DatabaseConflictSite {
+        RealtimeSequence => "realtime_sequence",
+        Other => "other",
+        Unknown => "unknown",
     }
 }
 
-/// 长期借出的连接单列占用，不混入普通 Worker 循环持有时长。
-#[derive(Debug, Clone, Copy)]
-pub enum DatabaseReservedPurpose {
-    MailOwnership,
-    ForumOwnership,
-    RealtimeOwnership,
-    DeliveryListener,
-}
-
-impl DatabaseReservedPurpose {
-    pub(super) const fn label(self) -> &'static str {
-        match self {
-            Self::MailOwnership => "mail_ownership",
-            Self::ForumOwnership => "forum_ownership",
-            Self::RealtimeOwnership => "realtime_ownership",
-            Self::DeliveryListener => "delivery_listener",
-        }
+label_enum! {
+    [pub(super)]
+    /// 长期借出的连接单列占用，不混入普通 Worker 循环持有时长。
+    #[derive(Debug, Clone, Copy)]
+    pub enum DatabaseReservedPurpose {
+        MailOwnership => "mail_ownership",
+        ForumOwnership => "forum_ownership",
+        RealtimeOwnership => "realtime_ownership",
+        DeliveryListener => "delivery_listener",
     }
 }
 
-/// 单次获取连接的实际结果；取消与超时分开计量。
-#[derive(Debug, Clone, Copy)]
-pub enum DatabaseAcquireOutcome {
-    Success,
-    Timeout,
-    Error,
-    Canceled,
-}
-
-impl DatabaseAcquireOutcome {
-    pub(super) const fn label(self) -> &'static str {
-        match self {
-            Self::Success => "success",
-            Self::Timeout => "timeout",
-            Self::Error => "error",
-            Self::Canceled => "canceled",
-        }
+label_enum! {
+    [pub(super)]
+    /// 单次获取连接的实际结果；取消与超时分开计量。
+    #[derive(Debug, Clone, Copy)]
+    pub enum DatabaseAcquireOutcome {
+        Success => "success",
+        Timeout => "timeout",
+        Error => "error",
+        Canceled => "canceled",
     }
 }

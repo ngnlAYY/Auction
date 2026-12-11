@@ -117,8 +117,7 @@ json_object! {
         pub schema_version: u16,
         pub operation: OwnedCommandOperationV2,
         pub disposition: RejectedDispositionV2,
-        #[serde(deserialize_with = "uuid")]
-        pub command_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub command_id: Uuid,
         pub code: OwnedCommandRejectionCodeV2,
         /// 首次响应的 HTTP 状态。
         pub http_status: i64,

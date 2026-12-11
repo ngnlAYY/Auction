@@ -37,17 +37,13 @@ mod tests {
 
     #[test]
     fn default_baseline_shadows_audit_failures() {
-        let config = ReadinessConfig::default();
-        // 默认影子观察，classified 须由用户显式切换。
-        assert_eq!(config.audit_failure_mode, AuditFailureMode::Shadow);
-        assert_eq!(config.migration_compatibility_mode, MigrationCompatibilityMode::Shadow);
-        assert!(config.cache_enabled);
-    }
-
-    #[test]
-    fn omitted_audit_mode_uses_the_shadow_field_default() {
-        let config: ReadinessConfig = toml::from_str("").expect("空表必须全部取默认值");
-        assert_eq!(config.audit_failure_mode, AuditFailureMode::Shadow);
+        // 默认影子观察，classified 须由用户显式切换；省略字段与 Default 同值。
+        let omitted: ReadinessConfig = toml::from_str("").expect("空表必须全部取默认值");
+        for config in [ReadinessConfig::default(), omitted] {
+            assert_eq!(config.audit_failure_mode, AuditFailureMode::Shadow);
+            assert_eq!(config.migration_compatibility_mode, MigrationCompatibilityMode::Shadow);
+            assert!(config.cache_enabled);
+        }
     }
 
     #[test]

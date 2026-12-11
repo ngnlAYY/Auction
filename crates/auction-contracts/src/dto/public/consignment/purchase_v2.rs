@@ -106,21 +106,17 @@ json_object! {
         pub schema_version: u16,
         pub operation: PurchaseOperationV2,
         pub disposition: PurchaseDispositionV2,
-        #[serde(deserialize_with = "uuid")]
-        pub command_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub listing_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub command_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub listing_id: Uuid,
         pub listing_version: ListingVersion,
         pub state: ListingStateV2,
-        #[serde(deserialize_with = "uuid")]
-        pub contract_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub contract_id: Uuid,
         #[serde(
             deserialize_with = "positive_version",
             serialize_with = "serialize_positive_version"
         )]
         pub contract_version: i64,
-        #[serde(deserialize_with = "uuid")]
-        pub equipment_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub equipment_id: Uuid,
         pub world: ListingWorld,
         pub price: ListingPrice,
         pub order_state: OrderStateV2,

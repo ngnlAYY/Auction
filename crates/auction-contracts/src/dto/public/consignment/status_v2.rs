@@ -39,10 +39,8 @@ json_object! {
         pub mail_ready: bool,
         pub purchase_ready: bool,
         pub season_state: SeasonStateV2,
-        #[serde(deserialize_with = "optional_timestamp")]
-        pub cutoff_at: Option<Timestamp>,
-        #[serde(deserialize_with = "optional_timestamp")]
-        pub season_end_at: Option<Timestamp>,
+        #[serde(deserialize_with = "optional_timestamp")] pub cutoff_at: Option<Timestamp>,
+        #[serde(deserialize_with = "optional_timestamp")] pub season_end_at: Option<Timestamp>,
     } => validate
 }
 

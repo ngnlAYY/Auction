@@ -27,12 +27,10 @@ json_object! {
             serialize_with = "serialize_integer::<MAX_LOOKUP_ATTEMPTS, MAX_LOOKUP_ATTEMPTS, _>"
         )]
         pub max_attempts: i64,
-        #[serde(deserialize_with = "optional_timestamp")]
-        pub next_attempt_at: Option<Timestamp>,
+        #[serde(deserialize_with = "optional_timestamp")] pub next_attempt_at: Option<Timestamp>,
         #[serde(deserialize_with = "deserialize_required_option")]
         pub last_reason: Option<LookupReason>,
         pub paused: bool,
-        #[serde(deserialize_with = "timestamp")]
-        pub deadline_at: Timestamp,
+        #[serde(deserialize_with = "timestamp")] pub deadline_at: Timestamp,
     }
 }

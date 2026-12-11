@@ -5,6 +5,7 @@ use std::net::SocketAddr;
 use auction_application::core::IpCidr;
 use url::Url;
 
+use super::range::in_range;
 use crate::settings::errors::ConfigError;
 use crate::settings::{HttpSecurityConfig, RealtimeConfig, RoleSessionConfig, SessionConfig};
 
@@ -12,28 +13,16 @@ use crate::settings::{HttpSecurityConfig, RealtimeConfig, RoleSessionConfig, Ses
 pub(crate) const MAX_ANONYMOUS_READ_CONCURRENCY: u32 = 256;
 
 pub(crate) fn validate_http_security(config: &HttpSecurityConfig) -> Result<(), ConfigError> {
-    if config.login_rate_limit == 0 || config.login_rate_limit > 10_000 {
-        return Err(ConfigError::InvalidHttpSecurity("login_rate_limit 必须位于 1 至 10000"));
-    }
-    if config.mutation_rate_limit == 0 || config.mutation_rate_limit > 10_000 {
-        return Err(ConfigError::InvalidHttpSecurity("mutation_rate_limit 必须位于 1 至 10000"));
-    }
+    in_range!(InvalidHttpSecurity, config.login_rate_limit, 1, 10000);
+    in_range!(InvalidHttpSecurity, config.mutation_rate_limit, 1, 10000);
     // 不变量 6：显式值越界（含 0）加载期失败关闭；省略表示沿用 mutation 上限，不在此处替换。
     if config.session_failure_rate_limit.is_some_and(|value| !(1..=10_000).contains(&value)) {
         return Err(ConfigError::InvalidHttpSecurity(
             "session_failure_rate_limit 必须位于 1 至 10000",
         ));
     }
-    if config.anonymous_read_rate_limit == 0 || config.anonymous_read_rate_limit > 10_000 {
-        return Err(ConfigError::InvalidHttpSecurity(
-            "anonymous_read_rate_limit 必须位于 1 至 10000",
-        ));
-    }
-    if !(1..=1000).contains(&config.anonymous_listing_rate_limit) {
-        return Err(ConfigError::InvalidHttpSecurity(
-            "anonymous_listing_rate_limit 必须位于 1 至 1000",
-        ));
-    }
+    in_range!(InvalidHttpSecurity, config.anonymous_read_rate_limit, 1, 10000);
+    in_range!(InvalidHttpSecurity, config.anonymous_listing_rate_limit, 1, 1000);
     if config
         .anonymous_read_concurrency
         .is_some_and(|value| !(1..=MAX_ANONYMOUS_READ_CONCURRENCY).contains(&value))
@@ -42,14 +31,8 @@ pub(crate) fn validate_http_security(config: &HttpSecurityConfig) -> Result<(), 
             "anonymous_read_concurrency 必须位于 1 至 256",
         ));
     }
-    if !(1..=3600).contains(&config.rate_limit_window_seconds) {
-        return Err(ConfigError::InvalidHttpSecurity(
-            "rate_limit_window_seconds 必须位于 1 至 3600",
-        ));
-    }
-    if !(1..=120).contains(&config.request_timeout_seconds) {
-        return Err(ConfigError::InvalidHttpSecurity("request_timeout_seconds 必须位于 1 至 120"));
-    }
+    in_range!(InvalidHttpSecurity, config.rate_limit_window_seconds, 1, 3600);
+    in_range!(InvalidHttpSecurity, config.request_timeout_seconds, 1, 120);
     if config.trusted_proxy_cidrs.len() > 64 {
         return Err(ConfigError::InvalidHttpSecurity("trusted_proxy_cidrs 最多包含 64 个网段"));
     }
@@ -142,18 +125,10 @@ pub(crate) fn validate_realtime(config: &RealtimeConfig) -> Result<(), ConfigErr
             "consumer_key 必须是 1 至 128 字节的无控制字符标识",
         ));
     }
-    if config.poll_interval_millis == 0 || config.poll_interval_millis > 60_000 {
-        return Err(ConfigError::InvalidRealtimeConfig("poll_interval_millis 必须位于 1 至 60000"));
-    }
-    if config.stream_batch_size == 0 || config.stream_batch_size > 200 {
-        return Err(ConfigError::InvalidRealtimeConfig("stream_batch_size 必须位于 1 至 200"));
-    }
-    if config.event_batch_size == 0 || config.event_batch_size > 200 {
-        return Err(ConfigError::InvalidRealtimeConfig("event_batch_size 必须位于 1 至 200"));
-    }
-    if config.client_buffer == 0 || config.client_buffer > 1024 {
-        return Err(ConfigError::InvalidRealtimeConfig("client_buffer 必须位于 1 至 1024"));
-    }
+    in_range!(InvalidRealtimeConfig, config.poll_interval_millis, 1, 60000);
+    in_range!(InvalidRealtimeConfig, config.stream_batch_size, 1, 200);
+    in_range!(InvalidRealtimeConfig, config.event_batch_size, 1, 200);
+    in_range!(InvalidRealtimeConfig, config.client_buffer, 1, 1024);
     Ok(())
 }
 
@@ -168,9 +143,7 @@ pub(crate) fn validate_role_session(config: &RoleSessionConfig) -> Result<(), Co
 }
 
 pub(crate) fn validate_session(config: &SessionConfig) -> Result<(), ConfigError> {
-    if !(60..=24 * 60 * 60).contains(&config.idle_ttl_seconds) {
-        return Err(ConfigError::InvalidSessionConfig("idle_ttl_seconds 必须位于 60 至 86400"));
-    }
+    in_range!(InvalidSessionConfig, config.idle_ttl_seconds, 60, 86400);
     if config.absolute_ttl_seconds < config.idle_ttl_seconds
         || config.absolute_ttl_seconds > 30 * 24 * 60 * 60
     {
@@ -182,15 +155,47 @@ pub(crate) fn validate_session(config: &SessionConfig) -> Result<(), ConfigError
 }
 
 fn validate_max_public_sessions(max_public_sessions: u32) -> Result<(), ConfigError> {
-    if max_public_sessions == 0 || max_public_sessions > 100 {
-        return Err(ConfigError::InvalidSessionConfig("max_public_sessions 必须位于 1 至 100"));
-    }
+    in_range!(InvalidSessionConfig, max_public_sessions, 1, 100);
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // 网段必须是规范写法且不重复；origin 白名单必须是唯一的精确 scheme+host，不接受路径与重复。
+    #[test]
+    fn proxy_cidrs_and_allowed_origins_must_be_canonical_and_unique() {
+        let base =
+            HttpSecurityConfig { allowed_origins_enabled: false, ..HttpSecurityConfig::default() };
+        for (cidrs, accepted) in [
+            (vec!["10.0.0.0/8"], true),
+            (vec!["10.0.0.1/8"], false),
+            (vec!["10.0.0.0/8", "10.0.0.0/8"], false),
+            (vec!["not-a-cidr"], false),
+        ] {
+            let config = HttpSecurityConfig {
+                trusted_proxy_cidrs: cidrs.iter().map(|value| (*value).to_owned()).collect(),
+                ..base.clone()
+            };
+            assert_eq!(validate_http_security(&config).is_ok(), accepted, "{cidrs:?}");
+        }
+        for (origins, accepted) in [
+            (vec!["https://a.example"], true),
+            (vec!["https://a.example/"], true),
+            (vec!["https://a.example", "https://a.example/"], false),
+            (vec!["https://a.example/path"], false),
+            (vec!["ftp://a.example"], false),
+            (vec![], false),
+        ] {
+            let config = HttpSecurityConfig {
+                allowed_origins_enabled: true,
+                allowed_origins: origins.iter().map(|value| (*value).to_owned()).collect(),
+                ..base.clone()
+            };
+            assert_eq!(validate_http_security(&config).is_ok(), accepted, "{origins:?}");
+        }
+    }
 
     #[test]
     fn trusted_proxy_cidrs_reject_universal_trust() {

@@ -55,37 +55,28 @@ json_object! {
     /// 读侧展示的一条砍价记录。
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct ListingOfferDto {
-        #[serde(deserialize_with = "uuid")]
-        pub offer_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub listing_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub offer_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub listing_id: Uuid,
         pub world_id: ListingWorld,
         pub external_equipment_id: String,
         pub equipment_name: String,
         pub listing_mode: ListingMode,
         pub listing_price: ListingPrice,
-        #[serde(deserialize_with = "uuid")]
-        pub buyer_user_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub buyer_user_id: Uuid,
         pub buyer_name: String,
-        #[serde(deserialize_with = "uuid")]
-        pub seller_user_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub seller_user_id: Uuid,
         pub seller_name: String,
         pub offered_price: ListingPrice,
-        #[serde(deserialize_with = "deserialize_required_option")]
-        pub note: Option<String>,
+        #[serde(deserialize_with = "deserialize_required_option")] pub note: Option<String>,
         pub state: OfferStateDto,
         #[serde(deserialize_with = "deserialize_required_option")]
         pub decision_note: Option<String>,
         #[serde(deserialize_with = "deserialize_required_option")]
         pub cancel_reason: Option<OfferCancelReasonDto>,
-        #[serde(deserialize_with = "required_option_uuid")]
-        pub contract_id: Option<Uuid>,
-        #[serde(deserialize_with = "timestamp")]
-        pub expires_at: Timestamp,
-        #[serde(deserialize_with = "timestamp")]
-        pub created_at: Timestamp,
-        #[serde(deserialize_with = "optional_timestamp")]
-        pub decided_at: Option<Timestamp>,
+        #[serde(deserialize_with = "required_option_uuid")] pub contract_id: Option<Uuid>,
+        #[serde(deserialize_with = "timestamp")] pub expires_at: Timestamp,
+        #[serde(deserialize_with = "timestamp")] pub created_at: Timestamp,
+        #[serde(deserialize_with = "optional_timestamp")] pub decided_at: Option<Timestamp>,
     } => validate
 }
 
@@ -121,8 +112,7 @@ json_object! {
     /// 挂单下对当前用户可见的砍价列表。
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct ListingOffersResponse {
-        #[serde(deserialize_with = "uuid")]
-        pub listing_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub listing_id: Uuid,
         pub offers: Vec<ListingOfferDto>,
     } => validate
 }
@@ -182,15 +172,11 @@ json_object! {
         pub schema_version: u16,
         pub operation: CreateOfferOperationDto,
         pub disposition: CreateOfferDispositionDto,
-        #[serde(deserialize_with = "uuid")]
-        pub command_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub listing_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub offer_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub command_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub listing_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub offer_id: Uuid,
         pub offered_price: ListingPrice,
-        #[serde(deserialize_with = "timestamp")]
-        pub expires_at: Timestamp,
+        #[serde(deserialize_with = "timestamp")] pub expires_at: Timestamp,
     } => validate
 }
 
@@ -254,12 +240,9 @@ json_object! {
         pub schema_version: u16,
         pub operation: OfferTransitionOperationDto,
         pub disposition: OfferTransitionDispositionDto,
-        #[serde(deserialize_with = "uuid")]
-        pub command_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub offer_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub listing_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub command_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub offer_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub listing_id: Uuid,
         pub state: OfferStateDto,
     } => validate
 }
@@ -324,23 +307,18 @@ json_object! {
         pub schema_version: u16,
         pub operation: AcceptOfferOperationDto,
         pub disposition: AcceptConsignedDispositionDto,
-        #[serde(deserialize_with = "uuid")]
-        pub command_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub offer_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub listing_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub command_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub offer_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub listing_id: Uuid,
         pub listing_version: ListingVersion,
         pub state: ListingStateV2,
-        #[serde(deserialize_with = "uuid")]
-        pub contract_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub contract_id: Uuid,
         #[serde(
             deserialize_with = "positive_version",
             serialize_with = "serialize_positive_version"
         )]
         pub contract_version: i64,
-        #[serde(deserialize_with = "uuid")]
-        pub equipment_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub equipment_id: Uuid,
         pub world: ListingWorld,
         pub price: ListingPrice,
         pub order_state: OrderStateV2,
@@ -371,12 +349,9 @@ json_object! {
         pub schema_version: u16,
         pub operation: AcceptOfferOperationDto,
         pub disposition: AcceptDirectDispositionDto,
-        #[serde(deserialize_with = "uuid")]
-        pub command_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub offer_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub listing_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub command_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub offer_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub listing_id: Uuid,
         pub state: OfferStateDto,
         pub offered_price: ListingPrice,
     } => validate

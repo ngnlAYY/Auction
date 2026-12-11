@@ -6,40 +6,27 @@
 use std::time::Duration;
 
 use super::DatabaseRecorder;
+use crate::metrics::label_enum::label_enum;
 
-/// 等待阶段：进程内按场次排队，或等待其它实例释放 PostgreSQL 会话级 advisory lock。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BidQueueWaitStage {
-    InProcess,
-    CrossInstance,
-}
-
-impl BidQueueWaitStage {
-    pub(super) const fn label(self) -> &'static str {
-        match self {
-            Self::InProcess => "in_process",
-            Self::CrossInstance => "cross_instance",
-        }
+label_enum! {
+    [pub(super)]
+    /// 等待阶段：进程内按场次排队，或等待其它实例释放 PostgreSQL 会话级 advisory lock。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum BidQueueWaitStage {
+        InProcess => "in_process",
+        CrossInstance => "cross_instance",
     }
 }
 
-/// 一次排队请求的最终结果；取消与超时都按实际发生的事件计数。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BidQueueOutcome {
-    Acquired,
-    TimedOut,
-    Canceled,
-    Failed,
-}
-
-impl BidQueueOutcome {
-    pub(super) const fn label(self) -> &'static str {
-        match self {
-            Self::Acquired => "acquired",
-            Self::TimedOut => "timed_out",
-            Self::Canceled => "canceled",
-            Self::Failed => "failed",
-        }
+label_enum! {
+    [pub(super)]
+    /// 一次排队请求的最终结果；取消与超时都按实际发生的事件计数。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum BidQueueOutcome {
+        Acquired => "acquired",
+        TimedOut => "timed_out",
+        Canceled => "canceled",
+        Failed => "failed",
     }
 }
 

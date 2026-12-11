@@ -151,21 +151,17 @@ json_object! {
     pub enum OrderEvidenceItemV2 {
         /// 派发轮。
         Round {
-            #[serde(deserialize_with = "uuid")]
-            round_id: Uuid,
+            #[serde(deserialize_with = "uuid")] round_id: Uuid,
             #[serde(deserialize_with = "positive_version", serialize_with = "serialize_positive_version")]
             round_number: i64,
             leg: EvidenceLegV2,
             delivery_stage: DeliveryStageV2,
-            #[serde(deserialize_with = "timestamp")]
-            created_at: Timestamp,
+            #[serde(deserialize_with = "timestamp")] created_at: Timestamp,
         },
         /// 派发尝试及其 fence。
         Attempt {
-            #[serde(deserialize_with = "uuid")]
-            attempt_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            round_id: Uuid,
+            #[serde(deserialize_with = "uuid")] attempt_id: Uuid,
+            #[serde(deserialize_with = "uuid")] round_id: Uuid,
             #[serde(deserialize_with = "positive_version", serialize_with = "serialize_positive_version")]
             fence: i64,
             write_started: bool,
@@ -173,26 +169,20 @@ json_object! {
         },
         /// 退件接管。
         ReturnTake {
-            #[serde(deserialize_with = "uuid")]
-            intake_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            work_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            original_round_id: Uuid,
+            #[serde(deserialize_with = "uuid")] intake_id: Uuid,
+            #[serde(deserialize_with = "uuid")] work_id: Uuid,
+            #[serde(deserialize_with = "uuid")] original_round_id: Uuid,
             #[serde(deserialize_with = "required_option_positive", serialize_with = "serialize_option_positive")]
             fence: Option<i64>,
             state: ReturnTakeStateV2,
         },
         /// 远端观察及其结论。
         Observation {
-            #[serde(deserialize_with = "uuid")]
-            observation_id: Uuid,
+            #[serde(deserialize_with = "uuid")] observation_id: Uuid,
             category: ObservationCategoryV2,
             conclusion: ObservationConclusionV2,
-            #[serde(deserialize_with = "sha256_hex")]
-            digest: String,
-            #[serde(deserialize_with = "timestamp")]
-            observed_at: Timestamp,
+            #[serde(deserialize_with = "sha256_hex")] digest: String,
+            #[serde(deserialize_with = "timestamp")] observed_at: Timestamp,
         },
         /// 现金用途。
         CashUse {
@@ -203,32 +193,25 @@ json_object! {
         /// 阻断。
         Blocker {
             blocker: BlockerKindV2,
-            #[serde(deserialize_with = "timestamp")]
-            since: Timestamp,
+            #[serde(deserialize_with = "timestamp")] since: Timestamp,
             resolved: bool,
         },
         /// Sale 封闭事实（恢复段）。
         Closure {
             closure_kind: SaleClosureKindV2,
-            #[serde(deserialize_with = "timestamp")]
-            closed_at: Timestamp,
+            #[serde(deserialize_with = "timestamp")] closed_at: Timestamp,
         },
         /// Admin 处置记录（恢复段）。
         Resolution {
-            #[serde(deserialize_with = "uuid")]
-            resolution_id: Uuid,
+            #[serde(deserialize_with = "uuid")] resolution_id: Uuid,
             action: OrderResolveActionV2,
-            #[serde(deserialize_with = "uuid")]
-            evidence_id: Uuid,
-            #[serde(deserialize_with = "timestamp")]
-            resolved_at: Timestamp,
+            #[serde(deserialize_with = "uuid")] evidence_id: Uuid,
+            #[serde(deserialize_with = "timestamp")] resolved_at: Timestamp,
         },
         /// Admin 排入的复核工作（恢复段）。
         Recheck {
-            #[serde(deserialize_with = "uuid")]
-            work_id: Uuid,
-            #[serde(deserialize_with = "timestamp")]
-            requested_at: Timestamp,
+            #[serde(deserialize_with = "uuid")] work_id: Uuid,
+            #[serde(deserialize_with = "timestamp")] requested_at: Timestamp,
         },
     } => validate
 }

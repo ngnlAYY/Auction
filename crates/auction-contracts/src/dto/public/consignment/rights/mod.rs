@@ -152,10 +152,8 @@ json_object! {
     /// 找回与挑战的同形 202 受理结果：真实、虚拟与未匹配目标字节一致。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct RightChallengeAccepted {
-        #[serde(deserialize_with = "command_uuid")]
-        pub challenge_id: Uuid,
-        #[serde(deserialize_with = "timestamp")]
-        pub expires_at: Timestamp,
+        #[serde(deserialize_with = "command_uuid")] pub challenge_id: Uuid,
+        #[serde(deserialize_with = "timestamp")] pub expires_at: Timestamp,
     }
 }
 
@@ -164,12 +162,10 @@ json_object! {
     /// 核验成功的 200 结果；会话令牌只在 `hv_right` Cookie 里，不在正文。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct RightVerifiedGrant {
-        #[serde(deserialize_with = "uuid")]
-        pub right_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub right_id: Uuid,
         #[serde(deserialize_with = "positive_version", serialize_with = "serialize_positive_version")]
         pub right_version: i64,
-        #[serde(deserialize_with = "timestamp")]
-        pub expires_at: Timestamp,
+        #[serde(deserialize_with = "timestamp")] pub expires_at: Timestamp,
     }
 }
 
@@ -196,8 +192,7 @@ json_object! {
     /// 当前会话对应的权利视图；不含定位符、挑战码或会话令牌。
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct RightViewV2 {
-        #[serde(deserialize_with = "uuid")]
-        pub right_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub right_id: Uuid,
         #[serde(deserialize_with = "positive_version", serialize_with = "serialize_positive_version")]
         pub right_version: i64,
         pub kind: RightKindV2,
@@ -225,10 +220,8 @@ json_object! {
     /// 续办命令的受理与回执：同一命令 ID 重放得到同一份。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct RightClaimReceipt {
-        #[serde(deserialize_with = "command_uuid")]
-        pub command_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub right_id: Uuid,
+        #[serde(deserialize_with = "command_uuid")] pub command_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub right_id: Uuid,
         pub disposition: RightClaimDispositionV2,
     }
 }

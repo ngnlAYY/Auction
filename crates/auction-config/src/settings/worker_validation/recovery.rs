@@ -1,29 +1,18 @@
 //! Recovery Worker 配置的边界校验。
 
 use super::super::{ConfigError, RecoveryWorkerConfig};
+use crate::settings::validation::range::in_range;
 
 pub(crate) fn validate_recovery_worker(config: &RecoveryWorkerConfig) -> Result<(), ConfigError> {
-    if config.batch_limit == 0 || config.batch_limit > 1000 {
-        return Err(ConfigError::InvalidRecoveryWorkerConfig("batch_limit 必须位于 1 至 1000"));
-    }
+    in_range!(InvalidRecoveryWorkerConfig, config.batch_limit, 1, 1000);
     if config.concurrency == 0 || config.concurrency > config.batch_limit {
         return Err(ConfigError::InvalidRecoveryWorkerConfig(
             "concurrency 必须位于 1 至 batch_limit",
         ));
     }
-    if config.poll_interval_seconds == 0 || config.poll_interval_seconds > 86_400 {
-        return Err(ConfigError::InvalidRecoveryWorkerConfig(
-            "poll_interval_seconds 必须位于 1 至 86400",
-        ));
-    }
-    if config.jitter_seconds > 86_400 {
-        return Err(ConfigError::InvalidRecoveryWorkerConfig("jitter_seconds 必须位于 0 至 86400"));
-    }
-    if config.lease_duration_seconds == 0 || config.lease_duration_seconds > 86_400 {
-        return Err(ConfigError::InvalidRecoveryWorkerConfig(
-            "lease_duration_seconds 必须位于 1 至 86400",
-        ));
-    }
+    in_range!(InvalidRecoveryWorkerConfig, config.poll_interval_seconds, 1, 86400);
+    in_range!(InvalidRecoveryWorkerConfig, config.jitter_seconds, 0, 86400);
+    in_range!(InvalidRecoveryWorkerConfig, config.lease_duration_seconds, 1, 86400);
     if config.item_timeout_seconds == 0
         || config.item_timeout_seconds >= config.lease_duration_seconds
     {

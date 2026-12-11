@@ -6,6 +6,7 @@ mod database;
 pub use database::*;
 mod external_client;
 mod http;
+mod label_enum;
 mod mail_scan;
 mod migration;
 mod notification;

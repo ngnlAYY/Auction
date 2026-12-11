@@ -20,40 +20,31 @@ json_object! {
             /// 固定 v2。
             schema_version: u16,
             operation: ConsignmentOperationV2,
-            #[serde(deserialize_with = "uuid")]
-            command_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            listing_id: Uuid,
+            #[serde(deserialize_with = "uuid")] command_id: Uuid,
+            #[serde(deserialize_with = "uuid")] listing_id: Uuid,
             listing_version: ListingVersion,
             state: ListingStateV2,
-            #[serde(deserialize_with = "uuid")]
-            intent_id: Uuid,
+            #[serde(deserialize_with = "uuid")] intent_id: Uuid,
         },
         /// 已在库件直接绑定撤回合同：合同与装备已确定，挂单进入 `withdrawal_pending`。
         WithdrawalAccepted {
             /// 固定 v2。
             schema_version: u16,
             operation: ConsignmentOperationV2,
-            #[serde(deserialize_with = "uuid")]
-            command_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            listing_id: Uuid,
+            #[serde(deserialize_with = "uuid")] command_id: Uuid,
+            #[serde(deserialize_with = "uuid")] listing_id: Uuid,
             listing_version: ListingVersion,
             state: ListingStateV2,
-            #[serde(deserialize_with = "uuid")]
-            contract_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            equipment_id: Uuid,
+            #[serde(deserialize_with = "uuid")] contract_id: Uuid,
+            #[serde(deserialize_with = "uuid")] equipment_id: Uuid,
         },
         /// 未代管件直接关闭。
         Closed {
             /// 固定 v2。
             schema_version: u16,
             operation: ConsignmentOperationV2,
-            #[serde(deserialize_with = "uuid")]
-            command_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            listing_id: Uuid,
+            #[serde(deserialize_with = "uuid")] command_id: Uuid,
+            #[serde(deserialize_with = "uuid")] listing_id: Uuid,
             listing_version: ListingVersion,
             state: ListingStateV2,
         },

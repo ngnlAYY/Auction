@@ -128,15 +128,11 @@ json_object! {
         pub schema_version: u16,
         pub operation: LossCaseOperation,
         pub disposition: LossCaseDisposition,
-        #[serde(deserialize_with = "uuid")]
-        pub command_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub case_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub command_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub case_id: Uuid,
         pub case_version: LossCaseVersion,
-        #[serde(deserialize_with = "uuid")]
-        pub outcome_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub seller_receipt_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub outcome_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub seller_receipt_id: Uuid,
     } => validate
 }
 
@@ -211,21 +207,15 @@ json_object! {
         pub schema_version: u16,
         pub operation: PositionLossOperation,
         pub disposition: PositionLossDisposition,
-        #[serde(deserialize_with = "uuid")]
-        pub command_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub listing_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub command_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub listing_id: Uuid,
         pub listing_version: crate::ListingVersion,
         pub state: crate::ListingStateV2,
-        #[serde(deserialize_with = "uuid")]
-        pub position_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub position_id: Uuid,
         pub position_version: LossCaseVersion,
-        #[serde(deserialize_with = "uuid")]
-        pub loss_fact_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub loss_case_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub seller_receipt_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub loss_fact_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub loss_case_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub seller_receipt_id: Uuid,
     } => validate
 }
 
@@ -256,18 +246,14 @@ json_object! {
     /// 案件的一条追加记录。
     #[derive(Clone, PartialEq, Eq)]
     pub struct AdminLossOutcome {
-        #[serde(deserialize_with = "uuid")]
-        pub outcome_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub outcome_id: Uuid,
         pub case_version: LossCaseVersion,
         pub state: LossCaseState,
-        #[serde(deserialize_with = "required_option_uuid")]
-        pub basis_id: Option<Uuid>,
+        #[serde(deserialize_with = "required_option_uuid")] pub basis_id: Option<Uuid>,
         #[serde(deserialize_with = "optional_loss_note", serialize_with = "serialize_optional_note")]
         pub private_note: Option<String>,
-        #[serde(deserialize_with = "timestamp")]
-        pub occurred_at: Timestamp,
-        #[serde(deserialize_with = "uuid")]
-        pub seller_receipt_id: Uuid,
+        #[serde(deserialize_with = "timestamp")] pub occurred_at: Timestamp,
+        #[serde(deserialize_with = "uuid")] pub seller_receipt_id: Uuid,
     } => validate
 }
 
@@ -322,22 +308,14 @@ json_object! {
     /// Admin 按 position 查到的损失案件；证据只给来源与摘要，不给原文，也没有任何金额字段。
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct AdminLossCase {
-        #[serde(deserialize_with = "uuid")]
-        pub position_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub case_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub loss_fact_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub proof_id: Uuid,
-        #[serde(deserialize_with = "text::<64, _>")]
-        pub proof_source_kind: String,
-        #[serde(deserialize_with = "sha256_hex")]
-        pub proof_digest: String,
-        #[serde(deserialize_with = "uuid")]
-        pub listing_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub seller_user_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub position_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub case_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub loss_fact_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub proof_id: Uuid,
+        #[serde(deserialize_with = "text::<64, _>")] pub proof_source_kind: String,
+        #[serde(deserialize_with = "sha256_hex")] pub proof_digest: String,
+        #[serde(deserialize_with = "uuid")] pub listing_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub seller_user_id: Uuid,
         pub generation: LossCaseVersion,
         pub case_version: LossCaseVersion,
         pub state: LossCaseState,

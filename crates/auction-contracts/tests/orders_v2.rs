@@ -2,6 +2,9 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+#[macro_use]
+mod support;
+
 use auction_contracts::AdminOrderV2;
 use auction_contracts::ApiResponse;
 use auction_contracts::ListingPage;
@@ -11,34 +14,14 @@ use auction_contracts::OrderV2;
 use auction_contracts::PurchaseReceiptV2;
 use auction_contracts::PurchaseRejectionCodeV2;
 use auction_contracts::PurchaseRequestV2;
-use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use serde_json::json;
 
-macro_rules! fixture {
-    ($dir:literal, $name:literal) => {
-        include_str!(concat!("fixtures/", $dir, "/consignment-", $name, ".json"))
-    };
-}
-
-fn decode<T: DeserializeOwned>(fixture: &str) -> T {
-    serde_json::from_str(fixture).expect("订单夹具应可解码")
-}
-
-fn data(fixture: &str) -> Value {
-    decode::<Value>(fixture)["data"].clone()
-}
-
-fn round_trip<T: DeserializeOwned + Serialize>(name: &str, fixture: &str) {
-    let expected: Value = decode(fixture);
-    let actual = serde_json::to_value(decode::<T>(fixture)).expect("DTO 应可序列化");
-    assert!(actual == expected, "夹具 {name} 的往返结果发生变化");
-}
-
-fn rejects<T: DeserializeOwned>(wire: Value, scenario: &str) {
-    assert!(serde_json::from_value::<T>(wire).is_err(), "应拒绝 {scenario}");
-}
+use support::assert_rejects;
+use support::data_of;
+use support::decode;
+use support::round_trip;
 
 fn accepts<T: DeserializeOwned>(wire: Value, scenario: &str) {
     if let Err(error) = serde_json::from_value::<T>(wire) {
@@ -65,54 +48,43 @@ fn keys(value: &Value) -> Vec<String> {
 }
 
 fn buyer() -> Value {
-    data(fixture!("public", "order-v2-buyer"))
+    data_of(public_fixture!("order-v2-buyer"))
 }
 
 fn seller() -> Value {
-    data(fixture!("public", "order-v2-seller"))
+    data_of(public_fixture!("order-v2-seller"))
 }
 
 fn withdrawal() -> Value {
-    data(fixture!("public", "order-v2-withdrawal"))
+    data_of(public_fixture!("order-v2-withdrawal"))
 }
 
 #[test]
 fn order_and_purchase_fixtures_round_trip() {
-    round_trip::<PurchaseRequestV2>(
-        "purchase-request-v2",
-        fixture!("public", "purchase-request-v2"),
+    round_trips!(public PurchaseRequestV2: "purchase-request-v2");
+    round_trips!(public ApiResponse<PurchaseReceiptV2>: "purchase-receipt-v2");
+    round_trips!(public ApiResponse<OrderV2>:
+        "order-v2-buyer",
+        "order-v2-seller",
+        "order-v2-withdrawal",
     );
-    round_trip::<ApiResponse<PurchaseReceiptV2>>(
-        "purchase-receipt-v2",
-        fixture!("public", "purchase-receipt-v2"),
-    );
-    for (name, fixture) in [
-        ("order-v2-buyer", fixture!("public", "order-v2-buyer")),
-        ("order-v2-seller", fixture!("public", "order-v2-seller")),
-        ("order-v2-withdrawal", fixture!("public", "order-v2-withdrawal")),
-    ] {
-        round_trip::<ApiResponse<OrderV2>>(name, fixture);
-    }
-    round_trip::<ApiResponse<ListingPage<OrderV2>>>("orders-v2", fixture!("public", "orders-v2"));
-    round_trip::<ApiResponse<ListingPage<ListingSummaryV2>>>(
-        "listings-v2",
-        fixture!("public", "listings-v2"),
-    );
-    round_trip::<ApiResponse<AdminOrderV2>>("admin order-v2", fixture!("admin", "order-v2"));
+    round_trips!(public ApiResponse<ListingPage<OrderV2>>: "orders-v2");
+    round_trips!(public ApiResponse<ListingPage<ListingSummaryV2>>: "listings-v2");
+    round_trip::<ApiResponse<AdminOrderV2>>("admin order-v2", admin_fixture!("order-v2"));
     round_trip::<ApiResponse<OrderEvidencePageV2>>(
         "admin order-v2-evidence",
-        fixture!("admin", "order-v2-evidence"),
+        admin_fixture!("order-v2-evidence"),
     );
 }
 
 #[test]
 fn purchase_receipt_is_bound_to_command_id_price_and_version() {
-    let request: PurchaseRequestV2 = decode(fixture!("public", "purchase-request-v2"));
-    let receipt: ApiResponse<PurchaseReceiptV2> = decode(fixture!("public", "purchase-receipt-v2"));
+    let request: PurchaseRequestV2 = decode(public_fixture!("purchase-request-v2"));
+    let receipt: ApiResponse<PurchaseReceiptV2> = decode(public_fixture!("purchase-receipt-v2"));
     let receipt = receipt.data;
     assert!(receipt.answers(&request).is_ok());
 
-    let wire = data(fixture!("public", "purchase-receipt-v2"));
+    let wire = data_of(public_fixture!("purchase-receipt-v2"));
     let other_command: PurchaseReceiptV2 = serde_json::from_value(with(
         &wire,
         json!({"command_id": "00000000-0000-4000-8000-00000000ffff"}),
@@ -143,7 +115,7 @@ fn purchase_receipt_is_bound_to_command_id_price_and_version() {
         (json!({"-schema_version": null}), "缺 schema_version"),
         (json!({"seller_name": "FixtureSeller"}), "回执夹带卖家信息"),
     ] {
-        rejects::<PurchaseReceiptV2>(with(&wire, changes), scenario);
+        assert_rejects::<PurchaseReceiptV2>(with(&wire, changes), scenario);
     }
 }
 
@@ -159,12 +131,12 @@ fn purchase_request_requires_uuid_v4_version_and_price() {
         (json!({"-expected_price": null}), "缺预期价"),
         (json!({"buyer_user_id": "00000000-0000-4000-8000-000000000521"}), "请求夹带买家身份"),
     ] {
-        rejects::<PurchaseRequestV2>(with(&request, changes), scenario);
+        assert_rejects::<PurchaseRequestV2>(with(&request, changes), scenario);
     }
 }
 
 fn data_request() -> Value {
-    decode(fixture!("public", "purchase-request-v2"))
+    decode(public_fixture!("purchase-request-v2"))
 }
 
 #[test]
@@ -190,13 +162,13 @@ fn seller_amounts_are_conserved_and_in_range() {
         (json!({"price": null}), "成交订单价格为 null"),
         (json!({"deadline_at": null}), "成交订单缺付款期限"),
     ] {
-        rejects::<OrderV2>(with(&seller(), changes), scenario);
+        assert_rejects::<OrderV2>(with(&seller(), changes), scenario);
     }
     for (changes, scenario) in [
         (json!({"fee": 5, "seller_amount": 96}), "买方视图带私有金额"),
         (json!({"fee": 5}), "买方视图只带手续费"),
     ] {
-        rejects::<OrderV2>(with(&buyer(), changes), scenario);
+        assert_rejects::<OrderV2>(with(&buyer(), changes), scenario);
     }
     for (changes, scenario) in [
         (json!({"price": 101}), "撤回订单带价格"),
@@ -204,17 +176,17 @@ fn seller_amounts_are_conserved_and_in_range() {
         (json!({"fee": 0}), "撤回订单带手续费"),
         (json!({"role": "buyer"}), "撤回订单对买家可见"),
     ] {
-        rejects::<OrderV2>(with(&withdrawal(), changes), scenario);
+        assert_rejects::<OrderV2>(with(&withdrawal(), changes), scenario);
     }
     // Admin 同时看到买卖双方，守恒规则相同。
-    let admin = data(fixture!("admin", "order-v2"));
+    let admin = data_of(admin_fixture!("order-v2"));
     for (changes, scenario) in [
         (json!({"fee": 6}), "Admin F+S 大于 P"),
         (json!({"fee": 101, "seller_amount": 1}), "Admin 手续费吞没价款"),
         (json!({"buyer_user_id": "00000000-0000-4000-8000-000000000522"}), "买家与卖家同账号"),
         (json!({"buyer_user_id": null}), "成交缺买家"),
     ] {
-        rejects::<AdminOrderV2>(with(&admin, changes), scenario);
+        assert_rejects::<AdminOrderV2>(with(&admin, changes), scenario);
     }
 }
 
@@ -244,7 +216,7 @@ fn public_dtos_expose_only_whitelisted_fields() {
     seller_keys.sort_unstable();
     assert_eq!(keys(&seller()), seller_keys);
     assert_eq!(
-        keys(&data(fixture!("public", "purchase-receipt-v2"))),
+        keys(&data_of(public_fixture!("purchase-receipt-v2"))),
         [
             "command_id",
             "contract_id",
@@ -262,7 +234,7 @@ fn public_dtos_expose_only_whitelisted_fields() {
         ]
     );
     // 目录摘要沿用 v2 白名单：无卖家账号、预约码、装备 key。
-    let catalog = data(fixture!("public", "listings-v2"));
+    let catalog = data_of(public_fixture!("listings-v2"));
     assert_eq!(
         keys(&catalog["items"][0]),
         [
@@ -300,22 +272,25 @@ fn public_dtos_expose_only_whitelisted_fields() {
     ] {
         for (name, wire) in [("buyer", buyer()), ("seller", seller()), ("withdrawal", withdrawal())]
         {
-            rejects::<OrderV2>(
+            assert_rejects::<OrderV2>(
                 with(&wire, json!({ private: "x" })),
                 &format!("{name} 订单夹带 {private}"),
             );
         }
-        let receipt = data(fixture!("public", "purchase-receipt-v2"));
-        rejects::<PurchaseReceiptV2>(with(&receipt, json!({ private: "x" })), private);
-        let mut item = data(fixture!("public", "listings-v2"))["items"][0].clone();
+        let receipt = data_of(public_fixture!("purchase-receipt-v2"));
+        assert_rejects::<PurchaseReceiptV2>(with(&receipt, json!({ private: "x" })), private);
+        let mut item = data_of(public_fixture!("listings-v2"))["items"][0].clone();
         item[private] = json!("x");
-        rejects::<ListingSummaryV2>(item, private);
+        assert_rejects::<ListingSummaryV2>(item, private);
     }
     // 目录只能宣告购买动作，且只有 available 可购买。
-    let item = data(fixture!("public", "listings-v2"))["items"][0].clone();
+    let item = data_of(public_fixture!("listings-v2"))["items"][0].clone();
     accepts::<ListingSummaryV2>(item.clone(), "available 且可购买");
-    rejects::<ListingSummaryV2>(with(&item, json!({"allowed_actions": ["withdraw"]})), "私有动作");
-    rejects::<ListingSummaryV2>(
+    assert_rejects::<ListingSummaryV2>(
+        with(&item, json!({"allowed_actions": ["withdraw"]})),
+        "私有动作",
+    );
+    assert_rejects::<ListingSummaryV2>(
         with(&item, json!({"state": "awaiting_deposit", "generation": null})),
         "未代管却可购买",
     );
@@ -323,7 +298,7 @@ fn public_dtos_expose_only_whitelisted_fields() {
 
 #[test]
 fn stage_matrix_is_shared_with_the_domain_projection() {
-    let matrix: Value = decode(fixture!("public", "order-v2-stage-matrix"));
+    let matrix: Value = decode(public_fixture!("order-v2-stage-matrix"));
     let template = |kind: &str| match kind {
         "withdrawal" => withdrawal(),
         _ => seller(),
@@ -342,13 +317,16 @@ fn stage_matrix_is_shared_with_the_domain_projection() {
         accepts::<OrderV2>(stamped(kind, &case["stages"]), case["name"].as_str().unwrap());
     }
     // 订单没有可执行动作。
-    rejects::<OrderV2>(with(&buyer(), json!({"allowed_actions": ["claim"]})), "订单出现动作");
-    rejects::<OrderV2>(with(&buyer(), json!({"order_state": "paid"})), "未知订单态");
+    assert_rejects::<OrderV2>(
+        with(&buyer(), json!({"allowed_actions": ["claim"]})),
+        "订单出现动作",
+    );
+    assert_rejects::<OrderV2>(with(&buyer(), json!({"order_state": "paid"})), "未知订单态");
 }
 
 #[test]
 fn purchase_rejection_codes_match_the_shared_enums() {
-    let enums: Value = decode(fixture!("public", "order-enums-v2"));
+    let enums: Value = decode(public_fixture!("order-enums-v2"));
     for entry in enums["purchase_rejections"].as_array().unwrap() {
         let code: PurchaseRejectionCodeV2 = serde_json::from_value(entry["code"].clone()).unwrap();
         assert_eq!(code.http_status(), entry["status"].as_i64().unwrap(), "{}", entry["code"]);
@@ -358,26 +336,26 @@ fn purchase_rejection_codes_match_the_shared_enums() {
 
 #[test]
 fn admin_evidence_rejects_inconsistent_items() {
-    let page = data(fixture!("admin", "order-v2-evidence"));
+    let page = data_of(admin_fixture!("order-v2-evidence"));
     let item = |index: usize| page["items"][index].clone();
     let evidence = |index: usize, changes: Value| with(&item(index), changes);
-    rejects::<OrderEvidencePageV2>(
+    assert_rejects::<OrderEvidencePageV2>(
         with(&page, json!({"items": [evidence(1, json!({"write_started": false}))]})),
         "起写标记与阶段不一致",
     );
-    rejects::<OrderEvidencePageV2>(
+    assert_rejects::<OrderEvidencePageV2>(
         with(&page, json!({"items": [evidence(2, json!({"fence": 1}))]})),
         "未起写的接管带 fence",
     );
-    rejects::<OrderEvidencePageV2>(
+    assert_rejects::<OrderEvidencePageV2>(
         with(&page, json!({"items": [evidence(2, json!({"state": "write_started"}))]})),
         "已起写的接管缺 fence",
     );
-    rejects::<OrderEvidencePageV2>(
+    assert_rejects::<OrderEvidencePageV2>(
         with(&page, json!({"items": [evidence(5, json!({"mail_body": "x"}))]})),
         "证据夹带原信正文",
     );
-    rejects::<OrderEvidencePageV2>(
+    assert_rejects::<OrderEvidencePageV2>(
         with(&page, json!({"items": [evidence(3, json!({"digest": "A".repeat(64)}))]})),
         "摘要不是小写十六进制",
     );

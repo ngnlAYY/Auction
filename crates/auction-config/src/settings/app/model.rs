@@ -118,6 +118,7 @@ pub(super) struct CommonFileConfig {
     pub(super) web: WebFileConfig,
 }
 
+#[derive(Default)]
 pub(super) struct BuildInput {
     pub(super) database_pool: DatabasePoolConfig,
     pub(super) config_path: Option<PathBuf>,

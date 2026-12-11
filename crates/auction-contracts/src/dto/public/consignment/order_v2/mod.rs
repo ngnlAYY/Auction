@@ -36,14 +36,11 @@ json_object! {
     /// 买方与撤回订单不含私有金额。不得含预约码、装备 key、对方账号或原信正文。
     #[derive(Debug, Clone, PartialEq)]
     pub struct OrderV2 {
-        #[serde(deserialize_with = "uuid")]
-        pub contract_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub contract_id: Uuid,
         pub kind: OrderKindV2,
         pub role: OrderRoleV2,
-        #[serde(deserialize_with = "uuid")]
-        pub listing_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub equipment_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub listing_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub equipment_id: Uuid,
         pub world: ListingWorld,
         pub order_state: OrderStateV2,
         pub delivery_stage: DeliveryStageV2,
@@ -56,10 +53,8 @@ json_object! {
             serialize_with = "serialize_positive_version"
         )]
         pub version: i64,
-        #[serde(deserialize_with = "deserialize_required_option")]
-        pub price: Option<ListingPrice>,
-        #[serde(deserialize_with = "optional_timestamp")]
-        pub deadline_at: Option<Timestamp>,
+        #[serde(deserialize_with = "deserialize_required_option")] pub price: Option<ListingPrice>,
+        #[serde(deserialize_with = "optional_timestamp")] pub deadline_at: Option<Timestamp>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",

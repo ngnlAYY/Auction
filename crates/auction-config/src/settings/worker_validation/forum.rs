@@ -3,6 +3,7 @@
 use url::Url;
 
 use super::super::{ConfigError, ForumSyncWorkerConfig};
+use crate::settings::validation::range::in_range;
 
 pub(crate) fn validate_forum_worker(config: &ForumSyncWorkerConfig) -> Result<(), ConfigError> {
     if !matches!(config.credential_world.as_str(), "main" | "isekai" | "shared") {
@@ -17,30 +18,18 @@ pub(crate) fn validate_forum_worker(config: &ForumSyncWorkerConfig) -> Result<()
             "main_board_id/isekai_board_id 必须是 1 至 10000000 的板块 ID",
         ));
     }
-    if config.batch_size == 0 || config.batch_size > 100 {
-        return Err(ConfigError::InvalidForumConfig("batch_size 必须位于 1 至 100"));
-    }
-    if config.poll_interval_seconds == 0 || config.poll_interval_seconds > 86_400 {
-        return Err(ConfigError::InvalidForumConfig("poll_interval_seconds 必须位于 1 至 86400"));
-    }
-    if config.jitter_seconds > 86_400 {
-        return Err(ConfigError::InvalidForumConfig("jitter_seconds 必须位于 0 至 86400"));
-    }
+    in_range!(InvalidForumConfig, config.batch_size, 1, 100);
+    in_range!(InvalidForumConfig, config.poll_interval_seconds, 1, 86400);
+    in_range!(InvalidForumConfig, config.jitter_seconds, 0, 86400);
     if config.maximum_response_bytes == 0 || config.maximum_response_bytes > 8 * 1024 * 1024 {
         return Err(ConfigError::InvalidForumConfig("maximum_response_bytes 必须位于 1 至 8 MiB"));
     }
-    if !(1..=20).contains(&config.maximum_topic_pages) {
-        return Err(ConfigError::InvalidForumConfig("maximum_topic_pages 必须位于 1 至 20"));
-    }
+    in_range!(InvalidForumConfig, config.maximum_topic_pages, 1, 20);
     if config.minimum_request_interval_millis == 0 {
         return Err(ConfigError::InvalidForumConfig("minimum_request_interval_millis 必须大于零"));
     }
-    if !(1..=300).contains(&config.request_timeout_seconds) {
-        return Err(ConfigError::InvalidForumConfig("request_timeout_seconds 必须位于 1 至 300"));
-    }
-    if config.item_timeout_seconds == 0 || config.item_timeout_seconds > 3_600 {
-        return Err(ConfigError::InvalidForumConfig("item_timeout_seconds 必须位于 1 至 3600"));
-    }
+    in_range!(InvalidForumConfig, config.request_timeout_seconds, 1, 300);
+    in_range!(InvalidForumConfig, config.item_timeout_seconds, 1, 3600);
     // 单目录页的最低预算：四路主题读取，目录/日志各一次 GET + POST。
     // 多目录页及正文校验会增加请求，部署须提高 item/lease；不能用最低预算宣称覆盖任意页数。
     let topic_pages = u64::from(config.maximum_topic_pages);
@@ -75,9 +64,7 @@ pub(crate) fn validate_forum_worker(config: &ForumSyncWorkerConfig) -> Result<()
             "item_timeout_seconds 必须覆盖分页读取、固定楼层写入、最小请求间隔和一秒收口预算",
         ));
     }
-    if config.lease_duration_seconds == 0 || config.lease_duration_seconds > 86_400 {
-        return Err(ConfigError::InvalidForumConfig("lease_duration_seconds 必须位于 1 至 86400"));
-    }
+    in_range!(InvalidForumConfig, config.lease_duration_seconds, 1, 86400);
     if config.item_timeout_seconds >= config.lease_duration_seconds {
         return Err(ConfigError::InvalidForumConfig(
             "item_timeout_seconds 必须小于 lease_duration_seconds",
@@ -136,4 +123,36 @@ pub(crate) fn parse_public_base_url(value: &str) -> Result<Url, ConfigError> {
         ));
     }
     Ok(parsed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_forum_worker;
+    use crate::settings::ForumSyncWorkerConfig;
+
+    // 任务超时必须覆盖请求预算：单页时波次为 1+4，预算 = 请求超时 x 5 x 1000 + 间隔 x 5 + 1000 毫秒；
+    // 租约必须严格大于任务超时。边界两侧各一例，失败关闭而不静默修正。
+    #[test]
+    fn item_timeout_must_cover_the_request_budget_and_stay_below_the_lease() {
+        let base = ForumSyncWorkerConfig {
+            maximum_topic_pages: 1,
+            request_timeout_seconds: 10,
+            minimum_request_interval_millis: 100,
+            lease_duration_seconds: 600,
+            ..ForumSyncWorkerConfig::default()
+        };
+        // 10 x 5 x 1000 + 100 x 5 + 1000 = 51_500 毫秒，即至少 52 秒。
+        for (item, lease, accepted) in [(52, 600, true), (51, 600, false), (52, 52, false)] {
+            let config = ForumSyncWorkerConfig {
+                item_timeout_seconds: item,
+                lease_duration_seconds: lease,
+                ..base.clone()
+            };
+            assert_eq!(
+                validate_forum_worker(&config).is_ok(),
+                accepted,
+                "item={item} lease={lease}"
+            );
+        }
+    }
 }

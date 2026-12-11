@@ -52,14 +52,12 @@ json_object! {
     /// 免登录登记受理后挂单的当前进度；不含卖家名、费率与可执行动作。
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct DirectListingProgress {
-        #[serde(deserialize_with = "uuid")]
-        pub listing_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub listing_id: Uuid,
         pub version: ListingVersion,
         pub effective_state: ListingState,
         #[serde(deserialize_with = "deserialize_required_option")]
         pub effective_reason: Option<ListingReason>,
-        #[serde(deserialize_with = "timestamp")]
-        pub expires_at: Timestamp,
+        #[serde(deserialize_with = "timestamp")] pub expires_at: Timestamp,
     } => validate
 }
 

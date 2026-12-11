@@ -64,12 +64,9 @@ json_object! {
     #[derive(Debug, Clone, PartialEq)]
     pub struct ListingPage<T> {
         pub items: Vec<T>,
-        #[serde(deserialize_with = "integer::<0, SAFE_INTEGER_MAX, _>")]
-        pub total: i64,
-        #[serde(deserialize_with = "integer::<1, SAFE_INTEGER_MAX, _>")]
-        pub page: i64,
-        #[serde(deserialize_with = "integer::<1, MAX_PUBLIC_PAGE_SIZE, _>")]
-        pub page_size: i64,
+        #[serde(deserialize_with = "integer::<0, SAFE_INTEGER_MAX, _>")] pub total: i64,
+        #[serde(deserialize_with = "integer::<1, SAFE_INTEGER_MAX, _>")] pub page: i64,
+        #[serde(deserialize_with = "integer::<1, MAX_PUBLIC_PAGE_SIZE, _>")] pub page_size: i64,
     } => validate
 }
 
@@ -106,8 +103,7 @@ json_object! {
     pub enum EquipmentLevel {
         /// 已分配等级。
         Assigned {
-            #[serde(deserialize_with = "integer::<1, 100_000, _>")]
-            value: i64,
+            #[serde(deserialize_with = "integer::<1, 100_000, _>")] value: i64,
         },
         /// 尚未分配等级。
         Unassigned {},
@@ -129,18 +125,14 @@ json_object! {
     /// 公开、本人和 Admin 可共用的安全装备快照。
     #[derive(Debug, Clone, PartialEq)]
     pub struct EquipmentView {
-        #[serde(deserialize_with = "text::<512, _>")]
-        pub name: String,
-        #[serde(deserialize_with = "optional_text::<512, _>")]
-        pub alt_name: Option<String>,
-        #[serde(deserialize_with = "text::<128, _>")]
-        pub category: String,
+        #[serde(deserialize_with = "text::<512, _>")] pub name: String,
+        #[serde(deserialize_with = "optional_text::<512, _>")] pub alt_name: Option<String>,
+        #[serde(deserialize_with = "text::<128, _>")] pub category: String,
         pub level: EquipmentLevel,
         pub tradeable: bool,
         pub stat_groups: Vec<EquipmentStatGroup>,
         pub source: EquipmentViewSource,
-        #[serde(deserialize_with = "timestamp")]
-        pub observed_at: Timestamp,
+        #[serde(deserialize_with = "timestamp")] pub observed_at: Timestamp,
     } => validate
 }
 
@@ -176,8 +168,7 @@ json_object! {
     /// 装备属性的命名分组。
     #[derive(Debug, Clone, PartialEq)]
     pub struct EquipmentStatGroup {
-        #[serde(deserialize_with = "text::<128, _>")]
-        pub name: String,
+        #[serde(deserialize_with = "text::<128, _>")] pub name: String,
         pub stats: Vec<EquipmentStat>,
     }
 }
@@ -187,12 +178,9 @@ json_object! {
     /// 允许显示的单条装备属性。
     #[derive(Debug, Clone, PartialEq)]
     pub struct EquipmentStat {
-        #[serde(deserialize_with = "text::<128, _>")]
-        pub name: String,
-        #[serde(deserialize_with = "stat_number")]
-        pub value: f64,
-        #[serde(deserialize_with = "optional_stat_number")]
-        pub base: Option<f64>,
+        #[serde(deserialize_with = "text::<128, _>")] pub name: String,
+        #[serde(deserialize_with = "stat_number")] pub value: f64,
+        #[serde(deserialize_with = "optional_stat_number")] pub base: Option<f64>,
     }
 }
 

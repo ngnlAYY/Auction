@@ -130,8 +130,7 @@ json_object! {
         pub kind: QuarantineObservationItemKind,
         #[serde(deserialize_with = "deserialize_required_option")]
         pub external_equipment_id: Option<String>,
-        #[serde(deserialize_with = "deserialize_required_option")]
-        pub amount: Option<i64>,
+        #[serde(deserialize_with = "deserialize_required_option")] pub amount: Option<i64>,
     } => validate
 }
 
@@ -140,23 +139,15 @@ json_object! {
     /// 一条追加观察的安全投影；原文只在受控证据中保存。
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct QuarantineObservation {
-        #[serde(deserialize_with = "uuid")]
-        pub observation_id: Uuid,
-        #[serde(deserialize_with = "timestamp")]
-        pub observed_at: Timestamp,
-        #[serde(deserialize_with = "text::<64, _>")]
-        pub parser_version: String,
-        #[serde(deserialize_with = "sha256_hex")]
-        pub digest: String,
+        #[serde(deserialize_with = "uuid")] pub observation_id: Uuid,
+        #[serde(deserialize_with = "timestamp")] pub observed_at: Timestamp,
+        #[serde(deserialize_with = "text::<64, _>")] pub parser_version: String,
+        #[serde(deserialize_with = "sha256_hex")] pub digest: String,
         pub attachment_count: i64,
-        #[serde(deserialize_with = "deserialize_required_option")]
-        pub credits: Option<i64>,
-        #[serde(deserialize_with = "deserialize_required_option")]
-        pub cod: Option<i64>,
-        #[serde(deserialize_with = "deserialize_required_option")]
-        pub returnable: Option<bool>,
-        #[serde(deserialize_with = "deserialize_required_option")]
-        pub takeable: Option<bool>,
+        #[serde(deserialize_with = "deserialize_required_option")] pub credits: Option<i64>,
+        #[serde(deserialize_with = "deserialize_required_option")] pub cod: Option<i64>,
+        #[serde(deserialize_with = "deserialize_required_option")] pub returnable: Option<bool>,
+        #[serde(deserialize_with = "deserialize_required_option")] pub takeable: Option<bool>,
         pub items: Vec<QuarantineObservationItem>,
     } => validate
 }
@@ -174,33 +165,23 @@ json_object! {
         ArchiveEmpty {},
         /// 寄售原轮退件接管；成功回执只在来源是寄售时产生。
         AcquireReturn {
-            #[serde(deserialize_with = "uuid")]
-            return_intake_id: Uuid,
+            #[serde(deserialize_with = "uuid")] return_intake_id: Uuid,
             original_round: i64,
-            #[serde(deserialize_with = "uuid")]
-            take_work_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            take_delivery_id: Uuid,
+            #[serde(deserialize_with = "uuid")] take_work_id: Uuid,
+            #[serde(deserialize_with = "uuid")] take_delivery_id: Uuid,
         },
         /// 交给原拍卖退件案件；允许 obligation_id 为空。
         AuctionReturnCase {
-            #[serde(deserialize_with = "uuid")]
-            return_mail_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            return_evidence_id: Uuid,
-            #[serde(deserialize_with = "required_option_uuid")]
-            obligation_id: Option<Uuid>,
+            #[serde(deserialize_with = "uuid")] return_mail_id: Uuid,
+            #[serde(deserialize_with = "uuid")] return_evidence_id: Uuid,
+            #[serde(deserialize_with = "required_option_uuid")] obligation_id: Option<Uuid>,
         },
         /// 交给原拍卖恢复记录。
         AuctionRecoveryReturn {
-            #[serde(deserialize_with = "uuid")]
-            obligation_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            return_mail_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            recovery_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            recovery_handoff_id: Uuid,
+            #[serde(deserialize_with = "uuid")] obligation_id: Uuid,
+            #[serde(deserialize_with = "uuid")] return_mail_id: Uuid,
+            #[serde(deserialize_with = "uuid")] recovery_id: Uuid,
+            #[serde(deserialize_with = "uuid")] recovery_handoff_id: Uuid,
         },
     } => validate
 }
@@ -210,12 +191,9 @@ json_object! {
     /// 已解除隔离的最终决定记录。
     #[derive(Debug, Clone, PartialEq)]
     pub struct QuarantineReleaseRecord {
-        #[serde(deserialize_with = "uuid")]
-        pub release_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub decision_id: Uuid,
-        #[serde(deserialize_with = "timestamp")]
-        pub released_at: Timestamp,
+        #[serde(deserialize_with = "uuid")] pub release_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub decision_id: Uuid,
+        #[serde(deserialize_with = "timestamp")] pub released_at: Timestamp,
         pub outcome: QuarantineReleaseOutcome,
     } => validate
 }
@@ -225,15 +203,12 @@ json_object! {
     /// Admin 隔离详情。只返回安全投影，不含原证密文、正文、预约码或装备 key。
     #[derive(Debug, Clone, PartialEq)]
     pub struct QuarantineDetail {
-        #[serde(deserialize_with = "uuid")]
-        pub quarantine_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub quarantine_id: Uuid,
         pub version: QuarantineVersion,
         pub state: QuarantineState,
         pub world: ListingWorld,
-        #[serde(deserialize_with = "external_mid")]
-        pub external_mid: String,
-        #[serde(deserialize_with = "uuid")]
-        pub first_decision_id: Uuid,
+        #[serde(deserialize_with = "external_mid")] pub external_mid: String,
+        #[serde(deserialize_with = "uuid")] pub first_decision_id: Uuid,
         pub reason: QuarantineReason,
         /// 累计观察总数；`observations` 只含最新至多 200 条。
         pub observation_total: i64,
@@ -255,14 +230,10 @@ json_object! {
             schema_version: u16,
             operation: ConsignmentOperationV2,
             disposition: ConsignmentDispositionV2,
-            #[serde(deserialize_with = "uuid")]
-            command_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            quarantine_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            release_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            decision_id: Uuid,
+            #[serde(deserialize_with = "uuid")] command_id: Uuid,
+            #[serde(deserialize_with = "uuid")] quarantine_id: Uuid,
+            #[serde(deserialize_with = "uuid")] release_id: Uuid,
+            #[serde(deserialize_with = "uuid")] decision_id: Uuid,
             listing_changes: Vec<ListingStampV2>,
         },
         /// 原样退回。
@@ -271,14 +242,10 @@ json_object! {
             schema_version: u16,
             operation: ConsignmentOperationV2,
             disposition: ConsignmentDispositionV2,
-            #[serde(deserialize_with = "uuid")]
-            command_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            quarantine_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            release_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            decision_id: Uuid,
+            #[serde(deserialize_with = "uuid")] command_id: Uuid,
+            #[serde(deserialize_with = "uuid")] quarantine_id: Uuid,
+            #[serde(deserialize_with = "uuid")] release_id: Uuid,
+            #[serde(deserialize_with = "uuid")] decision_id: Uuid,
         },
         /// 空信归档。
         ArchiveEmpty {
@@ -286,14 +253,10 @@ json_object! {
             schema_version: u16,
             operation: ConsignmentOperationV2,
             disposition: ConsignmentDispositionV2,
-            #[serde(deserialize_with = "uuid")]
-            command_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            quarantine_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            release_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            decision_id: Uuid,
+            #[serde(deserialize_with = "uuid")] command_id: Uuid,
+            #[serde(deserialize_with = "uuid")] quarantine_id: Uuid,
+            #[serde(deserialize_with = "uuid")] release_id: Uuid,
+            #[serde(deserialize_with = "uuid")] decision_id: Uuid,
         },
         /// 寄售原轮退件接管。
         AcquireReturn {
@@ -301,21 +264,14 @@ json_object! {
             schema_version: u16,
             operation: ConsignmentOperationV2,
             disposition: ConsignmentDispositionV2,
-            #[serde(deserialize_with = "uuid")]
-            command_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            quarantine_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            release_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            decision_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            return_intake_id: Uuid,
+            #[serde(deserialize_with = "uuid")] command_id: Uuid,
+            #[serde(deserialize_with = "uuid")] quarantine_id: Uuid,
+            #[serde(deserialize_with = "uuid")] release_id: Uuid,
+            #[serde(deserialize_with = "uuid")] decision_id: Uuid,
+            #[serde(deserialize_with = "uuid")] return_intake_id: Uuid,
             original_round: i64,
-            #[serde(deserialize_with = "uuid")]
-            take_work_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            take_delivery_id: Uuid,
+            #[serde(deserialize_with = "uuid")] take_work_id: Uuid,
+            #[serde(deserialize_with = "uuid")] take_delivery_id: Uuid,
         },
         /// 交给原拍卖退件案件。
         AuctionReturnCase {
@@ -323,20 +279,13 @@ json_object! {
             schema_version: u16,
             operation: ConsignmentOperationV2,
             disposition: ConsignmentDispositionV2,
-            #[serde(deserialize_with = "uuid")]
-            command_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            quarantine_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            release_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            decision_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            return_mail_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            return_evidence_id: Uuid,
-            #[serde(deserialize_with = "required_option_uuid")]
-            obligation_id: Option<Uuid>,
+            #[serde(deserialize_with = "uuid")] command_id: Uuid,
+            #[serde(deserialize_with = "uuid")] quarantine_id: Uuid,
+            #[serde(deserialize_with = "uuid")] release_id: Uuid,
+            #[serde(deserialize_with = "uuid")] decision_id: Uuid,
+            #[serde(deserialize_with = "uuid")] return_mail_id: Uuid,
+            #[serde(deserialize_with = "uuid")] return_evidence_id: Uuid,
+            #[serde(deserialize_with = "required_option_uuid")] obligation_id: Option<Uuid>,
         },
         /// 交给原拍卖恢复记录。
         AuctionRecoveryReturn {
@@ -344,22 +293,14 @@ json_object! {
             schema_version: u16,
             operation: ConsignmentOperationV2,
             disposition: ConsignmentDispositionV2,
-            #[serde(deserialize_with = "uuid")]
-            command_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            quarantine_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            release_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            decision_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            obligation_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            return_mail_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            recovery_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            recovery_handoff_id: Uuid,
+            #[serde(deserialize_with = "uuid")] command_id: Uuid,
+            #[serde(deserialize_with = "uuid")] quarantine_id: Uuid,
+            #[serde(deserialize_with = "uuid")] release_id: Uuid,
+            #[serde(deserialize_with = "uuid")] decision_id: Uuid,
+            #[serde(deserialize_with = "uuid")] obligation_id: Uuid,
+            #[serde(deserialize_with = "uuid")] return_mail_id: Uuid,
+            #[serde(deserialize_with = "uuid")] recovery_id: Uuid,
+            #[serde(deserialize_with = "uuid")] recovery_handoff_id: Uuid,
         },
     } => validate
 }
@@ -382,12 +323,9 @@ json_object! {
         pub schema_version: u16,
         pub operation: ConsignmentOperationV2,
         pub disposition: ConsignmentDispositionV2,
-        #[serde(deserialize_with = "uuid")]
-        pub command_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub quarantine_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub work_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub command_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub quarantine_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub work_id: Uuid,
     } => validate
 }
 
@@ -411,14 +349,11 @@ json_object! {
         pub schema_version: u16,
         pub operation: ConsignmentOperationV2,
         pub disposition: ConsignmentDispositionV2,
-        #[serde(deserialize_with = "uuid")]
-        pub command_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub listing_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub command_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub listing_id: Uuid,
         pub listing_version: ListingVersion,
         pub state: ListingStateV2,
-        #[serde(deserialize_with = "uuid")]
-        pub hold_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub hold_id: Uuid,
     } => validate
 }
 
@@ -432,10 +367,8 @@ json_object! {
             /// 固定 v2。
             schema_version: u16,
             operation: ConsignmentOperationV2,
-            #[serde(deserialize_with = "uuid")]
-            command_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            listing_id: Uuid,
+            #[serde(deserialize_with = "uuid")] command_id: Uuid,
+            #[serde(deserialize_with = "uuid")] listing_id: Uuid,
             listing_version: ListingVersion,
             state: ListingStateV2,
         },
@@ -444,14 +377,11 @@ json_object! {
             /// 固定 v2。
             schema_version: u16,
             operation: ConsignmentOperationV2,
-            #[serde(deserialize_with = "uuid")]
-            command_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            listing_id: Uuid,
+            #[serde(deserialize_with = "uuid")] command_id: Uuid,
+            #[serde(deserialize_with = "uuid")] listing_id: Uuid,
             listing_version: ListingVersion,
             state: ListingStateV2,
-            #[serde(deserialize_with = "uuid")]
-            hold_id: Uuid,
+            #[serde(deserialize_with = "uuid")] hold_id: Uuid,
         },
     } => validate
 }

@@ -424,4 +424,162 @@ mod tests {
         assert_eq!(defense.backoff_remaining(), None);
         assert_eq!(defense.allow("198.51.100.9".parse().unwrap()), None);
     }
+
+    fn headers(pairs: &[(&str, &[u8])]) -> HeaderMap {
+        let mut map = HeaderMap::new();
+        for (name, value) in pairs {
+            let name = header::HeaderName::from_bytes(name.as_bytes()).unwrap();
+            map.append(name, HeaderValue::from_bytes(value).unwrap());
+        }
+        map
+    }
+
+    // 来源门禁：本地只放行回环 peer 加精确 Host/Origin，远程只放行受信代理加 HTTPS 证明；
+    // 重复、畸形或缺失的头一律拒绝，不被折叠成“未提供”。
+    #[test]
+    fn setup_origin_gate_matrix() {
+        let local = FirstRunPolicy::default();
+        let port_80 = FirstRunPolicy { listen: ([127, 0, 0, 1], 80).into(), ..local.clone() };
+        let remote = FirstRunPolicy {
+            remote: Some(RemoteSetupAccess {
+                origin: "https://setup.example.test".to_owned(),
+                proxy_ip: "10.0.0.2".parse().unwrap(),
+            }),
+            ..FirstRunPolicy::default()
+        };
+        let loopback: SocketAddr = "127.0.0.1:50000".parse().unwrap();
+        let proxy: SocketAddr = "10.0.0.2:50000".parse().unwrap();
+        let (get, post) = (Method::GET, Method::POST);
+        let host = ("host", b"127.0.0.1:8091" as &[u8]);
+        let proxied: [(&str, &[u8]); 2] =
+            [("x-forwarded-proto", b"https"), ("host", b"setup.example.test")];
+        let cases: Vec<(&str, &FirstRunPolicy, SocketAddr, HeaderMap, &Method, bool)> = vec![
+            ("本地 Host 精确", &local, loopback, headers(&[host]), &get, true),
+            (
+                "本地 localhost Host",
+                &local,
+                loopback,
+                headers(&[("host", b"localhost:8091")]),
+                &get,
+                true,
+            ),
+            (
+                "本地同源 Origin",
+                &local,
+                loopback,
+                headers(&[host, ("origin", b"http://127.0.0.1:8091")]),
+                &post,
+                true,
+            ),
+            (
+                "本地端口不符的 Host",
+                &local,
+                loopback,
+                headers(&[("host", b"127.0.0.1:9")]),
+                &get,
+                false,
+            ),
+            (
+                "本地陌生域名 Host",
+                &local,
+                loopback,
+                headers(&[("host", b"evil.example:8091")]),
+                &get,
+                false,
+            ),
+            ("本地缺 Host", &local, loopback, headers(&[]), &get, false),
+            (
+                "本地异源 Origin",
+                &local,
+                loopback,
+                headers(&[host, ("origin", b"http://evil.example")]),
+                &post,
+                false,
+            ),
+            (
+                "本地 https Origin",
+                &local,
+                loopback,
+                headers(&[host, ("origin", b"https://127.0.0.1:8091")]),
+                &post,
+                false,
+            ),
+            (
+                "本地重复 Origin",
+                &local,
+                loopback,
+                headers(&[
+                    host,
+                    ("origin", b"http://127.0.0.1:8091"),
+                    ("origin", b"http://127.0.0.1:8091"),
+                ]),
+                &post,
+                false,
+            ),
+            (
+                "本地畸形 Origin",
+                &local,
+                loopback,
+                headers(&[host, ("origin", b"\xff")]),
+                &post,
+                false,
+            ),
+            (
+                "本地非回环 peer",
+                &local,
+                "192.0.2.1:50000".parse().unwrap(),
+                headers(&[host]),
+                &get,
+                false,
+            ),
+            ("80 端口省略写法", &port_80, loopback, headers(&[("host", b"127.0.0.1")]), &get, true),
+            (
+                "80 端口显式写法",
+                &port_80,
+                loopback,
+                headers(&[("host", b"127.0.0.1:80"), ("origin", b"http://127.0.0.1")]),
+                &post,
+                true,
+            ),
+            ("远程受信代理 GET", &remote, proxy, headers(&proxied), &get, true),
+            (
+                "远程 POST 带同源 Origin",
+                &remote,
+                proxy,
+                headers(&[proxied[0], proxied[1], ("origin", b"https://setup.example.test")]),
+                &post,
+                true,
+            ),
+            ("远程 POST 缺 Origin", &remote, proxy, headers(&proxied), &post, false),
+            (
+                "远程 POST 异源 Origin",
+                &remote,
+                proxy,
+                headers(&[proxied[0], proxied[1], ("origin", b"https://evil.example")]),
+                &post,
+                false,
+            ),
+            ("远程 peer 不是代理", &remote, loopback, headers(&proxied), &get, false),
+            ("远程缺转发协议", &remote, proxy, headers(&[proxied[1]]), &get, false),
+            (
+                "远程转发协议为 http",
+                &remote,
+                proxy,
+                headers(&[("x-forwarded-proto", b"http"), proxied[1]]),
+                &get,
+                false,
+            ),
+            (
+                "远程 Host 不等于 origin",
+                &remote,
+                proxy,
+                headers(&[proxied[0], ("host", b"other.example")]),
+                &get,
+                false,
+            ),
+        ];
+        for (label, policy, peer, headers, method, expected) in cases {
+            assert_eq!(permitted(policy, peer, &headers, method), expected, "{label}");
+        }
+    }
 }

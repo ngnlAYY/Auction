@@ -87,14 +87,11 @@ json_object! {
         pub schema_version: u16,
         pub operation: RecheckOperation,
         pub disposition: RecheckDisposition,
-        #[serde(deserialize_with = "uuid")]
-        pub command_id: Uuid,
-        #[serde(deserialize_with = "uuid")]
-        pub contract_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub command_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub contract_id: Uuid,
         #[serde(deserialize_with = "positive_version", serialize_with = "serialize_positive_version")]
         pub contract_version: i64,
-        #[serde(deserialize_with = "uuid")]
-        pub work_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub work_id: Uuid,
     } => validate
 }
 
@@ -114,29 +111,23 @@ json_object! {
             /// 固定 v2。
             schema_version: u16,
             operation: ResolveOperation,
-            #[serde(deserialize_with = "uuid")]
-            command_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            contract_id: Uuid,
+            #[serde(deserialize_with = "uuid")] command_id: Uuid,
+            #[serde(deserialize_with = "uuid")] contract_id: Uuid,
             #[serde(deserialize_with = "positive_version", serialize_with = "serialize_positive_version")]
             contract_version: i64,
             action: OrderResolveActionV2,
-            #[serde(deserialize_with = "uuid")]
-            resolution_id: Uuid,
+            #[serde(deserialize_with = "uuid")] resolution_id: Uuid,
         },
         /// 补寄已排队；动作固定为补寄，不再带动作字段。
         RedispatchQueued {
             /// 固定 v2。
             schema_version: u16,
             operation: ResolveOperation,
-            #[serde(deserialize_with = "uuid")]
-            command_id: Uuid,
-            #[serde(deserialize_with = "uuid")]
-            contract_id: Uuid,
+            #[serde(deserialize_with = "uuid")] command_id: Uuid,
+            #[serde(deserialize_with = "uuid")] contract_id: Uuid,
             #[serde(deserialize_with = "positive_version", serialize_with = "serialize_positive_version")]
             contract_version: i64,
-            #[serde(deserialize_with = "uuid")]
-            dispatch_id: Uuid,
+            #[serde(deserialize_with = "uuid")] dispatch_id: Uuid,
         },
     } => validate
 }

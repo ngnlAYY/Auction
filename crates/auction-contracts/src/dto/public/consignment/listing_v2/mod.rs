@@ -168,8 +168,7 @@ json_object! {
     /// 回执中的逐件 L：挂单 ID、版本与状态。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct ListingStampV2 {
-        #[serde(deserialize_with = "uuid")]
-        pub listing_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub listing_id: Uuid,
         pub listing_version: ListingVersion,
         pub state: ListingStateV2,
     } => validate
@@ -213,8 +212,7 @@ json_object! {
         HeldOffMarket {
             equipment: EquipmentView,
             reason: ListingReasonV2,
-            #[serde(deserialize_with = "required_option_uuid")]
-            hold_id: Option<Uuid>,
+            #[serde(deserialize_with = "required_option_uuid")] hold_id: Option<Uuid>,
         },
         /// 撤回意愿或 Withdrawal 正在履行。
         WithdrawalPending { equipment: EquipmentView },
@@ -302,37 +300,29 @@ json_object! {
     /// v2 公开目录与详情共用的安全摘要。
     #[derive(Debug, Clone, PartialEq)]
     pub struct ListingSummaryV2 {
-        #[serde(deserialize_with = "uuid")]
-        pub listing_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub listing_id: Uuid,
         pub version: ListingVersion,
         pub mode: ListingMode,
         pub state: PublicListingStateV2,
         pub world_id: ListingWorld,
-        #[serde(deserialize_with = "equipment_id")]
-        pub external_equipment_id: String,
-        #[serde(deserialize_with = "text::<512, _>")]
-        pub name: String,
-        #[serde(deserialize_with = "text::<128, _>")]
-        pub category: String,
+        #[serde(deserialize_with = "equipment_id")] pub external_equipment_id: String,
+        #[serde(deserialize_with = "text::<512, _>")] pub name: String,
+        #[serde(deserialize_with = "text::<128, _>")] pub category: String,
         pub level: EquipmentLevel,
         pub price: ListingPrice,
         /// 账户挂单取账户当前用户名（写入口径上限 256 字节），免登录挂单取自填游戏名（上限 128 字节）。
-        #[serde(deserialize_with = "text::<256, _>")]
-        pub seller_name: String,
+        #[serde(deserialize_with = "text::<256, _>")] pub seller_name: String,
         /// 卖家经站内账户登记；为否时卖家名是免登录登记的自填游戏名，未经验证。
         pub seller_verified: bool,
-        #[serde(deserialize_with = "timestamp")]
-        pub updated_at: Timestamp,
-        #[serde(deserialize_with = "timestamp")]
-        pub expires_at: Timestamp,
+        #[serde(deserialize_with = "timestamp")] pub updated_at: Timestamp,
+        #[serde(deserialize_with = "timestamp")] pub expires_at: Timestamp,
         #[serde(deserialize_with = "deserialize_required_option")]
         pub generation: Option<ListingGeneration>,
         #[serde(deserialize_with = "deserialize_required_option")]
         pub effective_reason: Option<ListingReasonV2>,
         pub allowed_actions: Vec<ListingActionV2>,
         pub purchasable: bool,
-        #[serde(deserialize_with = "deserialize_required_option")]
-        pub note: Option<String>,
+        #[serde(deserialize_with = "deserialize_required_option")] pub note: Option<String>,
         pub allow_offers: bool,
     } => validate
 }
@@ -364,39 +354,31 @@ json_object! {
     /// v2 本人列表与详情共用的完整投影。
     #[derive(Debug, Clone, PartialEq)]
     pub struct OwnedListingV2 {
-        #[serde(deserialize_with = "uuid")]
-        pub listing_id: Uuid,
+        #[serde(deserialize_with = "uuid")] pub listing_id: Uuid,
         pub version: ListingVersion,
         pub world_id: ListingWorld,
-        #[serde(deserialize_with = "equipment_id")]
-        pub external_equipment_id: String,
+        #[serde(deserialize_with = "equipment_id")] pub external_equipment_id: String,
         pub mode: ListingMode,
         pub price: ListingPrice,
         pub pricing_version: ListingPricingVersion,
         pub fee_bps: ListingFeeBps,
         pub estimated_fee: i64,
         pub estimated_seller_amount: i64,
-        #[serde(deserialize_with = "timestamp")]
-        pub created_at: Timestamp,
-        #[serde(deserialize_with = "timestamp")]
-        pub updated_at: Timestamp,
-        #[serde(deserialize_with = "timestamp")]
-        pub expires_at: Timestamp,
+        #[serde(deserialize_with = "timestamp")] pub created_at: Timestamp,
+        #[serde(deserialize_with = "timestamp")] pub updated_at: Timestamp,
+        #[serde(deserialize_with = "timestamp")] pub expires_at: Timestamp,
         #[serde(deserialize_with = "deserialize_required_option")]
         pub generation: Option<ListingGeneration>,
         /// 挂单的代管 position；从未代管为 null。
-        #[serde(deserialize_with = "required_option_uuid")]
-        pub position_id: Option<Uuid>,
+        #[serde(deserialize_with = "required_option_uuid")] pub position_id: Option<Uuid>,
         /// 该 position 的损失案件；没有案件为 null，有时本人详情链接到损失回执。
-        #[serde(deserialize_with = "required_option_uuid")]
-        pub loss_case_id: Option<Uuid>,
+        #[serde(deserialize_with = "required_option_uuid")] pub loss_case_id: Option<Uuid>,
         pub stored_state: ListingStateV2,
         pub effective_state: ListingStateV2,
         #[serde(deserialize_with = "deserialize_required_option")]
         pub effective_reason: Option<ListingReasonV2>,
         pub allowed_actions: Vec<ListingActionV2>,
-        #[serde(deserialize_with = "deserialize_required_option")]
-        pub note: Option<String>,
+        #[serde(deserialize_with = "deserialize_required_option")] pub note: Option<String>,
         pub allow_offers: bool,
         pub view: ListingViewV2,
     } => validate
