@@ -12,11 +12,13 @@ mod keys;
 mod operations;
 mod settlement;
 mod switches;
+mod user;
 mod wal;
 mod web;
 pub(crate) use alerts::AlertCommand;
 pub(crate) use consignment::ConsignmentCommand;
 pub(crate) use switches::SwitchCommand;
+pub(crate) use user::UserCommand;
 pub(crate) use wal::WalCommand;
 pub(crate) use web::{InstallArgs, MaterializeLegacyArgs, SwitchArgs, VerifyArgs, WebCommand};
 
@@ -110,6 +112,9 @@ pub(crate) enum Command {
     /// 寄售存量合同的权利状态补刷。
     #[command(subcommand)]
     Consignment(ConsignmentCommand),
+    /// 用户改名的只读预演与带义务门禁的写入（论坛撞名后释放旧名）。
+    #[command(subcommand)]
+    User(UserCommand),
 }
 
 #[derive(Debug, Subcommand)]

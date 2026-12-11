@@ -59,7 +59,8 @@ fn failure_code(command: &Command) -> u8 {
         | Command::Funds(_)
         | Command::Settlement(_)
         | Command::Recovery(_)
-        | Command::Consignment(_) => EXIT_OPERATION,
+        | Command::Consignment(_)
+        | Command::User(_) => EXIT_OPERATION,
     }
 }
 
@@ -99,5 +100,6 @@ async fn dispatch(cli: Cli) -> anyhow::Result<()> {
         Command::Consignment(command) => {
             crate::operations::consignment::run(&config_dir, command).await
         }
+        Command::User(command) => crate::operations::user::run(&config_dir, command).await,
     }
 }

@@ -79,6 +79,13 @@ pub(super) fn map_error(error: ApplicationError) -> Response {
                 api_error(StatusCode::CONFLICT, "rename_not_revertable", "改名记录不能回滚")
                     .into_response()
             }
+            // 仅 CLI 改名产生；HTTP 命令恒不开启义务门禁，此臂只为语义完整。
+            ApplicationError::AdminUser(AdminUserError::OpenObligations { .. }) => api_error(
+                StatusCode::CONFLICT,
+                "user_has_open_obligations",
+                "用户仍有未完结的结算义务或在途投递",
+            )
+            .into_response(),
             ApplicationError::CapabilityUnavailable(_) => feature_unavailable(),
             // 序列化失败是确定性的内部/损坏状态，不能伪装成可重试的依赖不可用。
             ApplicationError::Serialization(_) => internal_error(),

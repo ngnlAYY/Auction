@@ -22,5 +22,5 @@ pub use lot::AdminLotUpdateService;
 pub use mail::AdminMailService;
 pub use rules::AdminRulesService;
 pub use runtime_config::AdminRuntimeConfigService;
-pub use users::AdminUserService;
+pub use users::{AdminUserRenameOutcome, AdminUserService, rename_user};
 pub use worlds::AdminWorldService;

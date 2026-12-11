@@ -221,6 +221,10 @@ pub struct AdminUserMutationCommand {
     pub username: Option<String>,
     pub forum_account_id: Option<String>,
     pub public_reason: Option<String>,
+    /// 改名时在同一事务内拒绝仍有未完结结算义务或在途投递的用户。
+    /// 保护不变量 4 与 6：买方类义务的收件人在履约时读取当前 `username`，改名会改变货款与装备的
+    /// 去向。HTTP 入口恒为 false（行为不变），仅 CLI 改名为 true。
+    pub refuse_open_obligations: bool,
     pub actor_id: String,
     pub request_id: Option<String>,
     pub now: Timestamp,
@@ -267,6 +271,8 @@ pub struct AdminUserMutationWrite {
     pub username: Option<String>,
     pub forum_account_id: Option<String>,
     pub public_reason: Option<String>,
+    /// 与命令同名字段同义，由存储在改名事务内执行。
+    pub refuse_open_obligations: bool,
     pub key: Option<AdminUserKeyWrite>,
     pub actor_id: String,
     pub request_id: Option<String>,
@@ -326,6 +332,9 @@ pub enum AdminUserError {
     KeyUnavailable,
     #[error("改名记录不可回滚")]
     RenameNotRevertable,
+    /// `detail` 按 execution_state 与 delivery status 分组给出计数，便于判断先处置还是永久阻塞。
+    #[error("该用户仍有未完结的结算义务或在途投递，不能改名：{detail}")]
+    OpenObligations { detail: String },
     #[error("Users owner 返回结果损坏")]
     StoredResultCorrupt,
 }

@@ -8,7 +8,7 @@ use super::commands::{
     AdminUserMutationResult, AdminUserMutationWrite, RecoveryBuyerBlacklistCommand,
     RecoveryBuyerBlacklistResult,
 };
-use super::model::{AdminUserListRequest, AdminUserPage};
+use super::model::{AdminUserListRequest, AdminUserPage, AdminUserRenamePreview};
 use crate::ports::core::ApplicationFuture;
 use crate::ports::core::RequestHash;
 use crate::ports::mail::user::{MailLoginKey, MailLoginKeyEnvelope};
@@ -45,6 +45,12 @@ pub trait AdminUserStore: Send + Sync {
         &self,
         write: AdminRenameRevertWrite,
     ) -> ApplicationFuture<'_, AdminUserCommandResult>;
+    /// 改名只读预演；用户不存在返回 `AdminUserError::NotFound`，不加锁、不写入。
+    fn preview_rename(
+        &self,
+        user_id: Uuid,
+        next_username: String,
+    ) -> ApplicationFuture<'_, AdminUserRenamePreview>;
 }
 
 /// Users owner 的 Admin 查询与 mutation 端口。

@@ -11,6 +11,7 @@ pub(crate) mod operator_identity;
 pub(crate) mod recovery;
 pub(crate) mod settlement;
 pub(crate) mod switches;
+pub(crate) mod user;
 pub(crate) mod watch_pm;
 
 use std::sync::Arc;

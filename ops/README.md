@@ -569,6 +569,7 @@ WAL：`archive_command` 调用 `wal archive` 压缩、age 加密并 fsync 到本
 | 迁移报“运行时角色 auction_runtime 不存在” | 先按首次部署步骤创建该 LOGIN 角色，再重跑迁移；不要用 owner 账号顶替服务账号 |
 | `service start` 卡在 Worker readiness | 确认 `[worker.control]` 已启用、`allowed_peer_uids` 含 0、`/run/hv-auction/worker` 存在且权限正确 |
 | Admin 启动报 runtime 文件与启动配置不一致 | runtime 文件已被更新但进程尚未用新配置重启：用 `auction-cli service restart` 整体重启 |
+| 论坛出价被跳过，日志出现“论坛显示名已被其他用户占用” | 人工确认占名记录后先 `auction-cli user rename-preview` 再 `user rename` 释放名字，见[apps/auction-cli/README.md#论坛撞名后释放旧名](../apps/auction-cli/README.md#论坛撞名后释放旧名)；对象有未完结结算义务时按该节的拒绝条件处理 |
 | Worker 启动失败：凭据所有权已被占用 | 另一个 Worker（或正在执行的 `auction-cli funds`）持有邮件/论坛 Cookie 所有权；确认只运行一个 Worker |
 | Public 启动失败：realtime consumer 已被占用 | 两个 Public 实例使用了相同的 `realtime.consumer_key` |
 | 数据库重启或会话被终止后 Public 短暂未就绪，日志出现“重新取得所有权” | 自动恢复，无需重启 Public；持续“重取所有权失败”且为已被占用，说明另一实例使用相同 `realtime.consumer_key` 或旧会话尚未被数据库释放 |

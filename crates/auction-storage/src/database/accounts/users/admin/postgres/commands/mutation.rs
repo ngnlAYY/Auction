@@ -14,6 +14,7 @@ use super::super::reads::{load_command_postgres_tx, load_user_postgres_tx};
 use super::blacklist::{
     freeze_blacklist_proxies_postgres, revoke_public_sessions_postgres, write_blacklist,
 };
+use super::rename_guard::ensure_rename_allowed;
 use super::unblacklist::{
     buyer_has_refusal_cycle, ensure_no_refusal_cycle, reset_buyer_cycle, unblacklist_postgres_once,
 };
@@ -147,6 +148,10 @@ async fn apply_mutation_postgres(
             let username = write.username.as_deref().ok_or(AdminUserError::InvalidRequest)?;
             if before.username == username {
                 return Err(admin_error(AdminUserError::Conflict));
+            }
+            if write.refuse_open_obligations {
+                // 不变量 2、4、6：门禁与改名同在已锁 users 行的 Serializable 事务内，禁止先读后写。
+                ensure_rename_allowed(transaction, id, &before.username, username).await?;
             }
             sqlx::query(
                 "INSERT INTO public.user_renames

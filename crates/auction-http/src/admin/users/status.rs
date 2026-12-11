@@ -99,6 +99,7 @@ async fn mutate_status(
             username: None,
             forum_account_id: None,
             public_reason,
+            refuse_open_obligations: false,
             actor_id: identity.actor,
             request_id: request_id(&headers),
             now: Timestamp::now(),

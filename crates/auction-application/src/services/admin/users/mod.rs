@@ -10,9 +10,12 @@ use crate::ports::admin::{
 };
 use crate::ports::core::ApplicationFuture;
 
+pub use rename::{AdminUserRenameOutcome, rename_user};
+
 mod commands;
 mod digest;
 mod query;
+mod rename;
 mod validation;
 
 /// Admin Users owner 用例服务。
