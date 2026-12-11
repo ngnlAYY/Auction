@@ -1,10 +1,10 @@
 // 目录读取单次重读与唯一 URL 构造点的回归断言。
 
-import { expect, jest, spyOn, test } from "bun:test";
+import { expect, jest, test } from "bun:test";
 import { EQUIPMENT_CATEGORY_CODES } from "@auction/contracts/dto/public/catalog/lot";
-
 import type { Result } from "@auction/web-shared/result";
 import { err, ok } from "@auction/web-shared/result";
+import { stubFetch } from "@auction/web-shared/testing/cleanup-fixture";
 
 import {
   type CacheRead,
@@ -75,20 +75,12 @@ test.each([
     const failedRead = stale ? 2 : 1;
     const headers = new Headers({ "Retry-After": header });
     if (date !== null) headers.set("Date", date);
-    const fetch = spyOn(globalThis, "fetch").mockImplementation(
-      Object.assign(
-        async (path: URL | RequestInfo) => {
-          paths.push(String(path));
-          return paths.length === failedRead
-            ? Response.json(
-                { code: "rate_limited", message: "", data: null },
-                { status: 429, headers },
-              )
-            : catalogResponse();
-        },
-        { preconnect() {} },
-      ),
-    );
+    stubFetch(async (path: URL | RequestInfo) => {
+      paths.push(String(path));
+      return paths.length === failedRead
+        ? Response.json({ code: "rate_limited", message: "", data: null }, { status: 429, headers })
+        : catalogResponse();
+    });
     const controller = new AbortController();
     const read = () =>
       fetchCurrentLots(
@@ -125,7 +117,6 @@ test.each([
       else expect((await result).ok).toBe(true);
     } finally {
       controller.abort();
-      fetch.mockRestore();
       jest.useRealTimers();
       resetStoreForTest();
       if (documentBefore === undefined) Reflect.deleteProperty(globalThis, "document");

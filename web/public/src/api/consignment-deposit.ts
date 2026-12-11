@@ -1,29 +1,19 @@
 // 本人 v2 寄件指引、预约签发与代管件撤回意愿；v2 decoder 只经动态导入加载。
 
-import { PUBLIC_EXPECTED_USER_ID_HEADER } from "@auction/contracts/dto/public/commands";
 import type {
   DepositInstructions,
   DepositReservationReceipt,
   IssueDepositReservation,
 } from "@auction/contracts/dto/public/consignment/deposit";
 import type { WithdrawReceiptV2 } from "@auction/contracts/dto/public/consignment/listing-v2";
-import { ConsignmentUuidSchema } from "@auction/contracts/dto/public/consignment/scalar";
-import { ApiErrorResponseSchema, apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
-import type { TransportResponse } from "@auction/web-shared/net/transport";
-import { type JsonFieldPolicy, jsonHasExactKeys } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
-import type { GenericSchema } from "valibot";
 
-import { sendRequest } from "./clock";
-import { COMMAND_NOT_SENT, type CommandError, commandNotSent } from "./commands";
-import { observePublicSessionFailure } from "./session";
-import { publicSessionIdentityRevision } from "./session/revision";
+import { type CommandError, commandNotSent } from "./commands";
+import { requestConsignment, validConsignmentUuid } from "./consignment-transport";
 
 const INSTRUCTIONS = "/api/v2/me/consignment/listings";
 const WITHDRAW = "/api/v2/consignment/listings";
-const ERROR_KEYS = ["code", "message", "data", "request_id"];
-const SUCCESS_KEYS = ["code", "message", "data"];
 
 const GUARD_REJECTIONS: Readonly<Record<string, number>> = {
   invalid_expected_user_id: 400,
@@ -97,146 +87,8 @@ async function schemas(): Promise<
   }
 }
 
-type Request =
-  | { readonly method: "GET" }
-  | {
-      readonly method: "POST";
-      readonly body: object;
-      readonly onSessionGuardRejected: (() => void) | undefined;
-    };
-
-type SuccessStatus = 200 | 201 | 202;
-
 /** 只暴露 HTTP 状态及安全分类；未知协议码保留为 unknown_error。 */
 export type ConsignmentDepositError = CommandError;
-
-/** 寄售路径和命令使用同一规范 UUID 校验。 */
-function validDepositUuid(value: string): boolean {
-  return decode(ConsignmentUuidSchema, value).ok;
-}
-
-/** 成功响应保留实际状态码：同一路由可接受多个成功状态，回执错误必须报告观察到的那个。 */
-interface DepositReply<T> {
-  readonly status: SuccessStatus;
-  readonly value: T;
-}
-
-async function requestDeposit<T>(
-  userId: string,
-  url: string,
-  request: Request,
-  statuses: readonly SuccessStatus[],
-  schema: GenericSchema<unknown, T>,
-  signal: AbortSignal,
-  integerPaths: NonNullable<JsonFieldPolicy["integerPaths"]>,
-): Promise<Result<DepositReply<T>, ConsignmentDepositError>> {
-  if (!validDepositUuid(userId)) return err({ status: 400, code: "invalid_expected_user_id" });
-  const identityAtStart = publicSessionIdentityRevision();
-  let dispatched = false;
-  let unauthorized = false;
-  const deferUnauthorized =
-    request.method !== "GET" && request.onSessionGuardRejected !== undefined;
-  // 传输层在构建请求或观测响应头时可能抛异常；是否已派发决定命令能否结案。
-  const sent = await sendRequest(
-    (requestSignal) => {
-      if (requestSignal.aborted) return err({ kind: "network", status: null });
-      // 先序列化再置位：序列化失败时请求没机会到达 fetch，命令仍是未发送。
-      const body = request.method === "GET" ? null : JSON.stringify(request.body);
-      // 共享传输在构建成功后同步调用 fetch；此后任何异常都不能证明命令未到达。
-      dispatched = true;
-      const headers = {
-        [PUBLIC_EXPECTED_USER_ID_HEADER]: userId,
-        Accept: "application/json",
-      };
-      return ok({
-        url,
-        init: {
-          method: request.method,
-          credentials: "same-origin",
-          cache: "no-store",
-          redirect: "error",
-          ...(body === null
-            ? { headers }
-            : {
-                headers: { ...headers, "content-type": "application/json" },
-                body,
-              }),
-        },
-      });
-    },
-    signal,
-    (received) => {
-      if (received === 401 && !signal.aborted) {
-        unauthorized = true;
-        if (!deferUnauthorized) observePublicSessionFailure(received, "unauthenticated", userId);
-      }
-    },
-  ).catch(() => null);
-  if (sent === null) {
-    // 构建或观测回调抛出异常时没有可信外壳：已派发的写入保持结果不确定，未派发的仍是未发送。
-    return dispatched ? err({ status: 0, code: "invalid_response" }) : err(COMMAND_NOT_SENT);
-  }
-  if (!dispatched) return err(COMMAND_NOT_SENT);
-  if (signal.aborted) {
-    // 已收到的 401 是权威证据，即使调用方随后取消也必须补发这次观察。
-    if (deferUnauthorized && unauthorized) {
-      observePublicSessionFailure(401, "unauthenticated", userId);
-    }
-    return err({ status: 0, code: "network_error" });
-  }
-  if (unauthorized && request.method === "GET") {
-    return err({ status: 401, code: "unauthenticated" });
-  }
-  const result = sent.ok
-    ? decodeResponse(sent.value, statuses, schema, integerPaths)
-    : err({
-        status: sent.error.kind === "network" ? (sent.error.status ?? 0) : 0,
-        code: sent.error.kind === "network" ? "network_error" : "request_timeout",
-      });
-  if (!result.ok) {
-    const { status: rejectedStatus, code } = result.error;
-    const sessionChanged = rejectedStatus === 409 && code === "session_changed";
-    if (
-      request.method !== "GET" &&
-      (sessionChanged || (rejectedStatus === 401 && code === "unauthenticated"))
-    ) {
-      request.onSessionGuardRejected?.();
-    }
-    if (deferUnauthorized && unauthorized) {
-      observePublicSessionFailure(401, "unauthenticated", userId);
-    } else if (sessionChanged) {
-      observePublicSessionFailure(rejectedStatus, code, userId, identityAtStart);
-    }
-  }
-  return result;
-}
-
-function decodeResponse<T>(
-  response: TransportResponse,
-  statuses: readonly SuccessStatus[],
-  schema: GenericSchema<unknown, T>,
-  integerPaths: NonNullable<JsonFieldPolicy["integerPaths"]>,
-): Result<DepositReply<T>, ConsignmentDepositError> {
-  const invalid = { status: response.status, code: "invalid_response" };
-  const json = response.json({ uniqueKeys: "all", integerPaths });
-  if (!json.ok) return err(invalid);
-  if (statuses.includes(response.status as SuccessStatus)) {
-    const accepted = response.status as SuccessStatus;
-    // 严格边界不随 HTTP 方法放宽：GET 与 POST 一样要求顶层键与外壳完全一致。
-    if (!jsonHasExactKeys(json.value, SUCCESS_KEYS)) return err(invalid);
-    const decoded = decode(apiResponseSchema(schema), json.value);
-    const expectedCode = accepted === 200 ? "ok" : accepted === 201 ? "created" : "accepted";
-    return decoded.ok && decoded.value.code === expectedCode
-      ? ok({ status: accepted, value: decoded.value.data })
-      : err(invalid);
-  }
-  if (response.status < 400) return err(invalid);
-  if (!jsonHasExactKeys(json.value, ERROR_KEYS)) return err(invalid);
-  const decoded = decode(ApiErrorResponseSchema, json.value);
-  if (!decoded.ok || decoded.value.data !== null) return err(invalid);
-  const code = ERROR_CODES.has(decoded.value.code) ? decoded.value.code : "unknown_error";
-  return err({ status: response.status, code });
-}
 
 /** 读取本人当前寄件指引；`none` 不含秘密。 */
 export async function fetchDepositInstructions(
@@ -244,19 +96,20 @@ export async function fetchDepositInstructions(
   listingId: string,
   signal: AbortSignal,
 ): Promise<Result<DepositInstructions, ConsignmentDepositError>> {
-  if (!validDepositUuid(listingId)) return err({ status: 400, code: "invalid_request" });
+  if (!validConsignmentUuid(listingId)) return err({ status: 400, code: "invalid_request" });
   const loaded = await schemas();
   if (!loaded.ok) return loaded;
   const [{ DepositInstructionsSchema }] = loaded.value;
-  const result = await requestDeposit(
+  const result = await requestConsignment({
     userId,
-    `${INSTRUCTIONS}/${listingId}/deposit-instructions`,
-    { method: "GET" },
-    [200],
-    DepositInstructionsSchema,
+    url: `${INSTRUCTIONS}/${listingId}/deposit-instructions`,
+    request: { method: "GET" },
+    statuses: [200],
+    schema: DepositInstructionsSchema,
+    integerPaths: [],
+    errorCodes: ERROR_CODES,
     signal,
-    [],
-  );
+  });
   return result.ok ? ok(result.value.value) : result;
 }
 
@@ -268,21 +121,22 @@ export async function issueDepositReservation(
   signal: AbortSignal,
   onSessionGuardRejected?: () => void,
 ): Promise<Result<DepositReservationReceipt, ConsignmentDepositError>> {
-  if (!validDepositUuid(listingId)) return err({ status: 400, code: "invalid_request" });
+  if (!validConsignmentUuid(listingId)) return err({ status: 400, code: "invalid_request" });
   const loaded = await schemas();
   if (!loaded.ok) return loaded;
   const [{ IssueDepositReservationSchema, DepositReservationReceiptSchema }] = loaded.value;
   const decoded = decode(IssueDepositReservationSchema, command);
   if (!decoded.ok) return err({ status: 400, code: "invalid_request" });
-  const result = await requestDeposit(
+  const result = await requestConsignment({
     userId,
-    `${INSTRUCTIONS}/${listingId}/deposit-reservations`,
-    { method: "POST", body: decoded.value, onSessionGuardRejected },
-    [201],
-    DepositReservationReceiptSchema,
+    url: `${INSTRUCTIONS}/${listingId}/deposit-reservations`,
+    request: { method: "POST", body: decoded.value, onSessionGuardRejected },
+    statuses: [201],
+    schema: DepositReservationReceiptSchema,
+    integerPaths: [["data", "listing_version"]],
+    errorCodes: ERROR_CODES,
     signal,
-    [["data", "listing_version"]],
-  );
+  });
   if (!result.ok) return result;
   const receipt = result.value.value;
   return receipt.command_id !== decoded.value.command_id ||
@@ -300,21 +154,22 @@ export async function withdrawDepositListing(
   signal: AbortSignal,
   onSessionGuardRejected?: () => void,
 ): Promise<Result<WithdrawReceiptV2, ConsignmentDepositError>> {
-  if (!validDepositUuid(listingId)) return err({ status: 400, code: "invalid_request" });
+  if (!validConsignmentUuid(listingId)) return err({ status: 400, code: "invalid_request" });
   const loaded = await schemas();
   if (!loaded.ok) return loaded;
   const [, { WithdrawListingV2Schema, WithdrawReceiptV2Schema }] = loaded.value;
   const decoded = decode(WithdrawListingV2Schema, command);
   if (!decoded.ok) return err({ status: 400, code: "invalid_request" });
-  const result = await requestDeposit(
+  const result = await requestConsignment({
     userId,
-    `${WITHDRAW}/${listingId}/withdraw`,
-    { method: "POST", body: decoded.value, onSessionGuardRejected },
-    [200, 202],
-    WithdrawReceiptV2Schema,
+    url: `${WITHDRAW}/${listingId}/withdraw`,
+    request: { method: "POST", body: decoded.value, onSessionGuardRejected },
+    statuses: [200, 202],
+    schema: WithdrawReceiptV2Schema,
+    integerPaths: [["data", "listing_version"]],
+    errorCodes: ERROR_CODES,
     signal,
-    [["data", "listing_version"]],
-  );
+  });
   if (!result.ok) return result;
   const receipt = result.value.value;
   return receipt.command_id !== decoded.value.command_id ||

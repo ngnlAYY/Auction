@@ -1,6 +1,5 @@
 // 寄售 v2 公开目录与详情、买家购买、本人订单列表与详情的请求与响应绑定。
 
-import { PUBLIC_EXPECTED_USER_ID_HEADER } from "@auction/contracts/dto/public/commands";
 import type { ListingWorld } from "@auction/contracts/dto/public/consignment";
 import { ListingSummaryV2PageSchema } from "@auction/contracts/dto/public/consignment/catalog-v2";
 import {
@@ -31,30 +30,22 @@ import {
 import { ConsignmentUuidSchema } from "@auction/contracts/dto/public/consignment/scalar";
 import { ListingWorldSchema } from "@auction/contracts/dto/public/consignment/states";
 import { MAX_PUBLIC_PAGE_SIZE } from "@auction/contracts/dto/public/pagination";
-import { ApiErrorResponseSchema, apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
-import { type TransportResponse, transportErrorCode } from "@auction/web-shared/net/transport";
-import { type JsonFieldPolicy, jsonHasExactKeys } from "@auction/web-shared/net/wire";
-import { err, ok, type Result } from "@auction/web-shared/result";
+import { err, type Result } from "@auction/web-shared/result";
 import { reportBrowserError } from "@auction/web-shared/ui/bootstrap";
-import type { GenericSchema } from "valibot";
 
-import { sendRequest } from "./clock";
-import { COMMAND_NOT_SENT, type CommandError, commandNotSent } from "./commands";
+import { type CommandError, commandNotSent } from "./commands";
 import {
   type ConsignmentCatalogQuery,
   categoryAccepts,
   consignmentCatalogParams,
   levelAccepts,
 } from "./consignment-catalog";
+import { requestPrivateConsignment } from "./consignment-private";
 import { type ConsignmentReadError, readPublicConsignment } from "./consignment-status";
-import { observePublicSessionFailure } from "./session";
-import { publicSessionIdentityRevision } from "./session/revision";
 
 const CATALOG_V2 = "/api/v2/consignment/listings";
 const ORDERS = "/api/v2/me/consignment/orders";
-const ERROR_KEYS = ["code", "message", "data", "request_id"];
-const SUCCESS_KEYS = ["code", "message", "data"];
 const ORDER_MAX_OFFSET = 10_000;
 
 const SUMMARY_INTEGERS = [["version"], ["price"], ["generation"], ["level", "value"]] as const;
@@ -168,128 +159,26 @@ export async function fetchConsignmentDetailV2(
   return response;
 }
 
-type Request =
-  | { readonly method: "GET" }
-  | {
-      readonly method: "POST";
-      readonly body: object;
-      readonly onSessionGuardRejected: (() => void) | undefined;
-    };
-
-/** 不变量 1、6、7：绑定预期身份，只发同源请求，不暴露正文或底层异常。 */
-async function requestOrders<T>(
-  userId: string,
-  url: string,
-  request: Request,
-  status: 200 | 201,
-  schema: GenericSchema<unknown, T>,
-  signal: AbortSignal,
-  integerPaths: NonNullable<JsonFieldPolicy["integerPaths"]>,
-): Promise<Result<T, ConsignmentOrderError>> {
-  if (!decode(ConsignmentUuidSchema, userId).ok) {
-    return err({ status: 400, code: "invalid_expected_user_id" });
-  }
-  const identityAtStart = publicSessionIdentityRevision();
-  let dispatched = false;
-  let unauthorized = false;
-  const deferUnauthorized =
-    request.method !== "GET" && request.onSessionGuardRejected !== undefined;
-  const sent = await sendRequest(
-    (requestSignal) => {
-      if (requestSignal.aborted) return err({ kind: "network", status: null });
-      // 先序列化再置位：序列化失败时请求根本没机会到达 fetch，命令仍是未发送。
-      const body = request.method === "GET" ? null : JSON.stringify(request.body);
-      // 共享传输在构建成功后同步调用 fetch；此后任何异常都不能证明命令未到达。
-      dispatched = true;
-      const headers = { [PUBLIC_EXPECTED_USER_ID_HEADER]: userId, Accept: "application/json" };
-      return ok({
-        url,
-        init: {
-          method: request.method,
-          credentials: "same-origin",
-          cache: "no-store",
-          redirect: "error",
-          ...(body === null
-            ? { headers }
-            : {
-                headers: { ...headers, "content-type": "application/json" },
-                body,
-              }),
-        },
-      });
-    },
+/** 订单端点的协议错误码闭集。 */
+const requestOrders: typeof requestPrivateConsignment = (
+  userId,
+  url,
+  request,
+  status,
+  schema,
+  signal,
+  integerPaths,
+) =>
+  requestPrivateConsignment(
+    userId,
+    url,
+    request,
+    status,
+    schema,
     signal,
-    (received) => {
-      if (received === 401 && !signal.aborted) {
-        unauthorized = true;
-        if (!deferUnauthorized) observePublicSessionFailure(received, "unauthenticated", userId);
-      }
-    },
-  ).catch(() => null);
-  if (sent === null) {
-    // 构建或观测回调抛出异常时没有可信外壳：已派发的写入保持结果不确定，未派发的仍是未发送。
-    return dispatched ? err({ status: 0, code: "invalid_response" }) : err(COMMAND_NOT_SENT);
-  }
-  if (!dispatched) return err(COMMAND_NOT_SENT);
-  if (signal.aborted) {
-    // 已收到的 401 是权威证据，即使调用方随后取消也必须补发这次观察。
-    if (deferUnauthorized && unauthorized) {
-      observePublicSessionFailure(401, "unauthenticated", userId);
-    }
-    return err({ status: 0, code: "network_error" });
-  }
-  if (unauthorized && request.method === "GET") {
-    return err({ status: 401, code: "unauthenticated" });
-  }
-  const result = sent.ok
-    ? decodeOrderResponse(sent.value, status, schema, integerPaths)
-    : err({
-        status: sent.error.kind === "network" ? (sent.error.status ?? 0) : 0,
-        code: transportErrorCode(sent.error),
-      });
-  if (!result.ok) {
-    const { status: rejectedStatus, code } = result.error;
-    const sessionChanged = rejectedStatus === 409 && code === "session_changed";
-    if (
-      request.method !== "GET" &&
-      (sessionChanged || (rejectedStatus === 401 && code === "unauthenticated"))
-    ) {
-      request.onSessionGuardRejected?.();
-    }
-    if (deferUnauthorized && unauthorized) {
-      observePublicSessionFailure(401, "unauthenticated", userId);
-    } else if (sessionChanged) {
-      observePublicSessionFailure(rejectedStatus, code, userId, identityAtStart);
-    }
-  }
-  return result;
-}
-
-/** 读与写同一口径：GET 也要求顶层键与外壳完全一致，严格边界不随 HTTP 方法放宽。 */
-function decodeOrderResponse<T>(
-  response: TransportResponse,
-  status: 200 | 201,
-  schema: GenericSchema<unknown, T>,
-  integerPaths: NonNullable<JsonFieldPolicy["integerPaths"]>,
-): Result<T, ConsignmentOrderError> {
-  const invalid = { status: response.status, code: "invalid_response" };
-  const json = response.json({ uniqueKeys: "all", integerPaths });
-  if (!json.ok) return err(invalid);
-  if (response.status === status) {
-    if (!jsonHasExactKeys(json.value, SUCCESS_KEYS)) return err(invalid);
-    const decoded = decode(apiResponseSchema(schema), json.value);
-    return decoded.ok && decoded.value.code === (status === 201 ? "created" : "ok")
-      ? ok(decoded.value.data)
-      : err(invalid);
-  }
-  if (response.status < 400) return err(invalid);
-  // 不变量 1：写入只有收到完整错误外壳，才可据状态码和协议码判定原命令。
-  if (!jsonHasExactKeys(json.value, ERROR_KEYS)) return err(invalid);
-  const decoded = decode(ApiErrorResponseSchema, json.value);
-  if (!decoded.ok || decoded.value.data !== null) return err(invalid);
-  const code = ERROR_CODES.has(decoded.value.code) ? decoded.value.code : "unknown_error";
-  return err({ status: response.status, code });
-}
+    integerPaths,
+    ERROR_CODES,
+  );
 
 /** 购买请求字段与回执的校验失败都按结果未知处理，只能原样重放。 */
 export type PurchaseResult = Result<PurchaseReceiptV2, ConsignmentOrderError>;

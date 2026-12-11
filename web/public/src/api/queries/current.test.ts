@@ -1,11 +1,11 @@
 // 当前场次 URL、身份绑定与历史场次深链请求的回归断言。
 
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-
 import type { CurrentAuctionItemResponse } from "@auction/contracts/dto/public/catalog/auction";
 import { EQUIPMENT_CATEGORY_CODES } from "@auction/contracts/dto/public/catalog/lot";
 import { err, ok } from "@auction/web-shared/result";
+import { stubFetch } from "@auction/web-shared/testing/cleanup-fixture";
 import { resetStoreForTest } from "../swr-cache";
 
 const { currentAuctionUrl, fetchHistoricalAuction, isTargetCurrent } = await import("./current");
@@ -84,43 +84,37 @@ test.each([true, false])(
     const success = (data: unknown) => Response.json({ code: "ok", message: "", data });
     const refusal = () =>
       Response.json({ code: "internal_error", message: "", data: null }, { status: 500 });
-    const fake = spyOn(globalThis, "fetch").mockImplementation(
-      Object.assign(
-        async (input: URL | RequestInfo) => {
-          const path = String(input);
-          reads.push(path);
-          if (path.startsWith(`/api/v1/auctions/${AUCTION_ID}/lots?`))
-            return success({
-              auction_id: AUCTION_ID,
-              auction_status: "live",
-              projection_kind: "live",
-              presentation_mode: "live",
-              bidding_open: true,
-              opens_at: target.opens_at,
-              preview_revision: 1,
-              lots: [],
-              page: 1,
-              page_size: 20,
-              total: 0,
-              category_counts: {
-                all: 0,
-                ...Object.fromEntries(EQUIPMENT_CATEGORY_CODES.map(([key]) => [key, 0])),
-              },
-            });
-          if (path === "/api/v1/worlds")
-            return success({ worlds: { main: { enabled: true }, isekai: { enabled: true } } });
-          if (path === currentAuctionUrl("main"))
-            return success({ auction: matched ? target : null });
-          if (path === currentAuctionUrl("isekai")) {
-            otherStarted.resolve();
-            return otherWorld.promise;
-          }
-          if (path === SETTLED_FIRST_PAGE) return settled.promise;
-          throw new Error(`意外的场次深链请求 ${path}`);
-        },
-        { preconnect() {} },
-      ),
-    );
+    stubFetch(async (input: URL | RequestInfo) => {
+      const path = String(input);
+      reads.push(path);
+      if (path.startsWith(`/api/v1/auctions/${AUCTION_ID}/lots?`))
+        return success({
+          auction_id: AUCTION_ID,
+          auction_status: "live",
+          projection_kind: "live",
+          presentation_mode: "live",
+          bidding_open: true,
+          opens_at: target.opens_at,
+          preview_revision: 1,
+          lots: [],
+          page: 1,
+          page_size: 20,
+          total: 0,
+          category_counts: {
+            all: 0,
+            ...Object.fromEntries(EQUIPMENT_CATEGORY_CODES.map(([key]) => [key, 0])),
+          },
+        });
+      if (path === "/api/v1/worlds")
+        return success({ worlds: { main: { enabled: true }, isekai: { enabled: true } } });
+      if (path === currentAuctionUrl("main")) return success({ auction: matched ? target : null });
+      if (path === currentAuctionUrl("isekai")) {
+        otherStarted.resolve();
+        return otherWorld.promise;
+      }
+      if (path === SETTLED_FIRST_PAGE) return settled.promise;
+      throw new Error(`意外的场次深链请求 ${path}`);
+    });
     const controller = new AbortController();
     const result = fetchHistoricalAuction(AUCTION_ID, controller.signal);
     try {
@@ -142,7 +136,6 @@ test.each([true, false])(
       otherWorld.resolve(refusal());
       settled.resolve(refusal());
       await result;
-      fake.mockRestore();
       resetStoreForTest();
     }
   },
@@ -217,22 +210,16 @@ async function withHistoricalReads(
 ): Promise<void> {
   resetStoreForTest();
   const paths: string[] = [];
-  const fake = spyOn(globalThis, "fetch").mockImplementation(
-    Object.assign(
-      async (input: URL | RequestInfo) => {
-        const path = String(input);
-        paths.push(path);
-        return serve(path);
-      },
-      { preconnect() {} },
-    ),
-  );
+  stubFetch(async (input: URL | RequestInfo) => {
+    const path = String(input);
+    paths.push(path);
+    return serve(path);
+  });
   const controller = new AbortController();
   try {
     await verify(() => fetchHistoricalAuction(AUCTION_ID, controller.signal), paths);
   } finally {
     controller.abort();
-    fake.mockRestore();
     resetStoreForTest();
   }
 }

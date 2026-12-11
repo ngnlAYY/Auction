@@ -276,3 +276,33 @@ export const timestamp = v.pipe(
   v.string(),
   v.check(isRelaxedRfc3339Timestamp, "必须是 RFC 3339 时刻"),
 );
+
+const STRICT_RFC3339 =
+  /^(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:[Zz]|([+\-\u2212])(\d{2}):(\d{2}))$/;
+
+/** 严格 RFC 3339 解析，返回纪元纳秒；字段定宽 ASCII、无闰秒、偏移必须是 `Z` 或 `±hh:mm`（含 U+2212 减号），
+ * 与后端 `Timestamp::parse_from_rfc3339` 的定宽语法一致；超出可表示范围返回 `null`。 */
+export function parseStrictRfc3339(text: string): bigint | null {
+  const match = STRICT_RFC3339.exec(text);
+  if (match === null) return null;
+  const field = (index: number): number => Number(match[index] ?? 0);
+  const [year, month, day, hour, minute, second] = [1, 2, 3, 4, 5, 6].map(field) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  if (month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)) return null;
+  if (hour > 23 || minute > 59 || second > 59 || field(10) > 59) return null;
+  const offset = field(9) * 3_600 + field(10) * 60;
+  if (offset >= 86_400) return null;
+  // `Z` 没有符号捕获，偏移量记 0。
+  const signedOffset = match[8] === undefined ? 0 : match[8] === "+" ? offset : -offset;
+  const utcSeconds =
+    daysFromCivil(year, month, day) * 86_400 + hour * 3_600 + minute * 60 + second - signedOffset;
+  if (utcSeconds < MIN_TIMESTAMP_SECONDS || utcSeconds > MAX_TIMESTAMP_SECONDS) return null;
+  const nanoseconds = (match[7] ?? "").slice(0, 9).padEnd(9, "0");
+  return BigInt(utcSeconds) * 1_000_000_000n + BigInt(nanoseconds);
+}

@@ -1,6 +1,6 @@
 // 以 HTTP 生产序列化样本回归 Public 浏览器的严格解码。
 
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { CurrentAuctionResponseSchema } from "@auction/contracts/dto/public/catalog/auction";
 import { PUBLIC_EXPECTED_USER_ID_HEADER } from "@auction/contracts/dto/public/commands";
@@ -8,6 +8,7 @@ import type { TransportResponse } from "@auction/web-shared/net/transport";
 import { parseJson } from "@auction/web-shared/net/wire";
 import { createCell } from "@auction/web-shared/reactive/cell";
 import { err, ok, type Result } from "@auction/web-shared/result";
+import { stubFetch, stubGlobal } from "@auction/web-shared/testing/cleanup-fixture";
 import { createRoot, flush } from "solid-js";
 import { PublicCommandOwnerContext, PublicSessionResourceContext } from "../surface";
 import { useWatchCommandOwner } from "../surface/watches/commands";
@@ -132,14 +133,8 @@ async function withFixture<T>(
   read: (signal: AbortSignal) => Promise<T>,
 ): Promise<T> {
   const text = fixtureText(name);
-  const network = spyOn(globalThis, "fetch").mockImplementation(
-    Object.assign(async () => new Response(text, { status }), { preconnect: () => {} }),
-  );
-  try {
-    return await read(new AbortController().signal);
-  } finally {
-    network.mockRestore();
-  }
+  stubFetch(async () => new Response(text, { status }));
+  return await read(new AbortController().signal);
 }
 
 test("按请求身份解码本人竞价、Final 转换及缺省授权", () => {
@@ -355,21 +350,9 @@ async function withCookieFixture<T>(
       },
     },
   };
-  const descriptors = Object.keys(globals).map(
-    (key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const,
-  );
   // Bun 测试替身只授予锁，真正的请求和错误解码仍走生产入口。
-  try {
-    for (const [key, value] of Object.entries(globals)) {
-      Object.defineProperty(globalThis, key, { configurable: true, value });
-    }
-    return await withFixture(name, status, read);
-  } finally {
-    for (const [key, descriptor] of descriptors) {
-      if (descriptor === undefined) Reflect.deleteProperty(globalThis, key);
-      else Object.defineProperty(globalThis, key, descriptor);
-    }
-  }
+  for (const [key, value] of Object.entries(globals)) stubGlobal(key, value);
+  return await withFixture(name, status, read);
 }
 
 const COMMAND_ID = "00000000-0000-4000-8000-000000000030";
@@ -492,23 +475,18 @@ test("标记重试保留冻结命令，直到收到结构合法的冲突信封",
 
   const requests: string[] = [];
   const responses = [true, [], null];
-  const network = spyOn(globalThis, "fetch").mockImplementation(
-    Object.assign(
-      async (url: URL | RequestInfo, init?: RequestInit) => {
-        expect(String(url)).toBe(`/api/v1/lots/${LOT_ID}/watch`);
-        expect(init?.method).toBe("PUT");
-        expect(new Headers(init?.headers).get(PUBLIC_EXPECTED_USER_ID_HEADER)).toBe(AUCTION_ID);
-        const body = init?.body;
-        if (typeof body !== "string" || requests.length >= responses.length) {
-          throw new Error("非预期的标记提交");
-        }
-        const data = responses[requests.length];
-        requests.push(body);
-        return Response.json({ ...envelope, data }, { status: 409 });
-      },
-      { preconnect: () => {} },
-    ),
-  );
+  stubFetch(async (url: URL | RequestInfo, init?: RequestInit) => {
+    expect(String(url)).toBe(`/api/v1/lots/${LOT_ID}/watch`);
+    expect(init?.method).toBe("PUT");
+    expect(new Headers(init?.headers).get(PUBLIC_EXPECTED_USER_ID_HEADER)).toBe(AUCTION_ID);
+    const body = init?.body;
+    if (typeof body !== "string" || requests.length >= responses.length) {
+      throw new Error("非预期的标记提交");
+    }
+    const data = responses[requests.length];
+    requests.push(body);
+    return Response.json({ ...envelope, data }, { status: 409 });
+  });
   const original = {
     command_id: COMMAND_ID,
     watched: true,
@@ -536,7 +514,6 @@ test("标记重试保留冻结命令，直到收到结构合法的冲突信封",
     expect(requests).toEqual(Array.from({ length: 3 }, () => JSON.stringify(original)));
   } finally {
     mounted.dispose();
-    network.mockRestore();
   }
 });
 

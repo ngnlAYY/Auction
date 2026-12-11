@@ -175,12 +175,6 @@ describe("包方向与目标归属", () => {
     ).toBe(true);
     expect(
       isNamedVirtualModuleFile(
-        resolve(repositoryRoot, "web/admin/src/surface/consignment/quarantine.test.ts"),
-        repositoryRoot,
-      ),
-    ).toBe(true);
-    expect(
-      isNamedVirtualModuleFile(
         resolve(repositoryRoot, "web/public/src/other.test.ts"),
         repositoryRoot,
       ),

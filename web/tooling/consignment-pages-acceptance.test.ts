@@ -443,22 +443,17 @@ test("受限页先查回执：重新验权后先查原命令回执，已有回�
   );
   const storage = claimStorage();
   const page = await reopenRights(storage);
-  try {
-    expect(
-      transport.requests.map(({ url, init }) => `${init?.method ?? "GET"} ${url.pathname}`),
-    ).toEqual([
-      `POST ${RIGHTS}/challenges`,
-      `POST ${RIGHTS}/verify`,
-      `GET ${RIGHTS}/current`,
-      `GET ${RIGHTS}/current/commands/${CLAIM_REQUEST.command_id}`,
-    ]);
-    expect(claimPosts(transport.requests)).toHaveLength(0);
-    expect(storage.get(CLAIM_KEY)).toBe("null");
-    expect(page.button("Retry original request")).toBeNull();
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  expect(
+    transport.requests.map(({ url, init }) => `${init?.method ?? "GET"} ${url.pathname}`),
+  ).toEqual([
+    `POST ${RIGHTS}/challenges`,
+    `POST ${RIGHTS}/verify`,
+    `GET ${RIGHTS}/current`,
+    `GET ${RIGHTS}/current/commands/${CLAIM_REQUEST.command_id}`,
+  ]);
+  expect(claimPosts(transport.requests)).toHaveLength(0);
+  expect(storage.get(CLAIM_KEY)).toBe("null");
+  expect(page.button("Retry original request")).toBeNull();
 });
 
 test("受限页回执查询 404 只代表当次未见：不自动重送，人工重放与原记录逐字节相同", async () => {
@@ -467,28 +462,23 @@ test("受限页回执查询 404 只代表当次未见：不自动重送，人工
   );
   const storage = claimStorage();
   const page = await reopenRights(storage);
-  try {
-    expect(
-      transport.requests.some(
-        ({ url }) => url.pathname === `${RIGHTS}/current/commands/${CLAIM_REQUEST.command_id}`,
-      ),
-    ).toBe(true);
-    expect(claimPosts(transport.requests)).toHaveLength(0);
-    const retry = page.button("Retry original request");
-    if (retry === null) throw new Error("未决续办没有原样重放入口");
-    for (const _attempt of [1, 2]) {
-      controlEvent(retry, "onClick");
-      await settle();
-    }
-    const posted = claimPosts(transport.requests);
-    expect(posted).toHaveLength(2);
-    expect(String(posted[1]?.init?.body)).toBe(String(posted[0]?.init?.body));
-    expect(JSON.parse(String(posted[0]?.init?.body))).toEqual(CLAIM_REQUEST);
-    expect(storage.get(CLAIM_KEY)).not.toBe("null");
-  } finally {
-    page.dispose();
-    transport.restore();
+  expect(
+    transport.requests.some(
+      ({ url }) => url.pathname === `${RIGHTS}/current/commands/${CLAIM_REQUEST.command_id}`,
+    ),
+  ).toBe(true);
+  expect(claimPosts(transport.requests)).toHaveLength(0);
+  const retry = page.button("Retry original request");
+  if (retry === null) throw new Error("未决续办没有原样重放入口");
+  for (const _attempt of [1, 2]) {
+    controlEvent(retry, "onClick");
+    await settle();
   }
+  const posted = claimPosts(transport.requests);
+  expect(posted).toHaveLength(2);
+  expect(String(posted[1]?.init?.body)).toBe(String(posted[0]?.init?.body));
+  expect(JSON.parse(String(posted[0]?.init?.body))).toEqual(CLAIM_REQUEST);
+  expect(storage.get(CLAIM_KEY)).not.toBe("null");
 });
 
 test("非本人损失回执 404：只显示未找到，不显示任何案件内容", async () => {
@@ -497,17 +487,12 @@ test("非本人损失回执 404：只显示未找到，不显示任何案件内�
   const page = await mountPage(`/consignment/loss/${POSITION}`, () =>
     createComponent(LossReceiptPage, { params: { position_id: POSITION }, query: {} }),
   );
-  try {
-    await settle();
-    expect(transport.requests.map(({ url }) => url.pathname)).toEqual([
-      `/api/v2/me/consignment/positions/${POSITION}/loss-case`,
-    ]);
-    expect(page.text()).toContain("This listing does not exist or is no longer displayed.");
-    expect(page.text().includes("Under review")).toBe(false);
-  } finally {
-    page.dispose();
-    transport.restore();
-  }
+  await settle();
+  expect(transport.requests.map(({ url }) => url.pathname)).toEqual([
+    `/api/v2/me/consignment/positions/${POSITION}/loss-case`,
+  ]);
+  expect(page.text()).toContain("This listing does not exist or is no longer displayed.");
+  expect(page.text().includes("Under review")).toBe(false);
 });
 
 const RECEIPTS = "/api/v2/me/consignment/commands";

@@ -33,13 +33,9 @@ import {
   UpdateListingDetailsResponseSchema,
 } from "@auction/contracts/dto/public/consignment";
 import { decode } from "@auction/contracts/wire";
-import { transportErrorCode } from "@auction/web-shared/net/transport";
-import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
-import { err, ok, type Result } from "@auction/web-shared/result";
-import type { GenericSchema } from "valibot";
+import { err, type Result } from "@auction/web-shared/result";
 
-import { sendRequest } from "./clock";
-import { COMMAND_NOT_SENT, commandNotSent } from "./commands";
+import { commandNotSent } from "./commands";
 import {
   CONSIGNMENT_NOTE_MAX_BYTES,
   CONSIGNMENT_REJECT_NOTE_MAX_BYTES,
@@ -48,8 +44,8 @@ import {
 } from "./consignment-note";
 import {
   type ConsignmentPrivateError,
-  decodePrivateResponse,
   requestPrivateConsignment,
+  requestSessionlessConsignment,
   validConsignmentUuid,
 } from "./consignment-private";
 
@@ -165,47 +161,6 @@ export async function updateListingDetails(
     : result;
 }
 
-async function requestAnonymousCommentEndpoint<T>(
-  url: string,
-  request: { readonly method: "GET" } | { readonly method: "POST"; readonly body: object },
-  status: 200 | 201,
-  schema: GenericSchema<unknown, T>,
-  signal: AbortSignal,
-  integerPaths: NonNullable<JsonFieldPolicy["integerPaths"]>,
-): Promise<Result<T, ConsignmentPrivateError>> {
-  let dispatched = false;
-  const sent = await sendRequest((requestSignal) => {
-    if (requestSignal.aborted) return err({ kind: "network", status: null });
-    const body = request.method === "GET" ? null : JSON.stringify(request.body);
-    dispatched = true;
-    const headers = { Accept: "application/json" };
-    return ok({
-      url,
-      init: {
-        method: request.method,
-        // 未登录匿名访问显式不带 Cookie，防止浏览器残留过期会话导致服务端 fail-closed 401。
-        credentials: "omit",
-        cache: "no-store",
-        redirect: "error",
-        ...(body === null
-          ? { headers }
-          : { headers: { ...headers, "content-type": "application/json" }, body }),
-      },
-    });
-  }, signal).catch(() => null);
-  if (sent === null) {
-    return dispatched ? err({ status: 0, code: "invalid_response" }) : err(COMMAND_NOT_SENT);
-  }
-  if (!dispatched) return err(COMMAND_NOT_SENT);
-  if (signal.aborted) return err({ status: 0, code: "network_error" });
-  return sent.ok
-    ? decodePrivateResponse(sent.value, status, schema, integerPaths)
-    : err({
-        status: sent.error.kind === "network" ? (sent.error.status ?? 0) : 0,
-        code: transportErrorCode(sent.error),
-      });
-}
-
 /** 读取指定挂单下对当前查看方（匿名访客或已登录账号）可见的留言线程。 */
 export async function fetchListingComments(
   userId: string | null,
@@ -216,13 +171,14 @@ export async function fetchListingComments(
   const url = `${LISTINGS_V2}/${listingId}/comments`;
   const result =
     userId === null
-      ? await requestAnonymousCommentEndpoint(
+      ? await requestSessionlessConsignment(
           url,
           { method: "GET" },
           200,
           ListingCommentsResponseSchema,
           signal,
           [],
+          true,
         )
       : await requestPrivateConsignment(
           userId,
@@ -287,13 +243,14 @@ export async function createListingComment(
   const url = `${LISTINGS_V2}/${listingId}/comments`;
   const result =
     userId === null
-      ? await requestAnonymousCommentEndpoint(
+      ? await requestSessionlessConsignment(
           url,
           { method: "POST", body: payload },
           201,
           CreateCommentResponseSchema,
           signal,
           SCHEMA_VERSION_INTEGERS,
+          true,
         )
       : await requestPrivateConsignment(
           userId,

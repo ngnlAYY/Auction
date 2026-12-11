@@ -9,18 +9,13 @@ import {
   RegisterDirectListingSchema,
 } from "@auction/contracts/dto/public/consignment";
 import { decode } from "@auction/contracts/wire";
-import { transportErrorCode } from "@auction/web-shared/net/transport";
-import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
-import { err, ok, type Result } from "@auction/web-shared/result";
+import { err, type Result } from "@auction/web-shared/result";
 import { utf8ByteLength } from "@auction/web-shared/text";
-import type { GenericSchema } from "valibot";
 
-import { sendRequest } from "./clock";
-import { COMMAND_NOT_SENT } from "./commands";
 import { CONSIGNMENT_NOTE_MAX_BYTES, normalizeSafeNote } from "./consignment-note";
 import {
   type ConsignmentPrivateError,
-  decodePrivateResponse,
+  requestSessionlessConsignment,
   validConsignmentUuid,
 } from "./consignment-private";
 import {
@@ -41,54 +36,6 @@ const RESULT_INTEGERS = [
   ["data", "result", "receipt", "price"],
   ["data", "listing", "version"],
 ] as const;
-
-type Request = { readonly method: "GET" } | { readonly method: "POST"; readonly body: object };
-
-async function requestDirect<T>(
-  url: string,
-  request: Request,
-  status: 200 | 202,
-  schema: GenericSchema<unknown, T>,
-  signal: AbortSignal,
-  integerPaths: NonNullable<JsonFieldPolicy["integerPaths"]>,
-): Promise<Result<T, ConsignmentPrivateError>> {
-  let dispatched = false;
-  const sent = await sendRequest((requestSignal) => {
-    if (requestSignal.aborted) return err({ kind: "network", status: null });
-    // 先序列化再置位：序列化失败时请求根本没机会到达 fetch，命令仍是未发送。
-    const body = request.method === "GET" ? null : JSON.stringify(request.body);
-    // 共享传输在构建成功后同步调用 fetch；此后任何异常都不能证明命令未到达。
-    dispatched = true;
-    const headers = { Accept: "application/json" };
-    return ok({
-      url,
-      init: {
-        method: request.method,
-        credentials: "same-origin",
-        cache: "no-store",
-        redirect: "error",
-        ...(body === null
-          ? { headers }
-          : {
-              headers: { ...headers, "content-type": "application/json" },
-              body,
-            }),
-      },
-    });
-  }, signal).catch(() => null);
-  if (sent === null) {
-    // 构建或观测回调抛出异常时没有可信外壳：已派发的写入保持结果不确定，未派发的仍是未发送。
-    return dispatched ? err({ status: 0, code: "invalid_response" }) : err(COMMAND_NOT_SENT);
-  }
-  if (!dispatched) return err(COMMAND_NOT_SENT);
-  if (signal.aborted) return err({ status: 0, code: "network_error" });
-  return sent.ok
-    ? decodePrivateResponse(sent.value, status, schema, integerPaths)
-    : err({
-        status: sent.error.kind === "network" ? (sent.error.status ?? 0) : 0,
-        code: transportErrorCode(sent.error),
-      });
-}
 
 /** 不变量 1、6：首次提交只有本地未发送、Origin 拒绝或登记路由认可的可信拒绝才算结案。 */
 export function directWriteRejected(error: ConsignmentPrivateError): boolean {
@@ -120,7 +67,7 @@ export async function registerDirectListing(
   ) {
     return err({ status: 400, code: "invalid_listing_request" });
   }
-  const result = await requestDirect(
+  const result = await requestSessionlessConsignment(
     DIRECT_LISTINGS,
     { method: "POST", body: decoded.value },
     202,
@@ -143,7 +90,7 @@ export async function fetchDirectCommand(
   signal: AbortSignal,
 ): Promise<Result<DirectCommandResult, ConsignmentPrivateError>> {
   if (!validConsignmentUuid(commandId)) return err({ status: 400, code: "invalid_command_id" });
-  const result = await requestDirect(
+  const result = await requestSessionlessConsignment(
     `${DIRECT_COMMANDS}/${commandId}`,
     { method: "GET" },
     200,

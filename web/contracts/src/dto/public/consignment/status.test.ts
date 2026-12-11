@@ -101,23 +101,20 @@ test("登记未就绪时模式与世界数组都必须为空", async () => {
   }
 });
 
-for (const feeBps of [0, 9_999]) {
-  test(`状态接受边界费率 ${feeBps}`, async () => {
-    const { data: status } = await readResponse(
-      "public/consignment-status.json",
-      ConsignmentStatusSchema,
-    );
+// 不变量 6、K1：费率是 [0, 10000) 的基点整数；边界两侧、小数与超安全整数一律失败关闭。
+test("状态费率只接受 0 到 9999 的整数基点", async () => {
+  const { data: status } = await readResponse(
+    "public/consignment-status.json",
+    ConsignmentStatusSchema,
+  );
+  for (const feeBps of [0, 9_999]) {
     const value = { ...status, fee_bps: feeBps };
-    expect(decode(ConsignmentStatusSchema, value)).toEqual({ ok: true, value });
-  });
-}
-
-for (const feeBps of [-1, 500.5, 10_000, Number.MAX_SAFE_INTEGER + 1]) {
-  test(`状态拒绝非法费率 ${feeBps}`, async () => {
-    const { data: status } = await readResponse(
-      "public/consignment-status.json",
-      ConsignmentStatusSchema,
-    );
-    expect(decode(ConsignmentStatusSchema, { ...status, fee_bps: feeBps }).ok).toBe(false);
-  });
-}
+    expect([feeBps, decode(ConsignmentStatusSchema, value)]).toEqual([feeBps, { ok: true, value }]);
+  }
+  for (const feeBps of [-1, 500.5, 10_000, Number.MAX_SAFE_INTEGER + 1]) {
+    expect([feeBps, decode(ConsignmentStatusSchema, { ...status, fee_bps: feeBps }).ok]).toEqual([
+      feeBps,
+      false,
+    ]);
+  }
+});

@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import { createRoot, flush } from "solid-js";
 import { createCell } from "../../../reactive/cell";
 import { createTaskScope } from "../../../reactive/tasks";
+import { cleanupAfterTest } from "../../../testing/cleanup-fixture";
 import type { TooltipPosition } from ".";
 import { TruncatedText } from ".";
 import { createTooltipInteraction } from "./interaction";
@@ -51,7 +52,8 @@ function mountPage() {
     parent.appendChild(child);
     return child;
   };
-  return {
+  let disposed = false;
+  const page = {
     dom,
     element,
     pendingFrames: () => frames.size,
@@ -114,6 +116,8 @@ function mountPage() {
       };
     },
     dispose() {
+      if (disposed) return;
+      disposed = true;
       for (const dispose of disposers) dispose();
       flush();
       for (const [key, descriptor] of previous) {
@@ -122,29 +126,27 @@ function mountPage() {
       }
     },
   };
+  cleanupAfterTest(page.dispose);
+  return page;
 }
 
 test("悬停提示响应外部焦点的 Escape，浮层有焦点时还给链接", () => {
   const page = mountPage();
-  try {
-    const outside = page.element("button");
-    const hint = page.tooltip();
-    outside.focus();
-    hint.hover();
-    expect(page.dom.escape(outside, true)).toBe(false);
-    expect(hint.popup()).not.toBeNull();
-    expect(page.dom.escape(outside)).toBe(true);
-    expect(hint.popup()).toBeNull();
-    expect(page.dom.activeElement).toBe(outside);
-    const popup = hint.hover();
-    popup.focus();
-    expect(page.dom.escape(popup)).toBe(true);
-    expect(hint.popup()).toBeNull();
-    expect(page.dom.activeElement).toBe(hint.link);
-    expect(page.dom.escape(hint.link)).toBe(false);
-  } finally {
-    page.dispose();
-  }
+  const outside = page.element("button");
+  const hint = page.tooltip();
+  outside.focus();
+  hint.hover();
+  expect(page.dom.escape(outside, true)).toBe(false);
+  expect(hint.popup()).not.toBeNull();
+  expect(page.dom.escape(outside)).toBe(true);
+  expect(hint.popup()).toBeNull();
+  expect(page.dom.activeElement).toBe(outside);
+  const popup = hint.hover();
+  popup.focus();
+  expect(page.dom.escape(popup)).toBe(true);
+  expect(hint.popup()).toBeNull();
+  expect(page.dom.activeElement).toBe(hint.link);
+  expect(page.dom.escape(hint.link)).toBe(false);
 });
 
 test("展开的提示跟随同序号锚点，静止和亚像素抖动不写位置", () => {
@@ -200,104 +202,96 @@ test("展开的提示跟随同序号锚点，静止和亚像素抖动不写位�
 
 test("静止与跨半像素边界的抖动都不写状态，放置方向保持不变", () => {
   const page = mountPage();
-  try {
-    createRoot((dispose) => {
-      const trigger = page.element("span");
-      if (!(trigger instanceof Element)) throw new Error("缺少 DOM 替身");
-      const move = (top: number): void => {
-        trigger.rectangle = { ...trigger.rectangle, top, bottom: top + 41, height: 41 };
+  createRoot((dispose) => {
+    const trigger = page.element("span");
+    if (!(trigger instanceof Element)) throw new Error("缺少 DOM 替身");
+    const move = (top: number): void => {
+      trigger.rectangle = { ...trigger.rectangle, top, bottom: top + 41, height: 41 };
+    };
+    move(279.49);
+    let writes = 0;
+    const countedCell = <T>(value: T) => {
+      const cell = createCell(value);
+      const set = cell.set;
+      cell.set = (next) => {
+        writes += 1;
+        set(next);
       };
-      move(279.49);
-      let writes = 0;
-      const countedCell = <T>(value: T) => {
-        const cell = createCell(value);
-        const set = cell.set;
-        cell.set = (next) => {
-          writes += 1;
-          set(next);
-        };
-        return cell;
-      };
-      const interaction = createTooltipInteraction(
-        {
-          position: countedCell<TooltipPosition | null>(null),
-          focused: countedCell(false),
-          hovered: countedCell(false),
-          popupHovered: countedCell(false),
-          popupFocused: countedCell(false),
-          pinned: countedCell(false),
-          dismissed: countedCell(false),
-          closeRevision: countedCell(0),
-          portal: countedCell<HTMLElement | null>(null),
-        },
-        createTaskScope(),
-        "stationary-tooltip",
-      );
-      try {
-        showTooltip(trigger, true, countedCell(false), interaction, {
-          value: "Full text",
-          tooltipId: "stationary-tooltip",
-          className: "shared-truncated-text__tooltip",
-          portal: false,
-        });
-        const opened = writes;
-        const position = interaction.position.peek();
-        expect(position).toMatchObject({ top: 328.49, placement: "below" });
-        expect(opened).toBeGreaterThan(0);
-        expect(page.pendingFrames()).toBe(1);
-        for (const top of [279.49, 279.51, 279.49, 279.51, 279.79, 279.98]) {
-          move(top);
-          page.advanceFrame();
-          expect(interaction.position.peek()).toBe(position);
-          expect(writes).toBe(opened);
-        }
-        move(280);
+      return cell;
+    };
+    const interaction = createTooltipInteraction(
+      {
+        position: countedCell<TooltipPosition | null>(null),
+        focused: countedCell(false),
+        hovered: countedCell(false),
+        popupHovered: countedCell(false),
+        popupFocused: countedCell(false),
+        pinned: countedCell(false),
+        dismissed: countedCell(false),
+        closeRevision: countedCell(0),
+        portal: countedCell<HTMLElement | null>(null),
+      },
+      createTaskScope(),
+      "stationary-tooltip",
+    );
+    try {
+      showTooltip(trigger, true, countedCell(false), interaction, {
+        value: "Full text",
+        tooltipId: "stationary-tooltip",
+        className: "shared-truncated-text__tooltip",
+        portal: false,
+      });
+      const opened = writes;
+      const position = interaction.position.peek();
+      expect(position).toMatchObject({ top: 328.49, placement: "below" });
+      expect(opened).toBeGreaterThan(0);
+      expect(page.pendingFrames()).toBe(1);
+      for (const top of [279.49, 279.51, 279.49, 279.51, 279.79, 279.98]) {
+        move(top);
         page.advanceFrame();
-        expect(interaction.position.peek()).toMatchObject({ top: 272, placement: "above" });
-        expect(writes).toBe(opened + 1);
-      } finally {
-        interaction.setAnchorTracking(null);
-        dispose();
+        expect(interaction.position.peek()).toBe(position);
+        expect(writes).toBe(opened);
       }
-    });
-  } finally {
-    page.dispose();
-  }
+      move(280);
+      page.advanceFrame();
+      expect(interaction.position.peek()).toMatchObject({ top: 272, placement: "above" });
+      expect(writes).toBe(opened + 1);
+    } finally {
+      interaction.setAnchorTracking(null);
+      dispose();
+    }
+  });
 });
 
 test("锚点仍在视口内但被单轴裁剪祖先完全挡住时收起并还焦", () => {
   const page = mountPage();
-  try {
-    const clip = page.element("section");
-    clip.overflow.overflowX = "clip";
-    clip.rectangle = { left: 0, right: 100, top: 150, bottom: 200, width: 100, height: 50 };
-    const hint = page.tooltip(clip);
-    const move = (left: number): void => {
-      hint.trigger.rectangle = { ...hint.trigger.rectangle, left, right: left + 50 };
-    };
-    move(1);
-    const popup = hint.hover();
-    popup.focus();
+  const clip = page.element("section");
+  clip.overflow.overflowX = "clip";
+  clip.rectangle = { left: 0, right: 100, top: 150, bottom: 200, width: 100, height: 50 };
+  const hint = page.tooltip(clip);
+  const move = (left: number): void => {
+    hint.trigger.rectangle = { ...hint.trigger.rectangle, left, right: left + 50 };
+  };
+  move(1);
+  const popup = hint.hover();
+  popup.focus();
 
-    page.advanceFrame();
-    expect(clip.styleReads).toBe(0);
-    move(2);
-    page.advanceFrame();
-    expect(hint.popup()).toBe(popup);
-    expect(page.dom.activeElement).toBe(popup);
-    const reads = clip.styleReads;
-    page.advanceFrame();
-    expect(clip.styleReads).toBe(reads);
+  page.advanceFrame();
+  expect(clip.styleReads).toBe(0);
+  move(2);
+  page.advanceFrame();
+  expect(hint.popup()).toBe(popup);
+  expect(page.dom.activeElement).toBe(popup);
+  const reads = clip.styleReads;
+  page.advanceFrame();
+  expect(clip.styleReads).toBe(reads);
 
-    move(100);
-    page.advanceFrame();
-    expect(hint.popup()).toBeNull();
-    expect(reads).toBe(1);
-    expect(page.dom.activeElement).toBe(hint.link);
-    expect(page.pendingFrames()).toBe(0);
-  } finally {
-    page.dispose();
-  }
+  move(100);
+  page.advanceFrame();
+  expect(hint.popup()).toBeNull();
+  expect(reads).toBe(1);
+  expect(page.dom.activeElement).toBe(hint.link);
+  expect(page.pendingFrames()).toBe(0);
 });
 
 test.each([
@@ -308,29 +302,25 @@ test.each([
   { loss: "offscreen", popupFocused: false, expectedFocus: "outside" },
 ] as const)("锚点失效时关闭提示并按焦点归属还焦 $loss $popupFocused", (scenario) => {
   const page = mountPage();
-  try {
-    const outside = page.element("button");
-    const hint = page.tooltip();
-    const popup = hint.hover();
-    (scenario.popupFocused ? popup : outside).focus();
-    expect(page.pendingFrames()).toBe(1);
+  const outside = page.element("button");
+  const hint = page.tooltip();
+  const popup = hint.hover();
+  (scenario.popupFocused ? popup : outside).focus();
+  expect(page.pendingFrames()).toBe(1);
 
-    if (scenario.loss === "detached") hint.link.removeChild(hint.trigger);
-    if (scenario.loss === "detached row") page.dom.body.removeChild(hint.link);
-    if (scenario.loss === "empty") {
-      hint.trigger.rectangle = { ...hint.trigger.rectangle, right: 10, width: 0 };
-    }
-    if (scenario.loss === "offscreen") {
-      hint.trigger.rectangle = { ...hint.trigger.rectangle, top: 600, bottom: 620 };
-    }
-    page.advanceFrame();
-    expect(hint.popup()).toBeNull();
-    const focusTargets = { link: hint.link, outside, body: page.dom.body };
-    expect(page.dom.activeElement).toBe(focusTargets[scenario.expectedFocus]);
-    expect(page.pendingFrames()).toBe(0);
-  } finally {
-    page.dispose();
+  if (scenario.loss === "detached") hint.link.removeChild(hint.trigger);
+  if (scenario.loss === "detached row") page.dom.body.removeChild(hint.link);
+  if (scenario.loss === "empty") {
+    hint.trigger.rectangle = { ...hint.trigger.rectangle, right: 10, width: 0 };
   }
+  if (scenario.loss === "offscreen") {
+    hint.trigger.rectangle = { ...hint.trigger.rectangle, top: 600, bottom: 620 };
+  }
+  page.advanceFrame();
+  expect(hint.popup()).toBeNull();
+  const focusTargets = { link: hint.link, outside, body: page.dom.body };
+  expect(page.dom.activeElement).toBe(focusTargets[scenario.expectedFocus]);
+  expect(page.pendingFrames()).toBe(0);
 });
 
 test.each(["aria", "native", "fallback"] as const)(
@@ -379,20 +369,16 @@ test.each(["aria", "native", "fallback"] as const)(
 
 test("同一范围依次关闭最近显示的长文本提示", () => {
   const page = mountPage();
-  try {
-    const first = page.tooltip();
-    const last = page.tooltip();
-    first.hover();
-    last.hover();
-    const outside = page.element("button");
-    expect(page.dom.escape(outside)).toBe(true);
-    expect(last.popup()).toBeNull();
-    expect(first.popup()).not.toBeNull();
-    expect(page.dom.escape(outside)).toBe(true);
-    expect(first.popup()).toBeNull();
-  } finally {
-    page.dispose();
-  }
+  const first = page.tooltip();
+  const last = page.tooltip();
+  first.hover();
+  last.hover();
+  const outside = page.element("button");
+  expect(page.dom.escape(outside)).toBe(true);
+  expect(last.popup()).toBeNull();
+  expect(first.popup()).not.toBeNull();
+  expect(page.dom.escape(outside)).toBe(true);
+  expect(first.popup()).toBeNull();
 });
 
 test.each([true, false])(
@@ -436,17 +422,13 @@ test.each([true, false])(
 
 test("支持 :modal 时，前面的非模态 dialog 不会遮住页面提示的 Escape", () => {
   const page = mountPage();
-  try {
-    const hint = page.tooltip();
-    hint.hover();
-    const dialog = page.element("dialog");
-    dialog.setAttribute("open", "");
-    const outside = page.element("button", dialog);
-    outside.focus();
-    expect(page.dom.escape(outside)).toBe(true);
-    expect(hint.popup()).toBeNull();
-    expect(page.dom.activeElement).toBe(outside);
-  } finally {
-    page.dispose();
-  }
+  const hint = page.tooltip();
+  hint.hover();
+  const dialog = page.element("dialog");
+  dialog.setAttribute("open", "");
+  const outside = page.element("button", dialog);
+  outside.focus();
+  expect(page.dom.escape(outside)).toBe(true);
+  expect(hint.popup()).toBeNull();
+  expect(page.dom.activeElement).toBe(outside);
 });

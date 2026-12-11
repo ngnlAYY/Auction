@@ -22,19 +22,19 @@ import {
   VerifyRightRequestSchema,
 } from "@auction/contracts/dto/public/consignment/rights";
 import { ConsignmentUuidSchema } from "@auction/contracts/dto/public/consignment/scalar";
-import { ApiErrorResponseSchema, apiResponseSchema } from "@auction/contracts/dto/response";
 import { decode } from "@auction/contracts/wire";
-import { type TransportResponse, transportErrorCode } from "@auction/web-shared/net/transport";
-import { type JsonFieldPolicy, jsonHasExactKeys } from "@auction/web-shared/net/wire";
+import type { JsonFieldPolicy } from "@auction/web-shared/net/wire";
 import { err, ok, type Result } from "@auction/web-shared/result";
 import type { GenericSchema } from "valibot";
 
-import { sendRequest } from "./clock";
-import { COMMAND_NOT_SENT, type CommandError, commandNotSent } from "./commands";
+import { type CommandError, commandNotSent } from "./commands";
+import {
+  type ConsignmentReply,
+  type ConsignmentSuccessStatus,
+  requestConsignment,
+} from "./consignment-transport";
 
 const RIGHTS = "/api/v2/consignment/rights";
-const ERROR_KEYS = ["code", "message", "data", "request_id"];
-const SUCCESS_KEYS = ["code", "message", "data"];
 const VERSION_PATHS = [["data", "right_version"]] as const;
 
 // 前置守卫与输入解码在查账本之前拒绝本次请求：重放期间不能据此否定原提交（不变量 1、6）。
@@ -94,90 +94,30 @@ export function rightWriteRejected(
   return REJECTIONS[operation][error.code] === error.status;
 }
 
-interface Reply<T> {
-  readonly status: number;
-  readonly value: T;
-}
-
-async function requestRights<T>(
+function requestRights<T>(
   path: string,
   body: object | null,
-  statuses: readonly number[],
+  statuses: readonly ConsignmentSuccessStatus[],
   schema: GenericSchema<unknown, T>,
   signal: AbortSignal,
   integerPaths: NonNullable<JsonFieldPolicy["integerPaths"]> = [],
-): Promise<Result<Reply<T>, RightsError>> {
-  let dispatched = false;
-  const sent = await sendRequest((requestSignal) => {
-    if (requestSignal.aborted) return err({ kind: "network", status: null });
-    // 先序列化再置位：序列化失败时请求根本没机会到达 fetch，命令仍是未发送。
-    const encoded = body === null ? null : JSON.stringify(body);
-    // 共享传输在构建成功后同步调用 fetch，之后断流、取消或超时无法确认命令未到达。
-    dispatched = true;
-    const headers = { Accept: "application/json" };
-    return ok({
-      url: `${RIGHTS}${path}`,
-      init: {
-        method: body === null ? "GET" : "POST",
-        credentials: "same-origin",
-        cache: "no-store",
-        redirect: "error",
-        ...(encoded === null
-          ? { headers }
-          : {
-              headers: { ...headers, "content-type": "application/json" },
-              body: encoded,
-            }),
-      },
-    });
-  }, signal).catch(() => null);
-  if (sent === null) {
-    // 构建或观测回调抛出异常时没有可信外壳：已派发的写入保持结果不确定，未派发的仍是未发送。
-    return dispatched ? err({ status: 0, code: "invalid_response" }) : err(COMMAND_NOT_SENT);
-  }
-  if (!dispatched) return err(COMMAND_NOT_SENT);
-  if (signal.aborted) return err({ status: 0, code: "network_error" });
-  if (!sent.ok) {
-    return err({
-      // 响应头已到但正文断流或读取超时：没有可信错误外壳，状态码不具备判定意义，
-      // 调用方按状态分支（401 → 回到核验、404 → 无反馈）不能据此认为服务器已拒绝，
-      // 因此状态归零、结果保持未知。
-      status: 0,
-      code: transportErrorCode(sent.error),
-    });
-  }
-  return decodeRights(sent.value, statuses, schema, integerPaths);
-}
-
-/** 读与写同一口径：GET 也要求顶层键与外壳完全一致，严格边界不随 HTTP 方法放宽。 */
-function decodeRights<T>(
-  response: TransportResponse,
-  statuses: readonly number[],
-  schema: GenericSchema<unknown, T>,
-  integerPaths: NonNullable<JsonFieldPolicy["integerPaths"]>,
-): Result<Reply<T>, RightsError> {
-  const invalid = { status: response.status, code: "invalid_response" };
-  const json = response.json({ uniqueKeys: "all", integerPaths });
-  if (!json.ok) return err(invalid);
-  if (statuses.includes(response.status)) {
-    if (!jsonHasExactKeys(json.value, SUCCESS_KEYS)) return err(invalid);
-    const decoded = decode(apiResponseSchema(schema), json.value);
-    const expected = response.status === 202 ? "accepted" : "ok";
-    return decoded.ok && decoded.value.code === expected
-      ? ok({ status: response.status, value: decoded.value.data })
-      : err(invalid);
-  }
-  if (response.status < 400) return err(invalid);
-  // 不变量 1：写入只有收到完整错误外壳，才可据状态码和协议码判定原命令。
-  if (!jsonHasExactKeys(json.value, ERROR_KEYS)) return err(invalid);
-  const decoded = decode(ApiErrorResponseSchema, json.value);
-  if (!decoded.ok || decoded.value.data !== null) return err(invalid);
-  const code = ERROR_CODES.has(decoded.value.code) ? decoded.value.code : "unknown_error";
-  return err({ status: response.status, code });
+): Promise<Result<ConsignmentReply<T>, RightsError>> {
+  // 权利人没有登录会话：无身份头、不观察会话；正文断流时状态归零，页面按状态分支不能据此认定已拒绝。
+  return requestConsignment({
+    userId: null,
+    url: `${RIGHTS}${path}`,
+    request: body === null ? { method: "GET" } : { method: "POST", body },
+    statuses,
+    schema,
+    integerPaths,
+    errorCodes: ERROR_CODES,
+    signal,
+    zeroStalledStatus: true,
+  });
 }
 
 async function accepted<T>(
-  request: Promise<Result<Reply<T>, RightsError>>,
+  request: Promise<Result<ConsignmentReply<T>, RightsError>>,
 ): Promise<Result<T, RightsError>> {
   const result = await request;
   return result.ok ? ok(result.value.value) : result;

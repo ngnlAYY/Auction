@@ -1,10 +1,11 @@
 // 账号竞价警告偏好的闭集互换与权威响应键集合、重复根键及整数词法回归断言。
 
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 import type { TransportResponse } from "@auction/web-shared/net/transport";
 import { jsonHasExactKeys, parseJson } from "@auction/web-shared/net/wire";
 import { err } from "@auction/web-shared/result";
 import { installFakeWindow } from "@auction/web-shared/router/test-window";
+import { stubFetch } from "@auction/web-shared/testing/cleanup-fixture";
 import * as v from "valibot";
 
 const { RESPONSE_KEYS, channelFlags, channelValue, fetchLotWatchPreference } = await import(
@@ -84,34 +85,24 @@ test("decodeIdentitySuccess 合并保留 uniqueRootKeys 拒绝重复 code/messag
 });
 
 test("fetchLotWatchPreference 与 fetchSessionPreference 拒绝非整数词法与重复根键", async () => {
-  const installed = installFakeWindow("/me");
-  const fetchSpy = spyOn(globalThis, "fetch");
-  try {
-    for (const raw of [
-      `{"code":"ok","message":"","data":{"user_id":"${USER_ID}","channel":"mm","version":1.0,"pm_available":true}}`,
-      `{"code":"ok","message":"","data":{"user_id":"${USER_ID}","channel":"mm","version":1e0,"pm_available":true}}`,
-      `{"code":"ok","code":"ok","message":"","data":{"user_id":"${USER_ID}","channel":"mm","version":1,"pm_available":true}}`,
-    ]) {
-      fetchSpy.mockImplementationOnce(
-        Object.assign(async () => new Response(raw, { status: 200 }), { preconnect: () => {} }),
-      );
-      const result = await fetchLotWatchPreference(USER_ID, new AbortController().signal);
-      expect(result).toMatchObject({ ok: false, error: { code: "invalid_response" } });
-    }
+  installFakeWindow("/me");
+  for (const raw of [
+    `{"code":"ok","message":"","data":{"user_id":"${USER_ID}","channel":"mm","version":1.0,"pm_available":true}}`,
+    `{"code":"ok","message":"","data":{"user_id":"${USER_ID}","channel":"mm","version":1e0,"pm_available":true}}`,
+    `{"code":"ok","code":"ok","message":"","data":{"user_id":"${USER_ID}","channel":"mm","version":1,"pm_available":true}}`,
+  ]) {
+    stubFetch(async () => new Response(raw, { status: 200 }));
+    const result = await fetchLotWatchPreference(USER_ID, new AbortController().signal);
+    expect(result).toMatchObject({ ok: false, error: { code: "invalid_response" } });
+  }
 
-    for (const raw of [
-      `{"code":"ok","message":"","data":{"user_id":"${USER_ID}","duration_seconds":60,"version":1.0,"expires_at":"2099-01-01T00:00:00Z"}}`,
-      `{"code":"ok","message":"","data":{"user_id":"${USER_ID}","duration_seconds":60.0,"version":1,"expires_at":"2099-01-01T00:00:00Z"}}`,
-      `{"code":"ok","message":"","data":{"user_id":"${USER_ID}","duration_seconds":60,"version":1,"expires_at":"2099-01-01T00:00:00Z"},"data":null}`,
-    ]) {
-      fetchSpy.mockImplementationOnce(
-        Object.assign(async () => new Response(raw, { status: 200 }), { preconnect: () => {} }),
-      );
-      const result = await fetchSessionPreference(USER_ID, new AbortController().signal);
-      expect(result).toMatchObject({ ok: false, error: { code: "invalid_response" } });
-    }
-  } finally {
-    fetchSpy.mockRestore();
-    installed.restore();
+  for (const raw of [
+    `{"code":"ok","message":"","data":{"user_id":"${USER_ID}","duration_seconds":60,"version":1.0,"expires_at":"2099-01-01T00:00:00Z"}}`,
+    `{"code":"ok","message":"","data":{"user_id":"${USER_ID}","duration_seconds":60.0,"version":1,"expires_at":"2099-01-01T00:00:00Z"}}`,
+    `{"code":"ok","message":"","data":{"user_id":"${USER_ID}","duration_seconds":60,"version":1,"expires_at":"2099-01-01T00:00:00Z"},"data":null}`,
+  ]) {
+    stubFetch(async () => new Response(raw, { status: 200 }));
+    const result = await fetchSessionPreference(USER_ID, new AbortController().signal);
+    expect(result).toMatchObject({ ok: false, error: { code: "invalid_response" } });
   }
 });

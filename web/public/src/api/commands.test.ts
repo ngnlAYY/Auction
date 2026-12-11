@@ -1,8 +1,9 @@
 // Public 写请求的回执丢失与发送前失败对权威重读的影响。
 
-import { expect, jest, spyOn, test } from "bun:test";
+import { expect, jest, test } from "bun:test";
 import { DEFAULT_REQUEST_TIMEOUT_MILLIS } from "@auction/web-shared/net/transport";
 import { err, ok, type Result } from "@auction/web-shared/result";
+import { stubFetch } from "@auction/web-shared/testing/cleanup-fixture";
 
 import {
   COMMAND_NOT_SENT,
@@ -49,21 +50,15 @@ async function withCachedSnapshot(
 ): Promise<void> {
   const url = `/api/v1/auctions/${AUCTION_ID}/lots?page=1&page_size=20&fields=summary`;
   const requests: string[] = [];
-  const fetchSpy = spyOn(globalThis, "fetch");
   resetStoreForTest();
   try {
-    fetchSpy.mockImplementation(
-      Object.assign(
-        async (_input: URL | RequestInfo, init?: RequestInit) => {
-          const method = init?.method ?? "GET";
-          requests.push(method);
-          if (method !== "GET") return commandResponse(init);
-          if (requests.length === 1) return new Response("命令前", { headers: { ETag: '"old"' } });
-          throw new Error("断网");
-        },
-        { preconnect: () => {} },
-      ),
-    );
+    stubFetch(async (_input: URL | RequestInfo, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      requests.push(method);
+      if (method !== "GET") return commandResponse(init);
+      if (requests.length === 1) return new Response("命令前", { headers: { ETag: '"old"' } });
+      throw new Error("断网");
+    });
     const read = () =>
       cachedPublicGet(
         url,
@@ -75,7 +70,6 @@ async function withCachedSnapshot(
     expect(await read()).toEqual(ok("命令前"));
     await run(read, requests);
   } finally {
-    fetchSpy.mockRestore();
     resetStoreForTest();
   }
 }

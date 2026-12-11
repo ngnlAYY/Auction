@@ -1,8 +1,9 @@
 // 公开只读 GET 非 2xx 分类的回归断言：只有繁忙与网关状态可以回退旧快照。
 
-import { expect, jest, spyOn, test } from "bun:test";
+import { expect, jest, test } from "bun:test";
 import { DEFAULT_REQUEST_TIMEOUT_MILLIS } from "@auction/web-shared/net/transport";
 import { err, ok } from "@auction/web-shared/result";
+import { stubFetch } from "@auction/web-shared/testing/cleanup-fixture";
 
 import {
   invalidateAfterCommand,
@@ -49,38 +50,32 @@ test.each([
     const url = "/api/v1/lots/00000000-0000-4000-8000-000000000003";
     const etags: (string | null)[] = [];
     const secondRead = new AbortController();
-    const fetchSpy = spyOn(globalThis, "fetch");
     resetStoreForTest();
     if (failure === "超时") jest.useFakeTimers();
     try {
-      fetchSpy.mockImplementation(
-        Object.assign(
-          async (_input: URL | RequestInfo, init?: RequestInit) => {
-            etags.push(new Headers(init?.headers).get("If-None-Match"));
-            if (etags.length === 1) {
-              return new Response("原快照", { headers: { ETag: '"old"' } });
-            }
-            if (etags.length === 2) {
-              const response = new Response(null, { status });
-              response.arrayBuffer = () =>
-                new Promise<ArrayBuffer>((_resolve, reject) => {
-                  const interrupt = () => reject(new Error("正文中断"));
-                  if (failure === "断流") {
-                    interrupt();
-                    return;
-                  }
-                  init?.signal?.addEventListener("abort", interrupt, { once: true });
-                  // 进入正文读取时，传输层已通知调用方收到响应头。
-                  if (failure === "取消") secondRead.abort();
-                  else jest.advanceTimersByTime(DEFAULT_REQUEST_TIMEOUT_MILLIS);
-                });
-              return response;
-            }
-            throw new Error("断网");
-          },
-          { preconnect: () => {} },
-        ),
-      );
+      stubFetch(async (_input: URL | RequestInfo, init?: RequestInit) => {
+        etags.push(new Headers(init?.headers).get("If-None-Match"));
+        if (etags.length === 1) {
+          return new Response("原快照", { headers: { ETag: '"old"' } });
+        }
+        if (etags.length === 2) {
+          const response = new Response(null, { status });
+          response.arrayBuffer = () =>
+            new Promise<ArrayBuffer>((_resolve, reject) => {
+              const interrupt = () => reject(new Error("正文中断"));
+              if (failure === "断流") {
+                interrupt();
+                return;
+              }
+              init?.signal?.addEventListener("abort", interrupt, { once: true });
+              // 进入正文读取时，传输层已通知调用方收到响应头。
+              if (failure === "取消") secondRead.abort();
+              else jest.advanceTimersByTime(DEFAULT_REQUEST_TIMEOUT_MILLIS);
+            });
+          return response;
+        }
+        throw new Error("断网");
+      });
       const read = (signal = new AbortController().signal) =>
         cachedPublicRead(
           url,
@@ -109,7 +104,6 @@ test.each([
         expect(etags).toEqual([null, '"old"', '"old"']);
       }
     } finally {
-      fetchSpy.mockRestore();
       resetStoreForTest();
       if (failure === "超时") jest.useRealTimers();
     }
@@ -122,20 +116,14 @@ test.each([404, 410])(
     const delayed = Promise.withResolvers<Response>();
     const missing = Response.json({ code: "not_found", message: "", data: null }, { status });
     const etags: (string | null)[] = [];
-    const fetchSpy = spyOn(globalThis, "fetch");
     resetStoreForTest();
     try {
-      fetchSpy.mockImplementation(
-        Object.assign(
-          async (_input: URL | RequestInfo, init?: RequestInit) => {
-            etags.push(new Headers(init?.headers).get("If-None-Match"));
-            if (etags.length === 1) return delayed.promise;
-            if (etags.length === 2) return new Response("新快照", { headers: { ETag: '"new"' } });
-            throw new Error("断网");
-          },
-          { preconnect: () => {} },
-        ),
-      );
+      stubFetch(async (_input: URL | RequestInfo, init?: RequestInit) => {
+        etags.push(new Headers(init?.headers).get("If-None-Match"));
+        if (etags.length === 1) return delayed.promise;
+        if (etags.length === 2) return new Response("新快照", { headers: { ETag: '"new"' } });
+        throw new Error("断网");
+      });
       const before = readCachedLot();
       invalidateAfterCommand();
       const after = readCachedLot();
@@ -151,7 +139,6 @@ test.each([404, 410])(
         await Promise.allSettled([before, after]);
       }
     } finally {
-      fetchSpy.mockRestore();
       resetStoreForTest();
     }
   },
@@ -178,22 +165,16 @@ async function verifyMissingHeadersEviction(status: number): Promise<void> {
     message: "",
     data: null,
   }).arrayBuffer();
-  const fetchSpy = spyOn(globalThis, "fetch");
   resetStoreForTest();
   try {
     let requests = 0;
-    fetchSpy.mockImplementation(
-      Object.assign(
-        async () => {
-          requests += 1;
-          if (requests === 1) return missingHeaders.promise;
-          if (requests === 2) return youngerResponse.promise;
-          if (requests === 3) return replacementResponse.promise;
-          throw new Error("断网");
-        },
-        { preconnect: () => {} },
-      ),
-    );
+    stubFetch(async () => {
+      requests += 1;
+      if (requests === 1) return missingHeaders.promise;
+      if (requests === 2) return youngerResponse.promise;
+      if (requests === 3) return replacementResponse.promise;
+      throw new Error("断网");
+    });
     const missingRead = readCachedLot();
     invalidateAfterCommand();
     const younger = readCachedLot();
@@ -222,7 +203,6 @@ async function verifyMissingHeadersEviction(status: number): Promise<void> {
       await Promise.allSettled([missingRead, younger, ...queuedReaders]);
     }
   } finally {
-    fetchSpy.mockRestore();
     resetStoreForTest();
   }
 }
@@ -232,22 +212,16 @@ test("observed_missing_blocks_an_inflight_fallback_after_cancellation：已取�
   const rereadResponse = Promise.withResolvers<Response>();
   const missing = Response.json({ code: "not_found", message: "", data: null }, { status: 410 });
   const busy = Response.json({ code: "read_busy", message: "", data: null }, { status: 503 });
-  const fetchSpy = spyOn(globalThis, "fetch");
   resetStoreForTest();
   try {
     let requests = 0;
-    fetchSpy.mockImplementation(
-      Object.assign(
-        async () => {
-          requests += 1;
-          if (requests === 1) return new Response("原快照", { headers: { ETag: '"old"' } });
-          if (requests === 2) return delayed.promise;
-          if (requests === 3) return rereadResponse.promise;
-          throw new Error("断网");
-        },
-        { preconnect: () => {} },
-      ),
-    );
+    stubFetch(async () => {
+      requests += 1;
+      if (requests === 1) return new Response("原快照", { headers: { ETag: '"old"' } });
+      if (requests === 2) return delayed.promise;
+      if (requests === 3) return rereadResponse.promise;
+      throw new Error("断网");
+    });
     expect(await readCachedLot()).toEqual(ok({ value: "原快照", staleFallback: null }));
     invalidateAll();
     const controller = new AbortController();
@@ -267,7 +241,6 @@ test("observed_missing_blocks_an_inflight_fallback_after_cancellation：已取�
       await Promise.allSettled([cancelled, reread]);
     }
   } finally {
-    fetchSpy.mockRestore();
     resetStoreForTest();
   }
 });

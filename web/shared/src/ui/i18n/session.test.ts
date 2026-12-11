@@ -1,7 +1,8 @@
 // 语言切换、选择器的显示语言和翻译失败处理。
 
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { createRoot, For } from "solid-js";
+import { cleanupAfterTest, stubFetch, stubGlobal } from "../../testing/cleanup-fixture";
 import { LANGUAGE_STORAGE_KEY, type LocaleCatalog, SUPPORTED_LOCALES } from "./catalog";
 import { buildBundle } from "./resource";
 import type { LocaleSession } from "./session";
@@ -32,31 +33,27 @@ function localeHarness() {
   if (!bundle.ok) {
     throw new Error(bundle.error);
   }
-  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
   const stored = new Map([[LANGUAGE_STORAGE_KEY, "en"]]);
-  Object.defineProperty(globalThis, "window", {
-    configurable: true,
-    value: {
-      localStorage: {
-        getItem: (key: string) => stored.get(key) ?? null,
-        setItem: (key: string, value: string) => stored.set(key, value),
-      },
+  stubGlobal("window", {
+    localStorage: {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
     },
   });
   const requests: { signal: AbortSignal | null; resolve: (response: Response) => void }[] = [];
-  const mockFetch = Object.assign(
-    (_: RequestInfo | URL, init?: RequestInit) => {
-      const { promise, resolve } = Promise.withResolvers<Response>();
-      requests.push({ signal: init?.signal ?? null, resolve });
-      return promise;
-    },
-    { preconnect: () => undefined },
-  );
-  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(mockFetch);
+  stubFetch((_, init) => {
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    requests.push({ signal: init?.signal ?? null, resolve });
+    return promise;
+  });
   const { session, dispose } = createRoot((dispose) => ({
     session: createLocaleSession(bundle.value, "en"),
     dispose,
   }));
+  cleanupAfterTest(() => {
+    dispose();
+    for (const request of requests) request.resolve(new Response(null, { status: 503 }));
+  });
   session.bootstrap(CATALOG);
   return {
     session,
@@ -69,18 +66,6 @@ function localeHarness() {
     },
     stored,
     dispose,
-    cleanup() {
-      dispose();
-      for (const request of requests) {
-        request.resolve(new Response(null, { status: 503 }));
-      }
-      fetchSpy.mockRestore();
-      if (previous === undefined) {
-        Reflect.deleteProperty(globalThis, "window");
-      } else {
-        Object.defineProperty(globalThis, "window", previous);
-      }
-    },
   };
 }
 
@@ -134,83 +119,71 @@ function pickerSelection(session: LocaleSession) {
 }
 
 test("ja → ko → ja 只提交最后一次选择，同语言的旧失败无效", async () => {
-  const { session, request, stored, cleanup } = localeHarness();
-  try {
-    session.switch(CATALOG, "ja");
-    session.switch(CATALOG, "ko");
-    session.switch(CATALOG, "ja");
+  const { session, request, stored } = localeHarness();
+  session.switch(CATALOG, "ja");
+  session.switch(CATALOG, "ko");
+  session.switch(CATALOG, "ja");
 
-    request(0).resolve(new Response(null, { status: 503 }));
-    await settleRequests();
-    expect(session.error()).toBeNull();
-    expect(session.current()).toBe("en");
-    expect(session.selected()).toBe("ja");
-    expect(stored.get(LANGUAGE_STORAGE_KEY)).toBe("en");
-    expect(request(0).signal?.aborted).toBe(true);
-    expect(request(1).signal?.aborted).toBe(true);
-    expect(request(2).signal?.aborted).toBe(false);
+  request(0).resolve(new Response(null, { status: 503 }));
+  await settleRequests();
+  expect(session.error()).toBeNull();
+  expect(session.current()).toBe("en");
+  expect(session.selected()).toBe("ja");
+  expect(stored.get(LANGUAGE_STORAGE_KEY)).toBe("en");
+  expect(request(0).signal?.aborted).toBe(true);
+  expect(request(1).signal?.aborted).toBe(true);
+  expect(request(2).signal?.aborted).toBe(false);
 
-    request(2).resolve(new Response("greeting = こんにちは\n"));
-    await settleRequests();
-    request(1).resolve(new Response("greeting = 안녕하세요\n"));
-    await settleRequests();
-    expect(session.current()).toBe("ja");
-    expect(session.selected()).toBe("ja");
-    expect(session.error()).toBeNull();
-    expect(t("greeting")).toBe("こんにちは");
-    expect(stored.get(LANGUAGE_STORAGE_KEY)).toBe("ja");
-  } finally {
-    cleanup();
-  }
+  request(2).resolve(new Response("greeting = こんにちは\n"));
+  await settleRequests();
+  request(1).resolve(new Response("greeting = 안녕하세요\n"));
+  await settleRequests();
+  expect(session.current()).toBe("ja");
+  expect(session.selected()).toBe("ja");
+  expect(session.error()).toBeNull();
+  expect(t("greeting")).toBe("こんにちは");
+  expect(stored.get(LANGUAGE_STORAGE_KEY)).toBe("ja");
 });
 
 test("选择器跟随在途目标，失败或选回当前语言后回到已生效语言", async () => {
-  const { session, request, stored, cleanup } = localeHarness();
-  try {
-    expect(pickerSelection(session)).toEqual({ value: "en", selected: ["en"] });
-    session.switch(CATALOG, "ja");
-    expect(pickerSelection(session)).toEqual({ value: "ja", selected: ["ja"] });
-    expect(session.current()).toBe("en");
-    expect(t("greeting")).toBe("Hello");
-    request(0).resolve(new Response(null, { status: 503 }));
-    await settleRequests();
-    expect(pickerSelection(session)).toEqual({ value: "en", selected: ["en"] });
-    expect(session.error()).toBe("language-switch-failed");
-    expect(stored.get(LANGUAGE_STORAGE_KEY)).toBe("en");
-    session.switch(CATALOG, "en");
-    const errorAfterReselect = session.error();
+  const { session, request, stored } = localeHarness();
+  expect(pickerSelection(session)).toEqual({ value: "en", selected: ["en"] });
+  session.switch(CATALOG, "ja");
+  expect(pickerSelection(session)).toEqual({ value: "ja", selected: ["ja"] });
+  expect(session.current()).toBe("en");
+  expect(t("greeting")).toBe("Hello");
+  request(0).resolve(new Response(null, { status: 503 }));
+  await settleRequests();
+  expect(pickerSelection(session)).toEqual({ value: "en", selected: ["en"] });
+  expect(session.error()).toBe("language-switch-failed");
+  expect(stored.get(LANGUAGE_STORAGE_KEY)).toBe("en");
+  session.switch(CATALOG, "en");
+  const errorAfterReselect = session.error();
 
-    session.switch(CATALOG, "ja");
-    expect(pickerSelection(session)).toEqual({ value: "ja", selected: ["ja"] });
-    session.switch(CATALOG, "en");
-    expect(pickerSelection(session)).toEqual({ value: "en", selected: ["en"] });
-    request(1).resolve(new Response("greeting = こんにちは\n"));
-    await settleRequests();
-    expect(pickerSelection(session)).toEqual({ value: "en", selected: ["en"] });
-    expect(session.current()).toBe("en");
-    expect(session.error()).toBeNull();
-    expect(errorAfterReselect).toBeNull();
-    expect(t("greeting")).toBe("Hello");
-    expect(stored.get(LANGUAGE_STORAGE_KEY)).toBe("en");
-    expect(request(1).signal?.aborted).toBe(true);
-  } finally {
-    cleanup();
-  }
+  session.switch(CATALOG, "ja");
+  expect(pickerSelection(session)).toEqual({ value: "ja", selected: ["ja"] });
+  session.switch(CATALOG, "en");
+  expect(pickerSelection(session)).toEqual({ value: "en", selected: ["en"] });
+  request(1).resolve(new Response("greeting = こんにちは\n"));
+  await settleRequests();
+  expect(pickerSelection(session)).toEqual({ value: "en", selected: ["en"] });
+  expect(session.current()).toBe("en");
+  expect(session.error()).toBeNull();
+  expect(errorAfterReselect).toBeNull();
+  expect(t("greeting")).toBe("Hello");
+  expect(stored.get(LANGUAGE_STORAGE_KEY)).toBe("en");
+  expect(request(1).signal?.aborted).toBe(true);
 });
 
 test("会话卸载时中止在途译文，迟到成功不写入语言或偏好", async () => {
-  const { session, request, stored, dispose, cleanup } = localeHarness();
-  try {
-    session.switch(CATALOG, "ja");
-    dispose();
-    expect(request(0).signal?.aborted).toBe(true);
-    request(0).resolve(new Response("greeting = こんにちは\n"));
-    await settleRequests();
-    expect(session.current()).toBe("en");
-    expect(stored.get(LANGUAGE_STORAGE_KEY)).toBe("en");
-  } finally {
-    cleanup();
-  }
+  const { session, request, stored, dispose } = localeHarness();
+  session.switch(CATALOG, "ja");
+  dispose();
+  expect(request(0).signal?.aborted).toBe(true);
+  request(0).resolve(new Response("greeting = こんにちは\n"));
+  await settleRequests();
+  expect(session.current()).toBe("en");
+  expect(stored.get(LANGUAGE_STORAGE_KEY)).toBe("en");
 });
 
 test("translation_failures_panic_in_debug_builds：调试构建下翻译失败抛出错误", () => {
