@@ -448,6 +448,15 @@ impl MoogleMailGateway {
                         Ok(bound) => bound,
                         Err(reason) => return Err(pending_error(world, reason)),
                     };
+                // 通用解析接受、观察表却存不下的发件人或收件人（见 parse_consignment_detail）：
+                // 观察字段未证明，按未解析候选交出，由寄售决定进隔离；带着通用解析结果交出
+                // 会被寄售入口判为无效请求而卡住整页（不变量 6）。
+                if bound.observation().sender.is_empty() {
+                    messages.push(MoogleMailPageMessage::UnparsedConsignmentCandidate(Box::new(
+                        MoogleMailConsignmentCandidate { row, bound },
+                    )));
+                    continue;
+                }
                 messages.push(MoogleMailPageMessage::ConsignmentCandidate {
                     message,
                     candidate: Box::new(MoogleMailConsignmentCandidate { row, bound }),
@@ -829,6 +838,13 @@ mod tests {
 
     /// 具备持久凭据身份与论坛资料能力的网关：门控打开的候选才能建立会话绑定。
     async fn identity_gateway(server: &FixtureServer) -> MoogleMailGateway {
+        identity_gateway_allowing(server, "FixtureSeller").await
+    }
+
+    async fn identity_gateway_allowing(
+        server: &FixtureServer,
+        allowed_sender: &str,
+    ) -> MoogleMailGateway {
         let client = MoogleMailClient::with_config(MoogleMailClientConfig {
             endpoint: server.endpoint.clone(),
             maximum_response_bytes: 8 * 1024 * 1024,
@@ -855,7 +871,7 @@ mod tests {
             credentials,
             MoogleMailGatewayConfig {
                 maximum_pages: 10,
-                sender_allowlist: vec!["FixtureSeller".to_owned()],
+                sender_allowlist: vec![allowed_sender.to_owned()],
                 sender_allowlist_disabled: false,
                 fetch_budget: Duration::from_secs(3),
             },
@@ -916,6 +932,27 @@ mod tests {
         };
         assert!(!candidate.bound.binding().authenticated_uid.is_empty());
         assert!(!candidate.bound.observation().duplicate_raw_eid);
+    }
+
+    /// 通用解析接受、观察表存不下的发件人（含 `key=`）：交出未解析候选而不是带通用解析结果的
+    /// 候选，寄售入口才会落成隔离决定而不是判无效请求卡住整页。
+    #[tokio::test]
+    async fn unstorable_sender_is_handed_over_as_unparsed_candidate() {
+        let _serial = ROUTE_COUNTER_LOCK.lock().await;
+        let detail: &'static str = Box::leak(
+            SINGLE_DETAIL.replace("FixtureSeller", "Fixture key=Seller").into_boxed_str(),
+        );
+        assert_ne!(detail, SINGLE_DETAIL, "夹具须含可替换的发件人");
+        let server = fixture_server(detail).await;
+        let gateway = identity_gateway_allowing(&server, "Fixture key=Seller").await;
+        let page = fetch_with_gate(&gateway, true).await.expect("存不下的发件人不得让整页失败");
+        assert_eq!(page.messages.len(), 1);
+        let MoogleMailPageMessage::UnparsedConsignmentCandidate(candidate) = &page.messages[0]
+        else {
+            panic!("观察发件人未证明时应交出未解析候选：{:?}", page.messages[0]);
+        };
+        assert!(candidate.bound.observation().sender.is_empty());
+        assert!(candidate.bound.observation().recipient.is_empty());
     }
 
     /// 门控关闭时仍用不持锁的读会话：另一处持有独占 guard 时不被阻塞。

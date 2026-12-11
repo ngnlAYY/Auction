@@ -3,7 +3,10 @@
 use std::collections::HashSet;
 
 use auction_application::core::diagnostics::{DiagnosticContext, diagnostic_world};
-use auction_domain::consignment::{EnvelopeItemKind, MAX_OBSERVED_AMOUNT};
+use auction_domain::consignment::{
+    EnvelopeItemKind, MAX_OBSERVED_AMOUNT, MAX_OBSERVED_ITEMS, MAX_OBSERVED_NAME_BYTES,
+    MAX_OBSERVED_PARTY_BYTES, MAX_OBSERVED_RAW_EID_BYTES, valid_observation_text,
+};
 use scraper::Html;
 use sha2::{Digest, Sha256};
 
@@ -121,7 +124,16 @@ pub fn parse_consignment_detail(
     };
     let fields = parse_detail_fields_for(form, world, MoogleMailOperation::Detail);
     // 字段错误只决定本封未判；观察保留原定位供上层隔离，错误原文不进入任何输出。
-    let (recipient, sender, subject, fields_proven) = if let Ok(fields) = fields {
+    //
+    // 观察表 `c4_observation_text_ck` 要求 sender/recipient 为“安全观察文本”（无行分隔符、
+    // 不含 /equip/、/equip?、key=）；解析层的 valid_line 更宽，不满足时按“字段读不出”处理，
+    // 交 `list_detail_consistent` 失败关闭进入隔离，而不是让观察写入失败卡住收件（不变量 6）。
+    // 通用解析此时可能仍然成功，网关据空发件人把这封信按未解析候选交出（见 reader/inbox.rs）。
+    let fields = fields.ok().filter(|fields| {
+        valid_observation_text(&fields.recipient, MAX_OBSERVED_PARTY_BYTES)
+            && valid_observation_text(&fields.sender, MAX_OBSERVED_PARTY_BYTES)
+    });
+    let (recipient, sender, subject, fields_proven) = if let Some(fields) = fields {
         (fields.recipient, fields.sender, fields.subject, true)
     } else {
         // 主题沿用列表行投影，使同一封邮件在不同降级路径下持久化同一 subject/subject_digest；
@@ -159,13 +171,27 @@ pub fn parse_consignment_detail(
         }
     };
 
-    let mut items = Vec::with_capacity(raw.entries.len());
+    // 观察表约束与解析层保证的对照（c4_observation_text_ck / c4_valid_manifest / amount_ck）：
+    // - sender、recipient 安全文本 ≤256：上面的 fields 过滤；
+    // - 清单 ≤200 项、序号 1..=200 唯一：take(MAX_OBSERVED_ITEMS) 与从 1 起的 enumerate；
+    // - kind 闭集：EnvelopeItemKind 只有四种；
+    // - name 为 null 或安全文本 ≤256、raw_eid 为 null 或安全文本 ≤64：storable 降级加
+    //   observation.rs 的写库过滤；
+    // - Equipment 必须有规范 EID（≤32 位正数）且 amount 为 null：storable 要求，解析不产出 amount；
+    // - Credits 必须 0..=1e9 的 amount 且无规范 EID：金额降级，Credits 条目无原文 EID；
+    // - credits/cod 列 0..=1e9：recordable_amount；raw_count 1..=200：write.rs 限幅。
+    let mut items = Vec::with_capacity(raw.entries.len().min(MAX_OBSERVED_ITEMS));
     let mut raw_seen = HashSet::new();
     let mut canonical_seen = HashSet::new();
     let mut duplicate_raw_eid = false;
     let mut canonical_alias_ambiguous = false;
     let mut unknown_attachment = raw.unknown;
-    for (index, entry) in raw.entries.into_iter().enumerate() {
+    // 清单超过观察表上限（c4_valid_manifest 的 200 项）时只保留前 200 项并置未判；
+    // asset_count_unknown 因项数与上报数不符为真，不静默丢项当作完整清单（不变量 6）。
+    if raw.entries.len() > MAX_OBSERVED_ITEMS {
+        unknown_attachment = true;
+    }
+    for (index, entry) in raw.entries.into_iter().take(MAX_OBSERVED_ITEMS).enumerate() {
         let kind = match entry.kind {
             RawAttachmentKind::Equipment => EnvelopeItemKind::Equipment,
             RawAttachmentKind::Credits => EnvelopeItemKind::Credits,
@@ -184,6 +210,22 @@ pub fn parse_consignment_detail(
             (kind, amount) => (kind, amount),
         };
         let canonical_eid = entry.raw_eid.as_deref().and_then(canonical_positive_eid);
+        // 名称、原文 EID 或装备规范 EID 存不进观察清单时同样改记未判附件、交既有隔离；
+        // 只改 kind 与 amount，原名与原文 EID 仍留在对象里参与清单摘要（不变量 6、8），
+        // 写库时由 observation.rs 过滤 display_name 与 raw_eid。
+        let storable = valid_observation_text(&entry.name, MAX_OBSERVED_NAME_BYTES)
+            && entry
+                .raw_eid
+                .as_deref()
+                .is_none_or(|raw_eid| valid_observation_text(raw_eid, MAX_OBSERVED_RAW_EID_BYTES))
+            && (kind != EnvelopeItemKind::Equipment
+                || canonical_eid.as_deref().is_some_and(valid_decimal_id));
+        let (kind, amount) = if storable {
+            (kind, amount)
+        } else {
+            unknown_attachment = true;
+            (EnvelopeItemKind::Unknown, None)
+        };
         if kind == EnvelopeItemKind::Equipment {
             if let Some(raw_eid) = entry.raw_eid.as_deref()
                 && !raw_seen.insert(raw_eid.to_owned())

@@ -16,7 +16,10 @@ use auction_application::mail::MailDisplaySnapshot;
 use auction_application::mail::QuarantineMailLocator;
 use auction_application::settlement::{InternalEvidenceFuture, MailRuntimeBinding};
 use auction_domain::SettlementWorld;
-use auction_domain::consignment::{EnvelopeItemKind, MAX_OBSERVED_AMOUNT};
+use auction_domain::consignment::{
+    EnvelopeItemKind, MAX_OBSERVED_AMOUNT, MAX_OBSERVED_ITEMS, MAX_OBSERVED_NAME_BYTES,
+    MAX_OBSERVED_RAW_EID_BYTES, valid_observation_text,
+};
 use auction_integrations::mooglemail::{
     CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION, CONSIGNMENT_PARSER_VERSION, ConsignmentReadOutcome,
     ConsignmentReadPending, DispositionAction, DispositionOutcome, DispositionRequest,
@@ -1294,6 +1297,123 @@ fn credits_above_recordable_limit_become_unknown_attachment() {
             assert_eq!(observation.manifest_digest(), again.manifest_digest());
         }
     }
+}
+
+fn detail_single_with(
+    replacements: &[(&str, &str)],
+) -> auction_integrations::mooglemail::ConsignmentDetailObservation {
+    let mut document = DETAIL_SINGLE.to_owned();
+    for (from, to) in replacements {
+        assert!(document.contains(from), "夹具应含待替换文本");
+        document = document.replace(from, to);
+    }
+    let row = list_row(LIST_MAIN, MoogleMailWorld::Main, "900001");
+    parse_consignment_detail(document.as_bytes(), MoogleMailWorld::Main, &row)
+}
+
+/// 观察清单里的名称、原文 EID 必须满足观察表的文本规则；否则整封降级为未判。
+fn assert_manifest_items_storable(
+    observation: &auction_integrations::mooglemail::ConsignmentDetailObservation,
+) {
+    let envelope = observation.to_envelope_observation(
+        Uuid::new_v4(),
+        [0; 32],
+        auction_domain::consignment::SenderIdentity::Unverified,
+        false,
+        None,
+    );
+    assert!(envelope.items.len() <= MAX_OBSERVED_ITEMS);
+    for item in &envelope.items {
+        assert!(
+            item.display_name
+                .as_deref()
+                .is_none_or(|name| { valid_observation_text(name, MAX_OBSERVED_NAME_BYTES) })
+        );
+        assert!(
+            item.raw_eid.as_deref().is_none_or(|raw_eid| {
+                valid_observation_text(raw_eid, MAX_OBSERVED_RAW_EID_BYTES)
+            })
+        );
+        if item.kind == EnvelopeItemKind::Equipment {
+            assert!(item.display_name.is_some() && item.canonical_eid.is_some());
+        }
+    }
+}
+
+#[test]
+fn storable_attachment_name_stays_equipment() {
+    let name = "a".repeat(MAX_OBSERVED_NAME_BYTES);
+    let observation = detail_single_with(&[("Fixture Blade", &name)]);
+    assert_eq!(observation.items[0].kind, EnvelopeItemKind::Equipment);
+    assert!(!observation.unknown_attachment);
+    assert_manifest_items_storable(&observation);
+    let envelope = observation.to_envelope_observation(
+        Uuid::new_v4(),
+        [0; 32],
+        auction_domain::consignment::SenderIdentity::Verified,
+        false,
+        None,
+    );
+    assert_eq!(envelope.items[0].display_name.as_deref(), Some(name.as_str()));
+}
+
+#[test]
+fn unstorable_attachment_names_become_unknown_attachment() {
+    let long_257 = "a".repeat(MAX_OBSERVED_NAME_BYTES + 1);
+    let long_513 = "a".repeat(513);
+    for name in [long_257.as_str(), long_513.as_str(), "", "Blade key=1", "x/equip/1"] {
+        let observation = detail_single_with(&[("Fixture Blade", name)]);
+        assert_eq!(observation.items[0].kind, EnvelopeItemKind::Unknown, "名称 {name:?}");
+        assert!(observation.unknown_attachment);
+        assert!(observation.frozen_manifest().is_none());
+        assert_manifest_items_storable(&observation);
+        let envelope = observation.to_envelope_observation(
+            Uuid::new_v4(),
+            [0; 32],
+            auction_domain::consignment::SenderIdentity::Verified,
+            false,
+            None,
+        );
+        assert_eq!(envelope.items[0].display_name, None);
+        let again = detail_single_with(&[("Fixture Blade", name)]);
+        assert_eq!(observation.manifest_digest(), again.manifest_digest());
+    }
+}
+
+#[test]
+fn attachment_lists_beyond_the_observation_limit_are_truncated_and_unknown() {
+    let hook = "<div><div><div onmouseover=\"equips.set(900001,'mmail_attachlist',340,250)\" \
+                onmouseout=\"equips.unset()\">Fixture Blade</div></div><div></div></div>";
+    let many = (0..=MAX_OBSERVED_ITEMS)
+        .map(|index| {
+            format!(
+                "<div><div><div onmouseover=\"equips.set({id},'mmail_attachlist',340,250)\" \
+                 onmouseout=\"equips.unset()\">Blade {index}</div></div><div></div></div>",
+                id = 910_000 + index
+            )
+        })
+        .collect::<String>();
+    let observation = detail_single_with(&[(hook, &many)]);
+    assert_eq!(observation.items.len(), MAX_OBSERVED_ITEMS);
+    assert!(observation.unknown_attachment);
+    assert!(observation.asset_count_unknown);
+    assert!(observation.frozen_manifest().is_none());
+    assert_manifest_items_storable(&observation);
+}
+
+#[test]
+fn sender_or_recipient_with_equipment_link_fragment_is_not_stored() {
+    for (from, to) in [
+        ("value=\"FixtureSeller\"", "value=\"Seller key=1\""),
+        ("value=\"FixtureBot\"", "value=\"Bot key=1\""),
+    ] {
+        let observation = detail_single_with(&[(from, to)]);
+        assert!(!observation.list_detail_consistent);
+        assert!(observation.sender.is_empty() && observation.recipient.is_empty());
+    }
+    let clean = detail_single_with(&[]);
+    assert!(clean.list_detail_consistent);
+    assert_eq!(clean.recipient, BOT_NAME);
 }
 
 #[test]

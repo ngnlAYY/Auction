@@ -297,6 +297,44 @@ async fn postgres_ingress_without_recipient_fails_closed() {
     assert_nothing_committed(pool).await;
 }
 
+/// 解析层把存不进观察表的名称与超过 200 项的清单降级为未判附件后，真实入口与存储必须能
+/// 提交成隔离并前进前缀；上报数 250 超出 `raw_count` 的 1..=200，写 NULL 而不是令写入失败。
+#[tokio::test]
+async fn postgres_ingress_unstorable_manifest_shape_commits_unknown_attachment_quarantine() {
+    let (_database, store) = TestDatabase::runtime().await;
+    let pool = store.postgres_pool();
+    let claim = seed(pool, false).await;
+    let mut downgraded = candidate(Some(RECIPIENT));
+    downgraded.raw_count = Some(250);
+    downgraded.observation.asset_count = None;
+    downgraded.observation.unknown_attachment = true;
+    downgraded.observation.takeable = None;
+    let item = &mut downgraded.observation.items[0];
+    item.kind = EnvelopeItemKind::Unknown;
+    item.display_name = None;
+    item.seller_user_id = None;
+    item.protected_ref = None;
+    let outcome =
+        process_candidate(&store, &claim, downgraded).await.expect("降级后的未判附件应提交");
+    let ConsignmentIngressOutcome::Committed(receipt) = outcome else {
+        panic!("应首次提交：{outcome:?}");
+    };
+    assert_ne!(receipt.disposition, ReceiptDisposition::ReturnDecided);
+    assert_ne!(receipt.disposition, ReceiptDisposition::Accepted);
+    let (reason, raw_count_null, cursor): (String, bool, Option<String>) = sqlx::query_as(
+        "SELECT (SELECT responsibility_code FROM public.mail_quarantines LIMIT 1),
+                (SELECT bool_and(raw_count IS NULL) FROM public.mail_envelope_observations),
+                (SELECT cursor_value FROM public.mail_poll_state WHERE mailbox_key = $1)",
+    )
+    .bind(MAILBOX)
+    .fetch_one(pool)
+    .await
+    .expect("读取隔离事实");
+    assert_eq!(reason, "unknown_attachment");
+    assert!(raw_count_null);
+    assert_eq!(cursor, Some(MID.to_owned()));
+}
+
 /// 金额未证明（解析层把超限金额记为 None）的来信可提交为确定决定：观察行写入且 cod 为 NULL，
 /// 前缀前进。注意：本用例在修复前同样通过，它证明的是“未证明金额可提交”，不是回归防护；
 /// 超限金额改记 None 的回归防护在 auction-integrations 的解析层测试。
