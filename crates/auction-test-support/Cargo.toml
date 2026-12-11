@@ -7,11 +7,14 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+auction-application.workspace = true
+auction-time.workspace = true
 axum.workspace = true
 futures-util.workspace = true
 scraper.workspace = true
 tokio.workspace = true
 url.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true

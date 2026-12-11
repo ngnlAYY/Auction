@@ -4,7 +4,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use auction_application::forum::{ForumPmMessage, ForumPmSender};
+use auction_application::forum::{ForumPmMessage, ForumPmSender, ForumRenderedPost};
 use auction_domain::SettlementWorld;
 use auction_integrations::{
     ehentai::{
@@ -318,5 +318,53 @@ async fn login_and_battle_routes_replay_real_captures_without_write_support() {
         let status =
             transport.get(server.endpoint().join(route).unwrap()).send().await.unwrap().status();
         assert!(status == 501 || status == 400);
+    }
+}
+
+/// 合成确认页：meta 刷新与链接各给一份帖子证明（真实回帖成功页无语料，结构取自生产证明解析口径）。
+fn ack_page(refresh_post: &str, link_post: &str) -> String {
+    format!(
+        "<html><head><title>Please stand by...</title><meta http-equiv=\"refresh\" \
+         content=\"2; url=index.php?showtopic=302133&amp;p={refresh_post}#entry{refresh_post}\">\
+         </head><body><a href=\"index.php?showtopic=302133#entry{link_post}\">click here</a></body></html>"
+    )
+}
+
+#[tokio::test]
+async fn reply_publication_requires_consistent_proof_and_is_never_resent() {
+    // 保护不变量 4：POST 已发出后，只有两份一致的证明才算成功；其余一律写入未知、只发一次 POST。
+    let cases = [
+        ("consistent_proof", ack_page("6987999", "6987999"), None, Some("6987999")),
+        ("conflicting_proofs", ack_page("6987999", "6987998"), None, None),
+        ("page_without_proof", "<html><body>Thanks.</body></html>".to_owned(), None, None),
+        (
+            "injected_unknown_outcome",
+            ack_page("6987999", "6987999"),
+            Some(Fault::WriteResultUnknown),
+            None,
+        ),
+    ];
+    for (label, page, fault, expected_post) in cases {
+        let server = ForumDouble::start().await.unwrap();
+        server.set_reply_ack(page);
+        server.set_fault(fault);
+        let result = client(&server)
+            .reply_topic(
+                SettlementWorld::Main,
+                "302133",
+                ForumRenderedPost { body: "reply body".to_owned() },
+                &cookie(),
+            )
+            .await;
+        match (result, expected_post) {
+            (Ok(post), Some(post_id)) => {
+                assert_eq!((post.thread_id.as_str(), post.post_id.as_str()), ("302133", post_id));
+            }
+            (Err(error), None) => {
+                assert_eq!(error.category(), EhentaiErrorCategory::WriteUnknown, "{label}");
+            }
+            (other, _) => panic!("{label}: {other:?}"),
+        }
+        assert_eq!(server.write_requests(), 1, "{label}");
     }
 }

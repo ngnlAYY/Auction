@@ -6,7 +6,7 @@
 //!   也不跨域尝试其它父密钥。
 //! - 旧密钥只在通过保留期登记后才可能从配置移除；运行时密钥环只持有当前与已配置的旧密钥。
 
-use std::{collections::HashSet, fmt, sync::Arc};
+use std::{collections::HashSet, sync::Arc};
 
 use auction_domain::DataKeyDomain;
 use thiserror::Error;
@@ -109,16 +109,11 @@ impl Keyring {
     }
 }
 
-impl fmt::Debug for Keyring {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("Keyring")
-            .field("domain", &self.domain.as_str())
-            .field("current_key_id", &self.current.id())
-            .field("previous_key_ids", &self.previous.iter().map(|k| k.id()).collect::<Vec<_>>())
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(Keyring |v| {
+    "domain" => v.domain.as_str(),
+    "current_key_id" => v.current.id(),
+    "previous_key_ids" => v.previous.iter().map(|k| k.id()).collect::<Vec<_>>(),
+});
 
 fn map_key_error(error: EquipmentKeySealerError) -> KeyringError {
     match error {

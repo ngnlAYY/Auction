@@ -23,14 +23,15 @@ use auction_application::delivery::{
     DeliverySendCredentialBinding, DeliverySendExpectation, DeliveryTakeExpectation,
 };
 use auction_application::mail::{
-    MailLoginKey, MailLoginKeyReader, MailScanPageObservation, MailboxMaintenanceReport,
-    MailboxMaintenanceService, MoogleMailboxEvidenceStore, MoogleMailboxSweepBatch,
+    MailScanPageObservation, MailboxMaintenanceReport, MailboxMaintenanceService,
+    MoogleMailboxEvidenceStore, MoogleMailboxSweepBatch,
 };
 use auction_application::operations::ExternalWriteActivity;
 use auction_integrations::mooglemail::{
     MoogleMailClient, MoogleMailClientConfig, MoogleMailCredentialSet, MoogleMailDeliveryTransport,
 };
 use auction_test_support::mooglemail::MailDouble;
+use auction_test_support::stubs::NoLoginKeys;
 use auction_time::Timestamp;
 use tokio::time::{Instant, error::Elapsed, timeout_at};
 use uuid::Uuid;
@@ -47,14 +48,6 @@ struct SystemClock;
 impl Clock for SystemClock {
     fn now(&self) -> Timestamp {
         Timestamp::now()
-    }
-}
-
-/// 维护与观察都不读取登录 key；被调用即失败关闭。
-struct NoLoginKeys;
-impl MailLoginKeyReader for NoLoginKeys {
-    fn read(&self, _user_id: Uuid) -> ApplicationFuture<'_, MailLoginKey> {
-        Box::pin(async { Err(ApplicationError::CapabilityUnavailable("login key")) })
     }
 }
 

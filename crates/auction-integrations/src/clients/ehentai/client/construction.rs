@@ -1,6 +1,6 @@
 //! 客户端构造、凭据 owner 绑定、请求门与外部指标注入；不包含具体论坛协议。
 
-use std::{fmt, sync::Arc};
+use std::sync::Arc;
 
 use auction_application::admin::AdminCredentialRuntimeOwnership;
 use auction_application::core::diagnostics::DiagnosticContext;
@@ -115,18 +115,13 @@ impl EhentaiClient {
     }
 }
 
-impl fmt::Debug for EhentaiClient {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("EhentaiClient")
-            .field("base_url", &self.base_url)
-            .field("maximum_response_bytes", &self.maximum_response_bytes)
-            .field("maximum_topic_pages", &self.maximum_topic_pages)
-            .field("request_timeout", &self.request_timeout)
-            .field("minimum_request_interval", &self.minimum_request_interval)
-            .field("test_board_mode", &self.test_board_mode)
-            .field("main_board_id", &self.main_board_id)
-            .field("isekai_board_id", &self.isekai_board_id)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(EhentaiClient {
+    base_url,
+    maximum_response_bytes,
+    maximum_topic_pages,
+    request_timeout,
+    minimum_request_interval,
+    test_board_mode,
+    main_board_id,
+    isekai_board_id,
+});

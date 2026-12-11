@@ -22,16 +22,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use auction_application::admin::{AdminCredentialRuntimeOwnership, AdminCredentialRuntimeWriter};
-use auction_application::core::{ApplicationError, ApplicationFuture, RequestHash};
+use auction_application::core::RequestHash;
 use auction_application::delivery::{DeliveryTransport, DeliveryWorkClaim};
-use auction_application::mail::{MailLoginKey, MailLoginKeyReader};
-use auction_application::settlement::MailRuntimeBinding;
 use auction_integrations::mooglemail::{
     MoogleMailClient, MoogleMailClientConfig, MoogleMailCookie, MoogleMailCredentialSet,
     MoogleMailDeliveryTransport, MoogleMailRuntimeCredential,
 };
 use auction_test_support::mooglemail::{Fault, MailDouble};
+use auction_test_support::stubs::{NoInvalidation, NoLoginKeys, ValidOwner};
 use auction_time::Timestamp;
 use serde_json::json;
 use uuid::Uuid;
@@ -40,39 +38,6 @@ const TAKEN: &str = include_str!("fixtures/mooglemail/taken-3125358.html");
 const MID: &str = "3127001";
 const ORIGINAL: &str = "Your auction payout is attached.\n\nAmount: 90 Credits";
 const SUFFIX: &str = "\n\nThis message was returned from Recovery seller, kupo!";
-
-struct NoLoginKeys;
-impl MailLoginKeyReader for NoLoginKeys {
-    fn read(&self, _user_id: Uuid) -> ApplicationFuture<'_, MailLoginKey> {
-        Box::pin(async { Err(ApplicationError::CapabilityUnavailable("login key")) })
-    }
-}
-
-/// 本用例不触发远端登录失效；回写只为满足数据库来源集合的构造前提。
-struct NoInvalidation;
-impl AdminCredentialRuntimeWriter for NoInvalidation {
-    fn mark_invalid(&self, _credential_id: Uuid, _now: Timestamp) -> ApplicationFuture<'_, ()> {
-        Box::pin(async { Ok(()) })
-    }
-}
-
-/// 始终有效的邮件运行 owner（持久 generation 1），满足冻结 Take 凭据身份的前提。
-struct ValidOwner;
-impl AdminCredentialRuntimeOwnership for ValidOwner {
-    fn check(&self) -> ApplicationFuture<'_, ()> {
-        Box::pin(async { Ok(()) })
-    }
-
-    fn is_valid(&self) -> bool {
-        true
-    }
-
-    fn mail_runtime_binding(&self) -> Option<MailRuntimeBinding> {
-        Some(MailRuntimeBinding { generation: 1 })
-    }
-
-    fn revoke_internal_use(&self) {}
-}
 
 fn subject() -> String {
     "[RTS] Auction seller payout [5b1c2a9e-1f0d-4c6b-9a7e-3d2f1e0c9b8a]".to_owned()

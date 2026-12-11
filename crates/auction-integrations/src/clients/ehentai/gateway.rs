@@ -1,6 +1,5 @@
 //! E-Hentai 单 Cookie 网关与 Forum 端口适配。
 
-use std::fmt;
 use std::sync::Arc;
 
 use auction_application::admin::AdminForumPreviewResult;
@@ -347,15 +346,7 @@ impl ForumCredentialAvailability for EhentaiGateway {
     }
 }
 
-impl fmt::Debug for EhentaiGateway {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("EhentaiGateway")
-            .field("client", &self.client)
-            .field("credentials", &self.credentials)
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(EhentaiGateway { client, credentials });
 
 impl ForumPublisher for EhentaiGateway {
     fn find_topic_by_titles(

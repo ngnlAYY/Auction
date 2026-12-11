@@ -118,11 +118,7 @@ impl Drop for DataKey {
     }
 }
 
-impl fmt::Debug for DataKey {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+auction_domain::redacted_debug!(DataKey);
 
 impl fmt::Display for DataKey {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -189,11 +185,7 @@ impl EquipmentKeySealer {
     }
 }
 
-impl fmt::Debug for EquipmentKeySealer {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("EquipmentKeySealer").finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(EquipmentKeySealer { .. });
 
 /// 使用域内密钥环打开装备 key 信封的解密适配器；信封 key ID 未知时失败关闭。
 pub struct EquipmentKeyOpener {
@@ -260,11 +252,7 @@ impl EquipmentKeyOpener {
     }
 }
 
-impl fmt::Debug for EquipmentKeyOpener {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("EquipmentKeyOpener").field("key_count", &self.keys.len()).finish()
-    }
-}
+auction_domain::redacted_debug!(EquipmentKeyOpener |v| { "key_count" => v.keys.len() });
 
 impl fmt::Display for EquipmentKeyOpener {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

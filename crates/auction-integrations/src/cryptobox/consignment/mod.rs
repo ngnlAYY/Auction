@@ -10,8 +10,6 @@ pub use deposit::{
 };
 pub use rights::ConsignmentRightChallengeCrypto;
 
-use std::fmt;
-
 use auction_application::consignment::{
     ListingCredentialError, ListingEquipmentKeyOpener, ListingRegistrationSecret,
     RegistrationInput, RegistrationReplayCrypto, RegistrationRequestMac, RegistrationSeller,
@@ -181,11 +179,7 @@ impl LogicalReplayKey {
     }
 }
 
-impl fmt::Debug for LogicalReplayKey {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+auction_domain::redacted_debug!(LogicalReplayKey);
 
 impl Drop for LogicalReplayKey {
     fn drop(&mut self) {

@@ -32,28 +32,18 @@ const RESERVATION_FINGERPRINT: &[u8] =
     b"auction/cryptobox/secret/v1/consignment-reservation-token\0";
 const EVIDENCE_FINGERPRINT: &[u8] = b"auction/cryptobox/secret/v1/consignment-mail-evidence\0";
 
-/// 受保护证据的用途闭集；进入 AAD，不能跨用途移植。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum MailEvidencePurpose {
-    /// 冻结清单。
-    Manifest,
-    /// 装备凭证引用。
-    EquipmentCredential,
-    /// 原始观察。
-    OriginalObservation,
-    /// 隔离证据。
-    QuarantineEvidence,
-}
-
-impl MailEvidencePurpose {
-    /// 稳定 wire 与数据库码。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Manifest => "manifest",
-            Self::EquipmentCredential => "equipment_credential",
-            Self::OriginalObservation => "original_observation",
-            Self::QuarantineEvidence => "quarantine_evidence",
-        }
+auction_domain::closed_enum! {
+    /// 受保护证据的用途闭集；进入 AAD，不能跨用途移植。`as_str` 为稳定 wire 与数据库码。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum MailEvidencePurpose {
+        /// 冻结清单。
+        Manifest => "manifest",
+        /// 装备凭证引用。
+        EquipmentCredential => "equipment_credential",
+        /// 原始观察。
+        OriginalObservation => "original_observation",
+        /// 隔离证据。
+        QuarantineEvidence => "quarantine_evidence",
     }
 }
 

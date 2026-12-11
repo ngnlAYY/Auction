@@ -3,7 +3,6 @@
 //! 封装用途前缀、MAC 域前缀与指纹域前缀互不相同，也与预约码、证据信封分开；AAD 绑定
 //! challenge、权利、冻结身份摘要与权利版本，换任一字段都解不开、验不过。
 
-use std::fmt;
 use std::sync::Arc;
 
 use auction_application::consignment::{
@@ -153,11 +152,7 @@ fn mac_with_key(
     context.sign().as_ref().try_into().map_err(unavailable)
 }
 
-impl fmt::Debug for ConsignmentRightChallengeCrypto {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("ConsignmentRightChallengeCrypto").finish_non_exhaustive()
-    }
-}
+auction_domain::redacted_debug!(ConsignmentRightChallengeCrypto { .. });
 
 /// 定长字段顺序编码；虚拟目标（无权利）以标记字节与有权利的编码区分。
 fn aad_bytes(aad: &ChallengeAad) -> Vec<u8> {

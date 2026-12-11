@@ -250,17 +250,9 @@ impl EhentaiCredentialSet {
     }
 }
 
-impl fmt::Debug for EhentaiCredentialSet {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("EhentaiCredentialSet")
-            .field(
-                "candidate_count",
-                &self.candidates.lock().map_or(0, |candidates| candidates.len()),
-            )
-            .finish()
-    }
-}
+auction_domain::redacted_debug!(EhentaiCredentialSet |v| {
+    "candidate_count" => v.candidates.lock().map_or(0, |candidates| candidates.len()),
+});
 
 /// 一次论坛逻辑操作的稳定凭据选择。
 pub(super) struct EhentaiCredentialSession {

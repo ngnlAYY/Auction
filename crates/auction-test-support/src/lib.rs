@@ -6,3 +6,4 @@
 pub mod forum;
 pub mod hvdata;
 pub mod mooglemail;
+pub mod stubs;

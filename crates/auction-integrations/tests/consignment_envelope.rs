@@ -8,56 +8,42 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use auction_application::admin::{AdminCredentialRuntimeOwnership, AdminCredentialRuntimeWriter};
-use auction_application::consignment::PostPermit;
-use auction_application::core::ApplicationFuture;
+use auction_application::consignment::{
+    AppendQuarantineObservationCommand, ApplyMailProofCommand, ConsignmentError, ConsignmentFuture,
+    CustodyControlStore, DecideEnvelopeCommand, DepositCommandService, DispositionProofKey,
+    DispositionProofKeyRing, DispositionProofTuple, DispositionStore, EnvelopeReceipt,
+    EnvelopeStore, ExpireReservationCommand, IssueReservationCommand, ObservationReceipt,
+    OperationsHoldReceipt, PostPermit, ProofDisposition, ProofReceipt, RecheckQuarantineCommand,
+    RecheckReceipt, ReleaseOperationsHoldCommand, ReleaseQuarantineCommand, ReleaseReceipt,
+    ReservationReceipt, ReservationRetired, ReservationStore, SeasonCloseCommand,
+    SeasonCloseReceipt, SeasonNoticeCommand, SeasonNoticeReceipt, SeasonStore,
+    SetOperationsHoldCommand, StartDispositionWriteCommand, StartDispositionWriteInput,
+    StartReceipt, WithdrawDepositCommand, WithdrawDepositReceipt, WriteStart, WriteStartOutcome,
+};
+use auction_application::core::RequestHash;
 use auction_application::forum::{ForumTargetProfileEvidence, ForumTargetProfileReader};
 use auction_application::mail::MailDisplaySnapshot;
 use auction_application::mail::QuarantineMailLocator;
-use auction_application::settlement::{InternalEvidenceFuture, MailRuntimeBinding};
-use auction_domain::SettlementWorld;
+use auction_application::settlement::InternalEvidenceFuture;
 use auction_domain::consignment::{
-    EnvelopeItemKind, MAX_OBSERVED_AMOUNT, MAX_OBSERVED_ITEMS, MAX_OBSERVED_NAME_BYTES,
-    MAX_OBSERVED_RAW_EID_BYTES, valid_observation_text,
+    EnvelopeItemKind, EnvelopeObservation, MAX_OBSERVED_AMOUNT, MAX_OBSERVED_ITEMS,
+    MAX_OBSERVED_NAME_BYTES, MAX_OBSERVED_RAW_EID_BYTES, SenderIdentity, valid_observation_text,
 };
+use auction_domain::{CommandId, SettlementWorld, UserId};
 use auction_integrations::mooglemail::{
-    CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION, CONSIGNMENT_PARSER_VERSION, ConsignmentReadOutcome,
+    CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION, CONSIGNMENT_PARSER_VERSION,
+    ConsignmentDetailObservation, ConsignmentListRow, ConsignmentReadOutcome,
     ConsignmentReadPending, DispositionAction, DispositionOutcome, DispositionRequest,
     DispositionTarget, FrozenMailManifest, MoogleMailClient, MoogleMailClientConfig,
     MoogleMailCookie, MoogleMailCredentialSet, MoogleMailGateway, MoogleMailGatewayConfig,
     MoogleMailParser, MoogleMailRuntimeCredential, MoogleMailWorld, NotSentReason,
-    SentUnprovenReason, execute_prepared_consignment_disposition, parse_consignment_detail,
-    parse_consignment_list_row,
+    PreparedConsignmentDisposition, SentUnprovenReason, execute_prepared_consignment_disposition,
+    parse_consignment_detail, parse_consignment_list_row,
 };
 use auction_test_support::mooglemail::{Fault, MailDouble, consign_fixture};
+use auction_test_support::stubs::{NoInvalidation, ValidOwner};
 use auction_time::Timestamp;
 use uuid::Uuid;
-
-struct NoInvalidation;
-
-impl AdminCredentialRuntimeWriter for NoInvalidation {
-    fn mark_invalid(&self, _credential_id: Uuid, _now: Timestamp) -> ApplicationFuture<'_, ()> {
-        Box::pin(async { Ok(()) })
-    }
-}
-
-struct ValidOwner;
-
-impl AdminCredentialRuntimeOwnership for ValidOwner {
-    fn check(&self) -> ApplicationFuture<'_, ()> {
-        Box::pin(async { Ok(()) })
-    }
-
-    fn is_valid(&self) -> bool {
-        true
-    }
-
-    fn mail_runtime_binding(&self) -> Option<MailRuntimeBinding> {
-        Some(MailRuntimeBinding { generation: 1 })
-    }
-
-    fn revoke_internal_use(&self) {}
-}
 
 struct FixtureProfile {
     identity: Arc<std::sync::Mutex<(String, String)>>,
@@ -195,182 +181,66 @@ const LISTED_MIDS: [&str; 7] =
 
 struct NeverStores;
 
-impl auction_application::consignment::ReservationStore for NeverStores {
-    fn issue_reservation(
-        &self,
-        _command: auction_application::consignment::IssueReservationCommand,
-    ) -> auction_application::consignment::ConsignmentFuture<
-        '_,
-        auction_application::consignment::ReservationReceipt,
-    > {
-        Box::pin(async { Err(auction_application::consignment::ConsignmentError::Unavailable) })
-    }
+/// 只在被调用时失败关闭的存储端口：每个方法恒返回 `Unavailable`，参数一律忽略。
+macro_rules! unavailable_store {
+    ($($store:ident { $($method:ident($($arg:ty),*) -> $receipt:ty;)* })*) => {$(
+        impl $store for NeverStores {$(
+            fn $method(&self, $(_: $arg),*) -> ConsignmentFuture<'_, $receipt> {
+                Box::pin(async { Err(ConsignmentError::Unavailable) })
+            }
+        )*}
+    )*};
+}
 
-    fn expire_reservation(
-        &self,
-        _command: auction_application::consignment::ExpireReservationCommand,
-    ) -> auction_application::consignment::ConsignmentFuture<
-        '_,
-        auction_application::consignment::ReservationRetired,
-    > {
-        Box::pin(async { Err(auction_application::consignment::ConsignmentError::Unavailable) })
+unavailable_store! {
+    ReservationStore {
+        issue_reservation(IssueReservationCommand) -> ReservationReceipt;
+        expire_reservation(ExpireReservationCommand) -> ReservationRetired;
+        replay_issue_reservation(UserId, CommandId, Uuid, RequestHash) -> Option<ReservationReceipt>;
     }
-
-    fn replay_issue_reservation(
-        &self,
-        _seller_user_id: auction_domain::UserId,
-        _command_id: auction_domain::CommandId,
-        _listing_id: Uuid,
-        _request_hash: auction_application::core::RequestHash,
-    ) -> auction_application::consignment::ConsignmentFuture<
-        '_,
-        Option<auction_application::consignment::ReservationReceipt>,
-    > {
-        Box::pin(async { Err(auction_application::consignment::ConsignmentError::Unavailable) })
+    EnvelopeStore {
+        decide_envelope(DecideEnvelopeCommand) -> EnvelopeReceipt;
+        append_quarantine_observation(AppendQuarantineObservationCommand) -> ObservationReceipt;
+        recheck_quarantine(RecheckQuarantineCommand) -> RecheckReceipt;
+        release_quarantine(ReleaseQuarantineCommand) -> ReleaseReceipt;
+    }
+    CustodyControlStore {
+        request_withdrawal(WithdrawDepositCommand) -> WithdrawDepositReceipt;
+        set_operations_hold(SetOperationsHoldCommand) -> OperationsHoldReceipt;
+        release_operations_hold(ReleaseOperationsHoldCommand) -> OperationsHoldReceipt;
+        replay_set_operations_hold(String, CommandId, Uuid, RequestHash)
+            -> Option<OperationsHoldReceipt>;
+    }
+    SeasonStore {
+        queue_season_notice(SeasonNoticeCommand) -> SeasonNoticeReceipt;
+        close_season(SeasonCloseCommand) -> SeasonCloseReceipt;
     }
 }
 
-impl auction_application::consignment::EnvelopeStore for NeverStores {
-    fn decide_envelope(
-        &self,
-        _command: auction_application::consignment::DecideEnvelopeCommand,
-    ) -> auction_application::consignment::ConsignmentFuture<
-        '_,
-        auction_application::consignment::EnvelopeReceipt,
-    > {
-        Box::pin(async { Err(auction_application::consignment::ConsignmentError::Unavailable) })
-    }
-
-    fn append_quarantine_observation(
-        &self,
-        _command: auction_application::consignment::AppendQuarantineObservationCommand,
-    ) -> auction_application::consignment::ConsignmentFuture<
-        '_,
-        auction_application::consignment::ObservationReceipt,
-    > {
-        Box::pin(async { Err(auction_application::consignment::ConsignmentError::Unavailable) })
-    }
-
-    fn recheck_quarantine(
-        &self,
-        _command: auction_application::consignment::RecheckQuarantineCommand,
-    ) -> auction_application::consignment::ConsignmentFuture<
-        '_,
-        auction_application::consignment::RecheckReceipt,
-    > {
-        Box::pin(async { Err(auction_application::consignment::ConsignmentError::Unavailable) })
-    }
-
-    fn release_quarantine(
-        &self,
-        _command: auction_application::consignment::ReleaseQuarantineCommand,
-    ) -> auction_application::consignment::ConsignmentFuture<
-        '_,
-        auction_application::consignment::ReleaseReceipt,
-    > {
-        Box::pin(async { Err(auction_application::consignment::ConsignmentError::Unavailable) })
-    }
-}
-
-impl auction_application::consignment::CustodyControlStore for NeverStores {
-    fn request_withdrawal(
-        &self,
-        _command: auction_application::consignment::WithdrawDepositCommand,
-    ) -> auction_application::consignment::ConsignmentFuture<
-        '_,
-        auction_application::consignment::WithdrawDepositReceipt,
-    > {
-        Box::pin(async { Err(auction_application::consignment::ConsignmentError::Unavailable) })
-    }
-
-    fn set_operations_hold(
-        &self,
-        _command: auction_application::consignment::SetOperationsHoldCommand,
-    ) -> auction_application::consignment::ConsignmentFuture<
-        '_,
-        auction_application::consignment::OperationsHoldReceipt,
-    > {
-        Box::pin(async { Err(auction_application::consignment::ConsignmentError::Unavailable) })
-    }
-
-    fn release_operations_hold(
-        &self,
-        _command: auction_application::consignment::ReleaseOperationsHoldCommand,
-    ) -> auction_application::consignment::ConsignmentFuture<
-        '_,
-        auction_application::consignment::OperationsHoldReceipt,
-    > {
-        Box::pin(async { Err(auction_application::consignment::ConsignmentError::Unavailable) })
-    }
-
-    fn replay_set_operations_hold(
-        &self,
-        _admin_actor: String,
-        _command_id: auction_domain::CommandId,
-        _listing_id: Uuid,
-        _request_hash: auction_application::core::RequestHash,
-    ) -> auction_application::consignment::ConsignmentFuture<
-        '_,
-        Option<auction_application::consignment::OperationsHoldReceipt>,
-    > {
-        Box::pin(async { Err(auction_application::consignment::ConsignmentError::Unavailable) })
-    }
-}
-
-impl auction_application::consignment::SeasonStore for NeverStores {
-    fn queue_season_notice(
-        &self,
-        _command: auction_application::consignment::SeasonNoticeCommand,
-    ) -> auction_application::consignment::ConsignmentFuture<
-        '_,
-        auction_application::consignment::SeasonNoticeReceipt,
-    > {
-        Box::pin(async { Err(auction_application::consignment::ConsignmentError::Unavailable) })
-    }
-
-    fn close_season(
-        &self,
-        _command: auction_application::consignment::SeasonCloseCommand,
-    ) -> auction_application::consignment::ConsignmentFuture<
-        '_,
-        auction_application::consignment::SeasonCloseReceipt,
-    > {
-        Box::pin(async { Err(auction_application::consignment::ConsignmentError::Unavailable) })
-    }
-}
-
-impl auction_application::consignment::DispositionStore for NeverStores {
+impl DispositionStore for NeverStores {
     fn start_disposition_write(
         &self,
-        command: auction_application::consignment::StartDispositionWriteCommand,
-    ) -> auction_application::consignment::ConsignmentFuture<
-        '_,
-        auction_application::consignment::WriteStartOutcome,
-    > {
+        command: StartDispositionWriteCommand,
+    ) -> ConsignmentFuture<'_, WriteStartOutcome> {
         Box::pin(async move {
-            Ok(auction_application::consignment::WriteStartOutcome::FirstCommitted(
-                auction_application::consignment::StartReceipt::started(
-                    command.command_id,
-                    command.final_decision_id,
-                    command.work_id,
-                    command.attempt_id,
-                    command.fence,
-                ),
-            ))
+            Ok(WriteStartOutcome::FirstCommitted(StartReceipt::started(
+                command.command_id,
+                command.final_decision_id,
+                command.work_id,
+                command.attempt_id,
+                command.fence,
+            )))
         })
     }
 
     fn apply_mail_proof(
         &self,
-        command: auction_application::consignment::ApplyMailProofCommand,
-    ) -> auction_application::consignment::ConsignmentFuture<
-        '_,
-        auction_application::consignment::ProofReceipt,
-    > {
+        command: ApplyMailProofCommand,
+    ) -> ConsignmentFuture<'_, ProofReceipt> {
         Box::pin(async move {
-            Ok(auction_application::consignment::ProofReceipt::new(
+            Ok(ProofReceipt::new(
                 command.command_id,
-                auction_application::consignment::ProofDisposition::EvidenceQuarantined,
+                ProofDisposition::EvidenceQuarantined,
                 command.final_decision_id,
                 Uuid::new_v4(),
             ))
@@ -378,9 +248,7 @@ impl auction_application::consignment::DispositionStore for NeverStores {
     }
 }
 
-async fn permit_for(
-    prepared: &auction_integrations::mooglemail::PreparedConsignmentDisposition,
-) -> PostPermit {
+async fn permit_for(prepared: &PreparedConsignmentDisposition) -> PostPermit {
     let target = prepared.request().target();
     permit_with(
         target.work_id,
@@ -400,9 +268,8 @@ async fn permit_with(
     expected_manifest_digest: [u8; 32],
 ) -> PostPermit {
     let stores = Arc::new(NeverStores);
-    let service =
-        auction_application::consignment::DepositCommandService::from_repository(stores.clone());
-    let input = auction_application::consignment::StartDispositionWriteInput {
+    let service = DepositCommandService::from_repository(stores.clone());
+    let input = StartDispositionWriteInput {
         final_decision_id: Uuid::new_v4(),
         action: auction_application::consignment::DispositionAction::Take,
         delivery_id,
@@ -414,8 +281,8 @@ async fn permit_with(
         expected_manifest_digest,
     };
     match service.start_disposition_write(input).await.expect("fixture ledger") {
-        auction_application::consignment::WriteStart::FirstCommitted { permit, .. } => permit,
-        auction_application::consignment::WriteStart::AlreadyCommitted(_) => {
+        WriteStart::FirstCommitted { permit, .. } => permit,
+        WriteStart::AlreadyCommitted(_) => {
             panic!("fixture ledger must issue the first permit")
         }
     }
@@ -440,50 +307,59 @@ fn target_for(frozen: FrozenMailManifest, fence: u64) -> DispositionTarget {
     .expect("合法目标")
 }
 
-fn behavior_row(mid: &str) -> auction_integrations::mooglemail::ConsignmentListRow {
-    auction_integrations::mooglemail::ConsignmentListRow {
+fn behavior_row(mid: &str) -> ConsignmentListRow {
+    ConsignmentListRow {
         external_mail_id: mid.to_owned(),
         ..list_row(list_main(), MoogleMailWorld::Main, "900001")
     }
 }
 
-async fn execute_take(mid: &str, before: &str, after: String) -> (MailDouble, DispositionOutcome) {
-    let server = MailDouble::start().await.expect("loopback");
-    server.script_take_mail(mid, before.to_owned(), after);
-    let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
-    let prepared = gateway
-        .prepare_consignment_disposition(
-            DispositionRequest::Take(target_for(frozen_manifest(before, mid), 3)),
-            Instant::now() + Duration::from_secs(3),
-        )
-        .await
-        .expect("处置准备");
-    let permit = permit_for(&prepared).await;
-    let outcome = execute_prepared_consignment_disposition(prepared, permit).await;
-    (server, outcome)
+/// 一次已准备的处置：Main 世界、FixtureSeller 白名单；`server` 与 `profile` 留给用例在准备后改写。
+struct Case {
+    server: MailDouble,
+    profile: Arc<FixtureProfile>,
+    prepared: PreparedConsignmentDisposition,
 }
 
-async fn execute_return(
-    mid: &str,
-    before: &str,
-    after: String,
-) -> (MailDouble, DispositionOutcome) {
-    let server = MailDouble::start().await.expect("loopback");
-    server.script_return_mail(mid, before.to_owned(), after);
-    let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
-    let target = target_for(frozen_manifest(before, mid), 3);
-    let prepared = gateway
-        .prepare_consignment_disposition(
-            DispositionRequest::Return(target),
-            Instant::now() + Duration::from_secs(3),
-        )
-        .await
-        .expect("处置准备");
-    let permit = permit_for(&prepared).await;
-    let outcome = execute_prepared_consignment_disposition(prepared, permit).await;
-    (server, outcome)
+impl Case {
+    async fn prepare(
+        server: MailDouble,
+        mid: &str,
+        before: &str,
+        fence: u64,
+        request: fn(DispositionTarget) -> DispositionRequest,
+    ) -> Self {
+        let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
+        let prepared = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile.clone())
+            .prepare_consignment_disposition(
+                request(target_for(frozen_manifest(before, mid), fence)),
+                Instant::now() + Duration::from_secs(3),
+            )
+            .await
+            .expect("处置准备");
+        Self { server, profile, prepared }
+    }
+
+    async fn take(mid: &str, before: &str, after: &str, fence: u64) -> Self {
+        let server = MailDouble::start().await.expect("loopback");
+        server.script_take_mail(mid, before.to_owned(), after.to_owned());
+        Self::prepare(server, mid, before, fence, DispositionRequest::Take).await
+    }
+
+    async fn ret(mid: &str, before: &str, after: &str, fence: u64) -> Self {
+        let server = MailDouble::start().await.expect("loopback");
+        server.script_return_mail(mid, before.to_owned(), after.to_owned());
+        Self::prepare(server, mid, before, fence, DispositionRequest::Return).await
+    }
+
+    async fn run(self) -> (MailDouble, DispositionOutcome) {
+        let permit = permit_for(&self.prepared).await;
+        (self.server, execute_prepared_consignment_disposition(self.prepared, permit).await)
+    }
+}
+
+async fn execute_take(mid: &str, before: &str, after: String) -> (MailDouble, DispositionOutcome) {
+    Case::take(mid, before, &after, 3).await.run().await
 }
 
 fn take_after_with_attachment() -> String {
@@ -663,20 +539,8 @@ async fn duplicate_alias_and_same_minute_reads_are_distinct_observations() {
 
 #[tokio::test]
 async fn take_full_envelope_proves_and_posts_once() {
-    let server = MailDouble::start().await.expect("loopback");
-    server.script_take_mail("900001", DETAIL_SINGLE.to_owned(), detail_take_after().to_owned());
-    let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
-    let target = target_for(frozen_manifest(DETAIL_SINGLE, "900001"), 7);
-    let prepared = gateway
-        .prepare_consignment_disposition(
-            DispositionRequest::Take(target),
-            Instant::now() + Duration::from_secs(3),
-        )
-        .await
-        .expect("处置准备");
-    let permit = permit_for(&prepared).await;
-    let outcome = execute_prepared_consignment_disposition(prepared, permit).await;
+    let (server, outcome) =
+        Case::take("900001", DETAIL_SINGLE, detail_take_after(), 7).await.run().await;
     let DispositionOutcome::Proven(proof) = outcome else {
         panic!("expected proven take, got {outcome:?}");
     };
@@ -688,14 +552,12 @@ async fn take_full_envelope_proves_and_posts_once() {
     assert_eq!(proof.validator_version(), CONSIGNMENT_DISPOSITION_VALIDATOR_VERSION);
     // 替身在 POST 前的详情读取回放 DETAIL_SINGLE；写后页面独立解析，它必须与写前清单不同，但仍是
     // 该次 Take 的证明输入。
-    let before_row = list_row(list_main(), MoogleMailWorld::Main, "900001");
-    let expected_before_digest =
-        parse_consignment_detail(DETAIL_SINGLE.as_bytes(), MoogleMailWorld::Main, &before_row)
-            .manifest_digest();
-    let after_row = list_row(list_main(), MoogleMailWorld::Main, "900001");
-    let expected_after_digest =
-        parse_consignment_detail(detail_take_after().as_bytes(), MoogleMailWorld::Main, &after_row)
-            .manifest_digest();
+    let row = list_row(list_main(), MoogleMailWorld::Main, "900001");
+    let manifest_digest = |page: &str| {
+        parse_consignment_detail(page.as_bytes(), MoogleMailWorld::Main, &row).manifest_digest()
+    };
+    let expected_before_digest = manifest_digest(DETAIL_SINGLE);
+    let expected_after_digest = manifest_digest(detail_take_after());
     assert_eq!(proof.after_page_digest(), Some(expected_after_digest));
     assert_ne!(expected_after_digest, expected_before_digest);
     let signed = proof.into_signed().expect("已签收的 Take 证明可授权");
@@ -729,19 +591,11 @@ async fn take_proof_digest_binds_after_page_digest() {
 #[tokio::test]
 async fn take_unknown_write_response_is_sent_unproven() {
     let server = MailDouble::start().await.expect("loopback");
-    let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
-    let prepared = gateway
-        .prepare_consignment_disposition(
-            DispositionRequest::Take(target_for(frozen_manifest(DETAIL_SINGLE, "900001"), 4)),
-            Instant::now() + Duration::from_secs(3),
-        )
-        .await
-        .expect("处置准备");
-    server.set_fault(Some(Fault::WriteResultUnknown));
-    let permit = permit_for(&prepared).await;
+    let case = Case::prepare(server, "900001", DETAIL_SINGLE, 4, DispositionRequest::Take).await;
+    case.server.set_fault(Some(Fault::WriteResultUnknown));
+    let (server, outcome) = case.run().await;
     assert!(matches!(
-        execute_prepared_consignment_disposition(prepared, permit).await,
+        outcome,
         DispositionOutcome::SentUnproven { reason: SentUnprovenReason::ProofUnproven, .. }
     ));
     assert_eq!(server.write_requests(), 1);
@@ -809,24 +663,13 @@ async fn take_after_page_mismatches_stay_unproven() {
 
 #[tokio::test]
 async fn take_same_name_without_unique_eid_stays_unproven() {
-    let server = MailDouble::start().await.expect("loopback");
-    server.script_take_mail(
-        "900012",
-        detail_same_name().to_owned(),
-        detail_take_after_same_name().to_owned(),
-    );
-    let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
-    let prepared = gateway
-        .prepare_consignment_disposition(
-            DispositionRequest::Take(target_for(frozen_manifest(detail_same_name(), "900012"), 5)),
-            Instant::now() + Duration::from_secs(3),
-        )
-        .await
-        .expect("处置准备");
-    let permit = permit_for(&prepared).await;
+    let (server, outcome) =
+        Case::take("900012", detail_same_name(), detail_take_after_same_name(), 5)
+            .await
+            .run()
+            .await;
     assert!(matches!(
-        execute_prepared_consignment_disposition(prepared, permit).await,
+        outcome,
         DispositionOutcome::SentUnproven { reason: SentUnprovenReason::ProofUnproven, .. }
     ));
     assert_eq!(server.take_counts(), (1, 1));
@@ -834,25 +677,15 @@ async fn take_same_name_without_unique_eid_stays_unproven() {
 
 #[tokio::test]
 async fn take_manifest_change_before_post_has_zero_posts() {
-    let server = MailDouble::start().await.expect("loopback");
-    server.script_take_mail("900001", DETAIL_SINGLE.to_owned(), detail_take_after().to_owned());
-    let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
-    let prepared = gateway
-        .prepare_consignment_disposition(
-            DispositionRequest::Take(target_for(frozen_manifest(DETAIL_SINGLE, "900001"), 9)),
-            Instant::now() + Duration::from_secs(3),
-        )
-        .await
-        .expect("处置准备");
-    server.script_take_mail(
+    let case = Case::take("900001", DETAIL_SINGLE, detail_take_after(), 9).await;
+    case.server.script_take_mail(
         "900001",
         DETAIL_SINGLE.replace("FixtureSeller", "OtherSeller"),
         detail_take_after().to_owned(),
     );
-    let permit = permit_for(&prepared).await;
+    let (server, outcome) = case.run().await;
     assert!(matches!(
-        execute_prepared_consignment_disposition(prepared, permit).await,
+        outcome,
         DispositionOutcome::NotSent { reason: NotSentReason::ManifestChanged }
     ));
     assert_eq!(server.take_counts(), (0, 0));
@@ -861,24 +694,8 @@ async fn take_manifest_change_before_post_has_zero_posts() {
 
 #[tokio::test]
 async fn return_receipt_proves_and_posts_once() {
-    let server = MailDouble::start().await.expect("loopback");
-    server.script_return_mail(
-        "900001",
-        DETAIL_SINGLE.to_owned(),
-        detail_return_receipt().to_owned(),
-    );
-    let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
-    let target = target_for(frozen_manifest(DETAIL_SINGLE, "900001"), 11);
-    let prepared = gateway
-        .prepare_consignment_disposition(
-            DispositionRequest::Return(target),
-            Instant::now() + Duration::from_secs(3),
-        )
-        .await
-        .expect("处置准备");
-    let permit = permit_for(&prepared).await;
-    let outcome = execute_prepared_consignment_disposition(prepared, permit).await;
+    let (server, outcome) =
+        Case::ret("900001", DETAIL_SINGLE, detail_return_receipt(), 11).await.run().await;
     let DispositionOutcome::Proven(proof) = outcome else {
         panic!("expected proven return, got {outcome:?}");
     };
@@ -897,30 +714,15 @@ async fn return_receipt_proves_and_posts_once() {
 
 #[tokio::test]
 async fn return_manifest_change_before_post_has_zero_posts() {
-    let server = MailDouble::start().await.expect("loopback");
-    server.script_return_mail(
-        "900001",
-        DETAIL_SINGLE.to_owned(),
-        detail_return_receipt().to_owned(),
-    );
-    let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
-    let target = target_for(frozen_manifest(DETAIL_SINGLE, "900001"), 13);
-    let prepared = gateway
-        .prepare_consignment_disposition(
-            DispositionRequest::Return(target),
-            Instant::now() + Duration::from_secs(3),
-        )
-        .await
-        .expect("处置准备");
-    server.script_return_mail(
+    let case = Case::ret("900001", DETAIL_SINGLE, detail_return_receipt(), 13).await;
+    case.server.script_return_mail(
         "900001",
         DETAIL_SINGLE.replace("consign", "consign-changed"),
         detail_return_receipt().to_owned(),
     );
-    let permit = permit_for(&prepared).await;
+    let (server, outcome) = case.run().await;
     assert!(matches!(
-        execute_prepared_consignment_disposition(prepared, permit).await,
+        outcome,
         DispositionOutcome::NotSent { reason: NotSentReason::ManifestChanged }
     ));
     assert_eq!(server.return_counts(), (0, 0));
@@ -933,7 +735,7 @@ async fn return_without_or_with_mismatched_system_receipt_stays_unproven() {
     let sender_mismatch =
         detail_return_receipt().replace("value=\"MoogleMail\"", "value=\"OtherSender\"");
     for after in [DETAIL_SINGLE.to_owned(), asset_mismatch, sender_mismatch] {
-        let (server, outcome) = execute_return("900001", DETAIL_SINGLE, after).await;
+        let (server, outcome) = Case::ret("900001", DETAIL_SINGLE, &after, 3).await.run().await;
         assert!(matches!(
             outcome,
             DispositionOutcome::SentUnproven { reason: SentUnprovenReason::ProofUnproven, .. }
@@ -945,21 +747,11 @@ async fn return_without_or_with_mismatched_system_receipt_stays_unproven() {
 
 #[tokio::test]
 async fn identity_change_between_prepare_and_execute_has_zero_posts() {
-    let server = MailDouble::start().await.expect("loopback");
-    server.script_take_mail("900001", DETAIL_SINGLE.to_owned(), detail_take_after().to_owned());
-    let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], Arc::clone(&profile));
-    let prepared = gateway
-        .prepare_consignment_disposition(
-            DispositionRequest::Take(target_for(frozen_manifest(DETAIL_SINGLE, "900001"), 15)),
-            Instant::now() + Duration::from_secs(3),
-        )
-        .await
-        .expect("处置准备");
-    profile.set(BOT_UID, "OtherBot");
-    let permit = permit_for(&prepared).await;
+    let case = Case::take("900001", DETAIL_SINGLE, detail_take_after(), 15).await;
+    case.profile.set(BOT_UID, "OtherBot");
+    let (server, outcome) = case.run().await;
     assert!(matches!(
-        execute_prepared_consignment_disposition(prepared, permit).await,
+        outcome,
         DispositionOutcome::NotSent { reason: NotSentReason::IdentityChanged }
     ));
     assert_eq!(server.take_counts(), (0, 0));
@@ -968,17 +760,8 @@ async fn identity_change_between_prepare_and_execute_has_zero_posts() {
 
 #[tokio::test]
 async fn permit_with_only_another_work_id_is_rejected_without_post() {
-    let server = MailDouble::start().await.expect("loopback");
-    server.script_take_mail("900001", DETAIL_SINGLE.to_owned(), detail_take_after().to_owned());
-    let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
-    let gateway = gateway(&server, MoogleMailWorld::Main, &["FixtureSeller"], profile);
-    let prepared = gateway
-        .prepare_consignment_disposition(
-            DispositionRequest::Take(target_for(frozen_manifest(DETAIL_SINGLE, "900001"), 19)),
-            Instant::now() + Duration::from_secs(3),
-        )
-        .await
-        .expect("处置准备");
+    let Case { server, prepared, .. } =
+        Case::take("900001", DETAIL_SINGLE, detail_take_after(), 19).await;
     let target = prepared.request().target();
     let permit = permit_with(
         Uuid::new_v4(),
@@ -1031,11 +814,7 @@ const COOKIE: &str = "ipb_member_id=fixture; ipb_pass_hash=fixture";
 const BOT_NAME: &str = "FixtureBot";
 const BOT_UID: &str = "1000000";
 
-fn list_row(
-    document: &str,
-    world: MoogleMailWorld,
-    mid: &str,
-) -> auction_integrations::mooglemail::ConsignmentListRow {
+fn list_row(document: &str, world: MoogleMailWorld, mid: &str) -> ConsignmentListRow {
     parse_consignment_list_row(document.as_bytes(), world, mid)
         .expect("列表结构有效")
         .expect("目标 MID 存在")
@@ -1089,9 +868,7 @@ fn main_single_observation_preserves_order_identity_and_marker_inputs() {
 
 #[test]
 fn reservation_codes_remain_in_body_for_domain_ownership_matching() {
-    let row = list_row(list_main(), MoogleMailWorld::Main, "900001");
-    let observation =
-        parse_consignment_detail(DETAIL_SINGLE.as_bytes(), MoogleMailWorld::Main, &row);
+    let observation = detail(DETAIL_SINGLE, "900001");
     let tokens = auction_domain::consignment::parse_deposit_body(
         observation.body.as_bytes(),
         auction_domain::consignment::DEPOSIT_ITEM_LIMIT,
@@ -1106,9 +883,7 @@ fn reservation_codes_remain_in_body_for_domain_ownership_matching() {
 
 #[test]
 fn observation_debug_and_display_hide_reservation_and_equipment_secrets() {
-    let row = list_row(list_main(), MoogleMailWorld::Main, "900001");
-    let observation =
-        parse_consignment_detail(DETAIL_SINGLE.as_bytes(), MoogleMailWorld::Main, &row);
+    let observation = detail(DETAIL_SINGLE, "900001");
     let code = "C1-".to_owned() + &"A".repeat(43);
     let equipment_key = "0123456789";
     let debug = format!("{observation:?}");
@@ -1122,27 +897,12 @@ fn observation_debug_and_display_hide_reservation_and_equipment_secrets() {
 
 #[test]
 fn duplicate_raw_eid_and_canonical_alias_are_controlled_observations() {
-    let row = list_row(list_main(), MoogleMailWorld::Main, "900001");
-    let duplicate = parse_consignment_detail(
-        detail_duplicate_eid().as_bytes(),
-        MoogleMailWorld::Main,
-        &auction_integrations::mooglemail::ConsignmentListRow {
-            external_mail_id: "900004".to_owned(),
-            ..row.clone()
-        },
-    );
+    let duplicate = detail(detail_duplicate_eid(), "900004");
     assert!(duplicate.duplicate_raw_eid);
     assert_eq!(duplicate.items.len(), 2);
     assert!(duplicate.frozen_manifest().is_none());
 
-    let alias = parse_consignment_detail(
-        detail_alias().as_bytes(),
-        MoogleMailWorld::Main,
-        &auction_integrations::mooglemail::ConsignmentListRow {
-            external_mail_id: "900005".to_owned(),
-            ..row
-        },
-    );
+    let alias = detail(detail_alias(), "900005");
     assert!(alias.canonical_alias_ambiguous);
     assert_eq!(alias.items[0].raw_eid.as_deref(), Some("00042"));
     assert_eq!(alias.items[1].raw_eid.as_deref(), Some("42"));
@@ -1153,51 +913,22 @@ fn duplicate_raw_eid_and_canonical_alias_are_controlled_observations() {
 
 #[test]
 fn unknown_attachment_count_and_amounts_are_preserved() {
-    let row = list_row(list_main(), MoogleMailWorld::Main, "900001");
-    let unknown = parse_consignment_detail(
-        detail_unknown().as_bytes(),
-        MoogleMailWorld::Main,
-        &auction_integrations::mooglemail::ConsignmentListRow {
-            external_mail_id: "900006".to_owned(),
-            ..row.clone()
-        },
-    );
+    let unknown = detail(detail_unknown(), "900006");
     assert!(unknown.unknown_attachment);
     assert_eq!(unknown.items[0].kind, EnvelopeItemKind::Unknown);
     assert!(unknown.frozen_manifest().is_none());
 
-    let bad_count = parse_consignment_detail(
-        detail_bad_count().as_bytes(),
-        MoogleMailWorld::Main,
-        &auction_integrations::mooglemail::ConsignmentListRow {
-            external_mail_id: "900007".to_owned(),
-            ..row.clone()
-        },
-    );
+    let bad_count = detail(detail_bad_count(), "900007");
     assert_eq!(bad_count.reported_attachment_count, Some(2));
     assert!(bad_count.asset_count_unknown);
 
-    let credits = parse_consignment_detail(
-        detail_credits().as_bytes(),
-        MoogleMailWorld::Main,
-        &auction_integrations::mooglemail::ConsignmentListRow {
-            external_mail_id: "900008".to_owned(),
-            ..row.clone()
-        },
-    );
+    let credits = detail(detail_credits(), "900008");
     assert_eq!(credits.credits, Some(49_000));
     assert_eq!(credits.items[0].kind, EnvelopeItemKind::Credits);
     assert_eq!(credits.items[0].amount, Some(49_000));
     assert!(credits.frozen_manifest().is_none());
 
-    let cod = parse_consignment_detail(
-        detail_cod().as_bytes(),
-        MoogleMailWorld::Main,
-        &auction_integrations::mooglemail::ConsignmentListRow {
-            external_mail_id: "900009".to_owned(),
-            ..row
-        },
-    );
+    let cod = detail(detail_cod(), "900009");
     assert_eq!(cod.cod, Some(1_234));
     assert_eq!(cod.items[0].kind, EnvelopeItemKind::Equipment);
 }
@@ -1207,17 +938,9 @@ fn detail_with_amount(
     from: &str,
     to: &str,
     mid: &str,
-) -> auction_integrations::mooglemail::ConsignmentDetailObservation {
+) -> ConsignmentDetailObservation {
     assert!(fixture.contains(from), "夹具应含待替换的金额文本");
-    let row = list_row(list_main(), MoogleMailWorld::Main, "900001");
-    parse_consignment_detail(
-        fixture.replace(from, to).as_bytes(),
-        MoogleMailWorld::Main,
-        &auction_integrations::mooglemail::ConsignmentListRow {
-            external_mail_id: mid.to_owned(),
-            ..row
-        },
-    )
+    detail(&fixture.replace(from, to), mid)
 }
 
 fn with_commas(amount: u64) -> String {
@@ -1232,16 +955,26 @@ fn with_commas(amount: u64) -> String {
     out
 }
 
-fn assert_amounts_recordable(
-    observation: &auction_integrations::mooglemail::ConsignmentDetailObservation,
-) {
-    let envelope = observation.to_envelope_observation(
-        Uuid::new_v4(),
-        [0; 32],
-        auction_domain::consignment::SenderIdentity::Unverified,
-        false,
-        None,
-    );
+/// 以 900001 行的列表上下文解析详情页，并改写 MID。
+fn detail(document: &str, mid: &str) -> ConsignmentDetailObservation {
+    let row = list_row(list_main(), MoogleMailWorld::Main, "900001");
+    parse_consignment_detail(
+        document.as_bytes(),
+        MoogleMailWorld::Main,
+        &ConsignmentListRow { external_mail_id: mid.to_owned(), ..row },
+    )
+}
+
+/// 以给定发件人身份投影观察（会话摘要全零）；断言只关心金额、文本与清单是否可入库。
+fn envelope_of(
+    observation: &ConsignmentDetailObservation,
+    identity: SenderIdentity,
+) -> EnvelopeObservation {
+    observation.to_envelope_observation(Uuid::new_v4(), [0; 32], identity, false, None)
+}
+
+fn assert_amounts_recordable(observation: &ConsignmentDetailObservation) {
+    let envelope = envelope_of(observation, SenderIdentity::Unverified);
     let max = i64::try_from(MAX_OBSERVED_AMOUNT).expect("上限在 i64 内");
     assert!(envelope.credits.is_none_or(|value| value <= max));
     assert!(envelope.cod.is_none_or(|value| value <= max));
@@ -1267,13 +1000,7 @@ fn cod_above_recordable_limit_is_recorded_as_unproven() {
         assert_eq!(observation.cod, recorded);
         assert!(!observation.unknown_attachment);
         assert_amounts_recordable(&observation);
-        let envelope = observation.to_envelope_observation(
-            Uuid::new_v4(),
-            [0; 32],
-            auction_domain::consignment::SenderIdentity::Unverified,
-            false,
-            None,
-        );
+        let envelope = envelope_of(&observation, SenderIdentity::Unverified);
         assert_eq!(envelope.cod, recorded.map(|value| i64::try_from(value).expect("范围内")));
         if recorded.is_none() {
             assert!(observation.frozen_manifest().is_none());
@@ -1311,29 +1038,18 @@ fn credits_above_recordable_limit_become_unknown_attachment() {
     }
 }
 
-fn detail_single_with(
-    replacements: &[(&str, &str)],
-) -> auction_integrations::mooglemail::ConsignmentDetailObservation {
+fn detail_single_with(replacements: &[(&str, &str)]) -> ConsignmentDetailObservation {
     let mut document = DETAIL_SINGLE.to_owned();
     for (from, to) in replacements {
         assert!(document.contains(from), "夹具应含待替换文本");
         document = document.replace(from, to);
     }
-    let row = list_row(list_main(), MoogleMailWorld::Main, "900001");
-    parse_consignment_detail(document.as_bytes(), MoogleMailWorld::Main, &row)
+    detail(&document, "900001")
 }
 
 /// 观察清单里的名称、原文 EID 必须满足观察表的文本规则；否则整封降级为未判。
-fn assert_manifest_items_storable(
-    observation: &auction_integrations::mooglemail::ConsignmentDetailObservation,
-) {
-    let envelope = observation.to_envelope_observation(
-        Uuid::new_v4(),
-        [0; 32],
-        auction_domain::consignment::SenderIdentity::Unverified,
-        false,
-        None,
-    );
+fn assert_manifest_items_storable(observation: &ConsignmentDetailObservation) {
+    let envelope = envelope_of(observation, SenderIdentity::Unverified);
     assert!(envelope.items.len() <= MAX_OBSERVED_ITEMS);
     for item in &envelope.items {
         assert!(
@@ -1359,13 +1075,7 @@ fn storable_attachment_name_stays_equipment() {
     assert_eq!(observation.items[0].kind, EnvelopeItemKind::Equipment);
     assert!(!observation.unknown_attachment);
     assert_manifest_items_storable(&observation);
-    let envelope = observation.to_envelope_observation(
-        Uuid::new_v4(),
-        [0; 32],
-        auction_domain::consignment::SenderIdentity::Verified,
-        false,
-        None,
-    );
+    let envelope = envelope_of(&observation, SenderIdentity::Verified);
     assert_eq!(envelope.items[0].display_name.as_deref(), Some(name.as_str()));
 }
 
@@ -1379,13 +1089,7 @@ fn unstorable_attachment_names_become_unknown_attachment() {
         assert!(observation.unknown_attachment);
         assert!(observation.frozen_manifest().is_none());
         assert_manifest_items_storable(&observation);
-        let envelope = observation.to_envelope_observation(
-            Uuid::new_v4(),
-            [0; 32],
-            auction_domain::consignment::SenderIdentity::Verified,
-            false,
-            None,
-        );
+        let envelope = envelope_of(&observation, SenderIdentity::Verified);
         assert_eq!(envelope.items[0].display_name, None);
         let again = detail_single_with(&[("Fixture Blade", name)]);
         assert_eq!(observation.manifest_digest(), again.manifest_digest());
@@ -1430,35 +1134,11 @@ fn sender_or_recipient_with_equipment_link_fragment_is_not_stored() {
 
 #[test]
 fn recipient_and_world_conflicts_are_visible_not_dropped() {
-    let row = list_row(list_main(), MoogleMailWorld::Main, "900001");
-    let wrong_recipient = parse_consignment_detail(
-        detail_wrong_recipient().as_bytes(),
-        MoogleMailWorld::Main,
-        &auction_integrations::mooglemail::ConsignmentListRow {
-            external_mail_id: "900010".to_owned(),
-            ..row.clone()
-        },
-    );
+    let wrong_recipient = detail(detail_wrong_recipient(), "900010");
     assert_eq!(wrong_recipient.recipient, "OtherBot");
-    let wrong_world = parse_consignment_detail(
-        detail_wrong_world().as_bytes(),
-        MoogleMailWorld::Main,
-        &auction_integrations::mooglemail::ConsignmentListRow {
-            external_mail_id: "900011".to_owned(),
-            ..row
-        },
-    );
+    let wrong_world = detail(detail_wrong_world(), "900011");
     assert_eq!(wrong_world.world_marker, Some(MoogleMailWorld::Isekai));
     assert!(!wrong_world.list_detail_consistent);
-}
-
-#[test]
-fn same_minute_messages_remain_distinct_by_mid() {
-    let first = list_row(list_main(), MoogleMailWorld::Main, "900001");
-    let second = list_row(list_main(), MoogleMailWorld::Main, "900002");
-    assert_eq!(first.received_minute_raw, second.received_minute_raw);
-    assert_eq!(first.received_at, second.received_at);
-    assert_ne!(first.external_mail_id, second.external_mail_id);
 }
 
 #[test]
@@ -1490,7 +1170,6 @@ fn decide_observed(
     take_ready: bool,
     sender_verified: bool,
 ) -> auction_domain::consignment::deposit::EnvelopeRoute {
-    use auction_domain::UserId;
     use auction_domain::consignment::deposit::{
         EnvelopeCapabilities, LockedEnvelopeFacts, ReservationBinding, ReservationState,
         SenderIdentity, decide_envelope,
@@ -1642,11 +1321,8 @@ async fn take_proof_is_signed_at_digest_computation() {
     server.script_take_mail("900001", DETAIL_SINGLE.to_owned(), detail_take_after().to_owned());
     let profile = Arc::new(FixtureProfile::new(BOT_UID, BOT_NAME));
     let ring = Arc::new(
-        auction_application::consignment::DispositionProofKeyRing::new(
-            auction_application::consignment::DispositionProofKey::from_material(
-                "test-proof-2026",
-                [0x11; 32],
-            ),
+        DispositionProofKeyRing::new(
+            DispositionProofKey::from_material("test-proof-2026", [0x11; 32]),
             Vec::new(),
         )
         .expect("签名密钥环"),
@@ -1689,7 +1365,7 @@ async fn take_proof_is_signed_at_digest_computation() {
     let signature = proof.signature().expect("适配器必须签名");
     assert_eq!(signature.key_id(), "test-proof-2026");
     ring.verify(
-        &auction_application::consignment::DispositionProofTuple {
+        &DispositionProofTuple {
             work_id,
             decision_id,
             delivery_id,

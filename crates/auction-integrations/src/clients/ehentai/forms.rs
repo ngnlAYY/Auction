@@ -55,6 +55,23 @@ pub(super) struct PostForm {
     pub(super) metadata: Option<ForumTopicMetadata>,
 }
 
+/// 收集表单隐藏字段；名称或值不合法、字段数超限时整体拒绝（失败关闭）。
+fn hidden_values(
+    form: scraper::ElementRef<'_>,
+    input_selector: &Selector,
+) -> Option<Vec<(String, String)>> {
+    let mut values = Vec::new();
+    for input in form.select(input_selector) {
+        let name = input.value().attr("name")?.to_owned();
+        let value = input.value().attr("value").unwrap_or_default().to_owned();
+        if !valid_form_field(&name, &value) || values.len() >= MAXIMUM_FORM_FIELDS {
+            return None;
+        }
+        values.push((name, value));
+    }
+    Some(values)
+}
+
 pub(super) fn posting_form_values(
     form: scraper::ElementRef<'_>,
     input_selector: &Selector,
@@ -65,15 +82,7 @@ pub(super) fn posting_form_values(
     if form.select(title_selector).next().is_none() || form.select(post_selector).next().is_none() {
         return None;
     }
-    let mut values = Vec::new();
-    for input in form.select(input_selector) {
-        let name = input.value().attr("name")?.to_owned();
-        let value = input.value().attr("value").unwrap_or_default().to_owned();
-        if !valid_form_field(&name, &value) || values.len() >= MAXIMUM_FORM_FIELDS {
-            return None;
-        }
-        values.push((name, value));
-    }
+    let values = hidden_values(form, input_selector)?;
     let board = board_id.to_string();
     if single_value_for(&values, "act") != Some("Post")
         || single_value_for(&values, "CODE") != Some("01")
@@ -100,15 +109,7 @@ pub(super) fn fixed_post_form_values(
     post_id: Option<&str>,
 ) -> Option<Vec<(String, String)>> {
     form.select(post_selector).next()?;
-    let mut values = Vec::new();
-    for input in form.select(input_selector) {
-        let name = input.value().attr("name")?.to_owned();
-        let value = input.value().attr("value").unwrap_or_default().to_owned();
-        if !valid_form_field(&name, &value) || values.len() >= MAXIMUM_FORM_FIELDS {
-            return None;
-        }
-        values.push((name, value));
-    }
+    let values = hidden_values(form, input_selector)?;
     let board = board_id.to_string();
     let post_target_matches = match post_id {
         Some(wanted) => single_value_for(&values, "p") == Some(wanted),

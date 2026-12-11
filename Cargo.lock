@@ -435,11 +435,14 @@ dependencies = [
 name = "auction-test-support"
 version = "0.1.8"
 dependencies = [
+ "auction-application",
+ "auction-time",
  "axum",
  "futures-util",
  "scraper",
  "tokio",
  "url",
+ "uuid",
 ]
 
 [[package]]

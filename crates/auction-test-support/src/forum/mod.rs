@@ -26,6 +26,11 @@ const DETAIL: &str =
 const BATTLE: &str =
     include_str!("../../../auction-integrations/tests/fixtures/forum/battle-main.html");
 const SUBJECT: &str = "夹具私信主题";
+/// 合成的回帖表单（真实论坛的回帖页没有采集语料，结构按生产解析器的校验口径手写，未签收）。
+const REPLY_FORM: &str = r#"<form method="POST" action="/index.php?act=Post&amp;CODE=03&amp;t=302133&amp;f=4">
+<input type="hidden" name="act" value="Post"><input type="hidden" name="CODE" value="03">
+<input type="hidden" name="f" value="4"><input type="hidden" name="t" value="302133">
+<input type="hidden" name="auth_key" value="k"><textarea name="Post"></textarea></form>"#;
 
 /// 人工故障持续生效，直到测试显式清除。
 #[derive(Clone, Copy, Debug)]
@@ -50,6 +55,7 @@ struct ForumState {
     pages: BTreeMap<u64, String>,
     pm_sent_pages: BTreeMap<u64, String>,
     pm_payload: Option<(String, String)>,
+    reply_ack: Option<String>,
     writes: usize,
     requests: Vec<String>,
 }
@@ -103,6 +109,11 @@ impl ForumDouble {
             Some((escape(title), escape(body)));
     }
 
+    /// 启用合成回帖：挂载回帖表单，并让主题 302133 的回帖 POST 返回给定确认页（合成，未签收）。
+    pub fn set_reply_ack(&self, html: String) {
+        self.state.lock().expect("test state poisoned").reply_ack = Some(html);
+    }
+
     /// 已抵达替身的 POST 次数；未知结果不能变成成功或自动重试。
     pub fn write_requests(&self) -> usize {
         self.state.lock().expect("test state poisoned").writes
@@ -152,13 +163,19 @@ async fn handle(State(state): State<Arc<Mutex<ForumState>>>, method: Method, uri
         && value("f").is_none_or(|value| value == "4")
         && query.keys().all(|key| matches!(key.as_str(), "act" | "CODE" | "t" | "f"));
     let pm_write = uri.path() == "/index.php" && value("act") == Some("msg") && query.len() == 1;
-    let fault = {
+    let reply_form = uri.path() == "/index.php"
+        && value("act") == Some("post")
+        && value("do") == Some("reply_post")
+        && value("f") == Some("4")
+        && value("t") == Some("302133")
+        && query.len() == 4;
+    let (fault, reply_ack) = {
         let mut state = state.lock().expect("test state poisoned");
         state.requests.push(uri.to_string());
         if method == Method::POST && (reply_write || pm_write) {
             state.writes += 1;
         }
-        state.fault
+        (state.fault, state.reply_ack.clone())
     };
     // 邮件请求仅支持真实战斗页故障；正常邮件内容归 MailDouble 所有。
     if method == Method::GET
@@ -173,7 +190,13 @@ async fn handle(State(state): State<Arc<Mutex<ForumState>>>, method: Method, uri
         if (reply_write || pm_write) && matches!(fault, Some(Fault::WriteResultUnknown)) {
             return Html("<div>injected unknown write outcome</div>").into_response();
         }
+        if let (true, Some(ack)) = (reply_write, reply_ack) {
+            return Html(ack).into_response();
+        }
         return unsupported("write/form success fixture unavailable");
+    }
+    if method == Method::GET && reply_form && reply_ack.is_some() {
+        return Html(REPLY_FORM).into_response();
     }
     if !topic && !pm && !login && !battle {
         return unsupported("route fixture unavailable");
