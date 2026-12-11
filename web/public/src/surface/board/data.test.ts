@@ -110,15 +110,16 @@ test.each(["type=unknown", "type=one,one", "type=clo&type=sta"])(
       href: `/?${filter}&external=kept`,
       storage: STORED_AUCTION,
     });
+    const isInvalid = (element: Parameters<Parameters<typeof page.find>[0]>[0]) =>
+      element.getAttribute("aria-live") === "polite" &&
+      renderedText(element).includes(
+        t(filter.includes("&") ? "filter-error-duplicate" : "filter-category-invalid"),
+      );
+    // 首次挂载在并行运行的慢机器上可能超出固定轮数：先等提示出现，再断言没有目录读取。
+    await waitFor(() => page.find(isInvalid) !== null);
     await settle();
     expect(lotReads(page.reads)).toHaveLength(0);
-    const invalid = page.need(
-      (element) =>
-        element.getAttribute("aria-live") === "polite" &&
-        renderedText(element).includes(
-          t(filter.includes("&") ? "filter-error-duplicate" : "filter-category-invalid"),
-        ),
-    );
+    const invalid = page.need(isInvalid);
     for (const value of new URLSearchParams(filter).getAll("type")) {
       expect(renderedText(invalid)).toContain(value);
     }
