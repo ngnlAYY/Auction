@@ -28,12 +28,7 @@ DTO 只描述线上形状，不含业务规则；从应用投影到 DTO 的映�
 
 ## 源码结构
 
-| 路径 | 内容 |
-| --- | --- |
-| [crates/auction-contracts/src/dto/response.rs](src/dto/response.rs) | 响应外壳 `ApiResponse`、错误外壳 `ApiErrorResponse`、健康探针、Public 实时事件信封、字段反序列化边界 |
-| [crates/auction-contracts/src/dto/public](src/dto/public) | Public 账号与会话、拍卖目录（拍卖、lot、装备、补偿池、履约进度、论坛镜像、竞价日志与价格历史）、两端共用的装备大类对照表 `EQUIPMENT_CATEGORY_CODES` 与 Public 列表页长上限 `MAX_PUBLIC_PAGE_SIZE`（见[docs/contracts/routes.md#列表页长](../../docs/contracts/routes.md#列表页长)）、竞价与代理命令、装备标记与提醒偏好、寄售市场（`crates/auction-contracts/src/dto/public/consignment/`：服务状态与 v2 状态 `status_v2.rs`、v1 服务状态、分页与装备快照 `catalog.rs`、免登录登记 `direct.rs`、公开目录与本人挂单视图 `listing_v2/`（解析进度 `owned.rs`）、登记/改价/取消命令 `commands.rs`、v2 收件预约与代管操作 `deposit.rs`、购买与本人订单 `purchase_v2.rs`/`order_v2/`、本人重列与损失 `recovery_v2.rs`、命令回执 `command_v2.rs`、受限权利 `rights/`、线协议校验 `wire.rs`/`wire_v2.rs`；v1 与 v2 路由均已挂载，见[docs/contracts/routes.md#寄售市场](../../docs/contracts/routes.md#寄售市场)） |
-| [crates/auction-contracts/src/dto/admin](src/dto/admin) | Admin 会话、拍卖与排期、lot、装备录入与词典、邮件状态与入站审查、出站通知模板（`crates/auction-contracts/src/dto/admin/mail_templates.rs`）、运行时开关只读投影（`crates/auction-contracts/src/dto/admin/runtime_switches.rs`）、规则、runtime 配置、凭据、用户与改名历史、投递、恢复、结算报表与目录、结算退件案件（`crates/auction-contracts/src/dto/admin/returns.rs`：列表、详情、处理命令与状态/动作/阻断/原因码/资产位置/事件常量）、导航待办（`include=settlement_returns` 才输出的退件计数）、realtime 运维、审计、世界启停、寄售运营视图与命令（`crates/auction-contracts/src/dto/admin/consignment/`：v1 下架、v2 挂单 `listing_v2/`、订单复核与证据 `order_v2/`、损失案件与灭失证明 `loss/`、隔离与止售 `quarantine/`）；数字分页信封 |
-| [crates/auction-contracts/src/setup/mod.rs](src/setup/mod.rs) | 首次设置请求与稳定结果码 |
+`crates/auction-contracts/src/dto/response.rs` 是响应外壳 `ApiResponse`、错误外壳 `ApiErrorResponse`、健康探针与 Public 实时事件信封；`dto/public/` 与 `dto/admin/` 按功能分目录（寄售为各自的 `consignment/` 子目录，v1 与 v2 路由均已挂载，见[docs/contracts/routes.md#寄售市场](../../docs/contracts/routes.md#寄售市场)）；`setup/mod.rs` 是首次设置请求与稳定结果码。两端共用常量：`EQUIPMENT_CATEGORY_CODES` 与 `MAX_PUBLIC_PAGE_SIZE`（见[docs/contracts/routes.md#列表页长](../../docs/contracts/routes.md#列表页长)）。
 
 ## 变更规则
 

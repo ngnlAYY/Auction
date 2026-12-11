@@ -26,17 +26,7 @@
 
 ## 源码结构
 
-| 模块 | 内容 |
-| --- | --- |
-| [crates/auction-domain/src/auction](src/auction) | `Auction` 聚合与 `AuctionStatus` 状态机 |
-| [crates/auction-domain/src/bidding](src/bidding) | `BidAmount`（金额网格）、`AuctionRules`（每场冻结规则）、`LotBidState`、`CompetitionPlan` 规划器 |
-| [crates/auction-domain/src/proxy](src/proxy) | 代理授权快照、追加式转换事实与生命周期 |
-| [crates/auction-domain/src/settlement](src/settlement) | 结算策略、持有时长曲线、`SettlementPlan`、义务闭集、恢复策略、人工 Sent/装备损失准入、结算退件案件规则（`crates/auction-domain/src/settlement/returns.rs`）与寄售资金规则（`crates/auction-domain/src/settlement/consignment_funding/`） |
-| [crates/auction-domain/src/scheduling](src/scheduling) | 排期纯规则：IANA 时区与 DST 归一化、周场次、赛季早鸟窗口、寄售季窗日历（`ConsignmentCalendar`） |
-| [crates/auction-domain/src/consignment](src/consignment) | 寄售市场：装备身份与历史别名匹配、历史资格判定、`ListingMode`/`ListingState`/`ListingPrice`/`ListingVersion`、状态迁移 `transition_listing`、原因闭集 `ListingReason`、计价 `quote_v1`，以及 v2 八个子模块（`contract/`、`deposit/`、`dispatch/`、`purchase/`、`recovery/`、`refusal/`、`returns/`、`rights/`） |
-| [crates/auction-domain/src/equipment](src/equipment) | 自动清零的 `EquipmentKey`；[crates/auction-domain/src/equipment/taxonomy](src/equipment/taxonomy) 是装备名称与词缀的唯一词典 |
-| [crates/auction-domain/src/identity](src/identity) · [crates/auction-domain/src/watch](src/watch) · [crates/auction-domain/src/delivery](src/delivery) | 强类型标识与确定性派生；提醒渠道与连续领先周期；投递处置闭集与复核码 |
-| [crates/auction-domain/src/keys](src/keys) · [crates/auction-domain/src/errors](src/errors) · [crates/auction-domain/src/text](src/text) · [crates/auction-domain/src/stable_name](src/stable_name) | 父密钥用途闭集；`DomainError` 闭集；全仓复用的文本谓词；闭集枚举的稳定持久化名称 |
+按聚合与规则分目录，各模块 `//!` 说明职责：`auction`（`Auction` 聚合与状态机）、`bidding`（`BidAmount` 金额网格、冻结的 `AuctionRules`、`CompetitionPlan` 规划器）、`proxy`、`settlement`（含 `returns.rs` 退件案件规则与 `consignment_funding/`）、`scheduling`（IANA 时区、DST 归一化、周场次、早鸟与寄售季窗日历）、`consignment`（v1 状态机与计价、v2 八个子模块）、`equipment`（自动清零的 `EquipmentKey`；`equipment/taxonomy` 是装备名称与词缀的唯一词典）、`identity`、`watch`、`delivery`、`keys`、`errors`（`DomainError` 闭集）、`text`、`stable_name`。
 
 ## 维护约定
 

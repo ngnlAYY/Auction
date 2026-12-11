@@ -121,7 +121,7 @@ Public/Admin unit 保持 `TimeoutStopSec=45s`，Worker 为 `120s`，stack 为 `3
 
 **故障域隔离**：Public/Admin 对 Worker（Public 还对 Admin）只用 `Wants=` 与 `After=`，不用 `Requires=`。Worker 退出并重启时 Public 与 Admin 继续响应，依赖 Worker 的操作可能暂时失败，恢复后不重放外部写入；readiness 编排由 `auction-cli service` 负责。Worker 停止时取消尚未登记交接的准备期工作并保留持久 claim：delivery、PM 与 compose discard 在持久围栏前登记，关闭先赢时不发起围栏；已登记交接与关键段共享一次 60 秒截止，之后普通收口最多 10 秒，仅在既有结果端口确认提交后 complete。`deploy/rollback` 停机前执行在途发送门禁；直接 systemd 停止仍可能耗尽预算，届时按人工对账或只读证明处理，绝不自动重发。
 
-**为什么用 `auction-cli service` 编排**：systemd 的 `After=` 只保证进程已启动，不保证就绪。`service start` 在每个角色启动后等待 readiness（Worker 为 control socket `/v1/health/ready`，Admin/Public 为 `/health/ready`，期间 `MainPID`/`InvocationID` 不变）才启动下一个；任一步失败反序停止本次启动的 unit，并在启动前执行严格配置检查与迁移。详见[分体部署编排](../apps/auction-cli/README.md#分体部署编排)。
+**为什么用 `auction-cli service` 编排**：systemd 的 `After=` 只保证进程已启动，不保证就绪；`service` 在每个角色启动后等待 readiness 才启动下一个，并在启动前执行严格配置检查与迁移，详见[分体部署编排](../apps/auction-cli/README.md#分体部署编排)。
 
 ```bash
 auction-cli --config-dir /etc/auction service status     # 状态与 readiness（未全部就绪时退出码 4）
@@ -134,9 +134,7 @@ auction-cli --config-dir /etc/auction service stop       # 时段门禁 → 按 
 
 ### 停机时段保护
 
-`service stop/restart` 在停机前只读检查数据库：任一场次处于 Final，或任一在拍 lot 的有效截止不晚于未来保护窗口末端（含已过截止但仍为 live），就拒绝并以 4 退出，输出场次/lot ID 与截止时间；慢速代理按同一截止条件计入；数据库不可达或查询失败同样默认拒绝，`start` 不受影响。
-
-保护窗口用 `--protection-window-minutes` 设置（默认 60，1–10080），须按[停机时长与窗口](deploy/MIGRATION-DRILL.md#停机时长与窗口)设为实测停机时长的 3 倍。紧急例外用 `service stop/restart --force --reason '具体原因'`（缺一即参数错误，退出码 2），原因不可含秘密或玩家信息；已过截止仍为 live 的 lot 须先排查生命周期故障再记录原因强制停机。只读快照不冻结状态：直接 systemctl 停止、合并部署停机、自动更新重启、关机与断电都可能绕过 CLI。无人值守自动重启须按[无人值守升级与重启窗口](hardening.md#无人值守升级与重启窗口)关闭或排期。
+`service stop/restart` 在停机前只读检查数据库，Final 场次或有效截止落在保护窗口内的在拍 lot（含已过截止仍为 live）会被拒绝并以 4 退出，数据库不可达同样默认拒绝，`start` 不受影响；判定、输出与 `--force --reason` 例外语义见[停机时段门禁](../apps/auction-cli/README.md#停机时段门禁)。保护窗口 `--protection-window-minutes`（默认 60）须按[停机时长与窗口](deploy/MIGRATION-DRILL.md#停机时长与窗口)设为实测停机时长的 3 倍；原因不可含秘密或玩家信息。只读快照不冻结状态：直接 systemctl 停止、合并部署停机、自动更新重启、关机与断电都可能绕过 CLI，无人值守自动重启须按[无人值守升级与重启窗口](hardening.md#无人值守升级与重启窗口)关闭或排期。
 
 ## 主机加固基线
 
@@ -166,7 +164,7 @@ VERIFICATION_RECEIPT=<回执路径> # 校验脚本 --receipt 写出的回执，�
   --verification-receipt "$VERIFICATION_RECEIPT" --dry-run
 ```
 
-新格式包（0.1.9 起）的 deploy 强制核对来源验证回执：校验脚本必须带 `--receipt <路径>` 运行，回执随包带到服务器并经 `--verification-receipt` 传入，`--package-sha256` 必须等于回执中的外层摘要；回执 24 小时内有效，演练（`--dry-run`）与正式执行各自都要在期内，超期需重新验证。缺失或不符在停机前拒绝。成功的 deploy 回执在 `deploy.source_verification` 记录所核对验证回执的 SHA-256、外层包摘要、tag 与验证时刻（失败回执不带该字段，字段与兼容代价见[apps/auction-cli/README.md](../apps/auction-cli/README.md#部署回执扩展)）；请保存验证回执文件以便比对。
+新格式包（0.1.9 起）的 deploy 强制核对来源验证回执：校验脚本必须带 `--receipt <路径>` 运行，回执随包带到服务器并经 `--verification-receipt` 传入，24 小时内有效，缺失或不符在停机前拒绝，规则见[apps/auction-cli/README.md#制品部署与回退](../apps/auction-cli/README.md#制品部署与回退)；请保存验证回执文件，以便与成功回执的 `deploy.source_verification` 比对（字段见[部署回执扩展](../apps/auction-cli/README.md#部署回执扩展)）。
 
 **失败与未知结果**（各步骤的系统状态见[apps/auction-cli/README.md#制品部署与回退](../apps/auction-cli/README.md#制品部署与回退)）：
 
@@ -205,7 +203,7 @@ Admin 的邮件 Cookie 在线校验（`POST /api/v1/admin/credentials/{credentia
 
 配置或修改 `[web].mount_root`，以及每次 `auction-cli web install` / `web switch` 之后，都要重启 Public 与 Admin：两者只在启动时加载挂载与 `RECEIPT.v1`，内容不符即拒绝启动、不退回内嵌页面。字段见[寄售服务配置](config/README.md#寄售服务)，命令见[页面静态挂载](../apps/auction-cli/README.md#页面静态挂载)。
 
-同一版本起 `service`、`deploy`、`rollback` 与停机维护命令在取部署锁前核对部署状态目录（`--state-dir`）：目录本身归 root 且 0700，各级父目录归 root 且禁止 group/other 写入（非 root 的隔离环境为当前账号），之后的锁、回执、回滚记录与保留程序都经同一个固定的目录描述符读写并核对属主与权限，详见[apps/auction-cli/README.md#部署状态目录](../apps/auction-cli/README.md#部署状态目录)。线上 `/var/lib/auction` 已只读核实为 root:root 0755，不需要处理；按旧版首次部署说明把它建为 `auction` 所有的主机，升级前先改为 root:root 0755（运行账号的数据保留在其下自有子目录），否则包括开机 `auction-stack` 在内的 `service start` 都会拒绝。`deployment/` 及其中的回执与回滚记录若出现非 root 的条目，说明运行账号曾改动过它，不要只改属主，先人工核对来源。
+同一版本起 `service`、`deploy`、`rollback` 与停机维护命令在取部署锁前核对部署状态目录（`--state-dir`），口径见[apps/auction-cli/README.md#部署状态目录](../apps/auction-cli/README.md#部署状态目录)。线上 `/var/lib/auction` 已只读核实为 root:root 0755，不需要处理；按旧版首次部署说明把它建为 `auction` 所有的主机，升级前先改为 root:root 0755（运行账号的数据保留在其下自有子目录），否则包括开机 `auction-stack` 在内的 `service start` 都会拒绝。`deployment/` 及其中的回执与回滚记录若出现非 root 的条目，说明运行账号曾改动过它，不要只改属主，先人工核对来源。
 
 **回退**：迁移只向前。分体部署用安装目录中的 `auction-cli rollback --receipt-id <deploy_receipt_id>` 把三个运行角色换回 `deploy` 保留的旧程序，安装目录中的 `auction-cli` 保持不变（不执行迁移；保留的 CLI 必须与数据库同版本，跨迁移时目标角色的 schema 必须已记录、三角色须先显式设 `migration_compatibility_mode = "compatible"`，门禁与回执见[apps/auction-cli/README.md#回退](../apps/auction-cli/README.md#回退)）。安装旧角色程序中途失败时与 `deploy` 相同，命令把已替换的程序从刚保留的反向回滚记录换回并复核：错误含“已复核为回退前的程序”时按错误给出的指引处置，含“自动换回未完成”时按[安装中途失败的手工换回](deploy/RECOVERY.md#安装中途失败的手工换回)处理。合并部署没有 CLI 回退，只能换回旧的 `auction-server` 程序。迁移区间判定、含 `breaking` 时恢复升级前备份，以及手工回退须显式设置 compatible 并保留新版 CLI 的要求，见[程序回退](deploy/RECOVERY.md#程序回退)。
 

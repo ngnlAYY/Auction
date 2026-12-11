@@ -5,10 +5,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-fail() {
-	printf 'recovery-tables 自测失败：%s\n' "$1" >&2
-	exit 1
-}
+SELFTEST_LABEL='recovery-tables 自测失败'
+# shellcheck source=ci/checks/selftest.sh
+source ci/checks/selftest.sh
 
 heading='## 寄售跨 breaking 迁移回退汇总核对'
 
@@ -50,8 +49,7 @@ missing_tables() {
 gaps=$(missing_tables .)
 [[ -z "$gaps" ]] || fail "汇总节缺少表：$(tr '\n' ' ' <<<"$gaps")"
 
-fixture=$(mktemp -d)
-trap 'rm -rf -- "$fixture"' EXIT
+selftest_fixture
 mkdir -p "$fixture/migrations/postgres" "$fixture/ops/deploy"
 cp migrations/postgres/00013[4-7]_*.up.sql "$fixture/migrations/postgres/"
 

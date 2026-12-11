@@ -1,8 +1,7 @@
-# 真实页面子集；由 ci/fixtures/sanitize_mooglemail.py 生成。
+# 真实页面子集；已一次性脱敏，只允许人工追加。
 schema_version = 1
 capture_date = "2026-11-02"
 source_directory = "target/audit-mm-live"
-sanitizer = "ci/fixtures/sanitize_mooglemail.py"
 sanitization = "玩家替身保持字符数、UTF-8 字节数及列表前缀；替身与装备密钥替换值已于 2026-11-15 重映射为随机值（保持字符数、UTF-8 字节数、字符类别与列表前缀），与真实名称和密钥没有可复算关系，不能用玩家名单反查，也不能复算装备密钥；表单/JS token 统一为 fixture0001；账号 UID 与装备密钥替换为等长 fixture；拒绝 Cookie 和 URL 凭据；玩家撰写的自由文本主题在生成后人工替换为夹具文本，保持字符数、UTF-8 字节数与 35 字节标题截断关系；保留 MID、时间、标题截断、附件、COD、分页及页面导航。"
 scope = "本清单仅覆盖 MoogleMail；缺失类别不伪造真实来源。"
 

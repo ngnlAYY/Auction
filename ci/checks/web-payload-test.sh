@@ -8,13 +8,11 @@ repository_root=$PWD
 unset AUCTION_WEB_STACK
 source ci/release/build-identity.sh
 
-fail() {
-	printf 'Web payload 回归失败：%s\n' "$1" >&2
-	exit 1
-}
+SELFTEST_LABEL='Web payload 回归失败'
+# shellcheck source=ci/checks/selftest.sh
+source ci/checks/selftest.sh
 
-fixture=$(mktemp -d)
-trap 'rm -rf -- "$fixture"' EXIT
+selftest_fixture
 payload="$fixture/public"
 mkdir -p "$payload/assets"
 printf '<html></html>\n' >"$payload/index.html"

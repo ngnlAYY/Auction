@@ -9,18 +9,16 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-fail() {
-	printf '已发布迁移自测失败：%s\n' "$1" >&2
-	exit 1
-}
+SELFTEST_LABEL='已发布迁移自测失败'
+# shellcheck source=ci/checks/selftest.sh
+source ci/checks/selftest.sh
 
 # 所有 git 调用（包括被测脚本内部的）都只读隔离配置，不读用户/系统配置，也不允许交互提示。
 git_isolated() {
 	GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_TERMINAL_PROMPT=0 git "$@"
 }
 
-fixture=$(mktemp -d)
-trap 'rm -rf -- "$fixture"' EXIT
+selftest_fixture
 repo=$fixture/repo
 mkdir -p "$repo/ci/checks" "$repo/migrations/postgres"
 cp ci/checks/published-migrations.sh ci/checks/check.sh ci/checks/migration-compatibility.pl "$repo/ci/checks/"

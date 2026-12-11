@@ -3,8 +3,9 @@
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-fixture=$(mktemp -d)
-trap 'rm -rf -- "$fixture"' EXIT
+# shellcheck source=ci/checks/selftest.sh
+source ci/checks/selftest.sh
+selftest_fixture
 root="$fixture/crates/auction-storage/tests"
 mkdir -p "$root/postgres/support" "$root/postgres/consignment" "$root/postgres/nested" \
 	"$root/postgres_audit"

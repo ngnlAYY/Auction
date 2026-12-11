@@ -20,9 +20,9 @@ bash ci/checks/check.sh <检查项>...
 | --- | --- |
 | `repository` | `AGENTS.md`、`.gitignore`、`.editorconfig`、`README.md`、`Cargo.lock`、`mise.toml`、`mise.lock` 必须纳入版本控制且未被忽略；任何已跟踪文件都不得命中忽略规则（`git ls-files -ci --exclude-standard` 为空，防止强制添加的本地配置与被 rg 类门禁静默跳过的文件） |
 | `rust-version` | `Cargo.toml` 的 `workspace.package.rust-version`（MSRV）必须等于 `rust-toolchain.toml` 的 `channel`，每个工作区包都以 `rust-version.workspace = true` 继承；项目不为更旧的 Rust 保留兼容 |
-| `public-redaction` | 仓库公开，未被 `.gitignore` 忽略的文件（`Cargo.lock` 除外）不得包含本机用户目录（`/home/<用户>/`、`/Users/<用户>/`）、192.168/16 内网地址或本机测试库名（`auction-test-` 紧跟 `public`、`admin`、`worker`、`{` 或 `*`）；测试夹具、`docs/`、`ops/`、`ci/`、`.github/` 与 Markdown 中的 IPv4 只允许回环、0.0.0.0 与 RFC 5737 文档段（Caddyfile 的 Cloudflare 网段按文件豁免）；测试夹具不得残留浏览器用户脚本注入。示例与夹具改用系统路径、`example.com` 与 RFC 5737 文档地址，口径见[ci/checks/README.md#公开仓库脱敏](checks/README.md#公开仓库脱敏) |
-| `layout` | `src/` 根只能有 `lib.rs`/`main.rs`；每个 crate 的 `src/` 必须有职责子目录；同目录不得有 ≥3 个同前缀源码文件；目录模块入口为 `mod.rs`，不与同名 `.rs` 并存；文件与目录名 snake_case，不用 common/helpers/shared/misc/utils 兜底命名；生产源码（截止于首个内联测试模块）不超过 600 行（`mod.rs` 500 行）、不用私有 glob 导入（含 `use super::{a::*, *}` 等花括号形式），子模块不经 `super::`/`crate::` 路径借用祖先模块的私有 `use` 导入（从各 crate 根按模块树检查），每个 src 源文件都必须能从 crate 根到达（不留孤儿文件）；全部源码不用 `use { … }` 总括分组。行数、glob 与祖先导入口径见[ci/checks/README.md#模块层级门禁](checks/README.md#模块层级门禁) |
-| `import-groups` | 导入块按 std → 外部 crate → 本 crate 三组排列；模块开头整个导入区的私有 `use` 组序不回退，首个非 use/mod 条目之后不得再出现模块级私有 `use`，口径见[ci/checks/README.md#导入分组](checks/README.md#导入分组) |
+| `public-redaction` | 仓库公开文件不得含本机用户目录、192.168/16 内网地址、本机测试库名或浏览器用户脚本注入；IPv4 只允许回环、0.0.0.0 与 RFC 5737 文档段，口径见[ci/checks/README.md#公开仓库脱敏](checks/README.md#公开仓库脱敏) |
+| `layout` | `src/` 根只放 `lib.rs`/`main.rs`、目录与命名、文件行数上限、私有 glob 与祖先导入、孤儿文件、`use { … }`，口径见[ci/checks/README.md#模块层级门禁](checks/README.md#模块层级门禁) |
+| `import-groups` | 导入块 std → 外部 crate → 本 crate 分组与导入区位置，口径见[ci/checks/README.md#导入分组](checks/README.md#导入分组) |
 | `module-docs` | `apps/*/src` 与 `crates/*/src` 的每个非测试 `.rs` 文件首行必须是 `//!` 模块说明（`tests/`、`tests.rs`、`*_tests.rs` 除外） |
 | `hot-fields` | Admin 参数页的热字段字面量数组必须与应用层闭集 `WORKER_HOT_FIELD_PATHS` 逐项同序，见[热字段镜像](checks/README.md#热字段镜像) |
 | `systemd-templates` | [ops/deploy/systemd](../ops/deploy/systemd)的 Public/Admin unit 模板须以 `After=`/`Wants=` 引用 Worker（Public 另含 Admin），角色之间不得用 `Requires=` 传播停止与失败；[ops/deploy/systemd](../ops/deploy/systemd)与[ops/monitoring](../ops/monitoring)下全部 `*.service.example` 须声明非空 `MemoryMax=`、`TasksMax=` 与 `LimitCORE=0`，以及 8 项沙箱基线（`NoNewPrivileges=true`、`PrivateTmp=true`、`ProtectSystem=strict`、`ProtectHome=true`、`RestrictSUIDSGID=true`、`LockPersonality=true`、`SystemCallArchitectures=native` 与非空 `RestrictAddressFamilies=`；`node-exporter` 为保留主机挂载视图不要求 `PrivateTmp`/`ProtectSystem`/`ProtectHome`） |
@@ -31,10 +31,10 @@ bash ci/checks/check.sh <检查项>...
 | `equipment-contract` | 核对装备解析诊断原因闭集、Admin 页面中逐原因对应的文案键与五种语言译文，见[装备诊断闭集](checks/README.md#装备诊断闭集) |
 | `ratchet` | 源码计数不得超过仓库基线；下降时提示更新，口径与更新方式见[ci/checks/README.md#源码计数棘轮](checks/README.md#源码计数棘轮) |
 | `ratchet-counts` | 仅输出全部计数项的当前值，不修改基线；供人工审阅下调 |
-| `audit-writes` | `crates/auction-storage/src` 生产源码中每条写入 `audit_records` 的 SQL 字面量，须在同一执行语句内以 `.await.record_audit_failure()` 接入审计失败分类，口径见[ci/checks/README.md#审计写入失败分类](checks/README.md#审计写入失败分类) |
-| `sql-clock` | [ci/checks/sql-clock.pl](checks/sql-clock.pl)扫描 `crates/auction-storage/src` 的字符串字面量，每个字面量最多调用一次 `clock_timestamp()`，口径见[ci/checks/README.md#sql-时钟](checks/README.md#sql-时钟) |
-| `runtime-grants` | [ci/checks/runtime-grants.pl](checks/runtime-grants.pl)扫描 `crates/auction-storage/src` 的 SQL 字面量，对照[ci/checks/runtime-privileges.manifest](checks/runtime-privileges.manifest)核对行锁与写语句所需的运行账号权限，口径见[ci/checks/README.md#运行账号权限](checks/README.md#运行账号权限) |
-| `db-test-selection` | [ci/checks/db-test-selection.pl](checks/db-test-selection.pl)核对每个数据库用例都会被 `mise run test-db` 选中（完整路径含 `postgres_`，`#[ignore]` 除外），并核对 `mise.toml` 的过滤字面量未变，口径见[ci/checks/README.md#数据库用例选择](checks/README.md#数据库用例选择) |
+| `audit-writes` | `crates/auction-storage/src` 中写入 `audit_records` 的 SQL 须接入审计失败分类，口径见[ci/checks/README.md#审计写入失败分类](checks/README.md#审计写入失败分类) |
+| `sql-clock` | 每个 SQL 字面量最多调用一次 `clock_timestamp()`，口径见[ci/checks/README.md#sql-时钟](checks/README.md#sql-时钟) |
+| `runtime-grants` | SQL 字面量所需的运行账号权限对照[ci/checks/runtime-privileges.manifest](checks/runtime-privileges.manifest)核对，口径见[ci/checks/README.md#运行账号权限](checks/README.md#运行账号权限) |
+| `db-test-selection` | 每个数据库用例都会被 `mise run test-db` 选中且 `mise.toml` 的过滤字面量未变，口径见[ci/checks/README.md#数据库用例选择](checks/README.md#数据库用例选择) |
 | `work-item-ids` | 仓库内未被 `.gitignore` 忽略的文本文件（含 `.github/`、`docs/`、`migrations/` 的文档）不得引用已删除计划台账的工作项编号（`W<数字>.<数字>`）或决策编号（`决策 <数字>`、`D-W<数字>…`）；不扫描已发布迁移 SQL（`migrations/postgres/*.sql`）、`Cargo.lock`、`mise.lock` 与测试夹具（`tests/fixtures/`、`tests/assets-fixture/`）。只豁免迁移演练回执的协议固定值 `W11.4`。Rust 源码与 Markdown 文档（测试夹具与列出词表的本文件除外）另不得出现台账措辞“本切片”“按决策”；“本批”在源码中另有运行期批次含义，不列入 |
 | `test-module-paths` | `apps/*/tests` 与 `crates/*/tests` 不得出现 `#[path]`：`src` 部分已由计数棘轮 `all:#[path]`（基线 0）覆盖，本项只兜底测试树；规则见[ci/checks/README.md#模块层级门禁](checks/README.md#模块层级门禁) |
 | `port-coverage` | 只读报告 `crates/auction-storage` 中存储端口方法的测试调用覆盖与未覆盖清单；不并入 `all`/`mise run verify`，不使命令失败，见[ci/checks/README.md#存储端口覆盖率报告不并入-mise-run-verify](checks/README.md#存储端口覆盖率报告不并入-mise-run-verify) |

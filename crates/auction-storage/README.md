@@ -105,22 +105,7 @@ COD 实收路径的 `stage` 集合（`transaction_*`、`runtime_generation`、`w
 
 ## 源码结构
 
-[crates/auction-storage/src/database](src/database)按限界上下文分组，每个模块的 `//!` 注释说明边界；根目录只保留装配入口与跨分组基础：
-
-| 分组 | 内容 |
-| --- | --- |
-| 基础与共用模式 | [crates/auction-storage/src/database/store.rs](src/database/store.rs)、[crates/auction-storage/src/database/pool](src/database/pool)、[crates/auction-storage/src/database/backend.rs](src/database/backend.rs)、[crates/auction-storage/src/database/migrations](src/database/migrations)（含运维只读证据共用的迁移历史与 schema 身份读取 `crates/auction-storage/src/database/migrations/evidence.rs`）、[crates/auction-storage/src/database/profiles](src/database/profiles)、[crates/auction-storage/src/database/like_patterns.rs](src/database/like_patterns.rs)（价格历史与寄售目录共用的 `ILIKE` 字面包含模式转义 `contains_patterns`） |
-| 命令组合 | [crates/auction-storage/src/database/commands](src/database/commands)（竞价、生命周期与 Admin 邮件/规则/runtime 命令组合器） |
-| 拍卖与公开读 | [crates/auction-storage/src/database/auction](src/database/auction)（竞价事务、排期、慢速代理、录入目标、密钥信封；`crates/auction-storage/src/database/auction/snapshot.rs` 是 `SettlementAuctionSnapshot` 的唯一行投影）、[crates/auction-storage/src/database/public](src/database/public)（拍卖/lot/历史/黑名单/补偿池/履约进度/世界/规则；`crates/auction-storage/src/database/public/lot_code.rs` 是竞价日志与履约进度共用的公开 lot 代码 SQL 片段） |
-| Admin 与账户 | [crates/auction-storage/src/database/admin](src/database/admin)、[crates/auction-storage/src/database/accounts](src/database/accounts)（外部凭据、用户与登录会话） |
-| 结算与资金 | [crates/auction-storage/src/database/settlement](src/database/settlement)（现金账本、履约、寄售资金、调度、报表、策略、目录、补偿冲正与结算退件案件：案件投影、命令/事件/领回事实、持久 Take、补寄授权与资金返还，见[docs/guide/mail-flows.md#结算退件](../../docs/guide/mail-flows.md#结算退件)） |
-| 投递与恢复 | [crates/auction-storage/src/database/delivery](src/database/delivery)（outbox、发送围栏、处置事实、装备损失、人工 Sent）、[crates/auction-storage/src/database/recovery](src/database/recovery) |
-| 邮件与论坛 | [crates/auction-storage/src/database/mail](src/database/mail)（轮询与人工单封跳过清单 `mail_poll_operator_skips`、入站、检查点、邮箱维护、通知事实与原信 K `crates/auction-storage/src/database/mail/originals`）、[crates/auction-storage/src/database/forum](src/database/forum)、[crates/auction-storage/src/database/lot_watch](src/database/lot_watch) |
-| 寄售市场 | [crates/auction-storage/src/database/consignment](src/database/consignment)：v1 命令与扫描（`commands`、`scan`）、合同与权利图（`contracts`）、实物占用与代次（`custody`）、v2 收件与止售（`deposit`）、派发轮与下游首轮（`dispatch`）、购买与首轮授权（`purchase`）、退回处置/损失案件/处罚/自动重列/提醒（`recovery`）、拒收与解禁周期（`refusal`）、退件消费与 Take（`returns`）、受限权利与通知（`rights`）；表族见[docs/contracts/database.md#寄售市场](../../docs/contracts/database.md#寄售市场) |
-| 实时与运维 | [crates/auction-storage/src/database/realtime](src/database/realtime)（公开回放、竞价事件提交后补号；非竞价事件的同事务取号、写入与共用负载只经 `crates/auction-storage/src/database/realtime/append.rs`，Admin 重放副本除外）、[crates/auction-storage/src/database/operations](src/database/operations)（告警、资产对账、一致性巡检、SLI、审计与进程健康、运行时开关、通知模板修订） |
-| 运维数据库 | [crates/auction-storage/src/database/maintenance](src/database/maintenance)（初始化、最小权限、重建、恢复预检、密钥轮换、部署证据、停机窗口与保留清理） |
-
-[crates/auction-storage/src/deployment_identity](src/deployment_identity)拥有连接参数规范化与部署目标比较。
+`crates/auction-storage/src/database/` 按限界上下文分目录，每个模块的 `//!` 说明边界，根目录只保留装配入口与跨分组基础：`store.rs`、`pool`、`backend.rs`、`migrations`（含 `evidence.rs` 的迁移历史与 schema 身份读取）、`profiles`；`commands`（命令组合器）；`auction`、`public`、`admin`、`accounts`、`settlement`、`delivery`、`recovery`、`mail`、`forum`、`lot_watch`、`consignment`（表族见[docs/contracts/database.md#寄售市场](../../docs/contracts/database.md#寄售市场)）、`realtime`、`operations`、`maintenance`（初始化、最小权限、重建、恢复预检、密钥轮换、部署证据、停机窗口与保留清理）。约定：`auction/snapshot.rs` 是 `SettlementAuctionSnapshot` 的唯一行投影；`public/lot_code.rs` 是竞价日志与履约进度共用的 lot 代码 SQL 片段；`like_patterns.rs` 的 `contains_patterns` 是 `ILIKE` 字面包含转义；非竞价事件的同事务取号、写入与共用负载只经 `realtime/append.rs`（Admin 重放副本除外）。`crates/auction-storage/src/deployment_identity` 拥有连接参数规范化与部署目标比较。
 
 ## 维护约定
 

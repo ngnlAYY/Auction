@@ -4,13 +4,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-fail() {
-	printf 'hot-fields 自测失败：%s\n' "$1" >&2
-	exit 1
-}
+SELFTEST_LABEL='hot-fields 自测失败'
+# shellcheck source=ci/checks/selftest.sh
+source ci/checks/selftest.sh
 
-fixture=$(mktemp -d)
-trap 'rm -rf -- "$fixture"' EXIT
+selftest_fixture
 
 mkdir -p "$fixture/ci/checks" \
 	"$fixture/crates/auction-application/src/ports/admin/runtime_config" \

@@ -44,17 +44,7 @@ COD 实收的 reconcile 位置分类以 `crates/auction-application/src/services
 
 ### 端口分组
 
-| 分组 | 主要内容 |
-| --- | --- |
-| [crates/auction-application/src/ports/core](src/ports/core) | `Clock`、`RequestHash`/`StoredCommand`（幂等账本）、事务策略与按场次写队列、仓储错误、稳定编码、有界分页窗口、CLI 操作者身份 |
-| [crates/auction-application/src/ports/auction](src/ports/auction) | 公开查询、竞价命令、生命周期、慢速代理到期、冻结的策略模板 |
-| [crates/auction-application/src/ports/consignment](src/ports/consignment) | v1 挂单读/写与解析；v2 收件与代管（`deposit`）、购买与命令回执（`purchase`）、合同与权利图（`contract`）、派发轮与起写授权（`dispatch`）、恢复/重列/提醒（`recovery`）、退件消费（`returns`）、受限权利与通知（`rights`） |
-| [crates/auction-application/src/ports/public](src/ports/public) · [crates/auction-application/src/ports/admin](src/ports/admin) | 公开端规则/黑名单/补偿池/履约进度（`crates/auction-application/src/ports/public/fulfillment/` 的事实模型与闭集状态判定 `public_fulfillment_view`）/会话；Admin 拍卖与 lot 管理、装备录入、邮件状态、规则、runtime 配置与出站通知模板、凭据、用户、世界、审计 |
-| [crates/auction-application/src/ports/mail](src/ports/mail) · [crates/auction-application/src/ports/delivery](src/ports/delivery) | 邮件轮询/处理/维护、诊断与敏感字节清零（`mail::zeroize_bytes`）；投递 outbox、发送节奏、Admin 投递证据与动作守卫 |
-| [crates/auction-application/src/ports/settlement](src/ports/settlement) · [crates/auction-application/src/ports/recovery](src/ports/recovery) · [crates/auction-application/src/ports/forum](src/ports/forum) | 结算命令与履约、资金证据、寄售资金（`consignment_funding`）、退件案件（`returns`）、报表；付款超时恢复与外部历史核对；论坛同步、回帖导入、私信 |
-| [crates/auction-application/src/ports/reconciliation.rs](src/ports/reconciliation.rs) | 装备持有与偿付能力对账（`AssetReconciliationStore`、`AssetInventoryReader`） |
-| [crates/auction-application/src/ports/observability](src/ports/observability) | SLI 快照、影子运行共享契约、Sent 发送基线、通知指标（`notification_metrics`）、外发与客户端指标闭集、`log_filter`、`otlp_headers` |
-| [crates/auction-application/src/ports/operations](src/ports/operations) · [crates/auction-application/src/ports/realtime](src/ports/realtime) · [crates/auction-application/src/ports/lot_watch](src/ports/lot_watch) · [crates/auction-application/src/ports/mail_templates](src/ports/mail_templates) · [crates/auction-application/src/ports/runtime_switches](src/ports/runtime_switches) · [crates/auction-application/src/ports/scheduling](src/ports/scheduling) · [crates/auction-application/src/ports/external_accounts.rs](src/ports/external_accounts.rs) | 运维告警与 readiness、Worker control 端口；实时回放/消费；提醒私信与关注列表提醒；通知模板修订与开关指令；周/早鸟排期；外部账号观测 |
+端口按限界上下文分目录（`core`、`auction`、`consignment`、`public`、`admin`、`mail`、`delivery`、`settlement`、`recovery`、`forum`、`observability`、`operations`、`realtime` 等），各目录 `mod.rs` 的 `//!` 与 `pub use` 清单是权威清单；跨上下文的共享项：`core` 的 `Clock`、幂等账本 `RequestHash`/`StoredCommand`、事务策略与稳定编码，`mail::zeroize_bytes` 敏感字节清零。
 
 ### 主要服务
 

@@ -4,10 +4,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-fail() {
-	printf 'equipment-contract 自测失败：%s\n' "$1" >&2
-	exit 1
-}
+SELFTEST_LABEL='equipment-contract 自测失败'
+# shellcheck source=ci/checks/selftest.sh
+source ci/checks/selftest.sh
 
 # 变异必须是可验证的：源码布局变化时 sed 会静默写出未修改的文件，用例随后在正确门禁上
 # 误报失败。用目标文本的出现次数变化确认 sed 真的命中。
@@ -22,8 +21,7 @@ sed_applied() {
 		fail "$label：sed 变异未生效（$file 中 '$pattern' 计数仍为 $before）"
 }
 
-fixture=$(mktemp -d)
-trap 'rm -rf -- "$fixture"' EXIT
+selftest_fixture
 
 mkdir -p "$fixture/ci/checks" "$fixture/migrations/postgres" \
 	"$fixture/crates/auction-application/src/ports/mail/equipment_diagnostics" \

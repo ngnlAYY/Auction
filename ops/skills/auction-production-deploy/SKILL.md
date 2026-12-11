@@ -19,8 +19,7 @@ description: 更新 Auction 云端分体部署：取 GitHub Release 资产并校
 
 - 入口：`<生产 SSH 入口>`。生产主机资源很小，**禁止在服务器上构建**。
 - 目录按 `ops/README.md#目录与账号` 的标准布局：程序 `<程序目录>`，配置 `<配置目录>`，部署状态 `<部署状态目录>`（`receipts/`、`rollback/`、锁），停机备份 `<停机备份目录>`（root 0700），计划备份 `/var/backups/auction/scheduled/`；发布包解包到 `<发布包暂存目录>/<package>/`。运行账号 `<运行账号>`；systemd unit：`<Worker unit>`、`<Admin unit>`、`<Public unit>`，由 `auction-stack.service` 编排。
-- `<程序目录>` 与其中四个程序的标准是 root:root 0755，各级父目录也归 root 且禁止他人写入：root 与 postgres 都会执行其中的 `auction-cli`。deploy/rollback 在停机前只读核对两件事，不符即拒绝、不自动修补：属主与写权限（不归 root、允许 group/other 写入或是符号链接）；执行权限——三角色运行账号能否逐级进入安装目录并执行各自的程序（0700 的目录、缺执行位的程序都拒绝，错误点名角色、UID 与路径），以及执行部署的账号能否执行其中的 `auction-cli`（deploy 停机后用它校验停机备份；0644 等缺执行位的情况拒绝，错误点名 UID）。前者多见于旧版 deploy 把程序改归 `<运行账号>` 的主机，按 `ops/deploy/RECOVERY.md#重建安装目录信任` 用已验证的 Release 重装，**不要**只 `chown`；后者补回标准 0755 即可。两者都属于生产写入，先征得用户同意。
-- `<部署状态目录>` 必须归 root 且 0700，各级父目录归 root 且禁止他人写入（`/var/lib/auction` 为 root:root 0755，已只读核实）：能改写父目录的账号就能把部署锁、回执与回滚记录整体换成另一棵树。service/deploy/rollback 取锁前核对，持锁期间被改名替换会在停机前失败关闭，不自动修补；遇到拒绝时先停下报告用户，改属主或权限属于生产写入。
+- `<程序目录>` 与其中四个程序标准是 root:root 0755，各级父目录归 root 且禁止他人写入（root 与 postgres 都会执行其中的 `auction-cli`）；`<部署状态目录>` 归 root 且 0700（`/var/lib/auction` 为 root:root 0755，已只读核实）。deploy/rollback 在停机前只读核对属主、写权限与运行/部署账号的穿越与执行权限，不符即拒绝、不自动修补，口径见 `apps/auction-cli/README.md#安装目录信任` 与 `#部署状态目录`；遇到拒绝时先停下报告用户，改属主或权限属于生产写入。
 - 配置 `<配置目录>`：`common/public/admin/worker.toml`、`secrets.toml`（运行账号 0600）、`runtime/admin.toml`（0640）、`owner/postgres.toml`（root 0600，只给 CLI 用）。`worker.toml [worker.control] allowed_peer_uids` 必须同时包含 0（root 执行 service/deploy/rollback 时探测 Worker readiness）与 `<运行账号>` 的 UID（Admin 经 control socket 调用 Worker）。
 - 每次 deploy 在 `<部署状态目录>/rollback/` 增加一份四个程序的副本（rollback 增加三个角色程序的副本），每次 deploy 在 `<停机备份目录>` 增加一份停机备份，CLI 都不自动清理；部署前顺带看一眼两处占用，需要腾空间时按 `apps/auction-cli/README.md#回滚记录与停机备份的容量` 的步骤人工清理（保留最新成功回执引用的回滚记录与最近几条，整目录删除旧记录、成对删除旧备份），清理属于生产写入，先征得用户同意。
 - 站点：`<Public 站点>`、`<Admin 站点>`。当前部署记录在 `<部署说明>` 的“当前部署”段；部署历史以 `<部署状态目录>/receipts/` 的回执为准。
@@ -68,16 +67,7 @@ description: 更新 Auction 云端分体部署：取 GitHub Release 资产并校
 - 全新集群先引导两个一次性角色：演练维护角色为 LOGIN SUPERUSER，`auction_runtime` **只给 LOGIN**（带 superuser 会被授权函数拒绝）。
 - 脚本序列：`db create` → 候选 `config check --strict` → `backup verify` → `db preflight` → `backup restore --dry-run` → `backup restore --receipt` → `db grants` → 旧角色逐个就绪 → 按 Public→Admin→Worker 停机并测排空 → 旧 CLI 建停机备份，新、旧 CLI 各校验一次 → 逐个原子替换程序（四个程序整体不是原子的）→ 候选 CLI `db migrate` 并计时 → 按 Worker→Admin→Public 逐个启动，readiness 200 → `db inspect-consistency`。
 - 角色与 PG 都要在 netns 内启动；`pg_ctl` 用 `runuser -u <运行账号>` 执行。所有 `--output`/`--receipt` 都是 create_new，重跑必须换新目录。计时不依赖 GNU `/usr/bin/time`，用 `date +%s.%N` 加 awk。
-- 回执用 `build-drill-receipt.py` 生成，格式按 `ops/deploy/migration-drill-receipt.template.json`。校验器要求：
-  - `backup.verify_result="verified"`，`restore.result="passed"`；
-  - `migration.result="passed"`，退出码 0，applied 等于版本差；
-  - 三项 readiness 均为 `http_status=200`，且 `exit_code`、`pid`、`checked_at` 都有证据；
-  - 一致性巡检（W11.4）`passed`；
-  - `downtime` 时间线单调，`minimum_window_minutes ≥ ceil(3×max(实测, 估计)/60)`，`selected_window_minutes ≥ minimum`；
-  - `anomalies=[]`，`conclusion.result="passed"`；
-  - `operator ≠ reviewer`，可用独立的只读审核子代理担任 reviewer；
-  - `evidence_files` 覆盖所有被引用的证据并附 SHA-256。
-  - 回执的 `artifact.package_sha256` 必须等于步骤 1 对本次已验证外层 tar.gz 计算的摘要；`artifact.previous_version` 必须等于步骤 2 按当前三个角色 SHA-256 匹配到的成功回执 `deploy.roles.package`；该值不是 schema 或 CLI package。
+- 回执用 `build-drill-receipt.py` 生成，格式按 `ops/deploy/migration-drill-receipt.template.json`，校验器要求见 `ops/deploy/MIGRATION-DRILL.md` 的回执字段表。本机要点：`operator ≠ reviewer`（可用独立的只读审核子代理担任 reviewer）；`artifact.package_sha256` 必须等于步骤 1 对已验证外层 tar.gz 计算的摘要；`artifact.previous_version` 必须等于步骤 2 匹配到的成功回执 `deploy.roles.package`（不是 schema 或 CLI package）。
 
 ## 4. 传输
 

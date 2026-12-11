@@ -9,13 +9,11 @@ unset AUCTION_WEB_STACK
 source ci/release/build-identity.sh
 source ci/release/web-bundle.sh
 
-fail() {
-	printf 'Web 构建入口回归失败：%s\n' "$1" >&2
-	exit 1
-}
+SELFTEST_LABEL='Web 构建入口回归失败'
+# shellcheck source=ci/checks/selftest.sh
+source ci/checks/selftest.sh
 
-fixture=$(mktemp -d)
-trap 'rm -rf -- "$fixture"' EXIT
+selftest_fixture
 
 # 比较有序工具名与提供方，防止漏工具，或改变工具身份的输入顺序。
 assert_build_tools() {

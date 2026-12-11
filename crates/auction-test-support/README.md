@@ -32,7 +32,7 @@
 - `crates/auction-integrations/tests/fixtures/mooglemail/`：MoogleMail 列表、详情、写信页（`manifest.toml`）、寄售派生详情与身份页（`consign-*.html`），以及不在生成清单内的发送成功页 `compose-success.html`。
 - `crates/auction-integrations/tests/fixtures/forum/`：公开论坛主题、登录页、论坛私信与主世界战斗页（`manifest.toml`）。
 
-来源、脱敏方式、派生规则、`ci/fixtures/sanitize_mooglemail.py` 的人工替换步骤与 `--check` 前提见[crates/auction-integrations/tests/fixtures/README.md](../auction-integrations/tests/fixtures/README.md)。新增回放类别必须先补充获准的脱敏语料，不能用合成页冒充真实页面。
+来源、脱敏方式与派生规则见[crates/auction-integrations/tests/fixtures/README.md](../auction-integrations/tests/fixtures/README.md)。新增回放类别必须先补充获准的脱敏语料，不能用合成页冒充真实页面。
 
 ## 使用方
 

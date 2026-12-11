@@ -782,23 +782,6 @@ CLI 始终显式选择维护用途，读取 Worker 敏感目标不代表使用 W
 
 ## 源码结构
 
-| 路径 | 职责 |
-| --- | --- |
-| `apps/auction-cli/src/main.rs` | 入口：平台限定、umask、退出码 |
-| `apps/auction-cli/src/cli/` | 命令、参数与默认值 |
-| `apps/auction-cli/src/app/` | 分派、退出码、JSON 输出 |
-| `apps/auction-cli/src/config_dir/` | 配置目录、单角色投影、三角色一致性检查、监听端点与预算检查 |
-| `apps/auction-cli/src/receipt/` | 部署回执：只追加的 `service start/restart` 与 `deploy`/`rollback` 结果（v2 deploy 段分开记录角色、CLI 身份与观测数据库版本，v1 只读兼容）、查询与归档来源 |
-| `apps/auction-cli/src/service/` | systemctl 客户端、编排与停机门禁，部署状态目录（祖先信任核对、以描述符固定、部署锁）；readiness 探针由 `auction-process` 提供 |
-| `apps/auction-cli/src/deploy/` | 制品静态校验（含 `docs/WEB-STACK.v1` 与 `web-assets/`）、迁移演练回执、安装目录信任、在途发送与磁盘空间门禁、停机备份双 CLI 校验、旧程序保留/逐个原子替换（root:root 0755）、回滚记录与组件身份、失败回执收口、`deploy`/`rollback` 编排（rollback 只换三个角色、保留 CLI） |
-| `apps/auction-cli/src/database/` | 状态、迁移、建库、预检/盘点证据（`apps/auction-cli/src/database/evidence.rs`）、保留清理（`apps/auction-cli/src/database/purge/`）、一致性巡检（`apps/auction-cli/src/database/inspection.rs`）、资产与偿付能力报告（`apps/auction-cli/src/database/assets.rs`）、维护连接档装配（`apps/auction-cli/src/database/profile.rs`）、重建、连接目标解析 |
-| `apps/auction-cli/src/backup/` | manifest、libpq 环境与 passfile、可复用 create、备份/校验/恢复、月度恢复演练证据读取（`apps/auction-cli/src/backup/drill_evidence.rs`） |
-| `apps/auction-cli/src/backup/scope/` | 备份范围打包与 age 加密、sidecar 校验与离线 `scope-extract` |
-| `apps/auction-cli/src/backup/scheduled/` | 定时编排、磁盘门禁、独占锁/回执、保留清理与打卡装配；私有目录句柄由 `apps/auction-cli/src/support/files/` 提供 |
-| `apps/auction-cli/src/backup/scheduled/offsite/` | age、同盘暂存、待上传检查点、日/月副本编排与追加完成事实 |
-| `apps/auction-cli/src/backup/wal/` | WAL 归档与每周 `pg_basebackup`（zstd+age+fsync 暂存）、暂存 manifest 与重复判定、R2 `wal/`+`base/` 上传器与本地保留 |
-| `apps/auction-cli/src/operations/` | 业务与主机运维：`apps/auction-cli/src/operations/alerts.rs`（主机侧运维告警报告）、`apps/auction-cli/src/operations/credentials.rs`（凭据）、`apps/auction-cli/src/operations/keys/`（数据密钥环）、`apps/auction-cli/src/operations/forum.rs`（论坛写入恢复）、`apps/auction-cli/src/operations/watch_pm.rs`（装备 PM 对账）、`apps/auction-cli/src/operations/mail.rs`（邮件证据）、`apps/auction-cli/src/operations/funds/`（Bot 资金）、`apps/auction-cli/src/operations/settlement/`（结算异常）、`apps/auction-cli/src/operations/recovery/`（恢复后外部核对）、`apps/auction-cli/src/operations/consignment.rs`（寄售权利补刷）、`apps/auction-cli/src/operations/switches.rs`（运行时开关）、`apps/auction-cli/src/operations/user.rs`（用户改名）与 `apps/auction-cli/src/operations/operator_identity.rs`（CLI 主机审计身份采集） |
-| `apps/auction-cli/src/web/` | 页面静态挂载（`apps/auction-cli/src/web/materialize/` 与 `apps/auction-cli/src/web/drill/`）：正式包核对、旧壳物化、只读 build 安装、入口指针与页面栈回执、冷回切演练回执核对 |
-| `apps/auction-cli/src/support/` | 命令共用的本地边界，不含业务规则：`apps/auction-cli/src/support/files/` 负责私有目录、锁文件、有界普通文件读取、一次性证据、`PrivateDirectory`、祖先目录信任与文件系统容量；`apps/auction-cli/src/support/digest.rs` 负责 SHA-256 与小写十六进制判定；`apps/auction-cli/src/support/process.rs` 负责子进程有界 stderr 捕获、退出状态描述与暂存/临时文件清理；`apps/auction-cli/src/support/text.rs` 负责单行文本、操作者、命令 ID、确认短语与摘要校验 |
+模块树与各模块 `//!` 说明是权威来源，目录按命令组划分：`cli/`（命令与参数）、`app/`（分派、退出码、JSON 输出）、`config_dir/`、`receipt/`（部署回执）、`service/`（systemctl 编排、停机门禁、部署状态目录）、`deploy/`（制品校验与原子替换、回滚记录）、`database/`、`backup/`（含 `scope/`、`scheduled/`、`wal/`）、`operations/`（业务与主机运维、`operator_identity.rs` 采集 CLI 主机审计身份）、`web/`（页面静态挂载与回切演练）、`support/`（私有文件、摘要、子进程、文本校验等不含业务规则的本地边界）。
 
 排空配置和外层预算见[ops/config/README.md#排空与停止预算](../../ops/config/README.md#排空与停止预算)。systemctl 停止前只读取指定的 `TimeoutStopUSec` 属性，拒绝无限或无法解析的时长；不会把客户端超时视为 unit 已停止。

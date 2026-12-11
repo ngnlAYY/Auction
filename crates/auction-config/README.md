@@ -61,20 +61,4 @@ TOML 仍由本 crate 解析为启动基线；数据库运行时开关是明确�
 
 ## 源码结构
 
-| 路径 | 内容 |
-| --- | --- |
-| `crates/auction-config/src/settings/app/` | `AppConfig` 模型、加载、最终构建、冷配置摘要与 getter |
-| `crates/auction-config/src/settings/web.rs` | `WebConfig` 与 `WEB_STACK_RECEIPT_FILE`（`[web].mount_root` 与 `RECEIPT.v1` 路径校验） |
-| `crates/auction-config/src/settings/consignment/` | 寄售公共配置的默认值、范围校验、制品能力判定（`activation.rs` 的 `process_consignment_activation`）与页面栈回执校验（`web_stack.rs` 的 `WebStackBinary`/`WebStackFacts`/`validate_web_stack`） |
-| `crates/auction-config/src/settings/backup/` | CLI 专用本地默认值、异机副本启用依赖、公钥/目的地/凭据与打卡 URL 校验 |
-| `crates/auction-config/src/settings/database/` | `[database]`/`[database_pool]`/`[database_profiles]` 模型与校验、连接参数规范化 |
-| `crates/auction-config/src/settings/shutdown.rs` | 角色 `[shutdown]` 普通预算与关键段预算的范围/unit 校验 |
-| `crates/auction-config/src/settings/auction/` | 拍卖策略/排期/早鸟、HTTP listener、可观测性、角色默认值 |
-| `crates/auction-config/src/settings/worker/` | Worker 主循环、投递、履约、恢复、control、论坛、MoogleMail、运维告警 |
-| `crates/auction-config/src/settings/worker_validation/` · `crates/auction-config/src/settings/validation/` | 各区块的范围与跨字段校验 |
-| `crates/auction-config/src/settings/secrets/` | 敏感模型、数据库连接字段、维护凭据、`.keyenv`、runtime 投影 |
-| `crates/auction-config/src/settings/operations.rs` | runtime `[operations.*]` 接管覆盖 |
-| `crates/auction-config/src/reader/` | 角色、公共与敏感 TOML 的有界读取 |
-| `crates/auction-config/src/runtime/` | runtime 文件存储与校验（含 `crates/auction-config/src/runtime/hot.rs` 的 `RuntimeFileStamp`/`load_worker_hot_config`/`worker_hot_config`） |
-| `crates/auction-config/src/scheduling/` | 标准 cron |
-| `crates/auction-config/src/setup/` | 首次部署配置生成与合并部署运行目录 |
+`crates/auction-config/src/settings/` 按区块分目录（`app`、`web.rs`、`consignment`、`backup`、`database`、`shutdown.rs`、`auction`、`worker`、`secrets`、`operations.rs` 及各自的校验目录），`reader/` 做角色、公共与敏感 TOML 的有界读取，`runtime/` 管 runtime 文件存储与热配置，`scheduling/` 是标准 cron，`setup/` 生成首次部署配置与合并部署运行目录。关键入口：`WebConfig`/`WEB_STACK_RECEIPT_FILE`（`[web].mount_root` 与 `RECEIPT.v1` 路径校验）、`process_consignment_activation`（制品能力判定）、`WebStackBinary`/`validate_web_stack`（页面栈回执校验）、`RuntimeFileStamp`/`load_worker_hot_config`。

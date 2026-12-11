@@ -14,13 +14,11 @@ repository_root=$PWD
 unset AUCTION_WEB_STACK GITHUB_ACTIONS GITHUB_EVENT_NAME GITHUB_REF_TYPE GITHUB_REF_NAME \
 	GITHUB_REPOSITORY GITHUB_WORKFLOW_REF
 
-fail() {
-	printf '正式发行身份回归失败：%s\n' "$1" >&2
-	exit 1
-}
+SELFTEST_LABEL='正式发行身份回归失败'
+# shellcheck source=ci/checks/selftest.sh
+source ci/checks/selftest.sh
 
-fixture=$(mktemp -d)
-trap 'rm -rf -- "$fixture"' EXIT
+selftest_fixture
 version=$(bash -c 'source ci/release/build-identity.sh; workspace_version')
 [[ -n $version ]] || fail '无法读取工作区版本'
 

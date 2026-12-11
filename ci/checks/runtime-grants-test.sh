@@ -3,8 +3,9 @@
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-fixture=$(mktemp -d)
-trap 'rm -rf -- "$fixture"' EXIT
+# shellcheck source=ci/checks/selftest.sh
+source ci/checks/selftest.sh
+selftest_fixture
 
 cat >"$fixture/manifest" <<'TXT'
 # 夹具清单

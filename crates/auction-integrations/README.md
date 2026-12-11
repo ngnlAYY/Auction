@@ -39,17 +39,7 @@
 
 ## 源码结构
 
-| 模块 | 内容 |
-| --- | --- |
-| [crates/auction-integrations/src/clients/mooglemail](src/clients/mooglemail) | 协议模型与 URL 构造、受限 HTTP 客户端、HTML 解析（收件/Sent/余额/库存/身份）、分步写入与发送后 Sent 证明、投递 transport、周期维护、单 Cookie 会话互斥、联合远端证据、加密诊断归档；寄售 `consign` 原信观察、Take/Return 预检与领取/退回回执解析，流程见[docs/guide/mail-flows.md#寄售寄件来信](../../docs/guide/mail-flows.md#寄售寄件来信) |
-| [crates/auction-integrations/src/clients/ehentai](src/clients/ehentai) | 论坛客户端：主题分页读取、精确标题查找、发帖与编辑、登录态只读证明、目标资料读取、私信 |
-| [crates/auction-integrations/src/clients/web_fetch](src/clients/web_fetch) | `WebFetchClient`、`WebFetchPolicy`、`WebRepresentation`、`WebFetchError`：面向回环源站的旧页面字节有界取回客户端（禁重定向/代理/自动解压），供 CLI 静态物化核对 |
-| [crates/auction-integrations/src/clients/gate](src/clients/gate) · [crates/auction-integrations/src/clients/metrics](src/clients/metrics) | 分级请求门、操作锁/owner 探测/已发出请求分离，以及邮件与论坛客户端指标/外部账号事件封装 |
-| [crates/auction-integrations/src/credentials](src/credentials) · [crates/auction-integrations/src/cryptobox](src/cryptobox) · [crates/auction-integrations/src/keyring](src/keyring) · [crates/auction-integrations/src/login_key](src/login_key) | 凭据规范化与登录换取 Cookie（Admin `CredentialVerifier` 只检查论坛 Cookie，Worker `WorkerMailCredentialVerifier` 读余额页检查邮件 Cookie，排队与探测口径见[docs/contracts/routes.md#worker-controlunix-socket](../../docs/contracts/routes.md#worker-controlunix-socket)）；`cryptobox` 导出 `DataKey`、`MailEvidencePurpose`、`EquipmentKeySealer`/`EquipmentKeyOpener`、`ConsignmentSecretSealer`/`ConsignmentSecretOpener`、`ConsignmentReservationCrypto`、`ConsignmentRightChallengeCrypto` 与 `consignment_reservation_crypto`（AES-256-GCM 信封、指纹与清零）；`keyring` 为单域密钥环（未知 key ID 失败关闭）；`login_key` 为登录 key 签发与解密 |
-| [crates/auction-integrations/src/equipment](src/equipment) · [crates/auction-integrations/src/forum](src/forum) | 装备来源读取（host/path allowlist、可交易判定、canonical 事实）与 Public URL 解析，`crates/auction-integrations/src/equipment/hvdata` 是固定第三方装备来源查询适配器（`HvDataEquipmentReader`）；BBCode 渲染与快照预览解析 |
-| [crates/auction-integrations/src/outbound](src/outbound) · [crates/auction-integrations/src/heartbeat](src/heartbeat) · [crates/auction-integrations/src/operations_alert](src/operations_alert) | 受限出站 HTTPS 的唯一 owner（只收绝对 HTTPS 地址，禁 userinfo/fragment；客户端禁重定向/代理/重试，3 秒连接、5 秒总超时）；备份打卡（一次 HTTPS GET，结果脱敏；Worker 存活检查长期持有同一客户端）；告警 Webhook（只发送冻结 JSON） |
-| [crates/auction-integrations/src/worker_control](src/worker_control) | Admin/CLI 经 Worker control 的 client 适配器（装备读取、Sent 查询、恢复扫描、邮件 Cookie 在线检查、状态/进度/外部账号快照/触发）；只拥有 Unix socket 传输与错误分类，协议常量与线上 DTO 由 `auction-application` 拥有 |
-| [crates/auction-integrations/src/safe_diagnostics](src/safe_diagnostics) · [crates/auction-integrations/src/html](src/html) · [crates/auction-integrations/src/backup](src/backup) | 集成错误的同步安全投影与默认上下文的 `map_err` 映射（`warn_map`/`error_map`/`debug_map`）；常量 CSS selector 在调用点只解析一次（`static_selector!`）；可选 `backup` feature 的 R2 适配器（参数由 CLI 显式传入） |
+`clients/`：`mooglemail`（协议、受限 HTTP 客户端、HTML 解析、分步写入与发送后 Sent 证明、投递 transport、单 Cookie 会话互斥、加密诊断归档；寄售流程见[docs/guide/mail-flows.md#寄售寄件来信](../../docs/guide/mail-flows.md#寄售寄件来信)）、`ehentai`（论坛）、`web_fetch`（回环源站旧页面字节的有界取回，禁重定向/代理/自动解压，供 CLI 静态物化核对）、`gate`（分级请求门）、`metrics`。其余：`credentials`、`cryptobox`（AES-256-GCM 信封、指纹与清零）、`keyring`（单域密钥环，未知 key ID 失败关闭）、`login_key`、`equipment`（来源读取与 allowlist；`hvdata` 是固定第三方来源适配器）、`forum`（BBCode 与快照预览）、`outbound`（受限出站 HTTPS 的唯一 owner：只收绝对 HTTPS，禁 userinfo/fragment，客户端禁重定向/代理/重试，3 秒连接、5 秒总超时）、`heartbeat`、`operations_alert`、`worker_control`（Admin/CLI 经 Unix socket 的 client 适配器，协议常量与线上 DTO 由 `auction-application` 拥有）、`safe_diagnostics`、`html`（`static_selector!`）、`backup`（可选 feature 的 R2 适配器）。凭据校验的排队与探测口径见[docs/contracts/routes.md#worker-controlunix-socket](../../docs/contracts/routes.md#worker-controlunix-socket)。
 
 ## 维护约定
 

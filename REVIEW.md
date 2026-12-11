@@ -46,7 +46,7 @@ Important 只用于会让生产行为出错、泄露秘密或阻断回滚的问�
   - systemd 模板、SQL 时钟、审计写入分类。
   - 各门禁的口径见 `ci/checks/README.md`。
 - **锁文件**：`Cargo.lock`、`mise.lock`、`web/bun.lock`。
-- **测试夹具**：`*/tests/fixtures/`、`crates/auction-http/tests/assets-fixture/`、`ci/fixtures/`、`crates/auction-test-support/src/hvdata/fixtures/` 是脱敏语料与契约样本，不审格式。只有当夹具被改来掩盖行为变化时才报（例如为了让过严的前端校验通过而改契约夹具）。
+- **测试夹具**：`*/tests/fixtures/`、`crates/auction-http/tests/assets-fixture/`、`crates/auction-test-support/src/hvdata/fixtures/` 是脱敏语料与契约样本，不审格式。只有当夹具被改来掩盖行为变化时才报（例如为了让过严的前端校验通过而改契约夹具）。
 - **测试覆盖**：维护者的决定是只为核心部分写测试，即资产外写、金额资金、幂等、并发原子性、安全边界，各一正一反。非核心路径缺测试、拒绝码或显示映射缺反例，都不报。核心部分新增守卫却没有任何正反例时，最多报 Nit。
 - **平台与工具链**：原生程序只支持 Linux x86_64；MSRV 等于固定工具链（`rust-toolchain.toml`），可以直接用新稳定的语言特性与标准库接口。不报跨平台可移植性（Windows、macOS），也不报“旧 Rust 版本不兼容”。
 - **页面的有意行为**：已登记在 `web/README.md` 页面行为表中的不报；与后端契约不一致的按第 4 条处理。

@@ -8,13 +8,16 @@
 
 `mise run gate-self-test`（等价于 `bash ci/checks/check.sh gate-self-test`）离线并发运行 `ci/checks/*-test.sh`，输出按脚本名顺序回放；失败的脚本报告脚本名和退出码，其余脚本照常跑完。`all` 与 `mise run verify` 仍只执行静态检查。运行前用 `mise run web-prepare` 准备 Web 依赖。自测使用可写的临时目录、Bash、Git、Perl、brotli、Rust、rg、Bun 和 mise 管理的发布工具（sccache、bun）。详见[发布工具说明](../tools/README.md#发布构建如何取用工具)。
 
-全部 15 项 `*-test.sh` 中，8 项没有对应的 `check.sh` 门禁子命令（只经门禁自测运行）：其中四项（`recovery-tables-test.sh`、`release-formal-test.sh`、`require-tests-test.sh`、`consignment-release-features-test.sh`）在本节列出，另外四项测试发布、构建输入与日历脚本的自测（`web-payload-test.sh`、`web-bundle-test.sh`、`web-build-inputs-test.sh` 与 `dependency-cadence-test.sh`）随下文各章节列出。其余 7 项各对应一个 `check.sh` 门禁：`source-ratchet-test.sh`（`ratchet` 门禁）也在本节列出，另外 6 项随下文各章节列出：
+没有对应 `check.sh` 门禁子命令、只经门禁自测运行的脚本（用例清单见各脚本头注释）：
 
-- `bash ci/checks/recovery-tables-test.sh`：核对[ops/deploy/RECOVERY.md](../../ops/deploy/RECOVERY.md)的“寄售跨 breaking 迁移回退汇总核对”一节覆盖迁移 000134–000137 新增的每个 `consignment_*` 表，并在临时副本中删去该节或一个表名，确认核对失败。
-- `bash ci/checks/release-formal-test.sh`：正式发行的四类调用身份（正式 tag push、tag 上手动候选、分支候选、只读查询）、正式身份断言的反例、已移除的 `AUCTION_WEB_STACK` 守卫（被设置且不是 `solid` 时在加载身份脚本与进入发布入口时以中文错误拒绝，且先于任何工具与目录副作用），以及 `docs/WEB-STACK.v1` 与页面导出树的装包、核对与拒绝（含 `umask 077` 下部署校验仍通过合法包：解包显式还原归档权限，不受调用者 umask 影响）；除只读 `source-fingerprint` 核对需要本机已运行 `mise install` 准备固定工具链外，其余均在临时目录与环境变量夹具中运行，不联网、不构建。
-- `bash ci/checks/require-tests-test.sh`：用假的 libtest 输出验证 `require-tests.sh`（`mise run test-db` 的每个过滤调用都经它包装）：合计通过数大于 0 通过、多目标求和、合计为 0 或没有 `test result` 行时以 1 失败、容忍 ANSI 颜色转义，被包装命令失败时原样透传退出码与输出；不运行 cargo、不连接数据库。
-- `bash ci/checks/source-ratchet-test.sh`：以 `--counts` 的当前计数生成临时基线，经仅供自测的环境变量 `SOURCE_RATCHET_BASELINE` 指向它，覆盖计数等于基线通过、高于基线失败、低于基线失败并提示下调三种情形。
-- `bash ci/checks/consignment-release-features-test.sh`：发布配方拒绝寄售预览 feature，覆盖缺省与显式 `solid` 环境下的仓库配方及临时注入的分体、合并配方。
+- `recovery-tables-test.sh`：核对[ops/deploy/RECOVERY.md](../../ops/deploy/RECOVERY.md)的“寄售跨 breaking 迁移回退汇总核对”一节覆盖迁移 000134–000137 新增的每个 `consignment_*` 表。
+- `release-formal-test.sh`：正式发行的四类调用身份、已移除的 `AUCTION_WEB_STACK` 守卫，以及 `docs/WEB-STACK.v1` 与页面导出树的装包、核对与拒绝；除只读 `source-fingerprint` 需要已运行 `mise install` 外均在临时目录运行，不联网、不构建。
+- `require-tests-test.sh`：用假的 libtest 输出验证 `require-tests.sh`（`mise run test-db` 的每个过滤调用都经它包装）。
+- `consignment-release-features-test.sh`：发布配方拒绝寄售预览 feature。
+- `source-ratchet-test.sh`（`ratchet` 门禁）：经仅供自测的 `SOURCE_RATCHET_BASELINE` 指向临时基线，覆盖等于、高于、低于基线三种情形。
+- `web-payload-test.sh`、`web-bundle-test.sh`、`web-build-inputs-test.sh`、`dependency-cadence-test.sh`：随下文各章节列出。
+
+自测共用 [ci/checks/selftest.sh](selftest.sh)（`fail` 与临时夹具目录）；调用方先设 `SELFTEST_LABEL`（失败信息前缀）再 `source`。
 
 ## 热字段镜像
 
@@ -23,7 +26,7 @@ bash ci/checks/check.sh hot-fields
 bash ci/checks/hot-fields-test.sh
 ```
 
-应用层 `crates/auction-application/src/ports/admin/runtime_config/hot.rs` 的 `WORKER_HOT_FIELD_PATHS` 是热字段闭集。Admin 的 `web/admin/src/surface/config/hot-fields.ts` 复制一份，检查先去掉注释，再逐个读取数组元素。两张表必须逐项同序，首个差异报告文件和项序号，展开项及其他无法核对的表达式报告文件、行号和列号。独立自测覆盖带注释（含 Rust 的嵌套块注释）的正例、TypeScript 增删、换序、改名、注释掉一项、展开项与非字面量，以及应用层的漂移。
+应用层 `crates/auction-application/src/ports/admin/runtime_config/hot.rs` 的 `WORKER_HOT_FIELD_PATHS` 是热字段闭集。Admin 的 `web/admin/src/surface/config/hot-fields.ts` 复制一份，检查先去掉注释，再逐个读取数组元素；两张表必须逐项同序，首个差异报告文件和项序号，展开项及其他无法核对的表达式报告文件、行号和列号。
 
 ## 装备诊断闭集
 
@@ -32,7 +35,7 @@ bash ci/checks/check.sh equipment-contract
 bash ci/checks/equipment-contract-test.sh
 ```
 
-装备解析诊断原因由应用层闭集、迁移中的 SQL 约束与 Admin 实现共同维护。Admin 解码 `web/admin/src/api/mail-response.ts`，诊断说明在 `web/admin/src/surface/mail/messages.ts`，并引用 `web/admin/i18n` 中五种语言的译文键。门禁在 `parse/protocol_drift` 解码分支提取原因字符串并核对闭集，核对译文键由原因码机械派生（去掉 `equipment_` 前缀、下划线改连字符），再检查五种语言的译文。独立自测覆盖解码和文案缺项、两个原因互换译文键、单种语言缺失译文、原因枚举/反向映射/重复项、数据库诊断原因闭集，以及闭集约束被后续迁移删除或完全缺失。
+装备解析诊断原因由应用层闭集、迁移中的 SQL 约束与 Admin 实现共同维护。门禁在 `web/admin/src/api/mail-response.ts` 的 `parse/protocol_drift` 解码分支提取原因字符串并核对闭集，译文键由原因码机械派生（去掉 `equipment_` 前缀、下划线改连字符），再检查 `web/admin/i18n` 五种语言的译文。
 
 ## 公开仓库脱敏
 
@@ -85,7 +88,7 @@ bash ci/checks/web-build-inputs-test.sh
 bash ci/checks/web-payload-test.sh
 ```
 
-自测在临时目录验证[发布清单门禁](../release/build-identity.sh)接受普通文件和压缩副本，拒绝源码映射、点文件和点目录下的文件，并检查失败时的文件路径诊断；Solid 用例同时构造 Public 与 Admin payload，覆盖入口引用闭包、入口标签的闭集语法（固定属性顺序与同行闭合、单引号/无引号/注释/禁用标签拒绝）、唯一的图标链接与带指纹 favicon、首屏 JS 计量、两端体积预算键与失败诊断。
+自测在临时目录验证[发布清单门禁](../release/build-identity.sh)的接受与拒绝用例（源码映射、点文件、入口引用闭包与标签语法、图标链接、首屏 JS 计量、体积预算键），用例清单见脚本本身。
 
 ## Web 构建入口
 
@@ -93,7 +96,7 @@ bash ci/checks/web-payload-test.sh
 bash ci/checks/web-bundle-test.sh
 ```
 
-自测用替身 mise 验证 `RUSTC_WRAPPER=sccache` 时固定包装器路径及 daemon 身份，核对工具闭集（sccache、bun）及顺序，稳定目录只认 `public` 与 `admin`；`web/node_modules` 缺失、准备凭据缺失/摘要不符/bun 版本不符、`node_modules/.bin/vite` 缺失时分别失败并提示 `mise run web-prepare`，凭据相符的正例通过。`ci/release/web-bundle.sh` 用替身 `bun` 走完整入口：成功时经 bun 调用 vite 并写入 `profile=solid-release`、`stack=solid` 的回执；未知 surface 在任何构建与目录副作用之前失败；vite 构建失败时入口失败并保留旧稳定目录；并发的两次构建由 surface 锁串行化且不留备份目录；稳定目录用精确目标整体替换，中断后可恢复。brotli 的枚举、临时清单、`stat`、压缩与副本写入失败都会传播。发布入口 `ci/release/release.sh`：BUILD-INFO 的字段顺序与 `web-embed` feature、构建输入未变时复用、Public 或 Admin 任一端的稳定 payload 缺失或摘要变化都会触发两端重建；`run-web` 带 `web-embed` 并注入页面构建号，缺少 `WEB-BUILD-INFO` 时提示先运行 `mise run web-build`；依赖清单对 `bun.lock` 摘要与 bun 版本失败的处理。
+自测用替身 mise 与替身 `bun` 验证 `ci/release/web-bundle.sh` 的完整入口：工具闭集与顺序、依赖准备凭据缺失时提示 `mise run web-prepare`、回执内容、失败保留旧稳定目录、surface 锁串行化、整体替换与 brotli 失败传播；用例清单见脚本本身。
 
 ## Web 包边界
 
@@ -138,16 +141,9 @@ bash ci/checks/i18n-test.sh
 
 ## 分配与写法统一
 
-同一张 workspace lint 表另把一组低误报的 Clippy 规则设为 `warn`（门禁以 `-D warnings` 运行即为阻断）：多余的克隆与转换（`redundant_clone`、`implicit_clone`、`inefficient_to_string`、`cloned_instead_of_copied`、`manual_string_new`、`string_lit_as_bytes`、`single_char_pattern`）、急切求值与多余收集（`or_fun_call`、`needless_collect`），以及统一写法（`redundant_closure_for_method_calls`、`map_unwrap_or`、`semicolon_if_nothing_returned`）。评估后不采用：`unused_self` 与 `trivially_copy_pass_by_ref`（零大小服务类型的 `&self` 是注入与调用一致性的写法）、`unused_async`（跨 cfg 与 axum 处理器误报）、`unnecessary_wraps`（会沿 MoogleMail 目标构造器扩散到上百个调用点）、`items_after_statements`（局部常量就近说明）、`format_push_string`（改用 `write!` 后需处理 `fmt::Result`，收益只是一次临时分配）。
+根 [Cargo.toml](../../Cargo.toml) 的 `[workspace.lints.clippy]` 另把一组低误报规则设为 `warn`（门禁以 `-D warnings` 运行即为阻断），分组为多余克隆与转换、急切求值与多余收集、统一写法，以及并发/内存/Drop、隐蔽笔误、unsafe 与指针、写法与测试约定四组护栏；规则清单以该表为准。升级工具链后 nursery 条目若出现误报，优先剔除而不是逐处豁免；确需锁保护的复合状态（如 `Mutex<bool>` 与 `Condvar` 配合）用 `#[expect(clippy::mutex_atomic, reason = "中文原因")]`（整数对应 `mutex_integer`）。
 
-另有四组护栏规则同为 `warn`（`-D warnings` 下即阻断），2026-12 在 Clippy 1.100.1 上以 `lint` 口径实测全工作区零命中（并以临时代码点火确认 `mutex_integer`、`mem_forget`、`get_unwrap` 确会报出）。括号内是 Clippy 分组：
-
-- 并发、内存与 Drop：`mem_forget`（restriction）、`rc_mutex`（restriction）、`mutex_atomic`（restriction）、`mutex_integer`（restriction）、`empty_drop`（restriction）、`non_send_fields_in_send_ty`（nursery）、`large_stack_arrays`（pedantic）、`large_stack_frames`（nursery）。
-- 隐蔽的逻辑与数值笔误：`fallible_impl_from`（nursery）、`read_zero_byte_vec`（nursery）、`debug_assert_with_mut_call`（nursery）、`path_buf_push_overwrite`（nursery）、`lossy_float_literal`（restriction）、`suspicious_xor_used_as_pow`（restriction）、`invalid_upcast_comparisons`（pedantic）、`mixed_read_write_in_expression`（restriction）、`same_functions_in_if_condition`（pedantic）、`maybe_infinite_iter`（pedantic）、`manual_instant_elapsed`（pedantic）。
-- unsafe 与指针：`cast_ptr_alignment`（pedantic）、`ptr_as_ptr`（pedantic）、`unnecessary_safety_comment`（restriction）、`default_union_representation`（restriction）。
-- 写法与测试约定：`get_unwrap`（restriction）、`should_panic_without_expect`（pedantic）、`trait_duplication_in_bounds`（nursery）、`mismatching_type_param_order`（pedantic）、`linkedlist`（pedantic）、`stable_sort_primitive`（pedantic）。
-
-确需锁保护的复合状态（如 `Mutex<bool>` 与 `Condvar` 配合）用 `#[expect(clippy::mutex_atomic, reason = "中文原因")]`（整数对应 `mutex_integer`）；升级工具链后 nursery 条目若出现误报，优先剔除而不是逐处豁免。同一轮评估后不写入：`let_underscore_future`、`await_holding_refcell_ref`（suspicious）与 `expect_fun_call`（perf）本来就默认 `warn`，重复写入冗余；`infinite_loop`（restriction）会对常驻后台循环（Worker、监听、心跳）误报；`naive_bytecount`（pedantic）的修复需要新增 `bytecount` 依赖；`unchecked_duration_subtraction` 已改名为 `unchecked_time_subtraction`（pedantic，写旧名会因未知 lint 失败），新名在测试故意构造“已过期时刻”的 `Instant`/`Duration` 减法处有命中，改成 `checked_sub` 只增噪声，不采用。
+评估后不采用：`unused_self` 与 `trivially_copy_pass_by_ref`（零大小服务类型的 `&self` 是注入与调用一致性的写法）、`unused_async`（跨 cfg 与 axum 处理器误报）、`unnecessary_wraps`（会沿 MoogleMail 目标构造器扩散到上百个调用点）、`items_after_statements`（局部常量就近说明）、`format_push_string`（收益只是一次临时分配）、`infinite_loop`（常驻后台循环误报）、`naive_bytecount`（修复需要新增依赖）、`unchecked_time_subtraction`（测试故意构造“已过期时刻”处只增噪声）；默认已是 `warn` 的 `let_underscore_future`、`await_holding_refcell_ref`、`expect_fun_call` 不重复写入。
 
 ## 导入分组
 

@@ -6,10 +6,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-fail() {
-	printf 'require-tests 自测失败：%s\n' "$1" >&2
-	exit 1
-}
+SELFTEST_LABEL='require-tests 自测失败'
+# shellcheck source=ci/checks/selftest.sh
+source ci/checks/selftest.sh
 
 wrapper=ci/checks/require-tests.sh
 result_line() { printf 'test result: ok. %s passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n' "$1"; }

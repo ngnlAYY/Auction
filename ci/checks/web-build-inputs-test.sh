@@ -15,10 +15,9 @@ fixture_cargo_config_fingerprint() { printf '%s\n' 'fixture-cargo'; }
 build_tools_identity() { fixture_build_tools_identity; }
 cargo_config_fingerprint() { fixture_cargo_config_fingerprint; }
 
-fail() {
-	printf 'Web 构建输入回归失败：%s\n' "$1" >&2
-	exit 1
-}
+SELFTEST_LABEL='Web 构建输入回归失败'
+# shellcheck source=ci/checks/selftest.sh
+source ci/checks/selftest.sh
 
 # 命令替换失败会得到空串，直接写进 [[ ]] 会让断言在测量失败时也通过；先确认命令成功再比较。
 assert_output_same() {
@@ -36,8 +35,7 @@ assert_output_differs() {
 	[[ "$actual" != "$expected" ]] || fail "$label"
 }
 
-fixture=$(mktemp -d)
-trap 'rm -rf -- "$fixture"' EXIT
+selftest_fixture
 mkdir -p "$fixture/crates/auction-jobs/src" "$fixture/web/src" "$fixture/web/node_modules/pkg" "$fixture/web/.tmp"
 mkdir -p "$fixture/web/public/node_modules/.vite/cache" "$fixture/web/tooling/.tmp" "$fixture/web/public/.tmp"
 mkdir -p "$fixture/web/public/deep/node_modules/pkg" "$fixture/web/public/deep/.tmp"

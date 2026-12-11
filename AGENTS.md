@@ -120,9 +120,9 @@
 
 - Public/Admin 各有一套独立的 SolidJS 纯客户端渲染 SPA（`web/public`、`web/admin`），各自拥有路由、译文与资源。不启用 SSR 或 hydration；运行期依赖限于 `web/README.md` 列出的几项。
 - `web/` 的规则以[web/README.md](web/README.md)为准。两个 surface 共用样式表（`web/shared/style/` 下的 `base.css`、`console.css`，以及各 surface 的 `assets/`）与译文（各 surface 的 `i18n/*.ftl`）；应用专属样式规则放在 `web/public/src/styles/` 等各自目录并在 `web/README.md` 登记。
-- 页面只有 Solid 一种实现，没有技术栈开关：`AUCTION_WEB_STACK` 只保留一道守卫，环境里被设置且不是 `solid` 时 `ci/release/build-identity.sh` 在加载时以中文错误拒绝；构建、运行、体积预算与发布回执都复用该脚本，见[ci/README.md#制品变体](ci/README.md#制品变体)。
-- `mise run web-build` 构建页面产物（Solid 产物写入 `target/web/<surface>/public`），由后端 `web-embed` 内嵌。未构建时后端仍可编译，页面路由返回 503。只有显式启用 `web-embed` 才内嵌资源，未启用时使用固定空资源目录；Public 二进制不得包含 Admin 资源，反之亦然。
-- 正式发行（`v<版本>` tag）：`release.yml` 的 tag push 显式传 `release_kind: formal`；发布脚本仅在 `GITHUB_ACTIONS=true`、`GITHUB_EVENT_NAME=push` 且 `GITHUB_REF_TYPE=tag` 时识别为正式发行，并要求由 `release.yml` 调用、tag 等于工作区版本，任一不符即在安装工具与任何副作用之前拒绝。手动触发的候选构建（含在 tag 上触发）包名带 `-candidate`，候选包不可部署。
+- 页面只有 Solid 一种实现，没有技术栈开关：`AUCTION_WEB_STACK` 被设置且不是 `solid` 时 `ci/release/build-identity.sh` 以中文错误拒绝，见[ci/README.md#制品变体](ci/README.md#制品变体)。
+- `mise run web-build` 构建页面产物，由后端 `web-embed` 内嵌（未构建时页面路由返回 503，未启用时使用固定空资源目录）；Public 二进制不得包含 Admin 资源，反之亦然，构建细节见[web/README.md](web/README.md)。
+- 正式发行（`v<版本>` tag）只由 `release.yml` 的 tag push 触发，身份判定与失败关闭见[ci/README.md](ci/README.md)的版本发布一节。手动触发的候选构建（含在 tag 上触发）包名带 `-candidate`，候选包不可部署。
 - 浏览器只消费 `auction-contracts` DTO；改变状态的动作携带 `command_id`，结果未知时只允许原样重试。不在浏览器重建业务状态机。
 - 浏览器支持口径：各主流浏览器多年来都支持的特性直接用；较新、主流浏览器已全部支持的特性（如 Popover API、`:has()`）先做特性检测（`@supports` 或接口存在性判断），不支持时退回现有的手写实现或保持原有外观；不引入 polyfill，不从第三方源加载脚本。时间换算沿用仓库现有实现，不使用 Temporal。
 - 所有界面文案走各自的 `i18n/*.ftl`：五种语言（en、zh-CN、zh-TW、ja、ko）键集合一致，键名用连字符、不含点号（`i18n` 门禁）。Public 默认 en，Admin 默认 zh-CN；偏好键 `hv.lang`、`hv.theme` 是固定契约。

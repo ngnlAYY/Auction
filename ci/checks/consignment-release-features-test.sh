@@ -4,17 +4,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-fail() {
-	printf '寄售发布 feature 自测失败：%s\n' "$1" >&2
-	exit 1
-}
+SELFTEST_LABEL='寄售发布 feature 自测失败'
+# shellcheck source=ci/checks/selftest.sh
+source ci/checks/selftest.sh
 
 # 缺省与显式 solid（唯一放行的取值）两种环境。
 bash ci/release/release.sh verify-release-features
 AUCTION_WEB_STACK=solid bash ci/release/release.sh verify-release-features
 
-fixture=$(mktemp -d)
-trap 'rm -rf -- "$fixture"' EXIT
+selftest_fixture
 mkdir -p "$fixture/ci/release" "$fixture/bin"
 cp ci/release/build-identity.sh ci/release/web-stack.sh "$fixture/ci/release/"
 cat >"$fixture/bin/git" <<'FIXTURE'
